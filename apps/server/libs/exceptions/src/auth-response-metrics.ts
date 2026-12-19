@@ -76,6 +76,60 @@ export function sanitizeAuthMetricMeta(
   return sanitized
 }
 
+/** 请求对象里只读的路由 / 路径字段（Express request 结构兼容；便于单测替身） */
+export interface IAuthMetricRequestPathSource {
+  path?: unknown
+  url?: unknown
+  baseUrl?: unknown
+  route?: { path?: unknown }
+}
+
+const ID_SEGMENT_PATTERNS = [
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+  /^[0-9a-f]{16,}$/i,
+  /^\d+$/,
+  /^[\w-]{20,}$/,
+]
+
+function normalizePathSegments(rawPath: string): string {
+  const pathname = rawPath.split('?')[0] ?? ''
+  const normalized = pathname
+    .split('/')
+    .map((segment) =>
+      segment !== '' && ID_SEGMENT_PATTERNS.some((pattern) => pattern.test(segment))
+        ? ':id'
+        : segment,
+    )
+    .join('/')
+
+  if (normalized === '') return '/'
+  return normalized.startsWith('/') ? normalized : `/${normalized}`
+}
+
+/**
+ * 认证指标日志的 `path` 标签必须低基数 —— 优先用路由模板（`:sid` 等），
+ * 未命中路由（404 等）时把 UUID / 32+ hex / 纯数字 / 长随机串段归一为 `:id`，并剥掉 query。
+ */
+export function normalizeAuthMetricPath(request: IAuthMetricRequestPathSource): string {
+  const routePath = typeof request.route?.path === 'string' ? request.route.path.trim() : ''
+  if (routePath !== '') {
+    const baseUrl = typeof request.baseUrl === 'string' ? request.baseUrl.trim() : ''
+    if (baseUrl !== '' && !routePath.startsWith(baseUrl)) {
+      return normalizePathSegments(`${baseUrl}${routePath}`)
+    }
+    return normalizePathSegments(routePath)
+  }
+
+  const rawPath =
+    typeof request.path === 'string'
+      ? request.path
+      : typeof request.url === 'string'
+        ? request.url
+        : ''
+
+  return normalizePathSegments(rawPath)
+}
+
 /** 结构化指标行（保留 `[AuthMetrics]` 前缀给日志采集器按 event 检索） */
 export function formatAuthMetricLine(
   metric: IWalnutAdminAuthMetric,

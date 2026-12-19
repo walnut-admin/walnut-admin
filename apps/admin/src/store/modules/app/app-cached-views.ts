@@ -27,7 +27,7 @@ const useAppStoreCachedViewsInside = defineStore(StoreKeys.APP_CACHED_VIEWS, {
     removeFromCached(name: RouteRecordNameGeneric) {
       const index = this.cachedViewNameList.findIndex((i) => i === name)
 
-      if (index) {
+      if (index !== -1) {
         this.cachedViewNameList.splice(index, 1)
       }
     },

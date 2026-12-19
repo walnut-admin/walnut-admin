@@ -13,6 +13,7 @@ import {
 } from '../../helpers/auth-login'
 import { decodeJwtPayload } from '../../helpers/client-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * C 段：`system/user/device` —— list / update-name / lock / unlock / force-quit。
@@ -98,6 +99,8 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：force-quit 等敏感 step-up 需要可用验证方式（本 spec 只测设备业务）。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'user-device')
   })
 
   afterEach(async () => {
@@ -225,6 +228,17 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
     )
     expectOk(unlockRes, 'user device unlock')
 
+    // R4：这条「设备列表解锁」端点也挂 strict 请求信封（与 preference / lock/unlock 同口径）。
+    // 非空明文不得透传进 handler（否则会被当成锁屏密码明文比对的旁路）；缺省 / '' 仍放行。
+    const plainUnlock = await api.root(
+      'PUT',
+      api.apiPath(`/system/user/device/unlock/${api.deviceId}`),
+      { lockPwdHash: 'pin-plain-12' },
+    )
+    expect(bodyOf(plainUnlock).code).toBe(
+      WalnutAdminConstAppResponseCode.BAD_REQUEST_DECRYPT_FAILED,
+    )
+
     rows = await api.pgDataSource.query(
       'SELECT locked FROM sys_user_device WHERE user_id = $1 AND device_id = $2',
       [fixture!.userId, api.deviceId],
@@ -236,7 +250,7 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
     expect(bodyOf<{ data: UserDeviceListItem[] }>(listRes).data.data[0]?.locked).toBe(false)
   })
 
-  it('force-quit → 撤该用户该设备全部 RT；P2-12：旧 AT 立即 40101 + 会话/权限/MFA 缓存全清', async () => {
+  it('force-quit → 撤该用户该设备全部 RT；旧 AT 立即 40101 + 会话/权限/MFA 缓存全清', async () => {
     // 第二设备真实登录（同一 fixture 用户）—— 踢它，api 客户端不受影响
     victim = await WalnutApiClient.create(app)
     const victimTokens = await performHttpOpaqueLogin(victim, app, fixture!)

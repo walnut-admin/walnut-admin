@@ -37,6 +37,8 @@ export namespace IStoreApp {
    */
   export interface Route {
     whiteListPath: string[]
+    /** 动态注册的认证流程路由名（锁屏 / MFA），登出/切角色时统一移除 */
+    dynamicAuthRouteNames: string[]
   }
 
   /**
@@ -142,11 +144,15 @@ export namespace IStoreApp {
    */
   export interface Security {
     serverRsaPubKey: string
-    clientRsaPubKey: Ref<Nullable<string>>
-    clientRsaPrivKey: Ref<Nullable<string>>
     signAesSecretKey: string
     signHKDFInfo: string
     sessionKey: Ref<Nullable<string>>
+    /**
+     * 登录时下发的 per-session 会话加密 key（与签名 `sessionKey` 用途分离）。
+     * **只存内存**（不写 sessionStorage / localStorage / cookie / 日志）；登出清空、刷新页丢失。
+     * 所有登录方式（含 OPAQUE）统一由服务端登录响应返回；不存在 OPAQUE 专用派生分支。
+     */
+    exportKey: string
   }
 
   /**

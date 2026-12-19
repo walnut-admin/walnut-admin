@@ -1,8 +1,14 @@
+import type { IPolicyRuntimeResolver } from '@walnut-server/const/app/policy-runtime'
 import type { EntityManager } from 'typeorm'
 import { randomUUID } from 'node:crypto'
-import { Injectable } from '@nestjs/common'
+import { Inject, Injectable, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { InjectDataSource } from '@nestjs/typeorm'
+import {
+  AUTH_DEVICE_TRUST_DAYS_DEFAULT,
+  AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT,
+} from '@walnut-server/const/app/auth'
+import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 import { WalnutPGConnectionName, withWalnutSystemManager } from '@walnut-server/db'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import isNil from 'lodash/isNil.js'
@@ -16,7 +22,7 @@ export interface IUserDevicePopulatedUser {
 }
 
 /** 设备信任期默认值：旧实现的硬编码 30 天，配置缺失/脏值时保持同一语义 */
-export const DEFAULT_TRUSTED_EXPIRED_DAYS = 30
+export const DEFAULT_TRUSTED_EXPIRED_DAYS = AUTH_DEVICE_TRUST_DAYS_DEFAULT
 
 /** 信任期天数归一：只接受正数，其余（含 0 / 负数 / NaN）一律回落默认 30 天 */
 export function resolveTrustedExpiredDays(value: unknown): number {
@@ -39,6 +45,10 @@ export class SysUserDeviceRepositoryService {
     @InjectDataSource(WalnutPGConnectionName)
     private readonly dataSource: DataSource,
     private readonly configService: ConfigService,
+    // Policy Center auth.session.runtime.deviceTrustDays（observe 仅预览；enforce 才应用）
+    @Optional()
+    @Inject(WALNUT_ADMIN_POLICY_RUNTIME)
+    private readonly policyRuntime?: IPolicyRuntimeResolver,
   ) {}
 
   private getManager(em?: EntityManager) {
@@ -57,8 +67,39 @@ export class SysUserDeviceRepositoryService {
    * @description calculate trusted expired date (configured days, default 30, from now)
    */
   getTrustedExpiredAt(expiredAt?: Date): Date {
+    return this.addTrustedDays(expiredAt, this.trustedExpiredDays)
+  }
+
+  private addTrustedDays(expiredAt: Date | undefined, days: number): Date {
     const start = expiredAt || AppDayjs().toDate()
-    return AppDayjs(start).add(this.trustedExpiredDays, 'day').toDate()
+    return AppDayjs(start).add(days, 'day').toDate()
+  }
+
+  /**
+   * 解析生效设备信任期（Policy Center auth.session.runtime.deviceTrustDays）：
+   * enforce 应用候选值；observe 仅记录 would_apply，使用代码默认 30；失败 / 越界回落默认。
+   */
+  async resolveTrustedExpiredDays(): Promise<number> {
+    if (this.policyRuntime === undefined) {
+      return resolveTrustedExpiredDays(this.configService.get('auth.device.trustDays'))
+    }
+    const decision = await this.policyRuntime.resolveRuntimePolicy<{
+      reuseGraceSeconds: number
+      deviceTrustDays: number
+    }>('auth.session.runtime', {
+      baseline: {
+        reuseGraceSeconds: AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT,
+        deviceTrustDays: DEFAULT_TRUSTED_EXPIRED_DAYS,
+      },
+    })
+    const value = decision.value.deviceTrustDays
+    return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 365
+      ? value
+      : DEFAULT_TRUSTED_EXPIRED_DAYS
+  }
+
+  async resolveTrustedExpiredAt(expiredAt?: Date): Promise<Date> {
+    return this.addTrustedDays(expiredAt, await this.resolveTrustedExpiredDays())
   }
 
   /**
@@ -73,6 +114,9 @@ export class SysUserDeviceRepositoryService {
 
   /**
    * @description check if device is trusted and valid
+   * fail-closed：trusted=true、trustedExpiredAt 存在且未过期、lastActiveAt 非空三者缺一不可
+   * （null / 无效到期时间不能按「未过期」放行）。授予信任时 updateTrustedStatus 会同步记
+   * lastActiveAt；旧数据 lastActiveAt=NULL 仍判不可信（重新 MFA 授予即修复），不放宽「从未活跃」。
    */
   isTrustedAndValid(device: SysUserDeviceEntity | null): boolean {
     if (!device) {
@@ -87,8 +131,15 @@ export class SysUserDeviceRepositoryService {
       return false
     }
 
-    // check if trusted expired
-    if (AppDayjs(device.trustedExpiredAt).isBefore(AppDayjs())) {
+    // check if trusted expired（null / Invalid Date 一律视为不可信：
+    // dayjs(null).isBefore(now) 返回 false，若不显式拦就会把「没有到期时间」放行成永久信任）
+    if (!device.trustedExpiredAt) {
+      return false
+    }
+
+    const trustedExpiredAt = AppDayjs(device.trustedExpiredAt)
+
+    if (!trustedExpiredAt.isValid() || trustedExpiredAt.isBefore(AppDayjs())) {
       return false
     }
 
@@ -197,6 +248,24 @@ export class SysUserDeviceRepositoryService {
   }
 
   /**
+   * @description touch last active at for the exact (user, device) row
+   * 精确按 (userId, deviceId) 更新，不改 trusted / 到期 / locked；供已证明设备活跃的写腿
+   * （QR exchange）调用，避免复用 updateUserDeviceLastActiveAt（userId 非 nil 仍只按 deviceId
+   * 取首行）误更新同设备其他用户的行。无行返回 null、不造行（首次设备由登录绑定 upsert 建立）。
+   */
+  async touchUserDeviceLastActiveAt(userId: string, deviceId: string, em?: EntityManager) {
+    const repository = this.getRepository(em)
+
+    const target = await repository.findOne({ where: { userId, deviceId } })
+    if (!target) {
+      return null
+    }
+
+    target.lastActiveAt = AppDayjs().toDate()
+    return repository.save(target)
+  }
+
+  /**
    * @description upsert device for user：check-then-insert 有并发首绑竞态（两请求同时 miss 后双插，
    * 一条撞 uq_user_device 拒绝）—— 改 `ON CONFLICT (user_id, device_id) DO UPDATE`
    * 幂等化：冲突即回写 device_name 并 RETURNING 既有行（TypeORM orUpdate + returning，
@@ -294,6 +363,9 @@ export class SysUserDeviceRepositoryService {
 
   /**
    * @description update trusted status for device
+   * 授予信任（trusted=true）时同步把 lastActiveAt 记为此刻：MFA 刚在这台设备通过，它必然活跃；
+   * 旧实现只写 trust 字段，Web 心跳缺失时 last_active_at 恒 NULL，isTrustedAndValid 永不成立。
+   * 取消信任只清信任字段，不动 lastActiveAt（活跃 ≠ 可信）。
    */
   async updateTrustedStatus(
     userId: string,
@@ -311,6 +383,9 @@ export class SysUserDeviceRepositoryService {
 
     doc.trusted = trusted
     doc.trustedExpiredAt = trustedExpiredAt!
+    if (trusted) {
+      doc.lastActiveAt = AppDayjs().toDate()
+    }
     await repository.save(doc)
     return true
   }

@@ -10,14 +10,11 @@ import { bodyOf, WalnutApiClient } from '../helpers/api-client'
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * **全局限流桶**（`app.throttle.ttl` / `app.throttle.limit`，throttler.service.ts:39-45）。现有两份 throttle spec 覆盖的都是**装饰器动态桶**：
- * throttle.api-spec.ts → `system/device/initial`（SysDeviceSettingService，4/60s）；cap-throttle.api-spec.ts → `security/cap/*`（SecurityCapSettingService，4/60s）
- * 没有装饰器的普通端点走**全局默认桶**，这条一直是零覆盖 —— 而它才是全站兜底：动态桶只挂在少数端点上，其余端点（含所有未显式标注的读写接口）只有这一层。本文件钉住它。
- * ── 判据怎么不给墙钟 ────────────────────────────────────────────────────────
- * ── XFF 换 IP 即换桶：结论是**现状**，不是本轮引入的缺陷 ────────────────────
- * tracker 是 `req.realIp`，而 realIp 来自 `@supercharge/request-ip`（**header 优先**、不校验跳数，也不看 express 的 trust proxy）—— 见 ip.middleware.ts 的头注释（F-11 / SEC-007 / CQ-006）。即：**应用侧的限流维度完全信任边缘代理覆写 X-Forwarded-For**。生产 nginx 用 `$remote_addr` 覆写（deploy/nginx/conf.d/api.conf 的 proxy_set_header），对外这条通道不可被客户端改写；但只要有人改成 `$proxy_add_x_forwarded_for`、或让端口直连暴露，限流 + IP 黑名单 + 风控就会被一个请求头整体绕过/嫁祸。这是**部署契约的已知风险面**（源码注释里已登记），不是代码缺陷 —— 所以本文件钉现状，不动业务代码。
- * ── 存储是进程内内存（throttler.service.ts:8-29）──────────────────────────
- * 计数器随 app 实例生灭，所以本文件的连发**不会**影响其它 spec 的桶；反过来，本文件的 `limit` 从 ConfigService 现读（开发环境 120/10s，stage/prod 是 120/60s），不写死数字。
+ * 全局限流桶（`app.throttle.ttl` / `app.throttle.limit`）：未装饰端点走全局默认桶；
+ * 动态桶由 throttle / cap-throttle spec 覆盖。判据不给墙钟；XFF 换 IP 即换桶是现状
+ * （tracker=req.realIp 信任边缘 nginx 覆写，见 ip.middleware.ts 头注释）。
+ * 存储是共享 Redis（`<prefix>:THROTTLE:*`）：`createApiApp` 引导前清空本 run 限流键
+ * （SCAN + DEL，不 FLUSHDB）保证 spec 间不串扰；`limit` 从 ConfigService 现读，不写死。
  */
 
 describe('全局限流桶（无装饰器端点）+ XFF 是否换桶', () => {
@@ -138,7 +135,7 @@ describe('全局限流桶（无装饰器端点）+ XFF 是否换桶', () => {
       expect(bodyOf(blocked).code).toBe(WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS)
 
       // 边界关系而非墙钟：Retry-After 是 storage 回的「封禁窗口还剩几秒」，
-      // 缺省 blockDuration = ttl（throttler.service.ts:41 的 ttl 秒 ×1000）
+      // 缺省 blockDuration = ttl（throttler.service.ts 的 ttl 秒 ×1000）
       const retryAfter = Number(blocked.headers['retry-after'])
       expect(Number.isFinite(retryAfter)).toBe(true)
       expect(retryAfter).toBeGreaterThanOrEqual(1)

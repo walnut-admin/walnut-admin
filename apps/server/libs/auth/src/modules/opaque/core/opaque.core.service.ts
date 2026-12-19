@@ -1,3 +1,5 @@
+import type { SysUserEntity } from '@walnut-server/identity'
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IAuthLoginAttemptGuard } from '../../../auth.ports'
 import type { IWalnutAdminClientContext } from '../../client/client-context'
@@ -12,14 +14,18 @@ import {
 import { WalnutAdminConstAppEnv } from '@walnut-server/const/app/env'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 import {
+  isLoginIdentityUsable,
+  isOpaquePasswordMetadataCompatible,
   SysUserIdentityRepositoryService,
   SysUserIdentitySharedService,
   SysUserRepositoryService,
 } from '@walnut-server/identity'
+import { OPAQUE_IDENTITY_FORMAT } from '@walnut/contract/identity'
 import isNil from 'lodash/isNil.js'
 import { WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD } from '../../../auth.ports'
 import { digestLogIdentifier } from '../../shared/log-privacy'
 import { AuthSharedService } from '../../shared/shared.service'
+import { attachOpaqueAuditMeta, opaqueAuditIdentifier } from '../shared/opaque.audit'
 
 /**
  * 不存在的用户也要走一次 identity 读腿（等时）—— 查一个恒不存在的 userId。
@@ -27,6 +33,36 @@ import { AuthSharedService } from '../../shared/shared.service'
  * 永远不会与它相撞。
  */
 const OPAQUE_DUMMY_USER_ID = '00000000-0000-0000-0000-000000000000'
+
+/** 统一写入口令身份行的规范 metadata（所有写腿共用；唯一合法格式 opaque-v1） */
+export const OPAQUE_PASSWORD_IDENTITY_METADATA = Object.freeze({
+  format: OPAQUE_IDENTITY_FORMAT,
+  algo: 'opaque',
+  version: 1,
+})
+
+/** `startLogin` 旧入口的可选限制（过渡别名只服务 admin realm；新统一入口不传） */
+export interface IAuthOpaqueStartLoginOptions {
+  allowedRealms?: readonly IWalnutAdminRealm[]
+  /** 非生产 `meta.hint`（默认开启；统一新入口可关闭） */
+  includeHint?: boolean
+}
+
+/** 已解析用户的统一 start 输入（新 `AuthOpaqueLoginService` 使用） */
+export interface IAuthOpaqueResolvedStartLoginInput {
+  user: SysUserEntity | null
+  /** Redis SERVER_STATE 键里的标识（真实用户 = canonical userName；假路径 = 摘要） */
+  cacheIdentifier: string
+  /** OPAQUE `server.startLogin` 的 userIdentifier / identifiers.client（默认同 cacheIdentifier） */
+  userIdentifier?: string
+  /** 日志 / hint 使用的标识（默认同 userIdentifier） */
+  logIdentifier?: string
+  startLoginRequest: string
+  deviceId: string
+  em: EntityManager
+  scope?: IOpaqueCacheScope
+  includeHint?: boolean
+}
 
 /**
  * `startLogin` 的失败分类：只用于 server 日志与非生产环境的 `meta.hint`，响应语义
@@ -40,9 +76,13 @@ const OPAQUE_DUMMY_USER_ID = '00000000-0000-0000-0000-000000000000'
  */
 const OPAQUE_LOGIN_FAILURE = {
   CREDENTIAL_FORMAT_STALE: 'credential-format-stale',
+  /** password identity 不是 opaque-v1（缺失 / 未知格式）：视为需重置，不按 OPAQUE 读 */
+  CREDENTIAL_FORMAT_UNSUPPORTED: 'credential-format-unsupported',
   CREDENTIAL_HANDSHAKE_UNDEFINED: 'credential-handshake-undefined',
   CREDENTIAL_OPAQUE_INCOMPATIBLE: 'credential-opaque-incompatible',
   CREDENTIAL_MISSING: 'credential-missing',
+  /** password identity 存在但 `status=false` / `verified=false`（BE-06 统一禁用判据） */
+  CREDENTIAL_UNUSABLE: 'credential-unusable',
   USER_NOT_FOUND: 'user-not-found',
   CLIENT_REQUEST_INVALID: 'client-request-invalid',
   CACHE_WRITE_FAILED: 'cache-write-failed',
@@ -140,6 +180,7 @@ export class AuthOpaqueCoreService implements OnModuleInit {
    * Start the OPAQUE login flow (Step 1 of 2) —— server 生成 loginResponse。
    * 读腿走 PG `em`（ctx.em）；用户不存在 / 无口令凭据时不提前返回（见方法内注释）。
    * `scope`：锁屏兜底复用本方法，`SERVER_STATE` 必须与登录流分命名空间。
+   * `options.allowedRealms`：过渡兼容别名只服务 admin realm；不匹配按不可用处理。
    */
   async startLogin(
     userName: string,
@@ -147,29 +188,93 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     deviceId: string,
     em: EntityManager,
     scope: IOpaqueCacheScope = 'login',
+    options: IAuthOpaqueStartLoginOptions = {},
   ) {
     // S3-3：identifier 锁定只在 finish 腿做硬拒绝；start 只做 handshake、不验凭据，
     // 仍靠专用 throttle（10/60s）压速率 —— 否则攻击者可用 start 把账号锁死。
-    // Find user by username
-    const user = await this.userRepo.findUserByUserName(userName, em)
+    let user = await this.userRepo.findUserByUserName(userName, em)
 
-    // 用户枚举时序侧信道：不存在的用户也把整条流程走一遍（补 identity 查询、
-    // 用 fake registrationRecord 完成等量 OPAQUE 计算、照常写 SERVER_STATE），
-    // 之后才统一抛 40103 —— 两条路径的 DB 读 / Redis 写 / 计算量一致。
-    const encryptedPasswordIdentity =
+    if (
+      user !== null &&
+      options.allowedRealms !== undefined &&
+      !options.allowedRealms.includes(user.realm)
+    ) {
+      // 兼容别名只允许 admin realm：跨域账号按不存在处理（等时假计算 + 40103）
+      user = null
+    }
+
+    return this.startLoginInternal({
+      user,
+      cacheIdentifier: userName,
+      userIdentifier: userName,
+      logIdentifier: userName,
+      startLoginRequest,
+      deviceId,
+      em,
+      scope,
+      includeHint: options.includeHint ?? true,
+    })
+  }
+
+  /**
+   * 统一 OPAQUE 登录 start（调用方已解析出账号或明确未解析）：
+   * - 真实用户：canonical userName 作为 Redis key / OPAQUE identifier；
+   * - 未解析 / 不可用：`cacheIdentifier` 用调用方传入的摘要，仍跑等时假计算并写等量 state。
+   */
+  async startLoginResolved(input: IAuthOpaqueResolvedStartLoginInput): Promise<string> {
+    return this.startLoginInternal({
+      user: input.user,
+      cacheIdentifier: input.cacheIdentifier,
+      userIdentifier: input.userIdentifier ?? input.cacheIdentifier,
+      logIdentifier: input.logIdentifier ?? input.userIdentifier ?? input.cacheIdentifier,
+      startLoginRequest: input.startLoginRequest,
+      deviceId: input.deviceId,
+      em: input.em,
+      scope: input.scope ?? 'login',
+      includeHint: input.includeHint ?? false,
+    })
+  }
+
+  private async startLoginInternal(input: {
+    user: SysUserEntity | null
+    cacheIdentifier: string
+    userIdentifier: string
+    logIdentifier: string
+    startLoginRequest: string
+    deviceId: string
+    em: EntityManager
+    scope: IOpaqueCacheScope
+    includeHint: boolean
+  }): Promise<string> {
+    const { user, cacheIdentifier, userIdentifier, logIdentifier, includeHint } = input
+
+    // 用户枚举等时化：不存在用户也走同一条 OPAQUE 计算与 Redis 写，统一 40103。
+    // 单次查询同时取 `value` / `status` / `verified`（BE-06：禁用身份不可登录）。
+    const passwordIdentityRow =
       user === null
-        ? await this.userIdentityRepo.getValueByUserIdTypeAndPurpose(
+        ? await this.userIdentityRepo.findByUserIdTypeAndPurposeWithValue(
             OPAQUE_DUMMY_USER_ID,
             'password',
             'login',
-            em,
+            input.em,
           )
-        : await this.userIdentityRepo.getValueByUserIdTypeAndPurpose(
+        : await this.userIdentityRepo.findByUserIdTypeAndPurposeWithValue(
             user.id,
             'password',
             'login',
-            em,
+            input.em,
           )
+    const encryptedPasswordIdentity = passwordIdentityRow?.value ?? null
+
+    const auditBase = (countTowardsIdentifierLock = false) => ({
+      realm: user?.realm,
+      userId: user?.id,
+      userName: user?.userName ?? undefined,
+      identifier: opaqueAuditIdentifier(logIdentifier, user?.realm),
+      countTowardsIdentifierLock,
+    })
+    const hintPayload = (reason: OpaqueLoginFailureReason) =>
+      includeHint ? this.buildCredentialHintPayload(logIdentifier, reason) : undefined
 
     let passwordIdentity: string | null = null
     let loginResponse: string | undefined
@@ -187,6 +292,10 @@ export class AuthOpaqueCoreService implements OnModuleInit {
           user === null
             ? OPAQUE_LOGIN_FAILURE.USER_NOT_FOUND
             : OPAQUE_LOGIN_FAILURE.CREDENTIAL_MISSING
+      } else if (!isOpaquePasswordMetadataCompatible(passwordIdentityRow?.metadata)) {
+        // 非 opaque-v1（缺失 / 未知格式）：绝不按 OPAQUE 解析/读取；
+        // 仍走 fake 等时计算 + 等量 state 写，最后统一 40103（视为需重置口令）。
+        credentialFailure = OPAQUE_LOGIN_FAILURE.CREDENTIAL_FORMAT_UNSUPPORTED
       } else {
         try {
           passwordIdentity = this.userIdentitySharedService.decryptValue(encryptedPasswordIdentity)
@@ -194,18 +303,27 @@ export class AuthOpaqueCoreService implements OnModuleInit {
           credentialFailure = OPAQUE_LOGIN_FAILURE.CREDENTIAL_FORMAT_STALE
           credentialFailureDetail = error instanceof Error ? error.message : String(error)
         }
+
+        // BE-06：password identity 的 status / verified 是统一登录判据；
+        // 不可用时仍跑完整等量 OPAQUE 计算（不提前返回，避免时序/枚举），最后统一 40103。
+        if (
+          credentialFailure === null &&
+          !isLoginIdentityUsable(passwordIdentityRow, { requireVerified: true })
+        ) {
+          credentialFailure = OPAQUE_LOGIN_FAILURE.CREDENTIAL_UNUSABLE
+        }
       }
 
       // Server creates login response using stored registration record（null ⇒ fake record）
       // 经由可替换接缝调用（见 opaqueServerStartLogin 的注释）
       const { loginResponse: computedLoginResponse, serverLoginState } =
         this.opaqueServerStartLogin({
-          userIdentifier: userName,
+          userIdentifier,
           registrationRecord: passwordIdentity,
           serverSetup: this.getServerSetup(),
-          startLoginRequest,
+          startLoginRequest: input.startLoginRequest,
           identifiers: {
-            client: user?.userName ?? userName,
+            client: user?.userName ?? userIdentifier,
             server: this.getAppName(),
           },
         })
@@ -217,10 +335,10 @@ export class AuthOpaqueCoreService implements OnModuleInit {
       // This state is needed to complete the login in the next step
       // 假计算路径同样写这一条，保持 Redis 写次数一致）
       await this.opaqueCacheService.setOpaqueServerStateCache(
-        userName,
-        deviceId,
+        cacheIdentifier,
+        input.deviceId,
         serverLoginState,
-        scope,
+        input.scope,
       )
     } catch (error: any) {
       // OPAQUE 计算 / 缓存写本身失败。分类只影响日志与（非生产）提示，响应仍是 40103。
@@ -232,15 +350,16 @@ export class AuthOpaqueCoreService implements OnModuleInit {
       const detail = error instanceof Error ? error.message : String(error)
 
       if (reason === OPAQUE_LOGIN_FAILURE.CREDENTIAL_OPAQUE_INCOMPATIBLE) {
-        this.warnCredentialProblem(userName, reason, detail)
+        this.warnCredentialProblem(logIdentifier, reason, detail)
       } else {
         this.logger.error(
-          `OPAQUE login start failed, userName: ${digestLogIdentifier(userName)}, reason: ${reason}, error: ${detail}`,
+          `OPAQUE login start failed, userName: ${digestLogIdentifier(logIdentifier)}, reason: ${reason}, error: ${detail}`,
         )
       }
 
-      throw new WalnutAdminExceptionInvalidCredential(
-        this.buildCredentialHintPayload(userName, reason),
+      throw attachOpaqueAuditMeta(
+        new WalnutAdminExceptionInvalidCredential(hintPayload(reason)),
+        auditBase(),
       )
     }
 
@@ -248,24 +367,26 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     if (user === null) {
       // 拼错用户名不值得刷 warn，也**不附 hint**：开发环境同样不把「账号是否存在」
       // 变成可行动信息（枚举红线）。
-      throw new WalnutAdminExceptionInvalidCredential()
+      throw attachOpaqueAuditMeta(new WalnutAdminExceptionInvalidCredential(), auditBase())
     }
 
     // OPAQUE 没产出 loginResponse（类型上不可达，防御 wasm 边界）—— 与「握手 undefined」
     // （identifiers 旧口径在客户端的表现）归为一类。
     if (typeof loginResponse !== 'string' || loginResponse.length === 0) {
       const reason = credentialFailure ?? OPAQUE_LOGIN_FAILURE.CREDENTIAL_HANDSHAKE_UNDEFINED
-      this.warnCredentialProblem(userName, reason, credentialFailureDetail)
-      throw new WalnutAdminExceptionInvalidCredential(
-        this.buildCredentialHintPayload(userName, reason),
+      this.warnCredentialProblem(logIdentifier, reason, credentialFailureDetail)
+      throw attachOpaqueAuditMeta(
+        new WalnutAdminExceptionInvalidCredential(hintPayload(reason)),
+        auditBase(),
       )
     }
 
     if (credentialFailure !== null || isNil(passwordIdentity)) {
       const reason = credentialFailure ?? OPAQUE_LOGIN_FAILURE.CREDENTIAL_MISSING
-      this.warnCredentialProblem(userName, reason, credentialFailureDetail)
-      throw new WalnutAdminExceptionInvalidCredential(
-        this.buildCredentialHintPayload(userName, reason),
+      this.warnCredentialProblem(logIdentifier, reason, credentialFailureDetail)
+      throw attachOpaqueAuditMeta(
+        new WalnutAdminExceptionInvalidCredential(hintPayload(reason)),
+        auditBase(),
       )
     }
 
@@ -283,11 +404,14 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     reason: OpaqueLoginFailureReason,
     detail?: string,
   ): void {
-    const fix = 'pnpm walnut db:seed:pg --admin <userName> --password <新口令>'
+    const fix =
+      reason === OPAQUE_LOGIN_FAILURE.CREDENTIAL_FORMAT_UNSUPPORTED
+        ? '口令凭据格式不是 opaque-v1，请通过 OTP 重置 / 设置口令'
+        : 'pnpm walnut db:seed:pg --admin <userName> --password <新口令>'
     const detailPart = detail === undefined || detail === '' ? '' : `, detail: ${detail}`
     this.logger.warn(
       `OPAQUE login start rejected, userName: ${digestLogIdentifier(userName)}, reason: ${reason}${detailPart}` +
-        ` —— 该账号的口令凭据在本环境不可用，修复命令：${fix}`,
+        ` —— 该账号的口令凭据在本环境不可用，修复：${fix}`,
     )
   }
 
@@ -310,11 +434,15 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     const explanations: Record<typeof reason, string> = {
       [OPAQUE_LOGIN_FAILURE.CREDENTIAL_FORMAT_STALE]:
         '口令凭据格式陈旧（旧明文行或换过 USER_ID_ENCRYPTION_KEY），当前登录链无法解密',
+      [OPAQUE_LOGIN_FAILURE.CREDENTIAL_FORMAT_UNSUPPORTED]:
+        '该账号的口令凭据格式不是当前支持的 opaque-v1（缺失或未知格式），不再按 OPAQUE 读取；请通过 OTP 重置 / 设置口令',
       [OPAQUE_LOGIN_FAILURE.CREDENTIAL_HANDSHAKE_UNDEFINED]:
         '口令凭据与当前 OPAQUE 协议参数不兼容（identifiers / AUTH_OPAQUE_SECRET 口径变化）',
       [OPAQUE_LOGIN_FAILURE.CREDENTIAL_OPAQUE_INCOMPATIBLE]:
         '口令凭据记录无法被当前 OPAQUE 参数解析',
       [OPAQUE_LOGIN_FAILURE.CREDENTIAL_MISSING]: '该账号没有可用的 password 身份行',
+      [OPAQUE_LOGIN_FAILURE.CREDENTIAL_UNUSABLE]:
+        '该账号的 password 身份已停用或未验证（status/verified 不满足登录条件）',
       [OPAQUE_LOGIN_FAILURE.USER_NOT_FOUND]: '',
       [OPAQUE_LOGIN_FAILURE.CLIENT_REQUEST_INVALID]: '',
       [OPAQUE_LOGIN_FAILURE.CACHE_WRITE_FAILED]: '',
@@ -393,8 +521,8 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     em: EntityManager,
     scope: IOpaqueCacheScope,
   ): Promise<{ userId: string }> {
-    // 1. Retrieve cached server login state（缺失 = start 未执行 / 已过期 / 已被消费）
-    const serverLoginState = await this.opaqueCacheService.getOpaqueServerStateCache(
+    // 1. 原子消费 cached server login state（GETDEL；缺失 = start 未执行 / 已过期 / 已被消费）
+    const serverLoginState = await this.opaqueCacheService.takeOpaqueServerStateCache(
       userName,
       deviceId,
       scope,
@@ -406,6 +534,21 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     // 2. 用户必须在（登录口令挂在这张用户上）
     const user = await this.userRepo.findUserByUserName(userName, em)
     if (!user) {
+      throw new WalnutAdminExceptionInvalidCredential()
+    }
+
+    // BE-06：再认证 / 锁屏兜底同样遵守统一身份状态判据（禁用 / 未验证口令行不可用）；
+    // 非 opaque-v1 格式也一律不可用（不尝试按 OPAQUE 读取）。
+    const passwordRow = await this.userIdentityRepo.findByUserIdTypeAndPurpose(
+      user.id,
+      'password',
+      'login',
+      em,
+    )
+    if (
+      !isLoginIdentityUsable(passwordRow, { requireVerified: true }) ||
+      !isOpaquePasswordMetadataCompatible(passwordRow?.metadata)
+    ) {
       throw new WalnutAdminExceptionInvalidCredential()
     }
 
@@ -426,10 +569,8 @@ export class AuthOpaqueCoreService implements OnModuleInit {
         `OPAQUE login proof failed, userName: ${digestLogIdentifier(userName)}, error: ${error}`,
       )
       throw new WalnutAdminExceptionInvalidCredential()
-    } finally {
-      // 4. 单次消费：成功失败都清（与登录 finish 的 finally 同口径）
-      await this.opaqueCacheService.delOpaqueServerStateCache(userName, deviceId, scope)
     }
+    // 4. 单次消费：入口已 GETDEL（成功失败都消费，无需 finally 再删）。
   }
 
   /**
@@ -456,6 +597,33 @@ export class AuthOpaqueCoreService implements OnModuleInit {
   }
 
   /**
+   * 唯一的口令身份写腿（admin / app / 注册 / 改密 / 忘记重置 / 管理端改密共用）：
+   * 一律写 `metadata.format='opaque-v1'`（algo=opaque, version=1）。
+   */
+  async writeOpaquePasswordIdentity(
+    userId: string,
+    registrationRecord: string,
+    em?: EntityManager,
+  ) {
+    await this.userIdentityRepo.upsertIdentity(
+      {
+        userId,
+        type: 'password',
+        purpose: 'login',
+        value: this.userIdentitySharedService.encryptValue(registrationRecord),
+        valueHash: this.userIdentitySharedService.generateValueHash(registrationRecord),
+        maskedValue: '********',
+        verified: true,
+        verifiedAt: new Date(),
+        isPrimary: true,
+        status: true,
+        metadata: { ...OPAQUE_PASSWORD_IDENTITY_METADATA },
+      },
+      em,
+    )
+  }
+
+  /**
    * Finish user registration process
    * 按当前登录用户的 `userId` **upsert** password identity：存在即替换 value/valueHash
    * （补挂口令的同义操作），不存在则建 —— 不再按 userName 查重抛 DataExists，也不新建用户。
@@ -465,21 +633,8 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     try {
       // ①：password 身份不再裸存 registrationRecord —— value 走 AES-GCM
       // （AAD `sys_user_identity`）、valueHash 走盐化 HMAC，与 email/phone 身份同口径；
-      // 读腿在 startLogin 解密。生产未上线，不做存量迁移（本地旧明文行需重跑 seed / 重新补挂口令，见提交说明与计划页追记）。
-      await this.userIdentityRepo.upsertIdentity(
-        {
-          userId,
-          type: 'password',
-          purpose: 'login',
-          value: this.userIdentitySharedService.encryptValue(newPassword),
-          valueHash: this.userIdentitySharedService.generateValueHash(newPassword),
-          maskedValue: '********',
-          verified: true,
-          verifiedAt: new Date(),
-          metadata: {},
-        },
-        em,
-      )
+      // 读腿在 startLogin 解密。写 metadata 规范格式 opaque-v1。
+      await this.writeOpaquePasswordIdentity(userId, newPassword, em)
 
       this.logger.log(`Password credential upserted for userId: ${userId}`)
 
@@ -533,21 +688,8 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     }
 
     try {
-      // Upsert password identity（①：密文 + 盐化哈希，写集与 finishRegister 逐字一致）
-      await this.userIdentityRepo.upsertIdentity(
-        {
-          userId: user.id,
-          type: 'password',
-          purpose: 'login',
-          value: this.userIdentitySharedService.encryptValue(newPassword),
-          valueHash: this.userIdentitySharedService.generateValueHash(newPassword),
-          maskedValue: '********',
-          verified: true,
-          verifiedAt: new Date(),
-          metadata: {},
-        },
-        em,
-      )
+      // Upsert password identity（①：密文 + 盐化哈希 + opaque-v1 metadata，与 finishRegister 同写腿）
+      await this.writeOpaquePasswordIdentity(user.id, newPassword, em)
 
       this.logger.log(`Password changed successfully for userId: ${userId}`)
 

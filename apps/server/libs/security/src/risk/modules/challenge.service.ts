@@ -6,7 +6,8 @@ import { SecurityRiskConfigService } from '../risk.config.service'
 
 export interface ChallengeParams {
   ip: string
-  deviceId: string
+  /** 设备维度因子必需；缺失时 getChallengeKey fail-closed 返回 null（不构造空设备键） */
+  deviceId?: string
   userId?: string
   location?: string
 }

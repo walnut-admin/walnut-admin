@@ -77,16 +77,41 @@ function makeService(
       verified: true,
       status: true,
     })),
-    findByValueHash: vi.fn(async () => ({
-      id: 'identity-1',
-      userId: USER_ID,
-      verified: true,
-      status: true,
-    })),
     getValueByUserIdTypeAndPurpose: vi.fn(async () => 'encrypted-value'),
   }
 
   const identityShared = {
+    normalizeLoginValue: vi.fn((_type: string, value: string) => value.trim().toLowerCase()),
+    findLoginIdentity: vi.fn(
+      async (
+        _type: string,
+        value: string,
+      ): Promise<{
+        identity: {
+          id: string
+          userId: string
+          type: string
+          purpose: string
+          verified: boolean
+          status: boolean
+        }
+        normalized: string
+        canonicalHash: string
+        matched: 'canonical' | 'alias' | 'legacy'
+      } | null> => ({
+        identity: {
+          id: 'identity-1',
+          userId: USER_ID,
+          type: 'emailAddress',
+          purpose: 'login',
+          verified: true,
+          status: true,
+        },
+        normalized: value.trim().toLowerCase(),
+        canonicalHash: `hash:${value.trim().toLowerCase()}`,
+        matched: 'canonical',
+      }),
+    ),
     decryptValue: vi.fn(() => 'spec@example.com'),
     generateValueHash: vi.fn((value: string) => `hash:${value}`),
     prepareIdentityValue: vi.fn((type: string, value: string) => ({
@@ -130,7 +155,7 @@ function makeService(
   }
 }
 
-describe('authPasswordService：MFA_ENROLL 操作绑定（P1-1）', () => {
+describe('authPasswordService：MFA_ENROLL 操作绑定', () => {
   it('未绑定票首次 assert 迁移到 mfa-enroll，consume 后可验一次、二次 40103', async () => {
     const { service } = makeService()
     const { reauthToken } = await service.issueReauthTicket(USER_ID, DEVICE_ID, SESSION_ID)
@@ -513,9 +538,98 @@ describe('authPasswordService：再认证票据', () => {
 })
 
 describe('authPasswordService：忘记口令', () => {
+  it('be-12：标识按登录同源规范化（大小写/空格）匹配 identity，发码与缓存键都用规范化值', async () => {
+    const mocks = makeService()
+
+    await expect(mocks.service.sendResetCode('email', '  A@B.C  ', 'zh_CN')).resolves.toBe(true)
+
+    expect(mocks.identityShared.normalizeLoginValue).toHaveBeenCalledWith(
+      'emailAddress',
+      '  A@B.C  ',
+    )
+    expect(mocks.identityShared.findLoginIdentity).toHaveBeenCalledWith(
+      'emailAddress',
+      'a@b.c',
+      undefined,
+    )
+    expect(mocks.otpShared.sendVerifyCode).toHaveBeenCalledWith(
+      'email',
+      'a@b.c',
+      'zh_CN',
+      USER_ID,
+      'password-reset',
+    )
+  })
+
+  it('be-12：start 用规范化值验码并把规范化标识写入 reset 票', async () => {
+    const mocks = makeService()
+
+    const result = await mocks.service.startReset(
+      'email',
+      '  A@B.C  ',
+      '123456',
+      'registration-request',
+    )
+
+    expect(mocks.otpShared.verifyCode).toHaveBeenCalledWith(
+      'email',
+      'a@b.c',
+      '123456',
+      USER_ID,
+      'password-reset',
+    )
+    const [key] = [...mocks.cache.store.keys()] as [string]
+    expect(mocks.cache.store.get(key)).toMatchObject({
+      userId: USER_ID,
+      identifier: 'a@b.c',
+      type: 'email',
+    })
+    expect(result.resetToken).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('be-12 / be-06：legacy hash 命中可重置；身份禁用或未验证 → 静默失败', async () => {
+    const legacy = makeService()
+    legacy.identityShared.findLoginIdentity.mockResolvedValueOnce({
+      identity: {
+        id: 'identity-1',
+        userId: USER_ID,
+        type: 'emailAddress',
+        purpose: 'login',
+        verified: true,
+        status: true,
+      },
+      normalized: 'a@b.c',
+      canonicalHash: 'hash:a@b.c',
+      matched: 'legacy',
+    })
+    await expect(legacy.service.sendResetCode('email', 'a@b.c', 'zh_CN')).resolves.toBe(true)
+    expect(legacy.otpShared.sendVerifyCode).toHaveBeenCalledOnce()
+
+    for (const patch of [
+      { status: false, verified: true },
+      { status: true, verified: false },
+    ]) {
+      const blocked = makeService()
+      blocked.identityShared.findLoginIdentity.mockResolvedValueOnce({
+        identity: {
+          id: 'identity-1',
+          userId: USER_ID,
+          type: 'emailAddress',
+          purpose: 'login',
+          ...patch,
+        },
+        normalized: 'a@b.c',
+        canonicalHash: 'hash:a@b.c',
+        matched: 'canonical',
+      })
+      await expect(blocked.service.sendResetCode('email', 'a@b.c', 'zh_CN')).resolves.toBe(true)
+      expect(blocked.otpShared.sendVerifyCode).not.toHaveBeenCalled()
+    }
+  })
+
   it('send：身份不存在 / 账号停用 → 静默 true 且不发码（不暴露枚举信号）', async () => {
     const missing = makeService()
-    missing.identityRepo.findByValueHash.mockResolvedValueOnce(null as never)
+    missing.identityShared.findLoginIdentity.mockResolvedValueOnce(null)
     await expect(missing.service.sendResetCode('email', 'a@b.c', 'zh_CN')).resolves.toBe(true)
     expect(missing.otpShared.sendVerifyCode).not.toHaveBeenCalled()
 
@@ -524,21 +638,29 @@ describe('authPasswordService：忘记口令', () => {
     expect(disabled.otpShared.sendVerifyCode).not.toHaveBeenCalled()
   })
 
-  it('app realm 账号：send 静默不发码、start 与未知账号同码且不建票', async () => {
+  it('app realm 账号：send 正常发码，start 正常返回 registrationResponse + resetToken', async () => {
     const appRealm = makeService({ userRealm: 'app' })
 
     await expect(appRealm.service.sendResetCode('email', 'a@b.c', 'zh_CN')).resolves.toBe(true)
-    expect(appRealm.otpShared.sendVerifyCode).not.toHaveBeenCalled()
+    expect(appRealm.otpShared.sendVerifyCode).toHaveBeenCalledWith(
+      'email',
+      'a@b.c',
+      'zh_CN',
+      USER_ID,
+      'password-reset',
+    )
 
-    await expect(
-      appRealm.service.startReset('email', 'a@b.c', '123456', 'registration-request'),
-    ).rejects.toThrow(WalnutAdminExceptionBadRequest)
-    expect(appRealm.otpShared.verifyCode).not.toHaveBeenCalled()
-    expect(appRealm.opaqueCore.startRegister).not.toHaveBeenCalled()
-    expect([...appRealm.cache.store.keys()]).toEqual([])
+    const result = await appRealm.service.startReset(
+      'email',
+      'a@b.c',
+      '123456',
+      'registration-request',
+    )
+    expect(result.userName).toBe('spec')
+    expect(appRealm.opaqueCore.startRegister).toHaveBeenCalledWith('spec', 'registration-request')
   })
 
-  it('finish：票对应账号是 app realm → 40103，不写 identity、不下线', async () => {
+  it('finish：票对应账号是 app realm → 同样完成重置（写 opaque-v1 / 全端下线）', async () => {
     const mocks = makeService()
     const { resetToken } = await mocks.service.startReset(
       'email',
@@ -547,7 +669,7 @@ describe('authPasswordService：忘记口令', () => {
       'registration-request',
     )
 
-    // 签发后账号域为 app（例如升级前遗留的旧票）：admin 找回不得改写 app 账号的 identity
+    // 签发后账号域为 app（与 admin 同一 finish 路径）
     mocks.userRepo.findUserByUserId.mockResolvedValueOnce({
       id: USER_ID,
       userName: 'spec',
@@ -555,12 +677,20 @@ describe('authPasswordService：忘记口令', () => {
       realm: 'app',
     })
 
-    await expect(mocks.service.finishReset(resetToken, 'registration-record', EM)).rejects.toThrow(
-      WalnutAdminExceptionInvalidCredential,
+    await expect(mocks.service.finishReset(resetToken, 'registration-record', EM)).resolves.toBe(
+      true,
     )
 
-    expect(mocks.opaqueCore.finishChangePassword).not.toHaveBeenCalled()
-    expect(mocks.signout.doSignout).not.toHaveBeenCalled()
+    expect(mocks.opaqueCore.finishChangePassword).toHaveBeenCalledWith(
+      USER_ID,
+      'registration-record',
+      EM,
+    )
+    expect(mocks.signout.doSignout).toHaveBeenCalledWith(
+      USER_ID,
+      { trigger: 'security-policy', revokeReason: 'updatePass' },
+      EM,
+    )
   })
 
   it('send：可用账号 → 以 password-reset purpose + userId 作用域发码', async () => {
@@ -578,7 +708,7 @@ describe('authPasswordService：忘记口令', () => {
 
   it('start：未知身份 / 错码统一 40000（与 verifyCodeError 同码）', async () => {
     const missing = makeService()
-    missing.identityRepo.findByValueHash.mockResolvedValueOnce(null as never)
+    missing.identityShared.findLoginIdentity.mockResolvedValueOnce(null)
     await expect(
       missing.service.startReset('email', 'a@b.c', '123456', 'registration-request'),
     ).rejects.toThrow(WalnutAdminExceptionBadRequest)

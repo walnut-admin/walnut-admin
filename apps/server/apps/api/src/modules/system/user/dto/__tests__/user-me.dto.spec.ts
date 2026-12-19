@@ -1,3 +1,10 @@
+import {
+  USER_AGE_MAX,
+  USER_AGE_MIN,
+  USER_AVATAR_MAX_LENGTH,
+  USER_DESCRIPTION_MAX_LENGTH,
+  USER_NICKNAME_MAX_LENGTH,
+} from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { validateSync } from 'class-validator'
 import { describe, expect, it } from 'vitest'
@@ -19,7 +26,23 @@ function genderConstraints(body: Record<string, unknown>) {
   return Object.keys(error?.constraints ?? {})
 }
 
-const required = { userName: 'me-user', nickName: 'nick' }
+const required = { nickName: 'nick' }
+
+describe('me profile DTO / userName 不可自助修改', () => {
+  it('提交 userName → whitelist + forbidNonWhitelisted 拒绝（40099）', () => {
+    const errors = validateSync(parse({ ...required, userName: 'renamed-self' }) as never, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    }) as Array<{ property?: string }>
+
+    expect(errors.some((error) => error.property === 'userName')).toBe(true)
+  })
+
+  it('nickName 仍是必填（新 DTO 只 pick nickName）', () => {
+    const errors = validateSync(parse({}) as never)
+    expect(errors.some((error) => error.property === 'nickName')).toBe(true)
+  })
+})
 
 describe('me profile DTO / gender：字符串数字宽进、数值枚举严收', () => {
   it(`字符串 '1' 转换为数值 1 并放行（字典 gbt_sex 的实际提交形态）`, () => {
@@ -59,11 +82,78 @@ describe('me profile DTO / gender：字符串数字宽进、数值枚举严收',
     expect(genderConstraints(required)).toEqual([])
   })
 
-  it('显式 null 保留原样且按 Partial 语义放行（清空语义未被改写）', () => {
+  it('显式 null 原样保留（不静默改写），由 service 层按 NOT NULL 语义拒绝 40000', () => {
     const instance = parse({ ...required, gender: null })
 
     expect(Object.hasOwn(instance, 'gender')).toBe(true)
     expect(instance.gender).toBeNull()
+    // DTO 负责「字符串数字宽进 / 枚举严收」；null 是否可清空取决于真实列可空性，
+    // gender 列为 NOT NULL —— service 层统一返回受控 40000（不触发 DB 500）。
     expect(genderConstraints({ ...required, gender: null })).toEqual([])
+  })
+})
+
+function propertyInvalid(body: Record<string, unknown>, property: string): boolean {
+  return validateSync(parse(body)).some((error) => error.property === property)
+}
+
+describe('me profile DTO / age 与展示字段边界', () => {
+  it('nickName 缺键拒绝；显式 null 清空允许；未提交的可选字段保持 undefined（不物化 null）', () => {
+    expect(propertyInvalid({}, 'nickName')).toBe(true)
+
+    const nullNick = parse({ nickName: null })
+    expect(nullNick.nickName).toBeNull()
+    expect(validateSync(parse({ nickName: null }))).toEqual([])
+
+    const missingOptional = parse(required)
+    expect(missingOptional.description).toBeUndefined()
+    expect(missingOptional.avatar).toBeUndefined()
+    expect(missingOptional.age).toBeUndefined()
+  })
+
+  it('age 接受契约范围内的整数（含边界 1 / 150）与 null；越界 / 小数 / 字符串拒绝', () => {
+    for (const age of [USER_AGE_MIN, 28, USER_AGE_MAX, null]) {
+      expect(propertyInvalid({ ...required, age }, 'age'), `age=${String(age)}`).toBe(false)
+    }
+    for (const age of [USER_AGE_MIN - 1, USER_AGE_MAX + 1, 1.5, '30']) {
+      expect(propertyInvalid({ ...required, age }, 'age'), `age=${String(age)}`).toBe(true)
+    }
+  })
+
+  it('字符串最大长度边界：等于上限放行，超 1 字符拒绝；avatar URL 校验由服务层兜底', () => {
+    expect(
+      propertyInvalid(
+        {
+          nickName: 'n'.repeat(USER_NICKNAME_MAX_LENGTH),
+          description: 'd'.repeat(USER_DESCRIPTION_MAX_LENGTH),
+          avatar: 'a'.repeat(USER_AVATAR_MAX_LENGTH),
+        },
+        'nickName',
+      ),
+    ).toBe(false)
+    expect(
+      validateSync(
+        parse({
+          nickName: 'n'.repeat(USER_NICKNAME_MAX_LENGTH),
+          description: 'd'.repeat(USER_DESCRIPTION_MAX_LENGTH),
+          avatar: 'a'.repeat(USER_AVATAR_MAX_LENGTH),
+        }),
+      ),
+    ).toEqual([])
+    expect(
+      propertyInvalid(
+        { ...required, nickName: 'n'.repeat(USER_NICKNAME_MAX_LENGTH + 1) },
+        'nickName',
+      ),
+    ).toBe(true)
+    expect(
+      propertyInvalid(
+        { ...required, description: 'd'.repeat(USER_DESCRIPTION_MAX_LENGTH + 1) },
+        'description',
+      ),
+    ).toBe(true)
+    expect(
+      propertyInvalid({ ...required, avatar: 'a'.repeat(USER_AVATAR_MAX_LENGTH + 1) }, 'avatar'),
+    ).toBe(true)
   })
 })

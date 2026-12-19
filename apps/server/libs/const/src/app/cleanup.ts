@@ -1,12 +1,11 @@
-import process from 'node:process'
+import type { IPolicyRuntimeDecision, IPolicyRuntimeResolver } from './policy-runtime'
 
 /**
- * Auth 清理任务（R3-B2）的**受控值真源**：任务名、保留窗口默认值、dry-run 解析、
- * Redis 指标记录键与记录形状。
- *
- * 为什么在 const 而不是 config：清理 env 需要 auth / system / observability / cache
- * 四层共用同一份口径；这里只做纯函数 + 常量，接入 `app.config.ts` 时以本文件为默认值来源。
- * `AUTH_CLEANUP_DRY_RUN` 只对**新增**清理任务生效（RT purge / 过期撤销沿用既有行为）。
+ * Auth 清理任务的受控值真源：任务名、保留窗口默认值、dry-run 解析、Redis 指标记录形状。
+ * 为什么在 const 而不是 config：auth / system / observability / cache 四层共用同一份口径。
+ * 保留窗口 / dry-run 的唯一策略来源是 Policy Center `auth.cleanup.retention`；
+ * 本文件的默认值 / 下限是 fail-closed 基准（读策略失败 / 非法值回落，不读任何 env）。
+ * // LINK: apps/docs/src/zh-CN/content/plans/backend-env-config-governance-plan.md
  */
 
 /** 清理任务名（与 `@Cron` 方法名 / 锁键保持一致，进 Prometheus `job` 标签） */
@@ -52,41 +51,55 @@ export interface IWalnutAdminAuthCleanupConfig {
   dryRun: boolean
 }
 
-function readIntegerAtLeast(value: string | undefined, fallback: number, minimum: number): number {
-  const parsed = Number.parseInt((value ?? '').trim(), 10)
-  if (!Number.isInteger(parsed) || parsed < minimum) {
-    return fallback
-  }
-  return parsed
+interface IAuthCleanupConfigBounds {
+  min: number
+  max: number
+  fallback: number
 }
 
-function readBoolean(value: string | undefined, fallback: boolean): boolean {
-  const normalized = (value ?? '').trim().toLowerCase()
-  if (normalized === '1' || normalized === 'true') return true
-  if (normalized === '0' || normalized === 'false') return false
-  return fallback
+const AUTH_CLEANUP_BOUNDS: Readonly<
+  Record<'rtRetentionDays' | 'logRetentionDays' | 'orphanMinAgeMs', IAuthCleanupConfigBounds>
+> = {
+  rtRetentionDays: {
+    min: 1,
+    max: 3650,
+    fallback: WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS.rtRetentionDays,
+  },
+  logRetentionDays: {
+    min: 30,
+    max: 3650,
+    fallback: WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS.logRetentionDays,
+  },
+  orphanMinAgeMs: {
+    min: 60_000,
+    max: 604_800_000,
+    fallback: WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS.orphanMinAgeMs,
+  },
+}
+
+function readBoundedInteger(value: unknown, bounds: IAuthCleanupConfigBounds): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) return bounds.fallback
+  if (value < bounds.min || value > bounds.max) return bounds.fallback
+  return value
 }
 
 /**
- * 解析清理任务配置（纯函数，测试可直接传 env）。
- * RT 保留 >=1 天（默认 7）；日志保留 >=30 天（默认 180）；dry-run 接受 1/true/0/false。
+ * 归一清理任务配置（纯函数）：接受 Policy Center 提供的候选值；任何缺失 / 非整数 /
+ * 越界值都回落代码默认（fail-closed，不静默放宽保留期）。dry-run 只接受布尔值。
  */
 export function resolveAuthCleanupConfig(
-  env: Record<string, string | undefined> = process.env,
+  overrides?: Partial<IWalnutAdminAuthCleanupConfig> | null,
 ): IWalnutAdminAuthCleanupConfig {
+  const input = overrides ?? {}
   return {
-    rtRetentionDays: readIntegerAtLeast(
-      env.AUTH_RT_RETENTION_DAYS,
-      WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS.rtRetentionDays,
-      1,
+    rtRetentionDays: readBoundedInteger(input.rtRetentionDays, AUTH_CLEANUP_BOUNDS.rtRetentionDays),
+    logRetentionDays: readBoundedInteger(
+      input.logRetentionDays,
+      AUTH_CLEANUP_BOUNDS.logRetentionDays,
     ),
-    logRetentionDays: readIntegerAtLeast(
-      env.AUTH_LOG_RETENTION_DAYS,
-      WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS.logRetentionDays,
-      30,
-    ),
-    orphanMinAgeMs: WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS.orphanMinAgeMs,
-    dryRun: readBoolean(env.AUTH_CLEANUP_DRY_RUN, WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS.dryRun),
+    orphanMinAgeMs: readBoundedInteger(input.orphanMinAgeMs, AUTH_CLEANUP_BOUNDS.orphanMinAgeMs),
+    dryRun:
+      typeof input.dryRun === 'boolean' ? input.dryRun : WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS.dryRun,
   }
 }
 
@@ -168,5 +181,51 @@ export function parseAuthCleanupMetricRecord(
     lastDurationMs: asFiniteNumber(record.lastDurationMs, empty.lastDurationMs),
     consecutiveFailures: asFiniteNumber(record.consecutiveFailures, empty.consecutiveFailures),
     dryRun: record.dryRun === true,
+  }
+}
+
+export type IAuthCleanupPolicyValue = Partial<IWalnutAdminAuthCleanupConfig>
+
+export interface IAuthCleanupConfigResolution {
+  config: IWalnutAdminAuthCleanupConfig
+  decision: IPolicyRuntimeDecision<IAuthCleanupPolicyValue>
+}
+
+/**
+ * 读取 Policy Center `auth.cleanup.retention` 并归一成生效清理配置：
+ * - enforce：应用策略值（仍受 bounded 校验约束）；
+ * - observe：记录 would_apply，实际使用 WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS；
+ * - 读取失败 / 非法 / 未注入运行时：回落默认值（fail-closed，不读 env）。
+ */
+export async function resolveAuthCleanupConfigWithPolicy(
+  runtime?: IPolicyRuntimeResolver,
+): Promise<IAuthCleanupConfigResolution> {
+  const baseline: IAuthCleanupPolicyValue = { ...WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS }
+  if (runtime === undefined) {
+    const decision: IPolicyRuntimeDecision<IAuthCleanupPolicyValue> = {
+      key: 'auth.cleanup.retention',
+      value: baseline,
+      candidate: null,
+      mode: 'enforce',
+      configuredMode: 'enforce',
+      expired: false,
+      source: 'default',
+      version: 0,
+      readFailed: false,
+      decision: 'default',
+      reason: 'no_candidate_default',
+      changed: false,
+      note: null,
+    }
+    return { config: resolveAuthCleanupConfig(), decision }
+  }
+
+  const decision = await runtime.resolveRuntimePolicy<IAuthCleanupPolicyValue>(
+    'auth.cleanup.retention',
+    { baseline },
+  )
+  return {
+    config: resolveAuthCleanupConfig(decision.value),
+    decision,
   }
 }

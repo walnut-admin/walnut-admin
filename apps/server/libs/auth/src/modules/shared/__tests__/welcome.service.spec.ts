@@ -11,7 +11,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('sharedWelcomeService：P3 日志脱敏', () => {
+describe('sharedWelcomeService：日志脱敏', () => {
   it('邮件成功日志只打标识摘要，不打原文', async () => {
     const logSpy = vi.spyOn(Logger.prototype, 'log')
     const sendWelcomeEmail = vi.fn(async () => true)

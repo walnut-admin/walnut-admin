@@ -14,6 +14,7 @@ import {
   SESSION_MAINTENANCE_USAGE,
 } from '@walnut-server/auth/modules/maintenance/session-maintenance.cli'
 import { createSessionMaintenanceCliLogger } from '@walnut-server/auth/modules/maintenance/session-maintenance.cli.logger'
+import { getProcessEnv } from '@walnut-server/const/app/env'
 import { waitForQueueConnectionsReady } from '@walnut-server/queue'
 
 /**
@@ -21,8 +22,8 @@ import { waitForQueueConnectionsReady } from '@walnut-server/queue'
  * 为什么是 CLI 而不是端点：低频、一次性、破坏性运维动作不新增常驻攻击面。
  * 进程级开关必须在 AppModule 求值前落位：跳过 bootstrap 任务与 cron，避免非幂等副作用。
  */
-process.env.WALNUT_ADMIN_BOOTSTRAP_TASKS = 'off'
-process.env.WORKER_STANDALONE = 'true'
+getProcessEnv().WALNUT_ADMIN_BOOTSTRAP_TASKS = 'off'
+getProcessEnv().WORKER_STANDALONE = 'true'
 
 async function main(): Promise<void> {
   const options = parseSessionMaintenanceArgv(process.argv.slice(2))

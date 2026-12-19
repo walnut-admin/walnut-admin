@@ -1,7 +1,7 @@
 # osv-scanner 配置（第二审计源的投影，不是真源）
 # 由 `pnpm walnut security:reconcile --emit-osv-config` 机械生成：
-#   - dependency-exceptions.yaml（13 条例外登记）
-# 合计 13 条 [[IgnoredVulns]]；生成日 2026-12-14，effectiveUntil 2027-03-14。
+#   - dependency-exceptions.yaml（4 条例外登记）
+# 合计 4 条 [[IgnoredVulns]]；生成日 2026-12-19，effectiveUntil 逐条标注（例外登记取 review-by，已知残余取生成日 + 90 天）。
 # 另 1 条 [[PackageOverrides]]：OSV 数据质量例外，不是接受登记，作用域精确到包版本。
 # 到期后扫描复红，触发季度复核；续期须先复核该条仍成立，再重跑生成器。
 # 不要手改本文件：改真源（dependency-exceptions.yaml / 快照）后重跑生成器。
@@ -11,31 +11,6 @@
 [[IgnoredVulns]]
 id = "GHSA-238p-pmpm-9mq7"
 reason = "已按 dependency-exceptions.yaml 登记接受（docs-only / build-only；docs / eslint-config：KaTeX 渲染期）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
-effectiveUntil = 2027-03-14
-
-[[IgnoredVulns]]
-id = "GHSA-4w7w-66w2-5vf9"
-reason = "已按 dependency-exceptions.yaml 登记接受（docs-only；docs 站：vitepress 1.x → vite 5.4.21）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
-effectiveUntil = 2027-03-14
-
-[[IgnoredVulns]]
-id = "GHSA-587h-7wmj-h5pm"
-reason = "已按 dependency-exceptions.yaml 登记接受（docs-only；docs 站：vitepress 1.x → vite 5.4.21）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
-effectiveUntil = 2027-03-14
-
-[[IgnoredVulns]]
-id = "GHSA-67mh-4wv8-2f99"
-reason = "已按 dependency-exceptions.yaml 登记接受（build-only；构建期工具链：esbuild 0.21.5）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
-effectiveUntil = 2027-03-14
-
-[[IgnoredVulns]]
-id = "GHSA-698v-4r3x-3vcv"
-reason = "已按 dependency-exceptions.yaml 登记接受（docs-only；docs 站：vitepress 1.x → vite 5.4.21）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
-effectiveUntil = 2027-03-14
-
-[[IgnoredVulns]]
-id = "GHSA-9jrq-w75r-8gcw"
-reason = "已按 dependency-exceptions.yaml 登记接受（docs-only；docs 站：vitepress 1.x → vite 5.4.21）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
 effectiveUntil = 2027-03-14
 
 [[IgnoredVulns]]
@@ -49,28 +24,8 @@ reason = "已按 dependency-exceptions.yaml 登记接受（build-only / not-load
 effectiveUntil = 2027-03-14
 
 [[IgnoredVulns]]
-id = "GHSA-fx2h-pf6j-xcff"
-reason = "已按 dependency-exceptions.yaml 登记接受（docs-only；docs 站：vitepress 1.x → vite 5.4.21）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
-effectiveUntil = 2027-03-14
-
-[[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
 reason = "已按 dependency-exceptions.yaml 登记接受（build-only / not-loaded；构建 / 不加载残余副本：minimatch 9.0.9 · 10.2.6）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
-effectiveUntil = 2027-03-14
-
-[[IgnoredVulns]]
-id = "GHSA-r825-w8mm-5pxw"
-reason = "已按 dependency-exceptions.yaml 登记接受（docs-only；docs 站：vitepress 1.x → vite 5.4.21）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
-effectiveUntil = 2027-03-14
-
-[[IgnoredVulns]]
-id = "GHSA-rq7h-c2jc-7f22"
-reason = "已按 dependency-exceptions.yaml 登记接受（docs-only；docs 站：vitepress 1.x → vite 5.4.21）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
-effectiveUntil = 2027-03-14
-
-[[IgnoredVulns]]
-id = "GHSA-v6wh-96g9-6wx3"
-reason = "已按 dependency-exceptions.yaml 登记接受（docs-only；docs 站：vitepress 1.x → vite 5.4.21）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
 effectiveUntil = 2027-03-14
 
 [[PackageOverrides]]
@@ -78,5 +33,5 @@ name = "vue-i18n"
 version = "11.4.24"
 ecosystem = "npm"
 vulnerability.ignore = true
-effectiveUntil = 2027-03-14
+effectiveUntil = 2027-03-19
 reason = "OSV 数据建模 artifact（GHSA-mp7h-j8pr-w35w）：<9.0.0 段只有 introduced、没有 fixed，OSV 会把它读成所有 >=7 版本都受影响；GitHub advisory 的 last_known_affected_version_range 是 < 9.0.0，且 9.x 线已在 11.4.14 修复，本仓解析到 11.4.24。作用域限定精确版本，升级或到期后重新评估；上游修正数据后删除。"

@@ -1,6 +1,6 @@
 import type { AxiosRequestConfig } from 'axios'
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { composeAdapters } from '@walnut/http/adapters/index'
+import { isSuccessEnvelope } from '@walnut/request/code-policy'
 import { useAppEnvProxy, useAppEnvSeconds } from '@/hooks/app/useAppEnv'
 import { AxiosQsParamsSerializer } from '../params'
 
@@ -11,21 +11,10 @@ const { httpUrl } = useAppEnvProxy()
 /**
  * 业务成功判据：cache / throttle 适配器只缓存 `code === SUCCESS` 的响应。
  *
- * 适配器拿到的 `response.data` 可能是已解析对象、也可能是未解析 JSON 字符串
- * （fetch adapter 的行为取决于 responseType），两种形态都要认；解析失败按「非成功」处理
+ * 复用 `@walnut/request/code-policy` 的 `isSuccessEnvelope` —— 与响应拦截器共享同一 SUCCESS 来源
+ *（`@walnut/contract`），不再在 admin 本地维护第二份判据。适配器拿到的 `response.data` 可能是
+ * 已解析对象、也可能是未解析 JSON 字符串；解析失败按「非成功」处理。
  */
-function isBusinessSuccess(data: unknown) {
-  try {
-    const parsed = typeof data === 'string' ? JSON.parse(data) : data
-    return (
-      (parsed as { code?: number } | null | undefined)?.code ===
-      WalnutAdminConstAppResponseCode.SUCCESS
-    )
-  } catch {
-    return false
-  }
-}
-
 export const originalConfig: AxiosRequestConfig = {
   baseURL: httpUrl,
 
@@ -43,7 +32,7 @@ export const originalConfig: AxiosRequestConfig = {
   // adapter
   adapter: composeAdapters({
     cacheTTLSeconds: Number(axiosCacheSeconds),
-    isBusinessSuccess,
+    isBusinessSuccess: isSuccessEnvelope,
   }),
 
   _cancelOnRouteChange: true,

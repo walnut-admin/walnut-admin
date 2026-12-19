@@ -1,61 +1,90 @@
+import type { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IWalnutAdminClientContext } from '../client/client-context'
-import { Injectable, Logger } from '@nestjs/common'
-import { InjectDataSource } from '@nestjs/typeorm'
-import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
-import { toSettingBoolean } from '@walnut-server/const/app/setting'
-import {
-  WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
-  WalnutPGConnectionName,
-  withWalnutRlsTransaction,
-} from '@walnut-server/db'
-import { WalnutAdminExceptionSignupBanned } from '@walnut-server/exceptions/business/auth'
-import {
-  SysUserIdentityRepositoryService,
-  SysUserIdentitySharedService,
-  SysUserOAuthRepositoryService,
-  SysUserRepositoryService,
-  SysUserSharedService,
-  WalnutAdminConstSysUserIdentityPurpose,
-  WalnutAdminConstSysUserIdentityType,
-} from '@walnut-server/identity'
-import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
-import { LocaleType } from '@walnut/contract'
-import { DataSource } from 'typeorm'
-import { AuthSharedService } from '../shared/shared.service'
-import { SharedWelcomeService } from '../shared/welcome/welcome.service'
+import type {
+  IWalnutOAuthIdentityInput,
+  IWalnutOAuthProviderSpec,
+} from '../oauth/shared/oauth-login.service'
+import { Injectable } from '@nestjs/common'
+import { DefaultClientType, LocaleType, Realm } from '@walnut/contract'
+import { createOAuthClientContext, OAuthLoginService } from '../oauth/shared/oauth-login.service'
 
 /** `sys_user_oauth.provider` 的 Google 取值（DB CHECK 的静态值集，契约侧同名常量） */
-const GOOGLE_PROVIDER = 'google-one-tap'
+export const GOOGLE_PROVIDER = 'google-one-tap'
+
+/** Google FedCM strategy 在 guard 阶段产出的纯解析数据（不触发任何 DB 写入） */
+export interface IWalnutAdminGoogleProfileResolution {
+  googleUserId: string
+  email: string
+  name?: string
+  picture?: string
+}
+
+/** Google 登录服务入参：解析数据 + 传输事实（端 / 设备 / 语言） */
+export interface IWalnutAdminGoogleLoginInput extends IWalnutAdminGoogleProfileResolution {
+  language: LocaleType
+  deviceId: string
+  clientContext: IWalnutAdminClientContext
+}
+
+/** Google 登录服务返回值（与 generateAuthTokens 对齐，外加登录用户 payload 供审计 / 补偿定位） */
+export interface IWalnutAdminGoogleLoginResult {
+  userId: string
+  accessToken: string
+  refreshTokenJti: string
+  clientType: IWalnutAdminClientType
+  authSessionKey: string
+  sessionId: string
+  /** 解析后的账号 payload：controller 回填 `req.user` 供 AuthLog 审计记录 userId / userName / realm */
+  accessPayload: IWalnutAdminAccessTokenPayload
+}
 
 /**
- * Google FedCM 登录：与 gitee/github 对齐，唯一有意差异是「同邮箱复用」。
- * 1. `(provider=google-one-tap, provider_id=sub)` 已绑定 → 直接复用该用户；
- * 2. 未绑定但邮箱身份存在 → 复用并补绑定。Google 已校验 `email_verified === true`，
- * 邮箱所有权成立；
- * 3. 都没有 → 按 `app.auth.google.newUserSignup` 决定是否建号，建号时写
- * `user_identity` + `sys_user_oauth` 绑定并发欢迎邮件；
- * 4. 全程单事务（登录链在 guard 阶段，早于请求事务拦截器，自管 RLS system 事务）。
+ * Google FedCM 的差异规则：与 gitee/github 一致处全部复用 `OAuthLoginService`；
+ * 唯一有意差异是「同邮箱复用」—— Google 已校验 `email_verified === true`，未绑定但
+ * 邮箱身份存在且 verified+status 时复用原用户并补 OAuth 绑定；新邮箱身份直接落 verified。
  */
+export const AuthGoogleProvider: IWalnutOAuthProviderSpec = {
+  provider: GOOGLE_PROVIDER,
+  displayName: 'Google',
+  welcomeLabel: 'google',
+  readNewUserSignup: async (settings: AppTechCacheAppSettingsService) =>
+    (await settings.getAuthOAuthGoogleConfig()).newUserSignup,
+  reuseExistingEmailIdentity: true,
+  verifyEmailIdentityOnLogin: false,
+  presetVerifiedEmailIdentity: true,
+  buildSignupProfile: (input: IWalnutOAuthIdentityInput) => ({
+    realm: Realm.ADMIN,
+    avatar: input.avatar === '' ? null : input.avatar,
+  }),
+}
+
 @Injectable()
 export class AuthGoogleService {
-  private readonly logger = new Logger(AuthGoogleService.name)
+  constructor(private readonly oauthLoginService: OAuthLoginService) {}
 
-  constructor(
-    @InjectDataSource(WalnutPGConnectionName)
-    private readonly pgDataSource: DataSource,
-    private readonly sysUserSharedService: SysUserSharedService,
-    private readonly sysUserRepoService: SysUserRepositoryService,
-    private readonly userIdentityRepoService: SysUserIdentityRepositoryService,
-    private readonly userIdentitySharedService: SysUserIdentitySharedService,
-    private readonly sysUserOAuthRepoService: SysUserOAuthRepositoryService,
-    private readonly welcomeService: SharedWelcomeService,
-    private readonly authSharedService: AuthSharedService,
-    private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
-  ) {}
+  /**
+   * HTTP 登录入口：解析/建号/绑定 + 令牌签发在同一请求事务内完成；失败回滚全部 PG 写腿，
+   * 并补偿删除 generateAuthTokens 已创建的 Redis 会话（覆盖事务提交失败等签发后错误）。
+   */
+  async loginWithGoogle(
+    input: IWalnutAdminGoogleLoginInput,
+  ): Promise<IWalnutAdminGoogleLoginResult> {
+    return this.oauthLoginService.loginWithOAuth(AuthGoogleProvider, {
+      providerUserId: input.googleUserId,
+      email: input.email,
+      userName: input.name ?? '',
+      avatar: input.picture ?? '',
+      language: input.language,
+      deviceId: input.deviceId,
+      clientContext: input.clientContext,
+    })
+  }
 
   /**
    * @description resolve local user for a verified Google identity
+   * 保留独立解析入口（非 HTTP 调用方 / 集成用例）；与 `loginWithGoogle` 共用同一流程。
    * @param googleUserId Google `sub` —— 稳定且不可变，作为 providerId（不要用 email）
    * @param email Google `email`（调用方已校验 `email_verified === true`）
    */
@@ -65,148 +94,17 @@ export class AuthGoogleService {
     language: LocaleType,
     deviceId: string,
     avatar?: string,
+    clientType: IWalnutAdminClientType = DefaultClientType,
   ): Promise<IWalnutAdminAccessTokenPayload> {
-    return withWalnutRlsTransaction(
-      this.pgDataSource,
-      WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
-      async (manager) => {
-        // Step 1: 已绑定的 Google 账号 → 直接复用
-        const existingBinding = await this.sysUserOAuthRepoService.findByProviderAndProviderId(
-          GOOGLE_PROVIDER,
-          googleUserId,
-          manager,
-        )
-
-        if (existingBinding) {
-          const user = await this.sysUserRepoService.findUserByUserId(
-            existingBinding.userId,
-            manager,
-          )
-          if (!user) {
-            this.logger.error(
-              `Google OAuth binding exists but user not found: ${existingBinding.userId}`,
-            )
-            throw new WalnutAdminExceptionSignupBanned()
-          }
-          return this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(
-            user,
-            deviceId,
-            manager,
-          )
-        }
-
-        // Step 2: 未绑定 —— 同邮箱复用（Google 已证明邮箱所有权）复用的前提是这条邮箱身份**已验证且启用**。未验证的本地
-        // 邮箱行只证明「有人填过这个地址」，不能作为「Google 已证明所有权」的等价物；
-        // 停用行更不能被 OAuth 登录复活。两种情况都拒绝（同邮箱不能建第二行 identity）。
-        const emailIdentity = await this.userIdentityRepoService.findByValueHash(
-          WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
-          WalnutAdminConstSysUserIdentityPurpose.LOGIN,
-          this.userIdentitySharedService.generateValueHash(email),
-          manager,
-        )
-
-        if (emailIdentity) {
-          if (emailIdentity.verified !== true || emailIdentity.status !== true) {
-            this.logger.warn(
-              `Google email reuse rejected: identity not verified/enabled ` +
-                `(userId=${emailIdentity.userId}, verified=${String(emailIdentity.verified)}, status=${String(emailIdentity.status)})`,
-            )
-            throw new WalnutAdminExceptionSignupBanned()
-          }
-
-          const user = await this.sysUserRepoService.findUserByUserId(emailIdentity.userId, manager)
-          if (!user) {
-            this.logger.error(
-              `Google email identity exists but user not found: ${emailIdentity.userId}`,
-            )
-            throw new WalnutAdminExceptionSignupBanned()
-          }
-
-          await this.sysUserOAuthRepoService.bindOAuthForUser(
-            user.id,
-            GOOGLE_PROVIDER,
-            googleUserId,
-            manager,
-          )
-
-          return this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(
-            user,
-            deviceId,
-            manager,
-          )
-        }
-
-        // Step 3: 新账号 —— 注册开关在**建号之前**判定
-        const googleConfig = await this.cacheAppSettingsService.getAuthOAuthGoogleConfig()
-
-        if (!toSettingBoolean(googleConfig.newUserSignup)) {
-          throw new WalnutAdminExceptionSignupBanned()
-        }
-
-        return this.createNewUserWithGoogle(
-          googleUserId,
-          email,
-          avatar,
-          language,
-          deviceId,
-          manager,
-        )
-      },
-      { logger: this.logger },
-    )
-  }
-
-  /**
-   * @description create a local user with a verified email identity + Google binding
-   */
-  private async createNewUserWithGoogle(
-    googleUserId: string,
-    email: string,
-    avatar: string | undefined,
-    language: LocaleType,
-    deviceId: string,
-    em: EntityManager,
-  ): Promise<IWalnutAdminAccessTokenPayload> {
-    const result =
-      await this.sysUserSharedService.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
-        { avatar: avatar ?? null },
-        deviceId,
-        em,
-      )
-
-    // Google 已校验 email_verified ⇒ 直接把邮箱身份落为 verified（OTP 登录还要再验一次）
-    const identityValue = this.userIdentitySharedService.prepareIdentityValue(
-      WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
+    return this.oauthLoginService.validateIdentity(AuthGoogleProvider, {
+      providerUserId: googleUserId,
       email,
-    )
-
-    await this.userIdentityRepoService.createIdentity(
-      {
-        userId: result.userId,
-        type: WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
-        purpose: WalnutAdminConstSysUserIdentityPurpose.LOGIN,
-        ...identityValue,
-        verified: true,
-        verifiedAt: new Date(),
-        metadata: {},
-      },
-      em,
-    )
-
-    await this.sysUserOAuthRepoService.bindOAuthForUser(
-      result.userId,
-      GOOGLE_PROVIDER,
-      googleUserId,
-      em,
-    )
-
-    fireAndForget(
-      this.welcomeService.sendWelcomeByType('email', email, language),
-      this.logger,
-      'welcome message after oauth signup (google)',
-    )
-
-    return result
+      userName: '',
+      avatar: avatar ?? '',
+      language,
+      deviceId,
+      clientContext: createOAuthClientContext(clientType),
+    })
   }
 
   // 签名适配：refresh 写腿迁 PG —— dbSession → em
@@ -216,13 +114,6 @@ export class AuthGoogleService {
     em?: EntityManager,
     clientContext?: IWalnutAdminClientContext,
   ) {
-    // generate tokens
-    return this.authSharedService.generateAuthTokens(
-      payload,
-      deviceId,
-      em,
-      undefined,
-      clientContext,
-    )
+    return this.oauthLoginService.generateAuthTokens(payload, deviceId, em, clientContext)
   }
 }

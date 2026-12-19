@@ -159,6 +159,11 @@ export async function createFullChainActor(
   )
   await bumpAuthzVersion(redis, identity, seedUserId)
 
+  // 一次性 ticket：root 需有可用验证方式才能拿 40119 challenge；既有用例不测身份绑定，
+  // 用最小 security email 锚点 + sensitive-ticket 测试夹具补票（真实 verify 由 API spec 覆盖）。
+  const { seedServerE2eSecurityEmailAnchor } = await import('./sensitive-ticket')
+  await seedServerE2eSecurityEmailAnchor(pg, seedUserId)
+
   const rootClient = await createActorClient(identity)
   await rootClient.loginWithOpaque({
     userName: identity.adminUserName,

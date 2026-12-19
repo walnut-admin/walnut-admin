@@ -1,10 +1,23 @@
 <script setup lang="ts">
 import type { LocaleType } from '@walnut/contract'
-import { Locale, SystemEndpointRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import type { WdInputEvent, WdSwitchEvent } from '@/types/wot-events'
+import {
+  Locale,
+  SystemEndpointRoutes,
+  USER_AGE_MAX,
+  USER_AGE_MIN,
+  WalnutAdminConstAppResponseCode,
+} from '@walnut/contract'
 import { definePageJson } from 'weapp-vite/json'
-import { computed, onShow } from 'wevu'
-import { signout } from '@/api/auth'
-import { clearAuthSession, decodeAccessTokenPayload, getAuthSession } from '@/api/auth-token'
+import { computed, onShow, ref } from 'wevu'
+import { isOpaqueLoginEnabled, loadAuthCapabilitiesCached } from '@/api/auth-capabilities'
+import { decodeAccessTokenPayload, getAuthSession } from '@/api/auth-token'
+import {
+  buildMiniAppProfileUpdate,
+  canSaveMiniAppProfile,
+  getProfileAPI,
+  updateProfileAPI,
+} from '@/api/profile'
 import { TAB_PAGE_SHELL_CLASS } from '@/app-page-registry'
 import PageShell from '@/components/PageShell/index.vue'
 import { keepAliveKey } from '@/composables/keep-alive'
@@ -13,7 +26,9 @@ import { t, useI18n } from '@/i18n'
 import { applyTabBarTexts, usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
 import { syncCustomTabBar } from '@/navigation/navigation'
-import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
+import { guardProtectedPageOnShow } from '@/pages/login/guard'
+import { readWotInputValue, readWotSwitchValue } from '@/utils/wot-event'
+import { performProfileSignout } from './signout-flow'
 
 definePageJson({
   // 静态标题只是冷启动占位；运行期由 usePageTitle 按当前语言覆盖。
@@ -22,10 +37,6 @@ definePageJson({
     'page-shell': '/components/PageShell/index',
   },
 })
-
-interface WdSwitchEvent {
-  detail?: { value?: boolean }
-}
 
 // 构建信息全部来自构建期注入：contract 常量在编译期被内联，env 来自 .env / 环境变量。
 const apiBaseURL = import.meta.env.VITE_MINIAPP_API_BASE_URL
@@ -45,10 +56,117 @@ const shellClass = computed(() =>
 usePageTitle('miniapp.tab.profile', '我的')
 
 // 页面级登录守卫：tab 切换不触发 App.onShow，本页每次显示都要复检 token（见 guard.ts）。
+const passwordEntryVisible = ref(false)
+
+const profileLoading = ref(false)
+const profileSaving = ref(false)
+/** 至少成功加载过一次服务端资料：false 时禁止编辑 / 保存，避免空白表单覆盖后端数据。 */
+const profileLoaded = ref(false)
+/** 用户是否改动过表单（无改动不提交，保存成功后重置）。 */
+const profileDirty = ref(false)
+const profileError = ref('')
+const profileNotice = ref('')
+const profileForm = ref({
+  nickName: '',
+  bio: '',
+  age: '',
+})
+/** 表单编辑代数：在途 loadProfile 响应返回时若代数变了，不能用旧响应覆盖当前草稿。 */
+let profileRevision = 0
+
+const canSave = computed(() =>
+  canSaveMiniAppProfile({
+    loaded: profileLoaded.value,
+    dirty: profileDirty.value,
+    loading: profileLoading.value,
+    saving: profileSaving.value,
+  }),
+)
+
+async function loadProfile(): Promise<void> {
+  if (profileLoading.value) return
+  // 有未保存改动时不做后台重载：onShow 回来不能覆盖用户刚编辑的草稿。
+  if (profileDirty.value) return
+  const revisionAtStart = profileRevision
+  profileLoading.value = true
+  profileError.value = ''
+  try {
+    const profile = await getProfileAPI()
+    // 请求期间用户改过表单：保留本地草稿，不让在途响应覆盖；等保存 / 下次重载。
+    if (profileDirty.value || profileRevision !== revisionAtStart) return
+    profileForm.value = {
+      nickName: typeof profile?.nickName === 'string' ? profile.nickName : '',
+      bio: typeof profile?.description === 'string' ? profile.description : '',
+      age: typeof profile?.age === 'number' ? String(profile.age) : '',
+    }
+    profileLoaded.value = true
+    profileDirty.value = false
+  } catch {
+    // 初次加载失败保持 profileLoaded=false：禁用编辑 / 保存并展示「重新加载」，
+    // 防止空白表单 PUT 覆盖服务端资料；已成功加载过时保留现有表单内容。
+    profileError.value = t('miniapp.profile.loadFailed', '加载个人资料失败，请稍后重试。')
+  } finally {
+    profileLoading.value = false
+  }
+}
+
+function markDirty(): void {
+  profileRevision += 1
+  profileDirty.value = true
+  profileNotice.value = ''
+}
+
+function handleNickNameInput(event: WdInputEvent): void {
+  profileForm.value.nickName = readWotInputValue(event)
+  markDirty()
+}
+
+function handleBioInput(event: WdInputEvent): void {
+  profileForm.value.bio = readWotInputValue(event)
+  markDirty()
+}
+
+function handleAgeInput(event: WdInputEvent): void {
+  profileForm.value.age = readWotInputValue(event)
+  markDirty()
+}
+
+async function onSaveProfile(): Promise<void> {
+  if (!canSave.value) return
+  profileError.value = ''
+  profileNotice.value = ''
+
+  const built = buildMiniAppProfileUpdate(profileForm.value)
+  if (!built.ok) {
+    profileError.value = t(
+      'miniapp.profile.ageInvalid',
+      `年龄需为 ${USER_AGE_MIN}-${USER_AGE_MAX} 的整数，可留空。`,
+    )
+    return
+  }
+
+  profileSaving.value = true
+  try {
+    await updateProfileAPI(built.payload)
+    profileDirty.value = false
+    profileNotice.value = t('miniapp.profile.saveSuccess', '个人资料已更新')
+    await loadProfile()
+  } catch {
+    profileError.value = t('miniapp.profile.saveFailed', '保存个人资料失败，请稍后重试。')
+  } finally {
+    profileSaving.value = false
+  }
+}
+
 onShow(() => {
   guardProtectedPageOnShow()
   // custom-tab-bar 每个 tab 页各一个实例：用当前路由同步选中态（方案 C）。
   syncCustomTabBar()
+  void loadAuthCapabilitiesCached().then((caps) => {
+    passwordEntryVisible.value = isOpaqueLoginEnabled(caps)
+  })
+  // loadProfile 自带 dirty / 在途保护：有草稿时跳过，不让后台刷新覆盖编辑。
+  void loadProfile()
 })
 
 // 会话快照也进 keep-alive：本页没有网络数据，缓存的是身份来源（token → userName），
@@ -71,7 +189,7 @@ async function switchLocale(next: LocaleType) {
 }
 
 function handleThemeChange(event: WdSwitchEvent) {
-  const next = event?.detail?.value
+  const next = readWotSwitchValue(event)
   if (typeof next === 'boolean') setTheme(next ? 'dark' : 'light')
   else setTheme(isDark.value ? 'light' : 'dark')
   // 主题切换不会触发 onShow：custom-tab-bar 的根类 / 选中色要单独推一次。
@@ -79,12 +197,13 @@ function handleThemeChange(event: WdSwitchEvent) {
 }
 
 function performSignout() {
-  // 本地清态与回登录页必须是同步的：若先 `await signout()` 等网络往返，请求挂起
-  // 期间 token 仍在，登录页 onLoad 的 shouldLeaveLogin 会把人又折返首页；请求失败
-  // 时更会停留在「已退出但首页可进」的状态。服务端撤 RT 是 best-effort（RT 是
-  clearAuthSession()
-  reLaunchToLogin()
-  void signout()
+  // 同步清态 / 回登录页由 signout-flow 保证：先 signout() 同步快照 AT/RT，再 clear + reLaunch。
+  // 服务端撤 RT 仍在后台 best-effort 进行（失败不阻断本地登出）。
+  void performProfileSignout()
+}
+
+function openPasswordPage() {
+  wx.navigateTo({ url: '/pages/password/index' })
 }
 
 function handleSignout() {
@@ -95,10 +214,6 @@ function handleSignout() {
       if (res.confirm) void performSignout()
     },
   })
-}
-
-function openPasswordPage() {
-  wx.navigateTo({ url: '/pages/password/index' })
 }
 </script>
 
@@ -114,12 +229,72 @@ function openPasswordPage() {
         <wd-cell-group border>
           <wd-cell :title="t('app.base.userName', '用户名')" :value="displayName" />
           <wd-cell
+            v-if="passwordEntryVisible"
             :title="t('miniapp.password.title', '账号密码')"
             :value="t('miniapp.password.entry', '设置 / 修改')"
             is-link
             @click="openPasswordPage"
           />
         </wd-cell-group>
+      </view>
+
+      <view>
+        <text class="section__title">{{ t('miniapp.profile.edit.title', '个人资料') }}</text>
+        <view class="pref-card">
+          <view class="profile-field">
+            <text class="pref-row__label">{{ t('app.base.nickName', '昵称') }}</text>
+            <wd-input
+              :model-value="profileForm.nickName"
+              :placeholder="t('miniapp.profile.edit.nickNamePlaceholder', '请输入昵称')"
+              :disabled="!profileLoaded || profileLoading || profileSaving"
+              clearable
+              @input="handleNickNameInput"
+            />
+          </view>
+          <view class="profile-field">
+            <text class="pref-row__label">{{ t('app.base.description', '个人简介') }}</text>
+            <wd-input
+              :model-value="profileForm.bio"
+              :placeholder="t('miniapp.profile.edit.bioPlaceholder', '介绍一下自己（可选）')"
+              :disabled="!profileLoaded || profileLoading || profileSaving"
+              clearable
+              @input="handleBioInput"
+            />
+          </view>
+          <view class="profile-field">
+            <text class="pref-row__label">{{ t('app.base.age', '年龄') }}</text>
+            <wd-input
+              :model-value="profileForm.age"
+              type="number"
+              :maxlength="3"
+              :placeholder="
+                t('miniapp.profile.edit.agePlaceholder', `可选 ${USER_AGE_MIN}-${USER_AGE_MAX}`)
+              "
+              :disabled="!profileLoaded || profileLoading || profileSaving"
+              clearable
+              @input="handleAgeInput"
+            />
+          </view>
+          <text v-if="profileLoading" class="profile-hint">
+            {{ t('comp.base.loading', '加载中…') }}
+          </text>
+          <text v-if="profileError" class="profile-error">{{ profileError }}</text>
+          <text v-if="profileNotice" class="profile-success">{{ profileNotice }}</text>
+          <view class="profile-actions">
+            <wd-button v-if="!profileLoaded && !profileLoading" size="small" @click="loadProfile">
+              {{ t('miniapp.profile.retry', '重新加载') }}
+            </wd-button>
+            <wd-button
+              type="primary"
+              size="small"
+              :loading="profileSaving"
+              :disabled="!canSave"
+              @click="onSaveProfile"
+            >
+              {{ t('miniapp.profile.edit.save', '保存资料') }}
+            </wd-button>
+          </view>
+        </view>
       </view>
 
       <view>
@@ -244,6 +419,39 @@ function openPasswordPage() {
 .pref-row__actions {
   display: flex;
   gap: 12rpx;
+}
+
+.profile-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 20rpx 0;
+}
+
+.profile-field + .profile-field {
+  border-top: 1rpx solid var(--app-border);
+}
+
+.profile-hint {
+  display: block;
+  color: var(--app-text-muted);
+  font-size: 24rpx;
+}
+
+.profile-error {
+  display: block;
+  color: #dc2626;
+  font-size: 24rpx;
+}
+
+.profile-success {
+  display: block;
+  color: #16a34a;
+  font-size: 24rpx;
+}
+
+.profile-actions {
+  padding-top: 16rpx;
 }
 
 .note-card {

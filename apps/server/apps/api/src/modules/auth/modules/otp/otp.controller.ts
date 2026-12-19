@@ -118,36 +118,45 @@ export class OtpController {
       payload.identifier,
     )
 
-    const {
-      accessToken,
-      refreshTokenJti,
-      clientType: rowClientType,
-      authSessionKey,
-    } = await this.otpService.authWithOtp(
-      normalizedIdentifier,
-      user,
-      deviceId,
-      ctx.em,
-      clientContext,
-    )
+    let issued: { userId: string; sessionId: string } | null = null
 
-    // Mark identity as verified after successful OTP validation
-    await this.userIdentitySharedService.verifyIdentity(
-      user.userId,
-      OtpIdentityTypeMap[payload.type],
-      'login',
-      ctx.em,
-    )
+    try {
+      const tokens = await this.otpService.authWithOtp(
+        normalizedIdentifier,
+        user,
+        deviceId,
+        ctx.em,
+        clientContext,
+      )
+      issued = { userId: user.userId, sessionId: tokens.sessionId }
 
-    // Set refresh token jti to cookie（Web/桌面壳）
-    this.authCookieService.setRTJtiCookie(req, refreshTokenJti)
+      // Mark identity as verified after successful OTP validation
+      await this.userIdentitySharedService.verifyIdentity(
+        user.userId,
+        OtpIdentityTypeMap[payload.type],
+        'login',
+        ctx.em,
+      )
 
-    // 是否回 body 只看 RT 行的 client_type（与轮换端点同一条 helper；浏览器一律不回）
-    return new AuthSuccessDTO({
-      accessToken,
-      sessionKey: authSessionKey,
-      clientType: rowClientType,
-      ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: refreshTokenJti } : {}),
-    })
+      const { accessToken, refreshTokenJti, clientType: rowClientType, authSessionKey } = tokens
+
+      // Set refresh token jti to cookie（Web/桌面壳）
+      this.authCookieService.setRTJtiCookie(req, refreshTokenJti)
+
+      // 是否回 body 只看 RT 行的 client_type（与轮换端点同一条 helper；浏览器一律不回）
+      return new AuthSuccessDTO({
+        accessToken,
+        sessionKey: authSessionKey,
+        clientType: rowClientType,
+        ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: refreshTokenJti } : {}),
+      })
+    } catch (error) {
+      // BE-18：verifyIdentity 等事务内后续写腿失败会回滚 PG（RT 行 / 设备绑定），
+      // Redis 会话不在事务内 —— 补偿删除本次新建的会话，避免孤儿键。
+      if (issued !== null) {
+        await this.otpService.compensateIssuedSession(issued.userId, deviceId, issued.sessionId)
+      }
+      throw error
+    }
   }
 }

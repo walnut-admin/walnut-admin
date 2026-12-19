@@ -28,7 +28,7 @@ import { createApiApp } from '../../helpers/create-api-app'
 
 const RESET_PURPOSE = 'password-reset'
 
-describe('P1-9：忘记口令 OTP → OPAQUE 重置（真实 HTTP 全链）', () => {
+describe('忘记口令 OTP → OPAQUE 重置（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
   let anonClient: WalnutApiClient

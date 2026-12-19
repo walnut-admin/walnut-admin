@@ -1,0 +1,13 @@
+{
+  "extends": ["//"],
+  // SDK 目录组子包：platform-any + layer-infra（与 sign 子包同形；packages/platform-any/sdk/* 由根 tag 规则匹配）。
+  "tags": ["kind-lib", "platform-any", "layer-infra"],
+  // 双模构建（ESM + CJS + d.ts，多入口）+ 单文件 IIFE/混淆产物都在 dist/（根 build.outputs 的
+  // dist/** 覆盖，含 auth-sdk-artifacts.json）；verify 脚本依赖本次 build 的产物，所以 test 显式
+  // 依赖本包 build。不再写空 outputs（那会让 turbo 缓存命中时不回放 ESM/CJS/IIFE 产物）。
+  "tasks": {
+    "test": {
+      "dependsOn": ["^build", "build"]
+    }
+  }
+}

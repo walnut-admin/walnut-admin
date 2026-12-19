@@ -87,7 +87,7 @@ describe('验证提交', () => {
     expect(controller.error.value).not.toBe('')
   })
 
-  it('6 位 TOTP 成功：verify → applySession → verified → onVerified', async () => {
+  it('6 位 TOTP 成功：verify → await applySession → verified → onVerified', async () => {
     const onVerified = vi.fn()
     const { controller, verify, applySession } = setup({ onVerified })
     await controller.load()
@@ -99,6 +99,46 @@ describe('验证提交', () => {
     expect(applySession).toHaveBeenCalledExactlyOnceWith(ROTATION)
     expect(controller.phase.value).toBe('verified')
     expect(onVerified).toHaveBeenCalledTimes(1)
+  })
+
+  it('applySession 异步等待存储就绪；拒绝时回可重试态且不显示成功', async () => {
+    const onVerified = vi.fn()
+    const order: string[] = []
+    const controller = createMfaController({
+      getStatus: async () => STATUS,
+      verify: async () => ROTATION,
+      applySession: async () => {
+        await Promise.resolve()
+        order.push('applied')
+      },
+      onVerified,
+    })
+    controllers.push(controller)
+    await controller.load()
+
+    controller.setCode('123456')
+    await controller.submit()
+    expect(order).toEqual(['applied'])
+    expect(controller.phase.value).toBe('verified')
+    expect(onVerified).toHaveBeenCalledTimes(1)
+
+    const failOnVerified = vi.fn()
+    const failing = createMfaController({
+      getStatus: async () => STATUS,
+      verify: async () => ROTATION,
+      applySession: async () => {
+        throw new Error('storage vault unavailable')
+      },
+      onVerified: failOnVerified,
+    })
+    controllers.push(failing)
+    await failing.load()
+    failing.setCode('123456')
+    await failing.submit()
+
+    expect(failing.phase.value).toBe('idle')
+    expect(failing.error.value).not.toBe('')
+    expect(failOnVerified).not.toHaveBeenCalled()
   })
 
   it('备用码模式：归一化后提交（大写、去分隔符）', async () => {
@@ -163,5 +203,54 @@ describe('验证提交', () => {
     expect(controller.code.value).toBe('')
     expect(controller.error.value).toBe('')
     expect(controller.errorCode.value).toBeNull()
+  })
+
+  it('信任此设备默认关闭；TOTP 开启后随 verify 透传 trusted=true', async () => {
+    const { controller, verify } = setup()
+    await controller.load()
+
+    expect(controller.trusted.value).toBe(false)
+    expect(controller.canTrustDevice.value).toBe(true)
+
+    controller.setTrusted(true)
+    expect(controller.trusted.value).toBe(true)
+    controller.setCode('123456')
+    await controller.submit()
+
+    expect(verify).toHaveBeenCalledExactlyOnceWith({ code: '123456', trusted: true })
+  })
+
+  it('备用码恢复不支持信任设备：切到备用码清掉 trusted，且 verify 强制 false', async () => {
+    const { controller, verify } = setup()
+    await controller.load()
+
+    controller.setTrusted(true)
+    controller.setMethod('backup')
+
+    expect(controller.canTrustDevice.value).toBe(false)
+    expect(controller.trusted.value).toBe(false)
+    // 备用码模式下再次尝试开启也被忽略
+    controller.setTrusted(true)
+    expect(controller.trusted.value).toBe(false)
+
+    controller.setCode('abcd-efgh-jklm')
+    await controller.submit()
+
+    expect(verify).toHaveBeenCalledExactlyOnceWith({
+      code: 'ABCDEFGHJKLM',
+      trusted: false,
+    })
+  })
+
+  it('切回 TOTP 后信任开关恢复可用但保持默认关闭', async () => {
+    const { controller } = setup()
+    await controller.load()
+
+    controller.setMethod('backup')
+    expect(controller.canTrustDevice.value).toBe(false)
+    controller.setMethod('totp')
+
+    expect(controller.canTrustDevice.value).toBe(true)
+    expect(controller.trusted.value).toBe(false)
   })
 })

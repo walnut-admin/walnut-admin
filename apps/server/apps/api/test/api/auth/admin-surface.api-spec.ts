@@ -10,10 +10,11 @@ import {
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { loginFixtureOnClient } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
+import { seedSensitiveEmailAnchor } from '../helpers/sensitive-availability'
 
 /**
  * F 段：管理面（role/menu/user/device 之外的）关键拒绝面与撤销即时性。
- * `/auth/keys` 是 **@HasRole(root|developer)**，不是权限点 —— admin/visitor 命中 40106；
+ * `/auth/keys` 用独立权限点 `app:shared:vendor:keys`（不再是 root/developer 角色门）—— admin/visitor 无权限命中 40105，developer/root 20000；
  * `/app/key/current/RSA_PAIR` 是权限点 `app:key:read` —— 未授予的管理员 40105；
  * MFA status / 锁屏重置的身份类管理权限点（`system:user:mfa:totp:updateStatus` /`system:user:lock:reset`）未授予 → 40105；
  * 角色整组替换后旧 AT 下一次请求 40120（不等 AT 过期）。
@@ -43,6 +44,9 @@ describe('F 段：管理面 40106 / 40105 / 撤销即时性（account-matrix）'
   beforeAll(async () => {
     app = await createApiApp()
     matrix = await seedAccountMatrix(app)
+    // 一次性 ticket：admin 账号也会访问 MFA status 等高敏端点；挂 security email 锚点后
+    // auto-step-up 才可走 40119→ticket→重放，最终命中权限拒绝 40105（不再是 40000）。
+    await seedSensitiveEmailAnchor(app, matrix.accounts.admin.userId, 'admin-surface')
 
     rootClient = await WalnutApiClient.create(app)
     adminClient = await WalnutApiClient.create(app)
@@ -53,11 +57,11 @@ describe('F 段：管理面 40106 / 40105 / 撤销即时性（account-matrix）'
     await loginMatrixAccount(app, multiClient, matrix.accounts.multiRole)
   })
 
-  it('/auth/keys 角色门：admin 40106、developer 20000、root 20000', async () => {
+  it('/auth/keys 权限门：admin 40105、developer 20000、root 20000', async () => {
     await loginFixtureOnClient(app, adminClient, matrix.accounts.admin)
     const adminDenied = await adminClient.root('GET', adminClient.apiPath('/auth/keys'))
     expect(bodyOf(adminDenied).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
     )
 
     await loginFixtureOnClient(app, adminClient, matrix.accounts.developer)

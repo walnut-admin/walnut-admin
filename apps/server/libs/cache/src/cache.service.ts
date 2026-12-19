@@ -3,8 +3,9 @@ import type {
   IWalnutAdminCacheListRequest,
   IWalnutAdminCacheListRow,
 } from './cache-list.types'
-import * as process from 'node:process'
 import { Injectable, Logger } from '@nestjs/common'
+import { getProcessEnv } from '@walnut-server/const/app/env'
+import { WalnutAdminExceptionCacheError } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { normalizeListPage } from '@walnut-server/utils/list-page'
@@ -29,7 +30,7 @@ interface WalnutAdminCacheContent<T = any> extends IWalnutAdminCacheOptions {
 
 /** 取当前进程的键前缀：每次读 env，避免测试 setupFiles 与模块加载顺序耦合 */
 function activeCachePrefix(fallback: string): string {
-  const prefix = process.env.APP_CACHE_PREFIX?.trim()
+  const prefix = getProcessEnv().APP_CACHE_PREFIX?.trim()
   return prefix === undefined || prefix === '' ? fallback : prefix
 }
 
@@ -48,6 +49,14 @@ export function stripWalnutAdminCacheKey(fullKey: string): string {
     return fullKey.substring(cachePrefix.length)
   }
   return fullKey
+}
+
+/**
+ * 当前生效的缓存键前缀（不含拼键用的末尾 `_`；默认 `WALNUT_CACHE`，`APP_CACHE_PREFIX` 覆盖）。
+ * 给自带键形、但需要与缓存域同前缀隔离的模块复用（如限流存储的 `:THROTTLE:` 命名空间）。
+ */
+export function getWalnutAdminCachePrefix(): string {
+  return activeCachePrefix('WALNUT_CACHE')
 }
 
 /**
@@ -291,6 +300,37 @@ return redis.call('DEL', KEYS[1])`,
   }
 
   /**
+   * 严格版 GETDEL 消费：仅键缺失返回 null；Redis 错误 / 损坏 JSON 抛 50002 CacheError。
+   * 供 OPAQUE 区分 state 缺失（40103）与基础设施故障（fail-closed）；通用 take() 语义不变。
+   * GETDEL 不可撤回：超时后服务端仍可能已消费，调用方不得假设未消费而自动重放。
+   */
+  public async takeStrict<T = any>(key: string): Promise<T | null> {
+    const cacheKey = getWalnutAdminCacheKey(key)
+
+    let raw: string | null
+    try {
+      raw = await this.redis.getDel(cacheKey)
+    } catch (error) {
+      this.logger.error(`[CacheTakeStrict] | Redis error consuming key: ${cacheKey}`, error)
+      throw new WalnutAdminExceptionCacheError()
+    }
+
+    if (raw === null) {
+      this.logger.debug(`[CacheTakeStrict] | Key not found: ${cacheKey}`)
+      return null
+    }
+
+    try {
+      const cache = JSON.parse(raw) as WalnutAdminCacheContent<T>
+      this.logger.debug(`[CacheTakeStrict] | Key consumed: ${cacheKey}`)
+      return cache.v
+    } catch (error) {
+      this.logger.error(`[CacheTakeStrict] | Corrupt cache payload: ${cacheKey}`, error)
+      throw new WalnutAdminExceptionCacheError()
+    }
+  }
+
+  /**
    * 原子「比对 + 失败计数 + 命中即删」—— 验证码消费的核心。
    * 语义（单个 Lua 脚本内完成，所有分支都在 Redis 侧串行）：
    * 主键不存在 → `missing`（码过期/未发送/已消费）；失败次数已达上限 → 删除主键并返回 `locked`；值匹配 → 删除主键 + 计数键，返回 `ok`（同一码只能成功一次）；值不匹配 → 计数 +1（首次写入时设置 TTL），达到上限当次即删码并返回 `locked`，否则 `mismatch`。
@@ -339,6 +379,37 @@ return 'mismatch'`,
     )
 
     return status as 'ok' | 'mismatch' | 'locked' | 'missing'
+  }
+
+  /**
+   * 原子认领单调递增计数（Lua）—— TOTP 时间步防重放的 Redis 侧 CAS。
+   * 语义：键不存在 → 写入 `value` + TTL → 成功；键存在且 `value > 当前值` → 覆盖 + 刷新 TTL → 成功；
+   * `value <= 当前值` → 拒绝（重放 / 乱序旧步）且不刷新 TTL；存量值损坏（非数字）同样拒绝（fail-closed）。
+   * 异常**不吞**：调用方必须把 Redis 不可用当成验证失败（不能放行未经防重放校验的验证码）。
+   */
+  public async claimIncreasingCounter(
+    key: string,
+    value: number,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    if (!Number.isSafeInteger(value) || !Number.isFinite(ttlSeconds) || ttlSeconds <= 0) {
+      throw new RangeError('[CacheClaimIncreasingCounter] invalid value or ttl')
+    }
+
+    const cacheKey = getWalnutAdminCacheKey(key)
+    const claimed = await this.redis.eval(
+      `local current = redis.call('GET', KEYS[1])
+if current then
+  local parsed = tonumber(current)
+  if not parsed or tonumber(ARGV[1]) <= parsed then return 0 end
+end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+return 1`,
+      { keys: [cacheKey], arguments: [String(value), String(ttlSeconds)] },
+    )
+
+    this.logger.debug(`[CacheClaimIncreasingCounter] | Key: ${cacheKey}, claimed: ${claimed === 1}`)
+    return claimed === 1
   }
 
   /**

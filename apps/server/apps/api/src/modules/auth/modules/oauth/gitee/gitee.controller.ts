@@ -1,3 +1,4 @@
+import type { IWalnutAdminOAuthProfileResolution } from '@walnut-server/auth'
 import type { IWalnutAdminSseClientData, IWalnutAdminSseOAuthPayload } from '@walnut/contract/sse'
 import {
   Controller,
@@ -15,19 +16,17 @@ import { ConfigService } from '@nestjs/config'
 
 import { ApiOkResponse, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger'
 
-import type { WalnutTxContext } from '@walnut-server/db'
 import type { IWalnutAdminClientType } from '@walnut/contract'
 import {
   AuthCookieService,
-  AuthSharedService,
   OAuthGiteeScope,
+  OAuthGiteeService,
   OAuthStateService,
   WalnutAdminGuardJwtFree,
 } from '@walnut-server/auth'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
 import { IWalnutAdminConstAppSettingAuthOAuthGiteeKeys } from '@walnut-server/const/app/setting'
 import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
-import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptions/base/406'
 import {
@@ -43,10 +42,6 @@ import {
   WalnutAdminDecoratorUser,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import {
-  SysUserIdentitySharedService,
-  WalnutAdminConstSysUserIdentityType,
-} from '@walnut-server/identity'
 import { SecurityRiskFailedLoginService } from '@walnut-server/security/risk/modules/failedLogin.service'
 import { AppTechSseService } from '@walnut-server/sse'
 import { SysLogAuthSharedService } from '@walnut-server/system'
@@ -77,14 +72,13 @@ export class OAuthGiteeController {
 
   constructor(
     private readonly configService: ConfigService,
-    private readonly authSharedService: AuthSharedService,
+    private readonly oauthGiteeService: OAuthGiteeService,
     private readonly sseService: AppTechSseService,
     private readonly authCookieService: AuthCookieService,
     private readonly failedLoginRiskService: SecurityRiskFailedLoginService,
-    private readonly userIdentitySharedService: SysUserIdentitySharedService,
     private readonly oauthStateService: OAuthStateService,
     private readonly logAuthSharedService: SysLogAuthSharedService,
-    // R3-B1：跨实例 SSE 投递。@Optional 让旧单测只构造前 8 个参数（无跨实例面）。
+    // R3-B1：跨实例 SSE 投递。@Optional 让旧单测只构造前 7 个参数（无跨实例面）。
     @Optional() private readonly oauthSseBridge?: OAuthSseBridgeService,
   ) {}
 
@@ -158,7 +152,6 @@ export class OAuthGiteeController {
 
   @Get('callback')
   @WalnutAdminGuardSignFree()
-  @WalnutTx()
   // callback 是浏览器跳转目标，响应是静态 HTML 结果页而不是
   // JSON 业务壳（登录结果走同 controller 的 SSE 通道投递），文档按 text/html 声明。
   @ApiOkResponse({
@@ -182,11 +175,11 @@ export class OAuthGiteeController {
   @Public({
     reason: 'OAuth Gitee callback: browser top-level redirect, realm/client bound in signed state',
   })
-  // try/catch 在 handler 内部完成（业务失败也要返回同一个结果页，由 SSE 投递真实结果），
-  // 不要改成 @UseFilters(OAuthExceptionFilter) —— 那会让浏览器拿到 JSON 错误页。
+  // try/catch 在 handler 内部完成：事务边界在 OAuthGiteeService.loginWithOAuth，
+  // 失败时事务已回滚，handler 在事务**外**投递失败 SSE / 返回结果页
+  // （不再用 @WalnutTx 吞掉异常导致部分写入被提交）。
   async callback(
-    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
-    @WalnutTxSession() ctx: WalnutTxContext,
+    @WalnutAdminDecoratorUser() resolution: IWalnutAdminOAuthProfileResolution,
     @Request() req: IWalnutAdminExpressRequest,
     @I18n() i18n: I18nContext,
   ) {
@@ -213,23 +206,21 @@ export class OAuthGiteeController {
     const sseClientId = this.getSseClientId(deviceId)
 
     try {
-      // refresh 写腿迁 PG —— 单 em（identity 写腿本就 ctx.em）
-      const { accessToken, refreshTokenJti, authSessionKey } =
-        await this.authSharedService.generateAuthTokens(
-          user,
+      // 账号解析/建号/绑定 + 邮箱身份校验 + 令牌签发在同一个 service 事务内原子完成；
+      // 事务提交后这里才回种 cookie / 投递 SSE（失败已在 service 内回滚并补偿会话）。
+      const { accessToken, refreshTokenJti, authSessionKey, accessPayload } =
+        await this.oauthGiteeService.loginWithOAuth({
+          ...resolution,
+          language: lang,
           deviceId,
-          ctx.em,
-          undefined,
-          tokenClientContext,
-        )
+          clientContext: tokenClientContext,
+        })
 
-      // Mark email identity as verified after successful OAuth validation
-      await this.userIdentitySharedService.verifyIdentity(
-        user.userId,
-        WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
-        'login',
-        ctx.em,
-      )
+      // AuthLog 审计从 req.user 读 userId / userName / realm：回填解析后的账号 payload
+      // （旧策略在 guard 阶段返回 payload 的等价物，不改变审计口径）
+      if (accessPayload !== undefined) {
+        req.user = accessPayload
+      }
 
       // Set refresh token jti to cookie
       this.authCookieService.setRTJtiCookie(req, refreshTokenJti)

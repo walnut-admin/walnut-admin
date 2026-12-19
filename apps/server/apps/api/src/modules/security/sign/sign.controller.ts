@@ -1,22 +1,29 @@
 import type { SchemaObject } from '@nestjs/swagger'
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common'
+import { Body, Controller, HttpCode, HttpStatus, Logger, Post, Req } from '@nestjs/common'
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
 import {
   ApiWalnutOkResponse,
   WalnutAdminSwaggerResponseSuccessSchemeData,
 } from '@walnut-server/decorators/swagger'
+import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptions/base/406'
+import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
 import {
+  AuthenticatedOnly,
   Public,
   RequireClientType,
-  WalnutAdminDecoratorDeviceId,
+  resolveSignDeviceSource,
   WalnutAdminDecoratorEncryptResponse,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardLockFree,
+  WalnutAdminGuardMFAFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import {
+  SecuritySignChallengeRequestDTO,
+  SecuritySignChallengeResponseDTO,
   SecuritySignHandShakeRequestDTO,
+  SecuritySignResetRequestDTO,
   SecuritySignService,
   SecuritySignSessionKeyResponseDTO,
 } from '@walnut-server/security'
@@ -41,12 +48,22 @@ const SIGN_INITIAL_DATA_SCHEMA: SchemaObject = {
   ],
 }
 
+/**
+ * `/security/sign/*`：四端统一 RSA + PoP + aes-key 握手（旧 native signKey 通道已删）。
+ * deviceId 来源由 `resolveSignDeviceSource` 裁决：admin/desktop 只认签名 DEVICE_ID cookie；
+ * native 需有效 AT + `x-device-id` 且与会话绑定（匿名 / 缺失 / 错配 → 拒绝，不回落 cookie）。
+ * MFAFree（Round7）：旧 signKey 签发端点曾是 admin-native 在第二因子前拿签名材料的唯一路径；
+ * `/auth/mfa/verify` 受 SignGuard 约束，若握手被 MFA 拦成 40115 会死锁；这里仅跳 MFA 检查，
+ * JWT/Device/CAP/Sign 仍校验，业务端点仍由 MFA guard 按会话状态拒绝。
+ */
 @Controller(SecurityRoutes.SIGN)
 @ApiTags('security/sign')
 @WalnutAdminGuardSignFree()
 @WalnutAdminGuardCapFree()
-// K3.5：请求签名握手是登录前置，所有端（含 miniapp / mobile-app）都要能登记公钥。
-@Public({ reason: 'request-signing handshake: anonymous RSA key registration per device' })
+// MFA-pending 会话（AT 已签发、mfaVerified=false）在验 MFA 前仍需通过本身为
+// SignFree 的握手取 aesKey/登记设备 RSA；旧 native signKey 控制器同样 MFAFree。
+// 这里只放行 RSA 公钥登记/挑战/aesKey 下发，不改变后续受保护端点的 MFA 门。
+@WalnutAdminGuardMFAFree()
 @RequireClientType(
   ClientType.ADMIN_WEB,
   ClientType.ADMIN_DESKTOP,
@@ -59,7 +76,36 @@ const SIGN_INITIAL_DATA_SCHEMA: SchemaObject = {
 // `device/initial`（同为 DeviceFree 的引导端点）一直没跳 IP 且工作正常 ⇒ 握手端点
 // 不需要这个豁免。回归钉子见 api-spec 的 G14。
 export class SecuritySignController {
+  private readonly logger = new Logger(SecuritySignController.name)
+
   constructor(private readonly securitySignService: SecuritySignService) {}
+
+  /**
+   * R2 PoP 第一步：申请一次性挑战（RSA-OAEP-SHA256 密文）。
+   * 与 initial 同族（IP / Risk 敏感度表内；SignFree / CapFree / DeviceFree / LockFree）。
+   */
+  @Post('challenge')
+  @HttpCode(HttpStatus.OK)
+  @ApiWalnutOkResponse({
+    description:
+      'issue a one-time proof-of-possession challenge for signing public-key registration (required for first registration and force overwrite)',
+    DTO: SecuritySignChallengeResponseDTO,
+  })
+  @ApiOperation({
+    summary: 'Issue a proof-of-possession challenge for the signing handshake',
+  })
+  @Public({
+    // 可选 JWT：admin/desktop 匿名 PoP（无 AT）；native 登录后带 AT 绑定（见上方 deviceId 规则）。
+    auth: 'optional',
+    reason:
+      'request-signing handshake challenge: admin/desktop anonymous PoP via signed device cookie, native authenticated via AT-bound x-device-id',
+  })
+  async getChallenge(
+    @Req() req: IWalnutAdminExpressRequest,
+    @Body() payload: SecuritySignChallengeRequestDTO,
+  ) {
+    return this.securitySignService.challenge(this.requireSignDeviceId(req), payload)
+  }
 
   @Post('initial')
   @HttpCode(HttpStatus.OK)
@@ -71,11 +117,16 @@ export class SecuritySignController {
   @ApiOperation({
     summary: 'Register the client RSA public key for request signing',
   })
+  @Public({
+    auth: 'optional',
+    reason:
+      'request-signing handshake registration: RSA public-key registration with proof of possession; admin/desktop anonymous via signed device cookie, native authenticated via AT-bound x-device-id',
+  })
   async initial(
-    @WalnutAdminDecoratorDeviceId() deviceId: string,
+    @Req() req: IWalnutAdminExpressRequest,
     @Body() payload: SecuritySignHandShakeRequestDTO,
   ) {
-    return this.securitySignService.initial(deviceId, payload)
+    return this.securitySignService.initial(this.requireSignDeviceId(req), payload)
   }
 
   @Post('aes-key')
@@ -85,8 +136,86 @@ export class SecuritySignController {
     DTO: SecuritySignSessionKeyResponseDTO,
   })
   @WalnutAdminDecoratorEncryptResponse<SecuritySignSessionKeyResponseDTO>('aesKey')
-  async getAesKey(@WalnutAdminDecoratorDeviceId() deviceId: string) {
-    const res = await this.securitySignService.getAesKey(deviceId)
+  @Public({
+    auth: 'optional',
+    reason:
+      'request-signing handshake AES key: admin/desktop anonymous PoP via signed device cookie, native authenticated via AT-bound x-device-id',
+  })
+  async getAesKey(@Req() req: IWalnutAdminExpressRequest) {
+    const res = await this.securitySignService.getAesKey(this.requireSignDeviceId(req))
     return new SecuritySignSessionKeyResponseDTO(res)
+  }
+
+  /**
+   * R2-B 丢钥安全重置：清设备 RSA 公钥 + aesKey + sign ticket。
+   * 属「签名通道引导族」→ SignFree（重置就是为了修好已损坏的签名通道）；但鉴权不降级：
+   * `@AuthenticatedOnly` 要求有效 AT + 设备绑定（cookie / AT 绑定的 x-device-id）+ 高敏验证
+   * （`SecuritySignService.reset` 强制；缺证明 → 40119，绝不匿名放行）。
+   */
+  @Post('reset')
+  @HttpCode(HttpStatus.OK)
+  @WalnutAdminGuardMFAFree()
+  @ApiWalnutOkResponse({
+    description:
+      'reset the device signing key after proving a fresh login / MFA step-up (clears RSA public key, aesKey and sign ticket)',
+    primitive: 'boolean',
+  })
+  @ApiOperation({
+    summary: 'Reset the device signing key (old private key lost or corrupted)',
+  })
+  @AuthenticatedOnly()
+  async reset(
+    @Req() req: IWalnutAdminExpressRequest,
+    @Body() payload: SecuritySignResetRequestDTO,
+  ) {
+    const user = req.user
+    if (user === undefined || user === null) {
+      throw new WalnutAdminExceptionAccessTokenExpired()
+    }
+
+    const deviceId = this.requireSignDeviceId(req)
+    const subject = req.auth?.subject
+
+    // AT ↔ 设备绑定：JWT 校验按 (userId, deviceId, sid) 会话键取会话，这里再核对请求级上下文
+    // 写下的 subject.deviceId（与签名 cookie / AT 绑定 header 同源）。缺 subject（上下文写失败）
+    // 不新增拒绝面，JWT 层已经绑定过。
+    if (subject !== undefined && subject !== null && subject.deviceId !== deviceId) {
+      this.logger.warn(
+        `Sign reset rejected: access token is bound to another device (client=${req.user?.ct ?? 'unknown'})`,
+      )
+      throw new WalnutAdminExceptionDeviceNotAcceptable()
+    }
+
+    return this.securitySignService.reset(
+      {
+        userId: subject?.userId ?? user.userId,
+        sessionId: subject?.sessionId ?? user.sid ?? '',
+        deviceId,
+        realm: subject?.realm ?? user.realm,
+        clientType: subject?.clientType ?? user.ct,
+        mfaVerified: user.mfaVerified,
+        mfaSetup: user.mfaSetup,
+      },
+      payload,
+    )
+  }
+
+  /**
+   * 解析并校验 deviceId（形态 `d1_` + 32 hex）：来源 / AT 绑定规则由 `resolveSignDeviceSource`
+   * 按 clientType/上下文统一裁决；本控制器只把拒绝映射成既有 40605（admin header-only 历史口径，
+   * native 匿名 / 无 AT / 错配同码，不区分原因避免泄露 AT 有效性）。
+   */
+  private requireSignDeviceId(req: IWalnutAdminExpressRequest): string {
+    const resolution = resolveSignDeviceSource(req, { validateDeviceId: true })
+
+    if (!resolution.ok) {
+      this.logger.warn(
+        `Sign handshake device rejected: reason=${resolution.reason}, ` +
+          `client=${resolution.profile.clientType}, native=${resolution.profile.native}`,
+      )
+      throw new WalnutAdminExceptionDeviceNotAcceptable()
+    }
+
+    return resolution.deviceId
   }
 }

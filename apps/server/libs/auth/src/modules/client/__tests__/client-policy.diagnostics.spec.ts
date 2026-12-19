@@ -13,10 +13,12 @@ function sources(
     onNewLogin: 'default',
     replaceScope: 'default',
     absoluteTtlSeconds: 'default',
+    allowedLoginChannels: 'default',
     requireDevice: 'default',
     requireSign: 'default',
     requireCap: 'default',
     requireMfa: 'default',
+    requireMfaSetup: 'default',
     status: 'default',
     ...patch,
   }

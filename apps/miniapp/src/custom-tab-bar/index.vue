@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'wevu'
+import { onMounted, onUnmounted, ref } from 'wevu'
 import { t } from '@/i18n'
-import { useTheme } from '@/i18n/theme'
+import { getThemeClassName, useTheme } from '@/i18n/theme'
 import {
   buildTabBarView,
   getNavigationProjection,
   readCurrentRoute,
+  subscribeNavigationProjection,
   syncCustomTabBar,
 } from '@/navigation/navigation'
 
@@ -37,9 +38,27 @@ function isActive(index: number): boolean {
   return (selected.value < 0 ? 0 : selected.value) === index
 }
 
+function refreshFromProjection(): void {
+  const view = buildTabBarView(
+    getNavigationProjection(),
+    (key, fallback) => (key ? t(key, fallback) : fallback),
+    getThemeClassName(),
+    readCurrentRoute(),
+  )
+  tabs.value = view.tabs
+  selected.value = view.selected
+  themeClass.value = view.themeClass
+}
+
+const unsubscribeProjection = subscribeNavigationProjection(refreshFromProjection)
+
 onMounted(() => {
   // 组件挂载时页面栈已就绪：补一次选中态 / 主题（页面 onShow 可能先于组件创建）。
   syncCustomTabBar()
+})
+
+onUnmounted(() => {
+  unsubscribeProjection()
 })
 
 function handleTabClick(index: number): void {

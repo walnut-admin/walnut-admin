@@ -1,3 +1,4 @@
+import type { IWalnutAdminGoogleProfileResolution } from './google.service'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
@@ -5,11 +6,9 @@ import { ConfigService } from '@nestjs/config'
 import { PassportStrategy } from '@nestjs/passport'
 
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
-import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { WalnutAdminExceptionOAuthFailed } from '@walnut-server/exceptions/business/auth'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { Strategy } from 'passport-local'
-import { AuthGoogleService } from './google.service'
 
 /**
  * Google FedCM id_token 的 JWKS 端点。
@@ -33,10 +32,7 @@ export class AuthGoogleStrategy extends PassportStrategy(
 
   private readonly jwks = createRemoteJWKSet(GOOGLE_JWKS_URL)
 
-  constructor(
-    private readonly configService: ConfigService,
-    private readonly authGoogleService: AuthGoogleService,
-  ) {
+  constructor(private readonly configService: ConfigService) {
     super({
       passReqToCallback: true,
       usernameField: 'credential',
@@ -101,7 +97,15 @@ export class AuthGoogleStrategy extends PassportStrategy(
     }
   }
 
-  async validate(request: IWalnutAdminExpressRequest, credential: string, _password: string) {
+  /**
+   * guard 阶段只做 id_token 验签与日志脱敏，**不触碰数据库**：
+   * 账号解析/建号/绑定与令牌签发统一由 controller 在同一个请求事务里完成。
+   */
+  async validate(
+    request: IWalnutAdminExpressRequest,
+    credential: string,
+    _password: string,
+  ): Promise<IWalnutAdminGoogleProfileResolution> {
     // 入口白名单（admin realm 浏览器/桌面壳）由 RealmGuard 在外部 id_token 校验之前
     // 执行；这里不再解析端 / 手写 40122。
     const ticket = await this.verify(credential)
@@ -116,14 +120,11 @@ export class AuthGoogleStrategy extends PassportStrategy(
 
     request.identifier = ticket.email
 
-    const deviceId = getWalnutAdminDeviceId(request) ?? ''
-
-    return this.authGoogleService.validateGoogle(
-      ticket.sub,
-      ticket.email,
-      request.language,
-      deviceId,
-      ticket.picture,
-    )
+    return {
+      googleUserId: ticket.sub,
+      email: ticket.email,
+      name: ticket.name,
+      picture: ticket.picture,
+    }
   }
 }

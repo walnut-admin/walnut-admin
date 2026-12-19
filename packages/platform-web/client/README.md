@@ -14,7 +14,7 @@
 
 - `browser/` —— 只用浏览器 API、**不依赖 Vue**：`crypto/`（RSA-OAEP / AES-GCM / HMAC-SHA256 / HKDF 的 Web Crypto 包装 + `const.ts` 算法常量 + `transformer.ts` 字节/Base64/Hex/UTF-8 变换）、`file/`（base64 ↔ Blob、四个下载函数）、`cookie.ts`、`window/base64.ts`、`shared.ts`（设备与浏览器能力探测，并 re-export `@walnut/utils/object-paths`）
 - `hooks/` —— Vue composable：`core/`（`useState` / `useProps` / `useContext` / `useLocalRefresh`）、`vueuse/`（vueuse 薄封装）、`web/`、`component/`
-- `persistent/` —— 存储子系统：`storage/`（sync / async 两个与 `ref` 同形的 composable；过期定时器逻辑内联在其中）、`idb/`（存在 IndexedDB 里的 AES-GCM 主密钥）、`enhance/`（AES-GCM / Base64 增强层；`async.ts` / `sync.ts` 是给任意 `Storage` 套透明加解密的装饰器，2026-11 从 `@walnut/utils` 搬来）
+- `persistent/` —— 存储子系统：`storage/`（sync / async 两个与 `ref` 同形的 composable；过期定时器逻辑内联在其中）、`storage-vault/`（**Web storage vault adapter**：`web.ts` 的 `WebStorageVault` / `openWebStorageVault` 状态机 + `legacy.ts` 的旧密文只读解码；2026-12-19 Round5 从 `@walnut/storage-sdk` 迁入）、`idb/`（IndexedDB keyring port + `createStorageVault` / `getStorageVault` 单例 + admin namespace / legacy allowlist 常量）、`enhance/`（AES-GCM 走 Web storage vault：non-extractable 主密钥 + v2 记录 + 旧 extractable 值自动迁移；Base64 增强层仍原样。`async.ts` / `sync.ts` 是给任意 `Storage` 套透明加解密的装饰器，2026-11 从 `@walnut/utils` 搬来）
 - `types/` —— Vue 专属类型声明（`.d.ts`）
 - `api/` —— 宿主无关的 CRUD 客户端：`base.ts` 的 `BaseAPI` / `BaseAPIType`（泛型 CRUD 请求面，HTTP 客户端经 `client: () => BaseAPIHttpClient` **函数注入**，不 import 宿主实例）与 `path.ts` 的路由模板填参 / 拼接 helper（`fillRoute` / `appendRoute`）。2026-12 B1 从 admin 的 `api/base.ts` / `api/path.ts` 下沉，admin 保留 re-export + `getAppAxios` 绑定层
 - `queue.ts`、`regex.ts` —— 顶层单文件：`SingletonPromise<T>`（并发去重）与 `isEmailAddress` / `isPhoneNumber`（全锚定）。这两个不依赖浏览器 API，留在这里的理由是**消费者位置与当前批次范围**：2026-11 批次 4（决策 D7）从 `@walnut/utils` 下沉到这里，当时只有前端消费；将来出现跨端消费者时，按 ADR 0035 的纯度判据（零平台专有 API + ≥1 消费者）迁回 platform-any，而不是「纯函数不能上提」。
@@ -43,6 +43,7 @@
 | `hooks/**`                                 | `useState`、`useProps`（+ 类型 `IHooksUseProps`）、`useContext`、`localRefreshFlag` / `toggleLocalRefreshFlag`、vueuse 薄封装（`useSharedBattery` / `useSharedNetwork` / `useWindowResize` …）、`useBlob`、`useLinkTag`、`useGlobalAsyncComponent` |
 | `hooks/web/useDarkMode`                    | `createDarkMode` / `useDarkMode`（共享单例：可写 `isDark` + `toggleDark`，含 View Transition 扩散动画与 vueuse `useDark` 持久化）                                                                                                                  |
 | `persistent/**`                            | `enhancedAesGcmLocalStorage`、`enhancedBase64LocalStorage`、`getStorageIdbKey`、`removeStorageItemsContaining`                                                                                                                                     |
+| `persistent/storage-vault/**`              | `openWebStorageVault` / `WebStorageVault` / `createNonExtractableVaultKey`（`web`）、`decryptLegacyValue`（`legacy`）：Web adapter + 旧主密钥迁移（普通消费方一般经 `enhancedAesGcmLocalStorage` 间接使用）                                        |
 
 ## 怎么用
 
@@ -66,10 +67,41 @@ const plain = await aesGcmDecrypt(key, cipher) // 解不开时返回 null，不�
 
 ## 依赖与边界
 
-- **运行期依赖**：`@vueuse/core`、`@walnut/api-types`（`api/path.ts` 的 `ApiPath` / `ApiPathPrefix` 约束）、`@walnut/contract`（`browser/crypto/const.ts` 从 `AES_GCM_WIRE` 派生算法常量，`api/base.ts` 用分页契约）、`@walnut/types`、`@walnut/utils`（只剩 `object-paths` 一个入口）、`detectincognitojs`、`easy-fns-ts`、`idb`、`js-base64`（`browser/crypto/transformer.ts`）、`lodash-es`、`superjson`（版本一律经 `catalog:`）。
+- **运行期依赖**：`@vueuse/core`、`@walnut/api-types`（`api/path.ts` 的 `ApiPath` / `ApiPathPrefix` 约束）、`@walnut/contract`（`browser/crypto/const.ts` 从 `AES_GCM_WIRE` 派生算法常量，`api/base.ts` 用分页契约）、`@walnut/crypto-sdk`（AES/RSA 原语兼容层的真实实现）、`@walnut/storage-sdk`（**仅核心**：v2 记录 / AAD / keyring / SecureVault）、`@walnut/types`、`@walnut/utils`（只剩 `object-paths` 一个入口）、`detectincognitojs`、`easy-fns-ts`、`idb`、`js-base64`（`browser/crypto/transformer.ts`）、`lodash-es`、`superjson`（版本一律经 `catalog:`）。Web vault adapter 在本包 `persistent/storage-vault`，不再由 storage-sdk 提供。
 - **peerDependencies**：`vue` —— 单例由宿主 app 提供；2026-08-08 从 `dependencies` 移入 peer。
 - **谁依赖它**：`@walnut/admin`（`workspace:*`）。它自己既不依赖 `@walnut/http`，也不依赖 admin 的组件树。
 - **turbo 标签**：`shared` + `platform-web` —— `shared` 不得依赖任何 app 包，`platform-any` / `platform-node` 不得依赖 `platform-web`。
+
+## Web storage vault adapter（2026-12-19 Round5 从 storage-sdk 迁入）
+
+**为什么在 client**：`@walnut/storage-sdk` 是 platform-any 核心（记录 v2 / AAD / keyring / SecureVault）。Web adapter 依赖 localStorage 形状、IndexedDB keyring、`navigator.locks` 与旧 Web 密文格式，并带 admin 业务迁移白名单 —— 属于 Web 端 adapter / admin 数据迁移，不是通用存储核心。Round5 将其从 SDK 移出，SDK 不再导出 `WebStorageVault` / `openWebStorageVault` / `decryptLegacyValue` 等，红线测试禁止它们回流。
+
+**文件与接线**
+
+- `persistent/storage-vault/web.ts`：`WebStorageVault` / `openWebStorageVault` / `createNonExtractableVaultKey`、`WebVaultKeyringPort` / `WebLockRunner` / `MigrationResult` 类型。只用注入端口，不直接读 DOM 全局。
+- `persistent/storage-vault/legacy.ts`：旧 `enhancedAesGcmLocalStorage` 密文 `base64(iv|ct|tag)` 的只读解码（仅迁移期；v1 永不回写）。
+- `persistent/storage-vault/__tests__/fakes.ts`：内存 KV / keyring / 旧密钥 / 共享锁测试替身（随 adapter 迁入）。
+- `persistent/idb/index.ts`：`createIdbKeyringPort`（单 readwrite 事务二次检查 + revision CAS，含旧 `aes-gcm-master` 读取/删除）、`createStorageVault` / `getStorageVault`、`getCrossTabLock`（Web Locks 不可用时退化为进程内队列）。**admin 业务常量留在端 adapter**：`ENHANCED_STORAGE_NAMESPACE = 'walnut-admin.local-storage'`、`LEGACY_ENCRYPTED_STORAGE_KEYS = WA__RSA_PUBLIC_KEY / WA__RSA_PRIVATE_KEY / WA__REMEMBER`（不再出现在 SDK）。
+- `persistent/enhance/index.ts`：`enhancedAesGcmLocalStorage(true)` 包装 vault 为 `IStorageAsync`（`length` / `key()` 仍为 localStorage 视图）。
+- admin 接线：`app-security` 的 RSA 两字段（30 天 TTL）与 `user-auth` 的 remember 经 `enhancedAesGcmLocalStorage(true)` 自动走新层；PEM 形状 / 字段名 / TTL 不变。
+
+**迁移状态机**（`MigrationResult.status`）
+
+| 现状                                        | 行为                                                                             | 结果                                                       |
+| ------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| 无 keyring、无旧 key                        | 生成 non-extractable keyring → 只写 v2                                           | `no-legacy`                                                |
+| 无 keyring、有旧 `aes-gcm-master`           | 建 keyring → `legacyKeys` 逐个迁移 → 全部校验 → 删旧 key                         | `complete`                                                 |
+| 有 keyring、有旧 key（崩溃 / 部分失败恢复） | 已是合法 v2 的键校验后计入 `alreadyMigrated`；其余按旧密文迁移；全通过才删旧 key | `complete`；若仍有失败 → `failed`                          |
+| 有 keyring、无旧 key                        | 正常 v2 读写                                                                     | `no-legacy`（首启后 `getMigrationState()` 仍保留上次结果） |
+| 有旧 key 但 `legacyKeys` 为空               | 不迁移、不删；旧值仍可双读，新写 v2                                              | `legacy-readonly`                                          |
+
+迁移细节：只检查 `legacyKeys` 白名单（其它 key 不读不删）；允许值 = 缺失 / 合法 v2（过期删掉也算 OK）/ 旧格式按旧 key 解密后写 v2（新 key + AAD + 回读校验）；任一键失败 → `failed` 且**保留旧 key** 供双读，已成功者已是 v2，`migrateLegacy()` 幂等重试；全部通过才 `deleteLegacyKey()`（删除失败 → `failed`，下次重试）；旧 key 只被读、不参与新写 / keyring / AAD；迁移后旧格式值 fail-closed（白名单键 → `missing-key`，其它 → `corrupt`，永不回退明文 / 静默 null）。
+
+**测试**：`src/persistent/storage-vault/web.test.ts`（11 tests：新装 non-extractable / 并发首启与 rotate / 迁移成功 / 部分失败双读 / 崩溃恢复 / legacy-readonly / RSA 响应端到端 / 无关 key 不动）、`idb/index.test.ts`（6 tests：IDB keyring + 迁移）、`enhance/index.test.ts`（3 tests）。`pnpm --filter @walnut/client test` = **22 files / 130 tests**；`@walnut/admin` = **56 files / 494 tests**（2026-12-19 Round6 最终口径，`main6-test2.log`）。
+
+**Round5 审计修复**：`persistent/storage/async.ts` 的 `useAppStorageAsync.read()` 现将 `getItem` 纳入 try，单条 `corrupt / missing-key / unsupported / version` 读错误按缺失移除并重建默认值（`837c953d`）；`unavailable` / 未知错误仍 fail-closed。真实 `WebStorageVault` 坏 legacy 值自愈用例已补（`enhance/index.test.ts`）。见 [Round5 四 SDK 独立审计](../../../apps/docs/src/zh-CN/content/monorepo/sdk-audit-round5.md)。
+
+**已知残留**：admin 的 namespace / legacy allowlist 常量仍在本包 `persistent/idb/index.ts`（端 adapter 配置，不在 SDK）；若要进一步下沉到 `apps/admin`，需把配置注入 `createStorageVault` 并保证 AAD namespace 与既有安装（`walnut-admin.local-storage`）兼容，本轮不做。
 
 ## 已知限制与延后工作
 

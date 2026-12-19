@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common'
 import { ConfigModule, ConfigService } from '@nestjs/config'
 import { MurLockModule } from 'murlock'
+import { MURLOCK_LOCK_OPTIONS } from './lock.options'
 import { WALNUT_ADMIN_LOCK } from './lock.port'
 import { MurLockAdapter } from './murlock.adapter'
 
@@ -23,14 +24,12 @@ import { MurLockAdapter } from './murlock.adapter'
           url: `redis://${configService.get('app.redis.host')}:${configService.get('app.redis.port')}`,
           password: configService.get('app.redis.pass'),
           // 可选逻辑库（默认 0）：集成测试租 1~15，锁键不落 dev 缓存
-          db: configService.get<number>('app.redis.db') ?? 0,
+          // 注意键名是 node-redis 的 `database`（不是 `db`）：旧写法 `db` 不被识别，锁键实际一直落
+          // DB 0；murlock 5 升级时按 redis 选项契约改正，默认 0 时生产行为不变。
+          database: configService.get<number>('app.redis.db') ?? 0,
         },
-        wait: 100,
-        maxAttempts: 50,
-        logLevel: 'warn',
-        ignoreUnlockFail: false,
-        failFastOnRedisError: false,
-        blocking: true,
+        // 续期 + unlock 失败容忍：理由与并发互斥语义见 lock.options.ts（F2 回归）
+        ...MURLOCK_LOCK_OPTIONS,
       }),
       inject: [ConfigService],
     }),

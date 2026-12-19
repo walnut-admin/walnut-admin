@@ -72,7 +72,7 @@ const MFA_ERROR_MESSAGES: Readonly<Record<MiniAppMfaErrorCode, string>> = {
   MFA_REQUIRED: '当前操作需要 MFA 验证，请输入动态验证码或备用码。',
   MFA_VERIFY_FAILED: '验证码错误或已失效，请重新输入。',
   INVALID_CODE: '验证码格式或内容不正确，请检查后重试。',
-  NOT_ENROLLED: '当前账号尚未绑定 TOTP，请先在管理端完成 MFA 绑定。',
+  NOT_ENROLLED: '当前账号尚未绑定 TOTP，请先在账号中心（Web / App）完成 MFA 绑定。',
   SESSION_ENDED: '当前登录会话已结束，请重新登录。',
   CLIENT_MISMATCH: '登录端类型不匹配，请重新登录。',
   CLIENT_NOT_ALLOWED: '当前端暂不能完成 MFA 验证，请稍后重试。',

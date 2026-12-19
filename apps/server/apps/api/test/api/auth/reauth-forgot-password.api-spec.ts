@@ -6,11 +6,12 @@ import { AppTechCacheVerifyCodeService } from '@walnut-server/cache'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { generate } from 'otplib'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
 import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
+import { clearOtpSendQuota } from '../helpers/otp-abuse'
 
 /**
  * F 段：再认证（reauth）与忘记口令的剩余矩阵。
@@ -56,8 +57,16 @@ describe('F 段：再认证功能开关 / OTP 通道 / 设备绑定 / 限流', (
         deviceIds,
       ])
       await api.cleanupWalnutCacheKeys(seed8, ...deviceIds, ...userIds, email)
+      if (app !== undefined) {
+        await clearOtpSendQuota(app)
+      }
     }
     await app?.close()
+  })
+
+  // 共享 supertest 源 IP：清掉 OTP 发送 IP / 设备配额维度，避免跨 spec 累积叠加
+  beforeEach(async () => {
+    await clearOtpSendQuota(app)
   })
 
   beforeAll(async () => {
@@ -68,7 +77,12 @@ describe('F 段：再认证功能开关 / OTP 通道 / 设备绑定 / 限流', (
     verifyCodeService = app.get(AppTechCacheVerifyCodeService)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `reauth-${seed8}`)
-    noIdentityFixture = await registerRootUserFixture(app, api.pgDataSource, `reauth-noid-${seed8}`)
+    noIdentityFixture = await registerRootUserFixture(
+      app,
+      api.pgDataSource,
+      `reauth-noid-${seed8}`,
+      { seedSecurityEmail: false },
+    )
     userIds.push(fixture.userId, noIdentityFixture.userId)
 
     // 已绑定且已验证的登录邮箱（reauth OTP 只发往账号上已存在的地址）
@@ -186,7 +200,7 @@ describe('F 段：再认证功能开关 / OTP 通道 / 设备绑定 / 限流', (
     expect(typeof bodyOf<string>(registerStart).data).toBe('string')
   })
 
-  it('OPAQUE 关闭 + OTP-only 登录 → reauth/otp 取票 → MFA 首绑成功（P2-4 不死锁）', async () => {
+  it('OPAQUE 关闭 + OTP-only 登录 → reauth/otp 取票 → MFA 首绑成功（不死锁）', async () => {
     const otpApi = await WalnutApiClient.create(app)
     deviceIds.push(otpApi.deviceId)
 
@@ -288,6 +302,11 @@ describe('F 段：再认证功能开关 / OTP 通道 / 设备绑定 / 限流', (
   })
 
   it('reauth 动态限流 4/60s：第 5 次 reauth/finish → 42900 且 Retry-After 反映封禁窗口', async () => {
+    // 前面的 OTP reauth 用例可能已把 api 的旧会话全端下线；重新登录拿新 AT 再测限流，
+    // 否则会先撞 40101（访问令牌失效）而不是 reauth/finish 的 40103。
+    api.setAuth(null)
+    api.setAuth(await performHttpOpaqueLogin(api, app, fixture))
+    await api.seedMfaVerifiedCache(fixture.userId)
     const statuses: number[] = []
     let lastRetryAfter = 0
 

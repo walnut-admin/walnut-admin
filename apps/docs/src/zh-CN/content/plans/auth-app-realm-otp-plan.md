@@ -1,11 +1,22 @@
 # App realm 登录：账号密码 + 手机/邮箱验证码（2026-12）
 
-> **状态：B2 / B3 / B4 已完成（自动化；真机 / runtime 证据待补）· B5 未开始**（2026-12-13 更新；
-> 原计划 2026-12-12）。本文只写现状、决策、接口、数据流、错误码、测试矩阵、批次与风险；
-> 不改业务代码、不 commit、不 push。**实施记录**：B2 后端 OTP app realm、B3 小程序登录 UI、
-> B4 app 账号密码均已落地并通过自动化验收；真机 / runtime 人工证据仍待补。下文 §0.3 与 §1
-> 是**立项时基线**（当时 OTP 白名单尚未含 `miniapp`），现状以代码、
-> [登录与账号域](../backend/permissions/login-account.md) 与 [Auth 路线图](../roadmap/auth.md) 为准。
+> **状态：历史计划（B2 / B3 已落地；B4 app 账号密码已被 ADR 0043 硬切取代并移除；B5 账号互联 / app MFA / 资料扩展已由 2026-12-17 收口波次实现（AU-19，决策 O-16 / ADR 0048））** ·
+> **2026-12-17 最终追记**：原「B5 暂停」已解除——app realm 自助身份绑定 / 解绑（canonical、advisory lock、冲突 40000、
+> 不自动合并、keep-one 含启用 OAuth、authzVersion bump）、OAuth 列表脱敏 / 敏感解绑、策略驱动 app MFA（AT
+> `mfaSetupRequired`、TOTP / WebAuthn 双域自助、`SysUserMfaTotpStatusGuard`）、资料 `age` 等值域校验 + admin /
+> miniapp UI 已实现；真实 API 13 场景与单测通过，真机验收仍按 AU-22 / 移动端清单人工执行。
+> **2026-12-16 最终口径**：统一 OPAQUE 已落地，**仅 `opaque-v1` 可按 OPAQUE 读取**；旧 app Argon2id /
+> 缺失 / 未知格式不转换 / 不双读（`resetRequired` 经 OTP 重置），`/auth/app/password/*`、旧 app-password
+> 模块 / 设置 / 依赖与旧密码入口已移除；普通用户经统一 OPAQUE
+> （`/auth/opaque/login/{start,finish,client-error}`）或 OTP 登录；**miniapp 已随 WXWebAssembly 全量上线
+> 接入 `opaqueClient:true` + 标准 CAP（`cap-wx`）与密码登录 / 设置 / 修改 UI**（原 OTP-only / 2027 门禁
+> 已被取代；DevTools 闭环通过，iOS / Android 真机兼容性待人工）。本文 B4 设计、旧路由常量、旧文件路径与旧
+> 命令仅作历史实施记录，不再代表现状；现状见 [登录与账号域](../backend/permissions/login-account.md)、
+> [realm 能力矩阵统一计划](./auth-realm-capability-unification-plan.md)、[spike 记录](./miniapp-wxwebassembly-cap-opaque-spike.md) 与 [Auth 路线图](../roadmap/auth.md)。
+>
+> **原状态（历史）**：B2 / B3 / B4 在 2026-12-13 已完成（自动化；真机 / runtime 证据待补），B5 未开始。
+> 本文只写现状、决策、接口、数据流、错误码、测试矩阵、批次与风险；不改业务代码、不 commit、不 push。
+> 下文 §0.3 与 §1 是**立项时基线**（当时 OTP 白名单尚未含 `miniapp`）。
 >
 > **2026-12-12 评审修订（已随批次落地）**：补齐原生端预认证通道（Risk / CAP / Sign）、
 > 40137 的五层同步成本、`dailyLimit` 的类型/默认值/读取面、admin 与 app 标识规范化的 hash 分叉、
@@ -1556,7 +1567,7 @@ miniapp signout 能撤 RT）；`openapi:check` / `contract:i18n` / `error-map.dr
 
 **改动面**：
 
-- `apps/server/libs/auth/src/modules/app-password/**`（新）：service、strategy、setting、
+- 旧 app 密码模块（B4 新建，已随 2026-12-16 P2 硬切移除）：service、strategy、setting、
   hash、DTO、constants。identity 读取必须按 §9.3：手机/邮箱找 user →
   `getValueByUserIdTypeAndPurpose(userId,'password','login')`。
 - `apps/server/libs/auth/src/modules/password/auth-password.service.ts`：二选一（§13 Q12）：
@@ -1598,7 +1609,8 @@ miniapp signout 能撤 RT）；`openapi:check` / `contract:i18n` / `error-map.dr
 - `apps/server/package.json` + `pnpm-workspace.yaml` + `pnpm-lock.yaml`：
   `@node-rs/argon2`（若选 Argon2id）；`audit:check`、Docker（`node:24-bookworm-slim`）
   构建验证；失败则 scrypt。
-- `apps/miniapp/src/api/app-password.ts`（新）；登录页密码 tab；i18n（`sys_locale`）；测试。
+- 小程序旧 app 密码客户端 API / 登录页密码 tab / i18n（`sys_locale`）/ 测试（已于 P2 硬切移除，
+  不保留旧路径；当前小程序为 OTP-only + legacy 微信）。
 - `apps/server/openapi.json` + `packages/generated/api-types/src/schema.d.ts`：重导出/重生成。
 - 文档：`login-account.md`、`auth.md`、`error-codes.md`、密码方案。
 
@@ -1837,37 +1849,21 @@ apps/docs/src/zh-CN/content/plans/miniapp-roadmap.md                      改（
 ### B4
 
 ```text
-apps/server/libs/auth/src/modules/app-password/**                         新
-apps/server/libs/auth/src/modules/password/auth-password.service.ts       改（APP_PASSWORD_SET / 包装）
-apps/server/libs/auth/src/modules/password/__tests__/auth-password.service.spec.ts 改
+上述 B4 app-password 模块、设置 / 路由常量、依赖与对应测试文件均已随 2026-12-16 P2 硬切移除，不再复述已删除路径。
+保留 / 变更的历史触点包括：
+apps/server/libs/auth/src/modules/password/auth-password.service.ts       改（现已服务统一 OPAQUE 重置）
 apps/server/libs/identity/src/user_identity/repo/user_identity.repo.service.ts 复用（getValueBy...）
-apps/server/apps/api/src/modules/auth/modules/app/**                      新
 apps/server/apps/api/src/modules/auth/auth-http.module.ts                 改
-apps/server/libs/guards/src/guards/risk.sensitivity.ts                    改（password 条目）
-apps/server/libs/guards/src/guards/__tests__/risk.sensitivity.spec.ts     改（fail-close 集合）
+apps/server/libs/guards/src/guards/risk.sensitivity.ts                    改（统一 OPAQUE 条目）
 apps/server/apps/api/test/architecture/permission-coverage.registry.ts    改（self-scope 豁免）
 apps/server/apps/api/test/architecture/data-scope-system-channel.registry.ts 改（如适用）
-apps/server/libs/const/src/app/cache.ts                                   改（APP_AUTH_PASSWORD）
-apps/server/libs/const/src/app/setting.ts                                 改（password keys）
-apps/server/libs/cache/src/service/appSettings.cache.ts                   改（默认值 + getter）
-apps/server/db/seed/app_setting.json                                      改（app.auth.password）
-apps/server/db/seed/sys_dict_data.json                                    改（sys_auth_type.password）
-apps/server/db/seed/sys_locale.json                                       改（dict label）
-packages/platform-any/contract/src/routes.ts                              改（APP_PASSWORD_*）
-packages/platform-any/contract/src/audit.ts                               改
-packages/platform-any/contract/src/__snapshots__/index.test.ts.snap      改（routes + audit）
-apps/server/apps/api/migrations/**                                        新（CHECK + setting）
-apps/server/package.json                                                  改（@node-rs/argon2）
-pnpm-workspace.yaml                                                       改（catalog）
-pnpm-lock.yaml                                                            改（锁文件）
+apps/server/db/seed/sys_locale.json                                       改
+apps/server/apps/api/migrations/**                                        历史（后续 migration 179357–179359 见 realm 计划 §12）
 apps/server/openapi.json                                                  改（重导）
 packages/generated/api-types/src/schema.d.ts                              改（重生成）
-apps/miniapp/src/api/app-password.ts                                      新
-apps/miniapp/src/pages/login/index.vue                                    改（密码 tab）
+apps/miniapp/src/pages/login/index.vue                                    改（最终 OTP-only，旧密码 tab 已移除）
 apps/miniapp/src/i18n/messages.ts                                         改（仅类型/re-export）
-apps/miniapp/src/http/axios-client.ts                                     改（password login sign-free / device）
-apps/server/apps/api/test/api/auth/app/password.api-spec.ts               新
-apps/server/apps/api/test/integration/auth/app.password.pg.int-spec.ts    新
+apps/miniapp/src/http/axios-client.ts                                     改
 apps/docs/src/zh-CN/content/backend/permissions/login-account.md          改
 apps/docs/src/zh-CN/content/backend/permissions/error-codes.md            改
 apps/docs/src/zh-CN/content/backend/modules/auth.md                       改

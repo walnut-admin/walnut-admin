@@ -25,6 +25,8 @@ mkdir -p /home/ubuntu/walnut-admin/deploy
 #   │   ├── conf.d/*.conf     ← 域名/证书路径已按现网填写
 #   │   └── certs/            ← SSL 证书 4 个文件（命名见第 4 步）
 #   └── logs/
+#   db-data-plane-runs/       ← 发版数据平面 run 证据（report/plan/audit + 含敏感行的 backup；
+#                               仅服务器本地、保留最近 5 份，不传 artifact / GitHub / git）
 ```
 
 3. **准备后端 env**：无需手动准备——`env/.env.production` 由 CI 每次部署自动生成（连接串 host 已替换为容器服务名）；仅本地验证场景才按 `deploy/env/README.md` 手动生成。
@@ -69,7 +71,7 @@ systemctl stop nginx && systemctl disable nginx   # 停宿主机 nginx
 
 ```
 verify（全量质量门禁）  ┐
-                        ├─→ images（构建推送三镜像）→ GitHub Release → deploy（拉镜像 + 滚动重启 + 健康检查）
+                        ├─→ images（构建推送三镜像）→ GitHub Release → deploy（拉镜像 + 滚动重启 + 迁移 + seed + Demo 数据平面 + 健康检查）
 images（构建推送镜像）  ┘
 ```
 
@@ -108,12 +110,14 @@ cd /home/ubuntu/walnut-admin/deploy && docker compose pull && docker compose up 
 它做的事（`deploy.yml` 的 `Seed reference data on server` 一步）：
 
 1. 从该 tag 的 Release 下载 `walnut-admin-seed-<版本>.tar.gz`（CI 直接 tar 仓内 `apps/server/db/seed/`
-   打出）；
+   打出；仓内存在 `apps/server/db/demo/` 时同一资产还含 `demo/`，见下一节）；
 2. `scp` 到服务器，解到部署目录下的 `seed-staging/`，与 seed 工具链一起 `docker cp` 进 **backend
    容器**（容器里有 Node 24 与 pg 依赖，服务器宿主机上没有仓库和工具链）；
 3. 在容器里跑 `db:seed:pg`（与开发侧同一条命令）：**按 id upsert，库收敛到仓** —— 已存在的行整行
    刷新为仓内值，junction 关联只补缺不回收，签名密钥缺 ACTIVE 才现造。幂等，重复跑安全。
 4. 在 postgres 容器里用 `psql` 打印每张参考表的行数 —— 那就是可复核的证据。
+5. 随后（仅当资产含 `demo/`）在同一 backend 容器里跑数据平面 `demo-to-prod`：先 dry-run、再
+   `--apply`；失败阻断部署，报告/备份回拷到宿主 `db-data-plane-runs/<时间戳>/`。详见下一节。
 
 **语义变更（明说）**：旧的"集合非空就整集跳过"通道，代价是后续版本新增的行
 永远到不了已有数据的库；现在收敛到仓，仓是唯一真源。**运维在后台改过的菜单名 / 设置，必须走回灌
@@ -135,6 +139,89 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://www.walnut-admin.com/api/syste
 **口令凭证不在这条路径上**：演示账号与第一个管理员的口令是 OPAQUE 注册记录，**绑定本环境的
 `AUTH_OPAQUE_SECRET`**，不能随仓库发布。它的建立是显式的一次性操作（见
 [`backend/postgresql.md`](../apps/docs/src/zh-CN/content/backend/postgresql.md) 的「哪些数据刻意不在仓库里」）。
+
+### 发版数据顺序与 Demo 数据平面（Demo → Prod，每次发版自动跑）
+
+一次发版在服务器上的数据顺序（任一步失败即阻断部署，不会带着半套数据进入健康检查）：
+
+```
+Deploy on server:
+  1. migration:run                  只负责结构：缺表/缺列/索引由 migration 建
+  2. db:seed:pg dry-run → apply     仓内参考数据（seed/）按 id upsert 收敛
+  3. data-plane demo-to-prod        dry-run（只读）→ --apply（单事务）
+  4. Wait for health after seeding  数据就位后才等健康检查
+```
+
+数据平面只在 seed 资产含 `demo/` 时执行：`release.yml` 的 **Pack seed asset** 固定打 `seed/`，仓内
+存在 `apps/server/db/demo/` 时要求有 `manifest.json` 并把整个目录打到 `staging/demo/`；资产只含
+`seed/`（旧资产 / 无 demo 目录）时 deploy 打印跳过，既有发版流程不变。
+
+- **只同步 Demo 权威/模板数据**：表级策略唯一真源是
+  [`tooling/scripts/src/db/data-planes/catalog.ts`](../tooling/scripts/src/db/data-planes/catalog.ts)。
+  系统参考（菜单 / 字典 / 语言包 / `app_setting`）、演示模板（`app_demo`）、共享表的 Demo 固定 ID 行
+  按策略 upsert / append（日志只插缺失 id、不覆盖已有日志；junction 只补缺不回收；`sys_user` 等有
+  自然键冲突保护，Prod 真实业务行不按表整表覆盖）。凭据 / 密钥 / 会话 / 环境私有表（`app_key`、
+  `sys_user_identity`、`sys_user_mfa`、`auth_refresh_token`、`sys_user_lock`、`sys_policy_*` 等）
+  **永不跨环境**，`--only` / `--allow-new-tables` 也打不开；v1 不做物理删除。
+- **新表**：Demo bundle manifest 声明、名称未命中敏感 denylist 的新表默认允许；`--allow-new-tables`
+  只覆盖「目标库已存在但 catalog 未登记」分支（当前 bundle 路径下不改变允许面），凭据 / 策略 / 审计类
+  表名仍硬拒绝。**缺表时必须提供 schema 来源**：bundle 自带 `schema.json` 时 workflow 显式传
+  `--schema-file /app/demo-ref/schema.json`；否则只能写目标库已有结构，bundle 含目标库不存在的表会在
+  dry-run 阶段 fail-closed 阻断部署（此时先跑 `migration:run` 建表，或给 demo bundle 补 schema 快照）。
+  可加性 schema 只加不删（缺表 / 缺列 / 缺索引 / 缺约束与数据同一事务提交）；既有列类型 / 可空性 / PK
+  等不兼容变更拒绝。
+- **CLI 实际语义（别按直觉传参）**：默认即 dry-run，**没有 `--dry-run` 参数**（传了会被当未知参数）；
+  只有 `--apply` 才写。`--out-dir` 就是本次 run 的目录，不会再追加 runId 子目录，所以 workflow 用
+  `/app/logs/db-data-plane/<UTC 时间戳>/dry-run` 与 `/apply` 两个子目录，避免 apply 覆盖 dry-run 报告。
+  `/app/logs` 是 backend 容器 `./logs:/app/logs` 的 bind mount，`/app/logs/db-data-plane` 是其内子目录，
+  **无需额外挂载**。
+- **等价命令**（workflow 在 backend 容器内执行；`<ts>` 为 UTC 时间戳）：
+
+  ```bash
+  cd /home/ubuntu/walnut-admin/deploy
+  BID=$(docker compose ps -q backend)
+  docker compose exec -T backend rm -rf /app/demo-ref
+  docker cp seed-staging/demo "$BID":/app/demo-ref
+  # dry-run：不加 --apply
+  docker compose exec -T backend node /app/seed-tooling/bin/db-data-plane.ts \
+    --direction demo-to-prod --source-dir /app/demo-ref \
+    --target-env-file /app/env-local/.env.production \
+    --out-dir /app/logs/db-data-plane/<ts>/dry-run --allow-new-tables \
+    [--schema-file /app/demo-ref/schema.json]
+  # 确认逐表计划后真正写入（单事务）
+  docker compose exec -T backend node /app/seed-tooling/bin/db-data-plane.ts \
+    --direction demo-to-prod --source-dir /app/demo-ref \
+    --target-env-file /app/env-local/.env.production \
+    --out-dir /app/logs/db-data-plane/<ts>/apply --allow-new-tables --apply \
+    [--schema-file /app/demo-ref/schema.json]
+  ```
+
+  `--help` 可看全部参数；`--apply` 会先把写前备份落到 `apply/backup.json`。每段 CLI 输出都有逐表
+  `insert / update / unchanged / skip / mode` 摘要，完整明细在 `apply/report.json`。
+
+- **失败与证据**：workflow 用 `set -e`；dry-run 失败不执行 `--apply`；`--apply` 失败由 CLI 单事务
+  回滚（schema + 数据），且**部署直接失败**、不会继续等健康检查。dry-run 与 apply 的 `report.json` /
+  `plan.json` / `audit.jsonl`（及 apply 的 `backup.json`）会 `docker cp` 到宿主机
+  `/home/ubuntu/walnut-admin/deploy/db-data-plane-runs/<UTC 时间戳>/`（`dry-run/`、`apply/`），
+  **失败也回拷**；只保留最近 5 份，成功后才清理容器侧临时目录，失败保留现场。
+  `backup.json` 含 Prod 行级敏感值：**只留服务器本地，绝不上传 artifact / GitHub Release / git**；
+  排查完由运维手工删（`rm -rf db-data-plane-runs/<时间戳>`，先确认不再需要恢复 / 复盘）。
+- **恢复责任**：CLI 备份是本次 run 触碰行 + 可加性 DDL 的行级逆操作，**不替代** `pg_dump` / 云备份。
+  发现误写时先 dry-run 预览恢复（restore 默认 dry-run；备份在宿主 `db-data-plane-runs/` 就先拷回容器）：
+
+  ```bash
+  docker cp db-data-plane-runs/<ts> "$BID":/app/logs/db-data-plane/
+  docker compose exec -T backend node /app/seed-tooling/bin/db-data-plane.ts \
+    --direction restore --backup /app/logs/db-data-plane/<ts>/apply \
+    --target-env-file /app/env-local/.env.production
+  # 计划确认后加 --apply；必要时才用 --force / --allow-different-target（慎用）
+  ```
+
+  备份只在 `db-data-plane-runs/` 的保留份数内可用；保留期内需恢复请尽快执行。做大版本变更前仍建议
+  先做 PG 级备份（见文末「数据层说明」）。
+
+- 2026-12-18：本轮只接入 workflow / 文档并做静态验证，**未实际写线上**；首次真实发版前建议在隔离库
+  或预发走一遍同一 CLI 流程。
 
 ### 线上导出（回灌）通道
 
@@ -158,6 +245,92 @@ git diff apps/server/db/seed                                # 只提交确实要
 
 > 导出走管理角色（`DATABASE_PG_USER`，需 superuser / BYPASSRLS）：`SET row_security = off` 对普通角色
 > 会**直接报错**而不是静默少行 —— 这是有意的 fail-loud。
+
+### 生产数据回灌 Demo（Prod → Demo，仅手动、永不自动）
+
+把生产真实用户 / 设备 / 运行态日志回灌到 Demo 环境（Demo 本地库或演示库），用于真实感演示与排查。
+这是**手动运维动作**，不在 `deploy.yml` 里、不会被发版或 release 触发。方向永远是 **读 Prod、写 Demo**，
+不回写 Prod；CLI 自带三道防反射闸：目标不能识别为 production（profile=`production` 或 env 文件名含
+`production` 一律拒绝）、source 与 target 不能是同一物理库、`prod-to-demo` 只允许 catalog 登记过的
+运行态表。
+
+**连接与凭据隔离**
+
+- source（Prod）：容器内已挂载的 `/app/env-local/.env.production`（`--source-env-file`），只读复用。
+- target（Demo）：**单独准备的 Demo 连接 env / secret**，文件名不能含 `production`（例如 `.env.demo`），
+  内容是该 Demo 库自己的 `DATABASE_PG_HOST/PORT/USER/PASS/NAME`。**绝不复用 Prod 的数据库账号 / 密码**；
+  该文件不入 git、不进镜像、不进 Release；临时 `docker cp` 进容器，跑完即删。
+- 凭据 / 密钥 / 会话 / 环境私有表（`sys_user_identity`、`sys_user_mfa`、`auth_refresh_token`、
+  `app_key`、`sys_user_lock`、`sys_policy_*` 等）**永不跨环境** —— 真实用户进入 Demo 时不带口令 /
+  凭据，Demo 口令需在 Demo 环境另行注册或处理。
+
+**准备工具链**（backend 容器内 `/app/seed-tooling` 在发版结束会被清理；手工回灌需从对应 release tag 重新带入）：
+
+```bash
+# 工作站：仓库 checkout 到与线上一致的 tag
+tmp=$(mktemp -d)
+cp -r tooling/scripts/bin tooling/scripts/src "$tmp"/
+printf '{"type":"module"}\n' > "$tmp/package.json"
+tar -czf seed-tooling.tar.gz -C "$tmp" .
+scp seed-tooling.tar.gz .env.demo ubuntu@<prod-host>:/home/ubuntu/walnut-admin/deploy/
+```
+
+```bash
+# 生产服务器：部署目录
+cd /home/ubuntu/walnut-admin/deploy
+chmod 600 .env.demo
+rm -rf seed-tooling && mkdir -p seed-tooling && tar xzf seed-tooling.tar.gz -C seed-tooling
+BID=$(docker compose ps -q backend)
+docker compose exec -T backend mkdir -p /app/seed-tooling /app/demo-target
+docker cp seed-tooling/. "$BID":/app/seed-tooling/
+docker cp .env.demo "$BID":/app/demo-target/.env.demo
+docker compose exec -T backend chmod 600 /app/demo-target/.env.demo
+```
+
+**执行回灌**（同样先 dry-run 再 `--apply`；CLI 默认 dry-run，无 `--dry-run` 参数）：
+
+```bash
+TS=$(date -u +%Y%m%dT%H%M%SZ)
+PLANE=/app/logs/db-data-plane/prod-to-demo-$TS
+# dry-run：只读，输出逐表计划
+docker compose exec -T backend node /app/seed-tooling/bin/db-data-plane.ts \
+  --direction prod-to-demo \
+  --source-env-file /app/env-local/.env.production \
+  --target-env-file /app/demo-target/.env.demo \
+  --out-dir "$PLANE/dry-run"
+# 确认计划后写入 Demo（单事务）
+docker compose exec -T backend node /app/seed-tooling/bin/db-data-plane.ts \
+  --direction prod-to-demo \
+  --source-env-file /app/env-local/.env.production \
+  --target-env-file /app/demo-target/.env.demo \
+  --out-dir "$PLANE/apply" --apply
+# 证据从容器拷回宿主（含 backup.json；仅本地保留）
+docker cp "$BID":"$PLANE" "db-data-plane-runs/prod-to-demo-$TS"
+```
+
+**数据口径与参数**
+
+- 默认 `--privacy keep`（2026-12-18 拍板）：Demo 本地库保留**真实业务值**；不落 git、不反射回 Prod；
+  报告 / 审计只写计数 / 哈希 / ID 摘要、不写行值；`backup.json` 含 Demo 目标写前行级值，只留本地。
+  可选 `--privacy redact`：引用保持 HMAC 假名 + 邮箱 / 手机 / IP / 姓名 / 自由文本掩码；需要时设
+  `DB_DATA_PLANE_PSEUDONYM_KEY`（不落报告 / 日志）。凭据永不跨环境靠 catalog 硬规则，不靠 privacy 开关。
+- `--since <ISO>`（仅 prod-to-demo）：三张事件表按时间增量 —— `sys_log_auth.authenticated_at`、
+  `sys_log_operate.operated_at`、`app_error.created_at`；实体表仍全量保 FK 闭包。例：
+  `--since 2026-12-01T00:00:00Z`；不加则全量。可配合 `--only a,b` 只回灌指定运行态表。
+- **备份与恢复责任**：`--apply` 前 CLI 会把 Demo 目标的写前备份落到 `apply/backup.json`；Demo 库若重要，操作前另行
+  `pg_dump`。报告与备份从容器拷回宿主 `db-data-plane-runs/`，**不传 artifact / GitHub / git**；
+  保留份数与清理由操作者负责（建议同发版口径只留最近 5 份，`rm -rf` 前确认不再需要恢复）。
+  恢复：`--direction restore --backup <apply 目录或 backup.json> --target-env-file /app/demo-target/.env.demo`
+  先 dry-run 预览，确认后加 `--apply`（`--force` 慎用）。
+- 目标 Demo schema 落后会因缺列 / 缺表失败：先对 Demo 库跑 `migration:run`。`--allow-schema-drift`
+  只抑制 migration 账本提示，不改变兼容校验。
+- 完成后清理容器内临时物（含 Demo 凭据）与宿主 `.env.demo`：
+
+  ```bash
+  docker compose exec -T backend rm -rf /app/seed-tooling /app/demo-target /app/logs/db-data-plane/prod-to-demo-<ts>
+  rm -f seed-tooling.tar.gz .env.demo
+  rm -rf seed-tooling
+  ```
 
 ### 部署后验证（post-verify）
 
@@ -215,6 +388,45 @@ cd /home/ubuntu/walnut-admin/deploy
 sed -i "s/^IMG_TAG=.*/IMG_TAG=v0.9.0/" .env
 docker compose pull && docker compose up -d --wait
 ```
+
+> 手动兜底只换镜像，**不经过** workflow 的 preflight、migration / seed / Demo 数据平面；应急回退后请尽快
+> 用 Actions → Deploy 正常发一次，让 env preflight 与数据收敛重新生效。
+
+### 生产 env preflight 与受控临时回滚豁免（AUTH）
+
+`deploy.yml` 的 `Generate server env files` 在解密生产 env 之后、任何上传之前做 preflight（与后端启动闸
+`apps/server/libs/config/src/utils/auth-enforce.ts` 同源；只输出模式枚举 / 是否存在 / 布尔状态，不打印
+密钥、密文或其它 env 值）。不通过即 `exit 1`，不会生成 / 上传 `deploy-files`、不会碰服务器。
+
+- **正常路径**（自动 release / tag 触发，以及默认不勾选豁免的手动部署）：
+  - `AUTH_ADMISSION_MODE` 必须是 `all` 或 `default-deny`（`observe` / `entry` / 未设置 / 非法值一律失败）；
+  - `AUTH_ADMISSION_COVERAGE_MANIFEST` 必须非空（应为 `/app/auth-admission-coverage.json`，随镜像发布）；
+  - `AUTH_ALLOW_OBSERVE_IN_PROD` 只允许未设置 / `0` / `false`；`1` / `true` 与脏值一律失败
+    （与后端 `readAuthBooleanFlag` 同口径）。
+- **受控临时回滚豁免**（仅应急）：只有**直接手动触发 Deploy workflow（`workflow_dispatch`）** 且显式
+  勾选工作流输入 **`allow_auth_observe_exemption=true`** 时才可能生效；且必须同时满足：
+  1. 解密后的生产 env 里 `AUTH_ALLOW_OBSERVE_IN_PROD=1`（或 `true`）；
+  2. `AUTH_ADMISSION_MODE` 为 `observe` 或 `entry`。
+     只给输入但 env 未启用、或 env 已是 `all` / `default-deny` 却勾选豁免，都会让 preflight 失败。
+     **自动 release / tag 触发无法启用该豁免**（`release.yml` 不传该输入 → 默认 `false`）；豁免生效时
+     preflight 输出 `::warning::`，job Summary 顶部与「准入回滚豁免」行标记 `true`，并写明
+     **「临时回滚窗口，到期必须撤掉」**。`AUTH_ADMISSION_COVERAGE_MANIFEST` 在 `observe` / `entry` 下不强制，
+     若 env 已设则照常透传。
+- **应急回滚操作示例**（仅在旧镜像需要以 `observe` / `entry` 运行时）：
+  1. 在仓库 `apps/server/env-encrypted/.env.production` 临时改 `AUTH_ADMISSION_MODE=observe`（或 `entry`）
+     并设 `AUTH_ALLOW_OBSERVE_IN_PROD=1`，用 dotenvx **单值加密**并提交（保留现有 `.env.keys`；不要用
+     `encrypt-env` 全量轮换密钥）；
+  2. Actions → **Deploy** → Run workflow：`image_tag` 填回滚目标旧 tag，`environment=prod`，勾选
+     **`allow_auth_observe_exemption`**；
+  3. 回滚窗口结束后**立即**把 env 改回 `AUTH_ADMISSION_MODE=all`（或 `default-deny`）、删除
+     `AUTH_ALLOW_OBSERVE_IN_PROD`，单值加密提交，再正常发一次（输入保持默认 false）。
+     到期检查：每次部署 Summary 的「准入回滚豁免」行若显示 `true`，即仍处于临时窗口，必须安排撤销；若只改了
+     env 却忘了改回，下一次自动发版会被正常路径 preflight 直接拦下（这也是有意的兜底）。豁免只按本次手动
+     run 生效，不是长期配置；不要把 `observe` / `entry` + `AUTH_ALLOW_OBSERVE_IN_PROD=1` 留在默认分支 env。
+     更细的限时豁免口径见 [`backend/permissions/runbook.md`](../apps/docs/src/zh-CN/content/backend/permissions/runbook.md)。
+- **生产 env 长期值修改**：必须改仓库 `apps/server/env-encrypted/.env.production` 并用 dotenvx **单值加密**
+  （保留现有 `.env.keys`），随部署同步；**只改服务器上的 `env/.env.production` 会在下次部署被 CI 的
+  解密产物整体覆盖**，也绕过了 preflight 审查。临时观察 / 回滚按上面受控豁免与 runbook 的限时要求处理。
 
 ## 本地构建镜像（薄镜像流程）
 

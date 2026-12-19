@@ -22,10 +22,12 @@ const CONFIG_FIELDS = [
   'onNewLogin',
   'replaceScope',
   'absoluteTtlSeconds',
+  'allowedLoginChannels',
   'requireDevice',
   'requireSign',
   'requireCap',
   'requireMfa',
+  'requireMfaSetup',
   'status',
 ] as const
 

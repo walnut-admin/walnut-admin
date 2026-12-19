@@ -2,7 +2,6 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { AuthClientPolicyService } from '@walnut-server/auth'
-import { AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
 import { SysUserIdentitySharedService, SysUserSharedService } from '@walnut-server/identity'
 import { ClientType } from '@walnut/contract'
@@ -24,8 +23,6 @@ import { createApiApp } from '../helpers/create-api-app'
  * - 身份一致性（K6 起无条件 enforce）：admin 入口登录 app realm 用户 → 40121；claims / 刷新声明与会话、RT 行不一致 → 40121，`share_token=true` 是唯一放行腿；`status=false` → 40122；app realm 自助注册建号并授 app-user；admin realm 注册开关 40108 由入口 `newUserSignup` 判定。
  * LINK: apps/docs/src/zh-CN/content/backend/permissions/database-and-api-changes.md
  */
-
-const SESSION_KEY_PREFIX = 'AUTH:SESSIONS'
 
 describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 / app realm 注册）', () => {
   let app: NestExpressApplication
@@ -57,7 +54,7 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
       `UPDATE auth_client_policy
           SET share_token = COALESCE($2, share_token),
               status = COALESCE($3, status)
-        WHERE client_type = $1`,
+        WHERE realm = 'admin' AND client_type = $1`,
       [clientType, patch.shareToken ?? null, patch.status ?? null],
     )
     clientPolicy().invalidate()
@@ -181,31 +178,43 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
     expect(rows[0]?.c).toBe(0)
   })
 
-  it('身份一致性：admin 入口登录 app realm 用户 → 40121，且不建会话/RT 行', async () => {
-    const beforeSessions: Array<{ c: number }> = await probe.pgDataSource.query(
-      "SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND realm = 'app'",
-      [appRealmFixture.userId],
+  it('admin-web 登录 app realm 用户 → 20000，AT/RT/session realm=app（不再被占位行拦）', async () => {
+    // 旧 `/auth/opaque/user/login/*` 别名只保留给 admin realm 兼容；app realm 的
+    // admin-web 登录走统一 OPAQUE `/auth/opaque/login/*`（双域 + userName 解析）。
+    const attempt = await attemptHttpOpaqueLoginWithClient(
+      probe,
+      app,
+      appRealmFixture,
+      {},
+      {
+        endpoint: 'unified',
+      },
     )
+    expect(attempt.code).toBe(20000)
+    expect(attempt.data).not.toBeNull()
 
-    const attempt = await attemptHttpOpaqueLoginWithClient(probe, app, appRealmFixture)
-    expect(attempt.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
-
-    const afterSessions: Array<{ c: number }> = await probe.pgDataSource.query(
-      "SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND realm = 'app'",
-      [appRealmFixture.userId],
-    )
-    expect(afterSessions).toEqual(beforeSessions)
-
-    // Redis 会话键是 generateAuthTokens 的第 1 步写入；realm 闸在它之前，会话键必不出现
-    const redis = app.get(AppTechRedisService).getClient()
-    const keys: string[] = []
-    for await (const key of redis.scanIterator({
-      MATCH: `*${SESSION_KEY_PREFIX}:${appRealmFixture.userId}*`,
-      COUNT: 200,
-    })) {
-      keys.push(...key)
+    const tokens = {
+      userId: appRealmFixture.userId,
+      userName: appRealmFixture.userName,
+      accessToken: attempt.data!.accessToken,
+      sessionKey: attempt.data!.sessionKey,
     }
-    expect(keys).toEqual([])
+    const payload = decodeJwtPayload(tokens.accessToken)
+    expect(payload.realm).toBe('app')
+    expect(payload.ct).toBe(ClientType.ADMIN_WEB)
+
+    const rows: Array<{ client_type: string; realm: string; revoked: boolean }> =
+      await probe.pgDataSource.query(
+        `SELECT client_type, realm, revoked FROM auth_refresh_token
+          WHERE user_id = $1 AND device_id = $2 AND client_type = $3
+          ORDER BY created_at DESC LIMIT 1`,
+        [appRealmFixture.userId, probe.deviceId, ClientType.ADMIN_WEB],
+      )
+    expect(rows).toEqual([{ client_type: ClientType.ADMIN_WEB, realm: 'app', revoked: false }])
+
+    probe.setAuth(tokens)
+    expectOk(await probe.root('POST', probe.apiPath('/auth/signout')), 'app admin-web signout')
+    probe.setAuth(null)
   })
 
   it('身份一致性：AT claims × 会话记录不一致 → 40121；share_token 放宽后放行', async () => {

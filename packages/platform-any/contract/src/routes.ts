@@ -33,11 +33,21 @@ export const AuthRoutes = {
   OAUTH_GITEE: '/auth/oauth/gitee',
   OPAQUE_ADMIN: '/auth/opaque/admin',
   OPAQUE_USER: '/auth/opaque/user',
+  // 统一 OPAQUE 登录（双 realm / 多载体）：identifier 支持 userName / 已验证邮箱 / 手机号，
+  // start 返回 canonical userName；旧 `/auth/opaque/user/login/*` 是 admin-web / desktop 兼容别名。
+  // LINK: apps/docs/src/zh-CN/content/plans/auth-realm-capability-unification-plan.md §4.3
+  OPAQUE_LOGIN: '/auth/opaque/login',
+  OPAQUE_LOGIN_START: '/auth/opaque/login/start',
+  OPAQUE_LOGIN_FINISH: '/auth/opaque/login/finish',
+  OPAQUE_LOGIN_CLIENT_ERROR: '/auth/opaque/login/client-error',
+  // 当前登录用户的口令状态（set / usable / resetRequired）；双域自助只读。
+  OPAQUE_USER_STATUS: '/auth/opaque/user/status',
   // 方法级命名端点（admin 实际调用点；server 侧方法级保留相对字面量——Nest 方法路径
   // 相对 controller 前缀，绝对常量会改变路由，由 openapi 零 diff 兜底）
   OPAQUE_ADMIN_PASSWORD_UPDATE_START: '/auth/opaque/admin/password/update/start',
   OPAQUE_ADMIN_PASSWORD_UPDATE_FINISH: '/auth/opaque/admin/password/update/finish',
   OPAQUE_ADMIN_PASSWORD_CLEAR: '/auth/opaque/admin/password/clear',
+  // 旧版 admin OPAQUE 登录兼容别名（只服务 admin realm / admin-web / admin-desktop）
   OPAQUE_USER_LOGIN_START: '/auth/opaque/user/login/start',
   OPAQUE_USER_LOGIN_FINISH: '/auth/opaque/user/login/finish',
   OPAQUE_USER_LOGIN_CLIENT_ERROR: '/auth/opaque/user/login/client-error',
@@ -88,19 +98,14 @@ export const AuthRoutes = {
   DEVICE_KEY_ROTATE: '/auth/device/key/rotate',
   DEVICE_KEY_REVOKE: '/auth/device/key/revoke',
   DEVICE_KEY_LIST: '/auth/device/key/list',
-  // app realm（miniapp / mobile-app）自助入口。B2 只落能力探测（B3 登录页消费）；
-  // 账号密码端点（B4）复用同一前缀，未落地前不登记，避免 contract 出现无执行点的路由。
+  // app realm（miniapp / mobile-app）自助入口（旧能力探测兼容端点；统一能力探测见 CAPABILITIES）。
   APP: '/auth/app',
   APP_CAPABILITIES: '/auth/app/capabilities',
-  // B4：app realm 账号密码（无 WASM）。login 是匿名登录入口（native pre-auth 免签）；
-  // set/change + reauth OTP 是已登录自助端点（JWT + Device + miniapp signKey）。
-  // `APP_PASSWORD` 是 controller 前缀（与 `APP` 下的 capabilities 分开，避免同前缀二义）。
-  APP_PASSWORD: '/auth/app/password',
-  APP_PASSWORD_LOGIN: '/auth/app/password/login',
-  APP_PASSWORD_SET: '/auth/app/password/set',
-  APP_PASSWORD_CHANGE: '/auth/app/password/change',
-  APP_PASSWORD_REAUTH_OTP_SEND: '/auth/app/password/reauth/otp/send',
-  APP_PASSWORD_REAUTH_OTP_VERIFY: '/auth/app/password/reauth/otp/verify',
+  // 统一能力探测：载体能力 + 各通道公开可用性 + 注册策略摘要
+  CAPABILITIES: '/auth/capabilities',
+  // 口令强度 / 泄露检查（k-anonymity：客户端只发 SHA-1 前缀，服务端只回后缀/计数）。
+  PASSWORD: '/auth/password',
+  PASSWORD_STRENGTH_CHECK: '/auth/password/strength/check',
 } as const
 
 // ============ System CRUD module prefixes ============
@@ -128,12 +133,18 @@ export const SystemRoutes = {
   USER_MFA_WEBAUTHN: '/system/user/mfa/webauthn',
   // 端级认证策略管理面（列表 / 详情 / PATCH upsert / 启停）
   AUTH_POLICY: '/system/auth/policy',
+  // 内部有类型策略中心（ADR 0045 Phase 0）：目录 / 有效值 / 历史 / 仿真 / 模式 / 例外
+  POLICY_CENTER: '/system/policy-center',
 } as const
 
 // ============ System named endpoints ============
 export const SystemEndpointRoutes = {
   USER_ME_PROFILE: '/system/user/me/profile',
   USER_ME_SWITCH_ROLE: '/system/user/me/role/switch',
+  USER_ME_SWITCH_ROLE_MODE: '/system/user/me/roleMode/switch/{roleMode}',
+  // 端级认证策略单条 / 启停（`{realm}` `{clientType}` 中间参数模板，与 OpenAPI paths 同源）
+  AUTH_POLICY_ITEM: '/system/auth/policy/{realm}/{clientType}',
+  AUTH_POLICY_STATUS: '/system/auth/policy/{realm}/{clientType}/status',
   // 当前用户的 MFA 因子总状态（totp / webauthn 两种因子的启用与绑定状态）
   USER_ME_MFA_STATUS: '/system/user/me/mfa-status',
   USER_LOCK: '/system/user/lock',
@@ -152,6 +163,10 @@ export const SystemEndpointRoutes = {
   USER_IDENTITY_UNBIND: '/system/user/identity/unbind',
   USER_IDENTITY_SEND_CODE: '/system/user/identity/send-code',
   USER_IDENTITY_VERIFY: '/system/user/identity/verify',
+  // 当前用户已绑定的第三方 OAuth 身份（app / admin 双域自助；列表只回脱敏 provider，
+  // 解绑走 account_critical 敏感守卫，不返回 providerId 原文）
+  USER_IDENTITY_OAUTH_LIST: '/system/user/identity/oauth/list',
+  USER_IDENTITY_OAUTH_UNBIND: '/system/user/identity/oauth/unbind',
   USER_DEVICE_LIST: '/system/user/device/list',
   USER_DEVICE_UPDATE_NAME: '/system/user/device/update-name',
   USER_DEVICE_FORCE_QUIT: '/system/user/device/force-quit',
@@ -162,6 +177,10 @@ export const SystemEndpointRoutes = {
   USER_MFA_TOTP_BIND: '/system/user/mfa/totp/bind',
   USER_MFA_TOTP_UNBIND: '/system/user/mfa/totp/unbind',
   USER_MFA_TOTP_STATUS: '/system/user/mfa/totp/status',
+  // 重新生成 TOTP 备用码（一次性展示；需 MFA_ENROLL 再认证 + 现有因子证明）
+  USER_MFA_TOTP_REGENERATE_BACKUP_CODES: '/system/user/mfa/totp/backup-codes/regenerate',
+  USER_MFA_WEBAUTHN_LIST: '/system/user/mfa/webauthn/list',
+  USER_MFA_WEBAUTHN_UNBIND: '/system/user/mfa/webauthn/unbind',
   USER_MFA_WEBAUTHN_REGISTER_OPTIONS: '/system/user/mfa/webauthn/register/options',
   USER_MFA_WEBAUTHN_REGISTER_VERIFY: '/system/user/mfa/webauthn/register/verify',
   USER_MFA_WEBAUTHN_AUTHENTICATE_OPTIONS: '/system/user/mfa/webauthn/authenticate/options',
@@ -191,6 +210,15 @@ export const SystemEndpointRoutes = {
   LOCALE_MESSAGE: '/system/locale/message',
   DICT_TYPE_S: '/system/dict/type/s',
   DELETED_RECOVER: '/system/deleted/recover',
+  POLICY_CENTER_CATALOG: '/system/policy-center/catalog',
+  POLICY_CENTER_EFFECTIVE: '/system/policy-center/effective',
+  POLICY_CENTER_EXCEPTIONS: '/system/policy-center/exceptions',
+  POLICY_CENTER_REVISIONS: '/system/policy-center/revisions',
+  POLICY_CENTER_REVISION: '/system/policy-center/revisions/{id}',
+  POLICY_CENTER_SIMULATE: '/system/policy-center/simulate',
+  POLICY_CENTER_APP_SETTINGS: '/system/policy-center/app-settings',
+  POLICY_CENTER_MODES: '/system/policy-center/modes',
+  POLICY_CENTER_ROLLBACK: '/system/policy-center/rollback',
 } as const
 
 // ============ Application ============
@@ -230,8 +258,12 @@ export const SecurityRoutes = {
   CAP_CHALLENGE: '/security/cap/challenge',
   CAP_REDEEM: '/security/cap/redeem',
   RSA_PUBLIC_KEY: '/security/rsa/public-key',
+  // 请求签名握手 PoP：服务端签发一次性 challenge（新公钥 / 旧公钥各一份 RSA-OAEP 密文）
+  SIGN_CHALLENGE: '/security/sign/challenge',
   SIGN_INITIAL: '/security/sign/initial',
   SIGN_AES_KEY: '/security/sign/aes-key',
+  // R2-B 丢钥安全重置：已认证 + 设备绑定 + 高敏验证 → 清 RSA 公钥 / aesKey / sign ticket
+  SIGN_RESET: '/security/sign/reset',
   // controller 前缀（@Controller('...')）
   CAP: '/security/cap',
   RSA: '/security/rsa',
@@ -239,9 +271,6 @@ export const SecurityRoutes = {
   // 敏感操作二次验证（40119 的放行入口）
   SENSITIVE_VERIFY: '/security/sensitive/verify',
   SIGN: '/security/sign',
-  // 小程序 per-session 签名密钥重发：前缀 + 方法级端点（JWT + Device，SignFree）
-  SIGN_MINIAPP: '/security/sign/miniapp',
-  SIGN_MINIAPP_KEY: '/security/sign/miniapp/key',
 } as const
 
 // ============ Shared ============

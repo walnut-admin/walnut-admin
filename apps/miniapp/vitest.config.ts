@@ -7,7 +7,7 @@ import { defineWalnutVitestConfig } from '@walnut/vitest-config'
 const config = defineWalnutVitestConfig({
   coverageInclude: ['src'],
   test: {
-    include: ['src/**/*.test.ts', 'src/**/*.spec.ts'],
+    include: ['src/**/*.test.ts', 'src/**/*.spec.ts', 'test/node/**/*.test.ts'],
   },
 })
 

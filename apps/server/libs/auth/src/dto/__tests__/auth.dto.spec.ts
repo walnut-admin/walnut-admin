@@ -1,4 +1,5 @@
 import type { AuthSuccessDTO, AuthTokenRotationDTO } from '../auth.dto'
+import { instanceToPlain } from 'class-transformer'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
   AuthSuccessDTO as AuthSuccessDTOValue,
@@ -43,5 +44,23 @@ describe('auth 响应 DTO：登录 vs 轮换', () => {
 
     expect(dto.sessionKey).toBe('sk')
     expect(dto).toMatchObject({ accessToken: 'at', sessionKey: 'sk' })
+  })
+
+  it('登录 / 轮换 DTO 都不含 exportKey / sessionDataKey（客户端本地获取，服务端不签发）', () => {
+    expectTypeOf<AuthSuccessDTO>().not.toHaveProperty('exportKey')
+    expectTypeOf<AuthSuccessDTO>().not.toHaveProperty('sessionDataKey')
+    expectTypeOf<AuthTokenRotationDTO>().not.toHaveProperty('exportKey')
+    expectTypeOf<AuthTokenRotationDTO>().not.toHaveProperty('sessionDataKey')
+
+    const login = new AuthSuccessDTOValue({ accessToken: 'at', sessionKey: 'sk' })
+    expect(login.sessionKey).toBe('sk')
+    const loginWire = JSON.stringify(instanceToPlain(login))
+    expect(loginWire).not.toContain('exportKey')
+    expect(loginWire).not.toContain('sessionDataKey')
+    const rotationWire = JSON.stringify(
+      instanceToPlain(new AuthTokenRotationDTOValue({ accessToken: 'at' })),
+    )
+    expect(rotationWire).not.toContain('exportKey')
+    expect(rotationWire).not.toContain('sessionDataKey')
   })
 })

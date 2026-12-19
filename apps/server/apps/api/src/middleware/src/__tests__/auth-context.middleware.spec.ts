@@ -70,7 +70,7 @@ describe('authContextMiddleware：transport', () => {
 })
 
 describe('authContextMiddleware：declaration 解析', () => {
-  it('header 声明优先：x-client-type=miniapp → clientType（K7a 不再推导 realm）', () => {
+  it('header 声明优先：x-client-type=miniapp → clientType（不再推导 realm）', () => {
     const request = createRequest({
       headers: { 'x-client-type': 'miniapp' },
       body: { clientType: 'admin-desktop' },

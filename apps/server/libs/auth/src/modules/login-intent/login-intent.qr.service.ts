@@ -6,6 +6,7 @@ import { WalnutAdminExceptionTooManyRequestsRateLimited } from '@walnut-server/e
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import {
   WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionDuplicateSignIn,
 } from '@walnut-server/exceptions/business/auth'
 import {
@@ -18,15 +19,31 @@ import {
   WalnutAdminExceptionQrTicketScannerMismatch,
   WalnutAdminExceptionQrTicketStateConflict,
 } from '@walnut-server/exceptions/business/login-intent'
-import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
-import { DefaultClientType, isBrowserClientType, Realm } from '@walnut/contract'
+import {
+  SysUserDeviceRepositoryService,
+  SysUserRepositoryService,
+  SysUserSharedService,
+} from '@walnut-server/identity'
+import {
+  CARRIER_REALM_CEILING,
+  DefaultClientType,
+  DefaultRealm,
+  isBrowserClientType,
+  isChannelAllowedForRealm,
+  isChannelAllowedOnCarrier,
+  isWalnutAdminClientType,
+  isWalnutAdminRealm,
+  LoginChannel,
+} from '@walnut/contract'
+import { resolveQrConfirmationDecision } from '../admission/auth-policy.resolver'
+import { AuthClientPolicyService } from '../client/client-policy.service'
 import { AuthSharedService } from '../shared/shared.service'
 import { LoginIntentAuditService } from './login-intent.audit'
 import { LoginIntentMetricsService } from './login-intent.metrics'
 import { LoginIntentPreflightService } from './login-intent.preflight'
 import { LoginIntentRateService } from './login-intent.rate.service'
 import { LoginIntentSettingService } from './login-intent.setting.service'
-import { LoginIntentTicketService } from './login-intent.ticket.service'
+import { LoginIntentTicketService, resolveCreateAllowedRealms } from './login-intent.ticket.service'
 import {
   getLoginIntentRef,
   hashLoginIntentHandle,
@@ -80,11 +97,13 @@ export interface ILoginIntentQrCreateResult {
   qrPayload: string | null
   reused: boolean
   version: number
+  targetRealm: IWalnutAdminRealm | null
 }
 
 export interface ILoginIntentQrStatusResult {
   state: ILoginIntentState
   version: number
+  targetRealm: IWalnutAdminRealm | null
   /** 仅在票上已有 approve 时返回（状态 / 版本之外唯一暴露的账号信息） */
   approved: { userNameMasked: string } | null
 }
@@ -98,6 +117,7 @@ export interface ILoginIntentQrScanResult {
   region: string | null
   createdAt: number
   expiresAt: number
+  targetRealm: IWalnutAdminRealm | null
   account: { userNameMasked: string }
 }
 
@@ -160,6 +180,8 @@ export class LoginIntentQrService {
     private readonly auditService: LoginIntentAuditService,
     private readonly metricsService: LoginIntentMetricsService,
     private readonly preflightService: LoginIntentPreflightService,
+    private readonly clientPolicyService: AuthClientPolicyService,
+    private readonly sysUserDeviceRepoService: SysUserDeviceRepositoryService,
   ) {}
 
   // ── 发起端（Web）──────────────────────────────────────────────────────────────
@@ -168,10 +190,17 @@ export class LoginIntentQrService {
   async create(input: {
     web: ILoginIntentQrWebFacts
     replace?: boolean
+    targetRealm?: IWalnutAdminRealm | null
   }): Promise<ILoginIntentQrCreateResult> {
     await this.settingService.assertQrEnabled()
 
+    const targetRealm = input.targetRealm ?? null
+
     try {
+      if (targetRealm !== null) {
+        await this.assertCreateTargetRealmAllowed(input.web.clientType, targetRealm)
+      }
+
       await this.rateService.assertCreate({
         deviceId: input.web.deviceId,
         ipDigest: input.web.ipHash,
@@ -179,10 +208,14 @@ export class LoginIntentQrService {
     } catch (error) {
       this.auditService.create({
         outcome: 'failure',
-        reason: this.rateReasonOf(error),
+        reason:
+          error instanceof WalnutAdminExceptionTooManyRequestsRateLimited
+            ? this.rateReasonOf(error)
+            : this.auditReasonOf(error, null),
         intentRef: null,
         webDeviceId: input.web.deviceId,
         clientType: input.web.clientType,
+        realm: targetRealm,
       })
       this.recordMetric('create', input.web.clientType, this.metricResultOfError(error))
       throw error
@@ -192,6 +225,7 @@ export class LoginIntentQrService {
       kind: LoginIntentKind.QR,
       web: input.web,
       replace: input.replace === true,
+      targetRealm,
     })
 
     if (!result.ok) {
@@ -201,6 +235,7 @@ export class LoginIntentQrService {
         intentRef: result.error.intentRef ?? null,
         webDeviceId: input.web.deviceId,
         clientType: input.web.clientType,
+        realm: targetRealm,
       })
       this.recordMetric('create', input.web.clientType, 'failure')
       this.throwFailure(result.error)
@@ -215,6 +250,7 @@ export class LoginIntentQrService {
       intentRef,
       webDeviceId: input.web.deviceId,
       clientType: input.web.clientType,
+      realm: view.targetRealm,
     })
     this.recordMetric('create', input.web.clientType, reused ? 'reuse' : 'success')
 
@@ -225,6 +261,7 @@ export class LoginIntentQrService {
       qrPayload: ticket === null ? null : buildQrPayload(ticket),
       reused,
       version: view.version,
+      targetRealm: view.targetRealm,
     }
   }
 
@@ -253,7 +290,7 @@ export class LoginIntentQrService {
       const metric = this.metricResultOfFailure(result.error)
       this.recordMetric('status', null, metric)
       if (metric === 'expired') {
-        this.auditExpireOnce(intentRef, result.error.state, input.webDeviceId, null)
+        this.auditExpireOnce(intentRef, result.error.state, input.webDeviceId, null, null)
       }
       this.throwFailure(result.error)
     }
@@ -263,7 +300,13 @@ export class LoginIntentQrService {
     this.recordMetric('status', view.web.clientType, metric)
 
     if (view.state === 'EXPIRED') {
-      this.auditExpireOnce(intentRef, view.state, input.webDeviceId, view.web.clientType)
+      this.auditExpireOnce(
+        intentRef,
+        view.state,
+        input.webDeviceId,
+        view.web.clientType,
+        view.targetRealm,
+      )
     }
 
     const approved =
@@ -274,6 +317,7 @@ export class LoginIntentQrService {
     return {
       state: view.state,
       version: view.version,
+      targetRealm: view.targetRealm,
       approved,
     }
   }
@@ -300,9 +344,10 @@ export class LoginIntentQrService {
         intentRef,
         webDeviceId: input.webDeviceId,
         clientType: DefaultClientType,
+        realm: null,
       })
       if (metric === 'expired') {
-        this.auditExpireOnce(intentRef, result.error.state, input.webDeviceId, null)
+        this.auditExpireOnce(intentRef, result.error.state, input.webDeviceId, null, null)
       }
       this.throwFailure(result.error)
     }
@@ -311,13 +356,20 @@ export class LoginIntentQrService {
 
     if (view.state === 'EXPIRED') {
       this.recordMetric('cancel', view.web.clientType, 'expired')
-      this.auditExpireOnce(intentRef, view.state, input.webDeviceId, view.web.clientType)
+      this.auditExpireOnce(
+        intentRef,
+        view.state,
+        input.webDeviceId,
+        view.web.clientType,
+        view.targetRealm,
+      )
     } else {
       this.recordMetric('cancel', view.web.clientType, 'success')
       this.auditService.cancel({
         intentRef,
         webDeviceId: input.webDeviceId,
         clientType: view.web.clientType,
+        realm: view.targetRealm,
       })
     }
 
@@ -377,8 +429,9 @@ export class LoginIntentQrService {
           throw new WalnutAdminExceptionClientMismatch()
         }
 
-        // 显式 realm 校验（纵深）：两个 realm 都必须来自服务端推导且为 admin。
-        this.assertAdminIntent(view)
+        // 显式 realm 校验（纵深）：attach / approve 同域、落在票快照 allowedRealms、
+        // 并满足 targetRealm（中立票按确认端域；legacy v1 归一为 admin-only）。
+        this.assertIntentRealm(view)
         this.assertWebDevice(view.web, input.webDeviceId)
 
         const approve = view.approve
@@ -386,6 +439,9 @@ export class LoginIntentQrService {
           // consume 已保证 APPROVED，这里只是类型收窄 / 防御。
           throw new WalnutAdminExceptionQrTicketStateConflict()
         }
+
+        // 兑换前再按运行时策略复核一次（fail-closed：读失败 / 停用 / 关闭 QR 均 40122）。
+        await this.assertExchangePolicyAllowed(view)
 
         // 用户 / 角色 / 设备事实必须在 **system 读腿**里取：request 事务是 anonymous RLS 作用域，
         // sys_user 对 walnut_app 不可见（OTP 的登录身份解析同样走独立 system 事务）。
@@ -395,11 +451,27 @@ export class LoginIntentQrService {
           throw new WalnutAdminExceptionDataNotFound()
         }
 
+        const effectiveRealm = user.realm ?? approve.realm
+        if (effectiveRealm !== approve.realm) {
+          // 确认后账号域变化：票快照不再匹配账号，拒绝签发（fail-closed）。
+          throw new WalnutAdminExceptionClientNotAllowed()
+        }
+
+        // 兑换成功 = 这台 Web 设备此刻真实活跃：先 touch 该 (userId, webDeviceId) 行的
+        // last_active_at，再组装 AT 的 mfaVerified（否则 Web 心跳缺失会让已 trusted 且未过期
+        // 的设备 last_active_at 恒 NULL）。trusted/到期判定不变；无行不创建（首次设备仍走 MFA）。
+        await this.sysUserDeviceRepoService.touchUserDeviceLastActiveAt(
+          approve.userId,
+          input.webDeviceId,
+          input.em,
+        )
+
         // 用票内端重建上下文：不固定写 admin-web（桌面端兑换仍是 admin-desktop）。
+        // payload.realm 取自用户行（账号域权威）；策略键与签发均按 (user.realm, web.clientType)。
         const payload = await this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(
           user,
           input.webDeviceId,
-          undefined,
+          input.em,
           view.web.clientType,
         )
 
@@ -435,6 +507,7 @@ export class LoginIntentQrService {
           webDeviceId: input.webDeviceId,
           clientType: view.web.clientType,
           userId: approve.userId,
+          realm: approve.realm,
         })
         this.recordMetric('exchange', view.web.clientType, 'success')
         await this.auditService.recordQrExchange({
@@ -443,6 +516,7 @@ export class LoginIntentQrService {
           clientType: view.web.clientType,
           webDeviceId: input.webDeviceId,
           userId: approve.userId,
+          realm: approve.realm,
           ip: input.audit?.ip ?? null,
           os: input.audit?.os ?? null,
           browser: input.audit?.browser ?? null,
@@ -473,6 +547,7 @@ export class LoginIntentQrService {
     } catch (error) {
       const clientType = auditView?.web.clientType ?? input.declaredClientType ?? DefaultClientType
       const userId = auditView?.approve?.userId ?? null
+      const auditRealm = this.auditRealmOf(auditView)
       const metric = this.metricResultOfExchange(error, auditView)
 
       this.auditService.consume({
@@ -482,6 +557,7 @@ export class LoginIntentQrService {
         webDeviceId: input.webDeviceId,
         clientType,
         userId,
+        realm: auditRealm,
       })
 
       if (metric === 'reuse') {
@@ -490,11 +566,12 @@ export class LoginIntentQrService {
           webDeviceId: input.webDeviceId,
           clientType,
           reason: 'consumed',
+          realm: auditRealm,
         })
       }
 
       if (metric === 'expired') {
-        this.auditExpireOnce(intentRef, auditView?.state, input.webDeviceId, clientType)
+        this.auditExpireOnce(intentRef, auditView?.state, input.webDeviceId, clientType, auditRealm)
       }
 
       this.recordMetric('exchange', clientType, metric)
@@ -505,6 +582,8 @@ export class LoginIntentQrService {
         clientType,
         webDeviceId: input.webDeviceId,
         userId,
+        // 未知中立票失败无账号 / 目标可考时退回 DefaultRealm（schema NOT NULL 的最低要求）
+        realm: auditRealm ?? DefaultRealm,
         ip: input.audit?.ip ?? null,
         os: input.audit?.os ?? null,
         browser: input.audit?.browser ?? null,
@@ -516,7 +595,7 @@ export class LoginIntentQrService {
 
   // ── 确认端（App）──────────────────────────────────────────────────────────────
 
-  /** 首次扫码绑定：PENDING → ATTACHED；写 attach.realm（必须 admin） */
+  /** 首次扫码绑定：PENDING → ATTACHED；写 attach.realm（按票目标 / 允许域严格同域） */
   async scan(input: {
     ticket: string
     confirmer: ILoginIntentQrConfirmer
@@ -531,7 +610,7 @@ export class LoginIntentQrService {
         userId: input.confirmer.userId,
         deviceId: input.confirmer.deviceId,
       })
-      this.assertConfirmerRealm(input.confirmer)
+      await this.assertConfirmerAllowedForTicket(input.ticket, input.confirmer)
 
       const result = await this.ticketService.attach({
         handle: { kind: LoginIntentKind.QR, ticket: input.ticket },
@@ -553,6 +632,7 @@ export class LoginIntentQrService {
           userId: input.confirmer.userId,
           deviceId: input.confirmer.deviceId,
           clientType: input.confirmer.clientType,
+          realm: input.confirmer.realm,
         })
         const metric = this.metricResultOfFailure(result.error)
         this.recordMetric('scan', input.confirmer.clientType, metric)
@@ -562,6 +642,7 @@ export class LoginIntentQrService {
             result.error.state,
             input.confirmer.deviceId,
             input.confirmer.clientType,
+            input.confirmer.realm,
           )
         }
         this.throwFailure(result.error)
@@ -576,6 +657,7 @@ export class LoginIntentQrService {
         userId: input.confirmer.userId,
         deviceId: input.confirmer.deviceId,
         clientType: input.confirmer.clientType,
+        realm: view.attach?.realm ?? input.confirmer.realm,
       })
       this.recordMetric('scan', input.confirmer.clientType, 'success')
 
@@ -588,6 +670,7 @@ export class LoginIntentQrService {
         region: view.web.region,
         createdAt: view.createdAt,
         expiresAt: view.expiresAt,
+        targetRealm: view.targetRealm,
         account: { userNameMasked: maskAccountName(input.confirmer.userName ?? '') },
       }
     } catch (error) {
@@ -599,6 +682,7 @@ export class LoginIntentQrService {
           userId: input.confirmer.userId,
           deviceId: input.confirmer.deviceId,
           clientType: input.confirmer.clientType,
+          realm: input.confirmer.realm,
         })
         this.recordMetric('scan', input.confirmer.clientType, this.metricResultOfError(error))
       }
@@ -606,7 +690,7 @@ export class LoginIntentQrService {
     }
   }
 
-  /** 确认 / 拒绝：与 scan 绑定逐字段一致；approve 再次显式校验 realm（必须 admin） */
+  /** 确认 / 拒绝：与 scan 绑定逐字段一致；确认端 realm 必须满足票目标 / 允许域矩阵 */
   async confirm(input: {
     ticket: string
     confirmer: ILoginIntentQrConfirmer
@@ -622,7 +706,7 @@ export class LoginIntentQrService {
         userId: input.confirmer.userId,
         deviceId: input.confirmer.deviceId,
       })
-      this.assertConfirmerRealm(input.confirmer)
+      await this.assertConfirmerAllowedForTicket(input.ticket, input.confirmer)
 
       const confirmer = {
         userId: input.confirmer.userId,
@@ -649,6 +733,7 @@ export class LoginIntentQrService {
             result.error.state,
             input.confirmer.deviceId,
             input.confirmer.clientType,
+            input.confirmer.realm,
           )
         }
         this.throwFailure(result.error)
@@ -665,6 +750,7 @@ export class LoginIntentQrService {
           deviceId: input.confirmer.deviceId,
           clientType: input.confirmer.clientType,
           method: 'confirm',
+          realm: view.approve?.realm ?? input.confirmer.realm,
         })
       } else {
         this.auditService.deny({
@@ -674,6 +760,7 @@ export class LoginIntentQrService {
           userId: input.confirmer.userId,
           deviceId: input.confirmer.deviceId,
           clientType: input.confirmer.clientType,
+          realm: input.confirmer.realm,
         })
       }
 
@@ -703,9 +790,10 @@ export class LoginIntentQrService {
   }
 
   /**
-   * exchange 的 40109 预检：只在票已是 APPROVED、Web 设备匹配、且尚未过 claim/硬窗口时读
-   * policy + 现役 RT 行。未过 APPROVED / 已过期 / 设备不匹配时跳过，让 `consume` 按 Q0
-   * 的唯一错误映射回答（避免在错误票据上泄露 40109）。
+   * exchange 的 40109 预检：只在票已是 APPROVED、Web 设备匹配、快照 / 矩阵合法、
+   * 且尚未过 claim/硬窗口时读 policy + 现役 RT 行。未过 APPROVED / 已过期 / 设备不匹配 /
+   * 快照非法时跳过，让 `consume` 按 Q0 的唯一错误映射回答（避免在错误票据上泄露 40109
+   * 或把 40054 掩盖成 40109）。两个 realm 共用同一预检（admin / app 都按账号域读策略）。
    */
   private async assertExchangePreflight(
     view: ILoginIntentView | null,
@@ -718,8 +806,8 @@ export class LoginIntentQrService {
       return
     }
 
-    // 非 admin 确认端的票走 Q0 的 REALM_MISMATCH → 40054；不能在这里先报 40109。
-    if (view.attach?.realm !== Realm.ADMIN || view.approve.realm !== Realm.ADMIN) {
+    // 快照 / 跨域非法的票走 Q0 的 REALM_MISMATCH → 40054；不能在这里先报 40109 / 40122。
+    if (!this.isIntentRealmSnapshotValid(view)) {
       return
     }
 
@@ -734,6 +822,8 @@ export class LoginIntentQrService {
       return
     }
 
+    await this.assertExchangePolicyAllowed(view)
+
     await this.preflightService.assertExchangeAllowed({
       userId: view.approve.userId,
       realm: view.approve.realm,
@@ -741,6 +831,97 @@ export class LoginIntentQrService {
       clientType: view.web.clientType,
       em: input.em,
     })
+  }
+
+  /** 运行时策略复核：只允许收窄快照；读失败 / 停用 / 关闭 QR 通道 → 40122 fail-closed */
+  private async assertRealmPolicyAllowed(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+  ): Promise<void> {
+    if (
+      !isWalnutAdminRealm(realm) ||
+      !isWalnutAdminClientType(clientType) ||
+      !CARRIER_REALM_CEILING[clientType]?.includes(realm) ||
+      !isChannelAllowedForRealm(realm, LoginChannel.QR) ||
+      !isChannelAllowedOnCarrier(clientType, LoginChannel.QR)
+    ) {
+      throw new WalnutAdminExceptionClientNotAllowed()
+    }
+
+    const meta = await this.clientPolicyService.resolveWithMeta(realm, clientType)
+    if (
+      meta.readFailed === true ||
+      !meta.policy.status ||
+      !meta.policy.allowedLoginChannels.includes(LoginChannel.QR)
+    ) {
+      throw new WalnutAdminExceptionClientNotAllowed()
+    }
+  }
+
+  private async assertExchangePolicyAllowed(view: ILoginIntentView): Promise<void> {
+    const approve = view.approve
+    if (approve === null) {
+      throw new WalnutAdminExceptionQrTicketStateConflict()
+    }
+
+    await this.assertRealmPolicyAllowed(approve.realm, view.web.clientType)
+  }
+
+  /**
+   * 确认端（scan / confirm）是否满足票快照的 QR 确认矩阵，并复核最终签发策略
+   * `(确认端 realm, 票 web.clientType)`（停用 / 白名单关闭 / 读失败 → 40122）。
+   * 未知票据直接放行给 ticketService 收敛为 40050（不泄露存在性）。
+   * 旧票缺字段由 view 归一为 admin-only。
+   */
+  private async assertConfirmerAllowedForTicket(
+    ticket: string,
+    confirmer: ILoginIntentQrConfirmer,
+  ): Promise<void> {
+    const view = await this.ticketService.readRecord({
+      kind: LoginIntentKind.QR,
+      ticket,
+    })
+    if (view === null) {
+      return
+    }
+
+    const decision = resolveQrConfirmationDecision({
+      targetRealm: view.targetRealm,
+      allowedRealms: view.allowedRealms,
+      confirmerRealm: confirmer.realm,
+      confirmerClientType: confirmer.clientType,
+    })
+
+    if (!decision.allow) {
+      throw new WalnutAdminExceptionQrTicketScannerMismatch()
+    }
+
+    await this.assertRealmPolicyAllowed(confirmer.realm, view.web.clientType)
+  }
+
+  /** 票内 attach / approve / 快照的整体一致性（矩阵 + 同域 + 目标域） */
+  private isIntentRealmSnapshotValid(view: ILoginIntentView): boolean {
+    if (view.attach === null || view.approve === null) return false
+    if (view.attach.realm !== view.approve.realm) return false
+
+    return resolveQrConfirmationDecision({
+      targetRealm: view.targetRealm,
+      allowedRealms: view.allowedRealms,
+      confirmerRealm: view.approve.realm,
+      confirmerClientType: view.attach.clientType,
+    }).allow
+  }
+
+  /** 审计 / 指标归属：优先实际确认端域，其次票目标域；中性未知票返回 null */
+  private auditRealmOf(view: ILoginIntentView | null): IWalnutAdminRealm | null {
+    return view?.approve?.realm ?? view?.attach?.realm ?? view?.targetRealm ?? null
+  }
+
+  /** 内部状态机已校验过；这里给调用方一个明确的本地失败点（40054） */
+  private assertIntentRealm(view: ILoginIntentView): void {
+    if (!this.isIntentRealmSnapshotValid(view)) {
+      throw new WalnutAdminExceptionQrTicketScannerMismatch()
+    }
   }
 
   /** confirm 的 approve / deny 失败事件（Q0 失败与异常两条路径共用） */
@@ -761,6 +942,7 @@ export class LoginIntentQrService {
         userId: confirmer.userId,
         deviceId: confirmer.deviceId,
         clientType: confirmer.clientType,
+        realm: confirmer.realm,
       })
       return
     }
@@ -773,6 +955,7 @@ export class LoginIntentQrService {
       deviceId: confirmer.deviceId,
       clientType: confirmer.clientType,
       method: 'confirm',
+      realm: confirmer.realm,
     })
   }
 
@@ -830,6 +1013,7 @@ export class LoginIntentQrService {
       return view?.state === 'CONSUMED' ? 'reuse' : 'state_conflict'
     }
     if (error instanceof WalnutAdminExceptionClientMismatch) return 'client_mismatch'
+    if (error instanceof WalnutAdminExceptionClientNotAllowed) return 'client_not_allowed'
     if (error instanceof WalnutAdminExceptionQrExchangeDeviceMismatch) return 'device_mismatch'
     if (error instanceof WalnutAdminExceptionQrTicketAlreadyScanned) return 'already_attached'
     if (error instanceof WalnutAdminExceptionQrTicketScannerMismatch) return 'scanner_mismatch'
@@ -864,6 +1048,7 @@ export class LoginIntentQrService {
     state: ILoginIntentState | undefined,
     deviceId: string | null,
     clientType: IWalnutAdminClientType | null,
+    realm: IWalnutAdminRealm | null,
   ): void {
     const now = Date.now()
     const last = this.expireAuditAt.get(intentRef)
@@ -886,21 +1071,29 @@ export class LoginIntentQrService {
       state: state ?? 'EXPIRED',
       deviceId,
       clientType,
+      realm,
     })
   }
 
-  /** 确认端 realm 必须是 admin（端点 metadata 之外再拦一次） */
-  private assertConfirmerRealm(confirmer: ILoginIntentQrConfirmer): void {
-    if (confirmer.realm !== Realm.ADMIN) {
-      throw new WalnutAdminExceptionQrTicketScannerMismatch()
-    }
-  }
+  /**
+   * 创建时显式 targetRealm 的准入：必须在 Web 载体 × QR 通道静态允许域内，
+   * 且对应 `(targetRealm, clientType)` 策略行启用、白名单允许 qr（读失败 fail-closed）。
+   */
+  private async assertCreateTargetRealmAllowed(
+    clientType: IWalnutAdminClientType,
+    targetRealm: IWalnutAdminRealm,
+  ): Promise<void> {
+    const staticAllowed = resolveCreateAllowedRealms(LoginIntentKind.QR, clientType)
 
-  /** 消费前显式校验 attach / approve 两个 realm 都是 admin（计划 I15） */
-  private assertAdminIntent(view: ILoginIntentView): void {
-    if (view.attach?.realm !== Realm.ADMIN || view.approve?.realm !== Realm.ADMIN) {
-      throw new WalnutAdminExceptionQrTicketScannerMismatch()
+    if (
+      !isWalnutAdminRealm(targetRealm) ||
+      !isWalnutAdminClientType(clientType) ||
+      !staticAllowed.includes(targetRealm)
+    ) {
+      throw new WalnutAdminExceptionClientNotAllowed()
     }
+
+    await this.assertRealmPolicyAllowed(targetRealm, clientType)
   }
 
   /** Web device 绑定（Q0 的 Lua 已校验；这里给调用方一个明确的本地失败点） */

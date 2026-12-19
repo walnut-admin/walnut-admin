@@ -1,3 +1,7 @@
+import type {
+  IWalnutAdminDesktopLoopbackStatus,
+  IWalnutAdminDesktopPortAttempt,
+} from '@walnut/contract/desktop'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { LocalApiHandler, LocalIntent } from './local-api'
@@ -16,6 +20,7 @@ import {
   localIntentQueue,
   requestPathname,
 } from './local-api'
+import { buildLoopbackStatus, classifyPortListenError } from './loopback-status'
 
 /**
  * 壳内 loopback 服务（dist 接入方案 A，计划）：
@@ -96,6 +101,8 @@ export interface LoopbackServer {
   readonly localApiEnabled: boolean
   /** 绑定到的固定发现端口；发现面关闭 / 整组不可用时为 null。 */
   readonly discoveryPort: number | null
+  /** 诊断快照（端口尝试 / 发现面可用性 / 降级原因 / loopback-only 提示） */
+  readonly status: IWalnutAdminDesktopLoopbackStatus
   close: () => Promise<void>
 }
 
@@ -487,14 +494,7 @@ export function readWindowsExcludedPortRanges(
 
 /** 绑定失败的日志原因（不打印完整 Error，保持一行可读）。 */
 function describeListenError(error: unknown): string {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: unknown }).code)
-      : 'unknown'
-  if (code === 'EADDRINUSE') return 'in-use'
-  if (code === 'EACCES')
-    return process.platform === 'win32' ? 'windows-excluded-range' : 'permission-denied'
-  return code.toLowerCase()
+  return classifyPortListenError(error)
 }
 
 /** 在指定端口上 listen；失败时把 server 恢复到可再次 listen 的状态。 */
@@ -517,6 +517,7 @@ function listenOnPort(server: Server, port: number): Promise<void> {
 interface DiscoveryBinding {
   localApiEnabled: boolean
   discoveryPort: number | null
+  attemptedPorts: IWalnutAdminDesktopPortAttempt[]
 }
 
 /**
@@ -536,20 +537,25 @@ async function bindDiscoveryPort(
       '[desktop/loopback] 本地发现面已关闭（DESKTOP_LOCAL_API=0）；页面使用随机端口，深链不受影响',
     )
     await listenOnPort(server, 0)
-    return { localApiEnabled: false, discoveryPort: null }
+    return { localApiEnabled: false, discoveryPort: null, attemptedPorts: [] }
   }
 
   const excluded = readWindowsExcludedPortRanges(log)
+  const attemptedPorts: IWalnutAdminDesktopPortAttempt[] = []
   for (const port of candidates) {
     if (isPortInExcludedRanges(port, excluded)) {
+      attemptedPorts.push({ port, outcome: 'windows-excluded-range' })
       log(`[desktop/loopback] port=${port} skipped reason=windows-excluded-range`)
       continue
     }
 
     try {
       await listenOnPort(server, port)
-      return { localApiEnabled: true, discoveryPort: port }
+      attemptedPorts.push({ port, outcome: 'bound' })
+      return { localApiEnabled: true, discoveryPort: port, attemptedPorts }
     } catch (error) {
+      const outcome = classifyPortListenError(error)
+      attemptedPorts.push({ port, outcome })
       log(`[desktop/loopback] port=${port} skipped reason=${describeListenError(error)}`)
     }
   }
@@ -559,7 +565,7 @@ async function bindDiscoveryPort(
       '本地发现面降级为关闭；壳内页面改用随机端口，Web 探测不可用（深链仍可用）',
   )
   await listenOnPort(server, 0)
-  return { localApiEnabled: false, discoveryPort: null }
+  return { localApiEnabled: false, discoveryPort: null, attemptedPorts }
 }
 
 /** `DESKTOP_LOCAL_API=0` 时 `/v1/desktop/**` 返回 404（不能落进 SPA fallback）。 */
@@ -621,7 +627,11 @@ export async function startLoopbackServer(options: LoopbackServerOptions): Promi
   const upgradedSockets = new Set<Duplex>()
 
   // listen 完成后才赋值；请求到达时一定已是最终状态（见下方 bindDiscoveryPort 调用）。
-  const binding: DiscoveryBinding = { localApiEnabled: false, discoveryPort: null }
+  const binding: DiscoveryBinding = {
+    localApiEnabled: false,
+    discoveryPort: null,
+    attemptedPorts: [],
+  }
   let localApiHandler: LocalApiHandler | null = null
 
   const server = createServer((req, res) => {
@@ -690,18 +700,21 @@ export async function startLoopbackServer(options: LoopbackServerOptions): Promi
     proxy.ws(req, socket, head, { target: target.target })
   })
 
-  const bindingResult = await bindDiscoveryPort(
-    server,
-    resolveLocalPorts(ports),
-    localApi,
-    log,
-    errorLog,
-  )
+  const configuredPorts = resolveLocalPorts(ports)
+  const bindingResult = await bindDiscoveryPort(server, configuredPorts, localApi, log, errorLog)
   binding.localApiEnabled = bindingResult.localApiEnabled
   binding.discoveryPort = bindingResult.discoveryPort
 
   const actualPort = getBoundPort(server)
   const url = `http://${LOOPBACK_HOST}:${actualPort}`
+  const mode = bindingResult.localApiEnabled ? 'discovery' : localApi ? 'degraded' : 'disabled'
+  const status = buildLoopbackStatus({
+    mode,
+    port: actualPort,
+    discoveryPort: bindingResult.discoveryPort,
+    configuredPorts,
+    attemptedPorts: bindingResult.attemptedPorts,
+  })
 
   log(
     [
@@ -719,6 +732,7 @@ export async function startLoopbackServer(options: LoopbackServerOptions): Promi
     url,
     localApiEnabled: bindingResult.localApiEnabled,
     discoveryPort: bindingResult.discoveryPort,
+    status,
     async close() {
       for (const socket of upgradedSockets) socket.destroy()
       upgradedSockets.clear()

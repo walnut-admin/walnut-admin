@@ -31,6 +31,11 @@ export class AppMailerConfigService implements MailerOptionsFactory {
           address: this.configService.get('email.defaults.from.address') as string,
         },
       },
+      // v4 默认对瞬时失败重试 3 次并把错误包成 MailerError；本仓由 Bull 队列驱动（失败即任务失败并记日志），
+      // 保留 v3 的单次投递与原始错误语义，避免「队列 + 库内重试」叠加拖长验证码邮件失败反馈；
+      // 其余 v4 默认（发送前校验、HTML 派生纯文本 part）是安全/送达收益，保留。
+      retry: false,
+      wrapErrors: false,
       // preview: true,
       template: {
         // libs 解耦：视图模板仍留在 apps/api/src/views（资源由 nest-cli 的 assets 拷到

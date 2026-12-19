@@ -41,18 +41,40 @@ pnpm walnut db:seed:reshape --from apps/server/.tmp/pg-export  # ② 快照 → 
 对应 `.json` 的数组长度为准，`pnpm walnut db:seed:pg --dry-run` 会逐表打印 `文档 N / upsert N`。
 下面写的是各集合的**内容判据**，加行 / 删行只要判据不变就不用改本节。
 
-| 表                                | 内容（判据）                                                                                 | 作用                      |
-| --------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------- |
-| `app_setting`                     | 后端启动与运行期读取的设置键全集（语言包 / 签名 / HKDF / 功能开关…）                         | 空库时后端会 500 的就是它 |
-| `sys_lang`                        | 语言清单（en_US / zh_CN）                                                                    | 前端语言切换              |
-| `sys_locale`                      | 前端语言包：每个 key 在各启用语言下都有译文                                                  | 界面上所有的字            |
-| `sys_menu`                        | 菜单与权限点：`permission` ⊆ `@walnut/contract` 权限全集（`pnpm walnut lint:seed` 单相校验） | 侧边栏与按钮权限          |
-| `sys_role`                        | 内置角色（`visitor` / `admin` / `root` / 开发 …）                                            | RBAC                      |
-| `sys_user`                        | 演示账号档案（`visitor` / `admin`）—— **不含任何凭证**，见下                                 | 演示登录                  |
-| `sys_dict_type` / `sys_dict_data` | 语义字典：受管字典的值集与 `@walnut/contract/dict` 全等（`pnpm walnut lint:seed` 机械校验）  | 下拉 / 标签展示           |
-| `sys_user_role` / `sys_role_menu` | 授权关系 junction 独立文件，**别删**：删了登录后权限与侧边栏是空的                           | 角色 → 用户 / 菜单授权    |
+| 表                                | 内容（判据）                                                                                                       | 作用                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| `app_setting`                     | 通用产品 / UI 配置（`app.functional.front*` 等）；auth / security / access 策略键已迁移 Policy Center 或代码不变量 | 通用设置页与前端开关   |
+| `sys_lang`                        | 语言清单（en_US / zh_CN）                                                                                          | 前端语言切换           |
+| `sys_locale`                      | 前端语言包：每个 key 在各启用语言下都有译文                                                                        | 界面上所有的字         |
+| `sys_menu`                        | 菜单与权限点：`permission` ⊆ `@walnut/contract` 权限全集（`pnpm walnut lint:seed` 单相校验）                       | 侧边栏与按钮权限       |
+| `sys_role`                        | 内置角色（`visitor` / `admin` / `root` / 开发 …）                                                                  | RBAC                   |
+| `sys_user`                        | 演示账号档案（`visitor` / `admin`）—— **不含任何凭证**，见下                                                       | 演示登录               |
+| `sys_dict_type` / `sys_dict_data` | 语义字典：受管字典的值集与 `@walnut/contract/dict` 全等（`pnpm walnut lint:seed` 机械校验）                        | 下拉 / 标签展示        |
+| `sys_user_role` / `sys_role_menu` | 授权关系 junction 独立文件，**别删**：删了登录后权限与侧边栏是空的                                                 | 角色 → 用户 / 菜单授权 |
 
 `sys_user` 是从导出里**裁剪**过的：只留演示账号，头像外链置空（原始导出里有开发者本人账号）。
+
+## 内置角色授权矩阵与登录默认（2026-12-16）
+
+内置角色的最小权限矩阵由 `sys_role_menu.json` 表达；改授权时以判据为准（实际行数以 JSON 数组长度为准，别在这里抄会腐烂的计数）：
+
+| 内置角色    | realm | seed 授权口径                                                                                                                                                                                                                                                 | 判据 / 说明                                           |
+| ----------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `admin`     | admin | admin realm 读写权限 + 自助权限（`system:user:updateProfile`、MFA TOTP 状态、设备自助等；偏好写入与改密为认证自助、不挂权限点）；策略面**只读**：`system:auth:policy:{list,read}`、`system:policy-center:{list,read,simulate}` + `/system/policy-center` 菜单 | `sys_role_menu.json`；策略写权限只给 developer / root |
+| `developer` | admin | app / ops 权限（`app:setting:*`、健康 / 监控 / 日志 / 缓存等）+ `app:shared:vendor:keys`（`/auth/keys`）+ 策略 `system:auth:policy:{list,read,update}` + `system:policy-center:{list,read,update,simulate,rollback}` + `/system/policy-center` 菜单           | 用于运营与排障；不含 admin realm 的用户 / 角色写权限  |
+| `app-user`  | app   | 仅 app realm 的 `system:user:updateProfile`（最小自助权限）                                                                                                                                                                                                   | app 自助注册 / 建号默认角色；零后台菜单               |
+| `visitor`   | admin | **不写**显式 `sys_role_menu` 行；只读权限由可见菜单派生（`@walnut/contract` 的只读后缀白名单 + ALI STS）                                                                                                                                                      | 派生语义不靠 junction；写权限只能来自其他角色         |
+| `root`      | admin | **不写**显式 `sys_role_menu` 行；权限由 `PermissionGuard` 短路到本 realm 全部菜单                                                                                                                                                                             | 不要为 root 补 junction（写了也会被 drift spec 判红） |
+
+**Round6 跨 realm 共享授权**：`app:shared:ali:sts` / `app:shared:area:*` / `app:shared:vendor:keys` 的权限码 realm 中立；`app realm` 各预置一根 `is_show=false` 的同权限 `element` 菜单（可授予路径，避开 visitor 可见菜单派生），**没有任何 app 角色默认 junction**（默认拒绝 → 40105）。要开放给端，由 root 在角色管理里把 app realm 菜单显式授给 app realm 角色。admin realm 只有 `developer` 显式持有 `app:shared:vendor:keys`；`root` 靠本 realm 全量菜单短路；`admin` / `visitor` 不授予（仍 40105）。`/auth/keys` 不再用 `root/developer` 角色门（app realm 无法创建这两个角色）。
+
+其它默认与门禁：
+
+- **策略配置已迁出 `app_setting`（ADR 0045）**：`app.auth.*` / `app.global.*` / `app.functional.role` / `app.default.role` / `app.crypto.hkdfInfo` 由 Policy Center 策略族（权威值在 `sys_policy_value`，缺省值由 descriptor 定义）或代码常量承载；`app_setting.json` 只保留通用前端 / 产品配置。`pnpm walnut lint:seed` 的禁入规则会拒绝 auth / security / crypto / 角色默认键回到 seed；`adminSignup` 已随共享注册统一到 app-only 废弃并由 Policy Center schema 丢弃。
+- **AuthPolicy 可见菜单**：`sys_menu` 在 System catalog 下登记可见菜单 `AuthPolicy`（path `auth-policy`，component `system/auth-policy/index`），其下三个 element 权限点 `system:auth:policy:{list,read,update}`；后端的 `system:auth:policy:*` 端点在 controller 装饰器里锚定，seed 必须让每个权限点有菜单行。
+- **Policy Center 可见菜单与权限**：`sys_menu` 在 System catalog 下登记可见菜单 `PolicyCenter`（path `policy-center`，name `PolicyCenter`，component `system/policy-center/index`，title `sys.menu.system.policyCenter`）及五个 element 权限点 `system:policy-center:{list,read,update,simulate,rollback}`；`sys_role_menu` 授予 developer 菜单 + 全 5 权限、admin 菜单 + `list/read/simulate`、visitor / root 不写显式授权；`sys_locale.json` 增加 `sys.menu.system.policyCenter` 与 `sys.policyCenter.*` 的 zh_CN / en_US 文案（页面 `apps/admin/src/views/system/policy-center/**` 消费，seed 与页面 fallback / key 集由 admin 文案测试与 `lint:seed` / `policy-center.seed.drift.spec.ts` 对账）。
+- **UI 文案**：策略 / 会话 / MFA / visitor 只读提示 / Policy Center（`sys.policyCenter.*` 与菜单标题）等新增文案 key 已随 `sys_locale.json` 入库（`zh_CN` / `en_US` 双语；策略页与共享 `tr` 的 key 集由 admin 侧 `locale-keys.test.ts` / Policy Center 文案测试与 seed 双向约束）。
+- **机械门禁**：`pnpm walnut lint:seed` 校验必需 / 禁入集合、`app_setting` 策略键禁入（`app.auth.*` / `app.global.*` / `app.crypto.*` / 角色默认键）、`sys_menu.permission` ⊆ `@walnut/contract` 权限全集、菜单 component 与 admin 视图 / `defineOptions name` 一致、junction 无跨 realm / 悬空 / 重复；`apps/server/apps/api/test/architecture/seed-permission-parity.drift.spec.ts`、`auth-client-policy.seed.drift.spec.ts` 与 `policy-center.seed.drift.spec.ts` 进一步对账 contract 权限 ↔ controller 装饰器 ↔ `sys_menu`（含 Policy Center 菜单 / 5 权限）↔ `sys_role_menu`（admin 只读策略 + Policy Center 菜单 / `list/read/simulate`、developer 全授 + 菜单、visitor / root 不写显式授权）。新增权限点或改内置角色授权时，先改 seed 再跑 `pnpm walnut lint:seed` 与这些 drift spec。
 
 ## 刻意**不**进本目录的东西（每一条都有理由，别当成漏了）
 

@@ -1,3 +1,5 @@
+import type { ErrorKind, RetryKind } from '@walnut/request/types'
+import { BusinessRequestError } from '@walnut/request/errors'
 import { parseResponseEnvelope } from '@walnut/utils/http-envelope'
 
 /**
@@ -12,21 +14,62 @@ import { parseResponseEnvelope } from '@walnut/utils/http-envelope'
  */
 
 /** 与 mobile-app 的 FetchHttpError 同族：带后端业务码，页面可据 code 做分支。 */
-export class MiniAppHttpError extends Error {
+export interface MiniAppHttpErrorInit {
+  /** 服务端原始 `msg`（wire）；缺省同 `message`。 */
+  msg?: string
+  kind?: ErrorKind
+  meta?: Record<string, unknown>
+  requestId?: string
+  status?: number
+  method?: string
+  path?: string
+  retryExhausted?: RetryKind
+  sessionEnded?: boolean
+  cause?: unknown
+}
+
+/**
+ * 小程序错误形状：仍是页面可 `instanceof MiniAppHttpError` 的 `code / message` 类型，但继承业务层
+ * 唯一错误 `BusinessRequestError`（miniapp 接入 `@walnut/request` 后）。
+ *
+ * 为什么继承而不是另起炉灶：`@walnut/request` 的刷新失败矩阵 / 签名自愈会检查嵌套错误的
+ * `isBusinessRequestError` + `sessionEnded`（嵌套层已清态就不再二次清态）。若这里丢掉这些字段，
+ * 刷新失败会被「保留会话」分支误判；`sessionEnded` / `meta` / `kind` 必须原样过桥。
+ */
+export class MiniAppHttpError extends BusinessRequestError {
   // 不用构造函数参数属性：ts.json 的 `erasableSyntaxOnly` 禁止它（Node 类型剥离只支持
   // 可擦除语法，本 app 的 tsconfig 起步于 ts.json）。
-  readonly code: number
-
-  constructor(code: number, message: string) {
-    super(message)
+  constructor(code: number, message: string, init: MiniAppHttpErrorInit = {}) {
+    super({
+      code,
+      msg: init.msg ?? message,
+      message,
+      kind: init.kind ?? 'business',
+      ...(init.meta === undefined ? {} : { meta: init.meta }),
+      ...(init.requestId === undefined ? {} : { requestId: init.requestId }),
+      ...(init.status === undefined ? {} : { status: init.status }),
+      ...(init.method === undefined ? {} : { method: init.method }),
+      ...(init.path === undefined ? {} : { path: init.path }),
+      ...(init.retryExhausted === undefined ? {} : { retryExhausted: init.retryExhausted }),
+      ...(init.sessionEnded === undefined ? {} : { sessionEnded: init.sessionEnded }),
+      ...(init.cause === undefined ? {} : { cause: init.cause }),
+    })
     this.name = 'MiniAppHttpError'
-    this.code = code
   }
+}
+
+/** `post` 的显式请求头：目前只有 signout 快照凭据使用（本地清态后仍要回传 RT/AT）。 */
+export interface MiniAppHttpRequestHeaders {
+  [header: string]: string
 }
 
 export interface HttpClient {
   get: <T = unknown>(config: { url: string }) => Promise<T>
-  post: <T = unknown>(config: { url: string; data?: unknown }) => Promise<T>
+  post: <T = unknown>(config: {
+    url: string
+    data?: unknown
+    headers?: MiniAppHttpRequestHeaders
+  }) => Promise<T>
   put: <T = unknown>(config: { url: string; data?: unknown }) => Promise<T>
   delete: <T = unknown>(config: { url: string }) => Promise<T>
 }

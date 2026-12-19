@@ -29,6 +29,7 @@ import {
   SysLogOperateEntity,
   SysLogOperateRepoService,
 } from '@walnut-server/system'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import { I18nContext, I18nService } from 'nestjs-i18n'
 import { from, lastValueFrom, throwError } from 'rxjs'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -314,7 +315,7 @@ describe('log bypass (fire-and-forget) on real PG', () => {
     await runSpec(async () => {
       const { deviceId, identifier, request } = makeFakeRequest()
 
-      collectedRiskKeys.push(`risk:failed_login:${identifier}:${deviceId}`)
+      collectedRiskKeys.push(`risk:failed_login:${digestLogIdentifier(identifier)}:${deviceId}`)
 
       const GuardMixin = WalnutAdminGuardAuth('local')
       const guard = new GuardMixin()
@@ -351,7 +352,7 @@ describe('log bypass (fire-and-forget) on real PG', () => {
       const risk = await app
         .get(AppTechRedisService)
         .getClient()
-        .hGetAll(`risk:failed_login:${identifier}:${deviceId}`)
+        .hGetAll(`risk:failed_login:${digestLogIdentifier(identifier)}:${deviceId}`)
       expect(risk.count).toBe('1')
       expect(risk.identifier).toBe(identifier)
     })
@@ -381,7 +382,7 @@ describe('log bypass (fire-and-forget) on real PG', () => {
     })
   })
 
-  it('P2-29：删除回填事件推迟到事务提交后（runAfterCommit 钩子，拦截器 tap 不再立即 emit）', async () => {
+  it('删除回填事件推迟到事务提交后（runAfterCommit 钩子，拦截器 tap 不再立即 emit）', async () => {
     const deletedId = randomUUID()
     /** 拦截器真实落到 sys_log_operate 的行 id（事件 payload 的 logOperateId） */
     let expectedLogOperateId = ''
@@ -445,7 +446,7 @@ describe('log bypass (fire-and-forget) on real PG', () => {
     )
   })
 
-  it('P2-29：已有 logOperateId 的历史快照不被新日志覆盖', async () => {
+  it('已有 logOperateId 的历史快照不被新日志覆盖', async () => {
     const deletedId = randomUUID()
     const historicalLogOperateId = randomUUID()
     const latestLogOperateId = randomUUID()

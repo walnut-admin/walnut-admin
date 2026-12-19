@@ -1,43 +1,25 @@
 <script lang="ts" setup>
-import type { MeSecurityTab3Status } from '@/api/types/frontend-shapes'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
-import { onBeforeMount, ref, useTemplateRef } from 'vue'
-import { useAppMsgWarning } from '@/hooks/component/useMessage'
-import { useAppI18n } from '@/locales/index'
+import { useTemplateRef } from 'vue'
 import WAccountSettingsTabSecurityTab3Device from './device.vue'
+import WMeTabSecurityTab3Session from './session.vue'
 
 defineOptions({
   name: 'WMeTabSecurityTab3',
   defaultView: false,
 })
 
-const { t } = useAppI18n()
-
 const deviceModal = useTemplateRef('deviceModal')
-
-const _status = ref<MeSecurityTab3Status>({})
+const sessionModal = useTemplateRef('sessionModal')
 
 // n-button 直接调用 onClick prop（`call(onClick, e)`）⇒ 用错误边界接住 rejection
-const onClick = withErrorBoundary('onClick', async (index: number) => {
-  if (index === 1) {
-    await deviceModal.value?.onOpen()
-  }
-
-  if (index === 2) {
-    useAppMsgWarning(t('app.base.wip'))
-  }
-
-  if (index === 3) {
-    useAppMsgWarning(t('app.base.wip'))
-  }
+const onOpenDevice = withErrorBoundary('onOpenDevice', async () => {
+  await deviceModal.value?.onOpen()
 })
 
-async function onInit() {
-  // const res = await getSecurityTab3StatusAPI()
-  // status.value = Object.assign(status.value, res)
-}
-
-onBeforeMount(onInit)
+const onOpenSessions = withErrorBoundary('onOpenSessions', async () => {
+  await sessionModal.value?.onOpen()
+})
 </script>
 
 <template>
@@ -47,7 +29,7 @@ onBeforeMount(onInit)
         <WIconButton :icon-props="{ icon: 'mdi:devices' }" :button-props="{ type: 'primary' }" />
       </template>
       <template #suffix>
-        <n-button type="primary" size="small" @click="onClick(1)">
+        <n-button type="primary" size="small" @click="onOpenDevice">
           {{ $t('app.base.set') }}
         </n-button>
       </template>
@@ -67,7 +49,7 @@ onBeforeMount(onInit)
         />
       </template>
       <template #suffix>
-        <n-button type="primary" size="small" @click="onClick(3)">
+        <n-button type="primary" size="small" @click="onOpenSessions">
           {{ $t('app.base.set') }}
         </n-button>
       </template>
@@ -76,25 +58,7 @@ onBeforeMount(onInit)
         :description="$t('app.security.sessionStrategy.desc')"
         description-class="text-sm text-gray-400"
       />
-    </n-list-item>
-
-    <n-list-item>
-      <template #prefix>
-        <WIconButton
-          :icon-props="{ icon: 'carbon:password' }"
-          :button-props="{ type: 'primary' }"
-        />
-      </template>
-      <template #suffix>
-        <n-button type="primary" size="small" @click="onClick(2)">
-          {{ $t('app.base.set') }}
-        </n-button>
-      </template>
-      <n-thing
-        :title="$t('app.security.passwordStrategy')"
-        :description="$t('app.security.passwordStrategy.desc')"
-        description-class="text-sm text-gray-400"
-      />
+      <WMeTabSecurityTab3Session ref="sessionModal" />
     </n-list-item>
   </n-list>
 </template>

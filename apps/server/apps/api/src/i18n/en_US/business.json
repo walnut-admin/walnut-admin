@@ -46,8 +46,12 @@
     "noVerifyMethodAvailable": "No verification method available. Please bind a security phone or email first.",
     "verifyMethodNotAllowed": "This verification method is not allowed",
     "verificationFailed": "Verification failed",
+    "sensitiveChallengeInvalid": "The verification request is invalid or expired. Please restart the operation and verify again.",
+    "sensitiveChallengeMismatch": "The verification request does not match this operation. Please restart the operation.",
     "sensitiveVerificationRequired": "Sensitive operation requires additional verification",
     "unbindAtLeastOneLoginMethodRequired": "Unbind failed: At least one verified login method must be retained (phone, email, or password).",
+    "profileFieldNotEditable": "This profile field cannot be edited from the self-service profile.",
+    "profileFieldCannotBeNull": "This profile field cannot be cleared.",
     "mfa": {
       "verifyFail": "MFA Verify Failed.",
       "totp": {

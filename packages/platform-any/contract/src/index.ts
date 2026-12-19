@@ -6,6 +6,8 @@
 export type {
   IWalnutAdminAppAuthCapabilities,
   IWalnutAdminAppAuthChannelCapability,
+  IWalnutAdminAuthCapabilities,
+  IWalnutAdminAuthCapabilitiesOAuthProviders,
 } from './app-auth'
 
 export {
@@ -19,29 +21,74 @@ export {
   WalnutAdminConstDecoratorLogOperateType,
 } from './audit'
 
-export { type IWalnutAdminConstAppCacheType, WalnutAdminConstAppCacheType } from './cache'
-
 export {
   assertCarrierAllowsRealm,
   assertChannelAllowsRealm,
-  CLIENT_PROFILES,
-  ClientPolicyOnNewLogin,
-  ClientPolicyReplaceScope,
-  ClientPolicySource,
+  CARRIER_REALM_CEILING,
+  carrierSupportsCap,
+  carrierSupportsCapability,
+  CLIENT_CAPABILITIES,
   ClientType,
   ClientTypeBodyField,
   ClientTypeHeader,
   ClientTypeList,
-  createDefaultClientPolicy,
-  DefaultAbsoluteTtlSeconds,
   DefaultClientType,
   DefaultRealm,
+  getCarrierCapabilities,
+  getDefaultAllowedLoginChannels,
+  isBrowserCapability,
+  isChannelAllowedForRealm,
+  isChannelAllowedOnCarrier,
+  isNativeCapability,
+  isValidAllowedLoginChannels,
+  isWalnutAdminClientType,
+  isWalnutAdminLoginChannel,
+  isWalnutAdminRealm,
+  type IWalnutAdminCarrierCapabilities,
+  type IWalnutAdminCarrierCapabilityKey,
+  type IWalnutAdminChannelRegistrationPolicy,
+  type IWalnutAdminClientType,
+  type IWalnutAdminLoginChannel,
+  type IWalnutAdminLoginChannelPolicy,
+  type IWalnutAdminQrConfirmDecision,
+  type IWalnutAdminQrConfirmReason,
+  type IWalnutAdminQrTargetRealm,
+  type IWalnutAdminRealm,
+  type IWalnutAdminRealmGate,
+  type IWalnutAdminRealmPolicy,
+  type IWalnutAdminRealmPolicyFailureMode,
+  type IWalnutAdminRealmSecurityFloor,
+  type IWalnutAdminRefreshTokenTransport,
+  type IWalnutAdminRegistrationPolicy,
+  type IWalnutAdminRegistrationPolicyDecision,
+  LOGIN_CHANNEL_ALLOWED_REALMS,
+  LOGIN_CHANNEL_POLICY,
+  LoginChannel,
+  QR_CONFIRM_MATRIX,
+  Realm,
+  REALM_POLICY,
+  RealmList,
+  RealmPolicyFailureMode,
+  REGISTRATION_POLICY,
+  resolveAllowedLoginChannelsForClient,
+  resolveChannelRegistration,
+  resolveQrConfirmation,
+  WalnutAdminRealmNotAllowedError,
+} from './auth-policy'
+
+export { type IWalnutAdminConstAppCacheType, WalnutAdminConstAppCacheType } from './cache'
+
+export {
+  CLIENT_PROFILES,
+  ClientPolicyOnNewLogin,
+  ClientPolicyReplaceScope,
+  ClientPolicySource,
+  createDefaultClientPolicy,
+  DefaultAbsoluteTtlSeconds,
   getClientProfile,
   getRealmByClientType,
   getRegistrationRealm,
   isBrowserClientType,
-  isWalnutAdminClientType,
-  isWalnutAdminRealm,
   type IWalnutAdminClientPolicy,
   type IWalnutAdminClientPolicyAdminView,
   type IWalnutAdminClientPolicyFieldSources,
@@ -49,18 +96,7 @@ export {
   type IWalnutAdminClientPolicyReplaceScope,
   type IWalnutAdminClientPolicySource,
   type IWalnutAdminClientProfile,
-  type IWalnutAdminClientType,
-  type IWalnutAdminLoginChannel,
-  type IWalnutAdminRealm,
-  type IWalnutAdminRealmGate,
-  type IWalnutAdminRealmSecurityFloor,
-  type IWalnutAdminRefreshTokenTransport,
-  LOGIN_CHANNEL_ALLOWED_REALMS,
-  LoginChannel,
-  Realm,
   REALM_SECURITY_FLOOR,
-  RealmList,
-  WalnutAdminRealmNotAllowedError,
 } from './client'
 
 export {
@@ -95,6 +131,11 @@ export {
   type IWalnutAdminDesktopIntentRequest,
   type IWalnutAdminDesktopLocalPath,
   type IWalnutAdminDesktopLocalPort,
+  type IWalnutAdminDesktopLoopbackDegradedReason,
+  type IWalnutAdminDesktopLoopbackMode,
+  type IWalnutAdminDesktopLoopbackStatus,
+  type IWalnutAdminDesktopPortAttempt,
+  type IWalnutAdminDesktopPortAttemptOutcome,
   type IWalnutAdminDesktopSummary,
   type IWalnutAdminDesktopSummaryPayload,
   WalnutAdminDesktopIntentDecision,
@@ -139,11 +180,21 @@ export { BATCH_ID_SEPARATOR, isUuid, UUID_PATTERN } from './id'
 
 export {
   type IOpaqueClientError,
+  type IOpaqueIdentifierType,
   type IOtpType,
   type IWalnutAdminConstSysUserIdentityPurpose,
   type IWalnutAdminConstSysUserIdentityType,
   type IWalnutAdminConstSysUserOAuthProvider,
+  type IWalnutAdminOpaqueLoginStartRequest,
+  type IWalnutAdminOpaqueLoginStartResponse,
+  type IWalnutAdminOpaquePasswordStatus,
+  type IWalnutAdminOpaqueUserStatusResponse,
+  type IWalnutAdminPasswordStrengthCheckRequest,
+  type IWalnutAdminPasswordStrengthCheckResponse,
+  type IWalnutAdminPasswordStrengthEntry,
+  OPAQUE_IDENTITY_FORMAT,
   OpaqueClientError,
+  OpaqueIdentifierType,
   OtpType,
   WalnutAdminConstSysUserIdentityPurpose,
   WalnutAdminConstSysUserIdentityType,
@@ -177,23 +228,51 @@ export {
 
 export {
   isWalnutAdminRootActor,
+  isWalnutAdminVisitorReadOnlyPermission,
   type IWalnutAdminPermissionGrant,
   type IWalnutAdminPermissionMatchMode,
   type IWalnutAdminPermissionRequirement,
   matchesWalnutAdminPermission,
   matchesWalnutAdminPermissionList,
   matchesWalnutAdminPermissionRequirement,
+  WalnutAdminConstVisitorReadOnlyPermissionSuffixes,
 } from './permission-match'
 
 export {
   type AppPermission,
   AppPermissions,
-  type MePermission,
-  MePermissions,
   type Permission,
   type SystemPermission,
   SystemPermissions,
 } from './permissions'
+
+export {
+  type IWalnutAdminPolicyCenterBoundaryClass,
+  type IWalnutAdminPolicyCenterCatalog,
+  type IWalnutAdminPolicyCenterDescriptor,
+  type IWalnutAdminPolicyCenterEffectiveItem,
+  type IWalnutAdminPolicyCenterEffectiveResponse,
+  type IWalnutAdminPolicyCenterMode,
+  type IWalnutAdminPolicyCenterObserveStrategy,
+  type IWalnutAdminPolicyCenterRevisionKind,
+  type IWalnutAdminPolicyCenterScope,
+  type IWalnutAdminPolicyCenterValueSource,
+  type IWalnutAdminPolicyExceptionItem,
+  type IWalnutAdminPolicyExceptionResponse,
+  type IWalnutAdminPolicyModeView,
+  type IWalnutAdminPolicyRevision,
+  type IWalnutAdminPolicyRevisionDiff,
+  type IWalnutAdminPolicyRevisionListResponse,
+  type IWalnutAdminPolicyRevisionView,
+  type IWalnutAdminPolicySimulationResponse,
+  type IWalnutAdminPolicySimulationSample,
+  type IWalnutAdminPolicySimulationSummary,
+  PolicyCenterBoundaryClass,
+  PolicyCenterMode,
+  PolicyCenterObserveStrategy,
+  PolicyCenterRevisionKind,
+  PolicyCenterValueSource,
+} from './policy-center'
 
 export {
   colorModeConst,
@@ -213,6 +292,18 @@ export {
   type IWalnutAdminConstAppResponseCode,
   WalnutAdminConstAppResponseCode,
 } from './response-code'
+
+export {
+  findResponseSignRule,
+  isResponseSignRequired,
+  normalizeResponseSignPath,
+  RESPONSE_SIGN_HKDF_INFO_PREFIX,
+  RESPONSE_SIGN_RAW_PREFIX,
+  RESPONSE_SIGN_VERSION,
+  RESPONSE_SIGN_WHITELIST,
+  ResponseHeaders,
+  type ResponseSignWhitelistRule,
+} from './response-sign'
 
 export { Role, RoleMode, type RoleModeType, type RoleType } from './role'
 
@@ -235,6 +326,8 @@ export {
   WalnutAdminConstSecuritySensitiveType,
   WalnutAdminConstVerifyMethod,
 } from './security'
+
+export type { SessionEndReason } from './session-end'
 
 export {
   type IWalnutAdminConstAppSettingForceQuit,
@@ -291,5 +384,10 @@ export {
   LOGIN_MIN_LENGTH,
   MAX_PAGE_SIZE,
   ROLE_DEPT_IDS_MAX_SIZE,
+  USER_AGE_MAX,
+  USER_AGE_MIN,
+  USER_AVATAR_MAX_LENGTH,
+  USER_DESCRIPTION_MAX_LENGTH,
+  USER_NICKNAME_MAX_LENGTH,
   VERIFY_CODE_LENGTH,
 } from './validation'

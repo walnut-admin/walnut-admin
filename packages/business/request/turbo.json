@@ -1,0 +1,13 @@
+{
+  "extends": ["//"],
+  // packages/business：与 platform-any / platform-web 同级的业务封装目录组。
+  // 三轴 tags：kind-lib（共享库，只能依赖库/生成物/工具链）+ platform-any（跨 Web/小程序/APP 可消费，
+  // 目录不在 packages/platform-* 组下、不触发 platform-tag-matches-dir 断言）+ layer-infra（仅标记）。
+  "tags": ["kind-lib", "platform-any", "layer-infra"],
+  // 纯源码直消费、无产物：显式声明空 outputs 以免 turbo 刷 "no output files found"。
+  "tasks": {
+    "build": {
+      "outputs": []
+    }
+  }
+}

@@ -1,14 +1,12 @@
-import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { AppSettingService } from '../setting.service'
 
 /**
- * / L2+ S1：`app.functional.role` 写通道的 epoch bump 判定。
- *
- * 覆盖：非 functional.role 不 bump；写入该键 bump；**改名离开**（before 命中、
- * after 不命中）也必须 bump —— 只看新 key 会漏掉 effective roleMode 回落到默认值的
- * 场景。bump 必须发生在 APP:SETTING 重提取之后（新世代首次计算要读到新设置）。
+ * 通用 `app/setting` 写通道的迁移边界（ADR 0045）：
+ * 迁移到 Policy Center / 代码不变量的键（`app.auth.*` / `app.global.*` / `app.functional.role` /
+ * `app.default.role` / `app.crypto.hkdfInfo`）必须被通用接口拒绝（40000），不能绕过策略中心；
+ * 通用前端 / 产品配置（`app.functional.front*`）照常写入并触发 APP:SETTING 投影重提取。
  */
 
 interface FakeSettingRow {
@@ -53,27 +51,6 @@ class FakeSettingBasicRepo {
   }
 }
 
-const FUNCTIONAL_ROLE = 'app.functional.role'
-const VISITOR_ROLE_ID = 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6'
-
-function functionalRoleValue(defaultRole: string) {
-  return JSON.stringify({ scope: 'global', globalValue: 'combinable', defaultRole })
-}
-
-function createRoleRepo() {
-  return {
-    findById: async (id: string) =>
-      id === 'missing-role'
-        ? null
-        : {
-            id,
-            roleName: id === 'root-named-role' ? 'root' : 'visitor',
-            status: id !== 'inactive-role',
-            realm: id === 'app-realm-role' ? 'app' : 'admin',
-          },
-  }
-}
-
 function createService(beforeKey: string) {
   const repo = new FakeSettingBasicRepo()
   repo.rows.set('existing', {
@@ -90,31 +67,13 @@ function createService(beforeKey: string) {
       return 0
     },
   }
-  const dataScope = {
-    bumpEpoch: async () => {
-      calls.push('bump')
-    },
-  }
-  const cacheAuthz = {
-    invalidateAllAuthzSnapshots: async () => {
-      calls.push('invalidate-authz')
-    },
-  }
-  const roleRepoService = createRoleRepo()
 
-  const service = new AppSettingService(
-    repo as never,
-    {} as never,
-    cacheAuthz as never,
-    repoService as never,
-    dataScope as never,
-    roleRepoService as never,
-  )
+  const service = new AppSettingService(repo as never, {} as never, repoService as never)
 
-  return { service, calls }
+  return { service, calls, repo }
 }
 
-function updatePayload(settingKey: string, settingValue = '{}') {
+function payload(settingKey: string, settingValue = '{}') {
   return {
     settingKey,
     settingName: 'x',
@@ -123,91 +82,53 @@ function updatePayload(settingKey: string, settingValue = '{}') {
   }
 }
 
-describe('setting 写通道 → 数据权限 epoch', () => {
-  let ctx: ReturnType<typeof createService>
+const MIGRATED_OR_RETIRED_KEYS = [
+  'app.auth.email',
+  'app.auth.opaque',
+  'app.global.ipBlackList',
+  'app.global.capjs.config',
+  'app.functional.role',
+  'app.default.role',
+  'app.crypto.hkdfInfo',
+] as const
 
-  beforeEach(() => {
-    ctx = createService('app.other.setting')
-  })
+describe('setting 写通道 → 策略 / 迁移键禁入', () => {
+  it.each(MIGRATED_OR_RETIRED_KEYS)('create %s → 40000，不落库不刷新', async (key) => {
+    const ctx = createService('app.functional.front')
 
-  it('非 functional.role：只重提取，不 bump', async () => {
-    await ctx.service.create(updatePayload('app.other.setting'))
-
-    expect(ctx.calls).toEqual(['extract'])
-  })
-
-  it('create functional.role：先重提取再 bump', async () => {
-    await ctx.service.create(updatePayload(FUNCTIONAL_ROLE, functionalRoleValue(VISITOR_ROLE_ID)))
-
-    expect(ctx.calls).toEqual(['extract', 'bump', 'invalidate-authz'])
-  })
-
-  it('update 同 key functional.role → bump', async () => {
-    const functionalCtx = createService(FUNCTIONAL_ROLE)
-
-    await functionalCtx.service.update(
-      'existing',
-      updatePayload(FUNCTIONAL_ROLE, functionalRoleValue(VISITOR_ROLE_ID)),
+    await expect(ctx.service.create(payload(key))).rejects.toBeInstanceOf(
+      WalnutAdminExceptionBadRequest,
     )
-
-    expect(functionalCtx.calls).toEqual(['extract', 'bump', 'invalidate-authz'])
-  })
-
-  it('update 改名离开 functional.role → 仍 bump（before 命中）', async () => {
-    const functionalCtx = createService(FUNCTIONAL_ROLE)
-
-    await functionalCtx.service.update('existing', updatePayload('app.other.setting'))
-
-    expect(functionalCtx.calls).toEqual(['extract', 'bump', 'invalidate-authz'])
-  })
-
-  it('update 改名进入 functional.role → bump（after 命中）', async () => {
-    await ctx.service.update(
-      'existing',
-      updatePayload(FUNCTIONAL_ROLE, functionalRoleValue(VISITOR_ROLE_ID)),
-    )
-
-    expect(ctx.calls).toEqual(['extract', 'bump', 'invalidate-authz'])
-  })
-
-  it('update 两个 key 都不命中 → 不 bump', async () => {
-    await ctx.service.update('existing', updatePayload('app.other.setting.2'))
-
-    expect(ctx.calls).toEqual(['extract'])
-  })
-})
-
-describe('setting 写通道 → defaultRole 校验', () => {
-  it('create functional.role 的 defaultRole=safe role → 40000，且不落库', async () => {
-    const safeRoleId = WalnutAdminConstSafeRoleId[0]
-    if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
-    const ctx = createService('app.other.setting')
-
-    await expect(
-      ctx.service.create(updatePayload(FUNCTIONAL_ROLE, functionalRoleValue(safeRoleId))),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
-
+    expect(ctx.repo.rows.size).toBe(1)
     expect(ctx.calls).toEqual([])
   })
 
-  it('update 只改 settingName（settingValue 缺省）→ 用库内旧值校验，脏 defaultRole 被拒', async () => {
-    const safeRoleId = WalnutAdminConstSafeRoleId[0]
-    if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
-    const functionalCtx = createService(FUNCTIONAL_ROLE)
-    // 覆写旧值：模拟历史脏数据（写通道新增校验之前已存在）
-    const repo = (functionalCtx.service as unknown as { settingBasicRepo: FakeSettingBasicRepo })
-      .settingBasicRepo
-    const row = repo.rows.get('existing')
-    if (row === undefined) throw new Error('fixture row missing')
-    row.settingValue = functionalRoleValue(safeRoleId)
+  it.each(MIGRATED_OR_RETIRED_KEYS)('update 目标键为 %s → 40000，不更新不刷新', async (key) => {
+    const ctx = createService(key)
 
-    await expect(
-      functionalCtx.service.update('existing', {
-        settingName: 'renamed',
-        settingType: 'functional',
-      }),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
+    await expect(ctx.service.update('existing', payload(key))).rejects.toBeInstanceOf(
+      WalnutAdminExceptionBadRequest,
+    )
+    expect(ctx.calls).toEqual([])
+  })
 
-    expect(functionalCtx.calls).toEqual([])
+  it('update 改名进入迁移键 → 拒绝（before 是通用键、dto 指向迁移键）', async () => {
+    const ctx = createService('app.functional.front')
+
+    await expect(ctx.service.update('existing', payload('app.auth.email'))).rejects.toBeInstanceOf(
+      WalnutAdminExceptionBadRequest,
+    )
+    expect(ctx.calls).toEqual([])
+  })
+
+  it('通用前端键 create / update 照常写入并触发投影重提取', async () => {
+    const ctx = createService('app.functional.front')
+
+    const created = await ctx.service.create(payload('app.functional.front.watermark'))
+    expect(created.settingKey).toBe('app.functional.front.watermark')
+    expect(ctx.calls).toEqual(['extract'])
+
+    await ctx.service.update('existing', payload('app.functional.front.maskUrl'))
+    expect(ctx.calls).toEqual(['extract', 'extract'])
   })
 })

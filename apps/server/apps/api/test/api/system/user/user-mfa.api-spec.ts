@@ -14,6 +14,7 @@ import {
   registerRootUserFixture,
 } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * C 段：`system/user/mfa/totp` 真实闭环 + `system/user/mfa/webauthn` 形状/错误路径。
@@ -56,6 +57,10 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
     return obtainOpaqueReauthTicket(api, app, fixture)
   }
 
+  async function clearTotpReplayGuard() {
+    await api.cleanupWalnutCacheKeys('AUTH:MFA:TOTP_STEP')
+  }
+
   beforeAll(async () => {
     app = await createApiApp()
     api = await WalnutApiClient.create(app)
@@ -65,6 +70,9 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：TOTP 解绑后仍需可用验证方式（email 锚点）才能让后续 status/unbind 通过
+    // 敏感 step-up 挑战；本 spec 只测 MFA 生命周期语义，不测验证方式枚举。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'user-mfa')
     enrollTicket = await freshEnrollTicket()
   })
 
@@ -162,6 +170,8 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
   })
 
   it('verify：错码 → 40000；对码 → 新 AT（RT 轮换）', async () => {
+    // 上一例 bind 已认领当前时间步（绑定码不可重放）；清掉防重放键后再验证正确码
+    await clearTotpReplayGuard()
     const badVerify = await api.root('POST', api.apiPath('/system/user/mfa/totp/verify'), {
       code: '000000',
       trusted: false,
@@ -186,7 +196,7 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
     expect(rows[0]?.last_used_at).not.toBeNull()
   })
 
-  it('备用码（P3-23）：错误码 40000；正确码走 verify 成功且一次性；TOTP 仍优先；列表递减', async () => {
+  it('备用码：错误码 40000；正确码走 verify 成功且一次性；TOTP 仍优先；列表递减', async () => {
     async function remainingCodes(): Promise<number> {
       const rows: Array<{ c: number }> = await api.pgDataSource.query(
         'SELECT cardinality(backup_codes_ciphertext)::int AS c FROM sys_user_mfa WHERE user_id = $1 AND type = $2',
@@ -223,7 +233,8 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
     })
     expect(bodyOf(replay).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
-    // TOTP 码仍优先成功
+    // TOTP 码仍优先成功（独立用例复用同一 30s 时间步前清掉防重放键）
+    await clearTotpReplayGuard()
     const totpToken = await generate({ strategy: 'totp', secret: totpSecret })
     const totpVerify = await api.root('POST', api.apiPath('/system/user/mfa/totp/verify'), {
       code: totpToken,

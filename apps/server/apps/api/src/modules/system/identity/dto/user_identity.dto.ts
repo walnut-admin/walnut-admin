@@ -1,3 +1,4 @@
+import type { IWalnutAdminConstSysUserOAuthProvider } from '@walnut/contract/identity'
 import { ApiProperty } from '@nestjs/swagger'
 
 import { WalnutAdminDecoratorValidatorUuid } from '@walnut-server/decorators/validator'
@@ -47,6 +48,50 @@ export class SysUserIdentityListResponseDTO extends CreateWalnutAdminResponseLis
   SysUserIdentityListItemDTO,
 ) {
   constructor(partial?: Partial<SysUserIdentityListResponseDTO>) {
+    super()
+    Object.assign(this, partial)
+  }
+}
+
+/**
+ * 当前用户已绑定的第三方 OAuth 身份（`GET /system/user/identity/oauth/list`）。
+ * 只回 provider 与脱敏 providerId（前 4 + *** + 后 4）——providerId 是外部账号稳定
+ * 标识，列表用于让用户确认「哪个第三方账号已关联」，不把原文暴露到前端 / 日志。
+ */
+export class SysUserIdentityOAuthItemDTO {
+  @Expose()
+  @ApiProperty({ type: String })
+  @WalnutAdminDecoratorValidatorUuid()
+  id: string
+
+  @Expose()
+  @ApiProperty({
+    type: String,
+    enum: ['google-one-tap', 'gitee', 'github'],
+  })
+  provider: IWalnutAdminConstSysUserOAuthProvider
+
+  @Expose()
+  @ApiProperty({ type: String, description: 'masked provider id (never raw)' })
+  providerIdMasked: string
+
+  @Expose()
+  @ApiProperty({ type: Boolean })
+  status: boolean
+
+  @Expose()
+  @ApiProperty({ type: String, format: 'date-time' })
+  createdAt: Date
+
+  @Expose()
+  @ApiProperty({ type: String, format: 'date-time' })
+  updatedAt: Date
+}
+
+export class SysUserIdentityOAuthListResponseDTO extends CreateWalnutAdminResponseListDTO(
+  SysUserIdentityOAuthItemDTO,
+) {
+  constructor(partial?: Partial<SysUserIdentityOAuthListResponseDTO>) {
     super()
     Object.assign(this, partial)
   }

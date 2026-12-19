@@ -36,8 +36,15 @@ export interface MiniAppPageEntry {
   titleKey?: string
   /** 仅 kind='tab'：tab 候选默认值。 */
   tab?: MiniAppTabConfig
-  /** 页面级权限码；v1 只登记不驱动（R2 allowlist），真正的安全仍由服务端接口保证。 */
-  permission?: string
+  /**
+   * 页面级权限需求（与导航菜单的 `meta.permission` 同口径）：字符串 / 字符串数组（缺省
+   * and）/ `{ permissions, mode }`；由页面 onShow 守卫按共享 matcher 判定，真正的安全
+   * 仍由服务端接口保证。结构内联声明，避免构建期 registry（Node 宏求值）引运行期模块。
+   */
+  permission?:
+    | string
+    | readonly string[]
+    | { permissions?: string | readonly string[] | null; mode?: 'and' | 'or' }
   /** 页面级 keep-alive 提示；v1 只登记，不驱动（tab 页实例本来常驻）。 */
   keepAlive?: 'instance' | 'storage' | false
   /** 预留：菜单 `meta.transition` 下发时的映射键；v1 直接取这里的值。 */
@@ -115,7 +122,7 @@ const REGISTRY: readonly MiniAppPageEntry[] = [
     titleKey: 'miniapp.login.title',
   },
   {
-    // 账号密码设置 / 修改（B4）：从「我的」二级入口到达；非 tab 页。
+    // 账号密码设置 / 修改（OPAQUE / WXWebAssembly）：从「我的」二级入口到达；非 tab 页。
     pageKey: 'miniapp/password',
     route: 'pages/password/index',
     kind: 'page',
@@ -144,6 +151,35 @@ const REGISTRY: readonly MiniAppPageEntry[] = [
     fallbackTitle: '二次验证',
     requiresAuth: true,
     titleKey: 'miniapp.mfa.title',
+  },
+  {
+    // 40118 账号锁定页：请求层 `onAccountLocked` effect `reLaunch` 进入；不进菜单 / 二级入口。
+    // 40118 不清会话（主操作显式清态回登录），所以 requiresAuth 保持 true（守卫放行已登录态）。
+    pageKey: 'miniapp/account-locked',
+    route: 'pages/account-locked/index',
+    kind: 'hidden',
+    fallbackTitle: '账号已锁定',
+    requiresAuth: true,
+    titleKey: 'miniapp.accountLocked.title',
+  },
+  {
+    // 40119 step-up 可操作指引页：`StepUpPort` `navigateTo` 进入；不进菜单 / 二级入口。
+    pageKey: 'miniapp/step-up',
+    route: 'pages/step-up/index',
+    kind: 'hidden',
+    fallbackTitle: '二次验证',
+    requiresAuth: true,
+    titleKey: 'miniapp.stepUp.title',
+  },
+  {
+    // 登录页《用户协议》/《隐私政策》web-view 页：仅在构建期配置了 https 协议地址后
+    // 由登录页 navigateTo 打开；未配置时登录页不渲染链接，本页仅保留安全文字兜底。
+    pageKey: 'miniapp/legal',
+    route: 'pages/legal/index',
+    kind: 'hidden',
+    fallbackTitle: '协议与政策',
+    requiresAuth: false,
+    titleKey: 'miniapp.legal.title',
   },
 ]
 

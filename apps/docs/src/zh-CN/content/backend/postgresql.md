@@ -7,6 +7,15 @@ PostgreSQL 与 Redis 7+。**单节点 PG 即完整 ACID**，事务不再对部�
 [`apps/server/docker/docker-compose.dev.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/docker/docker-compose.dev.yml)
 一条 `docker compose up -d` 起齐库与缓存。
 
+> **2026-12-19 PG 版本口径（Round3 dev + Round4 E2E/CI）**：本地 dev（WSL Docker，端口 **5432**，`apps/server/docker/docker-compose.dev.yml`）已从
+> PostgreSQL 18.6 切到 **PostgreSQL 19.0**（`postgres:19-alpine`，GA 2026-11-19；2026-12-19 Round3 升级）。本机 dev 实为 Docker
+> 容器（`dev-single-postgres`，非 apt 安装）；17 个库备份 / 恢复并逐库对比、`walnut_pg` 经授权补到最新迁移、22/22
+> node-postgres / RLS / 事务 smoke 通过。**E2E / CI（端口 5433，`apps/e2e/docker-compose*.yml`、`.github/workflows/{e2e,ci}.yml`）已在
+> 2026-12-19 Round4 同步升至 `postgres:19-alpine`**（本地 E2E 验证见 gitignored
+> `verification-artifacts/2026-12-19-round3/reports/pg19-ci-e2e.md`）。**生产未升级，仍用 `postgres:18-alpine`**
+> （生产编排 / 部署配置本轮未动）。旧 18 镜像 / 数据卷保留作回滚（dev 回滚步骤见 gitignored
+> `verification-artifacts/2026-12-19-round3/reports/pg19-upgrade.md` §7）；E2E 切回 18 需回退镜像并使用 PG18 数据卷或重建基线，PG 大版本不共享 PGDATA。
+
 连接参数由后端那份 env 决定（`apps/server/env-local/.env.${NODE_ENV ?? development}` 里的
 `DATABASE_PG_*` 一组：host / port / user / pass / name），不是一条拼出来的 URI —— 这一点决定了
 下面的工具都按**同一份 env** 连接。
@@ -150,70 +159,127 @@ ObjectId 经 uuid v5 派生，派生实现见 `tooling/scripts/src/db/uuid5.ts`�
 `db:seed:pg` 只做 upsert，**不删**库里多出来的行 —— 别指望它把开发数据扫干净。
 要重建一个干净环境：清掉 schema（或换一个库名）→ `pnpm migration:run` → `pnpm walnut db:seed:pg`。
 
-## 环境之间的数据流动：三个通道（不做库对库的双向同步）
+## 环境之间的数据流：Demo ↔ Prod 数据平面（ADR-0050）
 
-开发环境与线上环境之间总有数据要来回走，但**成熟做法不是把两个库同步起来**，而是按数据性质拆成三条
-**单向**通道，中间用一个可审阅的边界连接。判据只有一句：**这条数据该不该进仓库？**
+> **2026-12-18 新口径**：本节替代旧版「不做库对库双向同步」。现网部署的 Prod 实际是对外演示环境，真实用户会在其中登录并产生用户、设备、用户关联、日志等运行态数据；Demo 是基本封板的演示模板与默认数据权威，Dev 是随时演进的开发库。主优先级是 **Demo ↔ Prod 的受控数据迁移**，migration 只做结构且今后按日期命名。长期决策与取舍见 [ADR-0050](../adr/0050-database-data-planes-demo-prod-sync.md)。
 
-### 通道 1：参考数据（菜单 / 字典 / 语言包 / 应用设置）—— 仓 → 各环境，单向
+### 三个库各自是谁
 
-这是"双向需求"的真实来源：你在开发库调菜单，线上运营也在后台改菜单。正确做法是给这条链加一段**回灌**，
-而不是加一个同步：
+| 库                  | 定位                                                                       | 谁写                                        | 事实                                                     |
+| ------------------- | -------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------- |
+| **Dev 开发库**      | 随时改表、造数、调试的沙盒                                                 | 开发者 / 测试                               | schema 演进来源；不作为 Prod 运行态数据来源              |
+| **Demo 库**         | 封板的演示基线：模板、默认初始数据；本地可额外承载从 Prod 回灌的运行态镜像 | 版本化生成器 + 受控数据平面                 | 参考/模板数据以 `apps/server/db/demo/` bundle 为发布真源 |
+| **Prod 演示环境库** | 对外可访问的演示环境                                                       | 发版（参考/模板）+ 真实用户访问产生的运行态 | 真实用户、设备、用户关联、日志、错误监控的权威           |
 
-1. 线上被人改过 → `pnpm walnut db:export:pg` 拉回仓库形态 → 与仓内 seed 做行级对账（导出按 id 排序、
-   套同一份裁剪规则，diff 可审）；
-2. 差异进 **PR 审** —— 这一步才是关键：它把"谁改的、改了什么、要不要带走"变成可追溯的决策；
-3. 合并后再随发版推到各个环境。
+这不是「全库实时双向复制」。同步是**离线批处理**：按表与按行划定单一权威，固定 ID 命名空间隔离，默认只增不删，显式 dry-run、事务、备份/恢复与审计。逻辑复制 / CDC 只在未来真正出现「两个环境同时写同一批数据且必须秒级可见」时再单独评估。
 
-**往生产推**：部署工作流**每次部署都会跑** `db:seed:pg`（按 id upsert，库收敛到该 tag 的仓内形态，
-见 [`deploy/README.md`](https://github.com/walnut-admin/walnut-admin/blob/main/deploy/README.md)）——
-所以运维在后台改过的行**必须**走上面的回灌进仓，否则下次部署会被冲掉。这是相对 mongoimport 时代
-"非空整集跳过"的**有意变更**：跳过语义有个结构性副作用（后续版本新增的行永远到不了已有数据的库），
-收敛语义没有。手工侧就是同一条 `pnpm walnut db:seed:pg`（幂等，重放收敛到仓）。
+### 表/行权威与跨环境硬边界
 
-部署侧的操作步骤与复核命令见 [`deploy/README.md`](https://github.com/walnut-admin/walnut-admin/blob/main/deploy/README.md)
-的「首次部署后注入参考数据」。
+- **Demo / 仓库权威**：系统参考（菜单、字典、语言包、应用设置、内置角色）与演示模板（演示组织/账号/设备/业务数据/日志/错误）。Demo → Prod 按固定 ID upsert，或只补缺/追加。
+- **Prod 权威**：真实用户资料、用户偏好、设备、用户-设备关系、用户/组织运行扩展、登录/操作日志、错误监控。只走 Prod → Demo 回灌；Demo → Prod 不覆盖 Prod 未知 ID 行。
+- **同一张表可同时有两类行**：例如 `sys_user` / `sys_device` 中 Demo bundle 的固定 ID 归 Demo，真实用户的随机 ID 归 Prod；任何方向都不触碰对方 ID，自然键撞名时跳过并报告，不覆盖真实行。
+- **永不跨环境**：口令凭证（`sys_user_identity`）、MFA 密文/WebAuthn、OAuth/微信绑定、会话/refresh token、设备密钥、`sys_user_lock`、`app_key`、Policy Center 运行策略（`sys_policy_*`）、`auth_client_policy`、`sys_deleted`、`shared_area` 大资产。任何 `--only` / manifest / 隐私参数都不能打开这些表。
+- **未知新表默认拒绝**：表级策略集中在 `tooling/scripts/src/db/data-planes/catalog.ts`；新增表要先登记策略（或走 Demo → Prod 可加性新表路径并显式声明），不能静默全库复制。
 
-推送方向永远是**仓 → 环境**。环境上的运行时数据（用户、日志、设备、业务单据）不属于这条通道 ——
-它们**不该被同步**，各环境各活各的。判断标准：它该进仓吗？不该进的数据，也不该被"同步"。
+### 通道 1：Demo → Prod（发版时执行）
 
-### 通道 2：线上 → 开发（排障、复现）—— 单向 + **必须脱敏**
+1. **可加性 schema**：从 Demo/Dev 的 schema 快照对比目标库，只创建缺失的新表、列、索引、约束；并为新表写入默认初始数据。类型/可空/默认值/主键变更、删表删列、同名对象定义不一致等破坏性或冲突变更**一律拒绝**，必须走显式 migration 与人工评审。schema 快照用 `--direction schema-snapshot` 生成（catalog 范围内的完整快照；`demo-to-prod` 只按 bundle manifest 声明的表 scope 比较 / 建表，不碰 auth 等非管理表）；当前 bundle 自带 `apps/server/db/demo/schema.json`，部署以 `--schema-file /app/demo-ref/schema.json` 传入（无 schema 来源且目标缺表时 CLI 在 dry-run 阶段 fail-closed，不静默建表）。数据平面不会静默改动既有列。
+2. **模板与默认数据**：按 manifest 的固定 ID upsert 参考/模板行；`insert` / `append` 类表与事件只补缺；不删除 Prod 任何行。
+3. **不覆盖真实运行态**：`sys_user` / `sys_device` / 用户关联表只处理 bundle 中固定 ID 的行；真实用户已占用同一自然键时跳过并报告（`--strict` 可升级为失败）。
+4. **顺序**：`migration:run` → 既有 `db:seed:pg`（系统参考表、`app_key` 现造、`--admin` 口令）→ 数据平面 `demo-to-prod` dry-run → `--apply`。`app_key`、凭据与环境私有配置始终由既有 seed/环境流程各自生成，数据平面不接管。
+5. **发版必须走 bundle 源**：`demo-to-prod` 固定以 `--source-dir apps/server/db/demo`（versioned bundle）为源；不要用 `--source-env` 直接把 Demo 库当源跑 `demo-to-prod`——共享表会整表 upsert，当前实现没有来源标记，可能把 Prod → Demo 回灌的真实行反射回 Prod。
+
+### 通道 2：Prod → Demo（手动 / 运维触发，不在发版中自动执行）
+
+- **默认保留真实业务值**：用户昵称、设备、日志、位置等业务数据进入 gitignored 的本地 Demo 库，以便演示仍能看出真实用户与设备活动；口令、身份凭据、MFA/OAuth/微信绑定、会话、密钥与策略配置永不同步。
+- **不落 git、不再反射**：回灌数据只存在本地 Demo 库与 gitignored 的备份/运行产物中，不写回 `apps/server/db/demo/`，不进 Release；发版侧固定以 bundle 为 Demo → Prod 源，因此回灌行不会被带回去（**当前实现无来源标记，防回环靠「发版只走 bundle」这条操作约定**，见通道 1 第 5 条）。报告不含 DSN 密码或行值，只含计数、摘要、冲突键（skip 明细含自然键 / FK 列名与 UUID 代理键，不含姓名 / 邮箱等行值）；`backup.json` 含目标行原值、只落 gitignored 本地目录；需要可分享的脱敏副本时显式加 `--privacy redact`（引用保持的确定性假名化/掩码；**2026-12-19 Round2 已在隔离库真实 apply 并修复两处 bug，见本节下方「持久 Demo 库与 `--privacy redact` 真实 apply」**）。
+- **保 FK 与关联**：保留 Prod 的 UUID 代理键；实体表全量同步，`sys_log_auth` / `sys_log_operate` / `app_error` 可按 `--since <ISO>` 做事件增量；写入顺序按目标库 FK 拓扑，缺父行的行级跳过并级联报告。
+- **目标保护**：目标 profile / env 文件名被识别为 production（如 `production` / 含 `production`）时拒绝、源与目标为同一库时拒绝；`--target-dsn` 不做自动识别，用 DSN 时由操作者确保指向本地 Demo 库。写前备份受影响行，失败整笔回滚，提供 `restore`。备份含目标环境行数据，属于本地敏感文件，不提交、不上传 artifact。
+- **真实数据 ≠ 模板数据**：演示模板由 `db-demo-seed` 生成（确定性、可重复、真实感但为合成数据、无真实凭据），进入 `apps/server/db/demo/` 后可审阅、可哈希；Prod 回灌的真实行只留在本地 Demo 库，不进入模板源。
+
+#### 持久 Demo 库与 `--privacy redact` 真实 apply（2026-12-19 Round2）
+
+2026-12-19 的 Round2 在本地 PG 上把「空库 → migration → base seed → demo bundle」与「隔离源 → 脱敏目标」
+两条链路真实跑通（**未写 dev `walnut_pg`、未写生产、未 FLUSH**；逐项读数 / 边界见 gitignored 的
+`verification-artifacts/2026-12-18-overnight/reports/db-demo-finalization-round2.md`）：
+
+- **持久 Demo 库 `walnut_demo_20261219`**（本地 `127.0.0.1:5432`，建于 Round2 的 PG 18.6；Round3 已随 dev 升到 PG 19.0，库保留、34 migration 口径未重跑）：`walnut_demo` 本身不符合
+  `^walnut_demo_[a-z0-9_]+$` 命名闸，故用带日期后缀名。空库执行 **34 个 migration** → `db:seed:pg`
+  （10 表，**未传 `--admin`**）→ `db:demo:seed --apply` **556 行 / 校验 55/55**；重跑 `--apply` 0 写入且
+  55/55，`--verify-db` 55/55。16 张 demo 表共 798 行（bundle 556 + base seed 242）；逻辑孤儿 0；约束 / 索引
+  计数与同口径 fresh 库一致。库保留在本机，未提交任何 DB / 数据文件。**`--admin` 未写入**。
+- **Demo 库不是开箱即用的可登录 Demo**：`sys_user_identity` / `sys_user_mfa` 等凭据与私有表为空（有意不发口令 /
+  MFA / 会话 / 策略私表），没有可登录账号；`shared_area=0`（需要行政区划级联时另行导入）；`NODE_ENV=demo` 不是
+  应用运行时合法 profile。适合 SQL / 报表 / 只读分析；要作为可登录演示需另建 `--admin` 凭据并处理
+  `shared_area`（本轮未做）。
+- **`--privacy redact` 已真实 apply**：隔离源 `walnut_admin_manual_20261218_fresh`（只读）→ 克隆目标
+  `walnut_demo_redact_20261219`；15 表 / 源 445 行 → **insert 201 / update 2 / unchanged 240 / skip 2**
+  （写入 203 行；`conflicts=0`；exit 0）；同源目标再跑 dry-run 0/0/443/2（幂等）。写后独立扫描：报告 / 计划 /
+  审计里的源库特定值 0 命中；假名（`usr_…` / `d1_…` / `设备-…` / `vis_…`）全部 changed 且 pattern 通过；凭据 /
+  私有表目标全 0；`sys_log_auth` / `sys_user_device` / `app_monitor_user` 的跨表假名可 JOIN；仅保留粗粒度
+  `LOCAL` 位置与 UA 版本号假阳性，2 条 `sys_role_menu` skip 是源 / 目标 menu 版本差（缺父行），非脱敏缺陷。
+- **真实 apply 发现并修复的两个 bug（`tooling/scripts/src/db/data-planes/privacy.ts`）**：① `device_id` 假名原为
+  `dev_`+16hex，违反 `ck_device_device_id_form`（`^d1_[0-9a-f]{32}$`），首次真实 apply 失败并整笔回滚 → 改为
+  `d1_`+32hex（确定性 HMAC 与跨表引用不变）；② `app_error.headers` 的 `x-sign` / `x-fingerprint` / `x-nonce` 以及
+  `cookie` / `authorization` 兜底原样残留（其中 `x-fingerprint` 与源 `visitor_id` 同值）→ `SENSITIVE_KEY_PATTERN`
+  扩充后复测通过，非敏感头（`host` / UA 等）保留。对应单测已补。**`--privacy keep` 真实 apply 未做**。
+- **新日期型结构 migration**：`20261219-RefreshTokenActiveExpiredIndex.ts`（`idx_rt_active_expired`，见
+  [台账](../plans/auth-module-audit-2026-12-15-ledger.md) §9.3）与 `20261219142000-MonitorVisitorIndex.ts`
+  （monitor `visitor_id` 去唯一 / 可空 / `idx_monitor_visitor`，见台账 §11）已在隔离库验证（全量 migrate、
+  索引 / 回滚幂等、`EXPLAIN` 命中）；`lint:db-migrations` 口径是 **历史 34 个冻结 + 2 个新增结构迁移**。
+  **持久 Demo 库与 redact 目标建于这些迁移之前（34 迁移口径）**，未自动补跑；继续使用前需 `migration:run`
+  （34 → 36）并复验，见 `reports/db-demo-finalization-round2.md` §7。`apps/server/db/demo/schema.json`
+  已按 36 迁移的隔离库重新生成快照（37 表；PG19 的 CHECK / 部分索引 deparse 归一由数据平面比对层处理）。
+- **已知边界**：`--target-dsn` 不自动识别 production（用 DSN 时由操作者自证目标非生产）；无来源标记，防回环靠
+  「发版只走 bundle」；redact 自然键按脱敏后的值比较，跨 PK 冲突可能识别不到；默认 pepper 仅适合本地（真实敏感源
+  务必设置并固定保存 `DB_DATA_PLANE_PSEUDONYM_KEY`）；报告仍含本地 DB host `127.0.0.1`；`backup.json` 是本地敏感
+  文件不得上传；源为本地非生产快照，未覆盖真实 Prod 数据规模 / 边界值。完整清单见报告 §4。
+
+### 通道 3：Dev → Prod 结构演进与 migration 边界
+
+- 平时结构变更（新表、新列、新索引、约束）走显式 TypeORM migration：`pnpm migration:run`，迁移文件进 PR 审；部署流程在 seed/数据平面之前执行。Demo → Prod 数据平面的可加性 schema 用于补齐「Demo 已有新表及默认数据、而 Prod 还没有」的场景；**破坏性变更永远不在数据平面做**。
+- **migration 只做结构**，不把业务数据/回填/模板塞进 migration；新增数据变更走 Demo bundle 或 seed。历史含 DML 的 migration（如 `...PolicyCenterBackfill.ts`）冻结为 legacy baseline，不改写已执行历史；迁移边界与命名由 `pnpm walnut lint:db-migrations` 守卫。
+- **今后 migration 命名用日期**：`YYYYMMDD-Name.ts`（或精确到时的 `YYYYMMDDHHmmss-Name.ts`）。TypeORM 固定从类名尾部取 13 位数字作为 timestamp/revert 排序，所以类名后缀由日期前缀确定性地补零/截取为 13 位（例如 `20261218-Foo.ts` → `export class Foo2026121800000`）；**不要再用 13 位 epoch 毫秒命名**。
+- 历史 `179...` 开头的 migration 与 `migrations` 账本保持原名——重命名会让已执行环境重复跑历史迁移、造成结构分叉；这是迁移优先级低于 Demo ↔ Prod 数据同步时，以稳定性为先的选择。
+
+### 命令与安全约束
+
+同步工具入口：`tooling/scripts/bin/db-data-plane.ts`（命令表注册为 `pnpm walnut db:data-plane` 系列），默认 **dry-run**（CLI **没有** `--dry-run` 参数），只有显式 `--apply` 才写；目标必须显式指定，没有隐含 production 默认值。
 
 ```bash
-# 从线上拉一份快照到本地（脱敏是有损的，所以必须换一个目录，别覆盖仓内 seed）
-pnpm walnut db:export:pg --anonymize --out apps/server/.tmp/prod-snapshot
+# 校验 Demo bundle（离线，不连库）
+pnpm walnut db:data-plane --direction check-bundle --source-dir apps/server/db/demo
+
+# 抓取 schema 快照，供新表可加性同步
+pnpm walnut db:data-plane --direction schema-snapshot --source-env development --schema-out apps/server/db/demo/schema.json
+
+# Demo → Prod（dry-run 默认；部署里由受控步骤加 --apply）
+pnpm walnut db:data-plane --direction demo-to-prod --source-dir apps/server/db/demo --target-env production
+pnpm walnut db:data-plane --direction demo-to-prod --source-dir apps/server/db/demo --target-env production --apply
+
+# Prod → Demo（本地 Demo；默认 keep 真实业务值，凭据永不跨环境；可 --privacy redact 导出脱敏副本）
+pnpm walnut db:data-plane --direction prod-to-demo --source-env production --target-dsn <local-demo-dsn> --since 2026-12-01T00:00:00Z
+pnpm walnut db:data-plane --direction prod-to-demo --source-env production --target-dsn <local-demo-dsn> --privacy redact --apply
+
+# 恢复某次 apply 的行级备份（默认 dry-run）
+pnpm walnut db:data-plane --direction restore --backup <run-dir-or-backup.json> --target-env production
+
+# 只读比较期望 schema 与实际 schema；有漂移 exit 1
+pnpm walnut db:data-plane --direction schema-diff --source-env development --target-env production
+
+# migration 只做结构 + 历史冻结 + 新文件日期命名
+pnpm walnut lint:db-migrations
 ```
 
-- 导入前**必须过一遍脱敏**（邮箱、手机、设备指纹、IP 与地理位置历史、MFA 密文都属个人数据）。
-- 脱敏规则在 `tooling/scripts/src/db/anonymize.ts`：按**键名**判定（不按表路径 ——
-  路径写法等于把 schema 抄一遍，字段一改规则就静默失效），掩码保留形状（邮箱 `a***@example.com`、
-  手机 `138****1111`、IP `203.0.*.*`、密文 `<redacted:32>`、坐标降到城市级）。规则库无关，
-  直接作用在反向映射后的文档上。
-- 同一套规则也挂在 `pnpm walnut lint:seed` 上：仓内 seed 里出现未脱敏的个人数据会被点名到字段路径。
-- 反向（开发 → 线上）**不做**：把开发库的数据直接写进线上，主键冲突事小，同文档互相覆盖与
-  "删除算谁的"事大。
+- 默认输出到 gitignored 的 `apps/server/.tmp/db-data-plane/<runId>/`：`plan.json`、`report.json`、`audit.jsonl` 与 apply 时的 `backup.json`；`--out-dir` 指定的是**本次 run 目录本身**（不会再追加 runId），所以部署里 dry-run 与 apply 分别写 `/app/logs/db-data-plane/<时间戳>/dry-run` 与 `/apply`，避免 apply 覆盖 dry-run 报告。`/app/logs` 是 `deploy/docker-compose.yml` 里 backend 的宿主机 `./logs` bind mount，子目录由 CLI 创建。
+- manifest 校验：格式版本、文件 sha256、行数、列集、主键、允许表、bundle 内主键/自然键唯一；源与目标同库拒绝；无 `--apply` 的 dry-run 以只读事务运行。
+- apply 单事务：校验 → 行级备份 → 分批写 → 重读校验 → 提交；任何失败回滚。`restore` 按备份逆操作，运行后被别人改过的行默认跳过并报告（`--force` 才覆盖）。
+- **发版接入与验证边界**：`release.yml` 把 `apps/server/db/demo/`（含 `manifest.json` / `schema.json`）打入 seed 资产的 `staging/demo/`；`deploy.yml` 在 `db:seed:pg` 之后执行 `demo-to-prod` dry-run → `--apply`（有 `schema.json` 时带 `--schema-file`），失败阻断部署并把 report / audit / backup 回拷到宿主机 `deploy/db-data-plane-runs/<时间戳>/`（含敏感行值的 `backup.json` 只留服务器本地、不上传 artifact；只保留最近若干份）。**本轮未实跑线上 / Docker**：验证为 `tooling/scripts/src/db/__tests__` 纯单测 + 隔离 PG 手工 CLI 实测（非自动化 PG 集成测试），读数见 gitignored 的 `verification-artifacts/2026-12-18-overnight/reports/db-data-planes-and-demo-report.md`（收口综合） / `db-data-planes-report.md` / `deploy-integration-report.md`，以及 Round2 的持久 Demo 库 / redact 真实 apply 读数 `db-demo-finalization-round2.md`；破坏性 schema 变更、`--allow-new-tables` 的既有未登记表分支等只有单测 / 早期产物。线上首次应用前须确认目标、备份、发版窗口与回滚负责人。对尚未执行 `db:seed:pg` 的库 dry-run 时，演示数据引用 seed 菜单的少量 `sys_role_menu` 行可能因缺父行被跳过（非 demo 数据缺陷；发版顺序 seed 在前，父行已存在于 `apps/server/db/seed/sys_menu.json`）。`deploy` 操作步骤与 Prod → Demo 回灌命令见 [部署说明](https://github.com/walnut-admin/walnut-admin/blob/main/deploy/README.md)。
 
-### 通道 3：开发 → 线上的**业务数据** —— 不做同步，做成"版本化数据变更"
+### 与既有 `db:seed:pg` / `db:export:pg` 的关系
 
-要往线上多几条字典/菜单/设置：把它写进仓（通道 1），随发版走。
-PG 世界把"结构变更"制度化这件事，本仓就是 **TypeORM migration 本身**（`migration:run` 跑显式命令、
-迁移文件进 PR 审，见上文）；真要迁一批业务数据（整理好的组织、用户等）：写成**一次性、有版本号、
-可回滚的迁移脚本**（migration 或幂等 SQL），同样进 PR 审。
+- `db:seed:pg` 继续负责系统参考表、`app_key` 现造、`--admin` 口令凭证，以及部署时的现有基础数据；数据平面不替代它。
+- `db:export:pg` / `db:seed:reshape` 继续是「线上参考数据改动回灌仓库形态、PR 审阅」的通道；Data Plane 只管环境间模板/运行态的受控搬运，不直接写 `apps/server/db/seed` 或 `apps/server/db/demo`。
+- 要重建一个干净 Dev 环境仍是：换库/清 schema → `pnpm migration:run` → `pnpm walnut db:seed:pg`；Data Plane 不是清库或删除工具。
 
-### 什么时候才该考虑"实时双向"
-
-只有一条：**两个环境都要能写同一批数据，且必须秒级互相可见**。那是另一个量级的工程，
-成熟选项只有三类：
-
-- **逻辑复制**（PostgreSQL 内置 publication / subscription，或 pglogical 这类扩展）；
-- **触发器队列 / CDC 自研消费者**（灵活，但槽位管理、目标端映射、消费监控全要自己管）；
-- **云厂商 DTS**（开箱即用，但绑定云环境，私有化场景不可用）。
-
-代价清单必须提前认下来：同表并发写的**冲突解决**、删除语义、复制槽与 WAL 容量窗口、断点续传、
-一致性校验（行数 + 抽样哈希）、延迟告警，以及双向必须**防回环**。给一个中后台模板项目上这套，
-维护成本远超收益 —— 真要做，务实做法是按表拆**单一写入方**（例如语言包只允许开发环境写、
-用户数据只允许线上写），而不是全库双向。
-
-参考：[PostgreSQL 逻辑复制官方文档](https://www.postgresql.org/docs/current/logical-replication.html)
-（publication / subscription 模型与冲突语义）、
-[生产数据脱敏克隆到本地这类工具的设计](https://laravel-news.com/clonio-cli-clone-production-databases-with-anonymized-data)。
+参考：[ADR-0050](../adr/0050-database-data-planes-demo-prod-sync.md)、[部署说明](https://github.com/walnut-admin/walnut-admin/blob/main/deploy/README.md)、[PostgreSQL 官方文档](https://www.postgresql.org/docs/current/logical-replication.html)（实时逻辑复制的冲突语义，留作未来评估）。

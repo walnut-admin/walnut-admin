@@ -44,9 +44,14 @@ import {
   WalnutAdminDecoratorVisitorDeny,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
+  WalnutAdminGuardRequireSensitive,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { AuthMetricsService } from '@walnut-server/observability'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import { AppTokenService } from '@walnut-server/token'
 import { AppPermissions, AppRoutes, ClientType, Realm } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
@@ -169,6 +174,11 @@ export class AppMonitorUserController {
     operateType: WalnutAdminConstDecoratorLogOperateType.APP_MONITOR_USER_FORCE_QUIT,
   })
   @RequireRealm(Realm.ADMIN)
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
+  })
   async forceQuit(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -201,7 +211,7 @@ export class AppMonitorUserController {
   @WalnutAdminDecoratorDataScopeSystemChannel()
   async monitor(
     // **行键**就是它 —— 服务端从签名 Cookie 解析出的设备身份。
-    // 请求体里的 deviceId 已被 DTO 白名单摘除（带上来即 40099），visitorId 只作校验。
+    // 请求体里的 deviceId 已被 DTO 白名单摘除（带上来即 40099），visitorId 只作设备画像（可同指纹多设备）。
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Req() req: IWalnutAdminExpressRequest,

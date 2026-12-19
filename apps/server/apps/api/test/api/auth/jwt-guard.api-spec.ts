@@ -203,7 +203,7 @@ describe('JWT 守卫：Optional / Free / RT 轮换（真实 HTTP 全链）', () 
     })
   })
 
-  describe('P1-7 浏览器端设备通道：x-device-id 不能替代签名 DEVICE_ID cookie', () => {
+  describe('浏览器端设备通道：x-device-id 不能替代签名 DEVICE_ID cookie', () => {
     it('admin-web AT + 仅 x-device-id header（无 cookie）→ 40117（设备通道不可信，CAP 先于 JWT 拦截）', async () => {
       const deviceCookie = api.getCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
       expect(deviceCookie).toBeTruthy()

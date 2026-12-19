@@ -1,12 +1,15 @@
 import type { Mock } from 'vitest'
-import type { IDeviceLoginFlowApi } from '../device-login-flow'
+import type { IDeviceLoginFlowApi, IDeviceLoginFlowDeps } from '../device-login-flow'
+import type { LoopbackLnaState, LoopbackProbeAndDeliverResult } from '../loopback-probe'
 import type {
   DeviceIntentClaimResponse,
   DeviceIntentCreateResponse,
 } from '@/utils/desktop/device-login'
+import { DESKTOP_LOCAL_PORTS } from '@walnut/contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createDeviceLoginFlowController,
+  DEVICE_LOGIN_LOOPBACK_CONFIRM_TIMEOUT_MS,
   DEVICE_LOGIN_NO_RESPONSE_MS,
   DEVICE_LOGIN_POLL_BACKOFF_BASE_MS,
   DEVICE_LOGIN_POLL_FALLBACK_MS,
@@ -65,6 +68,16 @@ function claimError(code: number) {
   return codeError(code)
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 function createApi(overrides: Partial<IDeviceLoginFlowApi> = {}): IDeviceLoginFlowApi {
   return {
     create: vi.fn(async () => createResponse()),
@@ -81,7 +94,12 @@ interface FlowHarness {
   onExitOtherSession: Mock<() => void | Promise<void>>
 }
 
-function createHarness(options: { api?: Partial<IDeviceLoginFlowApi> } = {}) {
+function createHarness(
+  options: {
+    api?: Partial<IDeviceLoginFlowApi>
+    loopback?: IDeviceLoginFlowDeps['loopback']
+  } = {},
+) {
   const harness: FlowHarness = {
     api: createApi(options.api),
     openDeepLink: vi.fn(),
@@ -95,6 +113,7 @@ function createHarness(options: { api?: Partial<IDeviceLoginFlowApi> } = {}) {
     onFallback: harness.onFallback,
     onExitOtherSession: harness.onExitOtherSession,
     openDeepLink: harness.openDeepLink,
+    loopback: options.loopback,
   })
 
   return { ...harness, controller }
@@ -391,6 +410,343 @@ describe('device login 状态机', () => {
 
     expect(onFallback).toHaveBeenCalledTimes(1)
     expect(controller.phase.value).toBe('waiting')
+
+    controller.dispose()
+  })
+
+  it('取消时 in-flight claim 迟到返回：不写状态、不触发 onAuthorized', async () => {
+    const pendingClaim = deferred<DeviceIntentClaimResponse>()
+    const api = createApi({
+      claim: vi.fn(() => pendingClaim.promise),
+    })
+    const { controller, onAuthorized } = createHarness({ api })
+
+    await controller.start()
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(api.claim).toHaveBeenCalledTimes(1)
+
+    controller.cancel()
+    pendingClaim.resolve(
+      claimResponse('CLAIMED', { accessToken: 'late-at', sessionKey: 'late-sk' }),
+    )
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(controller.phase.value).toBe('idle')
+    expect(controller.state.value).toBeNull()
+    expect(controller.intentId.value).toBeNull()
+    expect(controller.errorKey.value).toBeNull()
+    expect(onAuthorized).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(api.claim).toHaveBeenCalledTimes(1)
+    controller.dispose()
+  })
+
+  it('取消时 in-flight create 迟到返回：不打开深链、不进入 waiting', async () => {
+    const pendingCreate = deferred<DeviceIntentCreateResponse>()
+    const api = createApi({
+      create: vi.fn(() => pendingCreate.promise),
+    })
+    const { controller, openDeepLink } = createHarness({ api })
+
+    const startPromise = controller.start()
+    expect(controller.phase.value).toBe('creating')
+
+    controller.cancel()
+    pendingCreate.resolve(createResponse())
+    await startPromise
+
+    expect(controller.phase.value).toBe('idle')
+    expect(controller.state.value).toBeNull()
+    expect(controller.intentId.value).toBeNull()
+    expect(openDeepLink).not.toHaveBeenCalled()
+    controller.dispose()
+  })
+
+  it('取消后重新 start：旧 in-flight create 不得覆盖新 intent 状态', async () => {
+    const firstCreate = deferred<DeviceIntentCreateResponse>()
+    const secondCreate = deferred<DeviceIntentCreateResponse>()
+    const create = vi
+      .fn<IDeviceLoginFlowApi['create']>()
+      .mockImplementationOnce(() => firstCreate.promise)
+      .mockImplementationOnce(() => secondCreate.promise)
+    const { controller, openDeepLink } = createHarness({ api: { create } })
+
+    const firstStart = controller.start()
+    controller.cancel()
+    const secondStart = controller.start()
+
+    secondCreate.resolve(
+      createResponse({
+        intentId: 'intent-new',
+        challenge: 'challenge-new',
+        verifier: 'verifier-new',
+        matchCode: '654321',
+      }),
+    )
+    await secondStart
+    expect(controller.phase.value).toBe('waiting')
+    expect(controller.intentId.value).toBe('intent-new')
+    expect(controller.matchCode.value).toBe('654321')
+
+    // 旧请求迟到：保持第二次 start 的状态与深链不被污染
+    firstCreate.resolve(createResponse())
+    await firstStart
+    expect(controller.phase.value).toBe('waiting')
+    expect(controller.intentId.value).toBe('intent-new')
+    expect(controller.matchCode.value).toBe('654321')
+    expect(openDeepLink).toHaveBeenCalledTimes(1)
+    expect(openDeepLink).toHaveBeenCalledWith(
+      'walnut-admin://auth/device?intent=intent-new&challenge=challenge-new',
+    )
+    controller.dispose()
+  })
+
+  it('onAuthorized 抛错：离开 claimed 进入可重试 error 态，retry 重新发起', async () => {
+    const api = createApi({
+      claim: vi.fn(async () =>
+        claimResponse('CLAIMED', { accessToken: 'at-1', sessionKey: 'sk-1' }),
+      ),
+    })
+    const { controller, onAuthorized } = createHarness({ api })
+    onAuthorized.mockRejectedValueOnce(new Error('local session failed'))
+
+    await controller.start()
+    await vi.advanceTimersByTimeAsync(1_500)
+    await Promise.resolve()
+
+    expect(onAuthorized).toHaveBeenCalledExactlyOnceWith('at-1', 'sk-1')
+    expect(controller.phase.value).toBe('unavailable')
+    expect(controller.isClaimed.value).toBe(false)
+    expect(controller.errorKey.value).toBe('device.login.genericError')
+
+    // retry 仍可重新创建 intent（清掉旧错误、回到 waiting）
+    await controller.retry()
+    expect(controller.phase.value).toBe('waiting')
+    expect(controller.errorKey.value).toBeNull()
+    expect(api.create).toHaveBeenCalledTimes(2)
+
+    controller.dispose()
+  })
+
+  it('onAuthorized 抛带业务码错误：errorKey 映射对应文案', async () => {
+    const api = createApi({
+      claim: vi.fn(async () =>
+        claimResponse('CLAIMED', { accessToken: 'at-1', sessionKey: 'sk-1' }),
+      ),
+    })
+    const { controller, onAuthorized } = createHarness({ api })
+    onAuthorized.mockRejectedValueOnce({ code: 40109 })
+
+    await controller.start()
+    await vi.advanceTimersByTimeAsync(1_500)
+    await Promise.resolve()
+
+    expect(controller.phase.value).toBe('unavailable')
+    expect(controller.errorKey.value).toBe('device.login.duplicateAuth')
+    controller.dispose()
+  })
+
+  it('取消时 in-flight loopback 探测迟到返回：不进入 waiting / 不调度轮询', async () => {
+    const pendingProbe = deferred<LoopbackProbeAndDeliverResult>()
+    const queryLnaState = vi.fn(async (): Promise<LoopbackLnaState> => 'granted')
+    const deliverIntent = vi.fn(() => pendingProbe.promise)
+    const api = createApi()
+    const { controller } = createHarness({
+      api,
+      loopback: { queryLnaState, deliverIntent },
+    })
+
+    const startPromise = controller.start()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(deliverIntent).toHaveBeenCalledTimes(1)
+
+    controller.cancel()
+    pendingProbe.resolve(acceptedProbe())
+    await startPromise
+
+    expect(controller.phase.value).toBe('idle')
+    expect(controller.intentId.value).toBeNull()
+    expect(controller.delivery.value).toBe('none')
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(api.claim).not.toHaveBeenCalled()
+    controller.dispose()
+  })
+})
+
+function acceptedProbe(port = 47821): LoopbackProbeAndDeliverResult {
+  return {
+    discovery: {
+      status: 'found',
+      port,
+      instanceId: 'instance-1',
+      attempted: [{ port, outcome: 'found', instanceId: 'instance-1' }],
+    },
+    delivery: { port, outcome: 'accepted', httpStatus: 202 },
+    accepted: true,
+  }
+}
+
+function failedProbe(
+  outcome: 'unreachable' | 'timeout' = 'unreachable',
+): LoopbackProbeAndDeliverResult {
+  return {
+    discovery: {
+      status: 'not-found',
+      attempted: DESKTOP_LOCAL_PORTS.map((port) => ({ port, outcome })),
+    },
+    delivery: null,
+    accepted: false,
+  }
+}
+
+function createLoopbackHarness(
+  options: {
+    lna?: LoopbackLnaState
+    requeryLna?: LoopbackLnaState
+    probe?: LoopbackProbeAndDeliverResult
+  } = {},
+) {
+  let lnaCalls = 0
+  const queryLnaState = vi.fn(async (): Promise<LoopbackLnaState> => {
+    lnaCalls += 1
+    if (lnaCalls > 1 && options.requeryLna !== undefined) return options.requeryLna
+    return options.lna ?? 'granted'
+  })
+  const deliverIntent = vi.fn(
+    async (): Promise<LoopbackProbeAndDeliverResult> => options.probe ?? acceptedProbe(),
+  )
+  const harness = createHarness({ loopback: { queryLnaState, deliverIntent } })
+  return { ...harness, queryLnaState, deliverIntent }
+}
+
+describe('device login D4b loopback 探测与降级', () => {
+  it('loopback 202 已通知：不打开深链；60s 未确认给出超时提示', async () => {
+    const { controller, openDeepLink, deliverIntent } = createLoopbackHarness({
+      lna: 'granted',
+      probe: acceptedProbe(47822),
+    })
+
+    await controller.start()
+
+    expect(deliverIntent).toHaveBeenCalledWith(INTENT_ID, CHALLENGE)
+    expect(openDeepLink).not.toHaveBeenCalled()
+    expect(controller.phase.value).toBe('waiting')
+    expect(controller.delivery.value).toBe('loopback')
+    expect(controller.isLoopbackAccepted.value).toBe(true)
+    expect(controller.lnaState.value).toBe('granted')
+    expect(controller.loopbackProbe.value?.accepted).toBe(true)
+    expect(controller.loopbackTimedOut.value).toBe(false)
+    expect(controller.noResponse.value).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(DEVICE_LOGIN_NO_RESPONSE_MS)
+    expect(controller.noResponse.value).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(
+      DEVICE_LOGIN_LOOPBACK_CONFIRM_TIMEOUT_MS - DEVICE_LOGIN_NO_RESPONSE_MS - 1,
+    )
+    expect(controller.loopbackTimedOut.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(controller.loopbackTimedOut.value).toBe(true)
+    expect(controller.phase.value).toBe('waiting')
+
+    controller.dispose()
+  })
+
+  it('loopback 探测失败自动降级深链，并保留诊断结果', async () => {
+    const { controller, openDeepLink, queryLnaState } = createLoopbackHarness({
+      lna: 'prompt',
+      probe: failedProbe('unreachable'),
+      requeryLna: 'denied',
+    })
+
+    await controller.start()
+
+    expect(queryLnaState).toHaveBeenCalledTimes(2)
+    expect(controller.lnaState.value).toBe('denied')
+    expect(openDeepLink).toHaveBeenCalledWith(
+      `walnut-admin://auth/device?intent=${INTENT_ID}&challenge=${CHALLENGE}`,
+    )
+    expect(controller.delivery.value).toBe('deeplink')
+    expect(controller.deepLinkOpened.value).toBe(true)
+    expect(controller.loopbackProbe.value?.accepted).toBe(false)
+    expect(controller.isLoopbackAccepted.value).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(DEVICE_LOGIN_NO_RESPONSE_MS)
+    expect(controller.noResponse.value).toBe(true)
+
+    controller.dispose()
+  })
+
+  it('lna denied：不探测、不自动打开深链；显式 useDeepLink 才打开', async () => {
+    const { controller, openDeepLink, deliverIntent } = createLoopbackHarness({
+      lna: 'denied',
+    })
+
+    await controller.start()
+
+    expect(deliverIntent).not.toHaveBeenCalled()
+    expect(openDeepLink).not.toHaveBeenCalled()
+    expect(controller.phase.value).toBe('waiting')
+    expect(controller.delivery.value).toBe('lna-denied')
+    expect(controller.isLnaDenied.value).toBe(true)
+    expect(controller.lnaState.value).toBe('denied')
+
+    controller.useDeepLink()
+    expect(openDeepLink).toHaveBeenCalledWith(
+      `walnut-admin://auth/device?intent=${INTENT_ID}&challenge=${CHALLENGE}`,
+    )
+    expect(controller.delivery.value).toBe('deeplink')
+    expect(controller.isLnaDenied.value).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(DEVICE_LOGIN_NO_RESPONSE_MS)
+    expect(controller.noResponse.value).toBe(true)
+    controller.dispose()
+  })
+
+  it('探测 / LNA 查询抛异常时安全降级深链', async () => {
+    const queryLnaState = vi.fn(async (): Promise<LoopbackLnaState> =>
+      Promise.reject(new Error('permissions blew up')),
+    )
+    const deliverIntent = vi.fn(async (): Promise<LoopbackProbeAndDeliverResult> =>
+      Promise.reject(new Error('probe blew up')),
+    )
+    const { controller, openDeepLink } = createHarness({
+      loopback: { queryLnaState, deliverIntent },
+    })
+
+    await controller.start()
+
+    expect(controller.lnaState.value).toBe('unknown')
+    expect(controller.loopbackProbe.value).toBeNull()
+    expect(controller.delivery.value).toBe('deeplink')
+    expect(openDeepLink).toHaveBeenCalledTimes(1)
+    expect(controller.phase.value).toBe('waiting')
+
+    controller.dispose()
+  })
+
+  it('attached 后清除 loopback 60s 超时计时器与提示', async () => {
+    const api = createApi({
+      claim: vi.fn(async () => claimResponse('ATTACHED')),
+    })
+    const queryLnaState = vi.fn(async (): Promise<LoopbackLnaState> => 'granted')
+    const deliverIntent = vi.fn(async (): Promise<LoopbackProbeAndDeliverResult> => acceptedProbe())
+    const { controller } = createHarness({
+      api,
+      loopback: { queryLnaState, deliverIntent },
+    })
+
+    await controller.start()
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(controller.state.value).toBe('ATTACHED')
+    expect(controller.isAttached.value).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(DEVICE_LOGIN_LOOPBACK_CONFIRM_TIMEOUT_MS)
+    expect(controller.loopbackTimedOut.value).toBe(false)
 
     controller.dispose()
   })

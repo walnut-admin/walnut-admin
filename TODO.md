@@ -74,8 +74,10 @@
 
 - [ ] 找回密码
 
-  核实：**没做**，且是 UI stub —— `views/auth/src/common/opaque.vue` 的 `onForgetPassword()`
-  只弹一句 toast，无接口无路由；按钮还受后端开关 `getOpaqueForgetEnabled` 控制。
+  核实：**已做（2026-12-16 复核）**。登录页 `views/auth/src/common/forget-password.vue` 已接匿名
+  OTP → OPAQUE 重置全流程；server 端点 `POST /auth/opaque/user/password/forget/{send,start,finish}`
+  已落地（send 对未知 / 停用账号静默 no-op 防枚举，start 验码，finish 写新口令 + 全端下线 +
+  授权版本 INCR，resetToken 600s 一次性）。旧「toast stub / 无接口无路由」描述已过期。
 
 - [x] api 函数重命名 结尾都以API结束 好区分是请求函数
 - [x] ~~merge request的axios adapter完成了，字典数据接口需要重新梳理一下，可以不用initDict在form/table/desc组件里了~~
@@ -121,9 +123,11 @@
 
 - [ ] opaque 注册 忘记密码
 
-  核实：**只有开关，没有流程**。后端配置项 `opaque: { register, forget }` 与前端读取都在，
-  忘记密码按钮也渲染了，但处理函数就是上面的 toast stub；**注册页/注册流程在 `views/auth/**`
-  里完全不存在**。
+  核实：**忘记密码已做；匿名注册页仍不存在（2026-12-16 复核）**。忘记口令走登录页匿名 OTP →
+  OPAQUE 重置（见上一条）。OPAQUE 注册在服务端有 `POST /auth/opaque/user/register/{start,finish}`，
+  但语义是**已登录用户补挂口令**（JWT 生效 + 一次性 reauth ticket 二次证明，P1-14 起不再按
+  `userName` 查重），不是匿名注册入口；`views/auth/**` 里仍没有注册页 / 匿名注册流程。自助安全页
+  的修改口令弹窗只服务已有口令账号（无口令账号按页面注释走登录页「忘记密码」自助设置）。
 
 - [ ] wind4 preset
 

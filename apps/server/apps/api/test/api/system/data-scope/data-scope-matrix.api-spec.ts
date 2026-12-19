@@ -3,7 +3,7 @@ import type { Response as SuperTestResponse } from 'supertest'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import type { SeedPermissionChainFixture } from '../../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
-import { ThrottlerStorage } from '@nestjs/throttler'
+import { PolicyCenterService } from '@walnut-server/auth'
 import { WalnutAdminConstDataScope } from '@walnut-server/const/app/dataScope'
 import { WalnutAdminConstAppSettingScopeType } from '@walnut-server/const/app/setting'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
@@ -18,7 +18,7 @@ import {
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../../helpers/auth-login'
-import { createApiApp } from '../../helpers/create-api-app'
+import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
@@ -176,14 +176,8 @@ describe('数据权限二期批 2：app_demo M1-M10 矩阵（六档 / 越权 404
 
   async function createClient(): Promise<WalnutApiClient> {
     // device/initial 上限 4 次/60s（按 IP）；本 spec 需要 12 个独立设备。
-    // ThrottlerStorage 是 app 实例内的内存 Map（按 app 隔离）—— 引导前清空计数
-    // （storage + hitExpirations，手法同 data-scope.dept.api-spec）。
-    const storage = app.get<{
-      storage: Map<string, unknown>
-      hitExpirations: Map<string, unknown>
-    }>(ThrottlerStorage)
-    storage.storage.clear()
-    storage.hitExpirations.clear()
+    // 限流存储是共享 Redis（本 run 前缀）—— 每次客户端引导前清空限流键（SCAN + DEL，不 FLUSHDB）。
+    await clearThrottlerState(app)
 
     const client = await WalnutApiClient.create(app)
     clients.push(client)
@@ -442,8 +436,17 @@ describe('数据权限二期批 2：app_demo M1-M10 矩阵（六档 / 越权 404
         }
       }
 
-      // M10b 的防御性收尾：设置行若因用例异常残留，会把 functional.role 带进后续 spec
-      await step('restore app.functional.role setting', async () => {
+      // M10b 的防御性收尾：policy value 若因用例异常残留，会把 functional.role 带进后续 spec
+      await step('restore app.functional.role policy', async () => {
+        await rootApi.pgDataSource.query('DELETE FROM sys_policy_revision WHERE policy_key = $1', [
+          'app.functional.role',
+        ])
+        await rootApi.pgDataSource.query('DELETE FROM sys_policy_mode WHERE policy_key = $1', [
+          'app.functional.role',
+        ])
+        await rootApi.pgDataSource.query('DELETE FROM sys_policy_value WHERE policy_key = $1', [
+          'app.functional.role',
+        ])
         await rootApi.pgDataSource.query('DELETE FROM app_setting WHERE setting_key = $1', [
           'app.functional.role',
         ])
@@ -734,46 +737,55 @@ describe('数据权限二期批 2：app_demo M1-M10 矩阵（六档 / 越权 404
     // 预置：combo（COMBINE）= DEPT deptB 腿 + SELF 腿 → 2 行
     expect((await listDemo(combo.client)).total).toBe(2)
 
-    const functionalRoleValue = (roleMode: string) =>
-      JSON.stringify({
-        scope: WalnutAdminConstAppSettingScopeType.GLOBAL,
-        globalValue: roleMode,
-        localKey: 'roleMode',
-        // 本用例不消费 defaultRole；给主角色 uuid 保持形状完整
-        defaultRole: combo.fixture.mainRoleId,
-      })
-
-    // root 会话写 app.functional.role（create 走 setting.service → bumpEpoch）
-    const created = await rootApi.root('POST', rootApi.apiPath('/app/setting'), {
-      settingKey: 'app.functional.role',
-      settingName: 'functional role (data-scope matrix)',
-      settingValue: functionalRoleValue(WalnutAdminConstRoleMode.SWITCH),
-      settingType: 'functional',
+    const policyCenter = app.get(PolicyCenterService)
+    const rolePolicyValue = (roleMode: string) => ({
+      scope: WalnutAdminConstAppSettingScopeType.GLOBAL,
+      globalValue: roleMode,
+      localKey: 'roleMode',
+      // 本用例不消费 defaultRole；给主角色 uuid 保持形状完整
+      defaultRole: combo.fixture.mainRoleId,
     })
-    expectOk(created, 'create app.functional.role setting')
-    const settingId = bodyOf<{ id: string }>(created).data.id
+    const setRolePolicy = async (roleMode: string) => {
+      const effective = await policyCenter.getEffective({ key: 'app.functional.role' })
+      const item = effective.items.find((entry) => entry.key === 'app.functional.role')
+      await policyCenter.updateFamilyValue({
+        key: 'app.functional.role',
+        value: rolePolicyValue(roleMode),
+        expectedVersion: item?.version ?? 0,
+        reason: 'data-scope matrix switch role mode',
+        actor: { userId: rootFixture.userId, userName: 'root', realm: 'admin' },
+      })
+    }
 
     try {
+      // 经 Policy Center 写 app.functional.role（afterFamilyMutation → bumpEpoch + 清理授权快照）
+      await setRolePolicy(WalnutAdminConstRoleMode.SWITCH)
+
       // 同一个 AT / 同一设备：下一请求立即按 SWITCH 只看 currentRole（主角色 DEPT deptB）
       const switched = await listDemo(combo.client)
       expect(new Set(switched.data.map((row) => row.id))).toEqual(new Set([deptB1]))
       expect(switched.total).toBe(1)
 
       // 切回 COMBINE → SELF 腿重新并入
-      const updated = await rootApi.root('PUT', rootApi.apiPath(`/app/setting/${settingId}`), {
-        settingKey: 'app.functional.role',
-        settingName: 'functional role (data-scope matrix)',
-        settingValue: functionalRoleValue(WalnutAdminConstRoleMode.COMBINE),
-        settingType: 'functional',
-      })
-      expectOk(updated, 'update app.functional.role back to COMBINE')
+      await setRolePolicy(WalnutAdminConstRoleMode.COMBINE)
 
       const combined = await listDemo(combo.client)
       expect(new Set(combined.data.map((row) => row.id))).toEqual(new Set([deptB1, comboRow]))
       expect(combined.total).toBe(2)
     } finally {
-      // 集成库 app_setting 基线为空：删行 + 重提取，缓存回到「无该设置」的默认口径
-      await rootApi.pgDataSource.query('DELETE FROM app_setting WHERE id = $1', [settingId])
+      // 集成库基线无该策略值：连 revision / mode 清行后重提取，缓存回到 descriptor 默认（COMBINE）
+      await rootApi.pgDataSource.query('DELETE FROM sys_policy_revision WHERE policy_key = $1', [
+        'app.functional.role',
+      ])
+      await rootApi.pgDataSource.query('DELETE FROM sys_policy_mode WHERE policy_key = $1', [
+        'app.functional.role',
+      ])
+      await rootApi.pgDataSource.query('DELETE FROM sys_policy_value WHERE policy_key = $1', [
+        'app.functional.role',
+      ])
+      await rootApi.pgDataSource.query('DELETE FROM app_setting WHERE setting_key = $1', [
+        'app.functional.role',
+      ])
       expectOk(
         await rootApi.root('POST', rootApi.apiPath('/app/setting/cache/refresh')),
         'restore setting cache',

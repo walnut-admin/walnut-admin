@@ -60,9 +60,9 @@ function readObjectField(value: unknown, field: string): string | undefined {
 
 /**
  * 声明解析（**不抛错**版本，与 RealmGuard 对消费入口的 40099 判定分工）：
- * 优先级 header `x-client-type` → body `clientType` → query `clientType`。
- * 非法值保留原始串（审计）并置 `valid=false`；未声明时 source=none。
- * K7a：这里**不再**推导 realm —— realm 的权威是账号 `user.realm`。
+ * 优先级 header `x-client-type` → body `clientType` → query `clientType`；非法值保留
+ * 原始串并置 valid=false；未声明 source=none。这是请求事实（审计/策略输入），
+ * 不是身份或通道证明；设备通道门控（见 guards/device-id.ts）不得据此信原生 header。
  */
 function resolveDeclaration(request: IWalnutAdminExpressRequest): IWalnutAdminAuthDeclarationFacts {
   const headerValue = readString(request.headers?.[ClientTypeHeader])

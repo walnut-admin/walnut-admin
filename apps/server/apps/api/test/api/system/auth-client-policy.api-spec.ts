@@ -4,7 +4,12 @@ import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import type { SeedPermissionChainFixture } from '../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
 import { AuthAuditService, AuthClientPolicyService } from '@walnut-server/auth'
-import { ClientType, SystemPermissions, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import {
+  ClientType,
+  SystemPermissions,
+  WalnutAdminConstAppResponseCode,
+  WalnutAdminConstAuthHeaderKeys,
+} from '@walnut/contract'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import {
@@ -12,8 +17,10 @@ import {
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../helpers/auth-login'
+import { performHttpOpaqueLoginWithClient } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../helpers/seed-permissions'
+import { seedSensitiveEmailAnchor } from '../helpers/sensitive-availability'
 
 /**
  * 策略管理面 API（真实 HTTP + PG + Redis）。
@@ -39,6 +46,8 @@ interface PolicyView {
   requireSign: boolean
   requireCap: boolean
   requireMfa: boolean
+  requireMfaSetup: boolean
+  allowedLoginChannels: string[]
   status: boolean
   version: number
   updatedAt: string | null
@@ -84,8 +93,9 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     client: WalnutApiClient,
     realm: string,
     clientType: string,
+    headers: Record<string, string> = {},
   ): Promise<PolicyView> {
-    const res = await client.root('GET', policyUrl(realm, clientType))
+    const res = await client.root('GET', policyUrl(realm, clientType), undefined, headers)
     expectOk(res, `read policy ${realm}:${clientType}`)
     return bodyOf<PolicyView>(res).data
   }
@@ -95,25 +105,33 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     realm: string,
     clientType: string,
     body: Record<string, unknown>,
+    headers: Record<string, string> = {},
   ) {
-    return client.root('PATCH', policyUrl(realm, clientType), body)
+    return client.root('PATCH', policyUrl(realm, clientType), body, headers)
   }
 
   async function resetPolicies(): Promise<void> {
-    // 策略表是全局配置：按 K7c 基线重种 6 行（admin native 已启用）
+    // 策略表是全局配置：按当前基线重种 8 行（app×admin-web/desktop 与其余行均启用）
     await api.pgDataSource.query('DELETE FROM auth_client_policy')
+    // 行版本会被重置回 1；Policy Center revision 的 (kind, key, scope, version) 唯一键
+    // 会与上一轮测试写下的同版本 revision 冲突，必须一并清掉。
+    await api.pgDataSource.query(
+      "DELETE FROM sys_policy_revision WHERE policy_key = 'auth.client-policy'",
+    )
     await api.pgDataSource.query(
       `INSERT INTO auth_client_policy
          (realm, client_type, allow_concurrent, share_token, max_sessions, on_new_login,
           replace_scope, absolute_ttl_seconds, require_device, require_sign,
-          require_cap, require_mfa, status, version)
+          require_cap, require_mfa, allowed_login_channels, require_mfa_setup, status, version)
        VALUES
-         ('admin', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
+         ('admin', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
     )
     // 179349（小程序微信）的显式档位：本批不拥有、但要恢复成集成库基线
     await api.pgDataSource.query(
@@ -140,6 +158,8 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：auth-policy 写走 admin_critical step-up；给登录用户一个可用验证方式锚点。
+    await seedSensitiveEmailAnchor(app, fixture.userId, prefix)
 
     return { fixture, tokens }
   }
@@ -154,6 +174,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     rootAuth = await performHttpOpaqueLogin(api, app, rootFixture)
     api.setAuth(rootAuth)
     await api.seedMfaVerifiedCache(rootFixture.userId)
+    await seedSensitiveEmailAnchor(app, rootFixture.userId, 'policy-root')
 
     const developer = await loginUser('policy-dev', [...POLICY_PERMISSIONS])
     developerAuth = developer.tokens
@@ -244,6 +265,8 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       'admin:admin-desktop',
       'admin:miniapp',
       'admin:mobile-app',
+      'app:admin-web',
+      'app:admin-desktop',
       'app:miniapp',
       'app:mobile-app',
     ])
@@ -281,13 +304,26 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       ).toMatchObject({ status: true, requireMfa: false })
     }
 
+    // app × Web 已启用；新字段生效值与 sources 齐全
+    for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
+      const placeholder = await readPolicy(as(rootAuth), 'app', clientType)
+      expect(placeholder.status).toBe(true)
+      expect(placeholder.sources.status).toBe('row')
+      expect(placeholder.sources.allowedLoginChannels).toBe('default')
+      expect(placeholder.sources.requireMfaSetup).toBe('default')
+      expect(placeholder.allowedLoginChannels).toEqual(['otp', 'opaque', 'qr'])
+      expect(placeholder.requireMfaSetup).toBe(false)
+    }
+
     const read = await readPolicy(as(rootAuth), 'admin', 'admin-web')
     expect(read).toMatchObject({
       clientType: 'admin-web',
       realm: 'admin',
       maxSessions: 5,
       status: true,
+      requireMfaSetup: true,
     })
+    expect(read.allowedLoginChannels).toEqual(['otp', 'opaque', 'oauth', 'qr'])
   })
 
   it('developer 可写：version+1、source=row、同实例 resolve 立即生效、审计可见', async () => {
@@ -526,6 +562,81 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     }
   })
 
+  it('只有 reason / 空 PATCH → 40099 且不落版本（HTTP）', async () => {
+    const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
+    const cases = [
+      ['only reason', { expectedVersion: before.version, reason: 'reason only body' }],
+      ['empty patch', { expectedVersion: before.version, reason: 'empty patch body' }],
+    ] as const
+
+    for (const [label, body] of cases) {
+      const res = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', body)
+      expect(bodyOf<Record<string, unknown>>(res).code, label).toBe(
+        WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+      )
+    }
+
+    const after = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
+    expect(after.version).toBe(before.version)
+  })
+
+  it('admin-desktop AT 夹具：停用其它 admin 端后停用最后端 → 40099', async () => {
+    if (rootFixture === null) throw new Error('rootFixture missing')
+    const previousAuth = api.getAuth()
+    const desktopHeaders = {
+      [WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]: ClientType.ADMIN_DESKTOP,
+    }
+
+    api.setAuth(null)
+    const desktopAuth = await performHttpOpaqueLoginWithClient(
+      api,
+      app,
+      rootFixture,
+      desktopHeaders,
+    )
+    api.setAuth(desktopAuth)
+    await api.seedMfaVerifiedCache(rootFixture.userId)
+
+    try {
+      for (const clientType of [ClientType.ADMIN_WEB, ClientType.MINIAPP, ClientType.MOBILE_APP]) {
+        const before = await readPolicy(api, 'admin', clientType, desktopHeaders)
+        const res = await patchPolicy(
+          api,
+          'admin',
+          `${clientType}/status`,
+          {
+            status: false,
+            expectedVersion: before.version,
+            reason: `disable ${clientType} leaving desktop`,
+          },
+          desktopHeaders,
+        )
+        expectOk(res, `disable ${clientType}`)
+      }
+
+      const beforeLast = await readPolicy(api, 'admin', ClientType.ADMIN_DESKTOP, desktopHeaders)
+      const lastRes = await patchPolicy(
+        api,
+        'admin',
+        `${ClientType.ADMIN_DESKTOP}/status`,
+        {
+          status: false,
+          expectedVersion: beforeLast.version,
+          reason: 'disable last admin endpoint',
+        },
+        desktopHeaders,
+      )
+      expect(bodyOf<Record<string, unknown>>(lastRes).code).toBe(
+        WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+      )
+
+      const after = await readPolicy(api, 'admin', ClientType.ADMIN_DESKTOP, desktopHeaders)
+      expect(after.status).toBe(true)
+    } finally {
+      api.setAuth(previousAuth)
+    }
+  })
+
   it('两个请求同 expectedVersion 并发：恰一个 20000、一个 40003', async () => {
     const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
 
@@ -665,7 +776,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     await api.pgDataSource.query(
       `UPDATE auth_client_policy
           SET status = false, version = version + 1, updated_at = now()
-        WHERE client_type = 'admin-web'`,
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
     )
     app.get(AuthClientPolicyService).invalidate(undefined, 'admin-web')
 

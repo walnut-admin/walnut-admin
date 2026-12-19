@@ -84,7 +84,7 @@ function flattenLocale(locale: (typeof LOCALES)[number]): Map<string, string> {
   return flat
 }
 
-describe('i18n 词条 drift 守卫（代码里的 business.* key ↔ zh_CN / en_US 词条，F-23）', () => {
+describe('i18n 词条 drift 守卫（代码里的 business.* key ↔ zh_CN / en_US 词条）', () => {
   const referenced = collectReferencedKeys()
   const locales = new Map(LOCALES.map((locale) => [locale, flattenLocale(locale)] as const))
 
@@ -95,8 +95,8 @@ describe('i18n 词条 drift 守卫（代码里的 business.* key ↔ zh_CN / en_
   it('覆盖本次修复的抛出点：oauth 的 business.auth.emailAlreadyBound 必须落在扫描结果内', () => {
     const files = referenced.get('auth.emailAlreadyBound') ?? []
 
-    expect(files.some((file) => file.endsWith('github.service.ts'))).toBe(true)
-    expect(files.some((file) => file.endsWith('gitee.service.ts'))).toBe(true)
+    // AU-02：Gitee/GitHub/Google 共用统一 OAuth 登录流程，抛出点收敛到 oauth-login.service.ts
+    expect(files.some((file) => file.endsWith('oauth-login.service.ts'))).toBe(true)
   })
 
   it('每个被引用的 key 在两个语种都有非空词条', () => {

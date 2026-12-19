@@ -51,6 +51,16 @@ export interface IWalnutAdminConstAppSettingCryptoHKDFKeys {
   API_SIGN: string
 }
 
+/**
+ * HKDF 派生 info 参数属于签名 / 加密不变量（ADR 0045：不变量留在代码 / 契约，
+ * 不能被 DB / env / 管理端配置放宽）。迁移自 `app_setting` 的 `app.crypto.hkdfInfo`；
+ * Policy Center 目录只读投影该常量，键名见同目录 `policy-setting.ts`。
+ */
+export const WalnutAdminConstCryptoHKDFInfo: Readonly<IWalnutAdminConstAppSettingCryptoHKDFKeys> =
+  Object.freeze({
+    API_SIGN: 'walnut-admin-api-sign-v1',
+  })
+
 // mfa setting keys
 export interface IWalnutAdminConstAppSettingMfaKeys {
   methodsRequiredCount: number
@@ -117,16 +127,6 @@ export interface IWalnutAdminConstAppSettingAuthOpaqueKeys {
   register: number
   forget: number
   change: number
-}
-
-/**
- * app realm 账号密码设置（`app.auth.password`，B4）。
- *
- * 只有一个总开关：口令登录 / 设置 / 修改 / reauth OTP 全部受它约束（关闭时 50301）。
- * 失败限流与 KDF 参数是代码常量（不是运营可调项），避免把安全参数暴露成可改配置。
- */
-export interface IWalnutAdminConstAppSettingAuthPasswordKeys {
-  authEnable: number
 }
 
 /**

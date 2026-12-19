@@ -19,7 +19,9 @@ const DEVICE_ID = 'device-1'
 const SESSION_ID = 'session-1'
 
 function makeService(options: { ticket: boolean; mfaEnabled: boolean }) {
-  const consumeVerificationTicket = vi.fn(async () => options.ticket)
+  const consumeVerificationTicketProof = vi.fn(async () =>
+    options.ticket ? { factor: 'webauthn' as const } : null,
+  )
   const getIsCurrentUserMfaVerified = vi.fn(async () => options.mfaEnabled)
   const updateMfaStatus = vi.fn(async () => undefined)
   const handlePostVerification = vi.fn(async () => ({
@@ -31,19 +33,19 @@ function makeService(options: { ticket: boolean; mfaEnabled: boolean }) {
     { updateMfaStatus } as never,
     { getIsCurrentUserMfaVerified } as never,
     { handlePostVerification } as never,
-    { consumeVerificationTicket } as never,
+    { consumeVerificationTicketProof } as never,
   )
 
   return {
     service,
-    consumeVerificationTicket,
+    consumeVerificationTicketProof,
     getIsCurrentUserMfaVerified,
     updateMfaStatus,
     handlePostVerification,
   }
 }
 
-describe('authMfaService.verifyMfaStatus：P0-1 第二因子证明', () => {
+describe('authMfaService.verifyMfaStatus：第二因子证明', () => {
   it('rejects-first-factor-only：无 ticket → 40115，且不读 MFA 类型、不写任何状态', async () => {
     const mocks = makeService({ ticket: false, mfaEnabled: true })
 
@@ -58,7 +60,7 @@ describe('authMfaService.verifyMfaStatus：P0-1 第二因子证明', () => {
       ),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
 
-    expect(mocks.consumeVerificationTicket).toHaveBeenCalledExactlyOnceWith(
+    expect(mocks.consumeVerificationTicketProof).toHaveBeenCalledExactlyOnceWith(
       USER_ID,
       DEVICE_ID,
       SESSION_ID,
@@ -108,6 +110,8 @@ describe('authMfaService.verifyMfaStatus：P0-1 第二因子证明', () => {
       USER_ID,
       DEVICE_ID,
       EM,
+      // 票据携带的因子透传给 mfa_verify 审计
+      'webauthn',
     )
   })
 })

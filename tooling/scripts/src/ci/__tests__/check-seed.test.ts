@@ -166,17 +166,10 @@ function validCollections(): Record<string, unknown> {
   const dict = dictCollections()
   return {
     app_setting: [
-      row('11111111-1111-5111-8111-111111111111', {
-        setting_name: '默认角色',
-        setting_key: 'app.default.role',
-        setting_value: ROLE_ID,
-        setting_type: 'functional',
-      }),
-      //永久黑名单的写回锚点，必须显式存在（check-seed 机械核对）
       row('22222222-2222-5222-8222-222222222222', {
-        setting_name: '黑名单',
-        setting_key: 'app.global.ipBlackList',
-        setting_value: '[]',
+        setting_name: '纯前端功能',
+        setting_key: 'app.functional.front',
+        setting_value: JSON.stringify({ fullScreen: '1', search: '1', dark: '1', locale: '1' }),
         setting_type: 'functional',
       }),
     ],
@@ -265,7 +258,7 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
           {
             id: '11111111-1111-5111-8111-111111111111',
             [key]: 'AAAA',
-            setting_key: 'app.default.role',
+            setting_key: 'app.functional.front',
             setting_value: ROLE_ID,
             setting_type: 'functional',
             created_at: TS,
@@ -323,15 +316,30 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     expect(details(makeRepo(ghostMenu))).toContain('指向不存在的菜单')
   })
 
-  it('引用完整性：默认角色不存在（新用户会落到空角色）', () => {
-    const collections = validCollections()
-    collections.app_setting = [
-      row('11111111-1111-5111-8111-111111111111', {
-        setting_key: 'app.default.role',
-        setting_value: GHOST_ID,
-      }),
-    ]
-    expect(details(makeRepo(collections))).toContain('app.default.role 指向不存在的角色')
+  it('策略 / 安全 / 认证键不得出现在 app_setting seed（已迁移 Policy Center / 代码不变量）', () => {
+    for (const key of [
+      'app.auth.email',
+      'app.auth.phone',
+      'app.auth.opaque',
+      'app.global.ipBlackList',
+      'app.global.capjs.config',
+      'app.crypto.hkdfInfo',
+      'app.functional.role',
+      'app.default.role',
+    ]) {
+      const collections = validCollections()
+      collections.app_setting = [
+        row('11111111-1111-5111-8111-111111111111', {
+          setting_key: key,
+          setting_value: '{}',
+          setting_type: 'functional',
+          setting_name: key,
+        }),
+      ]
+      expect(details(makeRepo(collections)), key).toContain(
+        `${key} 属于策略 / 安全 / 访问配置，不得出现在 app_setting seed`,
+      )
+    }
   })
 
   it('引用完整性：locale 的 lang_id / dict_data 的 type_id 悬空', () => {
@@ -348,43 +356,27 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     expect(details(makeRepo(dict))).toContain('type_id 指向不存在的字典类型')
   })
 
-  it('p2-15：缺少 app.global.ipBlackList 显式默认行（黑名单写腿静默 no-op）', () => {
-    const collections = validCollections()
-    collections.app_setting = [
+  it('app_setting 的 setting_key / setting_value 形态校验', () => {
+    const noKey = validCollections()
+    noKey.app_setting = [
       row('11111111-1111-5111-8111-111111111111', {
-        setting_key: 'app.default.role',
-        setting_value: ROLE_ID,
+        setting_key: '',
+        setting_value: '{}',
       }),
     ]
-    expect(details(makeRepo(collections))).toContain('缺少显式默认行 app.global.ipBlackList')
-  })
+    expect(details(makeRepo(noKey))).toContain('setting_key 必须是非空字符串')
 
-  it('p2-15：app.global.ipBlackList 的 value 不是合法 JSON 字符串数组', () => {
-    const invalidJson = validCollections()
-    invalidJson.app_setting = [
-      row('11111111-1111-5111-8111-111111111111', {
-        setting_key: 'app.default.role',
-        setting_value: ROLE_ID,
-      }),
+    const nonStringValue = validCollections()
+    nonStringValue.app_setting = [
       row('22222222-2222-5222-8222-222222222222', {
-        setting_key: 'app.global.ipBlackList',
-        setting_value: 'not-json',
+        setting_key: 'app.functional.front',
+        setting_value: { fullScreen: 1 },
+        setting_type: 'functional',
       }),
     ]
-    expect(details(makeRepo(invalidJson))).toContain('app.global.ipBlackList 形态不对')
-
-    const notArray = validCollections()
-    notArray.app_setting = [
-      row('11111111-1111-5111-8111-111111111111', {
-        setting_key: 'app.default.role',
-        setting_value: ROLE_ID,
-      }),
-      row('22222222-2222-5222-8222-222222222222', {
-        setting_key: 'app.global.ipBlackList',
-        setting_value: '{"ip":"1.2.3.4"}',
-      }),
-    ]
-    expect(details(makeRepo(notArray))).toContain('value 必须是 JSON 字符串数组')
+    expect(details(makeRepo(nonStringValue))).toContain(
+      'app.functional.front 的 setting_value 必须是 JSON 字符串',
+    )
   })
 
   it('引用完整性：菜单的 pid 指向不存在的菜单', () => {
@@ -505,7 +497,7 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     expect(allowed.size).toBeGreaterThan(100)
     expect(allowed.has('system:user:list')).toBe(true)
     expect(allowed.has('app:key:read')).toBe(true)
-    expect(allowed.has('me:auth:opaque:changePassword')).toBe(true)
+    expect(allowed.has('system:user:updateProfile')).toBe(true)
     expect(allowed.has('app:demo:create')).toBe(false)
     expect(existsSync(join(REPO_ROOT, CONTRACT_PERMISSIONS_FILE))).toBe(true)
   })

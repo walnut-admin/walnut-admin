@@ -28,7 +28,7 @@ import { SysLocaleController } from '../locale.controller'
  * message 的 locale 是 union 字面量（emitDecoratorMetadata 反射成 Object），cache 带 DefaultValuePipe(1) 却被标成 required —— 两者都只能显式声明。
  * 断言落在 createSwaggerDocument 的产物上：parameter 的最终形态（含 explorer 对自动推断参数与手写参数的合并）只有产物能证明。
  */
-describe('system/locale swagger 声明（F-19 / F-20）', () => {
+describe('system/locale swagger 声明', () => {
   let app: INestApplication | undefined
   let document: OpenAPIObject
 
@@ -114,7 +114,7 @@ describe('system/locale swagger 声明（F-19 / F-20）', () => {
     expectLocaleMappingBody(requestBodySchema('/system/locale/{id}', 'put'))
   })
 
-  it('create/update/delete/deleteMany 的 200 data 是实体数组（P2-1：wire 是数组）', () => {
+  it('create/update/delete/deleteMany 的 200 data 是实体数组（wire 是数组）', () => {
     for (const [path, method] of [
       ['/system/locale', 'post'],
       ['/system/locale/{id}', 'put'],
@@ -131,7 +131,7 @@ describe('system/locale swagger 声明（F-19 / F-20）', () => {
     }
   })
 
-  it('单行响应 DTO 的 id 必填，groupKey 不是必填（P2-1：nullable，只属于 list 行）', () => {
+  it('单行响应 DTO 的 id 必填，groupKey 不是必填（nullable，只属于 list 行）', () => {
     const schema = document.components!.schemas!.SysLocaleDTOResponse as SchemaObject
     const required = schema.required as string[]
     const groupKey = (schema.properties as Record<string, SchemaObject>).groupKey
@@ -141,7 +141,7 @@ describe('system/locale swagger 声明（F-19 / F-20）', () => {
     expect(groupKey?.nullable).toBe(true)
   })
 
-  it('read 的 200 是语言映射 { [langId]: value, key }，不是单行实体（P2-1）', () => {
+  it('read 的 200 是语言映射 { [langId]: value, key }，不是单行实体', () => {
     const data = responseDataSchema('/system/locale/{key}', 'get')
     const properties = data.properties as Record<string, SchemaObject>
 

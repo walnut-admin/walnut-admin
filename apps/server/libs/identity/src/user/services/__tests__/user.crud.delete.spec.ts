@@ -49,7 +49,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('userCrudService.delete：锁缓存清理（P6）', () => {
+describe('userCrudService.delete：锁缓存清理', () => {
   it('删除成功 → data-scope 与锁缓存都被清理（锁缓存按 uid 清）', async () => {
     const { service, deleteSoftById, invalidateForUser, clearUserLockCache } = makeService()
 

@@ -1,5 +1,11 @@
 import type { DataSource, EntityManager, QueryRunner } from 'typeorm'
+import type { TransactionHook } from './db.hook'
 import { Logger } from '@nestjs/common'
+import {
+  DBTransactionHooksStore,
+  discardAfterCommitHooks,
+  executeAfterCommitHooks,
+} from './db.hook'
 
 /**
  * QueryRunner 事务的**唯一**生命周期实现（connect / start / commit / rollback / release）。
@@ -98,6 +104,13 @@ export interface IWalnutQueryRunnerTxOptions {
   setup?: (manager: EntityManager) => Promise<void>
   /** 清理动作失败的日志器；请求级调用传自己的 Logger，日志里才能带上处理器名 */
   logger?: IWalnutQueryRunnerTxLogger
+  /**
+   * 为本次自管事务建立 after-commit 钩子收集域（`DBTransactionHooksStore`）：回调内
+   * `runAfterCommit` / `registerAfterCommitHook` 收集，只在 commit + release 成功后
+   * 依次执行（失败只记日志），回调抛错或 commit 失败时全部丢弃。
+   * 默认 `false`：保持既有自管事务（不含钩子语义）的零扰动行为。
+   */
+  afterCommitHooks?: boolean
 }
 
 /**
@@ -111,8 +124,9 @@ export async function withQueryRunnerTransaction<T>(
 ): Promise<T> {
   const queryRunner = dataSource.createQueryRunner()
   const tx = createQueryRunnerTxGuard(queryRunner, options.logger)
+  const hooks: TransactionHook[] | null = options.afterCommitHooks === true ? [] : null
 
-  try {
+  const runTransaction = async (): Promise<T> => {
     await queryRunner.connect()
     await queryRunner.startTransaction()
 
@@ -127,12 +141,33 @@ export async function withQueryRunnerTransaction<T>(
     await tx.commit()
 
     return result
+  }
+
+  let result: T
+
+  try {
+    // hooks 域与事务同生共死：回调/commit 抛错都会离开 run 并进入 catch，钩子随队列丢弃。
+    result =
+      hooks === null
+        ? await runTransaction()
+        : await DBTransactionHooksStore.run(hooks, runTransaction)
   } catch (e) {
     // 含 commit 自身失败：此时 committed 仍为 false、事务状态未知，补一条 ROLLBACK 是安全的
     // （服务端若已自行回滚，PG 只回 WARNING）。
+    if (hooks !== null) {
+      // 回滚语义：清空并终结队列（detached async 任务迟到的 runAfterCommit 不会再污染队列）
+      discardAfterCommitHooks(hooks)
+    }
     await tx.rollback()
     throw e
   } finally {
     await tx.release()
   }
+
+  // 提交成功且连接已归还后才执行后置钩子；钩子失败只记日志，不改变已提交事务的返回值。
+  if (hooks !== null) {
+    await executeAfterCommitHooks(hooks, options.logger)
+  }
+
+  return result
 }

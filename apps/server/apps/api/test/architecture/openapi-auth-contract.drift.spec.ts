@@ -197,9 +197,10 @@ describe('openapi：授权 / 守卫扩展', () => {
     expect(missing, `以下 handler 的授权扩展没进 OpenAPI：\n${missing.join('\n')}`).toEqual([])
   })
 
-  it('@HasRole handler 的 operation 带 x-walnut-role（/auth/keys root/developer）', () => {
-    const role = extensionOf(operationOf('/auth/keys', 'get'), 'x-walnut-role')
-    expect(role).toEqual(expect.arrayContaining(['root', 'developer']))
+  it('/auth/keys 用独立权限点（不再是 root/developer 角色门）', () => {
+    const operation = operationOf('/auth/keys', 'get')
+    expect(extensionOf(operation, 'x-walnut-permission')).toEqual('app:shared:vendor:keys')
+    expect(extensionOf(operation, 'x-walnut-role')).toBeUndefined()
   })
 
   it('x-walnut-permission 的值形态非空（字符串或非空字符串数组）', () => {

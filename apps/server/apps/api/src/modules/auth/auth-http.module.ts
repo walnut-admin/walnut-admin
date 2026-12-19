@@ -12,14 +12,13 @@ import {
   OtpThrottleGuard,
   SysAuthModule,
 } from '@walnut-server/auth'
-import { SysUserIdentitySharedModule, SysUserSharedModule } from '@walnut-server/identity'
+import { SysUserIdentitySharedModule } from '@walnut-server/identity'
 import { AppTechSseModule } from '@walnut-server/sse'
 import { SysLogAuthSharedModule } from '@walnut-server/system'
 import { AuthRequestOriginGuard } from './auth-request-origin.guard'
 import { AuthController } from './auth.controller'
 import { AppAuthCapabilitiesController } from './modules/app/app-capabilities.controller'
-import { AppPasswordController } from './modules/app/app-password.controller'
-import { AppPasswordGuard } from './modules/app/app-password.guard'
+import { AuthCapabilitiesController } from './modules/app/auth-capabilities.controller'
 import { DeviceModule } from './modules/device/device.module'
 import { AuthGoogleController } from './modules/google/google.controller'
 import { AuthGoogleGuard } from './modules/google/google.guard'
@@ -30,11 +29,14 @@ import { OAuthGithubController } from './modules/oauth/github/github.controller'
 import { OAuthGitHubGuard } from './modules/oauth/github/github.guard'
 import { OAuthSseBridgeService } from './modules/oauth/shared/oauth-sse-bridge.service'
 import { AuthOpaqueAdminController } from './modules/opaque/admin/opaque.admin.controller'
+import { AuthOpaqueLoginController } from './modules/opaque/login/opaque.login.controller'
+import { AuthOpaqueClientTypeGuard } from './modules/opaque/opaque.client-type.guard'
 import { AuthOpaqueUserController } from './modules/opaque/user/opaque.user.controller'
 import { AuthOpaqueUserGuard } from './modules/opaque/user/opaque.user.guard'
 import { AuthOpaqueLoginThrottleGuard } from './modules/opaque/user/opaque.user.login-throttle.guard'
 import { OtpController } from './modules/otp/otp.controller'
 import { OtpGuard } from './modules/otp/otp.guard'
+import { PasswordStrengthController } from './modules/password-strength/password-strength.controller'
 import { QrModule } from './modules/qr/qr.module'
 import { AuthRefreshController } from './modules/refresh/refresh.controller'
 import { JwtRefreshGuard } from './modules/refresh/refresh.guard'
@@ -63,8 +65,6 @@ import { WechatController } from './modules/wechat/wechat.controller'
     // gitee / github controller 直接注入（原 OAuth*Module 的 import 面）
     AppTechSseModule,
     SysUserIdentitySharedModule,
-    // B4：app password controller 直接注入 SysUserSharedService（事务内重新读 user / 组装 payload）
-    SysUserSharedModule,
     // SysLogAuthSharedModule 撤 @Global（消费方模块 = 1），改为拥有者模块显式 import。
     // 必须落在这里 —— controller / decorator 挂的 interceptor / mixin guard 注入的是**本模块**
     // 的注入器；落到父模块 auth.module.ts 会在启动期炸 DI（imports 不向下继承）。
@@ -78,13 +78,15 @@ import { WechatController } from './modules/wechat/wechat.controller'
   controllers: [
     AuthController,
     AppAuthCapabilitiesController,
-    AppPasswordController,
+    AuthCapabilitiesController,
     AuthRefreshController,
     AuthSessionController,
     OtpController,
     AuthGoogleController,
+    AuthOpaqueLoginController,
     AuthOpaqueUserController,
     AuthOpaqueAdminController,
+    PasswordStrengthController,
     AuthMfaController,
     OAuthGiteeController,
     OAuthGithubController,
@@ -92,6 +94,7 @@ import { WechatController } from './modules/wechat/wechat.controller'
   ],
   providers: [
     AuthGoogleGuard,
+    AuthOpaqueClientTypeGuard,
     AuthOpaqueUserGuard,
     OAuthGiteeGuard,
     OAuthGitHubGuard,
@@ -108,8 +111,6 @@ import { WechatController } from './modules/wechat/wechat.controller'
     OtpThrottleGuard,
     // OPAQUE login 的账号维度动态限流（42901）
     AuthOpaqueLoginThrottleGuard,
-    // B4：app realm 账号密码登录的 passport mixin guard
-    AppPasswordGuard,
     // R3-B1：OAuth 登录结果的跨实例 SSE 投递（写 Redis 30s 结果键 + 总线 hash 通知）
     OAuthSseBridgeService,
   ],

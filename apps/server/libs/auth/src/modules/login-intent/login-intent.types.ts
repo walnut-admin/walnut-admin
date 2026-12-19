@@ -109,7 +109,7 @@ export interface ILoginIntentAttach {
   at: number
 }
 
-/** 批准时写入；`realm` 由服务端从 AT / 会话推导，消费前必须为 admin */
+/** 批准时写入；`realm` 由服务端从 AT / 会话推导（消费前须与 attach / 票快照一致） */
 export interface ILoginIntentApprove {
   userId: string
   realm: IWalnutAdminRealm
@@ -137,6 +137,16 @@ export interface ILoginIntentRecord {
   matchCode: string
   /** device 流：唤醒通道携带的公开随机值（参与签名）；qr 流为 null */
   challenge: string | null
+  /**
+   * 票目标账号域（QR 双域）：显式值须与确认端 realm 严格相等；`null` = 中立票
+   * （由 allowedRealms 限定可确认的域）。legacy v1 记录缺字段时按 `'admin'` 解释。
+   */
+  targetRealm: IWalnutAdminRealm | null
+  /**
+   * 创建时快照的可确认账号域集合（载体上限 ∩ QR 通道策略）；后续策略收窄只能更严，
+   * 不能扩大票的可确认域。legacy v1 记录缺字段时按 `['admin']` 解释。
+   */
+  allowedRealms: readonly IWalnutAdminRealm[]
   /** CONSUMING 时写入请求 owner（租约），成功后 / 回滚后清空 */
   consumingOwner: string | null
   /** CONSUMING 租约截止时间；与 consumingOwner 同生命周期 */
@@ -173,6 +183,8 @@ export type ILoginIntentHandle =
 export interface ILoginIntentCreateInput {
   kind: ILoginIntentKind
   web: ILoginIntentWebContext
+  /** QR 可选目标账号域（缺省 = 中立票）；device 流固定 admin */
+  targetRealm?: IWalnutAdminRealm | null
   /**
    * true：先取消同设备活跃旧票再建新票（用于页面刷新 / 换票）。
    * false（默认）：同设备窗口内已有**同 kind**活跃票时幂等返回现有票 —— 但服务端不保存原文，
@@ -238,7 +250,7 @@ export const LoginIntentFailureReason = {
   EXCHANGE_INVALID: 'EXCHANGE_INVALID',
   /** 活跃票或尝试次数超限（40057；device 流收敛为 40063） */
   LIMIT: 'LIMIT',
-  /** attach / approve 的 realm 不是 admin（消费前显式校验，I15） */
+  /** attach / approve 的 realm 不一致、不在票 allowedRealms 或不匹配 targetRealm */
   REALM_MISMATCH: 'REALM_MISMATCH',
   /** CONSUMING 租约已丢（过期 / owner 不符）；票已按 CONSUMED 收敛 */
   LEASE_LOST: 'LEASE_LOST',

@@ -62,6 +62,7 @@ function createStrategy(
     sessionHash?: boolean
     session?: { realm?: string; clientType?: string }
     policyStatus?: boolean
+    policyReadFailed?: boolean
     authz?: Partial<IAuthzStub>
     metrics?: AuthMetricsService
   } = {},
@@ -93,9 +94,14 @@ function createStrategy(
       authzService as never,
       {
         isShareTokenAllowed: async () => false,
-        resolve: async (realm: string, clientType: string) => {
+        resolveWithMeta: async (realm: string, clientType: string) => {
           policyChecks.push(`${realm}:${clientType}`)
-          return { status: options.policyStatus ?? true }
+          return {
+            policy: { status: options.policyStatus ?? true },
+            readFailed: options.policyReadFailed ?? false,
+            source: 'default' as const,
+            version: 0,
+          }
         },
       } as never,
       new AuthPolicyService(),
@@ -167,7 +173,7 @@ const BASE_PAYLOAD = {
   mfaVerified: false,
 }
 
-describe('jwt-access.strategy：验签算法钉死 HS256（F-42）', () => {
+describe('jwt-access.strategy：验签算法钉死 HS256', () => {
   it('_verifOpts：algorithms 只有 HS256，ignoreExpiration 仍为 false', () => {
     const { strategy } = createStrategy()
     const opts = strategy as unknown as { _verifOpts: Record<string, unknown> }
@@ -198,7 +204,7 @@ describe('jwt-access.strategy：验签算法钉死 HS256（F-42）', () => {
   })
 })
 
-describe('jwt-access.strategy：P0-2 授权版本（撤销窗口）', () => {
+describe('jwt-access.strategy：授权版本（撤销窗口）', () => {
   it('会话命中但 av 落后 → 40120 AUTHZ_VERSION_STALE（rejects-stale-authz-version）', async () => {
     const { strategy, versionChecks } = createStrategy({
       sessionHash: true,
@@ -229,7 +235,7 @@ describe('jwt-access.strategy：P0-2 授权版本（撤销窗口）', () => {
     expect(outcome.kind).toBe('success')
   })
 
-  it('会话键缺失 → 40101，且不进入版本检查（P0-4 仍先于 P0-2）', async () => {
+  it('会话键缺失 → 40101，且版本检查先于会话判定', async () => {
     const { strategy, versionChecks } = createStrategy({ sessionHash: false })
 
     const outcome = await authenticate(strategy, { ...BASE_PAYLOAD, av: 1 })
@@ -240,7 +246,7 @@ describe('jwt-access.strategy：P0-2 授权版本（撤销窗口）', () => {
   })
 })
 
-describe('jwt-access.strategy：身份一致性（K7a：realm / ct 相等 + 载体矩阵）', () => {
+describe('jwt-access.strategy：身份一致性（realm / ct 相等 + 载体矩阵）', () => {
   it('k7c：admin realm × miniapp / mobile-app 会话 → 放行（载体双域）', async () => {
     for (const clientType of ['miniapp', 'mobile-app'] as const) {
       const { strategy } = createStrategy({
@@ -258,18 +264,27 @@ describe('jwt-access.strategy：身份一致性（K7a：realm / ct 相等 + 载�
     }
   })
 
-  it('app realm × admin-web 会话（载体只承载 admin）→ 40121 CLIENT_MISMATCH', async () => {
-    const { strategy } = createStrategy({
+  it('载体上限放开后：app realm × admin-web 会话静态放行；未知载体仍 40121', async () => {
+    const allowed = createStrategy({
       sessionHash: true,
       session: { realm: 'app', clientType: 'admin-web' },
     })
-
-    const outcome = await authenticate(strategy, {
+    const allowedOutcome = await authenticate(allowed.strategy, {
       ...BASE_PAYLOAD,
       realm: 'app',
       ct: 'admin-web',
     })
+    expect(allowedOutcome.kind).toBe('success')
 
+    const invalid = createStrategy({
+      sessionHash: true,
+      session: { realm: 'app', clientType: 'bogus' },
+    })
+    const outcome = await authenticate(invalid.strategy, {
+      ...BASE_PAYLOAD,
+      realm: 'app',
+      ct: 'bogus' as never,
+    })
     expect(outcome.kind).toBe('error')
     expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
   })
@@ -306,7 +321,7 @@ describe('jwt-access.strategy：身份一致性（K7a：realm / ct 相等 + 载�
   })
 })
 
-describe('jwt-access.strategy：端策略停用作用于已签发 AT（问题 5）', () => {
+describe('jwt-access.strategy：端策略停用作用于已签发 AT', () => {
   it('policy.status=false → 旧 AT 下一次请求即 40122 CLIENT_NOT_ALLOWED（不等待 AT 过期）', async () => {
     const { strategy, policyChecks } = createStrategy({
       sessionHash: true,
@@ -341,9 +356,33 @@ describe('jwt-access.strategy：端策略停用作用于已签发 AT（问题 5�
 
     expect(outcome.kind).toBe('success')
   })
+
+  it('端策略读失败（readFailed=true）→ 40122，不回落默认策略放行', async () => {
+    const { strategy, policyChecks } = createStrategy({
+      sessionHash: true,
+      session: { realm: 'admin', clientType: 'admin-desktop' },
+      policyStatus: true,
+      policyReadFailed: true,
+    })
+
+    const outcome = await authenticate(strategy, {
+      ...BASE_PAYLOAD,
+      realm: 'admin',
+      ct: 'admin-desktop',
+    })
+
+    expect(outcome.kind).toBe('error')
+    expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+    const errCode = (
+      outcome.payload as { getResponse?: () => { errCode?: number } }
+    )?.getResponse?.().errCode
+    expect(errCode).toBe(40122)
+    // 仍按会话记录（服务端权威值）读策略
+    expect(policyChecks).toEqual(['admin:admin-desktop'])
+  })
 })
 
-describe('jwt-access.strategy：P1-7 浏览器端只认签名 DEVICE_ID cookie', () => {
+describe('jwt-access.strategy：浏览器端只认签名 DEVICE_ID cookie', () => {
   const HEADER_DEVICE = `d1_${'a'.repeat(32)}`
 
   it('admin-web AT + 仅 x-device-id header（无 cookie）→ 40101', async () => {
@@ -421,7 +460,7 @@ describe('jwt-access.strategy：P1-7 浏览器端只认签名 DEVICE_ID cookie',
   })
 })
 
-describe('jwt-access.strategy：P0-5 实时授权快照覆盖', () => {
+describe('jwt-access.strategy：实时授权快照覆盖', () => {
   it('快照存在 → request.user 的角色/角色模式/当前角色/mfaSetup 全部来自快照（live membership）', async () => {
     const { strategy } = createStrategy({
       sessionHash: true,
@@ -702,7 +741,7 @@ describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
     expect(auth.subject).not.toHaveProperty('effectiveRoleNames')
   })
 
-  it('会话端不一致 → 40121（K6 起无条件），认证事实不写入', async () => {
+  it('会话端不一致 → 40121（无条件），认证事实不写入', async () => {
     const auth = createAuthContext({ requestId: 'req-3', method: 'GET', path: '/spec' })
     const { strategy } = createStrategy({
       sessionHash: true,

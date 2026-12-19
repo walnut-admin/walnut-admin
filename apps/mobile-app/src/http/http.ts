@@ -1,12 +1,14 @@
 import type { SecureStorageMode, SecureStorageStatus } from '@/session/secure-storage'
 import { createSecureSessionStorage } from '@/session/secure-storage'
 import { createSessionStore } from '@/session/session'
+import { createMobileAccountLockedEffect, createMobileStepUpPort } from './business/flows'
+import { createCapSolver } from './cap'
 import { createFetchHttpClient } from './fetch-client'
 
 /**
  * app 级 HTTP / 会话单例。
  *
- * 所有 API 模块与页面共享同一个 store：登录页写入的 AT/RT/signKey 必须被后续请求
+ * 所有 API 模块与页面共享同一个 store：登录页写入的 AT/RT/sessionKey 必须被后续请求
  * 立即看到；登录页只导入 device / OTP API，不直接持有 token。
  *
  * 存储：原生端 AES-256-GCM（Android Keystore），web 开发态显式降级 localStorage，
@@ -27,7 +29,15 @@ export const flushSessionStorage = (): Promise<void> => secureSessionStorage.flu
 
 export const sessionStore = createSessionStore(secureSessionStorage)
 
+const apiBaseURL = import.meta.env.VITE_API_BASE_URL ?? ''
+
+export const capSolver = createCapSolver({ baseURL: apiBaseURL })
+
 export const http = createFetchHttpClient({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
+  baseURL: apiBaseURL,
   sessionStore,
+  capSolver,
+  // 40118 → /account-locked 锁定页；40119 → /step-up 指引页（导航由 main.ts 晚绑定 router）。
+  onAccountLocked: createMobileAccountLockedEffect(),
+  stepUp: createMobileStepUpPort(),
 })

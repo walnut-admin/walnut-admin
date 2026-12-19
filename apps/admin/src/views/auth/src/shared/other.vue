@@ -15,9 +15,9 @@ import { useAppEnvProxy } from '@/hooks/app/useAppEnv'
 import { useAppMessage, useAppMsgError, useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreFingerprint } from '@/store/modules/app/app-fingerprint'
-import { useAppStoreSettingBackend } from '@/store/modules/app/app-setting-backend'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import { useGoogleOneTap } from '../hooks/useGoogleOneTap'
+import { useAuthLoginCapabilityView } from '../useAuthLoginCapabilityView'
 
 defineOptions({
   name: 'SharedOtherWayToSignin',
@@ -26,7 +26,7 @@ defineOptions({
 
 const { t } = useAppI18n()
 const userStoreAuth = useAppStoreUserAuth()
-const appStoreBackendSettings = useAppStoreSettingBackend()
+const { view: loginCapabilities } = useAuthLoginCapabilityView()
 const appStoreFingerprint = useAppStoreFingerprint()
 const { isReady, login } = useGoogleOneTap()
 
@@ -49,19 +49,19 @@ const iconArr = computed(() =>
       key: 'github',
       icon: 'ant-design:github-outlined',
       title: t('app.auth.other.github'),
-      show: appStoreBackendSettings.getGitHubEnabled,
+      show: loginCapabilities.value.github,
     },
     {
       key: 'gitee',
       icon: 'simple-icons:gitee',
       title: t('app.auth.other.gitee'),
-      show: appStoreBackendSettings.getGiteeEnabled,
+      show: loginCapabilities.value.gitee,
     },
     {
       key: 'google',
       icon: 'simple-icons:google',
       title: t('app.auth.other.google'),
-      show: appStoreBackendSettings.getGoogleEnabled,
+      show: loginCapabilities.value.google,
     },
   ].filter((i) => i.show ?? true),
 )
@@ -144,7 +144,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div>
+  <div v-if="iconArr.length > 0">
     <WTransition appear group>
       <n-divider class="text-xs">
         {{ t('app.auth.other') }}

@@ -4,19 +4,26 @@ import type {
   AuthOpaqueFinishChangePasswordRequest,
   AuthOpaqueFinishSignInRequest,
   AuthOpaqueStartChangePasswordRequest,
-  AuthOpaqueStartSignInRequest,
   AuthTokenPayload,
 } from '@walnut/api-types'
-import type { IOtpType } from '@walnut/contract/identity'
+import type {
+  IOtpType,
+  IWalnutAdminOpaqueLoginStartRequest,
+  IWalnutAdminOpaqueLoginStartResponse,
+  IWalnutAdminOpaquePasswordStatus,
+} from '@walnut/contract/identity'
 import { AuthRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 
 /**
- * @description opaque login start
+ * 统一 OPAQUE 登录（双域 / identifier 支持 userName / 已验证邮箱 / 已验证手机号）。
+ *
+ * start 返回 `{ start, identifier }`，其中 `identifier` 恒为 canonical userName；
+ * finish 的 `userName` 与 OPAQUE `identifiers.client` 必须使用该 canonical 值。
  */
-export function opaqueLoginStartAPI(data: AuthOpaqueStartSignInRequest) {
-  return getAppAxios().post<string>({
-    url: AuthRoutes.OPAQUE_USER_LOGIN_START satisfies ApiPath,
+export function opaqueLoginStartAPI(data: IWalnutAdminOpaqueLoginStartRequest) {
+  return getAppAxios().post<IWalnutAdminOpaqueLoginStartResponse>({
+    url: AuthRoutes.OPAQUE_LOGIN_START satisfies ApiPath,
     data,
   })
 }
@@ -26,7 +33,7 @@ export function opaqueLoginStartAPI(data: AuthOpaqueStartSignInRequest) {
  */
 export function opaqueLoginFinishAPI(data: AuthOpaqueFinishSignInRequest) {
   return getAppAxios().post<AuthTokenPayload>({
-    url: AuthRoutes.OPAQUE_USER_LOGIN_FINISH satisfies ApiPath,
+    url: AuthRoutes.OPAQUE_LOGIN_FINISH satisfies ApiPath,
     data,
   })
 }
@@ -36,7 +43,37 @@ export function opaqueLoginFinishAPI(data: AuthOpaqueFinishSignInRequest) {
  */
 export function opaqueLoginClientErrorAPI(data: AuthOpaqueClientErrorRequest) {
   return getAppAxios().post<boolean>({
-    url: AuthRoutes.OPAQUE_USER_LOGIN_CLIENT_ERROR satisfies ApiPath,
+    url: AuthRoutes.OPAQUE_LOGIN_CLIENT_ERROR satisfies ApiPath,
+    data,
+  })
+}
+
+/**
+ * 当前登录用户的口令身份状态（set / usable / resetRequired）。
+ */
+export function opaquePasswordStatusAPI() {
+  return getAppAxios().get<IWalnutAdminOpaquePasswordStatus>({
+    url: AuthRoutes.OPAQUE_USER_STATUS satisfies ApiPath,
+  })
+}
+
+/**
+ * 设置口令（无可用口令 / legacy 需重置）：经 reauth OTP / 旧口令拿到一次性 ticket 后
+ * 执行的 OPAQUE 注册 start；ticket 在 start 腿绑定 register 操作。
+ */
+export function opaqueRegisterStartAPI(data: { start: string; reauthToken: string }) {
+  return getAppAxios().post<string>({
+    url: AuthRoutes.OPAQUE_USER_REGISTER_START satisfies ApiPath,
+    data,
+  })
+}
+
+/**
+ * @description opaque register finish（消费 register ticket，成功后服务端全端下线）
+ */
+export function opaqueRegisterFinishAPI(data: { finish: string; reauthToken: string }) {
+  return getAppAxios().post<boolean>({
+    url: AuthRoutes.OPAQUE_USER_REGISTER_FINISH satisfies ApiPath,
     data,
   })
 }

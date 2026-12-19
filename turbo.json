@@ -139,7 +139,7 @@
     "E2E_INCLUDE_QUARANTINE",
     // 基线 dump / restore 的执行层（`apps/e2e/scripts/pg-container.ts`）：
     //   · `E2E_PG_CONTAINER` —— 数据栈容器名（默认 e2e-wsl-postgres；通用 compose 是 e2e-postgres；
-    //     CI 上不设时按镜像 postgres:18-alpine 解析 service 容器）；
+    //     CI 上不设时按镜像 postgres:19-alpine 解析 service 容器）；
     "E2E_PG_CONTAINER",
     "E2E_PG_EXEC_MODE",
     // 全链路 E2E 的 **stack profile** 选择（`apps/e2e/scripts/stack-profiles.ts`， Phase A）：
@@ -206,19 +206,12 @@
     // 不改变任何 task 产物 → 只需可见、不进哈希。
     "METRICS_ENABLED",
     "METRICS_TOKEN",
-    // R3-B2：清理任务保留窗口与 dry-run。集成 spec 按用例改写 / 恢复；
-    // 只影响清理任务运行期行为，不改变任何 task 产物 → 只需可见、不进哈希。
-    "AUTH_RT_RETENTION_DAYS",
-    "AUTH_LOG_RETENTION_DAYS",
-    "AUTH_CLEANUP_DRY_RUN",
-    // R3-B1：跨实例事件总线开关 / 通道 / 发布超时 / 实例标识 / reconcile 周期。
-    // 集成 spec 用独立 APP_CACHE_PREFIX 隔离通道；只影响运行期行为，不改变 task 产物。
+    // R3-B1：跨实例事件总线应急开关（AUTH_EVENT_BUS_ENABLED）与运行期实例标识来源
+    // HOSTNAME（集成 spec 用不同 HOSTNAME 区分实例）；只影响运行期行为，不改变 task 产物。
     "AUTH_EVENT_BUS_ENABLED",
-    "AUTH_EVENT_BUS_CHANNEL",
-    "AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MS",
-    "AUTH_SOCKET_RECONCILE_INTERVAL_MS",
-    "INSTANCE_ID",
-    "APP_INSTANCE_ROLE",
+    "HOSTNAME",
+    // R3-B3：CAP token 存储模式（file 默认 / redis 多副本共享）；运行期行为，不进产物哈希。
+    "AUTH_CAP_TOKEN_STORE",
     "VERCEL_TOKEN",
     "TURBO_TOKEN",
     "TURBO_TEAM",
@@ -229,6 +222,8 @@
     "WECHAT_MINIAPP_API_BASE_URL",
     "WECHAT_MINIAPP_TIMEOUT_MS",
     "WECHAT_MINIAPP_SMOKE",
+    // miniapp 真链路 DevTools e2e 开关（需本地后端 :3300 + 已用本地基址构建的 dist）。
+    "MINIAPP_REAL_AUTH_E2E",
     // K4/K6：路由准入模式（observe / entry / all / default-deny）。Q1 QR api-spec 按 spec
     // 注入 all 验证 @RequireRealm / @RequireClientType 的真实执行；测试结束恢复。
     "AUTH_ADMISSION_MODE",
@@ -237,7 +232,11 @@
     "AUTH_MANIFEST_OUT",
     // 桌面一键登录的摘要签名私钥（base64url PKCS#8）。测试按 spec 注入临时 Ed25519 密钥 /
     // 置空验证 50301；只决定这一轮 app 能签哪些摘要，不改变 task 产物 → 只需可见、不进哈希。
-    "DESKTOP_SUMMARY_PRIVATE_KEY"
+    "DESKTOP_SUMMARY_PRIVATE_KEY",
+    // 高价值响应签名运行期开关：`RESPONSE_SIGN_ENABLED`（默认开，0/false 回滚）与
+    // `RESPONSE_SIGN_EXTRA_PATHS`（服务端追加白名单前缀）。只影响这一轮签发行为，不进产物哈希。
+    "RESPONSE_SIGN_ENABLED",
+    "RESPONSE_SIGN_EXTRA_PATHS"
   ],
   "tasks": {
     // 根级文件的 lint。**没有对应的 workspace 包**（`//#` = 根任务），所以它是一个独立任务，

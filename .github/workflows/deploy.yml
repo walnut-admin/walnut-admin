@@ -19,6 +19,15 @@ on:
         required: false
         type: string
         default: prod
+      # 注意（仅应急回滚）：正常发版（release.yml workflow_call）不传 → 默认 false。
+      # 只有直接手动触发 deploy.yml 且显式置 true，且解密后的生产 env 同时满足
+      # AUTH_ALLOW_OBSERVE_IN_PROD=1/true 与 AUTH_ADMISSION_MODE=observe|entry 时才放行；
+      # 临时回滚窗口到期必须改回 all/default-deny 并撤掉豁免。
+      allow_auth_observe_exemption:
+        description: '仅应急回滚：手动确认允许 observe/entry + AUTH_ALLOW_OBSERVE_IN_PROD=1 的临时窗口；正常发版保持 false'
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       image_tag:
@@ -31,6 +40,14 @@ on:
         type: choice
         options:
           - prod
+      # 注意（仅应急回滚，临时窗口）：置 true 时必须同时把生产 env 的 AUTH_ALLOW_OBSERVE_IN_PROD
+      # 设为 1/true 且 AUTH_ADMISSION_MODE 为 observe/entry，否则 preflight 失败。
+      # 正常部署必须保持 false；自动 release/tag 触发永远不会启用本豁免。
+      allow_auth_observe_exemption:
+        description: '仅应急回滚：允许 observe/entry + AUTH_ALLOW_OBSERVE_IN_PROD=1 的临时窗口（到期必须撤掉；正常部署勿勾）'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-${{ inputs.environment }}
@@ -47,16 +64,18 @@ jobs:
   deploy:
     name: Deploy ${{ inputs.image_tag }} → ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 20m → 25m：Seed 步骤在 db:seed:pg 之外新增数据平面 demo-to-prod dry-run + apply 两阶段
+    # 与 report/backup 回拷（命令级 command_timeout 见该步骤），给整条部署链留出余量。
+    timeout-minutes: 25
     env:
       TAG: ${{ inputs.image_tag }}
       DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -85,8 +104,103 @@ jobs:
 
       # 生成服务器 env 文件：连接参数改 compose 服务名 + 从解密产物提取数据层凭据拼装 .env
       - name: Generate server env files
+        env:
+          ALLOW_AUTH_OBSERVE_EXEMPTION: ${{ inputs.allow_auth_observe_exemption }}
+          DEPLOY_EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
+          # ---- 生产准入 preflight（解密后、任何上传前；与后端启动闸同源）----
+          # 对齐 apps/server/libs/config/src/utils/auth-enforce.ts：
+          #   · 正常路径：AUTH_ADMISSION_MODE 只能是 all / default-deny，且 AUTH_ADMISSION_COVERAGE_MANIFEST 非空；
+          #   · AUTH_ALLOW_OBSERVE_IN_PROD 只接受未设置 / 0 / false；1/true 是旧临时豁免，正常发版禁止，
+          #     脏值后端 readAuthBooleanFlag 也会拒绝启动；
+          #   · 受控回滚豁免：仅 **直接手动触发 deploy.yml（workflow_dispatch）且显式勾选**
+          #     allow_auth_observe_exemption=true 时启用；此时 env 必须同时满足
+          #     AUTH_ALLOW_OBSERVE_IN_PROD=1/true 且 AUTH_ADMISSION_MODE=observe|entry，缺一即失败。
+          #     自动 release/tag（workflow_call）不传该输入（默认 false），永远走正常路径。
+          # 只读 env 文件，输出仅模式枚举 / 存在性 / 布尔状态；不打印任何密钥、密文或其它 env 值。
+          PROD_ENV=apps/server/env-local/.env.production
+          read_prod_env() {
+            # 取值口径：去 CR → 先去首尾空白 → 去成对首尾引号 → 再去首尾空白（兼容 ` "all" ` 这类写法）
+            grep -m1 "^$1=" "$PROD_ENV" | cut -d= -f2- | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//" -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+          }
+          admission_mode="$(read_prod_env AUTH_ADMISSION_MODE || true)"
+          admission_mode="$(printf '%s' "$admission_mode" | tr '[:upper:]' '[:lower:]')"
+          coverage_manifest="$(read_prod_env AUTH_ADMISSION_COVERAGE_MANIFEST || true)"
+          observe_flag="$(read_prod_env AUTH_ALLOW_OBSERVE_IN_PROD || true)"
+          observe_flag="$(printf '%s' "$observe_flag" | tr '[:upper:]' '[:lower:]')"
+          allow_observe="$(printf '%s' "${ALLOW_AUTH_OBSERVE_EXEMPTION:-false}" | tr '[:upper:]' '[:lower:]')"
+          case "$observe_flag" in
+            ''|0|false) observe_enabled=0 ;;
+            1|true) observe_enabled=1 ;;
+            *)
+              echo "::error::生产 env preflight 失败：AUTH_ALLOW_OBSERVE_IN_PROD 取值非法（只接受未设置、0/1/true/false；后端启动闸同样拒绝脏值）"
+              exit 1
+              ;;
+          esac
+          case "$allow_observe" in
+            ''|false) allow_observe=0 ;;
+            true) allow_observe=1 ;;
+            *)
+              echo "::error::生产 env preflight 失败：allow_auth_observe_exemption 只接受 true/false（当前值非法）"
+              exit 1
+              ;;
+          esac
+          if [ "$allow_observe" = "1" ] && [ "${DEPLOY_EVENT_NAME:-}" != "workflow_dispatch" ]; then
+            echo "::error::生产 env preflight 失败：回滚豁免只允许直接手动触发 deploy.yml（workflow_dispatch）；自动 release/tag 触发或其他调用方不得启用"
+            exit 1
+          fi
+          if [ "$allow_observe" = "1" ]; then
+            # 受控回滚豁免：手动输入只是“允许”，env 三项必须同时匹配；只给 input 不够，
+            # 也不允许拿豁免输入跑 all/default-deny 正常路径。
+            if [ "$observe_enabled" != "1" ]; then
+              echo "::error::生产 env preflight 失败：已勾选 allow_auth_observe_exemption=true，但 AUTH_ALLOW_OBSERVE_IN_PROD 未启用（1/true）；回滚豁免要求 env 与手动输入同时明确启用"
+              exit 1
+            fi
+            case "$admission_mode" in
+              observe|entry)
+                echo "::warning::生产 env preflight：临时回滚豁免生效 —— AUTH_ADMISSION_MODE=${admission_mode} + AUTH_ALLOW_OBSERVE_IN_PROD 已启用；这是临时回滚窗口，到期必须撤掉（恢复 all/default-deny 并移除 AUTH_ALLOW_OBSERVE_IN_PROD，重新加密 env 后正常发版）"
+                echo "AUTH_OBSERVE_EXEMPTION_ACTIVE=true" >> "$GITHUB_ENV"
+                ;;
+              all|default-deny)
+                echo "::error::生产 env preflight 失败：AUTH_ADMISSION_MODE=${admission_mode} 已是收紧模式，却勾选了 allow_auth_observe_exemption=true；豁免输入只用于 observe/entry 临时回滚，请取消勾选并确保 AUTH_ALLOW_OBSERVE_IN_PROD 未启用"
+                exit 1
+                ;;
+              *)
+                echo "::error::生产 env preflight 失败：回滚豁免路径要求 AUTH_ADMISSION_MODE 为 observe 或 entry（当前未设置或非法）；只给 input 不够，env 三项必须同时匹配"
+                exit 1
+                ;;
+            esac
+          else
+            # 正常路径（自动 release/tag 与默认手动部署）：严格 fail-closed。
+            if [ "$observe_enabled" = "1" ]; then
+              echo "::error::生产 env preflight 失败：AUTH_ALLOW_OBSERVE_IN_PROD 已启用，但未勾选 allow_auth_observe_exemption（默认 false）。自动 release/tag 触发不允许豁免；如确为应急回滚，请直接手动触发 deploy.yml 并勾选 allow_auth_observe_exemption=true（同时确保 env 的 AUTH_ALLOW_OBSERVE_IN_PROD=1/true 且 AUTH_ADMISSION_MODE=observe|entry），到期必须撤掉"
+              exit 1
+            fi
+            case "$admission_mode" in
+              all|default-deny)
+                if [ -z "$coverage_manifest" ]; then
+                  echo "::error::生产 env preflight 失败：AUTH_ADMISSION_MODE=${admission_mode} 时必须设置 AUTH_ADMISSION_COVERAGE_MANIFEST（当前为空/缺失）；应指向镜像内 /app/auth-admission-coverage.json"
+                  exit 1
+                fi
+                echo "AUTH_OBSERVE_EXEMPTION_ACTIVE=false" >> "$GITHUB_ENV"
+                ;;
+              observe|entry)
+                echo "::error::生产 env preflight 失败：AUTH_ADMISSION_MODE=${admission_mode} 在生产被禁止（自动/正常发版只允许 all 或 default-deny；observe/entry 需走受控手动回滚豁免）"
+                exit 1
+                ;;
+              *)
+                echo "::error::生产 env preflight 失败：AUTH_ADMISSION_MODE 必须是 all 或 default-deny（当前未设置或不在允许集合）"
+                exit 1
+                ;;
+            esac
+          fi
+          if [ "$allow_observe" = "1" ]; then
+            echo "生产 env preflight 通过：AUTH_ADMISSION_MODE=${admission_mode}；AUTH_ADMISSION_COVERAGE_MANIFEST=$([ -n "$coverage_manifest" ] && echo 非空 || echo 未设置（回滚豁免模式不要求）)；AUTH_ALLOW_OBSERVE_IN_PROD=已启用；手动回滚豁免=生效（临时窗口，到期必须撤掉）"
+          else
+            echo "生产 env preflight 通过：AUTH_ADMISSION_MODE=${admission_mode}；AUTH_ADMISSION_COVERAGE_MANIFEST=非空；AUTH_ALLOW_OBSERVE_IN_PROD=未启用"
+          fi
+
           sed -i \
             -e 's|^APP_REDIS_HOST=.*|APP_REDIS_HOST=prod-single-redis|' \
             -e 's|^DATABASE_PG_HOST=.*|DATABASE_PG_HOST=postgres|' \
@@ -604,13 +718,22 @@ jobs:
           source: seed-asset/
           target: /home/ubuntu/walnut-admin/deploy/
 
+      # 时间预算：db:seed:pg（dry-run + apply）+ 数据平面 demo-to-prod（dry-run + apply）+ report/backup
+      # 回拷都在这一步。原 command_timeout=10m 对两阶段偏紧，上调到 15m（job timeout-minutes 20→25）。
+      # 当前 Demo bundle 556 行两阶段为秒级；若未来数据集大幅增长需同步评估上调。
+      #
+      # 数据平面顺序（用户主需求：每次发版把 Demo 数据同步到 Prod）：
+      #   migration:run（Deploy on server）→ db:seed:pg（本步）→ data-plane demo-to-prod 先 dry-run 再 --apply
+      #   → 回拷 report/backup 到宿主 deploy/db-data-plane-runs/<时间戳> → 健康检查（后续步骤）。
+      # 失败即阻断（set -e）；dry-run 失败不执行 --apply；apply 失败由 CLI 单事务回滚，现场（report/audit/backup）
+      # 保留在服务器本地，便于排查。backup.json 含 Prod 行级敏感值：只留本地，绝不上传 artifact / GitHub / git。
       - name: Seed reference data on server
         uses: appleboy/ssh-action@v0.1.10
         with:
           host: ${{ secrets.PROD_SERVER_HOST }}
           username: ${{ secrets.PROD_SERVER_USERNAME }}
           password: ${{ secrets.PROD_SERVER_PASSWORD }}
-          command_timeout: 10m
+          command_timeout: 15m
           script: |
             set -e
             cd /home/ubuntu/walnut-admin/deploy
@@ -624,6 +747,9 @@ jobs:
             # pg / opaque，放 /tmp 这类 /app 之外的地方会 ERR_MODULE_NOT_FOUND
             BID=$(docker compose ps -q backend)
             test -n "$BID" || { echo "ERROR: 找不到 backend 容器"; exit 1; }
+            # 先清掉上次失败可能残留的目录：docker cp 到已存在的目录会多套一层，导致
+            # --seed-dir / --source-dir 找不到顶层文件。真正证据在 db-data-plane-runs 与日志里。
+            docker compose exec -T backend rm -rf /app/seed-ref /app/seed-tooling
             docker cp seed-staging/seed "$BID":/app/seed-ref
             docker cp seed-tooling/. "$BID":/app/seed-tooling/
 
@@ -654,8 +780,114 @@ jobs:
               esac
             done
 
+            # ---- 数据平面 demo-to-prod（Demo 模板 → Prod；在 db:seed:pg 之后、健康等待之前）----
+            #
+            # 资产里有 demo/ 才执行（兼容旧资产 / 无 demo 目录）；demo bundle 由 release.yml 的
+            # Pack seed asset 从 apps/server/db/demo/ 打入 staging/demo；没有 demo/ 时旧流程保持不变。
+            # CLI 实际语义（以 tooling/scripts/src/db/data-planes/args.ts / run.ts 为准）：
+            #   · 默认即 dry-run（**没有** --dry-run 参数，传了会被当未知参数）；只有 --apply 才写；
+            #   · --out-dir 就是本次 run 的目录，不会再追加 runId 子目录 ⇒ dry-run 与 apply 必须分开目录，
+            #     否则 apply 会覆盖 dry-run 的 report/plan/audit。两阶段都落在 /app/logs/db-data-plane/<时间戳>/ 下
+            #     （backend 的 /app/logs 是宿主机 ./logs 的 bind mount）。
+            #   · schema 来源：bundle 自带 schema.json 时显式 --schema-file；缺表且没有 schema 来源时
+            #     CLI 会在 dry-run 阶段 fail-closed 并阻断部署（新表必须带 schema.json 或先 migration:run 建表）。
+            #   · 新表：bundle manifest 声明且名称未命中敏感 denylist 的新表默认允许；--allow-new-tables 只影响
+            #     “目标库已存在但 catalog 未登记”的分支（当前 bundle 路径下不改变允许面），一并显式带上。
+            #     凭据/密钥/环境私有表仍由 catalog + denylist 硬拒绝，--allow-new-tables 打不开。
+            if [ -d seed-staging/demo ]; then
+              echo "--- phase: data-plane demo-to-prod（Demo 模板 → Prod）"
+              # 先清掉可能残留的 /app/demo-ref（上次失败现场）：docker cp 到已存在的目录会多套一层，
+              # 导致 --source-dir /app/demo-ref 找不到 manifest。失败现场仍保留在日志与 db-data-plane-runs。
+              docker compose exec -T backend rm -rf /app/demo-ref
+              docker cp seed-staging/demo "$BID":/app/demo-ref
+
+              PLANE_TS=$(date -u +%Y%m%dT%H%M%SZ)
+              PLANE_STAGE=/app/logs/db-data-plane/$PLANE_TS
+              PLANE_DRY=$PLANE_STAGE/dry-run
+              PLANE_APPLY=$PLANE_STAGE/apply
+              PLANE_HAS_SCHEMA=0
+              if docker compose exec -T backend test -f /app/demo-ref/schema.json; then
+                PLANE_HAS_SCHEMA=1
+                echo "  schema 来源：/app/demo-ref/schema.json（显式 --schema-file）"
+              else
+                echo "  schema 来源：demo bundle 未带 schema.json（仅目标库已有结构可写；bundle 含缺表时 CLI fail-closed）"
+              fi
+
+              plane_dry_rc=0
+              plane_apply_rc=0
+
+              # dry-run：只读事务，不写库；输出逐表 plan（表 / 源行数 / insert / update / unchanged / skip / mode）
+              echo "--- phase: data-plane demo-to-prod dry-run（只读，不写入）"
+              if [ "$PLANE_HAS_SCHEMA" = "1" ]; then
+                set -- --direction demo-to-prod --source-dir /app/demo-ref \
+                  --target-env-file /app/env-local/.env.production \
+                  --out-dir "$PLANE_DRY" --allow-new-tables \
+                  --schema-file /app/demo-ref/schema.json
+              else
+                set -- --direction demo-to-prod --source-dir /app/demo-ref \
+                  --target-env-file /app/env-local/.env.production \
+                  --out-dir "$PLANE_DRY" --allow-new-tables
+              fi
+              set +e
+              docker compose exec -T backend node /app/seed-tooling/bin/db-data-plane.ts "$@"
+              plane_dry_rc=$?
+              set -e
+
+              if [ "$plane_dry_rc" -ne 0 ]; then
+                echo "ERROR: data-plane demo-to-prod dry-run 失败（exit ${plane_dry_rc}）—— 不执行 --apply；report/audit 见 ${PLANE_DRY}"
+              else
+                # --apply：单事务写入（可加性 DDL + 数据 + 写后校验一起提交/回滚）；写前 backup.json 落 outDir。
+                echo "--- phase: data-plane demo-to-prod --apply（会写入；单事务）"
+                set -- --direction demo-to-prod --source-dir /app/demo-ref \
+                  --target-env-file /app/env-local/.env.production \
+                  --out-dir "$PLANE_APPLY" --allow-new-tables --apply
+                if [ "$PLANE_HAS_SCHEMA" = "1" ]; then
+                  set -- "$@" --schema-file /app/demo-ref/schema.json
+                fi
+                set +e
+                docker compose exec -T backend node /app/seed-tooling/bin/db-data-plane.ts "$@"
+                plane_apply_rc=$?
+                set -e
+                if [ "$plane_apply_rc" -ne 0 ]; then
+                  echo "ERROR: data-plane demo-to-prod --apply 失败（exit ${plane_apply_rc}）—— CLI 已整笔回滚（schema+数据）；report/audit/backup（若已落盘）见 ${PLANE_APPLY}"
+                fi
+              fi
+
+              # 无论成功失败都把本次 run 目录取回宿主 db-data-plane-runs/<时间戳>（含 report.json / plan.json /
+              # audit.jsonl；apply 的 backup.json 含 Prod 行级敏感值）。失败时保留现场；docker cp 失败也判失败。
+              mkdir -p db-data-plane-runs
+              if docker cp "$BID":"$PLANE_STAGE" "db-data-plane-runs/$PLANE_TS"; then
+                echo "data-plane run 证据已回拷宿主：$(pwd)/db-data-plane-runs/$PLANE_TS（backup 含敏感行值：仅服务器本地保留，勿上传 artifact / GitHub / git）"
+              else
+                echo "ERROR: docker cp 回拷 data-plane run 证据失败（现场仍在容器/宿主机 ./logs/db-data-plane/$PLANE_TS）"
+                plane_dry_rc=1
+              fi
+              # 只保留最近 5 份 run（含本次）：backup 含敏感行值，避免长期堆积；手工清理见 deploy/README.md。
+              for old in $(ls -1dt db-data-plane-runs/*/ 2>/dev/null | tail -n +6); do
+                rm -rf "$old"
+              done
+
+              if [ "$plane_dry_rc" -ne 0 ] || [ "$plane_apply_rc" -ne 0 ]; then
+                echo "ERROR: data-plane demo-to-prod 未成功（dry-run exit=${plane_dry_rc}，apply exit=${plane_apply_rc}）—— 阻断部署；现场保留："
+                echo "       宿主：$(pwd)/db-data-plane-runs/$PLANE_TS（若回拷成功）与 $(pwd)/logs/db-data-plane/$PLANE_TS"
+                echo "       排查：report.json / plan.json / audit.jsonl；backup.json 含敏感行值，仅限本地人工排查，禁止外传"
+                exit 1
+              fi
+
+              # 成功后的可复核断言：apply 报告已写且 ok=true（CLI exit 0 已保证；这里留显式证据）。
+              docker compose exec -T backend test -s "$PLANE_APPLY/report.json"
+              docker compose exec -T backend grep -q '"ok": true' "$PLANE_APPLY/report.json"
+              # 逐表摘要就是上面 dry-run 与 --apply 两段 CLI 打印的 plan 表（每表 sourceRows/inserts/updates/
+              # unchanged/skipped/mode）；完整明细在 report.json（tables[]）。
+              echo "data-plane demo-to-prod 完成：逐表摘要见上方 plan 表；report：db-data-plane-runs/$PLANE_TS/apply/report.json；备份（敏感，仅本地）：db-data-plane-runs/$PLANE_TS/apply/backup.json"
+              # 成功后才清理容器侧临时目录（失败时保留现场）；/app/logs 是宿主机 bind mount，成功清理避免重复占盘。
+              docker compose exec -T backend rm -rf /app/demo-ref "$PLANE_STAGE"
+            else
+              echo "--- phase: data-plane demo-to-prod：跳过（seed 资产不含 demo/；兼容旧资产）"
+            fi
+
             echo "--- phase: 清理"
-            docker compose exec -T backend rm -rf /app/seed-ref /app/seed-tooling
+            docker compose exec -T backend rm -rf /app/seed-ref /app/seed-tooling /app/demo-ref
             rm -rf seed-staging seed-tooling seed-asset
             echo "参考数据注入完成：参考表已对齐仓内 seed 形态"
 
@@ -816,10 +1048,17 @@ jobs:
           {
             echo "## 部署结果"
             echo ""
+            if [ "${AUTH_OBSERVE_EXEMPTION_ACTIVE:-false}" = "true" ]; then
+              echo "> [!WARNING]"
+              echo "> 本次部署使用了**临时回滚豁免**（AUTH_ADMISSION_MODE=observe/entry + AUTH_ALLOW_OBSERVE_IN_PROD 已启用）。"
+              echo "> 这是临时回滚窗口，到期必须撤掉：恢复 all/default-deny 并移除 AUTH_ALLOW_OBSERVE_IN_PROD，重新加密 env 后正常发版。"
+              echo ""
+            fi
             echo "| 项 | 值 |"
             echo "| --- | --- |"
             echo "| 环境 | ${INPUT_ENV} |"
             echo "| IMG_TAG | \`${TAG}\` |"
+            echo "| 准入回滚豁免 | ${AUTH_OBSERVE_EXEMPTION_ACTIVE:-未知（preflight 未执行/未通过）}（true = 临时回滚窗口，到期必须撤掉） |"
             echo "| 部署步骤 | 见 Deploy on server |"
             echo "| 部署后验证 | 见 Post-deploy verification（失败即整个 job 失败） |"
             echo "| 结果 | ${{ job.status }} |"

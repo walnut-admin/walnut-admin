@@ -7,7 +7,11 @@ import {
   ClientPolicyOnNewLogin,
   ClientPolicyReplaceScope,
   isBrowserClientType,
+  isChannelAllowedForRealm,
+  isChannelAllowedOnCarrier,
+  isValidAllowedLoginChannels,
   Realm,
+  REALM_POLICY,
 } from '@walnut/contract'
 
 /**
@@ -79,11 +83,18 @@ export function validateClientPolicyCandidate(
     })
   }
 
-  // 在线端不允许降级为无设备 / 无签名（停用端可豁免：status=false 时无流量）
-  if (candidate.status && (!candidate.requireDevice || !candidate.requireSign)) {
+  // 在线端不允许降级为无设备 / 无签名（停用端可豁免：status=false 时无流量）。
+  // 分别点名各自字段：requireSign=false 不能只报 requireDevice。
+  if (candidate.status && !candidate.requireDevice) {
     issues.push({
       field: 'requireDevice',
-      message: 'status=true 的端必须 requireDevice=true 且 requireSign=true（停用端可豁免）',
+      message: 'status=true 的端必须 requireDevice=true（停用端可豁免）',
+    })
+  }
+  if (candidate.status && !candidate.requireSign) {
+    issues.push({
+      field: 'requireSign',
+      message: 'status=true 的端必须 requireSign=true（停用端可豁免）',
     })
   }
 
@@ -98,6 +109,38 @@ export function validateClientPolicyCandidate(
     issues.push({
       field: 'requireMfa',
       message: 'admin realm 的原生载体在 status=true 时必须 requireMfa=true（停用端可豁免）',
+    })
+  }
+
+  // allowed_login_channels：合法通道枚举数组且无重复；白名单元素必须是该
+  // (realm, clientType) 静态允许的通道（策略行只能收窄，不能声明不存在的组合）
+  if (!isValidAllowedLoginChannels(candidate.allowedLoginChannels)) {
+    issues.push({
+      field: 'allowedLoginChannels',
+      message: 'allowedLoginChannels 必须是去重的 LoginChannel 枚举数组',
+    })
+  } else if (
+    candidate.allowedLoginChannels.some(
+      (channel) =>
+        !isChannelAllowedForRealm(candidate.realm, channel) ||
+        !isChannelAllowedOnCarrier(candidate.clientType, channel),
+    )
+  ) {
+    issues.push({
+      field: 'allowedLoginChannels',
+      message: 'allowedLoginChannels 只能包含该 realm / clientType 静态允许的登录通道',
+    })
+  }
+
+  // admin 域默认要求 MFA setup（REALM_POLICY 下限）；启用端不允许降为 false
+  if (
+    candidate.status &&
+    REALM_POLICY[candidate.realm]?.mfaSetupRequired === true &&
+    !candidate.requireMfaSetup
+  ) {
+    issues.push({
+      field: 'requireMfaSetup',
+      message: 'admin realm 在 status=true 时必须 requireMfaSetup=true（停用端可豁免）',
     })
   }
 

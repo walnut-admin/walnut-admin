@@ -54,7 +54,7 @@ const ALLOWED_USES: readonly IAllowedUse[] = [
  */
 const DECISION_FILES = [
   'libs/auth/src/modules/otp/otp.service.ts',
-  'libs/auth/src/modules/app-password/app-password.service.ts',
+  'libs/auth/src/modules/opaque/user/opaque.login.service.ts',
   'libs/auth/src/modules/wechat/wechat-auth.service.ts',
   'libs/auth/src/modules/shared/shared.service.ts',
   'libs/auth/src/modules/refresh/shared/refresh.shared.service.ts',

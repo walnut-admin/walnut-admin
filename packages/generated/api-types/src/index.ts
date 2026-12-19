@@ -250,6 +250,10 @@ export type AuthMfaTotpGenerate = components['schemas']['SysUserMfaGenerateTotpR
 /** totp 绑定响应（backupCodes）。 */
 export type AuthMfaTotpBind = components['schemas']['SysUserMfaBindTotpResponseDTO']
 
+/** totp 备用码重新生成响应（新 backupCodes 仅展示一次，旧码立即失效）。 */
+export type AuthMfaTotpBackupCodes =
+  components['schemas']['SysUserMfaRegenerateBackupCodesResponseDTO']
+
 /**
  * `GET /system/user/identity/status/{purpose}` 响应（password/phoneNumber/emailAddress 三段状态）。
  * 注意 server 字段名是 `lastChanged`（旧手写镜像曾写 `lastChangedAt`，属镜像漂移，已纠正）。
@@ -268,6 +272,12 @@ export type AuthSecretKeys = components['schemas']['AuthSecretKeysResponseDTO']
 /** `POST /security/sign/aes-key` 响应（`aesKey` 是 RSA 信封字符串 + hkdfInfo）。 */
 export type SecuritySignAesKey = components['schemas']['SecuritySignSessionKeyResponseDTO']
 
+/**
+ * `POST /security/sign/challenge` 响应（R2 PoP 挑战：`challenge` 是提交公钥的 RSA-OAEP 密文，
+ * `force` 换钥时另有 `previousChallenge` 旧公钥密文；一次性、短 TTL）。
+ */
+export type SecuritySignChallenge = components['schemas']['SecuritySignChallengeResponseDTO']
+
 // ---------------------------------------------------------------- auth / mfa webauthn
 
 /**
@@ -277,6 +287,15 @@ export type SecuritySignAesKey = components['schemas']['SecuritySignSessionKeyRe
  */
 export type AuthMfaWebauthnRegisterOptions =
   components['schemas']['SysUserMfaWebauthnRegisterResponseDTO']
+
+/**
+ * `GET /system/user/mfa/webauthn/list` 响应（当前用户 WebAuthn 凭证管理元数据，
+ * 不含公钥密文）。对应 server DTO `SysUserMfaWebauthnListDTO`。
+ */
+export type AuthMfaWebauthnList = components['schemas']['SysUserMfaWebauthnListDTO']
+
+/** `GET /system/user/mfa/webauthn/list` 行形态。 */
+export type AuthMfaWebauthnCredential = components['schemas']['SysUserMfaWebauthnCredentialDTO']
 
 /**
  * `POST /system/user/mfa/webauthn/authenticate/options` 响应。`options` 的生成形态按
@@ -297,6 +316,9 @@ export type AuthOtpVerifyRequest = components['schemas']['OtpVerifyDTO']
 export type AuthMfaTotpBindRequest = components['schemas']['SysUserMfaBindTotpDTO']
 
 export type AuthMfaTotpVerifyRequest = components['schemas']['SysUserMfaDeviceVerifyTotpDTO']
+
+export type AuthMfaTotpRegenerateBackupCodesRequest =
+  components['schemas']['SysUserMfaRegenerateBackupCodesDTO']
 
 export type AuthMfaWebauthnRegisterOptionsRequest =
   components['schemas']['SysUserMfaWebauthnRegisterOptionsDTO']

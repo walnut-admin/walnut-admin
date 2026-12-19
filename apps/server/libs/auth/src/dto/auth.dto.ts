@@ -63,10 +63,12 @@ export class AuthTokenRotationDTO {
 }
 
 /**
- * 登录成功的**响应** DTO（OPAQUE / OTP / Google）。
+ * 登录成功的**响应** DTO（OPAQUE / OTP / Google 等全部登录方式）。
  *
- * `sessionKey` 是会话签名派生根密钥，Redis 只存哈希、原文只在登录成功时回传一次，
- * 因此登录响应必带；轮换响应（`AuthTokenRotationDTO`）必不带。
+ * `sessionKey` 是会话签名派生根密钥（Redis 只存哈希、原文只在登录回传一次）；轮换响应
+ * （`AuthTokenRotationDTO`）不含 `sessionKey`。
+ * 客户端加密根 `exportKey` **不由服务端签发 / 不进入任何 HTTP 响应或 SSE**：OPAQUE 用客户端
+ * `finishOpaqueLogin().exportKey`，其他登录方式由客户端登录成功后本地 CSPRNG 生成（均 64B）。
  */
 export class AuthSuccessDTO extends AuthTokenRotationDTO {
   constructor(partial: Partial<AuthSuccessDTO>) {

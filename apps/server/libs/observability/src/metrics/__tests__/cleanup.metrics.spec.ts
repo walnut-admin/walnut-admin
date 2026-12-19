@@ -43,11 +43,11 @@ describe('collectAuthCleanupMetrics', () => {
     expect(values.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
           value: 4,
         }),
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_AUTH_LOGS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_AUTH_LOGS },
           value: 0,
         }),
       ]),
@@ -77,12 +77,12 @@ describe('collectAuthCleanupMetrics', () => {
     expect(values.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
           value: 9,
         }),
         // 读失败的 job 保持预置 0，而不是上一次的值或缺失 series
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_AUTH_LOGS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_AUTH_LOGS },
           value: 0,
         }),
       ]),

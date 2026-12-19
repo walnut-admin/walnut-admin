@@ -27,7 +27,7 @@ export const OSV_LOCKFILE = 'pnpm-lock.yaml'
  * 本地安装指引与 CI workflow 必须同值：两处漂移时 CI 会先暴露（新版本可能改配置 schema /
  * 退出码），但那已经是合并之后；改版本时把本常量、workflow 的 `@vX.Y.Z` 与文档一起改。
  */
-export const OSV_SCANNER_VERSION = 'v2.7.1'
+export const OSV_SCANNER_VERSION = 'v2.8.0'
 
 /** 纯函数：扫描 argv（`--config` 显式指定投影，不依赖 osv 的目录发现规则） */
 export function osvScanArgs(lockfile = OSV_LOCKFILE, config = OSV_CONFIG_FILE): string[] {

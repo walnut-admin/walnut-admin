@@ -1,5 +1,36 @@
 # @walnut/scripts
 
+## 0.3.0
+
+### 新功能
+
+- [`0c40a88`](https://github.com/walnut-admin/walnut-admin/commit/0c40a880e806e74c5ca38009b40edecbab13a821) **tooling** enforce adminSignup defaults in seed checks
+- [`3b02fd7`](https://github.com/walnut-admin/walnut-admin/commit/3b02fd7342d48b0e7de8e0d73842fa113949772d) **tooling** emit strict opaque-v1 credential metadata
+- [`c644225`](https://github.com/walnut-admin/walnut-admin/commit/c644225175b4aff3e14e2423c69054d142dc12c0) **tooling** enforce policy key seed boundaries
+- [`fea45ad`](https://github.com/walnut-admin/walnut-admin/commit/fea45ad7377d6af3f7dddca3b5fa5503d029ff58) **deploy** harden monitoring alerts, worker heartbeat, and nginx SSE routing
+- [`fccd148`](https://github.com/walnut-admin/walnut-admin/commit/fccd148507be5276680f913802c4002c9f756041) **tooling** add Demo-Prod data plane and deterministic demo dataset
+- [`491b553`](https://github.com/walnut-admin/walnut-admin/commit/491b55340d40650b37e11f53a84010df31a281ce) **request** add shared business request layer and wire admin http pipeline
+- [`1f7a6f3`](https://github.com/walnut-admin/walnut-admin/commit/1f7a6f3ac78f313d2b006f135051281a58e89190) **crypto-sdk** add stateless crypto SDK and wire admin crypto
+- [`fc76ad6`](https://github.com/walnut-admin/walnut-admin/commit/fc76ad62877b67019f11cadd0cb706904fef5bf3) **auth-sdk** add auth session SDK and wire admin session port
+- [`c163105`](https://github.com/walnut-admin/walnut-admin/commit/c163105aa9825a7009ef0e72865afa7ec9278118) **storage-sdk** add encrypted storage SDK and Web vault migration
+- [`ec1c561`](https://github.com/walnut-admin/walnut-admin/commit/ec1c561e6bfa30bc4ea629e845c6c3bfbb67c855) **tooling** unify four SDK tsdown bundles and bundle verification
+
+### 修复
+
+- [`3e45a9f`](https://github.com/walnut-admin/walnut-admin/commit/3e45a9f554d9856820ee0753b39d4b5dc6fefffc) **tooling** harden data-plane privacy redaction
+- [`1b48d4f`](https://github.com/walnut-admin/walnut-admin/commit/1b48d4f07151f7e4d58fd910e53ecab1cfd7573b) **server** drop monitor visitor unique index
+- [`33a6fcd`](https://github.com/walnut-admin/walnut-admin/commit/33a6fcd456923a8b07e91d8ec8f3f031cfa6b7fe) **server** final round7 lint, format and contract approvals
+- [`79bfafa`](https://github.com/walnut-admin/walnut-admin/commit/79bfafa9e2344c115c5c663690399b7395c80486) **admin** drop retired sensitive retry flag and update round7 warning ledger
+
+### 重构
+
+- [`70af2f9`](https://github.com/walnut-admin/walnut-admin/commit/70af2f961f1578bb4c48af920f1b68382c81ae00) **contract** remove dead self-service permission points
+- [`228e097`](https://github.com/walnut-admin/walnut-admin/commit/228e0978555ea3469dc43310e4995e762286644f) **sign-sdk** move signing SDK into platform-any/sdk group container
+
+### 基建（CI / 构建 / 部署）
+
+- [`3e0941e`](https://github.com/walnut-admin/walnut-admin/commit/3e0941e5b9ffa09e708e7a40a445bea4315b5ccc) **tooling** upgrade GitHub Actions to node24 majors and osv-scanner v2.8.0
+
 ## 0.2.8
 
 ### 修复

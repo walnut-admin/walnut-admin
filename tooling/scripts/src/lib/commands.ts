@@ -560,6 +560,13 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-check-seed'],
   },
   {
+    id: 'lint:db-migrations',
+    group: '门禁',
+    label: 'migration 边界：历史冻结、新文件按日期命名、禁止新增数据 migration',
+    why: '数据回填写进 migration 不可 dry-run、不可按表 review、与结构演进耦合；历史已执行文件被改写会让旧环境重复执行。结构走 migration，数据走 Demo 数据平面 / seed。',
+    argv: ['exec', 'walnut-db-data-plane', '--direction', 'check-migrations'],
+  },
+  {
     id: 'lint:turbo-cache',
     group: '门禁',
     label: 'turbo 配置不变量（缓存边界 + tags）',
@@ -812,7 +819,7 @@ export const COMMANDS: readonly Command[] = [
     id: 'knip:packages',
     group: '依赖',
     label: '只扫 packages / tooling 两组（knip --workspace）',
-    why: '大仓整跑很慢；改共享包时缩到这两组。packages 要同时给两级与三级 glob：UI 组子包在 `packages/platform-web/ui/*`，只写 `packages/*/*` 会把 @walnut/ui-* 整块漏出扫描面。',
+    why: '大仓整跑很慢；改共享包时缩到这两组。packages 要同时给两级与三级 glob：UI 组子包在 `packages/platform-web/ui/*`、SDK 组子包在 `packages/platform-any/sdk/*`，只写 `packages/*/*` 会把 @walnut/ui-* 与 @walnut/sign-sdk 整块漏出扫描面。',
     argv: [
       'exec',
       'cross-env',
@@ -912,6 +919,20 @@ export const COMMANDS: readonly Command[] = [
     label: '双库对拍（旧 seed 与旧管线 对 新 seed）',
     why: '逐表逐列比两份数据，是 reshape 是否等价的唯一判据。',
     argv: ['exec', 'walnut-db-verify-seed'],
+  },
+  {
+    id: 'db:data-plane',
+    group: '数据库',
+    label: 'Demo ↔ Prod 数据平面（默认 dry-run；--apply 才写）',
+    why: 'Prod 是对外演示环境：Demo 模板/参考数据与默认初始数据要随发版同步，真实用户/设备/日志要能回灌 Demo；按表/按行单一权威、只增不删、单事务备份可恢复，凭据与密钥永不跨环境。',
+    argv: ['exec', 'walnut-db-data-plane'],
+  },
+  {
+    id: 'db:demo:seed',
+    group: '数据库',
+    label: '生成 / 校验 Demo 模板 bundle（确定性真实感合成数据）',
+    why: '演示环境需要一套漂亮且关系完整的模板数据；确定性生成 + manifest sha256 才能 review、重放并随 Demo 数据平面发布，而不是把真实 PII 或随机 lorem 塞进库里。',
+    argv: ['exec', 'walnut-db-demo-seed'],
   },
   {
     id: 'migration:run',

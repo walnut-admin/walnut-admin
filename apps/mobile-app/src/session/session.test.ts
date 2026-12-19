@@ -1,13 +1,15 @@
+import { Buffer } from 'node:buffer'
+import { isExportKey } from '@walnut/sign-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import { accessTokenFor, makeJwt, TEST_NOW } from '@/http/__tests__/test-utils'
 import {
   applyAuthResponse,
   canUseAdminCapabilities,
+  canUseQrConfirm,
   createSessionStore,
   getCurrentSessionRealm,
   getSessionRealm,
   isAdminRealmSession,
-  isSignCredentialsUsable,
   isStoredSessionForIdentity,
   MobileSessionError,
   SESSION_STORAGE_KEYS,
@@ -38,7 +40,7 @@ describe('createSessionStore：持久化与边界', () => {
     expect(reopened.hasSession()).toBe(true)
   })
 
-  it('clearAuthSession 清 AT/RT/signKey，保留 deviceId / fingerprint', () => {
+  it('clearAuthSession 清 AT/RT/sessionKey，保留 deviceId / fingerprint', () => {
     const store = createSessionStore(createMemoryStorage())
     store.setDeviceId(`d1_${'a'.repeat(32)}`)
     store.setSession({
@@ -47,13 +49,16 @@ describe('createSessionStore：持久化与边界', () => {
       sessionKey: 'sk',
       userName: 'alice',
     })
-    store.setSignCredentials({ signKey: 'k', signKeyId: 'kid', expiresAt: TEST_NOW + 10_000 })
+    store.setDeviceRsaKey('device-rsa-record')
+    store.setExportKey('data-key-1')
 
     const fingerprint = store.getFingerprint()
     store.clearAuthSession()
 
     expect(store.getSession()).toBeNull()
-    expect(store.getSignCredentials()).toBeNull()
+    expect(store.getExportKey()).toBe('')
+    // 设备级 RSA 私钥记录跨登出保留（Round6：登出不清设备密钥）。
+    expect(store.getDeviceRsaKey()).toBe('device-rsa-record')
     expect(store.getDeviceId()).toBe(`d1_${'a'.repeat(32)}`)
     expect(store.getFingerprint()).toBe(fingerprint)
     expect(fingerprint).toMatch(/^[0-9a-f]{32}$/)
@@ -62,12 +67,17 @@ describe('createSessionStore：持久化与边界', () => {
   it('坏 JSON / 缺字段按「没有」处理，不抛', () => {
     const storage = createMemoryStorage({
       [SESSION_STORAGE_KEYS.SESSION]: '{bad json',
-      [SESSION_STORAGE_KEYS.SIGN_CREDENTIALS]: '{"signKey":""}',
+      [SESSION_STORAGE_KEYS.DEVICE_RSA_KEY]: '{bad rsa',
     })
     const store = createSessionStore(storage)
 
     expect(store.getSession()).toBeNull()
-    expect(store.getSignCredentials()).toBeNull()
+    // 安全槽里的原始文本原样返回；解析 / 损坏重建由 device-rsa manager 负责（fail-closed）。
+    expect(store.getDeviceRsaKey()).toBe('{bad rsa')
+    expect(store.setDeviceRsaKey('rebuilt')).toBe(true)
+    expect(store.getDeviceRsaKey()).toBe('rebuilt')
+    store.clearDeviceRsaKey()
+    expect(store.getDeviceRsaKey()).toBeNull()
   })
 
   it('写失败时退化为内存态（当前会话仍可用）', () => {
@@ -96,24 +106,28 @@ describe('createSessionStore：持久化与边界', () => {
     expect(flush).toHaveBeenCalledTimes(1)
   })
 
-  it('signKey 距过期不足 1 分钟视为不可用', () => {
-    expect(
-      isSignCredentialsUsable(
-        { signKey: 'k', signKeyId: 'kid', expiresAt: TEST_NOW + 59_000 },
-        TEST_NOW,
-      ),
-    ).toBe(false)
-    expect(
-      isSignCredentialsUsable(
-        { signKey: 'k', signKeyId: 'kid', expiresAt: TEST_NOW + 61_000 },
-        TEST_NOW,
-      ),
-    ).toBe(true)
+  it('device RSA 记录：写入后可跨 store 重新读取；写失败退化为内存态；clearDeviceRsaKey 才删', () => {
+    const storage = createMemoryStorage()
+    const store = createSessionStore(storage)
+    expect(store.getDeviceRsaKey()).toBeNull()
+    expect(store.setDeviceRsaKey('rsa-record-1')).toBe(true)
+    expect(store.getDeviceRsaKey()).toBe('rsa-record-1')
+    expect(createSessionStore(storage).getDeviceRsaKey()).toBe('rsa-record-1')
+
+    const memoryOnly = createSessionStore({
+      getItem: () => null,
+      setItem: () => false,
+      removeItem: () => undefined,
+    })
+    expect(memoryOnly.setDeviceRsaKey('rsa-memory')).toBe(false)
+    expect(memoryOnly.getDeviceRsaKey()).toBe('rsa-memory')
+    memoryOnly.clearDeviceRsaKey()
+    expect(memoryOnly.getDeviceRsaKey()).toBeNull()
   })
 })
 
 describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
-  it('写入 AT/RT/sessionKey，用户名从 AT payload 解出（admin realm 也接受）', () => {
+  it('写入 AT/RT/sessionKey，用户名从 AT payload 解出（admin realm 也接受）', async () => {
     const store = createSessionStore(createMemoryStorage())
     const accessToken = accessTokenFor({
       clientType: 'mobile-app',
@@ -121,7 +135,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       userName: '管理员',
     })
 
-    const session = applyAuthResponse(
+    const session = await applyAuthResponse(
       store,
       { accessToken, refreshToken: 'rt-1', sessionKey: 'sk-1', clientType: 'mobile-app' },
       MOBILE_APP_IDENTITY,
@@ -138,7 +152,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
     expect(store.getSession()).toEqual(session)
   })
 
-  it('app realm 的 AT 同样接受（realm 由账号决定）', () => {
+  it('app realm 的 AT 同样接受（realm 由账号决定）', async () => {
     const store = createSessionStore(createMemoryStorage())
     const accessToken = accessTokenFor({
       clientType: 'mobile-app',
@@ -146,7 +160,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       userName: '普通用户',
     })
 
-    const session = applyAuthResponse(
+    const session = await applyAuthResponse(
       store,
       { accessToken, refreshToken: 'rt-1', sessionKey: 'sk-1', clientType: 'mobile-app' },
       MOBILE_APP_IDENTITY,
@@ -156,26 +170,26 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
     expect(getSessionRealm(session)).toBe('app')
   })
 
-  it('响应 clientType 不是 mobile-app → 拒绝', () => {
+  it('响应 clientType 不是 mobile-app → 拒绝', async () => {
     const store = createSessionStore(createMemoryStorage())
     const accessToken = accessTokenFor({ clientType: 'mobile-app', realm: 'admin' })
 
-    expect(() =>
+    await expect(
       applyAuthResponse(
         store,
         { accessToken, refreshToken: 'rt', sessionKey: 'sk', clientType: 'admin-mobile' },
         MOBILE_APP_IDENTITY,
         { requireRefreshToken: true },
       ),
-    ).toThrow(MobileSessionError)
+    ).rejects.toBeInstanceOf(MobileSessionError)
     expect(store.getSession()).toBeNull()
   })
 
-  it('令牌 ct 不是 mobile-app → 拒绝（即使响应 clientType 撒谎）', () => {
+  it('令牌 ct 不是 mobile-app → 拒绝（即使响应 clientType 撒谎）', async () => {
     const store = createSessionStore(createMemoryStorage())
     const adminMobileAt = accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' })
 
-    expect(() =>
+    await expect(
       applyAuthResponse(
         store,
         {
@@ -187,33 +201,33 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
         MOBILE_APP_IDENTITY,
         { requireRefreshToken: true },
       ),
-    ).toThrow(/AT for admin-mobile/)
+    ).rejects.toThrow(/AT for admin-mobile/)
   })
 
-  it('requireRefreshToken / requireSessionKey 缺字段 → 拒绝', () => {
+  it('requireRefreshToken / requireSessionKey 缺字段 → 拒绝', async () => {
     const store = createSessionStore(createMemoryStorage())
     const at = accessTokenFor({ clientType: 'mobile-app', realm: 'admin' })
 
-    expect(() =>
+    await expect(
       applyAuthResponse(
         store,
         { accessToken: at, sessionKey: 'sk', clientType: 'mobile-app' },
         MOBILE_APP_IDENTITY,
         { requireRefreshToken: true },
       ),
-    ).toThrow(/refreshToken/)
+    ).rejects.toThrow(/refreshToken/)
 
-    expect(() =>
+    await expect(
       applyAuthResponse(
         store,
         { accessToken: at, refreshToken: 'rt', clientType: 'mobile-app' },
         MOBILE_APP_IDENTITY,
         { requireSessionKey: true },
       ),
-    ).toThrow(/sessionKey/)
+    ).rejects.toThrow(/sessionKey/)
   })
 
-  it('login 模式：不沿用旧 RT / sessionKey，并清掉旧 signKey', () => {
+  it('login 模式：不沿用旧 RT / sessionKey；设备 RSA 私钥保留（登出 / 换登录不清设备密钥）', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
       accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
@@ -221,14 +235,14 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       sessionKey: 'sk-old',
       userName: 'old-user',
     })
-    store.setSignCredentials({ signKey: 'sign-old', signKeyId: 'kid-old', expiresAt: 1 })
+    store.setDeviceRsaKey('device-rsa-old')
 
     const nextAt = accessTokenFor({
       clientType: 'mobile-app',
       realm: 'admin',
       userName: 'new-user',
     })
-    const session = applyAuthResponse(
+    const session = await applyAuthResponse(
       store,
       { accessToken: nextAt, refreshToken: 'rt-new', sessionKey: 'sk-new' },
       MOBILE_APP_IDENTITY,
@@ -242,10 +256,10 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       userName: 'new-user',
     })
     expect(store.getSession()).toEqual(session)
-    expect(store.getSignCredentials()).toBeNull()
+    expect(store.getDeviceRsaKey()).toBe('device-rsa-old')
   })
 
-  it('login 模式：响应缺 sessionKey 时不能沿用旧会话的 sessionKey', () => {
+  it('login 模式：响应缺 sessionKey 时不能沿用旧会话的 sessionKey', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
       accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'admin' }),
@@ -254,7 +268,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       userName: 'old-user',
     })
 
-    expect(() =>
+    await expect(
       applyAuthResponse(
         store,
         {
@@ -264,10 +278,10 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
         MOBILE_APP_IDENTITY,
         { requireSessionKey: true, mode: 'login' },
       ),
-    ).toThrow(/sessionKey/)
+    ).rejects.toThrow(/sessionKey/)
   })
 
-  it('login 模式：响应缺 RT 时不能沿用旧 RT', () => {
+  it('login 模式：响应缺 RT 时不能沿用旧 RT', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
       accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'admin' }),
@@ -276,7 +290,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       userName: 'old-user',
     })
 
-    const session = applyAuthResponse(
+    const session = await applyAuthResponse(
       store,
       {
         accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
@@ -289,7 +303,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
     expect(session.refreshToken).toBe('')
   })
 
-  it('刷新响应无 sessionKey 时沿用旧值（不能被清空）', () => {
+  it('刷新响应无 sessionKey 时沿用旧值（不能被清空）', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
       accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'admin' }),
@@ -299,7 +313,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
     })
 
     const nextAt = accessTokenFor({ clientType: 'mobile-app', realm: 'admin' })
-    const session = applyAuthResponse(
+    const session = await applyAuthResponse(
       store,
       { accessToken: nextAt, refreshToken: 'rt-new', clientType: 'mobile-app' },
       MOBILE_APP_IDENTITY,
@@ -389,10 +403,14 @@ describe('会话 realm 驱动的能力', () => {
     ).toBeNull()
   })
 
-  it('扫码 / MFA 等管理员能力只对 admin realm 会话开放', () => {
+  it('mfa 等管理员能力只对 admin realm 会话开放；扫码确认对 admin / app 双域开放', () => {
     expect(canUseAdminCapabilities('admin')).toBe(true)
     expect(canUseAdminCapabilities('app')).toBe(false)
     expect(canUseAdminCapabilities(null)).toBe(false)
+
+    expect(canUseQrConfirm('admin')).toBe(true)
+    expect(canUseQrConfirm('app')).toBe(true)
+    expect(canUseQrConfirm(null)).toBe(false)
 
     const store = createSessionStore(createMemoryStorage())
     expect(getCurrentSessionRealm(store)).toBeNull()
@@ -415,5 +433,64 @@ describe('会话 realm 驱动的能力', () => {
     })
     expect(getCurrentSessionRealm(store)).toBe('admin')
     expect(isAdminRealmSession(store)).toBe(true)
+  })
+})
+
+describe('exportKey（客户端加密根：安全存储槽，与 AT/RT/sessionKey 分键）', () => {
+  const EXPORT_KEY = Buffer.from(new Uint8Array(64).fill(5)).toString('base64url')
+
+  it('设置 → 重新打开可读；clearSession / clearAuthSession 清除', () => {
+    const storage = createMemoryStorage()
+    const store = createSessionStore(storage)
+    store.setSession({
+      accessToken: 'at',
+      refreshToken: 'rt',
+      sessionKey: 'sk',
+      userName: 'alice',
+    })
+    store.setExportKey(EXPORT_KEY)
+
+    const reopened = createSessionStore(storage)
+    expect(reopened.getExportKey()).toBe(EXPORT_KEY)
+    // 会话记录本身不混入派生 key
+    expect(JSON.stringify(reopened.getSession())).not.toContain(EXPORT_KEY)
+
+    reopened.clearAuthSession()
+    expect(reopened.getExportKey()).toBe('')
+    expect(createSessionStore(storage).getExportKey()).toBe('')
+  })
+
+  it('applyAuthResponse(login)：OPAQUE 传 options.exportKey 原样写入；refresh 保留；新 login 未传 → 本地 CSPRNG 生成', async () => {
+    const store = createSessionStore(createMemoryStorage())
+    const at1 = accessTokenFor({ clientType: 'mobile-app', realm: 'app' })
+    const at2 = accessTokenFor({ clientType: 'mobile-app', realm: 'app' })
+    const at3 = accessTokenFor({ clientType: 'mobile-app', realm: 'app' })
+
+    await applyAuthResponse(
+      store,
+      { accessToken: at1, refreshToken: 'rt-1', sessionKey: 'sk-1' },
+      MOBILE_APP_IDENTITY,
+      { mode: 'login', requireRefreshToken: true, requireSessionKey: true, exportKey: EXPORT_KEY },
+    )
+    expect(store.getExportKey()).toBe(EXPORT_KEY)
+
+    await applyAuthResponse(
+      store,
+      { accessToken: at2, refreshToken: 'rt-2' },
+      MOBILE_APP_IDENTITY,
+      { mode: 'refresh', requireRefreshToken: true },
+    )
+    expect(store.getExportKey()).toBe(EXPORT_KEY)
+
+    await applyAuthResponse(
+      store,
+      { accessToken: at3, refreshToken: 'rt-3', sessionKey: 'sk-3' },
+      MOBILE_APP_IDENTITY,
+      { mode: 'login', requireRefreshToken: true, requireSessionKey: true },
+    )
+    const generated = store.getExportKey()
+    expect(isExportKey(generated)).toBe(true)
+    expect(generated).toHaveLength(86)
+    expect(generated).not.toBe(EXPORT_KEY)
   })
 })

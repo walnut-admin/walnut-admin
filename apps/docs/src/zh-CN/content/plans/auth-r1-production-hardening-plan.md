@@ -1,6 +1,6 @@
 # Auth R1 生产化收口实施计划
 
-> **状态**：已完成（工作区；2026-12-13 更新）· 立项 2026-12-11 · 基线 HEAD `fcbf6e3b`。批次 1 / 2 / 3 的代码、测试与文档已收口；文末实施记录保留各批当时的验收读数，未 commit / 未 push 的提交状态以 git 为准。
+> **状态**：已完成（工作区；2026-12-13 更新；**2026-12-17 遗留全部关闭**）· 立项 2026-12-11 · 基线 HEAD `fcbf6e3b`。批次 1 / 2 / 3 的代码、测试与文档已收口；文末实施记录保留各批当时的验收读数，未 commit / 未 push 的提交状态以 git 为准。**2026-12-17 追记**：R1 遗留（R1-2A/2B/2C、R1-3C-2..8、R1-4/5）已全部关闭或正式 won't-do，理由与证据见 [遗留台账](./auth-module-audit-2026-12-15-ledger.md) §2；`test:security` 复审修复后最终 **92 specs / 805 tests** 并在本地隔离环境运行（修复波次前基线为 39 specs / 321 tests）。
 > **定位**：把 [Auth 路线图](../roadmap/auth.md) 的 R1「生产化收口」拆成可执行批次、文件级改动与机械验收判据，供后续实施 Agent 直接照做。批次口径与历史偏差以 [多端认证与权限升级计划](./auth-multi-client-upgrade-plan.md) 为真源，本文件只补 R1 的执行细节；现状证据以 [认证与权限复审](../review/backend/auth-audit-2026-12-11.md) 与代码为准。
 > **读者**：实施 Agent（按批执行）+ 主对话（调度与核验）+ 次日所有者（读遗留）。
 > **一句话目标**：让 Auth 的强制开关、密钥轮换、高角色敏感操作与端侧凭据存储四件事达到「生产默认可依赖、可观测、可回滚」，且**不新增数据表**。
@@ -1190,7 +1190,7 @@ P2 共 13 项，见下表（含与 R2 policy env 的 split-brain、指标 cardin
 > 范围：2B step-up 落地后，既有 integration spec 里「root 操作者 + root 目标」的旧夹具。**只改测试夹具，未改 `sensitive-target.guard` 与 40105/40119 语义，未 commit / 未 push。**
 
 - **`user-lock-password.api-spec.ts` Q6**：目标原由 `registerRootUserFixture` 创建（root）。2B 后 root→root 命中受保护目标，本 spec 的 root actor 又未绑定任何验证方式，先撞 P2-11 的 40000。目标改为普通用户（`seedPermissionChainUser`），钉的是 §11「root 操作普通目标 → 不触发 step-up」；step-up 矩阵继续由 `admin-target-protection.api-spec.ts` 覆盖。
-- **同源收口**：`opaque-admin.api-spec.ts` 的管理端改密/清密目标、`user.api-spec.ts` 的 clearPassword 目标同样从 root fixture 换成普通用户；前者给目标补 `MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD` 以保留 me 通道改密用例。管理员权限判定与 40105 硬闸均未放松。
+- **同源收口**：`opaque-admin.api-spec.ts` 的管理端改密/清密目标、`user.api-spec.ts` 的 clearPassword 目标同样从 root fixture 换成普通用户；前者给目标补 `MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD` 以保留 me 通道改密用例。管理员权限判定与 40105 硬闸均未放松。（**2026-12-16 追记**：`MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD` 权限点已随自服务去权限点移除，OPAQUE 改密现为无权限点双域自助；本条测试夹具记录保留为历史。）
 - **复跑**：全量 integration 命令（auth / system / app-monitor / integration-auth / integration-db）→ 62 files / 571 tests 全绿；`pnpm -C apps/server test` → 228 files / 1998 passed + 1 skipped；`types:check` 0 error；`lint:docs-refs` / `lint:doc-ts` 与本批文件 `oxfmt --check` 全绿。**未 commit / 未 push。**
 
 ## 批次 3 实施记录

@@ -40,7 +40,8 @@ export class AppMonitorUserSharedService implements IIdentityUserNotifier, IAuth
     const allMonitors = await this.appMonitorUserRepo.findAllByUserId(userId)
     const authOnlineMonitors = allMonitors.filter((m) => m.auth && !m.left)
     for (const monitor of authOnlineMonitors) {
-      this.socketService.sendToUserRoom(userId, monitor.visitorId?.toString(), event, data)
+      // visitor_id 可空：缺指纹的行没有可用的 socket 房间（空串房间不命中任何连接）。
+      this.socketService.sendToUserRoom(userId, monitor.visitorId ?? '', event, data)
     }
   }
 
@@ -84,7 +85,7 @@ export class AppMonitorUserSharedService implements IIdentityUserNotifier, IAuth
     const allMonitors = await this.appMonitorUserRepo.findAllByUserId(userId)
     const authOnlineMonitors = allMonitors.filter((m) => m.auth && !m.left)
     for (const monitor of authOnlineMonitors) {
-      await this.forceQuitMonitorBySocket(userId, monitor.visitorId?.toString(), revokeReason)
+      await this.forceQuitMonitorBySocket(userId, monitor.visitorId ?? '', revokeReason)
     }
     return authOnlineMonitors
   }

@@ -1,5 +1,4 @@
-import process from 'node:process'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AuthClientPolicyAuditService } from '../client-policy.audit.service'
 
 /**
@@ -34,10 +33,6 @@ function createHarness() {
 
   return { service, dataSource, runner }
 }
-
-afterEach(() => {
-  delete process.env.AUTH_CLEANUP_DRY_RUN
-})
 
 describe('authClientPolicyAuditService', () => {
   it('四类脏行各自计数（realm / clientType / maxSessions / TTL）；合法行不报；只执行 SELECT', async () => {

@@ -9,6 +9,9 @@ import {
  * functional guard（`WalnutAdminGuardFunctional` / OtpFunctionalGuard 等）读的是 Redis 里的 `WALNUT_CACHE_APP:SETTING`（{ settingKey → settingValue } 整对象）——缓存缺失时放行（缺省功能全开），有键且 `+value !== 1` 时抛 EndPointUnavailable（50300）。
  * 集成库 migrations 只建结构不落数据，`app_setting` 空表 → 默认现场是「缓存缺失或空对象 = 功能全开」，因此「关闭态」用例必须显式种缓存。
  * `overrideAppSettings` 返回还原函数：把改动前的原值（可能是 null）原样写回，供 afterEach/afterAll 调用 —— 不碰 app_setting 表，只动缓存，跨轮零残留。
+ * 迁移到 Policy Center 的键（app.auth.* / app.global.* / app.functional.role）仍可经本 helper 覆盖：
+ * 消费方与 PolicyCenterService 的 legacy 回读都读 APP:SETTING 缓存；需要验证权威写 / revision 的
+ * 用例应改用 PolicyCenterService.updateFamilyValue* 而非缓存直写。
  */
 
 /** 读取当前 APP:SETTING 缓存原值（缺失时为 null） */

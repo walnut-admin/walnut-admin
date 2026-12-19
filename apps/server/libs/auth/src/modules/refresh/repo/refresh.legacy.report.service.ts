@@ -1,10 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common'
+import type { IPolicyRuntimeResolver } from '@walnut-server/const/app/policy-runtime'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { Cron } from '@nestjs/schedule'
 import { AppTechCacheCleanupTaskRunnerService } from '@walnut-server/cache'
 import {
-  resolveAuthCleanupConfig,
+  resolveAuthCleanupConfigWithPolicy,
   WalnutAdminConstAppCleanupJob,
 } from '@walnut-server/const/app/cleanup'
+import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 import { WalnutAdminConstAppCronTaskNames } from '@walnut-server/const/app/task'
 import { AuthRefreshRepositoryService } from './refresh.repo.service'
 
@@ -23,6 +25,9 @@ export class AuthRefreshLegacyReportService {
   constructor(
     private readonly refreshRepo: AuthRefreshRepositoryService,
     private readonly cleanupRunner: AppTechCacheCleanupTaskRunnerService,
+    @Optional()
+    @Inject(WALNUT_ADMIN_POLICY_RUNTIME)
+    private readonly policyRuntime?: IPolicyRuntimeResolver,
   ) {}
 
   @Cron('0 20 4 * * *', {
@@ -30,7 +35,7 @@ export class AuthRefreshLegacyReportService {
     waitForCompletion: true,
   })
   async reportLegacyRtRows(): Promise<number | null> {
-    const config = resolveAuthCleanupConfig()
+    const { config } = await resolveAuthCleanupConfigWithPolicy(this.policyRuntime)
 
     const result = await this.cleanupRunner.run({
       job: WalnutAdminConstAppCleanupJob.REPORT_LEGACY_RT,

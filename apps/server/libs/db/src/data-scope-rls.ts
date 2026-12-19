@@ -90,11 +90,16 @@ export async function withWalnutRlsTransaction<T>(
   dataSource: Pick<DataSource, 'createQueryRunner'>,
   settings: IWalnutAdminDataScopeRlsSettings,
   fn: (manager: EntityManager) => Promise<T>,
-  options: { readOnly?: boolean; logger?: IWalnutQueryRunnerTxLogger } = {},
+  options: {
+    readOnly?: boolean
+    logger?: IWalnutQueryRunnerTxLogger
+    afterCommitHooks?: boolean
+  } = {},
 ): Promise<T> {
   return withQueryRunnerTransaction(dataSource, fn, {
     readOnly: options.readOnly,
     logger: options.logger,
+    afterCommitHooks: options.afterCommitHooks,
     setup: async (manager) => {
       await applyWalnutDataScopeRlsSettings(manager, settings)
     },

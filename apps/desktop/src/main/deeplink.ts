@@ -1,26 +1,31 @@
 import type { DesktopDeepLink } from '../shared/desktop-api'
 import { createHash } from 'node:crypto'
 import process from 'node:process'
+import {
+  DEEP_LINK_MAX_CHALLENGE_LENGTH,
+  DEEP_LINK_MAX_INTENT_LENGTH,
+  DEEP_LINK_MAX_TICKET_LENGTH,
+  isValidDeepLinkParameter,
+} from '../shared/deep-link-guard'
+
+export {
+  DEEP_LINK_MAX_CHALLENGE_LENGTH,
+  DEEP_LINK_MAX_INTENT_LENGTH,
+  DEEP_LINK_MAX_TICKET_LENGTH,
+} from '../shared/deep-link-guard'
 
 /**
- * 深链（deep link）解析、白名单与投递队列。
- *
- * 只接受 `auth/device`（query 带 intent / challenge）、`auth/qr#t=`、`qr/confirm#t=`
- * 三条路径；host/path 精确白名单，参数按 base64url + 长度上限校验。
- * 日志只打 path + ref（sha256 前 8 字节），不打完整 URL / query / fragment；
- * ticket / verifier 既不进日志也不经 IPC 进 renderer。
- * 冷启动时排队，renderer 订阅并握手后按序投递；队列满 / 投递失败都记日志，不静默丢事件。
- * 本批只做地基：解析 + 投递，不取摘要、不弹确认、不签名。
+ * 深链解析、白名单与投递队列：只接受 `auth/device` / `auth/qr` / `qr/confirm` 三条路径，
+ * host/path 精确匹配，参数按 base64url + 长度上限校验。
+ * 日志只打 path + ref（sha256 前 8 字节），不打 URL / query / fragment / ticket；
+ * QR ticket 只经 IPC 交给主窗 renderer（不落盘、不进日志 / URL），确认页展示与显式
+ * approve / deny 由 admin renderer 完成。冷启动排队，renderer 订阅握手后按序投递。
  */
 
 export const DEEP_LINK_PROTOCOL = 'walnut-admin'
 
 /** 整条 URL 的长度上限（防御性上限，参数本身另有更严格的上限）。 */
 export const DEEP_LINK_MAX_URL_LENGTH = 2048
-
-export const DEEP_LINK_MAX_INTENT_LENGTH = 128
-export const DEEP_LINK_MAX_CHALLENGE_LENGTH = 128
-export const DEEP_LINK_MAX_TICKET_LENGTH = 256
 
 /** 未 ready 时最多保留的深链条数；超出丢最旧的一条并记日志。 */
 export const DEEP_LINK_MAX_PENDING = 20
@@ -46,9 +51,6 @@ const ROUTE_SPECS: readonly RouteSpec[] = [
 const DEVICE_QUERY_PARAMETERS = new Set(['intent', 'challenge'])
 const TICKET_FRAGMENT_PARAMETERS = new Set(['t'])
 
-/** 服务端 `randomBytes(32).toString('base64url')` 的字符集（不带 padding）。 */
-const BASE64URL_PATTERN = /^[\w-]+$/
-
 export type ParsedDeepLink =
   | { route: 'auth/device'; intent: string; challenge: string }
   | { route: 'auth/qr'; ticket: string }
@@ -72,9 +74,15 @@ export type DeepLinkParseResult =
   | { ok: true; link: ParsedDeepLink; ref: string }
   | { ok: false; reason: DeepLinkRejectionReason; route: DeepLinkRoute | 'unknown' }
 
-/** 从 argv 里找出第一个 `walnut-admin://` 开头的参数；没有则返回 null。 */
+/** 从 argv 里找出第一个 `walnut-admin://` 开头的参数（scheme 大小写不敏感）；没有则返回 null。 */
 export function findDeepLink(argv: readonly string[]): string | null {
-  return argv.find((arg) => arg.startsWith(`${DEEP_LINK_PROTOCOL}://`)) ?? null
+  const prefix = `${DEEP_LINK_PROTOCOL}://`
+
+  return (
+    argv.find(
+      (arg) => typeof arg === 'string' && arg.slice(0, prefix.length).toLowerCase() === prefix,
+    ) ?? null
+  )
 }
 
 /** `registerProtocolClient` 只需要 Electron `app` 的这三项能力（便于单测替身）。 */
@@ -112,7 +120,7 @@ function digestRef(...parts: string[]): string {
 
 function parameterError(value: string, maxLength: number): DeepLinkRejectionReason | null {
   if (value.length > maxLength) return 'parameter-too-long'
-  if (!BASE64URL_PATTERN.test(value)) return 'invalid-parameter'
+  if (!isValidDeepLinkParameter(value, maxLength)) return 'invalid-parameter'
   return null
 }
 
@@ -206,16 +214,15 @@ export function parseDeepLink(rawUrl: string): DeepLinkParseResult {
 }
 
 /**
- * 解析结果 → IPC 事件形状。
- *
- * `auth/device` 的 intent / challenge 是公开值（没有 verifier 换不到会话），可以给 renderer；
- * ticket 不是 —— 两条 QR 路径只给 `ref`（日志同款摘要），原始 ticket 留在主进程。
+ * 解析结果 → IPC 事件形状：`auth/device` 给公开的 intent / challenge；QR 路径的 ticket
+ * 只随 IPC 交给主窗 renderer 的内存处理逻辑（等待用户显式 approve / deny），
+ * 原始 URL / query / fragment 永不过 IPC。
  */
 function toDesktopDeepLink(link: ParsedDeepLink, ref: string): DesktopDeepLink {
   if (link.route === 'auth/device') {
     return { route: link.route, intent: link.intent, challenge: link.challenge, ref }
   }
-  return { route: link.route, ref }
+  return { route: link.route, ticket: link.ticket, ref }
 }
 
 export type DeepLinkLog = (message: string) => void
@@ -234,6 +241,8 @@ interface PendingDeepLink {
  */
 export class DeepLinkReceiver {
   private readonly pending: PendingDeepLink[] = []
+  /** 当前 renderer 生命周期内已成功投递的 QR 摘要（reload / 重建时清空）。 */
+  private readonly deliveredQrRefs = new Set<string>()
   private readonly log: DeepLinkLog
   private readonly maxPending: number
   private rendererReady = false
@@ -262,6 +271,20 @@ export class DeepLinkReceiver {
     }
 
     const { link, ref } = parsed
+
+    // 重复的 QR 深链（例如系统重复投递 second-instance argv）在排队 / 已投递阶段去重；
+    // 只比较内存里的待投递项与当前 renderer 的已投递摘要，不保留已投递 ticket 的历史副本。
+    if (
+      link.route !== 'auth/device' &&
+      (this.hasPendingTicket(link.route, link.ticket) ||
+        (this.rendererReady && this.deliveredQrRefs.has(ref)))
+    ) {
+      this.log(
+        `[desktop/deeplink] duplicate path=${link.route} ref=${ref} pending=${this.pending.length}`,
+      )
+      return parsed
+    }
+
     this.log(`[desktop/deeplink] accepted path=${link.route} ref=${ref}`)
 
     this.pending.push({ route: link.route, ref, event: toDesktopDeepLink(link, ref) })
@@ -294,6 +317,24 @@ export class DeepLinkReceiver {
   /** reload / 导航 / 窗口重建时调用：后续深链重新排队，等新的 renderer 订阅。 */
   markRendererNotReady(): void {
     this.rendererReady = false
+    // 新 renderer 可能没收到旧 ticket；允许同一条深链重新投递到新页面。
+    this.deliveredQrRefs.clear()
+  }
+
+  private hasPendingTicket(route: DeepLinkRoute, ticket: string): boolean {
+    return this.pending.some((entry) => {
+      const event = entry.event
+      return event.route !== 'auth/device' && event.route === route && event.ticket === ticket
+    })
+  }
+
+  private rememberDeliveredQrRef(ref: string): void {
+    this.deliveredQrRefs.add(ref)
+    while (this.deliveredQrRefs.size > this.maxPending) {
+      const oldest = this.deliveredQrRefs.values().next().value
+      if (oldest === undefined) break
+      this.deliveredQrRefs.delete(oldest)
+    }
   }
 
   private flush(): void {
@@ -329,6 +370,9 @@ export class DeepLinkReceiver {
       }
 
       this.pending.shift()
+      if (next.event.route !== 'auth/device') {
+        this.rememberDeliveredQrRef(next.ref)
+      }
       this.log(`[desktop/deeplink] delivered path=${next.route} ref=${next.ref}`)
     }
   }

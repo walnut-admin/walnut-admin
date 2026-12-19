@@ -1,8 +1,10 @@
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { WalnutRealmWriteActor } from '../realm-write'
 import { Injectable } from '@nestjs/common'
 import { runAfterCommit } from '@walnut-server/db'
 import { Realm } from '@walnut/contract'
+import { DataScopeService } from '../data-scope/data-scope.service'
 import { SysLocaleSharedService } from '../locale/shared/locale.shared.service'
 import { assertRealmWriteAllowed } from '../realm-write'
 import {
@@ -15,13 +17,49 @@ import { SysMenuEntity } from './entity/menu.entity'
 import { SysMenuBasicRepository } from './menu.basic.repository'
 import { SysMenuSharedService } from './shared/menu.shared.service'
 
+/**
+ * 权限派生缓存（AUTH:ROLE:PERMISSIONS / AUTH:REALM:PERMISSIONS / AUTH:USER:AUTHZ 快照的
+ * permissions 字段）真正依赖的菜单列：
+ * - `permission`：权限串本体；
+ * - `status`：role populate / realm 权限 / visitor 可见菜单的过滤条件；
+ * - `show`：visitor 可见菜单（`findVisibleMenusByRealm`：status=true && show=true）的派生输入；
+ * - `realm`：菜单权限按账号域隔离。
+ * 其余列（title / icon / path / order / pid / type 等）只影响每次请求实时组装的菜单树
+ * 与路由树（不进入权限缓存），更新它们无需清权限缓存。
+ */
+const PERMISSION_RELEVANT_MENU_COLUMNS: ReadonlySet<string> = new Set([
+  'permission',
+  'status',
+  'show',
+  'realm',
+])
+
 @Injectable()
 export class SysMenuService {
   constructor(
     private readonly menuBasicRepo: SysMenuBasicRepository,
     private readonly menuSharedService: SysMenuSharedService,
     private readonly localeSharedService: SysLocaleSharedService,
+    private readonly dataScopeService: DataScopeService,
   ) {}
+
+  /** realm-write 判据（BE-09）：有 userId 时用 effective 角色解析 root，缺省回退 AT 快照 */
+  private async assertRealmWrite(
+    actor: WalnutRealmWriteActor,
+    realm: IWalnutAdminRealm,
+    em?: EntityManager,
+  ): Promise<void> {
+    if (realm === Realm.ADMIN || actor === undefined) {
+      assertRealmWriteAllowed(actor, realm)
+      return
+    }
+
+    const effectiveIsRoot =
+      actor.userId !== undefined
+        ? await this.dataScopeService.isRootActor(actor.userId, em)
+        : undefined
+    assertRealmWriteAllowed(actor, realm, effectiveIsRoot)
+  }
 
   /**
    * @description get full menu tree (delegate to shared)
@@ -31,10 +69,8 @@ export class SysMenuService {
   }
 
   /**
-   * 菜单写路径的全量失效 `AUTH:PERMISSIONS:*` 只作用于**权限相关列变化**的 update 与 delete（F3 收窄）：
-   * create：新菜单尚未挂到任何角色，既有权权限串不变 —— 不失效；
-   * update：只有 permission（权限串本体）或 status（角色 menusList 的过滤判据） 真的变了才失效；改 title/path/order 等不影响权限计算；delete：角色授权链断裂，全量清保留。
-   * 取舍写明：菜单维度反查不现实，权限缓存是可由客户端重拉 `/auth/permissions` 重建的派生数据，权限相关变更全清代价可接受。事务内调用推迟到提交后（回滚不误清）。
+   * 菜单写路径的派生缓存全量失效（BE-09）：清角色 / realm / 用户级权限快照并 bump 世代；
+   * 事务内推迟到提交后。菜单维度反查不现实，权限缓存可由客户端重拉重建。
    */
   private async invalidatePermissionsCache() {
     await runAfterCommit(async () => {
@@ -42,43 +78,62 @@ export class SysMenuService {
     })
   }
 
-  /** update 前比对：permission / status 两列是否真的变化（meta 未给时两键都不在） */
-  private isPermissionAffectingUpdate(
-    current: Partial<Pick<SysMenuEntity, 'permission' | 'status'>>,
+  /** update 前比对：仅在权限相关列（permission/status/show/realm）实际变化时触发全清 */
+  private hasPermissionRelevantMenuChange(
+    current: Partial<SysMenuEntity>,
     flattened: Partial<SysMenuEntity>,
   ): boolean {
-    return (
-      (flattened.permission !== undefined && flattened.permission !== current.permission) ||
-      (flattened.status !== undefined && flattened.status !== current.status)
+    const currentRecord = current as Record<string, unknown>
+
+    return Object.entries(flattened).some(
+      ([key, value]) => PERMISSION_RELEVANT_MENU_COLUMNS.has(key) && currentRecord[key] !== value,
     )
   }
 
   // base CRUD
   async create(dto: SysMenuDTOCreateRequest, actor?: WalnutRealmWriteActor) {
     // meta 对象 → 19 个拍平列（B5；meta 缺省时零列，DB 默认值兜底）。
-    // create 不失效权限缓存（F3）：新菜单未挂角色，既有权限串不变
     const realm = dto.realm ?? Realm.ADMIN
-    assertRealmWriteAllowed(actor, realm)
+    await this.assertRealmWrite(actor, realm)
 
-    return this.menuBasicRepo.create({ ...flattenSysMenuMeta(dto), realm })
+    const created = await this.menuBasicRepo.create({ ...flattenSysMenuMeta(dto), realm })
+
+    // REV-SEC-04：create 也必须失效权限缓存 —— 新菜单即使未挂角色，也可能立即进入
+    // visitor 可见菜单派生（visitor 只读权限来自全量可见菜单，不依赖 role_menu）或
+    // root 的 realm 全量权限串。create 低频，统一全量失效最稳妥。
+    await this.invalidatePermissionsCache()
+
+    return created
   }
 
   async read(id: string) {
     return this.menuBasicRepo.readById(id)
   }
 
-  async update(id: string, dto: SysMenuDTOUpdateRequest) {
+  async update(id: string, dto: SysMenuDTOUpdateRequest, actor?: WalnutRealmWriteActor) {
     // 真 PATCH（F1）：DTO 的 preserveAbsent 已让未提供的顶层键保持 undefined，
     // 这里再显式滤掉 undefined —— 未提供的列**不进 UPDATE 语句**，不再被整行覆盖成 NULL（历史 bug：只给 title 的 update 会清掉 name/title 等未给列）。
     // meta 给了则 19 列全量产出（未给键回填 schema 默认值），对齐 Mongo 版整体替换 meta 子文档的语义；meta 未给时 meta 列原样不动。
     const current = await this.menuBasicRepo.readById(id)
+    const currentRealm: IWalnutAdminRealm = current.realm ?? Realm.ADMIN
+    // BE-09：按**目标行当前 realm** 判写权限（非 root / 非系统通道不可改 app realm 行）；
+    // 若 update 试图改 realm，新域同样要过权（admin → app 的跨域迁移只允许 root / 系统通道）。
+    await this.assertRealmWrite(actor, currentRealm)
+
     const flattened = Object.fromEntries(
       Object.entries(flattenSysMenuMeta(dto)).filter(([, value]) => value !== undefined),
     ) as Partial<SysMenuEntity>
+
+    if (flattened.realm !== undefined && flattened.realm !== currentRealm) {
+      await this.assertRealmWrite(actor, flattened.realm)
+    }
+
     const updated = await this.menuBasicRepo.update(id, flattened)
 
-    // F3：只有 permission / status 真变化才清全量（改标题/图标/排序不碰权限串）
-    if (this.isPermissionAffectingUpdate(current, flattened)) {
+    // REV-ARCH-20：只有权限相关列（permission/status/show/realm）变化才影响派生权限缓存；
+    // title/icon/order/type/pid 等仅影响实时组装的菜单树（每次请求从 DB 现算、不缓存），
+    // 不触发权限缓存全清与世代 bump。
+    if (this.hasPermissionRelevantMenuChange(current, flattened)) {
       await this.invalidatePermissionsCache()
     }
 
@@ -91,7 +146,17 @@ export class SysMenuService {
    * title 为空的菜单没有对应 locale（key 非空列），跳过级联与 Mongo 版
    * 「按 undefined 键删除命中 0 行」的行为等价。
    */
-  async delete(id: string, userId: string, cascade: number, em?: EntityManager) {
+  async delete(
+    id: string,
+    userId: string,
+    cascade: number,
+    em?: EntityManager,
+    actor?: WalnutRealmWriteActor,
+  ) {
+    // BE-09：删除前按目标行 realm 判写权限（与 create/update 同一条 realm-write 判据）
+    const current = await this.menuBasicRepo.readById(id, em)
+    await this.assertRealmWrite(actor, current.realm ?? Realm.ADMIN, em)
+
     const deletedMenu = await this.menuBasicRepo.deleteSoftById(id, userId, em)
 
     if (cascade === 1 && deletedMenu.title !== null) {

@@ -10,6 +10,13 @@
 > 的 `Taro.request` 传输实现，以及 Consequences 的「Vite 8 + Taro Webpack5 两套构建链」均为
 > **迁移前的历史决策记录**；现行实现以本追记与 `mobile-miniapp-plan` 的现状口径为准。
 > 决策方向本身（小程序作为独立端、共享层纯 TS 且不绑 axios、`platform-mini` 轴）不变。
+>
+> **2026-12-16 追记**：所有者批准 [ADR 0043](./0043-auth-realm-capability-unification-and-unified-opaque.md)
+> 与 [ADR 0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)：`admin-web` /
+> `admin-desktop` 允许域扩为 `admin + app`；`mobile-app` / `admin-desktop` 接入标准 cap.js，
+> 小程序在 WXWebAssembly 真机验证前维持 OTP-only 与 CAP 等价门禁（owner / expiry
+> 2027-12-31）。本文关于端选型、Electron / Capacitor / weapp-vite 形态与共享层的结论继续
+> 有效；原「原生载体无 CAP / 仅 admin 域」的过渡假设以 0043 / 0044 为准。
 
 ## Context
 

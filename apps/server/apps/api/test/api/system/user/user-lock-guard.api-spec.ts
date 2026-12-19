@@ -16,6 +16,7 @@ import {
   registerRootUserFixture,
 } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * `SECURITY:LOCK` 缓存的 TTL 边界（`guard-matrix.api-spec.ts:876` 只测了显式 unlock 后恢复）。
@@ -157,6 +158,8 @@ describe('Lock guard：SECURITY_LOCK 缓存 TTL 到期 ⇒ 回源 DB（DB 已解
     api.setAuth(tokens)
     // 探针走 MFA guard（#9，在 Lock #11 之前）：设备级 verified 缓存必须先有
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：敏感 step-up 需要可用验证方式（本 spec 只测 lock 守卫，不测因子）。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'lock-guard')
 
     // 把偏好钉成单设备模式：否则首插走 DB 默认 lock_cross_device=true ⇒ 守卫写全局键
     await setLockCrossDevice(false)

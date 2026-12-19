@@ -1,4 +1,9 @@
-import { Injectable } from '@nestjs/common'
+import type {
+  IPolicyRuntimeDecision,
+  IPolicyRuntimeResolver,
+} from '@walnut-server/const/app/policy-runtime'
+import { Inject, Injectable, Optional } from '@nestjs/common'
+import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 
 // ==================== Type Definitions ====================
 // Note: Types are now defined globally in @walnut-server/types/walnut-admin/risk.d.ts
@@ -246,13 +251,132 @@ export function isCriticalRisk(score: number, threshold = 0.8): boolean {
   return score >= threshold
 }
 
-export function calcScoreAndLevel(score: number): {
+export function calcScoreAndLevel(
+  score: number,
+  thresholds?: ISecurityRiskLevelThresholds,
+): {
   score: number
   level: IWalnutAdminConstRiskLevel
 } {
   const finalScore = Math.min(score, 1.0)
-  const level = getRiskLevel(finalScore)
+  const level = getRiskLevel(finalScore, {
+    CRITICAL: thresholds?.critical ?? 0.8,
+    HIGH: thresholds?.high ?? 0.6,
+    MEDIUM: thresholds?.medium ?? 0.3,
+    LOW: thresholds?.low ?? 0.0,
+  })
   return { score: finalScore, level }
+}
+
+// ==================== Policy Center risk thresholds ====================
+
+/** auth.risk.thresholds 策略值（与 Policy Center descriptor 字段一一对应） */
+export interface IRiskThresholdPolicyValue {
+  failedLoginThreshold: number
+  rateLimitIp1m: number
+  rateLimitIp5m: number
+  rateLimitDevice1m: number
+  rateLimitUser1m: number
+  riskLevelHigh: number
+  riskLevelCritical: number
+  deviceNewDays: number
+  deviceRecentDays: number
+  userDeviceInactiveDays: number
+}
+
+export const WALNUT_ADMIN_RISK_THRESHOLD_DEFAULTS: Readonly<IRiskThresholdPolicyValue> = {
+  failedLoginThreshold: 5,
+  rateLimitIp1m: 120,
+  rateLimitIp5m: 400,
+  rateLimitDevice1m: 120,
+  rateLimitUser1m: 120,
+  riskLevelHigh: 0.6,
+  riskLevelCritical: 0.8,
+  deviceNewDays: 1,
+  deviceRecentDays: 7,
+  userDeviceInactiveDays: 30,
+}
+
+interface IRiskThresholdBounds {
+  min: number
+  max: number
+  integer?: boolean
+}
+
+const RISK_THRESHOLD_BOUNDS: Readonly<
+  Record<keyof IRiskThresholdPolicyValue, IRiskThresholdBounds>
+> = {
+  failedLoginThreshold: { min: 1, max: 100, integer: true },
+  rateLimitIp1m: { min: 1, max: 100_000, integer: true },
+  rateLimitIp5m: { min: 1, max: 1_000_000, integer: true },
+  rateLimitDevice1m: { min: 1, max: 100_000, integer: true },
+  rateLimitUser1m: { min: 1, max: 100_000, integer: true },
+  riskLevelHigh: { min: 0, max: 1 },
+  riskLevelCritical: { min: 0, max: 1 },
+  deviceNewDays: { min: 0, max: 365, integer: true },
+  deviceRecentDays: { min: 0, max: 365, integer: true },
+  userDeviceInactiveDays: { min: 1, max: 3650, integer: true },
+}
+
+/** 归一策略值：非法 / 越界字段回落默认值（fail-closed，不静默放大窗口或下调阈值） */
+export function normalizeRiskThresholdPolicyValue(
+  raw: Partial<IRiskThresholdPolicyValue> | null | undefined,
+): IRiskThresholdPolicyValue {
+  const input = raw ?? {}
+  const result = { ...WALNUT_ADMIN_RISK_THRESHOLD_DEFAULTS }
+  for (const key of Object.keys(RISK_THRESHOLD_BOUNDS) as Array<keyof IRiskThresholdPolicyValue>) {
+    const bounds = RISK_THRESHOLD_BOUNDS[key]
+    const value = input[key]
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue
+    if (bounds.integer === true && !Number.isInteger(value)) continue
+    if (value < bounds.min || value > bounds.max) continue
+    result[key] = value
+  }
+  if (result.riskLevelCritical < result.riskLevelHigh) {
+    result.riskLevelHigh = WALNUT_ADMIN_RISK_THRESHOLD_DEFAULTS.riskLevelHigh
+    result.riskLevelCritical = WALNUT_ADMIN_RISK_THRESHOLD_DEFAULTS.riskLevelCritical
+  }
+  return result
+}
+
+/** 候选阈值比基准更严（会提前拒绝 / 提高风险分级）→ observe 预览记 would_deny */
+export function isRiskThresholdPolicyValueStricter(
+  candidate: IRiskThresholdPolicyValue,
+  baseline: IRiskThresholdPolicyValue,
+): boolean {
+  return (
+    candidate.failedLoginThreshold < baseline.failedLoginThreshold ||
+    candidate.rateLimitIp1m < baseline.rateLimitIp1m ||
+    candidate.rateLimitIp5m < baseline.rateLimitIp5m ||
+    candidate.rateLimitDevice1m < baseline.rateLimitDevice1m ||
+    candidate.rateLimitUser1m < baseline.rateLimitUser1m ||
+    candidate.riskLevelHigh < baseline.riskLevelHigh ||
+    candidate.riskLevelCritical < baseline.riskLevelCritical ||
+    candidate.deviceNewDays > baseline.deviceNewDays ||
+    candidate.deviceRecentDays > baseline.deviceRecentDays ||
+    candidate.userDeviceInactiveDays < baseline.userDeviceInactiveDays
+  )
+}
+
+export interface ISecurityRiskThresholdsShape {
+  device: { newDeviceDays: number; recentDeviceDays: number }
+  userDevice: { inactiveDays: number }
+  failedLogin: { threshold: number }
+  rate: { ip1m: number; ip5m: number; device1m: number; user1m: number }
+}
+
+export interface ISecurityRiskLevelThresholds {
+  critical: number
+  high: number
+  medium: number
+  low: number
+}
+
+export interface IResolvedRiskThresholds {
+  thresholds: ISecurityRiskThresholdsShape
+  riskLevel: ISecurityRiskLevelThresholds
+  value: IRiskThresholdPolicyValue
+  decision: IPolicyRuntimeDecision<IRiskThresholdPolicyValue>
 }
 
 // ==================== Configuration Service ====================
@@ -312,10 +436,16 @@ export class SecurityRiskConfigService {
     USER_DEVICE: 0.3,
   } as const
 
+  constructor(
+    @Optional()
+    @Inject(WALNUT_ADMIN_POLICY_RUNTIME)
+    private readonly policyRuntime?: IPolicyRuntimeResolver,
+  ) {}
+
   /**
-   * Threshold configuration
+   * Threshold configuration (code defaults / fail-closed baseline)
    */
-  readonly thresholds = {
+  readonly thresholds: ISecurityRiskThresholdsShape = {
     device: {
       newDeviceDays: 1,
       recentDeviceDays: 7,
@@ -324,25 +454,92 @@ export class SecurityRiskConfigService {
       inactiveDays: 30,
     },
     failedLogin: {
-      threshold: 5,
+      threshold: WALNUT_ADMIN_RISK_THRESHOLD_DEFAULTS.failedLoginThreshold,
     },
     rate: {
-      ip1m: 120,
-      ip5m: 400,
-      device1m: 120,
-      user1m: 120,
+      ip1m: WALNUT_ADMIN_RISK_THRESHOLD_DEFAULTS.rateLimitIp1m,
+      ip5m: WALNUT_ADMIN_RISK_THRESHOLD_DEFAULTS.rateLimitIp5m,
+      device1m: WALNUT_ADMIN_RISK_THRESHOLD_DEFAULTS.rateLimitDevice1m,
+      user1m: WALNUT_ADMIN_RISK_THRESHOLD_DEFAULTS.rateLimitUser1m,
     },
-  } as const
+  }
 
   /**
-   * Risk level thresholds
+   * Risk level thresholds (code defaults / fail-closed baseline)
    */
-  readonly riskLevel = {
-    critical: 0.8,
-    high: 0.6,
+  readonly riskLevel: ISecurityRiskLevelThresholds = {
+    critical: WALNUT_ADMIN_RISK_THRESHOLD_DEFAULTS.riskLevelCritical,
+    high: WALNUT_ADMIN_RISK_THRESHOLD_DEFAULTS.riskLevelHigh,
     medium: 0.3,
     low: 0.0,
-  } as const
+  }
+
+  private static mapPolicyValue(value: IRiskThresholdPolicyValue): {
+    thresholds: ISecurityRiskThresholdsShape
+    riskLevel: ISecurityRiskLevelThresholds
+  } {
+    return {
+      thresholds: {
+        device: {
+          newDeviceDays: value.deviceNewDays,
+          recentDeviceDays: value.deviceRecentDays,
+        },
+        userDevice: { inactiveDays: value.userDeviceInactiveDays },
+        failedLogin: { threshold: value.failedLoginThreshold },
+        rate: {
+          ip1m: value.rateLimitIp1m,
+          ip5m: value.rateLimitIp5m,
+          device1m: value.rateLimitDevice1m,
+          user1m: value.rateLimitUser1m,
+        },
+      },
+      riskLevel: {
+        critical: value.riskLevelCritical,
+        high: value.riskLevelHigh,
+        medium: 0.3,
+        low: 0.0,
+      },
+    }
+  }
+
+  /**
+   * 解析生效风险阈值（Policy Center auth.risk.thresholds）：
+   * - enforce：应用策略值；
+   * - observe：候选值不生效，返回代码基准值并记录 would_apply / would_deny；
+   * - 读取失败 / 非法 / 未装配运行时：回落代码常量。
+   */
+  async resolveThresholds(): Promise<IResolvedRiskThresholds> {
+    const baseline = { ...WALNUT_ADMIN_RISK_THRESHOLD_DEFAULTS }
+    let decision: IPolicyRuntimeDecision<IRiskThresholdPolicyValue>
+    if (this.policyRuntime === undefined) {
+      decision = {
+        key: 'auth.risk.thresholds',
+        value: baseline,
+        candidate: null,
+        mode: 'enforce',
+        configuredMode: 'enforce',
+        expired: false,
+        source: 'default',
+        version: 0,
+        readFailed: false,
+        decision: 'default',
+        reason: 'no_candidate_default',
+        changed: false,
+        note: null,
+      }
+    } else {
+      decision = await this.policyRuntime.resolveRuntimePolicy<IRiskThresholdPolicyValue>(
+        'auth.risk.thresholds',
+        {
+          baseline,
+          wouldDeny: isRiskThresholdPolicyValueStricter,
+        },
+      )
+    }
+    const value = normalizeRiskThresholdPolicyValue(decision.value)
+    const mapped = SecurityRiskConfigService.mapPolicyValue(value)
+    return { ...mapped, value, decision }
+  }
 
   /**
    * High-risk countries/regions

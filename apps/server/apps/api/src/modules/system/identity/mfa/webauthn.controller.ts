@@ -1,14 +1,28 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Optional,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import {
+  AuthAuditService,
   AuthCookieService,
   AuthRefreshEntryGuard,
   AuthTokenRotationDTO,
   shouldExposeRefreshTokenInBody,
+  WalnutAdminAuthAuditEvent,
 } from '@walnut-server/auth'
 
 import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
+import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
   RequireClientType,
@@ -16,24 +30,33 @@ import {
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorUser,
+  WalnutAdminDecoratorVisitorDeny,
   WalnutAdminGuardLockFree,
   WalnutAdminGuardMFAFree,
+  WalnutAdminGuardRequireSensitive,
 } from '@walnut-server/guards'
 import {
   SysUserMfaWebauthnAuthenticateOptionsDTO,
   SysUserMfaWebauthnAuthenticateVerifyDTO,
+  SysUserMfaWebauthnCredentialDTO,
+  SysUserMfaWebauthnListDTO,
   SysUserMfaWebauthnRegisterOptionsDTO,
   SysUserMfaWebauthnRegisterResponseDTO,
   SysUserMfaWebauthnRegisterVerifyDTO,
   SysUserMfaWebauthnService,
 } from '@walnut-server/identity'
+import { AuthMetricsService } from '@walnut-server/observability'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import { ClientType, Realm, SystemRoutes } from '@walnut/contract'
 
 @Controller(SystemRoutes.USER_MFA_WEBAUTHN)
 @ApiTags('system/user/mfa/webauthn')
-@RequireRealm(Realm.ADMIN)
-// K7c：miniapp / mobile-app 的 admin 会话可走 WebAuthn 第二因子通道（设备支持时）；
-// 不支持时客户端提示改用 TOTP / 备用码 / Web。端点允许集与 TOTP 同源。
+// 双域自助：admin / app 账号均可管理自己的 WebAuthn 凭据（app MFA 策略行开启时使用）；
+// 端点只按 token userId 限定自身，不承载管理面操作。
+@RequireRealm(Realm.ADMIN, Realm.APP)
 @RequireClientType(
   ClientType.ADMIN_WEB,
   ClientType.ADMIN_DESKTOP,
@@ -46,7 +69,75 @@ export class SysUserMfaWebauthnController {
   constructor(
     private readonly userMfaWebauthnService: SysUserMfaWebauthnService,
     private readonly authCookieService: AuthCookieService,
+    private readonly authAuditService: AuthAuditService,
+    // @Optional：纯单测只构造前三个参数，不装观测模块时静默跳过。
+    @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {}
+
+  @Get('list')
+  @HttpCode(HttpStatus.OK)
+  @WalnutTx()
+  @ApiWalnutOkResponse({
+    description: 'list current user WebAuthn credentials (metadata only, no public key)',
+    DTO: SysUserMfaWebauthnListDTO,
+  })
+  async listCredentials(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
+    @WalnutTxSession() ctx: WalnutTxContext,
+  ) {
+    const items = await this.userMfaWebauthnService.listCredentials(
+      user.userId,
+      deviceId,
+      user.sid ?? '',
+      ctx.em,
+    )
+
+    return new SysUserMfaWebauthnListDTO({
+      items: items.map((item) => new SysUserMfaWebauthnCredentialDTO(item)),
+    })
+  }
+
+  @Delete('unbind/:id')
+  @HttpCode(HttpStatus.OK)
+  @WalnutTx()
+  @ApiWalnutOkResponse({
+    description:
+      'unbind one own WebAuthn credential (requires existing-factor proof when MFA is configured)',
+    primitive: 'boolean',
+  })
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
+    allowChoose: true,
+  })
+  @WalnutAdminDecoratorVisitorDeny()
+  async unbindCredential(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
+    @WalnutTxSession() ctx: WalnutTxContext,
+    @WalnutAdminDecoratorParamUuid('id') id: string,
+  ) {
+    await this.userMfaWebauthnService.unbindCredential(
+      user.userId,
+      deviceId,
+      user.sid ?? '',
+      id,
+      ctx.em,
+    )
+
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.MFA_CREDENTIAL_UNBIND,
+      outcome: 'success',
+      userId: user.userId,
+      deviceId,
+      sessionId: user.sid ?? null,
+      reason: 'webauthn',
+      meta: { factor: 'webauthn', credentialRowId: id },
+    })
+
+    return true
+  }
 
   @Post('register/options')
   @HttpCode(HttpStatus.OK)
@@ -54,6 +145,7 @@ export class SysUserMfaWebauthnController {
     description: 'generate WebAuthn registration options',
     DTO: SysUserMfaWebauthnRegisterResponseDTO,
   })
+  @WalnutAdminDecoratorVisitorDeny()
   async generateRegistrationOptions(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -76,12 +168,13 @@ export class SysUserMfaWebauthnController {
     description: 'verify and save WebAuthn registration',
     primitive: 'boolean',
   })
+  @WalnutAdminDecoratorVisitorDeny()
   async verifyAndSaveRegistration(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Body() dto: SysUserMfaWebauthnRegisterVerifyDTO,
   ) {
-    return this.userMfaWebauthnService.verifyAndSaveRegistration(
+    const res = await this.userMfaWebauthnService.verifyAndSaveRegistration(
       user.userId,
       deviceId,
       dto.name,
@@ -89,6 +182,23 @@ export class SysUserMfaWebauthnController {
       // finish 腿原子消费 MFA_ENROLL 票
       { reauthToken: dto?.reauthToken ?? '', sessionId: user.sid ?? '' },
     )
+
+    // 纯 WebAuthn 绑定此前只有 options/verify 成功码与 DB 行、无专用审计；补增量事件。
+    // 只记因子与标识，不记录 credential id / 公钥 / 认证器数据。
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.MFA_CREDENTIAL_BIND,
+      outcome: 'success',
+      userId: user.userId,
+      realm: user.realm ?? null,
+      clientType: user.ct ?? null,
+      deviceId: deviceId === '' ? null : deviceId,
+      sessionId: user.sid ?? null,
+      reason: 'webauthn',
+      factor: 'webauthn',
+      meta: { factor: 'webauthn' },
+    })
+
+    return res
   }
 
   @Post('authenticate/options')
@@ -129,11 +239,49 @@ export class SysUserMfaWebauthnController {
     // B7b 归一：mfa 表写腿迁 PG —— 双句柄收成单 em
     // revoke-and-insert：verify 轮换 RT —— 新 jti 回种 cookie，
     // 否则客户端旧 jti 已撤销、下次 refresh 必 40102
-    const {
-      accessToken,
-      jti: newJti,
-      clientType: rowClientType,
-    } = await this.userMfaWebauthnService.verifyAuthentication(jti, deviceId, user, dto, ctx.em)
+    const metricRealm = req.auth?.subject?.realm ?? user.realm ?? 'unknown'
+    const metricClientType = req.auth?.subject?.clientType ?? user.ct ?? 'unknown'
+
+    let verification: Awaited<ReturnType<SysUserMfaWebauthnService['verifyAuthentication']>>
+    try {
+      verification = await this.userMfaWebauthnService.verifyAuthentication(
+        jti,
+        deviceId,
+        user,
+        dto,
+        ctx.em,
+      )
+    } catch (error) {
+      this.authMetrics?.recordMfaVerify({
+        realm: metricRealm,
+        clientType: metricClientType,
+        factor: 'webauthn',
+        success: false,
+      })
+      // 认证器验证失败留痕（含因子；不含 challenge / 签名 / 凭据材料）。
+      this.authAuditService.emit({
+        type: WalnutAdminAuthAuditEvent.MFA_VERIFY,
+        outcome: 'failure',
+        userId: user.userId,
+        realm: user.realm ?? null,
+        clientType: user.ct ?? null,
+        deviceId: deviceId === '' ? null : deviceId,
+        sessionId: user.sid ?? null,
+        factor: 'webauthn',
+        reason: 'verify-failed',
+        meta: { factor: 'webauthn' },
+      })
+      throw error
+    }
+
+    this.authMetrics?.recordMfaVerify({
+      realm: metricRealm,
+      clientType: metricClientType,
+      factor: 'webauthn',
+      success: true,
+    })
+
+    const { accessToken, jti: newJti, clientType: rowClientType } = verification
     this.authCookieService.setRTJtiCookie(req, newJti)
 
     return new AuthTokenRotationDTO({

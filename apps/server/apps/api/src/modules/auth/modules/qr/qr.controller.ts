@@ -39,11 +39,10 @@ import {
 /**
  * 自建扫码登录 · 服务端端点（计划 §3.1 / §7.3 Q1）。
  *
- * 路由 = contract `AuthRoutes.QR` 前缀 + 相对段（与 `AuthRoutes.QR_*` 逐字对应）；
- * 身份语义只由内核 metadata 表达（ticket/status/cancel/exchange 匿名 + Web 允许集；
- * scan/confirm 已登录 admin + admin-web/desktop/miniapp/mobile-app 的 admin 会话）。
- * controller 不手写 realm/clientType 比较，只把传输事实交给 LoginIntentQrService。
- * step-up 装饰器仓内暂无（现有 SensitiveGuard 语义不同），confirm 的 40119 接线留 Q3。
+ * 路由 = contract `AuthRoutes.QR` 前缀 + 相对段；身份语义只由内核 metadata 表达
+ * （ticket/status/cancel/exchange 匿名 + Web 双域；scan/confirm 双域 + 四端；目标域 /
+ * 同域矩阵由 LoginIntentQrService 按票快照裁决）。controller 不手写 realm/clientType
+ * 比较，只把传输事实交给 LoginIntentQrService；step-up 装饰器仓内暂无。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
  */
 @Controller(AuthRoutes.QR)
@@ -66,12 +65,13 @@ export class QrController {
       'QR login: web creates a pending ticket; no session or token is issued by this endpoint',
   })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN)
+  @RequireRealm(Realm.ADMIN, Realm.APP)
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async createTicket(@Req() req: IWalnutAdminExpressRequest, @Body() payload: QrTicketRequestDTO) {
     const result = await this.qrService.create({
       web: this.resolveWebFacts(req),
       replace: payload.replace === true,
+      targetRealm: payload.targetRealm ?? null,
     })
 
     return new QrTicketResponseDTO(result)
@@ -89,7 +89,7 @@ export class QrController {
       'QR login: web device polls its own ticket; state/version/masked account only, no token',
   })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN)
+  @RequireRealm(Realm.ADMIN, Realm.APP)
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async getStatus(@Req() req: IWalnutAdminExpressRequest, @Body() payload: QrTicketRefRequestDTO) {
     const result = await this.qrService.getStatus({
@@ -100,6 +100,7 @@ export class QrController {
     return new QrStatusResponseDTO({
       state: result.state,
       version: result.version,
+      targetRealm: result.targetRealm,
       approved: result.approved === null ? null : new QrStatusApprovedDTO(result.approved),
     })
   }
@@ -110,9 +111,10 @@ export class QrController {
     description: 'Bind the QR ticket to the confirming app account (scan step; no token)',
     DTO: QrScanResponseDTO,
   })
-  @RequireRealm(Realm.ADMIN)
-  // Q2 admin-web 确认页 + K7c miniapp / mobile-app 的 **admin 会话**（app 会话被 @RequireRealm 拒绝）。
-  // ticket / status / cancel / exchange 仍只允许 Web 载体；动态 provider 落地后迁运行时允许集。
+  @RequireRealm(Realm.ADMIN, Realm.APP)
+  // Q2 admin-web 确认页 + miniapp / mobile-app（admin / app 双域会话均可确认）；
+  // 具体目标域 / 同域矩阵由 LoginIntentQrService 按票快照裁决（跨域 40054）。
+  // ticket / status / cancel / exchange 仍只允许 Web 载体。
   @RequireClientType(
     ClientType.ADMIN_WEB,
     ClientType.ADMIN_DESKTOP,
@@ -139,8 +141,8 @@ export class QrController {
     DTO: QrConfirmResponseDTO,
   })
   // Q3：按策略追加 step-up（40119）；仓内暂无 @RequireStepUp，本轮不手写第二套判定。
-  @RequireRealm(Realm.ADMIN)
-  // Q2 确认页（admin-web）与 scan 同一静态允许集；动态 provider 的关系见 scan 处注释。
+  @RequireRealm(Realm.ADMIN, Realm.APP)
+  // Q2 确认页（admin-web）与 scan 同一静态允许集；同域矩阵由 QR service 裁决。
   @RequireClientType(
     ClientType.ADMIN_WEB,
     ClientType.ADMIN_DESKTOP,
@@ -170,7 +172,7 @@ export class QrController {
   @UseGuards(AuthRequestOriginGuard)
   @Public({ reason: 'QR login: web cancels its own ticket; only the bound web device can cancel' })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN)
+  @RequireRealm(Realm.ADMIN, Realm.APP)
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async cancel(@Req() req: IWalnutAdminExpressRequest, @Body() payload: QrTicketRefRequestDTO) {
     const result = await this.qrService.cancel({
@@ -198,7 +200,7 @@ export class QrController {
       'QR login exchange: approved ticket + bound web device + confirming admin account prove the flow; CAP intent is endpoint-free here',
   })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN)
+  @RequireRealm(Realm.ADMIN, Realm.APP)
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async exchange(
     @WalnutTxSession() ctx: WalnutTxContext,

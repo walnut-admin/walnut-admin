@@ -25,17 +25,24 @@ const CODE_OWNERS: Record<string, readonly string[]> = {
     'libs/app-domain/src/error/error.controller.ts',
     // WS 握手：消费 policy decision 的 40121 语义（socket.io 只能回 Error）
     'apps/api/src/socket/socket.middleware.ts',
+    // 只读策略目录投影（auth.kernel-error-ownership 文档表，不抛出）
+    'libs/auth/src/modules/policy-center/policy-center.registry.ts',
   ],
   '40122': [
     'libs/auth/src/modules/admission/auth-policy.service.ts',
+    // 纯 resolver：只产出受控决策码（40122）供 policy service / registration 消费
+    'libs/auth/src/modules/admission/auth-policy.resolver.ts',
+    // OTP 注册策略读取失败：共享入口 fail-closed（由 evaluateRegistration 决策 40122 映射）
+    'libs/auth/src/modules/otp/otp.service.ts',
     'libs/auth/src/modules/jwt/access-payload.validator.ts',
     'libs/auth/src/modules/refresh/shared/refresh.shared.service.ts',
     'libs/auth/src/modules/oauth/shared/oauth-state.service.ts',
     'libs/auth/src/modules/wechat/wechat-auth.service.ts',
     'libs/guards/src/guards/realm.guard.ts',
-    'apps/api/src/modules/security/sign/miniapp-sign.controller.ts',
     'libs/exceptions/src/business/auth.ts',
     'libs/app-domain/src/error/error.controller.ts',
+    // 只读策略目录投影（auth.kernel-error-ownership 文档表，不抛出）
+    'libs/auth/src/modules/policy-center/policy-center.registry.ts',
   ],
 }
 

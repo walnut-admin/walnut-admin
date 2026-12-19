@@ -155,7 +155,7 @@ describe('B7b user_mfa (on real PG)', () => {
     expect(updated!.lastUsedAt).not.toBeNull()
   })
 
-  it('P3-23 备用码：确定性哈希（域+userId）+ AES-GCM 逐项加密存储；旧随机盐 HMAC 不可解密（存量失效）', async () => {
+  it('备用码：确定性哈希（域+userId）+ AES-GCM 逐项加密存储；旧随机盐 HMAC 不可解密（存量失效）', async () => {
     const userId = await seedUser()
     const otherUserId = await seedUser()
     const formatted = 'ABCD-EFGH-JKLM'
@@ -232,18 +232,18 @@ describe('B7b user_mfa (on real PG)', () => {
     // 「本设备已通过 MFA 验证」的缓存，再停用。
     await app.get(AppTechCacheMfaService).setVerifiedCache(userId, 'd-status', 'd-status-session')
 
-    await totpService.updateStatus(userId, 'd-status', false)
+    await totpService.updateStatus(userId, 'd-status', 'd-status-session', false)
     expect(await mfaRepo.findActiveTotpByUserId(userId)).toBeNull()
     expect(await mfaRepo.findTotpByUserId(userId)).not.toBeNull()
 
-    expect(await totpService.unbindTotp(userId, 'd-status')).toBe(true)
+    expect(await totpService.unbindTotp(userId, 'd-status', 'd-status-session')).toBe(true)
     expect(await countMfa(userId)).toBe(0)
     const rows: Array<{ mfa_setup: boolean }> = await pgDataSource.query(
       'SELECT mfa_setup FROM sys_user WHERE id = $1',
       [userId],
     )
     expect(rows[0]?.mfa_setup, '②：unbind 后账号级 mfa_setup 必须立即为 false').toBe(false)
-    await expect(totpService.unbindTotp(userId, 'd-status')).rejects.toThrow()
+    await expect(totpService.unbindTotp(userId, 'd-status', 'd-status-session')).rejects.toThrow()
   })
 
   it('aggregateMfaTypeStats：GROUP BY 只统计 status=true 的 totp/webauthn 类型（同类型多设备只算一种）', async () => {
@@ -282,7 +282,7 @@ describe('B7b user_mfa (on real PG)', () => {
     expect(statA!.typeCount).toBe(2)
   })
 
-  it('P2-24：跨设备同类型只算一种 —— 两台设备各一个 webauthn → 运行时与 cron 同源判据', async () => {
+  it('跨设备同类型只算一种 —— 两台设备各一个 webauthn → 运行时与 cron 同源判据', async () => {
     const userId = await seedUser()
     await mfaRepo.createMfa({
       userId,

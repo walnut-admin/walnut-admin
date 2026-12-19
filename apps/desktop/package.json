@@ -1,6 +1,6 @@
 {
   "name": "@walnut/desktop",
-  "version": "0.2.8",
+  "version": "0.3.0",
   "private": true,
   "description": "桌面端壳（Electron + electron-vite）：主进程 loopback 服务承载 admin dist，并把 /api、/socket 反代到后端；提供未签名 Windows NSIS 分发（P3）与 GitHub Releases 自动更新（P4）",
   "license": "MIT",
@@ -16,7 +16,8 @@
     "types:check": "tsrs --noEmit --pretty",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:smoke": "electron-vite build && playwright test"
+    "test:smoke": "electron-vite build && playwright test",
+    "test:loopback": "electron-vite build && playwright test --config playwright.loopback.config.ts"
   },
   "dependencies": {
     "electron-updater": "6.8.12",

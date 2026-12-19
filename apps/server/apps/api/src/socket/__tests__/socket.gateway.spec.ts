@@ -46,7 +46,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('socketGateway.afterInit：F-01 admin UI 门禁（fail-closed）', () => {
+describe('socketGateway.afterInit：admin UI 门禁（fail-closed）', () => {
   it('两个变量都未配置 → 不挂载 instrument，warn 提示', () => {
     const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
     const { gateway, socketService } = createGatewayClass(SocketGateway, {})

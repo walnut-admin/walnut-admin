@@ -31,6 +31,7 @@ function row(overrides: Partial<Parameters<typeof analyzePasswordIdentity>[0]> =
     userId: USER_ID,
     value: ENCRYPTED_RECORD,
     valueHash: RECORD_HASH,
+    metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
     ...overrides,
   }
 }
@@ -60,6 +61,22 @@ describe('analyzePasswordIdentity：stale 三类判定', () => {
       suggestion: '—',
     })
     expect(hasCredentialProblem(result)).toBe(false)
+  })
+
+  it('stale-format：metadata.format 缺失 / 未知（非 opaque-v1）⇒ 不按 OPAQUE 认可', () => {
+    for (const [metadata, expected] of [
+      [{}, '缺失'],
+      [{ format: 'future-format-v9' }, 'future-format-v9'],
+      [null, '缺失'],
+    ] as const) {
+      const result = analyzePasswordIdentity(row({ metadata }), KEYS)
+      expect(result.format).toBe('stale-format')
+      expect(result.hashMatch).toBeNull()
+      expect(result.detail).toContain('metadata.format 不是 opaque-v1')
+      expect(result.detail).toContain(expected)
+      expect(result.suggestion).toContain('pnpm walnut db:seed:pg --admin alice')
+      expect(hasCredentialProblem(result)).toBe(true)
+    }
   })
 
   it('stale-format：value 是旧明文（不是 AES 信封）⇒ 解密失败，hash 不可校验', () => {

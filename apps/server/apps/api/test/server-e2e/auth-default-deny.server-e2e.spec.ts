@@ -1,16 +1,19 @@
 import type { Client } from 'pg'
+import type { RedisClientType } from 'redis'
+import type { MatrixUsers } from './helpers/users'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ServerE2eApiClient } from './helpers/client'
 import { serverE2eIdentity } from './helpers/const'
 import { assertServerE2eExpectedMode } from './helpers/sentinels'
-import { createHarnessPgClient } from './helpers/setup'
+import { createHarnessPgClient, createHarnessRedisClient } from './helpers/setup'
+import { createMatrixUsers } from './helpers/users'
 
 /**
  * K5 · `AUTH_ADMISSION_MODE=default-deny` 真实 e2e（真实子进程 + 真实 TCP/HTTP）。
  *
  * 覆盖：
- * - 资源授权全局执行：seed admin（admin 角色，无 `system:user:list`）→ 40105；
- * - 切到 root 后同一端点 20000（Permission/Role 由全局 Authorization 执行）；
+ * - 资源授权全局执行：专用低权限 fixture（零权限角色，无 `system:user:list`）→ 40105；
+ * - root（seed admin 临时提升）同一端点 20000（Permission/Role 由全局 Authorization 执行）；
  * - `@AuthenticatedOnly` / `@Public` 不被 default-deny 误杀；
  * - `AppKeyCurrent` 两条分支：AES_KEY_URL 登录即可读、RSA_PAIR 判 `app:key:read`；
  * - 跨 realm 端点对 admin AT → 40122（RealmGuard access enforce）。
@@ -38,9 +41,10 @@ function codeOf(response: { status: number; body: unknown }): number {
 describe.skipIf(!IS_DEFAULT_DENY)(
   'server-e2e default-deny（AUTH_ADMISSION_MODE=default-deny）',
   () => {
-    let web: ServerE2eApiClient
     let desktop: ServerE2eApiClient
     let pg: Client
+    let redis: RedisClientType
+    let users: MatrixUsers
     const observed: Record<string, number | string> = {}
 
     /**
@@ -68,50 +72,13 @@ describe.skipIf(!IS_DEFAULT_DENY)(
       await client.refresh()
     }
 
-    async function elevateSeedAdminToRoot(): Promise<void> {
-      const rootRole = await pg.query<{ id: string }>(
-        `SELECT id FROM sys_role WHERE role_name = 'root' AND realm = 'admin' LIMIT 1`,
-      )
-      const rootRoleId = rootRole.rows[0]?.id
-      expect(rootRoleId).toBeTruthy()
-
-      const seedUser = await pg.query<{ id: string }>(
-        'SELECT id FROM sys_user WHERE user_name = $1 LIMIT 1',
-        [identity.adminUserName],
-      )
-      const seedUserId = seedUser.rows[0]?.id
-      expect(seedUserId).toBeTruthy()
-
-      await pg.query('DELETE FROM sys_user_role WHERE user_id = $1', [seedUserId])
-      await pg.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
-        seedUserId,
-        rootRoleId,
-      ])
-      await pg.query(
-        `UPDATE sys_user
-          SET mfa_setup = true, role_mode = 'combinable', current_role_id = $2, updated_at = now()
-        WHERE id = $1`,
-        [seedUserId, rootRoleId],
-      )
-    }
-
     beforeAll(async () => {
       pg = await createHarnessPgClient()
-      // seed 的演示 admin 默认不是 root（admin 角色）；保留该状态做 40105 断言。
-      // 开启 mfa_setup 只是让它通过浏览器端 MFA 基线（已配置 → 依赖设备信任刷新）。
-      const seedUser = await pg.query<{ id: string }>(
-        `UPDATE sys_user SET mfa_setup = true, updated_at = now()
-          WHERE user_name = $1
-          RETURNING id`,
-        [identity.adminUserName],
-      )
-      expect(seedUser.rows[0]?.id).toBeTruthy()
+      redis = await createHarnessRedisClient()
+      // 低权限断言使用独立 fixture 的零权限角色用户（无 system:user:list）；
+      // 同时把 seed admin 临时提升为 root，提供 root 短路与跨 realm 对照。
+      users = await createMatrixUsers({ identity, pg, redis })
 
-      web = await ServerE2eApiClient.create(identity.baseUrl, {
-        apiPrefix: identity.apiPrefix,
-        apiVersion: identity.apiVersion,
-        opaqueServerIdentifier: identity.opaqueServerIdentifier,
-      })
       desktop = await ServerE2eApiClient.create(identity.baseUrl, {
         apiPrefix: identity.apiPrefix,
         apiVersion: identity.apiVersion,
@@ -120,51 +87,69 @@ describe.skipIf(!IS_DEFAULT_DENY)(
     })
 
     afterAll(async () => {
+      const failures: string[] = []
+
+      try {
+        await users?.cleanup()
+      } catch (error) {
+        failures.push(
+          `清理 fixture 用户失败：${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+
+      try {
+        await users?.restoreRootActor()
+      } catch (error) {
+        failures.push(
+          `还原 seed admin 角色失败：${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+
       await pg?.end()
+      await redis?.quit()
       console.log(`[server-e2e][default-deny] observed: ${JSON.stringify(observed)}`)
+
+      if (failures.length > 0) {
+        throw new Error(`[server-e2e][default-deny] afterAll 失败：\n- ${failures.join('\n- ')}`)
+      }
     })
 
-    it('seed admin（非 root、无 system:user:list）→ /system/user/list 40105', async () => {
-      await web.loginWithOpaque({
-        userName: identity.adminUserName,
-        password: identity.adminPassword,
-      })
-      await trustCurrentDevice(web)
-
-      const userList = await web.root('POST', '/system/user/list', {})
+    it('非 root 低权限 fixture（零权限角色，无 system:user:list）→ /system/user/list 40105', async () => {
+      const userList = await users.zero.client.root('POST', '/system/user/list', {})
       observed['non-root.user.list'] = codeOf(userList)
+      expect(userList.status).toBe(200)
       expect(codeOf(userList)).toBe(40105)
     })
 
     it('密钥端点：AES_KEY_URL 登录即可读（20000）；RSA_PAIR 无 app:key:read → 40105', async () => {
-      const aes = await web.root('GET', '/app/key/current/AES_KEY_URL')
+      const aes = await users.zero.client.root('GET', '/app/key/current/AES_KEY_URL')
       observed['non-root.key.aes'] = codeOf(aes)
       expect(aes.status).toBe(200)
       expect(codeOf(aes)).toBe(20000)
 
-      const rsa = await web.root('GET', '/app/key/current/RSA_PAIR')
+      const rsa = await users.zero.client.root('GET', '/app/key/current/RSA_PAIR')
       observed['non-root.key.rsa'] = codeOf(rsa)
       expect(rsa.status).toBe(200)
       expect(codeOf(rsa)).toBe(40105)
     })
 
     it('@AuthenticatedOnly / @Public 不被 default-deny 误杀：/auth/permissions 20000、公开探针 20000', async () => {
-      const permissions = await web.root('GET', '/auth/permissions')
+      const permissions = await users.zero.client.root('GET', '/auth/permissions')
       observed['authenticated-only.permissions'] = codeOf(permissions)
       expect(permissions.status).toBe(200)
       expect(codeOf(permissions)).toBe(20000)
 
-      const publicProbe = await web.request({ method: 'GET', path: '/system/lang/list/public' })
+      const publicProbe = await users.guest.request({
+        method: 'GET',
+        path: '/system/lang/list/public',
+      })
       observed['public.lang.list'] = codeOf(publicProbe)
       expect(publicProbe.status).toBe(200)
       expect(codeOf(publicProbe)).toBe(20000)
     })
 
-    it('切到 root 后：/system/user/list 20000（全局 Authorization 的 root 短路）', async () => {
-      await elevateSeedAdminToRoot()
-      await trustCurrentDevice(web)
-
-      const userList = await web.root('POST', '/system/user/list', {})
+    it('root 账号：/system/user/list 20000（全局 Authorization 的 root 短路）', async () => {
+      const userList = await users.root.client.root('POST', '/system/user/list', {})
       observed['root.user.list'] = codeOf(userList)
       expect(userList.status).toBe(200)
       expect(codeOf(userList)).toBe(20000)
@@ -188,13 +173,11 @@ describe.skipIf(!IS_DEFAULT_DENY)(
     })
 
     it('无 token 访问 /system/user/list → 40101（JWT 先于准入）', async () => {
-      web.setAuth(null)
-
-      const response = await web.request({
+      const response = await users.guest.request({
         method: 'POST',
         path: '/system/user/list',
         body: {},
-        sign: false,
+        sign: true,
       })
       observed['anonymous.user.list'] = codeOf(response)
 

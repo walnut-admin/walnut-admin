@@ -2,7 +2,11 @@ import type { components } from '@walnut/api-types'
 import type { MobileHttpClient } from '@/http/fetch-client'
 import type { ExpectedSessionIdentity, SessionStore, StoredAuthSession } from '@/session/session'
 import { AuthRoutes, SystemEndpointRoutes } from '@walnut/contract'
-import { applyAuthResponse } from '@/session/session'
+import {
+  applyAuthResponse,
+  clearMobileSessionAfterCommitFailure,
+  MobileSessionError,
+} from '@/session/session'
 
 /**
  * MFA(TOTP) 第二因子（仅 admin realm 会话有义务 / 权限）。
@@ -39,9 +43,27 @@ export function createMfaApi(deps: {
         data: { code: code.trim(), trusted } satisfies MfaTotpVerifyRequest,
       })
 
-      return applyAuthResponse(deps.store, response, deps.identity, {
-        requireRefreshToken: true,
-      })
+      try {
+        // AuthRefreshEntryGuard 已在服务端换锁旧 RT：轮换响应必须回新 jti，
+        // 不能沿用会话里已被撤销的旧 RT（`requireRefreshToken:true` 要求响应真的带新 RT）。
+        if (typeof response?.refreshToken !== 'string' || response.refreshToken === '') {
+          throw new MobileSessionError(
+            'MISSING_REFRESH_TOKEN',
+            'MFA verify response is missing refreshToken (non-browser clients must persist it)',
+          )
+        }
+        // SDK `commitAuthResponse`（refresh 模式）：合并旧 sessionKey / userName、写安全存储、
+        // `await flush`、回读校验；新 RT 先落盘再返回，避免杀进程后旧 RT 已失效。
+        const session = await applyAuthResponse(deps.store, response, deps.identity, {
+          requireRefreshToken: true,
+        })
+        return session
+      } catch (error) {
+        // 轮换响应残缺 / 串端 / 落盘失败：不留下半截会话（旧 RT 已不可用）；
+        // 经 SDK clearSession 统一清理（version / step-up / signKey / onCleared 事件）。
+        await clearMobileSessionAfterCommitFailure(deps.store, deps.identity, error)
+        throw error
+      }
     },
   }
 }

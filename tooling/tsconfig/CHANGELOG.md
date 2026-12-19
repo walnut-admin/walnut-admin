@@ -1,5 +1,11 @@
 # @walnut/tsconfig
 
+## 0.3.0
+
+### 重构
+
+- [`228e097`](https://github.com/walnut-admin/walnut-admin/commit/228e0978555ea3469dc43310e4995e762286644f) **sign-sdk** move signing SDK into platform-any/sdk group container
+
 ## 0.2.8
 
 ## 0.2.7

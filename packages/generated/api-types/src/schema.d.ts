@@ -327,85 +327,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/app/password/login": {
+    "/auth/capabilities": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Unified auth capabilities (public read-only probe) */
+        get: operations["AuthCapabilitiesController_getCapabilities"];
         put?: never;
-        /** Sign in app realm with phone/email + password (issues AT/RT/sessionKey) */
-        post: operations["AppPasswordController_login"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/app/password/set": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Set app password for the first time (requires a reauth ticket from OTP) */
-        post: operations["AppPasswordController_setPassword"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/app/password/change": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Change app password with the current password proof */
-        post: operations["AppPasswordController_changePassword"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/app/password/reauth/otp/send": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Send re-auth OTP to the verified login email/phone on file */
-        post: operations["AppPasswordController_reauthOtpSend"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/app/password/reauth/otp/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Verify re-auth OTP and return a one-time ticket for password set */
-        post: operations["AppPasswordController_reauthOtpVerify"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -525,6 +457,57 @@ export interface paths {
         put?: never;
         /** Auth with google fed_cm */
         post: operations["AuthGoogleController_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/opaque/login/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start unified OPAQUE login with identifier (userName / verified email / verified sms) */
+        post: operations["AuthOpaqueLoginController_startLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/opaque/login/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish unified OPAQUE login with canonical userName and finish */
+        post: operations["AuthOpaqueLoginController_finishLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/opaque/login/client-error": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report a client-side OPAQUE failure (always answers 40103) */
+        post: operations["AuthOpaqueLoginController_reportClientError"];
         delete?: never;
         options?: never;
         head?: never;
@@ -769,6 +752,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/opaque/user/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current user OPAQUE password status (set / usable / resetRequired) */
+        get: operations["AuthOpaqueUserController_getPasswordStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/opaque/admin/password/update/start": {
         parameters: {
             query?: never;
@@ -814,6 +814,23 @@ export interface paths {
         put?: never;
         /** Clear password for user */
         post: operations["AuthOpaqueAdminController_clearPasswordFinish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password/strength/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Password strength / breach check by SHA-1 prefix (k-anonymity) */
+        post: operations["PasswordStrengthController_check"];
         delete?: never;
         options?: never;
         head?: never;
@@ -971,7 +988,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** WeChat miniapp login: bound openid gets AT/RT/signKey; unbound gets phone_required + bindTicket (40131/40132/40133/40136/40104/42901/50302) */
+        /** WeChat miniapp login: bound openid gets AT/RT/sessionKey; unbound gets phone_required + bindTicket (40131/40132/40133/40136/40104/42901/50302) */
         post: operations["WechatController_login"];
         delete?: never;
         options?: never;
@@ -988,7 +1005,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** WeChat miniapp phone login/bind: phone quick-verify code + bindTicket/loginCode -> AT/RT/signKey (40131/40133/40134/40135/40136/40108/40104/42901/50302) */
+        /** WeChat miniapp phone login/bind: phone quick-verify code + bindTicket/loginCode -> AT/RT/sessionKey (40131/40133/40134/40135/40136/40108/40104/42901/50302) */
         post: operations["WechatController_phone"];
         delete?: never;
         options?: never;
@@ -1039,7 +1056,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change the app user phone (new phone quick-verify + bound loginCode/old phone code); revokes all sessions and issues new AT/RT/signKey; 40131/40133/40134/40108/40104 */
+        /** Change the app user phone (new phone quick-verify + bound loginCode/old phone code); revokes all sessions and issues new AT/RT/sessionKey; 40131/40133/40134/40108/40104 */
         post: operations["WechatController_changePhone"];
         delete?: never;
         options?: never;
@@ -1387,6 +1404,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/security/sign/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** issue a one-time proof-of-possession challenge for signing public-key registration (required for first registration and force overwrite) */
+        post: operations["SecuritySignController_getChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/security/sign/initial": {
         parameters: {
             query?: never;
@@ -1421,7 +1455,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/security/sign/miniapp/key": {
+    "/security/sign/reset": {
         parameters: {
             query?: never;
             header?: never;
@@ -1430,8 +1464,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app, admin or app realm); 40101/40122/50302 */
-        post: operations["SecuritySignMiniAppController_issueKey"];
+        /** reset the device signing key after proving a fresh login / MFA step-up (clears RSA public key, aesKey and sign ticket) */
+        post: operations["SecuritySignController_reset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1498,7 +1532,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Verify identity and grant sensitive permission */
+        /** Verify identity for the pending sensitive request and issue a one-time X-Sign-Ticket */
         post: operations["SecuritySensitiveController_verify"];
         delete?: never;
         options?: never;
@@ -2053,6 +2087,159 @@ export interface paths {
         head?: never;
         /** enable / disable a (realm, client) policy */
         patch: operations["AuthClientPolicyController_updateStatus"];
+        trace?: never;
+    };
+    "/system/policy-center/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** policy family catalog (descriptors / boundary classes / owners / constraints) */
+        get: operations["PolicyCenterController_catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/policy-center/effective": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** unified effective values with source / version / readFailed / mode */
+        get: operations["PolicyCenterController_effective"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/policy-center/exceptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** read-only time-bound exceptions with active / expired status */
+        get: operations["PolicyCenterController_exceptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/policy-center/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** append-only policy revisions (paged, bounded) */
+        get: operations["PolicyCenterController_revisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/policy-center/revisions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** single revision with computed before/after diff */
+        get: operations["PolicyCenterController_revision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/policy-center/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** dry-run draft policies against matrix / samples (no DB or cache writes) */
+        post: operations["PolicyCenterController_simulate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/policy-center/app-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** update a bounded policy family value (schema validated + CAS + revision + audit) */
+        patch: operations["PolicyCenterController_updateFamilyValue"];
+        trace?: never;
+    };
+    "/system/policy-center/modes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** update observe / enforce mode for a policy family (observe requires expiresAt) */
+        patch: operations["PolicyCenterController_updateMode"];
+        trace?: never;
+    };
+    "/system/policy-center/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** roll back a revision (same validation / audit / cache invalidation as update) */
+        post: operations["PolicyCenterController_rollback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/system/device/initial": {
@@ -3365,6 +3552,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/user/identity/oauth/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List current user linked OAuth identities (providerId masked) */
+        get: operations["SysUserIdentityController_listOAuth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/user/identity/oauth/unbind/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unlink one current user OAuth identity */
+        delete: operations["SysUserIdentityController_unbindOAuth"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/user/lock/read": {
         parameters: {
             query?: never;
@@ -3552,6 +3773,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/user/mfa/totp/backup-codes/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** regenerate TOTP backup codes once (requires MFA_ENROLL reauth + existing factor proof; old codes invalid immediately) */
+        post: operations["SysUserMfaTotpController_regenerateBackupCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/user/mfa/totp/status": {
         parameters: {
             query?: never;
@@ -3564,6 +3802,40 @@ export interface paths {
         put: operations["SysUserMfaTotpController_updateStatus"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/user/mfa/webauthn/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** list current user WebAuthn credentials (metadata only, no public key) */
+        get: operations["SysUserMfaWebauthnController_listCredentials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/user/mfa/webauthn/unbind/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** unbind one own WebAuthn credential (requires existing-factor proof when MFA is configured) */
+        delete: operations["SysUserMfaWebauthnController_unbindCredential"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4917,74 +5189,64 @@ export interface components {
             otp: components["schemas"]["AppAuthOtpCapabilityDTO"];
             wechat: components["schemas"]["AppAuthWechatCapabilityDTO"];
         };
-        AuthSuccessDTO: {
-            accessToken: string;
+        AuthCapabilitiesCarrierDTO: {
+            /** @enum {string} */
+            clientType: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
             /**
-             * refresh token jti (non-browser clients only)
-             * @description Only returned when the RT row client_type is a non-browser client (admin-web / admin-desktop never get it, even if they declare another type). Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.
-             */
-            refreshToken?: string;
-            /**
-             * client type
+             * refresh token transport
              * @enum {string}
              */
-            clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
-            sessionKey: string;
-        };
-        AppPasswordLoginDTO: {
-            /** credential */
-            identifier: string;
+            refreshToken: "cookie" | "body";
             /**
-             * identifier type (sms | email)
+             * CAP solver capability
+             * @enum {string|null}
+             */
+            capSolver?: "cap-js" | "cap-wx" | null;
+            /**
+             * request signing channel
              * @enum {string}
              */
-            type: "email" | "sms";
-            /**
-             * password
-             * Format: password
-             */
-            password: string;
+            sign: "browser" | "session";
+            /** has MFA factor UI */
+            mfaFactorUi: boolean;
+            /** has QR confirm UI */
+            qrConfirmUi: boolean;
+            /** has OPAQUE client runtime */
+            opaqueClient: boolean;
         };
-        AppPasswordSetDTO: {
-            /**
-             * new password
-             * Format: password
-             */
-            password: string;
-            /** one-time reauth ticket */
-            reauthToken: string;
+        AuthCapabilitiesOtpDTO: {
+            sms: components["schemas"]["AppAuthChannelCapabilityDTO"];
+            email: components["schemas"]["AppAuthChannelCapabilityDTO"];
         };
-        AppPasswordChangeDTO: {
-            /**
-             * current password
-             * Format: password
-             */
-            currentPassword: string;
-            /**
-             * new password
-             * Format: password
-             */
-            newPassword: string;
+        AuthCapabilitiesChannelEnabledDTO: {
+            enabled: boolean;
         };
-        AppPasswordReauthOtpSendDTO: {
-            /**
-             * OTP channel (sms | email)
-             * @enum {string}
-             */
-            type: "email" | "sms";
+        AuthCapabilitiesOAuthProvidersDTO: {
+            google: boolean;
+            github: boolean;
+            gitee: boolean;
         };
-        AuthOpaqueReauthTicketDTO: {
-            reauthToken: string;
-            expiresIn: number;
+        AuthCapabilitiesOAuthDTO: {
+            enabled: boolean;
+            providers: components["schemas"]["AuthCapabilitiesOAuthProvidersDTO"];
         };
-        AppPasswordReauthOtpVerifyDTO: {
-            /**
-             * OTP channel (sms | email)
-             * @enum {string}
-             */
-            type: "email" | "sms";
-            /** verify code */
-            verifyCode: string;
+        AuthCapabilitiesChannelsDTO: {
+            otp: components["schemas"]["AuthCapabilitiesOtpDTO"];
+            opaque: components["schemas"]["AuthCapabilitiesChannelEnabledDTO"];
+            qr: components["schemas"]["AuthCapabilitiesChannelEnabledDTO"];
+            oauth: components["schemas"]["AuthCapabilitiesOAuthDTO"];
+            wechat: components["schemas"]["AppAuthWechatCapabilityDTO"];
+        };
+        AuthCapabilitiesRegistrationDTO: {
+            allowed: boolean;
+            /** @enum {string|null} */
+            targetRealm?: "admin" | "app" | null;
+            allowedRealms: ("admin" | "app")[];
+        };
+        AuthCapabilitiesDTO: {
+            carrier: components["schemas"]["AuthCapabilitiesCarrierDTO"];
+            channels: components["schemas"]["AuthCapabilitiesChannelsDTO"];
+            registration: components["schemas"]["AuthCapabilitiesRegistrationDTO"];
         };
         AuthTokenRotationDTO: {
             accessToken: string;
@@ -5014,10 +5276,13 @@ export interface components {
         AuthSessionItemDTO: {
             sid?: string | null;
             deviceId: string;
+            deviceName?: string | null;
             clientType: string;
             realm: string;
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            lastActiveAt?: string | null;
             /** Format: date-time */
             expiresAt: string;
             /** Format: date-time */
@@ -5043,6 +5308,20 @@ export interface components {
              * @enum {string}
              */
             type: "email" | "sms";
+        };
+        AuthSuccessDTO: {
+            accessToken: string;
+            /**
+             * refresh token jti (non-browser clients only)
+             * @description Only returned when the RT row client_type is a non-browser client (admin-web / admin-desktop never get it, even if they declare another type). Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.
+             */
+            refreshToken?: string;
+            /**
+             * client type
+             * @enum {string}
+             */
+            clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
+            sessionKey: string;
         };
         OtpVerifyDTO: {
             /** credential */
@@ -5072,15 +5351,31 @@ export interface components {
              */
             clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
         };
-        AuthOpaqueStartSignInDTO: {
+        AuthOpaqueUnifiedStartLoginResultDTO: {
+            start: string;
+            identifier: string;
+        };
+        AuthOpaqueUnifiedStartLoginDTO: {
+            /** start */
+            start: string;
+            /** identifier */
+            identifier: string;
+            /**
+             * identifierType
+             * @description Optional; when omitted it is auto-detected (contains @ -> email, phone shape -> sms, otherwise userName)
+             * @enum {string}
+             */
+            identifierType?: "userName" | "email" | "sms";
+        };
+        AuthOpaqueFinishSignInDTO: {
             /**
              * user name
              * @description should be unique, used for normal password sign in
              * @default null
              */
             userName: string;
-            /** start */
-            start: string;
+            /** finish */
+            finish: string;
         };
         AuthOpaqueClientErrorDTO: {
             /**
@@ -5095,15 +5390,15 @@ export interface components {
              */
             clientError: "passwordError" | "serverStaticKeyMismatch";
         };
-        AuthOpaqueFinishSignInDTO: {
+        AuthOpaqueStartSignInDTO: {
             /**
              * user name
              * @description should be unique, used for normal password sign in
              * @default null
              */
             userName: string;
-            /** finish */
-            finish: string;
+            /** start */
+            start: string;
         };
         AuthOpaqueStartSignUpDTO: {
             /** start */
@@ -5132,6 +5427,10 @@ export interface components {
         AuthOpaqueReauthStartDTO: {
             /** start */
             start: string;
+        };
+        AuthOpaqueReauthTicketDTO: {
+            reauthToken: string;
+            expiresIn: number;
         };
         AuthOpaqueReauthFinishDTO: {
             /** finish */
@@ -5187,6 +5486,11 @@ export interface components {
             /** one-time password reset token (from password/forget/start) */
             resetToken: string;
         };
+        AuthOpaquePasswordStatusDTO: {
+            set: boolean;
+            usable: boolean;
+            resetRequired: boolean;
+        };
         AuthOpaqueStartChangePasswordForAdminDTO: {
             /**
              * user id (uuid)
@@ -5217,6 +5521,24 @@ export interface components {
             id: string;
             /** reason */
             reason?: string;
+        };
+        PasswordStrengthEntryDTO: {
+            /** @description SHA-1 hex suffix (remaining 35 uppercase characters) */
+            suffix: string;
+            /** @description Matched occurrence count (local + remote sources) */
+            count: number;
+        };
+        PasswordStrengthCheckResultDTO: {
+            /** @description Normalized uppercase 5-character SHA-1 prefix */
+            prefix: string;
+            entries: components["schemas"]["PasswordStrengthEntryDTO"][];
+        };
+        PasswordStrengthCheckRequestDTO: {
+            /**
+             * prefix
+             * @description SHA-1 hex prefix (exactly 5 characters; uppercase normalized)
+             */
+            prefix: string;
         };
         AuthMfaStatusDTO: {
             /** @description enabled or not */
@@ -5263,15 +5585,6 @@ export interface components {
              * @enum {string}
              */
             clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
-            /**
-             * miniapp sign key
-             * @description Per-session HMAC key for X-Sign. Server stores no plaintext key (derived from the session key hash).
-             */
-            signKey?: string;
-            /** sign key id (X-Sign-Key-Id) */
-            signKeyId?: string;
-            /** sign key expiry (epoch ms) */
-            signKeyExpiresAt?: number;
         };
         AuthWechatLoginDTO: {
             /**
@@ -5347,10 +5660,20 @@ export interface components {
             qrPayload?: string | null;
             reused: boolean;
             version: number;
+            /**
+             * target account realm (null = neutral)
+             * @enum {string|null}
+             */
+            targetRealm?: "admin" | "app" | null;
         };
         QrTicketRequestDTO: {
             /** replace active ticket for this web device */
             replace?: boolean;
+            /**
+             * target account realm (admin / app); omitted = neutral ticket
+             * @enum {string|null}
+             */
+            targetRealm?: "admin" | "app" | null;
         };
         QrStatusApprovedDTO: {
             userNameMasked: string;
@@ -5362,6 +5685,11 @@ export interface components {
              */
             state: "PENDING" | "ATTACHED" | "APPROVED" | "CONSUMING" | "CONSUMED" | "DENIED" | "CANCELLED" | "EXPIRED";
             version: number;
+            /**
+             * target account realm (null = neutral)
+             * @enum {string|null}
+             */
+            targetRealm?: "admin" | "app" | null;
             approved?: components["schemas"]["QrStatusApprovedDTO"] | null;
         };
         QrTicketRefRequestDTO: {
@@ -5387,6 +5715,11 @@ export interface components {
             region?: string | null;
             createdAt: number;
             expiresAt: number;
+            /**
+             * target account realm (null = neutral)
+             * @enum {string|null}
+             */
+            targetRealm?: "admin" | "app" | null;
             account: components["schemas"]["QrScanAccountDTO"];
         };
         QrScanRequestDTO: {
@@ -5627,14 +5960,39 @@ export interface components {
         DeviceKeyListResponseDTO: {
             items: components["schemas"]["DeviceKeyMetadataDTO"][];
         };
-        SecuritySignHandShakeRequestDTO: {
-            /** @description rsa pubkey */
+        SecuritySignChallengeResponseDTO: {
+            /** @description one-time challenge id (single use, short TTL) */
+            challengeId: string;
+            /** @description base64 RSA-OAEP-SHA256 ciphertext of the PoP nonce, encrypted to the submitted key */
+            challenge: string;
+            /** @description challenge expiry (epoch ms) */
+            expiresAt: number;
+            /** @description base64 RSA-OAEP-SHA256 ciphertext of the previous-key nonce, encrypted to the currently registered old key (only present when force replaces a different registered key) */
+            previousChallenge?: string;
+        };
+        SecuritySignChallengeRequestDTO: {
+            /** @description rsa pubkey the caller wants to prove possession of (SPKI PEM, RSA 2048-4096) */
             rsaPubKey: string;
             /**
-             * @description force update client rsa pub key in cache
+             * @description whether the follow-up initial call will force-replace the registered key
              * @default false
              */
             force: boolean;
+        };
+        SecuritySignHandShakeRequestDTO: {
+            /** @description rsa pubkey (SPKI PEM, RSA 2048-4096) */
+            rsaPubKey: string;
+            /**
+             * @description force update client rsa pub key in cache (still requires proof of possession of the submitted key)
+             * @default false
+             */
+            force: boolean;
+            /** @description one-time challenge id issued by POST /security/sign/challenge (required for writes) */
+            challengeId?: string;
+            /** @description plaintext nonce decrypted from `challenge` with the submitted private key */
+            nonce?: string;
+            /** @description plaintext nonce decrypted from `previousChallenge` with the currently registered (old) private key; required when force replaces a different registered key */
+            previousNonce?: string;
         };
         SecuritySignSessionKeyResponseDTO: {
             /** @description encrypted aes key payload string (RSA envelope of the session AES key; decrypt with the client private key from the sign handshake) */
@@ -5642,13 +6000,15 @@ export interface components {
             /** @description hkdf info */
             hkdfInfo: string;
         };
-        AuthMiniAppSignKeyResponseDTO: {
-            /** miniapp sign key (HMAC key, store it with the session) */
-            signKey: string;
-            /** sign key id (X-Sign-Key-Id) */
-            signKeyId: string;
-            /** expiry (epoch ms) */
-            expiresAt: number;
+        SecuritySignResetRequestDTO: {
+            /**
+             * @description optional inline step-up factor (mfa / sms / email); omit when a fresh login or an existing sensitive grant already covers the reset
+             * @default null
+             * @enum {string}
+             */
+            method?: "password" | "sms" | "mfa" | "email";
+            /** @description step-up credential for `method` (TOTP / backup code / OTP); never logged */
+            credential?: string;
         };
         SecuritySensitiveCheckResponseDTO: {
             /** needs verification */
@@ -5670,6 +6030,15 @@ export interface components {
              */
             preferredMethod: "password" | "sms" | "mfa" | "email";
         };
+        SecuritySensitiveVerifyResponseDTO: {
+            /**
+             * one-time sensitive ticket
+             * @description send back in X-Sign-Ticket on the single target-request replay
+             */
+            ticket: string;
+            /** ticket expires at (epoch ms) */
+            expiresAt: number;
+        };
         SecuritySensitiveVerifyRequestDTO: {
             /**
              * security level
@@ -5683,6 +6052,11 @@ export interface components {
             method: "password" | "sms" | "mfa" | "email";
             /** credential */
             credential: string;
+            /**
+             * sensitive challenge id (from 40119 meta.challengeId)
+             * @description one-time challenge bound to the exact target request; from 40119 meta
+             */
+            challengeId: string;
             /**
              * operation type
              * @description sensitive operation type; omitted => use the level strategy
@@ -7024,57 +7398,67 @@ export interface components {
              * allowConcurrent source
              * @enum {string}
              */
-            allowConcurrent: "row" | "env" | "default" | "invalid";
+            allowConcurrent: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * shareToken source
              * @enum {string}
              */
-            shareToken: "row" | "env" | "default" | "invalid";
+            shareToken: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * maxSessions source
              * @enum {string}
              */
-            maxSessions: "row" | "env" | "default" | "invalid";
+            maxSessions: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * onNewLogin source
              * @enum {string}
              */
-            onNewLogin: "row" | "env" | "default" | "invalid";
+            onNewLogin: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * replaceScope source
              * @enum {string}
              */
-            replaceScope: "row" | "env" | "default" | "invalid";
+            replaceScope: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * absoluteTtlSeconds source
              * @enum {string}
              */
-            absoluteTtlSeconds: "row" | "env" | "default" | "invalid";
+            absoluteTtlSeconds: "row" | "realm-floor" | "env" | "default" | "invalid";
+            /**
+             * allowedLoginChannels source
+             * @enum {string}
+             */
+            allowedLoginChannels: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * requireDevice source
              * @enum {string}
              */
-            requireDevice: "row" | "env" | "default" | "invalid";
+            requireDevice: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * requireSign source
              * @enum {string}
              */
-            requireSign: "row" | "env" | "default" | "invalid";
+            requireSign: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * requireCap source
              * @enum {string}
              */
-            requireCap: "row" | "env" | "default" | "invalid";
+            requireCap: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * requireMfa source
              * @enum {string}
              */
-            requireMfa: "row" | "env" | "default" | "invalid";
+            requireMfa: "row" | "realm-floor" | "env" | "default" | "invalid";
+            /**
+             * requireMfaSetup source
+             * @enum {string}
+             */
+            requireMfaSetup: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * status source
              * @enum {string}
              */
-            status: "row" | "env" | "default" | "invalid";
+            status: "row" | "realm-floor" | "env" | "default" | "invalid";
         };
         AuthClientPolicyDTOView: {
             /**
@@ -7105,6 +7489,8 @@ export interface components {
             replaceScope: "same_client" | "all_clients";
             /** effective absolute session TTL (seconds) */
             absoluteTtlSeconds: number;
+            /** effective allowed login channels */
+            allowedLoginChannels: ("otp" | "opaque" | "wechat" | "oauth" | "qr")[];
             /** require device proof */
             requireDevice: boolean;
             /** require request signature */
@@ -7113,6 +7499,8 @@ export interface components {
             requireCap: boolean;
             /** require MFA */
             requireMfa: boolean;
+            /** require MFA setup (unbound users blocked) */
+            requireMfaSetup: boolean;
             /** client policy enabled */
             status: boolean;
             /** optimistic lock version (0 = inherited, no row) */
@@ -7150,6 +7538,8 @@ export interface components {
             replaceScope?: "same_client" | "all_clients" | null;
             /** absolute TTL seconds (null = inherit) */
             absoluteTtlSeconds?: number | null;
+            /** allowed login channels whitelist (null = inherit; [] = all disabled) */
+            allowedLoginChannels?: ("otp" | "opaque" | "wechat" | "oauth" | "qr")[] | null;
             /** require device (null = inherit) */
             requireDevice?: boolean | null;
             /** require signature (null = inherit) */
@@ -7158,6 +7548,8 @@ export interface components {
             requireCap?: boolean | null;
             /** require MFA (null = inherit) */
             requireMfa?: boolean | null;
+            /** require MFA setup (null = inherit) */
+            requireMfaSetup?: boolean | null;
             /** expected optimistic lock version (0 = row absent, upsert) */
             expectedVersion: number;
             /** why this policy changes (audit only, not stored on the row) */
@@ -7169,6 +7561,211 @@ export interface components {
             /** expected optimistic lock version */
             expectedVersion: number;
             /** why this policy changes (audit only) */
+            reason: string;
+        };
+        PolicyCenterDTOCatalogResponse: {
+            /** catalog version */
+            version: string;
+            /** stable catalog hash */
+            hash: string;
+            /** policy family descriptors */
+            descriptors: (unknown[] & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+        };
+        PolicyCenterDTOEffectiveResponse: {
+            /** catalog version */
+            catalogVersion: string;
+            /** catalog hash */
+            catalogHash: string;
+            /** any read failed (fail-closed) */
+            readFailed: boolean;
+            /** effective values / sources / versions */
+            items: (unknown[] & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+        };
+        PolicyCenterDTOExceptionsResponse: {
+            /** time-bound exception entries */
+            items: (unknown[] & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+            /** expired count */
+            expiredCount: number;
+            /** active count */
+            activeCount: number;
+        };
+        PolicyCenterDTORevisionListResponse: {
+            /** revisions */
+            data: (unknown[] & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+            /** total */
+            total: number;
+        };
+        PolicyCenterDTORevisionView: {
+            /** revision id */
+            id: string;
+            /** revision kind */
+            kind: string;
+            /** policy key */
+            policyKey: string;
+            /** scope */
+            scope: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** before snapshot */
+            before: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** after snapshot */
+            after: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** actor id */
+            actorId: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** actor name */
+            actorName: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** reason */
+            reason: string;
+            /**
+             * mode
+             * @enum {string}
+             */
+            mode: "enforce" | "observe";
+            /** effective at */
+            effectiveAt: string;
+            /** expires at */
+            expiresAt: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** version */
+            version: number;
+            /** created at */
+            createdAt: string;
+            /** diff summary */
+            diff: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+        };
+        PolicyCenterDTOSimulationResponse: {
+            /** simulation summary */
+            summary: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** per-sample before/after */
+            samples: (unknown[] & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+            /** validation errors */
+            validationErrors: string[];
+        };
+        PolicyCenterDTOSimulateRequest: {
+            /**
+             * enumerate full matrix (default true)
+             * @default true
+             */
+            matrix?: boolean;
+            /** draft client policy patches: { realm, clientType, patch }[] */
+            clientPolicies: (unknown[] & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+            /** draft app setting / family values: { key, value }[] */
+            appSettings: (unknown[] & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+            /** login entry samples */
+            loginEntries: (unknown[] & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+            /** registration samples */
+            registrations: (unknown[] & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+            /** obligation samples */
+            obligations: (unknown[] & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+            /** MFA samples */
+            mfa: (unknown[] & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+            /** QR confirmation samples */
+            qrConfirmations: (unknown[] & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+            /**
+             * include capabilities view comparison
+             * @default false
+             */
+            capabilities?: boolean;
+            /** observation window facts (read-only evaluation) */
+            observation: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+        };
+        PolicyCenterDTORevisionMutationResponse: {
+            /** new revision */
+            revision: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** effective item */
+            effective: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** mode view */
+            mode: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+        };
+        PolicyCenterDTOFamilyUpdateRequest: {
+            /** policy family key */
+            key: string;
+            /** next value (schema validated) */
+            value: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** expected current version (0 = no stored row) */
+            expectedVersion: number;
+            /** why this policy changes */
+            reason: string;
+        };
+        PolicyCenterDTOModeUpdateRequest: {
+            /** policy family key */
+            policyKey: string;
+            /** scope (auth.client-policy requires realm + clientType) */
+            scope: ({
+                [key: string]: unknown;
+            } & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+            /**
+             * desired mode
+             * @enum {string}
+             */
+            mode: "enforce" | "observe";
+            /** observe expiry (ISO; required for observe) */
+            expiresAt?: string | null;
+            /** expected current mode version (0 = absent) */
+            expectedVersion: number;
+            /** why this mode changes */
+            reason: string;
+        };
+        PolicyCenterDTORollbackRequest: {
+            /** revision id to roll back */
+            revisionId: string;
+            /**
+             * target state (default before = undo)
+             * @enum {string}
+             */
+            target?: "before" | "after";
+            /** expected current version */
+            expectedVersion: number;
+            /** why this rollback */
             reason: string;
         };
         SysDeviceDTOInitialResponse: {
@@ -10320,37 +10917,36 @@ export interface components {
         };
         SysUserMeDTOUpdateProfileRequest: {
             /**
-             * user name
-             * @description should be unique, used for normal password sign in
-             * @default null
-             */
-            userName: string;
-            /**
              * user nick name
-             * @description feel free to change
+             * @description display name; required key, may be null
              * @default null
              */
             nickName: string | null;
             /**
+             * description
+             * @description self introduction / bio
+             * @default null
+             */
+            description?: string | null;
+            /**
+             * avatar
+             * @description avatar URL (https/http or site-relative)
+             * @default null
+             */
+            avatar?: string | null;
+            /**
+             * age
+             * @description integer 1..150; null clears the value
+             * @default null
+             */
+            age?: number | null;
+            /**
              * gender
-             * @description follow GB standard, go internet it
-             * @default 9
+             * @description GB standard numeric enum; null clears to undescribed
              * @example 9
              * @enum {number}
              */
             gender?: 0 | 1 | 2 | 9;
-            /**
-             * avatar
-             * @description maybe a transform in the future
-             * @default null
-             */
-            avatar?: string;
-            /**
-             * description
-             * @description feel free to change
-             * @default null
-             */
-            description?: string;
         };
         SysUserMeMfaStatusMethodDTO: {
             /** whether the mfa method is enabled */
@@ -10495,8 +11091,12 @@ export interface components {
         };
         SysUserIdentityListDTO: Record<string, never>;
         SysUserIdentityStatusPasswordDTO: {
-            /** @description Whether the password is set */
+            /** @description Whether a password identity row exists (regardless of format or status) */
             set: boolean;
+            /** @description Whether the password identity is usable OPAQUE (compatible format + verified/active) */
+            usable: boolean;
+            /** @description Whether the password identity is unusable and requires an OTP-proven reset/set */
+            resetRequired: boolean;
             /**
              * Format: date-time
              * @description Last changed time of password
@@ -10612,6 +11212,24 @@ export interface components {
              * @default true
              */
             status: boolean;
+        };
+        SysUserIdentityOAuthItemDTO: {
+            id: string;
+            /** @enum {string} */
+            provider: "google-one-tap" | "gitee" | "github";
+            /** @description masked provider id (never raw) */
+            providerIdMasked: string;
+            status: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SysUserIdentityOAuthListResponseDTO: {
+            /** list response data */
+            data: components["schemas"]["SysUserIdentityOAuthItemDTO"][];
+            /** list total count */
+            total: number;
         };
         SysUserLockRouteType: {
             /** lock route name */
@@ -10737,9 +11355,33 @@ export interface components {
             /** code */
             code: string;
         };
+        SysUserMfaRegenerateBackupCodesResponseDTO: {
+            /** new backup codes (shown once; old codes are invalid immediately) */
+            backupCodes: string[];
+        };
+        SysUserMfaRegenerateBackupCodesDTO: {
+            /** one-time re-auth ticket (MFA_ENROLL) */
+            reauthToken?: string;
+            /** current TOTP code or one backup code (existing factor proof) */
+            code: string;
+        };
         SysUserMfaUpdateStatusDTO: {
             /** status */
             status: boolean;
+        };
+        SysUserMfaWebauthnCredentialDTO: {
+            id: string;
+            name: string;
+            deviceId: string;
+            credentialIdPrefix?: string | null;
+            status: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt?: string | null;
+        };
+        SysUserMfaWebauthnListDTO: {
+            items: components["schemas"]["SysUserMfaWebauthnCredentialDTO"][];
         };
         SysUserMfaWebauthnRpEntityDTO: {
             /** @description Relying Party name */
@@ -11685,171 +12327,23 @@ export interface operations {
             };
         };
     };
-    AppPasswordController_login: {
+    AuthCapabilitiesController_getCapabilities: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppPasswordLoginDTO"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Sign in app realm with phone/email + password (issues AT/RT/sessionKey) */
+            /** @description Unified auth capabilities (public read-only probe) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["AuthSuccessDTO"];
-                        /**
-                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
-                         * @default 20000
-                         */
-                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
-                        /**
-                         * @description response msg, `Success` or error msg
-                         * @default Success
-                         */
-                        readonly msg?: string | null;
-                    };
-                };
-            };
-        };
-    };
-    AppPasswordController_setPassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppPasswordSetDTO"];
-            };
-        };
-        responses: {
-            /** @description Set app password for the first time (requires a reauth ticket from OTP) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data?: boolean;
-                        /**
-                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
-                         * @default 20000
-                         */
-                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
-                        /**
-                         * @description response msg, `Success` or error msg
-                         * @default Success
-                         */
-                        readonly msg?: string | null;
-                    };
-                };
-            };
-        };
-    };
-    AppPasswordController_changePassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppPasswordChangeDTO"];
-            };
-        };
-        responses: {
-            /** @description Change app password with the current password proof */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data?: boolean;
-                        /**
-                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
-                         * @default 20000
-                         */
-                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
-                        /**
-                         * @description response msg, `Success` or error msg
-                         * @default Success
-                         */
-                        readonly msg?: string | null;
-                    };
-                };
-            };
-        };
-    };
-    AppPasswordController_reauthOtpSend: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppPasswordReauthOtpSendDTO"];
-            };
-        };
-        responses: {
-            /** @description Send re-auth OTP to the verified login email/phone on file */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data?: boolean;
-                        /**
-                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
-                         * @default 20000
-                         */
-                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
-                        /**
-                         * @description response msg, `Success` or error msg
-                         * @default Success
-                         */
-                        readonly msg?: string | null;
-                    };
-                };
-            };
-        };
-    };
-    AppPasswordController_reauthOtpVerify: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppPasswordReauthOtpVerifyDTO"];
-            };
-        };
-        responses: {
-            /** @description Verify re-auth OTP and return a one-time ticket for password set */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data?: components["schemas"]["AuthOpaqueReauthTicketDTO"];
+                        data?: components["schemas"]["AuthCapabilitiesDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12108,6 +12602,114 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: components["schemas"]["AuthSuccessDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AuthOpaqueLoginController_startLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthOpaqueUnifiedStartLoginDTO"];
+            };
+        };
+        responses: {
+            /** @description Start unified OPAQUE login with identifier (userName / verified email / verified sms) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthOpaqueUnifiedStartLoginResultDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AuthOpaqueLoginController_finishLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthOpaqueFinishSignInDTO"];
+            };
+        };
+        responses: {
+            /** @description Finish unified OPAQUE login with canonical userName and finish */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthSuccessDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AuthOpaqueLoginController_reportClientError: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthOpaqueClientErrorDTO"];
+            };
+        };
+        responses: {
+            /** @description Always an error envelope: records the client-side OPAQUE failure and always throws 40103 (HTTP 200 with body.code = 40103 and body.data = null). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: null;
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12627,6 +13229,38 @@ export interface operations {
             };
         };
     };
+    AuthOpaqueUserController_getPasswordStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current user OPAQUE password status (set / usable / resetRequired) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthOpaquePasswordStatusDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
     AuthOpaqueAdminController_changePasswordStart: {
         parameters: {
             query?: never;
@@ -12720,6 +13354,42 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: boolean;
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PasswordStrengthController_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordStrengthCheckRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Password strength / breach check by SHA-1 prefix (k-anonymity) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PasswordStrengthCheckResultDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12966,7 +13636,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description WeChat miniapp login: bound openid gets AT/RT/signKey; unbound gets phone_required + bindTicket (40131/40132/40133/40136/40104/42901/50302) */
+            /** @description WeChat miniapp login: bound openid gets AT/RT/sessionKey; unbound gets phone_required + bindTicket (40131/40132/40133/40136/40104/42901/50302) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13002,7 +13672,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description WeChat miniapp phone login/bind: phone quick-verify code + bindTicket/loginCode -> AT/RT/signKey (40131/40133/40134/40135/40136/40108/40104/42901/50302) */
+            /** @description WeChat miniapp phone login/bind: phone quick-verify code + bindTicket/loginCode -> AT/RT/sessionKey (40131/40133/40134/40135/40136/40108/40104/42901/50302) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13110,7 +13780,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Change the app user phone (new phone quick-verify + bound loginCode/old phone code); revokes all sessions and issues new AT/RT/signKey; 40131/40133/40134/40108/40104 */
+            /** @description Change the app user phone (new phone quick-verify + bound loginCode/old phone code); revokes all sessions and issues new AT/RT/sessionKey; 40131/40133/40134/40108/40104 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13841,6 +14511,42 @@ export interface operations {
             };
         };
     };
+    SecuritySignController_getChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecuritySignChallengeRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description issue a one-time proof-of-possession challenge for signing public-key registration (required for first registration and force overwrite) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["SecuritySignChallengeResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
     SecuritySignController_initial: {
         parameters: {
             query?: never;
@@ -13909,23 +14615,27 @@ export interface operations {
             };
         };
     };
-    SecuritySignMiniAppController_issueKey: {
+    SecuritySignController_reset: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecuritySignResetRequestDTO"];
+            };
+        };
         responses: {
-            /** @description Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app, admin or app realm); 40101/40122/50302 */
+            /** @description reset the device signing key after proving a fresh login / MFA step-up (clears RSA public key, aesKey and sign ticket) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["AuthMiniAppSignKeyResponseDTO"];
+                        data?: boolean;
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -14051,14 +14761,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Verify identity and grant sensitive permission */
+            /** @description Verify identity for the pending sensitive request and issue a one-time X-Sign-Ticket */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data?: boolean;
+                        data?: components["schemas"]["SecuritySensitiveVerifyResponseDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -15347,6 +16057,329 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: components["schemas"]["AuthClientPolicyDTOView"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_catalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description policy family catalog (descriptors / boundary classes / owners / constraints) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTOCatalogResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_effective: {
+        parameters: {
+            query?: {
+                /** @description filter by policy key */
+                key?: string;
+                /** @description filter client-policy by realm */
+                realm?: string;
+                /** @description filter client-policy by clientType */
+                clientType?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description unified effective values with source / version / readFailed / mode */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTOEffectiveResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_exceptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description read-only time-bound exceptions with active / expired status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTOExceptionsResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_revisions: {
+        parameters: {
+            query?: {
+                policyKey?: string;
+                scopeKey?: string;
+                kind?: string;
+                actorId?: string;
+                from?: string;
+                to?: string;
+                page?: string;
+                pageSize?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description append-only policy revisions (paged, bounded) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTORevisionListResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_revision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description revision uuid */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description single revision with computed before/after diff */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTORevisionView"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_simulate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyCenterDTOSimulateRequest"];
+            };
+        };
+        responses: {
+            /** @description dry-run draft policies against matrix / samples (no DB or cache writes) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTOSimulationResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_updateFamilyValue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyCenterDTOFamilyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description update a bounded policy family value (schema validated + CAS + revision + audit) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTORevisionMutationResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_updateMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyCenterDTOModeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description update observe / enforce mode for a policy family (observe requires expiresAt) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTORevisionMutationResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_rollback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyCenterDTORollbackRequest"];
+            };
+        };
+        responses: {
+            /** @description roll back a revision (same validation / audit / cache invalidation as update) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTORevisionMutationResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -18728,6 +19761,70 @@ export interface operations {
             };
         };
     };
+    SysUserIdentityController_listOAuth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List current user linked OAuth identities (providerId masked) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["SysUserIdentityOAuthListResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    SysUserIdentityController_unbindOAuth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unlink one current user OAuth identity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: boolean;
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
     SysUserLockController_get: {
         parameters: {
             query?: never;
@@ -19116,6 +20213,42 @@ export interface operations {
             };
         };
     };
+    SysUserMfaTotpController_regenerateBackupCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SysUserMfaRegenerateBackupCodesDTO"];
+            };
+        };
+        responses: {
+            /** @description regenerate TOTP backup codes once (requires MFA_ENROLL reauth + existing factor proof; old codes invalid immediately) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["SysUserMfaRegenerateBackupCodesResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
     SysUserMfaTotpController_updateStatus: {
         parameters: {
             query?: never;
@@ -19130,6 +20263,72 @@ export interface operations {
         };
         responses: {
             /** @description update TOTP device status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: boolean;
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    SysUserMfaWebauthnController_listCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description list current user WebAuthn credentials (metadata only, no public key) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["SysUserMfaWebauthnListDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    SysUserMfaWebauthnController_unbindCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description unbind one own WebAuthn credential (requires existing-factor proof when MFA is configured) */
             200: {
                 headers: {
                     [name: string]: unknown;

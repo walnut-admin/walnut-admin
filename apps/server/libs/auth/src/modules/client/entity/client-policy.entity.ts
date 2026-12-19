@@ -2,6 +2,7 @@ import type {
   IWalnutAdminClientPolicyOnNewLogin,
   IWalnutAdminClientPolicyReplaceScope,
   IWalnutAdminClientType,
+  IWalnutAdminLoginChannel,
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm'
@@ -73,6 +74,14 @@ export class AuthClientPolicyEntity {
 
   @Column({ type: 'boolean', name: 'require_mfa', nullable: true, default: false })
   requireMfa: boolean | null
+
+  // NULL = 按 LOGIN_CHANNEL_POLICY 默认；显式数组 = 白名单（空数组 = 禁用全部通道）
+  @Column({ type: 'jsonb', name: 'allowed_login_channels', nullable: true })
+  allowedLoginChannels: IWalnutAdminLoginChannel[] | null
+
+  // NULL = 按 REALM_POLICY 默认（admin true / app false）；端级覆盖
+  @Column({ type: 'boolean', name: 'require_mfa_setup', nullable: true })
+  requireMfaSetup: boolean | null
 
   // status 不参与继承：无行 = 启用；行内值恒为显式布尔
   @Column({ type: 'boolean', name: 'status', default: true })

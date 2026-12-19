@@ -4,10 +4,17 @@ import { Injectable, Logger } from '@nestjs/common'
 import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
 import { runAfterCommit } from '@walnut-server/db'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import { SysUserDeviceRepositoryService } from '@walnut-server/identity'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthRefreshTokenEntity } from '../refresh/entity/refresh-token.entity'
 import { AuthRefreshRepositoryService } from '../refresh/repo/refresh.repo.service'
 import { AuthSessionService } from './session.service'
+
+/** 会话行补全用的设备元数据（来自 sys_user_device；单次批量读，不逐行点查） */
+interface ISessionDeviceMeta {
+  deviceName: string | null
+  lastActiveAt: Date | null
+}
 
 /**
  * 会话管理。
@@ -24,6 +31,7 @@ export class AuthSessionManagementService {
     private readonly authRefreshRepo: AuthRefreshRepositoryService,
     private readonly authSessionService: AuthSessionService,
     private readonly authAuditService: AuthAuditService,
+    private readonly userDeviceRepo: SysUserDeviceRepositoryService,
   ) {}
 
   /** 当前用户的现役会话（按创建时间升序）；realm 由调用方从 AT 取 */
@@ -38,7 +46,7 @@ export class AuthSessionManagementService {
   ) {
     const rows = await this.authRefreshRepo.findActiveByUserId(userId)
 
-    return rows
+    const filtered = rows
       .filter((row) => (filter.realm !== undefined ? row.realm === filter.realm : true))
       .filter((row) =>
         filter.clientType !== undefined ? row.clientType === filter.clientType : true,
@@ -48,7 +56,47 @@ export class AuthSessionManagementService {
           ? row.deviceId === filter.deviceId
           : true,
       )
-      .map((row) => this.toSessionView(row, filter.currentSid))
+
+    // 设备名 / 最后活跃按用户一次性批量读（1 条查询，避免每会话 N+1）
+    const deviceMeta = await this.loadSessionDeviceMeta(
+      userId,
+      filtered.map((row) => row.deviceId),
+    )
+
+    return filtered.map((row) =>
+      this.toSessionView(row, filter.currentSid, deviceMeta.get(row.deviceId)),
+    )
+  }
+
+  /**
+   * 批量装配会话的设备展示信息：一次取当前用户的全部 sys_user_device 行，
+   * 只保留本次会话涉及的 deviceId。空会话集不发查询。
+   */
+  private async loadSessionDeviceMeta(
+    userId: string,
+    deviceIds: string[],
+  ): Promise<Map<string, ISessionDeviceMeta>> {
+    const meta = new Map<string, ISessionDeviceMeta>()
+
+    if (deviceIds.length === 0) {
+      return meta
+    }
+
+    const wanted = new Set(deviceIds)
+    const rows = await this.userDeviceRepo.findAllDevicesForCurrentUser(userId)
+
+    for (const row of rows) {
+      if (!wanted.has(row.deviceId)) {
+        continue
+      }
+
+      meta.set(row.deviceId, {
+        deviceName: row.deviceName ?? null,
+        lastActiveAt: row.lastActiveAt ?? null,
+      })
+    }
+
+    return meta
   }
 
   /**
@@ -61,9 +109,23 @@ export class AuthSessionManagementService {
     sid: string,
     em?: EntityManager,
   ): Promise<{ deviceId: string; sid: string }> {
+    // 与 refresh 轮换共享用户级会话锁：读现役行与撤销都在同一临界区，
+    // 防止并发轮换在快照外插入新现役行残留
+    await this.authRefreshRepo.lockUserSessionScope(userId, em)
+
     const target = normalizeSid(sid)
     const rows = await this.authRefreshRepo.findActiveByUserId(userId, em)
-    const row = rows.find((item) => normalizeSid(item.sessionId ?? '') === target)
+    // legacy 行（session_id=NULL）没有 sid 可寻址：空 sid 也不能通配命中它们（受控拒绝 40401）。
+    // 按设备自助撤销 legacy 行不在当前契约里（设备维度清理走 revoke-all / 管理员通道）。
+    const row =
+      target === ''
+        ? undefined
+        : rows.find(
+            (item) =>
+              item.sessionId !== null &&
+              item.sessionId !== '' &&
+              normalizeSid(item.sessionId) === target,
+          )
 
     if (!row) {
       throw new WalnutAdminExceptionDataNotFound()
@@ -115,6 +177,10 @@ export class AuthSessionManagementService {
     options: { keepCurrent?: boolean; currentSid?: string; currentDeviceId?: string },
     em?: EntityManager,
   ): Promise<{ revoked: number }> {
+    // 与 refresh 轮换共享用户级会话锁：先锁再读现役行 + 按设备批量撤销，
+    // 保证「轮换先提交 → 撤销看到新行并撤掉；撤销先拿锁 → 轮换等待后读到已撤旧行」
+    await this.authRefreshRepo.lockUserSessionScope(userId, em)
+
     const currentSid =
       options.currentSid !== undefined && options.currentSid !== ''
         ? normalizeSid(options.currentSid)
@@ -195,15 +261,21 @@ export class AuthSessionManagementService {
     return { revoked: targets.length }
   }
 
-  private toSessionView(row: AuthRefreshTokenEntity, currentSid?: string) {
+  private toSessionView(
+    row: AuthRefreshTokenEntity,
+    currentSid?: string,
+    deviceMeta?: ISessionDeviceMeta,
+  ) {
     const sid = row.sessionId ?? null
 
     return {
       sid,
       deviceId: row.deviceId,
+      deviceName: deviceMeta?.deviceName ?? null,
       clientType: row.clientType,
       realm: row.realm,
       createdAt: row.createdAt,
+      lastActiveAt: deviceMeta?.lastActiveAt ?? null,
       expiresAt: row.expiredAt,
       absoluteExpiresAt: row.absoluteExpiresAt,
       // 墓碑：现役行的撤销原因恒为 null；字段就位后客户端可在同一 DTO 上看到

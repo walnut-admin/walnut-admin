@@ -1,0 +1,11 @@
+{
+  // platform-any 走 ts.json（Node 原生可执行纯逻辑，带 erasableSyntaxOnly）。
+  // core 模块不读 DOM；`lib: DOM` 仅因 `./axios` 入口的 axios / @walnut/http 类型（同 @walnut/http 先例）。
+  "extends": "@walnut/tsconfig/ts.json",
+  "compilerOptions": {
+    "lib": ["DOM", "ESNext", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["src/**/*.ts", "src/**/*.d.ts"],
+  "exclude": ["node_modules", "dist"]
+}

@@ -8,7 +8,7 @@
  * 本设备在 `sensitive_op:<userId>:<deviceId>:<level>` 没有授权时抛 **40119**。
  * 之前 admin 的响应拦截器在这一分支只有 `TODO + console.log(123)` ——
  */
-import type { Page } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import type { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import { createLoginableUser, deleteLoginableUser, loginAs } from '../../lib/account-fixtures.ts'
 import { newBrowserContext, resolveDeviceId, trackDevice } from '../../lib/device-fixtures.ts'
@@ -23,7 +23,12 @@ import {
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
 import { withRedis } from '../../lib/redis.ts'
-import { SENSITIVE_OP_KEY_PREFIX, ServerCacheKey } from '../../lib/server-consts.ts'
+import { countNewUsedTicketKeys } from '../../lib/sensitive-ticket-evidence.ts'
+import {
+  SENSITIVE_OP_KEY_PREFIX,
+  SENSITIVE_TICKET_USED_KEY_PREFIX,
+  ServerCacheKey,
+} from '../../lib/server-consts.ts'
 import { captureEnvelopes, loginViaUI, waitForEnvelope } from '../../lib/ui.ts'
 import { expect, test } from '../fixtures.ts'
 
@@ -145,21 +150,48 @@ async function countSecurityIdentity(userId: string, type: IdentityType): Promis
   })
 }
 
-/** 该设备在 account_critical 级的敏感授权键是否存在（服务端 `sensitive_op:<userId>:<deviceId>:<level>`） */
-async function hasSensitiveGrant(userId: string, deviceId: string): Promise<boolean> {
-  return withRedis(
-    async (redis) =>
-      (await redis.exists(
-        `${SENSITIVE_OP_KEY_PREFIX}:${userId}:${deviceId}:${SENSITIVE_LEVEL}`,
-      )) === 1,
-  )
+/**
+ * Round7：敏感操作改为一次性 step-up ticket（`X-Sign-Ticket`，消费即焚）。验证通过并重放后：
+ * - 旧 `sensitive_op:<userId>:<deviceId>:<level>` 设备级授权键不存在；
+ * - `SECURITY:SENSITIVE:TICKET:USED:<sha256>` 墓碑相对动作前新增 1 个。
+ *
+ * USED 键是 ticket hash、无 userId/deviceId、TTL 300s：不能扫「存量 > 0」（上一轮 / 上一用例的
+ * 墓碑会导致假红 / 假绿），只能动作前后快照差集（`countNewUsedTicketKeys`），old grant 单独断言。
+ */
+interface SensitiveTicketEvidence {
+  /** 旧 15 分钟设备级授权键是否仍存在（Round7 起必须始终为 false）。 */
+  legacyGrant: boolean
+  /** 当前 Redis 里全部已消费 ticket 墓碑 key（不含用户 / 设备维度；仅用于前后差集）。 */
+  usedTicketKeys: string[]
+}
+
+async function readSensitiveTicketEvidence(
+  userId: string,
+  deviceId: string,
+): Promise<SensitiveTicketEvidence> {
+  return withRedis(async (redis) => {
+    const legacy = await redis.exists(
+      `${SENSITIVE_OP_KEY_PREFIX}:${userId}:${deviceId}:${SENSITIVE_LEVEL}`,
+    )
+    const used = new Set<string>()
+    for await (const batch of redis.scanIterator({
+      MATCH: `${SENSITIVE_TICKET_USED_KEY_PREFIX}:*`,
+      COUNT: 100,
+    })) {
+      const keys = Array.isArray(batch) ? batch : [batch]
+      for (const key of keys) {
+        if (typeof key === 'string') used.add(key)
+      }
+    }
+    return { legacyGrant: legacy === 1, usedTicketKeys: [...used].sort() }
+  })
 }
 
 /**
  * 造一个可登录、已绑 TOTP、且**绑定了 security 用途邮箱**的用户。
  *
- * 角色用 seed 里的 `admin`：`/me` 页挂在 `me:auth:opaque:changePassword` 上，`admin` 角色的
- * 5 条菜单里正好有 `/me` + 那条 element（`root` 角色**不能**用 —— 它是 safe role，
+ * 角色用 seed 里的 `admin`：`/me` 页是认证自助页（不挂权限点），`admin` 角色已有 `/me` 菜单
+ *（`root` 角色**不能**用 —— 它是 safe role）。
  */
 async function createSensitiveUser(userNamePrefix: string): Promise<SensitiveFixtureUser> {
   const root = await rootClient()
@@ -250,10 +282,24 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
       const deviceId = await resolveDeviceId(page)
       trackDevice(deviceId)
 
-      // 前置：本设备还没有 account_critical 授权
-      expect(await hasSensitiveGrant(user.userId, deviceId), '登录后不应已有敏感授权').toBe(false)
+      // 前置：本设备还没有旧 15 分钟设备级授权（USED 墓碑可能是上一轮 / 上一用例留下的，
+      // 不进前置断言；后面对比动作前后差集）。
+      const evidenceBefore = await readSensitiveTicketEvidence(user.userId, deviceId)
+      expect(evidenceBefore.legacyGrant, '登录后不应已有旧敏感授权键').toBe(false)
 
       const envelopes = captureEnvelopes(page)
+      // 采集两次 unbind 的真实请求头：验证 Sign v2 已生效、且只有重放那一次带一次性 ticket。
+      const unbindRequests: Array<{ ticket?: string; version?: string; sign?: string }> = []
+      const onRequest = (request: Request): void => {
+        if (!request.url().endsWith(UNBIND_EMAIL_SECURITY)) return
+        const headers = request.headers()
+        unbindRequests.push({
+          ticket: headers['x-sign-ticket'],
+          version: headers['x-sign-version'],
+          sign: headers['x-sign'],
+        })
+      }
+      page.on('request', onRequest)
 
       try {
         await page.goto('/me/security/4')
@@ -326,18 +372,32 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
           WalnutAdminConstAppResponseCode.SUCCESS,
         ])
 
-        // ⑦ 授权键落在本设备 + 本 level 上（服务端行为，不是前端伪造的放行）
+        // ⑦ 真实 wire：两次 unbind 都是 Sign v2；首次（40119）不带 ticket，重放必须带 X-Sign-Ticket
+        expect(unbindRequests, '应采到 40119 与重放两次 unbind 请求').toHaveLength(2)
         expect(
-          await hasSensitiveGrant(user.userId, deviceId),
-          '验证通过后应有 sensitive_op 授权键',
-        ).toBe(true)
+          unbindRequests.map((entry) => entry.version),
+          '两次 unbind 都应为 Sign v2（X-Sign-Version: 2）',
+        ).toEqual(['2', '2'])
+        for (const entry of unbindRequests) {
+          expect(entry.sign, 'X-Sign 应为 v2.<kid>.<hmac> 信封').toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+        }
+        expect(unbindRequests[0]?.ticket, '首次 40119 请求不应带 X-Sign-Ticket').toBeUndefined()
+        expect(unbindRequests[1]?.ticket, '验证后的重放必须带 X-Sign-Ticket').toMatch(/\S+/)
 
-        // ⑧ UI 状态跟着变：邮箱行回到「未绑定」（操作菜单消失）
+        // ⑧ 一次性 ticket 已签发并消费：动作前后 USED 墓碑新增恰好 1 个；旧 15 分钟设备级授权键不存在
+        const evidenceAfter = await readSensitiveTicketEvidence(user.userId, deviceId)
+        expect(evidenceAfter.legacyGrant, '不得出现旧 sensitive_op 设备级授权键').toBe(false)
+        expect(
+          countNewUsedTicketKeys(evidenceBefore.usedTicketKeys, evidenceAfter.usedTicketKeys),
+          '验证通过后应新增恰好 1 个已消费 ticket 墓碑（只重放一次）',
+        ).toBe(1)
+
+        // ⑨ UI 状态跟着变：邮箱行回到「未绑定」（操作菜单消失）
         await expect(page.locator('[data-testid="me-security-email-action"]')).toHaveCount(0, {
           timeout: 20_000,
         })
 
-        // ⑨ PG：security 用途行被删、login 用途行不动（业务腿真的执行了）
+        // ⑩ PG：security 用途行被删、login 用途行不动（业务腿真的执行了）
         expect(
           await countSecurityIdentity(user.userId, IDENTITY_EMAIL),
           'security 身份行应已删除',
@@ -351,6 +411,7 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
         })
         expect(loginRows, 'login 用途的邮箱身份不该被这条旅程动到').toBe(1)
       } finally {
+        page.off('request', onRequest)
         envelopes.stop()
       }
     } finally {
@@ -378,6 +439,9 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
 
       const deviceId = await resolveDeviceId(page)
       trackDevice(deviceId)
+
+      const evidenceBefore = await readSensitiveTicketEvidence(user.userId, deviceId)
+      expect(evidenceBefore.legacyGrant, '登录后不应已有旧敏感授权键').toBe(false)
 
       const envelopes = captureEnvelopes(page)
 
@@ -419,11 +483,16 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
           '错码时原解绑请求应一直挂着（只有 40119，没有重放）',
         ).toEqual([WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED])
 
-        // ③ 业务状态没被动过：身份行还在、没有授权键
+        // ③ 业务状态没被动过：身份行还在、没有旧授权键、也没有新增 USED 墓碑（错码没签发 ticket）
         expect(await countSecurityIdentity(user.userId, IDENTITY_EMAIL), '错码不应删掉身份行').toBe(
           1,
         )
-        expect(await hasSensitiveGrant(user.userId, deviceId), '错码不应写授权键').toBe(false)
+        const evidenceAfterWrong = await readSensitiveTicketEvidence(user.userId, deviceId)
+        expect(evidenceAfterWrong.legacyGrant, '错码不应写旧敏感授权键').toBe(false)
+        expect(
+          countNewUsedTicketKeys(evidenceBefore.usedTicketKeys, evidenceAfterWrong.usedTicketKeys),
+          '错码不应签发 / 消费 ticket（相对动作前不得新增 USED 墓碑）',
+        ).toBe(0)
 
         // ④ 恢复：改对码 → 弹窗关闭 → 挂着的原请求被重放并成功
         await typeOtp(page, code)
@@ -441,6 +510,12 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
           await countSecurityIdentity(user.userId, IDENTITY_EMAIL),
           '验证通过后身份行应删除',
         ).toBe(0)
+        const evidenceAfter = await readSensitiveTicketEvidence(user.userId, deviceId)
+        expect(evidenceAfter.legacyGrant, '验证通过后仍不得出现旧敏感授权键').toBe(false)
+        expect(
+          countNewUsedTicketKeys(evidenceBefore.usedTicketKeys, evidenceAfter.usedTicketKeys),
+          '改对后成功重放应新增恰好 1 个已消费 ticket 墓碑',
+        ).toBe(1)
       } finally {
         envelopes.stop()
       }

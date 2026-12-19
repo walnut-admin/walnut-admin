@@ -32,12 +32,18 @@ export interface WalnutOpaqueLoginAttempt {
   data: { accessToken: string; sessionKey: string } | null
 }
 
+export interface IWalnutOpaqueLoginEndpointOptions {
+  /** legacy = `/auth/opaque/user/login/*`（admin 兼容别名）；unified = `/auth/opaque/login/*`（双域新端点） */
+  endpoint?: 'legacy' | 'unified'
+}
+
 /** 带声明头的真实 OPAQUE 登录（不抛业务错误版；code 供负路径断言） */
 export async function attemptHttpOpaqueLoginWithClient(
   api: WalnutApiClient,
   app: NestExpressApplication,
   fixture: WalnutOpaqueLoginFixture,
   headers: Record<string, string> = {},
+  options: IWalnutOpaqueLoginEndpointOptions = {},
 ): Promise<WalnutOpaqueLoginAttempt> {
   const appName = app.get(ConfigService).get<string>('app.name')!
 
@@ -54,22 +60,35 @@ export async function attemptHttpOpaqueLoginWithClient(
     password: fixture.password,
   })
 
+  const unified = options.endpoint === 'unified'
   const startRes = await api.anonWithHeaders(
     'POST',
-    api.apiPath('/auth/opaque/user/login/start'),
-    { userName: fixture.userName, start: startLoginRequest },
+    api.apiPath(unified ? '/auth/opaque/login/start' : '/auth/opaque/user/login/start'),
+    unified
+      ? { identifier: fixture.userName, identifierType: 'userName', start: startLoginRequest }
+      : { userName: fixture.userName, start: startLoginRequest },
     headers,
   )
-  const startBody = bodyOf<string>(startRes)
+  const startBody = unified
+    ? bodyOf<{ start: string; identifier: string }>(startRes)
+    : bodyOf<string>(startRes)
 
   if (startBody.code !== 20000) {
     return { code: startBody.code, data: null }
   }
+
+  const loginResponse = unified
+    ? (startBody.data as { start: string; identifier: string }).start
+    : (startBody.data as unknown as string)
+  const canonicalIdentifier = unified
+    ? (startBody.data as { start: string; identifier: string }).identifier
+    : fixture.userName
+
   const loginResult = opaque.client.finishLogin({
     clientLoginState,
-    loginResponse: startBody.data,
+    loginResponse,
     password: fixture.password,
-    identifiers: { client: fixture.userName, server: appName },
+    identifiers: { client: canonicalIdentifier, server: appName },
   })
   if (!loginResult) {
     throw new Error('[client-login] opaque client finishLogin returned falsy')
@@ -77,8 +96,8 @@ export async function attemptHttpOpaqueLoginWithClient(
 
   const finishRes = await api.anonWithHeaders(
     'POST',
-    api.apiPath('/auth/opaque/user/login/finish'),
-    { userName: fixture.userName, finish: loginResult.finishLoginRequest },
+    api.apiPath(unified ? '/auth/opaque/login/finish' : '/auth/opaque/user/login/finish'),
+    { userName: canonicalIdentifier, finish: loginResult.finishLoginRequest },
     headers,
   )
   const finishBody = bodyOf<{ accessToken: string; sessionKey: string }>(finishRes)
@@ -96,8 +115,9 @@ export async function performHttpOpaqueLoginWithClient(
   app: NestExpressApplication,
   fixture: WalnutOpaqueLoginFixture,
   headers: Record<string, string> = {},
+  options: IWalnutOpaqueLoginEndpointOptions = {},
 ): Promise<WalnutAuthTokens> {
-  const attempt = await attemptHttpOpaqueLoginWithClient(api, app, fixture, headers)
+  const attempt = await attemptHttpOpaqueLoginWithClient(api, app, fixture, headers, options)
 
   if (attempt.code !== 20000 || attempt.data === null) {
     throw new Error(`[client-login] login failed: code=${attempt.code}`)

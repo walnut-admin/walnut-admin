@@ -94,34 +94,26 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
   },
   {
     kind: 'permission-exemption',
-    handler: 'AppPasswordController.setPassword',
-    owner: 'auth/app-password',
+    handler: 'AuthOpaqueUserController.changePasswordStart',
+    owner: 'auth/opaque',
     reason:
-      'self-scoped app-realm first-time password set: a one-time reauth ticket bound to the authenticated user + device proves the caller, and only the caller own user.userId credential row is written; no admin permission point applies',
+      'self-scoped OPAQUE password change step 1 (dual-realm self-service): requires a one-time reauth ticket bound to the caller user + device + sid and only returns a registration challenge for the caller own password; no admin permission point applies',
     expiresAt: '2027-06-30',
   },
   {
     kind: 'permission-exemption',
-    handler: 'AppPasswordController.changePassword',
-    owner: 'auth/app-password',
+    handler: 'AuthOpaqueUserController.changePasswordFinish',
+    owner: 'auth/opaque',
     reason:
-      'self-scoped app-realm password change: proves the current password and binds user.userId + device + sid, mutating only the caller own credential; no admin permission point applies',
+      'self-scoped OPAQUE password change step 2 (dual-realm self-service): consumes the reauth ticket bound to the caller user + device + sid, writes only the caller own password identity and revokes the caller sessions; no admin permission point applies',
     expiresAt: '2027-06-30',
   },
   {
     kind: 'permission-exemption',
-    handler: 'AppPasswordController.reauthOtpSend',
-    owner: 'auth/app-password',
+    handler: 'AuthOpaqueUserController.getPasswordStatus',
+    owner: 'auth/opaque',
     reason:
-      'self-scoped app-realm reauth OTP send: the target identifier is read from the caller own verified identity row, and purpose-bound throttling applies; no cross-user read or admin permission point',
-    expiresAt: '2027-06-30',
-  },
-  {
-    kind: 'permission-exemption',
-    handler: 'AppPasswordController.reauthOtpVerify',
-    owner: 'auth/app-password',
-    reason:
-      'self-scoped app-realm reauth OTP verify: purpose-bound code in the caller own userId scope, issues a one-time ticket for the caller own password set; no admin permission point applies',
+      'self-scoped read of the caller own password identity status (set / usable / resetRequired); never reads another user; no admin permission point applies',
     expiresAt: '2027-06-30',
   },
   {
@@ -246,6 +238,38 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
     handler: 'SysUserLockController.get',
     owner: 'identity/user_lock',
     reason: 'self-scoped lock screen status',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserPreferenceController.basic',
+    owner: 'identity/user_preference',
+    reason:
+      'self-scoped preference write: updates only the authenticated user own basic preference row (service keyed by user.userId), dual-realm self-service; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserPreferenceController.accessibility',
+    owner: 'identity/user_preference',
+    reason:
+      'self-scoped preference write: updates only the authenticated user own accessibility preference row (service keyed by user.userId), dual-realm self-service; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserPreferenceController.theme',
+    owner: 'identity/user_preference',
+    reason:
+      'self-scoped preference write: updates only the authenticated user own theme preference row (service keyed by user.userId), dual-realm self-service; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserPreferenceController.layout',
+    owner: 'identity/user_preference',
+    reason:
+      'self-scoped preference write: updates only the authenticated user own layout preference row (service keyed by user.userId), dual-realm self-service; no admin permission point applies',
     expiresAt: '2027-06-30',
   },
   {
@@ -425,6 +449,30 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
   },
   {
     kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.listOAuth',
+    owner: 'identity/user_identity',
+    reason:
+      'self-scoped OAuth binding list: filters by the authenticated user id and masks providerId (no cross-user read, no raw external id)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.unbindOAuth',
+    owner: 'identity/user_identity',
+    reason:
+      'self-scoped OAuth unbind: locates only (user.userId, provider), enforces keep-one login method, account_critical sensitive guard applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaTotpController.regenerateBackupCodes',
+    owner: 'identity/mfa/totp',
+    reason:
+      'self-scoped TOTP backup-code regeneration (own factor only; requires MFA_ENROLL reauth ticket + existing factor proof and is rate-limited; returns new codes once with no-store)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
     handler: 'SysUserMfaTotpController.generateTotp',
     owner: 'identity/mfa/totp',
     reason: 'self-scoped MFA setup step 1',
@@ -449,6 +497,22 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
     handler: 'SysUserMfaTotpController.verifyTotp',
     owner: 'identity/mfa/totp',
     reason: 'self-scoped second-factor verify; issues new AT after proving the factor',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaWebauthnController.listCredentials',
+    owner: 'identity/mfa/webauthn',
+    reason:
+      'self-scoped WebAuthn credential metadata read (current user own rows only; no public key material)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaWebauthnController.unbindCredential',
+    owner: 'identity/mfa/webauthn',
+    reason:
+      'self-scoped WebAuthn credential unbind (own row by id; requires existing-factor proof when MFA is configured)',
     expiresAt: '2027-06-30',
   },
   {
@@ -510,15 +574,6 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
     reason: 'self-scoped: returns the current user own WeChat binding status (masked)',
     expiresAt: '2027-06-30',
   },
-  {
-    kind: 'permission-exemption',
-    handler: 'SecuritySignMiniAppController.issueKey',
-    owner: 'security/sign',
-    reason:
-      'self-scoped: issues a per-session HMAC key for the current miniapp AT (bound to user/device/session)',
-    expiresAt: '2027-06-30',
-  },
-
   // ── @AuthenticatedOnly 账本（明确两端共用的自助端点；逐条 owner/reason/expiresAt） ──
   {
     kind: 'authenticated-only',
@@ -592,6 +647,38 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
       'app realm self-service: switches the current user own role mode (service keyed by user.userId)',
     expiresAt: '2027-06-30',
   },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserPreferenceController.basic',
+    owner: 'system/user-preference',
+    reason:
+      'dual-realm self-service: updates only the current user own basic preference row (service keyed by user.userId)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserPreferenceController.accessibility',
+    owner: 'system/user-preference',
+    reason:
+      'dual-realm self-service: updates only the current user own accessibility preference row (service keyed by user.userId)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserPreferenceController.theme',
+    owner: 'system/user-preference',
+    reason:
+      'dual-realm self-service: updates only the current user own theme preference row (service keyed by user.userId)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserPreferenceController.layout',
+    owner: 'system/user-preference',
+    reason:
+      'dual-realm self-service: updates only the current user own layout preference row (service keyed by user.userId)',
+    expiresAt: '2027-06-30',
+  },
 
   // ── 准入元数据显式例外（不能靠默认 clientType 收窄的入口） ──
   {
@@ -619,6 +706,32 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
     reason:
       'GET /app/key/current/:type is decided by AppKeyCurrentGuard from the :type path param: RSA_PAIR requires static app:key:read, AES_KEY_URL stays login-only; the global Authorization (K5) must not apply the static PERMISSION metadata to AES_KEY_URL',
     expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'dynamic-authorization',
+    handler: 'SysUserMfaTotpController.updateStatus',
+    owner: 'identity/mfa/totp',
+    reason:
+      'PUT /system/user/mfa/totp/status is realm-decided by SysUserMfaTotpStatusGuard: app realm accounts toggle their own TOTP as self-service, admin realm keeps the static system:user:mfa:totp:updateStatus permission gate; the global Authorization (K5) must not apply the static PERMISSION metadata to app realm self-service',
+    expiresAt: '2027-06-30',
+  },
+
+  // ── Round7 R2-B：丢钥安全重置（有效 AT + 设备绑定 + 高敏验证；两端自助） ──
+  {
+    kind: 'authenticated-only',
+    handler: 'SecuritySignController.reset',
+    owner: 'auth-kernel/security-sign',
+    reason:
+      'R2-B 丢钥安全重置：凭有效 AT（admin/app 两端）+ 设备绑定 + 高敏验证清设备 RSA 公钥 / aesKey / sign ticket；不走静态权限点，必须是已认证会话',
+    expiresAt: '2027-12-31',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SecuritySignController.reset',
+    owner: 'auth-kernel/security-sign',
+    reason:
+      'R2-B 丢钥安全重置是两域自助修复入口，不挂静态权限点；仅有效 AT + 设备绑定 + 高敏验证（重新登录/既有授权/内联凭据）可调用，匿名一律 40101',
+    expiresAt: '2027-12-31',
   },
 ]
 

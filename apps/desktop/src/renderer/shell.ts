@@ -1,4 +1,5 @@
 import type { DesktopApi } from '../preload/index'
+import { buildLoopbackStatusView } from './status-view'
 
 /**
  * 兜底壳页的脚本（`index.html` 在 loopback 起不来时加载）。
@@ -17,8 +18,26 @@ declare global {
 
 const versionEl = document.querySelector('#shell-version')
 const apiEl = document.querySelector('#shell-api')
+const loopbackSectionEl = document.querySelector<HTMLElement>('#loopback-section')
+const loopbackStatusEl = document.querySelector<HTMLElement>('#loopback-status')
 
-/** 读壳版本并写回占位文本；不在 Electron（无 preload）时给出可读提示。 */
+/** 把 loopback 诊断快照写入兜底页（只用 textContent，不拼 HTML）。 */
+function renderLoopbackStatus(status: Awaited<ReturnType<DesktopApi['getLoopbackStatus']>>): void {
+  if (!loopbackStatusEl || !loopbackSectionEl) return
+
+  loopbackStatusEl.replaceChildren()
+  for (const item of buildLoopbackStatusView(status)) {
+    const dt = document.createElement('dt')
+    dt.textContent = item.label
+    const dd = document.createElement('dd')
+    dd.dataset.statusId = item.id
+    dd.textContent = item.value
+    loopbackStatusEl.append(dt, dd)
+  }
+  loopbackSectionEl.hidden = false
+}
+
+/** 读壳版本 / loopback 状态并写回占位文本；不在 Electron（无 preload）时给出可读提示。 */
 async function reportShellInfo(): Promise<void> {
   const desktop = window.desktop
   if (!desktop?.getVersion) {
@@ -34,6 +53,20 @@ async function reportShellInfo(): Promise<void> {
   } catch (error) {
     if (apiEl) apiEl.textContent = `壳 API：调用失败（${String(error)}）`
     console.error('[renderer] desktop.getVersion 调用失败', error)
+  }
+
+  if (typeof desktop.getLoopbackStatus !== 'function') {
+    if (apiEl) apiEl.textContent = '壳 API：desktop.getLoopbackStatus 不可用（旧版 preload）'
+    return
+  }
+
+  try {
+    const status = await desktop.getLoopbackStatus()
+    renderLoopbackStatus(status)
+    console.log(`[renderer] loopback ${status.mode} reason=${status.degradedReason}`)
+  } catch (error) {
+    if (apiEl) apiEl.textContent = `壳 API：loopback 状态读取失败（${String(error)}）`
+    console.error('[renderer] desktop.getLoopbackStatus 调用失败', error)
   }
 }
 

@@ -1,15 +1,18 @@
 import type { KeyValueStorage } from './storage'
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { buildRecordAad, STORAGE_RECORD_ALG, STORAGE_RECORD_VERSION } from '@walnut/storage-sdk'
 import { SESSION_STORAGE_KEYS } from './session'
 import { createBrowserStorage } from './storage'
 
 /**
- * Android Keystore（AES-256-GCM）安全存储的 web 侧接缝。
- * 原生端用 app-local 插件（无 npm 依赖）；同步外观靠 mount 前 hydrate + 内存缓存。
- * 写走异步队列 + per-key generation，登出后迟到写不复活旧会话。
- * fail-closed：不可用 / 解密或写失败 → 内存态 + degraded，绝不回退 localStorage 明文
- * （仅 DEV + 非原生允许明文）；密文格式与原生实现见
+ * Android Keystore（AES-256-GCM）安全存储的 web 接缝；密文/原生实现见
  * `infra/native/android/app/src/main/java/com/walnut/mobile/SecureStore.kt`。
+ * 写异步队列 + per-key generation；fail-closed（不可用/失败 → 内存态 + degraded，绝不回退
+ * localStorage 明文，仅 DEV + 非原生允许明文）。
+ * AAD = storage-sdk 记录 v2 规范 AAD（namespace+recordKey+kid+version+alg+exp）经端口可选
+ * `aad` 传原生；旧 v1（AAD=key 名）仍可读：v2 失败 → legacy → 回写 v2 + 回读。
+ * 原生 get 失败不再 reset 清空（旧记录/单条损坏要保留，只有显式 clear 才清）；两套 AAD 都失败
+ * 时本次按无值降级、记录保留待重试。
  */
 
 export const SECURE_STORAGE_PLUGIN = 'WalnutSecureStorage'
@@ -17,9 +20,20 @@ export const SECURE_STORAGE_PLUGIN = 'WalnutSecureStorage'
 export const SECURE_STORAGE_PROTOCOL_VERSION = 1
 /** 迁移标记：存在即表示「明文迁移已处理过」，防止旧 localStorage 值复活。 */
 export const SECURE_STORAGE_MIGRATION_KEY = 'WALNUT_MOBILE_APP_SECURE_MIGRATED'
+/** storage-sdk 记录 v2 AAD 的 namespace 域（与 Web / 小程序各用独立域）。 */
+export const SECURE_STORAGE_AAD_NAMESPACE = 'walnut-mobile.secure-store'
+/** Android Keystore 根密钥代数标识：alias `walnut_secure_store_v1` 的 kid（原生轮换另立）。 */
+export const SECURE_STORAGE_KEY_KID = 'k1-android-keystore'
 
-/** 只有这两类值进安全存储；deviceId / fingerprint 是设备级伪匿名标识，保留在普通存储。 */
-const SECURE_KEYS = [SESSION_STORAGE_KEYS.SESSION, SESSION_STORAGE_KEYS.SIGN_CREDENTIALS] as const
+/**
+ * 机密进安全存储：会话级（AT/RT/sessionKey、会话加密 key）与设备级（RSA 私钥 PKCS#8 记录）。
+ * deviceId / fingerprint 是设备级伪匿名标识，保留在普通存储。
+ */
+const SECURE_KEYS = [
+  SESSION_STORAGE_KEYS.SESSION,
+  SESSION_STORAGE_KEYS.EXPORT_KEY,
+  SESSION_STORAGE_KEYS.DEVICE_RSA_KEY,
+] as const
 
 const LEGACY_SECRET_KEYS = SECURE_KEYS
 
@@ -43,9 +57,12 @@ export interface SecureStorageSelfTest {
 export interface SecureStoragePort {
   isAvailable: () => Promise<SecureStorageAvailability>
   selfTest: () => Promise<SecureStorageSelfTest>
-  get: (options: { key: string }) => Promise<{ value: string | null }>
-  set: (options: { key: string; value: string }) => Promise<void>
+  /** 可选 `aad`：原生用它做 GCM AAD；旧插件忽略该字段时仍按 key 名（v1 兼容）。 */
+  get: (options: { key: string; aad?: string }) => Promise<{ value: string | null }>
+  set: (options: { key: string; value: string; aad?: string }) => Promise<void>
   remove: (options: { key: string }) => Promise<void>
+  /** 可选：显式清空全部安全存储（prefs + alias）；get 失败不会自动调用（旧插件无此方法）。 */
+  clear?: () => Promise<void>
 }
 
 export interface SecureSessionStorageOptions {
@@ -72,6 +89,25 @@ export interface SecureSessionStorage extends KeyValueStorage {
 
 export function registerSecureStoragePlugin(): SecureStoragePort {
   return registerPlugin<SecureStoragePort>(SECURE_STORAGE_PLUGIN)
+}
+
+/**
+ * 存储键 → storage-sdk 记录 v2 规范 AAD（JSON 文本，native 以 UTF-8 字节作为 GCM AAD）。
+ * 绑定 namespace + 记录 key + kid + 版本 + 算法；旧记录用 AAD = key 名，二者可通过读失败区分。
+ */
+export function secureStorageAad(key: string): string {
+  const bytes = buildRecordAad({
+    namespace: SECURE_STORAGE_AAD_NAMESPACE,
+    recordKey: key,
+    kid: SECURE_STORAGE_KEY_KID,
+    version: STORAGE_RECORD_VERSION,
+    alg: STORAGE_RECORD_ALG,
+    exp: null,
+  })
+  if (typeof TextDecoder === 'function') return new TextDecoder().decode(bytes)
+  let text = ''
+  for (const byte of bytes) text += String.fromCharCode(byte)
+  return text
 }
 
 function defaultIsNative(): boolean {
@@ -236,9 +272,13 @@ export function createSecureSessionStorage(
 
       if (!alreadyMigrated) {
         try {
-          const existing = await run(port!.get({ key }))
+          // 已有当前值（含旧 v1 AAD 记录，会被顺带迁移）时不拿 legacy 明文覆盖。
+          const existing = await readSecureValue(key, run)
+          if (existing.migrationFailed) {
+            setStatus('degraded')
+          }
           if (existing.value === null) {
-            await run(port!.set({ key, value: legacyValue }))
+            await run(port!.set({ key, value: legacyValue, aad: secureStorageAad(key) }))
           }
         } catch {
           // 迁移失败：宁可丢旧会话，也不能把明文留在 localStorage。
@@ -253,19 +293,67 @@ export function createSecureSessionStorage(
     legacy.setItem(SECURE_STORAGE_MIGRATION_KEY, '1')
   }
 
+  interface SecureReadResult {
+    value: string | null
+    /** 旧 v1 AAD 记录回写 v2 AAD 失败（值仍返回；下次启动重试迁移）。 */
+    migrationFailed: boolean
+  }
+
+  /**
+   * 读一个安全存储值：先按 storage-sdk v2 AAD 读；失败（旧 v1 AAD 记录 / 旧原生忽略 aad 后解密成功 /
+   * 损坏）再按旧 AAD = key 名回退。旧记录读成功后写回 v2 AAD 并回读校验；迁移失败保留旧值并在
+   * 本次返回已解出的旧值，下次启动重试。两条路径都失败时抛错（上层只清该 key 的内存缓存并标
+   * degraded）；原生侧不清理记录，显式 `clear` 才清空。
+   */
+  async function readSecureValue(key: string, run: TimeoutRunner): Promise<SecureReadResult> {
+    const aad = secureStorageAad(key)
+    try {
+      const current = await run(port!.get({ key, aad }))
+      return {
+        value: typeof current?.value === 'string' ? current.value : null,
+        migrationFailed: false,
+      }
+    } catch {
+      // 预期路径：旧记录（AAD = key 名）无法用 v2 AAD 解密。
+    }
+
+    const legacyRead = await run(port!.get({ key }))
+    if (typeof legacyRead?.value !== 'string') {
+      return { value: null, migrationFailed: false }
+    }
+
+    try {
+      await run(port!.set({ key, value: legacyRead.value, aad }))
+      const verify = await run(port!.get({ key, aad }))
+      if (verify?.value === legacyRead.value) {
+        return { value: legacyRead.value, migrationFailed: false }
+      }
+    } catch {
+      // 迁移写 / 回读失败：旧记录未被覆盖时下次可重试；本次仍返回刚解出的旧值。
+    }
+    return { value: legacyRead.value, migrationFailed: true }
+  }
+
   async function hydrateSecure(run: TimeoutRunner): Promise<void> {
+    let migrationFailed = false
     for (const key of SECURE_KEYS) {
       try {
-        const result = await run(port!.get({ key }))
-        if (typeof result?.value === 'string') {
+        const result = await readSecureValue(key, run)
+        if (result.migrationFailed) {
+          migrationFailed = true
+        }
+        if (result.value !== null) {
           cache.set(key, result.value)
         }
       } catch {
-        // 解密失败 / 插件异常：插件侧已清 alias + prefs；这里只保留内存态。
-        cache.clear()
+        // 解密失败 / 插件异常：原生侧保留记录（可能是旧 AAD 或单条损坏，显式 clear 才清）；
+        // 这里只丢该 key 的内存缓存并标 degraded，其余 key 继续 hydrate（单条损坏不连带）。
+        cache.delete(key)
         setStatus('degraded')
-        return
       }
+    }
+    if (migrationFailed) {
+      setStatus('degraded')
     }
   }
 
@@ -362,7 +450,7 @@ export function createSecureSessionStorage(
           return
         }
         try {
-          await port.set({ key, value })
+          await port.set({ key, value, aad: secureStorageAad(key) })
         } catch {
           await failWrite(key)
         }

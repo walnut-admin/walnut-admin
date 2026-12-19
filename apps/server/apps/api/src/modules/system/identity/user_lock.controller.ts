@@ -35,6 +35,7 @@ import {
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardLockFree,
+  WalnutAdminGuardRequireSensitive,
   WalnutAdminGuardRequireSensitiveForTarget,
 } from '@walnut-server/guards'
 import {
@@ -92,9 +93,10 @@ export class SysUserLockController {
   }
 
   /**
-   * 锁屏偏好写入通道 —— `lockMode` / `lockIdleSec` /`lockSecuritySec` / `lockCrossDevice` / `lockPwdHash`（明文，仓库侧 bcrypt）。
+   * 锁屏偏好写入通道 —— `lockMode` / `lockIdleSec` /`lockSecuritySec` / `lockCrossDevice` / `lockPwdHash`（wire 为请求信封，服务端解出明文后仓库侧 bcrypt）。
    * 刻意**不挂 LockFree**（与 lock/unlock 的形态差异，报告已说明）：偏好是登录态下的设置项，锁定期间不允许通过本端点关掉 security 模式绕过锁屏密码 —— LockFree 会把「锁定 → 改偏好」变成免密旁路。
-   * Q10：锁屏密码是本仓第一个消费**请求加密信封**的字段 ——`_autoEncryptRequestData`（admin）加密后 `lockPwdHash` 是 base64 信封串，服务端 `@WalnutAdminDecoratorDecryptRequest` 用 RSA 私钥 + AES-GCM 还原后再进 DTO 校验与 bcrypt。明文字段（未启用信封的客户端 / 存量用例）原样透传，见拦截器注释。
+   * Q10/R4：锁屏密码是本仓第一个消费**请求加密信封**的字段 ——`_autoEncryptRequestData`（admin / desktop 复用同一构建）加密后 `lockPwdHash` 是 base64 信封串，服务端 `@WalnutAdminDecoratorDecryptRequest` 用 RSA 私钥 + AES-GCM 还原后再进 DTO 校验与 bcrypt。
+   * R4 起该字段**严格模式**：非空且非信封 → 40011；缺省 / `null` / `''`（非 security 模式不提交密码）放行。miniapp / mobile 不调用本端点，无 native 兼容包袱；`isPostman` dev 例外仅用于 Postman 调试（生产恒 false）。
    */
   @Patch('preference')
   @HttpCode(HttpStatus.OK)
@@ -103,7 +105,12 @@ export class SysUserLockController {
     description: 'Update current user lock preference',
     primitive: 'boolean',
   })
-  @WalnutAdminDecoratorDecryptRequest(['lockPwdHash'] as const)
+  @WalnutAdminDecoratorDecryptRequest(['lockPwdHash'] as const, { strict: true })
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
+    allowChoose: true,
+  })
   async updatePreference(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -112,6 +119,11 @@ export class SysUserLockController {
     return this.lockService.updatePreference(user.userId, payload, ctx.em)
   }
 
+  /**
+   * 触发锁屏：body 只有 `lockRoute`（可空），**没有** `lockPwdHash` 字段 —— 因此不挂
+   * `@WalnutAdminDecoratorDecryptRequest`（R4 的严格信封只作用于带密码字段的三处：
+   * `preference`、`lock/unlock`、`device/unlock/:deviceId`）。
+   */
   @Patch()
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardLockFree()
@@ -138,7 +150,7 @@ export class SysUserLockController {
     description: 'Unlock current user account',
     primitive: 'boolean',
   })
-  @WalnutAdminDecoratorDecryptRequest(['lockPwdHash'] as const)
+  @WalnutAdminDecoratorDecryptRequest(['lockPwdHash'] as const, { strict: true })
   async unlock(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,

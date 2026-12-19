@@ -202,3 +202,62 @@ describe('r3-b0：/internal/ 公网挡板', () => {
     expect(postVerify).toMatch(/\[ "\$METRICS_CODE" = "404" \]/)
   })
 })
+
+describe('oAuth SSE location：版本化前缀与长连接配置', () => {
+  const apiConf = readFileSync(join(REPO_ROOT, NGINX_CONF_DIR, 'api.conf'), 'utf8')
+  const frontendConf = readFileSync(join(REPO_ROOT, NGINX_CONF_DIR, 'frontend.conf'), 'utf8')
+
+  function locationBlock(conf: string, prefix: string): string {
+    const start = conf.indexOf(prefix)
+    expect(start, `找不到 location: ${prefix}`).toBeGreaterThanOrEqual(0)
+    const end = conf.indexOf('}', start)
+    expect(end).toBeGreaterThan(start)
+    return conf.slice(start, end + 1)
+  }
+
+  it('api.conf 的 SSE location 匹配后端版本化路径 /w/v1/auth/oauth/(github|gitee)/sse/', () => {
+    const line = /location\s+~\s+(\^[^\s{]+)\s*\{/.exec(apiConf)?.[1]
+    expect(line).toBe('^/w/v1/auth/oauth/(github|gitee)/sse/')
+    const re = new RegExp(line!)
+    expect(re.test('/w/v1/auth/oauth/github/sse/fp-1')).toBe(true)
+    expect(re.test('/w/v1/auth/oauth/gitee/sse/fp-1')).toBe(true)
+    // 无版本前缀的旧路径不命中（否则正则永远死、SSE 落进默认 60s timeout 的 location /）
+    expect(re.test('/auth/oauth/github/sse/fp-1')).toBe(false)
+  })
+
+  it('api.conf SSE 块保留不缓冲 / 长超时 / 安全头', () => {
+    const block = locationBlock(apiConf, 'location ~ ^/w/v1/auth/oauth/')
+    for (const needle of [
+      'proxy_buffering off;',
+      'proxy_read_timeout 86400s;',
+      'proxy_send_timeout 86400s;',
+      'gzip off;',
+      'brotli off;',
+      'add_header X-Accel-Buffering "no" always;',
+      "proxy_set_header Connection '';",
+      'proxy_set_header X-Forwarded-For $remote_addr;',
+      'proxy_set_header X-Forwarded-Proto $scheme;',
+    ]) {
+      expect(block, `api.conf SSE 缺 ${needle}`).toContain(needle)
+    }
+    for (const header of REQUIRED_HEADERS) {
+      expect(block, `api.conf SSE 缺 ${header}`).toContain(header)
+    }
+  })
+
+  it('frontend.conf 的 /api/ SSE 映射到同一版本化后端路径', () => {
+    const regex = /location\s+~\s+(\^\/api\/auth\/oauth\/\(github\|gitee\)\/sse\/[^\s{]+)\s*\{/
+    const match = regex.exec(frontendConf)
+    expect(match, 'frontend.conf 缺少 SSE location').not.toBeNull()
+    expect(new RegExp(match![1]!).test('/api/auth/oauth/github/sse/fp-1')).toBe(true)
+    const block = frontendConf.slice(match!.index, frontendConf.indexOf('}', match!.index) + 1)
+    expect(block).toContain(
+      'proxy_pass http://walnut_backend_api/w/v1/auth/oauth/$1/sse/$2$is_args$args;',
+    )
+    expect(block).toContain('proxy_buffering off;')
+    expect(block).toContain('proxy_read_timeout 86400s;')
+    for (const header of REQUIRED_HEADERS) {
+      expect(block, `frontend.conf SSE 缺 ${header}`).toContain(header)
+    }
+  })
+})

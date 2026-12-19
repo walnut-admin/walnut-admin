@@ -1,6 +1,5 @@
 import type { IStoreApp } from '@/store/types'
-import { importAesKeyFromRaw } from '@walnut/client/browser/crypto/shared'
-import { base64ToArrayBuffer } from '@walnut/client/browser/crypto/transformer'
+import { base64ToBytes, importAesGcmKey } from '@walnut/crypto-sdk'
 import { defineStore } from 'pinia'
 import { getCurrentInstance } from 'vue'
 import { urlKeyAPI } from '@/api/app/key'
@@ -43,8 +42,7 @@ const useAppStoreKeyInside = defineStore(StoreKeys.APP_KEY, {
 
       // GET /app/key/current/:type 的生成类型是「RSA/AES 二选一」并集（两个字段 optional），
       // 本调用点固定 AES_KEY_URL，wire 必含 keyB64
-      const raw = base64ToArrayBuffer(res.keyB64!)
-      const aesKey = await importAesKeyFromRaw(raw)
+      const aesKey = await importAesGcmKey(base64ToBytes(res.keyB64!))
 
       this.setUrlMaskingAesKey(aesKey)
     },

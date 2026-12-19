@@ -327,7 +327,7 @@ describe('list 三槽位嵌套校验 · 现存调用回归', () => {
     expect(notInt.flatMap((e) => e.children ?? []).map((c) => c.property)).toContain('page')
   })
 
-  it('sort[].priority 可缺省（R3 P2-4：历史行为允许缺省，builder 用 ?? 0 兜底）', async () => {
+  it('sort[].priority 可缺省（历史行为允许缺省，builder 用 ?? 0 兜底）', async () => {
     expect(
       await validateLikePipe(SysUserDTOListRequest, {
         sort: [{ field: 'createdAt', order: 'ascend' }],
@@ -370,7 +370,7 @@ describe('list 三槽位嵌套校验 · 现存调用回归', () => {
   })
 })
 
-describe('filters 槽位 · 批次 4-A 新契约边界', () => {
+describe('filters 槽位 · 新契约边界', () => {
   it('旧 query 槽位已被移除：顶层白名单直接拒（40099 的入口）', async () => {
     const errors = await validateLikePipe(SysUserDTOListRequest, { query: { userName: 'x' } })
 

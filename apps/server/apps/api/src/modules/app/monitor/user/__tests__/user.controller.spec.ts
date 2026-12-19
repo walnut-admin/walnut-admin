@@ -51,7 +51,12 @@ function createController(options: { session?: Record<string, unknown> | null } 
     { isVersionCurrent, getLiveSnapshot } as unknown as AppTechCacheAuthzService,
     {
       isShareTokenAllowed: async () => false,
-      resolve: async () => ({ status: true }),
+      resolveWithMeta: async () => ({
+        policy: { status: true },
+        readFailed: false,
+        source: 'default' as const,
+        version: 0,
+      }),
     } as unknown as AuthClientPolicyService,
     new AuthPolicyService(),
   )
@@ -83,7 +88,7 @@ function payloadOf(updateState: ReturnType<typeof vi.fn>) {
   return updateState.mock.calls[0]?.[1] as Record<string, unknown>
 }
 
-describe('appMonitorUserController.monitor：userId 只认验签通过的 AT（F-47）', () => {
+describe('appMonitorUserController.monitor：userId 只认验签通过的 AT', () => {
   it('无 Authorization：请求体里的 userId 被忽略（落 null），其余字段照常更新', async () => {
     const { controller, updateState } = createController()
 

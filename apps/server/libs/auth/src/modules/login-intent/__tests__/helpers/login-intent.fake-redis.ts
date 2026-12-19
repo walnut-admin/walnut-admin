@@ -107,6 +107,11 @@ export class FakeLoginIntentRedis {
     return this.get(key)
   }
 
+  /** 测试夹具：直接写入一条原始记录（模拟 legacy / 损坏值） */
+  setRaw(key: string, value: string, expireAt: number | null = null): void {
+    this.entries.set(key, { value, expireAt })
+  }
+
   expireAt(key: string): number | null {
     return this.getEntry(key)?.expireAt ?? null
   }
@@ -574,10 +579,25 @@ export class FakeLoginIntentRedis {
     if (
       rec.attach === null ||
       rec.attach === undefined ||
-      rec.attach.realm !== 'admin' ||
       rec.approve === null ||
-      rec.approve === undefined ||
-      rec.approve.realm !== 'admin'
+      rec.approve === undefined
+    ) {
+      return `REALM_MISMATCH:${rec.state}`
+    }
+    // 镜像 Lua CONSUME：legacy 缺字段按 admin-only；目标 / 允许域与 attach / approve 严格校验
+    const legacy =
+      rec.targetRealm === undefined &&
+      (rec.allowedRealms === undefined || rec.allowedRealms === null)
+    const targetRealm = legacy ? 'admin' : rec.targetRealm
+    const allowedRealms = legacy ? ['admin'] : rec.allowedRealms
+    if (!Array.isArray(allowedRealms) || allowedRealms.length === 0) {
+      return `REALM_MISMATCH:${rec.state}`
+    }
+    if (
+      typeof rec.attach.realm !== 'string' ||
+      rec.attach.realm !== rec.approve.realm ||
+      (targetRealm !== null && rec.attach.realm !== targetRealm) ||
+      !allowedRealms.includes(rec.attach.realm)
     ) {
       return `REALM_MISMATCH:${rec.state}`
     }

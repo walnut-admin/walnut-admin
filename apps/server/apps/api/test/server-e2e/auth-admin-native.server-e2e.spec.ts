@@ -68,6 +68,7 @@ interface OtpSessionData {
 interface QrTicketData {
   ticket: string | null
   matchCode?: string
+  targetRealm?: string | null
 }
 
 interface QrScanData {
@@ -109,9 +110,22 @@ function emailSettingValue(): string {
   })
 }
 
-function primeSettingsPayload(): string {
+/**
+ * 只覆盖 email / qrcode 两个键；其余投影（如 IP 黑名单）必须保留 —— Round6 起
+ * `SharedIpService` 对缺投影 fail-closed（50302），整包覆盖会把夹具自己打红。
+ */
+function primeSettingsPayload(base: string | null): string {
+  let current: { v?: Record<string, string> } = {}
+  if (base !== null) {
+    try {
+      current = JSON.parse(base) as { v?: Record<string, string> }
+    } catch {
+      // 快照异常时退回仅含本套件两键的最小投影。
+    }
+  }
   return JSON.stringify({
     v: {
+      ...(current.v ?? {}),
       [EMAIL_SETTING_KEY]: emailSettingValue(),
       [QRCODE_SETTING_KEY]: '1',
     },
@@ -331,7 +345,7 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     return { client, identifier, userId }
   }
 
-  /** 写产品同源的 MFA verified 缓存（让 signKey 签发 / 业务端点通过真实 guard） */
+  /** 写产品同源的 MFA verified 缓存（让签名握手 / 业务端点通过真实 guard） */
   async function markSessionMfaVerified(client: ServerE2eNativeClient): Promise<void> {
     const session = client.currentSession
     if (session === null) throw new Error('[k7c-e2e] markSessionMfaVerified 需要先登录')
@@ -371,9 +385,15 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     }
   }
 
-  async function createQrTicket(web: ServerE2eApiClient): Promise<QrTicketData> {
+  async function createQrTicket(
+    web: ServerE2eApiClient,
+    targetRealm?: 'admin' | 'app',
+  ): Promise<QrTicketData> {
     await clearQrRateKeys()
-    const response = await web.anon('POST', AuthRoutes.QR_TICKET, { replace: true })
+    const response = await web.anon('POST', AuthRoutes.QR_TICKET, {
+      replace: true,
+      ...(targetRealm === undefined ? {} : { targetRealm }),
+    })
     const body = response.body as Envelope<QrTicketData>
     expect(body.code, 'qr ticket').toBe(WalnutAdminConstAppResponseCode.SUCCESS)
     if (typeof body.data.ticket !== 'string' || body.data.ticket === '') {
@@ -430,7 +450,7 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     }
 
     settingsCacheSnapshot = await redis.get(cacheKey(SETTING_CACHE_KEY))
-    await redis.set(cacheKey(SETTING_CACHE_KEY), primeSettingsPayload())
+    await redis.set(cacheKey(SETTING_CACHE_KEY), primeSettingsPayload(settingsCacheSnapshot))
 
     // seed admin 快照：本套件不修改它，但 afterAll 仍按快照恢复，防止其它夹具链式污染
     const seedAdmin = await pg.query<{
@@ -526,11 +546,11 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
         const blocked = await client.authed('GET', '/auth/permissions')
         expect(nativeCodeOf(blocked)).toBe(40115)
 
-        // 产品同源 verified 缓存 → signKey 可签发（真实 guard 读取）
+        // 产品同源 verified 缓存 → 签名握手可完成（真实 guard 读取）
         await markSessionMfaVerified(client)
-        const issued = await client.issueSignKey()
-        expect(issued.signKey).toMatch(/^[0-9a-f]{64}$/)
-        expect(issued.signKeyId).toMatch(/^[0-9a-f]{32}$/)
+        const handshake = await client.ensureSignHandshake()
+        expect(handshake.aesKey.length).toBeGreaterThan(0)
+        expect(handshake.hkdfInfo).toBeTruthy()
 
         // 第二因子证明：ticket 一次性消费 → 轮换 AT/RT，AT.mfaVerified=true
         await writeMfaTicket(client)
@@ -569,9 +589,9 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     )
   })
 
-  describe('全新设备管理员：signKey 先于第二因子签发（真实 TOTP 闭环）', () => {
+  describe('全新设备管理员：签名握手先于第二因子完成（真实 TOTP 闭环）', () => {
     it.each(APP_CARRIERS)(
-      '%s：不预写 verified/ticket 缓存 → signKey → 签名读 MFA 状态 → 真实 TOTP → 业务端点',
+      '%s：不预写 verified/ticket 缓存 → 签名握手 → 签名读 MFA 状态 → 真实 TOTP → 业务端点',
       async (clientType) => {
         // 真实 secret 只在本进程内生成 / 加密 / 现算码，不落日志
         const totpSecret = generateSecret()
@@ -594,12 +614,12 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
           await redis.get(cacheKey(`AUTH:MFA:TICKET:${userId}:${client.serverDeviceId}:${sid}`)),
         ).toBeNull()
 
-        // 死锁回归点：signKey 只绑定已认证的 user/device/sid，必须在第二因子完成前可签发
-        const issued = await client.issueSignKey()
-        expect(issued.signKey).toMatch(/^[0-9a-f]{64}$/)
-        expect(issued.signKeyId).toMatch(/^[0-9a-f]{32}$/)
+        // 死锁回归点：签名握手只绑定已认证的 user/device/sid，必须在第二因子完成前可完成
+        const handshake = await client.ensureSignHandshake()
+        expect(handshake.aesKey.length).toBeGreaterThan(0)
+        expect(handshake.hkdfInfo).toBeTruthy()
 
-        // 非 SignFree 端点：能带签名读取 MFA 状态，才算 signKey 真可用
+        // 非 SignFree 端点：能带签名读取 MFA 状态，才算签名材料真可用
         const status = await client.signed('GET', '/auth/mfa/status')
         expect(nativeCodeOf(status), 'mfa status').toBe(WalnutAdminConstAppResponseCode.SUCCESS)
 
@@ -631,7 +651,7 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
           refreshToken: verifiedBody.data.refreshToken ?? '',
         })
 
-        // 第二因子已通过 guard：同一 signKey 继续签业务端点，20000 而不是 40115
+        // 第二因子已通过 guard：同一握手材料继续签业务端点，20000 而不是 40115
         const allowed = await client.signed('GET', '/auth/permissions')
         expect(nativeCodeOf(allowed)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
       },
@@ -649,32 +669,30 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
       expect(payload.ct).toBe(clientType)
       expect(payload.mfaSetup).toBe(false)
 
-      await client.issueSignKey()
+      await client.ensureSignHandshake()
       const allowed = await client.signed('GET', '/auth/permissions')
       expect(nativeCodeOf(allowed)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
     })
   })
 
-  describe('app 会话访问 admin-realm MFA 端点：RealmGuard 40122', () => {
+  describe('app 会话访问 MFA 自助端点：双 realm 放开（不再 40122）', () => {
     it.each(APP_CARRIERS)(
-      '%s：mfa status / totp verify 均 40122（不是 40114 / 40115）',
+      '%s：mfa status 20000（app 自助）；totp verify 不因 realm 被 40122 拦',
       async (clientType) => {
         const { client } = await createAppNativeAccount(clientType)
-        await client.issueSignKey()
+        await client.ensureSignHandshake()
 
-        // RealmGuard 先于 MFA guard：app 会话在 admin-realm 端点不得被误判成
-        // 「未配置 MFA」（40114）或「未完成第二因子」（40115），统一是 40122。
         const status = await client.signed('GET', '/auth/mfa/status')
-        expect(codeOf(status), 'app 会话不得被 MFA 流程误伤').toBe(
-          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+        expect(codeOf(status), 'app 会话 MFA 自助状态应可用').toBe(
+          WalnutAdminConstAppResponseCode.SUCCESS,
         )
 
-        // body 给合法形状即可；预期在进入 controller / 校验码之前就被 RealmGuard 拦下
+        // app 会话已可进入 MFA 自助流程；未绑定 TOTP 时校验失败的业务码不再被 realm 误拦。
         const verify = await client.signed('POST', '/system/user/mfa/totp/verify', {
           code: '000000',
           trusted: true,
         })
-        expect(codeOf(verify), 'app 会话 totp verify 不得进入 MFA 校验').toBe(
+        expect(codeOf(verify), 'app 会话 totp verify 不因 realm 被 40122 拦').not.toBe(
           WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
         )
       },
@@ -693,7 +711,7 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
       async (clientType) => {
         const { client } = await createAdminNativeAccount(clientType)
         await markSessionMfaVerified(client)
-        await client.issueSignKey()
+        await client.ensureSignHandshake()
 
         const ticket = await createQrTicket(web)
 
@@ -716,33 +734,32 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     )
 
     it.each(APP_CARRIERS)(
-      '%s：app 会话 scan / confirm → 40122（票保持 PENDING）',
+      '%s：app 会话 scan / confirm admin 目标票 → 40054（票保持 PENDING）',
       async (clientType) => {
         const { client } = await createAppNativeAccount(clientType)
-        await client.issueSignKey()
+        await client.ensureSignHandshake()
 
-        const scanTicket = await createQrTicket(web)
+        const scanTicket = await createQrTicket(web, 'admin')
+        expect(scanTicket.targetRealm).toBe('admin')
         const scan = await client.signed('POST', AuthRoutes.QR_SCAN, {
           ticket: scanTicket.ticket,
         })
-        expect(codeOf(scan)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
-        // 拒绝只是权限门禁：票的真状态仍由 QR 状态机决定，必须仍是 PENDING
+        expect(codeOf(scan)).toBe(WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH)
+        // 拒绝只是 realm 矩阵门禁：票的真状态仍由 QR 状态机决定，必须仍是 PENDING
         expect((await fetchQrTicketState(web, scanTicket.ticket!)).state).toBe('PENDING')
 
-        const confirmTicket = await createQrTicket(web)
+        const confirmTicket = await createQrTicket(web, 'admin')
         const confirm = await client.signed('POST', AuthRoutes.QR_CONFIRM, {
           ticket: confirmTicket.ticket,
           decision: 'approve',
         })
-        expect(codeOf(confirm)).toBe(
-          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-        )
+        expect(codeOf(confirm)).toBe(WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH)
         expect((await fetchQrTicketState(web, confirmTicket.ticket!)).state).toBe('PENDING')
       },
     )
   })
 
-  it('signout：原生 body RT 撤销后重放 40102（无 cookie / CAP）', async () => {
+  it('signout：原生 body RT 撤销后重放被拒（CAP 先于已撤销 RT 判定 → 40116）', async () => {
     const { client } = await createAppNativeAccount('miniapp')
     const session = client.currentSession
     if (session === null) throw new Error('[k7c-e2e] signout 缺会话')
@@ -761,8 +778,11 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     const replay = await client.anon('POST', '/auth/signout', {
       refreshToken: session.refreshToken,
     })
+    // 首次 signout 由 `@WalnutAdminGuardCapFree('native')` 凭活跃 RT 行识别原生载体而免 CAP；
+    // RT 已撤销后该判定不再成立 → CAP 先返回 40116（不是旧快照的 40102）。重放仍被拒、
+    // RT 不会再轮换/恢复（上面的 DB revoked 断言）。
     expect(nativeCodeOf(replay)).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED,
     )
   })
 })

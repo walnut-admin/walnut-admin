@@ -31,14 +31,13 @@ const walnutConfig = defineWalnutVitestConfig({
     /**
      * 单条用例的超时放宽到 60 秒（缺省是 5 秒），沿用 `tooling/scripts/vitest.config.ts` 的同一先例。
      *
-     * 为什么这个包要单独放宽：架构 drift spec（`test/architecture/**` 与 libs 里的 `*.drift.spec.ts`）
-     * 的被测对象是**整个 server 的结构**，要全仓扫描几千个文件。它们平时在 2 秒内跑完，但本机同时跑着
-     * 别的会话的重任务时，5 秒缺省会被越过 —— 曾一天里两条不同的 spec 各假红一次
-     * （`core-module-scope.drift.spec.ts` 与 `murlock-isolation.drift.spec.ts`），两次都只红这一条、
-     * 单独复跑都通过（均在 2 秒内）。
-     * 超时只决定「卡死的用例多久被判死」，不改变正常用例的耗时：真卡住的用例 60 秒后照样红。
+     * 架构 drift spec（`test/architecture/**` 与 libs 里的 `*.drift.spec.ts`）要全仓扫描几千个
+     * 文件，平时 2 秒内跑完；本机同时跑着别的会话的重任务时 5 秒缺省会被越过并假红。超时只决定
+     * 「卡死的用例多久被判死」，不改正常耗时：真卡住的 60 秒后照样红。`hookTimeout` 同理
+     * （swagger 声明类 spec 的 `beforeAll` 要装配并生成文档，全量并行时 >10s 缺省）。
      */
     testTimeout: 60_000,
+    hookTimeout: 60_000,
   },
 })
 

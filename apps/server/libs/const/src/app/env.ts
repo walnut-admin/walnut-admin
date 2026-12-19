@@ -19,3 +19,12 @@ export const isProd = process.env.NODE_ENV === WalnutAdminConstAppEnv.PROD
 export const isStage = process.env.NODE_ENV === WalnutAdminConstAppEnv.STAGE
 
 export const WalnutAdminEnv = process.env.NODE_ENV
+
+/**
+ * 运行时 env 的唯一动态读取入口：生产源码除 libs/config 配置层与本文件外禁止裸写 process.env。
+ * 动态读取（cleanup / event-bus / cache 前缀 / bootstrap 开关）统一经这里；模块求值快照仍用上方常量。
+ * // LINK: apps/docs/src/zh-CN/content/plans/backend-env-config-governance-plan.md
+ */
+export function getProcessEnv(): NodeJS.ProcessEnv {
+  return process.env
+}

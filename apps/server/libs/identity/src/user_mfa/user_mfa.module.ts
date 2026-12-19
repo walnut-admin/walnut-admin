@@ -6,6 +6,7 @@ import { SysUserSharedModule } from '../user/shared/user.shared.module'
 import { SysUserDeviceSharedModule } from '../user_device/shared/user_device.shared.module'
 import { SysUserMfaEntity } from './entity/user-mfa.entity'
 import { SysUserMfaPolicyService } from './mfa.policy.service'
+import { SysUserMfaBackupCodesSettingService } from './mfa.setting.service'
 import { SysUserMfaHelperService } from './mfa.shared.service'
 import { SysUserMfaRepositoryModule } from './repo/user_mfa.repo.module'
 import { SysUserMfaTotpService } from './totp/totp.service'
@@ -28,12 +29,14 @@ import { SysUserMfaWebauthnService } from './webauthn/webauthn.service'
     SysUserMfaWebauthnService,
     SysUserMfaHelperService,
     SysUserMfaPolicyService,
+    SysUserMfaBackupCodesSettingService,
   ],
   exports: [
     SysUserMfaTotpService,
     SysUserMfaWebauthnService,
     SysUserMfaHelperService,
     SysUserMfaPolicyService,
+    SysUserMfaBackupCodesSettingService,
   ],
 })
 export class SysUserMfaModule {}

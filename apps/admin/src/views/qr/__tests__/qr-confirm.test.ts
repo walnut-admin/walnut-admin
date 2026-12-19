@@ -1,5 +1,6 @@
 import type { IQrConfirmApi } from '../qr-confirm'
 import type { QrScanResponse } from '@/api/auth/qr'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createQrConfirmController,
@@ -8,6 +9,7 @@ import {
   parseQrConfirmTicket,
   QR_CONFIRM_DEFAULT_FOCUS,
   QR_CONFIRM_DENY_BUTTON_ID,
+  resolveQrConfirmRealmLabelKey,
 } from '../qr-confirm'
 
 /**
@@ -164,8 +166,120 @@ describe('确认页控制器', () => {
     expect(controller.phase.value).toBe('ready')
     expect(controller.errorKey.value).toBe('qr.confirm.stateConflict')
     expect(controller.scan.value?.matchCode).toBe('654321')
+    expect(controller.ticket.value).toBe('ticket-1')
 
     controller.dispose()
+  })
+
+  it('ticket 只在内存：scan 失败 / approve 终态 / dispose 后清除', async () => {
+    const scanFailApi = createApi({
+      scan: vi.fn().mockRejectedValue(Object.assign(new Error('expired'), { code: 40051 })),
+    })
+    const scanFail = createQrConfirmController({ api: scanFailApi })
+    await scanFail.load('ticket-scan-fail')
+    expect(scanFail.ticket.value).toBeNull()
+    await scanFail.approve()
+    expect(scanFailApi.confirm).not.toHaveBeenCalled()
+    scanFail.dispose()
+
+    const api = createApi()
+    const controller = createQrConfirmController({ api })
+    await controller.load('ticket-approve')
+    expect(controller.ticket.value).toBe('ticket-approve')
+    await controller.approve()
+    expect(controller.ticket.value).toBeNull()
+    expect(controller.phase.value).toBe('approved')
+    controller.dispose()
+
+    const denyApi = createApi()
+    const deny = createQrConfirmController({ api: denyApi })
+    await deny.load('ticket-deny')
+    await deny.deny()
+    expect(deny.ticket.value).toBeNull()
+    expect(deny.phase.value).toBe('denied')
+    deny.dispose()
+
+    const disposeApi = createApi()
+    const disposed = createQrConfirmController({ api: disposeApi })
+    await disposed.load('ticket-dispose')
+    expect(disposed.ticket.value).toBe('ticket-dispose')
+    disposed.dispose()
+    expect(disposed.ticket.value).toBeNull()
+  })
+
+  it('旧 load 的迟到响应不覆盖新票（页面已挂载时后到深链替换当前确认）', async () => {
+    let resolveFirst: ((value: QrScanResponse) => void) | undefined
+    const first = new Promise<QrScanResponse>((resolve) => {
+      resolveFirst = resolve
+    })
+    const scan = vi
+      .fn()
+      .mockReturnValueOnce(first)
+      .mockResolvedValueOnce(scanData({ matchCode: '222222' }))
+    const controller = createQrConfirmController({ api: createApi({ scan }) })
+
+    const loadingFirst = controller.load('ticket-first')
+    await controller.load('ticket-second')
+
+    expect(controller.phase.value).toBe('ready')
+    expect(controller.busy.value).toBe(false)
+    expect(controller.ticket.value).toBe('ticket-second')
+    expect(controller.scan.value?.matchCode).toBe('222222')
+
+    resolveFirst?.(scanData({ matchCode: '111111' }))
+    await loadingFirst
+    expect(controller.scan.value?.matchCode).toBe('222222')
+    expect(controller.ticket.value).toBe('ticket-second')
+    expect(controller.busy.value).toBe(false)
+    controller.dispose()
+  })
+
+  it('in-flight scan 被 load(null) 取代：busy 复位且进入缺票错误态（不卡死）', async () => {
+    let resolveFirst: ((value: QrScanResponse) => void) | undefined
+    const first = new Promise<QrScanResponse>((resolve) => {
+      resolveFirst = resolve
+    })
+    const scan = vi.fn().mockReturnValueOnce(first)
+    const controller = createQrConfirmController({ api: createApi({ scan }) })
+
+    const loading = controller.load('ticket-slow')
+    expect(controller.phase.value).toBe('loading')
+    expect(controller.busy.value).toBe(true)
+
+    await controller.load(null)
+    expect(controller.phase.value).toBe('error')
+    expect(controller.errorKey.value).toBe('qr.confirm.missingTicket')
+    expect(controller.busy.value).toBe(false)
+    expect(controller.ticket.value).toBeNull()
+
+    resolveFirst?.(scanData())
+    await loading
+    expect(controller.phase.value).toBe('error')
+    expect(controller.busy.value).toBe(false)
+    controller.dispose()
+  })
+
+  it('in-flight scan 期间 dispose：busy 复位且迟到响应/后续状态不生效', async () => {
+    let resolveFirst: ((value: QrScanResponse) => void) | undefined
+    const first = new Promise<QrScanResponse>((resolve) => {
+      resolveFirst = resolve
+    })
+    const scan = vi.fn().mockReturnValueOnce(first)
+    const controller = createQrConfirmController({ api: createApi({ scan }) })
+
+    const loading = controller.load('ticket-dispose-loading')
+    expect(controller.busy.value).toBe(true)
+
+    controller.dispose()
+    expect(controller.busy.value).toBe(false)
+    expect(controller.phase.value).toBe('idle')
+    expect(controller.ticket.value).toBeNull()
+
+    resolveFirst?.(scanData())
+    await loading
+    expect(controller.phase.value).toBe('idle')
+    expect(controller.busy.value).toBe(false)
+    expect(controller.scan.value).toBeNull()
   })
 })
 
@@ -179,6 +293,13 @@ describe('确认页焦点与错误映射', () => {
 
   it('找不到拒绝按钮时返回 false，不抛', () => {
     expect(focusDenyButton(document)).toBe(false)
+  })
+
+  it('resolveQrConfirmRealmLabelKey 区分 admin / app / 未知账号域', () => {
+    expect(resolveQrConfirmRealmLabelKey('admin')).toBe('qr.confirm.realm.admin')
+    expect(resolveQrConfirmRealmLabelKey('app')).toBe('qr.confirm.realm.app')
+    expect(resolveQrConfirmRealmLabelKey(null)).toBe('qr.confirm.realm.unknown')
+    expect(resolveQrConfirmRealmLabelKey(undefined)).toBe('qr.confirm.realm.unknown')
   })
 
   it('getQrConfirmErrorMessageKey 覆盖 40050-40057 / 40109 / 50301', () => {

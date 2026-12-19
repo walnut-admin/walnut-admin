@@ -4,4 +4,7 @@
     <string name="title_activity_main">Walnut Mobile</string>
     <string name="package_name">com.walnut.mobile</string>
     <string name="custom_url_scheme">com.walnut.mobile</string>
+    <string name="biometric_prompt_title">指纹解锁</string>
+    <string name="biometric_prompt_subtitle">验证指纹以进入 Walnut</string>
+    <string name="biometric_prompt_negative">使用其他方式登录</string>
 </resources>

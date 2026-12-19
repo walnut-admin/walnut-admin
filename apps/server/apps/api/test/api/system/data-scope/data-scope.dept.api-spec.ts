@@ -2,7 +2,6 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import type { SeedPermissionChainFixture } from '../../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
-import { ThrottlerStorage } from '@nestjs/throttler'
 import { WalnutAdminConstDataScope } from '@walnut-server/const/app/dataScope'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -12,7 +11,7 @@ import {
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../../helpers/auth-login'
-import { createApiApp } from '../../helpers/create-api-app'
+import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
@@ -118,14 +117,9 @@ describe('数据权限二期：部门维度（DEPT / DEPT_AND_CHILD / CUSTOM / D
 
   async function createClient(): Promise<WalnutApiClient> {
     // device/initial 上限 4 次/60s（按 IP）；本 spec 需要 11 个独立设备（每用户一个，
-    // auth 链禁止同设备重复登录）。ThrottlerStorageService 是 app 实例内的内存 Map（按 app 隔离，不会波及其他 spec）—— 引导前清空计数（storage + 每键命中时间线
-    // hitExpirations 都要清；只清 storage 时 prune 会把旧 hits 回填）。限流行为由 throttle 专项覆盖。
-    const storage = app.get<{
-      storage: Map<string, unknown>
-      hitExpirations: Map<string, unknown>
-    }>(ThrottlerStorage)
-    storage.storage.clear()
-    storage.hitExpirations.clear()
+    // auth 链禁止同设备重复登录）。限流计数在共享 Redis（本 run 前缀）—— 每次引导前
+    // 清掉限流键（SCAN + DEL，不 FLUSHDB）。限流行为由 throttle 专项覆盖。
+    await clearThrottlerState(app)
 
     const client = await WalnutApiClient.create(app)
     clients.push(client)

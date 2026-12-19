@@ -65,7 +65,7 @@ function decodePayload(state: string): Record<string, unknown> {
   >
 }
 
-describe('oauth state service (P2-13 + 批次6-B)', () => {
+describe('oauth state service', () => {
   it('state 明文段只有 lang 与 nonce：fp 已移除，deviceId 不外发', async () => {
     const { service } = createHarness()
 

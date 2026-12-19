@@ -1,8 +1,15 @@
 export {
   AUTH_EVENT_BUS_DEFAULTS,
+  AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MAX,
+  AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MIN,
+  AUTH_SOCKET_RECONCILE_INTERVAL_MAX,
+  AUTH_SOCKET_RECONCILE_INTERVAL_MIN,
+  normalizePublishTimeoutMs,
+  normalizeSocketReconcileIntervalMs,
   resolveAuthEventBusChannel,
   resolveAuthEventBusConfig,
   resolveInstanceId,
+  resolveInstanceRole,
   resolveSocketReconcileConfig,
 } from './event-bus/event-bus.config'
 export type { IAuthEventBusConfig, IAuthSocketReconcileConfig } from './event-bus/event-bus.config'
@@ -29,6 +36,7 @@ export type {
   IAuthBusPayloadMap,
   IAuthClientPolicyChangedPayload,
   IAuthOAuthSseReadyPayload,
+  IAuthPolicyChangedPayload,
   IAuthSessionRevokedPayload,
 } from './event-bus/event-bus.types'
 export {
@@ -44,10 +52,18 @@ export {
   normalizeEventBusType,
   normalizeLoginMethod,
   normalizeMetricSource,
+  normalizeMfaVerifyFactor,
   normalizePolicyCacheResult,
+  normalizePolicyRuntimeDecision,
+  normalizePolicyRuntimeKeyLabel,
+  normalizePolicyRuntimeMode,
+  normalizePolicyRuntimeReason,
+  normalizePolicyRuntimeVersion,
   normalizeRealm,
   normalizeSecurityErrorCode,
   normalizeSocketReconcileReason,
+  normalizeWorkerInstance,
+  normalizeWorkerRole,
 } from './metrics/auth.metrics'
 
 export { collectAuthCleanupMetrics, readAuthCleanupMetricRecord } from './metrics/cleanup.metrics'
@@ -63,8 +79,13 @@ export {
   AUTH_EVENT_BUS_RECEIVE_RESULTS,
   AUTH_METRIC_LABELS,
   AUTH_METRIC_NAMES,
+  AUTH_MFA_VERIFY_FACTORS,
+  AUTH_POLICY_RUNTIME_DECISION_LABELS,
+  AUTH_POLICY_RUNTIME_KEY_LABELS,
+  AUTH_POLICY_RUNTIME_REASON_LABELS,
   AUTH_SECURITY_ERROR_CODES,
   AUTH_SOCKET_RECONCILE_REASONS,
+  AUTH_WORKER_ROLES,
   FORBIDDEN_AUTH_LABEL_NAMES,
 } from './metrics/metrics.const'
 export type {
@@ -78,9 +99,27 @@ export type {
   IAuthEventBusType,
   IAuthMetricName,
   IAuthMetricSource,
+  IAuthMfaVerifyFactor,
   IAuthPolicyCacheResult,
+  IAuthPolicyRuntimeDecisionLabel,
+  IAuthPolicyRuntimeKeyLabel,
+  IAuthPolicyRuntimeReasonLabel,
   IAuthSecurityErrorCode,
   IAuthSocketReconcileReason,
+  IAuthWorkerRole,
 } from './metrics/metrics.const'
 export { MetricsService } from './metrics/metrics.service'
+export { AUTH_ACTIVE_SESSIONS_SQL, collectAuthSessionMetrics } from './metrics/session.metrics'
+export type {
+  IAuthActiveSessionMetricRow,
+  IAuthActiveSessionMetricSource,
+} from './metrics/session.metrics'
+export {
+  collectAuthWorkerHeartbeatMetrics,
+  WORKER_HEARTBEAT_SCAN_COUNT,
+} from './metrics/worker-heartbeat.metrics'
+export type {
+  IAuthWorkerHeartbeatMetricRow,
+  IAuthWorkerHeartbeatMetricSource,
+} from './metrics/worker-heartbeat.metrics'
 export { ObservabilityModule } from './observability.module'

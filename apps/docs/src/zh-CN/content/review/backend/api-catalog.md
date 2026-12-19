@@ -237,15 +237,15 @@ IP → Security → Device → Risk(前) → CAP(前) → **JWT** → Risk(后) 
 
 ### AuthOpaqueUserController（`auth/modules/opaque/user/opaque.user.controller.ts`，前缀 `/auth/opaque/user`）
 
-| 方法 路径                       | handler              | 认证                                              | 入参                                     | 出参 data                              | Swagger                                                    |
-| ------------------------------- | -------------------- | ------------------------------------------------- | ---------------------------------------- | -------------------------------------- | ---------------------------------------------------------- |
-| POST .../login/start            | startLogin           | 匿名（JwtFree + Functional）                      | body `AuthOpaqueStartSignInDTO`          | string                                 | ✅                                                         |
-| POST .../login/client-error     | reportClientError    | 匿名（JwtFree）                                   | body `AuthOpaqueClientErrorDTO`          | **恒抛 40103**（文档声明 boolean 200） | ⚠️ 有 summary+schema，但实现恒抛——文档与实现不符（DOC-20） |
-| POST .../login/finish           | finishLogin          | 匿名 + `AuthOpaqueUserGuard`                      | body `AuthOpaqueFinishSignInDTO`         | `AuthSuccessDTO`                       | ✅                                                         |
-| POST .../register/start         | startRegister        | **登录态**（P1-3 修复，无 Free）                  | body `AuthOpaqueStartSignUpDTO`          | string                                 | ✅                                                         |
-| POST .../register/finish        | finishRegister       | 登录态                                            | body `AuthOpaqueFinishSignUpDTO`         | boolean                                | ✅                                                         |
-| POST .../change-password/start  | changePasswordStart  | 权限点 me:auth:opaque:changePassword + Functional | body `AuthOpaqueStartChangePasswordDTO`  | string                                 | ✅                                                         |
-| POST .../change-password/finish | changePasswordFinish | 同上                                              | body `AuthOpaqueFinishChangePasswordDTO` | boolean                                | ✅                                                         |
+| 方法 路径                       | handler              | 认证                                     | 入参                                     | 出参 data                              | Swagger                                                    |
+| ------------------------------- | -------------------- | ---------------------------------------- | ---------------------------------------- | -------------------------------------- | ---------------------------------------------------------- |
+| POST .../login/start            | startLogin           | 匿名（JwtFree + Functional）             | body `AuthOpaqueStartSignInDTO`          | string                                 | ✅                                                         |
+| POST .../login/client-error     | reportClientError    | 匿名（JwtFree）                          | body `AuthOpaqueClientErrorDTO`          | **恒抛 40103**（文档声明 boolean 200） | ⚠️ 有 summary+schema，但实现恒抛——文档与实现不符（DOC-20） |
+| POST .../login/finish           | finishLogin          | 匿名 + `AuthOpaqueUserGuard`             | body `AuthOpaqueFinishSignInDTO`         | `AuthSuccessDTO`                       | ✅                                                         |
+| POST .../register/start         | startRegister        | **登录态**（P1-3 修复，无 Free）         | body `AuthOpaqueStartSignUpDTO`          | string                                 | ✅                                                         |
+| POST .../register/finish        | finishRegister       | 登录态                                   | body `AuthOpaqueFinishSignUpDTO`         | boolean                                | ✅                                                         |
+| POST .../change-password/start  | changePasswordStart  | 登录态（双域自助；无权限点）+ Functional | body `AuthOpaqueStartChangePasswordDTO`  | string                                 | ✅                                                         |
+| POST .../change-password/finish | changePasswordFinish | 同上                                     | body `AuthOpaqueFinishChangePasswordDTO` | boolean                                | ✅                                                         |
 
 ---
 
@@ -428,10 +428,10 @@ IP → Security → Device → Risk(前) → CAP(前) → **JWT** → Risk(后) 
 | 方法 路径                        | handler       | 认证                                       | 入参 / 出参                                          | Swagger |
 | -------------------------------- | ------------- | ------------------------------------------ | ---------------------------------------------------- | ------- |
 | GET /system/user/preference/read | get           | JwtOptional + Lock/Sign/MFA/Device/Ip Free | — → `SysUserPreferenceResponseDTO`                   | ✅      |
-| PATCH .../basic                  | basic         | 权限点 me:preference:updateBasic           | body `SysUserPreferenceDTOBasicRequest` → boolean    | ✅      |
-| PATCH .../accessibility          | accessibility | 权限点 updateAccessibility                 | `SysUserPreferenceDTOAccessibilityRequest` → boolean | ✅      |
-| PATCH .../theme                  | theme         | 权限点 updateTheme                         | `SysUserPreferenceDTOThemeRequest` → boolean         | ✅      |
-| PATCH .../layout                 | layout        | 权限点 updateLayout                        | `SysUserPreferenceDTOLayoutRequest` → boolean        | ✅      |
+| PATCH .../basic                  | basic         | 登录态（双域自助；无权限点）               | body `SysUserPreferenceDTOBasicRequest` → boolean    | ✅      |
+| PATCH .../accessibility          | accessibility | 同上                                       | `SysUserPreferenceDTOAccessibilityRequest` → boolean | ✅      |
+| PATCH .../theme                  | theme         | 同上                                       | `SysUserPreferenceDTOThemeRequest` → boolean         | ✅      |
+| PATCH .../layout                 | layout        | 同上                                       | `SysUserPreferenceDTOLayoutRequest` → boolean        | ✅      |
 
 ### SysLangController（`system/lang/lang.controller.ts`，前缀 `/system/lang`）— CRUD 四件（无 delete）
 

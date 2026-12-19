@@ -1,0 +1,102 @@
+[
+  {
+    "id": "233ea381-ad04-5113-84f4-8a7830a2ff69",
+    "post_code": "DEMO-POST-CEO",
+    "post_name": "总经理",
+    "sort_order": 10,
+    "status": "enabled",
+    "remark": "演示岗位 · 统筹经营",
+    "created_at": "2026-11-18T01:40:00.000Z",
+    "updated_at": "2026-11-18T01:40:00.000Z"
+  },
+  {
+    "id": "e84e203e-62e0-508a-8bae-139e264358a7",
+    "post_code": "DEMO-POST-DIRECTOR",
+    "post_name": "中心总监",
+    "sort_order": 20,
+    "status": "enabled",
+    "remark": "演示岗位 · 中心负责人",
+    "created_at": "2026-11-18T01:40:23.000Z",
+    "updated_at": "2026-11-18T01:40:23.000Z"
+  },
+  {
+    "id": "d3133150-2465-5ffb-a160-f78889ca4597",
+    "post_code": "DEMO-POST-MANAGER",
+    "post_name": "部门经理",
+    "sort_order": 30,
+    "status": "enabled",
+    "remark": "演示岗位 · 部门负责人",
+    "created_at": "2026-11-18T01:40:46.000Z",
+    "updated_at": "2026-11-18T01:40:46.000Z"
+  },
+  {
+    "id": "4198d4db-09ef-542d-836e-34fd391427b2",
+    "post_code": "DEMO-POST-ARCHITECT",
+    "post_name": "架构师",
+    "sort_order": 40,
+    "status": "enabled",
+    "remark": "演示岗位 · 技术架构",
+    "created_at": "2026-11-18T01:41:09.000Z",
+    "updated_at": "2026-11-18T01:41:09.000Z"
+  },
+  {
+    "id": "c72b56e4-5299-519e-9904-d3a984db5a9e",
+    "post_code": "DEMO-POST-SENIOR-ENGINEER",
+    "post_name": "高级工程师",
+    "sort_order": 50,
+    "status": "enabled",
+    "remark": "演示岗位 · 研发 / 测试",
+    "created_at": "2026-11-18T01:41:32.000Z",
+    "updated_at": "2026-11-18T01:41:32.000Z"
+  },
+  {
+    "id": "2a75a94e-233b-538e-adb4-98060f796482",
+    "post_code": "DEMO-POST-ENGINEER",
+    "post_name": "工程师",
+    "sort_order": 60,
+    "status": "enabled",
+    "remark": "演示岗位 · 研发 / 运维",
+    "created_at": "2026-11-18T01:41:55.000Z",
+    "updated_at": "2026-11-18T01:41:55.000Z"
+  },
+  {
+    "id": "a46fba0a-2857-507d-86dc-c500fa5bbbba",
+    "post_code": "DEMO-POST-PM",
+    "post_name": "产品经理",
+    "sort_order": 70,
+    "status": "enabled",
+    "remark": "演示岗位 · 产品规划",
+    "created_at": "2026-11-18T01:42:18.000Z",
+    "updated_at": "2026-11-18T01:42:18.000Z"
+  },
+  {
+    "id": "3ff09db6-869f-5f3b-b575-d08df4b3a169",
+    "post_code": "DEMO-POST-DESIGNER",
+    "post_name": "设计师",
+    "sort_order": 80,
+    "status": "enabled",
+    "remark": "演示岗位 · 体验设计",
+    "created_at": "2026-11-18T01:42:41.000Z",
+    "updated_at": "2026-11-18T01:42:41.000Z"
+  },
+  {
+    "id": "58fcadbc-53a5-59a8-84b6-e26bb529c629",
+    "post_code": "DEMO-POST-SPECIALIST",
+    "post_name": "专员",
+    "sort_order": 90,
+    "status": "enabled",
+    "remark": "演示岗位 · 职能 / 运营",
+    "created_at": "2026-11-18T01:43:04.000Z",
+    "updated_at": "2026-11-18T01:43:04.000Z"
+  },
+  {
+    "id": "ebb2bc76-ff6b-5844-b5ef-a8eb2177c3b4",
+    "post_code": "DEMO-POST-AUDITOR",
+    "post_name": "审计师",
+    "sort_order": 95,
+    "status": "enabled",
+    "remark": "演示岗位 · 合规审计",
+    "created_at": "2026-11-18T01:43:27.000Z",
+    "updated_at": "2026-11-18T01:43:27.000Z"
+  }
+]

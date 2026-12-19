@@ -15,7 +15,7 @@ import { WalnutAdminDecoratorThrottle, WalnutAdminGuardThrottler } from '../thro
  * 负对照：删掉 `blockDuration = ttl` 后装饰器用例立即红 —— block 过后不能再打。
  */
 
-/** 全局默认桶：与 libs/throttle/src/throttler.service.ts:41-42 同形（ttl 秒 → 毫秒、limit 原值） */
+/** 全局默认桶：与 libs/throttle/src/throttler.service.ts 同形（ttl 秒 → 毫秒、limit 原值） */
 const GLOBAL_TTL_MS = 10_000
 const GLOBAL_LIMIT = 120
 

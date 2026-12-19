@@ -1,6 +1,6 @@
 {
   "name": "@walnut/scripts",
-  "version": "0.2.8",
+  "version": "0.3.0",
   "private": true,
   "description": "仓库级脚本的通用层：纯逻辑工具（src/lib）、仓库门禁（src/ci）、env 加解密（src/env）。不对外导出成品功能，只导出被其它工具包复用的模块与 bin（清单见下方 bin 字段，别在描述里抄数量）。",
   "license": "MIT",
@@ -40,6 +40,8 @@
     "walnut-db-audit-junctions": "./bin/db-audit-junctions.ts",
     "walnut-db-audit-login-identifiers": "./bin/db-audit-login-identifiers.ts",
     "walnut-db-credential-check": "./bin/db-credential-check.ts",
+    "walnut-db-data-plane": "./bin/db-data-plane.ts",
+    "walnut-db-demo-seed": "./bin/db-demo-seed.ts",
     "walnut-db-export-pg": "./bin/db-export-pg.ts",
     "walnut-db-migrate-login-identifiers": "./bin/db-migrate-login-identifiers.ts",
     "walnut-db-seed-pg": "./bin/db-seed-pg.ts",

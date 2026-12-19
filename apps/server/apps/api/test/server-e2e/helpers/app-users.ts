@@ -6,9 +6,9 @@ import { miniAppCodeOf, ServerE2eMiniAppClient } from './miniapp-client'
 /**
  * app realm（miniapp）真实 OTP 夹具：真实 HTTP + 真实 Redis 验证码，不手搓 JWT。
  *
- * 与 `auth-app-password.server-e2e.spec.ts` 内联的 B4 登录同一条链：
+ * 与全链路 e2e 的 app realm 登录同一条链：
  * `/auth/otp/send` → 从本轮 Redis 前缀读 6 位码 → `/auth/otp/verify`（x-client-type=miniapp）
- * → 换 app AT/RT/sessionKey → 签发 per-session signKey（后续 signed 请求用）。
+ * → 换 app AT/RT/sessionKey → 设备 RSA/browser-style 签名握手（后续 signed 请求用）。
  * 只在 app 用户 fixture 里复用；不 mock 服务端任何一步。
  */
 
@@ -91,8 +91,8 @@ export async function sendOtpCode(input: {
 }
 
 /**
- * 完整 OTP 登录：send（真实发码，码只落 Redis）→ verify → 设置会话 → 签发 signKey。
- * 返回的 client 已带 app AT + per-session signKey，可直接 `signed()`。
+ * 完整 OTP 登录：send（真实发码，码只落 Redis）→ verify → 设置会话 → 签名握手。
+ * 返回的 client 已带 app AT + 签名材料，可直接 `signed()`。
  */
 export async function loginAppUserWithOtp(input: LoginAppUserInput): Promise<AppOtpSession> {
   const { identity, redis, identifier } = input
@@ -137,7 +137,7 @@ export async function loginAppUserWithOtp(input: LoginAppUserInput): Promise<App
   }
 
   client.setSession({ accessToken, refreshToken, sessionKey })
-  await client.issueSignKey()
+  await client.ensureSignHandshake()
 
   const payload = JSON.parse(
     Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),

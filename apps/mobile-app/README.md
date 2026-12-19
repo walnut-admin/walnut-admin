@@ -2,10 +2,22 @@
 
 Vue 3 + Vite 的 web 内核 + Capacitor Android 壳。客户端只有一个载体：
 `x-client-type=mobile-app`，不再按构建期 target 产出 admin-mobile / app 两个包。
-完成设备登记、OTP 登录、native per-session 签名、body RT 与会话持久化；登录成功后由
-AT 的 realm 决定能力：admin realm 可走 MFA / 扫码确认，app realm 只有普通自助能力。
-密码 tab 仍只占位（B4）。AT/RT/sessionKey 与 signKey 在 Android Keystore 安全存储
-（AES-256-GCM，见「安全存储与备份」）。
+完成设备登记、OTP 登录、统一 OPAQUE 口令登录、**设备 RSA + PoP + 浏览器式签名**（Round6；旧 native per-session `signKey` 已退役）、body RT 与会话持久化；
+登录成功后由 AT 的 realm 决定能力：admin realm 可走 MFA / 扫码确认，app realm 只有普通自助能力。
+密码 tab 由 `GET /auth/capabilities` 的 `channels.opaque.enabled` 控制显隐（探测失败 fail-closed 隐藏）。
+AT/RT/sessionKey 与设备 RSA 私钥（Round6；Keystore AES 包裹）、`exportKey`（Round6，独立槽）在 Android Keystore 安全存储（AES-256-GCM，见「安全存储与备份」）；旧 `signKey` 槽保留但不再读写。
+
+> **2026-12-19 Round4 状态**：已接入 `@walnut/request`（`./fetch` 适配器，默认启用、无 legacy 开关）与 `@walnut/auth-sdk`
+> （`session/auth-client.ts` + `http/business/session.ts` 桥；RT 只走 body）；新增**指纹 App 锁（L1）**（`walnut_biometric_v1` 独立
+> key + 32B 本机解锁令牌；AT/RT/sessionKey/signKey 仍留 `WalnutSecureStorage`，不是服务端认证因子；真机 / OEM 未验证）；
+> 真实相册 QR 登录闭环已在 AVD 走通。`storage-sdk` native adapter 已接（`1d90e755`：Android Keystore 保根 + 记录 v2 规范 AAD；旧记录可读并迁移；未重打 APK）；一号码（运营商）一键登录未做、需外部
+> （阿里云 PNVS / 真实 SIM / 正式签名）。真机 Keystore / 商店发布 / 完整真机矩阵仍待人工；见
+> [移动端路线图](../docs/src/zh-CN/content/roadmap/mobile-app.md) 与 [移动端一号码与指纹调研](../docs/src/zh-CN/content/industry-research/mobile-number-auth-and-biometric-research-2026-12-19.md)。
+>
+> **2026-12-19 Round6 状态**：**本 README 上方 / 下方 Round4 及以前描述中的「native per-session 签名 / `signKey` 三头 / signKey 安全槽」已被 Round6 取代**。mobile 已接**设备 RSA + PoP（`challenge` → `initial`）+ `/aes-key` + 浏览器式 HMAC**：`X-Sign` 裸 64 hex + `X-Timestamp` + `X-Nonce`（无 `X-Sign-Mode` / `X-Sign-Key-Id`；UA 固定 `MINIAPP_SIGN_UA='walnut-miniapp'`、`x-device-id` 与 AT 绑定、跳过 signTicket）。WebCrypto 优先 + 纯 JS fallback（动态 chunk）；AVD Android 15 WebView 实测 `https://localhost` / `http://localhost` 均 secureContext + subtle 可用，RSA keygen 90 ms、与 Node 向量一致；设备 RSA PKCS#8 存 Keystore AES 包裹槽 `WALNUT_MOBILE_APP_DEVICE_RSA_KEY`（M1；**API35+ 真 Keystore RSA 未做**），登录后重新导入为 non-extractable 句柄；登出 / 清会话不清设备密钥，仅显式 `resetIdentity` 或损坏重建。旧 `signKey` 路径 / `/security/sign/miniapp/key` 调用 / `X-Sign: v1.<kid>.<hmac>` 已退役（服务端旧 v1 头 40112）。`exportKey` 在 Keystore 独立槽（`EXPORT_KEY`；OPAQUE 传 `finishOpaqueLogin().exportKey`、其他登录本地生成；refresh 保留、清态删除）。**未做**：真机 / 真实后端全链登录；字段加密 v1 请求 / 响应 transform 未接（仅 `/aes-key` 信封）；pure-js fallback 在 AVD 实际运行；真 keystore RSA；mobile kid 轮换 / anti-rollback。单测 **44 files / 447**。详见 [Round6 实现摘要](../docs/src/zh-CN/content/monorepo/round6-native-rsa-exportkey.md)。
+>
+> **2026-12-20 Round7 状态**：**Sign v2 / 一次性 ticket / 响应签名 / R2-B 已接** —— 所有签名请求发 `X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`（canonical 10 字段含 UA / `ticketId`；wire body SHA-256；登录前 `anon:req` 匿名单因子）；高敏操作 40119 → step-up 页采集验证码 → `POST /security/sensitive/verify` → `X-Sign-Ticket` 重放一次；响应验签（`responseSign` 注入，失败 `BusinessRequestError(code=40099, kind='response-signature')`，不清态 / 不重试；`responseSign: null` 可回滚）；R2-B 握手识别 `previousChallenge`，旧钥丢失尝试自动 reset **最多一次**（仅 fresh-login 生效；`resetSigningKey` 无 UI 入口；reset 端点免签 / 不进通用 step-up（F2））；旧 `Sensitive` 授权不读。**真实 AVD**：最终 `b6c56772` **run-7 PASS**（v2 13/13、`X-Response-Sign` mfa verify 1、自愈 / 冷启 / signout；ticket 合并后无回归）；`8e887ca5` 全链 PASS、`4d2eee99` run-6 v2 13/13 + 响应签；R2-B reset 真实端 E2E 未跑（单测 + API 覆盖）。
+> 旧 signKey 通道**彻底删除** —— 服务端 `MiniAppSignService` / `/security/sign/miniapp/key` 路由 / 契约常量已删（**40400 NOT_FOUND**）；mobile 的 `SIGN_CREDENTIALS` 旧安全槽、`SignChannelUnavailableError` 与旧槽升级清理、`http/sign.ts` 已删除；旧拦截器回滚开关不适用于 mobile（一直无开关）。详见 [Round7 实现摘要](../docs/src/zh-CN/content/monorepo/round7-signing-hardening.md) 与 `e2e-mobile-miniapp.md`。
 
 **服务端现状（K7c 已完成）**：服务端 `admin-mobile` 载体、策略行、签名通道与 e2e suite 已全部删除
 （无兼容层）；`miniapp` / `mobile-app` 的 `allowedRealms` 同时包含 `app` / `admin`，管理员账号
@@ -40,36 +52,54 @@ OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫�
 - 登录页不区分「管理员 App / 用户 App」：OTP 成功后若 AT realm 是 admin，读取 MFA
   状态并在需要时进入 TOTP / 备用码；app realm 直接进首页。扫码入口与 `/scan` 路由只对 admin
   realm 会话显示 / 放行。服务端 K7c 已放开 admin realm 与 QR 允许集；真机证据待补。
-- 密码 tab 仍按服务端 app-password 能力只做禁用占位；当前管理员走 OTP + MFA，不伪造密码登录。
+- 密码 tab 已从 app-password 切到统一 OPAQUE（`/auth/opaque/login/*`）：按
+  `GET /auth/capabilities` 的 `channels.opaque.enabled` 控制显隐，探测失败 fail-closed 隐藏；
+  管理员与 app 账号同一入口，登录后按 realm 分流 MFA / 普通会话。
 
 ### 请求 / 签名 / 会话
 
 - `src/http/fetch-client.ts`：真实 fetch 客户端，`credentials: 'omit'`（无 cookie jar）。
   每笔请求固定 `x-client-type` + `x-device-id` + `x-fingerprint` + `Accept-Language`；
   登录后带 `Authorization: Bearer <AT>`。
-- 业务请求（非 SignFree 路由）先按需取 `POST /security/sign/miniapp/key` 的 per-session
-  signKey，再构造 `X-Sign-Mode: native` / `X-Sign-Key-Id` / `X-Sign` / `X-Nonce` /
-  `X-Timestamp`。原文复用 `@walnut/utils/sign-raw` 的 `buildSignRaw`，HMAC 优先 WebCrypto，
-  非安全上下文（live reload 的 http LAN 地址）回落纯 JS 实现。
+- **业务请求层**：`@walnut/request` 的 fetch 适配器（`createBusinessFetchClient` + `createBusinessRuntime`，
+  **默认启用**）承接响应码 → 动作 / 重试预算 / 单飞 endSession / 陈旧守卫 / 端点策略 / 错误归一；端侧只留
+  fetch 传输 + typed ports（`src/http/business/{policy,session}.ts`、`src/http/errors.ts`）。回滚 = revert 接入提交
+  （无 DB / 契约 / 服务端 / wire 变更）；行为对照与未接点见
+  `verification-artifacts/2026-12-19-round3/reports/request-mobile-integration.md`。
+- 业务请求（Round6 起四端统一 browser-style）：登录成功拿到 AT + `sessionKey` 后，首个带签请求在 `prepare` 内按需
+  `POST /security/sign/challenge {force:true}` → 私钥 OAEP 解 nonce → `POST /security/sign/initial` → `POST /security/sign/aes-key`
+  （解 v1 响应信封得 `aesKey` + `hkdfInfo`）→ 每请求 `X-Sign`（裸 64 hex）+ `X-Nonce`（32 hex）+ `X-Timestamp`；
+  双因子 `HKDF-SHA256(SHA256(base64(sessionKey)), aesKey, hkdfInfo)`；UA 固定 `MINIAPP_SIGN_UA`，deviceId 走 `x-device-id`；
+  **无 `X-Sign-Mode` / `X-Sign-Key-Id`**、无 cookie / signTicket。原文复用 `@walnut/utils/sign-raw` 的 `buildRequestRaw`；
+  WebCrypto 优先（不 catch 降级）→ 无 subtle 时动态 import 纯 JS fallback。旧 `signKey` 端点 / 三头已退役（40112 / 40122）。
 - CAP / Sign 预认证：服务端按「声明 native + device verified」走原生策略；本端**不实现
   cap.js 求解**，也不伪造 DEVICE_ID cookie。设备登记走匿名
   `POST /system/device/initial`，`d1_...` 落本地后跨会话复用。
-- RT 只在 `/auth/refresh` / `/auth/signout` 的 **body** 回传（`{ refreshToken }`），
-  不进 URL / 日志。401 分流：40101/40120 刷新一次；40112/40113 重签一次；
-  40109/40121/40123/40124/40102 清本地会话（40109/40121 先 best-effort 撤服务端 RT）；
+- RT 主要在 `/auth/refresh` / `/auth/signout` 的 **body** 回传（`{ refreshToken }`），
+  不进 URL / 日志，且**只走 body**（不再同时发 `x-refresh-token` header）；`x-refresh-token`
+  header 仅在三个 MFA verify 端点发送（服务端 `AuthRefreshEntryGuard` 的 RT 入口闸，端点 body
+  里没有 RT）。401 分流：
+  40101/40120 刷新一次；40112/40113 重新握手 / 重签一次（Round6 起缺 `aesKey` / 验签失败 → challenge→initial→/aes-key 后重放）；40109/40121/40123/40124/40102 清本地会话
+  （40109/40121 先 best-effort 撤服务端 RT）；MFA 步骤遇到 40102 退回登录步骤并提示重新登录；
   **40122 是载体 / 能力拒绝（例如 app 会话访问 admin 端点，或端策略 `status=false`），保留
-  会话与 signKey**；40114/40115 留给登录页的 MFA 步骤。
-- 启动恢复 / 刷新 / signKey / 401 分流都不依赖构建 target：只校验 AT 的 clientType
+  会话与签名材料（`aesKey`）**；40114/40115 留给登录页的 MFA 步骤；40118 锁定页 / 40119 step-up 指引页（Round6）由独立路由承接。共享层收紧：`40102 + meta.revokeReason='rotate'`
+  保留会话（多端宽限语义，不终态）；40100 保留旧「只抛错、不清态」；40101 触发的 refresh 遇 5xx/网络错误
+  保留会话（直接 `client.refresh()` 的 `clearOnFailure` 旧矩阵仍保留）。
+- 个人资料：首页「个人资料」入口进入 `/profile`，读取 / 更新 `/system/user/me/profile`
+  （昵称 / 简介 / 年龄 1-150 / 头像地址，按 contract 常量本地校验）；MFA 验证轮换出的
+  RT 先 `await store.flush()` 落盘再返回。
+- 启动恢复 / 刷新 / 握手 / 401 分流都不依赖构建 target：只校验 AT 的 clientType
   与过期状态，realm 从 AT 读。
 - 会话持久化：AT/RT/sessionKey/userName 一个 JSON 包（`WALNUT_MOBILE_APP_SESSION`），
-  signKey 单键（`WALNUT_MOBILE_APP_SIGN_KEY`），两者在原生端进入 Android Keystore 安全存储；
-  deviceId 与 fingerprint 是设备级伪匿名标识，留在普通存储。登出清会话与 signKey、保留设备身份。
+  加 Round6 独立安全槽：设备 RSA 私钥（`WALNUT_MOBILE_APP_DEVICE_RSA_KEY`，Keystore AES 包裹）与 `exportKey`（`EXPORT_KEY`）；
+  它们在原生端进入 Android Keystore 安全存储；旧 `WALNUT_MOBILE_APP_SIGN_KEY` 槽保留但不再读写。
+  deviceId 与 fingerprint 是设备级伪匿名标识，留在普通存储。登出 / 清会话清会话与 `exportKey`、**不清设备 RSA**；保留设备身份。
 - 启动恢复：`createSessionApi().restore()` 在 AT 仍可用时直接复用；过期则 body RT 刷新一次；
   网络错误保留会话（等 40101 再刷新），服务端终态清态回登录。
 
 ### 安全存储与备份
 
-- 原生端只有 **AT/RT/sessionKey/userName** 与 **signKey/signKeyId/expiresAt** 进入安全存储；
+- 原生端进入安全存储的是 **AT/RT/sessionKey/userName**、Round6 的**设备 RSA 私钥（Keystore AES 包裹）** 与 **`exportKey`**（旧 `signKey` 槽保留但不再读写）；
   `deviceId` / `fingerprint` 是设备级伪匿名标识，留在普通存储（不随备份迁移也无保密诉求）。
   它们仍是 origin 级 localStorage：debug 的 http scheme 与 release https 不共享，会重新登记设备。
 - 实现是 Capacitor app-local 插件 `WalnutSecureStorage`（`infra/native/android/app/src/main/java/com/walnut/mobile/`），不是 npm 依赖：Android Keystore AES-256-GCM、256 位 key、
@@ -94,10 +124,10 @@ OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫�
 - **服务端 K7c 已完成（工作区；主会话验证中）**：`mobile-app` 同时承载 admin / app 账号域，
   管理员 OTP 后必须完成 MFA（否则业务端点 40115），扫码确认已放开。真实设备 /
   模拟器证据仍待补，不宣称真机全链已验收。
-- 管理员 OPAQUE 登录未接（先验证原生 WebView 的 WASM 可用性）；当前只做 OTP + MFA。
-- B4：密码 tab 只禁用占位，不渲染必败表单。
-- mobile-app 的 native 签名通道与 miniapp 共用；若服务端返回 40122，
-  客户端保留会话并提示「签名通道未就绪」，不清态。
+- 管理员 OPAQUE 已接统一 `/auth/opaque/login/*`；原生 WebView 的 WASM / WebCrypto 真机可用性仍待验收。
+- 旧 B4 app-password 通道已硬切移除；密码 tab 走统一 OPAQUE，能力关闭或探测失败时不展示。
+- Round6 起四端统一 browser-style；旧 `/security/sign/miniapp/key` 已删除（Round7，404）。40122 作为 canonical
+  能力拒绝时客户端保留会话并提示「签名通道未就绪」，不清态；40118 走锁定页、40119 走 step-up 指引页。
 
 ## 本机环境准备（Windows，2026-12-04 实测）
 
@@ -233,13 +263,12 @@ pnpm --filter @walnut/mobile-app dev:smoke       # 开发态启动冒烟
 pnpm --filter @walnut/mobile-app test:e2e:android # Maestro（需模拟器 + 已安装 APK）
 ```
 
-`test` 覆盖单载体常量与会话 realm 端点约束（`src/http/clientType.ts` / `build/single-target.test.ts`）、native 签名原文 / HMAC
-（`src/http/sign.ts`，Node `createHmac` 交叉验证）、fetch 客户端（固定头 / 签名 / body RT /
+`test` 覆盖单载体常量与会话 realm 端点约束（`src/http/clientType.ts` / `build/single-target.test.ts`）、**Round6 设备 RSA / PoP / 浏览器式签名 / v1 响应信封 / `exportKey` 槽**与旧 native 签名原文 / HMAC（`src/http/sign.ts`，Node `createHmac` 交叉验证）、fetch 客户端（固定头 / 签名 / body RT /
 401 分流 / flush）、设备登记、OTP / MFA API、会话存储与启动恢复、安全存储
 （`src/session/secure-storage.test.ts`：迁移、协议 / 可用性、解密 / 写失败、迟到写、
 坏 JSON、登录 / 刷新 mode）；`src/http/runtime.test.ts` 起一个本地 `node:http` 服务走真实
 fetch，验证「设备登记 → OTP → 签名业务请求 → 刷新 → 登出」全链，不依赖真实后端。
-另有 URL 拼接、代理表与 Android 版本号派生的既有单测。
+另有 URL 拼接、代理表与 Android 版本号派生的既有单测。Round6 最终：**44 files / 447 tests**（`main6-test2.log`）。
 
 原生实现另有一组 instrumented 测试
 （`infra/native/android/app/src/androidTest/java/com/walnut/mobile/SecureStoreTest.kt`：
@@ -349,8 +378,8 @@ adb install -r infra/native/android/app/build/outputs/apk/debug/app-debug.apk
 
 ## 本批没做的
 
-- **B4**：app 账号密码登录 / 设置 / 修改；当前密码 tab 只禁用占位。
-- **管理员 OPAQUE**：待验证原生 WebView 的 WASM 可用性后再接；当前管理员走 OTP + MFA。
+- **B4 自助口令页**：密码设置 / 修改页面尚未接入移动端；登录已走统一 OPAQUE。
+- **管理员 OPAQUE**：已接统一 `/auth/opaque/login/*`，待原生 WebView WASM / WebCrypto 真机验收。
 - **真机证据**：登录 / MFA / 扫码 / Keystore 的模拟器与真机验收仍待补（服务端 K7c 已完成）。
 - iOS 工程与 CI；Android **debug** APK 已随 release tag 挂资产（M3），但 gradle 不进 PR CI。
 - `server.url` / API 地址的发布形态（P4 定 HTTPS 域名与 CORS 白名单）。

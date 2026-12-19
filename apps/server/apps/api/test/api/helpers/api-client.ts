@@ -8,14 +8,18 @@ import { ConfigService } from '@nestjs/config'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import { AppTechCacheMfaService, AppTechRedisService } from '@walnut-server/cache'
 import { WalnutPGConnectionName } from '@walnut-server/db'
+import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import supertest from 'supertest'
 
 import { getWalnutPgAdminDataSource } from '../../integration/helpers/create-integration-app'
+import { challengeIdOf, issueSensitiveTicketFromChallenge } from './sensitive-ticket'
 import {
   buildSignRaw,
+  buildSignV2TestHeaders,
   computeDualFactorSign,
   computeSingleFactorSign,
   decryptAesKeyEnvelope,
+  decryptSignInitialChallenge,
   deriveApiSignKey,
   generateClientRsaKeyPair,
   generateNonce,
@@ -62,6 +66,8 @@ interface ExecuteOptions {
   headers?: Record<string, string>
   /** false = 不发签名头；true = 按 auth 状态现算 HMAC */
   sign?: boolean
+  /** 签名协议版本：默认 `v2`（新端全部 v2）；`v1` 仅用于双读 / 旧端兼容用例。 */
+  signVersion?: 'v1' | 'v2'
 }
 
 export class WalnutApiClient {
@@ -72,6 +78,14 @@ export class WalnutApiClient {
   private aesKey = ''
   private hkdfInfo = ''
   private _deviceId = ''
+  private _capToken = ''
+  private _lastSignHeaders: Record<string, string> = {}
+  /**
+   * 测试夹具开关（默认关）：开启后，`execute` 收到 40119（带 meta.challengeId）时，
+   * 自动为本次请求签发一张测试 ticket 并带 `X-Sign-Ticket` 重放**一次**。
+   * 只用于不测试 step-up 流程的既有 spec；断言 40119 的用例不要开启（或临时关掉）。
+   */
+  private sensitiveAutoStepUp = false
 
   private constructor(
     private readonly app: NestExpressApplication,
@@ -84,6 +98,11 @@ export class WalnutApiClient {
 
   get deviceId(): string {
     return this._deviceId
+  }
+
+  /** 握手期 redeem 得到的原始 CAP token（无 cookie jar 的原生客户端走 X-Cap-Token header 用） */
+  get capToken(): string {
+    return this._capToken
   }
 
   /**
@@ -162,16 +181,30 @@ export class WalnutApiClient {
       body: { token: challengeBody.token, solutions },
     })
     // redeem 是 FreeResponse（无统一响应壳），body 即 cap.js 的 { success, token?, expires? }
-    const redeemBody = redeemRes.body as { success?: boolean; message?: string }
+    const redeemBody = redeemRes.body as { success?: boolean; message?: string; token?: string }
     if (redeemBody.success !== true) {
       throw new Error(`[api-client] cap redeem failed: ${JSON.stringify(redeemBody)}`)
     }
+    client._capToken = typeof redeemBody.token === 'string' ? redeemBody.token : ''
 
-    // 3. 签名握手
+    // 3. 签名握手（R2 PoP）：challenge → 私钥解出 nonce → initial 带证明
+    const signChallengeRes = await client.execute({
+      method: 'POST',
+      url: client.apiPath('/security/sign/challenge'),
+      body: { rsaPubKey: publicKeyPem, force: false },
+    })
+    expectOk(signChallengeRes, 'sign challenge')
+    const challengeData = bodyOf<{ challengeId: string; challenge: string }>(signChallengeRes).data
+
     const initialRes = await client.execute({
       method: 'POST',
       url: client.apiPath('/security/sign/initial'),
-      body: { rsaPubKey: publicKeyPem, force: false },
+      body: {
+        rsaPubKey: publicKeyPem,
+        force: false,
+        challengeId: challengeData.challengeId,
+        nonce: decryptSignInitialChallenge(privateKeyPem, challengeData.challenge),
+      },
     })
     expectOk(initialRes, 'sign initial')
 
@@ -184,6 +217,11 @@ export class WalnutApiClient {
     const aesKeyData = bodyOf<{ aesKey: string; hkdfInfo: string }>(aesKeyRes).data
     client.aesKey = decryptAesKeyEnvelope(privateKeyPem, aesKeyData.aesKey)
     client.hkdfInfo = aesKeyData.hkdfInfo
+
+    // 测试夹具默认开启：既有 spec（不专门测试 40119）遇到 40119 时自动从 challenge 发一张
+    // 测试 ticket 并带 `X-Sign-Ticket` 重放一次，避免每个碰高敏端点的 spec 都手工验证。
+    // 专门测试 40119 / verify 的 spec 在创建 client 后显式 `enableSensitiveAutoStepUp(false)`。
+    client.enableSensitiveAutoStepUp()
 
     return client
   }
@@ -217,8 +255,27 @@ export class WalnutApiClient {
     return this.aesKey
   }
 
+  /** 握手响应返回的 HKDF info（`walnut-admin-api-sign-v1`；手工构造双因子签名时复用） */
+  get handshakeHkdfInfo(): string {
+    return this.hkdfInfo
+  }
+
   getAuth(): WalnutAuthTokens | null {
     return this.auth
+  }
+
+  /**
+   * 最近一次已签名请求实际发出的签名相关头（`X-Sign` / `X-Sign-Version` / `X-Timestamp` /
+   * `X-Nonce` / `X-Sign-Ticket`）——只读快照（副本）。供响应签名 / ticket E2E 用例在
+   * `root()` / `anon()` 之后用本次请求的 nonce 验 `X-Response-Sign`（不暴露密钥 / raw）。
+   */
+  get lastSignHeaders(): Readonly<Record<string, string>> {
+    return { ...this._lastSignHeaders }
+  }
+
+  /** 测试夹具：自动完成 40119 → 测试 ticket → 重放（默认关；见字段注释）。 */
+  enableSensitiveAutoStepUp(enabled = true): void {
+    this.sensitiveAutoStepUp = enabled
   }
 
   /** 已登录请求（双因子签名 + Authorization）；extraHeaders 供 guard 矩阵定制请求头（如 XFF） */
@@ -240,9 +297,34 @@ export class WalnutApiClient {
     })
   }
 
+  /** 已登录 + **v1** 签名（仅双读 / 旧端兼容用例；新用例一律 `root()` = v2）。 */
+  async rootV1(
+    method: WalnutHttpMethod,
+    url: string,
+    body?: unknown,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<SuperTestResponse> {
+    if (this.auth === null) {
+      throw new Error('[api-client] rootV1() requires setAuth() first')
+    }
+    return this.execute({
+      method,
+      url,
+      body,
+      sign: true,
+      signVersion: 'v1',
+      headers: { Authorization: `Bearer ${this.auth.accessToken}`, ...extraHeaders },
+    })
+  }
+
   /** 匿名请求（单因子签名，无 Authorization） */
   async anon(method: WalnutHttpMethod, url: string, body?: unknown): Promise<SuperTestResponse> {
     return this.execute({ method, url, body, sign: true })
+  }
+
+  /** 匿名 + **v1** 单因子签名（仅双读 / 回滚兼容用例；`anon()` 默认走 v2）。 */
+  async anonV1(method: WalnutHttpMethod, url: string, body?: unknown): Promise<SuperTestResponse> {
+    return this.execute({ method, url, body, sign: true, signVersion: 'v1' })
   }
 
   /**
@@ -360,6 +442,24 @@ export class WalnutApiClient {
     return this.app.get<DataSource>(getDataSourceToken(WalnutPGConnectionName))
   }
 
+  /**
+   * 签名原文里的 UA：声明为 native 载体（miniapp / mobile-app）时按 sign.guard 固定用
+   * `MINIAPP_SIGN_UA`（请求头里的真实 UA 不参与）；浏览器载体用请求实际 UA。
+   * 旧实现一律用浏览器 UA 签 —— helper 只要发 `x-client-type: mobile-app` 且端点非 sign-free
+   * 就必然 40112（cap-guard-header 两条用例因此腐化）。
+   */
+  private signingUaFor(headers: Record<string, string>): string {
+    let declared: string | undefined
+    let requestUa: string | undefined
+    for (const [name, value] of Object.entries(headers)) {
+      const lower = name.toLowerCase()
+      if (lower === 'x-client-type') declared = value
+      if (lower === 'user-agent') requestUa = value
+    }
+    if (declared === 'miniapp' || declared === 'mobile-app') return MINIAPP_SIGN_UA
+    return requestUa === undefined || requestUa === '' ? WALNUT_TEST_USER_AGENT : requestUa
+  }
+
   /** 核心执行器：签名头 + cookie jar + UA/fingerprint */
   private async execute(opts: ExecuteOptions): Promise<SuperTestResponse> {
     const headers: Record<string, string> = {
@@ -372,28 +472,53 @@ export class WalnutApiClient {
       if (this.aesKey === '') {
         throw new Error('[api-client] handshake incomplete: aesKey missing')
       }
-      const timestamp = Date.now()
-      const nonce = generateNonce()
-      const raw = buildSignRaw({
-        method: opts.method,
-        routePath: this.stripApiPrefix(opts.url),
-        body: opts.body,
-        timestamp,
-        nonce,
-        ua: WALNUT_TEST_USER_AGENT,
-      })
+      const signingUa = this.signingUaFor(headers)
+      if ((opts.signVersion ?? 'v2') === 'v2') {
+        const ticketEntry = Object.entries(headers).find(
+          ([name]) => name.toLowerCase() === 'x-sign-ticket',
+        )
+        const signed = buildSignV2TestHeaders({
+          method: opts.method,
+          url: opts.url,
+          body: opts.body,
+          sessionKey: this.auth?.sessionKey ?? null,
+          aesKey: this.aesKey,
+          ...(ticketEntry === undefined ? {} : { ticketId: ticketEntry[1] }),
+          ua: signingUa,
+          apiPrefix: this.apiPrefix,
+          apiVersion: this.apiVersion,
+        })
+        Object.assign(headers, signed.headers)
+        this._lastSignHeaders = { ...signed.headers }
+      } else {
+        const timestamp = Date.now()
+        const nonce = generateNonce()
+        const raw = buildSignRaw({
+          method: opts.method,
+          routePath: this.stripApiPrefix(opts.url),
+          body: opts.body,
+          timestamp,
+          nonce,
+          ua: signingUa,
+        })
 
-      const sign =
-        this.auth !== null
-          ? computeDualFactorSign(
-              raw,
-              deriveApiSignKey(this.auth.sessionKey, this.aesKey, this.hkdfInfo),
-            )
-          : computeSingleFactorSign(raw, this.aesKey)
+        const sign =
+          this.auth !== null
+            ? computeDualFactorSign(
+                raw,
+                deriveApiSignKey(this.auth.sessionKey, this.aesKey, this.hkdfInfo),
+              )
+            : computeSingleFactorSign(raw, this.aesKey)
 
-      headers['X-Sign'] = sign
-      headers['X-Timestamp'] = String(timestamp)
-      headers['X-Nonce'] = nonce
+        headers['X-Sign'] = sign
+        headers['X-Timestamp'] = String(timestamp)
+        headers['X-Nonce'] = nonce
+        this._lastSignHeaders = {
+          'X-Sign': sign,
+          'X-Timestamp': String(timestamp),
+          'X-Nonce': nonce,
+        }
+      }
     }
 
     if (this.cookies.size > 0) {
@@ -429,6 +554,31 @@ export class WalnutApiClient {
 
     const res = await test
     this.captureCookies(res)
+
+    // 测试夹具：仅当调用方未显式带 X-Sign-Ticket 时，自动完成「40119 → ticket → 重放一次」。
+    // 生产客户端走 `@walnut/request` 的 StepUpPort（真实 verify 返回 ticket）。
+    if (
+      this.sensitiveAutoStepUp &&
+      // 只有签名请求才能自动重放：raw/unsigned 的签名头是调用方预先算好的，原样重放会撞
+      // nonce 重放（40112）且签名绑定旧 body；这类负路径由用例自己走 verify→ticket。
+      opts.sign === true &&
+      opts.headers?.['X-Sign-Ticket'] === undefined &&
+      res.body !== null &&
+      typeof res.body === 'object' &&
+      (res.body as { code?: unknown }).code === 40119
+    ) {
+      const challengeId = challengeIdOf(res.body)
+      if (challengeId !== null) {
+        const ticket = await issueSensitiveTicketFromChallenge(this.app, challengeId)
+        if (ticket !== null) {
+          return this.execute({
+            ...opts,
+            headers: { ...(opts.headers ?? {}), 'X-Sign-Ticket': ticket },
+          })
+        }
+      }
+    }
+
     return res
   }
 

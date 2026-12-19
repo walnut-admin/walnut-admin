@@ -1,7 +1,14 @@
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { KeyValueStorage } from './storage'
+import { AuthSessionError } from '@walnut/auth-sdk'
 import { Realm } from '@walnut/contract'
+import { generateExportKey } from '@walnut/sign-sdk'
+import { getMobileAuthClientForStore } from './auth-client'
+import { MobileSessionError } from './errors'
 import { decodeAccessTokenPayload } from './jwt'
+
+export { MobileSessionError } from './errors'
+export type { MobileSessionErrorCode } from './errors'
 
 /** 会话整体（AT/RT/sessionKey/userName 一起落盘，避免半截态）。 */
 export interface StoredAuthSession {
@@ -11,15 +18,6 @@ export interface StoredAuthSession {
   /** 会话签名根密钥：登录时一次性下发，刷新不会重发 */
   sessionKey: string
   userName: string
-}
-
-/** per-session native 签名凭据（服务端 signKey 端点签发）。 */
-export interface SignCredentials {
-  /** hex(authSessionKeyHash)，HMAC-SHA256 的 key（utf8 串） */
-  signKey: string
-  signKeyId: string
-  /** epoch 毫秒 */
-  expiresAt: number
 }
 
 export interface AuthTokenResponseLike {
@@ -37,30 +35,23 @@ export interface ExpectedSessionIdentity {
   clientType: IWalnutAdminClientType
 }
 
-export type MobileSessionErrorCode =
-  | 'CLIENT_MISMATCH'
-  | 'INVALID_TOKEN_PAYLOAD'
-  | 'MISSING_REFRESH_TOKEN'
-
-export class MobileSessionError extends Error {
-  readonly code: MobileSessionErrorCode
-
-  constructor(code: MobileSessionErrorCode, message: string) {
-    super(message)
-    this.name = 'MobileSessionError'
-    this.code = code
-  }
-}
-
 export const SESSION_STORAGE_KEYS = {
   SESSION: 'WALNUT_MOBILE_APP_SESSION',
   DEVICE_ID: 'WALNUT_MOBILE_APP_DEVICE_ID',
-  SIGN_CREDENTIALS: 'WALNUT_MOBILE_APP_SIGN_KEY',
+  /**
+   * 设备级 RSA 私钥记录（PKCS#8 PEM + SPKI PEM，JSON；Keystore AES-GCM 包裹的安全槽，
+   * 见 secure-storage.ts）。**登出 / 清会话不清**；仅显式 reset 或损坏时重新生成。
+   * 与 SESSION / EXPORT_KEY 分键，不混用。
+   */
+  DEVICE_RSA_KEY: 'WALNUT_MOBILE_APP_DEVICE_RSA_KEY',
+  /**
+   * 客户端加密根 `exportKey`（64B base64url；与 AT/RT/sessionKey 分键；进安全存储）。
+   * 登录时确定（OPAQUE 用 finishOpaqueLogin().exportKey；其他登录本地 CSPRNG 生成）；
+   * refresh / MFA 保留原值；登出 / 清会话即删。
+   */
+  EXPORT_KEY: 'WALNUT_MOBILE_APP_EXPORT_KEY',
   FINGERPRINT: 'WALNUT_MOBILE_APP_FINGERPRINT',
 } as const
-
-/** 距过期不足 1 分钟就提前重签：避免请求在途跨过 expiresAt 被 40112。 */
-export const SIGN_KEY_EXPIRY_SKEW_MS = 60_000
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -75,19 +66,6 @@ function isStoredAuthSession(value: unknown): value is StoredAuthSession {
     typeof value.refreshToken === 'string' &&
     typeof value.sessionKey === 'string' &&
     typeof value.userName === 'string'
-  )
-}
-
-function isSignCredentials(value: unknown): value is SignCredentials {
-  if (!isRecord(value)) return false
-
-  return (
-    typeof value.signKey === 'string' &&
-    value.signKey.length > 0 &&
-    typeof value.signKeyId === 'string' &&
-    value.signKeyId.length > 0 &&
-    typeof value.expiresAt === 'number' &&
-    Number.isFinite(value.expiresAt)
   )
 }
 
@@ -106,22 +84,24 @@ function randomHex(byteLength: number): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export function isSignCredentialsUsable(
-  credentials: SignCredentials | null,
-  now = Date.now(),
-): boolean {
-  return credentials !== null && credentials.expiresAt > now + SIGN_KEY_EXPIRY_SKEW_MS
-}
-
 /**
  * 会话 / 设备 / 签名凭据的统一存储。正常情况下 storage 是唯一真源（每次读取都走存储，
  * 不做模块级缓存）；写失败时当前进程优先用内存态，避免「刚登录就不能用」。
  */
 export function createSessionStore(storage: KeyValueStorage) {
   let unsavedSession: StoredAuthSession | null = null
-  let unsavedSignCredentials: SignCredentials | null = null
+  let unsavedExportKey: string | null = null
+  let unsavedDeviceRsaKey: string | null = null
   let unsavedDeviceId: string | null = null
   let unsavedFingerprint: string | null = null
+  const sessionListeners = new Set<() => void>()
+
+  /** 只通知「会话出现 / 消失」的订阅者（app-lock 门禁用）；不暴露 session 内容。 */
+  function notifySessionChange(): void {
+    for (const listener of Array.from(sessionListeners)) {
+      listener()
+    }
+  }
 
   function readJson(key: string): unknown {
     const raw = storage.getItem(key)
@@ -146,11 +126,35 @@ export function createSessionStore(storage: KeyValueStorage) {
   function setSession(session: StoredAuthSession): void {
     const persisted = storage.setItem(SESSION_STORAGE_KEYS.SESSION, JSON.stringify(session))
     unsavedSession = persisted ? null : session
+    notifySessionChange()
   }
 
   function clearSession(): void {
     unsavedSession = null
+    unsavedExportKey = null
     storage.removeItem(SESSION_STORAGE_KEYS.SESSION)
+    storage.removeItem(SESSION_STORAGE_KEYS.EXPORT_KEY)
+    notifySessionChange()
+  }
+
+  /** 会话加密 key（base64url）；未登录 / 旧响应 / 已清理时为空串。只从安全存储 / 内存读。 */
+  function getExportKey(): string {
+    if (unsavedExportKey !== null) {
+      return unsavedExportKey
+    }
+    const raw = storage.getItem(SESSION_STORAGE_KEYS.EXPORT_KEY)
+    return raw && raw.length > 0 ? raw : ''
+  }
+
+  /** 登录时写入会话加密 key（空值 = 清除）；不参与会话存在性判断（仍以 SESSION 为准）。 */
+  function setExportKey(value: string): void {
+    if (!value) {
+      unsavedExportKey = null
+      storage.removeItem(SESSION_STORAGE_KEYS.EXPORT_KEY)
+      return
+    }
+    const persisted = storage.setItem(SESSION_STORAGE_KEYS.EXPORT_KEY, value)
+    unsavedExportKey = persisted ? null : value
   }
 
   function getDeviceId(): string {
@@ -173,26 +177,32 @@ export function createSessionStore(storage: KeyValueStorage) {
     unsavedDeviceId = persisted ? null : deviceId
   }
 
-  function getSignCredentials(): SignCredentials | null {
-    if (unsavedSignCredentials !== null) {
-      return unsavedSignCredentials
+  /**
+   * 设备级 RSA 密钥记录（Keystore 包裹后的 JSON 文本）。**不随登出 / 清会话清除**；
+   * 只有设备身份显式 reset 或记录损坏重建才覆盖 / 删除。
+   */
+  function getDeviceRsaKey(): string | null {
+    if (unsavedDeviceRsaKey !== null) {
+      return unsavedDeviceRsaKey
     }
 
-    const parsed = readJson(SESSION_STORAGE_KEYS.SIGN_CREDENTIALS)
-    return isSignCredentials(parsed) ? parsed : null
+    const raw = storage.getItem(SESSION_STORAGE_KEYS.DEVICE_RSA_KEY)
+    return raw && raw.length > 0 ? raw : null
   }
 
-  function setSignCredentials(credentials: SignCredentials): void {
-    const persisted = storage.setItem(
-      SESSION_STORAGE_KEYS.SIGN_CREDENTIALS,
-      JSON.stringify(credentials),
-    )
-    unsavedSignCredentials = persisted ? null : credentials
+  function setDeviceRsaKey(value: string): boolean {
+    if (!value) {
+      clearDeviceRsaKey()
+      return false
+    }
+    const persisted = storage.setItem(SESSION_STORAGE_KEYS.DEVICE_RSA_KEY, value)
+    unsavedDeviceRsaKey = persisted ? null : value
+    return persisted
   }
 
-  function clearSignCredentials(): void {
-    unsavedSignCredentials = null
-    storage.removeItem(SESSION_STORAGE_KEYS.SIGN_CREDENTIALS)
+  function clearDeviceRsaKey(): void {
+    unsavedDeviceRsaKey = null
+    storage.removeItem(SESSION_STORAGE_KEYS.DEVICE_RSA_KEY)
   }
 
   function getFingerprint(): string {
@@ -215,16 +225,20 @@ export function createSessionStore(storage: KeyValueStorage) {
     getSession,
     setSession,
     clearSession,
+    getExportKey,
+    setExportKey,
     getDeviceId,
     setDeviceId,
-    getSignCredentials,
-    setSignCredentials,
-    clearSignCredentials,
+    getDeviceRsaKey,
+    setDeviceRsaKey,
+    clearDeviceRsaKey,
     getFingerprint,
-    /** 会话边界：清 AT/RT/sessionKey + signKey；deviceId / fingerprint 是设备级身份，保留。 */
+    /**
+     * 会话边界：清 AT/RT/sessionKey + exportKey；deviceId / fingerprint / 设备 RSA 私钥
+     * 是设备级身份与密钥，**保留**（登出不清设备密钥）。
+     */
     clearAuthSession(): void {
       clearSession()
-      clearSignCredentials()
     },
     hasSession(): boolean {
       return getSession() !== null
@@ -233,17 +247,27 @@ export function createSessionStore(storage: KeyValueStorage) {
     async flush(): Promise<void> {
       await storage.flush?.()
     },
+    /**
+     * 订阅会话出现 / 消失（不暴露内容）。app-lock 用它感知「登出 / 401 清态 / 新登录」；
+     * 回调可能在一次 `applyAuthResponse(login)` 中先收到 false（清旧会话）再收到 true（写新会话）。
+     */
+    subscribe(listener: () => void): () => void {
+      sessionListeners.add(listener)
+      return () => {
+        sessionListeners.delete(listener)
+      }
+    },
   }
 }
 
 export type SessionStore = ReturnType<typeof createSessionStore>
 
 /**
- * 校验登录 / 刷新响应的端一致性并落盘。
- * `login`：旧 RT / sessionKey / userName / signKey 一律不继承，写前清旧会话；
- * `refresh`（缺省）：缺 sessionKey 沿用旧值，RT 出现时轮换。
+ * 校验登录 / 刷新响应并落盘：由 `@walnut/auth-sdk` 的 `commitAuthResponse` 提交（校验 / 合并 /
+ * login 清旧会话 / `requireRefreshToken` / `requireSessionKey` / 写安全存储 + `await flush` + 回读 +
+ * `version++`）。SDK 的 `AuthSessionError` 归一为本端 `MobileSessionError`，既有异常分支不变。
  */
-export function applyAuthResponse(
+export async function applyAuthResponse(
   store: SessionStore,
   payload: AuthTokenResponseLike,
   expected: ExpectedSessionIdentity,
@@ -251,71 +275,65 @@ export function applyAuthResponse(
     requireRefreshToken?: boolean
     requireSessionKey?: boolean
     mode?: 'login' | 'refresh'
+    /**
+     * OPAQUE 登录：客户端 `finishOpaqueLogin().exportKey`（client-only，不经服务端）。
+     * 其他登录方式不传 → 登录成功后本地 CSPRNG 生成；两种来源写入同一 exportKey 槽。
+     */
+    exportKey?: string
   } = {},
-): StoredAuthSession {
-  const accessToken = typeof payload.accessToken === 'string' ? payload.accessToken : ''
-  if (!accessToken) {
+): Promise<StoredAuthSession> {
+  const client = getMobileAuthClientForStore(store, expected.clientType)
+  try {
+    await client.commitAuthResponse(payload, {
+      mode: options.mode ?? 'refresh',
+      clientType: expected.clientType,
+      ...(options.requireRefreshToken === undefined
+        ? {}
+        : { requireRefreshToken: options.requireRefreshToken }),
+      ...(options.requireSessionKey === undefined
+        ? {}
+        : { requireSessionKey: options.requireSessionKey }),
+    })
+  } catch (error) {
+    if (error instanceof AuthSessionError) {
+      throw new MobileSessionError(error.code, error.message)
+    }
+    throw error
+  }
+
+  const session = store.getSession()
+  if (session === null) {
     throw new MobileSessionError(
       'INVALID_TOKEN_PAYLOAD',
-      'login/refresh response is missing accessToken',
+      'login/refresh response could not be persisted to secure storage',
     )
   }
 
-  if (payload.clientType !== undefined && payload.clientType !== expected.clientType) {
-    throw new MobileSessionError(
-      'CLIENT_MISMATCH',
-      `${expected.clientType} client received a ${payload.clientType} token payload`,
-    )
+  // 客户端加密根 exportKey（与签名 sessionKey 分离）：只存安全存储 / 内存，不进日志。
+  // 登录：OPAQUE 传 options.exportKey；其他登录未传 → 本地 CSPRNG 生成 64B（同一路径、不发送服务端）。
+  // refresh / rotate：不重新生成 → 保留当前值（不重发）。
+  if ((options.mode ?? 'refresh') === 'login') {
+    store.setExportKey(options.exportKey ?? generateExportKey())
   }
 
-  const decoded = decodeAccessTokenPayload(accessToken)
-  if (decoded !== null) {
-    if (decoded.ct !== undefined && decoded.ct !== expected.clientType) {
-      throw new MobileSessionError(
-        'CLIENT_MISMATCH',
-        `${expected.clientType} client received an AT for ${decoded.ct}`,
-      )
-    }
-  }
-
-  const mode = options.mode ?? 'refresh'
-  // login 是「换会话」：旧值一律不参与合并，避免新账号继承旧 RT / sessionKey。
-  const current = mode === 'login' ? null : store.getSession()
-  const refreshToken =
-    payload.refreshToken && payload.refreshToken.length > 0
-      ? payload.refreshToken
-      : (current?.refreshToken ?? '')
-
-  if ((options.requireRefreshToken ?? false) && refreshToken === '') {
-    throw new MobileSessionError(
-      'MISSING_REFRESH_TOKEN',
-      'login response is missing refreshToken (non-browser clients must persist it)',
-    )
-  }
-
-  const sessionKey =
-    payload.sessionKey && payload.sessionKey.length > 0
-      ? payload.sessionKey
-      : (current?.sessionKey ?? '')
-
-  if ((options.requireSessionKey ?? false) && sessionKey === '') {
-    throw new MobileSessionError('INVALID_TOKEN_PAYLOAD', 'login response is missing sessionKey')
-  }
-
-  const session: StoredAuthSession = {
-    accessToken,
-    refreshToken,
-    sessionKey,
-    userName: decoded?.userName ?? current?.userName ?? '',
-  }
-
-  if (mode === 'login') {
-    // 写前清旧会话：旧 RT/sessionKey/signKey 不能与新账号并存。
-    store.clearAuthSession()
-  }
-
-  store.setSession(session)
   return session
+}
+
+/**
+ * 登录 / MFA 轮换的 commit 失败收口：走 SDK `clearSession`（而非直接 `store.clearAuthSession()`），
+ * 保证 version 递增、step-up 清空、signKey 经协调器清理、`session:cleared` 事件与 onCleared 回调一致。
+ * 旧行为是 fail-closed 清掉半截会话；这里保留 fail-closed，但不再绕过 SDK。
+ */
+export async function clearMobileSessionAfterCommitFailure(
+  store: SessionStore,
+  expected: ExpectedSessionIdentity,
+  error: unknown,
+): Promise<void> {
+  const reason =
+    error instanceof MobileSessionError && error.code === 'CLIENT_MISMATCH'
+      ? 'client-mismatch'
+      : 'refresh-expired'
+  await getMobileAuthClientForStore(store, expected.clientType).clearSession(reason)
 }
 
 /** 本地已存 AT 的载体一致性（启动恢复时先判，避免拿着串端 AT 继续请求）。 */
@@ -353,9 +371,14 @@ export function getCurrentSessionRealm(store: SessionStore): IWalnutAdminRealm |
   return getSessionRealm(store.getSession())
 }
 
-/** 扫码 / MFA 等管理员能力只对 admin realm 会话开放。 */
+/** MFA / 管理员口令等管理员能力只对 admin realm 会话开放。 */
 export function canUseAdminCapabilities(realm: IWalnutAdminRealm | null): boolean {
   return realm === Realm.ADMIN
+}
+
+/** 扫码确认是登录后双域能力（admin / app 会话均可；服务端按票目标域校验同域）。 */
+export function canUseQrConfirm(realm: IWalnutAdminRealm | null): boolean {
+  return realm === Realm.ADMIN || realm === Realm.APP
 }
 
 export function isAdminRealmSession(store: SessionStore): boolean {

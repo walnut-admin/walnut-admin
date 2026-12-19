@@ -12,11 +12,19 @@ import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { WalnutAdminExceptionRiskUnavailable } from '@walnut-server/exceptions/base/406'
 import { SecurityRiskRateService } from '@walnut-server/security/risk/modules/rate.service'
 import { SecurityRiskService } from '@walnut-server/security/risk/risk.service'
+import { extractWalnutAdminRiskIdentifier } from '@walnut-server/utils'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import { Recordable } from 'easy-fns-ts'
 import isNil from 'lodash/isNil.js'
 import { resolveWalnutAdminRiskSensitivity, walnutAdminRiskRouteKey } from './risk.sensitivity'
+
+/**
+ * RiskGuard 标识提取沿用 BE-16 的对外函数名；实现与 auth log 失败采集共用
+ * `@walnut-server/utils` 的 `extractWalnutAdminRiskIdentifier`（同一命名空间真源，
+ * 尤其 Google `google:<sub>` 的采集 / 查询必须同键）。
+ */
+export const extractRiskIdentifier = extractWalnutAdminRiskIdentifier
 
 /**
  * Risk Guard —— 风险评估（只评估，不拦截）。认证前评估 IP / Device / Location /
@@ -100,12 +108,7 @@ export class WalnutAdminGuardRisk implements CanActivate {
             })
 
       const ip = request.realIp
-      // TODO identifier
-      const reqBody = request.body as Recordable
-      const identifier =
-        (reqBody?.userName as string) ||
-        (reqBody?.emailAddress as string) ||
-        (reqBody?.phoneNumber as string)
+      const identifier = extractRiskIdentifier(request.body as Recordable)
 
       const startTime = AppDayjs().valueOf()
 

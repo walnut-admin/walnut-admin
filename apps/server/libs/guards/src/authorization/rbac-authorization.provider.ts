@@ -6,22 +6,18 @@ import type {
   IWalnutAdminAuthorizationRoleSnapshot,
 } from './authorization.port'
 import { Injectable, Logger } from '@nestjs/common'
-import {
-  AppTechCacheAppSettingsService,
-  AppTechCacheAuthzService,
-  AppTechCachePermissionsService,
-} from '@walnut-server/cache'
+import { AppTechCacheAuthzService, AppTechCachePermissionsService } from '@walnut-server/cache'
 import { isWalnutAdminVisitorReadOnlyPermission } from '@walnut-server/const/app/permission'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
-import { SysUserRepositoryService } from '@walnut-server/identity'
-import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
 import {
   DataScopeService,
+  EffectiveRoleLoaderService,
+  selectWalnutAdminEffectiveRoleIds,
   SysMenuRepositoryService,
   SysRoleRepoService,
   WALNUT_DATA_SCOPE_DENY,
 } from '@walnut-server/system'
-import { AppPermissions, Role } from '@walnut/contract'
+import { AppPermissions, Realm, Role } from '@walnut/contract'
 
 /**
  * 默认 RBAC 实现。
@@ -40,12 +36,10 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
   constructor(
     private readonly cacheAuthzService: AppTechCacheAuthzService,
     private readonly cachePermissionsService: AppTechCachePermissionsService,
-    private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
-    private readonly scopeResolverService: SharedScopeResolverService,
-    private readonly userRepoService: SysUserRepositoryService,
-    private readonly roleRepoService: SysRoleRepoService,
     private readonly menuRepoService: SysMenuRepositoryService,
+    private readonly roleRepoService: SysRoleRepoService,
     private readonly dataScopeService: DataScopeService,
+    private readonly effectiveRoleLoader: EffectiveRoleLoaderService,
   ) {}
 
   async getRoles(
@@ -139,21 +133,15 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
       }
     }
 
-    // SWITCH：currentRole 仍在绑定集 → 只保留它
-    const index =
-      snapshot.currentRole !== null ? snapshot.roleIds.indexOf(snapshot.currentRole) : -1
-    if (index >= 0) {
-      return {
-        roleIds: [snapshot.roleIds[index]!],
-        roleNames: [snapshot.roleNames[index] ?? snapshot.currentRoleName],
-        currentRole: snapshot.currentRole,
-        currentRoleName: snapshot.roleNames[index] ?? snapshot.currentRoleName,
-      }
-    }
+    // SWITCH：currentRole 仍在绑定集 → 只保留它；已失效 → 回退绑定集首角色
+    // （快照按 junction 顺序写入，roleIds/roleNames 对齐；选择口径与数据权限共用同一纯函数）
+    const selection = selectWalnutAdminEffectiveRoleIds(
+      effectiveRoleMode,
+      snapshot.currentRole,
+      snapshot.roleIds,
+    )
 
-    // 当前角色已失效 → 回退绑定集首角色（快照按 junction 顺序写入，roleIds/roleNames 对齐）
-    const firstRoleId = snapshot.roleIds[0]
-    if (firstRoleId === undefined) {
+    if (selection.roleIds.length === 0) {
       return {
         roleIds: [],
         roleNames: [],
@@ -162,11 +150,14 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
       }
     }
 
+    const currentRoleName =
+      snapshot.roleNames[selection.currentRoleIndex] ?? snapshot.currentRoleName
+
     return {
-      roleIds: [firstRoleId],
-      roleNames: [snapshot.roleNames[0] ?? snapshot.currentRoleName],
-      currentRole: firstRoleId,
-      currentRoleName: snapshot.roleNames[0] ?? snapshot.currentRoleName,
+      roleIds: selection.roleIds,
+      roleNames: [currentRoleName],
+      currentRole: selection.currentRole,
+      currentRoleName,
     }
   }
 
@@ -300,7 +291,7 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     realm?: IWalnutAdminRealm,
     _clientType?: IWalnutAdminClientType,
   ): Promise<IWalnutAdminDataScopeDescriptor> {
-    const user = await this.userRepoService.findUserByUserId(userId)
+    const user = await this.effectiveRoleLoader.loadUser(userId)
 
     if (user === null || user === undefined || user.status === false) {
       return { ...WALNUT_DATA_SCOPE_DENY, deptIds: [] }
@@ -324,12 +315,14 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     fallback: RoleModeType,
   ): Promise<RoleModeType> {
     try {
-      const user = await this.userRepoService.findUserByUserId(userId)
+      const user = await this.effectiveRoleLoader.loadUser(userId)
       if (user === null || user === undefined) {
         return fallback
       }
-      const functionalRole = await this.cacheAppSettingsService.getFunctionalRole()
-      return this.scopeResolverService.resolve(functionalRole, user)
+      const resolution = await this.effectiveRoleLoader.resolveEffectiveRoleMode(user, {
+        fallback,
+      })
+      return resolution.mode
     } catch (error) {
       // 设置读取失败不改变授权语义：回落用户行值（与服务启动期零配置默认一致）
       this.logger.warn(`Failed to resolve effective role mode for ${userId}`, error)
@@ -359,54 +352,40 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
       cacheable: false,
     }
 
-    const user = await this.userRepoService.findUserByUserId(userId)
+    const context = await this.effectiveRoleLoader.loadUserRoleContext(userId, {
+      requestedRealm,
+    })
+    const user = context.user
     if (user === null || user === undefined || user.status === false) {
       return empty
     }
 
-    const realm = user.realm ?? requestedRealm
-    if (realm !== requestedRealm) {
+    const realm = context.realm
+    if (context.realmMismatch) {
       // 请求域与用户域不一致：按空快照 fail-closed（跨 realm 混用由 JWT 层先拒），
       // 且**不写缓存** —— 不能用一个错误域的请求覆盖合法域的快照。
       return { ...empty, realm: requestedRealm }
     }
 
-    const boundRoleIds = await this.roleRepoService.findRoleIdsByUserId(userId)
-    const roles =
-      boundRoleIds.length === 0 ? [] : await this.roleRepoService.findByIds(boundRoleIds)
-
-    const enabledRoles = roles.filter((role) => role.status && (role.realm ?? 'admin') === realm)
-
-    if (enabledRoles.length === 0) {
+    if (context.enabledRoles.length === 0) {
       return { ...empty, roleMode: user.roleMode, realm, mfaSetup: user.mfaSetup, cacheable: true }
     }
 
-    const functionalRole = await this.cacheAppSettingsService.getFunctionalRole()
-    const effectiveRoleMode = this.scopeResolverService.resolve(functionalRole, user)
-
-    const enabledById = new Map(enabledRoles.map((role) => [role.id, role]))
-    const orderedEnabledIds = boundRoleIds.filter((roleId) => enabledById.has(roleId))
-
-    let effectiveRoleIds: string[]
-    if (effectiveRoleMode === WalnutAdminConstRoleMode.COMBINE) {
-      effectiveRoleIds = orderedEnabledIds
-    } else if (user.currentRole !== null && enabledById.has(user.currentRole)) {
-      effectiveRoleIds = [user.currentRole]
-    } else {
-      effectiveRoleIds = orderedEnabledIds.slice(0, 1)
-    }
-
-    const effectiveRoles = effectiveRoleIds
-      .map((roleId) => enabledById.get(roleId))
-      .filter((role): role is NonNullable<typeof role> => role !== undefined)
+    const roleModeResolution = await this.effectiveRoleLoader.resolveEffectiveRoleMode(user)
+    const effectiveRoleMode = roleModeResolution.mode
+    const selection = this.effectiveRoleLoader.resolveSelectionFromContext(
+      context,
+      effectiveRoleMode,
+    )
+    const effectiveRoles = selection.roles
 
     // SWITCH 的 currentRoleName 用「有效当前角色」（失效/停用时回退绑定首角色）；
     // COMBINE 下 guard 的 root 短路看 roleNames 集合，不依赖它。
     const currentRoleName = effectiveRoles[0]?.roleName ?? ''
 
     return {
-      roleIds: effectiveRoleIds,
-      roleNames: effectiveRoles.map((role) => role.roleName),
+      roleIds: selection.roleIds,
+      roleNames: selection.roleNames,
       roleMode: user.roleMode,
       effectiveRoleMode,
       currentRole: user.currentRole ?? null,
@@ -435,6 +414,12 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     if (snapshot.roleNames.includes(Role.VISITOR)) {
       const visibleMenus = await this.menuRepoService.findVisibleMenusByRealm(snapshot.realm)
       for (const menu of visibleMenus) {
+        // ALI STS 的 visitor 自动只读授权只属于 admin realm 历史语义；app realm 即使有可见
+        // STS 菜单，也不得经 visitor 可见菜单派生自动授权，必须由角色菜单显式授予。
+        if (menu.permission === AppPermissions.SHARED.ALI.STS && snapshot.realm !== Realm.ADMIN) {
+          continue
+        }
+
         if (
           typeof menu.permission === 'string' &&
           menu.permission !== '' &&
@@ -443,7 +428,9 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
           permissions.add(menu.permission)
         }
       }
-      permissions.add(AppPermissions.SHARED.ALI.STS)
+      if (snapshot.realm === Realm.ADMIN) {
+        permissions.add(AppPermissions.SHARED.ALI.STS)
+      }
     }
 
     for (const [index, roleId] of snapshot.roleIds.entries()) {

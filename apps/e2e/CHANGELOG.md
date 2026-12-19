@@ -1,5 +1,20 @@
 # @walnut/e2e
 
+## 0.3.0
+
+### 新功能
+
+- [`8a04d70`](https://github.com/walnut-admin/walnut-admin/commit/8a04d70cf94779c32c73911f78888aae7e09fedd) **server** one-time sensitive step-up tickets replace device grant
+
+### 修复
+
+- [`409e0ed`](https://github.com/walnut-admin/walnut-admin/commit/409e0ed7ae8d75db4b901a108bc37c51d6807c28) **e2e** align fresh baseline CAP fixture with Policy Center
+- [`34c4890`](https://github.com/walnut-admin/walnut-admin/commit/34c4890a8a7e404dc3754dc4e010d85f406479ee) **server** enforce strict request envelopes for lock password fields
+
+### 重构
+
+- [`70af2f9`](https://github.com/walnut-admin/walnut-admin/commit/70af2f961f1578bb4c48af920f1b68382c81ae00) **contract** remove dead self-service permission points
+
 ## 0.2.8
 
 ## 0.2.7

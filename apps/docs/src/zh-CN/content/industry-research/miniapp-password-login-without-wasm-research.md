@@ -2,6 +2,13 @@
 
 > **状态：调研 · 2026-12-12 定版（as-of 快照，不随代码维护）。**
 >
+> **2026-12-16 现状追记（优先于下文）**：WXWebAssembly 路径已验证并**全量上线**——miniapp 采用
+> 标准 CAP（`capSolver:'cap-wx'`）+ 统一 OPAQUE（`opaqueClient:true`，密码登录 / 设置 / 修改 UI +
+> 强度检查），构建期抽取 cap/opaque WASM 与 glue（`apps/miniapp/scripts/extract-wasm-assets.ts`）；
+> 原「传统口令 + Argon2id」与纯 JS OPAQUE 路线均未采用；CAP 等价例外 / 2027 门禁已移除（例外登记表
+> 为空）；DevTools 闭环通过（unit 512/51 files、build 主包 1688.4 KB/2048.0 KB、automator 10/10、
+> 真实后端 auth-wasm e2e 1/1），iOS / Android 真机兼容性待人工。全文保留调研时点判断与威胁模型。
+>
 > **范围**：小程序运行期没有标准 `WebAssembly` 的前提下，如何落地「账号密码 + 手机验证码 +
 > 邮箱验证码」登录；重点评估**纯 JS OPAQUE**、**SRP/PAKE**、**传统口令 over TLS**、
 > **OTP 优先**四条路线，并回答「是否值得为小程序做纯 JS OPAQUE」。
@@ -172,7 +179,7 @@ WXS 运行在视图层，用于模板内的少量数据处理与事件响应；�
 但小程序**没有标准 WebCrypto**：官方 API 面只有 `wx.getRandomValues` 这一条密码学随机数接口，
 没有 `crypto.subtle` 的等价物；`@wevu/web-apis` 也不注入 WebCrypto。本仓因此在小程序侧手写了
 `apps/miniapp/src/utils/hmac-sha256.ts`（纯 JS SHA-256/HMAC，仅依赖 `Uint8Array`/`DataView`），
-并在 `apps/miniapp/src/api/wechat-sign.ts` 用它做 per-session 签名。这是「纯 JS 密码学在小程序
+并在 `旧 wechat-sign 兼容模块（Round7 已删除）` 用它做 per-session 签名。这是「纯 JS 密码学在小程序
 可行」的先例，但 HMAC-SHA256 的复杂度与 PAKE 完全不是一个量级。
 
 存储方面：`wx.setStorage` 是应用沙箱内的本地存储，**不是加密存储**，也没有 Keychain 等价物。
@@ -1088,7 +1095,7 @@ realm 判定统一收口，**不得在旧接缝上新增第三处 realm 比较**
 - `apps/miniapp/src/api/auth.ts`（OPAQUE 运行期探测、登录流程、记住我只存用户名）
 - `apps/miniapp/src/utils/hmac-sha256.ts`（纯 JS HMAC 先例）
 - `apps/miniapp/src/api/device.ts`（设备登记）
-- `apps/miniapp/src/api/wechat-sign.ts`（per-session signKey）
+- `旧 wechat-sign 兼容模块（Round7 已删除）`（per-session signKey）
 - `apps/miniapp/scripts/check-main-package-size.ts`（主包 2MB 门禁）
 - `apps/docs/src/zh-CN/content/industry-research/miniapp-login-research.md`（WXWebAssembly 实测与工作量）
 - `apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md`（B2–B4 计划、§9 密码方案）

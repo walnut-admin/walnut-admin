@@ -12,7 +12,7 @@ import { OAUTH_DONE_HTML } from '../oauth-done.page'
  * 拦截器；去掉 @Render 后若忘了这个标记，响应会被套进 JSON 业务壳，浏览器拿到的是
  * `{ code, data, ... }` 而不是 text/html。
  */
-describe('回调结果页（D7 静态化）', () => {
+describe('回调结果页（静态化）', () => {
   it('静态页包含关闭脚本且没有 Handlebars 占位符', () => {
     expect(OAUTH_DONE_HTML).toContain('<title>OAuth Done</title>')
     expect(OAUTH_DONE_HTML).toContain('/w/v1/static/js/oauth-close.js')

@@ -41,7 +41,7 @@ function makeService(sockets: IFakeSocket[]) {
   return service
 }
 
-describe('socketService.kickUserSockets：P2 实时面主动断开', () => {
+describe('socketService.kickUserSockets：实时面主动断开', () => {
   it('按 userId 断开该用户全部设备，其它用户不受影响', () => {
     const u1d1 = fakeSocket({ deviceId: 'd1' })
     const u1d2 = fakeSocket({ deviceId: 'd2', sid: 'bbbb' })

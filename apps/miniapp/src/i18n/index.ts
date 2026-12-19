@@ -3,6 +3,7 @@ import type { LocaleMessages } from './messages'
 import { Locale } from '@walnut/contract'
 import { ref } from 'wevu'
 import { getLocaleMessages } from '@/api/locale'
+import { wxStorage } from '@/utils/storage'
 import { LOCALE_STORAGE_KEY } from './locale-key'
 import { isLocaleMessages, resolveMessage } from './messages'
 
@@ -27,22 +28,14 @@ const fallbackMessages = ref<LocaleMessages>({})
 
 let initPromise: Promise<void> | null = null
 
-/** `wx.getStorageSync` 在未初始化 / 非小程序环境（单测）下的安全包装。 */
+/** 统一走 `@/utils/storage` 的 fail-closed 适配层（非小程序环境 / 异常视为无缓存）。 */
 function readStorageString(key: string): string {
-  try {
-    const value: unknown = wx.getStorageSync(key)
-    return typeof value === 'string' ? value : ''
-  } catch {
-    return ''
-  }
+  return wxStorage.getItem(key) ?? ''
 }
 
 function writeStorage(key: string, value: string): void {
-  try {
-    wx.setStorageSync(key, value)
-  } catch {
-    // 存储满 / 只读沙箱：语言包仍可在本次会话使用，缓存失败不阻塞 UI。
-  }
+  // 存储满 / 只读沙箱：语言包仍可在本次会话使用，缓存失败不阻塞 UI。
+  wxStorage.setItem(key, value)
 }
 
 function isLocaleType(value: string): value is LocaleType {

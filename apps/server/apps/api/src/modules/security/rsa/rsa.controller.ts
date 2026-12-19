@@ -5,6 +5,7 @@ import {
   Public,
   RequireClientType,
   WalnutAdminGuardCapFree,
+  WalnutAdminGuardMFAFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { SecurityRsaService } from '@walnut-server/rsa'
@@ -15,8 +16,11 @@ import { ClientType, SecurityRoutes } from '@walnut/contract'
 export class SecurityRsaController {
   constructor(private readonly securityRsaService: SecurityRsaService) {}
 
+  // Round6：四端统一 RSA 字段加密，native 也取服务端公钥（DeviceGuard 仍生效，native 用已登记的
+  // x-device-id header）。R1 的 Web/Desktop-only 收窄随 A 方案撤销。
   @Get('public-key')
   @WalnutAdminGuardSignFree()
+  @WalnutAdminGuardMFAFree()
   @WalnutAdminGuardCapFree()
   @ApiWalnutOkResponse({
     description: 'get the current RSA public key (PEM) used by clients to encrypt request payloads',

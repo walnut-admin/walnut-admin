@@ -53,6 +53,29 @@ export function normalizeIdentityValue(
   return normalized.value
 }
 
+/**
+ * 登录身份可用性唯一判据（BE-06）：`status === true` 恒为硬条件；口令/找回/微信
+ * 须 `verified === true`，OTP 由验证码本身再证明（成功后回写 verified）。
+ */
+export function isLoginIdentityUsable(
+  identity: { status?: boolean | null; verified?: boolean | null } | null | undefined,
+  options: { requireVerified?: boolean } = {},
+): boolean {
+  if (identity === null || identity === undefined) {
+    return false
+  }
+
+  if (identity.status !== true) {
+    return false
+  }
+
+  if (options.requireVerified === true) {
+    return identity.verified === true
+  }
+
+  return true
+}
+
 /** 过渡期 alias（canonical 首位）；非手机号/邮箱只返回原值。非法输入 → [] */
 export function loginIdentityAliases(
   type: IWalnutAdminConstSysUserIdentityType | string,

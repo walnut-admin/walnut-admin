@@ -1,3 +1,4 @@
+import type { IWalnutAdminGoogleProfileResolution } from '@walnut-server/auth'
 import { Controller, HttpCode, HttpStatus, Post, Request, UseGuards } from '@nestjs/common'
 import { ApiBody, ApiTags } from '@nestjs/swagger'
 import {
@@ -10,10 +11,8 @@ import {
 } from '@walnut-server/auth'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
 
-import type { WalnutTxContext } from '@walnut-server/db'
 import { IWalnutAdminConstAppSettingAuthOAuthGoogleKeys } from '@walnut-server/const/app/setting'
 import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
-import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
   AuthFlow,
@@ -51,7 +50,6 @@ export class AuthGoogleController {
 
   @Post()
   @HttpCode(HttpStatus.OK)
-  @WalnutTx()
   @ApiBody({ type: AuthGoogleLoginDTO })
   @ApiWalnutOkResponse({
     description: 'Auth with google fed_cm',
@@ -65,22 +63,34 @@ export class AuthGoogleController {
   @RequireRealm('admin')
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async login(
-    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorUser() resolution: IWalnutAdminGoogleProfileResolution,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
-    @WalnutTxSession() ctx: WalnutTxContext,
     @Request() req: IWalnutAdminExpressRequest,
   ) {
-    // Google 登录只服务 admin realm 的浏览器/桌面壳；入口白名单由 RealmGuard 执行，
-    // 这里仅把传输事实传给签发链（策略 / RT 通道）。
+    // 账号解析/建号/绑定 + 令牌签发在 service 自有事务里原子完成（失败整体回滚）；
+    // 入口白名单已由 RealmGuard 执行，这里只提供传输事实。
     const clientContext = resolveClientTransportFacts(req)
 
-    // refresh 写腿迁 PG —— 单 em
-    const { accessToken, refreshTokenJti, authSessionKey } =
-      await this.authGoogleService.authWithGoogleFedCM(user, deviceId, ctx.em, clientContext)
+    const { accessToken, refreshTokenJti, authSessionKey, accessPayload } =
+      await this.authGoogleService.loginWithGoogle({
+        ...resolution,
+        language: req.language,
+        deviceId,
+        clientContext,
+      })
+
+    // AuthLog 审计从 req.user 读 userId / userName / realm：回填解析后的账号 payload
+    // （旧策略在 guard 阶段返回 payload 的等价物，不改变审计口径）
+    if (accessPayload !== undefined) {
+      req.user = accessPayload
+    }
 
     // set refresh token jti to cookie
     this.authCookieService.setRTJtiCookie(req, refreshTokenJti)
 
-    return new AuthSuccessDTO({ accessToken, sessionKey: authSessionKey })
+    return new AuthSuccessDTO({
+      accessToken,
+      sessionKey: authSessionKey,
+    })
   }
 }

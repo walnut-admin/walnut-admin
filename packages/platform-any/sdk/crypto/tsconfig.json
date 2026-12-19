@@ -1,0 +1,10 @@
+{
+  "extends": "@walnut/tsconfig/ts.json",
+  "compilerOptions": {
+    // Node 类型提供 CryptoKey / SubtleCrypto / TextEncoder 等跨 Web + Node 全局；
+    // 源码不 import node:*，也不使用 DOM 全局（由红线测试扫描）。
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "scripts/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

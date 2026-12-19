@@ -1,0 +1,26 @@
+import { resolve } from 'node:path'
+import { defineWalnutVitestConfig } from '@walnut/vitest-config'
+
+/**
+ * 包级单测（node 环境）：纯 TS / Node VM 都可运行，不依赖浏览器 DOM。
+ *
+ * 两个 workspace 依赖在测试里显式 alias 回 `src`（与 Vite 的 `source` 条件同义）：
+ * 这样 `pnpm --filter @walnut/sign-sdk test` 不要求先构建 @walnut/utils / @walnut/contract。
+ * 构建（tsdown.config.ts）用同一组 alias，保证产物内联这两个依赖。
+ */
+export default defineWalnutVitestConfig({
+  test: {
+    include: ['src/**/*.test.ts'],
+  },
+  resolve: {
+    alias: {
+      // 本包在目录组容器内（`packages/platform-any/sdk/sign`），依赖仍是 platform-any 下一级。
+      '@walnut/utils/sign-raw': resolve(import.meta.dirname, '../../utils-core/src/sign-raw.ts'),
+      '@walnut/utils/sign-header': resolve(
+        import.meta.dirname,
+        '../../utils-core/src/sign-header.ts',
+      ),
+      '@walnut/contract/http': resolve(import.meta.dirname, '../../contract/src/http.ts'),
+    },
+  },
+})

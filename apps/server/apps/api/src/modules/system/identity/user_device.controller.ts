@@ -9,6 +9,7 @@ import {
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
+  WalnutAdminGuardRequireSensitive,
 } from '@walnut-server/guards'
 
 import {
@@ -18,6 +19,10 @@ import {
   SysUserLockUnLockDto,
 } from '@walnut-server/identity'
 import { WalnutAdminPipeDeviceId } from '@walnut-server/pipes'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
@@ -74,6 +79,11 @@ export class SysUserDeviceController {
     description: 'force quit user device',
     primitive: 'boolean',
   })
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
+    allowChoose: true,
+  })
   async forceQuitUserDevice(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -108,10 +118,9 @@ export class SysUserDeviceController {
     description: 'unlock user device',
     primitive: 'boolean',
   })
-  // L2：设备列表的「解锁该设备」与 `lock/unlock` 是同一个
-  // `SysUserLockUnLockDto`，security 模式同样要提交锁屏密码。L1 只把信封接到
-  // lock/preference 与 lock/unlock；这里补齐设备维度的同一字段，避免锁屏密码以明文进签名原文 / 网络抓包（未启用信封的客户端仍原样透传，灰度兼容）。
-  @WalnutAdminDecoratorDecryptRequest(['lockPwdHash'] as const)
+  // L2：设备列表解锁与 `lock/unlock` 共用 `SysUserLockUnLockDto`（security 模式同样要锁屏密码）。
+  // R4 起严格信封：非空非信封 → 40011；缺省 / `null` / `''`（非 security 模式）放行。
+  @WalnutAdminDecoratorDecryptRequest(['lockPwdHash'] as const, { strict: true })
   async unlockUserDevice(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,

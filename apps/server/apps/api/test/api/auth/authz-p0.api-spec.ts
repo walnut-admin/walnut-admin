@@ -1,12 +1,8 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { Buffer } from 'node:buffer'
-import { createHmac, randomBytes, randomUUID } from 'node:crypto'
-import {
-  AuthRefreshSharedService,
-  AuthSessionService,
-  MiniAppSignService,
-} from '@walnut-server/auth'
+import { randomUUID } from 'node:crypto'
+import { AuthRefreshSharedService, AuthSessionService } from '@walnut-server/auth'
 import {
   AppTechCacheAuthzService,
   AppTechCacheMfaService,
@@ -38,6 +34,7 @@ import {
   registerRootUserFixture,
 } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
+import { computeDualFactorSign, deriveApiSignKey, generateNonce } from '../helpers/sign-handshake'
 
 /**
  * 安全止血的**真实 HTTP 全链**回归。
@@ -60,18 +57,20 @@ function decodePayload(token: string): Record<string, unknown> {
 }
 
 /**
- * miniapp native sign 通道：admin realm 原生端不回落浏览器签名，必须是
- * `X-Sign-Mode: native` + per-session signKey 的 HMAC（SignGuard 按 AT `ct`
- * 选择 `MINIAPP_SIGN_UA` 通道）。这里按 guard 的 raw 口径
- * （`buildSignRaw` + `MINIAPP_SIGN_UA`，path 已剥 API 前缀）生成头。
+ * Round6：miniapp 原生端与四端统一 browser-style 双因子签名（旧 per-session signKey 已退役）。
+ * 这里按 guard 的 raw 口径（`buildSignRaw` + 固定 `MINIAPP_SIGN_UA`，path 已剥 API 前缀 +
+ * HKDF(SHA256(sessionKey), aesKey, hkdfInfo)）生成头。
  */
-function nativeSignHeaders(
-  signKeyId: string,
-  signKey: string,
-  options: { method: 'GET' | 'POST'; path: string; body?: unknown },
-): Record<string, string> {
+function nativeBrowserSignHeaders(options: {
+  method: 'GET' | 'POST'
+  path: string
+  body?: unknown
+  sessionKey: string
+  aesKey: string
+  hkdfInfo: string
+}): Record<string, string> {
   const timestamp = Date.now()
-  const nonce = randomBytes(16).toString('hex')
+  const nonce = generateNonce()
   const raw = buildSignRaw({
     method: options.method,
     path: options.path,
@@ -82,15 +81,16 @@ function nativeSignHeaders(
   })
 
   return {
-    'x-sign-mode': 'native',
-    'x-sign-key-id': signKeyId,
-    'x-sign': createHmac('sha256', signKey).update(raw, 'utf8').digest('hex'),
+    'x-sign': computeDualFactorSign(
+      raw,
+      deriveApiSignKey(options.sessionKey, options.aesKey, options.hkdfInfo),
+    ),
     'x-nonce': nonce,
     'x-timestamp': String(timestamp),
   }
 }
 
-describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP）', () => {
+describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP）', () => {
   let app: NestExpressApplication
   /** MFA / 安全角色用例的设备（一次登录复用；MFA verify 会轮换该设备 RT） */
   let api: WalnutApiClient
@@ -178,7 +178,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     await app.close()
   })
 
-  it('P0-1 rejects-first-factor-only：无 ticket 的 /auth/mfa/verify → 40115', async () => {
+  it('rejects-first-factor-only：无 ticket 的 /auth/mfa/verify → 40115', async () => {
     const res = await api.root('POST', api.apiPath('/auth/mfa/verify'), {
       trusted: true,
     })
@@ -186,7 +186,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED)
   })
 
-  it('P0-1 accepts-once-ticket：真实第二因子 ticket → 20000；同 ticket 重放 → 40115', async () => {
+  it('accepts-once-ticket：真实第二因子 ticket → 20000；同 ticket 重放 → 40115', async () => {
     const tokens = api.getAuth()
     if (tokens === null) throw new Error('api must be logged in')
     const sid = String(decodePayload(tokens.accessToken).sid)
@@ -207,7 +207,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(bodyOf(replay).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED)
   })
 
-  it('P0-A rejects-factor-change-with-first-factor-only：已有 MFA 时 bind/unbind/register 全部 40115', async () => {
+  it('rejects-factor-change-with-first-factor-only：已有 MFA 时 bind/unbind/register 全部 40115', async () => {
     // 设备上没有任何 verified 缓存、AT 也不是 trusted：这就是「只有第一因子」的攻击者
     await mfaCache.delVerifiedCache(fixture.userId, api.deviceId)
 
@@ -234,7 +234,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(bodyOf(verify).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED)
   })
 
-  it('P0-A rejects-disable-with-first-factor-only：PUT totp/status=false → 40115 且因子仍启用', async () => {
+  it('rejects-disable-with-first-factor-only：PUT totp/status=false → 40115 且因子仍启用', async () => {
     // 复审：disable 是「把 enabledTypeCount 归零 → 回到 firstSetup」的
     // MFA 绕过入口，必须与 unbind 同判据。这里仍是「只有第一因子 AT」的设备。
     await mfaCache.delVerifiedCache(fixture.userId, api.deviceId)
@@ -254,7 +254,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     ).toBe(true)
   })
 
-  it('P1-2 native-mfa-fidelity：真实 miniapp 管理员会话/RT 行走 MFA 轮换，响应 clientType 与行/会话一致', async () => {
+  it('native-mfa-fidelity：真实 miniapp 管理员会话/RT 行走 MFA 轮换，响应 clientType 与行/会话一致', async () => {
     const originalTokens = api.getAuth()
     if (originalTokens === null) throw new Error('api must be logged in')
 
@@ -281,16 +281,9 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       { clientType: 'miniapp', realm: 'admin' },
     )
 
-    // miniapp 请求必须带 per-session signKey（guard native 分支不回落浏览器的
-    // cookie + RSA/AES，缺签名是 40112 的 fail-closed 语义）。signKey 由会话 hash 派生，
-    // 与下面手工构造的 miniapp AT 同一 sid；UA 按 AT ct 走 miniapp 通道。
-    const nativeSignKey = await app.get(MiniAppSignService).issue({
-      userId: fixture.userId,
-      deviceId: api.deviceId,
-      sessionId: nativeSid,
-      ttlSeconds: 600,
-    })
-
+    // Round6：miniapp 与四端统一 browser-style 双因子签名（旧 signKey 通道已退役）。
+    // 设备握手材料复用 api 客户端（同一 deviceId；handshakeAesKey / hkdfInfo 由 /aes-key 得来），
+    // 双因子 IKM 是刚创建的 native 会话 sessionKey（authSessionKey）。
     const user = await userRepo.findUserByUserId(fixture.userId)
     if (user === null) throw new Error('fixture user must exist')
     const payload = await userShared.getAccessTokenPayloadWhenUserExisted(
@@ -335,10 +328,13 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
           'x-client-type': 'miniapp',
           'x-refresh-token': parentJti,
           'x-device-id': api.deviceId,
-          ...nativeSignHeaders(nativeSignKey.signKeyId, nativeSignKey.signKey, {
+          ...nativeBrowserSignHeaders({
             method: 'POST',
             path: '/auth/mfa/verify',
             body: { trusted: false },
+            sessionKey: authSessionKey.toString('base64'),
+            aesKey: api.handshakeAesKey,
+            hkdfInfo: api.handshakeHkdfInfo,
           }),
         },
       )
@@ -424,7 +420,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     }
   })
 
-  it('P2 session-revoke-disconnects-socket：真实 Nest 事件链 → 对应 sid 的 socket 被主动断开', async () => {
+  it('session-revoke-disconnects-socket：真实 Nest 事件链 → 对应 sid 的 socket 被主动断开', async () => {
     const socketService = app.get(SocketService)
     // 用不存在的假 sid：撤的是空键（不影响 api 的现役会话），但事件链与「按 sid 精确断开」
     // 的匹配口径与真实撤销完全一致。
@@ -472,7 +468,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     }
   })
 
-  it('P2 mfa-client-context-before-rotation：非法 x-client-type → 40099，RT 行/cookie/ticket 均不被消费', async () => {
+  it('mfa-client-context-before-rotation：非法 x-client-type → 40099，RT 行/cookie/ticket 均不被消费', async () => {
     const tokens = api.getAuth()
     if (tokens === null) throw new Error('api must be logged in')
     const payload = decodePayload(tokens.accessToken)
@@ -533,7 +529,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     )
   })
 
-  it('P0-4 refresh-session-consistency：RT 行 session_id 与 RT JWT sid 一致，刷新后仍一致', async () => {
+  it('refresh-session-consistency：RT 行 session_id 与 RT JWT sid 一致，刷新后仍一致', async () => {
     const tokens = api.getAuth()
     if (tokens === null) throw new Error('api must be logged in')
     const sid = String(decodePayload(tokens.accessToken).sid)
@@ -591,7 +587,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(rows[0]?.count).toBe('1')
   })
 
-  it('P0-2 revokes-old-at-on-role-change：清空角色后旧 AT 下一次请求 → 40120', async () => {
+  it('revokes-old-at-on-role-change：清空角色后旧 AT 下一次请求 → 40120', async () => {
     await clientB.seedMfaVerifiedCache(revocationFixture.userId)
     const update = await clientB.root(
       'PUT',
@@ -610,7 +606,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(version).toBeGreaterThan(0)
   })
 
-  it('P0-A first-setup：bind 真码 → ticket → /auth/mfa/verify 成功（不预置 ticket）', async () => {
+  it('first-setup：bind 真码 → ticket → /auth/mfa/verify 成功（不预置 ticket）', async () => {
     // 同一设备换用户登录：先清本客户端的 auth，否则请求层会按旧会话签双因子（40112）
     clientB.setAuth(null)
     clientB.setAuth(await performHttpOpaqueLogin(clientB, app, firstSetupFixture))
@@ -642,6 +638,8 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
 
     // 收口：独立 TOTP verify 端点用**真实 secret** 走一遍（与 bind 同一份 secret
     // 现算码；不依赖 /auth/mfa/verify 的 ticket 收尾，证明因子通道本身可用）。
+    // bind 已认领当前时间步（绑定码不可重放），这里清掉本用户防重放键以便同时间步验证。
+    await clientB.cleanupWalnutCacheKeys(`AUTH:MFA:TOTP_STEP:${firstSetupFixture.userId}`)
     const totpVerify = await clientB.root('POST', clientB.apiPath('/system/user/mfa/totp/verify'), {
       code: await generate({ strategy: 'totp', secret }),
       trusted: false,
@@ -659,7 +657,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     clientB.setAuth({ ...clientB.getAuth()!, accessToken: newAt })
   })
 
-  it('P2 mfa-rt-reuse：旧 jti 打 MFA 端点触发 reuse 撤销（与 refresh 同口径 40124）', async () => {
+  it('mfa-rt-reuse：旧 jti 打 MFA 端点触发 reuse 撤销（与 refresh 同口径 40124）', async () => {
     const tokens = api.getAuth()
     if (tokens === null) throw new Error('api must be logged in')
     const sid = String(decodePayload(tokens.accessToken).sid)
@@ -726,18 +724,29 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(sessionRecord).toBeNull()
   })
 
-  it('P0-7 otp-single-use-and-keys-role：同一码第二次使用 → 40000；visitor /auth/keys → 40106', async () => {
+  it('otp-single-use-and-keys-permission：同一码第二次使用 → 40000；visitor /auth/keys → 40105', async () => {
     restoreSettings = await overrideAppSettings(app, {
       [OTP_EMAIL_SETTING_KEY]: JSON.stringify({
         authEnable: 1,
         sendEnable: 1,
         newUserSignup: 1,
+        adminSignup: 1,
         verifyFigure: 6,
         verifyTtl: 300,
         sendLimit: 10,
         sendTtl: 600,
       }),
     })
+
+    // 共享 OTP 入口不再自动建 admin 账号；这里预置一个 admin realm 的 visitor 用户，
+    // 保留「同一码第二次使用 → 40000 / visitor 访问 /auth/keys → 40105」的回归断言。
+    const identityShared = app.get(SysUserIdentitySharedService)
+    const userShared = app.get(SysUserSharedService)
+    const otpUser = await userShared.createForAuthUser(
+      { userName: `otp-${seed8}` },
+      api.pgDataSource.manager,
+    )
+    await identityShared.createIdentity(otpUser.id, 'emailAddress', 'login', otpIdentifier)
 
     // 直接种码（邮件队列在测试环境无 worker，等价于用户已收到）
     await verifyCodeService.setVerifyCodeForVisitorCache(otpIdentifier, 654321, 300, 'login')
@@ -774,7 +783,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
 
     // 共享库里的默认角色可能被别的 spec 用非 visitor 名字占用 ⇒ MFA guard 先于角色守卫
     // 拦 40114。这里把该用户补成 mfa_setup=true 并 refresh（新 AT 带 mfaSetup=true），
-    // 再种 verified 缓存，让请求真正走到 /auth/keys 的角色守卫（断言 40106）。
+    // 再种 verified 缓存，让请求真正走到 /auth/keys 的权限守卫（断言 40105）。
     const otpUserId = String(payload.userId)
     await api.pgDataSource.query('UPDATE sys_user SET mfa_setup = true WHERE id = $1', [otpUserId])
     const refreshed = await anonClient.root('POST', anonClient.apiPath('/auth/refresh'))
@@ -789,9 +798,9 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       String(decodePayload(anonClient.getAuth()!.accessToken).sid),
     )
 
-    // 非 root/developer 访问 vendor key 端点 → 角色守卫 40106
+    // 未被授予 app:shared:vendor:keys 的 visitor 访问 vendor key 端点 → 权限守卫 40105
     const keys = await anonClient.root('GET', anonClient.apiPath('/auth/keys'))
-    expect(bodyOf(keys).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION)
+    expect(bodyOf(keys).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
   })
 
   it('B2 otp-app-entry-before-consume：miniapp OTP verify（无码）→ 40000，且不建 user/identity', async () => {
@@ -881,7 +890,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     ).resolves.toBe(false)
   })
 
-  it('真实 PG：findByIds 按入参顺序返回（P0-5 roleNames[0] 稳定）', async () => {
+  it('真实 PG：findByIds 按入参顺序返回（roleNames[0] 稳定）', async () => {
     const roleRepo = app.get(SysRoleRepoService)
     const ids = [randomUUID(), randomUUID(), randomUUID()]
     const names = [`${seed8}-order-a`, `${seed8}-order-b`, `${seed8}-order-c`]

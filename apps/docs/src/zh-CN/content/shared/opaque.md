@@ -20,6 +20,27 @@ SRP 的核心思想是：密码始终只保存在客户端，登录过程中不�
 
 下文将提供相关参考链接，便于进一步了解 OPAQUE 协议的设计与原理。同时，也会给出当前系统中已实现部分的流程图，用以直观展示前后端在认证过程中的整体交互与数据流转。
 
+> **2026-12-16 统一 OPAQUE 现状（含 miniapp 全量上线与严格 `opaque-v1`）**：
+>
+> - 登录端点为 `POST /auth/opaque/login/start` / `POST /auth/opaque/login/finish` /
+>   `POST /auth/opaque/login/client-error`；旧 `/auth/opaque/user/login/*` 仅保留为
+>   admin-web / admin-desktop 兼容别名。客户端覆盖 **admin-web / admin-desktop / mobile-app /
+>   miniapp**：miniapp 经 WXWebAssembly 适配具备 `opaqueClient:true` 与 `capSolver:'cap-wx'`，
+>   密码登录 / 设置 / 修改 UI 已落地，不再 OTP-only。
+> - start 接受 `identifier`（userName / 已验证邮箱 / 已验证手机号，`identifierType` 可省略自动识别），
+>   服务端解析到账号后返回 canonical `userName`，finish 用 canonical `userName` 完成握手；realm 由账号
+>   `user.realm` 决定，登录不带 realm。
+> - 新写入 / 注册 / 改密 / 重置的口令身份 metadata 为
+>   `{ format: 'opaque-v1', algo: 'opaque', version: 1 }`；**只有 `metadata.format === 'opaque-v1'`
+>   可按 OPAQUE 读取**（`apps/server/libs/identity/src/user_identity/opaque-format.ts`）——缺失
+>   metadata、旧 `app-password-v1` 与任何未知显式格式一律不按 OPAQUE 读取，`GET /auth/opaque/user/status`
+>   返回 `{ set, usable, resetRequired }`，需经 OTP 重置 / 首设覆盖为 `opaque-v1`（旧格式识别分支已
+>   移除；历史 migration / audit 保留）。
+> - 旧 app 账号密码（`/auth/app/password/*`、旧模块 / 设置 / `@node-rs/argon2`）已移除；口令强度由
+>   `POST /auth/password/strength/check`（k-anonymity SHA-1 前缀；本地语料 + 可选远端 range、1.8s
+>   超时 / TTL 缓存 / fail-open）提供，客户端只发送前缀。
+> - 下方登录 / 注册流程保留协议交互示意，端点与「已登录补挂口令」语义以本段为准。
+
 ## 相关链接
 
 - [体验地址](https://www.walnut-admin.com/)
@@ -120,28 +141,28 @@ sequenceDiagram
     Client->>Client: 生成 clientLoginState<br/>和 startLoginRequest
     deactivate Client
 
-    Client->>Server: POST /login/start<br/>{ userName, loginRequest }
+    Client->>Server: POST /auth/opaque/login/start<br/>{ identifier, identifierType?, start }
     activate Server
-    Server->>DB: 查找用户信息<br/>findByUserName(userName)
-    DB-->>Server: 返回用户数据<br/>(包含 registrationRecord)
+    Server->>DB: 解析 identifier（userName / 已验证邮箱 / 已验证手机号）<br/>返回 canonical userName 与账号
+    DB-->>Server: 返回用户数据<br/>(包含 registrationRecord；legacy / 未知格式不按 OPAQUE 读取)
 
     Server->>Server: opaque.server.startLogin()<br/>使用 registrationRecord<br/>生成 loginResponse 和 serverLoginState
     Server->>Cache: 缓存 serverLoginState<br/>(TTL: 30秒)
     Cache-->>Server: 缓存成功
-    Server-->>Client: 返回 loginResponse
+    Server-->>Client: 返回 { start, identifier(canonical userName) }
     deactivate Server
 
-    Note over Client,DB: 步骤 2: 完成登录验证
+    Note over Client,DB: 步骤 2: 完成登录验证（未解析账号同样等时假计算后 40103）
     Client->>Client: opaque.client.finishLogin()<br/>使用 clientLoginState 和 loginResponse
     activate Client
     Client->>Client: 验证并生成:<br/>- finishLoginRequest<br/>- exportKey<br/>- serverStaticPublicKey
     Client->>Client: 验证 serverStaticPublicKey
     deactivate Client
 
-    Client->>Server: POST /login/finish<br/>{ userName, loginFinish }
+    Client->>Server: POST /auth/opaque/login/finish<br/>{ userName, finish }
     activate Server
 
-    Note over Server: Guard: AuthOpaqueUserGuard
+    Note over Server: Guard: AuthOpaqueUserGuard<br/>入口策略 assertLoginEntryAllowed（40137 / 40122）
     Server->>Cache: 获取 serverLoginState
     Cache-->>Server: 返回 serverLoginState
 
@@ -172,11 +193,11 @@ sequenceDiagram
     deactivate Server
 
     Note over Client: 登录成功,保存令牌
-    Client->>Client: 如果 rememberMe<br/>保存用户名和密码
+    Client->>Client: 如果 rememberMe<br/>保存用户名和密码（所有用户一致，O-10 残余风险已接受）
     Client->>Client: ExecuteCoreFnAfterAuth()<br/>执行登录后核心逻辑
 ```
 
-== 注册
+== 注册 / 补挂口令
 
 ```mermaid
 sequenceDiagram
@@ -184,55 +205,36 @@ sequenceDiagram
     participant Server as 服务器<br/>(Backend)
     participant DB as 数据库
 
-    Note over Client,DB: 步骤 1: 开始注册
+    Note over Client,DB: 新账号由共享 OTP 入口自动建号（仅 app realm，newUserSignup=1）
+    Note over Client,DB: OPAQUE register 语义 = 已登录用户补挂 / 重设口令（含 legacy 行 OTP 重置）
+
+    Note over Client,DB: 步骤 1: 再认证 + 开始注册
+    Client->>Server: 旧口令 OPAQUE reauth 或 OTP reauth<br/>→ { reauthToken }
     Client->>Client: opaque.client.startRegistration({ password })
-    activate Client
-    Client->>Client: 生成 clientRegistrationState<br/>和 registrationRequest
-    deactivate Client
-
-    Client->>Server: POST /register/start<br/>{ userName, registrationRequest }
+    Client->>Server: POST /auth/opaque/user/register/start<br/>{ start, reauthToken }（JWT 生效）
     activate Server
-
-    Server->>DB: 检查用户名是否存在<br/>findByUserName(userName)
-    DB-->>Server: 返回查询结果
-
-    alt 用户已存在
-        Server-->>Client: 抛出异常<br/>WalnutAdminExceptionDataExisted
-    else 用户不存在
-        Server->>Server: opaque.server.createRegistrationResponse()<br/>使用 serverSetup 和 registrationRequest
-        Server->>Server: 生成 registrationResponse
-        Server-->>Client: 返回 registrationResponse
-    end
+    Server->>Server: 验 reauth ticket；createRegistrationResponse()
+    Server-->>Client: 返回 registrationResponse
     deactivate Server
 
     Note over Client,DB: 步骤 2: 完成注册
-    Client->>Client: opaque.client.finishRegistration()<br/>使用 clientRegistrationState
-    activate Client
-    Client->>Client: 生成 registrationRecord<br/>和 exportKey
-    deactivate Client
-
-    Client->>Server: POST /register/finish<br/>{ userName, registrationRecord }
+    Client->>Client: opaque.client.finishRegistration()
+    Client->>Client: 生成 registrationRecord / exportKey
+    Client->>Server: POST /auth/opaque/user/register/finish<br/>{ finish, reauthToken }（JWT + 事务）
     activate Server
-
-    Server->>DB: 再次检查用户名<br/>(防止并发冲突)
-    DB-->>Server: 返回查询结果
-
-    alt 用户已存在
-        Server-->>Client: 抛出异常<br/>WalnutAdminExceptionDataExisted
-    else 用户不存在
-        Server->>DB: 创建新用户<br/>createForAuthUser({ userName, registrationRecord })
-        activate DB
-        DB->>DB: 保存用户数据<br/>包括 registrationRecord
-        DB-->>Server: 创建成功
-        deactivate DB
-
-        Server->>Server: 记录日志<br/>User registered successfully
-        Server-->>Client: 返回注册成功 { success: true }
-    end
+    Server->>DB: 按当前 userId upsert password identity<br/>metadata = { format:'opaque-v1', algo:'opaque', version:1 }
+    DB-->>Server: 写入成功
+    Server->>Server: 全端下线 + 授权版本 INCR
+    Server-->>Client: 返回 { success: true }
     deactivate Server
 
-    Note over Client: 注册成功,跳转到登录页面
+    Note over Client: 用新口令重新登录（改密 / 注册成功即全端下线）
 ```
+
+> `GET /auth/opaque/user/status` 可在客户端渲染「已设置 / 可用 / 需重置口令」；
+> 仅 `opaque-v1` 行可按 OPAQUE 使用；缺失 / 旧 `app-password-v1` / 未知格式行返回
+> `resetRequired=true`，经 OTP 证明后再走 register / forget 重置写入 `opaque-v1`，旧 Argon2
+> 口令不会被验证（旧格式识别与历史遗留兼容分支已移除，历史 migration / audit 行保留）。
 :::
 
 ## 补充说明

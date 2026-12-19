@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Optional,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import {
   AuthCookieService,
@@ -23,13 +33,14 @@ import {
   WalnutAdminGuardLockFree,
   WalnutAdminGuardMFAFree,
 } from '@walnut-server/guards'
+import { AuthMetricsService } from '@walnut-server/observability'
 import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
 
 @Controller(AuthRoutes.MFA)
 @ApiTags('auth/mfa')
-@RequireRealm(Realm.ADMIN)
-// K7c：管理员在 miniapp / mobile-app 登录后必须能确认第二因子（TOTP / WebAuthn 通道），
-// 否则开启 MFA 的管理员在原生端无法完成登录。只列能承载 admin realm 会话的四端。
+// 双域自助：admin / app 账号都可用同一条 MFA 通道（app MFA 由 (realm, clientType)
+// 策略行的 require_mfa / require_mfa_setup 驱动；本端点只承载状态与首次绑定收尾）。
+@RequireRealm(Realm.ADMIN, Realm.APP)
 @RequireClientType(
   ClientType.ADMIN_WEB,
   ClientType.ADMIN_DESKTOP,
@@ -42,6 +53,8 @@ export class AuthMfaController {
   constructor(
     private readonly authMfaService: AuthMfaService,
     private readonly authCookieService: AuthCookieService,
+    // @Optional：纯单测只构造前两个参数，不装观测模块时静默跳过。
+    @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {}
 
   @Get('status')
@@ -88,18 +101,37 @@ export class AuthMfaController {
     // mfa 状态读腿 / user.mfaSetup 写腿 / post verification 全为 PG —— 单 em
     // revoke-and-insert：verify 链轮换 RT —— 新 jti 必须回种 cookie
     // （原地换锁时代旧 jti 恒有效所以本端点从不需要设 cookie，该侥幸随行级撤销终止）
-    const {
-      accessToken,
-      jti: newJti,
-      clientType: rowClientType,
-    } = await this.authMfaService.verifyMfaStatus(
-      jti,
-      dto,
-      user.userId,
-      sessionId,
-      deviceId,
-      ctx.em,
-    )
+    const metricRealm = req.auth?.subject?.realm ?? user.realm ?? 'unknown'
+    const metricClientType = req.auth?.subject?.clientType ?? user.ct ?? 'unknown'
+
+    let verification: Awaited<ReturnType<AuthMfaService['verifyMfaStatus']>>
+    try {
+      verification = await this.authMfaService.verifyMfaStatus(
+        jti,
+        dto,
+        user.userId,
+        sessionId,
+        deviceId,
+        ctx.em,
+      )
+    } catch (error) {
+      this.authMetrics?.recordMfaVerify({
+        realm: metricRealm,
+        clientType: metricClientType,
+        factor: 'unknown',
+        success: false,
+      })
+      throw error
+    }
+
+    this.authMetrics?.recordMfaVerify({
+      realm: metricRealm,
+      clientType: metricClientType,
+      factor: 'unknown',
+      success: true,
+    })
+
+    const { accessToken, jti: newJti, clientType: rowClientType } = verification
     this.authCookieService.setRTJtiCookie(req, newJti)
 
     // 是否回 body 只看 RT 行的 client_type（浏览器一律不回，即使自报原生端）。

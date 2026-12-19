@@ -18,6 +18,7 @@ import {
   WalnutAdminGuardSecurity,
   WalnutAdminGuardSign,
   WalnutAdminGuardThrottler,
+  WalnutAdminInterceptorResponseSign,
   WalnutAdminInterceptorResponseSuccess,
 } from '@walnut-server/guards'
 // CAP guard 的**类**只能从子路径取：barrel 只导出装饰器面，目的是把 cap.service（new Cap()
@@ -178,6 +179,13 @@ import { AppScheduleModule, isWorkerStandalone } from './schedule.composition'
       useClass: WalnutAdminGuardAuthorization,
     },
 
+    // 高价值响应签名（Round7 task-54）：注册在拦截器列表**最前** → 响应 map 链最后，看到的是
+    // success 壳 + @EncryptResponse 字段加密之后的最终 body；发送点 patch res.json 对实际 wire
+    // 文本取 hash。白名单 / v2 dual-factor / 成功信封 / 2xx 才签；错误壳与 @FreeResponse 不签。
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: WalnutAdminInterceptorResponseSign,
+    },
     // success interceptor
     {
       provide: APP_INTERCEPTOR,

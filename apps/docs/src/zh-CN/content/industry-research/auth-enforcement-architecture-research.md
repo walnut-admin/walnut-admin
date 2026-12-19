@@ -6,6 +6,10 @@
 > `RealmGuard` / `AuthPolicyService` / 声明式元数据 / `EnforceAll` / default-deny）；
 > **K7a（账号定 realm）已完成**，K7b（策略 / 守卫 / 义务）已完成，K7c（放开 admin realm / 移除 admin-mobile）已完成（自动化；真机 / DevTools 证据待补）。本文保留为设计依据。
 >
+> **2026-12-16 追记**：文中盘点的旧 env 开关（`AUTH_CLIENT_ENFORCE` / `AUTH_REALM_ENFORCE` /
+> `AUTH_ADMISSION_OBLIGATIONS` 等）已从代码 / schema / 模板移除；`AUTH_CLIENT_*` / 默认 TTL env 兜底
+> 亦已删除，见 ADR 0046 与 [env 治理计划](../plans/backend-env-config-governance-plan.md)。
+>
 > **定位**：回答一个架构问题——当系统同时有「账号域（realm）」「端类型（clientType）」「会话（session）」
 > 「授权（permission/role/data scope）」四个维度时，判定逻辑应该收口到哪里，才不会散落在 controller、
 > guard、strategy、service 里各写一套。调研对象是 Sa-Token 的 `StpLogic`/`SaTokenContext` 体系、

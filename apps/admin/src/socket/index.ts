@@ -1,14 +1,12 @@
-import type { IWalnutAdminConstAppSettingForceQuitStrategy } from '@walnut/contract/setting'
-import type { IWalnutAdminSocketEventDataMap } from '@walnut/contract/socket'
-import { WalnutAdminConstAppSettingForceQuitStrategy as ForceQuitStrategy } from '@walnut/contract/setting'
 import { io } from 'socket.io-client'
-import { AppConstRequestHeaders } from '@/const/app'
 import { useAppEnvProxy } from '@/hooks/app/useAppEnv'
 import { AppSocketEvents } from '@/socket/event'
 import { useAppStoreFingerprint } from '@/store/modules/app/app-fingerprint'
 import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { useStoreCompForceQuit } from '@/store/modules/component/comp-force-quit'
 import { getAccessTokenValue } from '@/store/modules/user/access-token'
+import { attachSocketConnectionLogging, buildAppSocketClientOptions } from './connection'
+import { createForceQuitHandler } from './force-quit'
 import { getSocketEventHandlers, getSocketInstance, setSocketInstance } from './instance'
 
 // 连接的句柄 / 事件表 / 销毁逻辑在 `./instance`（叶子模块）：user-auth 只依赖它，
@@ -32,57 +30,48 @@ export function setupSocket() {
   const appStoreLocale = useAppStoreLocale()
   const appStoreFingerprint = useAppStoreFingerprint()
 
-  const socket = io(url, {
-    path,
-    withCredentials: true,
-    extraHeaders: {
-      [AppConstRequestHeaders.AUTHORIZATION]: `Bearer ${getAccessTokenValue()}`,
-      [AppConstRequestHeaders.LANGUAGE]: appStoreLocale.getLocale,
-      [AppConstRequestHeaders.FINGERPRINT]: appStoreFingerprint.getFingerprint,
-    },
-  })
+  // 浏览器 WebSocket 不透传 extraHeaders：AT / 指纹经 Socket.IO `auth` 握手载荷发送
+  // （每次重连读取最新 token），服务端中间件保留 header 回退兼容 Node 客户端。
+  const socket = io(
+    url,
+    buildAppSocketClientOptions({
+      path,
+      getToken: getAccessTokenValue,
+      getFingerprint: () => appStoreFingerprint.getFingerprint,
+      getLanguage: () => appStoreLocale.getLocale,
+    }),
+  )
 
   setSocketInstance(socket)
 
-  socket.on('connect', () => {
-    console.info('[Socket] Connected')
-  })
+  attachSocketConnectionLogging(socket)
 
   socket.on('error', (err) => {
     console.error('[Socket] Error:', err)
   })
 
-  // 注册 FORCE_QUIT 事件
-  socket.on(
-    AppSocketEvents.FORCE_QUIT,
-    async (payload: IWalnutAdminSocketEventDataMap['force:quit']) => {
-      // 只处理当前活跃 socket 的事件：destroySocket 后旧实例的迟到事件不得触发登出
-      if (getSocketInstance() !== socket) {
-        return
-      }
-      console.log('[Socket] FORCE_QUIT received:', payload.strategy)
-
-      const strategyMap: Record<
-        IWalnutAdminConstAppSettingForceQuitStrategy,
-        () => Promise<void> | void
-      > = {
-        // 只有这一路需要 user-auth store：在事件回调里动态取，模块求值图里不出现这条边
-        [ForceQuitStrategy.FORCE_IMMEDIATE_SIGNOUT]: async () => {
-          const { useAppStoreUserAuth } = await import('@/store/modules/user/user-auth')
-          await useAppStoreUserAuth().Signout()
-        },
-        [ForceQuitStrategy.FORCE_COUNTDOWN_MODAL]: () => {
-          useStoreCompForceQuit().onOpenForceQuitModal()
-        },
-        [ForceQuitStrategy.MANUAL_COUNTDOWN_MODAL]: () => {
-          useStoreCompForceQuit().onOpenForceQuitModal(true)
-        },
-      }
-
-      const handler = strategyMap[payload.strategy]
-      if (handler) await handler()
+  // 服务端发 FORCE_QUIT 时 RT / 会话已被撤销：立即退出只清本地（Signout(false)），
+  // 不再调 signout API（旧实现在这里 Signout() 造成重复 signout → 40102）。
+  const handleForceQuit = createForceQuitHandler({
+    log: (strategy) => console.log('[Socket] FORCE_QUIT received:', strategy),
+    signoutLocally: async () => {
+      // 只有这一路需要 user-auth store：在事件回调里动态取，模块求值图里不出现这条边
+      const { useAppStoreUserAuth } = await import('@/store/modules/user/user-auth')
+      await useAppStoreUserAuth().Signout(false)
     },
-  )
+    openCountdownModal: (showQuitButton) => {
+      useStoreCompForceQuit().onOpenForceQuitModal(showQuitButton)
+    },
+  })
+
+  // 注册 FORCE_QUIT 事件
+  socket.on(AppSocketEvents.FORCE_QUIT, async (payload) => {
+    // 只处理当前活跃 socket 的事件：destroySocket 后旧实例的迟到事件不得触发登出
+    if (getSocketInstance() !== socket) {
+      return
+    }
+    await handleForceQuit(payload)
+  })
 
   // 重新注册所有已注册的事件
   getSocketEventHandlers().forEach((handler, event) => {

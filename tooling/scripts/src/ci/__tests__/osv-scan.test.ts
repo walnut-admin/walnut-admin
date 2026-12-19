@@ -45,7 +45,7 @@ describe('osvScanArgs —— 扫描形态', () => {
 describe('osvInstallHint —— 版本钉法与通道', () => {
   it('版本与 CI / 文档同源，指引里能直接核对', () => {
     const hint = osvInstallHint()
-    expect(OSV_SCANNER_VERSION).toBe('v2.7.1')
+    expect(OSV_SCANNER_VERSION).toBe('v2.8.0')
     expect(hint).toContain(OSV_SCANNER_VERSION)
     expect(hint).toContain('osv-scanner_windows_amd64.exe')
     expect(hint).toContain('osv-scanner_linux_amd64')

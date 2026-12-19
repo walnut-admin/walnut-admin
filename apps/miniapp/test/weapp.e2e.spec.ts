@@ -216,6 +216,7 @@ describe.skipIf(!distReady)('构建产物：registry 生成的 app.json 与 cust
       'pages/password/index',
       'pages/scan/index',
       'pages/mfa/index',
+      'pages/legal/index',
     ])
     expect(appJson.tabBar.custom).toBe(true)
     expect(appJson.tabBar.list.map((item) => item.pagePath)).toEqual([
@@ -258,7 +259,6 @@ async function waitForHomeSettled(page: Page, timeout = 15_000) {
  * 扫码 / 签名相关的存储键（与 `src/api/auth-token.ts`、contract 的 token-key 同值）。
  * e2e 配置不经过 `@` 别名，这里不直接 import 页面侧模块。
  */
-const SIGN_KEY_STORAGE_KEY = 'WALNUT_MINI_SIGN_KEY'
 const REFRESH_TOKEN_STORAGE_KEY = WalnutAdminConstAppTokenKey.REFRESH
 
 /** 构造可被 `decodeAccessTokenPayload` 解出的 admin realm JWT stub（只解码不验签）。 */
@@ -282,32 +282,21 @@ function createAdminStubJwt(): string {
 
 const STUB_ACCESS_TOKEN = createAdminStubJwt()
 
-/** 清掉所有会话级存储（AT / RT / signKey），避免用例之间相互污染。 */
+/** 清掉所有会话级存储（AT / RT），避免用例之间相互污染。 */
 async function clearE2EStubSession() {
   await miniProgram!.callWxMethod('removeStorageSync', WalnutAdminConstAppTokenKey.ACCESS)
   await miniProgram!.callWxMethod('removeStorageSync', REFRESH_TOKEN_STORAGE_KEY)
-  await miniProgram!.callWxMethod('removeStorageSync', SIGN_KEY_STORAGE_KEY)
 }
 
 /**
- * 种 admin realm JWT stub + 未过期 signKey：真 OPAQUE 登录在 DevTools 不可完成。
- * 必须带 signKey，否则已登录请求先签 signKey，占位域名不可达触发
- * `endAuthSession()` 清 token 并回登录页（此前用例级联失败的根因）。
+ * 种 admin realm JWT stub（无 sessionKey / 签名材料）：真 OPAQUE 登录在 DevTools 不可完成；
+ * 未签名请求按 40112 失败态可读，不要求真实后端。
  */
 async function seedE2EStubToken() {
   await miniProgram!.callWxMethod(
     'setStorageSync',
     WalnutAdminConstAppTokenKey.ACCESS,
     JSON.stringify({ accessToken: STUB_ACCESS_TOKEN, sessionKey: '', userName: 'e2e' }),
-  )
-  await miniProgram!.callWxMethod(
-    'setStorageSync',
-    SIGN_KEY_STORAGE_KEY,
-    JSON.stringify({
-      signKey: 'e2e-sign-key',
-      signKeyId: 'e2e-sign-key-id',
-      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-    }),
   )
 }
 

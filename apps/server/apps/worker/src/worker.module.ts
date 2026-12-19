@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common'
 import { ScheduleModule } from '@nestjs/schedule'
+import { AppTechCacheWorkerHeartbeatService } from '@walnut-server/cache'
 
 import { AppCoreModule } from '../../api/src/app/core.module'
 import { isWorkerStandalone } from '../../api/src/app/schedule.composition'
@@ -20,5 +21,7 @@ import { AppBootstrapTaskModule } from '../../api/src/modules/techniques/task/bo
     AppBootstrapTaskModule,
     ...(isWorkerStandalone() ? [ScheduleModule.forRoot()] : []),
   ],
+  // 存活心跳（Redis 带 TTL）：worker 无 HTTP 探针，运维按心跳键 / TTL 判断是否真的在跑
+  providers: [AppTechCacheWorkerHeartbeatService],
 })
 export class WorkerModule {}

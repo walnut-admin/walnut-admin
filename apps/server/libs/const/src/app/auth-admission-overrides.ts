@@ -1,13 +1,12 @@
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
-import { ClientType, getClientProfile, isBrowserClientType, Realm } from '@walnut/contract'
+import { CARRIER_REALM_CEILING, isBrowserClientType, Realm } from '@walnut/contract'
 
 /**
- * 静态准入 override 登记表（K3）：**按端点 + 按声明端收窄的显式例外**，
- * 每条带 owner / reason / expiresAt（过期即判红）。只对非浏览器声明端生效；
- * `allowWithoutVerifiedDevice` 只给 `@DeviceFree` 端点（不把 DeviceFree 当已验证）；
- * `realmAny` 只是不套 app-realm floor，声明端仍须列在 `clientTypes` 里。
- * K7c 起原生载体只剩 miniapp / mobile-app：admin native 的登录入口用
- * `adminNativeOnly + requiresSignAndMfa` 表达等价门禁，不按 clientType 写死单个端。
+ * 静态准入 override 登记表（K3）：按端点 + 按声明端收窄的显式例外，每条带
+ * owner / reason / expiresAt（过期即判红）。只对非浏览器声明端生效；DeviceFree 不作为设备已验证。
+ * 当前四端（admin-web / admin-desktop / miniapp / mobile-app）都具备标准 CAP 求解能力
+ * （miniapp 经 WXWebAssembly 适配 `cap-wx`，含 OPAQUE 客户端），因此 miniapp 的 CAP
+ * 等价门禁与带期限例外已全部移除；signout 改由端点 `@CapFree` 声明，登记表保持为空。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md §1.5.3
  */
 export interface IWalnutAdminAuthAdmissionOverride {
@@ -34,6 +33,12 @@ export interface IWalnutAdminAuthAdmissionOverride {
    * 用来防止「按 app 档位的 require_* 直接免 CAP」。
    */
   requiresSignAndMfa?: boolean
+  /**
+   * 是否仍要求策略行 `require_cap=false` 才能跳过（默认 true）。仅用于
+   * signout 这种 `@DeviceFree`、只撤 RT、不签发凭据且必须始终可用的端点；
+   * 标准 CAP 覆盖后 mobile-app 的默认 `require_cap=true` 不能把登出变成死路。
+   */
+  requiresPolicyRequireCapOff?: boolean
   /** 例外所有者（评审 / 过期清理的唯一责任人） */
   owner: string
   /** 为什么必须有这条例外 */
@@ -43,89 +48,13 @@ export interface IWalnutAdminAuthAdmissionOverride {
 }
 
 /**
- * 静态准入 override 表（signout + K7b admin native 登录入口）。
- * signout：原生载体无 cookie / CAP，且端点 `@DeviceFree`；K7b：miniapp / mobile-app
- * 的 OTP send / verify、MFA verify 与 refresh 逐条列端（adminNativeOnly + requiresSignAndMfa）。
- * `realmAny` 只表示不套 app-realm floor —— 跳过仍要求设备已验证（signout 的
- * `allowWithoutVerifiedDevice` 例外）+ 策略读取成功 + `status=true` + `require_cap=false`，
- * 声明本身不降档。
- * owner / reason / expiresAt 是评审与到期清理的唯一依据；过期即门禁失败，不得静默续期。
- * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.2
+ * 静态准入 override 表（当前为空）。
+ * 四端都已具备标准 CAP 求解能力（miniapp 经 WXWebAssembly 适配 `cap-wx`），
+ * 不再有任何按端点/声明端收窄的 CAP 例外；signout 的 `@CapFree` 由端点装饰器表达。
+ * 保留空登记表与判定函数的面，供未来确有需要时按 owner / reason / expiresAt 登记。
  */
-export const WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDES: readonly IWalnutAdminAuthAdmissionOverride[] = [
-  {
-    method: 'POST',
-    path: '/auth/signout',
-    clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
-    realmAny: true,
-    nativeCapExempt: true,
-    allowWithoutVerifiedDevice: true,
-    owner: 'auth-kernel/M0b',
-    reason:
-      '原生载体无 cookie / CAP 通道；signout 是 @DeviceFree 且只撤销 RT、不签发凭据，必须始终可用',
-    expiresAt: '2027-12-31',
-  },
-
-  // ── K7b · admin realm × miniapp / mobile-app 的登录 CAP 等价门禁 ──────────
-  // K7c 扩 allowedRealms 后这些条目生效。条件：设备已验证 + admin 策略 ok + sign/MFA
-  // 义务，不允许按 app 档位直接免 CAP。
-  {
-    method: 'POST',
-    path: '/auth/otp/send',
-    clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
-    realmAny: true,
-    nativeCapExempt: true,
-    allowWithoutVerifiedDevice: false,
-    adminNativeOnly: true,
-    requiresSignAndMfa: true,
-    owner: 'auth-realm/K7b',
-    reason:
-      'K7c 管理员在 miniapp / mobile-app 走 OTP：原生端无 cap.js，等价门禁 = 设备已验证 + admin 策略 require_cap=false + admin floor 的 sign/MFA',
-    expiresAt: '2027-12-31',
-  },
-  {
-    method: 'POST',
-    path: '/auth/otp/verify',
-    clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
-    realmAny: true,
-    nativeCapExempt: true,
-    allowWithoutVerifiedDevice: false,
-    adminNativeOnly: true,
-    requiresSignAndMfa: true,
-    owner: 'auth-realm/K7b',
-    reason:
-      'OTP verify 与 send 同条件；签发前仍由 MFA 前置（K7c）拦截未完成 MFA 的管理员，CAP 例外不降低该义务',
-    expiresAt: '2027-12-31',
-  },
-  {
-    method: 'POST',
-    path: '/auth/mfa/verify',
-    clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
-    realmAny: true,
-    nativeCapExempt: true,
-    allowWithoutVerifiedDevice: false,
-    adminNativeOnly: true,
-    requiresSignAndMfa: true,
-    owner: 'auth-realm/K7b',
-    reason:
-      'MFA 入口本身不签发会话；管理员在 miniapp / mobile-app 完成 TOTP/备用码时无 cap.js 通道，等价门禁同上',
-    expiresAt: '2027-12-31',
-  },
-  {
-    method: 'POST',
-    path: '/auth/refresh',
-    clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
-    realmAny: true,
-    nativeCapExempt: true,
-    allowWithoutVerifiedDevice: false,
-    adminNativeOnly: true,
-    requiresSignAndMfa: true,
-    owner: 'auth-realm/K7b',
-    reason:
-      'admin realm 在 miniapp / mobile-app 的刷新走 body RT，无 cookie / CAP；RT 归属与轮换由刷新服务独立校验，CAP 只在设备已验证 + admin 策略 ok 时跳过',
-    expiresAt: '2027-12-31',
-  },
-]
+export const WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDES: readonly IWalnutAdminAuthAdmissionOverride[] =
+  Object.freeze([])
 
 /** 必填字段（启动期与单测的机械判据；空串视同缺失） */
 export const WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDE_REQUIRED_FIELDS = [
@@ -257,8 +186,7 @@ export function shouldSkipWalnutAdminAuthCapForOverride(input: {
 
   // admin native 例外：只有载体画像允许 admin 才可达（K7b 仍单域 → 不可达）
   if (entry.adminNativeOnly) {
-    const allowedRealms =
-      input.carrierAllowedRealms ?? getClientProfile(declaredClientType).allowedRealms
+    const allowedRealms = input.carrierAllowedRealms ?? CARRIER_REALM_CEILING[declaredClientType]
     if (!allowedRealms.includes(Realm.ADMIN)) {
       return false
     }
@@ -290,5 +218,9 @@ export function shouldSkipWalnutAdminAuthCapForOverride(input: {
     }
   }
 
-  return input.policyRequiresCap === false
+  if (entry.requiresPolicyRequireCapOff !== false && input.policyRequiresCap !== false) {
+    return false
+  }
+
+  return true
 }

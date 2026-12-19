@@ -59,10 +59,12 @@ class WalnutSecureStoragePlugin : Plugin() {
             call.reject("missing key", SecureStoreException.CODE_INVALID_ARGS)
             return
         }
+        // 可选：storage-sdk 记录 v2 的规范 AAD；缺省时 SecureStore 用 key 名（旧记录兼容）。
+        val aad = call.getString("aad")
 
         executor.execute {
             try {
-                call.resolve(JSObject().put("value", store.get(key) ?: JSONObject.NULL))
+                call.resolve(JSObject().put("value", store.get(key, aad) ?: JSONObject.NULL))
             } catch (error: SecureStoreException) {
                 call.reject(error.message, error.code, error)
             } catch (error: Exception) {
@@ -83,10 +85,11 @@ class WalnutSecureStoragePlugin : Plugin() {
             call.reject("missing key or value", SecureStoreException.CODE_INVALID_ARGS)
             return
         }
+        val aad = call.getString("aad")
 
         executor.execute {
             try {
-                store.set(key, value)
+                store.set(key, value, aad)
                 call.resolve(JSObject())
             } catch (error: SecureStoreException) {
                 call.reject(error.message, error.code, error)
@@ -117,6 +120,26 @@ class WalnutSecureStoragePlugin : Plugin() {
             } catch (error: Exception) {
                 call.reject(
                     "secure value could not be removed",
+                    SecureStoreException.CODE_STORAGE_FAILED,
+                    error,
+                )
+            }
+        }
+    }
+
+    /**
+     * 显式清空安全存储（全部 prefs + Keystore alias）。`get` 解密失败不再自动触发；
+     * 只提供此方法给调用方在明确重置 / 用户主动登出清库时使用。
+     */
+    @PluginMethod
+    fun clear(call: PluginCall) {
+        executor.execute {
+            try {
+                store.clear()
+                call.resolve(JSObject())
+            } catch (error: Exception) {
+                call.reject(
+                    "secure store could not be cleared",
                     SecureStoreException.CODE_STORAGE_FAILED,
                     error,
                 )

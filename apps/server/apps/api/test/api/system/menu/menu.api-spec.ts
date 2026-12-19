@@ -1,7 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
-import { AppTechCacheService } from '@walnut-server/cache'
+import { AppTechCacheAuthzService, AppTechCacheService } from '@walnut-server/cache'
 import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppCacheType,
@@ -311,12 +311,12 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
     expect(findNode(tree.treeWithoutTypeElement, `${namePrefix}-RB`)?.id).toBe(rootB.id)
   })
 
-  it('update 真 PATCH（未给顶层列不写 NULL）；meta 给了整体替换、不给原样不动；F3：仅权限相关列变化才清权限缓存', async () => {
+  it('update 真 PATCH（未给顶层列不写 NULL）；meta 给了整体替换、不给原样不动；REV-ARCH-20：仅权限相关列变化清派生权限缓存', async () => {
     const created = await createMenu('U1', { meta: { order: 5, show: false, cache: true } })
 
-    // F3：菜单写路径不再无条件全清 —— create 不清，update 仅在
-    // permission / status 真变化时清。 收口：设备维度权限缓存已删除，
-    // 全清范围是角色 / realm / 用户授权快照三个派生前缀；用 realm 维度哨兵验证三态。
+    // REV-SEC-04 / REV-ARCH-20：权限派生缓存只依赖 permission/status/show/realm；
+    // create 也失效（visitor 只读权限来自全量可见菜单，不依赖 role_menu）。用 realm
+    // 维度哨兵验证三态。
     const cacheService = app.get(AppTechCacheService)
     const sentinelKey = `${WalnutAdminConstAppCacheKeys.AUTH_REALM_PERMISSIONS}:sentinel-${seed8}`
     await cacheService.set(sentinelKey, ['system:menu:list'], {
@@ -325,9 +325,18 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
     })
     expect(await api.hasWalnutCacheKey(sentinelKey)).toBe(true)
 
-    // create 不失效（新菜单未挂角色，既有权限串不变）
-    const createdForSentinel = await createMenu('U2')
-    expect(await api.hasWalnutCacheKey(sentinelKey)).toBe(true)
+    // create 可见只读菜单也会影响 visitor 可见菜单派生权限缓存 → 清 + bump 世代
+    const cacheAuthz = app.get(AppTechCacheAuthzService)
+    const generationBefore = (await cacheAuthz.getGeneration()) ?? 0
+    const createdForSentinel = await createMenu('U2', {
+      meta: { show: true, status: true, permission: `${namePrefix}:list` },
+    })
+    expect(await api.hasWalnutCacheKey(sentinelKey)).toBe(false)
+    expect(await cacheAuthz.getGeneration()).toBe(generationBefore + 1)
+    await cacheService.set(sentinelKey, ['system:menu:list'], {
+      t: WalnutAdminConstAppCacheType.AUTH,
+      ttl: 600,
+    })
     await api.root('DELETE', api.apiPath(`/system/menu/${createdForSentinel.id}`))
     expect(await api.hasWalnutCacheKey(sentinelKey)).toBe(false)
 
@@ -339,7 +348,7 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
 
     // 只给 title + meta.order：未给的顶层列（name/path/icon/pid/type）保持原值（真 PATCH，
     // 旧实现会把它们写成 NULL）；meta 给了则 show/cache 被整体替换回默认值（Mongo 子文档
-    // 语义）；permission/status 未变 → 权限缓存保留
+    // 语义）；show false→true 是可见性列变化 → 清派生权限缓存
     const updateRes = await api.root('PUT', api.apiPath(`/system/menu/${created.id}`), {
       title: `menu.title.${seed8}.U1-b`,
       meta: { order: 6 },
@@ -355,9 +364,13 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
     expect(row.meta?.order).toBe(6)
     expect(row.meta?.show).toBe(true)
     expect(row.meta?.cache).toBe(false)
-    expect(await api.hasWalnutCacheKey(sentinelKey)).toBe(true)
+    expect(await api.hasWalnutCacheKey(sentinelKey)).toBe(false)
 
-    // 不给 meta：只有顶层字段变，meta 列保持上一轮的值 → 仍不失效
+    // 不给 meta：只有顶层非权限字段变（title/icon），meta 列保持上一轮的值 → 不清权限缓存
+    await cacheService.set(sentinelKey, ['system:menu:list'], {
+      t: WalnutAdminConstAppCacheType.AUTH,
+      ttl: 600,
+    })
     const update2 = await api.root('PUT', api.apiPath(`/system/menu/${created.id}`), {
       title: `menu.title.${seed8}.U1-c`,
       icon: 'mdi:updated',
@@ -372,6 +385,10 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
     expect(await api.hasWalnutCacheKey(sentinelKey)).toBe(true)
 
     // 只给 meta.permission：顶层 name/title 一个都不被清空（旧实现此处 name/title → null）
+    await cacheService.set(sentinelKey, ['system:menu:list'], {
+      t: WalnutAdminConstAppCacheType.AUTH,
+      ttl: 600,
+    })
     const update3 = await api.root('PUT', api.apiPath(`/system/menu/${created.id}`), {
       meta: { order: 6, permission: `system:menu:probe-${seed8}` },
     })

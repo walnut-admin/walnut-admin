@@ -2,9 +2,9 @@
  * CAP（cap.js）时间语义的**唯一真源**。
  * 为什么必须收在一处：`app.global.capjs.config` 的 `ttl` 被三个消费方按**三种单位**读过 —— cap.js `createChallenge({ expiresMs })` 要毫秒、Express `cookie.options.maxAge` 要毫秒、Redis 缓存 `set({ ttl })` 要**秒**。历史上三处各写各的换算（`ttl` / `ttl * 1000` / `Math.ceil(ttl / 1000)`），**不存在任何一个取值能让三处同时正确**。
  * 现在的口径：
- * **配置单位 = 秒**：后台设置表单、`db/seed/app_setting.json` 的 `"ttl": 3600` 都是秒，人写的那一侧就是权威单位；代码里出现 `3600000` 一律是错的。
+ * **配置单位 = 秒**：Policy Center `app.global.capjs.config` descriptor 的 `"ttl": 3600` 是秒，人写的那一侧就是权威单位；代码里出现 `3600000` 一律是错的。
  * 三个消费方**只允许**经下面三个 `resolve*` 取换算结果，不许再自己 `* 1000` / `/ 1000`。
- * 换算的单测钉子：`cap.spec.ts`（同源一致性 + 种子 3600 的手算值）。
+ * 换算的单测钉子：`cap.spec.ts`（同源一致性 + 默认 3600 的手算值）。
  */
 
 /**
@@ -19,8 +19,7 @@ export const WalnutAdminConstCapTokenLifetimeSeconds = 20 * 60
 
 /**
  * `ttl` 的缺省值 = **3600 秒（1 小时）**。
- * 与 `apps/server/db/seed/app_setting.json` 的 `"ttl":3600` 逐字对齐 —— 代码默认值
- * 与种子值必须是同一个数，否则「空表部署」和「种子部署」又是两套行为（review CAP-1）。
+ * 与 Policy Center `app.global.capjs.config` descriptor 默认值逐字对齐（单一默认值来源）。
  */
 export const WalnutAdminConstCapTtlDefaultSeconds = 60 * 60
 

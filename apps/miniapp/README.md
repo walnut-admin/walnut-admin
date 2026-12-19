@@ -8,10 +8,12 @@
    `@walnut/utils`）能被 `resolve.conditions` 的 `source` 条件直接吃源码——共享包源码
    不引入 Node API，vendor 仅有 guarded 探测；
 3. axios + `@wevu/web-apis` 能在小程序构建期解析，首页能打真实后端接口；
-4. 运行期语言包 / 亮暗主题 / 三层登录守卫可用（OPAQUE 登录本身受运行时与服务端门槛限制，
-   见 D24，不要当成已通）；
-5. 方案 C 动态菜单：page registry 定 tab 成员，菜单投影只做顺序 / 文案 / 图标 / 徽标 /
-   可见性与二级入口（R1 用 DB 导出的 fixture）；
+4. 运行期语言包 / 亮暗主题 / 三层登录守卫可用；OPAQUE 登录 / 口令设置经 WXWebAssembly 适配
+   （`cap_wasm_bg.wasm` 标准 cap-wx + `opaque_bg.wasm`），Node 协议闭环与 DevTools 真实链路
+   已验证；真机 iOS / Android 仍需按验收清单手工补验；
+5. 方案 C 动态菜单：page registry 定 tab 成员，菜单投影从真实 `GET /auth/permissions`
+   拉取（未登录 / 失败 / 畸形响应回落 registry 默认），只做顺序 / 文案 / 图标 / 徽标 /
+   可见性与二级入口，并在登录 / 刷新 / 角色变化后自动重拉；
 6. 主包 ≤ 2MB（`scripts/check-main-package-size.ts` 在 `build` 后置跑）；
 7. 管理员 MFA（TOTP / 备用码）与扫码确认：客户端 UI 与服务端允许集都已落地（K7c）；
    管理员账号 OTP 后走 MFA → admin realm，可确认 admin-web 二维码；真机 / DevTools 证据待补。
@@ -25,10 +27,12 @@
 - **L0（2026-12-10 已全绿，无需 DevTools）**：`wv prepare`、`wv build`、`wv analyze --budget-check`、
   两段 `vue-tsc` 类型检查、ESLint、纯逻辑 vitest、`test:runtime` headless 渲染、
   主包体积门禁、`pnpm prepush`。
-- **L1（2026-12-10 已验证）**：首页真实语言包请求（成功 / 失败态）、三个 tab 的真实切换、
-  Wot UI 组件在 DevTools 里的渲染、`test:weapp` automator 9/9。登录页 UI 与三层守卫已验，
-  **OPAQUE 登录本身仍不可用**（小程序无标准 WebAssembly / 安全随机数，服务端还有 CAP / Sign /
-  RT cookie 门槛，见 D23 / D24）；不要把「登录页可打开」当成「登录链路已通」。
+- **L1（DevTools）**：首页真实语言包请求（成功 / 失败态）、三个 tab 的真实切换、
+  Wot UI 组件在 DevTools 里的渲染、`test:weapp` automator 冒烟通过。
+- **WXWebAssembly 真链路（2026-12-16 DevTools 闭环）**：`MINIAPP_REAL_AUTH_E2E=1` 下 automator 实测
+  统一能力探测 → OTP 登录（WXWebAssembly CAP 求解 + `X-Cap-Token` 重试）→ 个人中心账号密码入口 →
+  OTP reauth 设置口令 → OPAQUE 密码登录 → 会话持久化 → 40120 refresh 轮换 → 旧口令改密 →
+  旧口令被拒 / 新口令登录通过，console 无 error。真机 iOS / Android 仍需发布前手工验收。
 
 ## MFA / 扫码确认（已落地；K7c 服务端已放开）
 
@@ -73,18 +77,19 @@ apps/miniapp/
    ├─ app.vue                   # defineAppJson(pages / tabBar / window) + 全局样式入口
    ├─ app.css                   # @import 'tailwindcss' + 全局基线
    ├─ app-page-registry.ts      # 构建期页面 / tab 成员真源（app.vue 相对导入）
-   ├─ pages/{home,components,profile,about,login,password,scan,mfa}/index.vue
+   ├─ pages/{home,components,profile,about,login,scan,mfa,legal}/index.vue
    ├─ custom-tab-bar/           # tabBar.custom 的约定入口（index.vue + index.wxss）
-   ├─ navigation/               # menu-projection 纯函数 + 运行期投影 / tabBar 同步
+   ├─ navigation/               # 权限 matcher / 投影纯函数 / 页面访问守卫 / 运行期投影与 tabBar 同步
    ├─ i18n/                     # 运行期语言包、chrome 本地化、主题
    ├─ qr/payload.ts             # walnut-admin://auth/qr#t= 纯函数解析
    ├─ transitions/              # 页面进场过渡配置
    ├─ composables/              # keep-alive 数据 / ref 缓存
    ├─ components/PageShell/     # index.ts（导出）+ index.vue（实现）+ index.wxss
    ├─ http/
-   │  ├─ http-client.ts         # 纯逻辑：信封解包（unwrapEnvelope）/ MiniAppHttpError / HttpClient
-   │  └─ axios-client.ts        # 传输层：@walnut/http 的 Axios 实例 + 信封 responseInterceptors
-   ├─ api/{auth,auth-token,locale,otp,wechat,mfa,qr}.ts
+   │  ├─ http-client.ts         # 纯逻辑：unwrapEnvelope / MiniAppHttpError（继承 BusinessRequestError）/ HttpClient
+   │  ├─ axios-client.ts        # 传输层：@walnut/http Axios 实例；默认 business layer，保留旧拦截器 + 回滚开关
+   │  └─ business/              # @walnut/request 端侧适配：env / signer / session / cap / effects / overrides / layer
+   ├─ api/{auth,auth-token,locale,otp,wechat,mfa,qr,permissions}.ts
    └─ static/tabbar/            # 生成的原生 tabBar 图标（普通 / 选中）
 ```
 
@@ -154,12 +159,54 @@ automator 也按同样方式打开应用根目录。
   失败。按环境轮换 secret 时要在对应 `.env.*` 覆盖该值。
 - `src/**` 不硬编码 base：axios 实例只在 `src/http/axios-client.ts` 读一次
   `import.meta.env.VITE_MINIAPP_API_BASE_URL`，页面展示的也是这个构建期值。
+- 登录页协议链接：`VITE_MINIAPP_USER_AGREEMENT_URL` / `VITE_MINIAPP_PRIVACY_POLICY_URL` 是
+  可选构建期 env，只接受 https 绝对地址（无凭据段）；留空时登录页只展示《用户协议》
+  《隐私政策》文字、不渲染可点链接。配置后点击进入 `pages/legal` web-view 页（只认
+  `kind` 枚举，不从 query 读任意 URL）。**外部协议正文与微信业务域名白名单是部署前置**：
+  域名必须在微信公众平台「开发管理 → 业务域名」登记，否则 web-view 无法打开；未登记前保持
+  留空即可继续使用文字兜底。
 
 `project.config.json` 的 `setting.urlCheck: false` **仅限开发期**直连本机后端：
 
 - 开发期：保持 `false`，DevTools 不校验域名；
 - 真机 / 体验版 / 线上：改回 `true`，并在微信后台登记 https 合法域名。换域名 + 改 `urlCheck`
   是同一组发布前置，缺一不可。
+
+## 业务请求层（`@walnut/request`）
+
+`axios-client.ts` 默认把请求/响应拦截交给 `@walnut/request` 的 `createBusinessRuntime`（端侧适配在
+`src/http/business/*`）；`@walnut/http` 的 Axios 实例/传输、CAP raw 通道、wx 存储、**设备 RSA / 浏览器式签名**（Round6；`X-Sign` 裸 64 hex + timestamp + nonce）、路由与通知仍留在端侧，**不改服务端 / 签名 / 密钥协议**。
+
+> **2026-12-19 Round4 状态**：`@walnut/auth-sdk` 已接入（`business/auth-client.ts` 组合根；`session.ts` 为 `SessionPort` 薄适配；
+> `applyAuthTokenPayload` 改 async → `commitAuthResponse`；`retryRotateRace:false`；`MINIAPP_CODE_OVERRIDES` 的 40102-rotate 单端终态保留）。
+> `storage-sdk` 已接（`1d90e755`：记录 v2 + keyring + AAD、v1 双读迁移、旧明文 vault 不可用 fail-closed、纯 JS AES-GCM-AAD；同步 API 保留）；Round4 未重跑 DevTools / 真实后端 e2e；真实相册 QR 只在 Android APP 验证。
+> 见 [小程序路线图](../docs/src/zh-CN/content/roadmap/miniapp.md) 与 [ADR 0053](../docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
+>
+> **2026-12-19 Round6 状态**：**native 设备 RSA / 浏览器式签名已落地** —— 纯 JS RSA（`@walnut/crypto-sdk/rsa-purejs` / `node-rsa@2.1.0`；`src/utils/device-rsa.ts`，PKCS#8 用 storage-sdk v2 AES-256-GCM+AAD 包裹于 `WALNUT_MINI_DEVICE_RSA_KEY`，30 天 TTL、损坏 / 过期重建、登出不清、`onHide` 丢内存引用；**同沙箱 best-effort，非 OS Keystore**）；登录后 `challenge {force:true}` → `initial` → `/aes-key`（v1 响应信封：RSA 解 60B key|iv|tag + 纯 JS AES-GCM）→ 内存 `aesKey`；每请求 `X-Sign` 裸 64 hex + `X-Timestamp` + `X-Nonce`，双因子 `HKDF-SHA256(SHA256(sessionKey), aesKey, hkdfInfo)`（与 admin 同口径）；UA 固定 `walnut-miniapp`、`x-device-id` 与 AT 绑定、跳过 signTicket。**旧 `signKey` 存储 / 签发 / `/sign/miniapp/key` 调用 / 40112 自愈 / 回滚拦截器已移除**；`sessionKey` 随 `ACCESS` 记录加密落盘（冷启动恢复），`exportKey` 独立内存态（`getExportKey`；refresh 保留、清态清空）。**storage**：`.bak` 自动恢复 + `.anchor` + 30 天 rotate → reencryptAll → retire、`onHide` 零化、`sealRecordSync`；**error P2**：40118 锁定页、40119 `StepUpPort` 指引页（不采集验证码）、40100 `business`、notify 3s 去重；**auth P2**：MFA 要求轮换 RT、`restore()` 移除、`SessionEndReason`、refresh 15s timeout。构建需 `--minify`（主包 **1357.7 / 2048 KB**；未 minify 超限约 91 KB）；单测 **66 files / 665**；`test:runtime` 4/7 files / 15/25（MCPCore 缺 `wx.getRandomValues` + 旧 mock；非门禁）。**未做**：真实微信 DevTools / 真机 / 真实后端全链 E2E；字段加密 v1 通用 transform 未接（仅 `/aes-key` 信封）；`40122` / `40109` / `40121` 真实 DevTools 注入；miniapp 录屏。详见 [Round6 实现摘要](../docs/src/zh-CN/content/monorepo/round6-native-rsa-exportkey.md)。
+>
+> **2026-12-20 Round7 状态**：**Sign v2 / 一次性 ticket / 响应签名 / R2-B 已接** —— 所有签名请求发 `X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`（canonical 10 字段含 UA / `ticketId`；wire body SHA-256；登录前 `anon:req` 匿名单因子）；高敏操作 40119 → step-up 页（采集验证码 / 备用码）→ `POST /security/sensitive/verify` 换 45s 一次性 ticket → 带 `X-Sign-Ticket` 重放一次（消费即焚；旧 15 分钟 `sensitive_op:*` 下线）；响应验签默认 enforce（`X-Response-Sign`，失败 `BusinessRequestError(code=40099, kind='response-signature')`，不清态 / 不重试）；R2-B 握手识别 `previousChallenge`，旧钥丢失尝试自动 `POST /security/sign/reset` **最多一次** → 首次登记（仅 fresh-login 生效；miniapp 无内联入口；**未 E2E 验证**；`SIGN_RESET` 免签、reset 端点策略不进通用 step-up（F2）；旧 `sensitive_op` 不读）；`/security/sign/*` 与 `/security/rsa/*` 的 `@WalnutAdminGuardMFAFree()` 已合入。
+> 旧 signKey 通道**彻底删除** —— 服务端 `MiniAppSignService` / `NativeSignService` / `/security/sign/miniapp/key` 路由与 `SIGN_MINIAPP*` 契约常量已删除（请求该路径为 **40400 NOT_FOUND**）；miniapp 的旧 `signKey` 类型字段、旧存储清理槽 `WALNUT_MINI_SIGN_KEY`、`wechat-sign.ts` 兼容模块与 `MiniAppSignChannelUnavailableError` 均已删除；旧拦截器回滚开关不适用于 miniapp（唯一管线是 `@walnut/request`）。真实 DevTools：最终 `b6c56772` **run-4 8/8、v2 10/10**；**ticket run-7 PASS**（改密 40119→verify TOTP→ticket→重放成功；40119=4、v2 16 signed、审计 challenge_issued→ticket_issued→ticket_consumed）；`8e887ca5` / `73941b00` 亦 8/8；录屏见 [Round7 流程媒体](../docs/src/zh-CN/content/monorepo/round7-flow-media.md)。详见 [Round7 实现摘要](../docs/src/zh-CN/content/monorepo/round7-signing-hardening.md)。
+
+- **组合根**：`business/layer.ts` → `createMiniAppBusinessLayer(getAxiosInstance)` 创建 runtime + 三拦截器；
+  请求侧 `runtime.prepare`（env headers → auth → 设备 RSA 握手 / `aesKey` 材料 → 浏览器式 signer → sent 会话 state），响应侧
+  `runtime.interpret`（码策略 / 预算 / 单飞 endSession / 陈旧守卫 / 错误归一）→ 重放或抛错；传输错误走
+  `runtime.handleTransportError`（cancel 原样透传）。
+- **端侧 ports**：`request.ts` 的 env（client-type / 语言 / deviceId / Cap token / RT 白名单头）与 signer
+  （共享 `@walnut/sign-sdk` 的 `buildMiniAppSignHeaders`，最小三头）；`session.ts` 的 refresh 单飞 + AT 未变
+  才覆盖 + 握手单飞 / 40112 失效 `aesKey` 重握手；`effects.ts` 的 CAP 求解（沿用 `ensureFreshCapToken` 并发语义）与
+  `onSessionExpired` reLaunch；`overrides.ts` 的码/端点覆盖；`routes.ts` 的 CAP bypass / sign-free / RT 白名单。
+- **错误**：`MiniAppHttpError` 继承 `BusinessRequestError`（保留 `code / message / name`，并带
+  `kind / meta / sessionEnded`），页面既有 `instanceof MiniAppHttpError` + code 映射不变；
+  40122 作为 canonical 能力拒绝由请求层原样透传。
+- **行为对齐**：40101/40120 刷新重放一次；Round6 起 40112 失效 `aesKey` + 重握手重放、40113 重握手重放（旧 signKey 语义已退役），耗尽清态；
+  40111/40116/40117 CAP 求解重放（RAW CAP 端点绕过信封/码策略）；40109 / 40121 单飞撤 RT → 清态 → 回登录；
+  40122 保留会话；40102（含 `revokeReason=rotate`）按 miniapp 旧行为清态；40100/40123/40124 终态清态；
+  迟到响应受 `sentAccessToken` / version 陈旧守卫保护（不刷新 / 不重放 / 不清态 / 不提示）；未知新码不会登出。
+- **旧 flag 兼容**：`__authRetried / __signRetried / __capRetried` 读入预算、重放时回写；`__rawResponse /
+  __capRequest` 走 raw；旧 `_duplicateAuthRetried` / `_carryToken` 口径沿用 shared adapter。
+- **无回滚开关**：唯一管线是 `@walnut/request` 业务层；旧 request/response 拦截器与 `USE_LEGACY_INTERCEPTORS` 已删除（Round7）。
+- **未接点**：不改 `@walnut/http` 机制层字段 / cache / throttle（miniapp 未使用）；无 `./fetch` 适配器
+  （mobile 另批）；不接管登录协议 / CAP 求解器 / WASM / 加密存储 / 页面文案 i18n。
 
 ## tabBar：page registry + custom-tab-bar（方案 C）
 
@@ -196,15 +243,21 @@ pnpm --filter @walnut/miniapp test:runtime  # headless 渲染（需一次完整�
 pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 automator
 ```
 
-- **`test`**：纯逻辑单测 —— 信封解包 / axios 实例接缝与 401 快照、token store 与 storage
-  边界、三层守卫、菜单投影、keep-alive、过渡名、fixture 形状；不启动真实请求、不加载微信全局。
+- **`test`**：纯逻辑单测 —— 信封解包 / axios 实例接缝与 401 快照、`@walnut/request` 业务层适配
+  （`src/http/business/__tests__/*`：码/端点策略、错误归一、40102-rotate、并发 refresh / 40109 单飞、
+  传输错误、旧拦截器回滚路径）、token store 与 storage 边界、三层守卫、菜单投影、keep-alive、过渡名、
+  fixture 形状；不启动真实请求、不加载微信全局。
 - **`test:runtime`**：用 `weapp-vite/test` 的 `buildTestArtifact()` + `createTestProject()`
   编译并挂载 home / login / components / profile / navigation 五个 spec；网络由 `host.request`
   mock（返回 JSON 文本，见 `MIGRATION-DECISIONS.md` D21），**不需要 DevTools，也不依赖真实后端**。
   与 `test` 分开是因为它要跑一次完整编译。
 - **`test:weapp`**：先 `build:weapp`（production 模式，`.env.production` 是占位域名，首页
   允许走错误态），再用 `@weapp-vite/miniprogram-automator` 启动开发者工具；登录链路用
-  stub token 绕过 OPAQUE（D25 / D28）。
+  stub token 绕过占位域名。
+- **真链路认证 e2e（显式开启）**：`MINIAPP_REAL_AUTH_E2E=1 pnpm --filter @walnut/miniapp exec vitest run --config vitest.e2e.config.ts test/auth-wasm.e2e.spec.ts`。
+  需本地后端 `:3300`（`APP_PORT=3300 pnpm --filter @walnut/server dev`）与用本地基址构建的 dist
+  （`VITE_MINIAPP_API_BASE_URL=http://127.0.0.1:3300/w/v1 pnpm --filter @walnut/miniapp build:weapp`）；
+  覆盖能力探测、OTP 登录、CAP/OPAQUE 写入 / 改密 / 登录、持久化与 40120 刷新；默认不设该变量时整组 skip。
   前置与降级：
   - `dist/app.json` 存在；
   - 本机装了微信开发者工具，且「设置 → 安全设置」打开了 CLI / HTTP 调用；
@@ -262,9 +315,10 @@ pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 aut
 - 分支：`feat/weapp-vite-migration`；Batch 0–6 已全部提交。
 - 大纲与批次判据：[`MIGRATION-PLAN.md`](./MIGRATION-PLAN.md)；逐条决策与实测约束：
   [`MIGRATION-DECISIONS.md`](./MIGRATION-DECISIONS.md)。
-- 当前口径：**L0 / L1 均已验证**（见文首）；R1 动态菜单 fixture 投影已落地（M3），
-  管理员 MFA / 扫码确认已落地（客户端 UI + 服务端 K7c 允许集）；M4 登录真实可用
-  仍待 D24 路线拍板。其余里程碑见
+- 当前口径：**L0 / L1 均已验证**（见文首）；动态菜单已接真实 `GET /auth/permissions`
+  （未登录 / 失败回落 registry 默认；fixture 仅留作投影形状测试），隐藏 tab / 菜单隐藏页
+  由页面级访问守卫拦截；管理员 MFA / 扫码确认已落地（客户端 UI + 服务端 K7c 允许集）；
+  40122 按能力拒绝保留会话 / 签名材料（对齐 mobile-app）；Round6：40100 三端 `business`、40118 锁定页、40119 step-up 指引页、notify 3s 去重。其余里程碑见
   [`miniapp-roadmap.md`](../docs/src/zh-CN/content/plans/miniapp-roadmap.md)。
 - 不要重新引入 Taro 依赖或旧 Webpack5 构建链；共享包接入只走 `resolve.conditions` 的
   `source` 条件，不要再加 `compile.include` / webpack alias 两层 hack。

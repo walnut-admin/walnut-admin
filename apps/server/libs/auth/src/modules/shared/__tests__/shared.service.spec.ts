@@ -47,44 +47,84 @@ function makeService(
     boundDeviceId?: string
     policyStatus?: boolean
     policyRequireCap?: boolean
+    policyRequireMfa?: boolean
+    policyRequireMfaSetup?: boolean
     policyClientType?: string
+    policyReadFailed?: boolean
+    failGenerateJwt?: boolean
+    failGetVersion?: boolean
+    failBindDevice?: boolean
+    failUnlockOnLogin?: boolean
+    failRevoke?: boolean
   } = {},
 ) {
   const createAuthSession = vi.fn(async (..._args: unknown[]) => ({
     sessionId: SESSION_ID,
     authSessionKey: Buffer.from('session-key'),
   }))
-  const revokeSession = vi.fn(async () => undefined)
-  const generateJwtAccessToken = vi.fn(async () => 'access-token')
+  const revokeSession = vi.fn(async () => {
+    if (options.failRevoke === true) {
+      throw new Error('revoke failed')
+    }
+  })
+  const generateJwtAccessToken = vi.fn(async () => {
+    if (options.failGenerateJwt === true) {
+      throw new Error('jwt sign failed')
+    }
+    return 'access-token'
+  })
   const generateRefreshToken = vi.fn(async () => {
     if (options.duplicateSignIn === true) {
       throw new WalnutAdminExceptionDuplicateSignIn()
     }
     return options.jti ?? 'jti-1'
   })
-  const bindDeviceForUser = vi.fn(async () => ({ deviceId: options.boundDeviceId ?? DEVICE_ID }))
-  const unlockOnLoginSuccess = vi.fn(async () => undefined)
-  const getVersion = vi.fn(async () => options.version ?? 7)
+  const bindDeviceForUser = vi.fn(async () => {
+    if (options.failBindDevice === true) {
+      throw new Error('bind device failed')
+    }
+    return { deviceId: options.boundDeviceId ?? DEVICE_ID }
+  })
+  const unlockOnLoginSuccess = vi.fn(async () => {
+    if (options.failUnlockOnLogin === true) {
+      throw new Error('unlock failed')
+    }
+    return undefined
+  })
+  const getVersion = vi.fn(async () => {
+    if (options.failGetVersion === true) {
+      throw new Error('version read failed')
+    }
+    return options.version ?? 7
+  })
   const setLiveSnapshot = vi.fn(async () => undefined)
   const applyNewLoginPolicy = vi.fn(async () => undefined)
   // 与 contract 默认一致：admin-web 要求 CAP；native 默认不要求（用例可显式覆盖）
   const policyClientType =
     options.policyClientType ?? (options.absoluteTtlSeconds === undefined ? 'admin-web' : 'miniapp')
+  const policy = {
+    realm: 'admin',
+    clientType: policyClientType,
+    allowConcurrent: true,
+    shareToken: false,
+    maxSessions: 5,
+    onNewLogin: 'reject',
+    replaceScope: 'same_client',
+    absoluteTtlSeconds: options.absoluteTtlSeconds ?? null,
+    requireDevice: true,
+    requireSign: true,
+    requireCap: options.policyRequireCap ?? policyClientType === 'admin-web',
+    requireMfa: options.policyRequireMfa ?? false,
+    requireMfaSetup: options.policyRequireMfaSetup ?? false,
+    status: options.policyStatus ?? true,
+  }
   const clientPolicyService = {
-    resolve: vi.fn(async () => ({
-      realm: 'admin',
-      clientType: policyClientType,
-      allowConcurrent: true,
-      shareToken: false,
-      maxSessions: 5,
-      onNewLogin: 'reject',
-      replaceScope: 'same_client',
-      absoluteTtlSeconds: options.absoluteTtlSeconds ?? null,
-      requireDevice: true,
-      requireSign: true,
-      requireCap: options.policyRequireCap ?? policyClientType === 'admin-web',
-      requireMfa: false,
-      status: options.policyStatus ?? true,
+    resolve: vi.fn(async () => policy),
+    resolveWithMeta: vi.fn(async () => ({
+      policy,
+      readFailed: options.policyReadFailed ?? false,
+      source: 'db',
+      version: 1,
     })),
     resolveAbsoluteTtlSeconds: vi.fn(async () => options.absoluteTtlSeconds ?? 7 * 24 * 60 * 60),
   }
@@ -108,12 +148,15 @@ function makeService(
     generateJwtAccessToken,
     generateRefreshToken,
     applyNewLoginPolicy,
+    bindDeviceForUser,
+    unlockOnLoginSuccess,
+    getVersion,
     clientPolicyService,
     setLiveSnapshot,
   }
 }
 
-describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
+describe('authSharedService.generateAuthTokens：40109 补偿', () => {
   it('duplicateSignIn → 删除刚建的 session 并原样抛出（no-orphan-session-on-40109）', async () => {
     const mocks = makeService({ duplicateSignIn: true })
 
@@ -127,6 +170,54 @@ describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
     expect(mocks.setLiveSnapshot).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['AT 签发失败', { failGenerateJwt: true }],
+    ['version 复读失败', { failGetVersion: true }],
+    ['设备绑定失败', { failBindDevice: true }],
+    ['登录即解锁失败', { failUnlockOnLogin: true }],
+  ] as const)('会话创建后失败（%s）→ 补偿删除刚建 session 并原样抛出', async (_name, options) => {
+    const mocks = makeService(options)
+
+    await expect(
+      mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM),
+    ).rejects.toThrow()
+
+    expect(mocks.createAuthSession).toHaveBeenCalledOnce()
+    expect(mocks.revokeSession).toHaveBeenCalledExactlyOnceWith(USER_ID, DEVICE_ID, SESSION_ID)
+    expect(mocks.setLiveSnapshot).not.toHaveBeenCalled()
+  })
+
+  it('补偿删除失败不掩盖原始错误（仍是业务错误，不是清理错误）', async () => {
+    const mocks = makeService({ failBindDevice: true, failRevoke: true })
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    try {
+      await expect(
+        mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM),
+      ).rejects.toThrow('bind device failed')
+
+      expect(mocks.revokeSession).toHaveBeenCalledOnce()
+      expect(warn.mock.calls.flat().map(String).join('\n')).toContain('revoke failed')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('实时快照写失败只降级告警：不影响登录成功，也不补偿删除 session', async () => {
+    const mocks = makeService()
+    mocks.setLiveSnapshot.mockRejectedValueOnce(new Error('cache down'))
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    try {
+      await expect(
+        mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM),
+      ).resolves.toMatchObject({ refreshTokenJti: 'jti-1' })
+      expect(mocks.revokeSession).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('成功登录 → AT 带 av + sid，并写实时授权快照', async () => {
     const mocks = makeService()
 
@@ -137,6 +228,7 @@ describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
       ...PAYLOAD,
       realm: 'admin',
       ct: 'admin-web',
+      mfaSetupRequired: false,
       sid: SESSION_ID,
       av: 7,
     })
@@ -144,6 +236,44 @@ describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
       USER_ID,
       expect.objectContaining({ av: 7, roleIds: ['role-a'], roleMode: 'combinable' }),
     )
+  })
+
+  it('策略要求 MFA（requireMfa 或 requireMfaSetup）→ AT 带 mfaSetupRequired=true', async () => {
+    const byRequireMfa = makeService({ policyRequireMfa: true })
+    const byRequireMfaSetup = makeService({ policyRequireMfaSetup: true })
+
+    await byRequireMfa.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM)
+    await byRequireMfaSetup.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM)
+
+    expect(byRequireMfa.generateJwtAccessToken).toHaveBeenCalledWith(
+      expect.objectContaining({ mfaSetupRequired: true }),
+    )
+    expect(byRequireMfaSetup.generateJwtAccessToken).toHaveBeenCalledWith(
+      expect.objectContaining({ mfaSetupRequired: true }),
+    )
+  })
+
+  it('签发时 client-policy 读失败 ⇒ 40122，且在会话/RT/设备写腿之前拒绝', async () => {
+    const mocks = makeService({ policyReadFailed: true })
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    try {
+      await expect(
+        mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+
+      expect(mocks.createAuthSession).not.toHaveBeenCalled()
+      expect(mocks.applyNewLoginPolicy).not.toHaveBeenCalled()
+      expect(mocks.generateJwtAccessToken).not.toHaveBeenCalled()
+      expect(mocks.generateRefreshToken).not.toHaveBeenCalled()
+      expect(mocks.bindDeviceForUser).not.toHaveBeenCalled()
+      expect(mocks.revokeSession).not.toHaveBeenCalled()
+      expect(warn.mock.calls.flat().map(String).join('\n')).toContain(
+        'client policy read failed at token issuance',
+      )
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 
@@ -153,7 +283,7 @@ describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
  * - 一致时 AT/RT/会话按用户实体 realm 与入口 clientType 落库；
  * - 策略读取与绝对上限进入会话记录 / RT 行。
  */
-describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
+describe('authSharedService.generateAuthTokens：多端内核', () => {
   const nativeContext = {
     clientType: 'miniapp',
     realm: 'app',
@@ -170,7 +300,7 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
         DEVICE_ID,
         EM,
         undefined,
-        { ...nativeContext, clientType: 'admin-web', isBrowser: true } as never,
+        { ...nativeContext, clientType: 'bogus' as never, isBrowser: true },
       ),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionClientMismatch)
 
@@ -237,7 +367,7 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
     )
   })
 
-  it('策略行指定的 absoluteTtlSeconds 生效（替换默认 D5）', async () => {
+  it('策略行指定的 absoluteTtlSeconds 生效（替换默认）', async () => {
     const mocks = makeService({ absoluteTtlSeconds: 120 })
 
     await mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM)
@@ -258,8 +388,9 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
 
 /**
  * 登录签发必须拒绝「不可满足」的端策略：status=false 的端签出去的会话在
- * access / refresh 都会被 40122 拦下，不能先建 session / RT；native 端
- * require_cap=true 表示该端没有可用于满足 CAP 的通道，同样在签发前拒绝。
+ * access / refresh 都会被 40122 拦下，不能先建 session / RT；require_cap=true
+ * 且载体无 capSolver 时同样在签发前拒绝。四端目前都有 CAP 通道（miniapp 经
+ * WXWebAssembly 适配 cap-wx），require_cap=true 均可满足。
  */
 describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122）', () => {
   it('policy.status=false → 40122，且不写策略 / 不建会话 / 不签 AT/RT', async () => {
@@ -281,7 +412,7 @@ describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122�
     expect(mocks.generateRefreshToken).not.toHaveBeenCalled()
   })
 
-  it('native 端 require_cap=true → 40122（签发前拒绝，不留半成品会话）', async () => {
+  it('native 端（miniapp）require_cap=true → 正常签发（WXWebAssembly cap-wx 能力可满足）', async () => {
     const mocks = makeService({
       policyClientType: 'miniapp',
       policyRequireCap: true,
@@ -301,12 +432,10 @@ describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122�
           declared: true,
         } as never,
       ),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+    ).resolves.toMatchObject({ clientType: 'miniapp' })
 
-    expect(mocks.applyNewLoginPolicy).not.toHaveBeenCalled()
-    expect(mocks.createAuthSession).not.toHaveBeenCalled()
-    expect(mocks.generateJwtAccessToken).not.toHaveBeenCalled()
-    expect(mocks.generateRefreshToken).not.toHaveBeenCalled()
+    expect(mocks.applyNewLoginPolicy).toHaveBeenCalledOnce()
+    expect(mocks.createAuthSession).toHaveBeenCalledOnce()
   })
 
   it('admin-web require_cap=true → 正常签发（浏览器有 CAP 通道）', async () => {
@@ -323,6 +452,35 @@ describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122�
     expect(mocks.applyNewLoginPolicy).toHaveBeenCalledOnce()
     expect(mocks.createAuthSession).toHaveBeenCalledOnce()
   })
+
+  it.each(['admin-desktop', 'mobile-app'] as const)(
+    '%s require_cap=true → 正常签发（ADR 0044 标准 cap.js 能力可满足）',
+    async (clientType) => {
+      const mocks = makeService({
+        policyClientType: clientType,
+        policyRequireCap: true,
+        policyStatus: true,
+      })
+
+      await expect(
+        mocks.service.generateAuthTokens(
+          { ...PAYLOAD, realm: 'admin' } as never,
+          DEVICE_ID,
+          EM,
+          undefined,
+          {
+            clientType,
+            realm: 'admin',
+            isBrowser: clientType === 'admin-desktop',
+            declared: true,
+          } as never,
+        ),
+      ).resolves.toMatchObject({ clientType })
+
+      expect(mocks.applyNewLoginPolicy).toHaveBeenCalledOnce()
+      expect(mocks.createAuthSession).toHaveBeenCalledOnce()
+    },
+  )
 
   it('admin native（miniapp）status=true + require_cap=false → 正常签发', async () => {
     const mocks = makeService({
@@ -357,7 +515,7 @@ describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122�
  * av=2。若直接用 2 签 AT，就得到「新 av + 旧 root 角色」。正确行为：payload 携带
  * 组装前的 av，签发点复读发现不一致 → 40120 + 删除刚建的会话。
  */
-describe('authSharedService.generateAuthTokens：P0 av 竞态', () => {
+describe('authSharedService.generateAuthTokens：并发 av 竞态', () => {
   it('payload.av（组装前）≠ 签发点复读值 → 40120，不签 AT 并删会话', async () => {
     const mocks = makeService({ version: 2 })
 
@@ -413,5 +571,44 @@ describe('authSharedService.generateAuthTokens：日志隐私', () => {
     } finally {
       logSpy.mockRestore()
     }
+  })
+})
+
+/**
+ * 客户端加密根 `exportKey` **不由服务端签发**：`generateAuthTokens` 对任何登录方式都不得生成 /
+ * 返回 `exportKey`（或旧名 `sessionDataKey`）—— OPAQUE 用客户端 `finishOpaqueLogin().exportKey`，
+ * 其他登录方式登录成功后由客户端本地 CSPRNG 生成；服务端只保留签名根 `authSessionKey`。
+ */
+describe('authSharedService.generateAuthTokens：不签发 exportKey（客户端本地获取）', () => {
+  it('非 OPAQUE 登录（未传 sessionKey）→ 结果不含 exportKey / sessionDataKey', async () => {
+    const mocks = makeService()
+
+    const result = await mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM)
+
+    expect('exportKey' in result).toBe(false)
+    expect('sessionDataKey' in result).toBe(false)
+    expect('sessionExportKey' in result).toBe(false)
+  })
+
+  it('opaque 登录（显式传 OPAQUE sessionKey）→ 同样不返回 exportKey（客户端用 exportKey；服务端不可知）', async () => {
+    const mocks = makeService()
+
+    const result = await mocks.service.generateAuthTokens(
+      PAYLOAD as never,
+      DEVICE_ID,
+      EM,
+      'opaque-shared-session-key',
+    )
+
+    // OPAQUE 的共享 sessionKey 作为签名根交给 createAuthSession（mock 固定返回，不看回显）
+    expect(mocks.createAuthSession).toHaveBeenCalledWith(
+      USER_ID,
+      DEVICE_ID,
+      'opaque-shared-session-key',
+      expect.any(Object),
+    )
+    expect('exportKey' in result).toBe(false)
+    expect('sessionDataKey' in result).toBe(false)
+    expect(result.authSessionKey).toBe(Buffer.from('session-key').toString('base64'))
   })
 })

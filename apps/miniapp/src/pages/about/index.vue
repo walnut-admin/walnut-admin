@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { definePageJson } from 'weapp-vite/json'
-import { computed, onShow } from 'wevu'
+import { computed, onShow, onUnload, ref } from 'wevu'
 import PageShell from '@/components/PageShell/index.vue'
 import { t } from '@/i18n'
 import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
-import { getNavigationProjection } from '@/navigation/navigation'
+import { getNavigationProjection, subscribeNavigationProjection } from '@/navigation/navigation'
 import { guardProtectedPageOnShow } from '@/pages/login/guard'
 
 definePageJson({
@@ -19,16 +19,26 @@ definePageJson({
 const { themeClass } = useTheme()
 const pageTitle = usePageTitle('sys.menu.about', '关于')
 
-// 本页是 R1 demo 的**二级入口目的地**：菜单行 MiniAppAbout（component=miniapp/about）
+// 本页是**二级入口目的地**：菜单行 MiniAppAbout（component=miniapp/about）
 // 经 projectMenu 投影成首页入口卡片，再用 navigateTo 打开这里（非 tab 页）。
-const projection = getNavigationProjection()
-const visibleTabCount = projection.tabs.filter((tab) => tab.visible).length
-const permissionStrings = projection.permissionStrings?.join('、') || '—'
+const projection = ref(getNavigationProjection())
+const visibleTabCount = computed(() => projection.value.tabs.filter((tab) => tab.visible).length)
+const permissionStrings = computed(() => projection.value.permissionStrings?.join('、') || '—')
+const indexRoute = computed(() => projection.value.indexRoute)
+const warningCount = computed(() => projection.value.warnings.length)
+
+const unsubscribeProjection = subscribeNavigationProjection((next) => {
+  projection.value = next
+})
+
+onUnload(() => {
+  unsubscribeProjection()
+})
 
 const labels = computed(() => ({
   subtitle: t('miniapp.about.subtitle', '由菜单投影到达的二级页面'),
   source: t('miniapp.about.source', '来源'),
-  sourceValue: t('miniapp.about.sourceValue', 'sys_menu demo 行导出的 fixture'),
+  sourceValue: t('miniapp.about.sourceValue', 'GET /auth/permissions 实时投影'),
   entry: t('miniapp.about.entry', '入口'),
   pageKey: t('miniapp.about.pageKey', 'pageKey'),
   route: t('miniapp.about.route', '页面路径'),
@@ -76,7 +86,7 @@ onShow(() => {
         </view>
         <view class="info-row">
           <text class="info-row__label">{{ labels.indexRoute }}</text>
-          <text class="info-row__value">{{ projection.indexRoute }}</text>
+          <text class="info-row__value">{{ indexRoute }}</text>
         </view>
         <view class="info-row">
           <text class="info-row__label">{{ labels.permissions }}</text>
@@ -84,7 +94,7 @@ onShow(() => {
         </view>
         <view class="info-row">
           <text class="info-row__label">{{ labels.warnings }}</text>
-          <text class="info-row__value">{{ projection.warnings.length }}</text>
+          <text class="info-row__value">{{ warningCount }}</text>
         </view>
       </view>
 

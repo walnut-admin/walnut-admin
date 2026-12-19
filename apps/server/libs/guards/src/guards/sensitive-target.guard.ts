@@ -6,16 +6,10 @@ import type {
 import { applyDecorators, CanActivate, Injectable, SetMetadata, UseGuards } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '@walnut-server/auth'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { getWalnutAdminCookie } from '@walnut-server/cookie'
-import {
-  WalnutAdminExceptionAccessTokenExpired,
-  WalnutAdminExceptionSensitiveVerificationFailed,
-} from '@walnut-server/exceptions/business/auth'
-import { getOperationStrategy } from '@walnut-server/security/sensitive/sensitive.config'
 import { SecuritySensitiveService } from '@walnut-server/security/sensitive/sensitive.service'
 import { DataScopeService } from '@walnut-server/system'
 import isNil from 'lodash/isNil.js'
+import { assertSensitiveTicket, assertSensitiveUser } from './sensitive-step-up'
 
 const WALNUT_ADMIN_REQUIRE_SENSITIVE_TARGET_KEY = Symbol(
   'WALNUT_ADMIN_CONST_DECORATOR_REQUIRE_SENSITIVE_TARGET',
@@ -32,9 +26,8 @@ export interface IWalnutAdminGuardSensitiveTargetOptions {
 }
 
 /**
- * 2B：按目标是否为高角色用户条件触发的 step-up 守卫。
- * 非 root 操作受保护目标仍由数据权限硬闸 40105；root 操作受保护目标（非本人）要求
- * 同 level + 同 operationType 的 sensitive 授权，否则 40119；无目标 / 普通目标 / 自操作放行。
+ * 高角色目标条件 step-up：root 操作受保护目标（非本人）要求匹配本次请求的一次性 ticket；
+ * 缺失/不符 → 40119（新 challenge）。非 root 仍走数据权限硬闸 40105；普通目标/自操作放行。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-r1-production-hardening-plan.md
  */
 export function WalnutAdminGuardRequireSensitiveForTarget(
@@ -66,11 +59,8 @@ export class WalnutAdminGuardSensitiveTarget implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
+    assertSensitiveUser(request.user)
     const user = request.user
-
-    if (isNil(user)) {
-      throw new WalnutAdminExceptionAccessTokenExpired()
-    }
 
     // guard 先于 ValidationPipe：body 是原始 JSON，布尔 false 与字符串 'false' 都要认
     // （只认布尔会让 "false" 绕过 step-up）；status: true / 未带 status 保持现状。
@@ -99,36 +89,21 @@ export class WalnutAdminGuardSensitiveTarget implements CanActivate {
       return true
     }
 
-    const deviceId = getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID)
-
-    const allowed = await this.sensitiveService.hasPermissionForOperation(
-      user.userId,
-      deviceId,
-      options.level,
-      options.type,
-    )
-
-    if (allowed) {
-      this.emitAudit('success', options, user.userId, targetUserId, 'step-up-passed')
-      return true
-    }
-
-    // 先留痕再构造挑战：即使下面 `checkVerificationStatus` 因「无可用验证方式」
-    // 抛 40000，拒绝本身也已经在审计里。
-    this.emitAudit('failure', options, user.userId, targetUserId, 'step-up-required')
-
-    const strategy = getOperationStrategy(options.level, options.type)
-    const meta = await this.sensitiveService.checkVerificationStatus(
-      user.userId,
-      deviceId,
-      options.level,
-      strategy.supportedMethods,
-      options.type,
-    )
-
-    throw new WalnutAdminExceptionSensitiveVerificationFailed({
-      meta: { ...meta, level: options.level, operationType: options.type },
+    // 一次性 ticket 绑定本次请求（target 在 path/body 里，所以也进 resourceHash/bodyHash）。
+    // 拒绝（含无可用验证方式）前先留痕；成功路径同样审计。
+    await assertSensitiveTicket({
+      context,
+      request,
+      user,
+      level: options.level,
+      operationType: options.type,
+      sensitiveService: this.sensitiveService,
+      onChallengeRequired: () =>
+        this.emitAudit('failure', options, user.userId, targetUserId, 'step-up-required'),
     })
+
+    this.emitAudit('success', options, user.userId, targetUserId, 'step-up-passed')
+    return true
   }
 
   /**

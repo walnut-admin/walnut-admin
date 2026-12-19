@@ -80,9 +80,8 @@ export class SysDevicePgPurgeService {
           return { deviceIds: ids, monitorRows: 0 }
         }
 
-        // ② **同一事务**清 monitor 行：app_monitor_user 没有 FK 到 sys_device（松引用）且
-        // visitor_id 全局唯一 —— 留成孤儿会让同指纹的下一次首行登记撞 uq_monitor_visitor
-        // （23505 → 40000），那台设备心跳永久坏。
+        // ② **同一事务**清 monitor 行：app_monitor_user 没有 FK 到 sys_device（松引用）——
+        // 设备行删了、在线监控行要跟着清，避免残留无主的在线行。
         const rows = await this.monitorRepository.deleteByDeviceIds(ids, manager)
 
         return { deviceIds: ids, monitorRows: rows }

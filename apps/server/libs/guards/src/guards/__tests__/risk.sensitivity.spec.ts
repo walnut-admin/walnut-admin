@@ -315,6 +315,8 @@ describe('敏感度解析', () => {
       ['POST', '/auth/refresh'],
       ['POST', '/auth/opaque/user/login/start'],
       ['POST', '/auth/opaque/user/login/finish'],
+      ['POST', '/auth/opaque/login/start'],
+      ['POST', '/auth/opaque/login/finish'],
       ['POST', '/auth/opaque/user/register/start'],
       ['POST', '/auth/opaque/user/register/finish'],
       ['POST', '/auth/opaque/user/change-password/start'],
@@ -323,10 +325,6 @@ describe('敏感度解析', () => {
       ['POST', '/auth/opaque/admin/password/update/finish'],
       ['POST', '/auth/opaque/admin/password/clear'],
       ['POST', '/auth/otp/verify'],
-      ['POST', '/auth/app/password/login'],
-      ['POST', '/auth/app/password/set'],
-      ['POST', '/auth/app/password/change'],
-      ['POST', '/auth/app/password/reauth/otp/verify'],
       ['POST', '/auth/mfa/verify'],
       ['POST', '/auth/google'],
       ['POST', '/auth/wechat/login'],
@@ -336,9 +334,10 @@ describe('敏感度解析', () => {
       ['POST', '/auth/wechat/phone/change'],
       ['GET', '/auth/oauth/github/callback'],
       ['GET', '/auth/oauth/gitee/callback'],
+      ['POST', '/security/sign/challenge'],
       ['POST', '/security/sign/initial'],
       ['POST', '/security/sign/aes-key'],
-      ['POST', '/security/sign/miniapp/key'],
+      ['POST', '/security/sign/reset'],
     ] as const
 
     for (const [method, path] of failClose) {
@@ -355,7 +354,7 @@ describe('敏感度解析', () => {
       ['POST', '/auth/signout'],
       ['GET', '/auth/permissions'],
       ['POST', '/auth/otp/send'],
-      ['POST', '/auth/app/password/reauth/otp/send'],
+      ['POST', '/auth/password/strength/check'],
       ['GET', '/auth/wechat/status'],
       ['POST', '/security/cap/challenge'],
       ['GET', '/security/rsa/public-key'],
@@ -438,10 +437,6 @@ describe('敏感端点清单 ↔ 真实路由对账（新增端点必须显式�
     expect(failClose).toEqual([
       'GET /auth/oauth/gitee/callback',
       'GET /auth/oauth/github/callback',
-      'POST /auth/app/password/change',
-      'POST /auth/app/password/login',
-      'POST /auth/app/password/reauth/otp/verify',
-      'POST /auth/app/password/set',
       'POST /auth/device/intent',
       'POST /auth/device/intent/approve',
       'POST /auth/device/intent/attach',
@@ -454,6 +449,8 @@ describe('敏感端点清单 ↔ 真实路由对账（新增端点必须显式�
       'POST /auth/opaque/admin/password/clear',
       'POST /auth/opaque/admin/password/update/finish',
       'POST /auth/opaque/admin/password/update/start',
+      'POST /auth/opaque/login/finish',
+      'POST /auth/opaque/login/start',
       'POST /auth/opaque/user/change-password/finish',
       'POST /auth/opaque/user/change-password/start',
       'POST /auth/opaque/user/login/finish',
@@ -477,8 +474,9 @@ describe('敏感端点清单 ↔ 真实路由对账（新增端点必须显式�
       'POST /auth/wechat/phone/change',
       'POST /auth/wechat/unbind',
       'POST /security/sign/aes-key',
+      'POST /security/sign/challenge',
       'POST /security/sign/initial',
-      'POST /security/sign/miniapp/key',
+      'POST /security/sign/reset',
     ])
   })
 

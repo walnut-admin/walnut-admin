@@ -4,6 +4,7 @@ import * as path from 'node:path'
 
 import process from 'node:process'
 import { NestFactory } from '@nestjs/core'
+import { getProcessEnv } from '@walnut-server/const/app/env'
 import { waitForQueueConnectionsReady } from '@walnut-server/queue'
 
 // cli 与 api 同属 `@walnut/server` workspace，且根 tsconfig 的 rootDir 覆盖整个
@@ -28,7 +29,7 @@ import { WalnutAdminLogger } from '../../api/src/modules/techniques/logger'
 const OUTPUT_PATH = path.resolve(process.cwd(), 'openapi.json')
 
 async function exportOpenAPI(): Promise<OpenAPIObject> {
-  if (process.env.npm_package_version === undefined) {
+  if (getProcessEnv().npm_package_version === undefined) {
     throw new Error(
       '[export-openapi] npm_package_version is undefined — run via `pnpm openapi:export` from apps/server (版本号必须可确定，否则导出物不稳定)',
     )

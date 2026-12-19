@@ -1,5 +1,9 @@
 import type { ApiPath } from '@walnut/api-types'
-import type { IOtpType } from '@walnut/contract/identity'
+import type {
+  IOtpType,
+  IWalnutAdminPasswordStrengthCheckRequest,
+  IWalnutAdminPasswordStrengthCheckResponse,
+} from '@walnut/contract/identity'
 import { AuthRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 
@@ -51,6 +55,17 @@ export function passwordForgetStartAPI(data: AuthPasswordForgetStartRequest) {
 export function passwordForgetFinishAPI(data: AuthPasswordForgetFinishRequest) {
   return getAppAxios().post<boolean>({
     url: AuthRoutes.OPAQUE_USER_PASSWORD_FORGET_FINISH satisfies ApiPath,
+    data,
+  })
+}
+
+/**
+ * 口令强度 / 泄露检查（k-anonymity）：只上传 SHA-1 前缀 5 位，服务端只回后缀 + 计数。
+ * 公开端点（SignFree / CapFree / DeviceFree），失败由共享检查器 fail-open。
+ */
+export function checkPasswordStrengthAPI(data: IWalnutAdminPasswordStrengthCheckRequest) {
+  return getAppAxios().post<IWalnutAdminPasswordStrengthCheckResponse>({
+    url: AuthRoutes.PASSWORD_STRENGTH_CHECK satisfies ApiPath,
     data,
   })
 }

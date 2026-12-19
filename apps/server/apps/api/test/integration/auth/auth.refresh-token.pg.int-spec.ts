@@ -1,8 +1,14 @@
 import type { INestApplication } from '@nestjs/common'
 import type { DataSource } from 'typeorm'
+import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 
 import { AuthRefreshRepositoryService, AuthRefreshSharedService } from '@walnut-server/auth'
+import { AppTechCacheService } from '@walnut-server/cache'
+import {
+  WalnutAdminConstAppCacheKeys,
+  WalnutAdminConstAppCacheType,
+} from '@walnut-server/const/app/cache'
 import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
 import { WalnutAdminExceptionRefreshTokenExpired } from '@walnut-server/exceptions/business/auth'
 import { AppTokenService } from '@walnut-server/token'
@@ -35,11 +41,27 @@ describe('B7b auth_refresh_token (on real PG)', () => {
   let refreshRepo: AuthRefreshRepositoryService
   let refreshShared: AuthRefreshSharedService
   let tokenService: AppTokenService
+  let cacheService: AppTechCacheService
+  let userId = ''
+  const seededSessionKeys: string[] = []
+
+  /** BE-10：手工 RT 行补真实 Redis 会话记录，满足轮换前会话存在校验 */
+  async function seedAuthSession(deviceId: string, sessionId: string, clientType = 'admin-web') {
+    const key = `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${userId}:${deviceId}:${sessionId.replaceAll('-', '').toLowerCase()}`
+    seededSessionKeys.push(key)
+    await cacheService.set(
+      key,
+      {
+        authSessionKeyHash: Buffer.alloc(32, 7),
+        realm: 'admin',
+        clientType,
+      },
+      { t: WalnutAdminConstAppCacheType.AUTH, ttl: 3600 },
+    )
+  }
 
   const seed = randomUUID()
   const unique = (prefix: string) => `${prefix}-${seed.slice(0, 8)}`
-
-  let userId = ''
 
   async function insertToken(
     jti: string,
@@ -80,6 +102,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
     refreshRepo = app.get(AuthRefreshRepositoryService)
     refreshShared = app.get(AuthRefreshSharedService)
     tokenService = app.get(AppTokenService)
+    cacheService = app.get(AppTechCacheService)
 
     const userRows: Array<{ id: string }> = await pgDataSource.query(
       'INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id',
@@ -120,6 +143,9 @@ describe('B7b auth_refresh_token (on real PG)', () => {
   })
 
   afterAll(async () => {
+    for (const key of seededSessionKeys) {
+      await cacheService.del(key).catch(() => undefined)
+    }
     // refresh 行随 user/device CASCADE 清场（含过期行，不污染 pg.purge.int-spec 的计数断言）
     await pgDataSource.query('DELETE FROM sys_user WHERE user_name LIKE $1', [
       `${unique('b7-rt-user')}%`,
@@ -149,6 +175,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
     const jti = unique('b7-rt-live')
     const oldExpiredAt = new Date(Date.now() + 3600_000)
     await insertToken(jti, devId('b7-rt-device-live'), oldExpiredAt)
+    await seedAuthSession(devId('b7-rt-device-live'), '11111111-1111-4111-8111-111111111111')
 
     // 生产路径在 @WalnutTx 内轮换——这里也用真实事务，
     // 让轮换读腿的悲观写锁（串行化「读校验+撤销+插入」）真正被走到
@@ -203,6 +230,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
     // 「持已撤销行再换」—— service 层直测旧行 jti 的后续轮换即死
     const jti = unique('b7-rt-replay')
     await insertToken(jti, devId('b7-rt-device-replay'), new Date(Date.now() + 3600_000))
+    await seedAuthSession(devId('b7-rt-device-replay'), '22222222-2222-4222-8222-222222222222')
 
     // 第一次轮换：旧行撤销 + 新行插入
     const { jti: newJti } = await pgDataSource.transaction(async (em) =>
@@ -252,6 +280,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
   it('过期行：getNewAccessToken 的 revoke 兜底腿 + rotate 在同一事务里可整体回滚', async () => {
     const jti = unique('b7-rt-expired')
     await insertToken(jti, devId('b7-rt-device-rb'), new Date(Date.now() - 3600_000))
+    await seedAuthSession(devId('b7-rt-device-rb'), '33333333-3333-4333-8333-333333333333')
 
     // 同事务里先撤第二台设备的行（revoke 腿），再走过期行的 revoke+throw 路径 ——
     // 抛错令事务回滚，两腿都不落库（过期判定先于轮换腿，无新行插入）
@@ -294,6 +323,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
   it('过期行路径提交：revoke 兜底落库（revoke + throw 同事务提交后行被撤销）', async () => {
     const jti = unique('b7-rt-expired-commit')
     await insertToken(jti, devId('b7-rt-device-commit'), new Date(Date.now() - 60_000))
+    await seedAuthSession(devId('b7-rt-device-commit'), '44444444-4444-4444-8444-444444444444')
 
     await expect(
       refreshShared.getNewAccessToken(
@@ -336,7 +366,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
     ).rejects.toThrow()
   })
 
-  it('F-26 部分唯一索引：同 (user, device) 第二条现役行 23505；撤销后可再插（多行历史不受影响）', async () => {
+  it('部分唯一索引：同 (user, device) 第二条现役行 23505；撤销后可再插（多行历史不受影响）', async () => {
     const deviceId = devId('b7-rt-device-active-uniq')
 
     await insertToken(unique('b7-rt-uniq-a'), deviceId, new Date(Date.now() + 3600_000))

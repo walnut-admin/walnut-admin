@@ -109,6 +109,12 @@ async function createEntryApp(options: IEntryAppOptions): Promise<INestApplicati
         provide: AuthClientPolicyService,
         useValue: {
           resolve: async () => ({ status: options.policyStatus ?? true }),
+          resolveWithMeta: async () => ({
+            policy: { status: options.policyStatus ?? true },
+            readFailed: false,
+            source: 'default',
+            version: 0,
+          }),
         },
       },
       AuthPolicyService,
@@ -257,8 +263,9 @@ describe('k2 entry HTTP · entry 模式只 enforce @AuthFlow(login)', () => {
     await call(app, 'oauth-callback', ClientType.ADMIN_WEB).expect(200)
   })
 
-  it('非 @AuthFlow 的 Public（device-initial）：合法声明 200；非法声明 40099', async () => {
-    await call(app, 'device-initial', ClientType.MINIAPP).expect(200)
+  it('非 @AuthFlow 的 Public（device-initial）：按声明端收窄 —— 集内 200、集外 40122、非法 40099', async () => {
+    await call(app, 'device-initial', ClientType.ADMIN_WEB).expect(200)
+    await call(app, 'device-initial', ClientType.MINIAPP).expect(401)
     await call(app, 'device-initial', 'bogus-client').expect(400)
   })
 

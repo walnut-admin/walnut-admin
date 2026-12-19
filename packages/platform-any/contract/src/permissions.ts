@@ -41,12 +41,6 @@ export const SystemPermissions = {
     MFA_TOTP: {
       UPDATE_STATUS: 'system:user:mfa:totp:updateStatus',
     },
-    PREFERENCE: {
-      UPDATE_BASIC: 'system:user:preference:updateBasic',
-      UPDATE_ACCESSIBILITY: 'system:user:preference:updateAccessibility',
-      UPDATE_THEME: 'system:user:preference:updateTheme',
-      UPDATE_LAYOUT: 'system:user:preference:updateLayout',
-    },
   },
 
   ROLE: {
@@ -167,6 +161,18 @@ export const SystemPermissions = {
       UPDATE: 'system:auth:policy:update',
     },
   },
+  /**
+   * 内部有类型策略中心（ADR 0045 Phase 0）：目录 / 有效值 / 历史 / 仿真 / 模式 /
+   * 例外视图与受控更新 / 回滚。独立于 app:setting:update —— 能改站点设置不等于能改
+   * 安全策略或回滚历史。
+   */
+  POLICY_CENTER: {
+    LIST: 'system:policy-center:list',
+    READ: 'system:policy-center:read',
+    UPDATE: 'system:policy-center:update',
+    SIMULATE: 'system:policy-center:simulate',
+    ROLLBACK: 'system:policy-center:rollback',
+  },
 } as const
 
 // ─── app:* ───────────────────────────────────────────────────────────────────
@@ -221,6 +227,14 @@ export const AppPermissions = {
       CHILDREN_LIST: 'app:shared:area:children:list',
       FEEDBACK_LIST: 'app:shared:area:feedback:list',
     },
+    /**
+     * 厂商密钥（当前 vendor.baidu AK；`GET /auth/keys` 的 `B` 为 RSA 信封）。
+     * 独立于 `app:key:read`（那是 `/app/key/current/:type` 的服务端应用密钥公开面）：
+     * 读公钥不等于可读厂商密钥。权限码 realm 中立；授予走 realm 内菜单/角色。
+     */
+    VENDOR: {
+      KEYS: 'app:shared:vendor:keys',
+    },
   },
 
   HEALTH: {
@@ -232,21 +246,9 @@ export const AppPermissions = {
   },
 } as const
 
-// ─── me:* ────────────────────────────────────────────────────────────────────
-
-export const MePermissions = {
-  AUTH: {
-    OPAQUE: {
-      CHANGE_PASSWORD: 'me:auth:opaque:changePassword',
-    },
-  },
-} as const
-
 /** `system:*` 权限码联合 */
 export type SystemPermission = Leaves<typeof SystemPermissions>
 /** `app:*` 权限码联合 */
 export type AppPermission = Leaves<typeof AppPermissions>
-/** `me:*` 权限码联合 */
-export type MePermission = Leaves<typeof MePermissions>
 /** 全量权限码联合（前后端共享的封闭值集） */
-export type Permission = SystemPermission | AppPermission | MePermission
+export type Permission = SystemPermission | AppPermission

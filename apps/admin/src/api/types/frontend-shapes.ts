@@ -31,14 +31,6 @@ export interface AuthPermissions {
 }
 
 /**
- * security tab3 状态占位 —— 消费方：`views/me/tabs/security/tab3`（当前注释掉）。
- *
- * 为什么推导不了：当前无对应端点（视图里 `getSecurityTab3StatusAPI` 注释掉），
- * 纯前端占位形态，等 server 提供 schema 后再换成生成类型。
- */
-export type MeSecurityTab3Status = Record<string, never>
-
-/**
  * `GET /app/setting/public` 的 store 消费形态 —— 消费方：`store/modules/app/app-setting`。
  *
  * 为什么推导不了：真源是 `IStoreApp.SettingBackend`；生成 `AppSettingDTOPublicResponse`

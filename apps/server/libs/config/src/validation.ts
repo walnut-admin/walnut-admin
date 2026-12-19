@@ -6,7 +6,6 @@ import {
   IsOptional,
   IsString,
   Matches,
-  Min,
   MinLength,
   validateSync,
 } from 'class-validator'
@@ -37,17 +36,6 @@ const SECRET_MIN_LENGTH = 32
 /** 每条消息都点名变量名 —— 类校验器的通用文案只列属性名，排障时看不出该去改哪个 env */
 function SECRET_MIN_LENGTH_MESSAGE(name: string) {
   return `${name} 长度不足：最小 ${SECRET_MIN_LENGTH} 字符（32 字节密钥的 base64/hex 保守下限，见 validation.ts 顶部注释）`
-}
-
-/**
- * 可选数值 env 的统一转换：空串视同未配置，数字字符串转 number，非数字原样留给 IsInt 报错。
- * 显式 Transform 的理由同 APP_TRUST_PROXY_HOPS：不依赖 design:type 元数据（SWC / vitest 两条链路行为一致）。
- */
-function toOptionalNumber(value: unknown): number | unknown {
-  if (value === undefined || value === null || value === '') return undefined
-
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : value
 }
 
 /** 可选枚举 / 布尔类字符串：去首尾空白 + 小写；空串视同未配置 */
@@ -98,6 +86,16 @@ export class EnvironmentVariables {
   @IsString()
   APP_CORS_ALLOW_ORIGINS: string
 
+  /**
+   * CAP 人机验证 token 存储：`file`（默认，本地 `.data/tokensList.json`，仅单实例）/
+   * `redis`（共享 Redis，多副本必须；Redis 故障时校验 fail-closed，不回退 file）。
+   * 脏值启动失败，不静默回落。
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
+  @IsIn(['file', 'redis'])
+  AUTH_CAP_TOKEN_STORE: string
+
   @IsNumber()
   APP_THROTTLE_TTL: number
 
@@ -134,6 +132,22 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   METRICS_TOKEN: string
+
+  /** Sign v2 灰度：off / observe / dual（默认）/ required；脏值启动失败（不静默降级）。 */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
+  @IsIn(['off', 'observe', 'dual', 'required'])
+  SIGN_V2_MODE: string
+
+  /** required-v2 高敏端点清单覆盖（逗号分隔业务路径，`*` 通配；缺省用内置清单）。 */
+  @IsOptional()
+  @IsString()
+  SIGN_V2_REQUIRED_PATHS: string
+
+  /** 影子采样率 0..1（字符串；解析在 `resolveSignV2Config`，非法值按 0 关闭）。 */
+  @IsOptional()
+  @IsString()
+  SIGN_V2_SHADOW_SAMPLE_RATE: string
 
   @IsString()
   APP_I18N_FALLBACK: string
@@ -254,20 +268,21 @@ export class EnvironmentVariables {
   WECHAT_MINIAPP_TIMEOUT_MS: string
 
   /**
-   * 已信任设备保留天数（可选，默认 30）。旧实现硬编码在 user_device repo；
-   * 这里显式接进启动校验，避免 `AUTH_DEVICE_TRUST_DAYS=abc` 静默变成 30 而无人知道。
-   * 显式 Transform 的理由同 APP_TRUST_PROXY_HOPS：不依赖 design:type 元数据。
+   * 口令强度检查可选远端泄露库 range API base（如 https://api.pwnedpasswords.com/range）。
+   * 缺省 / 空串 = 禁用远端，仅使用本地弱口令语料。只接受 http(s) base，路径由服务拼接 5 位前缀。
    */
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => {
-    if (value === undefined || value === null || value === '') return undefined
+  @IsString()
+  AUTH_PASSWORD_BREACH_API_BASE: string
 
-    const parsed = Number(value)
-    return Number.isFinite(parsed) ? parsed : value
-  })
-  @IsInt()
-  @Min(1)
-  AUTH_DEVICE_TRUST_DAYS: number
+  /**
+   * 桌面端一键登录摘要签名私钥（Ed25519 PKCS#8 DER 的 base64url 文本；可选）。
+   * 只允许来自部署密钥 / env-local / CI Secret，不进仓库明文；缺失或非法时设备 intent
+   * 整体按关闭处理（50301），不静默降级到不签名。
+   */
+  @IsOptional()
+  @IsString()
+  DESKTOP_SUMMARY_PRIVATE_KEY: string
 
   /**
    * 路由准入模式（K6 唯一准入开关）：`observe`（默认）/ `entry` / `all` / `default-deny`。
@@ -306,43 +321,6 @@ export class EnvironmentVariables {
   @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL: string
-
-  /** 旧 jti 重放的宽限期（秒）：0 = 无宽限；负数 / 非数字启动失败 */
-  @IsOptional()
-  @Transform(({ value }: { value: unknown }) => toOptionalNumber(value))
-  @IsInt()
-  @Min(0)
-  AUTH_RT_REUSE_GRACE_SECONDS: number
-
-  /** DB 无策略行时的每端最大会话数兜底：0 合法（消费方按 >0 判断是否生效） */
-  @IsOptional()
-  @Transform(({ value }: { value: unknown }) => toOptionalNumber(value))
-  @IsInt()
-  @Min(0)
-  AUTH_CLIENT_MAX_SESSIONS: number
-
-  @IsOptional()
-  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
-  @IsIn(['reject', 'replace', 'allow'])
-  AUTH_CLIENT_ON_NEW_LOGIN: string
-
-  @IsOptional()
-  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
-  @IsIn(['same_client', 'all_clients'])
-  AUTH_CLIENT_REPLACE_SCOPE: string
-
-  /** 绝对上限（秒）：admin 默认 7 天 / app 默认 30 天；0 合法（消费方按 >0 判断） */
-  @IsOptional()
-  @Transform(({ value }: { value: unknown }) => toOptionalNumber(value))
-  @IsInt()
-  @Min(0)
-  AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN: number
-
-  @IsOptional()
-  @Transform(({ value }: { value: unknown }) => toOptionalNumber(value))
-  @IsInt()
-  @Min(0)
-  AUTH_DEFAULT_ABSOLUTE_TTL_APP: number
 
   /* jwt secrets */
   @IsString()
@@ -517,8 +495,8 @@ export function validateConfig(config: Record<string, unknown>) {
   // 先于类校验执行，错误信息点名 env 与合法值域（类校验器只列字段名）。
   assertAuthEnforceEnv(config)
 
-  // 生产 fail-closed：AUTH_ADMISSION_MODE 未显式设置时启动失败
-  // （AUTH_ALLOW_OBSERVE_IN_PROD=1 可显式豁免）。
+  // 生产 fail-closed：AUTH_ADMISSION_MODE 为 observe（含未设置 / 显式 observe）时启动失败
+  // （AUTH_ALLOW_OBSERVE_IN_PROD=1 是唯一显式豁免，仅临时观察 / 回滚窗口）。
   assertAuthObserveAllowedInProd(config)
 
   // 生产 all / default-deny：覆盖清单必须存在且零缺失（K6）。

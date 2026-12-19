@@ -4,7 +4,7 @@ import { PassportStrategy } from '@nestjs/passport'
 
 import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
-import { getRegistrationRealm, Realm } from '@walnut/contract'
+import { REGISTRATION_POLICY } from '@walnut/contract'
 import { Strategy } from 'passport-local'
 import { resolveClientTransportFacts } from '../client/client-context'
 import { digestLogIdentifier } from '../shared/log-privacy'
@@ -15,8 +15,9 @@ import { OtpAbuseService } from './shared/otp-abuse.service'
 import { OtpSharedService } from './shared/otp.shared.service'
 
 /**
- * 审计标识摘要（app realm）：`app-otp:<channel>:<sha256 前 12 位>`。
- * admin realm 保持原文（零回归）；验证码 / 标识原文永不落 `sys_log_auth`。
+ * 审计标识摘要：`app-otp:<channel>:<sha256 前 12 位>`。
+ * 共享 OTP 入口在身份解析前无法得知账号 realm，审计标识统一写摘要；
+ * 验证码 / 标识原文永不落 `sys_log_auth`。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §3.8
  */
 function digestOtpAuditIdentifier(channel: 'sms' | 'email', canonicalIdentifier: string): string {
@@ -46,8 +47,8 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
     // 端只作为传输事实（realm / clientType 由身份与端点 metadata 决定）；
     // 入口白名单由 RealmGuard 在验码/自动注册之前执行，这里不再手写准入。
     const clientContext = resolveClientTransportFacts(request)
-    // 限流 / 审计只按载体域（K7a：载体不再自报 realm）；OTP 通道本身服务 admin + app。
-    const carrierRealm = getRegistrationRealm(clientContext.clientType)
+    // 限流元数据使用注册策略默认域；限流对全 realm 统一生效（不按载体跳过）。
+    const carrierRealm = REGISTRATION_POLICY.defaultRealm
 
     // 验证码永不进日志（只打通道 + 标识摘要 —— 邮箱/手机号原文不得落盘）
     this.logger.log(`validate: ${type} - ${digestLogIdentifier(identifier)}`)
@@ -60,7 +61,7 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
     // 非法标识 → 40099（不落缓存、不查库、不建号）。
     const normalized = this.otpService.normalizeIdentifier(type, identifier)
 
-    // app realm 每标识小时级失败锁：重发 → 再猜也绕不过（admin 不新增限制）
+    // 每标识小时级失败锁（全 realm 统一；重发 → 再猜也绕不过）
     await this.otpAbuseService.assertVerifyAllowed({
       type,
       canonicalIdentifier: normalized,
@@ -85,10 +86,9 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
       realm: carrierRealm,
     })
 
-    // 审计标识：app realm 只写摘要（计划 §3.8）；admin realm 保持请求原文（零回归）。
+    // 审计标识统一写摘要（共享入口身份尚未解析，不按载体猜 realm）。
     // 拦截器在 handler 之前读取 `request.identifier`，strategy（guard 阶段）写入可见。
-    request.identifier =
-      carrierRealm === Realm.APP ? digestOtpAuditIdentifier(type, normalized) : identifier
+    request.identifier = digestOtpAuditIdentifier(type, normalized)
 
     const deviceId = getWalnutAdminDeviceId(request) ?? ''
 

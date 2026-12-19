@@ -3,6 +3,7 @@ import type {
   IWalnutAdminConstSecuritySensitiveType,
   IWalnutAdminConstVerifyMethod,
 } from '@walnut/contract/security'
+import type { StepUpTicket } from '@walnut/request/types'
 import type { VerifyAuthMethodType } from '@/components/Global/VerifyAuth/types'
 import { SingletonPromise } from '@walnut/client/queue'
 import { WalnutAdminConstSysUserIdentityPurpose } from '@walnut/contract/identity'
@@ -14,16 +15,14 @@ import {
 import { useStoreCompVerifyAuth } from '@/store/modules/component/comp-verify-auth'
 
 /**
- * 40119（敏感操作需要二次验证）→ 全局 VerifyAuth 弹窗 → 重放原请求的接线。
+ * 40119 敏感操作 → 全局 VerifyAuth 弹窗 → 一次性 step-up ticket → 重放原请求的接线。
  *
- * ### 服务端契约（写这段代码前已对照 `sensitive.guard.ts` / `sensitive.controller.ts`）
- *
- * 1. 守卫挂在受保护端点上（`DELETE /system/user/identity/unbind/:type/:purpose` 等），
- *    本设备在 `sensitive_op:<userId>:<deviceId>:<level>` 没有授权时抛 40119；
- * 2. 40119 的 `meta` 是**挑战描述符**：`needsVerification` / `availableMethods` /
- * `preferredMethod`，外加 `level` 与 `operationType`（补：verify 端点两个都必填，
+ * 服务端 40119 的 `meta` 是挑战描述符（level / operationType / availableMethods /
+ * challengeId）；弹窗验证成功后 `POST /security/sensitive/verify` 签发短时一次性 ticket，
+ * 本端口交给 runtime 写 `X-Sign-Ticket` 重放，目标守卫原子消费（一次重放后 state 不再有票）。
+ * 旧 `sensitive_op:<userId>:<deviceId>:<level>` 15 分钟设备级授权键已下线；无票不重放。
  */
-const sensitiveVerifyQueue = new SingletonPromise<boolean>()
+const sensitiveVerifyQueue = new SingletonPromise<StepUpTicket | null>()
 
 /**
  * 40119 挑战描述符。`level` / `operationType` 用 `@walnut/contract/security` 的封闭
@@ -32,6 +31,8 @@ const sensitiveVerifyQueue = new SingletonPromise<boolean>()
 export interface SensitiveChallengeDescriptor {
   level: IWalnutAdminConstSecurityLevel
   operationType: IWalnutAdminConstSecuritySensitiveType
+  /** 40119 meta.challengeId（verify 必填，ticket 绑定本次目标请求） */
+  challengeId: string
   /** 组件词表里的可用方式（服务端 method 词表已映射） */
   allowedMethods: VerifyAuthMethodType[]
 }
@@ -112,26 +113,31 @@ export function parseSensitiveChallenge(meta: unknown): SensitiveChallengeDescri
   }
 
   const challenge = meta as Record<string, unknown>
-  const { level, operationType } = challenge
+  const { level, operationType, challengeId } = challenge
 
-  if (!isSecurityLevel(level) || !isSensitiveOperationType(operationType)) {
+  if (
+    !isSecurityLevel(level) ||
+    !isSensitiveOperationType(operationType) ||
+    typeof challengeId !== 'string' ||
+    challengeId === '' ||
+    challengeId.length > 128
+  ) {
     return null
   }
 
   return {
     level,
     operationType,
+    challengeId,
     allowedMethods: toComponentMethods(challenge.availableMethods),
   }
 }
 
 /**
- * 打开全局二次验证弹窗并等结果（true = 已通过，可以重放原请求）。
- *
- * 描述符不可用时返回 false 且不弹窗 —— 拦截器会落到统一错误提示，而不是让用户在一个
- * 无法完成的弹窗里空转。
+ * 打开全局二次验证弹窗并等结果：成功返回一次性 step-up ticket（runtime 用它重放原请求）。
+ * 返回 `null` = 取消 / 未通过 / 描述符不可用（不弹窗）→ 不重放（宁可失败提示，不做无票重放）。
  */
-export function SingletonPromiseSensitiveVerify(meta: unknown): Promise<boolean> {
+export function SingletonPromiseSensitiveVerify(meta: unknown): Promise<StepUpTicket | null> {
   const compStoreVerifyAuth = useStoreCompVerifyAuth()
 
   return sensitiveVerifyQueue.run(async () => {
@@ -142,7 +148,7 @@ export function SingletonPromiseSensitiveVerify(meta: unknown): Promise<boolean>
         '[sensitive] 40119 的 meta 缺 level/operationType/可用验证方式，无法发起二次验证',
         meta,
       )
-      return false
+      return null
     }
 
     const result = await compStoreVerifyAuth.onOpenVerifyAuthModal({
@@ -154,9 +160,25 @@ export function SingletonPromiseSensitiveVerify(meta: unknown): Promise<boolean>
       sensitive: {
         level: descriptor.level,
         operationType: descriptor.operationType,
+        challengeId: descriptor.challengeId,
       },
     })
 
-    return result.verified
+    // 一次性 ticket 是重放目标请求的唯一凭证；verified=true 但缺 ticket（协议漂移）时
+    // 不重放（宁可失败提示，也不做无票重放）。
+    if (
+      result.verified &&
+      typeof result.sensitiveTicket === 'string' &&
+      result.sensitiveTicket !== ''
+    ) {
+      return {
+        ticket: result.sensitiveTicket,
+        ...(result.sensitiveTicketExpiresAt === undefined
+          ? {}
+          : { expiresAt: result.sensitiveTicketExpiresAt }),
+      }
+    }
+
+    return null
   })
 }

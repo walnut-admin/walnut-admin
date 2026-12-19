@@ -1,10 +1,12 @@
 <script lang="ts" setup>
 import type { InputHTMLAttributes } from 'vue'
 import type { IAppResponseError } from '@/utils/http/types'
-import * as opaque from '@serenity-kit/opaque'
+import { finishOpaqueLogin, startOpaqueLogin } from '@walnut/client/auth/opaque'
+import { OpaqueClientError } from '@walnut/contract/identity'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { verifyFinishAPI, verifyStartAPI } from '@/api/system/user_lock'
 import { AppConstLockMode } from '@/const/app'
+import { OPAQUE_SERVER_IDENTIFIER } from '@/const/auth'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreLock } from '@/store/modules/app/app-lock'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
@@ -13,12 +15,6 @@ import UnlockButton from './UnlockButton.vue'
 defineOptions({
   name: 'WAppLockUnlockPanel',
 })
-
-/**
- * 与 `user-auth.ts` 的登录 OPAQUE 交换必须用同一个 server identifier；漂移的症状是
- * fallback 的 `finishLogin` 永远返回 undefined（客户端判定为口令错）。
- */
-const opaqueServerIdentifier = 'walnut-admin'
 
 const { t } = useAppI18n()
 const appStoreLock = useAppStoreLock()
@@ -136,34 +132,29 @@ async function onFallbackSubmit() {
 
     // 方案①（Q8）：与登录同一套 OPAQUE 客户端序列，服务端落 `unlock` 命名空间状态、
     // 验证通过就地解锁且**不签发 token**。密码永不离开客户端。
-    const { clientLoginState, startLoginRequest } = opaque.client.startLogin({
-      password: loginPwd.value,
-    })
-    const loginResponse = await verifyStartAPI({ start: startLoginRequest })
+    const startState = await startOpaqueLogin(loginPwd.value)
+    const loginResponse = await verifyStartAPI({ start: startState.start })
 
-    const loginResult = opaque.client.finishLogin({
-      clientLoginState,
-      loginResponse,
+    const loginResult = await finishOpaqueLogin({
+      state: startState.state,
+      response: loginResponse,
       password: loginPwd.value,
-      identifiers: {
-        client: userName,
-        server: opaqueServerIdentifier,
-      },
+      identifier: userName,
+      serverIdentifier: OPAQUE_SERVER_IDENTIFIER,
+      expectedServerStaticPublicKey: import.meta.env.VITE_SERVER_STATIC_PUBLIC_KEY,
     })
 
-    // OPAQUE 口令错在客户端就返回 undefined —— 不调 verify/finish，因此服务端计不到次。
+    // OPAQUE 口令错在客户端就返回失败 —— 不调 verify/finish，因此服务端计不到次。
     // 倒计时只能由服务端 meta 驱动，这里不伪造退避。
-    if (!loginResult) {
-      fallbackError.value = t('app.security.lock.fallback.pwdErr')
+    if (!loginResult.ok) {
+      fallbackError.value =
+        loginResult.error === OpaqueClientError.PASSWORD_ERROR
+          ? t('app.security.lock.fallback.pwdErr')
+          : t('app.base.failure')
       return
     }
 
-    if (loginResult.serverStaticPublicKey !== import.meta.env.VITE_SERVER_STATIC_PUBLIC_KEY) {
-      fallbackError.value = t('app.base.failure')
-      return
-    }
-
-    await verifyFinishAPI({ finish: loginResult.finishLoginRequest })
+    await verifyFinishAPI({ finish: loginResult.finish })
     await appStoreLock.logicAfterUnlock()
   } catch (error) {
     // 40115（设备未完成 MFA）由响应拦截器跳 `/mfa-verified`； 已把该路由加入锁屏

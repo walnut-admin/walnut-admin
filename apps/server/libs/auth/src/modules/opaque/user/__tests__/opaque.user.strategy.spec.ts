@@ -13,7 +13,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('authOpaqueUserStrategy：P3 日志脱敏', () => {
+describe('authOpaqueUserStrategy：日志脱敏', () => {
   it('validate 日志只含 userName 摘要与 finish 长度', async () => {
     const validateOpaqueUser = vi.fn(async () => ({ userId: 'user-1' }))
     const strategy = new AuthOpaqueUserStrategy({ validateOpaqueUser } as never)
@@ -39,6 +39,7 @@ describe('authOpaqueUserStrategy：P3 日志脱敏', () => {
       '',
       'admin-web',
       '203.0.113.7',
+      ['admin'],
     )
 
     const logs = logSpy.mock.calls

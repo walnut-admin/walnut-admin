@@ -56,6 +56,26 @@ export class SysUserIdentityRepositoryService {
     return row?.value
   }
 
+  /**
+   * 读完整 identity 行（含 select:false 的 `value`）—— 与
+   * `getValueByUserIdTypeAndPurpose` 同一次查询，但保留 `status` / `verified`，
+   * 供登录 finder 在解密凭据前做统一可用性判定（BE-06）。仍只查一行。
+   */
+  async findByUserIdTypeAndPurposeWithValue(
+    userId: string,
+    type: IWalnutAdminConstSysUserIdentityType,
+    purpose: IWalnutAdminConstSysUserIdentityPurpose,
+    em?: EntityManager,
+  ) {
+    return this.getManager(em)
+      .createQueryBuilder(SysUserIdentityEntity, 'identity')
+      .addSelect('identity.value')
+      .where('identity.userId = :userId', { userId })
+      .andWhere('identity.type = :type', { type })
+      .andWhere('identity.purpose = :purpose', { purpose })
+      .getOne()
+  }
+
   // Find identity by userId, type and purpose
   async findByUserIdTypeAndPurpose(
     userId: string,

@@ -1,24 +1,35 @@
 <script setup lang="ts">
-import type { IOtpType } from '@walnut/contract'
-import type { AppAuthCapabilities } from '@/api/app-capabilities'
-import type { MiniAppPasswordError } from '@/api/app-password'
-import { OtpType } from '@walnut/contract'
+import type { PasswordChannel } from './password-controller'
+import type { WdInputEvent } from '@/types/wot-events'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onLoad, onShow, onUnload, ref } from 'wevu'
-import { loadAppAuthCapabilities } from '@/api/app-capabilities'
-import {
-  changeAppPassword,
-  sendPasswordReauthOtp,
-  setAppPassword,
-  verifyPasswordReauthOtp,
-} from '@/api/app-password'
 import { clearAuthSession } from '@/api/auth-token'
+import {
+  changeOpaquePassword,
+  getOpaquePasswordStatusAPI,
+  MiniAppOpaqueError,
+  opaqueReauthOtpSendAPI,
+  opaqueReauthOtpVerifyAPI,
+  setOpaquePasswordWithReauthTicket,
+} from '@/api/opaque'
+import { OTP_RESEND_SECONDS } from '@/api/otp'
 import PageShell from '@/components/PageShell/index.vue'
 import { t } from '@/i18n'
 import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
 import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
 import { describePasswordError } from '@/pages/login/password-error'
+import { readWotInputValue } from '@/utils/wot-event'
+import { createPasswordController } from './password-controller'
+
+/**
+ * 账号密码设置 / 修改页（OPAQUE 客户端走 WXWebAssembly 适配）。
+ *
+ * - 口令可用（status.usable=true）：旧口令 reauth → change-password；
+ * - 未设置 / 需重置（resetRequired / set=false）：已验证邮箱 / 手机号 OTP 取票 → register；
+ * - 新口令经本地策略 + 服务端口令强度（SHA-1 前缀 k-anonymity）检查；
+ * - 成功后服务端撤销全部会话，客户端清本地会话并回登录页。
+ */
 
 definePageJson({
   navigationBarTitleText: '账号密码',
@@ -27,70 +38,62 @@ definePageJson({
   },
 })
 
-interface WdInputEvent {
-  detail?: { value?: string }
-}
-
 const { themeClass } = useTheme()
 usePageTitle('miniapp.password.title', '账号密码')
 
-const capabilities = ref<AppAuthCapabilities | null>(null)
-const capabilitiesState = ref<'loading' | 'unknown' | 'ready'>('loading')
-const channel = ref<IOtpType>(OtpType.SMS)
-
-// 设置密码（首次设置 / 重置）
-const setCode = ref('')
-const setPasswordValue = ref('')
-const setSending = ref(false)
-const setLoading = ref(false)
-const setCountdown = ref(0)
-const setMessage = ref('')
-const setError = ref('')
-
-// 修改密码
-const currentPassword = ref('')
-const changeNewPassword = ref('')
-const changeLoading = ref(false)
-const changeMessage = ref('')
-const changeError = ref('')
-
+const done = ref(false)
+const countdown = ref(0)
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 
-const passwordEnabled = computed(
-  () => capabilitiesState.value !== 'ready' || capabilities.value?.password.enabled === true,
-)
-const channelLabel = computed(() =>
-  channel.value === OtpType.EMAIL
-    ? t('miniapp.auth.password.emailTab', '邮箱')
-    : t('miniapp.auth.password.smsTab', '手机号'),
-)
-const sendLabel = computed(() => {
-  if (setSending.value) return t('comp.base.loading', '发送中…')
-  if (setCountdown.value > 0) {
-    return `${t('miniapp.auth.otp.resend', '重新获取')} ${setCountdown.value}s`
-  }
-  return t('miniapp.auth.otp.send', '获取验证码')
+const controller = createPasswordController({
+  getStatus: () => getOpaquePasswordStatusAPI(),
+  changePassword: (input) => changeOpaquePassword(input),
+  sendReauthOtp: (type) => opaqueReauthOtpSendAPI({ type }),
+  verifyReauthOtp: (type, verifyCode) => opaqueReauthOtpVerifyAPI({ type, verifyCode }),
+  setPasswordWithTicket: (input) => setOpaquePasswordWithReauthTicket(input),
+  onDone: () => {
+    done.value = true
+    clearAuthSession()
+    wx.showToast({
+      title:
+        controller.mode.value === 'change'
+          ? t('miniapp.password.changeDone', '密码已修改，请重新登录。')
+          : t('miniapp.password.setDone', '密码已设置，请重新登录。'),
+      icon: 'success',
+      duration: 1500,
+    })
+    setTimeout(reLaunchToLogin, 900)
+  },
 })
-const canSendSetCode = computed(
-  () => passwordEnabled.value && !setSending.value && setCountdown.value === 0,
-)
-const canSubmitSet = computed(
-  () =>
-    passwordEnabled.value &&
-    !setLoading.value &&
-    setCode.value.trim().length > 0 &&
-    setPasswordValue.value.length >= 8,
-)
-const canSubmitChange = computed(
-  () =>
-    passwordEnabled.value &&
-    !changeLoading.value &&
-    currentPassword.value.length > 0 &&
-    changeNewPassword.value.length >= 8,
-)
+
+const {
+  statusState,
+  mode,
+  channel,
+  currentPassword,
+  newPassword,
+  verifyCode,
+  sendingOtp,
+  submitting,
+  phase,
+  otpMessage,
+  errorCode,
+  error,
+  canSendOtp,
+  canSubmitChange,
+  canSubmitSet,
+  load,
+  setChannel,
+  setCurrentPassword,
+  setNewPassword,
+  setVerifyCode,
+  sendOtp,
+  submitChange,
+  submitSet,
+} = controller
 
 onLoad(() => {
-  void refreshCapabilities()
+  void load()
 })
 
 onShow(() => {
@@ -101,320 +104,290 @@ onUnload(() => {
   stopCountdown()
 })
 
-async function refreshCapabilities() {
-  const value = await loadAppAuthCapabilities()
-  capabilities.value = value
-  capabilitiesState.value = value ? 'ready' : 'unknown'
-}
-
-function stopCountdown() {
+function stopCountdown(): void {
   if (countdownTimer !== null) {
     clearInterval(countdownTimer)
     countdownTimer = null
   }
 }
 
-function tickSetCountdown() {
-  setCountdown.value = Math.max(0, setCountdown.value - 1)
-  if (setCountdown.value === 0) stopCountdown()
-}
-
-function startCountdown() {
+function startCountdown(): void {
   stopCountdown()
-  setCountdown.value = 60
-  countdownTimer = setInterval(tickSetCountdown, 1000)
+  countdown.value = OTP_RESEND_SECONDS
+  countdownTimer = setInterval(() => {
+    countdown.value = Math.max(0, countdown.value - 1)
+    if (countdown.value === 0) stopCountdown()
+  }, 1000)
 }
 
-function switchChannel(next: IOtpType) {
-  if (channel.value === next) return
-  channel.value = next
-  setCode.value = ''
-  setError.value = ''
+function handleCurrentPasswordInput(event: WdInputEvent): void {
+  setCurrentPassword(readWotInputValue(event))
 }
 
-function handleSetCodeInput(event: WdInputEvent) {
-  setCode.value = event?.detail?.value ?? ''
+function handleNewPasswordInput(event: WdInputEvent): void {
+  setNewPassword(readWotInputValue(event))
 }
 
-function handleSetPasswordInput(event: WdInputEvent) {
-  setPasswordValue.value = event?.detail?.value ?? ''
+function handleCodeInput(event: WdInputEvent): void {
+  setVerifyCode(readWotInputValue(event))
 }
 
-function handleCurrentPasswordInput(event: WdInputEvent) {
-  currentPassword.value = event?.detail?.value ?? ''
+function switchChannel(next: PasswordChannel): void {
+  if (sendingOtp.value || submitting.value) return
+  setChannel(next)
 }
 
-function handleChangePasswordInput(event: WdInputEvent) {
-  changeNewPassword.value = event?.detail?.value ?? ''
+function retryStatus(): void {
+  void load()
 }
 
-async function handleSendSetCode() {
-  if (!canSendSetCode.value) return
+async function handleSendOtp(): Promise<void> {
+  if (countdown.value > 0) return
+  const ok = await sendOtp()
+  if (ok) startCountdown()
+}
 
-  setMessage.value = ''
-  setError.value = ''
-  setSending.value = true
-  try {
-    await sendPasswordReauthOtp(channel.value)
-    setMessage.value = t('miniapp.auth.otp.sent', '验证码已发送，请查收。')
-    startCountdown()
-  } catch (error) {
-    setError.value = describePasswordError(error as MiniAppPasswordError, t).message
-  } finally {
-    setSending.value = false
+async function handleSubmitChange(): Promise<void> {
+  await submitChange()
+}
+
+async function handleSubmitSet(): Promise<void> {
+  await submitSet()
+}
+
+const pageTitle = computed(() => t('miniapp.password.title', '账号密码'))
+const pageSubtitle = computed(() =>
+  mode.value === 'change'
+    ? t('miniapp.password.subtitleChange', '修改当前账号的登录密码')
+    : t('miniapp.password.subtitleSet', '通过已验证的邮箱或手机号设置登录密码'),
+)
+const loadingLabel = computed(() => t('miniapp.password.loading', '正在加载口令状态…'))
+const retryLabel = computed(() => t('miniapp.password.retry', '重试'))
+const changeTitle = computed(() => t('miniapp.password.changeTitle', '修改密码'))
+const setTitle = computed(() => t('miniapp.password.setTitle', '设置密码'))
+const currentPasswordLabel = computed(() => t('miniapp.password.currentPassword', '当前密码'))
+const currentPasswordPlaceholder = computed(() =>
+  t('miniapp.password.currentPasswordPlaceholder', '请输入当前密码'),
+)
+const newPasswordLabel = computed(() => t('miniapp.password.newPassword', '新密码'))
+const newPasswordPlaceholder = computed(() =>
+  t('miniapp.password.newPasswordPlaceholder', '请输入 8-80 位新密码'),
+)
+const codeLabel = computed(() => t('miniapp.password.code', '验证码'))
+const codePlaceholder = computed(() => t('miniapp.password.codePlaceholder', '请输入验证码'))
+const emailTabLabel = computed(() => t('miniapp.auth.password.emailTab', '邮箱'))
+const smsTabLabel = computed(() => t('miniapp.auth.password.smsTab', '手机号'))
+const sendLabel = computed(() => {
+  if (sendingOtp.value) return t('comp.base.loading', '发送中…')
+  if (countdown.value > 0) {
+    return `${t('miniapp.auth.otp.resend', '重新获取')} ${countdown.value}s`
   }
-}
-
-/** 设置/修改成功后服务端已撤销全部会话：本地清态并回登录页用新口令登录 */
-function completeAndRelogin(messageKey: string, fallback: string) {
-  clearAuthSession()
-  wx.showToast({ title: t(messageKey, fallback), icon: 'success', duration: 1500 })
-  setTimeout(reLaunchToLogin, 800)
-}
-
-async function handleSetPassword() {
-  if (!canSubmitSet.value) return
-
-  setMessage.value = ''
-  setError.value = ''
-  setLoading.value = true
-  try {
-    const ticket = await verifyPasswordReauthOtp({
-      type: channel.value,
-      verifyCode: setCode.value,
-    })
-    await setAppPassword({
-      password: setPasswordValue.value,
-      reauthToken: ticket.reauthToken,
-    })
-    completeAndRelogin('miniapp.auth.password.setDone', '密码已设置，请用新密码登录。')
-  } catch (error) {
-    setError.value = describePasswordError(error as MiniAppPasswordError, t).message
-  } finally {
-    setLoading.value = false
-  }
-}
-
-async function handleChangePassword() {
-  if (!canSubmitChange.value) return
-
-  changeMessage.value = ''
-  changeError.value = ''
-  changeLoading.value = true
-  try {
-    await changeAppPassword({
-      currentPassword: currentPassword.value,
-      newPassword: changeNewPassword.value,
-    })
-    completeAndRelogin('miniapp.auth.password.changeDone', '密码已修改，请用新密码登录。')
-  } catch (error) {
-    changeError.value = describePasswordError(error as MiniAppPasswordError, t).message
-  } finally {
-    changeLoading.value = false
-  }
-}
+  return t('miniapp.auth.otp.send', '获取验证码')
+})
+const sendDisabled = computed(() => !canSendOtp.value || countdown.value > 0)
+const changeSubmitLabel = computed(() =>
+  submitting.value
+    ? t('comp.base.loading', '处理中…')
+    : t('miniapp.password.changeSubmit', '确认修改'),
+)
+const setSubmitLabel = computed(() =>
+  submitting.value
+    ? t('comp.base.loading', '处理中…')
+    : t('miniapp.password.setSubmit', '确认设置'),
+)
+const otpSentLabel = computed(() => t('miniapp.auth.otp.sent', '验证码已发送，请查收。'))
+const errorMessage = computed(() => {
+  if (errorCode.value === null) return ''
+  return describePasswordError(new MiniAppOpaqueError(errorCode.value, error.value), t).message
+})
+const doneLabel = computed(() => t('miniapp.password.done', '操作成功，正在返回登录…'))
 </script>
 
 <template>
-  <PageShell
-    :class="themeClass"
-    :title="t('miniapp.password.title', '账号密码')"
-    :subtitle="t('miniapp.password.subtitle', '设置或修改登录密码')"
-  >
-    <view class="password">
-      <text v-if="!passwordEnabled" class="password__notice">
-        {{ t('miniapp.auth.password.channelDisabled', '密码登录未开通，请联系管理员。') }}
-      </text>
+  <PageShell :class="themeClass" :title="pageTitle" :subtitle="pageSubtitle" :show-scan="false">
+    <view class="password-page">
+      <view class="password-page__card">
+        <text v-if="statusState === 'loading'" class="password-page__notice">{{
+          loadingLabel
+        }}</text>
 
-      <template v-else>
-        <view class="password__card">
-          <text class="password__title">
-            {{ t('miniapp.auth.password.setTitle', '设置密码') }}
-          </text>
-          <text class="password__hint">
-            {{ t('miniapp.auth.password.setHint', '首次设置会向已验证的手机号或邮箱发送验证码。') }}
-          </text>
+        <template v-else-if="statusState === 'failed'">
+          <text class="password-page__error">{{ errorMessage || error }}</text>
+          <view class="password-page__actions">
+            <wd-button type="primary" block @click="retryStatus">{{ retryLabel }}</wd-button>
+          </view>
+        </template>
 
-          <view class="password__tabs">
-            <view
-              class="password__tab"
-              :class="{ 'password__tab--active': channel === OtpType.SMS }"
-              @tap="switchChannel(OtpType.SMS)"
+        <template v-else-if="phase === 'done'">
+          <text class="password-page__notice">{{ doneLabel }}</text>
+        </template>
+
+        <template v-else-if="mode === 'change'">
+          <text class="password-page__label">{{ changeTitle }}</text>
+          <view class="password-page__field">
+            <text class="password-page__label">{{ currentPasswordLabel }}</text>
+            <wd-input
+              :model-value="currentPassword"
+              :placeholder="currentPasswordPlaceholder"
+              password
+              clearable
+              @input="handleCurrentPasswordInput"
+            />
+          </view>
+          <view class="password-page__field">
+            <text class="password-page__label">{{ newPasswordLabel }}</text>
+            <wd-input
+              :model-value="newPassword"
+              :placeholder="newPasswordPlaceholder"
+              password
+              clearable
+              @input="handleNewPasswordInput"
+            />
+          </view>
+          <view class="password-page__actions">
+            <wd-button
+              type="primary"
+              block
+              :disabled="submitting || !canSubmitChange"
+              @click="handleSubmitChange"
             >
-              {{ t('miniapp.auth.password.smsTab', '手机号') }}
+              {{ changeSubmitLabel }}
+            </wd-button>
+          </view>
+          <text v-if="errorMessage" class="password-page__error">{{ errorMessage }}</text>
+        </template>
+
+        <template v-else>
+          <text class="password-page__label">{{ setTitle }}</text>
+
+          <view class="password-page__tabs">
+            <view
+              class="password-page__tab"
+              :class="{ 'password-page__tab--active': channel === 'email' }"
+              @tap="switchChannel('email')"
+            >
+              {{ emailTabLabel }}
             </view>
             <view
-              class="password__tab"
-              :class="{ 'password__tab--active': channel === OtpType.EMAIL }"
-              @tap="switchChannel(OtpType.EMAIL)"
+              class="password-page__tab"
+              :class="{ 'password-page__tab--active': channel === 'sms' }"
+              @tap="switchChannel('sms')"
             >
-              {{ t('miniapp.auth.password.emailTab', '邮箱') }}
+              {{ smsTabLabel }}
             </view>
           </view>
 
-          <view class="password__field">
-            <text class="password__label">{{ channelLabel }}</text>
-            <view class="password__code-row">
-              <view class="password__code-input">
+          <view class="password-page__field">
+            <text class="password-page__label">{{ codeLabel }}</text>
+            <view class="password-page__code-row">
+              <view class="password-page__code-input">
                 <wd-input
-                  :model-value="setCode"
-                  :placeholder="t('miniapp.auth.otp.codePlaceholder', '请输入验证码')"
+                  :model-value="verifyCode"
+                  :placeholder="codePlaceholder"
                   clearable
-                  @input="handleSetCodeInput"
+                  @input="handleCodeInput"
                 />
               </view>
               <view
-                class="password__send"
-                :class="{ 'password__send--disabled': !canSendSetCode }"
-                @tap="handleSendSetCode"
+                class="password-page__send"
+                :class="{ 'password-page__send--disabled': sendDisabled }"
+                @tap="handleSendOtp"
               >
                 {{ sendLabel }}
               </view>
             </view>
           </view>
 
-          <view class="password__field">
-            <text class="password__label">{{ t('miniapp.auth.password.newLabel', '新密码') }}</text>
+          <view class="password-page__field">
+            <text class="password-page__label">{{ newPasswordLabel }}</text>
             <wd-input
-              :model-value="setPasswordValue"
-              :placeholder="t('miniapp.auth.password.newPlaceholder', '8-128 个字符')"
+              :model-value="newPassword"
+              :placeholder="newPasswordPlaceholder"
               password
               clearable
-              @input="handleSetPasswordInput"
+              @input="handleNewPasswordInput"
             />
           </view>
 
-          <wd-button type="primary" block :disabled="!canSubmitSet" @click="handleSetPassword">
-            {{ t('miniapp.auth.password.setSubmit', '设置密码') }}
-          </wd-button>
-
-          <text v-if="setMessage" class="password__message">{{ setMessage }}</text>
-          <text v-if="setError" class="password__error">{{ setError }}</text>
-        </view>
-
-        <view class="password__card">
-          <text class="password__title">
-            {{ t('miniapp.auth.password.changeTitle', '修改密码') }}
-          </text>
-          <text class="password__hint">
-            {{ t('miniapp.auth.password.changeHint', '修改后其它设备会退出登录。') }}
-          </text>
-
-          <view class="password__field">
-            <text class="password__label">
-              {{ t('miniapp.auth.password.currentLabel', '当前密码') }}
-            </text>
-            <wd-input
-              :model-value="currentPassword"
-              :placeholder="t('miniapp.auth.password.currentPlaceholder', '请输入当前密码')"
-              password
-              clearable
-              @input="handleCurrentPasswordInput"
-            />
+          <view class="password-page__actions">
+            <wd-button
+              type="primary"
+              block
+              :disabled="submitting || !canSubmitSet"
+              @click="handleSubmitSet"
+            >
+              {{ setSubmitLabel }}
+            </wd-button>
           </view>
 
-          <view class="password__field">
-            <text class="password__label">{{ t('miniapp.auth.password.newLabel', '新密码') }}</text>
-            <wd-input
-              :model-value="changeNewPassword"
-              :placeholder="t('miniapp.auth.password.newPlaceholder', '8-128 个字符')"
-              password
-              clearable
-              @input="handleChangePasswordInput"
-            />
-          </view>
-
-          <wd-button
-            type="primary"
-            block
-            :disabled="!canSubmitChange"
-            @click="handleChangePassword"
-          >
-            {{ t('miniapp.auth.password.changeSubmit', '修改密码') }}
-          </wd-button>
-
-          <text v-if="changeMessage" class="password__message">{{ changeMessage }}</text>
-          <text v-if="changeError" class="password__error">{{ changeError }}</text>
-        </view>
-      </template>
+          <text v-if="otpMessage === 'sent'" class="password-page__notice">{{ otpSentLabel }}</text>
+          <text v-if="errorMessage" class="password-page__error">{{ errorMessage }}</text>
+        </template>
+      </view>
     </view>
   </PageShell>
 </template>
 
 <style>
-.password {
+.password-page {
   display: flex;
   flex-direction: column;
   gap: 24rpx;
 }
 
-.password__card {
+.password-page__card {
   padding: 32rpx;
   border: 1rpx solid var(--app-border);
   border-radius: 24rpx;
   background-color: var(--app-surface);
 }
 
-.password__title {
-  display: block;
-  color: var(--app-text);
-  font-size: 32rpx;
-  font-weight: 600;
+.password-page__field {
+  margin-bottom: 28rpx;
 }
 
-.password__hint {
-  display: block;
-  margin-top: 8rpx;
-  color: var(--app-text-muted);
-  font-size: 24rpx;
-  line-height: 1.6;
-}
-
-.password__tabs {
-  display: flex;
-  gap: 12rpx;
-  margin: 24rpx 0;
-}
-
-.password__tab {
-  flex: 1;
-  padding: 14rpx 0;
-  border: 1rpx solid var(--app-border);
-  border-radius: 12rpx;
-  color: var(--app-text-secondary);
-  font-size: 26rpx;
-  text-align: center;
-}
-
-.password__tab--active {
-  border-color: var(--app-primary, #4f6ef7);
-  color: var(--app-primary, #4f6ef7);
-  font-weight: 600;
-}
-
-.password__field {
-  margin-bottom: 24rpx;
-}
-
-.password__label {
+.password-page__label {
   display: block;
   margin-bottom: 12rpx;
   color: var(--app-text-secondary);
   font-size: 26rpx;
 }
 
-.password__code-row {
+.password-page__tabs {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 20rpx;
+  margin-bottom: 28rpx;
+}
+
+.password-page__tab {
+  flex: 1;
+  padding: 16rpx 0;
+  border: 1rpx solid var(--app-border);
+  border-radius: 16rpx;
+  color: var(--app-text-secondary);
+  font-size: 28rpx;
+  text-align: center;
+}
+
+.password-page__tab--active {
+  border-color: var(--app-primary, #4f6ef7);
+  color: var(--app-primary, #4f6ef7);
+  font-weight: 600;
+}
+
+.password-page__code-row {
   display: flex;
   align-items: center;
   gap: 16rpx;
 }
 
-.password__code-input {
+.password-page__code-input {
   flex: 1;
   min-width: 0;
 }
 
-.password__send {
+.password-page__send {
   flex: none;
   padding: 18rpx 24rpx;
   border: 1rpx solid var(--app-border);
@@ -424,31 +397,28 @@ async function handleChangePassword() {
   white-space: nowrap;
 }
 
-.password__send--disabled {
+.password-page__send--disabled {
   opacity: 0.45;
 }
 
-.password__notice {
-  display: block;
-  padding: 20rpx 24rpx;
-  border: 1rpx dashed var(--app-border);
-  border-radius: 16rpx;
-  color: var(--app-text-muted);
-  font-size: 24rpx;
+.password-page__actions {
+  margin-top: 40rpx;
 }
 
-.password__message {
+.password-page__notice {
   display: block;
-  margin-top: 20rpx;
+  margin-top: 24rpx;
   color: var(--app-text-secondary);
-  font-size: 24rpx;
+  font-size: 26rpx;
+  line-height: 1.6;
 }
 
-.password__error {
+.password-page__error {
   display: block;
-  margin-top: 20rpx;
+  margin-top: 24rpx;
   color: var(--app-danger);
   font-size: 26rpx;
   line-height: 1.6;
+  word-break: break-all;
 }
 </style>

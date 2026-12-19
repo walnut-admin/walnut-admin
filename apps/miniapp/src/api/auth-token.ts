@@ -1,15 +1,20 @@
 import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
-import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
+import type { KeyValueStorage } from '@/utils/storage'
+import { isWalnutAdminRootActor, WalnutAdminConstAppTokenKey } from '@walnut/contract'
 import { clearKeepAlive } from '@/composables/keep-alive'
+import { clearExportKey } from '@/utils/export-key'
+import { wxStorage } from '@/utils/storage'
+import { wxEncryptedStorage } from '@/utils/storage-crypto'
+import { emitAuthSessionChange } from './session-events'
 
 /**
- * 登录会话的本地存储（access token + sessionKey + 用户名）。
- *
- * 键用 contract 的 `ACCESS`（与 admin 的 `WALNUT_ACCESS_TOKEN` 同一 wire 语义）；值是本端
- * 自己的 JSON 包（多存 sessionKey / userName）。**不存密码**：记住我只存用户名。
- *
- * RT 与设备 id 走 `createAuthCredentialStore`（独立键）：非浏览器端的 jti 在登录 / 刷新
- * 响应体，必须自己存并在 `x-refresh-token` / `x-device-id` 里回传。
+ * 登录会话本地存储（AT + sessionKey + 用户名）；ACCESS 键用 contract 常量。
+ * 安全口径（AU-12 / W-23）：AT/RT/sessionKey 走 `@/utils/storage-crypto` 的 AES-256-GCM
+ * 加密适配层（密钥在独立文件、密文在 wx storage；失败 fail-closed，不写明文）。
+ * Round6 起 `sessionKey` **随 ACCESS 记录整体加密持久化**（浏览器式双因子签名需要跨冷启动 /
+ * 刷新可用；没有服务端 signKey 可替代）。`exportKey`（客户端加密根）仍是独立内存态。
+ * 边界：keyring 与密文同在小程序沙箱（best-effort，不能防同沙箱 / root）。
+ * 会话边界清 AT + RT + sessionKey；deviceId / 设备 RSA 登出不清。
  */
 
 export const REMEMBER_USERNAME_KEY = 'WALNUT_MINI_REMEMBER_USERNAME'
@@ -17,102 +22,124 @@ export const REMEMBER_USERNAME_KEY = 'WALNUT_MINI_REMEMBER_USERNAME'
 /** 服务端 `/system/device/initial` 签发的设备 id（`d1_...`）的本地存储键。 */
 export const DEVICE_ID_STORAGE_KEY = 'WALNUT_MINI_DEVICE_ID'
 
-/**
- * 小程序 per-session 签名密钥（signKey + keyId + 过期时间）的本地存储键。
- *
- * 与 AT / RT **分键**：signKey 绑定「用户 + 设备 + 会话」，登出 / 踢人 / 换绑后必须
- * 一起失效；单独一个键才能在不碰 AT/RT 的情况下按 40112 精确重签。
- */
-export const SIGN_KEY_STORAGE_KEY = 'WALNUT_MINI_SIGN_KEY'
-
 export interface AuthSession {
   accessToken: string
+  /**
+   * 会话签名根密钥（登录时一次性下发，base64 32B）。随 ACCESS 记录 AES-GCM 加密落盘，
+   * 冷启动自动恢复 → 与设备 aesKey 经 HKDF 派生双因子 HMAC key；登出 / 清态即删。
+   */
   sessionKey: string
   userName: string
 }
 
-/** 可注入的键值存储（单测用内存实现；运行期是 wx storage 包装）。 */
-export interface AuthStorage {
-  getItem: (key: string) => string | null
-  /** 返回是否真正写入持久层：`false` 时会话退化为内存态（见 createAuthTokenStore）。 */
-  setItem: (key: string, value: string) => boolean
-  removeItem: (key: string) => void
+/** 可注入的键值存储（单测用内存实现；运行期是 `@/utils/storage` 的 wx 适配层）。 */
+export type AuthStorage = KeyValueStorage
+
+const MAX_ACCESS_TOKEN_LENGTH = 64 * 1024
+const MAX_SESSION_KEY_LENGTH = 4 * 1024
+const MAX_USER_NAME_LENGTH = 512
+const MAX_REFRESH_TOKEN_LENGTH = 4 * 1024
+const MAX_DEVICE_ID_LENGTH = 512
+/** 头部回传 / header 注入的防线：凭据字符串里不允许 CR / LF / NUL。 */
+const UNSAFE_CREDENTIAL_CHARS = /[\r\n\0]/
+
+function isSafeCredentialString(value: string, maxLength: number): boolean {
+  return value.length <= maxLength && !UNSAFE_CREDENTIAL_CHARS.test(value)
 }
 
-function createWxStorage(): AuthStorage {
-  return {
-    getItem(key) {
-      try {
-        const value: unknown = wx.getStorageSync(key)
-        return typeof value === 'string' && value.length > 0 ? value : null
-      } catch {
-        return null
-      }
-    },
-    setItem(key, value) {
-      try {
-        wx.setStorageSync(key, value)
-        return true
-      } catch {
-        // 配额满 / 隐私模式：本次会话靠 store 的内存兜底（不阻断当前请求）。
-        return false
-      }
-    },
-    removeItem(key) {
-      try {
-        wx.removeStorageSync(key)
-      } catch {
-        // 同上。
-      }
-    },
+function parseAuthSession(value: unknown): AuthSession | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+
+  const candidate = value as {
+    accessToken?: unknown
+    sessionKey?: unknown
+    userName?: unknown
   }
-}
+  if (
+    typeof candidate.accessToken !== 'string' ||
+    candidate.accessToken.length === 0 ||
+    !isSafeCredentialString(candidate.accessToken, MAX_ACCESS_TOKEN_LENGTH) ||
+    typeof candidate.userName !== 'string' ||
+    !isSafeCredentialString(candidate.userName, MAX_USER_NAME_LENGTH)
+  ) {
+    return null
+  }
 
-function isAuthSession(value: unknown): value is AuthSession {
-  if (value === null || typeof value !== 'object') return false
-  const candidate = value as Partial<AuthSession>
-  return (
-    typeof candidate.accessToken === 'string' &&
-    candidate.accessToken.length > 0 &&
-    typeof candidate.sessionKey === 'string' &&
-    typeof candidate.userName === 'string'
-  )
+  // sessionKey 随 ACCESS 记录加密落盘（浏览器式双因子签名需要跨冷启动）；缺省 / 空串兼容
+  // 旧记录（升级前的旧会话没有持久化 sessionKey → 首笔签名请求前会提示重新登录）。
+  const sessionKey = candidate.sessionKey === undefined ? '' : candidate.sessionKey
+  if (
+    typeof sessionKey !== 'string' ||
+    !isSafeCredentialString(sessionKey, MAX_SESSION_KEY_LENGTH)
+  ) {
+    return null
+  }
+
+  return { accessToken: candidate.accessToken, sessionKey, userName: candidate.userName }
 }
 
 /**
- * 造一个 token store。**storage 是唯一真源**：`get()` 每次都读 storage，不做模块级
- * 会话缓存 —— 详见下方「为什么不能缓存」。
- *
- * 为什么不能缓存已读到的会话：退出登录 / 40102 清态 / 开发者工具「清除缓存」都可能
+ * token store：storage 为唯一真源（不做会话 memo；外部清 cache 立即未登录）；只保留
+ * 写失败时的内存兜底。sessionKey 与 AT 同记录（加密存储），冷启动可恢复。
  */
 export function createAuthTokenStore(storage: AuthStorage) {
   let unsavedSession: AuthSession | null = null
 
+  /** 落盘（由 storage 适配层整体 AES-GCM 加密）的 JSON 形状；sessionKey 同记录保护。 */
+  function serialize(session: AuthSession): string {
+    return JSON.stringify({
+      accessToken: session.accessToken,
+      sessionKey: session.sessionKey,
+      userName: session.userName,
+    })
+  }
+
   function read(): AuthSession | null {
-    const raw = storage.getItem(WalnutAdminConstAppTokenKey.ACCESS)
+    const key = WalnutAdminConstAppTokenKey.ACCESS
+    const raw = storage.getItem(key)
     if (!raw) return null
 
+    let parsed: unknown
     try {
-      const parsed: unknown = JSON.parse(raw)
-      return isAuthSession(parsed) ? parsed : null
+      parsed = JSON.parse(raw)
     } catch {
+      storage.removeItem(key)
       return null
     }
+
+    const session = parseAuthSession(parsed)
+    if (!session) {
+      // 坏形状 / 脏数据：fail-closed 并清掉，避免后续反复解析或半截态复活。
+      storage.removeItem(key)
+      return null
+    }
+
+    return session
   }
 
   return {
     get(): AuthSession | null {
-      return read() ?? unsavedSession
+      // 写失败时的内存态比 storage 里可能残留的旧会话更新：内存兜底优先。
+      if (unsavedSession !== null) return unsavedSession
+      return read()
     },
 
     getAccessToken(): string {
       return this.get()?.accessToken ?? ''
     },
 
-    set(session: AuthSession): void {
-      if (storage.setItem(WalnutAdminConstAppTokenKey.ACCESS, JSON.stringify(session))) {
+    set(session: AuthSession, options: { replacePersisted?: boolean } = {}): void {
+      if (options.replacePersisted === true) {
+        // 登录换会话：先清掉旧持久化 AT，写失败退化为内存态时旧会话也不会在重启后复活。
+        storage.removeItem(WalnutAdminConstAppTokenKey.ACCESS)
+      }
+
+      if (storage.setItem(WalnutAdminConstAppTokenKey.ACCESS, serialize(session))) {
         unsavedSession = null
       } else {
+        // 加密写入失败（vault 未就绪 / 配额满 / 宿主只读）：显式清除旧持久化值，
+        // 当前会话仅保留在内存兜底；重启后读不到旧账号 / 旧 token。
+        storage.removeItem(WalnutAdminConstAppTokenKey.ACCESS)
         unsavedSession = session
       }
     },
@@ -126,21 +153,33 @@ export function createAuthTokenStore(storage: AuthStorage) {
 
     clear(): void {
       unsavedSession = null
+      // 会话加密 key（含 OPAQUE 稳定根 / 存储 KEK）只在内存态：会话边界一起清空并零化。
+      clearExportKey()
       storage.removeItem(WalnutAdminConstAppTokenKey.ACCESS)
     },
   }
 }
 
-export const authTokenStore = createAuthTokenStore(createWxStorage())
+export const authTokenStore = createAuthTokenStore(wxEncryptedStorage)
 
 /**
  * 单个字符串凭证槽：storage 为唯一真源，写失败时退化为内存态（与 AT 的 store 同口径）。
  */
-function createStringCredentialSlot(storage: AuthStorage, key: string) {
+function createStringCredentialSlot(storage: AuthStorage, key: string, maxLength: number) {
   let unsavedValue: string | null = null
 
+  function readStored(): string {
+    const raw = storage.getItem(key)
+    if (!raw) return ''
+    if (!isSafeCredentialString(raw, maxLength)) {
+      storage.removeItem(key)
+      return ''
+    }
+    return raw
+  }
+
   function get(): string {
-    return storage.getItem(key) ?? unsavedValue ?? ''
+    return unsavedValue ?? readStored()
   }
 
   function clear(): void {
@@ -154,63 +193,18 @@ function createStringCredentialSlot(storage: AuthStorage, key: string) {
       return
     }
 
-    if (storage.setItem(key, value)) unsavedValue = null
-    else unsavedValue = value
-  }
-
-  return { get, set, clear }
-}
-
-/** 小程序 per-session 签名凭据（服务端登录/重发端点签发，客户端只做存储与过期判断）。 */
-export interface SignCredentials {
-  /** hex(authSessionKeyHash)，HMAC-SHA256 的 key */
-  signKey: string
-  /** `X-Sign-Key-Id` */
-  signKeyId: string
-  /** epoch 毫秒 */
-  expiresAt: number
-}
-
-function isSignCredentials(value: unknown): value is SignCredentials {
-  if (value === null || typeof value !== 'object') return false
-  const candidate = value as Partial<SignCredentials>
-  return (
-    typeof candidate.signKey === 'string' &&
-    candidate.signKey.length > 0 &&
-    typeof candidate.signKeyId === 'string' &&
-    candidate.signKeyId.length > 0 &&
-    typeof candidate.expiresAt === 'number' &&
-    Number.isFinite(candidate.expiresAt)
-  )
-}
-
-/**
- * 结构化凭证槽（JSON 包）：storage 为唯一真源，写失败退化为内存态。
- * 坏 JSON / 缺字段一律视为「没有签名凭据」（下一次业务请求会重新签发）。
- */
-function createSignCredentialSlot(storage: AuthStorage, key: string) {
-  let unsavedValue: SignCredentials | null = null
-
-  function get(): SignCredentials | null {
-    const raw = storage.getItem(key)
-    if (!raw) return unsavedValue
-
-    try {
-      const parsed: unknown = JSON.parse(raw)
-      return isSignCredentials(parsed) ? parsed : null
-    } catch {
-      return null
+    if (!isSafeCredentialString(value, maxLength)) {
+      clear()
+      return
     }
-  }
 
-  function clear(): void {
-    unsavedValue = null
-    storage.removeItem(key)
-  }
-
-  function set(credentials: SignCredentials): void {
-    if (storage.setItem(key, JSON.stringify(credentials))) unsavedValue = null
-    else unsavedValue = credentials
+    if (storage.setItem(key, value)) {
+      unsavedValue = null
+    } else {
+      // 写失败：清掉旧持久化值，避免重启后旧 RT 复活；本次值仅内存兜底。
+      storage.removeItem(key)
+      unsavedValue = value
+    }
   }
 
   return { get, set, clear }
@@ -218,14 +212,24 @@ function createSignCredentialSlot(storage: AuthStorage, key: string) {
 
 /**
  * RT jti 与设备 id 的本地存储，**与 AT 分键**（非浏览器端没有 cookie jar）。
- * 微信没有 OS 级 keychain，安全下限是：不落口令、与 AT 分键、会话终态一并清 RT；
- * deviceId 是设备级身份，跨会话复用，只在显式重置设备时清。
+ * RT 走加密 storage；deviceId 是设备级身份（非密钥，跨会话复用），可传明文独立存储
+ * （登录登记阶段不依赖 vault 预热），只在显式重置设备时清。设备 RSA（`WALNUT_MINI_DEVICE_RSA_KEY`）
+ * 单独由 `utils/device-rsa.ts` 管理，不在这里（登出不清）。
  */
-export function createAuthCredentialStore(storage: AuthStorage) {
-  const refreshToken = createStringCredentialSlot(storage, WalnutAdminConstAppTokenKey.REFRESH)
-  const deviceId = createStringCredentialSlot(storage, DEVICE_ID_STORAGE_KEY)
-  const signKey = createSignCredentialSlot(storage, SIGN_KEY_STORAGE_KEY)
-
+export function createAuthCredentialStore(
+  storage: AuthStorage,
+  deviceIdStorage: AuthStorage = storage,
+) {
+  const refreshToken = createStringCredentialSlot(
+    storage,
+    WalnutAdminConstAppTokenKey.REFRESH,
+    MAX_REFRESH_TOKEN_LENGTH,
+  )
+  const deviceId = createStringCredentialSlot(
+    deviceIdStorage,
+    DEVICE_ID_STORAGE_KEY,
+    MAX_DEVICE_ID_LENGTH,
+  )
   return {
     getRefreshToken: refreshToken.get,
     setRefreshToken: refreshToken.set,
@@ -233,15 +237,12 @@ export function createAuthCredentialStore(storage: AuthStorage) {
     getDeviceId: deviceId.get,
     setDeviceId: deviceId.set,
     clearDeviceId: deviceId.clear,
-    getSignCredentials: signKey.get,
-    setSignCredentials: signKey.set,
-    clearSignCredentials: signKey.clear,
   }
 }
 
 export type AuthCredentialStore = ReturnType<typeof createAuthCredentialStore>
 
-export const authCredentialStore = createAuthCredentialStore(createWxStorage())
+export const authCredentialStore = createAuthCredentialStore(wxEncryptedStorage, wxStorage)
 
 export function getRefreshToken(): string {
   return authCredentialStore.getRefreshToken()
@@ -267,19 +268,6 @@ export function clearDeviceId(): void {
   authCredentialStore.clearDeviceId()
 }
 
-/** 登录 / 重发端点签发的签名凭据（未登录或尚未签发时返回 null）。 */
-export function getSignCredentials(): SignCredentials | null {
-  return authCredentialStore.getSignCredentials()
-}
-
-export function setSignCredentials(credentials: SignCredentials): void {
-  authCredentialStore.setSignCredentials(credentials)
-}
-
-export function clearSignCredentials(): void {
-  authCredentialStore.clearSignCredentials()
-}
-
 export function getAuthSession(): AuthSession | null {
   return authTokenStore.get()
 }
@@ -288,42 +276,92 @@ export function getAccessToken(): string {
   return authTokenStore.getAccessToken()
 }
 
-export function setAuthSession(session: AuthSession): void {
-  authTokenStore.set(session)
-}
-
-export function updateAccessToken(accessToken: string): void {
-  authTokenStore.updateAccessToken(accessToken)
+export function setAuthSession(
+  session: AuthSession,
+  options: { replacePersisted?: boolean } = {},
+): void {
+  authTokenStore.set(session, options)
+  emitAuthSessionChange('login')
 }
 
 /**
- * 会话边界：清 AT + RT + signKey 与 keep-alive 缓存（页面缓存里有身份数据）。
- * RT / signKey 都属于会话，必须一起清，否则 40102 后还会拿已撤销的 jti 反复刷新，
- * 或拿已撤销的 signKey 继续签名；deviceId 是设备身份，跨会话复用，不在这里清。
+ * 只清持久化层里的会话凭据（AT / RT），不动内存兜底、不广播登出。
+ * vault 不可用 / 轮换写前失败时用于保证「重启后旧会话不可读」。
+ */
+export function clearPersistedAuthCredentials(): void {
+  wxEncryptedStorage.removeItem(WalnutAdminConstAppTokenKey.ACCESS)
+  wxEncryptedStorage.removeItem(WalnutAdminConstAppTokenKey.REFRESH)
+}
+
+export function updateAccessToken(accessToken: string): void {
+  const current = authTokenStore.get()
+  if (!current) return
+
+  const previousRole = roleSignatureFromToken(current.accessToken)
+  authTokenStore.updateAccessToken(accessToken)
+  const nextRole = roleSignatureFromToken(accessToken)
+  // 刷新可能顺带更新角色 / 授权版本（roleNames / currentRole / av）；导航投影据此重拉权限。
+  emitAuthSessionChange(previousRole !== nextRole ? 'role-change' : 'refresh')
+}
+
+/** AT 里的角色 / 授权版本快照（只用于判断刷新事件是 `refresh` 还是 `role-change`）。 */
+export function roleSignatureFromToken(accessToken: string): string {
+  const payload = decodeAccessTokenPayload(accessToken)
+  if (!payload) return ''
+  return [
+    payload.realm ?? '',
+    payload.roleMode ?? '',
+    payload.currentRole ?? '',
+    payload.currentRoleName ?? '',
+    (payload.roleNames ?? []).join(','),
+    String(payload.av ?? ''),
+  ].join('|')
+}
+
+/**
+ * 从服务端签发的 AT payload 推导 root 身份（不从 granted 权限串的 `*` 推断）。
+ * 语义同 `@walnut/contract` 的 `isWalnutAdminRootActor`：COMBINE 看 `roleNames` 是否含
+ * root，SWITCH 只看 `currentRoleName`；刷新 / 登出后重新读当前 AT 即最新身份。
+ */
+export function isRootAccessToken(accessToken: string): boolean {
+  const payload = decodeAccessTokenPayload(accessToken)
+  if (!payload) return false
+
+  const roleNames = Array.isArray(payload.roleNames)
+    ? payload.roleNames.filter((name): name is string => typeof name === 'string')
+    : []
+  const currentRoleName = typeof payload.currentRoleName === 'string' ? payload.currentRoleName : ''
+
+  return isWalnutAdminRootActor(payload.roleMode, roleNames, currentRoleName)
+}
+
+/** 当前会话是否为 root（storage 唯一真源，每次读当前 AT；登出 / 刷新后自动反映）。 */
+export function isCurrentSessionRoot(): boolean {
+  return isRootAccessToken(getAccessToken())
+}
+
+/**
+ * 会话边界：清 AT（含 sessionKey）+ RT 与 keep-alive 缓存（页面缓存里有
+ * 身份数据）；40102 后不能拿已撤销 jti 反复刷新。deviceId 与设备 RSA 是设备身份，跨会话
+ * 复用，**不在这里清**（`utils/device-rsa.ts` 独立生命周期）。
  */
 export function clearAuthSession(): void {
   clearKeepAlive()
   authTokenStore.clear()
   authCredentialStore.clearRefreshToken()
-  authCredentialStore.clearSignCredentials()
+  emitAuthSessionChange('logout')
 }
 
 /** 「记住我」只存用户名（不存密码）；登出时保留，方便下次登录。 */
 export function getRememberedUserName(): string {
-  try {
-    const value: unknown = wx.getStorageSync(REMEMBER_USERNAME_KEY)
-    return typeof value === 'string' ? value : ''
-  } catch {
-    return ''
-  }
+  return wxStorage.getItem(REMEMBER_USERNAME_KEY) ?? ''
 }
 
 export function setRememberedUserName(userName: string): void {
-  try {
-    if (userName) wx.setStorageSync(REMEMBER_USERNAME_KEY, userName)
-    else wx.removeStorageSync(REMEMBER_USERNAME_KEY)
-  } catch {
-    // 忽略：记住我失败不影响本次登录。
+  if (userName && isSafeCredentialString(userName, MAX_USER_NAME_LENGTH)) {
+    wxStorage.setItem(REMEMBER_USERNAME_KEY, userName)
+  } else {
+    wxStorage.removeItem(REMEMBER_USERNAME_KEY)
   }
 }
 

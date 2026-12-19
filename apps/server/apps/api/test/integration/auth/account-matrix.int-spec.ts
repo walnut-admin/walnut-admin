@@ -63,16 +63,14 @@ describe('account matrix fixture（集成库）', () => {
     expect(data.permissionStrings).not.toContain('system:role:update')
   })
 
-  it('禁用账号：登录被拒（40103/40104，取决于拒绝发生在口令还是状态检查）', async () => {
+  it('禁用账号：登录被拒且错误码收敛为 40103（精确错误码）', async () => {
     const api = await WalnutApiClient.create(app)
     deviceIds.push(api.deviceId)
 
     const attempt = await attemptHttpOpaqueLogin(api, app, matrix.accounts.disabled)
-    // 口令身份与状态检查的先后取决于登录链实现：两者都是「被拒」，但错误码不同
-    expect([
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS,
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCOUNT_BANNED,
-    ]).toContain(attempt.code)
+    // opaque 登录 finish 链把状态/角色拒绝统一收敛为 40103（受控、不泄露停用细节）
+    expect(attempt.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS)
+    expect(attempt.data).toBeNull()
   })
 
   it('TOTP 账号：受保护端点先 40114/40115，现算 6 位码 verify 后放行', async () => {

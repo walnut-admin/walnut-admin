@@ -28,8 +28,13 @@ import {
   WalnutAdminDecoratorVisitorDeny,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
+  WalnutAdminGuardRequireSensitive,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import {
   assembleSysDevice,
   SysDeviceDTOInitialRequest,
@@ -93,19 +98,26 @@ export class SysDeviceController {
     @Req() req: IWalnutAdminExpressRequest,
     @Body() payload: SysDeviceDTOInitialRequest,
   ) {
-    const { deviceId, locationInfo } = await this.deviceService.initial(req, payload, ctx.em)
+    const { deviceId, locationInfo, issueDeviceCookie } = await this.deviceService.initial(
+      req,
+      payload,
+      ctx.em,
+    )
 
-    // 有效期与「滑动续期」的间隔同源在 @walnut-server/const/app/cookie ——
-    // DeviceGuard 按同一个 maxAge 重发，两处口径不再各写一份
-    this.cookieService.setResponseCookie(req, [
-      {
-        key: WalnutAdminConstCookieKeys.DEVICE_ID,
-        value: deviceId,
-        options: {
-          maxAge: WalnutAdminConstDeviceCookieMaxAge,
+    // 有效期与「滑动续期」同源在 const/app/cookie；只有新签设备 / 已持签名 cookie 的浏览器重签
+    // 才下发 DEVICE_ID cookie。非浏览器 header 复用（reuseExistingRow）只回显、不签 cookie ——
+    // 否则匿名方拿既有 deviceId + 声明端 header 就能换到该设备的签名 cookie。
+    if (issueDeviceCookie) {
+      this.cookieService.setResponseCookie(req, [
+        {
+          key: WalnutAdminConstCookieKeys.DEVICE_ID,
+          value: deviceId,
+          options: {
+            maxAge: WalnutAdminConstDeviceCookieMaxAge,
+          },
         },
-      },
-    ])
+      ])
+    }
 
     return new SysDeviceDTOInitialResponse({
       deviceId,
@@ -211,6 +223,11 @@ export class SysDeviceController {
     operateType: WalnutAdminConstDecoratorLogOperateType.DEVICE_LOCK,
   })
   @RequireRealm(Realm.ADMIN)
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
+  })
   async lock(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -246,6 +263,11 @@ export class SysDeviceController {
     operateType: WalnutAdminConstDecoratorLogOperateType.DEVICE_UNLOCK,
   })
   @RequireRealm(Realm.ADMIN)
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
+  })
   async unlock(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -281,6 +303,11 @@ export class SysDeviceController {
     operateType: WalnutAdminConstDecoratorLogOperateType.DEVICE_BAN,
   })
   @RequireRealm(Realm.ADMIN)
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
+  })
   async ban(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -316,6 +343,11 @@ export class SysDeviceController {
     operateType: WalnutAdminConstDecoratorLogOperateType.DEVICE_UNBAN,
   })
   @RequireRealm(Realm.ADMIN)
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
+  })
   async unban(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,

@@ -1,5 +1,5 @@
 import type { WalnutTxContext } from '@walnut-server/db'
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common'
+import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import { AuthOpaqueAdminService } from '@walnut-server/auth'
 import {
@@ -29,6 +29,7 @@ import {
   AuthOpaqueFinishChangePasswordForAdminDTO,
   AuthOpaqueStartChangePasswordForAdminDTO,
 } from '../dto/opaque.dto'
+import { AuthOpaqueClientTypeGuard } from '../opaque.client-type.guard'
 
 /**
  * 2B：管理端按目标用户操作的口令面（改密 / 清密）。
@@ -42,6 +43,7 @@ const ADMIN_SENSITIVE_TARGET_OPTIONS = {
 
 @Controller(AuthRoutes.OPAQUE_ADMIN)
 @ApiTags('auth/opaque/admin')
+@UseGuards(AuthOpaqueClientTypeGuard)
 @RequireRealm(Realm.ADMIN)
 export class AuthOpaqueAdminController {
   constructor(private readonly authOpaqueAdminService: AuthOpaqueAdminService) {}

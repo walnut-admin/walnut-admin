@@ -73,25 +73,11 @@ export const DATA_SCOPE_SYSTEM_CHANNEL_EXEMPTIONS: IDataScopeSystemChannelExempt
     reason: '在线心跳（JwtOptional）允许匿名上报，请求可能没有登录用户',
   },
   {
-    file: 'libs/auth/src/modules/google/google.service.ts',
+    file: 'libs/auth/src/modules/oauth/shared/oauth-login.service.ts',
     kind: 'with-walnut-rls-transaction',
-    owner: 'auth/google',
+    owner: 'auth/oauth',
     reason:
-      'Google 登录前置：validateGoogle 在 guard 阶段（早于请求事务拦截器）执行，没有 ALS 描述符；必须用独立 system RLS 事务查/建用户与 OAuth 绑定',
-  },
-  {
-    file: 'libs/auth/src/modules/oauth/gitee/gitee.service.ts',
-    kind: 'with-walnut-rls-transaction',
-    owner: 'auth/oauth/gitee',
-    reason:
-      'Gitee 登录前置：guard 阶段无 ALS 描述符，按 provider 身份查/建用户必须走独立 system RLS 事务',
-  },
-  {
-    file: 'libs/auth/src/modules/oauth/github/github.service.ts',
-    kind: 'with-walnut-rls-transaction',
-    owner: 'auth/oauth/github',
-    reason:
-      'GitHub 登录前置：guard 阶段无 ALS 描述符，按 provider 身份查/建用户必须走独立 system RLS 事务',
+      '统一 OAuth/Google 登录链（loginWithOAuth / validateIdentity / validateGoogle）由共享 OAuthLoginService 自有显式 system RLS 事务完成解析/建号/绑定/签发；strategy guard 阶段只解析外部 profile / 验签，不在请求事务拦截器内（无 ALS 描述符）',
   },
   {
     file: 'libs/auth/src/modules/otp/otp.service.ts',
@@ -131,11 +117,11 @@ export const DATA_SCOPE_SYSTEM_CHANNEL_EXEMPTIONS: IDataScopeSystemChannelExempt
     reason: 'OTP 发送 / 验证是未登录前置（JwtFree），按 identifier 查/建用户',
   },
   {
-    file: 'apps/api/src/modules/auth/modules/app/app-password.controller.ts',
+    file: 'apps/api/src/modules/auth/modules/opaque/login/opaque.login.controller.ts',
     kind: 'decorator',
-    owner: 'auth/app-password',
+    owner: 'auth/opaque',
     reason:
-      'app 账号密码登录在 guard 阶段（passport strategy）读账号 / 身份行，早于请求事务；handler 级系统通道只服务登录入口（set/change/reauth 仍走请求上下文）',
+      '统一 OPAQUE 登录 start / finish 在认证前执行（JwtFree），需要读账号 / 身份记录与写登录前置缓存',
   },
   {
     file: 'apps/api/src/modules/auth/modules/refresh/refresh.controller.ts',

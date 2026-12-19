@@ -1,0 +1,519 @@
+{
+  "formatVersion": 1,
+  "kind": "demo-dataset",
+  "datasetVersion": "2026-12-18.v1",
+  "generator": "walnut-db-demo-seed@1",
+  "seed": "walnut-demo-2026-12-18",
+  "asOf": "2026-12-18T14:30:00.000Z",
+  "timeRange": {
+    "from": "2026-09-19T14:30:00.000Z",
+    "to": "2026-12-18T14:30:00.000Z"
+  },
+  "summary": {
+    "tables": 16,
+    "rows": 556,
+    "byTable": {
+      "sys_dept": 17,
+      "sys_post": 10,
+      "sys_role": 3,
+      "sys_user": 21,
+      "sys_employee": 19,
+      "sys_role_menu": 57,
+      "sys_role_dept": 3,
+      "sys_user_role": 26,
+      "sys_user_preference": 21,
+      "sys_device": 24,
+      "sys_user_device": 22,
+      "app_demo": 22,
+      "sys_log_auth": 174,
+      "sys_log_operate": 100,
+      "app_monitor_user": 25,
+      "app_error": 12
+    }
+  },
+  "tables": [
+    {
+      "name": "sys_dept",
+      "file": "sys_dept.json",
+      "rowCount": 17,
+      "columns": [
+        "id",
+        "parent_id",
+        "dept_code",
+        "dept_name",
+        "leader",
+        "phone",
+        "email",
+        "sort_order",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "upsert",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [],
+      "sha256": "99710bbb1d7a8d1f82f806aa850059403bc19b933cea8405f2b2cd858458fb9c"
+    },
+    {
+      "name": "sys_post",
+      "file": "sys_post.json",
+      "rowCount": 10,
+      "columns": [
+        "id",
+        "post_code",
+        "post_name",
+        "sort_order",
+        "status",
+        "remark",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "upsert",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [],
+      "sha256": "e3075c5ed5c43cc02c56df3be1873509c8cc789bf1f66f1f83a39c4628eddf8b"
+    },
+    {
+      "name": "sys_role",
+      "file": "sys_role.json",
+      "rowCount": 3,
+      "columns": [
+        "id",
+        "role_name",
+        "description",
+        "sort_order",
+        "status",
+        "created_at",
+        "updated_at",
+        "data_scope",
+        "realm"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "upsert",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [],
+      "sha256": "9524a8061dccb758abb53f4b08c0e194dec53de004aaf86aa6633e961e81863d"
+    },
+    {
+      "name": "sys_user",
+      "file": "sys_user.json",
+      "rowCount": 21,
+      "columns": [
+        "id",
+        "user_name",
+        "nick_name",
+        "age",
+        "gender",
+        "avatar",
+        "description",
+        "status",
+        "role_mode",
+        "current_role_id",
+        "mfa_setup",
+        "created_at",
+        "updated_at",
+        "dept_id",
+        "realm"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "upsert",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [
+        "sys_dept",
+        "sys_role",
+        "seed:sys_role"
+      ],
+      "sha256": "8f9ec08fb6ffe21ef48fc486f9552ce56c545a8df488cf905d2d8b94b3de02fc"
+    },
+    {
+      "name": "sys_employee",
+      "file": "sys_employee.json",
+      "rowCount": 19,
+      "columns": [
+        "id",
+        "employee_no",
+        "employee_name",
+        "dept_id",
+        "post_id",
+        "user_id",
+        "entry_date",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "upsert",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [
+        "sys_dept",
+        "sys_post",
+        "sys_user"
+      ],
+      "sha256": "c8df500f39a803a12d09ccb5bd070c888b536aac535bb7eb0be59d588a5717d7"
+    },
+    {
+      "name": "sys_role_menu",
+      "file": "sys_role_menu.json",
+      "rowCount": 57,
+      "columns": [
+        "role_id",
+        "menu_id"
+      ],
+      "primaryKey": [
+        "role_id",
+        "menu_id"
+      ],
+      "writeMode": "insert",
+      "conflictKeys": [
+        "role_id",
+        "menu_id"
+      ],
+      "dependsOn": [
+        "sys_role",
+        "seed:sys_menu"
+      ],
+      "sha256": "153eb74d1332f56f534ba6c59f23682e58b5d44aaee735ead538d38f408b947d"
+    },
+    {
+      "name": "sys_role_dept",
+      "file": "sys_role_dept.json",
+      "rowCount": 3,
+      "columns": [
+        "role_id",
+        "dept_id"
+      ],
+      "primaryKey": [
+        "role_id",
+        "dept_id"
+      ],
+      "writeMode": "insert",
+      "conflictKeys": [
+        "role_id",
+        "dept_id"
+      ],
+      "dependsOn": [
+        "sys_role",
+        "sys_dept"
+      ],
+      "sha256": "3e69f24a97b32fcf6ad8eb105393522020707081154830cf976f50fecd67b313"
+    },
+    {
+      "name": "sys_user_role",
+      "file": "sys_user_role.json",
+      "rowCount": 26,
+      "columns": [
+        "user_id",
+        "role_id"
+      ],
+      "primaryKey": [
+        "user_id",
+        "role_id"
+      ],
+      "writeMode": "insert",
+      "conflictKeys": [
+        "user_id",
+        "role_id"
+      ],
+      "dependsOn": [
+        "sys_user",
+        "sys_role",
+        "seed:sys_role"
+      ],
+      "sha256": "aa0dcd8cb0070c06a4263175155ef75564f7e774f7071164b2fbe15d46338504"
+    },
+    {
+      "name": "sys_user_preference",
+      "file": "sys_user_preference.json",
+      "rowCount": 21,
+      "columns": [
+        "id",
+        "user_id",
+        "font_size",
+        "dark",
+        "reduced_motion",
+        "color_mode",
+        "cvd",
+        "locale",
+        "layout_mode",
+        "layout",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "upsert",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [
+        "sys_user"
+      ],
+      "sha256": "2120911d8975ca18827d521e8e89ce8c6d1e156065b1a43cda3268db0207bf3e"
+    },
+    {
+      "name": "sys_device",
+      "file": "sys_device.json",
+      "rowCount": 24,
+      "columns": [
+        "id",
+        "device_name",
+        "device_id",
+        "device_info",
+        "hardware_info",
+        "location_info",
+        "location_history",
+        "sr_height",
+        "sr_width",
+        "vp_height",
+        "vp_width",
+        "ip",
+        "ip_history",
+        "active",
+        "locked",
+        "banned",
+        "private",
+        "geo_longitude",
+        "geo_latitude",
+        "risk_score",
+        "created_at",
+        "updated_at",
+        "stale"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "upsert",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [],
+      "sha256": "19e7e4d32664f14a5a723567dd4fe9e56d07d4568389e46c277362ae8beebc18"
+    },
+    {
+      "name": "sys_user_device",
+      "file": "sys_user_device.json",
+      "rowCount": 22,
+      "columns": [
+        "id",
+        "device_name",
+        "user_id",
+        "device_id",
+        "link",
+        "locked",
+        "last_active_at",
+        "trusted",
+        "trusted_expired_at",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "upsert",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [
+        "sys_user",
+        "sys_device"
+      ],
+      "sha256": "948e56e2e42ead99a1ae0d58ac653ad26c942ef0c24774fff6330c3377d26e3b"
+    },
+    {
+      "name": "app_demo",
+      "file": "app_demo.json",
+      "rowCount": 22,
+      "columns": [
+        "id",
+        "demo_string",
+        "demo_phone_number",
+        "demo_string_array",
+        "demo_number",
+        "demo_number_array",
+        "demo_boolean",
+        "demo_boolean_array",
+        "demo_date",
+        "demo_date_array",
+        "demo_enum",
+        "demo_enum_array",
+        "demo_uuid",
+        "demo_uuid_array",
+        "demo_object",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "dept_id"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "upsert",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [
+        "sys_dept",
+        "sys_user"
+      ],
+      "sha256": "7b60ce0502ea043b3abbd81e087a5a593fbfad83ba02000948957fe2ede34ed3"
+    },
+    {
+      "name": "sys_log_auth",
+      "file": "sys_log_auth.json",
+      "rowCount": 174,
+      "columns": [
+        "id",
+        "ip",
+        "location",
+        "os",
+        "browser",
+        "user_id",
+        "user_name",
+        "identifier",
+        "success",
+        "msg",
+        "type",
+        "device_id",
+        "authenticated_at",
+        "client_type",
+        "realm"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "append",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [],
+      "sha256": "db40b4303040cb2e422e3ac1f89b7184b69e9307566fe58fa794cdd3e1971634"
+    },
+    {
+      "name": "sys_log_operate",
+      "file": "sys_log_operate.json",
+      "rowCount": 100,
+      "columns": [
+        "id",
+        "title",
+        "action_type",
+        "operation",
+        "method",
+        "url",
+        "http_version",
+        "location",
+        "os",
+        "browser",
+        "status_code",
+        "request_data",
+        "response_data",
+        "raw_request_data",
+        "raw_response_data",
+        "corresponding_ms",
+        "user_id",
+        "user_name",
+        "device_id",
+        "ip",
+        "invoking_method",
+        "success",
+        "snapshot_before",
+        "snapshot_after",
+        "operated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "append",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [],
+      "sha256": "11d98b86abe6e7db2bacc15d3e22a509500d1a23778fc0a21674bcbc248edb72"
+    },
+    {
+      "name": "app_monitor_user",
+      "file": "app_monitor_user.json",
+      "rowCount": 25,
+      "columns": [
+        "id",
+        "visitor_id",
+        "user_id",
+        "device_id",
+        "auth",
+        "focus",
+        "is_left",
+        "current_router",
+        "first_visit_at",
+        "last_active_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "append",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [
+        "sys_user",
+        "sys_device"
+      ],
+      "sha256": "cda92445fefe2dbc3cf0d320baa8e0a2fa94294a33f2c880a6a902fb3591e57d"
+    },
+    {
+      "name": "app_error",
+      "file": "app_error.json",
+      "rowCount": 12,
+      "columns": [
+        "id",
+        "message",
+        "stack",
+        "status_code",
+        "path",
+        "method",
+        "headers",
+        "payload",
+        "raw_payload",
+        "error_type",
+        "user_id",
+        "response_code",
+        "response_msg",
+        "ip",
+        "env",
+        "created_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "writeMode": "append",
+      "conflictKeys": [
+        "id"
+      ],
+      "dependsOn": [
+        "sys_user"
+      ],
+      "sha256": "fccbda214ad6409aa83023fa2c085e60379d9f111bae0c61518deef0fd9e8a9f"
+    }
+  ]
+}

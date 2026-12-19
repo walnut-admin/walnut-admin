@@ -6,6 +6,7 @@ import { createRouter, createWebHistory, useRoute, useRouter } from 'vue-router'
 import { useAppMessage } from '@/hooks/component/useMessage'
 import { AppI18n } from '@/locales/index'
 import { builtinRoutes } from './routes/builtin'
+import { createDynamicRouteManager } from './utils/dynamic-routes'
 import { parseQuery, stringifyQuery } from './utils/query'
 
 export const AppRouter = createRouter({
@@ -15,6 +16,9 @@ export const AppRouter = createRouter({
   stringifyQuery,
   parseQuery,
 })
+
+/** 动态权限路由树的唯一管理器（登出 / 40120 / 切角色 / 首登都走它） */
+export const appDynamicRoutes = createDynamicRouteManager(AppRouter)
 
 /**
  * 只做 `app.use(router)`。

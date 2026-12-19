@@ -1,27 +1,49 @@
 <script setup lang="ts">
 import type { IOtpType } from '@walnut/contract'
+import type { LoginMethod, LoginStep, MfaStatusPhase, MfaStatusTransition } from './login-flow'
+import type { MobileAuthCapabilities } from '@/api/capabilities'
 import type { MobileOtpError } from '@/api/otp'
 import type { SecureStorageMode, SecureStorageStatus } from '@/session/secure-storage'
+import type { StoredAuthSession } from '@/session/session'
 import { OtpType } from '@walnut/contract'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { deviceApi, mfaApi, otpApi } from '@/api'
+import {
+  authCapabilitiesApi,
+  deviceApi,
+  mfaApi,
+  opaqueApi,
+  otpApi,
+  sessionApi,
+  sessionStore,
+} from '@/api'
 import { hasTotpChannel } from '@/api/mfa'
 import { isLoginIdentifierValid, OTP_RESEND_SECONDS, toMobileOtpError } from '@/api/otp'
+import { appLock } from '@/app-lock'
 import {
   getSessionStorageMode,
   getSessionStorageStatus,
   sessionStorageReady,
   subscribeSessionStorageStatus,
 } from '@/http/http'
-import { canUseAdminCapabilities, getSessionRealm } from '@/session/session'
+import { decodeAccessTokenPayload } from '@/session/jwt'
+import { mfaStepUpTracker } from '@/session/mfa-step-up'
+import {
+  canSelectLoginMethod,
+  canSubmitPasswordLogin,
+  createMfaStatusCheckingState,
+  describeOpaqueLoginError,
+  MFA_SETUP_REQUIRED_MESSAGE,
+  resolveLoginMethodAvailability,
+  resolveMfaStatusTransition,
+  resolveMfaVerifyTransition,
+  resolvePostLoginMfaDecision,
+} from './login-flow'
 
 /**
- * 登录页：OTP（短信 / 邮箱）；登录成功后按 AT 的账号 realm 决定是否进入 MFA。
- *
- * - 密码 tab 只占位 / 禁用：B4 的 `/auth/app/password/*` 未落地，不渲染必败表单；
- * - 单 APK：不再按构建形态展示「管理员 App / 用户 App」，realm 由登录账号决定；
- * - OPAQUE 不在 M1：桌面壳的 WASM 方案在原生 WebView 的可用性未验证，先不接。
+ * 登录页：OTP（短信 / 邮箱）+ 统一 OPAQUE 密码登录（能力驱动显隐）；登录后按 AT realm 分流 MFA。
+ * 密码 tab 由 `/auth/capabilities` 的 `opaque.enabled` 控制，探测失败 fail-closed 隐藏；
+ * CAP 仍由 fetch-client 统一求解并在 40111/40116/40117 重放。
  *
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.3 M1
  * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §3.1/§4.2
@@ -29,12 +51,17 @@ import { canUseAdminCapabilities, getSessionRealm } from '@/session/session'
 
 const router = useRouter()
 
+const method = ref<LoginMethod>('otp')
+const authCapabilities = ref<MobileAuthCapabilities | null>(null)
 const channel = ref<IOtpType>(OtpType.SMS)
 const identifier = ref('')
 const verifyCode = ref('')
+const password = ref('')
 const mfaCode = ref('')
 
-const step = ref<'login' | 'mfa'>('login')
+const step = ref<LoginStep>('login')
+// F3：`verify` 分流下 `mfa/status` 未确认前不展示验证码/不进首页；失败时停在可重试的错误态
+const mfaStatusPhase = ref<MfaStatusPhase>('checking')
 const sending = ref(false)
 const submitting = ref(false)
 const error = ref('')
@@ -43,17 +70,30 @@ const countdown = ref(0)
 const deviceReady = ref(false)
 const storageStatus = ref<SecureStorageStatus | 'pending'>('pending')
 const storageMode = ref<SecureStorageMode>('memory')
+/** 指纹失效 / lockout 走「其他方式登录」时由 app-lock controller 写入的一次性说明。 */
+const lockNotice = computed(() => appLock.state.notice)
 
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 let unsubscribeStorage: (() => void) | null = null
 
 const isSms = computed(() => channel.value === OtpType.SMS)
+const passwordEnabled = computed(
+  () => resolveLoginMethodAvailability(authCapabilities.value).password,
+)
 const canSubmit = computed(
   () =>
     deviceReady.value &&
     !submitting.value &&
     identifier.value.trim() !== '' &&
     verifyCode.value.trim() !== '',
+)
+const canSubmitPassword = computed(() =>
+  canSubmitPasswordLogin({
+    deviceReady: deviceReady.value,
+    submitting: submitting.value,
+    identifier: identifier.value,
+    password: password.value,
+  }),
 )
 
 function clearTimer(): void {
@@ -101,6 +141,37 @@ function selectChannel(next: IOtpType): void {
   error.value = ''
 }
 
+function selectOtpChannel(next: IOtpType): void {
+  const methodChanged = method.value !== 'otp'
+  method.value = 'otp'
+
+  if (methodChanged) {
+    error.value = ''
+    info.value = ''
+    verifyCode.value = ''
+  }
+
+  selectChannel(next)
+}
+
+function selectMethod(next: LoginMethod): void {
+  if (next === method.value) return
+  if (!canSelectLoginMethod(next, authCapabilities.value)) return
+
+  method.value = next
+  error.value = ''
+  info.value = ''
+  verifyCode.value = ''
+}
+
+watch(passwordEnabled, (enabled) => {
+  if (!enabled && method.value === 'password') {
+    method.value = 'otp'
+    error.value = ''
+    info.value = ''
+  }
+})
+
 onMounted(async () => {
   await sessionStorageReady
   // 先订阅再读快照：避免两次读取之间漏掉状态变化。
@@ -111,11 +182,31 @@ onMounted(async () => {
   storageStatus.value = getSessionStorageStatus()
   storageMode.value = getSessionStorageMode()
 
+  void authCapabilitiesApi
+    .load()
+    .then((value) => {
+      authCapabilities.value = value
+    })
+    .catch(() => {
+      authCapabilities.value = null
+    })
+
   try {
     await deviceApi.ensureRegistered()
     deviceReady.value = true
   } catch (reason) {
     error.value = `设备登记失败：${reason instanceof Error ? reason.message : String(reason)}`
+  }
+
+  // 冷启动恢复（F3）：路由守卫把「AT 仍要求 MFA 验证」的会话送回登录页；这里恢复 MFA 步骤并
+  // 重新探测 `mfa/status`，而不是展示登录表单或让首页误称「已登录」。
+  const existing = sessionStore.getSession()
+  if (
+    existing !== null &&
+    resolvePostLoginMfaDecision(decodeAccessTokenPayload(existing.accessToken)) === 'verify' &&
+    !mfaStepUpTracker.isVerified(existing)
+  ) {
+    await beginMfaVerification()
   }
 })
 
@@ -145,6 +236,92 @@ async function sendCode(): Promise<void> {
   }
 }
 
+function applyMfaStatusTransition(transition: MfaStatusTransition): void {
+  mfaStatusPhase.value = transition.phase
+  error.value = transition.error
+  info.value = transition.info
+}
+
+/**
+ * 重新探测 MFA 通道（F3）：`mfa/status` 失败时**不**回退首页——AT 的 `verify` 声明说明第二因子
+ * 尚未完成，首页「已登录」是误导且受保护请求会被服务端 40114/40115 拦；停在 MFA 错误态可重试。
+ */
+async function loadMfaStatus(): Promise<void> {
+  applyMfaStatusTransition(createMfaStatusCheckingState())
+  try {
+    const status = await mfaApi.getStatus()
+    applyMfaStatusTransition(
+      resolveMfaStatusTransition({ ok: true, hasTotp: hasTotpChannel(status) }),
+    )
+  } catch (reason) {
+    applyMfaStatusTransition(resolveMfaStatusTransition({ ok: false, error: reason }))
+  }
+}
+
+async function beginMfaVerification(): Promise<void> {
+  step.value = 'mfa'
+  mfaCode.value = ''
+  await loadMfaStatus()
+}
+
+async function retryMfaStatus(): Promise<void> {
+  if (mfaStatusPhase.value === 'checking') return
+  await loadMfaStatus()
+}
+
+/** MFA 错误态的退出口：尽力撤服务端 RT 并清本地态，回到登录表单（避免用户被卡死）。 */
+async function signOutToLoginForm(): Promise<void> {
+  if (submitting.value) return
+  submitting.value = true
+  error.value = ''
+  info.value = ''
+  try {
+    await sessionApi.signout()
+  } catch {
+    // 服务端撤 RT 失败不阻塞本地登出：本地会话必须清掉，否则路由守卫会继续把 /login 送回 MFA 态
+    sessionStore.clearAuthSession()
+    await sessionStore.flush()
+  } finally {
+    submitting.value = false
+    // 本地 step-up 标记也必须清掉：否则同 sid 的会话若再次出现会被守卫当作已测
+    mfaStepUpTracker.clear()
+    step.value = 'login'
+    mfaCode.value = ''
+    mfaStatusPhase.value = 'checking'
+    error.value = ''
+    info.value = ''
+  }
+}
+
+async function completeLogin(session: StoredAuthSession): Promise<void> {
+  // 新的登录会话（新 sid）：先清旧会话的 step-up 标记，避免换会话后沿用旧标记
+  mfaStepUpTracker.clear()
+  // 不按 realm 硬编码：服务端登录签发时把 `mfaSetupRequired`（策略要求）写入 AT，
+  // 客户端按 payload 的 mfaSetup / mfaVerified / mfaSetupRequired 分流。
+  const payload = decodeAccessTokenPayload(session.accessToken)
+  const decision = resolvePostLoginMfaDecision(payload)
+
+  if (decision === 'setup-required') {
+    // 移动端没有 MFA 首绑 UI：撤销刚建立的会话并留在登录页提示去 Web 账号中心绑定，
+    // 避免用户带着一个「所有业务端点都会 40114」的会话进入首页。
+    try {
+      await sessionApi.signout()
+    } catch {
+      // 服务端撤 RT 失败不阻塞本地登出（sessionApi 内部已尝试清本地态）
+    }
+    error.value = MFA_SETUP_REQUIRED_MESSAGE
+    return
+  }
+
+  if (decision === 'verify') {
+    // 进入 MFA 步骤并确认通道；失败留在 MFA 错误态（可重试），只有验证码校验成功才进首页。
+    await beginMfaVerification()
+    return
+  }
+
+  await router.replace({ name: 'home' })
+}
+
 async function submitLogin(): Promise<void> {
   error.value = ''
   info.value = ''
@@ -161,25 +338,32 @@ async function submitLogin(): Promise<void> {
       identifier: identifier.value,
       verifyCode: verifyCode.value,
     })
-
-    // realm 由服务端按账号签发：只有 admin realm 才走 MFA 前置。
-    if (canUseAdminCapabilities(getSessionRealm(session))) {
-      try {
-        const status = await mfaApi.getStatus()
-        if (hasTotpChannel(status)) {
-          step.value = 'mfa'
-          info.value = '请输入身份验证器中的 6 位动态码'
-          return
-        }
-      } catch {
-        // 状态读取失败不否定已建立的会话；真正的 MFA 义务由后续受保护请求的
-        // 40114 / 40115 兜底（M1 首页不调用受保护业务端点）。
-      }
-    }
-
-    await router.replace({ name: 'home' })
+    await completeLogin(session)
   } catch (reason) {
     error.value = describeOtpError(reason)
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function submitPasswordLogin(): Promise<void> {
+  error.value = ''
+  info.value = ''
+
+  if (!canSubmitPassword.value) {
+    error.value = '请填写完整的登录信息'
+    return
+  }
+
+  submitting.value = true
+  try {
+    const session = await opaqueApi.login({
+      identifier: identifier.value,
+      password: password.value,
+    })
+    await completeLogin(session)
+  } catch (reason) {
+    error.value = describeOpaqueLoginError(reason)
   } finally {
     submitting.value = false
   }
@@ -196,11 +380,29 @@ async function submitMfa(): Promise<void> {
 
   submitting.value = true
   try {
-    await mfaApi.verifyTotp(mfaCode.value)
+    const verifiedSession = await mfaApi.verifyTotp(mfaCode.value)
+    // F3-R：AT 的 mfaVerified 是设备信任语义（trusted=false 时仍为 false），必须用本地 step-up
+    // 标记告诉守卫「本次会话已完成第二因子」，否则 router.replace('home') 会被弹回登录页。
+    if (!mfaStepUpTracker.markVerified(verifiedSession)) {
+      error.value = '两步验证已通过，但无法记录当前会话的验证状态，请重试或退出后重新登录。'
+      info.value = ''
+      return
+    }
+    const transition = resolveMfaVerifyTransition({ ok: true })
+    error.value = transition.error
+    info.value = transition.info
+    if (transition.clearCode) mfaCode.value = ''
     await router.replace({ name: 'home' })
   } catch (reason) {
-    error.value =
-      reason instanceof Error && reason.message ? reason.message : '第二因子验证失败，请重试'
+    const transition = resolveMfaVerifyTransition({
+      ok: false,
+      error: reason,
+      sessionPresent: sessionStore.getSession() !== null,
+    })
+    step.value = transition.step
+    error.value = transition.error
+    info.value = transition.info
+    if (transition.clearCode) mfaCode.value = ''
   } finally {
     submitting.value = false
   }
@@ -212,8 +414,15 @@ async function submitMfa(): Promise<void> {
     <header class="hero">
       <p class="eyebrow">Walnut</p>
       <h1 class="title">登录</h1>
-      <p class="subtitle">使用手机号或邮箱验证码登录；管理员账号登录后按需完成两步验证。</p>
+      <p class="subtitle">
+        使用手机号或邮箱验证码登录，也可切换账号密码登录；管理员账号登录后按需完成两步验证。
+      </p>
     </header>
+
+    <p v-if="lockNotice" class="warning lock-notice" role="status" data-testid="app-lock-notice">
+      <span>{{ lockNotice }}</span>
+      <button type="button" class="notice-dismiss" @click="appLock.dismissNotice()">知道了</button>
+    </p>
 
     <p
       v-if="storageStatus === 'unavailable'"
@@ -242,9 +451,9 @@ async function submitMfa(): Promise<void> {
           type="button"
           role="tab"
           class="tab"
-          :aria-selected="isSms"
-          :class="{ active: isSms }"
-          @click="selectChannel(OtpType.SMS)"
+          :aria-selected="method === 'otp' && isSms"
+          :class="{ active: method === 'otp' && isSms }"
+          @click="selectOtpChannel(OtpType.SMS)"
         >
           手机验证码
         </button>
@@ -252,84 +461,164 @@ async function submitMfa(): Promise<void> {
           type="button"
           role="tab"
           class="tab"
-          :aria-selected="!isSms"
-          :class="{ active: !isSms }"
-          @click="selectChannel(OtpType.EMAIL)"
+          :aria-selected="method === 'otp' && !isSms"
+          :class="{ active: method === 'otp' && !isSms }"
+          @click="selectOtpChannel(OtpType.EMAIL)"
         >
           邮箱验证码
         </button>
-        <!-- B4 前只占位：不渲染必败表单，也不发任何请求。 -->
-        <button type="button" class="tab" disabled title="B4 未开放">密码</button>
+        <button
+          v-if="passwordEnabled"
+          type="button"
+          role="tab"
+          class="tab"
+          :aria-selected="method === 'password'"
+          :class="{ active: method === 'password' }"
+          data-testid="login-password-tab"
+          @click="selectMethod('password')"
+        >
+          密码
+        </button>
       </div>
 
-      <label class="field">
-        <span>{{ isSms ? '手机号' : '邮箱' }}</span>
-        <input
-          v-model="identifier"
-          :type="isSms ? 'tel' : 'email'"
-          :placeholder="isSms ? '13800138000' : 'name@example.com'"
-          autocomplete="username"
-          :disabled="submitting"
-        />
-      </label>
-
-      <label class="field">
-        <span>验证码</span>
-        <div class="code-row">
+      <template v-if="method === 'otp'">
+        <label class="field">
+          <span>{{ isSms ? '手机号' : '邮箱' }}</span>
           <input
-            v-model="verifyCode"
-            type="text"
-            inputmode="numeric"
-            placeholder="6 位验证码"
-            autocomplete="one-time-code"
+            v-model="identifier"
+            :type="isSms ? 'tel' : 'email'"
+            :placeholder="isSms ? '13800138000' : 'name@example.com'"
+            autocomplete="username"
             :disabled="submitting"
           />
-          <button
-            type="button"
-            class="secondary"
-            :disabled="sending || countdown > 0 || !deviceReady"
-            @click="sendCode"
-          >
-            {{ countdown > 0 ? `${countdown}s` : sending ? '发送中…' : '获取验证码' }}
-          </button>
-        </div>
-      </label>
+        </label>
 
-      <button
-        type="button"
-        class="primary"
-        :disabled="!canSubmit"
-        data-testid="login-submit"
-        @click="submitLogin"
-      >
-        {{ submitting ? '登录中…' : '登录' }}
-      </button>
+        <label class="field">
+          <span>验证码</span>
+          <div class="code-row">
+            <input
+              v-model="verifyCode"
+              type="text"
+              inputmode="numeric"
+              placeholder="6 位验证码"
+              autocomplete="one-time-code"
+              :disabled="submitting"
+            />
+            <button
+              type="button"
+              class="secondary"
+              :disabled="sending || countdown > 0 || !deviceReady"
+              @click="sendCode"
+            >
+              {{ countdown > 0 ? `${countdown}s` : sending ? '发送中…' : '获取验证码' }}
+            </button>
+          </div>
+        </label>
+
+        <button
+          type="button"
+          class="primary"
+          :disabled="!canSubmit"
+          data-testid="login-submit"
+          @click="submitLogin"
+        >
+          {{ submitting ? '登录中…' : '登录' }}
+        </button>
+      </template>
+
+      <template v-else>
+        <label class="field">
+          <span>用户名 / 邮箱 / 手机号</span>
+          <input
+            v-model="identifier"
+            type="text"
+            placeholder="用户名 / 邮箱 / 手机号"
+            autocomplete="username"
+            :disabled="submitting"
+            data-testid="password-identifier"
+          />
+        </label>
+
+        <label class="field">
+          <span>密码</span>
+          <input
+            v-model="password"
+            type="password"
+            placeholder="请输入密码"
+            autocomplete="current-password"
+            :disabled="submitting"
+            data-testid="password-input"
+          />
+        </label>
+
+        <button
+          type="button"
+          class="primary"
+          :disabled="!canSubmitPassword"
+          data-testid="password-login-submit"
+          @click="submitPasswordLogin"
+        >
+          {{ submitting ? '登录中…' : '登录' }}
+        </button>
+      </template>
     </section>
 
     <section v-else class="card" data-testid="mfa-step">
       <h2 class="section-title">两步验证</h2>
-      <p class="hint">账号已开启 TOTP。请输入身份验证器中的 6 位动态码或一枚备用码。</p>
 
-      <label class="field">
-        <span>动态码 / 备用码</span>
-        <input
-          v-model="mfaCode"
-          type="text"
-          inputmode="numeric"
-          placeholder="000000"
-          autocomplete="one-time-code"
+      <template v-if="mfaStatusPhase === 'ready'">
+        <p class="hint">账号已开启 TOTP。请输入身份验证器中的 6 位动态码或一枚备用码。</p>
+
+        <label class="field">
+          <span>动态码 / 备用码</span>
+          <input
+            v-model="mfaCode"
+            type="text"
+            inputmode="numeric"
+            placeholder="000000"
+            autocomplete="one-time-code"
+            :disabled="submitting"
+            data-testid="mfa-code"
+          />
+        </label>
+
+        <button
+          type="button"
+          class="primary"
+          :disabled="submitting || mfaCode.trim() === ''"
+          data-testid="mfa-submit"
+          @click="submitMfa"
+        >
+          {{ submitting ? '验证中…' : '完成验证' }}
+        </button>
+      </template>
+
+      <template v-else-if="mfaStatusPhase === 'checking'">
+        <p class="hint" role="status" data-testid="mfa-status-loading">正在确认两步验证方式…</p>
+      </template>
+
+      <template v-else>
+        <!-- F3：mfa/status 失败/无 TOTP 通道时停在错误态，不回退首页；重试会重新探测 -->
+        <p class="hint">已停止进入首页：当前会话尚未完成两步验证。</p>
+        <button
+          type="button"
+          class="primary"
           :disabled="submitting"
-        />
-      </label>
-
-      <button
-        type="button"
-        class="primary"
-        :disabled="submitting || mfaCode.trim() === ''"
-        @click="submitMfa"
-      >
-        {{ submitting ? '验证中…' : '完成验证' }}
-      </button>
+          data-testid="mfa-status-retry"
+          @click="retryMfaStatus"
+        >
+          重试
+        </button>
+        <button
+          type="button"
+          class="secondary"
+          :disabled="submitting"
+          data-testid="mfa-signout"
+          @click="signOutToLoginForm"
+        >
+          退出并重新登录
+        </button>
+      </template>
     </section>
 
     <p v-if="error" class="error" role="alert" data-testid="login-error">{{ error }}</p>
@@ -337,7 +626,7 @@ async function submitMfa(): Promise<void> {
 
     <footer class="foot">
       <span>{{ deviceReady ? '设备已登记' : '正在登记设备…' }}</span>
-      <span>密码登录将在后续批次开放</span>
+      <span>{{ passwordEnabled ? '支持验证码 / 密码登录' : '支持验证码登录' }}</span>
     </footer>
   </main>
 </template>
@@ -394,7 +683,8 @@ async function submitMfa(): Promise<void> {
 
 .tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 6px;
   padding: 4px;
   border-radius: 10px;
@@ -521,6 +811,24 @@ async function submitMfa(): Promise<void> {
   color: #fcd34d;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.lock-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.notice-dismiss {
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid #78350f;
+  border-radius: 7px;
+  background: transparent;
+  color: #fcd34d;
+  font-size: 11px;
+  cursor: pointer;
 }
 
 .foot {

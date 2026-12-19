@@ -149,7 +149,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     expect(row.roles_list?.[0]?.id).toBe(bizRoleId)
   })
 
-  it('create roles=[]（显式空）→ junction 空 + currentRole=null（P1-18：与 update 口径对齐，不再落 defaultRole）', async () => {
+  it('create roles=[]（显式空）→ junction 空 + currentRole=null（与 update 口径对齐，不再落 defaultRole）', async () => {
     const created = await createUser('D1', [])
 
     expect(created.roles).toEqual([])
@@ -169,7 +169,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     expect(rows[0]?.current_role_id).toBeNull()
   })
 
-  it('update → status 翻转（启停）+ roles 整组替换持久化；roles=[] 时 currentRole 归空（P1-18）', async () => {
+  it('update → status 翻转（启停）+ roles 整组替换持久化；roles=[] 时 currentRole 归空', async () => {
     const created = await createUser('U1', [bizRoleId])
 
     const updateRes = await api.root('PUT', api.apiPath(`/system/user/${created.id}`), {
@@ -218,7 +218,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     expect(row.currentRole).toBe(bizRoleId)
   })
 
-  it('P1-18：移除 current 角色后 currentRole 重置为新集合首角色（不再沿用已移出角色）', async () => {
+  it('移除 current 角色后 currentRole 重置为新集合首角色（不再沿用已移出角色）', async () => {
     const created = await createUser('CUR', [bizRoleId])
     expect(created.currentRole).toBe(bizRoleId)
 
@@ -256,7 +256,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     expect(list.data[0]?.roles_list).toBeUndefined()
   })
 
-  it('me/role/switch：行值 COMBINE 拒（40000）；零配置下 switchable + junction 双角色可切（P2-19）', async () => {
+  it('me/role/switch：行值 COMBINE 拒（40000）；零配置下 switchable + junction 双角色可切', async () => {
     // fixture 行值 combinable：switch 直接拒
     const combineSwitch = await api.root(
       'PATCH',
@@ -407,7 +407,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     expectOk(clearAgain, 'opaque admin clearPassword again')
   })
 
-  it('create 用户名重复 → DB 23505 映射为受控 40000（P1-7：不再兜底 50000）', async () => {
+  it('create 用户名重复 → DB 23505 映射为受控 40000（不再兜底 50000）', async () => {
     await createUser('DUP', [])
     const duplicate = await api.root('POST', api.apiPath('/system/user'), userPayload('DUP', []))
     // 响应形态不变（HTTP 200 + 业务码壳），handler 把 23505 收敛为 BAD_REQUEST，约束名进 _devMsg

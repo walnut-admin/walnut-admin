@@ -17,6 +17,7 @@ import { bodyOf, WalnutApiClient } from '../../api/helpers/api-client'
 import { overrideAppSettings } from '../../api/helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../api/helpers/auth-login'
 import { createApiApp } from '../../api/helpers/create-api-app'
+import { clearOtpSendQuota } from '../../api/helpers/otp-abuse'
 import { WALNUT_TEST_USER_AGENT } from '../../api/helpers/sign-handshake'
 
 /**
@@ -48,6 +49,9 @@ describe('miniapp 客户端管道 × 后端契约（真实 HTTP/PG/Redis）', ()
 
   beforeAll(async () => {
     app = await createApiApp()
+    // 共享 supertest 源 IP：先清掉前面 spec 累积的 OTP 发送 IP / 设备配额，后续 OTP send
+    // 才不会被统一限流挡成 42901（本文件不测 IP 限流）。
+    await clearOtpSendQuota(app)
     // 引导：1 次 device/initial + CAP + 签名握手（真实全链）
     api = await WalnutApiClient.create(app)
     deviceIdsToCleanup.push(api.deviceId)
@@ -105,6 +109,7 @@ describe('miniapp 客户端管道 × 后端契约（真实 HTTP/PG/Redis）', ()
         fixture?.userName ?? '',
         ...deviceIdsToCleanup,
       )
+      await clearOtpSendQuota(app)
     }
     await app?.close()
   })

@@ -278,7 +278,7 @@ describe('B7b user_lock (on real PG)', () => {
       expect(await countLocks(userId)).toBe(0)
     })
 
-    it('D2：lockPwdHash 空串不覆盖既有 hash，也不刷新 lockPwdUpdatedAt', async () => {
+    it('lockPwdHash 空串不覆盖既有 hash，也不刷新 lockPwdUpdatedAt', async () => {
       const userId = await seedUser()
 
       const first = await lockRepo.insertOrUpdateUserLockPre(userId, { lockPwdHash: 'keep-me' })

@@ -1,6 +1,7 @@
 import type { ExecutionContext } from '@nestjs/common'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminExceptionUserLocked } from '@walnut-server/exceptions/business/auth'
+import { ClientType } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardLock } from '../lock.guard'
 
@@ -14,6 +15,10 @@ import { WalnutAdminGuardLock } from '../lock.guard'
  * 「旧写法会红」的判据：用例 1/2 断言 `checkIsLocked` 与 `runWithLock` **一次都没有被调用**。
  * 旧代码必调（带 undefined / false），这两条会立刻红。
  */
+
+const COOKIE_DEVICE = `d1_${'c'.repeat(32)}`
+const HEADER_DEVICE = `d1_${'b'.repeat(32)}`
+const NATIVE_DEVICE = `d1_${'a'.repeat(32)}`
 
 interface ILockMocks {
   checkIsLocked: ReturnType<typeof vi.fn>
@@ -40,7 +45,14 @@ function createGuard(lockFree = false): { guard: WalnutAdminGuardLock; mocks: IL
   return { guard, mocks }
 }
 
-function createContext(options: { deviceId?: unknown; user?: unknown } = {}): ExecutionContext {
+function createContext(
+  options: {
+    deviceId?: unknown
+    headers?: Record<string, unknown>
+    user?: unknown
+    auth?: unknown
+  } = {},
+): ExecutionContext {
   const signedCookies: Record<string, unknown> = {}
 
   if ('deviceId' in options) {
@@ -49,7 +61,9 @@ function createContext(options: { deviceId?: unknown; user?: unknown } = {}): Ex
 
   const request = {
     signedCookies,
+    headers: options.headers ?? {},
     user: 'user' in options ? options.user : { userId: 'user-1' },
+    ...(options.auth === undefined ? {} : { auth: options.auth }),
   }
 
   return {
@@ -99,17 +113,17 @@ describe('lock guard：deviceId 判空（isNil 语义，不再是 === null）', 
     const { guard, mocks } = createGuard()
     mocks.checkIsLocked.mockResolvedValue(true)
 
-    const error = await caught(guard.canActivate(createContext({ deviceId: 'device-1' })))
+    const error = await caught(guard.canActivate(createContext({ deviceId: COOKIE_DEVICE })))
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionUserLocked)
-    expect(mocks.checkIsLocked).toHaveBeenCalledWith('user-1', 'device-1')
+    expect(mocks.checkIsLocked).toHaveBeenCalledWith('user-1', COOKIE_DEVICE)
   })
 
   it('缓存命中未锁 ⇒ 放行，且不回源 DB', async () => {
     const { guard, mocks } = createGuard()
     mocks.checkIsLocked.mockResolvedValue(false)
 
-    await expect(guard.canActivate(createContext({ deviceId: 'device-1' }))).resolves.toBe(true)
+    await expect(guard.canActivate(createContext({ deviceId: COOKIE_DEVICE }))).resolves.toBe(true)
     expect(mocks.getLockForGuard).not.toHaveBeenCalled()
   })
 
@@ -117,26 +131,196 @@ describe('lock guard：deviceId 判空（isNil 语义，不再是 === null）', 
     const { guard, mocks } = createGuard()
     mocks.getLockForGuard.mockResolvedValue({ isLocked: true, isCrossDevice: true })
 
-    const error = await caught(guard.canActivate(createContext({ deviceId: 'device-1' })))
+    const error = await caught(guard.canActivate(createContext({ deviceId: COOKIE_DEVICE })))
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionUserLocked)
-    expect(mocks.getLockForGuard).toHaveBeenCalledWith('user-1', 'device-1')
-    expect(mocks.setDeviceLockCache).toHaveBeenCalledWith('user-1', 'device-1', true, true)
-    expect(mocks.runWithLock.mock.calls[0]?.[0]).toContain('user-1:device-1')
+    expect(mocks.getLockForGuard).toHaveBeenCalledWith('user-1', COOKIE_DEVICE)
+    expect(mocks.setDeviceLockCache).toHaveBeenCalledWith('user-1', COOKIE_DEVICE, true, true)
+    expect(mocks.runWithLock.mock.calls[0]?.[0]).toContain(`user-1:${COOKIE_DEVICE}`)
     expect(mocks.runWithLock.mock.calls[0]?.[0]).not.toContain('undefined')
   })
 
   it('lockFree 端点 / 无 user 仍然直接放行（既有语义不变）', async () => {
     const free = createGuard(true)
-    await expect(free.guard.canActivate(createContext({ deviceId: 'device-1' }))).resolves.toBe(
+    await expect(free.guard.canActivate(createContext({ deviceId: COOKIE_DEVICE }))).resolves.toBe(
       true,
     )
     expect(free.mocks.checkIsLocked).not.toHaveBeenCalled()
 
     const noUser = createGuard()
     await expect(
-      noUser.guard.canActivate(createContext({ user: undefined, deviceId: 'device-1' })),
+      noUser.guard.canActivate(createContext({ user: undefined, deviceId: COOKIE_DEVICE })),
     ).resolves.toBe(true)
     expect(noUser.mocks.checkIsLocked).not.toHaveBeenCalled()
+  })
+})
+
+describe('lock guard：设备来源（浏览器只认签名 cookie / 原生端回落 x-device-id）', () => {
+  it('浏览器（AT ct=admin-web）签名 cookie 解析设备，cookie 优先于裸 header', async () => {
+    const { guard, mocks } = createGuard()
+    mocks.checkIsLocked.mockResolvedValue(true)
+
+    const error = await caught(
+      guard.canActivate(
+        createContext({
+          deviceId: COOKIE_DEVICE,
+          headers: { 'x-device-id': HEADER_DEVICE },
+          user: { userId: 'user-1', ct: ClientType.ADMIN_WEB },
+          auth: {},
+        }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionUserLocked)
+    expect(mocks.checkIsLocked).toHaveBeenCalledWith('user-1', COOKIE_DEVICE)
+    expect(mocks.checkIsLocked).not.toHaveBeenCalledWith('user-1', HEADER_DEVICE)
+  })
+
+  it.each([ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const)(
+    '浏览器（AT ct=%s）仅带裸 x-device-id header → header 被忽略，跳过锁定检查',
+    async (clientType) => {
+      const { guard, mocks } = createGuard()
+
+      await expect(
+        guard.canActivate(
+          createContext({
+            headers: { 'x-device-id': HEADER_DEVICE },
+            user: { userId: 'user-1', ct: clientType },
+            auth: {},
+          }),
+        ),
+      ).resolves.toBe(true)
+
+      expect(mocks.checkIsLocked).not.toHaveBeenCalled()
+      expect(mocks.runWithLock).not.toHaveBeenCalled()
+    },
+  )
+
+  it('浏览器 AT 不能用自报 x-client-type 把裸 header 降档成原生通道', async () => {
+    const { guard, mocks } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          headers: { 'x-device-id': HEADER_DEVICE, 'x-client-type': ClientType.MINIAPP },
+          user: { userId: 'user-1', ct: ClientType.ADMIN_WEB },
+          auth: {},
+        }),
+      ),
+    ).resolves.toBe(true)
+
+    expect(mocks.checkIsLocked).not.toHaveBeenCalled()
+  })
+
+  it.each([ClientType.MINIAPP, ClientType.MOBILE_APP] as const)(
+    '原生端（AT ct=%s）仅带 x-device-id header → 用 header 设备查锁（锁定 ⇒ 40118）',
+    async (clientType) => {
+      const { guard, mocks } = createGuard()
+      mocks.checkIsLocked.mockResolvedValue(true)
+
+      const error = await caught(
+        guard.canActivate(
+          createContext({
+            headers: { 'x-device-id': NATIVE_DEVICE },
+            user: { userId: 'user-1', ct: clientType },
+            auth: {},
+          }),
+        ),
+      )
+
+      expect(error).toBeInstanceOf(WalnutAdminExceptionUserLocked)
+      expect(mocks.checkIsLocked).toHaveBeenCalledWith('user-1', NATIVE_DEVICE)
+    },
+  )
+
+  it('原生端 header 设备缓存 miss ⇒ 锁内回源 DB，键里带 header 设备 id', async () => {
+    const { guard, mocks } = createGuard()
+    mocks.getLockForGuard.mockResolvedValue({ isLocked: true, isCrossDevice: true })
+
+    const error = await caught(
+      guard.canActivate(
+        createContext({
+          headers: { 'x-device-id': NATIVE_DEVICE },
+          user: { userId: 'user-1', ct: ClientType.MINIAPP },
+          auth: {},
+        }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionUserLocked)
+    expect(mocks.getLockForGuard).toHaveBeenCalledWith('user-1', NATIVE_DEVICE)
+    expect(mocks.setDeviceLockCache).toHaveBeenCalledWith('user-1', NATIVE_DEVICE, true, true)
+    expect(mocks.runWithLock.mock.calls[0]?.[0]).toContain(`user-1:${NATIVE_DEVICE}`)
+    expect(mocks.runWithLock.mock.calls[0]?.[0]).not.toContain('undefined')
+  })
+
+  it('原生端签名 cookie 优先于 header；签名错 cookie（false）归一后回落 header', async () => {
+    const cookieFirst = createGuard()
+    cookieFirst.mocks.checkIsLocked.mockResolvedValue(false)
+
+    await expect(
+      cookieFirst.guard.canActivate(
+        createContext({
+          deviceId: COOKIE_DEVICE,
+          headers: { 'x-device-id': HEADER_DEVICE },
+          user: { userId: 'user-1', ct: ClientType.MINIAPP },
+          auth: {},
+        }),
+      ),
+    ).resolves.toBe(true)
+    expect(cookieFirst.mocks.checkIsLocked).toHaveBeenCalledWith('user-1', COOKIE_DEVICE)
+
+    const badCookie = createGuard()
+    badCookie.mocks.checkIsLocked.mockResolvedValue(true)
+
+    const error = await caught(
+      badCookie.guard.canActivate(
+        createContext({
+          deviceId: false,
+          headers: { 'x-device-id': HEADER_DEVICE },
+          user: { userId: 'user-1', ct: ClientType.MOBILE_APP },
+          auth: {},
+        }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionUserLocked)
+    expect(badCookie.mocks.checkIsLocked).toHaveBeenCalledWith('user-1', HEADER_DEVICE)
+  })
+
+  it('原生端 header 但 request.auth 缺失 → fail-closed 跳过锁定检查', async () => {
+    const { guard, mocks } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          headers: { 'x-device-id': NATIVE_DEVICE },
+          user: { userId: 'user-1', ct: ClientType.MINIAPP },
+        }),
+      ),
+    ).resolves.toBe(true)
+
+    expect(mocks.checkIsLocked).not.toHaveBeenCalled()
+  })
+
+  it('原生端缺失/畸形设备（无 header / 空 header / 坏签名 cookie）→ 仍按既有语义跳过', async () => {
+    for (const context of [
+      createContext({ user: { userId: 'user-1', ct: ClientType.MINIAPP } }),
+      createContext({
+        headers: { 'x-device-id': '' },
+        user: { userId: 'user-1', ct: ClientType.MINIAPP },
+        auth: {},
+      }),
+      createContext({
+        deviceId: false,
+        user: { userId: 'user-1', ct: ClientType.MINIAPP },
+      }),
+    ]) {
+      const { guard, mocks } = createGuard()
+
+      await expect(guard.canActivate(context)).resolves.toBe(true)
+      expect(mocks.checkIsLocked).not.toHaveBeenCalled()
+      expect(mocks.runWithLock).not.toHaveBeenCalled()
+    }
   })
 })

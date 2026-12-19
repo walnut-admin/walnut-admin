@@ -45,7 +45,7 @@ export interface WorkspacePackage {
  * `workspace.test.ts` 把这条对应关系钉住：它读 workspace glob、把每个 `*` 换成占位段，
  * 要求全部被本谓词认下。
  *
- * `packages/` 下允许**多层**： 起 `packages/platform-web/ui/` 是目录组容器
+ * `packages/` 下允许**多层**：`packages/platform-web/ui/` 是 UI 目录组容器，`packages/platform-any/sdk/` 是 SDK 目录组容器（均无 manifest，包在各自下一级）。
  */
 const PACKAGE_DIR = /^(?:apps\/[^/]+|tooling\/[^/]+|packages\/(?:[^/]+\/)+[^/]+)$/
 

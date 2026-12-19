@@ -1,44 +1,17 @@
 import { computed, onShow, watch } from 'wevu'
-import { APP_TAB_PAGES, CUSTOM_TAB_BAR } from '@/app-page-registry'
-import { getNavigationProjection, syncCustomTabBar } from '@/navigation/navigation'
 import { t } from './index'
 
 /**
  * 小程序 **chrome**（tabBar 文案 / 导航栏标题）的运行时本地化。
  *
- * app.json 里的 `text` / `navigationBarTitleText` 是**编译期静态值**，只能作为冷启动
- * 占位：本端语言包来自后端（运行期异步到达），用户也能在「我的」页切换语言。因此：
- *   · tabBar 文案由 `applyTabBarTexts()` 覆盖；
- *   · 页面标题由各页 `usePageTitle()` 在 `onShow` / 语言变化时 `wx.setNavigationBarTitle`。
- *
- * tabBar 有两条渲染路径（方案 C）：
+ * app.json 里的 `text` / `navigationBarTitleText` 只是冷启动静态占位：语言包来自后端
+ * （运行期异步到达），用户也能切换语言。tabBar 文案 / 图标由 `applyTabBarTexts()`
+ * 覆盖（实现与导航投影同处 `navigation/navigation.ts`，投影异步到达时自动调用）；
+ * 页面标题由各页 `usePageTitle()` 在 onShow / 语言变化时 `wx.setNavigationBarTitle`。
+ * tabBar 两条渲染路径（方案 C）由 `CUSTOM_TAB_BAR` 分流：custom 推给当前页组件；
+ * 原生降级走 `wx.setTabBarItem` 覆盖文案 / 图标（不能重排 / 隐藏）。
  */
-
-/** 按当前语言 / 菜单投影刷新 tabBar（启动语言包到达后 / 用户切换语言后调用）。 */
-export function applyTabBarTexts(): void {
-  if (CUSTOM_TAB_BAR) {
-    syncCustomTabBar()
-    return
-  }
-
-  // 降级路径：原生 tabBar 的下标由 registry 的 tab 顺序决定（菜单投影不能重排）。
-  const nativeIndexByRoute = new Map(APP_TAB_PAGES.map((page, index) => [page.route, index]))
-  for (const tab of getNavigationProjection().tabs) {
-    const index = nativeIndexByRoute.get(tab.route)
-    if (index === undefined) continue
-
-    try {
-      wx.setTabBarItem({
-        index,
-        text: t(tab.titleKey ?? '', tab.fallbackTitle),
-        iconPath: tab.icon.normal,
-        selectedIconPath: tab.icon.active,
-      })
-    } catch {
-      // tabBar 尚未创建（冷启动早期 / 登录页）或基础库不支持：忽略，下一次 onShow 再刷。
-    }
-  }
-}
+export { applyTabBarTexts } from '@/navigation/navigation'
 
 /** 设置当前页导航栏标题。 */
 export function applyNavigationBarTitle(title: string): void {

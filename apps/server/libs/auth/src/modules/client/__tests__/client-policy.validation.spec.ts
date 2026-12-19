@@ -1,5 +1,11 @@
 import type { IWalnutAdminClientPolicy } from '@walnut/contract'
-import { ClientType, createDefaultClientPolicy } from '@walnut/contract'
+import {
+  ClientType,
+  ClientTypeList,
+  createDefaultClientPolicy,
+  LoginChannel,
+  RealmList,
+} from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { validateClientPolicyCandidate } from '../client-policy.validation'
 
@@ -62,6 +68,27 @@ describe('validateClientPolicyCandidate：单字段边界', () => {
     ).toEqual([])
   })
 
+  // F-05 安全下限：启用端不允许通过任何 realm × clientType 组合降级 device/sign。
+  it('所有 realm × clientType：status=true 均拒写 requireDevice=false / requireSign=false', () => {
+    for (const realm of RealmList) {
+      for (const clientType of ClientTypeList) {
+        const active = { ...createDefaultClientPolicy(realm, clientType), status: true }
+
+        const deviceIssues = validateClientPolicyCandidate({ ...active, requireDevice: false })
+        expect(
+          deviceIssues.some((issue) => issue.field === 'requireDevice'),
+          `${realm}:${clientType} requireDevice`,
+        ).toBe(true)
+
+        const signIssues = validateClientPolicyCandidate({ ...active, requireSign: false })
+        expect(
+          signIssues.some((issue) => issue.field === 'requireSign'),
+          `${realm}:${clientType} requireSign`,
+        ).toBe(true)
+      }
+    }
+  })
+
   it('admin 原生载体 status=true 时 requireMfa=false → issue；admin-web / 停用端豁免', () => {
     const adminNative = createDefaultClientPolicy('admin', ClientType.MINIAPP)
     const issues = validateClientPolicyCandidate({ ...adminNative, requireMfa: false })
@@ -84,5 +111,51 @@ describe('validateClientPolicyCandidate：单字段边界', () => {
       }),
     )
     expect(issues.some((issue) => issue.field === 'onNewLogin')).toBe(true)
+  })
+
+  it('allowedLoginChannels：合法枚举数组通过；重复 / 非枚举 / 静态不允许的通道 → issue', () => {
+    expect(
+      validateClientPolicyCandidate(candidate({ allowedLoginChannels: [LoginChannel.OTP] })),
+    ).toEqual([])
+
+    const duplicate = validateClientPolicyCandidate(
+      candidate({
+        allowedLoginChannels: [LoginChannel.OTP, LoginChannel.OTP] as never,
+      }),
+    )
+    expect(duplicate.some((issue) => issue.field === 'allowedLoginChannels')).toBe(true)
+
+    const bogus = validateClientPolicyCandidate(
+      candidate({ allowedLoginChannels: ['bogus' as never] }),
+    )
+    expect(bogus.some((issue) => issue.field === 'allowedLoginChannels')).toBe(true)
+
+    // WECHAT 只允许 app realm / miniapp；admin-web admin 上声明应被拒
+    const notStatic = validateClientPolicyCandidate(
+      candidate({ allowedLoginChannels: [LoginChannel.WECHAT] }),
+    )
+    expect(notStatic.some((issue) => issue.field === 'allowedLoginChannels')).toBe(true)
+  })
+
+  it('admin realm requireMfaSetup：status=true 不许 false；停用端可豁免', () => {
+    const active = validateClientPolicyCandidate(candidate({ requireMfaSetup: false }))
+    expect(active.some((issue) => issue.field === 'requireMfaSetup')).toBe(true)
+
+    expect(
+      validateClientPolicyCandidate(candidate({ status: false, requireMfaSetup: false })),
+    ).toEqual([])
+  })
+
+  it('requireCap=false 允许（标准 CAP 灰度 / 回滚）：desktop / mobile-app 启用态也合法', () => {
+    for (const [realm, clientType] of [
+      ['admin', ClientType.ADMIN_DESKTOP],
+      ['app', ClientType.ADMIN_DESKTOP],
+      ['admin', ClientType.MOBILE_APP],
+      ['app', ClientType.MOBILE_APP],
+    ] as const) {
+      const base = createDefaultClientPolicy(realm, clientType)
+      expect(base.requireCap, `${realm}:${clientType}`).toBe(true)
+      expect(validateClientPolicyCandidate({ ...base, requireCap: false })).toEqual([])
+    }
   })
 })

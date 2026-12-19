@@ -26,6 +26,10 @@ function createService(deleteCount: number) {
     {} as never,
     { findUserByIdAndUpdate } as never,
     { assertCanManageFactors: async () => ({ firstSetup: true }) } as never,
+    {
+      assertEnrollTicket: async () => undefined,
+      consumeEnrollTicket: async () => undefined,
+    },
   )
 
   return { service, deleteByUserIdAndType, findUserByIdAndUpdate }
@@ -37,7 +41,7 @@ function createService(deleteCount: number) {
  * 40401 / 解密失败）永远验不过 —— 用户被卡在验证弹窗里。判据与 verify 读取口径同源：
  * 走 `findTotpWithSecretByUserId`（status=true + addSelect secret），secret 为空即视为未启用。
  */
-describe('isTotpEnabled：status=true 且 secret 非空才算启用（P3-3）', () => {
+describe('isTotpEnabled：status=true 且 secret 非空才算启用', () => {
   function createTotpEnabledService(row: { totpSecretCiphertext: string | null } | null) {
     const findTotpWithSecretByUserId = vi.fn(async () => row)
 
@@ -50,6 +54,10 @@ describe('isTotpEnabled：status=true 且 secret 非空才算启用（P3-3）', 
       {} as never,
       {} as never,
       { assertCanManageFactors: async () => ({ firstSetup: true }) } as never,
+      {
+        assertEnrollTicket: async () => undefined,
+        consumeEnrollTicket: async () => undefined,
+      },
     )
 
     return { service, findTotpWithSecretByUserId }
@@ -125,6 +133,10 @@ describe('备用码耗尽 / 停用最后一个因子：同步 mfa_setup ', () =>
       {} as never,
       { findUserByIdAndUpdate } as never,
       { assertCanManageFactors: async () => ({ firstSetup: false }) } as never,
+      {
+        assertEnrollTicket: async () => undefined,
+        consumeEnrollTicket: async () => undefined,
+      },
     )
 
     return {
@@ -142,7 +154,7 @@ describe('备用码耗尽 / 停用最后一个因子：同步 mfa_setup ', () =>
       createVerifyService({ enabledTypeCount: 0 })
 
     await expect(service.verifyTotpOrBackupCode(USER_ID, 'ABCD-EFGH-IJKL', EM)).resolves.toBe(
-      undefined,
+      'backup',
     )
 
     expect(totpRow.status).toBe(false)
@@ -175,9 +187,13 @@ describe('备用码耗尽 / 停用最后一个因子：同步 mfa_setup ', () =>
       {} as never,
       { findUserByIdAndUpdate } as never,
       { assertCanManageFactors: async () => ({ firstSetup: false }) } as never,
+      {
+        assertEnrollTicket: async () => undefined,
+        consumeEnrollTicket: async () => undefined,
+      },
     )
 
-    await expect(service.updateStatus(USER_ID, 'device-1', false, EM)).resolves.toBe(true)
+    await expect(service.updateStatus(USER_ID, 'device-1', 'sid-1', false, EM)).resolves.toBe(true)
 
     expect(updateStatusByUserIdAndType).toHaveBeenCalledExactlyOnceWith(USER_ID, 'totp', false, EM)
     expect(countEnabledMfaTypesByUserId).toHaveBeenCalledExactlyOnceWith(USER_ID, EM)
@@ -198,9 +214,13 @@ describe('备用码耗尽 / 停用最后一个因子：同步 mfa_setup ', () =>
       {} as never,
       { findUserByIdAndUpdate } as never,
       { assertCanManageFactors: async () => ({ firstSetup: false }) } as never,
+      {
+        assertEnrollTicket: async () => undefined,
+        consumeEnrollTicket: async () => undefined,
+      },
     )
 
-    await service.updateStatus(USER_ID, 'device-1', true, EM)
+    await service.updateStatus(USER_ID, 'device-1', 'sid-1', true, EM)
 
     expect(findUserByIdAndUpdate).not.toHaveBeenCalled()
   })
@@ -210,7 +230,7 @@ describe('unbindTotp：同步 mfa_setup（②）', () => {
   it('删行成功 ⇒ 同事务把 mfa_setup 置 false', async () => {
     const { service, deleteByUserIdAndType, findUserByIdAndUpdate } = createService(1)
 
-    await expect(service.unbindTotp(USER_ID, 'device-1', EM)).resolves.toBe(true)
+    await expect(service.unbindTotp(USER_ID, 'device-1', 'sid-1', EM)).resolves.toBe(true)
 
     expect(deleteByUserIdAndType).toHaveBeenCalledExactlyOnceWith(USER_ID, 'totp', EM)
     expect(findUserByIdAndUpdate).toHaveBeenCalledExactlyOnceWith(USER_ID, { mfaSetup: false }, EM)
@@ -219,7 +239,7 @@ describe('unbindTotp：同步 mfa_setup（②）', () => {
   it('没有 totp 行 ⇒ 40401，且不写账号级标志', async () => {
     const { service, findUserByIdAndUpdate } = createService(0)
 
-    await expect(service.unbindTotp(USER_ID, 'device-1', EM)).rejects.toBeInstanceOf(
+    await expect(service.unbindTotp(USER_ID, 'device-1', 'sid-1', EM)).rejects.toBeInstanceOf(
       WalnutAdminExceptionDataNotFound,
     )
     expect(findUserByIdAndUpdate).not.toHaveBeenCalled()

@@ -1,0 +1,168 @@
+# Walnut Admin Auth 指标告警规则（Prometheus rule files；阈值按环境调整）
+#
+# 口径：
+# - 目标是多副本时 Counter 用 sum by (job) 聚合速率；每实例语义的 Gauge（event_bus_up / reconcile）
+#   按实例告警（保留 instance 标签）；共享 Gauge（sessions_active / cleanup）用 max by (job)。
+# - 阈值是症状告警起点，不是容量承诺；30 天原生登录观察阈值见 Runbook §5.2：
+#   登录失败率 / MFA verify 失败率 > 5% 或高于 7 日基线 2 倍。
+groups:
+  - name: walnut-auth
+    interval: 30s
+    rules:
+      - alert: WalnutAuthMetricsDown
+        expr: up{job="walnut-auth"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: auth
+        annotations:
+          summary: Walnut Auth metrics target is down
+          description: 'Prometheus cannot scrape /internal/metrics for {{ $labels.instance }} for 2m.'
+
+      - alert: WalnutAuthEventBusDown
+        expr: walnut_auth_event_bus_up == 0
+        for: 2m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: Auth cross-instance event bus subscriber is down
+          description: 'Instance {{ $labels.instance }} event bus subscriber is not ready; cross-instance revocation/policy invalidation falls back to socket reconcile + cache TTL.'
+
+      - alert: WalnutAuthEventBusPublishFailure
+        expr: sum by (instance, type) (rate(walnut_auth_event_bus_publish_total{result!="ok"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: Auth event bus publish failures
+          description: 'Instance {{ $labels.instance }} is failing to publish {{ $labels.type }} events (Redis/network/timeout).'
+
+      - alert: WalnutAuthEventBusLagHigh
+        expr: histogram_quantile(0.95, sum by (le, instance) (rate(walnut_auth_event_bus_lag_seconds_bucket[5m]))) > 1
+        for: 5m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: Auth event bus p95 lag > 1s
+          description: 'Event envelope lag p95 on {{ $labels.instance }} exceeds 1s (Redis/clock/instance skew).'
+
+      - alert: WalnutAuthRtReuseDetected
+        expr: sum by (job) (increase(walnut_auth_rt_reuse_total[5m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          component: auth
+        annotations:
+          summary: Refresh token reuse detected
+          description: 'Possible credential leak: refresh token reuse increased in the last 5m; review sys_log_auth and session revocations.'
+
+      - alert: WalnutAuthSecurityErrorSpike
+        expr: sum by (job, code, scope) (increase(walnut_auth_security_errors_total{code=~"4012[0-4]"}[15m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: Auth security rejections (4012x) observed
+          description: 'Auth rejection code {{ $labels.code }} (scope={{ $labels.scope }}) occurred in the last 15m; correlate with role/disable/refresh activity.'
+
+      - alert: WalnutAuthPolicyCacheError
+        expr: sum by (job) (increase(walnut_auth_policy_cache_total{result="error"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: Auth client policy cache read errors
+          description: auth_client_policy reads are failing; login/refresh may be falling back to built-in defaults.
+
+      - alert: WalnutAuthMfaVerifyFailureRateHigh
+        expr: |
+          (
+            sum by (realm, client_type, factor) (rate(walnut_auth_mfa_verify_total{result="failure"}[1h]))
+            /
+            clamp_min(sum by (realm, client_type, factor) (rate(walnut_auth_mfa_verify_total[1h])), 0.000001)
+          ) > 0.05
+        for: 30m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: 'MFA verify failure rate > 5%'
+          description: 'MFA factor {{ $labels.factor }} for {{ $labels.realm }}/{{ $labels.client_type }} failure rate exceeded 5% over the last hour (30-day native observation threshold).'
+
+      - alert: WalnutAuthLoginFailureRateHigh
+        expr: |
+          (
+            sum by (realm, client_type) (rate(walnut_auth_login_attempts_total{result="failure"}[24h]))
+            /
+            clamp_min(sum by (realm, client_type) (rate(walnut_auth_login_attempts_total[24h])), 0.000001)
+          ) > 0.05
+        for: 30m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: 'Auth login failure rate > 5%'
+          description: 'Login failure rate for {{ $labels.realm }}/{{ $labels.client_type }} exceeded 5% over 24h.'
+
+      # cleanup 指标的业务标签是 cleanup_job（不是 job：job 是抓取侧保留标签）。
+      - alert: WalnutAuthCleanupConsecutiveFailures
+        expr: max by (cleanup_job, instance) (walnut_auth_cleanup_consecutive_failures) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: Auth cleanup job is failing
+          description: 'Cleanup job {{ $labels.cleanup_job }} has consecutive failures > 0 (reported via Redis by worker).'
+
+      - alert: WalnutAuthCleanupStalled
+        expr: time() - max by (cleanup_job) (walnut_auth_cleanup_last_success_timestamp_seconds) > 172800
+        for: 30m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: Auth cleanup job has not succeeded for > 2 days
+          description: 'Cleanup job {{ $labels.cleanup_job }} last success is older than 2 days (or never recorded). Check worker/cron/locks.'
+
+      - alert: WalnutAuthCleanupHourlyStalled
+        expr: time() - max(walnut_auth_cleanup_last_success_timestamp_seconds{cleanup_job="purgeExpiredRefreshTokens"}) > 7200
+        for: 15m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: Hourly RT purge has not succeeded for > 2h
+          description: purgeExpiredRefreshTokens is hourly; no success within 2 hours suggests worker/cron/lock failure.
+
+      # worker 无 HTTP 端点：api scrape 时从 Redis 心跳键（每实例独立键，TTL 45s）读回
+      # walnut_auth_worker_heartbeat_timestamp_seconds{worker_instance, role}。两个独立告警：
+      # 1) 完全没有任何心跳 series（worker 未启动 / Redis 心跳键全过期 / collector 失败）；
+      # 2) 逐 series 评估：任一实例最近心跳年龄 > 90s（2 个 15s 周期 + 余量）。
+      #    不能聚合为 `max(...)` —— 会丢掉 worker_instance/role 标签，且另一实例心跳新鲜时
+      #    掩盖已陈旧 / 已消失实例（单实例挂掉时其 series 在 Prometheus 5m lookback 内仍以
+      #    旧时间戳参与 `time()` 做差，for:1m 足以告警）。
+      - alert: WalnutAuthWorkerHeartbeatMissing
+        expr: absent(walnut_auth_worker_heartbeat_timestamp_seconds)
+        for: 2m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: No worker heartbeat observed
+          description: 'No worker heartbeat key found in Redis (worker not running, crashed, or heartbeat TTL expired). Cleanup/cron/queue consumption may be stalled.'
+
+      - alert: WalnutAuthWorkerHeartbeatStale
+        expr: time() - walnut_auth_worker_heartbeat_timestamp_seconds > 90
+        for: 1m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: Worker heartbeat is stale
+          description: 'Worker {{ $labels.worker_instance }} (role={{ $labels.role }}) heartbeat is older than 90s or its series disappeared (worker stale/crashed or Redis write failing).'

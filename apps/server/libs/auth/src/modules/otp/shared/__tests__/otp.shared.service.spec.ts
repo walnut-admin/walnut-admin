@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common'
+import { WalnutAdminExceptionEndPointUnavailable } from '@walnut-server/exceptions/business/app'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { digestLogIdentifier } from '../../../shared/log-privacy'
 import { OtpSharedService } from '../otp.shared.service'
@@ -18,7 +19,7 @@ const USER_ID = '11111111-1111-4111-8111-111111111111'
 const IDENTIFIER = 'alice@example.com'
 const TTL = 300
 
-function makeService(options: { aliyunPass?: boolean } = {}) {
+function makeService(options: { aliyunPass?: boolean; sendEnabled?: boolean } = {}) {
   const setVerifyCodeForAuthUserCache = vi.fn(
     async (_userId: string, _identifier: string, _code: number, _ttl: number, _purpose: string) =>
       undefined,
@@ -33,6 +34,9 @@ function makeService(options: { aliyunPass?: boolean } = {}) {
   const recordVerifyCodeFailure = vi.fn(async () => 'ok')
   const clearVerifyCodeFailures = vi.fn(async () => undefined)
   const clearVerifyCodesForIdentifier = vi.fn(async () => undefined)
+  const getSendEnabled = vi.fn(async () => options.sendEnabled ?? true)
+  const assertSendAllowed = vi.fn(async () => undefined)
+  const consumeDailyBudget = vi.fn(async () => undefined)
 
   const service = new OtpSharedService(
     { sendVerifyCodeEmail: vi.fn(async () => true) } as never,
@@ -40,6 +44,7 @@ function makeService(options: { aliyunPass?: boolean } = {}) {
     {
       getVerifyFigure: async () => 6,
       getVerifyTtl: async () => TTL,
+      getSendEnabled,
     } as never,
     {
       setVerifyCodeForAuthUserCache,
@@ -60,6 +65,7 @@ function makeService(options: { aliyunPass?: boolean } = {}) {
         VerifyResult: options.aliyunPass === false ? 'FAIL' : 'PASS',
       })),
     } as never,
+    { assertSendAllowed, consumeDailyBudget } as never,
   )
 
   return {
@@ -73,6 +79,9 @@ function makeService(options: { aliyunPass?: boolean } = {}) {
     clearVerifyCodesForIdentifier,
     delAliyunSmsBizIdForAuthUserCache,
     delAliyunSmsBizIdForVisitorCache,
+    getSendEnabled,
+    assertSendAllowed,
+    consumeDailyBudget,
   }
 }
 
@@ -80,7 +89,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('otpSharedService.sendVerifyCode：P0-7 日志与 purpose', () => {
+describe('otpSharedService.sendVerifyCode：日志与 purpose', () => {
   it('邮件通道：码写入 user+purpose 作用域，日志不含验证码（never-log-otp）', async () => {
     const logSpy = vi.spyOn(Logger.prototype, 'log')
     const debugSpy = vi.spyOn(Logger.prototype, 'debug')
@@ -146,6 +155,7 @@ describe('otpSharedService.sendVerifyCode：P0-7 日志与 purpose', () => {
       } as never,
       { setVerifyCodeForAuthUserCache: vi.fn(), clearVerifyCodeFailures: vi.fn() } as never,
       { verifyCode: vi.fn() } as never,
+      { assertSendAllowed: vi.fn(), consumeDailyBudget: vi.fn() } as never,
     )
 
     await service.sendVerifyCode('sms', '13800000000', 'zh_CN', USER_ID, 'identity:login')
@@ -157,7 +167,7 @@ describe('otpSharedService.sendVerifyCode：P0-7 日志与 purpose', () => {
   })
 })
 
-describe('otpSharedService.verifyCode：P0-7 原子消费与锁定', () => {
+describe('otpSharedService.verifyCode：原子消费与锁定', () => {
   it('邮件通道：委托给原子 consume（purpose + 最大尝试次数）', async () => {
     const mocks = makeService()
 
@@ -277,12 +287,59 @@ describe('otpSharedService：发新码清失败计数 + SMS bizId 保留到上�
   })
 })
 
-describe('otpSharedService.removeVerifyCode：P0-7 作用域覆盖', () => {
+describe('otpSharedService.removeVerifyCode：作用域覆盖', () => {
   it('同时清 visitor 与 user 作用域（全部 purpose）', async () => {
     const mocks = makeService()
 
     await mocks.service.removeVerifyCode(IDENTIFIER, USER_ID)
 
     expect(mocks.clearVerifyCodesForIdentifier).toHaveBeenCalledExactlyOnceWith(IDENTIFIER, USER_ID)
+  })
+})
+
+describe('otpSharedService.assertIdentitySendAllowed：身份自助发码闸门', () => {
+  it('通道 sendEnable=0 → 50301（受控关闭），不进入滥用/预算/真正发码', async () => {
+    const mocks = makeService({ sendEnabled: false })
+
+    await expect(
+      mocks.service.assertIdentitySendAllowed('email', IDENTIFIER, {
+        ip: '203.0.113.9',
+        deviceId: 'd1_dev',
+        realm: 'admin',
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionEndPointUnavailable)
+
+    expect(mocks.assertSendAllowed).not.toHaveBeenCalled()
+    expect(mocks.consumeDailyBudget).not.toHaveBeenCalled()
+  })
+
+  it('通道开启 → 先多维限流（规范化标识）再扣日预算', async () => {
+    const mocks = makeService()
+
+    await mocks.service.assertIdentitySendAllowed('email', '  ALICE@Example.com  ', {
+      ip: '203.0.113.9',
+      deviceId: 'd1_dev',
+      realm: 'app',
+    })
+
+    expect(mocks.assertSendAllowed).toHaveBeenCalledExactlyOnceWith({
+      type: 'email',
+      canonicalIdentifier: IDENTIFIER,
+      realm: 'app',
+      ip: '203.0.113.9',
+      deviceId: 'd1_dev',
+    })
+    expect(mocks.consumeDailyBudget).toHaveBeenCalledExactlyOnceWith('email')
+  })
+
+  it('多维限流拒绝（42901）→ 不扣日预算', async () => {
+    const mocks = makeService()
+    mocks.assertSendAllowed.mockRejectedValueOnce(new Error('rate-limited'))
+
+    await expect(
+      mocks.service.assertIdentitySendAllowed('sms', '13800000000', { ip: '203.0.113.9' }),
+    ).rejects.toThrow('rate-limited')
+
+    expect(mocks.consumeDailyBudget).not.toHaveBeenCalled()
   })
 })

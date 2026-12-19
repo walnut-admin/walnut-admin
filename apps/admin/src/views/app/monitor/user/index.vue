@@ -4,7 +4,9 @@ import { AppPermissions } from '@walnut/contract'
 import { computed } from 'vue'
 import { forceQuitAPI, monitorUserAPI } from '@/api/app/monitor/user'
 import { useCRUD } from '@/components/Advanced/CRUD'
+import VisitorReadonlyNotice from '@/components/Business/VisitorReadonlyNotice'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
+import { useVisitorReadonly } from '@/hooks/useVisitorReadonly'
 
 import { useAppI18n } from '@/locales/index'
 
@@ -17,6 +19,7 @@ const localeKey = 'app.monitor.user'
 const keyField = 'id'
 
 const { t } = useAppI18n()
+const { visitorOnly } = useVisitorReadonly()
 
 const [register, { onReadAndOpenUpdateForm, onApiList }] = useCRUD<AppMonitorUser>({
   baseAPI: monitorUserAPI,
@@ -501,7 +504,10 @@ const [register, { onReadAndOpenUpdateForm, onApiList }] = useCRUD<AppMonitorUse
 
 <template>
   <div>
-    <!-- @vue-generic {AppMonitorUser} -->
-    <WCRUD @hook="register" />
+    <VisitorReadonlyNotice v-if="visitorOnly" />
+    <template v-else>
+      <!-- @vue-generic {AppMonitorUser} -->
+      <WCRUD @hook="register" />
+    </template>
   </div>
 </template>

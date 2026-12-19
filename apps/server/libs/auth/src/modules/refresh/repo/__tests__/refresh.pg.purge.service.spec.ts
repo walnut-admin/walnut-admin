@@ -1,12 +1,11 @@
-import process from 'node:process'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AuthRefreshTokenPgPurgeService } from '../refresh.pg.purge.service'
 
 /**
- * R3-B2 RT 保留窗口：只删 `expired_at < now() - AUTH_RT_RETENTION_DAYS`，批处理循环；
- * 判据参数来自 env（这里直接验证传到 SQL 的保留天数与批量大小）。
+ * R3-B2 RT 保留窗口：只删 `expired_at < now() - rtRetentionDays`（Policy Center
+ * auth.cleanup.retention，默认 7 天），批处理循环；这里验证传到 SQL 的保留天数与批量大小。
  */
-function createHarness() {
+function createHarness(options: { retentionDays?: number } = {}) {
   const rowsQueue: Array<Array<{ id: string }>> = []
   const queries: Array<{ sql: string; params: unknown[] }> = []
 
@@ -34,23 +33,31 @@ function createHarness() {
     })),
   }
 
+  const policyRuntime = {
+    resolveRuntimePolicy: vi.fn(async (_key: string, resolveOptions: { baseline: unknown }) => ({
+      ...resolveOptions,
+      value:
+        options.retentionDays === undefined
+          ? resolveOptions.baseline
+          : { ...(resolveOptions.baseline as object), rtRetentionDays: options.retentionDays },
+      decision: 'applied',
+      reason: 'enforce_applied',
+    })),
+  }
+
   const service = new AuthRefreshTokenPgPurgeService(
     dataSource as never,
     cronLock as never,
     runner as never,
+    policyRuntime as never,
   )
 
-  return { service, dataSource, cronLock, runner, rowsQueue, queries }
+  return { service, dataSource, cronLock, runner, rowsQueue, queries, policyRuntime }
 }
 
-afterEach(() => {
-  delete process.env.AUTH_RT_RETENTION_DAYS
-})
-
 describe('authRefreshTokenPgPurgeService（保留窗口）', () => {
-  it('按 AUTH_RT_RETENTION_DAYS 批处理删除；不足一批即停止', async () => {
-    process.env.AUTH_RT_RETENTION_DAYS = '10'
-    const h = createHarness()
+  it('按 Policy Center 生效保留天数批处理删除；不足一批即停止', async () => {
+    const h = createHarness({ retentionDays: 10 })
     h.rowsQueue.push([{ id: '1' }, { id: '2' }])
 
     const deleted = await h.service.purgeExpiredRefreshTokens()
@@ -62,13 +69,14 @@ describe('authRefreshTokenPgPurgeService（保留窗口）', () => {
     expect(h.queries[0]?.params).toEqual([10, 5000])
   })
 
-  it('重复执行幂等：第二次 0 行（SQL 谓词只认过期窗口）', async () => {
+  it('缺失/失败回落默认 7 天；重复执行幂等（第二次 0 行）', async () => {
     const h = createHarness()
     h.rowsQueue.push([{ id: '1' }])
 
     await expect(h.service.purgeExpiredRefreshTokens()).resolves.toBe(1)
     await expect(h.service.purgeExpiredRefreshTokens()).resolves.toBe(0)
     expect(h.queries).toHaveLength(2)
+    expect(h.queries[0]?.params).toEqual([7, 5000])
   })
 
   it('未拿到锁：任务体不执行，返回 null', async () => {

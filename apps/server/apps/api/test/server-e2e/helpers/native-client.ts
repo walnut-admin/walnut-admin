@@ -1,22 +1,31 @@
-import { createHmac } from 'node:crypto'
-
 import type { ServerE2eHttpResponse } from './client'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import {
   buildSignRaw,
+  computeDualFactorSign,
+  deriveApiSignKey,
   generateNonce,
+  solveCapChallenge,
   WALNUT_TEST_USER_AGENT,
 } from '../../api/helpers/sign-handshake'
 import { loadOpaqueClient } from './client'
+import { performNativeSignHandshake } from './native-sign-handshake'
 
 /**
  * 真实 server e2e 的 **原生载体无 cookie 客户端**（miniapp / mobile-app）。
  *
- * 刻意不复用 `ServerE2eApiClient` 的 cookie / RSA 握手：原生端没有 cookie jar、
- * 不跑 cap.js，登录入口按 `@NativePreAuth` 免签；登录后只走 `x-device-id` +
- * body RT + per-session signKey（HMAC）。K7c 起 miniapp / mobile-app 共用同一
- * native 通道（`MINIAPP_SIGN_UA`），admin 与 app 会话都不改变签名通道。
+ * 刻意不复用 ServerE2eApiClient：原生端没有 cookie jar；登录入口按
+ * `@NativePreAuth` 免签，登录后走 `x-device-id` + body RT + 设备 RSA/browser-style 签名。
+ * 四端（含 miniapp 的 cap-wx / mobile-app 的 cap-js）走标准 CAP：
+ * CAP 错误时本地求解一次并以 X-Cap-Token 重试。
  */
+
+const CAP_RETRY_CODES: ReadonlySet<number> = new Set([
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_BOT_VERIFY_FAILED,
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED,
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_REFRESH_REQUIRED,
+])
 export type ServerE2eNativeClientType = 'miniapp' | 'mobile-app'
 
 export interface ServerE2eNativeClientOptions {
@@ -44,7 +53,7 @@ interface NativeRequestOptions {
   headers?: Record<string, string>
   /** true = 带 Authorization（已登录） */
   auth?: boolean
-  /** true = 生成 native signKey HMAC 头（登录后的受保护端点） */
+  /** true = 生成 browser-style 双因子 HMAC 头（登录并完成签名握手后的受保护端点） */
   sign?: boolean
 }
 
@@ -57,8 +66,9 @@ interface Envelope<T = unknown> {
 export class ServerE2eNativeClient {
   private readonly deviceId: string
   private session: ServerE2eNativeSession | null = null
-  private signKey = ''
-  private signKeyId = ''
+  private aesKey = ''
+  private hkdfInfo = ''
+  private capToken = ''
 
   private constructor(
     private readonly baseUrl: string,
@@ -131,72 +141,120 @@ export class ServerE2eNativeClient {
     return path.startsWith(prefix) ? path.slice(prefix.length) || '/' : path
   }
 
-  async request(options: NativeRequestOptions): Promise<ServerE2eHttpResponse> {
-    const headers: Record<string, string> = {
+  private baseHeaders(): Record<string, string> {
+    return {
       'user-agent': this.options.userAgent ?? WALNUT_TEST_USER_AGENT,
       'x-client-type': this.options.clientType,
-      'x-device-id': this.deviceId,
       ...(this.options.forwardedFor === undefined
         ? {}
         : { 'x-forwarded-for': this.options.forwardedFor }),
-      ...options.headers,
     }
-
-    if (options.body !== undefined) {
-      headers['content-type'] = 'application/json'
-    }
-
-    if (options.auth === true) {
-      if (this.session === null) {
-        throw new Error('[native-client] auth request 需要先登录')
-      }
-      headers.authorization = `Bearer ${this.session.accessToken}`
-    }
-
-    if (options.sign === true) {
-      if (this.session === null || this.signKey === '' || this.signKeyId === '') {
-        throw new Error('[native-client] sign request 需要先登录并取得 signKey')
-      }
-
-      const timestamp = Date.now()
-      const nonce = generateNonce()
-      const raw = buildSignRaw({
-        method: options.method,
-        routePath: this.stripApiPrefix(this.apiPath(options.path)),
-        body: options.body,
-        timestamp,
-        nonce,
-        ua: MINIAPP_SIGN_UA,
-      })
-
-      headers['x-sign-mode'] = 'native'
-      headers['x-sign-key-id'] = this.signKeyId
-      headers['x-sign'] = createHmac('sha256', this.signKey).update(raw, 'utf8').digest('hex')
-      headers['x-nonce'] = nonce
-      headers['x-timestamp'] = String(timestamp)
-    }
-
-    const response = await fetch(new URL(this.apiPath(options.path), this.baseUrl), {
-      method: options.method,
-      headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      redirect: 'manual',
-    })
-
-    const text = await response.text()
-    let body: unknown = null
-    if (text !== '') {
-      try {
-        body = JSON.parse(text)
-      } catch {
-        body = text
-      }
-    }
-
-    return { status: response.status, body, headers: response.headers }
   }
 
-  /** 匿名（无 Authorization / 无签名）：登录入口与 signKey 签发端点 */
+  private async solveCapToken(): Promise<void> {
+    const challengeRes = await fetch(
+      new URL(`${this.apiPath('/security/cap/challenge')}`, this.baseUrl),
+      { method: 'POST', headers: this.baseHeaders() },
+    )
+    const challenge = (await challengeRes.json()) as {
+      challenge?: { c: number; s: number; d: number }
+      token?: string
+    }
+    if (challenge.challenge === undefined || typeof challenge.token !== 'string') {
+      throw new Error('[native-client] cap challenge 响应异常')
+    }
+    const solutions = solveCapChallenge(challenge.challenge, challenge.token)
+    const redeemRes = await fetch(new URL(this.apiPath('/security/cap/redeem'), this.baseUrl), {
+      method: 'POST',
+      headers: { ...this.baseHeaders(), 'content-type': 'application/json' },
+      body: JSON.stringify({ token: challenge.token, solutions }),
+    })
+    const redeemed = (await redeemRes.json()) as { success?: boolean; token?: string }
+    if (redeemed.success !== true || typeof redeemed.token !== 'string') {
+      throw new Error('[native-client] cap redeem 失败')
+    }
+    this.capToken = redeemed.token
+  }
+
+  async request(options: NativeRequestOptions): Promise<ServerE2eHttpResponse> {
+    const capBypass = options.path.startsWith('/security/cap')
+    let retriedCap = false
+
+    for (;;) {
+      const headers: Record<string, string> = {
+        ...this.baseHeaders(),
+        'x-device-id': this.deviceId,
+        ...options.headers,
+      }
+
+      if (this.capToken !== '' && !capBypass) {
+        headers['x-cap-token'] = this.capToken
+      }
+
+      if (options.body !== undefined) {
+        headers['content-type'] = 'application/json'
+      }
+
+      if (options.auth === true) {
+        if (this.session === null) {
+          throw new Error('[native-client] auth request 需要先登录')
+        }
+        headers.authorization = `Bearer ${this.session.accessToken}`
+      }
+
+      if (options.sign === true) {
+        if (this.session === null || this.aesKey === '') {
+          throw new Error('[native-client] sign request 需要先登录并完成签名握手')
+        }
+
+        const timestamp = Date.now()
+        const nonce = generateNonce()
+        const raw = buildSignRaw({
+          method: options.method,
+          routePath: this.stripApiPrefix(this.apiPath(options.path)),
+          body: options.body,
+          timestamp,
+          nonce,
+          ua: MINIAPP_SIGN_UA,
+        })
+
+        headers['x-sign'] = computeDualFactorSign(
+          raw,
+          deriveApiSignKey(this.session.sessionKey, this.aesKey, this.hkdfInfo),
+        )
+        headers['x-nonce'] = nonce
+        headers['x-timestamp'] = String(timestamp)
+      }
+
+      const response = await fetch(new URL(this.apiPath(options.path), this.baseUrl), {
+        method: options.method,
+        headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        redirect: 'manual',
+      })
+
+      const text = await response.text()
+      let body: unknown = null
+      if (text !== '') {
+        try {
+          body = JSON.parse(text)
+        } catch {
+          body = text
+        }
+      }
+
+      const code = (body as { code?: unknown } | null)?.code
+      if (!retriedCap && !capBypass && typeof code === 'number' && CAP_RETRY_CODES.has(code)) {
+        retriedCap = true
+        await this.solveCapToken()
+        continue
+      }
+
+      return { status: response.status, body, headers: response.headers }
+    }
+  }
+
+  /** 匿名（无 Authorization / 无签名）：登录入口与 sign-free 引导端点 */
   async anon(
     method: NativeRequestOptions['method'],
     path: string,
@@ -216,7 +274,7 @@ export class ServerE2eNativeClient {
     return this.request({ method, path, body, headers, auth: true })
   }
 
-  /** 已登录 + native signKey 签名（受保护端点） */
+  /** 已登录 + browser-style 双因子签名（受保护端点） */
   async signed(
     method: NativeRequestOptions['method'],
     path: string,
@@ -228,11 +286,6 @@ export class ServerE2eNativeClient {
 
   setSession(session: ServerE2eNativeSession | null): void {
     this.session = session
-  }
-
-  setSignKey(issued: { signKey: string; signKeyId: string }): void {
-    this.signKey = issued.signKey
-    this.signKeyId = issued.signKeyId
   }
 
   /** 真实 OPAQUE 登录（仅 app 账号的原生入口；admin 账号走 OTP + MFA） */
@@ -288,24 +341,25 @@ export class ServerE2eNativeClient {
     return this.session
   }
 
-  /** 登录后签发 per-session signKey（SignFree + CapFree + 要求 AT/Device；admin 会话还需 MFA 通过） */
-  async issueSignKey(): Promise<{ signKey: string; signKeyId: string }> {
+  /**
+   * 登录后完成设备 RSA/browser-style 签名握手（幂等：同一客户端只握手一次）。
+   * AT 绑定 `x-device-id`；sign 端点 SignFree/CapFree，MFA 完成前也可握手。
+   */
+  async ensureSignHandshake(): Promise<{ aesKey: string; hkdfInfo: string }> {
     if (this.session === null) {
-      throw new Error('[native-client] issueSignKey 需要先登录')
+      throw new Error('[native-client] ensureSignHandshake 需要先登录')
     }
 
-    const response = await this.authed('POST', '/security/sign/miniapp/key')
-    const body = response.body as Envelope<{ signKey?: string; signKeyId?: string }>
-    if (
-      body.code !== 20000 ||
-      typeof body.data?.signKey !== 'string' ||
-      typeof body.data?.signKeyId !== 'string'
-    ) {
-      throw new Error(`[native-client] signKey 签发失败：code=${String(body.code)}`)
+    if (this.aesKey === '') {
+      const material = await performNativeSignHandshake({
+        label: 'native-client',
+        call: async (method, path, body, headers) => this.authed(method, path, body, headers),
+      })
+      this.aesKey = material.aesKey
+      this.hkdfInfo = material.hkdfInfo
     }
 
-    this.setSignKey({ signKey: body.data.signKey, signKeyId: body.data.signKeyId })
-    return { signKey: body.data.signKey, signKeyId: body.data.signKeyId }
+    return { aesKey: this.aesKey, hkdfInfo: this.hkdfInfo }
   }
 
   /** body RT 刷新（原生端没有 cookie）；SignFree，但仍要求设备与 RT 归属 */

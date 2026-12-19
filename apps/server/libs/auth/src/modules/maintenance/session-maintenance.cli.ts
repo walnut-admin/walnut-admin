@@ -207,7 +207,13 @@ export function serializeSessionMaintenanceApplyResult(
     ...serializeSessionMaintenanceReport(result),
     revoked: result.revoked,
     sessionKeysRevoked: result.sessionKeysRevoked,
+    sessionKeysRetried: result.sessionKeysRetried,
     sessionKeyDeleteFailures: result.sessionKeyDeleteFailures,
+    failedSessionKeys: result.failedSessionKeys.map((item) => ({
+      userId: item.userId,
+      deviceId: item.deviceId,
+      sessionId: item.sessionId,
+    })),
   }
 }
 
@@ -270,13 +276,19 @@ export function formatSessionMaintenancePreview(report: ISessionMaintenanceRepor
 
 /** apply 人读摘要 */
 export function formatSessionMaintenanceApply(result: ISessionMaintenanceApplyResult): string {
+  const failed =
+    result.failedSessionKeys.length === 0
+      ? ''
+      : `\n  failedSessionKeys=${JSON.stringify(result.failedSessionKeys)}` +
+        '\n[SessionMaintenance] 仍有会话键删除失败；再次 `--apply --yes` 会按待清理标记自动重试。'
   return (
     `[SessionMaintenance] apply revoked=${result.revoked} ` +
     `sessionKeysRevoked=${result.sessionKeysRevoked} ` +
+    `sessionKeysRetried=${result.sessionKeysRetried} ` +
     `sessionKeyDeleteFailures=${result.sessionKeyDeleteFailures}\n` +
     `  byClientType=${formatCounts(result.byClientType)}\n` +
     `  byRealm=${formatCounts(result.byRealm)}\n` +
-    `  byReason=${formatCounts(result.byReason)}\n` +
+    `  byReason=${formatCounts(result.byReason)}${failed}\n` +
     '[SessionMaintenance] 撤销不可逆；审计事件见 [AuthAudit] security_policy / legacy-cross-realm-cleanup。'
   )
 }

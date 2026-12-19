@@ -69,6 +69,82 @@ export const OpaqueClientError = {
 export type IOpaqueClientError = ValueOf<typeof OpaqueClientError>
 
 /**
+ * 统一 OPAQUE 口令身份的规范存储格式（`sys_user_identity.metadata.format`）。
+ *
+ * - 唯一合法格式：新写入（admin / app / 重置 / 改密 / 管理端改密）一律写本值；
+ * - 读取时只接受 `metadata.format === 'opaque-v1'`；缺失 / 未知格式一律视为不可用
+ *   （需 OTP 重置），绝不按 OPAQUE 读取。
+ */
+export const OPAQUE_IDENTITY_FORMAT = 'opaque-v1'
+
+/**
+ * 统一 OPAQUE 登录 `identifierType`：登录输入可解析到账号的三种标识形态。
+ * 解析到账号后，OPAQUE 协议的 canonical identifier 恒为账号 `userName`。
+ */
+export const OpaqueIdentifierType = {
+  USER_NAME: 'userName',
+  EMAIL: 'email',
+  SMS: 'sms',
+} as const
+
+export type IOpaqueIdentifierType = ValueOf<typeof OpaqueIdentifierType>
+
+/** 统一 OPAQUE 登录 start 请求（`POST /auth/opaque/login/start`） */
+export interface IWalnutAdminOpaqueLoginStartRequest {
+  /** 登录输入：账号 / 已验证邮箱 / 已验证手机号 */
+  identifier: string
+  /** 缺省按输入形态自动识别（含 `@` → email；手机号形态 → sms；其余 → userName） */
+  identifierType?: IOpaqueIdentifierType
+  /** OPAQUE client startLoginRequest（base64） */
+  start: string
+}
+
+/** 统一 OPAQUE 登录 start 响应：`identifier` 恒为 canonical userName */
+export interface IWalnutAdminOpaqueLoginStartResponse {
+  start: string
+  identifier: string
+}
+
+/**
+ * 口令身份状态（`GET /auth/opaque/user/status`，也作为 `getUserIdentityStatus` 的
+ * `password` 字段形状）：
+ * - `set`：password/login identity 行是否存在（不论格式 / 状态）；
+ * - `usable`：该行格式为 `opaque-v1` 且 status/verified 可用；
+ * - `resetRequired`：行存在但不可用（格式缺失 / 未知 / 停用 / 未验证），
+ *   需要经 OTP 证明后重新设置 OPAQUE 口令。
+ */
+export interface IWalnutAdminOpaquePasswordStatus {
+  set: boolean
+  usable: boolean
+  resetRequired: boolean
+}
+
+/** `GET /auth/opaque/user/status` 响应（直接返回口令状态） */
+export type IWalnutAdminOpaqueUserStatusResponse = IWalnutAdminOpaquePasswordStatus
+
+/**
+ * 口令强度 / 泄露检查请求：客户端只发送小写或大写 SHA-1 十六进制前缀（5 位），
+ * 不发送明文口令或完整哈希（k-anonymity）。
+ */
+export interface IWalnutAdminPasswordStrengthCheckRequest {
+  /** SHA-1 hex 前 5 位（大小写不敏感，响应统一大写） */
+  prefix: string
+}
+
+export interface IWalnutAdminPasswordStrengthEntry {
+  /** SHA-1 hex 剩余 35 位（大写） */
+  suffix: string
+  /** 匹配计数（本地弱口令集 + 可选远端泄露集的合计） */
+  count: number
+}
+
+export interface IWalnutAdminPasswordStrengthCheckResponse {
+  /** 归一化后的大写 5 位前缀 */
+  prefix: string
+  entries: IWalnutAdminPasswordStrengthEntry[]
+}
+
+/**
  * OAuth 提供方（`sys_user_oauth.provider`，CHECK `ck_user_oauth_provider`）。
  *
  * 真源此前是扁平数组（`['google-one-tap', 'gitee', 'github']`）；上收时按 contract

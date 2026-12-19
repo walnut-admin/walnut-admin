@@ -14,18 +14,25 @@ import {
 import { ApiTags } from '@nestjs/swagger'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 
-import { OtpSettingService } from '@walnut-server/auth'
+import type { IWalnutAdminAuthAuditEventType } from '@walnut-server/auth'
+import { AuthAuditService, OtpSettingService, WalnutAdminAuthAuditEvent } from '@walnut-server/auth'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
   RequireRealm,
+  WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorUser,
+  WalnutAdminDecoratorVisitorDeny,
   WalnutAdminGuardRequireSensitive,
 } from '@walnut-server/guards'
-import { OtpDecoratorThrottle } from '@/modules/auth/modules/otp/guard/otp.decorator'
+import {
+  OtpDecoratorSendFunctionalGuard,
+  OtpDecoratorThrottle,
+} from '@/modules/auth/modules/otp/guard/otp.decorator'
 
 import type {
   IWalnutAdminConstSysUserIdentityPurpose,
   IWalnutAdminConstSysUserIdentityType,
+  IWalnutAdminConstSysUserOAuthProvider,
 } from '@walnut-server/identity'
 import {
   SysUserIdentityBindRequestDTO,
@@ -38,6 +45,7 @@ import {
   SysUserIdentityVerifyRequestDTO,
   WalnutAdminConstSysUserIdentityPurpose,
   WalnutAdminConstSysUserIdentityType,
+  WalnutAdminConstSysUserOAuthProvider,
 } from '@walnut-server/identity'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
 import {
@@ -47,13 +55,43 @@ import {
 import { Realm, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
-import { SysUserIdentityListResponseDTO } from './dto/user_identity.dto'
+import {
+  SysUserIdentityListResponseDTO,
+  SysUserIdentityOAuthListResponseDTO,
+} from './dto/user_identity.dto'
 
 @Controller(SystemRoutes.USER_IDENTITY)
 @ApiTags('system/user/identity')
-@RequireRealm(Realm.ADMIN)
+// 双域自助（AU-19）：app / admin 账号都可绑定 / 解绑 / 改绑自己的已验证身份；
+// 所有方法只消费 AT 的 userId（不接受目标用户参数），管理面仍由各管理 controller 的
+// @RequireRealm(Realm.ADMIN) 单独把关。
+@RequireRealm(Realm.ADMIN, Realm.APP)
 export class SysUserIdentityController {
-  constructor(private readonly userIdentityService: SysUserIdentityService) {}
+  constructor(
+    private readonly userIdentityService: SysUserIdentityService,
+    private readonly authAuditService: AuthAuditService,
+  ) {}
+
+  /** 身份自助变更审计：只记枚举与操作者标识，不写邮箱 / 手机号 / providerId 原文 */
+  private emitIdentityAudit(
+    type: IWalnutAdminAuthAuditEventType,
+    user: IWalnutAdminAccessTokenPayload,
+    deviceId: string,
+    reason: string,
+    meta: Record<string, unknown>,
+  ): void {
+    this.authAuditService.emit({
+      type,
+      outcome: 'success',
+      userId: user.userId,
+      realm: user.realm ?? null,
+      clientType: user.ct ?? null,
+      deviceId: deviceId === '' ? null : deviceId,
+      sessionId: user.sid ?? null,
+      reason,
+      meta,
+    })
+  }
 
   // B7a 迁移：事务句柄统一取 ctx.em（WalnutTxContext 双引擎上下文，已迁侧取 em）
 
@@ -101,12 +139,12 @@ export class SysUserIdentityController {
     description: 'Pre-bind check: validate uniqueness and send verification code',
     primitive: 'boolean',
   })
-  // 该端点会触发发码（任意未绑定邮箱/手机号）：与 OTP send 同一条动态限流
-  // （tracker = identifier:ip，limit/ttl 取 email/sms 的 sendLimit/sendTtl）。
-  // 修复前登录态用户可跨 IP 放大为短信/邮件轰炸。
+  @WalnutAdminDecoratorVisitorDeny()
+  @OtpDecoratorSendFunctionalGuard()
   @OtpDecoratorThrottle(OtpSettingService)
   async check(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Request() req: IWalnutAdminExpressRequest,
     @Param('type', new WalnutAdminPipeParamEnum(WalnutAdminConstSysUserIdentityType))
     type: IWalnutAdminConstSysUserIdentityType,
@@ -114,7 +152,11 @@ export class SysUserIdentityController {
     purpose: IWalnutAdminConstSysUserIdentityPurpose,
     @Body() dto: SysUserIdentityCheckRequestDTO,
   ) {
-    await this.userIdentityService.check(user.userId, type, purpose, dto, req.language)
+    await this.userIdentityService.check(user.userId, type, purpose, dto, req.language, {
+      ip: req.realIp,
+      deviceId,
+      realm: user.realm ?? 'admin',
+    })
     return true
   }
 
@@ -125,8 +167,10 @@ export class SysUserIdentityController {
     description: 'Bind identity (step 2: verify code and create)',
     primitive: 'boolean',
   })
+  @WalnutAdminDecoratorVisitorDeny()
   async bind(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Param('type', new WalnutAdminPipeParamEnum(WalnutAdminConstSysUserIdentityType))
     type: IWalnutAdminConstSysUserIdentityType,
@@ -135,6 +179,17 @@ export class SysUserIdentityController {
     @Body() dto: SysUserIdentityBindRequestDTO,
   ) {
     await this.userIdentityService.bind(user.userId, type, purpose, dto, ctx.em)
+    this.emitIdentityAudit(
+      WalnutAdminAuthAuditEvent.IDENTITY_LINK,
+      user,
+      deviceId,
+      'identity-bind',
+      {
+        identityType: type,
+        purpose,
+        setAsSecurity: dto.setAsSecurity === true,
+      },
+    )
     return true
   }
 
@@ -145,9 +200,7 @@ export class SysUserIdentityController {
     description: 'Unbind identity',
     primitive: 'boolean',
   })
-  // unbind 没有 bind 的 OTP 码校验，旧实现可无验证地移除登录/安全
-  // 身份（password 还跳过 keep-one 判据）。与 status 同级挂 account_critical 敏感守卫：
-  // 已验证的安全邮箱/手机可完成验证，缺可用方式时受控 40000（noVerifyMethodAvailable）。
+  @WalnutAdminDecoratorVisitorDeny()
   @WalnutAdminGuardRequireSensitive({
     level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
     type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
@@ -155,6 +208,7 @@ export class SysUserIdentityController {
   })
   async unbind(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Param('type', new WalnutAdminPipeParamEnum(WalnutAdminConstSysUserIdentityType))
     type: IWalnutAdminConstSysUserIdentityType,
@@ -162,6 +216,13 @@ export class SysUserIdentityController {
     purpose: IWalnutAdminConstSysUserIdentityPurpose,
   ) {
     await this.userIdentityService.unbind(user.userId, type, purpose, ctx.em)
+    this.emitIdentityAudit(
+      WalnutAdminAuthAuditEvent.IDENTITY_UNLINK,
+      user,
+      deviceId,
+      'identity-unbind',
+      { identityType: type, purpose },
+    )
     return true
   }
 
@@ -172,8 +233,7 @@ export class SysUserIdentityController {
     description: 'Update identity (rebind)',
     primitive: 'boolean',
   })
-  // update 的 DTO 含 status —— 旧实现可绕过 status 端点的敏感守卫
-  // 直接关闭登录/安全身份。rebind 与 status 同属身份管理面，统一挂 account_critical。
+  @WalnutAdminDecoratorVisitorDeny()
   @WalnutAdminGuardRequireSensitive({
     level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
     type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
@@ -181,6 +241,7 @@ export class SysUserIdentityController {
   })
   async update(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Param('type', new WalnutAdminPipeParamEnum(WalnutAdminConstSysUserIdentityType))
     type: IWalnutAdminConstSysUserIdentityType,
@@ -189,6 +250,13 @@ export class SysUserIdentityController {
     @Body() dto: SysUserIdentityUpdateDTO,
   ) {
     await this.userIdentityService.update(user.userId, type, purpose, dto, ctx.em)
+    this.emitIdentityAudit(
+      WalnutAdminAuthAuditEvent.IDENTITY_UPDATE,
+      user,
+      deviceId,
+      'identity-rebind',
+      { identityType: type, purpose, statusChanged: dto.status != null },
+    )
     return true
   }
 
@@ -199,15 +267,23 @@ export class SysUserIdentityController {
     description: 'Send verification code to existing unverified identity',
     primitive: 'boolean',
   })
+  @WalnutAdminDecoratorVisitorDeny()
+  @OtpDecoratorSendFunctionalGuard()
+  @OtpDecoratorThrottle(OtpSettingService)
   async sendCode(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Request() req: IWalnutAdminExpressRequest,
     @Param('type', new WalnutAdminPipeParamEnum(WalnutAdminConstSysUserIdentityType))
     type: IWalnutAdminConstSysUserIdentityType,
     @Param('purpose', new WalnutAdminPipeParamEnum(WalnutAdminConstSysUserIdentityPurpose))
     purpose: IWalnutAdminConstSysUserIdentityPurpose,
   ) {
-    await this.userIdentityService.sendCode(user.userId, type, purpose, req.language)
+    await this.userIdentityService.sendCode(user.userId, type, purpose, req.language, {
+      ip: req.realIp,
+      deviceId,
+      realm: user.realm ?? 'admin',
+    })
     return true
   }
 
@@ -218,6 +294,7 @@ export class SysUserIdentityController {
     description: 'Verify identity',
     primitive: 'boolean',
   })
+  @WalnutAdminDecoratorVisitorDeny()
   async verify(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -238,6 +315,7 @@ export class SysUserIdentityController {
     description: 'Update identity status (enable/disable)',
     primitive: 'boolean',
   })
+  @WalnutAdminDecoratorVisitorDeny()
   @WalnutAdminGuardRequireSensitive({
     level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
     type: WalnutAdminConstSecuritySensitiveType.EMAIL_STATUS_TOGGLE,
@@ -245,6 +323,7 @@ export class SysUserIdentityController {
   })
   async updateStatus(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Param('type', new WalnutAdminPipeParamEnum(WalnutAdminConstSysUserIdentityType))
     type: IWalnutAdminConstSysUserIdentityType,
@@ -253,6 +332,63 @@ export class SysUserIdentityController {
     @Body() dto: SysUserIdentityStatusRequestDTO,
   ) {
     await this.userIdentityService.updateStatus(user.userId, type, purpose, dto, ctx.em)
+    this.emitIdentityAudit(
+      WalnutAdminAuthAuditEvent.IDENTITY_STATUS,
+      user,
+      deviceId,
+      'identity-status',
+      { identityType: type, purpose, status: dto.status },
+    )
+    return true
+  }
+
+  // ─── 第三方 OAuth 身份（app / admin 双域自助；只读列表 + 解绑） ─────────────
+
+  @Get('oauth/list')
+  @HttpCode(HttpStatus.OK)
+  @WalnutTx()
+  @ApiWalnutOkResponse({
+    description: 'List current user linked OAuth identities (providerId masked)',
+    DTO: SysUserIdentityOAuthListResponseDTO,
+  })
+  async listOAuth(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutTxSession() ctx: WalnutTxContext,
+  ) {
+    return plainToInstance(
+      SysUserIdentityOAuthListResponseDTO,
+      await this.userIdentityService.listOAuthBindings(user.userId, ctx.em),
+    )
+  }
+
+  @Delete('oauth/unbind/:provider')
+  @HttpCode(HttpStatus.OK)
+  @WalnutTx()
+  @ApiWalnutOkResponse({
+    description: 'Unlink one current user OAuth identity',
+    primitive: 'boolean',
+  })
+  @WalnutAdminDecoratorVisitorDeny()
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
+    allowChoose: true,
+  })
+  async unbindOAuth(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
+    @WalnutTxSession() ctx: WalnutTxContext,
+    @Param('provider', new WalnutAdminPipeParamEnum(WalnutAdminConstSysUserOAuthProvider))
+    provider: IWalnutAdminConstSysUserOAuthProvider,
+  ) {
+    await this.userIdentityService.unbindOAuth(user.userId, provider, ctx.em)
+    this.emitIdentityAudit(
+      WalnutAdminAuthAuditEvent.IDENTITY_UNLINK,
+      user,
+      deviceId,
+      'oauth-unbind',
+      { provider },
+    )
     return true
   }
 }

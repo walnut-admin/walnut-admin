@@ -34,8 +34,11 @@ function rawRow(patch: Partial<ISessionMaintenanceRawRow>): ISessionMaintenanceR
 
 class FakeRepository {
   rows: ISessionMaintenanceRawRow[] = []
+  retryRows: ISessionMaintenanceRawRow[] = []
   revoked = false
   revokeCalls = 0
+  clearedBatches: string[][] = []
+  retryCalls = 0
   stats: ISessionMaintenanceStats = { total: 0, byClientType: {}, byRealm: {} }
 
   async listLegacy(_filter: ISessionMaintenanceFilter): Promise<ISessionMaintenanceRawRow[]> {
@@ -47,6 +50,20 @@ class FakeRepository {
     if (this.revoked) return []
     this.revoked = true
     return this.rows
+  }
+
+  async listRevokedForSessionKeyRetry(
+    _filter: ISessionMaintenanceFilter,
+    cursor?: { createdAt: Date; id: string },
+    _limit?: number,
+  ): Promise<ISessionMaintenanceRawRow[]> {
+    this.retryCalls += 1
+    if (cursor !== undefined) return []
+    return this.retryRows
+  }
+
+  async clearSessionKeyCleanupPending(ids: readonly string[]): Promise<void> {
+    this.clearedBatches.push([...ids])
   }
 
   async getActiveStats(): Promise<ISessionMaintenanceStats> {
@@ -61,10 +78,18 @@ class FakeRepository {
 class FakeSessionService {
   calls: Array<{ userId: string; deviceId: string; sessionId: string }> = []
   fail = false
+  /** 前 N 次调用抛错，之后成功（验证有限重试） */
+  failuresRemaining = 0
+  attempts = 0
 
   async revokeSession(userId: string, deviceId: string, sessionId: string): Promise<void> {
+    this.attempts += 1
     if (this.fail) {
       throw new Error('redis unavailable')
+    }
+    if (this.failuresRemaining > 0) {
+      this.failuresRemaining -= 1
+      throw new Error('transient redis error')
     }
     this.calls.push({ userId, deviceId, sessionId })
   }
@@ -172,6 +197,8 @@ describe('service apply（只撤目标 + 幂等 + Redis 失败不阻断）', () 
     ])
     expect(result.sessionKeysRevoked).toBe(2)
     expect(result.sessionKeyDeleteFailures).toBe(0)
+    // 成功清理的行清待清理标记（r2 无 sessionId 不标记）
+    expect(repo.clearedBatches).toEqual([['r1', 'r3']])
 
     // 每个受影响用户一条 security_policy 审计事件，reason 固定
     expect(audit.events).toHaveLength(2)
@@ -199,21 +226,113 @@ describe('service apply（只撤目标 + 幂等 + Redis 失败不阻断）', () 
     expect(audit.events).toHaveLength(1)
   })
 
-  it('redis 删除失败只 warn：apply 正常返回、审计照发', async () => {
+  it('redis 删除失败：有限重试后仍失败只 warn，apply 正常返回、审计照发并报告失败行', async () => {
     const repo = new FakeRepository()
     repo.rows = [rawRow({ id: 'r1', userId: 'u1', deviceId: 'd1', sessionId: 's1', realm: 'app' })]
     const session = new FakeSessionService()
     session.fail = true
     const { service, audit } = createService(repo, session)
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+
+    try {
+      const result = await service.apply({})
+
+      expect(result.revoked).toBe(1)
+      expect(result.sessionKeysRevoked).toBe(0)
+      expect(result.sessionKeysRetried).toBe(0)
+      expect(result.sessionKeyDeleteFailures).toBe(1)
+      expect(result.failedSessionKeys).toEqual([{ userId: 'u1', deviceId: 'd1', sessionId: 's1' }])
+      expect(session.attempts).toBe(3)
+      // 失败行保留待清理标记（不清标记），下次 apply 自动重试
+      expect(repo.clearedBatches).toEqual([])
+      expect(audit.events).toHaveLength(1)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('after 3 attempts'))
+      expect(
+        log.mock.calls.some((call) =>
+          String(call[0]).includes('[AuthMetrics] legacy_session_key_cleanup'),
+        ),
+      ).toBe(true)
+    } finally {
+      warn.mockRestore()
+      log.mockRestore()
+    }
+  })
+
+  it('redis 瞬时失败：有限重试内成功，不记失败行', async () => {
+    const repo = new FakeRepository()
+    repo.rows = [rawRow({ id: 'r1', userId: 'u1', deviceId: 'd1', sessionId: 's1', realm: 'app' })]
+    const session = new FakeSessionService()
+    session.failuresRemaining = 2
+    const { service, audit } = createService(repo, session)
 
     const result = await service.apply({})
 
-    expect(result.revoked).toBe(1)
-    expect(result.sessionKeysRevoked).toBe(0)
-    expect(result.sessionKeyDeleteFailures).toBe(1)
+    expect(session.attempts).toBe(3)
+    expect(session.calls).toEqual([{ userId: 'u1', deviceId: 'd1', sessionId: 's1' }])
+    expect(result.sessionKeysRevoked).toBe(1)
+    expect(result.sessionKeyDeleteFailures).toBe(0)
+    expect(result.failedSessionKeys).toEqual([])
     expect(audit.events).toHaveLength(1)
-    expect(warn).toHaveBeenCalled()
+  })
+
+  it('幂等重跑：历史 forceQuitOnline 行重试删除会话键，不重复撤销 / 审计', async () => {
+    const repo = new FakeRepository()
+    repo.revoked = true
+    repo.rows = [rawRow({ id: 'r-done', userId: 'u1', deviceId: 'd1', sessionId: 's1' })]
+    repo.retryRows = [
+      rawRow({ id: 'r-done', userId: 'u1', deviceId: 'd1', sessionId: 's1' }),
+      rawRow({ id: 'r-old', userId: 'u2', deviceId: 'd2', sessionId: 's2' }),
+    ]
+    const { service, audit, session } = createService(repo)
+
+    const result = await service.apply({})
+
+    // 历史 forceQuitOnline 行全部幂等重试删除会话键（两次调用均成功）；不重复撤销 / 审计
+    expect(result.revoked).toBe(0)
+    expect(result.sessionKeysRevoked).toBe(0)
+    expect(result.sessionKeysRetried).toBe(2)
+    expect(result.sessionKeyDeleteFailures).toBe(0)
+    expect(session.calls).toEqual([
+      { userId: 'u1', deviceId: 'd1', sessionId: 's1' },
+      { userId: 'u2', deviceId: 'd2', sessionId: 's2' },
+    ])
+    // 历史重试成功后同样清待清理标记（Convergence）
+    expect(repo.clearedBatches).toEqual([['r-done', 'r-old']])
+    expect(audit.events).toEqual([])
+  })
+
+  it('历史待清理行本轮失败：不清标记，下次 apply 仅重试仍待清理的行', async () => {
+    const repo = new FakeRepository()
+    repo.revoked = true
+    repo.retryRows = [
+      rawRow({ id: 'r-old-1', userId: 'u1', deviceId: 'd1', sessionId: 's1' }),
+      rawRow({ id: 'r-old-2', userId: 'u2', deviceId: 'd2', sessionId: 's2' }),
+    ]
+    const session = new FakeSessionService()
+    // 第一条（最老）失败多次后成功与否由 sessionId 决定：这里让 s1 始终失败
+    const originalRevoke = session.revokeSession.bind(session)
+    session.revokeSession = async (userId, deviceId, sessionId) => {
+      if (sessionId === 's1') {
+        session.attempts += 1
+        throw new Error('redis down for s1')
+      }
+      await originalRevoke(userId, deviceId, sessionId)
+    }
+    const { service } = createService(repo, session)
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    try {
+      const result = await service.apply({})
+
+      expect(result.sessionKeysRetried).toBe(1)
+      expect(result.sessionKeyDeleteFailures).toBe(1)
+      expect(result.failedSessionKeys).toEqual([{ userId: 'u1', deviceId: 'd1', sessionId: 's1' }])
+      // 只有成功清理的 s2 被清标记；s1 保留待清理
+      expect(repo.clearedBatches).toEqual([['r-old-2']])
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 

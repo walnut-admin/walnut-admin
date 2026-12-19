@@ -287,12 +287,12 @@ OPAQUE 登录口令 fallback / 一次完整登录）在「证明是本人」这�
 
 ### 4.2 lock / unlock me 与跨设备判据
 
-| 端点                                 | 守卫                                     | 行为                                                                                                                                                                                              |
-| ------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /system/user/lock/read`         | LockFree                                 | 无偏好行 → service 默认形态；有行且 `lockCrossDevice=true` → `locked = 任意 user_device 行 locked`；否则只看当前设备行                                                                            |
-| `PATCH /system/user/lock`            | LockFree + `@WalnutTx()`                 | upsert 偏好（只写 `lockRoute`），再置锁                                                                                                                                                           |
-| `PATCH /system/user/lock/unlock`     | LockFree + `@WalnutTx()`                 | 偏好行缺失 → 40401；`lockMode=security` 时密码必填（缺失 40000 `pwdRequired`），给了密码即 bcrypt 比对（失败 40000）；再解锁                                                                      |
-| `PATCH /system/user/lock/preference` | 登录态（**非** LockFree）+ `@WalnutTx()` | 写 `lockMode` / `lockIdleSec` / `lockSecuritySec` / `lockCrossDevice` / `lockPwdHash`（明文，仓库侧 bcrypt）；`lockMode=security` 且既无新密码也无旧 hash → 40000；只改偏好不改 `locked`（P2-26） |
+| 端点                                 | 守卫                                     | 行为                                                                                                                                                                                                                           |
+| ------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /system/user/lock/read`         | LockFree                                 | 无偏好行 → service 默认形态；有行且 `lockCrossDevice=true` → `locked = 任意 user_device 行 locked`；否则只看当前设备行                                                                                                         |
+| `PATCH /system/user/lock`            | LockFree + `@WalnutTx()`                 | upsert 偏好（只写 `lockRoute`），再置锁                                                                                                                                                                                        |
+| `PATCH /system/user/lock/unlock`     | LockFree + `@WalnutTx()`                 | 偏好行缺失 → 40401；`lockMode=security` 时密码必填（缺失 40000 `pwdRequired`），给了密码即 bcrypt 比对（失败 40000）；再解锁                                                                                                   |
+| `PATCH /system/user/lock/preference` | 登录态（**非** LockFree）+ `@WalnutTx()` | 写 `lockMode` / `lockIdleSec` / `lockSecuritySec` / `lockCrossDevice` / `lockPwdHash`（wire 为请求信封、strict；解出明文后仓库侧 bcrypt）；`lockMode=security` 且既无新密码也无旧 hash → 40000；只改偏好不改 `locked`（P2-26） |
 
 置锁/解锁的公共腿 `lockUserDeviceMainLogic`：
 
@@ -311,8 +311,9 @@ Lock guard（`libs/guards/src/guards/lock.guard.ts`）的顺序：LockFree → �
 ### 4.3 偏好写入通道与 security 模式
 
 P2-26（2026-10-29）起新增 `PATCH /system/user/lock/preference`（登录态、非 LockFree、
-`@WalnutTx()`）：入参 `lockPwdHash`（**明文**，仓库写入路径
-`insertOrUpdateUserLockPre` 负责 bcrypt 加盐）、`lockMode`、`lockIdleSec`、
+`@WalnutTx()`）：wire 入参 `lockPwdHash` 是**请求信封**（Q10；R4 起 strict，见 §4.6），
+服务端解出明文后由仓库写入路径 `insertOrUpdateUserLockPre` 负责 bcrypt 加盐；
+`lockMode`、`lockIdleSec`、
 `lockSecuritySec`、`lockCrossDevice`。`lockMode=security` 时本次必须带密码或库里已有
 hash，否则 40000（`business.system.user.unLock.pwdRequired`）。端点只写偏好，不改任何
 设备的 `locked` 状态。
@@ -371,19 +372,29 @@ fallback 细节：`verify/finish` 成功后写一枚「解锁授权」缓存
 不变量：**I1** `locked` 只有一条写入腿；**I2** 持有有效 AT 不是解锁凭据；**I3** 登录成功
 即按偏好解锁（与①同构）。
 
-### 4.6 请求体加密信封（Q10，锁屏密码是第一个消费端点）
+### 4.6 请求体加密信封（Q10，锁屏密码是第一个消费端点；R4 起严格）
 
-`PATCH lock/preference` 与 `PATCH lock/unlock` 的 `lockPwdHash` 支持请求信封：
-`base64(JSON{ enc:'AES_256_GCM', key, iv, ct, tag })`，
+`PATCH lock/preference`、`PATCH lock/unlock`、`PUT /system/user/device/unlock/:deviceId`
+的 `lockPwdHash` 支持请求信封：`base64(JSON{ enc:'AES_256_GCM', key, iv, ct, tag })`，
 `key = RSA-OAEP-SHA256(服务端 RSA 公钥, aesKey)`。服务端
 `@WalnutAdminDecoratorDecryptRequest` 用 app key 私钥解出 AES key，再 AES-GCM 还原，
 **把明文真的写回 `request.body`**（`@Body()` + ValidationPipe 因此拿到明文）。
 
-- 未启用信封的客户端（明文）**原样透传** —— 灰度兼容；字段级强制留作后续硬化。
+- **R4 严格信封**：上述三个端点用 `@WalnutAdminDecoratorDecryptRequest(['lockPwdHash'], { strict: true })`。
+  字段**非空且不是信封**（明文 / 坏信封 / 非字符串）⇒ **40011**（`WalnutAdminExceptionRsaDecryptFailed`，
+  与「信封解不开」同一客户端自愈语义；不是静默透传，也不是普通 40000）。缺省 / `null` / `''`
+  视为未提交（非 security 模式可不带密码）→ 放行。
+- 拦截器缺省仍是**非严格**（未传 `strict` 时非信封原样透传，供存量调用 / 灰度）；锁屏三端点已全部启用严格。
+  `PATCH /system/user/lock`（触发锁屏）body 只有 `lockRoute`，不挂请求解密。
+- `isPostman` 跳过（含严格校验）仍保留：它只用于 Postman 调试（dev 噪声过滤，**不是安全边界**）；
+  生产 `isPostman` 恒 false。
 - 信封可识别但解不开 ⇒ 40011（客户端清公钥缓存 → 重拉 → 重放，自愈协议不变）。
 - **签名覆盖密文**：admin 拦截器先加密再算 Sign（服务端 sign.guard 签的是网络形态的
   `req.body`）；旧顺序「先签名后加密」会让两侧原文错位、恒 40112。
 - `lock_pwd_hash` 永不出现在任何响应里；`GET lock/read` 只回布尔 `lockPwdSet`（G4）。
+- 目前只有 admin / desktop（复用 admin 构建）调用；admin 的 `_autoEncryptRequestData` 对非空
+  `lockPwdHash` 自动加密。miniapp / mobile 没有服务端锁屏口令调用（mobile 的本机指纹锁是本地
+  Keystore 门禁，不走这些端点），不依赖 native RSA；未来 native 若接入，须先具备请求字段加密能力。
 
 ### 4.7 idle 服务端兜底：本期不做（Q9 = B）
 
@@ -487,7 +498,9 @@ webauthn 只算一种。`getCurrentUserMfaSetupStatus` 仍是「当前设备可�
   一份带 header/tabs/breadcrumb/menu/footer 的默认 layout）。
 - `PATCH /basic` / `accessibility` / `theme` / `layout`：分别 pick `[locale]`、
   `[fontSize, reducedMotion, CVD, colorMode]`、`[dark]`、`[layoutMode, layout]`；
-  权限点 `system:user:preference:updateBasic|updateAccessibility|updateTheme|updateLayout`。
+  均为**登录态双域自助**（`@AuthenticatedOnly()`，admin / app 双 realm，仅作用于当前 `userId`），
+  **不挂管理权限点**；`MePermissions` 与 `system:user:preference:update*` 权限点已移除，
+  seed 菜单元素与角色授权同步清理。
 - 四段共用同一条 upsert：`INSERT ... ON CONFLICT (user_id) DO UPDATE`，
   只回写本次 payload 携带的列；未给列首次插入走 DB 默认值，冲突路径保留旧值。
   因此四段 PATCH 可以并发（G4 实测：行锁自然串行，四段齐落、无丢段）。
@@ -527,19 +540,32 @@ webauthn 只算一种。`getCurrentUserMfaSetupStatus` 仍是「当前设备可�
 
 ### 7.3 user_identity
 
-| 方法 / 路径                                           | 守卫链                                                                   | 权限点 | 请求 → 响应                                              |
-| ----------------------------------------------------- | ------------------------------------------------------------------------ | ------ | -------------------------------------------------------- |
-| POST `/system/user/identity/list`                     | 全链                                                                     | 无     | `{}` → `{ data: 身份行（无 value 密文）, total }`        |
-| GET `/system/user/identity/status/:purpose`           | 全链 + `@WalnutTx()`                                                     | 无     | purpose 枚举 → `{ password, phoneNumber, emailAddress }` |
-| POST `/system/user/identity/check/:type/:purpose`     | 全链                                                                     | 无     | `{ identifier }` → `true`（发码）                        |
-| POST `/system/user/identity/bind/:type/:purpose`      | 全链 + `@WalnutTx()`                                                     | 无     | `{ identifier, verifyCode, setAsSecurity? }` → `true`    |
-| DELETE `/system/user/identity/unbind/:type/:purpose`  | 全链 + `@WalnutTx()` + Sensitive(`account_critical` / `identity_manage`) | 无     | — → `true`（硬删）                                       |
-| PUT `/system/user/identity/update/:type/:purpose`     | 全链 + `@WalnutTx()` + Sensitive(`account_critical` / `identity_manage`) | 无     | 身份行部分字段 → `true`                                  |
-| POST `/system/user/identity/send-code/:type/:purpose` | 全链 + `@WalnutTx()`                                                     | 无     | — → `true`                                               |
-| POST `/system/user/identity/verify/:type/:purpose`    | 全链 + `@WalnutTx()`                                                     | 无     | `{ verifyCode }` → `true`                                |
-| PUT `/system/user/identity/status/:type/:purpose`     | 全链 + `@WalnutTx()` + Sensitive(`account_critical`)                     | 无     | `{ status }` → `true`                                    |
+| 方法 / 路径                                           | 守卫链                                                                                            | 权限点 | 请求 → 响应                                                       |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------- |
+| POST `/system/user/identity/list`                     | 全链                                                                                              | 无     | `{}` → `{ data: 身份行（无 value 密文）, total }`                 |
+| GET `/system/user/identity/status/:purpose`           | 全链 + `@WalnutTx()`                                                                              | 无     | purpose 枚举 → `{ password, phoneNumber, emailAddress }`          |
+| POST `/system/user/identity/check/:type/:purpose`     | 全链 + OtpSendFunctionalGuard(`sendEnable`) + VisitorDeny + 动态限流                              | 无     | `{ identifier }` → `true`（恒接受，不发码时也不暴露目标是否存在） |
+| POST `/system/user/identity/bind/:type/:purpose`      | 全链 + `@WalnutTx()` + 用户级 keep-one advisory lock                                              | 无     | `{ identifier, verifyCode, setAsSecurity? }` → `true`             |
+| DELETE `/system/user/identity/unbind/:type/:purpose`  | 全链 + `@WalnutTx()` + Sensitive(`account_critical` / `identity_manage`) + keep-one advisory lock | 无     | — → `true`（硬删）                                                |
+| PUT `/system/user/identity/update/:type/:purpose`     | 全链 + `@WalnutTx()` + Sensitive(`account_critical` / `identity_manage`) + keep-one advisory lock | 无     | 身份行部分字段 → `true`                                           |
+| POST `/system/user/identity/send-code/:type/:purpose` | 全链 + `@WalnutTx()` + OtpSendFunctionalGuard(`sendEnable`) + VisitorDeny + 动态限流              | 无     | — → `true`                                                        |
+| POST `/system/user/identity/verify/:type/:purpose`    | 全链 + `@WalnutTx()`                                                                              | 无     | `{ verifyCode }` → `true`                                         |
+| PUT `/system/user/identity/status/:type/:purpose`     | 全链 + `@WalnutTx()` + Sensitive(`account_critical`)                                              | 无     | `{ status }` → `true`                                             |
 
 `type` / `purpose` 由 `WalnutAdminPipeParamEnum` 校验，枚举外 40099。
+
+**2026-12-17 复审修复**：
+
+- `check` / `send-code` 复用 OTP 的 `sendEnable` 通道开关、防滥用 / 日预算与 visitor 拒绝，
+  并挂与 OTP send 同款动态限流（tracker = `identifier:ip`）；`check` 对已绑定 / 已占用的
+  标识**不发真码**但执行同形 Redis 往返以缓解计时侧信道，HTTP 层恒返回接受（`true`），
+  不暴露标识是否存在或已绑定。admin 自服务发码提示改为条件式中性文案：新增
+  `app.selfService.identity.codeRequested` / `app.selfService.identity.codeHint` 本地
+  fallback-only locale key（尚未入 seed；待 `sys_locale` 补齐后自动切换）。
+- keep-one 判据（至少保留一条可用登录身份）在 `update` / `updateStatus` / `unbind` /
+  `unbindOAuth` 上共用同一把用户级 advisory xact lock，锁内重读并校验可用凭据，避免并发
+  双解绑让账号零可用方式。
+- `gender: null` 为受控 40000（不落库、不退化 50000）。
 
 ### 7.4 user_lock
 
@@ -570,13 +596,13 @@ read / lock / unlock 三个端点是 LockFree，因此**不能**用它们验证 
 
 ### 7.6 user_preference
 
-| 方法 / 路径                                   | 守卫链                                     | 权限点                                       | 请求 → 响应                                            |
-| --------------------------------------------- | ------------------------------------------ | -------------------------------------------- | ------------------------------------------------------ |
-| GET `/system/user/preference/read`            | JwtOptional + Lock/Sign/MFA/Device/Ip Free | 无                                           | — → `{ basic, accessibility, theme, layout }`          |
-| PATCH `/system/user/preference/basic`         | 全链                                       | `system:user:preference:updateBasic`         | `{ locale }` → `true`                                  |
-| PATCH `/system/user/preference/accessibility` | 全链                                       | `system:user:preference:updateAccessibility` | `{ fontSize, reducedMotion, CVD, colorMode }` → `true` |
-| PATCH `/system/user/preference/theme`         | 全链                                       | `system:user:preference:updateTheme`         | `{ dark }` → `true`                                    |
-| PATCH `/system/user/preference/layout`        | 全链                                       | `system:user:preference:updateLayout`        | `{ layoutMode, layout }` → `true`                      |
+| 方法 / 路径                                   | 守卫链                                     | 权限点 | 请求 → 响应                                            |
+| --------------------------------------------- | ------------------------------------------ | ------ | ------------------------------------------------------ |
+| GET `/system/user/preference/read`            | JwtOptional + Lock/Sign/MFA/Device/Ip Free | 无     | — → `{ basic, accessibility, theme, layout }`          |
+| PATCH `/system/user/preference/basic`         | 登录态（双域自助，无权限点）               | 无     | `{ locale }` → `true`                                  |
+| PATCH `/system/user/preference/accessibility` | 登录态（双域自助，无权限点）               | 无     | `{ fontSize, reducedMotion, CVD, colorMode }` → `true` |
+| PATCH `/system/user/preference/theme`         | 登录态（双域自助，无权限点）               | 无     | `{ dark }` → `true`                                    |
+| PATCH `/system/user/preference/layout`        | 登录态（双域自助，无权限点）               | 无     | `{ layoutMode, layout }` → `true`                      |
 
 ## 8. 已知行为注记
 
@@ -608,7 +634,7 @@ read / lock / unlock 三个端点是 LockFree，因此**不能**用它们验证 
   `update` 不再能绕过 status 的守卫。unbind 的 keep-one 判据把 password 纳入 ——
   仅口令用户解绑 password 也 40000，不再产生无登录方式的账号。
 - **P2-26（已修复，2026-10-29）**：新增 `PATCH /system/user/lock/preference` 写
-  `lockMode` / `lockPwdHash` / 空闲与跨设备配置（明文入参、仓库侧 bcrypt）；
+  `lockMode` / `lockPwdHash` / 空闲与跨设备配置（wire 为请求信封、strict；服务端解出明文后仓库侧 bcrypt）；
   `lockMode=security` 写入需密码，unlock 时密码必填并比对。
 - **P3-21（C 段新登记）—— 已修复 2026-10-28**：`system:deleted:recover:mine` 已接线，
   `POST me/recover` 与 `POST recover` 权限点解耦（后者仍带 `@HasRole` 管理角色闸）。

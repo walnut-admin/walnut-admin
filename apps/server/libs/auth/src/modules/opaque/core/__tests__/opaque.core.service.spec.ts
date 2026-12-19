@@ -3,6 +3,7 @@ import type { MockInstance } from 'vitest'
 import { Buffer } from 'node:buffer'
 import { Logger } from '@nestjs/common'
 import * as opaque from '@serenity-kit/opaque'
+import { WalnutAdminExceptionCacheError } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { digestLogIdentifier } from '../../../shared/log-privacy'
@@ -107,7 +108,25 @@ interface IIdentityRow {
   maskedValue: string
   verified: boolean
   verifiedAt: Date
+  status: boolean
   metadata: Record<string, unknown>
+}
+
+/** 登录 finder 读腿的实体形状（BE-06 需要 value + status + verified） */
+function identityRowStub(value: string, patch: Partial<IIdentityRow> = {}): IIdentityRow {
+  return {
+    userId: USER_ID,
+    type: 'password',
+    purpose: 'login',
+    value,
+    valueHash: hashStub(value),
+    maskedValue: '********',
+    verified: true,
+    verifiedAt: new Date(),
+    status: true,
+    metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
+    ...patch,
+  }
 }
 
 const rowKey = (userId: string, type: string, purpose: string) => `${userId}:${type}:${purpose}`
@@ -130,13 +149,14 @@ function createService(options: IServiceOptions) {
       maskedValue: '********',
       verified: true,
       verifiedAt: new Date(),
-      metadata: {},
+      status: true,
+      metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
     })
   }
-  // 读腿返回**密文**（① 之后库里的真实形态）
-  const getValueByUserIdTypeAndPurpose = vi.fn(
+  // 读腿返回**密文**（① 之后库里的真实形态；BE-06 单次查询带 status/verified）
+  const findByUserIdTypeAndPurposeWithValue = vi.fn(
     async (userId: string, type: string, purpose: string) => {
-      return rows.get(rowKey(userId, type, purpose))?.value ?? null
+      return rows.get(rowKey(userId, type, purpose)) ?? null
     },
   )
   const upsertIdentity = vi.fn(async (payload: IIdentityRow) => {
@@ -145,6 +165,13 @@ function createService(options: IServiceOptions) {
     rows.set(key, next)
     return next
   })
+  const findByUserIdTypeAndPurpose = vi.fn(
+    async (userId: string, type: string, purpose: string) =>
+      rows.get(rowKey(userId, type, purpose)) ?? null,
+  )
+  const takeOpaqueServerStateCache = vi.fn(async () => 'server-login-state')
+  const getOpaqueServerStateCache = takeOpaqueServerStateCache
+  const delOpaqueServerStateCache = vi.fn(async () => undefined)
   const setOpaqueServerStateCache = vi.fn(async () => undefined)
 
   const configService = {
@@ -159,11 +186,16 @@ function createService(options: IServiceOptions) {
   }
 
   const service = new AuthOpaqueCoreService(
-    { setOpaqueServerStateCache } as never,
+    {
+      takeOpaqueServerStateCache,
+      getOpaqueServerStateCache,
+      setOpaqueServerStateCache,
+      delOpaqueServerStateCache,
+    } as never,
     configService as never,
     {} as never,
     { findUserByUserName, findUserByUserId } as never,
-    { getValueByUserIdTypeAndPurpose, upsertIdentity } as never,
+    { findByUserIdTypeAndPurposeWithValue, findByUserIdTypeAndPurpose, upsertIdentity } as never,
     identityCrypto as never,
     { bumpVersion: async () => 1 } as never,
     {
@@ -176,9 +208,11 @@ function createService(options: IServiceOptions) {
     service,
     findUserByUserName,
     findUserByUserId,
-    getValueByUserIdTypeAndPurpose,
+    findByUserIdTypeAndPurposeWithValue,
+    findByUserIdTypeAndPurpose,
     upsertIdentity,
     setOpaqueServerStateCache,
+    takeOpaqueServerStateCache,
     identityCrypto,
     /** 假库直读（断言「建行 / 替换」用；userId 固定 password/login 行） */
     getIdentityRow: (userId = USER_ID) => rows.get(rowKey(userId, 'password', 'login')) ?? null,
@@ -189,12 +223,67 @@ function startLoginRequest() {
   return opaque.client.startLogin({ password: PASSWORD }).startLoginRequest
 }
 
-describe('opaque.core.startLogin：用户枚举等时化（F-45）', () => {
+describe('opaque.core：login identity status/verified 统一判据', () => {
+  it.each([
+    { label: 'status=false', patch: { status: false, verified: true } },
+    { label: 'verified=false', patch: { status: true, verified: false } },
+  ])('password identity $label → 仍等量跑完 OPAQUE 计算与写缓存，最后 40103', async ({ patch }) => {
+    const ctx = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: registrationRecord,
+    })
+    ctx.findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(
+      identityRowStub(encryptStub(registrationRecord), patch),
+    )
+
+    const caught = await ctx.service
+      .startLogin(USER_NAME, startLoginRequest(), DEVICE_ID, EM)
+      .catch((e: unknown) => e)
+
+    expect(caught).toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+    expect(ctx.setOpaqueServerStateCache).toHaveBeenCalledOnce()
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('reason: credential-unusable'))
+  })
+
+  it('verifyLoginProof（再认证 / 锁屏兜底）：password identity 禁用 → 40103', async () => {
+    const ctx = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: registrationRecord,
+    })
+    ctx.findByUserIdTypeAndPurpose.mockResolvedValueOnce(
+      identityRowStub(encryptStub(registrationRecord), { status: false, verified: true }),
+    )
+
+    await expect(
+      ctx.service.verifyLoginProof(USER_NAME, 'finish', DEVICE_ID, EM, 'reauth'),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+  })
+
+  it('verifyLoginProof：state 消费遇 Redis 故障 → 受控 50002，不伪装成 40103', async () => {
+    const ctx = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: registrationRecord,
+    })
+    ctx.takeOpaqueServerStateCache.mockRejectedValueOnce(new WalnutAdminExceptionCacheError())
+
+    const caught = await ctx.service
+      .verifyLoginProof(USER_NAME, 'finish', DEVICE_ID, EM, 'reauth')
+      .catch((e: unknown) => e)
+
+    expect(caught).toBeInstanceOf(WalnutAdminExceptionCacheError)
+    expect((caught as WalnutAdminExceptionCacheError).getResponse()).toMatchObject({
+      errCode: 50002,
+    })
+    expect(ctx.findUserByUserName).not.toHaveBeenCalled()
+  })
+})
+
+describe('opaque.core.startLogin：用户枚举等时化', () => {
   it('存在的用户：返回 loginResponse，identity 按真实 userId 读一次，Redis 写一次', async () => {
     const {
       service,
       findUserByUserName,
-      getValueByUserIdTypeAndPurpose,
+      findByUserIdTypeAndPurposeWithValue,
       setOpaqueServerStateCache,
     } = createService({
       user: { id: USER_ID, userName: USER_NAME },
@@ -206,7 +295,7 @@ describe('opaque.core.startLogin：用户枚举等时化（F-45）', () => {
     expect(typeof response).toBe('string')
     expect(response.length).toBeGreaterThan(0)
     expect(findUserByUserName).toHaveBeenCalledExactlyOnceWith(USER_NAME, EM)
-    expect(getValueByUserIdTypeAndPurpose).toHaveBeenCalledExactlyOnceWith(
+    expect(findByUserIdTypeAndPurposeWithValue).toHaveBeenCalledExactlyOnceWith(
       USER_ID,
       'password',
       'login',
@@ -219,7 +308,7 @@ describe('opaque.core.startLogin：用户枚举等时化（F-45）', () => {
     const {
       service,
       findUserByUserName,
-      getValueByUserIdTypeAndPurpose,
+      findByUserIdTypeAndPurposeWithValue,
       setOpaqueServerStateCache,
     } = createService({
       user: null,
@@ -232,7 +321,7 @@ describe('opaque.core.startLogin：用户枚举等时化（F-45）', () => {
 
     // 等量 DB 读：user 1 次 + identity 1 次（假读腿查 nil uuid）
     expect(findUserByUserName).toHaveBeenCalledExactlyOnceWith(USER_NAME, EM)
-    expect(getValueByUserIdTypeAndPurpose).toHaveBeenCalledExactlyOnceWith(
+    expect(findByUserIdTypeAndPurposeWithValue).toHaveBeenCalledExactlyOnceWith(
       NIL_USER_ID,
       'password',
       'login',
@@ -250,16 +339,17 @@ describe('opaque.core.startLogin：用户枚举等时化（F-45）', () => {
   })
 
   it('存在用户但无口令凭据：同样跑完假计算 + 一次 Redis 写，再抛 40103（不泄露子状态）', async () => {
-    const { service, setOpaqueServerStateCache, getValueByUserIdTypeAndPurpose } = createService({
-      user: { id: USER_ID, userName: USER_NAME },
-      identity: null,
-    })
+    const { service, setOpaqueServerStateCache, findByUserIdTypeAndPurposeWithValue } =
+      createService({
+        user: { id: USER_ID, userName: USER_NAME },
+        identity: null,
+      })
 
     await expect(
       service.startLogin(USER_NAME, startLoginRequest(), DEVICE_ID, EM),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
 
-    expect(getValueByUserIdTypeAndPurpose).toHaveBeenCalledExactlyOnceWith(
+    expect(findByUserIdTypeAndPurposeWithValue).toHaveBeenCalledExactlyOnceWith(
       USER_ID,
       'password',
       'login',
@@ -366,7 +456,7 @@ describe('opaque.core：password 身份加密落库与读回（①）', () => {
         valueHash: hashStub(newRecord),
         maskedValue: '********',
         verified: true,
-        metadata: {},
+        metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
       }),
       EM,
     )
@@ -401,7 +491,7 @@ describe('opaque.core：password 身份加密落库与读回（①）', () => {
         valueHash: hashStub(record),
         maskedValue: '********',
         verified: true,
-        metadata: {},
+        metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
       }),
       EM,
     )
@@ -428,12 +518,13 @@ describe('opaque.core：password 身份加密落库与读回（①）', () => {
   })
 
   it('旧明文行（无存量迁移的本地库）：解密失败 ⇒ 统一 40103，不泄露 crypto 错误', async () => {
-    const { service, getValueByUserIdTypeAndPurpose, setOpaqueServerStateCache } = createService({
-      user: { id: USER_ID, userName: USER_NAME },
-      identity: registrationRecord,
-    })
+    const { service, findByUserIdTypeAndPurposeWithValue, setOpaqueServerStateCache } =
+      createService({
+        user: { id: USER_ID, userName: USER_NAME },
+        identity: registrationRecord,
+      })
     // 把读腿换回 ① 之前的明文形态
-    getValueByUserIdTypeAndPurpose.mockResolvedValueOnce(registrationRecord)
+    findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(identityRowStub(registrationRecord))
 
     await expect(
       service.startLogin(USER_NAME, startLoginRequest(), DEVICE_ID, EM),
@@ -527,7 +618,9 @@ describe('opaque.core.startLogin：凭证陈旧的可诊断化（方案 a）', (
       identity: registrationRecord,
       nodeEnv,
     })
-    ctx.getValueByUserIdTypeAndPurpose.mockResolvedValueOnce(registrationRecord)
+    ctx.findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(
+      identityRowStub(registrationRecord),
+    )
     return ctx
   }
 
@@ -628,7 +721,7 @@ describe('opaque.core.startLogin：凭证陈旧的可诊断化（方案 a）', (
   // 触发 —— 单独一份文件的 `vi.mock` 不会污染本文件其余的真实密码学用例。
   // 见 __tests__/opaque.core.service.handshake-undefined.spec.ts。
 
-  it('格式陈旧 / 记录缺失与成功路径的 SERVER_STATE 写次数一致（各 1 次，F-45 结构断言）', async () => {
+  it('格式陈旧 / 记录缺失与成功路径的 SERVER_STATE 写次数一致（各 1 次，结构断言）', async () => {
     const scenarios = [
       // 格式陈旧：读腿返回旧明文 ⇒ decrypt 抛，但仍走 fake 等量计算 + 写缓存
       { identity: registrationRecord, plaintext: true, throws: true },
@@ -645,7 +738,9 @@ describe('opaque.core.startLogin：凭证陈旧的可诊断化（方案 a）', (
         nodeEnv: 'development',
       })
       if (scenario.plaintext)
-        ctx.getValueByUserIdTypeAndPurpose.mockResolvedValueOnce(registrationRecord)
+        ctx.findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(
+          identityRowStub(registrationRecord),
+        )
 
       if (scenario.throws) {
         await expect(
@@ -681,5 +776,92 @@ describe('opaque.core.startRegister：日志脱敏', () => {
       .join('\n')
     expect(logs).toContain(digestLogIdentifier(USER_NAME))
     expect(logs).not.toContain(USER_NAME)
+  })
+})
+
+/**
+ * 统一口令格式：仅 `opaque-v1` 可按 OPAQUE 读取；
+ * 缺失 format / 未知格式一律不可用（需 OTP 重置）。
+ */
+describe('opaque.core：口令身份 format 门禁', () => {
+  it.each([
+    ['缺失 format', {}],
+    ['空 format 字符串', { format: '' }],
+    ['未知显式 format', { format: 'future-format-v9' }],
+  ])(
+    'startLogin：%s → 不调用 decrypt、等时 fake 计算 + 写一次缓存、40103',
+    async (_label, metadata) => {
+      const ctx = createService({
+        user: { id: USER_ID, userName: USER_NAME },
+        identity: registrationRecord,
+        nodeEnv: 'development',
+      })
+      ctx.findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(
+        identityRowStub(encryptStub(registrationRecord), { metadata }),
+      )
+
+      const caught = await ctx.service
+        .startLogin(USER_NAME, startLoginRequest(), DEVICE_ID, EM)
+        .catch((e: unknown) => e)
+
+      expect(caught).toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+      expect(ctx.identityCrypto.decryptValue).not.toHaveBeenCalled()
+      expect(ctx.setOpaqueServerStateCache).toHaveBeenCalledOnce()
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('reason: credential-format-unsupported'),
+      )
+    },
+  )
+
+  it('startLogin：opaque-v1 可读并返回 loginResponse', async () => {
+    const ctx = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: registrationRecord,
+    })
+    ctx.findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(
+      identityRowStub(encryptStub(registrationRecord), {
+        metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
+      }),
+    )
+
+    await expect(
+      ctx.service.startLogin(USER_NAME, startLoginRequest(), DEVICE_ID, EM),
+    ).resolves.toEqual(expect.any(String))
+    expect(ctx.identityCrypto.decryptValue).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['缺失 format', {}],
+    ['未知显式 format', { format: 'future-format-v9' }],
+  ])('verifyLoginProof（再认证 / 锁屏兜底）：%s → 40103', async (_label, metadata) => {
+    const ctx = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: registrationRecord,
+    })
+    ctx.findByUserIdTypeAndPurpose.mockResolvedValueOnce(
+      identityRowStub(encryptStub(registrationRecord), { metadata }),
+    )
+
+    await expect(
+      ctx.service.verifyLoginProof(USER_NAME, 'finish', DEVICE_ID, EM, 'reauth'),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+  })
+
+  it('writeOpaquePasswordIdentity：所有写腿落 metadata.format=opaque-v1', async () => {
+    const { service, upsertIdentity } = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: null,
+    })
+
+    await service.writeOpaquePasswordIdentity(USER_ID, registrationRecord, EM)
+
+    expect(upsertIdentity).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
+        verified: true,
+        status: true,
+      }),
+      EM,
+    )
   })
 })

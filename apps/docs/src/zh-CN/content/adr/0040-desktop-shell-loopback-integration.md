@@ -8,6 +8,19 @@
 > **取代**——loopback 改为按 `47821 / 47822 / 47823` 顺序绑定，并为快捷登录增加只读握手与
 > 唤醒端点。ADR 0040 的其余结论（本地 dist、`/api` / `/socket` 反代、Host / cookie / 转发头适配、
 > 安全基线、生命周期与壳内回退）**继续有效**。
+>
+> **2026-12-16 追记**：所有者批准 [ADR 0043](./0043-auth-realm-capability-unification-and-unified-opaque.md)
+> 后，`admin-desktop` 允许域扩为 `admin + app`，并接入标准 cap.js（
+> [ADR 0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)）；桌面壳本身仍只做
+> 本地 dist 托管与 `/api` / `/socket` 反代，不新造登录协议或权限判定，所以本文的 loopback
+> 承载、代理、安全基线结论不变；扫码深链 `qr/confirm#t=` 的 ticket 仅经内存交给
+> admin renderer 显式确认（Round 2 本地提交 `6d9525b7` / `65936b1d` 已补齐支持；本地分支，未 push）。
+>
+> **2026-12-17 追记**：D4b loopback 探测 UI / 状态快照 / 只读诊断面已落地，探测保持显式点击触发的
+> 渐进增强与深链降级；兜底页修复自定义协议 origin 归一与 `persist:desktop` 分区协议注册，真实
+> Chromium LNA 权限弹窗仍是人工发布门禁。见
+> [ADR-0049](./0049-desktop-loopback-progressive-enhancement-diagnostics.md) 与
+> [决策记录](../plans/auth-module-audit-2026-12-15-decisions.md)。
 
 ## Context
 

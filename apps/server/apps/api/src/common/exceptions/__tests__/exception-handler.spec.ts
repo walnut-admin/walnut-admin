@@ -36,7 +36,7 @@ describe('exception handler：WalnutAdminExceptionHandler 的 PG 错误码映射
 
   // 注：_devMsg 仅在 dev 环境（isDev）落响应壳，单测的 NODE_ENV=test 下不可见 ——
   // 约束名断言落在 HTTP 级 spec（user.api-spec 的 uq_user_name）
-  it('23505 unique_violation → 受控 40000（P1-7：修复前兜底 50000）', () => {
+  it('23505 unique_violation → 受控 40000（修复前兜底 50000）', () => {
     const response = WalnutAdminExceptionHandler(
       pgError('23505', 'uq_user_name'),
       'req-1',
@@ -46,7 +46,7 @@ describe('exception handler：WalnutAdminExceptionHandler 的 PG 错误码映射
     expect(response.code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
   })
 
-  it('23503 foreign_key_violation → 受控 40000（P1-7：修复前兜底 50000）', () => {
+  it('23503 foreign_key_violation → 受控 40000（修复前兜底 50000）', () => {
     const response = WalnutAdminExceptionHandler(
       pgError('23503', 'fk_role_menu_menu'),
       'req-1',

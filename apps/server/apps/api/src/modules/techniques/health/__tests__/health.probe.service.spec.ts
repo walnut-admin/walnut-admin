@@ -15,7 +15,7 @@ function makeProbe(queryImpl: (sql: string) => Promise<unknown>) {
   return { probe, query }
 }
 
-describe('app/health PG 探针（F-36：DataSource 归 probe service）', () => {
+describe('app/health PG 探针（DataSource 归 probe service）', () => {
   it('成功路径：恰好一条 SELECT 1，结果壳是 { postgres: { status: up, responseTime } }', async () => {
     const { probe, query } = makeProbe(async () => [{ '?column?': 1 }])
 

@@ -10,6 +10,7 @@ import {
 } from '@walnut-server/const/decorator/logAuth'
 import { SharedIpService } from '@walnut-server/ip'
 import { AuthMetricsService } from '@walnut-server/observability'
+import { extractWalnutAdminRiskIdentifier } from '@walnut-server/utils'
 import {
   ClientTypeBodyField,
   ClientTypeHeader,
@@ -252,9 +253,12 @@ export class SysLogAuthSharedService {
     // Collect failed login risk only for failed authentication.
     // handler 内已显式采集过（OAuth catch 的 fire-and-forget）时不再重复采集。
     if (!effectiveSuccess && !forcedByHandler) {
+      // REV-ARCH-16：失败采集与 RiskGuard 查询共用同一 identifier 命名空间 —— 优先用
+      // body 提取（Google 得 `google:<sub>`，不落原始 credential），无字段时回落调用方 identifier。
+      const riskIdentifier = extractWalnutAdminRiskIdentifier(request.body) ?? identifier
       await this.failedLoginRiskService.collect({
         deviceId,
-        identifier,
+        identifier: riskIdentifier,
         ip: request.realIp,
         reason: msg,
         loginType: authType,

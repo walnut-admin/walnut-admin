@@ -106,6 +106,8 @@ export function buildDeviceLoginDeepLink(intentId: string, challenge: string): s
  */
 export function openDeviceLoginDeepLink(url: string): void {
   if (typeof window === 'undefined') return
+  // 桌面壳内不导航自定义协议（会被壳的导航安全策略拦截）；入口在壳内隐藏，这里兜底。
+  if (isDesktopShell()) return
 
   window.location.assign(url)
 }
@@ -372,6 +374,27 @@ export function canAttemptDesktopDeepLink(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false
 
   return !/Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(navigator.userAgent)
+}
+
+export interface IDesktopLoginEntryVisibilityInput {
+  /** 服务端 `app.auth.deviceLogin` 开关 */
+  deviceLoginEnabled: boolean
+  /** 当前是否运行在桌面壳内（preload 设备桥可用） */
+  desktopShell: boolean
+  /** 浏览器侧是否允许尝试自定义协议深链（移动浏览器为 false） */
+  deepLinkAvailable: boolean
+}
+
+/**
+ * 登录页「使用本机桌面端登录」入口是否可见：
+ * - 服务端开关关闭或移动端无法深链 → 隐藏；
+ * - 桌面壳内隐藏：壳内已在桌面端，直接走同源密码 / 验证码表单；且 `window.location.assign`
+ *   跳 `walnut-admin://` 会被壳的导航安全策略拦截（点击无反应）。
+ */
+export function isDesktopLoginEntryVisible(input: IDesktopLoginEntryVisibilityInput): boolean {
+  if (!input.deviceLoginEnabled) return false
+  if (input.desktopShell) return false
+  return input.deepLinkAvailable
 }
 
 // ── 桌面确认端控制器（壳内 renderer）──────────────────────────────────────────

@@ -127,7 +127,7 @@ GitHub 原生 **reachability analysis** 于 2026-10 公测，但需要 GitHub En
 | **G2** `dependency-review`              | PR（`.github/workflows/dependency-review.yml`）                                                                                                                                                                                         | 本 PR 新增依赖里有 critical / high（`fail-on-severity: high`）                                                                                             | 升级 / 钉版 / 换包；它只看增量，不接受「存量也有」作为理由                                                                                      |
 | **G3** `pnpm walnut security:reconcile` | 人工季度对账 + 大升级批次后                                                                                                                                                                                                             | 不红：只读输出三张清单                                                                                                                                     | 按第 4 节 dismiss / 处置；新增欠账回到决策树                                                                                                    |
 | **G4** 依赖自动 PR（Renovate）          | **已引入，保守模式**（`.github/renovate.json`）：周批 `lockFileMaintenance` + 安全 PR 插队；`pnpm-workspace.overrides` 冻结、typescript（TNB）冻结、gradle 关闭、docker node 与 postgres major 关闭、actions major 分组、不开 automerge | —                                                                                                                                                          | 版本升级仍以 catalog + 人工批次为主；PR 走仓库 CI + prepush 闸，跑稳后再议 `automergePatch`                                                     |
-| **G5** `pnpm walnut osv:scan`           | CI weekly（`.github/workflows/osv-scanner.yml`，官方 action 钉 `v2.7.1`）+ 本地手动                                                                                                                                                     | 根锁命中 `osv-scanner.toml` 投影之外的漏洞；投影条目过了 `effectiveUntil` 也会复红                                                                         | 先按决策树处置；确认不可达才登记 `dependency-exceptions.yaml` 并重跑 `security:reconcile --emit-osv-config`；真实可达走残余 + 快照（见第 7 节） |
+| **G5** `pnpm walnut osv:scan`           | CI weekly（`.github/workflows/osv-scanner.yml`，官方 action 钉 `v2.8.0`）+ 本地手动                                                                                                                                                     | 根锁命中 `osv-scanner.toml` 投影之外的漏洞；投影条目过了 `effectiveUntil` 也会复红                                                                         | 先按决策树处置；确认不可达才登记 `dependency-exceptions.yaml` 并重跑 `security:reconcile --emit-osv-config`；真实可达走残余 + 快照（见第 7 节） |
 | **BP** 分支保护 required checks         | GitHub `main` 分支保护（2026-12-14 通过 API 设置）                                                                                                                                                                                      | 必需检查未通过 / 未在该 PR 报告；`strict: false` 不要求分支保持最新                                                                                        | 等检查通过；改 CI job 名时同步改分支保护配置                                                                                                    |
 
 **分支保护 required status checks**：`main` 已设为必需的检查包括 CI 的 5 个 job ——
@@ -204,6 +204,7 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 | `simple-git`                                                                  | 跨 major 钉版 + **真实构建验证**（unplugin-info 的 branch / log / rev-parse 调用面）                        |
 | `uuid`                                                                        | 不追最新：选「修掉通告且 CJS 可加载」的最低版本（bull 是 `require('uuid')`）                                |
 | `sanitize-html`                                                               | 消费者钉 `~2.13.0`，但运行期 XSS 面必须 override 到 2.x 最新补丁                                            |
+| `vitepress>vite`                                                              | 稳定版 VitePress 只声明 vite `^5.4.14`（5.x 线无 patched）；override 到最低 patched 6.4.6 + 真实 docs build |
 | `mongoose` / `moment` / `ip-address` / `nodemailer` / `preview-email` / `zod` | 可选 peer、日志轮转、SDK 传递链的「统一副本 + 清通告」低风险收敛                                            |
 
 ### 5.2 残余（不进例外登记）
@@ -229,6 +230,37 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
    等上游三选一，处置不了就按判据 ② / ③ 登记，不许含糊 ignore。
 8. **计数口径差异**：Dependabot 与 `pnpm audit` 的总数天然对不上，对账只比 (包, GHSA) 集合。
 
+### 5.4 缓存依赖复核：`cache-manager` / `@keyv/redis`（2026-12-19 Round3）
+
+> 结论：**截至 2026-12-19 10:30 +08 仍不能按官方组合升级；当前保持 `cache-manager 7.2.9` / `@keyv/redis 5.1.6` / keyv 5.6.0 /
+> `@nestjs/cache-manager 12.0.5`**。不是「@keyv/redis 不能升」，而是 `cache-manager` 的原生 keyv 6 迁移（v8）还没来，而
+> `cache-manager` 最新的 7.2.12 修复版又还差约 22 小时才过本仓 24h 龄期。逐项查询 / 实验 / 补丁见 gitignored
+> `verification-artifacts/2026-12-19-round3/reports/cache-keyv-recheck.md`。
+
+- **`cache-manager`**：最新稳定 `7.2.12`（npm 发布 `2026-12-19T00:39:48Z` = **12-19 08:39:48 +08**），**无 8.x / alpha / beta**；
+  `7.2.10` 已被 yank。7.2.12 的依赖仍是 **`keyv ^5.6.0`**（`CreateCacheOptions.stores: Keyv[]` 还是 keyv 5 类型），
+  其 `main` 分支同样还是 7.2.12 + keyv ^5.6.0；原生 keyv 6 要等 **cache-manager 8**（未发布、无 PR、无 ETA）。
+- **`@keyv/redis` / `keyv`**：最新均为 `6.2.0`（2026-12-07 发布，**已过 24h 龄期**）；`@keyv/redis` peer 要求 `keyv ^6.2.0`、
+  deps 要求 `@redis/client ^6.4.0`。但已发布的 cache-manager 7.x 仍是 keyv 5 契约 → 官方组合不能原生 keyv 6。
+- **24h 满龄**：`minimumReleaseAge: 1440`。`@cacheable/utils@2.5.2` → **12-20 05:21:23 +08**、`cache-manager@7.2.11` → **12-20 05:20:44 +08**、
+  `cache-manager@7.2.12` → **12-20 08:39:48 +08** 满 24h；10:30 时 `--frozen-lockfile` 实跑被 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` 拒。
+- **12-20 08:40 +08 起可走**（实际建议 08:45 后，并确认 7.2.12 未被 yank）：
+  - **路径 A（最小、保守）**：只升 `cache-manager 7.2.9 → 7.2.12`（保留 keyv 5 / `@keyv/redis 5.1.6`）；已验证 types / build / 全量 server 单测 / 真实 Redis 探针全绿。
+  - **路径 B（keyv6 过渡组合）**：`cache-manager 7.2.12` + `@keyv/redis 6.2.0` + `keyv 6.2.0` + 适配 `CacheConfigService`（补丁已含重新生成的 auth 准入清单）；已实测 set/get/mget/mset/del/ttl/wrap、Nest CacheModule、类型、build、全量 server 单测、真实 Redis 探针通过。代价：cache-manager 仍带嵌套 keyv 5.6.0（双副本）、直接 API 仍 keyv5 类型，属上游明确说的 7.x 过渡兼容。
+  - **路径 C（官方原生 keyv 6）**：等 `cache-manager 8` 发布（同样要满 24h），再一并升 `cache-manager 8 + @keyv/redis 6.2.0 + keyv 6.2.0 + @nestjs/cache-manager` 适配器（若新版有发版），重跑探针。
+- **`@nestjs/cache-manager` 不是 blocker**：最新 `12.0.5`（2026-11-13，已满龄）；本仓传 `createKeyv()` 返回的 Keyv 实例，不受 `#1261` 二次包裹 bug 影响。
+- 升级后按 `cache-keyv-recheck.md` §7 的操作清单重放（含重新生成 auth manifest / 全量单测 / 真实 Redis 探针），不要把本轮 worktree 的补丁在未重放的情况下直接套到已前进的 `main`。
+
+### 5.5 白名单升级已落地：`cache-manager 7.2.12` / `@keyv/redis 6.2.0`（2026-12-19 Round4）
+
+> 结论：**已按 24h 满龄 + 精确版本最小豁免落地**（`95803a06`，本地未 push）：`cache-manager` 7.2.9 → **7.2.12**、`@keyv/redis` 5.1.6 → **6.2.0**；`keyv` 不在 catalog（由 `@keyv/redis@6.2.0` 的 peer 解析到 `keyv@6.2.0`）；`@nestjs/cache-manager` 保持 12.0.5。`CacheConfigService` 按 7.2.12 适配显式 `RedisClientOptions` / `password` 泛型 / `createKeyv(connection)` / `keyvInst.ttl`，并重新生成 auth 准入清单。**未关闭 24h 策略、未用名称通配**。
+
+- **白名单（精确版本，临时）**：`pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 只有两项：`cache-manager@7.2.12` 与 `@cacheable/utils@2.5.2`（`@cacheable/utils` 为 `cache-manager@7.2.12` 的传递依赖）。两条都于 **2026-12-20** 满 24h（05:21 / 08:39 +08）；注释 `review-by: 2026-12-20`。
+- **到期移除（必须）**：**2026-12-20 08:45 +08 之后**，确认两包仍存在、未被 yank 且已满龄后，删除 `minimumReleaseAgeExclude` 整块并重跑 `pnpm install` 更新 lock；**不得让豁免长期驻留**（该豁免只覆盖这两个精确版本，不含未来新版本）。若 7.2.12 在满龄前被 yank，按报告回滚。
+- **仍是过渡态**：`cache-manager@7.2.12` 仍声明 `keyv ^5.6.0` → 安装树同时有嵌套 `keyv@5.6.0`（`cache-manager` / `@cacheable/utils`）与 peer `keyv@6.2.0`（`@keyv/redis` / `@nestjs/cache-manager`）；原生 keyv 6 的 cache-manager 8 仍无发布。7.2.12 的 `getRaw()` step 0 兼容让本仓 Nest 路径工作。**等 cache-manager 8 发布（并满龄）后再评估**，不因双副本长期改 catalog 结构。
+- **验证读数（2026-12-19，按日口径）**：`pnpm install --no-frozen-lockfile` / `--frozen-lockfile --offline --ignore-scripts` 通过；真实 Redis 隔离探针 20/20（`set/get/mget/mset/del/ttl/wrap`、Nest CacheModule、wrap 3 次 loader 只 1 次、TTL 绝对时间、`APP_CACHE_TTL=0` 不过期、`=1500` 生效；未 FLUSH）；server 全量单测 / build / types 通过；`audit:check`（当前 4 条均在例外登记内、待处理 0、快照 0）、`lint:lockfile`、`syncpack:lint`、`dedupe:check`、改动文件 ESLint / oxfmt 全过。逐项见 gitignored `verification-artifacts/2026-12-19-round3/reports/cache-keyv-upgrade.md`。
+- **回滚**：catalog 改回 7.2.9 / 5.1.6 + 删除白名单整块 + 还原 `CacheConfigService` 与 auth 清单 + 重跑 `pnpm install`；不要只回 catalog 而留新 lock。
+
 ## 6. 运维口径（防退化）
 
 - `minimumReleaseAge`（24h 冷却）的 `minimumReleaseAgeExclude` **加条目必须带理由**；
@@ -241,6 +273,16 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 - audit 快照的复核：与例外登记同期做；`audit:check` 提示「快照里已无命中」时，
   删除对应条目并提交（那就是清账动作）。`audit:check` 运行 `pnpm audit` 全量后先扣除
   例外登记覆盖的 GHSA，只与快照比较待处理集合（只减不增语义不变）。
+  **2026-12-19 现状（round3 已清）**：`pnpm walnut audit:check` 在 `03e70d35` 基线为 exit 1
+  （命中 14 条：例外 13、待处理 1 = `GHSA-p4f5-76q4-ffq7 / vite [critical]`；`apps/docs` 的
+  VitePress 1.6.4 声明 `vite: ^5.4.14`，锁内落到 5.4.21）。round3 按「升级 → override → 例外」第二档处置：
+  VitePress 稳定线最新仍是 1.6.4、2.x 只有 alpha，没有兼容 patched vite 的稳定版；故以
+  `vitepress>vite: 6.4.6` override 把 docs 的 vite 抬到同时覆盖 9 条 vite 通告的最低 patched 版本
+  （5.x 无补丁、6.4.6 仍在维护），其 peer 范围用 `peerDependencyRules` 显式放行。同批删除已不再命中的
+  `docs-vitepress-vite`（8 条）与 `build-esbuild`（1 条）例外、`vite@5.4.21` 的 `trustPolicyExclude`，
+  并重生成投影。修后 `audit:check` exit 0：命中 4 条（例外覆盖 4、待处理 0、快照 0），13 条例外 → 4 条；
+  docs build 330 页 / pagefind / mermaid 渲染、docs types:check / lint 与 `@walnut/scripts` 全量单测均通过。
+  证据见 `verification-artifacts/2026-12-19-round3/reports/audit-vite.md`。
 - 投影的复核：改 `dependency-exceptions.yaml` 或快照后重跑 `pnpm walnut security:reconcile
   --emit-osv-config` 与 `--emit-triage-rule`（`osv-config.test.ts` / `triage-rule.test.ts`
   会拦「真源改了、投影没重生成」）；`effectiveUntil` 到期复红是设计信号，续期前先按判据复核条目仍成立。
@@ -278,9 +320,9 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 - **本地缺工具**：`pnpm walnut osv:scan` 在 PATH 上没有 osv-scanner 时 SKIP（退出码 3）并
   打印安装指引，不判红；CI 侧缺失则是红的（接线坏了，不能读成「没有漏洞」）。
 
-安装通道选型（2026-12-08 调研）：本地用**官方 release 二进制**钉 `v2.7.1`
+安装通道选型（2026-12-08 调研）：本地用**官方 release 二进制**钉 `v2.8.0`
 （`osv-scanner_SHA256SUMS` 校验；Windows `osv-scanner_windows_amd64.exe`、Linux
-`osv-scanner_linux_amd64`）；CI 用官方 reusable workflow `@v2.7.1`（内部 action 与 Docker
+`osv-scanner_linux_amd64`）；CI 用官方 reusable workflow `@v2.8.0`（内部 action 与 Docker
 镜像同版本）。`go install` 需要 Go 1.26.2+；winget / scoop / brew 版本可能滞后，只作便捷通道；
 社区 npm 包装默认不用（非 Google 发布，多一层供应链面）。
 

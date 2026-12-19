@@ -22,14 +22,32 @@ export interface IAuthEntryRegistryItem {
 
 export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
   {
-    handler: 'AppPasswordController.login',
+    handler: 'AuthOpaqueLoginController.startLogin',
     method: 'POST',
-    route: '/auth/app/password/login',
+    route: '/auth/opaque/login/start',
     flow: 'login',
-    // app realm 账号密码登录：只服务 miniapp / mobile-app（admin OPAQUE 入口不在本账本）
-    realms: ['app'],
-    clientTypes: ['miniapp', 'mobile-app'],
-    owner: 'auth/app-password',
+    // 统一 OPAQUE 登录（admin + app 双域）：四端均具备 OPAQUE 客户端能力（miniapp 经 WXWebAssembly 适配）。
+    realms: ['admin', 'app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
+    owner: 'auth/opaque',
+  },
+  {
+    handler: 'AuthOpaqueLoginController.finishLogin',
+    method: 'POST',
+    route: '/auth/opaque/login/finish',
+    flow: 'login',
+    realms: ['admin', 'app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
+    owner: 'auth/opaque',
+  },
+  {
+    handler: 'AuthOpaqueLoginController.reportClientError',
+    method: 'POST',
+    route: '/auth/opaque/login/client-error',
+    flow: 'login',
+    realms: ['admin', 'app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
+    owner: 'auth/opaque',
   },
   {
     handler: 'AuthGoogleController.login',
@@ -61,14 +79,13 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     owner: 'auth/opaque',
   },
   {
-    // 口令找回（send / start / finish）：admin 登录链的匿名恢复入口。
-    // 原生载体不提供找回 UI / OPAQUE 重置链路，只服务 Web / 桌面。
+    // 口令找回（send / start / finish）：admin + app 双域匿名恢复入口（四端）。
     handler: 'AuthOpaqueUserController.passwordForgetSend',
     method: 'POST',
     route: '/auth/opaque/user/password/forget/send',
     flow: 'login',
-    realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop'],
+    realms: ['admin', 'app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
   {
@@ -76,8 +93,8 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/opaque/user/password/forget/start',
     flow: 'login',
-    realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop'],
+    realms: ['admin', 'app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
   {
@@ -85,8 +102,8 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/opaque/user/password/forget/finish',
     flow: 'login',
-    realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop'],
+    realms: ['admin', 'app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
   {
@@ -150,8 +167,8 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/qr/ticket',
     flow: 'login',
-    // 匿名入口：realm 由声明的 clientType 推导（admin-web / admin-desktop）。
-    realms: ['admin'],
+    // 匿名入口：Web 载体双域（admin / app）；具体目标域由票快照 / 策略裁决。
+    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/qr',
   },
@@ -160,7 +177,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/qr/status',
     flow: 'login',
-    realms: ['admin'],
+    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/qr',
   },
@@ -169,7 +186,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/qr/cancel',
     flow: 'login',
-    realms: ['admin'],
+    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/qr',
   },
@@ -178,7 +195,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/qr/exchange',
     flow: 'login',
-    realms: ['admin'],
+    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/qr',
   },
@@ -304,19 +321,28 @@ export const AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS: readonly IAuthPublicClientTypeE
   },
   {
     handler: 'SecurityRsaController.getPublicKey',
-    reason: 'RSA 公钥材料，登录前加密用',
+    reason: 'RSA 公钥材料，四端统一字段加密用（admin/desktop 匿名；native 登录后即可取）',
     owner: 'auth-kernel/security-rsa',
     expiresAt: '2027-12-31',
   },
   {
     handler: 'SecuritySignController.initial',
-    reason: '请求签名握手：匿名注册设备公钥',
+    reason:
+      '请求签名握手 PoP：注册/覆盖设备公钥（admin/desktop 签名 cookie；native 登录后 AT + x-device-id 绑定）',
+    owner: 'auth-kernel/security-sign',
+    expiresAt: '2027-12-31',
+  },
+  {
+    handler: 'SecuritySignController.getChallenge',
+    reason:
+      '请求签名握手 R2 PoP：签发一次性挑战（四端；admin/desktop 签名 cookie，native 登录后 AT + x-device-id 绑定）',
     owner: 'auth-kernel/security-sign',
     expiresAt: '2027-12-31',
   },
   {
     handler: 'SecuritySignController.getAesKey',
-    reason: '请求签名握手第二步',
+    reason:
+      '请求签名握手第二步：四端同一 deviceId 来源规则（admin/desktop cookie；native AT+header）',
     owner: 'auth-kernel/security-sign',
     expiresAt: '2027-12-31',
   },
@@ -364,6 +390,7 @@ export const AUTH_ENTRY_NON_ENTRY_ROUTES = [
   '/system/device/initial',
   '/security/cap/challenge',
   '/security/cap/redeem',
+  '/security/sign/challenge',
   '/security/sign/initial',
   '/system/lang/list/public',
 ] as const

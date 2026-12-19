@@ -1,5 +1,27 @@
 # @walnut/client
 
+## 0.3.0
+
+### 新功能
+
+- [`e08a1a6`](https://github.com/walnut-admin/walnut-admin/commit/e08a1a6a8e0778663e7745ace8e854bb1c9cac99) **client** add shared OPAQUE and password strength primitives
+- [`1f7a6f3`](https://github.com/walnut-admin/walnut-admin/commit/1f7a6f3ac78f313d2b006f135051281a58e89190) **crypto-sdk** add stateless crypto SDK and wire admin crypto
+- [`c163105`](https://github.com/walnut-admin/walnut-admin/commit/c163105aa9825a7009ef0e72865afa7ec9278118) **storage-sdk** add encrypted storage SDK and Web vault migration
+- [`b446998`](https://github.com/walnut-admin/walnut-admin/commit/b4469989bd5b8f9d50a699032c794ea0b63659b2) **admin** add non-extractable Web device RSA keypair path
+- [`a10e113`](https://github.com/walnut-admin/walnut-admin/commit/a10e113b4562963c4ab7073295004b5867976fd7) **client** retire old vault keys after rotation and add rotate/close helpers
+
+### 修复
+
+- [`babbf72`](https://github.com/walnut-admin/walnut-admin/commit/babbf7229559ab2fcc19962c7a1cb96ec8ab65d5) **client** serialize vault key initialization
+- [`43f51f6`](https://github.com/walnut-admin/walnut-admin/commit/43f51f67f831692d3044da02464471010a72d6d3) **admin** keep session on client-not-allowed capability denial
+- [`837c953`](https://github.com/walnut-admin/walnut-admin/commit/837c953dea94340d716b7499be9c781e59497455) **client** isolate corrupt encrypted storage reads
+- [`479026e`](https://github.com/walnut-admin/walnut-admin/commit/479026ec125397e79070ece33e48c2e39a49c634) **admin** drop legacy device RSA migration and document four-end coverage
+
+### 重构
+
+- [`af240b4`](https://github.com/walnut-admin/walnut-admin/commit/af240b4d1f4d4157ff0ffb91c7f1bae4988ecb6c) **storage-sdk** 移出 Web adapter 与旧主密钥迁移到 client
+- [`ee8ceb6`](https://github.com/walnut-admin/walnut-admin/commit/ee8ceb6280c4144a8d6662323cc0788ea11c4c05) **server** retire native signKey service and legacy interceptors
+
 ## 0.2.7
 
 ### 新功能

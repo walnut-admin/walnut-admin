@@ -21,7 +21,7 @@ import {
 const MINUTE = 60
 const HOUR = 60 * MINUTE
 
-/** `apps/server/db/seed/app_setting.json:46` 的 cap ttl（秒） */
+/** Policy Center `app.global.capjs.config` descriptor 默认 cap ttl（秒） */
 const SEED_TTL_SECONDS = 3600
 
 describe('cap ttl：秒进、按各消费方单位出（种子值 3600 手算）', () => {

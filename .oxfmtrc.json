@@ -49,6 +49,11 @@
     // 与手写的 `src/index.ts` 照常受格式检查（收窄，原先是整棵 `packages/generated/**`）。
     "apps/server/openapi.json",
     "packages/generated/api-types/src/schema.d.ts",
+    // Demo 模板数据（生成物）：`db:demo:seed` 按字节级确定性输出，manifest 的 sha256 绑定原始字节；
+    // 格式化会改变数据字节与 manifest 校验，跟 openapi / schema.d.ts 一样由生成器统一负责。
+    "apps/server/db/demo/**",
+    // 小程序 OPAQUE patched glue 由 `extract:wasm` 从上游包确定性生成（改脚本重跑，不手改）。
+    "apps/miniapp/src/wasm/opaque_bg_glue.ts",
     "apps/admin/types/generated/**",
     // `pnpm version -r` 自己写这本书（double-quoted key 是它的固定输出）；格式化它会让
     // 每次发版后 format:check 变红 —— 与 openapi.json 同一类「机器写的文件」。
@@ -83,6 +88,7 @@
     // 第三方 / 静态运行时资产：原样分发，改一行都会在下次升级时被覆盖
     // （ESLint 侧的 admin 与 nest 预设同样忽略它们，理由见 apps/admin/eslint.config.ts 顶部）。
     "apps/admin/public/vendor/**",
+    "apps/mobile-app/public/vendor/**",
     "apps/server/apps/api/src/public/**"
   ]
 }

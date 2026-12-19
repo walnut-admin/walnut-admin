@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
+import { AuthClientPolicyService } from '@walnut-server/auth'
 import { AppTechCacheService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
@@ -12,6 +13,8 @@ import {
   registerRootUserFixture,
 } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { encryptRequestEnvelope } from '../../helpers/request-envelope'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * C 段：`system/user/lock` —— GET read + PATCH lock/unlock me（LockFree 端点组）。
@@ -39,6 +42,15 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
 
   const seed8 = randomUUID().slice(0, 8)
   let fixture: WalnutRootUserFixture | null = null
+  let serverRsaPubKey = ''
+  let createdRsaKeyId: string | null = null
+
+  /** R4：锁屏口令非空即必须是 admin 同款请求信封（严格模式；缺省 / '' 原样走既有语义）。 */
+  function encryptLockPayload(payload: Record<string, unknown>): Record<string, unknown> {
+    const pwd = payload.lockPwdHash
+    if (typeof pwd !== 'string' || pwd === '') return payload
+    return { ...payload, lockPwdHash: encryptRequestEnvelope(serverRsaPubKey, pwd) }
+  }
 
   async function cleanLockRows() {
     if (fixture === null) {
@@ -62,9 +74,34 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `ulk-${seed8}`)
 
+    // 默认 on_new_login=replace：本 spec 的「跨设备解锁」需要设备 A / B 会话并存 → 显式 allow；
+    // 与 user-lock-password.api-spec 同款（否则 B 登录会把 A 的会话撤掉，后续 `api.root` 全 40101）。
+    await api.pgDataSource.query(
+      `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：敏感 step-up 需要可用验证方式（本 spec 只测 lock 业务，不测因子）。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'ulk')
+
+    // R4 严格请求信封：与 admin 同一条通道拿服务端 RSA 公钥；集成库未预置 app_key 时
+    // 用 root 的 /app/key/init 造一对（与生产首次部署同路径），结束时删除自建 key。
+    const keyRes = await api.anon('GET', api.apiPath('/security/rsa/public-key'))
+    expectOk(keyRes, 'fetch server rsa public key')
+    serverRsaPubKey = bodyOf<string>(keyRes).data
+
+    if (serverRsaPubKey === undefined || serverRsaPubKey === '') {
+      const initRes = await api.root('POST', api.apiPath('/app/key/init'), { type: 'RSA_PAIR' })
+      expectOk(initRes, 'init rsa key')
+      createdRsaKeyId = bodyOf<{ id: string }>(initRes).data.id
+      const reRes = await api.anon('GET', api.apiPath('/security/rsa/public-key'))
+      expectOk(reRes, 'refetch server rsa public key')
+      serverRsaPubKey = bodyOf<string>(reRes).data
+    }
   })
 
   afterEach(async () => {
@@ -74,6 +111,15 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
   afterAll(async () => {
     if (api !== undefined && fixture !== null) {
       await cleanLockRows()
+      // 恢复策略基线（NULL 继承默认 replace）
+      await api.pgDataSource.query(
+        `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
+          WHERE realm = 'admin' AND client_type = 'admin-web'`,
+      )
+      app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+      if (createdRsaKeyId !== null) {
+        await api.pgDataSource.query('DELETE FROM app_key WHERE id = $1', [createdRsaKeyId])
+      }
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
       await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
@@ -150,20 +196,24 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
     expect(deviceRows[0]?.locked).toBe(false)
   })
 
-  it('P2-26：偏好写入通道 —— security 模式必须带密码；bcrypt 落库且 read 回 lockMode', async () => {
+  it('偏好写入通道 —— security 模式必须带密码；bcrypt 落库且 read 回 lockMode', async () => {
     // 无密码（库里也没有旧 hash）→ 40000 pwdRequired
     const noPwd = await api.root('PATCH', api.apiPath('/system/user/lock/preference'), {
       lockMode: 'security',
     })
     expect(bodyOf(noPwd).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
-    const prefRes = await api.root('PATCH', api.apiPath('/system/user/lock/preference'), {
-      lockMode: 'security',
-      lockPwdHash: 'pin-123456',
-      lockCrossDevice: true,
-      lockIdleSec: 120,
-      lockSecuritySec: 30,
-    })
+    const prefRes = await api.root(
+      'PATCH',
+      api.apiPath('/system/user/lock/preference'),
+      encryptLockPayload({
+        lockMode: 'security',
+        lockPwdHash: 'pin-123456',
+        lockCrossDevice: true,
+        lockIdleSec: 120,
+        lockSecuritySec: 30,
+      }),
+    )
     expectOk(prefRes, 'lock preference update (security)')
     expect(bodyOf<boolean>(prefRes).data).toBe(true)
 
@@ -189,7 +239,7 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
     expect(bodyOf<LockStatus>(readRes).data.lockMode).toBe('security')
   })
 
-  it('P2-26：security 模式跨设备解锁必须带密码（缺省/错密 40000，对密成功）', async () => {
+  it('security 模式跨设备解锁必须带密码（缺省/错密 40000，对密成功）', async () => {
     // 第二设备（同 fixture 用户）真实登录：跨设备锁定会同时锁住两台设备
     const apiB = await WalnutApiClient.create(app)
     const tokensB = await performHttpOpaqueLogin(apiB, app, fixture!)
@@ -198,11 +248,15 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
 
     try {
       // 偏好：security + 密码 + 跨设备
-      const prefRes = await api.root('PATCH', api.apiPath('/system/user/lock/preference'), {
-        lockMode: 'security',
-        lockPwdHash: 'pin-abcdef',
-        lockCrossDevice: true,
-      })
+      const prefRes = await api.root(
+        'PATCH',
+        api.apiPath('/system/user/lock/preference'),
+        encryptLockPayload({
+          lockMode: 'security',
+          lockPwdHash: 'pin-abcdef',
+          lockCrossDevice: true,
+        }),
+      )
       expectOk(prefRes, 'lock preference security cross-device')
 
       // 设备 A 置锁 → 跨设备腿锁住全部 user_device 行
@@ -216,9 +270,11 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
       expect(bodyOf(noPwd).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
       // 错密码 → 40000；设备仍锁定
-      const wrongPwd = await apiB.root('PATCH', apiB.apiPath('/system/user/lock/unlock'), {
-        lockPwdHash: 'pin-wrong',
-      })
+      const wrongPwd = await apiB.root(
+        'PATCH',
+        apiB.apiPath('/system/user/lock/unlock'),
+        encryptLockPayload({ lockPwdHash: 'pin-wrong' }),
+      )
       expect(bodyOf(wrongPwd).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
       const stillLocked: Array<{ locked: boolean }> = await api.pgDataSource.query(
@@ -228,9 +284,11 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
       expect(stillLocked.every((row) => row.locked)).toBe(true)
 
       // 对密码 → 解锁成功（全部设备）
-      const unlockRes = await apiB.root('PATCH', apiB.apiPath('/system/user/lock/unlock'), {
-        lockPwdHash: 'pin-abcdef',
-      })
+      const unlockRes = await apiB.root(
+        'PATCH',
+        apiB.apiPath('/system/user/lock/unlock'),
+        encryptLockPayload({ lockPwdHash: 'pin-abcdef' }),
+      )
       expectOk(unlockRes, 'unlock with correct password')
       expect(bodyOf<boolean>(unlockRes).data).toBe(true)
 

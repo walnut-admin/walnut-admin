@@ -8,7 +8,7 @@ import { createApiApp } from '../helpers/create-api-app'
 /**
  * G13：CAP challenge 的独立 throttle 桶（`@WalnutAdminDecoratorThrottle(SecurityCapSettingService)`）。
  * `throttle.api-spec.ts` 覆盖的是 `system/device/initial` 的 4/60s 桶；CAP controller 挂的是同一守卫但动态配置源不同（`app.global.capjs.config.throttleLimit/throttleTtl`，缺省 4/60s），且 @nestjs/throttler 的键按 route 生成 —— 两个桶互不占用配额。
- * 独立文件的原因与 device 桶相同：本文件会打满 cap 桶 60 秒，放进 guard-matrix 会挤占其引导期的 challenge 请求（每个 WalnutApiClient 引导各消耗 1 次）。存储是内存 Map，按 app 实例隔离，跨 spec 无影响。
+ * 独立文件的原因与 device 桶相同：本文件会打满 cap 桶 60 秒，放进 guard-matrix 会挤占其引导期的 challenge 请求（每个 WalnutApiClient 引导各消耗 1 次）。存储是共享 Redis（`<prefix>:THROTTLE:*`）—— 每个 spec 的 app 由 `createApiApp` 引导前清空本 run 限流键，跨 spec 不会串扰。
  * 计数：`WalnutApiClient.create` 已消耗 1 次（引导 challenge），本文件再发 4 次 ——前 3 次压线通过（总第 2-4 次），第 4 次（总第 5 次）→ 42900 + Retry-After。
  */
 

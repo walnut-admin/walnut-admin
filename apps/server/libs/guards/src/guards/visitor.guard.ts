@@ -13,6 +13,7 @@ import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { Role } from '@walnut/contract'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
+import { getWalnutAdminAuthContextMemo } from '../context/auth-context.memo'
 
 /**
  * visitor 显式拒绝守卫。背景：`GET /system/menu/tree` 返回全量菜单行（含隐藏/停用行与 `permission` 权限串），
@@ -45,7 +46,12 @@ export class WalnutAdminGuardVisitorDeny implements CanActivate {
 
     if (this.authorizationProvider !== undefined) {
       try {
-        const snapshot = await this.authorizationProvider.getRoles(user.userId, user.realm, user.ct)
+        // 与 Role / Permission / MFA 共用请求级 AuthContextMemo（单次计算）
+        const memo = getWalnutAdminAuthContextMemo(request, this.authorizationProvider)
+        if (memo === null) {
+          throw new WalnutAdminExceptionNoAccessPermission()
+        }
+        const snapshot = await memo.getRoles()
         // effective 集合恰好只有 visitor（SWITCH 当前 visitor / COMBINE 仅绑定 visitor）
         visitorOnly =
           snapshot.roleNames.length > 0 &&

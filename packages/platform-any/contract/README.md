@@ -63,7 +63,7 @@
 | `./menu`          | `MenuType` / `MenuTernal` / `CacheKeyStrategy`                                                                                                                                                                                                                                                                                                |
 | `./mfa`           | `WalnutAdminConstSysUserMfaType` / `WalnutAdminConstSysUserMfaWebauthnTransport`（+ 派生类型）                                                                                                                                                                                                                                                |
 | `./pagination`    | `SortOrder` / `SortOrderValues` / `SortParam` / `BaseSortParams` / `BasePageParams` / `BaseListParams` / `BaseListResponse`                                                                                                                                                                                                                   |
-| `./permissions`   | `SystemPermissions` / `AppPermissions` / `MePermissions`（+ `SystemPermission` / `AppPermission` / `MePermission` 派生联合）                                                                                                                                                                                                                  |
+| `./permissions`   | `SystemPermissions` / `AppPermissions`（+ `SystemPermission` / `AppPermission` 派生联合；偏好写入 / OPAQUE 改密等双 realm 认证自助端点不挂权限点）                                                                                                                                                                                            |
 | `./preference`    | `fontSizeConst` / `fontSizeValues` / `colorModeConst` / `CVDConst` / `layoutModeConst`（+ 派生类型）                                                                                                                                                                                                                                          |
 | `./response`      | `ResponseBase<T>`（`code` / `msg` / `data`，外加可选 `requestId` / `meta` / `_devMsg`）                                                                                                                                                                                                                                                       |
 | `./response-code` | `WalnutAdminConstAppResponseCode` / `IWalnutAdminConstAppResponseCode`                                                                                                                                                                                                                                                                        |
@@ -76,6 +76,12 @@
 | `./token`         | `IWalnutAdminAccessTokenPayload` / `IWalnutAdminRefreshTokenPayload` / `IWalnutAdminTokenUser`                                                                                                                                                                                                                                                |
 | `./token-key`     | `WalnutAdminConstAppTokenKey`（`ACCESS` / `REFRESH`）                                                                                                                                                                                                                                                                                         |
 | `./user-lock`     | `LockModeConst`（`default` / `idle` / `security`）/ `ILockModeConst`                                                                                                                                                                                                                                                                          |
+
+> `RequestHeaders` 里的 `SIGN_MODE`（`X-Sign-Mode`）与 `SIGN_KEY_ID`（`X-Sign-Key-Id`）是 native 会话签名
+> 的**旧头名**：新客户端默认只发 `X-Sign: v1.<kid>.<hmac>` / `X-Nonce` / `X-Timestamp`，不再发这两个头；
+> 常量与 CORS allowHeader 保留给兼容窗口内的旧客户端（sunset 前不能删）。服务端 CORS `allowHeader`
+> 由 `Object.values(RequestHeaders)` 派生 —— 新增签名头必须先加到这里；漏一个常量会让浏览器 / Android WebView
+> 在 preflight 阶段拒掉该头。
 
 ## 怎么用
 

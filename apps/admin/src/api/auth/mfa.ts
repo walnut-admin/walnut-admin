@@ -1,11 +1,14 @@
 import type {
   ApiPath,
   AuthMfaAvailableMethod,
+  AuthMfaTotpBackupCodes,
   AuthMfaTotpBind,
   AuthMfaTotpBindRequest,
   AuthMfaTotpGenerate,
+  AuthMfaTotpRegenerateBackupCodesRequest,
   AuthMfaTotpVerifyRequest,
   AuthMfaWebauthnAuthenticateOptions,
+  AuthMfaWebauthnList,
   AuthMfaWebauthnRegisterOptions,
   AuthMfaWebauthnRegisterOptionsRequest,
   AuthTokenRotation,
@@ -13,6 +16,7 @@ import type {
 import type { IRequestPayload } from '../request'
 import { AuthRoutes, SystemEndpointRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
+import { appendRoute } from '../path'
 
 /**
  * @description get mfa status
@@ -69,6 +73,21 @@ export function authMfaTotpBindAPI(data: AuthMfaTotpBindRequest & { reauthToken:
 }
 
 /**
+ * @description regenerate TOTP backup codes (one-time display; old codes invalid immediately)
+ *
+ * 需要 `MFA_ENROLL` 再认证 ticket + 当前 TOTP 动态码或一枚未使用的备用码作为因子证明；
+ * 响应 `Cache-Control: no-store`，新码只返回一次，旧 TOTP secret / 二维码永不重显。
+ */
+export function authMfaTotpRegenerateBackupCodesAPI(
+  data: AuthMfaTotpRegenerateBackupCodesRequest & { reauthToken: string },
+) {
+  return getAppAxios().post<AuthMfaTotpBackupCodes>({
+    url: SystemEndpointRoutes.USER_MFA_TOTP_REGENERATE_BACKUP_CODES satisfies ApiPath,
+    data,
+  })
+}
+
+/**
  * @description update totp status
  */
 export function authMfaTotpUpdateStatusAPI(status: boolean) {
@@ -77,6 +96,33 @@ export function authMfaTotpUpdateStatusAPI(status: boolean) {
     data: {
       status,
     },
+  })
+}
+
+/**
+ * @description unbind totp device
+ */
+export function authMfaTotpUnbindAPI() {
+  return getAppAxios().delete<boolean>({
+    url: SystemEndpointRoutes.USER_MFA_TOTP_UNBIND satisfies ApiPath,
+  })
+}
+
+/**
+ * @description list current user's WebAuthn credentials (metadata only)
+ */
+export function authMfaWebauthnListAPI() {
+  return getAppAxios().get<AuthMfaWebauthnList>({
+    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_LIST satisfies ApiPath,
+  })
+}
+
+/**
+ * @description unbind one of current user's WebAuthn credentials by row id
+ */
+export function authMfaWebauthnUnbindAPI(credentialId: string) {
+  return getAppAxios().delete<boolean>({
+    url: appendRoute(SystemEndpointRoutes.USER_MFA_WEBAUTHN_UNBIND, credentialId),
   })
 }
 

@@ -1,14 +1,20 @@
 import type { IWalnutAdminConstAppCleanupJob } from '@walnut-server/const/app/cleanup'
 import { AUTH_CLEANUP_JOB_LIST } from '@walnut-server/const/app/cleanup'
+import {
+  AUTH_POLICY_RUNTIME_DECISIONS,
+  AUTH_POLICY_RUNTIME_KEYS,
+  AUTH_POLICY_RUNTIME_REASONS,
+} from '@walnut-server/const/app/policy-runtime'
 import { AUTH_BUS_EVENT_TYPES } from '../event-bus/event-bus.types'
 
 /**
  * Auth 指标名与标签白名单 —— R3-B0 的基数约束真源。
  *
  * 只有枚举 / 受控值可以进标签：realm、client_type、method、result、code、scope、source、
- * stage、decision、reason、job；
- * 禁止 userId / jti / sessionId / deviceId / IP / 邮箱 / 手机号 / 原始 URL / 异常消息。
- * 每个指标显式声明标签集合，新增标签必须同时改本文件（单测会红）。
+ * stage、decision、reason、cleanup_job、worker_instance、role、factor；`job` / `instance` 是
+ * Prometheus 抓取侧保留标签，业务指标绝不能用 `job`（否则被抓取侧改写为 `exported_job`，
+ * 告警与仪表盘选择器变成死查询）；禁止 userId / jti / sessionId / deviceId / IP / 邮箱 /
+ * 手机号 / 原始 URL / 异常消息；每个指标显式声明标签集合，新增标签必须同时改本文件。
  * 指标名统一 `walnut_auth_`；默认进程指标由 `MetricsService` 用 `walnut_` 前缀注册。
  */
 
@@ -17,6 +23,11 @@ export const AUTH_METRIC_NAMES = {
   sessionsActive: 'walnut_auth_sessions_active',
   /** 登录尝试（成功 / 失败统一入口：SysLogAuthSharedService.recordAuth） */
   loginAttempts: 'walnut_auth_login_attempts_total',
+  /**
+   * MFA 第二因子校验结果（成功 / 失败）：按 realm、client_type、factor 分桶。
+   * 失败率 = failure / (success + failure)，供 30 天观察 runbook 使用。
+   */
+  mfaVerify: 'walnut_auth_mfa_verify_total',
   /** 40120-40124 受控拒绝 */
   securityErrors: 'walnut_auth_security_errors_total',
   /** RT 重用检测（宽限期外） */
@@ -25,6 +36,11 @@ export const AUTH_METRIC_NAMES = {
   authzVersionMismatch: 'walnut_auth_authz_version_mismatch_total',
   /** 端级策略缓存读取结果 */
   policyCache: 'walnut_auth_policy_cache_total',
+  /**
+   * Policy Center 运行期决策（applied / would_apply / would_deny / default / fallback）：
+   * 标签只接受受控策略键 / 模式 / 决策 / 原因；版本号归一为整数或 unknown。
+   */
+  policyRuntimeDecisions: 'walnut_auth_policy_runtime_decisions_total',
   /**
    * K1 准入 observe：每次 RealmGuard 观察都记一条（allow / would_deny），
    * `reason` 是受控原因枚举；observe 期**不改变请求结果**。
@@ -58,6 +74,8 @@ export const AUTH_METRIC_NAMES = {
   socketReconcile: 'walnut_auth_socket_reconcile_total',
   /** 最近一次 reconcile 成功时刻（秒；0 = 从未成功） */
   socketReconcileLastSuccess: 'walnut_auth_socket_reconcile_last_success_timestamp_seconds',
+  /** worker 存活心跳最近时刻（秒；api scrape 时从 Redis 心跳键读回） */
+  workerHeartbeat: 'walnut_auth_worker_heartbeat_timestamp_seconds',
 } as const
 
 export type IAuthMetricName = (typeof AUTH_METRIC_NAMES)[keyof typeof AUTH_METRIC_NAMES]
@@ -68,18 +86,20 @@ export const AUTH_METRIC_LABELS: Readonly<
 > = {
   sessionsActive: ['realm', 'client_type'],
   loginAttempts: ['method', 'realm', 'client_type', 'result'],
+  mfaVerify: ['realm', 'client_type', 'factor', 'result'],
   securityErrors: ['code', 'scope'],
   rtReuse: ['client_type'],
   authzVersionMismatch: ['source'],
   policyCache: ['result'],
+  policyRuntimeDecisions: ['policy_key', 'version', 'mode', 'decision', 'reason'],
   admissionObserve: ['stage', 'reason', 'decision'],
   admissionWouldDeny: ['code'],
   contextMissing: ['stage'],
-  cleanupLastSuccessTimestamp: ['job'],
-  cleanupLastDeleted: ['job'],
-  cleanupLastDuration: ['job'],
-  cleanupConsecutiveFailures: ['job'],
-  cleanupDryRun: ['job'],
+  cleanupLastSuccessTimestamp: ['cleanup_job'],
+  cleanupLastDeleted: ['cleanup_job'],
+  cleanupLastDuration: ['cleanup_job'],
+  cleanupConsecutiveFailures: ['cleanup_job'],
+  cleanupDryRun: ['cleanup_job'],
   eventBusUp: [],
   eventBusPublish: ['type', 'result'],
   eventBusReceive: ['type', 'result'],
@@ -87,6 +107,7 @@ export const AUTH_METRIC_LABELS: Readonly<
   eventBusReconnects: [],
   socketReconcile: ['reason'],
   socketReconcileLastSuccess: [],
+  workerHeartbeat: ['worker_instance', 'role'],
 }
 
 /** 允许出现在 Auth 指标里的标签名（新增必须先扩这里 + 评审） */
@@ -94,6 +115,7 @@ export const ALLOWED_AUTH_LABEL_NAMES = [
   'realm',
   'client_type',
   'method',
+  'factor',
   'result',
   'code',
   'scope',
@@ -101,8 +123,13 @@ export const ALLOWED_AUTH_LABEL_NAMES = [
   'stage',
   'decision',
   'reason',
-  'job',
+  'cleanup_job',
+  'worker_instance',
+  'role',
   'type',
+  'policy_key',
+  'version',
+  'mode',
 ] as const
 
 /**
@@ -135,6 +162,22 @@ export type IAuthMetricSource = 'http' | 'ws'
 
 export type IAuthPolicyCacheResult = 'hit' | 'miss' | 'error'
 
+/** Policy Center 运行期决策的受控标签值（非法值归一 unknown） */
+export const AUTH_POLICY_RUNTIME_KEY_LABELS = AUTH_POLICY_RUNTIME_KEYS
+export type IAuthPolicyRuntimeKeyLabel = (typeof AUTH_POLICY_RUNTIME_KEY_LABELS)[number] | 'unknown'
+export const AUTH_POLICY_RUNTIME_DECISION_LABELS = AUTH_POLICY_RUNTIME_DECISIONS
+export type IAuthPolicyRuntimeDecisionLabel =
+  | (typeof AUTH_POLICY_RUNTIME_DECISION_LABELS)[number]
+  | 'unknown'
+export const AUTH_POLICY_RUNTIME_REASON_LABELS = AUTH_POLICY_RUNTIME_REASONS
+export type IAuthPolicyRuntimeReasonLabel =
+  | (typeof AUTH_POLICY_RUNTIME_REASON_LABELS)[number]
+  | 'unknown'
+
+/** MFA 第二因子因子类型白名单（非法值归一 unknown，绝不把用户输入带进标签） */
+export const AUTH_MFA_VERIFY_FACTORS = ['totp', 'webauthn', 'backup_code'] as const
+export type IAuthMfaVerifyFactor = (typeof AUTH_MFA_VERIFY_FACTORS)[number] | 'unknown'
+
 /** K1 准入 observe 的受控标签值（只允许枚举；非法值归一为 unknown） */
 export const AUTH_ADMISSION_STAGES = ['entry', 'access'] as const
 export type IAuthAdmissionStage = (typeof AUTH_ADMISSION_STAGES)[number] | 'unknown'
@@ -151,6 +194,7 @@ export const AUTH_ADMISSION_REASONS = [
   'client_not_allowed',
   'realm_not_allowed',
   'policy_disabled',
+  'policy_read_failed',
   'subject_missing',
   'realm_facts_missing',
   'realm_inconsistent',
@@ -163,7 +207,8 @@ export const AUTH_ADMISSION_CODES = ['40099', '40101', '40121', '40122'] as cons
 export type IAuthAdmissionCode = (typeof AUTH_ADMISSION_CODES)[number] | 'unknown'
 
 /**
- * 清理任务的 `job` 标签白名单（固定值集，来自 const 的任务名）。
+ * 清理任务的 `cleanup_job` 标签白名单（固定值集，来自 const 的任务名）。
+ * 不用 `job`：`job` 是 Prometheus 抓取侧保留标签，同名会冲突并被重命名为 `exported_job`。
  * 非法值归一 `unknown`，绝不把调用方拼接的字符串带进标签。
  */
 export const AUTH_CLEANUP_JOBS = AUTH_CLEANUP_JOB_LIST
@@ -193,3 +238,39 @@ export type IAuthEventBusReceiveResult = (typeof AUTH_EVENT_BUS_RECEIVE_RESULTS)
 /** socket reconcile 断开 / 读失败原因（固定枚举） */
 export const AUTH_SOCKET_RECONCILE_REASONS = ['session_missing', 'av_stale', 'error'] as const
 export type IAuthSocketReconcileReason = (typeof AUTH_SOCKET_RECONCILE_REASONS)[number]
+
+/** worker 心跳 role 标签白名单（与 resolveInstanceRole 同源） */
+export const AUTH_WORKER_ROLES = ['api', 'worker', 'cli'] as const
+export type IAuthWorkerRole = (typeof AUTH_WORKER_ROLES)[number] | 'unknown'
+
+/** 运行时策略键：只接受登记的非安全运行期族，其余归 unknown */
+export function normalizePolicyRuntimeKeyLabel(value: string): string {
+  return (AUTH_POLICY_RUNTIME_KEY_LABELS as readonly string[]).includes(value) ? value : 'unknown'
+}
+
+/** 运行时策略版本：非负整数转字符串，其余归 unknown */
+export function normalizePolicyRuntimeVersion(value: number | string): string {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  return Number.isInteger(numeric) && numeric >= 0 && numeric <= 1_000_000_000
+    ? String(numeric)
+    : 'unknown'
+}
+
+/** 运行时模式：仅 enforce / observe */
+export function normalizePolicyRuntimeMode(value: string): string {
+  return value === 'enforce' || value === 'observe' ? value : 'unknown'
+}
+
+/** 运行时决策：固定枚举 */
+export function normalizePolicyRuntimeDecision(value: string): string {
+  return (AUTH_POLICY_RUNTIME_DECISION_LABELS as readonly string[]).includes(value)
+    ? value
+    : 'unknown'
+}
+
+/** 运行时原因：固定枚举 */
+export function normalizePolicyRuntimeReason(value: string): string {
+  return (AUTH_POLICY_RUNTIME_REASON_LABELS as readonly string[]).includes(value)
+    ? value
+    : 'unknown'
+}

@@ -1,8 +1,10 @@
 import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
+import { Logger } from '@nestjs/common'
 import {
   WalnutAdminExceptionDataStale,
   WalnutAdminExceptionRequestDataError,
 } from '@walnut-server/exceptions/base/400'
+import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthClientPolicyAdminService } from '../client-policy-admin.service'
@@ -25,6 +27,8 @@ interface IHarnessOptions {
   forceUpdateMiss?: boolean
   /** insertPolicy 抛唯一键冲突 */
   insertConflict?: boolean
+  /** F-01：模拟 auth_client_policy 读失败 */
+  throwOnRead?: boolean
 }
 
 function adminActor(
@@ -61,6 +65,8 @@ function row(patch: Row = {}): Row {
     requireSign: null,
     requireCap: null,
     requireMfa: null,
+    allowedLoginChannels: null,
+    requireMfaSetup: null,
     status: true,
     version: 1,
     createdAt: new Date('2026-12-01T00:00:00.000Z'),
@@ -72,9 +78,20 @@ function row(patch: Row = {}): Row {
 function createHarness(options: IHarnessOptions = {}) {
   const state = { rows: options.rows ?? [row()] }
   const repo = {
-    findByRealmAndClientType: async (realm: string, clientType: string) =>
-      state.rows.find((item) => item.realm === realm && item.clientType === clientType) ?? null,
-    findByRealm: async (realm: string) => state.rows.filter((item) => item.realm === realm),
+    findByRealmAndClientType: async (realm: string, clientType: string) => {
+      if (options.throwOnRead === true) {
+        throw new Error('relation "auth_client_policy" does not exist')
+      }
+      return (
+        state.rows.find((item) => item.realm === realm && item.clientType === clientType) ?? null
+      )
+    },
+    findByRealm: async (realm: string) => {
+      if (options.throwOnRead === true) {
+        throw new Error('relation "auth_client_policy" does not exist')
+      }
+      return state.rows.filter((item) => item.realm === realm)
+    },
     findAllRows: async () => state.rows,
     updateByRealmAndClientTypeWithVersion: async (
       realm: string,
@@ -136,7 +153,7 @@ describe('authClientPolicyAdminService：读', () => {
       rows: [row({ maxSessions: 8, version: 3 })],
     })
 
-    const list = await service.list()
+    const list = await service.list(adminActor())
     // K7b：矩阵是 (realm, clientType)；同一 ct 在两个域下各一行。
     // K7c：四端 × 两域 = 8 行（admin-mobile 已移除）。
     expect(list.map((item) => `${item.realm}:${item.clientType}`)).toEqual([
@@ -169,13 +186,70 @@ describe('authClientPolicyAdminService：读', () => {
       updatedAt: null,
     })
 
-    const read = await service.read('admin', 'admin-web')
+    const read = await service.read('admin', 'admin-web', adminActor())
     expect(read).toMatchObject({ clientType: 'admin-web', version: 3 })
     expect(read.absoluteTtlSeconds).toBe(7 * 24 * 60 * 60)
+  })
+
+  it('app realm actor 读 list / read → 40105（service 层纵深）', async () => {
+    const { service } = createHarness({ rows: [row()] })
+    const appActor = adminActor({ realm: 'app', ct: 'miniapp' })
+
+    await expect(service.list(appActor)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+    await expect(service.read('admin', 'admin-web', appActor)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+  })
+
+  it('list / read 在 auth_client_policy 读失败时抛 50301（不把默认策略当当前值返回）', async () => {
+    const { service } = createHarness({ throwOnRead: true })
+
+    await expect(service.list(adminActor())).rejects.toBeInstanceOf(
+      WalnutAdminExceptionServiceUnavailableDependencyDown,
+    )
+    await expect(service.read('admin', 'admin-web', adminActor())).rejects.toBeInstanceOf(
+      WalnutAdminExceptionServiceUnavailableDependencyDown,
+    )
+  })
+
+  it('actor 缺 realm / realm=null → 40105（不再默认 admin）', async () => {
+    const { service } = createHarness()
+    for (const actor of [{}, { realm: null }]) {
+      await expect(service.list(actor)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionNoAccessPermission,
+      )
+      await expect(service.read('admin', 'admin-web', actor)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionNoAccessPermission,
+      )
+    }
   })
 })
 
 describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）', () => {
+  it('读失败时 update / updateStatus 均 50301，且不写库、不审计', async () => {
+    const { service, state, audit } = createHarness({ throwOnRead: true })
+    const before = JSON.stringify(state.rows)
+
+    await expect(
+      service.update(
+        'admin',
+        'admin-web',
+        { maxSessions: 8 },
+        1,
+        'apply approved change',
+        adminActor(),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionServiceUnavailableDependencyDown)
+    await expect(
+      service.updateStatus('admin', 'admin-web', false, 1, 'apply approved change', adminActor()),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionServiceUnavailableDependencyDown)
+
+    expect(JSON.stringify(state.rows)).toBe(before)
+    expect(audit.emit).not.toHaveBeenCalled()
+  })
+
   it('版本匹配：写显式字段，version+1，after-commit 失效缓存', async () => {
     const { service, policyService, state } = createHarness()
 
@@ -230,6 +304,8 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
       requireSign: null,
       requireCap: null,
       requireMfa: null,
+      allowedLoginChannels: null,
+      requireMfaSetup: null,
       status: true,
       version: 1,
     })
@@ -272,6 +348,46 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
 
     expect(state.rows[0]?.maxSessions).toBeNull()
     expect(state.rows[0]?.requireDevice).toBe(true)
+  })
+
+  it('标准 CAP 灰度 / 回滚：desktop / mobile-app 可显式 requireCap=false，null 恢复继承 true', async () => {
+    for (const [realm, clientType] of [
+      ['admin', 'admin-desktop'],
+      ['app', 'admin-desktop'],
+      ['admin', 'mobile-app'],
+      ['app', 'mobile-app'],
+    ] as const) {
+      const { service, state } = createHarness({
+        rows: [row({ realm, clientType })],
+      })
+
+      const off = await service.update(
+        realm,
+        clientType,
+        { requireCap: false },
+        1,
+        'cap grey rollback',
+        adminActor(),
+      )
+      expect(off, `${realm}:${clientType}`).toMatchObject({
+        requireCap: false,
+        sources: { requireCap: 'row' },
+      })
+      expect(state.rows[0]?.requireCap, `${realm}:${clientType}`).toBe(false)
+
+      const inherited = await service.update(
+        realm,
+        clientType,
+        { requireCap: null },
+        2,
+        'cap back to default',
+        adminActor(),
+      )
+      expect(inherited, `${realm}:${clientType}`).toMatchObject({
+        requireCap: true,
+        sources: { requireCap: 'default' },
+      })
+    }
   })
 
   it('只有 reason（没有任何配置字段）→ 40099', async () => {
@@ -386,13 +502,43 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
   })
 
-  it('停用最后一个 admin 端 → 40099', async () => {
-    const { service } = createHarness({
+  it('缺行端按默认启用计入：其他 admin 端未配置时允许停用显式行', async () => {
+    const { service, state } = createHarness({
       rows: [row({ clientType: 'admin-desktop', version: 1 })],
     })
 
+    const disabled = await service.updateStatus(
+      'admin',
+      'admin-desktop',
+      false,
+      1,
+      'disable explicit row while defaults stay enabled',
+      adminActor(),
+    )
+
+    expect(disabled.status).toBe(false)
+    expect(state.rows[0]?.version).toBe(2)
+  })
+
+  it('显式停用全部其他 admin 端后才能判定最后一个 admin 端 → 40099', async () => {
+    const { service } = createHarness({
+      rows: [
+        row({ clientType: 'admin-web', status: false, version: 1 }),
+        row({ clientType: 'admin-desktop', status: true, version: 1 }),
+        row({ clientType: 'miniapp', status: false, version: 1 }),
+        row({ clientType: 'mobile-app', status: false, version: 1 }),
+      ],
+    })
+
     await expect(
-      service.updateStatus('admin', 'admin-desktop', false, 1, 'disable last admin', adminActor()),
+      service.updateStatus(
+        'admin',
+        'admin-desktop',
+        false,
+        1,
+        'disable last admin endpoint',
+        adminActor({ ct: 'miniapp' }),
+      ),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
   })
 
@@ -427,6 +573,79 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
       adminActor(),
     )
     expect(appView.status).toBe(false)
+  })
+
+  it('p0：四端都可承载 app —— 其余三端显式停用后最后停用 app 端才 warn', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    try {
+      const { service } = createHarness({
+        rows: [
+          row({ realm: 'app', clientType: 'admin-web', status: false, version: 1 }),
+          row({ realm: 'app', clientType: 'admin-desktop', status: false, version: 1 }),
+          row({ realm: 'app', clientType: 'miniapp', status: false, version: 1 }),
+          row({ realm: 'app', clientType: 'mobile-app', status: true, version: 1 }),
+        ],
+      })
+
+      const view = await service.updateStatus(
+        'app',
+        'mobile-app',
+        false,
+        1,
+        'disable last app endpoint',
+        adminActor(),
+      )
+
+      expect(view.status).toBe(false)
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("disabling the last app-realm endpoint 'mobile-app'"),
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('rev-arch-08：app realm 另一个允许 app 的端缺行默认启用 → 不视为最后端', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    try {
+      const { service } = createHarness({
+        rows: [row({ realm: 'app', clientType: 'miniapp', status: true, version: 1 })],
+      })
+
+      const view = await service.updateStatus(
+        'app',
+        'miniapp',
+        false,
+        1,
+        'disable miniapp while mobile-app default enabled',
+        adminActor(),
+      )
+
+      expect(view.status).toBe(false)
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('last app-realm'))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('admin realm：dual-realm 原生端（miniapp）可承载 admin，缺行默认启用时允许停用另一端', async () => {
+    const { service } = createHarness({
+      rows: [
+        row({ clientType: 'admin-web', status: false, version: 1 }),
+        row({ clientType: 'admin-desktop', status: false, version: 1 }),
+        row({ clientType: 'mobile-app', status: true, version: 1 }),
+      ],
+    })
+
+    const view = await service.updateStatus(
+      'admin',
+      'mobile-app',
+      false,
+      1,
+      'disable mobile-app while miniapp default stays enabled',
+      adminActor({ ct: 'miniapp' }),
+    )
+    expect(view.status).toBe(false)
   })
 
   it('status=false 后允许 requireDevice=false；再次启用必须先把 device/sign 恢复', async () => {

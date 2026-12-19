@@ -19,8 +19,13 @@ import {
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminDecoratorVisitorDeny,
+  WalnutAdminGuardRequireSensitive,
 } from '@walnut-server/guards'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import { ClientType, Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import {
@@ -52,8 +57,8 @@ export class AuthClientPolicyController {
     DTO: AuthClientPolicyDTOListResponse,
   })
   @WalnutAdminDecoratorVisitorDeny()
-  async list() {
-    const views = await this.policyAdminService.list()
+  async list(@WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload) {
+    const views = await this.policyAdminService.list(user)
 
     return plainToInstance(AuthClientPolicyDTOListResponse, {
       data: views,
@@ -82,6 +87,7 @@ export class AuthClientPolicyController {
   })
   @WalnutAdminDecoratorVisitorDeny()
   async read(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Param('realm', new WalnutAdminPipeParamEnum(Realm))
     realm: IWalnutAdminRealm,
     @Param('clientType', new WalnutAdminPipeParamEnum(ClientType))
@@ -89,7 +95,7 @@ export class AuthClientPolicyController {
   ) {
     return plainToInstance(
       AuthClientPolicyDTOView,
-      await this.policyAdminService.read(realm, clientType),
+      await this.policyAdminService.read(realm, clientType, user),
     )
   }
 
@@ -116,6 +122,11 @@ export class AuthClientPolicyController {
   @WalnutAdminDecoratorOperateLog({
     title: WalnutAdminConstDecoratorLogOperateTitle.AUTH_CLIENT_POLICY,
     action: WalnutAdminConstDecoratorLogOperateAction.UPDATE,
+  })
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
   })
   @WalnutAdminDecoratorVisitorDeny()
   async update(
@@ -164,6 +175,11 @@ export class AuthClientPolicyController {
   @WalnutAdminDecoratorOperateLog({
     title: WalnutAdminConstDecoratorLogOperateTitle.AUTH_CLIENT_POLICY,
     action: WalnutAdminConstDecoratorLogOperateAction.UPDATE,
+  })
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
   })
   @WalnutAdminDecoratorVisitorDeny()
   async updateStatus(

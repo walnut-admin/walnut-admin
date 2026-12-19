@@ -58,6 +58,12 @@ export interface DeviceIntentControllerOptions {
   /** 摘要端点（已解析的绝对 URL）；null = 摘要不可用（只显示 intentId + 拒绝）。 */
   summaryEndpoint: string | null
   summaryPublicKeys: readonly string[]
+  /**
+   * 摘要请求的 User-Agent（主进程 fetch 不继承 `app.userAgentFallback`；缺省时不发该头）。
+   * 生产由 index.ts 注入壳的 Chrome-like UA（含 `@walnut/desktop/<semver>`），
+   * 否则匿名摘要请求会被 `WalnutAdminGuardSecurity` 按 Bot 拦截（40608）。
+   */
+  getSummaryUserAgent?: () => string | undefined
   getDeviceKey: () => DeviceKeyHandle | null
   /** 读当前注册对账状态（主进程启动时由 `syncDeviceKey` 更新） */
   registrationState: () => DesktopDeviceKeyRegistration
@@ -309,11 +315,13 @@ export class DeviceIntentController {
   private async fetchSummaryAndApply(entry: PendingEntry): Promise<void> {
     if (this.pending.get(entry.intentId) !== entry) return
 
+    const userAgent = this.options.getSummaryUserAgent?.()
     const result: FetchDeviceSummaryResult = await fetchDeviceSummary({
       endpoint: this.options.summaryEndpoint,
       intentId: entry.intentId,
       challenge: entry.challenge,
       publicKeys: this.options.summaryPublicKeys,
+      ...(userAgent === undefined ? {} : { userAgent }),
       now: this.now,
       ...(this.options.summaryTimeoutMs === undefined
         ? {}

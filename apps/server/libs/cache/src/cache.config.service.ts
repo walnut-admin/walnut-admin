@@ -1,3 +1,4 @@
+import type { RedisClientOptions } from '@keyv/redis'
 import { createKeyv, Keyv } from '@keyv/redis'
 import { CacheModuleOptions, CacheOptionsFactory } from '@nestjs/cache-manager'
 import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common'
@@ -18,16 +19,18 @@ export class CacheConfigService implements CacheOptionsFactory {
     const host = this.configService.get('app.redis.host') as string
     const port = this.configService.get('app.redis.port') as number
 
-    keyvInst = createKeyv({
+    const connection: RedisClientOptions = {
       socket: {
         host,
         port,
       },
-      password: this.configService.get('app.redis.pass'),
+      password: this.configService.get<string>('app.redis.pass'),
       // 可选逻辑库（默认 0）：与 AppTechRedisService / Bull 同一份 app.redis.db
       database: this.configService.get<number>('app.redis.db') ?? 0,
-      ttl: this.configService.get('app.cache.ttl'),
-    })
+    }
+    keyvInst = createKeyv(connection)
+    // @keyv/redis 6 的 createKeyv 不再接收 ttl；默认 TTL 设在 Keyv 实例上（毫秒，0 表示不过期）
+    keyvInst.ttl = this.configService.get<number>('app.cache.ttl')
 
     keyvInst.on('error', (err) => {
       // F-16：原裸 console.error 绕过日志管道（无 requestId、不进轮转）

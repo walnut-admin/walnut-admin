@@ -11,12 +11,17 @@ import {
 } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
-import { ClientType, WalnutAdminConstAppResponseCode } from '@walnut/contract'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import {
+  ClientType,
+  WalnutAdminConstAppResponseCode,
+  WalnutAdminConstAuthHeaderKeys,
+} from '@walnut/contract'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
+import { clearOtpSendQuota } from '../helpers/otp-abuse'
 
 /**
  * K7c · 双 realm 策略 × 原生登录 / 刷新的收口（真实 HTTP + PG + Redis）。
@@ -25,7 +30,7 @@ import { createApiApp } from '../helpers/create-api-app'
  * admin 行 require_cap=true 时 app 账号照常、admin 签发与既有 RT 轮换 40122 且不撤销；
  * app 行停用时 admin 正常、app 签发 40122。签发拒绝必须在 RT/session/MFA 写入之前。
  *
- * 策略表是全局配置：每个用例后恢复 K7c 六行基线并清进程内缓存。
+ * 策略表是全局配置：每个用例后恢复当前八行基线（全部启用）并清进程内缓存。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-realm-from-account-plan.md
  */
 
@@ -64,20 +69,22 @@ function decodeAccessToken(token: string): IDecodedAccessToken {
   return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as IDecodedAccessToken
 }
 
-/** K7c 基线：六行、配置列全 NULL、status=true */
+/** 当前基线：八行、配置列全 NULL；app×admin-web/desktop 已启用 */
 const BASELINE_POLICY_ROWS = `INSERT INTO auth_client_policy
   (realm, client_type, allow_concurrent, share_token, max_sessions, on_new_login,
    replace_scope, absolute_ttl_seconds, require_device, require_sign,
-   require_cap, require_mfa, status, version)
+   require_cap, require_mfa, allowed_login_channels, require_mfa_setup, status, version)
  VALUES
-  ('admin', 'admin-web',   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-  ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-  ('admin', 'miniapp',     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-  ('admin', 'mobile-app',  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-  ('app',   'miniapp',     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-  ('app',   'mobile-app',  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`
+  ('admin', 'admin-web',   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('admin', 'miniapp',     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('admin', 'mobile-app',  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('app',   'admin-web',   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('app',   'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('app',   'miniapp',     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('app',   'mobile-app',  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`
 
-describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 HTTP 全链）', () => {
+describe('auth client policy × 原生登录 / 刷新收口（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   let miniapp: WalnutApiClient
   let mobileApp: WalnutApiClient
@@ -149,6 +156,8 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
       client.unsigned('POST', client.apiPath(path), body, {
         'x-client-type': clientType,
         'x-device-id': client.deviceId,
+        // 四端（含 miniapp cap-wx）都走标准 CAP：无 cookie jar 走 X-Cap-Token header
+        [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: client.capToken,
       }),
     )
   }
@@ -318,6 +327,11 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
     await resetPolicies()
   })
 
+  // 共享 supertest 源 IP：矩阵内多次 OTP send 逐用例清掉 IP / 设备配额维度
+  beforeEach(async () => {
+    await clearOtpSendQuota(app)
+  })
+
   afterEach(async () => {
     for (const userId of [adminUserId, ...appUserIds]) {
       for (const deviceId of deviceIds) {
@@ -325,8 +339,10 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
       }
     }
 
+    // 保留设备级 CAP 验证缓存（同 spec 两 client 的引导 token 只签发一次；
+    // 消费后靠 deviceId+token 指纹缓存命中，afterAll 再统一清）
     await resetPolicies()
-    await miniapp.cleanupWalnutCacheKeys(seed8, adminUserId, ...deviceIds)
+    await miniapp.cleanupWalnutCacheKeys(seed8, adminUserId)
   })
 
   afterAll(async () => {
@@ -364,6 +380,7 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
         [...deviceIds],
       ])
       await miniapp.cleanupWalnutCacheKeys(seed8, adminUserId, ...deviceIds)
+      await clearOtpSendQuota(app)
       await app.close()
     }
   })
@@ -387,7 +404,7 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
       expectOk(refreshed.response, `app refresh after admin disabled (${label})`)
       expect((refreshed.data as { refreshToken?: string } | undefined)?.refreshToken).toBeTruthy()
 
-      // admin 账号：CAP 预认证可走 app 回退，但签发必须 40122，且没有任何副作用
+      // admin 账号：预认证按标准 CAP 放行（带 cap token），但签发必须 40122，且没有任何副作用
       await cleanupAuthArtifacts(adminUserId, client.deviceId)
       expect(await activeRtRows(adminUserId, client.deviceId, clientType)).toEqual([])
       expect(await sessionCount(adminUserId, client.deviceId)).toBe(0)
@@ -405,7 +422,7 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
       expect(await mfaCache.getVerifiedCache(adminUserId, client.deviceId)).toBeNull()
     })
 
-    it(`b · (admin,${label}).require_cap=true：app 正常；admin verify / 既有 RT refresh 均 40122 且不撤销`, async () => {
+    it(`b · (admin,${label}).require_cap=true：四端标准 CAP 可满足（X-Cap-Token 轮换 / 重登）`, async () => {
       const client = clientOf(clientType)
 
       // 基线登录 admin，拿到一枚真实 admin RT
@@ -421,28 +438,23 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
       const appRefresh = await refreshNative(clientType, appSession.jti)
       expectOk(appRefresh.response, `app refresh while admin require_cap (${label})`)
 
-      // 既有 admin RT：轮换必须 40122，且旧 RT 保持现役（配置修好后还能继续）
-      const deniedRefresh = await refreshNative(clientType, adminJti)
-      expect(deniedRefresh.code).toBe(
-        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-      )
-      expect(await activeRtRows(adminUserId, client.deviceId, clientType)).toEqual([
-        { jti: adminJti, revoked: false },
-      ])
+      // miniapp（cap-wx）/ mobile-app（cap-js）都具备标准 CAP：require_cap=true 可满足；
+      // 带 X-Cap-Token 的既有 RT 可轮换
+      const rotated = await refreshNative(clientType, adminJti)
+      expectOk(rotated.response, `${clientType} admin refresh with CAP (${label})`)
+      const rotatedData = rotated.data as { refreshToken?: string } | undefined
+      const nextJti = rotatedData?.refreshToken
+      expect(typeof nextJti).toBe('string')
 
-      // admin OTP verify 同样 40122，不落新 RT
+      // 重新走 admin OTP verify（清掉现役 RT 避免 40109 duplicate）
+      await cleanupAuthArtifacts(adminUserId, client.deviceId)
       await verifyCodeService.setVerifyCodeForVisitorCache(adminEmail, 314159, 300, 'login')
-      const deniedVerify = await nativePost(client, clientType, '/auth/otp/verify', {
+      const verify = await nativePost(client, clientType, '/auth/otp/verify', {
         type: 'email',
         identifier: adminEmail,
         verifyCode: '314159',
       })
-      expect(codeOf(deniedVerify)).toBe(
-        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-      )
-      expect(await activeRtRows(adminUserId, client.deviceId, clientType)).toEqual([
-        { jti: adminJti, revoked: false },
-      ])
+      expectOk(verify, `${clientType} admin verify with CAP (${label})`)
     })
 
     it(`c · 停用 (app,${label})：admin verify 20000；app verify 40122`, async () => {
@@ -480,23 +492,35 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
   }
 
   // 断言清理口径本身不依赖 seed 片段大小写（email 里带 seed8）
-  it('测试基线完整性：六行策略均存在且 app:miniapp on_new_login=replace', async () => {
-    const rows: Array<{ realm: string; client_type: string; on_new_login: string | null }> =
-      await miniapp.pgDataSource.query(
-        'SELECT realm, client_type, on_new_login FROM auth_client_policy ORDER BY realm, client_type',
-      )
+  it('测试基线完整性：八行策略均存在且 app:miniapp on_new_login=replace', async () => {
+    const rows: Array<{
+      realm: string
+      client_type: string
+      on_new_login: string | null
+      status: boolean
+    }> = await miniapp.pgDataSource.query(
+      'SELECT realm, client_type, on_new_login, status FROM auth_client_policy ORDER BY realm, client_type',
+    )
 
-    expect(rows).toHaveLength(6)
+    expect(rows).toHaveLength(8)
     expect(
       rows.find((row) => row.realm === 'app' && row.client_type === 'miniapp')?.on_new_login,
     ).toBe('replace')
+    expect(rows.find((row) => row.realm === 'app' && row.client_type === 'admin-web')?.status).toBe(
+      true,
+    )
+    expect(
+      rows.find((row) => row.realm === 'app' && row.client_type === 'admin-desktop')?.status,
+    ).toBe(true)
 
-    // 基线审计：不引入未登记的策略行（六行 key 与 K7c 一致）
+    // 基线审计：不引入未登记的策略行（八行 key 与 一致）
     const expected = new Set([
       'admin:admin-web',
       'admin:admin-desktop',
       'admin:miniapp',
       'admin:mobile-app',
+      'app:admin-web',
+      'app:admin-desktop',
       'app:miniapp',
       'app:mobile-app',
     ])

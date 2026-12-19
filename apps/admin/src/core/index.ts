@@ -1,7 +1,8 @@
 import { getPermissionsAPI } from '@/api/auth'
-import { AppRouter } from '@/router/index'
+import { appDynamicRoutes, AppRouter } from '@/router/index'
 import { layoutConst } from '@/router/routes/builtin'
 import { buildRoutes } from '@/router/utils/route'
+import { useAppStoreCachedViews } from '@/store/modules/app/app-cached-views'
 import { useAppStoreMenu } from '@/store/modules/app/app-menu'
 import { useAppStoreTab } from '@/store/modules/app/app-tab'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
@@ -15,11 +16,8 @@ import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 export async function AppCoreFn1() {
   const appStoreMenu = useAppStoreMenu()
   const appStoreTab = useAppStoreTab()
+  const appStoreCachedViews = useAppStoreCachedViews()
   const userStorePermission = useAppStoreUserPermission()
-
-  const { addRoute, getRoutes, hasRoute } = AppRouter
-
-  const rootRoute = getRoutes()[getRoutes().findIndex((i) => i.path === layoutConst.root.path)]
 
   // Here is where we request from back end to get login user permissions.
   const {
@@ -32,8 +30,36 @@ export async function AppCoreFn1() {
     internalIframeList,
   } = await getPermissionsAPI()
 
+  // 每次权限刷新都先拆旧动态路由树（登录 / 40120 远程权限变更 / 角色切换 / 守卫首次构建）。
+  // 旧实现只 `if (!hasRoute) addRoute`，被撤销的路由会一直留在 router 里。
+  appDynamicRoutes.teardown()
+
   if (permissionRouteTree.length === 0) {
+    // 受控空态：没有权限时不能把旧账号/旧角色的菜单、权限串、标签页留在界面上。
+    appStoreMenu.$reset()
+    appStoreTab.$reset()
+    appStoreCachedViews.$reset()
+    userStorePermission.$reset()
     return false
+  }
+
+  // build routes and add into root route
+  const routes = buildRoutes(permissionRouteTree)
+
+  // 旧路由已在上方 teardown 移除，这里挂载新树并记录路由名供下一次清理。
+  appDynamicRoutes.addLayoutRoutes(routes)
+
+  // 清掉新路由集合里已不存在的标签页 / keep-alive 缓存（角色/权限变更后不留旧页）
+  const staleTabNames = appStoreTab.tabs
+    .filter((tab) => tab.name != null && !AppRouter.hasRoute(tab.name))
+    .map((tab) => String(tab.name))
+  if (staleTabNames.length > 0) {
+    appStoreTab.deleteTabsByNameList(staleTabNames)
+    appStoreTab.setVisitedTabs()
+  }
+  for (const cachedName of [...appStoreCachedViews.cachedViewNameList]) {
+    if (cachedName != null && !AppRouter.hasRoute(cachedName))
+      appStoreCachedViews.removeFromCached(cachedName)
   }
 
   // set menu tree
@@ -54,17 +80,8 @@ export async function AppCoreFn1() {
   // set permission string array
   userStorePermission.setPermissions(permissionStrings)
 
-  // build routes and add into root route
-  const routes = buildRoutes(permissionRouteTree)
-
-  // add to root route
-  routes.forEach((route) => {
-    if (!hasRoute(route.name as string)) {
-      addRoute(layoutConst.root.name, route)
-    }
-  })
-
   // set root redirect since we do not prepare root page
+  const rootRoute = AppRouter.getRoutes().find((route) => route.name === layoutConst.root.name)
   if (rootRoute) {
     rootRoute.redirect = {
       name: appStoreMenu.getIndexMenuName,

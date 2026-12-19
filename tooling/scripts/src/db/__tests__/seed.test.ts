@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs'
 import path, { join, resolve } from 'node:path'
 import { server } from '@serenity-kit/opaque'
 import { describe, expect, it } from 'vitest'
+import { isForbiddenAppSettingKey } from '../../ci/check-seed.ts'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import { buildPasswordIdentity, verifyPasswordIdentity } from '../admin-credential.ts'
 import { generateAesKey, generateAppKeys, generateRsaKey, KEY_VALID_DAYS } from '../app-keys.ts'
@@ -188,7 +189,7 @@ describe('口令凭证（OPAQUE 注册 + 登录验证）', () => {
       verified: true,
       isPrimary: true,
       status: true,
-      metadata: {},
+      metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
     })
     expect(identity.value.length).toBeGreaterThan(100)
     expect(identity.valueHash).toMatch(/^[0-9a-f]{64}$/)
@@ -264,48 +265,34 @@ describe('seed 目录', () => {
     expect([...names].sort()).toEqual(names)
   })
 
-  it('匿名 OTP / OAuth 注册默认关闭（newUserSignup=0），authEnable 保持开启，且是 number', () => {
-    // newUserSignup=1 会让任何能收邮件的人拿到 admin visitor 账号；类型口径是 number
-    //（接口 IWalnutAdminConstAppSettingAuth*Keys），seed 里的字符串 "1"/"0" 会让消费方拿到 string。
+  it('app_setting seed 只保留前端 / 产品配置；策略键已迁移 Policy Center / 代码不变量', () => {
+    // 认证通道 / CAP / 会话 / 角色 / HKDF 等策略键已迁出 app_setting（权威值在 Policy Center
+    // sys_policy_value 或其 descriptor 默认，或为代码不变量）；seed 不得重建影子配置。
     const seedDir = join(REPO_ROOT, 'apps/server/db/seed')
     const rows = JSON.parse(readFileSync(join(seedDir, 'app_setting.json'), 'utf8')) as Array<{
       setting_key: string
       setting_value: string
     }>
-    const authKeys = [
+
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.some((row) => row.setting_key === 'app.functional.front')).toBe(true)
+    for (const row of rows) {
+      expect(isForbiddenAppSettingKey(row.setting_key), row.setting_key).toBe(false)
+      expect(() => JSON.parse(row.setting_value), row.setting_key).not.toThrow()
+    }
+    for (const key of [
       'app.auth.email',
       'app.auth.phone',
-      'app.auth.github',
-      'app.auth.gitee',
-      'app.auth.google',
-    ]
-
-    for (const key of authKeys) {
-      const row = rows.find((item) => item.setting_key === key)
-      if (row === undefined) throw new Error(`${key} 必须存在于 seed`)
-      const config = JSON.parse(row.setting_value) as Record<string, unknown>
-      expect(config.newUserSignup, `${key}.newUserSignup 默认必须为 0`).toBe(0)
-      expect(config.authEnable, `${key}.authEnable 默认仍为 1`).toBe(1)
-      for (const [field, value] of Object.entries(config)) {
-        expect(typeof value, `${key}.${field} 必须是 number（接口契约）`).toBe('number')
-      }
+      'app.global.ipBlackList',
+      'app.functional.role',
+      'app.crypto.hkdfInfo',
+      'app.default.role',
+    ]) {
+      expect(
+        rows.find((row) => row.setting_key === key),
+        `${key} 不应再在 seed`,
+      ).toBeUndefined()
     }
-  })
-
-  it('app.functional.role.globalValue 与代码默认（COMBINE）一致', () => {
-    // 零配置默认在 appSettings.cache 的 defaultFunctionalRole 里是 combinable；
-    // seed 若仍写 switchable，部署后「用户行 role_mode=combinable」会被 GLOBAL 值覆盖，
-    // 与零配置库的表现相反。产品决策：以代码默认 COMBINE 为准。
-    const seedDir = join(REPO_ROOT, 'apps/server/db/seed')
-    const rows = JSON.parse(readFileSync(join(seedDir, 'app_setting.json'), 'utf8')) as Array<{
-      setting_key: string
-      setting_value: string
-    }>
-    const row = rows.find((item) => item.setting_key === 'app.functional.role')
-    if (row === undefined) throw new Error('app.functional.role 必须存在于 seed')
-
-    const config = JSON.parse(row.setting_value) as { globalValue?: unknown }
-    expect(config.globalValue).toBe('combinable')
   })
 })
 

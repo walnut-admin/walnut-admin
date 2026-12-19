@@ -3,7 +3,6 @@ import { Module } from '@nestjs/common'
 import { SysMenuSharedModule } from '@walnut-server/system'
 import { AuthService } from './auth.service'
 import { AuthAdmissionModule } from './modules/admission/auth-policy.module'
-import { AppPasswordModule } from './modules/app-password/app-password.module'
 import { AppAuthModule } from './modules/app/app-auth.module'
 import { AuthAuditModule } from './modules/audit/audit.module'
 import { AuthClientModule } from './modules/client/client.module'
@@ -17,7 +16,11 @@ import { OAuthGiteeModule } from './modules/oauth/gitee/gitee.module'
 import { OAuthGitHubModule } from './modules/oauth/github/github.module'
 import { AuthOpaqueModule } from './modules/opaque/opaque.module'
 import { OtpModule } from './modules/otp/otp.module'
+import { AuthPasswordStrengthModule } from './modules/password-strength/password-strength.module'
+import { AuthPolicyRuntimeModule } from './modules/policy-center/policy-center-runtime.module'
+import { AuthPolicyCenterModule } from './modules/policy-center/policy-center.module'
 import { AuthRefreshModule } from './modules/refresh/refresh.module'
+import { AuthRefreshSharedModule } from './modules/refresh/shared/refresh.shared.module'
 import { AuthSessionManagementModule } from './modules/session/session-management.module'
 import { AuthSessionModule } from './modules/session/session.module'
 import { AuthSharedModule } from './modules/shared/shared.module'
@@ -43,6 +46,8 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     AuthAdmissionModule,
 
     AuthClientModule,
+    AuthPolicyCenterModule,
+    AuthPolicyRuntimeModule,
     SysMenuSharedModule,
     AuthSessionModule,
     AuthSessionManagementModule,
@@ -50,17 +55,20 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     AuthSharedModule,
 
     AuthRefreshModule,
+    // 全局 CAP guard（AppModule 上下文）的 `@CapFree('native')` 证明源：
+    // 通过 AuthRefreshSharedService 读取未撤销 RT 行 clientType + device 匹配。
+    AuthRefreshSharedModule,
     OtpModule,
     AuthGoogleModule,
     AuthOpaqueModule,
+    AuthPasswordStrengthModule,
     AuthMfaModule,
 
     // 小程序微信（app realm）：登录 / 手机号 quick-verify / 绑定 / signKey
     AuthWechatModule,
 
-    // app realm 登录自助面（B2：能力探测；B4 账号密码）
+    // app realm 登录自助面（能力探测；口令统一由 OPAQUE 提供）
     AppAuthModule,
-    AppPasswordModule,
 
     // 扫码登录 / 本机桌面端一键登录共享的 login intent 纯状态机（Q0）
     AuthLoginIntentModule,
@@ -76,6 +84,8 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     AuthAdmissionModule,
     AuthContextModule,
     AuthClientModule,
+    AuthPolicyCenterModule,
+    AuthPolicyRuntimeModule,
     AuthSignoutModule,
     SysMenuSharedModule,
     AuthSessionModule,
@@ -83,16 +93,17 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     SessionMaintenanceModule,
     AuthSharedModule,
     AuthRefreshModule,
+    AuthRefreshSharedModule,
     OtpModule,
     AuthGoogleModule,
     AuthOpaqueModule,
+    AuthPasswordStrengthModule,
     AuthMfaModule,
     AuthWechatModule,
     AuthLoginIntentModule,
     OAuthGiteeModule,
     OAuthGitHubModule,
     AppAuthModule,
-    AppPasswordModule,
   ],
 })
 export class SysAuthModule {}

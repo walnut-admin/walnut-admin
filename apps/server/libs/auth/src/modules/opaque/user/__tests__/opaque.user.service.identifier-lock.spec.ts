@@ -1,4 +1,5 @@
 import * as opaque from '@serenity-kit/opaque'
+import { WalnutAdminExceptionCacheError } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { AuthOpaqueUserService } from '../opaque.user.service'
@@ -46,8 +47,10 @@ interface IHarnessOptions {
 }
 
 function createHarness(options: IHarnessOptions) {
+  const takeOpaqueServerStateCache = vi.fn(async () => options.serverLoginState)
   const cache = {
-    getOpaqueServerStateCache: vi.fn(async () => options.serverLoginState),
+    takeOpaqueServerStateCache,
+    getOpaqueServerStateCache: takeOpaqueServerStateCache,
     setOpaqueSessionKeyCache: vi.fn(async () => undefined),
     delOpaqueServerStateCache: vi.fn(async () => undefined),
   }
@@ -66,6 +69,7 @@ function createHarness(options: IHarnessOptions) {
       findUserByUserName: vi.fn(async () => options.user),
     } as never,
     loginAttemptGuard,
+    { assertLoginEntryAllowed: vi.fn(async () => undefined) } as never,
   )
 
   return { service, cache, userShared, loginAttemptGuard }
@@ -131,6 +135,25 @@ describe('authOpaqueUserService：identifier 锁定只认凭据校验失败（S3
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
     expect(markerOf(error)).toBe(true)
+  })
+
+  it('state 消费遇到 Redis 故障 → 受控 50002（CacheError），不按 40103 计数', async () => {
+    const { service, cache, loginAttemptGuard } = createHarness({
+      serverLoginState: null,
+      user: { id: 'user-1', userName: USER_NAME },
+    })
+    cache.takeOpaqueServerStateCache.mockRejectedValueOnce(new WalnutAdminExceptionCacheError())
+
+    const error = await service
+      .validateOpaqueUser(USER_NAME, 'any-finish', 'device-1', undefined, IP)
+      .catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionCacheError)
+    expect((error as WalnutAdminExceptionCacheError).getResponse()).toMatchObject({
+      errCode: 50002,
+    })
+    expect(markerOf(error)).toBeUndefined()
+    expect(loginAttemptGuard.assertIdentifierNotLocked).toHaveBeenCalledWith(USER_NAME, IP)
   })
 
   it('base64/协议形态错误 → 40103 但不打锁定标记', async () => {

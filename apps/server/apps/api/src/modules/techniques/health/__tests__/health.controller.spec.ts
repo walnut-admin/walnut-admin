@@ -12,7 +12,7 @@ import { AppTechHealthProbeService } from '../health.probe.service'
 
 // disk 健康检查路径此前硬编码 `C:/`，非 Windows 部署恒失败（DiskHealthIndicator
 // 抛错 → 全局兜底 50000）。单测钉住平台分支；HTTP 层的「受控二值」仍由 health.api-spec 覆盖。
-describe('app/health disk 根路径（P3-22 跨平台）', () => {
+describe('app/health disk 根路径（跨平台）', () => {
   it('win32 → 系统盘 C:/', () => {
     expect(getDiskHealthCheckPath('win32')).toBe('C:/')
   })
@@ -52,7 +52,7 @@ function okShellProperties(document: OpenAPIObject, path: string) {
   return (schema.allOf as SchemaObject[])[0]?.properties as Record<string, SchemaObject>
 }
 
-describe('app/health swagger 声明（F-09：覆盖 terminus 默认、去 503）', () => {
+describe('app/health swagger 声明（覆盖 terminus 默认、去 503）', () => {
   let app: INestApplication | undefined
   let document: OpenAPIObject
 
@@ -111,7 +111,7 @@ describe('app/health swagger 声明（F-09：覆盖 terminus 默认、去 503）
     }
   })
 
-  it('壳里的 code 带着全量响应码枚举与 x-extensible-enum（F-09 在 health 上同样生效）', () => {
+  it('壳里的 code 带着全量响应码枚举与 x-extensible-enum（在 health 上同样生效）', () => {
     const expected = Object.values(WalnutAdminConstAppResponseCode)
     for (const { path } of HEALTH_ENDPOINTS) {
       const properties = okShellProperties(document, path)

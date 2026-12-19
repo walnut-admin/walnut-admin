@@ -58,13 +58,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -118,11 +118,11 @@ jobs:
       PUSH_TIMEOUT: 15m
       PUSH_ATTEMPTS: 2
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -272,7 +272,7 @@ jobs:
           cp apps/admin/Dockerfile "$IMAGE_STAGE/frontend/Dockerfile"
           du -sh "$IMAGE_STAGE/frontend/html"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Login to Tencent TCR
         run: echo "${{ secrets.TCR_PASSWORD }}" | docker login "$REGISTRY" -u "${{ secrets.TCR_USERNAME }}" --password-stdin
@@ -282,7 +282,7 @@ jobs:
       # docker 镜像 store）。nginx 走独立的 bake target + GHA 缓存 scope=nginx；这里只
       # load 到本地，推送交给下一步带超时 + 重试的循环。
       - name: Build nginx (bake, local load)
-        uses: docker/bake-action@v6
+        uses: docker/bake-action@v7
         env:
           NS: ${{ env.IMAGE_NS }}
         with:
@@ -342,7 +342,7 @@ jobs:
         run: echo "BAKE_START=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Build backend + frontend (bake, local load)
-        uses: docker/bake-action@v6
+        uses: docker/bake-action@v7
         env:
           NS: ${{ env.IMAGE_NS }}
           SERVER_CONTEXT: ${{ env.IMAGE_STAGE }}/server
@@ -454,7 +454,7 @@ jobs:
       # 不指定 name/pattern 时会下载全部工件（bake-action README 专门提醒过这一点）。
       - name: Upload digests (artifact)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: digests
           path: digests.json
@@ -485,35 +485,70 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # 取回 images 作业产出的 `digests.json`（三个镜像当时的 digest），随 Release 一起发布 ——
       # 部署与回滚据此**按 digest 核对**线上产物，而不是只认 `vX.Y.Z` 这个 tag。
       - name: Download digests artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: digests
           path: .
 
       # 初始化数据打成一个**带版本号**的资产随 Release 发布（`walnut-admin-seed-<version>.tar.gz`）。
-      # 这里只打**仓内那部分**（8 个集合，约 0.1MB，与 seed-pg 通道同源）：行政区划（66 万条）
-      # 刻意不进 git；Phase 5a 起 seed:pack 脚本随 Mongo 通道退役，CI 直接 tar 仓内 seed 目录
-      # （产物与原脚本在 CI 上的输出一致 —— 原脚本的 --areas-from-db 在 CI 本就没有可用的库）。
-      - uses: pnpm/action-setup@v5
+      # 资产固定含 `seed/`（参考数据，与 seed-pg 通道同源）；仓内存在 `apps/server/db/demo/` 时
+      # 同时把 Demo 模板 bundle 打进 `demo/`（manifest.json + 表 JSON，可带 schema.json），供
+      # deploy 的 Seed reference data on server 在 db:seed:pg 之后跑数据平面 demo-to-prod。
+      # 行政区划（66 万条）刻意不进 git；Phase 5a 起 seed:pack 脚本随 Mongo 通道退役，CI 直接
+      # tar 仓内目录（产物与原脚本在 CI 上的输出一致 —— 原脚本的 --areas-from-db 在 CI 本就没有可用的库）。
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
 
       - name: Pack seed asset
         run: |
+          set -euo pipefail
           pnpm install --frozen-lockfile --ignore-scripts
           VERSION=$(node -p "require('./package.json').version")
-          mkdir -p apps/server/db/.pack/staging/seed
-          cp -r apps/server/db/seed/. apps/server/db/.pack/staging/seed/
-          tar -czf "apps/server/db/.pack/walnut-admin-seed-${VERSION}.tar.gz" -C apps/server/db/.pack/staging .
-          rm -rf apps/server/db/.pack/staging
+          PACK_DIR=apps/server/db/.pack
+          STAGING="$PACK_DIR/staging"
+          ASSET="$PACK_DIR/walnut-admin-seed-${VERSION}.tar.gz"
+          rm -rf "$STAGING"
+          mkdir -p "$STAGING/seed"
+          cp -r apps/server/db/seed/. "$STAGING/seed/"
+          # Demo 模板 bundle 是可选段：目录不存在时保持旧资产形态（只有 seed/），deploy 会跳过
+          # demo-to-prod 阶段而不是整步失败。存在时保证 manifest.json 一并入包（数据平面靠它校验
+          # 表清单 / 行数 / sha256 与声明新表）。
+          if [ -d apps/server/db/demo ]; then
+            test -f apps/server/db/demo/manifest.json || {
+              echo "::error::apps/server/db/demo 缺少 manifest.json —— 数据平面无法校验 bundle，拒绝打包"
+              exit 1
+            }
+            mkdir -p "$STAGING/demo"
+            cp -r apps/server/db/demo/. "$STAGING/demo/"
+            echo "demo bundle 已加入 seed 资产：$(find "$STAGING/demo" -maxdepth 1 -type f | wc -l | tr -d ' ') 个文件"
+          else
+            echo "apps/server/db/demo 不存在：seed 资产只含 seed/（deploy 将跳过 demo-to-prod）"
+          fi
+          tar -czf "$ASSET" -C "$STAGING" .
+          # 打包后自检（只列目录，不打印内容）：seed/ 必须存在；源 demo 存在时 demo/manifest.json 必须入包。
+          tar -tzf "$ASSET" > "$PACK_DIR/asset-entries.txt"
+          grep -q '^\./seed/' "$PACK_DIR/asset-entries.txt" || {
+            echo "::error::seed 资产缺少 seed/ 目录"
+            exit 1
+          }
+          if [ -d apps/server/db/demo ]; then
+            grep -q '^\./demo/manifest\.json$' "$PACK_DIR/asset-entries.txt" || {
+              echo "::error::seed 资产缺少 demo/manifest.json"
+              exit 1
+            }
+          fi
+          echo "seed 资产内容：$(grep -c '^\./seed/' "$PACK_DIR/asset-entries.txt") 个 seed 条目 / $(grep -c '^\./demo/' "$PACK_DIR/asset-entries.txt" || true) 个 demo 条目"
+          rm -f "$PACK_DIR/asset-entries.txt"
+          rm -rf "$STAGING"
 
       # 正文转义 @：changelog 里的 @token（作者名 / 包名 / ts-nocheck 等）会被 GitHub
       # 当成用户提及，把同名真实用户渲染进 Contributors 面板（v0.2.0 实测出现
@@ -531,7 +566,7 @@ jobs:
           echo "已转义 ${count} 处 @"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
@@ -564,11 +599,11 @@ jobs:
       # secrets 不能进 if（见 ci.yml 顶部注释）：先绑到 env，再由 decrypt action 使用。
       DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -659,11 +694,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -671,7 +706,7 @@ jobs:
       # Capacitor 9 的 Android 模板按 source/target 21 编译，JDK 17 直接失败
       # （"无效的源发行版：21"，M1 本机实测）。ubuntu-latest 预装 Android SDK 与 licenses，
       # 这里不写 ANDROID_HOME / ANDROID_SDK_ROOT，用 runner 已导出的环境值。
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -719,7 +754,7 @@ jobs:
       # 缓存 key 含 wrapper 配置与所有 gradle 构建脚本：依赖坐标变了就换 key，
       # 避免拿旧缓存去猜；restore-keys 保留跨版本的热缓存。
       - name: Cache Gradle
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.gradle/caches

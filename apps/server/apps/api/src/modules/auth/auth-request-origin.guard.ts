@@ -1,23 +1,28 @@
 import type { CanActivate, ExecutionContext } from '@nestjs/common'
-import { Injectable } from '@nestjs/common'
+import { Injectable, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
+import { AuthRefreshSharedService } from '@walnut-server/auth'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
+import { isVerifiedNativeSessionRequest } from '@walnut-server/guards'
 
 /**
- * 跨站请求（CSRF）的 Origin/Referer 同源校验，只挂仅凭 cookie 产生副作用的
- * `/auth/refresh`、`/auth/signout`。Origin 优先、Referer 回落；两者都缺失放行
- * （CLI / 原生）；同源或 `middleware.cors.allowOrigin` 白名单才放行；
- * `Origin: null`、非法 URL、非 http(s) 拒绝。cookie 侧 SameSite=Lax 是第一道，
- * 本守卫防浏览器差异，也为未来放宽 SameSite 留闸。
- *
- * loopback 例外：反代核实「Origin 就是 loopback 页面自身」后注入信号头，本守卫只认
- * Origin 为 loopback 且与信号值相等；细节与安全边界见 // LINK apps/desktop/src/main/loopback.ts
+ * refresh/signout 的 CSRF Origin/Referer 同源校验：Origin 优先、Referer 回落；
+ * 缺失放行（CLI/原生）；同源或 allowOrigin 白名单才放行；null/非法 URL 拒绝。
+ * 原生豁免只认 verifiedNative（未撤销 RT 行 clientType + 设备匹配），
+ * 不读 x-client-type 自报；loopback 例外见 // LINK apps/desktop/src/main/loopback.ts
  */
 export interface IWalnutAdminRequestOriginInput {
   origin?: string
   referer?: string
   host?: string
   protocol?: string
+  /**
+   * 服务端核实的原生会话事实（RT 行 clientType + device 匹配）。原生载体无 cookie jar，
+   * 不走浏览器 CSRF 威胁模型；**绝不**用 `x-client-type` 头 / body 自报值代替。
+   */
+  verifiedNative?: boolean
+  /** @deprecated 自报声明仅保留类型兼容，不参与放行判定（防伪造头绕过） */
+  clientType?: string
   allowOrigins?: readonly string[]
   /**
    * 桌面壳 loopback 反代注入的页面 origin（必须与 Origin/Referer 归一值完全相等）。
@@ -69,6 +74,13 @@ function isLoopbackOrigin(origin: string): boolean {
 
 /** 纯函数：请求是否来自同源 / 白名单源（无 Origin/Referer 视为非浏览器请求，放行）。 */
 export function isAllowedAuthRequestOrigin(input: IWalnutAdminRequestOriginInput): boolean {
+  // 原生载体（miniapp / mobile-app）没有 cookie jar：refresh/signout 凭据走 body RT +
+  // 设备/CAP 头，微信客户端自动带 servicewechat.com Referer/Origin 属正常流量；
+  // CSRF 的「浏览器自动带 cookie」前提不成立。仅接受服务端核实的原生会话事实。
+  if (input.verifiedNative === true) {
+    return true
+  }
+
   const originHeader = input.origin?.trim()
   const refererHeader = input.referer?.trim()
 
@@ -130,9 +142,12 @@ function readHeaderValue(req: IWalnutAdminExpressRequest, name: string): string 
 
 @Injectable()
 export class AuthRequestOriginGuard implements CanActivate {
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly authRefreshSharedService?: AuthRefreshSharedService,
+  ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
     const configured = this.configService.get<string | boolean | string[]>(
       'middleware.cors.allowOrigin',
@@ -144,11 +159,14 @@ export class AuthRequestOriginGuard implements CanActivate {
         ? [configured]
         : []
 
+    const verifiedNative = await isVerifiedNativeSessionRequest(req, this.authRefreshSharedService)
+
     const allowed = isAllowedAuthRequestOrigin({
       origin: readHeaderValue(req, 'origin'),
       referer: readHeaderValue(req, 'referer'),
       host: readHeaderValue(req, 'host'),
       protocol: req.protocol,
+      verifiedNative,
       allowOrigins,
       loopbackOrigin: readHeaderValue(req, LOOPBACK_ORIGIN_HEADER),
     })

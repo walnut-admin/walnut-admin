@@ -80,8 +80,8 @@ describe('assertServerE2eSuiteFlag', () => {
     ).toBe(true)
   })
 
-  it('已注入其他套件 → 本套件不参与，返回 false 且不抛', () => {
-    vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, 'app-password')
+  it('未注入套件 → 本套件不参与，返回 false 且不抛', () => {
+    vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, '')
     expect(
       assertServerE2eSuiteFlag({
         suite: 'admin-native',

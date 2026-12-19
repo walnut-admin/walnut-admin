@@ -175,6 +175,71 @@ describe('deviceIntentController · 唤醒与确认', () => {
     expect(Object.keys(sent[0] ?? {}).sort()).toEqual(['challenge', 'intentId', 'ref', 'source'])
   })
 
+  it('摘要请求透传 getSummaryUserAgent：首次取摘要与 attach 重取都带 user-agent', async () => {
+    const summary = createSignedSummary()
+    const UA =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) @walnut/desktop/0.2.8 Chrome/156.0.8078.114 Safari/537.36'
+    const requests: { url: string; init: RequestInit }[] = []
+    let getterCalls = 0
+    const fetchImpl = (async (input: string, init: RequestInit) => {
+      requests.push({ url: String(input), init })
+      return new Response(JSON.stringify(summaryResponse(summary)), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }) as unknown as typeof fetch
+
+    const { controller } = createController(
+      {
+        fetchImpl,
+        getSummaryUserAgent: () => {
+          getterCalls += 1
+          return UA
+        },
+      },
+      summary,
+    )
+
+    await controller.receiveWakeup({ intentId: INTENT, challenge: CHALLENGE, source: 'loopback' })
+    expect(await controller.notifyAttached(INTENT)).toBe(true)
+
+    expect(getterCalls).toBe(2)
+    expect(requests).toHaveLength(2)
+    for (const request of requests) {
+      const headers = request.init.headers as Record<string, string>
+      expect(headers['user-agent']).toBe(UA)
+      expect(headers['x-client-type']).toBe('admin-desktop')
+      // 安全语义不变：匿名摘要请求仍然不带任何凭据。
+      expect(headers).not.toHaveProperty('cookie')
+      expect(headers).not.toHaveProperty('authorization')
+      expect(headers).not.toHaveProperty('x-sign')
+      expect(request.init.credentials).toBe('omit')
+    }
+  })
+
+  it('未注入 getSummaryUserAgent 时不发 user-agent（保持旧的默认行为）', async () => {
+    const summary = createSignedSummary()
+    const headerSets: Record<string, string>[] = []
+    const fetchImpl = (async (_input: string, init: RequestInit) => {
+      headerSets.push(init.headers as Record<string, string>)
+      return new Response(JSON.stringify(summaryResponse(summary)), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }) as unknown as typeof fetch
+    const { controller } = createController({ fetchImpl }, summary)
+
+    await controller.receiveWakeup({ intentId: INTENT, challenge: CHALLENGE, source: 'loopback' })
+
+    expect(headerSets).toHaveLength(1)
+    expect(headerSets[0]).not.toHaveProperty('user-agent')
+    expect(Object.keys(headerSets[0] ?? {}).sort()).toEqual([
+      'accept',
+      'content-type',
+      'x-client-type',
+    ])
+  })
+
   it('renderer 只能对集合内的 intent 请求签名；批准签名可被设备公钥验签', async () => {
     const summary = createSignedSummary()
     const { fetchImpl } = createSummaryFetch([summary])

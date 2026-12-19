@@ -20,6 +20,7 @@ import {
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
+  WalnutAdminDecoratorNativePreAuth,
   WalnutAdminGuardLockFree,
   WalnutAdminGuardMFAFree,
   WalnutAdminGuardSignFree,
@@ -72,6 +73,10 @@ export class AuthRefreshController {
   // **不**据此 enforce。允许集是全端（RT 行是权威绑定，不按请求声明收窄）。
   @Public({ reason: 'Token refresh: anonymous RT rotation entry (RT row is authoritative)' })
   @AuthFlow('refresh')
+  // 原生刷新是无 AT 的 pre-auth 入口：`@NativePreAuth` 让 CapGuard 在无 AT 的
+  // mobile-app 刷新请求上按 `@NativePreAuth` + DeviceGuard verified header 解析
+  // `x-device-id`，从而接受 `X-Cap-Token` 回落（ADR 0044）。SignGuard 本就 SignFree。
+  @WalnutAdminDecoratorNativePreAuth()
   @RequireRealm('admin', 'app')
   @RequireClientType(
     ClientType.ADMIN_WEB,

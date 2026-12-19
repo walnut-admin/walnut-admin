@@ -7,6 +7,18 @@
 > 「内核分配的随机端口（port 0）」与 Alternatives 里对「固定端口」的否决）由本文取代。ADR 0040 的
 > 其余结论——本地 dist 托管、`/api` / `/socket` 反代、Host / cookie / 转发头适配、安全基线、
 > 生命周期与壳内回退——**继续有效**。
+>
+> **2026-12-16 追记**：所有者批准 [ADR 0043](./0043-auth-realm-capability-unification-and-unified-opaque.md)
+> 与 [ADR 0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)：`admin-desktop`
+> 允许域扩为 `admin + app` 并接入标准 cap.js；扫码深链 `auth/qr` / `qr/confirm` 的原始
+> ticket 仅经内存交给 admin renderer 显式确认（不落盘 / 不进日志 / 不经 URL），本地分支
+> 已补齐去重、bootstrap 前排队与登录后接续确认页（未 push）；设备一键登录的 admin 语义、固定端口、
+> 设备密钥与签名 summary 结论保持不变。
+>
+> **2026-12-17 追记**：D4b loopback 探测作为显式点击触发的渐进增强落地（LNA 权限态 / 固定端口
+> hello / 202 通知 / 60s 无确认提示 / 失败回落深链），并新增契约白名单 loopback 状态快照与只读
+> 诊断面；真实 Chromium / Windows LNA 权限弹窗与 OS 协议唤起仍为人工发布门禁。见
+> [ADR-0049](./0049-desktop-loopback-progressive-enhancement-diagnostics.md)。
 
 ## Context
 

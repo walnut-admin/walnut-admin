@@ -6,6 +6,7 @@ import { AuthRequestOriginGuard, isAllowedAuthRequestOrigin } from '../auth-requ
  * refresh / signout 的 CSRF 第二道闸（cookie 第一道是 SameSite=Lax）。
  * 判据：Origin 优先、Referer 回落；两者都缺失放行（CLI / 原生）；
  * 同源或白名单放行；`Origin: null` / 非法 URL 拒绝。
+ * 原生豁免只认服务端核实的 `verifiedNative` 事实，不认 `x-client-type` 自报头。
  */
 
 const ALLOW_ORIGINS = ['https://www.walnut-admin.com', 'https://127.0.0.1:3100']
@@ -13,6 +14,49 @@ const ALLOW_ORIGINS = ['https://www.walnut-admin.com', 'https://127.0.0.1:3100']
 describe('isAllowedAuthRequestOrigin', () => {
   it('无 Origin / Referer（CLI / 原生）→ 放行', () => {
     expect(isAllowedAuthRequestOrigin({ protocol: 'https', host: 'api.example.com' })).toBe(true)
+  })
+
+  it('服务端核实的原生会话（verifiedNative=true）带 servicewechat Referer → 放行（无 cookie jar）', () => {
+    for (const clientType of ['miniapp', 'mobile-app']) {
+      expect(
+        isAllowedAuthRequestOrigin({
+          verifiedNative: true,
+          referer: 'https://servicewechat.com/wx9028775f9f42e6aa/devtools/page-frame.html',
+          protocol: 'https',
+          host: 'api.example.com',
+        }),
+        clientType,
+      ).toBe(true)
+    }
+  })
+
+  it('仅自报 clientType（verifiedNative=false/缺失）带 servicewechat Referer → 拒绝', () => {
+    for (const clientType of ['miniapp', 'mobile-app', 'admin-web']) {
+      expect(
+        isAllowedAuthRequestOrigin({
+          // 自报字段被保留但不再参与放行判定；未核实事实一律走跨站校验
+          clientType,
+          verifiedNative: false,
+          referer: 'https://servicewechat.com/wx9028775f9f42e6aa/page-frame.html',
+          protocol: 'https',
+          host: 'api.example.com',
+          allowOrigins: ALLOW_ORIGINS,
+        }),
+        clientType,
+      ).toBe(false)
+    }
+  })
+
+  it('浏览器端（admin-web）带跨站 Referer 仍拒绝', () => {
+    expect(
+      isAllowedAuthRequestOrigin({
+        verifiedNative: false,
+        referer: 'https://servicewechat.com/wx9028775f9f42e6aa/page-frame.html',
+        protocol: 'https',
+        host: 'api.example.com',
+        allowOrigins: ALLOW_ORIGINS,
+      }),
+    ).toBe(false)
   })
 
   it('同源 Origin 与请求 Host → 放行', () => {
@@ -138,10 +182,23 @@ describe('isAllowedAuthRequestOrigin', () => {
 })
 
 describe('authRequestOriginGuard', () => {
-  function createGuard(allowOrigin: string | string[] | undefined) {
-    return new AuthRequestOriginGuard({
-      get: (key: string) => (key === 'middleware.cors.allowOrigin' ? allowOrigin : undefined),
-    } as never)
+  const VERIFIED_DEVICE_ID = `d1_${'c'.repeat(32)}`
+
+  function createGuard(
+    allowOrigin: string | string[] | undefined,
+    resolver?: {
+      getRefreshSessionOwner: (jti: string) => Promise<{
+        deviceId: string
+        clientType: string
+      }>
+    },
+  ) {
+    return new AuthRequestOriginGuard(
+      {
+        get: (key: string) => (key === 'middleware.cors.allowOrigin' ? allowOrigin : undefined),
+      } as never,
+      resolver as never,
+    )
   }
 
   function contextOf(request: {
@@ -149,7 +206,10 @@ describe('authRequestOriginGuard', () => {
     referer?: string
     host?: string
     protocol?: string
+    clientType?: string
     loopbackOrigin?: string
+    deviceId?: string
+    refreshToken?: string
   }) {
     return {
       switchToHttp: () => ({
@@ -158,6 +218,11 @@ describe('authRequestOriginGuard', () => {
             ...(request.origin === undefined ? {} : { origin: request.origin }),
             ...(request.referer === undefined ? {} : { referer: request.referer }),
             ...(request.host === undefined ? {} : { host: request.host }),
+            ...(request.clientType === undefined ? {} : { 'x-client-type': request.clientType }),
+            ...(request.deviceId === undefined ? {} : { 'x-device-id': request.deviceId }),
+            ...(request.refreshToken === undefined
+              ? {}
+              : { 'x-refresh-token': request.refreshToken }),
             ...(request.loopbackOrigin === undefined
               ? {}
               : { 'x-walnut-loopback-origin': request.loopbackOrigin }),
@@ -168,20 +233,20 @@ describe('authRequestOriginGuard', () => {
     } as never
   }
 
-  it('白名单内 → 放行', () => {
+  it('白名单内 → 放行', async () => {
     const guard = createGuard(ALLOW_ORIGINS)
 
-    expect(
+    await expect(
       guard.canActivate(
         contextOf({ origin: 'https://www.walnut-admin.com', protocol: 'http', host: 'backend' }),
       ),
-    ).toBe(true)
+    ).resolves.toBe(true)
   })
 
-  it('跨站 Origin → 40000（受控 BadRequest，不是 500）', () => {
+  it('跨站 Origin → 40000（受控 BadRequest，不是 500）', async () => {
     const guard = createGuard(ALLOW_ORIGINS)
 
-    expect(() =>
+    await expect(
       guard.canActivate(
         contextOf({
           origin: 'https://evil.example.com',
@@ -189,19 +254,83 @@ describe('authRequestOriginGuard', () => {
           host: 'www.walnut-admin.com',
         }),
       ),
-    ).toThrow(WalnutAdminExceptionBadRequest)
+    ).rejects.toThrow(WalnutAdminExceptionBadRequest)
   })
 
-  it('无 Origin 的 CLI 请求 → 放行', () => {
+  it('无 Origin 的 CLI 请求 → 放行', async () => {
     const guard = createGuard(ALLOW_ORIGINS)
 
-    expect(guard.canActivate(contextOf({}))).toBe(true)
+    await expect(guard.canActivate(contextOf({}))).resolves.toBe(true)
   })
 
-  it('带 loopback 信任信号的桌面请求 → 放行（守卫读取该头）', () => {
+  it('服务端核实原生会话（RT 行 miniapp + 设备匹配）带 servicewechat Referer → 放行', async () => {
+    const guard = createGuard(ALLOW_ORIGINS, {
+      getRefreshSessionOwner: async (jti) => {
+        expect(jti).toBe('native-rt-jti')
+        return { deviceId: VERIFIED_DEVICE_ID, clientType: 'miniapp' }
+      },
+    })
+
+    await expect(
+      guard.canActivate(
+        contextOf({
+          deviceId: VERIFIED_DEVICE_ID,
+          refreshToken: 'native-rt-jti',
+          referer: 'https://servicewechat.com/wx9028775f9f42e6aa/devtools/page-frame.html',
+          host: 'api.example.com',
+          protocol: 'https',
+        }),
+      ),
+    ).resolves.toBe(true)
+  })
+
+  it('伪造 x-client-type: miniapp 但 RT 行为 admin-web → 跨站 Referer 40000', async () => {
+    const guard = createGuard(ALLOW_ORIGINS, {
+      getRefreshSessionOwner: async () => ({
+        deviceId: VERIFIED_DEVICE_ID,
+        clientType: 'admin-web',
+      }),
+    })
+
+    await expect(
+      guard.canActivate(
+        contextOf({
+          clientType: 'miniapp',
+          deviceId: VERIFIED_DEVICE_ID,
+          refreshToken: 'browser-rt-jti',
+          referer: 'https://servicewechat.com/wx9028775f9f42e6aa/page-frame.html',
+          host: 'api.example.com',
+          protocol: 'https',
+        }),
+      ),
+    ).rejects.toThrow(WalnutAdminExceptionBadRequest)
+  })
+
+  it('查询失败 / 缺失 RT → 不豁免，跨站仍 40000', async () => {
+    const guard = createGuard(ALLOW_ORIGINS, {
+      getRefreshSessionOwner: async () => {
+        throw new Error('not found')
+      },
+    })
+
+    await expect(
+      guard.canActivate(
+        contextOf({
+          clientType: 'miniapp',
+          deviceId: VERIFIED_DEVICE_ID,
+          refreshToken: 'missing-rt-jti',
+          host: 'api.example.com',
+          protocol: 'https',
+          origin: 'https://evil.example.com',
+        }),
+      ),
+    ).rejects.toThrow(WalnutAdminExceptionBadRequest)
+  })
+
+  it('带 loopback 信任信号的桌面请求 → 放行（守卫读取该头）', async () => {
     const guard = createGuard(ALLOW_ORIGINS)
 
-    expect(
+    await expect(
       guard.canActivate(
         contextOf({
           origin: 'http://127.0.0.1:54321',
@@ -210,13 +339,13 @@ describe('authRequestOriginGuard', () => {
           loopbackOrigin: 'http://127.0.0.1:54321',
         }),
       ),
-    ).toBe(true)
+    ).resolves.toBe(true)
   })
 
-  it('配置缺失（undefined）但同源 → 仍放行', () => {
+  it('配置缺失（undefined）但同源 → 仍放行', async () => {
     const guard = createGuard(undefined)
 
-    expect(
+    await expect(
       guard.canActivate(
         contextOf({
           origin: 'https://www.walnut-admin.com',
@@ -224,6 +353,6 @@ describe('authRequestOriginGuard', () => {
           host: 'www.walnut-admin.com',
         }),
       ),
-    ).toBe(true)
+    ).resolves.toBe(true)
   })
 })

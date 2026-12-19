@@ -2,7 +2,10 @@ import type { EntityManager } from 'typeorm'
 
 /**
  * 永久 IP 黑名单存储端口（libs 解耦的依赖反转）。
- * 永久黑名单存在 app_setting（`app.global.ipBlacklist`），读写此前直连 app 的 `AppSettingRepositoryService`（lib → app 反向依赖）。端口只暴露 ip 服务实际用到的两个方法；实现随 setting 域落在 `libs/app-domain`，由该 lib 的 `AppSettingsRepositoryModule`（@Global）用 `{ provide: WALNUT_ADMIN_BLACKLIST_REPOSITORY, useExisting: AppSettingRepositoryService }` 绑定，`AppSettingRepositoryService implements IWalnutAdminBlacklistRepository` 作编译期守护。
+ * 永久黑名单已迁移 Policy Center 策略族 `app.global.ipBlackList`（权威值在 sys_policy_value，
+ * APP:SETTING 仅投影）；端口只暴露 ip 服务实际用到的两个方法；实现落在 libs/app-domain 的
+ * `AppSettingRepositoryService`（由 AppSettingsRepositoryModule @Global 绑定），迁移键读写
+ * 委托 `PolicyCenterService`，`implements IWalnutAdminBlacklistRepository` 作编译期守护。
  * 临时黑名单（Redis）不经本端口 —— 已由 `@walnut-server/cache` 提供。
  */
 export const WALNUT_ADMIN_BLACKLIST_REPOSITORY = Symbol('WALNUT_ADMIN_BLACKLIST_REPOSITORY')

@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, LocaleType } from '@walnut/contract'
+import type { IWalnutAdminClientType, IWalnutAdminRealm, LocaleType } from '@walnut/contract'
 import type { IOtpType } from '@walnut/contract/identity'
 import type { EntityManager } from 'typeorm'
 import { WalnutAdminSocketEvents } from '@walnut/contract/socket'
@@ -24,6 +24,13 @@ export type { IOtpType } from '@walnut/contract/identity'
 
 export const WALNUT_ADMIN_IDENTITY_OTP_SERVICE = Symbol('WALNUT_ADMIN_IDENTITY_OTP_SERVICE')
 
+/** 身份自助发码的服务端上下文（限流 / 审计输入；realm 仅作元数据，不参与放行判定） */
+export interface IIdentityOtpSendContext {
+  ip?: string
+  deviceId?: string
+  realm?: IWalnutAdminRealm
+}
+
 export interface IIdentityOtpService {
   sendVerifyCode: (
     type: IOtpType,
@@ -40,6 +47,16 @@ export interface IIdentityOtpService {
     userId?: string,
     purpose?: string,
   ) => Promise<boolean>
+  /**
+   * 身份自助发码前的完整闸门：通道 sendEnable 开关 + 多维防滥用
+   * （冷却 / 标识 / IP / 设备）+ 通道日预算。供 check / send-code 在
+   * 判断目标是否存在之前统一调用，保证「已存在 / 未绑定」响应与限流行为同形。
+   */
+  assertIdentitySendAllowed: (
+    type: IOtpType,
+    identifier: string,
+    context?: IIdentityOtpSendContext,
+  ) => Promise<void>
 }
 
 // ─── MFA 验证后置动作（auth/modules/mfa/mfa.post.service）───────────────────────
@@ -55,6 +72,12 @@ export const WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION = Symbol(
   'WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION',
 )
 
+/**
+ * 第二因子验证所用因子（与 observability `AUTH_MFA_VERIFY_FACTORS` 同值集）。
+ * 只作审计 / 指标标签，**不参与任何放行判定**；`unknown` 仅用于无法判定因子的旧票据。
+ */
+export type IIdentityMfaVerificationFactor = 'totp' | 'webauthn' | 'backup_code' | 'unknown'
+
 export interface IIdentityMfaPostVerification {
   handlePostVerification: (
     trusted: boolean,
@@ -63,6 +86,8 @@ export interface IIdentityMfaPostVerification {
     userId: string,
     deviceId: string,
     em?: EntityManager,
+    /** 本次通过的第二因子（审计 mfa_verify.factor）；缺省表示调用方未提供 */
+    factor?: IIdentityMfaVerificationFactor,
   ) => Promise<IIdentityMfaPostVerificationResult>
 }
 
@@ -146,9 +171,9 @@ export interface IIdentityTargetUserGuard {
 
 // ─── 在线监控仓储（app/monitor/user/repo/user.repo.service）─────────────────────
 
-/** user_device 只读这几列（visitorId / auth / left / lastActiveAt），按窄形状收口 */
+/** user_device 只读这几列（visitorId / auth / left / lastActiveAt），按窄形状收口；visitor_id 可空（设备画像，非唯一） */
 export interface IIdentityMonitorUserRow {
-  visitorId: string
+  visitorId: string | null
   auth: boolean
   left: boolean
   lastActiveAt: Date
@@ -195,7 +220,7 @@ export interface IIdentityMonitorRepository {
   findActiveByDeviceIds: (deviceIds: string[]) => Promise<IIdentityMonitorDeviceActivityRow[]>
   /**
    * 按设备批量删在线监控行：留存清理与设备行删除同事务（monitor 无 FK，
-   * 孤儿行会让同指纹回访撞 uq_monitor_visitor）；设备活性 cron 也走这里。
+   * 避免残留无主的在线行）；设备活性 cron 也走这里。
    * 传 `em` 走 system 事务 —— 非 system 通道的 DELETE 会被 RLS 过滤成 0。
    */
   deleteByDeviceIds: (deviceIds: string[], em?: EntityManager) => Promise<number>

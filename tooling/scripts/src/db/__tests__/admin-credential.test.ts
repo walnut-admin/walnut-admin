@@ -94,13 +94,10 @@ describe('buildOpaqueIdentifiers（注册与登录共用的唯一出口）', () 
     expect(buildOpaqueIdentifiers('visitor')).toEqual({ client: 'visitor', server: 'walnut-admin' })
   })
 
-  it('与 apps/admin 的 opaqueServerIdentifier 逐字一致（漂移守卫：读真源而不是抄一份）', () => {
-    const source = readFileSync(
-      join(REPO_ROOT, 'apps/admin/src/store/modules/user/user-auth.ts'),
-      'utf8',
-    )
-    const matched = source.match(/const opaqueServerIdentifier = '([^']+)'/)
-    expect(matched?.[1], 'user-auth.ts 里应能定位到 opaqueServerIdentifier 的字面量').toBe(
+  it('与 apps/admin 的 OPAQUE_SERVER_IDENTIFIER 逐字一致（漂移守卫：读真源而不是抄一份）', () => {
+    const source = readFileSync(join(REPO_ROOT, 'apps/admin/src/const/auth.ts'), 'utf8')
+    const matched = source.match(/export const OPAQUE_SERVER_IDENTIFIER = '([^']+)'/)
+    expect(matched?.[1], 'auth.ts 里应能定位到 OPAQUE_SERVER_IDENTIFIER 的字面量').toBe(
       OPAQUE_SERVER_IDENTIFIER,
     )
   })
@@ -117,6 +114,19 @@ describe('buildPasswordIdentity（--admin 注册侧）', () => {
       password: 'pw-123456',
       identifiers: { client: 'visitor', server: 'walnut-admin' },
     })
+  })
+
+  it('metadata 写规范 opaque-v1（与服务端格式门禁一致）', () => {
+    const identity = api.buildPasswordIdentity(
+      'u1',
+      'visitor',
+      'pw-123456',
+      'server-setup',
+      ENC_KEY,
+      HASH_SALT,
+    )
+
+    expect(identity.metadata).toEqual({ format: 'opaque-v1', algo: 'opaque', version: 1 })
   })
 
   it('用户名进入 client identifier（换账号就换 client，server 恒定）', () => {

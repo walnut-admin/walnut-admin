@@ -17,8 +17,8 @@ export class AppMonitorUserDTOBase extends WalnutAdminCommonBasicModel {
   /*
    * （设备追踪批）：`visitorId`（= **原始浏览器指纹**）从本基座摘除 ——基座是「请求 + 响应」共用的字段面，留着它等于让每个派生响应都回显指纹。
    * 而**当时**的 deviceId = HMAC(指纹, 服务端 key)：指纹一旦下发，「拿到指纹 → 铸出该设备的合法 cookie → 订阅它的 OAuth 结果流」就是一条可复现的账号接管链（review §8.4）。
-   * （B5 起该等式已不成立 —— device_id 由服务端随机签发、指纹不再派生身份，判据见 libs/const/src/app/device.ts；但「为什么把 visitorId 从响应面摘掉」与它无关，结论仍成立。） 现在该字段只存在于**请求面**：`AppMonitorUserDTOUpdateState`（心跳的**校验字段**，此后不再是行键 —— 行键是服务端从 Cookie 解析的 deviceId）与 list 的查询过滤，两者在 app 的 wire DTO 里显式声明。响应面（list / read） 不再有任何指纹字段 —— 需要定位设备时用 device.deviceId / device.deviceName。
-   * 实体列 app_monitor_user.visitor_id 不受影响（服务端内部仍按它记账）。
+   * （B5 起该等式已不成立 —— device_id 由服务端随机签发、指纹不再派生身份，判据见 libs/const/src/app/device.ts；但「为什么把 visitorId 从响应面摘掉」与它无关，结论仍成立。） 现在该字段只存在于**请求面**：`AppMonitorUserDTOUpdateState`（心跳的**设备画像**，不再是行键，也不再因与本设备已存行不一致而 40099 —— 行键是服务端从 Cookie 解析的 deviceId）与 list 的查询过滤，两者在 app 的 wire DTO 里显式声明。响应面（list / read） 不再有任何指纹字段 —— 需要定位设备时用 device.deviceId / device.deviceName。
+   * 实体列 app_monitor_user.visitor_id 是设备画像（可空、非唯一；同指纹可多设备行），服务端内部按它记账 / 过滤。
    */
 
   // B6：PG 侧 user_id 是可空 uuid 松引用（phase2 4.21）；属性 TS 类型随列型放开为

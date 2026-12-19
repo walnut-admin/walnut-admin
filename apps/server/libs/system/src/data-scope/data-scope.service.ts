@@ -6,7 +6,7 @@ import type {
   IWalnutAdminDataScopeRoleSnapshot,
 } from './data-scope.resolver'
 import { Injectable, Logger } from '@nestjs/common'
-import { AppTechCacheAppSettingsService, AppTechCacheService } from '@walnut-server/cache'
+import { AppTechCacheService } from '@walnut-server/cache'
 import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppCacheType,
@@ -16,15 +16,15 @@ import {
   WalnutAdminConstDataScope,
   WalnutAdminConstDataScopeMode,
 } from '@walnut-server/const/app/dataScope'
-import { WalnutAdminConstSafeUserId } from '@walnut-server/const/role'
+import { WalnutAdminConstRoleMode, WalnutAdminConstSafeUserId } from '@walnut-server/const/role'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { SysUserRepositoryService } from '@walnut-server/identity'
-import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
 import { AppTokenService } from '@walnut-server/token'
-import { Role } from '@walnut/contract'
+import { isWalnutAdminRootActor, Role } from '@walnut/contract'
 import { SysDeptBasicRepository } from '../dept/dept.basic.repository'
 import { SysRoleRepoService } from '../role/repo/role.repo.service'
 import { resolveWalnutDataScopeDescriptor } from './data-scope.resolver'
+import { EffectiveRoleLoaderService } from './effective-role-loader.service'
 
 /**
  * `app.functional.role` 是 effective roleMode 的来源（GLOBAL 取 globalValue / LOCAL 取
@@ -63,12 +63,11 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
 
   constructor(
     private readonly cacheService: AppTechCacheService,
-    private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
-    private readonly scopeResolverService: SharedScopeResolverService,
     private readonly tokenService: AppTokenService,
     private readonly userRepoService: SysUserRepositoryService,
     private readonly roleRepoService: SysRoleRepoService,
     private readonly deptBasicRepo: SysDeptBasicRepository,
+    private readonly effectiveRoleLoader: EffectiveRoleLoaderService,
   ) {}
 
   /**
@@ -196,21 +195,17 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
     userId: string,
     em?: EntityManager,
   ): Promise<IWalnutAdminDataScopeDescriptor> {
-    const user = await this.userRepoService.findUserByUserId(userId, em)
+    const context = await this.effectiveRoleLoader.loadUserRoleContext(userId, { em })
+    const user = context.user
 
     if (user === null || user === undefined) {
       return { mode: WalnutAdminConstDataScopeMode.CUSTOM, deptIds: [] }
     }
 
-    const boundRoleIds = await this.roleRepoService.findRoleIdsByUserId(userId, em)
-    const boundRoles =
-      boundRoleIds.length > 0 ? await this.roleRepoService.findByIds(boundRoleIds, em) : []
-
     // 数据权限只认用户所在账号域的角色 —— 跨 realm 的历史绑定（例如 app 角色误挂到 admin 用户）不能把 root / 全量部门语义带进来。
     // orderedRoleIds 同步收窄：resolver 的 SWITCH 判定按「绑定序首个有效角色」回退，
     // 把域外角色留在序列里会让 currentRole 指向一个不在 roleSnapshots 里的 id。
-    const userRealm = user.realm ?? 'admin'
-    const roles = boundRoles.filter((role) => (role.realm ?? 'admin') === userRealm)
+    const roles = context.realmRoles
     const orderedRoleIds = roles.map((role) => role.id)
 
     const roleSnapshots: IWalnutAdminDataScopeRoleSnapshot[] = roles.map((role) => ({
@@ -220,10 +215,8 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
       dataScope: role.dataScope,
     }))
 
-    const functionalRole = await this.cacheAppSettingsService.getFunctionalRole()
-    const effectiveRoleMode = this.scopeResolverService.resolve(functionalRole, {
-      roleMode: user.roleMode,
-    })
+    const roleModeResolution = await this.effectiveRoleLoader.resolveEffectiveRoleMode(user)
+    const effectiveRoleMode = roleModeResolution.mode
 
     // root 恒 ALL：无需再查 CUSTOM 部门清单 / 部门子树
     const hasRoot = roleSnapshots.some((role) => role.status && role.roleName === Role.ROOT)
@@ -320,7 +313,8 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
 
   /**
    * 非本人操作 root/developer/safe user 目标时，仅当前 realm 内启用 root 角色的操作者可通过；
-   * 停用的 safe 角色仍算受保护授予。actor === target 的自操作返回，不受此限。
+   * 目标保护看绑定角色（realm + status=true，不看 effectiveRoleMode/currentRole），
+   * 操作者权限看有效 root（isRootActor）。actor === target 的自操作返回，不受此限。
    * 本方法是 assertUserInScope 与 identity 写路径（经端口）的唯一判定点。
    */
   async assertTargetUserProtected(
@@ -400,65 +394,98 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
     return this.isActorWithAnyRole(actorUserId, [Role.ROOT, Role.DEVELOPER, Role.ADMIN], em)
   }
 
+  /**
+   * 解析用户的**有效角色**（realm + status 过滤 + effectiveRoleMode + currentRole），
+   * 统一委托 `EffectiveRoleLoaderService`（与 `RbacAuthorizationProvider` / `RolesGuard`
+   * 同口径）—— 只给操作者权限判定（isRootActor / isActorWithAnyRole）使用；目标保护不读
+   * effectiveRoleMode/currentRole。
+   */
+  private async resolveEffectiveRolesForUser(
+    userId: string,
+    em: EntityManager | undefined,
+    options: { requireEnabledUser: boolean },
+  ) {
+    // actor 路径：用户不存在 / 停用 → null（fail-closed 保持既有语义）。
+    return this.effectiveRoleLoader.resolveEffectiveRoles(userId, {
+      em,
+      requireEnabledUser: options.requireEnabledUser,
+    })
+  }
+
+  /**
+   * 目标保护专用：按**绑定角色**（realm + status=true，忽略 effectiveRoleMode / currentRole）
+   * 解析目标角色集合 —— 绑定 root/developer 的用户即使当前切到低权角色，仍是受保护目标；
+   * 不能用有效角色口径（否则降权后的目标会被低权管理员改密/禁用）。
+   */
+  private async resolveBoundRolesForUser(userId: string, em: EntityManager | undefined) {
+    // 固定 COMBINE = 取全部启用绑定角色；user 行缺失时按 admin 域保守判定存量绑定。
+    const resolution = await this.effectiveRoleLoader.resolveEffectiveRoles(userId, {
+      em,
+      effectiveRoleModeOverride: WalnutAdminConstRoleMode.COMBINE,
+    })
+
+    if (resolution === null) {
+      // requireEnabledUser 缺省 false ⇒ 恒非 null；此分支只做类型收窄
+      throw new WalnutAdminExceptionNoAccessPermission()
+    }
+
+    return resolution
+  }
+
   private async isActorWithAnyRole(
     actorUserId: string,
     roleNames: readonly string[],
     em?: EntityManager,
   ): Promise<boolean> {
-    const actor = await this.userRepoService.findUserByUserId(actorUserId, em)
-    if (actor === null || actor === undefined || actor.status === false) {
+    const effectiveRoles = await this.resolveEffectiveRolesForUser(actorUserId, em, {
+      requireEnabledUser: true,
+    })
+
+    if (effectiveRoles === null) {
       return false
     }
 
-    const actorRealm = actor.realm ?? 'admin'
-    const roles = await this.findBoundRoles(actorUserId, em)
-
-    return roles.some(
-      (role) =>
-        role.status === true &&
-        (role.realm ?? 'admin') === actorRealm &&
-        roleNames.includes(role.roleName),
-    )
+    // 有效集合已按 effectiveRoleMode / currentRole / realm / status 收窄：
+    // COMBINE 看全部绑定角色，SWITCH 只看当前（失效回退首角色）角色。
+    return effectiveRoles.selection.roleNames.some((roleName) => roleNames.includes(roleName))
   }
 
   /**
    * 目标是否是受保护用户（safe user / root / developer 角色成员）。
    * 2B 起 public：条件 step-up 守卫在服务层硬闸之外先判断是否需要二次认证。
-   * 语义不变：只查目标 junction 角色，actor===target 的放行仍由调用方处理。
+   * 目标判定必须按**绑定角色**（realm + status=true，忽略 effectiveRoleMode / currentRole）：
+   * 绑定 root/developer 的目标切到低权角色后仍受保护；actor === target 的放行仍由调用方处理。
    */
   async isProtectedTargetUser(targetUserId: string, em?: EntityManager): Promise<boolean> {
     if (SAFE_USER_UUID_SET.has(normalizeUuid(targetUserId))) {
       return true
     }
 
-    const roles = await this.findBoundRoles(targetUserId, em)
-    return roles.some((role) => role.roleName === Role.ROOT || role.roleName === Role.DEVELOPER)
-  }
+    const boundRoles = await this.resolveBoundRolesForUser(targetUserId, em)
 
-  /**
-   * 操作者是否 root：只认当前 realm 内**启用**的 root 角色（与 RBAC / 数据权限同口径）。
-   * 2B 起 public：条件 step-up 守卫用；非 root 操作者继续走 40105 硬闸。
-   */
-  async isRootActor(actorUserId: string, em?: EntityManager): Promise<boolean> {
-    const actor = await this.userRepoService.findUserByUserId(actorUserId, em)
-    if (actor === null || actor === undefined || actor.status === false) {
-      return false
-    }
-
-    const actorRealm = actor.realm ?? 'admin'
-    const roles = await this.findBoundRoles(actorUserId, em)
-
-    return roles.some(
-      (role) =>
-        role.status === true &&
-        (role.realm ?? 'admin') === actorRealm &&
-        role.roleName === Role.ROOT,
+    return boundRoles.selection.roleNames.some(
+      (roleName) => roleName === Role.ROOT || roleName === Role.DEVELOPER,
     )
   }
 
-  private async findBoundRoles(userId: string, em?: EntityManager) {
-    const roleIds = await this.roleRepoService.findRoleIdsByUserId(userId, em)
-    return roleIds.length === 0 ? [] : this.roleRepoService.findByIds(roleIds, em)
+  /**
+   * 操作者是否 root：只认**有效**角色集合里的 root（realm + status + effectiveRoleMode +
+   * currentRole 与 RBAC 同口径）。2B 起 public：条件 step-up 守卫用；非 root 操作者继续走 40105 硬闸。
+   */
+  async isRootActor(actorUserId: string, em?: EntityManager): Promise<boolean> {
+    const effectiveRoles = await this.resolveEffectiveRolesForUser(actorUserId, em, {
+      requireEnabledUser: true,
+    })
+
+    if (effectiveRoles === null) {
+      return false
+    }
+
+    return isWalnutAdminRootActor(
+      effectiveRoles.effectiveRoleMode,
+      effectiveRoles.selection.roleNames,
+      effectiveRoles.selection.currentRoleName,
+    )
   }
 
   /**

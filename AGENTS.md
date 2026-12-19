@@ -22,7 +22,8 @@ Node >= 24.24.0 ｜ pnpm >= 12.10.0 ｜ TypeScript TNB（6.0.3 外壳 + tsgo 7.0
 
 ```
 # 各 app 的包名与技术栈见上面「技术栈与版本」表，这里不重复
-packages/platform-any/   contract · types · utils-core · http  ← 平台无关（双模构建 / 纯类型 / 纯工具 / axios 机制层源码直消费 @walnut/http）
+packages/platform-any/   contract · types · utils-core · http · sdk/{sign,crypto,storage,auth}  ← 平台无关（机制层 / SDK 目录组）
+packages/business/       request                              ← 业务封装层（与 platform-any/web 同级；跨端业务编排、不含 UI；判据见其 README；@walnut/request）
 packages/platform-web/   client · hoc · ui                    ← 浏览器/Vue（源码直消费，不构建）
 packages/generated/      api-types                        ← 生成物（openapi-typescript 从 server 的 openapi.json 产出，零手写）
 tooling/                 ← 工具链（判据「给仓库自己用、不随业务发布」，见 pnpm-workspace.yaml）
@@ -34,8 +35,8 @@ tooling/                 ← 工具链（判据「给仓库自己用、不随业
 
 - 前端包 scope `@walnut/*`（ESM、pnpm workspace、Vite 编译）；后端内部 lib 的 scope 与构建形态见
   [`apps/server/AGENTS.md`](./apps/server/AGENTS.md)。
-- 全仓的 workspace 包按**目录组**分成 apps / platform-any / platform-web / generated / tooling
-  五组（包数以 `pnpm-workspace.yaml` 的 `packages` 字段为判据），同属
+- 全仓的 workspace 包按**目录组**分成 apps / platform-any / business / platform-web / generated / tooling
+  六组（包数以 `pnpm-workspace.yaml` 的 `packages` 字段为判据），同属
   `pnpm-workspace.yaml` 的单一 `versioning.fixed` 组 —— 组长必须恒等于「有 version 的包数」，
   由 `versioning-config.test.ts` 机械拦。
 - `apps/server/` 内部另有**按六层组织的 NestJS 内部库**（完整清单以 `apps/server/libs/` 目录为准；
@@ -55,7 +56,7 @@ tooling/                 ← 工具链（判据「给仓库自己用、不随业
 | `apps/server/` | [`apps/server/AGENTS.md`](./apps/server/AGENTS.md) | 内部 Nest monorepo 的形态、`@walnut-server/*` 命名空间策略、必须从本目录运行的命令、Repository / Shared Service 与 DTO 规则、**Guard 顺序**（全部后端规矩） |
 | `apps/admin/` | [`apps/admin/AGENTS.md`](./apps/admin/AGENTS.md) | `@/*` 别名、**禁止隐式全局**、组件与 store 的约定 |
 | `apps/docs/` | [`apps/docs/AGENTS.md`](./apps/docs/AGENTS.md) | VitePress 结构、**死链校验与 `${{ }}` 两个坑**、新增页面要改侧边栏 |
-| `apps/e2e/` | [`apps/e2e/AGENTS.md`](./apps/e2e/AGENTS.md) | 全链路 E2E 的编排顺序（锁 → preflight → 重建库 → playwright）、端口与安全闸、**必须保持的不变量**（UA 只一份、XFF 只加 `/api/`、不 FLUSH Redis、一台机器一个全量 run）与排障 |
+| `apps/e2e/` | [`apps/e2e/AGENTS.md`](./apps/e2e/AGENTS.md) | 全链路 E2E 的编排顺序（锁 → preflight → 重建库 → playwright）、端口与安全闸、**必须保持的不变量**（UA 只一份、XFF 只加 `/api/`、不 FLUSH Redis、一台机器一个全量 run）、**单标签页与浏览器生命周期**（硬规则见该文件）与排障 |
 | `apps/miniapp/` | [`apps/miniapp/AGENTS.md`](./apps/miniapp/AGENTS.md) | weapp-vite 配置判据（`weapp.*` vs Vite 顶层）、wevu 实测约束（组件样式 / barrel slot）、Wot UI 钉版与降级、请求层接缝与 `platform-mini` 边界 |
 
 `packages/**` 目前没有包级指引 —— 有非显然规则时再加，**不要为凑数而写**。各 app 的具体规则只在
@@ -112,3 +113,4 @@ pnpm setup-env        # 解密 env-encrypted/ → env-local/（需根 .env.keys�
 ## 资源
 
 - 演示：https://www.walnut-admin.com ｜ 文档：https://walnut-admin-doc.netlify.app
+- 三端闭环验证（Web / 桌面 / 小程序 DevTools，操作逻辑 + 日志 + 截图三件套）：[三端闭环验证手册](./apps/docs/src/zh-CN/content/monorepo/three-end-closed-loop-verification.md)

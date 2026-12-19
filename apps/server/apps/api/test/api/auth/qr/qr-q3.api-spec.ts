@@ -275,7 +275,7 @@ describe('Q3 · auth/qr 审计 / 限流 / 40109 / 指标 / canary（真实 HTTP 
           SET on_new_login = $2,
               max_sessions = COALESCE($3, max_sessions),
               status = true
-        WHERE client_type = $1`,
+        WHERE realm = 'admin' AND client_type = $1`,
       ['admin-web', patch.onNewLogin, patch.maxSessions ?? null],
     )
     app.get(AuthClientPolicyService).invalidate()
@@ -283,10 +283,11 @@ describe('Q3 · auth/qr 审计 / 限流 / 40109 / 指标 / canary（真实 HTTP 
 
   async function restoreAdminWebPolicy(): Promise<void> {
     if (app === undefined || web === undefined) return
+    // 恢复基线：NULL 继承 contract 默认（replace / same_client / maxSessions=5）。
     await web.pgDataSource.query(
       `UPDATE auth_client_policy
-          SET on_new_login = 'reject', max_sessions = 5, status = true
-        WHERE client_type = 'admin-web'`,
+          SET on_new_login = NULL, max_sessions = NULL, status = true
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
     )
     app.get(AuthClientPolicyService).invalidate()
   }
@@ -447,6 +448,8 @@ describe('Q3 · auth/qr 审计 / 限流 / 40109 / 指标 / canary（真实 HTTP 
   })
 
   it('40109 预检：reject + 同设备现役 RT → 40109，票保持 APPROVED 且不签发', async () => {
+    // 默认已改为 replace；40109 旧流程需显式 reject 才触发。
+    await setAdminWebPolicy({ onNewLogin: 'reject' })
     const tokens = await loginWeb()
     expect((await activeAdminWebRows()).length).toBe(1)
 
@@ -484,6 +487,7 @@ describe('Q3 · auth/qr 审计 / 限流 / 40109 / 指标 / canary（真实 HTTP 
     expect((await activeAdminWebRows()).length).toBe(1)
 
     await signOutExchanged(retriedData)
+    await restoreAdminWebPolicy()
   })
 
   it('40109 预检：policy=replace → 兑换成功并撤销旧会话', async () => {

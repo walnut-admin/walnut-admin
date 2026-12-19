@@ -2,9 +2,10 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import type { SeedPermissionChainFixture } from '../../helpers/seed-permissions'
 import { Buffer } from 'node:buffer'
-import { constants, createCipheriv, publicEncrypt, randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import * as opaque from '@serenity-kit/opaque'
+import { AuthClientPolicyService } from '@walnut-server/auth'
 import { AppTechCacheLockService, AppTechCacheService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { SecurityCapSettingService } from '@walnut-server/security'
@@ -19,7 +20,9 @@ import {
   registerRootUserFixture,
 } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { encryptRequestEnvelope } from '../../helpers/request-envelope'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * L1：锁屏密码全套 server 侧回归 —— Q10 信封 / 计次退避 / fallback verify /登录即解锁 / 管理员重置缺陷。
@@ -49,32 +52,7 @@ interface LockRow {
   lock_pwd_updated_at: Date | null
 }
 
-/**
- * 与 admin `encryptRequestValue`（`utils/axios/interceptors/request/crypto.ts`）逐字节同构：
- * base64(JSON{ enc, key, iv, ct, tag })，key = RSA-OAEP-SHA256(aesKey|32B)。
- */
-function encryptRequestEnvelope(serverRsaPubKeyPem: string, plaintext: string): string {
-  const aesKey = randomBytes(32)
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', aesKey, iv)
-  const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
-  const tag = cipher.getAuthTag()
-  const key = publicEncrypt(
-    { key: serverRsaPubKeyPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' },
-    aesKey,
-  )
-
-  return Buffer.from(
-    JSON.stringify({
-      enc: 'AES_256_GCM',
-      key: key.toString('base64'),
-      iv: iv.toString('base64'),
-      ct: ct.toString('base64'),
-      tag: tag.toString('base64'),
-    }),
-  ).toString('base64')
-}
-
+/** 请求信封 helper 已抽到 `../../helpers/request-envelope`（与 admin 加密逐字节同构）。 */
 describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 / 管理员重置', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
@@ -122,10 +100,25 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     )
   }
 
+  /**
+   * R4：`lockPwdHash` 非空就必须是信封 —— 与 admin `_autoEncryptRequestData` 同一路径。
+   * 缺省 / `null` / `''` 视为「未提交」，原样交给 DTO / service 的既有语义。
+   */
+  function encryptLockPayload(payload: Record<string, unknown>): Record<string, unknown> {
+    const pwd = payload.lockPwdHash
+    if (typeof pwd !== 'string' || pwd === '') return payload
+    return { ...payload, lockPwdHash: encryptRequestEnvelope(serverRsaPubKey, pwd) }
+  }
+
   async function setPreference(payload: Record<string, unknown>) {
-    const res = await api.root('PATCH', api.apiPath(PREFERENCE), payload)
+    const res = await api.root('PATCH', api.apiPath(PREFERENCE), encryptLockPayload(payload))
     expectOk(res, `preference ${JSON.stringify(Object.keys(payload))}`)
     return res
+  }
+
+  /** `PATCH /system/user/lock/unlock`（带密码的请求一律走请求信封，R4 严格模式）。 */
+  async function unlockWithPwd(client: WalnutApiClient, lockPwdHash: string) {
+    return client.root('PATCH', client.apiPath(UNLOCK), encryptLockPayload({ lockPwdHash }))
   }
 
   async function lock() {
@@ -199,9 +192,18 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     lockCache = app.get(AppTechCacheLockService)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `ulkp-${seed8}`)
+    // 默认 on_new_login=replace（同端新设备会替换旧设备）；本 spec 需要
+    // 主设备 A 与新建的 B/C 设备会话并存（登录即解锁 / 各设备独立），显式设为 allow。
+    await api.pgDataSource.query(
+      `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：锁屏偏好写入（identity_manage）走一次性 step-up；给 fixture 一个可用方式锚点。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'ulkp')
 
     // 与 admin 同一条通道拿服务端公钥（GET /security/rsa/public-key 是 sign-free / jwt-free / cap-free）
     const keyRes = await api.anon('GET', api.apiPath('/security/rsa/public-key'))
@@ -236,6 +238,12 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     await cleanupExtraClients()
     await resetLockState()
 
+    // 恢复策略基线（NULL 继承默认 replace）
+    await api.pgDataSource.query(
+      `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+
     if (permissionFixture !== null) {
       await cleanupPermissionChainSeed(
         api,
@@ -259,9 +267,9 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
 
   it('Q10：preference 的 lockPwdHash 走请求信封 —— 解出明文后 bcrypt 落库；read 只回 lockPwdSet', async () => {
     const plain = 'pin-envelope-1'
-    const envelope = encryptRequestEnvelope(serverRsaPubKey, plain)
 
-    await setPreference({ lockMode: 'security', lockPwdHash: envelope, lockCrossDevice: true })
+    // setPreference 统一把非空 lockPwdHash 换成 admin 同款 AES-GCM 信封（R4 严格模式只收信封）。
+    await setPreference({ lockMode: 'security', lockPwdHash: plain, lockCrossDevice: true })
 
     const row = await readLockRow()
     expect(row).not.toBeNull()
@@ -280,7 +288,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     expect(Object.hasOwn(data, 'lockPwdHash')).toBe(false)
   })
 
-  it('信封与明文混用：坏信封 40011（自愈协议语义），明文字段照旧可用', async () => {
+  it('严格信封：坏信封 40011；非空明文 40011（不再透传）；空串仍走 DTO 40099', async () => {
     const broken = Buffer.from(
       JSON.stringify({
         enc: 'AES_256_GCM',
@@ -298,9 +306,33 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     expect(bodyOf(badRes).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DECRYPT_FAILED)
     expect(await readLockRow()).toBeNull()
 
-    // 明文（未启用信封的客户端）照旧可用 —— 灰度兼容
+    // R4：非空明文 → 40011（与坏信封同一自愈语义；不再原样透传进 DTO / bcrypt）
+    const plainRes = await api.root('PATCH', api.apiPath(PREFERENCE), {
+      lockMode: 'security',
+      lockPwdHash: 'pin-plain-12',
+    })
+    expect(bodyOf(plainRes).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DECRYPT_FAILED)
+    expect(await readLockRow()).toBeNull()
+
+    // 正确信封恢复可用（同一请求走 admin 同款加密路径）
     await setPreference({ lockMode: 'security', lockPwdHash: 'pin-plain-12' })
     expect(await compare('pin-plain-12', (await readLockRow())!.lock_pwd_hash!)).toBe(true)
+  })
+
+  it('严格信封：unlock 端点非空明文 → 40011（设备仍锁）；正确信封可解', async () => {
+    await setPreference({
+      lockMode: 'security',
+      lockPwdHash: 'pin-strict-1',
+      lockCrossDevice: true,
+    })
+    await lock()
+
+    const plain = await api.root('PATCH', api.apiPath(UNLOCK), { lockPwdHash: 'pin-strict-1' })
+    expect(bodyOf(plain).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DECRYPT_FAILED)
+    expect((await deviceRows()).some((d) => d.locked)).toBe(true)
+
+    expectOk(await unlockWithPwd(api, 'pin-strict-1'), 'strict envelope unlock')
+    expect((await deviceRows()).every((d) => d.locked === false)).toBe(true)
   })
 
   // ---------------------------------------------------------------- 三模式解锁
@@ -334,7 +366,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
 
     // 前 4 次：只计次不封（meta.failCount 1..4，无 retryAfterSec）
     for (let attempt = 1; attempt <= 4; attempt++) {
-      const res = await api.root('PATCH', api.apiPath(UNLOCK), { lockPwdHash: 'pin-wrong-xx' })
+      const res = await unlockWithPwd(api, 'pin-wrong-xx')
       const body = bodyOf<null>(res)
       expect(body.code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
       expect(body.meta?.failCount).toBe(attempt)
@@ -344,7 +376,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     }
 
     // 第 5 次：进入退避 30s（曲线真源：lock-pwd-backoff.ts）
-    const fifth = await api.root('PATCH', api.apiPath(UNLOCK), { lockPwdHash: 'pin-wrong-xx' })
+    const fifth = await unlockWithPwd(api, 'pin-wrong-xx')
     const fifthBody = bodyOf<null>(fifth)
     expect(fifthBody.code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
     expect(fifthBody.meta?.failCount).toBe(5)
@@ -357,9 +389,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     expect(new Date(afterFifth!.lock_pwd_locked_until!).getTime()).toBeGreaterThan(Date.now())
 
     // 退避期：正确的锁屏密码也被拒（与密码对错无关），设备仍锁
-    const duringBackoff = await api.root('PATCH', api.apiPath(UNLOCK), {
-      lockPwdHash: 'pin-correct-1',
-    })
+    const duringBackoff = await unlockWithPwd(api, 'pin-correct-1')
     const backoffBody = bodyOf<null>(duringBackoff)
     expect(backoffBody.code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
     expect(backoffBody.meta?.retryAfterSec).toBeGreaterThan(0)
@@ -373,7 +403,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
       [userId()],
     )
 
-    const ok = await api.root('PATCH', api.apiPath(UNLOCK), { lockPwdHash: 'pin-correct-1' })
+    const ok = await unlockWithPwd(api, 'pin-correct-1')
     expectOk(ok, 'unlock after backoff window')
     expect(bodyOf<boolean>(ok).data).toBe(true)
 
@@ -387,7 +417,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     await setPreference({ lockMode: 'idle', lockIdleSec: 60, lockCrossDevice: true })
     await lock()
 
-    const res = await api.root('PATCH', api.apiPath(UNLOCK), { lockPwdHash: 'pin-wrong-xx' })
+    const res = await unlockWithPwd(api, 'pin-wrong-xx')
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
     const row = await readLockRow()
@@ -397,7 +427,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
 
   // ---------------------------------------------------------------- 四缺陷回归（server 部分）
 
-  it('D1 回归：跨设备→单设备切换后不再 fail-open（缓存对侧键清理 + 偏好变更清缓存）', async () => {
+  it('跨设备→单设备切换后不再 fail-open（缓存对侧键清理 + 偏好变更清缓存）', async () => {
     // 1) 跨设备锁/解一轮 ⇒ 全局键被写成 false（旧实现会在这里留下 fail-open 的种子）
     await setPreference({ lockMode: 'default', lockCrossDevice: true })
     await lock()
@@ -421,7 +451,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     expect(bodyOf(probe).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCOUNT_LOCKED)
   })
 
-  it('D2 回归：lockPwdHash 空串不得清空哈希（security 仍可解）', async () => {
+  it('lockPwdHash 空串不得清空哈希（security 仍可解）', async () => {
     await setPreference({ lockMode: 'security', lockPwdHash: 'pin-d2-keep', lockCrossDevice: true })
     const before = await readLockRow()
 
@@ -439,10 +469,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
 
     // 哈希没坏 ⇒ security 模式仍能解开
     await lock()
-    expectOk(
-      await api.root('PATCH', api.apiPath(UNLOCK), { lockPwdHash: 'pin-d2-keep' }),
-      'unlock after empty-hash attempt',
-    )
+    expectOk(await unlockWithPwd(api, 'pin-d2-keep'), 'unlock after empty-hash attempt')
   })
 
   // ---------------------------------------------------------------- 方案① fallback
@@ -598,6 +625,8 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     const targetTokens = await performHttpOpaqueLogin(targetApi, app, targetFixture)
     targetApi.setAuth(targetTokens)
     await targetApi.seedMfaVerifiedCache(targetFixture.userId)
+    // Round7：目标用户自己写锁屏偏好（identity_manage）也走 step-up；给普通目标一个可用方式。
+    await seedSensitiveEmailAnchor(app, targetFixture.userId, 'ulkp-target')
 
     const targetRow = async () => {
       const rows: LockRow[] = await api.pgDataSource.query(
@@ -617,7 +646,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
       expectOk(
         await targetApi.root('PATCH', targetApi.apiPath(PREFERENCE), {
           lockMode: 'security',
-          lockPwdHash: 'pin-admin-reset',
+          lockPwdHash: encryptRequestEnvelope(serverRsaPubKey, 'pin-admin-reset'),
           lockCrossDevice: true,
         }),
         'target preference',
@@ -626,7 +655,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
         await targetApi.root('PATCH', targetApi.apiPath(LOCK), { lockRoute: { name: 'target' } }),
         'target lock',
       )
-      await targetApi.root('PATCH', targetApi.apiPath(UNLOCK), { lockPwdHash: 'pin-wrong-xx' })
+      await unlockWithPwd(targetApi, 'pin-wrong-xx')
 
       const hashBefore = (await targetRow())?.lock_pwd_hash
       expect((await targetRow())?.lock_pwd_fail_count).toBe(1)

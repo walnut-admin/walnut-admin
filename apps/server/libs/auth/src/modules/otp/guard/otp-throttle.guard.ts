@@ -70,7 +70,10 @@ export class OtpThrottleGuard extends ThrottlerGuard {
     const ip = req.realIp
 
     if (identifier === undefined || identifier === '') {
-      return ip
+      // 身份自助 send-code 无 body identifier：已登录请求按 userId+IP 分桶，
+      // 未登录 / 其它 OTP 入口缺失标识时仍回落 IP。
+      const userId = (req.user as { userId?: string } | undefined)?.userId
+      return userId !== undefined && userId !== '' ? `${userId}:${ip}` : ip
     }
 
     const type = resolveOtpThrottleType(req)

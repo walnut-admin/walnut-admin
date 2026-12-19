@@ -44,6 +44,9 @@ build/image/
 env-local/
 deploy/env/
 deploy/nginx/certs/
+# 数据平面 run 证据（deploy 实现会回拷到宿主 db-data-plane-runs/；apply 的 backup.json 含敏感行值，
+# 只留服务器/本机，绝不进 git；本地演练也按同一路径忽略）
+deploy/db-data-plane-runs/
 
 # Cap.js 的反机器人 token 存储（@cap.js/server 的 tokens_store_path 默认 .data/tokensList.json）。
 # 进程启动时自动创建、退出/失效时写回，属于本机运行态，不进仓；停服务后可安全删除。
@@ -57,6 +60,10 @@ apps/server/.data/
 # 注意 auto-triage 规则内容**不在这里**：它是「登记簿 → GitHub 规则」的唯一复制源，
 # 已移到 `tooling/scripts/src/ci/dependabot-triage-rule.txt` 进仓，由 triage-rule.test.ts 锁步。
 .tmp/
+
+# 统一人工验收证据（screenshots / logs）落盘到仓库根可见目录，不进 git；
+# 历史证据在 `.tmp/verification-artifacts/` 保留，不要删除。
+verification-artifacts/
 
 # SBOM 制品（`pnpm sbom` 的 CycloneDX 产物；作为发版资产 / CI artifact 上传，不进仓）
 sbom/
@@ -107,6 +114,10 @@ apps/desktop/.smoke/
 
 # AI agent workspace (ZCode plans, scratch)
 .zcode/
+
+# round2 移动端真机回归的本地证据（root `e2e/round2-mobile`，APK / 截图 / 日志 ~77MB，只存本机；
+# 报告在 gitignored 的 `verification-artifacts/2026-12-18-overnight/` 中引用，不进仓）
+/e2e/
 
 # VitePress (docs) — .vitepress/dist already covered by dist/ above
 **/.vitepress/cache

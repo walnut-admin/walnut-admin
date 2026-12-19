@@ -103,7 +103,8 @@ export class SecurityRiskRateService {
       userCheckResult,
     })
 
-    const { score: finalScore, level } = calcScoreAndLevel(score)
+    const { riskLevel } = await this.configService.resolveThresholds()
+    const { score: finalScore, level } = calcScoreAndLevel(score, riskLevel)
 
     return {
       type: WalnutAdminConstRiskType.RATE,
@@ -321,22 +322,13 @@ export class SecurityRiskRateService {
   }
 
   async checkIpRate(ip: string): Promise<IWalnutAdminRateRiskCheckResult | null> {
-    const oneMinute = await this.checkRateLimit(
-      'ip',
-      ip,
-      1,
-      this.configService.thresholds.rate.ip1m,
-    )
+    const { thresholds } = await this.configService.resolveThresholds()
+    const oneMinute = await this.checkRateLimit('ip', ip, 1, thresholds.rate.ip1m)
     if (oneMinute.hit) {
       return oneMinute
     }
 
-    const fiveMinute = await this.checkRateLimit(
-      'ip',
-      ip,
-      5,
-      this.configService.thresholds.rate.ip5m,
-    )
+    const fiveMinute = await this.checkRateLimit('ip', ip, 5, thresholds.rate.ip5m)
     if (fiveMinute.hit) {
       return fiveMinute
     }
@@ -345,22 +337,14 @@ export class SecurityRiskRateService {
   }
 
   async checkDeviceRate(deviceId: string): Promise<IWalnutAdminRateRiskCheckResult | null> {
-    const result = await this.checkRateLimit(
-      'device',
-      deviceId,
-      1,
-      this.configService.thresholds.rate.device1m,
-    )
+    const { thresholds } = await this.configService.resolveThresholds()
+    const result = await this.checkRateLimit('device', deviceId, 1, thresholds.rate.device1m)
     return result.hit ? result : null
   }
 
   async checkUserRate(userId: string): Promise<IWalnutAdminRateRiskCheckResult | null> {
-    const result = await this.checkRateLimit(
-      'user',
-      userId,
-      1,
-      this.configService.thresholds.rate.user1m,
-    )
+    const { thresholds } = await this.configService.resolveThresholds()
+    const result = await this.checkRateLimit('user', userId, 1, thresholds.rate.user1m)
     return result.hit ? result : null
   }
 }

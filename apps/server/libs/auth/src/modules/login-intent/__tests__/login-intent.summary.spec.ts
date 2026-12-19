@@ -36,6 +36,8 @@ const VIEW: ILoginIntentView = {
   expiresAt: NOW + 120_000,
   matchCode: '123456',
   challenge: CHALLENGE,
+  targetRealm: Realm.ADMIN,
+  allowedRealms: [Realm.ADMIN],
   web: {
     deviceId: 'd1_summary_web',
     clientType: ClientType.ADMIN_WEB,
@@ -62,6 +64,7 @@ function makeDeviceService(view: ILoginIntentView) {
     {} as never,
     {} as never,
     { findUserByUserId } as never,
+    {} as never,
     {} as never,
     {} as never,
   )

@@ -1,4 +1,8 @@
-import type { IWalnutAdminClientPolicy, IWalnutAdminRealm } from '@walnut/contract'
+import type {
+  IWalnutAdminClientPolicy,
+  IWalnutAdminLoginChannel,
+  IWalnutAdminRealm,
+} from '@walnut/contract'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -8,6 +12,7 @@ import {
   getRealmByClientType,
   isWalnutAdminClientType,
   isWalnutAdminRealm,
+  LoginChannel,
   Realm,
 } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
@@ -15,7 +20,10 @@ import { describe, expect, it } from 'vitest'
 /**
  * 端策略种子 parity：`// -- row:` 是 seed 可机读真源；最终形态 = 179350/179352 历史行
  * + 179349（微信批次）对 app×miniapp 的 replace 生效行 + 179355 realm 化
- * + 179356（K7c）删除 admin-mobile、启用 admin native。
+ * + 179356（K7c）删除 admin-mobile、启用 admin native
+ * + 179357 新增 app×Web 占位行 + 179358 启用 app×Web 双端
+ * + 179359 归一 desktop / mobile-app 的 require_cap=NULL（标准 CAP 默认）
+ * + 179360 归一 miniapp 两行 require_cap=NULL（WXWebAssembly 适配的 cap-wx 默认）。
  * 默认值只在 contract 定义一份；本 spec 在内存里应用全链，任何一侧漂移即红。
  */
 
@@ -24,11 +32,22 @@ const LEGACY_SEED_PREFIXES = ['1793500000000-', '1793520000000-'] as const
 const WECHAT_MINIAPP_PREFIX = '1793490000000-'
 const REALM_SEED_PREFIX = '1793550000000-'
 const K7C_SEED_PREFIX = '1793560000000-'
+const CHANNELS_SEED_PREFIX = '1793570000000-'
+const ENABLE_APP_WEB_PREFIX = '1793580000000-'
+const STANDARD_CAP_PREFIX = '1793590000000-'
+const MINIAPP_WASM_CAP_PREFIX = '1793600000000-'
 
 /** K7c 删除的种子键：admin-mobile 载体不再存在（历史迁移仍有它的行，最终状态没有） */
 const K7C_DELETED_KEYS = new Set(['admin:admin-mobile'])
 
-type SeedPolicyRow = Omit<IWalnutAdminClientPolicy, 'realm'> & { realm?: IWalnutAdminRealm }
+type SeedPolicyRow = Omit<
+  IWalnutAdminClientPolicy,
+  'realm' | 'allowedLoginChannels' | 'requireMfaSetup'
+> & {
+  realm?: IWalnutAdminRealm
+  allowedLoginChannels?: readonly IWalnutAdminLoginChannel[] | null
+  requireMfaSetup?: boolean | null
+}
 
 const CONFIG_FIELDS = [
   'allowConcurrent',
@@ -41,6 +60,8 @@ const CONFIG_FIELDS = [
   'requireSign',
   'requireCap',
   'requireMfa',
+  'allowedLoginChannels',
+  'requireMfaSetup',
 ] as const
 
 function readMigrationText(prefix: string): string {
@@ -58,10 +79,12 @@ function readRowsFromMigration(prefix: string): SeedPolicyRow[] {
     const match = pattern.exec(line)
     if (match === null) continue
     const row = JSON.parse(match[1] ?? '') as SeedPolicyRow
-    // 历史行没有 realm：按迁移 179355 的 legacy 回填映射还原最终库内形态
+    // 历史行没有 realm / 新列：按迁移 179355 回填映射与 NULL 缺省归一最终库内形态
     rows.push({
       ...row,
       realm: row.realm ?? getRealmByClientType(row.clientType),
+      allowedLoginChannels: row.allowedLoginChannels ?? null,
+      requireMfaSetup: row.requireMfaSetup ?? null,
     })
   }
 
@@ -72,16 +95,16 @@ function readRowsFromMigration(prefix: string): SeedPolicyRow[] {
  * 179349 用 UPDATE 把当时唯一的 miniapp 行配成 on_new_login='replace'（D-MP-6）。
  * 该迁移在 realm 列出现前执行，179355 的 legacy 回填把它归入 app；179350 又把
  * replace_scope 归一为 NULL，但 'replace' 不是默认值，最终保留 —— 纳入 parity。
+ * 迁移在最终 schema 重放时必须只作用于 `realm='app'`（不能改 admin:miniapp）。
  */
 function applyWechatMiniappEffect(byKey: Map<string, SeedPolicyRow>): void {
   const sql = readMigrationText(WECHAT_MINIAPP_PREFIX)
   const targetsMiniapp =
-    /UPDATE auth_client_policy[\s\S]*?SET on_new_login = 'replace'[\s\S]*?WHERE client_type = 'miniapp'/.test(
-      sql,
-    )
+    /miniappPolicyUpdateSql\('replace'\)/.test(sql) &&
+    /realm = 'app' AND client_type = 'miniapp'/.test(sql)
   if (!targetsMiniapp) {
     throw new Error(
-      "179349 的 miniapp 策略 UPDATE（on_new_login='replace'）不存在：parity 无法还原最终形态",
+      "179349 的 app×miniapp 策略 UPDATE（on_new_login='replace'）不存在：parity 无法还原最终形态",
     )
   }
 
@@ -109,6 +132,26 @@ function readSeedRows(): SeedPolicyRow[] {
     byKey.set(`${row.realm}:${row.clientType}`, row)
   }
 
+  // 追加 (app, admin-web / admin-desktop) 占位行（全 NULL + status=false）
+  for (const row of readRowsFromMigration(CHANNELS_SEED_PREFIX)) {
+    byKey.set(`${row.realm}:${row.clientType}`, row)
+  }
+
+  // 启用 app×Web 两行（status=true，配置列仍 NULL）
+  for (const row of readRowsFromMigration(ENABLE_APP_WEB_PREFIX)) {
+    byKey.set(`${row.realm}:${row.clientType}`, row)
+  }
+
+  // ADR 0044：desktop / mobile-app 四行 require_cap 归一为 NULL（其余配置仍 NULL）
+  for (const row of readRowsFromMigration(STANDARD_CAP_PREFIX)) {
+    byKey.set(`${row.realm}:${row.clientType}`, row)
+  }
+
+  // 179360：miniapp 两行 require_cap 归一为 NULL（cap-wx 默认 true；其余配置仍 NULL）
+  for (const row of readRowsFromMigration(MINIAPP_WASM_CAP_PREFIX)) {
+    byKey.set(`${row.realm}:${row.clientType}`, row)
+  }
+
   // 179349 的生效行在 179350 归一之后仍保留（on_new_login='replace'）；纳入最终矩阵
   applyWechatMiniappEffect(byKey)
 
@@ -119,8 +162,8 @@ function seedKey(row: SeedPolicyRow): string {
   return `${row.realm}:${row.clientType}`
 }
 
-describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356）↔ contract 默认策略', () => {
-  it('六行矩阵：四端 × 允许域；admin-mobile 随 K7c 删除', () => {
+describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356 + 179357 + 179358 + 179359 + 179360）↔ contract 默认策略', () => {
+  it('八行矩阵：四端 × 双域；admin-mobile 随 K7c 删除；app×Web 随 P1 启用', () => {
     const rows = readSeedRows()
 
     expect(rows.map(seedKey).sort()).toEqual(
@@ -129,6 +172,8 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
         'admin:admin-desktop',
         'admin:miniapp',
         'admin:mobile-app',
+        'app:admin-web',
+        'app:admin-desktop',
         'app:miniapp',
         'app:mobile-app',
       ].sort(),
@@ -140,7 +185,7 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
     }
   })
 
-  it('k7c 后 admin native 已启用：除 179349 的 app×miniapp replace 外配置列全 NULL，status=true', () => {
+  it('启用后：除 179349 的 app×miniapp replace 外配置列全 NULL；八行全部 status=true', () => {
     for (const row of readSeedRows()) {
       for (const field of CONFIG_FIELDS) {
         const explicitWechatMiniapp =
@@ -168,52 +213,54 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
     expect(adminMiniapp).toMatchObject({ onNewLogin: null, replaceScope: null })
   })
 
-  it('contract 默认按 realm 区分：admin native 有 MFA floor，app 保持基线', () => {
+  it('contract 默认按 realm 区分：admin native 有 MFA floor，标准 CAP 随 capSolver 能力', () => {
     for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
       const defaults = createDefaultClientPolicy(Realm.ADMIN, clientType)
       expect(defaults.realm).toBe(Realm.ADMIN)
       expect(defaults.clientType).toBe(clientType)
       expect(defaults.requireDevice).toBe(true)
       expect(defaults.requireSign).toBe(true)
+      expect(defaults.requireCap).toBe(true)
       expect(defaults.absoluteTtlSeconds).toBeNull()
       expect(defaults.status).toBe(true)
     }
 
-    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
-      const admin = createDefaultClientPolicy(Realm.ADMIN, clientType)
-      expect(admin).toMatchObject({
-        realm: Realm.ADMIN,
-        requireMfa: true,
+    // miniapp 经 WXWebAssembly 适配 cap.js（cap-wx）：admin / app 默认都要求标准 CAP
+    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
+      const miniapp = createDefaultClientPolicy(realm, ClientType.MINIAPP)
+      expect(miniapp).toMatchObject({
+        realm,
         requireDevice: true,
         requireSign: true,
-        requireCap: false,
+        requireCap: true,
+        requireMfa: realm === Realm.ADMIN,
       })
+    }
 
-      const app = createDefaultClientPolicy(Realm.APP, clientType)
-      expect(app).toMatchObject({
-        realm: Realm.APP,
-        requireMfa: false,
+    // mobile-app 接入标准 cap.js：admin / app 默认都要求 CAP（admin 额外有 MFA floor）
+    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
+      const mobileApp = createDefaultClientPolicy(realm, ClientType.MOBILE_APP)
+      expect(mobileApp).toMatchObject({
+        realm,
         requireDevice: true,
         requireSign: true,
-        requireCap: false,
+        requireCap: true,
+        requireMfa: realm === Realm.ADMIN,
       })
     }
   })
 
-  it('admin-web / admin-desktop 保持既有档位（K7b/K7c 对二者零变化）', () => {
-    expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)).toMatchObject({
-      requireCap: true,
-      requireMfa: false,
-      maxSessions: 5,
-    })
-    expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)).toMatchObject({
-      requireCap: false,
-      requireMfa: false,
-      maxSessions: 5,
-    })
+  it('admin-web / admin-desktop 都走标准 cap.js：requireCap=true', () => {
+    for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
+      expect(createDefaultClientPolicy(Realm.ADMIN, clientType)).toMatchObject({
+        requireCap: true,
+        requireMfa: false,
+        maxSessions: 5,
+      })
+    }
   })
 
-  it('admin native 默认与启用的种子行同源（maxSessions=5 / reject）', () => {
+  it('admin native 默认与启用的种子行同源（maxSessions=5 / replace；miniapp / mobile-app 默认 CAP）', () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       expect(createDefaultClientPolicy(Realm.ADMIN, clientType)).toEqual({
         realm: Realm.ADMIN,
@@ -221,13 +268,16 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
         allowConcurrent: true,
         shareToken: false,
         maxSessions: 5,
-        onNewLogin: 'reject',
+        // 默认同端新设备登录替换旧会话（NULL 行继承该默认；app×miniapp 行显式 replace 同值）
+        onNewLogin: 'replace',
         replaceScope: 'same_client',
         absoluteTtlSeconds: null,
+        allowedLoginChannels: [LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.QR],
         requireDevice: true,
         requireSign: true,
-        requireCap: false,
+        requireCap: true,
         requireMfa: true,
+        requireMfaSetup: true,
         status: true,
       })
     }
@@ -273,5 +323,42 @@ describe('auth_client_policy 迁移 / entity drift（K7b/K7c）', () => {
     }
     // 审计历史不可变：sys_log_auth 的 CHECK 保留 admin-mobile 历史值，代码不再写
     expect(sql).not.toContain('ck_log_auth_client_type')
+  })
+
+  it('179358 迁移：仅翻 app×Web 两行 status=true，DOWN 带显式配置护栏并退回 status=false', () => {
+    const sql = readMigrationText(ENABLE_APP_WEB_PREFIX)
+
+    expect(sql).toMatch(/SET status = true/)
+    expect(sql).toMatch(/realm = 'app'[\s\S]*admin-web[\s\S]*admin-desktop/)
+    expect(sql).toMatch(/STATUS|status = false/)
+    // DOWN 不允许静默丢配置：显式配置列任一非 NULL 即失败
+    expect(sql).toMatch(/RAISE EXCEPTION '179358 down:[\s\S]*显式配置/)
+  })
+
+  it('179359 迁移：desktop / mobile-app 四行 require_cap=NULL（标准 CAP），保留其它配置；DOWN 还原 NULL 并护栏显式配置', () => {
+    const sql = readMigrationText(STANDARD_CAP_PREFIX)
+
+    expect(sql).toMatch(/require_cap = NULL/)
+    expect(sql).toMatch(/\(realm = 'admin' AND client_type = 'admin-desktop'\)/)
+    expect(sql).toMatch(/\(realm = 'app' AND client_type = 'admin-desktop'\)/)
+    expect(sql).toMatch(/\(realm = 'admin' AND client_type = 'mobile-app'\)/)
+    expect(sql).toMatch(/\(realm = 'app' AND client_type = 'mobile-app'\)/)
+    expect(sql).not.toMatch(/require_cap = NULL[\s\S]*admin-web/)
+    expect(sql).not.toMatch(/require_cap = NULL[\s\S]*miniapp/)
+    expect(sql).toMatch(/require_cap IS NOT NULL/)
+    expect(sql).not.toMatch(/SET require_cap = false/)
+    expect(sql).toMatch(/RAISE EXCEPTION '179359 down:[\s\S]*显式/)
+  })
+
+  it('179360 迁移：miniapp 两行 require_cap=NULL（cap-wx 默认）+ status=true，保留其它配置；DOWN 还原 NULL 并护栏显式配置', () => {
+    const sql = readMigrationText(MINIAPP_WASM_CAP_PREFIX)
+
+    expect(sql).toMatch(/require_cap = NULL/)
+    expect(sql).toMatch(/\(realm = 'admin' AND client_type = 'miniapp'\)/)
+    expect(sql).toMatch(/\(realm = 'app' AND client_type = 'miniapp'\)/)
+    expect(sql).toMatch(/status = true/)
+    expect(sql).toMatch(/require_cap IS NOT NULL/)
+    expect(sql).not.toMatch(/SET require_cap = false/)
+    expect(sql).toMatch(/RAISE EXCEPTION '179360 down:[\s\S]*显式/)
   })
 })

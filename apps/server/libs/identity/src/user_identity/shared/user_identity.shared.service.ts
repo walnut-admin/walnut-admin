@@ -1,8 +1,11 @@
 import type { EntityManager } from 'typeorm'
 
 import { Inject, Injectable, Logger } from '@nestjs/common'
+import { InjectDataSource } from '@nestjs/typeorm'
 import { AppTechCryptoService } from '@walnut-server/crypto'
+import { WalnutPGConnectionName, withQueryRunnerTransaction } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
+import { DataSource } from 'typeorm'
 
 import type { IIdentityOtpService } from '../../identity.ports'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
@@ -23,6 +26,7 @@ import {
   loginIdentityAliases,
   normalizeIdentityValue,
 } from '../login-identifier'
+import { resolveOpaquePasswordStatus } from '../opaque-format'
 import { SysUserIdentityRepositoryService } from '../repo/user_identity.repo.service'
 
 /**
@@ -56,7 +60,36 @@ export class SysUserIdentitySharedService {
     private readonly cryptoService: AppTechCryptoService,
     @Inject(WALNUT_ADMIN_IDENTITY_OTP_SERVICE)
     private readonly otpService: IIdentityOtpService,
+    @InjectDataSource(WalnutPGConnectionName)
+    private readonly pgDataSource: DataSource,
   ) {}
+
+  /**
+   * 登录身份变更的统一串行化入口（keep-one）：unbind / unbindOAuth / update / updateStatus
+   * 同一把用户级 advisory xact lock 下重读凭据、判 keep-one 再写，防并发双解绑让账号零可用方式。
+   * 无活跃事务句柄时自开事务；控制器路径复用 @WalnutTx() 的 em。
+   */
+  async withUserIdentityMutationLock<T>(
+    userId: string,
+    em: EntityManager | undefined,
+    fn: (em: EntityManager) => Promise<T>,
+  ): Promise<T> {
+    const run = async (manager: EntityManager): Promise<T> => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `identity.user:${userId}`,
+      ])
+      return fn(manager)
+    }
+
+    if (em?.queryRunner?.isTransactionActive === true) {
+      return run(em)
+    }
+
+    return withQueryRunnerTransaction(this.pgDataSource, run, {
+      logger: { error: (message: unknown) => this.logger.error(message) },
+      afterCommitHooks: true,
+    })
+  }
 
   // Encrypt identity value
   encryptValue(value: string) {
@@ -102,6 +135,25 @@ export class SysUserIdentitySharedService {
       canonicalHash,
       hashes: [canonicalHash, ...hashes.filter((hash) => hash !== canonicalHash)],
     }
+  }
+
+  /**
+   * 同一 canonical 登录标识的事务级串行化（与 OTP / 微信首登同一把 advisory lock）。
+   * 必须在 bind / update 的 `@WalnutTx()` 事务内、唯一性检查之前调用 —— 否则两个并发
+   * 请求可同时通过 check-then-create，最终撞 `uq_identity_login_hash` 23505。
+   * 非事务调用（无 em）no-op：控制器均带 `@WalnutTx()`，直接调用方应由 DB 唯一约束兜底。
+   */
+  async lockLoginIdentityValue(
+    type: IWalnutAdminConstSysUserIdentityType,
+    value: string,
+    em?: EntityManager,
+  ): Promise<void> {
+    if (em === undefined || loginChannelOfIdentityType(type) === null) {
+      return
+    }
+
+    const { canonicalHash } = this.generateLoginValueHashes(type, value)
+    await em.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [canonicalHash])
   }
 
   /**
@@ -219,7 +271,12 @@ export class SysUserIdentitySharedService {
     const identities = await this.userIdentityRepoService.findByUserId(userId, em)
 
     const result: SysUserIdentityStatusResponseDTO = {
-      password: { set: false, lastChanged: new Date(0) },
+      password: {
+        set: false,
+        usable: false,
+        resetRequired: false,
+        lastChanged: new Date(0),
+      },
       phoneNumber: {
         bound: false,
         maskedValue: null,
@@ -237,10 +294,10 @@ export class SysUserIdentitySharedService {
     for (const identity of identities) {
       const { type, purpose: identityPurpose, maskedValue, verified, createdAt, status } = identity
 
-      // Password has no purpose distinction
+      // Password has no purpose distinction；状态由 opaque-v1 格式 + status/verified 决定
       if (type === WalnutAdminConstSysUserIdentityType.PASSWORD) {
         result.password = {
-          set: true,
+          ...resolveOpaquePasswordStatus(identity),
           lastChanged: createdAt,
         }
         continue

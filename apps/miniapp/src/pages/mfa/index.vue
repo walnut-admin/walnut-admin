@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import type { MfaMethod } from './mfa-flow'
+import type { WdInputEvent, WdSwitchEvent } from '@/types/wot-events'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onLoad, onShow, onUnload, ref } from 'wevu'
 import { applyAuthTokenPayload, resolveUserNameFromAccessToken } from '@/api/app-session'
-import { clearAuthSession, getAuthSession } from '@/api/auth-token'
+import { clearAuthSession, clearPersistedAuthCredentials, getAuthSession } from '@/api/auth-token'
 import { mfaApi } from '@/api/mfa'
 import PageShell from '@/components/PageShell/index.vue'
 import { t } from '@/i18n'
 import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
+import { refreshNavigation } from '@/navigation/navigation'
 import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
 import { HOME_ROUTE, resolveMfaRedirect } from '@/pages/login/post-login'
+import { prepareStorageVault } from '@/utils/storage-crypto'
+import { readWotInputValue, readWotSwitchValue } from '@/utils/wot-event'
 import { createMfaController } from './mfa-controller'
 
 /**
@@ -31,10 +35,6 @@ definePageJson({
   },
 })
 
-interface WdInputEvent {
-  detail?: { value?: string }
-}
-
 const { themeClass } = useTheme()
 usePageTitle('miniapp.mfa.title', '二次验证')
 
@@ -44,15 +44,25 @@ const inputValue = ref('')
 const controller = createMfaController({
   getStatus: () => mfaApi.getStatus(),
   verify: (input) => mfaApi.verifyTotp(input.code, input.trusted),
-  applySession: (rotation) => {
+  applySession: async (rotation) => {
     // 注意：新 AT 的 mfaVerified 反映「设备信任」（trusted 勾选），不是本次会话是否
     // 通过校验；服务端成功响应 + 已验证缓存才是权威。这里只校验 payload 可解析。
     const current = getAuthSession()
-    applyAuthTokenPayload(
+    // MFA 轮换会写回 AT/RT（加密存储）：必须 await 并检查 vault 就绪，不能 fire-and-forget。
+    const vaultReady = await prepareStorageVault()
+    if (!vaultReady) {
+      // 无法加密写入旋转后的凭据：清掉旧持久化值，避免重启复活旧会话。
+      clearPersistedAuthCredentials()
+    }
+    await applyAuthTokenPayload(
       rotation,
       resolveUserNameFromAccessToken(rotation.accessToken ?? '') || current?.userName || '',
       current?.sessionKey || '',
+      // MFA 轮换在服务端换锁旧 RT：响应必须回新 RT，缺 RT 时 fail-closed（与 mobile 对齐）。
+      { requireRefreshToken: true },
     )
+    // MFA 通过后授权输入可能变化（管理员 MFA 已验证 / 角色权限），重拉导航投影。
+    void refreshNavigation()
   },
   onVerified: () => {
     setTimeout(goBackAfterVerify, 600)
@@ -64,6 +74,8 @@ const {
   phase,
   available,
   method,
+  trusted,
+  canTrustDevice,
   error,
   errorCode,
   sessionEnded,
@@ -71,17 +83,28 @@ const {
   load,
   setMethod,
   setCode,
+  setTrusted,
   submit,
   dispose,
 } = controller
 
 const pageTitle = computed(() => t('miniapp.mfa.title', '二次验证'))
-const pageSubtitle = computed(() => t('miniapp.mfa.subtitle', '管理员账号需要完成第二因子验证'))
+const pageSubtitle = computed(() => t('miniapp.mfa.subtitle', '当前账号需要完成第二因子验证'))
 const totpLabel = computed(() => t('miniapp.mfa.totp', '动态验证码'))
 const backupLabel = computed(() => t('miniapp.mfa.backup', '备用码'))
 const totpHint = computed(() => t('miniapp.mfa.totpHint', '打开身份验证器，输入当前 6 位动态码。'))
 const backupHint = computed(() =>
   t('miniapp.mfa.backupHint', '输入绑定 MFA 时生成的备用码（12 位，可带分隔符）。'),
+)
+const trustedLabel = computed(() => t('miniapp.mfa.trusted.label', '信任此设备（默认 30 天）'))
+const trustedHint = computed(() =>
+  t(
+    'miniapp.mfa.trusted.hint',
+    '开启后当前设备在信任期内（默认 30 天，以服务端策略为准）无需再次输入动态码；仅动态验证码验证可开启，请勿在公共设备开启。',
+  ),
+)
+const backupTrustedHint = computed(() =>
+  t('miniapp.mfa.trusted.backupUnsupported', '备用码验证不支持信任此设备。'),
 )
 const loadingLabel = computed(() => t('miniapp.mfa.loading', '正在获取 MFA 状态…'))
 const verifyLabel = computed(() =>
@@ -91,7 +114,10 @@ const retryLabel = computed(() => t('miniapp.mfa.retry', '重试'))
 const reloginLabel = computed(() => t('app.user.relogin', '重新登录'))
 const homeLabel = computed(() => t('miniapp.mfa.backHome', '返回首页'))
 const unavailableLabel = computed(() =>
-  t('miniapp.mfa.unavailable', '当前账号未绑定可用的 TOTP，请先在管理端完成 MFA 绑定。'),
+  t(
+    'miniapp.mfa.unavailable',
+    '当前账号未绑定可用的 TOTP，请先在账号中心（Web / App）完成 MFA 绑定。',
+  ),
 )
 const verifiedLabel = computed(() => t('miniapp.mfa.verified', '验证成功，正在返回…'))
 const sessionEndedHint = computed(() =>
@@ -113,7 +139,7 @@ onShow(() => {
 onUnload(dispose)
 
 function handleInput(event: WdInputEvent) {
-  inputValue.value = event?.detail?.value ?? ''
+  inputValue.value = readWotInputValue(event)
   setCode(inputValue.value)
 }
 
@@ -121,6 +147,10 @@ function selectMethod(next: MfaMethod) {
   if (method.value === next) return
   setMethod(next)
   inputValue.value = ''
+}
+
+function handleTrustChange(event: WdSwitchEvent) {
+  setTrusted(readWotSwitchValue(event) === true)
 }
 
 function handleSubmit() {
@@ -207,6 +237,19 @@ const canRetry = computed(() => statusState.value === 'failed' && !sessionEnded.
         />
         <text class="mfa__hint">{{ method === 'totp' ? totpHint : backupHint }}</text>
 
+        <view v-if="canTrustDevice" class="mfa__trust">
+          <view class="mfa__trust-row">
+            <text class="mfa__trust-label">{{ trustedLabel }}</text>
+            <wd-switch
+              :model-value="trusted"
+              :disabled="phase === 'verifying'"
+              @change="handleTrustChange"
+            />
+          </view>
+          <text class="mfa__hint">{{ trustedHint }}</text>
+        </view>
+        <text v-else class="mfa__hint">{{ backupTrustedHint }}</text>
+
         <view class="mfa__actions">
           <wd-button
             type="primary"
@@ -282,6 +325,25 @@ const canRetry = computed(() => statusState.value === 'failed' && !sessionEnded.
   border-color: var(--app-primary, #4f6ef7);
   color: var(--app-primary, #4f6ef7);
   font-weight: 600;
+}
+
+.mfa__trust {
+  margin-top: 24rpx;
+  padding: 20rpx 24rpx;
+  border: 1rpx solid var(--app-border);
+  border-radius: 16rpx;
+}
+
+.mfa__trust-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24rpx;
+}
+
+.mfa__trust-label {
+  color: var(--app-text);
+  font-size: 26rpx;
 }
 
 .mfa__actions {

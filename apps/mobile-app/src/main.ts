@@ -1,4 +1,6 @@
 import { createApp } from 'vue'
+import { appLock } from '@/app-lock'
+import { configureMobileHttpFlows } from '@/http/business/flows'
 import { sessionStorageReady } from '@/http/http'
 import App from './App.vue'
 import { router } from './router'
@@ -16,6 +18,18 @@ async function bootstrap(): Promise<void> {
       setTimeout(resolve, BOOT_READY_TIMEOUT_MS)
     }),
   ])
+
+  // 指纹门禁必须先于 mount 完成 boot：冷启动若已启用指纹锁，App.vue 直接渲染锁屏，
+  // 业务路由（/home）不会 mount，restore() 也不会在解锁前发出。
+  // initialize 内部对 status 探测有 1.5s 超时并永不 reject；失败按 disabled 继续，不阻塞现有登录流程。
+  await appLock.initialize()
+
+  // 40118 / 40119 的端侧落点：http 层不直接 import router（避免 http ↔ router 循环），
+  // 由组合根晚绑定；40118 replace 到锁定页（不能返回），40119 push 到指引页（可返回原页面）。
+  configureMobileHttpFlows({
+    toAccountLocked: () => router.replace({ name: 'account-locked' }),
+    toStepUp: () => router.push({ name: 'step-up' }),
+  })
 
   createApp(App).use(router).mount('#app')
 }

@@ -2,6 +2,7 @@ import type { ConfigService } from '@nestjs/config'
 import type { IWalnutAdminAuthEntryPolicyInput } from '../auth-policy.service'
 import {
   WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionIdentityRealmConflict,
 } from '@walnut-server/exceptions/business/auth'
 import { ClientType, LoginChannel, Realm } from '@walnut/contract'
@@ -16,7 +17,7 @@ import { AuthPolicyService } from '../auth-policy.service'
  * - 声明非法只在**消费声明的入口**（有 clientType 允许集）产生 40099；
  * - 未声明按 admin-web 兼容；
  * - realm 只由服务端签发的 clientType 推导；
- * - 端策略 status=false → 40122（读取失败 / 未装配不据此拒绝）。
+ * - 端策略 status=false → 40122(policy_disabled)；读取失败 / 未装配 → 40122(policy_read_failed) fail-closed。
  * mode 解析默认 observe，禁止从旧开关推导。
  */
 
@@ -26,6 +27,14 @@ interface IPolicyOptions {
   policyStatusThrows?: boolean
   /** 按 `realm:clientType` 覆盖 status（dual-realm 入口用；未命中回落到 policyStatus） */
   policyStatusByKey?: Record<string, boolean | undefined>
+  /** 读表失败（readFailed=true，策略回落默认） */
+  policyReadFailed?: boolean
+  /** 按 `realm:clientType` 覆盖 readFailed（dual-realm 不对称故障） */
+  policyReadFailedByKey?: Record<string, boolean | undefined>
+  /** 不装配策略解析器（入口决策应 fail-closed） */
+  noPolicyService?: boolean
+  /** 按 `realm:clientType` 覆盖策略行其它字段（allowedLoginChannels 等） */
+  policyFieldsByKey?: Record<string, Record<string, unknown>>
 }
 
 function createPolicy(options: IPolicyOptions = {}): AuthPolicyService {
@@ -36,27 +45,38 @@ function createPolicy(options: IPolicyOptions = {}): AuthPolicyService {
     },
   }
 
-  const needsPolicy =
-    options.policyStatus !== undefined ||
-    options.policyStatusThrows === true ||
-    options.policyStatusByKey !== undefined
+  const resolveWithMeta = async (realm: string, clientType: string) => {
+    if (options.policyStatusThrows === true) {
+      throw new Error('policy read failed')
+    }
+    const key = `${realm}:${clientType}`
+    const status =
+      options.policyStatusByKey !== undefined && Object.hasOwn(options.policyStatusByKey, key)
+        ? options.policyStatusByKey[key]
+        : (options.policyStatus ?? true)
+    const readFailed =
+      options.policyReadFailedByKey !== undefined &&
+      Object.hasOwn(options.policyReadFailedByKey, key)
+        ? options.policyReadFailedByKey[key] === true
+        : options.policyReadFailed === true
+    const overrides =
+      options.policyFieldsByKey !== undefined && Object.hasOwn(options.policyFieldsByKey, key)
+        ? options.policyFieldsByKey[key]
+        : {}
+    return {
+      policy: { status: status ?? false, ...overrides },
+      readFailed,
+      source: 'default' as const,
+      version: 0,
+    }
+  }
 
-  const clientPolicyService = !needsPolicy
+  const clientPolicyService = options.noPolicyService
     ? undefined
     : {
-        resolve: async (realm: string, clientType: string) => {
-          if (options.policyStatusThrows === true) {
-            throw new Error('policy read failed')
-          }
-          const key = `${realm}:${clientType}`
-          if (
-            options.policyStatusByKey !== undefined &&
-            Object.hasOwn(options.policyStatusByKey, key)
-          ) {
-            return { status: options.policyStatusByKey[key] }
-          }
-          return { status: options.policyStatus ?? true }
-        },
+        resolveWithMeta,
+        resolve: async (realm: string, clientType: string) =>
+          (await resolveWithMeta(realm, clientType)).policy,
       }
 
   return new AuthPolicyService(
@@ -113,12 +133,12 @@ const ADMIN_ONLY_NATIVE_METADATA = {
 } as const
 
 describe('auth policy · AUTH_ADMISSION_MODE 解析', () => {
-  it('未装配 / 未配置 → observe（K2 硬默认）', () => {
+  it('未装配 / 未配置 → observe（硬默认）', () => {
     expect(new AuthPolicyService().getAdmissionMode()).toBe('observe')
     expect(createPolicy().getAdmissionMode()).toBe('observe')
   })
 
-  it('显式 entry / all / default-deny 原样返回（all/default-deny 由 K4/K5 消费）', () => {
+  it('显式 entry / all / default-deny 原样返回（由准入策略消费）', () => {
     expect(createPolicy({ mode: 'entry' }).getAdmissionMode()).toBe('entry')
     expect(createPolicy({ mode: 'all' }).getAdmissionMode()).toBe('all')
     expect(createPolicy({ mode: 'default-deny' }).getAdmissionMode()).toBe('default-deny')
@@ -145,6 +165,29 @@ describe('auth policy · evaluateEntry 矩阵', () => {
     await expect(
       policy.evaluateEntry({
         declaration: INVALID,
+        metadata: { ...ADMIN_LOGIN_METADATA, authFlow: null },
+      }),
+    ).resolves.toEqual({ allow: true, reason: 'not_auth_flow' })
+  })
+
+  it('非 @AuthFlow 端点但声明了 @RequireClientType：声明端不在允许集 → 40122(client_not_allowed)', async () => {
+    const policy = createPolicy()
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: MINIAPP_DECLARATION,
+        // R1：RSA 握手端点是 Public + 非 AuthFlow，但只允许 Web / Desktop。
+        metadata: { ...ADMIN_LOGIN_METADATA, authFlow: null },
+      }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'client_not_allowed' })
+  })
+
+  it('非 @AuthFlow 端点 + 声明端在允许集 → allow(not_auth_flow)，不读端策略', async () => {
+    const policy = createPolicy({ policyStatus: false })
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: ADMIN_DECLARATION,
         metadata: { ...ADMIN_LOGIN_METADATA, authFlow: null },
       }),
     ).resolves.toEqual({ allow: true, reason: 'not_auth_flow' })
@@ -182,14 +225,14 @@ describe('auth policy · evaluateEntry 矩阵', () => {
     ).resolves.toEqual({ allow: false, code: 40122, reason: 'client_not_allowed' })
   })
 
-  it('载体允许域与端点 realms 无交集 → 40122(realm_not_allowed)', async () => {
+  it('端点 realms 含未知域 → 40122(realm_not_allowed)（默认拒绝）', async () => {
     const policy = createPolicy()
 
     await expect(
       policy.evaluateEntry({
         declaration: ADMIN_DECLARATION,
         metadata: {
-          realms: [Realm.APP],
+          realms: ['bogus' as never],
           clientTypes: [ClientType.ADMIN_WEB],
           authenticatedOnly: false,
           authFlow: 'login',
@@ -250,12 +293,28 @@ describe('auth policy · evaluateEntry 矩阵', () => {
     ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_disabled' })
   })
 
-  it('策略读取失败 → 不据此拒绝（既有登录链可用性语义）', async () => {
+  it('策略读取抛错 → fail-closed 40122(policy_read_failed)', async () => {
     const policy = createPolicy({ policyStatusThrows: true })
 
     await expect(
       policy.evaluateEntry({ declaration: ADMIN_DECLARATION, metadata: ADMIN_LOGIN_METADATA }),
-    ).resolves.toEqual({ allow: true, reason: 'allowed' })
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_read_failed' })
+  })
+
+  it('策略 readFailed=true（表读取失败回落默认）→ fail-closed 40122(policy_read_failed)', async () => {
+    const policy = createPolicy({ policyReadFailed: true })
+
+    await expect(
+      policy.evaluateEntry({ declaration: ADMIN_DECLARATION, metadata: ADMIN_LOGIN_METADATA }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_read_failed' })
+  })
+
+  it('未装配策略解析器 → 入口策略无法确认，fail-closed 40122(policy_read_failed)', async () => {
+    const policy = createPolicy({ noPolicyService: true })
+
+    await expect(
+      policy.evaluateEntry({ declaration: ADMIN_DECLARATION, metadata: ADMIN_LOGIN_METADATA }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_read_failed' })
   })
 
   it('k7c dual realm：任一 eligible realm 启用即放行入口（app 停用不误杀 admin）', async () => {
@@ -284,9 +343,24 @@ describe('auth policy · evaluateEntry 矩阵', () => {
     ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_disabled' })
   })
 
-  it('k7c dual realm：eligible status undefined 视为放行（读失败不误杀）', async () => {
+  it('k7c dual realm：一个停用、一个读取失败且无启用行 → fail-closed policy_read_failed', async () => {
     const policy = createPolicy({
-      policyStatusByKey: { 'app:miniapp': false, 'admin:miniapp': undefined },
+      policyStatusByKey: { 'app:miniapp': false, 'admin:miniapp': true },
+      policyReadFailedByKey: { 'admin:miniapp': true },
+    })
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: MINIAPP_DECLARATION,
+        metadata: DUAL_REALM_LOGIN_METADATA,
+      }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_read_failed' })
+  })
+
+  it('k7c dual realm：一个实际启用、另一个读取失败 → 仍可进入登录链（具体账号由 access policy 判定）', async () => {
+    const policy = createPolicy({
+      policyStatusByKey: { 'app:miniapp': true, 'admin:miniapp': true },
+      policyReadFailedByKey: { 'admin:miniapp': true },
     })
 
     await expect(
@@ -381,7 +455,7 @@ describe('auth policy · evaluateEntry 矩阵', () => {
   })
 })
 
-describe('auth policy · K4 access / identity / refresh 决策', () => {
+describe('auth policy · access / identity / refresh 决策', () => {
   const ACCESS_ADMIN = {
     realms: [Realm.ADMIN],
     clientTypes: [],
@@ -467,7 +541,7 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     }
   })
 
-  it('assertLoginEntryRealm：K7c admin 账号走 miniapp 放行 / app 账号走 admin-web → 40137', () => {
+  it('assertLoginEntryRealm：上限放开后 app 账号走 admin-web / admin-desktop OTP 静态放行（由策略行收窄）', () => {
     expect(() =>
       createPolicy().assertLoginEntryRealm({
         userRealm: Realm.ADMIN,
@@ -477,22 +551,24 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       }),
     ).not.toThrow()
 
-    expect(() =>
-      createPolicy().assertLoginEntryRealm({
-        userRealm: Realm.APP,
-        clientType: ClientType.ADMIN_WEB,
-        channel: LoginChannel.OTP,
-        userId: 'u1',
-      }),
-    ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+    for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
+      expect(() =>
+        createPolicy().assertLoginEntryRealm({
+          userRealm: Realm.APP,
+          clientType,
+          channel: LoginChannel.OTP,
+          userId: 'u1',
+        }),
+      ).not.toThrow()
+    }
   })
 
-  it('assertLoginEntryRealm：通道矩阵 —— APP_PASSWORD / WECHAT 只服务 app，OPAQUE / OAUTH / QR 只服务 admin', () => {
+  it('assertLoginEntryRealm：最终通道矩阵（OPAQUE/QR 双域 + 载体能力；OAuth admin；WeChat app）', () => {
     expect(() =>
       createPolicy().assertLoginEntryRealm({
         userRealm: Realm.APP,
         clientType: ClientType.MINIAPP,
-        channel: LoginChannel.APP_PASSWORD,
+        channel: LoginChannel.WECHAT,
       }),
     ).not.toThrow()
 
@@ -500,7 +576,7 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       createPolicy().assertLoginEntryRealm({
         userRealm: Realm.ADMIN,
         clientType: ClientType.ADMIN_WEB,
-        channel: LoginChannel.APP_PASSWORD,
+        channel: LoginChannel.WECHAT,
       }),
     ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
 
@@ -512,21 +588,52 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       }),
     ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
 
-    for (const channel of [LoginChannel.OPAQUE, LoginChannel.OAUTH, LoginChannel.QR] as const) {
+    expect(() =>
+      createPolicy().assertLoginEntryRealm({
+        userRealm: Realm.APP,
+        clientType: ClientType.MINIAPP,
+        channel: 'bogus' as never,
+      }),
+    ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+
+    // OPAQUE 双域且四端均具备 opaqueClient 能力（miniapp 经 WXWebAssembly 适配）→ 全部放行
+    for (const userRealm of [Realm.ADMIN, Realm.APP] as const) {
+      for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
+        expect(() =>
+          createPolicy().assertLoginEntryRealm({
+            userRealm,
+            clientType,
+            channel: LoginChannel.OPAQUE,
+          }),
+        ).not.toThrow()
+      }
+    }
+
+    // OAuth admin only
+    expect(() =>
+      createPolicy().assertLoginEntryRealm({
+        userRealm: Realm.APP,
+        clientType: ClientType.ADMIN_WEB,
+        channel: LoginChannel.OAUTH,
+      }),
+    ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+
+    // QR 双域
+    for (const userRealm of [Realm.ADMIN, Realm.APP] as const) {
       expect(() =>
         createPolicy().assertLoginEntryRealm({
-          userRealm: Realm.APP,
+          userRealm,
           clientType: ClientType.MINIAPP,
-          channel,
+          channel: LoginChannel.QR,
         }),
-      ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+      ).not.toThrow()
     }
   })
 
-  it('assertCarrierRealm：纵深断言仍是 40121（登录入口主判定是 40137）', () => {
+  it('assertCarrierRealm：纵深断言仍是 40121（未知载体 / realm 默认拒绝）', () => {
     expect(() =>
       createPolicy().assertCarrierRealm({
-        userRealm: Realm.APP,
+        userRealm: 'bogus' as never,
         clientType: ClientType.ADMIN_WEB,
         userId: 'u1',
       }),
@@ -579,7 +686,7 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     })
     expect(adminMini).toEqual({ consistent: true, clientMismatch: false })
 
-    // 载体不允许该域同样算不一致（app 账号不能出现在 admin-web 载体）
+    // 上限放开：app 账号可出现在 admin-web 载体（策略行负责收窄），静态一致
     const appAdminWeb = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.APP,
       tokenClientType: ClientType.ADMIN_WEB,
@@ -587,7 +694,17 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       sessionClientType: ClientType.ADMIN_WEB,
       shareAllowed: false,
     })
-    expect(appAdminWeb).toEqual({ consistent: false, clientMismatch: true })
+    expect(appAdminWeb).toEqual({ consistent: true, clientMismatch: false })
+
+    // 未知载体仍算不一致（默认拒绝）
+    const unknownCarrier = createPolicy().evaluateIdentityConsistency({
+      tokenRealm: Realm.APP,
+      tokenClientType: 'bogus' as never,
+      sessionRealm: Realm.APP,
+      sessionClientType: ClientType.MINIAPP,
+      shareAllowed: true,
+    })
+    expect(unknownCarrier).toEqual({ consistent: false, clientMismatch: true })
 
     const appMini = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.APP,
@@ -598,10 +715,10 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     })
     expect(appMini).toEqual({ consistent: true, clientMismatch: false })
 
-    // shareToken 只放宽 ct 不一致，不放宽「载体不能承载该域」
+    // shareToken 只放宽 ct 不一致，不放宽未知载体 / 非法 realm
     const sharedButInvalidCarrier = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.APP,
-      tokenClientType: ClientType.ADMIN_WEB,
+      tokenClientType: 'bogus' as never,
       sessionRealm: Realm.APP,
       sessionClientType: ClientType.MINIAPP,
       shareAllowed: true,
@@ -619,11 +736,19 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       }),
     ).toEqual({ allow: false, code: 40121, clientMismatch: true })
 
-    // admin-web 只承载 admin；app 行必须 40121
+    // 上限放开：app 行在 admin-web 静态允许；未知载体仍 40121
     expect(
       createPolicy().evaluateRefresh({
         rowRealm: Realm.APP,
         rowClientType: ClientType.ADMIN_WEB,
+        shareAllowed: false,
+      }),
+    ).toEqual({ allow: true, clientMismatch: false })
+
+    expect(
+      createPolicy().evaluateRefresh({
+        rowRealm: Realm.APP,
+        rowClientType: 'bogus' as never,
         shareAllowed: false,
       }),
     ).toEqual({ allow: false, code: 40121, clientMismatch: true })
@@ -662,5 +787,163 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
         shareAllowed: true,
       }),
     ).toEqual({ allow: true, clientMismatch: false })
+  })
+})
+
+describe('auth policy · assertLoginEntryAllowed（静态 + 策略行收窄，fail-closed）', () => {
+  it('静态矩阵放行且策略行启用 / 白名单包含通道 → 放行（app × admin-web OTP）', async () => {
+    await expect(
+      createPolicy({
+        policyFieldsByKey: {
+          'app:admin-web': { allowedLoginChannels: ['otp', 'opaque', 'qr'] },
+        },
+      }).assertLoginEntryAllowed({
+        userRealm: Realm.APP,
+        clientType: ClientType.ADMIN_WEB,
+        channel: LoginChannel.OTP,
+        userId: 'u1',
+      }),
+    ).resolves.toBeUndefined()
+  })
+
+  it('allowed_login_channels 排除 otp → 40122（ClientNotAllowed），如 app/admin-web 关闭 OTP', async () => {
+    await expect(
+      createPolicy({
+        policyFieldsByKey: {
+          'app:admin-web': { allowedLoginChannels: ['qr'] },
+        },
+      }).assertLoginEntryAllowed({
+        userRealm: Realm.APP,
+        clientType: ClientType.ADMIN_WEB,
+        channel: LoginChannel.OTP,
+        userId: 'u1',
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+  })
+
+  it('策略行 status=false → 40122', async () => {
+    await expect(
+      createPolicy({ policyStatus: false }).assertLoginEntryAllowed({
+        userRealm: Realm.ADMIN,
+        clientType: ClientType.ADMIN_WEB,
+        channel: LoginChannel.OTP,
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+  })
+
+  it('读取失败 / 抛错 / 未装配策略服务 → 40122 fail-closed', async () => {
+    for (const policy of [
+      createPolicy({ policyReadFailed: true }),
+      createPolicy({ policyStatusThrows: true }),
+      createPolicy({ noPolicyService: true }),
+    ]) {
+      await expect(
+        policy.assertLoginEntryAllowed({
+          userRealm: Realm.APP,
+          clientType: ClientType.ADMIN_WEB,
+          channel: LoginChannel.OTP,
+        }),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+    }
+  })
+
+  it('静态矩阵不允许仍优先 40137（即使策略行启用且白名单放行）', async () => {
+    await expect(
+      createPolicy({
+        policyFieldsByKey: {
+          'app:admin-web': { allowedLoginChannels: ['otp', 'oauth'] },
+        },
+      }).assertLoginEntryAllowed({
+        userRealm: Realm.APP,
+        clientType: ClientType.ADMIN_WEB,
+        channel: LoginChannel.OAUTH,
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionIdentityRealmConflict)
+  })
+})
+
+describe('auth policy · shared 端点跨 realm 准入（realm 是账号域，clientType 是载体）', () => {
+  const ALL_CLIENT_TYPES = [
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  ] as const
+
+  it('shared 端点声明 [admin, app] 且不限端：两个账号域 × 四端全部放行', () => {
+    const metadata = {
+      realms: [Realm.ADMIN, Realm.APP],
+      clientTypes: [],
+      authenticatedOnly: false,
+      authFlow: null,
+    } as const
+
+    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
+      for (const clientType of ALL_CLIENT_TYPES) {
+        expect(
+          createPolicy({ mode: 'all' }).evaluateAccess({
+            subject: { realm, clientType },
+            realmFacts: { consistent: true },
+            metadata,
+          }),
+          `${realm} × ${clientType} 应放行（权限 / 角色由 AuthorizationGuard 另行判定）`,
+        ).toEqual({ allow: true, reason: 'allowed' })
+      }
+    }
+  })
+
+  it('历史 @RequireRealm(ADMIN) 的 shared 端点：app realm 在准入层 40122(realm_not_allowed)，先于权限判定', () => {
+    // 对照：这不是 40109（同设备重复认证）也不是 40121（身份不一致），而是端点 realm 白名单拒绝。
+    const metadata = {
+      realms: [Realm.ADMIN],
+      clientTypes: [],
+      authenticatedOnly: false,
+      authFlow: null,
+    } as const
+
+    for (const clientType of ALL_CLIENT_TYPES) {
+      expect(
+        createPolicy({ mode: 'all' }).evaluateAccess({
+          subject: { realm: Realm.APP, clientType },
+          realmFacts: { consistent: true },
+          metadata,
+        }),
+        `app × ${clientType}`,
+      ).toEqual({ allow: false, code: 40122, reason: 'realm_not_allowed' })
+    }
+  })
+
+  it('若仅在「加密响应能力」上收窄 clientType：app realm 的 Web/Desktop 仍放行，native 被 40122(client_not_allowed)', () => {
+    // 证明 clientType 收窄与 realm 正交：app realm 不因账号域被拒；native 的拒绝理由是能力而非 realm。
+    const metadata = {
+      realms: [Realm.ADMIN, Realm.APP],
+      clientTypes: [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP],
+      authenticatedOnly: false,
+      authFlow: null,
+    } as const
+
+    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
+      for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
+        expect(
+          createPolicy({ mode: 'all' }).evaluateAccess({
+            subject: { realm, clientType },
+            realmFacts: { consistent: true },
+            metadata,
+          }),
+          `${realm} × ${clientType}`,
+        ).toEqual({ allow: true, reason: 'allowed' })
+      }
+
+      for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
+        expect(
+          createPolicy({ mode: 'all' }).evaluateAccess({
+            subject: { realm, clientType },
+            realmFacts: { consistent: true },
+            metadata,
+          }),
+          `${realm} × ${clientType}`,
+        ).toEqual({ allow: false, code: 40122, reason: 'client_not_allowed' })
+      }
+    }
   })
 })

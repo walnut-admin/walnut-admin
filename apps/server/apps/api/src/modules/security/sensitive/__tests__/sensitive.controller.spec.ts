@@ -3,14 +3,16 @@ import type { OpenAPIObject, ParameterObject, ResponseObject, SchemaObject } fro
 import { DiscoveryModule } from '@nestjs/core'
 import { Test } from '@nestjs/testing'
 import { getDataSourceToken } from '@nestjs/typeorm'
+import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutPGConnectionName } from '@walnut-server/db'
 import {
   SecuritySensitiveCheckResponseDTO,
   SecuritySensitiveService,
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
+  WalnutAdminConstVerifyMethod,
 } from '@walnut-server/security'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createSwaggerDocument } from '@/common/swagger/swagger.document'
 import { SecuritySensitiveController } from '../sensitive.controller'
 
@@ -23,7 +25,7 @@ import { SecuritySensitiveController } from '../sensitive.controller'
  * String / Number / Boolean 的 `@Query` 参数。所以断言必须落在文档产物上：
  * 单看装饰器源码看不出「最终 parameters 里到底有没有它」。
  */
-describe('security/sensitive swagger 声明（F-07）', () => {
+describe('security/sensitive swagger 声明', () => {
   let app: INestApplication | undefined
   let document: OpenAPIObject
   let parameters: ParameterObject[]
@@ -100,8 +102,117 @@ describe('security/sensitive swagger 声明（F-07）', () => {
     expect(document.components?.schemas?.[SecuritySensitiveCheckResponseDTO.name]).toBeDefined()
   })
 
-  it('该端点仍是登录态（F-08 的 bearer 声明同时生效）', () => {
+  it('该端点仍是登录态（bearer 声明同时生效）', () => {
     const operation = document.paths['/security/sensitive/check']?.get
     expect(operation?.security).toEqual([{ bearer: [] }])
+  })
+})
+
+describe('security/sensitive verify：MFA verify 指标（仅 method=mfa）', () => {
+  const USER = {
+    userId: 'user-1',
+    userName: 'spec-user',
+    realm: 'admin',
+    ct: 'admin-web',
+  } as IWalnutAdminAccessTokenPayload
+
+  const DTO = {
+    level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
+    operationType: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
+    method: WalnutAdminConstVerifyMethod.MFA,
+    credential: '123456',
+  } as never
+
+  function makeController(metrics?: { recordMfaVerify: ReturnType<typeof vi.fn> }) {
+    const verifyAndIssueTicket = vi.fn(async () => ({
+      ticket: 'st_test-ticket',
+      expiresAt: Date.now() + 45_000,
+    }))
+    const controller = new SecuritySensitiveController(
+      { verifyAndIssueTicket } as never,
+      metrics as never,
+    )
+    return { controller, verifyAndIssueTicket, metrics }
+  }
+
+  function request(): IWalnutAdminExpressRequest {
+    return {
+      signedCookies: { [WalnutAdminConstCookieKeys.DEVICE_ID]: 'dev-1' },
+    } as unknown as IWalnutAdminExpressRequest
+  }
+
+  it('mfa 校验成功 → factor=totp / success', async () => {
+    const metrics = { recordMfaVerify: vi.fn() }
+    const { controller, verifyAndIssueTicket } = makeController(metrics)
+
+    await expect(
+      controller.verify(USER, { em: {} } as never, request(), DTO),
+    ).resolves.toMatchObject({ ticket: 'st_test-ticket' })
+
+    expect(verifyAndIssueTicket).toHaveBeenCalledOnce()
+    expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
+      realm: 'admin',
+      clientType: 'admin-web',
+      factor: 'totp',
+      success: true,
+    })
+  })
+
+  it('备用码成功 → factor=backup_code / success', async () => {
+    const metrics = { recordMfaVerify: vi.fn() }
+    const { controller } = makeController(metrics)
+
+    await controller.verify(USER, { em: {} } as never, request(), {
+      ...(DTO as Record<string, unknown>),
+      credential: 'ABCD-EFGH-IJKL',
+    } as never)
+
+    expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
+      realm: 'admin',
+      clientType: 'admin-web',
+      factor: 'backup_code',
+      success: true,
+    })
+  })
+
+  it('mfa 失败 → 记 failure 并原样抛回异常；缺 realm/ct 时回落请求 AuthContext', async () => {
+    const metrics = { recordMfaVerify: vi.fn() }
+    const { controller, verifyAndIssueTicket } = makeController(metrics)
+    const boom = new Error('sensitive mfa rejected')
+    verifyAndIssueTicket.mockRejectedValueOnce(boom)
+    const req = {
+      ...request(),
+      auth: { subject: { realm: 'admin', clientType: 'miniapp' } },
+    } as unknown as IWalnutAdminExpressRequest
+
+    await expect(
+      controller.verify(
+        { userId: 'user-1', userName: 'spec-user' } as IWalnutAdminAccessTokenPayload,
+        { em: {} } as never,
+        req,
+        DTO,
+      ),
+    ).rejects.toBe(boom)
+
+    expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
+      realm: 'admin',
+      clientType: 'miniapp',
+      factor: 'totp',
+      success: false,
+    })
+  })
+
+  it('非 mfa 方式不记 MFA verify 指标', async () => {
+    const metrics = { recordMfaVerify: vi.fn() }
+    const { controller, verifyAndIssueTicket } = makeController(metrics)
+
+    await controller.verify(USER, { em: {} } as never, request(), {
+      ...(DTO as Record<string, unknown>),
+      method: WalnutAdminConstVerifyMethod.EMAIL,
+      credential: '123456',
+    } as never)
+
+    expect(verifyAndIssueTicket).toHaveBeenCalledOnce()
+    expect(metrics.recordMfaVerify).not.toHaveBeenCalled()
   })
 })

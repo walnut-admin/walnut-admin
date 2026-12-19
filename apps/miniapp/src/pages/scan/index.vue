@@ -13,9 +13,9 @@ import { createQrScanController } from './scan-controller'
 import { createWxQrScanner } from './scanner'
 
 /**
- * 扫码确认页（管理员在 miniapp 确认 admin-web 登录）。
+ * 扫码确认页（miniapp 确认网页端登录；admin / app 会话均可，服务端按票同域校验）。
  *
- * - 入口：登录后 PageShell 右上角扫码图标（仅 admin realm / 能力允许时显示）；
+ * - 入口：登录后 PageShell 右上角扫码图标（统一能力 `channels.qr.enabled` 开启时显示）；
  * - 取图：`wx.scanCode({ onlyFromCamera: false })`，相机优先、相册由微信原生 UI 兜底；
  * - 确认页只展示服务端 `QrScanResponse` 白名单字段；确认端**不持有** Web AT / RT；
  * - 默认动作是「拒绝」；40054 / 40122 明确提示暂不能确认，绝不显示成功。
@@ -57,7 +57,7 @@ const {
 
 const pageTitle = computed(() => t('miniapp.scan.title', '扫码确认'))
 const pageSubtitle = computed(() =>
-  t('miniapp.scan.subtitle', '扫描网页登录页上的二维码，确认后网页即可进入管理后台'),
+  t('miniapp.scan.subtitle', '扫描网页登录页上的二维码，确认后网页即可登录'),
 )
 const intro = computed(() =>
   t(
@@ -78,7 +78,7 @@ const reloginLabel = computed(() => t('app.user.relogin', '重新登录'))
 const mfaLabel = computed(() => t('miniapp.scan.mfa', '先完成二次验证'))
 const approvedLabel = computed(() => t('miniapp.scan.approved', '已确认，请回到网页'))
 const deniedLabel = computed(() => t('miniapp.scan.denied', '已拒绝本次登录'))
-const confirmTitle = computed(() => t('miniapp.scan.confirmTitle', '授权这台浏览器登录管理后台'))
+const confirmTitle = computed(() => t('miniapp.scan.confirmTitle', '授权这台浏览器登录'))
 const matchHint = computed(() =>
   t('miniapp.scan.matchHint', '请与网页上的 6 位短码逐位核对；不一致时不要确认。'),
 )

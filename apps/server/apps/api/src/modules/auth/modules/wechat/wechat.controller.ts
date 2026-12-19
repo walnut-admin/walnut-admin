@@ -59,7 +59,7 @@ export class WechatController {
   @WalnutTx()
   @ApiWalnutOkResponse({
     description:
-      'WeChat miniapp login: bound openid gets AT/RT/signKey; unbound gets phone_required + bindTicket (40131/40132/40133/40136/40104/42901/50302)',
+      'WeChat miniapp login: bound openid gets AT/RT/sessionKey; unbound gets phone_required + bindTicket (40131/40132/40133/40136/40104/42901/50302)',
     DTO: AuthWechatLoginResponseDTO,
   })
   @WalnutAdminDecoratorAuthLog(WalnutAdminConstDecoratorLogAuthType.WECHAT)
@@ -90,7 +90,7 @@ export class WechatController {
   @WalnutTx()
   @ApiWalnutOkResponse({
     description:
-      'WeChat miniapp phone login/bind: phone quick-verify code + bindTicket/loginCode -> AT/RT/signKey (40131/40133/40134/40135/40136/40108/40104/42901/50302)',
+      'WeChat miniapp phone login/bind: phone quick-verify code + bindTicket/loginCode -> AT/RT/sessionKey (40131/40133/40134/40135/40136/40108/40104/42901/50302)',
     DTO: AuthWechatLoginResponseDTO,
   })
   @WalnutAdminDecoratorAuthLog(WalnutAdminConstDecoratorLogAuthType.WECHAT)
@@ -177,7 +177,7 @@ export class WechatController {
   @WalnutTx()
   @ApiWalnutOkResponse({
     description:
-      'Change the app user phone (new phone quick-verify + bound loginCode/old phone code); revokes all sessions and issues new AT/RT/signKey; 40131/40133/40134/40108/40104',
+      'Change the app user phone (new phone quick-verify + bound loginCode/old phone code); revokes all sessions and issues new AT/RT/sessionKey; 40131/40133/40134/40108/40104',
     DTO: AuthWechatLoginResponseDTO,
   })
   @WalnutAdminDecoratorAuthLog(WalnutAdminConstDecoratorLogAuthType.WECHAT)

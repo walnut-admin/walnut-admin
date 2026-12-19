@@ -14,6 +14,16 @@ import {
   WalnutAdminConstRiskType,
 } from '../risk.config.service'
 
+/**
+ * 设备风险评估锁的兜底 TTL（毫秒）。
+ *
+ * 旧值 200ms 比冷设备首次评估（DB 读设备 + 逐 IP 黑名单查询 + 策略读取 + 写缓存）还短，
+ * 锁在临界区结束前就自然过期，unlock.lua 返回 0 → `MurLockException` → RiskGuard fail-closed
+ * 40667（F2）。现由 `autoExtend` 在持有期间续期，5s 只是「持有者崩溃 / 事件循环卡死」时的兜底；
+ * 同步加长也让 watchdog 间隔（releaseTime / 3）落在 ~1.67s，而不是 200ms 时代的 66ms。
+ */
+export const DEVICE_RISK_LOCK_RELEASE_MS = 5_000
+
 @Injectable()
 export class SecurityRiskDeviceService {
   private readonly logger = new Logger(SecurityRiskDeviceService.name)
@@ -80,7 +90,7 @@ export class SecurityRiskDeviceService {
 
     return this.lockService.runWithLock<IWalnutAdminDeviceRiskInfo | null>(
       lockKey,
-      200,
+      DEVICE_RISK_LOCK_RELEASE_MS,
       async () => {
         const infoKey = this.getInfoKey(deviceId)
         const doubleCheck = (await this.redis.get(infoKey)) as string
@@ -97,6 +107,7 @@ export class SecurityRiskDeviceService {
   }
 
   private async performDeviceEvaluation(deviceId: string) {
+    const { thresholds, riskLevel } = await this.configService.resolveThresholds()
     let score = 0
     const factors: string[] = []
 
@@ -107,10 +118,10 @@ export class SecurityRiskDeviceService {
 
     const daysSinceCreated = this.deviceRepoService.getDeviceCreatedDays(device.createdAt)
 
-    if (daysSinceCreated < this.configService.thresholds.device.newDeviceDays) {
+    if (daysSinceCreated < thresholds.device.newDeviceDays) {
       score += this.configService.getWeight(WalnutAdminConstRiskFactor.DEVICE_NEW)
       factors.push(WalnutAdminConstRiskFactor.DEVICE_NEW)
-    } else if (daysSinceCreated < this.configService.thresholds.device.recentDeviceDays) {
+    } else if (daysSinceCreated < thresholds.device.recentDeviceDays) {
       score += this.configService.getWeight(WalnutAdminConstRiskFactor.DEVICE_RECENT)
       factors.push(WalnutAdminConstRiskFactor.DEVICE_RECENT)
     }
@@ -151,7 +162,7 @@ export class SecurityRiskDeviceService {
       factors.push(WalnutAdminConstRiskFactor.DEVICE_PRIVATE)
     }
 
-    const { score: finalScore, level } = calcScoreAndLevel(score)
+    const { score: finalScore, level } = calcScoreAndLevel(score, riskLevel)
 
     const result: IWalnutAdminDeviceRiskInfo = {
       deviceId,
@@ -159,7 +170,7 @@ export class SecurityRiskDeviceService {
       factors,
       level,
       evaluatedAt: AppDayjs().valueOf(),
-      isNewDevice: daysSinceCreated < this.configService.thresholds.device.newDeviceDays,
+      isNewDevice: daysSinceCreated < thresholds.device.newDeviceDays,
       isBanned: device.banned,
       isLocked: device.locked,
       daysSinceCreated,

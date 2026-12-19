@@ -25,16 +25,24 @@ const AUTH_2X_OWNERS = new Set([
   'libs/app-domain/src/error/error.controller.ts',
   // 准入决策 / 守卫 / JWT 内核 / 刷新 policy / OAuth state / wechat 账号域
   'libs/auth/src/modules/admission/auth-policy.service.ts',
+  // 纯 resolver（决策码由 policy service / registration 映射为受控异常）
+  'libs/auth/src/modules/admission/auth-policy.resolver.ts',
+  // OTP 注册决策：只在策略读取失败时抛 40122（与 admission policy 同一 owner）
+  'libs/auth/src/modules/otp/otp.service.ts',
   'libs/auth/src/modules/jwt/access-payload.validator.ts',
   'libs/auth/src/modules/jwt/jwt-access.guard.ts',
   'libs/auth/src/modules/refresh/shared/refresh.shared.service.ts',
   // 登录签发：端策略不可满足时在会话/RT 创建前拒绝（40122）
   'libs/auth/src/modules/shared/shared.service.ts',
+  // OPAQUE 登录入口：凭据证明后复读登录入口策略（40122/40137 原样透传，不降级成 40103）
+  'libs/auth/src/modules/opaque/user/opaque.user.service.ts',
+  // 统一 OPAQUE 登录（admin + app）：同一入口策略拒绝原样透传（40122/40137）
+  'libs/auth/src/modules/opaque/user/opaque.login.service.ts',
+  // OPAQUE 客户端能力闸：声明不支持 opaqueClient 的载体（如伪造能力）受控拒绝
+  'apps/api/src/modules/auth/modules/opaque/opaque.client-type.guard.ts',
   'libs/auth/src/modules/oauth/shared/oauth-state.service.ts',
   'libs/auth/src/modules/wechat/wechat-auth.service.ts',
   'libs/guards/src/guards/realm.guard.ts',
-  // static 端点：小程序签名材料只允许 miniapp 端读取
-  'apps/api/src/modules/security/sign/miniapp-sign.controller.ts',
   // QR exchange：请求自报 clientType × 票内 web.clientType 的一致性（计划 §3.1 要求 40121）。
   // 输入是已签发票上的服务端绑定值，不是匿名入口白名单；准入仍只由 RealmGuard 执行。
   'libs/auth/src/modules/login-intent/login-intent.qr.service.ts',

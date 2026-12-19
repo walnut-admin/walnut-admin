@@ -1,5 +1,8 @@
 # 测试与夹具（集成库 / Redis / 账号矩阵）
 
+> 三端（Web 外部端 / 桌面端 / 小程序 DevTools）的手工闭环验证、证据三件套模板与隔离后端命令见
+> [三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md)。本页仍是自动测试夹具与隔离机制的真源。
+
 后端测试分三层：单测（`pnpm -C apps/server test`）、集成 + API 级（`pnpm -C apps/server test:integration`）、
 e2e 冒烟（`pnpm -C apps/server test:e2e`）。单测不需要外部服务；集成 / e2e 共用一套**每轮隔离**的
 PG 数据库与 Redis 逻辑库，本文说明这套夹具怎么起、怎么用、失败时怎么排。
@@ -91,14 +94,14 @@ pnpm --filter @walnut/server test:server:e2e:entry
 pnpm --filter @walnut/server test:server:e2e:all
 pnpm --filter @walnut/server test:server:e2e:default-deny
 pnpm --filter @walnut/server test:server:e2e:admin-native   # all + admin native（OTP + MFA）专用 run
-pnpm --filter @walnut/server test:server:e2e:app-password   # all + app realm 密码专用 run
 ```
 
-六种脚本口径：默认 `test:server:e2e` 是 **observe**（通用 spec），`entry` / `all` /
-`default-deny` 是三个准入模式，`admin-native` / `app-password` 是两个**专用 suite**
-（都是 `all` 模式，再按 `SERVER_E2E_EXPECT_SUITE` 收窄到对应 spec）。`admin-native`
-覆盖 miniapp / mobile-app 的管理员 OTP + MFA 登录与 admin 会话；旧的 admin-mobile
-suite 已随 K7c 删除，没有兼容入口。
+五种脚本口径：默认 `test:server:e2e` 是 **observe**（通用 spec），`entry` / `all` /
+`default-deny` 是三个准入模式，`admin-native` 是**专用 suite**（`all` 模式，再按
+`SERVER_E2E_EXPECT_SUITE` 收窄到对应 spec）。`admin-native` 覆盖 miniapp / mobile-app 的管理员
+OTP + MFA 登录与 admin 会话；旧的 admin-mobile suite 已随 K7c 删除；旧的 app-password suite 已随
+P2 统一 OPAQUE / 旧口令硬切删除（legacy app-password 不兼容登录与旧路由移除断言并入统一
+OPAQUE / 全链路 spec），不再有 `/auth/app/password/*` 或 `test:server:e2e:app-password` 命令。
 
 启动前有一道 **dist 新鲜度守卫**：`dist/apps/api/src/main.js` 的 mtime 必须不早于
 `apps/api/src`、`libs`、`apps/api/migrations` 下最新的运行时 `.ts`（`*.spec.ts` /
@@ -152,10 +155,18 @@ teardown 停子进程后按 `*<runId>*` **SCAN + UNLINK** 清理本 run 键、dr
 （租到的逻辑库），并在 `afterAll` 关闭连接。**不要**把 AppModule 或 supertest 引进来：
 那会让这一层退化成第二个 `test:integration`。
 
+> **2026-12-16 运行期 / 配置波次扩面**：`server-e2e/policy-runtime-e2e.server-e2e.spec.ts`（catalog
+> `observeStrategy` / 安全族拒绝 observe、风险 observe `would_deny` 与 enforce `applied` 指标、值更新后缓存
+> 立即生效、`/internal/metrics` 读回清理记录）与 `server-e2e/miniapp-policy-center.server-e2e.spec.ts`
+> （Policy Center Admin API 权限边界 / catalog / effective / modes / rollback / CAS、迁移后 miniapp 准入档位、
+> cap-wx + 统一 OPAQUE + refresh 轮换 + Origin/Referer 守卫）均走**真实子进程 + 真实 HTTP**，不 import
+> AppModule；它们与新增的 API / 集成 / 架构规格共同构成真实后端测试扩面（完整清单见
+> [测试与故障排查](./permissions/testing-troubleshooting.md) 的覆盖矩阵与 §7）。
+
 ### 专用准入模式与 sentinel（防「全 skip 假绿」）
 
 默认 `test:server:e2e` 是 observe，轮内只有 smoke / obligations / matrix 这些通用 spec 真正执行；
-`entry` / `all` / `default-deny` 的专用 spec 与 `admin-native` / `app-password` 的专用用例
+`entry` / `all` / `default-deny` 的专用 spec 与 `admin-native` 的专用用例
 都有 `skipIf`。脚本漏注入模式时，它们会**整组跳过**，vitest 仍报绿 —— 这是 Review 抓到的
 假绿。现在的机械守卫：
 
@@ -165,8 +176,8 @@ teardown 停子进程后按 `*<runId>*` **SCAN + UNLINK** 清理本 run 键、dr
   `identity.authAdmissionMode` 不匹配时**直接抛错**；期望的是别的模式时保持正常 skip。
 - `globalSetup` 在创建任何 PG/Redis 资源前先核对这两个 env 是否成对：只写 `EXPECT_MODE`
   漏写真实模式会立即 fail，不会先建库再跑到某个 spec 才发现。
-- `admin-native` / `app-password` 另注入 `SERVER_E2E_EXPECT_SUITE=<suite>`：配套开关
-  `SERVER_E2E_ADMIN_NATIVE_OTP=1` / `SERVER_E2E_APP_PASSWORD=1` 缺失时 `assertServerE2eSuiteFlag`
+- `admin-native` 另注入 `SERVER_E2E_EXPECT_SUITE=<suite>`：配套开关
+  `SERVER_E2E_ADMIN_NATIVE_OTP=1` 缺失时 `assertServerE2eSuiteFlag`
   直接抛错，而不是让 `it.skipIf` / `describe.skipIf` 静默跳过。
 - 单测在 `apps/server/apps/api/test/server-e2e/helpers/{freshness,sentinels}.spec.ts`
   （普通 `pnpm -C apps/server test` 会跑；不启动子进程、不碰 PG/Redis）。
@@ -214,19 +225,19 @@ APP_CACHE_PREFIX=WALNUT_CACHE_IT_RUN_ID
 真实 OPAQUE 注册链、可重复调用、`afterAll` 可清理。它**不进** globalSetup —— 参考数据由 seed 提供，
 账号由用例显式创建，避免每轮都多一批与用例无关的行。
 
-| key               | 固定 UUID                              | 角色 / 状态                   | 预期                                                                     |
-| ----------------- | -------------------------------------- | ----------------------------- | ------------------------------------------------------------------------ |
-| `root`            | `10000000-0000-4000-8000-000000000001` | seed `root`（COMBINE）        | 全权限短路                                                               |
-| `developer`       | `10000000-0000-4000-8000-000000000002` | seed `developer`              | seed 授予的 app 配置权限                                                 |
-| `delegatedAdmin`  | `10000000-0000-4000-8000-000000000003` | 受限委派管理员                | 有 `system:user:update`，无 `system:role:update`（不能授安全角色）       |
-| `admin`           | `10000000-0000-4000-8000-000000000004` | 普通管理员                    | 用户增删改查 + 角色只读 + setting 读                                     |
-| `visitorOnly`     | `10000000-0000-4000-8000-000000000005` | seed `visitor`（SWITCH）      | 仅 visitor 白名单（`:list` / `:read`）                                   |
-| `visitorBusiness` | `10000000-0000-4000-8000-000000000006` | visitor + 业务角色（COMBINE） | 业务权限按角色合并                                                       |
-| `multiRole`       | `10000000-0000-4000-8000-000000000007` | 两个业务角色（COMBINE）       | `roleNames` 按 `role_id ASC` 稳定排序                                    |
-| `disabled`        | `10000000-0000-4000-8000-000000000008` | `sys_user.status=false`       | 登录被拒（40103 / 40104，取决于拒绝发生在口令还是状态检查）              |
-| `totp`            | `10000000-0000-4000-8000-000000000009` | 已启用 TOTP                   | 登录后受保护端点 40114 / 40115；用 `secret` 现算码可完成 verify          |
-| `webauthn`        | `10000000-0000-4000-8000-000000000010` | 已启用 WebAuthn（注册态）     | 登录后 40114；真实断言验签需浏览器凭证                                   |
-| `locked`          | `10000000-0000-4000-8000-000000000011` | 锁屏密码退避锁定              | `sys_user_lock.lock_pwd_locked_until = now()+1h`；unlock/verify 进入退避 |
+| key               | 固定 UUID                              | 角色 / 状态                   | 预期                                                                                                   |
+| ----------------- | -------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `root`            | `10000000-0000-4000-8000-000000000001` | seed `root`（COMBINE）        | 全权限短路                                                                                             |
+| `developer`       | `10000000-0000-4000-8000-000000000002` | seed `developer`              | seed 授予的 app / ops 权限 + 策略 `list`/`read`/`update`（授权矩阵见 `apps/server/db/seed/README.md`） |
+| `delegatedAdmin`  | `10000000-0000-4000-8000-000000000003` | 受限委派管理员                | 有 `system:user:update`，无 `system:role:update`（不能授安全角色）                                     |
+| `admin`           | `10000000-0000-4000-8000-000000000004` | 普通管理员                    | 用户增删改查 + 角色只读 + setting 读                                                                   |
+| `visitorOnly`     | `10000000-0000-4000-8000-000000000005` | seed `visitor`（SWITCH）      | 仅 visitor 白名单（`:list` / `:read`）                                                                 |
+| `visitorBusiness` | `10000000-0000-4000-8000-000000000006` | visitor + 业务角色（COMBINE） | 业务权限按角色合并                                                                                     |
+| `multiRole`       | `10000000-0000-4000-8000-000000000007` | 两个业务角色（COMBINE）       | `roleNames` 按 `role_id ASC` 稳定排序                                                                  |
+| `disabled`        | `10000000-0000-4000-8000-000000000008` | `sys_user.status=false`       | 登录被拒（40103 / 40104，取决于拒绝发生在口令还是状态检查）                                            |
+| `totp`            | `10000000-0000-4000-8000-000000000009` | 已启用 TOTP                   | 登录后受保护端点 40114 / 40115；用 `secret` 现算码可完成 verify                                        |
+| `webauthn`        | `10000000-0000-4000-8000-000000000010` | 已启用 WebAuthn（注册态）     | 登录后 40114；真实断言验签需浏览器凭证                                                                 |
+| `locked`          | `10000000-0000-4000-8000-000000000011` | 锁屏密码退避锁定              | `sys_user_lock.lock_pwd_locked_until = now()+1h`；unlock/verify 进入退避                               |
 
 口令见 `account-matrix.ts` 的 `MATRIX_PASSWORD` 常量（仅测试库使用，不在文档里复述）；
 用户名是 `it-matrix-<key>-<run id>`（run 内唯一、跨 run 也可并发）。

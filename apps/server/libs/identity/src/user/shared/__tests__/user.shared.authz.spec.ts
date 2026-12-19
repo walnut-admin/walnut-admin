@@ -98,10 +98,10 @@ function makeService(options: { bumpError?: Error; defaultRole?: string } = {}) 
     dataScopeInvalidator,
   )
 
-  return { service, order, cacheAuthzService, sysUserRepoService }
+  return { service, order, cacheAuthzService, sysUserRepoService, userDevice }
 }
 
-describe('sysUserSharedService：av 读取顺序（P0）', () => {
+describe('sysUserSharedService：av 读取顺序', () => {
   it('getVersion 先于角色组装，payload 携带组装前的 av', async () => {
     const mocks = makeService()
 
@@ -120,10 +120,17 @@ describe('sysUserSharedService：av 读取顺序（P0）', () => {
 
     expect(mocks.order).toEqual(['version', 'roles', 'trusted', 'token'])
     expect(payload.av).toBe(1)
+    // trust 读取必须走调用方事务：QR exchange 在同一事务里先 touch last_active_at，
+    // 不传 em（池级 manager）看不到未提交写，会把刚活跃的已信任设备判回不可信。
+    expect(mocks.userDevice.getUserDeviceTrusted).toHaveBeenCalledExactlyOnceWith(
+      USER_ID,
+      'device-1',
+      EM,
+    )
   })
 })
 
-describe('sysUserSharedService：匿名注册的 realm 闸（P1-9 / 小程序首登）', () => {
+describe('sysUserSharedService：匿名注册的 realm 闸（小程序首登）', () => {
   it('app realm 自助注册：建号并授予 app-user（SELF、零菜单），不再 40108', async () => {
     const mocks = makeService()
 
@@ -163,11 +170,31 @@ describe('sysUserSharedService：匿名注册的 realm 闸（P1-9 / 小程序首
     expect(payload.roles).not.toContain('d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6')
   })
 
-  it('admin realm 自助注册保持原行为：建号并走正常 payload 组装', async () => {
+  it('p0：未显式传 realm 时默认注册 app 域（REGISTRATION_POLICY 取代载体推导）', async () => {
     const mocks = makeService()
 
     const payload = await mocks.service.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
       {},
+      'device-1',
+      EM,
+      'admin-web',
+    )
+
+    expect(mocks.sysUserRepoService.createUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        realm: 'app',
+        roles: [WalnutAdminConstAppRealmDefaultRole.ID],
+      }),
+      EM,
+    )
+    expect(payload.userId).toBe(USER_ID)
+  })
+
+  it('显式 realm=admin 时保持原行为：建号并走正常 payload 组装', async () => {
+    const mocks = makeService()
+
+    const payload = await mocks.service.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
+      { realm: 'admin' },
       'device-1',
       EM,
       'admin-web',
@@ -180,7 +207,7 @@ describe('sysUserSharedService：匿名注册的 realm 闸（P1-9 / 小程序首
     expect(payload.userId).toBe(USER_ID)
   })
 
-  it('脏 defaultRole=safe role 时注册在建用户之前拒绝（不产出 root junction）', async () => {
+  it('脏 defaultRole=safe role 时 admin realm 注册在建用户之前拒绝（不产出 root junction）', async () => {
     const safeRoleId = WalnutAdminConstSafeRoleId[0]
     if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
     // 大小写变体也不能绕过
@@ -188,7 +215,7 @@ describe('sysUserSharedService：匿名注册的 realm 闸（P1-9 / 小程序首
 
     await expect(
       mocks.service.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
-        {},
+        { realm: 'admin' },
         'device-1',
         EM,
         'admin-web',
@@ -199,7 +226,7 @@ describe('sysUserSharedService：匿名注册的 realm 闸（P1-9 / 小程序首
   })
 })
 
-describe('sysUserSharedService：switchRole 先 bump 后写（P1-6）', () => {
+describe('sysUserSharedService：switchRole 先 bump 后写', () => {
   it('bump 成功后才写 currentRole', async () => {
     const mocks = makeService()
 

@@ -1,5 +1,6 @@
 import type { NextFunction } from 'express'
 import { Logger } from '@nestjs/common'
+import { buildMiddlewareConfig } from '@walnut-server/config/modules/middleware.config'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CorsMiddleware } from '../cors.middleware'
 
@@ -18,7 +19,11 @@ function createMiddleware(config: Record<string, unknown>) {
   return new CorsMiddleware({ get: (key: string) => config[key] } as never)
 }
 
-function invoke(middleware: CorsMiddleware, origin?: string) {
+function invoke(
+  middleware: CorsMiddleware,
+  origin?: string,
+  request: { method?: string; headers?: Record<string, string> } = {},
+) {
   const headers: Record<string, string | number | undefined> = {}
   const res = {
     statusCode: 200,
@@ -28,7 +33,10 @@ function invoke(middleware: CorsMiddleware, origin?: string) {
     getHeader: (key: string) => headers[key.toLowerCase()],
     end: vi.fn(),
   }
-  const req = { method: 'GET', headers: origin === undefined ? {} : { origin } }
+  const req = {
+    method: request.method ?? 'GET',
+    headers: { ...(origin === undefined ? {} : { origin }), ...request.headers },
+  }
   const next = vi.fn() as unknown as NextFunction
 
   middleware.use(req as never, res as never, next)
@@ -48,7 +56,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('corsMiddleware：显式源 + credentials: true（F-43）', () => {
+describe('corsMiddleware：显式源 + credentials: true', () => {
   it('白名单内的 Origin → 原样回写 ACAO，并带 Allow-Credentials: true', () => {
     const middleware = createMiddleware(baseConfig(ALLOW_ORIGIN))
     const { headers, next } = invoke(middleware, 'https://127.0.0.1:3100')
@@ -105,5 +113,93 @@ describe('corsMiddleware：显式源 + credentials: true（F-43）', () => {
     createMiddleware(baseConfig(ALLOW_ORIGIN))
 
     expect(warn).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * F1（stock APK 真实 Android 回归）：登录后 `/auth/mfa/status`、`/system/user/me/profile`
+ * 等带原生签名的请求预检被拒。这里把 `middleware.config` 产出的真实 allowHeader 喂进
+ * 真 cors 中间件，按浏览器预检形态发 OPTIONS，断言响应头放行全部原生签名 / 凭据头。
+ */
+describe('corsMiddleware：原生签名头预检（F1 回归）', () => {
+  const SIGNED_REQUEST_HEADERS = [
+    'x-sign-mode',
+    'x-sign-key-id',
+    'x-sign',
+    'x-nonce',
+    'x-timestamp',
+    'x-device-id',
+    'x-refresh-token',
+    'x-client-type',
+    'x-cap-token',
+  ]
+
+  function realAllowHeaderConfig() {
+    const cors = buildMiddlewareConfig({ isProd: false }).cors as { allowHeader: string[] }
+
+    return {
+      'middleware.cors.allowOrigin': 'http://localhost:3000',
+      'middleware.cors.allowMethod': ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+      'middleware.cors.allowHeader': cors.allowHeader,
+    }
+  }
+
+  it('原生签名 OPTIONS 预检 → 204，Access-Control-Allow-Headers 放行 X-Sign-Mode / X-Sign-Key-Id 等全部实发头', () => {
+    const middleware = createMiddleware(realAllowHeaderConfig())
+    const { headers, next, res } = invoke(middleware, 'http://localhost:3000', {
+      method: 'OPTIONS',
+      headers: {
+        'access-control-request-method': 'GET',
+        'access-control-request-headers': SIGNED_REQUEST_HEADERS.join(', '),
+      },
+    })
+
+    const allowed = String(headers['access-control-allow-headers'] ?? '')
+      .toLowerCase()
+      .split(',')
+      .map((header) => header.trim())
+
+    expect(res.statusCode).toBe(204)
+    expect(next).not.toHaveBeenCalled()
+    expect(res.end).toHaveBeenCalledOnce()
+    expect(headers['access-control-allow-origin']).toBe('http://localhost:3000')
+    expect(headers['access-control-allow-credentials']).toBe('true')
+    expect(allowed).toEqual(expect.arrayContaining(SIGNED_REQUEST_HEADERS))
+  })
+})
+
+/**
+ * Round7 task-54：高价值响应签名 `X-Response-Sign` 不是 CORS safelisted 响应头。
+ * 只把它加进 allowHeader（请求侧）不够 —— 浏览器跨源默认读不到它，必须配 exposedHeaders
+ * （Access-Control-Expose-Headers），否则 dev（https://127.0.0.1:3100 → http://localhost:3000）
+ * 客户端永远拿到 null → 白名单响应全量 fail-closed。
+ */
+describe('corsMiddleware：X-Response-Sign expose（Round7 响应签名）', () => {
+  it('exposedHeaders 配置 → 写出 Access-Control-Expose-Headers: X-Response-Sign', () => {
+    const middleware = createMiddleware({
+      'middleware.cors.allowOrigin': ['https://127.0.0.1:3100'],
+      'middleware.cors.allowMethod': ['GET'],
+      'middleware.cors.allowHeader': ['Authorization'],
+      'middleware.cors.exposedHeaders': ['X-Response-Sign'],
+    })
+    const { headers, next } = invoke(middleware, 'https://127.0.0.1:3100')
+    expect(headers['access-control-expose-headers']).toBe('X-Response-Sign')
+    expect(headers['access-control-allow-origin']).toBe('https://127.0.0.1:3100')
+    expect(next).toHaveBeenCalledOnce()
+  })
+
+  it('未配置 exposedHeaders → 不写该头（既有行为不变）', () => {
+    const middleware = createMiddleware({
+      'middleware.cors.allowOrigin': ['https://127.0.0.1:3100'],
+      'middleware.cors.allowMethod': ['GET'],
+      'middleware.cors.allowHeader': ['Authorization'],
+    })
+    const { headers } = invoke(middleware, 'https://127.0.0.1:3100')
+    expect(headers['access-control-expose-headers']).toBeUndefined()
+  })
+
+  it('真实 middleware.config：cors.exposedHeaders 已包含 X-Response-Sign', () => {
+    const config = buildMiddlewareConfig() as { cors: { exposedHeaders?: string[] } }
+    expect(config.cors.exposedHeaders).toEqual(['X-Response-Sign'])
   })
 })

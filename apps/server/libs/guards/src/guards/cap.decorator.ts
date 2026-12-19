@@ -11,6 +11,15 @@ import { SetMetadata } from '@nestjs/common'
 export const WalnutAdminConstDecoratorCapFreeKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_CAP_FREE')
 
 /**
+ * `@CapFree` 的豁免范围：
+ * - `true`：全端豁免（公开端点 / CAP 基础设施面）；
+ * - `'native'`：只豁免**服务端核实**的原生会话（活跃 RT 行 clientType 为 miniapp /
+ *   mobile-app 且设备匹配）；浏览器 / 未声明 / 自报头伪造仍按端策略走 CAP
+ *   （用于 `/auth/signout`：原生无 cookie/CAP 也能登出，但浏览器不能靠伪造头跳过）。
+ */
+export type WalnutAdminCapFreeScope = true | 'native'
+
+/**
  * cap.js token 的形态：<id>:<vertoken>，两段都是小写 hex。
  * 出处 @cap.js/server@4.0.5 的 redeemChallenge：id = randomHex(8)、
  * vertoken = randomHex(15)，最终 token: `${id}:${vertoken}`（index.js:342-364）。
@@ -25,8 +34,8 @@ export function isWellFormedCapJsToken(token: unknown): token is string {
 }
 
 /**
- * 装饰器：跳过 CAP 验证
+ * 装饰器：跳过 CAP 验证（默认全端豁免；传 `'native'` 只豁免原生声明端）
  */
-export function WalnutAdminGuardCapFree() {
-  return SetMetadata(WalnutAdminConstDecoratorCapFreeKey, true)
+export function WalnutAdminGuardCapFree(scope: WalnutAdminCapFreeScope = true) {
+  return SetMetadata(WalnutAdminConstDecoratorCapFreeKey, scope)
 }

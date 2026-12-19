@@ -11,6 +11,7 @@ import {
   AuthOpaqueCoreService,
   AuthOpaqueUserService,
   AuthRefreshSharedService,
+  AuthSessionService,
   AuthSharedService,
   AuthSignoutService,
   OAuthGiteeService,
@@ -46,8 +47,13 @@ import {
   SecurityRiskIPService,
   SecurityRiskUserService,
   SecuritySensitiveService,
+  SENSITIVE_TICKET_TTL_SECONDS,
+  sensitiveChallengeKey,
+  sensitiveTicketKey,
+  sensitiveTicketUsedKey,
 } from '@walnut-server/security'
 import { AppTokenService } from '@walnut-server/token'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
 
@@ -535,6 +541,7 @@ describe('B7c auth login chain (on real PG)', () => {
       sendLimit: 5,
       sendTtl: 600,
       newUserSignup: 1,
+      adminSignup: 1,
     })
     const emailDisabled = JSON.stringify({
       authEnable: 1,
@@ -555,6 +562,7 @@ describe('B7c auth login chain (on real PG)', () => {
         emailA,
         'zh_CN',
         devId('b7c-otp-dev'),
+        'miniapp',
       )
       createdUserIds.push(payload.userId)
 
@@ -570,12 +578,14 @@ describe('B7c auth login chain (on real PG)', () => {
         emailA,
         'zh_CN',
         devId('b7c-otp-dev'),
+        'miniapp',
       )
       const second = await otpService.validateIdentity(
         'email',
         emailA,
         'zh_CN',
         devId('b7c-otp-dev'),
+        'miniapp',
       )
       createdUserIds.push(first.userId)
       expect(second.userId).toBe(first.userId)
@@ -595,6 +605,7 @@ describe('B7c auth login chain (on real PG)', () => {
           `b7c-otp-b-${seed.slice(0, 8)}@walnut.local`,
           'zh_CN',
           devId('b7c-otp-dev'),
+          'miniapp',
         ),
       ).rejects.toThrow(WalnutAdminExceptionSignupBanned)
     })
@@ -620,6 +631,7 @@ describe('B7c auth login chain (on real PG)', () => {
         emailA,
         'zh_CN',
         devId('b7c-otp-dev'),
+        'miniapp',
       )
       createdUserIds.push(loginPayload.userId)
 
@@ -631,6 +643,7 @@ describe('B7c auth login chain (on real PG)', () => {
         loginPayload,
         deviceId,
         pgDataSource.manager,
+        { clientType: 'miniapp', isBrowser: false, declared: true },
       )
 
       const decoded = await tokenService.decodeAccessToken(accessToken)
@@ -971,7 +984,9 @@ describe('B7c auth login chain (on real PG)', () => {
         [userId, type, deviceId, `${type}-mfa`, credentialId],
       )
 
-      const sessionId = randomUUID()
+      const { sessionId } = await app
+        .get(AuthSessionService)
+        .createAuthSession(userId, deviceId, undefined, { realm: 'admin', clientType: 'admin-web' })
       const jti = await refreshShared.generateRefreshToken(
         userId,
         deviceId,
@@ -1049,7 +1064,9 @@ describe('B7c auth login chain (on real PG)', () => {
       await seedUserRole(userId)
       const deviceId = devId('b7c-mfa-neg-dev')
       await seedDevice(deviceId)
-      const sessionId = randomUUID()
+      const { sessionId } = await app
+        .get(AuthSessionService)
+        .createAuthSession(userId, deviceId, undefined, { realm: 'admin', clientType: 'admin-web' })
       const jti = await refreshShared.generateRefreshToken(
         userId,
         deviceId,
@@ -1114,7 +1131,7 @@ describe('B7c auth login chain (on real PG)', () => {
       await identityShared.verifyIdentity(userId, 'phoneNumber', 'security', pgDataSource.manager)
     })
 
-    it('可用方式列举：password 已摘除（P1-5：opaque record 无法明文比对）+ sms/email（security verified）；未绑定 TOTP 不列 mfa', async () => {
+    it('可用方式列举：password 已摘除（opaque record 无法明文比对）+ sms/email（security verified）；未绑定 TOTP 不列 mfa', async () => {
       const methods = await sensitiveService.getUserAvailableMethods(userId, [
         'password',
         'sms',
@@ -1127,7 +1144,7 @@ describe('B7c auth login chain (on real PG)', () => {
       expect(methods).not.toContain('mfa')
     })
 
-    it('缺 phone security identity 的用户 → 探测容错跳过该方式返回空集（P1-5 修复：不再 DataNotFound）', async () => {
+    it('缺 phone security identity 的用户 → 探测容错跳过该方式返回空集（修复：不再 DataNotFound）', async () => {
       const bareUser = await seedUser(unique('b7c-sens-bare'))
       await identityShared.createIdentity(
         bareUser,
@@ -1145,7 +1162,20 @@ describe('B7c auth login chain (on real PG)', () => {
       expect(methods).toEqual([])
     })
 
-    it('email OTP 通道：verify → grant → Redis 授权生命周期（remaining/extend/revoke）', async () => {
+    function sensitiveBinding(overrides: Record<string, unknown> = {}) {
+      return {
+        userId,
+        deviceId,
+        sid: 'sid-sens-1',
+        realm: 'admin',
+        action: 'POST /api/v1/test/sensitive-ticket',
+        resourceHash: 'a'.repeat(64),
+        bodyHash: 'b'.repeat(64),
+        ...overrides,
+      }
+    }
+
+    it('email OTP 通道：challenge → verify → 一次性 ticket → 原子消费（重放拒绝）；不再写 sensitive_op', async () => {
       await verifyCodeCache.setVerifyCodeForAuthUserCache(
         userId,
         securityEmail,
@@ -1154,41 +1184,91 @@ describe('B7c auth login chain (on real PG)', () => {
         'identity:security',
       )
 
-      await sensitiveService.verifyAndGrantPermission(
-        userId,
-        deviceId,
-        'basic',
-        'password_change',
-        'email',
-        '778899',
-        ['password', 'sms', 'email'],
-        pgDataSource.manager,
+      const binding = sensitiveBinding()
+      const challenge = await sensitiveService.issueChallenge({
+        ...binding,
+        level: 'basic',
+        operationType: 'password_change',
+      })
+      redisKeysToClean.push(sensitiveChallengeKey(challenge.challengeId))
+
+      const issued = await sensitiveService.verifyAndIssueTicket({
+        ...binding,
+        level: 'basic',
+        operationType: 'password_change',
+        challengeId: challenge.challengeId,
+        method: 'email',
+        credential: '778899',
+        supportedMethods: ['password', 'sms', 'email'],
+        em: pgDataSource.manager,
+      })
+      redisKeysToClean.push(
+        sensitiveTicketKey(issued.ticket),
+        sensitiveTicketUsedKey(issued.ticket),
       )
 
-      expect(await sensitiveService.hasPermission(userId, deviceId, 'basic')).toBe(true)
-      expect(await sensitiveService.getRemainingTime(userId, deviceId, 'basic')).toBeGreaterThan(0)
-      expect(await sensitiveService.extendPermission(userId, deviceId, 'basic')).toBe(true)
+      const redis = app.get(AppTechRedisService).getClient()
+      expect(issued.ticket).toMatch(/^st_[0-9a-z]{1,12}_[\w-]{43}$/)
+      expect(issued.ttlSeconds).toBe(SENSITIVE_TICKET_TTL_SECONDS)
+      // 旧 15 分钟设备级授权键不再写；Redis 只存 ticket hash（不存原文）
+      expect(await redis.exists(`sensitive_op:${userId}:${deviceId}:basic`)).toBe(0)
+      expect(await redis.exists(sensitiveTicketKey(issued.ticket))).toBe(1)
+      expect(sensitiveTicketKey(issued.ticket)).not.toContain(issued.ticket)
+      expect(await redis.ttl(sensitiveTicketKey(issued.ticket))).toBeGreaterThan(0)
+      // challenge 已被 GETDEL 消费
+      expect(await redis.exists(sensitiveChallengeKey(challenge.challengeId))).toBe(0)
 
-      await sensitiveService.revokePermission(userId, deviceId, 'basic')
-      expect(await sensitiveService.hasPermission(userId, deviceId, 'basic')).toBe(false)
+      // 旧式无 ticket 不放行
+      await expect(
+        sensitiveService.consumeTicket(undefined, binding, {
+          level: 'basic',
+          operationType: 'password_change',
+        }),
+      ).resolves.toEqual({ ok: false, reason: 'ticket_missing' })
+
+      // 正确 ticket + 一致绑定 → 原子消费成功（一次性）
+      await expect(
+        sensitiveService.consumeTicket(issued.ticket, binding, {
+          level: 'basic',
+          operationType: 'password_change',
+        }),
+      ).resolves.toMatchObject({ ok: true })
+      expect(await redis.exists(sensitiveTicketKey(issued.ticket))).toBe(0)
+      expect(await redis.exists(sensitiveTicketUsedKey(issued.ticket))).toBe(1)
+
+      // 重放同一 ticket → ticket_replayed（墓碑命中）
+      await expect(
+        sensitiveService.consumeTicket(issued.ticket, binding, {
+          level: 'basic',
+          operationType: 'password_change',
+        }),
+      ).resolves.toEqual({ ok: false, reason: 'ticket_replayed' })
     })
 
     it('不可用方式（未绑定 TOTP，availableMethods 不含 mfa）→ verifyMethodNotAllowed', async () => {
+      const binding = sensitiveBinding()
+      const challenge = await sensitiveService.issueChallenge({
+        ...binding,
+        level: 'basic',
+        operationType: 'password_change',
+      })
+      redisKeysToClean.push(sensitiveChallengeKey(challenge.challengeId))
+
       await expect(
-        sensitiveService.verifyAndGrantPermission(
-          userId,
-          deviceId,
-          'basic',
-          'password_change',
-          'mfa',
-          '000000',
-          ['password', 'sms', 'email', 'mfa'],
-          pgDataSource.manager,
-        ),
+        sensitiveService.verifyAndIssueTicket({
+          ...binding,
+          level: 'basic',
+          operationType: 'password_change',
+          challengeId: challenge.challengeId,
+          method: 'mfa',
+          credential: '000000',
+          supportedMethods: ['password', 'sms', 'email', 'mfa'],
+          em: pgDataSource.manager,
+        }),
       ).rejects.toThrow(WalnutAdminExceptionBadRequest)
     })
 
-    it('email 通道错码 → verificationFailed，不授权', async () => {
+    it('email 通道错码 → verificationFailed，不发票；challenge 仍可原地重试', async () => {
       await verifyCodeCache.setVerifyCodeForAuthUserCache(
         userId,
         securityEmail,
@@ -1197,35 +1277,54 @@ describe('B7c auth login chain (on real PG)', () => {
         'identity:security',
       )
 
+      const binding = sensitiveBinding()
+      const challenge = await sensitiveService.issueChallenge({
+        ...binding,
+        level: 'basic',
+        operationType: 'password_change',
+      })
+      redisKeysToClean.push(sensitiveChallengeKey(challenge.challengeId))
+
       await expect(
-        sensitiveService.verifyAndGrantPermission(
-          userId,
-          deviceId,
-          'basic',
-          'password_change',
-          'email',
-          '999999',
-          ['password', 'sms', 'email'],
-          pgDataSource.manager,
-        ),
+        sensitiveService.verifyAndIssueTicket({
+          ...binding,
+          level: 'basic',
+          operationType: 'password_change',
+          challengeId: challenge.challengeId,
+          method: 'email',
+          credential: '999999',
+          supportedMethods: ['password', 'sms', 'email'],
+          em: pgDataSource.manager,
+        }),
       ).rejects.toThrow(WalnutAdminExceptionBadRequest)
 
-      expect(await sensitiveService.hasPermission(userId, deviceId, 'basic')).toBe(false)
+      const redis = app.get(AppTechRedisService).getClient()
+      expect(await redis.exists(`sensitive_op:${userId}:${deviceId}:basic`)).toBe(0)
+      // 错码不消费 challenge → 用户可原地重试
+      expect(await redis.exists(sensitiveChallengeKey(challenge.challengeId))).toBe(1)
     })
 
     it('钉现状（上游缺陷原样迁移）：password 通道恒失败 —— identity value select:false 下默认查询不出列，decrypt 抛错被吞', async () => {
       // 即使提供正确明文，verifyPassword 读到的 value 为 undefined → decrypt 抛错 → catch → false
+      const binding = sensitiveBinding()
+      const challenge = await sensitiveService.issueChallenge({
+        ...binding,
+        level: 'basic',
+        operationType: 'password_change',
+      })
+      redisKeysToClean.push(sensitiveChallengeKey(challenge.challengeId))
+
       await expect(
-        sensitiveService.verifyAndGrantPermission(
-          userId,
-          deviceId,
-          'basic',
-          'password_change',
-          'password',
-          password,
-          ['password', 'sms', 'email'],
-          pgDataSource.manager,
-        ),
+        sensitiveService.verifyAndIssueTicket({
+          ...binding,
+          level: 'basic',
+          operationType: 'password_change',
+          challengeId: challenge.challengeId,
+          method: 'password',
+          credential: password,
+          supportedMethods: ['password', 'sms', 'email'],
+          em: pgDataSource.manager,
+        }),
       ).rejects.toThrow(WalnutAdminExceptionBadRequest)
     })
   })
@@ -1248,7 +1347,7 @@ describe('B7c auth login chain (on real PG)', () => {
         value: 'enc',
         valueHash: unique('b7c-risk-hash'),
         maskedValue: 'b7c***',
-        metadata: {},
+        metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
       })
       await pgDataSource.query('UPDATE sys_user SET mfa_setup = true WHERE id = $1', [fullUser])
       redisKeysToClean.push(`risk:user:${fullUser}`)
@@ -1316,7 +1415,7 @@ describe('B7c auth login chain (on real PG)', () => {
       const ip = `192.0.2.${(Number.parseInt(seed.slice(4, 6), 16) % 200) + 10}`
       redisKeysToClean.push(
         await sharedIpService.getTempBlackListRedisKey(ip),
-        `risk:failed_login:${identifier}:${deviceId}`,
+        `risk:failed_login:${digestLogIdentifier(identifier)}:${deviceId}`,
       )
 
       let count = 0

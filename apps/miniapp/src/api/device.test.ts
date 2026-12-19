@@ -35,6 +35,44 @@ describe('ensureDeviceRegistered', () => {
     await expect(ensureDeviceRegistered({ initial })).rejects.toThrow('deviceId')
     expect(getDeviceId()).toBe('')
   })
+
+  it('并发调用单飞：两个登录入口只发一次 device/initial，共享同一 deviceId', async () => {
+    let resolveInitial: (value: { deviceId: string }) => void = () => undefined
+    const initial = vi.fn(
+      () =>
+        new Promise<{ deviceId: string }>((resolve) => {
+          resolveInitial = resolve
+        }),
+    )
+
+    const first = ensureDeviceRegistered({ initial })
+    const second = ensureDeviceRegistered({ initial })
+    expect(initial).toHaveBeenCalledTimes(1)
+
+    resolveInitial({ deviceId: 'd1_single' })
+
+    await expect(Promise.all([first, second])).resolves.toEqual(['d1_single', 'd1_single'])
+    expect(initial).toHaveBeenCalledTimes(1)
+    expect(getDeviceId()).toBe('d1_single')
+  })
+
+  it('并发登记失败后清除单飞：下一次调用可重新登记', async () => {
+    const failing = vi.fn(async () => {
+      throw new Error('network down')
+    })
+
+    const [a, b] = await Promise.allSettled([
+      ensureDeviceRegistered({ initial: failing }),
+      ensureDeviceRegistered({ initial: failing }),
+    ])
+    expect(a.status).toBe('rejected')
+    expect(b.status).toBe('rejected')
+    expect(failing).toHaveBeenCalledTimes(1)
+
+    const retry = vi.fn(async () => ({ deviceId: 'd1_retry' }))
+    await expect(ensureDeviceRegistered({ initial: retry })).resolves.toBe('d1_retry')
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
 })
 
 /**

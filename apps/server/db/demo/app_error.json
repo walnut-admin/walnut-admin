@@ -1,0 +1,444 @@
+[
+  {
+    "id": "01a24e14-83a8-7000-802d-32aa0b335202",
+    "message": "socket hang up",
+    "stack": "Error: socket hang up\n    at Socket.socketOnEnd (node:_http_client:527:23)\n    at async SysLocaleSharedService.getLocaleMessage (apps/server/libs/system/src/locale/shared/locale.shared.service.ts:71:19)",
+    "status_code": 200,
+    "path": "/w/v1/system/locale/message/zh_CN",
+    "method": "GET",
+    "headers": {
+      "host": "demo.walnut-admin.example",
+      "accept": "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "referer": "https://demo.walnut-admin.example/",
+      "x-request-id": "req_ae99ad7de920e12d",
+      "x-language": "zh_CN",
+      "x-timezone": "Asia/Shanghai",
+      "cookie": "[FILTERED]",
+      "x-sign": "[FILTERED]"
+    },
+    "payload": {
+      "body": {},
+      "query": {
+        "cache": "1"
+      },
+      "params": {}
+    },
+    "raw_payload": null,
+    "error_type": "Error",
+    "user_id": "688c36e9-12a1-51be-8699-5b8d677141ea",
+    "response_code": "50000",
+    "response_msg": "服务器内部错误",
+    "ip": "198.51.100.67",
+    "env": "production",
+    "created_at": "2026-12-07T01:18:17.000Z"
+  },
+  {
+    "id": "01a25f23-7910-7001-a0fe-4cb7e4570508",
+    "message": "canceling statement due to statement timeout",
+    "stack": "QueryFailedError: canceling statement due to statement timeout\n    at PostgresQueryRunner.query (node_modules/typeorm/driver/postgres/PostgresQueryRunner.js:214:19)\n    at async SysLogOperateService.list (apps/server/libs/system/src/logs/operate/log.operate.service.ts:88:22)",
+    "status_code": 200,
+    "path": "/w/v1/system/log/operate/list",
+    "method": "POST",
+    "headers": {
+      "host": "demo.walnut-admin.example",
+      "accept": "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "referer": "https://demo.walnut-admin.example/",
+      "x-request-id": "req_25fb71b79b950f8a",
+      "x-language": "zh_CN",
+      "x-timezone": "Asia/Shanghai",
+      "cookie": "[FILTERED]",
+      "x-sign": "[FILTERED]"
+    },
+    "payload": {
+      "body": {
+        "page": 1,
+        "pageSize": 20,
+        "query": {
+          "userName": "demo.",
+          "success": false
+        }
+      },
+      "query": {},
+      "params": {}
+    },
+    "raw_payload": null,
+    "error_type": "QueryFailedError",
+    "user_id": "e917d33f-8f92-515f-8932-d12df597ad5e",
+    "response_code": "50000",
+    "response_msg": "服务器内部错误",
+    "ip": "203.0.113.111",
+    "env": "production",
+    "created_at": "2026-12-10T08:48:10.000Z"
+  },
+  {
+    "id": "01a267ff-2098-7002-8c60-9085bd636fd1",
+    "message": "无角色权限",
+    "stack": "ForbiddenException: 无角色权限\n    at RoleGuard.canActivate (apps/server/libs/guards/src/authorization/role.guard.ts:52:11)\n    at async SysDeviceController.list (apps/server/apps/api/src/modules/system/device/device.controller.ts:353:18)",
+    "status_code": 200,
+    "path": "/w/v1/system/device/list",
+    "method": "POST",
+    "headers": {
+      "host": "demo.walnut-admin.example",
+      "accept": "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "referer": "https://demo.walnut-admin.example/",
+      "x-request-id": "req_0a06a8d0010e8e8c",
+      "x-language": "zh_CN",
+      "x-timezone": "Asia/Shanghai",
+      "cookie": "[FILTERED]",
+      "x-sign": "[FILTERED]"
+    },
+    "payload": {
+      "body": {
+        "page": 1,
+        "pageSize": 8,
+        "query": {}
+      },
+      "query": {},
+      "params": {}
+    },
+    "raw_payload": null,
+    "error_type": "ForbiddenException",
+    "user_id": "e917d33f-8f92-515f-8932-d12df597ad5e",
+    "response_code": "40106",
+    "response_msg": "无角色权限",
+    "ip": "203.0.113.111",
+    "env": "production",
+    "created_at": "2026-12-12T02:05:03.000Z"
+  },
+  {
+    "id": "01a26d98-bc80-7003-a77b-e36f6393efba",
+    "message": "无效的资源ID",
+    "stack": "Error: 无效的资源ID\n    at MonitorUserService.forceQuitByMonitorId (apps/server/libs/app-domain/src/monitor/user/monitor-user.service.ts:203:13)\n    at async AppMonitorUserController.forceQuit (apps/server/apps/api/src/modules/app/monitor/user/user.controller.ts:179:12)",
+    "status_code": 200,
+    "path": "/w/v1/app/monitor/user/force-quit/00000000-0000-7000-8000-000000000000",
+    "method": "DELETE",
+    "headers": {
+      "host": "demo.walnut-admin.example",
+      "accept": "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "referer": "https://demo.walnut-admin.example/",
+      "x-request-id": "req_3ebabb7d5ef253d7",
+      "x-language": "zh_CN",
+      "x-timezone": "Asia/Shanghai",
+      "cookie": "[FILTERED]",
+      "x-sign": "[FILTERED]"
+    },
+    "payload": {
+      "body": {},
+      "query": {},
+      "params": {}
+    },
+    "raw_payload": null,
+    "error_type": "Error",
+    "user_id": "167e1fec-b524-58f6-b1ac-3a06dfba2a36",
+    "response_code": "40002",
+    "response_msg": "无效的资源ID",
+    "ip": "203.0.113.90",
+    "env": "stage",
+    "created_at": "2026-12-13T04:10:56.000Z"
+  },
+  {
+    "id": "01a27231-ff68-7004-b131-627467e4a5eb",
+    "message": "数据已存在",
+    "stack": "Error: 数据已存在\n    at SysEmployeeService.assertEmployeeNoAvailable (apps/server/libs/system/src/employee/employee.service.ts:74:11)\n    at async SysEmployeeController.create (apps/server/apps/api/src/modules/system/employee/employee.controller.ts:101:19)",
+    "status_code": 200,
+    "path": "/w/v1/system/employee",
+    "method": "POST",
+    "headers": {
+      "host": "demo.walnut-admin.example",
+      "accept": "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "referer": "https://demo.walnut-admin.example/",
+      "x-request-id": "req_7af6d2ee17eff7bf",
+      "x-language": "zh_CN",
+      "x-timezone": "Asia/Shanghai",
+      "cookie": "[FILTERED]",
+      "x-sign": "[FILTERED]"
+    },
+    "payload": {
+      "body": {
+        "employeeNo": "DEMO-EMP-0013",
+        "employeeName": "方以安",
+        "deptId": "f16e7102-46ce-5719-b9bb-85c558d9147c",
+        "postId": "58fcadbc-53a5-59a8-84b6-e26bb529c629",
+        "entryDate": "2026-11-24T00:00:00.000Z",
+        "status": "probation"
+      },
+      "query": {},
+      "params": {}
+    },
+    "raw_payload": null,
+    "error_type": "Error",
+    "user_id": "ff6972a7-9bf4-5747-8c91-b61110628b0e",
+    "response_code": "40001",
+    "response_msg": "数据已存在",
+    "ip": "203.0.113.210",
+    "env": "production",
+    "created_at": "2026-12-14T01:36:49.000Z"
+  },
+  {
+    "id": "01a27915-3250-7005-8511-62b6baaccb82",
+    "message": "Cannot read properties of null (reading 'roleMode')",
+    "stack": "TypeError: Cannot read properties of null (reading 'roleMode')\n    at buildMePayload (apps/server/libs/identity/src/user/services/user.me.service.ts:96:44)\n    at async SysUserMeController.me (apps/server/apps/api/src/modules/system/identity/user.me.controller.ts:41:18)",
+    "status_code": 200,
+    "path": "/w/v1/system/user/me",
+    "method": "GET",
+    "headers": {
+      "host": "demo.walnut-admin.example",
+      "accept": "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0",
+      "referer": "https://demo.walnut-admin.example/",
+      "x-request-id": "req_8ea02a03ee281402",
+      "x-language": "zh_CN",
+      "x-timezone": "Asia/Shanghai",
+      "cookie": "[FILTERED]",
+      "x-sign": "[FILTERED]"
+    },
+    "payload": {
+      "body": {},
+      "query": {},
+      "params": {}
+    },
+    "raw_payload": null,
+    "error_type": "TypeError",
+    "user_id": "7c01a877-f90a-5bd7-bacd-520fdfb3c079",
+    "response_code": "50000",
+    "response_msg": "服务器内部错误",
+    "ip": "203.0.113.61",
+    "env": "stage",
+    "created_at": "2026-12-15T09:42:42.000Z"
+  },
+  {
+    "id": "01a27dbb-4678-7006-8d13-669e4bde9ac1",
+    "message": "deadlock detected",
+    "stack": "QueryFailedError: deadlock detected\n    at PostgresQueryRunner.query (node_modules/typeorm/driver/postgres/PostgresQueryRunner.js:248:25)\n    at async SysRoleService.update (apps/server/libs/system/src/role/role.service.ts:206:15)",
+    "status_code": 200,
+    "path": "/w/v1/system/role/1495be4b-1b80-5161-9f0f-015ac5ca47d0",
+    "method": "PUT",
+    "headers": {
+      "host": "demo.walnut-admin.example",
+      "accept": "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "referer": "https://demo.walnut-admin.example/",
+      "x-request-id": "req_20a8cbda82dff2a2",
+      "x-language": "zh_CN",
+      "x-timezone": "Asia/Shanghai",
+      "cookie": "[FILTERED]",
+      "x-sign": "[FILTERED]"
+    },
+    "payload": {
+      "body": {
+        "roleName": "auditor",
+        "description": "合规审计（演示角色）",
+        "dataScope": 2
+      },
+      "query": {},
+      "params": {}
+    },
+    "raw_payload": null,
+    "error_type": "QueryFailedError",
+    "user_id": "6f0a18f3-711f-5f97-9348-f5275b249b40",
+    "response_code": "50000",
+    "response_msg": "服务器内部错误",
+    "ip": "203.0.113.220",
+    "env": "production",
+    "created_at": "2026-12-16T07:22:35.000Z"
+  },
+  {
+    "id": "01a281f4-6800-7007-8797-3b64b5caff56",
+    "message": "Invalid time value",
+    "stack": "RangeError: Invalid time value\n    at formatMonitorRow (apps/server/libs/app-domain/src/monitor/user/monitor-user.service.ts:141:32)\n    at async AppMonitorUserController.list (apps/server/apps/api/src/modules/app/monitor/user/user.controller.ts:146:14)",
+    "status_code": 200,
+    "path": "/w/v1/app/monitor/user/list",
+    "method": "POST",
+    "headers": {
+      "host": "demo.walnut-admin.example",
+      "accept": "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "referer": "https://demo.walnut-admin.example/",
+      "x-request-id": "req_4e865c3414c22944",
+      "x-language": "zh_CN",
+      "x-timezone": "Asia/Shanghai",
+      "cookie": "[FILTERED]",
+      "x-sign": "[FILTERED]"
+    },
+    "payload": {
+      "body": {
+        "page": 1,
+        "pageSize": 20,
+        "query": {
+          "auth": true
+        }
+      },
+      "query": {},
+      "params": {}
+    },
+    "raw_payload": null,
+    "error_type": "RangeError",
+    "user_id": "167e1fec-b524-58f6-b1ac-3a06dfba2a36",
+    "response_code": "50000",
+    "response_msg": "服务器内部错误",
+    "ip": "203.0.113.90",
+    "env": "stage",
+    "created_at": "2026-12-17T03:03:28.000Z"
+  },
+  {
+    "id": "01a28535-6de8-7008-9145-4536b82dd2d5",
+    "message": "登录请求过于频繁或尝试次数过多，请稍后重试",
+    "stack": "Error: 登录请求过于频繁或尝试次数过多，请稍后重试\n    at ThrottleGuard.canActivate (apps/server/libs/guards/src/throttle.guard.ts:64:11)\n    at async AuthOpaqueUserController.finishLogin (apps/server/apps/api/src/modules/auth/modules/opaque/user/opaque.user.controller.ts:224:12)",
+    "status_code": 200,
+    "path": "/w/v1/auth/opaque/login/finish",
+    "method": "POST",
+    "headers": {
+      "host": "demo.walnut-admin.example",
+      "accept": "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      "referer": "https://demo.walnut-admin.example/",
+      "x-request-id": "req_cb7d8e26c4d5730f",
+      "x-language": "zh_CN",
+      "x-timezone": "Asia/Shanghai",
+      "cookie": "[FILTERED]",
+      "x-sign": "[FILTERED]"
+    },
+    "payload": {
+      "body": {
+        "identifier": "demo.lu.mingxuan",
+        "finish": "[MASKED]"
+      },
+      "query": {},
+      "params": {}
+    },
+    "raw_payload": null,
+    "error_type": "Error",
+    "user_id": null,
+    "response_code": "40057",
+    "response_msg": "登录请求过于频繁或尝试次数过多，请稍后重试",
+    "ip": "198.51.100.77",
+    "env": "production",
+    "created_at": "2026-12-17T18:13:21.000Z"
+  },
+  {
+    "id": "01a288c7-ef30-7009-b265-b06cfd3656f8",
+    "message": "请求参数错误",
+    "stack": "BadRequestException: 请求参数错误\n    at SysRoleService.update (apps/server/libs/system/src/role/role.service.ts:214:11)\n    at async SysRoleController.update (apps/server/apps/api/src/modules/system/role/role.controller.ts:88:20)",
+    "status_code": 200,
+    "path": "/w/v1/system/role/1495be4b-1b80-5161-9f0f-015ac5ca47d0",
+    "method": "PUT",
+    "headers": {
+      "host": "demo.walnut-admin.example",
+      "accept": "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "referer": "https://demo.walnut-admin.example/",
+      "x-request-id": "req_ab7ec4344139f5ed",
+      "x-language": "zh_CN",
+      "x-timezone": "Asia/Shanghai",
+      "cookie": "[FILTERED]",
+      "x-sign": "[FILTERED]"
+    },
+    "payload": {
+      "body": {
+        "roleName": "auditor",
+        "dataScope": 9,
+        "deptIds": [
+          "DEMO-FUNC-AUDIT"
+        ]
+      },
+      "query": {},
+      "params": {}
+    },
+    "raw_payload": null,
+    "error_type": "BadRequestException",
+    "user_id": "6f0a18f3-711f-5f97-9348-f5275b249b40",
+    "response_code": "40000",
+    "response_msg": "请求参数错误",
+    "ip": "203.0.113.220",
+    "env": "production",
+    "created_at": "2026-12-18T10:52:14.000Z"
+  },
+  {
+    "id": "01a28916-9018-700a-b1e9-45af0f999d57",
+    "message": "duplicate key value violates unique constraint \"uq_user_name\"",
+    "stack": "QueryFailedError: duplicate key value violates unique constraint \"uq_user_name\"\n    at PostgresQueryRunner.query (node_modules/typeorm/driver/postgres/PostgresQueryRunner.js:214:19)\n    at async SysUserService.create (apps/server/libs/identity/src/user/services/user.crud.service.ts:118:12)\n    at async SysUserController.create (apps/server/apps/api/src/modules/system/identity/user.controller.ts:92:14)",
+    "status_code": 200,
+    "path": "/w/v1/system/user",
+    "method": "POST",
+    "headers": {
+      "host": "demo.walnut-admin.example",
+      "accept": "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "referer": "https://demo.walnut-admin.example/",
+      "x-request-id": "req_4ef759945dfc655f",
+      "x-language": "zh_CN",
+      "x-timezone": "Asia/Shanghai",
+      "cookie": "[FILTERED]",
+      "x-sign": "[FILTERED]"
+    },
+    "payload": {
+      "body": {
+        "userName": "demo.bai.lu",
+        "nickName": "白露",
+        "gender": 2,
+        "roles": []
+      },
+      "query": {},
+      "params": {}
+    },
+    "raw_payload": null,
+    "error_type": "QueryFailedError",
+    "user_id": "6f0a18f3-711f-5f97-9348-f5275b249b40",
+    "response_code": "40001",
+    "response_msg": "数据已存在",
+    "ip": "203.0.113.220",
+    "env": "production",
+    "created_at": "2026-12-18T12:18:07.000Z"
+  },
+  {
+    "id": "01a28963-5c40-700b-b8b2-1a71e5e2bdbd",
+    "message": "Cannot read properties of undefined (reading 'data')",
+    "stack": "TypeError: Cannot read properties of undefined (reading 'data')\n    at SysLocaleSharedService.getLocaleMessage (apps/server/libs/system/src/locale/shared/locale.shared.service.ts:83:66)\n    at async LocaleController.getLocaleMessage (apps/server/apps/api/src/modules/system/locale/locale.controller.ts:205:22)\n    at async RouterExecutionContext.run (node_modules/@nestjs/core/router/router-execution-context.js:46:28)",
+    "status_code": 200,
+    "path": "/w/v1/system/locale/message/en_US",
+    "method": "GET",
+    "headers": {
+      "host": "demo.walnut-admin.example",
+      "accept": "application/json, text/plain, */*",
+      "content-type": "application/json",
+      "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1",
+      "referer": "https://demo.walnut-admin.example/",
+      "x-request-id": "req_0b17ebcb9add0d96",
+      "x-language": "zh_CN",
+      "x-timezone": "Asia/Shanghai",
+      "cookie": "[FILTERED]",
+      "x-sign": "[FILTERED]"
+    },
+    "payload": {
+      "body": {},
+      "query": {
+        "cache": "1"
+      },
+      "params": {}
+    },
+    "raw_payload": null,
+    "error_type": "TypeError",
+    "user_id": "23f8e9f1-da1a-573f-80d6-823a468e1d4e",
+    "response_code": "50000",
+    "response_msg": "服务器内部错误",
+    "ip": "198.51.100.121",
+    "env": "production",
+    "created_at": "2026-12-18T13:42:00.000Z"
+  }
+]

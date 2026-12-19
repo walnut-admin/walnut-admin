@@ -1,5 +1,4 @@
-import process from 'node:process'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AuthOrphanSessionPurgeService } from '../session-orphan.purge.service'
 
 /**
@@ -78,10 +77,13 @@ function createHarness(options?: { dryRun?: boolean }) {
     }),
   }
 
-  if (options?.dryRun === true) {
-    process.env.AUTH_CLEANUP_DRY_RUN = 'true'
-  } else {
-    delete process.env.AUTH_CLEANUP_DRY_RUN
+  const policyRuntime = {
+    resolveRuntimePolicy: vi.fn(async (_key: string, resolveOptions: { baseline: unknown }) => ({
+      ...resolveOptions,
+      value: { ...(resolveOptions.baseline as object), dryRun: options?.dryRun === true },
+      decision: 'applied',
+      reason: 'enforce_applied',
+    })),
   }
 
   const service = new AuthOrphanSessionPurgeService(
@@ -89,18 +91,25 @@ function createHarness(options?: { dryRun?: boolean }) {
     redis as never,
     dataSource as never,
     runner as never,
+    policyRuntime as never,
   )
 
-  return { service, unlink, dataSource, runner, oldKey, newKey, withRtKey, unknownAgeKey }
+  return {
+    service,
+    unlink,
+    dataSource,
+    runner,
+    oldKey,
+    newKey,
+    withRtKey,
+    unknownAgeKey,
+    policyRuntime,
+  }
 }
 
 function uuidOf(sid: string) {
   return `${sid.slice(0, 8)}-${sid.slice(8, 12)}-${sid.slice(12, 16)}-${sid.slice(16, 20)}-${sid.slice(20, 32)}`
 }
-
-afterEach(() => {
-  delete process.env.AUTH_CLEANUP_DRY_RUN
-})
 
 describe('authOrphanSessionPurgeService', () => {
   it('只删「老且无 RT 行」的键；新会话 / 有 RT 行 / 年龄未知都保留', async () => {

@@ -2,7 +2,11 @@ import type { IncomingMessage } from 'node:http'
 import type { AddressInfo, Server as NetServer } from 'node:net'
 import type { LocalIntent } from './local-api'
 import { createServer as createNetServer } from 'node:net'
-import { DESKTOP_LOCAL_PORTS, DESKTOP_LOCAL_PROTOCOL } from '@walnut/contract/desktop'
+import {
+  DESKTOP_LOCAL_PORTS,
+  DESKTOP_LOCAL_PROTOCOL,
+  WalnutAdminDesktopLocalPaths,
+} from '@walnut/contract/desktop'
 import { describe, expect, it } from 'vitest'
 import {
   applyDesktopClientTypeHeader,
@@ -354,6 +358,21 @@ describe('startLoopbackServer 固定端口绑定', () => {
       expect(logs.some((line) => line.includes(`port=${occupied} skipped reason=in-use`))).toBe(
         true,
       )
+      expect(server.status.mode).toBe('discovery')
+      expect(server.status.degraded).toBe(false)
+      expect(server.status.degradedReason).toBe('none')
+      expect(server.status.origin).toBe(`http://127.0.0.1:${free}`)
+      expect(server.status.discovery).toMatchObject({
+        available: true,
+        port: free,
+        helloUrl: `http://127.0.0.1:${free}${WalnutAdminDesktopLocalPaths.HELLO}`,
+      })
+      expect(server.status.ports.configured).toEqual([occupied, free])
+      expect(server.status.ports.attempted).toEqual([
+        { port: occupied, outcome: 'in-use' },
+        { port: free, outcome: 'bound' },
+      ])
+      expect(server.status.ports.bound).toBe(free)
     } finally {
       await server.close()
       await closeNetServer(blocker)
@@ -432,6 +451,14 @@ describe('startLoopbackServer 固定端口绑定', () => {
       expect(server.localApiEnabled).toBe(false)
       expect(server.discoveryPort).toBeNull()
       expect(DESKTOP_LOCAL_PORTS).not.toContain(server.port)
+      expect(server.status.mode).toBe('disabled')
+      expect(server.status.degradedReason).toBe('local-api-disabled')
+      expect(server.status.localApiEnabled).toBe(false)
+      expect(server.status.discovery.available).toBe(false)
+      expect(server.status.discovery.helloUrl).toBeNull()
+      expect(server.status.ports.configured).toEqual([...DESKTOP_LOCAL_PORTS])
+      expect(server.status.ports.attempted).toEqual([])
+      expect(server.status.ports.bound).toBeNull()
 
       const response = await fetch(`http://127.0.0.1:${server.port}/v1/desktop/hello`)
       expect(response.status).toBe(404)
@@ -467,6 +494,18 @@ describe('startLoopbackServer 固定端口绑定', () => {
       expect(server.discoveryPort).toBeNull()
       expect([firstPort, secondPort]).not.toContain(server.port)
       expect(errors.some((line) => line.includes('固定发现端口全部不可用'))).toBe(true)
+      expect(server.status.mode).toBe('degraded')
+      expect(server.status.degraded).toBe(true)
+      expect(server.status.degradedReason).toBe('ports-unavailable')
+      expect(server.status.origin).toBe(`http://127.0.0.1:${server.port}`)
+      expect(server.status.discovery.available).toBe(false)
+      expect(server.status.discovery.helloUrl).toBeNull()
+      expect(server.status.ports.configured).toEqual([firstPort, secondPort])
+      expect(server.status.ports.attempted).toEqual([
+        { port: firstPort, outcome: 'in-use' },
+        { port: secondPort, outcome: 'in-use' },
+      ])
+      expect(server.status.ports.bound).toBeNull()
 
       // 发现面关闭时深链仍可用：本地路由返回 404，而不是 SPA fallback
       const response = await fetch(`http://127.0.0.1:${server.port}/v1/desktop/hello`)

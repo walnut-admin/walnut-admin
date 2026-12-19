@@ -1,5 +1,10 @@
 import { Module } from '@nestjs/common'
-import { AuthCookieModule, AuthDeviceKeyModule, AuthLoginIntentModule } from '@walnut-server/auth'
+import {
+  AuthCookieModule,
+  AuthDeviceKeyModule,
+  AuthLoginIntentModule,
+  AuthRefreshSharedModule,
+} from '@walnut-server/auth'
 import { AuthRequestOriginGuard } from '../../auth-request-origin.guard'
 import { DeviceKeyController } from './device-key.controller'
 import { DeviceController } from './device.controller'
@@ -12,7 +17,7 @@ import { DeviceController } from './device.controller'
  * （无状态，只读 ConfigService）。设备密钥模块单独聚合，见 `device-key.module.ts`。
  */
 @Module({
-  imports: [AuthLoginIntentModule, AuthDeviceKeyModule, AuthCookieModule],
+  imports: [AuthLoginIntentModule, AuthDeviceKeyModule, AuthCookieModule, AuthRefreshSharedModule],
   controllers: [DeviceController, DeviceKeyController],
   providers: [AuthRequestOriginGuard],
 })

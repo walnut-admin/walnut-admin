@@ -30,6 +30,7 @@ interface SseStub {
 interface Harness {
   controller: OAuthGiteeController
   sse: SseStub
+  oauth: { loginWithOAuth: ReturnType<typeof vi.fn> }
   close: ReturnType<typeof vi.fn>
   observable: { subscribe: ReturnType<typeof vi.fn> }
   risk: { collect: ReturnType<typeof vi.fn> }
@@ -70,15 +71,18 @@ function createHarness(
     sendToClient: vi.fn(() => true),
   }
 
-  const tokens = {
-    generateAuthTokens: rejectTokens
+  const oauth = {
+    loginWithOAuth: rejectTokens
       ? vi.fn(async () => {
           throw new Error('token generation failed')
         })
       : vi.fn(async () => ({
+          userId: 'user-1',
           accessToken: 'at-1',
           refreshTokenJti: 'jti-1',
           authSessionKey: 'sk-1',
+          clientType: 'admin-web',
+          sessionId: 'session-1',
         })),
   }
 
@@ -87,16 +91,15 @@ function createHarness(
 
   const controller = new OAuthGiteeController(
     {} as never,
-    tokens as never,
+    oauth as never,
     sse as never,
     { setRTJtiCookie: vi.fn() } as never,
     risk as never,
-    { verifyIdentity: vi.fn(async () => undefined) } as never,
     {} as never,
     (logAuthSharedService ?? authLogStub) as never,
   )
 
-  return { controller, sse, close, observable, risk, authLogStub }
+  return { controller, sse, oauth, close, observable, risk, authLogStub }
 }
 
 /**
@@ -115,15 +118,20 @@ const requestWithoutState = {
   realIp: '203.0.113.7',
 } as never
 
-const txContext = { em: {} } as never
-const user = { userId: 'user-1' } as never
+const resolution = {
+  provider: 'gitee',
+  providerUserId: 'gitee-1',
+  userName: 'Alice',
+  email: 'someone@example.com',
+  avatar: '',
+} as never
 const i18n = { lang: 'en-US', t: (key: string) => `translated:${key}` } as never
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('oAuth gitee sse channel (F-04)', () => {
+describe('oAuth gitee sse channel', () => {
   it('订阅频道键只来自 device cookie：URL 段 fp 被忽略', async () => {
     const { controller, sse, close, observable } = createHarness()
     const on = vi.fn<(event: string, listener: () => void) => void>()
@@ -152,10 +160,17 @@ describe('oAuth gitee sse channel (F-04)', () => {
   })
 
   it('回调投递到 state 绑定的设备频道（request 桩没有 device cookie）', async () => {
-    const { controller, sse } = createHarness()
+    const { controller, sse, oauth } = createHarness()
 
-    await controller.callback(user, txContext, request, i18n)
+    await controller.callback(resolution, request, i18n)
 
+    // service 拿到 state 绑定的设备 / 语言 / 端，事务在 service 内完成
+    expect(oauth.loginWithOAuth).toHaveBeenCalledWith({
+      ...(resolution as Record<string, unknown>),
+      language: 'en-US',
+      deviceId: DEVICE_ID,
+      clientContext: { clientType: 'admin-web', isBrowser: true, declared: false },
+    })
     expect(sse.sendToClient).toHaveBeenCalledWith(DEVICE_CHANNEL, {
       success: true,
       message: 'success',
@@ -170,18 +185,19 @@ describe('oAuth gitee sse channel (F-04)', () => {
   })
 
   it('guard 没有消费 state（无 req.oauthState）时 fail-closed：不生成令牌、不投递', async () => {
-    const { controller, sse } = createHarness()
+    const { controller, sse, oauth } = createHarness()
 
-    await expect(controller.callback(user, txContext, requestWithoutState, i18n)).rejects.toThrow()
+    await expect(controller.callback(resolution, requestWithoutState, i18n)).rejects.toThrow()
 
+    expect(oauth.loginWithOAuth).not.toHaveBeenCalled()
     expect(sse.sendToClient).not.toHaveBeenCalled()
   })
 
-  it('失败分支也投递到设备频道，日志里只留投递结果（F-06）', async () => {
+  it('失败分支（事务已回滚）也投递到设备频道，日志里只留投递结果', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
     const { controller, sse } = createHarness(true)
 
-    await controller.callback(user, txContext, request, i18n)
+    await controller.callback(resolution, request, i18n)
 
     expect(sse.sendToClient).toHaveBeenCalledWith(DEVICE_CHANNEL, {
       success: false,
@@ -193,13 +209,13 @@ describe('oAuth gitee sse channel (F-04)', () => {
     expect(logged).toContain('sse delivered=')
   })
 
-  it('风控采集 reject 被 catch 兜住，不产生 unhandledRejection（F-05）', async () => {
+  it('风控采集 reject 被 catch 兜住，不产生 unhandledRejection', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
     const { controller, risk } = createHarness(true)
 
     risk.collect.mockRejectedValue(new Error('redis down'))
 
-    await controller.callback(user, txContext, request, i18n)
+    await controller.callback(resolution, request, i18n)
 
     // fire-and-forget 的 catch 回调必须跑完（未兜住时 vitest 会报 unhandled rejection）
     await vi.waitFor(() => {
@@ -207,7 +223,7 @@ describe('oAuth gitee sse channel (F-04)', () => {
     })
   })
 
-  it('业务失败（handler 内 catch）→ 登录指标 result=failure，不是 success（R3-B0）', async () => {
+  it('业务失败（handler 内 catch）→ 登录指标 result=failure，不是 success', async () => {
     vi.spyOn(I18nContext, 'current').mockReturnValue({ t: (key: string) => key } as never)
     const authLog = createAuthLogHarness()
     const { controller } = createHarness(true, authLog.service)
@@ -218,7 +234,7 @@ describe('oAuth gitee sse channel (F-04)', () => {
       oauthState: { lang: 'en-US', deviceId: DEVICE_ID },
     } as never
 
-    await controller.callback(user, txContext, failedRequest, i18n)
+    await controller.callback(resolution, failedRequest, i18n)
 
     // @WalnutAdminDecoratorAuthLog 的 tap.next：handler 正常返回（200 静态页）就会
     // 按 success=true 记一次；handler catch 里的失败标记必须把这条压成 failure。

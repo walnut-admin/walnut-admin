@@ -5,16 +5,16 @@ import type { ValidationError } from 'class-validator'
 import type { DataSource } from 'typeorm'
 import { join } from 'node:path'
 import process from 'node:process'
-import { ClassSerializerInterceptor, ValidationPipe, VersioningType } from '@nestjs/common'
+import { ClassSerializerInterceptor, Logger, ValidationPipe, VersioningType } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { NestFactory, Reflector } from '@nestjs/core'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import { apiReference } from '@scalar/nestjs-api-reference'
-import { AppTechRedisService } from '@walnut-server/cache'
-import { legacyAuthEnvWarnings } from '@walnut-server/config/utils/auth-enforce'
+import { AppTechRedisService, workerHeartbeatKeyPattern } from '@walnut-server/cache'
 import {
   authRuntimeWarnings,
   formatAuthRuntimeSummary,
+  formatInstanceSummary,
 } from '@walnut-server/config/utils/auth-runtime-summary'
 import { formatJwtKeyRingSummary } from '@walnut-server/config/utils/jwt-key-ring'
 import { WalnutAdminConstAppEnv, WalnutAdminEnv } from '@walnut-server/const/app/env'
@@ -23,7 +23,10 @@ import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/
 import {
   AuthMetricsService,
   collectAuthCleanupMetrics,
+  collectAuthSessionMetrics,
+  collectAuthWorkerHeartbeatMetrics,
   MetricsService,
+  resolveAuthEventBusConfig,
 } from '@walnut-server/observability'
 import { JwtKeyRingService } from '@walnut-server/token'
 
@@ -33,7 +36,7 @@ import { useContainer } from 'class-validator'
 import { AppModule } from './app/app.module'
 import { mountMetricsRoute } from './app/metrics.composition'
 import { mountProbeRoutes, setDraining } from './app/probes.composition'
-import { warnIfWorkerStandalone } from './app/schedule.composition'
+import { isWorkerStandalone, warnIfWorkerStandalone } from './app/schedule.composition'
 import { createSwaggerDocument } from './common/swagger/swagger.document'
 import { WalnutAdminLogger } from './modules/techniques/logger'
 import { SocketIoAdapter } from './socket/socket.adapter'
@@ -43,7 +46,19 @@ import { SocketIoAdapter } from './socket/socket.adapter'
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: WalnutAdminLogger,
+    // Sign v2：Nest body parser 的 verify hook 把解析前原始字节挂到 `req.rawBody`；body hash
+    // 基于实际 wire 字节，不改 DTO / ValidationPipe / 加密拦截器顺序。拿不到 rawBody 的
+    // 非空 body v2 请求一律 40112，不降级 v1。
+    rawBody: true,
   })
+
+  // 启动摘要统一走 Nest Logger（Winston 终端 + logs/application / error 文件），
+  // 不再绕过日志管道用 console.log/warn；[AuthConfig] / [AuthKeys] / [Instance] 保持可 grep。
+  const bootstrapLogger = new Logger('Bootstrap')
+  const authConfigLogger = new Logger('AuthConfig')
+  const authKeysLogger = new Logger('AuthKeys')
+  const instanceLogger = new Logger('Instance')
+  const metricsLogger = new Logger('Metrics')
 
   const configService = app.get(ConfigService)
   const APIPrefix = configService.get<string>('app.api.prefix')!
@@ -53,22 +68,28 @@ async function bootstrap() {
   const env = configService.get<string>('NODE_ENV')!
 
   // 强制开关的生效值与来源必须启动可见（grep `[AuthConfig]`），且不含任何 secret。
-  // K6：旧 env 已删除，出现即忽略 + warn（部署方需从 env 文件删除）。
+  const instanceIdentity = resolveAuthEventBusConfig()
   const authConfig = configService.get<IWalnutAuthConfig>('auth')
   if (authConfig !== undefined) {
-    console.log(formatAuthRuntimeSummary(authConfig, { nodeEnv: env }))
+    authConfigLogger.log(
+      formatAuthRuntimeSummary(authConfig, {
+        nodeEnv: env,
+        instanceIdentity: {
+          instanceId: instanceIdentity.instanceId,
+          role: instanceIdentity.role,
+          eventBusChannel: instanceIdentity.channel,
+        },
+      }),
+    )
     for (const warning of authRuntimeWarnings(authConfig, { nodeEnv: env })) {
-      console.warn(warning)
+      authConfigLogger.warn(warning)
     }
-  }
-  for (const warning of legacyAuthEnvWarnings(process.env)) {
-    console.warn(warning)
   }
 
   // 2A：JWT key ring 的启动可见面（grep `[AuthKeys]`）。只打印 kid 列表与保留期提示，
   // 不打印任何 secret —— 轮换 runbook 用 previous 列表核对「旧 key 是否还在 ring 里」。
   const keyRingService = app.get(JwtKeyRingService)
-  console.log(
+  authKeysLogger.log(
     formatJwtKeyRingSummary(keyRingService.getSummary(), {
       accessTtlSeconds: configService.get<number>('jwt.access.expire') ?? 0,
       refreshTtlSeconds: configService.get<number>('jwt.refresh.expire') ?? 0,
@@ -119,17 +140,38 @@ async function bootstrap() {
     // R3-B2：清理任务跑在 worker（无 HTTP 端点），结果写 `AUTH:CLEANUP:*`；
     // api 每次 scrape 前读回并 set Gauge。Redis 抖动只跳过本次刷新。
     beforeRender: async () => {
-      await collectAuthCleanupMetrics(
-        app.get(AppTechRedisService).getClient(),
+      const redisClient = app.get(AppTechRedisService).getClient()
+      await collectAuthCleanupMetrics(redisClient, app.get(AuthMetricsService))
+      // R3-B3：worker 无 HTTP 端点，心跳键（每实例独立键）读回为 Prometheus Gauge
+      await collectAuthWorkerHeartbeatMetrics(redisClient, app.get(AuthMetricsService), {
+        pattern: workerHeartbeatKeyPattern(),
+      })
+      // AU-30：现役会话按 PG 全局聚合（多副本值一致；聚合取 max by (job)）
+      await collectAuthSessionMetrics(
+        app.get<DataSource>(getDataSourceToken(WalnutPGConnectionName)),
         app.get(AuthMetricsService),
       )
     },
   })
 
+  // [Instance] 摘要每个进程只打一次（api / worker 各自进程；多实例按 instanceId 区分）
+  instanceLogger.log(
+    formatInstanceSummary({
+      instanceId: instanceIdentity.instanceId,
+      role: instanceIdentity.role,
+      workerStandalone: isWorkerStandalone(),
+      eventBusEnabled: instanceIdentity.enabled,
+      eventBusChannel: instanceIdentity.channel,
+      metricsEnabled: metricsMounted,
+    }),
+  )
+
   if (metricsMounted) {
-    console.log('[Metrics] /internal/metrics mounted (Bearer token required; token is not logged)')
+    metricsLogger.log(
+      '[Metrics] /internal/metrics mounted (Bearer token required; token is not logged)',
+    )
   } else if (metricsConfig?.enabled === true) {
-    console.warn(
+    metricsLogger.warn(
       '[Metrics] METRICS_ENABLED=true but /internal/metrics is NOT mounted (METRICS_TOKEN invalid)',
     )
   }
@@ -225,10 +267,10 @@ async function bootstrap() {
   process.on('SIGTERM', () => setDraining(true))
   process.on('SIGINT', () => setDraining(true))
 
-  console.log(`APP is running in ${env} mode on ${await app.getUrl()}`)
+  bootstrapLogger.log(`APP is running in ${env} mode on ${await app.getUrl()}`)
   // 与挂载条件同一判据：生产没挂文档就不要打「文档在这里」的日志（否则是误导性的暴露暗示）
   if (WalnutAdminEnv !== WalnutAdminConstAppEnv.PROD) {
-    console.log(`Swagger document is host on ${await app.getUrl()}/${openapiPrefix}`)
+    bootstrapLogger.log(`Swagger document is host on ${await app.getUrl()}/${openapiPrefix}`)
   }
 }
 void bootstrap()

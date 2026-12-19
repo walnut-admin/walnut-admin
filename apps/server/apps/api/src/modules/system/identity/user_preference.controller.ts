@@ -3,10 +3,9 @@ import { ApiTags } from '@nestjs/swagger'
 
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  AuthenticatedOnly,
   Public,
   RequireClientType,
-  RequireRealm,
-  WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardLockFree,
@@ -21,7 +20,7 @@ import {
   SysUserPreferenceResponseDTO,
   SysUserPreferenceService,
 } from '@walnut-server/identity'
-import { ClientType, Realm, SystemEndpointRoutes, SystemPermissions } from '@walnut/contract'
+import { ClientType, SystemEndpointRoutes } from '@walnut/contract'
 
 @Controller(SystemEndpointRoutes.USER_PREFERENCE)
 @ApiTags('system/user/preference')
@@ -53,14 +52,14 @@ export class SysUserPreferenceController {
     return new SysUserPreferenceResponseDTO(res)
   }
 
+  // 偏好属于账号自助面（app / admin 双域、仅当前 userId）；不挂管理权限点。
   @Patch('basic')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.PREFERENCE.UPDATE_BASIC)
   @ApiWalnutOkResponse({
     description: 'Update current user basic preference',
     primitive: 'boolean',
   })
-  @RequireRealm(Realm.ADMIN)
+  @AuthenticatedOnly()
   async basic(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Body() payload: SysUserPreferenceDTOBasicRequest,
@@ -70,12 +69,11 @@ export class SysUserPreferenceController {
 
   @Patch('accessibility')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.PREFERENCE.UPDATE_ACCESSIBILITY)
   @ApiWalnutOkResponse({
     description: 'Update current user accessibility preference',
     primitive: 'boolean',
   })
-  @RequireRealm(Realm.ADMIN)
+  @AuthenticatedOnly()
   async accessibility(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Body() payload: SysUserPreferenceDTOAccessibilityRequest,
@@ -85,12 +83,11 @@ export class SysUserPreferenceController {
 
   @Patch('theme')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.PREFERENCE.UPDATE_THEME)
   @ApiWalnutOkResponse({
     description: 'Update current user theme preference',
     primitive: 'boolean',
   })
-  @RequireRealm(Realm.ADMIN)
+  @AuthenticatedOnly()
   async theme(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Body() payload: SysUserPreferenceDTOThemeRequest,
@@ -100,12 +97,11 @@ export class SysUserPreferenceController {
 
   @Patch('layout')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.PREFERENCE.UPDATE_LAYOUT)
   @ApiWalnutOkResponse({
     description: 'Update current user layout preference',
     primitive: 'boolean',
   })
-  @RequireRealm(Realm.ADMIN)
+  @AuthenticatedOnly()
   async layout(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Body() payload: SysUserPreferenceDTOLayoutRequest,

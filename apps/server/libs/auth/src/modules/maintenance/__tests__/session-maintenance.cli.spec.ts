@@ -209,13 +209,31 @@ describe('输出格式：人读摘要 / JSON 白名单', () => {
       ...report(),
       revoked: 1,
       sessionKeysRevoked: 1,
+      sessionKeysRetried: 0,
       sessionKeyDeleteFailures: 0,
+      failedSessionKeys: [],
     })
 
     expect(text).toContain('[SessionMaintenance] apply')
     expect(text).toContain('revoked=1')
     expect(text).toContain('sessionKeysRevoked=1')
+    expect(text).toContain('sessionKeysRetried=0')
     expect(text).toContain('sessionKeyDeleteFailures=0')
+  })
+
+  it('apply 摘要列出失败会话键并提示可重跑重试', () => {
+    const text = formatSessionMaintenanceApply({
+      ...report(),
+      revoked: 1,
+      sessionKeysRevoked: 0,
+      sessionKeysRetried: 0,
+      sessionKeyDeleteFailures: 1,
+      failedSessionKeys: [{ userId: 'u1', deviceId: 'd1', sessionId: 's1' }],
+    })
+
+    expect(text).toContain('failedSessionKeys=')
+    expect(text).toContain('"sessionId":"s1"')
+    expect(text).toContain('待清理标记')
   })
 
   it('stats 摘要以 [AuthMetrics] active_sessions 开头', () => {

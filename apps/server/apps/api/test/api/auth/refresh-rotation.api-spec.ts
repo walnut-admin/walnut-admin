@@ -2,7 +2,11 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutApiClient, WalnutAuthTokens } from '../helpers/api-client'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
-import { AuthClientPolicyService, AuthRefreshSharedService } from '@walnut-server/auth'
+import {
+  AuthClientPolicyService,
+  AuthRefreshSharedService,
+  AuthSessionService,
+} from '@walnut-server/auth'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
@@ -71,8 +75,8 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
 
   async function setAdminWebPolicy(patch: { status?: boolean }): Promise<void> {
     await api.pgDataSource.query(
-      'UPDATE auth_client_policy SET status = COALESCE($2, status) WHERE client_type = $1',
-      ['admin-web', patch.status ?? null],
+      'UPDATE auth_client_policy SET status = COALESCE($2, status) WHERE realm = $3 AND client_type = $1',
+      ['admin-web', patch.status ?? null, 'admin'],
     )
     policy().invalidate()
   }
@@ -128,7 +132,7 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
     expect(oldRow).toEqual([{ revoked: true, revoke_reason: 'rotate' }])
   })
 
-  it('P1-8 CSRF：跨站 Origin 的 refresh / signout → 40000，RT 行保持现役', async () => {
+  it('CSRF：跨站 Origin 的 refresh / signout → 40000，RT 行保持现役', async () => {
     const [before] = await activeRows()
     if (before === undefined) throw new Error('active RT row missing')
 
@@ -174,7 +178,7 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
     expect(await activeRows()).toEqual([before])
   })
 
-  it('P0-C：浏览器自报 miniapp —— K6 起按 40121 拒绝，不轮换也不回 token', async () => {
+  it('浏览器自报 miniapp 按 40121 拒绝，不轮换也不回 token', async () => {
     const [before] = await activeRows()
     if (before === undefined) throw new Error('active RT row missing')
 
@@ -218,7 +222,12 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
   })
 
   it('原生 RT 行（miniapp）header / body 双通道照常，响应体回新 jti', async () => {
-    const miniappSid = randomUUID().replaceAll('-', '')
+    const { sessionId: miniappSid } = await app
+      .get(AuthSessionService)
+      .createAuthSession(fixture.userId, api.deviceId, undefined, {
+        clientType: 'miniapp',
+        realm: 'app',
+      })
     const nativeJti = await app
       .get(AuthRefreshSharedService)
       .generateRefreshToken(fixture.userId, api.deviceId, miniappSid, undefined, {
@@ -258,7 +267,7 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
     }
   })
 
-  it('P1-5：signout 后同设备重登 —— 必须新 jti，旧 jti 不复活', async () => {
+  it('signout 后同设备重登 —— 必须新 jti，旧 jti 不复活', async () => {
     const [before] = await activeRows()
     if (before === undefined) throw new Error('active RT row missing')
 
@@ -325,7 +334,12 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
   })
 
   it('设备不匹配：持 A 设备的原生行 jti 用 B 设备刷新 → 40102 且不撤销任何行', async () => {
-    const nativeSid = randomUUID().replaceAll('-', '')
+    const { sessionId: nativeSid } = await app
+      .get(AuthSessionService)
+      .createAuthSession(fixture.userId, api.deviceId, undefined, {
+        clientType: 'miniapp',
+        realm: 'app',
+      })
     const nativeJti = await app
       .get(AuthRefreshSharedService)
       .generateRefreshToken(fixture.userId, api.deviceId, nativeSid, undefined, {

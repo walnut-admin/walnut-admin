@@ -96,21 +96,39 @@ effective 角色集合**恰好只有 visitor** → 40105（通过 `Authorization
 导航需求 —— 导航来自 `/auth/permissions`）与设备敏感读端点（P0-B）。
 
 **敏感操作守卫** `WalnutAdminGuardSensitive`（`@WalnutAdminGuardRequireSensitive({ level,
-type })`）：要求已登录；Redis 键 `sensitive_op:<userId>:<deviceId>:<level>` 存在即放行
-（TTL 15 分钟），否则 40119 并在 `meta` 里带 `checkVerificationStatus` 的结果
-（是否需要验证、剩余秒数、可用方式、首选方式）**外加 `level` 与 `operationType`** ——
-后两个是 `POST /security/sensitive/verify` 的必填入参，客户端从请求自身推导不出来，必须随
-挑战描述符下发。敏感级别的验证方式策略在
-`sensitive.config.ts` 的 `SECURITY_LEVEL_STRATEGIES`；`POST /security/sensitive/verify`
-成功后才写授权键（没有 ticket / 一次性凭证：授权是设备级的，客户端验证通过后**重放原请求**
-即可放行）。
+type })`）与 `WalnutAdminGuardSensitiveTarget`（`@WalnutAdminGuardRequireSensitiveForTarget`）：
+要求已登录；**Round7 P0（2026-12-20）起校验一次性 step-up ticket**（请求头 `X-Sign-Ticket`），
+不再读写旧 `sensitive_op:<userId>:<deviceId>:<level>`（15 分钟设备级授权已下线，遗留键不放行）。
+判定 / 挑战生成共用 `guards/sensitive-step-up.ts` 的 `assertSensitiveTicket`：
+
+1. 绑定由**服务端请求事实**构造：`userId / deviceId / sid / realm / action`（`METHOD + route
+   pattern`）/ `resourceHash`（route params + query 稳定序列化）/ `bodyHash`（请求体稳定 JSON 的
+   SHA-256）；
+2. 无票 / 票无效 / 过期 / 重放 / 绑定不符 → 签发 `SECURITY:SENSITIVE:CHALLENGE:<challengeId>`
+   （TTL 120s，绑定上述事实 + `level / operationType`）→ 40119，`meta` 带 `needsVerification /
+   level / operationType / availableMethods / preferredMethod / challengeId / challengeExpiresAt /
+   reason`；
+3. `POST /security/sensitive/verify` 用 `challengeId` + 凭据校验 → `GETDEL` 原子消费 challenge →
+   返回一次性 `{ ticket, expiresAt }`（TTL 45s，随机 256bit，Redis 只存 `sha256(ticket)`）；
+4. 目标请求带 ticket 重放 → Lua 原子 `GET + DEL + 写 USED 墓碑`，再逐字段核对绑定 → 放行
+   （**消费即焚**：handler 前已消费，业务失败需重新验证）。
+
+验证方式策略在 `sensitive.config.ts` 的 `SECURITY_LEVEL_STRATEGIES`；`40119` / verify 的
+细分错误语义、覆盖清单、审计与客户端重试语义见
+[设备与请求安全 §5.5](../permissions/request-security.md#sensitive)。旧 OPAQUE reauth ticket
+（`AUTH_REAUTH_TICKET`，300s，涉及 `POST /auth/opaque/user/reauth/*`）与 `MFA_ENROLL` ticket
+仍用于改密 start / 首次绑定 MFA，属于独立再认证，与 step-up ticket 叠加（不互相替代）。
 
 **functional 守卫**（`WalnutAdminGuardFunctional`，经
-`@WalnutAdminDecoratorFunctionalGuard(KEY, detailKey?, options?)`）：读 `APP:SETTING`，
-键缺失或 detail 缺失时**放行**，值 `!= 1` 时 50301。这是「零配置默认开启、显式关闭才拦」
-的语义。P1-17 起支持 `{ defaultClosed: true }` 的 opt-in 语义（键/detail 缺失即
-50301）；P1-10（2026-12-11）起 Google 登录已补全、不再使用该选项，当前仓库内没有
-`defaultClosed` 端点 —— 保留能力供将来「上线前默认关闭」的新 provider 使用。
+`@WalnutAdminDecoratorFunctionalGuard(KEY, detailKey?, options?)`）：读 `APP:SETTING`。
+**迁移到 Policy Center 的安全敏感键**（`isWalnutAdminMigratedAppSettingKey`，含 `app.auth.*`、
+`app.global.*`、`app.functional.role`）恒 **fail-closed**：先按 Policy Center registry schema 校验完整
+形状（对象型键须字段齐全、类型与范围合法；仅历史 `app.auth.email` / `app.auth.phone` 的
+`dailyLimit` 允许缺省），缓存缺键 / 坏 JSON / 部分对象（如只有 `{"authEnable":1}`）/ detailKey
+缺失或未声明 / 开关值不为 `1` 一律 **50301**（2026-12-17 复审修复；不再依赖 `defaultClosed`）。
+**通用前端功能键**（非迁移键）保留历史「缺省放行、显式关闭才拦」口径：键或 detail 缺失时放行，
+值 `!= 1` 时 50301；`{ defaultClosed: true }` 仍可让通用键在缺省 / 坏 JSON 时 50301。当前仓库内
+安全迁移键无需该选项即 fail-closed。
 
 **throttle** 由全局 `WalnutAdminGuardThrottler`（链尾、Authorization 之前）执行；挂了
 `@WalnutAdminDecoratorThrottle(...)` 的端点（CAP challenge/redeem、`system/device/initial`、
@@ -196,6 +214,14 @@ CUSTOM 改为部门清单后，角色成员变化不再影响同角色其他成�
 
 ## 2. 签名体系
 
+> **2026-12-20 Round7 已落地（收口 main `b6c56772`）**：**Sign v2**（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 10 字段含 **UA** / `ticketId`；
+> wire body SHA-256；`kid=e<epoch>` 12h；past 120s / future 60s → 40113；nonce `:V2:<kid>:` TTL 240s；默认 `dual` + 高敏清单；四端全量 + 匿名单因子）、
+> **一次性 step-up ticket**（`X-Sign-Ticket`；旧 15 分钟 `sensitive_op:*` 下线）、**响应签名 `X-Response-Sign`**（白名单成功 JSON + 客户端 fail-closed）、
+> **R2-B 旧钥 proof / reset**、**旧签名退役**（`MiniAppSignService` / `NativeSignService` / `SIGN_MINIAPP*` / `/security/sign/miniapp/key` → 40400 全删）均已实施。
+> `exportKey` 仍为**客户端加密根**（`48e50c47` 等；服务端不签发 `sessionDataKey` / `sessionExportKey`；`sessionKey` 仍为签名根、v2 不消费 `exportKey`）。
+> 实现摘要见 [Round7 实现摘要](../../monorepo/round7-signing-hardening.md)；口径见[设备与请求安全 §5.4 / §9](../permissions/request-security.md#planned-sign-v2) 与 [ADR 0054（Accepted）](../../adr/0054-request-signing-hardening-v2-and-device-proof.md)。
+> **P1/P2 未实施**（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限）。
+
 ### 2.1 签名原文
 
 `sign.guard.ts` 的 `buildSignRaw` 按固定顺序拼接：
@@ -206,32 +232,43 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态body排序串|timestamp=<ms>|n
 
 - `METHOD` 大写。
 - 路径取 `req.url`（**含 query 串**），只去掉 `/{prefix}/v{version}` 前缀；去掉后为空串时用 `/`。
-- body 用 `objectToPaths` 扁平化，键排序后拼 `k=v&k=v`；空 body 为空串。
-- `timestamp` 是毫秒；`ua` 是原始 `User-Agent` 头，不做归一化。
+- body 用 `objectToPaths` 扁平化，键排序后拼 `k=v&k=v`；空 body 为空串。**P2-5 扁平碰撞**（`a.b` vs 嵌套、
+  `a[0]` vs 数组等）是 v1 的已记录项；**v2 改用 wire body 字节 SHA-256 已修**（见 §2.4）。
+- `timestamp` 是毫秒；`ua` 是原始 `User-Agent` 头，不做归一化。native 通道固定 UA 为 `walnut-miniapp`（不是网络 UA）；
+  **v2 保留 UA** 作为第 10 字段（Round7 拍板；与早期计划「去 UA」相反）。
 
 ### 2.2 单因子 / 双因子
 
-| 场景                      | 密钥                                                                              | 公式                           |
-| ------------------------- | --------------------------------------------------------------------------------- | ------------------------------ |
-| 未登录（`req.user` 为空） | 设备握手得到的 `aesKey`（base64url 字符串的 UTF-8 字节）                          | `HMAC-SHA256(raw, aesKey)`     |
-| 已登录                    | `HKDF-SHA256(ikm = SHA256(sessionKey), salt = aesKey, info = hkdfInfo, len = 32)` | `HMAC-SHA256(raw, derivedKey)` |
+| 场景                                          | 密钥                                                                                                                   | 公式                                                                                                                    |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 浏览器未登录（`req.user` 为空）               | 设备握手得到的 `aesKey`（base64url 字符串的 UTF-8 字节）                                                               | `HMAC-SHA256(raw, aesKey)`                                                                                              |
+| 浏览器已登录                                  | `HKDF-SHA256(ikm = SHA256(sessionKey), salt = aesKey, info = hkdfInfo, len = 32)`                                      | `HMAC-SHA256(raw, derivedKey)`                                                                                          |
+| native（miniapp / mobile-app，Round6 已统一） | 登录后设备 RSA + PoP + `/aes-key` 得 `aesKey`；`HKDF-SHA256(ikm = SHA256(sessionKey), salt = aesKey, info = hkdfInfo)` | `HMAC-SHA256(raw, derivedKey)`；`X-Sign` 裸 64 hex；UA 固定 `walnut-miniapp`；`x-device-id` 与 AT 绑定；跳过 signTicket |
 
-- `hkdfInfo` 来自 `APP:SETTING` 的 `app.crypto.hkdfInfo`，缺省 `walnut-admin-api-sign-v1`；
-  握手第二步的响应会把它一起返回，客户端据此派生。
+- `hkdfInfo` 是代码 / 契约不变量 `WalnutAdminConstCryptoHKDFInfo`（`API_SIGN: 'walnut-admin-api-sign-v1'`，
+  位于 `apps/server/libs/const/src/app/setting.ts`），**不再从 `APP:SETTING` / `app_setting` 读取**
+  （Policy Center 目录只读投影为 invariant；不可通过 DB / env / 管理端放宽）；握手第二步的响应
+  会把它一起返回，客户端据此派生。
 - 服务端只存 `SHA256(sessionKey)`（`AUTH:SESSIONS` 的 `authSessionKeyHash`），HKDF 直接以
   该 hash 作为 ikm（等价于 `SHA256(sessionKey)` 再派生）；客户端持有原始 sessionKey。
 - 已登录请求的双因子派生失败**不再降级单因子**（P0-2 修复）：直接 40112。未登录请求仍走
   单因子，登录/握手端点因此可用。
+- **`sessionKey` vs `exportKey`**：`sessionKey` 是签名根（仅登录响应返回；Redis 存 hash）；`exportKey` 是**客户端加密根**（所有认证方式在客户端获得：OPAQUE 用 `finishOpaqueLogin().exportKey`，其他登录本地 CSPRNG 生成；服务端不签发 / 不返回；旧 `sessionDataKey` / `sessionExportKey` 已移除；**不参与签名派生**，也不属于本页签名链）。v2 不消费 `exportKey`。详见 [Auth 路线图 §2.9](../../roadmap/auth.md)。
+- **R2 PoP（Round6）**：`POST /security/sign/challenge` 发 120s 一次性 RSA-OAEP 挑战（绑定 deviceId + 公钥指纹 + force）；
+  `POST /security/sign/initial` 的首次登记与 `force` 覆盖都要回传解出的 nonce；`challenge` / `initial` / `aes-key` 为 `@Public({ auth: 'optional' })` + 四端开放：
+  admin/desktop 的 deviceId 只认签名 `DEVICE_ID` cookie；native 必须带**有效 AT + `x-device-id` 且与会话绑定**（匿名 / 错配拒绝，不回落 cookie）。
+  PoP-A 不防 admin 侧持签名 cookie + 自有 keypair 的覆盖（B 类未做）。**旧 native `signKey` 已删除**：`v1.<kid>.<hmac>` / `X-Sign-Key-Id` / `X-Sign-Mode` 一律 40112；`/sign/miniapp/key` Round7 起已无路由（404）。
 
 ### 2.3 nonce、时间窗与 Sign Ticket
 
-- `X-Timestamp` 与服务端时间差超过 **5 分钟**（300000 ms）→ 40112。
+- `X-Timestamp` 与服务端时间差超过 **5 分钟**（300000 ms）→ 40112（四端统一 browser 语义；旧 native 40113 不再用于时间戳）。
 - `X-Nonce` 必须是 **32 位十六进制**，否则 40112（格式校验先于签名比对）。
-- nonce 记 `SECURITY:SIGN:NONCE:<nonce>`，TTL 300 秒；重复 → 40112。
+- nonce 记 `SECURITY:SIGN:NONCE:<nonce>`，TTL **660 秒**（`SIGN_NONCE_TTL_SECONDS = 11 * 60`；P2-6 修复：
+  覆盖「未来时间戳 + nonce 窗口」）；重复 → 40112。
   P2-11 修复后（2026-10-29）：写入是单命令 `SET NX EX`（`AppTechCacheService.setIfAbsent`），
   写入失败即视为重复 —— 并发同 nonce 只有一路通过，不再有 GET 后 SET 的窄窗口。
-- nonce 在签名比对**之前**写入：签名错误的请求也会消耗自己的 nonce。
-- `SIGN_TICKET`：
+- 写入时机：四端统一 browser 分支，均在签名比对**之前**写 nonce（P3-1 记录）；native 旧「验签后写」已随统一分支移除。
+- `SIGN_TICKET`（**设备级长期 cookie，不是一次性票据**；**native 完全跳过**，不读不写不 Set-Cookie）：
   - 缓存 `SECURITY:SIGN:TICKET:<deviceId>` 存在且 cookie 存在但不相等 → 40112；
   - 缓存存在、cookie 缺失 → 接受并重发同一 ticket（自动补 cookie）；
   - 缓存缺失 → 用分布式锁（`APP:MURLOCK:SIGN:<deviceId>`）生成 16 字节 base64url 新票，
@@ -239,15 +276,37 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态body排序串|timestamp=<ms>|n
   - 缓存与 cookie 的有效期都是 AT 有效期；每次校验成功都会重写缓存并重发 cookie。
 - 设备 AES 密钥缺失（缓存过期/未握手）→ **40113**；其余签名类失败统一 **40112**。
   签名比对用 `timingSafeEqual`，长度不等直接 false。
+- **规划中（未实施）**：v2 用 `X-Sign-Version` + `X-Sign: v2.<kid>.<hmac>` 显式分派；高风险操作新增一次性 `X-Sign-Ticket`（30–60s、`GETDEL`、绑定
+  `userId/sid/deviceId/kid/action/method/path/resourceHash/bodyHash`，替代敏感 15 分钟重放）；`SIGN_TICKET` 在 v1 保留、v2 不依赖，v1 归零后 sunset。
+  **→ 上述规划已在 Round7 落地，最终实现口径见 §2.4**（v2 无 `/security/sign/ticket`，ticket 由 `/security/sensitive/verify` 签发）。
+
+### 2.4 Round7 已实现：Sign v2 / 一次性 step-up ticket / 响应签名 / R2-B
+
+- **v2 请求**：`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac64hex>` + `X-Timestamp` + `X-Nonce` + 可选 `X-Sign-Ticket`；canonical 首行 `v2` +
+  10 个长度前缀字段 `METHOD, path, query, content-type, bodySha256Hex, timestamp, nonce, kid, ticketId, ua`（`buildSignV2Raw` 与 SDK 同源）。
+  body hash 取 **`req.rawBody`**（`NestFactory` `rawBody: true`）实际字节，不重新 `JSON.stringify`；不能拿到 rawBody 却声明有 body → 40112。
+  时间窗 past 120s / future 60s → **40113**；nonce `SECURITY:SIGN:NONCE:V2:<kid>:<nonce>` **240s**；`kid` 白名单 `{epoch(now), epoch(now)-1, epoch(timestamp)}`。
+  双因子 `HKDF(SHA256(sessionKey), aesKey, "walnut-reqsign-v2:req:<epoch>")`；匿名 `HKDF(SHA256(aesKey), aesKey, "walnut-reqsign-v2:anon:req:<epoch>")`；
+  成功后挂 `req.walnutSignV2`（`version/kid/epoch/factor/ticketId/aesKey/sessionKeyHash/nonce`）。
+  `SIGN_V2_MODE=off|observe|dual(默认)|required` + `SIGN_V2_REQUIRED_PATHS`（默认高敏清单）+ `SIGN_V2_SHADOW_SAMPLE_RATE`（默认 0）；`off/observe` 回滚，v2 失败不回落 v1。**SEC-1**：默认高敏清单 4 条为真实参数路由（`/system/user/device/force-quit/*`、`/system/user/device/lock/*`、`/system/user/mfa/webauthn/unbind/*`、`/system/user/lock/reset/*`；`totp/unbind` 精确）；`isSignV2RequiredPath` 大小写 / 尾斜杠 / query 归一（Express 同口径）；`normalizeResponseSignPath` 同步小写 + 尾斜杠。**默认 `dual` + 高敏清单强制 v2；其余 v1/v2 短双读；响应签仅 v2 dual；v1 扁平 canonical 碰撞仍为已知残余（仅 v2 修）**。
+- **一次性 step-up ticket**：40119 带 `challengeId`（`sc_…`，120s）/ `challengeExpiresAt` / `reason`；`POST /security/sensitive/verify` 校验后 `GETDEL` challenge 并签发
+  `st_<exp>_<43 base64url>`（45s）；目标请求带 `X-Sign-Ticket` 重放一次；`Sensitive` / `SensitiveForTarget` 守卫 Lua 原子 `GET→DEL→SET USED`（300s 墓碑）+ 全字段绑定核对 + 消费即焚。
+  **旧 15 分钟 `sensitive_op:*` 不再读写、不放行**（`GET /security/sensitive/check` 恒 `needsVerification: true`）。详见 [设备与请求安全 §5.5](../permissions/request-security.md#sensitive)。
+- **响应签名**：`X-Response-Sign: v2.<kid>.<hmac>`；raw `resp-v2\n<len>:requestNonce\n<len>:status\n<len>:bodySha256Hex\n`；`kResp = HKDF(…, "walnut-reqsign-v2:resp:<epoch>")`；
+  只签 **v2 dual-factor 成功 JSON** 命中共享 `RESPONSE_SIGN_WHITELIST` 的响应；`Cache-Control: no-store`；CORS expose；客户端 fail-closed `40099 / response-signature`（不 refresh / 不清态 / 不重试）。
+  不签 sign-free / 匿名 / 错误壳 / 非 2xx / SSE / 文件；`RESPONSE_SIGN_ENABLED` / `*_RESPONSE_SIGN_MODE` 可回滚。
+- **R2-B**：`force` 换不同公钥要 `previousNonce`（来自 `previousChallenge`）；缺 / 错 / 旧指纹变 → 40099；`POST /security/sign/reset` 只认 fresh-login（**完整登录 + MFA 已验**的 ≤5min 会话，refresh 不续期；MFA-pending 不算，SEC-4）或内联凭据单次校验（**不读旧 grant**）；8/60s → 42900；审计 `sign_key_reset`。
+  早先「PoP-A 不防 admin 侧持签名 cookie + 自有 keypair 覆盖（B 类未做）」已由 R2-B 关闭（旧公钥损坏只新钥 PoP 是显式 warn 取舍）。
 
 ## 3. CAP
 
 cap.js 本身的接入方式、前端 widget 的挑战/兑换两段、以及 40116（要交互）/ 40117（无感刷新）两条
 重试路的完整时序见 [cap.js 人机校验](../../shared/capjs.md)；本节只写**守卫侧**的口径。
 
-- 挑战参数来自 `app.global.capjs.config`，缺省
+- 挑战参数来自 `app.global.capjs.config`（2026-12-16 起权威存储在 Policy Center `sys_policy_value`，
+  经 `APP:SETTING` 缓存投影供既有 getter 读取），缺省
   `{ count: 10, size: 16, difficulty: 4, ttl: 3600, throttleLimit: 4, throttleTtl: 60 }`。
-- **`ttl` 的权威单位是「秒」**（与 `apps/server/db/seed/app_setting.json` 的 `"ttl":3600` 一致）。
+- **`ttl` 的权威单位是「秒」**（与 descriptor 默认 `"ttl":3600` 一致）。
   三个消费方的换算**只允许**走 `apps/server/libs/const/src/app/cap.ts` 的 `resolve*`：
   `expiresMs = ttl * 1000`（cap.js 要毫秒）、cookie `maxAge = ttl * 1000`（Express 要毫秒）、
   校验缓存 `ttl = min(ttl, 20min)`（Redis 要秒）。
@@ -331,7 +390,10 @@ cap.js 本身的接入方式、前端 widget 的挑战/兑换两段、以及 401
 ### 4.3 Risk
 
 前置（pre-auth）与后置（post-auth）分别计算加权分，综合分是两者的 **50/50** 平均；
-等级阈值 `CRITICAL >= 0.8`、`HIGH >= 0.6`、`MEDIUM >= 0.3`，其余 LOW。
+等级阈值与各因子阈值由 `SecurityRiskConfigService.resolveThresholds()` 从 Policy Center
+`auth.risk.thresholds`（preview 族）解析，代码默认 `CRITICAL >= 0.8`、`HIGH >= 0.6`、`MEDIUM >= 0.3`、
+其余 LOW；observe 期间候选值不生效但会按是否收紧记录 `would_apply` / `would_deny`，enforce 才应用，
+读取失败 / 越界回落代码默认。失败登录阈值、IP / 设备 / 用户限流阈值、设备新鲜度与用户设备不活跃天数同源。
 
 | 阶段      | 因子（括号为权重）                                                                                                                                                                                                                                                                                                                                                                         |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -391,9 +453,14 @@ User 0.2、UserDevice 0.3。
   `/socket/` 与静态 `location /` 全部为覆盖式（`$remote_addr`）并带 `X-Real-IP`；新增任何
   后端入口都必须照此写。
 
-- 永久黑名单存在 `APP:SETTING` 的 `app.global.ipBlackList`（JSON 数组），写入走 setting
-  repo 并触发配置缓存刷新；临时黑名单是 Redis `risk:ip_blacklist:<normalizedIp>`，
-  TTL 1800 秒，IPv6 的冒号会替换为下划线，本地 IP 统一 `127.0.0.1`。
+- 永久黑名单键 `app.global.ipBlackList`（JSON 数组）**2026-12-16 起权威存储在 Policy Center
+  `sys_policy_value`**，经 `APP:SETTING` 缓存投影供 `getAppSettings()` / IP Guard 读取；运行时写入经
+  `IWalnutAdminBlacklistRepository` 端口走 `PolicyCenterService.updateFamilyValueSystem`（系统 actor +
+  revision + 缓存投影），不再写 `app_setting`；`app.global.*` 等安全族为 `enforce-only`，接受
+  `app.global.ipBlackList` 的 observe 模式会被拒（40099）；旧库遗留 `app_setting` 迁移键行已不再回读 / 投影
+  （`APP:SETTING` 只来自 Policy Center）。临时黑名单是
+  Redis `risk:ip_blacklist:<normalizedIp>`，TTL 1800 秒，IPv6 的冒号会替换为下划线，本地 IP 统一
+  `127.0.0.1`。
 - 黑名单路径：`WALNUT_ADMIN_PERMANENT_BLACKLIST_PATHS`（`/admin`、`/wp-admin`、`/.env` 等）。
   `security.guard` 只覆盖已路由请求；未命中路由的扫描路径由 `BlacklistPathMiddleware`
   （`forRoutes('*')`，用 `originalUrl`）兜底：命中即把 `realIp` 写入永久黑名单并回 **40610**
@@ -404,15 +471,18 @@ User 0.2、UserDevice 0.3。
 统一响应壳 HTTP 200 + `body.code`；CAP 两个端点例外（`FreeResponse`，见 §3）。
 「守卫链」只列与默认全链不同的部分。
 
-| 方法 / 路径                       | 守卫链                                           | 权限点 | 请求 → 响应                                                                                                                 |
-| --------------------------------- | ------------------------------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------------- |
-| POST `/security/sign/initial`     | Sign/CAP/JWT/Lock/Device/IP 全 Free（Risk 仍跑） | 无     | `{ rsaPubKey, force? }` → 已缓存的公钥或 `true`                                                                             |
-| POST `/security/sign/aes-key`     | 同上                                             | 无     | — → `{ aesKey: <EncryptResponse 信封>, hkdfInfo }`                                                                          |
-| GET `/security/rsa/public-key`    | Sign/JWT/CAP Free                                | 无     | — → 服务端 RSA 公钥 PEM 字符串                                                                                              |
-| POST `/security/cap/challenge`    | CAP/JWT/Device/Lock Free + SignFree + Throttle   | 无     | — → `{ challenge, token, expires }`（无壳）                                                                                 |
-| POST `/security/cap/redeem`       | 同上                                             | 无     | `{ token, solutions }` → `{ success, token?, expires? }`（无壳），成功下发 `CAPJS_TOKEN`                                    |
-| GET `/security/sensitive/check`   | 全链（JWT 生效）                                 | 无     | query `level`（枚举）、`type`（可选枚举） → `{ needsVerification, remainingSeconds?, availableMethods?, preferredMethod? }` |
-| POST `/security/sensitive/verify` | 全链 + `@WalnutTx()`                             | 无     | `{ level, operationType?, method, credential }` → `true`；成功后写 15 分钟授权键                                            |
+| 方法 / 路径                           | 守卫链                                                                                          | 权限点 | 请求 → 响应                                                                                                                               |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| POST `/security/sign/challenge`       | `@Public({ auth: 'optional' })` + 四端；Risk fail-close；admin cookie / native AT+`x-device-id` | 无     | `{ rsaPubKey, force }` → `{ challengeId, challenge, expiresAt }`（R2 PoP 第一步；120s 一次性）                                            |
+| POST `/security/sign/initial`         | 同上（Sign/CAP/JWT/Device/Lock/IP Free；deviceId 按 `resolveSignDeviceSource`）                 | 无     | `{ rsaPubKey, force, challengeId?, nonce? }` → 已缓存的公钥或 `true`；首次登记 / force 覆盖要 PoP                                         |
+| POST `/security/sign/aes-key`         | 同上                                                                                            | 无     | — → `{ aesKey: <EncryptResponse 信封>, hkdfInfo }`                                                                                        |
+| ~~POST `/security/sign/miniapp/key`~~ | —                                                                                               | —      | **Round7 已删除**：controller / `MiniAppSignService` / `NativeSignService` / 契约常量一并移除；请求 404                                   |
+| GET `/security/rsa/public-key`        | Sign/JWT/CAP Free（四端）                                                                       | 无     | — → 服务端 RSA 公钥 PEM 字符串                                                                                                            |
+| POST `/security/cap/challenge`        | CAP/JWT/Device/Lock Free + SignFree + Throttle                                                  | 无     | — → `{ challenge, token, expires }`（无壳）                                                                                               |
+| POST `/security/cap/redeem`           | 同上                                                                                            | 无     | `{ token, solutions }` → `{ success, token?, expires? }`（无壳），成功下发 `CAPJS_TOKEN`                                                  |
+| GET `/security/sensitive/check`       | 全链（JWT 生效）                                                                                | 无     | query `level`（枚举）、`type`（可选枚举） → `{ needsVerification, remainingSeconds?, availableMethods?, preferredMethod? }`               |
+| POST `/security/sensitive/verify`     | 全链 + `@WalnutTx()`                                                                            | 无     | `{ level, operationType?, method, credential, challengeId }` → `{ ticket, expiresAt }`（45s，`X-Sign-Ticket` 重放；不再写 15 分钟授权键） |
+| POST `/security/sign/reset`           | `@AuthenticatedOnly` + 设备绑定 + `@RequireRealm(admin, app)` + `@WalnutAdminGuardMFAFree()`    | 无     | `{ method?, credential? }` → `true`；fresh-login 或内联凭据单次校验；清 RSA / aesKey / ticket；8/60s → 42900                              |
 
 补充（不属于 security controller，但同属安全面）：设备注册
 `POST /system/device/initial`（Device/Sign/JWT/CAP Free + Throttle）与设备锁定/封禁
@@ -439,9 +509,13 @@ User 0.2、UserDevice 0.3。
   自此真实生效。
 - **P2-11（已修复，2026-10-29）**：nonce 去重改为单命令 `SET NX EX`，并发同 nonce 恰一通过
   （guard-matrix 新增 `Promise.all` 双请求用例）。
-- **P2-15（已修复，2026-10-28）**：永久 IP 黑名单的锚点行 `app.global.ipBlackList` 由 seed
-  显式落盘（`apps/server/db/seed/app_setting.json`，值与读腿同为 JSON 字符串数组），
-  `check-seed` 新增机械判据防止未来再导出时丢行。
+- **P2-15（已修复，2026-10-28；2026-12-16 运行期/迁移更新）**：永久 IP 黑名单键 `app.global.ipBlackList`
+  已随 `app_setting` 迁移迁入 Policy Center `sys_policy_value`（seed 仅保留 5 个前端配置键，
+  `lint:seed` 禁止迁移键回流入 seed）；运行时写入经端口走 `PolicyCenterService.updateFamilyValueSystem`。
+  旧库遗留 `app_setting` 迁移键行不再回读（`APP:SETTING` 投影只来自 Policy Center），安全族恒 enforce。
+- **Policy Center 运行期语义（2026-12-16）**：`auth.risk.thresholds` 为 preview 族，风控消费方统一经
+  `SecurityRiskConfigService.resolveThresholds()`；observe 不改变安全判定（只记录 `would_apply` / `would_deny`
+  与指标 / 去重日志），enforce 应用候选阈值；`app.global.*` / `auth.client-policy` 等安全族 `enforce-only`。
 - **P2-12（已修复，2026-10-28）**：踢下线（force-quit / admin-kick）在撤 RT 之外，事务
   提交后按设备清 `AUTH:SESSIONS` / `AUTH:MFA:VERIFIED`（P2-3 后设备维度权限缓存已无读写方，
   不再清）；配合 JWT 会话键校验，旧 AT 立即失效。

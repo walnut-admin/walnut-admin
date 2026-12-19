@@ -1,18 +1,15 @@
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 
 /**
- * 多端内核的「终态认证错误」判定（安全复审）。
+ * 多端内核的「终态认证错误」判定（canonical）。
  *
- * 这些码不能靠 refresh 自愈：
- * - 40121 / 40122：token 的端与入口/会话不符 —— 换端重新登录；
- * - 40123：会话绝对上限已到；
- * - 40124：RT 重用检测（服务端已撤销该设备全部会话）。
- *
- * 前端必须统一 `Signout(false)` + 跳登录页；旧实现只弹 toast，token 与路由都不清，
+ * 40121 / 40123 / 40124 不能靠 refresh 自愈（换端重登 / 绝对上限 / RT 重用）；
+ * 前端必须 `Signout(false)` + 跳登录页，否则会卡在「只提示、永不登出」。
+ * 40122 是 capability-denied（保留会话、只拒本次请求），不是 canonical 终态；
+ * 旧 admin 回滚拦截器 / legacy 终态集合已删除（`USE_LEGACY_INTERCEPTORS` 退役）。
  */
 export const TERMINAL_AUTH_ERROR_CODES = [
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH,
-  WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED,
 ] as const
@@ -30,13 +27,9 @@ export function getTerminalAuthErrorMessage(code: number): string {
 
 /**
  * 是否需要调用服务端 signout（而不是只清本地）。
- *
- * -B（复审）：40121 / 40122 只说明「端不对」，服务端那枚 RT 仍然现役；
- * 若前端只做本地登出，同设备重新登录会撞 40109，可能被锁到 RT 绝对上限。
+ * 40121 只说明「端不对」，服务端 RT 仍现役；只清本地会让同设备重登撞 40109。
+ * 40122 是 capability-denied，不在这里（保留会话、不撤 RT）。
  */
 export function shouldRevokeServerSessionOnTerminalAuthError(code: number): boolean {
-  return (
-    code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH ||
-    code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED
-  )
+  return code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH
 }

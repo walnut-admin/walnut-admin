@@ -1,6 +1,6 @@
 {
   "name": "@walnut/client",
-  "version": "0.2.8",
+  "version": "0.3.0",
   "private": true,
   "description": "Vue 3 composables and browser utilities for Walnut Admin frontend",
   "license": "MIT",
@@ -21,9 +21,12 @@
     "clean:all": "rimraf dist node_modules"
   },
   "dependencies": {
+    "@serenity-kit/opaque": "catalog:",
     "@vueuse/core": "catalog:",
     "@walnut/api-types": "workspace:*",
     "@walnut/contract": "workspace:*",
+    "@walnut/crypto-sdk": "workspace:*",
+    "@walnut/storage-sdk": "workspace:*",
     "@walnut/types": "workspace:*",
     "@walnut/utils": "workspace:*",
     "detectincognitojs": "catalog:",

@@ -337,6 +337,34 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: 'Knip：死代码与无用依赖检测', link: '/content/monorepo/knip' },
         { text: '环境变量加密管理', link: '/content/monorepo/env-management' },
         { text: 'Worktree 环境初始化', link: '/content/monorepo/worktree' },
+        {
+          text: '三端闭环验证手册（Web / Desktop / 小程序）',
+          link: '/content/monorepo/three-end-closed-loop-verification',
+        },
+        {
+          text: '四端基线截图与关键节点图库',
+          link: '/content/monorepo/four-end-screenshot-gallery',
+        },
+        {
+          text: '四端演示视频（Web / Desktop / 小程序 / Mobile）',
+          link: '/content/monorepo/four-end-video-demos',
+        },
+        {
+          text: 'Round5 四 SDK 独立审计与加固摘要',
+          link: '/content/monorepo/sdk-audit-round5',
+        },
+        {
+          text: 'Round6 实现摘要（native RSA / exportKey / realm / storage / error）',
+          link: '/content/monorepo/round6-native-rsa-exportkey',
+        },
+        {
+          text: 'Round7 实现摘要（Sign v2 / ticket / 响应签 / R2-B / 退役）',
+          link: '/content/monorepo/round7-signing-hardening',
+        },
+        {
+          text: 'Round7 四端流程媒体（小程序 DevTools 实录）',
+          link: '/content/monorepo/round7-flow-media',
+        },
         { text: '与参考仓 Z 的基建交叉对比', link: '/content/monorepo/reference-repo-comparison' },
         { text: '架构待办事项', link: '/content/monorepo/architecture-todo' },
         {
@@ -460,6 +488,54 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '0042 桌面固定端口与设备密钥',
           link: '/content/adr/0042-desktop-quick-login-fixed-port-device-key',
         },
+        {
+          text: '0043 realm 能力矩阵与统一 OPAQUE',
+          link: '/content/adr/0043-auth-realm-capability-unification-and-unified-opaque',
+        },
+        {
+          text: '0044 原生 CAP 与小程序 WX 门禁',
+          link: '/content/adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate',
+        },
+        {
+          text: '0045 内部策略中心演进',
+          link: '/content/adr/0045-internal-typed-policy-center-evolution',
+        },
+        {
+          text: '0046 后端 env 治理',
+          link: '/content/adr/0046-backend-env-config-governance',
+        },
+        {
+          text: '0047 多实例就绪与共享状态',
+          link: '/content/adr/0047-auth-multi-instance-readiness-shared-state',
+        },
+        {
+          text: '0048 TOTP 恢复与 app 互联 / MFA',
+          link: '/content/adr/0048-totp-recovery-replay-and-app-realm-linking-mfa',
+        },
+        {
+          text: '0049 桌面 loopback 渐进增强与诊断',
+          link: '/content/adr/0049-desktop-loopback-progressive-enhancement-diagnostics',
+        },
+        {
+          text: '0050 数据库数据平面与 Demo ↔ Prod 同步',
+          link: '/content/adr/0050-database-data-planes-demo-prod-sync',
+        },
+        {
+          text: '0051 客户端 SDK 下沉边界',
+          link: '/content/adr/0051-client-sdk-auth-and-logging-boundaries',
+        },
+        {
+          text: '0052 业务请求层与 business 目录组',
+          link: '/content/adr/0052-client-business-request-layer-and-business-group',
+        },
+        {
+          text: '0053 客户端 SDK 四包与会话 / 密钥策略',
+          link: '/content/adr/0053-client-sdk-four-packages-and-session-key-policies',
+        },
+        {
+          text: '0054 请求签名 v2 与设备证明方向',
+          link: '/content/adr/0054-request-signing-hardening-v2-and-device-proof',
+        },
         { text: 'Zod vs class-validator 评估', link: '/content/adr/zod-evaluation' },
       ],
     },
@@ -476,6 +552,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '登录与账号域', link: '/content/backend/permissions/login-account' },
         { text: 'Token 与会话', link: '/content/backend/permissions/token-session' },
         { text: '认证与权限错误码目录', link: '/content/backend/permissions/error-codes' },
+        { text: '四端错误码决策矩阵', link: '/content/backend/permissions/error-code-matrix' },
         {
           text: '数据库与接口变更：多端认证改造到底改了什么',
           link: '/content/backend/permissions/database-and-api-changes',
@@ -504,6 +581,8 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '设备追踪', link: '/content/shared/device' },
         { text: 'Cap.js 简易人机验证', link: '/content/shared/capjs' },
         { text: '接口签名安全防护', link: '/content/shared/sign' },
+        { text: '请求签名 SDK', link: '/content/shared/sign-sdk' },
+        { text: '四端签名与加密覆盖矩阵', link: '/content/shared/sign-four-end-coverage' },
         { text: 'OPAQUE 认证', link: '/content/shared/opaque' },
         {
           text: 'Shared 文档编写规范',
@@ -520,6 +599,8 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '桌面端（desktop）路线图', link: '/content/roadmap/desktop' },
         { text: '移动端（mobile-app）路线图', link: '/content/roadmap/mobile-app' },
         { text: '小程序（miniapp）路线图', link: '/content/roadmap/miniapp' },
+        { text: '四端客户端 JSSDK 路线图', link: '/content/roadmap/client-sdk' },
+        { text: '日志与可观测 SDK 路线图', link: '/content/roadmap/logging-sdk' },
       ],
     },
     {
@@ -550,6 +631,30 @@ const sidebar: DefaultTheme.Sidebar = {
           link: '/content/plans/auth-r3-multi-instance-observability-plan',
         },
         {
+          text: 'Auth 多实例就绪评估清单（2026-12-16）',
+          link: '/content/plans/auth-multi-instance-readiness',
+        },
+        {
+          text: 'Auth realm 隔离与能力矩阵统一设计（2026-12-16）',
+          link: '/content/plans/auth-realm-capability-unification-plan',
+        },
+        {
+          text: 'app_setting ↔ Policy Center 配置迁移计划（2026-12-16）',
+          link: '/content/plans/auth-config-policy-center-migration-plan',
+        },
+        {
+          text: '后端 env / config 治理专项计划（2026-12-16）',
+          link: '/content/plans/backend-env-config-governance-plan',
+        },
+        {
+          text: '小程序 WXWebAssembly CAP / OPAQUE spike（2026-12-16）',
+          link: '/content/plans/miniapp-wxwebassembly-cap-opaque-spike',
+        },
+        {
+          text: '移动端真机验收清单（2026-12-16）',
+          link: '/content/plans/mobile-app-real-device-acceptance-checklist',
+        },
+        {
           text: '小程序微信 Auth 子模块实施计划',
           link: '/content/plans/auth-miniapp-wechat-plan',
         },
@@ -568,6 +673,50 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: 'Auth 全链路交付路线图（2026-12-12）',
           link: '/content/plans/auth-full-chain-delivery-roadmap',
+        },
+        {
+          text: 'Auth 权限模块夜间审计计划（2026-12-15）',
+          link: '/content/plans/auth-module-audit-plan',
+        },
+        {
+          text: 'Auth 权限模块审计遗留台账（2026-12-15）',
+          link: '/content/plans/auth-module-audit-2026-12-15-ledger',
+        },
+        {
+          text: 'Auth 权限模块审计决策记录（2026-12-15）',
+          link: '/content/plans/auth-module-audit-2026-12-15-decisions',
+        },
+        {
+          text: 'Auth 权限模块审计最终收口计划（2026-12-17）',
+          link: '/content/plans/auth-permission-audit-final-closure-plan',
+        },
+        {
+          text: '存储 / 加密 / 密钥 SDK 调研结论与实施计划',
+          link: '/content/plans/storage-crypto-sdk-plan',
+        },
+        {
+          text: '请求签名加固与 Sign v2 简化目标计划（2026-12-19）',
+          link: '/content/plans/request-signing-hardening-plan',
+        },
+        {
+          text: '四端 SDK 架构与 Sign v2 数据流（2026-12-20）',
+          link: '/content/plans/request-signing-architecture',
+        },
+        {
+          text: '请求签名 P1/P2 与长期路线（2026-12-20）',
+          link: '/content/plans/request-signing-p1-p2-longterm-plan',
+        },
+        {
+          text: 'DPoP（RFC 9449）采纳计划（2026-12-21 待决定）',
+          link: '/content/plans/dpop-rfc9449-adoption-plan',
+        },
+        {
+          text: 'RFC 9421 HTTP Message Signatures 迁移计划（2026-12-20）',
+          link: '/content/plans/rfc9421-http-message-signatures-migration-plan',
+        },
+        {
+          text: 'F-09 大文件清单与 @Optional 边界',
+          link: '/content/plans/f09-large-files-inventory',
         },
         {
           text: 'Auth 全链路执行清单（2026-12-12）',
@@ -649,6 +798,10 @@ const sidebar: DefaultTheme.Sidebar = {
           link: '/content/review/backend/auth-enforcement-architecture-review',
         },
         {
+          text: 'Auth 权限模块全量审计与复审（2026-12-15 快照）',
+          link: '/content/review/backend/auth-module-audit-2026-12-15',
+        },
+        {
           text: '认证权限反复 review 的根因',
           link: '/content/review/backend/auth-repeated-findings-root-cause',
         },
@@ -662,6 +815,10 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '工程记录', link: '/content/reports/' },
         { text: '需要拍板的', link: '/content/reports/decisions' },
         { text: '批次执行记录', link: '/content/reports/batches' },
+        {
+          text: 'Auth 权限模块审计实施报告（2026-12-15）',
+          link: '/content/reports/auth-module-audit-2026-12-15-implementation',
+        },
       ],
     },
     {
@@ -736,6 +893,22 @@ const sidebar: DefaultTheme.Sidebar = {
           link: '/content/industry-research/auth-enforcement-architecture-research',
         },
         {
+          text: 'Auth 权限模块架构与加固调研（2026-12-15）',
+          link: '/content/industry-research/auth-module-architecture-research-2026-12-15',
+        },
+        {
+          text: 'Auth 策略引擎与策略中心调研（2026-12-16）',
+          link: '/content/industry-research/auth-policy-engine-research-2026-12-16',
+        },
+        {
+          text: 'Auth 记住我 / 口令留存调研（2026-12-16）',
+          link: '/content/industry-research/auth-remember-me-credential-storage-research-2026-12-16',
+        },
+        {
+          text: 'Auth 收口决策调研（2026-12-17）',
+          link: '/content/industry-research/auth-closure-decisions-research-2026-12-17',
+        },
+        {
           text: '微信小程序快捷登录最新调研（2026-12）',
           link: '/content/industry-research/wechat-miniapp-login-latest-research',
         },
@@ -758,6 +931,34 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '扫码抗截图 / 抗翻拍调研（2026-12）',
           link: '/content/industry-research/qr-screenshot-photo-protection-research',
+        },
+        {
+          text: '存储 / 加密 / 密钥 SDK 行业调研（2026-12-19）',
+          link: '/content/industry-research/storage-crypto-sdk-research',
+        },
+        {
+          text: 'Electron 体积与运行时选型调研（2026-12-19）',
+          link: '/content/industry-research/electron-size-and-runtime-research-2026-12-19',
+        },
+        {
+          text: '移动端一号码与指纹调研（2026-12-19）',
+          link: '/content/industry-research/mobile-number-auth-and-biometric-research-2026-12-19',
+        },
+        {
+          text: '请求签名与反爬行业调研（2026-12-19）',
+          link: '/content/industry-research/request-signing-and-anti-abuse-research-2026-12-19',
+        },
+        {
+          text: 'DPoP（RFC 9449）调研（2026-12-20）',
+          link: '/content/industry-research/dpop-rfc9449-research-2026-12-20',
+        },
+        {
+          text: 'RFC 9421 HTTP Message Signatures 调研（2026-12-20）',
+          link: '/content/industry-research/rfc9421-http-message-signatures-research-2026-12-20',
+        },
+        {
+          text: '开源自托管反滥用调研（2026-12-20）',
+          link: '/content/industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20',
         },
       ],
     },

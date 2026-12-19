@@ -5,7 +5,16 @@ import type { PgConnectionOptions } from './pg'
 import type { RedisConnectionOptions, ServerE2eRedisLease } from './redis'
 import type { ServerProcessHandle } from './server-process'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import process from 'node:process'
+import { POLICY_FAMILY_BY_KEY } from '@walnut-server/auth'
+import {
+  WalnutAdminConstAppCacheKeys,
+  WalnutAdminConstAppCacheType,
+} from '@walnut-server/const/app/cache'
+import { WalnutAdminConstMigratedAppSettingKeys } from '@walnut-server/const/app/policy-setting'
 import { createClient } from 'redis'
 import {
   createServerE2eRunId,
@@ -27,6 +36,7 @@ import {
   SERVER_E2E_REDIS_DB_ENV,
   SERVER_E2E_RUN_ID_ENV,
   SERVER_E2E_SERVER_PID_ENV,
+  SERVER_E2E_STARTUP_LOG_ENV,
   serverE2eCachePrefixOf,
   serverE2eDatabaseNameOf,
   serverE2eIdentity,
@@ -114,6 +124,30 @@ export interface SetupServerE2EOptions {
 
 function log(message: string): void {
   process.stdout.write(`[server-e2e] ${message}\n`)
+}
+
+/**
+ * 夹具预热 APP:SETTING（模拟 worker bootstrap 的 `extractAppSettingIntoCache`）：
+ * 新库 `sys_policy_value` / `app_setting` 均空，迁移键有效值即 Policy Center descriptor
+ * 默认值；按 `AppTechCacheService` 的 `{ v, ttl, start, t }` 包装写本轮隔离 Redis 键。
+ */
+async function warmServerE2eAppSettings(
+  client: RedisClientType,
+  cachePrefix: string,
+): Promise<void> {
+  const projection: Record<string, string> = {}
+  for (const key of WalnutAdminConstMigratedAppSettingKeys) {
+    const family = POLICY_FAMILY_BY_KEY.get(key)
+    projection[key] = JSON.stringify(family?.descriptor.defaultValue ?? null)
+  }
+  const cacheKey = `${cachePrefix}_${WalnutAdminConstAppCacheKeys.APP_SETTING}`
+  const payload = JSON.stringify({
+    v: projection,
+    ttl: 0,
+    start: Date.now(),
+    t: WalnutAdminConstAppCacheType.BUILT_IN,
+  })
+  await client.set(cacheKey, payload)
 }
 
 function buildPgOptions(values: Record<string, string>): PgConnectionOptions {
@@ -344,6 +378,16 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
       )
     }
 
+    // AU-25：新库首启日志快照（ready 时点，含 onModuleInit / onApplicationBootstrap 输出），
+    // 供 server-e2e 回归断言启动期无 settings 缓存缺失告警 / undefined JSON.parse 错误。
+    const startupLogPath = startupLogPathOf(runId)
+    writeFileSync(startupLogPath, partial.processHandle.logs.tail(), 'utf8')
+
+    // 子进程以 WORKER_STANDALONE + bootstrap off 启动（模拟 worker 未起的最坏启动态），
+    // 但新 fail-closed 默认值要求 APP:SETTING 投影必须在首个请求前就位。快照采集之后
+    // 由夹具按 worker bootstrap 同口径预热默认投影（仅本轮隔离 Redis 前缀）。
+    await warmServerE2eAppSettings(partial.redisLease.client, cachePrefix)
+
     const pgClient = createPgDatabaseClient(pg, databaseName)
     await pgClient.connect()
 
@@ -386,6 +430,7 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
     process.env[SERVER_E2E_AUTH_ADMISSION_MODE_ENV] = state.authAdmissionMode
     process.env[SERVER_E2E_DESKTOP_SUMMARY_PUBLIC_KEY_ENV] = desktopSummaryPublicKey
     process.env[SERVER_E2E_SERVER_PID_ENV] = String(state.serverPid ?? '')
+    process.env[SERVER_E2E_STARTUP_LOG_ENV] = startupLogPath
 
     log(
       `就绪：${baseUrl}（pid ${String(state.serverPid)}，socket 端口 ${socketPort}）；` +
@@ -397,6 +442,21 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
     log(`准备失败：${error instanceof Error ? error.message : String(error)}`)
     return cleanupPartialState(partial, error)
   }
+}
+
+function startupLogPathOf(runId: string): string {
+  return join(tmpdir(), `walnut-server-e2e-startup-${runId}.log`)
+}
+
+/** 读取 globalSetup 在 ready 时点落下的新库首启日志快照（仅 server-e2e worker 用） */
+export function readServerE2eStartupLog(): string {
+  const path = process.env[SERVER_E2E_STARTUP_LOG_ENV]
+  if (path === undefined || path === '') {
+    throw new Error(
+      `[server-e2e] 缺少 ${SERVER_E2E_STARTUP_LOG_ENV}：请通过 globalSetup 跑 server-e2e 套件`,
+    )
+  }
+  return readFileSync(path, 'utf8')
 }
 
 function clearIdentityEnv(): void {
@@ -415,6 +475,7 @@ function clearIdentityEnv(): void {
     SERVER_E2E_AUTH_ADMISSION_MODE_ENV,
     SERVER_E2E_DESKTOP_SUMMARY_PUBLIC_KEY_ENV,
     SERVER_E2E_SERVER_PID_ENV,
+    SERVER_E2E_STARTUP_LOG_ENV,
   ]) {
     Reflect.deleteProperty(process.env, key)
   }
@@ -468,6 +529,7 @@ export async function teardownServerE2E(state: ServerE2EState): Promise<void> {
 
   await closeServerE2eRedisLease(state.redisLease)
 
+  rmSync(startupLogPathOf(state.runId), { force: true })
   clearIdentityEnv()
 
   if (failures.length > 0) {

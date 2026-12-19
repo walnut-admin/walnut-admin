@@ -66,6 +66,6 @@ export function describeQrPayloadFailure(reason: QrPayloadParseFailure): string 
       return '二维码内容不完整或已损坏，请让网页刷新后重新扫码'
     case 'unsupported':
     default:
-      return '这不是管理后台的登录二维码，请重新扫描'
+      return '这不是本系统的登录二维码，请重新扫描'
   }
 }

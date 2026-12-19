@@ -30,6 +30,8 @@ export const WalnutAdminConstAppCacheKeys = {
   AUTH_MFA_VERIFIED: 'AUTH:MFA:VERIFIED',
   AUTH_MFA_TICKET: 'AUTH:MFA:TICKET',
   AUTH_MFA_TOTP: 'AUTH:MFA:TOTP',
+  // TOTP 时间步防重放（per userId + mfa 行 id 的单调递增 timeStep，TTL 覆盖容差窗口）
+  AUTH_MFA_TOTP_STEP: 'AUTH:MFA:TOTP_STEP',
   AUTH_MFA_WEBAUTN: 'AUTH:MFA:WEBAUTN',
   AUTH_VERIFY_CODE: 'AUTH:VERIFY_CODE',
   // 微信小程序绑定票据（Redis 只存 SHA-256；TTL 300s；一次性 GETDEL）
@@ -64,9 +66,15 @@ export const WalnutAdminConstAppCacheKeys = {
   SECURITY_SIGN_TICKET: 'SECURITY:SIGN:TICKET',
   SECURITY_SIGN_AES_KEY: 'SECURITY:SIGN:AES_KEY',
   SECURITY_SIGN_NONCE: 'SECURITY:SIGN:NONCE',
+  // 请求签名握手 PoP 的一次性挑战记录（value 绑定 deviceId / 公钥指纹 / nonce；短 TTL，GETDEL 消费）
+  SECURITY_SIGN_INITIAL_CHALLENGE: 'SECURITY:SIGN:INITIAL_CHALLENGE',
+  // 旧钥丢失重置的限流计数（`SECURITY:SIGN:RESET:ATTEMPTS:<userId>:<deviceId>`；只存整数计数）
+  SECURITY_SIGN_RESET_ATTEMPTS: 'SECURITY:SIGN:RESET:ATTEMPTS',
   // 原生载体（miniapp / mobile-app）per-session 签名密钥（Redis 只存 SHA-256 与归属元数据）
-  SECURITY_SIGN_MINIAPP_KEY: 'SECURITY:SIGN:MINIAPP',
   SECURITY_CAP_TOKEN: 'SECURITY:CAP_TOKEN',
+  // CAP 共享存储（cap.js storage hooks，AUTH_CAP_TOKEN_STORE=redis 时启用；Redis TTL 自清理）
+  SECURITY_CAP_CHALLENGE: 'SECURITY:CAP:CHALLENGE',
+  SECURITY_CAP_TOKEN_STORE: 'SECURITY:CAP:TOKEN',
 
   SYS_LOCALE_MESSAGES: 'SYSTEM:LOCALE',
   SYS_LANG_LIST_PUBLIC: 'SYSTEM:LANGUAGE:PUBLIC_LIST',
@@ -93,7 +101,6 @@ export const WalnutAdminConstAppSettingKeys = {
   APP_GLOBAL_BROWSER_WHITELIST: 'app.global.browserWhiteList',
   APP_GLOBAL_CAPJS_CONFIG: 'app.global.capjs.config',
   APP_GLOBAL_FORCE_QUIT_CONFIG: 'app.global.forceQuit.config',
-  APP_GLOBAL_CRYPTO_HKDF: 'app.crypto.hkdfInfo',
 
   APP_FUNCTIONAL_ROLE: 'app.functional.role',
   APP_FUNCTIONAL_FRONT: 'app.functional.front',
@@ -111,8 +118,6 @@ export const WalnutAdminConstAppSettingKeys = {
   APP_AUTH_PHONE: 'app.auth.phone',
 
   APP_AUTH_OPAQUE: 'app.auth.opaque',
-  // app realm 账号密码（B4，无 WASM）：只服务 miniapp/mobile-app；默认 0（关闭）
-  APP_AUTH_PASSWORD: 'app.auth.password',
   APP_AUTH_QR: 'app.auth.qrcode',
   // 本机桌面端一键登录（device intent）入口开关；默认 0，未开启时所有 /auth/device/* 50301
   APP_AUTH_DEVICE_LOGIN: 'app.auth.deviceLogin',

@@ -7,6 +7,8 @@ import {
   getDesktopDeviceBridge,
   getDeviceLoginErrorCode,
   getDeviceLoginErrorMessageKey,
+  isDesktopLoginEntryVisible,
+  isDesktopShell,
   syncDeviceKey,
 } from '../device-login'
 
@@ -245,6 +247,53 @@ describe('desktop bridge detection', () => {
     const harness = createBridgeHarness()
     ;(window as { desktop?: unknown }).desktop = harness.bridge
     expect(getDesktopDeviceBridge()).toBe(harness.bridge)
+  })
+
+  it('isDesktopShell：有完整桥 = 壳内，无桥 / 桥不完整 = 浏览器', () => {
+    delete (window as { desktop?: unknown }).desktop
+    expect(isDesktopShell()).toBe(false)
+
+    ;(window as { desktop?: unknown }).desktop = { getDeviceKeyInfo: vi.fn() }
+    expect(isDesktopShell()).toBe(false)
+
+    const harness = createBridgeHarness()
+    ;(window as { desktop?: unknown }).desktop = harness.bridge
+    expect(isDesktopShell()).toBe(true)
+  })
+
+  it('isDesktopLoginEntryVisible：桌面壳内隐藏入口；开关关闭 / 移动端不可深链也隐藏', () => {
+    expect(
+      isDesktopLoginEntryVisible({
+        deviceLoginEnabled: true,
+        desktopShell: false,
+        deepLinkAvailable: true,
+      }),
+    ).toBe(true)
+
+    // 壳内隐藏：避免点击后 location.assign 自定义协议被壳导航安全拦截
+    expect(
+      isDesktopLoginEntryVisible({
+        deviceLoginEnabled: true,
+        desktopShell: true,
+        deepLinkAvailable: true,
+      }),
+    ).toBe(false)
+
+    expect(
+      isDesktopLoginEntryVisible({
+        deviceLoginEnabled: false,
+        desktopShell: false,
+        deepLinkAvailable: true,
+      }),
+    ).toBe(false)
+
+    expect(
+      isDesktopLoginEntryVisible({
+        deviceLoginEnabled: true,
+        desktopShell: false,
+        deepLinkAvailable: false,
+      }),
+    ).toBe(false)
   })
 })
 

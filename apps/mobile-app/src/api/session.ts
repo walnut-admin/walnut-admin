@@ -1,6 +1,7 @@
 import type { MobileHttpClient } from '@/http/fetch-client'
 import type { ExpectedSessionIdentity, SessionStore, StoredAuthSession } from '@/session/session'
 import { isAccessTokenUsable } from '@/session/jwt'
+import { mfaStepUpTracker } from '@/session/mfa-step-up'
 import { isStoredSessionForIdentity } from '@/session/session'
 
 /**
@@ -9,7 +10,7 @@ import { isStoredSessionForIdentity } from '@/session/session'
  * - 杀进程恢复：AT 仍在可用窗口内直接复用；否则用 body RT 刷新一次；
  * - 刷新失败分两类：服务端终态（RT 过期 / 重用 / 端不一致）→ 清态回登录；
  *   网络错误（离线启动）→ **保留**本地会话，恢复后由业务请求的 40101 再刷新；
- * - 登出：body RT 撤服务端 RT（best-effort），本地 AT/RT/signKey 一起清，deviceId 保留。
+ * - 登出：body RT 撤服务端 RT（best-effort），本地 AT/RT/sessionKey 一起清，deviceId 保留。
  *
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.3 M1
  */
@@ -40,6 +41,7 @@ export function createSessionApi(deps: {
       // 载体不一致的 AT（不是 mobile-app 签发）不继续用；realm 不参与校验。
       if (!isStoredSessionForIdentity(session, deps.identity)) {
         deps.store.clearAuthSession()
+        mfaStepUpTracker.clear()
         await deps.store.flush()
         return 'expired'
       }
@@ -50,6 +52,7 @@ export function createSessionApi(deps: {
 
       if (session.refreshToken === '') {
         deps.store.clearAuthSession()
+        mfaStepUpTracker.clear()
         await deps.store.flush()
         return 'expired'
       }
@@ -64,7 +67,12 @@ export function createSessionApi(deps: {
     },
 
     async signout(): Promise<void> {
-      await deps.client.signout()
+      try {
+        await deps.client.signout()
+      } finally {
+        // F3-R：登出/清会话同时清本地 MFA step-up 标记（无论服务端撤 RT 是否成功）
+        mfaStepUpTracker.clear()
+      }
     },
 
     getSession(): StoredAuthSession | null {

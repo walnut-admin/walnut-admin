@@ -162,7 +162,7 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
     await app.close()
   })
 
-  it('permissions → 20000，菜单树含本轮行；P2 起不再写设备维度权限缓存', async () => {
+  it('permissions → 20000，菜单树含本轮行； 起不再写设备维度权限缓存', async () => {
     const res = await api.root('GET', api.apiPath('/auth/permissions'))
     expectOk(res, 'auth permissions')
 
@@ -419,7 +419,7 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
     }
   })
 
-  it('signout 后旧 AT 请求 → 40101（P0-4：JWT validate 查会话键，signout 已清 AUTH:SESSIONS）', async () => {
+  it('signout 后旧 AT 请求 → 40101（JWT validate 查会话键，signout 已清 AUTH:SESSIONS）', async () => {
     const res = await api.root('GET', api.apiPath('/auth/permissions'))
     // 旧 AT 的签名/有效期仍通过，但会话键已被 signout 清理 —— JWT validate 先于 MFA/Sign
     // 拒绝（修复前会话键残留，是 MFA guard 的 40115 先拦）

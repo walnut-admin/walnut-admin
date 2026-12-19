@@ -1,4 +1,5 @@
 import { computed, ref } from 'wevu'
+import { wxStorage } from '@/utils/storage'
 
 /**
  * 小程序端主题偏好（亮 / 暗 / 跟随系统）。
@@ -20,20 +21,12 @@ const mode = ref<ThemeMode>('system')
 const theme = ref<ResolvedTheme>('light')
 
 function readStorageString(key: string): string {
-  try {
-    const value: unknown = wx.getStorageSync(key)
-    return typeof value === 'string' ? value : ''
-  } catch {
-    return ''
-  }
+  return wxStorage.getItem(key) ?? ''
 }
 
 function writeStorage(key: string, value: string): void {
-  try {
-    wx.setStorageSync(key, value)
-  } catch {
-    // 存储失败只影响下次启动的恢复，不阻塞本次切换。
-  }
+  // 存储失败只影响下次启动的恢复，不阻塞本次切换。
+  wxStorage.setItem(key, value)
 }
 
 function isThemeMode(value: string): value is ThemeMode {

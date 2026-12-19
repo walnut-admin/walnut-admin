@@ -33,7 +33,9 @@ async function onForceQuit() {
     clear()
     compStoreForceQuit.onCloseForceQuitModal()
     compStoreForceQuit.$reset()
-    await userStoreAuth.Signout()
+    // 所有 FORCE_QUIT（含倒计时策略）都由服务端撤销会话后下发：只清本地，
+    // 不再调 signout API（否则与用户主动登出并发 / 对已撤 RT 再撤 → 40102）。
+    await userStoreAuth.Signout(false)
   } finally {
     loading.value = false
   }

@@ -77,22 +77,33 @@ export class AppMonitorServerService {
   async battery() {
     this.logger.log('Getting battery info...')
 
-    const res = await systemInfo.battery()
+    // systeminformation 6：battery() 由单对象改为「每块电池一项」的数组（无电池为 []）。
+    // DTO 仍只投影首块电池；无电池时回落 v5 的 0 值口径，保持既有 wire 形状。
+    const [res] = await systemInfo.battery()
 
     return {
-      voltage: res.voltage,
-      designedCapacity: res.designedCapacity,
-      currentCapacity: res.currentCapacity,
-      percent: res.percent,
+      voltage: res?.voltage ?? 0,
+      designedCapacity: res?.designedCapacity ?? 0,
+      currentCapacity: res?.currentCapacity ?? 0,
+      percent: res?.percent ?? 0,
     }
   }
 
   async time() {
     this.logger.log('Getting time info...')
 
-    const res = systemInfo.time()
+    // systeminformation 6：time() 改为异步（v5 同步返回对象）。
+    const res = await systemInfo.time()
 
-    return res
+    // v6 的 time() 在平台不支持时返回 null；DTO 需要稳定对象，回落本机时钟与空时区（保持 wire 形状）。
+    return (
+      res ?? {
+        current: Date.now(),
+        uptime: 0,
+        timezone: '',
+        timezoneName: '',
+      }
+    )
   }
 
   async network() {

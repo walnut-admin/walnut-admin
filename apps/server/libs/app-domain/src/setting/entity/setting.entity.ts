@@ -3,8 +3,8 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColum
 /**
  * app_setting —— MongoDB `app_setting` 集合的 PostgreSQL 实体（phase2 4.19）。
  *
- * - setting_value 保持 **text**（Q4 定案）：seed 里存过角色 id（app.default.role），
- *   内嵌 ObjectId 由 ETL 专项重写，不引入 typed 引用列。
+ * - setting_value 保持 **text**（Q4 定案）：历史 seed 存过角色 id（app.default.role 已去重
+ *   进 Policy Center 的 app.functional.role）；通用配置仍为原样 JSON 文本。
  * - created_by（Q4 定案新增）：seed 实存 schema 未声明的字段，补列存证；
  *   松引用 sys_user（创建者可能被回收，Q3 同口径），不建 FK、不建索引。
  */

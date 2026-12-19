@@ -1,6 +1,6 @@
-import process from 'node:process'
 import { Logger, Module } from '@nestjs/common'
 import { ScheduleModule } from '@nestjs/schedule'
+import { getProcessEnv } from '@walnut-server/const/app/env'
 
 /**
  * cron 归属的条件组合（libs 解耦收官：worker 组合入口）。
@@ -8,7 +8,7 @@ import { ScheduleModule } from '@nestjs/schedule'
  * 默认（未设该 env）= 现状：api 单进程全功能，cron 照旧在 api 里跑。为什么只让位 cron：Bull 的多进程是**竞争消费**（同一队列多个 consumer 安全，每个 job 只会被一个消费者取走），不需要开关；@Cron 则是每个进程各起一份定时器，必须显式让位。
  * 判定读 `process.env` 而不是 ConfigService：`@Module()` 的 imports 在模块定义期求值，早于 Nest DI 容器建立（ConfigModule 尚未加载）；而 `WORKER_STANDALONE` 是进程级启动开关（由 `start:worker` 的 cross-env 注入），本来就不在 env 文件里。
  */
-export function isWorkerStandalone(env: NodeJS.ProcessEnv = process.env): boolean {
+export function isWorkerStandalone(env: NodeJS.ProcessEnv = getProcessEnv()): boolean {
   return env.WORKER_STANDALONE === 'true'
 }
 

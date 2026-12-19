@@ -51,12 +51,19 @@ export class SysUserMfaPolicyService {
       await this.enrollProof.assertEnrollTicket(userId, deviceId, sessionId, reauthToken)
     }
 
-    return this.assertCanManageFactors(userId, deviceId, em)
+    return this.assertCanManageFactors(userId, deviceId, sessionId, em)
   }
 
+  /**
+   * 因子管理（解绑 / 停用 / 列表）的既有因子证明：已配置账号必须当前会话
+   * `AUTH:MFA:VERIFIED:<userId>:<deviceId>:<sid>` 已验证，或设备被信任。
+   * 不能按设备级聚合（同设备另一会话的验证结果不能借给当前 sid），与 MFA guard
+   * 的会话级判据保持一致；缺少 sid 时视为未验证（仅 trusted 设备可放行）。
+   */
   async assertCanManageFactors(
     userId: string,
     deviceId: string,
+    sessionId: string,
     em?: EntityManager,
   ): Promise<{ firstSetup: boolean }> {
     const enabledTypeCount = await this.sysUserMfaRepo.countEnabledMfaTypesByUserId(userId, em)
@@ -69,7 +76,9 @@ export class SysUserMfaPolicyService {
     }
 
     const [verified, trusted] = await Promise.all([
-      this.cacheMfaService.getVerifiedCache(userId, deviceId),
+      sessionId === ''
+        ? Promise.resolve(null)
+        : this.cacheMfaService.getVerifiedCache(userId, deviceId, sessionId),
       this.sysUserDeviceSharedService.getUserDeviceTrusted(userId, deviceId, em),
     ])
 

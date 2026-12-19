@@ -3,6 +3,7 @@ import {
   assertCarrierAllowsRealm,
   assertChannelAllowsRealm,
   CLIENT_PROFILES,
+  ClientPolicyOnNewLogin,
   ClientType,
   ClientTypeList,
   createDefaultClientPolicy,
@@ -19,8 +20,9 @@ import {
 } from './client'
 
 /**
- * K7c：账号 realm 放开的载体矩阵（载体画像 / 通道允许域 / realm floor + 默认策略）。
- * miniapp / mobile-app 可承载 admin 与 app；新账号注册域仍是 app；旧管理员 APP 载体已移除。
+ * 兼容画像 / 通道矩阵 / realm floor + 默认策略。
+ * admin-web / admin-desktop 上限扩为 [admin, app]；注册默认域全部为 app
+ * （由 REGISTRATION_POLICY 决定，不再从载体画像推导）。
  */
 
 describe('载体画像 CLIENT_PROFILES：四端矩阵', () => {
@@ -44,7 +46,7 @@ describe('载体画像 CLIENT_PROFILES：四端矩阵', () => {
     expect(getClientProfile('admin-mobile' as never)).toBe(CLIENT_PROFILES[DefaultClientType])
   })
 
-  it('admin-web：cookie RT + cap-js + browser 签名 + 可 MFA / QR', () => {
+  it('admin-web：cookie RT + cap-js + browser 签名 + 可 MFA / QR，静态上限 admin + app', () => {
     expect(CLIENT_PROFILES[ClientType.ADMIN_WEB]).toEqual({
       clientType: ClientType.ADMIN_WEB,
       refreshToken: 'cookie',
@@ -52,38 +54,44 @@ describe('载体画像 CLIENT_PROFILES：四端矩阵', () => {
       sign: 'browser',
       mfaVerify: true,
       qrConfirm: true,
-      allowedRealms: [Realm.ADMIN],
-      registrationRealm: Realm.ADMIN,
+      allowedRealms: [Realm.ADMIN, Realm.APP],
     })
   })
 
-  it('admin-desktop：cookie RT + 无 CAP + browser 签名 + 可 MFA / QR', () => {
+  it('admin-desktop：cookie RT + cap-js + browser 签名 + 可 MFA / QR，静态上限 admin + app', () => {
     expect(CLIENT_PROFILES[ClientType.ADMIN_DESKTOP]).toEqual({
       clientType: ClientType.ADMIN_DESKTOP,
       refreshToken: 'cookie',
-      cap: null,
+      cap: 'cap-js',
       sign: 'browser',
       mfaVerify: true,
       qrConfirm: true,
-      allowedRealms: [Realm.ADMIN],
-      registrationRealm: Realm.ADMIN,
+      allowedRealms: [Realm.ADMIN, Realm.APP],
     })
   })
 
-  it('miniapp / mobile-app：body RT + 无 CAP + session 签名 + 可 MFA / QR，可承载 admin 与 app', () => {
-    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
-      expect(CLIENT_PROFILES[clientType]).toEqual({
-        clientType,
-        refreshToken: 'body',
-        cap: null,
-        sign: 'session',
-        mfaVerify: true,
-        qrConfirm: true,
-        allowedRealms: [Realm.APP, Realm.ADMIN],
-        // 管理员账号登录不改变新账号注册域：匿名 / 新用户仍注册成 app 账号
-        registrationRealm: Realm.APP,
-      })
-    }
+  it('miniapp：body RT + cap-wx（WXWebAssembly 适配）+ browser 签名 + 可 MFA / QR，静态上限 admin + app', () => {
+    expect(CLIENT_PROFILES[ClientType.MINIAPP]).toEqual({
+      clientType: ClientType.MINIAPP,
+      refreshToken: 'body',
+      cap: 'cap-wx',
+      sign: 'browser',
+      mfaVerify: true,
+      qrConfirm: true,
+      allowedRealms: [Realm.ADMIN, Realm.APP],
+    })
+  })
+
+  it('mobile-app：body RT + cap-js + browser 签名 + 可 MFA / QR，静态上限 admin + app', () => {
+    expect(CLIENT_PROFILES[ClientType.MOBILE_APP]).toEqual({
+      clientType: ClientType.MOBILE_APP,
+      refreshToken: 'body',
+      cap: 'cap-js',
+      sign: 'browser',
+      mfaVerify: true,
+      qrConfirm: true,
+      allowedRealms: [Realm.ADMIN, Realm.APP],
+    })
   })
 
   it('getClientProfile：已知端返回画像，非法端回落默认端（admin-web）', () => {
@@ -91,87 +99,109 @@ describe('载体画像 CLIENT_PROFILES：四端矩阵', () => {
     expect(getClientProfile('bogus' as never)).toBe(CLIENT_PROFILES[DefaultClientType])
   })
 
-  it('getRegistrationRealm：新账号默认域 = 载体注册域', () => {
-    expect(getRegistrationRealm(ClientType.ADMIN_WEB)).toBe(Realm.ADMIN)
-    expect(getRegistrationRealm(ClientType.ADMIN_DESKTOP)).toBe(Realm.ADMIN)
+  it('getRegistrationRealm：新账号默认域恒为 app（来自 REGISTRATION_POLICY）', () => {
+    expect(getRegistrationRealm(ClientType.ADMIN_WEB)).toBe(Realm.APP)
+    expect(getRegistrationRealm(ClientType.ADMIN_DESKTOP)).toBe(Realm.APP)
     expect(getRegistrationRealm(ClientType.MINIAPP)).toBe(Realm.APP)
     expect(getRegistrationRealm(ClientType.MOBILE_APP)).toBe(Realm.APP)
-    expect(getRegistrationRealm('bogus' as never)).toBe(Realm.ADMIN)
+    expect(getRegistrationRealm('bogus' as never)).toBe(Realm.APP)
+    expect(getRegistrationRealm()).toBe(Realm.APP)
   })
 })
 
 describe('登录通道允许域 LOGIN_CHANNEL_ALLOWED_REALMS：矩阵', () => {
-  it('otp 通道同时服务 admin / app；其余通道单域', () => {
+  it('otp / opaque / qr 双域；oauth admin；wechat app', () => {
     expect(LOGIN_CHANNEL_ALLOWED_REALMS).toEqual({
       [LoginChannel.OTP]: [Realm.ADMIN, Realm.APP],
-      [LoginChannel.OPAQUE]: [Realm.ADMIN],
-      [LoginChannel.APP_PASSWORD]: [Realm.APP],
+      [LoginChannel.OPAQUE]: [Realm.ADMIN, Realm.APP],
       [LoginChannel.WECHAT]: [Realm.APP],
       [LoginChannel.OAUTH]: [Realm.ADMIN],
-      [LoginChannel.QR]: [Realm.ADMIN],
+      [LoginChannel.QR]: [Realm.ADMIN, Realm.APP],
     })
   })
 })
 
-describe('assertCarrierAllowsRealm：载体允许域', () => {
-  it('admin 账号在 admin-web / admin-desktop / miniapp / mobile-app 载体放行', () => {
+describe('assertCarrierAllowsRealm：载体上限（默认拒绝未知输入）', () => {
+  it('admin 账号在四端载体放行', () => {
     for (const clientType of ClientTypeList) {
       expect(() => assertCarrierAllowsRealm(Realm.ADMIN, clientType)).not.toThrow()
     }
   })
 
-  it('app 账号在 miniapp / mobile-app 载体放行', () => {
-    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
+  it('app 账号在四端载体放行（admin-web / admin-desktop 上限已放开）', () => {
+    for (const clientType of ClientTypeList) {
       expect(() => assertCarrierAllowsRealm(Realm.APP, clientType)).not.toThrow()
     }
   })
 
-  it('app 账号走 admin-web / admin-desktop → 抛 carrier 域不匹配', () => {
-    for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
-      expect(() => assertCarrierAllowsRealm(Realm.APP, clientType)).toThrow(
-        WalnutAdminRealmNotAllowedError,
-      )
-    }
+  it('未知载体 / realm → carrier 域不匹配', () => {
+    expect(() => assertCarrierAllowsRealm(Realm.APP, 'bogus' as never)).toThrow(
+      WalnutAdminRealmNotAllowedError,
+    )
+    expect(() => assertCarrierAllowsRealm('bogus' as never, ClientType.ADMIN_WEB)).toThrow(
+      WalnutAdminRealmNotAllowedError,
+    )
 
     try {
-      assertCarrierAllowsRealm(Realm.APP, ClientType.ADMIN_WEB)
+      assertCarrierAllowsRealm(Realm.APP, 'bogus' as never)
+      throw new Error('expected assertCarrierAllowsRealm to throw')
     } catch (error) {
       expect(error).toBeInstanceOf(WalnutAdminRealmNotAllowedError)
       expect((error as WalnutAdminRealmNotAllowedError).gate).toBe('carrier')
       expect((error as WalnutAdminRealmNotAllowedError).realm).toBe(Realm.APP)
-      expect((error as WalnutAdminRealmNotAllowedError).clientType).toBe(ClientType.ADMIN_WEB)
+      expect((error as WalnutAdminRealmNotAllowedError).clientType).toBe('bogus')
     }
   })
 })
 
 describe('assertChannelAllowsRealm：登录通道允许域', () => {
-  it('otp 对 admin / app 都放行', () => {
-    expect(() => assertChannelAllowsRealm(Realm.ADMIN, LoginChannel.OTP)).not.toThrow()
-    expect(() => assertChannelAllowsRealm(Realm.APP, LoginChannel.OTP)).not.toThrow()
-  })
-
-  it('opaque / oauth / qr 只服务 admin', () => {
-    for (const channel of [LoginChannel.OPAQUE, LoginChannel.OAUTH, LoginChannel.QR] as const) {
+  it('otp / opaque / qr 对 admin / app 都放行', () => {
+    for (const channel of [LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.QR] as const) {
       expect(() => assertChannelAllowsRealm(Realm.ADMIN, channel)).not.toThrow()
-      expect(() => assertChannelAllowsRealm(Realm.APP, channel)).toThrow(
-        WalnutAdminRealmNotAllowedError,
-      )
+      expect(() => assertChannelAllowsRealm(Realm.APP, channel)).not.toThrow()
     }
   })
 
-  it('app-password / wechat 只服务 app', () => {
-    for (const channel of [LoginChannel.APP_PASSWORD, LoginChannel.WECHAT] as const) {
-      expect(() => assertChannelAllowsRealm(Realm.APP, channel)).not.toThrow()
+  it('oauth 只服务 admin', () => {
+    expect(() => assertChannelAllowsRealm(Realm.ADMIN, LoginChannel.OAUTH)).not.toThrow()
+    expect(() => assertChannelAllowsRealm(Realm.APP, LoginChannel.OAUTH)).toThrow(
+      WalnutAdminRealmNotAllowedError,
+    )
+  })
 
-      try {
-        assertChannelAllowsRealm(Realm.ADMIN, channel)
-        throw new Error('expected assertChannelAllowsRealm to throw')
-      } catch (error) {
-        expect(error).toBeInstanceOf(WalnutAdminRealmNotAllowedError)
-        expect((error as WalnutAdminRealmNotAllowedError).gate).toBe('channel')
-        expect((error as WalnutAdminRealmNotAllowedError).channel).toBe(channel)
-      }
+  it('wechat 只服务 app', () => {
+    expect(() => assertChannelAllowsRealm(Realm.APP, LoginChannel.WECHAT)).not.toThrow()
+
+    try {
+      assertChannelAllowsRealm(Realm.ADMIN, LoginChannel.WECHAT)
+      throw new Error('expected assertChannelAllowsRealm to throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminRealmNotAllowedError)
+      expect((error as WalnutAdminRealmNotAllowedError).gate).toBe('channel')
+      expect((error as WalnutAdminRealmNotAllowedError).channel).toBe(LoginChannel.WECHAT)
     }
+  })
+
+  it('给定载体时同时校验载体能力（miniapp 经 WXWebAssembly 适配后具备 opaqueClient）', () => {
+    expect(() =>
+      assertChannelAllowsRealm(Realm.APP, LoginChannel.OPAQUE, ClientType.MOBILE_APP),
+    ).not.toThrow()
+    expect(() =>
+      assertChannelAllowsRealm(Realm.APP, LoginChannel.OPAQUE, ClientType.MINIAPP),
+    ).not.toThrow()
+    // 非法载体仍被能力闸拒绝
+    expect(() =>
+      assertChannelAllowsRealm(Realm.APP, LoginChannel.OPAQUE, 'bogus' as never),
+    ).toThrow(WalnutAdminRealmNotAllowedError)
+  })
+
+  it('未知通道 / realm → 拒绝', () => {
+    expect(() => assertChannelAllowsRealm(Realm.ADMIN, 'bogus' as never)).toThrow(
+      WalnutAdminRealmNotAllowedError,
+    )
+    expect(() => assertChannelAllowsRealm('bogus' as never, LoginChannel.OTP)).toThrow(
+      WalnutAdminRealmNotAllowedError,
+    )
   })
 })
 
@@ -189,7 +219,7 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
     })
   })
 
-  it('admin native（miniapp / mobile-app）默认 MFA / device / sign 为真；CAP 只随载体的 cap 通道', () => {
+  it('admin native（miniapp / mobile-app）默认 MFA / device / sign 为真；CAP 随 capSolver 能力（均要求）', () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       expect(createDefaultClientPolicy(Realm.ADMIN, clientType)).toMatchObject({
         realm: Realm.ADMIN,
@@ -197,28 +227,59 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
         requireDevice: true,
         requireSign: true,
         requireMfa: true,
-        requireCap: false,
+        requireCap: true,
+        requireMfaSetup: true,
         maxSessions: 5,
+        onNewLogin: 'replace',
+        replaceScope: 'same_client',
       })
     }
   })
 
-  it('admin-web / admin-desktop 保留既有档位（对二者零变化）', () => {
+  it('默认新登录策略：同端新设备 replace / same_client（同账号同 clientType 只保留最新一台设备）', () => {
+    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
+      for (const clientType of [
+        ClientType.ADMIN_WEB,
+        ClientType.ADMIN_DESKTOP,
+        ClientType.MINIAPP,
+        ClientType.MOBILE_APP,
+      ] as const) {
+        expect(
+          createDefaultClientPolicy(realm, clientType),
+          `${realm}:${clientType}`,
+        ).toMatchObject({
+          onNewLogin: 'replace',
+          replaceScope: 'same_client',
+          // replace 不消费这两个字段；保留旧默认供显式 reject / allow 使用。
+          allowConcurrent: true,
+          maxSessions: 5,
+        })
+      }
+    }
+    // 旧策略选项保留（不是删除枚举，只是改默认）
+    expect(Object.values(ClientPolicyOnNewLogin).sort()).toEqual(['allow', 'reject', 'replace'])
+  })
+
+  it('admin-web / admin-desktop 都要求标准 CAP（ADR 0044）；admin-desktop 不再无 CAP', () => {
     expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)).toMatchObject({
       requireDevice: true,
       requireSign: true,
       requireMfa: false,
       requireCap: true,
+      requireMfaSetup: true,
       maxSessions: 5,
     })
     expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)).toMatchObject({
+      requireDevice: true,
+      requireSign: true,
       requireMfa: false,
-      requireCap: false,
+      requireCap: true,
+      requireMfaSetup: true,
       maxSessions: 5,
     })
   })
 
-  it('app realm 保持基线：miniapp / mobile-app 不要求 MFA / CAP', () => {
+  it('app realm 保持 MFA 基线；四端均具备 capSolver → 默认都要求 CAP', () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       expect(createDefaultClientPolicy(Realm.APP, clientType)).toMatchObject({
         realm: Realm.APP,
@@ -226,9 +287,31 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
         requireDevice: true,
         requireSign: true,
         requireMfa: false,
-        requireCap: false,
+        requireCap: true,
+        requireMfaSetup: false,
       })
     }
+  })
+
+  it('默认 allowedLoginChannels 按 (realm, clientType) 静态推导', () => {
+    expect(
+      createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_WEB).allowedLoginChannels,
+    ).toEqual([LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.OAUTH, LoginChannel.QR])
+    expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.MINIAPP).allowedLoginChannels).toEqual(
+      [LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.QR],
+    )
+    expect(createDefaultClientPolicy(Realm.APP, ClientType.MINIAPP).allowedLoginChannels).toEqual([
+      LoginChannel.OTP,
+      LoginChannel.OPAQUE,
+      LoginChannel.WECHAT,
+      LoginChannel.QR,
+    ])
+    expect(
+      createDefaultClientPolicy(Realm.APP, ClientType.MOBILE_APP).allowedLoginChannels,
+    ).toEqual([LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.QR])
+    expect(createDefaultClientPolicy(Realm.APP, ClientType.ADMIN_WEB).allowedLoginChannels).toEqual(
+      [LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.QR],
+    )
   })
 
   it('绝对 TTL 默认按 realm：admin 7 天 / app 30 天', () => {

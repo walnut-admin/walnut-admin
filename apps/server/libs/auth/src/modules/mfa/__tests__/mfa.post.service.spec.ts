@@ -45,7 +45,7 @@ async function runWithHooks<T>(fn: () => Promise<T>): Promise<T> {
   })
 }
 
-describe('authMfaPostVerification：P0-1 trusted 语义', () => {
+describe('authMfaPostVerification：trusted 语义', () => {
   it('trusted=false → 不写设备信任，但写 verified 缓存（rejects-device-trust-on-untrusted）', async () => {
     const mocks = makeService()
 
@@ -72,6 +72,8 @@ describe('authMfaPostVerification：P0-1 trusted 语义', () => {
         deviceId: DEVICE_ID,
         sessionId: SESSION_ID,
         reason: 'session-verified',
+        factor: 'unknown',
+        meta: { factor: 'unknown' },
       }),
     )
   })
@@ -90,5 +92,32 @@ describe('authMfaPostVerification：P0-1 trusted 语义', () => {
       EM,
     )
     expect(mocks.setVerifiedCache).toHaveBeenCalledOnce()
+  })
+
+  it('factor 透传到 mfa_verify 审计（TOTP / 备用码 / WebAuthn 可区分，字段无敏感值）', async () => {
+    const mocks = makeService()
+
+    await runWithHooks(async () =>
+      mocks.service.handlePostVerification(
+        false,
+        'jti-old',
+        SESSION_ID,
+        USER_ID,
+        DEVICE_ID,
+        EM,
+        'backup_code',
+      ),
+    )
+
+    expect(mocks.emit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: 'mfa_verify',
+        outcome: 'success',
+        factor: 'backup_code',
+        meta: { factor: 'backup_code' },
+      }),
+    )
+    const serialized = JSON.stringify(mocks.emit.mock.calls)
+    expect(serialized).not.toMatch(/jti-old|new-at|new-jti/)
   })
 })

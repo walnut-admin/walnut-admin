@@ -7,7 +7,10 @@ import {
   AuthClientPolicyService,
 } from '@walnut-server/auth'
 import { DBTransactionHooksStore } from '@walnut-server/db'
-import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
+import {
+  WalnutAdminExceptionDataStale,
+  WalnutAdminExceptionRequestDataError,
+} from '@walnut-server/exceptions/base/400'
 import { ClientType } from '@walnut/contract'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
@@ -45,21 +48,28 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
   let adminService: AuthClientPolicyAdminService
 
   async function resetRows(): Promise<void> {
-    // 策略表是全局配置：删掉本 spec 可能改过的行，再按 K7c 基线重种 6 行
-    // （配置全 NULL 继承；admin native 已启用）。
+    // 策略表是全局配置：删掉本 spec 可能改过的行，再按 当前基线重种 8 行
+    // （配置全 NULL 继承；八行全部启用；app×Web 已启用）。
     await pgDataSource.query('DELETE FROM auth_client_policy')
+    // 行版本重新从 1 开始；清除 Policy Center revision，避免 (kind, key, scope, version)
+    // 唯一键与上一轮提交的 revision 相撞。
+    await pgDataSource.query(
+      "DELETE FROM sys_policy_revision WHERE policy_key = 'auth.client-policy'",
+    )
     await pgDataSource.query(
       `INSERT INTO auth_client_policy
          (realm, client_type, allow_concurrent, share_token, max_sessions, on_new_login,
           replace_scope, absolute_ttl_seconds, require_device, require_sign,
-          require_cap, require_mfa, status, version)
+          require_cap, require_mfa, allowed_login_channels, require_mfa_setup, status, version)
        VALUES
-         ('admin', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
+         ('admin', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
     )
     // 179349（小程序微信）的显式档位：本批不拥有、但要恢复成集成库基线
     await pgDataSource.query(
@@ -245,6 +255,8 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
       requireSign: null,
       requireCap: null,
       requireMfa: null,
+      allowedLoginChannels: null,
+      requireMfaSetup: null,
       status: true,
       version: 1,
     })
@@ -320,5 +332,64 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
     const afterWeb = await repo.findByRealmAndClientType('admin', ClientType.ADMIN_WEB)
     expect(afterDesktop?.status).toBe(false)
     expect(afterWeb?.status).toBe(true)
+  })
+
+  it('缺行 upsert 真并发：两事务同 expectedVersion=0 撞唯一键，恰一成功、另一 40003', async () => {
+    await pgDataSource.query(
+      'DELETE FROM auth_client_policy WHERE realm = $1 AND client_type = $2',
+      ['admin', CLIENT_TYPE],
+    )
+    policyService.invalidate()
+
+    const runnerA = pgDataSource.createQueryRunner()
+    const runnerB = pgDataSource.createQueryRunner()
+    await runnerA.connect()
+    await runnerB.connect()
+
+    try {
+      await runnerA.startTransaction()
+      await adminService.update(
+        'admin',
+        CLIENT_TYPE,
+        { maxSessions: 4 },
+        0,
+        'upsert race a',
+        actor(),
+        runnerA.manager,
+      )
+
+      await runnerB.startTransaction()
+      const bPromise = adminService.update(
+        'admin',
+        CLIENT_TYPE,
+        { maxSessions: 5 },
+        0,
+        'upsert race b',
+        actor(),
+        runnerB.manager,
+      )
+      bPromise.catch(() => undefined)
+
+      const probe = await Promise.race([
+        bPromise.then(
+          () => 'settled' as const,
+          () => 'settled' as const,
+        ),
+        new Promise<'blocked'>((resolve) => setTimeout(resolve, 300, 'blocked')),
+      ])
+      expect(probe, 'B 必须阻塞在唯一索引上（无真并发时不会看到等待）').toBe('blocked')
+
+      await runnerA.commitTransaction()
+
+      await expect(bPromise).rejects.toBeInstanceOf(WalnutAdminExceptionDataStale)
+    } finally {
+      if (runnerA.isTransactionActive) await runnerA.rollbackTransaction()
+      if (runnerB.isTransactionActive) await runnerB.rollbackTransaction()
+      await runnerA.release()
+      await runnerB.release()
+    }
+
+    const row = await repo.findByRealmAndClientType('admin', CLIENT_TYPE)
+    expect(row).toMatchObject({ maxSessions: 4, version: 1 })
   })
 })

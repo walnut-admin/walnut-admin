@@ -1,9 +1,12 @@
 import type { ExpectedSessionIdentity } from '@/session/session'
 import { MOBILE_APP_CLIENT_TYPE } from '@/http/clientType'
 import { http, sessionStore } from '@/http/http'
+import { loadMobileAuthCapabilities } from './capabilities'
 import { createDeviceApi } from './device'
 import { createMfaApi } from './mfa'
+import { createOpaqueApi } from './opaque'
 import { createOtpApi } from './otp'
+import { createProfileApi } from './profile'
 import { createQrApi } from './qr'
 import { createSessionApi } from './session'
 
@@ -31,6 +34,18 @@ export const otpApi = createOtpApi({
   device: deviceApi,
 })
 
+export const opaqueApi = createOpaqueApi({
+  client: http,
+  store: sessionStore,
+  identity: mobileAppIdentity,
+  device: deviceApi,
+})
+
+/** 统一认证能力探测：登录页按 channels.opaque.enabled 决定是否展示密码登录入口。 */
+export const authCapabilitiesApi = {
+  load: () => loadMobileAuthCapabilities(http),
+}
+
 export const mfaApi = createMfaApi({
   client: http,
   store: sessionStore,
@@ -42,6 +57,9 @@ export const sessionApi = createSessionApi({
   store: sessionStore,
   identity: mobileAppIdentity,
 })
+
+/** 自助资料（app / admin 双域）：个人资料页读取与更新。 */
+export const profileApi = createProfileApi({ client: http })
 
 /** 扫码确认 API：入口按会话 realm 显示，调用本身仍受 fetch-client 的 realm 约束。 */
 export const qrApi = createQrApi({ client: http })

@@ -12,6 +12,9 @@ import {
   AuthClientPolicyEntity,
   AuthDeviceKeyEntity,
   AuthRefreshTokenEntity,
+  PolicyModeEntity,
+  PolicyRevisionEntity,
+  PolicyValueEntity,
 } from '@walnut-server/auth'
 import {
   SysUserDeviceEntity,
@@ -158,6 +161,21 @@ export const WALNUT_DATA_SCOPE_EXEMPT_ENTITIES: ReadonlyArray<IWalnutAdminDataSc
     entity: AuthClientPolicyEntity,
     reason:
       '端级登录/会话策略是全局共享配置（每 clientType 一行，realm 由映射推导），登录链在 ALS 上下文之外读取',
+  },
+  {
+    entity: PolicyModeEntity,
+    reason:
+      'Policy Center observe/enforce 模式是全局安全策略配置；登录链 / 准入判定在 ALS 上下文之外读取',
+  },
+  {
+    entity: PolicyRevisionEntity,
+    reason:
+      'Policy Center 变更历史是 append-only 审计账本（全局安全面），管理面按策略键分页读取，不按用户行级归属过滤',
+  },
+  {
+    entity: PolicyValueEntity,
+    reason:
+      'Policy Center 权威策略族值是全局安全配置，登录链 / 风控 / 通知等系统通道在 ALS 上下文之外读取',
   },
   // ── ② 登录/安全面系统表 ───────────────────────────────────────────────────
   {

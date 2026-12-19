@@ -27,6 +27,31 @@ interface ISession {
   tokens?: WalnutAuthTokens
 }
 
+interface MenuNode {
+  name?: string | null
+  children?: MenuNode[] | null
+}
+
+interface PermissionsPayload {
+  permissionStrings: string[]
+  permissionMenuTree: MenuNode[]
+}
+
+function collectMenuNames(nodes: MenuNode[] | undefined | null): Set<string> {
+  const names = new Set<string>()
+  const visit = (items: MenuNode[] | undefined | null): void => {
+    if (!Array.isArray(items)) return
+    for (const item of items) {
+      if (typeof item.name === 'string' && item.name !== '') {
+        names.add(item.name)
+      }
+      visit(item.children)
+    }
+  }
+  visit(nodes)
+  return names
+}
+
 const SETTING_LIST_PERMISSION = 'app:setting:list'
 const SETTING_CREATE_PERMISSION = 'app:setting:create'
 
@@ -43,8 +68,43 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
   const deviceIds: string[] = []
   const userIds: string[] = []
 
+  /** 测试自建可见/隐藏/停用菜单：替代对种子 Demo/FeatureLeaveTip 名称的依赖 */
+  const probeMenuNames = {
+    catalog: `VisitorProbeCatalog-${seed8}`,
+    visible: `VisitorProbeMenu-${seed8}`,
+    hidden: `VisitorProbeHidden-${seed8}`,
+    disabled: `VisitorProbeDisabled-${seed8}`,
+  } as const
+  const probeMenuIds: string[] = []
+
   function pg() {
     return visitorOnly.client.pgDataSource
+  }
+
+  async function insertProbeMenu(input: {
+    id: string
+    pid: string | null
+    type: 'catalog' | 'menu'
+    name: string
+    isShow: boolean
+    status: boolean
+  }): Promise<void> {
+    await pg().query(
+      `INSERT INTO sys_menu
+         (id, pid, type, path, name, title, realm, sort_order, is_show, status, cache)
+       VALUES ($1, $2, $3, $4, $5, $6, 'admin', 0, $7, $8, false)`,
+      [
+        input.id,
+        input.pid,
+        input.type,
+        input.type === 'menu' ? input.name : null,
+        input.name,
+        `visitor probe ${input.name}`,
+        input.isShow,
+        input.status,
+      ],
+    )
+    probeMenuIds.push(input.id)
   }
 
   async function roleIdByName(roleName: string): Promise<string> {
@@ -107,13 +167,10 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
     }
   }
 
-  async function permissionPayload(session: ISession) {
+  async function permissionPayload(session: ISession): Promise<PermissionsPayload> {
     const res = await session.client.root('GET', session.client.apiPath('/auth/permissions'))
     expectOk(res, 'auth permissions')
-    return bodyOf<{
-      permissionStrings: string[]
-      permissionMenuTree: Array<{ children?: unknown[] }>
-    }>(res).data
+    return bodyOf<PermissionsPayload>(res).data
   }
 
   beforeAll(async () => {
@@ -134,6 +191,49 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
 
     visitorRoleId = await roleIdByName('visitor')
     developerRoleId = await roleIdByName('developer')
+
+    // 测试自建菜单树（挂在 seed 根 catalog 下，不授予任何角色）：
+    // visitor 应因「全可见」派生看到可见页、过滤隐藏/停用页；SWITCH 当前 developer 不应看到。
+    const rootRows: Array<{ id: string }> = await pg().query(
+      `SELECT id FROM sys_menu
+        WHERE realm = 'admin' AND pid IS NULL AND name IS NULL
+        LIMIT 1`,
+    )
+    const rootMenuId = rootRows[0]?.id
+    if (rootMenuId === undefined) throw new Error('missing seed admin root menu')
+    const probeCatalogId = randomUUID()
+    await insertProbeMenu({
+      id: probeCatalogId,
+      pid: rootMenuId,
+      type: 'catalog',
+      name: probeMenuNames.catalog,
+      isShow: true,
+      status: true,
+    })
+    await insertProbeMenu({
+      id: randomUUID(),
+      pid: probeCatalogId,
+      type: 'menu',
+      name: probeMenuNames.visible,
+      isShow: true,
+      status: true,
+    })
+    await insertProbeMenu({
+      id: randomUUID(),
+      pid: probeCatalogId,
+      type: 'menu',
+      name: probeMenuNames.hidden,
+      isShow: false,
+      status: true,
+    })
+    await insertProbeMenu({
+      id: randomUUID(),
+      pid: probeCatalogId,
+      type: 'menu',
+      name: probeMenuNames.disabled,
+      isShow: true,
+      status: false,
+    })
 
     // visitor-only：junction 只有 visitor；行值 SWITCH（effective 默认 GLOBAL COMBINE → 集合仍只有 visitor）
     await setUserRoles(visitorOnly.fixture.userId, [visitorRoleId], {
@@ -172,6 +272,13 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
 
   afterAll(async () => {
     if (app !== undefined) {
+      if (probeMenuIds.length > 0) {
+        // 子菜单先删（自引用 FK RESTRICT），再删挂载的 catalog 行
+        await pg().query(`DELETE FROM sys_menu WHERE id = ANY($1::uuid[]) AND type <> 'catalog'`, [
+          probeMenuIds,
+        ])
+        await pg().query('DELETE FROM sys_menu WHERE id = ANY($1::uuid[])', [probeMenuIds])
+      }
       await pg().query('DELETE FROM sys_user WHERE id = ANY($1::uuid[])', [userIds])
       await pg().query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [deviceIds])
       await pg().query('DELETE FROM app_setting WHERE setting_key LIKE $1', [
@@ -190,6 +297,12 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
     )
     expect(payload.permissionStrings).not.toContain(SETTING_CREATE_PERMISSION)
     expect(payload.permissionStrings).not.toContain('system:user:create')
+    // 测试自建菜单：visitor 派生「所有可见页」，隐藏/停用菜单不可见
+    const menuNames = collectMenuNames(payload.permissionMenuTree)
+    expect(menuNames.has(probeMenuNames.catalog)).toBe(true)
+    expect(menuNames.has(probeMenuNames.visible)).toBe(true)
+    expect(menuNames.has(probeMenuNames.hidden)).toBe(false)
+    expect(menuNames.has(probeMenuNames.disabled)).toBe(false)
 
     const listRes = await visitorOnly.client.root(
       'POST',
@@ -322,6 +435,10 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
         expect.arrayContaining([SETTING_LIST_PERMISSION, 'app:shared:ali:sts']),
       )
       expect(payload.permissionStrings).not.toContain(SETTING_CREATE_PERMISSION)
+      const menuNames = collectMenuNames(payload.permissionMenuTree)
+      expect(menuNames.has(probeMenuNames.visible)).toBe(true)
+      expect(menuNames.has(probeMenuNames.hidden)).toBe(false)
+      expect(menuNames.has(probeMenuNames.disabled)).toBe(false)
 
       const readRes = await switchVisitor.client.root(
         'POST',
@@ -351,7 +468,13 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
 
       const payload = await permissionPayload(switchBusiness)
       expect(payload.permissionStrings).toEqual(expect.arrayContaining([SETTING_CREATE_PERMISSION]))
-      expect(payload.permissionStrings).not.toContain('app:shared:ali:sts')
+      // developer 现在显式持有 app:shared:ali:sts（OSS 上传）与系统只读权限，不能再拿
+      // 「权限串里有没有读权限」当 visitor 是否被派生的代理；用**测试自建菜单**核对：
+      // SWITCH 当前 developer 不应拿到 visitor 的全页面放大（probe 菜单未授予 developer）。
+      expect(payload.permissionMenuTree.length).toBeGreaterThan(0)
+      const menuNames = collectMenuNames(payload.permissionMenuTree)
+      expect(menuNames.has(probeMenuNames.catalog)).toBe(false)
+      expect(menuNames.has(probeMenuNames.visible)).toBe(false)
 
       const key = `visitor-test-${seed8}-switch-biz`
       const writeRes = await switchBusiness.client.root(

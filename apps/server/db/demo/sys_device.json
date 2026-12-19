@@ -1,0 +1,1730 @@
+[
+  {
+    "id": "495f55b7-7248-5b11-93b4-4d1e882ee013",
+    "device_name": "demo-林悦-MacBook Pro 14",
+    "device_id": "d1_9d12f9864e9ff26b4c403688dc965ff6",
+    "device_info": {
+      "browser": "Safari 18.2",
+      "os": "macOS 15.2",
+      "type": "laptop",
+      "platform": "macOS",
+      "netType": "wifi",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 12,
+      "memory": 36,
+      "gpu": "Apple M3 Pro"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "浙江省",
+      "city": "杭州市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.232",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1770775500000
+      },
+      {
+        "ip": "203.0.113.93",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1784187450000
+      },
+      {
+        "ip": "203.0.113.21",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1797599400000
+      }
+    ],
+    "sr_height": 982,
+    "sr_width": 1512,
+    "vp_height": 812,
+    "vp_width": 1430,
+    "ip": "203.0.113.21",
+    "ip_history": [
+      "203.0.113.21",
+      "203.0.113.93",
+      "203.0.113.232"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 120.1551,
+    "geo_latitude": 30.2741,
+    "risk_score": 4,
+    "created_at": "2026-02-11T02:05:00.000Z",
+    "updated_at": "2026-12-18T13:10:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "db69d465-da92-5167-9151-b414372e0aea",
+    "device_name": "demo-林悦-iPhone 16 Pro",
+    "device_id": "d1_d254c02da9676a33890c79bdd45d51d1",
+    "device_info": {
+      "browser": "Safari 18.2",
+      "os": "iOS 18.2",
+      "type": "mobile",
+      "platform": "iOS",
+      "netType": "5g",
+      "isp": "中国移动"
+    },
+    "hardware_info": {
+      "cpuCores": 6,
+      "memory": 8,
+      "gpu": "Apple A18 Pro"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "浙江省",
+      "city": "杭州市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.154",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1787191920000
+      },
+      {
+        "ip": "203.0.113.191",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1792372110000
+      },
+      {
+        "ip": "203.0.113.22",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1797552300000
+      }
+    ],
+    "sr_height": 874,
+    "sr_width": 402,
+    "vp_height": 760,
+    "vp_width": 402,
+    "ip": "203.0.113.22",
+    "ip_history": [
+      "203.0.113.22",
+      "203.0.113.191",
+      "203.0.113.154"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 120.1551,
+    "geo_latitude": 30.2741,
+    "risk_score": 8,
+    "created_at": "2026-08-20T02:12:00.000Z",
+    "updated_at": "2026-12-18T00:05:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "ac5f3c39-3100-5a23-b542-c56e4808f34b",
+    "device_name": "demo-沈知远-ThinkPad X1 Carbon",
+    "device_id": "d1_7412b3491f9b732ff610bddeee827f3c",
+    "device_info": {
+      "browser": "Edge 131.0.0.0",
+      "os": "Windows 11 24H2",
+      "type": "laptop",
+      "platform": "Win32",
+      "netType": "wifi",
+      "isp": "中国联通"
+    },
+    "hardware_info": {
+      "cpuCores": 12,
+      "memory": 32,
+      "gpu": "Intel Iris Xe"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "北京市",
+      "city": "北京市"
+    },
+    "location_history": [
+      {
+        "ip": "198.51.100.196",
+        "location": {
+          "country": "中国",
+          "region": "北京市",
+          "city": "北京市"
+        },
+        "timestamp": 1776824340000
+      },
+      {
+        "ip": "198.51.100.160",
+        "location": {
+          "country": "中国",
+          "region": "北京市",
+          "city": "北京市"
+        },
+        "timestamp": 1787191230000
+      },
+      {
+        "ip": "198.51.100.31",
+        "location": {
+          "country": "中国",
+          "region": "北京市",
+          "city": "北京市"
+        },
+        "timestamp": 1797558120000
+      }
+    ],
+    "sr_height": 1080,
+    "sr_width": 1920,
+    "vp_height": 960,
+    "vp_width": 1904,
+    "ip": "198.51.100.31",
+    "ip_history": [
+      "198.51.100.31",
+      "198.51.100.160",
+      "198.51.100.196"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 116.4074,
+    "geo_latitude": 39.9042,
+    "risk_score": 12,
+    "created_at": "2026-04-22T02:19:00.000Z",
+    "updated_at": "2026-12-18T01:42:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "cbddf635-d8ad-56d9-91f8-a591e43e1c5d",
+    "device_name": "demo-陈昊-ThinkPad X1 Carbon",
+    "device_id": "d1_bd682b9930a2074273450d726b867715",
+    "device_info": {
+      "browser": "Chrome 131.0.0.0",
+      "os": "Windows 11 24H2",
+      "type": "laptop",
+      "platform": "Win32",
+      "netType": "wifi",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 16,
+      "memory": 32,
+      "gpu": "NVIDIA GeForce RTX 4060"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "浙江省",
+      "city": "杭州市"
+    },
+    "location_history": [
+      {
+        "ip": "198.51.100.61",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1782008760000
+      },
+      {
+        "ip": "198.51.100.192",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1789712580000
+      },
+      {
+        "ip": "198.51.100.44",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1797416400000
+      }
+    ],
+    "sr_height": 1440,
+    "sr_width": 2560,
+    "vp_height": 1320,
+    "vp_width": 2544,
+    "ip": "198.51.100.44",
+    "ip_history": [
+      "198.51.100.44",
+      "198.51.100.192",
+      "198.51.100.61"
+    ],
+    "active": false,
+    "locked": true,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 120.1551,
+    "geo_latitude": 30.2741,
+    "risk_score": 58,
+    "created_at": "2026-06-21T02:26:00.000Z",
+    "updated_at": "2026-12-16T10:40:00.000Z",
+    "stale": true
+  },
+  {
+    "id": "30928b1c-60d6-50b9-ac3f-005fc65a063b",
+    "device_name": "demo-苏婉清-MacBook Air M3",
+    "device_id": "d1_2199d1adcfe38c9493221e191f6fabd2",
+    "device_info": {
+      "browser": "Safari 18.2",
+      "os": "macOS 15.2",
+      "type": "laptop",
+      "platform": "macOS",
+      "netType": "wifi",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 8,
+      "memory": 16,
+      "gpu": "Apple M3"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "上海市",
+      "city": "上海市"
+    },
+    "location_history": [
+      {
+        "ip": "198.51.100.173",
+        "location": {
+          "country": "中国",
+          "region": "上海市",
+          "city": "上海市"
+        },
+        "timestamp": 1780281180000
+      },
+      {
+        "ip": "198.51.100.233",
+        "location": {
+          "country": "中国",
+          "region": "上海市",
+          "city": "上海市"
+        },
+        "timestamp": 1788918840000
+      },
+      {
+        "ip": "198.51.100.52",
+        "location": {
+          "country": "中国",
+          "region": "上海市",
+          "city": "上海市"
+        },
+        "timestamp": 1797556500000
+      }
+    ],
+    "sr_height": 900,
+    "sr_width": 1440,
+    "vp_height": 800,
+    "vp_width": 1420,
+    "ip": "198.51.100.52",
+    "ip_history": [
+      "198.51.100.52",
+      "198.51.100.233",
+      "198.51.100.173"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 121.4737,
+    "geo_latitude": 31.2304,
+    "risk_score": 26,
+    "created_at": "2026-06-01T02:33:00.000Z",
+    "updated_at": "2026-12-18T01:15:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "a410c099-e541-5c7e-9787-7a233e26d05e",
+    "device_name": "demo-周子墨-ROG 幻14",
+    "device_id": "d1_c88721e2e2664d3b2d003f91da1e351a",
+    "device_info": {
+      "browser": "Firefox 133.0",
+      "os": "Ubuntu 24.04 LTS",
+      "type": "laptop",
+      "platform": "Linux x86_64",
+      "netType": "ethernet",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 16,
+      "memory": 32,
+      "gpu": "AMD Radeon RX 7700S"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "浙江省",
+      "city": "杭州市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.51",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1784601600000
+      },
+      {
+        "ip": "203.0.113.233",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1791080550000
+      },
+      {
+        "ip": "203.0.113.61",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1797559500000
+      }
+    ],
+    "sr_height": 1440,
+    "sr_width": 2560,
+    "vp_height": 1320,
+    "vp_width": 2544,
+    "ip": "203.0.113.61",
+    "ip_history": [
+      "203.0.113.61",
+      "203.0.113.233",
+      "203.0.113.51"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 120.1551,
+    "geo_latitude": 30.2741,
+    "risk_score": 10,
+    "created_at": "2026-07-21T02:40:00.000Z",
+    "updated_at": "2026-12-18T02:05:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "b76b96f0-103e-569c-b2de-76c24cd45c48",
+    "device_name": "demo-顾念-Yoga Pro 14",
+    "device_id": "d1_2b76d3c72d62c0e03a249be082683013",
+    "device_info": {
+      "browser": "Chrome 131.0.0.0",
+      "os": "Windows 11 24H2",
+      "type": "laptop",
+      "platform": "Win32",
+      "netType": "wifi",
+      "isp": "中国移动"
+    },
+    "hardware_info": {
+      "cpuCores": 8,
+      "memory": 16,
+      "gpu": "Intel Arc Graphics"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "四川省",
+      "city": "成都市"
+    },
+    "location_history": [
+      {
+        "ip": "198.51.100.220",
+        "location": {
+          "country": "中国",
+          "region": "四川省",
+          "city": "成都市"
+        },
+        "timestamp": 1789354020000
+      },
+      {
+        "ip": "198.51.100.89",
+        "location": {
+          "country": "中国",
+          "region": "四川省",
+          "city": "成都市"
+        },
+        "timestamp": 1793459010000
+      },
+      {
+        "ip": "198.51.100.67",
+        "location": {
+          "country": "中国",
+          "region": "四川省",
+          "city": "成都市"
+        },
+        "timestamp": 1797564000000
+      }
+    ],
+    "sr_height": 1200,
+    "sr_width": 1920,
+    "vp_height": 1080,
+    "vp_width": 1904,
+    "ip": "198.51.100.67",
+    "ip_history": [
+      "198.51.100.67",
+      "198.51.100.89",
+      "198.51.100.220"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 104.0665,
+    "geo_latitude": 30.5723,
+    "risk_score": 18,
+    "created_at": "2026-09-14T02:47:00.000Z",
+    "updated_at": "2026-12-18T03:20:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "d043c607-40bc-5970-8670-9cab7b5fa8ab",
+    "device_name": "demo-许嘉宁-MacBook Pro 16",
+    "device_id": "d1_f2542702fc123b0cdfd937f54fb35eb7",
+    "device_info": {
+      "browser": "Chrome 131.0.0.0",
+      "os": "macOS 15.2",
+      "type": "laptop",
+      "platform": "macOS",
+      "netType": "wifi",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 12,
+      "memory": 32,
+      "gpu": "Apple M3 Max"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "浙江省",
+      "city": "杭州市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.210",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1774234440000
+      },
+      {
+        "ip": "203.0.113.8",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1785902370000
+      },
+      {
+        "ip": "203.0.113.73",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1797570300000
+      }
+    ],
+    "sr_height": 1117,
+    "sr_width": 1728,
+    "vp_height": 1000,
+    "vp_width": 1710,
+    "ip": "203.0.113.73",
+    "ip_history": [
+      "203.0.113.73",
+      "203.0.113.8",
+      "203.0.113.210"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 120.1551,
+    "geo_latitude": 30.2741,
+    "risk_score": 6,
+    "created_at": "2026-03-23T02:54:00.000Z",
+    "updated_at": "2026-12-18T05:05:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "6f781f12-9b9d-52bf-9053-0fc8a11f7ec3",
+    "device_name": "demo-唐可欣-荣耀 MagicBook 14",
+    "device_id": "d1_78e918d95af27545d1915fc71da54abe",
+    "device_info": {
+      "browser": "Edge 131.0.0.0",
+      "os": "Windows 11 24H2",
+      "type": "laptop",
+      "platform": "Win32",
+      "netType": "wifi",
+      "isp": "中国移动"
+    },
+    "hardware_info": {
+      "cpuCores": 8,
+      "memory": 16,
+      "gpu": "Intel Iris Xe"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "江苏省",
+      "city": "南京市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.5",
+        "location": {
+          "country": "中国",
+          "region": "江苏省",
+          "city": "南京市"
+        },
+        "timestamp": 1786327860000
+      },
+      {
+        "ip": "203.0.113.209",
+        "location": {
+          "country": "中国",
+          "region": "江苏省",
+          "city": "南京市"
+        },
+        "timestamp": 1791943230000
+      },
+      {
+        "ip": "203.0.113.81",
+        "location": {
+          "country": "中国",
+          "region": "江苏省",
+          "city": "南京市"
+        },
+        "timestamp": 1797558600000
+      }
+    ],
+    "sr_height": 1080,
+    "sr_width": 1920,
+    "vp_height": 960,
+    "vp_width": 1904,
+    "ip": "203.0.113.81",
+    "ip_history": [
+      "203.0.113.81",
+      "203.0.113.209",
+      "203.0.113.5"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 118.7969,
+    "geo_latitude": 32.0603,
+    "risk_score": 9,
+    "created_at": "2026-08-10T02:11:00.000Z",
+    "updated_at": "2026-12-18T01:50:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "562a509d-de23-58ca-a47f-f3f35550c2f8",
+    "device_name": "demo-何思远-Dell XPS 15",
+    "device_id": "d1_f9cda8d841a8dd6d6d8ecc7dcb40541a",
+    "device_info": {
+      "browser": "Chrome 131.0.0.0",
+      "os": "Ubuntu 24.04 LTS",
+      "type": "laptop",
+      "platform": "Linux x86_64",
+      "netType": "ethernet",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 12,
+      "memory": 32,
+      "gpu": "NVIDIA GeForce RTX 4050"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "浙江省",
+      "city": "杭州市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.221",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1778552280000
+      },
+      {
+        "ip": "203.0.113.225",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1788076590000
+      },
+      {
+        "ip": "203.0.113.90",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1797600900000
+      }
+    ],
+    "sr_height": 1200,
+    "sr_width": 1920,
+    "vp_height": 1080,
+    "vp_width": 1904,
+    "ip": "203.0.113.90",
+    "ip_history": [
+      "203.0.113.90",
+      "203.0.113.225",
+      "203.0.113.221"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 120.1551,
+    "geo_latitude": 30.2741,
+    "risk_score": 14,
+    "created_at": "2026-05-12T02:18:00.000Z",
+    "updated_at": "2026-12-18T13:35:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "4cd168fb-3290-51f1-ac56-cbc956eb66f3",
+    "device_name": "demo-陆明轩-ThinkPad T14",
+    "device_id": "d1_fa75f7a27a858c1437dd01c1a2d9fea2",
+    "device_info": {
+      "browser": "Edge 131.0.0.0",
+      "os": "Windows 11 24H2",
+      "type": "laptop",
+      "platform": "Win32",
+      "netType": "wifi",
+      "isp": "中国联通"
+    },
+    "hardware_info": {
+      "cpuCores": 8,
+      "memory": 16,
+      "gpu": "Intel Iris Xe"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "湖北省",
+      "city": "武汉市"
+    },
+    "location_history": [
+      {
+        "ip": "198.51.100.145",
+        "location": {
+          "country": "中国",
+          "region": "湖北省",
+          "city": "武汉市"
+        },
+        "timestamp": 1788056700000
+      },
+      {
+        "ip": "198.51.100.216",
+        "location": {
+          "country": "中国",
+          "region": "湖北省",
+          "city": "武汉市"
+        },
+        "timestamp": 1792828200000
+      },
+      {
+        "ip": "198.51.100.101",
+        "location": {
+          "country": "中国",
+          "region": "湖北省",
+          "city": "武汉市"
+        },
+        "timestamp": 1797599700000
+      }
+    ],
+    "sr_height": 1080,
+    "sr_width": 1920,
+    "vp_height": 960,
+    "vp_width": 1904,
+    "ip": "198.51.100.101",
+    "ip_history": [
+      "198.51.100.101",
+      "198.51.100.216",
+      "198.51.100.145"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 114.3055,
+    "geo_latitude": 30.5928,
+    "risk_score": 23,
+    "created_at": "2026-08-30T02:25:00.000Z",
+    "updated_at": "2026-12-18T13:15:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "2fc4287b-2c97-5f91-90c5-b488dc61444a",
+    "device_name": "demo-宋清和-MacBook Air",
+    "device_id": "d1_628e0e413ee2880f7645491e70f8cf66",
+    "device_info": {
+      "browser": "Safari 18.2",
+      "os": "macOS 15.2",
+      "type": "laptop",
+      "platform": "macOS",
+      "netType": "wifi",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 8,
+      "memory": 16,
+      "gpu": "Apple M2"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "浙江省",
+      "city": "杭州市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.222",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1783737120000
+      },
+      {
+        "ip": "203.0.113.116",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1790658360000
+      },
+      {
+        "ip": "203.0.113.111",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1797579600000
+      }
+    ],
+    "sr_height": 900,
+    "sr_width": 1440,
+    "vp_height": 800,
+    "vp_width": 1420,
+    "ip": "203.0.113.111",
+    "ip_history": [
+      "203.0.113.111",
+      "203.0.113.116",
+      "203.0.113.222"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": true,
+    "geo_longitude": 120.1551,
+    "geo_latitude": 30.2741,
+    "risk_score": 3,
+    "created_at": "2026-07-11T02:32:00.000Z",
+    "updated_at": "2026-12-18T07:40:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "04cbeb3f-f99a-5438-860c-26810ce52364",
+    "device_name": "demo-白露-iPad Pro 13",
+    "device_id": "d1_000ad1198542b8154e1c4eb95c6bb8cc",
+    "device_info": {
+      "browser": "Safari 18.2",
+      "os": "iPadOS 18.2",
+      "type": "tablet",
+      "platform": "iPadOS",
+      "netType": "wifi",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 8,
+      "memory": 8,
+      "gpu": "Apple M4"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "上海市",
+      "city": "上海市"
+    },
+    "location_history": [
+      {
+        "ip": "198.51.100.49",
+        "location": {
+          "country": "中国",
+          "region": "上海市",
+          "city": "上海市"
+        },
+        "timestamp": 1789785540000
+      },
+      {
+        "ip": "198.51.100.106",
+        "location": {
+          "country": "中国",
+          "region": "上海市",
+          "city": "上海市"
+        },
+        "timestamp": 1793673420000
+      },
+      {
+        "ip": "198.51.100.121",
+        "location": {
+          "country": "中国",
+          "region": "上海市",
+          "city": "上海市"
+        },
+        "timestamp": 1797561300000
+      }
+    ],
+    "sr_height": 1376,
+    "sr_width": 1032,
+    "vp_height": 1280,
+    "vp_width": 1010,
+    "ip": "198.51.100.121",
+    "ip_history": [
+      "198.51.100.121",
+      "198.51.100.106",
+      "198.51.100.49"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 121.4737,
+    "geo_latitude": 31.2304,
+    "risk_score": 7,
+    "created_at": "2026-09-19T02:39:00.000Z",
+    "updated_at": "2026-12-18T02:35:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "410cb92c-0daf-5977-bc6d-85ed8a9a8fd1",
+    "device_name": "demo-谢云舟-华为 MateBook X Pro",
+    "device_id": "d1_79cdf7f144059a569a94891c6b3bbe9c",
+    "device_info": {
+      "browser": "Edge 131.0.0.0",
+      "os": "Windows 11 24H2",
+      "type": "laptop",
+      "platform": "Win32",
+      "netType": "wifi",
+      "isp": "中国移动"
+    },
+    "hardware_info": {
+      "cpuCores": 12,
+      "memory": 32,
+      "gpu": "Intel Arc Graphics"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "广东省",
+      "city": "深圳市"
+    },
+    "location_history": [
+      {
+        "ip": "198.51.100.88",
+        "location": {
+          "country": "中国",
+          "region": "广东省",
+          "city": "深圳市"
+        },
+        "timestamp": 1785465960000
+      },
+      {
+        "ip": "198.51.100.85",
+        "location": {
+          "country": "中国",
+          "region": "广东省",
+          "city": "深圳市"
+        },
+        "timestamp": 1791523980000
+      },
+      {
+        "ip": "198.51.100.133",
+        "location": {
+          "country": "中国",
+          "region": "广东省",
+          "city": "深圳市"
+        },
+        "timestamp": 1797582000000
+      }
+    ],
+    "sr_height": 2080,
+    "sr_width": 3120,
+    "vp_height": 1920,
+    "vp_width": 3088,
+    "ip": "198.51.100.133",
+    "ip_history": [
+      "198.51.100.133",
+      "198.51.100.85",
+      "198.51.100.88"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 114.0579,
+    "geo_latitude": 22.5431,
+    "risk_score": 11,
+    "created_at": "2026-07-31T02:46:00.000Z",
+    "updated_at": "2026-12-18T08:20:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "77d380c4-57f6-5fc3-adf1-b7654c9dcdde",
+    "device_name": "demo-方以安-小新 Pro 14",
+    "device_id": "d1_a70deee0db01e91dfd7c615b36d1c490",
+    "device_info": {
+      "browser": "Chrome 131.0.0.0",
+      "os": "Windows 11 24H2",
+      "type": "laptop",
+      "platform": "Win32",
+      "netType": "wifi",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 8,
+      "memory": 16,
+      "gpu": "AMD Radeon 780M"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "浙江省",
+      "city": "杭州市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.171",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1795575180000
+      },
+      {
+        "ip": "203.0.113.150",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1796585340000
+      },
+      {
+        "ip": "203.0.113.140",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1797595500000
+      }
+    ],
+    "sr_height": 1800,
+    "sr_width": 2880,
+    "vp_height": 1680,
+    "vp_width": 2864,
+    "ip": "203.0.113.140",
+    "ip_history": [
+      "203.0.113.140",
+      "203.0.113.150",
+      "203.0.113.171"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 120.1551,
+    "geo_latitude": 30.2741,
+    "risk_score": 16,
+    "created_at": "2026-11-25T02:53:00.000Z",
+    "updated_at": "2026-12-18T12:05:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "e7ccebf2-5ca6-5533-bf83-4e39e01f2bca",
+    "device_name": "demo-访客-iPhone 15",
+    "device_id": "d1_ba95fbe22818f27f59e5b5669940dddb",
+    "device_info": {
+      "browser": "Safari 18.2",
+      "os": "iOS 18.2",
+      "type": "mobile",
+      "platform": "iOS",
+      "netType": "5g",
+      "isp": "中国联通"
+    },
+    "hardware_info": {
+      "cpuCores": 6,
+      "memory": 6,
+      "gpu": "Apple A16"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "上海市",
+      "city": "上海市"
+    },
+    "location_history": [
+      {
+        "ip": "198.51.100.58",
+        "location": {
+          "country": "中国",
+          "region": "上海市",
+          "city": "上海市"
+        },
+        "timestamp": 1797214200000
+      },
+      {
+        "ip": "198.51.100.64",
+        "location": {
+          "country": "中国",
+          "region": "上海市",
+          "city": "上海市"
+        },
+        "timestamp": 1797408840000
+      },
+      {
+        "ip": "198.51.100.155",
+        "location": {
+          "country": "中国",
+          "region": "上海市",
+          "city": "上海市"
+        },
+        "timestamp": 1797603480000
+      }
+    ],
+    "sr_height": 852,
+    "sr_width": 393,
+    "vp_height": 740,
+    "vp_width": 393,
+    "ip": "198.51.100.155",
+    "ip_history": [
+      "198.51.100.155",
+      "198.51.100.64",
+      "198.51.100.58"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 121.4737,
+    "geo_latitude": 31.2304,
+    "risk_score": 2,
+    "created_at": "2026-12-14T02:10:00.000Z",
+    "updated_at": "2026-12-18T14:18:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "c7d3e6cd-2cdf-5a5d-9996-d113d127a27f",
+    "device_name": "demo-未知设备-Android",
+    "device_id": "d1_f818a04a0eaa94fe460fd48dab6e9c1d",
+    "device_info": {
+      "browser": "Chrome 120.0.0.0",
+      "os": "Android 14",
+      "type": "mobile",
+      "platform": "Android",
+      "netType": "4g",
+      "isp": "Demo Network"
+    },
+    "hardware_info": {
+      "cpuCores": 8,
+      "memory": 8,
+      "gpu": "Mali-G615"
+    },
+    "location_info": {
+      "country": "新加坡",
+      "region": "新加坡",
+      "city": "新加坡"
+    },
+    "location_history": [
+      {
+        "ip": "198.51.100.193",
+        "location": {
+          "country": "新加坡",
+          "region": "新加坡",
+          "city": "新加坡"
+        },
+        "timestamp": 1797301020000
+      },
+      {
+        "ip": "198.51.100.220",
+        "location": {
+          "country": "新加坡",
+          "region": "新加坡",
+          "city": "新加坡"
+        },
+        "timestamp": 1797416070000
+      },
+      {
+        "ip": "198.51.100.77",
+        "location": {
+          "country": "新加坡",
+          "region": "新加坡",
+          "city": "新加坡"
+        },
+        "timestamp": 1797531120000
+      }
+    ],
+    "sr_height": 915,
+    "sr_width": 412,
+    "vp_height": 800,
+    "vp_width": 412,
+    "ip": "198.51.100.77",
+    "ip_history": [
+      "198.51.100.77",
+      "198.51.100.220",
+      "198.51.100.193"
+    ],
+    "active": false,
+    "locked": false,
+    "banned": true,
+    "private": false,
+    "geo_longitude": 103.8198,
+    "geo_latitude": 1.3521,
+    "risk_score": 92,
+    "created_at": "2026-12-15T02:17:00.000Z",
+    "updated_at": "2026-12-17T18:25:00.000Z",
+    "stale": true
+  },
+  {
+    "id": "0616e258-8ca9-560a-ad48-30669adf38b7",
+    "device_name": "demo-温书言-华为 MateBook 14",
+    "device_id": "d1_82c2460348c6b2432de4f54a73fb512c",
+    "device_info": {
+      "browser": "Edge 131.0.0.0",
+      "os": "Windows 11 24H2",
+      "type": "laptop",
+      "platform": "Win32",
+      "netType": "wifi",
+      "isp": "中国联通"
+    },
+    "hardware_info": {
+      "cpuCores": 8,
+      "memory": 16,
+      "gpu": "Intel Iris Xe"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "北京市",
+      "city": "北京市"
+    },
+    "location_history": [
+      {
+        "ip": "198.51.100.179",
+        "location": {
+          "country": "中国",
+          "region": "北京市",
+          "city": "北京市"
+        },
+        "timestamp": 1773368640000
+      },
+      {
+        "ip": "198.51.100.38",
+        "location": {
+          "country": "中国",
+          "region": "北京市",
+          "city": "北京市"
+        },
+        "timestamp": 1785348420000
+      },
+      {
+        "ip": "198.51.100.144",
+        "location": {
+          "country": "中国",
+          "region": "北京市",
+          "city": "北京市"
+        },
+        "timestamp": 1797328200000
+      }
+    ],
+    "sr_height": 1440,
+    "sr_width": 2160,
+    "vp_height": 1320,
+    "vp_width": 2144,
+    "ip": "198.51.100.144",
+    "ip_history": [
+      "198.51.100.144",
+      "198.51.100.38",
+      "198.51.100.179"
+    ],
+    "active": false,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 116.4074,
+    "geo_latitude": 39.9042,
+    "risk_score": 6,
+    "created_at": "2026-03-13T02:24:00.000Z",
+    "updated_at": "2026-12-16T01:28:00.000Z",
+    "stale": true
+  },
+  {
+    "id": "19be8c54-10bd-5c27-8243-ba9525cce397",
+    "device_name": "demo-周欣-iPhone 15",
+    "device_id": "d1_5437a4bc62b4ff4f5c93cfa71448dd1b",
+    "device_info": {
+      "browser": "WeChat 8.0.55",
+      "os": "iOS 18.2",
+      "type": "mobile",
+      "platform": "iOS",
+      "netType": "5g",
+      "isp": "中国移动"
+    },
+    "hardware_info": {
+      "cpuCores": 6,
+      "memory": 6,
+      "gpu": "Apple A16"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "广东省",
+      "city": "深圳市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.178",
+        "location": {
+          "country": "中国",
+          "region": "广东省",
+          "city": "深圳市"
+        },
+        "timestamp": 1791513060000
+      },
+      {
+        "ip": "203.0.113.134",
+        "location": {
+          "country": "中国",
+          "region": "广东省",
+          "city": "深圳市"
+        },
+        "timestamp": 1794556530000
+      },
+      {
+        "ip": "203.0.113.201",
+        "location": {
+          "country": "中国",
+          "region": "广东省",
+          "city": "深圳市"
+        },
+        "timestamp": 1797600000000
+      }
+    ],
+    "sr_height": 852,
+    "sr_width": 393,
+    "vp_height": 740,
+    "vp_width": 393,
+    "ip": "203.0.113.201",
+    "ip_history": [
+      "203.0.113.201",
+      "203.0.113.134",
+      "203.0.113.178"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 114.0579,
+    "geo_latitude": 22.5431,
+    "risk_score": 3,
+    "created_at": "2026-10-09T02:31:00.000Z",
+    "updated_at": "2026-12-18T13:20:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "ca507406-9413-5b80-9313-68330462e8b9",
+    "device_name": "demo-何毅-Xiaomi 15",
+    "device_id": "d1_844aaf979d897ffe2e4a300bdc8c8d4a",
+    "device_info": {
+      "browser": "WeChat 8.0.55",
+      "os": "Android 15",
+      "type": "mobile",
+      "platform": "Android",
+      "netType": "5g",
+      "isp": "中国联通"
+    },
+    "hardware_info": {
+      "cpuCores": 8,
+      "memory": 12,
+      "gpu": "Adreno 750"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "广东省",
+      "city": "广州市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.49",
+        "location": {
+          "country": "中国",
+          "region": "广东省",
+          "city": "广州市"
+        },
+        "timestamp": 1792809480000
+      },
+      {
+        "ip": "203.0.113.113",
+        "location": {
+          "country": "中国",
+          "region": "广东省",
+          "city": "广州市"
+        },
+        "timestamp": 1795199790000
+      },
+      {
+        "ip": "203.0.113.202",
+        "location": {
+          "country": "中国",
+          "region": "广东省",
+          "city": "广州市"
+        },
+        "timestamp": 1797590100000
+      }
+    ],
+    "sr_height": 915,
+    "sr_width": 412,
+    "vp_height": 800,
+    "vp_width": 412,
+    "ip": "203.0.113.202",
+    "ip_history": [
+      "203.0.113.202",
+      "203.0.113.113",
+      "203.0.113.49"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 113.2644,
+    "geo_latitude": 23.1291,
+    "risk_score": 5,
+    "created_at": "2026-10-24T02:38:00.000Z",
+    "updated_at": "2026-12-18T10:35:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "97f1169b-168d-5ca9-b307-68a2399342cd",
+    "device_name": "demo-姜若曦-MacBook Pro 14",
+    "device_id": "d1_1113e2a41135cc857518ee7ad0ef8004",
+    "device_info": {
+      "browser": "Safari 18.2",
+      "os": "macOS 15.2",
+      "type": "laptop",
+      "platform": "macOS",
+      "netType": "wifi",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 12,
+      "memory": 32,
+      "gpu": "Apple M3 Pro"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "浙江省",
+      "city": "杭州市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.104",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1782009900000
+      },
+      {
+        "ip": "203.0.113.140",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1789785150000
+      },
+      {
+        "ip": "203.0.113.210",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1797560400000
+      }
+    ],
+    "sr_height": 982,
+    "sr_width": 1512,
+    "vp_height": 812,
+    "vp_width": 1430,
+    "ip": "203.0.113.210",
+    "ip_history": [
+      "203.0.113.210",
+      "203.0.113.140",
+      "203.0.113.104"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 120.1551,
+    "geo_latitude": 30.2741,
+    "risk_score": 5,
+    "created_at": "2026-06-21T02:45:00.000Z",
+    "updated_at": "2026-12-18T02:20:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "b514e21f-f15e-5778-bbc0-2f2d8920b96b",
+    "device_name": "demo-段承泽-荣耀 MagicBook 14",
+    "device_id": "d1_412caaeaada8c9cc49ac24f1c7bcb683",
+    "device_info": {
+      "browser": "Chrome 131.0.0.0",
+      "os": "Windows 11 24H2",
+      "type": "laptop",
+      "platform": "Win32",
+      "netType": "wifi",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 8,
+      "memory": 16,
+      "gpu": "Intel Iris Xe"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "浙江省",
+      "city": "杭州市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.48",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1788922320000
+      },
+      {
+        "ip": "203.0.113.236",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1793242710000
+      },
+      {
+        "ip": "203.0.113.211",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1797563100000
+      }
+    ],
+    "sr_height": 1080,
+    "sr_width": 1920,
+    "vp_height": 960,
+    "vp_width": 1904,
+    "ip": "203.0.113.211",
+    "ip_history": [
+      "203.0.113.211",
+      "203.0.113.236",
+      "203.0.113.48"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 120.1551,
+    "geo_latitude": 30.2741,
+    "risk_score": 7,
+    "created_at": "2026-09-09T02:52:00.000Z",
+    "updated_at": "2026-12-18T03:05:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "fbb46ace-5fd6-50b1-8083-793a67b360b3",
+    "device_name": "demo-江晚晴-iPad Air",
+    "device_id": "d1_66d55cca7e76eb5e693095e988fc3248",
+    "device_info": {
+      "browser": "Safari 18.2",
+      "os": "iPadOS 18.2",
+      "type": "tablet",
+      "platform": "iPadOS",
+      "netType": "wifi",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 8,
+      "memory": 8,
+      "gpu": "Apple M2"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "上海市",
+      "city": "上海市"
+    },
+    "location_history": [
+      {
+        "ip": "198.51.100.179",
+        "location": {
+          "country": "中国",
+          "region": "上海市",
+          "city": "上海市"
+        },
+        "timestamp": 1790647740000
+      },
+      {
+        "ip": "198.51.100.20",
+        "location": {
+          "country": "中国",
+          "region": "上海市",
+          "city": "上海市"
+        },
+        "timestamp": 1794111570000
+      },
+      {
+        "ip": "198.51.100.215",
+        "location": {
+          "country": "中国",
+          "region": "上海市",
+          "city": "上海市"
+        },
+        "timestamp": 1797575400000
+      }
+    ],
+    "sr_height": 820,
+    "sr_width": 1180,
+    "vp_height": 760,
+    "vp_width": 1160,
+    "ip": "198.51.100.215",
+    "ip_history": [
+      "198.51.100.215",
+      "198.51.100.20",
+      "198.51.100.179"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 121.4737,
+    "geo_latitude": 31.2304,
+    "risk_score": 6,
+    "created_at": "2026-09-29T02:09:00.000Z",
+    "updated_at": "2026-12-18T06:30:45.000Z",
+    "stale": false
+  },
+  {
+    "id": "e41878ca-21e4-57dc-a24e-95dae3b6d047",
+    "device_name": "demo-顾承安-MacBook Pro 16",
+    "device_id": "d1_4074ab12ddf93e632e6e2cc6ae53899f",
+    "device_info": {
+      "browser": "Safari 18.2",
+      "os": "macOS 15.2",
+      "type": "laptop",
+      "platform": "macOS",
+      "netType": "wifi",
+      "isp": "中国电信"
+    },
+    "hardware_info": {
+      "cpuCores": 12,
+      "memory": 32,
+      "gpu": "Apple M3 Max"
+    },
+    "location_info": {
+      "country": "中国",
+      "region": "浙江省",
+      "city": "杭州市"
+    },
+    "location_history": [
+      {
+        "ip": "203.0.113.14",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1769912160000
+      },
+      {
+        "ip": "203.0.113.113",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1783757730000
+      },
+      {
+        "ip": "203.0.113.220",
+        "location": {
+          "country": "中国",
+          "region": "浙江省",
+          "city": "杭州市"
+        },
+        "timestamp": 1797603300000
+      }
+    ],
+    "sr_height": 1117,
+    "sr_width": 1728,
+    "vp_height": 1000,
+    "vp_width": 1710,
+    "ip": "203.0.113.220",
+    "ip_history": [
+      "203.0.113.220",
+      "203.0.113.113",
+      "203.0.113.14"
+    ],
+    "active": true,
+    "locked": false,
+    "banned": false,
+    "private": false,
+    "geo_longitude": 120.1551,
+    "geo_latitude": 30.2741,
+    "risk_score": 2,
+    "created_at": "2026-02-01T02:16:00.000Z",
+    "updated_at": "2026-12-18T14:15:45.000Z",
+    "stale": false
+  }
+]

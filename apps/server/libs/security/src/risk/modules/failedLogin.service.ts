@@ -40,9 +40,16 @@ export class SecurityRiskFailedLoginService implements IWalnutAdminSystemFailedL
     return this.redisService.getClient()
   }
 
+  /**
+   * 失败计数的 (device, identifier) 键。BE-17：键片段统一用标识**摘要**
+   * （`digestLogIdentifier`），Redis 键也会进备份 / 慢日志 / 监控面板，不能落
+   * 邮箱 / 手机号 / userName 原文。读写两侧共用本 builder，保持同键。
+   */
   private getInfoKey(deviceId: string, identifier?: string) {
     const key = this.configService.redis.failedLoginInfo
-    return `${key}:${identifier}:${deviceId}`
+    const subject =
+      identifier === undefined || identifier === '' ? 'anonymous' : digestLogIdentifier(identifier)
+    return `${key}:${subject}:${deviceId}`
   }
 
   /**
@@ -71,9 +78,13 @@ export class SecurityRiskFailedLoginService implements IWalnutAdminSystemFailedL
   async collect(payload: ISystemFailedLoginRiskPayload): Promise<number> {
     const { identifier, loginType, deviceId, ip, reason, countTowardsIdentifierLock } = payload
 
-    const lockKey = `${WalnutAdminConstAppCacheKeys.APP_MURLOCK}:RISK:FAILED_LOGIN:${deviceId}:${identifier ?? 'unknown'}`
+    // BE-17：分布式锁键同样只带标识摘要（不落可还原的登录标识原文）
+    const lockSubject =
+      identifier === undefined || identifier === '' ? 'unknown' : digestLogIdentifier(identifier)
+    const lockKey = `${WalnutAdminConstAppCacheKeys.APP_MURLOCK}:RISK:FAILED_LOGIN:${deviceId}:${lockSubject}`
 
     return this.lockService.runWithLock<number>(lockKey, 200, async () => {
+      const { thresholds } = await this.configService.resolveThresholds()
       const infoKey = this.getInfoKey(deviceId, identifier)
 
       const count = await this.redis.hIncrBy(infoKey, 'count', 1)
@@ -90,7 +101,7 @@ export class SecurityRiskFailedLoginService implements IWalnutAdminSystemFailedL
 
       // identifier 是登录标识（邮箱/手机号/userName），日志只留摘要；IP/设备保留供排障
       this.logger.warn(
-        `Failed login attempt [${count}/${this.configService.thresholds.failedLogin.threshold}] - ` +
+        `Failed login attempt [${count}/${thresholds.failedLogin.threshold}] - ` +
           `${loginType}: ${digestLogIdentifier(identifier ?? '')}, Device: ${deviceId}, IP: ${ip}, Reason: ${reason}`,
       )
 
@@ -106,7 +117,7 @@ export class SecurityRiskFailedLoginService implements IWalnutAdminSystemFailedL
         await this.recordIdentifierFailure(identifier, ip)
       }
 
-      if (count >= this.configService.thresholds.failedLogin.threshold) {
+      if (count >= thresholds.failedLogin.threshold) {
         await this.sharedIpService.addToTemporaryBlacklist(
           ip,
           `Too many failed login attempts (${count} times)`,
@@ -138,7 +149,8 @@ export class SecurityRiskFailedLoginService implements IWalnutAdminSystemFailedL
       factors.push(WalnutAdminConstRiskFactor.FAILED_LOGINS)
     }
 
-    const { score: finalScore, level } = calcScoreAndLevel(score)
+    const { riskLevel } = await this.configService.resolveThresholds()
+    const { score: finalScore, level } = calcScoreAndLevel(score, riskLevel)
 
     return {
       type: WalnutAdminConstRiskType.FAILED_LOGIN,
@@ -227,7 +239,8 @@ export class SecurityRiskFailedLoginService implements IWalnutAdminSystemFailedL
 
     const ipKey = this.getIdentifierIpInfoKey(identifier, ip)
     const count = Number.parseInt((await this.redis.hGet(ipKey, 'count')) ?? '', 10) || 0
-    const threshold = this.configService.thresholds.failedLogin.threshold
+    const { thresholds } = await this.configService.resolveThresholds()
+    const threshold = thresholds.failedLogin.threshold
 
     if (count >= threshold) {
       this.logger.warn(

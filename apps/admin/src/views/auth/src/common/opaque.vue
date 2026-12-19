@@ -5,8 +5,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useForm } from '@/components/UI/Form'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreNaive } from '@/store/modules/app/app-naive'
-import { useAppStoreSettingBackend } from '@/store/modules/app/app-setting-backend'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
+import { useAuthLoginCapabilityView } from '../useAuthLoginCapabilityView'
 import AuthForgetPassword from './forget-password.vue'
 
 defineOptions({
@@ -17,7 +17,7 @@ defineOptions({
 const { t } = useAppI18n()
 const userStoreAuth = useAppStoreUserAuth()
 const appStoreNaive = useAppStoreNaive()
-const appStoreBackendSettings = useAppStoreSettingBackend()
+const { view: loginCapabilities } = useAuthLoginCapabilityView()
 
 const accountFormData = ref<LoginFormModel>({
   userName: '',
@@ -64,9 +64,12 @@ const [register, { validate }] = useForm<typeof accountFormData.value>({
       },
       componentProp: {
         clearable: true,
+        placeholder: t('form.app.auth.identifier'),
         inputProps: {
           autocomplete: 'username',
-          // E2E 稳定选择器：登录用户名输入框（真实 <input> 上；文案与 CSS 类都可能变）
+          placeholder: t('form.app.auth.identifier'),
+          'aria-label': t('form.app.auth.identifier'),
+          // E2E 稳定选择器：登录用户名/邮箱/手机号输入框（真实 <input> 上；文案与 CSS 类都可能变）
           'data-testid': 'login-username',
         },
       },
@@ -105,7 +108,7 @@ const [register, { validate }] = useForm<typeof accountFormData.value>({
               {t('form.app.auth.remember')}
             </NCheckbox>
 
-            {appStoreBackendSettings.getOpaqueForgetEnabled && (
+            {loginCapabilities.value.forgetPassword && (
               <NButton
                 text
                 size="small"

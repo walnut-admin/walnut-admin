@@ -1,4 +1,5 @@
 import type {
+  components,
   MeSecurityTab1Status,
   SystemUserIdentityBindRequest,
   SystemUserIdentityCheckRequest,
@@ -108,5 +109,29 @@ export function verifyUserIdentityAPI(
   return getAppAxios().post<boolean>({
     url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_VERIFY, type, purpose),
     data,
+  })
+}
+
+/** 当前用户已绑定的第三方 OAuth 身份行（providerId 仅脱敏形态，不回原文；生成类型真源） */
+export type SystemUserIdentityOAuthItem = components['schemas']['SysUserIdentityOAuthItemDTO']
+
+export type SystemUserIdentityOAuthList =
+  components['schemas']['SysUserIdentityOAuthListResponseDTO']
+
+/**
+ * 列出当前用户已绑定的第三方 OAuth 身份（双域自助；只回脱敏 providerId）。
+ */
+export function listUserOAuthIdentitiesAPI() {
+  return getAppAxios().get<SystemUserIdentityOAuthList>({
+    url: SystemEndpointRoutes.USER_IDENTITY_OAUTH_LIST,
+  })
+}
+
+/**
+ * 解绑当前用户的一个第三方 OAuth 身份（服务端 account_critical 敏感守卫）。
+ */
+export function unbindUserOAuthIdentityAPI(provider: SystemUserIdentityOAuthItem['provider']) {
+  return getAppAxios().delete<boolean>({
+    url: appendRoute(SystemEndpointRoutes.USER_IDENTITY_OAUTH_UNBIND, provider),
   })
 }

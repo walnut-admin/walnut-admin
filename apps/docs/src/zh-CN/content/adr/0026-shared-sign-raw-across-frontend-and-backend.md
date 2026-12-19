@@ -43,3 +43,8 @@ AES Key、会话绑定）与运行时环境强相关，不适合下沉。
 - `undefined` 字段的序列化边界仍是已知限制：admin 在 `JSON.stringify` 前签名，服务端丢弃该
   字段后原文不同（见 [libs 解耦残留](../plans/libs-decoupling-residuals.md)）。
 - security.guard 的私有 `stripApiPrefix` 副本删除，统一走共享函数。
+
+## Related
+
+- [ADR 0054 请求签名 v2 与设备证明方向](./0054-request-signing-hardening-v2-and-device-proof.md)（Proposed，仅方案）——
+  v2 用长度前缀 canonical + raw body hash 解决 `P2-5` 并新增版本 / 响应签名 / ticket；**不改变本文 v1 共享 canonical 的结论**。

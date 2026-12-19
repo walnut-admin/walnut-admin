@@ -16,6 +16,16 @@ const SCOPES = [
   'utils',
   'contract',
   'types',
+  // 请求签名 SDK（packages/platform-any/sdk/sign → @walnut/sign-sdk）
+  'sign-sdk',
+  // 无状态密码学机制 SDK（packages/platform-any/sdk/crypto → @walnut/crypto-sdk）
+  'crypto-sdk',
+  // 认证 / 会话编排 SDK（packages/platform-any/sdk/auth → @walnut/auth-sdk）
+  'auth-sdk',
+  // 本地加密存储 SDK（packages/platform-any/sdk/storage → @walnut/storage-sdk）
+  'storage-sdk',
+  // business（packages/business/request → @walnut/request；跨端业务请求编排层）
+  'request',
   // platform-web
   'client',
   'http',

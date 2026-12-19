@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest'
 import {
   canSendOtpCode,
   canSubmitOtpCode,
+  isLoginAgreementKind,
   LOGIN_AGREEMENT_URLS,
   nextOtpChannel,
   resolveInitialOtpChannel,
+  resolveLoginAgreementUrl,
+  resolveLoginAgreementUrls,
   resolveOtpChannels,
   tickCountdown,
 } from './otp-login'
@@ -155,8 +158,43 @@ describe('倒计时', () => {
 })
 
 describe('协议链接配置', () => {
-  it('b3 未配置可达 URL 时保持空串（页面不渲染 404 链接）', () => {
+  it('未配置构建期 env 时保持空串（页面只展示文字，不渲染 404 链接）', () => {
     expect(LOGIN_AGREEMENT_URLS.userAgreement).toBe('')
     expect(LOGIN_AGREEMENT_URLS.privacyPolicy).toBe('')
+  })
+
+  it('只接受无凭据段的 https 绝对地址；http / 非法 / javascript 协议一律回落空串', () => {
+    expect(resolveLoginAgreementUrl(' https://legal.example.com/user-agreement ')).toBe(
+      'https://legal.example.com/user-agreement',
+    )
+    expect(resolveLoginAgreementUrl('https://legal.example.com/privacy?lang=zh#top')).toBe(
+      'https://legal.example.com/privacy?lang=zh#top',
+    )
+    expect(resolveLoginAgreementUrl('http://legal.example.com/user')).toBe('')
+    expect(resolveLoginAgreementUrl('javascript:alert(1)')).toBe('')
+    expect(resolveLoginAgreementUrl('https://user:pass@legal.example.com/user')).toBe('')
+    expect(resolveLoginAgreementUrl('not a url')).toBe('')
+    expect(resolveLoginAgreementUrl('   ')).toBe('')
+    expect(resolveLoginAgreementUrl(undefined)).toBe('')
+    expect(resolveLoginAgreementUrl(null)).toBe('')
+  })
+
+  it('resolveLoginAgreementUrls 分别校验两个链接（一个非法不影响另一个）', () => {
+    expect(
+      resolveLoginAgreementUrls({
+        userAgreement: 'https://legal.example.com/user',
+        privacyPolicy: 'http://legal.example.com/privacy',
+      }),
+    ).toEqual({
+      userAgreement: 'https://legal.example.com/user',
+      privacyPolicy: '',
+    })
+  })
+
+  it('kind 白名单只认 userAgreement / privacyPolicy（防任意 web-view 路径）', () => {
+    expect(isLoginAgreementKind('userAgreement')).toBe(true)
+    expect(isLoginAgreementKind('privacyPolicy')).toBe(true)
+    expect(isLoginAgreementKind('https://evil.example.com')).toBe(false)
+    expect(isLoginAgreementKind(undefined)).toBe(false)
   })
 })

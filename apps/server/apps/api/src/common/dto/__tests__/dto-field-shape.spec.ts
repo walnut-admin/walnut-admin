@@ -81,7 +81,7 @@ const CLEANED_DTO_FILES = [
 /** 源码里的字段可选标记 / 明确赋值断言（行首缩进后的 `name?:` 或 `name!:`） */
 const FORBIDDEN_MARK = /^\s{2,}(?:readonly\s+)?[A-Za-z_$][\w$]*(?:\?:|!\s*:)/gm
 
-describe('dto 字段形状（F-38：`?` / `!` 禁止，可选性归装饰器）', () => {
+describe('dto 字段形状（`?` / `!` 禁止，可选性归装饰器）', () => {
   it('清理过的 DTO 文件里不再出现「字段?:」与「字段!:」', () => {
     const violations: string[] = []
 

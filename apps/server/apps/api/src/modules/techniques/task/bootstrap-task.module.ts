@@ -1,5 +1,5 @@
-import process from 'node:process'
 import { Module, OnModuleInit } from '@nestjs/common'
+import { getProcessEnv } from '@walnut-server/const/app/env'
 import { AppTechTaskModule } from './task.module'
 import { AppTechTasksService } from './task.service'
 
@@ -8,7 +8,7 @@ import { AppTechTasksService } from './task.service'
  * 动机：cli 上下文（`openapi:export` 只为反射 schema）与未来无任务角色不应产生业务副作用 —— `rotateAppKey` 非幂等（键已过期时导出会触发轮换）是不可接受的；settings / locale 预热、RT 清理、device/MFA 统计同样没有意义。cron 注册由 AppScheduleModule 负责，**不受本开关影响**。
  * 判定读 `process.env` 而不是 ConfigService：这是进程级启动开关（由 package.json 的 `openapi:export` 经 cross-env 注入），与 `schedule.composition.ts` 的 `WORKER_STANDALONE` 同口径；默认（未设该 env）= 现状，api 启动照旧跑满 6 个任务。
  */
-export function isBootstrapTasksDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
+export function isBootstrapTasksDisabled(env: NodeJS.ProcessEnv = getProcessEnv()): boolean {
   return env.WALNUT_ADMIN_BOOTSTRAP_TASKS === 'off'
 }
 

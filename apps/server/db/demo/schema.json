@@ -1,0 +1,6135 @@
+{
+  "formatVersion": 1,
+  "kind": "schema-snapshot",
+  "database": "walnut_admin_it_monitor4_20261219",
+  "capturedAt": "2026-12-19T06:21:43.305Z",
+  "tables": {
+    "app_demo": {
+      "name": "app_demo",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_string",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_phone_number",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_string_array",
+          "sqlType": "text[]",
+          "udtName": "_text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_number",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_number_array",
+          "sqlType": "integer[]",
+          "udtName": "_int4",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_boolean",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_boolean_array",
+          "sqlType": "boolean[]",
+          "udtName": "_bool",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_date",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_date_array",
+          "sqlType": "timestamp with time zone[]",
+          "udtName": "_timestamptz",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_enum",
+          "sqlType": "smallint",
+          "udtName": "int2",
+          "nullable": false,
+          "default": "1",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_enum_array",
+          "sqlType": "smallint[]",
+          "udtName": "_int2",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_uuid",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_uuid_array",
+          "sqlType": "uuid[]",
+          "udtName": "_uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "demo_object",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_by",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "dept_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_app_demo_enum",
+          "type": "c",
+          "definition": "CHECK (demo_enum = ANY (ARRAY[1, 2, 3, 4]))",
+          "columns": [
+            "demo_enum"
+          ]
+        },
+        {
+          "name": "fk_demo_dept",
+          "type": "f",
+          "definition": "FOREIGN KEY (dept_id) REFERENCES sys_dept(id) ON DELETE RESTRICT",
+          "columns": [
+            "dept_id"
+          ],
+          "refTable": "sys_dept",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_app_demo",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_demo_created_by",
+          "definition": "CREATE INDEX idx_demo_created_by ON public.app_demo USING btree (created_by) WHERE (created_by IS NOT NULL)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_demo_dept",
+          "definition": "CREATE INDEX idx_demo_dept ON public.app_demo USING btree (dept_id) WHERE (dept_id IS NOT NULL)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_app_demo",
+          "definition": "CREATE UNIQUE INDEX pk_app_demo ON public.app_demo USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_demo_phone_number",
+          "definition": "CREATE UNIQUE INDEX uq_demo_phone_number ON public.app_demo USING btree (demo_phone_number)",
+          "unique": true,
+          "backedByConstraint": false
+        },
+        {
+          "name": "uq_demo_string",
+          "definition": "CREATE UNIQUE INDEX uq_demo_string ON public.app_demo USING btree (demo_string)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "app_error": {
+      "name": "app_error",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "message",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "stack",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status_code",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "path",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "method",
+          "sqlType": "character varying(8)",
+          "udtName": "varchar",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "headers",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "payload",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "raw_payload",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "error_type",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "response_code",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "response_msg",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "ip",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "env",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_app_error_env",
+          "type": "c",
+          "definition": "CHECK (env::text = ANY (ARRAY['development'::character varying, 'stage'::character varying, 'production'::character varying]::text[]))",
+          "columns": [
+            "env"
+          ]
+        },
+        {
+          "name": "ck_app_error_method",
+          "type": "c",
+          "definition": "CHECK (method::text = ANY (ARRAY['GET'::character varying, 'POST'::character varying, 'PUT'::character varying, 'PATCH'::character varying, 'DELETE'::character varying, 'OPTIONS'::character varying, 'HEAD'::character varying]::text[]))",
+          "columns": [
+            "method"
+          ]
+        },
+        {
+          "name": "pk_app_error",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_error_created_at",
+          "definition": "CREATE INDEX idx_error_created_at ON public.app_error USING btree (created_at DESC)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_error_user",
+          "definition": "CREATE INDEX idx_error_user ON public.app_error USING btree (user_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_app_error",
+          "definition": "CREATE UNIQUE INDEX pk_app_error ON public.app_error USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        }
+      ]
+    },
+    "app_key": {
+      "name": "app_key",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "key",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "type",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "version",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'ACTIVE'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "valid_start",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "valid_end",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "rotate_after",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "meta",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_app_key_status",
+          "type": "c",
+          "definition": "CHECK (status::text = ANY (ARRAY['ACTIVE'::character varying, 'DEPRECATED'::character varying, 'DISABLED'::character varying]::text[]))",
+          "columns": [
+            "status"
+          ]
+        },
+        {
+          "name": "ck_app_key_type",
+          "type": "c",
+          "definition": "CHECK (type::text = ANY (ARRAY['RSA_PAIR'::character varying, 'AES_KEY_URL'::character varying, 'JWT_AT'::character varying, 'JWT_RT'::character varying]::text[]))",
+          "columns": [
+            "type"
+          ]
+        },
+        {
+          "name": "pk_app_key",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_app_key_status",
+          "definition": "CREATE INDEX idx_app_key_status ON public.app_key USING btree (status)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_app_key",
+          "definition": "CREATE UNIQUE INDEX pk_app_key ON public.app_key USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_key",
+          "definition": "CREATE UNIQUE INDEX uq_key ON public.app_key USING btree (key)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "app_monitor_user": {
+      "name": "app_monitor_user",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "visitor_id",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "device_id",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "auth",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "focus",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "is_left",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "current_router",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "first_visit_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "last_active_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "pk_app_monitor_user",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_monitor_device",
+          "definition": "CREATE INDEX idx_monitor_device ON public.app_monitor_user USING btree (device_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_monitor_user",
+          "definition": "CREATE INDEX idx_monitor_user ON public.app_monitor_user USING btree (user_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_monitor_visitor",
+          "definition": "CREATE INDEX idx_monitor_visitor ON public.app_monitor_user USING btree (visitor_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_app_monitor_user",
+          "definition": "CREATE UNIQUE INDEX pk_app_monitor_user ON public.app_monitor_user USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        }
+      ]
+    },
+    "app_setting": {
+      "name": "app_setting",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "setting_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "setting_key",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "setting_value",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "setting_type",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "remark",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_by",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_app_setting_type",
+          "type": "c",
+          "definition": "CHECK (setting_type::text = ANY (ARRAY['auth'::character varying, 'global'::character varying, 'functional'::character varying]::text[]))",
+          "columns": [
+            "setting_type"
+          ]
+        },
+        {
+          "name": "pk_app_setting",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "pk_app_setting",
+          "definition": "CREATE UNIQUE INDEX pk_app_setting ON public.app_setting USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_setting_key",
+          "definition": "CREATE UNIQUE INDEX uq_setting_key ON public.app_setting USING btree (setting_key)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "auth_client_policy": {
+      "name": "auth_client_policy",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "client_type",
+          "sqlType": "character varying(24)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "allow_concurrent",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": true,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "share_token",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": true,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "max_sessions",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": "5",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "on_new_login",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": true,
+          "default": "'reject'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "replace_scope",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": true,
+          "default": "'same_client'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "absolute_ttl_seconds",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "require_device",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": true,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "require_sign",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": true,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "require_cap",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": true,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "require_mfa",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": true,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "version",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": false,
+          "default": "1",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "realm",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "allowed_login_channels",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "require_mfa_setup",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "auth_client_policy_pkey",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "ck_client_policy_absolute_ttl_positive",
+          "type": "c",
+          "definition": "CHECK (absolute_ttl_seconds IS NULL OR absolute_ttl_seconds > 0)",
+          "columns": [
+            "absolute_ttl_seconds"
+          ]
+        },
+        {
+          "name": "ck_client_policy_allowed_login_channels_array",
+          "type": "c",
+          "definition": "CHECK (allowed_login_channels IS NULL OR jsonb_typeof(allowed_login_channels) = 'array'::text)",
+          "columns": [
+            "allowed_login_channels"
+          ]
+        },
+        {
+          "name": "ck_client_policy_client_type",
+          "type": "c",
+          "definition": "CHECK (client_type::text = ANY (ARRAY['admin-web'::character varying, 'admin-desktop'::character varying, 'miniapp'::character varying, 'mobile-app'::character varying]::text[]))",
+          "columns": [
+            "client_type"
+          ]
+        },
+        {
+          "name": "ck_client_policy_max_sessions",
+          "type": "c",
+          "definition": "CHECK (max_sessions > 0)",
+          "columns": [
+            "max_sessions"
+          ]
+        },
+        {
+          "name": "ck_client_policy_max_sessions_positive",
+          "type": "c",
+          "definition": "CHECK (max_sessions IS NULL OR max_sessions > 0)",
+          "columns": [
+            "max_sessions"
+          ]
+        },
+        {
+          "name": "ck_client_policy_on_new_login",
+          "type": "c",
+          "definition": "CHECK (on_new_login::text = ANY (ARRAY['reject'::character varying, 'replace'::character varying, 'allow'::character varying]::text[]))",
+          "columns": [
+            "on_new_login"
+          ]
+        },
+        {
+          "name": "ck_client_policy_realm",
+          "type": "c",
+          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
+          "columns": [
+            "realm"
+          ]
+        },
+        {
+          "name": "ck_client_policy_replace_scope",
+          "type": "c",
+          "definition": "CHECK (replace_scope::text = ANY (ARRAY['same_client'::character varying, 'all_clients'::character varying]::text[]))",
+          "columns": [
+            "replace_scope"
+          ]
+        },
+        {
+          "name": "ck_client_policy_version_positive",
+          "type": "c",
+          "definition": "CHECK (version > 0)",
+          "columns": [
+            "version"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "auth_client_policy_pkey",
+          "definition": "CREATE UNIQUE INDEX auth_client_policy_pkey ON public.auth_client_policy USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_client_policy_realm_client_type",
+          "definition": "CREATE UNIQUE INDEX uq_client_policy_realm_client_type ON public.auth_client_policy USING btree (realm, client_type)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "auth_device_key": {
+      "name": "auth_device_key",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "uuidv7()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "device_id",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "key_id",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "public_key",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "device_label",
+          "sqlType": "character varying(64)",
+          "udtName": "varchar",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "alg",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'active'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "last_used_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "revoked_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "expires_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_device_key_alg",
+          "type": "c",
+          "definition": "CHECK (alg::text = 'ed25519'::text)",
+          "columns": [
+            "alg"
+          ]
+        },
+        {
+          "name": "ck_device_key_device_label",
+          "type": "c",
+          "definition": "CHECK (device_label IS NULL OR device_label::text !~ '[[:cntrl:]]'::text)",
+          "columns": [
+            "device_label"
+          ]
+        },
+        {
+          "name": "ck_device_key_revoked_at",
+          "type": "c",
+          "definition": "CHECK ((status::text = 'revoked'::text) = (revoked_at IS NOT NULL))",
+          "columns": [
+            "status",
+            "revoked_at"
+          ]
+        },
+        {
+          "name": "ck_device_key_status",
+          "type": "c",
+          "definition": "CHECK (status::text = ANY (ARRAY['active'::character varying, 'rotated'::character varying, 'revoked'::character varying]::text[]))",
+          "columns": [
+            "status"
+          ]
+        },
+        {
+          "name": "pk_auth_device_key",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_device_key_device",
+          "definition": "CREATE INDEX idx_device_key_device ON public.auth_device_key USING btree (device_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_device_key_user",
+          "definition": "CREATE INDEX idx_device_key_user ON public.auth_device_key USING btree (user_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_auth_device_key",
+          "definition": "CREATE UNIQUE INDEX pk_auth_device_key ON public.auth_device_key USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_device_key_active_device",
+          "definition": "CREATE UNIQUE INDEX uq_device_key_active_device ON public.auth_device_key USING btree (device_id) WHERE ((status)::text = 'active'::text)",
+          "unique": true,
+          "backedByConstraint": false
+        },
+        {
+          "name": "uq_device_key_key_id",
+          "definition": "CREATE UNIQUE INDEX uq_device_key_key_id ON public.auth_device_key USING btree (key_id)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "auth_refresh_token": {
+      "name": "auth_refresh_token",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "uuidv7()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "jti",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "device_id",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "encrypted_token",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "expired_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "revoked",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "revoke_reason",
+          "sqlType": "character varying(24)",
+          "udtName": "varchar",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "session_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "client_type",
+          "sqlType": "character varying(24)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'admin-web'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "realm",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'admin'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "absolute_expires_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "legacy_session_cleanup_pending",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_refresh_token_revoke_reason",
+          "type": "c",
+          "definition": "CHECK (revoke_reason::text = ANY (ARRAY['rotate'::character varying, 'updatePass'::character varying, 'resetPass'::character varying, 'updateEmail'::character varying, 'updatePhoneNumber'::character varying, 'forceQuitOnline'::character varying, 'forceQuitOffline'::character varying, 'currentRoleBanned'::character varying, 'currentUserBanned'::character varying, 'deviceBanned'::character varying, 'deviceHighRisk'::character varying, 'versionUpgrade'::character varying, 'userKickOther'::character varying]::text[]))",
+          "columns": [
+            "revoke_reason"
+          ]
+        },
+        {
+          "name": "ck_rt_client_type",
+          "type": "c",
+          "definition": "CHECK (client_type::text = ANY (ARRAY['admin-web'::character varying, 'admin-desktop'::character varying, 'miniapp'::character varying, 'mobile-app'::character varying]::text[]))",
+          "columns": [
+            "client_type"
+          ]
+        },
+        {
+          "name": "ck_rt_realm",
+          "type": "c",
+          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
+          "columns": [
+            "realm"
+          ]
+        },
+        {
+          "name": "fk_rt_device",
+          "type": "f",
+          "definition": "FOREIGN KEY (device_id) REFERENCES sys_device(device_id) ON DELETE CASCADE",
+          "columns": [
+            "device_id"
+          ],
+          "refTable": "sys_device",
+          "refColumns": [
+            "device_id"
+          ]
+        },
+        {
+          "name": "fk_rt_user",
+          "type": "f",
+          "definition": "FOREIGN KEY (user_id) REFERENCES sys_user(id) ON DELETE CASCADE",
+          "columns": [
+            "user_id"
+          ],
+          "refTable": "sys_user",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_auth_refresh_token",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_rt_active_expired",
+          "definition": "CREATE INDEX idx_rt_active_expired ON public.auth_refresh_token USING btree (expired_at) WHERE (revoked = false)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_rt_device",
+          "definition": "CREATE INDEX idx_rt_device ON public.auth_refresh_token USING btree (device_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_rt_expired",
+          "definition": "CREATE INDEX idx_rt_expired ON public.auth_refresh_token USING btree (expired_at)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_rt_legacy_cleanup_pending",
+          "definition": "CREATE INDEX idx_rt_legacy_cleanup_pending ON public.auth_refresh_token USING btree (created_at, id) WHERE (legacy_session_cleanup_pending = true)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_rt_user",
+          "definition": "CREATE INDEX idx_rt_user ON public.auth_refresh_token USING btree (user_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_auth_refresh_token",
+          "definition": "CREATE UNIQUE INDEX pk_auth_refresh_token ON public.auth_refresh_token USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_jti",
+          "definition": "CREATE UNIQUE INDEX uq_jti ON public.auth_refresh_token USING btree (jti)",
+          "unique": true,
+          "backedByConstraint": false
+        },
+        {
+          "name": "uq_rt_active_device_user",
+          "definition": "CREATE UNIQUE INDEX uq_rt_active_device_user ON public.auth_refresh_token USING btree (user_id, device_id, client_type) WHERE (revoked = false)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "migrations": {
+      "name": "migrations",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": false,
+          "default": "nextval('migrations_id_seq'::regclass)",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "timestamp",
+          "sqlType": "bigint",
+          "udtName": "int8",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "name",
+          "sqlType": "character varying",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "PK_8c82d7f526340ab734260ea46be",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PK_8c82d7f526340ab734260ea46be",
+          "definition": "CREATE UNIQUE INDEX \"PK_8c82d7f526340ab734260ea46be\" ON public.migrations USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        }
+      ]
+    },
+    "shared_area": {
+      "name": "shared_area",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "code",
+          "sqlType": "character varying(12)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "pcode",
+          "sqlType": "character varying(12)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "pk_shared_area",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_area_pcode",
+          "definition": "CREATE INDEX idx_area_pcode ON public.shared_area USING btree (pcode)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_shared_area",
+          "definition": "CREATE UNIQUE INDEX pk_shared_area ON public.shared_area USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_area_code",
+          "definition": "CREATE UNIQUE INDEX uq_area_code ON public.shared_area USING btree (code)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_deleted": {
+      "name": "sys_deleted",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "uuidv7()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "content",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "model_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "collection_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "deleted_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "deleted_by",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "log_operate_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "deleted_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "pk_sys_deleted",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_deleted_by",
+          "definition": "CREATE INDEX idx_deleted_by ON public.sys_deleted USING btree (deleted_by)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_deleted_id",
+          "definition": "CREATE INDEX idx_deleted_id ON public.sys_deleted USING btree (deleted_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_deleted_model_at",
+          "definition": "CREATE INDEX idx_deleted_model_at ON public.sys_deleted USING btree (model_name, deleted_at DESC)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_deleted",
+          "definition": "CREATE UNIQUE INDEX pk_sys_deleted ON public.sys_deleted USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        }
+      ]
+    },
+    "sys_dept": {
+      "name": "sys_dept",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "parent_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "dept_code",
+          "sqlType": "character varying(64)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "dept_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "leader",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "phone",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "email",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "sort_order",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": false,
+          "default": "0",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'enabled'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_dept_status",
+          "type": "c",
+          "definition": "CHECK (status::text = ANY (ARRAY['enabled'::character varying, 'disabled'::character varying]::text[]))",
+          "columns": [
+            "status"
+          ]
+        },
+        {
+          "name": "fk_dept_parent",
+          "type": "f",
+          "definition": "FOREIGN KEY (parent_id) REFERENCES sys_dept(id) ON DELETE RESTRICT",
+          "columns": [
+            "parent_id"
+          ],
+          "refTable": "sys_dept",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_dept",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_dept_parent",
+          "definition": "CREATE INDEX idx_dept_parent ON public.sys_dept USING btree (parent_id) WHERE (parent_id IS NOT NULL)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_dept",
+          "definition": "CREATE UNIQUE INDEX pk_sys_dept ON public.sys_dept USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_dept_code",
+          "definition": "CREATE UNIQUE INDEX uq_dept_code ON public.sys_dept USING btree (dept_code)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_device": {
+      "name": "sys_device",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "device_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "device_id",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "device_info",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "hardware_info",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "location_info",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "location_history",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "sr_height",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "sr_width",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "vp_height",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "vp_width",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "ip",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "ip_history",
+          "sqlType": "text[]",
+          "udtName": "_text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "active",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "locked",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "banned",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "private",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "geo_longitude",
+          "sqlType": "double precision",
+          "udtName": "float8",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "geo_latitude",
+          "sqlType": "double precision",
+          "udtName": "float8",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "risk_score",
+          "sqlType": "smallint",
+          "udtName": "int2",
+          "nullable": false,
+          "default": "0",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "stale",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_device_device_id_form",
+          "type": "c",
+          "definition": "CHECK (device_id ~ '^d1_[0-9a-f]{32}$'::text)",
+          "columns": [
+            "device_id"
+          ]
+        },
+        {
+          "name": "ck_device_risk_score",
+          "type": "c",
+          "definition": "CHECK (risk_score >= 0 AND risk_score <= 100)",
+          "columns": [
+            "risk_score"
+          ]
+        },
+        {
+          "name": "pk_sys_device",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_device_created_at",
+          "definition": "CREATE INDEX idx_device_created_at ON public.sys_device USING btree (created_at DESC)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_device_stale",
+          "definition": "CREATE INDEX idx_device_stale ON public.sys_device USING btree (updated_at) WHERE (stale = true)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_device",
+          "definition": "CREATE UNIQUE INDEX pk_sys_device ON public.sys_device USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_device_id",
+          "definition": "CREATE UNIQUE INDEX uq_device_id ON public.sys_device USING btree (device_id)",
+          "unique": true,
+          "backedByConstraint": false
+        },
+        {
+          "name": "uq_device_name",
+          "definition": "CREATE UNIQUE INDEX uq_device_name ON public.sys_device USING btree (device_name)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_dict_data": {
+      "name": "sys_dict_data",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "type_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "label",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "value",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "sort_order",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": false,
+          "default": "0",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "tag_type",
+          "sqlType": "character varying(8)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'primary'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "description",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_dict_data_tag_type",
+          "type": "c",
+          "definition": "CHECK (tag_type::text = ANY (ARRAY['primary'::character varying, 'info'::character varying, 'success'::character varying, 'warning'::character varying, 'error'::character varying]::text[]))",
+          "columns": [
+            "tag_type"
+          ]
+        },
+        {
+          "name": "fk_dict_data_type",
+          "type": "f",
+          "definition": "FOREIGN KEY (type_id) REFERENCES sys_dict_type(id) ON DELETE CASCADE",
+          "columns": [
+            "type_id"
+          ],
+          "refTable": "sys_dict_type",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_dict_data",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_dict_data_type_order",
+          "definition": "CREATE INDEX idx_dict_data_type_order ON public.sys_dict_data USING btree (type_id, sort_order)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_dict_data",
+          "definition": "CREATE UNIQUE INDEX pk_sys_dict_data ON public.sys_dict_data USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        }
+      ]
+    },
+    "sys_dict_type": {
+      "name": "sys_dict_type",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "type",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "description",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "pk_sys_dict_type",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_dict_type_created_at",
+          "definition": "CREATE INDEX idx_dict_type_created_at ON public.sys_dict_type USING btree (created_at DESC)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_dict_type",
+          "definition": "CREATE UNIQUE INDEX pk_sys_dict_type ON public.sys_dict_type USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_dict_type",
+          "definition": "CREATE UNIQUE INDEX uq_dict_type ON public.sys_dict_type USING btree (type)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_employee": {
+      "name": "sys_employee",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "employee_no",
+          "sqlType": "character varying(64)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "employee_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "dept_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "post_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "entry_date",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'active'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_employee_status",
+          "type": "c",
+          "definition": "CHECK (status::text = ANY (ARRAY['probation'::character varying, 'active'::character varying, 'resigned'::character varying]::text[]))",
+          "columns": [
+            "status"
+          ]
+        },
+        {
+          "name": "fk_employee_dept",
+          "type": "f",
+          "definition": "FOREIGN KEY (dept_id) REFERENCES sys_dept(id) ON DELETE RESTRICT",
+          "columns": [
+            "dept_id"
+          ],
+          "refTable": "sys_dept",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "fk_employee_post",
+          "type": "f",
+          "definition": "FOREIGN KEY (post_id) REFERENCES sys_post(id) ON DELETE RESTRICT",
+          "columns": [
+            "post_id"
+          ],
+          "refTable": "sys_post",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_employee",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_employee_dept",
+          "definition": "CREATE INDEX idx_employee_dept ON public.sys_employee USING btree (dept_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_employee_post",
+          "definition": "CREATE INDEX idx_employee_post ON public.sys_employee USING btree (post_id) WHERE (post_id IS NOT NULL)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_employee",
+          "definition": "CREATE UNIQUE INDEX pk_sys_employee ON public.sys_employee USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_employee_no",
+          "definition": "CREATE UNIQUE INDEX uq_employee_no ON public.sys_employee USING btree (employee_no)",
+          "unique": true,
+          "backedByConstraint": false
+        },
+        {
+          "name": "uq_employee_user",
+          "definition": "CREATE UNIQUE INDEX uq_employee_user ON public.sys_employee USING btree (user_id) WHERE (user_id IS NOT NULL)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_lang": {
+      "name": "sys_lang",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "lang",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "description",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "sort_order",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_sys_lang_lang",
+          "type": "c",
+          "definition": "CHECK (lang::text = ANY (ARRAY['zh_CN'::character varying, 'en_US'::character varying]::text[]))",
+          "columns": [
+            "lang"
+          ]
+        },
+        {
+          "name": "pk_sys_lang",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "pk_sys_lang",
+          "definition": "CREATE UNIQUE INDEX pk_sys_lang ON public.sys_lang USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_lang",
+          "definition": "CREATE UNIQUE INDEX uq_lang ON public.sys_lang USING btree (lang)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_locale": {
+      "name": "sys_locale",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "lang_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "key",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "value",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "fk_locale_lang",
+          "type": "f",
+          "definition": "FOREIGN KEY (lang_id) REFERENCES sys_lang(id) ON DELETE CASCADE",
+          "columns": [
+            "lang_id"
+          ],
+          "refTable": "sys_lang",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_locale",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_locale_key",
+          "definition": "CREATE INDEX idx_locale_key ON public.sys_locale USING btree (key)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_locale_key_trgm",
+          "definition": "CREATE INDEX idx_locale_key_trgm ON public.sys_locale USING gin (key gin_trgm_ops)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_locale",
+          "definition": "CREATE UNIQUE INDEX pk_sys_locale ON public.sys_locale USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_locale_lang_key",
+          "definition": "CREATE UNIQUE INDEX uq_locale_lang_key ON public.sys_locale USING btree (lang_id, key)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_log_auth": {
+      "name": "sys_log_auth",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "uuidv7()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "ip",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "location",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "os",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "browser",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "identifier",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "success",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "msg",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "type",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "device_id",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "authenticated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "client_type",
+          "sqlType": "character varying(24)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'admin-web'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "realm",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'admin'::character varying",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_log_auth_client_type",
+          "type": "c",
+          "definition": "CHECK (client_type::text = ANY (ARRAY['admin-web'::character varying, 'admin-desktop'::character varying, 'admin-mobile'::character varying, 'miniapp'::character varying, 'mobile-app'::character varying]::text[]))",
+          "columns": [
+            "client_type"
+          ]
+        },
+        {
+          "name": "ck_log_auth_realm",
+          "type": "c",
+          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
+          "columns": [
+            "realm"
+          ]
+        },
+        {
+          "name": "ck_log_auth_type",
+          "type": "c",
+          "definition": "CHECK (type::text = ANY (ARRAY['opaque'::character varying, 'qrcode'::character varying, 'otp'::character varying, 'emailAddress'::character varying, 'phoneNumber'::character varying, 'github'::character varying, 'gitee'::character varying, 'googleFedCM'::character varying, 'wechat'::character varying, 'device'::character varying, 'password'::character varying]::text[]))",
+          "columns": [
+            "type"
+          ]
+        },
+        {
+          "name": "pk_sys_log_auth",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_log_auth_at",
+          "definition": "CREATE INDEX idx_log_auth_at ON public.sys_log_auth USING btree (authenticated_at DESC)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_log_auth_device",
+          "definition": "CREATE INDEX idx_log_auth_device ON public.sys_log_auth USING btree (device_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_log_auth_user",
+          "definition": "CREATE INDEX idx_log_auth_user ON public.sys_log_auth USING btree (user_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_log_auth",
+          "definition": "CREATE UNIQUE INDEX pk_sys_log_auth ON public.sys_log_auth USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        }
+      ]
+    },
+    "sys_log_operate": {
+      "name": "sys_log_operate",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "uuidv7()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "title",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "action_type",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "operation",
+          "sqlType": "character varying(32)",
+          "udtName": "varchar",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "method",
+          "sqlType": "character varying(8)",
+          "udtName": "varchar",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "url",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "http_version",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "location",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "os",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "browser",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status_code",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "request_data",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "response_data",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "raw_request_data",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "raw_response_data",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "corresponding_ms",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "device_id",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "ip",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "invoking_method",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "success",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "snapshot_before",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "snapshot_after",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "operated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_log_operate_action_type",
+          "type": "c",
+          "definition": "CHECK (action_type::text = ANY (ARRAY['OTHER'::character varying, 'CREATE'::character varying, 'UPDATE'::character varying, 'DELETE'::character varying, 'DELETE_MANY'::character varying, 'IMPORT'::character varying, 'EXPORT'::character varying, 'CLEAR'::character varying, 'REFRESH'::character varying, 'AUTH'::character varying]::text[]))",
+          "columns": [
+            "action_type"
+          ]
+        },
+        {
+          "name": "ck_log_operate_method",
+          "type": "c",
+          "definition": "CHECK (method::text = ANY (ARRAY['GET'::character varying, 'POST'::character varying, 'PUT'::character varying, 'PATCH'::character varying, 'DELETE'::character varying, 'OPTIONS'::character varying, 'HEAD'::character varying]::text[]))",
+          "columns": [
+            "method"
+          ]
+        },
+        {
+          "name": "ck_log_operate_operation",
+          "type": "c",
+          "definition": "CHECK (operation::text = ANY (ARRAY['deleted.recover'::character varying, 'appMonitorUser.forceQuit'::character varying, 'user.updatePassword'::character varying, 'user.clearPassword'::character varying, 'device.lock'::character varying, 'device.unlock'::character varying, 'device.ban'::character varying, 'device.unban'::character varying, 'appSetting.refreshCache'::character varying, 'auth.opaque.changePassword'::character varying, 'user.lock.reset'::character varying]::text[]))",
+          "columns": [
+            "operation"
+          ]
+        },
+        {
+          "name": "pk_sys_log_operate",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_log_operate_at",
+          "definition": "CREATE INDEX idx_log_operate_at ON public.sys_log_operate USING btree (operated_at DESC)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_log_operate_device",
+          "definition": "CREATE INDEX idx_log_operate_device ON public.sys_log_operate USING btree (device_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_log_operate_user",
+          "definition": "CREATE INDEX idx_log_operate_user ON public.sys_log_operate USING btree (user_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_log_operate",
+          "definition": "CREATE UNIQUE INDEX pk_sys_log_operate ON public.sys_log_operate USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        }
+      ]
+    },
+    "sys_menu": {
+      "name": "sys_menu",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "pid",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "type",
+          "sqlType": "character varying(8)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'catalog'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "path",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "component",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "title",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "icon",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "sort_order",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "ternal",
+          "sqlType": "character varying(8)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'none'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "url",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "is_show",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "cache",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "affix",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "permission",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "menu_active_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "menu_active_same_tab",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "badge",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "active_icon",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "position",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "leave_tip",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "mask_url",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "hijack_refresh",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "watermark",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "transition",
+          "sqlType": "character varying(32)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'fade'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "cache_key_strategy",
+          "sqlType": "character varying(8)",
+          "udtName": "varchar",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "realm",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'admin'::character varying",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_menu_cache_key_strategy",
+          "type": "c",
+          "definition": "CHECK (cache_key_strategy::text = ANY (ARRAY['name'::character varying, 'path'::character varying, 'custom'::character varying]::text[]))",
+          "columns": [
+            "cache_key_strategy"
+          ]
+        },
+        {
+          "name": "ck_menu_ternal",
+          "type": "c",
+          "definition": "CHECK (ternal::text = ANY (ARRAY['none'::character varying, 'internal'::character varying, 'external'::character varying]::text[]))",
+          "columns": [
+            "ternal"
+          ]
+        },
+        {
+          "name": "ck_menu_type",
+          "type": "c",
+          "definition": "CHECK (type::text = ANY (ARRAY['catalog'::character varying, 'menu'::character varying, 'element'::character varying]::text[]))",
+          "columns": [
+            "type"
+          ]
+        },
+        {
+          "name": "ck_sys_menu_realm",
+          "type": "c",
+          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
+          "columns": [
+            "realm"
+          ]
+        },
+        {
+          "name": "fk_menu_pid",
+          "type": "f",
+          "definition": "FOREIGN KEY (pid) REFERENCES sys_menu(id) ON DELETE RESTRICT",
+          "columns": [
+            "pid"
+          ],
+          "refTable": "sys_menu",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_menu",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_menu_pid",
+          "definition": "CREATE INDEX idx_menu_pid ON public.sys_menu USING btree (pid) WHERE (pid IS NOT NULL)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_menu_status_sort_order",
+          "definition": "CREATE INDEX idx_menu_status_sort_order ON public.sys_menu USING btree (status, sort_order)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_sys_menu_realm",
+          "definition": "CREATE INDEX idx_sys_menu_realm ON public.sys_menu USING btree (realm)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_menu",
+          "definition": "CREATE UNIQUE INDEX pk_sys_menu ON public.sys_menu USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_menu_realm_name",
+          "definition": "CREATE UNIQUE INDEX uq_menu_realm_name ON public.sys_menu USING btree (realm, name) WHERE (name IS NOT NULL)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_policy_mode": {
+      "name": "sys_policy_mode",
+      "columns": [
+        {
+          "name": "policy_key",
+          "sqlType": "character varying(128)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "scope_key",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": "'{}'::text",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "scope",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "mode",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'enforce'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "reason",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "expires_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "version",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": false,
+          "default": "1",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_by",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "policy_key",
+        "scope_key"
+      ],
+      "constraints": [
+        {
+          "name": "ck_policy_mode_mode",
+          "type": "c",
+          "definition": "CHECK (mode::text = ANY (ARRAY['enforce'::character varying, 'observe'::character varying]::text[]))",
+          "columns": [
+            "mode"
+          ]
+        },
+        {
+          "name": "ck_policy_mode_version_positive",
+          "type": "c",
+          "definition": "CHECK (version > 0)",
+          "columns": [
+            "version"
+          ]
+        },
+        {
+          "name": "sys_policy_mode_pkey",
+          "type": "p",
+          "definition": "PRIMARY KEY (policy_key, scope_key)",
+          "columns": [
+            "policy_key",
+            "scope_key"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_policy_mode_policy_key",
+          "definition": "CREATE INDEX idx_policy_mode_policy_key ON public.sys_policy_mode USING btree (policy_key)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "sys_policy_mode_pkey",
+          "definition": "CREATE UNIQUE INDEX sys_policy_mode_pkey ON public.sys_policy_mode USING btree (policy_key, scope_key)",
+          "unique": true,
+          "backedByConstraint": true
+        }
+      ]
+    },
+    "sys_policy_revision": {
+      "name": "sys_policy_revision",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "kind",
+          "sqlType": "character varying(24)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'family-value'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "policy_key",
+          "sqlType": "character varying(128)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "scope",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "scope_key",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": "'{}'::text",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "before",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "after",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "actor_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "actor_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "reason",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "mode",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'enforce'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "effective_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "expires_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "version",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_policy_revision_kind",
+          "type": "c",
+          "definition": "CHECK (kind::text = ANY (ARRAY['client-policy'::character varying, 'family-value'::character varying, 'mode'::character varying]::text[]))",
+          "columns": [
+            "kind"
+          ]
+        },
+        {
+          "name": "ck_policy_revision_mode",
+          "type": "c",
+          "definition": "CHECK (mode::text = ANY (ARRAY['enforce'::character varying, 'observe'::character varying]::text[]))",
+          "columns": [
+            "mode"
+          ]
+        },
+        {
+          "name": "ck_policy_revision_version_nonnegative",
+          "type": "c",
+          "definition": "CHECK (version >= 0)",
+          "columns": [
+            "version"
+          ]
+        },
+        {
+          "name": "sys_policy_revision_pkey",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_policy_revision_created_at",
+          "definition": "CREATE INDEX idx_policy_revision_created_at ON public.sys_policy_revision USING btree (created_at)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_policy_revision_policy_key",
+          "definition": "CREATE INDEX idx_policy_revision_policy_key ON public.sys_policy_revision USING btree (policy_key)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_policy_revision_scope_key",
+          "definition": "CREATE INDEX idx_policy_revision_scope_key ON public.sys_policy_revision USING btree (scope_key)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_policy_revision_version",
+          "definition": "CREATE INDEX idx_policy_revision_version ON public.sys_policy_revision USING btree (version)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "sys_policy_revision_pkey",
+          "definition": "CREATE UNIQUE INDEX sys_policy_revision_pkey ON public.sys_policy_revision USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_policy_revision_kind_key_scope_version",
+          "definition": "CREATE UNIQUE INDEX uq_policy_revision_kind_key_scope_version ON public.sys_policy_revision USING btree (kind, policy_key, scope_key, version)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_policy_value": {
+      "name": "sys_policy_value",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "policy_key",
+          "sqlType": "character varying(128)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "value",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "version",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": false,
+          "default": "1",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_by",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_policy_value_version_positive",
+          "type": "c",
+          "definition": "CHECK (version > 0)",
+          "columns": [
+            "version"
+          ]
+        },
+        {
+          "name": "sys_policy_value_pkey",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "sys_policy_value_pkey",
+          "definition": "CREATE UNIQUE INDEX sys_policy_value_pkey ON public.sys_policy_value USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_policy_value_policy_key",
+          "definition": "CREATE UNIQUE INDEX uq_policy_value_policy_key ON public.sys_policy_value USING btree (policy_key)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_post": {
+      "name": "sys_post",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "post_code",
+          "sqlType": "character varying(64)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "post_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "sort_order",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": false,
+          "default": "0",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'enabled'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "remark",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_post_status",
+          "type": "c",
+          "definition": "CHECK (status::text = ANY (ARRAY['enabled'::character varying, 'disabled'::character varying]::text[]))",
+          "columns": [
+            "status"
+          ]
+        },
+        {
+          "name": "pk_sys_post",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_post_status",
+          "definition": "CREATE INDEX idx_post_status ON public.sys_post USING btree (status)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_post",
+          "definition": "CREATE UNIQUE INDEX pk_sys_post ON public.sys_post USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_post_code",
+          "definition": "CREATE UNIQUE INDEX uq_post_code ON public.sys_post USING btree (post_code)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_role": {
+      "name": "sys_role",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "role_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "description",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "sort_order",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "data_scope",
+          "sqlType": "smallint",
+          "udtName": "int2",
+          "nullable": false,
+          "default": "1",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "realm",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'admin'::character varying",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_role_data_scope",
+          "type": "c",
+          "definition": "CHECK (data_scope = ANY (ARRAY[1, 2, 3, 4, 5, 6]))",
+          "columns": [
+            "data_scope"
+          ]
+        },
+        {
+          "name": "ck_sys_role_realm",
+          "type": "c",
+          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
+          "columns": [
+            "realm"
+          ]
+        },
+        {
+          "name": "pk_sys_role",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_role_created_at",
+          "definition": "CREATE INDEX idx_role_created_at ON public.sys_role USING btree (created_at DESC)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_role",
+          "definition": "CREATE UNIQUE INDEX pk_sys_role ON public.sys_role USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_sys_role_realm_name",
+          "definition": "CREATE UNIQUE INDEX uq_sys_role_realm_name ON public.sys_role USING btree (realm, role_name)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_role_dept": {
+      "name": "sys_role_dept",
+      "columns": [
+        {
+          "name": "role_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "dept_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "role_id",
+        "dept_id"
+      ],
+      "constraints": [
+        {
+          "name": "fk_role_dept_dept",
+          "type": "f",
+          "definition": "FOREIGN KEY (dept_id) REFERENCES sys_dept(id) ON DELETE CASCADE",
+          "columns": [
+            "dept_id"
+          ],
+          "refTable": "sys_dept",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "fk_role_dept_role",
+          "type": "f",
+          "definition": "FOREIGN KEY (role_id) REFERENCES sys_role(id) ON DELETE CASCADE",
+          "columns": [
+            "role_id"
+          ],
+          "refTable": "sys_role",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_role_dept",
+          "type": "p",
+          "definition": "PRIMARY KEY (role_id, dept_id)",
+          "columns": [
+            "role_id",
+            "dept_id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_role_dept_dept",
+          "definition": "CREATE INDEX idx_role_dept_dept ON public.sys_role_dept USING btree (dept_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_role_dept",
+          "definition": "CREATE UNIQUE INDEX pk_sys_role_dept ON public.sys_role_dept USING btree (role_id, dept_id)",
+          "unique": true,
+          "backedByConstraint": true
+        }
+      ]
+    },
+    "sys_role_menu": {
+      "name": "sys_role_menu",
+      "columns": [
+        {
+          "name": "role_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "menu_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "role_id",
+        "menu_id"
+      ],
+      "constraints": [
+        {
+          "name": "fk_role_menu_menu",
+          "type": "f",
+          "definition": "FOREIGN KEY (menu_id) REFERENCES sys_menu(id) ON DELETE CASCADE",
+          "columns": [
+            "menu_id"
+          ],
+          "refTable": "sys_menu",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "fk_role_menu_role",
+          "type": "f",
+          "definition": "FOREIGN KEY (role_id) REFERENCES sys_role(id) ON DELETE CASCADE",
+          "columns": [
+            "role_id"
+          ],
+          "refTable": "sys_role",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_role_menu",
+          "type": "p",
+          "definition": "PRIMARY KEY (role_id, menu_id)",
+          "columns": [
+            "role_id",
+            "menu_id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_menu_id",
+          "definition": "CREATE INDEX idx_menu_id ON public.sys_role_menu USING btree (menu_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_role_menu",
+          "definition": "CREATE UNIQUE INDEX pk_sys_role_menu ON public.sys_role_menu USING btree (role_id, menu_id)",
+          "unique": true,
+          "backedByConstraint": true
+        }
+      ]
+    },
+    "sys_user": {
+      "name": "sys_user",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "nick_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "age",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "gender",
+          "sqlType": "smallint",
+          "udtName": "int2",
+          "nullable": false,
+          "default": "9",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "avatar",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "description",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "role_mode",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'switchable'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "current_role_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "mfa_setup",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "dept_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "realm",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'admin'::character varying",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_sys_user_realm",
+          "type": "c",
+          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
+          "columns": [
+            "realm"
+          ]
+        },
+        {
+          "name": "ck_user_age",
+          "type": "c",
+          "definition": "CHECK (age > 0)",
+          "columns": [
+            "age"
+          ]
+        },
+        {
+          "name": "ck_user_gender",
+          "type": "c",
+          "definition": "CHECK (gender = ANY (ARRAY[0, 1, 2, 9]))",
+          "columns": [
+            "gender"
+          ]
+        },
+        {
+          "name": "ck_user_role_mode",
+          "type": "c",
+          "definition": "CHECK (role_mode::text = ANY (ARRAY['switchable'::character varying, 'combinable'::character varying]::text[]))",
+          "columns": [
+            "role_mode"
+          ]
+        },
+        {
+          "name": "fk_user_current_role",
+          "type": "f",
+          "definition": "FOREIGN KEY (current_role_id) REFERENCES sys_role(id) ON DELETE SET NULL",
+          "columns": [
+            "current_role_id"
+          ],
+          "refTable": "sys_role",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "fk_user_dept",
+          "type": "f",
+          "definition": "FOREIGN KEY (dept_id) REFERENCES sys_dept(id) ON DELETE RESTRICT",
+          "columns": [
+            "dept_id"
+          ],
+          "refTable": "sys_dept",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_user",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_user_created_at",
+          "definition": "CREATE INDEX idx_user_created_at ON public.sys_user USING btree (created_at DESC)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_user_current_role",
+          "definition": "CREATE INDEX idx_user_current_role ON public.sys_user USING btree (current_role_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_user_dept",
+          "definition": "CREATE INDEX idx_user_dept ON public.sys_user USING btree (dept_id) WHERE (dept_id IS NOT NULL)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_user",
+          "definition": "CREATE UNIQUE INDEX pk_sys_user ON public.sys_user USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_user_name",
+          "definition": "CREATE UNIQUE INDEX uq_user_name ON public.sys_user USING btree (user_name) WHERE (user_name IS NOT NULL)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_user_device": {
+      "name": "sys_user_device",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "device_name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "device_id",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "link",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "locked",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "last_active_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "trusted",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "trusted_expired_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "fk_user_device_device",
+          "type": "f",
+          "definition": "FOREIGN KEY (device_id) REFERENCES sys_device(device_id) ON DELETE CASCADE",
+          "columns": [
+            "device_id"
+          ],
+          "refTable": "sys_device",
+          "refColumns": [
+            "device_id"
+          ]
+        },
+        {
+          "name": "fk_user_device_user",
+          "type": "f",
+          "definition": "FOREIGN KEY (user_id) REFERENCES sys_user(id) ON DELETE CASCADE",
+          "columns": [
+            "user_id"
+          ],
+          "refTable": "sys_user",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_user_device",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_user_device_created_at",
+          "definition": "CREATE INDEX idx_user_device_created_at ON public.sys_user_device USING btree (created_at DESC)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_user_device_device",
+          "definition": "CREATE INDEX idx_user_device_device ON public.sys_user_device USING btree (device_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_user_device",
+          "definition": "CREATE UNIQUE INDEX pk_sys_user_device ON public.sys_user_device USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_user_device",
+          "definition": "CREATE UNIQUE INDEX uq_user_device ON public.sys_user_device USING btree (user_id, device_id)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_user_identity": {
+      "name": "sys_user_identity",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "type",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "purpose",
+          "sqlType": "character varying(8)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "value",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "value_hash",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "masked_value",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "verified",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "verified_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "is_primary",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "metadata",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_user_identity_purpose",
+          "type": "c",
+          "definition": "CHECK (purpose::text = ANY (ARRAY['login'::character varying, 'security'::character varying]::text[]))",
+          "columns": [
+            "purpose"
+          ]
+        },
+        {
+          "name": "ck_user_identity_type",
+          "type": "c",
+          "definition": "CHECK (type::text = ANY (ARRAY['phoneNumber'::character varying, 'emailAddress'::character varying, 'idCard'::character varying, 'password'::character varying]::text[]))",
+          "columns": [
+            "type"
+          ]
+        },
+        {
+          "name": "fk_user_identity_user",
+          "type": "f",
+          "definition": "FOREIGN KEY (user_id) REFERENCES sys_user(id) ON DELETE CASCADE",
+          "columns": [
+            "user_id"
+          ],
+          "refTable": "sys_user",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_user_identity",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_identity_type_hash",
+          "definition": "CREATE INDEX idx_identity_type_hash ON public.sys_user_identity USING btree (type, value_hash)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_user_identity",
+          "definition": "CREATE UNIQUE INDEX pk_sys_user_identity ON public.sys_user_identity USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_identity",
+          "definition": "CREATE UNIQUE INDEX uq_identity ON public.sys_user_identity USING btree (user_id, type, purpose)",
+          "unique": true,
+          "backedByConstraint": false
+        },
+        {
+          "name": "uq_identity_login_hash",
+          "definition": "CREATE UNIQUE INDEX uq_identity_login_hash ON public.sys_user_identity USING btree (type, purpose, value_hash) WHERE (((purpose)::text = 'login'::text) AND ((type)::text = ANY ((ARRAY['phoneNumber'::character varying, 'emailAddress'::character varying])::text[])))",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_user_lock": {
+      "name": "sys_user_lock",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "lock_route",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "lock_pwd_hash",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "lock_mode",
+          "sqlType": "character varying(8)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'default'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "lock_idle_sec",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": false,
+          "default": "600",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "lock_security_sec",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": false,
+          "default": "60",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "lock_cross_device",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "lock_pwd_fail_count",
+          "sqlType": "integer",
+          "udtName": "int4",
+          "nullable": false,
+          "default": "0",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "lock_pwd_locked_until",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "lock_pwd_updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_user_lock_mode",
+          "type": "c",
+          "definition": "CHECK (lock_mode::text = ANY (ARRAY['default'::character varying, 'idle'::character varying, 'security'::character varying]::text[]))",
+          "columns": [
+            "lock_mode"
+          ]
+        },
+        {
+          "name": "fk_user_lock_user",
+          "type": "f",
+          "definition": "FOREIGN KEY (user_id) REFERENCES sys_user(id) ON DELETE CASCADE",
+          "columns": [
+            "user_id"
+          ],
+          "refTable": "sys_user",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_user_lock",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "pk_sys_user_lock",
+          "definition": "CREATE UNIQUE INDEX pk_sys_user_lock ON public.sys_user_lock USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_user_lock_user",
+          "definition": "CREATE UNIQUE INDEX uq_user_lock_user ON public.sys_user_lock USING btree (user_id)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_user_mfa": {
+      "name": "sys_user_mfa",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "type",
+          "sqlType": "character varying(8)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "device_id",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "name",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "totp_secret_ciphertext",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "webauthn_credential_id",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "webauthn_public_key",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "webauthn_counter",
+          "sqlType": "bigint",
+          "udtName": "int8",
+          "nullable": false,
+          "default": "0",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "webauthn_transports",
+          "sqlType": "text[]",
+          "udtName": "_text",
+          "nullable": false,
+          "default": "'{}'::text[]",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "phone_number_ciphertext",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "backup_codes_ciphertext",
+          "sqlType": "text[]",
+          "udtName": "_text",
+          "nullable": false,
+          "default": "'{}'::text[]",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "last_used_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_user_mfa_type",
+          "type": "c",
+          "definition": "CHECK (type::text = ANY (ARRAY['totp'::character varying, 'webauthn'::character varying]::text[]))",
+          "columns": [
+            "type"
+          ]
+        },
+        {
+          "name": "ck_user_mfa_webauthn_transports",
+          "type": "c",
+          "definition": "CHECK (webauthn_transports <@ ARRAY['usb'::text, 'ble'::text, 'nfc'::text, 'internal'::text, 'hybrid'::text])",
+          "columns": [
+            "webauthn_transports"
+          ]
+        },
+        {
+          "name": "fk_user_mfa_user",
+          "type": "f",
+          "definition": "FOREIGN KEY (user_id) REFERENCES sys_user(id) ON DELETE CASCADE",
+          "columns": [
+            "user_id"
+          ],
+          "refTable": "sys_user",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_user_mfa",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_user_mfa_user",
+          "definition": "CREATE INDEX idx_user_mfa_user ON public.sys_user_mfa USING btree (user_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_user_mfa",
+          "definition": "CREATE UNIQUE INDEX pk_sys_user_mfa ON public.sys_user_mfa USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_user_mfa_credential",
+          "definition": "CREATE UNIQUE INDEX uq_user_mfa_credential ON public.sys_user_mfa USING btree (webauthn_credential_id) WHERE (webauthn_credential_id IS NOT NULL)",
+          "unique": true,
+          "backedByConstraint": false
+        },
+        {
+          "name": "uq_user_mfa_totp_device",
+          "definition": "CREATE UNIQUE INDEX uq_user_mfa_totp_device ON public.sys_user_mfa USING btree (user_id, type, device_id) WHERE ((type)::text = 'totp'::text)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_user_oauth": {
+      "name": "sys_user_oauth",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "provider",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "provider_id",
+          "sqlType": "text",
+          "udtName": "text",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_user_oauth_provider",
+          "type": "c",
+          "definition": "CHECK (provider::text = ANY (ARRAY['google-one-tap'::character varying, 'gitee'::character varying, 'github'::character varying]::text[]))",
+          "columns": [
+            "provider"
+          ]
+        },
+        {
+          "name": "fk_user_oauth_user",
+          "type": "f",
+          "definition": "FOREIGN KEY (user_id) REFERENCES sys_user(id) ON DELETE CASCADE",
+          "columns": [
+            "user_id"
+          ],
+          "refTable": "sys_user",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_user_oauth",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_oauth_user",
+          "definition": "CREATE INDEX idx_oauth_user ON public.sys_user_oauth USING btree (user_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_user_oauth",
+          "definition": "CREATE UNIQUE INDEX pk_sys_user_oauth ON public.sys_user_oauth USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_oauth",
+          "definition": "CREATE UNIQUE INDEX uq_oauth ON public.sys_user_oauth USING btree (provider, provider_id)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_user_preference": {
+      "name": "sys_user_preference",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "font_size",
+          "sqlType": "smallint",
+          "udtName": "int2",
+          "nullable": false,
+          "default": "14",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "dark",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "reduced_motion",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "color_mode",
+          "sqlType": "character varying(20)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'default'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "cvd",
+          "sqlType": "character varying(20)",
+          "udtName": "varchar",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "locale",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'zh_CN'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "layout_mode",
+          "sqlType": "character varying(16)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": "'left-menu'::character varying",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "layout",
+          "sqlType": "jsonb",
+          "udtName": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "ck_user_preference_color_mode",
+          "type": "c",
+          "definition": "CHECK (color_mode::text = ANY (ARRAY['default'::character varying, 'cafe'::character varying, 'contrast'::character varying, 'grayscale'::character varying, 'grayscale-inverted'::character varying, 'inverted'::character varying]::text[]))",
+          "columns": [
+            "color_mode"
+          ]
+        },
+        {
+          "name": "ck_user_preference_cvd",
+          "type": "c",
+          "definition": "CHECK (cvd::text = ANY (ARRAY['default'::character varying, 'protanopia'::character varying, 'deuteranopia'::character varying, 'tritanopia'::character varying, 'achromatopsia'::character varying]::text[]))",
+          "columns": [
+            "cvd"
+          ]
+        },
+        {
+          "name": "ck_user_preference_font_size",
+          "type": "c",
+          "definition": "CHECK (font_size = ANY (ARRAY[10, 12, 14, 16, 20]))",
+          "columns": [
+            "font_size"
+          ]
+        },
+        {
+          "name": "ck_user_preference_layout_mode",
+          "type": "c",
+          "definition": "CHECK (layout_mode::text = ANY (ARRAY['left-menu'::character varying, 'top-menu'::character varying]::text[]))",
+          "columns": [
+            "layout_mode"
+          ]
+        },
+        {
+          "name": "fk_user_preference_user",
+          "type": "f",
+          "definition": "FOREIGN KEY (user_id) REFERENCES sys_user(id) ON DELETE CASCADE",
+          "columns": [
+            "user_id"
+          ],
+          "refTable": "sys_user",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_user_preference",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "pk_sys_user_preference",
+          "definition": "CREATE UNIQUE INDEX pk_sys_user_preference ON public.sys_user_preference USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_user_preference_user",
+          "definition": "CREATE UNIQUE INDEX uq_user_preference_user ON public.sys_user_preference USING btree (user_id)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    },
+    "sys_user_role": {
+      "name": "sys_user_role",
+      "columns": [
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "role_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "role_id"
+      ],
+      "constraints": [
+        {
+          "name": "fk_user_role_role",
+          "type": "f",
+          "definition": "FOREIGN KEY (role_id) REFERENCES sys_role(id) ON DELETE CASCADE",
+          "columns": [
+            "role_id"
+          ],
+          "refTable": "sys_role",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "fk_user_role_user",
+          "type": "f",
+          "definition": "FOREIGN KEY (user_id) REFERENCES sys_user(id) ON DELETE CASCADE",
+          "columns": [
+            "user_id"
+          ],
+          "refTable": "sys_user",
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "pk_sys_user_role",
+          "type": "p",
+          "definition": "PRIMARY KEY (user_id, role_id)",
+          "columns": [
+            "user_id",
+            "role_id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_role_id",
+          "definition": "CREATE INDEX idx_role_id ON public.sys_user_role USING btree (role_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "pk_sys_user_role",
+          "definition": "CREATE UNIQUE INDEX pk_sys_user_role ON public.sys_user_role USING btree (user_id, role_id)",
+          "unique": true,
+          "backedByConstraint": true
+        }
+      ]
+    },
+    "sys_user_wechat": {
+      "name": "sys_user_wechat",
+      "columns": [
+        {
+          "name": "id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": "gen_random_uuid()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "user_id",
+          "sqlType": "uuid",
+          "udtName": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "app_id",
+          "sqlType": "character varying(64)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "openid",
+          "sqlType": "character varying(128)",
+          "udtName": "varchar",
+          "nullable": false,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "unionid",
+          "sqlType": "character varying(128)",
+          "udtName": "varchar",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "status",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "last_login_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "created_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "updated_at",
+          "sqlType": "timestamp with time zone",
+          "udtName": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "identity": "",
+          "generated": ""
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "constraints": [
+        {
+          "name": "sys_user_wechat_pkey",
+          "type": "p",
+          "definition": "PRIMARY KEY (id)",
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "sys_user_wechat_user_id_fkey",
+          "type": "f",
+          "definition": "FOREIGN KEY (user_id) REFERENCES sys_user(id) ON DELETE CASCADE",
+          "columns": [
+            "user_id"
+          ],
+          "refTable": "sys_user",
+          "refColumns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_user_wechat_unionid",
+          "definition": "CREATE INDEX idx_user_wechat_unionid ON public.sys_user_wechat USING btree (unionid) WHERE (unionid IS NOT NULL)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "idx_user_wechat_user",
+          "definition": "CREATE INDEX idx_user_wechat_user ON public.sys_user_wechat USING btree (user_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
+          "name": "sys_user_wechat_pkey",
+          "definition": "CREATE UNIQUE INDEX sys_user_wechat_pkey ON public.sys_user_wechat USING btree (id)",
+          "unique": true,
+          "backedByConstraint": true
+        },
+        {
+          "name": "uq_user_wechat_app_openid",
+          "definition": "CREATE UNIQUE INDEX uq_user_wechat_app_openid ON public.sys_user_wechat USING btree (app_id, openid)",
+          "unique": true,
+          "backedByConstraint": false
+        }
+      ]
+    }
+  },
+  "migrations": [
+    "InitSchema1792922206018",
+    "OrgFoundation1793320975988",
+    "DataScopePhase11793336000000",
+    "DataScopePhase2Dept1793340000000",
+    "DataScopePhase2DemoDept1793350000000",
+    "DataScopePhase3Rls1793360000000",
+    "RefreshTokenActiveUnique1793370000000",
+    "DeviceStaleFlag1793380000000",
+    "DeviceIdFormCheck1793390000000",
+    "UserLockPwdAttempts1793400000000",
+    "LogOperateOperationNullable1793410000000",
+    "SysLangLocaleCheck1793420000000",
+    "RefreshTokenSessionId1793430000000",
+    "MultiClientKernel1793440000000",
+    "MultiClientRtUnique1793450000000",
+    "AuthSchemaDedup1793460000000",
+    "AuthDataCanon1793470000000",
+    "UserDeviceDropLinkType1793480000000",
+    "AuthWechatMiniapp1793490000000",
+    "AuthClientPolicyManagement1793500000000",
+    "AuthDeviceLogin1793510000000",
+    "AdminMobileClientType1793520000000",
+    "AuthDeviceKey1793530000000",
+    "AppPassword1793540000000",
+    "AuthClientPolicyRealm1793550000000",
+    "DropAdminMobileClient1793560000000",
+    "AuthClientPolicyChannels1793570000000",
+    "EnableAppWebDesktopClients1793580000000",
+    "EnableStandardCapForDesktopMobile1793590000000",
+    "EnableMiniappWasmCapOpaque1793600000000",
+    "PolicyCenter1793610000000",
+    "SessionMaintenanceRetry1793620000000",
+    "PolicyCenterBackfill1793630000000",
+    "TotpBindUnique1793640000000",
+    "RefreshTokenActiveExpiredIndex2026121900000",
+    "MonitorVisitorIndex2026121914200"
+  ],
+  "fingerprint": "7405e4d0d9054a362b371e8c2bc2a52c7221dc87599783dc893b9dd9e3fc96ac"
+}

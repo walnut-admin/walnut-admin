@@ -1,5 +1,6 @@
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
+import { EffectiveRoleLoaderService } from '@walnut-server/system'
 import { Role } from '@walnut/contract'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RbacAuthorizationProvider } from '../rbac-authorization.provider'
@@ -127,15 +128,19 @@ function createProvider(
     resolveForUser: vi.fn(async () => ({ mode: 'ALL' as const })),
   }
 
+  const effectiveRoleLoader = new EffectiveRoleLoaderService(
+    userRepo as never,
+    roleRepo as never,
+    appSettings as never,
+    new SharedScopeResolverService(),
+  )
   const provider = new RbacAuthorizationProvider(
     cacheAuthz as never,
     cachePermissions as never,
-    appSettings as never,
-    new SharedScopeResolverService(),
-    userRepo as never,
-    roleRepo as never,
     menuRepo as never,
+    roleRepo as never,
     dataScopeService as never,
+    effectiveRoleLoader,
   )
 
   return {
@@ -329,6 +334,49 @@ describe('rbacAuthorizationProvider：用户级快照', () => {
     const second = await ctx.provider.getRoles(USER_ID, 'admin', 'admin-web')
     expect(second.effectiveRoleMode).toBe(WalnutAdminConstRoleMode.COMBINE)
     expect(ctx.userRepo.findUserByUserId).toHaveBeenCalledTimes(1)
+  })
+
+  it('app.functional.role 变更清快照后：getRoles/getPermissions 按新 roleMode 重算（不沿用旧快照/Permissions）', async () => {
+    const ctx = createProvider({
+      roles: [
+        { id: ROLE_ROOT, roleName: Role.ROOT, status: true, realm: 'admin' },
+        { id: ROLE_ADMIN, roleName: Role.ADMIN, status: true, realm: 'admin' },
+      ],
+      snapshot: {
+        av: 3,
+        roleIds: [ROLE_ADMIN],
+        roleNames: [Role.ADMIN],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        currentRole: ROLE_ADMIN,
+        currentRoleName: Role.ADMIN,
+        mfaSetup: false,
+        realm: 'admin',
+        permissions: ['menu:admin:read'],
+      },
+    })
+
+    // 模拟 Policy Center 更新 app.functional.role：清空用户快照 + 世代 bump
+    ctx.snapshots.clear()
+    ctx.cacheAuthz.getGeneration.mockResolvedValue(1)
+    ctx.appSettings.getFunctionalRole.mockResolvedValue({
+      scope: 'global',
+      globalValue: WalnutAdminConstRoleMode.COMBINE,
+      localKey: 'roleMode',
+      defaultRole: ROLE_ADMIN,
+    } as never)
+
+    const roles = await ctx.provider.getRoles(USER_ID, 'admin', 'admin-web')
+    expect(roles.effectiveRoleMode).toBe(WalnutAdminConstRoleMode.COMBINE)
+    expect(new Set(roles.roleNames)).toEqual(new Set([Role.ROOT, Role.ADMIN]))
+
+    const permissions = await ctx.provider.getPermissions(USER_ID, 'admin', 'admin-web')
+    expect(permissions).toEqual(['system:user:list', 'system:user:create'])
+    expect(permissions).not.toEqual(['menu:admin:read'])
+    expect(ctx.cachePermissions.setRealmPermissions).toHaveBeenCalledWith('admin', [
+      'system:user:list',
+      'system:user:create',
+    ])
   })
 })
 
@@ -578,6 +626,38 @@ describe('rbacAuthorizationProvider：visitor 只读语义（2026-12-11）', () 
 
     expect(permissions).toEqual(['menu:admin:read', 'menu:admin:write'])
     expect(ctx.menuRepo.findVisibleMenusByRealm).not.toHaveBeenCalled()
+  })
+
+  it('app realm 的 visitor 不自动获得 ALI STS（shared 端点跨 realm 后必须显式授权）', async () => {
+    const ctx = createProvider({
+      roles,
+      menuRealm: 'app',
+      visibleMenus: [
+        { permission: 'system:user:list' },
+        { permission: 'system:user:create' },
+        // 即便 app realm 存在可见的 STS 菜单（角色显式授予用），visitor 也不得自动派生它。
+        { permission: 'app:shared:ali:sts' },
+      ],
+      snapshot: {
+        av: 3,
+        roleIds: [ROLE_ADMIN], // 由 menuRealm='app' 模拟 app realm 的 role_menu
+        roleNames: [Role.VISITOR],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.COMBINE,
+        currentRole: ROLE_ADMIN,
+        currentRoleName: Role.VISITOR,
+        mfaSetup: true,
+        realm: 'app',
+      },
+    })
+
+    const permissions = await ctx.provider.getPermissions(USER_ID, 'app', 'miniapp')
+
+    // visitor 只读后缀仍从 app realm 可见菜单派生，但 ALI STS 的自动授权只属于 admin realm。
+    expect(permissions).toEqual(expect.arrayContaining(['system:user:list']))
+    expect(permissions).not.toContain('system:user:create')
+    expect(permissions).not.toContain('app:shared:ali:sts')
+    expect(ctx.menuRepo.findVisibleMenusByRealm).toHaveBeenCalledWith('app')
   })
 })
 

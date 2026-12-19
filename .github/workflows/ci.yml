@@ -25,15 +25,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # turbo affected 需要完整 git 历史来计算变更集
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
         # 版本取自根 package.json 的 packageManager 字段
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -92,9 +92,9 @@ jobs:
       # 安全性：turbo 缓存**按 task hash 校验** ⇒ 恢复到不匹配的条目只会 miss、不会误用；
       # 真正的守卫是 **hash 覆盖面**，由 `pnpm walnut lint:turbo-cache` 的不变量盯着。
       - name: Restore turbo cache (quality gates)
-        # v5 而不是 v4：v4 跑在 node20 上，而本仓已经在为 `actions/setup-node@v4` 收
-        # 「Node.js 20 is deprecated」的告警 —— 别再添一个。
-        uses: actions/cache@v5
+        # v6 起跑在 node24 上，与其余 action 的运行时对齐（node20 已被 GitHub 标记弃用）；
+        # node24 action 要求 runner >= v2.327.1，GitHub 托管 ubuntu-latest 已满足。
+        uses: actions/cache@v6
         with:
           path: .turbo/cache
           key: ${{ runner.os }}-turbo-quality-v2-${{ github.sha }}
@@ -294,13 +294,13 @@ jobs:
       # secrets 上下文不能出现在 if 里 → 先绑到 env，再用 env 判断（本文件顶部注释）
       DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -381,7 +381,7 @@ jobs:
       # 连接参数对齐 apps/server/env-encrypted/.env.development 解密后的值（127.0.0.1:5432 /
       # 127.0.0.1:6379、用户名/库名），这里只是 CI 一次性实例，不承载任何真实数据。
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: walnut
           POSTGRES_PASSWORD: '123456'
@@ -408,11 +408,11 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -556,7 +556,7 @@ jobs:
       DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: walnut
           POSTGRES_PASSWORD: '123456'
@@ -579,11 +579,11 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -624,7 +624,7 @@ jobs:
       DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: walnut
           POSTGRES_PASSWORD: '123456'
@@ -647,11 +647,11 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -679,8 +679,8 @@ jobs:
         run: pnpm test:server:e2e
 
       # 复用上一步构建好的 dist：按 observe → entry → all → default-deny →
-      # admin-native → app-password 顺序跑同一份真实进程 harness。
-      # 每个专用脚本都注入 SERVER_E2E_EXPECT_MODE（admin-native / app-password 另带
+      # admin-native 顺序跑同一份真实进程 harness。
+      # 每个专用脚本都注入 SERVER_E2E_EXPECT_MODE（admin-native 另带
       # SERVER_E2E_EXPECT_SUITE + 配套开关）：模式没传到服务端时 spec 顶层直接 fail，
       # 不会因为 describe.skipIf 整组跳过而出现「0 个用例、全绿」。
       - name: Real server e2e · entry admission
@@ -703,11 +703,6 @@ jobs:
         working-directory: apps/server
         run: pnpm test:server:e2e:admin-native
 
-      - name: Real server e2e · app-password (app realm)
-        if: env.DOTENVX_KEYS != ''
-        working-directory: apps/server
-        run: pnpm test:server:e2e:app-password
-
       - name: Note skipped server e2e
         if: env.DOTENVX_KEYS == ''
-        run: echo "::notice::未配置 ENV_KEYS secret，跳过真实 server e2e（observe / entry / all / default-deny / admin-native / app-password，fork PR）；合并前请在受信环境跑 pnpm -C apps/server test:server:e2e 与各 test:server:e2e:<mode> 专用脚本"
+        run: echo "::notice::未配置 ENV_KEYS secret，跳过真实 server e2e（observe / entry / all / default-deny / admin-native，fork PR）；合并前请在受信环境跑 pnpm -C apps/server test:server:e2e 与各 test:server:e2e:<mode> 专用脚本"

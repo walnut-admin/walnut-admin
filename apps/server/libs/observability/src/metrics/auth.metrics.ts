@@ -4,8 +4,10 @@ import type {
   IAuthEventBusReceiveResult,
   IAuthEventBusType,
   IAuthMetricSource,
+  IAuthMfaVerifyFactor,
   IAuthPolicyCacheResult,
   IAuthSocketReconcileReason,
+  IAuthWorkerRole,
 } from './metrics.const'
 import { Injectable } from '@nestjs/common'
 import { Counter, Gauge, Histogram } from '@prometheus-io/client'
@@ -29,8 +31,13 @@ import {
   AUTH_EVENT_BUS_TYPES,
   AUTH_METRIC_LABELS,
   AUTH_METRIC_NAMES,
+  AUTH_MFA_VERIFY_FACTORS,
+  AUTH_POLICY_RUNTIME_DECISION_LABELS,
+  AUTH_POLICY_RUNTIME_KEY_LABELS,
+  AUTH_POLICY_RUNTIME_REASON_LABELS,
   AUTH_SECURITY_ERROR_CODES,
   AUTH_SOCKET_RECONCILE_REASONS,
+  AUTH_WORKER_ROLES,
 } from './metrics.const'
 import { MetricsService } from './metrics.service'
 
@@ -43,11 +50,15 @@ type IAuthAdmissionReason = (typeof AUTH_ADMISSION_REASONS)[number] | 'unknown'
 type IAuthAdmissionCode = (typeof AUTH_ADMISSION_CODES)[number] | 'unknown'
 
 const LOGIN_METHODS = new Set<string>(Object.values(WalnutAdminConstDecoratorLogAuthType))
+const MFA_VERIFY_FACTORS = new Set<string>(AUTH_MFA_VERIFY_FACTORS)
 const SECURITY_ERROR_CODES = new Set<string>(AUTH_SECURITY_ERROR_CODES)
 const ADMISSION_STAGES = new Set<string>(AUTH_ADMISSION_STAGES)
 const ADMISSION_DECISIONS = new Set<string>(AUTH_ADMISSION_DECISIONS)
 const ADMISSION_REASONS = new Set<string>(AUTH_ADMISSION_REASONS)
 const ADMISSION_CODES = new Set<string>(AUTH_ADMISSION_CODES)
+const POLICY_RUNTIME_KEYS = new Set<string>(AUTH_POLICY_RUNTIME_KEY_LABELS)
+const POLICY_RUNTIME_DECISIONS = new Set<string>(AUTH_POLICY_RUNTIME_DECISION_LABELS)
+const POLICY_RUNTIME_REASONS = new Set<string>(AUTH_POLICY_RUNTIME_REASON_LABELS)
 
 /** realm：只接受 contract 的两个账号域 */
 export function normalizeRealm(value: string): string {
@@ -64,6 +75,11 @@ export function normalizeLoginMethod(value: string): string {
   return LOGIN_METHODS.has(value) ? value : UNKNOWN
 }
 
+/** MFA 因子：totp / webauthn / backup_code，非法值归一 unknown */
+export function normalizeMfaVerifyFactor(value: string): IAuthMfaVerifyFactor {
+  return MFA_VERIFY_FACTORS.has(value) ? (value as IAuthMfaVerifyFactor) : UNKNOWN
+}
+
 /** code：数字 / 字符串都归一为 40120-40124 的字符串标签 */
 export function normalizeSecurityErrorCode(value: string | number): string {
   const code = String(value)
@@ -78,6 +94,34 @@ export function normalizeMetricSource(value: string): string {
 /** policy 缓存结果：hit / miss / error */
 export function normalizePolicyCacheResult(value: string): string {
   return value === 'hit' || value === 'miss' || value === 'error' ? value : UNKNOWN
+}
+
+/** Policy Center 运行期策略键：只接受登记的非安全运行期族 */
+export function normalizePolicyRuntimeKeyLabel(value: string): string {
+  return POLICY_RUNTIME_KEYS.has(value) ? value : UNKNOWN
+}
+
+/** Policy Center 运行期版本：非负整数转字符串 */
+export function normalizePolicyRuntimeVersion(value: number | string): string {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  return Number.isInteger(numeric) && numeric >= 0 && numeric <= 1_000_000_000
+    ? String(numeric)
+    : UNKNOWN
+}
+
+/** Policy Center 运行期模式：仅 enforce / observe */
+export function normalizePolicyRuntimeMode(value: string): string {
+  return value === 'enforce' || value === 'observe' ? value : UNKNOWN
+}
+
+/** Policy Center 运行期决策：固定枚举 */
+export function normalizePolicyRuntimeDecision(value: string): string {
+  return POLICY_RUNTIME_DECISIONS.has(value) ? value : UNKNOWN
+}
+
+/** Policy Center 运行期原因：固定枚举 */
+export function normalizePolicyRuntimeReason(value: string): string {
+  return POLICY_RUNTIME_REASONS.has(value) ? value : UNKNOWN
 }
 
 /** 准入阶段：entry / access */
@@ -112,6 +156,21 @@ const EVENT_BUS_TYPES = new Set<string>(AUTH_EVENT_BUS_TYPES)
 const EVENT_BUS_PUBLISH_RESULTS = new Set<string>(AUTH_EVENT_BUS_PUBLISH_RESULTS)
 const EVENT_BUS_RECEIVE_RESULTS = new Set<string>(AUTH_EVENT_BUS_RECEIVE_RESULTS)
 const SOCKET_RECONCILE_REASONS = new Set<string>(AUTH_SOCKET_RECONCILE_REASONS)
+const WORKER_ROLES = new Set<string>(AUTH_WORKER_ROLES)
+
+/** worker 心跳 role：只接受固定枚举，非法值归一 unknown */
+export function normalizeWorkerRole(value: string): IAuthWorkerRole {
+  return WORKER_ROLES.has(value) ? (value as IAuthWorkerRole) : UNKNOWN
+}
+
+/** worker 实例标识：受限长度/字符集，避免异常环境变量把标签打爆 */
+export function normalizeWorkerInstance(value: string): string {
+  const trimmed = typeof value === 'string' ? value.trim() : ''
+  if (trimmed === '' || trimmed.length > 128 || !/^[\w.:-]+$/.test(trimmed)) {
+    return UNKNOWN
+  }
+  return trimmed
+}
 
 /** 总线事件类型：只接受信封枚举，非法值归一 `unknown` */
 export function normalizeEventBusType(value: string): IAuthEventBusType {
@@ -136,10 +195,12 @@ export function normalizeSocketReconcileReason(
 }
 
 type LoginLabel = 'method' | 'realm' | 'client_type' | 'result'
+type MfaVerifyLabel = 'realm' | 'client_type' | 'factor' | 'result'
 type SecurityErrorLabel = 'code' | 'scope'
 type RtReuseLabel = 'client_type'
 type MismatchLabel = 'source'
 type PolicyCacheLabel = 'result'
+type PolicyRuntimeLabel = 'policy_key' | 'version' | 'mode' | 'decision' | 'reason'
 type ActiveSessionsLabel = 'realm' | 'client_type'
 type AdmissionObserveLabel = 'stage' | 'reason' | 'decision'
 type AdmissionWouldDenyLabel = 'code'
@@ -148,6 +209,7 @@ type EventBusPublishLabel = 'type' | 'result'
 type EventBusReceiveLabel = 'type' | 'result'
 type EventBusLagLabel = 'type'
 type SocketReconcileLabel = 'reason'
+type WorkerHeartbeatLabel = 'worker_instance' | 'role'
 
 /**
  * Auth 业务指标（R3-B0）。
@@ -160,19 +222,21 @@ type SocketReconcileLabel = 'reason'
 @Injectable()
 export class AuthMetricsService {
   private readonly loginAttempts: Counter<LoginLabel>
+  private readonly mfaVerify: Counter<MfaVerifyLabel>
   private readonly securityErrors: Counter<SecurityErrorLabel>
   private readonly rtReuse: Counter<RtReuseLabel>
   private readonly authzVersionMismatch: Counter<MismatchLabel>
   private readonly policyCache: Counter<PolicyCacheLabel>
+  private readonly policyRuntimeDecisions: Counter<PolicyRuntimeLabel>
   private readonly admissionObserve: Counter<AdmissionObserveLabel>
   private readonly admissionWouldDeny: Counter<AdmissionWouldDenyLabel>
   private readonly contextMissing: Counter<ContextMissingLabel>
   private readonly sessionsActive: Gauge<ActiveSessionsLabel>
-  private readonly cleanupLastSuccess: Gauge<'job'>
-  private readonly cleanupLastDeleted: Gauge<'job'>
-  private readonly cleanupLastDuration: Gauge<'job'>
-  private readonly cleanupConsecutiveFailures: Gauge<'job'>
-  private readonly cleanupDryRun: Gauge<'job'>
+  private readonly cleanupLastSuccess: Gauge<'cleanup_job'>
+  private readonly cleanupLastDeleted: Gauge<'cleanup_job'>
+  private readonly cleanupLastDuration: Gauge<'cleanup_job'>
+  private readonly cleanupConsecutiveFailures: Gauge<'cleanup_job'>
+  private readonly cleanupDryRun: Gauge<'cleanup_job'>
   private readonly eventBusUp: Gauge<string>
   private readonly eventBusPublish: Counter<EventBusPublishLabel>
   private readonly eventBusReceive: Counter<EventBusReceiveLabel>
@@ -180,12 +244,20 @@ export class AuthMetricsService {
   private readonly eventBusReconnects: Counter<string>
   private readonly socketReconcile: Counter<SocketReconcileLabel>
   private readonly socketReconcileLastSuccess: Gauge<string>
+  private readonly workerHeartbeat: Gauge<WorkerHeartbeatLabel>
 
   constructor(private readonly metrics: MetricsService) {
     this.loginAttempts = new Counter({
       name: AUTH_METRIC_NAMES.loginAttempts,
       help: 'Authentication attempts (success / failure) by login method, realm and client type',
       labelNames: [...AUTH_METRIC_LABELS.loginAttempts] as LoginLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.mfaVerify = new Counter({
+      name: AUTH_METRIC_NAMES.mfaVerify,
+      help: 'MFA second-factor verifications (success / failure) by realm, client type and factor',
+      labelNames: [...AUTH_METRIC_LABELS.mfaVerify] as MfaVerifyLabel[],
       registers: [this.metrics.getRegistry()],
     })
 
@@ -214,6 +286,13 @@ export class AuthMetricsService {
       name: AUTH_METRIC_NAMES.policyCache,
       help: 'Client policy cache lookups by result (hit / miss / error)',
       labelNames: [...AUTH_METRIC_LABELS.policyCache] as PolicyCacheLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.policyRuntimeDecisions = new Counter({
+      name: AUTH_METRIC_NAMES.policyRuntimeDecisions,
+      help: 'Policy Center runtime decisions (applied / would_apply / would_deny / fallback) by policy key, version, mode, decision and reason',
+      labelNames: [...AUTH_METRIC_LABELS.policyRuntimeDecisions] as PolicyRuntimeLabel[],
       registers: [this.metrics.getRegistry()],
     })
 
@@ -248,35 +327,35 @@ export class AuthMetricsService {
     this.cleanupLastSuccess = new Gauge({
       name: AUTH_METRIC_NAMES.cleanupLastSuccessTimestamp,
       help: 'Last successful cleanup run timestamp (seconds since epoch; 0 = never)',
-      labelNames: [...AUTH_METRIC_LABELS.cleanupLastSuccessTimestamp] as ['job'],
+      labelNames: [...AUTH_METRIC_LABELS.cleanupLastSuccessTimestamp] as ['cleanup_job'],
       registers: [this.metrics.getRegistry()],
     })
 
     this.cleanupLastDeleted = new Gauge({
       name: AUTH_METRIC_NAMES.cleanupLastDeleted,
       help: 'Rows deleted or discovered by the last cleanup run',
-      labelNames: [...AUTH_METRIC_LABELS.cleanupLastDeleted] as ['job'],
+      labelNames: [...AUTH_METRIC_LABELS.cleanupLastDeleted] as ['cleanup_job'],
       registers: [this.metrics.getRegistry()],
     })
 
     this.cleanupLastDuration = new Gauge({
       name: AUTH_METRIC_NAMES.cleanupLastDuration,
       help: 'Duration of the last cleanup run (seconds)',
-      labelNames: [...AUTH_METRIC_LABELS.cleanupLastDuration] as ['job'],
+      labelNames: [...AUTH_METRIC_LABELS.cleanupLastDuration] as ['cleanup_job'],
       registers: [this.metrics.getRegistry()],
     })
 
     this.cleanupConsecutiveFailures = new Gauge({
       name: AUTH_METRIC_NAMES.cleanupConsecutiveFailures,
       help: 'Consecutive cleanup failures (reset to 0 on success)',
-      labelNames: [...AUTH_METRIC_LABELS.cleanupConsecutiveFailures] as ['job'],
+      labelNames: [...AUTH_METRIC_LABELS.cleanupConsecutiveFailures] as ['cleanup_job'],
       registers: [this.metrics.getRegistry()],
     })
 
     this.cleanupDryRun = new Gauge({
       name: AUTH_METRIC_NAMES.cleanupDryRun,
       help: '1 when the last cleanup run only reported and deleted nothing',
-      labelNames: [...AUTH_METRIC_LABELS.cleanupDryRun] as ['job'],
+      labelNames: [...AUTH_METRIC_LABELS.cleanupDryRun] as ['cleanup_job'],
       registers: [this.metrics.getRegistry()],
     })
 
@@ -330,6 +409,13 @@ export class AuthMetricsService {
       registers: [this.metrics.getRegistry()],
     })
 
+    this.workerHeartbeat = new Gauge({
+      name: AUTH_METRIC_NAMES.workerHeartbeat,
+      help: 'Worker heartbeat timestamp (seconds since epoch; collected from Redis per-instance heartbeat keys)',
+      labelNames: [...AUTH_METRIC_LABELS.workerHeartbeat] as WorkerHeartbeatLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
     // 初始状态：总线尚未连接 → 0；reconcile 尚未跑 → 0。
     // 预置 0 值让 Prometheus 在第一次 scrape 就能看到 series（告警不会因缺失而静默）。
     this.eventBusUp.set(0)
@@ -357,6 +443,24 @@ export class AuthMetricsService {
     })
   }
 
+  /**
+   * MFA 第二因子校验：成功 / 失败都必计。
+   * realm / client_type / factor 都走受控枚举；非法值归一 unknown。
+   */
+  recordMfaVerify(input: {
+    realm: string
+    clientType: string
+    factor: string
+    success: boolean
+  }): void {
+    this.mfaVerify.inc({
+      realm: normalizeRealm(input.realm),
+      client_type: normalizeClientType(input.clientType),
+      factor: normalizeMfaVerifyFactor(input.factor),
+      result: input.success ? 'success' : 'failure',
+    })
+  }
+
   /** 40120-40124：code 只接受受控枚举 */
   recordSecurityError(input: { code: string | number; scope: IAuthMetricSource }): void {
     this.securityErrors.inc({
@@ -380,6 +484,23 @@ export class AuthMetricsService {
     this.policyCache.inc({ result: normalizePolicyCacheResult(result) })
   }
 
+  /** Policy Center 运行期决策（受控策略键 / 版本 / 模式 / 决策 / 原因；无 PII / 秘密） */
+  recordPolicyRuntimeDecision(input: {
+    key: string
+    version: number
+    mode: string
+    decision: string
+    reason: string
+  }): void {
+    this.policyRuntimeDecisions.inc({
+      policy_key: normalizePolicyRuntimeKeyLabel(input.key),
+      version: normalizePolicyRuntimeVersion(input.version),
+      mode: normalizePolicyRuntimeMode(input.mode),
+      decision: normalizePolicyRuntimeDecision(input.decision),
+      reason: normalizePolicyRuntimeReason(input.reason),
+    })
+  }
+
   /** K1 准入 observe：每次 RealmGuard 观察一条（allow / would_deny） */
   recordAdmissionObserve(input: { stage: string; reason: string; decision: string }): void {
     this.admissionObserve.inc({
@@ -399,7 +520,10 @@ export class AuthMetricsService {
     this.contextMissing.inc({ stage: normalizeAdmissionStage(input.stage) })
   }
 
-  /** 活跃会话（周期采集；多副本各报各的） */
+  /**
+   * 活跃会话（scrape-time 从 PG 现役 RT 行全局聚合；所有实例读到同一份全局值，
+   * 多副本聚合时取 `max by (job)` 而不是 sum，避免按副本数翻倍）。
+   */
   setActiveSessions(input: { realm: string; clientType: string }, value: number): void {
     this.sessionsActive.set(
       {
@@ -410,13 +534,18 @@ export class AuthMetricsService {
     )
   }
 
+  /** 清空活跃会话 Gauge 的全部标签组合（每次 scrape 前重置，消失的分组不能残留旧值） */
+  resetActiveSessions(): void {
+    this.sessionsActive.reset()
+  }
+
   /**
    * 清理任务状态（R3-B2）：worker 写 Redis，api scrape 时读回后调用本方法。
    * 时间统一从毫秒转秒；`lastSuccessAt = null` 导出 0（从不成功 / 记录缺失），
    * 让告警 `time() - last_success > 2 * 周期` 能覆盖「从未跑过」。
    */
   setCleanupState(job: string, record: IAuthCleanupMetricRecord): void {
-    const labels = { job: normalizeCleanupJob(job) }
+    const labels = { cleanup_job: normalizeCleanupJob(job) }
 
     this.cleanupLastSuccess.set(
       labels,
@@ -470,5 +599,25 @@ export class AuthMetricsService {
   /** 最近一次 reconcile 成功时刻（秒） */
   setSocketReconcileLastSuccess(timestampSeconds: number): void {
     this.socketReconcileLastSuccess.set(timestampSeconds)
+  }
+
+  /** worker 心跳最近时刻（秒）；由 api scrape 时从 Redis 心跳键读回 */
+  setWorkerHeartbeat(input: {
+    workerInstance: string
+    role: string
+    timestampSeconds: number
+  }): void {
+    this.workerHeartbeat.set(
+      {
+        worker_instance: normalizeWorkerInstance(input.workerInstance),
+        role: normalizeWorkerRole(input.role),
+      },
+      input.timestampSeconds,
+    )
+  }
+
+  /** 清空 worker 心跳 Gauge（每次 scrape 重置；过期/消失的实例不残留旧值） */
+  resetWorkerHeartbeats(): void {
+    this.workerHeartbeat.reset()
   }
 }

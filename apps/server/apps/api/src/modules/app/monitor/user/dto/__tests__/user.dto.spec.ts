@@ -32,7 +32,7 @@ function monitorRow() {
 
 const serializerOptions = { excludeExtraneousValues: true }
 
-describe('appMonitorUser DTO：指纹只进不出（P0-2）', () => {
+describe('appMonitorUser DTO：指纹只进不出', () => {
   it('list 响应：data[] 里没有 visitorId', () => {
     const instance = plainToInstance(AppMonitorUserDTOListResponse, {
       data: [monitorRow()],
@@ -59,7 +59,7 @@ describe('appMonitorUser DTO：指纹只进不出（P0-2）', () => {
     expect(plain.deviceId).toBe('b'.repeat(64))
   })
 
-  it('心跳 body（请求面）：visitorId 仍在，且能原样取到（P1-3 之前不改契约）', () => {
+  it('心跳 body（请求面）：visitorId 仍在，且能原样取到（之前不改契约）', () => {
     const instance = plainToInstance(AppMonitorUserDTOUpdateState, {
       visitorId: rawVisitorId,
       focus: true,

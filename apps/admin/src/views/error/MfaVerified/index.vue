@@ -6,18 +6,20 @@ import { startAuthentication } from '@simplewebauthn/browser'
 import { BACKUP_CODE_MAX_LENGTH, VERIFY_CODE_LENGTH } from '@walnut/contract'
 import { WalnutAdminConstSysUserMfaType } from '@walnut/contract/mfa'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
-import { computed, nextTick, onBeforeMount, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onBeforeMount, ref, useTemplateRef, watch } from 'vue'
 import {
   authMfaStatusAPI,
   authMfaTotpVerifyAPI,
   authMfaWebauthnAuthenticateOptionsAPI,
   authMfaWebauthnAuthenticateVerifyAPI,
 } from '@/api/auth/mfa'
+import { useAppFallbackI18n } from '@/locales/fallback'
 import { useAppI18n } from '@/locales/index'
 import { mainoutMfaVerifiedRoute } from '@/router/routes/mainout'
 import { useAppStoreRoute } from '@/store/modules/app/app-route'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import { getWebAuthnErrorMessage } from '../MfaRequired/shared'
+import { isBackupCodeInput, resolveEffectiveTrustedForMethod } from './trusted'
 
 defineOptions({
   name: 'MfaVerify',
@@ -32,6 +34,7 @@ interface MfaMethod {
 }
 
 const { t } = useAppI18n()
+const { tr } = useAppFallbackI18n()
 const userStoreAuth = useAppStoreUserAuth()
 const appStoreRoute = useAppStoreRoute()
 const nInputRef = useTemplateRef<InputInst>('nInputRef')
@@ -79,6 +82,23 @@ const mfaMethods = ref<MfaMethod[]>([
 // 服务端 `SysUserMfaDeviceVerifyTotpDTO` 是 6..20，同源。
 const canVerify = computed(() => verifyCode.value.length >= VERIFY_CODE_LENGTH)
 
+/**
+ * 当前 TOTP 输入疑似备用码：禁用并清空「信任设备」（服务端对备用码始终按 trusted=false 处理）。
+ * 该判定只作用于 TOTP 输入；WebAuthn 的「信任设备」不受影响。
+ */
+const backupCodeInput = computed(
+  () => selectedMethod.value === mfaTotp && isBackupCodeInput(verifyCode.value),
+)
+
+/** WebAuthn 若启用，方法选择步也提供「信任设备」开关（点击卡片即发起验证）。 */
+const webauthnEnabled = computed(
+  () => mfaMethods.value.find((method) => method.key === mfaWebauthn)?.enabled === true,
+)
+
+watch(backupCodeInput, (isBackup) => {
+  if (isBackup) trusted.value = false
+})
+
 async function onInit() {
   try {
     loading.value = true
@@ -120,7 +140,7 @@ const verifyTotp = withErrorBoundary('verifyTotp', async () => {
     errorMessage.value = ''
 
     const { accessToken } = await authMfaTotpVerifyAPI({
-      trusted: trusted.value,
+      trusted: resolveEffectiveTrustedForMethod(mfaTotp, trusted.value, verifyCode.value),
       code: verifyCode.value,
     })
 
@@ -147,10 +167,12 @@ async function performWebAuthnVerification() {
 
     const { accessToken } = await authMfaWebauthnAuthenticateVerifyAPI({
       response: authResponse,
-      trusted: trusted.value,
+      trusted: resolveEffectiveTrustedForMethod(mfaWebauthn, trusted.value),
     })
 
     await userStoreAuth.ExecuteCoreFnAfterAuth(accessToken)
+    // 与 TOTP 路径保持一致：验证成功后移除动态注册的 /mfa-verified 认证路由
+    appStoreRoute.removeDynamicAuthRoute(mainoutMfaVerifiedRoute)
   } catch (error: any) {
     console.error('WebAuthn verification failed:', error)
     errorMessage.value = getWebAuthnErrorMessage(error)
@@ -166,6 +188,7 @@ function goBackToMethodSelection() {
   selectedMethod.value = ''
   verifyCode.value = ''
   errorMessage.value = ''
+  trusted.value = false
 }
 
 onBeforeMount(async () => {
@@ -231,9 +254,11 @@ onBeforeMount(async () => {
       </div>
 
       <n-checkbox
+        v-if="webauthnEnabled"
         v-model:checked="trusted"
         :disabled="loading"
         class="mt-4 w-full flex items-center justify-center"
+        data-testid="mfa-trusted-checkbox"
       >
         {{ $t('mfa.trusted') }}
       </n-checkbox>
@@ -267,6 +292,30 @@ onBeforeMount(async () => {
             </template>
           </NInput>
         </div>
+
+        <n-checkbox
+          v-model:checked="trusted"
+          :disabled="loading || backupCodeInput"
+          class="mb-4 w-full flex items-center justify-center"
+          data-testid="mfa-trusted-checkbox"
+        >
+          {{ $t('mfa.trusted') }}
+        </n-checkbox>
+        <p class="mb-6 text-xs text-gray-500" data-testid="mfa-trusted-hint">
+          {{
+            backupCodeInput
+              ? tr(
+                  'mfa.trusted.backupCodeHint',
+                  '当前输入为备用码：备用码登录不会信任此设备。',
+                  'Backup code entered: this device will not be trusted.',
+                )
+              : tr(
+                  'mfa.trusted.totpOnlyHint',
+                  '仅对 TOTP 动态码生效；使用备用码登录时不会信任此设备。',
+                  'Applies to TOTP codes only; backup codes never trust this device.',
+                )
+          }}
+        </p>
 
         <NAlert v-if="errorMessage" type="error" class="mb-4">
           {{ errorMessage }}

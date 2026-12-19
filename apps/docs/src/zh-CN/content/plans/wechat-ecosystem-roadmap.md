@@ -992,10 +992,10 @@ pnpm -C apps/miniapp check:size
 - `apps/server/libs/auth/src/modules/wechat/wechat-auth.service.ts`（login / phone / bind / unbind / phone-change / status）
 - `apps/server/libs/auth/src/modules/wechat/wechat-ticket.service.ts`（bindTicket，SHA-256 + GETDEL）
 - `apps/server/libs/auth/src/modules/wechat/wechat.setting.service.ts`（开关 / 限流）
-- `apps/server/libs/auth/src/modules/sign/miniapp-sign.service.ts`（per-session signKey）
+- `旧 MiniAppSignService（Round7 已删除）`（per-session signKey）
 - `apps/server/libs/identity/src/user_wechat/entity/user-wechat.entity.ts`（绑定表实体）
 - `apps/server/apps/api/src/modules/auth/modules/wechat/wechat.controller.ts`（小程序 HTTP 面）
-- `apps/server/apps/api/src/modules/security/sign/miniapp-sign.controller.ts`（signKey 重发）
+- `旧 miniapp 签名端点 controller（Round7 已删除）`（signKey 重发）
 - `apps/server/apps/api/migrations/1793490000000-AuthWechatMiniapp.ts`（表/角色/设置/CHECK/唯一索引）
 - `apps/server/libs/guards/src/guards/sign.guard.ts`（native 签名分支）
 - `apps/server/apps/api/src/modules/auth/auth-http.module.ts`（controller 注册）

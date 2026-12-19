@@ -21,15 +21,17 @@ import {
   cleanupPermissionChainSeed,
   seedPermissionChainUser,
 } from '../../../helpers/seed-permissions'
+import { seedSensitiveEmailAnchor } from '../../../helpers/sensitive-availability'
 
 /**
  * B 段：`app/monitor/user` —— CRUD list/read + `POST state`（Sign/Jwt/Cap/Device 全 Free 的匿名上报，deviceId 取签名 cookie；**F-47 起** body 里的 userId 不再被采信，只有携带验签通过的 AT 才会把 user_id 落库）+ `DELETE force-quit/:id`（@WalnutTx，admin-kick 撤销该用户该设备的 refresh token；socket 未装配时 sendToRoom 走 `socket?.` 空安全，在线踢下线在测试环境为 no-op）。
  * 在线状态自建自清：state 端点 upsert `app_monitor_user`；force-quit 前手插一行 auth_refresh_token（user+device 维度），踢完断言 revoked 落库。
- * （行键归属，安全修复）+ 收尾（校验口径改写）—— 本文件的三条钉：
- * 1. **行键 = 服务端从 Cookie 解析的 deviceId**：body 的 visitorId 只作校验。真实客户端必须把**自己的指纹**（= axios FINGERPRINT 头那个值，测试里是 `client.fingerprint`） 填进 body —— 但那不再是「可计算等式」（B5 之后 deviceId 是服务端随机签发的，指纹与身份之间没有可计算关系），而是「与本设备已存行比」。
- * 2. **同一设备不能中途换指纹**：本设备首写登记了 A，第二次上报 B ⇒ 40099，且已存行一个字段都不动（判据见 AppMonitorUserService.updateState 的注释）。
- * 3. **body 的 deviceId 不再可写**：DTO 白名单摘除 + forbidNonWhitelisted ⇒ 40099。
- * 负对照：把 service 的 filter 改回 `{ visitorId }`，第 2 条会红（攻击者会把受害者的行写成自己的设备）；把 DTO 的 `deviceId` 加回 pick 列表，第 3 条会红。
+ * （行键归属，安全修复）+ 收尾（校验口径改写）—— 本文件的四条钉：
+ * 1. **行键 = 服务端从 Cookie 解析的 deviceId**：body 的 visitorId 只作设备画像。真实客户端把**自己的指纹**（= axios FINGERPRINT 头那个值，测试里是 `client.fingerprint`）填进 body —— 指纹与身份之间没有可计算关系（B5 之后 deviceId 由服务端随机签发）。
+ * 2. **同指纹多设备合法**（visitor_id 去唯一，20261219142000）：两台设备上报同一真实 visitorId 都 20000、各记一行真实指纹；不写 `unbound-device:` 占位值。
+ * 3. **同一设备中途换指纹不 40099**：本设备首写登记了 A，第二次上报 B ⇒ 20000，已存 visitorId 保持 A，其余状态照常更新（不再把指纹当归属硬校验）。
+ * 4. **body 的 deviceId 不再可写**：DTO 白名单摘除 + forbidNonWhitelisted ⇒ 40099；visitorId 仍为 DTO 必填（缺 / 空 → 40099）。
+ * 负对照：把 service 的 filter 改回 `{ visitorId }`；占位值回归；把 DTO 的 `deviceId` 加回 pick 列表；把 visitorId 改可选 —— 都会让本文件红。
  */
 
 interface MonitorRow {
@@ -114,6 +116,9 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：force-quit 走 admin_critical step-up；给 root 操作者与受限管理员各一个
+    // 可用验证方式锚点（不改变权限 / 数据权限断言；40105 仍由业务数据权限腿抛出）。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'mu')
 
     // 受限管理员：非 root、持 force-quit 权限。用来证明 admin kick 也走数据权限
     // （root 目标保护：非 root 操作者一律 40105）。
@@ -130,6 +135,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     )
     restrictedAdminClient.setAuth(restrictedTokens)
     await restrictedAdminClient.seedMfaVerifiedCache(restrictedAdmin.userId)
+    await seedSensitiveEmailAnchor(app, restrictedAdmin.userId, 'mu-restricted')
   })
 
   afterEach(async () => {
@@ -160,7 +166,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
 
   /**
    * F-47：`userId` 只认「验签通过的 AT」（README 式的口径见 user.controller.ts 的 resolveVerifiedUserId）。所以「已登录上报」用 root（带 AT + 双因子签名；state 端点 Sign Free，签名头被忽略但无害）。无 AT 的匿名上报另有用例 —— 体里带 userId 也必须落 NULL。
-   * B6 / B5 收尾：`visitorId` 必须是**该客户端自己的指纹**（`client.fingerprint`，即 axios FINGERPRINT 头携带的同一个值）—— 服务端拿它与「本设备已存行的 visitor_id」比，首写即登记，之后不一致就 40099。
+   * B6 / B5 收尾：`visitorId` 是**该客户端自己的指纹**（`client.fingerprint`，即 axios FINGERPRINT 头携带的同一个值）—— 首写即登记真实指纹；之后不一致不再 40099，也不回写已存值。
    */
   async function createOnlineMonitorA(client: WalnutApiClient = api): Promise<string> {
     const res = await client.root(
@@ -183,7 +189,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     if (!row) throw new Error('app_monitor_user 应已写入一行')
     return row.id
   }
-  it('state（带 AT）→ 20000，在线状态 upsert 落库（行键 = cookie deviceId，指纹仅作校验）', async () => {
+  it('state（带 AT）→ 20000，在线状态 upsert 落库（行键 = cookie deviceId，指纹首写登记）', async () => {
     monitorIdA = await createOnlineMonitorA()
     expect(monitorIdA).toMatch(UUID_PATTERN)
 
@@ -201,12 +207,12 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     expect(rows[0]?.current_router).toBe('/dashboard')
   })
 
-  it('B5 收尾负对照：同一设备第二次上报**不同指纹** ⇒ 40099，已存行一个字段都不动', async () => {
+  it('同一设备第二次上报**不同指纹** ⇒ 不 40099；已存 visitorId 保留，其余状态照常更新', async () => {
     monitorIdA = await createOnlineMonitorA()
 
     // 这台设备首写已经登记了 api.fingerprint；现在换成别人的指纹再报一次。
-    // 判据是「与本设备已存行比」——B5 把 deviceId 改成服务端随机签发后，
-    // `HMAC(指纹) === deviceId` 这类可计算等式对所有真实客户端都恒假（那正是修掉的每次心跳 40099），所以「已存行」是唯一还站得住的判据。
+    // visitor_id 去唯一 / 可空后，指纹只是设备画像（不是归属硬校验）：已有行保留首次登记值，
+    // 心跳状态照常更新，不再返回 40099。
     const hijack = await api.anon(
       'POST',
       api.apiPath('/app/monitor/user/state'),
@@ -217,7 +223,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
         currentRouter: '/pwned',
       }),
     )
-    expect(bodyOf(hijack).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+    expectOk(hijack, 'monitor state with different visitorId')
 
     const rows: Array<Record<string, unknown>> = await api.pgDataSource.query(
       'SELECT device_id, visitor_id, current_router FROM app_monitor_user WHERE device_id = $1',
@@ -226,7 +232,56 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     expect(rows).toHaveLength(1)
     expect(rows[0]?.device_id).toBe(api.deviceId)
     expect(rows[0]?.visitor_id).toBe(api.fingerprint)
-    expect(rows[0]?.current_router).toBe('/dashboard')
+    expect(rows[0]?.current_router).toBe('/pwned')
+  })
+
+  it('两设备同指纹：均 20000、各记真实 visitorId 一行（不 40099、不写 unbound-device 占位值）', async () => {
+    const sharedFingerprint = `vis-${seed8}-shared`
+
+    const stateA = await api.root(
+      'POST',
+      api.apiPath('/app/monitor/user/state'),
+      makeMonitorState({ visitorId: sharedFingerprint, auth: true, focus: true }),
+    )
+    expectOk(stateA, 'monitor state shared fingerprint device A')
+
+    const stateB = await guest.anon(
+      'POST',
+      guest.apiPath('/app/monitor/user/state'),
+      makeMonitorState({ visitorId: sharedFingerprint, auth: false, focus: true }),
+    )
+    expectOk(stateB, 'monitor state shared fingerprint device B')
+
+    const rows: Array<{ device_id: string | null; visitor_id: string | null }> =
+      await api.pgDataSource.query(
+        'SELECT device_id, visitor_id FROM app_monitor_user WHERE device_id = ANY($1) ORDER BY device_id',
+        [[api.deviceId, guest.deviceId]],
+      )
+    expect(rows).toHaveLength(2)
+    expect(rows.map((row) => row.device_id)).toEqual(
+      expect.arrayContaining([api.deviceId, guest.deviceId]),
+    )
+    expect(rows.every((row) => row.visitor_id === sharedFingerprint)).toBe(true)
+
+    // 管理端按原始指纹过滤现在命中两台设备（行键仍是各自 device_id）
+    const listRes = await api.root('POST', api.apiPath('/app/monitor/user/list'), {
+      filters: [{ field: 'visitorId', op: 'like', value: sharedFingerprint }],
+      sort: [{ field: 'firstVisitAt', order: 'ascend', priority: 1 }],
+      page: { page: 1, pageSize: 10 },
+    })
+    expectOk(listRes, 'monitor user list shared fingerprint')
+    const list = bodyOf<{ data: MonitorRow[]; total: number }>(listRes).data
+    expect(list.total).toBe(2)
+    expect(list.data.map((row) => row.deviceId)).toEqual(
+      expect.arrayContaining([api.deviceId, guest.deviceId]),
+    )
+    expect(list.data.every((row) => !row.deviceId?.includes('unbound-device'))).toBe(true)
+
+    const placeholders: Array<{ c: number }> = await api.pgDataSource.query(
+      "SELECT count(*)::int AS c FROM app_monitor_user WHERE device_id = ANY($1) AND visitor_id LIKE 'unbound-device:%'",
+      [[api.deviceId, guest.deviceId]],
+    )
+    expect(placeholders).toEqual([{ c: 0 }])
   })
 
   it('B6：body 里的 deviceId 不再可写（wire 白名单摘除 ⇒ 40099）', async () => {
@@ -465,6 +520,24 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     // 修复后：过滤器对 skip 名单只跳过「错误记录」，响应恒落盘。
     const res = await api.anon('POST', api.apiPath('/app/monitor/user/state'), { visitorId: 123 })
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+  })
+
+  it('边界：state 缺 / 空 visitorId → 40099（DTO 必填，不会走到服务层写假指纹）', async () => {
+    const withoutVisitorId = makeMonitorState({
+      visitorId: api.fingerprint,
+      auth: true,
+    })
+    delete withoutVisitorId.visitorId
+    for (const invalid of [withoutVisitorId, { ...withoutVisitorId, visitorId: '' }]) {
+      const res = await api.anon('POST', api.apiPath('/app/monitor/user/state'), invalid)
+      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+    }
+
+    const rows: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM app_monitor_user WHERE device_id = $1',
+      [api.deviceId],
+    )
+    expect(rows).toEqual([{ c: 0 }])
   })
 
   it('P1：撤销后的 AT 心跳 → 40101（不再只验签、降级为匿名心跳）', async () => {

@@ -79,6 +79,26 @@ export const CLIENT_POLICY_REASON_MAX_LENGTH = 200
 /** 角色 CUSTOM 数据权限的部门清单上限（`sys_role_dept` 的输入防脏数据阈值） */
 export const ROLE_DEPT_IDS_MAX_SIZE = 200
 
+// ---------------------------------------------------------------- 用户资料（自助编辑）
+
+/**
+ * 昵称最大长度（`PUT /system/user/me/profile` DTO 与 admin / miniapp 表单同源）。
+ * 昵称是展示字段，不是登录标识，不参与账号查找或合并。
+ */
+export const USER_NICKNAME_MAX_LENGTH = 64
+
+/** 个人简介最大长度（同上；纯展示文本，不入审计 / 不参与登录） */
+export const USER_DESCRIPTION_MAX_LENGTH = 500
+
+/** 头像 URL 最大长度（同上；仅允许 https/http 或站内相对路径，按展示字段处理） */
+export const USER_AVATAR_MAX_LENGTH = 1024
+
+/** 年龄下限（`sys_user.age` 的 DB CHECK 是 > 0；契约收口到 1..150 防越界） */
+export const USER_AGE_MIN = 1
+
+/** 年龄上限（展示资料；超界按 40099 拒绝，不写库） */
+export const USER_AGE_MAX = 150
+
 /** 设备 IP 历史保留条数（server 写路径裁剪与 DTO 数组 maxSize 同源） */
 export const DEVICE_IP_HISTORY_MAX_SIZE = 5
 

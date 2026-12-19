@@ -5,7 +5,7 @@ import {
 } from '@walnut-server/const/app/cache'
 import { describe, expect, it, vi } from 'vitest'
 
-import { AppTechCacheCapService } from '../cap.cache'
+import { AppTechCacheCapService, CAP_TOKEN_CACHE_NO_DEVICE_PARTITION } from '../cap.cache'
 
 /**
  * CAP 校验缓存窗口（review CAP-1 / CAP-2）的**消费侧**钉子。
@@ -19,8 +19,12 @@ import { AppTechCacheCapService } from '../cap.cache'
  */
 
 const MINUTE = 60
+const DEVICE_A = `d1_${'a'.repeat(32)}`
+const DEVICE_B = `d1_${'b'.repeat(32)}`
+const DEVICE_C = `d1_${'c'.repeat(32)}`
+const DEVICE_D = `d1_${'d'.repeat(32)}`
 
-/** `apps/server/db/seed/app_setting.json:46` 的 cap ttl（秒） */
+/** Policy Center `app.global.capjs.config` descriptor 默认 cap ttl（秒） */
 const SEED_TTL_SECONDS = 3600
 
 interface ISetCall {
@@ -62,7 +66,7 @@ describe('cap token 缓存：窗口 = min(ttl, 20min)，单位秒', () => {
   it('种子 ttl=3600 秒 ⇒ 缓存 ttl=1200 秒（≈20 分钟），不是 4 秒', async () => {
     const { service, setCalls } = createService(SEED_TTL_SECONDS)
 
-    await service.setCapTokenCache('device-a', 'deadbeef:cafebabe')
+    await service.setCapTokenCache(DEVICE_A, 'deadbeef:cafebabe')
 
     expect(setCalls).toHaveLength(1)
     expect(setCalls[0]?.options.ttl).toBe(20 * MINUTE)
@@ -78,7 +82,7 @@ describe('cap token 缓存：窗口 = min(ttl, 20min)，单位秒', () => {
   it('ttl 短于 20 分钟 ⇒ 缓存跟 ttl 走（配置想更严就更严）', async () => {
     const { service, setCalls } = createService(10 * MINUTE)
 
-    await service.setCapTokenCache('device-b', 'deadbeef:cafebabe')
+    await service.setCapTokenCache(DEVICE_B, 'deadbeef:cafebabe')
 
     expect(setCalls[0]?.options.ttl).toBe(10 * MINUTE)
   })
@@ -86,7 +90,7 @@ describe('cap token 缓存：窗口 = min(ttl, 20min)，单位秒', () => {
   it('ttl 长于 20 分钟 ⇒ 缓存封顶 20 分钟（不得放行 cap.js 已过期的 token）', async () => {
     const { service, setCalls } = createService(24 * 60 * MINUTE)
 
-    await service.setCapTokenCache('device-c', 'deadbeef:cafebabe')
+    await service.setCapTokenCache(DEVICE_C, 'deadbeef:cafebabe')
 
     expect(setCalls[0]?.options.ttl).toBe(20 * MINUTE)
   })
@@ -96,10 +100,28 @@ describe('cap token 缓存：窗口 = min(ttl, 20min)，单位秒', () => {
     const token = 'deadbeef:cafebabe'
     const fingerprint = createHash('sha256').update(token, 'utf8').digest('hex').slice(0, 16)
 
-    await service.setCapTokenCache('device-d', token)
+    await service.setCapTokenCache(DEVICE_D, token)
 
     expect(setCalls[0]?.key).toBe(
-      `${WalnutAdminConstAppCacheKeys.SECURITY_CAP_TOKEN}:device-d:${fingerprint}`,
+      `${WalnutAdminConstAppCacheKeys.SECURITY_CAP_TOKEN}:${DEVICE_D}:${fingerprint}`,
     )
+  })
+
+  it('缺失 / 畸形设备落显式 no-device 分区，绝不插值字面量 "undefined"', async () => {
+    const { service, setCalls } = createService(SEED_TTL_SECONDS)
+    const token = 'deadbeef:cafebabe'
+    const fingerprint = createHash('sha256').update(token, 'utf8').digest('hex').slice(0, 16)
+
+    await service.setCapTokenCache(undefined, token)
+    await service.setCapTokenCache('not-a-d1-device', token)
+    await service.setCapTokenCache('undefined', token)
+
+    for (const call of setCalls) {
+      expect(call.key).toBe(
+        `${WalnutAdminConstAppCacheKeys.SECURITY_CAP_TOKEN}:${CAP_TOKEN_CACHE_NO_DEVICE_PARTITION}:${fingerprint}`,
+      )
+      expect(call.key).not.toContain(':undefined:')
+      expect(call.key).not.toContain(':not-a-d1-device:')
+    }
   })
 })

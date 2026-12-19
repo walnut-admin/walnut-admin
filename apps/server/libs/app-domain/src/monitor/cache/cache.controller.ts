@@ -82,6 +82,9 @@ export class AppMonitorCacheController {
   })
   async clearCache() {
     await this.cacheService.clear()
+    // 防御性失效：全量清缓存不走 setAppSettings；若 APP:SETTING 被清/未来类型变动，
+    // 进程内 memo 必须同步失效并广播其他实例（与 deleteCache 同口径）。
+    this.cacheAppSettingsService.invalidateMemoForExternalCacheRemoval()
     return true
   }
 

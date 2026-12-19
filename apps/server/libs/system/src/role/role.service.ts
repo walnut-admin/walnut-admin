@@ -56,9 +56,27 @@ export class SysRoleService {
     }
 
     const realm = dto.realm ?? Realm.ADMIN
-    assertRealmWriteAllowed(actor, realm)
+    await this.assertRealmWrite(actor, realm, em)
 
     return this.roleBasicRepo.create({ ...dto, realm }, em)
+  }
+
+  /** realm-write 判据（BE-09）：有 userId 时用 effective 角色解析 root，缺省回退 AT 快照 */
+  private async assertRealmWrite(
+    actor: WalnutRealmWriteActor,
+    realm: IWalnutAdminRealm,
+    em?: EntityManager,
+  ): Promise<void> {
+    if (realm === Realm.ADMIN || actor === undefined) {
+      assertRealmWriteAllowed(actor, realm)
+      return
+    }
+
+    const effectiveIsRoot =
+      actor.userId !== undefined
+        ? await this.dataScopeService.isRootActor(actor.userId, em)
+        : undefined
+    assertRealmWriteAllowed(actor, realm, effectiveIsRoot)
   }
 
   /**
@@ -77,7 +95,12 @@ export class SysRoleService {
    * 派生缓存、失效成员数据权限描述符。bump 不能在事务内做（并发请求会用未提交旧数据
    * 写新 av 快照）；失败重试并记录，不静默吞掉。
    */
-  async update(id: string, dto: SysRoleDTOUpdateRequest, em?: EntityManager) {
+  async update(
+    id: string,
+    dto: SysRoleDTOUpdateRequest,
+    em?: EntityManager,
+    actor?: WalnutRealmWriteActor,
+  ) {
     // cannot update safe role（root / developer）：改菜单/状态/名字都能让受保护端点失效，
     // 或把 developer 名字释放后再自建同名角色（架构复审）。
     if (dto.roleName === Role.ROOT || dto.roleName === Role.DEVELOPER) {
@@ -85,6 +108,10 @@ export class SysRoleService {
     }
 
     const role = await this.roleRepoService.findById(id, em)
+    // BE-09：按目标行当前 realm 判写权限（非 root / 非系统通道不可改 app realm 行）。
+    if (role !== null) {
+      await this.assertRealmWrite(actor, role.realm ?? Realm.ADMIN, em)
+    }
     if (
       role !== null &&
       (SAFE_ROLE_UUID_SET.has(normalizeUuid(role.id)) ||

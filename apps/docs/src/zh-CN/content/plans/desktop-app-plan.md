@@ -3,7 +3,7 @@
 > **定位**：把[桌面端套壳选型调研](../industry-research/desktop-shell-research.md)与工程化深查的结论落成**批次骨架**：每批做什么、按什么顺序、验收门禁是什么。「为什么」在调研篇，本篇只写「做什么、怎么验」；逐步操作手册不在本篇。
 > **读者**：执行各阶段的 agent 与评审的仓库所有者。壳选型、主形态与签名策略已于 2026-12-03 定案（Electron + 打包本地 dist，第一版不签名）；P0 缩为纯工程验证。
 > **权威边界**：批次拆解、验收口径与已拍板决策以本篇为真源；壳选型论证与行业案例以调研篇为真源；现状判断以[架构地图](../monorepo/architecture.md)为准。与代码冲突时以代码为准并回改本篇。
-> **状态**：**P0 / P1 / P2 / P3 / P4 已落地**（2026-12-03 立项；同日壳选型、主形态、签名策略与 platform 路线定案；P2 于同日完成壳最小闭环与 dist 接入方案 A；P3 于同日完成 NSIS 分发配置、打包态资源接入与 Fuses 烧制；P4 于同日完成 release workflow 的 Windows 安装器 job、GitHub Releases 更新通道与 electron-updater 接线，**真实更新链路待首次 tag 验证**）。批次表随推进更新勾选。
+> **状态**：**P0 / P1 / P2 / P3 / P4 已落地**（2026-12-03 立项；同日壳选型、主形态、签名策略与 platform 路线定案；P2 于同日完成壳最小闭环与 dist 接入方案 A；P3 于同日完成 NSIS 分发配置、打包态资源接入与 Fuses 烧制；P4 于同日完成 release workflow 的 Windows 安装器 job、GitHub Releases 更新通道与 electron-updater 接线，**真实更新链路待首次 tag 验证**）。**2026-12-17 追记**：D4b loopback 探测 UI / 只读诊断面 / 兜底页修复已实现（ADR 0049）；2026-12-17 最新 `dist:pack` NSIS 0.2.8（132,139,766B、fuses 校验）静默安装到 `D:\walnut-verify\installed-final`，实际 loopback `47822`（47821 被 ZCode 占用跳过），诊断页 `/desktop/diagnostics` 与真实后端登录 / MFA / Policy Center 筛选 1/1 / 备用码 UI / 登出闭环通过（12 截图，证据在 gitignored `verification-artifacts/2026-12-17-auth-closure/desktop/`，见三端手册 §8）；真实更新首 tag、Chromium LNA 弹窗 / SmartScreen / OS 深链 / 托盘仍为人工发布门禁（AU-22）。批次表随推进更新勾选。
 > **口径**：2026-12-03 口径；数量写判据不抄死数——包数以 `pnpm-workspace.yaml` 的 `packages` 字段为准，门禁段以 `tooling/scripts/src/ci/prepush.ts` 的表为准。desktop 目录与包名已建（`apps/desktop` / `@walnut/desktop`），electron 系依赖已进 catalog；正文里仍只引用**当前真实存在**的路径。
 
 ## 0. 已拍板决策

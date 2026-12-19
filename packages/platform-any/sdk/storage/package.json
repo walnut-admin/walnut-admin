@@ -1,0 +1,58 @@
+{
+  "name": "@walnut/storage-sdk",
+  "version": "0.3.0",
+  "private": true,
+  "description": "本地加密存储 SDK 核心：v2 记录（AAD 绑定命名空间/记录 key/kid/版本/过期）、keyring generation 轮换、双读与失败回滚。不碰 DOM / wx / Capacitor / HTTP / 业务码；Web adapter 与旧主密钥迁移在 @walnut/client。",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs",
+      "default": "./dist/index.cjs"
+    }
+  },
+  "scripts": {
+    "build": "tsdown && node scripts/obfuscate-iife.ts && node scripts/verify-bundle.ts",
+    "test:bundle": "node scripts/verify-bundle.ts",
+    "lint": "eslint . --concurrency=4",
+    "lint:fix": "eslint . --fix --concurrency=4",
+    "types:check": "tsrs --noEmit --pretty",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist node_modules"
+  },
+  "dependencies": {
+    "@walnut/crypto-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@walnut/scripts": "workspace:*",
+    "@walnut/tsconfig": "workspace:*",
+    "@walnut/vitest-config": "workspace:*",
+    "javascript-obfuscator": "catalog:",
+    "rimraf": "catalog:",
+    "tsdown": "catalog:",
+    "tsrs": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.24.0",
+    "pnpm": ">=12.10.0"
+  },
+  "walnut": {
+    "platform": "any",
+    "type": "sdk",
+    "runtime": [
+      "web-crypto"
+    ]
+  }
+}

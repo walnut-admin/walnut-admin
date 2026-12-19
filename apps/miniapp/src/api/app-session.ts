@@ -1,11 +1,8 @@
+import { AuthSessionError } from '@walnut/auth-sdk'
 import { ClientType } from '@walnut/contract'
-import {
-  decodeAccessTokenPayload,
-  getAuthSession,
-  setAuthSession,
-  setRefreshToken,
-  setSignCredentials,
-} from './auth-token'
+import { getMiniAppAuthClient } from '@/http/business/auth-client'
+import { createLocalExportKey, getExportKey, setExportKey } from '@/utils/export-key'
+import { decodeAccessTokenPayload, getAuthSession } from './auth-token'
 
 /**
  * 登录成功后的端侧会话落盘（OTP / 基础 openid 共用）。
@@ -24,9 +21,6 @@ export interface AuthTokenPayloadLike {
   sessionKey?: string
   refreshToken?: string
   clientType?: string
-  signKey?: string
-  signKeyId?: string
-  signKeyExpiresAt?: number
 }
 
 /** 登录成功后交给页面的会话摘要。 */
@@ -34,6 +28,8 @@ export interface AppLoginResult {
   accessToken: string
   sessionKey: string
   userName: string
+  /** 当前会话的客户端加密根（64B base64url）；未登录 / 尚无时省略。 */
+  exportKey?: string
 }
 
 export type AppSessionErrorCode = 'CLIENT_MISMATCH' | 'INVALID_TOKEN_PAYLOAD' | 'UNKNOWN'
@@ -51,51 +47,79 @@ export class MiniAppAuthError extends Error {
   }
 }
 
+export interface ApplyAuthTokenPayloadOptions {
+  /**
+   * `login`（OTP / 密码 / 微信登录 / 换绑手机号）：换会话 —— 先清旧 RT / sessionKey，
+   * 响应缺 RT 时绝不继承上一个会话的 jti（旧账号 / 已撤销会话不能复活）。
+   * `rotate`（默认，MFA 第二因子等）：同一会话内轮换 AT / RT，响应缺 RT 时保留现有值。
+   */
+  mode?: 'login' | 'rotate'
+  /**
+   * 本次响应是否必须回新 RT（`requireRefreshToken`；缺省 false → rotate 缺 RT 回落旧值）。
+   * MFA 轮换会换锁旧 RT，必须传 true：响应缺 RT 时 fail-closed，不能保留已撤销的旧 RT。
+   */
+  requireRefreshToken?: boolean
+  /**
+   * OPAQUE 登录：客户端 `finishOpaqueLogin().exportKey`（client-only，不经服务端）。
+   * 其他登录方式不传 → 登录成功后本地 CSPRNG 生成；两种来源写入同一 `exportKey` 状态。
+   */
+  exportKey?: string
+}
+
+function toMiniAppAuthError(error: unknown): unknown {
+  if (!(error instanceof AuthSessionError)) return error
+  return new MiniAppAuthError(
+    error.code === 'CLIENT_MISMATCH' ? 'CLIENT_MISMATCH' : 'INVALID_TOKEN_PAYLOAD',
+    error.message,
+  )
+}
+
 /**
- * 把登录 / 刷新的 token 响应写进端侧凭证存储（纯函数，单测直接消费）。
- * 没有 refreshToken 时保留已有 RT；sessionKey 为空时用调用方兜底值。
- * 微信登录的 signKey 三件套齐全才写入；`clientType` 存在时必须是 miniapp（防通道串端）。
+ * 登录 / 刷新 / MFA 轮换响应交给 `@walnut/auth-sdk` 的 `commitAuthResponse`：`clientType` / AT `ct`
+ * 校验、记录合并（`login` 不继承旧 RT / sessionKey；`rotate` 缺值回落）、`login` 清旧会话、
+ * 写 wx 加密存储 + `version++` 全在 SDK。
+ * `clientType` 存在时必须 miniapp；校验失败不清旧会话。
  */
-export function applyAuthTokenPayload(
+export async function applyAuthTokenPayload(
   payload: AuthTokenPayloadLike,
   userName: string,
   fallbackSessionKey = '',
-): AppLoginResult {
-  if (!payload.accessToken) {
-    throw new MiniAppAuthError('INVALID_TOKEN_PAYLOAD', 'login response is missing accessToken')
-  }
-
-  if (payload.clientType !== undefined && payload.clientType !== ClientType.MINIAPP) {
-    throw new MiniAppAuthError(
-      'CLIENT_MISMATCH',
-      `miniapp received a ${payload.clientType} token payload`,
-    )
-  }
-
-  const session: AppLoginResult = {
-    accessToken: payload.accessToken,
-    // 服务端 refresh 响应可能省略 sessionKey；空串按缺失处理，回落到登录握手值。
-    sessionKey: payload.sessionKey || fallbackSessionKey,
-    userName,
-  }
-
-  setAuthSession(session)
-  if (payload.refreshToken) setRefreshToken(payload.refreshToken)
-
-  if (
-    payload.signKey &&
-    payload.signKeyId &&
-    typeof payload.signKeyExpiresAt === 'number' &&
-    Number.isFinite(payload.signKeyExpiresAt)
-  ) {
-    setSignCredentials({
-      signKey: payload.signKey,
-      signKeyId: payload.signKeyId,
-      expiresAt: payload.signKeyExpiresAt,
+  options: ApplyAuthTokenPayloadOptions = {},
+): Promise<AppLoginResult> {
+  const client = getMiniAppAuthClient()
+  // 旧口径：默认（不传 mode）= 同会话轮换（缺 RT / sessionKey 保留旧值），事件仍是 `login`。
+  const mode = options.mode === 'login' ? 'login' : 'rotate'
+  try {
+    await client.commitAuthResponse(payload, {
+      mode,
+      clientType: ClientType.MINIAPP,
+      fallbackSessionKey,
+      userName,
+      ...(options.requireRefreshToken === undefined
+        ? {}
+        : { requireRefreshToken: options.requireRefreshToken }),
     })
+  } catch (error) {
+    throw toMiniAppAuthError(error)
   }
 
-  return session
+  const stored = getAuthSession()
+  const credentials = client.getCredentials()
+
+  // 客户端加密根 exportKey（与签名 sessionKey 分离）：只存内存、不写 storage / 日志。
+  // 登录：OPAQUE 传 options.exportKey；其他登录未传 → 本地 CSPRNG 生成 64B（同一路径、不发送服务端）。
+  // MFA / 刷新等 rotate：不重新生成 → 保留当前值（refresh / rotate 不重发）。
+  if (mode === 'login') {
+    setExportKey(options.exportKey ?? (await createLocalExportKey()))
+  }
+
+  const issuedExportKey = getExportKey()
+  return {
+    accessToken: credentials.accessToken,
+    sessionKey: stored?.sessionKey ?? credentials.sessionKey,
+    userName: stored?.userName ?? userName,
+    ...(issuedExportKey === '' ? {} : { exportKey: issuedExportKey }),
+  }
 }
 
 /**

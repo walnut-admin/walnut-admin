@@ -1,3 +1,4 @@
+import { RequestHeaders, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildMiddlewareConfig } from '../middleware.config'
 
@@ -14,6 +15,7 @@ interface ICorsConfig {
   allowOrigin: string | string[] | boolean
   allowMethod: string[]
   allowHeader: string[]
+  exposedHeaders: string[]
 }
 
 function loadCorsConfig(options: { prod?: boolean; override?: string } = {}): ICorsConfig {
@@ -93,5 +95,80 @@ describe('middleware.cors.allowOrigin：显式源白名单（F-43）', () => {
 
     expect(allowMethod).toEqual(['GET', 'POST', 'DELETE', 'PUT', 'PATCH'])
     expect(allowHeader).toContain('Authorization')
+  })
+
+  it('native 会话签名的五个头都在 CORS allowHeader（Android stock preflight 不再拒签名头）', () => {
+    const { allowHeader } = loadCorsConfig()
+
+    // allowHeader 从 Object.values(RequestHeaders) 派生；缺常量就会在跨源 preflight 阶段被浏览器拒掉。
+    expect(allowHeader).toEqual(
+      expect.arrayContaining(['X-Sign-Mode', 'X-Sign-Key-Id', 'X-Sign', 'X-Nonce', 'X-Timestamp']),
+    )
+  })
+})
+
+/**
+ * F1（stock APK 真实 Android 回归）：原生签名请求在 CORS preflight 被拒 ——
+ * `Request header field x-sign-key-id is not allowed by Access-Control-Allow-Headers`。
+ * 根因是 `X-Sign-Mode` / `X-Sign-Key-Id` 两个签名头不在 allowHeader 中。
+ * 守三件事：1) 两个头都在 allowHeader；2) RequestHeaders 与凭据头常量全部被带入（含
+ * x-device-id / x-refresh-token / x-client-type / x-cap-token）；3) prod 与 dev 无分叉。
+ */
+describe('middleware.cors.allowHeader：原生签名头（F1）', () => {
+  it('包含 X-Sign-Mode 与 X-Sign-Key-Id', () => {
+    const { allowHeader } = loadCorsConfig()
+
+    expect(allowHeader).toContain('X-Sign-Mode')
+    expect(allowHeader).toContain('X-Sign-Key-Id')
+  })
+
+  it('所有 RequestHeaders 与凭据头常量都进入 allowHeader（原生端实发头无遗漏）', () => {
+    const { allowHeader } = loadCorsConfig()
+
+    for (const header of [
+      ...Object.values(RequestHeaders),
+      ...Object.values(WalnutAdminConstAuthHeaderKeys),
+    ]) {
+      expect(allowHeader).toContain(header)
+    }
+
+    expect(allowHeader).toEqual(
+      expect.arrayContaining([
+        'X-Sign',
+        'X-Nonce',
+        'X-Timestamp',
+        'X-Sign-Mode',
+        'X-Sign-Key-Id',
+        'x-device-id',
+        'x-refresh-token',
+        'x-client-type',
+        'x-cap-token',
+      ]),
+    )
+  })
+
+  it('生产与开发环境的 allowHeader 同样包含两个签名头（不按环境裁剪）', () => {
+    const prod = loadCorsConfig({ prod: true }).allowHeader
+
+    expect(prod).toContain('X-Sign-Mode')
+    expect(prod).toContain('X-Sign-Key-Id')
+  })
+})
+
+/**
+ * Round7 task-54：高价值响应签名头 `X-Response-Sign` 是**非 safelisted 响应头**，浏览器跨源
+ * （admin dev 3100 → server 3000）默认对它 `getResponseHeader` 返回 null；必须由
+ * `Access-Control-Expose-Headers` 显式暴露，否则客户端永远拿不到响应签名 → 白名单请求全量 fail-closed。
+ */
+describe('middleware.cors.exposedHeaders：响应签名头（Round7）', () => {
+  it('dev / stage / prod 都 expose X-Response-Sign', () => {
+    expect(loadCorsConfig().exposedHeaders).toContain('X-Response-Sign')
+    expect(loadCorsConfig({ prod: true }).exposedHeaders).toContain('X-Response-Sign')
+  })
+
+  it('exposedHeaders 只列显式需要的响应头（不放开通配 *）', () => {
+    const { exposedHeaders } = loadCorsConfig()
+
+    expect(exposedHeaders).toEqual(['X-Response-Sign'])
   })
 })

@@ -6,6 +6,15 @@ blockExoticSubdeps: true
 # --- 供应链防护（pnpm 12）---
 # 新发布的版本需存放满 1440 分钟（1 天）才允许解析安装。显式写出以免默认值变化时无声失效。
 minimumReleaseAge: 1440
+# 为 cache-manager@7.2.12 修复版（Keyv 6 store 的 wrap()/ttl()）提前解锁：
+# 只精确豁免本次升级实际解析的两个未满龄版本；@keyv/redis@6.2.0 与 keyv@6.2.0 已满龄。
+# review-by: 2026-12-20
+# @cacheable/utils@2.5.2 于 12-20 05:21 +08、cache-manager@7.2.12 于 12-20 08:39 +08 满 24h。
+# 监控至 12-20 08:45 +08：确认两包已满龄且未被 yank 后删除本节并重跑 pnpm install 更新 lock。
+# 注意：7.2.12 仍声明 keyv ^5.6.0，过渡组合会保留嵌套 keyv 5.6.0（与 peer keyv 6.2.0 并存）。
+minimumReleaseAgeExclude:
+  - cache-manager@7.2.12
+  - '@cacheable/utils@2.5.2'
 # 拒绝"可信度下降"的版本：某包此前由可信发布者发布，现在只剩 provenance 或无可信证据时不安装。
 trustPolicy: no-downgrade
 # 例外：以下均为 年间发布的历史版本，发布时 provenance 机制尚未普及，
@@ -34,13 +43,17 @@ trustPolicyExclude:
   # 发布（2.79.2 之后的新补丁），pnpm 的 no-downgrade 把它判成可信度下降。**只豁免这一个精确
   # 版本**，策略本身不关；它只在 spectral 装载 ruleset 时参与打包，不进入任何运行时产物。
   - rollup@2.80.0
-  # vite 5.4.21：docs 站 vitepress 的 `vite: ^5.4.14` 唯一可达的 5.x 末版（发布），
-  # 由 vitebot 发布并带 SLSA provenance + npm publish attestation（workflow = vitejs/vite
-  # publish.yml，与锁内 5.4.19/5.4.20 的证据形状完全一致）。no-downgrade 判成 possible package
-  # takeover，是因为更早发布的 7.1.3-7.1.5 走了 GitHub Actions OIDC trusted publishing（证据更强）
-  # ——与 tsrs 条目同型的「发布者身份切换」误判。**只豁免这一个精确版本**，策略本身不关；
-  # 它只在 docs 站构建期执行，不进入任何发布产物。
-  - vite@5.4.21
+# deps-round2：两条上游 peer 范围尚未覆盖但实测通过，显式放行并登记（见 reports/deps-residuals-round2.md）。
+# - renderer 1.2.3 peer 仅 `^11 || ^12`，mermaid 13.0.0 在 docs 的 34 页 / 84 张图上全部渲染成功；
+# - vite 8.4.0 optional peer 仍写 sass ^1.70.0，sass 2.1.0 走 Vite 现代 API（initAsyncCompiler），
+#   miniapp build / 单测 / types:check 与 admin build（Vite 8）均通过。
+peerDependencyRules:
+  allowedVersions:
+    vite>sass: '2'
+    vitepress-mermaid-renderer>mermaid: '13'
+    # docs 的 vite override 是跨 major（vitepress 1.6.4 声明 ^5.4.14 → 实装 6.4.6）：
+    # 显式放行并在 docs build / types:check / audit 上实测过，不靠 strictPeerDependencies:false 静默。
+    vitepress>vite: '6'
 # 以下 4 项是 pnpm 设置，必须写在 pnpm-workspace.yaml：
 # pnpm 只从 .npmrc 读取 auth/registry，其余设置不会生效。
 #
@@ -83,7 +96,7 @@ publicHoistPattern:
   # lodash 只以 **devDependencies 的 `@types/lodash`** 出现（2.3.4 实测，类型进了依赖、运行时依赖漏了）。
   # 少了它后端**每条启动路径都会挂在引导阶段**：auth → google → shared → welcome → mailer 这条链
   # 一 import 就 `Cannot find module 'lodash'`（错误栈里只有 .pnpm 下的 mailer，看不出是谁漏声明）。
-  # 3.0.2 的 dist 已无任何 lodash 引用（升版后 grep 无命中）；本条保留为
+  # 3.0.2 / 4.0.0 的 dist 均无任何 lodash 引用（升版后 grep 无命中）；本条保留为
   # 「第三方产物 require 了未声明的 lodash」这类缺陷的兜底，后续确认无消费者可再删。
   - lodash
   # 阿里云 SDK 一族（同样只在产物里 require、package.json 里没有；后端 sms/aliyun 那条链一 import 就挂）：
@@ -161,6 +174,11 @@ versioning:
       - '@walnut/types'
       - '@walnut/client'
       - '@walnut/http'
+      - '@walnut/request'
+      - '@walnut/sign-sdk'
+      - '@walnut/crypto-sdk'
+      - '@walnut/auth-sdk'
+      - '@walnut/storage-sdk'
       - '@walnut/hoc'
       - '@walnut/ui'
       - '@walnut/ui-composite'
@@ -180,6 +198,14 @@ saveExact: true
 packages:
   - 'apps/*'
   - 'packages/platform-any/*'
+  # 业务封装层目录组：与 platform-any / platform-web 同级；放**跨端业务编排**（不是 SDK、不是 UI）。
+  # 判据与边界见 packages/business/README.md；首个子包 request/ → @walnut/request。
+  - 'packages/business/*'
+  # SDK 目录组：`packages/platform-any/sdk/` 是**组容器**（无 package.json），子包在其下一级
+  # （`sdk/sign/` → `@walnut/sign-sdk`，后续认证 / 日志 SDK 同形）。上一条 `packages/platform-any/*`
+  # 只覆盖到组容器的下一级，匹配不到组内子包 —— 漏这一条会让 SDK 从 workspace 里静默消失。
+  # 判据、子包规则与新包登记面见组容器 README（packages/platform-any/sdk/README.md）。
+  - 'packages/platform-any/sdk/*'
   - 'packages/platform-web/*'
   # UI 目录组：`packages/platform-web/ui/` 是**组容器**（无 package.json），
   # 子包在其下一级（`ui/base/` 等）。上一条 `packages/platform-web/*` 只覆盖到组容器的下一级，
@@ -201,6 +227,11 @@ packages:
 # 只改 catalog 时，未在 package.json 直接声明 typescript 的包仍会解析到 stock TS
 # （catalog 只管显式写 `catalog:` 的声明）；nest CLI 从仓库根解析，必须拿到 TNB 外壳。
 overrides:
+  # @alicloud/credentials：@alicloud/dypnsapi20170525@3 拉起的 @alicloud/openapi-core@1.0.11 要求
+  # credentials ^2.4.8，而 @alicloud/openapi-client@0.4.15 在锁内仍解析旧副本 2.4.5 —— 两份
+  # credentials 的私有属性 `load` 使两边的 Config 结构不兼容（TS2345）。统一到 2.4.8
+  # （openapi-client 声明 ^2.4.2，可容纳）。验收：server types:check + sms 服务导入冒烟。
+  '@alicloud/credentials': 2.4.8
   # @babel/core：Babel 7 链（vite-config → @vitejs/plugin-legacy / plugin-vue-jsx /
   # vite-plugin-vue-devtools 的 preset-env / preset-typescript 子树）统一钉在 7.29.17。
   # **必须 scoped 到 `@babel/core@^7`**：weapp-vite 声明 ^8，全局钉 7.x 会把它强制降级、
@@ -257,12 +288,6 @@ overrides:
   # 不跨 6.x 是刻意的，6.0 会超出 svelte 声明的 API 面（本 override 只改 svelte 内部副本的解析）。
   # 验收：admin build + e2e smoke + JSON 编辑器页面（系统工具 → JSON 编辑器）实际打开核验。
   devalue: 5.9.4
-  # dompurify：docs 站 vitepress-mermaid-renderer → mermaid 的渲染净化子树（单副本，前 mermaid 批次已接受 5 条）。
-  # 锁内 3.4.12 还带两条 open：GHSA-hrxw-jjj6-2g2j（<3.5.0）与 GHSA-qm7q-q8h9-jg8q（<3.4.18）。
-  # 升 mermaid 时 pnpm 会复用锁内满足 `^3.3.3` 的旧解析（body-parser 先例），不显式钉则这组不会消失；
-  # 3.5.1（发布、已满 24h 龄期）同时覆盖 <3.5.0 与 <3.4.18 两条线，避免 3.4.18 中间态。
-  # 验收：pnpm -C apps/docs why dompurify = 3.5.1 + docs build + mermaid 图页面预览。
-  dompurify: 3.5.1
   # engine.io：socket.io 4.8.4 的 ~6.6.0 允许 6.6.13；锁文件里仍是 6.6.9
   # （Engine.IO 协议修订号不匹配 DoS，patched >=6.6.10），用 override 强制重解析。
   engine.io: 6.6.13
@@ -279,7 +304,7 @@ overrides:
   # 钉 3.1.9 而不是 `>=3.1.7`：registry 已有 4.x，范围会跨 major 解析到 4.2.4；
   # ajv 的依赖范围是 ^3.0.1，3.1.9 才是「该链能接受的最新补丁」。
   fast-uri: 3.1.9
-  # glob@13.0.6：@nestjs-modules/mailer@3.0.2 对 glob 的**精确声明**（"13.0.6"），运行期
+  # glob@13.0.6：@nestjs-modules/mailer@4.0.0 对 glob 的**精确声明**（"13.0.6"），运行期
   # HandlebarsAdapter require('glob') 做邮件模板发现——本仓唯一「真实运行时可达」的漏洞面
   # （GHSA-3g3m-2fjr-6pw4 patched ≥13.0.7、GHSA-qxr8-q827-836c patched ≥14.0.6）。
   # 钉 14.0.7（14.x 线最新，发布）同时覆盖两条。pnpm 的 `pkg@version` selector
@@ -330,7 +355,7 @@ overrides:
   # 钉 1.12.1（同 major 补丁，两条一次清；为此升 compodoc 2.0 不划算）。
   # 验收：compodoc 生成（API 文档）+ live-server 预览冒烟。
   morgan: 1.12.1
-  # mailer 3.0.2 的可选 peer 在锁文件里仍冻结在旧解析（nodemailer 9.0.3 / preview-email 3.2.0），
+  # mailer 4.0.0 的可选 peer 在锁文件里仍冻结在旧解析（nodemailer 9.0.3 / preview-email 3.2.0），
   # 两者都带高危通告。peer 范围（nodemailer >=8.0.5、preview-email >=3.0.19）允许新版本，
   # 用 override 显式钉到补丁版本：nodemailer 10.6.1 是 10.x 最新；preview-email 3.4.2 自带
   # mailparser 3.14.2 + nodemailer ^10.3.1，原 mailparser→nodemailer 8.0.5 子树随之消失。
@@ -346,6 +371,13 @@ overrides:
   # xss() 中间件挂在每个请求上，2.13 存在 javascript: URI 与 </textarea> 两条校验绕过（存储型 XSS 面）。
   # 2.18 与 2.13 的 API 兼容（同一 2.x 线，无移除项）。
   sanitize-html: 2.18.2
+  # semver：GHSA-rfgr-cjwv-66j6（ReDoS，patched 5.7.3 / 6.3.2 / 7.8.6）。锁内 5.7.2 / 6.3.1 /
+  # 7.7.4 命中；7.8.6 树内已有副本。5/6/7 线均取同线补丁版（父包声明 ^5 / ^6 / ^7 兼容），
+  # 全部是 dev / 构建链（electron-builder、Babel、Spectral 等）与 admin 的 ali-oss → urllib 链。
+  # 验收：pnpm install 锁内旧版本消失 + pnpm audit 该 GHSA 消失 + audit:check 绿。
+  semver@^5: 5.7.3
+  semver@^6: 6.3.2
+  semver@^7: 7.8.6
   # simple-git：tooling/vite-config → unplugin-info → simple-git（构建期读 git branch/hash）。
   # 锁文件 3.36.0，带 1 critical + 2 high（unsafe-operation guard 未拦 trailer / config include、
   # long-option 缩写绕过，patched 4.0.0/4.0.1）+ 其内嵌 @simple-git/argv-parser 1.1.1 的
@@ -413,6 +445,22 @@ overrides:
   # `require('uuid')` 的 CJS 消费者；11.1.1 的 exports 同时提供 require/import，恰好是
   # 「修掉通告且 CJS 可加载」的最低版本。验收：server 队列单测（入队/执行真实回归）。
   uuid: 11.1.1
+  # vitepress>vite：docs 站 VitePress 1.6.4 声明 `vite: ^5.4.14`，锁内落到 5.4.21。
+  # 5.4.21 命中 GHSA-p4f5-76q4-ffq7（critical，网络暴露的 dev server RCE；OSV 范围
+  # `>=4.0.0 <6.4.6`，5.x 线已 EOL、无 patched 版本）+ 同组 8 条 patched 在 6.4.2–6.4.4 的
+  # advisory（GHSA-4w7w-66w2-5vf9 / 587h-7wmj-h5pm / 698v-4r3x-3vcv / 9jrq-w75r-8gcw /
+  # fx2h-pf6j-xcff / r825-w8mm-5pxw / rq7h-c2jc-7f22 / v6wh-96g9-6wx3）。VitePress 稳定线
+  # 最新仍是 1.6.4（兼容的 VitePress 2 只有 alpha，不是本次可用的稳定升级），故按
+  # 治理三档的「override 钉版」把其 vite 副本抬到能同时覆盖全部 9 条的最低 patched 版本
+  # 6.4.6（Vite 6 仍在维护，dist-tag previous；不是 8.x，也不动 admin 的 vite 8.4.4）。
+  # VitePress 1.6.4 的依赖范围不包含 6.x，这是跨 major 强抬；其用到的 Vite API 面
+  # （build / createServer / config 解析）在 6.x 保持兼容，`@vitejs/plugin-vue@5.2.x` 的
+  # peer 也显式允许 `^6.0.0`；esbuild 随之到 >=0.25（GHSA-67mh-4wv8-2f99 一并消失）。
+  # 验收：干净 install（过 minimumReleaseAge / trustPolicy）+ `pnpm -C apps/docs build`
+  # （含死链 / pagefind / mermaid / tabs）+ docs types:check / lint + audit:check 绿。
+  # 回退：docs build 出现 Vite 6 不兼容（如插件用了 Vite 5 私有 API）则删本条，按判据转登记，
+  # 等 vitepress 2 stable。
+  vitepress>vite: 6.4.6
   # vue-command-palette>nanoid：docs(dev) → vitepress-plugin-pagefind → vue-command-palette。
   # 锁内 nanoid@4.0.2 命中 4 条（GHSA-mwcw-c2x4-8c55 moderate、GHSA-28wg-ghj8-5hjv /
   # GHSA-2v37-7h3g-55p8 / GHSA-xwg4-73v4-xw9w high，最高 patched >=5.1.16）。
@@ -440,6 +488,13 @@ overrides:
 # 声明为 peer 后 pnpm 会像 @nestjs/core 一样把工作区的 rxjs 链进同一虚拟存储目录。
 # 位置由 `yaml/sort-keys`（@antfu/eslint-config 的 pnpm-workspace 顺序）限定：必须在 catalog 之后。
 packageExtensions:
+  # @nestjs-modules/mailer@4.0.0 的 dist/mailer-event.service.js **静态 require('rxjs')**（`Subject`），
+  # 但 package.json 的 dependencies / peerDependencies 都没有 rxjs —— hoist: false 下从该包位置
+  # 解析不到，启动即 `Cannot find module 'rxjs'`（e2e-auth 真实启动实测）。声明为 peer 后 pnpm 会把
+  # 工作区的 rxjs 链进同一虚拟存储目录（与上面 platform-express 同款修法）。
+  '@nestjs-modules/mailer':
+    peerDependencies:
+      rxjs: '*'
   '@nestjs/platform-express':
     peerDependencies:
       rxjs: '*'
@@ -490,16 +545,20 @@ allowBuilds:
   vue-demi: false
 
 catalog:
-  '@alicloud/dypnsapi20170525': 2.0.0
+  # 3.0.0：阿里云 OpenAPI 生成的新 major（@alicloud/openapi-core ^1.0.10 + gateway-pop）；
+  # SendSmsVerifyCode / CheckSmsVerifyCode 的请求与 *WithOptions 方法签名不变，验收见升级报告。
+  '@alicloud/dypnsapi20170525': 3.0.0
   '@alicloud/openapi-client': 0.4.15
   '@alicloud/sts20150401': 1.2.0
   '@alicloud/tea-util': 1.4.11
   '@antfu/eslint-config': 10.0.0
   '@cap.js/server': 4.0.5
-  # 移动端原生壳（/M1；：web 内核在 apps/mobile-app，Android 工程落 infra/native/android）。
-  # 四条同版本锁 9.x 线；Capacitor CLI engines 要求 Node >= 24，与仓库基线一致。
-  # camera 用于 M2 扫码确认（拍照 / 相册取图，QR 解码由纯 JS 的 jsqr 完成）。
   '@capacitor/android': 9.0.0
+  # 移动端原生壳（/M1；：web 内核在 apps/mobile-app，Android 工程落 infra/native/android）。
+  # 同版本锁 9.x 线；Capacitor CLI engines 要求 Node >= 24，与仓库基线一致。
+  # app 用于 appStateChange（切后台 / 回前台计时），见 app-lock；9.0.0 与 core/android 对齐。
+  # camera 用于 M2 扫码确认（拍照 / 相册取图，QR 解码由纯 JS 的 jsqr 完成）。
+  '@capacitor/app': 9.0.0
   '@capacitor/camera': 9.0.0
   '@capacitor/cli': 9.0.0
   '@capacitor/core': 9.0.0
@@ -519,45 +578,47 @@ catalog:
   '@commitlint/config-conventional': 21.2.0
   '@compodoc/compodoc': 2.0.0
   '@dotenvx/dotenvx': 2.19.0
-  # 打包产物烧 Electron Fuses（afterPack 钩子直接 import；1.8.0 与 electron-builder
-  # 26.18.1 的传递依赖同版，避免两份实现）。
-  '@electron/fuses': 1.8.0
+  # 打包产物烧 Electron Fuses（afterPack 钩子直接 import）。2.x 是 ESM-only、Node >=22.12
+  # （本仓 Node 24 满足）；flipFuses / getCurrentFuseWire / FuseV1Options 调用面未变，
+  # 不再与 electron-builder 的传递依赖同版（builder 仍带 1.x）—— afterPack 用本仓这一份。
+  '@electron/fuses': 2.1.3
   '@fingerprintjs/fingerprintjs': 5.3.0
   # admin 唯一使用到的等宽字体（font-mono）。自托管进包，取代 UnoCSS presetWebFonts
   # 构建期访问 fonts.googleapis.com（CI 网络超时会让构建非确定性失败）。
   '@fontsource/dm-mono': 5.3.1
-  '@iconify/json': 2.2.562
-  '@iconify/tools': 5.0.11
+  '@iconify/json': 2.2.570
+  '@iconify/tools': 5.0.14
   '@iconify/types': 2.0.0
-  '@iconify/utils': 3.1.7
-  '@iconify/vue': 5.0.5
+  '@iconify/utils': 3.1.8
+  '@iconify/vue': 5.0.6
   '@julr/vite-plugin-validate-env': 2.2.2
-  '@keyv/redis': 5.1.6
-  '@nestjs-modules/mailer': 3.0.2
-  '@nestjs/axios': 12.0.1
-  '@nestjs/bull': 12.0.0
-  '@nestjs/cache-manager': 12.0.2
-  '@nestjs/cli': 12.0.11
-  '@nestjs/common': 12.6.3
-  '@nestjs/config': 12.0.1
-  '@nestjs/core': 12.6.3
-  '@nestjs/event-emitter': 12.0.1
-  '@nestjs/jwt': 12.0.3
-  '@nestjs/passport': 12.0.0
-  '@nestjs/platform-express': 12.6.3
-  '@nestjs/platform-socket.io': 12.3.2
-  '@nestjs/schedule': 12.0.2
-  '@nestjs/schematics': 12.0.12
-  '@nestjs/swagger': 12.0.5
-  '@nestjs/terminus': 12.2.0
-  '@nestjs/testing': 12.6.3
-  '@nestjs/throttler': 6.7.1
-  '@nestjs/typeorm': 12.0.2
-  '@nestjs/websockets': 12.6.3
-  # app realm 口令 KDF（B4，无 WASM 密码登录）：napi-rs 预编译，win32-x64-msvc /
-  # linux-x64-gnu 都有官方子包（node:24-bookworm-slim 是 glibc）。默认 Argon2id
-  # （m=64MiB, t=3, p=1），参数写进哈希串以便后续升级；升级先跑 audit 并兼容旧哈希。
-  '@node-rs/argon2': 2.2.2
+  # 6.2.0：要求 keyv ^6.2.0、@redis/client ^6.4.0（与 server redis 6.4.0 同版去重）。
+  # cache-manager 7.2.12 仍声明 keyv ^5.6.0，过渡组合会保留嵌套 keyv 5.6.0；其 wrap()/ttl()
+  # 已通过 getRaw() 兼容 Keyv 6 store（PR #1794），原生 keyv 6 迁移等 cache-manager 8（未发布）。
+  '@keyv/redis': 6.2.0
+  # 4.0.0：v3 API 保持（MailerModule.forRootAsync / sendMail / HandlebarsAdapter）；新默认见
+  # mailer.config.service 的 retry:false 兼容开关与升级报告。glob 仍精确钉 13.0.6（override 仍生效）。
+  '@nestjs-modules/mailer': 4.0.0
+  '@nestjs/axios': 12.0.2
+  '@nestjs/bull': 12.0.2
+  '@nestjs/cache-manager': 12.0.5
+  '@nestjs/cli': 12.0.15
+  '@nestjs/common': 12.7.2
+  '@nestjs/config': 12.1.1
+  '@nestjs/core': 12.7.2
+  '@nestjs/event-emitter': 12.0.3
+  '@nestjs/jwt': 12.0.5
+  '@nestjs/passport': 12.0.2
+  '@nestjs/platform-express': 12.7.2
+  '@nestjs/platform-socket.io': 12.7.2
+  '@nestjs/schedule': 12.0.4
+  '@nestjs/schematics': 12.0.17
+  '@nestjs/swagger': 12.1.3
+  '@nestjs/terminus': 12.2.1
+  '@nestjs/testing': 12.7.2
+  '@nestjs/throttler': 6.8.0
+  '@nestjs/typeorm': 12.0.3
+  '@nestjs/websockets': 12.7.2
   # 全链路 E2E（apps/e2e）。CLI 与浏览器修订号由这一个版本决定；`playwright` 由它**传递依赖**，
   # 不单列 catalog —— 单列只会多一个要跟着升的版本号，而它本来就与 @playwright/test 同版。
   # 1.65.1 发布于 （满足 minimumReleaseAge 24h）。跨 1.60–1.65 的 breaking 面已在
@@ -568,13 +629,15 @@ catalog:
   # 不引入 OTel SDK；后续需要链路追踪时用 exporter 桥接，不是替换本依赖。
   # 原 prom-client 的官方续作（prom-client 已被 npm 标记 deprecated）。
   '@prometheus-io/client': 0.16.1
-  '@scalar/nestjs-api-reference': 1.2.43
-  '@sentry/replay': 11.20.0
-  '@sentry/vite-plugin': 11.20.0
-  '@sentry/vue': 11.20.0
+  '@scalar/nestjs-api-reference': 1.2.50
+  '@sentry/replay': 11.28.0
+  '@sentry/vite-plugin': 11.28.0
+  '@sentry/vue': 11.28.0
   '@serenity-kit/opaque': 1.1.0
-  '@simplewebauthn/browser': 14.0.0
-  '@simplewebauthn/server': 13.3.3
+  '@simplewebauthn/browser': 14.2.0
+  # 14.2.1：与 @simplewebauthn/browser 14 对齐；v14 最低 Node 22、transports 类型放宽为 string[]，
+  # generate*/verify*/isoBase64URL 调用面未变（认证逻辑无改动）。6 周内两处安全修复（14.0.2/14.2.0）。
+  '@simplewebauthn/server': 14.2.1
   '@socket.io/admin-ui': 0.5.1
   '@standard-schema/spec': 1.1.0
   # OpenAPI lint（`pnpm walnut contract:lint`，C11）。6.17.1 发布于，满足
@@ -583,9 +646,9 @@ catalog:
   # `--format json` 恰好就是那个出口，自建编排只会多一份要维护的规则装载逻辑。
   '@stoplight/spectral-cli': 6.17.1
   '@supercharge/request-ip': 1.2.0
-  '@swc/cli': 0.8.1
-  '@swc/core': 1.16.22
-  '@tanstack/vue-virtual': 3.13.54
+  '@swc/cli': 0.8.2
+  '@swc/core': 1.16.31
+  '@tanstack/vue-virtual': 3.14.3
   '@tinymce/tinymce-vue': 6.3.0
   '@types/ali-oss': 6.23.5
   '@types/codemirror': 5.60.18
@@ -598,11 +661,11 @@ catalog:
   '@types/gtag.js': 0.0.20
   # `http-proxy` 1.18.1 不自带类型声明，需要显式 devDependency。
   '@types/http-proxy': 1.17.17
-  '@types/lodash': 4.17.24
+  '@types/lodash': 4.17.28
   '@types/lodash-es': 4.17.12
-  '@types/node': 26.6.11
+  '@types/node': 26.6.12
   '@types/passport': 1.0.17
-  '@types/passport-jwt': 4.0.1
+  '@types/passport-jwt': 4.0.2
   '@types/passport-local': 1.0.38
   '@types/passport-oauth2': 1.8.0
   '@types/pg': 8.23.1
@@ -611,12 +674,12 @@ catalog:
   '@types/response-time': 2.3.9
   '@types/serve-favicon': 2.5.7
   '@types/sortablejs': 1.15.9
-  '@types/supertest': 7.2.0
+  '@types/supertest': 7.2.1
   '@unocss/eslint-plugin': 66.6.8
   '@unocss/reset': 66.13.0
-  '@vitejs/plugin-legacy': 8.2.4
-  '@vitejs/plugin-vue': 6.0.11
-  '@vitejs/plugin-vue-jsx': 5.1.6
+  '@vitejs/plugin-legacy': 8.2.5
+  '@vitejs/plugin-vue': 6.1.1
+  '@vitejs/plugin-vue-jsx': 5.1.7
   '@vitest/coverage-v8': 5.1.2
   '@vue/test-utils': 2.6.0
   '@vueuse/core': 15.1.0
@@ -643,7 +706,9 @@ catalog:
   axios: 1.21.1
   bcryptjs: 3.0.3
   bull: 4.16.5
-  cache-manager: 7.2.8
+  # 7.2.12：修复 Keyv 6 store 的 wrap()/ttl()（getRaw，PR #1794）；仍声明 keyv ^5.6.0，
+  # 故与 @keyv/redis 6.2.0 的过渡组合仍带嵌套 keyv 5.6.0（原生 keyv 6 等 cache-manager 8）。
+  cache-manager: 7.2.12
   chalk: 6.0.1
   class-transformer: 0.5.1
   class-validator: 0.15.1
@@ -655,14 +720,15 @@ catalog:
   cors: 2.8.6
   cropperjs: 2.3.1
   cross-env: 10.1.0
-  dayjs: 1.11.20
+  dayjs: 1.11.23
   detectincognitojs: 1.9.0
   driver.js: 1.14.0
   easy-fns-ts: 2.1.1
   echarts: 6.1.0
   # ── 桌面壳（apps/desktop）──
-  # Electron 45 是当前稳定大版本线；45.6.0 发布于，已过 minimumReleaseAge（24h）。
-  electron: 45.6.0
+  # Electron 45 是当前稳定大版本线；45 线最新补丁为 45.8.2（Node 24.24.0 / Chromium 156.0.8078.159），
+  # 45.6.0 已落后于本线最新补丁（官方只支持每线最新 minor）。46 仍为 beta 且移除同步 safeStorage，暂不升。
+  electron: 45.8.2
   # electron-builder / electron-updater 走 26.x 稳定线（当前 26.18.1 / 6.8.12）——
   # `latest` dist-tag 仍指 26.18.0 / 6.8.11，但 v26 tag 是同一稳定线的新补丁，
   # 两者都发布于，已过冷却期。27.x 是 alpha， 前再评估（计划 §5 U2）。
@@ -679,16 +745,18 @@ catalog:
   # **必须与 oxlint 同版**（插件按 oxlint 的规则表生成 key）；升级两者要一起动。
   eslint-plugin-oxlint: 1.95.0
   eslint-plugin-turbo: 2.11.13
-  express-csp-header: 6.3.1
+  express-csp-header: 6.4.0
   express-xss-sanitizer: 2.0.2
-  fflate: 0.8.3
+  fflate: 0.8.4
   fuse.js: 7.5.0
   git-cliff: 2.13.1
   # @nestjs-modules/mailer 的 HandlebarsAdapter 是可选 peer（运行期 require）—— 移除 hbs 后
   # 显式声明，保证 `pnpm deploy --prod` 的邮件渲染面不依赖传递解析。4.7.10 无未修 CVE。
   handlebars: 4.7.10
-  helmet: 8.1.0
-  highlight.js: 11.12.0
+  # 9.0.0：默认指令集不变；CSP 值类型收窄、HSTS max-age 上限、空 Referrer-Policy 等非法输入由
+  # 警告变错误。本仓 `helmet({})` 无自定义指令，Node 24 满足 >=22。
+  helmet: 9.0.0
+  highlight.js: 11.13.0
   html-to-image: 1.11.13
   # 桌面壳 （dist 接入方案 A）：主进程的 loopback 服务用它把 /api 与 /socket
   # （含 WebSocket upgrade）反代到后端。选它而不是手写代理：ws upgrade 的裸 TCP
@@ -696,35 +764,43 @@ catalog:
   http-proxy: 1.18.1
   idb: 8.0.4
   is-localhost-ip: 3.0.1
-  isbot: 5.1.37
+  isbot: 5.2.6
+  # 单文件 IIFE 的「尽量混淆」后处理（@walnut/sign-sdk 的 build 期 devDependency；不进运行时）。
+  # 5.4.2 与 vite-plugin-bundle-obfuscator 的传递依赖同版，直接声明避免从传递路径 import。
+  javascript-obfuscator: 5.4.2
   # ESLint 加载 `eslint.config.ts` 需要它（ESLint 官方的 TS 配置加载器）
   jiti: 2.7.0
-  jose: 6.2.2
+  jose: 6.3.1
   js-base64: 3.9.8
-  jsdom: 31.0.1
+  jsdom: 31.3.0
   json-editor-vue: 0.18.1
   # 纯 JS QR 解码（M2 扫码确认）：输入 ImageData，无 DOM / 原生依赖，可在 WebView 内运行。
   # 1.4.0 是最后一个稳定版；选它而不是 @zxing/browser：包体小、无 worker / 额外 peer。
   jsqr: 1.4.0
   knip: 6.29.0
   lefthook: 2.1.14
-  libphonenumber-js: 1.13.17
+  libphonenumber-js: 1.13.19
   lint-staged: 17.0.2
   lodash: 4.18.1
   lodash-es: 4.18.1
-  lru-cache: 11.5.3
+  lru-cache: 11.6.0
   madge: 8.0.0
-  markdown-it: 15.0.3
+  markdown-it: 15.1.0
   mathjs: 15.3.0
-  # docs 站图表渲染（apps/docs → vitepress-mermaid-renderer peer `^11.0.0`）。
-  # 11.8.0 → 11.16.1（修复版）：11.16.x 的 parser 已换代 @mermaid-js/parser ^1.2.0，连带清
-  # lodash-es 2 + 旧 dompurify 副本（后者另由 overrides 显式钉 3.5.1，防锁内旧解析复用）。
-  # 验收：docs build + 图型视觉回归（radar/architecture/xy/gantt/sequence/classDef）。
-  mermaid: 11.16.1
+  # docs 站图表渲染（apps/docs → vitepress-mermaid-renderer；锁内 1.2.3 peer `^11.0.0 || ^12.0.0`）。
+  # deps-round2 升 13.0.0（上游尚未声明 13，顶部 peerDependencyRules 显式放行）：v13 重写引擎/主题/插件，
+  # 本仓 docs 实际只用到 flowchart/sequence/state/er/graph；34 页 84 张图真实浏览器验证全部渲染、
+  # 0 个 error 容器（见 reports/deps-residuals-round2.md）。新 dark/forest 配色与原 v11 不同，主题切换正常。
+  # 必须配合 renderer 1.2.3 + theme 的 `static: true`：默认模式把容器限制在 20rem/50vh，长图会被压到
+  # 41–120px 宽；static 下恢复全宽（≥317px）且不再提供交互工具条。dompurify 子树已随 mermaid 13 消失。
+  mermaid: 13.0.0
   mind-elixir: 6.0.3
   # 微信小程序 API 类型基线；wevu 7.13.0 的依赖范围是 ^5.3.1，取同版免去第二副本。
   miniprogram-api-typings: 5.3.1
-  murlock: 4.4.0
+  # 5.2.3：forRootAsync 选项向后兼容（新增 autoExtend/reentrant/encodeKeyParts/jitter 默认 false，
+  # 键格式不变）；包内仍带 redis ^4 自用。适配：redisOptions 的 `db` → `database`（node-redis 只认
+  # 后者；修正后锁键按 APP_REDIS_DB 隔离，默认 0 时生产行为不变）。验收：真实锁互斥/重入/失败路径。
+  murlock: 5.2.3
   naive-ui: 2.45.3
   nanoid: 6.0.2
   nest-winston: 2.0.0
@@ -734,11 +810,17 @@ catalog:
   # 新依赖里的 @devframes/agentic 走 @modelcontextprotocol/{client,server} 新版（无 hono）。
   # 发布、已满 24h 龄期。验收：pnpm exec node-modules-inspector --help + 本地出图。
   node-modules-inspector: 2.7.0
-  object-sizeof: 2.6.5
+  # 纯 JS RSA 兜底（`@walnut/crypto-sdk/rsa-purejs` 唯一消费者）：WebCrypto 不可用时由端显式注入。
+  # 精确钉 2.1.0：2.x 是 TS 重写（browser 入口纯 BigInt、无 node:crypto），MIT；唯一依赖 @noble/hashes。
+  # Wrapper 必须显式 OAEP/PSS sha256 + PSS saltLength 32（库默认 OAEP sha1 / PSS salt 20）；升级前重跑互操作/对抗测试。
+  node-rsa: 2.1.0
+  # 3.0.1：仅 cache 监视页 valueBytes 展示用；v3 改为跨端一致的「数据字节」口径（数值会变小、
+  # 空值 0、失败 -1），不参与限额判定。验收：cache list 单测 + cache monitor 接口。
+  object-sizeof: 3.0.1
   # OpenAPI 3.x → TypeScript 类型生成（api-types 包的 `generate` 用）。
   # 7.13.0 为 latest 稳定（发布）；上游仓库 8.4k stars、 仍有提交，维护活跃。
   openapi-typescript: 7.13.0
-  otplib: 13.4.0
+  otplib: 13.6.0
   # 格式化器（Rust / Oxc）—— 格式的唯一真源；ESLint 已退出格式职责（stylistic: false）。
   # 精确锁 0.80.0：0.x 的配置 key 会跨版本改名，抄旧配置会静默失效；升级单独成批、逐 key
   # 对照当版文档（口径见 plans/rust-toolchain-migration-execution.md §6.1）。
@@ -747,39 +829,49 @@ catalog:
   # Vue 模板 / 本地规则 / 类型感知分层仍归 ESLint（口径见 plans/rust-toolchain-migration-execution.md §7）。
   # 精确锁：与 eslint-plugin-oxlint **锁步**，两者版本必须一致。
   oxlint: 1.95.0
-  pagefind: 1.3.0
+  pagefind: 1.6.0
   passport: 0.7.0
   passport-jwt: 4.0.1
   passport-local: 1.0.0
   passport-oauth2: 1.8.0
+  # 8.23.1 = registry latest，Mend 未列 pg 更新；`@types/pg` 同为 8.23.1。无需变更。
   pg: 8.23.1
-  pinia: 4.1.0
+  pinia: 4.1.1
   qrcode: 1.5.4
-  qs: 6.17.1
-  redis: 5.11.0
+  qs: 6.17.2
+  # 6.4.0：v6 默认 RESP3、command timeout 默认 5s、对象回复改普通对象；本仓调用面是基础 KV/Lua/
+  # scan/pubsub，迁移指南列出的默认回复差异命令均未使用（实测脚本覆盖真实 Redis）。command
+  # timeout 本仓显式 5000ms，与新默认一致。@keyv/redis 6.2.0 走 @redis/client ^6.4.0，已与 redis 去重。
+  redis: 6.4.0
   reflect-metadata: 0.2.2
   response-time: 2.3.4
-  rimraf: 6.1.4
+  rimraf: 6.1.5
   rxjs: 7.8.2
-  # weapp-vite 的 WXSS 方言转换与 SFC `<style lang="scss">` 需要；锁内已有 1.108.2 副本
-  # （vite 的可选 peer），catalog 取同版，避免双副本。
-  sass: 1.108.2
+  # weapp-vite 的 WXSS 方言转换与 SFC `<style lang="scss">` 需要；root hoist 一份，避免双副本。
+  # deps-round2 升 2.1.0：Dart Sass 2 移除 legacy JS API、把 1.x 弃用升级为错误；Vite 8 走现代 API
+  # （initAsyncCompiler），Wot UI 2.5.1 的 theme/index.scss 与 theme-dark.scss 全 `@use`、无弃用 API。
+  # miniapp build / 542 单测 / types:check 与 admin build（Vite 8）均通过。Vite 8.4.0 optional peer 仍写
+  # `^1.70.0`，顶部 peerDependencyRules 显式放行 `vite>sass`。
+  sass: 2.1.0
   serve-favicon: 2.5.1
   sharp: 0.35.6
-  signature_pad: 5.1.8
+  signature_pad: 5.1.9
   socket.io: 4.8.4
   socket.io-client: 4.8.4
   sortablejs: 1.15.7
   superjson: 2.2.7
-  supertest: 7.2.2
+  supertest: 7.3.2
   syncpack: 15.3.2
-  systeminformation: 5.33.26
+  # 6.0.2（6.0.4 当日发布未满 24h，被 minimumReleaseAge 拦）：v6 重写为 TS、battery() 改数组、
+  # time() 改异步；server.service.ts 已适配。验收：采样脚本对比 + monitor server 接口。
+  systeminformation: 6.0.2
   # 小程序端 CSS 方案：weapp-vite 内置 weapp-tailwindcss 适配 + `weapp.tailwindcss`
   # 配置段；与 Web 端的 UnoCSS 按端分工，不追求统一。
   tailwindcss: 4.3.5
-  taze: 19.11.0
-  tinyglobby: 0.2.16
-  tinymce: 8.11.0
+  # 21.3.0：仅 docs 的 `pnpm taze` 交互 CLI 用（dev 工具，不进产物）；验收：--version/--help。
+  taze: 21.3.0
+  tinyglobby: 0.2.17
+  tinymce: 8.12.0
   # 共享包（platform-any/{utils-core,contract}）的 lib 打包器，替代 Vite lib 模式 + vite-plugin-dts。
   # 0.x 版本，**精确锁**：0.23 是 breaking 版本，升级要单独成批并跑完全套验收（执行计划 §8.1）。
   tsdown: 0.23.7
@@ -790,20 +882,22 @@ catalog:
   # `@walnut/commitlint-config` 与 `@walnut/types` 仍用 tsc，纯 JSON 预设包是 echo 跳过。
   tsrs: 7.1.0-beta.tsrs5
   turbo: 2.11.2
-  typeorm: 1.1.2
+  typeorm: 1.1.4
   # 实验态：typescript 包面换成 TNB（classic 6.0.3 API 外壳 + 进程内 tsgo 7.0.2 引擎）。
   # 消费者仍 require('typescript')，拿到的却是 tsgo 引擎；nest CLI 的守卫按 API 形状判
   # （`typeof ts.getParsedCommandLineOfConfigFile !== 'function'` 才抛，与包版本号无关）。
   # 精确锁：桥接串本身自带 tsgo 版本，写范围会在跨 N 时误升到另一版 tsgo。
   typescript: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
-  ua-parser-js: 2.0.10
+  ua-parser-js: 2.0.11
   unocss: 66.13.0
   unplugin-info: 1.4.0
-  unplugin-swc: 1.5.9
+  # 2.0.0：unplugin 2→3（Node >=20.19/22.12），插件选项未变；本仓 5 份 vitest 配置仍走
+  # swc.vite({ module: { type: 'es6' } })；验收：server 单测全量。
+  unplugin-swc: 2.0.0
   unplugin-turbo-console: 3.0.0
   unplugin-vue-components: 32.1.0
   untyper: 2.0.0
-  vite: 8.4.0
+  vite: 8.4.4
   vite-bundle-analyzer: 1.3.9
   vite-plugin-banner: 0.8.1
   vite-plugin-bundle-obfuscator: 1.14.0
@@ -817,19 +911,22 @@ catalog:
   vite-plugin-restart: 2.0.0
   vite-plugin-vue-devtools: 8.2.1
   vite-tsconfig-paths: 6.1.1
-  # 1.x 末版补丁（1.6.3 → 1.6.4，依赖面不变、vite 仍是 `^5.4.14`）；升 2.x / Vite 8 是独立批次。
-  # 本批的锁内 vite refresh（5.4.19 → 5.4.21）在此范围的补丁槽位内完成。
+  # 1.6.4 是稳定线最新（2.x 只有 alpha，稳定升级尚无门）；其声明的 `vite: ^5.4.14` 副本由 overrides 的
+  # `vitepress>vite: 6.4.6` 跨 major 抬到 patched 版本（见 overrides 与 dependency-security 页）。
+  # 升 vitepress 2 stable（Vite 8）仍是独立批次，届时删除该 override。
   vitepress: 1.6.4
-  vitepress-mermaid-renderer: 1.1.5
-  vitepress-plugin-pagefind: 0.4.14
+  # 1.2.3：peer 新增 ^12、新增 12+ 的懒渲染/自动 fit；docs 侧用 `static: true` 规避 50vh 容器压缩长图
+  # （默认交互模式在 1440×1100 下把长 sequence 压到 112px 宽，见报告）。构建 + 34 页浏览器验证通过。
+  vitepress-mermaid-renderer: 1.2.3
+  vitepress-plugin-pagefind: 0.4.27
   vitepress-plugin-tabs: 0.7.3
   # 5.x 与 Vite 8 同一条线（vite 是它的 peer）；4.1.2 → 5.1.2 的 breaking 逐条核对与验收判据见
   # docs 的 `plans/testing-infrastructure-rust-plan.md`。`clearMocks` 默认变 true 是里面有影响的一条。
   vitest: 5.1.2
-  vue: 3.5.46
+  vue: 3.5.47
   vue-codemirror: 6.1.1
-  vue-i18n: 11.4.24
-  vue-router: 5.5.3
+  vue-i18n: 11.5.2
+  vue-router: 5.7.5
   vue-tsc: 3.3.14
   vue3-google-signin: 3.0.1
   # 小程序构建器。精确钉版、不写范围：官方周更节奏下
@@ -841,7 +938,7 @@ catalog:
   wevu: 7.13.0
   winston: 3.19.0
   winston-daily-rotate-file: 5.0.0
-  yaml: 2.9.0
+  yaml: 2.9.1
   zod: 4.6.7
 
 # 残余（**不登记进 dependency-exceptions.yaml**，让它们继续出现在 audit 里）：

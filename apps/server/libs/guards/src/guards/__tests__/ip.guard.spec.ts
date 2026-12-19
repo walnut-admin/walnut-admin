@@ -1,20 +1,21 @@
 import type { ExecutionContext } from '@nestjs/common'
+import { Logger } from '@nestjs/common'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminExceptionIPNotAcceptable } from '@walnut-server/exceptions/base/406'
+import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
 import { SharedIpService } from '@walnut-server/ip'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardIP } from '../ip.guard'
 
 /**
- * IP guard 只有三条腿：`@WalnutAdminGuardIpFree` / 黑名单命中 → **40603** / 放行。
- * 判定全部委托给 `SharedIpService.isIpBlacklisted`（永久名单 = app_setting JSON 数组，
- * 临时名单 = Redis 键 `risk:ip_blacklist:<ip>`），所以本文件用**真实的 service** +
- * 一个遵循 TTL 的 Redis 假实现来跑 guard —— 只 mock service 的话，「临时名单 TTL 到期
- * 自动解除」这条腿无从观测（那正是 service 里 `redis.exists` 的语义）。时间由一个手动时钟推进（不依赖真实等待）：`addToTemporaryBlacklist` 的 `expire` 落
- * 绝对到期时刻，假 Redis 的 `exists` 在该时刻之后自愈删除 —— 与 Redis 的键过期同语义。
- * 反例（把分支钉死的几条）：- 永久名单命中时**不再查**临时名单（exists 调用次数为 0，短路省一次 Redis）；- 临时黑名单属于 A IP 时，B IP 照样放行（键按 IP 归一化隔离）；
- * - 永久名单 JSON 损坏 ⇒ 放行（service 的 catch 分支是 **fail-open**，不 500、也不误杀）。
+ * IP guard 三条腿：`@WalnutAdminGuardIpFree` / 黑名单命中 → **40603** / 放行；判定委托给
+ * `SharedIpService.isIpBlacklisted`（永久名单 = APP:SETTING JSON，临时名单 = Redis 键）。
+ * 本文件用真实 service + TTL Redis 假实现（只 mock service 无法观察临时名单 TTL 到期自愈）；
+ * 时间用手动时钟推进（`expire` 落绝对时刻，假 Redis `exists` 到期自愈删除）。
+ * 反例：永久名单命中时不再查临时名单；A IP 的临时黑名单不影响 B IP。
+ * F-02 边界：坏 JSON 且无 last-known-good → 受控 **50301**（fail-closed，不再放行）；
+ * `['*']`（Policy Center failClosedValue 的 deny-all 哨兵）→ 任意 IP **40603**。
  */
 
 const BANNED_IP_PERMANENT = '203.0.113.18'
@@ -218,11 +219,30 @@ describe('ip guard：IpFree 与永久名单', () => {
     await expect(env.guard.canActivate(createContext(PROBE_IP))).resolves.toBe(true)
   })
 
-  it('边界：永久名单 JSON 损坏 ⇒ 放行（service 的 catch 是 fail-open，不是 50003）', async () => {
+  it('边界：永久名单 JSON 损坏且无 last-known-good ⇒ 受控 50301（fail-closed，不放行、不是 50003）', async () => {
     const env = createEnv({ permanentBlackList: 'not-json' })
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
 
-    await expect(env.guard.canActivate(createContext(PROBE_IP))).resolves.toBe(true)
-    expect(env.redis.log.exists).toHaveLength(1)
+    try {
+      const error = await caught(env.guard.canActivate(createContext(PROBE_IP)))
+      expect(error).toBeInstanceOf(WalnutAdminExceptionServiceUnavailableDependencyDown)
+      expect(errCodeOf(error)).toBe(
+        WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_DEPENDENCY_DOWN,
+      )
+      // 投影不可用时不继续查临时名单，直接拒绝
+      expect(env.redis.log.exists).toHaveLength(0)
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it("边界：failClosedValue 投影 ['*']（deny-all 哨兵）⇒ 任意 IP 40603", async () => {
+    const env = createEnv({ permanentBlackList: JSON.stringify(['*']) })
+
+    const error = await caught(env.guard.canActivate(createContext(PROBE_IP)))
+    expect(error).toBeInstanceOf(WalnutAdminExceptionIPNotAcceptable)
+    expect(errCodeOf(error)).toBe(WalnutAdminConstAppResponseCode.NOT_ACCEPTABLE_IP_BLOCKED)
+    expect(env.redis.log.exists).toHaveLength(0)
   })
 })
 

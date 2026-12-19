@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common'
-import { AuthClientModule } from '@walnut-server/auth'
+import { AuthClientModule, AuthPolicyCenterModule } from '@walnut-server/auth'
 import { SysSystemModule } from '@walnut-server/system'
 import { AuthClientPolicyController } from './auth-policy/auth-policy.controller'
 import { SysDeptController } from './dept/dept.controller'
@@ -12,6 +12,7 @@ import { SysLocaleController } from './locale/locale.controller'
 import { SysLogAuthController } from './logs/auth/log.auth.controller'
 import { SysLogOperateController } from './logs/operate/log.operate.controller'
 import { SysMenuController } from './menu/menu.controller'
+import { PolicyCenterController } from './policy-center/policy-center.controller'
 import { SysPostController } from './post/post.controller'
 import { SysRoleController } from './role/role.controller'
 
@@ -22,9 +23,10 @@ import { SysRoleController } from './role/role.controller'
  * 依赖的服务经 `SysSystemModule` 的 exports 可见（dept/post 的 service 已补导出）。
  */
 @Module({
-  imports: [SysSystemModule, AuthClientModule],
+  imports: [SysSystemModule, AuthClientModule, AuthPolicyCenterModule],
   controllers: [
     AuthClientPolicyController,
+    PolicyCenterController,
     SysDeviceController,
     SysLangController,
     SysLocaleController,

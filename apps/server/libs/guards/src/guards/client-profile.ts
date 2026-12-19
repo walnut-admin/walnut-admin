@@ -4,10 +4,10 @@ import { DefaultClientType, isWalnutAdminClientType } from '@walnut/contract'
 /**
  * Guard 链里的 clientType 解析（收紧）。权威顺序：1. `request.user.ct` —— 已登录请求的 AT claim 由服务端签发，是**权威值**；
  * 2. 已登录但 AT 没有 `ct`（滚动发布窗口）→ 默认 `admin-web`（最严格档位）；
- * 3. **未登录 → 一律默认 `admin-web`**，不再读 header/body/query 的自报值。
- * 为什么未登录不能信声明：登录 / OTP 等匿名端点也过 Device / Sign / CAP guard；
- * 自报 `x-client-type: admin-desktop` 可以选到 `require_cap=false` 的档位，等于让
- * 匿名攻击者自行关闭人机验证（安全档位降级）。服务端在认证前没有可验证的端身份，只能按最严档位处理（fail-closed）；**已登录**请求的 `ct` 来自 AT，不受此限。
+ * 3. **未登录 → 该 helper 默认 `admin-web`**（不再用 header/body/query 自报值选通道/兜底档位）。
+ * 注意：pre-auth 的 Device/Sign 义务由 AuthPolicyService 按 `request.auth.declaration` 选择声明端
+ * 策略行（F-05；缺失/非法声明回落 `(admin, admin-web)` 最严兜底），本 helper 只决定 guard 自身
+ * 的通道/兜底端，不参与策略行选择；声明不能降低安全下限（启用端 validation 强制 device+sign）。
  * 非法声明**不抛错**（Guard 层不负责登录入参校验）：回落默认端 = 按最严档位处理。
  * 登录入口的非法声明 40099 由 `RealmGuard` 对消费声明的入口执行。
  */

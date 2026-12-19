@@ -1,6 +1,8 @@
+import { Buffer } from 'node:buffer'
 import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
 import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
 import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
+import { extractWalnutAdminRiskIdentifier } from '@walnut-server/utils'
 import { ClientTypeHeader, DefaultClientType } from '@walnut/contract'
 import { I18nContext } from 'nestjs-i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,7 +18,7 @@ import { SysLogAuthSharedService } from '../log.auth.shared.service'
 
 function createService() {
   const create = vi.fn(async (dto: Record<string, unknown>) => dto)
-  const collect = vi.fn(async () => undefined)
+  const collect = vi.fn(async (_payload: { identifier?: string }) => undefined)
   const service = new SysLogAuthSharedService(
     {} as never,
     { create } as never,
@@ -329,5 +331,40 @@ describe('sysLogAuthSharedService.recordAuth：R3-B0 登录尝试指标', () => 
       },
     ])
     expect(collect).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('sysLogAuthSharedService.recordAuth：Google 失败风控标识命名空间（REV-ARCH-16）', () => {
+  function fakeIdToken(payload: Record<string, unknown>): string {
+    const encode = (value: unknown) =>
+      Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
+    return `${encode({ alg: 'RS256' })}.${encode(payload)}.signature`
+  }
+
+  it('google 登录失败：collect 用 google:<sub>（与 RiskGuard 查询同键），审计 identifier 保持邮箱', async () => {
+    const { service, create, collect } = createService()
+    const credential = fakeIdToken({ sub: 'google-sub-parity', email: 'g@example.com' })
+    const request = makeRequest({
+      body: { credential },
+      identifier: 'g@example.com',
+    })
+
+    await service.recordAuth({
+      request,
+      authType: WalnutAdminConstDecoratorLogAuthType.OAUTH_GOOGLE_FED_CM,
+      identifier: 'g@example.com',
+      deviceId: 'd1_spec',
+      success: false,
+    })
+
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ identifier: 'g@example.com' })
+    expect(collect).toHaveBeenCalledWith(
+      expect.objectContaining({ identifier: 'google:google-sub-parity' }),
+    )
+    // 原始 id_token / 邮箱都不进入风控键命名空间；与 RiskGuard 查询共用同一提取函数
+    const collected = collect.mock.calls[0]?.[0]
+    expect(collected?.identifier).toBe(extractWalnutAdminRiskIdentifier({ credential }))
+    expect(collected?.identifier).not.toContain(credential)
+    expect(collected?.identifier).not.toContain('g@example.com')
   })
 })

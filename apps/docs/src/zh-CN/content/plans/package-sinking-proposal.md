@@ -1,6 +1,7 @@
 # package 下沉探索：跨端共享面的下一批候选
 
 > **状态：【已被 package-extraction 系列取代（2026-12-01），见 [package-extraction-plan.md](./package-extraction-plan.md)】｜ 日期：2026-11-02**
+> **2026-12-16 追记**：文中示例 `system:user:preference:updateTheme` 等偏好权限点已随后移除（偏好 PATCH 现为无权限点双域自助），seed 授权同步清理。
 >
 > 输入：解耦 22 提交（34 个后端内部 lib 八层分层）、契约上收（contract 新增
 > setting / mfa / user-lock / preference / sse / socket 六模块，123 条路由常量 +

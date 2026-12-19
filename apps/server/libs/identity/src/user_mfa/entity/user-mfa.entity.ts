@@ -11,6 +11,11 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColum
  * 默认查询不出，取值走仓库的显式 addSelect 通道。
  */
 @Index('idx_user_mfa_user', ['userId'])
+// totp 行同一 user/device 至多一行（并发 bind 去重；迁移 179364 建立同名部分唯一索引）
+@Index('uq_user_mfa_totp_device', ['userId', 'type', 'deviceId'], {
+  unique: true,
+  where: "type = 'totp'",
+})
 @Entity({ name: 'sys_user_mfa' })
 export class SysUserMfaEntity {
   @PrimaryColumn({ type: 'uuid', name: 'id', default: () => 'gen_random_uuid()' })

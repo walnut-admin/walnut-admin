@@ -102,6 +102,92 @@ describe('auth 指标计数', () => {
     )
   })
 
+  it('按 realm + client_type + factor + result 分开计数 MFA verify 成功 / 失败；非法值归一 unknown', async () => {
+    const metrics = new MetricsService()
+    const auth = new AuthMetricsService(metrics)
+
+    auth.recordMfaVerify({
+      realm: 'admin',
+      clientType: 'admin-web',
+      factor: 'totp',
+      success: true,
+    })
+    auth.recordMfaVerify({
+      realm: 'admin',
+      clientType: 'admin-web',
+      factor: 'totp',
+      success: true,
+    })
+    auth.recordMfaVerify({
+      realm: 'admin',
+      clientType: 'miniapp',
+      factor: 'webauthn',
+      success: false,
+    })
+    auth.recordMfaVerify({
+      realm: 'app',
+      clientType: 'mobile-app',
+      factor: 'backup_code',
+      success: true,
+    })
+    auth.recordMfaVerify({
+      realm: 'alice@example.com',
+      clientType: 'evil; DROP TABLE',
+      factor: '123456',
+      success: false,
+    })
+
+    const metric = metrics.getRegistry().getSingleMetric(AUTH_METRIC_NAMES.mfaVerify)
+    const values = await metric?.get()
+
+    expect(values?.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          labels: {
+            realm: 'admin',
+            client_type: 'admin-web',
+            factor: 'totp',
+            result: 'success',
+          },
+          value: 2,
+        }),
+        expect.objectContaining({
+          labels: {
+            realm: 'admin',
+            client_type: 'miniapp',
+            factor: 'webauthn',
+            result: 'failure',
+          },
+          value: 1,
+        }),
+        expect.objectContaining({
+          labels: {
+            realm: 'app',
+            client_type: 'mobile-app',
+            factor: 'backup_code',
+            result: 'success',
+          },
+          value: 1,
+        }),
+        expect.objectContaining({
+          labels: {
+            realm: 'unknown',
+            client_type: 'unknown',
+            factor: 'unknown',
+            result: 'failure',
+          },
+          value: 1,
+        }),
+      ]),
+    )
+
+    const rendered = await metrics.render()
+    expect(rendered).toContain('# TYPE walnut_auth_mfa_verify_total counter')
+    expect(rendered).not.toContain('alice@example.com')
+    expect(rendered).not.toContain('DROP TABLE')
+    expect(rendered).not.toContain('123456')
+  })
+
   it('40120-40124 按 code + scope 计数；数字 code 归一为字符串', async () => {
     const metrics = new MetricsService()
     const auth = new AuthMetricsService(metrics)
@@ -327,25 +413,25 @@ describe('准入 observe 指标（K1）：只允许枚举标签', () => {
     expect(success.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
           value: 900,
         }),
-        expect.objectContaining({ labels: { job: 'unknown' }, value: 0.001 }),
+        expect.objectContaining({ labels: { cleanup_job: 'unknown' }, value: 0.001 }),
       ]),
     )
     expect(deleted.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
           value: 12,
         }),
-        expect.objectContaining({ labels: { job: 'unknown' }, value: 1 }),
+        expect.objectContaining({ labels: { cleanup_job: 'unknown' }, value: 1 }),
       ]),
     )
     expect(duration.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
           value: 5,
         }),
       ]),
@@ -353,7 +439,7 @@ describe('准入 observe 指标（K1）：只允许枚举标签', () => {
     expect(failures.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
           value: 2,
         }),
       ]),
@@ -361,10 +447,10 @@ describe('准入 observe 指标（K1）：只允许枚举标签', () => {
     expect(dryRun.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
           value: 1,
         }),
-        expect.objectContaining({ labels: { job: 'unknown' }, value: 0 }),
+        expect.objectContaining({ labels: { cleanup_job: 'unknown' }, value: 0 }),
       ]),
     )
 

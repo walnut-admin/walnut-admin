@@ -32,6 +32,30 @@
         margin: 0.25rem 0;
         opacity: 0.75;
       }
+      section {
+        margin-top: 1rem;
+        padding-top: 0.75rem;
+        border-top: 1px solid currentColor;
+        text-align: left;
+      }
+      h2 {
+        margin: 0 0 0.5rem;
+        font-size: 1rem;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 0.25rem 0.75rem;
+        margin: 0;
+        font-size: 0.875rem;
+      }
+      dt {
+        opacity: 0.65;
+      }
+      dd {
+        margin: 0;
+        word-break: break-word;
+      }
     </style>
   </head>
   <body>
@@ -39,6 +63,10 @@
       <h1>桌面壳就绪</h1>
       <p id="shell-version">壳版本：读取中…</p>
       <p id="shell-api">壳 API：探测中…</p>
+      <section id="loopback-section" hidden>
+        <h2>loopback 状态</h2>
+        <dl id="loopback-status" data-testid="loopback-status"></dl>
+      </section>
     </main>
     <script type="module" src="./shell.ts"></script>
   </body>

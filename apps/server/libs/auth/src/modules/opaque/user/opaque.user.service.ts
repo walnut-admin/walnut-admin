@@ -1,12 +1,18 @@
-import type { IWalnutAdminClientType } from '@walnut/contract'
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { IAuthLoginAttemptGuard } from '../../../auth.ports'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import * as opaque from '@serenity-kit/opaque'
 import { AppTechCacheOpaqueService } from '@walnut-server/cache'
-import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionClientNotAllowed,
+  WalnutAdminExceptionIdentityRealmConflict,
+  WalnutAdminExceptionInvalidCredential,
+} from '@walnut-server/exceptions/business/auth'
 import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
+import { DefaultClientType, DefaultRealm, LoginChannel } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 import { WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD } from '../../../auth.ports'
+import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { digestLogIdentifier } from '../../shared/log-privacy'
 import { AuthOpaqueCoreService } from '../core/opaque.core.service'
 
@@ -40,6 +46,7 @@ export class AuthOpaqueUserService {
     private readonly userRepo: SysUserRepositoryService,
     @Inject(WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD)
     private readonly loginAttemptGuard: IAuthLoginAttemptGuard,
+    private readonly authPolicyService: AuthPolicyService,
   ) {}
 
   /**
@@ -52,13 +59,15 @@ export class AuthOpaqueUserService {
     deviceId: string,
     clientType?: IWalnutAdminClientType,
     ip = '',
+    allowedRealms?: readonly IWalnutAdminRealm[],
   ) {
     // identifier + 来源 IP 的失败锁定 —— 在读取 handshake 状态之前收敛。
     // 全局 identifier count 只用于告警/CAP；一个 IP 的攻击不会锁死其他 IP 的受害者。
     await this.loginAttemptGuard.assertIdentifierNotLocked(userName, ip)
 
-    // Retrieve cached server login state from step 1
-    const serverLoginState = await this.opaqueCacheService.getOpaqueServerStateCache(
+    // Retrieve and atomically consume cached server login state (GETDEL):
+    // concurrent finishes on the same state across instances → only one proceeds.
+    const serverLoginState = await this.opaqueCacheService.takeOpaqueServerStateCache(
       userName,
       deviceId,
     )
@@ -83,6 +92,21 @@ export class AuthOpaqueUserService {
           client: user.userName!,
           server: this.opaqueCoreService.getAppName(),
         },
+      })
+
+      // 过渡兼容别名只服务 admin realm：口令证明通过后才发现跨域账号 → 40137，
+      // 但不泄漏账号存在性（口令未证明前一律 40103）。
+      if (allowedRealms !== undefined && !allowedRealms.includes(user.realm ?? DefaultRealm)) {
+        throw new WalnutAdminExceptionIdentityRealmConflict()
+      }
+
+      // 口令已证明后才做登录入口判定：静态载体/通道 → 40137；策略行 status /
+      // allowed_login_channels 收窄或读失败 → 40122（fail-closed，不留给签发层）。
+      await this.authPolicyService.assertLoginEntryAllowed({
+        userRealm: user.realm ?? DefaultRealm,
+        clientType: clientType ?? DefaultClientType,
+        channel: LoginChannel.OPAQUE,
+        userId: user.id,
       })
 
       // Cache session key temporarily for final token generation step
@@ -111,6 +135,14 @@ export class AuthOpaqueUserService {
 
       return payload
     } catch (error: any) {
+      // 入口业务拒绝原样抛出（40137 / 40122），不降级成凭据错误 40103。
+      if (
+        error instanceof WalnutAdminExceptionClientNotAllowed ||
+        error instanceof WalnutAdminExceptionIdentityRealmConflict
+      ) {
+        throw error
+      }
+
       // userName 只留摘要：失败路径是猜测最热路径，不能把登录标识写进生产日志
       this.logger.error(
         `OPAQUE login finish failed, userName: ${digestLogIdentifier(userName)}, error: ${error}`,
@@ -122,9 +154,7 @@ export class AuthOpaqueUserService {
         markIdentifierLockFailure(invalid)
       }
       throw invalid
-    } finally {
-      // Clean up server login state regardless of success or failure
-      await this.opaqueCacheService.delOpaqueServerStateCache(userName, deviceId)
     }
+    // server login state 已在入口 GETDEL 原子消费（失败路径同样已消费，无需 finally 再删）。
   }
 }

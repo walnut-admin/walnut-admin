@@ -1,21 +1,26 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { Buffer } from 'node:buffer'
-import { randomUUID } from 'node:crypto'
-import { AppTechCacheVerifyCodeService } from '@walnut-server/cache'
+import { createHash, randomUUID } from 'node:crypto'
+import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
-import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
+import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import {
+  WalnutAdminConstAppRealmDefaultRole,
+  WalnutAdminConstSafeRoleId,
+} from '@walnut-server/const/role'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { clearOtpSendQuota } from '../../helpers/otp-abuse'
 
 /**
  * D 段：`auth/otp`（email 通道，真实 HTTP 全链）：
- * 默认现场（app_setting 空表 → OtpSettingService 走缺省配置 authEnable=0/sendEnable=0）：send → OtpSendFunctionalGuard 50300 EndPointUnavailable，verify → OtpFunctionalGuard 同码 —— 「sendEnable=0 不真发邮件」的受控返回；
+ * 显式关闭现场（覆盖 app.auth.email sendEnable=0）：send → OtpSendFunctionalGuard 50300 EndPointUnavailable，verify → OtpFunctionalGuard 同码 —— 「sendEnable=0 不真发邮件」的受控返回（缺省值本身按旧 seed 语义开启，见 policy-center fresh defaults 回归）；
  * 种 APP:SETTING 缓存开 email 功能（用例自管缓存，afterAll 还原）后：send → 20000 true，验证码落 `AUTH:VERIFY_CODE:visitor:<identifier>`（邮件任务进 Bull 队列，测试环境无 worker 不真发 —— C 段 user-identity 同口径），从真实缓存通道读回真码；
  * verify 走 OtpGuard（passport-local → OtpStrategy）：错码 40000 verifyCodeError；对码换发令牌（20000 + accessToken/sessionKey + RT_JTI cookie）+ identity 标记 verified + 验证码缓存删除（authWithOtp finally）。
  * verify 换发的 RT 走新建行分支（专用客户端全程未登录，无同设备旧行）。
@@ -74,16 +79,43 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
         identifier,
       )
     }
-    await app.close()
+    if (app !== undefined) {
+      await clearOtpSendQuota(app)
+      await app.close()
+    }
   })
 
-  it('缺省配置（sendEnable=0）：send → 50301 EndPointUnavailable，验证码缓存不落', async () => {
-    const res = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/send'), {
-      type: 'email',
-      identifier,
+  // 共享 supertest 源 IP：逐用例清掉 IP / 设备配额维度，避免前面的发送（本文件或其他
+  // spec 已累积的计数）把后续 send 挡成 42901；冷却 / 标识配额仍由用例自行管理。
+  beforeEach(async () => {
+    await clearOtpSendQuota(app)
+  })
+
+  it('显式 sendEnable=0：send → 50301 EndPointUnavailable，验证码缓存不落', async () => {
+    const restore = await overrideAppSettings(app, {
+      [OTP_EMAIL_SETTING_KEY]: JSON.stringify({
+        authEnable: 1,
+        sendEnable: 0,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 5,
+        sendTtl: 600,
+        newUserSignup: 0,
+        dailyLimit: 0,
+      }),
     })
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN)
-    expect(await verifyCodeService.getVerifyCodeForVisitorCache(identifier)).toBeNull()
+    try {
+      const res = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/send'), {
+        type: 'email',
+        identifier,
+      })
+      expect(bodyOf(res).code).toBe(
+        WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN,
+      )
+      expect(await verifyCodeService.getVerifyCodeForVisitorCache(identifier)).toBeNull()
+    } finally {
+      await restore()
+    }
   })
 
   it('type 非法 → 40099（functional guard 对无效 type 放行，ValidationPipe IsEnum 收口）', async () => {
@@ -103,6 +135,8 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
         verifyTtl: 300,
         sendLimit: 5,
         sendTtl: 600,
+        newUserSignup: 0,
+        dailyLimit: 0,
       }),
     })
 
@@ -118,7 +152,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     expect(String(code)).toMatch(/^\d{6}$/)
   })
 
-  it('P1-16：send 动态限流真实生效（sendLimit=2 / sendTtl=600）—— 前两次 20000、第三次 42900 且 Retry-After 反映动态 blockDuration', async () => {
+  it('send 动态限流真实生效（sendLimit=2 / sendTtl=600）—— 前两次 20000、第三次 42900 且 Retry-After 反映动态 blockDuration', async () => {
     // 还原上一用例的 sendLimit=5，改用 2 次窗口（tracker = identifier:ip，换 identifier 清零）
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
@@ -129,12 +163,20 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
         verifyTtl: 300,
         sendLimit: 2,
         sendTtl: 600,
+        newUserSignup: 0,
+        dailyLimit: 0,
       }),
     })
 
     const limitedIdentifier = `otp-limit-${seed8}@example.com`
+    // BE-02 后 admin realm 同样受统一 OTP 滥用冷却（60s）约束；本用例只测动态限流
+    // （sendLimit=2 / sendTtl=600），每次发送前清掉冷却键以隔离两套限流。
+    const cooldownDigest = createHash('sha256').update(limitedIdentifier).digest('hex').slice(0, 16)
+    const cooldownKey = walnutCacheKey(`AUTH:OTP:COOLDOWN:email:${cooldownDigest}`)
+    const redis = app.get(AppTechRedisService).getClient()
 
     for (let i = 0; i < 2; i++) {
+      await redis.del(cooldownKey)
       const res = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/send'), {
         type: 'email',
         identifier: limitedIdentifier,
@@ -142,6 +184,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
       expectOk(res, `otp send #${i + 1} under dynamic limit`)
     }
 
+    await redis.del(cooldownKey)
     const third = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/send'), {
       type: 'email',
       identifier: limitedIdentifier,
@@ -205,7 +248,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     await verifyCodeService.delVerifyCodeForVisitorCache(blockedIdentifier)
   })
 
-  it('脏 defaultRole=root：OTP 自动注册在建号前拒绝（40000），不产出 root junction', async () => {
+  it('脏 defaultRole：共享 OTP 入口不消费 admin defaultRole（admin-web 启用 → 建 app 账号 + app-user，不产出 root junction）', async () => {
     const safeRoleId = WalnutAdminConstSafeRoleId[0]
     if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
     const dirtyIdentifier = `otp-dirty-role-${seed8}@example.com`
@@ -219,6 +262,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
         sendLimit: 5,
         sendTtl: 600,
         newUserSignup: 1,
+        adminSignup: 1,
       }),
       // 绕过设置写通道直接种缓存：模拟「修复前已落库的脏 defaultRole」
       'app.functional.role': JSON.stringify({
@@ -230,27 +274,57 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     })
     await verifyCodeService.setVerifyCodeForVisitorCache(dirtyIdentifier, 135790, 300, 'login')
 
-    const usersBefore: Array<{ c: number }> = await api.pgDataSource.query(
-      'SELECT count(*)::int AS c FROM sys_user',
-    )
     const res = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/verify'), {
       type: 'email',
       identifier: dirtyIdentifier,
       verifyCode: '135790',
     })
+    expectOk(res, 'dirty defaultRole verify')
+    const data = bodyOf<{ accessToken: string }>(res).data
+    const claims = JSON.parse(
+      Buffer.from(data.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as { userId?: string; realm?: string }
+    expect(claims.realm).toBe('app')
+    const dirtyUserId = claims.userId ?? ''
+    expect(dirtyUserId).not.toBe('')
 
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
-    const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(dirtyIdentifier)
-    const identities: Array<{ c: number }> = await api.pgDataSource.query(
-      'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
-      [identityHash],
-    )
-    expect(identities[0]?.c).toBe(0)
-    const usersAfter: Array<{ c: number }> = await api.pgDataSource.query(
-      'SELECT count(*)::int AS c FROM sys_user',
-    )
-    expect(usersAfter).toEqual(usersBefore)
-    await verifyCodeService.delVerifyCodeForVisitorCache(dirtyIdentifier)
+    try {
+      const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(dirtyIdentifier)
+      const identities: Array<{ c: number }> = await api.pgDataSource.query(
+        'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
+        [identityHash],
+      )
+      expect(identities[0]?.c).toBe(1)
+
+      const users: Array<{ realm: string }> = await api.pgDataSource.query(
+        'SELECT realm FROM sys_user WHERE id = $1',
+        [dirtyUserId],
+      )
+      expect(users[0]?.realm).toBe('app')
+
+      // 共享入口不消费 admin defaultRole：只授 app realm 默认角色，不产生脏角色 junction
+      const roles: Array<{ role_name: string }> = await api.pgDataSource.query(
+        `SELECT r.role_name FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
+          WHERE ur.user_id = $1`,
+        [dirtyUserId],
+      )
+      expect(roles.map((row) => row.role_name)).toEqual([WalnutAdminConstAppRealmDefaultRole.NAME])
+    } finally {
+      expectOk(await anonClient.anon('POST', anonClient.apiPath('/auth/signout')), 'signout')
+      anonClient.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+      await api.pgDataSource.query('DELETE FROM auth_refresh_token WHERE user_id = $1', [
+        dirtyUserId,
+      ])
+      await api.pgDataSource.query('DELETE FROM sys_user_preference WHERE user_id = $1', [
+        dirtyUserId,
+      ])
+      await api.pgDataSource.query('DELETE FROM sys_user_identity WHERE user_id = $1', [
+        dirtyUserId,
+      ])
+      await api.pgDataSource.query('DELETE FROM sys_user_role WHERE user_id = $1', [dirtyUserId])
+      await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [dirtyUserId])
+      await verifyCodeService.delVerifyCodeForVisitorCache(dirtyIdentifier)
+    }
   })
 
   it('verify 对码 → 20000 换发令牌 + RT_JTI cookie + identity 标记 verified + 码缓存删除', async () => {

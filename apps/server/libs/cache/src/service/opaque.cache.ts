@@ -76,6 +76,20 @@ export class AppTechCacheOpaqueService {
     return this.cacheService.get<string>(cacheKey)
   }
 
+  /**
+   * 原子消费 OPAQUE server state（GETDEL）：并发只有一个请求拿到 state（其余 40103）。
+   * 严格语义：键缺失→null；Redis 故障/超时/损坏 payload→抛受控 50002（不伪装 40103）。
+   */
+  async takeOpaqueServerStateCache(
+    userName: string,
+    deviceId: string,
+    scope: IOpaqueCacheScope = 'login',
+  ) {
+    const cacheKey = this.getOpaqueServerStateCacheKey(userName, deviceId, scope)
+    this.logger.debug(`Take OPAQUE server state cache: key => ${cacheKey}`)
+    return this.cacheService.takeStrict<string>(cacheKey)
+  }
+
   private getOpaqueSessionKeyCacheKey(
     userName: string,
     deviceId: string,

@@ -57,6 +57,12 @@ function createTokenService() {
 
 interface SocketOptions {
   token?: string
+  /** Socket.IO CONNECT auth 载荷（浏览器 WebSocket 走这条通道） */
+  auth?: Record<string, unknown>
+  /** false = 不在握手 header 里放 Authorization（测 auth 载荷路径） */
+  includeAuthHeader?: boolean
+  /** false = 不在请求 header 里放 fingerprint（测 auth 载荷路径） */
+  includeFingerprintHeader?: boolean
   /** false = 请求不带设备 cookie（无法构造会话键） */
   deviceCookie?: boolean
   /** 非浏览器端 `x-device-id` header */
@@ -69,17 +75,25 @@ function createSocket(options: SocketOptions = {}) {
     signedCookies[WalnutAdminConstCookieKeys.DEVICE_ID] = 'spec-device-id'
   }
 
+  const headers: Record<string, string> = {
+    ...(options.includeFingerprintHeader === false
+      ? {}
+      : { [FINGERPRINT_HEADER]: 'spec-fingerprint' }),
+    ...(options.deviceHeader !== undefined ? { 'x-device-id': options.deviceHeader } : {}),
+    ...(options.token !== undefined && options.includeAuthHeader !== false
+      ? { authorization: `Bearer ${options.token}` }
+      : {}),
+  }
+
   return {
     request: {
-      headers: {
-        [FINGERPRINT_HEADER]: 'spec-fingerprint',
-        ...(options.deviceHeader !== undefined ? { 'x-device-id': options.deviceHeader } : {}),
-      },
+      headers,
       cookies: {},
       signedCookies,
     },
     handshake: {
-      headers: options.token === undefined ? {} : { authorization: `Bearer ${options.token}` },
+      headers,
+      ...(options.auth !== undefined ? { auth: options.auth } : {}),
     },
     data: undefined as undefined | Record<string, unknown>,
   }
@@ -122,7 +136,12 @@ function createMiddleware(
     } as never,
     {
       isShareTokenAllowed: async () => false,
-      resolve: async () => ({ status: true }),
+      resolveWithMeta: async () => ({
+        policy: { status: true },
+        readFailed: false,
+        source: 'default' as const,
+        version: 0,
+      }),
     } as never,
     new AuthPolicyService(),
   )
@@ -130,7 +149,7 @@ function createMiddleware(
   return { middleware, getSession, getDeviceCache }
 }
 
-describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失一律拒绝）', () => {
+describe('socketAuthMiddleware：握手验签（伪造/过期/会话缺失一律拒绝）', () => {
   it('自编 payload + 垃圾签名（错误 secret）→ next(Error)，不挂 socket.data，不查会话', async () => {
     const { middleware, getSession } = createMiddleware()
     const forged = await new JwtService({ secret: 'attacker-secret' }).signAsync(makePayload())
@@ -196,6 +215,114 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
       ct: 'admin-web',
     })
     expect(getSession).toHaveBeenCalledWith('spec-user', 'spec-device-id', 'spec-sid')
+  })
+
+  // 浏览器 WebSocket 不透传 extraHeaders：认证 token 与 fingerprint 必须能从
+  // Socket.IO CONNECT 的 auth 载荷读取，否则 websocket-only 客户端永远握手失败。
+  it('浏览器 websocket-only：auth 载荷带 token + fingerprint（无 Authorization/指纹头）→ 认证通过', async () => {
+    const { middleware, getSession } = createMiddleware()
+    const token = await createTokenService().generateJwtAccessToken(makePayload())
+    const socket = createSocket({
+      auth: { token, fingerprint: 'auth-fingerprint' },
+      includeAuthHeader: false,
+      includeFingerprintHeader: false,
+    })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(next.mock.calls[0]?.[0]).toBeUndefined()
+    expect(socket.data).toEqual({
+      userId: 'spec-user',
+      deviceId: 'spec-device-id',
+      fingerprint: 'auth-fingerprint',
+      sid: 'spec-sid',
+      av: 0,
+      realm: 'admin',
+      ct: 'admin-web',
+    })
+    expect(getSession).toHaveBeenCalledWith('spec-user', 'spec-device-id', 'spec-sid')
+  })
+
+  it('auth 载荷接受带 Bearer 前缀的 token，且优先于 header', async () => {
+    const { middleware } = createMiddleware()
+    const valid = await createTokenService().generateJwtAccessToken(makePayload())
+    const forged = await new JwtService({ secret: 'attacker-secret' }).signAsync(makePayload())
+    const socket = createSocket({
+      auth: { token: `Bearer ${valid}`, fingerprint: 'auth-fingerprint' },
+      token: forged,
+    })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(next.mock.calls[0]?.[0]).toBeUndefined()
+    expect(socket.data?.fingerprint).toBe('auth-fingerprint')
+  })
+
+  it('auth 载荷里的伪造 token → next(Error)，不挂 socket.data', async () => {
+    const { middleware, getSession } = createMiddleware()
+    const forged = await new JwtService({ secret: 'attacker-secret' }).signAsync(makePayload())
+    const socket = createSocket({
+      auth: { token: forged, fingerprint: 'auth-fingerprint' },
+      includeAuthHeader: false,
+      includeFingerprintHeader: false,
+    })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+    expect(socket.data).toBeUndefined()
+    expect(getSession).not.toHaveBeenCalled()
+  })
+
+  it('auth 载荷缺 fingerprint 且无指纹头 → next(Error)', async () => {
+    const { middleware } = createMiddleware()
+    const token = await createTokenService().generateJwtAccessToken(makePayload())
+    const socket = createSocket({
+      auth: { token },
+      includeAuthHeader: false,
+      includeFingerprintHeader: false,
+    })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect((next.mock.calls[0]?.[0] as Error).message).toBe('Missing fingerprint')
+    expect(socket.data).toBeUndefined()
+  })
+
+  it('auth 载荷与 header 都缺 token → next(Error)', async () => {
+    const { middleware } = createMiddleware()
+    const socket = createSocket({ includeAuthHeader: false })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect((next.mock.calls[0]?.[0] as Error).message).toBe('Missing Bearer token')
+    expect(socket.data).toBeUndefined()
+  })
+
+  it('auth 载荷 token 为空串时回退 header（Node / 旧客户端兼容）', async () => {
+    const { middleware } = createMiddleware()
+    const token = await createTokenService().generateJwtAccessToken(makePayload())
+    const socket = createSocket({
+      auth: { token: '   ', fingerprint: '' },
+      token,
+    })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(next.mock.calls[0]?.[0]).toBeUndefined()
+    expect(socket.data?.fingerprint).toBe('spec-fingerprint')
   })
 
   it('设备 cookie 缺失 → 无法构造会话键 → next(Error)', async () => {
@@ -265,7 +392,7 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
     expect(socket.data).toBeUndefined()
   })
 
-  it('授权版本落后（P0-2）→ next(Error)，不挂 socket.data、不建连', async () => {
+  it('授权版本落后 → next(Error)，不挂 socket.data、不建连', async () => {
     const { middleware } = createMiddleware(undefined, undefined, false)
     const token = await createTokenService().generateJwtAccessToken(makePayload())
     const socket = createSocket({ token })
@@ -278,7 +405,7 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
     expect(socket.data).toBeUndefined()
   })
 
-  it('会话绝对上限（P1-6）→ next(Error)，不挂 socket.data', async () => {
+  it('会话绝对上限 → next(Error)，不挂 socket.data', async () => {
     const { middleware } = createMiddleware(undefined, undefined, true, {
       absoluteExpiresAt: Date.now() - 1_000,
     })
@@ -293,7 +420,7 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
     expect(socket.data).toBeUndefined()
   })
 
-  it('app realm（miniapp）→ next(Error)（K4：实时通道只服务 admin realm）', async () => {
+  it('app realm（miniapp）→ next(Error)（实时通道只服务 admin realm）', async () => {
     const { middleware } = createMiddleware(undefined, undefined, true, {
       realm: 'app',
       clientType: 'miniapp',
@@ -337,7 +464,7 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
     expect(socket.data).toBeUndefined()
   })
 
-  it('浏览器端（admin-web）x-device-id header（无 cookie）→ 拒绝（P1-7）', async () => {
+  it('浏览器端（admin-web）x-device-id header（无 cookie）→ 拒绝', async () => {
     const { middleware } = createMiddleware()
     const token = await createTokenService().generateJwtAccessToken(makePayload())
     const socket = createSocket({ token, deviceCookie: false, deviceHeader: 'spec-device-id' })

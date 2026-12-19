@@ -11,8 +11,10 @@ import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/
 import {
   AuthMetricsService,
   collectAuthCleanupMetrics,
+  collectAuthSessionMetrics,
   MetricsService,
 } from '@walnut-server/observability'
+import { getThrottlerStorageKeyPrefix } from '@walnut-server/throttle'
 import { getAllConstraints } from '@walnut-server/utils/response'
 
 import { createCache } from 'cache-manager'
@@ -45,7 +47,12 @@ export async function createApiApp(
     .useValue(createCache())
     .compile()
 
-  const app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false })
+  // rawBody: true → 与 main.ts 同形（Nest body parser verify hook 保留 `req.rawBody`；
+  // Sign v2 canonical 的 body hash 基于原始 wire 字节）。
+  const app = moduleRef.createNestApplication<NestExpressApplication>({
+    logger: false,
+    rawBody: true,
+  })
 
   const configService = app.get(ConfigService)
   const apiPrefix = configService.get<string>('app.api.prefix')!
@@ -67,6 +74,7 @@ export async function createApiApp(
         app.get(AppTechRedisService).getClient(),
         app.get(AuthMetricsService),
       )
+      await collectAuthSessionMetrics(getWalnutPgDataSource(app), app.get(AuthMetricsService))
     },
   })
 
@@ -102,11 +110,37 @@ export async function createApiApp(
   )
 
   await app.init()
+  // 限流计数已迁到共享 Redis：每个 spec 的 app 创建后先清掉本 run 前缀下的限流键，
+  // 保持旧「进程内存储按 app 实例隔离」的测试确定性；只 SCAN + DEL，绝不 FLUSHDB。
+  await clearThrottlerState(app)
 
   ensureIntegrationPgDatabase(app)
   await initWalnutPgAdminDataSource(app)
 
   return app
+}
+
+/**
+ * 清掉当前缓存前缀下的限流键（`<prefix>:THROTTLE:*`）。
+ * 多实例共享 Redis 后，同一 run 内相邻 spec 的 app 会看到彼此的计数；测试 helper 在
+ * app 引导 / 多次客户端 bootstrap 前调用本函数恢复 spec 级隔离。
+ * 集成 run 的键前缀带 runId，最终由 global teardown 按 `*runId*` 统一收口。
+ */
+export async function clearThrottlerState(app: NestExpressApplication): Promise<void> {
+  const redis = app.get(AppTechRedisService).getClient()
+  const pattern = `${getThrottlerStorageKeyPrefix()}*`
+  const chunkSize = 200
+
+  // 边扫边分批删（UNLINK/DEL 批量），不把全部键先堆进内存数组。
+  for await (const batch of redis.scanIterator({ MATCH: pattern, COUNT: chunkSize })) {
+    const list = Array.isArray(batch) ? batch : [batch]
+    const keys = list.filter((key): key is string => typeof key === 'string' && key !== '')
+
+    for (let index = 0; index < keys.length; index += chunkSize) {
+      const chunk = keys.slice(index, index + chunkSize)
+      if (chunk.length > 0) await redis.del(chunk)
+    }
+  }
 }
 
 export { getWalnutPgAdminDataSource, getWalnutPgDataSource }

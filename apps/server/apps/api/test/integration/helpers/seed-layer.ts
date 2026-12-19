@@ -8,8 +8,8 @@ import * as process from 'node:process'
  * ## 为什么不直接 import tooling 的播种器
  * `@walnut/scripts` 的 `exports` 只暴露 `./lib/*`（`package.json` 的 exports 字段），`src/db/seed-pg.ts` 不是公开入口；从 `apps/server` 用相对路径深引会绕过包边界（tooling 是独立包，app 反向依赖 tooling 属于架构倒挂）。**公开接口是 CLI**：这里 spawn `tooling/scripts/bin/db-seed-pg.ts`，与部署跑的是同一条通道（行形态 seed → PG，列/外键/jsonb 判据从 PG 元数据读），不复制任何规则，也不会出现「测试种子与部署种子漂移」。
  * ## 为什么 `app_setting` 不在默认清单里
- * `app_setting` 是**部署配置**，不是参考数据。仓内 seed 的典型值会与既有 API 测试的「零配置契约」冲突，且这些契约是 spec 里写明的：
- * `app.functional.role`（scope=global、globalValue=switchable）会把零配置 COMBINE 翻成 SWITCH（permission-chain / data-scope 系列显式依赖默认值）；`app.global.capjs.config.ttl=3600` 是**秒**（单位统一后；旧代码把同一配置同时当毫秒/秒读过，那时预热后 CAP 校验缓存只剩 ~4s）。现在缓存窗口 = `min(3600, 20min)` = 20 分钟，与零配置默认值同口径 —— 这条历史理由已失效，排除它的真正原因是下一条：`app_setting` 是**部署配置**不是参考数据；`app.auth.email.authEnable=1` 会让 `otp.api-spec` 的「缺省关闭」用例直接失去前提。
+ * `app_setting` 是**部署配置**不是参考数据；迁移后 seed 只剩前端配置，认证 / 安全 / 角色策略键
+ * 由 Policy Center descriptor 默认值提供；集成库按设计不灌 `app_setting`，策略键由 spec 经缓存覆盖或 PolicyCenterService 显式写入。
  * 结论：默认只灌 7 个**参考数据**集合（菜单/角色/字典/语言/语言包/演示账号）。
  * `TEST_DATA=real` 走 dev 库全量 dump，配置随真实数据一起进（那时只有只读 suite 跑）。
  */

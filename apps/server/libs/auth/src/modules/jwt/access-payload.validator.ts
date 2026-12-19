@@ -26,7 +26,7 @@ import { isBrowserClientType, isWalnutAdminClientType } from '@walnut/contract'
 export interface IAccessPayloadValidatorDeps {
   authSessionService: Pick<AuthSessionService, 'getAuthSessionRecord' | 'revokeSession'>
   cacheAuthzService: Pick<AppTechCacheAuthzService, 'isVersionCurrent' | 'getLiveSnapshot'>
-  clientPolicyService: Pick<AuthClientPolicyService, 'isShareTokenAllowed' | 'resolve'>
+  clientPolicyService: Pick<AuthClientPolicyService, 'isShareTokenAllowed' | 'resolveWithMeta'>
   /** 身份一致性比较统一由 admission policy 提供（K6 起无条件 enforce） */
   authPolicyService: Pick<AuthPolicyService, 'evaluateIdentityConsistency'>
   logger?: Pick<Logger, 'warn'>
@@ -129,6 +129,30 @@ export async function validateAccessPayload(
     throw new WalnutAdminExceptionClientMismatch()
   }
 
+  // F-04：端策略读失败（readFailed）必须受控 40122，不能回落内置默认继续放行已签发 AT。
+  // 放在 shareToken / 身份一致性分支之前：保证共享读腿失败也返回 40122（不是 40121 /
+  // 默认允许），与 refresh 的读失败语义一致。读失败结果不入 60s 缓存（BE-15）。
+  const policyMeta = await deps.clientPolicyService.resolveWithMeta(sessionRealm, sessionClientType)
+
+  if (policyMeta.readFailed) {
+    deps.logger?.warn(
+      `Access denied: client policy read failed for realm=${sessionRealm}, clientType=${sessionClientType} (userId=${payload.userId})`,
+    )
+    recordSecurityError(40122)
+    throw new WalnutAdminExceptionClientNotAllowed()
+  }
+
+  // 端被停用（policy.status=false）必须作用于**已签发**的 AT —— 否则「停用某端」
+  // 只拦得住新登录/刷新，旧 AT 还能继续用到过期（最长一个 AT TTL）。判据用会话记录
+  // 的 clientType（服务端签发时的权威值），不是 AT 自报。
+  if (!policyMeta.policy.status) {
+    deps.logger?.warn(
+      `Access denied: client policy disabled for realm=${sessionRealm}, clientType=${sessionClientType} (userId=${payload.userId})`,
+    )
+    recordSecurityError(40122)
+    throw new WalnutAdminExceptionClientNotAllowed()
+  }
+
   // shareToken 只放宽「同 realm 的 ct 不一致」，跨 realm 永远不算一致（K1 I6）。
   // 只在既有不一致分支里读取策略，保持旧实现的选择性策略读（不放宽时不多一次查询）。
   let shareAllowed = false
@@ -179,18 +203,6 @@ export async function validateAccessPayload(
 
   if (session.absoluteExpiresAt !== undefined) {
     sessionFacts.absoluteExpiresAt = session.absoluteExpiresAt
-  }
-
-  // 端被停用（policy.status=false）必须作用于**已签发**的 AT —— 否则「停用某端」
-  // 只拦得住新登录/刷新，旧 AT 还能继续用到过期（最长一个 AT TTL）。判据用会话记录
-  // 的 clientType（服务端签发时的权威值），不是 AT 自报。
-  const policy = await deps.clientPolicyService.resolve(sessionRealm, sessionClientType)
-  if (!policy.status) {
-    deps.logger?.warn(
-      `Access denied: client policy disabled for realm=${sessionRealm}, clientType=${sessionClientType} (userId=${payload.userId})`,
-    )
-    recordSecurityError(40122)
-    throw new WalnutAdminExceptionClientNotAllowed()
   }
 
   // 授权版本比对（角色变更 / 禁用 / 软删 / 改密 / 全端登出后旧 AT 立即失效）

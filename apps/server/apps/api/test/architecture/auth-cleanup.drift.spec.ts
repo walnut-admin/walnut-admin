@@ -152,10 +152,9 @@ describe('auth 半成品清理门禁', () => {
  */
 const K6_SOURCE_ROOTS = ['apps/api/src', 'libs'] as const
 
-/** 旧 env 名字的唯一合法落点：集中告警模块（含 0 遗漏的 warn 白名单） */
-const LEGACY_ENV_OWNER = 'libs/config/src/utils/auth-enforce.ts'
-
+/** 历史开关已彻底移除：生产源码零命中（仅 retired 账本保留名字） */
 const LEGACY_AUTH_ENV_PATTERN = /AUTH_REALM_ENFORCE|AUTH_CLIENT_ENFORCE|AUTH_ADMISSION_OBLIGATIONS/
+const RETIRED_ENV_LEDGER = 'libs/config/src/env-registry.ts'
 const TRANSITION_DECORATOR_PATTERN = /SignFreeNative|CapFreeNative/
 const HANDWRITTEN_ADMISSION_PATTERN = /resolveClientContext|assertEndpointClientAllowed/
 const REQUEST_USER_PATTERN = /\b(?:request|req)\s*\.\s*user\b/
@@ -209,9 +208,9 @@ const k6SourceFiles = K6_SOURCE_ROOTS.flatMap((root) =>
 }))
 
 describe('k6 清理门禁：旧开关 / 过渡装饰器 / 手写准入不再出现', () => {
-  it('旧 env 只允许出现在集中告警模块（其他地方零命中）', () => {
+  it('旧 env（AUTH_*_ENFORCE / AUTH_ADMISSION_OBLIGATIONS）生产源码零命中（账本除外）', () => {
     const offenders = k6SourceFiles
-      .filter(({ file }) => file !== LEGACY_ENV_OWNER)
+      .filter(({ file }) => file !== RETIRED_ENV_LEDGER)
       .filter(({ code }) => LEGACY_AUTH_ENV_PATTERN.test(code))
       .map(({ file }) => file)
 

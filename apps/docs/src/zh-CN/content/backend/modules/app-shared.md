@@ -18,14 +18,14 @@ guard 链与方法级权限守卫见 [安全与 guard 链](./security.md)；已�
 
 `AppAppModule` 只做装配，六个子模块彼此独立：
 
-| 子模块  | 源码目录                       | 职责                                           | 主表                                      | 访问门槛                                                 |
-| ------- | ------------------------------ | ---------------------------------------------- | ----------------------------------------- | -------------------------------------------------------- |
-| demo    | `libs/app-domain/src/demo/`    | 标准 CRUD 教学模板，全仓 CRUD 的参照实现       | `app_demo`                                | 全链 + `app:demo:*`                                      |
-| error   | `libs/app-domain/src/error/`   | 按错误码抛受控异常，联调错误通道               | `app_error`（错误落库由全局过滤器走队列） | DevOnly + root/developer + `app:error:test`              |
-| key     | `libs/app-domain/src/key/`     | RSA / AES 密钥的初始化、查询、轮转             | `app_key`                                 | current 仅全链；init / rotate 另需 root                  |
-| setting | `libs/app-domain/src/setting/` | 应用配置的公开面 / 私有面、CRUD、缓存刷新      | `app_setting`                             | public 五 Free；private LockFree；写路径 `app:setting:*` |
-| monitor | `libs/app-domain/src/monitor/` | Redis 缓存管理、服务器指标、在线用户监控与踢人 | 无 / 无 / `app_monitor_user`              | 各 controller 自定（见 §1.5）                            |
-| logger  | `libs/app-domain/src/logger/`  | 读取运行日志文件（分页 / 类型过滤）            | 无（文件系统）                            | admin/developer + `app:logger:*`                         |
+| 子模块  | 源码目录                       | 职责                                                                                                                                              | 主表                                              | 访问门槛                                                                           |
+| ------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| demo    | `libs/app-domain/src/demo/`    | 标准 CRUD 教学模板，全仓 CRUD 的参照实现                                                                                                          | `app_demo`                                        | 全链 + `app:demo:*`                                                                |
+| error   | `libs/app-domain/src/error/`   | 按错误码抛受控异常，联调错误通道                                                                                                                  | `app_error`（错误落库由全局过滤器走队列）         | DevOnly + root/developer + `app:error:test`                                        |
+| key     | `libs/app-domain/src/key/`     | RSA / AES 密钥的初始化、查询、轮转                                                                                                                | `app_key`                                         | current 仅全链；init / rotate 另需 root                                            |
+| setting | `libs/app-domain/src/setting/` | 应用配置的公开面 / 私有面、CRUD、缓存刷新；**2026-12-16 起安全 / 策略键权威存储迁至 Policy Center `sys_policy_value`，通用写迁移 / 退役键 40000** | `app_setting`（仅前端配置键）+ `sys_policy_value` | public 五 Free；private LockFree；写路径 `app:setting:*`（策略键经 Policy Center） |
+| monitor | `libs/app-domain/src/monitor/` | Redis 缓存管理、服务器指标、在线用户监控与踢人                                                                                                    | 无 / 无 / `app_monitor_user`                      | 各 controller 自定（见 §1.5）                                                      |
+| logger  | `libs/app-domain/src/logger/`  | 读取运行日志文件（分页 / 类型过滤）                                                                                                               | 无（文件系统）                                    | admin/developer + `app:logger:*`                                                   |
 
 ### 1.1 demo：CRUD 装饰器形态的参照实现
 
@@ -118,6 +118,18 @@ init / rotate 挂 `@WalnutAdminDecoratorHasRole(Role.ROOT)`；rotate 还挂 `@Wa
 `setting_type`（`auth` / `global` / `functional`，CHECK）、`remark`、`created_by`（松引用）与公共列。
 配置值是 JSON 字符串，读取侧统一 `JSON.parse` + 缺省值兜底。
 
+> **2026-12-16 Policy Center 迁移（已本地提交，26 commits，未 push）**：`app_setting` 的 16 个安全 / 策略键（`app.auth.*`
+> 10、`app.global.{capjs.config,forceQuit.config,ipBlackList,osWhiteList,browserWhiteList}` 5、
+> `app.functional.role` 1 并吸收 `app.default.role`）权威存储改为 `sys_policy_value`（Policy Center
+> 目录 / revision / mode / simulate / rollback）；`app.crypto.hkdfInfo` 退出为代码常量
+> `WalnutAdminConstCryptoHKDFInfo`；seed 仅保留 5 个 `app.functional.front*` 前端键并由 `lint:seed`
+> 禁止迁移键回流。通用 `POST /app/setting` / `PUT /app/setting/:id` 对迁移 / 退役键返回 40000；
+> `AppSettingRepositoryService.findAppSettingByKey` / `updateAppSettingByKey` 对迁移键委托
+> `PolicyCenterService`；`extractAppSettingIntoCache()` 与 Policy Center 写后投影把迁移键的
+> `sys_policy_value` 合并进 `APP:SETTING`，旧 `app_setting` 迁移键行被忽略 / 不参与投影（legacy 回读已移除，物理清理为可选运维动作）。
+> 读取面（所有 `get*Config` getter、guard、socket、角色 / 数据权限消费方）不变，经缓存投影拿到策略值；
+> 角色默认校验共享并保持 epoch / 授权快照失效。详见 [app_setting 迁移计划](../../plans/auth-config-policy-center-migration-plan.md)。
+
 **两个只读面**：
 
 | 端点                       | 守卫                                     | 形状                                                                                                                                                       |
@@ -136,19 +148,25 @@ opaque 默认全 0，frontend 全 0）。
 缓存刷新链：
 
 ```text
-create / update
-  -> AppSettingService 调 extractAppSettingIntoCache()
-  -> 全表 find() 组装 { settingKey: settingValue }
+create / update（仅前端 / 非迁移键）
+  -> AppSettingService 校验非迁移 / 退役键（迁移键 40000）
+  -> extractAppSettingIntoCache()
+  -> 读取 app_setting 全表 + 查询 sys_policy_value 中迁移键并覆盖投影（2026-12-16 起）
   -> cache.set('APP:SETTING', map, { t: BUILT_IN })
   -> setAppSettings() 清空进程内 memo（appSettingsMemo / settingMemo）
   -> 响应返回时缓存已是新值
+
+Policy Center 写入（updateFamilyValue / rollback / mode 等）
+  -> refreshAppSettingsProjection()：合并 legacy 行 + 仅迁移键策略值
+  -> cache.set('APP:SETTING', ...) + 清 memo
 
 POST /app/setting/cache/refresh
   -> 同一个 extractAppSettingIntoCache()（手动作业面）
 
 updateAppSettingByKey(key, value)
-  -> 行存在才 save（缺行静默 no-op，P2-15）
-  -> runAfterCommit(extractAppSettingIntoCache())：事务内推迟到提交后，事务外就地执行
+  -> 迁移键委托 PolicyCenterService.updateFamilyValueSystem（系统 actor + revision）
+  -> 退役键拒绝；缺 Policy Center 服务 fail-closed
+  -> 前端键：行存在才 save（缺行静默 no-op，P2-15）+ runAfterCommit 刷新投影
 
 AppTechTasksService.extractAppSetting
   -> 每天 02:00 定时全量重算
@@ -157,13 +175,14 @@ AppTechTasksService.extractAppSetting
 
 覆盖面要按「谁写库」判断：
 
-| 写入路径                                             | 是否刷新 `APP:SETTING`                           |
-| ---------------------------------------------------- | ------------------------------------------------ |
-| setting create / update                              | 是（同步，响应前完成）                           |
-| `updateAppSettingByKey`（IP 永久黑名单等内部消费方） | 是（after-commit；缺行时什么都没写）             |
-| `POST /app/setting/cache/refresh`                    | 是                                               |
-| cron 02:00 / 启动预热                                | 是                                               |
-| 直接 SQL / `db:seed:pg` / ETL 写 `app_setting`       | **否**，直到下一次刷新（进程内 memo 也不会失效） |
+| 写入路径                                                                           | 是否刷新 `APP:SETTING`                                                                                                                              |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| setting create / update（仅前端 / 非迁移键）                                       | 是（同步，响应前完成）                                                                                                                              |
+| `updateAppSettingByKey`（迁移键走 Policy Center；IP 永久黑名单等内部消费方亦委托） | 是（after-commit / 策略写后投影；缺行时什么都没写）                                                                                                 |
+| Policy Center family update / rollback / mode                                      | 是（`refreshAppSettingsProjection`，合并 legacy + 策略值）                                                                                          |
+| `POST /app/setting/cache/refresh`                                                  | 是                                                                                                                                                  |
+| cron 02:00 / 启动预热                                                              | 是                                                                                                                                                  |
+| 直接 SQL / `db:seed:pg` / ETL 写 `app_setting`                                     | **否**，直到下一次刷新（进程内 memo 也不会失效）；迁移键权威值应写 `sys_policy_value` / 经 Policy Center API，直接写 `app_setting` 仅作 legacy 回读 |
 
 进程内 memo 是 L3 优化：`getAppSettings()` 命中后不再每次 Redis GET，`getSetting()` 命中后不再
 重复 JSON.parse。失效点只有 `setAppSettings`（所有缓存写路径收口）与监控台按 key 删缓存的
@@ -203,19 +222,21 @@ monitor 由三个互不依赖的子 controller 组成。
 
 #### 1.5.3 user（在线用户与 force-quit）
 
-`app_monitor_user` 10 列：`visitor_id`（唯一）、`user_id` / `device_id`（松引用、无 FK）、`auth`、
+`app_monitor_user` 10 列：`visitor_id`（可空、非唯一；设备画像）、`user_id` / `device_id`（松引用、无 FK）、`auth`、
 `focus`、`is_left`（保留字 `left` 的列名）、`current_router`、`first_visit_at` / `last_active_at`。
 没有 `created_at` / `updated_at`。
 
 **行键是 `device_id`**（`idx_monitor_device`）—— 服务端从签名 cookie 解析的那个值；`visitor_id` 的
-唯一约束只保证「一个指纹只落一行」，它**不是**行键（批次 8 / B6 起）。
+普通索引 `idx_monitor_visitor` 只用于按指纹过滤 / 找幽灵行；同一浏览器指纹可对应多台设备行（清 cookie / 新上下文），
+各记真实 visitorId；它**不是**行键（批次 8 / B6 起）。round3 的 `unbound-device:<deviceId>` 占位方案已随
+`20261219142000-MonitorVisitorIndex` 退役（历史占位行保留、不回填）。
 
-| 端点                                      | 守卫 / 权限                                              | 行为                                                                                                                                                                                                          |
-| ----------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /app/monitor/user/list`             | 全链 + `app:monitor:user:list`                           | JOIN 版列表，支持 device/user 字段过滤；排序白名单 `firstVisitAt` / `lastActiveAt`                                                                                                                            |
-| `GET /app/monitor/user/:id`               | 全链 + `app:monitor:user:read`                           | 行 + 按 `device_id` / `user_id` 装回 device / user 简要对象                                                                                                                                                   |
-| `POST /app/monitor/user/state`            | Sign / JWT / CAP / Device 全 Free；Lock 等其余守卫仍生效 | 匿名上报：**行键 = 服务端从签名 cookie 解析的 deviceId**；body 的 `visitorId` 只作归属校验（与本设备已存行比，不一致 40099 且**不写库**，首写登记）；联动 `sys_user_device.last_active_at` 与设备 active 状态 |
-| `DELETE /app/monitor/user/force-quit/:id` | 全链 + `app:monitor:user:forceQuit` + `@WalnutTx()`      | 按 monitor 行 id 找 `(userId, deviceId)`，走 `AuthSignoutService.doSignout(trigger='admin-kick')`                                                                                                             |
+| 端点                                      | 守卫 / 权限                                              | 行为                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /app/monitor/user/list`             | 全链 + `app:monitor:user:list`                           | JOIN 版列表，支持 device/user 字段过滤；排序白名单 `firstVisitAt` / `lastActiveAt`                                                                                                                                                                                                                                                                                                        |
+| `GET /app/monitor/user/:id`               | 全链 + `app:monitor:user:read`                           | 行 + 按 `device_id` / `user_id` 装回 device / user 简要对象                                                                                                                                                                                                                                                                                                                               |
+| `POST /app/monitor/user/state`            | Sign / JWT / CAP / Device 全 Free；Lock 等其余守卫仍生效 | 匿名上报：**行键 = 服务端从签名 cookie 解析的 deviceId**；body 的 `visitorId` 只作设备画像（已有行保留首次登记值；无行先收养同指纹的历史空 `device_id` 幽灵行，否则用真实 visitorId 建本设备行；同指纹多设备合法；**不因指纹不一致 / 被占用返回 40099**；DTO 仍必填 visitorId）；同一 deviceId 并发首写由事务级 advisory 锁串行；联动 `sys_user_device.last_active_at` 与设备 active 状态 |
+| `DELETE /app/monitor/user/force-quit/:id` | 全链 + `app:monitor:user:forceQuit` + `@WalnutTx()`      | 按 monitor 行 id 找 `(userId, deviceId)`，走 `AuthSignoutService.doSignout(trigger='admin-kick')`                                                                                                                                                                                                                                                                                         |
 
 `state` 的语义细节：`auth === false` 时 `updateState` 在按 nil 过滤构造 payload 之后**显式**
 补 `userId: null`（P2-31 已修，2026-10-29）—— 已存在的行会被清空 `user_id`，在线监控不再
@@ -229,7 +250,7 @@ force-quit 撤该 `(userId, deviceId)` 的全部 RT（P1-9 已修为全量撤销
 非法 uuid 由参数管道拒绝 40002。
 
 列表默认排序是 `lastActiveAt`（admin 列表），但 `app_monitor_user` 的索引只有
-`uq_monitor_visitor` / `idx_monitor_device` / `idx_monitor_user`，没有 `last_active_at` 索引
+`idx_monitor_visitor` / `idx_monitor_device` / `idx_monitor_user`，没有 `last_active_at` 索引
 （P3-30）；行数随访客增长，量级大后默认排序会走内存 Sort。
 
 ### 1.6 logger：文件日志读取
@@ -264,6 +285,9 @@ list 行与 read 响应都没有 `id` 字段（P3-14），前端以 `filePath` �
 | ---------------------------------- | ------------------------------- | ------------------------------------------------------------------------------ |
 | `GET /shared/area/children?pcode=` | `app:shared:area:children:list` | 查一层子节点（`pcode` 必填，`WalnutAdminPipeAreaPcode` 只收 1–12 位数字）      |
 | `GET /shared/area/feedback?codes=` | `app:shared:area:feedback:list` | 按一个或多个 code 回显「祖先链 + 同级兄弟」组成的树，节点带 `depth` / `isLeaf` |
+
+两个端点同属 `SharedAreaController`（`@RequireRealm(admin, app)`，不按端复制），访问由权限点默认拒绝：
+app realm 当前没有对应菜单 / 授权 → 40105，需显式授予才可用；无响应加密，也不依赖 `@RequireClientType`。
 
 **日常路径是单层查询 + 层级缓存**，不是每请求建整树：
 
@@ -306,23 +330,28 @@ list 行与 read 响应都没有 `id` 字段（P3-14），前端以 `filePath` �
 **加密信封不属于这个模块**：`@WalnutAdminDecoratorEncryptResponse` 是
 `decorators/walnut/crypto.decorator.ts` 的响应拦截器，用「一次性 AES-256-GCM 密钥 + IV + tag
 拼 60 字节 blob，再用**客户端**在上报的 RSA 公钥加密该 blob」；`/security/sign/aes-key`、
-`/auth/keys`、`/shared/ali/sts` 都用同一格式。请求方向的对应物是
+`/auth/keys`、`/shared/ali/sts` 都用同一格式（`/auth/keys` 的 vendor keys 用独立权限 `app:shared:vendor:keys`，`@RequireRealm(admin, app)`；app realm 默认无权限；加密响应能力仍由客户端 RSA 公钥决定）。请求方向的对应物是
 `@WalnutAdminDecoratorDecryptRequest`，用**服务端**当前 RSA 私钥解密（与 key 轮转的兼容性
 问题见 §1.3 / P2-30）。
 
 ### 2.3 ali：外部依赖边界
 
-`GET /shared/ali/sts`（权限 `app:shared:ali:sts`，全链）向阿里云 STS 发 `AssumeRole`：
+`GET /shared/ali/sts`（`@RequireRealm(admin, app)` + 权限 `app:shared:ali:sts`，全链，同一个 `SharedAliController`）向阿里云 STS 发 `AssumeRole`：
 
 - 凭证与目标来自 env `vendor.ali.OSS`（`id` / `secret` / `endPoint` / `roleArn` /
   `roleSessionName` / `region` / `bucket`）；`@alicloud/sts20150401` + `@alicloud/openapi-client`；
-- 访客角色（`currentRoleName === visitor`）额外带只读 policy：`oss:GetObject` +
-  `oss:ListObjects`，`Resource: '*'`；其余角色用 role 自身的权限；
+- **最小权限 policy（F-12）**：所有签发都带 policy，资源一律收窄到本 bucket。`visitor` 只读（`oss:GetObject` + `oss:ListObjects`）；**其余任何角色**（含 app realm 角色）为只读 + 上传（`oss:GetObject` / `oss:PutObject` / `oss:AbortMultipartUpload` / `oss:ListParts`）；当前 `objectKeyPrefix` 传 `null`（bucket 级、无用户前缀），且不含 `oss:DeleteObject`。**因此 app realm 要被授予 STS 前，需另行决定其角色应只读还是上传、是否加用户前缀**，不能只加权限点；
 - 响应只保留 `accessKeyId` / `accessKeySecret` / `stsToken` / `region` / `bucket`，前三个经
-  `@WalnutAdminDecoratorEncryptResponse` 用客户端 RSA 信封加密；
+  `@WalnutAdminDecoratorEncryptResponse` 用客户端 RSA 信封加密；加密依赖客户端 RSA 公钥（当前仅 Web / Desktop 具备，native 调会 40012，能力未就绪不代表可用）；
+- 默认拒绝：app realm 默认没有 `app:shared:ali:sts`（app realm 菜单目前只有自助页 3 行）；要授予须在 **app realm** 建同权限菜单行并授给 app realm 角色（`sys_menu.realm` / `sys_role.realm` 同域，不能复用 admin 菜单），并同步 `seed-permission-parity` 的内置角色覆盖治理；
 - **外部依赖边界**：env 配了 key 就会发真实外网请求，结果取决于阿里云凭证有效性与网络；
   SDK 异常没有映射成受控业务码，未命中时由全局兜底成 50000（P3-6）。API 回归只断言
   「20000 信封形状 XOR 50000 兜底」两态。
+
+> **R1b 权限范围：待用户拍板（2026-12-20 Round7 仅文档复核；本轮不改权限 / seed / DB）**：Round6 已落地「同一 controller 跨 realm + app realm 默认拒绝 + 可显式授予」；
+> app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`、Ali STS 的 app 权限范围（F-12：只读 vs 只读 + 上传、是否加用户前缀）、
+> 旧库重播 `db:seed:pg`、native 加密响应消费，**均留待用户拍板**；**建议继续默认拒绝**，有明确用例再按 F-12 最小化 + 加密响应能力 + 审计 / 限流开放。
+> 详见 [P1/P2 与长期路线 §5](../../plans/request-signing-p1-p2-longterm-plan.md#r1b-permission) 与 [授权文档](../permissions/authorization.md)。
 
 ## 3. 根端点
 
@@ -388,32 +417,32 @@ indicator 自身抛异常（如 `disk` 路径不存在）才走全局兜底 5000
 
 ### 5.2 monitor
 
-| 方法 / 路径                               | 守卫链                           | 权限点                       | 请求 → 响应                                                                                                                                                          |
-| ----------------------------------------- | -------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| POST `/app/monitor/cache/list`            | 全链 + root 角色/developer（OR） | `app:monitor:cache:list`     | list DTO → 缓存行 + total                                                                                                                                            |
-| GET `/app/monitor/cache/:key`             | 同左                             | `app:monitor:cache:read`     | 展示 key → `{ value }`（缺失 null）                                                                                                                                  |
-| DELETE `/app/monitor/cache/:key`          | 同左                             | `app:monitor:cache:delete`   | key → 空 data（fire-and-forget）                                                                                                                                     |
-| DELETE `/app/monitor/cache/clear`         | 同左                             | `app:monitor:cache:clear`    | — → `true`（无键可删时 `false`；保留 BUILT_IN/AUTH/SYSTEM）                                                                                                          |
-| GET `/app/monitor/server/cpu`             | 全链 + root 角色/developer（OR） | `app:monitor:server:cpu`     | — → CPU 指标                                                                                                                                                         |
-| GET `/app/monitor/server/mem`             | 同左                             | `app:monitor:server:memory`  | — → 内存指标（`x.xx GB`）                                                                                                                                            |
-| GET `/app/monitor/server/os`              | 同左                             | `app:monitor:server:os`      | — → OS 指标                                                                                                                                                          |
-| GET `/app/monitor/server/sys`             | 同左                             | `app:monitor:server:system`  | — → 系统指标                                                                                                                                                         |
-| GET `/app/monitor/server/disk`            | 同左                             | `app:monitor:server:disk`    | — → 磁盘数组                                                                                                                                                         |
-| GET `/app/monitor/server/battery`         | 同左                             | `app:monitor:server:battery` | — → 电池指标（无电池可空）                                                                                                                                           |
-| GET `/app/monitor/server/time`            | 同左                             | `app:monitor:server:time`    | — → 时间指标                                                                                                                                                         |
-| GET `/app/monitor/server/network`         | 同左                             | `app:monitor:server:network` | — → 默认网卡指标                                                                                                                                                     |
-| POST `/app/monitor/user/list`             | 全链                             | `app:monitor:user:list`      | list DTO → 行 + total                                                                                                                                                |
-| GET `/app/monitor/user/:id`               | 全链                             | `app:monitor:user:read`      | uuid → 行 + device/user                                                                                                                                              |
-| POST `/app/monitor/user/state`            | Sign/JWT/CAP/Device 全 Free      | 无                           | `{ visitorId, userId?, auth, focus, left, currentRouter? }` → `true/false`；body 带 `deviceId` ⇒ 40099（行键取 cookie，`userId` 取验签 AT，body 里那两个字段不作数） |
-| DELETE `/app/monitor/user/force-quit/:id` | 全链 + `@WalnutTx()`             | `app:monitor:user:forceQuit` | uuid → 撤 RT + socket 通知                                                                                                                                           |
+| 方法 / 路径                               | 守卫链                           | 权限点                       | 请求 → 响应                                                                                                                                                                                                                       |
+| ----------------------------------------- | -------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST `/app/monitor/cache/list`            | 全链 + root 角色/developer（OR） | `app:monitor:cache:list`     | list DTO → 缓存行 + total                                                                                                                                                                                                         |
+| GET `/app/monitor/cache/:key`             | 同左                             | `app:monitor:cache:read`     | 展示 key → `{ value }`（缺失 null）                                                                                                                                                                                               |
+| DELETE `/app/monitor/cache/:key`          | 同左                             | `app:monitor:cache:delete`   | key → 空 data（fire-and-forget）                                                                                                                                                                                                  |
+| DELETE `/app/monitor/cache/clear`         | 同左                             | `app:monitor:cache:clear`    | — → `true`（无键可删时 `false`；保留 BUILT_IN/AUTH/SYSTEM）                                                                                                                                                                       |
+| GET `/app/monitor/server/cpu`             | 全链 + root 角色/developer（OR） | `app:monitor:server:cpu`     | — → CPU 指标                                                                                                                                                                                                                      |
+| GET `/app/monitor/server/mem`             | 同左                             | `app:monitor:server:memory`  | — → 内存指标（`x.xx GB`）                                                                                                                                                                                                         |
+| GET `/app/monitor/server/os`              | 同左                             | `app:monitor:server:os`      | — → OS 指标                                                                                                                                                                                                                       |
+| GET `/app/monitor/server/sys`             | 同左                             | `app:monitor:server:system`  | — → 系统指标                                                                                                                                                                                                                      |
+| GET `/app/monitor/server/disk`            | 同左                             | `app:monitor:server:disk`    | — → 磁盘数组                                                                                                                                                                                                                      |
+| GET `/app/monitor/server/battery`         | 同左                             | `app:monitor:server:battery` | — → 电池指标（无电池可空）                                                                                                                                                                                                        |
+| GET `/app/monitor/server/time`            | 同左                             | `app:monitor:server:time`    | — → 时间指标                                                                                                                                                                                                                      |
+| GET `/app/monitor/server/network`         | 同左                             | `app:monitor:server:network` | — → 默认网卡指标                                                                                                                                                                                                                  |
+| POST `/app/monitor/user/list`             | 全链                             | `app:monitor:user:list`      | list DTO → 行 + total                                                                                                                                                                                                             |
+| GET `/app/monitor/user/:id`               | 全链                             | `app:monitor:user:read`      | uuid → 行 + device/user                                                                                                                                                                                                           |
+| POST `/app/monitor/user/state`            | Sign/JWT/CAP/Device 全 Free      | 无                           | `{ visitorId?, userId?, auth, focus, left, currentRouter? }` → `true/false`；body 带 `deviceId` ⇒ 40099（行键取 cookie，`userId` 取验签 AT，body 里那两个字段不作数）；`visitorId` 缺失 / 被占用 / 漂移均不拒绝心跳（占位值见上） |
+| DELETE `/app/monitor/user/force-quit/:id` | 全链 + `@WalnutTx()`             | `app:monitor:user:forceQuit` | uuid → 撤 RT + socket 通知                                                                                                                                                                                                        |
 
 ### 5.3 shared / 根 / health
 
 | 方法 / 路径                   | 守卫链                              | 权限点                          | 请求 → 响应                             |
 | ----------------------------- | ----------------------------------- | ------------------------------- | --------------------------------------- |
-| GET `/shared/area/children`   | 全链                                | `app:shared:area:children:list` | `?pcode=` → 子节点行数组                |
-| GET `/shared/area/feedback`   | 全链                                | `app:shared:area:feedback:list` | `?codes=a,b` → 树（`depth` / `isLeaf`） |
-| GET `/shared/ali/sts`         | 全链                                | `app:shared:ali:sts`            | — → STS 凭证（三敏感字段加密）          |
+| GET `/shared/area/children`   | 全链 + realm(admin, app)            | `app:shared:area:children:list` | `?pcode=` → 子节点行数组                |
+| GET `/shared/area/feedback`   | 全链 + realm(admin, app)            | `app:shared:area:feedback:list` | `?codes=a,b` → 树（`depth` / `isLeaf`） |
+| GET `/shared/ali/sts`         | 全链 + realm(admin, app)            | `app:shared:ali:sts`            | — → STS 凭证（三敏感字段加密）          |
 | GET `/`                       | DeviceFree + JwtFree（Sign 仍生效） | 无                              | — → i18n hello                          |
 | GET `/auth`                   | 类级 DeviceFree                     | 无                              | — → i18n hello.user（JWT 必填）         |
 | GET `/deps`                   | 类级 DeviceFree                     | 无                              | — → package.json 依赖清单（JWT 必填）   |
@@ -422,6 +451,8 @@ indicator 自身抛异常（如 `disk` 路径不存在）才走全局兜底 5000
 | GET `/app/health/memory-heap` | 同左                                | `app:health:memory-heap`        | — → indicator（200 MB）                 |
 | GET `/app/health/memory-rss`  | 同左                                | `app:health:memory-rss`         | — → indicator（200 MB）                 |
 | GET `/app/health/disk`        | 同左                                | `app:health:disk`               | — → indicator（75%，按平台取根）        |
+
+shared 三端点不挂 `@RequireClientType`：加密响应能力由 `EncryptResponse` 在缺少客户端 RSA 公钥时 fail-closed（40012），不按 admin / desktop 端名收窄；同一 controller 服务所有端。规范见 [授权](../permissions/authorization.md) §8 的 Round6 说明。
 
 ## 6. 已知行为注记
 

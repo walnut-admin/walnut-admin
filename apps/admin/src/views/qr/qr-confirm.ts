@@ -1,5 +1,7 @@
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { ComputedRef, Ref } from 'vue'
 import type { QrConfirmResponse, QrScanResponse } from '@/api/auth/qr'
+import { Realm } from '@walnut/contract'
 import { computed, ref } from 'vue'
 import { getQrErrorCode } from '@/api/auth/qr'
 
@@ -37,6 +39,20 @@ const CONFIRM_ERROR_MESSAGE_KEYS: Readonly<Record<number, string>> = {
 }
 
 export const QR_CONFIRM_GENERIC_ERROR_KEY = 'qr.confirm.genericError'
+
+/** 确认页展示当前账号域：admin / app / 未知（AT 缺 claim）文案 key */
+export type QrConfirmRealmLabelKey =
+  | 'qr.confirm.realm.admin'
+  | 'qr.confirm.realm.app'
+  | 'qr.confirm.realm.unknown'
+
+export function resolveQrConfirmRealmLabelKey(
+  realm: IWalnutAdminRealm | null | undefined,
+): QrConfirmRealmLabelKey {
+  if (realm === Realm.ADMIN) return 'qr.confirm.realm.admin'
+  if (realm === Realm.APP) return 'qr.confirm.realm.app'
+  return 'qr.confirm.realm.unknown'
+}
 
 export function getQrConfirmErrorMessageKey(errorOrCode: unknown): string {
   const code = typeof errorOrCode === 'number' ? errorOrCode : getQrErrorCode(errorOrCode)
@@ -82,6 +98,8 @@ export interface IQrConfirmController {
   scan: Readonly<Ref<QrScanResponse | null>>
   errorKey: Readonly<Ref<string | null>>
   busy: Readonly<Ref<boolean>>
+  /** 当前持有的 ticket（只在内存；终态 / 出错 / dispose 后清空） */
+  ticket: Readonly<Ref<string | null>>
   secondsLeft: Readonly<ComputedRef<number>>
   defaultFocus: typeof QR_CONFIRM_DEFAULT_FOCUS
   load: (ticket: string | null) => Promise<void>
@@ -94,12 +112,16 @@ export function createQrConfirmController(deps: IQrConfirmControllerDeps): IQrCo
   const phase = ref<QrConfirmPhase>('idle')
   const scan = ref<QrScanResponse | null>(null)
   const errorKey = ref<string | null>(null)
-  const busy = ref(false)
   const clock = ref(Date.now())
+  const ticket = ref<string | null>(null)
 
-  let ticket: string | null = null
   let clockTimer: ReturnType<typeof setInterval> | null = null
+  let loadGeneration = 0
   let disposed = false
+
+  // busy 由 phase 派生，不在多个异步分支里手工置位/复位（避免 load(null) /
+  // supersede / dispose 路径遗留 busy=true 卡死按钮）。
+  const busy = computed(() => phase.value === 'loading' || phase.value === 'submitting')
 
   const secondsLeft = computed(() => {
     const expiresAt = scan.value?.expiresAt ?? 0
@@ -123,60 +145,63 @@ export function createQrConfirmController(deps: IQrConfirmControllerDeps): IQrCo
 
   async function load(nextTicket: string | null): Promise<void> {
     stopClock()
-    ticket = nextTicket
+    const generation = ++loadGeneration
+    ticket.value = nextTicket
     scan.value = null
     errorKey.value = null
 
-    if (ticket === null || ticket === '') {
+    if (nextTicket === null || nextTicket === '') {
+      ticket.value = null
       phase.value = 'error'
       errorKey.value = 'qr.confirm.missingTicket'
       return
     }
 
     phase.value = 'loading'
-    busy.value = true
 
     try {
-      const data = await deps.api.scan(ticket)
+      const data = await deps.api.scan(nextTicket)
 
-      if (disposed) return
+      // 后到的 load（例如确认页已挂载时又收到新深链）取代旧请求，旧响应不再覆盖状态。
+      if (disposed || generation !== loadGeneration) return
 
       scan.value = data
       phase.value = 'ready'
       startClock()
     } catch (error) {
-      if (disposed) return
+      if (disposed || generation !== loadGeneration) return
 
+      // 出错即清除内存里的 ticket：失败票不再保留给后续 confirm 请求。
+      ticket.value = null
       phase.value = 'error'
       errorKey.value = getQrConfirmErrorMessageKey(error)
-    } finally {
-      busy.value = false
     }
   }
 
   async function decide(decision: 'approve' | 'deny'): Promise<void> {
-    if (ticket === null || phase.value !== 'ready') return
+    const currentTicket = ticket.value
+    if (currentTicket === null || phase.value !== 'ready') return
 
+    const generation = loadGeneration
     phase.value = 'submitting'
-    busy.value = true
     errorKey.value = null
 
     try {
-      const data = await deps.api.confirm({ ticket, decision })
+      const data = await deps.api.confirm({ ticket: currentTicket, decision })
 
-      if (disposed) return
+      if (disposed || generation !== loadGeneration) return
 
       phase.value = decision === 'approve' ? 'approved' : 'denied'
       scan.value = scan.value === null ? null : { ...scan.value, ...data }
+      // 终态用后即焚：ticket 不再留在控制器内存里。
+      ticket.value = null
       stopClock()
     } catch (error) {
-      if (disposed) return
+      if (disposed || generation !== loadGeneration) return
 
       // 失败回到 ready：确认页保留服务端事实，允许重试 / 重新扫码；不把票自动消费。
       phase.value = 'ready'
       errorKey.value = getQrConfirmErrorMessageKey(error)
-    } finally {
-      busy.value = false
     }
   }
 
@@ -190,6 +215,11 @@ export function createQrConfirmController(deps: IQrConfirmControllerDeps): IQrCo
 
   function dispose(): void {
     disposed = true
+    loadGeneration += 1
+    ticket.value = null
+    scan.value = null
+    errorKey.value = null
+    phase.value = 'idle'
     stopClock()
   }
 
@@ -198,6 +228,7 @@ export function createQrConfirmController(deps: IQrConfirmControllerDeps): IQrCo
     scan,
     errorKey,
     busy,
+    ticket,
     secondsLeft,
     defaultFocus: QR_CONFIRM_DEFAULT_FOCUS,
     load,

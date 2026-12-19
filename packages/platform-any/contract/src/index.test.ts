@@ -49,7 +49,7 @@ import * as contract from './index'
 import { CacheKeyStrategy, MenuTernal, MenuType } from './menu'
 import { WalnutAdminConstSysUserMfaType, WalnutAdminConstSysUserMfaWebauthnTransport } from './mfa'
 import { FilterOpValues, SortOrderValues } from './pagination'
-import { AppPermissions, MePermissions, SystemPermissions } from './permissions'
+import { AppPermissions, SystemPermissions } from './permissions'
 import {
   colorModeConst,
   CVDConst,
@@ -154,6 +154,13 @@ describe('contract snapshots', () => {
 
   it('request header names never change silently', () => {
     expect(RequestHeaders).toMatchSnapshot()
+  })
+
+  // 服务端 CORS allowHeader 由 Object.values(RequestHeaders) 生成；这两项是
+  // mobile-app / miniapp 原生签名通道的头，缺了会在预检阶段被浏览器拒掉（F1）。
+  it('native sign headers are part of RequestHeaders (CORS allowHeader derives from them)', () => {
+    expect(RequestHeaders.SIGN_MODE).toBe('X-Sign-Mode')
+    expect(RequestHeaders.SIGN_KEY_ID).toBe('X-Sign-Key-Id')
   })
 
   // ADR 0042：固定端口列表是 Web 探测 / 桌面绑定 / e2e 三处的同一份真源；
@@ -320,7 +327,7 @@ describe('contract snapshots', () => {
   // 都按字面量匹配）。值零变更的迁移由本快照 + tooling/scripts 的 `contract:permissions`
   // 双闸兜住（C12 从 server spec 迁入）。
   it('permission codes never change silently', () => {
-    expect({ SystemPermissions, AppPermissions, MePermissions }).toMatchSnapshot()
+    expect({ SystemPermissions, AppPermissions }).toMatchSnapshot()
   })
 
   it('api routes never change silently', () => {

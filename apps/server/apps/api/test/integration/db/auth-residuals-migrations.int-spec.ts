@@ -11,6 +11,10 @@ import { AuthDataCanon1793470000000 } from '../../../migrations/1793470000000-Au
 import { AdminMobileClientType1793520000000 } from '../../../migrations/1793520000000-AdminMobileClientType'
 import { AuthClientPolicyRealm1793550000000 } from '../../../migrations/1793550000000-AuthClientPolicyRealm'
 import { DropAdminMobileClient1793560000000 } from '../../../migrations/1793560000000-DropAdminMobileClient'
+import { AuthClientPolicyChannels1793570000000 } from '../../../migrations/1793570000000-AuthClientPolicyChannels'
+import { EnableAppWebDesktopClients1793580000000 } from '../../../migrations/1793580000000-EnableAppWebDesktopClients'
+import { EnableStandardCapForDesktopMobile1793590000000 } from '../../../migrations/1793590000000-EnableStandardCapForDesktopMobile'
+import { EnableMiniappWasmCapOpaque1793600000000 } from '../../../migrations/1793600000000-EnableMiniappWasmCapOpaque'
 
 /**
  * 迁移在**本轮集成库**上的可重放 / 收敛性（不碰 dev 库；库名由 integration globalSetup 生成）。
@@ -109,14 +113,18 @@ async function normalizePolicyTable(): Promise<void> {
 }
 
 /**
- * 本 spec 会把策略表退回 pre-K7b 形态；afterEach 恢复到 K7c 基线（共享库）。
- * schema/行恢复不清配置列，因此还原子六行：配置列全 NULL + status=true，
+ * 本 spec 会把策略表退回 pre-K7b 形态；afterEach 恢复到当前基线（共享库）。
+ * schema/行恢复不清配置列，因此还原子八行：配置列全 NULL + status=true，
  * 仅 `(app, miniapp).on_new_login='replace'` 例外（replace_scope 已被 179350 归一）。
  */
 async function restorePolicyRealmSchema(): Promise<void> {
   await normalizePolicyTable()
   await new AuthClientPolicyRealm1793550000000().up(pg)
   await new DropAdminMobileClient1793560000000().up(pg)
+  await new AuthClientPolicyChannels1793570000000().up(pg)
+  await new EnableAppWebDesktopClients1793580000000().up(pg)
+  await new EnableStandardCapForDesktopMobile1793590000000().up(pg)
+  await new EnableMiniappWasmCapOpaque1793600000000().up(pg)
 
   await pg.query(
     `UPDATE auth_client_policy
@@ -130,16 +138,10 @@ async function restorePolicyRealmSchema(): Promise<void> {
             require_sign = NULL,
             require_cap = NULL,
             require_mfa = NULL,
+            allowed_login_channels = NULL,
+            require_mfa_setup = NULL,
             status = true,
-            updated_at = now()
-      WHERE (realm, client_type) IN (
-        ('admin', 'admin-web'),
-        ('admin', 'admin-desktop'),
-        ('admin', 'miniapp'),
-        ('admin', 'mobile-app'),
-        ('app', 'miniapp'),
-        ('app', 'mobile-app')
-      )`,
+            updated_at = now()`,
   )
   await pg.query(
     `UPDATE auth_client_policy
@@ -256,7 +258,7 @@ describe('179347 数据归一', () => {
     })
   })
 
-  it('策略种子 TTL 归一为 NULL（env 兜底生效）+ 缺行回填 + require_cap 继承（R2 后为 NULL）', async () => {
+  it('策略种子 TTL 归一为 NULL（env 兜底生效）+ 缺行回填 + require_cap 继承', async () => {
     await normalizePolicyTable()
     await pg.query(`
       UPDATE auth_client_policy
@@ -333,8 +335,8 @@ describe('179352 回退护栏：down 不静默删数据', () => {
   // 这里只保留审计历史（不可变）仍会阻止回退的用例。
 })
 
-describe('179355 K7b 策略表 realm 化', () => {
-  it('UP 幂等：K7c 库上重复执行不报错，行矩阵不漂移（已启用行不被翻回 false）', async () => {
+describe('策略表 realm 化', () => {
+  it('UP 幂等：现行库上重复执行不报错，行矩阵不漂移（已启用行不被翻回 false）', async () => {
     const migration = new AuthClientPolicyRealm1793550000000()
     await expect(migration.up(pg)).resolves.toBeUndefined()
     await expect(migration.up(pg)).resolves.toBeUndefined()
@@ -348,7 +350,7 @@ describe('179355 K7b 策略表 realm 化', () => {
     ).toEqual(['admin:miniapp:true', 'admin:mobile-app:true'])
   })
 
-  it('pre-K7b 形态（无 realm 列）→ 回填 legacy realm + 追加 admin native 占位行', async () => {
+  it('旧表形态（无 realm 列）→ 回填 legacy realm + 追加 admin native 占位行', async () => {
     await normalizePolicyTable()
     expect(await columnExists('auth_client_policy', 'realm')).toBe(false)
 
@@ -408,6 +410,10 @@ describe('179355 K7b 策略表 realm 化', () => {
         `UPDATE auth_client_policy SET status = false
           WHERE realm = 'admin' AND client_type IN ('miniapp', 'mobile-app')`,
       )
+      // 当前 (app, admin-web/desktop) 行让 client_type 跨 realm 重复；真实 revert
+      // 顺序会先跑 179358/179357 down（停用 → 删占位行 + 列），这里同样先撤销再回退 179355。
+      await new EnableAppWebDesktopClients1793580000000().down(runner)
+      await new AuthClientPolicyChannels1793570000000().down(runner)
       await new AuthClientPolicyRealm1793550000000().down(runner)
 
       const columns: Array<{ column_name: string }> = await runner.query(
@@ -440,7 +446,7 @@ describe('179355 K7b 策略表 realm 化', () => {
   })
 })
 
-describe('179356 K7c 移除 admin-mobile', () => {
+describe('移除 admin-mobile', () => {
   async function constraintDef(conname: string): Promise<string | null> {
     const rows: Array<{ def: string }> = await pg.query(
       `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = $1`,
@@ -627,7 +633,7 @@ describe('179356 K7c 移除 admin-mobile', () => {
     }
   })
 
-  it('UP：K7b 占位行带显式配置时启用并保留配置（与 DOWN guard 不对称是有意的）', async () => {
+  it('UP：占位行带显式配置时启用并保留配置（与 DOWN guard 不对称是有意的）', async () => {
     const runner = dataSource.createQueryRunner()
     await runner.connect()
     try {
@@ -673,6 +679,364 @@ describe('179356 K7c 移除 admin-mobile', () => {
       await expect(new DropAdminMobileClient1793560000000().down(runner)).rejects.toThrow(
         /已有显式配置/,
       )
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+      await runner.release()
+    }
+  })
+})
+
+describe('179358 启用 app×Web 双端', () => {
+  it('UP 幂等：两行 status=true 且配置列保持 NULL（幂等重复执行不报错）', async () => {
+    const migration = new EnableAppWebDesktopClients1793580000000()
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+
+    const rows: Array<{ realm: string; client_type: string; status: boolean }> = await pg.query(
+      `SELECT realm, client_type, status FROM auth_client_policy
+        WHERE realm = 'app' AND client_type IN ('admin-web', 'admin-desktop')
+        ORDER BY client_type`,
+    )
+    expect(rows).toEqual([
+      { realm: 'app', client_type: 'admin-desktop', status: true },
+      { realm: 'app', client_type: 'admin-web', status: true },
+    ])
+  })
+
+  it('DOWN：显式配置时响亮失败；未配置时退回 status=false 且可再 UP 恢复', async () => {
+    const configuredRunner = dataSource.createQueryRunner()
+    await configuredRunner.connect()
+    try {
+      await configuredRunner.startTransaction()
+      await configuredRunner.query(
+        `UPDATE auth_client_policy SET max_sessions = 7
+          WHERE realm = 'app' AND client_type = 'admin-web'`,
+      )
+      await expect(
+        new EnableAppWebDesktopClients1793580000000().down(configuredRunner),
+      ).rejects.toThrow(/显式配置/)
+    } finally {
+      if (configuredRunner.isTransactionActive) await configuredRunner.rollbackTransaction()
+      await configuredRunner.release()
+    }
+
+    const runner = dataSource.createQueryRunner()
+    await runner.connect()
+    try {
+      await runner.startTransaction()
+      await new EnableAppWebDesktopClients1793580000000().down(runner)
+      const afterDown = await runner.query(
+        `SELECT client_type, status FROM auth_client_policy
+          WHERE realm = 'app' AND client_type IN ('admin-web', 'admin-desktop')
+          ORDER BY client_type`,
+      )
+      expect(afterDown).toEqual([
+        { client_type: 'admin-desktop', status: false },
+        { client_type: 'admin-web', status: false },
+      ])
+
+      await new EnableAppWebDesktopClients1793580000000().up(runner)
+      const afterUp = await runner.query(
+        `SELECT client_type, status FROM auth_client_policy
+          WHERE realm = 'app' AND client_type IN ('admin-web', 'admin-desktop')
+          ORDER BY client_type`,
+      )
+      expect(afterUp).toEqual([
+        { client_type: 'admin-desktop', status: true },
+        { client_type: 'admin-web', status: true },
+      ])
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+      await runner.release()
+    }
+  })
+})
+
+describe('179359 desktop / mobile-app 标准 CAP 归一', () => {
+  it('UP：四行 require_cap 重置为 NULL（保留其它显式配置）且幂等', async () => {
+    const migration = new EnableStandardCapForDesktopMobile1793590000000()
+
+    await pg.query(
+      `UPDATE auth_client_policy
+          SET require_cap = false, max_sessions = 7
+        WHERE realm IN ('admin', 'app')
+          AND client_type IN ('admin-desktop', 'mobile-app')`,
+    )
+    // 非目标端保持显式值（admin-web / miniapp 不应被本迁移改写）
+    await pg.query(
+      `UPDATE auth_client_policy
+          SET require_cap = false
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+
+    const rows: Array<{
+      realm: string
+      client_type: string
+      require_cap: boolean | null
+      max_sessions: number | null
+    }> = await pg.query(
+      `SELECT realm, client_type, require_cap, max_sessions
+         FROM auth_client_policy
+        ORDER BY realm, client_type`,
+    )
+    const byKey = new Map(rows.map((row) => [`${row.realm}:${row.client_type}`, row]))
+
+    for (const key of [
+      'admin:admin-desktop',
+      'app:admin-desktop',
+      'admin:mobile-app',
+      'app:mobile-app',
+    ]) {
+      expect(byKey.get(key)?.require_cap, key).toBeNull()
+      // 只改 require_cap，不动其它显式配置
+      expect(byKey.get(key)?.max_sessions, key).toBe(7)
+    }
+
+    expect(byKey.get('admin:admin-web')?.require_cap).toBe(false)
+    expect(byKey.get('admin:miniapp')?.require_cap).toBeNull()
+    expect(byKey.get('app:miniapp')?.require_cap).toBeNull()
+  })
+
+  it('UP：缺行时按全 NULL + status=true 补齐四行', async () => {
+    await pg.query(
+      "DELETE FROM auth_client_policy WHERE realm = 'app' AND client_type = 'mobile-app'",
+    )
+    await pg.query(
+      "DELETE FROM auth_client_policy WHERE realm = 'admin' AND client_type = 'admin-desktop'",
+    )
+
+    await expect(
+      new EnableStandardCapForDesktopMobile1793590000000().up(pg),
+    ).resolves.toBeUndefined()
+
+    const rows: Array<{
+      realm: string
+      client_type: string
+      status: boolean
+      max_sessions: number | null
+    }> = await pg.query(
+      `SELECT realm, client_type, status, max_sessions
+           FROM auth_client_policy
+          WHERE (realm = 'app' AND client_type = 'mobile-app')
+             OR (realm = 'admin' AND client_type = 'admin-desktop')
+          ORDER BY realm, client_type`,
+    )
+    expect(rows).toEqual([
+      { realm: 'admin', client_type: 'admin-desktop', status: true, max_sessions: null },
+      { realm: 'app', client_type: 'mobile-app', status: true, max_sessions: null },
+    ])
+  })
+
+  it('DOWN：还原 require_cap=NULL（可继续回退 179357/179356 的守卫）；显式配置时响亮失败', async () => {
+    // 显式配置护栏（事务内回滚，不污染共享库）
+    const guardedRunner = dataSource.createQueryRunner()
+    await guardedRunner.connect()
+    try {
+      await guardedRunner.startTransaction()
+      await guardedRunner.query(
+        `UPDATE auth_client_policy SET require_cap = true
+          WHERE realm = 'app' AND client_type = 'admin-desktop'`,
+      )
+      await expect(
+        new EnableStandardCapForDesktopMobile1793590000000().down(guardedRunner),
+      ).rejects.toThrow(/显式/)
+    } finally {
+      if (guardedRunner.isTransactionActive) await guardedRunner.rollbackTransaction()
+      await guardedRunner.release()
+    }
+
+    const falseRunner = dataSource.createQueryRunner()
+    await falseRunner.connect()
+    try {
+      await falseRunner.startTransaction()
+      await falseRunner.query(
+        `UPDATE auth_client_policy SET require_cap = false
+          WHERE realm = 'admin' AND client_type = 'mobile-app'`,
+      )
+      await expect(
+        new EnableStandardCapForDesktopMobile1793590000000().down(falseRunner),
+      ).rejects.toThrow(/显式/)
+    } finally {
+      if (falseRunner.isTransactionActive) await falseRunner.rollbackTransaction()
+      await falseRunner.release()
+    }
+
+    const runner = dataSource.createQueryRunner()
+    await runner.connect()
+    try {
+      await runner.startTransaction()
+      await new EnableStandardCapForDesktopMobile1793590000000().down(runner)
+      const rows: Array<{ realm: string; client_type: string; require_cap: boolean | null }> =
+        await runner.query(
+          `SELECT realm, client_type, require_cap
+             FROM auth_client_policy
+            WHERE realm IN ('admin', 'app')
+              AND client_type IN ('admin-desktop', 'mobile-app')
+            ORDER BY realm, client_type`,
+        )
+      expect(rows.map((row) => `${row.realm}:${row.client_type}`)).toEqual([
+        'admin:admin-desktop',
+        'admin:mobile-app',
+        'app:admin-desktop',
+        'app:mobile-app',
+      ])
+      for (const row of rows) {
+        expect(row.require_cap, `${row.realm}:${row.client_type}`).toBeNull()
+      }
+
+      await new EnableStandardCapForDesktopMobile1793590000000().up(runner)
+      const afterUp: Array<{ require_cap: boolean | null }> = await runner.query(
+        `SELECT require_cap FROM auth_client_policy
+          WHERE realm IN ('admin', 'app')
+            AND client_type IN ('admin-desktop', 'mobile-app')`,
+      )
+      for (const row of afterUp) {
+        expect(row.require_cap).toBeNull()
+      }
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+      await runner.release()
+    }
+  })
+})
+
+describe('179360 miniapp 标准 CAP / OPAQUE 归一', () => {
+  it('UP：两行 require_cap 重置为 NULL 且 status=true（保留其它显式配置）且幂等', async () => {
+    const migration = new EnableMiniappWasmCapOpaque1793600000000()
+
+    await pg.query(
+      `UPDATE auth_client_policy
+          SET require_cap = false, max_sessions = 7, status = false
+        WHERE realm IN ('admin', 'app') AND client_type = 'miniapp'`,
+    )
+    // 非目标端保持显式值（admin-web 不应被本迁移改写）
+    await pg.query(
+      `UPDATE auth_client_policy
+          SET require_cap = false
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+
+    const rows: Array<{
+      realm: string
+      client_type: string
+      require_cap: boolean | null
+      max_sessions: number | null
+      status: boolean
+    }> = await pg.query(
+      `SELECT realm, client_type, require_cap, max_sessions, status
+         FROM auth_client_policy
+        ORDER BY realm, client_type`,
+    )
+    const byKey = new Map(rows.map((row) => [`${row.realm}:${row.client_type}`, row]))
+
+    for (const key of ['admin:miniapp', 'app:miniapp']) {
+      expect(byKey.get(key)?.require_cap, key).toBeNull()
+      expect(byKey.get(key)?.status, key).toBe(true)
+      // 只改 require_cap / status，不动其它显式配置
+      expect(byKey.get(key)?.max_sessions, key).toBe(7)
+    }
+
+    expect(byKey.get('admin:admin-web')?.require_cap).toBe(false)
+  })
+
+  it('UP：缺行时按全 NULL + status=true 补齐两行', async () => {
+    await pg.query("DELETE FROM auth_client_policy WHERE realm = 'app' AND client_type = 'miniapp'")
+    await pg.query(
+      "DELETE FROM auth_client_policy WHERE realm = 'admin' AND client_type = 'miniapp'",
+    )
+
+    await expect(new EnableMiniappWasmCapOpaque1793600000000().up(pg)).resolves.toBeUndefined()
+
+    const rows: Array<{
+      realm: string
+      client_type: string
+      status: boolean
+      require_cap: boolean | null
+      max_sessions: number | null
+    }> = await pg.query(
+      `SELECT realm, client_type, status, require_cap, max_sessions
+         FROM auth_client_policy
+        WHERE client_type = 'miniapp'
+        ORDER BY realm`,
+    )
+    expect(rows).toEqual([
+      {
+        realm: 'admin',
+        client_type: 'miniapp',
+        status: true,
+        require_cap: null,
+        max_sessions: null,
+      },
+      {
+        realm: 'app',
+        client_type: 'miniapp',
+        status: true,
+        require_cap: null,
+        max_sessions: null,
+      },
+    ])
+  })
+
+  it('DOWN：还原 require_cap=NULL（可继续回退 179359）；显式配置时响亮失败', async () => {
+    const guardedRunner = dataSource.createQueryRunner()
+    await guardedRunner.connect()
+    try {
+      await guardedRunner.startTransaction()
+      await guardedRunner.query(
+        `UPDATE auth_client_policy SET require_cap = true
+          WHERE realm = 'admin' AND client_type = 'miniapp'`,
+      )
+      await expect(
+        new EnableMiniappWasmCapOpaque1793600000000().down(guardedRunner),
+      ).rejects.toThrow(/显式/)
+    } finally {
+      if (guardedRunner.isTransactionActive) await guardedRunner.rollbackTransaction()
+      await guardedRunner.release()
+    }
+
+    const falseRunner = dataSource.createQueryRunner()
+    await falseRunner.connect()
+    try {
+      await falseRunner.startTransaction()
+      await falseRunner.query(
+        `UPDATE auth_client_policy SET require_cap = false
+          WHERE realm = 'app' AND client_type = 'miniapp'`,
+      )
+      await expect(new EnableMiniappWasmCapOpaque1793600000000().down(falseRunner)).rejects.toThrow(
+        /显式/,
+      )
+    } finally {
+      if (falseRunner.isTransactionActive) await falseRunner.rollbackTransaction()
+      await falseRunner.release()
+    }
+
+    const runner = dataSource.createQueryRunner()
+    await runner.connect()
+    try {
+      await runner.startTransaction()
+      await new EnableMiniappWasmCapOpaque1793600000000().down(runner)
+      const rows: Array<{ realm: string; require_cap: boolean | null }> = await runner.query(
+        `SELECT realm, require_cap FROM auth_client_policy
+          WHERE client_type = 'miniapp' ORDER BY realm`,
+      )
+      expect(rows.map((row) => row.realm)).toEqual(['admin', 'app'])
+      for (const row of rows) {
+        expect(row.require_cap, row.realm).toBeNull()
+      }
+
+      await new EnableMiniappWasmCapOpaque1793600000000().up(runner)
+      const afterUp: Array<{ require_cap: boolean | null }> = await runner.query(
+        `SELECT require_cap FROM auth_client_policy WHERE client_type = 'miniapp'`,
+      )
+      for (const row of afterUp) {
+        expect(row.require_cap).toBeNull()
+      }
     } finally {
       if (runner.isTransactionActive) await runner.rollbackTransaction()
       await runner.release()

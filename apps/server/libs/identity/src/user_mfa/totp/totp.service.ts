@@ -1,25 +1,49 @@
 import type { EntityManager } from 'typeorm'
-import { Inject, Injectable } from '@nestjs/common'
+import { randomUUID } from 'node:crypto'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { AppTechCacheMfaService } from '@walnut-server/cache'
 import { AppTechCryptoService } from '@walnut-server/crypto'
 import { registerAfterCommitHook } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions'
 
-import type { IIdentityMfaPostVerification } from '../../identity.ports'
+import type { IIdentityMfaEnrollProof, IIdentityMfaPostVerification } from '../../identity.ports'
 import type { IIdentityMfaEnrollInput } from '../mfa.policy.service'
 import { WalnutAdminExceptionDataExists } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
 import isNil from 'lodash/isNil.js'
 import { generateSecret, generateURI, verify } from 'otplib'
 import * as QRCode from 'qrcode'
-import { WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION } from '../../identity.ports'
+import {
+  WALNUT_ADMIN_IDENTITY_MFA_ENROLL_PROOF,
+  WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION,
+} from '../../identity.ports'
 import { SysUserRepositoryService } from '../../user/repo/user.repo.service'
 import { SysUserMfaEntity } from '../entity/user-mfa.entity'
 import { SysUserMfaPolicyService } from '../mfa.policy.service'
 import { SysUserMfaHelperService } from '../mfa.shared.service'
 import { SysUserMfaRepositoryService } from '../repo/user_mfa.repo.service'
-import { SysUserMfaBindTotpDTO, SysUserMfaDeviceVerifyTotpDTO } from './totp.dto'
+import {
+  SysUserMfaBindTotpDTO,
+  SysUserMfaDeviceVerifyTotpDTO,
+  SysUserMfaRegenerateBackupCodesDTO,
+} from './totp.dto'
+
+/** TOTP 时间容差：±30 秒（otplib epochTolerance 口径，保留既有登录体验） */
+const TOTP_EPOCH_TOLERANCE_SECONDS = 30
+/**
+ * 防重放时间步键 TTL：180 秒。一个时间步的码在 ±30s 容差下最长约 90 秒内仍可能通过
+ * otplib 校验；TTL 取 6 个周期留足时钟抖动余量，过期后旧码本身已越窗。
+ */
+export const TOTP_REPLAY_TTL_SECONDS = 180
+
+/** PG 唯一冲突（23505）：驱动 / TypeORM 包装层下 code 可能在 driverError 上 */
+function isPgUniqueViolation(error: unknown): boolean {
+  const candidate = error as { code?: string; driverError?: { code?: string } } | null | undefined
+
+  return candidate?.code === '23505' || candidate?.driverError?.code === '23505'
+}
 
 /**
  * 迁移：Mongo model 直持 → SysUserMfaRepositoryService（PG）。
@@ -33,6 +57,7 @@ import { SysUserMfaBindTotpDTO, SysUserMfaDeviceVerifyTotpDTO } from './totp.dto
 @Injectable()
 export class SysUserMfaTotpService {
   private readonly MFA_ENCRYPTION_KEY = 'crypto.mfaKey'
+  private readonly logger = new Logger(SysUserMfaTotpService.name)
 
   private issuer: string
 
@@ -49,6 +74,8 @@ export class SysUserMfaTotpService {
     private readonly mfaPostVerification: IIdentityMfaPostVerification,
     private readonly userRepo: SysUserRepositoryService,
     private readonly mfaPolicyService: SysUserMfaPolicyService,
+    @Inject(WALNUT_ADMIN_IDENTITY_MFA_ENROLL_PROOF)
+    private readonly mfaEnrollProof: IIdentityMfaEnrollProof,
   ) {
     this.issuer = this.configService.get('app.name')!
   }
@@ -147,7 +174,11 @@ export class SysUserMfaTotpService {
       throw new WalnutAdminExceptionBadRequest()
     }
 
-    // check if TOTP device already bound
+    // 同一 user+device 绑定串行化：后到者持锁后重读看到已存在行 → 受控 alreadyBound，
+    // 不消费自己的票 / 不认领时间步 / 不落重复行；无事务调用由部分唯一索引兜底。
+    await this.lockTotpBind(userId, deviceId, em)
+
+    // check if TOTP device already bound（持锁后重读，READ COMMITTED 下看到先提交行）
     const existingTotp = await this.sysUserMfaRepo.findTotpByUserIdAndDeviceId(userId, deviceId, em)
 
     if (existingTotp) {
@@ -171,10 +202,19 @@ export class SysUserMfaTotpService {
       token: dto.code,
       // v13 uses epochTolerance instead of window
       // epochTolerance: 30 means ±30 seconds (equivalent to window: 1 with 30s step)
-      epochTolerance: 30,
+      epochTolerance: TOTP_EPOCH_TOLERANCE_SECONDS,
     })
 
-    if (!result.valid) {
+    if (!result.valid || !('timeStep' in result)) {
+      throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.verifyCodeError' })
+    }
+
+    // 绑定前先原子认领时间步（与登录 verify 共用同一 factorId = 预生成行 id）：
+    // 绑定用过的码不能紧接着被登录链重放；重放 / Redis 故障都在消费再认证票之前失败
+    // （不烧票；Redis 不可用 fail-closed 50302）。
+    const mfaRowId = randomUUID()
+    const claimed = await this.claimTotpTimeStep(userId, mfaRowId, result.timeStep)
+    if (!claimed) {
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.verifyCodeError' })
     }
 
@@ -191,32 +231,44 @@ export class SysUserMfaTotpService {
     // generate backup codes
     const backupCodes = this.sysUserMfaDeviceHelperService.generateBackupCodes(10)
 
-    // create totp record：密文 + hash 后的备用码同一行落库（phase2 4.12，
-    // 备用码不再是独立 backup_codes 行）。备用码改用确定性哈希（sha256(domain:userId:code)）后再逐项
-    // AES-GCM 加密存 array —— 旧实现的随机盐 hash 校验时必然 miss（备用码不可用）。
-    await this.sysUserMfaRepo.createMfa(
-      {
-        userId,
-        type: 'totp',
-        deviceId,
-        name: dto.name,
-        totpSecretCiphertext: encryptedSecret,
-        backupCodesCiphertext: backupCodes.map((code) =>
-          this.cryptoService.encrypt(
-            this.sysUserMfaDeviceHelperService.hashBackupCode(userId, code),
-            this.MFA_ENCRYPTION_KEY,
+    // create totp record：密文 + 备用码同段落库（备用码先用确定性哈希
+    // sha256(domain:userId:code) 再逐项 AES-GCM 加密；旧随机盐 hash 校验必然 miss）。
+    // id 预生成：与上方时间步认领的 factorId 同键，绑定码在登录 verify 侧也视为已用过。
+    try {
+      await this.sysUserMfaRepo.createMfa(
+        {
+          id: mfaRowId,
+          userId,
+          type: 'totp',
+          deviceId,
+          name: dto.name,
+          totpSecretCiphertext: encryptedSecret,
+          backupCodesCiphertext: backupCodes.map((code) =>
+            this.cryptoService.encrypt(
+              this.sysUserMfaDeviceHelperService.hashBackupCode(userId, code),
+              this.MFA_ENCRYPTION_KEY,
+            ),
           ),
-        ),
-        status: true,
-        lastUsedAt: new Date(),
-      },
-      em,
-    )
+          status: true,
+          lastUsedAt: new Date(),
+        },
+        em,
+      )
+    } catch (error) {
+      // 部分唯一索引 uq_user_mfa_totp_device 兜底：并发 / 无事务直调仍撞 23505 时
+      // 翻译为受控 40000 alreadyBound（事务回滚，不留重复行），不暴露 50000。
+      if (isPgUniqueViolation(error)) {
+        throw new WalnutAdminExceptionBadRequest({
+          errMsg: 'business.auth.mfa.totp.alreadyBound',
+        })
+      }
+      throw error
+    }
 
     // / -A：ticket 只服务于**首次开启**的收尾；已配置账号换绑不签发
     if (firstSetup && !isNil(enroll.sessionId) && enroll.sessionId !== '') {
       registerAfterCommitHook(async () => {
-        await this.cacheMfaService.setVerificationTicket(userId, deviceId, enroll.sessionId)
+        await this.cacheMfaService.setVerificationTicket(userId, deviceId, enroll.sessionId, 'totp')
       })
     }
 
@@ -231,12 +283,16 @@ export class SysUserMfaTotpService {
   }
 
   /**
-   * 校验 TOTP / 备用码（登录链与敏感操作共用的唯一实现）。
-   * 6 位数字走 otplib（epochTolerance=30），否则回落备用码（归一化 → 解密 → 常量时间
-   * 比对，命中即消费）。失败：未绑定 → 40401；码不对 → 40000 verifyCodeError。
-   * `em` 非空时读 secret/备用码走悲观写锁（并发同一备用码只消费一次）。
+   * 校验 TOTP / 备用码（登录链与敏感操作共用的唯一实现）：6 位码走 otplib
+   * （epochTolerance=30）+ 原子时间步防重放，否则回落一次性备用码。
+   * 失败：未绑定 40401；码错/重放 40000 verifyCodeError；Redis 不可用 50302（fail-closed）。
+   * `em` 非空时读走悲观写锁（并发同一备用码只消费一次）。
    */
-  async verifyTotpOrBackupCode(userId: string, code: string, em?: EntityManager): Promise<void> {
+  async verifyTotpOrBackupCode(
+    userId: string,
+    code: string,
+    em?: EntityManager,
+  ): Promise<'totp' | 'backup'> {
     // 同一事务内读 secret + 备用码列表并加行锁：并发用同一枚备用码时只有一路能消费
     const totpDevice = await this.sysUserMfaRepo.findTotpWithSecretAndBackupCodesByUserId(
       userId,
@@ -248,36 +304,7 @@ export class SysUserMfaTotpService {
       throw new WalnutAdminExceptionDataNotFound()
     }
 
-    let verified = false
-
-    // 6 位数字串才可能是 TOTP；备用码是 12 位字母数字（3x4），无需交给 otplib
-    if (/^\d{6}$/.test(code)) {
-      // decrypt TOTP secret using crypto service
-      const secret = this.cryptoService.decrypt(
-        totpDevice.totpSecretCiphertext,
-        this.MFA_ENCRYPTION_KEY,
-      )
-
-      // verify TOTP code using v13 async API
-      const result = await verify({
-        strategy: 'totp',
-        secret,
-        token: code,
-        // v13 uses epochTolerance instead of window
-        epochTolerance: 30,
-      })
-
-      verified = result.valid
-    }
-
-    // TOTP 未命中 → 回落备用码；命中即从列表删除（一次性）
-    if (!verified) {
-      verified = this.consumeBackupCode(totpDevice, userId, code)
-    }
-
-    if (!verified) {
-      throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.verifyCodeError' })
-    }
+    const factor = await this.assertTotpOrBackupCodeProof(totpDevice, userId, code)
 
     // update last used time（TOTP 与备用码两条成功路径共用）
     totpDevice.lastUsedAt = new Date()
@@ -287,6 +314,131 @@ export class SysUserMfaTotpService {
     // 同一事务立即回落，不能等到日 cron（否则出现「mfa_setup=true + 零启用因子」）。
     if (!totpDevice.status) {
       await this.syncMfaSetupIfNoEnabledFactor(userId, em)
+    }
+
+    return factor
+  }
+
+  /**
+   * 重新生成 TOTP 备用码：事务内整组原子替换旧码（立即失效），旧 secret/二维码永不重显。
+   * 门槛：`MFA_ENROLL` 再认证 ticket（成功写前才消费）+ 现有因子证明（TOTP / 未用备用码）。
+   * 不记录 secret / 码；并发由行锁 + TOTP 时间步 CAS 串行化。
+   */
+  async regenerateBackupCodes(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    dto: SysUserMfaRegenerateBackupCodesDTO,
+    em?: EntityManager,
+  ): Promise<{ backupCodes: string[] }> {
+    const reauthToken = dto?.reauthToken ?? ''
+
+    // start 腿：只验不消费（码输错 / 网络重试不烧掉再认证证明）；错误由端口统一抛 40103。
+    await this.mfaEnrollProof.assertEnrollTicket(userId, deviceId, sessionId, reauthToken)
+
+    const totpDevice = await this.sysUserMfaRepo.findTotpWithSecretAndBackupCodesByUserId(
+      userId,
+      em,
+      !isNil(em),
+    )
+
+    if (!totpDevice || totpDevice.totpSecretCiphertext === null) {
+      throw new WalnutAdminExceptionDataNotFound()
+    }
+
+    await this.assertTotpOrBackupCodeProof(totpDevice, userId, dto?.code ?? '')
+
+    // 写因子前才原子消费票据（并发同票只有一方成功；失败事务回滚不写新码）。
+    await this.mfaEnrollProof.consumeEnrollTicket(userId, deviceId, sessionId, reauthToken)
+
+    const backupCodes = this.sysUserMfaDeviceHelperService.generateBackupCodes(10)
+    totpDevice.backupCodesCiphertext = backupCodes.map((code) =>
+      this.cryptoService.encrypt(
+        this.sysUserMfaDeviceHelperService.hashBackupCode(userId, code),
+        this.MFA_ENCRYPTION_KEY,
+      ),
+    )
+    totpDevice.status = true
+    totpDevice.lastUsedAt = new Date()
+    await this.sysUserMfaRepo.saveMfa(totpDevice, em)
+
+    return { backupCodes }
+  }
+
+  /**
+   * 因子证明核心：TOTP 走时间步防重放 CAS；否则走一次性备用码。
+   * 只在内存中修改行（消费备用码），落盘由调用方决定（verify 保存原行；regenerate 替换整组码）。
+   */
+  private async assertTotpOrBackupCodeProof(
+    totpDevice: SysUserMfaEntity,
+    userId: string,
+    code: string,
+  ): Promise<'totp' | 'backup'> {
+    // 6 位数字串才可能是 TOTP；备用码是 12 位字母数字（3x4），无需交给 otplib
+    if (/^\d{6}$/.test(code)) {
+      const secret = this.cryptoService.decrypt(
+        totpDevice.totpSecretCiphertext!,
+        this.MFA_ENCRYPTION_KEY,
+      )
+
+      const result = await verify({
+        strategy: 'totp',
+        secret,
+        token: code,
+        epochTolerance: TOTP_EPOCH_TOLERANCE_SECONDS,
+      })
+
+      if (result.valid && 'timeStep' in result) {
+        if (await this.claimTotpTimeStep(userId, totpDevice.id, result.timeStep)) {
+          return 'totp'
+        }
+      }
+    }
+
+    // TOTP 未命中（或时间步重放）→ 回落备用码；命中即从列表删除（一次性）
+    if (this.consumeBackupCode(totpDevice, userId, code)) {
+      return 'backup'
+    }
+
+    throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.verifyCodeError' })
+  }
+
+  /**
+   * 同一 user+device 的 TOTP 绑定串行化（事务级 advisory xact lock，随事务提交/回滚释放）。
+   * 与身份写路径同一套 `hashtextextended(key, 0)` 取锁方式；只有真实事务的 em 才加锁。
+   */
+  private async lockTotpBind(userId: string, deviceId: string, em?: EntityManager): Promise<void> {
+    if (em?.queryRunner?.isTransactionActive !== true) return
+
+    await em.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+      `mfa.totp.bind:${userId}:${deviceId}`,
+    ])
+  }
+
+  /**
+   * 原子认领 TOTP 时间步：按 `userId + sys_user_mfa.id` 单调递增，并发提交同一时间步的
+   * 码只有一个请求能成功。Redis 故障 → 50302（fail-closed）；日志只记录标识与异常名，
+   * 不记录 secret / 验证码 / 备用码。
+   */
+  private async claimTotpTimeStep(
+    userId: string,
+    factorId: string,
+    timeStep: number,
+  ): Promise<boolean> {
+    try {
+      return await this.cacheMfaService.claimTotpTimeStep(
+        userId,
+        factorId,
+        timeStep,
+        TOTP_REPLAY_TTL_SECONDS,
+      )
+    } catch (error) {
+      this.logger.warn(
+        `TOTP replay guard unavailable: userId=${userId}, factorId=${factorId}, error=${
+          error instanceof Error ? error.name : 'unknown'
+        }`,
+      )
+      throw new WalnutAdminExceptionServiceUnavailableDependencyDown()
     }
   }
 
@@ -332,17 +484,23 @@ export class SysUserMfaTotpService {
     dto: SysUserMfaDeviceVerifyTotpDTO,
     em?: EntityManager,
   ) {
-    await this.verifyTotpOrBackupCode(user.userId, dto.code, em)
+    const factor = await this.verifyTotpOrBackupCode(user.userId, dto.code, em)
+
+    // 备用码是一次性恢复凭据，不授予长期设备信任：即使客户端声明 trusted=true 也按
+    // trusted=false 处理（仍写本次会话的 verified 缓存，响应契约不变）。
+    const trusted = factor === 'totp' && dto.trusted === true
 
     // post verification
     // post verification 全链 PG —— 单 em 透传
     return this.mfaPostVerification.handlePostVerification(
-      dto.trusted,
+      trusted,
       jti,
       user.sid!,
       user.userId,
       deviceId,
       em,
+      // 审计归因：verifyTotpOrBackupCode 的实际命中因子（备用码不授予设备信任，见上）
+      factor === 'backup' ? 'backup_code' : 'totp',
     )
   }
 
@@ -396,9 +554,9 @@ export class SysUserMfaTotpService {
    * 换绑的前置；禁用（`updateStatus(false)`）只临时关闭因子。只有显式解绑才在同一
    * 事务里把账号级 `mfa_setup` 立即回落 false（cron 只做最终收敛）。
    */
-  async unbindTotp(userId: string, deviceId: string, em?: EntityManager) {
-    // -A：已配置 MFA 的账号解绑必须先证明既有因子（否则第一因子 AT 可清掉第二因子）
-    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, em)
+  async unbindTotp(userId: string, deviceId: string, sessionId: string, em?: EntityManager) {
+    // -A：已配置 MFA 的账号解绑必须先证明既有因子（会话级证明，否则第一因子 AT 可清掉第二因子）
+    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, sessionId, em)
 
     const deletedCount = await this.sysUserMfaRepo.deleteByUserIdAndType(userId, 'totp', em)
 
@@ -418,8 +576,14 @@ export class SysUserMfaTotpService {
    * 再走 generate/bind 拿 ticket 完成 MFA 绕过。因此与 unbind 同判据：已配置账号
    * 必须先有第二因子证明（`AUTH:MFA:VERIFIED` 或 trusted 设备），否则 40115。
    */
-  async updateStatus(userId: string, deviceId: string, status: boolean, em?: EntityManager) {
-    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, em)
+  async updateStatus(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    status: boolean,
+    em?: EntityManager,
+  ) {
+    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, sessionId, em)
 
     const result = await this.sysUserMfaRepo.updateStatusByUserIdAndType(userId, 'totp', status, em)
 

@@ -208,7 +208,13 @@ export class SysUserSharedService {
     await this.checkUserAndRoleStatus(user)
 
     // Step 2.5 - get user device trusted status
-    const isTrusted = await this.sysUserDeviceSharedService.getUserDeviceTrusted(user.id, deviceId)
+    // em 透传：调用方与设备活跃写腿在同一 PG 事务里时（如 QR exchange），信任判定必须读
+    // 本事务的视图，否则看不到同事务刚 touch 的 last_active_at（READ COMMITTED）。
+    const isTrusted = await this.sysUserDeviceSharedService.getUserDeviceTrusted(
+      user.id,
+      deviceId,
+      em,
+    )
 
     // Step 3 - construct access token payload（av 由签发点复读比对后覆盖）
     const tokenPayload = await this.tokenService.getJwtAccessTokenPayload(user, {

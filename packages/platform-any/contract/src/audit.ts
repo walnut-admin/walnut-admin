@@ -29,7 +29,10 @@ export const WalnutAdminConstDecoratorLogAuthType = {
   OTP_EMAIL: 'emailAddress',
   OTP_PHONE: 'phoneNumber',
 
-  /** app realm 账号密码登录（B4，无 WASM；落库值同步 `ck_log_auth_type`） */
+  /**
+   * 历史 app realm 账号密码登录（B4）的落库值；旧登录通道已硬切移除，
+   * 仅保留用于读取 / 展示历史 `sys_log_auth.type='password'` 数据（同步 CHECK）。
+   */
   APP_PASSWORD: 'password',
 
   OAUTH_GITHUB: 'github',

@@ -25,6 +25,17 @@ function createService(result: typeof CRITICAL_RESULT) {
     },
     getPreAuthCriticalFactors: () => new Set<string>(),
     getPostAuthCriticalFactors: () => new Set<string>(),
+    resolveThresholds: async () => ({
+      thresholds: {
+        device: { newDeviceDays: 1, recentDeviceDays: 7 },
+        userDevice: { inactiveDays: 30 },
+        failedLogin: { threshold: 5 },
+        rate: { ip1m: 120, ip5m: 400, device1m: 120, user1m: 120 },
+      },
+      riskLevel: { critical: 0.8, high: 0.6, medium: 0.3, low: 0 },
+      value: {},
+      decision: {},
+    }),
   }
 
   const evaluator = {

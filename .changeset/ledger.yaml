@@ -233,6 +233,61 @@
     - strong-spiders-cry
     - tame-kiwis-compare
     - tiny-emus-think
+"@walnut/admin@0.3.0":
+  dir: apps/admin
+  intents:
+    - brave-fireants-nail
+    - brave-jokes-pump
+    - brave-onions-press
+    - bright-trains-watch
+    - calm-forks-cover
+    - clean-bears-bet
+    - clever-pumas-enjoy
+    - cool-owls-mix
+    - curly-doors-begin
+    - curvy-ravens-dig
+    - eager-rings-play
+    - empty-camels-rhyme
+    - empty-keys-drum
+    - famous-mice-jog
+    - fluffy-olives-stay
+    - good-forks-hunt
+    - great-fireants-enjoy
+    - great-hairs-sit
+    - great-kids-warn
+    - hungry-elephants-brush
+    - hungry-horses-float
+    - itchy-cooks-promise
+    - khaki-mangos-float
+    - large-mangos-think
+    - lazy-wombats-repeat
+    - loud-planes-start
+    - neat-frogs-tell
+    - old-kiwis-tan
+    - pretty-birds-sort
+    - proud-forks-drop
+    - quick-keys-worry
+    - quick-pigs-add
+    - rare-zebras-tap
+    - real-cats-agree
+    - real-sheep-work
+    - shaggy-goats-poke
+    - shaggy-trees-return
+    - shiny-snakes-design
+    - shiny-spiders-add
+    - small-doors-refuse
+    - smooth-elephants-give
+    - tall-falcons-camp
+    - tame-mangos-shake
+    - thick-planes-jog
+    - thick-tips-visit
+    - thick-tools-roll
+    - thin-forks-bet
+    - tiny-geese-join
+    - tiny-pumas-teach
+    - vast-ducks-know
+    - wet-tips-crash
+    - wild-onions-agree
 "@walnut/api-types@0.2.0":
   dir: packages/generated/api-types
   intents:
@@ -280,6 +335,33 @@
     - soft-donkeys-speak
     - tall-cows-scream
     - wise-eggs-exist
+"@walnut/api-types@0.3.0":
+  dir: packages/generated/api-types
+  intents:
+    - calm-forks-cover
+    - clean-bears-bet
+    - fluffy-fireants-act
+    - great-kids-warn
+    - hungry-horses-float
+    - large-mangos-think
+    - real-cats-agree
+    - real-wombats-retire
+    - silly-waves-bet
+    - smooth-elephants-give
+    - thick-peaches-occur
+    - thin-forks-bet
+    - tiny-bats-taste
+    - tiny-geese-join
+"@walnut/auth-sdk@0.3.0":
+  dir: packages/platform-any/sdk/auth
+  intents:
+    - fluffy-squids-lie
+    - good-forks-hunt
+    - great-hairs-sit
+    - khaki-suns-walk
+    - sour-cats-act
+    - tall-falcons-camp
+    - wild-trains-beam
 "@walnut/client@0.1.0":
   dir: packages/platform-web/client
   intents:
@@ -323,6 +405,20 @@
     - bright-plums-sin
     - good-clocks-joke
     - strong-queens-type
+"@walnut/client@0.3.0":
+  dir: packages/platform-web/client
+  intents:
+    - brave-elephants-carry
+    - brave-fireants-nail
+    - chilly-mangos-tan
+    - clever-pumas-enjoy
+    - curvy-ravens-dig
+    - khaki-mangos-float
+    - proud-maps-design
+    - quick-clocks-arrive
+    - quick-keys-worry
+    - real-cats-agree
+    - real-sheep-work
 "@walnut/commitlint-config@0.1.0":
   dir: packages/tooling/commitlint-config
   intents:
@@ -347,6 +443,15 @@
   dir: tooling/commitlint-config
   intents:
     - wicked-rocks-wink
+"@walnut/commitlint-config@0.3.0":
+  dir: tooling/commitlint-config
+  intents:
+    - brave-fireants-nail
+    - bright-trains-watch
+    - great-hairs-sit
+    - khaki-mangos-float
+    - old-kiwis-tan
+    - proud-spiders-begin
 "@walnut/contract@0.1.0":
   dir: packages/platform-any/contract
   intents:
@@ -419,6 +524,48 @@
     - tall-cows-scream
     - wise-eggs-exist
     - young-cooks-pay
+"@walnut/contract@0.3.0":
+  dir: packages/platform-any/contract
+  intents:
+    - bright-trains-watch
+    - calm-forks-cover
+    - clean-bears-bet
+    - curly-doors-begin
+    - dry-rabbits-behave
+    - fluffy-olives-stay
+    - friendly-tigers-yell
+    - great-kids-warn
+    - honest-boats-sin
+    - honest-dodos-jog
+    - hungry-horses-float
+    - loud-planes-start
+    - nice-moons-do
+    - olive-tips-boil
+    - polite-wombats-complain
+    - quiet-spoons-greet
+    - rare-seas-draw
+    - rare-zebras-tap
+    - real-cats-agree
+    - silly-waves-bet
+    - smooth-elephants-give
+    - smooth-lamps-marry
+    - tall-peaches-ring
+    - tame-zebras-hunt
+    - thin-flies-flash
+    - thin-forks-bet
+    - tiny-bats-taste
+    - tiny-geese-join
+    - vast-planes-exist
+    - young-carrots-lick
+"@walnut/crypto-sdk@0.3.0":
+  dir: packages/platform-any/sdk/crypto
+  intents:
+    - brave-fireants-nail
+    - curvy-ravens-dig
+    - khaki-suns-walk
+    - old-grapes-occur
+    - shiny-spiders-begin
+    - wild-trains-beam
 "@walnut/desktop@0.2.0":
   dir: apps/desktop
   intents:
@@ -442,6 +589,15 @@
     - short-poets-brake
     - soft-donkeys-speak
     - tiny-buses-study
+"@walnut/desktop@0.3.0":
+  dir: apps/desktop
+  intents:
+    - friendly-elephants-repair
+    - light-cobras-warn
+    - mighty-boxes-destroy
+    - nice-squids-roll
+    - smooth-elephants-give
+    - weak-suns-sit
 "@walnut/docs@0.1.0":
   dir: apps/docs
   intents:
@@ -629,6 +785,28 @@
   dir: apps/docs
   intents:
     - thick-wasps-pump
+"@walnut/docs@0.3.0":
+  dir: apps/docs
+  intents:
+    - bright-trains-watch
+    - calm-forks-cover
+    - fluffy-seals-melt
+    - good-forks-hunt
+    - great-fireants-enjoy
+    - honest-boats-sin
+    - hungry-horses-float
+    - khaki-suns-walk
+    - olive-tips-boil
+    - pretty-geese-poke
+    - proud-spiders-begin
+    - quick-keys-worry
+    - real-cats-agree
+    - sharp-wasps-relate
+    - smooth-lamps-marry
+    - thin-forks-bet
+    - tiny-geese-join
+    - weak-tips-flash
+    - wicked-kings-stay
 "@walnut/e2e@0.2.0":
   dir: apps/e2e
   intents:
@@ -678,6 +856,13 @@
   intents:
     - fair-lions-run
     - wild-pears-scream
+"@walnut/e2e@0.3.0":
+  dir: apps/e2e
+  intents:
+    - bright-dragons-train
+    - calm-forks-cover
+    - sharp-wasps-relate
+    - vast-planes-exist
 "@walnut/eslint-config@0.1.0":
   dir: packages/tooling/eslint-config
   intents:
@@ -790,6 +975,48 @@
     - tough-doors-repeat
     - warm-carrots-kick
     - wicked-ravens-wink
+"@walnut/miniapp@0.3.0":
+  dir: apps/miniapp
+  intents:
+    - bright-trains-watch
+    - calm-forks-cover
+    - clever-books-warn
+    - curly-doors-begin
+    - curly-tools-fetch
+    - eager-buses-kick
+    - eager-rings-play
+    - empty-carrots-add
+    - fresh-fishes-throw
+    - gentle-pears-know
+    - good-donkeys-drum
+    - good-forks-hunt
+    - great-fireants-enjoy
+    - great-kids-warn
+    - honest-boats-sin
+    - honest-dodos-jog
+    - hungry-horses-float
+    - khaki-rocks-lick
+    - little-jokes-thank
+    - loud-planes-start
+    - loud-walls-type
+    - lucky-foxes-exist
+    - mighty-knives-teach
+    - olive-tips-boil
+    - pretty-geese-poke
+    - purple-hats-change
+    - quick-cooks-live
+    - quiet-plums-shine
+    - rare-zebras-tap
+    - real-cats-agree
+    - smooth-eels-marry
+    - smooth-stars-draw
+    - soft-eels-drum
+    - tall-falcons-camp
+    - thin-forks-bet
+    - tiny-geese-join
+    - weak-pigs-yawn
+    - wet-bees-cheat
+    - young-carrots-lick
 "@walnut/mobile-app@0.2.0":
   dir: apps/mobile-app
   intents:
@@ -807,6 +1034,44 @@
     - kind-falcons-enjoy
     - kind-suns-design
     - thick-dogs-relax
+"@walnut/mobile-app@0.3.0":
+  dir: apps/mobile-app
+  intents:
+    - bright-trains-watch
+    - calm-forks-cover
+    - clean-bears-bet
+    - curly-doors-begin
+    - curly-tools-fetch
+    - eager-rings-play
+    - empty-birds-hunt
+    - fair-shoes-tie
+    - friendly-tigers-yell
+    - good-forks-hunt
+    - great-fireants-enjoy
+    - great-kids-warn
+    - honest-boats-sin
+    - honest-dodos-jog
+    - hungry-horses-float
+    - kind-keys-switch
+    - loud-planes-start
+    - mighty-knives-teach
+    - new-walls-film
+    - olive-tips-boil
+    - orange-eagles-act
+    - proud-flowers-tickle
+    - rare-zebras-tap
+    - real-cats-agree
+    - real-pears-compare
+    - short-books-care
+    - short-mails-happen
+    - silly-lemons-throw
+    - sweet-cherries-lick
+    - tall-falcons-camp
+    - thin-forks-bet
+    - tiny-geese-join
+    - weak-flowers-compete
+    - weak-pigs-yawn
+    - young-carrots-lick
 "@walnut/release@0.1.0":
   dir: packages/tooling/release
   intents:
@@ -873,6 +1138,35 @@
   intents:
     - brave-icons-destroy
     - silent-camels-ring
+"@walnut/release@0.3.0":
+  dir: tooling/release
+  intents:
+    - brave-fireants-nail
+    - bright-trains-watch
+    - great-hairs-sit
+    - khaki-mangos-float
+    - old-kiwis-tan
+    - proud-spiders-begin
+    - wicked-kings-stay
+"@walnut/request@0.3.0":
+  dir: packages/business/request
+  intents:
+    - angry-cows-care
+    - calm-forks-cover
+    - clever-pumas-enjoy
+    - curly-doors-begin
+    - eager-rings-play
+    - good-forks-hunt
+    - large-hairs-jog
+    - light-books-sniff
+    - loud-planes-start
+    - modern-elephants-remember
+    - old-kiwis-tan
+    - pretty-geese-poke
+    - rare-zebras-tap
+    - real-cats-agree
+    - tall-falcons-camp
+    - young-carrots-lick
 "@walnut/scripts@0.1.0":
   dir: packages/tooling/scripts
   intents:
@@ -1170,6 +1464,29 @@
   dir: tooling/scripts
   intents:
     - empty-snakes-shake
+"@walnut/scripts@0.3.0":
+  dir: tooling/scripts
+  intents:
+    - brave-fireants-nail
+    - calm-ants-act
+    - dry-jokes-think
+    - fair-seas-shave
+    - fluffy-seals-melt
+    - great-hairs-sit
+    - hungry-bats-dream
+    - khaki-mangos-float
+    - khaki-suns-walk
+    - light-roses-flow
+    - mighty-pumas-serve
+    - neat-frogs-tell
+    - old-kiwis-tan
+    - pretty-geese-poke
+    - proud-chairs-smoke
+    - proud-spiders-begin
+    - purple-ravens-tease
+    - vast-planes-exist
+    - warm-flies-burn
+    - weak-tips-flash
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
@@ -1475,6 +1792,123 @@
   intents:
     - empty-snakes-shake
     - modern-rabbits-hope
+"@walnut/server@0.3.0":
+  dir: apps/server
+  intents:
+    - brave-falcons-speak
+    - breezy-jobs-wink
+    - bright-trains-watch
+    - calm-ants-act
+    - calm-forks-cover
+    - clean-bears-bet
+    - clean-moles-teach
+    - clever-hairs-run
+    - curly-doors-begin
+    - dry-lizards-remain
+    - dry-rabbits-behave
+    - eager-rings-play
+    - eager-wolves-tan
+    - early-maps-share
+    - early-mugs-report
+    - empty-keys-drum
+    - fair-crabs-play
+    - famous-mice-jog
+    - fluffy-olives-stay
+    - friendly-pigs-explode
+    - friendly-tigers-yell
+    - funny-foxes-cheat
+    - gentle-keys-compete
+    - gentle-moons-design
+    - giant-monkeys-punch
+    - good-spiders-brush
+    - great-emus-change
+    - great-fireants-enjoy
+    - great-kids-warn
+    - happy-cherries-relax
+    - honest-boats-sin
+    - honest-dodos-jog
+    - hungry-bats-dream
+    - hungry-elephants-brush
+    - hungry-horses-float
+    - khaki-kids-design
+    - large-mangos-think
+    - lazy-turkeys-agree
+    - light-flies-know
+    - light-wolves-tan
+    - loud-planes-start
+    - lucky-forks-whisper
+    - mighty-plums-tie
+    - nice-queens-fry
+    - old-mails-attack
+    - old-olives-rescue
+    - olive-tips-boil
+    - pretty-geese-poke
+    - proud-tools-reply
+    - quick-boxes-sell
+    - quick-jars-destroy
+    - rare-owls-swim
+    - rare-seas-draw
+    - rare-zebras-tap
+    - real-cats-agree
+    - real-lizards-mix
+    - real-mice-juggle
+    - real-trees-peel
+    - real-wombats-retire
+    - shaggy-cats-float
+    - shaggy-flies-grow
+    - shaggy-trees-return
+    - sharp-clocks-tap
+    - sharp-crabs-reflect
+    - sharp-wasps-relate
+    - silent-trains-marry
+    - silly-waves-bet
+    - small-cobras-type
+    - smart-dragons-ring
+    - smooth-elephants-give
+    - smooth-lamps-marry
+    - soft-kings-march
+    - sour-roses-reflect
+    - spicy-zebras-cover
+    - tall-ants-relate
+    - tall-planes-double
+    - thick-cups-sell
+    - thick-peaches-occur
+    - thin-books-begin
+    - thin-forks-bet
+    - tiny-bats-taste
+    - tiny-geese-join
+    - vast-planes-exist
+    - warm-socks-clean
+    - weak-lamps-mix
+    - weak-tips-flash
+    - wicked-olives-walk
+    - wild-trains-beam
+    - young-carrots-lick
+"@walnut/sign-sdk@0.3.0":
+  dir: packages/platform-any/sdk/sign
+  intents:
+    - curly-doors-begin
+    - eager-rings-play
+    - great-fireants-enjoy
+    - honest-boats-sin
+    - hungry-horses-float
+    - khaki-suns-walk
+    - proud-spiders-begin
+    - rare-zebras-tap
+    - real-cats-agree
+    - thin-forks-bet
+    - tiny-geese-join
+"@walnut/storage-sdk@0.3.0":
+  dir: packages/platform-any/sdk/storage
+  intents:
+    - khaki-mangos-float
+    - khaki-suns-walk
+    - mighty-knives-teach
+    - quick-keys-worry
+    - real-sheep-work
+    - weak-dogs-sneeze
+    - wild-trains-beam
+    - young-pumas-happen
 "@walnut/tsconfig@0.1.0":
   dir: packages/tooling/tsconfig
   intents:
@@ -1497,6 +1931,10 @@
   dir: tooling/tsconfig
   intents:
     - friendly-onions-think
+"@walnut/tsconfig@0.3.0":
+  dir: tooling/tsconfig
+  intents:
+    - proud-spiders-begin
 "@walnut/types@0.1.0":
   dir: packages/platform-any/types
   intents:
@@ -1674,6 +2112,12 @@
     - olive-moles-love
     - weak-eggs-bathe
     - wicked-squids-flash
+"@walnut/utils@0.3.0":
+  dir: packages/platform-any/utils-core
+  intents:
+    - curly-doors-begin
+    - honest-boats-sin
+    - rare-zebras-tap
 "@walnut/vite-config@0.2.0":
   dir: tooling/vite-config
   intents:

@@ -133,11 +133,11 @@ export class SysDeviceService {
 
       const locationInfo = await this.sharedIpService.getLocationInfoFromFreeAPI(req.realIp)
 
-      // 非浏览器 header 复用：只回显服务端已签发的设备 id（+ 本次 IP 定位），不写行。
-      // header 没有持有证明，不能借 initial 覆盖该设备的 IP / 定位 / 硬件信息；
-      // 也不签发任何会话/令牌（设备 id 本身不是凭据）。
+      // 非浏览器 header 复用：只回显既有设备（+ 本次 IP 定位），不写行；**也不得签
+      // DEVICE_ID cookie**（issueDeviceCookie:false）—— 否则知道 deviceId 的匿名方声明端
+      // header 就能换到该设备的签名 cookie（native 用 header，不需要 cookie）。
       if (identity.reuseExistingRow) {
-        return { deviceId, locationInfo }
+        return { deviceId, locationInfo, issueDeviceCookie: false }
       }
 
       // 设备类型在这里先算出来：既进 deviceInfo，也用于服务端生成 deviceName
@@ -203,6 +203,7 @@ export class SysDeviceService {
       return {
         deviceId: result.deviceId,
         locationInfo,
+        issueDeviceCookie: true,
       }
     } catch (err) {
       this.logger.error(err)

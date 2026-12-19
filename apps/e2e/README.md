@@ -68,8 +68,13 @@ fail-fast（退出码 2）。`default` 的值与改造前逐字相同。
 
 ## 数据栈的两种形态
 
-两份 compose 的**内容同源**（镜像 `postgres:18-alpine` + `redis:8-alpine`、凭据、健康检查、
+两份 compose 的**内容同源**（镜像 `postgres:19-alpine` + `redis:8-alpine`、凭据、健康检查、
 卷挂载点逐字一致），差别只有端口发布与命名：
+
+> **2026-12-19 Round4**：e2e / CI 栈（5433）已从 `postgres:18-alpine` 升至 `postgres:19-alpine`（PostgreSQL 19.0）；
+> dev 栈（5432）已切 `postgres:19-alpine`（见 [backend/postgresql.md](../docs/src/zh-CN/content/backend/postgresql.md)）。
+> **生产仍是 `postgres:18-alpine`，未升级**。旧 18 容器 / 镜像与数据卷保留作回滚；PG 大版本不能复用同一 PGDATA，
+> 切 19 后的 E2E 基线需按当前 profile 重建 / 重新封板。
 
 | 形态       | 文件                              | 适用                                              | 端口发布                            | compose 项目     |
 | ---------- | --------------------------------- | ------------------------------------------------- | ----------------------------------- | ---------------- |
@@ -478,7 +483,7 @@ E2E_REUSE_SERVER=1 pnpm walnut e2e:smoke
 
 `.github/workflows/e2e.yml`：每天 UTC 19:00（北京 03:00）+ 手动 dispatch，**不进 PR**。
 **prepare job 构建一次 + matrix 五 job 并行**（`smoke` / `risk` / `network` / `pages` / `journey`，
-`fail-fast: false`）：每个 job 独立 checkout + 独立 services（PG 18 / Redis 8，端口与凭据同
+`fail-fast: false`）：每个 job 独立 checkout + 独立 services（PG 19 / Redis 8，端口与凭据同
 `scripts/stack-profiles.ts`），`E2E_STACK_PROFILE` 决定库 / 端口 / 基线目录，`--project=<profile>`
 与 profile 同名 1:1。一个 job 红不影响其余 job。**`journey` 与 `pages` 的 spec 都已落地**
 （锁屏 / socket / WebAuthn / 权限 / 角色 / 回收站 / MFA TOTP 旅程、全站页面可达链），空 project

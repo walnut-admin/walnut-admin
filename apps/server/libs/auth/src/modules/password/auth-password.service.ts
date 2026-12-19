@@ -1,7 +1,6 @@
 import type { LocaleType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IOtpType } from '../otp/const/otp.const'
-import { Realm } from '@walnut/contract'
 
 import type { IWalnutAdminConstSysUserIdentityType } from '@walnut-server/identity'
 import type { IAuthLoginAttemptGuard } from '../../auth.ports'
@@ -15,6 +14,7 @@ import {
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 import {
+  isLoginIdentityUsable,
   SysUserIdentityRepositoryService,
   SysUserIdentitySharedService,
   SysUserRepositoryService,
@@ -47,11 +47,6 @@ export const AUTH_PASSWORD_RESET_TOKEN_TTL_SECONDS = 600
 export const AUTH_REAUTH_OPERATION = {
   REGISTER: 'register',
   CHANGE_PASSWORD: 'change-password',
-  /**
-   * app realm 账号密码首次设置（B4）。独立操作值：OTP reauth 签发的票只能在
-   * app password set 腿上消费，不能拿去 register / change-password（反之亦然）。
-   */
-  APP_PASSWORD_SET: 'app-password-set',
   /**
    * MFA 因子首次绑定 / 换绑（Auth 内核审计）。
    * 独立操作值：一枚改密票不能在 MFA 绑定腿上消费，反之亦然。
@@ -390,7 +385,7 @@ export class AuthPasswordService {
       WalnutAdminConstSysUserIdentityPurpose.LOGIN,
     )
 
-    if (!identity || !identity.verified || !identity.status) {
+    if (!isLoginIdentityUsable(identity, { requireVerified: true })) {
       throw new WalnutAdminExceptionBadRequest({
         errMsg: 'business.auth.noVerifyMethodAvailable',
       })
@@ -460,7 +455,10 @@ export class AuthPasswordService {
    * 不把「该地址是否有账号」变成可枚举信号。
    */
   async sendResetCode(type: IOtpType, identifier: string, language: LocaleType) {
-    const user = await this.findResetTarget(type, identifier)
+    // 与登录链同一规范化口径（BE-12）：邮箱大小写 / 空格、手机号 +86 等变体必须命中
+    // 同一 identity，且 OTP 缓存键与发送 / 验证两端一致。
+    const normalized = this.normalizeResetIdentifier(type, identifier)
+    const user = await this.findResetTarget(type, normalized)
 
     if (user === null) {
       this.logger.warn(`Password reset code skipped: no active login identity for type ${type}`)
@@ -469,7 +467,7 @@ export class AuthPasswordService {
 
     return this.otpSharedService.sendVerifyCode(
       type,
-      identifier,
+      normalized,
       language,
       user.id,
       AUTH_OTP_PURPOSE.PASSWORD_RESET,
@@ -486,7 +484,8 @@ export class AuthPasswordService {
     verifyCode: string,
     registrationRequest: string,
   ) {
-    const user = await this.findResetTarget(type, identifier)
+    const normalized = this.normalizeResetIdentifier(type, identifier)
+    const user = await this.findResetTarget(type, normalized)
 
     if (user === null) {
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.verifyCodeError' })
@@ -494,7 +493,7 @@ export class AuthPasswordService {
 
     const codeOk = await this.otpSharedService.verifyCode(
       type,
-      identifier,
+      normalized,
       verifyCode,
       user.id,
       AUTH_OTP_PURPOSE.PASSWORD_RESET,
@@ -514,7 +513,7 @@ export class AuthPasswordService {
 
     await this.cacheService.set(
       this.resetTokenKey(resetToken),
-      { userId: user.id, identifier, type },
+      { userId: user.id, identifier: normalized, type },
       { t: WalnutAdminConstAppCacheType.AUTH, ttl: AUTH_PASSWORD_RESET_TOKEN_TTL_SECONDS },
     )
     await this.cacheService.set(this.resetTokenIndexKey(user.id), [tokenHash], {
@@ -546,10 +545,11 @@ export class AuthPasswordService {
       throw this.invalidReauthTicket()
     }
 
-    // admin 找回链路只改写 admin realm 账号的 password identity：app realm 账号
-    // （app-password-v1）一旦被 OPAQUE 格式覆盖，app 登录与会话全部失效。
-    const user = await this.userRepo.findUserByUserId(ticket.userId, em)
-    if (!user || !user.status || user.realm !== Realm.ADMIN) {
+    // 找回链路对 admin / app 双域一致：任意非 opaque-v1 / 不可用口令行在账号经 OTP
+    // 证明后被 OPAQUE 格式覆盖，并全端下线。
+    // BE-06：窗口期内 identity 被禁用 / 取消验证后也不得完成重置（与 start 同一判据）。
+    const target = await this.findResetTarget(ticket.type, ticket.identifier, em)
+    if (target === null || target.id !== ticket.userId) {
       throw new WalnutAdminExceptionInvalidCredential()
     }
 
@@ -607,24 +607,28 @@ export class AuthPasswordService {
     }
   }
 
-  /**
-   * 按 (channel, identifier) 找可重置的账号：登录身份存在 + verified + status，
-   * 账号存在 + status=true，且属于 **admin realm**。未命中返回 null（调用方决定
-   * 静默或统一错误码）—— app realm 账号按「账号不存在」处理，避免枚举。
-   */
-  private async findResetTarget(type: IOtpType, identifier: string) {
-    const valueHash = this.userIdentitySharedService.generateValueHash(identifier)
+  /** 找回标识规范化（与登录同源 adapter）：非法输入 → 40099 */
+  private normalizeResetIdentifier(type: IOtpType, identifier: string) {
+    return this.userIdentitySharedService.normalizeLoginValue(identityTypeOfOtp(type), identifier)
+  }
 
-    const identity = await this.userIdentityRepo.findByValueHash(
+  /**
+   * 找可重置账号：identity 需 status/verified，user 需 status=true（admin / app 双域均可）；
+   * 未命中返回 null（防枚举）。BE-12：与登录共用 findLoginIdentity（含 legacy 兼容）。
+   */
+  private async findResetTarget(type: IOtpType, normalizedIdentifier: string, em?: EntityManager) {
+    const found = await this.userIdentitySharedService.findLoginIdentity(
       identityTypeOfOtp(type),
-      WalnutAdminConstSysUserIdentityPurpose.LOGIN,
-      valueHash,
+      normalizedIdentifier,
+      em,
     )
 
-    if (!identity || !identity.verified || !identity.status) return null
+    if (found === null || !isLoginIdentityUsable(found.identity, { requireVerified: true })) {
+      return null
+    }
 
-    const user = await this.userRepo.findUserByUserId(identity.userId)
-    if (!user || !user.status || user.realm !== Realm.ADMIN) return null
+    const user = await this.userRepo.findUserByUserId(found.identity.userId, em)
+    if (!user || !user.status) return null
 
     return user
   }

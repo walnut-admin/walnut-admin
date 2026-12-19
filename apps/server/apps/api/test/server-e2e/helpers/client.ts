@@ -2,16 +2,17 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 
 import {
-  buildSignRaw,
-  computeDualFactorSign,
-  computeSingleFactorSign,
+  buildSignV2TestHeaders,
   decryptAesKeyEnvelope,
-  deriveApiSignKey,
+  decryptSignInitialChallenge,
   generateClientRsaKeyPair,
-  generateNonce,
   solveCapChallenge,
   WALNUT_TEST_USER_AGENT,
 } from '../../api/helpers/sign-handshake'
+import {
+  challengeIdOfServerE2eResponse,
+  issueSensitiveTicketFromChallengeForServerE2E,
+} from './sensitive-ticket'
 
 /**
  * 真实 server e2e 的 HTTP 客户端：Node 原生 `fetch` + 手工 cookie jar。
@@ -42,6 +43,12 @@ export interface ServerE2eApiClientOptions {
    * 登录限流都按 `req.realIp` 分桶，多用户矩阵不会互相挤占桶。
    */
   forwardedFor?: string
+  /**
+   * 测试夹具（默认开）：`root()` 收到带 challengeId 的 40119 时，自动经 Redis 夹具签发一次性
+   * ticket 并带 `X-Sign-Ticket` 重放一次。既有 server-e2e 用例不测验证因子；测试验证因子的 spec
+   * 应显式关闭或直接用真实 verify（server-e2e 当前没有 40119 断言用例）。
+   */
+  sensitiveAutoStepUp?: boolean
 }
 
 export interface ServerE2eAuthTokens {
@@ -92,7 +99,6 @@ export class ServerE2eApiClient {
   private readonly userAgent: string
   private auth: ServerE2eAuthTokens | null = null
   private aesKey = ''
-  private hkdfInfo = ''
   /** 服务端在 device/initial 响应里下发的 `d1_...` 设备 id（与签名 cookie 同源） */
   private serverDeviceIdValue = ''
 
@@ -138,11 +144,6 @@ export class ServerE2eApiClient {
     return `/${this.options.apiPrefix}/v${this.options.apiVersion}${path}`
   }
 
-  private stripApiPrefix(path: string): string {
-    const prefix = `/${this.options.apiPrefix}/v${this.options.apiVersion}`
-    return path.startsWith(prefix) ? path.slice(prefix.length) || '/' : path
-  }
-
   /** 低层请求：供负路径 / 握手使用；默认按当前登录态决定签名因子 */
   async request(options: RequestOptions): Promise<ServerE2eHttpResponse> {
     const url = new URL(this.apiPath(options.path), this.baseUrl)
@@ -164,28 +165,24 @@ export class ServerE2eApiClient {
         throw new Error('[server-e2e-client] 签名握手未完成：aesKey 缺失')
       }
 
-      const timestamp = Date.now()
-      const nonce = generateNonce()
-      const raw = buildSignRaw({
+      // Round7：四端统一 Sign v2（X-Sign-Version + v2.<kid>.<hmac>）；高敏端点 required v2。
+      const ticketId =
+        options.headers?.['X-Sign-Ticket'] ?? options.headers?.['x-sign-ticket'] ?? undefined
+      const signed = buildSignV2TestHeaders({
         method: options.method,
-        routePath: this.stripApiPrefix(this.apiPath(options.path)),
+        url: `${url.pathname}${url.search}`,
         body: options.body,
-        timestamp,
-        nonce,
+        sessionKey: this.auth?.sessionKey ?? null,
+        aesKey: this.aesKey,
+        ...(ticketId === undefined || ticketId === '' ? {} : { ticketId }),
         ua: this.userAgent,
+        apiPrefix: this.options.apiPrefix,
+        apiVersion: this.options.apiVersion,
       })
-
-      const sign =
-        this.auth !== null
-          ? computeDualFactorSign(
-              raw,
-              deriveApiSignKey(this.auth.sessionKey, this.aesKey, this.hkdfInfo),
-            )
-          : computeSingleFactorSign(raw, this.aesKey)
-
-      headers['x-sign'] = sign
-      headers['x-timestamp'] = String(timestamp)
-      headers['x-nonce'] = nonce
+      headers['x-sign-version'] = signed.headers['X-Sign-Version'] ?? '2'
+      headers['x-sign'] = signed.headers['X-Sign'] ?? ''
+      headers['x-timestamp'] = signed.headers['X-Timestamp'] ?? ''
+      headers['x-nonce'] = signed.headers['X-Nonce'] ?? ''
     }
 
     if (options.sendCookies !== false && this.cookies.size > 0) {
@@ -242,7 +239,36 @@ export class ServerE2eApiClient {
     if (this.auth === null) {
       throw new Error('[server-e2e-client] root() 需要先 setAuth()')
     }
-    return this.request({ method, path, body, headers, sign: true })
+    const response = await this.request({ method, path, body, headers, sign: true })
+    // 一次性 ticket（替代旧 15 分钟授权）：既有 server-e2e 用例不测 step-up 因子，
+    // 用与 api-spec 同构的测试夹具补票并重放一次；不改变 guard 的绑定/原子消费校验。
+    if (
+      this.options.sensitiveAutoStepUp !== false &&
+      headers?.['X-Sign-Ticket'] === undefined &&
+      response.status === 200
+    ) {
+      const responseBody = response.body as { code?: unknown } | null
+      if (
+        responseBody !== null &&
+        typeof responseBody === 'object' &&
+        responseBody.code === 40119
+      ) {
+        const challengeId = challengeIdOfServerE2eResponse(response.body)
+        if (challengeId !== null) {
+          const ticket = await issueSensitiveTicketFromChallengeForServerE2E(challengeId)
+          if (ticket !== null) {
+            return this.request({
+              method,
+              path,
+              body,
+              headers: { ...(headers ?? {}), 'X-Sign-Ticket': ticket },
+              sign: true,
+            })
+          }
+        }
+      }
+    }
+    return response
   }
 
   /**
@@ -313,10 +339,35 @@ export class ServerE2eApiClient {
       )
     }
 
+    // R2 PoP：challenge → 私钥解出 nonce → initial 带证明
+    const signChallengeResponse = await client.request({
+      method: 'POST',
+      path: '/security/sign/challenge',
+      body: { rsaPubKey: client.rsa.publicKeyPem, force: false },
+      sign: false,
+    })
+    const signChallengeBody = envelopeOf<{ challengeId: string; challenge: string }>(
+      signChallengeResponse.body,
+    )
+    if (signChallengeBody.code !== 20000 || signChallengeBody.data === undefined) {
+      throw new Error(
+        `[server-e2e-client] sign challenge 失败：HTTP ${signChallengeResponse.status} ` +
+          `code=${String(signChallengeBody.code)}`,
+      )
+    }
+
     const signInitialResponse = await client.request({
       method: 'POST',
       path: '/security/sign/initial',
-      body: { rsaPubKey: client.rsa.publicKeyPem, force: false },
+      body: {
+        rsaPubKey: client.rsa.publicKeyPem,
+        force: false,
+        challengeId: signChallengeBody.data.challengeId,
+        nonce: decryptSignInitialChallenge(
+          client.rsa.privateKeyPem,
+          signChallengeBody.data.challenge,
+        ),
+      },
       sign: false,
     })
     const signInitialBody = envelopeOf(signInitialResponse.body)
@@ -341,7 +392,6 @@ export class ServerE2eApiClient {
     }
 
     client.aesKey = decryptAesKeyEnvelope(client.rsa.privateKeyPem, aesKeyBody.data.aesKey)
-    client.hkdfInfo = aesKeyBody.data.hkdfInfo
 
     return client
   }

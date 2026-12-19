@@ -25,3 +25,12 @@ export function isWalnutAdminAuthAdmissionMode(
     (WalnutAdminConstAppAuthAdmissionModes as readonly string[]).includes(value)
   )
 }
+
+/**
+ * 认证运行时默认值：曾经可由可选 env 覆盖，现按代码 / 契约默认处理，不再进入启动 schema / 模板。
+ * 运行时调整由 Policy Center 有界策略覆盖（见 plans/backend-env-config-governance-plan.md）。
+ */
+/** 旧 jti 重放判定宽限（秒）：并发刷新 / 多标签竞争窗口 */
+export const AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10
+/** 已信任设备保留天数（`sys_user_device.trusted_expired_at` 的跨度） */
+export const AUTH_DEVICE_TRUST_DAYS_DEFAULT = 30

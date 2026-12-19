@@ -1,13 +1,15 @@
-import { Axios } from '@walnut/http/instance'
+import { createBusinessAxiosClient } from '@walnut/request/axios'
+import { createAdminBusinessOptions } from './business/runtime'
 import { originalConfig } from './core/config'
 import { bindAppAxios } from './instance'
-import { AxiosTransform } from './interceptors'
 
-// app axios instance
-export const AppAxios = new Axios({
+/**
+ * app axios instance —— 唯一管线是 `@walnut/request` 业务层（统一管线 + admin override）。
+ * 旧 `interceptors/request|response/interceptor` 回滚管线与 `USE_LEGACY_INTERCEPTORS` 开关已删除。
+ */
+export const AppAxios = createBusinessAxiosClient({
   originalConfig,
-
-  transformers: AxiosTransform,
+  ...createAdminBusinessOptions(),
 })
 
 // 注册到叶子 getter：`api/**` 与拦截器在**调用时**才取实例，不在模块求值时把本模块拖进循环

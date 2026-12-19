@@ -182,3 +182,39 @@ describe('cache 受保护键前缀：monitor clear / 单条删除跳过 AUTH:INT
     expect(unlink).toHaveBeenCalledWith([normalFullKey])
   })
 })
+
+describe('cache claimIncreasingCounter：TOTP 时间步原子 CAS', () => {
+  it('走 Lua eval，键加缓存前缀，参数为 value / ttl；返回 true/false 映射', async () => {
+    const evalMock = vi.fn(async () => 1)
+    const service = new AppTechCacheService({
+      getClient: () => ({ eval: evalMock }),
+    } as unknown as AppTechRedisService)
+
+    await expect(service.claimIncreasingCounter('AUTH:MFA:TOTP_STEP:u1:f1', 99, 180)).resolves.toBe(
+      true,
+    )
+    expect(evalMock).toHaveBeenCalledTimes(1)
+    const [script, options] = evalMock.mock.calls[0] as unknown as [
+      string,
+      { keys: string[]; arguments: string[] },
+    ]
+    expect(script).toContain("redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])")
+    expect(script).toContain('tonumber(ARGV[1]) <= parsed')
+    expect(options.keys).toEqual([`WALNUT_CACHE_AUTH:MFA:TOTP_STEP:u1:f1`])
+    expect(options.arguments).toEqual(['99', '180'])
+
+    evalMock.mockResolvedValueOnce(0)
+    await expect(service.claimIncreasingCounter('k', 1, 1)).resolves.toBe(false)
+  })
+
+  it('非法 value（非安全整数）或 ttl ≤ 0 直接抛错且不调用 Redis', async () => {
+    const evalMock = vi.fn()
+    const service = new AppTechCacheService({
+      getClient: () => ({ eval: evalMock }),
+    } as unknown as AppTechRedisService)
+
+    await expect(service.claimIncreasingCounter('k', 1.5, 60)).rejects.toBeInstanceOf(RangeError)
+    await expect(service.claimIncreasingCounter('k', 1, 0)).rejects.toBeInstanceOf(RangeError)
+    expect(evalMock).not.toHaveBeenCalled()
+  })
+})

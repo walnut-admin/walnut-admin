@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common'
+import type { IPolicyRuntimeResolver } from '@walnut-server/const/app/policy-runtime'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { Cron, CronExpression } from '@nestjs/schedule'
 import { InjectDataSource } from '@nestjs/typeorm'
 import {
@@ -6,9 +7,10 @@ import {
   AppTechCacheCronLockService,
 } from '@walnut-server/cache'
 import {
-  resolveAuthCleanupConfig,
+  resolveAuthCleanupConfigWithPolicy,
   WalnutAdminConstAppCleanupJob,
 } from '@walnut-server/const/app/cleanup'
+import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 import { WalnutAdminConstAppCronTaskNames } from '@walnut-server/const/app/task'
 
 import { WalnutPGConnectionName } from '@walnut-server/db'
@@ -23,8 +25,9 @@ const PURGE_MAX_BATCHES = 20
 /**
  * PG 版过期 refresh token 物理清理（R3-B2 保留窗口）。
  *
- * 判据改为 `expired_at < now() - AUTH_RT_RETENTION_DAYS`，给「过期撤销 + 监控更新」
- * 留出至少一个 2 小时周期；批处理 + `SKIP LOCKED`，判据只用 DB now()。
+ * 判据为 `expired_at < now() - rtRetentionDays`（Policy Center auth.cleanup.retention，
+ * 默认 7 天），给「过期撤销 + 监控更新」留出至少一个 2 小时周期；批处理 + `SKIP LOCKED`，
+ * 判据只用 DB now()。observe 期间使用代码默认值，不应用候选窗口。
  * 该任务不适用 dry-run（计划 §4.2：只改谓词）；指标仍写 `AUTH:CLEANUP:*`。
  */
 @Injectable()
@@ -38,6 +41,9 @@ export class AuthRefreshTokenPgPurgeService {
     // 新旧实例仍互斥
     private readonly cronLock: AppTechCacheCronLockService,
     private readonly cleanupRunner: AppTechCacheCleanupTaskRunnerService,
+    @Optional()
+    @Inject(WALNUT_ADMIN_POLICY_RUNTIME)
+    private readonly policyRuntime?: IPolicyRuntimeResolver,
   ) {}
 
   /**
@@ -72,7 +78,8 @@ export class AuthRefreshTokenPgPurgeService {
 
   /** 纯任务体（无锁）：只在 @Cron 入口的持锁回调里执行 */
   private async doPurgeExpiredRefreshTokens(): Promise<number> {
-    const { rtRetentionDays } = resolveAuthCleanupConfig()
+    const { config } = await resolveAuthCleanupConfigWithPolicy(this.policyRuntime)
+    const { rtRetentionDays } = config
 
     let total = 0
 

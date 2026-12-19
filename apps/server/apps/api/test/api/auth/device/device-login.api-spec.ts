@@ -1,11 +1,16 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
+import type { IWalnutAdminAuthAuditEvent } from '@walnut-server/auth'
 import type { KeyObject } from 'node:crypto'
 import type { WalnutAuthTokens } from '../../helpers/api-client'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { createHash, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
 import * as process from 'node:process'
-import { AuthDeviceKeyRepositoryService, hashLoginIntentHandle } from '@walnut-server/auth'
+import {
+  AuthAuditService,
+  AuthDeviceKeyRepositoryService,
+  hashLoginIntentHandle,
+} from '@walnut-server/auth'
 import { AppTechCacheService, getWalnutAdminCacheKey } from '@walnut-server/cache'
 import {
   WalnutAdminConstAppCacheKeys,
@@ -20,7 +25,7 @@ import {
   Realm,
   WalnutAdminConstAppResponseCode,
 } from '@walnut/contract'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
@@ -106,6 +111,18 @@ interface IDeviceClaimData {
   sessionKey?: string
   clientType?: string
   refreshToken?: string
+}
+
+interface IAuthLogRow {
+  type: string
+  identifier: string
+  success: boolean
+  client_type: string
+  realm: string
+  device_id: string
+  user_id: string | null
+  user_name: string | null
+  msg: string | null
 }
 
 /** 与桌面端 `device-key.ts` 同形的设备材料：base64url 原始 32 字节公钥 + sha256 前 16 字符 */
@@ -209,6 +226,11 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
 
     if (app !== undefined) {
       await web.cleanupWalnutCacheKeys('AUTH:INTENT')
+
+      await web.pgDataSource.query(
+        `DELETE FROM sys_log_auth WHERE type = 'device' AND device_id = ANY($1::text[])`,
+        [[confirmer.deviceId, web.deviceId, appClient.deviceId]],
+      )
 
       await web.pgDataSource.query(
         'DELETE FROM auth_device_key WHERE device_id = ANY($1::text[])',
@@ -563,6 +585,151 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
     )
 
     // 用掉这次会话，后续用例可复用同一设备
+    await releaseClaimed(web)
+  })
+
+  it('审计全链：login_intent_*（kind=device）+ sys_log_auth(type=device、identifier=device:<ref>)', async () => {
+    const events: IWalnutAdminAuthAuditEvent[] = []
+    const emitSpy = vi
+      .spyOn(AuthAuditService.prototype, 'emit')
+      .mockImplementation((event: IWalnutAdminAuthAuditEvent) => {
+        events.push(event)
+      })
+
+    let created: IDeviceIntentData | null = null
+    let claimed: IDeviceClaimData | null = null
+    let duplicateCode: number | undefined
+
+    try {
+      created = await createIntent(web)
+      expectOk(await attach(confirmer, created.intentId!, created.challenge), 'audit attach')
+      expectOk(
+        await approve(confirmer, { intentId: created.intentId!, challenge: created.challenge }),
+        'audit approve',
+      )
+      const claimRes = await claim(web, created.intentId!, created.verifier!)
+      expectOk(claimRes, 'audit claim')
+      claimed = bodyOf<IDeviceClaimData>(claimRes).data
+
+      // 重放已消费票：应在审计里留下 consume failure + login_intent_reuse + sys_log_auth 失败行
+      duplicateCode = bodyOf(await claim(web, created.intentId!, created.verifier!)).code
+    } finally {
+      emitSpy.mockRestore()
+    }
+
+    expect(created).not.toBeNull()
+    expect(claimed?.state).toBe('CLAIMED')
+    expect(duplicateCode).toBe(WalnutAdminConstAppResponseCode.DEVICE_INTENT_STATE_CONFLICT)
+
+    const intentRef = hashLoginIntentHandle(created.intentId!).slice(0, 12)
+    const intentEvents = events.filter((event) => String(event.type).startsWith('login_intent_'))
+
+    expect(intentEvents.map((event) => `${event.type}:${event.outcome}`)).toEqual(
+      expect.arrayContaining([
+        'login_intent_create:success',
+        'login_intent_attach:success',
+        'login_intent_approve:success',
+        'login_intent_consume:success',
+        'login_intent_consume:failure',
+        'login_intent_reuse:failure',
+      ]),
+    )
+
+    for (const event of intentEvents) {
+      expect(event.kind, `${event.type} kind`).toBe('device')
+      expect(event.intentRef, `${event.type} intentRef`).toBe(intentRef)
+    }
+
+    expect(
+      intentEvents.find(
+        (event) => event.type === 'login_intent_create' && event.outcome === 'success',
+      ),
+    ).toMatchObject({
+      kind: 'device',
+      intentRef,
+      clientType: ClientType.ADMIN_WEB,
+      deviceId: web.deviceId,
+      realm: Realm.ADMIN,
+      reason: 'created',
+    })
+    expect(
+      intentEvents.find(
+        (event) => event.type === 'login_intent_attach' && event.outcome === 'success',
+      ),
+    ).toMatchObject({
+      userId: fixture.userId,
+      deviceId: confirmer.deviceId,
+      clientType: ClientType.ADMIN_DESKTOP,
+      intentRef,
+    })
+    expect(
+      intentEvents.find(
+        (event) => event.type === 'login_intent_approve' && event.outcome === 'success',
+      ),
+    ).toMatchObject({
+      userId: fixture.userId,
+      deviceId: confirmer.deviceId,
+      clientType: ClientType.ADMIN_DESKTOP,
+      intentRef,
+      meta: { method: 'signature' },
+    })
+    expect(
+      intentEvents.find(
+        (event) => event.type === 'login_intent_consume' && event.outcome === 'success',
+      ),
+    ).toMatchObject({
+      intentRef,
+      clientType: ClientType.ADMIN_WEB,
+      deviceId: web.deviceId,
+      userId: fixture.userId,
+      realm: Realm.ADMIN,
+      reason: 'issued',
+    })
+
+    const rows = await web.pgDataSource.query<IAuthLogRow[]>(
+      `SELECT type, identifier, success, client_type, realm, device_id, user_id, user_name, msg
+         FROM sys_log_auth
+        WHERE type = 'device' AND identifier = $1
+        ORDER BY authenticated_at ASC`,
+      [`device:${intentRef}`],
+    )
+
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toMatchObject({
+      type: 'device',
+      identifier: `device:${intentRef}`,
+      success: true,
+      client_type: ClientType.ADMIN_WEB,
+      realm: Realm.ADMIN,
+      device_id: web.deviceId,
+      user_id: fixture.userId,
+      user_name: null,
+    })
+    expect(rows[1]).toMatchObject({
+      type: 'device',
+      identifier: `device:${intentRef}`,
+      success: false,
+      client_type: ClientType.ADMIN_WEB,
+      realm: Realm.ADMIN,
+      device_id: web.deviceId,
+      user_id: fixture.userId,
+      user_name: null,
+    })
+    expect(rows[0]!.msg).toBeTruthy()
+    expect(rows[1]!.msg).toBeTruthy()
+
+    // 审计行只落摘要 / 枚举 / id：不得出现 intentId、verifier、challenge、token 原文。
+    const serializedRows = JSON.stringify(rows)
+    for (const secret of [
+      created.intentId!,
+      created.verifier!,
+      created.challenge,
+      claimed.accessToken!,
+      claimed.sessionKey!,
+    ]) {
+      expect(serializedRows, 'sys_log_auth must not leak secrets').not.toContain(secret)
+    }
+
     await releaseClaimed(web)
   })
 

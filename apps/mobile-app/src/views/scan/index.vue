@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { qrApi, sessionStore } from '@/api'
 import { createCameraQrScanner } from '@/qr/camera-scanner'
 import { decodeQrImageUrl } from '@/qr/decode'
-import { canUseAdminCapabilities, getCurrentSessionRealm } from '@/session/session'
+import { canUseQrConfirm, getCurrentSessionRealm } from '@/session/session'
 import {
   createQrScanController,
   focusQrDenyButton,
@@ -14,15 +14,14 @@ import {
 /**
  * 扫码确认页（M2；计划 §3.1 / §3.4 / §7.5 M2）。
  *
- * 路由对所有单载体安装包注册，可用性由会话 realm 决定（router 先挡一层，页面兜底）。
- * K7c 起 mobile-app 的 admin 会话可扫码确认；端被策略关闭时服务端回 40122，
- * UI 展示未开放，不清会话。
+ * 路由对所有单载体安装包注册，登录后的 admin / app 会话都可确认（同域网关由服务端按票
+ * 校验；router 先挡一层，页面兜底）。端被策略关闭时服务端回 40122，UI 展示未开放，不清会话。
  * 确认页只展示服务端白名单字段；确认端不持有 Web AT / RT；默认焦点「拒绝」。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
  */
 
 const router = useRouter()
-const supported = canUseAdminCapabilities(getCurrentSessionRealm(sessionStore))
+const supported = canUseQrConfirm(getCurrentSessionRealm(sessionStore))
 
 const controller = createQrScanController({
   api: qrApi,
@@ -94,13 +93,11 @@ onUnmounted(dispose)
     <header class="hero">
       <p class="eyebrow">Walnut · 扫码确认</p>
       <h1 class="title">扫码确认登录</h1>
-      <p class="subtitle">扫描网页登录页上的二维码，确认后网页即可进入管理后台。</p>
+      <p class="subtitle">扫描网页登录页上的二维码，确认后网页即可登录。</p>
     </header>
 
     <template v-if="!supported">
-      <p class="hint" role="alert">
-        当前账号不是管理员会话，不能确认网页登录。请使用管理员账号登录后再扫码。
-      </p>
+      <p class="hint" role="alert">当前登录会话无法确认扫码登录，请重新登录后再试。</p>
       <button type="button" class="secondary" @click="goHome">返回首页</button>
     </template>
 
@@ -142,7 +139,7 @@ onUnmounted(dispose)
 
     <template v-else-if="phase === 'confirm' || phase === 'submitting'">
       <section class="card" data-testid="scan-confirm">
-        <p class="action">授权这台浏览器登录管理后台</p>
+        <p class="action">授权这台浏览器登录</p>
 
         <dl class="facts">
           <div>

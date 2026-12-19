@@ -1,19 +1,19 @@
+import type { IWalnutAdminDesktopLoopbackStatus } from '@walnut/contract/desktop'
 import type { DesktopDeviceKeyRegistration, DesktopEnvironment } from '../shared/desktop-api'
 import type { DeviceWakeupInput } from './device-intent'
 import type { DeviceKeyHandle } from './device-key'
 import type { LoopbackServer } from './loopback'
 import type { AutoUpdaterPort, UpdaterController } from './updater'
+import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { join, resolve, sep } from 'node:path'
+import { extname, join, resolve, sep } from 'node:path'
 import process from 'node:process'
-import { pathToFileURL } from 'node:url'
 import { AuthRoutes } from '@walnut/contract'
 import {
   app,
   BrowserWindow,
   dialog,
   ipcMain,
-  net,
   Notification,
   protocol,
   safeStorage,
@@ -28,10 +28,17 @@ import {
   IPC_DEVICE_INTENT_READY,
   IPC_DEVICE_KEY_INFO,
   IPC_GET_ENVIRONMENT,
+  IPC_GET_LOOPBACK_STATUS,
   IPC_GET_VERSION,
   IPC_NOTIFY,
 } from '../shared/ipc'
-import { deepLinkReceiver, findDeepLink, handleDeepLink, registerProtocolClient } from './deeplink'
+import {
+  deepLinkReceiver,
+  findDeepLink,
+  handleDeepLink,
+  parseDeepLink,
+  registerProtocolClient,
+} from './deeplink'
 import { parseDeviceConfirmRequest } from './device-confirm'
 import {
   createDeviceKeyApi,
@@ -42,10 +49,20 @@ import {
   syncDeviceKey,
 } from './device-intent'
 import { DeviceKeyError, loadOrCreateDeviceKey } from './device-key'
-import { resolveDeviceApiEndpoint, resolveSummaryPublicKeys } from './device-summary'
+import {
+  ensureDesktopSummaryUserAgent,
+  resolveDeviceApiEndpoint,
+  resolveSummaryPublicKeys,
+} from './device-summary'
 import { localIntentQueue, resolveLocalApiAllowedOrigins } from './local-api'
 import { DEFAULT_BACKEND_ORIGIN, parseLocalPorts, startLoopbackServer } from './loopback'
-import { applyNavigationSecurity, applySessionSecurity, isTrustedSender } from './security'
+import { createUnavailableLoopbackStatus } from './loopback-status'
+import {
+  applyNavigationSecurity,
+  applySessionSecurity,
+  isAllowedNavigation,
+  isTrustedSender,
+} from './security'
 import { createAppTray } from './tray'
 import { setupAutoUpdater } from './updater'
 import {
@@ -98,27 +115,68 @@ protocol.registerSchemesAsPrivileged([
   },
 ])
 
+const FALLBACK_MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+}
+
 function registerAppProtocol(): void {
-  protocol.handle(APP_SCHEME, (request) => {
-    const { pathname } = new URL(request.url)
-    const decoded = decodeURIComponent(pathname)
-    const relative = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '')
-    const filePath = join(RENDERER_DIR, relative)
-    // 目录穿越守卫：join 会归一化 `..`，归一化后必须仍落在 dist/renderer 内。
-    if (!filePath.startsWith(`${RENDERER_DIR}${sep}`))
-      return new Response('Forbidden', { status: 403 })
-    return net
-      .fetch(pathToFileURL(filePath).toString())
-      .catch(() => new Response('Not Found', { status: 404 }))
+  // 主窗口使用独立持久化分区（persist:desktop）；自定义协议处理器必须注册在该分区的
+  // session 上，否则窗口导航 walnut:// 会以 ERR_FAILED 失败（protocol.handle 默认只挂
+  // 默认 session），loopback 起不来时的内置兜底页永远打不开。
+  session.fromPartition(DESKTOP_SESSION_PARTITION).protocol.handle(APP_SCHEME, async (request) => {
+    try {
+      const { pathname } = new URL(request.url)
+      let decoded: string
+      try {
+        decoded = decodeURIComponent(pathname)
+      } catch {
+        return new Response('Bad Request', { status: 400 })
+      }
+      const relative = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '')
+      const filePath = join(RENDERER_DIR, relative)
+      // 目录穿越守卫：join 会归一化 `..`，归一化后必须仍落在 dist/renderer 内。
+      if (!filePath.startsWith(`${RENDERER_DIR}${sep}`))
+        return new Response('Forbidden', { status: 403 })
+
+      try {
+        const body = await readFile(filePath)
+        return new Response(body, {
+          headers: {
+            'content-type':
+              FALLBACK_MIME[extname(filePath).toLowerCase()] ?? 'application/octet-stream',
+            'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff',
+          },
+        })
+      } catch {
+        return new Response('Not Found', { status: 404 })
+      }
+    } catch (error) {
+      console.error(`[desktop] 内置壳页协议处理失败：${String(error)}`)
+      return new Response('Internal Error', { status: 500 })
+    }
   })
 }
 
 let mainWindow: BrowserWindow | null = null
 let loopback: LoopbackServer | null = null
+/** bootstrap 完成（loopback / 窗口 / 深链 sink 就绪）前不创建窗口、不投递深链。 */
+let bootstrapReady = false
+/** second-instance / open-url 可能早于 bootstrap 完成：先排队，就绪后按到达顺序投递。 */
+const pendingIncomingDeepLinks: string[] = []
+const MAX_PENDING_INCOMING_DEEP_LINKS = 20
 /** 当前窗口应加载的地址（托盘重建窗口时复用）。 */
 let windowEntryUrl = `${APP_SCHEME}://${APP_HOST}/index.html`
 /** 允许导航 / IPC 的壳 origin（loopback 服务不可用时退化为内置协议 origin）。 */
 let shellOrigin = `${APP_SCHEME}://${APP_HOST}`
+/** loopback 诊断状态快照；启动前 / loopback 失败时是 unavailable 兜底形状。 */
+let loopbackStatus: IWalnutAdminDesktopLoopbackStatus = createUnavailableLoopbackStatus([])
 
 /** 本机设备密钥（私钥只在主进程内存；文件经 safeStorage 加密）。 */
 let deviceKeyHandle: DeviceKeyHandle | null = null
@@ -194,6 +252,15 @@ function routeDeviceWakeup(input: DeviceWakeupInput): void {
 
 /** 所有深链入口（argv / second-instance / open-url）都走这里：聚焦 + 投递 + 设备确认。 */
 function handleIncomingDeepLink(url: string): void {
+  if (!bootstrapReady) {
+    if (pendingIncomingDeepLinks.length >= MAX_PENDING_INCOMING_DEEP_LINKS) {
+      pendingIncomingDeepLinks.shift()
+      console.warn('[desktop/deeplink] dropped reason=queue-full stage=bootstrap')
+    }
+    pendingIncomingDeepLinks.push(url)
+    return
+  }
+
   handleDeepLink(url, focusMainWindow, deepLinkReceiver, {
     onDeviceIntent: (link) => {
       routeDeviceWakeup({
@@ -215,6 +282,9 @@ function assertTrustedIpcSender(event: Electron.IpcMainInvokeEvent, action: stri
 }
 
 function focusMainWindow(): void {
+  // bootstrap 未完成时不要提前建窗（loopback / 安全策略尚未就绪）。
+  if (!bootstrapReady) return
+
   if (!mainWindow) {
     createMainWindow()
     return
@@ -228,7 +298,17 @@ function createMainWindow(): BrowserWindow {
   const window = new BrowserWindow(createMainWindowOptions(join(__dirname, '../preload/index.js')))
   mainWindow = window
 
-  applyNavigationSecurity(window.webContents, { loopbackOrigin: shellOrigin })
+  applyNavigationSecurity(window.webContents, {
+    loopbackOrigin: shellOrigin,
+    // 壳内页面（如登录页的设备登录按钮）用 location.assign 打开自有深链；只接管白名单内
+    // 的 auth/device，其余导航仍按外链拦截。接管后与 OS 深链走同一投递 / 确认链路。
+    handleInternalDeepLink: (url) => {
+      const parsed = parseDeepLink(url)
+      if (!parsed.ok || parsed.link.route !== 'auth/device') return false
+      handleIncomingDeepLink(url)
+      return true
+    },
+  })
 
   window.webContents.on('did-finish-load', () => {
     console.log(`[desktop] renderer 加载完成：${window.webContents.getURL()}`)
@@ -236,9 +316,12 @@ function createMainWindow(): BrowserWindow {
   window.webContents.on('did-fail-load', (_event, code, description, url) => {
     console.error(`[desktop] renderer 加载失败（${code} ${description}）：${url}`)
   })
-  // reload / 导航会重建 renderer 上下文：旧订阅随页面消失，后续深链必须重新排队，
-  // 等新页面的 preload 发出 ready 握手后再投递。
-  window.webContents.on('did-start-loading', () => {
+  // reload / 壳内导航会重建 renderer 上下文：旧订阅随页面消失，后续深链必须重新排队，
+  // 等新页面的 preload 发出 ready 握手后再投递。只对真正会换文档的壳内导航标记 —— 被拦截的
+  // 外链 / 内部深链 attempt 也会触发 did-start-loading，但 renderer 还活着，不能清 ready。
+  window.webContents.on('did-start-navigation', (details) => {
+    if (!details.isMainFrame || details.isSameDocument) return
+    if (!isAllowedNavigation(details.url, shellOrigin)) return
     deepLinkReceiver.markRendererNotReady()
     deviceIntentController?.markRendererNotReady()
   })
@@ -257,7 +340,9 @@ function createMainWindow(): BrowserWindow {
       `Electron ${process.versions.electron} / Chromium ${process.versions.chrome}；入口 ${windowEntryUrl}`,
   )
 
-  void window.loadURL(windowEntryUrl)
+  void window.loadURL(windowEntryUrl).catch((error: unknown) => {
+    console.error(`[desktop] 主窗口 loadURL 失败（入口 ${windowEntryUrl}）：${String(error)}`)
+  })
   return window
 }
 
@@ -273,9 +358,15 @@ function buildEnvironment(): DesktopEnvironment {
 }
 
 function registerIpcHandlers(): void {
-  // 只读信息面：不校验发送方（被读到也不构成副作用），站点 / 冒烟用例都可直接调用。
+  // 只读信息面：不校验发送方（被读到也不构成副作用），站点 / 冒烟用例 / 兜底页都可直接调用。
   ipcMain.handle(IPC_GET_VERSION, () => app.getVersion())
   ipcMain.handle(IPC_GET_ENVIRONMENT, () => buildEnvironment())
+  // loopback 状态是只读无副作用面，但比版本 / 环境信息更接近本机运行面：仍按壳 origin
+  // 校验发送方（含兜底页自定义协议 origin），形状本身也收敛为公开运行事实。
+  ipcMain.handle(IPC_GET_LOOPBACK_STATUS, (event) => {
+    assertTrustedIpcSender(event, 'loopback status')
+    return loopbackStatus
+  })
 
   // renderer ready 握手：preload 在首个深链订阅者出现后调用。它会触发队列投递（有副作用），
   // 因此和 notify 一样校验发送方 origin。
@@ -347,10 +438,9 @@ function registerIpcHandlers(): void {
 }
 
 /**
- * 去掉 UA 里的 `Electron/<version>` token。
- *
- * 后端 `WalnutAdminGuardSecurity` 按 ua-parser-js 的 browser.name 做白名单校验，Electron 的
- * 默认 UA 会被识别成 `Electron` 而不是 `Chrome`（实测 40602 User Agent Browser Not Acceptable，
+ * 去掉 UA 里的 `Electron/<version>`：后端按 ua-parser-js 的 browser.name 做白名单，Electron 默认
+ * UA 会被识别成 Electron（40602）。去掉后仍是 Chrome-like 且保留 `<appName>/<appVersion>`
+ * （即 `@walnut/desktop/<semver>`）；主进程 fetch 不继承 fallback，摘要请求需显式注入。
  */
 function normalizeUserAgent(): void {
   const original = app.userAgentFallback
@@ -412,17 +502,21 @@ async function bootstrap(): Promise<void> {
   // 失败只禁用设备一键登录，不阻塞壳启动。
   await loadDeviceIdentity()
 
+  const configuredLoopbackPorts = parseLocalPorts(process.env.DESKTOP_LOCAL_PORTS)
+  loopbackStatus = createUnavailableLoopbackStatus(configuredLoopbackPorts)
+
   try {
     loopback = await startLoopbackServer({
       distDir: resolveAdminDistDir(),
       backendOrigin: process.env.DESKTOP_BACKEND_ORIGIN,
       socketOrigin: process.env.DESKTOP_SOCKET_ORIGIN,
       // ADR 0042：固定发现端口按 contract 顺序绑定；`DESKTOP_LOCAL_PORTS` 只给开发 / 内网覆盖。
-      ports: parseLocalPorts(process.env.DESKTOP_LOCAL_PORTS),
+      ports: configuredLoopbackPorts,
       // `DESKTOP_LOCAL_API=0` 完全关闭本地发现面（深链保留），不随机换发现端口。
       localApi: process.env.DESKTOP_LOCAL_API !== '0',
       adminOrigins: resolveLocalApiAllowedOrigins(process.env.DESKTOP_ADMIN_ORIGINS),
     })
+    loopbackStatus = loopback.status
     windowEntryUrl = loopback.url
     shellOrigin = loopback.url
     console.log(
@@ -442,6 +536,8 @@ async function bootstrap(): Promise<void> {
 
   applySessionSecurity(session.fromPartition(DESKTOP_SESSION_PARTITION), {
     loopbackOrigin: shellOrigin,
+    // 只有实际 loopback 服务启动后才允许剪贴板写入；兜底自定义协议 / dev URL 不传。
+    loopbackServerOrigin: loopback?.url,
   })
   registerIpcHandlers()
 
@@ -462,6 +558,10 @@ async function bootstrap(): Promise<void> {
   deviceIntentController = new DeviceIntentController({
     summaryEndpoint,
     summaryPublicKeys,
+    // 主进程全局 fetch 默认 UA 不含 `@walnut/desktop/<semver>`，会被 Bot 守卫步骤 2 判 40608；
+    // 显式注入规范化后的壳 UA，并保证第一方桌面端 token 存在（缺 token 时补当前版本）。
+    getSummaryUserAgent: () =>
+      ensureDesktopSummaryUserAgent(app.userAgentFallback, app.getVersion()),
     getDeviceKey: () => deviceKeyHandle,
     registrationState: () => deviceKeyRegistration,
     showDialog: (options) => dialog.showMessageBox(options),
@@ -502,6 +602,14 @@ async function bootstrap(): Promise<void> {
   })
 
   createMainWindow()
+  bootstrapReady = true
+
+  // Windows 直接带协议 URL 启动时（未运行实例），URL 在 process.argv 里；
+  // 同时补投 bootstrap 完成前由 second-instance / open-url 排队的深链（按到达顺序）。
+  const initialLink = findDeepLink(process.argv)
+  if (initialLink) handleIncomingDeepLink(initialLink)
+  const deferredLinks = pendingIncomingDeepLinks.splice(0)
+  for (const deferredLink of deferredLinks) handleIncomingDeepLink(deferredLink)
 
   // 测试 / e2e 显式注入凭据时才做注册对账；生产由壳内 renderer 持 AT 注册。
   void syncDeviceRegistration()
@@ -530,14 +638,10 @@ async function bootstrap(): Promise<void> {
     tray ? '[desktop] 托盘已创建（菜单：打开主窗 / 检查更新 / 退出）' : '[desktop] 托盘未创建',
   )
 
-  // Windows 直接带协议 URL 启动时（未运行实例），URL 在 process.argv 里。
-  const initialLink = findDeepLink(process.argv)
-  if (initialLink) handleIncomingDeepLink(initialLink)
-
   console.log(`[desktop] 壳就绪：version=${app.getVersion()}，origin=${shellOrigin}`)
 }
 
-// 单实例锁：第二次启动不建新窗口，聚焦已有窗口；带 deep link 时记录 URL（只做聚焦）。
+// 单实例锁：第二次启动不建新窗口，聚焦已有窗口；带 deep link 时统一走解析 / 投递入口。
 const gotTheLock = app.requestSingleInstanceLock()
 if (!gotTheLock) {
   app.quit()
@@ -545,7 +649,8 @@ if (!gotTheLock) {
   app.on('second-instance', (_event, argv) => {
     const link = findDeepLink(argv)
     if (link) handleIncomingDeepLink(link)
-    else focusMainWindow()
+    // bootstrap 完成前不提前建窗；主窗会在 bootstrap 里创建并显示。
+    else if (bootstrapReady) focusMainWindow()
   })
 
   // macOS 的协议入口（不做 macOS 分发，但事件注册是无害的）。

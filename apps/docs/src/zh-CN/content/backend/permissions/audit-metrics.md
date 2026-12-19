@@ -94,25 +94,32 @@ flowchart LR
 
 - **授权指标**：`AppTechCacheAuthzService` 在进程内累计 `versionChecks`、`versionCurrent`、`versionStale`、`liveSnapshotHits`、`liveSnapshotMisses`；每 500 次版本检查打一行 `[AuthzMetrics]`，含 `staleRate`。单测/诊断可调 `getMetricsSnapshot()`。
 - **认证领域事件**：`AuthAuditService` 发 `[AuthAudit] { type, outcome, userId, actorId, targetUserId, realm, clientType, deviceId, sessionId, reason, meta }` 结构化日志，并在进程内按 `type` / `outcome` 计数（`getMetricsSnapshot()` / `resetMetrics()`）。事件覆盖登录、登出、用户自助踢人、管理员踢人、全端登出/安全策略、设备踢/封禁、顶号替换、按 sid 踢、step-up、RT 重用；不写 token、验证码、口令或 PII，也不新增表。
-- **RT 重用指标**：refresh 链检测到旧 jti 超过 `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）被重放时打 `[AuthMetrics] rt_reuse_detected`（带 userId / deviceId / jti / 后继行创建时间）+ `[AuthAudit] rt_reuse_detected`，随后撤销该设备全部端会话并返回 40124。
+- **RT 重用指标**：refresh 链检测到旧 jti 超过宽限（默认 10 秒，由 Policy Center `auth.session.runtime.reuseGraceSeconds` 管理，observe 不生效 / enforce 应用，代码常量 `AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` 兜底，原公开 env 已移除）被重放时打 `[AuthMetrics] rt_reuse_detected`（带 userId / deviceId / jti / 后继行创建时间）+ `[AuthAudit] rt_reuse_detected`，随后撤销该设备全部端会话并返回 40124。
 - **风控降级**：非敏感端点风控不可用时放行，但响应壳带 `meta.riskDegraded`（`no-device-id` / `risk-evaluation-failed` / `risk-recommendation-missing`）；敏感端点直接 40667，不进入响应壳。
 - **在线监控**：服务端权威会话列表走 `GET /auth/sessions`（`auth_refresh_token` 现役行）；`app_monitor_user` 仍由心跳维护，`auth` 字段是客户端自报，只影响监控页「已登录」标记，不参与数据关联。真正的用户关联只看验签 AT 的 `userId`。
-- **Prometheus 指标**：R3-B0 起有 opt-in 的 `/internal/metrics`（独立 Registry + `walnut_auth_*` 业务指标 + `walnut_process_*` / `walnut_nodejs_*` 默认进程指标）。日志型指标（`[AuthzMetrics]` / `[AuthAudit]` / `[AuthMetrics]`）继续保留：抓取失败或未启用端点时仍可按日志检索，二者不是替代关系。
+- **Prometheus 指标**：R3-B0 起有 opt-in 的 `/internal/metrics`（独立 Registry + `walnut_auth_*` 业务指标 + `walnut_process_*` / `walnut_nodejs_*` 默认进程指标）。日志型指标（`[AuthzMetrics]` / `[AuthAudit]` / `[AuthMetrics]` / `[PolicyCenterRuntime]`）继续保留：抓取失败或未启用端点时仍可按日志检索，二者不是替代关系。
+- **Policy Center 运行期决策**：`PolicyCenterRuntimeService` 每次解析 preview 族都写有界指标
+  `walnut_auth_policy_runtime_decisions_total{policy_key,version,mode,decision,reason}`（标签白名单：策略键 /
+  整数版本 / `enforce`·`observe` / `applied`·`would_apply`·`would_deny`·`default`·`fallback` / 受控 reason），
+  并输出同元组去重的 `[PolicyCenterRuntime] key=… version=… mode=… decision=… reason=… source=…` 日志；不含策略值、
+  PII、密钥或用户数据。observe 期间 `would_apply` / `would_deny` 仅用于观察，不改变生效值；升级 enforce 是显式
+  审计变更（不是自动晋升）。
 
 #### 4.3.1 Auth R1 指标家族 {#auth-r1-metrics}
 
 以下事件都走结构化日志行，采集侧按前缀 + `event` 字段检索；**R3-B0 起新增 Prometheus 端点作为并行面**（`@prometheus-io/client` 独立 Registry），日志行继续保留给告警未覆盖的排障场景。
 
-| 日志前缀 / event                                                         | 来源                                                                         | 用途 / 判据                                                                                   |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `[AuthConfig]`                                                           | `apps/server/libs/config/src/utils/auth-runtime-summary.ts` + `main.ts`      | 启动时两个强制开关的生效值与来源（`env` / `default`）；不含 secret                            |
-| `[AuthKeys]`                                                             | `apps/server/libs/config/src/utils/jwt-key-ring.ts` + `main.ts`              | AT / RT 当前 kid、previous kid 与保留期提示；轮换 runbook 的核对信号                          |
-| `[AuthMetrics] 40120` - `40124`                                          | `apps/server/libs/exceptions/src/auth-response-metrics.ts`（全局异常过滤器） | 授权版本失配 / 端不匹配 / 端不允许 / 绝对过期 / RT 重用；按 `event` + code 聚合               |
-| `[AuthMetrics] rt_reuse_detected`                                        | `refresh` 链                                                                 | RT 重用权威计数；与 `[AuthAudit] rt_reuse_detected` 成对出现                                  |
-| `[AuthMetrics] jwt_kid_unknown` / `jwt_kid_missing` / `jwt_old_kid_used` | `apps/server/libs/token/src/key-ring.service.ts`                             | 未知 kid（拒绝）、无 kid（回落 current）、旧 kid 命中（previous key 仍在服务）                |
-| `[AuthMetrics] active_sessions`                                          | 维护 CLI `--stats`（`session-maintenance.service.ts`）                       | 现役会话 = `auth_refresh_token` 的 `revoked=false AND expired_at > now()`，按端 / realm 分组  |
-| `[AuthMetrics] authz_version_stale` / `[AuthzMetrics] staleRate`         | `libs/cache` 的授权快照计数                                                  | AT `av` 落后；持续升高要查角色变更频率 / 客户端刷新                                           |
-| `[AuthAudit] admin_sensitive`                                            | `apps/server/libs/auth/src/modules/audit/auth-audit.service.ts`              | 高角色目标 step-up 的拒绝 / 通过 / 业务成功；字段 actor / target / reason / meta，不含 secret |
+| 日志前缀 / event                                                         | 来源                                                                               | 用途 / 判据                                                                                                                |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `[AuthConfig]`                                                           | `apps/server/libs/config/src/utils/auth-runtime-summary.ts` + `main.ts`            | 启动时两个强制开关的生效值与来源（`env` / `default`）；不含 secret                                                         |
+| `[AuthKeys]`                                                             | `apps/server/libs/config/src/utils/jwt-key-ring.ts` + `main.ts`                    | AT / RT 当前 kid、previous kid 与保留期提示；轮换 runbook 的核对信号                                                       |
+| `[AuthMetrics] 40120` - `40124`                                          | `apps/server/libs/exceptions/src/auth-response-metrics.ts`（全局异常过滤器）       | 授权版本失配 / 端不匹配 / 端不允许 / 绝对过期 / RT 重用；按 `event` + code 聚合                                            |
+| `[AuthMetrics] rt_reuse_detected`                                        | `refresh` 链                                                                       | RT 重用权威计数；与 `[AuthAudit] rt_reuse_detected` 成对出现                                                               |
+| `[AuthMetrics] jwt_kid_unknown` / `jwt_kid_missing` / `jwt_old_kid_used` | `apps/server/libs/token/src/key-ring.service.ts`                                   | 未知 kid（拒绝）、无 kid（回落 current）、旧 kid 命中（previous key 仍在服务）                                             |
+| `[AuthMetrics] active_sessions`                                          | 维护 CLI `--stats`（`session-maintenance.service.ts`）                             | 现役会话 = `auth_refresh_token` 的 `revoked=false AND expired_at > now()`，按端 / realm 分组                               |
+| `[AuthMetrics] authz_version_stale` / `[AuthzMetrics] staleRate`         | `libs/cache` 的授权快照计数                                                        | AT `av` 落后；持续升高要查角色变更频率 / 客户端刷新                                                                        |
+| `[AuthAudit] admin_sensitive`                                            | `apps/server/libs/auth/src/modules/audit/auth-audit.service.ts`                    | 高角色目标 step-up 的拒绝 / 通过 / 业务成功；字段 actor / target / reason / meta，不含 secret                              |
+| `[PolicyCenterRuntime]`                                                  | `apps/server/libs/auth/src/modules/policy-center/policy-center-runtime.service.ts` | 运行期策略决策（key / version / mode / decision / reason / source，去重）；配 `walnut_auth_policy_runtime_decisions_total` |
 
 **日志脱敏门禁**：`apps/server/apps/api/test/architecture/log-redaction.drift.spec.ts` 静态扫描 auth 相关源码，禁止裸插值 `jti` / token / sessionKey / password / secret / verifyCode 与 URL query；豁免必须登记 owner + reason + 遗留 ID。
 
@@ -135,15 +142,17 @@ flowchart LR
 
 **指标清单（B0 接线部分）**：
 
-| 指标                                       | 类型     | 标签                                       | 触发点                                                                                       |
-| ------------------------------------------ | -------- | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `walnut_auth_login_attempts_total`         | Counter  | `method`, `realm`, `client_type`, `result` | `SysLogAuthSharedService.recordAuth`（成功 / 失败统一入口；同一请求只计一次）                |
-| `walnut_auth_security_errors_total`        | Counter  | `code`, `scope`                            | `validateAccessPayload`（40120/40121/40122/40123，HTTP / WS）与 refresh 链（40123/40124）    |
-| `walnut_auth_rt_reuse_total`               | Counter  | `client_type`                              | refresh reuse detection（宽限期外）                                                          |
-| `walnut_auth_authz_version_mismatch_total` | Counter  | `source`                                   | `AppTechCacheAuthzService.isVersionCurrent`（`http` / `ws`）                                 |
-| `walnut_auth_policy_cache_total`           | Counter  | `result`                                   | `AuthClientPolicyService.resolve`：命中 `hit`；未命中且读表成功 `miss`；读表异常只记 `error` |
-| `walnut_auth_sessions_active`              | Gauge    | `realm`, `client_type`                     | 预留：api 侧周期采集现役 RT 行；B0 只定义与暴露接口                                          |
-| `walnut_process_*` / `walnut_nodejs_*`     | 默认指标 | @prometheus-io/client 默认                 | `collectDefaultMetrics({ prefix: 'walnut_' })`                                               |
+| 指标                                         | 类型     | 标签                                                  | 触发点                                                                                                                                                                                                                                                                                       |
+| -------------------------------------------- | -------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `walnut_auth_login_attempts_total`           | Counter  | `method`, `realm`, `client_type`, `result`            | `SysLogAuthSharedService.recordAuth`（成功 / 失败统一入口；同一请求只计一次）                                                                                                                                                                                                                |
+| `walnut_auth_mfa_verify_total`               | Counter  | `realm`, `client_type`, `factor`, `result`            | MFA 第二因子验证结果（`factor`：`totp` / `webauthn` / `backup_code` / `unknown`；`result`：`success` / `failure`）；接线 `/auth/mfa/verify`、TOTP verify、WebAuthn authenticate verify 与 `/security/sensitive/verify` 的 MFA step-up；失败率 = `failure / (success + failure)`；无 PII 标签 |
+| `walnut_auth_security_errors_total`          | Counter  | `code`, `scope`                                       | `validateAccessPayload`（40120/40121/40122/40123，HTTP / WS）与 refresh 链（40123/40124）                                                                                                                                                                                                    |
+| `walnut_auth_rt_reuse_total`                 | Counter  | `client_type`                                         | refresh reuse detection（宽限期外）                                                                                                                                                                                                                                                          |
+| `walnut_auth_authz_version_mismatch_total`   | Counter  | `source`                                              | `AppTechCacheAuthzService.isVersionCurrent`（`http` / `ws`）                                                                                                                                                                                                                                 |
+| `walnut_auth_policy_cache_total`             | Counter  | `result`                                              | `AuthClientPolicyService.resolve`：命中 `hit`；未命中且读表成功 `miss`；读表异常只记 `error`                                                                                                                                                                                                 |
+| `walnut_auth_policy_runtime_decisions_total` | Counter  | `policy_key`, `version`, `mode`, `decision`, `reason` | Policy Center 运行期决策（preview 五族）：`applied` / `would_apply` / `would_deny` / `default` / `fallback`；标签受控枚举，非法值归一 `unknown`；不含策略值 / PII / secret                                                                                                                   |
+| `walnut_auth_sessions_active`                | Gauge    | `realm`, `client_type`                                | 预留：api 侧周期采集现役 RT 行；B0 只定义与暴露接口                                                                                                                                                                                                                                          |
+| `walnut_process_*` / `walnut_nodejs_*`       | 默认指标 | @prometheus-io/client 默认                            | `collectDefaultMetrics({ prefix: 'walnut_' })`                                                                                                                                                                                                                                               |
 
 登录指标的两个旁路口径：
 
@@ -152,7 +161,7 @@ flowchart LR
 
 **标签 cardinality 硬规则**：
 
-- 只允许枚举 / 受控值：`realm`（2）、`client_type`（4 + `unknown`）、`method`（contract 登录类型）、`result` / `code` / `scope` / `source`（固定集合）。
+- 只允许枚举 / 受控值：`realm`（2）、`client_type`（4 + `unknown`）、`method`（contract 登录类型）、`factor`（`totp` / `webauthn` / `backup_code` / `unknown`）、`result` / `code` / `scope` / `source`（固定集合）。
 - 非法 / 未知标签值统一落到 `unknown` 固定桶，不把用户输入写进标签。
 - **禁止进标签**：`userId`、`jti`、`sessionId`、`deviceId`、IP、邮箱 / 手机号、原始 URL / 路由、异常消息。定义在 `apps/server/libs/observability/src/metrics/metrics.const.ts`，单测机械对账。
 
@@ -170,7 +179,7 @@ scrape_configs:
       - targets: ['backend:3000']
 ```
 
-告警从「症状」出发：`up{job="walnut-auth"} == 0`（抓取失败）、`walnut_auth_rt_reuse_total` 增长（凭据泄露信号）、`walnut_auth_security_errors_total{code="40124"}` 突增、`walnut_auth_policy_cache_total{result="error"}` > 0（策略表 / DB 异常）。阈值按环境调，不写死绝对请求量。
+告警从「症状」出发：`up{job="walnut-auth"} == 0`（抓取失败）、`walnut_auth_rt_reuse_total` 增长（凭据泄露信号）、`walnut_auth_security_errors_total{code="40124"}` 突增、`walnut_auth_policy_cache_total{result="error"}` > 0（策略表 / DB 异常）；30 天原生登录观察另看 `walnut_auth_mfa_verify_total` 失败率（`failure / (success + failure)`，阈值 > 5% 或 2× 基线，见 [Runbook](./runbook.md#native-observation)）。阈值按环境调，不写死绝对请求量；看板 / 告警规则的外部接线为部署侧待办。
 
 ## 5. 失败模式与错误码 {#errors}
 
@@ -198,3 +207,4 @@ scrape_configs:
 - [数据域与 techniques](../modules/system-data.md) §2 —— 双日志体系的表结构、软删快照与恢复。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-6（重用检测指标）、P1-2（审计按 clientType 筛选）、可运维目标（在线会话列表/按会话踢人）。
 - **R3-B0 已接线**：`/internal/metrics` 端点、`walnut_auth_*` 业务指标与标签白名单见 §4.3.2。`sys_log_auth` 已有 `client_type` / `realm`；`sys_log_operate` 还没有这两列（权限变更审计目前只能按操作人/设备归因）。多副本聚合仍由 Prometheus 抓取侧完成（每实例一个 Registry），本页不承诺集中式告警规则。
+- **2026-12-16 Policy Center 审计（运行期波次更新）**：策略值 / 模式 / rollback 写入在 `sys_policy_revision` 留 append-only 记录（policyKey / scope / before / after / actor / reason / mode / effectiveAt / expiresAt / version），并同步 `sys_log_operate`；运行期读取现在写 `walnut_auth_policy_runtime_decisions_total` 与去重 `[PolicyCenterRuntime]` 日志（仅元数据），用于观察 preview 族的 `would_apply` / `would_deny` / `fallback`。观察窗口评估（`PolicyCenterObservationService` / `evaluateObservationWindow`）是**只读评估、不自动晋升**；晋升 enforce 必须显式更新 mode 并留审计 / revision。
