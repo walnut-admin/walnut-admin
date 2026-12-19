@@ -8,14 +8,21 @@ import { AppTechCacheService } from '../cache.service'
 import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
 
 /**
- * nonce 记录 TTL（秒）：必须 ≥ 2 × `SignGuard` 时间戳容差（5 分钟）。
+ * v1 nonce 记录 TTL（秒）：必须 ≥ 2 × `SignGuard` v1 时间戳容差（5 分钟）。
  *
- * 时间戳窗口是 `|now - ts| ≤ 5min`：客户端时钟超前时 `ts` 最晚到 `首次到达 + 300s`，
+ * v1 时间戳窗口是 `|now - ts| ≤ 5min`：客户端时钟超前时 `ts` 最晚到 `首次到达 + 300s`，
  * 因此该请求最晚可在 `首次到达 + 600s` 仍通过时间戳校验。TTL 若只有 300s，nonce 过期后
  * 请求仍在窗口内 → 可重放。这里取 11 分钟（600s + 1 分钟安全余量），
  * 保证任何被接受签名的 nonce 一定活过它的整个时间戳有效窗口。
+ * **仅 v1 使用**；v2 用独立的 `SIGN_V2_NONCE_TTL_SECONDS`（240s）与 `:V2:<kid>:` 命名空间。
  */
 export const SIGN_NONCE_TTL_SECONDS = 11 * 60
+
+/**
+ * v2 nonce 记录 TTL（秒）：past 120s + future 60s + 60s grace = 240s。
+ * 必须 ≥ past + future，保证任何被接受签名的 nonce 活过整个 v2 时间窗（v1 的 660s 不适用 v2）。
+ */
+export const SIGN_V2_NONCE_TTL_SECONDS = 4 * 60
 
 @Injectable()
 export class AppTechCacheSignService {
@@ -119,6 +126,21 @@ export class AppTechCacheSignService {
     this.logger.debug(`get nonce cache, nonce: ${nonce}`)
     return this.cacheService.get<string>(
       `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:${nonce}`,
+    )
+  }
+
+  /**
+   * v2 nonce 一次性记录：与 v1 **命名空间隔离**（`SECURITY:SIGN:NONCE:V2:<kid>:<nonce>`），
+   * TTL 独立 240s（不继承 v1 660s）。原子 `SET NX EX`：并发同 kid+nonce 只有一路成功。
+   * 同一 nonce 在不同 kid / v1 下互不冲突（跨版本 / 跨 epoch 重放不会误挡合法请求）；
+   * 同 kid 重放被拒。与 R2 challenge cache（`SECURITY:SIGN:INITIAL_CHALLENGE:*`）无关。
+   */
+  async setNonceCacheV2(kid: string, nonce: string): Promise<boolean> {
+    this.logger.debug(`set v2 nonce cache, kid: ${kid}, nonce: ${nonce}`)
+    return this.cacheService.setIfAbsent(
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:V2:${kid}:${nonce}`,
+      1,
+      { t: WalnutAdminConstAppCacheType.AUTH, ttl: SIGN_V2_NONCE_TTL_SECONDS },
     )
   }
 }

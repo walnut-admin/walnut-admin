@@ -73,10 +73,10 @@ export function createMiniAppEnvPort(): RequestEnvPort {
 }
 
 /**
- * 浏览器式签名端口：material = 握手得到的 `{ aesKey, hkdfInfo, sessionKey }`（aesKey 内存、
- * sessionKey 加密落盘），交 `@/api/browser-sign`（sign-sdk browser 规则 + 纯 JS HKDF/HMAC）产
- * `X-Sign` 裸 64 hex + `X-Timestamp` + `X-Nonce`（raw UA 固定 `MINIAPP_SIGN_UA`，无 Mode/Key-Id）。
- * sign-free 端点由端点策略挡在 runtime 之外；未登录（material 为 null）返回空头，不降级。
+ * Sign v2 签名端口：material = `{ aesKey, hkdfInfo, sessionKey }`，交 `@/api/browser-sign`
+ * 产 v2 四头（raw UA 固定 `MINIAPP_SIGN_UA`）。body hash 基于请求层归一的 `input.wireBody`；
+ * `input.headers` 里的 content-type / X-Sign-Ticket 进 canonical。sign-free 端点由策略挡住；
+ * 未登录（material 为 null）返回空头，不降级。
  */
 export function createMiniAppSigner(): SignerPort {
   return {
@@ -102,7 +102,12 @@ export function createMiniAppSigner(): SignerPort {
         method: input.method,
         url: input.url,
         ...(serializedParams === '' ? {} : { query: serializedParams }),
-        ...(input.body === undefined ? {} : { data: input.body }),
+        ...(input.wireBody === undefined
+          ? input.body === undefined
+            ? {}
+            : { data: input.body }
+          : { wireBody: input.wireBody }),
+        headers: input.headers,
         aesKey: credentials.aesKey,
         sessionKey: credentials.sessionKey,
         ...(typeof credentials.hkdfInfo === 'string' && credentials.hkdfInfo !== ''

@@ -1,22 +1,20 @@
 import type {
-  BrowserSignCredentials,
   BrowserSignHeaders,
   SignableRequest,
+  SignableRequestV2,
 } from '@walnut/sign-sdk/browser'
 import type { AxiosRequestConfig } from 'axios'
-import { signBrowserSession } from '@walnut/sign-sdk/browser'
+import { signBrowserSessionV2 } from '@walnut/sign-sdk/browser'
 import { generateNonce } from '@walnut/sign-sdk/nonce'
 import { isUndefined, omitBy } from 'lodash-es'
 import { AxiosQsParamsSerializer } from '../params'
 
 /**
- * admin 浏览器签名的唯一入口：raw / HKDF / HMAC / 三头全部来自 `@walnut/sign-sdk/browser`
- * 的 `signBrowserSession`，admin 只负责把 axios config 适配成 `SignableRequest`、提供凭据与
- * 「无 aesKey → 空 X-Sign」宿主守卫（SDK 不替宿主决定是否发请求）。
- *
- * 适配口径：`params` 用与真实 wire 同一份 `AxiosQsParamsSerializer` 序列化后作为显式 query；
- * url 自带 query 与尾随 `?` 由 SDK `normalizeRequestTarget` 按 `&` 合并（与 axios `buildURL`
- * 的追加规则一致）；body 原样交给 SDK `normalizeSignBody`（按 wire JSON 归一后再签）。
+ * admin / desktop 浏览器签名唯一入口（Sign v2）：canonical / body hash / epoch HKDF / HMAC /
+ * 信封全部来自 `@walnut/sign-sdk/browser` 的 `signBrowserSessionV2`；admin 只适配 axios config、
+ * 提供 store 凭据与请求层归一的 wireBody / 请求头，并保留「无 aesKey → 空 X-Sign」宿主守卫。
+ * 适配口径：params 走 `AxiosQsParamsSerializer`（与真实 wire 同源）；url 自带 query 与尾随 `?`
+ * 由 SDK `normalizeRequestTarget` 按 `&` 合并；body 由请求层按实际 wire JSON 归一并传入 wireBody。
  */
 export type AdminBrowserSignConfig = Pick<AxiosRequestConfig, 'method' | 'url' | 'params' | 'data'>
 
@@ -34,7 +32,13 @@ export interface AdminBrowserSignOptions {
   timestamp?: number
   /** 单测注入；运行期省略 = SDK `generateNonce()`。 */
   nonce?: string
+  /** 请求层已归一的实际 wire body 文本（`null` = 无 body；省略 = SDK 从 data 自行归一）。 */
+  wireBody?: string | null
+  /** 实际发送的请求头：SDK 读 `content-type` 与 `X-Sign-Ticket`（ticketId 进 canonical）。 */
+  headers?: Record<string, string>
 }
+
+export type AdminBrowserSignHeaders = BrowserSignHeaders & { 'X-Sign-Version'?: string }
 
 export interface AdminBrowserSignResult {
   timestamp: number
@@ -42,7 +46,10 @@ export interface AdminBrowserSignResult {
   signature: string
   raw?: string
   factor?: 'single-factor' | 'dual-factor'
-  headers: BrowserSignHeaders
+  version?: '2'
+  kid?: string
+  epoch?: number
+  headers: AdminBrowserSignHeaders
 }
 
 function toBrowserHeaders(timestamp: number, nonce: string, signature: string): BrowserSignHeaders {
@@ -72,21 +79,22 @@ export function toAdminSignableRequest(config: AdminBrowserSignConfig): Signable
   }
 }
 
-/** 把 store 的三个材料字段转成 SDK 的 BrowserSignCredentials（空 sessionKey / hkdfInfo 不传）。 */
-function toBrowserSignCredentials(
-  credentials: AdminBrowserSignCredentials,
-): BrowserSignCredentials {
+function toAdminSignableRequestV2(
+  config: AdminBrowserSignConfig,
+  options: Pick<AdminBrowserSignOptions, 'wireBody' | 'headers'> = {},
+): SignableRequestV2 {
+  const request: SignableRequestV2 = toAdminSignableRequest(config)
   return {
-    aesKey: credentials.aesKey,
-    ...(credentials.sessionKey ? { sessionKey: credentials.sessionKey } : {}),
-    ...(credentials.hkdfInfo ? { hkdfInfo: credentials.hkdfInfo } : {}),
+    ...request,
+    ...(options.wireBody === undefined ? {} : { wireBody: options.wireBody }),
+    ...(options.headers === undefined ? {} : { headers: options.headers }),
   }
 }
 
 /**
- * 用给定凭据签一笔 admin 浏览器请求。
- * - `aesKey` 为空：不调 SDK、不产 HMAC，返回空 `X-Sign` + 新 timestamp/nonce（保持旧 wire 与降级守卫）；
- * - 否则：`signBrowserSession`（单因子 HMAC(aesKey) / 双因子 HKDF+HMAC）→ 三头 + 签名明细。
+ * 用给定凭据签一笔 admin 浏览器 v2 请求。
+ * - `aesKey` 为空：不调 SDK、不产 HMAC，返回空 `X-Sign` + 新 timestamp/nonce；不发版本头、不降级 v1；
+ * - 否则：`signBrowserSessionV2`（双因子 req:epoch / 匿名 anon:req:epoch）→ v2 四头 + 签名明细。
  */
 export async function signAdminBrowserRequest(
   config: AdminBrowserSignConfig,
@@ -105,9 +113,12 @@ export async function signAdminBrowserRequest(
     }
   }
 
-  const result = await signBrowserSession(
-    toAdminSignableRequest(config),
-    toBrowserSignCredentials(credentials),
+  const result = await signBrowserSessionV2(
+    toAdminSignableRequestV2(config, options),
+    {
+      aesKey: credentials.aesKey,
+      ...(credentials.sessionKey ? { sessionKey: credentials.sessionKey } : {}),
+    },
     { ua: options.ua, timestamp, nonce },
   )
 
@@ -117,6 +128,9 @@ export async function signAdminBrowserRequest(
     signature: result.signature,
     raw: result.raw,
     factor: result.factor,
+    version: '2',
+    kid: result.kid,
+    epoch: result.epoch,
     headers: result.headers,
   }
 }

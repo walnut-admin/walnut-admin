@@ -2,10 +2,14 @@ import type { MobileCryptoMode } from './webcrypto'
 import { RequestHeaders } from '@walnut/contract'
 import {
   base64ToBytes,
-  buildRequestRaw,
+  buildSignV2Info,
   deriveAdminSignKey,
+  deriveSignV2AnonymousRequestKey,
+  deriveSignV2RequestKey,
+  formatSignV2Envelope,
   hmacSha256Hex,
   MINIAPP_SIGN_UA,
+  prepareSignV2Request,
   utf8Bytes,
 } from '@walnut/sign-sdk'
 
@@ -117,41 +121,116 @@ export async function computeBrowserSignature(
   return hmacSha256Hex(raw, key)
 }
 
+export { MINIAPP_SIGN_UA as MOBILE_BROWSER_SIGN_UA }
+
+/* -------------------------------------------------------------------------- */
+/* Sign v2：production mobile signer 走这里；v1 原语仅保留 legacy 对拍 / 回滚。 */
+/* -------------------------------------------------------------------------- */
+
+/** WebCrypto v2 HKDF：双因子 info=req:<epoch>；单因子 info=anon:req:<epoch>（ikm=sha256(aesKey)）。 */
+export async function deriveSignV2KeyWebCrypto(
+  sessionKey: string | null | undefined,
+  aesKey: string,
+  epoch: number,
+): Promise<Uint8Array> {
+  const subtle = subtleOf()
+  const dual = typeof sessionKey === 'string' && sessionKey !== ''
+  const ikm = dual
+    ? new Uint8Array(await subtle.digest('SHA-256', base64ToBytes(sessionKey)))
+    : new Uint8Array(await subtle.digest('SHA-256', utf8Bytes(aesKey)))
+  const hkdfKey = await subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits'])
+  const info = buildSignV2Info(dual ? 'request' : 'anonymous-request', epoch)
+  const derived = await subtle.deriveBits(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: utf8Bytes(aesKey),
+      info: utf8Bytes(info),
+    },
+    hkdfKey,
+    256,
+  )
+  return new Uint8Array(derived)
+}
+
+/**
+ * Sign v2 HMAC（与 Node crypto / pure JS 逐字节一致）：
+ * - 已登录双因子：HKDF(ikm=sha256(sessionKeyBytes), salt=aesKey, info=req:<epoch>)
+ * - 未登录单因子：HKDF(ikm=sha256(UTF8(aesKey)), salt=aesKey, info=anon:req:<epoch>)
+ * webcrypto 模式任一步失败直接抛错（fail-closed，不回落 pure-js）。
+ */
+export async function computeBrowserSignatureV2(
+  mode: MobileCryptoMode,
+  raw: string,
+  sessionKey: string | null | undefined,
+  material: BrowserSignMaterial,
+  epoch: number,
+): Promise<string> {
+  if (typeof material.aesKey !== 'string' || material.aesKey === '') {
+    throw new Error('[mobile-app] aesKey is unavailable for request signing v2')
+  }
+  const dual = typeof sessionKey === 'string' && sessionKey !== ''
+
+  if (mode === 'webcrypto') {
+    const key = await deriveSignV2KeyWebCrypto(sessionKey, material.aesKey, epoch)
+    return signHmacWebCrypto(raw, key)
+  }
+
+  const key = dual
+    ? deriveSignV2RequestKey(sessionKey, material.aesKey, epoch)
+    : deriveSignV2AnonymousRequestKey(material.aesKey, epoch)
+  return hmacSha256Hex(raw, key)
+}
+
 export interface BrowserSignHeaderInput {
   mode: MobileCryptoMode
   method: string
   path: string
   query?: string
   body?: unknown
+  /** 请求层已归一的实际 wire body 文本（`null` = 无 body；省略 = 从 body 自行归一）。 */
+  wireBody?: string | null
+  /** 实际发送的请求头（content-type / X-Sign-Ticket）。 */
+  headers?: Record<string, string>
   /** 当前会话的 sessionKey（登录响应一次性下发）；登录后的业务请求恒为双因子。 */
   sessionKey: string | null
   material: BrowserSignMaterial
   timestamp: number
   nonce: string
-  /** 进入 raw 的 UA：native 固定 `MINIAPP_SIGN_UA`（不是 HTTP User-Agent 头）。 */
+  /** 进入 canonical 的 UA：native 固定 `MINIAPP_SIGN_UA`（不是 HTTP User-Agent 头）。 */
   ua?: string
 }
 
-/** 产浏览器式签名三头（不含任何 `X-Sign-Mode` / `X-Sign-Key-Id`）。 */
+/** 产 Sign v2 四头（`X-Sign-Version` + `v2.<kid>.<hmac>`；无旧 `X-Sign-Mode` / `X-Sign-Key-Id`）。 */
 export async function buildBrowserSignHeaders(
   input: BrowserSignHeaderInput,
 ): Promise<Record<string, string>> {
-  const raw = buildRequestRaw(
+  const prepared = prepareSignV2Request(
     {
       method: input.method,
       path: input.path,
       ...(input.query === undefined ? {} : { query: input.query }),
-      ...(input.body === undefined ? {} : { body: input.body }),
+      ...(input.wireBody === undefined
+        ? input.body === undefined
+          ? {}
+          : { body: input.body }
+        : { wireBody: input.wireBody }),
+      ...(input.headers === undefined ? {} : { headers: input.headers }),
     },
     { timestamp: input.timestamp, nonce: input.nonce },
     input.ua ?? MINIAPP_SIGN_UA,
   )
-  const signature = await computeBrowserSignature(input.mode, raw, input.sessionKey, input.material)
+  const signature = await computeBrowserSignatureV2(
+    input.mode,
+    prepared.raw,
+    input.sessionKey,
+    input.material,
+    prepared.epoch,
+  )
   return {
-    [RequestHeaders.SIGN]: signature,
+    [RequestHeaders.SIGN_VERSION]: '2',
+    [RequestHeaders.SIGN]: formatSignV2Envelope(prepared.kid, signature),
     [RequestHeaders.TIMESTAMP]: String(input.timestamp),
     [RequestHeaders.NONCE]: input.nonce,
   }
 }
-
-export { MINIAPP_SIGN_UA as MOBILE_BROWSER_SIGN_UA }

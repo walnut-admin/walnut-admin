@@ -89,6 +89,16 @@ interface SdkShape {
     credentials: unknown,
     options: unknown,
   ) => Promise<Record<string, string>>
+  buildBrowserSignHeadersV2?: (
+    request: unknown,
+    credentials: unknown,
+    options: unknown,
+  ) => Promise<Record<string, string>>
+  signBrowserSessionV2?: (
+    request: unknown,
+    credentials: unknown,
+    options: unknown,
+  ) => Promise<BrowserResult & { kid?: string; epoch?: number }>
   signBrowserSession: (
     request: unknown,
     credentials: unknown,
@@ -166,6 +176,69 @@ const expectedSingleHeaders = {
 }
 const expectedDualHeaders = {
   'X-Sign': hmac(browserRaw(BROWSER_UA), dualKey()),
+  'X-Nonce': NONCE,
+  'X-Timestamp': String(TIMESTAMP),
+}
+
+/* ---------- Sign v2 参考向量（Node crypto 独立复算；与 sign-sdk / server golden 同口径） ---------- */
+const V2_EPOCH = Math.floor(TIMESTAMP / (12 * 60 * 60 * 1000))
+const V2_KID = `e${V2_EPOCH}`
+const V2_BODY_TEXT = JSON.stringify(REQUEST.body)
+const V2_BODY_HASH = createHash('sha256').update(V2_BODY_TEXT, 'utf8').digest('hex')
+
+function v2Raw(ua: string): string {
+  const fields = [
+    'POST',
+    '/system/user/me',
+    'b=2&a=1',
+    'application/json',
+    V2_BODY_HASH,
+    String(TIMESTAMP),
+    NONCE,
+    V2_KID,
+    '',
+    ua,
+  ]
+  return `${['v2', ...fields.map((field) => `${Buffer.byteLength(field, 'utf8')}:${field}`)].join(
+    '\n',
+  )}\n`
+}
+
+function v2DualKey(): Buffer {
+  const sessionKeyHash = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
+  return Buffer.from(
+    hkdfSync(
+      'sha256',
+      sessionKeyHash,
+      Buffer.from(AES_KEY, 'utf8'),
+      Buffer.from(`walnut-reqsign-v2:req:${V2_EPOCH}`, 'utf8'),
+      32,
+    ),
+  )
+}
+
+function v2AnonKey(): Buffer {
+  const aes = Buffer.from(AES_KEY, 'utf8')
+  return Buffer.from(
+    hkdfSync(
+      'sha256',
+      createHash('sha256').update(aes).digest(),
+      aes,
+      Buffer.from(`walnut-reqsign-v2:anon:req:${V2_EPOCH}`, 'utf8'),
+      32,
+    ),
+  )
+}
+
+const expectedV2SingleHeaders = {
+  'X-Sign-Version': '2',
+  'X-Sign': `v2.${V2_KID}.${hmac(v2Raw(BROWSER_UA), v2AnonKey())}`,
+  'X-Nonce': NONCE,
+  'X-Timestamp': String(TIMESTAMP),
+}
+const expectedV2DualHeaders = {
+  'X-Sign-Version': '2',
+  'X-Sign': `v2.${V2_KID}.${hmac(v2Raw(BROWSER_UA), v2DualKey())}`,
   'X-Nonce': NONCE,
   'X-Timestamp': String(TIMESTAMP),
 }
@@ -442,6 +515,43 @@ async function main(): Promise<void> {
       ),
       expectedDualHeaders,
     )
+    // ---------- Sign v2：X-Sign-Version: 2 + v2.<kid>.<hmac> + raw body hash canonical ----------
+    check(
+      typeof impl.buildBrowserSignHeadersV2 === 'function',
+      `${label} 导出 buildBrowserSignHeadersV2`,
+    )
+    sameHeaders(
+      `${label} v2 browser single-factor`,
+      await impl.buildBrowserSignHeadersV2?.(
+        request,
+        toRealm({ aesKey: AES_KEY }),
+        toRealm({ ua: BROWSER_UA, timestamp: TIMESTAMP, nonce: NONCE }),
+      ),
+      expectedV2SingleHeaders,
+    )
+    sameHeaders(
+      `${label} v2 browser dual-factor`,
+      await impl.buildBrowserSignHeadersV2?.(
+        request,
+        toRealm({ aesKey: AES_KEY, sessionKey: SESSION_KEY }),
+        toRealm({ ua: BROWSER_UA, timestamp: TIMESTAMP, nonce: NONCE }),
+      ),
+      expectedV2DualHeaders,
+    )
+    const v2Result = await impl.signBrowserSessionV2?.(
+      request,
+      toRealm({ aesKey: AES_KEY, sessionKey: SESSION_KEY }),
+      toRealm({ ua: BROWSER_UA, timestamp: TIMESTAMP, nonce: NONCE }),
+    )
+    check(v2Result?.raw === v2Raw(BROWSER_UA), `${label} signBrowserSessionV2 raw 与参考一致`)
+    check(
+      v2Result?.signature === expectedV2DualHeaders['X-Sign'].split('.')[2],
+      `${label} signBrowserSessionV2 signature 与参考一致`,
+    )
+    check(
+      v2Result?.kid === V2_KID && v2Result?.epoch === V2_EPOCH,
+      `${label} signBrowserSessionV2 kid/epoch 与参考一致`,
+    )
     const result = await impl.signNativeSession(
       request,
       toRealm({ signKey: SIGN_KEY, signKeyId: SIGN_KEY_ID }),
@@ -493,6 +603,14 @@ async function main(): Promise<void> {
     'createNativeSessionSigner',
     'signBrowserSession',
     'buildBrowserSignHeaders',
+    'buildBrowserSignHeadersV2',
+    'signBrowserSessionV2',
+    'createBrowserSessionSignerV2',
+    'deriveSignV2RequestKey',
+    'deriveSignV2ResponseKey',
+    'buildSignV2Raw',
+    'parseSignV2Envelope',
+    'SIGN_V2_VERSION',
     'createBrowserSessionSigner',
     'createRequestSigner',
     'signHmacSha256Hex',

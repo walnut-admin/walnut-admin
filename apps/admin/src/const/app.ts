@@ -72,6 +72,7 @@ export const AppConstRequestHeaders = {
   LANGUAGE: RequestHeadersContract.LANGUAGE,
   FINGERPRINT: RequestHeadersContract.FINGERPRINT,
   SIGN: RequestHeadersContract.SIGN,
+  SIGN_VERSION: RequestHeadersContract.SIGN_VERSION,
   TIMESTAMP: RequestHeadersContract.TIMESTAMP,
   NONCE: RequestHeadersContract.NONCE,
   // 多端身份声明：header 名与 server/client 同一份 contract 常量

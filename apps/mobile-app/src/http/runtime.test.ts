@@ -10,7 +10,7 @@ import {
   randomBytes,
 } from 'node:crypto'
 import { createServer } from 'node:http'
-import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { buildSignV2Raw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createDeviceApi } from '@/api/device'
 import { createMfaApi } from '@/api/mfa'
@@ -48,6 +48,7 @@ interface RuntimeRequest {
   url: string
   headers: Record<string, string | string[] | undefined>
   body: unknown
+  rawBody: string
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -132,7 +133,7 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     )
   }
 
-  /** 与 server SignGuard / `@walnut/utils/sign-raw` 同源的浏览器式验签。 */
+  /** 与 server SignGuard v2 / `@walnut/utils/sign-raw` 同源的验签（v2 信封 + rawBody hash）。 */
   function verifyBrowserSignature(record: RuntimeRequest): boolean {
     // 旧 native signKey 头一律拒绝（不解析、不回落）。
     if (
@@ -144,24 +145,35 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     if (header(record.headers, 'x-device-id') !== DEVICE_ID) return false
     if (header(record.headers, 'cookie') !== '') return false
     const sign = header(record.headers, 'x-sign')
-    if (!/^[0-9a-f]{64}$/.test(sign)) return false
+    if (header(record.headers, 'x-sign-version') !== '2') return false
+    const envelope = /^v2\.(e\d+)\.([0-9a-f]{64})$/.exec(sign)
+    if (envelope === null) return false
+    const kid = envelope[1]!
+    const hmacHex = envelope[2]!
     const timestamp = Number(header(record.headers, 'x-timestamp'))
-    if (!Number.isFinite(timestamp) || Math.abs(Date.now() - timestamp) > 5 * 60 * 1000)
-      return false
+    const age = Date.now() - timestamp
+    if (!Number.isFinite(timestamp) || age > 120_000 || age < -60_000) return false
     const nonce = header(record.headers, 'x-nonce')
     if (!/^[0-9a-f]{32}$/i.test(nonce)) return false
+    const epoch = Math.floor(timestamp / (12 * 60 * 60 * 1000))
+    if (kid !== `e${epoch}`) return false
 
     const pathWithQuery = record.url.replace('/w/v1', '')
     const qIndex = pathWithQuery.indexOf('?')
     const path = qIndex === -1 ? pathWithQuery : pathWithQuery.slice(0, qIndex)
     const query = qIndex === -1 ? undefined : pathWithQuery.slice(qIndex + 1)
-    const raw = buildSignRaw({
+    const wireBody = record.rawBody === '' ? null : record.rawBody
+    const raw = buildSignV2Raw({
       method: record.method,
       path,
       ...(query === undefined ? {} : { query }),
-      body: record.body,
+      ...(wireBody === null ? {} : { contentType: 'application/json' }),
+      bodySha256Hex: createHash('sha256')
+        .update(wireBody ?? '', 'utf8')
+        .digest('hex'),
       timestamp,
       nonce,
+      kid,
       ua: MINIAPP_SIGN_UA,
     })
     const sessionKeyHash = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
@@ -170,12 +182,12 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
         'sha256',
         sessionKeyHash,
         Buffer.from(currentAesKey, 'utf8'),
-        Buffer.from(HKDF_INFO, 'utf8'),
+        Buffer.from(`walnut-reqsign-v2:req:${epoch}`, 'utf8'),
         32,
       ),
     )
     const expected = createHmac('sha256', derived).update(raw, 'utf8').digest('hex')
-    return sign === expected
+    return hmacHex === expected
   }
 
   /** 用当前已登记的设备公钥封一个 v1 响应信封（`{cipher, key}` → base64(JSON)）。 */
@@ -225,6 +237,7 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
         url: req.url ?? '',
         headers: req.headers,
         body,
+        rawBody,
       }
       requests.push(record)
 
@@ -545,7 +558,8 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     const meCall = requests.find((request) => request.url === '/w/v1/system/user/me')!
     expect(header(meCall.headers, 'x-sign-mode')).toBe('')
     expect(header(meCall.headers, 'x-sign-key-id')).toBe('')
-    expect(header(meCall.headers, 'x-sign')).toMatch(/^[0-9a-f]{64}$/)
+    expect(header(meCall.headers, 'x-sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+    expect(header(meCall.headers, 'x-sign-version')).toBe('2')
     expect(header(meCall.headers, 'x-device-id')).toBe(DEVICE_ID)
     expect(header(meCall.headers, 'x-client-type')).toBe('mobile-app')
     expect(header(meCall.headers, 'cookie')).toBe('')
@@ -657,7 +671,8 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     expect(header(verifyCall.headers, 'cookie')).toBe('')
     expect(header(verifyCall.headers, 'x-sign-mode')).toBe('')
     expect(header(verifyCall.headers, 'x-sign-key-id')).toBe('')
-    expect(header(verifyCall.headers, 'x-sign')).toMatch(/^[0-9a-f]{64}$/)
+    expect(header(verifyCall.headers, 'x-sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+    expect(header(verifyCall.headers, 'x-sign-version')).toBe('2')
     expect(verifyCall.body).toEqual({ code: '123456', trusted: true })
 
     // 验证失败（40115）：保留会话，留在 MFA 步骤重试（此时握手材料 / aesKey 已验证可复用）。

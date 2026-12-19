@@ -601,6 +601,30 @@ export const ENV_REGISTRY: readonly IEnvRegistryEntry[] = Object.freeze([
     'metrics Bearer 抓取凭据（启用时必填且 >=32 字符）',
     { secret: true, consumers: ['metrics', 'validation'] },
   ),
+  optionalEnv(
+    'SIGN_V2_MODE',
+    'crypto',
+    'enum',
+    'Sign v2 灰度：off（仅 v1，回滚）/ observe（双读不强制）/ dual（默认，高敏清单强制 v2）/ required（全量 v2）',
+    {
+      default: 'dual',
+      consumers: ['app.config', 'security/sign/sign-v2', 'guards/sign.guard'],
+    },
+  ),
+  optionalEnv(
+    'SIGN_V2_REQUIRED_PATHS',
+    'crypto',
+    'csv',
+    'required-v2 高敏端点清单覆盖（逗号分隔业务路径，`*` 通配；缺省用内置清单）',
+    { consumers: ['app.config', 'security/sign/sign-v2', 'guards/sign.guard'] },
+  ),
+  optionalEnv(
+    'SIGN_V2_SHADOW_SAMPLE_RATE',
+    'crypto',
+    'number',
+    '影子采样率 0..1：对 v1 请求做非阻塞的 v2 前置条件就绪度采样（默认 0 关闭）',
+    { default: 0, consumers: ['app.config', 'guards/sign.guard'] },
+  ),
 
   // ── A/B. 进程环境 / 内部运行时变量（不在公开 validation / 模板） ──────────────
   defineEnv({

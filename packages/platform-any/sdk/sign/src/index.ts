@@ -92,13 +92,60 @@ export type { RequestSignerOptions } from './request-signer'
  */
 export {
   buildSignRaw,
+  buildSignV2Info,
+  buildSignV2Raw,
+  formatSignV2Envelope,
   MINIAPP_SIGN_UA,
   normalizeRequestTarget,
   normalizeSignBody,
+  normalizeSignV2ContentType,
+  parseSignV2Envelope,
+  resolveSignV2WireBody,
+  SIGN_V2_EPOCH_MS,
+  SIGN_V2_FUTURE_SKEW_MS,
+  SIGN_V2_NONCE_TTL_SECONDS,
+  SIGN_V2_PAST_SKEW_MS,
+  SIGN_V2_VERSION,
+  signV2EpochForKid,
+  signV2EpochForTimestamp,
+  signV2EpochsForVerification,
+  signV2KidForEpoch,
   splitPathAndQuery,
   stripApiPrefix,
 } from './sign-raw'
-export type { SignRawParts } from './sign-raw'
+export type {
+  ParsedSignV2Envelope,
+  SignRawParts,
+  SignV2Purpose,
+  SignV2RawParts,
+  SignV2WireBody,
+  SignV2WireBodyResolution,
+} from './sign-raw'
+
+export {
+  buildBrowserSignHeadersV2,
+  createBrowserSessionSignerV2,
+  deriveSignV2AnonymousRequestKey,
+  deriveSignV2RequestKey,
+  deriveSignV2ResponseKey,
+  prepareSignV2Request,
+  readSignV2Header,
+  resolveSignV2Key,
+  signBrowserSessionV2,
+  signV2HmacSha256Hex,
+} from './sign-v2'
+export type {
+  BrowserSessionSignerV2,
+  BrowserSessionSignerV2Options,
+  BrowserSignV2Credentials,
+  BrowserSignV2Headers,
+  BrowserSignV2Options,
+  BrowserSignV2Result,
+  PreparedSignV2Request,
+  SignableRequestV2,
+  SignV2Factor,
+  SignV2RequestContext,
+} from './sign-v2'
 
 export type {
   SignableRequest,

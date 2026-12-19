@@ -47,7 +47,12 @@ export async function createApiApp(
     .useValue(createCache())
     .compile()
 
-  const app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false })
+  // rawBody: true → 与 main.ts 同形（Nest body parser verify hook 保留 `req.rawBody`；
+  // Sign v2 canonical 的 body hash 基于原始 wire 字节）。
+  const app = moduleRef.createNestApplication<NestExpressApplication>({
+    logger: false,
+    rawBody: true,
+  })
 
   const configService = app.get(ConfigService)
   const apiPrefix = configService.get<string>('app.api.prefix')!

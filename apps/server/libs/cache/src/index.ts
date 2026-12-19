@@ -41,7 +41,11 @@ export { AppTechCacheMfaService } from './service/mfa.cache'
 export type { IOpaqueCacheScope } from './service/opaque.cache'
 export { AppTechCacheOpaqueService } from './service/opaque.cache'
 export { AppTechCachePermissionsService } from './service/permissions.cache'
-export { AppTechCacheSignService } from './service/sign.cache'
+export {
+  AppTechCacheSignService,
+  SIGN_NONCE_TTL_SECONDS,
+  SIGN_V2_NONCE_TTL_SECONDS,
+} from './service/sign.cache'
 export { AppTechCacheVerifyCodeService } from './service/verifyCode.cache'
 export {
   AppTechCacheWorkerHeartbeatService,
