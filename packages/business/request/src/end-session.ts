@@ -30,7 +30,7 @@ export interface SessionEndCoordinator {
  * 防死锁：revoke 发的请求必须带 `endSession:'none'`（否则返回 40102 会重入等待自己）。
  */
 export function createSessionEndCoordinator(deps: SessionEndDeps): SessionEndCoordinator {
-  let inflight: { identity: string; promise: Promise<void> } | null = null
+  let inflight: { identity: string; promise: Promise<'ended' | 'stale'> } | null = null
 
   const telemetry = (event: BusinessEvent) => {
     try {
@@ -68,11 +68,11 @@ export function createSessionEndCoordinator(deps: SessionEndDeps): SessionEndCoo
       if (identity === '') return { ended: false, skipped: 'disabled' }
 
       if (inflight && inflight.identity === identity) {
-        await inflight.promise
-        return { ended: true }
+        const outcome = await inflight.promise
+        return outcome === 'ended' ? { ended: true } : { ended: false, skipped: 'stale' }
       }
 
-      const promise = (async () => {
+      const promise = (async (): Promise<'ended' | 'stale'> => {
         if (input.revoke && deps.revoke) {
           try {
             await deps.revoke(input)
@@ -81,6 +81,10 @@ export function createSessionEndCoordinator(deps: SessionEndDeps): SessionEndCoo
             // 无 RT / 离线 / 后端不可达：撤不掉也必须继续清本地，否则会卡在「已登录」假象。
           }
         }
+
+        // revoke 是异步网络步骤：期间可能已有新登录（identity 的 token / version 变了）。
+        // 迟到的旧 endSession 不得清掉 / 回调新会话；返回 stale 由调用方按「未结束」处理。
+        if (sessionIdentity() !== identity) return 'stale'
 
         try {
           await session.clearSession(input.reason)
@@ -99,15 +103,16 @@ export function createSessionEndCoordinator(deps: SessionEndDeps): SessionEndCoo
         }
 
         telemetry({ type: 'session', phase: 'ended', reason: input.reason, code: input.code })
+        return 'ended'
       })()
 
       inflight = { identity, promise }
       try {
-        await promise
+        const outcome = await promise
+        return outcome === 'ended' ? { ended: true } : { ended: false, skipped: 'stale' }
       } finally {
         if (inflight?.promise === promise) inflight = null
       }
-      return { ended: true }
     },
   }
 }

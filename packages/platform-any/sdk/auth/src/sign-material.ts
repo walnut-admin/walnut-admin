@@ -60,6 +60,37 @@ export function createSignMaterialCoordinator<TMaterial extends SignMaterial>(
   let latest: { generation: number; material: TMaterial } | null = null
   const active = new Set<Promise<TMaterial>>()
 
+  // clear 串行链：invalidate() 与 force 的 clearFirst 都经 runClear；非 force ensure 在 clear
+  // 仍在途时等待，避免「invalidate 的迟到 clear 抹掉并发 ensure 刚签发/落盘的新材料」。
+  let clearTail: Promise<void> = Promise.resolve()
+  let clearInFlight: Promise<void> | null = null
+
+  function runClear(): Promise<void> {
+    const clear = clearTail.then(
+      () => provider.clear(),
+      () => provider.clear(),
+    )
+    clearTail = clear.then(
+      () => undefined,
+      () => undefined,
+    )
+    clearInFlight = clear
+    return clear
+  }
+
+  async function awaitClearInFlight(): Promise<void> {
+    while (clearInFlight !== null) {
+      const current = clearInFlight
+      try {
+        await current
+      } catch {
+        // clear 失败由发起它的 invalidate / force 传播；等待者只负责等队列收敛。
+      } finally {
+        if (clearInFlight === current) clearInFlight = null
+      }
+    }
+  }
+
   function isUsable(material: TMaterial | null, at = now()): boolean {
     if (material === null) return false
     if (provider.isUsable) return provider.isUsable(material, at, skewMs)
@@ -74,7 +105,14 @@ export function createSignMaterialCoordinator<TMaterial extends SignMaterial>(
 
     const promise = (async (): Promise<TMaterial> => {
       try {
-        if (clearFirst) await provider.clear()
+        if (clearFirst) {
+          const clear = runClear()
+          try {
+            await clear
+          } finally {
+            if (clearInFlight === clear) clearInFlight = null
+          }
+        }
         const material = await provider.issue({ force })
 
         if (gen !== generation) {
@@ -120,6 +158,10 @@ export function createSignMaterialCoordinator<TMaterial extends SignMaterial>(
       return startFlight(true, generation, true)
     }
 
+    // 若 invalidate / 其它 force 的 clear 尚未结束：先等它完成，再读缓存 / 启动签发。
+    // 否则迟到的 clear 会在 persist 之后把新材料清掉（A6）。
+    if (clearInFlight !== null) await awaitClearInFlight()
+
     if (inflight !== null) return inflight.promise
 
     const existing = provider.read()
@@ -133,7 +175,12 @@ export function createSignMaterialCoordinator<TMaterial extends SignMaterial>(
     generation += 1
     inflight = null
     latest = null
-    await provider.clear()
+    const clear = runClear()
+    try {
+      await clear
+    } finally {
+      if (clearInFlight === clear) clearInFlight = null
+    }
     // 没有材料也没有在途签发时（如首次 login）不制造无意义事件。
     if (had) emit?.({ type: 'sign-material:invalidated' })
   }

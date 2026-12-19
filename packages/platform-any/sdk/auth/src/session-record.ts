@@ -9,9 +9,24 @@ import { AuthSessionError } from './types'
 
 const UNSAFE_CREDENTIAL_CHARS = /[\r\n\0]/
 
+/** 与各端 storage 防线同口径：凭据 / 展示用字符串上限（不含任何密钥材料）。 */
+const MAX_ACCESS_TOKEN_LENGTH = 64 * 1024
+const MAX_REFRESH_TOKEN_LENGTH = 4 * 1024
+const MAX_SESSION_KEY_LENGTH = 4 * 1024
+const MAX_USER_NAME_LENGTH = 512
+
 /** 凭据字符串防线：长度上限 + 不允许 CR / LF / NUL（防 header 注入）。 */
 export function isSafeCredentialString(value: string, maxLength: number): boolean {
   return value.length <= maxLength && !UNSAFE_CREDENTIAL_CHARS.test(value)
+}
+
+function assertSafeCredential(label: string, value: string, maxLength: number): void {
+  if (value !== '' && !isSafeCredentialString(value, maxLength)) {
+    throw new AuthSessionError(
+      'INVALID_TOKEN_PAYLOAD',
+      `${label} is not a safe credential string (length limit or CR/LF/NUL)`,
+    )
+  }
 }
 
 /**
@@ -130,6 +145,7 @@ export function mergeAuthSessionRecord(
       'login/refresh response is missing accessToken',
     )
   }
+  assertSafeCredential('accessToken', accessToken, MAX_ACCESS_TOKEN_LENGTH)
 
   if (payload.clientType !== undefined && !acceptsClientType(options, payload.clientType)) {
     throw new AuthSessionError(
@@ -158,12 +174,14 @@ export function mergeAuthSessionRecord(
   const refreshToken = nonEmpty(payload.refreshToken)
     ? payload.refreshToken
     : (base?.refreshToken ?? '')
+  assertSafeCredential('refreshToken', refreshToken, MAX_REFRESH_TOKEN_LENGTH)
 
   const sessionKey = nonEmpty(payload.sessionKey)
     ? payload.sessionKey
     : nonEmpty(options.fallbackSessionKey)
       ? options.fallbackSessionKey
       : (base?.sessionKey ?? '')
+  assertSafeCredential('sessionKey', sessionKey, MAX_SESSION_KEY_LENGTH)
 
   if (options.requireSessionKey === true && sessionKey === '') {
     throw new AuthSessionError('INVALID_TOKEN_PAYLOAD', 'login response is missing sessionKey')
@@ -172,6 +190,7 @@ export function mergeAuthSessionRecord(
   const userName = nonEmpty(options.userName)
     ? options.userName
     : (decoded?.userName ?? base?.userName ?? options.fallbackUserName ?? '')
+  assertSafeCredential('userName', userName, MAX_USER_NAME_LENGTH)
 
   return { accessToken, refreshToken, sessionKey, userName }
 }
