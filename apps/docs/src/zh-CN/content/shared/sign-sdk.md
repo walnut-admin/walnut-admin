@@ -35,6 +35,10 @@ Vite 配置（如小程序的 `weapp-vite`）直接编译源码；其余消费�
 
 ## 两套协议
 
+> **2026-12-19 Round6 现状**：miniapp / mobile 已切到 browser-style（登录后设备 RSA + PoP + `/aes-key`，与 admin 同一 `browser-session` / 双因子 HKDF 口径）；
+> 下文「native 会话签名 / `X-Sign: v1.<kid>.<hmac>`」构造器仅保留为兼容 / 历史测试入口；服务端已对旧 `v1.<kid>.<hmac>` 统一 40112、`/sign/miniapp/key` 恒 40122。
+> v2 方向（canonical v2 / raw body hash / 版本头 / 响应签名）见[计划](../plans/request-signing-hardening-plan.md)与 [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)；未实施。
+
 ### 1. native 会话签名（miniapp / mobile-app）
 
 ```text

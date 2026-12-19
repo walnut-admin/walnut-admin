@@ -9,16 +9,16 @@
 > 旧装 RSA 迁移 / 旧 PEM 双读已按用户口径（开发阶段不考虑旧装）**整体删除**：admin 只剩新装 non-extractable 唯一路径，
 > 详见 [§6](#_6-去-rsa-旧装legacyround5-变更) 与 [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
 >
-> **2026-12-19 Round6 追记（正文 §4/§5 的 R1/R2 等时点口径以此为准）**：R1 已落地（`2d0f8b16`：三个握手 / 公钥端点收窄
-> admin-web / admin-desktop；非 AuthFlow Public 声明端 enforce）；**R2 PoP 已合并**（`8a158302`：`POST /security/sign/challenge` →
-> `/security/sign/initial`，首次登记与 `force` 覆盖都要新私钥 PoP，challenge 120s / `GETDEL` 一次性；`challenge` / `initial` / `aes-key`
-> 的 deviceId 只认签名 `DEVICE_ID` cookie；`/system/device/initial` 对 header 复用者不再签 cookie）。PoP-A **不防**持签名 cookie + 自有 keypair
-> 的 force 覆盖（B 类旧钥 proof / 设备绑定未做）；R3 native `signKey` 交付差异、R4 加密响应仍 Web / Desktop-only 未变。
-> `sessionDataKey` 由 `sessionExportKey` 更名（`82c4c38f` / `c9bbdb39`；server-visible per-session 加密 key，不参与签名）。
-> **native browser-only（`feat/native-browser-sign6`）仍在途、未合并** —— 本页正文「native `signKey` 通道」仍是当前 main 的运行事实，
-> 待该分支合并后再统一更新。后续签名 v2 / 一次性 ticket / 响应签名 / 设备证明方向见
-> [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md) 与 [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)
-> （仅方案，未实施）。
+> **2026-12-19 Round6 追记（正文 §1–§6 是 Round5 时点；native / R1 / R2 部分已被取代，以此为准）**：
+> **R1 的「收窄到 Web / Desktop」已被 Round6 放开**：`/security/sign/challenge` / `initial` / `aes-key` 四端开放（`@Public({ auth: 'optional' })` + `@RequireClientType` 四端）；
+> admin/desktop 匿名 PoP 用签名 `DEVICE_ID` cookie，native **登录后**必须带有效 AT + `x-device-id` 且与会话绑定（匿名 native 拒绝，不回落 cookie）；`/system/device/initial` 对 header 复用者不再签 cookie。
+> **R2 PoP 已合并**（`8a158302`）：首次登记与 `force` 覆盖都要新私钥 PoP；challenge 120s / `GETDEL` 一次性；PoP-A **不防** admin 侧持签名 cookie + 自有 keypair 的 force 覆盖（B 类旧钥 proof / 设备绑定未做）。
+> **native browser-only 已合并**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）：四端统一 browser-style —— `X-Sign` 裸 64 hex + `X-Timestamp` + `X-Nonce`；
+> native 登录后设备 RSA + PoP + `/aes-key` + 与 admin 同一双因子 HKDF；UA 固定 `walnut-miniapp`、`x-device-id` 与 AT 绑定、跳过 signTicket、无 cookie。
+> **旧 native `signKey`（`X-Sign: v1.<kid>.<hmac>` / `X-Sign-Key-Id` / `X-Sign-Mode`）统一 40112；`/security/sign/miniapp/key` 恒 40122**；正文「native `signKey` 通道」不再适用。
+> `sessionDataKey` 由 `sessionExportKey` 更名（`82c4c38f` / `c9bbdb39`；server-visible per-session 加密 key，不参与签名）。R4 加密响应仍主要是 Web / Desktop 消费。
+> 后续签名 v2 / 一次性 ticket / 响应签名 / 设备证明方向见 [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md) 与
+> [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)（仅方案，未实施）。
 
 ## 1. 四端通道总表
 

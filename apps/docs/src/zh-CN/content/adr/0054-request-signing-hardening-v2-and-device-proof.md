@@ -5,12 +5,12 @@
 
 ## Context
 
-当前（`main` @ `c9bbdb39`，2026-12-19）的请求签名是 v1：browser 通道用
-`HMAC(raw, aesKey)`（未登录）/ `HMAC(raw, HKDF(SHA256(sessionKey), aesKey, hkdfInfo))`（已登录），
-native 通道用 `HMAC(raw, signKey)` + `X-Sign: v1.<kid>.<hmac>`。Round6 已合并 R2 PoP（`challenge` + `initial`，
-`8a158302`）与 per-session `sessionDataKey`（`82c4c38f` / `c9bbdb39`）；`feat/native-browser-sign6`（native 切到
-browser-only、退役 signKey）仍是**在途分支、未合并**。v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、设备级
-`SIGN_TICKET`、RSA-OAEP 设备密钥、CAP / Device / Risk / Lock / 限流与权限链。
+当前（`main` @ `314ec391`，2026-12-19 Round6 收口）的请求签名是 v1：**四端已统一 browser-style** —— 用
+`HMAC(raw, aesKey)`（未登录）/ `HMAC(raw, HKDF(SHA256(sessionKey), aesKey, hkdfInfo))`（已登录），`X-Sign` 裸 64 hex +
+`X-Timestamp` + `X-Nonce`；native 登录后设备 RSA + PoP + `/aes-key` 取 `aesKey`，旧 `signKey` / `X-Sign: v1.<kid>.<hmac>` 已退役（40112）。
+Round6 已合并 R2 PoP（`challenge` + `initial`，`8a158302`；四端开放，native 需 AT + `x-device-id` 绑定）、per-session `sessionDataKey`
+（`82c4c38f` / `c9bbdb39`）、native browser-only（`ea4ae5dd` / `674037e5`）、miniapp RSA（`544fd985`）、mobile RSA（`52d2c34f`）。
+v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop 设备级 `SIGN_TICKET`（native 跳过）、RSA-OAEP 设备密钥、CAP / Device / Risk / Lock / 限流与权限链。
 
 但 Round5 审计与 Round6 调研暴露/确认了一批问题，用户也明确要「先把调研与计划落实好，给一个大概方向：
 还能优化什么、做复杂版什么路线、80% 简化版就 OK」：
@@ -20,8 +20,8 @@ browser-only、退役 signKey）仍是**在途分支、未合并**。v1 已有�
 - **`SIGN_TICKET` 是长期设备 cookie**：不是一次性 challenge；高风险操作缺少「服务端发起、内容绑定、一次消费」的凭证。
 - **敏感操作是 15 分钟设备级授权、可重放**：`sensitive_op:<userId>:<deviceId>:<level>` 验证后重放原请求，无 action / resource / bodyHash 绑定；
   Risk 分只驱动 CAP，未按路由 / 动作形成挑战阶梯（大厂调研 G5 / G6）。
-- **R2 残余（B 类）**：持设备签名 cookie 的一方可用自己的 keypair 完成 PoP 并 force 覆盖（PoP-A 只防「注册自己解不开的公钥」）；
-  旧钥 proof / 设备绑定未做；native `signKey` 交付差异（R3）与加密响应只 Web / Desktop（R4）仍在。
+- **R2 残余（B 类）**：admin/desktop 持设备签名 cookie 的一方可用自己的 keypair 完成 PoP 并 force 覆盖（PoP-A 只防「注册自己解不开的公钥」）；
+  旧钥 proof / 设备绑定未做。native 已改为登录后 AT + `x-device-id` 绑定握手（匿名 native 拒绝）；miniapp 纯 JS RSA 私钥同沙箱 AES-GCM、mobile WebCrypto + Keystore 包裹（真 Keystore RSA 未做）。
 - **反爬 / 设备证明 / 第三方手段**没有落地：现有 CAP / Risk 是自研基础层，既没有 Play Integrity / App Attest，
   也没有边缘 WAF / Bot Management；需要判断哪些值得接、哪些是噪音。
 - 外部调研（TikTok / 抖音、淘宝 / 京东 / 小红书、海外大厂与设备证明）表明：这些系统不是「一个更强的 HMAC」，
@@ -50,7 +50,7 @@ browser-only、退役 signKey）仍是**在途分支、未合并**。v1 已有�
 6. **v2 nonce 命名空间 + 缩小时间窗**：`SECURITY:SIGN:V2:NONCE:<kid>:<nonce>`，窗口 past 120s / future 60s（可配置）；
    v1 ±5 分钟 / 660s 不变；40113 重同步后只重放一次。
 7. **端点保护清单 + 灰度 / 回滚 / 可观测**：sign tier 清单声明哪些路由要 ticket / step-up / 响应签名（低风险读只签名，高风险写加约束）；
-   按端灰度（admin-web → desktop → native browser-only 合并后的 miniapp / mobile）；按版本 / 失败原因 / ticket / 响应签名打点；
+   按端灰度（admin-web → desktop → miniapp → mobile；native 已是 browser-style，v2 接入需客户端适配）；按版本 / 失败原因 / ticket / 响应签名打点；
    版本注册表 + 可选影子对拍 / 漂移告警；服务端 `acceptVersions` 与客户端构建 flag 可回滚。
 
 **首版范围**：只覆盖**已认证请求**（双因子）；pre-auth（登录 / OTP / OPAQUE / CAP / 设备注册）继续 v1 + 现有 CAP / Risk / Device / PoP；
@@ -83,7 +83,8 @@ browser-only、退役 signKey）仍是**在途分支、未合并**。v1 已有�
 
 ## Decision 4: 兼容、迁移与回滚——v1 是默认，v2 双读、可回退、无静默降级
 
-- v1 是默认，且 v1 的共享 canonical / 双因子 / native 通道在观察期内**不改、不删**；v2 是新增 canonical 与 verifier，
+- v1 是默认，且 v1 的共享 canonical / 双因子 / browser-style 通道在观察期内**不改、不删**；旧 native `signKey` 已在 Round6 退役（40112），
+  不属于保留范围；v2 是新增 canonical 与 verifier，
   不改 `ADR 0026` 的 v1 同源结论。
 - 服务端显式按 `X-Sign-Version` 分派；v2 验签失败**不回落 v1**；客户端只在构建 / 服务端声明的支持版本内选择；
   禁止「v2 失败就改发 v1」的降级重试（降级攻击面）。
@@ -91,9 +92,9 @@ browser-only、退役 signKey）仍是**在途分支、未合并**。v1 已有�
   Policy Center / `auth_client_policy`；本轮不新增 contract 错误码、DB 迁移或缓存 key 结构。
 - 新请求头先进 `@walnut/contract` 的 `RequestHeaders`（CORS allowHeader 自动派生）；`X-Response-Sign` 需要进 CORS
   `exposedHeaders` 并补 `middleware.config.spec.ts`。
-- **native browser-only 是在途前提**：`feat/native-browser-sign6` 未合并前，native 继续 v1 `signKey` 通道；v2 首版只做 browser 通道
-  （admin-web / admin-desktop 同源），待 browser-only 合并后再接 miniapp / mobile 并退役 `signKey`。若用户否决 browser-only，
-  v2 需要为 native 另立方案（本 ADR 不默认双轨）。
+- **native browser-only 已落地（Round6）**：native 已是 browser-style（设备 RSA + PoP + `/aes-key` + 双因子 HMAC；旧 `signKey` 40112）。
+  v2 首版只做已认证浏览器通道（admin-web / admin-desktop 同源）；miniapp / mobile 的 v2 接入放 P1（客户端适配 + 旧端升级窗口）。
+  `@NativePreAuth` 仍只保留给登录 / refresh 等 pre-auth；v2 不改 pre-auth 免签语义。
 - 回滚：服务端 `acceptVersions` 加回 1、客户端 flag 回 v1、响应签名 / ticket 独立开关；无需 DB / wire 回滚；
   v1 解析在流量归零并观察后按「先停发、再删 CORS、最后删解析」分窗口 sunset。
 
@@ -111,7 +112,7 @@ browser-only、退役 signKey）仍是**在途分支、未合并**。v1 已有�
 - [ADR 0026](./0026-shared-sign-raw-across-frontend-and-backend.md)（v1 canonical 跨端同源）继续有效；v2 是新增协议，不修改其 v1 结论。
 - [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) 的四包分层、`sessionKey`（签名根）/ `sessionDataKey`（会话加密）用途分离继续有效；
   v2 复用 `sessionKey` hash + `aesKey` 派生，不改变 `sessionDataKey` 的语义，不新增 SDK 包 / 不打破分层。
-  0053 Decision 5 中「R2 未修 / native `signKey` 为主」等时点描述已在 Round6 变化（R2 PoP 已合并、native browser-only 在途），
+  0053 Decision 5 中「R2 未修 / native `signKey` 为主」等时点描述已在 Round6 变化（R2 PoP 已合并、native browser-only 已合并且旧 `signKey` 退役、`sessionDataKey` 已更名），
   本条与计划按当前 main 记录；0053 已落地结论不回退。
 - [ADR 0051](./0051-client-sdk-auth-and-logging-boundaries.md) 的 SDK 下沉边界继续有效；本 ADR 不新开通用认证 / 风控 SDK。
 - [ADR 0045](./0045-internal-typed-policy-center-evolution.md) / [ADR 0047](./0047-auth-multi-instance-readiness-shared-state.md)：
@@ -154,7 +155,7 @@ browser-only、退役 signKey）仍是**在途分支、未合并**。v1 已有�
 **中性 / 进行中**
 
 - ADR 为 `Proposed`：是否进入实施、先做哪些 P0 子集、P1 的 R2-B / 设备证明 / 第三方接入，均以用户拍板为准（计划 §7）。
-- Round6 的 native browser-only 尚未合入；其合并结果会影响 v2 的 native 接入顺序与 `signKey` sunset 计划。
+- Round6 的 native browser-only 已合入；v2 的 native 接入顺序取决于 miniapp / mobile 客户端对 v2 的适配与旧端升级窗口。
 
 ## Implementation Progress
 
@@ -163,8 +164,9 @@ browser-only、退役 signKey）仍是**在途分支、未合并**。v1 已有�
     [请求签名与反爬行业调研（2026-12-19）](../industry-research/request-signing-and-anti-abuse-research-2026-12-19.md)。
   - 更新 [设备与请求安全](../backend/permissions/request-security.md) §9「尚未实施」、[安全与 guard 链](../backend/modules/security.md)、
     [架构待办](../monorepo/architecture-todo.md)、[四端客户端 JSSDK 路线图](../roadmap/client-sdk.md)、各 index / sidebar 与相关 ADR 反向链接。
-  - 记录现状：`main` @ `c9bbdb39`；R2 PoP（`8a158302`）与 `sessionDataKey`（`82c4c38f` / `c9bbdb39`）已合并；
-    `feat/native-browser-sign6` 在途（未合并）；v2 **未实现**，未新增错误码 / contract / DB 迁移。
+  - 记录现状：`main` @ `314ec391`（Round6 收口；初始读码基线 `c9bbdb39`）；R2 PoP（`8a158302`）、`sessionDataKey`（`82c4c38f` / `c9bbdb39`）、
+    native browser-only（`ea4ae5dd` / `674037e5`）、miniapp RSA（`544fd985`）、mobile RSA（`52d2c34f`）已合并；
+    v2 **未实现**，未新增错误码 / contract / DB 迁移。
   - 门禁与报告：见 gitignored `verification-artifacts/2026-12-19-round6/reports/signing-plan.md`。
 
 ## Related

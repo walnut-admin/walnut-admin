@@ -127,7 +127,7 @@
 
 ## Related
 
-- [ADR 0054 请求签名 v2 与设备证明方向](./0054-request-signing-hardening-v2-and-device-proof.md)（Proposed，仅方案）—— 后续请求签名加固；复用本条已落地的 `sessionKey` / `sessionDataKey` 用途分离与四包分层，不改本条结论。Round6 已合并 R2 PoP（`8a158302`）与 `sessionDataKey` 更名（`82c4c38f` / `c9bbdb39`）；native browser-only（`feat/native-browser-sign6`）在途、未合并
+- [ADR 0054 请求签名 v2 与设备证明方向](./0054-request-signing-hardening-v2-and-device-proof.md)（Proposed，仅方案）—— 后续请求签名加固；复用本条已落地的 `sessionKey` / `sessionDataKey` 用途分离与四包分层，不改本条结论。Round6 已合并 R2 PoP（`8a158302`）、`sessionDataKey` 更名（`82c4c38f` / `c9bbdb39`）、native browser-only（`ea4ae5dd` / `674037e5`）、miniapp RSA（`544fd985`）、mobile RSA（`52d2c34f`）；四端已 browser-style、旧 native `signKey` 退役（40112）
 - [ADR 0051 客户端 SDK 的下沉边界](./0051-client-sdk-auth-and-logging-boundaries.md) — 边界总纲；本条修订其落地状态
 - [ADR 0052 客户端业务请求层与 business 目录组](./0052-client-business-request-layer-and-business-group.md) — 三层 / 端口 / 回滚
 - [四端客户端 JSSDK 路线图](../roadmap/client-sdk.md) — 四包与请求层的现行状态与未做

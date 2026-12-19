@@ -279,19 +279,19 @@ Walnut 现状（Android AVD / iOS 模拟器为主、真机未验、miniapp 无 O
 
 ## 5. 横向对照：Walnut v1 在哪里、v2 该借什么
 
-| 能力            | TikTok / 抖音                              | 淘宝 / 京东 / 小红书                               | 海外大厂 / 生态                                             | Walnut v1（`main` `c9bbdb39`）                  | Walnut v2（80% 规划）                                                |
-| --------------- | ------------------------------------------ | -------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------- |
-| 请求签名        | 多签名参数 / 多 header + 环境              | 开放 API：HMAC / MD5 标准签名；C 端：h5st / x-s 等 | 主要靠边缘 / 平台，不强调自研应用 HMAC                      | 浏览器：单 / 双因子 HMAC；native：signKey HMAC  | 保留 HMAC；canonical v2 + raw body hash + 版本 + epoch + 响应        |
-| 时间戳 / nonce  | 是（时间 + 熵 / 动态字段）                 | 是（timestamp / nonce / 10 分钟 / 错误语义）       | 边缘 / 标准协议各自处理                                     | ±5 分钟；nonce 660s；`SIGN_TICKET` 长期 cookie  | v2 past 120s / future 60s + 独立 nonce 命名空间；高风险一次性 ticket |
-| 设备身份        | device-id / ttwid / 设备注册 / license     | 设备 / 账号 / token / 指纹                         | Play Integrity / App Attest / DeviceCheck / Key Attestation | 服务端签发 deviceId + 设备 RSA（Web / Desktop） | 保留；device key 绑定 + R2-B 旧钥 proof（P1）                        |
-| App 证明        | native / VM / 环境校验；无公开平台证明细节 | 逆向显示 native 安全 SDK / 盾                      | 平台 attestation 为主                                       | 未做；native browser-only 在途                  | 80% 不做；P2 Play Integrity / App Attest                             |
-| 反自动化 / 风控 | 高（VM / 环境 / 服务端 / CAP）             | 高（私有反爬 + 设备 / 行为）                       | 边缘 Bot Management + CAP + 风险                            | 自研 CAP / Device / Risk / Rate + Policy Center | 保留；可选 third-party WAF / riskRef（P1/P2）                        |
-| 载荷加密        | TTEncrypt 类                               | 部分（HTTPS 为主，私有字段）                       | TLS 为主；少量端到端 / 字段加密                             | 少量字段信封；非全量                            | 不做全量；字段信封维持；真 E2E 另立线                                |
-| 版本 / 变更     | 算法频繁变、版本追踪                       | h5st 等多版本；开放 API 稳定                       | vendor 模型持续更新                                         | v1 无浏览器版本头；native 有 v1 信封            | `X-Sign-Version` 双读 + 灰度 + 回滚 + 指标                           |
-| 白盒 / 混淆     | 重（VM / native / 反调试）                 | 重（h5st / x-s / wasm / native）                   | 边缘 JS 检测 / 平台证明                                     | 构建混淆（成本项）                              | 明确不做 1:1；WASM / native 仅 P2 可选                               |
-| 标准化          | 无公开规范                                 | 开放 API 部分标准；C 端无                          | DPoP / RFC 9421 / mTLS / WebAuthn / OWASP                   | 自研、文档化                                    | 仍自研 v2；标准路线 B 作为长期选项                                   |
-| 主要收益        | 高门槛，但高维护 / 合规风险                | 同左                                               | 强识别 + 平台信任，但成本 / 隐私 / 覆盖有限                 | 已覆盖基本完整性 / 会话绑定                     | 确定性、响应完整性、版本治理、可灰度；不追求「绝对防爬」             |
-| 主要代价        | 持续逆向 / 封号 / 法律                     | 同左                                               | 订阅 / 合规 / 真机 / 平台限制                               | P2-5、无响应签名 / ticket / 版本                | 双读 / 兼容 / 测试 / 运维成本                                        |
+| 能力            | TikTok / 抖音                              | 淘宝 / 京东 / 小红书                               | 海外大厂 / 生态                                             | Walnut v1（`main` `c9bbdb39`）                                          | Walnut v2（80% 规划）                                                |
+| --------------- | ------------------------------------------ | -------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 请求签名        | 多签名参数 / 多 header + 环境              | 开放 API：HMAC / MD5 标准签名；C 端：h5st / x-s 等 | 主要靠边缘 / 平台，不强调自研应用 HMAC                      | 四端统一 browser-style HMAC（设备 RSA + PoP；旧 native signKey 已退役） | 保留 HMAC；canonical v2 + raw body hash + 版本 + epoch + 响应        |
+| 时间戳 / nonce  | 是（时间 + 熵 / 动态字段）                 | 是（timestamp / nonce / 10 分钟 / 错误语义）       | 边缘 / 标准协议各自处理                                     | ±5 分钟；nonce 660s；`SIGN_TICKET` 长期 cookie                          | v2 past 120s / future 60s + 独立 nonce 命名空间；高风险一次性 ticket |
+| 设备身份        | device-id / ttwid / 设备注册 / license     | 设备 / 账号 / token / 指纹                         | Play Integrity / App Attest / DeviceCheck / Key Attestation | 服务端签发 deviceId + 设备 RSA（Web / Desktop）                         | 保留；device key 绑定 + R2-B 旧钥 proof（P1）                        |
+| App 证明        | native / VM / 环境校验；无公开平台证明细节 | 逆向显示 native 安全 SDK / 盾                      | 平台 attestation 为主                                       | 未做；native browser-only 已合并（旧 signKey 退役）                     | 80% 不做；P2 Play Integrity / App Attest                             |
+| 反自动化 / 风控 | 高（VM / 环境 / 服务端 / CAP）             | 高（私有反爬 + 设备 / 行为）                       | 边缘 Bot Management + CAP + 风险                            | 自研 CAP / Device / Risk / Rate + Policy Center                         | 保留；可选 third-party WAF / riskRef（P1/P2）                        |
+| 载荷加密        | TTEncrypt 类                               | 部分（HTTPS 为主，私有字段）                       | TLS 为主；少量端到端 / 字段加密                             | 少量字段信封；非全量                                                    | 不做全量；字段信封维持；真 E2E 另立线                                |
+| 版本 / 变更     | 算法频繁变、版本追踪                       | h5st 等多版本；开放 API 稳定                       | vendor 模型持续更新                                         | v1 无浏览器版本头；native 有 v1 信封                                    | `X-Sign-Version` 双读 + 灰度 + 回滚 + 指标                           |
+| 白盒 / 混淆     | 重（VM / native / 反调试）                 | 重（h5st / x-s / wasm / native）                   | 边缘 JS 检测 / 平台证明                                     | 构建混淆（成本项）                                                      | 明确不做 1:1；WASM / native 仅 P2 可选                               |
+| 标准化          | 无公开规范                                 | 开放 API 部分标准；C 端无                          | DPoP / RFC 9421 / mTLS / WebAuthn / OWASP                   | 自研、文档化                                                            | 仍自研 v2；标准路线 B 作为长期选项                                   |
+| 主要收益        | 高门槛，但高维护 / 合规风险                | 同左                                               | 强识别 + 平台信任，但成本 / 隐私 / 覆盖有限                 | 已覆盖基本完整性 / 会话绑定                                             | 确定性、响应完整性、版本治理、可灰度；不追求「绝对防爬」             |
+| 主要代价        | 持续逆向 / 封号 / 法律                     | 同左                                               | 订阅 / 合规 / 真机 / 平台限制                               | P2-5、无响应签名 / ticket / 版本                                        | 双读 / 兼容 / 测试 / 运维成本                                        |
 
 ### 5.1 v1 已经做对的（不要为了「像 TikTok」而推翻）
 
@@ -338,7 +338,7 @@ Walnut 现状（Android AVD / iOS 模拟器为主、真机未验、miniapp 无 O
 - **采纳 80% 简化版**（[计划](../plans/request-signing-hardening-plan.md) §3）：canonical v2 + raw body hash、`X-Sign-Version` 双读、
   epoch / purpose HKDF 分域、高风险操作一次性 ticket（**替代敏感操作 15 分钟重放** + CAP / Risk 绑定）、成功 JSON 响应签名、
   端点保护清单、v2 nonce / 非对称时间窗（past 120s / future 60s）、灰度 / 回滚 / 指标。
-  首版只覆盖已认证浏览器通道；native 待 `feat/native-browser-sign6` 合并后接入。
+  native browser-only 已并入 Round6（旧 `signKey` 退役）；v2 首版只覆盖已认证浏览器通道，native 四端 v2 接入放 P1。
 - **P1 再评估**：R2-B 旧钥 proof / 设备 key 绑定（需用户拍板恢复路径）；独立 first-party `riskRef`；批量 ticket；错误壳响应签名；native 统一；
   WebAuthn / passkey step-up 与请求序列 / 幂等键（低成本加分项）。
 - **P2 可选、需拍板**：Play Integrity / App Attest / DeviceCheck；第三方 WAF / Bot Management / CAPTCHA；
