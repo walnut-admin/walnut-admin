@@ -1,5 +1,6 @@
 import type { MiniAppOtpErrorCode } from './otp'
 import { AuthRoutes, SystemEndpointRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { isExportKey } from '@walnut/sign-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { httpClient } from '@/http/axios-client'
 import { MiniAppHttpError } from '@/http/http-client'
@@ -117,11 +118,14 @@ describe('loginWithOtp（/auth/otp/verify → AT/RT/sessionKey 落盘）', () =>
       verifyCode: '123456',
       clientType: 'miniapp',
     })
-    expect(session).toEqual({
+    expect(session).toMatchObject({
       accessToken: JWT,
       sessionKey: 'otp-session-key',
       userName: 'alice',
     })
+    // 非 OPAQUE 登录（OTP）：服务端响应无 exportKey → 客户端本地 CSPRNG 生成 64B / 86 字符
+    expect(isExportKey(session.exportKey)).toBe(true)
+    expect(session.exportKey).toHaveLength(86)
     expect(getAccessToken()).toBe(JWT)
     expect(getRefreshToken()).toBe('rt-jti-otp')
   })

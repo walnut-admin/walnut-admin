@@ -4,7 +4,7 @@ import { AuthRoutes, SystemEndpointRoutes, WalnutAdminConstAppResponseCode } fro
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { httpClient } from '@/http/axios-client'
 import { MiniAppHttpError } from '@/http/http-client'
-import { getSessionDataKey } from '@/utils/session-data-key'
+import { getExportKey } from '@/utils/export-key'
 import {
   clearAuthSession,
   clearDeviceId,
@@ -32,6 +32,7 @@ import {
 
 const JWT = 'header.eyJ1c2VyTmFtZSI6ImFsaWNlIiwidXNlcklkIjoidTEifQ.signature'
 const DEVICE_ID = `d1_${'a'.repeat(32)}`
+const DEFAULT_OPAQUE_EXPORT_KEY = Buffer.from(new Uint8Array(64).fill(1)).toString('base64url')
 
 interface RecordedCall {
   method: 'GET' | 'POST'
@@ -80,7 +81,7 @@ function primitives(
             ok: true as const,
             finish: 'login-finish',
             sessionKey: 'client-session-key',
-            exportKey: 'export-key',
+            exportKey: DEFAULT_OPAQUE_EXPORT_KEY,
             serverStaticPublicKey: 'server-key',
           }
         : { ok: false as const, error: options.finishError },
@@ -157,15 +158,15 @@ describe('loginWithOpaque（统一 /auth/opaque/login/* + 设备登记）', () =
       accessToken: JWT,
       sessionKey: 'server-session-key',
       userName: 'alice',
+      exportKey: DEFAULT_OPAQUE_EXPORT_KEY,
     })
     expect(getAccessToken()).toBe(JWT)
   })
 
-  it('opaque 登录同样消费服务端统一 sessionDataKey（不消费 OPAQUE 库 exportKey；只内存）', async () => {
+  it('opaque 登录复用客户端 finishLogin().exportKey 写入统一 exportKey 状态（响应不含该字段；只内存）', async () => {
     const OPAQUE_EXPORT_KEY = Buffer.from(
       Uint8Array.from({ length: 64 }, (_, index) => (index * 13 + 1) & 0xff),
     ).toString('base64url')
-    const SERVER_EXPORT_KEY = Buffer.from(new Uint8Array(32).fill(11)).toString('base64url')
     const payload = { userName: 'alice', userId: 'u1', realm: 'app', sid: 'sid-opaque-1' }
     const opaqueJwt = `header.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.signature`
 
@@ -175,7 +176,6 @@ describe('loginWithOpaque（统一 /auth/opaque/login/* + 设备登记）', () =
       [AuthRoutes.OPAQUE_LOGIN_FINISH]: {
         ...AUTH_SUCCESS,
         accessToken: opaqueJwt,
-        sessionDataKey: SERVER_EXPORT_KEY,
       },
     })
     const p = primitives()
@@ -196,17 +196,17 @@ describe('loginWithOpaque（统一 /auth/opaque/login/* + 设备登记）', () =
       },
     )
 
-    // 统一口径：OPAQUE 也取服务端字段（不是 exportKey 派生的 client-only key）
-    expect(session.sessionDataKey).toBe(SERVER_EXPORT_KEY)
-    expect(getSessionDataKey()).toBe(SERVER_EXPORT_KEY)
-    expect(session.sessionDataKey).not.toBe(OPAQUE_EXPORT_KEY)
-    // 只内存：会话记录（AuthSession）/ 落盘形状里不出现 sessionDataKey / exportKey
+    // OPAQUE：客户端 exportKey 必须被真正消费（不是服务端字段、不是空、不是本地随机）
+    expect(OPAQUE_EXPORT_KEY).toHaveLength(86)
+    expect(session.exportKey).toBe(OPAQUE_EXPORT_KEY)
+    expect(getExportKey()).toBe(OPAQUE_EXPORT_KEY)
+    expect(session.exportKey).not.toBe('')
+    // 只内存：会话记录（AuthSession）/ 落盘形状里不出现 exportKey
     const storedShape = JSON.stringify(getAuthSession())
-    expect(storedShape).not.toContain(SERVER_EXPORT_KEY)
     expect(storedShape).not.toContain(OPAQUE_EXPORT_KEY)
 
     clearAuthSession()
-    expect(getSessionDataKey()).toBe('')
+    expect(getExportKey()).toBe('')
   })
 
   it.each([

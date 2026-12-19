@@ -274,12 +274,11 @@ describe('opaque login（统一 /auth/opaque/login/*）', () => {
     expect(flush).toHaveBeenCalled()
   })
 
-  it('opaque 登录同样消费服务端统一 sessionDataKey → 写入安全存储槽；clearAuthSession 清空', async () => {
+  it('opaque 登录复用客户端 loginResult.exportKey → 写入安全存储槽（响应不含该字段）；clearAuthSession 清空', async () => {
     const { store } = createFlushStore()
     const EXPORT_KEY = Buffer.from(
       Uint8Array.from({ length: 64 }, (_, index) => (index * 17 + 2) & 0xff),
     ).toString('base64url')
-    const SERVER_EXPORT_KEY = Buffer.from(new Uint8Array(32).fill(13)).toString('base64url')
     const primitives = createPrimitives({
       finishLogin: async () => ({
         ok: true as const,
@@ -290,7 +289,7 @@ describe('opaque login（统一 /auth/opaque/login/*）', () => {
     })
     const { client } = createPostMock((url) => {
       if (url.endsWith('/start')) return { start: 'server-start', identifier: 'canonical-user' }
-      return { ...authSuccessResponse('app'), sessionDataKey: SERVER_EXPORT_KEY }
+      return authSuccessResponse('app')
     })
     const api = createOpaqueApi({
       client,
@@ -304,15 +303,15 @@ describe('opaque login（统一 /auth/opaque/login/*）', () => {
 
     await api.login({ identifier: 'tester', password: 'password-1' })
 
-    // 统一口径：OPAQUE 也取服务端字段（不是 exportKey 派生的 client-only key）
-    expect(store.getSessionDataKey()).toBe(SERVER_EXPORT_KEY)
-    expect(store.getSessionDataKey()).not.toBe(EXPORT_KEY)
-    // 会话记录（AT/RT/sessionKey/userName）不混入派生 key
-    expect(JSON.stringify(store.getSession())).not.toContain(SERVER_EXPORT_KEY)
+    // OPAQUE：客户端 exportKey 必须被真正复用（不是服务端字段、不是空、不是本地随机）
+    expect(EXPORT_KEY).toHaveLength(86)
+    expect(store.getExportKey()).toBe(EXPORT_KEY)
+    expect(store.getExportKey()).not.toBe('')
+    // 会话记录（AT/RT/sessionKey/userName）不混入 exportKey
     expect(JSON.stringify(store.getSession())).not.toContain(EXPORT_KEY)
 
     store.clearAuthSession()
-    expect(store.getSessionDataKey()).toBe('')
+    expect(store.getExportKey()).toBe('')
     expect(store.getSession()).toBeNull()
   })
 

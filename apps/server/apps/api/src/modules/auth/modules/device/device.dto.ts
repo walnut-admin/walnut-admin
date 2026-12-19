@@ -352,15 +352,6 @@ export class DeviceIntentClaimResponseDTO {
   })
   sessionKey?: string
 
-  @WalnutAdminDecoratorFieldString({
-    validateOptions: { optional: true },
-    swaggerOptions: {
-      required: false,
-      title: 'per-session data key for client-side encryption',
-    },
-  })
-  sessionDataKey?: string
-
   @WalnutAdminDecoratorFieldEnum(() => DeviceClaimIssuedClientType, {
     validateOptions: { optional: true },
     swaggerOptions: { required: false, title: 'issued client type (ticket web.clientType)' },

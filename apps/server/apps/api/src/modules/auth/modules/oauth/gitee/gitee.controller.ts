@@ -208,7 +208,7 @@ export class OAuthGiteeController {
     try {
       // 账号解析/建号/绑定 + 邮箱身份校验 + 令牌签发在同一个 service 事务内原子完成；
       // 事务提交后这里才回种 cookie / 投递 SSE（失败已在 service 内回滚并补偿会话）。
-      const { accessToken, refreshTokenJti, authSessionKey, sessionDataKey, accessPayload } =
+      const { accessToken, refreshTokenJti, authSessionKey, accessPayload } =
         await this.oauthGiteeService.loginWithOAuth({
           ...resolution,
           language: lang,
@@ -232,7 +232,6 @@ export class OAuthGiteeController {
           event: WalnutAdminSseEvents.OAUTH_GITEE,
           accessToken,
           sessionKey: authSessionKey,
-          ...(sessionDataKey === undefined ? {} : { sessionDataKey }),
         },
       }
 

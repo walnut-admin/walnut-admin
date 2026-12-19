@@ -346,14 +346,14 @@ export async function loginWithOpaque(
     const vaultReady = await prepareStorageVault()
     if (!vaultReady) clearPersistedAuthCredentials()
 
-    // 所有登录方式统一：`sessionDataKey` 取服务端登录响应的统一字段（独立随机 per-session key，
-    // 与签名 sessionKey 分离；服务端可见，不是 E2E）。所有登录方式统一用该字段，
-    // OPAQUE 库返回的 exportKey 不进入 walnut 的登录字段/密钥体系。
+    // OPAQUE 复用客户端 `finishOpaqueLogin().exportKey`（client-only、账号 + 口令稳定；不经服务端）。
+    // 经 options 交给 `applyAuthTokenPayload` 写入统一 `exportKey` 状态（与其他登录方式本地生成的
+    // exportKey 同一字段 / 同一语义 / 同一消费路径）。
     return await applyAuthTokenPayload(
       response,
       resolveUserNameFromAccessToken(response.accessToken),
       '',
-      { mode: 'login' },
+      { mode: 'login', exportKey: loginResult.exportKey },
     )
   } catch (error) {
     throw toMiniAppOpaqueError(error, 'INVALID_IDENTIFIER')
