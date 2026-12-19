@@ -227,6 +227,8 @@ describe('storage-sdk AAD 适配（mobile native adapter）', () => {
     expect(copiedV1.records.get(SIGN_KEY)).toEqual({ aad: SESSION_KEY, value: OLD_SESSION })
   })
 
+  // 原生 SecureStore.get 在 AAD 不符 / 密文损坏时只抛 E_DECRYPT_FAILED，不再 reset 清空
+  // （旧 v1 记录还要靠另一套 AAD 读取迁移）；这里 fake 的“抛错但不清理”与修复后的原生一致。
   it('aad 元数据被篡改（kid 不符）/ 未知 aad ⇒ 双读失败、degraded、保留记录', async () => {
     const wrongKidAad = buildRecordAad({
       namespace: SECURE_STORAGE_AAD_NAMESPACE,

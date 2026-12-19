@@ -21,6 +21,8 @@ public class ExampleInstrumentedTest {
         // Context of the app under test.
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
-        assertEquals("com.getcapacitor.app", appContext.getPackageName());
+        // 应用已在 capacitor 模板基础上改为 com.walnut.mobile（见 app/build.gradle namespace /
+        // applicationId）；模板遗留的 com.getcapacitor.app 断言在真机/模拟器上必然失败。
+        assertEquals("com.walnut.mobile", appContext.getPackageName());
     }
 }

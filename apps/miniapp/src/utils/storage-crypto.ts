@@ -151,8 +151,11 @@ export function createWxVaultHost(): VaultHost {
         const fs = wx.getFileSystemManager()
         const value: unknown = fs.readFileSync(path, 'utf8')
         return typeof value === 'string' && value.length > 0 ? value.trim().toLowerCase() : null
-      } catch {
-        return null
+      } catch (error) {
+        // 仅 ENOENT 视为“没有旧 key 文件”；其它读错误不能当缺失，否则会抢先建新
+        // keyring，把旧 v1 数据永久留在不可读状态。由 loadLegacyKey 转成 fail-closed。
+        if (isMissingFileError(error)) return null
+        throw new Error('vault legacy key read failed')
       }
     },
 
@@ -172,26 +175,93 @@ export function createWxVaultHost(): VaultHost {
     readKeyring() {
       const path = keyringPath()
       if (path === null) return null
+      let value: unknown
       try {
         const fs = wx.getFileSystemManager()
-        const value: unknown = fs.readFileSync(path, 'utf8')
-        return typeof value === 'string' && value.length > 0 ? value : null
+        value = fs.readFileSync(path, 'utf8')
       } catch (error) {
         // 文件不存在 = 首次安装（可生成）；其它读错误必须抛给 vault（fail-closed，不能覆盖旧 keyring）。
         if (isMissingFileError(error)) return null
         throw new Error('vault keyring read failed')
       }
+      if (typeof value !== 'string') throw new TypeError('vault keyring read failed')
+      // 文件存在但为空 = 崩溃截断 / 损坏，**绝不能**当成首次安装（否则会生成新 keyring
+      // 覆盖掉旧 key 的索引，旧 v2 凭据静默不可读）。fail-closed，交给上层报错且不覆盖。
+      if (value.trim().length === 0) {
+        throw new StorageError('corrupt', {
+          operation: 'keyring-load',
+          reason: 'empty-keyring-file',
+        })
+      }
+      return value
     },
 
     writeKeyring(json) {
       const path = keyringPath()
       if (path === null) return false
+      const tmpPath = `${path}.tmp`
+      const backupPath = `${path}.bak`
       try {
         const fs = wx.getFileSystemManager()
-        fs.writeFileSync(path, json, 'utf8')
+        // 1) 尽力备份上一把 keyring（主文件仍完好时）；备份失败不阻断主写入。
+        try {
+          const previous: unknown = fs.readFileSync(path, 'utf8')
+          if (typeof previous === 'string' && previous.trim().length > 0) {
+            fs.writeFileSync(backupPath, previous, 'utf8')
+            const backupReadback: unknown = fs.readFileSync(backupPath, 'utf8')
+            if (backupReadback !== previous) {
+              // 备份不完整也不影响随后 temp 回读 + rename 的主路径。
+            }
+          }
+        } catch (backupError) {
+          if (!isMissingFileError(backupError)) {
+            // 备份失败（权限/配额等）不阻断：旧主文件在 rename 前仍完整保留。
+          }
+        }
+
+        // 2) 先写临时文件并回读校验；此时主文件仍是上一把 keyring。
+        fs.writeFileSync(tmpPath, json, 'utf8')
+        const tmpReadback: unknown = fs.readFileSync(tmpPath, 'utf8')
+        if (tmpReadback !== json) {
+          try {
+            fs.unlinkSync(tmpPath)
+          } catch {
+            // 清理失败不影响 fail-closed 返回值。
+          }
+          return false
+        }
+
+        // 3) 原子替换（renameSync 可用时）；旧平台不支持覆盖式 rename 时退回直接写，
+        //    仍有 temp 回读与 .bak 备份兜底。
+        let replaced = false
+        if (typeof fs.renameSync === 'function') {
+          try {
+            fs.renameSync(tmpPath, path)
+            replaced = true
+          } catch {
+            replaced = false
+          }
+        }
+        if (!replaced) {
+          fs.writeFileSync(path, json, 'utf8')
+        }
+
+        // 4) 最终回读确认（同时覆盖 rename/fallback 两种路径）。
         const stored: unknown = fs.readFileSync(path, 'utf8')
-        return stored === json
+        if (stored !== json) return false
+        try {
+          if (typeof fs.unlinkSync === 'function') fs.unlinkSync(tmpPath)
+        } catch {
+          // rename 成功后 tmp 已不存在；忽略清理错误。
+        }
+        return true
       } catch {
+        try {
+          const fs = wx.getFileSystemManager()
+          if (typeof fs.unlinkSync === 'function') fs.unlinkSync(tmpPath)
+        } catch {
+          // ignore
+        }
         return false
       }
     },
@@ -328,7 +398,15 @@ export function createStorageVault(host: VaultHost): StorageVault {
     if (legacyKeyLoaded) return legacyKey
     legacyKeyLoaded = true
 
-    const stored = host.readKeyHex()
+    let stored: string | null
+    try {
+      stored = host.readKeyHex()
+    } catch {
+      // 旧 key 文件读失败 ≠ 没有旧 key：标记 corrupt 让 prepare fail-closed，
+      // 不能借机生成新 keyring 把旧 v1 数据留在不可读状态。
+      legacyKeyCorrupt = true
+      return null
+    }
     if (stored === null) return null
     const normalized = stored.trim().toLowerCase()
     if (!KEY_HEX_RE.test(normalized)) {
@@ -348,7 +426,10 @@ export function createStorageVault(host: VaultHost): StorageVault {
     let raw: string | null
     try {
       raw = host.readKeyring()
-    } catch {
+    } catch (error) {
+      // host 已把“文件存在但为空”标成 typed corrupt；保留该 code/reason（不降级成
+      // unavailable），供测试与上层区分“损坏 fail-closed”和“存储不可用”。
+      if (error instanceof StorageError) throw error
       throw new StorageError('unavailable', {
         operation: 'keyring-load',
         reason: 'keyring-read-failed',

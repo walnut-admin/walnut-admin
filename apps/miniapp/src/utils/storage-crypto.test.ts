@@ -687,23 +687,40 @@ describe('createEncryptedStorage：旧明文迁移 fail-closed / 缓存 / 写入
 })
 
 describe('createWxVaultHost（wx 文件 keyring + getRandomValues）', () => {
-  function stubWxFileHost(options: { readError?: boolean; missingMessage?: string } = {}) {
+  function stubWxFileHost(
+    options: { readError?: boolean; missingMessage?: string; withoutRename?: boolean } = {},
+  ) {
     const files = new Map<string, string>()
+    const fileSystem = {
+      readFileSync: (path: string) => {
+        const value = files.get(path)
+        if (value === undefined) {
+          if (options.readError) throw new Error('permission denied')
+          throw new Error(options.missingMessage ?? 'readFileSync:fail no such file or directory')
+        }
+        return value
+      },
+      writeFileSync: (path: string, value: string) => {
+        files.set(path, value)
+      },
+      unlinkSync: (path: string) => {
+        if (!files.has(path)) throw new Error('unlinkSync:fail no such file or directory')
+        files.delete(path)
+      },
+    }
+    if (options.withoutRename !== true) {
+      Object.assign(fileSystem, {
+        renameSync: (from: string, to: string) => {
+          const value = files.get(from)
+          if (value === undefined) throw new Error('renameSync:fail no such file or directory')
+          files.delete(from)
+          files.set(to, value)
+        },
+      })
+    }
     const wxStub = {
       env: { USER_DATA_PATH: '/wx-user' },
-      getFileSystemManager: () => ({
-        readFileSync: (path: string) => {
-          const value = files.get(path)
-          if (value === undefined) {
-            if (options.readError) throw new Error('permission denied')
-            throw new Error(options.missingMessage ?? 'readFileSync:fail no such file or directory')
-          }
-          return value
-        },
-        writeFileSync: (path: string, value: string) => {
-          files.set(path, value)
-        },
-      }),
+      getFileSystemManager: () => fileSystem,
       getRandomValues: (request: {
         length: number
         success: (result: { randomValues: ArrayBuffer }) => void
@@ -776,6 +793,92 @@ describe('createWxVaultHost（wx 文件 keyring + getRandomValues）', () => {
       expect(encrypted.startsWith('walnut-storage:v2:')).toBe(true)
       const cold = createStorageVault(createWxVaultHost())
       expect(cold.decrypt(ACCESS_KEY, encrypted)).toBe('wx-devtools-secret')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('已存在的空 keyring 文件不得当首次安装：fail-closed 且不覆盖', async () => {
+    const { files, keyringPath } = stubWxFileHost()
+    files.set(keyringPath, '')
+    try {
+      const host = createWxVaultHost()
+      let thrown: unknown
+      try {
+        host.readKeyring()
+      } catch (error) {
+        thrown = error
+      }
+      expect(thrown).toMatchObject({ code: 'corrupt', reason: 'empty-keyring-file' })
+      const vault = createStorageVault(host)
+      await expect(vault.prepare()).resolves.toBe(false)
+      // 原空文件保持原样，没有被新 keyring 覆盖；没有临时/备份文件产生。
+      expect(files.get(keyringPath)).toBe('')
+      expect(files.has(`${keyringPath}.tmp`)).toBe(false)
+      expect(files.has(`${keyringPath}.bak`)).toBe(false)
+      expect(vault.currentKid()).toBeNull()
+      expect(vault.encrypt(ACCESS_KEY, 'should-not-write')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('截断 keyring 文件 fail-closed 且不覆盖；原样保留待人工/备份恢复', async () => {
+    const { files, keyringPath } = stubWxFileHost()
+    const truncated =
+      '{"v":1,"revision":1,"currentKid":"k1-0011223344556677","nextGeneration":2,"keys":['
+    files.set(keyringPath, truncated)
+    try {
+      const host = createWxVaultHost()
+      expect(host.readKeyring()).toBe(truncated)
+      await expect(createStorageVault(host).prepare()).resolves.toBe(false)
+      expect(files.get(keyringPath)).toBe(truncated)
+      expect(files.has(`${keyringPath}.tmp`)).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keyring 原子写：.tmp 回读 → rename 覆盖；旧主文件备份到 .bak，成功后无 .tmp', async () => {
+    const { files, keyringPath, legacyPath } = stubWxFileHost()
+    try {
+      const vault = createStorageVault(createWxVaultHost())
+      await expect(vault.prepare()).resolves.toBe(true)
+      const first = files.get(keyringPath)!
+      await expect(vault.rotate()).resolves.toBe(true)
+      const second = files.get(keyringPath)!
+      expect(second).not.toBe(first)
+      expect(files.get(`${keyringPath}.bak`)).toBe(first)
+      expect(files.has(`${keyringPath}.tmp`)).toBe(false)
+      expect(files.has(legacyPath)).toBe(false)
+      expect(JSON.parse(second).revision).toBe(2)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('rename 不可用时退回直接写 + 回读（仍保留 .bak）', async () => {
+    const { files, keyringPath } = stubWxFileHost({ withoutRename: true })
+    try {
+      const vault = createStorageVault(createWxVaultHost())
+      await expect(vault.prepare()).resolves.toBe(true)
+      const first = files.get(keyringPath)!
+      await expect(vault.rotate()).resolves.toBe(true)
+      expect(files.get(keyringPath)).not.toBe(first)
+      expect(files.get(`${keyringPath}.bak`)).toBe(first)
+      expect(files.has(`${keyringPath}.tmp`)).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('旧 legacy key 文件读错误（非 ENOENT）fail-closed，不生成新 keyring', async () => {
+    const { files, keyringPath } = stubWxFileHost({ readError: true })
+    try {
+      const host = createWxVaultHost()
+      expect(() => host.readKeyHex()).toThrow(/legacy key read failed/)
+      await expect(createStorageVault(host).prepare()).resolves.toBe(false)
+      expect(files.has(keyringPath)).toBe(false)
     } finally {
       vi.unstubAllGlobals()
     }

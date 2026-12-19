@@ -21,7 +21,9 @@ import javax.crypto.spec.SecretKeySpec
  *   新记录由 JS adapter 传入 storage-sdk 记录 v2 的规范 AAD（namespace + recordKey + kid +
  *   version + alg + exp），密文挪到别的 key 名下 / 改 AAD 元数据必然解密失败；
  * - 密文格式 `v1:` + Base64(iv || ciphertext || tag)；
- * - 解密失败：清 prefs + 删除 alias 后抛 `E_DECRYPT_FAILED`（fail-closed，不返回半截值）；
+ * - 解密失败：抛 `E_DECRYPT_FAILED`（fail-closed，不返回半截值），**不清理任何记录**；
+ *   旧 v1 记录（AAD = key 名）会被新 JS 先按 v2 AAD 读一次而失败，调用方需要用旧 AAD
+ *   重试迁移；单条损坏也不得连带清空其它值。只有显式调用 `clear()` 才清 prefs + 删 alias；
  * - 写入用 `commit()`，失败抛 `E_STORAGE_FAILED`；
  * - 不打印任何值 / 密文。
  */
@@ -87,7 +89,9 @@ class SecureStore(private val context: Context) {
         }
 
     /**
-     * 缺 key 返回 null；解密失败清空存储后抛 `E_DECRYPT_FAILED`。
+     * 缺 key 返回 null；解密失败（AAD 不匹配 / 密文损坏 / 版本不符）抛 `E_DECRYPT_FAILED`，
+     * 但**不清理** prefs / Keystore alias —— 调用方可能需要用另一套 AAD（旧 v1 = key 名）
+     * 重试或保留其它 key 的值。需要清空时显式调用 [clear]。
      * `aad` 为空时沿用旧口径 AAD = key 名（v1 记录 / 旧 JS 兼容）；非空时用调用方给的
      * storage-sdk 记录 v2 规范 AAD（UTF-8 字节）。
      */
@@ -99,7 +103,6 @@ class SecureStore(private val context: Context) {
         return try {
             String(decrypt(encoded, aadBytes), Charsets.UTF_8)
         } catch (error: Exception) {
-            reset()
             throw SecureStoreException(
                 SecureStoreException.CODE_DECRYPT_FAILED,
                 "secure value could not be decrypted",
@@ -195,8 +198,12 @@ class SecureStore(private val context: Context) {
         return generator.generateKey()
     }
 
-    /** 解密失败 / 不可恢复时的收口：清值并删 alias，下次可重新生成。 */
-    private fun reset() {
+    /**
+     * 显式收口：清空全部安全存储值并删除 alias（下次写入会生成新 key）。
+     * 只在调用方明确要求重置安全存储时调用；`get` 失败不会自动触发。
+     */
+    @Synchronized
+    fun clear() {
         try {
             prefs.edit().clear().commit()
         } catch (_: Exception) {
@@ -209,7 +216,7 @@ class SecureStore(private val context: Context) {
                 keyStore.deleteEntry(KEY_ALIAS)
             }
         } catch (_: Exception) {
-            // alias 删除失败不阻断错误上抛；下次解密仍会失败并再次收口。
+            // alias 删除失败不阻断显式清理返回；后续写入仍会使用旧 alias。
         }
     }
 }

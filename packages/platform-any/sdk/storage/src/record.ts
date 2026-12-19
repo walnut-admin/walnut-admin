@@ -324,8 +324,20 @@ export async function sealRecord(input: SealRecordInput): Promise<string> {
       reason: 'invalid-plaintext',
     })
   }
-  const plaintext = utf8ToBytes(input.plaintext)
+  // parseRecord 的 ct 硬上限固定为 MAX_PLAINTEXT_BYTES（512KiB）。若允许 seal 调高上限，
+  // 会产出自己永远读不回的记录；只能调低（maxPlaintextBytes 是收紧而非放宽）。
   const maxPlaintextBytes = input.maxPlaintextBytes ?? MAX_PLAINTEXT_BYTES
+  if (
+    !Number.isSafeInteger(maxPlaintextBytes) ||
+    maxPlaintextBytes < 0 ||
+    maxPlaintextBytes > MAX_PLAINTEXT_BYTES
+  ) {
+    throw new StorageError('invalid-input', {
+      operation: 'record-seal',
+      reason: 'invalid-max-plaintext-bytes',
+    })
+  }
+  const plaintext = utf8ToBytes(input.plaintext)
   if (plaintext.length > maxPlaintextBytes) {
     throw new StorageError('payload-too-large', {
       operation: 'record-seal',

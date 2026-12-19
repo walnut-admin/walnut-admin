@@ -413,6 +413,25 @@ describe('record v2: strict parsing', () => {
       'payload-too-large',
       'plaintext-too-large',
     )
+    // maxPlaintextBytes 只能调低；调高会产出 parseRecord 永拒（ct > 512KiB）的记录。
+    await expectStorageError(
+      sealRecord({ ...base, maxPlaintextBytes: MAX_PLAINTEXT_BYTES + 1 }),
+      'invalid-input',
+      'invalid-max-plaintext-bytes',
+    )
+    await expectStorageError(
+      sealRecord({ ...base, maxPlaintextBytes: -1 }),
+      'invalid-input',
+      'invalid-max-plaintext-bytes',
+    )
+    await expectStorageError(
+      sealRecord({ ...base, plaintext: 'a'.repeat(11), maxPlaintextBytes: 10 }),
+      'payload-too-large',
+      'plaintext-too-large',
+    )
+    await expect(sealRecord({ ...base, plaintext: '', maxPlaintextBytes: 0 })).resolves.toContain(
+      'walnut-storage:v2:',
+    )
   })
 })
 

@@ -127,6 +127,26 @@ class WalnutSecureStoragePlugin : Plugin() {
         }
     }
 
+    /**
+     * 显式清空安全存储（全部 prefs + Keystore alias）。`get` 解密失败不再自动触发；
+     * 只提供此方法给调用方在明确重置 / 用户主动登出清库时使用。
+     */
+    @PluginMethod
+    fun clear(call: PluginCall) {
+        executor.execute {
+            try {
+                store.clear()
+                call.resolve(JSObject())
+            } catch (error: Exception) {
+                call.reject(
+                    "secure store could not be cleared",
+                    SecureStoreException.CODE_STORAGE_FAILED,
+                    error,
+                )
+            }
+        }
+    }
+
     override fun handleOnDestroy() {
         executor.shutdown()
         super.handleOnDestroy()
