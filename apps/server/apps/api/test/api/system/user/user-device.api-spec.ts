@@ -228,6 +228,17 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
     )
     expectOk(unlockRes, 'user device unlock')
 
+    // R4：这条「设备列表解锁」端点也挂 strict 请求信封（与 preference / lock/unlock 同口径）。
+    // 非空明文不得透传进 handler（否则会被当成锁屏密码明文比对的旁路）；缺省 / '' 仍放行。
+    const plainUnlock = await api.root(
+      'PUT',
+      api.apiPath(`/system/user/device/unlock/${api.deviceId}`),
+      { lockPwdHash: 'pin-plain-12' },
+    )
+    expect(bodyOf(plainUnlock).code).toBe(
+      WalnutAdminConstAppResponseCode.BAD_REQUEST_DECRYPT_FAILED,
+    )
+
     rows = await api.pgDataSource.query(
       'SELECT locked FROM sys_user_device WHERE user_id = $1 AND device_id = $2',
       [fixture!.userId, api.deviceId],

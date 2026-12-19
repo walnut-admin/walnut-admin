@@ -60,11 +60,14 @@ describe('CAP guard：cookie-first + X-Cap-Token header fallback（真实 HTTP�
     await app?.close()
   })
 
-  it('无 cookie + X-Cap-Token header（mobile-app 声明 + 签名 DEVICE_ID cookie）→ 20000', async () => {
+  it('无 cookie + X-Cap-Token header（合法声明 + 签名 DEVICE_ID cookie）→ 20000', async () => {
     api.dropCookie(CAP)
     try {
       const res = await api.anonWithHeaders('GET', capActive(), undefined, {
-        [WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]: ClientType.MOBILE_APP,
+        // 匿名 native 自 Round6（browser-only 签名）起要求 AT + x-device-id 绑定 → 会用 40112 拦在
+        // Sign 之后；CAP header 回落本身只要求「合法声明 + 可信设备」（ADR 0044，四种载体都支持）。
+        // 这里用匿名浏览器声明跑 transport 路径，native 的已登录 header 回落由 mobile-app-sign 覆盖。
+        [WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]: ClientType.ADMIN_WEB,
         [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: rawCapToken,
       })
       expectOk(res, 'header CAP token fallback')
@@ -76,7 +79,7 @@ describe('CAP guard：cookie-first + X-Cap-Token header fallback（真实 HTTP�
   it('cookie 优先：坏 header 不影响有效 cookie', async () => {
     api.setCookie(CAP, signedCapCookie)
     const res = await api.anonWithHeaders('GET', capActive(), undefined, {
-      [WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]: ClientType.MOBILE_APP,
+      [WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]: ClientType.ADMIN_WEB,
       [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: 'not-a-capjs-token',
     })
     expectOk(res, 'cookie wins over malformed header')
