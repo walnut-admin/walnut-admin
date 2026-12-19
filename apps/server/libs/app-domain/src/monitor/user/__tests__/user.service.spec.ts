@@ -1,19 +1,19 @@
 import type { EntityManager } from 'typeorm'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
-import { AppMonitorUserService, monitorUnboundVisitorId } from '../user.service'
+import { AppMonitorUserService } from '../user.service'
 
 /**
- * 心跳 upsert：行键 = 服务端 deviceId；visitorId 兼容口径（round3 40099 根因修复）。
- * 旧口径「已存行指纹不同 / 指纹属于另一台设备 → 40099」会让同一指纹在清 cookie / 新上下文 /
- * 并发首写后的心跳永久失败。新口径：已有行保留原值；空闲指纹首写；指纹被占 / 23505 →
- * `unbound-device:<deviceId>` 占位值建行（不抢旧行、不 40099）。
- * 负对照：把 filter 改回 `{ visitorId }`；把指纹不同/被占改回 40099；删掉 23505 回落占位值；
- * 删掉空 deviceId no-op；删掉 `delete updatePayload.deviceId`。
+ * 心跳 upsert：行键 = 服务端 deviceId；visitorId 只作设备画像。
+ * `visitor_id` 去唯一 + 可空后（migration 20261219142000）同指纹多设备可并存：
+ * 已有行保留原值；无行先收养空 deviceId 幽灵行（条件更新），否则用**真实 visitorId** 建行；
+ * 不再有 `unbound-device:` 占位值；缺失 visitorId 落 NULL（HTTP DTO 仍必填）；23505 不再重试。
+ * 并发首写由 `lockDeviceStateScope`（事务级 advisory 锁）串行，单测里钉住调用顺序。
+ * 负对照：把 filter 改回 `{ visitorId }`；同指纹被占时改回 40099 / 占位值；删掉幽灵行条件收养；
+ * 删掉空 deviceId no-op；删掉 `delete updatePayload.deviceId`；删掉 lock 调用。
  */
 
 const DEVICE_ID = `d1_${'b'.repeat(32)}`
-const OTHER_DEVICE_ID = `d2_${'c'.repeat(32)}`
 const VISITOR_ID = '020ce1fb9ab27da269915faff17a6814'
 const ATTACKER_VISITOR_ID = 'ffffffffffffffffffffffffffffffff'
 const EM = { marker: 'entity-manager' } as unknown as EntityManager
@@ -34,13 +34,18 @@ interface IAdoptCall {
 function createService(
   options: {
     rowExists?: boolean
-    boundVisitorId?: string
-    visitorRow?: { id: string; visitorId: string; deviceId: string | null } | null
+    boundVisitorId?: string | null
+    phantomRow?: { id: string; visitorId: string; deviceId: string | null } | null
     adoptResult?: { id: string; userId?: string | null; left?: boolean } | null
   } = {},
 ) {
   const calls: IRepoCall[] = []
   const adoptCalls: IAdoptCall[] = []
+  const order: string[] = []
+
+  const lockDeviceStateScope = vi.fn(async () => {
+    order.push('lockDeviceStateScope')
+  })
 
   const findOneAndUpdate = vi.fn(
     async (
@@ -48,20 +53,27 @@ function createService(
       update: Record<string, unknown>,
       opts: Record<string, unknown>,
     ) => {
+      order.push('findOneAndUpdate')
       calls.push({ filter, update, options: opts })
       return options.rowExists === false ? null : { id: 'spec-row', userId: null, left: false }
     },
   )
 
-  // 首写时序：行还不存在 ⇒ null（不参与校验）；行存在时返回「这台设备已登记的指纹」
-  const findFirstByDeviceId = vi.fn(async () =>
-    options.boundVisitorId === undefined ? null : { visitorId: options.boundVisitorId },
-  )
+  // 首写时序：行还不存在 ⇒ null；行存在时返回「这台设备已登记的指纹」（可为 NULL）。
+  const findFirstByDeviceId = vi.fn(async () => {
+    order.push('findFirstByDeviceId')
+    return options.boundVisitorId === undefined ? null : { visitorId: options.boundVisitorId }
+  })
 
-  const findFirstByVisitorId = vi.fn(async () => options.visitorRow ?? null)
+  // 只查「空 deviceId 幽灵行」：同指纹真实设备行不会出现在这里。
+  const findFirstPhantomByVisitorId = vi.fn(async () => {
+    order.push('findFirstPhantomByVisitorId')
+    return options.phantomRow ?? null
+  })
 
   const adoptPhantomRow = vi.fn(
     async (id: string, visitorId: string, deviceId: string, update: Record<string, unknown>) => {
+      order.push('adoptPhantomRow')
       adoptCalls.push({ id, visitorId, deviceId, update })
       return options.adoptResult ?? null
     },
@@ -76,7 +88,13 @@ function createService(
     {} as never,
     { updateDeviceActive } as never,
     {} as never,
-    { findOneAndUpdate, findFirstByDeviceId, findFirstByVisitorId, adoptPhantomRow } as never,
+    {
+      lockDeviceStateScope,
+      findOneAndUpdate,
+      findFirstByDeviceId,
+      findFirstPhantomByVisitorId,
+      adoptPhantomRow,
+    } as never,
     {} as never,
     { assertUserInScope: vi.fn(async () => undefined) } as never,
   )
@@ -85,37 +103,53 @@ function createService(
     service,
     calls,
     adoptCalls,
+    order,
+    lockDeviceStateScope,
     findOneAndUpdate,
     findFirstByDeviceId,
-    findFirstByVisitorId,
+    findFirstPhantomByVisitorId,
     adoptPhantomRow,
     updateUserDeviceLastActiveAt,
     updateDeviceActive,
   }
 }
 
-describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6）+ visitorId 与本设备已存行比（B5 收尾）', () => {
-  it('filter 按入参 deviceId（不是 body 的 visitorId）', async () => {
-    const { service, calls } = createService()
+describe('appMonitorUserService.updateState：行键是服务端 deviceId + 同指纹多设备（visitor 去唯一）', () => {
+  it('filter 按入参 deviceId（不是 body 的 visitorId）；先拿设备级事务锁再读行', async () => {
+    const { service, calls, order, lockDeviceStateScope } = createService()
 
     await service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM)
 
+    expect(lockDeviceStateScope).toHaveBeenCalledWith(DEVICE_ID, EM)
+    expect(order.slice(0, 2)).toEqual(['lockDeviceStateScope', 'findFirstByDeviceId'])
     expect(calls).toHaveLength(1)
     // 旧实现这里是 { visitorId: VISITOR_ID } —— 直接就是漏洞本身（负对照）
     expect(calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
   })
 
   it('首写（本设备还没有行）⇒ 放行，且 body 的 visitorId 随首行登记落库', async () => {
-    const { service, calls } = createService()
+    const { service, calls, order, findFirstPhantomByVisitorId } = createService()
 
     await service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, auth: true }, EM)
 
+    expect(order).toEqual([
+      'lockDeviceStateScope',
+      'findFirstByDeviceId',
+      'findFirstPhantomByVisitorId',
+      'findFirstByDeviceId',
+      'findOneAndUpdate',
+    ])
+    expect(findFirstPhantomByVisitorId).toHaveBeenCalledWith(VISITOR_ID, EM)
     expect(calls).toHaveLength(1)
-    expect(calls[0]?.update.visitorId).toBe(VISITOR_ID)
+    expect(calls[0]?.update).toMatchObject({
+      deviceId: DEVICE_ID,
+      visitorId: VISITOR_ID,
+      auth: true,
+    })
   })
 
   it('已存行的指纹与 body 不一致 ⇒ 不 40099、不回写 visitorId，仍更新状态', async () => {
-    // 这台设备第一次心跳登记了 VISITOR_ID；后续指纹漂移 / 多上下文共享指纹不再拒心跳。
+    // 这台设备第一次心跳登记了 VISITOR_ID；之后指纹漂移 / 多上下文共享指纹不再拒心跳。
     const { service, calls } = createService({ boundVisitorId: VISITOR_ID })
 
     await expect(
@@ -124,7 +158,7 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
 
     expect(calls).toHaveLength(1)
     expect(calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
-    // 已存 visitorId 保持原值：请求体里的不同指纹不得覆盖（也避免撞唯一约束）
+    // 已存 visitorId 保持原值：请求体里的不同指纹不得覆盖
     expect(calls[0]?.update).not.toHaveProperty('visitorId')
     expect(calls[0]?.update).toMatchObject({ focus: true, deviceId: DEVICE_ID })
   })
@@ -136,6 +170,19 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
 
     expect(calls).toHaveLength(1)
     expect(calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
+  })
+
+  it('历史 `unbound-device:` 占位行（round3 遗留）⇒ 保留占位值不回填、不 40099，状态照常更新', async () => {
+    const placeholder = `unbound-device:${DEVICE_ID}`
+    const { service, calls } = createService({ boundVisitorId: placeholder })
+
+    await expect(
+      service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM),
+    ).resolves.toBe(true)
+
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.update).not.toHaveProperty('visitorId')
+    expect(calls[0]?.update).toMatchObject({ focus: true })
   })
 
   it('请求体夹带的 deviceId 被丢弃（写集里的 deviceId 恒等于入参）', async () => {
@@ -173,8 +220,9 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
         h.service.updateState(blankDeviceId, { visitorId: VISITOR_ID, focus: true }, EM),
       ).resolves.toBe(false)
 
+      expect(h.lockDeviceStateScope, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
       expect(h.findFirstByDeviceId, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
-      expect(h.findFirstByVisitorId, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
+      expect(h.findFirstPhantomByVisitorId, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
       expect(h.adoptPhantomRow, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
       expect(h.findOneAndUpdate, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
       expect(h.updateUserDeviceLastActiveAt, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
@@ -193,7 +241,7 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
       ),
     ).resolves.toBe(true)
 
-    expect(h.findFirstByVisitorId).toHaveBeenCalledWith(VISITOR_ID, EM)
+    expect(h.findFirstPhantomByVisitorId).toHaveBeenCalledWith(VISITOR_ID, EM)
     expect(h.adoptPhantomRow).not.toHaveBeenCalled()
     expect(h.calls).toHaveLength(1)
     expect(h.calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
@@ -207,10 +255,32 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
     expect(h.calls[0]?.options).toEqual({ upsert: true })
   })
 
+  it('指纹已被另一台真实设备登记（无幽灵行）⇒ 新设备用真实 visitorId 建行，不抢旧行、不 40099', async () => {
+    // 同指纹多设备合法：repo 的幽灵行查询只挑 device_id 空白的行，真实设备行不参与。
+    const h = createService({ phantomRow: null })
+
+    await expect(
+      h.service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM),
+    ).resolves.toBe(true)
+
+    expect(h.adoptPhantomRow).not.toHaveBeenCalled()
+    expect(h.findOneAndUpdate).toHaveBeenCalledOnce()
+    expect(h.calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
+    expect(h.calls[0]?.update).toMatchObject({
+      deviceId: DEVICE_ID,
+      visitorId: VISITOR_ID,
+      focus: true,
+    })
+    // 不包含 round3 的占位值前缀
+    expect(JSON.stringify(h.calls[0]?.update)).not.toContain('unbound-device:')
+    expect(h.updateUserDeviceLastActiveAt).toHaveBeenCalledWith(DEVICE_ID, undefined, EM)
+    expect(h.updateDeviceActive).toHaveBeenCalledWith(DEVICE_ID, true, EM)
+  })
+
   it('历史幽灵行（deviceId 空 + 同 visitorId）⇒ 收养/更新为真实 deviceId，不再 insert', async () => {
     for (const blankDeviceId of ['', null, '   ']) {
       const h = createService({
-        visitorRow: { id: 'phantom-row', visitorId: VISITOR_ID, deviceId: blankDeviceId },
+        phantomRow: { id: 'phantom-row', visitorId: VISITOR_ID, deviceId: blankDeviceId },
         adoptResult: { id: 'phantom-row', userId: null, left: false },
       })
 
@@ -222,7 +292,7 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
         ),
       ).resolves.toBe(true)
 
-      expect(h.findFirstByVisitorId).toHaveBeenCalledWith(VISITOR_ID, EM)
+      expect(h.findFirstPhantomByVisitorId).toHaveBeenCalledWith(VISITOR_ID, EM)
       expect(h.adoptPhantomRow).toHaveBeenCalledOnce()
       expect(h.adoptPhantomRow).toHaveBeenCalledWith(
         'phantom-row',
@@ -243,36 +313,16 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
     }
   })
 
-  it('visitorId 已绑定另一台真实设备 ⇒ 不接管旧行，用占位值建本设备行（不 40099）', async () => {
+  it('并发收养失败、本设备行已被并发请求落地 ⇒ 交给普通 upsert 更新，不重复 insert、不回写 visitorId', async () => {
     const h = createService({
-      visitorRow: { id: 'other-row', visitorId: VISITOR_ID, deviceId: OTHER_DEVICE_ID },
-    })
-
-    await expect(
-      h.service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM),
-    ).resolves.toBe(true)
-
-    expect(h.adoptPhantomRow).not.toHaveBeenCalled()
-    expect(h.findOneAndUpdate).toHaveBeenCalledOnce()
-    expect(h.calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
-    expect(h.calls[0]?.update).toMatchObject({
-      deviceId: DEVICE_ID,
-      visitorId: monitorUnboundVisitorId(DEVICE_ID),
-      focus: true,
-    })
-    // 心跳后续的手腿照常执行（last_active_at / 设备 active 不再因指纹停更）
-    expect(h.updateUserDeviceLastActiveAt).toHaveBeenCalledWith(DEVICE_ID, undefined, EM)
-    expect(h.updateDeviceActive).toHaveBeenCalledWith(DEVICE_ID, true, EM)
-  })
-
-  it('并发收养失败但本设备已被并发请求落地 ⇒ 交给普通 upsert 更新，不重复 insert', async () => {
-    const h = createService({
-      visitorRow: { id: 'phantom-row', visitorId: VISITOR_ID, deviceId: '' },
+      phantomRow: { id: 'phantom-row', visitorId: VISITOR_ID, deviceId: '' },
       adoptResult: null,
     })
-    h.findFirstByDeviceId
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ visitorId: VISITOR_ID })
+    let deviceReads = 0
+    h.findFirstByDeviceId.mockImplementation(async () => {
+      deviceReads += 1
+      return deviceReads === 1 ? null : { visitorId: VISITOR_ID }
+    })
 
     await expect(
       h.service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM),
@@ -285,49 +335,58 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
     expect(h.calls[0]?.update).not.toHaveProperty('visitorId')
   })
 
-  it('并发收养失败且幽灵行被别的设备抢先收养 ⇒ 用占位值建行，不 40099、不撞唯一键', async () => {
+  it('并发收养失败且幽灵行被别的设备抢先收养 ⇒ 重读后无幽灵行，用真实 visitorId 建本设备行（不占位）', async () => {
     const h = createService({
-      visitorRow: { id: 'phantom-row', visitorId: VISITOR_ID, deviceId: '' },
+      phantomRow: { id: 'phantom-row', visitorId: VISITOR_ID, deviceId: '' },
       adoptResult: null,
     })
-    h.findFirstByVisitorId
+    h.findFirstPhantomByVisitorId
       .mockResolvedValueOnce({ id: 'phantom-row', visitorId: VISITOR_ID, deviceId: '' })
-      .mockResolvedValueOnce({
-        id: 'phantom-row',
-        visitorId: VISITOR_ID,
-        deviceId: OTHER_DEVICE_ID,
-      })
+      .mockResolvedValueOnce(null)
 
     await expect(
       h.service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM),
     ).resolves.toBe(true)
 
     expect(h.adoptPhantomRow).toHaveBeenCalledOnce()
+    expect(h.findFirstPhantomByVisitorId).toHaveBeenCalledTimes(2)
     expect(h.findOneAndUpdate).toHaveBeenCalledOnce()
     expect(h.calls[0]?.update).toMatchObject({
       deviceId: DEVICE_ID,
-      visitorId: monitorUnboundVisitorId(DEVICE_ID),
+      visitorId: VISITOR_ID,
     })
+    expect(JSON.stringify(h.calls[0]?.update)).not.toContain('unbound-device:')
   })
 
-  it('并发首写撞 uq_monitor_visitor（23505）⇒ 占位值重试一次，心跳不失败', async () => {
+  it('同设备并发首写（锁 no-op 的调用方）在两读之间落地 ⇒ 只更新该行，不回写 visitorId', async () => {
     const h = createService()
-    h.findOneAndUpdate
-      .mockRejectedValueOnce(Object.assign(new Error('duplicate key'), { code: '23505' }))
-      .mockResolvedValueOnce({ id: 'spec-row', userId: null, left: false })
+    let deviceReads = 0
+    h.findFirstByDeviceId.mockImplementation(async () => {
+      deviceReads += 1
+      return deviceReads === 1 ? null : { visitorId: VISITOR_ID }
+    })
+
+    await expect(
+      h.service.updateState(DEVICE_ID, { visitorId: ATTACKER_VISITOR_ID, focus: true }, EM),
+    ).resolves.toBe(true)
+
+    expect(h.lockDeviceStateScope).toHaveBeenCalledOnce()
+    expect(h.findOneAndUpdate).toHaveBeenCalledOnce()
+    expect(h.calls[0]?.update).not.toHaveProperty('visitorId')
+    expect(h.calls[0]?.update).toMatchObject({ focus: true, deviceId: DEVICE_ID })
+  })
+
+  it('23505 不再被吞成占位值重试：原样抛出（visitor 去唯一后不应再有该冲突）', async () => {
+    const h = createService()
+    h.findOneAndUpdate.mockRejectedValueOnce(
+      Object.assign(new Error('duplicate key'), { code: '23505' }),
+    )
 
     await expect(
       h.service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM),
-    ).resolves.toBe(true)
-
-    expect(h.findOneAndUpdate).toHaveBeenCalledTimes(2)
-    // 第一次带真实指纹（撞唯一键被拒）；重试改用本设备占位值。
-    expect(h.findOneAndUpdate.mock.calls[0]?.[1]).toMatchObject({ visitorId: VISITOR_ID })
-    expect(h.findOneAndUpdate.mock.calls[1]?.[1]).toMatchObject({
-      visitorId: monitorUnboundVisitorId(DEVICE_ID),
-      focus: true,
-    })
-    expect(h.updateUserDeviceLastActiveAt).toHaveBeenCalledWith(DEVICE_ID, undefined, EM)
+    ).rejects.toThrow('duplicate key')
+    expect(h.findOneAndUpdate).toHaveBeenCalledOnce()
+    expect(JSON.stringify(h.findOneAndUpdate.mock.calls[0]?.[1])).not.toContain('unbound-device:')
   })
 
   it('非唯一键错误（23505 之外）原样抛出，不吞异常', async () => {
@@ -340,16 +399,28 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
     expect(h.findOneAndUpdate).toHaveBeenCalledOnce()
   })
 
-  it('visitorId 缺失 ⇒ 写设备占位值，不因 NOT NULL 失败', async () => {
-    const h = createService()
+  it('visitorId 缺失 / 纯空白 ⇒ 新行不构造假指纹（写集无 visitorId，列可空落 NULL），不查幽灵行', async () => {
+    for (const missing of [undefined, '', '   ']) {
+      const h = createService()
+      const dto = missing === undefined ? { focus: true } : { visitorId: missing, focus: true }
+
+      await expect(h.service.updateState(DEVICE_ID, dto, EM)).resolves.toBe(true)
+
+      expect(h.findFirstPhantomByVisitorId).not.toHaveBeenCalled()
+      expect(h.calls[0]?.update).toMatchObject({ deviceId: DEVICE_ID, focus: true })
+      expect(h.calls[0]?.update).not.toHaveProperty('visitorId')
+      expect(JSON.stringify(h.calls[0]?.update)).not.toContain('unbound-device:')
+    }
+  })
+
+  it('visitorId 缺失 + 已有行 ⇒ 只更新状态，保留已存 visitorId（不清空）', async () => {
+    const h = createService({ boundVisitorId: VISITOR_ID })
 
     await expect(h.service.updateState(DEVICE_ID, { focus: true }, EM)).resolves.toBe(true)
 
-    expect(h.calls[0]?.update).toMatchObject({
-      deviceId: DEVICE_ID,
-      visitorId: monitorUnboundVisitorId(DEVICE_ID),
-      focus: true,
-    })
+    expect(h.findFirstPhantomByVisitorId).not.toHaveBeenCalled()
+    expect(h.calls[0]?.update).not.toHaveProperty('visitorId')
+    expect(h.calls[0]?.update).toMatchObject({ focus: true })
   })
 })
 
@@ -364,6 +435,7 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
 describe('appMonitorUserService.forceQuitByMonitorId：数据权限 + 操作者透传', () => {
   function createForceQuitService(options: {
     userId?: string | null
+    visitorId?: string | null
     assertUserInScope?: ReturnType<typeof vi.fn>
   }) {
     const doSignout = vi.fn(async () => undefined)
@@ -378,7 +450,7 @@ describe('appMonitorUserService.forceQuitByMonitorId：数据权限 + 操作者�
         findByMonitorId: vi.fn(async () => ({
           userId: options.userId === undefined ? 'target-user' : options.userId,
           deviceId: DEVICE_ID,
-          visitorId: VISITOR_ID,
+          visitorId: options.visitorId === undefined ? VISITOR_ID : options.visitorId,
           left: false,
         })),
       } as never,
@@ -400,6 +472,24 @@ describe('appMonitorUserService.forceQuitByMonitorId：数据权限 + 操作者�
         trigger: 'admin-kick',
         actorId: 'actor-user',
         deviceId: DEVICE_ID,
+        fingerprint: VISITOR_ID,
+      }),
+      EM,
+    )
+  })
+
+  it('visitorId 为 NULL（可空列）⇒ fingerprint 传空串，仍走 doSignout（deviceId 维度撤销不受影响）', async () => {
+    const { service, doSignout } = createForceQuitService({ visitorId: null })
+
+    await expect(service.forceQuitByMonitorId('monitor-1', EM, 'actor-user')).resolves.toBe(true)
+
+    expect(doSignout).toHaveBeenCalledWith(
+      'target-user',
+      expect.objectContaining({
+        trigger: 'admin-kick',
+        actorId: 'actor-user',
+        deviceId: DEVICE_ID,
+        fingerprint: '',
       }),
       EM,
     )

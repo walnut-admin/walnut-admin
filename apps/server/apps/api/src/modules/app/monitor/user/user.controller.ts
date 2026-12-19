@@ -201,7 +201,7 @@ export class AppMonitorUserController {
   @WalnutAdminDecoratorDataScopeSystemChannel()
   async monitor(
     // **行键**就是它 —— 服务端从签名 Cookie 解析出的设备身份。
-    // 请求体里的 deviceId 已被 DTO 白名单摘除（带上来即 40099），visitorId 只作校验。
+    // 请求体里的 deviceId 已被 DTO 白名单摘除（带上来即 40099），visitorId 只作设备画像（可同指纹多设备）。
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Req() req: IWalnutAdminExpressRequest,

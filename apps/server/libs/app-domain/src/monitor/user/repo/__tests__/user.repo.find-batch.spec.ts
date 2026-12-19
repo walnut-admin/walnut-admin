@@ -171,3 +171,73 @@ describe('findOneAndUpdate / adoptPhantomRow：空 deviceId 不落库 + 幽灵�
     }
   })
 })
+
+/**
+ * visitor 去唯一后的两处 repo 不变量：
+ * 1) 幽灵行查询只认 device_id 空白行（同指纹的真实设备行不能当「待收养」）；
+ * 2) 同一 deviceId 的并发首写用事务级 advisory 锁串行（仅在活跃事务内拿锁）。
+ */
+describe('findFirstPhantomByVisitorId / lockDeviceStateScope：去唯一后的幽灵行与并发保护', () => {
+  it('findFirstPhantomByVisitorId：只按 visitorId + 空 device_id 找幽灵行，按最早访问排序', async () => {
+    const qb = {
+      where: vi.fn(() => qb),
+      andWhere: vi.fn(() => qb),
+      orderBy: vi.fn(() => qb),
+      addOrderBy: vi.fn(() => qb),
+      getOne: vi.fn(async () => ({ id: 'phantom-row' })),
+    }
+    const createQueryBuilder = vi.fn(() => qb)
+    const em = { getRepository: () => ({ createQueryBuilder }) }
+    const service = new AppMonitorUserRepositoryService({} as never)
+
+    const res = await service.findFirstPhantomByVisitorId('v1', em as never)
+
+    expect(res).toEqual({ id: 'phantom-row' })
+    expect(createQueryBuilder).toHaveBeenCalledWith('monitor')
+    expect(qb.where).toHaveBeenCalledWith('monitor.visitor_id = :visitorId', { visitorId: 'v1' })
+    expect(qb.andWhere).toHaveBeenCalledWith(
+      "(monitor.device_id IS NULL OR btrim(monitor.device_id) = '')",
+    )
+    expect(qb.orderBy).toHaveBeenCalledWith('monitor.first_visit_at', 'ASC')
+    expect(qb.addOrderBy).toHaveBeenCalledWith('monitor.id', 'ASC')
+    expect(qb.getOne).toHaveBeenCalledOnce()
+  })
+
+  it('lockDeviceStateScope：活跃事务内按 deviceId 拿 pg_advisory_xact_lock', async () => {
+    const queries: Array<{ sql: string; params?: unknown[] }> = []
+    const em = {
+      queryRunner: { isTransactionActive: true },
+      query: async (sql: string, params?: unknown[]) => {
+        queries.push({ sql, params })
+        return []
+      },
+    }
+    const service = new AppMonitorUserRepositoryService({} as never)
+
+    await service.lockDeviceStateScope('d1', em as never)
+
+    expect(queries).toEqual([
+      {
+        sql: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        params: ['app.monitor.device:d1'],
+      },
+    ])
+  })
+
+  it('lockDeviceStateScope：无 em / 非活跃事务不拿锁（事务级锁无意义）', async () => {
+    let queried = false
+    const inactiveEm = {
+      queryRunner: { isTransactionActive: false },
+      query: async () => {
+        queried = true
+        return []
+      },
+    }
+    const service = new AppMonitorUserRepositoryService({} as never)
+
+    await service.lockDeviceStateScope('d1')
+    await service.lockDeviceStateScope('d1', inactiveEm as never)
+
+    expect(queried).toBe(false)
+  })
+})

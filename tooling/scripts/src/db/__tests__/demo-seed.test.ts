@@ -172,7 +172,13 @@ describe('demo bundle 与生成器', () => {
     }
     expect(schema.kind).toBe('schema-snapshot')
     for (const table of DEMO_TABLES) expect(schema.tables[table], table).toBeDefined()
-    expect(schema.migrations.length).toBe(34)
+    expect(schema.migrations.length).toBe(36)
+    expect(schema.migrations).toEqual(
+      expect.arrayContaining([
+        'RefreshTokenActiveExpiredIndex2026121900000',
+        'MonitorVisitorIndex2026121914200',
+      ]),
+    )
     expect(diffAgainstFresh(DEMO_DIR).diffs).toEqual([])
   })
 })

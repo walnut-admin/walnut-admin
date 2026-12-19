@@ -72,7 +72,7 @@ export function makeDemo(
   }
 }
 
-/** monitor 的访客标识（uq_monitor_visitor） */
+/** monitor 的访客指纹（设备画像，非唯一：同指纹可对应多台设备行） */
 export function makeMonitorVisitorId(seed8: string, suffix: string): string {
   return `vis-${seed8}-${suffix}`
 }

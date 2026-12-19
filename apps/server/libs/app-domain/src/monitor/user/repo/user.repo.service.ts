@@ -50,10 +50,26 @@ export class AppMonitorUserRepositoryService
   }
 
   /**
+   * 事务级设备写链互斥锁：串行化同一 deviceId 的并发首写（心跳 upsert）。
+   * visitor_id 去唯一后，`uq_monitor_visitor` 的 23505 不再兜底「同设备并发首写」——
+   * 两路都看到无行时可能各插一行。device_id 历史上有脏多行，不能直接补唯一索引；
+   * 这里按设备粒度加 advisory xact 锁（仅活跃事务内生效；无 em / 非事务调用为 no-op）。
+   */
+  async lockDeviceStateScope(deviceId: string, em?: EntityManager): Promise<void> {
+    if (em?.queryRunner?.isTransactionActive !== true) {
+      return
+    }
+
+    await em.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+      `app.monitor.device:${deviceId}`,
+    ])
+  }
+
+  /**
    * @description find monitor by filter and update
    * （Mongo 版 findOneAndUpdate(filter, update, options) 的窄化等价：命中即整体赋值保存，未命中且 upsert 时插入后回读（让 DB 默认值列进实体），未命中且非 upsert 返回 null）
    * ## 行键
-   * `filter` 现在是**业务键 device_id**（服务端从签名 Cookie 解析），不再是请求体里的 visitorId —— 后者由客户端自报，拿它当行键等于把别人的行交出去。`visitorId` 的归属校验在 **service** 层做（收尾：判据从「HMAC(指纹) ==deviceId」改成「与本设备已存行的 visitor_id 比」，见 AppMonitorUserService.updateState）：那是策略判定，不是数据访问；repo 只认 filter。
+   * `filter` 现在是**业务键 device_id**（服务端从签名 Cookie 解析），不再是请求体里的 visitorId —— 后者由客户端自报，拿它当行键等于把别人的行交出去。visitorId 只是设备画像：同指纹可多行（`visitor_id` 非唯一），是否沿用本设备已存行 / 尝试收养幽灵行由 **service** 层判定；repo 只认 filter。
    */
   async findOneAndUpdate(
     filter: { deviceId: string },
@@ -64,8 +80,8 @@ export class AppMonitorUserRepositoryService
     const deviceId = typeof filter.deviceId === 'string' ? filter.deviceId.trim() : ''
 
     // 不变量兜底：monitor 行键不得为空（service 已先行拦截；这里保证任何调用方都不会
-    // 写出空 device_id 的幽灵行占住 uq_monitor_visitor）。空键对齐「未命中」语义，
-    // 不写库、返回 null。
+    // 写出空 device_id 的幽灵行，否则后续心跳的幽灵行收养会把它当成待收养行）。
+    // 空键对齐「未命中」语义，不写库、返回 null。
     if (deviceId === '') {
       return null
     }
@@ -90,9 +106,9 @@ export class AppMonitorUserRepositoryService
           return null
         }
 
-        // 首行登记：visitorId 由 service 校过（与**本设备已存行**的 visitor_id 比，判据见
-        // AppMonitorUserService.updateState）后随 update 一起落库。B5 起不需要 HMAC：行键是
-        // 不可伪造的 deviceId（服务端签发、随签名 cookie 携带），指纹只活在请求面、是风控特征而非身份根 —— 判的是「同一设备不许换指纹」，不是「指纹能推出设备」。
+        // 首行登记：visitorId 由 service 判定（真实指纹 / 缺省 NULL；同指纹多设备合法）后
+        // 随 update 一起落库。B5 起不需要 HMAC：行键是不可伪造的 deviceId（服务端签发、
+        // 随签名 cookie 携带），指纹只活在请求面、是设备画像而非身份根。
         await repository.insert({ ...filter, ...normalizedUpdate, deviceId: updateDeviceId })
         return repository.findOne({ where: { deviceId: updateDeviceId } })
       }
@@ -184,12 +200,20 @@ export class AppMonitorUserRepositoryService
   }
 
   /**
-   * @description find monitor row by visitor id（visitor_id 唯一，一访客一行）
-   * 用于心跳首落时识别历史「空 deviceId 幽灵行」与检查 visitorId 是否已绑定其它设备。
+   * @description 按 visitorId 找历史「空 deviceId 幽灵行」
+   * visitor_id 去唯一后同一指纹可有多行（真实设备行 + 幽灵行），不能再用 findOne({ visitorId })
+   * 任取一行判断「指纹是否被占」。这里只挑 device_id 为空白的行，按最早访问排序保证可复现。
    */
-  async findFirstByVisitorId(visitorId: string, em?: EntityManager) {
+  async findFirstPhantomByVisitorId(visitorId: string, em?: EntityManager) {
     return this.withSystemManager(em, async (manager) =>
-      manager.getRepository(AppMonitorUserEntity).findOne({ where: { visitorId } }),
+      manager
+        .getRepository(AppMonitorUserEntity)
+        .createQueryBuilder('monitor')
+        .where('monitor.visitor_id = :visitorId', { visitorId })
+        .andWhere("(monitor.device_id IS NULL OR btrim(monitor.device_id) = '')")
+        .orderBy('monitor.first_visit_at', 'ASC')
+        .addOrderBy('monitor.id', 'ASC')
+        .getOne(),
     )
   }
 
@@ -264,7 +288,7 @@ export class AppMonitorUserRepositoryService
 
   /**
    * @description 按设备批量删 monitor 行（天留存清理专用）
-   * 由留存清理在**同一个 system 事务**里调用（传入 `em`）—— 设备行与监控行要么一起没了、要么都在，否则留下的孤儿 `visitor_id` 会把同指纹的下一次首行登记钉成 23505 → 40000。
+   * 由留存清理在**同一个 system 事务**里调用（传入 `em`）—— 设备行与监控行要么一起没了、要么都在，避免残留无主的在线监控行。
    * 空数组直接返回 0（`IN ()` 在 PG 是语法错误，别把它交给数据库判）。
    */
   async deleteByDeviceIds(deviceIds: string[], em?: EntityManager) {

@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
   "kind": "schema-snapshot",
-  "database": "walnut_planes_r1_src",
-  "capturedAt": "2026-12-18T15:24:34.295Z",
+  "database": "walnut_admin_it_monitor4_20261219",
+  "capturedAt": "2026-12-19T06:21:43.305Z",
   "tables": {
     "app_demo": {
       "name": "app_demo",
@@ -400,7 +400,7 @@
         {
           "name": "ck_app_error_env",
           "type": "c",
-          "definition": "CHECK (env::text = ANY (ARRAY['development'::character varying::text, 'stage'::character varying::text, 'production'::character varying::text]))",
+          "definition": "CHECK (env::text = ANY (ARRAY['development'::character varying, 'stage'::character varying, 'production'::character varying]::text[]))",
           "columns": [
             "env"
           ]
@@ -408,7 +408,7 @@
         {
           "name": "ck_app_error_method",
           "type": "c",
-          "definition": "CHECK (method::text = ANY (ARRAY['GET'::character varying::text, 'POST'::character varying::text, 'PUT'::character varying::text, 'PATCH'::character varying::text, 'DELETE'::character varying::text, 'OPTIONS'::character varying::text, 'HEAD'::character varying::text]))",
+          "definition": "CHECK (method::text = ANY (ARRAY['GET'::character varying, 'POST'::character varying, 'PUT'::character varying, 'PATCH'::character varying, 'DELETE'::character varying, 'OPTIONS'::character varying, 'HEAD'::character varying]::text[]))",
           "columns": [
             "method"
           ]
@@ -553,7 +553,7 @@
         {
           "name": "ck_app_key_status",
           "type": "c",
-          "definition": "CHECK (status::text = ANY (ARRAY['ACTIVE'::character varying::text, 'DEPRECATED'::character varying::text, 'DISABLED'::character varying::text]))",
+          "definition": "CHECK (status::text = ANY (ARRAY['ACTIVE'::character varying, 'DEPRECATED'::character varying, 'DISABLED'::character varying]::text[]))",
           "columns": [
             "status"
           ]
@@ -561,7 +561,7 @@
         {
           "name": "ck_app_key_type",
           "type": "c",
-          "definition": "CHECK (type::text = ANY (ARRAY['RSA_PAIR'::character varying::text, 'AES_KEY_URL'::character varying::text, 'JWT_AT'::character varying::text, 'JWT_RT'::character varying::text]))",
+          "definition": "CHECK (type::text = ANY (ARRAY['RSA_PAIR'::character varying, 'AES_KEY_URL'::character varying, 'JWT_AT'::character varying, 'JWT_RT'::character varying]::text[]))",
           "columns": [
             "type"
           ]
@@ -612,7 +612,7 @@
           "name": "visitor_id",
           "sqlType": "text",
           "udtName": "text",
-          "nullable": false,
+          "nullable": true,
           "default": null,
           "identity": "",
           "generated": ""
@@ -717,16 +717,16 @@
           "backedByConstraint": false
         },
         {
+          "name": "idx_monitor_visitor",
+          "definition": "CREATE INDEX idx_monitor_visitor ON public.app_monitor_user USING btree (visitor_id)",
+          "unique": false,
+          "backedByConstraint": false
+        },
+        {
           "name": "pk_app_monitor_user",
           "definition": "CREATE UNIQUE INDEX pk_app_monitor_user ON public.app_monitor_user USING btree (id)",
           "unique": true,
           "backedByConstraint": true
-        },
-        {
-          "name": "uq_monitor_visitor",
-          "definition": "CREATE UNIQUE INDEX uq_monitor_visitor ON public.app_monitor_user USING btree (visitor_id)",
-          "unique": true,
-          "backedByConstraint": false
         }
       ]
     },
@@ -822,7 +822,7 @@
         {
           "name": "ck_app_setting_type",
           "type": "c",
-          "definition": "CHECK (setting_type::text = ANY (ARRAY['auth'::character varying::text, 'global'::character varying::text, 'functional'::character varying::text]))",
+          "definition": "CHECK (setting_type::text = ANY (ARRAY['auth'::character varying, 'global'::character varying, 'functional'::character varying]::text[]))",
           "columns": [
             "setting_type"
           ]
@@ -1057,7 +1057,7 @@
         {
           "name": "ck_client_policy_client_type",
           "type": "c",
-          "definition": "CHECK (client_type::text = ANY (ARRAY['admin-web'::character varying::text, 'admin-desktop'::character varying::text, 'miniapp'::character varying::text, 'mobile-app'::character varying::text]))",
+          "definition": "CHECK (client_type::text = ANY (ARRAY['admin-web'::character varying, 'admin-desktop'::character varying, 'miniapp'::character varying, 'mobile-app'::character varying]::text[]))",
           "columns": [
             "client_type"
           ]
@@ -1081,7 +1081,7 @@
         {
           "name": "ck_client_policy_on_new_login",
           "type": "c",
-          "definition": "CHECK (on_new_login::text = ANY (ARRAY['reject'::character varying::text, 'replace'::character varying::text, 'allow'::character varying::text]))",
+          "definition": "CHECK (on_new_login::text = ANY (ARRAY['reject'::character varying, 'replace'::character varying, 'allow'::character varying]::text[]))",
           "columns": [
             "on_new_login"
           ]
@@ -1089,7 +1089,7 @@
         {
           "name": "ck_client_policy_realm",
           "type": "c",
-          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying::text, 'app'::character varying::text]))",
+          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
           "columns": [
             "realm"
           ]
@@ -1097,7 +1097,7 @@
         {
           "name": "ck_client_policy_replace_scope",
           "type": "c",
-          "definition": "CHECK (replace_scope::text = ANY (ARRAY['same_client'::character varying::text, 'all_clients'::character varying::text]))",
+          "definition": "CHECK (replace_scope::text = ANY (ARRAY['same_client'::character varying, 'all_clients'::character varying]::text[]))",
           "columns": [
             "replace_scope"
           ]
@@ -1270,7 +1270,7 @@
         {
           "name": "ck_device_key_status",
           "type": "c",
-          "definition": "CHECK (status::text = ANY (ARRAY['active'::character varying::text, 'rotated'::character varying::text, 'revoked'::character varying::text]))",
+          "definition": "CHECK (status::text = ANY (ARRAY['active'::character varying, 'rotated'::character varying, 'revoked'::character varying]::text[]))",
           "columns": [
             "status"
           ]
@@ -1454,7 +1454,7 @@
         {
           "name": "ck_refresh_token_revoke_reason",
           "type": "c",
-          "definition": "CHECK (revoke_reason::text = ANY (ARRAY['rotate'::character varying::text, 'updatePass'::character varying::text, 'resetPass'::character varying::text, 'updateEmail'::character varying::text, 'updatePhoneNumber'::character varying::text, 'forceQuitOnline'::character varying::text, 'forceQuitOffline'::character varying::text, 'currentRoleBanned'::character varying::text, 'currentUserBanned'::character varying::text, 'deviceBanned'::character varying::text, 'deviceHighRisk'::character varying::text, 'versionUpgrade'::character varying::text, 'userKickOther'::character varying::text]))",
+          "definition": "CHECK (revoke_reason::text = ANY (ARRAY['rotate'::character varying, 'updatePass'::character varying, 'resetPass'::character varying, 'updateEmail'::character varying, 'updatePhoneNumber'::character varying, 'forceQuitOnline'::character varying, 'forceQuitOffline'::character varying, 'currentRoleBanned'::character varying, 'currentUserBanned'::character varying, 'deviceBanned'::character varying, 'deviceHighRisk'::character varying, 'versionUpgrade'::character varying, 'userKickOther'::character varying]::text[]))",
           "columns": [
             "revoke_reason"
           ]
@@ -1462,7 +1462,7 @@
         {
           "name": "ck_rt_client_type",
           "type": "c",
-          "definition": "CHECK (client_type::text = ANY (ARRAY['admin-web'::character varying::text, 'admin-desktop'::character varying::text, 'miniapp'::character varying::text, 'mobile-app'::character varying::text]))",
+          "definition": "CHECK (client_type::text = ANY (ARRAY['admin-web'::character varying, 'admin-desktop'::character varying, 'miniapp'::character varying, 'mobile-app'::character varying]::text[]))",
           "columns": [
             "client_type"
           ]
@@ -1470,7 +1470,7 @@
         {
           "name": "ck_rt_realm",
           "type": "c",
-          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying::text, 'app'::character varying::text]))",
+          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
           "columns": [
             "realm"
           ]
@@ -1509,6 +1509,12 @@
         }
       ],
       "indexes": [
+        {
+          "name": "idx_rt_active_expired",
+          "definition": "CREATE INDEX idx_rt_active_expired ON public.auth_refresh_token USING btree (expired_at) WHERE (revoked = false)",
+          "unique": false,
+          "backedByConstraint": false
+        },
         {
           "name": "idx_rt_device",
           "definition": "CREATE INDEX idx_rt_device ON public.auth_refresh_token USING btree (device_id)",
@@ -1906,7 +1912,7 @@
         {
           "name": "ck_dept_status",
           "type": "c",
-          "definition": "CHECK (status::text = ANY (ARRAY['enabled'::character varying::text, 'disabled'::character varying::text]))",
+          "definition": "CHECK (status::text = ANY (ARRAY['enabled'::character varying, 'disabled'::character varying]::text[]))",
           "columns": [
             "status"
           ]
@@ -2327,7 +2333,7 @@
         {
           "name": "ck_dict_data_tag_type",
           "type": "c",
-          "definition": "CHECK (tag_type::text = ANY (ARRAY['primary'::character varying::text, 'info'::character varying::text, 'success'::character varying::text, 'warning'::character varying::text, 'error'::character varying::text]))",
+          "definition": "CHECK (tag_type::text = ANY (ARRAY['primary'::character varying, 'info'::character varying, 'success'::character varying, 'warning'::character varying, 'error'::character varying]::text[]))",
           "columns": [
             "tag_type"
           ]
@@ -2570,7 +2576,7 @@
         {
           "name": "ck_employee_status",
           "type": "c",
-          "definition": "CHECK (status::text = ANY (ARRAY['probation'::character varying::text, 'active'::character varying::text, 'resigned'::character varying::text]))",
+          "definition": "CHECK (status::text = ANY (ARRAY['probation'::character varying, 'active'::character varying, 'resigned'::character varying]::text[]))",
           "columns": [
             "status"
           ]
@@ -2715,7 +2721,7 @@
         {
           "name": "ck_sys_lang_lang",
           "type": "c",
-          "definition": "CHECK (lang::text = ANY (ARRAY['zh_CN'::character varying::text, 'en_US'::character varying::text]))",
+          "definition": "CHECK (lang::text = ANY (ARRAY['zh_CN'::character varying, 'en_US'::character varying]::text[]))",
           "columns": [
             "lang"
           ]
@@ -3000,7 +3006,7 @@
         {
           "name": "ck_log_auth_client_type",
           "type": "c",
-          "definition": "CHECK (client_type::text = ANY (ARRAY['admin-web'::character varying::text, 'admin-desktop'::character varying::text, 'admin-mobile'::character varying::text, 'miniapp'::character varying::text, 'mobile-app'::character varying::text]))",
+          "definition": "CHECK (client_type::text = ANY (ARRAY['admin-web'::character varying, 'admin-desktop'::character varying, 'admin-mobile'::character varying, 'miniapp'::character varying, 'mobile-app'::character varying]::text[]))",
           "columns": [
             "client_type"
           ]
@@ -3008,7 +3014,7 @@
         {
           "name": "ck_log_auth_realm",
           "type": "c",
-          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying::text, 'app'::character varying::text]))",
+          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
           "columns": [
             "realm"
           ]
@@ -3016,7 +3022,7 @@
         {
           "name": "ck_log_auth_type",
           "type": "c",
-          "definition": "CHECK (type::text = ANY (ARRAY['opaque'::character varying::text, 'qrcode'::character varying::text, 'otp'::character varying::text, 'emailAddress'::character varying::text, 'phoneNumber'::character varying::text, 'github'::character varying::text, 'gitee'::character varying::text, 'googleFedCM'::character varying::text, 'wechat'::character varying::text, 'device'::character varying::text, 'password'::character varying::text]))",
+          "definition": "CHECK (type::text = ANY (ARRAY['opaque'::character varying, 'qrcode'::character varying, 'otp'::character varying, 'emailAddress'::character varying, 'phoneNumber'::character varying, 'github'::character varying, 'gitee'::character varying, 'googleFedCM'::character varying, 'wechat'::character varying, 'device'::character varying, 'password'::character varying]::text[]))",
           "columns": [
             "type"
           ]
@@ -3293,7 +3299,7 @@
         {
           "name": "ck_log_operate_action_type",
           "type": "c",
-          "definition": "CHECK (action_type::text = ANY (ARRAY['OTHER'::character varying::text, 'CREATE'::character varying::text, 'UPDATE'::character varying::text, 'DELETE'::character varying::text, 'DELETE_MANY'::character varying::text, 'IMPORT'::character varying::text, 'EXPORT'::character varying::text, 'CLEAR'::character varying::text, 'REFRESH'::character varying::text, 'AUTH'::character varying::text]))",
+          "definition": "CHECK (action_type::text = ANY (ARRAY['OTHER'::character varying, 'CREATE'::character varying, 'UPDATE'::character varying, 'DELETE'::character varying, 'DELETE_MANY'::character varying, 'IMPORT'::character varying, 'EXPORT'::character varying, 'CLEAR'::character varying, 'REFRESH'::character varying, 'AUTH'::character varying]::text[]))",
           "columns": [
             "action_type"
           ]
@@ -3301,7 +3307,7 @@
         {
           "name": "ck_log_operate_method",
           "type": "c",
-          "definition": "CHECK (method::text = ANY (ARRAY['GET'::character varying::text, 'POST'::character varying::text, 'PUT'::character varying::text, 'PATCH'::character varying::text, 'DELETE'::character varying::text, 'OPTIONS'::character varying::text, 'HEAD'::character varying::text]))",
+          "definition": "CHECK (method::text = ANY (ARRAY['GET'::character varying, 'POST'::character varying, 'PUT'::character varying, 'PATCH'::character varying, 'DELETE'::character varying, 'OPTIONS'::character varying, 'HEAD'::character varying]::text[]))",
           "columns": [
             "method"
           ]
@@ -3309,7 +3315,7 @@
         {
           "name": "ck_log_operate_operation",
           "type": "c",
-          "definition": "CHECK (operation::text = ANY (ARRAY['deleted.recover'::character varying::text, 'appMonitorUser.forceQuit'::character varying::text, 'user.updatePassword'::character varying::text, 'user.clearPassword'::character varying::text, 'device.lock'::character varying::text, 'device.unlock'::character varying::text, 'device.ban'::character varying::text, 'device.unban'::character varying::text, 'appSetting.refreshCache'::character varying::text, 'auth.opaque.changePassword'::character varying::text, 'user.lock.reset'::character varying::text]))",
+          "definition": "CHECK (operation::text = ANY (ARRAY['deleted.recover'::character varying, 'appMonitorUser.forceQuit'::character varying, 'user.updatePassword'::character varying, 'user.clearPassword'::character varying, 'device.lock'::character varying, 'device.unlock'::character varying, 'device.ban'::character varying, 'device.unban'::character varying, 'appSetting.refreshCache'::character varying, 'auth.opaque.changePassword'::character varying, 'user.lock.reset'::character varying]::text[]))",
           "columns": [
             "operation"
           ]
@@ -3631,7 +3637,7 @@
         {
           "name": "ck_menu_cache_key_strategy",
           "type": "c",
-          "definition": "CHECK (cache_key_strategy::text = ANY (ARRAY['name'::character varying::text, 'path'::character varying::text, 'custom'::character varying::text]))",
+          "definition": "CHECK (cache_key_strategy::text = ANY (ARRAY['name'::character varying, 'path'::character varying, 'custom'::character varying]::text[]))",
           "columns": [
             "cache_key_strategy"
           ]
@@ -3639,7 +3645,7 @@
         {
           "name": "ck_menu_ternal",
           "type": "c",
-          "definition": "CHECK (ternal::text = ANY (ARRAY['none'::character varying::text, 'internal'::character varying::text, 'external'::character varying::text]))",
+          "definition": "CHECK (ternal::text = ANY (ARRAY['none'::character varying, 'internal'::character varying, 'external'::character varying]::text[]))",
           "columns": [
             "ternal"
           ]
@@ -3647,7 +3653,7 @@
         {
           "name": "ck_menu_type",
           "type": "c",
-          "definition": "CHECK (type::text = ANY (ARRAY['catalog'::character varying::text, 'menu'::character varying::text, 'element'::character varying::text]))",
+          "definition": "CHECK (type::text = ANY (ARRAY['catalog'::character varying, 'menu'::character varying, 'element'::character varying]::text[]))",
           "columns": [
             "type"
           ]
@@ -3655,7 +3661,7 @@
         {
           "name": "ck_sys_menu_realm",
           "type": "c",
-          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying::text, 'app'::character varying::text]))",
+          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
           "columns": [
             "realm"
           ]
@@ -3816,7 +3822,7 @@
         {
           "name": "ck_policy_mode_mode",
           "type": "c",
-          "definition": "CHECK (mode::text = ANY (ARRAY['enforce'::character varying::text, 'observe'::character varying::text]))",
+          "definition": "CHECK (mode::text = ANY (ARRAY['enforce'::character varying, 'observe'::character varying]::text[]))",
           "columns": [
             "mode"
           ]
@@ -4000,7 +4006,7 @@
         {
           "name": "ck_policy_revision_kind",
           "type": "c",
-          "definition": "CHECK (kind::text = ANY (ARRAY['client-policy'::character varying::text, 'family-value'::character varying::text, 'mode'::character varying::text]))",
+          "definition": "CHECK (kind::text = ANY (ARRAY['client-policy'::character varying, 'family-value'::character varying, 'mode'::character varying]::text[]))",
           "columns": [
             "kind"
           ]
@@ -4008,7 +4014,7 @@
         {
           "name": "ck_policy_revision_mode",
           "type": "c",
-          "definition": "CHECK (mode::text = ANY (ARRAY['enforce'::character varying::text, 'observe'::character varying::text]))",
+          "definition": "CHECK (mode::text = ANY (ARRAY['enforce'::character varying, 'observe'::character varying]::text[]))",
           "columns": [
             "mode"
           ]
@@ -4255,7 +4261,7 @@
         {
           "name": "ck_post_status",
           "type": "c",
-          "definition": "CHECK (status::text = ANY (ARRAY['enabled'::character varying::text, 'disabled'::character varying::text]))",
+          "definition": "CHECK (status::text = ANY (ARRAY['enabled'::character varying, 'disabled'::character varying]::text[]))",
           "columns": [
             "status"
           ]
@@ -4390,7 +4396,7 @@
         {
           "name": "ck_sys_role_realm",
           "type": "c",
-          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying::text, 'app'::character varying::text]))",
+          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
           "columns": [
             "realm"
           ]
@@ -4723,7 +4729,7 @@
         {
           "name": "ck_sys_user_realm",
           "type": "c",
-          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying::text, 'app'::character varying::text]))",
+          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
           "columns": [
             "realm"
           ]
@@ -4747,7 +4753,7 @@
         {
           "name": "ck_user_role_mode",
           "type": "c",
-          "definition": "CHECK (role_mode::text = ANY (ARRAY['switchable'::character varying::text, 'combinable'::character varying::text]))",
+          "definition": "CHECK (role_mode::text = ANY (ARRAY['switchable'::character varying, 'combinable'::character varying]::text[]))",
           "columns": [
             "role_mode"
           ]
@@ -5122,7 +5128,7 @@
         {
           "name": "ck_user_identity_purpose",
           "type": "c",
-          "definition": "CHECK (purpose::text = ANY (ARRAY['login'::character varying::text, 'security'::character varying::text]))",
+          "definition": "CHECK (purpose::text = ANY (ARRAY['login'::character varying, 'security'::character varying]::text[]))",
           "columns": [
             "purpose"
           ]
@@ -5130,7 +5136,7 @@
         {
           "name": "ck_user_identity_type",
           "type": "c",
-          "definition": "CHECK (type::text = ANY (ARRAY['phoneNumber'::character varying::text, 'emailAddress'::character varying::text, 'idCard'::character varying::text, 'password'::character varying::text]))",
+          "definition": "CHECK (type::text = ANY (ARRAY['phoneNumber'::character varying, 'emailAddress'::character varying, 'idCard'::character varying, 'password'::character varying]::text[]))",
           "columns": [
             "type"
           ]
@@ -5177,7 +5183,7 @@
         },
         {
           "name": "uq_identity_login_hash",
-          "definition": "CREATE UNIQUE INDEX uq_identity_login_hash ON public.sys_user_identity USING btree (type, purpose, value_hash) WHERE (((purpose)::text = 'login'::text) AND ((type)::text = ANY (ARRAY[('phoneNumber'::character varying)::text, ('emailAddress'::character varying)::text])))",
+          "definition": "CREATE UNIQUE INDEX uq_identity_login_hash ON public.sys_user_identity USING btree (type, purpose, value_hash) WHERE (((purpose)::text = 'login'::text) AND ((type)::text = ANY ((ARRAY['phoneNumber'::character varying, 'emailAddress'::character varying])::text[])))",
           "unique": true,
           "backedByConstraint": false
         }
@@ -5311,7 +5317,7 @@
         {
           "name": "ck_user_lock_mode",
           "type": "c",
-          "definition": "CHECK (lock_mode::text = ANY (ARRAY['default'::character varying::text, 'idle'::character varying::text, 'security'::character varying::text]))",
+          "definition": "CHECK (lock_mode::text = ANY (ARRAY['default'::character varying, 'idle'::character varying, 'security'::character varying]::text[]))",
           "columns": [
             "lock_mode"
           ]
@@ -5507,7 +5513,7 @@
         {
           "name": "ck_user_mfa_type",
           "type": "c",
-          "definition": "CHECK (type::text = ANY (ARRAY['totp'::character varying::text, 'webauthn'::character varying::text]))",
+          "definition": "CHECK (type::text = ANY (ARRAY['totp'::character varying, 'webauthn'::character varying]::text[]))",
           "columns": [
             "type"
           ]
@@ -5642,7 +5648,7 @@
         {
           "name": "ck_user_oauth_provider",
           "type": "c",
-          "definition": "CHECK (provider::text = ANY (ARRAY['google-one-tap'::character varying::text, 'gitee'::character varying::text, 'github'::character varying::text]))",
+          "definition": "CHECK (provider::text = ANY (ARRAY['google-one-tap'::character varying, 'gitee'::character varying, 'github'::character varying]::text[]))",
           "columns": [
             "provider"
           ]
@@ -5808,7 +5814,7 @@
         {
           "name": "ck_user_preference_color_mode",
           "type": "c",
-          "definition": "CHECK (color_mode::text = ANY (ARRAY['default'::character varying::text, 'cafe'::character varying::text, 'contrast'::character varying::text, 'grayscale'::character varying::text, 'grayscale-inverted'::character varying::text, 'inverted'::character varying::text]))",
+          "definition": "CHECK (color_mode::text = ANY (ARRAY['default'::character varying, 'cafe'::character varying, 'contrast'::character varying, 'grayscale'::character varying, 'grayscale-inverted'::character varying, 'inverted'::character varying]::text[]))",
           "columns": [
             "color_mode"
           ]
@@ -5816,7 +5822,7 @@
         {
           "name": "ck_user_preference_cvd",
           "type": "c",
-          "definition": "CHECK (cvd::text = ANY (ARRAY['default'::character varying::text, 'protanopia'::character varying::text, 'deuteranopia'::character varying::text, 'tritanopia'::character varying::text, 'achromatopsia'::character varying::text]))",
+          "definition": "CHECK (cvd::text = ANY (ARRAY['default'::character varying, 'protanopia'::character varying, 'deuteranopia'::character varying, 'tritanopia'::character varying, 'achromatopsia'::character varying]::text[]))",
           "columns": [
             "cvd"
           ]
@@ -5832,7 +5838,7 @@
         {
           "name": "ck_user_preference_layout_mode",
           "type": "c",
-          "definition": "CHECK (layout_mode::text = ANY (ARRAY['left-menu'::character varying::text, 'top-menu'::character varying::text]))",
+          "definition": "CHECK (layout_mode::text = ANY (ARRAY['left-menu'::character varying, 'top-menu'::character varying]::text[]))",
           "columns": [
             "layout_mode"
           ]
@@ -6121,7 +6127,9 @@
     "PolicyCenter1793610000000",
     "SessionMaintenanceRetry1793620000000",
     "PolicyCenterBackfill1793630000000",
-    "TotpBindUnique1793640000000"
+    "TotpBindUnique1793640000000",
+    "RefreshTokenActiveExpiredIndex2026121900000",
+    "MonitorVisitorIndex2026121914200"
   ],
-  "fingerprint": "04844a473b94c9170cf11412b853d4050587c401a30708d5e6273789b0095fd7"
+  "fingerprint": "7405e4d0d9054a362b371e8c2bc2a52c7221dc87599783dc893b9dd9e3fc96ac"
 }

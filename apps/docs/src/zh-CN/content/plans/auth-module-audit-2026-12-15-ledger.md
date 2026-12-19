@@ -521,3 +521,62 @@
 
 - **待办 / 未决**（按优先级）：① miniapp 登出修复已提交 `28f339fd`（残余边界见 §10.2-1）；② `40122` admin override 裁决；③ storage / crypto SDK 用户拍板 D1–D14；④ F-09 结构整理另立项；⑤ request 层真实多标签 / 40011 / 40012 / legacy A/B E2E；⑥ monitor schema 去唯一；⑦ cache-manager 7.2.12 满龄后按路径 A / B 升级；⑧ 外部发布门禁。
 - **交接**：本节与收口计划 §10、kernel plan 的 Round3 口径、ADR 0051 / 0052、roadmap（client-sdk / auth / desktop / mobile-app / miniapp / index）、`backend/postgresql.md`、`apps/server/README.md`、`dependency-security.md`、`packages/platform-any/sdk/README.md`、`packages/business/README.md`、根 `AGENTS.md` / `README.md`、架构页与 `apps/e2e/README.md` 由 lead 一并提交；最终 HEAD 的 e2e 结果以 lead 汇总为准。
+
+## 11. 2026-12-19 Round3 跟进：monitor `visitor_id` 去唯一（schema 方案）
+
+> 本节关闭 §10.2-3 / §10.5-⑥ 的「monitor schema 去唯一」待办；§10.1 的 `unbound-device:` 占位口径是 Round3 历史记录，
+> 以本节为准。独立工作树 `D:\walnut-admin\wt-monitor4`（branch `chore/monitor-visitor-index`，基于 `4b3693d6`）；未 push、未改主树。
+
+### 11.1 变更
+
+- **migration**：新增 `apps/server/apps/api/migrations/20261219142000-MonitorVisitorIndex.ts`（类
+  `MonitorVisitorIndex2026121914200`，13 位类名后缀合规）。UP：`DROP INDEX IF EXISTS uq_monitor_visitor` →
+  `ALTER TABLE app_monitor_user ALTER COLUMN visitor_id DROP NOT NULL` →
+  `CREATE INDEX IF NOT EXISTS idx_monitor_visitor ON app_monitor_user (visitor_id)`。DOWN：删普通索引 → 重建唯一索引 →
+  `SET NOT NULL`。无 DML / 幂等；历史 34 个 migration 未改，`lint:db-migrations` 口径 = legacy 34 / 新增 2。
+  **回滚边界**：去唯一后若存在重复或 NULL 的 `visitor_id`，down 的结构回滚会失败（唯一索引 / NOT NULL 重建），
+  不静默删数据；需先人工清理。`id` 主键、`idx_monitor_device` / `idx_monitor_user` 未动。
+- **entity / 类型**：`AppMonitorUserEntity.visitorId` → `string | null`、`@Index('idx_monitor_visitor')`（非唯一）、
+  `visitor_id` 可空；`IIdentityMonitorUserRow.visitorId` 同步可空。`user_device.service` / `user.shared.service` 对空指纹
+  回退空串（等价「不按指纹广播」；真正的撤销走 deviceId 维度 RT revoke + 会话/设备缓存清理）。
+- **service**：`updateState` 恢复「新设备无行且同指纹已被别的真实设备登记 → 用**真实 visitorId** 建自己的行」。
+  已有行仍保留首次 visitorId 不回写；无行先按 visitorId 收养历史空 `device_id` 幽灵行（新增 repo
+  `findFirstPhantomByVisitorId`，只查 `device_id` 空白行，避免同指纹多行时把真实设备行误当幽灵行），否则用真实
+  visitorId 建行。删除 `MONITOR_UNBOUND_VISITOR_PREFIX` / `monitorUnboundVisitorId()` 与 23505 占位重试；缺失
+  visitorId（仅服务层兜底；HTTP DTO 仍必填）→ 新行 `visitor_id = NULL`，已有行不回写。同 deviceId 并发首写新增
+  repo `lockDeviceStateScope`（事务级 `pg_advisory_xact_lock(hashtextextended('app.monitor.device:'||deviceId, 0))`）
+  串行，不再依赖 `uq_monitor_visitor` 的 23505；非事务调用锁为 no-op。`auth=false` 清零、空 deviceId no-op、
+  userId 仅 AT、force-quit 数据权限 / 幽灵行条件收养等语义不变。
+- **schema / 测试生成物**：`apps/server/db/demo/schema.json` 由隔离库（36 migration）重新生成（37 表；新增
+  `idx_monitor_visitor`、`visitor_id` nullable、补齐 `idx_rt_active_expired` 与迁移账本；PG19 的 CHECK / 部分索引
+  deparse 形式差异由数据平面比对层归一）；`data-planes` 迁移边界单测 `newCount=2`、`demo-seed` schema 测试 36
+  migrations；`auth:manifest` 已重生成（sourceDigest `sha256:4c1e3ad3d2875128af00d6107d2b4a6d55ba504e109acb068611a3564918ea6d`）。
+- **未改**：DTO / OpenAPI / api-types（`visitorId` 仍必填）；历史 `unbound-device:` 行保留、不回填；未新增
+  `device_id` 唯一索引（历史可能有脏多行）。
+
+### 11.2 验证（2026-12-19，隔离 PG `walnut_admin_it_monitor4_20261219` / 集成测试自建库）
+
+| 面                                 | 读数                                                                                                                                                                                                                                                           | 证据                                                                               |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| monitor 单测                       | **2 files / 35 tests** 通过（`user.service.spec.ts` 24、`user.repo.find-batch.spec.ts` 11）                                                                                                                                                                    | `vitest run --config ./apps/api/vitest.config.ts libs/app-domain/src/monitor/user` |
+| 迁移集成（真实 PG）                | **3 files / 40 tests**：`auth-wave-migrations.int-spec.ts` 13（含新 4 用例）、`device.user-device.monitor.pg.int-spec.ts` 22（含同指纹两设备 / 幽灵行收养 / 占位行保留 / NULL 指纹实测）、`device.purge.pg.int-spec.ts` 5（连带删 monitor 行回归）             | `vitest run --config ./apps/api/vitest.config.integration.ts ...`                  |
+| monitor API spec（真实 HTTP 全链） | **16/16**：两设备同指纹均 20000 + DB 两行真实 visitorId + list 过滤命中 2；缺 / 空 visitorId → 40099；同设备换指纹 20000 且保留原值；未写占位值                                                                                                                | `monitor-user.api-spec.ts`（集成库，run 后已 drop）                                |
+| 隔离库手工迁移                     | 全量 **36** migrations；`migration:revert` → 35（`uq_monitor_visitor` 唯一 + `visitor_id` NOT NULL）→ `migration:run` → 36（`idx_monitor_visitor` 非唯一 + nullable）；`EXPLAIN` 命中 `idx_monitor_visitor`；同 visitor_id 两行 + NULL visitor_id 一行插入成功 | `walnut_admin_it_monitor4_20261219`（本地隔离库，验证后已 DROP；未写 dev / 生产）  |
+| 迁移边界 / schema                  | `lint:db-migrations` 通过（legacy 34 / 新增 2）；`data-planes` + `demo-seed` **31/31**；`lint:docs-refs` 通过                                                                                                                                                  | 各自命令输出                                                                       |
+| 类型 / lint                        | server `types:check` 通过；改动 server 文件定向 eslint **0 error**（11 warnings 为 `auth-wave-migrations.int-spec.ts` 既有行 82–324）；scripts 改动文件 eslint 通过                                                                                            | 见提交前读数                                                                       |
+
+### 11.3 未做 / 风险 / 交接
+
+- **未做**：真实 Web / Desktop / Miniapp E2E 复跑（本次为 API 级真实 HTTP + 隔离 PG）；`visitor_id` 放宽 DTO 可选
+  （仍必填，缺失/空 → 40099，本轮不改 openapi / api-types）；异常过滤器 40099 观测；历史占位行数据治理。
+- **历史占位行**：`unbound-device:<deviceId>` 行保留、不回填；同设备后续心跳仍保留占位值（已有行不回写），
+  `visitorId` 过滤不命中它们；等 02:00 cron / 90 天留存自然清理。如需治理走单独数据批（非 migration DML）。
+- **socket 房间**：恢复真实 visitorId 后，同指纹多设备共享 `user:<userId>:<visitorId>` 房间；按 monitor 行的
+  force-quit 通知可能同时命中同用户同指纹的其它连接（deviceId 维度的 RT revoke / 会话缓存清理仍只作用于目标设备）。
+  本轮未改 socket 房间键模型。
+- **并发**：同 deviceId 首写由事务级 advisory 锁清掉「两路都见无行各插一行」窗口；无活跃事务的直调（非 HTTP）
+  锁为 no-op，仍有极小竞态。未加 `device_id` 唯一索引（存量脏多行风险）。
+- **回滚**：结构 `down` 可逆但要求无重复 / NULL `visitor_id`；重复数据时唯一索引重建报 23505（不删数据）。
+  回滚后 round3 占位行为不会自动恢复（代码已去占位，旧代码需配套回退）。
+- **交接**：代码 + 文档 + schema 快照 + auth manifest 均在 `chore/monitor-visitor-index` 分支提交；报告见 gitignored
+  `verification-artifacts/2026-12-19-round3/reports/monitor-schema-unique-removal.md`。未写 dev / 生产、未 FLUSH Redis、未 push。

@@ -508,6 +508,113 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
       expect(await countPg('app_monitor_user', 'device_id = $1', [deviceAKey])).toBe(1)
     })
 
+    itSystem(
+      'visitor 去唯一后：同指纹两设备各记真实 visitorId；幽灵行收养 / 历史占位行保留 / NULL 指纹',
+      async () => {
+        const sharedVisitor = unique('b6-shared-visitor')
+        const deviceKeys = [
+          devId('b6-shared-device-a'),
+          devId('b6-shared-device-b'),
+          devId('b6-placeholder-device'),
+          devId('b6-null-visitor-device'),
+        ]
+
+        for (const [index, deviceKey] of deviceKeys.entries()) {
+          await deviceBasicRepo.create({
+            deviceName: unique(`b6-shared-name-${index}`),
+            deviceId: deviceKey,
+            deviceInfo: {},
+            ipHistory: [],
+          })
+        }
+
+        // 历史幽灵行（device_id 空白 + 同 visitorId）：首台设备心跳收养它，不新增行
+        const phantom = await monitorBasicRepo.create({
+          visitorId: sharedVisitor,
+          deviceId: null,
+          auth: false,
+        })
+        await expect(
+          monitorUserService.updateState(
+            deviceKeys[0]!,
+            { visitorId: sharedVisitor, auth: true, focus: true },
+            pgDataSource.manager,
+          ),
+        ).resolves.toBe(true)
+        const adopted: Array<{ id: string; device_id: string; visitor_id: string | null }> =
+          await pgDataSource.query(
+            'SELECT id, device_id, visitor_id FROM app_monitor_user WHERE device_id = $1',
+            [deviceKeys[0]],
+          )
+        expect(adopted).toEqual([
+          { id: phantom.id, device_id: deviceKeys[0], visitor_id: sharedVisitor },
+        ])
+        expect(await countPg('app_monitor_user', 'visitor_id = $1', [sharedVisitor])).toBe(1)
+
+        // 第二台真实设备同指纹：正常新建一行真实 visitorId（不再走占位值、不撞唯一键）
+        await expect(
+          monitorUserService.updateState(
+            deviceKeys[1]!,
+            { visitorId: sharedVisitor, auth: true, focus: true },
+            pgDataSource.manager,
+          ),
+        ).resolves.toBe(true)
+        const sharedRows: Array<{ device_id: string; visitor_id: string | null }> =
+          await pgDataSource.query(
+            'SELECT device_id, visitor_id FROM app_monitor_user WHERE visitor_id = $1 ORDER BY device_id',
+            [sharedVisitor],
+          )
+        expect(sharedRows).toHaveLength(2)
+        expect(sharedRows.map((row) => row.device_id)).toEqual(
+          expect.arrayContaining([deviceKeys[0], deviceKeys[1]]),
+        )
+        expect(sharedRows.every((row) => row.visitor_id === sharedVisitor)).toBe(true)
+
+        // round3 历史 `unbound-device:` 行：同设备后续心跳保留占位值（不回填、不 40099）
+        const placeholder = `unbound-device:${deviceKeys[2]}`
+        await monitorBasicRepo.create({
+          visitorId: placeholder,
+          deviceId: deviceKeys[2],
+          auth: false,
+        })
+        await expect(
+          monitorUserService.updateState(
+            deviceKeys[2]!,
+            { visitorId: sharedVisitor, focus: true },
+            pgDataSource.manager,
+          ),
+        ).resolves.toBe(true)
+        const placeholderRows: Array<{ visitor_id: string | null; focus: boolean }> =
+          await pgDataSource.query(
+            'SELECT visitor_id, focus FROM app_monitor_user WHERE device_id = $1',
+            [deviceKeys[2]],
+          )
+        expect(placeholderRows).toEqual([{ visitor_id: placeholder, focus: true }])
+
+        // visitorId 缺失（仅服务层兜底；HTTP DTO 仍必填）：新行 visitor_id 落 NULL，不构造假指纹
+        await expect(
+          monitorUserService.updateState(
+            deviceKeys[3]!,
+            { auth: false, focus: true },
+            pgDataSource.manager,
+          ),
+        ).resolves.toBe(true)
+        const nullRows: Array<{
+          visitor_id: string | null
+          auth: boolean
+          focus: boolean
+        }> = await pgDataSource.query(
+          'SELECT visitor_id, auth, focus FROM app_monitor_user WHERE device_id = $1',
+          [deviceKeys[3]],
+        )
+        expect(nullRows).toEqual([{ visitor_id: null, auth: false, focus: true }])
+
+        await pgDataSource.query('DELETE FROM app_monitor_user WHERE device_id = ANY($1)', [
+          deviceKeys,
+        ])
+      },
+    )
+
     itSystem('findActiveByDeviceId / findFirstByDeviceId：left 过滤差异', async () => {
       const deviceKey = devId('b6-left-device')
       await deviceBasicRepo.create({
