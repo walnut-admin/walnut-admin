@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { describe, expect, it, vi } from 'vitest'
 import { accessTokenFor, makeJwt, TEST_NOW } from '@/http/__tests__/test-utils'
 import {
@@ -420,5 +421,61 @@ describe('会话 realm 驱动的能力', () => {
     })
     expect(getCurrentSessionRealm(store)).toBe('admin')
     expect(isAdminRealmSession(store)).toBe(true)
+  })
+})
+
+describe('sessionExportKey（会话加密 key：安全存储槽，与 AT/RT/sessionKey 分键）', () => {
+  const EXPORT_KEY = Buffer.from(new Uint8Array(32).fill(5)).toString('base64url')
+
+  it('设置 → 重新打开可读；clearSession / clearAuthSession 清除', () => {
+    const storage = createMemoryStorage()
+    const store = createSessionStore(storage)
+    store.setSession({
+      accessToken: 'at',
+      refreshToken: 'rt',
+      sessionKey: 'sk',
+      userName: 'alice',
+    })
+    store.setSessionExportKey(EXPORT_KEY)
+
+    const reopened = createSessionStore(storage)
+    expect(reopened.getSessionExportKey()).toBe(EXPORT_KEY)
+    // 会话记录本身不混入派生 key
+    expect(JSON.stringify(reopened.getSession())).not.toContain(EXPORT_KEY)
+
+    reopened.clearAuthSession()
+    expect(reopened.getSessionExportKey()).toBe('')
+    expect(createSessionStore(storage).getSessionExportKey()).toBe('')
+  })
+
+  it('applyAuthResponse(login) 写服务端 sessionExportKey；refresh 无字段时保留；新 login 无字段清空', async () => {
+    const store = createSessionStore(createMemoryStorage())
+    const at1 = accessTokenFor({ clientType: 'mobile-app', realm: 'app' })
+    const at2 = accessTokenFor({ clientType: 'mobile-app', realm: 'app' })
+    const at3 = accessTokenFor({ clientType: 'mobile-app', realm: 'app' })
+
+    await applyAuthResponse(
+      store,
+      { accessToken: at1, refreshToken: 'rt-1', sessionKey: 'sk-1', sessionExportKey: EXPORT_KEY },
+      MOBILE_APP_IDENTITY,
+      { mode: 'login', requireRefreshToken: true, requireSessionKey: true },
+    )
+    expect(store.getSessionExportKey()).toBe(EXPORT_KEY)
+
+    await applyAuthResponse(
+      store,
+      { accessToken: at2, refreshToken: 'rt-2' },
+      MOBILE_APP_IDENTITY,
+      { mode: 'refresh', requireRefreshToken: true },
+    )
+    expect(store.getSessionExportKey()).toBe(EXPORT_KEY)
+
+    await applyAuthResponse(
+      store,
+      { accessToken: at3, refreshToken: 'rt-3', sessionKey: 'sk-3' },
+      MOBILE_APP_IDENTITY,
+      { mode: 'login', requireRefreshToken: true, requireSessionKey: true },
+    )
+    expect(store.getSessionExportKey()).toBe('')
   })
 })

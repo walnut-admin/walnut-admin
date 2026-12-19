@@ -1,6 +1,7 @@
 import { AuthSessionError } from '@walnut/auth-sdk'
 import { ClientType } from '@walnut/contract'
 import { getMiniAppAuthClient } from '@/http/business/auth-client'
+import { getSessionExportKey, setSessionExportKey } from '@/utils/session-export-key'
 import { decodeAccessTokenPayload, getAuthSession, setSignCredentials } from './auth-token'
 
 /**
@@ -18,6 +19,8 @@ import { decodeAccessTokenPayload, getAuthSession, setSignCredentials } from './
 export interface AuthTokenPayloadLike {
   accessToken?: string
   sessionKey?: string
+  /** 所有登录方式（含 OPAQUE）统一由服务端登录响应下发的 per-session 加密 key。 */
+  sessionExportKey?: string
   refreshToken?: string
   clientType?: string
   signKey?: string
@@ -30,6 +33,8 @@ export interface AppLoginResult {
   accessToken: string
   sessionKey: string
   userName: string
+  /** 当前会话的加密 key（base64url）；无（旧服务端 / 非登录轮换且尚无）时省略。 */
+  sessionExportKey?: string
 }
 
 export type AppSessionErrorCode = 'CLIENT_MISMATCH' | 'INVALID_TOKEN_PAYLOAD' | 'UNKNOWN'
@@ -113,10 +118,21 @@ export async function applyAuthTokenPayload(
 
   const stored = getAuthSession()
   const credentials = client.getCredentials()
+
+  // 会话加密 key（与签名 sessionKey 用途分离）：只存内存模块态，不写 storage / 日志。
+  // - 登录：所有登录方式（含 OPAQUE）统一取服务端登录响应的 `sessionExportKey` → 写入 / 覆盖；
+  // - MFA / 刷新等 rotate：不传 / 响应无该字段 → 保留同会话已有值（refresh / rotate 不重发）。
+  const issuedExportKey = payload.sessionExportKey
+  if (typeof issuedExportKey === 'string' && issuedExportKey !== '') {
+    setSessionExportKey(issuedExportKey)
+  }
+
+  const sessionExportKey = getSessionExportKey()
   return {
     accessToken: credentials.accessToken,
     sessionKey: stored?.sessionKey ?? credentials.sessionKey,
     userName: stored?.userName ?? userName,
+    ...(sessionExportKey === '' ? {} : { sessionExportKey }),
   }
 }
 

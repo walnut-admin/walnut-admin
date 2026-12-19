@@ -229,7 +229,9 @@ export function createOpaqueApi(deps: {
         })
 
         try {
-          // SDK `commitAuthResponse`：校验 / 合并 / 写安全存储 / `await flush` / 回读校验 / version++。
+          // SDK commitAuthResponse：校验 / 合并 / 写安全存储 / flush / 回读 / version++；所有登录方式
+          // 统一取服务端 `sessionExportKey`（独立随机 per-session key；server-visible 非 E2E）；
+          // OPAQUE `loginResult.exportKey` 本轮不消费，保留未来真 E2E 扩展。
           const session = await applyAuthResponse(deps.store, response, deps.identity, {
             requireRefreshToken: true,
             requireSessionKey: true,

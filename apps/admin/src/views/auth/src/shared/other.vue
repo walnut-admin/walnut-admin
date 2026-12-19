@@ -95,7 +95,11 @@ async function onOAuth(type: string) {
       if (res.success) {
         if (res.data.event === oauthSseEvents[type]) {
           useAppMsgSuccess(t('app.oauth.success'))
-          await userStoreAuth.ExecuteCoreFnAfterAuth(res.data.accessToken, res.data.sessionKey)
+          await userStoreAuth.ExecuteCoreFnAfterAuth(
+            res.data.accessToken,
+            res.data.sessionKey,
+            res.data.sessionExportKey,
+          )
         }
 
         eventSource.close()

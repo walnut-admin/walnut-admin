@@ -71,7 +71,7 @@ export class AuthGoogleController {
     // 入口白名单已由 RealmGuard 执行，这里只提供传输事实。
     const clientContext = resolveClientTransportFacts(req)
 
-    const { accessToken, refreshTokenJti, authSessionKey, accessPayload } =
+    const { accessToken, refreshTokenJti, authSessionKey, sessionExportKey, accessPayload } =
       await this.authGoogleService.loginWithGoogle({
         ...resolution,
         language: req.language,
@@ -88,6 +88,10 @@ export class AuthGoogleController {
     // set refresh token jti to cookie
     this.authCookieService.setRTJtiCookie(req, refreshTokenJti)
 
-    return new AuthSuccessDTO({ accessToken, sessionKey: authSessionKey })
+    return new AuthSuccessDTO({
+      accessToken,
+      sessionKey: authSessionKey,
+      ...(sessionExportKey === undefined ? {} : { sessionExportKey }),
+    })
   }
 }

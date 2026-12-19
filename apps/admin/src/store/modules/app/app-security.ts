@@ -145,6 +145,8 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
       signAesSecretKey: '',
       // in memory
       signHKDFInfo: '',
+      // in memory only：登录时下发 / 派生的 per-session 会话加密 key（不落 storage / 日志）
+      sessionExportKey: '',
       // 1 day sliding
       sessionKey: sessionKeyStorage,
     }
@@ -180,6 +182,11 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
     getSessionKey(state) {
       return state.sessionKey!
     },
+
+    /** 登录时下发的会话加密 key（内存态；未登录 / 已清理时为空串）。 */
+    getSessionExportKey(state) {
+      return state.sessionExportKey
+    },
   },
 
   actions: {
@@ -191,6 +198,11 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
       this.sessionKey = ''
     },
 
+    /** 登出 / 会话清理：只清内存里的会话加密 key（不触碰其它设备级材料）。 */
+    clearSessionExportKey() {
+      this.sessionExportKey = ''
+    },
+
     /** 40112 签名无效：丢掉旧 signKey/HKDF 材料，下一次 `getSignAesKey()` 会重新签发。 */
     clearSignAesKey() {
       this.signAesSecretKey = ''
@@ -199,6 +211,11 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
 
     setSessionKey(payload: string) {
       this.sessionKey = payload
+    },
+
+    /** 登录成功（或 MFA 轮换后的同会话刷新）写入会话加密 key；不落盘、不广播、不记日志。 */
+    setSessionExportKey(payload: string) {
+      this.sessionExportKey = payload
     },
 
     touchSessionKey() {

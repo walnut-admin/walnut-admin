@@ -32,6 +32,8 @@ export interface AuthTokenResponseLike {
   accessToken?: string
   refreshToken?: string
   sessionKey?: string
+  /** 所有登录方式（含 OPAQUE）统一由服务端登录响应下发的 per-session 加密 key。 */
+  sessionExportKey?: string
   clientType?: string
 }
 
@@ -47,6 +49,11 @@ export const SESSION_STORAGE_KEYS = {
   SESSION: 'WALNUT_MOBILE_APP_SESSION',
   DEVICE_ID: 'WALNUT_MOBILE_APP_DEVICE_ID',
   SIGN_CREDENTIALS: 'WALNUT_MOBILE_APP_SIGN_KEY',
+  /**
+   * 登录时下发 / 派生的 per-session 会话加密 key（与 AT/RT/sessionKey 分键；进安全存储）。
+   * 只在登录响应 / OPAQUE 派生时写入；refresh / MFA 不重发，保留原值；登出 / 清会话即删。
+   */
+  SESSION_EXPORT_KEY: 'WALNUT_MOBILE_APP_SESSION_EXPORT_KEY',
   FINGERPRINT: 'WALNUT_MOBILE_APP_FINGERPRINT',
 } as const
 
@@ -110,6 +117,7 @@ export function isSignCredentialsUsable(
  */
 export function createSessionStore(storage: KeyValueStorage) {
   let unsavedSession: StoredAuthSession | null = null
+  let unsavedSessionExportKey: string | null = null
   let unsavedSignCredentials: SignCredentials | null = null
   let unsavedDeviceId: string | null = null
   let unsavedFingerprint: string | null = null
@@ -150,8 +158,30 @@ export function createSessionStore(storage: KeyValueStorage) {
 
   function clearSession(): void {
     unsavedSession = null
+    unsavedSessionExportKey = null
     storage.removeItem(SESSION_STORAGE_KEYS.SESSION)
+    storage.removeItem(SESSION_STORAGE_KEYS.SESSION_EXPORT_KEY)
     notifySessionChange()
+  }
+
+  /** 会话加密 key（base64url）；未登录 / 旧响应 / 已清理时为空串。只从安全存储 / 内存读。 */
+  function getSessionExportKey(): string {
+    if (unsavedSessionExportKey !== null) {
+      return unsavedSessionExportKey
+    }
+    const raw = storage.getItem(SESSION_STORAGE_KEYS.SESSION_EXPORT_KEY)
+    return raw && raw.length > 0 ? raw : ''
+  }
+
+  /** 登录时写入会话加密 key（空值 = 清除）；不参与会话存在性判断（仍以 SESSION 为准）。 */
+  function setSessionExportKey(value: string): void {
+    if (!value) {
+      unsavedSessionExportKey = null
+      storage.removeItem(SESSION_STORAGE_KEYS.SESSION_EXPORT_KEY)
+      return
+    }
+    const persisted = storage.setItem(SESSION_STORAGE_KEYS.SESSION_EXPORT_KEY, value)
+    unsavedSessionExportKey = persisted ? null : value
   }
 
   function getDeviceId(): string {
@@ -216,6 +246,8 @@ export function createSessionStore(storage: KeyValueStorage) {
     getSession,
     setSession,
     clearSession,
+    getSessionExportKey,
+    setSessionExportKey,
     getDeviceId,
     setDeviceId,
     getSignCredentials,
@@ -290,6 +322,14 @@ export async function applyAuthResponse(
       'login/refresh response could not be persisted to secure storage',
     )
   }
+
+  // 会话加密 key（与签名 sessionKey 用途分离）：只存安全存储 / 内存，不进日志。
+  // 所有登录方式（含 OPAQUE）统一取服务端 `sessionExportKey`（独立随机 per-session key）。
+  // refresh / rotate 响应无该字段 → 保留同会话已有值（不重发）。
+  if (typeof payload.sessionExportKey === 'string' && payload.sessionExportKey !== '') {
+    store.setSessionExportKey(payload.sessionExportKey)
+  }
+
   return session
 }
 

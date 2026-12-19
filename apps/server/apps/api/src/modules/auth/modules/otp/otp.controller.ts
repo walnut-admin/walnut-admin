@@ -138,7 +138,13 @@ export class OtpController {
         ctx.em,
       )
 
-      const { accessToken, refreshTokenJti, clientType: rowClientType, authSessionKey } = tokens
+      const {
+        accessToken,
+        refreshTokenJti,
+        clientType: rowClientType,
+        authSessionKey,
+        sessionExportKey,
+      } = tokens
 
       // Set refresh token jti to cookie（Web/桌面壳）
       this.authCookieService.setRTJtiCookie(req, refreshTokenJti)
@@ -147,6 +153,7 @@ export class OtpController {
       return new AuthSuccessDTO({
         accessToken,
         sessionKey: authSessionKey,
+        ...(sessionExportKey === undefined ? {} : { sessionExportKey }),
         clientType: rowClientType,
         ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: refreshTokenJti } : {}),
       })

@@ -263,6 +263,32 @@ describe('qr 登录状态机', () => {
     controller.dispose()
   })
 
+  it('exchange 响应带 sessionExportKey → 作为第三参透传给 onAuthorized（会话加密 key 不留在控制器）', async () => {
+    const api = createApi({
+      status: vi.fn().mockResolvedValue(status('APPROVED', 1, { userNameMasked: 'r**t' })),
+      exchange: vi.fn(async () => ({
+        accessToken: 'new-access-token',
+        sessionKey: 'new-session-key',
+        sessionExportKey: 'new-session-export-key',
+      })),
+    })
+    const onAuthorized = vi.fn()
+    const controller = createQrLoginController({ api, onAuthorized })
+
+    await controller.create()
+    await vi.advanceTimersByTimeAsync(QR_POLL_INITIAL_MS)
+    await controller.exchange()
+
+    expect(onAuthorized).toHaveBeenCalledWith(
+      'new-access-token',
+      'new-session-key',
+      'new-session-export-key',
+    )
+    expect('sessionExportKey' in controller).toBe(false)
+
+    controller.dispose()
+  })
+
   it('取消（不是我）：写入 CANCELLED 终态并停止轮询', async () => {
     const api = createApi({
       status: vi.fn().mockResolvedValue(status('APPROVED', 1, { userNameMasked: 'r**t' })),
