@@ -224,10 +224,12 @@ ObjectId 经 uuid v5 派生，派生实现见 `tooling/scripts/src/db/uuid5.ts`�
   `cookie` / `authorization` 兜底原样残留（其中 `x-fingerprint` 与源 `visitor_id` 同值）→ `SENSITIVE_KEY_PATTERN`
   扩充后复测通过，非敏感头（`host` / UA 等）保留。对应单测已补。**`--privacy keep` 真实 apply 未做**。
 - **新日期型结构 migration**：`20261219-RefreshTokenActiveExpiredIndex.ts`（`idx_rt_active_expired`，见
-  [台账](../plans/auth-module-audit-2026-12-15-ledger.md) §9.3）已在隔离库验证（全量 migrate、索引 / 回滚幂等、
-  `EXPLAIN` 命中）；`lint:db-migrations` 口径是 **历史 34 个冻结 + 1 个新增结构迁移**。**持久 Demo 库与 redact
-  目标建于该迁移之前（34 迁移口径）**，未自动补跑；继续使用前需 `migration:run`（34 → 35）并复验，见
-  `reports/db-demo-finalization-round2.md` §7。
+  [台账](../plans/auth-module-audit-2026-12-15-ledger.md) §9.3）与 `20261219142000-MonitorVisitorIndex.ts`
+  （monitor `visitor_id` 去唯一 / 可空 / `idx_monitor_visitor`，见台账 §11）已在隔离库验证（全量 migrate、
+  索引 / 回滚幂等、`EXPLAIN` 命中）；`lint:db-migrations` 口径是 **历史 34 个冻结 + 2 个新增结构迁移**。
+  **持久 Demo 库与 redact 目标建于这些迁移之前（34 迁移口径）**，未自动补跑；继续使用前需 `migration:run`
+  （34 → 36）并复验，见 `reports/db-demo-finalization-round2.md` §7。`apps/server/db/demo/schema.json`
+  已按 36 迁移的隔离库重新生成快照（37 表；PG19 的 CHECK / 部分索引 deparse 归一由数据平面比对层处理）。
 - **已知边界**：`--target-dsn` 不自动识别 production（用 DSN 时由操作者自证目标非生产）；无来源标记，防回环靠
   「发版只走 bundle」；redact 自然键按脱敏后的值比较，跨 PK 冲突可能识别不到；默认 pepper 仅适合本地（真实敏感源
   务必设置并固定保存 `DB_DATA_PLANE_PSEUDONYM_KEY`）；报告仍含本地 DB host `127.0.0.1`；`backup.json` 是本地敏感

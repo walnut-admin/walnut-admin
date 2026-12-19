@@ -105,7 +105,9 @@ export class SysUserDeviceService {
       {
         trigger: 'user-kick-other',
         deviceId,
-        fingerprint: monitorUser.visitorId,
+        // visitor_id 可空：缺指纹的行没有可用的 socket 房间，空串 = 不按指纹广播
+        // （真正生效的是 doSignout 的 RT revoke + 按 deviceId 清会话/设备缓存）。
+        fingerprint: monitorUser.visitorId ?? '',
         isOnline: !monitorUser.left,
       },
       em,
@@ -124,7 +126,7 @@ export class SysUserDeviceService {
     return this.userLockSharedService.lockUserDevice(
       userId,
       deviceId,
-      monitorUser.visitorId,
+      monitorUser.visitorId ?? '',
       {},
       em,
     )
@@ -146,7 +148,7 @@ export class SysUserDeviceService {
     return this.userLockSharedService.unLockUserDevice(
       userId,
       deviceId,
-      monitorUser.visitorId,
+      monitorUser.visitorId ?? '',
       lockHashPwd,
       em,
     )

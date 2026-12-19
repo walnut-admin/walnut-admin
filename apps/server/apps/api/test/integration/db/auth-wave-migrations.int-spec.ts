@@ -8,6 +8,7 @@ import { RefreshTokenActiveExpiredIndex2026121900000 } from '../../../migrations
 import { AuthWechatMiniapp1793490000000 } from '../../../migrations/1793490000000-AuthWechatMiniapp'
 import { PolicyCenter1793610000000 } from '../../../migrations/1793610000000-PolicyCenter'
 import { PolicyCenterBackfill1793630000000 } from '../../../migrations/1793630000000-PolicyCenterBackfill'
+import { MonitorVisitorIndex2026121914200 } from '../../../migrations/20261219142000-MonitorVisitorIndex'
 
 /**
  * 新波次迁移的真实 PG 可逆/幂等/残余约束验证（事务内执行并回滚，不污染共享集成库）：
@@ -640,6 +641,149 @@ describe('20261219 refresh token 未撤销过期部分索引（真实 PG，事�
           LIMIT 1000`,
       )
       expect(JSON.stringify(plan)).toContain(INDEX_NAME)
+    })
+  })
+})
+
+describe('20261219 monitor visitor 去唯一 / 可空 / 普通索引（真实 PG，事务回滚）', () => {
+  const UNIQUE_INDEX = 'uq_monitor_visitor'
+  const NORMAL_INDEX = 'idx_monitor_visitor'
+
+  async function indexMeta(name: string): Promise<{ unique: boolean; def: string } | null> {
+    const rows = (await runner.query(
+      `SELECT ix.indisunique AS unique, pg_get_indexdef(ix.indexrelid) AS def
+         FROM pg_index ix
+         JOIN pg_class c ON c.oid = ix.indexrelid
+        WHERE c.relname = $1`,
+      [name],
+    )) as Array<{ unique: boolean; def: string }>
+    return rows[0] ?? null
+  }
+
+  async function visitorNullable(): Promise<string | null> {
+    const rows = (await runner.query(
+      `SELECT is_nullable
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'app_monitor_user' AND column_name = 'visitor_id'`,
+    )) as Array<{ is_nullable: string }>
+    return rows[0]?.is_nullable ?? null
+  }
+
+  it('最终态：uq_monitor_visitor 已删；idx_monitor_visitor 非唯一 btree(visitor_id)；visitor_id 可空；其它索引 / 主键保留', async () => {
+    await withTransaction(async () => {
+      expect(await indexMeta(UNIQUE_INDEX)).toBeNull()
+
+      const normalIndex = await indexMeta(NORMAL_INDEX)
+      expect(normalIndex).not.toBeNull()
+      expect(normalIndex?.unique).toBe(false)
+      expect(normalIndex?.def).toContain('ON public.app_monitor_user USING btree (visitor_id)')
+      expect(await visitorNullable()).toBe('YES')
+
+      const names = await indexNames('app_monitor_user')
+      expect(names).toEqual(
+        expect.arrayContaining([
+          NORMAL_INDEX,
+          'idx_monitor_device',
+          'idx_monitor_user',
+          'pk_app_monitor_user',
+        ]),
+      )
+      expect(names).not.toContain(UNIQUE_INDEX)
+
+      const pk = await queryRows<{ def: string }>(
+        `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'pk_app_monitor_user'`,
+      )
+      expect(pk[0]?.def).toContain('PRIMARY KEY (id)')
+    })
+  })
+
+  it('同 visitor_id 多设备行与 NULL visitor_id 都可落库；主键仍唯一（23505）', async () => {
+    await withTransaction(async () => {
+      const shared = 'monitor4-vis-shared'
+
+      const first = await queryRows<{ id: string }>(
+        `INSERT INTO app_monitor_user (visitor_id, device_id) VALUES ($1, $2) RETURNING id`,
+        [shared, `d1_${'1'.repeat(32)}`],
+      )
+      const second = await queryRows<{ id: string }>(
+        `INSERT INTO app_monitor_user (visitor_id, device_id) VALUES ($1, $2) RETURNING id`,
+        [shared, `d1_${'2'.repeat(32)}`],
+      )
+      expect(first[0]?.id).toBeTruthy()
+      expect(second[0]?.id).toBeTruthy()
+      expect(second[0]?.id).not.toBe(first[0]?.id)
+
+      const withNullVisitor = await queryRows<{ id: string }>(
+        `INSERT INTO app_monitor_user (visitor_id, device_id) VALUES (NULL, $1) RETURNING id`,
+        [`d1_${'3'.repeat(32)}`],
+      )
+      expect(withNullVisitor[0]?.id).toBeTruthy()
+
+      await expectQueryRejectsCode(
+        `INSERT INTO app_monitor_user (id, visitor_id) VALUES ($1, $2)`,
+        [first[0]!.id, shared],
+        '23505',
+      )
+    })
+  })
+
+  it('down 可逆（空表）：恢复唯一索引 + NOT NULL；down / up 幂等；up 后 EXPLAIN 命中 idx_monitor_visitor', async () => {
+    await withTransaction(async () => {
+      await runner.query('DELETE FROM app_monitor_user')
+      const migration = new MonitorVisitorIndex2026121914200()
+
+      await migration.down(runner)
+      expect((await indexMeta(UNIQUE_INDEX))?.unique).toBe(true)
+      expect(await indexMeta(NORMAL_INDEX)).toBeNull()
+      expect(await visitorNullable()).toBe('NO')
+      await expect(migration.down(runner)).resolves.toBeUndefined()
+
+      await migration.up(runner)
+      await migration.up(runner)
+      expect(await indexMeta(UNIQUE_INDEX)).toBeNull()
+      expect((await indexMeta(NORMAL_INDEX))?.unique).toBe(false)
+      expect(await visitorNullable()).toBe('YES')
+
+      await runner.query('SET LOCAL enable_seqscan = off')
+      const plan: unknown = await runner.query(
+        `EXPLAIN (FORMAT JSON) SELECT id FROM app_monitor_user WHERE visitor_id = $1`,
+        ['monitor4-vis-explain'],
+      )
+      expect(JSON.stringify(plan)).toContain(NORMAL_INDEX)
+    })
+  })
+
+  it('有重复 visitor_id 时 down 不静默成功（唯一索引重建 23505）；事务回滚后仍是 up 结构且数据未丢', async () => {
+    await withTransaction(async () => {
+      await runner.query('DELETE FROM app_monitor_user')
+      const shared = 'monitor4-vis-dup'
+      await runner.query(
+        `INSERT INTO app_monitor_user (visitor_id, device_id) VALUES ($1, $2), ($1, $3)`,
+        [shared, `d1_${'4'.repeat(32)}`, `d1_${'5'.repeat(32)}`],
+      )
+
+      await runner.query('SAVEPOINT sp_monitor_down_dup')
+      let caught: unknown = null
+      try {
+        await new MonitorVisitorIndex2026121914200().down(runner)
+      } catch (error) {
+        caught = error
+      }
+      const errorCode =
+        (caught as { code?: string } | null)?.code ??
+        (caught as { driverError?: { code?: string } } | null)?.driverError?.code
+      expect(errorCode).toBe('23505')
+      await runner.query('ROLLBACK TO SAVEPOINT sp_monitor_down_dup')
+      await runner.query('RELEASE SAVEPOINT sp_monitor_down_dup')
+
+      // ROLLBACK TO 把 down 的 DROP INDEX 一并撤回：仍是普通索引 + 可空，数据两行都在
+      expect((await indexMeta(NORMAL_INDEX))?.unique).toBe(false)
+      expect(await visitorNullable()).toBe('YES')
+      const remaining = await queryRows<{ c: number }>(
+        'SELECT count(*)::int AS c FROM app_monitor_user WHERE visitor_id = $1',
+        [shared],
+      )
+      expect(remaining).toEqual([{ c: 2 }])
     })
   })
 })

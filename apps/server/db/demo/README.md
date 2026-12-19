@@ -10,7 +10,7 @@
 - `manifest.json`：manifest v1 —— 表清单、列集、主键、写入模式（`upsert` / `insert` / `append`）、行数、文件 sha256、
   datasetVersion 与时间窗口。**表与行数以 manifest 为准**，不要在本文件里抄会腐烂的计数。
 - `schema.json`：`schema-snapshot` 产物（**optional**，独立于生成器）。用于 Demo → Prod 目标缺少新表时的可加性建表；
-  当前由隔离库跑完 34 个 migration 后生成（`capturedAt` / `database` 为生成时的库信息，仅审计用，不含任何行数据）。
+  由隔离库跑完当时全部 migration 后生成（`capturedAt` / `database` 为生成时的库信息，仅审计用，不含任何行数据）。
   schema 结构变化（新增/修改表、列、约束、索引或 migration）后需重新生成；它不参与 `db:demo:seed --check` 的字节比对。
 - 不包含：`app_key`、`sys_user_identity`、`sys_user_mfa`、`sys_user_oauth`、`sys_user_wechat`、`auth_refresh_token`、
   `auth_device_key`、`sys_user_lock`、`sys_deleted`、`sys_policy_*`、`auth_client_policy`、`shared_area`、`migrations`。

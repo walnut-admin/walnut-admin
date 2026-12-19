@@ -82,8 +82,8 @@ export class AppMonitorUserDTOResponse extends AppMonitorUserDTO {
  * 此前它是 `AppMonitorUserDTOBase` 的字段 ⇒ 随 list / read 的出参一并回显；而 `deviceId = HMAC(指纹, 服务端 key)`（实测 MATCH；B5 起不成立 —— device_id 由服务端随机签发，见 libs/app-domain 同名基座的注释）⇒ 「读到别人指纹 → 匿名 POST /system/device/initial 铸出该设备的合法 cookie」= 一条可复现的账号接管链（订阅对方 OAuth 结果流，review §8.4）。
  * 现在它从基座摘出、只在两个**入参** DTO 上显式声明：
  * list 的查询过滤（按指纹定位在线行，值不回显）；
- * 心跳 `POST /app/monitor/user/state` 的 body（行键是服务端从 Cookie 解析的 deviceId；round3 起 visitorId
- * 只作设备画像：首写登记 / 已有行保留原值 / 指纹被别的设备占用时新设备写占位值，**不再 40099**）。
+ * 心跳 `POST /app/monitor/user/state` 的 body（行键是服务端从 Cookie 解析的 deviceId；visitorId
+ * 只作设备画像：同指纹多设备可各记真实 visitorId，已有行保留原值，**不因指纹不一致 / 被占用返回 40099**）。
  * 响应面（`AppMonitorUserDTOListResponse` / `AppMonitorUserDTOReadResponse`） 不含该字段 —— 定位设备请用 `device.deviceId` / `device.deviceName`。
  */
 class AppMonitorUserDTOVisitorIdRequestPayload {
@@ -105,7 +105,8 @@ class AppMonitorUserDTOVisitorIdRequestPayload {
  * （行键归属）：`deviceId` **从入参白名单摘除** —— 行键是服务端从签名 Cookie（DEVICE_ID）解析出来的设备身份，客户端没有任何合法理由声明它。摘除后全局 ValidationPipe（whitelist + forbidNonWhitelisted）会把请求体里的 deviceId 直接判成 40099，而不是像改造前那样「先写进 payload 再被 cookie 值覆盖」——后者在 service 里由 `{ deviceId, ...updatePayload }` 展开顺序决定胜负，纯属运气。
  * `visitorId` 已移出基座，这里用请求面专用的 payload 交叉并入（响应面不受影响）。
  * 此后它的语义收窄为**设备画像**：首写登记真实指纹；已有行保留首次登记值（不因指纹漂移拒绝心跳）；
- * 指纹已被别的真实设备占用时新设备用 `unbound-device:<deviceId>` 占位值建行（见 AppMonitorUserService.updateState）。
+ * 同一指纹已被别的真实设备登记时，新设备仍用真实 visitorId 建自己的行（`visitor_id` 非唯一；
+ * 见 AppMonitorUserService.updateState）。
  */
 export class AppMonitorUserDTOUpdateState extends IntersectionType(
   RealPickType(RealPartialType(AppMonitorUserDTO), [

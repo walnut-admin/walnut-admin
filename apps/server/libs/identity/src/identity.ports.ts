@@ -171,9 +171,9 @@ export interface IIdentityTargetUserGuard {
 
 // ─── 在线监控仓储（app/monitor/user/repo/user.repo.service）─────────────────────
 
-/** user_device 只读这几列（visitorId / auth / left / lastActiveAt），按窄形状收口 */
+/** user_device 只读这几列（visitorId / auth / left / lastActiveAt），按窄形状收口；visitor_id 可空（设备画像，非唯一） */
 export interface IIdentityMonitorUserRow {
-  visitorId: string
+  visitorId: string | null
   auth: boolean
   left: boolean
   lastActiveAt: Date
@@ -220,7 +220,7 @@ export interface IIdentityMonitorRepository {
   findActiveByDeviceIds: (deviceIds: string[]) => Promise<IIdentityMonitorDeviceActivityRow[]>
   /**
    * 按设备批量删在线监控行：留存清理与设备行删除同事务（monitor 无 FK，
-   * 孤儿行会让同指纹回访撞 uq_monitor_visitor）；设备活性 cron 也走这里。
+   * 避免残留无主的在线行）；设备活性 cron 也走这里。
    * 传 `em` 走 system 事务 —— 非 system 通道的 DELETE 会被 RLS 过滤成 0。
    */
   deleteByDeviceIds: (deviceIds: string[], em?: EntityManager) => Promise<number>

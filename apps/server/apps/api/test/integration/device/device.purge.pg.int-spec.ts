@@ -18,7 +18,7 @@ import {
  * 判据（device.repo.service.purgeInactiveDevicesBefore）：active = false AND updated_at < now()-90d AND NOT banned AND NOT locked AND 没有 90 天内的在线访客行 AND 没有未撤销且未过期的 RT
  * 本文件钉住的四件事：
  * 1. 该删的删、**不该删的一个都不动**（banned / locked / active / 新鲜 / 有活心跳 / 有活 RT）；
- * 2. **连带删 monitor 行**（同一事务）—— app_monitor_user 没有 FK、visitor_id 全局唯一，留成孤儿会让同指纹的下一次首行登记撞 uq_monitor_visitor（23505 → 40000）；
+ * 2. **连带删 monitor 行**（同一事务）—— app_monitor_user 没有 FK，设备行删了要清掉残留的无主在线行；
  * 3. FK CASCADE 语义：设备行一删，sys_user_device 绑定与 auth_refresh_token 会话一起走；
  * 4. **RLS 负对照**：app_monitor_user 在 RLS 表清单里，非 system 通道的 DELETE 静默 0 行，而 cron 的 system 事务真的删得掉 —— 「返回 0 行」与「没删」必须可区分。
  */
@@ -195,12 +195,12 @@ describe('SysDevicePgPurgeService：90 天留存清理（on real PG）', () => {
     expect(await exists('sys_device', heartbeat)).toBe(true)
     expect(await exists('sys_device', sessioned)).toBe(true)
 
-    // 连带删 monitor 行：abandoned 那台设备的旧访客行必须一起没（否则同指纹回访撞 23505）
+    // 连带删 monitor 行：abandoned 那台设备的旧访客行必须一起没（避免残留无主在线行）
     expect(await exists('app_monitor_user', abandoned)).toBe(false)
     // 有活心跳的那台设备，monitor 行当然还在
     expect(await exists('app_monitor_user', heartbeat)).toBe(true)
 
-    // 同一 visitor_id 现在可以重新登记（uq_monitor_visitor 没有被孤儿钉死）
+    // 同一 visitor_id 可以重新登记（旧行已随设备清理；visitor_id 现为非唯一普通索引）
     const reborn = await seedDevice({ daysAgo: 0 })
     await expect(seedMonitorRow(reborn, { visitorId: abandonedVisitorId })).resolves.toBe(
       abandonedVisitorId,

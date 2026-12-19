@@ -222,19 +222,21 @@ monitor 由三个互不依赖的子 controller 组成。
 
 #### 1.5.3 user（在线用户与 force-quit）
 
-`app_monitor_user` 10 列：`visitor_id`（唯一）、`user_id` / `device_id`（松引用、无 FK）、`auth`、
+`app_monitor_user` 10 列：`visitor_id`（可空、非唯一；设备画像）、`user_id` / `device_id`（松引用、无 FK）、`auth`、
 `focus`、`is_left`（保留字 `left` 的列名）、`current_router`、`first_visit_at` / `last_active_at`。
 没有 `created_at` / `updated_at`。
 
 **行键是 `device_id`**（`idx_monitor_device`）—— 服务端从签名 cookie 解析的那个值；`visitor_id` 的
-唯一约束只约束**真实指纹**只落一行（后来设备用 `unbound-device:<deviceId>` 占位值建自己的行，round3 起）；它**不是**行键（批次 8 / B6 起）。
+普通索引 `idx_monitor_visitor` 只用于按指纹过滤 / 找幽灵行；同一浏览器指纹可对应多台设备行（清 cookie / 新上下文），
+各记真实 visitorId；它**不是**行键（批次 8 / B6 起）。round3 的 `unbound-device:<deviceId>` 占位方案已随
+`20261219142000-MonitorVisitorIndex` 退役（历史占位行保留、不回填）。
 
-| 端点                                      | 守卫 / 权限                                              | 行为                                                                                                                                                                                                                                                                                                       |
-| ----------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /app/monitor/user/list`             | 全链 + `app:monitor:user:list`                           | JOIN 版列表，支持 device/user 字段过滤；排序白名单 `firstVisitAt` / `lastActiveAt`                                                                                                                                                                                                                         |
-| `GET /app/monitor/user/:id`               | 全链 + `app:monitor:user:read`                           | 行 + 按 `device_id` / `user_id` 装回 device / user 简要对象                                                                                                                                                                                                                                                |
-| `POST /app/monitor/user/state`            | Sign / JWT / CAP / Device 全 Free；Lock 等其余守卫仍生效 | 匿名上报：**行键 = 服务端从签名 cookie 解析的 deviceId**；body 的 `visitorId` 只作设备画像（首写登记真实值；已有行保留原值；指纹已被别的真实设备占用时新设备用 `unbound-device:<deviceId>` 占位值建行；**不再因指纹不一致 / 被占用返回 40099**）；联动 `sys_user_device.last_active_at` 与设备 active 状态 |
-| `DELETE /app/monitor/user/force-quit/:id` | 全链 + `app:monitor:user:forceQuit` + `@WalnutTx()`      | 按 monitor 行 id 找 `(userId, deviceId)`，走 `AuthSignoutService.doSignout(trigger='admin-kick')`                                                                                                                                                                                                          |
+| 端点                                      | 守卫 / 权限                                              | 行为                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /app/monitor/user/list`             | 全链 + `app:monitor:user:list`                           | JOIN 版列表，支持 device/user 字段过滤；排序白名单 `firstVisitAt` / `lastActiveAt`                                                                                                                                                                                                                                                                                                        |
+| `GET /app/monitor/user/:id`               | 全链 + `app:monitor:user:read`                           | 行 + 按 `device_id` / `user_id` 装回 device / user 简要对象                                                                                                                                                                                                                                                                                                                               |
+| `POST /app/monitor/user/state`            | Sign / JWT / CAP / Device 全 Free；Lock 等其余守卫仍生效 | 匿名上报：**行键 = 服务端从签名 cookie 解析的 deviceId**；body 的 `visitorId` 只作设备画像（已有行保留首次登记值；无行先收养同指纹的历史空 `device_id` 幽灵行，否则用真实 visitorId 建本设备行；同指纹多设备合法；**不因指纹不一致 / 被占用返回 40099**；DTO 仍必填 visitorId）；同一 deviceId 并发首写由事务级 advisory 锁串行；联动 `sys_user_device.last_active_at` 与设备 active 状态 |
+| `DELETE /app/monitor/user/force-quit/:id` | 全链 + `app:monitor:user:forceQuit` + `@WalnutTx()`      | 按 monitor 行 id 找 `(userId, deviceId)`，走 `AuthSignoutService.doSignout(trigger='admin-kick')`                                                                                                                                                                                                                                                                                         |
 
 `state` 的语义细节：`auth === false` 时 `updateState` 在按 nil 过滤构造 payload 之后**显式**
 补 `userId: null`（P2-31 已修，2026-10-29）—— 已存在的行会被清空 `user_id`，在线监控不再
@@ -248,7 +250,7 @@ force-quit 撤该 `(userId, deviceId)` 的全部 RT（P1-9 已修为全量撤销
 非法 uuid 由参数管道拒绝 40002。
 
 列表默认排序是 `lastActiveAt`（admin 列表），但 `app_monitor_user` 的索引只有
-`uq_monitor_visitor` / `idx_monitor_device` / `idx_monitor_user`，没有 `last_active_at` 索引
+`idx_monitor_visitor` / `idx_monitor_device` / `idx_monitor_user`，没有 `last_active_at` 索引
 （P3-30）；行数随访客增长，量级大后默认排序会走内存 Sort。
 
 ### 1.6 logger：文件日志读取
