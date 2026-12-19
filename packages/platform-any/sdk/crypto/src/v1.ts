@@ -35,6 +35,13 @@ export interface V1CryptoOptions {
   crypto?: CryptoProviderInput
 }
 
+/**
+ * Client device RSA private-key input for opening response envelopes.
+ * `CryptoKey` allows a non-extractable key held in IndexedDB; PEM remains for
+ * legacy records. The caller owns which key(s) to try.
+ */
+export type V1ResponsePrivateKey = CryptoKey | string
+
 export interface SealV1EnvelopeInput extends V1CryptoOptions {
   plaintext: string
   recipientPublicKeyPem: string
@@ -236,7 +243,7 @@ export async function wrapV1KeyMaterial(
  */
 export async function unwrapV1KeyMaterial(
   wrappedKeyBase64: string,
-  privateKeyPem: string,
+  privateKeyPem: V1ResponsePrivateKey,
   options: V1CryptoOptions = {},
 ): Promise<V1KeyMaterial> {
   if (typeof wrappedKeyBase64 !== 'string' || wrappedKeyBase64.length === 0) {
@@ -339,10 +346,14 @@ export async function encryptRequestField(
  */
 export async function decryptResponseField(
   encoded: string,
-  clientPrivateKeyPem: string,
+  clientPrivateKeyPem: V1ResponsePrivateKey,
   options: V1CryptoOptions = {},
 ): Promise<string> {
-  if (typeof clientPrivateKeyPem !== 'string' || clientPrivateKeyPem.trim() === '') {
+  if (
+    (typeof clientPrivateKeyPem === 'string' && clientPrivateKeyPem.trim() === '') ||
+    clientPrivateKeyPem === null ||
+    clientPrivateKeyPem === undefined
+  ) {
     throw new CryptoError('key-unavailable', { stage: 'rsa' })
   }
 

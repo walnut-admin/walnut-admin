@@ -19,6 +19,8 @@ import {
   encodeV1RequestEnvelope,
   encodeV1ResponseEnvelope,
   encryptRequestField,
+  exportKeyToPem,
+  generateRsaOaepKeyPair,
   generateRsaOaepKeyPairPem,
   openV1Envelope,
   sealV1Envelope,
@@ -215,6 +217,24 @@ describe('decryptResponseField — server -> client interop (fail-closed)', () =
       const { encoded } = serverSealResponse(client.publicKey, plaintext)
       await expect(decryptResponseField(encoded, client.privateKey)).resolves.toBe(plaintext)
     }
+  })
+
+  it('accepts a non-extractable CryptoKey private key (IDB-persisted device key path)', async () => {
+    const keyPair = await generateRsaOaepKeyPair({ extractable: false })
+    expect(keyPair.privateKey.extractable).toBe(false)
+    await expect(globalThis.crypto.subtle.exportKey('pkcs8', keyPair.privateKey)).rejects.toThrow()
+
+    const publicPem = await exportKeyToPem(keyPair.publicKey, 'public')
+    const { encoded } = serverSealResponse(publicPem, 'nonextractable-device-key')
+    await expect(decryptResponseField(encoded, keyPair.privateKey)).resolves.toBe(
+      'nonextractable-device-key',
+    )
+
+    // A CryptoKey that does not match the envelope still reports stage rsa (no raw DOMException).
+    const other = await generateRsaOaepKeyPair({ extractable: false })
+    const error = await captureError(decryptResponseField(encoded, other.privateKey))
+    expect(error.code).toBe('decrypt-failed')
+    expect(error.stage).toBe('rsa')
   })
 
   it('deterministic response codec matches server JSON/base64 + 60B blob layout', async () => {
