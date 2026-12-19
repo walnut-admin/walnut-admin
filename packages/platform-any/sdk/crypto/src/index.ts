@@ -51,10 +51,33 @@ export {
 } from './rsa-oaep'
 export type {
   GenerateRsaOaepKeyPairOptions,
+  RsaKeyImportOptions,
   RsaOaepKeyOptions,
   RsaOaepKeyPair,
   RsaOaepKeyPairPem,
 } from './rsa-oaep'
+
+export { createRsaProvider, detectWebCryptoRsa } from './rsa-provider'
+export type {
+  CreateRsaProviderOptions,
+  RsaGenerateKeyPairOptions,
+  RsaImportPrivateKeyOptions,
+  RsaKeyPair,
+  RsaOaepDecryptInput,
+  RsaOaepEncryptInput,
+  RsaPrivateKeyHandle,
+  RsaPrivateKeyInput,
+  RsaProvider,
+  RsaProviderCapabilities,
+  RsaProviderFactory,
+  RsaProviderFallback,
+  RsaProviderKeyPairPem,
+  RsaProviderKind,
+  RsaPssSignInput,
+  RsaPssVerifyInput,
+  RsaPublicKeyHandle,
+  RsaPublicKeyInput,
+} from './rsa-provider'
 
 export {
   decodeV1RequestEnvelope,

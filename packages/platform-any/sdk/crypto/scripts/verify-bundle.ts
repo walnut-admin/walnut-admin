@@ -9,11 +9,13 @@
  * 4. 读数写 `dist/crypto-sdk-artifacts.json`。失败退出码非 0。详见 package README。
  */
 import { Buffer } from 'node:buffer'
-import { createCipheriv, webcrypto } from 'node:crypto'
+import { createCipheriv, randomBytes, webcrypto } from 'node:crypto'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
+  collectModuleSpecifiers,
   loadIifeInVm,
   sdkBundleSpec,
   startBundleVerification,
@@ -67,6 +69,35 @@ interface CryptoModule {
   RSA_OAEP_MODULUS_LENGTH: number
 }
 
+interface PureJsRsaVmProvider {
+  readonly kind: string
+  readonly capabilities: Record<string, boolean>
+  generateKeyPair: () => Promise<{ publicKey: unknown; privateKey: unknown }>
+  generateKeyPairPem: () => Promise<{ publicKey: string; privateKey: string }>
+  importPublicKey: (key: string) => Promise<unknown>
+  importPrivateKey: (key: string) => Promise<unknown>
+  exportPublicKeyPem: (key: unknown) => Promise<string>
+  exportPrivateKeyPem: (key: unknown) => Promise<string>
+  encryptOaep: (input: {
+    publicKey: unknown
+    plaintext: Uint8Array | string
+  }) => Promise<Uint8Array>
+  decryptOaep: (input: { privateKey: unknown; ciphertext: Uint8Array }) => Promise<Uint8Array>
+  signPss: (input: { privateKey: unknown; message: Uint8Array | string }) => Promise<Uint8Array>
+  verifyPss: (input: {
+    publicKey: unknown
+    message: Uint8Array | string
+    signature: Uint8Array
+  }) => Promise<boolean>
+}
+
+interface PureJsRsaVmApi {
+  createPureJsRsaProvider: (options?: { random?: unknown }) => PureJsRsaVmProvider
+  PURE_JS_RSA_KEYGEN_RANDOM_BYTES: number
+  PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES: number
+  PURE_JS_RSA_PSS_SALT_LENGTH: number
+}
+
 const PUBLIC_APIS = [
   'aesGcmDecrypt',
   'aesGcmDecryptCombined',
@@ -86,6 +117,8 @@ const PUBLIC_APIS = [
   'isCryptoError',
   'randomBytes',
   'resolveCryptoProvider',
+  'createRsaProvider',
+  'detectWebCryptoRsa',
   'exportKeyToPem',
   'generateRsaOaepKeyPair',
   'generateRsaOaepKeyPairPem',
@@ -116,12 +149,34 @@ function toBase64(bytes: Uint8Array): string {
   return Buffer.from(Array.from(bytes)).toString('base64')
 }
 
-function outerBytes(bytes: Uint8Array): Uint8Array {
+function outerBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   return new Uint8Array(Array.from(bytes))
 }
 
-function utf8(text: string): Uint8Array {
+function utf8(text: string): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(text)
+}
+
+function pemDer(pem: string): Uint8Array<ArrayBuffer> {
+  const source = Buffer.from(pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64')
+  const der = new Uint8Array(source.byteLength)
+  der.set(source)
+  return der
+}
+
+async function importHostKey(
+  pem: string,
+  format: 'spki' | 'pkcs8',
+  algorithm: 'RSA-OAEP' | 'RSA-PSS',
+  usage: 'encrypt' | 'decrypt' | 'sign' | 'verify',
+): Promise<CryptoKey> {
+  return webcrypto.subtle.importKey(
+    format,
+    pemDer(pem),
+    { name: algorithm, hash: 'SHA-256' },
+    false,
+    [usage],
+  )
 }
 
 async function failureCode(run: () => Promise<unknown>): Promise<unknown> {
@@ -152,7 +207,14 @@ async function main(): Promise<void> {
   verifyCommonBundle(v, { publicApis: PUBLIC_APIS })
   verifyObfuscatedConstants(v, {
     plaintext: ['AES_256_GCM', 'RSA-OAEP', 'decrypt-failed'],
-    internalNames: ['resolveAesKey', 'parseRequestEnvelopeObject', 'importPemKey', 'splitKeyBlob'],
+    internalNames: [
+      'resolveAesKey',
+      'parseRequestEnvelopeObject',
+      'importPemKey',
+      'splitKeyBlob',
+      'createPureJsRsaProvider',
+      'PURE_JS_RSA_KEYGEN_RANDOM_BYTES',
+    ],
   })
 
   // ---------- 2. VM：无 Node 全局加载，再注入标准 Web API 做行为验证 ----------
@@ -392,7 +454,370 @@ async function main(): Promise<void> {
   )
   v.check(v1Code === 'decrypt-failed', 'v1 信封篡改密文被拒绝（code=decrypt-failed）')
 
-  // ---------- 6. 读数 ----------
+  // ---------- 6. pure-JS fallback 子路径：主包隔离 / 外部依赖 / VM 互操作 ----------
+  const fallbackDir = path.join(v.distDir, 'rsa-purejs')
+  const fallbackSources: Record<string, string> = {}
+  for (const name of ['index.js', 'index.cjs', 'index.d.ts', 'rsa-purejs.iife.js']) {
+    const file = path.join(fallbackDir, name)
+    const present = existsSync(file)
+    v.check(present, `dist/rsa-purejs/${name} 存在`)
+    fallbackSources[name] = present ? readFileSync(file, 'utf8') : ''
+  }
+  const fallbackEsm = fallbackSources['index.js'] ?? ''
+  const fallbackCjs = fallbackSources['index.cjs'] ?? ''
+  const fallbackDts = fallbackSources['index.d.ts'] ?? ''
+  const fallbackIife = fallbackSources['rsa-purejs.iife.js'] ?? ''
+  const fallbackIifePath = path.join(fallbackDir, 'rsa-purejs.iife.js')
+  const fallbackIifeBytes = existsSync(fallbackIifePath) ? statSync(fallbackIifePath).size : 0
+
+  // 主入口 / 主 IIFE 绝不引用 fallback 或 node-rsa。
+  const mainEsmSpecs = collectModuleSpecifiers(v.esm, 'esm')
+  const mainCjsSpecs = collectModuleSpecifiers(v.cjs, 'cjs')
+  v.check(
+    !mainEsmSpecs.includes('node-rsa') && !mainCjsSpecs.includes('node-rsa'),
+    '主入口 ESM/CJS 不 import/require node-rsa',
+  )
+  v.check(
+    !v.iife.includes('node-rsa') && !v.min.includes('node-rsa'),
+    '主 IIFE / 混淆产物不包含 node-rsa',
+  )
+  v.check(
+    !v.iife.includes('createPureJsRsaProvider') &&
+      !v.min.includes('createPureJsRsaProvider') &&
+      !v.esm.includes('createPureJsRsaProvider'),
+    '主入口 / 主 IIFE 不导出 / 不内联纯 JS provider 实现',
+  )
+
+  // fallback 子路径：ESM/CJS 仅把 node-rsa 当外部依赖；d.ts / IIFE / 常量齐全。
+  const fallbackEsmSpecs = collectModuleSpecifiers(fallbackEsm, 'esm')
+  const fallbackCjsSpecs = collectModuleSpecifiers(fallbackCjs, 'cjs')
+  v.check(
+    fallbackEsmSpecs.length === 1 && fallbackEsmSpecs[0] === 'node-rsa',
+    `fallback ESM 仅外部依赖 node-rsa（实际：${fallbackEsmSpecs.join(', ') || '无'}）`,
+  )
+  v.check(
+    fallbackCjsSpecs.length === 1 && fallbackCjsSpecs[0] === 'node-rsa',
+    `fallback CJS 仅外部依赖 node-rsa（实际：${fallbackCjsSpecs.join(', ') || '无'}）`,
+  )
+  v.check(
+    fallbackEsm.includes('createPureJsRsaProvider') &&
+      fallbackEsm.includes('PURE_JS_RSA_KEYGEN_RANDOM_BYTES'),
+    'fallback ESM 暴露 createPureJsRsaProvider 与随机常量',
+  )
+  v.check(
+    fallbackDts.includes('createPureJsRsaProvider') &&
+      fallbackDts.includes('PureJsRsaRandomSource'),
+    'fallback d.ts 含 createPureJsRsaProvider / PureJsRsaRandomSource',
+  )
+  v.check(
+    fallbackIife.includes('WalnutCryptoRsaPureJs') &&
+      !/\brequire\s*\(/.test(fallbackIife) &&
+      !/node:crypto/.test(fallbackIife) &&
+      !/\beval\s*\(/.test(fallbackIife) &&
+      !/\bnew\s+Function\b/.test(fallbackIife),
+    'fallback IIFE 自包含（node-rsa browser 入口内联；无 require / node:crypto / eval）',
+  )
+
+  const vmRandomShim = {
+    getRandomValues: (target: Uint8Array): Uint8Array => {
+      const bytes = randomBytes(target.length)
+      for (let index = 0; index < target.length; index += 1) target[index] = bytes[index] ?? 0
+      return target
+    },
+  }
+  const { sandbox: fallbackSandbox, context: fallbackContext } = loadIifeInVm(
+    fallbackIife,
+    { TextEncoder, TextDecoder, atob, btoa, crypto: vmRandomShim },
+    'rsa-purejs.iife.js',
+  )
+  const fallbackApi = fallbackSandbox.WalnutCryptoRsaPureJs as unknown as PureJsRsaVmApi | undefined
+  v.check(
+    typeof fallbackApi?.createPureJsRsaProvider === 'function',
+    'VM 加载 fallback IIFE 并暴露 createPureJsRsaProvider',
+  )
+  const fallbackGlobalKeys = verifyVmGlobalKeys(v, fallbackSandbox, 'WalnutCryptoRsaPureJs', [
+    'TextEncoder',
+    'TextDecoder',
+    'atob',
+    'btoa',
+    'crypto',
+  ])
+
+  let fallbackVmKeygenMs = 0
+  let fallbackRandomBytesUsed = 0
+  let fallbackRandomEnsureCalls: number[] = []
+
+  if (fallbackApi !== undefined) {
+    v.check(
+      fallbackApi.PURE_JS_RSA_PSS_SALT_LENGTH === 32 &&
+        fallbackApi.PURE_JS_RSA_KEYGEN_RANDOM_BYTES === 128 * 1024 &&
+        fallbackApi.PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES === 256 * 1024,
+      'fallback 常量：PSS salt32 / keygen 预留 128KiB / 建议池 256KiB',
+    )
+    const vmProvider = fallbackApi.createPureJsRsaProvider()
+    v.check(
+      vmProvider.kind === 'pure-js' &&
+        vmProvider.capabilities.nonExportable === false &&
+        vmProvider.capabilities.oaepSha256 === true &&
+        vmProvider.capabilities.pssSha256 === true,
+      'VM pure-js provider：kind= pure-js、nonExportable=false、OAEP/PSS 能力为真',
+    )
+    const vmKeygenStarted = performance.now()
+    const vmPair = await vmProvider.generateKeyPair()
+    fallbackVmKeygenMs = Math.round(performance.now() - vmKeygenStarted)
+    const vmPublicPem = await vmProvider.exportPublicKeyPem(vmPair.publicKey)
+    const vmPrivatePem = await vmProvider.exportPrivateKeyPem(vmPair.privateKey)
+    v.check(
+      vmPublicPem.startsWith('-----BEGIN PUBLIC KEY-----') &&
+        vmPrivatePem.startsWith('-----BEGIN PRIVATE KEY-----') &&
+        !vmPublicPem.includes('\r') &&
+        !vmPrivatePem.includes('\r') &&
+        !vmPublicPem.endsWith('\n') &&
+        !vmPrivatePem.endsWith('\n'),
+      'VM pure-js keygen → SPKI/PKCS#8 PEM（LF、无尾随换行）',
+    )
+
+    const hostOaepPublic = await importHostKey(vmPublicPem, 'spki', 'RSA-OAEP', 'encrypt')
+    const hostOaepPrivate = await importHostKey(vmPrivatePem, 'pkcs8', 'RSA-OAEP', 'decrypt')
+    const vmAesKey = Uint8Array.from({ length: 32 }, (_, index) => index + 1)
+    const vmKeyBlob = Uint8Array.from({ length: 60 }, (_, index) => (index * 3) % 256)
+
+    const hostCipher32 = new Uint8Array(
+      await webcrypto.subtle.encrypt({ name: 'RSA-OAEP' }, hostOaepPublic, vmAesKey),
+    )
+    const vmPlain32 = await vmProvider.decryptOaep({
+      privateKey: vmPair.privateKey,
+      ciphertext: vmBytes(fallbackContext, hostCipher32),
+    })
+    v.check(
+      toBase64(outerBytes(vmPlain32)) === toBase64(vmAesKey),
+      'WebCrypto RSA-OAEP-SHA256 加密 32B aesKey → VM pure-js 解密逐字节相等',
+    )
+    const hostCipher60 = new Uint8Array(
+      await webcrypto.subtle.encrypt({ name: 'RSA-OAEP' }, hostOaepPublic, vmKeyBlob),
+    )
+    const vmPlain60 = await vmProvider.decryptOaep({
+      privateKey: vmPair.privateKey,
+      ciphertext: vmBytes(fallbackContext, hostCipher60),
+    })
+    v.check(
+      toBase64(outerBytes(vmPlain60)) === toBase64(vmKeyBlob),
+      'WebCrypto 加密 60B key|iv|tag blob → VM pure-js 解密逐字节相等',
+    )
+
+    const vmCipher32 = await vmProvider.encryptOaep({
+      publicKey: vmPair.publicKey,
+      plaintext: vmBytes(fallbackContext, vmAesKey),
+    })
+    v.check(vmCipher32.length === 256, 'VM pure-js 加密 32B → 256B 密文')
+    const hostPlain32 = new Uint8Array(
+      await webcrypto.subtle.decrypt({ name: 'RSA-OAEP' }, hostOaepPrivate, outerBytes(vmCipher32)),
+    )
+    v.check(
+      toBase64(hostPlain32) === toBase64(vmAesKey),
+      'VM pure-js 加密 32B → WebCrypto 解密逐字节相等',
+    )
+
+    const maxPlain = Uint8Array.from({ length: 190 }, (_, index) => index % 251)
+    const hostCipher190 = new Uint8Array(
+      await webcrypto.subtle.encrypt({ name: 'RSA-OAEP' }, hostOaepPublic, maxPlain),
+    )
+    const vmPlain190 = await vmProvider.decryptOaep({
+      privateKey: vmPair.privateKey,
+      ciphertext: vmBytes(fallbackContext, hostCipher190),
+    })
+    v.check(
+      toBase64(outerBytes(vmPlain190)) === toBase64(maxPlain),
+      '边界 190B：WebCrypto 加密 → VM pure-js 解密逐字节相等',
+    )
+    const vmCipher190 = await vmProvider.encryptOaep({
+      publicKey: vmPair.publicKey,
+      plaintext: vmBytes(fallbackContext, maxPlain),
+    })
+    v.check(vmCipher190.length === 256, '边界 190B：VM pure-js 密文 256B（未触发分块）')
+    const hostPlain190 = new Uint8Array(
+      await webcrypto.subtle.decrypt(
+        { name: 'RSA-OAEP' },
+        hostOaepPrivate,
+        outerBytes(vmCipher190),
+      ),
+    )
+    v.check(
+      toBase64(hostPlain190) === toBase64(maxPlain),
+      '边界 190B：VM pure-js 加密 → WebCrypto 解密逐字节相等',
+    )
+
+    const longCode = await failureCode(() =>
+      vmProvider.encryptOaep({ publicKey: vmPair.publicKey, plaintext: new Uint8Array(191) }),
+    )
+    v.check(
+      longCode === 'payload-too-large',
+      'VM pure-js 191B → payload-too-large（预卡，不产出 512B）',
+    )
+
+    const tamperedFallback = vmBytes(fallbackContext, hostCipher32)
+    tamperedFallback[0] = (tamperedFallback[0] ?? 0) ^ 0xff
+    const fallbackTamperCode = await failureCode(() =>
+      vmProvider.decryptOaep({
+        privateKey: vmPair.privateKey,
+        ciphertext: tamperedFallback,
+      }),
+    )
+    v.check(fallbackTamperCode === 'decrypt-failed', 'VM pure-js 篡改密文 → decrypt-failed')
+
+    const wrongFallbackPem = await esm.generateRsaOaepKeyPairPem({ crypto: webcrypto })
+    const wrongFallbackPrivate = await vmProvider.importPrivateKey(wrongFallbackPem.privateKey)
+    const wrongKeyCode = await failureCode(() =>
+      vmProvider.decryptOaep({
+        privateKey: wrongFallbackPrivate,
+        ciphertext: vmBytes(fallbackContext, hostCipher32),
+      }),
+    )
+    v.check(wrongKeyCode === 'decrypt-failed', 'VM pure-js 错误私钥 → decrypt-failed')
+    const shortCipherCode = await failureCode(() =>
+      vmProvider.decryptOaep({
+        privateKey: vmPair.privateKey,
+        ciphertext: vmBytes(fallbackContext, hostCipher32.subarray(0, 255)),
+      }),
+    )
+    v.check(shortCipherCode === 'decrypt-failed', 'VM pure-js 255B 密文 → decrypt-failed')
+
+    const pssMessage = utf8('walnut-crypto-sdk:purejs-pss')
+    const vmSignature = await vmProvider.signPss({
+      privateKey: vmPair.privateKey,
+      message: pssMessage,
+    })
+    v.check(vmSignature.length === 256, 'VM pure-js PSS 签名 256B')
+    const hostPssPublic = await importHostKey(vmPublicPem, 'spki', 'RSA-PSS', 'verify')
+    const hostPssPrivate = await importHostKey(vmPrivatePem, 'pkcs8', 'RSA-PSS', 'sign')
+    const pssSignedByVm = await webcrypto.subtle.verify(
+      { name: 'RSA-PSS', saltLength: 32 },
+      hostPssPublic,
+      outerBytes(vmSignature),
+      pssMessage,
+    )
+    v.check(pssSignedByVm, 'VM pure-js PSS（显式 SHA-256/salt32）→ WebCrypto RSA-PSS 验证通过')
+    const tamperedSignature = outerBytes(vmSignature)
+    tamperedSignature[0] = (tamperedSignature[0] ?? 0) ^ 0xff
+    const pssBad = await vmProvider.verifyPss({
+      publicKey: vmPair.publicKey,
+      message: pssMessage,
+      signature: vmBytes(fallbackContext, tamperedSignature),
+    })
+    v.check(pssBad === false, 'VM pure-js PSS 篡改签名 → verify=false')
+    const hostSignature = new Uint8Array(
+      await webcrypto.subtle.sign({ name: 'RSA-PSS', saltLength: 32 }, hostPssPrivate, pssMessage),
+    )
+    const pssFromHost = await vmProvider.verifyPss({
+      publicKey: vmPair.publicKey,
+      message: pssMessage,
+      signature: vmBytes(fallbackContext, hostSignature),
+    })
+    v.check(pssFromHost === true, 'WebCrypto RSA-PSS 签名 → VM pure-js verify=true')
+  }
+
+  // 无全局 crypto、只注入 random source 的 VM（miniapp wx 池形态）：RNG 注入 +
+  // 耗尽 fail-closed + keygen 随机消耗。
+  const rngState = {
+    used: 0,
+    failAfter: Number.POSITIVE_INFINITY,
+    ensureCalls: [] as number[],
+  }
+  const injectedRandom = {
+    ensureCapacity: async (needed: number) => {
+      rngState.ensureCalls.push(needed)
+      if (rngState.used + needed > rngState.failAfter) throw new Error('random pool insufficient')
+    },
+    fillRandom: (target: Uint8Array) => {
+      if (rngState.used + target.length > rngState.failAfter) throw new Error('random exhausted')
+      const bytes = randomBytes(target.length)
+      for (let index = 0; index < target.length; index += 1) target[index] = bytes[index] ?? 0
+      rngState.used += target.length
+    },
+  }
+  const { sandbox: randomSandbox } = loadIifeInVm(
+    fallbackIife,
+    { TextEncoder, TextDecoder, atob, btoa, rsaPool: injectedRandom },
+    'rsa-purejs.iife.js',
+  )
+  v.check(randomSandbox.crypto === undefined, 'VM 无全局 crypto（仅注入 random source）')
+  const randomApi = randomSandbox.WalnutCryptoRsaPureJs as unknown as PureJsRsaVmApi | undefined
+  if (randomApi !== undefined) {
+    const randomProvider = randomApi.createPureJsRsaProvider({ random: randomSandbox.rsaPool })
+    const beforeKeygen = rngState.used
+    const randomPair = await randomProvider.generateKeyPairPem()
+    fallbackRandomBytesUsed = rngState.used - beforeKeygen
+    fallbackRandomEnsureCalls = [...rngState.ensureCalls]
+    v.check(
+      rngState.ensureCalls.includes(randomApi.PURE_JS_RSA_KEYGEN_RANDOM_BYTES),
+      `VM 注入 RNG：keygen 前调用 ensureCapacity(${randomApi.PURE_JS_RSA_KEYGEN_RANDOM_BYTES})`,
+    )
+    v.check(
+      fallbackRandomBytesUsed > 8_000 &&
+        fallbackRandomBytesUsed < randomApi.PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES,
+      `VM 无全局 crypto + 注入 RNG keygen 成功（消耗 ${fallbackRandomBytesUsed}B；建议池 ${randomApi.PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES}B）`,
+    )
+    v.check(
+      randomPair.publicKey.startsWith('-----BEGIN PUBLIC KEY-----'),
+      'VM 注入 RNG keygen 产出 SPKI PEM',
+    )
+    const randomPublic = await randomProvider.importPublicKey(randomPair.publicKey)
+    const randomPrivate = await randomProvider.importPrivateKey(randomPair.privateKey)
+    const randomAesKey = Uint8Array.from({ length: 32 }, (_, index) => 0xa0 + index)
+    const randomCipher = await randomProvider.encryptOaep({
+      publicKey: randomPublic,
+      plaintext: randomAesKey,
+    })
+    const randomPlain = await randomProvider.decryptOaep({
+      privateKey: randomPrivate,
+      ciphertext: randomCipher,
+    })
+    v.check(
+      toBase64(outerBytes(randomPlain)) === toBase64(randomAesKey),
+      'VM 无全局 crypto + 注入 RNG 的 OAEP 往返一致',
+    )
+    const randomSignature = await randomProvider.signPss({
+      privateKey: randomPrivate,
+      message: 'injected-rng',
+    })
+    v.check(
+      (await randomProvider.verifyPss({
+        publicKey: randomPublic,
+        message: 'injected-rng',
+        signature: randomSignature,
+      })) === true,
+      'VM 无全局 crypto + 注入 RNG 的 PSS 往返一致',
+    )
+
+    rngState.failAfter = 0
+    const exhaustedEncrypt = await failureCode(() =>
+      randomProvider.encryptOaep({ publicKey: randomPublic, plaintext: randomAesKey }),
+    )
+    v.check(
+      exhaustedEncrypt === 'unsupported',
+      'VM 注入 RNG 耗尽 → CryptoError(unsupported)（fail-closed，不回落 Math.random）',
+    )
+    const exhaustedKeygen = await failureCode(() => randomProvider.generateKeyPairPem())
+    v.check(
+      exhaustedKeygen === 'unsupported',
+      'VM 注入 RNG 池不足 → keygen CryptoError(unsupported)',
+    )
+    rngState.failAfter = Number.POSITIVE_INFINITY
+    const recoveredCipher = await randomProvider.encryptOaep({
+      publicKey: randomPublic,
+      plaintext: randomAesKey,
+    })
+    const recoveredPlain = await randomProvider.decryptOaep({
+      privateKey: randomPrivate,
+      ciphertext: recoveredCipher,
+    })
+    v.check(
+      toBase64(outerBytes(recoveredPlain)) === toBase64(randomAesKey),
+      'VM 注入 RNG 恢复后 provider 继续工作（randomBytes 注入已还原）',
+    )
+  }
+
+  // ---------- 7. 读数 ----------
   v.finish({
     singleLine: !/[\r\n]/.test(v.min.replace(/\r?\n$/, '')),
     vmLoadedWithoutNodeGlobals: typeof bareApi?.aesGcmEncrypt === 'function',
@@ -410,6 +835,11 @@ async function main(): Promise<void> {
       !/\beval\s*\(/.test(v.iife) &&
       !/\bnew\s+Function\b/.test(v.iife),
     apiShapeComplete,
+    fallbackIifeBytes,
+    fallbackVmKeygenMs,
+    fallbackRandomBytesUsed,
+    fallbackRandomEnsureCalls,
+    fallbackGlobalKeys,
     failures: v.failures,
   })
 }
