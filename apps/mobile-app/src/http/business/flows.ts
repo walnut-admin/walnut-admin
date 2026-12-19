@@ -1,5 +1,5 @@
 import type { SensitiveChallengeDescriptor } from '@walnut/request/sensitive-challenge'
-import type { AuthFlowEvent, StepUpPort } from '@walnut/request/types'
+import type { AuthFlowEvent, StepUpPort, StepUpResult } from '@walnut/request/types'
 import { parseSensitiveChallenge } from '@walnut/request/sensitive-challenge'
 
 /**
@@ -16,7 +16,7 @@ export const MOBILE_ACCOUNT_LOCKED_TITLE = '账号已锁定'
 export const MOBILE_ACCOUNT_LOCKED_FALLBACK =
   '账号已被锁定，当前设备暂时无法继续操作。请先解锁账号，再返回登录。'
 export const MOBILE_STEP_UP_FALLBACK_MESSAGE =
-  '该操作需要二次验证。请按服务端提示完成验证后点击“我已验证，继续”，本次操作只会重试一次。'
+  '该操作需要二次验证。请选择可用方式完成验证；通过后本次操作会自动重试一次，验证结果仅对本次操作有效。'
 export const ACCOUNT_LOCKED_NAV_DEBOUNCE_MS = 1_000
 
 export interface MobileHttpFlowNavigation {
@@ -85,8 +85,8 @@ export interface MobileStepUpState {
 
 interface PendingStepUp {
   id: number
-  promise: Promise<boolean>
-  resolve: (ok: boolean) => void
+  promise: Promise<StepUpResult>
+  resolve: (result: StepUpResult) => void
 }
 
 let sequence = 0
@@ -105,7 +105,7 @@ export function isMobileStepUpPending(): boolean {
  * 打开 step-up 指引页并等待用户选择。`meta` 非法 → resolve(false)（不导航）。
  * 并发 40119 共享同一待决页面（不会叠页 / 多次重放）。
  */
-export function openMobileStepUp(input: { meta?: Record<string, unknown> }): Promise<boolean> {
+export function openMobileStepUp(input: { meta?: Record<string, unknown> }): Promise<StepUpResult> {
   const challenge = parseSensitiveChallenge(input.meta)
   if (challenge === null) return Promise.resolve(false)
 
@@ -114,8 +114,8 @@ export function openMobileStepUp(input: { meta?: Record<string, unknown> }): Pro
   const id = ++sequence
   current = { id, challenge }
 
-  let resolve!: (ok: boolean) => void
-  const promise = new Promise<boolean>((settle) => {
+  let resolve!: (result: StepUpResult) => void
+  const promise = new Promise<StepUpResult>((settle) => {
     resolve = settle
   })
   pending = { id, promise, resolve }
@@ -129,15 +129,15 @@ export function openMobileStepUp(input: { meta?: Record<string, unknown> }): Pro
 }
 
 /** 结清当前 step-up（页面按钮 / 卸载调用）；带 `id` 时只结清对应那一次。 */
-export function resolveMobileStepUp(id: number, ok: boolean): void {
+export function resolveMobileStepUp(id: number, result: StepUpResult): void {
   if (pending === null || pending.id !== id) return
   const active = pending
   pending = null
   current = null
-  active.resolve(ok)
+  active.resolve(result)
 }
 
-/** `StepUpPort` 实现：40119 → 指引页 → 用户确认 true / 取消 false。 */
+/** `StepUpPort` 实现：40119 → 验证页 → 成功 `{ ticket }` / 取消 false。 */
 export function createMobileStepUpPort(): StepUpPort {
   return {
     verify: ({ meta }) => openMobileStepUp({ ...(meta === undefined ? {} : { meta }) }),

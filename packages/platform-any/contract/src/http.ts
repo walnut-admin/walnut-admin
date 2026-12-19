@@ -27,6 +27,11 @@ export const RequestHeaders = {
   SIGN_MODE: 'X-Sign-Mode',
   /** 原生签名通道的 per-session 密钥 ID（同样必须进 CORS allowHeader）。 */
   SIGN_KEY_ID: 'X-Sign-Key-Id',
+  /**
+   * 一次性高风险 step-up ticket（40119 后由 `/security/sensitive/verify` 签发，仅用于目标请求
+   * 的一次重放；消费即焚）。与 Sign v2 canonical 的 `ticketId` 字段同源，必须进 CORS allowHeader。
+   */
+  SIGN_TICKET: 'X-Sign-Ticket',
   SERIAL: 'X-Serial',
   TIMESTAMP: 'X-Timestamp',
   NONCE: 'X-Nonce',

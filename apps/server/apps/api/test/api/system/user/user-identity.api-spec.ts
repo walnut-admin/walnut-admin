@@ -5,6 +5,7 @@ import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-serv
 import { AppSmsService } from '@walnut-server/sms'
 import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
+import { generate } from 'otplib'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   bodyOf,
@@ -16,6 +17,7 @@ import {
 import { overrideAppSettings } from '../../helpers/app-settings'
 import {
   cleanupRootUserFixture,
+  obtainOpaqueReauthTicket,
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../../helpers/auth-login'
@@ -69,26 +71,17 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
   let verifyCodeService: AppTechCacheVerifyCodeService
 
   /**
-   * update/unbind 挂 account_critical 敏感守卫后，成功路径需先拿到与 status 端点
-   * 同级的授权键（`sensitive_op:<userId>:<deviceId>:<level>`，裸 Redis 键）；每个用例
-   * 结束统一撤销，避免授权泄漏把后续 40119 用例放行。
+   * Round7：敏感操作改为「每次请求一次性 ticket」。不测试验证链的用例由测试客户端
+   * 自动完成 40119 → challenge → 测试 ticket → 带 `X-Sign-Ticket` 重放一次（见
+   * `WalnutApiClient.enableSensitiveAutoStepUp`）；断言 40119 的用例临时关闭该开关。
+   * ticket 消费即焚，没有「撤销授权键」这回事。
    */
-  function sensitivePermissionKey(): string {
-    return `sensitive_op:${fixture!.userId}:${api.deviceId}:account_critical`
-  }
-
   async function grantSensitivePermission(): Promise<void> {
-    const redis = app.get(AppTechRedisService).getClient()
-    await redis.setEx(
-      sensitivePermissionKey(),
-      900,
-      JSON.stringify({ operationType: 'identity_manage', expiresAt: Date.now() + 900_000 }),
-    )
+    // 兼容旧调用点：开关已在 beforeAll 打开，无需预置任何 Redis 键。
   }
 
   async function revokeSensitivePermission(): Promise<void> {
-    const redis = app.get(AppTechRedisService).getClient()
-    await redis.del(sensitivePermissionKey())
+    // ticket 一次性消费，无需撤销。
   }
 
   /**
@@ -113,6 +106,23 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    api.enableSensitiveAutoStepUp()
+
+    // Round7：进入 40119 需有可用验证方式；给 fixture 绑 TOTP 作常驻 mfa 锚点，
+    // 既有 identity 状态机用例（未绑 security 邮箱时也会调高敏端点）语义不变。
+    const enrollTicket = await obtainOpaqueReauthTicket(api, app, fixture)
+    const gen = await api.root('POST', api.apiPath('/system/user/mfa/totp/generate'), {
+      reauthToken: enrollTicket,
+    })
+    expectOk(gen, 'totp generate (sensitive availability anchor)')
+    const generated = bodyOf<{ secret: string; totpId: string }>(gen).data
+    const bind = await api.root('POST', api.apiPath('/system/user/mfa/totp/bind'), {
+      name: 'uid-spec-anchor',
+      code: await generate({ strategy: 'totp', secret: generated.secret }),
+      tempTotpId: generated.totpId,
+      reauthToken: enrollTicket,
+    })
+    expectOk(bind, 'totp bind (sensitive availability anchor)')
 
     // 第二客户端 + 第二登录（value 占用冲突的请求方）
     apiB = await WalnutApiClient.create(app)
@@ -650,32 +660,37 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
   })
 
   it('update / unbind 未授权 → 40119（敏感守卫与 status 同级）', async () => {
-    // 无授权键：两条路径都在守卫层被拦（40119），不进入 service
-    const updateRes = await api.root(
-      'PUT',
-      api.apiPath('/system/user/identity/update/emailAddress/login'),
-      {
-        value: emailOf('unauthorized'),
-      },
-    )
-    expect(bodyOf(updateRes).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
-    )
+    api.enableSensitiveAutoStepUp(false)
+    try {
+      // 无授权键：两条路径都在守卫层被拦（40119），不进入 service
+      const updateRes = await api.root(
+        'PUT',
+        api.apiPath('/system/user/identity/update/emailAddress/login'),
+        {
+          value: emailOf('unauthorized'),
+        },
+      )
+      expect(bodyOf(updateRes).code).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+      )
 
-    const unbindRes = await api.root(
-      'DELETE',
-      api.apiPath('/system/user/identity/unbind/emailAddress/login'),
-    )
-    expect(bodyOf(unbindRes).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
-    )
+      const unbindRes = await api.root(
+        'DELETE',
+        api.apiPath('/system/user/identity/unbind/emailAddress/login'),
+      )
+      expect(bodyOf(unbindRes).code).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+      )
 
-    // 身份行未被改动（update 的 value 仍是上例绑定的值）
-    const rows: Array<{ c: number }> = await api.pgDataSource.query(
-      'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
-      [fixture!.userId, 'emailAddress', 'login'],
-    )
-    expect(rows[0]?.c).toBe(1)
+      // 身份行未被改动（update 的 value 仍是上例绑定的值）
+      const rows: Array<{ c: number }> = await api.pgDataSource.query(
+        'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
+        [fixture!.userId, 'emailAddress', 'login'],
+      )
+      expect(rows[0]?.c).toBe(1)
+    } finally {
+      api.enableSensitiveAutoStepUp(true)
+    }
   })
 
   it('update（rebind）→ 20000 改值并回 verified=false（null 判据改 != null；需敏感授权）', async () => {
@@ -771,19 +786,24 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
   })
 
   it('update-status → 40119（探测腿容错跳过缺失身份，email security 身份使验证流程可达）', async () => {
-    // phoneNumber/security 身份缺失 → 探测腿跳过（不再 getIdentityOrThrow → 40401）；
-    // password 通道已摘除；email security 身份在 → availableMethods=[email] →
-    // SensitiveOperationGuard 抛 40119（SensitiveVerificationFailed），前端据此走验证流程。
-    const res = await api.root(
-      'PUT',
-      api.apiPath('/system/user/identity/status/emailAddress/login'),
-      {
-        status: false,
-      },
-    )
-    expect(bodyOf(res).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
-    )
+    api.enableSensitiveAutoStepUp(false)
+    try {
+      // phoneNumber/security 身份缺失 → 探测腿跳过（不再 getIdentityOrThrow → 40401）；
+      // password 通道已摘除；email security 身份在 → availableMethods=[email] →
+      // SensitiveOperationGuard 抛 40119（SensitiveVerificationFailed），前端据此走验证流程。
+      const res = await api.root(
+        'PUT',
+        api.apiPath('/system/user/identity/status/emailAddress/login'),
+        {
+          status: false,
+        },
+      )
+      expect(bodyOf(res).code).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+      )
+    } finally {
+      api.enableSensitiveAutoStepUp(true)
+    }
   })
 
   it('unbind → 删行；status 回未绑定；再 unbind → 40401（需敏感授权）', async () => {

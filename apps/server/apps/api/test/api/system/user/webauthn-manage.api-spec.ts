@@ -12,6 +12,7 @@ import {
   registerRootUserFixture,
 } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * AU-08：WebAuthn 自助凭证管理（list / unbind）真实 HTTP 全链。
@@ -91,6 +92,9 @@ describe('system/user/mfa/webauthn 自助凭证列表与解绑（真实 HTTP 全
     otherFixture = await registerRootUserFixture(app, api.pgDataSource, `webauthn-other-${seed8}`)
 
     api.setAuth(await performHttpOpaqueLogin(api, app, fixture))
+    // Round7：webauthn 解绑走敏感 step-up；给 fixture 一个 security email 锚点
+    // （不参与 webauthn 因子断言），保证「未完成既有因子证明」用例仍能到达业务 40115。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'webauthn')
 
     cred1Id = await insertWebauthnCredential({
       userId: fixture.userId,

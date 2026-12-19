@@ -30,6 +30,7 @@ import {
   SecuritySensitiveCheckResponseDTO,
   SecuritySensitiveService,
   SecuritySensitiveVerifyRequestDTO,
+  SecuritySensitiveVerifyResponseDTO,
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
   WalnutAdminConstVerifyMethod,
@@ -110,14 +111,16 @@ export class SecuritySensitiveController {
   }
 
   /**
-   * Verify user identity and grant permission
+   * Verify user identity and issue a one-time step-up ticket bound to the pending target request.
+   * 成功返回 `{ ticket, expiresAt }`；客户端把 ticket 放进 `X-Sign-Ticket` 重放目标请求一次。
    */
   @Post('verify')
   @HttpCode(HttpStatus.OK)
   @WalnutTx()
   @ApiWalnutOkResponse({
-    description: 'Verify identity and grant sensitive permission',
-    primitive: 'boolean',
+    description:
+      'Verify identity for the pending sensitive request and issue a one-time X-Sign-Ticket',
+    DTO: SecuritySensitiveVerifyResponseDTO,
   })
   async verify(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -145,19 +148,23 @@ export class SecuritySensitiveController {
     const metricClientType = req.auth?.subject?.clientType ?? user.ct ?? 'unknown'
     const metricFactor = resolveMfaVerifyFactor(dto.credential)
 
+    let issued: Awaited<ReturnType<SecuritySensitiveService['verifyAndIssueTicket']>>
     try {
-      await this.sensitiveService.verifyAndGrantPermission(
-        user.userId,
+      issued = await this.sensitiveService.verifyAndIssueTicket({
+        userId: user.userId,
         deviceId,
-        dto.level,
+        sid: user.sid ?? '',
+        realm: user.realm ?? req.auth?.subject?.realm ?? 'admin',
+        level: dto.level,
         operationType,
-        dto.method,
-        dto.credential,
-        strategy.supportedMethods,
+        challengeId: dto.challengeId,
+        method: dto.method,
+        credential: dto.credential,
+        supportedMethods: strategy.supportedMethods,
         // B7c 归一：security/sensitive 收口 —— 传 ctx.em（写腿全在 Redis / 已迁 PG 的
         // identity 读腿，事务句柄签名随批次迁 em；上游 em 形参未接线，见 service 注释）
-        ctx.em,
-      )
+        em: ctx.em,
+      })
     } catch (error) {
       if (isMfaVerify) {
         this.authMetrics?.recordMfaVerify({
@@ -179,6 +186,10 @@ export class SecuritySensitiveController {
       })
     }
 
-    return true
+    // 只回给当前客户端一次：`{ ticket, expiresAt }`；`ttlSeconds` 不进行 DTO 序列化。
+    return new SecuritySensitiveVerifyResponseDTO({
+      ticket: issued.ticket,
+      expiresAt: issued.expiresAt,
+    })
   }
 }

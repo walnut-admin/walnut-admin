@@ -36,7 +36,9 @@
 | 缓存 | `risk:failed_login:<identifier>:<deviceId>`               | 失败登录计数（Hash，15 分钟），达阈值临时封 IP                                                                                                                                                                                                                                                 |
 | 缓存 | `risk:ip_blacklist:<normalizedIp>`                        | 临时 IP 黑名单，TTL 1800 秒                                                                                                                                                                                                                                                                    |
 | 缓存 | `risk:challenge:<scope>:<值...>:<factor>`                 | 已处理的 critical factor，TTL 24 小时                                                                                                                                                                                                                                                          |
-| 缓存 | `sensitive_op:<userId>:<deviceId>:<level>`                | 敏感操作授权键，TTL 15 分钟                                                                                                                                                                                                                                                                    |
+| 缓存 | `SECURITY:SENSITIVE:CHALLENGE:<challengeId>`              | 40119 挑战（绑定 user/device/sid/realm/action/resourceHash/bodyHash + level/operationType），TTL 120s；验证成功后 `GETDEL` 消费                                                                                                                                                                |
+| 缓存 | `SECURITY:SENSITIVE:TICKET:<sha256(ticket)>`              | 一次性 step-up ticket 记录（TTL **45s**；只存 hash 不存原文；Lua `GET+DEL` 原子消费 + 绑定核对）                                                                                                                                                                                               |
+| 缓存 | `SECURITY:SENSITIVE:TICKET:USED:<sha256(ticket)>`         | 已消费墓碑（TTL 300s；仅用于区分重放 / 过期 / 未知，不是授权）；旧 `sensitive_op:*` 不再读写                                                                                                                                                                                                   |
 
 ## 3. 接口清单 {#endpoints}
 
@@ -51,8 +53,8 @@
 | GET `/security/rsa/public-key`                     | Sign/JWT/CAP Free                                                                                                 | 返回服务端当前 RSA 公钥（不是登记客户端公钥）                                                                                                                                                              |
 | POST `/security/cap/challenge`                     | CAP/JWT/Device/Lock Free + SignFree + Throttle                                                                    | cap.js 挑战；`@FreeResponse`，无统一响应壳                                                                                                                                                                 |
 | POST `/security/cap/redeem`                        | 同上                                                                                                              | 校验 PoW 解；成功写 `CAPJS_TOKEN` cookie 或返回 token；token 一次性；`CapGuard` 按 cookie 优先 + `X-Cap-Token` header 回落（仅具备 CAP 能力 / 声明端有效且设备可信的载体；浏览器路径与错误码不变）         |
-| GET `/security/sensitive/check`                    | 全链（JWT 生效）                                                                                                  | 查询某安全等级是否需要二次验证、剩余秒数、可用方式                                                                                                                                                         |
-| POST `/security/sensitive/verify`                  | 全链 + `@WalnutTx()`                                                                                              | 校验凭据并写 15 分钟授权键；授权是设备级的，客户端重放原请求即可                                                                                                                                           |
+| GET `/security/sensitive/check`                    | 全链（JWT 生效）                                                                                                  | 能力探测：恒 `needsVerification=true` + 可用验证方式（ticket 一次一证，无设备级持久授权 / 剩余秒数）                                                                                                       |
+| POST `/security/sensitive/verify`                  | 全链 + `@WalnutTx()`                                                                                              | 带 40119 的 `challengeId` 校验凭据 → `GETDEL` 消费 challenge → 返回一次性 `{ ticket, expiresAt }`（TTL 45s，`X-Sign-Ticket` 重放目标请求；不再写 15 分钟设备级授权键）                                     |
 | POST `/app/monitor/user/state`                     | Sign/JWT/CAP/Device Free                                                                                          | 匿名心跳可用；只有携带验签通过 AT 时才采信客户端自报 `userId`                                                                                                                                              |
 | GET `/auth/sessions`                               | 全链（登录即可）                                                                                                  | 本人会话列表；风控敏感度归 `fail-open`（读操作不签发凭据）                                                                                                                                                 |
 | DELETE `/auth/sessions/:sid`                       | 全链 + `@WalnutTx()`                                                                                              | 按会话踢本人会话；风控 `fail-open`（撤销方向必须能自救下线）                                                                                                                                               |
@@ -189,7 +191,7 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 
 - 时间窗 5 分钟；nonce 必须 32 位十六进制，`SET NX EX` 写入，重复即 40112；TTL **660 秒**（P2-6）。
 - 四端统一 browser 语义：**均先记 nonce 后验签**（P3-1 记录，`sign.guard.ts`；旧 native「验签后写」已随统一分支移除）；时间窗越界 / 格式错统一 40112（旧 native 40113 不再用于时间戳）。
-- `SIGN_TICKET` 首次请求自动签发，缓存与 cookie 不一致 → 40112；缓存存在但 cookie 缺失 → 接受并重发同值。它是**设备级长期 cookie**，不是一次性票据；**native 完全跳过 signTicket**（不读不写不 Set-Cookie）。
+- `SIGN_TICKET` 首次请求自动签发，缓存与 cookie 不一致 → 40112；缓存存在但 cookie 缺失 → 接受并重发同值。它是**设备级长期 cookie**，不是一次性票据；**native 完全跳过 signTicket**（不读不写不 Set-Cookie）。它只服务 v1 签名缓存，与敏感操作的 `X-Sign-Ticket` 一次性 step-up ticket **无关**。
 - 设备 AES 密钥缺失/过期 → 40113；其余签名问题 → 40112。v1 的 `P2-5` body 扁平碰撞仍是已记录未修项。
 - 已登录请求的双因子派生失败**不降级单因子**（P0-2），直接 40112。
 - **R2 PoP 握手（Round6）**：`POST /security/sign/challenge`（提交公钥 + `force` → 120s 一次性挑战，绑定 deviceId + 公钥指纹 + force）→
@@ -200,13 +202,69 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 - **`sessionKey` 与 `exportKey`**：`sessionKey` 是签名根（Redis 只存 hash；登录响应返回，refresh / MFA 不重发）；`exportKey` 是**客户端加密根**（所有认证方式在客户端获得：OPAQUE 用 `finishOpaqueLogin().exportKey`，其他登录本地 CSPRNG 生成；服务端不签发 / 不返回 / 不参与；旧 `sessionDataKey` / `sessionExportKey` 已移除；**不参与签名派生**）。
   v2 的 `kReq` / `kResp` 由 `sessionKey` hash + `aesKey` + epoch 派生（规划），不消费 `exportKey`。详见 [Auth 路线图 §2.9](../../roadmap/auth.md)。
 
-### 5.5 敏感操作 {#sensitive}
+### 5.5 敏感操作：一次性 step-up ticket {#sensitive}
 
-- 守卫要求已登录；Redis `sensitive_op:<userId>:<deviceId>:<level>` 存在即放行（15 分钟）。
-- 不存在 → 40119，`meta` 里带 `checkVerificationStatus` 的结果，外加 `level` 与 `operationType`——这两个是 `/security/sensitive/verify` 的必填入参，客户端无法从请求自身推导。
-- 验证方式策略在 `apps/server/libs/security/src/sensitive/sensitive.config.ts` 的 `SECURITY_LEVEL_STRATEGIES`；没有一次性 ticket，授权是设备级的，验证通过后重放原请求。
-  **规划（未实施）**：v2 高风险 ticket 将改为一次性 step-up ticket（绑定 action / resource / bodyHash，30–60s、原子消费），替代「15 分钟内可重放原请求」；
-  过渡期旧 `sensitive_op` 语义保留作回滚；详见 §9。
+> **Round7 P0（2026-12-20）落地**：15 分钟设备级授权（`sensitive_op:<userId>:<deviceId>:<level>`）已**下线** ——
+> 不再写、不再读、遗留键也不放行；敏感操作改为**一次性、与目标请求绑定**的 step-up ticket。
+
+- **40119 挑战**：目标高敏端点无票 / 票无效 / 过期 / 重放 / 绑定不符时，守卫抛 40119。`meta` 含
+  `needsVerification / level / operationType / availableMethods / preferredMethod`，外加
+  **`challengeId` / `challengeExpiresAt` / `reason`**。同时服务端把本次请求事实固化进
+  `SECURITY:SENSITIVE:CHALLENGE:<challengeId>`（TTL 120s）：`userId / deviceId / sid / realm /
+  action`（`METHOD + route pattern`，route 不可用时回落 `Controller.handler`）/ `resourceHash`
+  （路由参数 + query 的稳定序列化）/ `bodyHash`（请求体稳定 JSON 的 SHA-256）/ `level /
+  operationType`。**客户端无法在 verify 时改写 action / resource / body**。
+  `reason` 取值：`ticket_missing` / `ticket_invalid` / `ticket_expired` / `ticket_unknown` /
+  `ticket_replayed` / `ticket_binding_mismatch`（用于区分提示；均复用 40119，不新增 contract 码）。
+- **验证与签发**：`POST /security/sensitive/verify` 必须带 40119 下发的 `challengeId`（缺省 →
+  40099 DTO 必填）。服务端先核对 challenge 与调用者的 `userId/deviceId/sid/realm/level/
+  operationType`（不符 → 40000 `sensitiveChallengeMismatch`，不消费 challenge），再按
+  `SECURITY_LEVEL_STRATEGIES` 校验凭据（错码 → 40000 `verificationFailed`；不可用方式 →
+  `verifyMethodNotAllowed`；无可用方式 → `noVerifyMethodAvailable`；错码 / 不可用方式**不消费**
+  challenge，可原地重试）。成功后 `GETDEL` 原子消费 challenge（并发 verify 只有一个成功，其余
+  40000 `sensitiveChallengeInvalid`），生成 `st_<expiresAtBase36>_<base64url(32B)>`（随机部分
+  256 bit）并返回 `{ ticket, expiresAt }`（TTL **45s**）。Redis 只存
+  `SECURITY:SENSITIVE:TICKET:<sha256(ticket)>` 记录，不存原文、不写日志。
+- **目标请求消费**：客户端把 ticket 放进 **`X-Sign-Ticket`** 头重放同一目标请求**一次**。守卫用
+  Lua 原子 `GET → DEL → SET USED 墓碑`（`SECURITY:SENSITIVE:TICKET:USED:<sha256>`，TTL 300s），
+  再逐字段核对绑定（userId / deviceId / sid / realm / action / resourceHash / bodyHash / level /
+  operationType）；全部一致才放行。**消费即焚**：校验通过后在 handler 执行前已消费，业务失败也必须
+  重新验证（换取「至多一次」+ 并发安全；避免业务重试 / 并发重放同一张票）。换 body / 换资源 /
+  换端点 / 跨用户 / 跨设备（sid）/ 过期 / 重放都会失败（`meta.reason` 区分），且票已焚；
+  已用墓碑用于把「重放」与「过期 / 未知」区分开。
+- **客户端重试语义**：`@walnut/request` 的 `StepUpPort.verify` 可返回 `{ ticket, expiresAt }`；
+  runtime 把 ticket 放进重放 `RequestState`，在 `prepare` 的 signer 调用**之前**写入
+  `X-Sign-Ticket`（Sign v2 canonical 的 `ticketId` 与之同源；v1 不覆盖 header），重放一次；
+  每请求 `stepUp` 预算只有 1 次 —— 重放后仍 40119（重放 / 过期 / 绑定不符）不再弹窗、不再循环。
+  `POST /security/sensitive/verify` 自身在端点表里关闭 `stepUpRetry`（防递归弹窗）。admin 的
+  VerifyAuth 弹窗用 `challengeId` 换 ticket；miniapp / mobile 的 step-up 页采集可用方式 +
+  验证码（SMS / email 走 `send-code/security`）并返回 ticket。`X-Sign-Ticket` 已进
+  `@walnut/contract` 的 `RequestHeaders`（CORS allowHeader 自动派生）。
+- **旧 15 分钟设备级授权下线**：`GET /security/sensitive/check` 恒返回 `needsVerification: true`
+  - 可用验证方式（仅能力探测；不存在「本设备已授权」的持久状态）；`sensitive_op:*` 不再读写，
+    手工种入遗留键也不会放行（`sensitive-ticket.api-spec.ts` 有负向断言）。
+- **覆盖清单（显式，不套全写接口）**：
+  - `account_critical` + `identity_manage`：身份 unbind / update / status / OAuth unbind（既有）、
+    锁屏偏好 `PATCH /system/user/lock/preference`、设备解绑
+    `DELETE /system/user/device/force-quit/:deviceId`、MFA 凭证变更（TOTP unbind / status /
+    backup-codes regenerate、WebAuthn unbind）。
+  - `account_critical` + `password_change`：`POST /auth/opaque/user/change-password/finish`
+    （策略补 `email` 通道；原有 OPAQUE reauth ticket 仍必需，两者叠加）。
+  - `admin_critical` + `user_admin_manage`：既有 `SensitiveForTarget`（高角色目标 user
+    update/delete、opaque admin password update/clear、lock reset）、auth policy 写
+    （`PATCH /system/auth-policy/:realm/:clientType`、`.../status`）、policy-center 写
+    （`app-settings` / `modes` / `rollback`）、系统设备 lock/unlock/ban/unban、
+    `DELETE /app/monitor/user/force-quit/:id`。
+  - **不在本轮**：常规业务 CRUD（role/menu/dept/dict/...）、desktop device-key
+    register/rotate/revoke（登录时自动 sync，无交互 step-up 可用，需单独设计）、读取；
+    敏感数据导出当前仓内无导出端点；`SIGN_TICKET` 设备长期 cookie（v1 签名用）与
+    `X-Sign-Ticket` 一次性 step-up ticket 是两回事。
+  - **并存的独立再认证**：OPAQUE reauth ticket（旧口令 / OTP，300s，绑定
+    user/device/sid/operation，一次性）与 `MFA_ENROLL` ticket 继续用于改密 start / 绑定 MFA；
+    它们与 step-up ticket 叠加，不互相替代。
+- **审计**：`AuthAuditService` 新事件 `sensitive_ticket`（`stage=challenge|issue|consume`；
+  outcome success/failure；reason；action / hash 前缀 / challengeRef / ticketRef）。不记录 ticket
+  原文、验证码、口令、请求体或 PII。`admin_sensitive`（目标保护）与既有审计保留。
 - **身份绑定 `POST /system/user/identity/check/:type/:purpose` 会触发发码**（条件式）：2026-12-17 复审修复后与 `send-code` 一并复用 OTP 的 `sendEnable` 通道开关、防滥用 / 日预算、`VisitorDeny` 与同款动态限流（`OtpThrottleGuard` + `OtpSettingService` 的 `sendLimit` / `sendTtl`，tracker = `identifier:ip`）；path param 的 `emailAddress` / `phoneNumber` 映射到 email / sms 通道。`check` 对已绑定 / 已占用的标识**不发真码**（仍做同形 Redis 往返缓解计时侧信道），HTTP 层恒返回接受（`true`），不暴露目标是否存在；admin 自服务文案使用条件式中性提示（`app.selfService.identity.codeRequested` / `codeHint` 暂为本地 fallback-only locale key）。
 
 ### 5.6 CSRF：SameSite + Origin 校验 {#csrf}
@@ -247,7 +305,7 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 | RT 重用宽限        | Policy Center `auth.session.runtime.reuseGraceSeconds`（0..300，默认 10 秒；代码常量兜底） | `PolicyCenterRuntimeService` → `AuthRefreshSharedService.resolveReuseGraceSeconds()`；observe 仅预览、enforce 才应用                                      |
 | 会话绝对上限       | `auth_client_policy.absolute_ttl` > `REALM_POLICY` 默认（admin 7 天 / app 30 天）          | `apps/server/libs/config/src/modules/auth.config.ts` + contract `REALM_POLICY`；env 兜底已移除（ADR 0046）                                                |
 | 设备信任期         | Policy Center `auth.session.runtime.deviceTrustDays`（1..365，默认 30 天；代码常量兜底）   | `PolicyCenterRuntimeService` → `SysUserDeviceRepositoryService.resolveTrustedExpiredDays()` / `resolveTrustedExpiredAt()`；observe 不生效                 |
-| 敏感操作授权       | `EXPIRY_SECONDS`（15 分钟，设备级）                                                        | `apps/server/libs/security/src/sensitive/sensitive.service.ts`                                                                                            |
+| 敏感操作 ticket    | challenge 120s / ticket **45s** / 已用墓碑 300s（一次性、请求绑定）                        | `apps/server/libs/security/src/sensitive/sensitive-ticket.ts` + `sensitive.service.ts`；旧 15 分钟 `sensitive_op:*` 已下线                                |
 | 签名时间窗 / nonce | 5 分钟 / 一次性（`SET NX EX`）                                                             | `apps/server/libs/guards/src/guards/sign.guard.ts` + `apps/server/libs/security/src/sign`                                                                 |
 | CAP 凭据缓存       | `min(ttl, 20min)`                                                                          | `apps/server/libs/guards/src/guards/cap.guard.ts`                                                                                                         |
 | 全端 / 按 sid 撤销 | 无固定上限；受策略 `max_sessions` / `on_new_login` 约束                                    | `apps/server/libs/auth/src/modules/session/**` + `auth_client_policy`（env 兜底已移除）                                                                   |
@@ -275,14 +333,20 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 | 40124                 | RT 重用（旧 jti 超过宽限期重放）                           | JwtRefreshGuard / 刷新链       |
 | 42900                 | 请求过于频繁（HTTP 200 + `body.code`）                     | Throttle                       |
 
+**40119 / verify 细分语义（不新增 contract 码）**：
+
+- 40119 的 `meta.reason`：`ticket_missing`（无 `X-Sign-Ticket`）、`ticket_invalid`（格式非法 / Redis 异常 fail-closed）、`ticket_expired`（记录过期 / 内嵌过期已过且 key 消失）、`ticket_unknown`（未来有效期但 key 不存在 / 墓碑已过期）、`ticket_replayed`（墓碑命中：已消费后重放）、`ticket_binding_mismatch`（换 body / 换资源 / 换端点 / 跨用户 / 跨设备 / 跨 sid / level·operation 不符）。`meta` 同时给新的 `challengeId` / `challengeExpiresAt`，客户端可重新验证一次；`stepUp` 预算每请求 1 次，重放仍 40119 不再循环。
+- `POST /security/sensitive/verify` 失败统一 40000：`business.auth.verificationFailed`（错码）、`verifyMethodNotAllowed`（方式不可用）、`noVerifyMethodAvailable`（无可用方式）、`sensitiveChallengeInvalid`（challenge 缺失 / 过期 / 已消费 / 被并发抢走）、`sensitiveChallengeMismatch`（challenge 与调用者或操作不符）。缺 `challengeId` → 40099（DTO 必填）。错码 / 不可用方式不消费 challenge（可原地重试）。
+- **消费即焚**：ticket 在业务 handler 前已消费；业务失败（如 keep-one 40000）也需重新验证。目标是安全上「至多一次」，不是业务幂等键。
+
 ## 7. 测试覆盖 {#tests}
 
-| 层         | 文件                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API        | `apps/server/apps/api/test/api/platform/guard-matrix.api-spec.ts`、`cap-guard.api-spec.ts`、`cap-throttle.api-spec.ts`、`throttle.api-spec.ts`、`api/security/security.api-spec.ts`、`sign-guard.api-spec.ts`、`sensitive-totp.api-spec.ts`、`api/system/device/device-guard.api-spec.ts`、`device.api-spec.ts`、`api/auth/jwt-guard.api-spec.ts`（浏览器 AT + 裸 header → 40101）、`api/auth/refresh-rotation.api-spec.ts`（跨站 Origin → 40000）                                                                                             |
-| 集成（PG） | `apps/server/apps/api/test/integration/device/device.purge.cache.int-spec.ts`、`device.purge.pg.int-spec.ts`、`device.user-device.monitor.pg.int-spec.ts`                                                                                                                                                                                                                                                                                                                                                                                      |
-| 纯单测     | `apps/server/libs/guards/src/guards/__tests__/ip.guard.spec.ts`、`security.guard.spec.ts`、`device.guard.spec.ts`、`cap.guard.spec.ts`、`risk.guard.spec.ts`、`risk.sensitivity.spec.ts`、`sign.guard.spec.ts`、`lock.guard.spec.ts`、`throttler.guard.spec.ts`、`apps/server/libs/security/src/sensitive/__tests__/sensitive.config.spec.ts`、`sensitive.service.spec.ts`、`apps/server/libs/auth/src/modules/jwt/__tests__/jwt-access.strategy.spec.ts`、`apps/server/apps/api/src/modules/auth/__tests__/auth-request-origin.guard.spec.ts` |
-| 架构漂移   | `apps/server/apps/api/test/architecture/guard-order.drift.spec.ts`、`device-id-form.drift.spec.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 层         | 文件                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API        | `apps/server/apps/api/test/api/platform/guard-matrix.api-spec.ts`、`cap-guard.api-spec.ts`、`cap-throttle.api-spec.ts`、`throttle.api-spec.ts`、`api/security/security.api-spec.ts`、`sign-guard.api-spec.ts`、`sensitive-totp.api-spec.ts`（TOTP/备用码 → ticket 全链）、**`sensitive-ticket.api-spec.ts`（换 body/resource/action、跨用户/设备、过期/未知/重放、并发抢票、challenge 跨用户、旧 grant 拒绝、审计）**、`api/system/device/device-guard.api-spec.ts`、`device.api-spec.ts`、`api/auth/jwt-guard.api-spec.ts`（浏览器 AT + 裸 header → 40101）、`api/auth/refresh-rotation.api-spec.ts`（跨站 Origin → 40000）                                                                                                                                                       |
+| 集成（PG） | `apps/server/apps/api/test/integration/device/device.purge.cache.int-spec.ts`、`device.purge.pg.int-spec.ts`、`device.user-device.monitor.pg.int-spec.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 纯单测     | `apps/server/libs/guards/src/guards/__tests__/ip.guard.spec.ts`、`security.guard.spec.ts`、`device.guard.spec.ts`、`cap.guard.spec.ts`、`risk.guard.spec.ts`、`risk.sensitivity.spec.ts`、`sign.guard.spec.ts`、`lock.guard.spec.ts`、`throttler.guard.spec.ts`、`sensitive-target.guard.spec.ts`、`apps/server/libs/security/src/sensitive/__tests__/sensitive.config.spec.ts`、`sensitive.service.spec.ts`、**`sensitive-ticket.spec.ts`（稳定序列化/hash/随机性/过期格式）**、`apps/server/libs/auth/src/modules/jwt/__tests__/jwt-access.strategy.spec.ts`、`apps/server/apps/api/src/modules/auth/__tests__/auth-request-origin.guard.spec.ts`、`packages/business/request/src/{runtime,sensitive-challenge,endpoints}.test.ts`（ticket → `X-Sign-Ticket` 重放一次 / 不循环） |
+| 架构漂移   | `apps/server/apps/api/test/architecture/guard-order.drift.spec.ts`、`device-id-form.drift.spec.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## 8. 关联 ADR 与计划 {#related}
 
@@ -310,25 +374,23 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 - **P2-5 未修**：v1 canonical 对 body 扁平化（`objectToPaths`）后排序拼接，`{"a.b":1}` 与 `{"a":{"b":1}}` 等可能同串；
   当前只记录、不改 wire。
 - **无响应完整性**：响应依赖 TLS，字段级信封只覆盖少数端点；没有「响应绑定本次请求」的签名。
-- **无服务端 challenge**：`SIGN_TICKET` 是设备级长期 cookie；没有一次性、内容绑定的高风险操作票据。
-- **敏感操作 15 分钟设备级授权可重放**：`sensitive_op:<userId>:<deviceId>:<level>` 验证通过后可重放原请求 / 换 body；没有「一次一证 + 动作 / 资源 / body 绑定」。
-  这是 Round6 大厂调研（G5）与本计划共同认为最明确的真实边界缺口；v2 高风险 ticket 要替代它。
+- **敏感操作一次性 step-up ticket 已于 Round7 P0 落地**（§5.5）：`sensitive_op:*` 15 分钟设备级授权已下线；`challenge → verify → X-Sign-Ticket → 原子消费` 绑定 user/device/sid/realm/action/resource/body，45s、消费即焚。仍**未**做的是 v2 通用 `POST /security/sign/ticket`（批量 / 每请求票）与 ticket 内 CAP / Risk 判定摘要绑定；`SIGN_TICKET` 设备级长期 cookie 仍是 v1 签名缓存。
 - **无版本 / epoch 治理**：浏览器没有版本头；请求 / 响应不做密钥分域；P2-6 的 660s nonce TTL 是 v1 的修补，不是版本化窗口。
 - **设备证明 / 第三方风控缺位**：没有 Play Integrity / App Attest；没有边缘 WAF / Bot Management。R2 PoP-A 已合并，但 B 类（旧钥 proof / 设备绑定）仍未做。
 
 ### 9.2 规划中的目标（80% 简化版，详见计划 §3）
 
-| 能力                         | 规划口径                                                                                                                                                                                                                       | 状态                                                       |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| canonical v2 + raw body hash | 长度前缀字段（含 content-type）+ 实际请求体字节 SHA-256；不再扁平化；去掉 UA；一次性修 P2-5                                                                                                                                    | **未实施**                                                 |
-| 版本协商                     | `X-Sign-Version: 2`（缺省 = v1）+ `X-Sign: v2.<kid>.<hmac>` 信封；服务端显式分派、版本 / 前缀不一致 fail-closed、无静默降级；双读 + 指标 + 回滚                                                                                | **未实施**                                                 |
-| epoch / purpose HKDF 分域    | `kReq` / `kResp` = `HKDF(sessionKeyHash, salt=aesKey, info="walnut-reqsign-v2:{req,resp}:"+epoch)`；`kid = e<epoch>`；`exportKey`（客户端加密根）不参与                                                                        | **未实施**                                                 |
-| 一次性 ticket（高风险操作）  | `POST /security/sign/ticket` → 60s、一次性、绑定 `sid/deviceId/kid/method/path/bodyHash`；签发以 CAP / step-up 通过为前提并记录 `riskDecisionId`；`X-Sign-Ticket` + `GETDEL` 消费；**端点保护清单（sign tier）**声明哪些路由要 | **未实施**；不做每请求全量 ticket（批量预取 P1 可选）      |
-| 响应签名                     | `X-Response-Sign: v2.<kid>.<hmac>`；签名 `requestNonce + status + bodyHash`；先成功 JSON，客户端 fail-closed；SSE / 文件 / CAP / 错误壳首版不签                                                                                | **未实施**                                                 |
-| v2 nonce / 时间窗            | `SECURITY:SIGN:V2:NONCE:<kid>:<nonce>`；v2 past 120s / future 60s（可配置）；v1 ±5 分钟 / 660s 不变                                                                                                                            | **未实施**                                                 |
-| 设备证明 / 风险绑定          | 80% 首版无第三方证明；CAP / Risk 结果通过 ticket 绑定（80% 内）；P1 独立 `riskRef`；P2 Play Integrity / App Attest / DeviceCheck；第三方 WAF / Bot Management 为 P2 可选                                                       | **未实施**；`SIGN_TICKET` / CAP / Risk / Device 仍是现行层 |
-| 灰度 / 回滚 / 可观测         | 按端先 admin-web → desktop → miniapp / mobile（native 已 browser-style，v2 需客户端适配）；按版本 / 失败原因 / ticket / 响应签名指标；版本注册表 / 端点保护清单 / 影子对拍（P1）；配置可回滚                                   | **未实施**                                                 |
-| native browser-only          | **Round6 已落地**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）；四端已 browser-style、旧 `signKey` 40112；v2 首版只覆盖浏览器通道，P1 再接 native（客户端适配 / 旧端升级）                   | **已落地；v2 接 native 未实施**                            |
+| 能力                         | 规划口径                                                                                                                                                                                                                       | 状态                                                                                                                                                                                                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| canonical v2 + raw body hash | 长度前缀字段（含 content-type）+ 实际请求体字节 SHA-256；不再扁平化；去掉 UA；一次性修 P2-5                                                                                                                                    | **未实施**                                                                                                                                                                                                                                                                    |
+| 版本协商                     | `X-Sign-Version: 2`（缺省 = v1）+ `X-Sign: v2.<kid>.<hmac>` 信封；服务端显式分派、版本 / 前缀不一致 fail-closed、无静默降级；双读 + 指标 + 回滚                                                                                | **未实施**                                                                                                                                                                                                                                                                    |
+| epoch / purpose HKDF 分域    | `kReq` / `kResp` = `HKDF(sessionKeyHash, salt=aesKey, info="walnut-reqsign-v2:{req,resp}:"+epoch)`；`kid = e<epoch>`；`exportKey`（客户端加密根）不参与                                                                        | **未实施**                                                                                                                                                                                                                                                                    |
+| 一次性 ticket（高风险操作）  | `POST /security/sign/ticket` → 60s、一次性、绑定 `sid/deviceId/kid/method/path/bodyHash`；签发以 CAP / step-up 通过为前提并记录 `riskDecisionId`；`X-Sign-Ticket` + `GETDEL` 消费；**端点保护清单（sign tier）**声明哪些路由要 | **部分落地（Round7 P0）**：敏感 step-up 版（§5.5：challenge → verify → 45s ticket → Lua 原子消费，绑定 action/resource/body/user/device/sid）已实施；通用 `/security/sign/ticket`、CAP/Risk 摘要绑定、端点保护全量清单仍**未实施**；不做每请求全量 ticket（批量预取 P1 可选） |
+| 响应签名                     | `X-Response-Sign: v2.<kid>.<hmac>`；签名 `requestNonce + status + bodyHash`；先成功 JSON，客户端 fail-closed；SSE / 文件 / CAP / 错误壳首版不签                                                                                | **未实施**                                                                                                                                                                                                                                                                    |
+| v2 nonce / 时间窗            | `SECURITY:SIGN:V2:NONCE:<kid>:<nonce>`；v2 past 120s / future 60s（可配置）；v1 ±5 分钟 / 660s 不变                                                                                                                            | **未实施**                                                                                                                                                                                                                                                                    |
+| 设备证明 / 风险绑定          | 80% 首版无第三方证明；CAP / Risk 结果通过 ticket 绑定（80% 内）；P1 独立 `riskRef`；P2 Play Integrity / App Attest / DeviceCheck；第三方 WAF / Bot Management 为 P2 可选                                                       | **未实施**；`SIGN_TICKET` / CAP / Risk / Device 仍是现行层                                                                                                                                                                                                                    |
+| 灰度 / 回滚 / 可观测         | 按端先 admin-web → desktop → miniapp / mobile（native 已 browser-style，v2 需客户端适配）；按版本 / 失败原因 / ticket / 响应签名指标；版本注册表 / 端点保护清单 / 影子对拍（P1）；配置可回滚                                   | **未实施**                                                                                                                                                                                                                                                                    |
+| native browser-only          | **Round6 已落地**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）；四端已 browser-style、旧 `signKey` 40112；v2 首版只覆盖浏览器通道，P1 再接 native（客户端适配 / 旧端升级）                   | **已落地；v2 接 native 未实施**                                                                                                                                                                                                                                               |
 
 ### 9.3 明确不做 / 边界（不写成已实现或承诺）
 

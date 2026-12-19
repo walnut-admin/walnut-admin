@@ -15,7 +15,7 @@ import {
   E2E_REDIS_PASS,
   E2E_REDIS_PORT,
 } from '../scripts/env.ts'
-import { SENSITIVE_OP_KEY_PREFIX, ServerCacheKey, ServerRiskKey } from './server-consts.ts'
+import { ServerCacheKey, ServerRiskKey } from './server-consts.ts'
 
 /** `AppTechCacheService` 的全局前缀（cache.service.ts 的 getWalnutAdminCacheKey） */
 const CACHE_PREFIX = ServerCacheKey.PREFIX
@@ -485,8 +485,8 @@ export function deviceScopedKeyPatterns(deviceId: string): string[] {
     `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_CAP_TOKEN}:${deviceId}:*`,
     `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_RSA_PUB_KEY}:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_LOCK}:*:${deviceId}`,
-    // 敏感操作二次验证授权键（SecuritySensitiveService，裸 Redis 键，TTL 15 分钟）
-    `${SENSITIVE_OP_KEY_PREFIX}:*:${deviceId}:*`,
+    // 敏感操作 step-up ticket（Round7）：`SECURITY:SENSITIVE:{CHALLENGE,TICKET,TICKET:USED}:*`
+    // 不以 deviceId 分槽（challenge / ticket hash 为键），TTL 45–300s，按 TTL 自然过期，不在此删除。
     `${ServerCacheKey.APP_MURLOCK}:CAP:${deviceId}`,
     `${ServerCacheKey.APP_MURLOCK}:DEVICE:IP_CHANGE:${deviceId}`,
     `${ServerCacheKey.APP_MURLOCK}:LOCK_GUARD:*:${deviceId}`,

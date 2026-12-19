@@ -794,6 +794,64 @@ describe('runtime：CAP / step-up / deviceReset / forbidden', () => {
     expect(noPort.effects.notify).toHaveBeenCalledTimes(1)
   })
 
+  it('40119 → stepUp 返回一次性 ticket → replay state 带 sensitiveTicket；再次 40119 不循环', async () => {
+    const verify = vi.fn(async () => ({ ticket: 'st_test-ticket-value', expiresAt: 123 }))
+    const h = createHarness({ runtime: { stepUp: { verify } } })
+    const out = expectReplay(
+      await h.runtime.interpret(envelope(40119, { meta: { challengeId: 'sc_x' } }), context()),
+    )
+    expect(out.kind).toBe('stepUp')
+    expect(out.state.attempts.stepUp).toBe(1)
+    expect(out.state.sensitiveTicket).toBe('st_test-ticket-value')
+    expect(verify).toHaveBeenCalledWith({ meta: { challengeId: 'sc_x' }, code: 40119 })
+
+    // 重放后仍 40119：stepUp 预算已耗尽 → 不再 verify / 不再重放（不会无限循环）。
+    const error = await expectThrow(
+      h.runtime.interpret(
+        envelope(40119, { meta: { challengeId: 'sc_y' } }),
+        context({ state: out.state }),
+      ),
+    )
+    expect(error.code).toBe(40119)
+    expect(verify).toHaveBeenCalledTimes(1)
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('state.sensitiveTicket → prepare 在 signer 之前写 X-Sign-Ticket；无 ticket 不出现', async () => {
+    const seenHeaders: Array<Record<string, string>> = []
+    const fake = createFakeSession({ token: 'AT1' })
+    const runtime = createBusinessRuntime({
+      profile: 'test',
+      session: fake.session,
+      env: {
+        profile: 'test',
+        requestHeaders: () => ({ 'x-client-type': 'admin-web' }),
+      },
+      signer: {
+        sign: (input) => {
+          seenHeaders.push({ ...input.headers })
+          return { 'X-Sign': 'sig-1' }
+        },
+      },
+    })
+    const draft: RequestDraft = {
+      method: 'POST',
+      url: '/x',
+      path: '/x',
+      data: { a: 1 },
+      headers: {},
+      policy: {},
+    }
+
+    const withTicket = await runtime.prepare(draft, createRequestState({ sensitiveTicket: 'st_1' }))
+    expect(withTicket.draft.headers['X-Sign-Ticket']).toBe('st_1')
+    expect(seenHeaders[0]?.['X-Sign-Ticket']).toBe('st_1')
+
+    const without = await runtime.prepare(draft, createRequestState())
+    expect(without.draft.headers['X-Sign-Ticket']).toBeUndefined()
+    expect(seenHeaders[1]?.['X-Sign-Ticket']).toBeUndefined()
+  })
+
   it('40605 → deviceReset.reset() 成功 → replay；失败 → onForbidden(device)，handled 则不 notify', async () => {
     const reset = vi.fn(async () => undefined)
     const ok = createHarness({ runtime: { deviceReset: { reset } } })

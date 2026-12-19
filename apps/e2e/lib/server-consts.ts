@@ -55,12 +55,15 @@ export const ServerCacheKey = {
 } as const
 
 /**
- * 敏感操作二次验证的授权键前缀 —— 来源
- * `apps/server/libs/security/src/sensitive/sensitive.service.ts` 的
- * `sensitive_op:${userId}:${deviceId}:${level}`。
- *
- * **裸 Redis 键**：不经 `WALNUT_CACHE_` 前缀（与缓存服务的键是两套拼法）。
+ * 敏感操作 step-up ticket 的 Redis 键前缀（Round7，裸 Redis 键，不带 `WALNUT_CACHE_`）。
+ * 来源：`apps/server/libs/security/src/sensitive/sensitive-ticket.ts`：
+ * `SECURITY:SENSITIVE:CHALLENGE:<challengeId>`（120s）、`...:TICKET:<sha256>`（45s）、
+ * `...:TICKET:USED:<sha256>`（300s 墓碑）。均不以 deviceId 分槽、TTL 短，按 TTL 自然过期。
  */
+export const SENSITIVE_CHALLENGE_KEY_PREFIX = 'SECURITY:SENSITIVE:CHALLENGE'
+export const SENSITIVE_TICKET_KEY_PREFIX = 'SECURITY:SENSITIVE:TICKET'
+export const SENSITIVE_TICKET_USED_KEY_PREFIX = 'SECURITY:SENSITIVE:TICKET:USED'
+/** @deprecated Round7 前的 15 分钟设备级授权键前缀（已下线，仅留作迁移期清理 / 兼容引用）。 */
 export const SENSITIVE_OP_KEY_PREFIX = 'sensitive_op'
 
 /**

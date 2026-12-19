@@ -70,6 +70,11 @@ export interface VerifyAuthSensitiveChallenge {
   level: IWalnutAdminConstSecurityLevel
   /** 敏感操作类型（identity_manage / email_status_toggle / …） */
   operationType: IWalnutAdminConstSecuritySensitiveType
+  /**
+   * 40119 `meta.challengeId`：服务端把本次目标请求的 user/device/sid/realm/action/resource/
+   * bodyHash 固化在短时 challenge 里；verify 必须回传，成功后签发的 ticket 只对这个请求有效。
+   */
+  challengeId: string
 }
 
 /**
@@ -103,6 +108,10 @@ export interface VerifyAuthResult {
   method?: VerifyAuthMethodType
   /** Whether the user chose to trust this device */
   trusted: boolean
+  /** 40119 敏感验证成功时服务端签发的一次性 step-up ticket（目标请求重放时进 `X-Sign-Ticket`） */
+  sensitiveTicket?: string
+  /** ticket 过期时间（epoch ms） */
+  sensitiveTicketExpiresAt?: number
   /** Whether user chose to set as security method (for bind mode) */
   setAsSecurity?: boolean
   /** Error message if verification failed */

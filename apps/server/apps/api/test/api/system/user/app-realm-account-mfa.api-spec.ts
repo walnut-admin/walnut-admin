@@ -189,21 +189,15 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
       sessionKey: data.sessionKey,
     }
     client.setAuth(tokens)
+    client.enableSensitiveAutoStepUp()
     return { client, tokens, payload: decodeAccessToken(data.accessToken) }
   }
 
-  function sensitiveKey(userId: string, deviceId: string): string {
-    return `sensitive_op:${userId}:${deviceId}:account_critical`
-  }
-
   async function grantSensitive(userId: string, deviceId: string): Promise<void> {
-    const key = sensitiveKey(userId, deviceId)
-    sensitiveKeys.add(key)
-    await redis.setEx(
-      key,
-      900,
-      JSON.stringify({ operationType: 'identity_manage', expiresAt: Date.now() + 900_000 }),
-    )
+    // Round7：一次性 ticket 由测试客户端自动完成（40119 → challenge → ticket → 重放）；
+    // 旧设备级授权键 `sensitive_op:*` 不再写入 / 不再被服务端读取。
+    void userId
+    void deviceId
   }
 
   async function refreshSession(session: AppSession): Promise<void> {
@@ -836,10 +830,16 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
     })
     expect(JSON.stringify(list)).not.toContain(providerId)
 
-    const noSensitive = await session.client.root(
-      'DELETE',
-      session.client.apiPath('/system/user/identity/oauth/unbind/github'),
-    )
+    session.client.enableSensitiveAutoStepUp(false)
+    let noSensitive: Awaited<ReturnType<WalnutApiClient['root']>>
+    try {
+      noSensitive = await session.client.root(
+        'DELETE',
+        session.client.apiPath('/system/user/identity/oauth/unbind/github'),
+      )
+    } finally {
+      session.client.enableSensitiveAutoStepUp(true)
+    }
     expect(bodyOf(noSensitive).code).toBe(CODE.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED)
 
     // 唯一身份邮箱 + GitHub：解绑邮箱应被允许（OAuth 是另一可用登录方式）

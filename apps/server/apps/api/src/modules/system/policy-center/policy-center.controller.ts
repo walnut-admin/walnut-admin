@@ -13,7 +13,12 @@ import {
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminDecoratorVisitorDeny,
+  WalnutAdminGuardRequireSensitive,
 } from '@walnut-server/guards'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import {
@@ -278,6 +283,11 @@ export class PolicyCenterController {
     description: 'update a bounded policy family value (schema validated + CAS + revision + audit)',
     DTO: PolicyCenterDTORevisionMutationResponse,
   })
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
+  })
   @WalnutAdminDecoratorVisitorDeny()
   async updateFamilyValue(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -302,6 +312,11 @@ export class PolicyCenterController {
   @ApiWalnutOkResponse({
     description: 'update observe / enforce mode for a policy family (observe requires expiresAt)',
     DTO: PolicyCenterDTORevisionMutationResponse,
+  })
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
   })
   @WalnutAdminDecoratorVisitorDeny()
   async updateMode(
@@ -329,6 +344,11 @@ export class PolicyCenterController {
   @ApiWalnutOkResponse({
     description: 'roll back a revision (same validation / audit / cache invalidation as update)',
     DTO: PolicyCenterDTORevisionMutationResponse,
+  })
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
   })
   @WalnutAdminDecoratorVisitorDeny()
   async rollback(

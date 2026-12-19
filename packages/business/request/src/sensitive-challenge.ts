@@ -19,6 +19,10 @@ import {
 export interface SensitiveChallengeDescriptor {
   level: IWalnutAdminConstSecurityLevel
   operationType: IWalnutAdminConstSecuritySensitiveType
+  /** 服务端 40119 签发的一次性 challengeId（verify 必填；缺省则无法完成 ticket 流程）。 */
+  challengeId?: string
+  /** 本次 40119 的触发原因：ticket_missing / ticket_expired / ticket_replayed / ticket_binding_mismatch … */
+  reason?: string
   /** 服务端词表里可用的验证方式（已过滤未知值、去重；可能为空）。 */
   availableMethods: IWalnutAdminConstVerifyMethod[]
   preferredMethod?: IWalnutAdminConstVerifyMethod
@@ -70,6 +74,12 @@ export function parseSensitiveChallenge(meta: unknown): SensitiveChallengeDescri
     availableMethods: normalizeMethods(challenge.availableMethods),
   }
 
+  if (typeof challenge.challengeId === 'string' && challenge.challengeId !== '') {
+    descriptor.challengeId = challenge.challengeId
+  }
+  if (typeof challenge.reason === 'string' && challenge.reason !== '') {
+    descriptor.reason = challenge.reason
+  }
   if (isVerifyMethod(challenge.preferredMethod)) {
     descriptor.preferredMethod = challenge.preferredMethod
   }

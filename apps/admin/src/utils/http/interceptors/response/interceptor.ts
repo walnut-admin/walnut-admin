@@ -296,6 +296,10 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     const verified = await SingletonPromiseSensitiveVerify(meta)
 
     if (verified) {
+      // legacy 回滚管线（USE_LEGACY_INTERCEPTORS=true；默认已关闭）：同样必须带一次性 ticket。
+      if (config.headers !== undefined) {
+        ;(config.headers as unknown as Record<string, string>)['X-Sign-Ticket'] = verified.ticket
+      }
       return await replayAppRequest(config)
     }
 

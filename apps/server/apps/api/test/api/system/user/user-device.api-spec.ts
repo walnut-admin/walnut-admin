@@ -13,6 +13,7 @@ import {
 } from '../../helpers/auth-login'
 import { decodeJwtPayload } from '../../helpers/client-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * C 段：`system/user/device` —— list / update-name / lock / unlock / force-quit。
@@ -98,6 +99,8 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：force-quit 等敏感 step-up 需要可用验证方式（本 spec 只测设备业务）。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'user-device')
   })
 
   afterEach(async () => {

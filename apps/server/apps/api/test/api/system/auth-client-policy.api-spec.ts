@@ -20,6 +20,7 @@ import {
 import { performHttpOpaqueLoginWithClient } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../helpers/seed-permissions'
+import { seedSensitiveEmailAnchor } from '../helpers/sensitive-availability'
 
 /**
  * 策略管理面 API（真实 HTTP + PG + Redis）。
@@ -157,6 +158,8 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：auth-policy 写走 admin_critical step-up；给登录用户一个可用验证方式锚点。
+    await seedSensitiveEmailAnchor(app, fixture.userId, prefix)
 
     return { fixture, tokens }
   }
@@ -171,6 +174,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     rootAuth = await performHttpOpaqueLogin(api, app, rootFixture)
     api.setAuth(rootAuth)
     await api.seedMfaVerifiedCache(rootFixture.userId)
+    await seedSensitiveEmailAnchor(app, rootFixture.userId, 'policy-root')
 
     const developer = await loginUser('policy-dev', [...POLICY_PERMISSIONS])
     developerAuth = developer.tokens

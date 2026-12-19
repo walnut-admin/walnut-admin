@@ -8,6 +8,8 @@ describe('40119 挑战描述符解析（共享运行期校验）', () => {
         needsVerification: true,
         level: 'account_critical',
         operationType: 'identity_manage',
+        challengeId: 'sc_abcdefghijklmnopqrstuv',
+        reason: 'ticket_missing',
         availableMethods: ['mfa', 'sms', 'mfa', 'bogus', 123],
         preferredMethod: 'mfa',
         remainingSeconds: 300,
@@ -16,6 +18,8 @@ describe('40119 挑战描述符解析（共享运行期校验）', () => {
       needsVerification: true,
       level: 'account_critical',
       operationType: 'identity_manage',
+      challengeId: 'sc_abcdefghijklmnopqrstuv',
+      reason: 'ticket_missing',
       availableMethods: ['mfa', 'sms'],
       preferredMethod: 'mfa',
       remainingSeconds: 300,
@@ -55,5 +59,28 @@ describe('40119 挑战描述符解析（共享运行期校验）', () => {
       availableMethods: ['password', 'sms', 'email', 'mfa'],
     })
     expect(parsed?.availableMethods).toEqual(['password', 'sms', 'email', 'mfa'])
+  })
+
+  it('challengeId / reason 可选解析：缺失不丢弃描述符；非字符串忽略', () => {
+    const without = parseSensitiveChallenge({
+      level: 'account_critical',
+      operationType: 'identity_manage',
+      availableMethods: ['mfa'],
+    })
+    expect(without).toEqual({
+      level: 'account_critical',
+      operationType: 'identity_manage',
+      availableMethods: ['mfa'],
+    })
+
+    const withValues = parseSensitiveChallenge({
+      level: 'account_critical',
+      operationType: 'identity_manage',
+      availableMethods: ['mfa'],
+      challengeId: 'sc_abc',
+      reason: 'ticket_replayed',
+    })
+    expect(withValues?.challengeId).toBe('sc_abc')
+    expect(withValues?.reason).toBe('ticket_replayed')
   })
 })

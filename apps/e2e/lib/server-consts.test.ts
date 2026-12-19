@@ -14,7 +14,8 @@ import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   RISK_FACTOR,
-  SENSITIVE_OP_KEY_PREFIX,
+  SENSITIVE_CHALLENGE_KEY_PREFIX,
+  SENSITIVE_TICKET_KEY_PREFIX,
   ServerCacheKey,
   ServerRiskKey,
   ServerSettingKey,
@@ -40,8 +41,8 @@ const REPO_ROOT = findRepoRoot(process.cwd())
 /** server 真源文件（相对仓库根） */
 export const SERVER_CONST_CACHE_FILE = 'apps/server/libs/const/src/app/cache.ts'
 export const SERVER_CACHE_SERVICE_FILE = 'apps/server/libs/cache/src/cache.service.ts'
-export const SERVER_SENSITIVE_SERVICE_FILE =
-  'apps/server/libs/security/src/sensitive/sensitive.service.ts'
+export const SERVER_SENSITIVE_TICKET_FILE =
+  'apps/server/libs/security/src/sensitive/sensitive-ticket.ts'
 export const SERVER_RISK_CONFIG_FILE = 'apps/server/libs/security/src/risk/risk.config.service.ts'
 export const SERVER_IP_SERVICE_FILE = 'apps/server/libs/ip/src/ip.service.ts'
 
@@ -179,7 +180,8 @@ describe('server-consts ↔ server 真源（源码解析，不 import 运行时�
   const cachePrefix = /function getWalnutAdminCacheKey[\s\S]*?const cachePrefix = '([^']+)'/.exec(
     cacheService,
   )?.[1]
-  const sensitivePrefix = /`sensitive_op:/.test(stripComments(read(SERVER_SENSITIVE_SERVICE_FILE)))
+  // Round7：旧 sensitive_op 设备级授权已下线；键前缀迁到 sensitive-ticket.ts。
+  const sensitiveTicketSource = stripComments(read(SERVER_SENSITIVE_TICKET_FILE))
 
   it('serverCacheKey：镜像的每个键都在 WalnutAdminConstAppCacheKeys 里且值逐字相等', () => {
     expect(diffMirror('ServerCacheKey', ServerCacheKey, cacheConst, ['PREFIX'])).toEqual([])
@@ -211,9 +213,10 @@ describe('server-consts ↔ server 真源（源码解析，不 import 运行时�
     ).toBeGreaterThan(0)
   })
 
-  it('sensitiveOpKeyPrefix 与 sensitive.service.ts 的模板串字面量一致', () => {
-    expect(sensitivePrefix).toBe(true)
-    expect(read(SERVER_SENSITIVE_SERVICE_FILE)).toContain(`\`${SENSITIVE_OP_KEY_PREFIX}:`)
+  it('敏感 step-up ticket 键前缀与 sensitive-ticket.ts 的字面量一致（Round7）', () => {
+    expect(sensitiveTicketSource).toContain(`'${SENSITIVE_CHALLENGE_KEY_PREFIX}:'`)
+    expect(sensitiveTicketSource).toContain(`'${SENSITIVE_TICKET_KEY_PREFIX}:'`)
+    expect(sensitiveTicketSource).toContain(`'${SENSITIVE_TICKET_KEY_PREFIX}:USED:'`)
   })
 
   it('serverRiskKey：每个值都在 risk 的 redis 表或 ip.service 的真源里（按值对账）', () => {

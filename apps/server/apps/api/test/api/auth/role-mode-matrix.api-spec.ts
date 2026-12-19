@@ -262,6 +262,9 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
 
     rootClient = await WalnutApiClient.create(app)
     actorClient = await WalnutApiClient.create(app)
+    // 本 spec 断言 root 操作受保护目标「未 step-up → 40119」；关闭自动补票。
+    rootClient.enableSensitiveAutoStepUp(false)
+    actorClient.enableSensitiveAutoStepUp(false)
     deviceIds.push(rootClient.deviceId, actorClient.deviceId)
 
     rootRoleId = matrix.roles.seeded.root

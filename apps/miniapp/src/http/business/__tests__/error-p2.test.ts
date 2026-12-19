@@ -155,16 +155,19 @@ describe('错误码收尾（miniapp）：40118 锁定页 / 40119 step-up / 40100
       preferredMethod: 'mfa',
     })
 
-    resolveMiniAppStepUp(state!.id, true)
+    // Round7 P0：验证成功返回一次性 ticket（StepUpPort 的 `{ ticket, expiresAt }`）→ runtime
+    // 把它挂到重放 state（prepare 阶段写 `X-Sign-Ticket`，在签名之前）。
+    resolveMiniAppStepUp(state!.id, { ticket: 'st_miniapp_ticket', expiresAt: 1 })
     await expect(pending).resolves.toBe('replayed')
 
     expect(requestSpy).toHaveBeenCalledTimes(1)
     const replayConfig = requestSpy.mock.calls[0]?.[0] as {
       url?: string
-      _walnut?: { state?: { attempts?: { stepUp?: number } } }
+      _walnut?: { state?: { attempts?: { stepUp?: number }; sensitiveTicket?: string } }
     }
     expect(replayConfig.url).toBe('/system/user/me')
     expect(replayConfig._walnut?.state?.attempts?.stepUp).toBe(1)
+    expect(replayConfig._walnut?.state?.sensitiveTicket).toBe('st_miniapp_ticket')
   })
 
   it('40119：用户取消 → 不重放、错误仍抛出；描述符非法 → 不弹页也不重放', async () => {

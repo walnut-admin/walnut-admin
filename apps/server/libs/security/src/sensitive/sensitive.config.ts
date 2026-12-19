@@ -68,7 +68,14 @@ export const SECURITY_LEVEL_STRATEGIES: Record<
         supportedMethods: [WalnutAdminConstVerifyMethod.PASSWORD],
       },
       [WalnutAdminConstSecuritySensitiveType.PASSWORD_CHANGE]: {
-        supportedMethods: [WalnutAdminConstVerifyMethod.SMS, WalnutAdminConstVerifyMethod.MFA],
+        // Round7：改密接入一次性 step-up ticket。除短信 / MFA 外补 email —— 未绑定
+        // 安全手机 / TOTP 但绑定了安全邮箱的账号仍可完成改密验证（避免可用性锁死）；
+        // 三通道都没有的账号需先绑定安全身份（与 identity_manage 的可用性前提一致）。
+        supportedMethods: [
+          WalnutAdminConstVerifyMethod.EMAIL,
+          WalnutAdminConstVerifyMethod.SMS,
+          WalnutAdminConstVerifyMethod.MFA,
+        ],
       },
       // identity update/unbind 可作用于邮箱或手机号 —— 任一安全身份已绑定即可验证
       [WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE]: {

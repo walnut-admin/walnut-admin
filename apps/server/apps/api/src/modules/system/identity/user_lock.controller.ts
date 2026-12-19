@@ -35,6 +35,7 @@ import {
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardLockFree,
+  WalnutAdminGuardRequireSensitive,
   WalnutAdminGuardRequireSensitiveForTarget,
 } from '@walnut-server/guards'
 import {
@@ -105,6 +106,11 @@ export class SysUserLockController {
     primitive: 'boolean',
   })
   @WalnutAdminDecoratorDecryptRequest(['lockPwdHash'] as const, { strict: true })
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
+    allowChoose: true,
+  })
   async updatePreference(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,

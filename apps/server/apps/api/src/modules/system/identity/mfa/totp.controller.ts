@@ -37,6 +37,7 @@ import {
   WalnutAdminDecoratorVisitorDeny,
   WalnutAdminGuardLockFree,
   WalnutAdminGuardMFAFree,
+  WalnutAdminGuardRequireSensitive,
 } from '@walnut-server/guards'
 import {
   SysUserMfaBackupCodesSettingService,
@@ -51,6 +52,10 @@ import {
   SysUserMfaUpdateStatusDTO,
 } from '@walnut-server/identity'
 import { AuthMetricsService } from '@walnut-server/observability'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import {
   ClientType,
   Realm,
@@ -170,6 +175,11 @@ export class SysUserMfaTotpController {
     description: 'unbind TOTP device',
     primitive: 'boolean',
   })
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
+    allowChoose: true,
+  })
   @WalnutAdminDecoratorVisitorDeny()
   async unbindDevice(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -276,6 +286,11 @@ export class SysUserMfaTotpController {
     DTO: SysUserMfaRegenerateBackupCodesResponseDTO,
   })
   @WalnutAdminDecoratorThrottle(SysUserMfaBackupCodesSettingService)
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
+    allowChoose: true,
+  })
   @WalnutAdminDecoratorVisitorDeny()
   @Header('Cache-Control', 'no-store')
   async regenerateBackupCodes(
@@ -319,6 +334,11 @@ export class SysUserMfaTotpController {
     primitive: 'boolean',
   })
   @UseGuards(SysUserMfaTotpStatusGuard)
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
+    allowChoose: true,
+  })
   @WalnutAdminDecoratorVisitorDeny()
   @DynamicAuthorization({
     owner: 'identity/mfa/totp',

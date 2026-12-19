@@ -14,6 +14,7 @@ import {
 } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 import { encryptRequestEnvelope } from '../../helpers/request-envelope'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * C 段：`system/user/lock` —— GET read + PATCH lock/unlock me（LockFree 端点组）。
@@ -84,6 +85,8 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：敏感 step-up 需要可用验证方式（本 spec 只测 lock 业务，不测因子）。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'ulk')
 
     // R4 严格请求信封：与 admin 同一条通道拿服务端 RSA 公钥；集成库未预置 app_key 时
     // 用 root 的 /app/key/init 造一对（与生产首次部署同路径），结束时删除自建 key。

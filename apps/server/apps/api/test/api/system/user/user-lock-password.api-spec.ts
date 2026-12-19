@@ -22,6 +22,7 @@ import {
 import { createApiApp } from '../../helpers/create-api-app'
 import { encryptRequestEnvelope } from '../../helpers/request-envelope'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * L1：锁屏密码全套 server 侧回归 —— Q10 信封 / 计次退避 / fallback verify /登录即解锁 / 管理员重置缺陷。
@@ -201,6 +202,8 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：锁屏偏好写入（identity_manage）走一次性 step-up；给 fixture 一个可用方式锚点。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'ulkp')
 
     // 与 admin 同一条通道拿服务端公钥（GET /security/rsa/public-key 是 sign-free / jwt-free / cap-free）
     const keyRes = await api.anon('GET', api.apiPath('/security/rsa/public-key'))
@@ -622,6 +625,8 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     const targetTokens = await performHttpOpaqueLogin(targetApi, app, targetFixture)
     targetApi.setAuth(targetTokens)
     await targetApi.seedMfaVerifiedCache(targetFixture.userId)
+    // Round7：目标用户自己写锁屏偏好（identity_manage）也走 step-up；给普通目标一个可用方式。
+    await seedSensitiveEmailAnchor(app, targetFixture.userId, 'ulkp-target')
 
     const targetRow = async () => {
       const rows: LockRow[] = await api.pgDataSource.query(

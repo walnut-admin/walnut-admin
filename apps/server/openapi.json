@@ -20513,7 +20513,7 @@
         },
         "responses": {
           "200": {
-            "description": "Verify identity and grant sensitive permission",
+            "description": "Verify identity for the pending sensitive request and issue a one-time X-Sign-Ticket",
             "content": {
               "application/json": {
                 "schema": {
@@ -20521,7 +20521,7 @@
                     {
                       "properties": {
                         "data": {
-                          "type": "boolean"
+                          "$ref": "#/components/schemas/SecuritySensitiveVerifyResponseDTO"
                         },
                         "code": {
                           "type": "number",
@@ -20728,7 +20728,7 @@
             "bearer": []
           }
         ],
-        "summary": "Verify identity and grant sensitive permission",
+        "summary": "Verify identity for the pending sensitive request and issue a one-time X-Sign-Ticket",
         "tags": [
           "security/sensitive"
         ],
@@ -66691,6 +66691,24 @@
           "preferredMethod"
         ]
       },
+      "SecuritySensitiveVerifyResponseDTO": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "title": "one-time sensitive ticket",
+            "description": "send back in X-Sign-Ticket on the single target-request replay"
+          },
+          "expiresAt": {
+            "type": "number",
+            "title": "ticket expires at (epoch ms)"
+          }
+        },
+        "required": [
+          "ticket",
+          "expiresAt"
+        ]
+      },
       "SecuritySensitiveVerifyRequestDTO": {
         "type": "object",
         "properties": {
@@ -66718,6 +66736,11 @@
             "type": "string",
             "title": "credential"
           },
+          "challengeId": {
+            "type": "string",
+            "title": "sensitive challenge id (from 40119 meta.challengeId)",
+            "description": "one-time challenge bound to the exact target request; from 40119 meta"
+          },
           "operationType": {
             "type": "string",
             "enum": [
@@ -66740,6 +66763,7 @@
           "level",
           "method",
           "credential",
+          "challengeId",
           "operationType"
         ]
       },
