@@ -71,6 +71,11 @@ conditions: ['source', ...defaultClientConditions]
 - `http-client.ts` 只留纯逻辑（`unwrapEnvelope` / `MiniAppHttpError` / `HttpClient`）；
   `axios-client.ts` 是唯一 axios 接触点（`@walnut/http`，ADR 0041），单测断言配置与拦截器、
   不启动真实请求；回退 `wx.request` 只换这个文件。
+- **业务请求层已接（默认）**：`http/business/layer.ts` 用 `@walnut/request` 的 `createBusinessRuntime`
+  接管码策略 / 重放预算 / 单飞 endSession / 陈旧守卫 / 错误归一；`@walnut/http` 实例、CAP raw、wx 存储、
+  signKey / `X-Sign v1`、导航文案仍是端侧 ports（`business/*`）。改码行为先改 shared canonical 或
+  `business/overrides.ts`，别往 `axios-client.ts` 堆分支；`MiniAppHttpError` 继承 `BusinessRequestError`。
+- **回滚**：`axios-client.ts` 的 `USE_LEGACY_INTERCEPTORS = false → true` 重新构建回旧拦截器；细节见 README。
 - **可依赖 platform-any（含 `@walnut/http`），不可 import 任何 platform-web 包**（含
   `import type`）：否则 boundaries 判红；`HttpClient` 在本端声明。axios 靠
   `appPrelude`（`usage` + `webRuntime`）构建期注入，不写全局。

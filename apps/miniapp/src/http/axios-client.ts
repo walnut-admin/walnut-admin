@@ -8,7 +8,6 @@ import {
   Locale,
   RequestHeaders,
   SecurityRoutes,
-  SystemEndpointRoutes,
   WalnutAdminConstAppResponseCode,
   WalnutAdminConstAuthHeaderKeys,
 } from '@walnut/contract'
@@ -29,6 +28,8 @@ import { LOCALE_STORAGE_KEY } from '@/i18n/locale-key'
 import { getCurrentRoute, isLoginRoute, reLaunchToLogin } from '@/pages/login/guard'
 import { wxStorage } from '@/utils/storage'
 import { prepareStorageVault } from '@/utils/storage-crypto'
+import { createMiniAppBusinessLayer } from './business/layer'
+import { CAP_BYPASS_URLS, REFRESH_TOKEN_URLS, SIGN_FREE_URLS } from './business/routes'
 import { MiniAppHttpError, MiniAppSignChannelUnavailableError, unwrapEnvelope } from './http-client'
 
 /**
@@ -43,6 +44,17 @@ import { MiniAppHttpError, MiniAppSignChannelUnavailableError, unwrapEnvelope } 
  */
 
 const apiBaseURL = import.meta.env.VITE_MINIAPP_API_BASE_URL
+
+/**
+ * 回滚开关（一行切回旧拦截器）：
+ *   · `false`（默认）= `@walnut/request` 业务层 + 本端 business adapter（`./business/*`）；
+ *   · `true` = 下面保留的旧 request/response 拦截器（`requestInterceptors` / `responseInterceptors`）。
+ *
+ * 编译期常量，需重新构建；旧实现与旧测试全部保留、不共享新层状态（回滚不重新引入新行为）。
+ * 新层接管：响应码 → 动作 / 自愈重放 / 刷新与 signKey 单飞 / 陈旧守卫 / 单飞 endSession / 错误归一；
+ * 仍留在本文件 / 端侧：axios 实例、wx 存储与签名算法、CAP raw 通道、路由导航、旧实现副本。
+ */
+const USE_LEGACY_INTERCEPTORS = false
 
 /** 刷新请求自身打标，避免 40101 → refresh → 40101 的递归。 */
 interface RetryableConfig {
@@ -66,11 +78,6 @@ const CAP_RETRY_ERROR_CODES: ReadonlySet<number> = new Set([
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_BOT_VERIFY_FAILED,
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED,
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_REFRESH_REQUIRED,
-])
-
-const CAP_BYPASS_URLS: ReadonlySet<string> = new Set([
-  SecurityRoutes.CAP_CHALLENGE,
-  SecurityRoutes.CAP_REDEEM,
 ])
 
 /** 失败请求携带的 Bearer token（没有 / 非字符串时为空串）。 */
@@ -117,34 +124,6 @@ function isClientNotAllowedError(error: unknown): boolean {
   )
 }
 
-/**
- * 不参与 miniapp 签名的端点：
- *   · 登录 / 绑定票据端点（服务端 SignFree，登录前没有 signKey），OTP send/verify 也在内；
- *   · 公开只读的能力探测（登录页 onLoad 拉取，无 AT / signKey）；
- *   · 刷新 / 登出（凭据是 AT + RT，不携带业务体）；
- *   · 设备登记（匿名端点）；
- *   · signKey 重发端点本身（否则「签它需要 signKey」死结）。
- * 其余业务端点只要已登录就必须带签名；未登录（无 AT）时也不签（没有密钥可签）。
- */
-const SIGN_FREE_URLS: ReadonlySet<string> = new Set([
-  AuthRoutes.WECHAT_LOGIN,
-  AuthRoutes.WECHAT_PHONE,
-  AuthRoutes.OTP_SEND,
-  AuthRoutes.OTP_VERIFY,
-  AuthRoutes.OPAQUE_LOGIN_START,
-  AuthRoutes.OPAQUE_LOGIN_FINISH,
-  AuthRoutes.OPAQUE_LOGIN_CLIENT_ERROR,
-  AuthRoutes.PASSWORD_STRENGTH_CHECK,
-  AuthRoutes.APP_CAPABILITIES,
-  AuthRoutes.CAPABILITIES,
-  AuthRoutes.REFRESH,
-  AuthRoutes.SIGNOUT,
-  SecurityRoutes.CAP_CHALLENGE,
-  SecurityRoutes.CAP_REDEEM,
-  SecurityRoutes.SIGN_MINIAPP_KEY,
-  SystemEndpointRoutes.DEVICE_INITIAL,
-])
-
 /** 当前语言偏好（storage 唯一真源；单测 / 非小程序环境回落 zh_CN）。 */
 function getStoredLocale(): string {
   return wxStorage.getItem(LOCALE_STORAGE_KEY) ?? ''
@@ -161,20 +140,6 @@ function requestMiniAppSignKey(): Promise<MiniAppSignKeyResponse> {
 const SIGNATURE_ERROR_CODES: ReadonlySet<number> = new Set([
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
-])
-
-/**
- * 需要随请求携带 RT jti 的端点：
- * - refresh / signout：换新 AT 或撤当前 RT；
- * - 第二因子验证三端点：服务端 `AuthRefreshEntryGuard` 在轮换前校验并换锁 RT 行，
- *   原生端没有 cookie jar，必须走 `x-refresh-token` header（对齐 admin-native e2e）。
- */
-const REFRESH_TOKEN_URLS: ReadonlySet<string> = new Set([
-  AuthRoutes.REFRESH,
-  AuthRoutes.SIGNOUT,
-  AuthRoutes.MFA_VERIFY,
-  SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
-  SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY,
 ])
 
 /** 会话终态的公共收口：清 AT/RT（+ keep-alive）并回登录页。 */
@@ -513,15 +478,20 @@ async function revokeServerSessionQuietly(): Promise<void> {
   }
 }
 
+/** 旧管线（`USE_LEGACY_INTERCEPTORS = true` 时启用）；导出供回滚回归单测直接驱动，默认不生效。 */
+export const miniappLegacyTransformers: AxiosTransformers = {
+  requestInterceptors,
+  responseInterceptors,
+}
+
 export const miniappAxiosConfig: AxiosConfig = {
   originalConfig: {
     baseURL: apiBaseURL,
     validateStatus: () => true,
   },
-  transformers: {
-    requestInterceptors,
-    responseInterceptors,
-  },
+  transformers: USE_LEGACY_INTERCEPTORS
+    ? miniappLegacyTransformers
+    : createMiniAppBusinessLayer(getAxiosInstance).transformers,
 }
 
 export const axiosInstance = new Axios(miniappAxiosConfig)

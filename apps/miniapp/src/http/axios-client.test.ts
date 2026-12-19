@@ -456,7 +456,13 @@ describe('40120 刷新与 40121-40124 终态登出', () => {
     expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
 
     if (shouldRevoke) {
-      expect(postSpy).toHaveBeenCalledWith({ url: AuthRoutes.SIGNOUT })
+      // 撤会话传输带 endSession:'none'（防 signout 自身终态重入 endSession 死锁）。
+      expect(postSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: AuthRoutes.SIGNOUT,
+          _walnut: { policy: { endSession: 'none', notify: 'none' } },
+        }),
+      )
     } else {
       expect(postSpy).not.toHaveBeenCalled()
     }
@@ -613,7 +619,12 @@ describe('40109 重复认证：撤旧 RT 后清态回登录', () => {
 
     // 只发一次 signout，绝不重试登录 / 刷新（否则 40109 会变成循环）
     expect(postSpy).toHaveBeenCalledTimes(1)
-    expect(postSpy).toHaveBeenCalledWith({ url: AuthRoutes.SIGNOUT })
+    expect(postSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: AuthRoutes.SIGNOUT,
+        _walnut: { policy: { endSession: 'none', notify: 'none' } },
+      }),
+    )
     expect(getAccessToken()).toBe('')
     expect(getRefreshToken()).toBe('')
     expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })

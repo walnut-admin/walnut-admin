@@ -86,8 +86,9 @@ apps/miniapp/
    ├─ composables/              # keep-alive 数据 / ref 缓存
    ├─ components/PageShell/     # index.ts（导出）+ index.vue（实现）+ index.wxss
    ├─ http/
-   │  ├─ http-client.ts         # 纯逻辑：信封解包（unwrapEnvelope）/ MiniAppHttpError / HttpClient
-   │  └─ axios-client.ts        # 传输层：@walnut/http 的 Axios 实例 + 信封 responseInterceptors
+   │  ├─ http-client.ts         # 纯逻辑：unwrapEnvelope / MiniAppHttpError（继承 BusinessRequestError）/ HttpClient
+   │  ├─ axios-client.ts        # 传输层：@walnut/http Axios 实例；默认 business layer，保留旧拦截器 + 回滚开关
+   │  └─ business/              # @walnut/request 端侧适配：env / signer / session / cap / effects / overrides / layer
    ├─ api/{auth,auth-token,locale,otp,wechat,mfa,qr,permissions}.ts
    └─ static/tabbar/            # 生成的原生 tabBar 图标（普通 / 选中）
 ```
@@ -171,6 +172,34 @@ automator 也按同样方式打开应用根目录。
 - 真机 / 体验版 / 线上：改回 `true`，并在微信后台登记 https 合法域名。换域名 + 改 `urlCheck`
   是同一组发布前置，缺一不可。
 
+## 业务请求层（`@walnut/request`）
+
+`axios-client.ts` 默认把请求/响应拦截交给 `@walnut/request` 的 `createBusinessRuntime`（端侧适配在
+`src/http/business/*`）；`@walnut/http` 的 Axios 实例/传输、CAP raw 通道、wx 存储、signKey / `X-Sign v1`
+算法、路由与通知仍留在端侧，**不改服务端 / 签名 / 密钥协议**。
+
+- **组合根**：`business/layer.ts` → `createMiniAppBusinessLayer(getAxiosInstance)` 创建 runtime + 三拦截器；
+  请求侧 `runtime.prepare`（env headers → auth → signKey 材料 → signer → sent 会话 state），响应侧
+  `runtime.interpret`（码策略 / 预算 / 单飞 endSession / 陈旧守卫 / 错误归一）→ 重放或抛错；传输错误走
+  `runtime.handleTransportError`（cancel 原样透传）。
+- **端侧 ports**：`request.ts` 的 env（client-type / 语言 / deviceId / Cap token / RT 白名单头）与 signer
+  （共享 `@walnut/sign-sdk` 的 `buildMiniAppSignHeaders`，最小三头）；`session.ts` 的 refresh 单飞 + AT 未变
+  才覆盖 + signKey 单飞 / 40112 force 重签；`effects.ts` 的 CAP 求解（沿用 `ensureFreshCapToken` 并发语义）与
+  `onSessionExpired` reLaunch；`overrides.ts` 的码/端点覆盖；`routes.ts` 的 CAP bypass / sign-free / RT 白名单。
+- **错误**：`MiniAppHttpError` 继承 `BusinessRequestError`（保留 `code / message / name`，并带
+  `kind / meta / sessionEnded`），页面既有 `instanceof MiniAppHttpError` + code 映射不变；
+  `MiniAppSignChannelUnavailableError`（signKey 40122 包装）仍原样抛出。
+- **行为对齐**：40101/40120 刷新重放一次；40112 清 signKey + 重签重放、40113 直接重放，耗尽清态；
+  40111/40116/40117 CAP 求解重放（RAW CAP 端点绕过信封/码策略）；40109 / 40121 单飞撤 RT → 清态 → 回登录；
+  40122 保留会话；40102（含 `revokeReason=rotate`）按 miniapp 旧行为清态；40100/40123/40124 终态清态；
+  迟到响应受 `sentAccessToken` / version 陈旧守卫保护（不刷新 / 不重放 / 不清态 / 不提示）；未知新码不会登出。
+- **旧 flag 兼容**：`__authRetried / __signRetried / __capRetried` 读入预算、重放时回写；`__rawResponse /
+  __capRequest` 走 raw；旧 `_duplicateAuthRetried` / `_carryToken` 口径沿用 shared adapter。
+- **回滚开关**：`axios-client.ts` 顶部 `USE_LEGACY_INTERCEPTORS = false` → 改 `true` 重新构建即切回旧
+  request/response 拦截器（旧实现与旧测试完整保留，`miniappLegacyTransformers` 供回滚回归单测直接驱动）。
+- **未接点**：不改 `@walnut/http` 机制层字段 / cache / throttle（miniapp 未使用）；无 `./fetch` 适配器
+  （mobile 另批）；不接管登录协议 / CAP 求解器 / WASM / 加密存储 / 页面文案 i18n。
+
 ## tabBar：page registry + custom-tab-bar（方案 C）
 
 - `src/app-page-registry.ts` 是**构建期**页面 / tab 成员真源：`app.vue` 的 `defineAppJson`
@@ -206,8 +235,10 @@ pnpm --filter @walnut/miniapp test:runtime  # headless 渲染（需一次完整�
 pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 automator
 ```
 
-- **`test`**：纯逻辑单测 —— 信封解包 / axios 实例接缝与 401 快照、token store 与 storage
-  边界、三层守卫、菜单投影、keep-alive、过渡名、fixture 形状；不启动真实请求、不加载微信全局。
+- **`test`**：纯逻辑单测 —— 信封解包 / axios 实例接缝与 401 快照、`@walnut/request` 业务层适配
+  （`src/http/business/__tests__/*`：码/端点策略、错误归一、40102-rotate、并发 refresh / 40109 单飞、
+  传输错误、旧拦截器回滚路径）、token store 与 storage 边界、三层守卫、菜单投影、keep-alive、过渡名、
+  fixture 形状；不启动真实请求、不加载微信全局。
 - **`test:runtime`**：用 `weapp-vite/test` 的 `buildTestArtifact()` + `createTestProject()`
   编译并挂载 home / login / components / profile / navigation 五个 spec；网络由 `host.request`
   mock（返回 JSON 文本，见 `MIGRATION-DECISIONS.md` D21），**不需要 DevTools，也不依赖真实后端**。
