@@ -230,6 +230,13 @@ flowchart TD
 > 旧库是否重播 `db:seed:pg`、native 加密响应消费，**均留待用户拍板**；**建议继续默认拒绝**，有明确用例再按 F-12 最小化 + 加密响应能力 + 审计 / 限流开放。
 > 本轮未改任何权限 / seed / 迁移 / 端点 / 错误码。详见 [P1/P2 与长期路线 §5](../../plans/request-signing-p1-p2-longterm-plan.md#r1b-permission) 与 [共享模块 §2.3](../modules/app-shared.md)。
 
+> **2026-12-20 Round7 权限收口复核（不改权限 / seed / DB）**：Round7 的 Sign v2 / 一次性 ticket / 响应签名 / R2-B **均不新增权限点或角色**：
+> ① 高敏 step-up ticket 的覆盖清单沿用既有 `Sensitive` / `SensitiveForTarget` 与权限 / realm 门（如 `auth-policy`、`policy-center`、系统设备、monitor force-quit 等既有权限）；ticket 只是**附加**的二次验证，不替代原有权限 / 角色 / realm / 限流检查；
+> ② `POST /security/sign/reset` 要求 `@AuthenticatedOnly` + 设备绑定 + `@RequireRealm(admin, app)` + fresh-login 或内联凭据（不读旧 grant），不是匿名入口、不需要新权限点；
+> ③ 响应签名白名单是完整性与防篡改层，不是授权；未命中白名单的响应只是不签，权限判定不变；
+> ④ R1b 权限范围（app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`；Ali STS app 范围 F-12；旧库 `db:seed:pg` 重播；native 加密响应消费）**仍待用户拍板，本轮未改** —— 建议维持默认拒绝（app 不授角色、默认无权限 → 40105），见 [长期路线 §5](../../plans/request-signing-p1-p2-longterm-plan.md#r1b-permission)。
+> 实现摘要：[Round7 实现摘要](../../monorepo/round7-signing-hardening.md)。
+
 ## 9. 失败模式与错误码 {#errors}
 
 | 码    | 含义                 | 触发                                                                                                                                                                                                                                                                |

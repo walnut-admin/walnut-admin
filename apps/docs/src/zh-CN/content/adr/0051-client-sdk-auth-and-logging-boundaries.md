@@ -202,7 +202,7 @@
   `packages/business/request`（`business` 目录组与 platform-any / platform-web 同级；仍 `kind-lib` + `platform-any` +
   `layer-infra`，**不新造 platform tag**）；admin 默认接入（旧拦截器保留 + `USE_LEGACY_INTERCEPTORS` 回滚），
   拥有响应码策略 / 重试预算 / 单飞 / 陈旧守卫 / `40102-rotate` / `40122` 兼容 override，并通过 `SessionPort` 等端口反向注入
-  认证 / 签名能力（零 import 认证 / 签名 SDK）。**A1 不再另起 `auth-flow` 包**；请求策略不再按原计划先由认证编排承载。
+  认证 / 签名能力（当时「零 import 认证 / 签名 SDK」；**Round7 F1 修订**：仅 `response-sign.ts` 可 import `@walnut/sign-sdk` 纯 crypto 原语，见 ADR 0052 Decision 2 追记；仍不 import 认证 / 会话 SDK）。**A1 不再另起 `auth-flow` 包**；请求策略不再按原计划先由认证编排承载。
   真实 Web 28/28、probe 4/4、analyzer 7/7、Desktop 18/18 + 12/12；Web 首跑暴露 `ensureSignMaterial(false)` 自等待死锁，
   经 `9bef81e9` 修复后通过（`request-layer-implementation.md`、`e2e-round3-web.md`、`e2e-round3-desktop.md`）。
 - **认证编排（A1 / A2）：未落地**：`auth-sdk` 原型（5 files / 55 tests，当时全绿）已按新分层方向**暂停并移出 workspace**；
@@ -257,6 +257,7 @@
 - **对本 ADR Decision 的影响**：Decision 1 的「纯编排下沉、UI / 路由 / 传输 / 存储实现留端」与「不建通用认证框架」仍成立；Decision 4 的日志 L1+ 仍未开工；Decision 5 的「不建风控 SDK」不变。**`Status` 仍为 `Proposed`**。
 - **未做 / 未验证**：日志 L1+；真实 DevTools / 真机 / 真实浏览器多标签 refresh E2E；旧 v0.2.8 APK 已在 AVD 做升级 E2E（升级后需重验 TOTP、CAP 未覆盖、未在最终 HEAD 重打重跑）；旧拦截器退役与 legacy A/B；miniapp 字段加密 v1 未接；mobile 真 Keystore RSA 未做。
 - **证据**：gitignored `verification-artifacts/2026-12-19-round6/reports/`（`auth-p2-refresh.md`、`export-key-unified.md`、`rsa-provider-impl.md`、`native-miniapp-rsa.md`、`native-mobile-rsa.md`、`native-server-browser.md`、`storage-hardening.md`、`storage-upgrade-e2e.md`、`final-round6-summary.md`）· [台账 §15](../plans/auth-module-audit-2026-12-15-ledger.md) · [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)。
+- **2026-12-20 · Round7 追记（Sign v2 / ticket / 响应签名 / R2-B；`Status` 仍为 `Proposed`）**：四 SDK 边界继续成立 —— v2 只新增 canonical / 信封 / **HKDF purpose + epoch** 派生（`sign-sdk`），响应验签与 ticket 编排在 `@walnut/request`（business），设备 RSA / `aesKey` 信封复用 crypto-sdk，`sessionKey`（签名根）/ `exportKey`（客户端加密根）分离不变；**未新增 SDK 包、未改分层**。旧 native `signKey` 由 Round7 彻底删除（`/security/sign/miniapp/key` 40400；旧拦截器 / `USE_LEGACY_INTERCEPTORS` / `LEGACY_TERMINAL_*` / `SIGN_CREDENTIALS` 移除）。日志 L1+ 仍未开工。详见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)。
 
 ## Related
 

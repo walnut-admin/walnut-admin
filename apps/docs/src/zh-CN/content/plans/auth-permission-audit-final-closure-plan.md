@@ -580,3 +580,43 @@ admin / desktop / miniapp / mobile-app 客户端、真实后端测试与三端�
 
 - **最终本地 main `fa6d86a3`**（未 push）；Round6 全部代码已合并；`git status` clean（docs 收口提交由 lead 统一做）；`pnpm prepush` 40/40（202.9s）、`pnpm test` 40/40。
 - Round6 提交 / 证据见台账 §15.4；逐项报告在 gitignored `verification-artifacts/2026-12-19-round6/reports/`；实现摘要见 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)。
+
+## 14. 2026-12-20 Round7 收口（Sign v2 / 一次性 step-up ticket / 响应签名 / R2-B / 旧签名退役）
+
+> Round7 在 Round6 之后完成 **Sign v2、一次性 step-up ticket（替代 15 分钟设备级授权）、高价值响应签名、R2-B 旧钥 proof + 丢钥安全重置、旧 native `signKey` / 旧拦截器退役**，并发现 / 修复两处真实回归（MFA-pending 握手死锁、响应签 Redis Buffer 回水）。
+> **收口 `main` @ `b6c56772`**（Round7 代码全部合入；未 push；docs 收口提交后 HEAD 以 lead 记录为准）；ADR 0054 → **`Accepted`**；**P1/P2 仅文档、未实施**。
+> 实现摘要见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)，逐项台账见 [台账 §16](./auth-module-audit-2026-12-15-ledger.md)；逐项报告在 gitignored `verification-artifacts/2026-12-20-round7/reports/`。
+
+### 14.1 新增 / 关闭项（Round7）
+
+| 项                    | 结论                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sign v2               | **已落地**：`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 10 字段含 **UA** / `ticketId`；wire body SHA-256；HKDF 四域 + `kid=e<epoch>` 12h；past 120s / future 60s → 40113；nonce TTL 240s；`SIGN_V2_MODE` 默认 `dual` + 高敏清单；四端全量 + 匿名单因子；`req.walnutSignV2`                                                                                                                                      |
+| 一次性 step-up ticket | **已落地**：40119（`challengeId` 120s / `reason`）→ `POST /security/sensitive/verify` → 45s `st_…` → `X-Sign-Ticket` 重放一次 → Lua 原子消费 + 300s 墓碑；全字段绑定；**旧 15 分钟 `sensitive_op:*` 下线**；显式覆盖清单；审计 `sensitive_ticket`                                                                                                                                                                              |
+| 响应签名              | **已落地**：`X-Response-Sign: v2.<kid>.<hmac>`；`resp-v2` + nonce + status + bodyHash；共享白名单；只签 v2 dual-factor 成功 JSON；`Cache-Control: no-store`；CORS expose；客户端 fail-closed `40099 / response-signature`（不 refresh / 不清态 / 不重试）；真实 API **5/5**                                                                                                                                                    |
+| R2-B                  | **已落地**：`force` 换不同公钥要旧私钥 proof（`previousChallenge` → `previousNonce`；40099；设备级锁；旧公钥损坏只新钥 PoP）；`POST /security/sign/reset` 只认 fresh-login（≤5min，refresh 不续期）或内联凭据单次校验（**不读旧 grant**）；8/60s → 42900；审计 `sign_key_reset`；miniapp / mobile 尝试自动 reset **最多一次**（仅 fresh-login 生效；miniapp 无内联入口；未 E2E 验证）；reset 端点免签 / 不进通用 step-up（F2） |
+| 旧签名退役            | **已落地**：`MiniAppSignService` / `NativeSignService` / `/security/sign/miniapp/key`（**40400**）/ 微信 `signKey*` 字段 / admin 旧拦截器 / `USE_LEGACY_INTERCEPTORS` / `LEGACY_TERMINAL_*` / miniapp `wechat-sign.ts` / mobile `http/sign.ts` + `SIGN_CREDENTIALS` 删除；旧 API / server-e2e 夹具迁移                                                                                                                         |
+| 真实回归              | **BUG-1**：MFA-pending 首签 40115 → `@WalnutAdminGuardMFAFree()`（`8e887ca5`）；**BUG-2**：响应签 Redis JSON Buffer 形状静默跳过 → `getAuthSessionKeyHash` 回水 + `normalizeSessionKeyHash`（`4d2eee99`）                                                                                                                                                                                                                      |
+| E2E / 媒体            | Web **45/45**、Desktop **39/39** on `8e887ca5`（latest 由 lead 补）；Mobile run-6（`4d2eee99`）**v2 13/13** + 响应签；Miniapp `73941b00` **8/8、v2 10/10**；小程序 **48.00s** 真实录屏 + 4 截图；ticket / R2-B reset 真实端 E2E 未跑                                                                                                                                                                                           |
+| P1/P2                 | **未实施、仅文档**：DPoP（B′ refresh-token-only 首选；A 不做；不是 OPAQUE 流程）、RFC 9421（A 保留 v2 借鉴；B profile 18–37 人日）/ RFC 9530、per-session 非对称（现仅设备 RSA / PoP，请求签名仍 HMAC）、mTLS、开源自托管反滥用（Cap / Anubis 等；不做云第三方）、R1b 权限（默认拒绝、app 不授角色、seed 重播待拍板）                                                                                                          |
+
+- **F1 / F2 收口**：**F1**：`@walnut/request` 的 `response-sign.ts` 直接 import `@walnut/sign-sdk` 纯 crypto 原语 → 显式修订 ADR 0052 Decision 2「零 import」（仅此文件 / 仅纯原语；不 import session / auth / transport / 状态；边界测试守护）；**F2**：miniapp `SIGN_FREE_URLS` 加 `SIGN_RESET`；miniapp / mobile reset 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}`（reset 40119 无 `challengeId`，不进通用 step-up）；40119 只认 fresh-login 或显式内联凭据（admin `resetSignKey({method,credential})`；mobile 无 UI 入口；miniapp 无内联入口 / 自动 reset 仅 fresh-login 生效）；旧 `sensitive_op` 不读；**miniapp 自动 reset 未 E2E 验证**；`apps/admin/src/api/security/sign.ts` 已移除 retired `_sensitiveVerifyRetried`。
+
+### 14.2 验证（Round7 最终口径，详见台账 §16.2 / lead `final-round7-summary.md`）
+
+- **`main7-test4.log`（HEAD `b6c56772`）**：server **364 files（3 skipped）/ 3757 passed、6 skipped**；admin **57 / 506**；miniapp **67 / 671**；mobile **44 / 453**；contract **9 / 219**；sign-sdk **8 / 90**；utils **13 / 129**；request **12 / 243**；crypto-sdk **7 / 91**；storage-sdk **4 / 52**；client **22 / 129**。
+- **专项**：Sign v2 API 18/18；`sensitive-ticket.api-spec`；`response-sign.api-spec` **5/5**；R2-B 单测 / API；`openapi` / `api-types` / `auth:manifest` / `contract:routes` 重生成。**`pnpm prepush` 第 4 次 40/40（576.6s）通过**；第 4 次之后又修 miniapp / mobile reset policy tests（F2；未跑全量）；**test-audit 后读数 / Web+Desktop latest 复跑以 lead `final-round7-summary.md` 为准**。
+- **文档门禁**：`docs-round7-final.md`（ignored）。
+
+### 14.3 剩余 / 未决（不写成已关闭）
+
+1. **未验真实端**：ticket / R2-B reset 的真实端 E2E；Web / Desktop latest（v2 + ticket + 响应签 + R2-B）复跑；真机 iOS / Android 实机；生产部署 / 30 天观察。
+2. **安全边界**：响应签名不是加密、不防被攻陷服务端；响应 raw 不含 method / path（白名单约束）；不签 sign-free / 匿名 / 错误壳 / 非 2xx / SSE / 文件；ticket 不绑 CAP / Risk 判定摘要；`x-client-type` 仍自报；miniapp RSA 同沙箱 best-effort；mobile 真 Keystore RSA / kid 轮换未做。
+3. **功能未做**：v1 sunset；CAP / Risk 摘要绑 ticket；响应签 metrics / Policy Center 配置；通用 `/sign/ticket`；每请求全量 ticket；WASM / native signer；设备证明；P1/P2 全部候选。
+4. **旧账**：`auth-admin-native` 3 条 base 语义漂移；native 字段加密 / 加密响应消费；日志 L1+；旧 APK 在最终 HEAD 重打重跑；发布 **0.3.0 未执行**（占位；当前包版本 `0.2.8`）。
+5. **不把 `40/40` / prepush 当真实端验收**；最终结果见 lead summary。
+
+### 14.4 提交状态
+
+- **收口 `main` @ `b6c56772`**（未 push）；Round7 代码全部已合并；docs 收口提交由 lead 统一做；`git status` 以 lead 最终记录为准。**最终 prepush / 测试读数见 lead `final-round7-summary.md`**。
+- Round7 提交 / 证据见台账 §16.4；逐项报告在 gitignored `verification-artifacts/2026-12-20-round7/reports/`；实现摘要见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)。

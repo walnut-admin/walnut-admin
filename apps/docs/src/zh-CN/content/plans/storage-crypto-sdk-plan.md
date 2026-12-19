@@ -82,7 +82,7 @@ apps（UI / 路由 / 平台 adapter / 组合根）
 **不变量（评审 / 测试逐条验）**：
 
 - `crypto-sdk` 无状态；`storage-sdk` 不知道 token / session 语义；认证 SDK 不把 `sessionKey` / `signKey` / `aesKey` 放进本地 keyring，也不依赖 storage / crypto；`request` 不实现密码学 / 存储 / 密钥生命周期；app 是唯一平台 / UI 组合根。
-- `request` 与认证 SDK **不互相运行时 import**：`SessionPort` 由 `request` 定义并拥有，认证 SDK 实现它；`request` 零 import auth / sign SDK。
+- `request` 与认证 SDK **不互相运行时 import**：`SessionPort` 由 `request` 定义并拥有，认证 SDK 实现它；`request` 零 import auth / sign SDK（**Round7 F1 修订**：仅 `response-sign.ts` 可 import `@walnut/sign-sdk` 纯 crypto 原语，见 ADR 0052 Decision 2 追记）。
 - **硬顺序不变**：请求「字段加密 → 签名 → token」；服务端 `SignGuard` 先于 decrypt 拦截器；签名覆盖密文网络形态。加密信封本身不解决重放，重放防线仍是时间戳 + nonce + HMAC（签名侧）。
 - 不建 `secure-sdk` / `keystore-sdk` / facade / 聚合桶；不新造 platform tag；各包 tag 只 `kind-lib` + `platform-any`（+ `layer-infra`），与 `packages/business` 目录组无冲突。
 - 三端不可迁移的密文**不强行统一 wire**：统一的是能力 / 记录语义 / 端口；Android 保留原生强实现，小程序不强凑 RSA。

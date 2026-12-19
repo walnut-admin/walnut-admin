@@ -24,16 +24,16 @@
 | [注释规范](./comment-conventions.md) | `// LINK` / `// TODO` |
 | [文档规范](./doc-conventions.md) | 写文档的判据与门禁 |
 | [package.json & Scripts](./package-scripts.md) | script 约定 |
-| [pnpm Catalog](./pnpm-catalog.md) | `catalogMode: strict`、`workspace:*` vs `catalog:` |
+| [pnpm Catalog](./pnpm-catalog.md) | `catalogMode: strict` |
 | [pnpm-workspace.yaml](./pnpm-workspace-config.md) | workspace、versioning |
-| [Turbo](./turbo.md) | 任务编排、缓存、env 感知、Tag 边界 |
+| [Turbo](./turbo.md) | 任务编排、缓存、env 感知 |
 | [Turbo 缓存边界](./turbo-cache-boundary.md) | 缓存命中判据 |
 | [Syncpack](./syncpack.md) | 依赖版本一致性检测 |
 | [依赖安全治理](./dependency-security.md) | 三档处置、audit 门禁 |
-| [发布指南](./release.md) | fixed 版本、`pnpm change`、发版 |
-| [CI/CD 与容器](./ci-cd.md) | 触发矩阵、薄镜像、buildx |
+| [发布指南](./release.md) | fixed 版本、发版 |
+| [CI/CD 与容器](./ci-cd.md) | 触发矩阵、薄镜像 |
 | [Knip：死代码](./knip.md) | 死代码检测与局限 |
-| [环境变量加密](./env-management.md) | dotenvx、多环境密钥 |
+| [环境变量加密](./env-management.md) | dotenvx |
 | [Worktree](./worktree.md) | 新 worktree 补齐依赖 / 环境 |
 | [参考仓 Z 对比](./reference-repo-comparison.md) | 基建差异 |
 | [三端闭环验证](./three-end-closed-loop-verification.md) | 三件套证据 |
@@ -41,6 +41,7 @@
 | [四端演示视频](./four-end-video-demos.md) | 流程录屏 |
 | [Round5 四 SDK 审计](./sdk-audit-round5.md) | 审计与加固 |
 | [Round6 实现摘要](./round6-native-rsa-exportkey.md) | native RSA 等 |
+| [Round7 实现摘要](./round7-signing-hardening.md) | Sign v2 等 |
 | [Round7 流程媒体](./round7-flow-media.md) | 小程序 DevTools 实录 |
 | [架构待办事项](./architecture-todo.md) | 工程债 |
 

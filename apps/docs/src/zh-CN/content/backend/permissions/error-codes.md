@@ -87,6 +87,24 @@
 > 读失败 fail-closed 走 40122（2026-12-19 起 AT 校验 / refresh 轮换读失败同）；`40121` 仍是 token / 会话 / 端点一致性码，
 > 两者不要互换（见 §3.11）。
 
+## 2.1 Round7 新增语义（不新增 contract 码；2026-12-20，已实施）
+
+> 依据：[设备与请求安全](./request-security.md) §5.4 / §5.5 / §6、[Round7 实现摘要](../../monorepo/round7-signing-hardening.md)。
+> **不新增错误码**；下列为既有码的新触发面 / 新 `meta` / 新客户端语义。
+
+| 场景                                                                                                                        | 码 / 位置                                                   | 说明                                                                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign v2 时间戳越窗（past 120s / future 60s）                                                                                | **40113**                                                   | 仅时间窗；客户端重同步时间后重放一次。v1 仍 ±5 分钟 → **40112**（v2 行为与 v1 不同，不要把 v1 越窗写成 40113）                                                                     |
+| v2 版本 / 信封 / kid / nonce 重放 / canonical / HMAC 不符；缺签名材料；`X-Sign-Key-Id` / `X-Sign-Mode` 与 v2 混用；未知版本 | **40112**                                                   | 不静默降级；不回落 v1                                                                                                                                                              |
+| 响应验签失败（缺失 / 畸形 / 错 nonce / 错 status / kid 不符 / 篡改 body / 凭据不可用）                                      | **40099**，`BusinessRequestError.kind='response-signature'` | 客户端 fail-closed；**不** refresh / 不清态 / 不自动重试；普通 40099 业务错误 `kind` 不同                                                                                          |
+| R2-B：`force` 换钥缺 / 错 `previousNonce`、旧公钥指纹已变、challenge 过期 / 重放 / 错设备                                   | **40099**                                                   | 公钥 / aesKey / sign ticket 原样；重新 challenge 后重试                                                                                                                            |
+| R2-B reset：无 fresh-login 且未带可验证内联凭据（`POST /security/sign/reset`）                                              | **40119**                                                   | `meta` 带 `level` / `operationType` / `availableMethods`；与 `sensitive-step-up` 的 `meta.reason` 区分（reset 不发 ticket，只做清零）                                              |
+| R2-B reset：缺设备 cookie / native 错配；超 8 次 / 60s；内联凭据错 / 不可用 / 无方式                                        | **40605 / 42900 / 40000**                                   | 40000 细分：`verificationFailed` / `verifyMethodNotAllowed` / `noVerifyMethodAvailable`                                                                                            |
+| 一次性 step-up：40119 `meta.reason`                                                                                         | 40119                                                       | `ticket_missing` / `ticket_invalid` / `ticket_expired` / `ticket_unknown` / `ticket_replayed` / `ticket_binding_mismatch`；`meta` 增 `challengeId`（`sc_…`）/ `challengeExpiresAt` |
+| `POST /security/sensitive/verify`                                                                                           | **40000** 细分（或 **40099** 缺 `challengeId`）             | `sensitiveChallengeInvalid` / `sensitiveChallengeMismatch` / `verificationFailed` / `verifyMethodNotAllowed` / `noVerifyMethodAvailable`；错码 / 不可用方式不消费 challenge        |
+| 旧 15 分钟 `sensitive_op:*` 遗留键                                                                                          | 无影响                                                      | 不读不放行；仍 40119 `ticket_missing`                                                                                                                                              |
+| 旧 `/security/sign/miniapp/key`                                                                                             | **40400 NOT_FOUND**                                         | 全局异常壳：HTTP 200 + `code: NOT_FOUND`（不再是 40122）                                                                                                                           |
+
 ## 3. 易混码辨析 {#disambiguation}
 
 以下分组是最容易在排障时被混用或改错的边界；每条的判据都来自代码分支，不要只按文案猜。

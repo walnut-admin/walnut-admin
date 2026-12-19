@@ -5,6 +5,12 @@
 > 逐项证据在 gitignored `verification-artifacts/2026-12-19-round6/reports/`（本文不复述密钥 / 凭据 / 攻击细节）；**「40/40 全绿」只证明本地门禁 / 单测 / 构建，不等于真实 DevTools / 真机 / 真后端 E2E 验收**。
 > 与 Round5 的关系：正文仍是 Round5 时点的 [Round5 四 SDK 独立审计](./sdk-audit-round5.md) 与 [四端覆盖矩阵](../shared/sign-four-end-coverage.md) 的「未做 / 未实现」清单，按本页与各 ADR 的 Round6 追记更新；**不再把 native 写成「没有设备 RSA」或「走 `signKey`」**。
 
+> **2026-12-20 Round7 追记（本文是 Round6 时点快照）**：本文中「v2 / ticket / 响应签名 / R2-B / 旧签名退役 未做」已被 Round7 取代 ——
+> 已落地 **Sign v2**（canonical 10 字段含 **UA** / `ticketId`；wire body SHA-256；默认 `dual`）、**一次性 step-up ticket**（旧 15 分钟 `sensitive_op:*` 下线）、
+> **响应签名 `X-Response-Sign`**、**R2-B**（旧钥 proof / reset）与**旧签名退役**（`/security/sign/miniapp/key` 40400；旧拦截器 / `SIGN_CREDENTIALS` 删除）。
+> 文中「去掉 UA」「`POST /security/sign/ticket`」「R2-B reset 读旧授权」等设计措辞已被 Round7 实现修正。**现状以 [Round7 实现摘要](./round7-signing-hardening.md) 为准**；
+> ADR 0054 已转 `Accepted`。
+
 ## 1. 一页结论
 
 | 主题         | Round6 最终状态                                                                                                                                                                                                                                    | 主要落点                                                                                                                                                                                                             |

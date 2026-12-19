@@ -121,14 +121,14 @@
 
 证据：`sdk-layering.md`（`af240b4d`）。
 
-| 对象                    | 判定                    | 一句话                                                                                                                                                                                                            |
-| ----------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@walnut/storage-sdk`   | **已重构：核心层通过**  | `web.ts` / `legacy.ts` + 迁移测试移至 `@walnut/client/src/persistent/storage-vault/`；SDK 只剩 record v2 / AAD / keyring / SecureVault / errors；不含 `WA__*` / `walnut-admin.*` / localStorage / IDB / Web Locks |
-| `@walnut/sign-sdk`      | **通过**                | 只产 raw / signature / 协议 headers；不 import axios / fetch / request / router / UI / storage / 业务码 / 端点；header 装配在 request 与端 signer adapter                                                         |
-| `@walnut/crypto-sdk`    | **通过**                | 无业务码 / HTTP / 存储 / UI；`@walnut/contract` 是运行时协议依赖（`AES_GCM_WIRE`），不是 type-only                                                                                                                |
-| `@walnut/auth-sdk`      | **通过（P1-5 已落地）** | 仅 `@walnut/contract` type-only；错误码 / 重试 / 失败清态已迁 `@walnut/request/refresh-policy`（`5d16f00f`）；`restore()` 留作机制、无生产调用；`SessionEndReason` 词表 / A7 等仍保留（见 §4）                    |
-| `@walnut/request`       | **分层正确**            | 三端请求管线 / 码表 / 预算 / 单飞 / `endSession` 在此；不承载加密 / 存储原语；不 import auth / sign SDK                                                                                                           |
-| `@walnut/client` + apps | **Web adapter 归位**    | `storage-vault/` 承接 Web vault adapter / 迁移；`ENHANCED_STORAGE_NAMESPACE` / `LEGACY_ENCRYPTED_STORAGE_KEYS` 仍留 `persistent/idb/index.ts`（端 adapter 常量，未上移）                                          |
+| 对象                    | 判定                    | 一句话                                                                                                                                                                                                                                  |
+| ----------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@walnut/storage-sdk`   | **已重构：核心层通过**  | `web.ts` / `legacy.ts` + 迁移测试移至 `@walnut/client/src/persistent/storage-vault/`；SDK 只剩 record v2 / AAD / keyring / SecureVault / errors；不含 `WA__*` / `walnut-admin.*` / localStorage / IDB / Web Locks                       |
+| `@walnut/sign-sdk`      | **通过**                | 只产 raw / signature / 协议 headers；不 import axios / fetch / request / router / UI / storage / 业务码 / 端点；header 装配在 request 与端 signer adapter                                                                               |
+| `@walnut/crypto-sdk`    | **通过**                | 无业务码 / HTTP / 存储 / UI；`@walnut/contract` 是运行时协议依赖（`AES_GCM_WIRE`），不是 type-only                                                                                                                                      |
+| `@walnut/auth-sdk`      | **通过（P1-5 已落地）** | 仅 `@walnut/contract` type-only；错误码 / 重试 / 失败清态已迁 `@walnut/request/refresh-policy`（`5d16f00f`）；`restore()` 留作机制、无生产调用；`SessionEndReason` 词表 / A7 等仍保留（见 §4）                                          |
+| `@walnut/request`       | **分层正确**            | 三端请求管线 / 码表 / 预算 / 单飞 / `endSession` 在此；不承载加密 / 存储原语；不 import auth / sign SDK（Round5 时点；**Round7 F1 修订**：`response-sign.ts` 可 import `@walnut/sign-sdk` 纯 crypto 原语，见 ADR 0052 Decision 2 追记） |
+| `@walnut/client` + apps | **Web adapter 归位**    | `storage-vault/` 承接 Web vault adapter / 迁移；`ENHANCED_STORAGE_NAMESPACE` / `LEGACY_ENCRYPTED_STORAGE_KEYS` 仍留 `persistent/idb/index.ts`（端 adapter 常量，未上移）                                                                |
 
 **不做**：`secure-sdk` / `keystore-sdk` / 聚合 facade / 通用事件总线 / 新 platform tag；Android 不重写为 JS 加密；小程序首轮不做 RSA。
 

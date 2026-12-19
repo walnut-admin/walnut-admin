@@ -4,7 +4,7 @@
 > 本文是 [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) 的分阶段计划：
 > 调研负责标准 / 组件 / 签名基 / 与 v2 映射 / 风险，本文回答「如果要做，先做什么、怎么兼容、怎么退、需要多少」。
 > **口径**：RFC 9421 是**标准签名格式**，不是安全能力自动升级；与 OPAQUE 无关，不是必选；可与 per-session 非对称 / DPoP 搭配但互不替代。
-> Round7 P0（Sign v2 / ticket / 响应签 / R2-B）仍在其它工作树实施中；本文不打断 / 不取代它。
+> **Round7 P0（Sign v2 / ticket / 响应签 / R2-B）已落地**（收口 `b6c56772`）；本文不打断 / 不取代它。RFC 9421 本身**仍未实施**（A 保留 v2 借鉴；B profile 18–37 人日）；与 v2 的差异见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)（如 canonical 保留 UA、响应 raw 不含 method/path 等）。
 >
 > **相关**：[RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) ｜
 > [P1/P2 与长期路线](./request-signing-p1-p2-longterm-plan.md) ｜ [四端 SDK 架构与 Sign v2 数据流](./request-signing-architecture.md) ｜
@@ -64,7 +64,7 @@
 flowchart LR
   REQ["业务请求进入 SignGuard"] --> VER{"X-Sign-Version 分派<br/>（设计）"}
   VER -->|"缺省 / 1"| V1["v1 verifier<br/>兼容窗口"]
-  VER -->|"2"| V2["v2 verifier<br/>Round7 实施中"]
+  VER -->|"2"| V2["v2 verifier<br/>Round7 已实施"]
   VER -->|"3 / RFC 9421"| V3["RFC 9421 verifier<br/>profile v1（设计）"]
   VER -->|"其他 / 头不一致"| REJ["40112 fail-closed<br/>不静默降级"]
   V3 --> P["Profile 校验<br/>必需覆盖组件 / 参数 / alg / keyid / tag<br/>Content-Digest / 响应 req 绑定"]

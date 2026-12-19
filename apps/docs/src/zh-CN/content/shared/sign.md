@@ -9,9 +9,14 @@
 > Round6 起 `/security/sign/initial` 需 PoP（`challenge` → `initial`），admin 的 `sessionKey` 只存 sessionStorage（native 各自安全存储）；
 > **Round6 native browser-only 已合并**：miniapp / mobile 也走设备 RSA + PoP + `/aes-key` + browser-style HMAC；旧 `X-Sign: v1.<kid>.<hmac>` `signKey` 已退役（40112）。
 > 现行口径以[设备与请求安全](../backend/permissions/request-security.md)、[四端签名与加密覆盖矩阵](./sign-four-end-coverage.md)、
-> [请求签名 SDK](./sign-sdk.md) 为准；v2 方向见 [计划](../plans/request-signing-hardening-plan.md) / [ADR 0054](../adr/0054-request-signing-hardening-v2-and-device-proof.md)（Proposed，未实施）。
-> **Round7 追记（2026-12-20）**：架构与 v2 数据流见 [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md)；
-> 长期路线（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b）见 [P1/P2 与长期路线](../plans/request-signing-p1-p2-longterm-plan.md)；均未实施。
+> [请求签名 SDK](./sign-sdk.md) 为准；**v2 已实施**（[计划](../plans/request-signing-hardening-plan.md) / [ADR 0054（Accepted）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)）。
+> **Round7 追记（2026-12-20，已落地，收口 `b6c56772`）**：Sign v2（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 10 字段含 **UA** / `ticketId`；
+> wire body SHA-256；`kid=e<epoch>` 12h；默认 `dual` + 高敏清单；四端全量 + 匿名单因子）、一次性 step-up ticket（旧 15 分钟 `sensitive_op:*` 下线）、
+> 响应签名 `X-Response-Sign`、R2-B（旧钥 proof / reset）与旧签名退役均已实现 —— 见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md) 与
+> [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md)（已按实现更新）。
+> 下文是 2026-11 的 v1 设计说明（含历史错误码 40111/40114/40115 与「AXIOS 拦截器」措辞）：**以 Round7 现状为准** ——
+> 错误码为 **40112 / 40113**（v2 越窗 40113；v1 越窗 40112）；请求层是 `@walnut/request`（旧 axios 拦截器已删）；`X-Sign-Ticket` 是一次性 step-up 票，
+> 与设备级 `SIGN_TICKET` cookie 无关；响应签名只签白名单内 v2 dual-factor 成功 JSON。**长期路线未实施**（per-session 非对称 / DPoP / RFC 9421 / mTLS / 自托管 / R1b）。
 
 ## 介绍
 
@@ -301,3 +306,18 @@ sequenceDiagram
 4. **依赖 localStorage** - RSA 密钥对存储在 localStorage 中，存在被窃取的风险
 
 因此，这套方案更适合作为基础防护手段，需要结合其他安全措施（如 IP 限流、设备指纹、行为分析等）才能达到较高的安全水平。
+
+## Round7 签名现状（2026-12-20，已实施）
+
+- **请求**：`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac64hex>` + `X-Timestamp` + `X-Nonce`（32 hex）+ 可选 `X-Sign-Ticket`；
+  canonical 为 `v2\n` + 10 个长度前缀字段 `METHOD, path, query, content-type, bodySha256Hex, timestamp, nonce, kid, ticketId, ua`（**UA 保留**）。
+  body 取实际 wire 字节 SHA-256（`rawBody: true`）；`kReq` 双因子 = `HKDF(SHA256(sessionKey), aesKey, "walnut-reqsign-v2:req:<epoch>")`；匿名 = `anon:req:<epoch>`（`SHA256(aesKey)` 为 ikm）；`kid=e<epoch>` 12h。
+  v2 时间窗 past 120s / future 60s（越窗 **40113**）；nonce `SECURITY:SIGN:NONCE:V2:<kid>:<nonce>` TTL 240s；默认 `SIGN_V2_MODE=dual`（高敏清单 required v2，其余 v1 / v2 双读）；`off/observe/required` 可切换；无静默降级。
+- **高敏 step-up**：40119（`challengeId` 120s / `reason`）→ `POST /security/sensitive/verify` → 45s 一次性 `st_…` → `X-Sign-Ticket` 重放一次 → Lua 原子消费 + 300s 墓碑。
+  绑定 user/device/sid/realm/action/resourceHash/bodyHash/level/operationType；**旧 15 分钟 `sensitive_op:*` 下线**（不读不写、遗留键不放行）。
+- **响应签名**：`X-Response-Sign: v2.<kid>.<hmac>`；`resp-v2\n<len>:requestNonce\n<len>:status\n<len>:bodySha256Hex\n`；只签 v2 dual-factor 成功 JSON 白名单（`RESPONSE_SIGN_WHITELIST`），`Cache-Control: no-store`，CORS expose；客户端 fail-closed `40099 / response-signature`，不 refresh / 不清态 / 不重试；不签 sign-free / 匿名 / 错误壳 / 非 2xx / SSE / 文件。
+- **R2-B**：`force` 换不同公钥要旧私钥 proof（`previousChallenge` → `previousNonce`；缺 / 错 / 旧指纹变 → 40099）；`POST /security/sign/reset` 只认 fresh-login（会话 `createdAt` ≤5min，refresh 不续期）或内联凭据单次校验（**不读旧 grant**）；8/60s → 42900；审计 `sign_key_reset`；miniapp / mobile 尝试自动 reset 最多一次（仅 fresh-login 生效；miniapp 无内联入口；未 E2E 验证）；reset 端点免签 / 不进通用 step-up（F2）。
+- **旧签名退役**：`MiniAppSignService` / `NativeSignService` / `/security/sign/miniapp/key`（40400）/ 微信 `signKey*` 字段 / admin 旧拦截器 / `USE_LEGACY_INTERCEPTORS` / `SIGN_CREDENTIALS` 均删除。
+- **F1 边界修订**：`@walnut/request` 的 `response-sign.ts` 直接 import `@walnut/sign-sdk` 纯 crypto 原语（不 import session / auth / transport / 状态），显式修订 ADR 0052 Decision 2「零 import」；**F2**：miniapp `SIGN_FREE_URLS` 加 `SIGN_RESET`，miniapp / mobile reset 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}`（40119 无 `challengeId`，不进通用 step-up）。
+- **真实回归**：MFA-pending 握手 `@WalnutAdminGuardMFAFree()`；响应签 `getAuthSessionKeyHash` Buffer 回水（Redis JSON `{type:'Buffer',data}`）。
+- **未实施**：per-session 非对称、DPoP、RFC 9421 / RFC 9530、mTLS、开源自托管反滥用、R1b 权限；v1 sunset。

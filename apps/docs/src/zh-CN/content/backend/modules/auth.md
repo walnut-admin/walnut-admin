@@ -35,6 +35,14 @@
 > 179349 重放作用域、Policy Center revisions 分页 / UUID 校验 50000）。详见 [ADR 0045](../../adr/0045-internal-typed-policy-center-evolution.md) /
 > [ADR 0046](../../adr/0046-backend-env-config-governance.md)。
 
+> **2026-12-20 Round7 已落地（收口 main `b6c56772`）**：auth 侧的变更 ——
+> ① **一次性 step-up ticket** 覆盖改密 finish（`POST /auth/opaque/user/change-password/finish`，与 OPAQUE reauth ticket 叠加；`PASSWORD_CHANGE` 策略补 `email` 通道）、MFA 凭证变更（TOTP unbind / status / backup-codes regenerate、WebAuthn unbind）、`auth-policy` 写、policy-center 写等；
+> ② `POST /security/sign/reset` 的 **fresh-login** 证明读 `AuthSessionService.getAuthSessionRecord(...).createdAt`（≤5 分钟；**refresh 不更新 createdAt**），不读旧敏感授权；
+> ③ 响应签名白名单覆盖 `/auth/keys`、`/auth/sessions*`、`/auth/device/key*`、`/auth/opaque/*` 改密 / 注册 / reauth 等（共享 `RESPONSE_SIGN_WHITELIST`）；
+> ④ **BUG-2 修复**：`getAuthSessionKeyHash` 对 Redis JSON 的 `{type:'Buffer',data}` 统一回水 Buffer（响应签名依赖 `req.walnutSignV2.sessionKeyHash`）；
+> ⑤ 登录 / refresh 等签名请求发 **v2 匿名单因子**（`anon:req`）；`/security/sign/*` 与 `/security/rsa/*` 加 `@WalnutAdminGuardMFAFree()`（MFA-pending 会话可完成握手，业务端点 MFA 门不变）。
+> 旧 native `signKey` 字段 / 旧拦截器已删。详见 [Round7 实现摘要](../../monorepo/round7-signing-hardening.md)。
+
 源码入口：数据面在 `apps/server/libs/auth/src/`（service / strategy / module），HTTP 面在
 `apps/server/apps/api/src/modules/auth/`（controller + passport mixin guard；controller 清单以
 `auth-http.module.ts` 的 `controllers` 数组为准，该文件是组合根）。接口矩阵的原始测绘在

@@ -20,6 +20,8 @@
 >
 > **2026-12-19 Round6 追记**：**「只有 Web / Desktop 有设备 RSA」已被 Round6 取代** —— native 四端统一 browser-only（设备 RSA + PoP + `/aes-key` + 浏览器式 HMAC，旧 `signKey` 退役）；R1 的收窄已放开为四端开放；R2 PoP（`challenge` + `initial`）、R1b 同 controller 跨 realm（`/auth/keys` → `app:shared:vendor:keys`，默认拒绝）、R4 锁屏 strict 信封已落地；`exportKey` 统一为客户端加密根（服务端不签发；`sessionKey` 仍为签名根）；desktop 复用 admin 产物，无第二套 RSA 代码。**未做**：真实 desktop E2E / 安装版完整登录回归仍为人工门禁；native 字段加密 / 加密响应消费未接。详见 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)。
 >
+> **2026-12-20 Round7 追记（已落地）**：desktop 与 Web 同源走 **Sign v2**（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 10 字段含 UA / `ticketId`；wire body SHA-256；40113 越窗）；`X-Sign-Ticket` 一次性 step-up（admin VerifyAuth 采验证码换 ticket）；`X-Response-Sign` 白名单响应验签（fail-closed 40099）；R2-B 旧钥 proof + 丢钥 `resetSignKey()`（`sign-recovery.ts` 恢复区，不再「删本机密钥重试」）；旧 admin 拦截器 / `USE_LEGACY_INTERCEPTORS` 已删。**真实 E2E**：Desktop **39/39 PASS on `8e887ca5`**（v1 基线；v2 / ticket / 响应签 / R2-B 合并后的 latest 复跑由 lead 补）；证据 `e2e-web-desktop.md`。安装版完整登录回归 / 自动更新 / SmartScreen 仍为人工门禁。详见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)。
+>
 > **2026-12-19 Round2 追记**：安装态真实登录 / 诊断 / Policy Center / 登出与受保护路由重定向经
 > `e2e-desktop-round2.md` 验证通过；Web → loopback 一键登录原被 Bot 守卫 40608 拦（主进程摘要请求未带 UA）。
 > 修复：主进程摘要请求显式带壳的 Chrome-like 第一方 UA（含 `@walnut/desktop/<version>`，

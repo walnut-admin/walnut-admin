@@ -2,8 +2,8 @@
 
 > **定位**：把「本轮不做、但需要说清怎么做 / 什么时候才值得做」的路线收在一页：**per-session 非对称密钥**、
 > **mTLS**、**采用阶段与触发条件**、**P2 开源自托管反滥用（不做云第三方）**、**R1b 权限范围（仅文档、待用户拍板）**。
-> **状态**：**全部是调研 / 计划，未实施**；Round7 P0（Sign v2 / ticket / 响应签名 / R2-B）在其它工作树实施中，
-> 本文完成时 main 仍为 `4143628c`。本文不把任何候选写成已实现、必选或承诺。
+> **状态**：**本文全部是调研 / 计划，未实施**；Round7 P0（Sign v2 / ticket / 响应签名 / R2-B）**已落地**（收口 `b6c56772`，见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)），
+> 本文的 P1/P2 候选仍未实施、不是必选。本文不把任何候选写成已实现、必选或承诺。
 > **专项文档**：
 > [DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [DPoP 计划（2026-12-21 待用户决定是否简单实施）](./dpop-rfc9449-adoption-plan.md) ·
 > [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [RFC 9421 迁移计划（后续架构升级选项）](./rfc9421-http-message-signatures-migration-plan.md) ·

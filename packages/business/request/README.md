@@ -6,7 +6,8 @@
 >
 > **2026-12-19 Round4 状态**：**admin（`./axios`）、mobile-app（`./fetch`）、miniapp（`createBusinessRuntime` + axios 胶水）三端已默认接入**；
 > **Round7**：admin / miniapp 旧拦截器与 `USE_LEGACY_INTERCEPTORS` 回滚窗口已**删除**，本包是唯一管线。`@walnut/auth-sdk` 已落地并实现 `SessionPort`
-> （admin / miniapp / mobile adapter 注入），但本包仍**零 import** 认证 / 签名 SDK；`40122` 已裁决为 capability 保留会话，同端新设备默认 `replace`。
+> （admin / miniapp / mobile adapter 注入），本包**不 import `@walnut/auth-sdk`**；**F1 修订（2026-12-20）**：`src/response-sign.ts` 可直接 import `@walnut/sign-sdk` 的**纯、无状态** crypto 原语（响应验签；仅此文件 / 仅纯原语；不 import 编排 / session / transport / 状态；见 ADR 0052 Decision 2 追记）。`40122` 已裁决为 capability 保留会话，同端新设备默认 `replace`。
+> **Round7 功能**：`responseSign` 端口（响应验签 fail-closed `40099 / response-signature`）、`wireBody` 归一、`X-Sign-Ticket` 重放编排；miniapp / mobile 的 `POST /security/sign/reset` 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}`（mobile 另 `notify:'none'`；reset 40119 无 `challengeId`，不进通用 step-up）。
 > 决策见 [ADR 0052](../../../apps/docs/src/zh-CN/content/adr/0052-client-business-request-layer-and-business-group.md) / [ADR 0053](../../../apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
 >
 > **2026-12-19 Round5 状态**：contract 全部码在 `DEFAULT_CODE_POLICY` 显式决策（exhaustive 测试守护，未知码才落默认 `business`）；
@@ -37,9 +38,9 @@ apps/admin（UI：路由/通知/弹窗/store/i18n/登录协议/业务 API 函数
 原生 fetch（mobile WebView / Node；不认识任何业务码）
 ```
 
-- **只依赖** `@walnut/contract`（码 / 路由常量 / ResponseBase）、`@walnut/utils`（`http-envelope` 纯函数）、
-  `@walnut/http`（仅 `./axios` 入口）。**不依赖** Vue / Naive UI / vue-router / Pinia / vue-i18n / `@walnut/client` /
-  认证/会话 SDK（`@walnut/auth-sdk` 已落地，但由端适配器注入，不在本包 import）/ `@walnut/sign-sdk` / `apps/*`。
+- **依赖** `@walnut/contract`（码 / 路由常量 / ResponseBase）、`@walnut/utils`（`http-envelope` 纯函数）、
+  `@walnut/http`（仅 `./axios` 入口）、**`@walnut/sign-sdk`（仅 `src/response-sign.ts` 的纯、无状态 crypto 原语：`base64ToBytes` / `hkdfSha256` / `hmacSha256Bytes` / `sha256Bytes` / `utf8Bytes`；Round7 F1 修订，边界测试守护）**。**不依赖** Vue / Naive UI / vue-router / Pinia / vue-i18n / `@walnut/client` /
+  认证/会话 SDK（`@walnut/auth-sdk` 由端适配器注入，不在本包 import）/ 签名编排（`signBrowserSessionV2` 等）/ session / transport / 状态 / `apps/*`。
 - **core 零 axios / 零 DOM**：`code-policy / endpoints / envelope / request-state / errors / end-session / runtime` 不 import axios、
   `@walnut/http` 或 DOM 全局；`src/axios.ts` 只接触 `@walnut/http` 与 axios 类型，`src/fetch.ts` 只用可注入的
   `FetchLike` / `AbortController`（缺省时读标准 `globalThis.fetch` / `AbortController`，不依赖 DOM 对象模型）。

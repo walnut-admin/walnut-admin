@@ -26,12 +26,14 @@
 
 **不新建 platform tag**：`@walnut/request` 的 `turbo.json` tags 仍是 `kind-lib` + `platform-any` + `layer-infra`（`platform-any` 表示不依赖 DOM / Vue / wx 的可移植性，不表示「放在 platform-any 目录」）；boundaries 与 `lint:turbo-cache` 按 tags 工作，不按目录前缀发明新轴。`packages/business/` 是**职责目录组**，不是运行平台。
 
-## Decision 2: 业务层拥有策略与编排，用端口反向注入宿主；零 import 认证 / 签名 SDK
+## Decision 2: 业务层拥有策略与编排，用端口反向注入宿主；不 import 认证 / 会话 SDK（2026-12-20 修订：response-sign 可 import sign-sdk 纯原语）
 
 - **归 `@walnut/request` 所有**：响应码 → 语义分类（success / refresh / sign / terminal / duplicate / capability / cap / stepUp / mfa / lock / deviceReset / crypto / forbidden / rate-limited）、端点级覆盖与「端点只能收紧」、每类重试预算（默认每类 1 次、总预算封顶）、`40102-rotate` 不终态、`40109` 并发单飞只撤一次 / 清一次 / 回调一次、陈旧会话守卫（`sentAccessToken` / `sentSessionVersion` 与当前会话不一致时不做任何副作用，抛 `stale-session`）、signout / refresh 端点不递归自愈、错误归一与去重通知。40011 / 40012 / 40112 / 40113 的预算与重放属于策略，由 request 层决定，重放统一走 `replayWithoutDedup` 且「先扣预算、再按新 state 重新加密」。
 - **端口归 `@walnut/request` 定义（所有权在业务层）**：`SessionPort`（getSnapshot / getCredentials / refresh / ensureSignMaterial / endSession …）、`SignerPort`、`CapPort`、`StepUpPort`、`DeviceResetPort`、`RequestTransforms`、`EffectPorts`。实现由各端组合根提供：admin 首版在 `apps/admin/src/utils/http/business/`（`session.ts` 等）以 store / `@walnut/sign-sdk` / 既有加密能力桥接。
-- **`@walnut/request` 零 import 认证 / 会话 / 签名 SDK**：不 import `@walnut/sign-sdk`，也不依赖规划中的认证 SDK；认证 / 会话 SDK 若未来落地，应**实现 `SessionPort`**（依赖倒置），而不是让 request 反向依赖它。`@walnut/request` 仅依赖 `@walnut/contract` / `@walnut/utils` / `@walnut/http`（仅 `./axios`）；不依赖 `@walnut/client`、Vue、Naive、router、Pinia、i18n 或任何 `apps/*` 源码。
+- **`@walnut/request` 不 import 认证 / 会话 SDK**：不依赖 `@walnut/auth-sdk`（该 SDK 实现 `SessionPort`、由端 adapter 注入）；**2026-12-20 F1 修订**：`src/response-sign.ts` 可直接 import `@walnut/sign-sdk` 的纯、无状态 crypto 原语（`base64ToBytes` / `hkdfSha256` / `hmacSha256Bytes` / `sha256Bytes` / `utf8Bytes`），仅此文件、仅纯原语，不 import 签名编排 / session / transport / 状态（详见下方追记）；认证 / 会话 SDK 若未来落地，应**实现 `SessionPort`**（依赖倒置），而不是让 request 反向依赖它。`@walnut/request` 依赖 `@walnut/contract` / `@walnut/utils` / `@walnut/http`（仅 `./axios`）与 `@walnut/sign-sdk`（仅 `response-sign.ts` 的纯 crypto 原语，F1 修订）；不依赖 `@walnut/client`、Vue、Naive、router、Pinia、i18n 或任何 `apps/*` 源码。
 - **端适配只做宿主能力**：加解密 / RSA 握手 / 40119 弹窗 / 登录跳转 / 权限重拉 / socket 广播仍留端或后续 SDK；request 层不实现密码学、存储、路由、UI，也不建通用事件总线。
+
+> **2026-12-20 Round7 修订（F1：`@walnut/sign-sdk` 纯原语例外）**：用户 / lead 决定**显式修订**本 Decision 的「零 import `@walnut/sign-sdk`」：为做响应验签，`@walnut/request` 的 **`src/response-sign.ts` 唯一**可直接 import `@walnut/sign-sdk` 的**纯、无状态** crypto 原语（`base64ToBytes` / `hkdfSha256` / `hmacSha256Bytes` / `sha256Bytes` / `utf8Bytes`）；**不** import `@walnut/auth-sdk`、不 import sign-sdk 的 session / browser-session / 签名编排 / transport / 任何状态；请求签名仍走 `SignerPort`（端 adapter 调 sign-sdk）。本包仍不 import `@walnut/client` / Vue / router / Pinia / i18n / `apps/*`。边界由边界测试（仅 `response-sign.ts` 可 import sign-sdk 纯原语）与评审守护；`package.json` 已声明 `@walnut/sign-sdk: workspace:*` 依赖。**「零 import 认证 / 签名 SDK」的旧表述自本条起不再成立**。
 
 ## Decision 3: 兼容与回滚——旧拦截器保留、`USE_LEGACY_INTERCEPTORS` 一行切回、`40122` 已裁决走 canonical capability
 
@@ -55,7 +57,7 @@
 - **把业务码策略放进 `@walnut/http`**：`@walnut/http` 的契约是机制层、不认识业务码（ADR 0041）；放进去会让机制层依赖业务语义与 store，且 miniapp / mobile 的机制差异被策略污染。拒绝。
 - **把 `@walnut/request` 做成 SDK（`platform-any/sdk/request`）**：它没有独立协议 / wire、没有多形态产物与稳定公共发布面，只有源码直消费的跨端编排；做成 SDK 会凭空增加版本 / 构建 / 发布面。拒绝（目录组归 `packages/business`）。
 - **为 business 新造 platform tag 或顶层 platform**：业务层是职责分组，不是运行平台；新 tag 会再造一套目录 / turbo 规则，且与 `platform-any` 的可移植性断言冲突。拒绝（tags 仍 `kind-lib` + `platform-any` + `layer-infra`）。
-- **让 request 直接依赖认证 / 签名 SDK**：会把 SDK 的存储 / 错误语义与请求策略绑死，也让 auth-sdk 无法独立暂停 / 替换；改为 request 定义端口、宿主适配。拒绝。
+- **让 request 直接依赖认证 / 签名 SDK**：会把 SDK 的存储 / 错误语义与请求策略绑死，也让 auth-sdk 无法独立暂停 / 替换；改为 request 定义端口、宿主适配。拒绝。**2026-12-20 修订（F1）**：`response-sign.ts` 对 `@walnut/sign-sdk` 纯、无状态 crypto 原语的 import 是唯一例外（见 Decision 2 追记）；直接依赖 SDK 的 session / 编排 / 存储仍拒绝。
 - **先做完整 `auth-flow` / 认证 SDK 再统一请求层（ADR 0051 原路径）**：认证原型在落地前已因分层调整暂停，40122 语义也未最终裁决；等待它会阻塞已可独立验证的请求层。改为先收口 request 业务层，auth / 存储加密分线。拒绝。
 - **一次性把三端都切到新请求层**：miniapp / mobile 的传输与错误语义、CAP / step-up 处理差异大，且本期真实证据只在 Web / Desktop；三端同时切无法独立回滚。拒绝（先 admin，三端另批）。
 - **直接删除旧拦截器、不保留回滚开关**：新管线首次真实 Web 运行曾暴露 `ensureSignMaterial` 自等待死锁（已修），说明真实路径仍有未知；保留旧路径与一行开关的代价远小于一次全量回归的爆炸半径。拒绝（保留旧路径一版，待观察后另批删除）。
@@ -68,6 +70,7 @@
 - 分层可解释：`@walnut/http` 仍只做机制；业务策略在 `packages/business/request`；UI 与平台差异留 apps；未来认证 / 存储加密 SDK 只需实现端口，不必反向改进 request。
 - 真实 Web 与 Desktop 在最终修复版上验证：Web 28/28、signed-request-probe 4/4、analyzer 7/7；Desktop 18/18 + 关联断言 12/12；`monitor 40099=0`、重复 `signout 40102=0`、服务端验签 Web 116 / Desktop 21 次 verified，无 40112 / 40113。`USE_LEGACY_INTERCEPTORS` 默认 `false`。
 - 回滚成本低：旧拦截器保留、一行开关；新包 additive、无 DB / 契约 / 服务端变更；未改依赖 catalog（新增 workspace 链接与 lock 路径除外）。
+- **Round7 F1 修订（正面）**：响应验签复用 `@walnut/sign-sdk` 的纯 crypto 原语（base64 / HKDF / HMAC / SHA-256 / UTF-8），不在 request 再抄一份；边界限制在 `response-sign.ts` 且由边界测试守护。
 
 **负面 / 代价**
 
@@ -76,6 +79,7 @@
 - 三端尚未统一：miniapp / mobile 仍走旧链，40102-rotate / 重放预算 / 陈旧守卫只在 admin 生效；跨端接线前不能宣称「三端请求层已统一」。
 - 部分真实路径仍只由单测覆盖：真实多标签 40102-rotate、40011 / 40012 注入、40122、陈旧守卫、legacy A/B 回滚未在本轮浏览器 E2E 中执行；`./fetch` 适配器与 notify 去重窗口未做。
 - 本 ADR 的 Web / Desktop 读数来自 `8e368ca9` 加工作树中的 `ensureSignMaterial` 修复（该修复现已在 `9bef81e9`）；最终证据以 gitignored 报告为准，不替代外部发布门禁（真机矩阵、LNA、SmartScreen、自动更新、生产观察等）。
+- **Round7 F1 修订（负面 / 边界变化）**：`@walnut/request` 的依赖面从「零 import sign-sdk」变成「仅 `response-sign.ts` 可 import 纯原语」——多一个 workspace 依赖与边界测试维护成本；原「零 import 认证 / 签名 SDK」的绝对表述不再准确（以 Decision 2 追记为准）。
 
 **中性 / 进行中**
 
@@ -98,6 +102,8 @@
   - **错误码 P2 收口（`ac9ff7a8` 等）**：miniapp / mobile 接 `onAccountLocked` → 独立锁定页（40118）与 `StepUpPort` → step-up 指引页（40119，确认后重放 1 次、不采集验证码）；miniapp 补 `40100 → business`，三端有效策略统一为 `business` / `notify:auto`（canonical 仍 `terminal` / `never`）；`notify-dedupe.ts` 默认 3000ms 短窗口去重（键 = `METHOD + path + code`，文案变化 / 过期放行；例外 40122 / 40118 / 40119 / 40114 / 40115；**单 runtime 内存级，不跨标签**）。`error-code-matrix.md` / `error-codes.md` 已合并 realm 的 40105 / `app:shared:vendor:keys` / 40122 `realm_not_allowed` 更新并保留 40118 / 40119 / 40100 / notify 状态。
   - **会话词表与 refresh 机制**：`SessionEndReason` 唯一真源迁 `@walnut/contract`（request / auth-sdk type-only 共用）；`refresh-policy` 导出 `DEFAULT_REFRESH_TIMEOUT_MS = 15_000`，三端 wrapper 缺省 `timeoutMs`、可传 `AbortSignal`；auth-sdk `restore()` 移除（各端自恢复）、A7 跨实例 refresh 共享（admin BroadcastChannel 纯内存）、signMaterial persist 串行 / clear 失败 best-effort。**真实 `node:http` + 真实 request / auth-sdk 三端 refresh 集成测试 28 条**（并发 / 40101 / 40102 / 40109 / 40122 / 5xx 等）；**真实 Nest / 真实浏览器多标签 / 真机 E2E 未做**。
   - **最终读数（HEAD `fa6d86a3`）**：`pnpm prepush` **40/40（202.9s）**；`pnpm test` **40/40**；request **10 files / 196**、auth-sdk **8 / 77**、admin **56 / 494**、miniapp **66 / 665**、mobile **44 / 447**、server 363 files（3 skipped）/ **3659 passed / 6 skipped**。详见 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md) 与 [台账 §15](../plans/auth-module-audit-2026-12-15-ledger.md)。
+- **2026-12-20 · Round7 追记（Sign v2 / ticket / 响应签名 / R2-B；`Status` 保持 `Accepted`）**：`@walnut/request` 作为 business 层的职责按设计扩容 —— **wireBody 归一**（`resolveSignV2WireBody`，axios / fetch 发送同一文本）、**`X-Sign-Ticket` 重放编排**（`StepUpPort.verify` 返回 `{ticket, expiresAt}`；prepare 在 signer 前写头；每请求 1 次预算、不循环）、**响应验签 fail-closed**（`responseSign` 端口，`BusinessRequestError(code=40099, kind='response-signature')`，不 refresh / 不清态 / 不重试；白名单路径 `_cache=false`）。旧 admin / miniapp 拦截器与 `USE_LEGACY_INTERCEPTORS` 已删，唯一管线就是本层。逐项见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)。
+- **2026-12-20 · Round7 边界修订（F1）与 reset 端点策略（F2）**：`@walnut/request` 的 `src/response-sign.ts` 直接 import `@walnut/sign-sdk` 纯、无状态 crypto 原语（`base64ToBytes` / `hkdfSha256` / `hmacSha256Bytes` / `sha256Bytes` / `utf8Bytes`）——**显式修订 Decision 2「零 import sign-sdk」**（仅此文件、仅纯原语；边界测试守护；不 import auth / session / transport / 状态）；`@walnut/request` 仍不 import `@walnut/auth-sdk`、请求签名仍走 `SignerPort`。**F2**：miniapp `SIGN_FREE_URLS` 加 `SIGN_RESET`；miniapp / mobile 对 `POST /security/sign/reset` 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}`（mobile 另 `notify:'none'`）——reset 的 40119 **无 `challengeId`**，不交给通用 step-up 页；40119 只认 fresh-login 或显式内联凭据（admin recovery `resetSignKey({method,credential})`；mobile `resetSigningKey` 无 UI 入口；miniapp 无内联入口，自动 reset 仅 fresh-login 生效）；旧 `sensitive_op` 不读。测试：miniapp-business / mobile policy（fake transport 覆盖不到，补 policy 断言）；**不要写 miniapp 自动 reset 已 E2E 验证**。
 
 ## Related
 

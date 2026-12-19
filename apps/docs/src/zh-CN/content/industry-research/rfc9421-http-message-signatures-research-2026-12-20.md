@@ -2,7 +2,7 @@
 
 > **定位**：用户明确「后续可能按 RFC 9421 这个 HTTP 标准改造现有设计和架构」；本文是**架构迁移调研**（不实施），
 > 配套分阶段计划见 [RFC 9421 迁移计划](../plans/rfc9421-http-message-signatures-migration-plan.md)。
-> **状态**：**本轮不实施、不改 X-Sign v2**；Round7 P0 仍在其它工作树实施中，本文完成时 main 为 `4143628c`。
+> **状态**：**本轮不实施、不改 X-Sign v2**；Round7 P0（Sign v2 / ticket / 响应签 / R2-B）**已落地**（收口 `b6c56772`）；RFC 9421 本身未实施（A 保留 v2 借鉴；B profile 18–37 人日）。
 > 结论是「长期标准选项 / 需要时再迁」，**不是必选**；与 OPAQUE 无关，也不是「OPAQUE 推荐流程」。
 > **方法**：以 RFC 9421 / RFC 9530 正文（2026-12-20 取回）为主，辅以 RFC 8941（Structured Fields）、RFC 9110 与公开生态资料；
 > 未在本仓做 PoC / 互通测试。外部实现的支持状态以实施前核实为准。
@@ -163,7 +163,7 @@ JWS 算法（如 `ES256`）走 §3.3.7 的**另一条路径**，此时 **`alg` �
 
 ## 3. 与 X-Sign v2 的映射 / 差异 {#mapping}
 
-> 下表左边是 [请求签名加固计划](../plans/request-signing-hardening-plan.md) 的 v2 设计（Round7 实施中，字段以最终 main 为准），右边是 RFC 9421 / RFC 9530 的对应物。
+> 下表左边是 [请求签名加固计划](../plans/request-signing-hardening-plan.md) 的 v2 设计（Round7 已实施；落地字段以 [Round7 实现摘要](../monorepo/round7-signing-hardening.md) 为准：保留 UA / `ticketId`、响应 raw 不含 method/path），右边是 RFC 9421 / RFC 9530 的对应物。
 > 「对应」不等于「可直接替换」——canonical 与签名基不同，任何映射都需要新实现和测试向量。
 
 | X-Sign v2（设计）                                                                      | RFC 9421 / 9530 对应                                                                                                                                       | 差异 / 迁移注意                                                                                                                                                                                                                                                                                                                                                       |
@@ -279,7 +279,7 @@ JWS 算法（如 `ES256`）走 §3.3.7 的**另一条路径**，此时 **`alg` �
 ### 5.3 前置条件（开工前）
 
 1. **用户明确驱动**：是外部互通 / 第三方验签 / 标准审计，还是「想用标准」？没有具体驱动时不建议开工。
-2. **v2 稳定**：Round7 P0 合入并经过观察；否则双读 / 回滚面太大。
+2. **v2 稳定**：Round7 P0 已合入并经过观察；否则双读 / 回滚面太大。
 3. **Profile 草案**先评审：覆盖组件清单（请求 / 响应）、必需参数、`Content-Digest` 算法（sha-256）、`keyid` / key 解析、`tag`、版本分派、重放与窗口、错误映射。
 4. **库 / 实现选型**：Structured Fields 解析、签名算法库（HMAC / ECDSA / Ed25519 等）、是否复用现有 `@walnut/sign-sdk` 的底层 crypto；评估许可证、维护与包体（小程序）。
 5. **网关 / 代理 / CORS / 观测**方案；测试向量与正反用例；回滚开关与 owner。

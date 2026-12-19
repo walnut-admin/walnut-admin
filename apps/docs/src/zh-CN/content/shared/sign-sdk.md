@@ -37,13 +37,10 @@ Vite 配置（如小程序的 `weapp-vite`）直接编译源码；其余消费�
 
 > **2026-12-19 Round6 现状**：miniapp / mobile 已切到 browser-style（登录后设备 RSA + PoP + `/aes-key`，与 admin 同一 `browser-session` / 双因子 HKDF 口径）；
 > 下文「native 会话签名 / `X-Sign: v1.<kid>.<hmac>`」构造器仅保留为兼容 / 历史测试入口；服务端已对旧 `v1.<kid>.<hmac>` 统一 40112、`/sign/miniapp/key` 恒 40122。
-> v2 方向（canonical v2 / raw body hash / 版本头 / 响应签名）见[计划](../plans/request-signing-hardening-plan.md)与 [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)；未实施。
-
-> **2026-12-20 Round7 追记**：Round7 P0（Sign v2 / 一次性 ticket / 响应签名 / R2-B）在其它 worktree 实施中，**完成本文时 main 仍为 `4143628c`、未合入**；
-> 本页仍以 Round6 已落地的签名内核（canonical / HMAC / HKDF / nonce / 协议头）为准，v2 接入后的 SDK 形态以最终 main 为准。
-> 四端封装架构 + Sign v2 / ticket / 响应签时序见 [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md)；
+> **v2 已实施（Round7，2026-12-20，收口 `b6c56772`）**：`@walnut/sign-sdk` 新增 `sign-v2.ts` —— `signBrowserSessionV2`、`buildBrowserSignHeadersV2`、`createBrowserSessionSignerV2`、`prepareSignV2Request`、`deriveSignV2{Request,AnonymousRequest,Response,Key}`、`readSignV2Header`；canonical 10 字段含 **UA** / `ticketId`、wire body SHA-256、`kid=e<epoch>` 12h、`walnut-reqsign-v2:{req,anon:req,resp,ticket}:<epoch>`。见下文「Sign v2」与 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)；**旧 v1 / native 原语仍保留**（verify-bundle 自洽 / 负向测试）。
+> 四端封装架构 + Sign v2 / ticket / 响应签时序见 [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md)（已按实现更新）；
 > 长期路线（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b）见 [P1/P2 与长期路线](../plans/request-signing-p1-p2-longterm-plan.md)、
-> [DPoP 计划](../plans/dpop-rfc9449-adoption-plan.md)、[RFC 9421 迁移计划](../plans/rfc9421-http-message-signatures-migration-plan.md)。均未实施。
+> [DPoP 计划](../plans/dpop-rfc9449-adoption-plan.md)、[RFC 9421 迁移计划](../plans/rfc9421-http-message-signatures-migration-plan.md)。**均未实施**。
 
 ### 1. native 会话签名（miniapp / mobile-app）
 
@@ -78,6 +75,22 @@ headers   = X-Sign / X-Nonce（16 字节随机 hex）/ X-Timestamp
 `deriveAdminSignKey` 与服务端 `AuthSessionService.deriveApiSignKey` 对齐（`sessionKey` Base64 解码 →
 SHA-256 → HKDF，salt = `aesKey` UTF-8，info = 服务端下发值）。`sessionKey` 为空时走单因子，与 admin
 现行 `if (sessionKey)` 一致；`aesKey` 缺失时 admin 现行返回空 `X-Sign` 的降级守卫仍留在宿主拦截器。
+
+### 3. Sign v2（Round7 已实现；四端所有签名请求）
+
+```text
+headers   = X-Sign-Version: 2 / X-Sign: v2.<kid>.<hmac64hex> / X-Timestamp / X-Nonce(32 hex) / 可选 X-Sign-Ticket
+canonical = "v2\n" + 10 个长度前缀字段：METHOD, path, query, content-type, bodySha256Hex, timestamp, nonce, kid, ticketId, ua
+kReq(双因子) = HKDF-SHA256(ikm=SHA256(base64decode(sessionKey)), salt=UTF8(aesKey), info="walnut-reqsign-v2:req:<epoch>", 32)
+kReq(匿名)   = HKDF-SHA256(ikm=SHA256(UTF8(aesKey)),        salt=UTF8(aesKey), info="walnut-reqsign-v2:anon:req:<epoch>", 32)
+kResp        = HKDF-SHA256(同双因子 ikm/salt, info="walnut-reqsign-v2:resp:<epoch>", 32)
+```
+
+- `buildSignV2Raw` 真源在 `@walnut/utils/sign-raw`，SDK 与 server 同源；`content-type` 归一（小写 media type、去参数；无 body 为空串）；
+  body 只以**实际 wire 字节 SHA-256** 出现（不再扁平化，修 `P2-5`）；`ticketId` 取 `X-Sign-Ticket` 原值；**UA 保留**（admin / desktop 真实 UA；miniapp / mobile 固定 `walnut-miniapp`）。
+- 四端所有签名请求发 v2（含 pre-auth 匿名单因子）；`exportKey` 不参与；`SIGN_V2_MODE=off|observe|dual(默认)|required` 由服务端决定放行；40112 / 40113 自愈沿用 request 的 sign 预算。
+- 响应验签所需的 `kResp` / raw 在 `@walnut/request` 的 `response-sign.ts`（server helper 同公式）；`sign-sdk` 只提供 `deriveSignV2ResponseKey` 原语。
+- 旧 `buildSignRaw` / `buildNativeSignHeaders` / v1 信封原语仍在（兼容常量、负向测试与 verify-bundle），运行时四端不再调用旧 native 签名。
 
 ## 多端接入
 
@@ -201,7 +214,7 @@ ESM dist 与 Node crypto 参考实现三方同向量一致（默认 v1 三头 / 
 
 ## 相关链接
 
-- [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md) · [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md) —— v2 方向（canonical v2 / raw body hash、版本头、epoch 分域、一次性 ticket、响应签名、灰度）；**仅方案，未实施**
+- [Round7 实现摘要](../monorepo/round7-signing-hardening.md) · [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md) · [ADR 0054（Accepted）](../adr/0054-request-signing-hardening-v2-and-device-proof.md) —— **v2 / ticket / 响应签名 / R2-B 已实施**；P1/P2 未实施
 - [接口签名安全防护](./sign) — 服务端 RSA + AES + HMAC / 双因子规则与流程图
 - [共享能力总览](./index)
 - [ADR 0026 签名原文跨端统一](/content/adr/0026-shared-sign-raw-across-frontend-and-backend)

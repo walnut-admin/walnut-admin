@@ -273,6 +273,19 @@ canonical 的自动动作：`refresh` / `sign` / `duplicateAuth` 每请求最多
 | 40104 / 40108 / 40131–40136 的 legacy 微信链 | 微信登录默认关闭；码与映射保留                                                                                                                                                                                                                         | 恢复微信前重新评审小程序登录页；本表按 legacy 标注                                                                                                                                   |
 | 未知码                                       | 默认 `business` + `notify:auto`（Web toast 服务端 msg）                                                                                                                                                                                                | 新码必须先登记 canonical + 本矩阵 + 快照，再上线；禁止依赖默认分支「无人管」                                                                                                         |
 
+## 4.1 Round7 追记：v2 / 步骤票 / 响应签名 / R2-B 对矩阵的影响（不新增码）
+
+> 2026-12-20 Round7 已落地（收口 `b6c56772`）；实现见 [Round7 实现摘要](../../monorepo/round7-signing-hardening.md)，码表见 [错误码目录](./error-codes.md) §2.1。**未新增 contract 码**，下列是既有码的新触发面：
+
+- **40112 / 40113**：v2 时间窗越界（past 120s / future 60s）→ **40113**（仅时间窗，重签重放一次）；v2 版本 / 信封 / kid / nonce / canonical / HMAC 不符 → **40112**。v1 越窗仍是 40112。四端 `sign` 自愈走 `@walnut/request` 的 sign 预算（一次重放），40113 不清材料，40112 失效材料。
+- **40099 `kind='response-signature'`**：客户端响应验签失败（缺头 / 畸形 / 错 nonce / 错 status / kid 不符 / body 被改 / 缺凭据）；`BusinessRequestError` 的 **kind 是 `response-signature`**（不是普通 `request-invalid`）；**不 refresh / 不清态 / 不自动重试 / 不扣重试预算**，按业务错误提示。普通 40099（参数等）仍走 `request-invalid`。
+- **40119 `meta.reason`**：一次性 step-up ticket 的六种失败原因（`ticket_missing` / `ticket_invalid` / `ticket_expired` / `ticket_unknown` / `ticket_replayed` / `ticket_binding_mismatch`）；`meta` 增 `challengeId` / `challengeExpiresAt`；客户端的 `StepUpPort.verify` 返回 `{ ticket, expiresAt }` 后重放一次（`X-Sign-Ticket`）。每请求 `stepUp` 预算 1 次、不循环。
+- **40000**（`business.auth.*`）：`sensitiveChallengeInvalid` / `sensitiveChallengeMismatch` / `verificationFailed` / `verifyMethodNotAllowed` / `noVerifyMethodAvailable`；`POST /security/sensitive/verify` 缺 `challengeId` → **40099**。校验失败不消费 challenge（可原地重试）。
+- **R2-B**：旧 proof 缺 / 错 / 旧指纹变 → **40099**；reset 无 fresh-login 且无内联凭据 → **40119**；设备不匹配 → **40605**；8 次 / 60s → **42900**；内联凭据 / 方式问题 → **40000**。**F2**：`SIGN_RESET` 免签（miniapp `SIGN_FREE_URLS`）；miniapp / mobile reset 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}` —— reset 的 40119 **没有 `challengeId`**，不进入通用 step-up 页；40119 只认 fresh-login 或显式内联凭据（admin `resetSignKey({method,credential})`；mobile 无 UI 入口；miniapp 无内联入口 / 自动 reset 仅 fresh-login 生效）；**miniapp 自动 reset 未 E2E 验证**（原 fake transport 覆盖不到；已加 miniapp-business / mobile policy 测试）。
+- **40400 NOT_FOUND**：`/security/sign/miniapp/key` 已删除（不再 40122）；旧 `signKey*` 响应字段消失。
+- **未变更**：40118 锁定页、40119 的 `StepUpPort` 原生指引页（Round6 时是「不采集验证码」；Round7 改为采集验证码并换 ticket 的直接 UI）、40122 realm / capability 语义、notify 3s 去重、42900 限流语义、40011 / 40012 / 40102-rotate。
+- **测试口径**：`main7-test4.log`（server 364 files / 3757 passed / 6 skipped；admin 57/506；miniapp 67/671；mobile 44/453；contract 9/219；sign-sdk 8/90；request 12/243）；最终以 lead `final-round7-summary.md` 为准（test-audit 后可能再变）。
+
 ## 5. 相关文档 {#related}
 
 - [认证与权限错误码目录](./error-codes.md) —— 每个码的语义、触发点、`meta`、日志红线与易混码辨析。

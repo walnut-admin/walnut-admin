@@ -358,6 +358,10 @@ const sidebar: DefaultTheme.Sidebar = {
           link: '/content/monorepo/round6-native-rsa-exportkey',
         },
         {
+          text: 'Round7 实现摘要（Sign v2 / ticket / 响应签 / R2-B / 退役）',
+          link: '/content/monorepo/round7-signing-hardening',
+        },
+        {
           text: 'Round7 四端流程媒体（小程序 DevTools 实录）',
           link: '/content/monorepo/round7-flow-media',
         },
