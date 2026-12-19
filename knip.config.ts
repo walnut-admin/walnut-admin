@@ -161,6 +161,8 @@ const config: KnipConfig = {
     },
     // 认证 / 会话编排 SDK（纯 source-first；端口注入，无平台 API）。入口由 `exports` 推导。
     'packages/platform-any/sdk/auth': {
+      project: ['src/**/*.ts'],
+    },
     // 本地加密存储 SDK（纯 source-first；平台能力走注入端口，不碰 DOM / wx）。
     'packages/platform-any/sdk/storage': {
       project: ['src/**/*.ts'],
