@@ -687,7 +687,7 @@ describe('createEncryptedStorage：旧明文迁移 fail-closed / 缓存 / 写入
 })
 
 describe('createWxVaultHost（wx 文件 keyring + getRandomValues）', () => {
-  function stubWxFileHost(options: { readError?: boolean } = {}) {
+  function stubWxFileHost(options: { readError?: boolean; missingMessage?: string } = {}) {
     const files = new Map<string, string>()
     const wxStub = {
       env: { USER_DATA_PATH: '/wx-user' },
@@ -696,7 +696,7 @@ describe('createWxVaultHost（wx 文件 keyring + getRandomValues）', () => {
           const value = files.get(path)
           if (value === undefined) {
             if (options.readError) throw new Error('permission denied')
-            throw new Error('readFileSync:fail no such file or directory')
+            throw new Error(options.missingMessage ?? 'readFileSync:fail no such file or directory')
           }
           return value
         },
@@ -758,5 +758,26 @@ describe('createWxVaultHost（wx 文件 keyring + getRandomValues）', () => {
     expect(host.writeKeyHex('ab'.repeat(32))).toBe(false)
     expect(host.writeKeyring('{}')).toBe(false)
     await expect(host.randomBytes(4)).resolves.toBeNull()
+  })
+
+  it('devtools 缺失文件文案 "not found" 仍按首次安装生成 keyring（真实 DevTools 2.x 文案）', async () => {
+    const { files, keyringPath, legacyPath } = stubWxFileHost({
+      missingMessage: 'readFileSync:fail http://usr/walnut-mini-vault.keyring not found',
+    })
+    try {
+      const host = createWxVaultHost()
+      expect(host.readKeyring()).toBeNull()
+      const vault = createStorageVault(host)
+      await expect(vault.prepare()).resolves.toBe(true)
+      expect(files.get(keyringPath)).toMatch(/"currentKid":"k1-[0-9a-f]{16}"/)
+      expect(files.get(legacyPath)).toBeUndefined()
+
+      const encrypted = vault.encrypt(ACCESS_KEY, 'wx-devtools-secret') ?? ''
+      expect(encrypted.startsWith('walnut-storage:v2:')).toBe(true)
+      const cold = createStorageVault(createWxVaultHost())
+      expect(cold.decrypt(ACCESS_KEY, encrypted)).toBe('wx-devtools-secret')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

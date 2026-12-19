@@ -135,7 +135,10 @@ function legacyKeyPath(): string | null {
 
 function isMissingFileError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
-  return /no such file|not exist|ENOENT|does not exist/i.test(message)
+  // 真机 / DevTools 文案不同：真机多为 `no such file or directory`，微信 DevTools 2.x 为
+  // `readFileSync:fail http://usr/walnut-mini-vault.keyring not found`；两者都必须按
+  // 「首次安装（keyring 不存在）」处理，否则 keyring 永不生成、vault 永远 fail-closed。
+  return /no such file|not exist|not found|ENOENT|does not exist/i.test(message)
 }
 
 /** wx 运行期 host：keyring / 旧 key 走 FileSystemManager 同步 API，随机数走 wx.getRandomValues。 */
