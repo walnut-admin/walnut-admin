@@ -120,8 +120,9 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 | [0051](./0051-client-sdk-auth-and-logging-boundaries.md)               | 客户端 SDK 的下沉边界——认证编排与日志可观测的纯内核 + 端适配                                                  | Proposed |
 | [0052](./0052-client-business-request-layer-and-business-group.md)     | 客户端业务请求层——`business` 目录组、`@walnut/request` 三层与端口边界                                         | Accepted |
 | [0053](./0053-client-sdk-four-packages-and-session-key-policies.md)    | 客户端 SDK 四包落地——四包分层、40122 / 同端替换与会话 / 密钥策略                                              | Accepted |
+| [0054](./0054-request-signing-hardening-v2-and-device-proof.md)        | 请求签名 v2 与设备证明方向——分层加固、80% 简化目标与「不做白盒」                                              | Proposed |
 
-> 已登记的 ADR 除 [0051](./0051-client-sdk-auth-and-logging-boundaries.md) 为 `Proposed`（**2026-12-19 签名 SDK 试点已实现**；认证编排与日志可观测仍按方向 / 未开工）外均为 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
+> 已登记的 ADR 除 [0051](./0051-client-sdk-auth-and-logging-boundaries.md)（**2026-12-19 签名 SDK 试点已实现**；认证编排与日志可观测仍按方向 / 未开工）与 [0054](./0054-request-signing-hardening-v2-and-device-proof.md)（**2026-12-19 调研 / 计划，方案未实施**）为 `Proposed` 外均为 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被
 > [0031](./0031-rust-toolchain-migration.md) **部分取代**；[0032](./0032-backend-tsconfig-single-source-and-build-assertions.md)
 > 的 Decision 5（`module: nodenext` 本轮不采用）已被 [0033](./0033-server-esm-migration.md)
@@ -161,6 +162,8 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 > **2026-12-19 Round3 追记**：新增 [0052](./0052-client-business-request-layer-and-business-group.md)（**Accepted**）——客户端业务请求层与 `business` 目录组：`@walnut/http` → `@walnut/request`（`packages/business/request`）→ UI 三层、`packages/business/` 与 platform-any / platform-web 同级、不新增 platform tag、`SessionPort` 归业务层且零 import 认证 / 签名 SDK、40102-rotate / 重放预算 / 陈旧守卫 / 40122 兼容 override 与 `USE_LEGACY_INTERCEPTORS` 回滚；真实 Web 28/28、Desktop 安装版 18/18 + 12/12 验证。它**部分取代** 0051 Decision 1 / 2 的落地路径，0051 的 `Status` 保持 `Proposed`（签名 SDK 试点已实现；认证编排原型已暂停并移出 workspace、未落地；日志 / 存储加密未开工）。存储 / 加密 / 密钥 SDK 的行业调研与分期见 [计划](../plans/storage-crypto-sdk-plan.md) 与 [行业调研](../industry-research/storage-crypto-sdk-research.md)（均「先调研、未实施」）。**后续裁决**：40122 终态语义已拍板为 capability-denied（admin 已删 legacy override；旧回滚拦截器保留 legacy 终态窗口），详见 0052 Decision 3 追记 / 台账 §11。
 >
 > **2026-12-19 Round4 追记**：新增 [0053](./0053-client-sdk-four-packages-and-session-key-policies.md)（**Accepted**）——四个 SDK 包已落地（`sign` / `crypto` / `storage` / `auth`）；`@walnut/request` 已接 admin / miniapp / mobile（`./axios` + `./fetch`）；`40122` capability 保留会话、同端新设备默认 `replace`；Web vault 主密钥 non-extractable（Phase A）已启用、设备 RSA 私钥（Phase B）新装默认 + 旧装显式灰度（默认不自动迁移）。它**部分修订** 0051 的「auth-sdk 暂停 / crypto / storage 未创建」与 0052 的「本期仅 admin / `./fetch` 未写」；0051 `Status` 保持 `Proposed`（日志线与通用认证框架未落地），0052 保持 `Accepted`。storage-sdk 的 miniapp / mobile adapter 已并入（`1d90e755`）；**最终 HEAD 真实端 E2E 已补**（miniapp DevTools：auth-wasm 1/1、capture 10/10、v1 12/12、native verified 29、signout 1×200，修 keyring `not found` bug `bfd5b2b0`；mobile AVD：重打 APK 冷设备全链路 + 旧 APK 兼容 PASS；**非真机**）；RSA 默认迁移、旧拦截器退役、真机未做，见 0053 Decision 5 与[台账 §13.6](../plans/auth-module-audit-2026-12-15-ledger.md)。
+>
+> **2026-12-19 Round6 追记**：新增 [0054](./0054-request-signing-hardening-v2-and-device-proof.md)（**Proposed**，仅调研 / 计划，**未实施**）——请求签名 v2 与设备证明方向：canonical v2 / raw body hash、版本头双读、epoch / purpose HKDF 分域、高风险操作一次性 ticket、成功 JSON 响应签名、灰度 / 回滚；明确不做 1:1 白盒 / VM 复刻与指纹身份。配套[计划](../plans/request-signing-hardening-plan.md)与[行业调研](../industry-research/request-signing-and-anti-abuse-research-2026-12-19.md)。Round6 已并入的现状变化（写进 0054 / 计划，不回改 0053 原文）：R2 PoP `challenge` + `initial`（`8a158302`）已合并、`sessionDataKey` 由 `sessionExportKey` 更名（`82c4c38f` / `c9bbdb39`）；`feat/native-browser-sign6`（native browser-only）仍未合并。0054 的 `Status` 保持 `Proposed` 直到用户就计划 §7 拍板。
 
 ## 补充文档
 

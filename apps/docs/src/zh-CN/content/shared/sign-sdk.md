@@ -191,6 +191,7 @@ ESM dist 与 Node crypto 参考实现三方同向量一致（默认 v1 三头 / 
 
 ## 相关链接
 
+- [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md) · [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md) —— v2 方向（canonical v2 / raw body hash、版本头、epoch 分域、一次性 ticket、响应签名、灰度）；**仅方案，未实施**
 - [接口签名安全防护](./sign) — 服务端 RSA + AES + HMAC / 双因子规则与流程图
 - [共享能力总览](./index)
 - [ADR 0026 签名原文跨端统一](/content/adr/0026-shared-sign-raw-across-frontend-and-backend)

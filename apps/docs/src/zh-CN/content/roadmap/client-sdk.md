@@ -135,6 +135,14 @@
 - **不做独立「风控模块 SDK」**：CAP / 设备指纹 / signKey / 服务端 Risk 守卫与 Policy Center 已在；风控的可信判定在服务端，客户端只是信号与挑战求解。行业共识（OWASP）是指纹「是信号不是身份」、可伪造 / 会漂移，不能作为在线封禁唯一依据；CAPTCHA 是最后手段，token 必须服务端校验。
 - **可以做的**：把风控 / 认证的**结果事件**（如能力拒绝、CAP 挑战失败、4012x）接入日志（不含凭据）用于观察；签名 / 风控策略继续由服务端 Policy Center 与既有守卫承担。
 - **触发条件**：同一签名通道被 2+ 客户端复用且 header 组装高度重复 → 评估仅含 canonical 组装与策略的 `request-sign` 候选包；出现真实的行为风控需求且隐私评审通过 → 评估信号采集，先登记。
+- **2026-12-19 Round6 · 签名 v2 调研 / 计划（未实施）**：用户要求先落调研 / 计划 / ADR 与方向。产出
+  [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md)、
+  [请求签名与反爬行业调研（2026-12-19）](../industry-research/request-signing-and-anti-abuse-research-2026-12-19.md) 与
+  [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)。方向：canonical v2 + raw body hash（修 `P2-5`）、
+  `X-Sign-Version` 双读、epoch / purpose HKDF + kid、高风险操作一次性 ticket、成功 JSON 响应签名、灰度 / 回滚；
+  **不做**白盒 / VM 1:1 复刻、指纹身份、全量载荷加密；Play Integrity / App Attest / 第三方 WAF 为 P2 可选。
+  首版只覆盖已认证浏览器通道（native 需先合入在途 `feat/native-browser-sign6`）；**未改业务代码 / contract / 错误码**。
+  代价 / 依赖 / 拍板项见计划 §6–§7；**未实施**，不写成已落地。
 
 ### 3.4 Track R · 业务请求层（已落地；三端接入）
 
@@ -180,6 +188,10 @@
 6. **Sentry Replay / Tracing 保留**：现有 `tracesSampleRate: 1.0`、Replay 10% / 错误 100% 的成本与合规需 owner 复核；若不能证明安全，先关闭或大幅采样。
 7. **A2 刷新协调器是否必须三端统一**：由 `@walnut/auth-sdk` 统一提供刷新单飞 / 版本 / 签名材料协调，三端已接；`40102-rotate` 宽限重试保持端语义（admin 由 `refreshWithPolicy` 做 60ms 一次；miniapp / mobile 无宽限）；真实多标签已证 60/60。剩余差异（classifier / `restore()` / 显式 clearAuthSession）由 request 外壳或 adapter 显式传入，不强行写死统一。**Round5 追补后**：P1-1~4 已修；**P1-5 已落地（`5d16f00f`）**，auth-sdk 已只做纯机制；`restore()` 留作机制、无生产调用（建议下一批移出 SDK），`SessionEndReason` 词表仍手抄，A7 跨实例锁只串行不去重。
 8. **A3 / 认证 SDK / 存储加密 / 风控是否立项**：签名、crypto、storage、auth 四个 SDK 已落地（ADR 0053）；A3（OPAQUE 全流程编排）仍登记；风控 SDK 仍不立项；日志 L1+ 未开工。RSA 旧装迁移已按用户口径删除；**RSA R1 已落地（`2d0f8b16`：3 个握手 / 公钥端点收窄 Web / Desktop + 非 AuthFlow Public 声明端 enforce；miniapp / mobile → 40122）**；**R1b 候选** `/auth/keys`、`/shared/ali/sts`；**R2（公钥登记无 PoP）/ R3（native signKey 交付差异）/ R4（加密端点仅 Web 使用）见 [四端覆盖矩阵](../shared/sign-four-end-coverage.md)**；锁屏 `@DecryptRequest` 不盲目收窄；`x-client-type` 仍是自报。旧拦截器退役、真机验证 / mobile kid 轮换待后续批次（DevTools / AVD 真实端已补）；旧 v0.2.8 APK 升级 E2E、miniapp 录屏仍未做。
+9. **请求签名 v2 / 设备证明方向（2026-12-19 Round6，未实施、待拍板）**：见 [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md) 与 [计划](../plans/request-signing-hardening-plan.md) §7。
+   待拍板：80% 范围 / 旧钥 proof（R2-B，影响丢钥恢复）/ native browser-only 与旧端升级 / 一次性 ticket 覆盖范围 / 时间窗与 UA 移除 / 响应签名范围 /
+   Play Integrity / App Attest 与第三方 WAF 的预算与合规 / WASM / native signer / 是否新增错误码 / 灰度 sunset owner。**Round6 现状**：R2 PoP 已合并
+   （`8a158302`）、`sessionDataKey` 更名已合并（`82c4c38f` / `c9bbdb39`）、native browser-only 在途未合并；v2 未实现，无业务代码 / contract 改动。
 
 ## 6. 与其他文档的关系
 
@@ -194,10 +206,13 @@
   [ADR 0039 多端选型](../adr/0039-multi-end-client-selection.md) ｜
   [ADR 0051 客户端 SDK 下沉边界](../adr/0051-client-sdk-auth-and-logging-boundaries.md) ｜
   [ADR 0052 业务请求层与 business 目录组](../adr/0052-client-business-request-layer-and-business-group.md) ｜
-  [ADR 0053 客户端 SDK 四包落地](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
+  [ADR 0053 客户端 SDK 四包落地](../adr/0053-client-sdk-four-packages-and-session-key-policies.md) ｜
+  [ADR 0054 请求签名 v2 与设备证明方向（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)。
 - **相关计划**：[Auth 全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)、
   [最终收口计划](../plans/auth-permission-audit-final-closure-plan.md)、
-  [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md) · [行业调研](../industry-research/storage-crypto-sdk-research.md)。
+  [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md) · [行业调研](../industry-research/storage-crypto-sdk-research.md) ｜
+  [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md) ·
+  [请求签名与反爬行业调研（2026-12-19）](../industry-research/request-signing-and-anti-abuse-research-2026-12-19.md)。
 - **Round5 审计 / 覆盖 / 错误码**：[Round5 四 SDK 独立审计与加固摘要](../monorepo/sdk-audit-round5.md) ｜
   [四端签名与加密覆盖矩阵](../shared/sign-four-end-coverage.md) ｜ [四端错误码决策矩阵](../backend/permissions/error-code-matrix.md) ｜
   [四端截图图库](../monorepo/four-end-screenshot-gallery.md) ｜ [四端演示视频](../monorepo/four-end-video-demos.md)。
