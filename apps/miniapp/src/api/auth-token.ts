@@ -433,7 +433,8 @@ export function updateAccessToken(accessToken: string): void {
   emitAuthSessionChange(previousRole !== nextRole ? 'role-change' : 'refresh')
 }
 
-function roleSignatureFromToken(accessToken: string): string {
+/** AT 里的角色 / 授权版本快照（只用于判断刷新事件是 `refresh` 还是 `role-change`）。 */
+export function roleSignatureFromToken(accessToken: string): string {
   const payload = decodeAccessTokenPayload(accessToken)
   if (!payload) return ''
   return [

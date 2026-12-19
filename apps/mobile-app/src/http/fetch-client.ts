@@ -212,9 +212,9 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     notify: (input) => {
       options.onNotify?.(input)
     },
-    onSessionExpired: ({ reason }) => {
-      bridge?.notifySessionExpired(reason)
-    },
+    // 会话被清后的 UI 回调（`onSessionCleared`）现在由 `@walnut/auth-sdk` 的 `session:cleared`
+    // 事件驱动（bridge 的 `onCleared`）：endSession / 刷新失败收口 / 直接 refresh 共用同一出口，
+    // 这里不再重复接 `onSessionExpired`（否则同一次清理会回调两次）。
   }
 
   bridge = createMobileSessionBridge({

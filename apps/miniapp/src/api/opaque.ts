@@ -345,7 +345,7 @@ export async function loginWithOpaque(
 
     const vaultReady = await prepareStorageVault()
     if (!vaultReady) clearPersistedAuthCredentials()
-    return applyAuthTokenPayload(
+    return await applyAuthTokenPayload(
       response,
       resolveUserNameFromAccessToken(response.accessToken),
       '',

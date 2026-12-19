@@ -14,6 +14,7 @@ import { cloneRequestState, withSentSession } from '@walnut/request/request-stat
 import { createBusinessRuntime, splitUrl } from '@walnut/request/runtime'
 import { getRefreshToken } from '@/api/auth-token'
 import { MiniAppHttpError, MiniAppSignChannelUnavailableError } from '@/http/http-client'
+import { configureMiniAppAuthClient } from './auth-client'
 import { currentRequestContext, runWithRequestContext } from './context'
 import { createMiniAppCapPort, createMiniAppEffectPorts } from './effects'
 import { normalizeThrownError, toMiniAppHttpError } from './errors'
@@ -163,6 +164,10 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
       // 撤会话失败不阻断「清本地 + 回登录」。
     }
   }
+
+  // `@walnut/auth-sdk` 组合根在拿到 client / runtime 访问器后配置（懒创建单例在首次使用时组装）；
+  // 登录落盘（`api/app-session.ts`）与 SessionPort 共用同一份会话状态机。
+  configureMiniAppAuthClient({ getClient, getRuntime })
 
   const session = createMiniAppSessionPort({
     getClient,

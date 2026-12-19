@@ -114,7 +114,7 @@ describe('createSessionStore：持久化与边界', () => {
 })
 
 describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
-  it('写入 AT/RT/sessionKey，用户名从 AT payload 解出（admin realm 也接受）', () => {
+  it('写入 AT/RT/sessionKey，用户名从 AT payload 解出（admin realm 也接受）', async () => {
     const store = createSessionStore(createMemoryStorage())
     const accessToken = accessTokenFor({
       clientType: 'mobile-app',
@@ -122,7 +122,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       userName: '管理员',
     })
 
-    const session = applyAuthResponse(
+    const session = await applyAuthResponse(
       store,
       { accessToken, refreshToken: 'rt-1', sessionKey: 'sk-1', clientType: 'mobile-app' },
       MOBILE_APP_IDENTITY,
@@ -139,7 +139,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
     expect(store.getSession()).toEqual(session)
   })
 
-  it('app realm 的 AT 同样接受（realm 由账号决定）', () => {
+  it('app realm 的 AT 同样接受（realm 由账号决定）', async () => {
     const store = createSessionStore(createMemoryStorage())
     const accessToken = accessTokenFor({
       clientType: 'mobile-app',
@@ -147,7 +147,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       userName: '普通用户',
     })
 
-    const session = applyAuthResponse(
+    const session = await applyAuthResponse(
       store,
       { accessToken, refreshToken: 'rt-1', sessionKey: 'sk-1', clientType: 'mobile-app' },
       MOBILE_APP_IDENTITY,
@@ -157,26 +157,26 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
     expect(getSessionRealm(session)).toBe('app')
   })
 
-  it('响应 clientType 不是 mobile-app → 拒绝', () => {
+  it('响应 clientType 不是 mobile-app → 拒绝', async () => {
     const store = createSessionStore(createMemoryStorage())
     const accessToken = accessTokenFor({ clientType: 'mobile-app', realm: 'admin' })
 
-    expect(() =>
+    await expect(
       applyAuthResponse(
         store,
         { accessToken, refreshToken: 'rt', sessionKey: 'sk', clientType: 'admin-mobile' },
         MOBILE_APP_IDENTITY,
         { requireRefreshToken: true },
       ),
-    ).toThrow(MobileSessionError)
+    ).rejects.toBeInstanceOf(MobileSessionError)
     expect(store.getSession()).toBeNull()
   })
 
-  it('令牌 ct 不是 mobile-app → 拒绝（即使响应 clientType 撒谎）', () => {
+  it('令牌 ct 不是 mobile-app → 拒绝（即使响应 clientType 撒谎）', async () => {
     const store = createSessionStore(createMemoryStorage())
     const adminMobileAt = accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' })
 
-    expect(() =>
+    await expect(
       applyAuthResponse(
         store,
         {
@@ -188,33 +188,33 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
         MOBILE_APP_IDENTITY,
         { requireRefreshToken: true },
       ),
-    ).toThrow(/AT for admin-mobile/)
+    ).rejects.toThrow(/AT for admin-mobile/)
   })
 
-  it('requireRefreshToken / requireSessionKey 缺字段 → 拒绝', () => {
+  it('requireRefreshToken / requireSessionKey 缺字段 → 拒绝', async () => {
     const store = createSessionStore(createMemoryStorage())
     const at = accessTokenFor({ clientType: 'mobile-app', realm: 'admin' })
 
-    expect(() =>
+    await expect(
       applyAuthResponse(
         store,
         { accessToken: at, sessionKey: 'sk', clientType: 'mobile-app' },
         MOBILE_APP_IDENTITY,
         { requireRefreshToken: true },
       ),
-    ).toThrow(/refreshToken/)
+    ).rejects.toThrow(/refreshToken/)
 
-    expect(() =>
+    await expect(
       applyAuthResponse(
         store,
         { accessToken: at, refreshToken: 'rt', clientType: 'mobile-app' },
         MOBILE_APP_IDENTITY,
         { requireSessionKey: true },
       ),
-    ).toThrow(/sessionKey/)
+    ).rejects.toThrow(/sessionKey/)
   })
 
-  it('login 模式：不沿用旧 RT / sessionKey，并清掉旧 signKey', () => {
+  it('login 模式：不沿用旧 RT / sessionKey，并清掉旧 signKey', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
       accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
@@ -229,7 +229,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       realm: 'admin',
       userName: 'new-user',
     })
-    const session = applyAuthResponse(
+    const session = await applyAuthResponse(
       store,
       { accessToken: nextAt, refreshToken: 'rt-new', sessionKey: 'sk-new' },
       MOBILE_APP_IDENTITY,
@@ -246,7 +246,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
     expect(store.getSignCredentials()).toBeNull()
   })
 
-  it('login 模式：响应缺 sessionKey 时不能沿用旧会话的 sessionKey', () => {
+  it('login 模式：响应缺 sessionKey 时不能沿用旧会话的 sessionKey', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
       accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'admin' }),
@@ -255,7 +255,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       userName: 'old-user',
     })
 
-    expect(() =>
+    await expect(
       applyAuthResponse(
         store,
         {
@@ -265,10 +265,10 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
         MOBILE_APP_IDENTITY,
         { requireSessionKey: true, mode: 'login' },
       ),
-    ).toThrow(/sessionKey/)
+    ).rejects.toThrow(/sessionKey/)
   })
 
-  it('login 模式：响应缺 RT 时不能沿用旧 RT', () => {
+  it('login 模式：响应缺 RT 时不能沿用旧 RT', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
       accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'admin' }),
@@ -277,7 +277,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       userName: 'old-user',
     })
 
-    const session = applyAuthResponse(
+    const session = await applyAuthResponse(
       store,
       {
         accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
@@ -290,7 +290,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
     expect(session.refreshToken).toBe('')
   })
 
-  it('刷新响应无 sessionKey 时沿用旧值（不能被清空）', () => {
+  it('刷新响应无 sessionKey 时沿用旧值（不能被清空）', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
       accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'admin' }),
@@ -300,7 +300,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
     })
 
     const nextAt = accessTokenFor({ clientType: 'mobile-app', realm: 'admin' })
-    const session = applyAuthResponse(
+    const session = await applyAuthResponse(
       store,
       { accessToken: nextAt, refreshToken: 'rt-new', clientType: 'mobile-app' },
       MOBILE_APP_IDENTITY,

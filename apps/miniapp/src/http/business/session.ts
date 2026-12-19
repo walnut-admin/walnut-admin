@@ -1,170 +1,48 @@
-import type { AuthTokenPayload } from '@walnut/api-types'
 import type { Axios } from '@walnut/http/instance'
 import type { BusinessRuntime } from '@walnut/request/runtime'
 import type { SessionCredentials, SessionPort, SessionSnapshot } from '@walnut/request/types'
-import type { MiniAppSignKeyResponse } from '@/api/wechat-sign'
-import {
-  AuthRoutes,
-  ClientType,
-  WalnutAdminConstAppResponseCode as Code,
-  SecurityRoutes,
-} from '@walnut/contract'
-import {
-  clearAuthSession,
-  clearPersistedAuthCredentials,
-  clearSignCredentials,
-  getAccessToken,
-  getAuthSession,
-  getDeviceId,
-  getRefreshToken,
-  getSignCredentials,
-  setRefreshToken,
-  updateAccessToken,
-} from '@/api/auth-token'
-import { ensureSignKey } from '@/api/wechat-sign'
+import { WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
 import { MiniAppHttpError } from '@/http/http-client'
-import { prepareStorageVault } from '@/utils/storage-crypto'
-import { isClientNotAllowedError, readErrorCode } from './errors'
+import { getMiniAppAuthClient } from './auth-client'
+import { isClientNotAllowedError } from './errors'
 
 export interface MiniAppSessionDeps {
   getClient: () => Axios
   getRuntime: () => BusinessRuntime
-  /** best-effort 撤服务端会话（带 `endSession: 'none'` 的 signout 传输；失败吞掉）。 */
+  /** 旧 `endAuthSession` 的 revoke 步骤；现在 40109/40121 的 revoke 由 request 层 endSession 协调器注入。 */
   revokeServerSession: () => Promise<void>
 }
 
-/** `refresh` 的会话不可恢复判定（旧 `endAuthSession` 语义）：除 40122 能力拒绝外都清态。 */
-function sessionEndReasonForCode(code: number | undefined): {
-  reason: 'refresh-expired' | 'duplicate-auth' | 'client-mismatch' | 'signature-invalid'
-  revoke: boolean
-} {
-  if (code === Code.UNAUTHORIZED_DUPLICATE_AUTH) return { reason: 'duplicate-auth', revoke: true }
-  if (code === Code.UNAUTHORIZED_CLIENT_MISMATCH) {
-    return { reason: 'client-mismatch', revoke: true }
-  }
-  return { reason: 'refresh-expired', revoke: false }
-}
-
 /**
- * miniapp `SessionPort`：桥接端侧 token store（AT / RT / signKey 分键加密存储）与旧单飞实现。
- * `refresh()` 单飞 POST /auth/refresh，保持「AT 未变才覆盖」与旧失败收口（40122 保留会话，其余清态）；
- * `ensureSignMaterial(force)` 走旧 `ensureSignKey` 单飞（40112 自愈 force + 清旧 key），签发失败清态；
- * `clearSession` 只做本地清理；撤回 / 导航归 runtime 的 endSession 协调器。
+ * miniapp `SessionPort`：由 auth-sdk 会话状态机驱动（薄适配；refresh 单飞 / 陈旧守卫 / signKey 协调器在
+ * SDK，响应码 → 动作 / 重试 / endSession 单飞仍在 request）。端侧保留：无 AT 不签发（force 清态 + 抛
+ * 签名错误）；40122 保留；签发失败（非 40122）且会话仍存活 → `runtime.endSession` 旧收口。
  */
 export function createMiniAppSessionPort(deps: MiniAppSessionDeps): SessionPort {
-  let sessionVersion = 0
-  let versionedToken: string | null = null
-  function versionFor(accessToken: string): number {
-    if (accessToken !== versionedToken) {
-      versionedToken = accessToken
-      sessionVersion += 1
-    }
-    return sessionVersion
-  }
-
-  let refreshPromise: Promise<AuthTokenPayload> | null = null
-
-  async function endAfterRefreshFailure(error: unknown, accessTokenAtStart: string): Promise<void> {
-    if (isClientNotAllowedError(error)) return
-    // 迟到的刷新失败不能清掉刷新期间刚建立的新会话（旧 refreshAccessToken 的同一守卫）。
-    if (getAccessToken() !== accessTokenAtStart) return
-    const code = readErrorCode(error)
-    const { reason, revoke } = sessionEndReasonForCode(code)
-    if (revoke) await deps.revokeServerSession()
-    await deps.getRuntime().endSession({
-      reason,
-      revoke: false,
-      ...(code === undefined ? {} : { code }),
-    })
-  }
-
-  async function endAfterSignMaterialFailure(
-    error: unknown,
-    accessTokenAtStart: string,
-  ): Promise<void> {
-    if (isClientNotAllowedError(error)) return
-    if (getAccessToken() !== accessTokenAtStart) return
-    const code = readErrorCode(error)
-    const { reason, revoke } = sessionEndReasonForCode(code)
-    if (revoke) await deps.revokeServerSession()
-    await deps.getRuntime().endSession({
-      reason: reason === 'refresh-expired' ? 'signature-invalid' : reason,
-      revoke: false,
-      ...(code === undefined ? {} : { code }),
-    })
-  }
-
-  function refreshAccessToken(): Promise<AuthTokenPayload> {
-    refreshPromise ??= (async () => {
-      const accessTokenAtStart = getAccessToken()
-
-      try {
-        const res = await deps.getClient().post<AuthTokenPayload>({ url: AuthRoutes.REFRESH })
-        const vaultReady = await prepareStorageVault()
-        if (getAccessToken() === accessTokenAtStart) {
-          updateAccessToken(res.accessToken)
-          if (res.refreshToken) setRefreshToken(res.refreshToken)
-          if (!vaultReady) {
-            // 轮换后的新凭据无法加密落盘：显式清掉旧持久化凭据，避免重启复活旧 AT/RT
-            // （不动内存兜底，本进程仍可继续用轮换后的新会话）。
-            clearPersistedAuthCredentials()
-          }
-        }
-        return res
-      } catch (error) {
-        try {
-          await endAfterRefreshFailure(error, accessTokenAtStart)
-        } catch {
-          // 收口失败不掩盖原始刷新错误（业务结论由 runtime 的 refresh 失败矩阵决定）。
-        }
-        throw error
-      } finally {
-        refreshPromise = null
-      }
-    })()
-
-    return refreshPromise
-  }
+  const client = () => getMiniAppAuthClient()
 
   return {
     getSnapshot(): SessionSnapshot {
-      const accessToken = getAccessToken()
-      const authSession = getAuthSession()
-      const signCredentials = getSignCredentials()
-      return {
-        status: accessToken !== '' ? 'authenticated' : 'anonymous',
-        version: versionFor(accessToken),
-        session:
-          accessToken === ''
-            ? null
-            : {
-                userName: authSession?.userName ?? '',
-                userId: null,
-                realm: null,
-                clientType: ClientType.MINIAPP,
-                sid: null,
-                mfaVerified: false,
-              },
-        deviceId: getDeviceId() || null,
-        signMaterialExpiresAt: signCredentials?.expiresAt ?? null,
-        storageDegraded: false,
-      }
+      return client().getSnapshot()
     },
 
     getCredentials(): SessionCredentials {
-      const accessToken = getAccessToken()
+      const credentials = client().getCredentials()
       return {
-        accessToken,
-        refreshToken: getRefreshToken(),
-        deviceId: getDeviceId() || null,
-        version: versionFor(accessToken),
+        accessToken: credentials.accessToken,
+        refreshToken: credentials.refreshToken,
+        deviceId: credentials.deviceId === '' ? null : credentials.deviceId,
+        version: credentials.version,
       }
     },
 
-    refresh: refreshAccessToken,
+    async refresh(): Promise<unknown> {
+      return client().refresh()
+    },
 
     async ensureSignMaterial(force = false): Promise<unknown> {
-      const accessTokenAtStart = getAccessToken()
+      const authClient = client()
+      const accessTokenAtStart = authClient.getAccessToken()
       if (accessTokenAtStart === '') {
         if (!force) return null
         // 本地已清态（迟到 40112/40113 + 无可用会话）：旧层直接清态回登录、不重放无签名请求。
@@ -176,29 +54,32 @@ export function createMiniAppSessionPort(deps: MiniAppSessionDeps): SessionPort 
       }
 
       try {
-        return await ensureSignKey(
-          () =>
-            deps.getClient().post<MiniAppSignKeyResponse>({
-              url: SecurityRoutes.SIGN_MINIAPP_KEY,
-            }),
-          { force },
-        )
+        return await authClient.ensureSignMaterial(force)
       } catch (error) {
-        try {
-          await endAfterSignMaterialFailure(error, accessTokenAtStart)
-        } catch {
-          // 同上：保留 ensureSignKey 的原始错误（40122 包装 / 业务码）。
+        // 40122 能力拒绝：保留 AT/RT 与已有 signKey，错误原样抛给上层（对齐 mobile-app）。
+        if (isClientNotAllowedError(error)) throw error
+        // 其它签发失败：终态码已由嵌套 signKey 请求 / 40112 自愈在 request 层收口（清态）；这里只对
+        // 仍存活、且未被重登替换的会话补旧端「签发失败 = 会话不可用」的收口（网络 / 5xx）。
+        if (
+          authClient.getAccessToken() !== '' &&
+          authClient.getAccessToken() === accessTokenAtStart
+        ) {
+          await deps.getRuntime().endSession({ reason: 'signature-invalid', revoke: false })
         }
         throw error
       }
     },
 
     async invalidateSignMaterial(): Promise<void> {
-      clearSignCredentials()
+      await client().invalidateSignMaterial()
     },
 
-    async clearSession(): Promise<void> {
-      clearAuthSession()
+    async clearSession(reason): Promise<void> {
+      await client().clearSession(reason)
+    },
+
+    subscribe(listener) {
+      return client().subscribe(listener)
     },
   }
 }
