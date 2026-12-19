@@ -120,7 +120,9 @@ export function createAdminSessionPort(): SessionPort {
 
     async ensureSignMaterial(force = false): Promise<unknown> {
       const security = useAppStoreSecurity()
-      if (!force && !security.getSignAesSecretKey) return null
+      // 普通请求只读当前 AES key（签名器直接读 store），绝不重取 `/security/sign/aes-key`；
+      // 否则该请求的 prepare 会再次进这里并命中同一个 in-flight SingletonPromise → 自等待死锁。
+      if (!force) return security.getSignAesSecretKey || null
       return await SingletonPromiseSign()
     },
 
