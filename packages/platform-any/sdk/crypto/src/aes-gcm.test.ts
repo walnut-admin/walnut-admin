@@ -19,12 +19,17 @@ import {
   exportAesKeyToRaw,
   generateAes256Key,
   importAesGcmKey,
+  randomBytes,
   resolveCryptoProvider,
   splitAesGcmPayload,
   utf8ToBytes,
 } from './index'
 
 const hex = (value: string) => Uint8Array.from(Buffer.from(value, 'hex'))
+
+// Fixed public test-only key/IV for the runtime type hardening cases.
+const KEY = Uint8Array.from({ length: 32 }, (_, index) => index)
+const IV = Uint8Array.from({ length: 12 }, (_, index) => index)
 
 async function captureError(promise: Promise<unknown>): Promise<CryptoError> {
   const error = await promise.then(
@@ -239,5 +244,170 @@ describe('aes-256-gcm properties and failure modes', () => {
     } catch (error) {
       expect((error as CryptoError).code).toBe('unsupported')
     }
+  })
+})
+
+describe('aes-256-gcm runtime type hardening (audit P2-2)', () => {
+  it('aad string is UTF-8 encoded (not silently dropped); wrong AAD still fails auth', async () => {
+    const aadText = 'tenant:42'
+    const withString = await aesGcmEncrypt({ key: KEY, plaintext: 'x', iv: IV, aad: aadText })
+    const withBytes = await aesGcmEncrypt({
+      key: KEY,
+      plaintext: 'x',
+      iv: IV,
+      aad: utf8ToBytes(aadText),
+    })
+    const withoutAad = await aesGcmEncrypt({ key: KEY, plaintext: 'x', iv: IV })
+    expect(withString.ct).toEqual(withBytes.ct)
+    expect(withString.tag).toEqual(withBytes.tag)
+    expect(withString.tag).not.toEqual(withoutAad.tag)
+
+    expect(
+      bytesToUtf8(await aesGcmDecrypt({ key: KEY, ...withString, aad: aadText })),
+    ).toBe('x')
+    expect(
+      (await captureError(aesGcmDecrypt({ key: KEY, ...withString, aad: 'other' }))).code,
+    ).toBe('decrypt-failed')
+    // Empty AAD is equivalent to omitted AAD for both encodings (back-compat):
+    const emptyString = await aesGcmEncrypt({ key: KEY, plaintext: 'x', iv: IV, aad: '' })
+    const emptyBytes = await aesGcmEncrypt({
+      key: KEY,
+      plaintext: 'x',
+      iv: IV,
+      aad: new Uint8Array(0),
+    })
+    expect(emptyString.tag).toEqual(withoutAad.tag)
+    expect(emptyBytes.tag).toEqual(withoutAad.tag)
+  })
+
+  it('rejects wrong-typed aad (null / number / array / ArrayBuffer) instead of dropping it', async () => {
+    for (const badAad of [null, 42, true, [1, 2, 3], new ArrayBuffer(4)]) {
+      const error = await captureError(
+        aesGcmEncrypt({
+          key: KEY,
+          plaintext: 'x',
+          iv: IV,
+          aad: badAad as never,
+        }),
+      )
+      expect(error.code, String(badAad)).toBe('invalid-input')
+      expect(error.stage).toBe('aes')
+    }
+    const encrypted = await aesGcmEncrypt({ key: KEY, plaintext: 'x', iv: IV })
+    const decryptError = await captureError(
+      aesGcmDecrypt({ key: KEY, ...encrypted, aad: 42 as never }),
+    )
+    expect(decryptError.code).toBe('invalid-input')
+    expect(decryptError.stage).toBe('aes')
+  })
+
+  it('rejects null / undefined / number / array / object plaintext (no empty or zero-byte encryption)', async () => {
+    for (const badPlaintext of [null, undefined, 7, true, [1, 2], {}, new ArrayBuffer(4)]) {
+      const error = await captureError(
+        aesGcmEncrypt({ key: KEY, plaintext: badPlaintext as never, iv: IV }),
+      )
+      expect(error.code, String(badPlaintext)).toBe('invalid-input')
+      expect(error.stage).toBe('aes')
+    }
+  })
+
+  it('rejects non-Uint8Array iv (string / number[] / ArrayBuffer)', async () => {
+    for (const badIv of ['123456789012', [0, 1, 2], new ArrayBuffer(12)]) {
+      const error = await captureError(
+        aesGcmEncrypt({ key: KEY, plaintext: 'x', iv: badIv as never }),
+      )
+      expect(error.code).toBe('invalid-input')
+      expect(error.stage).toBe('aes')
+    }
+  })
+})
+
+describe('randomBytes provider hardening (audit P2-3)', () => {
+  const fixedKey = new Uint8Array(32).fill(9)
+
+  it('uses a fresh returned buffer from a non-mutating provider instead of returning zeros', async () => {
+    const nonMutating = {
+      subtle: webcrypto.subtle,
+      getRandomValues: (array: Uint8Array): Uint8Array => {
+        const fresh = new Uint8Array(array.length)
+        webcrypto.getRandomValues(fresh)
+        return fresh
+      },
+    }
+    const bytes = randomBytes(12, { crypto: nonMutating as never })
+    expect(bytes).toHaveLength(12)
+    expect(bytes.some((byte) => byte !== 0)).toBe(true)
+
+    const first = await aesGcmEncrypt({
+      key: fixedKey,
+      plaintext: 'same',
+      crypto: nonMutating as never,
+    })
+    const second = await aesGcmEncrypt({
+      key: fixedKey,
+      plaintext: 'same',
+      crypto: nonMutating as never,
+    })
+    expect(first.iv).toHaveLength(12)
+    expect(first.iv).not.toEqual(new Uint8Array(12))
+    expect(first.iv).not.toEqual(second.iv)
+    expect(first.ct).not.toEqual(second.ct)
+  })
+
+  it('rejects a provider that returns a wrong-length / missing buffer or throws', async () => {
+    const shortReturn = {
+      subtle: webcrypto.subtle,
+      getRandomValues: (array: Uint8Array) => array.slice(0, array.length - 1),
+    }
+    const undefinedReturn = {
+      subtle: webcrypto.subtle,
+      getRandomValues: (array: Uint8Array<ArrayBuffer>) => {
+        webcrypto.getRandomValues(array)
+        return undefined as never
+      },
+    }
+    const throwing = {
+      subtle: webcrypto.subtle,
+      getRandomValues: () => {
+        throw new Error('rng down')
+      },
+    }
+    for (const provider of [shortReturn, undefinedReturn, throwing]) {
+      expect(() => randomBytes(12, { crypto: provider as never })).toThrowError(CryptoError)
+      try {
+        randomBytes(12, { crypto: provider as never })
+      } catch (error) {
+        expect((error as CryptoError).code).toBe('unsupported')
+      }
+      const error = await captureError(
+        aesGcmEncrypt({ key: fixedKey, plaintext: 'x', crypto: provider as never }),
+      )
+      expect(error.code).toBe('unsupported')
+    }
+  })
+
+  it('provider with partial subtle ({}) is unsupported, not invalid-input', async () => {
+    const partial = {
+      subtle: {} as SubtleCrypto,
+      getRandomValues: (array: Uint8Array<ArrayBuffer>) => webcrypto.getRandomValues(array),
+    }
+    const generateError = await captureError(generateAes256Key({ crypto: partial as never }))
+    expect(generateError.code).toBe('unsupported')
+
+    const key = await generateAes256Key()
+    const encryptError = await captureError(
+      aesGcmEncrypt({ key, plaintext: 'x', iv: new Uint8Array(12), crypto: partial as never }),
+    )
+    expect(encryptError.code).toBe('unsupported')
+    const decryptError = await captureError(
+      aesGcmDecrypt({
+        key,
+        iv: new Uint8Array(12),
+        ct: new Uint8Array(0),
+        tag: new Uint8Array(16),
+        crypto: partial as never,
+      }),
+    )
+    expect(decryptError.code).toBe('unsupported')
   })
 })

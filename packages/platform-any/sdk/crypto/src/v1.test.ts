@@ -24,6 +24,7 @@ import {
   generateRsaOaepKeyPairPem,
   openV1Envelope,
   sealV1Envelope,
+  sealV1EnvelopeForKAT,
   unwrapV1KeyMaterial,
   utf8ToBytes,
   V1_KEY_BLOB_BYTES,
@@ -125,7 +126,7 @@ describe('v1 request envelope — deterministic KAT / byte-for-byte codec', () =
   it('fixed AES key/IV produces the exact Node ct/tag; JSON envelope is canonical', async () => {
     expect(V1_KEY_BLOB_BYTES).toBe(60)
 
-    const envelope = await sealV1Envelope({
+    const envelope = await sealV1EnvelopeForKAT({
       plaintext: KAT_PLAINTEXT,
       recipientPublicKeyPem: server.publicKey,
       key: KAT_KEY,
@@ -402,5 +403,82 @@ describe('v1 request validation — parse stage', () => {
     const error = await captureError(unwrapV1KeyMaterial(wrappedShort, client.privateKey))
     expect(error.stage).toBe('aes')
     expect(error.code).toBe('decrypt-failed')
+  })
+})
+
+describe('v1 hardening: strict inputs, KAT gate, typed open errors (audit P2-2/P2-4/P2-5)', () => {
+  it('ordinary sealV1Envelope rejects key / iv overrides at runtime', async () => {
+    const base = { plaintext: 'gate-target', recipientPublicKeyPem: server.publicKey }
+    for (const patch of [{ key: KAT_KEY }, { iv: KAT_IV }, { key: KAT_KEY, iv: KAT_IV }]) {
+      const error = await captureError(sealV1Envelope({ ...base, ...patch } as never))
+      expect(error.code).toBe('invalid-input')
+      expect(error.stage).toBe('aes')
+    }
+    // Ordinary seal always produces fresh key/IV:
+    const first = await sealV1Envelope(base)
+    const second = await sealV1Envelope(base)
+    expect(first.iv).not.toBe(second.iv)
+    expect(first.key).not.toBe(second.key)
+    expect(first.ct).not.toBe(second.ct)
+    // ...and is still openable via the normal path:
+    expect(await openV1Envelope(first, server.privateKey)).toBe('gate-target')
+  })
+
+  it('sealV1EnvelopeForKAT is the only deterministic override; validates key/iv lengths', async () => {
+    const input = {
+      plaintext: KAT_PLAINTEXT,
+      recipientPublicKeyPem: server.publicKey,
+      key: KAT_KEY,
+      iv: KAT_IV,
+    }
+    const a = await sealV1EnvelopeForKAT(input)
+    const b = await sealV1EnvelopeForKAT(input)
+    // AES parts are deterministic; RSA-OAEP encryption is randomized (key differs).
+    expect(a.ct).toBe(b.ct)
+    expect(a.tag).toBe(b.tag)
+    expect(a.iv).toBe(b.iv)
+    expect(a.ct).toBe(KAT_CT_B64)
+    expect(a.tag).toBe(KAT_TAG_B64)
+
+    for (const patch of [
+      { key: new Uint8Array(31) },
+      { key: new Uint8Array(33) },
+      { iv: new Uint8Array(11) },
+      { iv: new Uint8Array(13) },
+      { key: null as never },
+      { iv: 'AAECAwQFBgcICQoL' as never },
+    ]) {
+      const error = await captureError(sealV1EnvelopeForKAT({ ...input, ...patch } as never))
+      expect(error.code).toBe('invalid-input')
+      expect(error.stage).toBe('aes')
+    }
+  })
+
+  it('rejects null / undefined / number plaintext instead of sealing an empty string', async () => {
+    for (const badPlaintext of [null, undefined, 7, true, [1, 2], {}]) {
+      const fieldError = await captureError(encryptRequestField(badPlaintext as never, server.publicKey))
+      expect(fieldError.code, String(badPlaintext)).toBe('invalid-input')
+      expect(fieldError.stage).toBe('aes')
+
+      const envelopeError = await captureError(
+        sealV1Envelope({
+          plaintext: badPlaintext as never,
+          recipientPublicKeyPem: server.publicKey,
+        }),
+      )
+      expect(envelopeError.code).toBe('invalid-input')
+      expect(envelopeError.stage).toBe('aes')
+    }
+    // Empty string remains a valid plaintext.
+    expect(await openV1Envelope(decodeV1RequestEnvelope(await encryptRequestField('', server.publicKey)), server.privateKey)).toBe('')
+  })
+
+  it('openV1Envelope(null / undefined / primitive / array) is a typed parse error, not TypeError', async () => {
+    for (const bad of [null, undefined, 'x', 42, []]) {
+      const error = await captureError(openV1Envelope(bad as never, server.privateKey))
+      expect(error).toBeInstanceOf(CryptoError)
+      expect(error.code).toBe('invalid-input')
+      expect(error.stage).toBe('parse')
+    }
   })
 })

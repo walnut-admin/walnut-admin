@@ -209,3 +209,105 @@ describe('rsa-oaep-sha256 Node cross-check (wire compatibility)', () => {
     ).toBe('injected-provider')
   })
 })
+
+describe('rsa v1 profile enforcement on import / use (audit P2-1)', () => {
+  function pemFor(modulusLength: number, publicExponent = 65537) {
+    const pair = generateKeyPairSync('rsa', { modulusLength, publicExponent })
+    return {
+      publicKey: pair.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+      privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    }
+  }
+
+  it('rejects 1024-bit PEM on import (public / private / pair) with invalid-input rsa', async () => {
+    const weak = pemFor(1024)
+    for (const result of [
+      await captureError(importRsaPublicKey(weak.publicKey)),
+      await captureError(importRsaPrivateKey(weak.privateKey)),
+      await captureError(importRsaKeyPairPem(weak)),
+    ]) {
+      expect(result.code).toBe('invalid-input')
+      expect(result.stage).toBe('rsa')
+    }
+    // 直接 importKey 绕开 PEM 同样被 assertRsaOaepKey 拒绝：
+    const spkiDer = Buffer.from(
+      weak.publicKey.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''),
+      'base64',
+    )
+    const weakCryptoKey = await webcrypto.subtle.importKey(
+      'spki',
+      spkiDer,
+      { name: 'RSA-OAEP', hash: 'SHA-256' },
+      false,
+      ['encrypt'],
+    )
+    const direct = await captureError(rsaOaepEncrypt(weakCryptoKey, 'x'))
+    expect(direct.code).toBe('invalid-input')
+    expect(direct.stage).toBe('rsa')
+  })
+
+  it('rejects a 2048-bit key with publicExponent=3 (PEM and direct CryptoKey)', async () => {
+    const weakExponent = pemFor(2048, 3)
+    for (const result of [
+      await captureError(importRsaPublicKey(weakExponent.publicKey)),
+      await captureError(importRsaPrivateKey(weakExponent.privateKey)),
+    ]) {
+      expect(result.code).toBe('invalid-input')
+      expect(result.stage).toBe('rsa')
+    }
+    const spkiDer = Buffer.from(
+      weakExponent.publicKey.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''),
+      'base64',
+    )
+    const e3Key = await webcrypto.subtle.importKey(
+      'spki',
+      spkiDer,
+      { name: 'RSA-OAEP', hash: 'SHA-256' },
+      false,
+      ['encrypt'],
+    )
+    const direct = await captureError(rsaOaepEncrypt(e3Key, 'x'))
+    expect(direct.code).toBe('invalid-input')
+    expect(direct.stage).toBe('rsa')
+  })
+
+  it('still accepts 3072-bit (>= 2048, multiple of 8, e=65537) PEM', async () => {
+    const strong = pemFor(3072)
+    const ciphertext = await rsaOaepEncrypt(strong.publicKey, 'strong-key-ok')
+    expect(Buffer.from(await rsaOaepDecrypt(strong.privateKey, ciphertext)).toString('utf8')).toBe(
+      'strong-key-ok',
+    )
+  })
+
+  it('rejects null / undefined / number / array plaintext instead of encrypting empty', async () => {
+    for (const badPlaintext of [null, undefined, 7, true, [1, 2], {}, new ArrayBuffer(4)]) {
+      const error = await captureError(
+        rsaOaepEncrypt(sdkKeyPair.publicKey, badPlaintext as never),
+      )
+      expect(error.code, String(badPlaintext)).toBe('invalid-input')
+      expect(error.stage).toBe('rsa')
+    }
+  })
+
+  it('partial subtle ({}) is unsupported for import / encrypt / decrypt, not invalid-input', async () => {
+    const partial = {
+      subtle: {} as SubtleCrypto,
+      getRandomValues: (array: Uint8Array<ArrayBuffer>) => webcrypto.getRandomValues(array),
+    }
+    const importError = await captureError(
+      importRsaPublicKey(sdkKeyPair.publicKey, { crypto: partial as never }),
+    )
+    expect(importError.code).toBe('unsupported')
+
+    const { publicKey, privateKey } = await importRsaKeyPairPem(sdkKeyPair)
+    const ciphertext = await rsaOaepEncrypt(publicKey, 'x')
+    const encryptError = await captureError(
+      rsaOaepEncrypt(publicKey, 'x', { crypto: partial as never }),
+    )
+    expect(encryptError.code).toBe('unsupported')
+    const decryptError = await captureError(
+      rsaOaepDecrypt(privateKey, ciphertext, { crypto: partial as never }),
+    )
+    expect(decryptError.code).toBe('unsupported')
+  })
+})

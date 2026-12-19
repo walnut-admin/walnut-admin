@@ -37,7 +37,7 @@
 
 - `utf8ToBytes(text)` / `bytesToUtf8(bytes)`
 - `bytesToBase64(bytes)` / `base64ToBytes(text)`：**标准 Base64（`+` `/`，带 `=` padding）**，与现有 `btoa` / `js-base64` / Node `Buffer.toString('base64')` 一致；
-  decode 严格校验（URL-safe、缺 padding、空白、非法字符 → `invalid-input`）。
+  decode 严格校验（URL-safe、缺 padding、空白、非法字符 → `invalid-input`）；非规范 trailing pad bits 仍接受（与 Node `Buffer` 一致）。
 - `concatBytes(...parts)`；类型 `Bytes = Uint8Array<ArrayBuffer>`。
 
 ### 2.2 AES-256-GCM（`aes-gcm.ts`）
@@ -51,9 +51,12 @@ const plain = await aesGcmDecrypt({ key, iv, ct, tag, aad: optionalAad }) // Uin
 ```
 
 - `aesGcmEncrypt({ key, plaintext, iv?, aad?, crypto? })` → `{ iv, ct, tag }`：`key` 可为 32B raw 或 `CryptoKey`；
-  IV 默认每次 `getRandomValues` 随机 12B（仅 KAT 才传 `iv`）；tag 16B；`plaintext` 支持 `string` / `Uint8Array`。
+  IV 默认每次 `getRandomValues` 随机 12B（仅 KAT 才传 `iv`）；tag 16B；`plaintext` 支持 `string` / `Uint8Array`；
+  `aad` 支持 `Uint8Array` 或 `string`（UTF-8 编码）。**运行时严格类型**：`plaintext` 仅 `string | Uint8Array`，
+  `null` / `undefined` / 数字 / 数组 / `ArrayBuffer` → `invalid-input`（不会被当作空串或零字节）；`aad` 仅
+  `Uint8Array | string | undefined`（其他类型 → `invalid-input`，**不再静默丢弃 AAD**）；`iv` 必须是 12B `Uint8Array`。
 - `aesGcmDecrypt({ key, iv, ct, tag, aad?, crypto? })` → `Uint8Array`。错 key / IV / tag / AAD、篡改密文 →
-  `CryptoError('decrypt-failed', { stage: 'aes' })`，**绝不返回 `null`**；错 key / IV / tag 长度 → `invalid-input`。
+  `CryptoError('decrypt-failed', { stage: 'aes' })`，**绝不返回 `null`**；错 key / IV / tag 长度或类型 → `invalid-input`。
 - 合并格式：`aesGcmEncryptCombined` / `aesGcmDecryptCombined`（`iv(12) | ct | tag(16)`）、`concatAesGcmParts`、`splitAesGcmPayload`。
 - 密钥：`generateAes256Key({ extractable? })`（**默认 `false`**）、`exportAesKeyToRaw`、`importAesGcmKey`（默认不可导出）。
   一次性请求 AES key 必须显式 `{ extractable: true }` 才能被 RSA 包裹 —— admin 的 v1 路径在 SDK 内部这样做。
@@ -74,10 +77,13 @@ const wrapped = await rsaOaepEncrypt(publicKey, new Uint8Array(32)) // 也可直
 const plain = await rsaOaepDecrypt(privateKey, wrapped) // 也可直接传 PKCS#8 PEM
 ```
 
-- 固定 v1 profile：2048-bit、publicExponent 65537、OAEP + MGF1 都用 SHA-256；`RSA_OAEP_*` 常量导出。
+- 固定 v1 profile：**modulus >= 2048-bit（8 的倍数）、publicExponent 65537**、OAEP + MGF1 都用 SHA-256；`RSA_OAEP_*` 常量导出。
+  profile 在**生成与 import / 使用两侧都强制**：`importRsaPublicKey` / `importRsaPrivateKey` / `importRsaKeyPairPem` / 直接传入
+  `CryptoKey` 遇到 1024-bit、e=3 等弱 key 一律 `invalid-input`（stage `rsa`）；3072-bit 等 ≥2048 合法 key 仍接受。
 - `generateRsaOaepKeyPair({ extractable?, modulusLength?, crypto? })` → `{ publicKey, privateKey }`；默认 `extractable: false`，
   `modulusLength` 默认 / 最小 2048（弱 key 直接 `invalid-input`）。`generateRsaOaepKeyPairPem()` 是显式导出 PEM 的便捷命令。
-- `rsaOaepEncrypt(publicKey | spkiPem, plaintext)`：**>190B（2048-bit OAEP-SHA256 上限）→ `payload-too-large`**，在调用 WebCrypto 前拒绝。
+- `rsaOaepEncrypt(publicKey | spkiPem, plaintext)`：`plaintext` 仅 `string | Uint8Array`（`null` / `undefined` / 数字等 →
+  `invalid-input`，不会加密空串）；**>190B（2048-bit OAEP-SHA256 上限）→ `payload-too-large`**，在调用 WebCrypto 前拒绝。
 - `rsaOaepDecrypt(privateKey | pkcs8Pem, ciphertext)`：错 key / 篡改 / 长度不符 → `decrypt-failed`（stage `rsa`）；空 key → `key-unavailable`。
 - `exportKeyToPem(key, 'public' | 'private')`：SPKI / PKCS#8、64 字符换行，与旧 `exportKeyToPEM` 输出逐字节一致；
   `importRsaPublicKey` / `importRsaPrivateKey`（始终 non-extractable）、`importRsaKeyPairPem`。
@@ -94,6 +100,7 @@ import {
   encryptRequestField,
   decryptResponseField,
   sealV1Envelope,
+  sealV1EnvelopeForKAT,
   openV1Envelope,
   encodeV1RequestEnvelope,
   decodeV1RequestEnvelope,
@@ -105,9 +112,10 @@ import {
 const encoded = await encryptRequestField(plaintext, serverPublicKeyPem)
 const text = await decryptResponseField(encodedServerResponse, clientPrivateKeyPem)
 
-// 低层：请求信封对象（确定性向量可传 KAT-only 的 key / iv）
+// 低层：请求信封对象（普通 API 无 key/iv 覆盖；确定性向量走显式 ForKAT 入口）
 const envelope = await sealV1Envelope({ plaintext, recipientPublicKeyPem })
 await openV1Envelope(envelope, recipientPrivateKeyPem)
+const katEnvelope = await sealV1EnvelopeForKAT({ plaintext, recipientPublicKeyPem, key, iv })
 encodeV1RequestEnvelope(envelope) / decodeV1RequestEnvelope(encoded)
 
 // 单步握手：60B key|iv|tag blob 的 RSA 包裹 / 解包（响应信封的 key 字段）
@@ -117,10 +125,12 @@ const material = await unwrapV1KeyMaterial(wrappedKey, clientPrivateKeyPem)
 
 - `seal = encryptRequestField`（或对象级 `sealV1Envelope`）；`open = decryptResponseField`（响应形状专用）/
   `openV1Envelope`（请求形状的逆，供 KAT / 服务端方向使用）。
-- `encryptRequestField` 每次生成**全新 32B AES key + 12B IV**；`key` / `iv` 仅在 `sealV1Envelope` 的
-  KAT / 确定性向量选项里可传，生产禁止复用。
+- `encryptRequestField` / `sealV1Envelope` 每次生成**全新 32B AES key + 12B IV**，**没有 key/iv 覆盖参数**
+  （运行时给 `sealV1Envelope` 传 `key` / `iv` 直接 `invalid-input`）；确定性向量只能走
+  `sealV1EnvelopeForKAT({ plaintext, recipientPublicKeyPem, key, iv })`（显式 KAT-only，生产禁止复用）。
 - 解析严格：非 base64 / 非 JSON / `enc` 不对 / 字段缺失或类型错 / iv 不是 12B / tag 不是 16B → `invalid-input` + stage `parse`；
-  错私钥 / 错 RSA 密文 → stage `rsa`；60B blob 长度不对 / GCM tag 不符 → stage `aes`。
+  `openV1Envelope(null | undefined | 原始值 | 数组)` 也归一为 `invalid-input` + stage `parse`（不再抛原生 TypeError）；错私钥 / 错 RSA 密文 → stage `rsa`；60B blob 长度不对 / GCM tag 不符 → stage `aes`。
+  为兼容 v1，**未知 extra 字段仍被忽略**、非规范 base64 pad bits 接受、UTF-8 解码非 fatal（见 §7）；`plaintext` 运行时仅接受 `string`。
 - **v2 不在这里偷塞字段**：版本 / `kid` / AAD / HPKE / 双读需另立契约 + 服务端 + 测试；本包只保留 v1 兼容 profile。
 
 ### 2.5 Typed errors（`errors.ts`）
@@ -141,7 +151,10 @@ export type CryptoErrorStage = 'parse' | 'rsa' | 'aes' | 'key'
   `decryptResponseValue` 负责把 `CryptoError.stage` 映射回既有 `ResponseDecryptError(stage)`，保持
   `parse | rsa | aes` 语义与 `/security/sign/aes-key` 自愈。
 - 注入：所有异步 API 接受 `{ crypto?: CryptoProviderInput }`（`globalThis.crypto` / Node `crypto.webcrypto` / 最小
-  `{ subtle, getRandomValues }` 均可）；默认 `globalThis.crypto`。`crypto.subtle` 缺失 → `unsupported`。
+  `{ subtle, getRandomValues }` 均可）；默认 `globalThis.crypto`。`crypto.subtle` 缺失、或 `subtle` 缺少当前操作所需方法
+  （`generateKey` / `importKey` / `exportKey` / `encrypt` / `decrypt`）→ `unsupported`（不再落成 `invalid-input`）。
+  `randomBytes` 读取并校验 `getRandomValues` 返回的 `Uint8Array`（必须与传入等长；非原地写 provider 返回新缓冲也可），
+  provider 抛错 / 返回错误长度 → `unsupported`，**绝不静默返回全零字节**。
 
 ## 3. 单步握手命令（无状态、无网络）
 
@@ -155,6 +168,7 @@ export type CryptoErrorStage = 'parse' | 'rsa' | 'aes' | 'key'
 | 用公钥 seal 请求字段                 | `encryptRequestField` / `sealV1Envelope`                                              |
 | 用设备私钥 open 响应 / 受保护字段    | `decryptResponseField` / `openV1Envelope`                                             |
 | 包裹 / 解包 AES 密钥材料（60B blob） | `wrapV1KeyMaterial` / `unwrapV1KeyMaterial`                                           |
+| 确定性向量（**仅 KAT/测试**）         | `sealV1EnvelopeForKAT`（普通 `sealV1Envelope` 无 key/iv 覆盖）                         |
 
 **自动策略仍归 admin / `@walnut/request`**：何时 `force` 重登记、40011 后清公钥并重放、40012 重登记、`/sign/aes-key`
 解密失败自愈（`sign-aes-key-recovery.ts`）、40119 step-up、重试预算，均不在 SDK。
@@ -182,7 +196,7 @@ export type CryptoErrorStage = 'parse' | 'rsa' | 'aes' | 'key'
 
 ## 5. KAT / 对拍 / 验证矩阵
 
-`pnpm --filter @walnut/crypto-sdk test` → **5 files / 43 tests**；`types:check` 通过。测试全部用运行时随机生成的测试密钥
+`pnpm --filter @walnut/crypto-sdk test` → **5 files / 60 tests**；`types:check` 通过。测试全部用运行时随机生成的测试密钥
 （不落盘、不提交真实密钥），固定向量为公开 NIST / 自造 KAT（标注 test-only），不是生产材料。
 
 | 类别         | 用例 / 真源                                                                                                                                                                                                                                                                                  |
@@ -195,6 +209,7 @@ export type CryptoErrorStage = 'parse' | 'rsa' | 'aes' | 'key'
 | v1 请求      | 固定 AES key/IV 的 `ct` / `tag` 与 Node 逐字节一致；`encodeV1RequestEnvelope` === `Buffer.from(JSON.stringify(envelope)).toString('base64')`（旧 `btoa` 同口径）；字段顺序 `enc,key,iv,ct,tag`；`RSA 包裹=32B KAT key`；服务端参考解密可解 SDK 密文；旧 admin 形状（Node 复刻）可被 SDK 打开 |
 | v1 响应      | 服务端参考（Node）加密 → SDK `decryptResponseField` 成功（含 unicode / 空串）；60B blob 布局由 Node 解包验证；`wrapV1KeyMaterial` / `unwrapV1KeyMaterial` 往返；`encodeV1ResponseEnvelope` 逐字节对拍                                                                                        |
 | v1 失败      | 坏 base64 / 坏 JSON / 错 `enc` / 缺字段 / 错 iv/tag 长度 → stage `parse`；错私钥 → stage `rsa`；短 blob / 篡改密文 → stage `aes`；错误 message / stack 不含明文、密文、wrapped key、PEM                                                                                                      |
+| 运行时硬化   | Round5 审计修复：`aad` 仅 `Uint8Array|string`（string 为 UTF-8，其他类型 `invalid-input`，不再静默变空）；`plaintext` 仅 `string|Uint8Array`（拒绝 `null/undefined/数字`）；`iv` 必须 `Uint8Array`；RSA import / 直接 `CryptoKey` 强制 2048+ / 65537（1024、e=3 → `invalid-input`）；`randomBytes` 校验 provider 返回值/长度（非原地写 provider 可用、错误返回 → `unsupported`，不返回全零）；partial `subtle` → `unsupported`；普通 `sealV1Envelope` 拒 `key/iv`，KAT 走 `sealV1EnvelopeForKAT`；`openV1Envelope(null/undefined)` → typed `parse`；`sealV1Envelope` 一次性 raw key `finally fill(0)` |
 | 红线         | 源文件静态扫描：只允许 relative + `@walnut/contract/crypto-wire`；无 DOM/wx/Capacitor/Node/存储/HTTP/console/业务码/端点/retry/force；deps 仅 contract                                                                                                                                       |
 
 ## 6. 命令
@@ -214,7 +229,14 @@ pnpm --filter @walnut/crypto-sdk lint
 - 无 IIFE / CJS / `.d.ts` 产物、无混淆、无 bundle 验证；无 npm 发布（private）。
 - 无 v2 信封（版本 / `kid` / AAD / 双读）、无 HPKE、无后量子；无服务端实现改动。
 - 无 `KeyStore` / `ServerKeyPort` 实现，无「自动取公钥 / 注册 / force / 失效 / 轮换」状态机（归 storage-sdk / auth-sdk / admin adapter）。
-- 无纯 JS AES / RSA 回退；`crypto.subtle` 不可用即 `unsupported`（非安全上下文 / 老 WebView 由上层能力探测处理）。
+- 无纯 JS AES / RSA 回退；`crypto.subtle` 不可用（或缺少当前操作所需方法）即 `unsupported`（非安全上下文 / 老 WebView 由上层能力探测处理）。
+- **v1 兼容取舍（Round5 未收紧）**：未知 extra 字段仍被忽略（不拒绝，避免破坏 v1 对端）；非规范 base64 trailing pad bits 仍接受（与 Node 一致）；
+  UTF-8 解码非 fatal（非法字节 → U+FFFD，而非报错）；`encodeV1*` 不校验 base64 / 字段长度；AES / v1 信封无明文/密文字节上限
+  （storage-sdk 另有记录级上限）。这些是已登记 P2，收紧需另立 v2 / 兼容评估。
+- 一次性请求 AES key 在 `sealV1Envelope` 内生成后，`finally` 做 best-effort `fill(0)`；调用方自持的 raw key、PEM 私钥字符串仍不可清零
+  （宿主应限制生命周期）。`sealV1EnvelopeForKAT` 的调用方 key/iv 会被复制后清零副本，不改调用方缓冲。
+- `@walnut/contract` 的 `walnut.runtime: "none"` 元数据未改（contract 的 `crypto-wire` 运行时被 crypto-sdk/storage-sdk/server 消费）；
+  属 contract 包范围，留给后续元数据/文档修正。
 - 无多标签 / 真实浏览器 E2E / 多端真机验证；`extractable` 迁移（Web vault / 设备私钥）未做（仍沿用旧行为；SDK 默认更严格，由兼容层显式 opt-in）。
 - 文档站包表 / 计划 / 路线图未在本轮更新（可由 lead 汇总）；本报告在 `verification-artifacts/2026-12-19-round3/reports/crypto-sdk-implementation.md`。
 
