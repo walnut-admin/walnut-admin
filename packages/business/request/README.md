@@ -26,11 +26,11 @@ apps/admin（UI：路由/通知/弹窗/store/i18n/登录协议/业务 API 函数
 
 - **只依赖** `@walnut/contract`（码 / 路由常量 / ResponseBase）、`@walnut/utils`（`http-envelope` 纯函数）、
   `@walnut/http`（仅 `./axios` 入口）。**不依赖** Vue / Naive UI / vue-router / Pinia / vue-i18n / `@walnut/client` /
-  `@walnut/auth-sdk` / `@walnut/sign-sdk` / `apps/*`。
+未来认证/会话 SDK（尚未落地）/ `@walnut/sign-sdk` / `apps/*`。
 - **core 零 axios / 零 DOM**：`code-policy / endpoints / envelope / request-state / errors / end-session / runtime` 不 import axios、
   `@walnut/http` 或 DOM 全局；只有 `src/axios.ts` 接触 `@walnut/http` 与 axios 类型。
 - **无模块级可变状态**：`createBusinessRuntime` / `createSessionEndCoordinator` 都是 per-client 实例；
-  刷新 / 签名材料的单飞在 `SessionPort` 实现里（admin 首版桥接旧 store 单飞；未来 `@walnut/auth-sdk` 实现）。
+刷新 / 签名材料的单飞在 `SessionPort` 实现里（admin 首版桥接旧 store 单飞；未来认证/会话 SDK 实现）。
 - **UI 副作用全部经 typed callbacks/ports**：通知文案、路由名、弹窗、i18n、CAP 交互、VerifyAuth、store 清理都在端；
   共享层只给 `code / kind / reason / meta`。
 
@@ -186,7 +186,7 @@ mock 传输）：首次 `enc:k0:p@ss` → 40011 → 重放 `enc:k1:p@ss`（新�
 
 - **未接 miniapp / mobile**：本包 core 与 `./axios` 已 transport-agnostic；miniapp 二期复用 `./axios` + 自己的 ports；
   mobile 三期需新增 `./fetch` 适配器（注入 `FetchLike`；不 import axios / `@walnut/http`）。首版**未实现** `./fetch`。
-- **未依赖 `@walnut/auth-sdk`**：首版 `SessionPort` 由 admin 桥接旧 store；auth-sdk 落地后替换 `business/session.ts`。
+- **未依赖未来认证/会话 SDK**：首版 `SessionPort` 由 admin 桥接旧 store；认证/会话 SDK 落地后替换 `business/session.ts`。
 - **未做真实 Web 28/28 回归**：本轮 PG 正在升级 / 数据库不可用；由后续 E2E Agent 用本分支复跑（登录/刷新/签名/角色切换/登出验证）。
 - **未做**：网络瞬断自动重试（仅自愈重放）；notify 去重窗口（`dedupeMs` 可选项未实现，admin 保持每次失败一次 toast）；
   旧拦截器删除（E2E 绿后 C3）；`_autoEncrypt*` 等旧字段迁入 `_walnut.policy`；`apps/docs` 正文/ADR 0052 落盘；

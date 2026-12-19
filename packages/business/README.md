@@ -40,7 +40,7 @@ UI 层（apps/admin · apps/miniapp · apps/mobile-app · apps/desktop 渲染层
 
 - **不含 UI 框架 / 路由 / store / i18n / 弹窗 / 平台 API**：不 import `vue`、`vue-router`、`pinia`、`naive-ui`、
   `vue-i18n`、`wx`、`@/` 别名、`apps/*` 源码；不读 DOM 全局（`./axios` 入口因 axios / `@walnut/http` 类型需要 `lib: DOM`，属既有先例）。
-- **不依赖 `@walnut/auth-sdk` / `@walnut/sign-sdk`**（首版零 import）：业务层定义 `SessionPort` / `SignerPort` 等端口，
+- **不依赖未来认证/会话 SDK / `@walnut/sign-sdk`**（首版零 import）：业务层定义 `SessionPort` / `SignerPort` 等端口，
   由端适配器桥接；auth-sdk 结构实现 `SessionPort` 即可替换。依赖方向见 `request/README.md`。
 - **不做接口/协议/算法实现**：登录协议（OPAQUE/MFA/QR）、签名算法、加密实现、存储、CAP 求解、VerifyAuth 弹窗、
   权限/菜单投影、socket、业务 API 函数（`*API`）全部留在端或 SDK。
