@@ -12,7 +12,7 @@
 > **admin / miniapp / mobile 三端真实接入**；见 [auth README](./auth/README.md)）与 `storage/`
 > （`@walnut/storage-sdk`，记录 v2 / AAD / keyring / rotation，Web 非可导出主密钥迁移并接 admin；
 > 见 [storage README](./storage/README.md)）。`crypto-sdk` 当前仅 admin 一个真实客户端消费者，**不严格满足准入第 1 条**，
-> 由用户批准例外；storage 已接 Web + 小程序 / 手机（miniapp 记录 v2 / keyring / AAD；mobile Keystore 保根 + 规范 AAD；`1d90e755`）。见
+> 由用户批准例外；storage 已接 Web + 小程序 / 手机（miniapp 记录 v2 / keyring / AAD；mobile Keystore 保根 + 规范 AAD；`1d90e755`）。**Round4 最终 HEAD 真实端已补**（`e2e-round4-miniapp.md` / `e2e-round4-mobile.md`）：miniapp DevTools auth-wasm 1/1、capture 10/10、v1 12/12、native verified 29、storage v2 keyring 230 B + v1→v2 真实迁移（**发现并修复**缺文件文案 `not found` 不被 `isMissingFileError` 识别 → keyring 永不生成、vault 永久 fail-closed 的真实 bug，`bfd5b2b0`；单测 59 / 598）；mobile AVD 重打 APK 冷设备全链路 PASS、storage v2 AAD 14/14、旧 APK 兼容 PASS（单测 38 / 383）；**均为模拟器，非真机**；未做：真机、miniapp `40122` 真 DevTools 注入、RSA 旧装默认迁移。见
 > [存储 / 加密 / 密钥 SDK 计划](../../../apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md) 与
 > [行业调研](../../../apps/docs/src/zh-CN/content/industry-research/storage-crypto-sdk-research.md)。
 
@@ -99,7 +99,7 @@
 
 > **规划中 / 未创建（不在上表，不得写成已落地）**：`sdk/logging`（日志 / 可观测，候选名 `logging`）。落点与准入见
 > [四端客户端 JSSDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/client-sdk.md) 与
-> [日志与可观测 SDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/logging-sdk.md)；`storage-sdk` 的 miniapp / mobile adapter 已并入（`1d90e755`）。
+> [日志与可观测 SDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/logging-sdk.md)；`storage-sdk` 的 miniapp / mobile adapter 已并入（`1d90e755`）并在 Round4 最终 HEAD 真实端验证（DevTools / AVD，非真机；miniapp keyring `not found` bug 修复 `bfd5b2b0`）。
 
 ## 4. 新建本组子包必须过的登记面
 
@@ -140,7 +140,8 @@
 - **加密 / 存储 / 密钥 SDK**：`sdk/crypto`（`@walnut/crypto-sdk`，**已落地**；无状态机制：AES-GCM / RSA-OAEP-SHA256 /
   编码 / v1 信封编解码 / 混合信封 / 单步握手 / KAT；不认识 40011 / 40012 / 40119 / 端点 / UI；见 [README](./crypto/README.md)）。
   `sdk/storage`（`@walnut/storage-sdk`：加密 KV / keyring / 记录 v2 + AAD / `kid` / generation 轮换）**已落地**，
-  Web / admin / miniapp / mobile 已接（miniapp 记录 v2 / keyring / AAD；mobile Keystore + 规范 AAD；`1d90e755`）。
+  Web / admin / miniapp / mobile 已接（miniapp 记录 v2 / keyring / AAD；mobile Keystore + 规范 AAD；`1d90e755`）；
+  Round4 最终 HEAD 真实端已验（miniapp DevTools keyring 230 B / v1→v2 迁移 + 修复 `not found` bug `bfd5b2b0`；mobile AVD AAD 14/14；非真机）。
   **不建 `secure-sdk` / `keystore-sdk` / facade / 聚合桶**；不新造 platform tag。**准入**：`storage-sdk` 有 Web + 小程序
   多端需求，可先立项做 core + PoC；`crypto-sdk` 当前只有 admin 一个真实客户端消费者，**不满足准入第 1 条** →
   经用户明确批准先做内部 core（后续 storage / auth 复用）。Android 保留原生 Keystore 实现（只作强 adapter），
