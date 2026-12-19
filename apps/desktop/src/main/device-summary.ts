@@ -23,6 +23,9 @@ export const DEVICE_SUMMARY_MAX_RESPONSE_BYTES = 16 * 1024
 /** intentId / challenge 的长度上限（与深链 / loopback 同口径）。 */
 export const DEVICE_SUMMARY_MAX_PARAMETER_LENGTH = 128
 
+/** 摘要请求 UA 的长度上限（真实壳 UA < 300；只作防御，不参与任何安全判定）。 */
+export const DEVICE_SUMMARY_MAX_USER_AGENT_LENGTH = 1_024
+
 /** 其余展示字段的上限（防御性；服务端本身有清洗）。 */
 const MAX_ORIGIN_LENGTH = 2_048
 const MAX_UA_LABEL_LENGTH = 512
@@ -302,6 +305,14 @@ export interface FetchDeviceSummaryOptions {
   intentId: string
   challenge: string
   publicKeys: readonly string[]
+  /**
+   * 显式发送的 `user-agent`。主进程全局 fetch 不会继承 `app.userAgentFallback`
+   * （默认 UA 是 Node/undici 的，会被 `WalnutAdminGuardSecurity` 步骤 2 的 Bot 检查
+   * 以 40608 拦截）；传入壳的 Chrome-like 第一方 UA（含 `@walnut/desktop/<semver>`）
+   * 才能走到步骤 3 的桌面 token 放行。缺省 / 空白 / 非法值不发该头（保持旧的默认行为）。
+   * UA 只作为请求头发送，不写日志。
+   */
+  userAgent?: string
   now?: () => number
   timeoutMs?: number
   fetchImpl?: typeof fetch
@@ -311,6 +322,41 @@ export interface FetchDeviceSummaryOptions {
 export type FetchDeviceSummaryResult =
   | { ok: true; summary: VerifiedDeviceSummary }
   | { ok: false; reason: DeviceSummaryFailureReason; ref: string }
+
+/** 第一方桌面端 UA 身份 token：`@walnut/desktop/<semver>`（与后端 `WalnutAdminGuardSecurity` 同口径）。 */
+const DESKTOP_CLIENT_TOKEN_PATTERN =
+  /(?:^|\s)@walnut\/desktop\/(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9a-z-]+(?:\.[0-9a-z-]+)*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?(?=\s|$)/i
+
+/** 严格 semver 形状（`app.getVersion()` 正常返回值；dev / 异常值不拿来拼 token）。 */
+const SEMVER_PATTERN =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9a-z-]+(?:\.[0-9a-z-]+)*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i
+
+/**
+ * 由壳的 `app.userAgentFallback` 构造摘要请求 UA：已含 `@walnut/desktop/<semver>` 原样返回；
+ * 缺失时在 Chrome-like UA 末尾补 `@walnut/desktop/<version>`（纯 token UA 会被 isbot 判 bot）。
+ * 空 UA / 非法版本不伪造 token（返回原值或空串，调用方按未提供处理）。
+ */
+export function ensureDesktopSummaryUserAgent(userAgent: string, version: string): string {
+  const normalized = userAgent.trim()
+  if (normalized === '') return ''
+  if (DESKTOP_CLIENT_TOKEN_PATTERN.test(normalized)) return normalized
+
+  const normalizedVersion = version.trim()
+  if (!SEMVER_PATTERN.test(normalizedVersion)) return normalized
+
+  return `${normalized} @walnut/desktop/${normalizedVersion}`
+}
+
+/** 摘要请求 UA 只接受单行、有界、非空字符串；其余视为未提供（不发 `user-agent` 头）。 */
+export function resolveSummaryUserAgent(userAgent: string | undefined): string | undefined {
+  if (typeof userAgent !== 'string') return undefined
+
+  const value = userAgent.trim()
+  if (value === '' || value.length > DEVICE_SUMMARY_MAX_USER_AGENT_LENGTH) return undefined
+  if (/\p{Cc}/u.test(value)) return undefined
+
+  return value
+}
 
 /** 日志引用：sha256 前 8 字节（16 hex），不含原始 intentId / challenge。 */
 export function summaryRef(intentId: string, challenge: string): string {
@@ -329,10 +375,9 @@ function createTimeoutSignal(timeoutMs: number): { signal: AbortSignal; cancel: 
 }
 
 /**
- * 主进程直连摘要端点：无 cookie / 无 AT / 无 CAP / 无 sign，只声明 `x-client-type:
- * admin-desktop`（入口元数据）。任何失败都返回分类原因，绝不把未验签响应交给调用方。
- *
- * 日志只打 `reason + ref`，不打 endpoint 之外的请求内容、响应体、签名或账号字段。
+ * 主进程直连摘要端点：无 cookie / AT / CAP / sign，仅 `x-client-type` + 显式 `user-agent`
+ * （Bot 守卫识别第一方客户端所需）。任何失败都返回分类原因，绝不交付未验签响应；
+ * 日志只打 `reason + ref`，不打请求头（含 UA）、响应体、签名或账号字段。
  */
 export async function fetchDeviceSummary(
   options: FetchDeviceSummaryOptions,
@@ -340,6 +385,7 @@ export async function fetchDeviceSummary(
   const now = options.now ?? Date.now
   const log = options.log ?? (() => {})
   const ref = summaryRef(options.intentId, options.challenge)
+  const userAgent = resolveSummaryUserAgent(options.userAgent)
 
   if (options.publicKeys.length === 0) {
     return { ok: false, reason: 'public-key-unavailable', ref }
@@ -354,6 +400,10 @@ export async function fetchDeviceSummary(
     return { ok: false, reason: 'invalid-request', ref }
   }
 
+  if (options.userAgent !== undefined && userAgent === undefined) {
+    log(`[desktop/device-summary] user-agent ignored reason=invalid ref=${ref}`)
+  }
+
   const fetchImpl = options.fetchImpl ?? fetch
   const timeout = createTimeoutSignal(options.timeoutMs ?? DEVICE_SUMMARY_TIMEOUT_MS)
 
@@ -365,6 +415,9 @@ export async function fetchDeviceSummary(
         accept: 'application/json',
         'content-type': 'application/json',
         'x-client-type': 'admin-desktop',
+        // Node/Electron 主进程 fetch 默认 UA 不含 `@walnut/desktop/<semver>`，会被 Bot 守卫
+        // 步骤 2 判 40608；显式带壳 UA 才能走到步骤 3 的桌面 token 放行。凭据语义不变。
+        ...(userAgent === undefined ? {} : { 'user-agent': userAgent }),
       },
       body: JSON.stringify({ intentId: options.intentId, challenge: options.challenge }),
       cache: 'no-store',

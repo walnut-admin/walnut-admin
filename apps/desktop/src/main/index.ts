@@ -49,7 +49,11 @@ import {
   syncDeviceKey,
 } from './device-intent'
 import { DeviceKeyError, loadOrCreateDeviceKey } from './device-key'
-import { resolveDeviceApiEndpoint, resolveSummaryPublicKeys } from './device-summary'
+import {
+  ensureDesktopSummaryUserAgent,
+  resolveDeviceApiEndpoint,
+  resolveSummaryPublicKeys,
+} from './device-summary'
 import { localIntentQueue, resolveLocalApiAllowedOrigins } from './local-api'
 import { DEFAULT_BACKEND_ORIGIN, parseLocalPorts, startLoopbackServer } from './loopback'
 import { createUnavailableLoopbackStatus } from './loopback-status'
@@ -434,10 +438,9 @@ function registerIpcHandlers(): void {
 }
 
 /**
- * 去掉 UA 里的 `Electron/<version>` token。
- *
- * 后端 `WalnutAdminGuardSecurity` 按 ua-parser-js 的 browser.name 做白名单校验，Electron 的
- * 默认 UA 会被识别成 `Electron` 而不是 `Chrome`（实测 40602 User Agent Browser Not Acceptable，
+ * 去掉 UA 里的 `Electron/<version>`：后端按 ua-parser-js 的 browser.name 做白名单，Electron 默认
+ * UA 会被识别成 Electron（40602）。去掉后仍是 Chrome-like 且保留 `<appName>/<appVersion>`
+ * （即 `@walnut/desktop/<semver>`）；主进程 fetch 不继承 fallback，摘要请求需显式注入。
  */
 function normalizeUserAgent(): void {
   const original = app.userAgentFallback
@@ -555,6 +558,10 @@ async function bootstrap(): Promise<void> {
   deviceIntentController = new DeviceIntentController({
     summaryEndpoint,
     summaryPublicKeys,
+    // 主进程全局 fetch 默认 UA 不含 `@walnut/desktop/<semver>`，会被 Bot 守卫步骤 2 判 40608；
+    // 显式注入规范化后的壳 UA，并保证第一方桌面端 token 存在（缺 token 时补当前版本）。
+    getSummaryUserAgent: () =>
+      ensureDesktopSummaryUserAgent(app.userAgentFallback, app.getVersion()),
     getDeviceKey: () => deviceKeyHandle,
     registrationState: () => deviceKeyRegistration,
     showDialog: (options) => dialog.showMessageBox(options),

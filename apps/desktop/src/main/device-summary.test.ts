@@ -7,10 +7,12 @@ import { describe, expect, it } from 'vitest'
 import {
   buildSummarySigningText,
   DEVICE_SUMMARY_MAX_RESPONSE_BYTES,
+  ensureDesktopSummaryUserAgent,
   fetchDeviceSummary,
   parseSummaryPayload,
   resolveDeviceApiEndpoint,
   resolveSummaryPublicKeys,
+  resolveSummaryUserAgent,
   verifyDeviceSummary,
   verifySummarySignature,
 } from './device-summary'
@@ -26,6 +28,9 @@ import {
 const NOW = 1_766_400_000_000
 const INTENT = 'intent_summary_abc-123'
 const CHALLENGE = 'challenge_summary_xyz-789'
+/** 真实壳（安装版 0.2.8）规范化后的 UA：Chrome-like + `@walnut/desktop/<semver>`；isbot=false。 */
+const DESKTOP_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) @walnut/desktop/0.2.8 Chrome/156.0.8078.114 Safari/537.36'
 
 interface SignedSummary {
   payload: IWalnutAdminDesktopSummaryPayload
@@ -91,6 +96,46 @@ describe('resolveSummaryPublicKeys', () => {
     expect(resolveSummaryPublicKeys(`${createSignedSummary().publicKey}, not-a-key`)).toHaveLength(
       1,
     )
+  })
+})
+
+describe('ensureDesktopSummaryUserAgent', () => {
+  it('真实壳 UA 已含 @walnut/desktop/<semver> 时原样使用', () => {
+    expect(ensureDesktopSummaryUserAgent(DESKTOP_UA, '0.2.8')).toBe(DESKTOP_UA)
+    expect(ensureDesktopSummaryUserAgent(`  ${DESKTOP_UA}  `, '0.2.8')).toBe(DESKTOP_UA)
+    // 版本参数不合法也不影响已带 token 的 UA
+    expect(ensureDesktopSummaryUserAgent(DESKTOP_UA, 'not-a-semver')).toBe(DESKTOP_UA)
+  })
+
+  it('缺桌面 token 的 Chrome-like UA 会追加 @walnut/desktop/<version>（不改成纯 token）', () => {
+    const chromeLike =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.114 Safari/537.36'
+    const ensured = ensureDesktopSummaryUserAgent(chromeLike, '0.2.8')
+    expect(ensured).toBe(`${chromeLike} @walnut/desktop/0.2.8`)
+    expect(ensured.startsWith('Mozilla/5.0')).toBe(true)
+    expect(ensured).not.toBe('@walnut/desktop/0.2.8')
+  })
+
+  it('空 UA / 非法版本不伪造 token', () => {
+    expect(ensureDesktopSummaryUserAgent('', '0.2.8')).toBe('')
+    expect(ensureDesktopSummaryUserAgent('   ', '0.2.8')).toBe('')
+    const chromeLike = 'Mozilla/5.0 Chrome/156.0.0.0 Safari/537.36'
+    expect(ensureDesktopSummaryUserAgent(chromeLike, 'dev')).toBe(chromeLike)
+    expect(ensureDesktopSummaryUserAgent(chromeLike, '1.2')).toBe(chromeLike)
+    expect(ensureDesktopSummaryUserAgent(chromeLike, '1.2.3../../evil')).toBe(chromeLike)
+  })
+})
+
+describe('resolveSummaryUserAgent', () => {
+  it('trim 后返回合法单行 UA；缺失 / 空白 / 控制字符 / 超长视为未提供', () => {
+    expect(resolveSummaryUserAgent(DESKTOP_UA)).toBe(DESKTOP_UA)
+    expect(resolveSummaryUserAgent(`  ${DESKTOP_UA}\t`)).toBe(DESKTOP_UA)
+    expect(resolveSummaryUserAgent(undefined)).toBeUndefined()
+    expect(resolveSummaryUserAgent('')).toBeUndefined()
+    expect(resolveSummaryUserAgent('   ')).toBeUndefined()
+    expect(resolveSummaryUserAgent('UA\r\nX: y')).toBeUndefined()
+    expect(resolveSummaryUserAgent('x'.repeat(1_025))).toBeUndefined()
+    expect(resolveSummaryUserAgent('x'.repeat(1_024))).toHaveLength(1_024)
   })
 })
 
@@ -242,6 +287,96 @@ describe('fetchDeviceSummary', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.summary.payload.intentId).toBe(INTENT)
+  })
+
+  it('显式 userAgent 作为 user-agent 头发送；仍不带 cookie / AT / CAP / sign', async () => {
+    const summary = createSignedSummary()
+    const seen: { input: string; init: RequestInit }[] = []
+    const fetchImpl = (async (input: string, init: RequestInit) => {
+      seen.push({ input: String(input), init })
+      return new Response(JSON.stringify(serverBody(summary)), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }) as unknown as typeof fetch
+
+    const result = await fetchDeviceSummary({
+      ...base,
+      endpoint: 'https://api.example.com/api/auth/device/intent/summary',
+      publicKeys: [summary.publicKey],
+      userAgent: DESKTOP_UA,
+      fetchImpl,
+    })
+
+    expect(result.ok).toBe(true)
+    expect(seen).toHaveLength(1)
+    expect(seen[0]?.input).toBe('https://api.example.com/api/auth/device/intent/summary')
+    expect(seen[0]?.init.method).toBe('POST')
+    const headers = seen[0]?.init.headers as Record<string, string>
+    // 精确到键集合：不会顺手带出 cookie / authorization / x-cap / x-sign 等凭据头。
+    expect(headers).toEqual({
+      accept: 'application/json',
+      'content-type': 'application/json',
+      'x-client-type': 'admin-desktop',
+      'user-agent': DESKTOP_UA,
+    })
+    expect(seen[0]?.init.credentials).toBe('omit')
+    expect(seen[0]?.init.cache).toBe('no-store')
+    expect(seen[0]?.init.redirect).toBe('error')
+    expect(JSON.parse(String(seen[0]?.init.body))).toEqual({
+      intentId: INTENT,
+      challenge: CHALLENGE,
+    })
+  })
+
+  it('未提供 / 空白 / 非法 userAgent 时不发 user-agent（运行时默认 UA 行为不变）', async () => {
+    const summary = createSignedSummary()
+    const headerSets: Record<string, string>[] = []
+    const fetchImpl = (async (_input: string, init: RequestInit) => {
+      headerSets.push(init.headers as Record<string, string>)
+      return new Response(JSON.stringify(serverBody(summary)), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }) as unknown as typeof fetch
+
+    const variants = [undefined, '', '   ', 'UA\r\nInjected: 1', 'x'.repeat(1_025)]
+    for (const userAgent of variants) {
+      const result = await fetchDeviceSummary({
+        ...base,
+        endpoint: 'https://api.example.com/api/auth/device/intent/summary',
+        publicKeys: [summary.publicKey],
+        ...(userAgent === undefined ? {} : { userAgent }),
+        fetchImpl,
+      })
+      expect(result.ok).toBe(true)
+    }
+
+    expect(headerSets).toHaveLength(variants.length)
+    for (const headers of headerSets) {
+      expect(Object.keys(headers).sort()).toEqual(['accept', 'content-type', 'x-client-type'])
+      expect(headers).not.toHaveProperty('user-agent')
+      expect(headers).not.toHaveProperty('cookie')
+      expect(headers).not.toHaveProperty('authorization')
+    }
+  })
+
+  it('日志只含 reason + ref，不打印 UA 或请求内容', async () => {
+    const summary = createSignedSummary()
+    const logs: string[] = []
+    await fetchDeviceSummary({
+      ...base,
+      endpoint: 'https://api.example.com/api/auth/device/intent/summary',
+      publicKeys: [summary.publicKey],
+      userAgent: DESKTOP_UA,
+      fetchImpl: fakeFetch(serverBody(summary)),
+      log: (message) => logs.push(message),
+    })
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toMatch(/^\[desktop\/device-summary\] verified ref=[0-9a-f]{16}$/)
+    expect(logs.join('\n')).not.toContain('@walnut/desktop')
+    expect(logs.join('\n')).not.toContain(INTENT)
+    expect(logs.join('\n')).not.toContain(CHALLENGE)
   })
 
   it('缺公钥 / 缺端点 / 非法参数不发请求', async () => {
