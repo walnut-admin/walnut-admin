@@ -6,14 +6,12 @@ import { decryptV1ResponseField, V1EnvelopeError } from '@/utils/v1-envelope'
 import { getAuthSession } from './auth-token'
 
 /**
- * miniapp 登录后握手（R2 PoP + `/aes-key`）与签名材料内存态；协议以 server browser-only 为准：
- * 登录（@NativePreAuth sign-free）拿到 AT + sessionKey 后，首笔需签请求依次
- * `challenge(force:true)` → 设备私钥解 nonce → `initial` → `aes-key`（v1 响应信封 →
- * RSA 解 60B key|iv|tag + 纯 JS AES-GCM）→ 明文 aesKey + hkdfInfo（**只内存**）。
- * native 的 `/sign/*` 需要 **AT + x-device-id**（server 校验 AT 绑定）；故先登录后握手。
- * 首次登记与 30d 换钥都写公钥缓存，统一 `force:true`（同钥 force 在 server 幂等）。
- * 40112/40113 → 清内存 aesKey → 重新握手；40012 → recoverCrypto 重新登记；失败不缓存半成品，
- * 不降级单因子 / 明文 / signKey；设备 RSA 不随登出清；不依赖 exportKey 字段。
+ * miniapp 登录后握手（R2 PoP + `/aes-key`）与签名材料内存态。登录（@NativePreAuth）拿 AT + sessionKey
+ * 后依次 `challenge(force:true)` → 设备私钥解 nonce → `initial` → `aes-key`（v1 信封）→ 明文 aesKey。
+ * native 的 `/sign/*` 需 AT + x-device-id（server 校验绑定）。R2-B：`force` 覆盖不同的旧公钥时
+ * challenge 带 `previousChallenge`（旧公钥密文）→ 必须解出 `previousNonce`；本机没有旧私钥
+ * → `old-key-proof-required` → 自动 `POST /security/sign/reset`（server 强制 AT 绑定 + 高敏验证，
+ * 缺证明 40119 原样抛出）→ 首次登记；只重试一次。40112/40113 清内存重握手；不降级 / 不存半成品。
  */
 
 export interface SignHandshakeTransport {
@@ -62,6 +60,7 @@ export interface SignHandshakeCredentials {
 export interface SignChallengeResponseLike {
   challengeId?: unknown
   challenge?: unknown
+  previousChallenge?: unknown
   expiresAt?: unknown
 }
 
@@ -78,6 +77,7 @@ export type SignHandshakeErrorCode =
   | 'decrypt-failed'
   | 'malformed-response'
   | 'session-unavailable'
+  | 'old-key-proof-required'
 
 export class SignHandshakeError extends Error {
   readonly code: SignHandshakeErrorCode
@@ -163,7 +163,11 @@ function requireTransport(): SignHandshakeTransport {
   return transport
 }
 
-function assertChallengeResponse(value: unknown): { challengeId: string; challenge: string } {
+function assertChallengeResponse(value: unknown): {
+  challengeId: string
+  challenge: string
+  previousChallenge?: string
+} {
   if (value === null || typeof value !== 'object') {
     throw new SignHandshakeError('malformed-response', '[miniapp] challenge response is malformed')
   }
@@ -176,7 +180,16 @@ function assertChallengeResponse(value: unknown): { challengeId: string; challen
   ) {
     throw new SignHandshakeError('malformed-response', '[miniapp] challenge response is malformed')
   }
-  return { challengeId: candidate.challengeId, challenge: candidate.challenge }
+  // `previousChallenge` 可选：响应 DTO 缺席时在线上可能是 `null`（全局 serializer）—— 两种都当没有。
+  const previousChallenge =
+    typeof candidate.previousChallenge === 'string' && candidate.previousChallenge !== ''
+      ? candidate.previousChallenge
+      : undefined
+  return {
+    challengeId: candidate.challengeId,
+    challenge: candidate.challenge,
+    ...(previousChallenge === undefined ? {} : { previousChallenge }),
+  }
 }
 
 function assertAesKeyResponse(value: unknown): { aesKey: string; hkdfInfo: string } {
@@ -206,6 +219,79 @@ function assertPlainAesKey(value: string): string {
  * 只做 PoP 登记（challenge → 解 nonce → initial），不取 aesKey。单飞：并发 40012 自愈只登记一次。
  * 成功后 server 公钥缓存 = 本机设备公钥（force 覆盖会清 server 旧 aesKey → 随后重取 `/aes-key`）。
  */
+/**
+ * 一轮 PoP 登记（challenge → 解新/旧 nonce → initial）。`previousChallenge` 出现时用**当前**
+ * 设备私钥尝试解旧 nonce；解不开 → `old-key-proof-required`（旧私钥已丢失，调用方走 reset）。
+ * 传输 / 业务错误（含 40122、40101 等）原样抛出；畸形响应归一成 SignHandshakeError。
+ */
+async function registerOnce(
+  client: SignHandshakeTransport,
+  device: SignHandshakeDeviceSession,
+): Promise<string> {
+  const challenge = assertChallengeResponse(
+    await client.post({
+      url: SecurityRoutes.SIGN_CHALLENGE,
+      data: { rsaPubKey: device.publicKeyPem, force: MINIAPP_SIGN_HANDSHAKE_FORCE },
+    }),
+  )
+
+  let nonce: string
+  try {
+    nonce = await device.decryptChallenge(challenge.challenge)
+  } catch {
+    throw new SignHandshakeError(
+      'decrypt-failed',
+      '[miniapp] sign challenge could not be decrypted',
+    )
+  }
+  if (nonce === '') {
+    throw new SignHandshakeError('decrypt-failed', '[miniapp] sign challenge nonce is empty')
+  }
+
+  // R2-B：force 换钥时同一份 challenge 里还有旧公钥密文。旧私钥仍在本机时可解出 previousNonce；
+  // 旧私钥丢失 / 不匹配 → 解不开 → 交给 reset 流程（不降级成只证新钥）。
+  let previousNonce: string | undefined
+  if (challenge.previousChallenge !== undefined) {
+    try {
+      previousNonce = await device.decryptChallenge(challenge.previousChallenge)
+    } catch {
+      throw new SignHandshakeError(
+        'old-key-proof-required',
+        '[miniapp] the server requires proof of the previous signing key and the local private key cannot provide it',
+      )
+    }
+    if (previousNonce === '') {
+      throw new SignHandshakeError(
+        'old-key-proof-required',
+        '[miniapp] previous signing key proof nonce is empty',
+      )
+    }
+  }
+
+  const initial = await client.post({
+    url: SecurityRoutes.SIGN_INITIAL,
+    data: {
+      rsaPubKey: device.publicKeyPem,
+      force: MINIAPP_SIGN_HANDSHAKE_FORCE,
+      challengeId: challenge.challengeId,
+      nonce,
+      ...(previousNonce === undefined ? {} : { previousNonce }),
+    },
+  })
+  // server 返回 `true`（写入）或已登记公钥 PEM（!force 读路径）；`false` 视为失败。
+  if (initial === false || initial === null || initial === undefined) {
+    throw new SignHandshakeError('initial-failed', '[miniapp] sign initial was rejected')
+  }
+
+  return device.publicKeyPem
+}
+
+/**
+ * 只做 PoP 登记（不取 aesKey）；单飞。R2-B 丢钥自愈：`old-key-proof-required` → 调一次
+ * `POST /security/sign/reset`（已认证 + 设备绑定 + 高敏验证由 server 强制；native 登录后即重新
+ * 登录证明；缺证明 40119 原样抛出）→ 重走一次首次登记。只重试一次：reset 后仍要旧 proof 则
+ * 直接抛 `old-key-proof-required`，绝不循环。
+ */
 export function recoverDeviceRegistration(): Promise<string> {
   if (pendingRegister !== null) return pendingRegister
 
@@ -213,43 +299,17 @@ export function recoverDeviceRegistration(): Promise<string> {
     const client = requireTransport()
     const device = await devicePort.ensure()
 
-    // 传输 / 业务错误（含 40122、40101 等）原样抛出：保留 code / kind，交给上层与 runtime
-    // 的既有码策略（不把 40122 误包成不可判别的能力错误）。只把畸形响应归一成 SignHandshakeError。
-    const challenge = assertChallengeResponse(
-      await client.post({
-        url: SecurityRoutes.SIGN_CHALLENGE,
-        data: { rsaPubKey: device.publicKeyPem, force: MINIAPP_SIGN_HANDSHAKE_FORCE },
-      }),
-    )
-
-    let nonce: string
     try {
-      nonce = await device.decryptChallenge(challenge.challenge)
-    } catch {
-      throw new SignHandshakeError(
-        'decrypt-failed',
-        '[miniapp] sign challenge could not be decrypted',
-      )
-    }
-    if (nonce === '') {
-      throw new SignHandshakeError('decrypt-failed', '[miniapp] sign challenge nonce is empty')
+      return await registerOnce(client, device)
+    } catch (error) {
+      if (!(error instanceof SignHandshakeError) || error.code !== 'old-key-proof-required') {
+        throw error
+      }
     }
 
-    const initial = await client.post({
-      url: SecurityRoutes.SIGN_INITIAL,
-      data: {
-        rsaPubKey: device.publicKeyPem,
-        force: MINIAPP_SIGN_HANDSHAKE_FORCE,
-        challengeId: challenge.challengeId,
-        nonce,
-      },
-    })
-    // server 返回 `true`（写入）或已登记公钥 PEM（!force 读路径）；`false` 视为失败。
-    if (initial === false || initial === null || initial === undefined) {
-      throw new SignHandshakeError('initial-failed', '[miniapp] sign initial was rejected')
-    }
-
-    return device.publicKeyPem
+    // 旧钥丢失：已认证 + 高敏验证放行后 service 端清 RSA 公钥 / aesKey / ticket（旧 cookie 仍有效）。
+    await client.post({ url: SecurityRoutes.SIGN_RESET, data: {} })
+    return await registerOnce(client, device)
   })().finally(() => {
     pendingRegister = null
   })

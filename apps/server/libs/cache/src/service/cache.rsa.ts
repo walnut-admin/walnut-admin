@@ -22,6 +22,16 @@ export class AppTechCacheRsaService {
     )
   }
 
+  /**
+   * 删除设备已登记的 RSA 公钥（R2-B 安全重置用：旧钥丢失 / 损坏 → 清登记，让下一次
+   * `initial` 走「首次登记」路径，只需新公钥 PoP）。返回是否真的删掉了（审计用）。
+   */
+  async delRsaPubKeyCache(deviceId: string): Promise<boolean> {
+    const existed = (await this.findRsaPubKeyCache(deviceId)) !== null
+    await this.cacheService.del(`${WalnutAdminConstAppCacheKeys.SECURITY_RSA_PUB_KEY}:${deviceId}`)
+    return existed
+  }
+
   async getRsaPubKeyCache(deviceId: string) {
     this.logger.debug(`get rsa pub key cache, deviceId: ${deviceId}`)
     // 这里**必须** await。AppTechCacheService.get 是 async —— 少了 await 时 `cached` 是 Promise，`isNil(Promise)` 恒 false ⇒ 下面的 40012 永不触发；而 async 函数会把

@@ -77,6 +77,12 @@ export const WalnutAdminAuthAuditEvent = {
    */
   ADMIN_SENSITIVE: 'admin_sensitive',
   /**
+   * R2-B：设备签名密钥安全重置（旧私钥丢失 / 损坏）。字段：userId / actorId / realm /
+   * clientType / deviceId / sessionId / reason（step-up 来源或拒绝原因）/ meta（stepUp / hadRsaKey）。
+   * 不记录 credential、nonce、公钥内容。
+   */
+  SIGN_KEY_RESET: 'sign_key_reset',
+  /**
    * 敏感操作前的再认证（旧口令 OPAQUE / 绑定 OTP）。成功与失败都记录：
    * userId / realm / clientType / deviceId / sessionId / reason（`opaque-reauth` / `otp-reauth`）/ factor；
    * 不记录口令、OTP 验证码、再认证票据原文或错误详情。

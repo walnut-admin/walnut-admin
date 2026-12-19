@@ -22,7 +22,7 @@ import { clone, isUndefined, omitBy } from 'lodash-es'
 import { defineStore } from 'pinia'
 import { getCurrentInstance, ref, shallowRef } from 'vue'
 import { rsaPublicKeyAPI } from '@/api/security/rsa'
-import { signAesKeyAPI, signChallengeAPI, signInitialAPI } from '@/api/security/sign'
+import { signAesKeyAPI, signChallengeAPI, signInitialAPI, signResetAPI } from '@/api/security/sign'
 import { AppConstRequestHeaders } from '@/const/app'
 import { AppConstPersistKey } from '@/const/persistent'
 import { migrateLegacySessionKeyStorage } from '@/store/modules/app/session-key-storage'
@@ -305,11 +305,15 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
     },
 
     /**
-     * 登记 / 重发当前客户端公钥。`force=true` 用于 `/security/sign/aes-key` 响应解密失败
-     * （服务端缓存的是旧公钥）：强制用当前公钥覆盖服务端缓存；没有 keypair 时先按新装路径生成。
-     * R2 PoP：先取一次性挑战、用本机 RSA-OAEP 私钥解出 nonce 回传（首次 / force 都要求）。
+     * 登记 / 重发当前客户端公钥。`force=true` 用于 `/aes-key` 解密失败：用当前公钥覆盖服务端
+     * 缓存（R2 PoP：challenge → 本机私钥解 nonce → initial；首次 / force 都要求）。R2-B：覆盖
+     * 不同的已登记公钥还要旧私钥 proof；自动自愈只有当前密钥（≠ 旧钥）→ `old-key-proof-unavailable`
+     * （走 reset / 新设备身份，不重试空转）；计划内换钥用 `rotateDeviceRsaKeyPair()`。
      */
-    async sendRsaPubKeyToServer(force: boolean) {
+    async sendRsaPubKeyToServer(
+      force: boolean,
+      options: { previousPrivateKey?: CryptoKey | null } = {},
+    ) {
       await this.refreshDeviceRsaKeyPairFromStorage()
       if (!clientRsaKeyPairState.value) {
         await this.createFreshDeviceRsaKeyPair()
@@ -324,9 +328,69 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
         rsaPubKey: this.getClientRsaPubKey,
         privateKey,
         force,
+        previousPrivateKey: options.previousPrivateKey ?? null,
         requestChallenge: signChallengeAPI,
         requestInitial: signInitialAPI,
       })
+    },
+
+    /**
+     * R2-B 计划内换钥（新旧私钥都在手）：生成新的 non-extractable keypair → 旧私钥解
+     * `previousChallenge`、新私钥解 `challenge` → initial 双 proof → 服务端接受后再切本地槽位。
+     * 失败时服务端缓存不动、本地仍用旧钥（不产生半换钥态）。旧钥已丢失请走 `resetSignKey`。
+     */
+    async rotateDeviceRsaKeyPair(): Promise<DeviceRsaKeyPairRecord> {
+      await this.refreshDeviceRsaKeyPairFromStorage()
+      const previous = clientRsaKeyPairState.value
+      if (previous === null) {
+        throw new Error(
+          '[app-security] 没有可用的旧设备密钥，无法执行计划内换钥；旧钥已丢失请走安全重置',
+        )
+      }
+
+      let candidate: DeviceRsaKeyPairRecord
+      try {
+        candidate = await generateDeviceRsaKeyPairCandidate()
+      } catch {
+        throw new Error('[app-security] 无法生成新的不可导出设备 RSA 密钥对；未改变任何状态')
+      }
+
+      await registerSignPublicKeyWithProof({
+        rsaPubKey: candidate.publicKeyPem,
+        privateKey: candidate.privateKey,
+        previousPrivateKey: previous.privateKey,
+        force: true,
+        requestChallenge: signChallengeAPI,
+        requestInitial: signInitialAPI,
+      })
+
+      // 服务端已接受双 proof：把本地槽位换成新钥（旧钥作废）。
+      try {
+        const store = await getDeviceRsaKeyPairStore()
+        await store.remove(previous.kid)
+        const stored = await store.createIfAbsent(candidate)
+        clientRsaKeyPairState.value = stored
+        this.clearSignAesKey()
+        return stored
+      } catch {
+        throw new Error(
+          '[app-security] 服务端已完成换钥但本地写入新密钥失败；请重新加载或重置签名密钥',
+        )
+      }
+    },
+
+    /**
+     * R2-B 丢钥安全重置（需已登录 AT + 高敏验证）：`POST /security/sign/reset` 清服务端
+     * RSA 公钥 / aesKey / sign ticket → 旧 cookie 继续有效 → 用本机当前（新）公钥走**首次登记**
+     * → 重取 aesKey。缺 AT / 缺高敏验证时服务端返回 40101 / 40119（原样抛出，由调用方引导）。
+     */
+    async resetSignKey(
+      input: { method?: 'mfa' | 'sms' | 'email'; credential?: string } = {},
+    ): Promise<void> {
+      this.clearSignAesKey()
+      await signResetAPI(input)
+      await this.sendRsaPubKeyToServer(false)
+      await this.getSignAesKey()
     },
 
     async setupSign() {

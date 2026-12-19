@@ -13,8 +13,15 @@ import { AppI18n, installI18n } from '@/locales'
 import { loadLocaleMessages } from '@/locales/load'
 import { setupRouter } from '@/router'
 import { createRouterGuard } from '@/router/guard'
+import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { hydrateAppSecurityStorage, useAppStoreSecurity } from '@/store/modules/app/app-security'
+import { isOldKeyProofUnavailableError } from '@/store/modules/app/sign-initial-pop'
+import {
+  resetDeviceIdentityForSignRecovery,
+  startSignRecovery,
+  submitSignRecoveryMfa,
+} from '@/store/modules/app/sign-recovery'
 import { initSessionKeySync } from '@/store/modules/user/session-key-sync'
 import { hydrateUserAuthStorage, useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
@@ -372,33 +379,209 @@ export function renderBootstrapFailure(problem: BootstrapProblem): void {
   // 但本机 v2 槽位损坏 / 与登记材料不一致时，提供显式的「重置本机密钥」出口：
   // 只删 IDB `rsa-key-pair-v2`（不存在旧 PEM 字段 / 迁移路径），下次启动重新生成并登记。
   if (problem.step === 'sign') {
-    const resetKeys = document.createElement('button')
-    resetKeys.textContent = '重置本机密钥并重试'
-    resetKeys.setAttribute('data-walnut-error-action', 'reset-rsa-keys')
-    resetKeys.setAttribute(
-      'style',
-      'padding:8px 20px;border:1px solid #4a4a4a;border-radius:6px;background:transparent;color:#f0f0f0;cursor:pointer;',
-    )
-    resetKeys.addEventListener('click', async () => {
-      try {
-        await useAppStoreSecurity().resetDeviceRsaKeyPair()
-        console.info('[bootstrap] 已清除本机设备 RSA 密钥对，下一次启动会重新生成并登记')
-      } catch {
-        console.warn('[bootstrap] 清除本机设备 RSA 密钥对失败；请清除本站点数据后重试')
-      }
-      location.reload()
-    })
+    if (isOldKeyProofUnavailableError(problem.error)) {
+      // R2-B：旧私钥已丢失。不能再给「删本机密钥重试」——服务端旧公钥还在，删了重试只会
+      // 无限回到同一错误屏。给两条安全出口（见 appendSignOldKeyLostRecovery）。
+      appendSignOldKeyLostRecovery(wrap)
+    } else {
+      const resetKeys = document.createElement('button')
+      resetKeys.textContent = '重置本机密钥并重试'
+      resetKeys.setAttribute('data-walnut-error-action', 'reset-rsa-keys')
+      resetKeys.setAttribute(
+        'style',
+        'padding:8px 20px;border:1px solid #4a4a4a;border-radius:6px;background:transparent;color:#f0f0f0;cursor:pointer;',
+      )
+      resetKeys.addEventListener('click', async () => {
+        try {
+          await useAppStoreSecurity().resetDeviceRsaKeyPair()
+          console.info('[bootstrap] 已清除本机设备 RSA 密钥对，下一次启动会重新生成并登记')
+        } catch {
+          console.warn('[bootstrap] 清除本机设备 RSA 密钥对失败；请清除本站点数据后重试')
+        }
+        location.reload()
+      })
 
-    const resetHint = document.createElement('div')
-    resetHint.setAttribute('style', 'max-width:min(760px,90vw);opacity:.6;font-size:12px;')
-    resetHint.textContent =
-      '「重置本机密钥」只清本机 IDB 里的设备 RSA 密钥对（不动其它数据）。' +
-      '服务端公钥丢失通常由 40012 自愈重发；重置用于本机密钥损坏或与登记材料不一致。'
+      const resetHint = document.createElement('div')
+      resetHint.setAttribute('style', 'max-width:min(760px,90vw);opacity:.6;font-size:12px;')
+      resetHint.textContent =
+        '「重置本机密钥」只清本机 IDB 里的设备 RSA 密钥对（不动其它数据）。' +
+        '服务端公钥丢失通常由 40012 自愈重发；重置用于本机密钥损坏或与登记材料不一致。'
 
-    wrap.append(resetKeys, resetHint)
+      wrap.append(resetKeys, resetHint)
+    }
   }
 
   host.replaceChildren(wrap)
+}
+
+/**
+ * R2-B：旧签名私钥丢失（`old-key-proof-unavailable`）的恢复区。有登录会话（AT / refresh）→
+ * 高敏验证 reset（已有授权 / 刚登录直接成，否则 40119 提示 TOTP）→ 首次登记；登录前丢钥 →
+ * 换新设备身份（新 deviceId + 签名 cookie → 首次登记）后重新登录。两条路都不清其它本地数据 /
+ * 服务端会话、不降级/跳过旧 proof。
+ */
+function appendSignOldKeyLostRecovery(wrap: HTMLElement): void {
+  const deps = {
+    getAccessToken: () => useAppStoreUserAuth().getAccessToken ?? '',
+    refreshAccessToken: async () => await useAppStoreUserAuth().GetNewATWithRT(),
+    resetSignKey: async (input?: { method?: 'mfa' | 'sms' | 'email'; credential?: string }) => {
+      await useAppStoreSecurity().resetSignKey(input ?? {})
+    },
+    resetDeviceIdentity: async () => {
+      await useAppStoreGeoIP().resetDeviceId()
+    },
+    resetLocalKeyPair: async () => {
+      await useAppStoreSecurity().resetDeviceRsaKeyPair()
+    },
+  }
+
+  const box = document.createElement('div')
+  box.setAttribute('data-walnut-error-recovery', 'sign-old-key-lost')
+  box.setAttribute(
+    'style',
+    'display:flex;flex-direction:column;gap:10px;align-items:center;max-width:min(680px,92vw);',
+  )
+
+  const title = document.createElement('div')
+  title.textContent = '本机签名密钥已丢失'
+  title.setAttribute('style', 'font-size:16px;font-weight:600;')
+
+  const explain = document.createElement('div')
+  explain.setAttribute('style', 'font-size:13px;line-height:1.7;opacity:.85;')
+  explain.textContent =
+    '服务端仍登记着这台设备的旧签名公钥：换新密钥必须证明持有旧私钥，而本机已经没有了（浏览器数据被清 / 换了密钥）。' +
+    '为避免任何降级，换钥不会只凭签名 cookie 放行。请选择一种恢复方式：'
+
+  const status = document.createElement('div')
+  status.setAttribute('data-walnut-error-recovery-status', '')
+  status.setAttribute('style', 'min-height:22px;font-size:13px;opacity:.9;text-align:center;')
+
+  const buttonStyle =
+    'padding:8px 18px;border-radius:6px;cursor:pointer;font-size:13px;border:1px solid #4a4a4a;background:transparent;color:#f0f0f0;'
+
+  const mfaButton = document.createElement('button')
+  mfaButton.textContent = '已登录？用安全验证重置本机签名密钥'
+  mfaButton.setAttribute('data-walnut-error-action', 'reset-sign-key-with-step-up')
+  mfaButton.setAttribute('style', buttonStyle)
+
+  const newDeviceButton = document.createElement('button')
+  newDeviceButton.textContent = '重置本机设备身份并重新登录'
+  newDeviceButton.setAttribute('data-walnut-error-action', 'reset-device-identity')
+  newDeviceButton.setAttribute('style', buttonStyle)
+
+  const mfaRow = document.createElement('div')
+  mfaRow.setAttribute('data-walnut-error-recovery-mfa', '')
+  mfaRow.setAttribute(
+    'style',
+    'display:none;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;',
+  )
+
+  const mfaInput = document.createElement('input')
+  mfaInput.setAttribute('inputmode', 'numeric')
+  mfaInput.setAttribute('autocomplete', 'one-time-code')
+  mfaInput.setAttribute('placeholder', 'TOTP 验证码 / 备用码')
+  mfaInput.setAttribute('aria-label', 'TOTP 验证码 / 备用码')
+  mfaInput.setAttribute(
+    'style',
+    'width:220px;padding:8px 10px;border-radius:6px;border:1px solid #4a4a4a;background:#1b1b1b;color:#f0f0f0;',
+  )
+
+  const mfaSubmit = document.createElement('button')
+  mfaSubmit.textContent = '验证并重置'
+  mfaSubmit.setAttribute('data-walnut-error-action', 'submit-sign-recovery-mfa')
+  mfaSubmit.setAttribute('style', buttonStyle)
+  mfaRow.append(mfaInput, mfaSubmit)
+
+  const buttons = document.createElement('div')
+  buttons.setAttribute('style', 'display:flex;gap:10px;flex-wrap:wrap;justify-content:center;')
+  buttons.append(mfaButton, newDeviceButton)
+
+  const hint = document.createElement('div')
+  hint.setAttribute('style', 'max-width:640px;opacity:.6;font-size:12px;line-height:1.6;')
+  hint.textContent =
+    '「安全验证重置」需要当前仍处于登录态（或浏览器还留着有效刷新凭据），由服务端校验有效 AT + 设备绑定 + 高敏验证' +
+    '（已有敏感操作授权 / 刚重新登录 / TOTP）。登录前丢钥时服务端无法匿名重置，请用「重置本机设备身份」：' +
+    '换一台新设备身份重新登录（旧设备记录保留但不再使用）。两者都不清登录密码、其它本地数据或服务端会话。'
+
+  box.append(title, explain, buttons, mfaRow, status, hint)
+  wrap.append(box)
+
+  let busy = false
+  const setBusy = (next: boolean) => {
+    busy = next
+    mfaButton.disabled = next
+    newDeviceButton.disabled = next
+    mfaSubmit.disabled = next
+    mfaInput.disabled = next
+  }
+
+  const showMfa = (availableMethods: string[]) => {
+    if (!availableMethods.includes('mfa')) {
+      status.textContent =
+        '当前账号没有可用的 TOTP 二次验证方式（服务端未返回 mfa）。请改用「重置本机设备身份并重新登录」。'
+      return
+    }
+    mfaRow.style.display = 'flex'
+    status.textContent = '请输入当前账号的 TOTP 验证码（6 位）或备用码后提交。'
+    mfaInput.focus()
+  }
+
+  const applyResult = (result: Awaited<ReturnType<typeof startSignRecovery>>): void => {
+    if (result.kind === 'reset-done') {
+      status.textContent = '签名密钥已重置并重新登记，正在重新加载…'
+      location.reload()
+      return
+    }
+    if (result.kind === 'mfa-required') {
+      showMfa(result.availableMethods)
+      return
+    }
+    if (result.kind === 'relogin-required') {
+      status.textContent =
+        '当前没有可用的登录会话（无法取得有效 AT）：reset 需要登录态，请点击「重置本机设备身份并重新登录」。'
+      return
+    }
+    status.textContent = `重置失败：${result.message}`
+  }
+
+  mfaButton.addEventListener('click', async () => {
+    if (busy) return
+    setBusy(true)
+    status.textContent = '正在检查登录会话并尝试安全重置…'
+    try {
+      applyResult(await startSignRecovery(deps))
+    } catch (error) {
+      status.textContent = `重置失败：${error instanceof Error ? error.message : String(error)}`
+    } finally {
+      setBusy(false)
+    }
+  })
+
+  mfaSubmit.addEventListener('click', async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      applyResult(await submitSignRecoveryMfa(deps, mfaInput.value))
+    } catch (error) {
+      status.textContent = `验证失败：${error instanceof Error ? error.message : String(error)}`
+    } finally {
+      setBusy(false)
+    }
+  })
+
+  newDeviceButton.addEventListener('click', async () => {
+    if (busy) return
+    setBusy(true)
+    status.textContent = '正在重置本机设备身份…'
+    try {
+      await resetDeviceIdentityForSignRecovery(deps)
+      status.textContent = '设备身份已重置，正在重新加载并进入登录…'
+      location.reload()
+    } catch (error) {
+      status.textContent = `重置设备身份失败：${error instanceof Error ? error.message : String(error)}；可尝试清除本站点数据后重试。`
+      setBusy(false)
+    }
+  })
 }
 
 /**

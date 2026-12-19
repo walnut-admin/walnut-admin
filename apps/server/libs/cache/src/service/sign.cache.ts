@@ -23,6 +23,9 @@ export const SIGN_NONCE_TTL_SECONDS = 11 * 60
  * 必须 ≥ past + future，保证任何被接受签名的 nonce 活过整个 v2 时间窗（v1 的 660s 不适用 v2）。
  */
 export const SIGN_V2_NONCE_TTL_SECONDS = 4 * 60
+/** 旧钥丢失重置的限流窗口（秒）：同一 userId + deviceId 每窗口最多 `SIGN_RESET_MAX_ATTEMPTS` 次。 */
+export const SIGN_RESET_RATE_WINDOW_SECONDS = 60
+export const SIGN_RESET_MAX_ATTEMPTS = 8
 
 @Injectable()
 export class AppTechCacheSignService {
@@ -84,6 +87,18 @@ export class AppTechCacheSignService {
   async resetSignHandshakeState(deviceId: string) {
     await this.cacheService.del(`${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_AES_KEY}:${deviceId}`)
     await this.cacheService.del(`${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_TICKET}:${deviceId}`)
+  }
+
+  /**
+   * 旧钥丢失重置的限流计数（原子 INCR + 首次设 TTL）。键按 userId + deviceId 隔离：
+   * 一个账号在一台设备上短时间反复 reset 才计数；跨设备 / 跨账号各自独立。
+   * 只存计数，不存凭据 / 验证码。
+   */
+  async increaseSignResetAttempts(userId: string, deviceId: string): Promise<number> {
+    return this.cacheService.incr(
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_RESET_ATTEMPTS}:${userId}:${deviceId}`,
+      SIGN_RESET_RATE_WINDOW_SECONDS,
+    )
   }
 
   /**

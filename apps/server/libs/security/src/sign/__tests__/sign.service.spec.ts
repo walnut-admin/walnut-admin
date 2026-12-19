@@ -3,15 +3,17 @@ import { Buffer } from 'node:buffer'
 import { constants, generateKeyPairSync, privateDecrypt, publicEncrypt } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { SIGN_INITIAL_CHALLENGE_TTL_SECONDS, signInitialKeyFingerprint } from '../sign-pop'
-import { SecuritySignService } from '../sign.service'
+import { SecuritySignService, SIGN_RESET_FRESH_LOGIN_WINDOW_MS } from '../sign.service'
 
 /**
- * R2 PoP 服务层单测（纯内存缓存，不依赖 Redis / PG），按用户拍板 A（新公钥 PoP）：
+ * R2-B PoP 服务层单测（纯内存缓存，不依赖 Redis / PG）：新公钥 PoP + force 换钥旧公钥 proof：
  * - 首次登记必须 PoP（缺 challenge → 40099，不写缓存）；
  * - challenge 绑定 deviceId / 新公钥指纹 / force，一次性消费（fake 里原子 take）；
- * - force 覆盖也必须新公钥 PoP（不要求旧公钥 proof）；不合法的 nonce / 解不开 challenge 的
- *   调用方不能覆盖；覆盖成功后旧 aesKey / sign ticket 清空；
+ * - force 覆盖旧公钥不同：必须同时证明新/旧私钥（缺或错旧 proof → 40099，缓存原样；成功清旧 aesKey/ticket）；
+ * - 旧公钥在 challenge 后被并发替换 → 后到者 40099（需要新 challenge）；旧公钥损坏 → 仅新钥 PoP；
  * - 同钥 force 幂等；!force 已登记回吐缓存；非法 deviceId → 40605；非法公钥 → 40099。
+ * - R2-B reset：必须是已认证 actor + 高敏验证（授权 / 重新登录证明 / 内联 MFA）；无证明 → 40119；
+ *   成功清 RSA + aesKey + ticket、审计、撤销授权、限流。
  */
 
 const DEVICE = `d1_${'a'.repeat(32)}`
@@ -59,6 +61,12 @@ class InMemoryRsaCache {
   async setRsaPubKeyCache(deviceId: string, payload: string) {
     this.keys.set(deviceId, payload)
   }
+
+  async delRsaPubKeyCache(deviceId: string) {
+    const existed = this.keys.has(deviceId)
+    this.keys.delete(deviceId)
+    return existed
+  }
 }
 
 class InMemorySignCache {
@@ -66,6 +74,7 @@ class InMemorySignCache {
   aesKeys = new Map<string, string>()
   tickets = new Map<string, string>()
   issuedTtls: number[] = []
+  resetAttempts = new Map<string, number>()
 
   async setSignInitialChallenge(
     challengeId: string,
@@ -94,13 +103,106 @@ class InMemorySignCache {
     this.aesKeys.delete(deviceId)
     this.tickets.delete(deviceId)
   }
+
+  async increaseSignResetAttempts(userId: string, deviceId: string) {
+    const key = `${userId}:${deviceId}`
+    const next = (this.resetAttempts.get(key) ?? 0) + 1
+    this.resetAttempts.set(key, next)
+    return next
+  }
+}
+
+interface SensitiveHarness {
+  grants: Set<string>
+  availableMethods: string[]
+  verifyResult: boolean
+  verifyCalls: Array<{ userId: string; method: string; credential: string }>
+  grantCalls: Array<{ userId: string; deviceId: string; level: string; operationType: string }>
+  revokeCalls: Array<{ userId: string; deviceId: string; level: string }>
+  futurePermission: boolean
 }
 
 function createHarness() {
   const rsa = new InMemoryRsaCache()
   const sign = new InMemorySignCache()
-  const service = new SecuritySignService(sign as never, rsa as never)
-  return { rsa, sign, service }
+  const lockCalls: string[] = []
+  const lock = {
+    async runWithLock<T>(lockKey: string, _releaseTimeMs: number, fn: () => Promise<T>) {
+      lockCalls.push(lockKey)
+      return fn()
+    },
+  }
+  const sensitive: SensitiveHarness = {
+    grants: new Set<string>(),
+    availableMethods: ['mfa'],
+    verifyResult: true,
+    verifyCalls: [],
+    grantCalls: [],
+    revokeCalls: [],
+    futurePermission: false,
+  }
+  const sensitiveService = {
+    async hasPermissionForOperation(userId: string, deviceId: string, level: string) {
+      return sensitive.grants.has(`${userId}:${deviceId}:${level}`)
+    },
+    async getUserAvailableMethods() {
+      return sensitive.availableMethods
+    },
+    async performVerification(userId: string, method: string, credential: string) {
+      sensitive.verifyCalls.push({ userId, method, credential })
+      return sensitive.verifyResult
+    },
+    async grantPermission(
+      userId: string,
+      deviceId: string,
+      level: string,
+      operationType: string,
+      _method: string,
+    ) {
+      sensitive.grantCalls.push({ userId, deviceId, level, operationType })
+      sensitive.grants.add(`${userId}:${deviceId}:${level}`)
+    },
+    async revokePermission(userId: string, deviceId: string, level: string) {
+      sensitive.revokeCalls.push({ userId, deviceId, level })
+      sensitive.grants.delete(`${userId}:${deviceId}:${level}`)
+    },
+    async checkVerificationStatus() {
+      return {
+        needsVerification: true,
+        availableMethods: sensitive.availableMethods,
+        preferredMethod: sensitive.availableMethods[0],
+      }
+    },
+  }
+  const sessions = new Map<string, { createdAt?: number }>()
+  const authSessionService = {
+    async getAuthSessionRecord(userId: string, deviceId: string, sessionId: string) {
+      return sessions.get(`${userId}:${deviceId}:${sessionId}`) ?? null
+    },
+  }
+  const auditEvents: Array<Record<string, unknown>> = []
+  const authAuditService = {
+    emit(event: Record<string, unknown>) {
+      auditEvents.push(event)
+    },
+  }
+  const service = new SecuritySignService(
+    sign as never,
+    rsa as never,
+    lock,
+    sensitiveService as never,
+    authSessionService as never,
+    authAuditService as never,
+  )
+  return {
+    rsa,
+    sign,
+    service,
+    sensitive,
+    sessions,
+    auditEvents,
+    lockCalls,
+  }
 }
 
 async function expectCode(promise: Promise<unknown>, expected: number): Promise<void> {
@@ -117,11 +219,15 @@ async function proveAndInitial(
   service: SecuritySignService,
   deviceId: string,
   key: ClientKey,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; previousKey?: ClientKey } = {},
 ) {
   const force = options.force === true
   const challenge = await service.challenge(deviceId, { rsaPubKey: key.publicKeyPem, force })
   const nonce = decryptChallenge(key.privateKeyPem, challenge.challenge)
+  const previousNonce =
+    challenge.previousChallenge === undefined
+      ? undefined
+      : decryptChallenge((options.previousKey ?? key).privateKeyPem, challenge.previousChallenge)
 
   return {
     challenge,
@@ -131,6 +237,7 @@ async function proveAndInitial(
       force,
       challengeId: challenge.challengeId,
       nonce,
+      ...(previousNonce === undefined ? {} : { previousNonce }),
     }),
   }
 }
@@ -277,7 +384,7 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
     expect(sign.challenges.size).toBe(1)
   })
 
-  it('force 覆盖（已登记公钥不同）：必须新公钥 PoP；解不开 challenge 的调用方覆盖不了；合法 PoP 覆盖后旧握手态清空', async () => {
+  it('r2-B：force 覆盖（已登记公钥不同）必须新+旧双 proof；只证明新钥的调用方覆盖不了；合法双 proof 覆盖后旧握手态清空', async () => {
     const { rsa, sign, service } = createHarness()
     const oldKey = makeKey()
     const newKey = makeKey()
@@ -287,9 +394,33 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
     sign.aesKeys.set(DEVICE, 'old-aes-key')
     sign.tickets.set(DEVICE, 'old-sign-ticket')
 
-    // 攻击者知道 deviceId，但没有新私钥：challenge 是用攻击者提交的公钥加密的，他解不开；
-    // 随便回一个 nonce → 40099，旧公钥 / 旧 aesKey / ticket 原封不动。
+    // 攻击者持签名 cookie + 自己的 keypair，但没有**旧**私钥：能解新公钥密文，却解不开旧公钥密文。
     const attackChallenge = await service.challenge(DEVICE, {
+      rsaPubKey: attackerKey.publicKeyPem,
+      force: true,
+    })
+    expect(typeof attackChallenge.previousChallenge).toBe('string')
+    // 旧公钥密文只有旧私钥能解（攻击者私钥解不开）
+    expect(() =>
+      decryptChallenge(attackerKey.privateKeyPem, attackChallenge.previousChallenge!),
+    ).toThrow()
+
+    // 只证明新私钥（nonce 正确、但不带 previousNonce）→ 40099，旧公钥 / 旧 aesKey / ticket 原封不动。
+    await expectCode(
+      service.initial(DEVICE, {
+        rsaPubKey: attackerKey.publicKeyPem,
+        force: true,
+        challengeId: attackChallenge.challengeId,
+        nonce: decryptChallenge(attackerKey.privateKeyPem, attackChallenge.challenge),
+      }),
+      40099,
+    )
+    expect(rsa.keys.get(DEVICE)).toBe(oldKey.publicKeyPem)
+    expect(sign.aesKeys.get(DEVICE)).toBe('old-aes-key')
+    expect(sign.tickets.get(DEVICE)).toBe('old-sign-ticket')
+
+    // 旧 proof 错（新 challenge，因为上一个已 GETDEL 消费）→ 40099，缓存不动
+    const attackChallenge2 = await service.challenge(DEVICE, {
       rsaPubKey: attackerKey.publicKeyPem,
       force: true,
     })
@@ -297,8 +428,9 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
       service.initial(DEVICE, {
         rsaPubKey: attackerKey.publicKeyPem,
         force: true,
-        challengeId: attackChallenge.challengeId,
-        nonce: 'x'.repeat(43),
+        challengeId: attackChallenge2.challengeId,
+        nonce: decryptChallenge(attackerKey.privateKeyPem, attackChallenge2.challenge),
+        previousNonce: 'x'.repeat(43),
       }),
       40099,
     )
@@ -313,8 +445,11 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
     )
     expect(rsa.keys.get(DEVICE)).toBe(oldKey.publicKeyPem)
 
-    // 方案 A 的确认边界：持有新私钥并完成 PoP 的调用方可以覆盖（不要求旧公钥 proof）。
-    const rotated = await proveAndInitial(service, DEVICE, newKey, { force: true })
+    // 真正持有旧私钥 + 新私钥的调用方：双 proof 覆盖成功。
+    const rotated = await proveAndInitial(service, DEVICE, newKey, {
+      force: true,
+      previousKey: oldKey,
+    })
     expect(rotated.initial).toBe(true)
     expect(rsa.keys.get(DEVICE)).toBe(newKey.publicKeyPem)
     expect(sign.aesKeys.has(DEVICE)).toBe(false)
@@ -323,6 +458,26 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
     const aesKey = await service.getAesKey(DEVICE)
     expect(aesKey.aesKey).not.toBe('old-aes-key')
     expect(aesKey.aesKey).toMatch(/^[\w-]{43}$/)
+
+    // 换钥后：旧私钥已不是现役旧钥 —— 再换钥必须证明的是**当前**公钥（newKey），旧私钥的 proof 不算数。
+    const stolenChallenge = await service.challenge(DEVICE, {
+      rsaPubKey: attackerKey.publicKeyPem,
+      force: true,
+    })
+    expect(() =>
+      decryptChallenge(oldKey.privateKeyPem, stolenChallenge.previousChallenge!),
+    ).toThrow()
+    await expectCode(
+      service.initial(DEVICE, {
+        rsaPubKey: attackerKey.publicKeyPem,
+        force: true,
+        challengeId: stolenChallenge.challengeId,
+        nonce: decryptChallenge(attackerKey.privateKeyPem, stolenChallenge.challenge),
+        previousNonce: 'x'.repeat(43),
+      }),
+      40099,
+    )
+    expect(rsa.keys.get(DEVICE)).toBe(newKey.publicKeyPem)
   })
 
   it('force 用别人的 challenge（公钥/指纹不匹配）→ 40099；旧公钥保持', async () => {
@@ -460,5 +615,332 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
       Buffer.from('probe', 'utf8'),
     ).toString('base64')
     expect(decryptChallenge(key.privateKeyPem, cipher)).toBe('probe')
+  })
+
+  it('r2-B：首次登记 / 同钥 force 的 challenge 不含 previousChallenge，也不要求 previousNonce', async () => {
+    const { service } = createHarness()
+    const key = makeKey()
+
+    const first = await service.challenge(DEVICE, { rsaPubKey: key.publicKeyPem, force: true })
+    expect(first.previousChallenge).toBeUndefined()
+
+    await proveAndInitial(service, DEVICE, key, { force: true })
+
+    // 同钥 force：幂等，仍不带旧挑战（旧 == 新，旧 proof 无意义）
+    const sameKey = await service.challenge(DEVICE, { rsaPubKey: key.publicKeyPem, force: true })
+    expect(sameKey.previousChallenge).toBeUndefined()
+    await expect(
+      service.initial(DEVICE, {
+        rsaPubKey: key.publicKeyPem,
+        force: true,
+        challengeId: sameKey.challengeId,
+        nonce: decryptChallenge(key.privateKeyPem, sameKey.challenge),
+      }),
+    ).resolves.toBe(true)
+  })
+
+  it('r2-B：旧公钥损坏（无法解析）→ 只能用新公钥 PoP 覆盖（不要求旧 proof）；覆盖后旧握手态清空', async () => {
+    const { rsa, sign, service } = createHarness()
+    const oldKey = makeKey()
+    const newKey = makeKey()
+    await proveAndInitial(service, DEVICE, oldKey)
+    sign.aesKeys.set(DEVICE, 'old-aes-key')
+    sign.tickets.set(DEVICE, 'old-sign-ticket')
+
+    // 模拟服务端旧公钥缓存损坏（不是合法 SPKI PEM）
+    rsa.keys.set(DEVICE, '-----BEGIN PUBLIC KEY-----\ncorrupted\n-----END PUBLIC KEY-----')
+
+    const challenge = await service.challenge(DEVICE, {
+      rsaPubKey: newKey.publicKeyPem,
+      force: true,
+    })
+    expect(challenge.previousChallenge).toBeUndefined()
+
+    const result = await proveAndInitial(service, DEVICE, newKey, { force: true })
+    expect(result.initial).toBe(true)
+    expect(rsa.keys.get(DEVICE)).toBe(newKey.publicKeyPem)
+    expect(sign.aesKeys.has(DEVICE)).toBe(false)
+    expect(sign.tickets.has(DEVICE)).toBe(false)
+  })
+
+  it('r2-B 并发：两份 force challenge 先后提交，第二份看到旧公钥已被换掉 → 40099，缓存保持第一个新钥', async () => {
+    const { rsa, service } = createHarness()
+    const oldKey = makeKey()
+    const keyA = makeKey()
+    const keyB = makeKey()
+    await proveAndInitial(service, DEVICE, oldKey)
+
+    // 两个调用方都从「旧公钥 = oldKey」拿到挑战（同一时刻各自合法）
+    const challengeA = await service.challenge(DEVICE, {
+      rsaPubKey: keyA.publicKeyPem,
+      force: true,
+    })
+    const challengeB = await service.challenge(DEVICE, {
+      rsaPubKey: keyB.publicKeyPem,
+      force: true,
+    })
+    expect(challengeA.previousChallenge).toBeDefined()
+    expect(challengeB.previousChallenge).toBeDefined()
+
+    // A 先提交：双 proof 成功 → 旧公钥变 keyA
+    await expect(
+      service.initial(DEVICE, {
+        rsaPubKey: keyA.publicKeyPem,
+        force: true,
+        challengeId: challengeA.challengeId,
+        nonce: decryptChallenge(keyA.privateKeyPem, challengeA.challenge),
+        previousNonce: decryptChallenge(oldKey.privateKeyPem, challengeA.previousChallenge!),
+      }),
+    ).resolves.toBe(true)
+    expect(rsa.keys.get(DEVICE)).toBe(keyA.publicKeyPem)
+
+    // B 后提交：即使它同时持有 oldKey + keyB，旧公钥已不是 oldKey → 拒绝（需要针对 keyA 的新挑战）
+    await expectCode(
+      service.initial(DEVICE, {
+        rsaPubKey: keyB.publicKeyPem,
+        force: true,
+        challengeId: challengeB.challengeId,
+        nonce: decryptChallenge(keyB.privateKeyPem, challengeB.challenge),
+        previousNonce: decryptChallenge(oldKey.privateKeyPem, challengeB.previousChallenge!),
+      }),
+      40099,
+    )
+    expect(rsa.keys.get(DEVICE)).toBe(keyA.publicKeyPem)
+  })
+
+  it('r2-B 并发：无旧钥时拿的 challenge，在别人先登记后被提交 → 40099（不得无旧 proof 覆盖）', async () => {
+    const { rsa, service } = createHarness()
+    const firstKey = makeKey()
+    const lateKey = makeKey()
+
+    // 缓存为空时拿到 force 挑战（没有 previousChallenge）
+    const lateChallenge = await service.challenge(DEVICE, {
+      rsaPubKey: lateKey.publicKeyPem,
+      force: true,
+    })
+    expect(lateChallenge.previousChallenge).toBeUndefined()
+
+    // 另一个客户端先完成首次登记
+    await proveAndInitial(service, DEVICE, firstKey, { force: true })
+
+    // 迟到的 initial：旧公钥已存在（firstKey）而 challenge 里没有旧 proof → 拒绝
+    await expectCode(
+      service.initial(DEVICE, {
+        rsaPubKey: lateKey.publicKeyPem,
+        force: true,
+        challengeId: lateChallenge.challengeId,
+        nonce: decryptChallenge(lateKey.privateKeyPem, lateChallenge.challenge),
+      }),
+      40099,
+    )
+    expect(rsa.keys.get(DEVICE)).toBe(firstKey.publicKeyPem)
+  })
+
+  it('r2-B：force 换钥带 previousNonce 但缺新 nonce / 只带 previousNonce 无 challenge → 40099', async () => {
+    const { rsa, service } = createHarness()
+    const oldKey = makeKey()
+    const newKey = makeKey()
+    await proveAndInitial(service, DEVICE, oldKey)
+
+    const challenge = await service.challenge(DEVICE, {
+      rsaPubKey: newKey.publicKeyPem,
+      force: true,
+    })
+    await expectCode(
+      service.initial(DEVICE, {
+        rsaPubKey: newKey.publicKeyPem,
+        force: true,
+        previousNonce: decryptChallenge(oldKey.privateKeyPem, challenge.previousChallenge!),
+      }),
+      40099,
+    )
+    await expectCode(
+      service.initial(DEVICE, {
+        rsaPubKey: newKey.publicKeyPem,
+        force: true,
+        previousNonce: 'x'.repeat(43),
+      }),
+      40099,
+    )
+    expect(rsa.keys.get(DEVICE)).toBe(oldKey.publicKeyPem)
+  })
+
+  it('r2-B：换钥成功前旧 proof 失败不消费「不知道的旧公钥」；消费后重放同一 challenge → 40099', async () => {
+    const { rsa, service } = createHarness()
+    const oldKey = makeKey()
+    const newKey = makeKey()
+    await proveAndInitial(service, DEVICE, oldKey)
+
+    const challenge = await service.challenge(DEVICE, {
+      rsaPubKey: newKey.publicKeyPem,
+      force: true,
+    })
+    const body = {
+      rsaPubKey: newKey.publicKeyPem,
+      force: true,
+      challengeId: challenge.challengeId,
+      nonce: decryptChallenge(newKey.privateKeyPem, challenge.challenge),
+      previousNonce: decryptChallenge(oldKey.privateKeyPem, challenge.previousChallenge!),
+    }
+    await expect(service.initial(DEVICE, body)).resolves.toBe(true)
+    await expectCode(service.initial(DEVICE, body), 40099)
+    expect(rsa.keys.get(DEVICE)).toBe(newKey.publicKeyPem)
+  })
+})
+
+/* ───────────────────────────── R2-B reset ───────────────────────────── */
+
+const RESET_USER = 'user-reset-1'
+const RESET_SESSION = 'sid-reset-1'
+const RESET_DEVICE = `d1_${'c'.repeat(32)}`
+
+function resetActor(overrides: Partial<Parameters<SecuritySignService['reset']>[0]> = {}) {
+  return {
+    userId: RESET_USER,
+    sessionId: RESET_SESSION,
+    deviceId: RESET_DEVICE,
+    realm: 'admin' as const,
+    clientType: 'admin-web' as const,
+    ...overrides,
+  }
+}
+
+async function seedRegisteredDevice() {
+  const harness = createHarness()
+  const key = makeKey()
+  await proveAndInitial(harness.service, RESET_DEVICE, key)
+  harness.sign.aesKeys.set(RESET_DEVICE, 'reset-old-aes-key')
+  harness.sign.tickets.set(RESET_DEVICE, 'reset-old-ticket')
+  return { ...harness, key }
+}
+
+describe('r2-b sign/reset（已认证 + 高敏验证 / 重新登录证明）', () => {
+  it('reset 无高敏证明：40119；缓存不清；审计 failure / step-up-required；无凭据泄露', async () => {
+    const { rsa, sign, service, auditEvents } = await seedRegisteredDevice()
+
+    await expectCode(service.reset(resetActor(), {} as never), 40119)
+    expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
+    expect(sign.aesKeys.get(RESET_DEVICE)).toBe('reset-old-aes-key')
+    expect(sign.tickets.get(RESET_DEVICE)).toBe('reset-old-ticket')
+
+    expect(auditEvents).toHaveLength(1)
+    expect(auditEvents[0]).toMatchObject({
+      type: 'sign_key_reset',
+      outcome: 'failure',
+      reason: 'step-up-required',
+      userId: RESET_USER,
+      deviceId: RESET_DEVICE,
+    })
+  })
+
+  it('reset 缺 userId → 40101（不进入清状态）', async () => {
+    const { rsa, service } = await seedRegisteredDevice()
+    await expectCode(service.reset(resetActor({ userId: '' }), {} as never), 40101)
+    expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
+  })
+
+  it('reset + 重新登录证明（会话 createdAt 在窗口内）→ 清 RSA / aesKey / ticket；随后首次登记只需新钥 PoP', async () => {
+    const { rsa, sign, service, sessions, auditEvents } = await seedRegisteredDevice()
+    sessions.set(`${RESET_USER}:${RESET_DEVICE}:${RESET_SESSION}`, {
+      createdAt: Date.now() - 1000,
+    })
+
+    await expect(service.reset(resetActor(), {} as never)).resolves.toBe(true)
+    expect(rsa.keys.has(RESET_DEVICE)).toBe(false)
+    expect(sign.aesKeys.has(RESET_DEVICE)).toBe(false)
+    expect(sign.tickets.has(RESET_DEVICE)).toBe(false)
+    expect(auditEvents.at(-1)).toMatchObject({
+      type: 'sign_key_reset',
+      outcome: 'success',
+      reason: 'fresh-login',
+      meta: { stepUp: 'fresh-login', hadRsaKey: true },
+    })
+
+    // 重置后：旧 RSA 公钥没了 → 首次登记（只需新钥 PoP），不再要求旧 proof
+    const newKey = makeKey()
+    await expect(
+      proveAndInitial(service, RESET_DEVICE, newKey, { force: true }),
+    ).resolves.toMatchObject({ initial: true })
+    expect(rsa.keys.get(RESET_DEVICE)).toBe(newKey.publicKeyPem)
+  })
+
+  it('reset 拒绝过期重新登录证明（createdAt 超出窗口）→ 40119，不清缓存', async () => {
+    const { rsa, service, sessions } = await seedRegisteredDevice()
+    sessions.set(`${RESET_USER}:${RESET_DEVICE}:${RESET_SESSION}`, {
+      createdAt: Date.now() - SIGN_RESET_FRESH_LOGIN_WINDOW_MS - 1,
+    })
+    await expectCode(service.reset(resetActor(), {} as never), 40119)
+    expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
+  })
+
+  it('reset + 已有 sensitive 授权（ACCOUNT_CRITICAL + IDENTITY_MANAGE）→ 成功且授权被一次性撤销', async () => {
+    const { rsa, service, sensitive, auditEvents } = await seedRegisteredDevice()
+    sensitive.grants.add(`${RESET_USER}:${RESET_DEVICE}:account_critical`)
+
+    await expect(service.reset(resetActor(), {} as never)).resolves.toBe(true)
+    expect(rsa.keys.has(RESET_DEVICE)).toBe(false)
+    expect(sensitive.revokeCalls).toEqual([
+      { userId: RESET_USER, deviceId: RESET_DEVICE, level: 'account_critical' },
+    ])
+    expect(sensitive.grants.size).toBe(0)
+    expect(auditEvents.at(-1)).toMatchObject({
+      type: 'sign_key_reset',
+      outcome: 'success',
+      reason: 'sensitive-grant',
+    })
+  })
+
+  it('reset + 内联 MFA 凭据：错码 → 40000（审计 failure / verification-failed，不记凭据）；对码 → 成功', async () => {
+    const { rsa, service, sensitive, auditEvents } = await seedRegisteredDevice()
+    sensitive.verifyResult = false
+    await expectCode(
+      service.reset(resetActor(), { method: 'mfa', credential: '000000' } as never),
+      40000,
+    )
+    expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
+    expect(sensitive.verifyCalls).toEqual([
+      { userId: RESET_USER, method: 'mfa', credential: '000000' },
+    ])
+    expect(auditEvents.at(-1)).toMatchObject({
+      type: 'sign_key_reset',
+      outcome: 'failure',
+      reason: 'verification-failed',
+    })
+    // 审计事件里不得出现凭据原文
+    expect(JSON.stringify(auditEvents)).not.toContain('000000')
+
+    sensitive.verifyResult = true
+    await expect(
+      service.reset(resetActor(), { method: 'mfa', credential: '123456' } as never),
+    ).resolves.toBe(true)
+    expect(rsa.keys.has(RESET_DEVICE)).toBe(false)
+    expect(sensitive.grantCalls.at(-1)).toMatchObject({
+      level: 'account_critical',
+      operationType: 'identity_manage',
+    })
+  })
+
+  it('reset + 未开放的验证方式（password / 未绑定 mfa）→ 40000 method-not-allowed；不清缓存', async () => {
+    const { rsa, service, sensitive } = await seedRegisteredDevice()
+    sensitive.availableMethods = ['email']
+    await expectCode(
+      service.reset(resetActor(), { method: 'password', credential: 'whatever' } as never),
+      40000,
+    )
+    await expectCode(
+      service.reset(resetActor(), { method: 'mfa', credential: '123456' } as never),
+      40000,
+    )
+    expect(sensitive.verifyCalls).toHaveLength(0)
+    expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
+  })
+
+  it('reset 限流：同一 userId + 设备超过每窗口上限 → 42900（之后不触碰缓存）', async () => {
+    const { rsa, service } = await seedRegisteredDevice()
+    for (let i = 0; i < 8; i++) {
+      await expectCode(service.reset(resetActor(), {} as never), 40119)
+    }
+    await expectCode(service.reset(resetActor(), {} as never), 42900)
+    expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
   })
 })

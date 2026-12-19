@@ -19874,6 +19874,252 @@
         }
       }
     },
+    "/security/sign/reset": {
+      "post": {
+        "operationId": "SecuritySignController_reset",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecuritySignResetRequestDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "reset the device signing key after proving a fresh login / MFA step-up (clears RSA public key, aesKey and sign ticket)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "boolean"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {}
+        ],
+        "summary": "reset the device signing key after proving a fresh login / MFA step-up (clears RSA public key, aesKey and sign ticket)",
+        "tags": [
+          "security/sign"
+        ],
+        "x-walnut-guards": {
+          "jwt": "optional",
+          "device": "free",
+          "sign": "free",
+          "cap": "free",
+          "mfa": "free",
+          "lock": "free"
+        }
+      }
+    },
     "/security/sign/miniapp/key": {
       "post": {
         "deprecated": true,
@@ -66547,6 +66793,12 @@
           "expiresAt": {
             "type": "number",
             "description": "challenge expiry (epoch ms)"
+          },
+          "previousChallenge": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "base64 RSA-OAEP-SHA256 ciphertext of the previous-key nonce, encrypted to the currently registered old key (only present when force replaces a different registered key)"
           }
         },
         "required": [
@@ -66600,6 +66852,12 @@
             "minLength": 1,
             "maxLength": 256,
             "description": "plaintext nonce decrypted from `challenge` with the submitted private key"
+          },
+          "previousNonce": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "plaintext nonce decrypted from `previousChallenge` with the currently registered (old) private key; required when force replaces a different registered key"
           }
         },
         "required": [
@@ -66623,6 +66881,28 @@
           "aesKey",
           "hkdfInfo"
         ]
+      },
+      "SecuritySignResetRequestDTO": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "password",
+              "sms",
+              "mfa",
+              "email"
+            ],
+            "default": null,
+            "description": "optional inline step-up factor (mfa / sms / email); omit when a fresh login or an existing sensitive grant already covers the reset"
+          },
+          "credential": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "step-up credential for `method` (TOTP / backup code / OTP); never logged"
+          }
+        }
       },
       "AuthMiniAppSignKeyResponseDTO": {
         "type": "object",

@@ -6,9 +6,12 @@ import {
   WalnutAdminSwaggerResponseSuccessSchemeData,
 } from '@walnut-server/decorators/swagger'
 import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptions/base/406'
+import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
 import {
+  AuthenticatedOnly,
   Public,
   RequireClientType,
+  RequireRealm,
   resolveSignDeviceSource,
   WalnutAdminDecoratorEncryptResponse,
   WalnutAdminGuardCapFree,
@@ -21,10 +24,11 @@ import {
   SecuritySignChallengeRequestDTO,
   SecuritySignChallengeResponseDTO,
   SecuritySignHandShakeRequestDTO,
+  SecuritySignResetRequestDTO,
   SecuritySignService,
   SecuritySignSessionKeyResponseDTO,
 } from '@walnut-server/security'
-import { ClientType, SecurityRoutes } from '@walnut/contract'
+import { ClientType, Realm, SecurityRoutes } from '@walnut/contract'
 
 /**
  * F-18（DOC-07）：initial 的 200 只有一个 schema 能表达 —— 返回值是二态：
@@ -132,6 +136,59 @@ export class SecuritySignController {
   async getAesKey(@Req() req: IWalnutAdminExpressRequest) {
     const res = await this.securitySignService.getAesKey(this.requireSignDeviceId(req))
     return new SecuritySignSessionKeyResponseDTO(res)
+  }
+
+  /**
+   * R2-B 丢钥安全重置：清设备 RSA 公钥 + aesKey + sign ticket。
+   * 属「签名通道引导族」→ SignFree（重置就是为了修好已损坏的签名通道）；但鉴权不降级：
+   * `@AuthenticatedOnly` 要求有效 AT + 设备绑定（cookie / AT 绑定的 x-device-id）+ 高敏验证
+   * （`SecuritySignService.reset` 强制；缺证明 → 40119，绝不匿名放行）。
+   */
+  @Post('reset')
+  @HttpCode(HttpStatus.OK)
+  @WalnutAdminGuardMFAFree()
+  @ApiWalnutOkResponse({
+    description:
+      'reset the device signing key after proving a fresh login / MFA step-up (clears RSA public key, aesKey and sign ticket)',
+    primitive: 'boolean',
+  })
+  @ApiOperation({
+    summary: 'Reset the device signing key (old private key lost or corrupted)',
+  })
+  @AuthenticatedOnly()
+  @RequireRealm(Realm.ADMIN, Realm.APP)
+  async reset(
+    @Req() req: IWalnutAdminExpressRequest,
+    @Body() payload: SecuritySignResetRequestDTO,
+  ) {
+    const user = req.user
+    if (user === undefined || user === null) {
+      throw new WalnutAdminExceptionAccessTokenExpired()
+    }
+
+    const deviceId = this.requireSignDeviceId(req)
+    const subject = req.auth?.subject
+
+    // AT ↔ 设备绑定：JWT 校验按 (userId, deviceId, sid) 会话键取会话，这里再核对请求级上下文
+    // 写下的 subject.deviceId（与签名 cookie / AT 绑定 header 同源）。缺 subject（上下文写失败）
+    // 不新增拒绝面，JWT 层已经绑定过。
+    if (subject !== undefined && subject !== null && subject.deviceId !== deviceId) {
+      this.logger.warn(
+        `Sign reset rejected: access token is bound to another device (client=${req.user?.ct ?? 'unknown'})`,
+      )
+      throw new WalnutAdminExceptionDeviceNotAcceptable()
+    }
+
+    return this.securitySignService.reset(
+      {
+        userId: subject?.userId ?? user.userId,
+        sessionId: subject?.sessionId ?? user.sid ?? '',
+        deviceId,
+        realm: subject?.realm ?? user.realm,
+        clientType: subject?.clientType ?? user.ct,
+      },
+      payload,
+    )
   }
 
   /**

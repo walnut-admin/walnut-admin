@@ -337,6 +337,7 @@ describe('敏感度解析', () => {
       ['POST', '/security/sign/challenge'],
       ['POST', '/security/sign/initial'],
       ['POST', '/security/sign/aes-key'],
+      ['POST', '/security/sign/reset'],
       ['POST', '/security/sign/miniapp/key'],
     ] as const
 
@@ -477,6 +478,7 @@ describe('敏感端点清单 ↔ 真实路由对账（新增端点必须显式�
       'POST /security/sign/challenge',
       'POST /security/sign/initial',
       'POST /security/sign/miniapp/key',
+      'POST /security/sign/reset',
     ])
   })
 
