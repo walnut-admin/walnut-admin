@@ -616,4 +616,3 @@
   回滚后 round3 占位行为不会自动恢复（代码已去占位，旧代码需配套回退）。
 - **交接**：代码 + 文档 + schema 快照 + auth manifest 均在 `chore/monitor-visitor-index` 分支提交；报告见 gitignored
   `verification-artifacts/2026-12-19-round3/reports/monitor-schema-unique-removal.md`。未写 dev / 生产、未 FLUSH Redis、未 push。
-
