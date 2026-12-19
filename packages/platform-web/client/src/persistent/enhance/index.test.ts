@@ -3,6 +3,7 @@ import { STORAGE_RECORD_PREFIX } from '@walnut/storage-sdk'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createStorageVault, LEGACY_MASTER_KEY_ID } from '../idb'
 import { createFakeVault } from '../idb/__tests__/fake-idb'
+import { useAppStorageAsync } from '../storage/async'
 import { asyncLocalStorage } from '../storage/localStorage'
 import { enhancedAesGcmLocalStorage } from './index'
 
@@ -71,5 +72,36 @@ describe('enhancedAesGcmLocalStorage → storage-sdk Web adapter', () => {
 
   it('forceEncrypt=false 仍是原样透传（历史行为）', () => {
     expect(enhancedAesGcmLocalStorage(false)).toBe(asyncLocalStorage)
+  })
+
+  it('单条坏 legacy 值不阻断 hydration：该字段按缺失重建 v2，其它字段可读，重启迁移自愈', async () => {
+    const legacyKey = await generateAes256Key({ extractable: true })
+    localStorage.setItem('WA__RSA_PUBLIC_KEY', await encodeLegacyValue(legacyKey, 'pem-public'))
+    localStorage.setItem('WA__RSA_PRIVATE_KEY', 'AAAA-broken-legacy')
+    const fake = createFakeVault({ [LEGACY_MASTER_KEY_ID]: legacyKey })
+
+    const vaultPromise = createStorageVault(fake.connect())
+    const storage = enhancedAesGcmLocalStorage(true, () => vaultPromise)
+
+    // 与 app-security.ts 的读法一致：坏字段不再 reject 整个 bootstrap，而是回到初始值。
+    const privateRef = await useAppStorageAsync('WA__RSA_PRIVATE_KEY', '', {
+      usePresetKey: false,
+      storage,
+    })
+    const vault = await vaultPromise
+    expect(vault.getMigrationState().status).toBe('failed')
+    expect(privateRef.value).toBe('')
+    await expect(storage.getItem('WA__RSA_PUBLIC_KEY')).resolves.toBe('pem-public')
+    // 坏旧值已被移除并由默认值重建为 v2（不是把损坏值继续留在磁盘上）。
+    expect(localStorage.getItem('WA__RSA_PRIVATE_KEY')!.startsWith(STORAGE_RECORD_PREFIX)).toBe(
+      true,
+    )
+
+    // “下一次启动”：允许列表均为合法 v2 → 迁移完成并删除旧 key（自愈）。
+    const reopened = await createStorageVault(fake.connect())
+    expect(reopened.getMigrationState().status).toBe('complete')
+    expect(fake.values.has(LEGACY_MASTER_KEY_ID)).toBe(false)
+    await expect(reopened.get('WA__RSA_PUBLIC_KEY')).resolves.toBe('pem-public')
+    await expect(reopened.get('WA__RSA_PRIVATE_KEY')).resolves.not.toBeNull()
   })
 })

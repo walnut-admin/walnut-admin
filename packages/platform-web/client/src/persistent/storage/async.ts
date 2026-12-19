@@ -1,6 +1,7 @@
 import type { IStorageAsync, IStorageData, IStorageOptions } from '@walnut/types/storage'
 import type { Ref } from 'vue'
 import { tryOnUnmounted, useDebounceFn } from '@vueuse/core'
+import { isStorageError } from '@walnut/storage-sdk'
 import { cloneDeep } from 'lodash-es'
 import superjson from 'superjson'
 import { ref, shallowReactive, watch } from 'vue'
@@ -80,6 +81,21 @@ function toShallowReactive<T>(value: T): T {
   return value
 }
 
+/**
+ * 加密存储读取阶段可恢复的错误：单条记录损坏 / kid 已退役 / 未知版本或算法，等价于
+ * “该条目不可用”，按缺失处理并清掉该条（由 `write(initialValue)` 重建 v2 默认值）。
+ * 基础设施错误（`unavailable`，如 IDB 打开失败）继续上抛，避免把暂时故障当损坏覆盖。
+ */
+function isRecoverableStorageReadError(error: unknown): boolean {
+  return (
+    isStorageError(error) &&
+    (error.code === 'corrupt' ||
+      error.code === 'missing-key' ||
+      error.code === 'unsupported' ||
+      error.code === 'version')
+  )
+}
+
 export async function useAppStorageAsync<T>(
   key: string,
   initialValue: T,
@@ -138,7 +154,21 @@ export async function useAppStorageAsync<T>(
   }
 
   async function read(): Promise<T | null> {
-    const raw = await storage.getItem(realKey)
+    let raw: string | null
+    try {
+      raw = await storage.getItem(realKey)
+    } catch (error) {
+      // 逐字段隔离：坏旧值 / 坏 v2 记录只让这一个字段回到初始值，不把整个 hydration
+      // 变成 blocking fatal（fail-closed 语义不变：绝不返回损坏内容；坏值被移除后重建）。
+      if (!isRecoverableStorageReadError(error)) throw error
+      console.warn(`Failed to read storage data for key "${realKey}":`, error)
+      try {
+        await storage.removeItem(realKey)
+      } catch {
+        // 清不掉也只影响本字段；下次读取会再次进入本分支。
+      }
+      return null
+    }
     if (raw === null) return null
 
     try {
@@ -157,7 +187,11 @@ export async function useAppStorageAsync<T>(
     } catch (error) {
       // 记录错误
       console.warn(`Failed to read storage data for key "${realKey}":`, error)
-      storage.removeItem(realKey)
+      try {
+        await storage.removeItem(realKey)
+      } catch {
+        // 忽略清理失败：返回初始值，不阻断 hydration。
+      }
       return null
     }
   }
