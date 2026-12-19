@@ -90,3 +90,10 @@ POST /auth/app/password/set API path removed without deprecation
 PUT /system/user/me/profile the `avatar` request property's maxLength was set to `1024`
 PUT /system/user/me/profile the `description` request property's maxLength was set to `500`
 PUT /system/user/me/profile the `nickName` request property's maxLength was set to `64`
+
+# ─── Round6 / R2 PoP：`POST /security/sign/initial` 的 `rsaPubKey` 增加长度边界（2026-12-19，r2-sign-initial-pop6）───
+# 有意收紧：只接受 SPKI PEM 公钥，1..8192 字符；R2 PoP 同时校验 RSA/2048–4096/e=65537；
+# 旧无界值本来在 service 也会失败；客户端已同步（admin sign-initial-pop / 四端 native 握手）。
+# 影响：超出 8192 的请求从“可能 40099/40011”收敛为 DTO 校验 40099；不接受弱/非 RSA key。
+POST /security/sign/initial the `rsaPubKey` request property's minLength was set to `1`
+POST /security/sign/initial the `rsaPubKey` request property's maxLength was set to `8192`
