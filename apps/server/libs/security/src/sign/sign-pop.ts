@@ -13,8 +13,10 @@ import {
  * 用 **RSA-OAEP-SHA256 挑战-响应**（不是 PSS/PKCS1 签名）：Web/Desktop 设备私钥是 WebCrypto
  * non-extractable RSA-OAEP（只能 encrypt/decrypt，不能改做 RSASSA）；解出「提交公钥加密的随机
  * nonce」= 持有能打开 `/sign/aes-key` 信封的同一把私钥，纯 JS fallback 也只需 RSA-OAEP 解密。
- * 边界：绑定 deviceId + 公钥指纹 + force、GETDEL 一次性、TTL 120s；只证明**新**私钥，
- * 不证明旧公钥 / 设备身份（旧公钥 proof 属后续 B 类加固，见报告 §残留风险）。
+ * 边界（R2-B）：绑定 deviceId + 新旧公钥指纹 + force、GETDEL 一次性、TTL 120s。`force` 覆盖
+ * 已登记且不同的公钥时，同一份 challenge 还带旧公钥密文 `previousChallenge`：解出 `previousNonce`
+ * 才证明同时持有旧私钥（拿到签名 cookie 者不能再用自己的 keypair 顶替）。首次 / 同钥不要求旧 proof；
+ * 旧私钥丢失走 `POST /security/sign/reset`（已认证 + 高敏验证 / 重新登录证明）安全重置。
  */
 
 /** challenge 记录 TTL（秒）：足够一次浏览器往返 + 网络抖动；过期即失效，客户端重取即可。 */
@@ -50,6 +52,15 @@ export interface ISignInitialChallengeRecord {
   force: boolean
   nonce: string
   issuedAt: number
+  /**
+   * R2-B：仅当 `force && 已登记旧公钥 && 旧公钥指纹 != 新公钥指纹` 时出现。
+   * 旧公钥加密的 `previousNonce` 与旧公钥指纹一起绑定在这份一次性记录里 ——
+   * 新/旧两份证明必须来自**同一个 challengeId**，`GETDEL` 一次性消费。
+   */
+  previous?: {
+    pubkeyFingerprint: string
+    nonce: string
+  }
 }
 
 /**

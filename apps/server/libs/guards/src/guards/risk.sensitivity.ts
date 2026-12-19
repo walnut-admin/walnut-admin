@@ -487,6 +487,13 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
   },
   {
     method: 'POST',
+    path: SecurityRoutes.SIGN_RESET,
+    sensitivity: 'fail-close',
+    reason:
+      'R2-B 丢钥安全重置：清设备 RSA 公钥 / aesKey / sign ticket（凭据生命周期写操作，风控缺席即拒绝）',
+  },
+  {
+    method: 'POST',
     path: SecurityRoutes.SIGN_MINIAPP_KEY,
     sensitivity: 'fail-close',
     reason: '小程序 per-session 签名密钥签发（security/sign/* 一律 fail-close）',

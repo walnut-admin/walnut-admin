@@ -46,7 +46,9 @@ function expiredAccessToken(): string {
 }
 
 /** fake crypto runtime：真签名（纯 JS HKDF/HMAC） + 假的 RSA 原语句柄（真实 RSA 在 runtime.test）。 */
-function createFakeRuntime() {
+function createFakeRuntime(
+  options: { previousChallenge?: string | null; canDecryptPrevious?: boolean } = {},
+) {
   let generation = 0
   let lastPublicKey = ''
   const runtime: MobileCryptoRuntime = {
@@ -94,6 +96,18 @@ function createFakeRuntime() {
       throw new Error('fake runtime: decryptOaep unused')
     },
     async decryptChallenge(encodedChallenge) {
+      if (
+        options.previousChallenge !== undefined &&
+        options.previousChallenge !== null &&
+        encodedChallenge === options.previousChallenge
+      ) {
+        if (options.canDecryptPrevious !== true) {
+          throw new Error(
+            'fake runtime: previous challenge cannot be decrypted without the old key',
+          )
+        }
+        return 'previous-nonce'
+      }
       return Buffer.from(encodedChallenge, 'base64').toString('utf8')
     },
     async signRaw(raw, sessionKey, material) {
@@ -128,6 +142,14 @@ interface FakeServer {
   failures: Map<string, number[]>
   failNext: (url: string, code: number) => void
   initialResult: unknown
+  /** R2-B：challenge 响应里的旧公钥密文；null = 不带 */
+  previousChallenge: string | null
+  /** true：只有第一次 challenge 带 previousChallenge（reset 后不再带） */
+  previousChallengeOnFirstChallengeOnly: boolean
+  /** true：fake 设备仍持有旧私钥，能解 previousChallenge */
+  canDecryptPrevious: boolean
+  resetCount: number
+  resetBodies: unknown[]
   request: <T = unknown>(config: BusinessFetchRequestConfig) => Promise<T>
 }
 
@@ -149,6 +171,11 @@ function createFakeServer(): FakeServer {
       server.failures.set(url, queue)
     },
     initialResult: true,
+    previousChallenge: null,
+    previousChallengeOnFirstChallengeOnly: false,
+    canDecryptPrevious: false,
+    resetCount: 0,
+    resetBodies: [],
     async request<T = unknown>(config: BusinessFetchRequestConfig): Promise<T> {
       const url = config.url
       server.events.push(url)
@@ -160,6 +187,10 @@ function createFakeServer(): FakeServer {
       if (url === SecurityRoutes.SIGN_CHALLENGE) server.attempts.challenge += 1
       if (url === SecurityRoutes.SIGN_INITIAL) server.attempts.initial += 1
       if (url === SecurityRoutes.SIGN_AES_KEY) server.attempts.aesKey += 1
+      if (url === SecurityRoutes.SIGN_RESET) {
+        server.resetCount += 1
+        server.resetBodies.push(config.data)
+      }
 
       if (failureCode !== undefined) {
         throw Object.assign(new Error(`fake server error ${failureCode}`), {
@@ -171,11 +202,18 @@ function createFakeServer(): FakeServer {
       if (url === SecurityRoutes.SIGN_CHALLENGE) {
         server.lastChallengeBody = config.data
         server.challengeIdSeq += 1
+        const withPrevious =
+          server.previousChallenge !== null &&
+          (!server.previousChallengeOnFirstChallengeOnly || server.attempts.challenge === 1)
         return settle({
           challengeId: `ch_${server.challengeIdSeq}`,
           challenge: Buffer.from(server.nonce, 'utf8').toString('base64'),
           expiresAt: TEST_NOW + 120_000,
+          ...(withPrevious ? { previousChallenge: server.previousChallenge } : {}),
         })
+      }
+      if (url === SecurityRoutes.SIGN_RESET) {
+        return settle(true)
       }
       if (url === SecurityRoutes.SIGN_INITIAL) {
         server.lastInitialBody = config.data
@@ -209,8 +247,11 @@ function createHarness(
       userName: 'tester',
     })
   }
-  const fake = createFakeRuntime()
   const server = options.server ?? createFakeServer()
+  const fake = createFakeRuntime({
+    previousChallenge: server.previousChallenge,
+    canDecryptPrevious: server.canDecryptPrevious,
+  })
   let refreshImpl: () => Promise<void> = async () => {
     const current = store.getSession()
     if (current !== null) {
@@ -549,5 +590,93 @@ describe('rSA 握手 + 浏览器式签名（fake server / fake runtime）', () =
     // 旧 signKey 常量仍在（仅升级兼容登记），密钥材料只落在设备 RSA 安全槽。
     expect(SESSION_STORAGE_KEYS.SIGN_CREDENTIALS).toBe('WALNUT_MOBILE_APP_SIGN_KEY')
     expect(storage.getItem(SESSION_STORAGE_KEYS.DEVICE_RSA_KEY)).toContain('BEGIN PRIVATE KEY')
+  })
+})
+
+describe('r2-b：旧私钥 proof / 丢钥自动 reset', () => {
+  const PREVIOUS_CHALLENGE = Buffer.from('previous-nonce', 'utf8').toString('base64')
+
+  it('challenge 带 previousChallenge 且旧私钥可解 → initial 带 previousNonce（不 reset）', async () => {
+    const server = createFakeServer()
+    server.previousChallenge = PREVIOUS_CHALLENGE
+    server.canDecryptPrevious = true
+    const { session } = createHarness({ server })
+
+    await expect(session.ensureSignMaterial(false)).resolves.toMatchObject({ aesKey: AES_KEY })
+    expect(server.requests).toEqual([
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_INITIAL,
+      SecurityRoutes.SIGN_AES_KEY,
+    ])
+    expect(server.lastInitialBody).toMatchObject({
+      force: true,
+      nonce: server.nonce,
+      previousNonce: 'previous-nonce',
+    })
+    expect(server.resetCount).toBe(0)
+  })
+
+  it('previousChallenge 解不开（旧私钥丢失）→ 自动 POST /security/sign/reset → 首次登记 → aesKey 成功', async () => {
+    const server = createFakeServer()
+    server.previousChallenge = PREVIOUS_CHALLENGE
+    server.previousChallengeOnFirstChallengeOnly = true
+    server.canDecryptPrevious = false
+    const { session } = createHarness({ server })
+
+    await expect(session.ensureSignMaterial(false)).resolves.toMatchObject({ aesKey: AES_KEY })
+    expect(server.events).toEqual([
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_RESET,
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_INITIAL,
+      SecurityRoutes.SIGN_AES_KEY,
+    ])
+    expect(server.resetBodies).toEqual([{}])
+    expect(server.lastInitialBody).not.toHaveProperty('previousNonce')
+    expect(server.attempts).toEqual({ challenge: 2, initial: 1, aesKey: 1 })
+  })
+
+  it('reset 被拒（40119 缺高敏验证）→ 原样抛出，不循环重试', async () => {
+    const server = createFakeServer()
+    server.previousChallenge = PREVIOUS_CHALLENGE
+    server.canDecryptPrevious = false
+    server.failNext(SecurityRoutes.SIGN_RESET, 40119)
+    const { session } = createHarness({ server })
+
+    await expect(session.ensureSignMaterial(false)).rejects.toMatchObject({ code: 40119 })
+    expect(server.events).toEqual([SecurityRoutes.SIGN_CHALLENGE, SecurityRoutes.SIGN_RESET])
+    expect(server.resetCount).toBe(1)
+    expect(server.attempts.challenge).toBe(1)
+  })
+
+  it('reset 后再次要求旧 proof（异常服务端）→ 抛 old-key-proof-required，不二次 reset', async () => {
+    const server = createFakeServer()
+    server.previousChallenge = PREVIOUS_CHALLENGE
+    server.previousChallengeOnFirstChallengeOnly = false
+    server.canDecryptPrevious = false
+    const { session } = createHarness({ server })
+
+    await expect(session.ensureSignMaterial(false)).rejects.toMatchObject({
+      code: 'old-key-proof-required',
+    })
+    expect(server.resetCount).toBe(1)
+    expect(server.attempts.challenge).toBe(2)
+    expect(server.attempts.initial).toBe(0)
+  })
+
+  it('显式 resetSigningKey({method, credential})：reset body 带凭据 → 重握手成功', async () => {
+    const server = createFakeServer()
+    const { session } = createHarness({ server })
+
+    await expect(
+      session.resetSigningKey({ method: 'mfa', credential: '123456' }),
+    ).resolves.toMatchObject({ aesKey: AES_KEY })
+    expect(server.resetBodies).toEqual([{ method: 'mfa', credential: '123456' }])
+    expect(server.events).toEqual([
+      SecurityRoutes.SIGN_RESET,
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_INITIAL,
+      SecurityRoutes.SIGN_AES_KEY,
+    ])
   })
 })

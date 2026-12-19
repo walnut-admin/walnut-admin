@@ -262,6 +262,8 @@ export const SecurityRoutes = {
   SIGN_CHALLENGE: '/security/sign/challenge',
   SIGN_INITIAL: '/security/sign/initial',
   SIGN_AES_KEY: '/security/sign/aes-key',
+  // R2-B 丢钥安全重置：已认证 + 设备绑定 + 高敏验证 → 清 RSA 公钥 / aesKey / sign ticket
+  SIGN_RESET: '/security/sign/reset',
   // controller 前缀（@Controller('...')）
   CAP: '/security/cap',
   RSA: '/security/rsa',

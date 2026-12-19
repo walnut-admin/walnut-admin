@@ -1,8 +1,11 @@
+import type { IWalnutAdminConstVerifyMethod } from '@walnut/contract/security'
 import {
   WalnutAdminDecoratorFieldBoolean,
+  WalnutAdminDecoratorFieldEnum,
   WalnutAdminDecoratorFieldNumber,
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
+import { WalnutAdminConstVerifyMethod } from '@walnut/contract/security'
 
 /**
  * `POST /security/sign/initial` 请求。
@@ -51,6 +54,20 @@ export class SecuritySignHandShakeRequestDTO {
     },
   })
   nonce?: string
+
+  /**
+   * R2-B：`challenge.previousChallenge`（旧公钥 RSA-OAEP 密文）用**已登记旧私钥**解出的明文 nonce。
+   * 仅当 `force` 覆盖一把已登记且与本次提交不同的公钥时必填；首次登记 / 同钥 force 忽略。
+   */
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { optional: true, minLen: 1, maxLen: 256 },
+    swaggerOptions: {
+      required: false,
+      description:
+        'plaintext nonce decrypted from `previousChallenge` with the currently registered (old) private key; required when force replaces a different registered key',
+    },
+  })
+  previousNonce?: string
 }
 
 /** `POST /security/sign/challenge` 请求：PoP 挑战申请（不写公钥缓存，只落一次性挑战记录） */
@@ -101,6 +118,53 @@ export class SecuritySignChallengeResponseDTO {
     swaggerOptions: { description: 'challenge expiry (epoch ms)' },
   })
   expiresAt: number
+
+  /**
+   * R2-B：`force` 覆盖一把已登记且不同的公钥时，用**旧公钥**加密的 `previousNonce` 密文
+   * （RSA-OAEP-SHA256）。旧私钥已丢失 / 损坏的客户端解不开它 → 走 `POST /security/sign/reset`。
+   * 首次登记 / 同钥 force 不出现该字段。
+   */
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { optional: true, minLen: 1, maxLen: 4096 },
+    swaggerOptions: {
+      required: false,
+      description:
+        'base64 RSA-OAEP-SHA256 ciphertext of the previous-key nonce, encrypted to the currently registered old key (only present when force replaces a different registered key)',
+    },
+  })
+  previousChallenge?: string
+}
+
+/**
+ * `POST /security/sign/reset` 请求：旧钥丢失 / 损坏时的安全重置（清 RSA 公钥 + aesKey + sign ticket）。
+ *
+ * 认证：有效 AT + 设备绑定（浏览器签名 DEVICE_ID cookie / native AT 绑定的 x-device-id）。
+ * 高敏验证（任一通过即可，服务端按 ACCOUNT_CRITICAL + IDENTITY_MANAGE 口径）：
+ * - 本设备已有同口径 sensitive 授权（15 分钟内做过高敏验证）；
+ * - **重新登录证明**：当前会话 `createdAt` 在窗口内（登录后立刻丢钥恢复；refresh 不会续期该时间）；
+ * - 请求内联 `method + credential`（MFA / SMS / Email 验证码，复用登录链同一验证内核）。
+ * 都没有 → 40119（meta 带 level / operationType / availableMethods）。
+ */
+export class SecuritySignResetRequestDTO {
+  @WalnutAdminDecoratorFieldEnum(() => WalnutAdminConstVerifyMethod, {
+    default: null,
+    validateOptions: { optional: true },
+    swaggerOptions: {
+      required: false,
+      description:
+        'optional inline step-up factor (mfa / sms / email); omit when a fresh login or an existing sensitive grant already covers the reset',
+    },
+  })
+  method: IWalnutAdminConstVerifyMethod | null
+
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { optional: true, minLen: 1, maxLen: 64 },
+    swaggerOptions: {
+      required: false,
+      description: 'step-up credential for `method` (TOTP / backup code / OTP); never logged',
+    },
+  })
+  credential?: string
 }
 
 /**

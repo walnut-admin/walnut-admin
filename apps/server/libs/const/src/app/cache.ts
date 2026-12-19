@@ -68,6 +68,8 @@ export const WalnutAdminConstAppCacheKeys = {
   SECURITY_SIGN_NONCE: 'SECURITY:SIGN:NONCE',
   // 请求签名握手 PoP 的一次性挑战记录（value 绑定 deviceId / 公钥指纹 / nonce；短 TTL，GETDEL 消费）
   SECURITY_SIGN_INITIAL_CHALLENGE: 'SECURITY:SIGN:INITIAL_CHALLENGE',
+  // 旧钥丢失重置的限流计数（`SECURITY:SIGN:RESET:ATTEMPTS:<userId>:<deviceId>`；只存整数计数）
+  SECURITY_SIGN_RESET_ATTEMPTS: 'SECURITY:SIGN:RESET:ATTEMPTS',
   // 原生载体（miniapp / mobile-app）per-session 签名密钥（Redis 只存 SHA-256 与归属元数据）
   SECURITY_SIGN_MINIAPP_KEY: 'SECURITY:SIGN:MINIAPP',
   SECURITY_CAP_TOKEN: 'SECURITY:CAP_TOKEN',

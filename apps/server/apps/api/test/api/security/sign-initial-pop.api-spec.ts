@@ -21,8 +21,9 @@ import {
  * 缺 PoP / 错 nonce / 弱 key → 40099；首次与 force 都要 PoP；challenge 一次性且绑定 device / 公钥 /
  * force；仅 `x-device-id` header 无签名 cookie → challenge/initial/aes-key 均 40605；覆盖成功清旧
  * aesKey；`/system/device/initial` 非浏览器 header 复用不签 `DEVICE_ID` cookie（R2 回归）。
- * 边界（用户拍板 A）：只证明**新**私钥 —— 持设备签名 cookie 者仍可用自己的 keypair PoP 覆盖
- * （第 4 段确认性用例；换钥后旧 aesKey 立即失效；旧公钥 proof / 设备绑定属后续 B 类加固）。
+ * R2-B：force 覆盖一把**已登记且不同**的公钥时，除新公钥 PoP 外还必须证明持有旧私钥
+ * （同一份 challenge 的 `previousChallenge` → `previousNonce`）；只证明新钥 → 40099、
+ * 旧公钥不动。旧私钥丢失 / 损坏 → `POST /security/sign/reset`（见 sign-r2b-reset.api-spec）。
  */
 
 const DEVICE_INITIAL_BODY = {
@@ -152,6 +153,8 @@ describe('R2 · sign/initial PoP（OAEP challenge）与 device/initial cookie �
     cookie: string,
     key: { publicKeyPem: string; privateKeyPem: string },
     force: boolean,
+    /** 旧私钥（换钥 proof）；传 null = 故意不提交 previousNonce（验证「只证新钥」被拒） */
+    previousKey?: { publicKeyPem: string; privateKeyPem: string } | null,
   ) {
     const challenge = await rawRequest('POST', apiPath('/security/sign/challenge'), {
       cookie,
@@ -164,6 +167,14 @@ describe('R2 · sign/initial PoP（OAEP challenge）与 device/initial cookie �
       previousChallenge?: string
     }
     const nonce = decryptSignInitialChallenge(key.privateKeyPem, data.challenge)
+    // 响应 DTO 走全局 ClassSerializerInterceptor（excludeExtraneousValues），可选字段缺席时
+    // 线上可能是 `null`（不是 undefined）—— 两种都按「没有 previousChallenge」处理。
+    const previousNonce =
+      typeof data.previousChallenge !== 'string' || data.previousChallenge === ''
+        ? undefined
+        : previousKey === null
+          ? undefined
+          : decryptSignInitialChallenge((previousKey ?? key).privateKeyPem, data.previousChallenge)
 
     return rawRequest('POST', apiPath('/security/sign/initial'), {
       cookie,
@@ -172,11 +183,7 @@ describe('R2 · sign/initial PoP（OAEP challenge）与 device/initial cookie �
         force,
         challengeId: data.challengeId,
         nonce,
-        ...(data.previousChallenge === undefined
-          ? {}
-          : {
-              previousNonce: decryptSignInitialChallenge(key.privateKeyPem, data.previousChallenge),
-            }),
+        ...(previousNonce === undefined ? {} : { previousNonce }),
       },
     })
   }
@@ -362,7 +369,7 @@ describe('R2 · sign/initial PoP（OAEP challenge）与 device/initial cookie �
     expect(await cache.get<string>(rsaKeyKey(rawDeviceId))).toBe(rawPublicKeyPem.trim())
   })
 
-  it('方案 A 边界确认：持签名 cookie + 自己的 keypair 完成 PoP 可 force 覆盖；旧 aesKey 立即失效', async () => {
+  it('R2-B：只证明新私钥不足以 force 换钥（40099）；补旧私钥 proof 才可覆盖；旧 aesKey 立即失效', async () => {
     // 先给 rawDevice 取一把 aesKey（旧握手态）
     const oldAesRes = await rawRequest('POST', apiPath('/security/sign/aes-key'), {
       cookie: rawCookie,
@@ -372,14 +379,28 @@ describe('R2 · sign/initial PoP（OAEP challenge）与 device/initial cookie �
     expect(await cache.get<string>(aesKeyKey(rawDeviceId))).not.toBeNull()
 
     const attacker = generateClientRsaKeyPair()
-    const overwritten = await prove(rawCookie, attacker, true)
+    const beforeKey = await cache.get<string>(rsaKeyKey(rawDeviceId))
+
+    // 攻击者持签名 cookie + 自己的 keypair：能完成新公钥 PoP，但解不开旧公钥密文 → 40099。
+    const noOldProof = await prove(rawCookie, attacker, true, null)
+    expect(bodyOf(noOldProof as never).code).toBe(
+      WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+    )
+    expect(await cache.get<string>(rsaKeyKey(rawDeviceId))).toBe(beforeKey)
+    expect(await cache.get<string>(aesKeyKey(rawDeviceId))).not.toBeNull()
+
+    // 同时持有旧私钥 + 新私钥的调用方：旧 proof（raw 旧钥）+ 新 proof（attacker 新钥）→ 成功
+    const overwritten = await prove(rawCookie, attacker, true, {
+      publicKeyPem: rawPublicKeyPem,
+      privateKeyPem: rawPrivateKeyPem,
+    })
     expectOk(overwritten as never, 'attacker force overwrite with PoP')
     expect(overwritten.body.data).toBe(true)
     expect(await cache.get<string>(rsaKeyKey(rawDeviceId))).toBe(attacker.publicKeyPem.trim())
     // 换钥清旧握手态：旧 aesKey 没了（旧签名材料立即失效）
     expect(await cache.get<string>(aesKeyKey(rawDeviceId))).toBeNull()
 
-    // 攻击者（现持新私钥）能解 /aes-key 的新信封 → 新 aesKey 与旧值不同
+    // 新私钥（现役）能解 /aes-key 的新信封 → 新 aesKey 与旧值不同
     const newAesRes = await rawRequest('POST', apiPath('/security/sign/aes-key'), {
       cookie: rawCookie,
     })
@@ -391,6 +412,38 @@ describe('R2 · sign/initial PoP（OAEP challenge）与 device/initial cookie �
 
     // 旧私钥已解不开新信封（对照）
     expect(() => decryptAesKeyEnvelope(rawPrivateKeyPem, newAesEnvelope)).toThrow()
+
+    // 换钥后旧私钥不再是「现役旧钥」：它解不开针对 attacker 现役公钥的 previousChallenge
+    // → 旧私钥持有者凑不出旧 proof，无法再覆盖现役公钥（40099，现役公钥不动）。
+    const nextKey = generateClientRsaKeyPair()
+    const nextChallenge = await rawRequest('POST', apiPath('/security/sign/challenge'), {
+      cookie: rawCookie,
+      body: { rsaPubKey: nextKey.publicKeyPem, force: true },
+    })
+    expectOk(nextChallenge as never, 'next challenge')
+    const nextData = nextChallenge.body.data as {
+      challengeId: string
+      challenge: string
+      previousChallenge?: string
+    }
+    expect(typeof nextData.previousChallenge).toBe('string')
+    expect(() =>
+      decryptSignInitialChallenge(rawPrivateKeyPem, nextData.previousChallenge!),
+    ).toThrow()
+    const oldKeyHolder = await rawRequest('POST', apiPath('/security/sign/initial'), {
+      cookie: rawCookie,
+      body: {
+        rsaPubKey: nextKey.publicKeyPem,
+        force: true,
+        challengeId: nextData.challengeId,
+        nonce: decryptSignInitialChallenge(nextKey.privateKeyPem, nextData.challenge),
+        previousNonce: 'x'.repeat(43),
+      },
+    })
+    expect(bodyOf(oldKeyHolder as never).code).toBe(
+      WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+    )
+    expect(await cache.get<string>(rsaKeyKey(rawDeviceId))).toBe(attacker.publicKeyPem.trim())
   })
 
   it('/system/device/initial 回归：非浏览器声明 + x-device-id header 复用既有设备 → 不签 DEVICE_ID 签名 cookie', async () => {

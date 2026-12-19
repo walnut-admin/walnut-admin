@@ -4,6 +4,7 @@ import { generateDeviceRsaKeyPairCandidate } from '@walnut/client/persistent/rsa
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ResponseDecryptError } from '@/utils/http/interceptors/response/crypto-error'
 import { hydrateAppSecurityStorage, useAppStoreSecurity } from '../app-security'
+import { SignInitialProofError } from '../sign-initial-pop'
 
 /**
  * admin 设备 RSA 唯一路径（无旧装迁移 / 无旧 PEM 双读）+ R2 PoP 的组合根行为：
@@ -31,6 +32,10 @@ const h = vi.hoisted(() => ({
   }>,
   issuedNonces: [] as string[],
   aesKeyQueue: [] as Array<{ ok: true; value: unknown } | { ok: false; error: unknown }>,
+  /** R2-B：非 null 时，对「不是这把公钥」的 challenge 追加旧公钥加密的 previousChallenge */
+  previousKey: null as { publicKeyPem: string } | null,
+  resetCalls: [] as Array<{ method?: string; credential?: string }>,
+  resetError: null as unknown,
 }))
 
 vi.mock('@/api/security/sign', () => ({
@@ -47,18 +52,39 @@ vi.mock('@/api/security/sign', () => ({
     const challenge = publicEncrypt({ key: pub, ...oaep }, Buffer.from(nonce, 'utf8')).toString(
       'base64',
     )
+    let previousChallenge: string | undefined
+    if (h.previousKey !== null && h.previousKey.publicKeyPem !== pub) {
+      const previousNonce = randomBytes(32).toString('base64url')
+      h.issuedNonces.push(previousNonce)
+      previousChallenge = publicEncrypt(
+        { key: h.previousKey.publicKeyPem, ...oaep },
+        Buffer.from(previousNonce, 'utf8'),
+      ).toString('base64')
+    }
     return {
       challengeId: `challenge-${h.challengeCalls.length}`,
       challenge,
       expiresAt: Date.now() + 120_000,
+      ...(previousChallenge === undefined ? {} : { previousChallenge }),
     }
   }),
   signInitialAPI: vi.fn(
-    async (input: { rsaPubKey: string; force: boolean; challengeId: string; nonce: string }) => {
+    async (input: {
+      rsaPubKey: string
+      force: boolean
+      challengeId: string
+      nonce: string
+      previousNonce?: string
+    }) => {
       h.signInitialCalls.push(input)
       return true
     },
   ),
+  signResetAPI: vi.fn(async (input: { method?: string; credential?: string } = {}) => {
+    h.resetCalls.push(input)
+    if (h.resetError !== null) throw h.resetError
+    return true
+  }),
   signAesKeyAPI: vi.fn(async () => {
     const next = h.aesKeyQueue.shift()
     if (!next) throw new Error('unexpected signAesKeyAPI call')
@@ -119,6 +145,9 @@ beforeEach(() => {
   h.aesKeyQueue = []
   h.failGenerate = false
   h.failCreate = false
+  h.previousKey = null
+  h.resetCalls = []
+  h.resetError = null
 })
 
 describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径）+ R2 PoP', () => {
@@ -295,6 +324,112 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
     h.aesKeyQueue = [{ ok: true, value: { aesKey: 'reissued-aes', hkdfInfo: 'reissued-info' } }]
     await store.setupSign()
     expect(store.getSignAesSecretKey).toBe('reissued-aes')
+  })
+
+  it('r2-B：force 且服务端要求旧 proof 但本机无旧私钥 → old-key-proof-unavailable；不发 initial、不循环', async () => {
+    const store = useAppStoreSecurity()
+    await store.prepareDeviceRsaKeyPairForSign()
+    const current = store.getClientRsaKeyPair!
+    const oldKeyPair = await generateDeviceRsaKeyPairCandidate()
+    expect(oldKeyPair.publicKeyPem).not.toBe(current.publicKeyPem)
+
+    h.previousKey = { publicKeyPem: oldKeyPair.publicKeyPem }
+    h.signInitialCalls = []
+
+    const error = await store.sendRsaPubKeyToServer(true).then(
+      () => null,
+      (caught: unknown) => caught,
+    )
+    expect(error).toBeInstanceOf(SignInitialProofError)
+    expect((error as SignInitialProofError).code).toBe('old-key-proof-unavailable')
+    // 没有旧私钥 → 绝不降级成「只证明新钥」提交 initial
+    expect(h.signInitialCalls).toEqual([])
+    // 不会自动递归重试：只挑战了一次
+    expect(h.challengeCalls.filter((call) => call.pub === current.publicKeyPem)).toHaveLength(1)
+  })
+
+  it('r2-B 计划内换钥 rotateDeviceRsaKeyPair：旧私钥解 previousChallenge + 新私钥解 challenge → 双 proof → 本地切新钥', async () => {
+    const store = useAppStoreSecurity()
+    await store.prepareDeviceRsaKeyPairForSign()
+    const previous = store.getClientRsaKeyPair!
+    h.previousKey = { publicKeyPem: previous.publicKeyPem }
+    h.signInitialCalls = []
+    h.issuedNonces = []
+
+    const rotated = await store.rotateDeviceRsaKeyPair()
+
+    expect(rotated.kid).not.toBe(previous.kid)
+    expect(rotated.publicKeyPem).not.toBe(previous.publicKeyPem)
+    expect(store.getClientRsaKeyPair?.kid).toBe(rotated.kid)
+    expect(store.getClientRsaKeyPair?.publicKeyPem).toBe(rotated.publicKeyPem)
+    expect(h.record?.kid).toBe(rotated.kid)
+
+    // initial 同时带新 nonce 与旧 nonce（旧公钥 previousChallenge 解出来的）
+    expect(h.signInitialCalls).toHaveLength(1)
+    expect(h.signInitialCalls[0]).toMatchObject({
+      rsaPubKey: rotated.publicKeyPem,
+      force: true,
+      nonce: h.issuedNonces[0],
+      previousNonce: h.issuedNonces[1],
+    })
+    expect(store.getSignAesSecretKey).toBe('')
+  })
+
+  it('r2-B resetSignKey：调 reset → 首次登记（force=false / 不带 previousNonce）→ 重取 aesKey', async () => {
+    const store = useAppStoreSecurity()
+    await store.prepareDeviceRsaKeyPairForSign()
+    const before = store.getClientRsaKeyPair!
+    h.signInitialCalls = []
+    h.challengeCalls = []
+    h.previousKey = null
+    h.aesKeyQueue = [
+      { ok: true, value: { aesKey: 'after-reset-aes', hkdfInfo: 'after-reset-info' } },
+    ]
+
+    await store.resetSignKey({ method: 'mfa', credential: '123456' })
+
+    expect(h.resetCalls).toEqual([{ method: 'mfa', credential: '123456' }])
+    expect(h.challengeCalls).toEqual([{ pub: before.publicKeyPem, force: false }])
+    expect(h.signInitialCalls).toHaveLength(1)
+    expect(h.signInitialCalls[0]).toMatchObject({
+      rsaPubKey: before.publicKeyPem,
+      force: false,
+    })
+    expect(h.signInitialCalls[0]).not.toHaveProperty('previousNonce')
+    expect(store.getSignAesSecretKey).toBe('after-reset-aes')
+    expect(store.getSignHKDFInfo).toBe('after-reset-info')
+  })
+
+  it('r2-B resetSignKey：40119（缺高敏验证）原样抛出 → 不首次登记、不取 aesKey', async () => {
+    const store = useAppStoreSecurity()
+    await store.prepareDeviceRsaKeyPairForSign()
+    h.signInitialCalls = []
+    h.resetError = Object.assign(new Error('sensitive verification required'), { code: 40119 })
+
+    await expect(store.resetSignKey()).rejects.toMatchObject({ code: 40119 })
+    expect(h.signInitialCalls).toEqual([])
+    expect(store.getSignAesSecretKey).toBe('')
+  })
+
+  it('r2-B getSignAesKey 自愈：解密失败 + 服务端要求旧 proof → old-key-proof-unavailable 抛出（最多 force 一次，不空转）', async () => {
+    const store = useAppStoreSecurity()
+    await store.prepareDeviceRsaKeyPairForSign()
+    const oldKeyPair = await generateDeviceRsaKeyPairCandidate()
+    h.previousKey = { publicKeyPem: oldKeyPair.publicKeyPem }
+    h.signInitialCalls = []
+    h.aesKeyQueue = [
+      { ok: false, error: new ResponseDecryptError('rsa') },
+      { ok: false, error: new ResponseDecryptError('rsa') },
+    ]
+
+    const error = await store.getSignAesKey().then(
+      () => null,
+      (caught: unknown) => caught,
+    )
+    expect(error).toBeInstanceOf(SignInitialProofError)
+    expect((error as SignInitialProofError).code).toBe('old-key-proof-unavailable')
+    expect(h.signInitialCalls).toEqual([])
+    expect(store.getSignAesSecretKey).toBe('')
   })
 })
 

@@ -1455,6 +1455,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/security/sign/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** reset the device signing key after proving a fresh login / MFA step-up (clears RSA public key, aesKey and sign ticket) */
+        post: operations["SecuritySignController_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/security/sign/miniapp/key": {
         parameters: {
             query?: never;
@@ -5979,6 +5996,8 @@ export interface components {
             challenge: string;
             /** @description challenge expiry (epoch ms) */
             expiresAt: number;
+            /** @description base64 RSA-OAEP-SHA256 ciphertext of the previous-key nonce, encrypted to the currently registered old key (only present when force replaces a different registered key) */
+            previousChallenge?: string;
         };
         SecuritySignChallengeRequestDTO: {
             /** @description rsa pubkey the caller wants to prove possession of (SPKI PEM, RSA 2048-4096) */
@@ -6001,12 +6020,24 @@ export interface components {
             challengeId?: string;
             /** @description plaintext nonce decrypted from `challenge` with the submitted private key */
             nonce?: string;
+            /** @description plaintext nonce decrypted from `previousChallenge` with the currently registered (old) private key; required when force replaces a different registered key */
+            previousNonce?: string;
         };
         SecuritySignSessionKeyResponseDTO: {
             /** @description encrypted aes key payload string (RSA envelope of the session AES key; decrypt with the client private key from the sign handshake) */
             aesKey: string;
             /** @description hkdf info */
             hkdfInfo: string;
+        };
+        SecuritySignResetRequestDTO: {
+            /**
+             * @description optional inline step-up factor (mfa / sms / email); omit when a fresh login or an existing sensitive grant already covers the reset
+             * @default null
+             * @enum {string}
+             */
+            method?: "password" | "sms" | "mfa" | "email";
+            /** @description step-up credential for `method` (TOTP / backup code / OTP); never logged */
+            credential?: string;
         };
         AuthMiniAppSignKeyResponseDTO: {
             /** miniapp sign key (HMAC key, store it with the session) */
@@ -14592,6 +14623,42 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: components["schemas"]["SecuritySignSessionKeyResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    SecuritySignController_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecuritySignResetRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description reset the device signing key after proving a fresh login / MFA step-up (clears RSA public key, aesKey and sign ticket) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: boolean;
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000

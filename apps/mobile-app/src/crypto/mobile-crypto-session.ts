@@ -17,13 +17,13 @@ import { createMobileCryptoRuntime } from './runtime'
 import { buildBrowserSignHeaders } from './sign-engine'
 
 /**
- * mobile-app 登录后 RSA 握手 + 浏览器式签名管理器（Round6 A/B，M1）。
- * 时序：AT 过期先 refresh → 设备 RSA（Keystore 包裹）→ challenge(force) → 私钥解 nonce →
- * initial(PoP) → /aes-key（v1 响应信封）→ 解出 aesKey + hkdfInfo；随后每个带签请求用
- * X-Sign 裸 64hex + X-Timestamp + X-Nonce，双因子 HKDF(sessionKey, aesKey, hkdfInfo)，
- * raw UA 固定 MINIAPP_SIGN_UA。旧 native signKey 通道不再调用 / 存储 / 回落。
- * 自愈各一次：40112/40113 → 失效材料 + 重新握手后重放；40012 → recoverCrypto 重握手；
- * 40099 → 重新 challenge；40605 → refresh 后重试。失败一律抛错（fail-closed）。
+ * mobile-app 登录后 RSA 握手 + 浏览器式签名管理器（Round6 A/B，M1）。AT 过期先 refresh → 设备 RSA
+ * （Keystore 包裹）→ challenge(force) → 私钥解 nonce → initial(PoP) → /aes-key（v1 信封）→ 解出
+ * aesKey；带签请求用 X-Sign 裸 64hex + 双因子 HKDF(sessionKey, aesKey, hkdfInfo)、raw UA 固定。
+ * 自愈各一次：40112/40113 失效重握手；40012 recoverCrypto；40099 重新 challenge；40605 refresh。
+ * R2-B：`force` 覆盖不同的旧公钥时 challenge 带 `previousChallenge` → 用旧私钥解 `previousNonce`；
+ * 旧私钥丢失 → `PreviousSigningKeyProofRequiredError` → 自动 `POST /security/sign/reset`（server 强制
+ * 重新登录证明 / 敏感授权 / 内联凭据；缺证明 40119 原样抛出）→ 首次登记。每次最多 reset 一次。
  */
 
 export interface MobileSigningMaterial {
@@ -45,6 +45,11 @@ export interface MobileSigningPort {
 export interface MobileCryptoSession extends MobileSigningPort {
   reset: () => void
   resetDeviceIdentity: () => Promise<void>
+  /**
+   * R2-B：显式安全重置签名密钥（旧钥丢失 / 40119 后带上高敏凭据重试）。
+   * 调 `POST /security/sign/reset` → 清本地签名材料 → 重新握手（首次登记）。
+   */
+  resetSigningKey: (input?: MobileSignResetInput) => Promise<MobileSigningMaterial | null>
   /** 无秘密诊断：当前模式 / 是否有缓存材料 / 设备身份是否就绪。 */
   diagnose: () => {
     mode: MobileCryptoMode | null
@@ -79,7 +84,23 @@ const HANDSHAKE_PATHS: ReadonlySet<string> = new Set([
 interface SignChallengeResponse {
   challengeId?: unknown
   challenge?: unknown
+  previousChallenge?: unknown
   expiresAt?: unknown
+}
+
+export interface MobileSignResetInput {
+  method?: 'mfa' | 'sms' | 'email'
+  credential?: string
+}
+
+/** R2-B：服务端要求旧私钥 proof，而本机当前设备私钥解不开旧公钥密文 → 需要安全重置。 */
+export class PreviousSigningKeyProofRequiredError extends Error {
+  readonly code = 'old-key-proof-required'
+
+  constructor() {
+    super('[mobile-app] RSA sign handshake requires proof of the previous signing key')
+    this.name = 'PreviousSigningKeyProofRequiredError'
+  }
 }
 
 interface SignAesKeyResponse {
@@ -179,6 +200,7 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
     let popRetried = false
     let missingKeyRetried = false
     let bindingRefreshRetried = false
+    let oldKeyResetAttempted = false
 
     for (;;) {
       try {
@@ -200,6 +222,22 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
         // 3) 私钥解 OAEP challenge → nonce（RSA-OAEP-SHA256；与 /aes-key 同一把设备私钥）
         const nonce = await runtime.decryptChallenge(encodedChallenge, identity.privateKey)
 
+        // R2-B：force 换钥时同一份 challenge 里还有旧公钥密文 → 用旧私钥（本机当前身份若仍是
+        // 服务端登记的那把）解 previousNonce；解不开 = 旧私钥已丢失 → 走 reset。
+        const previousChallenge =
+          typeof challenge?.previousChallenge === 'string' && challenge.previousChallenge !== ''
+            ? challenge.previousChallenge
+            : undefined
+        let previousNonce: string | undefined
+        if (previousChallenge !== undefined) {
+          try {
+            previousNonce = await runtime.decryptChallenge(previousChallenge, identity.privateKey)
+          } catch {
+            throw new PreviousSigningKeyProofRequiredError()
+          }
+          if (previousNonce === '') throw new PreviousSigningKeyProofRequiredError()
+        }
+
         // 4) initial（PoP：challengeId + 解出的 nonce；force 必须与 challenge 一致）
         const initial = await request<unknown>({
           url: SecurityRoutes.SIGN_INITIAL,
@@ -209,6 +247,7 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
             force: true,
             challengeId,
             nonce,
+            ...(previousNonce === undefined ? {} : { previousNonce }),
           },
           _walnut: { policy: { auth: 'auto', sign: 'none', notify: 'none' } },
         })
@@ -236,6 +275,19 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
 
         return { aesKey, hkdfInfo } satisfies MobileSigningMaterial
       } catch (error) {
+        if (error instanceof PreviousSigningKeyProofRequiredError) {
+          if (oldKeyResetAttempted) throw error
+          oldKeyResetAttempted = true
+          // 旧私钥丢失：已认证 + 设备绑定 + 高敏验证（native 登录后即「重新登录证明」）由
+          // server 强制；缺证明时 request 抛 40119 → 原样交给上层 step-up / 显式 reset。
+          await request<unknown>({
+            url: SecurityRoutes.SIGN_RESET,
+            method: 'POST',
+            data: {},
+            _walnut: { policy: { auth: 'auto', sign: 'none', notify: 'none' } },
+          })
+          continue
+        }
         const code = errorCodeOf(error)
         if (code === Code.BAD_REQUEST_DATA_ERROR && !popRetried) {
           // 40099：challenge 过期 / nonce 不匹配等 PoP 失效 → 重新 challenge 一次。
@@ -348,6 +400,24 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
     await manager.resetIdentity()
   }
 
+  async function resetSigningKey(
+    input: MobileSignResetInput = {},
+  ): Promise<MobileSigningMaterial | null> {
+    clearSigningState()
+    await request<unknown>({
+      url: SecurityRoutes.SIGN_RESET,
+      method: 'POST',
+      data: {
+        ...(input.method === undefined ? {} : { method: input.method }),
+        ...(input.credential === undefined || input.credential === ''
+          ? {}
+          : { credential: input.credential }),
+      },
+      _walnut: { policy: { auth: 'auto', sign: 'none', notify: 'none' } },
+    })
+    return await ensureSignMaterial(true)
+  }
+
   return {
     ensureSignMaterial,
     invalidateSignMaterial,
@@ -355,6 +425,7 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
     recoverCrypto,
     reset,
     resetDeviceIdentity,
+    resetSigningKey,
     diagnose: () => ({
       mode: runtimePromise === null ? null : (deviceManager?.mode ?? null),
       hasMaterial: material !== null,

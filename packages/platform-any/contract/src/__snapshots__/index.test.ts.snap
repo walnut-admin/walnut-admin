@@ -130,6 +130,7 @@ exports[`contract snapshots > api routes never change silently 1`] = `
     "SIGN_INITIAL": "/security/sign/initial",
     "SIGN_MINIAPP": "/security/sign/miniapp",
     "SIGN_MINIAPP_KEY": "/security/sign/miniapp/key",
+    "SIGN_RESET": "/security/sign/reset",
   },
   "SharedRoutes": {
     "ALI": "/shared/ali",

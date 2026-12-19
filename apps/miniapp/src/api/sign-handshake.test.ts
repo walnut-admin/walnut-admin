@@ -43,10 +43,17 @@ function installFakeServer(
     challengeError?: unknown
     initialResponse?: unknown
     challengeDelay?: Promise<void>
+    /** R2-B：第一次 challenge 响应里带的旧公钥密文（之后（reset 后）的 challenge 不再带） */
+    previousChallenge?: string
+    /** R2-B：模拟本机仍持有旧私钥，可解出 previousChallenge */
+    canDecryptPrevious?: boolean
+    /** R2-B：reset 请求的错误（如 40119 缺高敏验证） */
+    resetError?: unknown
   } = {},
 ) {
   const calls: HandshakeCall[] = []
   const deviceCalls = { ensure: 0, decryptChallenge: 0, decryptResponse: 0 }
+  let challengeCount = 0
 
   configureMiniAppSignHandshake({
     post: async (config) => {
@@ -54,11 +61,19 @@ function installFakeServer(
       if (config.url === SecurityRoutes.SIGN_CHALLENGE) {
         if (options.challengeDelay) await options.challengeDelay
         if (options.challengeError !== undefined) throw options.challengeError
+        challengeCount += 1
         return {
           challengeId: 'challenge-id-1',
           challenge: 'Y2hhbGxlbmdl',
           expiresAt: Date.now() + 120_000,
+          ...(challengeCount === 1 && options.previousChallenge !== undefined
+            ? { previousChallenge: options.previousChallenge }
+            : {}),
         }
+      }
+      if (config.url === SecurityRoutes.SIGN_RESET) {
+        if (options.resetError !== undefined) throw options.resetError
+        return true
       }
       if (config.url === SecurityRoutes.SIGN_INITIAL) {
         return options.initialResponse ?? true
@@ -76,8 +91,14 @@ function installFakeServer(
         deviceCalls.ensure += 1
         return {
           publicKeyPem: PUBLIC_KEY,
-          decryptChallenge: async () => {
+          decryptChallenge: async (encoded: string) => {
             deviceCalls.decryptChallenge += 1
+            if (options.previousChallenge !== undefined && encoded === options.previousChallenge) {
+              if (options.canDecryptPrevious !== true) {
+                throw new Error('previous challenge cannot be decrypted with the current key')
+              }
+              return 'nonce-from-previous-challenge'
+            }
             return 'nonce-from-challenge'
           },
           decryptResponseField: async () => {
@@ -334,5 +355,115 @@ describe('recoverDeviceRegistration / 内存清理', () => {
     const ok = await ensureSigningCredentials()
     expect(ok.aesKey).toBe('aes-key-plaintext-43-chars-000000000000000')
     expect(calls).toHaveLength(3)
+  })
+})
+
+describe('r2-b：旧私钥 proof / 丢钥自动 reset', () => {
+  const PREVIOUS_CHALLENGE = 'cHJldmlvdXMtY2hhbGxlbmdl'
+
+  it('challenge 带 previousChallenge 且旧私钥可解 → initial 带 previousNonce（不 reset）', async () => {
+    const { calls } = installFakeServer({
+      previousChallenge: PREVIOUS_CHALLENGE,
+      canDecryptPrevious: true,
+    })
+
+    const credentials = await ensureSigningCredentials()
+    expect(credentials.aesKey).toBe('aes-key-plaintext-43-chars-000000000000000')
+    expect(calls.map((call) => call.url)).toEqual([
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_INITIAL,
+      SecurityRoutes.SIGN_AES_KEY,
+    ])
+    expect(calls[1]?.data).toMatchObject({
+      rsaPubKey: PUBLIC_KEY,
+      force: true,
+      challengeId: 'challenge-id-1',
+      nonce: 'nonce-from-challenge',
+      previousNonce: 'nonce-from-previous-challenge',
+    })
+  })
+
+  it('previousChallenge 解不开（旧私钥丢失）→ POST /security/sign/reset → 重新首次登记 → 取 aesKey 成功', async () => {
+    const { calls, deviceCalls } = installFakeServer({ previousChallenge: PREVIOUS_CHALLENGE })
+
+    const credentials = await ensureSigningCredentials()
+    expect(credentials.aesKey).toBe('aes-key-plaintext-43-chars-000000000000000')
+    expect(calls.map((call) => call.url)).toEqual([
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_RESET,
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_INITIAL,
+      SecurityRoutes.SIGN_AES_KEY,
+    ])
+    // reset 用空 body：高敏验证由 server 重新登录证明 / 授权 / 内联凭据裁决；native 无凭据可采
+    expect(calls[1]?.data).toEqual({})
+    // reset 后的首次登记：不再带 previousNonce
+    expect(calls[3]?.data).not.toHaveProperty('previousNonce')
+    // 旧密文尝试解密一次失败（计数含：新 challenge×2 + 旧 challenge×1）
+    expect(deviceCalls.decryptChallenge).toBe(3)
+    expect(getCachedSigningCredentials()).toEqual(credentials)
+  })
+
+  it('reset 被拒（40119 缺高敏验证）→ 原样抛出，不循环重试', async () => {
+    const denied = Object.assign(new Error('sensitive verification required'), { code: 40119 })
+    const { calls } = installFakeServer({
+      previousChallenge: PREVIOUS_CHALLENGE,
+      resetError: denied,
+    })
+
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({ code: 40119 })
+    expect(calls.map((call) => call.url)).toEqual([
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_RESET,
+    ])
+    // reset 失败后不重试 challenge、不写入半成品
+    expect(getCachedSigningCredentials()).toBeNull()
+    expect(getSignHandshakeStatus()).toBe('error')
+    expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_RESET)).toHaveLength(1)
+  })
+
+  it('reset 成功但重新 challenge 仍带 previousChallenge（异常服务端）→ 抛 old-key-proof-required，不二次 reset', async () => {
+    // 第一次 challenge 带 previousChallenge；reset 后仍然带同样的 previousChallenge。
+    let resetCount = 0
+    const calls: HandshakeCall[] = []
+    configureMiniAppSignHandshake({
+      post: async (config) => {
+        calls.push(config)
+        if (config.url === SecurityRoutes.SIGN_CHALLENGE) {
+          return {
+            challengeId: 'challenge-id-1',
+            challenge: 'Y2hhbGxlbmdl',
+            previousChallenge: PREVIOUS_CHALLENGE,
+            expiresAt: Date.now() + 120_000,
+          }
+        }
+        if (config.url === SecurityRoutes.SIGN_RESET) {
+          resetCount += 1
+          return true
+        }
+        throw new Error(`unexpected url ${config.url}`)
+      },
+      devicePort: {
+        ensure: async () => ({
+          publicKeyPem: PUBLIC_KEY,
+          decryptChallenge: async (encoded: string) => {
+            if (encoded === PREVIOUS_CHALLENGE) throw new Error('cannot decrypt')
+            return 'nonce-from-challenge'
+          },
+          decryptResponseField: async () => 'aes-key-plaintext-43-chars-000000000000000',
+        }),
+      },
+    })
+
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({
+      name: 'SignHandshakeError',
+      code: 'old-key-proof-required',
+    })
+    expect(resetCount).toBe(1)
+    expect(calls.map((call) => call.url)).toEqual([
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_RESET,
+      SecurityRoutes.SIGN_CHALLENGE,
+    ])
   })
 })
