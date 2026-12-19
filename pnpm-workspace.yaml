@@ -765,7 +765,7 @@ catalog:
   naive-ui: 2.45.3
   nanoid: 6.0.2
   nest-winston: 2.0.0
-  nestjs-i18n: 10.8.5
+  nestjs-i18n: 10.6.0
   # 依赖图巡检 CLI（根 devDependency，只在本地跑）。2.3.3 → 2.7.0：2.7.0 移除了内置 MCP server
   # 集成，依赖树不再有 hono 9 + @hono/node-server 2 + @modelcontextprotocol/sdk@1 4（共 15 单元）；
   # 新依赖里的 @devframes/agentic 走 @modelcontextprotocol/{client,server} 新版（无 hono）。

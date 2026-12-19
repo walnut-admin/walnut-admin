@@ -1,4 +1,3 @@
-import type { I18nTranslations } from '@walnut-server/types/i18n.generated'
 import type { Recordable } from 'easy-fns-ts'
 import { Injectable } from '@nestjs/common'
 import { getPackageJsonData } from '@walnut-server/utils/pkg'
@@ -8,7 +7,7 @@ const pkg = getPackageJsonData()
 
 @Injectable()
 export class AppService {
-  constructor(private readonly i18n: I18nService<I18nTranslations>) {}
+  constructor(private readonly i18n: I18nService<Recordable>) {}
 
   async getHello() {
     return this.i18n.t('index.hello', {
