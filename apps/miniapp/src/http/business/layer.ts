@@ -11,6 +11,12 @@ import type { AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } fr
 import { AuthRoutes, WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
 import { isBusinessRequestError, isCanceledError, patchBusinessError } from '@walnut/request/errors'
 import { cloneRequestState, withSentSession } from '@walnut/request/request-state'
+import {
+  installAxiosRawBodyCapture,
+  readAxiosRawBody,
+  readHeaderValue,
+  readSentResponseSignContext,
+} from '@walnut/request/response-sign'
 import { createBusinessRuntime, splitUrl } from '@walnut/request/runtime'
 import { getRefreshToken } from '@/api/auth-token'
 import { configureMiniAppSignHandshake } from '@/api/sign-handshake'
@@ -28,6 +34,7 @@ import {
   readWalnutRequestOptions,
 } from './policy'
 import { createMiniAppEnvPort, createMiniAppSigner } from './request'
+import { createMiniAppResponseSign } from './response-sign'
 import { createMiniAppSessionPort } from './session'
 import { createMiniAppTransforms, createServerRsaPubKeyLoader } from './transforms'
 
@@ -195,6 +202,8 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     stepUp: createMiniAppStepUpPort(),
     effects: createMiniAppEffectPorts(),
     revokeServerSession,
+    // 高价值响应签名校验（X-Response-Sign）：白名单 v2 dual-factor 成功响应缺头 / 验签失败 → fail-closed。
+    responseSign: createMiniAppResponseSign(),
     codeOverrides: MINIAPP_CODE_OVERRIDES,
     endpoints: MINIAPP_ENDPOINTS,
   })
@@ -216,6 +225,8 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     try {
       const prepared = await runtime.prepare(draft, state)
       applyDraft(config, prepared.draft)
+      // 原样捕获未解析的响应 JSON 文本（响应签名 body hash 的唯一输入）；仍沿用 axios 默认 JSON.parse。
+      installAxiosRawBodyCapture(config as unknown as { transformResponse?: unknown })
       config._walnut = {
         ...(readWalnutRequestOptions(config) ?? {}),
         policy,
@@ -244,9 +255,20 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     const method = (config.method ?? 'get').toUpperCase()
     const { path } = splitUrl(config.url ?? '')
     const context = { url: config.url ?? '', sentCapToken: getSentCapToken(config) }
+    const sent = readSentResponseSignContext(config.headers)
+    const rawBody = readAxiosRawBody(config)
+    const responseSignHeader = readHeaderValue(response.headers, 'x-response-sign')
     const out = await runWithRequestContext(context, () =>
       runtime.interpret(
-        { status: response.status, body: response.data },
+        {
+          status: response.status,
+          body: response.data,
+          ...(rawBody === undefined ? {} : { rawBody }),
+          ...(responseSignHeader === undefined ? {} : { responseSignHeader }),
+          ...(sent.requestNonce === undefined ? {} : { requestNonce: sent.requestNonce }),
+          ...(sent.requestKid === undefined ? {} : { requestKid: sent.requestKid }),
+          requestSignV2: sent.requestSignV2,
+        },
         { method, path, policy, state, source: config },
       ),
     )

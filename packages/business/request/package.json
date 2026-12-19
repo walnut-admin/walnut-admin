@@ -22,6 +22,7 @@
   "dependencies": {
     "@walnut/contract": "workspace:*",
     "@walnut/http": "workspace:*",
+    "@walnut/sign-sdk": "workspace:*",
     "@walnut/utils": "workspace:*"
   },
   "devDependencies": {

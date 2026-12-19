@@ -35,6 +35,11 @@ export interface MobileSigningMaterial {
 
 export interface MobileSigningPort {
   ensureSignMaterial: (force?: boolean) => Promise<MobileSigningMaterial | null>
+  /**
+   * 只读取**当前已缓存**的签名材料（不触发握手）供高价值响应签名验签（X-Response-Sign）使用；
+   * 未握手 / 已失效返回 null → 验签端口 fail-closed。实现可不提供（单测 fake）。
+   */
+  peekSignMaterial?: () => MobileSigningMaterial | null
   invalidateSignMaterial: () => Promise<void>
   sign: (input: SignerInput) => Promise<Record<string, string>>
   recoverCrypto: (input: CryptoRecoveryInput) => Promise<boolean>
@@ -350,6 +355,7 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
 
   return {
     ensureSignMaterial,
+    peekSignMaterial: () => material,
     invalidateSignMaterial,
     sign,
     recoverCrypto,

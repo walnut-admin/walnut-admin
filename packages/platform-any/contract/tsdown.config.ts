@@ -34,6 +34,7 @@ const entries = {
   preference: resolve(import.meta.dirname, 'src/preference.ts'),
   response: resolve(import.meta.dirname, 'src/response.ts'),
   'response-code': resolve(import.meta.dirname, 'src/response-code.ts'),
+  'response-sign': resolve(import.meta.dirname, 'src/response-sign.ts'),
   role: resolve(import.meta.dirname, 'src/role.ts'),
   routes: resolve(import.meta.dirname, 'src/routes.ts'),
   security: resolve(import.meta.dirname, 'src/security.ts'),
