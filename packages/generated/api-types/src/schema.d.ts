@@ -988,7 +988,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** WeChat miniapp login: bound openid gets AT/RT/signKey; unbound gets phone_required + bindTicket (40131/40132/40133/40136/40104/42901/50302) */
+        /** WeChat miniapp login: bound openid gets AT/RT/sessionKey; unbound gets phone_required + bindTicket (40131/40132/40133/40136/40104/42901/50302) */
         post: operations["WechatController_login"];
         delete?: never;
         options?: never;
@@ -1005,7 +1005,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** WeChat miniapp phone login/bind: phone quick-verify code + bindTicket/loginCode -> AT/RT/signKey (40131/40133/40134/40135/40136/40108/40104/42901/50302) */
+        /** WeChat miniapp phone login/bind: phone quick-verify code + bindTicket/loginCode -> AT/RT/sessionKey (40131/40133/40134/40135/40136/40108/40104/42901/50302) */
         post: operations["WechatController_phone"];
         delete?: never;
         options?: never;
@@ -1056,7 +1056,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change the app user phone (new phone quick-verify + bound loginCode/old phone code); revokes all sessions and issues new AT/RT/signKey; 40131/40133/40134/40108/40104 */
+        /** Change the app user phone (new phone quick-verify + bound loginCode/old phone code); revokes all sessions and issues new AT/RT/sessionKey; 40131/40133/40134/40108/40104 */
         post: operations["WechatController_changePhone"];
         delete?: never;
         options?: never;
@@ -1466,26 +1466,6 @@ export interface paths {
         put?: never;
         /** reset the device signing key after proving a fresh login / MFA step-up (clears RSA public key, aesKey and sign ticket) */
         post: operations["SecuritySignController_reset"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/security/sign/miniapp/key": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * DEPRECATED / retired: native per-session signKey is no longer issued (always 40122). Upgrade to device RSA + PoP + browser-style HMAC signing (X-Sign raw hex + X-Timestamp + X-Nonce).
-         * @deprecated
-         */
-        post: operations["SecuritySignMiniAppController_issueKey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5605,15 +5585,6 @@ export interface components {
              * @enum {string}
              */
             clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
-            /**
-             * miniapp sign key
-             * @description Per-session HMAC key for X-Sign. Server stores no plaintext key (derived from the session key hash).
-             */
-            signKey?: string;
-            /** sign key id (X-Sign-Key-Id) */
-            signKeyId?: string;
-            /** sign key expiry (epoch ms) */
-            signKeyExpiresAt?: number;
         };
         AuthWechatLoginDTO: {
             /**
@@ -6038,14 +6009,6 @@ export interface components {
             method?: "password" | "sms" | "mfa" | "email";
             /** @description step-up credential for `method` (TOTP / backup code / OTP); never logged */
             credential?: string;
-        };
-        AuthMiniAppSignKeyResponseDTO: {
-            /** miniapp sign key (HMAC key, store it with the session) */
-            signKey: string;
-            /** sign key id (X-Sign-Key-Id) */
-            signKeyId: string;
-            /** expiry (epoch ms) */
-            expiresAt: number;
         };
         SecuritySensitiveCheckResponseDTO: {
             /** needs verification */
@@ -13659,7 +13622,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description WeChat miniapp login: bound openid gets AT/RT/signKey; unbound gets phone_required + bindTicket (40131/40132/40133/40136/40104/42901/50302) */
+            /** @description WeChat miniapp login: bound openid gets AT/RT/sessionKey; unbound gets phone_required + bindTicket (40131/40132/40133/40136/40104/42901/50302) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13695,7 +13658,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description WeChat miniapp phone login/bind: phone quick-verify code + bindTicket/loginCode -> AT/RT/signKey (40131/40133/40134/40135/40136/40108/40104/42901/50302) */
+            /** @description WeChat miniapp phone login/bind: phone quick-verify code + bindTicket/loginCode -> AT/RT/sessionKey (40131/40133/40134/40135/40136/40108/40104/42901/50302) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13803,7 +13766,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Change the app user phone (new phone quick-verify + bound loginCode/old phone code); revokes all sessions and issues new AT/RT/signKey; 40131/40133/40134/40108/40104 */
+            /** @description Change the app user phone (new phone quick-verify + bound loginCode/old phone code); revokes all sessions and issues new AT/RT/sessionKey; 40131/40133/40134/40108/40104 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14659,38 +14622,6 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: boolean;
-                        /**
-                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
-                         * @default 20000
-                         */
-                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
-                        /**
-                         * @description response msg, `Success` or error msg
-                         * @default Success
-                         */
-                        readonly msg?: string | null;
-                    };
-                };
-            };
-        };
-    };
-    SecuritySignMiniAppController_issueKey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description DEPRECATED / retired: native per-session signKey is no longer issued (always 40122). Upgrade to device RSA + PoP + browser-style HMAC signing (X-Sign raw hex + X-Timestamp + X-Nonce). */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data?: components["schemas"]["AuthMiniAppSignKeyResponseDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
