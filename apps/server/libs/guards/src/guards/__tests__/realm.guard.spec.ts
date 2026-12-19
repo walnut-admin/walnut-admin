@@ -678,6 +678,44 @@ describe('realm guard（K2 entry）：只对 @AuthFlow(login) 的匿名入口 en
       expect.objectContaining({ labels: { code: '40122' }, value: 1 }),
     ])
   })
+
+  it('非 @AuthFlow 的 Public + @RequireClientType → 匿名 miniapp 40122（端白名单 enforce）', async () => {
+    const { metrics, authMetrics } = createMetrics()
+    const { guard, context } = createGuard({
+      auth: buildAuth({ withSubject: false, declarationClientType: 'miniapp' }),
+      metadata: {
+        [WalnutAdminConstDecoratorAuthMetadataKey.PUBLIC]: { reason: 'RSA handshake' },
+        [WalnutAdminConstDecoratorAuthMetadataKey.CLIENT_TYPE]: ['admin-web', 'admin-desktop'],
+      },
+      mode: 'entry',
+      metrics: authMetrics,
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionClientNotAllowed,
+    )
+    expect(await readMetric(metrics, AUTH_METRIC_NAMES.admissionObserve)).toEqual([
+      expect.objectContaining({
+        labels: { stage: 'entry', reason: 'client_not_allowed', decision: 'deny' },
+        value: 1,
+      }),
+    ])
+  })
+
+  it('非 @AuthFlow 的 Public + @RequireClientType → admin-web / 未声明（默认 admin-web）放行', async () => {
+    for (const declarationClientType of ['admin-web', undefined] as const) {
+      const { guard, context } = createGuard({
+        auth: buildAuth({ withSubject: false, declarationClientType }),
+        metadata: {
+          [WalnutAdminConstDecoratorAuthMetadataKey.PUBLIC]: { reason: 'RSA handshake' },
+          [WalnutAdminConstDecoratorAuthMetadataKey.CLIENT_TYPE]: ['admin-web', 'admin-desktop'],
+        },
+        mode: 'entry',
+      })
+
+      await expect(guard.canActivate(context)).resolves.toBe(true)
+    }
+  })
 })
 
 describe('realm guard（K4 all）：已认证请求 enforce evaluateAccess', () => {

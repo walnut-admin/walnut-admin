@@ -594,10 +594,9 @@ export class AuthPolicyService {
   }
 
   /**
-   * 匿名入口准入：声明合法 → 端允许集 → 载体允许域 ∩ 端点 realms → 端策略；
-   * 未声明按 admin-web。非 @AuthFlow 的 Public 不判定（not_auth_flow）。
-   * 端策略读取失败（`readFailed=true` / 解析器未装配）按 fail-closed 拒绝
-   * （`policy_read_failed`），不能把「读不到策略」当成默认启用。
+   * 匿名入口准入：声明合法 → 端允许集 → 载体允许域 ∩ realms → 端策略；未声明按 admin-web。
+   * 非 @AuthFlow 的 Public 不做 realm / 策略判定，但 `@RequireClientType` 仍按合法声明端收窄
+   * （R1：RSA 握手端点只给 Web / Desktop）。端策略读失败按 fail-closed 拒绝（`policy_read_failed`）。
    */
   async evaluateEntry(
     input: IWalnutAdminAuthEntryPolicyInput,
@@ -609,7 +608,19 @@ export class AuthPolicyService {
       return allow('metadata_missing')
     }
 
+    const declaredClientType = input.declaration.clientType ?? DefaultClientType
+
     if (metadata.authFlow === null) {
+      // 非 AuthFlow Public：不做 realm / 策略判定，但 `@RequireClientType` 仍是约束
+      // （否则 decorator 只对已认证请求生效，匿名握手端点的端白名单形同虚设）。
+      if (
+        metadata.clientTypes.length > 0 &&
+        input.declaration.valid &&
+        !metadata.clientTypes.includes(declaredClientType)
+      ) {
+        return deny(40122, 'client_not_allowed')
+      }
+
       return allow('not_auth_flow')
     }
 
@@ -617,8 +628,6 @@ export class AuthPolicyService {
     if (metadata.clientTypes.length > 0 && !input.declaration.valid) {
       return deny(40099, 'declaration_invalid')
     }
-
-    const declaredClientType = input.declaration.clientType ?? DefaultClientType
 
     if (metadata.clientTypes.length > 0 && !metadata.clientTypes.includes(declaredClientType)) {
       return deny(40122, 'client_not_allowed')

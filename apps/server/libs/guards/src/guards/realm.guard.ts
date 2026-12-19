@@ -83,8 +83,16 @@ export class WalnutAdminGuardRealm implements CanActivate {
     // （observe 不回滚 40099 / 40122）。refresh 的消费者是 AuthRefreshEntryGuard / policy。
     const enforceEntry = isAnonymous && metadata?.authFlow === 'login'
     const enforceAccess = !isAnonymous && (mode === 'all' || mode === 'default-deny')
+    // R1：非 @AuthFlow 的匿名 Public 端点若声明了 @RequireClientType（如 RSA 握手 /
+    // 公钥端点限定 Web / Desktop），仍按合法声明端 enforce；不做 realm / 端策略判定。
+    const enforceNonFlowClientType =
+      isAnonymous &&
+      metadata !== null &&
+      metadata.isPublic &&
+      metadata.authFlow === null &&
+      metadata.clientTypes.length > 0
 
-    if (!decision.allow && (enforceEntry || enforceAccess)) {
+    if (!decision.allow && (enforceEntry || enforceAccess || enforceNonFlowClientType)) {
       // 40101 仍归 JWT 内核（缺会话 / 缺 sid）；RealmGuard 不接管，只记录观察。
       if (enforceAccess && decision.code === 40101) {
         this.recordDecision(stage, decision.reason, decision, auth.requestId)

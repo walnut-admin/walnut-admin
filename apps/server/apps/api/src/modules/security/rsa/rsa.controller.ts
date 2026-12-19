@@ -23,12 +23,8 @@ export class SecurityRsaController {
     primitive: 'string',
   })
   @Public({ reason: 'RSA public key: public encryption material used before login' })
-  @RequireClientType(
-    ClientType.ADMIN_WEB,
-    ClientType.ADMIN_DESKTOP,
-    ClientType.MINIAPP,
-    ClientType.MOBILE_APP,
-  )
+  // R1：只服务 Web / Desktop 的请求字段加密；native 端无客户端 RSA 私钥、不取服务端公钥。
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async getPublicKey() {
     return this.securityRsaService.getCurrentRsaPublicKey()
   }
