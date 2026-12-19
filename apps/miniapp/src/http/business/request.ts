@@ -10,6 +10,7 @@ import {
 import { getDeviceId, getRefreshToken } from '@/api/auth-token'
 import { capTokenClient } from '@/api/cap'
 import { buildMiniAppSignHeaders } from '@/api/wechat-sign'
+import { serializeMiniAppQuery } from '@/http/params'
 import { LOCALE_STORAGE_KEY } from '@/i18n/locale-key'
 import { wxStorage } from '@/utils/storage'
 import { CAP_BYPASS_URLS, REFRESH_TOKEN_URLS, SIGN_FREE_URLS } from './routes'
@@ -91,9 +92,13 @@ export function createMiniAppSigner(): SignerPort {
       ) {
         return {}
       }
+      // `params` 与 axios 真实 wire 必须同一份序列化（http/params.ts 同时挂在
+      // miniappAxiosConfig.paramsSerializer 上）；url 自带 query 由 SDK 负责合并。
+      const serializedParams = serializeMiniAppQuery(input.params)
       return buildMiniAppSignHeaders({
         method: input.method,
         url: input.url,
+        ...(serializedParams === '' ? {} : { query: serializedParams }),
         data: input.body,
         signKey: credentials.signKey,
         signKeyId: credentials.signKeyId,

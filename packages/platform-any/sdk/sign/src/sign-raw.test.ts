@@ -140,13 +140,35 @@ describe('normalizeRequestTarget', () => {
 })
 
 describe('normalizeSignBody', () => {
-  it('非字符串原样返回；JSON 字符串解析为对象；非 JSON 字符串保留原值', () => {
+  it('json 字符串解析为对象；非 json 字符串保留原值；非 json 体原样返回', () => {
     const body = { a: 1 }
-    expect(normalizeSignBody(body)).toBe(body)
+    expect(normalizeSignBody(body)).toEqual(body)
     expect(normalizeSignBody(undefined)).toBeUndefined()
     expect(normalizeSignBody('{"a":1,"b":"中文"}')).toEqual({ a: 1, b: '中文' })
     expect(normalizeSignBody('[1,2,3]')).toEqual([1, 2, 3])
     expect(normalizeSignBody('not-json')).toBe('not-json')
     expect(normalizeSignBody('"quoted"')).toBe('quoted')
+    const date = new Date('2026-01-01T00:00:00.000Z')
+    expect(normalizeSignBody(date)).toBe(date)
+  })
+
+  it('对象 / 数组按 wire JSON 往返归一：undefined 丢弃、NaN→null、Date→ISO、toJSON 生效', () => {
+    expect(normalizeSignBody({ a: 1, opt: undefined })).toEqual({ a: 1 })
+    expect(Object.keys(normalizeSignBody({ a: 1, opt: undefined }) as object)).toEqual(['a'])
+    expect(normalizeSignBody({ a: Number.NaN, b: Number.POSITIVE_INFINITY, c: -0 })).toEqual({
+      a: null,
+      b: null,
+      c: 0,
+    })
+    expect(normalizeSignBody({ at: new Date('2026-01-01T00:00:00.000Z') })).toEqual({
+      at: '2026-01-01T00:00:00.000Z',
+    })
+    expect(
+      normalizeSignBody({
+        toJSON: () => ({ shortened: true }),
+        a: 1,
+      }),
+    ).toEqual({ shortened: true })
+    expect(normalizeSignBody([1, undefined, Number.NaN])).toEqual([1, null, null])
   })
 })

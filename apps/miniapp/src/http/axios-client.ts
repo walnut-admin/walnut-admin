@@ -31,6 +31,7 @@ import { prepareStorageVault } from '@/utils/storage-crypto'
 import { createMiniAppBusinessLayer } from './business/layer'
 import { CAP_BYPASS_URLS, REFRESH_TOKEN_URLS, SIGN_FREE_URLS } from './business/routes'
 import { MiniAppHttpError, MiniAppSignChannelUnavailableError, unwrapEnvelope } from './http-client'
+import { serializeMiniAppQuery } from './params'
 
 /**
  * axios 传输层（小程序），**实例与拦截器挂载由 `@walnut/http` 提供**（上收
@@ -306,11 +307,15 @@ const requestInterceptors: NonNullable<AxiosTransformers['requestInterceptors']>
   if (accessToken && typeof config.url === 'string' && !SIGN_FREE_URLS.has(config.url)) {
     try {
       const credentials = await ensureSignKey(requestMiniAppSignKey)
+      const serializedParams = serializeMiniAppQuery(
+        config.params as Record<string, unknown> | undefined,
+      )
       Object.assign(
         config.headers,
         buildMiniAppSignHeaders({
           method: signableConfig.method,
           url: config.url,
+          ...(serializedParams === '' ? {} : { query: serializedParams }),
           data: signableConfig.data,
           signKey: credentials.signKey,
           signKeyId: credentials.signKeyId,
@@ -488,6 +493,8 @@ export const miniappAxiosConfig: AxiosConfig = {
   originalConfig: {
     baseURL: apiBaseURL,
     validateStatus: () => true,
+    // 与签名原文共用同一份 query 序列化（见 http/params.ts）；改这里必须同时改 signer。
+    paramsSerializer: { serialize: serializeMiniAppQuery },
   },
   transformers: USE_LEGACY_INTERCEPTORS
     ? miniappLegacyTransformers

@@ -220,6 +220,8 @@ describe('createBusinessFetchClient：装配 / wire', () => {
     expect(signInputs).toHaveLength(1)
     expect(signInputs[0]!.body).toEqual({ password: 'enc:k0:p@ss' })
     expect(signInputs[0]!.params).toEqual({ a: 1 }) // t 不在签名原文里
+    // params 在签名前已按 wire 同一 serialization 合并进 query（url 自带 y=1 + params a=1）；afterSign 的 t 不在其中。
+    expect(signInputs[0]!.query).toBe('y=1&a=1')
     expect((signInputs[0]!.headers as Record<string, string>).Authorization).toBe('Bearer AT1')
     expect((signInputs[0]!.headers as Record<string, string>)['X-Fingerprint']).toBe('fp-1')
     expect(signInputs[0]!.material).toEqual({ key: 'k0' })
@@ -242,6 +244,38 @@ describe('createBusinessFetchClient：装配 / wire', () => {
     expect(request._walnut).toBeUndefined()
     expect(request.headers).toEqual({ 'X-Custom': 'v' })
     expect(request.data).toEqual({ password: 'p@ss' })
+  })
+
+  it('params 签名前合并进 query：与 wire buildUrl 同序列化；支持 url 自带 query / 尾随 ? / undefined 过滤', async () => {
+    const signQueries: Array<string | undefined> = []
+    const mock = createFetchMock(() => ({ status: 200, body: { code: 20000, data: null } }))
+    const client = createBusinessFetchClient({
+      profile: 'test',
+      baseURL: 'https://api.example/w/v1',
+      fetch: mock.fetch,
+      signer: {
+        sign: (input) => {
+          signQueries.push(input.query)
+          return {}
+        },
+      },
+    })
+
+    await client.get({ url: '/x?y=1', params: { a: 1, b: 'x y' } })
+    expect(signQueries[0]).toBe('y=1&a=1&b=x+y')
+    expect(mock.calls[0]!.url).toBe('https://api.example/w/v1/x?y=1&a=1&b=x+y')
+
+    await client.get({ url: '/z?', params: { a: 1 } })
+    expect(signQueries[1]).toBe('&a=1')
+    expect(mock.calls[1]!.url).toBe('https://api.example/w/v1/z?&a=1')
+
+    await client.get({ url: '/w', params: { a: undefined, b: 'x y' } })
+    expect(signQueries[2]).toBe('b=x+y')
+    expect(mock.calls[2]!.url).toBe('https://api.example/w/v1/w?b=x+y')
+
+    await client.get({ url: '/plain', params: { a: undefined } })
+    expect(signQueries[3]).toBeUndefined()
+    expect(mock.calls[3]!.url).toBe('https://api.example/w/v1/plain')
   })
 
   it('无 data 时不带 body / Content-Type；未注入 fetch 时读取 globalThis.fetch', async () => {

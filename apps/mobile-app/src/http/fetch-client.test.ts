@@ -149,6 +149,36 @@ describe('fetch-client：单载体固定头与无 cookie', () => {
     expect(store.getSignCredentials()?.signKeyId).toBe('kid-1')
   })
 
+  it('带 params 的请求：签名 raw 含 wire 序列化后的 query（与真实 URL 一致）', async () => {
+    const { store } = createTestStore({ realm: 'admin', withSession: true })
+
+    const { client, calls } = createClient(store, ({ url }) => {
+      if (url.includes('/security/sign/miniapp/key')) return jsonResponse(success(signKeyPayload()))
+      return jsonResponse(success({ ok: true }))
+    })
+
+    // MobileHttpClient 的公共面（BaseAPIHttpClient）未声明 params；运行时 BusinessFetchRequestConfig 支持。
+    await client.get({ url: '/system/user/list', params: { page: 1, q: 'x y' } } as never)
+
+    const businessCall = calls[1]!
+    const requestUrl = new URL(businessCall.url)
+    const wireQuery = requestUrl.search.slice(1)
+    expect(wireQuery).toBe('page=1&q=x+y')
+
+    const raw = buildSignRaw({
+      method: 'GET',
+      path: requestUrl.pathname.replace('/w/v1', ''),
+      query: wireQuery,
+      timestamp: Number(headerOf(businessCall, 'X-Timestamp')),
+      nonce: String(headerOf(businessCall, 'X-Nonce')),
+      ua: MINIAPP_SIGN_UA,
+    })
+    expect(raw.split('|')[1]).toBe('/system/user/list?page=1&q=x+y')
+    expect(headerOf(businessCall, 'X-Sign')).toBe(
+      `v1.kid-1.${createHmac('sha256', SIGN_KEY).update(raw, 'utf8').digest('hex')}`,
+    )
+  })
+
   it('服务端拒绝 sign 通道时保留会话（不清态）', async () => {
     const { store } = createTestStore({ realm: 'app', withSession: true })
 
