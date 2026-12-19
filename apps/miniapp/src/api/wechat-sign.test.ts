@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import { RequestHeaders } from '@walnut/contract'
 import { NATIVE_SIGN_V1_PREFIX } from '@walnut/sign-sdk/native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -123,6 +124,23 @@ describe('buildMiniAppSignHeaders（固定向量，Node crypto 生成）', () =>
 
     expect(headers['X-Sign']).toBe(
       'v1.key-id-1.438d6fbff999ffb9f48cd61a8e9825746b3a65e3f02c926e3a630c7f4b426868',
+    )
+  })
+
+  it('显式 query（params 序列化结果）与 url 自带 query 按 & 合并进 raw（与服务端 req.url 一致）', () => {
+    const request = { method: 'GET', url: '/x?y=1', query: 'a=1&b=x%20y' }
+    const raw = buildMiniAppSignRaw(request, FIXED_TIMESTAMP, FIXED_NONCE)
+    const headers = buildMiniAppSignHeaders({
+      ...request,
+      signKey: SIGN_KEY,
+      signKeyId: 'key-id-1',
+      timestamp: FIXED_TIMESTAMP,
+      nonce: FIXED_NONCE,
+    })
+
+    expect(raw.split('|')[1]).toBe('/x?y=1&a=1&b=x%20y')
+    expect(headers['X-Sign']).toBe(
+      `v1.key-id-1.${createHmac('sha256', SIGN_KEY).update(raw, 'utf8').digest('hex')}`,
     )
   })
 

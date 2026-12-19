@@ -50,16 +50,36 @@ export function stripApiPrefix(
   return canonicalStripApiPrefix(path, apiPrefix, apiVersion)
 }
 
+/** JSON 体（普通对象 / 数组）才做 wire 归一；类实例 / FormData 等维持原样。 */
+function isJsonContainer(value: unknown): value is object {
+  if (Array.isArray(value)) return true
+  if (value === null || typeof value !== 'object') return false
+
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
 /**
- * 把请求体归一成「服务端 `express.json()` 解析后」的形态：
- * 字符串先尝试按 JSON 解析，解析失败则保留原字符串（例如非 JSON 的原始体）。
+ * 按真实 wire 的 `JSON.stringify` 归一请求体（对齐服务端 `express.json()` 后的 `req.body`）：
+ * 字符串先尝试 JSON 解析（失败保留原串）；普通对象 / 数组做 JSON 往返——`undefined` 丢弃、
+ * `NaN`→`null`、`Date`→ISO、`toJSON` 生效，否则这些值会被签进 raw 而服务端看不到（40112）；
+ * 其他值（类实例 / FormData 等非 JSON 体）原样返回。
  */
 export function normalizeSignBody(body: unknown): unknown {
-  if (typeof body !== 'string') return body
+  if (typeof body === 'string') {
+    try {
+      return JSON.parse(body) as unknown
+    } catch {
+      return body
+    }
+  }
+
+  if (!isJsonContainer(body)) return body
 
   try {
-    return JSON.parse(body) as unknown
+    return JSON.parse(JSON.stringify(body)) as unknown
   } catch {
+    // BigInt / 循环引用等无法 JSON 序列化的体：保持原值（由宿主 / 传输层处理）。
     return body
   }
 }

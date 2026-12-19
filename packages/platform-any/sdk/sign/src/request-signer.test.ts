@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import { hmacSha256Hex } from './hmac-sha256'
 import { buildRequestRaw, createRequestSigner } from './request-signer'
-import { MINIAPP_SIGN_UA } from './sign-raw'
+import { buildSignRaw, MINIAPP_SIGN_UA } from './sign-raw'
 
 const TIMESTAMP = 1_760_000_000_000
 const NONCE = 'f'.repeat(32)
@@ -31,6 +31,61 @@ describe('buildRequestRaw', () => {
         `ua=${MINIAPP_SIGN_UA}`,
       ].join('|'),
     )
+  })
+})
+
+describe('wire JSON 归一（与服务端 req.body 对拍）', () => {
+  it('对象 body 的 undefined/NaN/Date 按 JSON.stringify 后与服务端 buildSignRaw 同 raw', () => {
+    const body = {
+      a: 1,
+      opt: undefined,
+      n: Number.NaN,
+      at: new Date('2026-01-01T00:00:00.000Z'),
+    }
+    const clientRaw = buildRequestRaw(
+      { method: 'post', path: '/x', body },
+      { timestamp: TIMESTAMP, nonce: NONCE },
+      MINIAPP_SIGN_UA,
+    )
+    // 服务端 express.json() 看到的正是 wire JSON.parse 后的 req.body。
+    const serverRaw = buildSignRaw({
+      method: 'POST',
+      path: '/x',
+      body: JSON.parse(JSON.stringify(body)),
+      timestamp: TIMESTAMP,
+      nonce: NONCE,
+      ua: MINIAPP_SIGN_UA,
+    })
+
+    expect(clientRaw).toBe(serverRaw)
+    expect(clientRaw.split('|')[2]).toBe('a=1&at=2026-01-01T00:00:00.000Z&n=null')
+  })
+
+  it('数组 body 的稀疏/undefined/NaN 与 wire 对齐；非 JSON 字符串体不抛错', () => {
+    const arrayBody = [1, undefined, Number.NaN]
+    const clientRaw = buildRequestRaw(
+      { method: 'POST', path: '/x', body: arrayBody },
+      { timestamp: TIMESTAMP, nonce: NONCE },
+      MINIAPP_SIGN_UA,
+    )
+    expect(clientRaw.split('|')[2]).toBe('[0]=1&[1]=null&[2]=null')
+    expect(
+      buildRequestRaw(
+        { method: 'POST', path: '/x', body: 'not-json' },
+        { timestamp: TIMESTAMP, nonce: NONCE },
+        MINIAPP_SIGN_UA,
+      ).split('|')[2],
+    ).toBe('=not-json')
+  })
+
+  it('path 尾随 ? 与显式 query 合并后保留问号（服务端 req.url 口径）', () => {
+    expect(
+      buildRequestRaw(
+        { method: 'GET', path: '/x?', query: 'a=1' },
+        { timestamp: TIMESTAMP, nonce: NONCE },
+        MINIAPP_SIGN_UA,
+      ).split('|')[1],
+    ).toBe('/x?&a=1')
   })
 })
 

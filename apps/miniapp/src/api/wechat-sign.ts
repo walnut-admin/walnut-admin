@@ -41,6 +41,8 @@ export type MiniAppSignHeaders = NativeSignHeaders
 export interface SignableRequest {
   method?: string
   url?: string
+  /** 显式 query（通常由 `params` 序列化而来；与 url 自带 query 在 SDK 内按 `&` 合并）。 */
+  query?: string
   data?: unknown
 }
 
@@ -75,6 +77,7 @@ export function buildMiniAppSignRaw(
     {
       method: request.method ?? 'GET',
       path: request.url ?? '/',
+      ...(request.query === undefined ? {} : { query: request.query }),
       body: request.data,
     },
     timestamp,
@@ -93,6 +96,7 @@ export function buildMiniAppSignHeaders(input: BuildSignHeadersInput): MiniAppSi
   return buildNativeSignHeadersSync({
     method: input.method ?? 'GET',
     path: input.url ?? '/',
+    ...(input.query === undefined ? {} : { query: input.query }),
     body: input.data,
     signKey: input.signKey,
     signKeyId: input.signKeyId,

@@ -16,6 +16,7 @@ import { encryptRequestValue } from '../interceptors/request/crypto'
 import { decryptResponseValue } from '../interceptors/response/crypto'
 import { SingletonPromiseRsaPubKeyNotFound } from '../interceptors/response/rsaPubKeyNotFound'
 import { AxiosQsParamsSerializer } from '../params'
+import { signAdminBrowserRequest } from './admin-browser-sign'
 
 function sourceConfig(draft: RequestDraft): AxiosRequestConfig | undefined {
   return draft.source as AxiosRequestConfig | undefined
@@ -44,31 +45,30 @@ export function createAdminEnvPort(): RequestEnvPort {
 }
 
 /**
- * admin 签名端口：包旧 `axiosReqInterceptorBuildSign(config)`（写 TIMESTAMP/NONCE 并返回签名串）。
+ * admin 签名端口：raw / HKDF / HMAC / 三头统一由 `signAdminBrowserRequest`
+ * （`@walnut/sign-sdk/browser` 的 `signBrowserSession`）产出；这里只注入 store 凭据 + 实际 UA。
  * 签名原文 = method | path | 加密后 body | query（url query + params，不含 afterSign 才补的 `t`）| ts | nonce | ua。
+ * 无 AES key 时 helper 保持旧 wire：timestamp/nonce 照常、`X-Sign` 为空串。
  */
 export function createAdminSigner(): SignerPort {
   return {
     async sign(input) {
       const security = useAppStoreSecurity()
-      const headers: Record<string, string> = { ...input.headers }
-      const miniConfig = {
-        method: input.method,
-        url: input.url,
-        params: input.params,
-        data: input.body,
-        headers,
-      } as AxiosRequestConfig
-      const signature = await security.axiosReqInterceptorBuildSign(miniConfig)
+      const result = await signAdminBrowserRequest(
+        { method: input.method, url: input.url, params: input.params, data: input.body },
+        {
+          aesKey: security.getSignAesSecretKey,
+          sessionKey: security.getSessionKey,
+          hkdfInfo: security.getSignHKDFInfo,
+        },
+        { ua: navigator.userAgent },
+      )
 
-      const result: Record<string, string> = {}
-      const timestamp = headers[AppConstRequestHeaders.TIMESTAMP]
-      const nonce = headers[AppConstRequestHeaders.NONCE]
-      if (timestamp !== undefined) result[AppConstRequestHeaders.TIMESTAMP] = String(timestamp)
-      if (nonce !== undefined) result[AppConstRequestHeaders.NONCE] = String(nonce)
-      // 旧实现无 AES key 时也写空串 SIGN 头；保持 wire 形态。
-      result[AppConstRequestHeaders.SIGN] = signature ?? ''
-      return result
+      return {
+        [AppConstRequestHeaders.TIMESTAMP]: result.headers['X-Timestamp'],
+        [AppConstRequestHeaders.NONCE]: result.headers['X-Nonce'],
+        [AppConstRequestHeaders.SIGN]: result.headers['X-Sign'],
+      }
     },
   }
 }

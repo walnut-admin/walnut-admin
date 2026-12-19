@@ -415,6 +415,23 @@ describe('sign guard native：miniapp signKey / nonce / 时间戳', () => {
     ).rejects.toBeInstanceOf(WalnutAdminExceptionExpiredSignature)
   })
 
+  it('未来时间戳仍在 ±5 分钟窗口内 → 通过（nonce TTL 必须覆盖这段剩余窗口）', async () => {
+    const { guard, mocks } = createGuard({ nativeKeyValid: true })
+
+    await expect(
+      guard.canActivate(createNativeContext({ timestamp: Date.now() + 4 * 60 * 1000 })),
+    ).resolves.toBe(true)
+    expect(mocks.setNonceCache).toHaveBeenCalledWith(NATIVE_NONCE)
+  })
+
+  it('未来时间戳超出 5 分钟窗口 → 40113', async () => {
+    const { guard } = createGuard({ nativeKeyValid: true })
+
+    await expect(
+      guard.canActivate(createNativeContext({ timestamp: Date.now() + 6 * 60 * 1000 })),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionExpiredSignature)
+  })
+
   it('nonce 重放（缓存已占用）→ 40112', async () => {
     const { guard, mocks } = createGuard({ nativeKeyValid: true, nonceRecorded: false })
 

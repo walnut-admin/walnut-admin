@@ -224,6 +224,21 @@ function buildUrl(options: BusinessFetchOptions, draft: RequestDraft): string {
   return url.includes('?') ? `${url}&${query}` : `${url}?${query}`
 }
 
+/**
+ * 签名用的 wire query：与 `buildUrl` 追加 params 的口径逐字节一致（url 自带 query + 序列化 params）。
+ * params 在 wire 上要到 send 时才拼进 URL；签名前必须先把同一份 query 交给 signer，
+ * 否则带 `params` 的请求会「签的名字里没 query、线上却有 query」→ 40112。
+ */
+function buildSignQuery(options: BusinessFetchOptions, draft: RequestDraft): string | undefined {
+  if (draft.params === undefined) return draft.query
+  const entries = Object.entries(draft.params)
+  if (entries.length === 0) return draft.query
+  const serialize = options.serializeQuery ?? options.env?.serializeQuery ?? defaultSerializeQuery
+  const paramsQuery = serialize(draft.params)
+  if (paramsQuery === '') return draft.query
+  return draft.query === undefined ? paramsQuery : `${draft.query}&${paramsQuery}`
+}
+
 function resolveFetchImpl(options: BusinessFetchOptions): FetchLike {
   if (options.fetch !== undefined) return options.fetch
   return (url, init) => {
@@ -366,7 +381,12 @@ export function createBusinessFetchClient(options: BusinessFetchOptions): Busine
       const policy = readConfigPolicy(config)
       const initialState = config._walnut?.state
       const draft = createDraft(config, policy)
-      const prepared = await runtime.prepare(draft, initialState)
+      // 先把 params 序列化进 draft.query 再签名（wire 仍由 buildUrl 按同一序列化拼接）。
+      const signQuery = buildSignQuery(options, draft)
+      const prepared = await runtime.prepare(
+        signQuery === undefined ? draft : { ...draft, query: signQuery },
+        initialState,
+      )
       let response: FetchResponseLike
       try {
         response = await send({ prepared, config })

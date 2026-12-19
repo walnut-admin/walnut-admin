@@ -5,7 +5,7 @@ import {
 } from '@walnut-server/const/app/cache'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { AppTechCacheSignService } from '../sign.cache'
+import { AppTechCacheSignService, SIGN_NONCE_TTL_SECONDS } from '../sign.cache'
 
 /**
  * 签名缓存日志脱敏回归：修复前 `setSignTicketCache` / `setAesKeyCache` 把 payload
@@ -175,9 +175,16 @@ describe('sign.cache：凭据 / 密钥不进日志', () => {
       1,
       `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:${NONCE_VALUE}`,
       1,
-      { t: WalnutAdminConstAppCacheType.AUTH, ttl: 5 * 60 },
+      { t: WalnutAdminConstAppCacheType.AUTH, ttl: SIGN_NONCE_TTL_SECONDS },
     )
     expect(store.get(`${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:${NONCE_VALUE}`)).toBe(1)
     expect(readLogs()).toContain('set nonce cache')
+  })
+
+  it('nonce TTL 覆盖未来时间戳窗口：≥ 2×5min（时间戳容差），否则未来时钟可重放', () => {
+    const TIMESTAMP_TOLERANCE_SECONDS = 5 * 60
+    // 请求在 t1 到达：未来时间戳最晚接受至 ts+300s ≤ t1+600s → nonce 必须至少活到 t1+600s。
+    expect(SIGN_NONCE_TTL_SECONDS).toBeGreaterThanOrEqual(2 * TIMESTAMP_TOLERANCE_SECONDS)
+    expect(SIGN_NONCE_TTL_SECONDS).toBe(11 * 60)
   })
 })
