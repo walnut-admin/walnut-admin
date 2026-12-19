@@ -20103,15 +20103,14 @@
         "security": [
           {
             "bearer": []
-          },
-          {}
+          }
         ],
         "summary": "reset the device signing key after proving a fresh login / MFA step-up (clears RSA public key, aesKey and sign ticket)",
         "tags": [
           "security/sign"
         ],
         "x-walnut-guards": {
-          "jwt": "optional",
+          "jwt": "required",
           "device": "free",
           "sign": "free",
           "cap": "free",
