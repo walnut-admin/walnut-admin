@@ -11,7 +11,7 @@ import { Keyring } from './keyring'
 import { encodeRecord, parseRecord, STORAGE_RECORD_PREFIX } from './record'
 import { SecureVault } from './vault'
 
-const NS = 'walnut-admin.local-storage'
+const NS = 'test.local-storage'
 
 async function setup(
   options: {
@@ -51,8 +51,8 @@ describe('secure vault: namespaced KV round-trips', () => {
     expect(await vault.get('missing')).toBeNull()
     expect(await vault.has('missing')).toBe(false)
 
-    await vault.set('WA__RSA_PRIVATE_KEY', '-----BEGIN PRIVATE KEY-----秘密🔐')
-    const raw = storage.map.get('WA__RSA_PRIVATE_KEY')!
+    await vault.set('secret-key', '-----BEGIN PRIVATE KEY-----秘密🔐')
+    const raw = storage.map.get('secret-key')!
     expect(raw.startsWith(STORAGE_RECORD_PREFIX)).toBe(true)
     expect(raw).not.toContain('PRIVATE KEY')
     expect(raw).not.toContain('秘密')
@@ -61,25 +61,23 @@ describe('secure vault: namespaced KV round-trips', () => {
     expect(record.ns).toBe(NS)
     expect(record.exp).toBeNull()
 
-    await expect(vault.get('WA__RSA_PRIVATE_KEY')).resolves.toBe(
-      '-----BEGIN PRIVATE KEY-----秘密🔐',
-    )
-    await expect(vault.has('WA__RSA_PRIVATE_KEY')).resolves.toBe(true)
+    await expect(vault.get('secret-key')).resolves.toBe('-----BEGIN PRIVATE KEY-----秘密🔐')
+    await expect(vault.has('secret-key')).resolves.toBe(true)
     await vault.set('empty', '')
     await expect(vault.get('empty')).resolves.toBe('')
     await vault.set('long', 'x'.repeat(80_000))
     await expect(vault.get('long')).resolves.toBe('x'.repeat(80_000))
 
-    await vault.remove('WA__RSA_PRIVATE_KEY')
-    await expect(vault.get('WA__RSA_PRIVATE_KEY')).resolves.toBeNull()
-    expect(storage.map.has('WA__RSA_PRIVATE_KEY')).toBe(false)
+    await vault.remove('secret-key')
+    await expect(vault.get('secret-key')).resolves.toBeNull()
+    expect(storage.map.has('secret-key')).toBe(false)
   })
 
   it('json helpers round-trip and reject invalid stored JSON', async () => {
     const { vault } = await setup()
-    const value = { userName: 'admin', nested: [1, '二', null], ok: true }
-    await vault.setJson('WA__REMEMBER', value)
-    await expect(vault.getJson('WA__REMEMBER')).resolves.toEqual(value)
+    const value = { userName: 'user', nested: [1, '二', null], ok: true }
+    await vault.setJson('prefs', value)
+    await expect(vault.getJson('prefs')).resolves.toEqual(value)
     await expect(vault.getJson('missing')).resolves.toBeNull()
     await vault.set('bad-json', '{not json')
     await expectCode(vault.getJson('bad-json'), 'corrupt', 'invalid-json')
@@ -103,7 +101,7 @@ describe('secure vault: namespaced KV round-trips', () => {
 
   it('clear() removes only v2 records of this namespace', async () => {
     const shared = createSharedKeyringStore()
-    const storage = createMemoryStorage({ PLAIN: 'keep-me', WA__PLAIN: 'also-keep' })
+    const storage = createMemoryStorage({ PLAIN: 'keep-me', OTHER: 'also-keep' })
     const a = await setup({ shared, storage, namespace: 'ns.a' })
     const b = await setup({ shared, storage, namespace: 'ns.b' })
     // Namespaces are AAD domains; when sharing one KV port they must use disjoint logical keys.
@@ -115,7 +113,7 @@ describe('secure vault: namespaced KV round-trips', () => {
     await expect(a.vault.get('a:k1')).resolves.toBeNull()
     await expect(b.vault.get('b:k1')).resolves.toBe('b1')
     expect(storage.map.get('PLAIN')).toBe('keep-me')
-    expect(storage.map.get('WA__PLAIN')).toBe('also-keep')
+    expect(storage.map.get('OTHER')).toBe('also-keep')
   })
 })
 

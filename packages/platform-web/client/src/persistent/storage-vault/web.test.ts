@@ -11,6 +11,7 @@ import {
   rsaOaepEncrypt,
   wrapV1KeyMaterial,
 } from '@walnut/crypto-sdk'
+import { isStorageError, parseRecord, STORAGE_RECORD_PREFIX } from '@walnut/storage-sdk'
 import { describe, expect, it } from 'vitest'
 import {
   createLegacyMasterKey,
@@ -20,8 +21,6 @@ import {
   createSharedLock,
   encodeLegacyValue,
 } from './__tests__/fakes'
-import { isStorageError } from './errors'
-import { parseRecord, STORAGE_RECORD_PREFIX } from './record'
 import { openWebStorageVault } from './web'
 
 const NS = 'walnut-admin.local-storage'

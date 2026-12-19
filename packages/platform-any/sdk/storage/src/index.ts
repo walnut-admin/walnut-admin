@@ -2,10 +2,11 @@
  * `@walnut/storage-sdk` public API.
  *
  * Local encrypted storage mechanisms: v2 records + AAD, keyring generation
- * rotation / dual read, namespaced encrypted KV, and the Web adapter that
- * migrates legacy extractable master-key installs to a non-extractable
- * keyring. No DOM / wx / Capacitor / HTTP / UI / business codes; platform
- * primitives are injected ports. Explicit export list (no `export *`).
+ * rotation / dual read, and namespaced encrypted KV. Platform adapters live in
+ * the consuming app / platform package: the Web adapter (localStorage records,
+ * IDB keyring, legacy extractable-key migration) is in `@walnut/client`
+ * (`persistent/storage-vault`). No DOM / wx / Capacitor / HTTP / UI / business
+ * codes; platform primitives are injected ports. Explicit export list.
  */
 
 export { isStorageError, StorageError } from './errors'
@@ -21,9 +22,6 @@ export type {
   RotateResult,
   StorageKey,
 } from './keyring'
-
-export { decryptLegacyValue } from './legacy'
-export type { DecryptLegacyValueOptions } from './legacy'
 
 export {
   assertKid,
@@ -60,13 +58,3 @@ export type {
   VaultSetOptions,
   VaultStoragePort,
 } from './vault'
-
-export { createNonExtractableVaultKey, openWebStorageVault, WebStorageVault } from './web'
-export type {
-  MigrationResult,
-  MigrationStatus,
-  WebLockRunner,
-  WebRotateResult,
-  WebStorageVaultOptions,
-  WebVaultKeyringPort,
-} from './web'

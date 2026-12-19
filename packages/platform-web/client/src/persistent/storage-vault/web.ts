@@ -1,21 +1,32 @@
 import type { CryptoProviderInput } from '@walnut/crypto-sdk'
-import type { KeyringPort, RotateResult } from './keyring'
-import type { ReencryptSummary, VaultSetOptions, VaultStoragePort } from './vault'
+import type {
+  KeyringPort,
+  ReencryptSummary,
+  RotateResult,
+  VaultSetOptions,
+  VaultStoragePort,
+} from '@walnut/storage-sdk'
 import { generateAes256Key } from '@walnut/crypto-sdk'
-import { isStorageError, StorageError } from './errors'
-import { Keyring } from './keyring'
+import {
+  assertNamespace,
+  assertRecordKey,
+  isEncodedRecord,
+  isStorageError,
+  Keyring,
+  parseRecord,
+  SecureVault,
+  StorageError,
+} from '@walnut/storage-sdk'
 import { decryptLegacyValue } from './legacy'
-import { assertNamespace, assertRecordKey, isEncodedRecord, parseRecord } from './record'
-import { SecureVault } from './vault'
 
 /**
- * Web adapter: localStorage-shaped records + injected IDB keyring port + optional
- * cross-tab lock (`navigator.locks`). The SDK never touches DOM globals.
- * Migration: no keyring + legacy `aes-gcm-master` → create non-extractable keyring →
- * migrate allowlisted `legacyKeys` (old base64(iv|ct|tag)) to v2 → verify → delete
- * legacy key → v2-only. Failure keeps the legacy key for dual read and retries
- * idempotently; `set` always writes v2 with the new key. All init/migration/rotation
- * runs under one lock. State machine + details: README.md §5.
+ * Web platform adapter for local encrypted storage (platform-web layer, not
+ * storage-sdk core): localStorage-shaped records + injected IDB keyring port +
+ * optional cross-tab lock (`navigator.locks`). Platform-any core owns record
+ * v2/AAD/keyring/SecureVault; this adapter owns Web migration (legacy
+ * `aes-gcm-master` → non-extractable keyring → allowlisted v1 → v2 → verify →
+ * delete legacy key; failure keeps the old key for dual read, retries idempotently).
+ * // LINK: packages/platform-web/client/README.md
  */
 
 export interface WebVaultKeyringPort extends KeyringPort {

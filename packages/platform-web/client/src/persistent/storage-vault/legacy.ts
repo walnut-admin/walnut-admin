@@ -1,14 +1,15 @@
 import type { CryptoProviderInput } from '@walnut/crypto-sdk'
 import { aesGcmDecrypt, base64ToBytes, bytesToUtf8, isCryptoError } from '@walnut/crypto-sdk'
-import { StorageError } from './errors'
+import { StorageError } from '@walnut/storage-sdk'
 
 /**
- * Read-only decoder for the pre-storage-sdk Web ciphertext:
+ * Read-only decoder for the legacy Web ciphertext produced before the vault:
  *   base64( iv(12) | ct | tag(16) )  — AES-256-GCM, no AAD, no kid / version.
  *
  * This is the exact format produced by the legacy `enhancedAesGcmLocalStorage`
- * (`client/browser/crypto/symmetric/aes-gcm.ts`). It exists only to migrate
- * old installs; v1 values are never written again.
+ * (`platform-web/client/src/browser/crypto/symmetric/aes-gcm.ts`). It exists
+ * only to migrate old Web installs; v1 values are never written again.
+ * Web migration belongs to the platform adapter, not the platform-any SDK.
  */
 export const LEGACY_IV_BYTES = 12
 export const LEGACY_TAG_BYTES = 16

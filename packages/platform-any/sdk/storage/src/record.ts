@@ -28,7 +28,7 @@ export const STORAGE_KEY_BYTES = 32
 export const STORAGE_IV_BYTES = 12
 export const STORAGE_TAG_BYTES = 16
 
-/** Serialized record limit (characters). localStorage is ~5M chars per origin. */
+/** Serialized record limit (characters); sized for sync string KV stores with a few-MB quota. */
 export const MAX_RECORD_CHARS = 1_500_000
 /** Plaintext limit (UTF-8 bytes) per value. */
 export const MAX_PLAINTEXT_BYTES = 512 * 1024
