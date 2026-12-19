@@ -2,7 +2,11 @@ import type { components } from '@walnut/api-types'
 import type { MobileHttpClient } from '@/http/fetch-client'
 import type { ExpectedSessionIdentity, SessionStore, StoredAuthSession } from '@/session/session'
 import { AuthRoutes, SystemEndpointRoutes } from '@walnut/contract'
-import { applyAuthResponse, MobileSessionError } from '@/session/session'
+import {
+  applyAuthResponse,
+  clearMobileSessionAfterCommitFailure,
+  MobileSessionError,
+} from '@/session/session'
 
 /**
  * MFA(TOTP) 第二因子（仅 admin realm 会话有义务 / 权限）。
@@ -55,9 +59,9 @@ export function createMfaApi(deps: {
         })
         return session
       } catch (error) {
-        // 轮换响应残缺 / 串端 / 落盘失败：不留下半截会话（旧 RT 已不可用）。
-        deps.store.clearAuthSession()
-        await deps.store.flush()
+        // 轮换响应残缺 / 串端 / 落盘失败：不留下半截会话（旧 RT 已不可用）；
+        // 经 SDK clearSession 统一清理（version / step-up / signKey / onCleared 事件）。
+        await clearMobileSessionAfterCommitFailure(deps.store, deps.identity, error)
         throw error
       }
     },
