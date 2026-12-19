@@ -199,6 +199,27 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
         ...(draft.params === undefined ? {} : { params: { ...draft.params } }),
       }
 
+      // 会话凭据快照：prepare 内 beforeSign / ensureSignMaterial 可能通过嵌套请求触发
+      // refresh（admin RSA 公钥、miniapp signKey 等），必须在这些步骤之后重新读取。
+      const readSessionState = () => {
+        let nextCredentials: { accessToken: string; version: number } | undefined
+        let nextSnapshotVersion: number | undefined
+        if (session) {
+          try {
+            const creds = session.getCredentials()
+            nextCredentials = { accessToken: creds.accessToken ?? '', version: creds.version }
+          } catch {
+            nextCredentials = undefined
+          }
+          try {
+            nextSnapshotVersion = session.getSnapshot().version
+          } catch {
+            nextSnapshotVersion = undefined
+          }
+        }
+        return { credentials: nextCredentials, snapshotVersion: nextSnapshotVersion }
+      }
+
       try {
         if (env) {
           env.assertRequestAllowed?.({ method, path })
@@ -212,21 +233,7 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
         }
 
         // 读取会话凭据：只在这里与 stale/refresh 守卫处读；禁止日志/遥测/错误。
-        let credentials: { accessToken: string; version: number } | undefined
-        let snapshotVersion: number | undefined
-        if (session) {
-          try {
-            const creds = session.getCredentials()
-            credentials = { accessToken: creds.accessToken ?? '', version: creds.version }
-          } catch {
-            credentials = undefined
-          }
-          try {
-            snapshotVersion = session.getSnapshot().version
-          } catch {
-            snapshotVersion = undefined
-          }
-        }
+        let { credentials, snapshotVersion } = readSessionState()
 
         const authAllowed =
           requestPolicy.auth !== 'none' &&
@@ -241,9 +248,41 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
 
         // 2) 签名：材料由 SessionPort 提供；signer 只产头（算法在端 / sign-sdk）
         const signAllowed = requestPolicy.sign !== 'none' && endpoint.sign !== 'none'
+        let signMaterial: unknown
+        if (signAllowed && options.signer && session) {
+          // ensureSignMaterial 可能经 signKey 端点 40101 → refresh（miniapp 实际路径）；
+          // 必须在读取 sent 凭据 / 写 Authorization 之前完成，且与 beforeSign 之后统一复核。
+          signMaterial = await session.ensureSignMaterial(false)
+        }
+
+        // beforeSign / ensureSignMaterial 都可能通过嵌套请求触发 refresh（admin RSA 公钥、
+        // miniapp signKey 等）。若会话在 prepare 期间已变化：重新取凭据 / 版本、更新
+        // Authorization 与会话相关 env 头，避免带着旧 AT 发出且 sent 立即 stale。
+        const preparedSession = readSessionState()
+        const sessionChanged =
+          preparedSession.credentials?.accessToken !== credentials?.accessToken ||
+          preparedSession.credentials?.version !== credentials?.version ||
+          preparedSession.snapshotVersion !== snapshotVersion
+        if (sessionChanged) {
+          credentials = preparedSession.credentials
+          snapshotVersion = preparedSession.snapshotVersion
+          if (env?.requestHeaders) {
+            const headers = await env.requestHeaders(nextDraft)
+            for (const [name, value] of Object.entries(headers)) {
+              const headerValue = toHeaderString(value)
+              if (headerValue !== undefined) nextDraft.headers[name] = headerValue
+            }
+          }
+          if (authAllowed) {
+            if (credentials && credentials.accessToken !== '') {
+              nextDraft.headers.Authorization = `Bearer ${credentials.accessToken}`
+            } else {
+              delete nextDraft.headers.Authorization
+            }
+          }
+        }
+
         if (signAllowed && options.signer) {
-          let material: unknown
-          if (session) material = await session.ensureSignMaterial(false)
           const headers = await options.signer.sign({
             method,
             url: nextDraft.url,
@@ -252,7 +291,7 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
             ...(nextDraft.params === undefined ? {} : { params: nextDraft.params }),
             ...(nextDraft.data === undefined ? {} : { body: nextDraft.data }),
             headers: { ...nextDraft.headers },
-            material,
+            material: signMaterial,
             now: Date.now(),
           })
           if (headers) {

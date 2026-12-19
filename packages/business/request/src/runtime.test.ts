@@ -17,6 +17,7 @@ import { createBusinessRuntime } from './runtime'
 
 function createFakeSession(init: { token?: string; version?: number } = {}) {
   let token = init.token ?? 'AT1'
+  let refreshToken = ''
   let version = init.version ?? 1
   const counters = {
     clears: 0,
@@ -39,7 +40,7 @@ function createFakeSession(init: { token?: string; version?: number } = {}) {
               mfaVerified: true,
             },
     }),
-    getCredentials: () => ({ accessToken: token, refreshToken: '', deviceId: null, version }),
+    getCredentials: () => ({ accessToken: token, refreshToken, deviceId: null, version }),
     refresh: vi.fn(async () => {
       token = 'AT_NEW'
       version += 1
@@ -64,6 +65,9 @@ function createFakeSession(init: { token?: string; version?: number } = {}) {
     setToken(t: string, v: number) {
       token = t
       version = v
+    },
+    setRefreshToken(t: string) {
+      refreshToken = t
     },
   }
 }
@@ -1156,5 +1160,107 @@ describe('runtime：prepare 组装顺序（env → auth → 加密 → 签名 �
     await expect(
       runtime.prepare({ method: 'GET', url: '/x', path: '/x', headers: {}, policy: {} }),
     ).rejects.toMatchObject({ kind: 'prepare', message: 'fingerprint failed', code: 0, path: '/x' })
+  })
+
+  it('ensureSignMaterial 触发 refresh 后：Authorization / RT 头 / sent 版本使用新会话，不产生 stale 出站', async () => {
+    const fake = createFakeSession({ token: 'AT1', version: 1 })
+    fake.setRefreshToken('rt-old')
+    const envTokenCalls: string[] = []
+    let signerAuthorization: string | undefined
+    let signerRefreshHeader: string | undefined
+    let signerMaterial: unknown
+    vi.mocked(fake.session.ensureSignMaterial).mockImplementation(async () => {
+      // miniapp：signKey 端点自身 40101 → 单飞 refresh 成功。
+      fake.setToken('AT2', 2)
+      fake.setRefreshToken('rt-new')
+      return 'k2'
+    })
+    const runtime = createBusinessRuntime({
+      profile: 'miniapp',
+      session: fake.session,
+      env: {
+        profile: 'miniapp',
+        clientType: 'miniapp',
+        authTransport: 'bearer',
+        requestHeaders: () => {
+          const current = fake.session.getCredentials().refreshToken
+          envTokenCalls.push(current)
+          return { 'x-refresh-token': current }
+        },
+      },
+      signer: {
+        sign: (input) => {
+          signerAuthorization = input.headers.Authorization
+          signerRefreshHeader = input.headers['x-refresh-token']
+          signerMaterial = input.material
+          return { 'x-sign': 'sig' }
+        },
+      },
+    })
+    const prepared = await runtime.prepare({
+      method: 'POST',
+      url: '/system/me',
+      path: '/system/me',
+      headers: {},
+      data: { a: 1 },
+      policy: {},
+    })
+
+    expect(envTokenCalls).toEqual(['rt-old', 'rt-new'])
+    expect(signerMaterial).toBe('k2')
+    expect(signerAuthorization).toBe('Bearer AT2')
+    expect(signerRefreshHeader).toBe('rt-new')
+    expect(prepared.draft.headers.Authorization).toBe('Bearer AT2')
+    expect(prepared.draft.headers['x-refresh-token']).toBe('rt-new')
+    expect(prepared.state).toMatchObject({ sentAccessToken: 'AT2', sentSessionVersion: 2 })
+    expect(runtime.isStale(prepared.state)).toBe(false)
+  })
+
+  it('beforeSign 嵌套请求触发 refresh 后：同样重取凭据 / 重放 env 头，sent 与 Authorization 一致', async () => {
+    const fake = createFakeSession({ token: 'AT1', version: 1 })
+    fake.setRefreshToken('rt-old')
+    const envTokenCalls: string[] = []
+    const runtime = createBusinessRuntime({
+      profile: 'admin-web',
+      session: fake.session,
+      env: {
+        profile: 'admin-web',
+        clientType: 'admin-web',
+        authTransport: 'bearer',
+        requestHeaders: () => {
+          const current = fake.session.getCredentials().refreshToken
+          envTokenCalls.push(current)
+          return { 'x-refresh-token': current }
+        },
+      },
+      transforms: {
+        beforeSign: async () => {
+          // admin：加密前取 RSA 公钥的嵌套请求若 40101 → refresh 成功。
+          fake.setToken('AT2', 2)
+          fake.setRefreshToken('rt-new')
+        },
+      },
+      signer: {
+        sign: (input) => {
+          expect(input.headers.Authorization).toBe('Bearer AT2')
+          expect(input.headers['x-refresh-token']).toBe('rt-new')
+          return { 'x-sign': 'sig' }
+        },
+      },
+    })
+    const prepared = await runtime.prepare({
+      method: 'POST',
+      url: '/x',
+      path: '/x',
+      headers: {},
+      data: { password: 'p' },
+      policy: {},
+    })
+
+    expect(envTokenCalls).toEqual(['rt-old', 'rt-new'])
+    expect(prepared.draft.headers.Authorization).toBe('Bearer AT2')
+    expect(prepared.draft.headers['x-refresh-token']).toBe('rt-new')
+    expect(prepared.state).toMatchObject({ sentAccessToken: 'AT2', sentSessionVersion: 2 })
+    expect(runtime.isStale(prepared.state)).toBe(false)
   })
 })

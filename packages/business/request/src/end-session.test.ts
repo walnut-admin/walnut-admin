@@ -49,6 +49,9 @@ function createFakeSession(options: { token?: string; version?: number } = {}) {
     get cleared() {
       return cleared
     },
+    get token() {
+      return token
+    },
   }
 }
 
@@ -225,5 +228,40 @@ describe('单飞 endSession（per-client 协调器）', () => {
     releaseFirst()
     await Promise.all([first, second])
     expect(fake.clears).toBeGreaterThanOrEqual(1)
+  })
+
+  it('revoke 期间出现新登录 → 旧 endSession 返回 stale，绝不清掉新会话 / 不回调', async () => {
+    const fake = createFakeSession({ token: 'AT1', version: 1 })
+    let revokeEntered!: () => void
+    const entered = new Promise<void>((resolve) => {
+      revokeEntered = resolve
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const revoke = vi.fn(async () => {
+      revokeEntered()
+      await gate
+    })
+    const onSessionExpired = vi.fn()
+    const coordinator = createSessionEndCoordinator({
+      session: fake.session,
+      revoke,
+      onSessionExpired,
+    })
+
+    const ending = coordinator.end({ reason: 'duplicate-auth', revoke: true, code: 40109 })
+    await entered
+    // 用户重新登录成功（新 AT / version 9），旧的 revoke 仍在途。
+    fake.setSession('AT2', 9)
+    release()
+    await expect(ending).resolves.toEqual({ ended: false, skipped: 'stale' })
+
+    expect(fake.token).toBe('AT2')
+    expect(fake.clears).toBe(0)
+    expect(fake.cleared).toBe(0)
+    expect(onSessionExpired).not.toHaveBeenCalled()
+    expect(revoke).toHaveBeenCalledTimes(1)
   })
 })
