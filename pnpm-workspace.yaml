@@ -169,6 +169,7 @@ versioning:
       - '@walnut/types'
       - '@walnut/client'
       - '@walnut/http'
+      - '@walnut/sign-sdk'
       - '@walnut/hoc'
       - '@walnut/ui'
       - '@walnut/ui-composite'
@@ -725,6 +726,9 @@ catalog:
   idb: 8.0.4
   is-localhost-ip: 3.0.1
   isbot: 5.2.6
+  # 单文件 IIFE 的「尽量混淆」后处理（@walnut/sign-sdk 的 build 期 devDependency；不进运行时）。
+  # 5.4.2 与 vite-plugin-bundle-obfuscator 的传递依赖同版，直接声明避免从传递路径 import。
+  javascript-obfuscator: 5.4.2
   # ESLint 加载 `eslint.config.ts` 需要它（ESLint 官方的 TS 配置加载器）
   jiti: 2.7.0
   jose: 6.3.1

@@ -145,6 +145,11 @@ const config: KnipConfig = {
     'packages/platform-any/http': {
       project: ['src/**/*.ts'],
     },
+    // 签名 SDK：`src/iife.ts` 是 tsdown 的单文件 IIFE 入口（不挂 package exports），显式登记成 entry。
+    'packages/platform-any/sign-sdk': {
+      project: ['src/**/*.ts', 'scripts/**/*.ts'],
+      entry: ['src/iife.ts'],
+    },
     // 纯 `.ts`（WithValue 的 `.tsx` 已于 删除）：不写 `entry`，
     // `./valueCodec` 与 `./*` 两个 exports 会按 client / http 口径推导公共面。
     'packages/platform-web/hoc': {

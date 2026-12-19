@@ -63,6 +63,7 @@
     "@walnut/contract": "workspace:*",
     "@walnut/hoc": "workspace:*",
     "@walnut/http": "workspace:*",
+    "@walnut/sign-sdk": "workspace:*",
     "@walnut/types": "workspace:*",
     "@walnut/ui": "workspace:*",
     "@walnut/ui-composite": "workspace:*",

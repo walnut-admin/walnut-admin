@@ -31,6 +31,7 @@ export const SCOPE_TO_PACKAGE: Record<string, string> = {
   utils: '@walnut/utils',
   contract: '@walnut/contract',
   types: '@walnut/types',
+  'sign-sdk': '@walnut/sign-sdk',
   // platform-web
   client: '@walnut/client',
   http: '@walnut/http',

@@ -1,0 +1,93 @@
+{
+  "name": "@walnut/sign-sdk",
+  "version": "0.2.8",
+  "private": true,
+  "description": "前端请求签名 JS SDK：签名原文规范化、HMAC-SHA256（WebCrypto 优先 / 纯 JS 回退）、native 会话签名与浏览器 AES/HKDF 签名适配。核心只产出签名与 headers，密钥/会话由宿主注入。",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs",
+      "default": "./dist/index.cjs"
+    },
+    "./browser": {
+      "source": "./src/browser-session.ts",
+      "types": "./src/browser-session.ts",
+      "import": "./dist/browser-session.js",
+      "require": "./dist/browser-session.cjs",
+      "default": "./dist/browser-session.cjs"
+    },
+    "./hmac": {
+      "source": "./src/hmac-sha256.ts",
+      "types": "./src/hmac-sha256.ts",
+      "import": "./dist/hmac-sha256.js",
+      "require": "./dist/hmac-sha256.cjs",
+      "default": "./dist/hmac-sha256.cjs"
+    },
+    "./native": {
+      "source": "./src/native-session.ts",
+      "types": "./src/native-session.ts",
+      "import": "./dist/native-session.js",
+      "require": "./dist/native-session.cjs",
+      "default": "./dist/native-session.cjs"
+    },
+    "./nonce": {
+      "source": "./src/nonce.ts",
+      "types": "./src/nonce.ts",
+      "import": "./dist/nonce.js",
+      "require": "./dist/nonce.cjs",
+      "default": "./dist/nonce.cjs"
+    },
+    "./sign-raw": {
+      "source": "./src/sign-raw.ts",
+      "types": "./src/sign-raw.ts",
+      "import": "./dist/sign-raw.js",
+      "require": "./dist/sign-raw.cjs",
+      "default": "./dist/sign-raw.cjs"
+    }
+  },
+  "scripts": {
+    "build": "tsdown && node scripts/obfuscate-iife.ts && node scripts/verify-bundle.ts",
+    "test:bundle": "node scripts/verify-bundle.ts",
+    "lint": "eslint . --concurrency=4",
+    "lint:fix": "eslint . --fix --concurrency=4",
+    "types:check": "tsrs --noEmit --pretty",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist node_modules"
+  },
+  "dependencies": {
+    "@walnut/contract": "workspace:*",
+    "@walnut/utils": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@walnut/tsconfig": "workspace:*",
+    "@walnut/vitest-config": "workspace:*",
+    "javascript-obfuscator": "catalog:",
+    "rimraf": "catalog:",
+    "tsdown": "catalog:",
+    "tsrs": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.24.0",
+    "pnpm": ">=12.10.0"
+  },
+  "walnut": {
+    "platform": "any",
+    "type": "sdk",
+    "runtime": [
+      "web-crypto"
+    ]
+  }
+}

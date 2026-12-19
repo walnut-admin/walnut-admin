@@ -29,6 +29,7 @@
 ## 相关链接
 
 - [体验地址](https://www.walnut-admin.com/)
+- 客户端纯签名逻辑已收口到 [`@walnut/sign-sdk`](./sign-sdk.md)：原生会话签名 / 浏览器双因子、构建产物与接入方式见「请求签名 SDK」页
 
 ## 关键影响维度说明
 
