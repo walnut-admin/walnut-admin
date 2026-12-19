@@ -31,6 +31,13 @@
 > MFA trusted-switch 当前夹具下不可达（无已绑定 TOTP），边界如实记录并由单测覆盖、未伪造。
 > 真实 iOS / Android 与低版本基础库兼容性仍是人工发布门禁（AU-22）。
 >
+> **2026-12-19 Round2 追记**：DevTools + 隔离真实后端复测（**非相机扫码**：以 `wx.scanCode` 接缝注入 Web 侧
+> QR payload，页面自身 scan / confirm 链路仍为真实请求）：管理员真实 OPAQUE + TOTP + 信任开关可用（上一轮
+> 「夹具无已绑定 TOTP 不可达」的限制已解除）；修复 trusted 设备 `last_active_at` 恒 NULL 的根因（trust 写腿与
+> QR exchange 同事务 touch，`qr-trust-round2.md`）后，**pass2 第二次 QR 免 MFA 直达 `/home`** 真实通过
+> （`e2e-miniapp-qr-round2.md` §5）。仍非真机 / 真实触摸 / 相机扫码；iOS / Android 真机兼容性与低版本基础库
+> 仍是人工发布门禁。
+>
 > **一句话判断**：小程序已具备「管理员 OTP + MFA 前置 / app 与 admin 统一 OPAQUE / 同域扫码确认 / 标准
 > CAP（cap-wx）」的完整工程链路；接下来是**真机兼容性验收（iOS / Android）**与运营观察；`admin-mobile` 已
 > 完全移除，无兼容层。

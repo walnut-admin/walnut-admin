@@ -19,7 +19,11 @@
 > [多实例就绪清单](./auth-multi-instance-readiness.md)、[移动端真机验收清单](./mobile-app-real-device-acceptance-checklist.md)
 > 与 [三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md) 为准。
 >
-> **2026-12-18 状态更正**：§1–§7 的「分支 `feat/auth-module-audit` / 26 commits / 复审修复未提交」是 2026-12-17 当时快照。
+> **2026-12-19 Round2 状态**：round2 修复、依赖升级、sign SDK 试点与数据平面改动已并入 `main` @ `192f323c`
+> （集成后 clean、**未 push**）；Round2 已修 / 已关闭项、验证与剩余见 **§9**。最终 HEAD 的 e2e 复跑结果由
+> 最终 e2e Agent / lead 另行更新，本页不声称。
+>
+> **2026-12-18 状态更正（历史）**：§1–§7 的「分支 `feat/auth-module-audit` / 26 commits / 复审修复未提交」是 2026-12-17 当时快照。
 > 实际：`main` @ `72986db6` 已包含全部 2026-12-17 复审修复；`git rev-list --count origin/main..HEAD = 128`（2026-12-18 夜间读数），
 > 未 push；2026-12-18 夜间的新改动（独立复核修复、env 模板、依赖升级、DB 数据平面 / Demo bundle、发版接入、ADR 0050/0051、
 > roadmap、文档收口）在工作区、未提交。夜间独立复核与修复追加见 §8。
@@ -301,6 +305,9 @@ admin / desktop / miniapp / mobile-app 客户端、真实后端测试与三端�
 
 ### 8.3 未处理 / 登记（不计为已关闭）
 
+> **2026-12-19 Round2 更新**：以下为 2026-12-18 夜间收尾的历史口径。其中 **F-04 / F-05 / F-06 / F-08（`MfaGuard` 部分）/
+> AUTH-SEC-03 / `R3-B2-W-03` 已在 Round2 修复或关闭**；`audit:check` 基线、F-09、monitor 40099 等剩余项以 **§9** 为准。
+
 - **AUTH-SEC-03**：本轮不改代码 / 不改既有契约；登记待所有者裁决（app realm 策略读失败时 MFA floor 是否改 fail-closed）。
 - **F-04**：维持 D-05 既有取舍（登录入口 / 注册 / 扫码与 CAP 等义务面 fail-closed；登录后 JWT / refresh 的 `status` / `shareToken` 读失败仍回落默认），**不写成已实现 fail-closed**。风险：`auth_client_policy` 读失败窗口（表缺失 / 瞬时错误 / 迁移窗口）内，已停用端的旧 AT / 旧 RT 可能继续被接受；失败不写缓存、恢复即生效；由 `auth_policy_error_total` 告警覆盖。口径已同步到 [kernel 风险表](./auth-kernel-refactor-plan.md) 的 2026-12-18 更正；后续若要严格 40122 另批改代码与测试。
 - **F-05 / F-06（仅补 IP `failClosedValue` 断言；simulate configured + whitelist schema 漂移 + 179363 drift 未做）/ F-09 / F-08 的 `MfaGuard` 部分**：登记下轮 / 后续整理。
@@ -314,3 +321,71 @@ admin / desktop / miniapp / mobile-app 客户端、真实后端测试与三端�
 - 生成物：`apps/server/auth-admission-coverage.json` 的 committed digest 已过期（`76c50924…` → 当夜现算 `e9e17191…`，`handlers=258` / `controllers=58` / `missing=0` / `allZero=true`）；本轮未改该文件，由 lead 发布前统一 `pnpm walnut auth:manifest` 重生成并跑 `auth-manifest.committed.spec.ts`。
 - 文档门禁：`lint:docs-refs` / `lint:adr` / `lint:doc-ts` / `lint:doc-budget` / `build:docs` / 变更文档 `oxfmt --check` 的最终读数见 `reports/docs-final-gates-report.md`。
 - 其余验证与未验证边界见 `reports/auth-fix-report.md`、`reports/db-data-planes-and-demo-report.md`、`reports/db-data-planes-report.md`、`reports/deploy-integration-report.md`、`reports/dependency-upgrade-report.md`、`e2e/`；不把未跑的写成通过。
+
+## 9. 2026-12-19 Round2 收口
+
+> **口径**：本节是 round2 的最终收口记录；§8 的问题清单与未处理登记是 2026-12-18 夜间口径，已被本节更新
+> 的部分不再代表当前状态。**不写会腐烂的总数**：逐项测试命令、日志与读数见 gitignored
+> `verification-artifacts/2026-12-18-overnight/reports/`（尤其 `integration-round2.md`、
+> `auth-failclosed-round2-report.md`、`auth-policy-round2-report.md`）与 `reports/final-round2-summary.md`。
+
+### 9.1 修了哪些（Round2）
+
+| 项                                                    | 结果                                     | 要点 / 证据                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **F-04**                                              | **已 fail-closed（取代 D-05 接受风险）** | AT 校验、refresh 轮换、`isShareTokenAllowed` 全部消费 `resolveWithMeta.readFailed`：读失败 → 受控 **40122**，先于 shareToken / 身份一致性与任何写腿；读失败不写 60s 缓存，恢复即回源。见 `auth-failclosed-round2-report.md` §3.2。**剩余边界**：登录入口 → `shared.service.generateAuthTokens` 的签发仍用 `resolve()`，入口 `evaluateLoginEntry` 已 40122，但入口与签发之间瞬时失败窗口未消除（另批）。                                                                                                                                                                                                                                          |
+| **F-05**                                              | **已修复**                               | pre-auth Device / Sign 按合法声明端读 `(realm, clientType)` 策略行；缺失 / 非法声明回落 `(admin, admin-web)`；启用端由 validation 强制 `requireDevice && requireSign`，admin UI 启用态锁定并说明；`requireSign=false` 字段点名修正。见 `auth-policy-round2-report.md` §1。                                                                                                                                                                                                                                                                                                                                                                       |
+| **F-06**                                              | **已修复**                               | simulate `configured` 与真实 capabilities 同源；whitelist `minItems` 1 → 0，`failClosedValue=[]` 合法且 = 全部拒绝；新增 179363 16 键默认 / failClosed drift 守卫；catalog 版本递增。历史迁移冻结偏差（`ipBlackList='[]'`、whitelist 迁移 minItems=1）登记不改。见报告 §2。                                                                                                                                                                                                                                                                                                                                                                      |
+| **F-08（剩余）**                                      | **已修复**                               | `MfaGuard` 缺可选 `AuthPolicyService` 时全 realm `requireMfa=true` / `requireMfaSetup=true` / `visitorExempt=false`；正常装配下 app 显式 `require_mfa=false` 仍放行。                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| **AUTH-SEC-03**                                       | **已修复**                               | app realm 策略读失败 MFA fail-closed：读失败 / 未装配 / 非法快照时所有 realm 要求 MFA + setup、visitor 不豁免；未绑 → 40114、已绑未验证 → 40115；`REALM_POLICY.APP.policyFailureMode` 仍为 `floor`（MFA 作为独立安全底线例外，已在 contract 注释说明）。                                                                                                                                                                                                                                                                                                                                                                                         |
+| **`R3-B2-W-03`**                                      | **已关闭**                               | 新增日期型结构 migration `20261219-RefreshTokenActiveExpiredIndex.ts`：`idx_rt_active_expired ON auth_refresh_token (expired_at) WHERE revoked = false`；历史 34 个 migration 未改；隔离库全量 migrate / 索引 / 回滚幂等 / EXPLAIN 断言通过；`lint:db-migrations` 为 legacy 34 / 新增 1。**持久 Demo 库建于该迁移之前（34 口径），要使用需补跑 `migration:run`**。                                                                                                                                                                                                                                                                               |
+| **相邻修复（非 auth 审计项）**                        | 已落地                                   | CORS 契约头 `X-Sign-Mode` / `X-Sign-Key-Id` 进 `RequestHeaders`（`cors-sign-headers-round2.md`）；QR 信任写腿 / 交换腿 touch `last_active_at`（`qr-trust-round2.md`）；mobile F1 CORS / F2 风险锁 / F3 + F3-R MFA 状态机与 step-up 标记 / F4 logcat 脱敏（`mobile-defects-round2.md`、`cors-sign-headers-round2.md`）；desktop loopback 摘要请求自带桌面 UA（`desktop-loopback-round2.md`）；`--privacy redact` 真实 apply 与两处 bug 修复、持久 Demo 库（`db-demo-finalization-round2.md`、`backend/postgresql.md`、ADR 0050）；`@walnut/sign-sdk` 试点（`sign-sdk-round2.md`、ADR 0051、roadmap/client-sdk）；依赖升级（`deps-*-round2.md`）。 |
+| **F-01 / F-02 / F-03 / F-07 / AUTH-SEC-01 / 02 / 04** | 维持已修复 / 已处理                      | 2026-12-18 已落地；Round2 集成回归无回退。最终状态逐条见 [台账](./auth-module-audit-2026-12-15-ledger.md) §9.2。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+### 9.2 测试与验证
+
+- **集成回归（最终 HEAD `192f323c`，工作树 clean）**：`pnpm build`、`pnpm types:check`、`pnpm test`、
+  `pnpm walnut auth:manifest`（幂等）、`pnpm walnut lint:db-migrations`、`pnpm walnut build:docs`、
+  `pnpm walnut format:check` 均通过；`auth:manifest` 最终 digest 见 `integration-round2.md` §4。**未在线上 / 生产执行**。
+- **auth round2 定向证据**：F-04 / F-08 / AUTH-SEC-03 的定向与扩大单测、contract 测试、types / eslint 见
+  `auth-failclosed-round2-report.md` §4；F-05 / F-06 / R3-B2-W-03 的 server / admin 定向测试与隔离库迁移验证见
+  `auth-policy-round2-report.md` §4。**真实 PG/Redis 全量 `test:security` 未在 Round2 重跑**；`R3-B2-W-03`
+  的隔离库迁移测试是真实 PG 验证。
+- **真实端回归（Round2，按报告边界）**：Web OTP（邮箱 / 手机，仅 root；短信码读取为测试钩子）、WebAuthn 绑定 / 登录 /
+  解绑与备用码、QR 跨端（非相机扫码）、Desktop 安装态与 loopback 一键登录、Android mobile APK 均已由各自报告
+  记录；**均未替代真机矩阵 / LNA / SmartScreen 等外部发布门禁**。最终 HEAD 的 e2e 复跑由最终 e2e Agent 记录。
+- **文档门禁**：本轮文档更新后 `lint:docs-refs` / `lint:adr` / `lint:doc-ts` / `lint:doc-budget` / `build:docs` /
+  变更 md 的 `oxfmt --check` 读数见 `reports/docs-round2-final-report.md`。
+
+### 9.3 剩余 / 未决（不写成已关闭）
+
+1. **F-09 结构性债务仍未做**：大文件 / 多副本 / `@Optional` 依赖边界未做结构重构；179363 的 drift spec 只是机械守卫，
+   不等于完成重构。建议单独立结构整理批次。
+2. **`monitor/user/state` 40099 根因未修**：由 trust 写腿（`updateTrustedStatus(true)` 同步记 `lastActiveAt`）与
+   QR exchange 同事务 touch `last_active_at` 兜底；Web 心跳失败仍会存在，建议另立项跟踪根因。见 `qr-trust-round2.md`。
+3. **`audit:check` 基线 GHSA vite 未清**：deps round2 在 worktree 与 `496d8cca` 基线都实测 exit 1，仍有未覆盖的
+   `GHSA-p4f5-76q4-ffq7 / vite [critical]`（`apps/docs` 的 VitePress 1.6.4 锁定 vite 5.4.21，不在本批可升范围）；
+   本批未新增例外、未改 `audit-baseline.json`，**未写成已清**；集成阶段未重跑 `audit:check`。后续由 docs / 安全 owner
+   评估升级 VitePress / vite 或按三档登记例外并更新快照。
+4. **WebAuthn 审计小缺口**：绑定无专用 `AuthAudit` 事件、`mfa_verify` 无 factor、失败不产生 `AuthAudit`（解绑有
+   `mfa_credential_unbind`）；观察项，建议另立项补。
+5. **重复 signout → 40102**：每次退出后多一次重复 signout 返回 40102（非阻断）；OTP 仅 root 有 email / phone 绑定
+   （admin / developer 无，未改数据）。见 `e2e-webauthn-round2.md`、`e2e-otp-round2.md`。
+6. **F-04 残余窗口**：入口 → 签发路径的 `resolve()` 未切 `resolveWithMeta`（见 §9.1）。
+7. **历史迁移数据**：179363 曾把非法 `ipBlackList` 落为 `[]`（新 registry 的 failClosed 为 `['*']`）；不擅自改历史迁移或
+   生产数据，排查 SQL 见 `auth-policy-round2-report.md` §2.3，由数据 owner 决定是否人工纠正。
+8. **全仓 `pnpm lint` 仍非全绿**：`@walnut/scripts#lint` 基线 92 errors（round2 之前既有，见 `integration-round2.md` §6），
+   其余 workspace 通过；不在本轮扩面修复。
+9. **外部发布门禁仍未执行**：真机 / OS 深链 / LNA / SmartScreen / 微信真机、多副本部署与 staging 演练、30 天生产观察、
+   旧身份行 / 旧配置清理、`prepush` / push / 真实发版与 Demo 数据平面线上首次 apply。`auth:manifest` 已由集成批次
+   重生成并幂等验证。
+10. **数据平面边界**：`--privacy redact` 已在隔离库真实 apply；`--target-dsn` 不自动识别 production、无来源标记 /
+    防回环靠「发版只走 bundle」、持久 Demo 库无可登录账号且 `shared_area` 为空、Demo 库为 34 migration 口径等见
+    `db-demo-finalization-round2.md` 与 `backend/postgresql.md`；`--privacy keep` 真实 apply 未做。
+
+### 9.4 提交状态
+
+- `main` @ `192f323c`：round2 代码 / 依赖 / sign SDK / 文档改动已集成并 clean，**未 push**；`prepush` / CI 未跑。
+- 本页 §9、台账 §9、kernel 风险表、`backend/modules/auth.md` / `request-security.md` 等长期文档更新与
+  `verification-artifacts/` 报告由 lead 统一提交；原始日志 / 截图 / 凭据不提交。
+- 最终 HEAD 的 e2e 复跑结论由最终 e2e Agent / lead 更新；本页不代替其读数。

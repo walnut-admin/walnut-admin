@@ -119,7 +119,7 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 | [0050](./0050-database-data-planes-demo-prod-sync.md)                  | 数据库数据平面——Demo ↔ Prod 受控双向同步、可加性 schema、Prod 真实数据回灌与日期化 migration                  | Accepted |
 | [0051](./0051-client-sdk-auth-and-logging-boundaries.md)               | 客户端 SDK 的下沉边界——认证编排与日志可观测的纯内核 + 端适配                                                  | Proposed |
 
-> 已登记的 ADR 除 [0051](./0051-client-sdk-auth-and-logging-boundaries.md) 为 `Proposed`（调研完成、未开工）外均为 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
+> 已登记的 ADR 除 [0051](./0051-client-sdk-auth-and-logging-boundaries.md) 为 `Proposed`（**2026-12-19 签名 SDK 试点已实现**；认证编排与日志可观测仍按方向 / 未开工）外均为 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被
 > [0031](./0031-rust-toolchain-migration.md) **部分取代**；[0032](./0032-backend-tsconfig-single-source-and-build-assertions.md)
 > 的 Decision 5（`module: nodenext` 本轮不采用）已被 [0033](./0033-server-esm-migration.md)
@@ -148,6 +148,13 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 > Demo ↔ Prod 受控双向同步、可加性 schema、Prod 真实数据回灌与日期化 migration；[0051](./0051-client-sdk-auth-and-logging-boundaries.md)
 > （Proposed）记录客户端 SDK 的下沉边界——认证编排与日志可观测的纯内核 + 端适配。0051 只记录边界与方向，
 > A1 / L1 起的实现批次均未开工。
+>
+> **2026-12-19 追记**：[0051](./0051-client-sdk-auth-and-logging-boundaries.md) 的 **Status 保持 `Proposed`**，
+> 但其「请求签名 SDK」试点已实现：新增 `@walnut/sign-sdk`（tsdown + obfuscator 单行 IIFE、mobile / miniapp /
+> admin 试点、文档页与 CORS 契约头 `RequestHeaders.SIGN_MODE` / `SIGN_KEY_ID`），是对 Decision 5 的
+> **部分修订**；认证编排（A1/A2）与日志可观测（L1+）仍是方向、未开工，`40122` 终态语义仍待裁决。
+> 见 0051 的 `Implementation Progress` 与 [客户端 JSSDK 路线图](../roadmap/client-sdk.md)。[0050](./0050-database-data-planes-demo-prod-sync.md)
+> 补记持久 Demo 库与 `--privacy redact` 真实 apply、日期化 migration 的隔离库验证（状态仍 `Accepted`）。
 
 ## 补充文档
 

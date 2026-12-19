@@ -183,10 +183,46 @@ ObjectId 经 uuid v5 派生，派生实现见 `tooling/scripts/src/db/uuid5.ts`�
 ### 通道 2：Prod → Demo（手动 / 运维触发，不在发版中自动执行）
 
 - **默认保留真实业务值**：用户昵称、设备、日志、位置等业务数据进入 gitignored 的本地 Demo 库，以便演示仍能看出真实用户与设备活动；口令、身份凭据、MFA/OAuth/微信绑定、会话、密钥与策略配置永不同步。
-- **不落 git、不再反射**：回灌数据只存在本地 Demo 库与 gitignored 的备份/运行产物中，不写回 `apps/server/db/demo/`，不进 Release；发版侧固定以 bundle 为 Demo → Prod 源，因此回灌行不会被带回去（**当前实现无来源标记，防回环靠「发版只走 bundle」这条操作约定**，见通道 1 第 5 条）。报告不含 DSN 密码或行值，只含计数、摘要、冲突键（skip 明细含自然键 / FK 列名与 UUID 代理键，不含姓名 / 邮箱等行值）；`backup.json` 含目标行原值、只落 gitignored 本地目录；需要可分享的脱敏副本时显式加 `--privacy redact`（引用保持的确定性假名化/掩码；本轮只在 dry-run 验证，未做真实 PG apply）。
+- **不落 git、不再反射**：回灌数据只存在本地 Demo 库与 gitignored 的备份/运行产物中，不写回 `apps/server/db/demo/`，不进 Release；发版侧固定以 bundle 为 Demo → Prod 源，因此回灌行不会被带回去（**当前实现无来源标记，防回环靠「发版只走 bundle」这条操作约定**，见通道 1 第 5 条）。报告不含 DSN 密码或行值，只含计数、摘要、冲突键（skip 明细含自然键 / FK 列名与 UUID 代理键，不含姓名 / 邮箱等行值）；`backup.json` 含目标行原值、只落 gitignored 本地目录；需要可分享的脱敏副本时显式加 `--privacy redact`（引用保持的确定性假名化/掩码；**2026-12-19 Round2 已在隔离库真实 apply 并修复两处 bug，见本节下方「持久 Demo 库与 `--privacy redact` 真实 apply」**）。
 - **保 FK 与关联**：保留 Prod 的 UUID 代理键；实体表全量同步，`sys_log_auth` / `sys_log_operate` / `app_error` 可按 `--since <ISO>` 做事件增量；写入顺序按目标库 FK 拓扑，缺父行的行级跳过并级联报告。
 - **目标保护**：目标 profile / env 文件名被识别为 production（如 `production` / 含 `production`）时拒绝、源与目标为同一库时拒绝；`--target-dsn` 不做自动识别，用 DSN 时由操作者确保指向本地 Demo 库。写前备份受影响行，失败整笔回滚，提供 `restore`。备份含目标环境行数据，属于本地敏感文件，不提交、不上传 artifact。
 - **真实数据 ≠ 模板数据**：演示模板由 `db-demo-seed` 生成（确定性、可重复、真实感但为合成数据、无真实凭据），进入 `apps/server/db/demo/` 后可审阅、可哈希；Prod 回灌的真实行只留在本地 Demo 库，不进入模板源。
+
+#### 持久 Demo 库与 `--privacy redact` 真实 apply（2026-12-19 Round2）
+
+2026-12-19 的 Round2 在本地 PG 上把「空库 → migration → base seed → demo bundle」与「隔离源 → 脱敏目标」
+两条链路真实跑通（**未写 dev `walnut_pg`、未写生产、未 FLUSH**；逐项读数 / 边界见 gitignored 的
+`verification-artifacts/2026-12-18-overnight/reports/db-demo-finalization-round2.md`）：
+
+- **持久 Demo 库 `walnut_demo_20261219`**（本地 `127.0.0.1:5432`，PG 18.6）：`walnut_demo` 本身不符合
+  `^walnut_demo_[a-z0-9_]+$` 命名闸，故用带日期后缀名。空库执行 **34 个 migration** → `db:seed:pg`
+  （10 表，**未传 `--admin`**）→ `db:demo:seed --apply` **556 行 / 校验 55/55**；重跑 `--apply` 0 写入且
+  55/55，`--verify-db` 55/55。16 张 demo 表共 798 行（bundle 556 + base seed 242）；逻辑孤儿 0；约束 / 索引
+  计数与同口径 fresh 库一致。库保留在本机，未提交任何 DB / 数据文件。**`--admin` 未写入**。
+- **Demo 库不是开箱即用的可登录 Demo**：`sys_user_identity` / `sys_user_mfa` 等凭据与私有表为空（有意不发口令 /
+  MFA / 会话 / 策略私表），没有可登录账号；`shared_area=0`（需要行政区划级联时另行导入）；`NODE_ENV=demo` 不是
+  应用运行时合法 profile。适合 SQL / 报表 / 只读分析；要作为可登录演示需另建 `--admin` 凭据并处理
+  `shared_area`（本轮未做）。
+- **`--privacy redact` 已真实 apply**：隔离源 `walnut_admin_manual_20261218_fresh`（只读）→ 克隆目标
+  `walnut_demo_redact_20261219`；15 表 / 源 445 行 → **insert 201 / update 2 / unchanged 240 / skip 2**
+  （写入 203 行；`conflicts=0`；exit 0）；同源目标再跑 dry-run 0/0/443/2（幂等）。写后独立扫描：报告 / 计划 /
+  审计里的源库特定值 0 命中；假名（`usr_…` / `d1_…` / `设备-…` / `vis_…`）全部 changed 且 pattern 通过；凭据 /
+  私有表目标全 0；`sys_log_auth` / `sys_user_device` / `app_monitor_user` 的跨表假名可 JOIN；仅保留粗粒度
+  `LOCAL` 位置与 UA 版本号假阳性，2 条 `sys_role_menu` skip 是源 / 目标 menu 版本差（缺父行），非脱敏缺陷。
+- **真实 apply 发现并修复的两个 bug（`tooling/scripts/src/db/data-planes/privacy.ts`）**：① `device_id` 假名原为
+  `dev_`+16hex，违反 `ck_device_device_id_form`（`^d1_[0-9a-f]{32}$`），首次真实 apply 失败并整笔回滚 → 改为
+  `d1_`+32hex（确定性 HMAC 与跨表引用不变）；② `app_error.headers` 的 `x-sign` / `x-fingerprint` / `x-nonce` 以及
+  `cookie` / `authorization` 兜底原样残留（其中 `x-fingerprint` 与源 `visitor_id` 同值）→ `SENSITIVE_KEY_PATTERN`
+  扩充后复测通过，非敏感头（`host` / UA 等）保留。对应单测已补。**`--privacy keep` 真实 apply 未做**。
+- **新日期型结构 migration**：`20261219-RefreshTokenActiveExpiredIndex.ts`（`idx_rt_active_expired`，见
+  [台账](../plans/auth-module-audit-2026-12-15-ledger.md) §9.3）已在隔离库验证（全量 migrate、索引 / 回滚幂等、
+  `EXPLAIN` 命中）；`lint:db-migrations` 口径是 **历史 34 个冻结 + 1 个新增结构迁移**。**持久 Demo 库与 redact
+  目标建于该迁移之前（34 迁移口径）**，未自动补跑；继续使用前需 `migration:run`（34 → 35）并复验，见
+  `reports/db-demo-finalization-round2.md` §7。
+- **已知边界**：`--target-dsn` 不自动识别 production（用 DSN 时由操作者自证目标非生产）；无来源标记，防回环靠
+  「发版只走 bundle」；redact 自然键按脱敏后的值比较，跨 PK 冲突可能识别不到；默认 pepper 仅适合本地（真实敏感源
+  务必设置并固定保存 `DB_DATA_PLANE_PSEUDONYM_KEY`）；报告仍含本地 DB host `127.0.0.1`；`backup.json` 是本地敏感
+  文件不得上传；源为本地非生产快照，未覆盖真实 Prod 数据规模 / 边界值。完整清单见报告 §4。
 
 ### 通道 3：Dev → Prod 结构演进与 migration 边界
 
@@ -227,7 +263,7 @@ pnpm walnut lint:db-migrations
 - 默认输出到 gitignored 的 `apps/server/.tmp/db-data-plane/<runId>/`：`plan.json`、`report.json`、`audit.jsonl` 与 apply 时的 `backup.json`；`--out-dir` 指定的是**本次 run 目录本身**（不会再追加 runId），所以部署里 dry-run 与 apply 分别写 `/app/logs/db-data-plane/<时间戳>/dry-run` 与 `/apply`，避免 apply 覆盖 dry-run 报告。`/app/logs` 是 `deploy/docker-compose.yml` 里 backend 的宿主机 `./logs` bind mount，子目录由 CLI 创建。
 - manifest 校验：格式版本、文件 sha256、行数、列集、主键、允许表、bundle 内主键/自然键唯一；源与目标同库拒绝；无 `--apply` 的 dry-run 以只读事务运行。
 - apply 单事务：校验 → 行级备份 → 分批写 → 重读校验 → 提交；任何失败回滚。`restore` 按备份逆操作，运行后被别人改过的行默认跳过并报告（`--force` 才覆盖）。
-- **发版接入与验证边界**：`release.yml` 把 `apps/server/db/demo/`（含 `manifest.json` / `schema.json`）打入 seed 资产的 `staging/demo/`；`deploy.yml` 在 `db:seed:pg` 之后执行 `demo-to-prod` dry-run → `--apply`（有 `schema.json` 时带 `--schema-file`），失败阻断部署并把 report / audit / backup 回拷到宿主机 `deploy/db-data-plane-runs/<时间戳>/`（含敏感行值的 `backup.json` 只留服务器本地、不上传 artifact；只保留最近若干份）。**本轮未实跑线上 / Docker**：验证为 `tooling/scripts/src/db/__tests__` 纯单测 + 隔离 PG 手工 CLI 实测（非自动化 PG 集成测试），读数见 gitignored 的 `verification-artifacts/2026-12-18-overnight/reports/db-data-planes-and-demo-report.md`（收口综合） / `db-data-planes-report.md` / `deploy-integration-report.md`；破坏性 schema 变更、`--allow-new-tables` 的既有未登记表分支等只有单测 / 早期产物。线上首次应用前须确认目标、备份、发版窗口与回滚负责人。对尚未执行 `db:seed:pg` 的库 dry-run 时，演示数据引用 seed 菜单的少量 `sys_role_menu` 行可能因缺父行被跳过（非 demo 数据缺陷；发版顺序 seed 在前，父行已存在于 `apps/server/db/seed/sys_menu.json`）。`deploy` 操作步骤与 Prod → Demo 回灌命令见 [部署说明](https://github.com/walnut-admin/walnut-admin/blob/main/deploy/README.md)。
+- **发版接入与验证边界**：`release.yml` 把 `apps/server/db/demo/`（含 `manifest.json` / `schema.json`）打入 seed 资产的 `staging/demo/`；`deploy.yml` 在 `db:seed:pg` 之后执行 `demo-to-prod` dry-run → `--apply`（有 `schema.json` 时带 `--schema-file`），失败阻断部署并把 report / audit / backup 回拷到宿主机 `deploy/db-data-plane-runs/<时间戳>/`（含敏感行值的 `backup.json` 只留服务器本地、不上传 artifact；只保留最近若干份）。**本轮未实跑线上 / Docker**：验证为 `tooling/scripts/src/db/__tests__` 纯单测 + 隔离 PG 手工 CLI 实测（非自动化 PG 集成测试），读数见 gitignored 的 `verification-artifacts/2026-12-18-overnight/reports/db-data-planes-and-demo-report.md`（收口综合） / `db-data-planes-report.md` / `deploy-integration-report.md`，以及 Round2 的持久 Demo 库 / redact 真实 apply 读数 `db-demo-finalization-round2.md`；破坏性 schema 变更、`--allow-new-tables` 的既有未登记表分支等只有单测 / 早期产物。线上首次应用前须确认目标、备份、发版窗口与回滚负责人。对尚未执行 `db:seed:pg` 的库 dry-run 时，演示数据引用 seed 菜单的少量 `sys_role_menu` 行可能因缺父行被跳过（非 demo 数据缺陷；发版顺序 seed 在前，父行已存在于 `apps/server/db/seed/sys_menu.json`）。`deploy` 操作步骤与 Prod → Demo 回灌命令见 [部署说明](https://github.com/walnut-admin/walnut-admin/blob/main/deploy/README.md)。
 
 ### 与既有 `db:seed:pg` / `db:export:pg` 的关系
 

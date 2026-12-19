@@ -92,7 +92,7 @@
 - 报告 / 审计日志只含计数、哈希、UUID 代理 ID 与跳过原因，不含姓名/邮箱/手机/IP 等行值（skip 明细含自然键 /
   FK 列名）；`backup.json` 含目标行原值，属 gitignored 本地敏感文件、不得上传；需要可分享的脱敏副本时显式
   使用 `--privacy redact`（引用保持的确定性假名化/掩码），而不是默认把本地回灌变假。`--privacy redact`
-  本轮只有 dry-run 证据。
+  在 2026-12-18 夜间只有 dry-run 证据；**2026-12-19 Round2 已在隔离库真实 `--apply` 验证**（见 Implementation Progress）。
 
 ## Decision 5: migration 只做结构，历史冻结；今后按日期命名
 
@@ -156,16 +156,35 @@
   `--privacy redact` dry-run）、restore、schema-diff、干净目标首次 apply（新建表 + FK + 索引 + 全量 bundle
   写行）、重跑幂等与 restore 回退，`lint:db-migrations` 通过。**真实 PG 为 CLI 实测产物，不是自动化 PG
   集成测试**；`--allow-new-tables` 对既有未登记表、ADD COLUMN 首次 apply、破坏性 schema-diff 的 exit 1
-  仅有纯单测 / 早期产物；`--privacy redact` 只有 dry-run 证据。
+  仅有纯单测 / 早期产物；`--privacy redact` 的 2026-12-18 证据只有 dry-run（Round2 真实 apply 见下）。
 - 发版接入（工作区）：`release.yml` 把 `apps/server/db/demo/` 打入 seed 资产的 `staging/demo/`（要求
   `manifest.json`）；`deploy.yml` 在 `db:seed:pg` 后执行 `demo-to-prod` dry-run → `--apply`（bundle 自带
   `schema.json` 时显式 `--schema-file`），失败阻断并回拷 report / audit / backup 到服务器本地
   `deploy/db-data-plane-runs/<时间戳>/`（含行值的 `backup.json` 仅本地、不上传 artifact；保留最近若干份）；
   `deploy/README.md` 记录发版顺序、Prod→Demo 手动回灌（无 workflow）、回滚与清理。**未在线上 / Docker
   实跑**，workflow 只做静态校验。
+- **2026-12-19 Round2（持久 Demo 库 + `--privacy redact` 真实 apply；本地隔离环境，未写生产 / dev）**：
+  - 持久 Demo 库 **`walnut_demo_20261219`**：空库 → 34 migration → `db:seed:pg`（未传 `--admin`）→
+    `db:demo:seed --apply` **556 行 / 55/55 校验**；重跑 0 写入、`--verify-db` 55/55；16 张 demo 表 798 行
+    （bundle 556 + base seed 242）；逻辑孤儿 0；库保留本机、未提交任何 DB 文件。
+  - **`--privacy redact` 真实 apply**：隔离源 `walnut_admin_manual_20261218_fresh`（只读）→ 目标
+    `walnut_demo_redact_20261219`；15 表 / 源 445 行 → insert 201 / update 2 / unchanged 240 / skip 2（写 203 行，
+    exit 0）；再跑 dry-run 0/0/443/2（幂等）；写后独立扫描未见源库特定 PII / 凭据，假名与跨表 JOIN 通过。
+  - 真实 apply 发现并修复两处隐私 bug（`tooling/scripts/src/db/data-planes/privacy.ts`）：`device_id` 假名由
+    `dev_`+16hex 改为 `d1_`+32hex（原值违反 `ck_device_device_id_form`，首次真实 apply 失败并整笔回滚）；
+    `SENSITIVE_KEY_PATTERN` 补齐 `x-sign` / `x-fingerprint` / `x-nonce` / `cookie` / `authorization`（原在
+    `app_error.headers` 原样残留，其中 `x-fingerprint` 与源 `visitor_id` 同值）；均补单测。
+  - **Decision 5 的日期化 migration 落点**：新增结构迁移 `20261219-RefreshTokenActiveExpiredIndex.ts`
+    （`idx_rt_active_expired`，无 DML）；历史 34 个 migration 冻结不改，`lint:db-migrations` 口径为
+    **历史 34 + 新增 1**；已在隔离库验证全量 migrate / 索引 / 回滚幂等 / EXPLAIN。**持久 Demo 库与 redact 目标
+    建于该迁移之前（34 口径），未自动补跑**；继续使用前需 `migration:run`（34 → 35）并复验。
+  - 边界：`--privacy keep` 真实 apply 未做；`--target-dsn` 不自动识别 production；无来源标记（防回环靠
+    「发版只走 bundle」）；Demo 库没有可登录账号（`sys_user_identity` / `sys_user_mfa` 等为空、`--admin` 未写入）、
+    `shared_area=0`、`NODE_ENV=demo` 不是应用 profile；redact 自然键按脱敏后的值比较；默认 pepper 仅适合本地。
+    读数与完整边界见 gitignored 的 `verification-artifacts/2026-12-18-overnight/reports/db-demo-finalization-round2.md`。
 - 已知边界：发版 Demo→Prod 固定走 `--source-dir` bundle（见 Decision 4）；`--target-dsn` 不做 production
-  自动识别（`isProductionSpec` 只认 profile / env 文件名）；`--privacy redact` 仅 dry-run 验证。线上首次
-  应用前须确认目标、备份、发版窗口与回滚负责人。
+  自动识别（`isProductionSpec` 只认 profile / env 文件名）；`--privacy redact` 已在隔离库真实 apply（Round2），
+  `--privacy keep` 真实 apply 未做。线上首次应用前须确认目标、备份、发版窗口与回滚负责人。
 
 ## Related
 

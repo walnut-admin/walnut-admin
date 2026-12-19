@@ -149,8 +149,9 @@
 
 **中性 / 进行中**
 
-- 当前 **Status: Proposed**：A0（认证可行性）与 L0（日志行业调研）已完成（2026-12-18）；A1 与 L1 起
-  均未开工。`40122` 裁决、包名 / 完整 scope、`logging` 优先级与采集边界仍待 lead / 所有者拍板。
+- 当前 **Status: Proposed**：A0（认证可行性）与 L0（日志行业调研）已完成（2026-12-18）；**2026-12-19
+  签名 SDK 试点已实现**（部分修订 Decision 5，见 Implementation Progress），但 A1（认证编排）与 L1（日志）
+  仍未开工。`40122` 裁决、包名 / 完整 scope、`logging` 优先级与采集边界仍待 lead / 所有者拍板。
 - 现有 `@walnut/client/auth/opaque` 暂留 platform-web（admin、mobile 使用；miniapp 不可依赖）；
   是否在 A3 收敛只影响协议编排，不迁移密码学 / WASM。
 - 完整调研证据（四端矩阵、接口草案、风险 / 测试 / ROI、行业来源）在 gitignored 的夜间留痕目录，不入库；
@@ -175,6 +176,13 @@
 - **对 Decision 5 的关系**：本试点**部分修订**了「不建独立请求签名 SDK」的结论：仅限 canonical 组装 + HMAC + 协议头，
   「不建风控 SDK / 客户端不是安全判定方」不变；`Status` 保持 `Proposed`，是否把该试点升格为正式决策（或新增 ADR）待评审。
   认证编排（A1/A2）、日志线（L1+）仍未开工。
+- **集成收口（2026-12-19）**：sign SDK 分支已并入 `main` @ `192f323c`（未 push）；与 `cors-fix-2` 统一为
+  `@walnut/contract` 的 `RequestHeaders` 为唯一真源（`SIGN_MODE` / `SIGN_KEY_ID`，CORS `allowHeader` 自动派生），
+  重建 contract + server dist 后 Android stock 真机 `OPTIONS` 204 含两个签名头并经 MFA / profile / signout
+  全链路复测通过（`cors-sign-headers-round2.md`）；`@walnut/sign-sdk` 单测 / 构建、mobile / miniapp / admin
+  试点与全仓 build / types / test 在集成回归通过（`sign-sdk-round2.md`、`integration-round2.md`）。
+  **`Status` 仍为 `Proposed`**：Decision 5 只被签名试点部分修订；认证编排 A1/A2 与日志 L1+ **没有开工**
+  （`auth-flow` / `logging` 候选包未创建），`40122` 终态语义仍未裁决。
 - **证据**：包 README 与文档站「请求签名 SDK」页；逐条测试 / 产物读数见 gitignored 的
   `verification-artifacts/2026-12-18-overnight/reports/sign-sdk-round2.md`（不入库）。
 

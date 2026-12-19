@@ -517,7 +517,7 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 
 读取顺序：进程内缓存（60s）→ DB 行 → 内置契约 / Policy Center 默认（**`AUTH_CLIENT_*` /
 `AUTH_DEFAULT_ABSOLUTE_TTL_*` 与 `client-policy.env.ts` 的 env 兜底层已随 ADR 0046 移除**；旧 env 按
-未知键忽略）。表缺失 / 查询失败回落默认，不阻断登录。`auth.client-policy` 族在 Policy Center 中为
+未知键忽略）。`resolve()` 仍以内置默认作为「行缺失 / 读失败」的可用性兜底，但 **`readFailed=true` 不代表可以按默认放行（2026-12-19 Round2：F-04 / F-08 / AUTH-SEC-03）**：登录入口、CAP / Device / Sign 等义务面、AT 校验、refresh 轮换与 `isShareTokenAllowed` 全部消费 `resolveWithMeta.readFailed` —— 读失败按受控 **40122** 拒绝（CAP / Device / Sign 取最严默认）；MFA 读失败时所有 realm 要求 MFA + setup、visitor 不豁免（未装配 `AuthPolicyService` 同样），不再回落 `require_mfa=false` 的账号级基线；读失败不写 60s 缓存，恢复即回源。正常 `status=false` 仍 40122；正常可读的 `require_mfa=false` 仍按显式配置。`auth.client-policy` 族在 Policy Center 中为
 `enforce-only`（安全策略行不接受 observe）。**地板（第二轮复审）**：clientType 由客户端自报，未配置端会落到内置默认；因此同 realm 只要有任一策略行，未配置端也会被拉到已配置行的最严值（`max_sessions` / `absolute_ttl_seconds` 取最小，`on_new_login` 取最严，`require_*` 取或；`replace_scope` / `share_token` 不参与地板）。**地板只作用于未配置端**：已配置端保留自己的档位，`absolute_ttl_seconds=null` 继续按 `REALM_POLICY` 默认（admin 7 天 / app 30 天）解析。语义：
 
 - `reject`：同设备已有现役 RT → 40109；超过 `max_sessions` 或 `allow_concurrent=false`
@@ -546,10 +546,13 @@ P1-7 的初始完成范围是 **admin-web / admin-desktop**；K7c 起四端都�
 | `require_mfa_setup`      | MFA Guard / 策略       | `NULL` 继承 `REALM_POLICY.mfaSetupRequired`（admin true / app false）；显式覆盖，`require_mfa=true` 时强制                                                                                      |
 
 clientType 解析（`libs/guards/src/guards/client-profile.ts`）：已登录请求只取 AT `ct`
-（服务端签发，权威）；**未登录一律按默认 `admin-web`**，忽略 header/body/query 自报值
-（否则匿名请求可自报 `admin-desktop` 选到 `require_cap=false`）。策略读取失败时
-Device / Sign / CAP 按默认最严档位执行，MFA 回落 `require_mfa=false` 的账号级基线
-（原生端仍对 `mfaSetup=false` 放行）。
+（服务端签发，权威）；未登录时该 helper 默认 `admin-web`（忽略自报值选通道 / 兜底档位，避免匿名请求自报
+`admin-desktop` 选到 `require_cap=false`）。**F-05（2026-12-19）起 pre-auth 的 Device / Sign 义务改由
+`AuthPolicyService` 按 `request.auth.declaration` 的合法声明端选择 `(realm, clientType)` 策略行**：声明缺失 /
+非法 → `(admin, admin-web)` 最严兜底；声明是自报、只用于选行不证明身份，且 `status=true` 的端由 validation 强制
+`requireDevice=true && requireSign=true`（admin UI 启用态锁定并说明），因此伪造声明不能降档。**策略读取失败
+（2026-12-19）**：Device / Sign / CAP 按最严默认执行；MFA 对全 realm 要求 MFA + setup、visitor 不豁免（未装配
+`AuthPolicyService` 同样），不再回落 `require_mfa=false` 的账号级基线。
 
 **认证层的设备来源门控**：JWT strategy / WS 握手 / 匿名心跳的已验证身份用
 `getWalnutAdminDeviceIdWithSource` 保留来源 —— AT `ct` 为 `admin-web` / `admin-desktop`

@@ -1,4 +1,4 @@
-﻿# 依赖安全治理：三档处置、门禁与对账
+# 依赖安全治理：三档处置、门禁与对账
 
 > **这一页回答什么**：拿到一条漏洞告警该走哪条路、门禁什么时候会红、红了怎么办、
 > GitHub 侧的告警看板怎么和 pnpm 侧的例外登记对账。
@@ -241,6 +241,11 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 - audit 快照的复核：与例外登记同期做；`audit:check` 提示「快照里已无命中」时，
   删除对应条目并提交（那就是清账动作）。`audit:check` 运行 `pnpm audit` 全量后先扣除
   例外登记覆盖的 GHSA，只与快照比较待处理集合（只减不增语义不变）。
+  **2026-12-19 现状（未清，不要写成已清零）**：依赖升级批次（deps round2）在 worktree 与 `496d8cca`
+  基线实测 `pnpm walnut audit:check` 均 exit 1；除例外登记覆盖的命中外，仍有未覆盖的待处理
+  `GHSA-p4f5-76q4-ffq7 / vite [critical]`（`apps/docs` 的 VitePress 1.6.4 锁定 vite 5.4.21，不在该批可升范围）。
+  该批未新增例外、未改 `audit-baseline.json`，也没有把它洗绿；集成回归未重跑 `audit:check`。后续由 docs / 安全
+  owner 评估升级 VitePress / vite（带修复版本）或按三档登记例外并更新快照；在此之前不得把 `audit:check` 写成已通过。
 - 投影的复核：改 `dependency-exceptions.yaml` 或快照后重跑 `pnpm walnut security:reconcile
   --emit-osv-config` 与 `--emit-triage-rule`（`osv-config.test.ts` / `triage-rule.test.ts`
   会拦「真源改了、投影没重生成」）；`effectiveUntil` 到期复红是设计信号，续期前先按判据复核条目仍成立。

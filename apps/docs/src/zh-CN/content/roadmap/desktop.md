@@ -15,6 +15,13 @@
 > **一句话判断**：桌面端的「深链一键登录 + D4b 渐进增强 + 双域 + 标准 CAP」工程已闭环（含 2026-12-17 最新
 > NSIS 0.2.8 实际安装到 `D:\walnut-verify\installed-final`、loopback `47822` 与诊断页实测）；剩下的是真实更新首 tag、OS / LNA /
 > SmartScreen 人工验收与分发收口；壳保持薄，不要重写登录协议，也不要在壳里新造会话或权限判定。
+>
+> **2026-12-19 Round2 追记**：安装态真实登录 / 诊断 / Policy Center / 登出与受保护路由重定向经
+> `e2e-desktop-round2.md` 验证通过；Web → loopback 一键登录原被 Bot 守卫 40608 拦（主进程摘要请求未带 UA）。
+> 修复：主进程摘要请求显式带壳的 Chrome-like 第一方 UA（含 `@walnut/desktop/<version>`，
+> `ensureDesktopSummaryUserAgent` / `getSummaryUserAgent`），**不改服务端守卫、不放宽 Bot 检查**；重新打包安装后
+> 真实跨端一键登录 10/10 通过（`desktop-loopback-round2.md`）。真实 LNA 弹窗 / OS 深链 / SmartScreen / 自动更新
+> 首 tag 仍为人工发布门禁；最终 HEAD 的 e2e 复跑由最终 e2e Agent 记录。
 
 ## 0. 定位与边界
 
