@@ -26,27 +26,27 @@ apps/admin（UI：路由/通知/弹窗/store/i18n/登录协议/业务 API 函数
 
 - **只依赖** `@walnut/contract`（码 / 路由常量 / ResponseBase）、`@walnut/utils`（`http-envelope` 纯函数）、
   `@walnut/http`（仅 `./axios` 入口）。**不依赖** Vue / Naive UI / vue-router / Pinia / vue-i18n / `@walnut/client` /
-未来认证/会话 SDK（尚未落地）/ `@walnut/sign-sdk` / `apps/*`。
+  未来认证/会话 SDK（尚未落地）/ `@walnut/sign-sdk` / `apps/*`。
 - **core 零 axios / 零 DOM**：`code-policy / endpoints / envelope / request-state / errors / end-session / runtime` 不 import axios、
   `@walnut/http` 或 DOM 全局；只有 `src/axios.ts` 接触 `@walnut/http` 与 axios 类型。
 - **无模块级可变状态**：`createBusinessRuntime` / `createSessionEndCoordinator` 都是 per-client 实例；
-刷新 / 签名材料的单飞在 `SessionPort` 实现里（admin 首版桥接旧 store 单飞；未来认证/会话 SDK 实现）。
+  刷新 / 签名材料的单飞在 `SessionPort` 实现里（admin 首版桥接旧 store 单飞；未来认证/会话 SDK 实现）。
 - **UI 副作用全部经 typed callbacks/ports**：通知文案、路由名、弹窗、i18n、CAP 交互、VerifyAuth、store 清理都在端；
   共享层只给 `code / kind / reason / meta`。
 
 ## 2. 导出面（子路径入口）
 
-| 子路径 | 内容 |
-| --- | --- |
-| `@walnut/request/axios` | `createBusinessAxiosClient(options): Axios`（返回 `@walnut/http` 的 `Axios`；`AppAxios` 形状不变）；axios 模块增强 `_walnut` |
-| `@walnut/request/runtime` | `createBusinessRuntime(options)`（transport-agnostic 的 `prepare / interpret / handleTransportError / isStale / endSession`） |
-| `@walnut/request/code-policy` | `DEFAULT_CODE_POLICY`、`resolveCodePolicy`、`classifyHttpStatus`、`isSuccessEnvelope`、`errorKindForPolicy` |
-| `@walnut/request/endpoints` | `DEFAULT_ENDPOINT_RULES`、`createEndpointResolver`、`resolveEndpointPolicy`、`isRetryAllowed` |
-| `@walnut/request/end-session` | `createSessionEndCoordinator`（单飞 revoke once → clear once → onSessionExpired once） |
-| `@walnut/request/request-state` | `createRequestState` / `cloneRequestState` / `spendRetry` / `isStaleAttempt` / `withSentSession` |
-| `@walnut/request/envelope` | `decodeEnvelope`（复用 `@walnut/utils/http-envelope`；保留 `meta / requestId / hasEnvelope`） |
-| `@walnut/request/errors` | `BusinessRequestError`、`isBusinessRequestError`、`isCanceledError`、`patchBusinessError` |
-| `@walnut/request/types` / `ports` / `session-port` | `RequestPolicy` / `RequestState` / `SessionPort` / `EffectPorts` 等类型 |
+| 子路径                                             | 内容                                                                                                                          |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `@walnut/request/axios`                            | `createBusinessAxiosClient(options): Axios`（返回 `@walnut/http` 的 `Axios`；`AppAxios` 形状不变）；axios 模块增强 `_walnut`  |
+| `@walnut/request/runtime`                          | `createBusinessRuntime(options)`（transport-agnostic 的 `prepare / interpret / handleTransportError / isStale / endSession`） |
+| `@walnut/request/code-policy`                      | `DEFAULT_CODE_POLICY`、`resolveCodePolicy`、`classifyHttpStatus`、`isSuccessEnvelope`、`errorKindForPolicy`                   |
+| `@walnut/request/endpoints`                        | `DEFAULT_ENDPOINT_RULES`、`createEndpointResolver`、`resolveEndpointPolicy`、`isRetryAllowed`                                 |
+| `@walnut/request/end-session`                      | `createSessionEndCoordinator`（单飞 revoke once → clear once → onSessionExpired once）                                        |
+| `@walnut/request/request-state`                    | `createRequestState` / `cloneRequestState` / `spendRetry` / `isStaleAttempt` / `withSentSession`                              |
+| `@walnut/request/envelope`                         | `decodeEnvelope`（复用 `@walnut/utils/http-envelope`；保留 `meta / requestId / hasEnvelope`）                                 |
+| `@walnut/request/errors`                           | `BusinessRequestError`、`isBusinessRequestError`、`isCanceledError`、`patchBusinessError`                                     |
+| `@walnut/request/types` / `ports` / `session-port` | `RequestPolicy` / `RequestState` / `SessionPort` / `EffectPorts` 等类型                                                       |
 
 ## 3. 请求元数据（调用方 API）
 
@@ -76,26 +76,26 @@ getAppAxios().request({ url, _walnut: { policy: { response: 'raw', auth: 'none',
 `DEFAULT_CODE_POLICY` 是唯一「码 → 动作」表；未列出的码默认 `business`（不自动清态 / 刷新 / 重试 ——
 **新码不会把用户登出**）。端差异走 `codeOverrides`（按顺序累积），端点差异走 `endpoints`。
 
-| 码 | canonical 动作 | 自动行为 |
-| --- | --- | --- |
-| `20000` | `success` | 解包（admin 再按 `_autoDecryptResponseData` 解密） |
-| `40101 / 40120` | `refresh` | 端点允许时 `session.refresh()` → 重放 1 次；刷新失败按矩阵处理 |
-| `40112 / 40113` | `sign` | 40112 失效材料 + 重新确保材料 → 重放 1 次；40113 只重放（端可覆盖为 re-key）；耗尽 canonical 清态 |
-| `40102` 非 rotate | `terminal(refresh-expired, no revoke)` | 单飞清态 → 回调 |
-| **`40102` + `meta.revokeReason='rotate'`** | **`refreshRace`** | **不清、不 revoke、不 notify、不重放**（refresh 原语内部重试一次；仍抛出则原样抛） |
-| `40121` | `terminal(client-mismatch, revoke)` | best-effort 撤 RT → 清 → 回调 |
-| `40122` | **`capability`（保留会话）** | `onCapabilityDenied`；不重试不清态（D1；admin 首版 legacy override） |
-| `40123 / 40124 / 40100` | `terminal`（不 revoke） | 清 → 回调（`rt-reuse` / `session-absolute-expired` / `unauthenticated`） |
-| `40109` | `duplicateAuth` | 单飞 `endSession(reason=duplicate-auth, revoke)`；端点 / 请求可 opt-out |
-| `40111 / 40116 / 40117` | `cap` | `cap.solve()` 一次 → 重放（admin 40111 override 为 not-allowed） |
-| `40119` | `stepUp` | `stepUp.verify(meta)` → 重放 1 次；失败/取消 → notify + 抛错 |
-| `40114 / 40115 / 40118` | `mfaRequired / mfaVerifyFailed / accountLocked` | 端口路由 + 固定文案 + 不 notify、不清态 |
-| `40105 / 40106 / 40300 / 406xx / 429xx` | `forbidden` / `rateLimited` | `onForbidden`；未处理 → notify（admin 路由集合见下） |
-| `40605` | `deviceReset` | `deviceReset.reset()` 一次 → 重放；失败回落 `forbidden('device')` |
-| `40011 / 40012` | `crypto` | `transforms.recoverCrypto` → 重放 1 次（**重放 state 恢复明文 + 重新加密**） |
-| 无信封 / 非 2xx | `classifyHttpStatus` | 401 → terminal(revoke)；403 → forbidden；429 → rate-limited；5xx → http/business |
-| 网络 / 超时 | `transport` | 不重试、不清态；`onTransportError`；admin：network → `/500`，超时 → 502 通知 |
-| cancel / abort | `canceled` | 原样透传 axios `CanceledError`；无任何 effect |
+| 码                                         | canonical 动作                                  | 自动行为                                                                                          |
+| ------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `20000`                                    | `success`                                       | 解包（admin 再按 `_autoDecryptResponseData` 解密）                                                |
+| `40101 / 40120`                            | `refresh`                                       | 端点允许时 `session.refresh()` → 重放 1 次；刷新失败按矩阵处理                                    |
+| `40112 / 40113`                            | `sign`                                          | 40112 失效材料 + 重新确保材料 → 重放 1 次；40113 只重放（端可覆盖为 re-key）；耗尽 canonical 清态 |
+| `40102` 非 rotate                          | `terminal(refresh-expired, no revoke)`          | 单飞清态 → 回调                                                                                   |
+| **`40102` + `meta.revokeReason='rotate'`** | **`refreshRace`**                               | **不清、不 revoke、不 notify、不重放**（refresh 原语内部重试一次；仍抛出则原样抛）                |
+| `40121`                                    | `terminal(client-mismatch, revoke)`             | best-effort 撤 RT → 清 → 回调                                                                     |
+| `40122`                                    | **`capability`（保留会话）**                    | `onCapabilityDenied`；不重试不清态（D1；admin 首版 legacy override）                              |
+| `40123 / 40124 / 40100`                    | `terminal`（不 revoke）                         | 清 → 回调（`rt-reuse` / `session-absolute-expired` / `unauthenticated`）                          |
+| `40109`                                    | `duplicateAuth`                                 | 单飞 `endSession(reason=duplicate-auth, revoke)`；端点 / 请求可 opt-out                           |
+| `40111 / 40116 / 40117`                    | `cap`                                           | `cap.solve()` 一次 → 重放（admin 40111 override 为 not-allowed）                                  |
+| `40119`                                    | `stepUp`                                        | `stepUp.verify(meta)` → 重放 1 次；失败/取消 → notify + 抛错                                      |
+| `40114 / 40115 / 40118`                    | `mfaRequired / mfaVerifyFailed / accountLocked` | 端口路由 + 固定文案 + 不 notify、不清态                                                           |
+| `40105 / 40106 / 40300 / 406xx / 429xx`    | `forbidden` / `rateLimited`                     | `onForbidden`；未处理 → notify（admin 路由集合见下）                                              |
+| `40605`                                    | `deviceReset`                                   | `deviceReset.reset()` 一次 → 重放；失败回落 `forbidden('device')`                                 |
+| `40011 / 40012`                            | `crypto`                                        | `transforms.recoverCrypto` → 重放 1 次（**重放 state 恢复明文 + 重新加密**）                      |
+| 无信封 / 非 2xx                            | `classifyHttpStatus`                            | 401 → terminal(revoke)；403 → forbidden；429 → rate-limited；5xx → http/business                  |
+| 网络 / 超时                                | `transport`                                     | 不重试、不清态；`onTransportError`；admin：network → `/500`，超时 → 502 通知                      |
+| cancel / abort                             | `canceled`                                      | 原样透传 axios `CanceledError`；无任何 effect                                                     |
 
 **预算**：每请求每类自愈默认最多 1 次（`spendRetry` 返回新 state 或 `null`），所有类合计默认 5 次（`maxTotalRetries`）；
 `request.policy.retry.<kind> = 0` / `heal.<kind> = false` 可收窄；端点 `none` 不可被请求级放开。
