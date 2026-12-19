@@ -3,8 +3,9 @@
 > **定位**：2026-12-20 Round7 的实现级摘要 —— **Sign v2（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`）**、
 > **一次性高风险 step-up ticket**（替代 15 分钟设备级授权）、**高价值响应签名 `X-Response-Sign`**、
 > **R2-B 旧钥 proof + 丢钥安全重置**、**旧 native `signKey` / 旧拦截器退役**，以及两处真实回归修复（MFA-pending 握手、响应签名 session key hash）。
-> **口径**：收口时 `main` @ `b6c56772`（Round7 代码已全部合入；未 push）；测试读数取自 `main7-test4.log`，
-> **最终 HEAD / 复跑 / test-audit 后读数以 lead 的 `final-round7-summary.md` 为准**（本文写 `main7-test4.log` 口径；`pnpm prepush` 第 4 次 **40/40（576.6s）** 通过）。
+> **口径**：最终收口 `main` @ **`b90f8a94`**（Round7 代码、安全 review 修复、test-audit 与 docs 全部合入；未 push）；
+> 测试读数取自 `main7-test5.log` / `main7-prepush7.log`。E2E 阶段：Web/Desktop 最终运行时 `a573de31`（+ manifest `d151744c`），
+> Mobile/Miniapp 在 `b6c56772`；之后仅有测试、文档与 manifest 变更。最终以 `final-round7-summary.md` 为准。
 > 逐项证据在 gitignored `verification-artifacts/2026-12-20-round7/reports/`（`sign-v2-core` / `one-time-ticket` /
 > `response-signing` / `r2b-old-key-proof` / `retire-legacy` / `e2e-web-desktop` / `e2e-mobile-miniapp` / `media-recording` / `docs-round7-final`）。
 > **设计基线**（Round6 调研 / Round7 计划）仍见 [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md)、
@@ -204,25 +205,25 @@ kResp = HKDF-SHA256(SHA256(base64decode(sessionKey)), UTF8(aesKey), "walnut-reqs
 - **R2-B**：同钥 force 幂等（无 `previousChallenge`、20000、key 不变）；丢钥 reset（内联 TOTP，审计 `reason=mfa`）→ 新 keypair 首次登记（`force:false`、无 `previousChallenge`、`challenge/initial/aes-key` 20000）→ 受保护请求 20000；缺旧私钥 proof 的 force → **40099** 且服务端 / 客户端密钥与缓存不变。
 - **白名单低危 bug（E2E 发现，lead 已修）**：修复前 `POST /system/user/list`、`/system/role/list` 被当「写」签；收紧后 **list 不再签、写仍签**、contract test 66/66。
 
-## 10. 测试读数（`main7-test4.log`，HEAD `b6c56772`）
+## 10. 测试读数（最终 `main7-test5.log`，HEAD `b90f8a94`）
 
 | 包                    | 结果                                                             |
 | --------------------- | ---------------------------------------------------------------- |
-| `@walnut/server`      | **364 files passed / 3 skipped（367）；3757 passed / 6 skipped** |
-| `@walnut/admin`       | 57 files / **506** passed                                        |
-| `@walnut/miniapp`     | 67 files / **671** passed                                        |
-| `@walnut/mobile-app`  | 44 files / **453** passed                                        |
-| `@walnut/contract`    | 9 files / **219** passed                                         |
+| `@walnut/server`      | **364 files passed / 3 skipped（367）；3764 passed / 6 skipped** |
+| `@walnut/admin`       | 59 files / **529** passed                                        |
+| `@walnut/miniapp`     | 68 files / **684** passed                                        |
+| `@walnut/mobile-app`  | 45 files / **456** passed                                        |
+| `@walnut/contract`    | 9 files / **219** passed（response-sign 单文件 66）              |
 | `@walnut/sign-sdk`    | 8 files / **90** passed                                          |
 | `@walnut/utils`       | 13 files / **129** passed                                        |
-| `@walnut/request`     | 12 files / **243** passed                                        |
+| `@walnut/request`     | 13 files / **249** passed（含 ADR 0052 边界 drift）              |
 | `@walnut/crypto-sdk`  | 7 files / **91** passed                                          |
 | `@walnut/storage-sdk` | 4 files / **52** passed                                          |
 | `@walnut/client`      | 22 files / **129** passed                                        |
 
 - 专项：Sign v2 单测 / API 18、ticket 单测 + API、响应签名 25 + 真实 API **5/5**、R2-B 单测 / API、四端定向；`openapi` / `api-types` / `auth:manifest` / `contract:routes` 重生成。
-- **门禁**：`pnpm prepush` 第 4 次 **40/40 通过（576.6s，`main7-prepush4.log`，00:54–01:04，代码 HEAD `b6c56772`）**；前 3 次分别暴露并修复测试 / 格式 / manifest 等问题。docs 收口后在代码 HEAD 之上仅改文档 → 逐个 docs 门禁全过（`docs-round7-final.md`）；**最终 HEAD / 复跑以 lead 的 `final-round7-summary.md` 为准**。
-- **注意**：`test-audit` 任务可能再增 / 改测试；**以 lead 最终 summary 的数字为准**，本表是 `main7-test4.log` 口径。第 4 次 prepush 之后又修 miniapp / mobile reset policy tests（F2）与 SEC-1 / SEC-4 / 白名单收紧（sign-v2 / sign.service / contract 单测；**contract 66 passed**；未跑全量）。**E2E final 已复跑**：Web 回归 54/54 + 新增特性 66/66、Desktop 41/41、Mobile run-7、Miniapp run-4 + ticket run-7（`e2e-web-desktop.md` 由 lead 更新中，以报告为准）。
+- **门禁**：`pnpm prepush` 最终第 7 次 **40/40 通过（146.4s，`main7-prepush7.log`，HEAD `b90f8a94`）**；此前分别暴露并修复测试 / 格式 / manifest / 契约账本等问题。test-audit 后 `test:security` 清单 96→129（33 个安全相关 spec 纳入门禁，含 2 文件/3 条既有腐化修复）；新增 Sign v2 时间窗/kid/并发 nonce/真实 wire/query/required-v2、R4 第三端点、响应签 transport、F2 reset 死锁回归、request 边界 drift 等测试。docs 门禁全过（`docs-round7-final.md`）。
+- **E2E final**：Web 回归 **54/54** + 新增特性 **66/66**、Desktop **41/41**（`a573de31`）；Mobile run-7 **PASS**（v2 13/13、`X-Response-Sign` 1、自愈/冷启/signout）；Miniapp run-4 **8/8** + ticket 真实 DevTools **PASS**（改密 40119→TOTP→ticket→重放成功；v2 16/16；ticket 重放→`ticket_replayed`、换 body→`ticket_binding_mismatch`）；R2-B reset 内联 TOTP→新 keypair 首登、缺旧 proof→40099（Web/Desktop E2E）；未覆盖项见报告与 §11。
 
 ## 11. 未做 / 风险 / 边界（不夸大）
 
@@ -230,7 +231,7 @@ kResp = HKDF-SHA256(SHA256(base64decode(sessionKey)), UTF8(aesKey), "walnut-reqs
 - **未接**：native 字段加密 / 加密响应消费；CAP / Risk 判定摘要绑定 ticket；通用 `/sign/ticket`；响应签名不签错误壳 / 流 / 文件 / sign-free；服务端响应签名 metrics / Policy Center 配置（开关仍 env）；sign-free / 匿名响应签名（需另设匿名响应 key）。
 - **边界**：响应签名不是加密、不防被攻陷服务端；ticket 消费即焚，业务失败也需重新验证；`x-client-type` 仍是自报；miniapp 设备 RSA 同沙箱 best-effort；mobile 真 Keystore RSA 未做；旧 v1 双读窗口仍在，sunset 未做；旧公钥损坏覆盖是显式 warn 取舍。
 - **产品 / 策略缺口（记录，未改）**：miniapp / mobile 无绑定 security-purpose 邮箱 / 手机 / TOTP 的 UI —— 仅 login 邮箱身份的 OTP app 用户设过口令后改密会 **40000 `noVerifyMethodAvailable`**（`password_change` 只支持 email/sms/mfa 的 security 因子；见 `e2e-mobile-miniapp.md` §2.6.2）；待产品确认是否补绑定入口或调整 app realm 策略。
-- **非 Round7 范围**：生产 30 天观察、外部安全审计、商店发布、多副本拓扑演练；**发布 0.3.0 尚未执行**（占位：当前各包 `0.2.8`，最终版本 / tag / release 由 lead 的发布任务决定，不得把本文当作已发布）。
+- **非 Round7 范围**：生产 30 天观察、外部安全审计、商店发布、多副本拓扑演练；**发布 0.3.0** 由 lead 按 `pnpm release` 流程执行（tag / GitHub Release / CI 结果见 `final-round7-summary.md`；本文不预写未发生的状态）。
 
 ## 12. 证据索引
 
