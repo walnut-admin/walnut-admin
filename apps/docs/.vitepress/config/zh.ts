@@ -357,6 +357,10 @@ const sidebar: DefaultTheme.Sidebar = {
           text: 'Round6 实现摘要（native RSA / exportKey / realm / storage / error）',
           link: '/content/monorepo/round6-native-rsa-exportkey',
         },
+        {
+          text: 'Round7 四端流程媒体（小程序 DevTools 实录）',
+          link: '/content/monorepo/round7-flow-media',
+        },
         { text: '与参考仓 Z 的基建交叉对比', link: '/content/monorepo/reference-repo-comparison' },
         { text: '架构待办事项', link: '/content/monorepo/architecture-todo' },
         {
