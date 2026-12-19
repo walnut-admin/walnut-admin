@@ -1,6 +1,13 @@
 import type { SessionEndReason } from './types'
 
 /**
+ * 端 wrapper 的默认 refresh 超时（毫秒）：防半死连接长期占用单飞 / Web Lock。
+ * 三端组合根在 `RefreshOptions.timeoutMs` 缺省时注入；调用方仍可显式传 `timeoutMs: 0`
+ * 关闭（或更大的值），SDK 本身不设默认（机制保持中立）。
+ */
+export const DEFAULT_REFRESH_TIMEOUT_MS = 15_000
+
+/**
  * 刷新失败分类器（从 `@walnut/auth-sdk` 迁出的端口形状）：
  * 返回清态原因，或 `null` 表示保留会话。错误码判定归端 adapter / 本包策略，SDK 不内置码表。
  */

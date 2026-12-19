@@ -4,6 +4,9 @@
  * 本文件只含类型；运行期值都在各自模块（code-policy / request-state / endpoints / runtime / axios）。
  * 设计口径见本轮报告 `business-layer-design.md`（§3 / §4 / §5）。
  */
+import type { SessionEndReason } from '@walnut/contract'
+
+export type { SessionEndReason } from '@walnut/contract'
 
 /** 端 profile：目前只是策略/遥测的标签；码表统一，端差异走 `codeOverrides` / `endpoints`。 */
 export type RequestProfile = string
@@ -17,17 +20,6 @@ export type RetryKind =
   | 'deviceReset'
   | 'crypto'
   | 'duplicateAuth'
-
-/** 会话结束原因（`onSessionExpired` / `clearSession` / 遥测使用）。 */
-export type SessionEndReason =
-  | 'refresh-expired'
-  | 'client-mismatch'
-  | 'client-not-allowed'
-  | 'session-absolute-expired'
-  | 'rt-reuse'
-  | 'unauthenticated'
-  | 'duplicate-auth'
-  | 'signature-invalid'
 
 export type SessionStatus = 'anonymous' | 'restoring' | 'authenticated'
 
