@@ -138,9 +138,6 @@ describe('miniapp 业务层策略（@walnut/request core + 端覆盖）', () => 
       refresh: 'none',
     })
     expect(
-      resolveEndpointPolicy('POST', SecurityRoutes.SIGN_MINIAPP_KEY, MINIAPP_ENDPOINTS),
-    ).toMatchObject({ sign: 'none', refresh: 'auto', signRetry: 'none' })
-    expect(
       resolveEndpointPolicy('POST', SecurityRoutes.CAP_CHALLENGE, MINIAPP_ENDPOINTS),
     ).toMatchObject({ response: 'raw', auth: 'none', sign: 'none', capRetry: 'none' })
     expect(

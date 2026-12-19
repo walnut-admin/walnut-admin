@@ -143,24 +143,20 @@ const legacyHeaders = await buildNativeSignHeadersLegacy({
 
 ## 多端接入
 
-### mobile-app（已接入）
+### mobile-app（已接入 —— Round6 起 browser-style）
 
-- `apps/mobile-app/src/http/sign.ts` 保留既有导出名，内部 re-export `@walnut/sign-sdk/native`；
-  `fetch-client.ts` 的调用点（`buildNativeSignHeaders`，默认 v1 最小三头）与 `ensureSignKey` 单飞签发 / 安全存储不变；
-  `NATIVE_SIGN_MODE_HEADER` / `NATIVE_SIGN_KEY_ID_HEADER` 等旧常量仍导出但不再发送。
-- `apps/mobile-app/src/utils/hmac-sha256.ts` 改为 `@walnut/sign-sdk/hmac` 的兼容 re-export（删除重复实现）。
-- 顺带修正一个潜在缺陷：旧 `buildNativeSignRaw` 会忽略调用方单独传入的 `query`（fetch-client 已先
-  `splitPathAndQuery` 再传）；现在 path 自带 query 与显式 `query` 按 `&` 合并，与服务端 `req.url` 同口径（SDK 单测覆盖）。
+- 运行时签名在 `apps/mobile-app/src/crypto/sign-engine.ts`（设备 RSA 握手 → `/aes-key` → 双因子 HMAC），由 `http/fetch-client.ts` 调用；
+  **Round7 已删除旧 signKey 兼容入口**（旧 `http/sign.ts`、`SignChannelUnavailableError` 与旧安全槽）。
+- `@walnut/sign-sdk/native` 的 v1 原语（`buildNativeSignHeaders` 等）仍由 SDK 导出并有自身测试，但四端运行时不再发送 v1 头。
+- `apps/mobile-app/src/utils/hmac-sha256.ts` 是 `@walnut/sign-sdk/hmac` 的 re-export（不维护重复实现）。
 
-### miniapp（已接入）
+### miniapp（已接入 —— Round6 起 browser-style）
 
-- `apps/miniapp/src/api/wechat-sign.ts` 只保留**密钥编排**（`ensureSignKey` 单飞、加密存储、40122 包装）；
-  `buildMiniAppSignRaw` / `buildMiniAppSignHeaders` 改为适配到 SDK native（同步纯 JS 入口），
-  `generateMiniAppNonce` 委托 `generateSignNonce`；既有导出名、常量、`MiniAppSignHeaders` 类型保持兼容
-  （旧头常量保留导出，但默认头已是 v1 最小三头，不再发 `X-Sign-Mode` / `X-Sign-Key-Id`）。
-- `apps/miniapp/src/utils/hmac-sha256.ts` 改为 `@walnut/sign-sdk/hmac` 的 re-export
-  （`aes-gcm` / `sha1` / `storage-crypto` / `cap_wasm_glue` 的旧导入路径不动；小程序侧不再维护第二份 SHA-256/HMAC）。
-- 请求与密钥仍由端侧负责：`axios-client.ts` 的 `SIGN_FREE_URLS`、`ensureSignKey`、40112 重签逻辑不变。
+- 运行时签名在 `apps/miniapp/src/api/browser-sign.ts`（`buildMiniAppSignRaw` / `buildMiniAppSignHeaders` → SDK 纯 JS 入口），
+  设备 RSA / PoP / `/aes-key` 在 `apps/miniapp/src/api/sign-handshake.ts`；
+  **Round7 已删除旧 `wechat-sign.ts` 兼容模块、旧 `signKey` 类型 / 存储槽与 40122 包装类**。
+- `apps/miniapp/src/utils/hmac-sha256.ts` 是 `@walnut/sign-sdk/hmac` 的 re-export。
+- 请求与密钥仍由端侧负责：`axios-client.ts` 的 `SIGN_FREE_URLS` 与 40112 重握手 / 重放逻辑不变。
 
 ### admin（已接入纯签名原语；加密 / 拦截器保持原样）
 

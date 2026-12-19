@@ -5,7 +5,7 @@
 > 它**不是** SDK、不打包、不含 UI，源码直消费（`exports: { "./*": "./src/*.ts" }`、`sideEffects: false`）。
 >
 > **2026-12-19 Round4 状态**：**admin（`./axios`）、mobile-app（`./fetch`）、miniapp（`createBusinessRuntime` + axios 胶水）三端已默认接入**；
-> 旧 admin / miniapp 拦截器仅作回滚窗口（`USE_LEGACY_INTERCEPTORS`），mobile 无 legacy 开关。`@walnut/auth-sdk` 已落地并实现 `SessionPort`
+> **Round7**：admin / miniapp 旧拦截器与 `USE_LEGACY_INTERCEPTORS` 回滚窗口已**删除**，本包是唯一管线。`@walnut/auth-sdk` 已落地并实现 `SessionPort`
 > （admin / miniapp / mobile adapter 注入），但本包仍**零 import** 认证 / 签名 SDK；`40122` 已裁决为 capability 保留会话，同端新设备默认 `replace`。
 > 决策见 [ADR 0052](../../../apps/docs/src/zh-CN/content/adr/0052-client-business-request-layer-and-business-group.md) / [ADR 0053](../../../apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
 >
@@ -184,13 +184,12 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
   （`originalConfig` 仍在 `core/config.ts`，`isBusinessSuccess` 改用本包 `isSuccessEnvelope`）。
 - 适配器：`apps/admin/src/utils/http/business/{runtime,session,request,effects,overrides}.ts`（端口实现薄封装，复用旧 store / helper / router / message；
   不复制算法与文案表）。
-- 旧拦截器（`interceptors/request|response/*`、`authRetry`、`duplicateAuth` 等）**全部保留**：
-  - **回滚开关**：`utils/http/index.ts` 的 `const USE_LEGACY_INTERCEPTORS = false` → 改 `true` 重新构建即回到旧管线
-    （旧路径的 40011 自愈死循环也已一并修复：在重放用的克隆 config 上恢复明文 + `_cryptoRetried` 预算）。
-  - 旧 `/utils/http/interceptors/response/__tests__/authRetry|duplicateAuth` 测试继续覆盖旧实现；新 policy/runtime 的
-    等价决策由 `packages/business/request/src/*.test.ts` 覆盖。
+- **旧拦截器已删除（Round7）**：`interceptors/request/interceptor.ts`、`interceptors/response/{interceptor,catch}.ts`、
+  `authRetry` / `refreshToken` / `rsaDecrypt`、`replay.ts` 与 `USE_LEGACY_INTERCEPTORS` 开关均已移除；
+  `interceptors/response/*` 只保留新管线仍复用的自愈/加密 helper。旧 `authRetry` 测试一并删除，新 policy/runtime 的
+  等价决策由 `packages/business/request/src/*.test.ts` 覆盖。
 - **admin 兼容覆盖**（`business/overrides.ts`；D1/D4 裁决后逐项删）：
-  - ~~40122 legacy：终态 + revoke + `Session Ended`~~ **已删**（2026-12-19 D1 裁决：canonical capability 保留会话；只有旧回滚拦截器经 `LEGACY_*` 保留 legacy 终态窗口）；
+  - ~~40122 legacy：终态 + revoke + `Session Ended`~~ **已删**（2026-12-19 D1 裁决：canonical capability 保留会话；Round7 旧回滚拦截器与 `LEGACY_*` 终态集合也已删除）；
   - 40100 legacy：business（只提示 + 抛错，不主动清态）；
   - 40111 → `forbidden('capjsTokenInvalid')`、42900 → `forbidden('tooManyRequests')`：保留旧 not-allowed 路由；
   - 40113 → re-key（`invalidateSignMaterial: true`），与旧 admin 一致；
@@ -239,10 +238,9 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
 ### 7.2 miniapp 接入（runtime + axios 胶水，默认启用）
 
 - 组合根：`apps/miniapp/src/http/business/layer.ts` 的 `createMiniAppBusinessLayer(getAxiosInstance)` →
-  `createBusinessRuntime` + 请求 / 响应 / catch 三拦截器；`axios-client.ts` 默认启用，`USE_LEGACY_INTERCEPTORS` 改
-  `true` 即走旧拦截器（回滚窗口保留全部旧实现）。
+  `createBusinessRuntime` + 请求 / 响应 / catch 三拦截器；旧拦截器 / `USE_LEGACY_INTERCEPTORS` 已删除，这是唯一管线。
 - 端侧 ports：`business/{request,session,effects,overrides,routes,context,policy,errors,account-lock,step-up}.ts`；
-  `session.ts` 现为 auth-sdk 驱动的 `SessionPort` 薄适配；`ensureSignKey` / CAP / 路由 / 页面文案仍在端。
+  `session.ts` 现为 auth-sdk 驱动的 `SessionPort` 薄适配；签名材料改走设备 RSA/browser-style 握手（`sign-handshake.ts`），`ensureSignKey` 已删；CAP / 路由 / 页面文案仍在端。
 - `MINIAPP_CODE_OVERRIDES`：**`40100` Round6 补 `business`（三端对齐）**；`40102 + revokeReason=rotate` 仍为单端 `terminal`（无宽限重试）；`40122` 保留会话；
   `SIGNOUT` 走 `duplicateAuthHeal:'auto'`；`40112` / `40113` 预算与重签由 request 判定。
 - Round6：`effects.ts` 接 `onAccountLocked`（→ `reLaunch` `/pages/account-locked/index`，主操作 auth-sdk 清态回登录）与
@@ -283,13 +281,12 @@ mock 传输）：首次 `enc:k0:p@ss` → 40011 → 重放 `enc:k1:p@ss`（新�
   `verification-artifacts/2026-12-19-round5/{scripts,reports}`。
 - **真实边界已补**：多标签 40102-rotate 23/23、40011 真实注入 22/22、40122 保留会话 15/15，合计 **60/60**
   （真实浏览器 + 真实 dev + 真实后端 + 隔离 PG / Redis；`real-boundary-integration.md`）；同端替换默认 + 40122 裁决见 `policy-40122-replace.md`。
-- **未做**：旧拦截器删除与 legacy A/B；notify 去重的跨标签 / 跨端共享存储（Round6 已实现单 runtime 3000ms 窗口，默认开启）；
+- **未做**：notify 去重的跨标签 / 跨端共享存储（Round6 已实现单 runtime 3000ms 窗口，默认开启）；
   40012 / 40122 之外的注入矩阵与 stale-session 真实 E2E；`_autoEncrypt*` 等旧字段迁入 `_walnut.policy`；
   共享默认表尚未含 mobile 的 unsigned / RT-header 白名单（mobile 端内 `business/policy.ts` 维护；miniapp 自有表）；
   miniapp / mobile 真机与真实后端 E2E；桌面跨端 CUA（待报告）。`restore()` 移出 SDK / `SessionEndReason` 词表统一 / A7 跨实例锁去重已在 Round6 auth 侧完成（真实浏览器多标签 / 真机 E2E 仍未跑）。
-- **仍待观察**：mobile 无 legacy 开关（回滚 = revert 接入提交）；admin / miniapp `USE_LEGACY_INTERCEPTORS` 默认 `false`，旧拦截器保留。
+- **Round7**：admin / miniapp 旧拦截器与 `USE_LEGACY_INTERCEPTORS` 已删除；回滚只能 `git revert` 对应提交。mobile 无 legacy 开关（一直如此）。
 - **已知边界**：无信封非 2xx 的展示文案由 admin `notify` 用 `msg`（`HTTP 502`）而非旧 i18n `app.ajax.502`（网关异常页路径；
   业务码信封路径文案不变）；40109 在 heal 被禁用时的 reject 文案统一为 `DUPLICATE_AUTH_HEALED_MESSAGE`（旧为 `[40109] msg`，
   当前无调用方依赖该字符串）；40116 交互取消 / 40011 自愈失败的 notify 时机较旧实现略保守（失败才提示）。
-- **回滚**：admin / miniapp 改 `USE_LEGACY_INTERCEPTORS = true` 重新构建；mobile `git revert` 本次接入提交。新包为 additive，
-  无 DB / 契约 / 服务端变更。
+- **回滚**：三端均 `git revert` 对应接入提交（旧拦截器代码已不存在）。新包为 additive，无 DB / 契约 / 服务端变更。

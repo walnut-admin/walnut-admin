@@ -113,27 +113,25 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
   })
 })
 
-describe('applyAuthTokenPayload（clientType / 旧 signKey 字段失效）', () => {
+describe('applyAuthTokenPayload（clientType / 多余字段忽略）', () => {
   afterEach(() => {
     clearAuthSession()
     resetMiniAppAuthClientForTests()
   })
 
-  it('旧服务端仍回 signKey 三件套：只落 AT/sessionKey/RT，不再保存 signKey（不再产生 signKey 请求）', async () => {
+  it('响应里出现未知字段：只落 AT/sessionKey/RT，不写其他键', async () => {
     await applyAuthTokenPayload(
       {
         accessToken: 'at-wechat',
         sessionKey: 'sk',
         refreshToken: 'rt',
         clientType: 'miniapp',
-        signKey: 'sign-key',
-        signKeyId: 'sign-key-id',
-        signKeyExpiresAt: Date.now() + 3_600_000,
+        unknownField: 'ignored',
       },
       'wechat-user',
     )
     expect(getAuthSession()).toMatchObject({ accessToken: 'at-wechat', sessionKey: 'sk' })
-    // AuthCredentialStore 已无 signKey API（旧槽只在清理时删除）。
+    // AuthCredentialStore 只暴露会话凭据 API。
     const { createAuthCredentialStore } = await import('./auth-token')
     const store = createAuthCredentialStore({
       getItem: () => null,

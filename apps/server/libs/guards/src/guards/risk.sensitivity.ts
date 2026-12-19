@@ -494,12 +494,6 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
   },
   {
     method: 'POST',
-    path: SecurityRoutes.SIGN_MINIAPP_KEY,
-    sensitivity: 'fail-close',
-    reason: '小程序 per-session 签名密钥签发（security/sign/* 一律 fail-close）',
-  },
-  {
-    method: 'POST',
     path: SecurityRoutes.CAP_CHALLENGE,
     sensitivity: 'fail-open',
     reason: '人机验证的解法入口：风控挂掉时更需要它可用（fail-close 会让挑战无法发起）',

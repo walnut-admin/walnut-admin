@@ -9,7 +9,7 @@ import { createSessionStore, SESSION_STORAGE_KEYS } from './session'
 import { createMemoryStorage } from './storage'
 
 const SESSION_KEY = SESSION_STORAGE_KEYS.SESSION
-const SIGN_KEY = SESSION_STORAGE_KEYS.SIGN_CREDENTIALS
+const EXTRA_KEY = SESSION_STORAGE_KEYS.EXPORT_KEY
 const DEVICE_KEY = SESSION_STORAGE_KEYS.DEVICE_ID
 const FINGERPRINT_KEY = SESSION_STORAGE_KEYS.FINGERPRINT
 
@@ -90,10 +90,10 @@ function secureOptions(
 }
 
 describe('createSecureSessionStorage：迁移 legacy 明文', () => {
-  it('安全存储可用：导入会话 / 导出密钥，删除 legacy 并打迁移标记', async () => {
+  it('安全存储可用：导入会话 / 签名凭据，删除 legacy 并打迁移标记', async () => {
     const legacy = createMemoryStorage({
       [SESSION_KEY]: OLD_SESSION,
-      [SIGN_KEY]: '{"signKey":"k","signKeyId":"kid","expiresAt":1}',
+      [EXTRA_KEY]: 'export-key-value',
       [DEVICE_KEY]: `d1_${'a'.repeat(32)}`,
       [FINGERPRINT_KEY]: 'f'.repeat(32),
     })
@@ -103,9 +103,9 @@ describe('createSecureSessionStorage：迁移 legacy 明文', () => {
     await expect(storage.ready).resolves.toBe('secure')
 
     expect(values.get(SESSION_KEY)).toBe(OLD_SESSION)
-    expect(values.get(SIGN_KEY)).toBe('{"signKey":"k","signKeyId":"kid","expiresAt":1}')
+    expect(values.get(EXTRA_KEY)).toBe('export-key-value')
     expect(legacy.getItem(SESSION_KEY)).toBeNull()
-    expect(legacy.getItem(SIGN_KEY)).toBeNull()
+    expect(legacy.getItem(EXTRA_KEY)).toBeNull()
     expect(legacy.getItem(SECURE_STORAGE_MIGRATION_KEY)).toBe('1')
     expect(storage.getItem(SESSION_KEY)).toBe(OLD_SESSION)
     expect(storage.getItem(DEVICE_KEY)).toBe(`d1_${'a'.repeat(32)}`)
@@ -114,19 +114,19 @@ describe('createSecureSessionStorage：迁移 legacy 明文', () => {
   it('安全存储已有当前值：不拿 legacy 旧值覆盖，但仍删除明文', async () => {
     const legacy = createMemoryStorage({
       [SESSION_KEY]: OLD_SESSION,
-      [SIGN_KEY]: 'legacy-sign',
+      [EXTRA_KEY]: 'legacy-export',
     })
     const { port, values } = createFakePort({
-      initial: { [SESSION_KEY]: 'secure-session', [SIGN_KEY]: 'secure-sign' },
+      initial: { [SESSION_KEY]: 'secure-session', [EXTRA_KEY]: 'secure-export' },
     })
     const storage = createSecureSessionStorage(secureOptions(port, { legacy }))
 
     await expect(storage.ready).resolves.toBe('secure')
 
     expect(values.get(SESSION_KEY)).toBe('secure-session')
-    expect(values.get(SIGN_KEY)).toBe('secure-sign')
+    expect(values.get(EXTRA_KEY)).toBe('secure-export')
     expect(legacy.getItem(SESSION_KEY)).toBeNull()
-    expect(legacy.getItem(SIGN_KEY)).toBeNull()
+    expect(legacy.getItem(EXTRA_KEY)).toBeNull()
     expect(storage.getItem(SESSION_KEY)).toBe('secure-session')
   })
 
@@ -134,7 +134,7 @@ describe('createSecureSessionStorage：迁移 legacy 明文', () => {
     const legacy = createMemoryStorage({
       [SECURE_STORAGE_MIGRATION_KEY]: '1',
       [SESSION_KEY]: OLD_SESSION,
-      [SIGN_KEY]: 'legacy-sign',
+      [EXTRA_KEY]: 'legacy-export',
     })
     const { port, values } = createFakePort()
     const storage = createSecureSessionStorage(secureOptions(port, { legacy }))
@@ -142,15 +142,15 @@ describe('createSecureSessionStorage：迁移 legacy 明文', () => {
     await expect(storage.ready).resolves.toBe('secure')
 
     expect(values.has(SESSION_KEY)).toBe(false)
-    expect(values.has(SIGN_KEY)).toBe(false)
+    expect(values.has(EXTRA_KEY)).toBe(false)
     expect(legacy.getItem(SESSION_KEY)).toBeNull()
-    expect(legacy.getItem(SIGN_KEY)).toBeNull()
+    expect(legacy.getItem(EXTRA_KEY)).toBeNull()
   })
 
-  it('原生端安全存储不可用：删除 legacy 会话 / 导出密钥，保留设备身份，不落明文', async () => {
+  it('原生端安全存储不可用：删除 legacy 会话 / 签名，保留设备身份，不落明文', async () => {
     const legacy = createMemoryStorage({
       [SESSION_KEY]: OLD_SESSION,
-      [SIGN_KEY]: 'legacy-sign',
+      [EXTRA_KEY]: 'legacy-export',
       [DEVICE_KEY]: `d1_${'a'.repeat(32)}`,
       [FINGERPRINT_KEY]: 'f'.repeat(32),
     })
@@ -160,7 +160,7 @@ describe('createSecureSessionStorage：迁移 legacy 明文', () => {
     await expect(storage.ready).resolves.toBe('unavailable')
 
     expect(legacy.getItem(SESSION_KEY)).toBeNull()
-    expect(legacy.getItem(SIGN_KEY)).toBeNull()
+    expect(legacy.getItem(EXTRA_KEY)).toBeNull()
     expect(legacy.getItem(DEVICE_KEY)).toBe(`d1_${'a'.repeat(32)}`)
     expect(legacy.getItem(FINGERPRINT_KEY)).toBe('f'.repeat(32))
     expect(values.size).toBe(0)
@@ -226,7 +226,7 @@ describe('createSecureSessionStorage：协议 / 可用性 fail-closed', () => {
   })
 
   it('生产 web（非原生 + 非 DEV）→ unavailable，绝不写 localStorage 明文', async () => {
-    const legacy = createMemoryStorage({ [SESSION_KEY]: OLD_SESSION, [SIGN_KEY]: 'legacy-sign' })
+    const legacy = createMemoryStorage({ [SESSION_KEY]: OLD_SESSION, [EXTRA_KEY]: 'legacy-export' })
     const storage = createSecureSessionStorage({
       legacy,
       isNative: false,
@@ -237,7 +237,7 @@ describe('createSecureSessionStorage：协议 / 可用性 fail-closed', () => {
     await expect(storage.ready).resolves.toBe('unavailable')
 
     expect(legacy.getItem(SESSION_KEY)).toBeNull()
-    expect(legacy.getItem(SIGN_KEY)).toBeNull()
+    expect(legacy.getItem(EXTRA_KEY)).toBeNull()
 
     storage.setItem(SESSION_KEY, NEW_SESSION)
     expect(storage.getItem(SESSION_KEY)).toBe(NEW_SESSION)
@@ -273,7 +273,7 @@ describe('createSecureSessionStorage：解密 / 写失败', () => {
   it('解密失败 → 清缓存与 legacy 明文，标记 degraded，不回退明文', async () => {
     const legacy = createMemoryStorage({
       [SESSION_KEY]: OLD_SESSION,
-      [SIGN_KEY]: 'legacy-sign',
+      [EXTRA_KEY]: 'legacy-export',
     })
     const { port, values } = createFakePort({
       initial: { [SESSION_KEY]: 'cipher-old' },
@@ -286,14 +286,14 @@ describe('createSecureSessionStorage：解密 / 写失败', () => {
     expect(storage.mode()).toBe('secure')
     expect(storage.getItem(SESSION_KEY)).toBeNull()
     expect(legacy.getItem(SESSION_KEY)).toBeNull()
-    expect(legacy.getItem(SIGN_KEY)).toBeNull()
+    expect(legacy.getItem(EXTRA_KEY)).toBeNull()
     expect(values.get(SESSION_KEY)).toBe('cipher-old')
   })
 
   it('单条解密失败不连带清掉另一条可读值（原生不再 reset 清空全部）', async () => {
-    const secretValue = '{"signKey":"k","signKeyId":"kid","expiresAt":1}'
+    const signValue = 'export-key-value'
     const { port, values } = createFakePort({
-      initial: { [SESSION_KEY]: 'corrupt-cipher', [SIGN_KEY]: secretValue },
+      initial: { [SESSION_KEY]: 'corrupt-cipher', [EXTRA_KEY]: signValue },
     })
     vi.mocked(port.get).mockImplementation(async (options) => {
       if (options.key === SESSION_KEY) throw new Error('E_DECRYPT_FAILED')
@@ -304,10 +304,10 @@ describe('createSecureSessionStorage：解密 / 写失败', () => {
     await expect(storage.ready).resolves.toBe('degraded')
     expect(storage.getItem(SESSION_KEY)).toBeNull()
     // 另一个 key 继续 hydrate，不被单条损坏连带清空。
-    expect(storage.getItem(SIGN_KEY)).toBe(secretValue)
+    expect(storage.getItem(EXTRA_KEY)).toBe(signValue)
     // 原生记录保留（本次降级为无值，下次可重试/可被新登录覆盖）。
     expect(values.get(SESSION_KEY)).toBe('corrupt-cipher')
-    expect(values.get(SIGN_KEY)).toBe(secretValue)
+    expect(values.get(EXTRA_KEY)).toBe(signValue)
   })
 
   it('写失败 → 删除旧密文 + 清缓存，状态 degraded（旧会话不复活）', async () => {
@@ -365,16 +365,16 @@ describe('createSecureSessionStorage：解密 / 写失败', () => {
     const storage = createSecureSessionStorage(secureOptions(port))
     await storage.ready
 
-    // 先占住队列，让 EXPORT 的写还没开始执行；随后把它移除（generation++）。
+    // 先占住队列，让 SIGN 的写还没开始执行；随后把它移除（generation++）。
     storage.setItem(SESSION_KEY, NEW_SESSION)
-    storage.setItem(SIGN_KEY, 'late-sign')
-    storage.removeItem(SIGN_KEY)
+    storage.setItem(EXTRA_KEY, 'late-export')
+    storage.removeItem(EXTRA_KEY)
     release()
     await storage.flush()
 
     expect(values.get(SESSION_KEY)).toBe(NEW_SESSION)
-    expect(values.has(SIGN_KEY)).toBe(false)
-    expect(port.set).not.toHaveBeenCalledWith({ key: SIGN_KEY, value: 'late-sign' })
+    expect(values.has(EXTRA_KEY)).toBe(false)
+    expect(port.set).not.toHaveBeenCalledWith({ key: EXTRA_KEY, value: 'late-export' })
   })
 
   it('set 后立即 clear：flush 时不会把旧值写回', async () => {

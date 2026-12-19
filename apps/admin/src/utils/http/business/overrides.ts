@@ -60,7 +60,7 @@ export const ADMIN_PAGE_OWNED_ERROR_PATHS: readonly string[] = [
  * 40100 legacy（只提示，不清态）；40111 / 42900 → forbidden；40113 re-key；固定文案保持字符串信号兼容；
  * 40102-rotate / 陈旧守卫 / 40116+40011+40012 预算 / 中间重试不 notify 是共享层安全收紧。
  * 40122 已裁决删除 legacy 终态 override，走 canonical capability-denied（保留会话、不 revoke/清态/跳登录）；
- * 仅旧回滚管线（`USE_LEGACY_INTERCEPTORS=true`）保留 legacy 终态（见 `response/interceptor.ts`）。
+ * 旧回滚管线及 legacy 终态集合已删除，admin 只有 `@walnut/request` 这一条管线。
  */
 export const ADMIN_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
   { code: Code.UNAUTHORIZED, class: 'business', action: 'business', notify: 'auto' },

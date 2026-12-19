@@ -12,7 +12,7 @@ import { createSessionStore, SESSION_STORAGE_KEYS } from './session'
 import { createMemoryStorage } from './storage'
 
 const SESSION_KEY = SESSION_STORAGE_KEYS.SESSION
-const SIGN_KEY = SESSION_STORAGE_KEYS.SIGN_CREDENTIALS
+const EXTRA_KEY = SESSION_STORAGE_KEYS.EXPORT_KEY
 const OLD_SESSION = JSON.stringify({
   accessToken: 'at-old',
   refreshToken: 'rt-old',
@@ -119,7 +119,7 @@ describe('storage-sdk AAD 适配（mobile native adapter）', () => {
     ).toEqual(Array.from(new TextEncoder().encode(sessionAad)))
 
     // 每个存储键的 AAD 不同（recordKey 绑定）；也不等于旧的「AAD = key 名」。
-    expect(secureStorageAad(SIGN_KEY)).not.toBe(sessionAad)
+    expect(secureStorageAad(EXTRA_KEY)).not.toBe(sessionAad)
     expect(sessionAad).not.toBe(SESSION_KEY)
   })
 
@@ -196,23 +196,23 @@ describe('storage-sdk AAD 适配（mobile native adapter）', () => {
   it('旧 walnut_secure_store_v1 记录（AAD = key 名）可读并迁移到 v2 AAD；再启动只走 v2', async () => {
     const { port, records, sets, gets } = createAadEnforcingPort({
       [SESSION_KEY]: { aad: SESSION_KEY, value: OLD_SESSION },
-      [SIGN_KEY]: {
-        aad: SIGN_KEY,
-        value: '{"signKey":"k","signKeyId":"kid","expiresAt":1}',
+      [EXTRA_KEY]: {
+        aad: EXTRA_KEY,
+        value: 'export-key-value',
       },
     })
     const storage = createSecureSessionStorage(secureOptions(port))
 
     await expect(storage.ready).resolves.toBe('secure')
     expect(storage.getItem(SESSION_KEY)).toBe(OLD_SESSION)
-    expect(storage.getItem(SIGN_KEY)).toBe('{"signKey":"k","signKeyId":"kid","expiresAt":1}')
+    expect(storage.getItem(EXTRA_KEY)).toBe('export-key-value')
 
     // 回写 v2 AAD（存储值 / key 不变）。
     expect(records.get(SESSION_KEY)).toEqual({
       aad: secureStorageAad(SESSION_KEY),
       value: OLD_SESSION,
     })
-    expect(records.get(SIGN_KEY)?.aad).toBe(secureStorageAad(SIGN_KEY))
+    expect(records.get(EXTRA_KEY)?.aad).toBe(secureStorageAad(EXTRA_KEY))
     expect(
       sets.some((call) => call.key === SESSION_KEY && call.aad === secureStorageAad(SESSION_KEY)),
     ).toBe(true)
@@ -244,22 +244,22 @@ describe('storage-sdk AAD 适配（mobile native adapter）', () => {
     await writer.flush()
     const v2Record = v2Port.records.get(SESSION_KEY)
 
-    // 把 SESSION 的 v2 密文搬到 EXPORT 名下（原生 prefs key 改了，密文/AAD 没变）。
-    const copiedV2 = createAadEnforcingPort({ [SIGN_KEY]: { ...(v2Record as NativeRecord) } })
+    // 把 SESSION 的 v2 密文搬到 SIGN 名下（原生 prefs key 改了，密文/AAD 没变）。
+    const copiedV2 = createAadEnforcingPort({ [EXTRA_KEY]: { ...(v2Record as NativeRecord) } })
     const v2Storage = createSecureSessionStorage(secureOptions(copiedV2.port))
     await expect(v2Storage.ready).resolves.toBe('degraded')
     expect(v2Storage.getItem(SESSION_KEY)).toBeNull()
-    expect(v2Storage.getItem(SIGN_KEY)).toBeNull()
-    expect(copiedV2.records.get(SIGN_KEY)).toEqual(v2Record) // fail-closed 保留旧值
+    expect(v2Storage.getItem(EXTRA_KEY)).toBeNull()
+    expect(copiedV2.records.get(EXTRA_KEY)).toEqual(v2Record) // fail-closed 保留旧值
 
-    // 旧 v1 密文（AAD = SESSION key 名）搬到 EXPORT 名下 ⇒ v2 读 / legacy 读都失败。
+    // 旧 v1 密文（AAD = SESSION key 名）搬到 SIGN 名下 ⇒ v2 读 / legacy 读都失败。
     const copiedV1 = createAadEnforcingPort({
-      [SIGN_KEY]: { aad: SESSION_KEY, value: OLD_SESSION },
+      [EXTRA_KEY]: { aad: SESSION_KEY, value: OLD_SESSION },
     })
     const v1Storage = createSecureSessionStorage(secureOptions(copiedV1.port))
     await expect(v1Storage.ready).resolves.toBe('degraded')
-    expect(v1Storage.getItem(SIGN_KEY)).toBeNull()
-    expect(copiedV1.records.get(SIGN_KEY)).toEqual({ aad: SESSION_KEY, value: OLD_SESSION })
+    expect(v1Storage.getItem(EXTRA_KEY)).toBeNull()
+    expect(copiedV1.records.get(EXTRA_KEY)).toEqual({ aad: SESSION_KEY, value: OLD_SESSION })
   })
 
   // 原生 SecureStore.get 在 AAD 不符 / 密文损坏时只抛 E_DECRYPT_FAILED，不再 reset 清空

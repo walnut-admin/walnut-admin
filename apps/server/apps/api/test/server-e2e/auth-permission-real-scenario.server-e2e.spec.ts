@@ -678,7 +678,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
   })
 
   // ═════════════════════════════════════════════════════════════════════════
-  // 3. 原生载体：admin OTP + MFA；app OTP + signKey + body RT
+  // 3. 原生载体：admin OTP + MFA；app OTP + 签名握手 + body RT
   // ═════════════════════════════════════════════════════════════════════════
   describe('原生载体（miniapp / mobile-app）', () => {
     it('admin 账号 miniapp OTP → 40115 → 真实 TOTP verify → 业务端点 20000', async () => {
@@ -689,7 +689,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       expect(login.payload.mfaSetup).toBe(true)
       expect(login.payload.mfaVerified).toBe(false)
 
-      await login.client.issueSignKey()
+      await login.client.ensureSignHandshake()
       expectNativeCode(
         await login.client.signed('GET', '/auth/permissions'),
         CODE.UNAUTHORIZED_MFA_VERIFY_FAILED,
@@ -740,7 +740,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       expect(login.payload.mfaSetup).toBe(true)
       expect(login.payload.mfaVerified).toBe(false)
 
-      await login.client.issueSignKey()
+      await login.client.ensureSignHandshake()
       expectNativeCode(
         await login.client.signed('GET', '/auth/permissions'),
         CODE.UNAUTHORIZED_MFA_VERIFY_FAILED,
@@ -762,13 +762,13 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       )
     })
 
-    it('app 账号 OTP 登录：miniapp / mobile-app 各自 AT / signKey / body RT 刷新', async () => {
+    it('app 账号 OTP 登录：miniapp / mobile-app 各自 AT / 签名握手 / body RT 刷新', async () => {
       const mini = await loginNative(matrix.appUser.email, 'miniapp')
       expect(mini.payload.userId).toBe(matrix.appUser.userId)
       expect(mini.payload.realm).toBe(Realm.APP)
       expect(mini.payload.ct).toBe(ClientType.MINIAPP)
       expect(mini.payload.mfaSetup).toBe(false)
-      await mini.client.issueSignKey()
+      await mini.client.ensureSignHandshake()
       const miniPermissions = await nativePermissions(mini.client)
       expect(Array.isArray(miniPermissions.permissionStrings)).toBe(true)
       expect(Array.isArray(miniPermissions.permissionMenuTree)).toBe(true)
@@ -782,7 +782,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       expect(mobile.payload.userId).toBe(matrix.appUser.userId)
       expect(mobile.payload.realm).toBe(Realm.APP)
       expect(mobile.payload.ct).toBe(ClientType.MOBILE_APP)
-      await mobile.client.issueSignKey()
+      await mobile.client.ensureSignHandshake()
       expectNativeCode(
         await mobile.client.signed('GET', '/auth/permissions'),
         CODE.SUCCESS,
@@ -1247,7 +1247,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
 
         // requireMfa on app:miniapp：已有会话被 40114 拦住；恢复后 20000
         const mini = await loginNative(matrix.appUser.email, 'miniapp')
-        await mini.client.issueSignKey()
+        await mini.client.ensureSignHandshake()
         expectNativeCode(
           await mini.client.signed('GET', '/auth/permissions'),
           CODE.SUCCESS,
@@ -1785,6 +1785,13 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
   // ═════════════════════════════════════════════════════════════════════════
   describe('会话管理（list / kick / revoke-all）', () => {
     it('列表 current 标记、按 sid 踢、revoke-all keepCurrent 两态', async () => {
+      // 1e093606 起 admin-web 默认 onNewLogin=replace(same_client)：本用例需要同端两台设备并存，
+      // 显式切到 allow（afterEach 的 restorePolicies 会还原）。
+      expectOk(
+        await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_WEB, { onNewLogin: 'allow' }),
+        'patch admin-web onNewLogin=allow for concurrent sessions case',
+      )
+
       const temp = await loginWeb(matrix.accounts.policyUser, { slot: 0 })
       await revokeAllSessions(temp.client)
 

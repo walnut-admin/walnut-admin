@@ -227,7 +227,7 @@ export interface WechatLoginOptions {
 
 /**
  * 微信一键登录：`wx.login` → `POST /auth/wechat/login`。
- * 已绑定：落 AT/RT/signKey 返回 `bound`；未绑定：只返回 `phone_required` + 一次性
+ * 已绑定：落 AT/RT/sessionKey 返回 `bound`；未绑定：只返回 `phone_required` + 一次性
  * bindTicket（不建号、不发 token），ticket 必须留在页面状态、不落 storage。
  */
 export async function loginWithWechat(
@@ -275,7 +275,7 @@ export interface WechatPhoneLoginInput {
 /**
  * 手机号快速验证登录 / 首绑：`POST /auth/wechat/phone`。**legacy**：依赖微信手机号组件，
  * 个人主体不可用，登录页不再提供入口（B3）；保留实现供历史行为回归。
- * 成功后 AT / RT / signKey 一起落盘；bindTicket 由调用方在成功后丢弃（一次性）。
+ * 成功后 AT / RT / sessionKey 一起落盘；bindTicket 由调用方在成功后丢弃（一次性）。
  */
 export async function loginWithWechatPhone(input: WechatPhoneLoginInput): Promise<AuthSession> {
   try {
@@ -325,7 +325,7 @@ export async function bindWechat(input: WechatBindInput): Promise<WechatStatusRe
 
 /**
  * 解绑当前用户全部微信绑定（step-up：当前手机号 quick-verify）。
- * 服务端会撤销该用户全部会话 —— 本地 AT/RT/signKey 必须一起清，
+ * 服务端会撤销该用户全部会话 —— 本地 AT/RT/sessionKey 必须一起清，
  * 否则下一笔请求会拿已撤销的 signKey 打出 40112。
  */
 export async function unbindWechat(phoneCode: string): Promise<boolean> {
@@ -347,7 +347,7 @@ export interface WechatPhoneChangeInput {
 
 /**
  * 换绑手机号（step-up：新手机号 quick-verify + 已绑定 openid 的 loginCode 或旧手机号 code）。
- * 服务端全端下线并为当前设备签发新 AT/RT/signKey —— 响应按登录响应落盘。
+ * 服务端全端下线并为当前设备签发新 AT/RT/sessionKey —— 响应按登录响应落盘。
  */
 export async function changeWechatPhone(input: WechatPhoneChangeInput): Promise<AuthSession> {
   try {
@@ -367,7 +367,7 @@ export async function changeWechatPhone(input: WechatPhoneChangeInput): Promise<
       )
     }
 
-    // 换绑会撤销该用户全部会话（含旧 AT/RT/signKey）；按 login 模式落新三件套。
+    // 换绑会撤销该用户全部会话（含旧 AT/RT/sessionKey）；按 login 模式落新三件套。
     const vaultReady = await prepareStorageVault()
     if (!vaultReady) clearPersistedAuthCredentials()
     return await applyWechatLoginResponse(response)

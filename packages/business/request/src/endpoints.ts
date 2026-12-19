@@ -32,12 +32,6 @@ export const DEFAULT_ENDPOINT_RULES: readonly EndpointRule[] = [
     signRetry: 'none',
     silent: true,
   }),
-  lifecycleRule(SecurityRoutes.SIGN_MINIAPP_KEY, {
-    sign: 'none',
-    refresh: 'auto',
-    signRetry: 'none',
-    silent: true,
-  }),
   {
     path: SecurityRoutes.CAP_CHALLENGE,
     policy: {

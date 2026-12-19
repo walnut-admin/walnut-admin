@@ -50,13 +50,12 @@ const SIGN_INITIAL_DATA_SCHEMA: SchemaObject = {
 }
 
 /**
- * `/security/sign/*`：Round6 四端统一 RSA + PoP + aes-key 握手（旧 native signKey 通道退役）。
- * R2 PoP：initial 写路径必须先 POST challenge 拿一次性 RSA-OAEP 挑战、私钥解 nonce 回传。
- * deviceId 来源由 `resolveSignDeviceSource` 按 clientType/上下文解析（不写死在 PoP 原语）：
- * - admin-web / admin-desktop：只认签名 DEVICE_ID cookie（匿名 PoP）；header-only 仍 40605；
- * - miniapp / mobile-app：登录后带**有效 AT** + `x-device-id`（`@Public({ auth: 'optional' })` 走
- *   同一 JWT 校验内核），且 `auth.subject.deviceId === x-device-id`（AT 无 deviceId claim，绑定由
- *   `(userId, deviceId, sid)` 会话键证明）。匿名 / 无 AT / 错配 → 拒绝（不回落 cookie）。
+ * `/security/sign/*`：四端统一 RSA + PoP + aes-key 握手（旧 native signKey 通道已删）。
+ * deviceId 来源由 `resolveSignDeviceSource` 裁决：admin/desktop 只认签名 DEVICE_ID cookie；
+ * native 需有效 AT + `x-device-id` 且与会话绑定（匿名 / 缺失 / 错配 → 拒绝，不回落 cookie）。
+ * MFAFree（Round7）：旧 signKey 签发端点曾是 admin-native 在第二因子前拿签名材料的唯一路径；
+ * `/auth/mfa/verify` 受 SignGuard 约束，若握手被 MFA 拦成 40115 会死锁；这里仅跳 MFA 检查，
+ * JWT/Device/CAP/Sign 仍校验，业务端点仍由 MFA guard 按会话状态拒绝。
  */
 @Controller(SecurityRoutes.SIGN)
 @ApiTags('security/sign')

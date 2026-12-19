@@ -1,10 +1,9 @@
 import { Module } from '@nestjs/common'
-import { AuthClientModule, MiniAppSignModule } from '@walnut-server/auth'
+import { AuthClientModule } from '@walnut-server/auth'
 import { SysSecurityModule } from '@walnut-server/security'
 import { SecurityCapController } from './cap/cap.controller'
 import { SecurityRsaController } from './rsa/rsa.controller'
 import { SecuritySensitiveController } from './sensitive/sensitive.controller'
-import { SecuritySignMiniAppController } from './sign/miniapp-sign.controller'
 import { SecuritySignController } from './sign/sign.controller'
 
 /**
@@ -17,11 +16,10 @@ import { SecuritySignController } from './sign/sign.controller'
  * `SecurityRiskModule` / `SecurityRsaModule` 的 @Global 语义随 lib 聚合保持。
  */
 @Module({
-  imports: [SysSecurityModule, AuthClientModule, MiniAppSignModule],
+  imports: [SysSecurityModule, AuthClientModule],
   controllers: [
     SecurityRsaController,
     SecuritySignController,
-    SecuritySignMiniAppController,
     SecurityCapController,
     SecuritySensitiveController,
   ],

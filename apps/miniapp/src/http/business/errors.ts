@@ -1,7 +1,7 @@
 import type { BusinessRequestError } from '@walnut/request/errors'
 import { WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
 import { isBusinessRequestError } from '@walnut/request/errors'
-import { MiniAppHttpError, MiniAppSignChannelUnavailableError } from '@/http/http-client'
+import { MiniAppHttpError } from '@/http/http-client'
 
 /** 错误对象上的数字业务码（MiniAppHttpError / BusinessRequestError / 旧 mock）。 */
 export function readErrorCode(error: unknown): number | undefined {
@@ -11,13 +11,10 @@ export function readErrorCode(error: unknown): number | undefined {
 }
 
 /**
- * 40122（含 signKey 签发被拒的包装错误）：能力拒绝，不是会话终态。
+ * 40122：能力拒绝，不是会话终态。
  * 与旧 axios-client 的 `isClientNotAllowedError` 同口径。
  */
 export function isClientNotAllowedError(error: unknown): boolean {
-  if (error instanceof MiniAppSignChannelUnavailableError) {
-    return error.code === Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED
-  }
   return error instanceof MiniAppHttpError && error.code === Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED
 }
 
@@ -49,19 +46,14 @@ export function toMiniAppHttpError(error: BusinessRequestError): MiniAppHttpErro
 }
 
 /**
- * 拦截器抛出的错误归一：业务层错误 → MiniAppHttpError；prepare 包裹的 `MiniAppSignChannelUnavailableError`
- * 解开 cause 原样抛（`ensureSignKey` 的 40122 能力拒绝包装是页面可判别的错误）；取消 / 原样错误透传。
+ * 拦截器抛出的错误归一：业务层错误 → MiniAppHttpError；取消 / 原样错误透传。
  */
 export function normalizeThrownError(error: unknown): unknown {
-  if (error instanceof MiniAppHttpError || error instanceof MiniAppSignChannelUnavailableError) {
-    return error
-  }
+  if (error instanceof MiniAppHttpError) return error
 
   if (isBusinessRequestError(error)) {
     const cause = (error as { cause?: unknown }).cause
-    if (cause instanceof MiniAppHttpError || cause instanceof MiniAppSignChannelUnavailableError) {
-      return cause
-    }
+    if (cause instanceof MiniAppHttpError) return cause
     if (isBusinessRequestError(cause)) return toMiniAppHttpError(cause)
     return toMiniAppHttpError(error)
   }

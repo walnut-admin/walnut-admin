@@ -71,7 +71,6 @@ export const WalnutAdminConstAppCacheKeys = {
   // 旧钥丢失重置的限流计数（`SECURITY:SIGN:RESET:ATTEMPTS:<userId>:<deviceId>`；只存整数计数）
   SECURITY_SIGN_RESET_ATTEMPTS: 'SECURITY:SIGN:RESET:ATTEMPTS',
   // 原生载体（miniapp / mobile-app）per-session 签名密钥（Redis 只存 SHA-256 与归属元数据）
-  SECURITY_SIGN_MINIAPP_KEY: 'SECURITY:SIGN:MINIAPP',
   SECURITY_CAP_TOKEN: 'SECURITY:CAP_TOKEN',
   // CAP 共享存储（cap.js storage hooks，AUTH_CAP_TOKEN_STORE=redis 时启用；Redis TTL 自清理）
   SECURITY_CAP_CHALLENGE: 'SECURITY:CAP:CHALLENGE',

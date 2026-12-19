@@ -43,29 +43,16 @@ export class FetchHttpError extends BusinessRequestError {
 }
 
 /**
- * @deprecated Round6：旧 `/security/sign/miniapp/key` 通道已退役（调用一律 40122），
- * 本类不再由 mobile 运行时抛出，仅保留导出以兼容旧调用方 / 旧测试编译。
- */
-export class SignChannelUnavailableError extends BusinessRequestError {
-  constructor(code: number, message: string) {
-    super({ code, msg: message, message, kind: 'capability' })
-    this.name = 'SignChannelUnavailableError'
-  }
-}
-
-/**
  * 适配器出口归一：业务层错误 → `FetchHttpError`；prepare 阶段包装的端侧原始错误
- * （realm 拒绝 / signKey 通道不可用 / signKey 传输错）还原为原错误类型。
+ * （realm 拒绝 / 端口自定义错误）还原为原错误类型。
  */
 export function toMobileRequestError(error: unknown): unknown {
-  if (error instanceof FetchHttpError || error instanceof SignChannelUnavailableError) return error
+  if (error instanceof FetchHttpError) return error
 
   if (error instanceof BusinessRequestError) {
     if (error.kind === 'prepare' && error.cause !== undefined) {
       const cause = error.cause
-      if (cause instanceof FetchHttpError || cause instanceof SignChannelUnavailableError) {
-        return cause
-      }
+      if (cause instanceof FetchHttpError) return cause
       if (cause instanceof Error && !(cause instanceof BusinessRequestError)) return cause
     }
     return new FetchHttpError(error.code, error.msg || error.message, {

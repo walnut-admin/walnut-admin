@@ -201,7 +201,7 @@ CUSTOM 改为部门清单后，角色成员变化不再影响同角色其他成�
 ## 2. 签名体系
 
 > **2026-12-19 Round6 现状（最终 main `fa6d86a3`）**：R2 PoP（`/security/sign/challenge` + `/initial`，四端开放；native 需 AT + `x-device-id` 绑定）、
-> **native browser-only**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）已合并；旧 `signKey` 退役（40112 / `/sign/miniapp/key` 40122）。
+> **native browser-only**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）已合并；旧 `signKey` 通道退役（v1 头 40112）；**Round7 已删除 `MiniAppSignService` / `NativeSignService` / `SIGN_MINIAPP*` 契约常量与 `/security/sign/miniapp/key` 路由（请求 404）**。
 > `exportKey` 最终统一为**客户端加密根**（`48e50c47` 等；服务端不再签发 `sessionDataKey` / `sessionExportKey`；`sessionKey` 仍为签名根）。
 > **v2 仅调研 / 计划，未实施**：
 > 规划见[设备与请求安全 §9](../permissions/request-security.md#planned-sign-v2)、
@@ -243,7 +243,7 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态body排序串|timestamp=<ms>|n
 - **R2 PoP（Round6）**：`POST /security/sign/challenge` 发 120s 一次性 RSA-OAEP 挑战（绑定 deviceId + 公钥指纹 + force）；
   `POST /security/sign/initial` 的首次登记与 `force` 覆盖都要回传解出的 nonce；`challenge` / `initial` / `aes-key` 为 `@Public({ auth: 'optional' })` + 四端开放：
   admin/desktop 的 deviceId 只认签名 `DEVICE_ID` cookie；native 必须带**有效 AT + `x-device-id` 且与会话绑定**（匿名 / 错配拒绝，不回落 cookie）。
-  PoP-A 不防 admin 侧持签名 cookie + 自有 keypair 的覆盖（B 类未做）。**旧 native `signKey` 已退役**：`v1.<kid>.<hmac>` / `X-Sign-Key-Id` / `X-Sign-Mode` 一律 40112；`/sign/miniapp/key` 恒 40122。
+  PoP-A 不防 admin 侧持签名 cookie + 自有 keypair 的覆盖（B 类未做）。**旧 native `signKey` 已删除**：`v1.<kid>.<hmac>` / `X-Sign-Key-Id` / `X-Sign-Mode` 一律 40112；`/sign/miniapp/key` Round7 起已无路由（404）。
 
 ### 2.3 nonce、时间窗与 Sign Ticket
 
@@ -439,17 +439,17 @@ User 0.2、UserDevice 0.3。
 统一响应壳 HTTP 200 + `body.code`；CAP 两个端点例外（`FreeResponse`，见 §3）。
 「守卫链」只列与默认全链不同的部分。
 
-| 方法 / 路径                       | 守卫链                                                                                          | 权限点 | 请求 → 响应                                                                                                                 |
-| --------------------------------- | ----------------------------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------- |
-| POST `/security/sign/challenge`   | `@Public({ auth: 'optional' })` + 四端；Risk fail-close；admin cookie / native AT+`x-device-id` | 无     | `{ rsaPubKey, force }` → `{ challengeId, challenge, expiresAt }`（R2 PoP 第一步；120s 一次性）                              |
-| POST `/security/sign/initial`     | 同上（Sign/CAP/JWT/Device/Lock/IP Free；deviceId 按 `resolveSignDeviceSource`）                 | 无     | `{ rsaPubKey, force, challengeId?, nonce? }` → 已缓存的公钥或 `true`；首次登记 / force 覆盖要 PoP                           |
-| POST `/security/sign/aes-key`     | 同上                                                                                            | 无     | — → `{ aesKey: <EncryptResponse 信封>, hkdfInfo }`                                                                          |
-| POST `/security/sign/miniapp/key` | JWT + Device + SignFree/CapFree/MFAFree；miniapp / mobile-app                                   | 无     | **已退役（Round6 browser-only）**：不再签发 `signKey`；任何端进入 handler → 40122                                           |
-| GET `/security/rsa/public-key`    | Sign/JWT/CAP Free（四端）                                                                       | 无     | — → 服务端 RSA 公钥 PEM 字符串                                                                                              |
-| POST `/security/cap/challenge`    | CAP/JWT/Device/Lock Free + SignFree + Throttle                                                  | 无     | — → `{ challenge, token, expires }`（无壳）                                                                                 |
-| POST `/security/cap/redeem`       | 同上                                                                                            | 无     | `{ token, solutions }` → `{ success, token?, expires? }`（无壳），成功下发 `CAPJS_TOKEN`                                    |
-| GET `/security/sensitive/check`   | 全链（JWT 生效）                                                                                | 无     | query `level`（枚举）、`type`（可选枚举） → `{ needsVerification, remainingSeconds?, availableMethods?, preferredMethod? }` |
-| POST `/security/sensitive/verify` | 全链 + `@WalnutTx()`                                                                            | 无     | `{ level, operationType?, method, credential }` → `true`；成功后写 15 分钟授权键                                            |
+| 方法 / 路径                           | 守卫链                                                                                          | 权限点 | 请求 → 响应                                                                                                                 |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------- |
+| POST `/security/sign/challenge`       | `@Public({ auth: 'optional' })` + 四端；Risk fail-close；admin cookie / native AT+`x-device-id` | 无     | `{ rsaPubKey, force }` → `{ challengeId, challenge, expiresAt }`（R2 PoP 第一步；120s 一次性）                              |
+| POST `/security/sign/initial`         | 同上（Sign/CAP/JWT/Device/Lock/IP Free；deviceId 按 `resolveSignDeviceSource`）                 | 无     | `{ rsaPubKey, force, challengeId?, nonce? }` → 已缓存的公钥或 `true`；首次登记 / force 覆盖要 PoP                           |
+| POST `/security/sign/aes-key`         | 同上                                                                                            | 无     | — → `{ aesKey: <EncryptResponse 信封>, hkdfInfo }`                                                                          |
+| ~~POST `/security/sign/miniapp/key`~~ | —                                                                                               | —      | **Round7 已删除**：controller / `MiniAppSignService` / `NativeSignService` / 契约常量一并移除；请求 404                     |
+| GET `/security/rsa/public-key`        | Sign/JWT/CAP Free（四端）                                                                       | 无     | — → 服务端 RSA 公钥 PEM 字符串                                                                                              |
+| POST `/security/cap/challenge`        | CAP/JWT/Device/Lock Free + SignFree + Throttle                                                  | 无     | — → `{ challenge, token, expires }`（无壳）                                                                                 |
+| POST `/security/cap/redeem`           | 同上                                                                                            | 无     | `{ token, solutions }` → `{ success, token?, expires? }`（无壳），成功下发 `CAPJS_TOKEN`                                    |
+| GET `/security/sensitive/check`       | 全链（JWT 生效）                                                                                | 无     | query `level`（枚举）、`type`（可选枚举） → `{ needsVerification, remainingSeconds?, availableMethods?, preferredMethod? }` |
+| POST `/security/sensitive/verify`     | 全链 + `@WalnutTx()`                                                                            | 无     | `{ level, operationType?, method, credential }` → `true`；成功后写 15 分钟授权键                                            |
 
 补充（不属于 security controller，但同属安全面）：设备注册
 `POST /system/device/initial`（Device/Sign/JWT/CAP Free + Throttle）与设备锁定/封禁

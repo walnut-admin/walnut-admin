@@ -271,9 +271,6 @@ export const SecurityRoutes = {
   // 敏感操作二次验证（40119 的放行入口）
   SENSITIVE_VERIFY: '/security/sensitive/verify',
   SIGN: '/security/sign',
-  // 小程序 per-session 签名密钥重发：前缀 + 方法级端点（JWT + Device，SignFree）
-  SIGN_MINIAPP: '/security/sign/miniapp',
-  SIGN_MINIAPP_KEY: '/security/sign/miniapp/key',
 } as const
 
 // ============ Shared ============

@@ -2,14 +2,13 @@ import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/d
 import { ClientType } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { SecurityRsaController } from '../rsa/rsa.controller'
-import { SecuritySignMiniAppController } from '../sign/miniapp-sign.controller'
 import { SecuritySignController } from '../sign/sign.controller'
 
 /**
  * Round6（方案 A，撤销 R1 收窄）：设备 RSA 握手 / 公钥端点四端统一开放。
  * admin-web / admin-desktop 匿名 PoP + 签名 cookie；miniapp / mobile-app 登录后 AT 绑定
  * 的 header 走同一套 PoP / aes-key / browser-style HMAC 签名。
- * 旧 `/security/sign/miniapp/key` 仍只登记 native 两端（端点退役，返回明确升级错误 40122）。
+ * 旧 `/security/sign/miniapp/key` 已彻底删除（不再有 controller / 路由）。
  */
 const CLIENT_TYPE = WalnutAdminConstDecoratorAuthMetadataKey.CLIENT_TYPE
 const WEB_DESKTOP = [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const
@@ -47,10 +46,6 @@ describe('rsa 端点 clientType 范围：四端统一开放', () => {
     expect(clientTypesOf(handlerOf(SecurityRsaController.prototype, 'getPublicKey'))).toEqual([
       ...ALL_FOUR,
     ])
-  })
-
-  it('已退役的 native signKey 签发端点仍只登记 miniapp + mobile-app（不会被 Web 端点误入）', () => {
-    expect(clientTypesOf(SecuritySignMiniAppController)).toEqual([...NATIVE])
   })
 
   it('白名单常量自检：Web/Desktop 与 native 两端并集恰为四端', () => {

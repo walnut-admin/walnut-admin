@@ -1,6 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { DataSource } from 'typeorm'
-import { createHmac, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import * as http from 'node:http'
 import * as process from 'node:process'
 import { AppSettingRepositoryService } from '@walnut-server/app-domain'
@@ -26,12 +26,13 @@ import { getWalnutPgAdminDataSource } from '../../../integration/helpers/create-
 import { bodyOf, WalnutApiClient } from '../../helpers/api-client'
 import { decodeJwtPayload } from '../../helpers/client-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { computeDualFactorSign, deriveApiSignKey } from '../../helpers/sign-handshake'
 
 /**
  * 小程序微信 Auth（Batch A）定向集成测试：真实 PG/Redis + 本地微信 HTTP stub。
  * 覆盖：未绑定 `/login` 只发 phone_required（不建号、Redis 只存 hash）；`/phone` 首登
  * 建 app 用户 + identity + openid + app-user；已绑定直接签发；一手机号多微信；admin 手机号
- * 40136；openid/phone 冲突 40133；newUserSignup=0 → 40108；signKey 未签名/错签/重放/越窗拒绝。
+ * 40136；openid/phone 冲突 40133；newUserSignup=0 → 40108；browser-style 签名未签名/错签/重放/越窗拒绝。
  * 微信 API 全部打到本地 stub（`WECHAT_MINIAPP_API_BASE_URL`），不发真实请求。
  */
 
@@ -140,9 +141,15 @@ async function startWechatStub(): Promise<IWechatStub> {
   return { server, baseUrl: `http://127.0.0.1:${address.port}`, openids, unionids, phones }
 }
 
-function nativeSignHeaders(
-  keyId: string,
-  signKey: string,
+/**
+ * miniapp 浏览器式双因子签名头（Round6 起四端统一；旧 per-session signKey 已删除）：
+ * `X-Sign` 裸 64hex = HMAC-SHA256(buildSignRaw(ua=MINIAPP_SIGN_UA),
+ * HKDF-SHA256(SHA256(sessionKey), aesKey, hkdfInfo))；无 X-Sign-Mode / X-Sign-Key-Id。
+ */
+function browserSignHeaders(
+  sessionKey: string,
+  aesKey: string,
+  hkdfInfo: string,
   options: {
     method?: 'GET' | 'POST'
     path?: string
@@ -163,11 +170,9 @@ function nativeSignHeaders(
     nonce,
     ua: MINIAPP_SIGN_UA,
   })
-  const signature = createHmac('sha256', signKey).update(raw, 'utf8').digest('hex')
+  const signature = computeDualFactorSign(raw, deriveApiSignKey(sessionKey, aesKey, hkdfInfo))
 
   return {
-    'x-sign-mode': 'miniapp',
-    'x-sign-key-id': keyId,
     'x-sign': signature,
     'x-nonce': nonce,
     'x-timestamp': String(timestamp),
@@ -180,9 +185,6 @@ interface IWechatTokensLike {
   refreshToken?: string
   sessionKey?: string
   clientType?: string
-  signKey?: string
-  signKeyId?: string
-  signKeyExpiresAt?: number
   bindTicket?: string
   bindTicketExpiresIn?: number
 }
@@ -251,11 +253,10 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
 
   interface ISignedTokens {
     accessToken?: string
-    signKey?: string
-    signKeyId?: string
+    sessionKey?: string
   }
 
-  /** 已登录的小程序请求：AT + per-session signKey（native 分支签名） */
+  /** 已登录的小程序请求：AT + browser-style 双因子签名（无 cookie / 无旧 signKey） */
   async function signedRequest<T>(
     method: 'GET' | 'POST',
     path: string,
@@ -265,11 +266,16 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     const res = await client.unsigned(method, client.apiPath(path), body, {
       Authorization: `Bearer ${tokens.accessToken as string}`,
       ...miniClientHeaders(client),
-      ...nativeSignHeaders(tokens.signKeyId as string, tokens.signKey as string, {
-        method,
-        path,
-        ...(body === undefined ? {} : { body }),
-      }),
+      ...browserSignHeaders(
+        tokens.sessionKey as string,
+        client.handshakeAesKey,
+        client.handshakeHkdfInfo,
+        {
+          method,
+          path,
+          ...(body === undefined ? {} : { body }),
+        },
+      ),
     })
     return bodyOf<T>(res)
   }
@@ -403,7 +409,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     }
   })
 
-  it('首登：/phone 建 app 用户 + 手机号 identity + openid + app-user 角色，并签发 AT/RT/signKey', async () => {
+  it('首登：/phone 建 app 用户 + 手机号 identity + openid + app-user 角色，并签发 AT/RT/sessionKey', async () => {
     const phone = `1370000${runSuffix.slice(0, 4)}`
     const phoneCode = `phone-${phone}`
     setPhone(phoneCode, phone)
@@ -419,9 +425,6 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     expect(bound.data.accessToken).toBeTruthy()
     expect(bound.data.refreshToken).toBeTruthy()
     expect(bound.data.sessionKey).toBeTruthy()
-    expect(bound.data.signKey).toMatch(/^[0-9a-f]{64}$/)
-    expect(bound.data.signKeyId).toBeTruthy()
-    expect(bound.data.signKeyExpiresAt).toBeGreaterThan(Date.now())
 
     const payload = decodeJwtPayload(bound.data.accessToken as string)
     expect(payload.realm).toBe(Realm.APP)
@@ -465,7 +468,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     const again = await login(client, loginCode)
     expect(again.status).toBe('bound')
     expect(again.accessToken).toBeTruthy()
-    expect(again.signKey).toBeTruthy()
+    expect(again.sessionKey).toBeTruthy()
     expect(again.refreshToken).toBeTruthy()
   })
 
@@ -673,7 +676,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     }
   })
 
-  it('miniapp 签名：未签名 / 错误 key / 重放 nonce / 时间戳越窗全部拒绝；正确签名通过', async () => {
+  it('miniapp 浏览器式签名：未签名 / 错误 key / 重放 nonce / 时间戳越窗全部拒绝；正确签名通过', async () => {
     const phone = `1300000${runSuffix.slice(0, 4)}`
     const phoneCode = `phone-${phone}`
     setPhone(phoneCode, phone)
@@ -683,8 +686,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     expect(bound.code).toBe(20000)
 
     const accessToken = bound.data.accessToken as string
-    const signKey = bound.data.signKey as string
-    const signKeyId = bound.data.signKeyId as string
+    const sessionKey = bound.data.sessionKey as string
     const statusUrl = client.apiPath('/auth/wechat/status')
 
     const unsigned = await client.unsigned('GET', statusUrl, undefined, {
@@ -698,7 +700,11 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     const wrongKey = await client.unsigned('GET', statusUrl, undefined, {
       Authorization: `Bearer ${accessToken}`,
       ...miniClientHeaders(client),
-      ...nativeSignHeaders(signKeyId, '0'.repeat(64)),
+      ...browserSignHeaders(
+        sessionKey,
+        'wrong-aes-key-for-negative-test',
+        client.handshakeHkdfInfo,
+      ),
     })
     expect(bodyOf(wrongKey).code).toBe(
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
@@ -708,7 +714,9 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     const okHeaders = {
       Authorization: `Bearer ${accessToken}`,
       ...miniClientHeaders(client),
-      ...nativeSignHeaders(signKeyId, signKey, { nonce }),
+      ...browserSignHeaders(sessionKey, client.handshakeAesKey, client.handshakeHkdfInfo, {
+        nonce,
+      }),
     }
     const ok = await client.unsigned('GET', statusUrl, undefined, okHeaders)
     const okBody = bodyOf<{
@@ -727,14 +735,16 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     const replay = await client.unsigned('GET', statusUrl, undefined, okHeaders)
     expect(bodyOf(replay).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
 
-    // 时间戳越窗 → 40113
+    // 时间戳越窗 → 40112（四端统一 browser 语义；旧 native 40113 不再用于时间戳）
     const expired = await client.unsigned('GET', statusUrl, undefined, {
       Authorization: `Bearer ${accessToken}`,
       ...miniClientHeaders(client),
-      ...nativeSignHeaders(signKeyId, signKey, { timestamp: Date.now() - 6 * 60 * 1000 }),
+      ...browserSignHeaders(sessionKey, client.handshakeAesKey, client.handshakeHkdfInfo, {
+        timestamp: Date.now() - 6 * 60 * 1000,
+      }),
     })
     expect(bodyOf(expired).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
     )
   })
 
@@ -760,7 +770,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     expect(badPhone.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_CODE_INVALID)
   })
 
-  it('换绑手机号：新号未被占用 → identity 原地更新、全端下线、新 AT/RT/signKey 可用', async () => {
+  it('换绑手机号：新号未被占用 → identity 原地更新、全端下线、新 AT/RT/sessionKey 可用', async () => {
     const oldPhone = `1280000${runSuffix.slice(0, 4)}`
     const newPhone = `1270000${runSuffix.slice(0, 4)}`
     const oldCode = `change-old-${runSuffix}`
@@ -782,7 +792,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     expect(changed.code).toBe(20000)
     expect(changed.data.accessToken).toBeTruthy()
     expect(changed.data.refreshToken).toBeTruthy()
-    expect(changed.data.signKey).toMatch(/^[0-9a-f]{64}$/)
+    expect(changed.data.sessionKey).toBeTruthy()
 
     // 唯一 login 手机号行被**更新**（不是插入第二行 → uq_identity 不炸）
     const identityRows = await loginPhoneIdentityRows(userId)
@@ -798,7 +808,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     )
     expect(oldStatus.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED)
 
-    // 新 AT + 新 signKey 可用，且 phoneMasked 指向新号
+    // 新 AT + 新 sessionKey 可用，且 phoneMasked 指向新号
     const newStatus = await signedRequest<{ bound: boolean; phoneMasked: string | null }>(
       'GET',
       '/auth/wechat/status',

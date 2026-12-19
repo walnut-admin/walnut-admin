@@ -13,17 +13,14 @@ import { emitAuthSessionChange } from './session-events'
  * 加密适配层（密钥在独立文件、密文在 wx storage；失败 fail-closed，不写明文）。
  * Round6 起 `sessionKey` **随 ACCESS 记录整体加密持久化**（浏览器式双因子签名需要跨冷启动 /
  * 刷新可用；没有服务端 signKey 可替代）。`exportKey`（客户端加密根）仍是独立内存态。
- * 边界：keyring 与密文同在小程序沙箱（best-effort，不能防同沙箱 / root）；旧 per-session
- * signKey 槽只清理、不再读写。会话边界清 AT + RT + sessionKey；deviceId / 设备 RSA 登出不清。
+ * 边界：keyring 与密文同在小程序沙箱（best-effort，不能防同沙箱 / root）。
+ * 会话边界清 AT + RT + sessionKey；deviceId / 设备 RSA 登出不清。
  */
 
 export const REMEMBER_USERNAME_KEY = 'WALNUT_MINI_REMEMBER_USERNAME'
 
 /** 服务端 `/system/device/initial` 签发的设备 id（`d1_...`）的本地存储键。 */
 export const DEVICE_ID_STORAGE_KEY = 'WALNUT_MINI_DEVICE_ID'
-
-/** 旧 per-session signKey 槽（已退役）：仅清理旧装残留，不再读取 / 签发。 */
-export const LEGACY_SIGN_KEY_STORAGE_KEY = 'WALNUT_MINI_SIGN_KEY'
 
 export interface AuthSession {
   accessToken: string
@@ -159,8 +156,6 @@ export function createAuthTokenStore(storage: AuthStorage) {
       // 会话加密 key（含 OPAQUE 稳定根 / 存储 KEK）只在内存态：会话边界一起清空并零化。
       clearExportKey()
       storage.removeItem(WalnutAdminConstAppTokenKey.ACCESS)
-      // 旧装 per-session signKey 槽（Round6 已退役）：登出 / 换会话时一并清掉，避免残留密钥。
-      storage.removeItem(LEGACY_SIGN_KEY_STORAGE_KEY)
     },
   }
 }
@@ -206,7 +201,7 @@ function createStringCredentialSlot(storage: AuthStorage, key: string, maxLength
     if (storage.setItem(key, value)) {
       unsavedValue = null
     } else {
-      // 写失败：清掉旧持久化值，避免重启后旧 RT/signKey 复活；本次值仅内存兜底。
+      // 写失败：清掉旧持久化值，避免重启后旧 RT 复活；本次值仅内存兜底。
       storage.removeItem(key)
       unsavedValue = value
     }
@@ -290,13 +285,12 @@ export function setAuthSession(
 }
 
 /**
- * 只清持久化层里的会话凭据（AT / RT / 旧 signKey 残留），不动内存兜底、不广播登出。
+ * 只清持久化层里的会话凭据（AT / RT），不动内存兜底、不广播登出。
  * vault 不可用 / 轮换写前失败时用于保证「重启后旧会话不可读」。
  */
 export function clearPersistedAuthCredentials(): void {
   wxEncryptedStorage.removeItem(WalnutAdminConstAppTokenKey.ACCESS)
   wxEncryptedStorage.removeItem(WalnutAdminConstAppTokenKey.REFRESH)
-  wxEncryptedStorage.removeItem(LEGACY_SIGN_KEY_STORAGE_KEY)
 }
 
 export function updateAccessToken(accessToken: string): void {
@@ -347,7 +341,7 @@ export function isCurrentSessionRoot(): boolean {
 }
 
 /**
- * 会话边界：清 AT（含 sessionKey）+ RT + 旧 signKey 残留与 keep-alive 缓存（页面缓存里有
+ * 会话边界：清 AT（含 sessionKey）+ RT 与 keep-alive 缓存（页面缓存里有
  * 身份数据）；40102 后不能拿已撤销 jti 反复刷新。deviceId 与设备 RSA 是设备身份，跨会话
  * 复用，**不在这里清**（`utils/device-rsa.ts` 独立生命周期）。
  */

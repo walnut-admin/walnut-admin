@@ -77,23 +77,23 @@ class SecureStoreTest {
         val ciphertext = rawValue()!!
 
         // 把 SESSION 的密文挪到另一个 key 名下：AAD 不匹配必须解密失败。
-        prefs().edit().putString("SIGN_CREDENTIALS", ciphertext).commit()
+        prefs().edit().putString("TEST_OTHER_SECRET", ciphertext).commit()
 
         val error = assertThrows(SecureStoreException::class.java) {
-            store.get("SIGN_CREDENTIALS")
+            store.get("TEST_OTHER_SECRET")
         }
         assertEquals(SecureStoreException.CODE_DECRYPT_FAILED, error.code)
 
         // 失败不再连带清空：原 SESSION 仍可读，另一 key 的错配密文仍在（只失败该 key）。
         assertEquals("session-secret", store.get("SESSION"))
         assertNotNull(rawValue())
-        assertThrows(SecureStoreException::class.java) { store.get("SIGN_CREDENTIALS") }
+        assertThrows(SecureStoreException::class.java) { store.get("TEST_OTHER_SECRET") }
 
         // 只有显式 clear() 才清空全部 prefs + alias。
         store.clear()
         assertNull(store.get("SESSION"))
         assertNull(rawValue())
-        assertNull(prefs().getString("SIGN_CREDENTIALS", null))
+        assertNull(prefs().getString("TEST_OTHER_SECRET", null))
     }
 
     @Test

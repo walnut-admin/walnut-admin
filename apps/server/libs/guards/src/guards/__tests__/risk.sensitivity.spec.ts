@@ -338,7 +338,6 @@ describe('敏感度解析', () => {
       ['POST', '/security/sign/initial'],
       ['POST', '/security/sign/aes-key'],
       ['POST', '/security/sign/reset'],
-      ['POST', '/security/sign/miniapp/key'],
     ] as const
 
     for (const [method, path] of failClose) {

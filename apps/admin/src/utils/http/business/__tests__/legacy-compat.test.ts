@@ -142,7 +142,7 @@ describe('旧调用点兼容：_duplicateAuthRetried / _carryToken', () => {
 /**
  * 40122 是能力拒绝（capability-denied）：只拒绝本次请求、保留登录态 —— 不清本地会话、
  * 不撤 RT、不跳登录页、不误触发 refresh/sign 重放（与 miniapp / mobile-app 一致）。
- * 旧回滚拦截器（USE_LEGACY_INTERCEPTORS=true）保留 legacy 终态。
+ * 旧回滚拦截器（USE_LEGACY_INTERCEPTORS）与 legacy 终态已删除。
  */
 describe('40122 新管线（canonical capability）：保留会话、只拒绝本次请求', () => {
   const NOT_ALLOWED_MESSAGE = '当前登录入口不支持该客户端类型'

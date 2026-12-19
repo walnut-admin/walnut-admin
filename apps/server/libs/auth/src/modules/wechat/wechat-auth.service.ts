@@ -25,13 +25,10 @@ import {
   WalnutAdminConstSysUserIdentityPurpose,
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
-import { AppTokenService } from '@walnut-server/token'
 import { ClientType, LoginChannel, Realm, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
-import { AuthClientPolicyService } from '../client/client-policy.service'
 import { AuthSharedService } from '../shared/shared.service'
-import { MiniAppSignService } from '../sign/miniapp-sign.service'
 import { AuthSignoutService } from '../signout/signout.service'
 import { WechatApiService } from './wechat-api.service'
 import { maskWechatIdentifier, normalizeWechatPhone } from './wechat-phone.util'
@@ -41,7 +38,7 @@ import { WechatSettingService } from './wechat.setting.service'
 const MINIAPP_CLIENT_TYPE: IWalnutAdminClientType = ClientType.MINIAPP
 const APP_REALM: IWalnutAdminRealm = Realm.APP
 
-/** 已绑定 openid 的登录 / 建号成功结果（AT/RT/signKey） */
+/** 已绑定 openid 的登录 / 建号成功结果（AT/RT/sessionKey） */
 export interface IWechatAuthBoundResult {
   status: 'bound'
   accessToken: string
@@ -49,9 +46,6 @@ export interface IWechatAuthBoundResult {
   /** 应用会话密钥（`authSessionKey`，不是微信 session_key） */
   sessionKey: string
   clientType: IWalnutAdminClientType
-  signKey: string
-  signKeyId: string
-  signKeyExpiresAt: number
 }
 
 export interface IWechatPhoneRequiredResult {
@@ -102,9 +96,6 @@ export class WechatAuthService {
     private readonly identityShared: SysUserIdentitySharedService,
     private readonly wechatRepo: SysUserWechatRepositoryService,
     private readonly authShared: AuthSharedService,
-    private readonly miniAppSign: MiniAppSignService,
-    private readonly clientPolicy: AuthClientPolicyService,
-    private readonly tokenService: AppTokenService,
     // 账号安全撤销统一入口（revoke RT + av bump + 提交后清缓存；BE-05）
     private readonly authSignoutService: AuthSignoutService,
     private readonly authAudit: AuthAuditService,
@@ -116,7 +107,7 @@ export class WechatAuthService {
 
   /**
    * `/auth/wechat/login`：code2Session → 查绑定。
-   * 已绑定：直接签发 AT/RT/signKey；未绑定：只发 bindTicket（不建号、不发 token）。
+   * 已绑定：直接签发 AT/RT/sessionKey；未绑定：只发 bindTicket（不建号、不发 token）。
    */
   async login(
     code: string,
@@ -373,9 +364,6 @@ export class WechatAuthService {
       refreshToken: tokens.refreshToken,
       sessionKey: tokens.sessionKey,
       clientType: tokens.clientType,
-      signKey: tokens.signKey,
-      signKeyId: tokens.signKeyId,
-      signKeyExpiresAt: tokens.signKeyExpiresAt,
     }
   }
 
@@ -459,7 +447,7 @@ export class WechatAuthService {
 
   /**
    * `/auth/wechat/phone/change`：新手机号 quick-verify + 已绑定 openid 的 loginCode
-   * （或旧手机号 code）。更新 phone identity、全端下线，并为当前设备签发新 AT/RT/signKey。
+   * （或旧手机号 code）。更新 phone identity、全端下线，并为当前设备签发新 AT/RT/sessionKey。
    */
   async changePhone(
     userId: string,
@@ -539,9 +527,6 @@ export class WechatAuthService {
       refreshToken: issued.refreshToken,
       sessionKey: issued.sessionKey,
       clientType: issued.clientType,
-      signKey: issued.signKey,
-      signKeyId: issued.signKeyId,
-      signKeyExpiresAt: issued.signKeyExpiresAt,
     }
   }
 
@@ -707,11 +692,11 @@ export class WechatAuthService {
     )
   }
 
-  // ─── 内部：token / signKey ─────────────────────────────────────────────────
+  // ─── 内部：token ────────────────────────────────────────────────────────────
 
   /**
    * 登录成功后的统一出口：按用户实时重建 payload（校验 status + 角色），
-   * 再签发会话 token 与 per-session signKey。
+   * 再签发会话 token。
    */
   private async buildLoginResult(
     userId: string,
@@ -731,9 +716,6 @@ export class WechatAuthService {
       refreshToken: issued.refreshToken,
       sessionKey: issued.sessionKey,
       clientType: issued.clientType,
-      signKey: issued.signKey,
-      signKeyId: issued.signKeyId,
-      signKeyExpiresAt: issued.signKeyExpiresAt,
     }
   }
 
@@ -767,39 +749,14 @@ export class WechatAuthService {
       clientContext,
     )
 
-    try {
-      const signKeyTtl = await this.resolveSignKeyTtl()
-      const sign = await this.miniAppSign.issue({
-        userId,
-        deviceId,
-        sessionId: tokens.sessionId,
-        ttlSeconds: signKeyTtl,
-      })
-
-      return {
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshTokenJti,
-        sessionKey: tokens.authSessionKey,
-        clientType: tokens.clientType,
-        signKey: sign.signKey,
-        signKeyId: sign.signKeyId,
-        signKeyExpiresAt: sign.expiresAt,
-        /** 仅内部使用（换绑保留新会话键）；不进入 wire 响应 */
-        sessionId: tokens.sessionId,
-      }
-    } catch (error) {
-      // BE-18：signKey 签发失败会让 controller 事务回滚（RT 行 / 设备绑定回滚），
-      // 但已写入的 Redis 会话不在事务内 —— 必须补偿删除本次新建的会话。
-      await this.authShared.compensateIssuedSession(userId, deviceId, tokens.sessionId)
-      throw error
+    return {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshTokenJti,
+      sessionKey: tokens.authSessionKey,
+      clientType: tokens.clientType,
+      /** 仅内部使用（换绑保留新会话键）；不进入 wire 响应 */
+      sessionId: tokens.sessionId,
     }
-  }
-
-  /** signKey TTL = min(刷新 TTL, 会话绝对上限) —— 不越过会话的绝对寿命 */
-  private async resolveSignKeyTtl(): Promise<number> {
-    const policy = await this.clientPolicy.resolve(APP_REALM, MINIAPP_CLIENT_TYPE)
-    const absoluteTtl = await this.clientPolicy.resolveAbsoluteTtlSeconds(policy)
-    return Math.min(this.tokenService.getRefreshTokenExpireSeconds(), absoluteTtl)
   }
 
   // ─── 内部：守卫 ─────────────────────────────────────────────────────────────

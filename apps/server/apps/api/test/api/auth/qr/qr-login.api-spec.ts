@@ -1,7 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutAuthTokens } from '../../helpers/api-client'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
-import { createHmac, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import * as process from 'node:process'
 import { AuthSharedService, hashLoginIntentHandle } from '@walnut-server/auth'
 import {
@@ -25,7 +25,11 @@ import { overrideAppSettings } from '../../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
 import { decodeJwtPayload, performHttpOpaqueLoginWithClient } from '../../helpers/client-login'
 import { createApiApp } from '../../helpers/create-api-app'
-import { generateNonce } from '../../helpers/sign-handshake'
+import {
+  computeDualFactorSign,
+  deriveApiSignKey,
+  generateNonce,
+} from '../../helpers/sign-handshake'
 
 /**
  * Q1 · QR 登录真实 HTTP 全链（计划 self-built-qr-device-login-plan §3.1 / §3.2 / §7.3）。
@@ -475,20 +479,7 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
       },
     )
 
-    // 先用 SignFree 端点拿 per-session signKey，再把 scan / confirm 签成真实 miniapp 形态
-    const keyRes = await appClient.unsigned(
-      'POST',
-      appClient.apiPath('/security/sign/miniapp/key'),
-      undefined,
-      {
-        authorization: `Bearer ${appTokens.accessToken}`,
-        'x-client-type': ClientType.MINIAPP,
-        'x-device-id': appClient.deviceId,
-      },
-    )
-    expectOk(keyRes, 'miniapp signKey')
-    const keyData = bodyOf<{ signKey: string; signKeyId: string }>(keyRes).data
-
+    // 用真实 app 会话的 sessionKey + 设备握手 aesKey 做 browser-style 双因子签名
     async function miniappSignedPost(path: string, body: unknown) {
       const timestamp = Date.now()
       const nonce = generateNonce()
@@ -500,14 +491,19 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
         nonce,
         ua: MINIAPP_SIGN_UA,
       })
-      const sign = createHmac('sha256', keyData.signKey).update(raw, 'utf8').digest('hex')
+      const sign = computeDualFactorSign(
+        raw,
+        deriveApiSignKey(
+          appTokens.authSessionKey,
+          appClient.handshakeAesKey,
+          appClient.handshakeHkdfInfo,
+        ),
+      )
 
       return appClient.unsigned('POST', appClient.apiPath(path), body, {
         authorization: `Bearer ${appTokens.accessToken}`,
         'x-client-type': ClientType.MINIAPP,
         'x-device-id': appClient.deviceId,
-        'x-sign-mode': 'miniapp',
-        'x-sign-key-id': keyData.signKeyId,
         'x-sign': sign,
         'x-nonce': nonce,
         'x-timestamp': String(timestamp),

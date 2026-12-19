@@ -1,7 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { Buffer } from 'node:buffer'
-import { createHmac, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import * as opaque from '@serenity-kit/opaque'
 import { AuthOpaqueCoreService } from '@walnut-server/auth'
@@ -18,7 +18,11 @@ import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
 import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
-import { solveCapChallenge } from '../../helpers/sign-handshake'
+import {
+  computeDualFactorSign,
+  deriveApiSignKey,
+  solveCapChallenge,
+} from '../../helpers/sign-handshake'
 
 /**
  * 小程序 WXWebAssembly 适配后的真实 HTTP 认证闭环（CAP cap-wx + OPAQUE password）：
@@ -198,12 +202,30 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
   async function miniappSignedRequest(
     method: 'GET' | 'POST',
     path: string,
-    auth: { accessToken: string; signKey: string; signKeyId: string },
+    auth: { accessToken: string; sessionKey: string },
     capToken: string,
     body?: unknown,
   ) {
-    const timestamp = Date.now()
-    const nonce = randomUUID().replaceAll('-', '')
+    const headers = miniappSignHeaders(method, path, auth.sessionKey, body)
+    return miniappRequest(method, path, body, {
+      capToken,
+      headers: {
+        authorization: `Bearer ${auth.accessToken}`,
+        ...headers,
+      },
+    })
+  }
+
+  /** browser-style 双因子签名头（固定 MINIAPP_SIGN_UA；无 X-Sign-Mode / X-Sign-Key-Id） */
+  function miniappSignHeaders(
+    method: 'GET' | 'POST',
+    path: string,
+    sessionKey: string,
+    body?: unknown,
+    options: { timestamp?: number; nonce?: string } = {},
+  ): Record<string, string> {
+    const timestamp = options.timestamp ?? Date.now()
+    const nonce = options.nonce ?? randomUUID().replaceAll('-', '')
     const raw = buildSignRaw({
       method,
       path,
@@ -212,20 +234,16 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
       nonce,
       ua: MINIAPP_SIGN_UA,
     })
-    const sign = createHmac('sha256', auth.signKey).update(raw, 'utf8').digest('hex')
-
-    return withoutCookies(async () =>
-      api.unsigned(method, api.apiPath(path), body, {
-        ...rawHeaders(),
-        authorization: `Bearer ${auth.accessToken}`,
-        'x-sign-mode': 'miniapp',
-        'x-sign-key-id': auth.signKeyId,
-        'x-sign': sign,
-        'x-nonce': nonce,
-        'x-timestamp': String(timestamp),
-        [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: capToken,
-      }),
+    const sign = computeDualFactorSign(
+      raw,
+      deriveApiSignKey(sessionKey, api.handshakeAesKey, api.handshakeHkdfInfo),
     )
+
+    return {
+      'x-sign': sign,
+      'x-nonce': nonce,
+      'x-timestamp': String(timestamp),
+    }
   }
 
   beforeAll(async () => {
@@ -371,19 +389,10 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
   it('post-auth CAP header fallback + OPAQUE 自服务状态对 miniapp 开放（签名请求）', async () => {
     const capToken = await mintRawCapToken()
     const login = await opaqueLoginMiniapp(appUser!.userName, appUser!.password, capToken)
-    // app 账号没有 MFA 要求；/security/sign/miniapp/key 为 CapFree/SignFree，用于拿 per-session signKey
-    const keyRes = await withoutCookies(async () =>
-      api.unsigned('POST', api.apiPath('/security/sign/miniapp/key'), undefined, {
-        ...rawHeaders(),
-        authorization: `Bearer ${login.accessToken}`,
-      }),
-    )
-    expectOk(keyRes, 'miniapp signKey')
-    const keyData = bodyOf<{ signKey: string; signKeyId: string }>(keyRes).data
+    // app 账号没有 MFA 要求；登录响应给 AT + sessionKey，签名材料走设备 RSA 握手（api 已持有）
     const auth = {
       accessToken: login.accessToken,
-      signKey: keyData.signKey,
-      signKeyId: keyData.signKeyId,
+      sessionKey: login.sessionKey,
     }
 
     // 带 X-Cap-Token 的 miniapp 签名请求：AT ct=miniapp → post-auth CAP header fallback 通过
@@ -398,25 +407,11 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
     })
 
     // 去掉 CAP token：post-auth CAP 仍要求标准 CAP（40116/40117），不因 header fallback 放行
-    const timestamp = Date.now()
-    const nonce = randomUUID().replaceAll('-', '')
-    const raw = buildSignRaw({
-      method: 'GET',
-      path: '/auth/permissions',
-      timestamp,
-      nonce,
-      ua: MINIAPP_SIGN_UA,
-    })
-    const sign = createHmac('sha256', auth.signKey).update(raw, 'utf8').digest('hex')
     const noCap = await withoutCookies(async () =>
       api.unsigned('GET', api.apiPath('/auth/permissions'), undefined, {
         ...rawHeaders(),
         authorization: `Bearer ${login.accessToken}`,
-        'x-sign-mode': 'miniapp',
-        'x-sign-key-id': auth.signKeyId,
-        'x-sign': sign,
-        'x-nonce': nonce,
-        'x-timestamp': String(timestamp),
+        ...miniappSignHeaders('GET', '/auth/permissions', login.sessionKey),
       }),
     )
     expect([

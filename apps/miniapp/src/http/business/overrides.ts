@@ -30,7 +30,7 @@ export const MINIAPP_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
 /**
  * miniapp 端点策略（合并 `@walnut/request` 默认表）：
  * - 所有 `SIGN_FREE_URLS` → `sign: 'none'`（signer / ensureSignMaterial 没有 URL 入参，必须在端点层挡住）；
- *   其余 refresh / signRetry / duplicateAuthHeal 沿用默认 lifecycle 口径（signKey 保留 refresh:'auto'）。
+ *   其余 refresh / signRetry / duplicateAuthHeal 沿用默认 lifecycle 口径（aes-key 保留 refresh:'auto'）。
  * - signout → `duplicateAuthHeal: 'auto'`：旧行为是 signout 自身 40109 也清态回登录；撤会话传输带
  *   `endSession: 'none'` 且受 signout 在途守卫保护，不会递归再撤 / 自等待。
  */

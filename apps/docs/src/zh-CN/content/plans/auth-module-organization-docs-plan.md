@@ -231,7 +231,7 @@ flowchart TB
 - contract 真源：`packages/platform-any/contract/src/response-code.ts`（数值与常量名）。
 - 异常类真源：`apps/server/libs/exceptions/src/business/auth.ts`（认证/会话相关）与 `apps/server/libs/exceptions/src/base/400.ts`（参数类）。
 - i18n 真源：`apps/server/apps/api/src/i18n/{zh_CN,en_US}/response.json`；生成物 `apps/server/libs/types/src/i18n.generated.d.ts`。
-- 前端映射：`packages/platform-web/client/src/auth-error.ts`（终态判定）与 `apps/admin/src/utils/http/interceptors/response/interceptor.ts`（刷新/登出/重放）。
+- 前端映射：`packages/platform-web/client/src/auth-error.ts`（终态判定）与 `旧 admin 响应拦截器（Round7 已删除）`（刷新/登出/重放）。
 - 现有守护：`contract:i18n`（JSON ↔ 生成物 ↔ contract 码覆盖）、`error-map.drift.spec.ts`（enum ↔ 演示端点 ErrorMap 且类实例化后 `errCode` 对齐）、contract 快照（数值变更会 diff）。
 
 ### 4.2 认证/会话错误码目录（40100-40124）
@@ -290,11 +290,11 @@ flowchart TB
 
 ### 4.5 前端映射现状
 
-| 位置                                                             | 作用                                                                             | 现状                                                               |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `packages/platform-web/client/src/auth-error.ts`                 | `TERMINAL_AUTH_ERROR_CODES`（40121/40122/40123/40124）与「是否调服务端 signout」 | 已覆盖；40121/40122 调服务端 signout，40123/40124 只本地登出       |
-| `apps/admin/src/utils/http/interceptors/response/interceptor.ts` | 40101/40102/40120 刷新/重登；40119 弹窗重放；40121-40124 终态                    | 已覆盖；40120 与 40101 同路径刷新                                  |
-| `apps/miniapp/src/http/axios-client.ts`                          | 小程序刷新链                                                                     | 仅识别 40101；40120-40124 的端侧终态仍属端侧批次（见路线图 R4/R5） |
+| 位置                                             | 作用                                                                             | 现状                                                               |
+| ------------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `packages/platform-web/client/src/auth-error.ts` | `TERMINAL_AUTH_ERROR_CODES`（40121/40122/40123/40124）与「是否调服务端 signout」 | 已覆盖；40121/40122 调服务端 signout，40123/40124 只本地登出       |
+| `旧 admin 响应拦截器（Round7 已删除）`           | 40101/40102/40120 刷新/重登；40119 弹窗重放；40121-40124 终态                    | 已覆盖；40120 与 40101 同路径刷新                                  |
+| `apps/miniapp/src/http/axios-client.ts`          | 小程序刷新链                                                                     | 仅识别 40101；40120-40124 的端侧终态仍属端侧批次（见路线图 R4/R5） |
 
 ## 5. 文档清单（架构 / 流程图 / 数据流 / 子模块）
 

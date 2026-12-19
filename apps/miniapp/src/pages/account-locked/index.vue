@@ -17,7 +17,7 @@ import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
  *
  * - 由 `onAccountLocked` effect `reLaunch` 进入；只展示服务端 `msg`（缺省固定文案）；
  * - **不发起任何业务请求**（PageShell 关闭扫码入口的能力探测；无自动重试）→ 不会循环 40118；
- * - 唯一主操作「返回登录页」：auth-sdk `clearSession('unauthenticated')` 清 AT/RT/signKey +
+ * - 唯一主操作「返回登录页」：auth-sdk `clearSession('unauthenticated')` 清 AT/RT/sessionKey +
  *   step-up 标记，经 `session:cleared` 回登录页；重新登录后由服务端重新判定锁定态；
  * - 错误本身仍由请求层以 `account-locked` 抛出（不会静默成功）。
  */

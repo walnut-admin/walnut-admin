@@ -14,7 +14,9 @@ AT/RT/sessionKey 与设备 RSA 私钥（Round6；Keystore AES 包裹）、`expor
 > （阿里云 PNVS / 真实 SIM / 正式签名）。真机 Keystore / 商店发布 / 完整真机矩阵仍待人工；见
 > [移动端路线图](../docs/src/zh-CN/content/roadmap/mobile-app.md) 与 [移动端一号码与指纹调研](../docs/src/zh-CN/content/industry-research/mobile-number-auth-and-biometric-research-2026-12-19.md)。
 >
-> **2026-12-19 Round6 状态**：**本 README 上方 / 下方 Round4 及以前描述中的「native per-session 签名 / `signKey` 三头 / signKey 安全槽」已被 Round6 取代**。mobile 已接**设备 RSA + PoP（`challenge` → `initial`）+ `/aes-key` + 浏览器式 HMAC**：`X-Sign` 裸 64 hex + `X-Timestamp` + `X-Nonce`（无 `X-Sign-Mode` / `X-Sign-Key-Id`；UA 固定 `MINIAPP_SIGN_UA='walnut-miniapp'`、`x-device-id` 与 AT 绑定、跳过 signTicket）。WebCrypto 优先 + 纯 JS fallback（动态 chunk）；AVD Android 15 WebView 实测 `https://localhost` / `http://localhost` 均 secureContext + subtle 可用，RSA keygen 90 ms、与 Node 向量一致；设备 RSA PKCS#8 存 Keystore AES 包裹槽 `WALNUT_MOBILE_APP_DEVICE_RSA_KEY`（M1；**API35+ 真 Keystore RSA 未做**），登录后重新导入为 non-extractable 句柄；登出 / 清会话不清设备密钥，仅显式 `resetIdentity` 或损坏重建。旧 `signKey` 路径 / `/security/sign/miniapp/key` 调用 / `X-Sign: v1.<kid>.<hmac>` 已退役（服务端 40112 / 40122）；旧常量 / 槽保留只作升级兼容。`exportKey` 在 Keystore 独立槽（`EXPORT_KEY`；OPAQUE 传 `finishOpaqueLogin().exportKey`、其他登录本地生成；refresh 保留、清态删除）。**未做**：真机 / 真实后端全链登录；字段加密 v1 请求 / 响应 transform 未接（仅 `/aes-key` 信封）；pure-js fallback 在 AVD 实际运行；真 keystore RSA；mobile kid 轮换 / anti-rollback。单测 **44 files / 447**。详见 [Round6 实现摘要](../docs/src/zh-CN/content/monorepo/round6-native-rsa-exportkey.md)。
+> **2026-12-19 Round6 状态**：**本 README 上方 / 下方 Round4 及以前描述中的「native per-session 签名 / `signKey` 三头 / signKey 安全槽」已被 Round6 取代**。mobile 已接**设备 RSA + PoP（`challenge` → `initial`）+ `/aes-key` + 浏览器式 HMAC**：`X-Sign` 裸 64 hex + `X-Timestamp` + `X-Nonce`（无 `X-Sign-Mode` / `X-Sign-Key-Id`；UA 固定 `MINIAPP_SIGN_UA='walnut-miniapp'`、`x-device-id` 与 AT 绑定、跳过 signTicket）。WebCrypto 优先 + 纯 JS fallback（动态 chunk）；AVD Android 15 WebView 实测 `https://localhost` / `http://localhost` 均 secureContext + subtle 可用，RSA keygen 90 ms、与 Node 向量一致；设备 RSA PKCS#8 存 Keystore AES 包裹槽 `WALNUT_MOBILE_APP_DEVICE_RSA_KEY`（M1；**API35+ 真 Keystore RSA 未做**），登录后重新导入为 non-extractable 句柄；登出 / 清会话不清设备密钥，仅显式 `resetIdentity` 或损坏重建。旧 `signKey` 路径 / `/security/sign/miniapp/key` 调用 / `X-Sign: v1.<kid>.<hmac>` 已退役（服务端旧 v1 头 40112）。`exportKey` 在 Keystore 独立槽（`EXPORT_KEY`；OPAQUE 传 `finishOpaqueLogin().exportKey`、其他登录本地生成；refresh 保留、清态删除）。**未做**：真机 / 真实后端全链登录；字段加密 v1 请求 / 响应 transform 未接（仅 `/aes-key` 信封）；pure-js fallback 在 AVD 实际运行；真 keystore RSA；mobile kid 轮换 / anti-rollback。单测 **44 files / 447**。详见 [Round6 实现摘要](../docs/src/zh-CN/content/monorepo/round6-native-rsa-exportkey.md)。
+>
+> **2026-12-20 Round7 状态**：旧 signKey 通道**彻底删除** —— 服务端 `MiniAppSignService` / `/security/sign/miniapp/key` 路由 / 契约常量已删（404）；mobile 的 `SIGN_CREDENTIALS` 旧安全槽、`SignChannelUnavailableError` 与旧槽升级清理已删除；旧拦截器回滚开关不适用于 mobile（一直无开关）。
 
 **服务端现状（K7c 已完成）**：服务端 `admin-mobile` 载体、策略行、签名通道与 e2e suite 已全部删除
 （无兼容层）；`miniapp` / `mobile-app` 的 `allowedRealms` 同时包含 `app` / `admin`，管理员账号
@@ -123,8 +125,8 @@ OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫�
   模拟器证据仍待补，不宣称真机全链已验收。
 - 管理员 OPAQUE 已接统一 `/auth/opaque/login/*`；原生 WebView 的 WASM / WebCrypto 真机可用性仍待验收。
 - 旧 B4 app-password 通道已硬切移除；密码 tab 走统一 OPAQUE，能力关闭或探测失败时不展示。
-- Round6 起四端统一 browser-style；旧 `/security/sign/miniapp/key` 退役（恒 40122）。若服务端返回 40122，
-  客户端保留会话并提示「签名通道未就绪」，不清态；40118 走锁定页、40119 走 step-up 指引页。
+- Round6 起四端统一 browser-style；旧 `/security/sign/miniapp/key` 已删除（Round7，404）。40122 作为 canonical
+  能力拒绝时客户端保留会话并提示「签名通道未就绪」，不清态；40118 走锁定页、40119 走 step-up 指引页。
 
 ## 本机环境准备（Windows，2026-12-04 实测）
 

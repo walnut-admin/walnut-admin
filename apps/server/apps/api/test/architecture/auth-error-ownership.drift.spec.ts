@@ -39,7 +39,6 @@ const CODE_OWNERS: Record<string, readonly string[]> = {
     'libs/auth/src/modules/oauth/shared/oauth-state.service.ts',
     'libs/auth/src/modules/wechat/wechat-auth.service.ts',
     'libs/guards/src/guards/realm.guard.ts',
-    'apps/api/src/modules/security/sign/miniapp-sign.controller.ts',
     'libs/exceptions/src/business/auth.ts',
     'libs/app-domain/src/error/error.controller.ts',
     // 只读策略目录投影（auth.kernel-error-ownership 文档表，不抛出）

@@ -1,21 +1,22 @@
-import { createHmac } from 'node:crypto'
-
 import type { ServerE2eHttpResponse } from './client'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import {
   buildSignRaw,
+  computeDualFactorSign,
+  deriveApiSignKey,
   generateNonce,
   solveCapChallenge,
   WALNUT_TEST_USER_AGENT,
 } from '../../api/helpers/sign-handshake'
 import { loadOpaqueClient } from './client'
+import { performNativeSignHandshake } from './native-sign-handshake'
 
 /**
  * 真实 server e2e 的 **原生载体无 cookie 客户端**（miniapp / mobile-app）。
  *
  * 刻意不复用 ServerE2eApiClient：原生端没有 cookie jar；登录入口按
- * `@NativePreAuth` 免签，登录后只走 `x-device-id` + body RT + per-session signKey。
+ * `@NativePreAuth` 免签，登录后走 `x-device-id` + body RT + 设备 RSA/browser-style 签名。
  * 四端（含 miniapp 的 cap-wx / mobile-app 的 cap-js）走标准 CAP：
  * CAP 错误时本地求解一次并以 X-Cap-Token 重试。
  */
@@ -52,7 +53,7 @@ interface NativeRequestOptions {
   headers?: Record<string, string>
   /** true = 带 Authorization（已登录） */
   auth?: boolean
-  /** true = 生成 native signKey HMAC 头（登录后的受保护端点） */
+  /** true = 生成 browser-style 双因子 HMAC 头（登录并完成签名握手后的受保护端点） */
   sign?: boolean
 }
 
@@ -65,8 +66,8 @@ interface Envelope<T = unknown> {
 export class ServerE2eNativeClient {
   private readonly deviceId: string
   private session: ServerE2eNativeSession | null = null
-  private signKey = ''
-  private signKeyId = ''
+  private aesKey = ''
+  private hkdfInfo = ''
   private capToken = ''
 
   private constructor(
@@ -202,8 +203,8 @@ export class ServerE2eNativeClient {
       }
 
       if (options.sign === true) {
-        if (this.session === null || this.signKey === '' || this.signKeyId === '') {
-          throw new Error('[native-client] sign request 需要先登录并取得 signKey')
+        if (this.session === null || this.aesKey === '') {
+          throw new Error('[native-client] sign request 需要先登录并完成签名握手')
         }
 
         const timestamp = Date.now()
@@ -217,9 +218,10 @@ export class ServerE2eNativeClient {
           ua: MINIAPP_SIGN_UA,
         })
 
-        headers['x-sign-mode'] = 'native'
-        headers['x-sign-key-id'] = this.signKeyId
-        headers['x-sign'] = createHmac('sha256', this.signKey).update(raw, 'utf8').digest('hex')
+        headers['x-sign'] = computeDualFactorSign(
+          raw,
+          deriveApiSignKey(this.session.sessionKey, this.aesKey, this.hkdfInfo),
+        )
         headers['x-nonce'] = nonce
         headers['x-timestamp'] = String(timestamp)
       }
@@ -252,7 +254,7 @@ export class ServerE2eNativeClient {
     }
   }
 
-  /** 匿名（无 Authorization / 无签名）：登录入口与 signKey 签发端点 */
+  /** 匿名（无 Authorization / 无签名）：登录入口与 sign-free 引导端点 */
   async anon(
     method: NativeRequestOptions['method'],
     path: string,
@@ -272,7 +274,7 @@ export class ServerE2eNativeClient {
     return this.request({ method, path, body, headers, auth: true })
   }
 
-  /** 已登录 + native signKey 签名（受保护端点） */
+  /** 已登录 + browser-style 双因子签名（受保护端点） */
   async signed(
     method: NativeRequestOptions['method'],
     path: string,
@@ -284,11 +286,6 @@ export class ServerE2eNativeClient {
 
   setSession(session: ServerE2eNativeSession | null): void {
     this.session = session
-  }
-
-  setSignKey(issued: { signKey: string; signKeyId: string }): void {
-    this.signKey = issued.signKey
-    this.signKeyId = issued.signKeyId
   }
 
   /** 真实 OPAQUE 登录（仅 app 账号的原生入口；admin 账号走 OTP + MFA） */
@@ -344,24 +341,25 @@ export class ServerE2eNativeClient {
     return this.session
   }
 
-  /** 登录后签发 per-session signKey（SignFree + CapFree + 要求 AT/Device；admin 会话还需 MFA 通过） */
-  async issueSignKey(): Promise<{ signKey: string; signKeyId: string }> {
+  /**
+   * 登录后完成设备 RSA/browser-style 签名握手（幂等：同一客户端只握手一次）。
+   * AT 绑定 `x-device-id`；sign 端点 SignFree/CapFree，MFA 完成前也可握手。
+   */
+  async ensureSignHandshake(): Promise<{ aesKey: string; hkdfInfo: string }> {
     if (this.session === null) {
-      throw new Error('[native-client] issueSignKey 需要先登录')
+      throw new Error('[native-client] ensureSignHandshake 需要先登录')
     }
 
-    const response = await this.authed('POST', '/security/sign/miniapp/key')
-    const body = response.body as Envelope<{ signKey?: string; signKeyId?: string }>
-    if (
-      body.code !== 20000 ||
-      typeof body.data?.signKey !== 'string' ||
-      typeof body.data?.signKeyId !== 'string'
-    ) {
-      throw new Error(`[native-client] signKey 签发失败：code=${String(body.code)}`)
+    if (this.aesKey === '') {
+      const material = await performNativeSignHandshake({
+        label: 'native-client',
+        call: async (method, path, body, headers) => this.authed(method, path, body, headers),
+      })
+      this.aesKey = material.aesKey
+      this.hkdfInfo = material.hkdfInfo
     }
 
-    this.setSignKey({ signKey: body.data.signKey, signKeyId: body.data.signKeyId })
-    return { signKey: body.data.signKey, signKeyId: body.data.signKeyId }
+    return { aesKey: this.aesKey, hkdfInfo: this.hkdfInfo }
   }
 
   /** body RT 刷新（原生端没有 cookie）；SignFree，但仍要求设备与 RT 归属 */

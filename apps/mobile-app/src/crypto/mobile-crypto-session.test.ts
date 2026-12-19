@@ -359,7 +359,7 @@ describe('rSA 握手 + 浏览器式签名（fake server / fake runtime）', () =
     })
     // 设备 RSA 私钥记录写入安全槽；无 signKey 存储、无旧端点。
     expect(store.getDeviceRsaKey()).toContain('BEGIN PRIVATE KEY')
-    expect(server.requests).not.toContain(SecurityRoutes.SIGN_MINIAPP_KEY)
+    expect(server.requests).not.toContain('/security/sign/miniapp/key')
 
     // 并发 / 重复 ensure：命中缓存，不再发握手请求。
     await Promise.all([session.ensureSignMaterial(false), session.ensureSignMaterial(false)])
@@ -610,11 +610,9 @@ describe('rSA 握手 + 浏览器式签名（fake server / fake runtime）', () =
         SecurityRoutes.SIGN_AES_KEY,
       ]),
     )
-    expect(server.requests).not.toContain(SecurityRoutes.SIGN_MINIAPP_KEY)
+    expect(server.requests).not.toContain('/security/sign/miniapp/key')
     expect(server.requests).not.toContain(AuthRoutes.REFRESH)
-    expect(storage.getItem(SESSION_STORAGE_KEYS.SIGN_CREDENTIALS)).toBeNull()
-    // 旧 signKey 常量仍在（仅升级兼容登记），密钥材料只落在设备 RSA 安全槽。
-    expect(SESSION_STORAGE_KEYS.SIGN_CREDENTIALS).toBe('WALNUT_MOBILE_APP_SIGN_KEY')
+    // 密钥材料只落在设备 RSA 安全槽（旧 signKey 槽已删除）。
     expect(storage.getItem(SESSION_STORAGE_KEYS.DEVICE_RSA_KEY)).toContain('BEGIN PRIVATE KEY')
   })
 })

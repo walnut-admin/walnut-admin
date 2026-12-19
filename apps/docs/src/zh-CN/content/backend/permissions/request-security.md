@@ -47,7 +47,7 @@
 | POST `/security/sign/challenge`                    | `@Public({ auth: 'optional' })` + `@RequireClientType` 四端 + Sign/CAP/JWT/Device/Lock/IP Free（Risk fail-close） | **Round6 R2 PoP 第一步**：提交公钥 + `force` → RSA-OAEP 信封挑战 + `challengeId`（120 秒、一次性）；admin/desktop 用签名 `DEVICE_ID` cookie；native 用**有效 AT + `x-device-id` 且与会话绑定**（匿名拒绝） |
 | POST `/security/sign/initial`                      | 同上；`deviceId` 来源按 `resolveSignDeviceSource` 裁决                                                            | 登记客户端 RSA 公钥；**首次登记与 `force` 覆盖都要 PoP**（`challengeId` + 解出的 `nonce`）；`!force` 已登记回吐缓存；四端开放（`@RequireClientType` 四端）                                                 |
 | POST `/security/sign/aes-key`                      | 同上                                                                                                              | 生成/复用设备 AES 密钥；响应经客户端公钥加密（native 用 header deviceId 解密），并返回 `hkdfInfo`                                                                                                          |
-| POST `/security/sign/miniapp/key`                  | JWT + Device + SignFree + CapFree + MFAFree；`@RequireClientType(miniapp, mobile-app)`                            | **已退役（Round6 browser-only）**：不再签发 per-session `signKey`，任何端进入 handler 即 40122；保留路由只给旧端明确升级信号                                                                               |
+| ~~POST `/security/sign/miniapp/key`~~              | —                                                                                                                 | **Round7 已删除**：`MiniAppSignService` / `NativeSignService` / `SIGN_MINIAPP*` 契约常量与路由一并移除；请求 404                                                                                           |
 | GET `/security/rsa/public-key`                     | Sign/JWT/CAP Free                                                                                                 | 返回服务端当前 RSA 公钥（不是登记客户端公钥）                                                                                                                                                              |
 | POST `/security/cap/challenge`                     | CAP/JWT/Device/Lock Free + SignFree + Throttle                                                                    | cap.js 挑战；`@FreeResponse`，无统一响应壳                                                                                                                                                                 |
 | POST `/security/cap/redeem`                        | 同上                                                                                                              | 校验 PoW 解；成功写 `CAPJS_TOKEN` cookie 或返回 token；token 一次性；`CapGuard` 按 cookie 优先 + `X-Cap-Token` header 回落（仅具备 CAP 能力 / 声明端有效且设备可信的载体；浏览器路径与错误码不变）         |
@@ -171,7 +171,7 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 ### 5.4 签名 {#signing}
 
 > **2026-12-19 Round6 现状（最终 main `fa6d86a3`）**：已合并 R2 PoP（`/security/sign/challenge` + `/initial`，四端开放；native 需 AT + `x-device-id` 绑定）、
-> **native browser-only**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）、旧 native `signKey` 退役（40112 / `/sign/miniapp/key` 40122）。
+> **native browser-only**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）、旧 native `signKey` 通道退役（v1 头 40112）；**Round7 已删除 `MiniAppSignService` / `/sign/miniapp/key` 路由（404）与旧 signKey 响应字段**。
 > `exportKey` 最终统一为**客户端加密根**（`48e50c47` 等；所有认证方式在客户端获得；服务端不再签发 `sessionDataKey` / `sessionExportKey`；`sessionKey` 仍为签名根）。
 > **v2 方案尚未实施**，规划见 §9。
 
@@ -196,7 +196,7 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
   `POST /security/sign/initial`（首次登记与 `force` 覆盖都要回传解出的 nonce）；`challenge` / `initial` / `aes-key` 四端开放：
   admin/desktop 的 deviceId 只认签名 `DEVICE_ID` cookie；native 必须带**有效 AT + `x-device-id` 且与会话绑定**（匿名 / 错配拒绝，不回落 cookie）；
   同钥 force 幂等；换钥成功清旧 `aesKey` + sign ticket。PoP-A 只证明持有新私钥，不防 admin 侧持签名 cookie + 自有 keypair 的覆盖（B 类，未做）。
-- **旧 native `signKey` 已退役**：`X-Sign: v1.<kid>.<hmac>`、裸 hex + `X-Sign-Key-Id`、带 `X-Sign-Mode` 的请求一律 40112（不回落）；`/security/sign/miniapp/key` 恒 40122；`@NativePreAuth` 仅保留给登录 / refresh 等 pre-auth。
+- **旧 native `signKey` 已删除**：`X-Sign: v1.<kid>.<hmac>`、裸 hex + `X-Sign-Key-Id`、带 `X-Sign-Mode` 的请求一律 40112（不回落）；`/security/sign/miniapp/key` 已无路由（404）；`@NativePreAuth` 仅保留给登录 / refresh 等 pre-auth。
 - **`sessionKey` 与 `exportKey`**：`sessionKey` 是签名根（Redis 只存 hash；登录响应返回，refresh / MFA 不重发）；`exportKey` 是**客户端加密根**（所有认证方式在客户端获得：OPAQUE 用 `finishOpaqueLogin().exportKey`，其他登录本地 CSPRNG 生成；服务端不签发 / 不返回 / 不参与；旧 `sessionDataKey` / `sessionExportKey` 已移除；**不参与签名派生**）。
   v2 的 `kReq` / `kResp` 由 `sessionKey` hash + `aesKey` + epoch 派生（规划），不消费 `exportKey`。详见 [Auth 路线图 §2.9](../../roadmap/auth.md)。
 

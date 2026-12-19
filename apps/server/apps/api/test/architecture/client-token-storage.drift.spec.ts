@@ -39,16 +39,28 @@ describe('3A 端侧凭据存储门禁', () => {
 
   it('access_token 只作为 legacy 清理键出现，不再被读写', () => {
     const accessToken = readAdmin('store/modules/user/access-token.ts')
-    const interceptor = readAdmin('utils/http/interceptors/response/interceptor.ts')
+    const requestAdapter = readAdmin('utils/http/business/request.ts')
 
     // 常量声明与清理逻辑之外，不允许出现把 ACCESS_TOKEN 当 storage key 的读写。
     expect(accessToken).toContain('AppConstPersistKey.ACCESS_TOKEN')
     expect(accessToken, 'legacy 清理必须用 removeStorageItemsContaining').toContain(
       'removeStorageItemsContaining(localStorage',
     )
-    expect(interceptor, '拦截器不应再操作 ACCESS_TOKEN 持久化键').not.toContain(
+    expect(requestAdapter, '请求管线不应再操作 ACCESS_TOKEN 持久化键').not.toContain(
       'AppConstPersistKey.ACCESS_TOKEN',
     )
+  })
+
+  it('旧 admin 拦截器与回滚开关已删除（唯一管线 = @walnut/request）', () => {
+    for (const file of [
+      'utils/http/interceptors/index.ts',
+      'utils/http/interceptors/request/interceptor.ts',
+      'utils/http/interceptors/response/interceptor.ts',
+      'utils/http/interceptors/response/catch.ts',
+    ]) {
+      expect(existsSync(resolve(ADMIN_SRC, file)), `旧拦截器仍在：${file}`).toBe(false)
+    }
+    expect(readAdmin('utils/http/index.ts')).not.toContain('const USE_LEGACY_INTERCEPTORS')
   })
 
   it('sessionKey 使用 sessionStorage 适配器，TTL 仍是 24h 滑动', () => {

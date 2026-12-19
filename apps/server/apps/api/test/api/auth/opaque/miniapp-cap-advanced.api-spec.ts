@@ -1,6 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import { Buffer } from 'node:buffer'
-import { createHmac, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import * as opaque from '@serenity-kit/opaque'
 import { AuthOpaqueCoreService } from '@walnut-server/auth'
@@ -23,7 +23,11 @@ import {
 } from '../../helpers/auth-login'
 import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 import { clearOtpSendQuota } from '../../helpers/otp-abuse'
-import { solveCapChallenge } from '../../helpers/sign-handshake'
+import {
+  computeDualFactorSign,
+  deriveApiSignKey,
+  solveCapChallenge,
+} from '../../helpers/sign-handshake'
 
 /**
  * 小程序 WXWebAssembly（cap-wx + OPAQUE）边界增强（真实 HTTP + PG/Redis）：
@@ -265,20 +269,10 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
     return { code: body.code, data: body.data }
   }
 
-  async function issueSignKey(
-    accessToken: string,
-  ): Promise<{ signKey: string; signKeyId: string }> {
-    const res = await miniappRequest('POST', '/security/sign/miniapp/key', undefined, {
-      authToken: accessToken,
-    })
-    expectOk(res, 'miniapp signKey')
-    return bodyOf<{ signKey: string; signKeyId: string }>(res).data
-  }
-
   async function miniappSignedRequest(
     method: 'GET' | 'POST',
     path: string,
-    auth: { accessToken: string; signKey: string; signKeyId: string },
+    auth: { accessToken: string; sessionKey: string },
     capToken: string | null,
     body?: unknown,
     extraHeaders: Record<string, string> = {},
@@ -293,13 +287,14 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       nonce,
       ua: MINIAPP_SIGN_UA,
     })
-    const sign = createHmac('sha256', auth.signKey).update(raw, 'utf8').digest('hex')
+    const sign = computeDualFactorSign(
+      raw,
+      deriveApiSignKey(auth.sessionKey, api.handshakeAesKey, api.handshakeHkdfInfo),
+    )
     return miniappRequest(method, path, body, {
       capToken,
       authToken: auth.accessToken,
       headers: {
-        'x-sign-mode': 'miniapp',
-        'x-sign-key-id': auth.signKeyId,
         'x-sign': sign,
         'x-nonce': nonce,
         'x-timestamp': String(timestamp),
@@ -315,8 +310,6 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
     accessToken: string
     sessionKey: string
     refreshToken: string
-    signKey: string
-    signKeyId: string
   }> {
     const capToken = await mintRawCapToken()
     const login = await opaqueLoginMiniapp(identifier, password, capToken)
@@ -324,13 +317,10 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       throw new Error(`[miniapp-adv] opaque login failed for ${identifier}: code=${login.code}`)
     }
     const data = login.data
-    const key = await issueSignKey(data.accessToken)
     return {
       accessToken: data.accessToken,
       sessionKey: data.sessionKey,
       refreshToken: String(data.refreshToken),
-      signKey: key.signKey,
-      signKeyId: key.signKeyId,
     }
   }
 
@@ -630,8 +620,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/status',
         {
           accessToken: session1.accessToken,
-          signKey: session1.signKey,
-          signKeyId: session1.signKeyId,
+          sessionKey: session1.sessionKey,
         },
         await mintRawCapToken(),
       )
@@ -651,8 +640,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/reauth/otp/send',
         {
           accessToken: session1.accessToken,
-          signKey: session1.signKey,
-          signKeyId: session1.signKeyId,
+          sessionKey: session1.sessionKey,
         },
         cap2,
         { type: 'email' },
@@ -669,8 +657,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/reauth/otp/verify',
         {
           accessToken: session1.accessToken,
-          signKey: session1.signKey,
-          signKeyId: session1.signKeyId,
+          sessionKey: session1.sessionKey,
         },
         cap2,
         { type: 'email', verifyCode: String(otpCode) },
@@ -684,8 +671,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/register/start',
         {
           accessToken: session1.accessToken,
-          signKey: session1.signKey,
-          signKeyId: session1.signKeyId,
+          sessionKey: session1.sessionKey,
         },
         cap2,
         { start: setReg.registrationRequest, reauthToken },
@@ -703,8 +689,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/register/finish',
         {
           accessToken: session1.accessToken,
-          signKey: session1.signKey,
-          signKeyId: session1.signKeyId,
+          sessionKey: session1.sessionKey,
         },
         cap2,
         { finish: setRecord, reauthToken },
@@ -718,8 +703,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/status',
         {
           accessToken: session1.accessToken,
-          signKey: session1.signKey,
-          signKeyId: session1.signKeyId,
+          sessionKey: session1.sessionKey,
         },
         cap2,
       )
@@ -738,8 +722,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/status',
         {
           accessToken: session2.accessToken,
-          signKey: session2.signKey,
-          signKeyId: session2.signKeyId,
+          sessionKey: session2.sessionKey,
         },
         await mintRawCapToken(),
       )
@@ -759,8 +742,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/reauth/start',
         {
           accessToken: session2.accessToken,
-          signKey: session2.signKey,
-          signKeyId: session2.signKeyId,
+          sessionKey: session2.sessionKey,
         },
         cap4,
         { start: startLoginRequest },
@@ -779,8 +761,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/reauth/finish',
         {
           accessToken: session2.accessToken,
-          signKey: session2.signKey,
-          signKeyId: session2.signKeyId,
+          sessionKey: session2.sessionKey,
         },
         cap4,
         { finish: reauthFinishClient!.finishLoginRequest },
@@ -794,8 +775,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/change-password/start',
         {
           accessToken: session2.accessToken,
-          signKey: session2.signKey,
-          signKeyId: session2.signKeyId,
+          sessionKey: session2.sessionKey,
         },
         cap4,
         { start: changeReg.registrationRequest, reauthToken: changeTicket },
@@ -813,8 +793,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/change-password/finish',
         {
           accessToken: session2.accessToken,
-          signKey: session2.signKey,
-          signKeyId: session2.signKeyId,
+          sessionKey: session2.sessionKey,
         },
         cap4,
         { finish: changeRecord, reauthToken: changeTicket },
@@ -827,8 +806,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/status',
         {
           accessToken: session2.accessToken,
-          signKey: session2.signKey,
-          signKeyId: session2.signKeyId,
+          sessionKey: session2.sessionKey,
         },
         cap4,
       )
@@ -910,8 +888,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/register/start',
         {
           accessToken: session.accessToken,
-          signKey: session.signKey,
-          signKeyId: session.signKeyId,
+          sessionKey: session.sessionKey,
         },
         cap2,
         { start: startLoginRequest },
@@ -922,8 +899,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         '/auth/opaque/user/register/start',
         {
           accessToken: session.accessToken,
-          signKey: session.signKey,
-          signKeyId: session.signKeyId,
+          sessionKey: session.sessionKey,
         },
         cap2,
         { start: startLoginRequest, reauthToken: '0'.repeat(64) },
@@ -1037,7 +1013,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       const stale = await miniappSignedRequest(
         'GET',
         '/auth/permissions',
-        { accessToken: data2.accessToken, signKey: session.signKey, signKeyId: session.signKeyId },
+        { accessToken: data2.accessToken, sessionKey: session.sessionKey },
         cap4,
       )
       expect([

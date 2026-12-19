@@ -10,7 +10,7 @@ import {
  * gate：disabled（无会话/未开启/未初始化）｜locked（启用+会话但未解锁/被后台 cover/冷启动）｜
  * blocked（指纹不可用、lockout、失效、恢复中）｜unlocked（指纹通过或刚完成一次完整登录）。
  * 冷启动永远 unlocked=false；只有后台 ≤ grace 回前台才保留。recovering 在清会话→登录页期间继续遮挡。
- * 注意：这是本机 UX 门禁，不是服务端认证，不接触 AT/RT/sessionKey/signKey。
+ * 注意：这是本机 UX 门禁，不是服务端认证，不接触 AT/RT/sessionKey。
  */
 
 /** 切后台超过该时长（毫秒）后回到前台必须重新验证指纹。 */

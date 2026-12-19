@@ -84,9 +84,6 @@ const WECHAT_TOKEN_RESPONSE = {
   sessionKey: 'app-session-key',
   refreshToken: 'rt-jti-1',
   clientType: 'miniapp' as const,
-  signKey: 'sign-key-1',
-  signKeyId: 'sign-key-id-1',
-  signKeyExpiresAt: Date.now() + 3_600_000,
 }
 
 beforeEach(() => {
@@ -162,7 +159,7 @@ describe('parsePhoneNumberEvent（detail.code / deny / 额度不足）', () => {
 })
 
 describe('loginWithWechat（wx.login → /auth/wechat/login）', () => {
-  it('已绑定：AT / RT / sessionKey 落盘，返回 bound（旧 signKey 三件套不再保存）', async () => {
+  it('已绑定：AT / RT / sessionKey 落盘，返回 bound', async () => {
     const post = mockPostRoutes({
       [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
       [AuthRoutes.WECHAT_LOGIN]: WECHAT_TOKEN_RESPONSE,

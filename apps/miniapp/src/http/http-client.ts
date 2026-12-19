@@ -58,20 +58,6 @@ export class MiniAppHttpError extends BusinessRequestError {
   }
 }
 
-/**
- * 服务端拒绝了当前端的签名通道（`POST /security/sign/miniapp/key` → 40122）。
- * 会话本身仍有效，**不能**按终态清 AT/RT/signKey；上层展示「签名通道未就绪」即可。
- */
-export class MiniAppSignChannelUnavailableError extends Error {
-  readonly code: number
-
-  constructor(code: number, message: string) {
-    super(message)
-    this.name = 'MiniAppSignChannelUnavailableError'
-    this.code = code
-  }
-}
-
 /** `post` 的显式请求头：目前只有 signout 快照凭据使用（本地清态后仍要回传 RT/AT）。 */
 export interface MiniAppHttpRequestHeaders {
   [header: string]: string
