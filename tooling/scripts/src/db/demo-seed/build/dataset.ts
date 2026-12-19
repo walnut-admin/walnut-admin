@@ -15,7 +15,7 @@ export type DemoRow = Record<string, unknown>
 
 export interface BuildOptions {
   seed?: string
-  /** 锚点 ISO；缺省 2026-12-18T14:30:00Z；只允许 ≥ MIN_AS_OF（防止固定历史日期落到未来） */
+  /** 锚点 ISO；缺省用 DEFAULT_AS_OF；只允许 ≥ MIN_AS_OF（防止固定历史日期落到未来） */
   asOf?: string
 }
 

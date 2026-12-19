@@ -5,10 +5,11 @@
  * 失败语义在 `response_code` / `response_msg` 里，因此这里 `status_code` 恒 200 —— 与真实落库一致。
  * headers 的 cookie / x-sign 一律 `[FILTERED]`，payload 凭据 `[MASKED]`，stack 只留仓库相对路径。
  */
+import type { DeviceRuntime } from './devices.ts'
 import { ERROR_SEEDS } from '../catalog.ts'
 import { hex32, uuidV7At } from '../prng.ts'
 import { atLocal, iso } from '../time.ts'
-import { runtimeFor, type DeviceRuntime } from './devices.ts'
+import { runtimeFor } from './devices.ts'
 import { deptIdFor, postIdFor, roleIdFor, userIdFor } from './helpers.ts'
 
 type Row = Record<string, unknown>

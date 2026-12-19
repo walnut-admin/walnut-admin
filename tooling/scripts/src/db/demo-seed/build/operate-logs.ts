@@ -1,21 +1,17 @@
 /**
- * 操作日志 `sys_log_operate`（约 100 行）。
- *
- * 对齐真实写入口径（apps/server/libs/crud/src/operate-log/operate-log.decorator.ts）：
- * - `title` 来自 `WalnutAdminConstDecoratorLogOperateTitle`；CRUD 的 `operation` 为 null；
- *   显式操作（device.lock / user.lock.reset / appSetting.refreshCache …）才有 operation；
+ * 操作日志 `sys_log_operate`：对齐 `apps/server/libs/crud/src/operate-log/operate-log.decorator.ts` 的写入口径。
+ * - `title` 来自 `WalnutAdminConstDecoratorLogOperateTitle`；CRUD 的 `operation` 为 null，显式操作才有；
  * - `url` 只记 request.path（`/w/v1/...`，不含 query）；`invoking_method = <Controller>.<handler>`；
- * - 全局 exception filter 把所有业务异常包成 HTTP 200 → `status_code` 恒 200，失败由 `success=false` +
- *   `response_data.code`（40000/40001/40002/40105/50000…）表达；
- * - `request_data`/`snapshot_before/after` 已脱敏：`finish`/`reauthToken` → `[MASKED]`，快照只留安全字段。
- *
- * 覆盖全部 11 个 operation 值、7 个真实 action_type（CREATE/UPDATE/DELETE/DELETE_MANY/CLEAR/REFRESH/AUTH）
- * 与 12 个 title；IMPORT/EXPORT/OTHER 当前无 controller 写入，不造假。
+ * - 全局 exception filter 把业务异常包成 HTTP 200 → `status_code` 恒 200，失败由 `success=false` +
+ *   `response_data.code` 表达；`request_data`/`snapshot_before/after` 已脱敏（`finish`/`reauthToken` → `[MASKED]`）。
+ * 覆盖全部 operation 值与真实 action_type；IMPORT/EXPORT/OTHER 无 controller 写入，不造假。
  */
+import type { Rng } from '../prng.ts'
+import type { DeviceRuntime } from './devices.ts'
 import { DEMO_ROLE_MENU_GRANTS, PEOPLE, PRIMARY_DEVICE, resolveSeedMenuId } from '../catalog.ts'
-import { createRng, sha256Hex, uuidV7At, type Rng } from '../prng.ts'
+import { createRng, sha256Hex, uuidV7At } from '../prng.ts'
 import { atLocal, iso } from '../time.ts'
-import { runtimeFor, type DeviceRuntime } from './devices.ts'
+import { runtimeFor } from './devices.ts'
 import {
   deptIdFor,
   employeeIdFor,
@@ -139,11 +135,6 @@ export function buildOperateLogs(
 ): OperateBuildResult {
   const drafts: OpDraft[] = []
 
-  const op = (daysAgo: number, time: string, input: Omit<OpInput, 'at'>): void => {
-    const at = atLocal(anchor, daysAgo, time)
-    addOp(at, input)
-  }
-
   const addOp = (at: Date, input: Omit<OpInput, 'at'>): void => {
     const actor = PEOPLE.find((p) => p.key === input.actorKey)
     if (actor === undefined) throw new Error(`operate: 未知操作者 ${input.actorKey}`)
@@ -218,6 +209,11 @@ export function buildOperateLogs(
         operated_at: iso(at),
       },
     })
+  }
+
+  const op = (daysAgo: number, time: string, input: Omit<OpInput, 'at'>): void => {
+    const at = atLocal(anchor, daysAgo, time)
+    addOp(at, input)
   }
 
   // =========================================================================
@@ -925,8 +921,7 @@ export function buildOperateLogs(
   })
 
   // =========================================================================
-  // B. 日常 filler：应用设置刷新 / 用户锁定重置 / 管理员重置口令 / 自助改密 / 清应用缓存
-  //    全部是「无持久化状态」或幂等动作，不会与最终行状态矛盾。
+  // B. 日常 filler（无持久化状态或幂等）：应用设置刷新 / 用户锁定重置 / 管理员重置口令 / 自助改密 / 清应用缓存
   // =========================================================================
   const developerKeys = [
     'chen.hao',

@@ -1,29 +1,18 @@
 /**
- * 登录 / 注册日志 `sys_log_auth`（约 150 行）。
- *
- * 真实感来源：
- * - 近 30 个自然日的基线登录（工作日早/午晚、周末值班、app 端早中晚），加 90 天内的历史回填；
- * - 剧本事件：12-18 凌晨撞库（7 连败 → 限流 → 锁定）、12-17 凌晨不可能旅行（新加坡成功）→ 当天自助改密、
- *   停用账号尝试登录、OTP 过期、二维码过期、第三方登录失败、app 历史密码失败等；
- * - 隐私口径：app 域 identifier 一律摘要（`len=N,sha256:…` / `app-otp:email|phone:…`）；admin 域用占位
- *   `demo.*` / `@demo.example.com` / `1380000xxxx`；失败且未解析账号时 `user_id=null`。
- *
+ * 登录 / 注册日志 `sys_log_auth`：近 30 个自然日基线登录 + 90 天内历史回填 + 剧本事件（撞库、不可能旅行、
+ * 停用账号、OTP/二维码过期、第三方登录失败等）。
+ * 隐私口径：app 域 identifier 一律摘要（`len=N,sha256:…` / `app-otp:email|phone:…`）；admin 域用占位
+ * `demo.*` / `@demo.example.com` / `1380000xxxx`；失败且未解析账号时 `user_id=null`。
  * 口径：`msg='成功'` 表示成功；失败 msg 取自 `apps/server/apps/api/src/i18n/zh_CN/response.json` 的响应文案。
  * 这些是活动快照，不保证「每次登录都有一条」（真实审计亦可能旁路失败）。
  */
-import {
-  CITY_META,
-  PEOPLE,
-  PRIMARY_DEVICE,
-  demoEmail,
-  demoPhone,
-  personByKey,
-  type CityKey,
-  type PersonSeed,
-} from '../catalog.ts'
-import { createRng, digestLogIdentifier, hex32, sha256Hex, uuidV7At, type Rng } from '../prng.ts'
+import type { CityKey, PersonSeed } from '../catalog.ts'
+import type { Rng } from '../prng.ts'
+import type { DeviceRuntime } from './devices.ts'
+import { CITY_META, demoEmail, demoPhone, PEOPLE, personByKey, PRIMARY_DEVICE } from '../catalog.ts'
+import { createRng, digestLogIdentifier, hex32, sha256Hex, uuidV7At } from '../prng.ts'
 import { atLocal, beijingParts, iso, parseIso } from '../time.ts'
-import { runtimeFor, type DeviceRuntime } from './devices.ts'
+import { runtimeFor } from './devices.ts'
 import { personEmail, personPhone, userIdFor } from './helpers.ts'
 
 type Row = Record<string, unknown>

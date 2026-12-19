@@ -3,10 +3,11 @@
  * 与 `sys_device(device_id)` / `sys_user(id)` 的 join 是监控页 list 的真实取数口径：
  * deviceName / ip / browser / os / country / userName 都从这里可还原。
  */
-import { PEOPLE, PRIMARY_DEVICE, personByKey } from '../catalog.ts'
+import type { DeviceRuntime } from './devices.ts'
+import { PEOPLE, personByKey, PRIMARY_DEVICE } from '../catalog.ts'
 import { hex32 } from '../prng.ts'
 import { atLocal, iso, minutesBefore } from '../time.ts'
-import { runtimeFor, type DeviceRuntime } from './devices.ts'
+import { runtimeFor } from './devices.ts'
 import { monitorIdFor, userIdFor } from './helpers.ts'
 
 type Row = Record<string, unknown>

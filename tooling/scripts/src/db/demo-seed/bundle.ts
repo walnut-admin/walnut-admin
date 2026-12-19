@@ -1,22 +1,13 @@
 /**
  * bundle 磁盘读写：生成 / 读取 / 字节级校验（不连库）。
  */
+import type { BuildOptions, BuiltDataset, DemoRow } from './build/dataset.ts'
+import type { DemoManifest } from './manifest.ts'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import {
-  buildDemoDataset,
-  type BuildOptions,
-  type BuiltDataset,
-  type DemoRow,
-} from './build/dataset.ts'
+import { buildDemoDataset } from './build/dataset.ts'
 import { DEMO_TABLES } from './constants.ts'
-import {
-  composeBundle,
-  expectedTableHashes,
-  MANIFEST_FILE,
-  tableFileName,
-  type DemoManifest,
-} from './manifest.ts'
+import { composeBundle, expectedTableHashes, MANIFEST_FILE, tableFileName } from './manifest.ts'
 import { sha256Hex } from './prng.ts'
 
 export interface WrittenBundle {
@@ -75,7 +66,7 @@ export function readBundle(outDir: string): ReadBundle {
     throw new Error(`manifest.formatVersion 必须为 1（实际 ${String(manifest.formatVersion)}）`)
   if (manifest.kind !== 'demo-dataset')
     throw new Error(`manifest.kind 必须为 demo-dataset（实际 ${String(manifest.kind)}）`)
-  if (!Array.isArray(manifest.tables)) throw new Error('manifest.tables 必须是数组')
+  if (!Array.isArray(manifest.tables)) throw new TypeError('manifest.tables 必须是数组')
   const names = manifest.tables.map((item) => item.name)
   if (names.join(',') !== DEMO_TABLES.join(',')) {
     throw new Error(`manifest.tables 顺序/集合与固定 TABLE_SPECS 不一致：${names.join(',')}`)
@@ -112,7 +103,7 @@ export function readBundle(outDir: string): ReadBundle {
         `${item.file} 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`,
       )
     }
-    if (!Array.isArray(parsed)) throw new Error(`${item.file} 必须是行数组`)
+    if (!Array.isArray(parsed)) throw new TypeError(`${item.file} 必须是行数组`)
     if (parsed.length !== item.rowCount) {
       throw new Error(
         `${item.name}: rowCount 不一致（manifest=${item.rowCount} 实际=${parsed.length}）`,

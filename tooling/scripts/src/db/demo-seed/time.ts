@@ -9,7 +9,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** 校验并解析 ISO 时间 */
 export function parseIso(value: string, label = 'time'): Date {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) throw new Error(`${label}: 不是合法 ISO 时间 ${value}`)
+  if (Number.isNaN(date.getTime())) throw new TypeError(`${label}: 不是合法 ISO 时间 ${value}`)
   return date
 }
 

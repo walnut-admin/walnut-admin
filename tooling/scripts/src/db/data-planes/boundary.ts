@@ -1,27 +1,18 @@
 /**
- * Migration 边界门禁（`lint:db-migrations`）。
+ * Migration 边界门禁（`lint:db-migrations`）：历史 migration 冻结、新增只做结构且按日期命名。
  *
- * 用户 2026-12-18 口径：
- * - migration **只做结构**；不新增数据回填 migration（数据变更走数据平面 manifest / seed）；
- * - 历史 34 个 migration **冻结只读**（不篡改、暂不改名；后续 lead 统一改名）—— 按**内容 hash + 旧路径**认账本，
- *   改名（内容不变）仍然放行；
- * - **新增** migration 文件名必须是日期型 `YYYYMMDD-Name.ts` 或 `YYYYMMDDHHmmss-Name.ts`，
- *   类名后缀与文件名前缀（按 TypeORM 要求的 13 位数字）一致；禁止新的 13 位 epoch 时间戳。
- *
- * 关于「13 位」：TypeORM `MigrationExecutor` 固定取 `migrationClassName.slice(-13)` 解析 timestamp
- * （见 `typeorm/migration/MigrationExecutor.js`），因此类名最后 13 个字符必须是数字，且须 ≥ 历史
- * epoch 时间戳才能保证 `getLatestTimestampMigration` / `migration:revert` 的顺序正确。
- * 日期型文件名的确定性映射（本门禁强制）：
- *   - `20261218-Foo.ts`        → class `Foo2026121800000`（日期 8 位后补 5 个 0；date + 00000）
- *   - `20261218143000-Foo.ts`  → class `Foo2026121814300`（14 位前缀截到前 13 位）
- * 即 `expectedSuffix = prefix.padEnd(13, '0').slice(0, 13)`；类名 `slice(-13)` 必须等于它。
- * （8 位日期本身作类名后缀会让 TypeORM `slice(-13)` 含类名字符 → NaN；14 位原样后缀会得到 <1e12 的
- *  timestamp，被旧 13 位 epoch 压住、revert 会选错迁移。故必须做这层确定性归一。）
+ * - 历史 migration 按**内容 hash + 旧路径**认账本：改名不改内容仍放行，内容变化即 `legacy-modified`；
+ * - 新增 migration 禁止 DML（数据回填走数据平面 manifest / seed）；文件名 `YYYYMMDD-Name.ts` /
+ *   `YYYYMMDDHHmmss-Name.ts`，类名后缀必须等于前缀按 TypeORM 13 位规则派生（`padEnd(13,'0')` 后
+ *   `slice(0,13)`），否则 `slice(-13)` 解析或 `migration:revert` 排序会出错；
+ * - 背景与完整取舍见 ADR 0050。
+ * LINK: apps/docs/src/zh-CN/content/adr/0050-database-data-planes-demo-prod-sync.md
  */
+import type { LegacyMigration } from './legacy-migrations.ts'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { LEGACY_MIGRATIONS, type LegacyMigration } from './legacy-migrations.ts'
+import { LEGACY_MIGRATIONS } from './legacy-migrations.ts'
 
 const DML_PATTERN = /\b(insert\s+into|update\s+(?:"[^"]+"|[a-z_][\w.]*)\s+set|delete\s+from)\b/gi
 const CLASS_PATTERN = /export\s+class\s+([A-Za-z_$][\w$]*)\s+implements\s+MigrationInterface\b/g

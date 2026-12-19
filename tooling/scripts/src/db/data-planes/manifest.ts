@@ -14,7 +14,7 @@ import type {
  * - **legacy 行数组目录**（`apps/server/db/seed/`）：无 manifest，每个 `<table>.json` 即一张表，
  *   列集由首行推断，策略全部来自 catalog（允许 demo→prod、按 catalog 模式）。
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { PreconditionError, ViolationError } from '../../lib/errors.ts'
@@ -36,7 +36,7 @@ import {
   sha256File,
   sha256Hex,
 } from './checksum.ts'
-import { WRITE_MODE_RANK, stricterMode } from './types.ts'
+import { stricterMode, WRITE_MODE_RANK } from './types.ts'
 
 const WRITE_MODES = new Set<WriteMode>(['upsert', 'insert', 'append'])
 
@@ -60,7 +60,7 @@ export interface LoadedBundles {
 
 export function isPathInside(parent: string, child: string): boolean {
   const rel = relative(resolve(parent), resolve(child))
-  return rel !== '' && !rel.startsWith('..') && !rel.startsWith(sep) && !/^[A-Za-z]:/.test(rel)
+  return rel !== '' && !rel.startsWith('..') && !rel.startsWith(sep) && !/^[A-Z]:/i.test(rel)
 }
 
 function assertObjectRow(row: unknown, where: string): Record<string, unknown> {

@@ -9,9 +9,7 @@ import type {
   WriteMode,
 } from './types.ts'
 /**
- * 纯数据写入计划（不访问 DB）——冲突 / FK 闭包 / 幂等比较都在这里，便于单测。
- *
- * 规则（详见 plan §5）：
+ * 纯数据写入计划（不访问 DB）——冲突 / FK 闭包 / 幂等比较都在这里，便于单测。规则：
  * - 自然键冲突（同键不同 PK）→ 跳过并记 conflict（默认不写、不覆盖）。
  * - upsert：PK 不存在 → insert；存在且同步列有差异 → update；全同 → unchanged。
  * - insert/append：PK 不存在 → insert；已存在 → unchanged（不覆盖）。

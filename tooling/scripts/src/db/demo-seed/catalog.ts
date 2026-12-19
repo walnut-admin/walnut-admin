@@ -1,11 +1,12 @@
 /**
  * Demo 剧本主数据：一家虚构公司「星禾科技」的组织、角色、人员、设备与 22 条客户成功回访记录。
  *
- * 设计口径（详见 verification-artifacts/2026-12-18-overnight/plans/demo-template-data-plan.md）：
  * - 姓名/公司/客户均为虚构，邮箱只用 `@demo.example.com`，手机只用 `1380000xxxx` 占位号段；
  * - IP 只用 RFC 5737 文档地址段（203.0.113.0/24、198.51.100.0/24、192.0.2.0/24）；
  * - 演示账号没有 `sys_user_identity`，因此**不可登录**；日志是活动快照，不是可回放的会话；
  * - 角色菜单只引用 base seed 既有菜单/权限点；带 `@HasRole` 硬闸门的 device/app:logger 等页面不给自定义角色。
+ *
+ * LINK: apps/docs/src/zh-CN/content/adr/0050-database-data-planes-demo-prod-sync.md
  */
 
 export type Realm = 'admin' | 'app'

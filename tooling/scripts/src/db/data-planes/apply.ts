@@ -18,7 +18,7 @@ import type {
  * 事务边界由调用方（run.ts）控制；本模块不 COMMIT/ROLLBACK。
  */
 import { readFileSync, writeFileSync } from 'node:fs'
-import { PreconditionError, ViolationError } from '../../lib/errors.ts'
+import { PreconditionError } from '../../lib/errors.ts'
 import { keyValue, pickPk, pkKeyOf, rowDigest } from './checksum.ts'
 import { orderTablesForPlan } from './planner.ts'
 import {
@@ -450,9 +450,6 @@ export async function planRestore(
   const reverseTables = [...backupTables].sort(
     (a, b) => (orderIndex.get(b.table) ?? 0) - (orderIndex.get(a.table) ?? 0),
   )
-  const forwardTables = [...backupTables].sort(
-    (a, b) => (orderIndex.get(a.table) ?? 0) - (orderIndex.get(b.table) ?? 0),
-  )
 
   for (const tableEntry of reverseTables) {
     const table = tableEntry.table
@@ -602,8 +599,8 @@ export async function planRestore(
   ]
   // 若目标 schema 已无某列/表（例如手工清理过），对应 DROP 仍幂等（IF EXISTS）
 
-  // 3) 恢复顺序：删除子表先（reverseTables 顺序）、恢复父表先（forwardTables 顺序）
-  // 上面 deletes/restores 已按 reverseTables 生成；把 restores 重新按 forward 排序。
+  // 3) 恢复顺序：删除子表先（reverseTables 顺序）、恢复父表先；deletes/restores 已按 reverseTables 生成，
+  //    这里把 restores 按拓扑序重新排序。
   restores.sort((a, b) => (orderIndex.get(a.table) ?? 0) - (orderIndex.get(b.table) ?? 0))
 
   const summary: RestoreSummary = {

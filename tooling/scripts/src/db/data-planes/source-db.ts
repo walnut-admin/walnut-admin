@@ -5,11 +5,11 @@
  * - Prod→Demo 时在**读入后立即**做 strict 脱敏（未脱敏原值不进内存中的 target 计划/报告/备份）。
  */
 import type { Client } from 'pg'
-import type { SchemaSnapshot } from './types.ts'
-import type { SourceTableData, WriteMode } from './types.ts'
+import type { PrivacyContext } from './privacy.ts'
+import type { SchemaSnapshot, SourceTableData, WriteMode } from './types.ts'
 import { PreconditionError } from '../../lib/errors.ts'
 import { rowsDigest } from './checksum.ts'
-import { applyPrivacy, type PrivacyContext } from './privacy.ts'
+import { applyPrivacy } from './privacy.ts'
 import { quoteIdent } from './schema.ts'
 
 export interface ReadDbTablesOptions {

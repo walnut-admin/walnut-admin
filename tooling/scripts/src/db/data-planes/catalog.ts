@@ -1,14 +1,12 @@
 /**
  * 表级同步策略 —— 数据平面的**唯一策略真源**（数据分类 / 权威 / 写入模式 / 自然键）。
  *
- * 设计原则（详见 plans/db-data-planes-plan.md）：
- * 1. 同一张表可以双向流动，但**同一行只有一个权威**：Demo bundle 固定 ID 是 Demo 权威，
- *    Prod 真实用户的随机 ID 是 Prod 权威；不按表名整表覆盖。
- * 2. 凭据 / 密钥 / 会话 / 环境私有表**永不跨环境**（`--only`、`--privacy` 都无法打开）。
- * 3. 新表默认拒绝：只有 catalog 登记过的表，或「Demo→Prod 可加性新表」路径（目标库缺失 +
- *    非敏感名 + manifest 声明或 `--allow-new-tables`）才允许同步。
- * 4. 写入模式取严：effective = stricter(manifest 声明, catalog 允许)。
- * 5. v1 不做物理删除 / tombstone。
+ * 1. 同一张表可双向流动，但同一行只有一个权威：Demo bundle 固定 ID 属 Demo，Prod 随机 ID 属 Prod；
+ * 2. 凭据 / 密钥 / 会话 / 环境私有表永不跨环境（`--only`、`--privacy` 都打不开）；
+ * 3. 新表默认拒绝：仅 catalog 登记表，或 Demo→Prod 可加性新表（目标库缺失 + 非敏感名 + manifest 声明 /
+ *    `--allow-new-tables`）才同步；写入模式取严（stricter(manifest, catalog)）；v1 不做物理删除。
+ *
+ * LINK: apps/docs/src/zh-CN/content/adr/0050-database-data-planes-demo-prod-sync.md
  */
 import type { NaturalKey, TableClassification, TableSpec, WriteMode } from './types.ts'
 

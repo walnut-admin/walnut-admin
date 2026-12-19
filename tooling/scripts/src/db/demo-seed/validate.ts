@@ -1,4 +1,3 @@
-import type { DemoManifest } from './manifest.ts'
 /**
  * Demo bundle 的纯校验（不连库、不写盘）：
  * - 结构：manifest v1 字段、16 表顺序、列序、行数、sha256、主键/自然键唯一；
@@ -7,9 +6,9 @@ import type { DemoManifest } from './manifest.ts'
  * - 场景覆盖：多端、多角色、成功/失败/异常、时间段、设备状态、数据范围可见性；
  * - 安全：无 PEM/JWT/真实邮箱域/非占位手机号/非文档 IP/明文凭据；
  * - 与 base seed 对账：demo 角色引用的 menu id / permission 必须真实存在，且不授予带 @HasRole 硬闸门的页面。
- *
  * 返回值 errors 为空 = 通过。CLI `--check` 在字节级比对后调用它。
  */
+import type { DemoManifest } from './manifest.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -29,10 +28,10 @@ import {
 import {
   BASELINE_SEED_TABLES,
   BUILTIN_ROLE_IDS,
+  DEMO_DB_NAME_RE,
   FORBIDDEN_TABLES,
   TABLE_SPECS,
   tableSpec,
-  DEMO_DB_NAME_RE,
 } from './constants.ts'
 import { composeBundle, expectedTableHashes, tableFileName } from './manifest.ts'
 import { sha256Hex } from './prng.ts'
@@ -52,7 +51,7 @@ export interface BaseSeedRefs {
 
 function readJsonRows(file: string): Row[] {
   const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown
-  if (!Array.isArray(parsed)) throw new Error(`${file} 不是行数组`)
+  if (!Array.isArray(parsed)) throw new TypeError(`${file} 不是行数组`)
   return parsed as Row[]
 }
 
@@ -88,7 +87,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 const DEVICE_ID_RE = /^d1_[0-9a-f]{32}$/
 const VISITOR_ID_RE = /^[0-9a-f]{32}$/
-const HEX32 = /^[0-9a-f]{32}$/
 const APP_DIGEST_RE = /^len=\d+,sha256:[0-9a-f]{12}$/
 const APP_OTP_RE = /^app-otp:(email|phone):[0-9a-f]{12}$/
 const DOC_IP_RE = /^(203\.0\.113|198\.51\.100|192\.0\.2)\.(?:[1-9]\d?|1\d\d|2[0-4]\d|25[0-5])$/
@@ -210,6 +208,20 @@ export interface ValidationResult {
     business: { total: number; auditorVisible: number; hrVisible: number }
   }
 }
+
+/** 设备 → 归属用户 user_name（静态表；日志里 device_id 必须属于该用户） */
+const PERSON_BY_DEVICE: ReadonlyMap<string, string> = (() => {
+  const map = new Map<string, string>()
+  for (const device of DEVICE_SEEDS) {
+    if (device.owner === null) continue
+    const person = PEOPLE.find((p) => p.key === device.owner)
+    if (person === undefined) continue
+    // 与 build/devices.ts 同算法（sha256('device:'+name).slice(0,32)）
+    // 延迟到模块加载时计算；避免把 prng 的 demoDeviceId 在 validate 顶层再引一份
+    map.set(`d1_${sha256Hex(`device:${device.name}`).slice(0, 32)}`, person.userName)
+  }
+  return map
+})()
 
 export function validateDataset(
   tables: Record<string, Row[]>,
@@ -383,9 +395,7 @@ export function validateDataset(
   const roles = byId.sys_role ?? new Map<string, Row>()
   const users = byId.sys_user ?? new Map<string, Row>()
   const employees = byId.sys_employee ?? new Map<string, Row>()
-  const devices = byId.sys_device ?? new Map<string, Row>()
   const devicesByNatural = new Map((tables.sys_device ?? []).map((d) => [String(d.device_id), d]))
-  const usersByName = new Map((tables.sys_user ?? []).map((u) => [String(u.user_name), u]))
   const allRoleIds = new Set([...roles.keys(), ...Object.values(BUILTIN_ROLE_IDS)])
   const allMenuIds = refs.menuIds
 
@@ -715,7 +725,7 @@ export function validateDataset(
   const citySet = new Set<string>()
   for (const device of tables.sys_device ?? []) {
     const name = String(device.device_name)
-    if (!/^demo-/.test(name)) fail(`sys_device ${name}: device_name 应以 demo- 开头`)
+    if (!name.startsWith('demo-')) fail(`sys_device ${name}: device_name 应以 demo- 开头`)
     if (!DEVICE_ID_RE.test(String(device.device_id)))
       fail(`sys_device ${name}: device_id 不满足 ^d1_[0-9a-f]{32}$`)
     if (device.device_name === device.device_id) fail(`sys_device ${name}: name 与 id 不应相同`)
@@ -995,7 +1005,7 @@ export function validateDataset(
         /^1380000\d{4}$/.test(identifier) ||
         /^qr:[a-z0-9_:-]+$/.test(identifier) ||
         /^(bailu|gunian)-demo$/.test(identifier) ||
-        /^otp:/.test(identifier)
+        identifier.startsWith('otp:')
       if (!allowed)
         fail(`sys_log_auth 第 ${index} 行: admin realm identifier 形态异常 ${identifier}`)
     }
@@ -1092,10 +1102,7 @@ export function validateDataset(
     if (typeof row.url !== 'string' || !row.url.startsWith('/w/v1/')) {
       fail(`sys_log_operate 第 ${index} 行: url 必须以 /w/v1/ 开头`)
     } else if (row.url.includes('?')) fail(`sys_log_operate 第 ${index} 行: url 不应带 query`)
-    if (
-      typeof row.invoking_method !== 'string' ||
-      !/^[A-Za-z]+\.[A-Za-z]+$/.test(row.invoking_method)
-    ) {
+    if (typeof row.invoking_method !== 'string' || !/^[A-Z]+\.[A-Z]+$/i.test(row.invoking_method)) {
       fail(
         `sys_log_operate 第 ${index} 行: invoking_method 形态异常 ${String(row.invoking_method)}`,
       )
@@ -1380,7 +1387,7 @@ export function validateDataset(
       fail(`app_demo 第 ${index} 行: demo_date_array 长度应为 1..3`)
     } else {
       const dates = row.demo_date_array.map((item) => isoMs(item))
-      if (dates.some((v) => v === null)) fail(`app_demo 第 ${index} 行: demo_date_array 含非法时间`)
+      if (dates.includes(null)) fail(`app_demo 第 ${index} 行: demo_date_array 含非法时间`)
       if (new Set(dates).size !== dates.length)
         fail(`app_demo 第 ${index} 行: demo_date_array 元素应唯一`)
     }
@@ -1469,7 +1476,7 @@ export function validateDataset(
   // 10. 安全扫描（所有字符串值）
   // -------------------------------------------------------------------------
   const ALLOWED_EMAIL = /@demo\.example\.com$/
-  const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
+  const EMAIL_RE = /[\w.%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi
   const PHONE_RE = /\b1[3-9]\d{9}\b/g
   const IPV4_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g
   const SECRET_PATTERNS: Array<[RegExp, string]> = [
@@ -1477,7 +1484,7 @@ export function validateDataset(
     [/\bAKIA[0-9A-Z]{16}\b/, 'AWS access key 形态'],
     [/\bghp_[A-Za-z0-9]{20,}\b/, 'GitHub token 形态'],
     [/\bsk-[A-Za-z0-9]{20,}\b/, 'sk- token 形态'],
-    [/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./, 'JWT 形态'],
+    [/eyJ[\w-]{10,}\.[\w-]{10,}\./, 'JWT 形态'],
     [/-----BEGIN CERTIFICATE-----/, '证书 PEM'],
   ]
   const seen = new WeakSet<object>()
@@ -1567,20 +1574,6 @@ function sha256Local(text: string): string {
   // 懒加载避免 validate 顶层引入多余依赖顺序问题；格式与 prng.sha256Hex 相同
   return sha256Hex(text).slice(0, 32)
 }
-
-/** 设备 → 归属用户 user_name（静态表；日志里 device_id 必须属于该用户） */
-const PERSON_BY_DEVICE: ReadonlyMap<string, string> = (() => {
-  const map = new Map<string, string>()
-  for (const device of DEVICE_SEEDS) {
-    if (device.owner === null) continue
-    const person = PEOPLE.find((p) => p.key === device.owner)
-    if (person === undefined) continue
-    // 与 build/devices.ts 同算法（sha256('device:'+name).slice(0,32)）
-    // 延迟到模块加载时计算；避免把 prng 的 demoDeviceId 在 validate 顶层再引一份
-    map.set(`d1_${sha256Hex(`device:${device.name}`).slice(0, 32)}`, person.userName)
-  }
-  return map
-})()
 
 /** 断言隔离库名（CLI 用；validate 里也暴露，避免测试重复实现） */
 export function assertIsolatedDemoDbName(database: string): void {

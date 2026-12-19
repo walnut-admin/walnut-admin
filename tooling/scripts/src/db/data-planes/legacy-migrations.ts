@@ -1,15 +1,15 @@
 /**
  * 历史 migration 冻结账本（**内容 hash + 旧路径**）。
  *
- * 背景：2026-12-18 用户口径 —— migration 只做结构、不新增数据回填 migration；历史已执行 migration
- * 不篡改、暂不改名（后续由 lead 统一改名）。因此本账本按**文件内容 sha256** 认 legacy：即使后续
- * 只改文件名（内容不变）也仍然放行；内容一旦变化就会命中 `legacy-modified` 违规。
+ * 背景：migration 只做结构、不新增数据回填 migration；历史已执行 migration 不篡改、暂不改名。
+ * 因此本账本按**文件内容 sha256** 认 legacy：即使后续只改文件名（内容不变）也仍然放行；
+ * 内容一旦变化就会命中 `legacy-modified` 违规。
  *
  * 新增 migration 不要往这里加！例外必须经评审后在 PR 中显式登记（path + hash + 理由），
  * 且不能是新的数据回填 migration（`lint:db-migrations` 对非 legacy 文件一律拒绝 DML）。
  */
 export interface LegacyMigration {
-  /** 2026-12-18 冻结时的仓库路径（相对 migrations 目录） */
+  /** 冻结时的仓库路径（相对 migrations 目录） */
   originalPath: string
   sha256: string
   /** 冻结时是否含 DML（INSERT/UPDATE/DELETE）；仅作审计信息，legacy 一律放行 */

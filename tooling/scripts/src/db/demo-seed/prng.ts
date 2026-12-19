@@ -6,9 +6,9 @@
  * - 日志主键：确定性 UUIDv7（时间有序），按事件时间排序后派生；
  * - 日志标识摘要：与 `apps/server/libs/utils/src/mask.ts#digestLogIdentifier` 同格式（app realm 匿名口径）。
  */
-import { Buffer } from 'node:buffer'
+import type { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { WALNUT_ADMIN_UUID_NAMESPACE, uuidV5 } from '../uuid5.ts'
+import { uuidV5, WALNUT_ADMIN_UUID_NAMESPACE } from '../uuid5.ts'
 
 /** 独立 namespace：由既有全局 namespace 再派生一次，名字带 demo，避免与 seed/ETL 行冲突 */
 export const DEMO_NAMESPACE = uuidV5('walnut-admin:demo-template:v1', WALNUT_ADMIN_UUID_NAMESPACE)

@@ -2,10 +2,11 @@
  * 设备（24）与用户设备绑定（22）：设备卡片 / 详情 / 用户监控 join 的数据来源。
  * 所有 IP 只落在 RFC 5737 文档地址段；地理位置用公开城市坐标（非真实用户轨迹）。
  */
-import { CITY_META, DEVICE_SEEDS, type CityKey, type DeviceSeed, deviceByKey } from '../catalog.ts'
+import type { CityKey, DeviceSeed } from '../catalog.ts'
+import { CITY_META, DEVICE_SEEDS, deviceByKey } from '../catalog.ts'
 import { DEMO_NAMESPACE, demoDeviceId, demoId, sha256Hex } from '../prng.ts'
 import { atLocal, iso, plusSeconds } from '../time.ts'
-import { userIdFor, userDeviceIdFor } from './helpers.ts'
+import { userDeviceIdFor, userIdFor } from './helpers.ts'
 
 type Row = Record<string, unknown>
 

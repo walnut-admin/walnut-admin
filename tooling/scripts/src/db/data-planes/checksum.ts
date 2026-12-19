@@ -1,7 +1,6 @@
 /**
  * 稳定校验和 —— 数据平面对「同一份数据」的唯一摘要口径。
  *
- * 规则：
  * - 行：`sha256(canonicalJson(row))`（对象键按字典序；`Date` → ISO 字符串；`undefined` → 省略）。
  * - 表：按主键（canonical key）排序后，把每行的 canonical 文本用 `\n` 连接再 `sha256`。
  * - 数据集：`sha256(canonicalJson([{table,rowCount,rowsSha256}]))`，表名排序。
@@ -9,6 +8,7 @@
  *
  * 不引入时间/随机数：同一份源数据在任何机器、任何一次运行得到同一个摘要。
  */
+import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
@@ -126,5 +126,5 @@ export function naturalKeyOf(
     if (value === null) return null
     values.push(value)
   }
-  return `${columns.join(',')}=${values.join('\u001f')}`
+  return `${columns.join(',')}=${values.join('\u001F')}`
 }

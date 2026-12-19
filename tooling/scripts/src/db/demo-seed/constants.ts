@@ -7,7 +7,7 @@ export const DEMO_GENERATOR = 'walnut-db-demo-seed@1'
 export const DEMO_DATASET_VERSION = '2026-12-18.v1'
 export const DEMO_SEED = 'walnut-demo-2026-12-18'
 
-/** 默认锚点 = 2026-12-18 22:30 Asia/Shanghai（夜间任务当天） */
+/** 默认锚点（Asia/Shanghai 22:30 夜间任务口径）；DEFAULT_AS_OF / MIN_AS_OF 均以此为基准 */
 export const DEFAULT_AS_OF = '2026-12-18T14:30:00.000Z'
 
 /** 唯一允许的 `--as-of` 下界：早于它会让固定历史日期落到锚点之后 */

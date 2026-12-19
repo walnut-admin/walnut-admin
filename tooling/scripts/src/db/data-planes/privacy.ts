@@ -1,21 +1,23 @@
 /**
- * Prod → Demo 隐私模式：
- * - `keep`（默认，2026-12-18 用户拍板）：Demo 本地库**保留真实业务值**，只在本地 Demo 库留存、
- *   不进 git、不再反射回 Prod；凭据/密钥/会话/环境私有表仍由 catalog **永不跨环境**；
- *   报告/审计/日志只写计数/哈希/ID 摘要（不写行值）；backup 是 gitignored 本地敏感文件、不得上传 artifact。
- * - `redact`（可选 `--privacy redact`）：下面的引用保持假名化 + 掩码，用于可选脱敏导出。
+ * Prod → Demo 隐私模式：`keep`（默认）保留真实业务值（仅本地 Demo 库、不进 git、不回灌 Prod）；
+ * `redact`（`--privacy redact`）对链接标识做确定性 HMAC 假名 + 掩码，用于脱敏导出。
+ * 回灌需**保持跨表引用**：user_name / device_id / visitor_id / device_name 等用固定 key 的 HMAC 假名，
+ * 同一原值跨表同假名、重跑幂等；报告/审计/日志只写计数/哈希/ID 摘要，backup 为 gitignored 本地敏感文件。
+ * 硬规则：凭据/密钥/会话/环境私有表由 catalog 永久禁止跨环境（`--only`/`--privacy` 均无法打开）。
  *
- * 与 `db:export:pg --anonymize` 的按「键名掩码」不同：回灌要**保持跨表引用**，所以链接标识
- * （user_name / device_id / visitor_id / device_name / employee_no …）用**确定性 HMAC 假名**：
- * 同一个原值在 sys_user / sys_log_auth / sys_user_device / sys_device / app_monitor_user 里
- * 得到同一个假名（JOIN 仍成立），并且固定 key 让重跑幂等（不会每次变成新假名）。
- *
- * 硬规则（任何模式都不放松）：凭据/密钥/会话表在 catalog 里已被禁止跨环境，本模块只处理被允许的
- * 运行态表；`privacy=none` 也仍然只处理 runtime 允许表。
+ * LINK: apps/docs/src/zh-CN/content/adr/0050-database-data-planes-demo-prod-sync.md
  */
 import { createHmac } from 'node:crypto'
-import { maskEmail, maskIp, maskPhone, maskValue } from '../anonymize.ts'
-import { looksLikeEmail, looksLikeIp, looksLikePhone } from '../anonymize.ts'
+import process from 'node:process'
+import {
+  looksLikeEmail,
+  looksLikeIp,
+  looksLikePhone,
+  maskEmail,
+  maskIp,
+  maskPhone,
+  maskValue,
+} from '../anonymize.ts'
 import { sha256Hex } from './checksum.ts'
 
 export type PrivacyMode = 'keep' | 'redact'
@@ -138,7 +140,7 @@ const COORD_KEY_PATTERN = /^(lat|lng|latitude|longitude|geo_?latitude|geo_?longi
 function scrubTextValue(text: string): string {
   if (text === '') return text
   return text
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, (match) => maskEmail(match))
+    .replace(/[\w.%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, (match) => maskEmail(match))
     .replace(/(?<!\d)(?:\+?86[-\s]?)?1[3-9]\d{9}(?!\d)/g, (match) => maskPhone(match))
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, (match) => maskIp(match))
 }
@@ -297,7 +299,7 @@ export function findLikelyRawPii(row: Record<string, unknown>): string[] {
     } else if (typeof value === 'object' && !(value instanceof Date)) {
       const text = JSON.stringify(value)
       if (
-        /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(text) ||
+        /[\w.%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(text) ||
         /(?<!\d)1[3-9]\d{9}(?!\d)/.test(text) ||
         /\b(?:\d{1,3}\.){3}\d{1,3}\b/.test(text)
       )

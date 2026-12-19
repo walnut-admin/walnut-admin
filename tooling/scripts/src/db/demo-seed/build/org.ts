@@ -6,15 +6,15 @@ import {
   DEMO_ROLE_DEPTS,
   DEMO_ROLE_MENU_GRANTS,
   DEPT_SEEDS,
+  deptName,
   PEOPLE,
   POST_SEEDS,
-  PRIMARY_DEVICE,
-  ROLE_SEEDS,
-  deptName,
   postName,
+  PRIMARY_DEVICE,
   resolveSeedMenuId,
+  ROLE_SEEDS,
 } from '../catalog.ts'
-import { iso, atLocal, cnDateTime } from '../time.ts'
+import { atLocal, cnDateTime, iso } from '../time.ts'
 import {
   deptIdFor,
   employeeIdFor,

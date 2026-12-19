@@ -1,12 +1,12 @@
+import type { CityKey } from '../catalog.ts'
 import {
   DEMO_PROJECTS,
-  DEVICE_SEEDS,
-  PEOPLE,
   demoEmail,
   demoPhone,
+  DEVICE_SEEDS,
   deviceByKey,
+  PEOPLE,
   personByKey,
-  type CityKey,
 } from '../catalog.ts'
 /**
  * 业务主键/自然键的统一派生（builders 与校验器共用，避免两处拼 key 漂移）。

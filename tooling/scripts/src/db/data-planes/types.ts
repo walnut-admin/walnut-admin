@@ -1,16 +1,11 @@
 /**
  * 数据库数据平面（DB Data Planes）的公共类型。
  *
- * 设计真源：`verification-artifacts/2026-12-18-overnight/plans/db-data-planes-plan.md`（ignored 文档）。
- * 模块边界：
- * - `catalog.ts`：表级分类/权威/模式/自然键（唯一策略真源）
- * - `manifest.ts`：bundle/manifest 读取与校验
- * - `checksum.ts`：稳定校验和
- * - `schema.ts`：PG 元数据 / schema 快照 / 可加性 DDL 计划 / schema-diff
- * - `privacy.ts`：Prod→Demo 严格脱敏（引用保持假名化）
- * - `planner.ts`：纯数据写入计划（冲突 / FK 闭包 / 幂等比较）
- * - `apply.ts`：事务执行、备份/恢复、审计
- * - `boundary.ts`：migration 边界门禁（历史数据 migration 冻结）
+ * 模块边界：`catalog.ts` 策略真源；`manifest.ts` bundle 读写校验；`checksum.ts` 稳定摘要；
+ * `schema.ts` PG 元数据 / 可加性 DDL；`privacy.ts` Prod→Demo 脱敏；`planner.ts` 纯写入计划；
+ * `apply.ts` 事务执行与备份恢复；`boundary.ts` migration 边界门禁。
+ *
+ * LINK: apps/docs/src/zh-CN/content/adr/0050-database-data-planes-demo-prod-sync.md
  */
 // ---------------------------------------------------------------------------
 // Schema 快照（结构定义放这里，避免 types ↔ schema 循环依赖）

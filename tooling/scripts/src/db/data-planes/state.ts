@@ -7,6 +7,7 @@
 import type { Client } from 'pg'
 import type { TableRuntimeMeta } from './schema.ts'
 import type { NaturalKey, SchemaSnapshot, SourceTableData, TargetState } from './types.ts'
+import { Buffer } from 'node:buffer'
 import { naturalKeyOf, pkKeyOf } from './checksum.ts'
 import { quoteIdent } from './schema.ts'
 
@@ -32,7 +33,7 @@ function textValues(
           ? value.toString('base64')
           : String(value)
     })
-    const key = tuple.join('\u001f')
+    const key = tuple.join('\u001F')
     if (!seen.has(key)) {
       seen.add(key)
       tuples.push(tuple)

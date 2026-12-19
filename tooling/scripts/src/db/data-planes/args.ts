@@ -159,7 +159,7 @@ export function parseDataPlaneArgs(argv: readonly string[]): ParsedDataPlaneArgs
       }
       case '--privacy': {
         const value = next()
-        // 兼容旧枚举：strict→redact、none→keep（2026-12-18 用户拍板后 keep 为默认）
+        // 兼容旧枚举：strict→redact、none→keep（keep 为默认）
         if (value === 'keep' || value === 'none') options.privacy = 'keep'
         else if (value === 'redact' || value === 'strict') options.privacy = 'redact'
         else throw new PreconditionError(`--privacy 只能是 keep 或 redact（收到 ${value}）`)
