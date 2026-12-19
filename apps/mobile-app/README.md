@@ -49,6 +49,11 @@ OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫�
 - `src/http/fetch-client.ts`：真实 fetch 客户端，`credentials: 'omit'`（无 cookie jar）。
   每笔请求固定 `x-client-type` + `x-device-id` + `x-fingerprint` + `Accept-Language`；
   登录后带 `Authorization: Bearer <AT>`。
+- **业务请求层**：`@walnut/request` 的 fetch 适配器（`createBusinessFetchClient` + `createBusinessRuntime`，
+  **默认启用**）承接响应码 → 动作 / 重试预算 / 单飞 endSession / 陈旧守卫 / 端点策略 / 错误归一；端侧只留
+  fetch 传输 + typed ports（`src/http/business/{policy,session}.ts`、`src/http/errors.ts`）。回滚 = revert 接入提交
+  （无 DB / 契约 / 服务端 / wire 变更）；行为对照与未接点见
+  `verification-artifacts/2026-12-19-round3/reports/request-mobile-integration.md`。
 - 业务请求（非 SignFree 路由）先按需取 `POST /security/sign/miniapp/key` 的 per-session
   signKey，再构造最小三头 `X-Sign: v1.<kid>.<hmac>` / `X-Nonce` / `X-Timestamp`
   （不再发 `X-Sign-Mode` / `X-Sign-Key-Id`；旧头常量仍导出，仅供兼容窗口）。原文复用
@@ -64,7 +69,9 @@ OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫�
   40101/40120 刷新一次；40112/40113 重签一次；40109/40121/40123/40124/40102 清本地会话
   （40109/40121 先 best-effort 撤服务端 RT）；MFA 步骤遇到 40102 退回登录步骤并提示重新登录；
   **40122 是载体 / 能力拒绝（例如 app 会话访问 admin 端点，或端策略 `status=false`），保留
-  会话与 signKey**；40114/40115 留给登录页的 MFA 步骤。
+  会话与 signKey**；40114/40115 留给登录页的 MFA 步骤。共享层收紧：`40102 + meta.revokeReason='rotate'`
+  保留会话（多端宽限语义，不终态）；40100 保留旧「只抛错、不清态」；40101 触发的 refresh 遇 5xx/网络错误
+  保留会话（直接 `client.refresh()` 的 `clearOnFailure` 旧矩阵仍保留）。
 - 个人资料：首页「个人资料」入口进入 `/profile`，读取 / 更新 `/system/user/me/profile`
   （昵称 / 简介 / 年龄 1-150 / 头像地址，按 contract 常量本地校验）；MFA 验证轮换出的
   RT 先 `await store.flush()` 落盘再返回。

@@ -1601,6 +1601,9 @@ importers:
       '@walnut/contract':
         specifier: workspace:*
         version: link:../../packages/platform-any/contract
+      '@walnut/request':
+        specifier: workspace:*
+        version: link:../../packages/business/request
       '@walnut/sign-sdk':
         specifier: workspace:*
         version: link:../../packages/platform-any/sdk/sign
