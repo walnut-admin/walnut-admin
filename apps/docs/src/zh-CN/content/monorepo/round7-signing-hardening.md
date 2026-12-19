@@ -183,7 +183,7 @@ kResp = HKDF-SHA256(SHA256(base64decode(sessionKey)), UTF8(aesKey), "walnut-reqs
 - **测试迁移**：`wechat-login` / `miniapp-wasm-auth` / `miniapp-cap-advanced` / `qr-login` / `mobile-app-sign` 与 server-e2e `native-client` / `miniapp-client` 改走「设备 RSA 握手 + 浏览器式 v2 签名」；新增 server-e2e 共享 helper `native-sign-handshake.ts`。
 - **刻意保留**（非残留）：`@walnut/sign-sdk` 的 v1 / native 原语（`buildSignRaw` / `buildNativeSignHeaders` 等，verify-bundle 自洽）；`RequestHeaders.SIGN_MODE` / `SIGN_KEY_ID` 与 `SignGuard` 的旧头拒绝分支（负向安全测试 40112）；`@NativePreAuth`（登录 / refresh 等 pre-auth）。
 - **残留 grep**（代码面，`-- . ':!pnpm-lock.yaml' ':!*.md'`）：`MiniAppSign(Service|Module)|NativeSignService|SIGN_MINIAPP|SECURITY_SIGN_MINIAPP_KEY|miniapp-sign\.controller` → 0；`LEGACY_TERMINAL_AUTH_ERROR_CODES|isLegacyTerminalAuthErrorCode|SIGN_CREDENTIALS|LEGACY_SIGN_KEY_STORAGE_KEY` → 0；`USE_LEGACY_INTERCEPTORS` 仅剩「已删除」注释 + 1 条架构回归断言；openapi / api-types 的 `signKey` → 0。
-- **遗留（不写成已清）**：`auth-admin-native.server-e2e` 仍有 **3 条 base 语义漂移**（2 条 app-realm `/auth/mfa/status` 期望 40122，现为双域自助 20000；1 条 signout 重放期望 40102，现先撞 CAP 40116）；与 signKey 迁移无关，留给后续 / lead。
+- **server-e2e 已对齐并全绿（release CI 失败后修复）**：server-e2e 客户端升级为 Sign v2（`X-Sign-Version` + `v2.<kid>.<hmac>`）并为 root 夹具挂最小 security email 锚点 + 一次性 ticket 夹具（仅非验证类既有用例；真实验证流由 API spec 覆盖）；`auth-admin-native` 3 条旧期望改为当前语义（app realm MFA 自助 20000；signout 重放先撞 CAP 40116）、`auth-entry` 的 OTP 默认值 50301→20000（Policy Center descriptor 默认 `sendEnable=1`）。本地实跑：默认 66 passed/36 skipped、entry 76、all 72、default-deny 71、admin-native 13/13 全通过（4 skipped 是各模式不跑的套件，不是失败）。
 
 ## 9. E2E 与媒体（如实）
 

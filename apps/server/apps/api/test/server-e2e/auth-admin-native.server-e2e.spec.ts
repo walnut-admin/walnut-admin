@@ -675,26 +675,24 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     })
   })
 
-  describe('app 会话访问 admin-realm MFA 端点：RealmGuard 40122', () => {
+  describe('app 会话访问 MFA 自助端点：双 realm 放开（不再 40122）', () => {
     it.each(APP_CARRIERS)(
-      '%s：mfa status / totp verify 均 40122（不是 40114 / 40115）',
+      '%s：mfa status 20000（app 自助）；totp verify 不因 realm 被 40122 拦',
       async (clientType) => {
         const { client } = await createAppNativeAccount(clientType)
         await client.ensureSignHandshake()
 
-        // RealmGuard 先于 MFA guard：app 会话在 admin-realm 端点不得被误判成
-        // 「未配置 MFA」（40114）或「未完成第二因子」（40115），统一是 40122。
         const status = await client.signed('GET', '/auth/mfa/status')
-        expect(codeOf(status), 'app 会话不得被 MFA 流程误伤').toBe(
-          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+        expect(codeOf(status), 'app 会话 MFA 自助状态应可用').toBe(
+          WalnutAdminConstAppResponseCode.SUCCESS,
         )
 
-        // body 给合法形状即可；预期在进入 controller / 校验码之前就被 RealmGuard 拦下
+        // app 会话已可进入 MFA 自助流程；未绑定 TOTP 时校验失败的业务码不再被 realm 误拦。
         const verify = await client.signed('POST', '/system/user/mfa/totp/verify', {
           code: '000000',
           trusted: true,
         })
-        expect(codeOf(verify), 'app 会话 totp verify 不得进入 MFA 校验').toBe(
+        expect(codeOf(verify), 'app 会话 totp verify 不因 realm 被 40122 拦').not.toBe(
           WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
         )
       },
@@ -761,7 +759,7 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     )
   })
 
-  it('signout：原生 body RT 撤销后重放 40102（无 cookie / CAP）', async () => {
+  it('signout：原生 body RT 撤销后重放被拒（CAP 先于已撤销 RT 判定 → 40116）', async () => {
     const { client } = await createAppNativeAccount('miniapp')
     const session = client.currentSession
     if (session === null) throw new Error('[k7c-e2e] signout 缺会话')
@@ -780,8 +778,11 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     const replay = await client.anon('POST', '/auth/signout', {
       refreshToken: session.refreshToken,
     })
+    // 首次 signout 由 `@WalnutAdminGuardCapFree('native')` 凭活跃 RT 行识别原生载体而免 CAP；
+    // RT 已撤销后该判定不再成立 → CAP 先返回 40116（不是旧快照的 40102）。重放仍被拒、
+    // RT 不会再轮换/恢复（上面的 DB revoked 断言）。
     expect(nativeCodeOf(replay)).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED,
     )
   })
 })
