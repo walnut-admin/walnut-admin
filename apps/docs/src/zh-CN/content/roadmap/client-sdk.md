@@ -152,7 +152,7 @@
   native browser-only 已并入 Round6（旧 `signKey` 退役）；v2 首版只覆盖已认证浏览器通道，native 四端 v2 接入放 P1；**未改业务代码 / contract / 错误码**。
   代价 / 依赖 / 拍板项见计划 §6–§7；**未实施**，不写成已落地。
 - **2026-12-20 Round7 · 签名 v2 P0 全量 + R2-B 已落地（收口 `b6c56772`）**：Sign v2（canonical 10 字段含 UA / `ticketId`；wire body SHA-256；`kid=e<epoch>` 12h；past 120s / future 60s → 40113；nonce TTL 240s；默认 `dual` + 高敏清单；四端全量 + 匿名单因子；`req.walnutSignV2`）、一次性 step-up ticket（40119 → `/security/sensitive/verify` → 45s ticket → `X-Sign-Ticket` 原子消费；旧 15 分钟 grant 下线）、响应签名（`X-Response-Sign`；共享白名单；`no-store`；fail-closed 40099；真实 API 5/5）、R2-B（旧钥 proof；reset fresh-login / 内联凭据，不读旧 grant；限流 / 审计）、旧签名退役（`/security/sign/miniapp/key` 40400；旧拦截器 / `SIGN_CREDENTIALS` 删除）均已实施；架构与 v2 数据流（Mermaid，已按实现更新）见 [架构页](../plans/request-signing-architecture.md)，摘要见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)。
-  真实回归：MFA-pending 握手 `@WalnutAdminGuardMFAFree()`、响应签 `getAuthSessionKeyHash` Buffer 回水。真实 E2E：Web 45/45、Desktop 39/39（`8e887ca5` 基线；latest 由 lead 补）、Mobile run-6 v2 13/13 + 响应签、Miniapp `73941b00` 8/8 + v2 10/10。
+  真实回归：MFA-pending 握手 `@WalnutAdminGuardMFAFree()`、响应签 `getAuthSessionKeyHash` Buffer 回水；SEC-1 / SEC-4 / 白名单收紧。真实 E2E（最终 `b6c56772`）：Web 回归 54/54 + 新增特性 66/66、Desktop 41/41（以报告为准）、Mobile run-7 v2 13/13 + 响应签 1、Miniapp run-4 8/8（v2 10/10）+ ticket run-7 PASS（40119=4、v2 16 signed）。
   长期路线（均**未实施、非必选**）：per-session 非对称（P2 / 条件触发；现有设备 RSA 是 RSA-OAEP 密钥，不能用于签名）、mTLS（特定场景，不是四端主路径）、
   **DPoP（待用户决定是否实施；若做首选 B′ refresh-token-only：只绑 public client RT、AT 仍短寿 Bearer；A 不做；不替代 X-Sign v2、不是 OPAQUE 推荐流程）**、
   **RFC 9421 + RFC 9530（后续架构升级选项：先 profile + 测试向量、服务端双读 PoC，再分期）**、

@@ -9,7 +9,7 @@
 日期 / 口径：2026-12-20（+08:00）。业务基线：E2E 运行于 `8e887ca5`（起始 main `4143628c`；`8e887ca5` 修了 MFA-pending 会话握手死锁），仅隔离栈（克隆 DB + 独立 Redis DB / 前缀 + 独立端口）。完整能力评估、复现命令、脱敏与门禁见 gitignored `verification-artifacts/2026-12-20-round7/reports/media-recording.md`。
 
 > **Round7 latest 说明（不重录、不伪造）**：本页小程序 48.00s 录屏与 4 张截图的**录制基线是 `8e887ca5`**（v1 签名 + 三路自愈）。
-> 之后 main 合入 Sign v2 / 一次性 ticket / 响应签名 / R2-B，**未重录**：`e2e-mobile-miniapp.md` 记录了 Miniapp 在 `73941b00` 的 latest 复跑（8/8 PASS、v2 10/10；未命中响应签白名单）与 Mobile run-6（`4d2eee99`，v2 13/13 + 观察到 `X-Response-Sign`）——读数以报告 / lead 最终 summary 为准。
+> 之后 main 合入 Sign v2 / 一次性 ticket / 响应签名 / R2-B，**未重录**：`e2e-mobile-miniapp.md` 记录了最终 `b6c56772` 的 **Miniapp run-4（8/8 PASS、v2 10/10）**、**ticket run-7（改密 40119→verify TOTP→ticket→重放成功；40119=4、v2 16 signed）** 与 **Mobile run-7（v2 13/13 + `X-Response-Sign` mfa verify 1 + 自愈 / 冷启 / signout）**，以及 Mid-run `73941b00`（8/8、v2 10/10）与 `4d2eee99` run-6（v2 13/13 + 响应签）——读数以报告 / lead 最终 summary 为准。
 > 已落地的协议与流程见 [Round7 实现摘要](./round7-signing-hardening.md)；视频仅作流程展示，**不替代 E2E 读数**，也不声称是最新 HEAD 的录屏。
 
 ## 一、小程序能录吗？（能力评估）

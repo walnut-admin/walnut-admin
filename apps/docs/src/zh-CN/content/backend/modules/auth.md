@@ -37,7 +37,7 @@
 
 > **2026-12-20 Round7 已落地（收口 main `b6c56772`）**：auth 侧的变更 ——
 > ① **一次性 step-up ticket** 覆盖改密 finish（`POST /auth/opaque/user/change-password/finish`，与 OPAQUE reauth ticket 叠加；`PASSWORD_CHANGE` 策略补 `email` 通道）、MFA 凭证变更（TOTP unbind / status / backup-codes regenerate、WebAuthn unbind）、`auth-policy` 写、policy-center 写等；
-> ② `POST /security/sign/reset` 的 **fresh-login** 证明读 `AuthSessionService.getAuthSessionRecord(...).createdAt`（≤5 分钟；**refresh 不更新 createdAt**），不读旧敏感授权；
+> ② `POST /security/sign/reset` 的 **fresh-login** 证明读 `AuthSessionService.getAuthSessionRecord(...).createdAt`（≤5 分钟；**refresh 不更新 createdAt**）且要求**完整登录（MFA 已验）**：`mfaVerified===false && mfaSetup!==false` 的 MFA-pending 会话不算（SEC-4），不读旧敏感授权；
 > ③ 响应签名白名单覆盖 `/auth/keys`、`/auth/sessions*`、`/auth/device/key*`、`/auth/opaque/*` 改密 / 注册 / reauth 等（共享 `RESPONSE_SIGN_WHITELIST`）；
 > ④ **BUG-2 修复**：`getAuthSessionKeyHash` 对 Redis JSON 的 `{type:'Buffer',data}` 统一回水 Buffer（响应签名依赖 `req.walnutSignV2.sessionKeyHash`）；
 > ⑤ 登录 / refresh 等签名请求发 **v2 匿名单因子**（`anon:req`）；`/security/sign/*` 与 `/security/rsa/*` 加 `@WalnutAdminGuardMFAFree()`（MFA-pending 会话可完成握手，业务端点 MFA 门不变）。

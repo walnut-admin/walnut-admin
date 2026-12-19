@@ -160,7 +160,7 @@ sequenceDiagram
 - **Round6 已实现**：四端统一 browser-style；native 登录后必须带有效 AT + `x-device-id`（与会话绑定）才可做 PoP / 取 `aesKey`；
   admin / desktop 匿名 PoP 依赖签名 `DEVICE_ID` cookie。
 - **Round7 R2-B**：`force` 覆盖不同公钥要求**旧私钥 proof**（`previousChallenge` → `previousNonce`，同一 challenge）；首次 / 同钥 force 不要求；
-  旧公钥损坏（非合法 SPKI）只要求新钥 PoP 并 warn；`POST /security/sign/reset` 已认证 + 设备绑定 + fresh-login（会话 `createdAt` ≤5min，**refresh 不续期**）或内联 `{method,credential}`；
+  旧公钥损坏（非合法 SPKI）只要求新钥 PoP 并 warn；`POST /security/sign/reset` 已认证 + 设备绑定 + fresh-login（**完整登录 + MFA 已验**的 ≤5min 会话，**refresh 不续期**；MFA-pending 不算，SEC-4）或内联 `{method,credential}`；
   **不再读旧 15 分钟 grant**；限流 8/60s → 42900；审计 `sign_key_reset`。
 - **`SIGN_TICKET` 仍是设备级长期 cookie（v1 签名缓存，native 跳过）**；它与一次性 step-up 的 `X-Sign-Ticket` 是两回事，文档与日志必须分开写。
 
