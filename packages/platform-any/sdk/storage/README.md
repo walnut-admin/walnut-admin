@@ -2,7 +2,7 @@
 
 本地加密存储 SDK：**记录 v2 + AAD**、**keyring generation / `kid` 轮换与双读**、**命名空间加密 KV（SecureVault）**、以及 **Web adapter（localStorage 记录 + IndexedDB keyring + 旧 extractable 主密钥迁移）**。
 
-> 日期：2026-12-19 Round3 · 位置 `packages/platform-any/sdk/storage` · source-first（无 dist / IIFE） · 运行时依赖仅 `@walnut/crypto-sdk`。
+> 日期：2026-12-19 Round5（Round3 实现 + 打包一致化） · 位置 `packages/platform-any/sdk/storage` · 运行时 source-first（`source` 条件读 `src/`；构建产物在 gitignored `dist/`） · 运行时依赖仅 `@walnut/crypto-sdk`。
 > 纯 TS：**不碰 DOM / wx / Capacitor / HTTP / UI / 业务码**；平台原语（KV、keyring 持久化、跨标签锁）全部由调用方以端口注入 —— 红线测试机械扫描。
 > 相关：`@walnut/crypto-sdk`（AES-GCM / RSA 原语）、`packages/platform-web/client/src/persistent/{idb,enhance}`（真实 Web 接入）、`apps/docs/.../plans/storage-crypto-sdk-plan.md`。
 
@@ -138,6 +138,8 @@ await vault.reencryptAll()                         // 渐进轮换：旧 kid 记
 
 ```bash
 pnpm --filter @walnut/storage-sdk test        # 5 files / 57 tests（raw-key / restore 用例 +3）
+pnpm --filter @walnut/storage-sdk build       # tsdown → obfuscate → verify-bundle（任一步失败即非 0）
+pnpm --filter @walnut/storage-sdk test:bundle # 只重跑产物验证（需 dist 已存在）
 pnpm --filter @walnut/storage-sdk types:check
 pnpm --filter @walnut/client test             # 19 files / 103 tests（含 storage 接入 6+3）
 pnpm --filter @walnut/client types:check
@@ -170,3 +172,30 @@ pnpm --filter @walnut/admin types:check
 - AAD = storage-sdk `buildRecordAad({ namespace:'walnut-mobile.secure-store', recordKey: <SESSION|SIGN_CREDENTIALS>, kid:'k1-android-keystore', version:2, alg:'AES-256-GCM', exp:null })`；旧 `walnut_secure_store_v1` 记录（AAD = key 名）仍可读：v2 AAD 读失败 → legacy 读 → 回写 v2 AAD + 回读校验；迁移失败保留旧值并本次返回已解出的旧值、`degraded`，下次重试。
 - 旧原生插件忽略 `aad` 字段时行为不变（前向兼容）；新原生 + 旧 JS 仍走 key 名 AAD。**迁移后降级到旧原生**会解不开 v2 AAD 记录（fail-closed → 重登），发布策略由 lead 评估。
 - 存储 key / 值形状 / 刷新协议不变（仍 `WALNUT_MOBILE_APP_SESSION` / `WALNUT_MOBILE_APP_SIGN_KEY`，RT 不绑生物识别）；未做 kid 轮换（需原生 alias 迭代）与 APK 重打 / 真机回归。
+
+## 11. 构建 / 产物 / 版本（Round5）
+
+与 `@walnut/sign-sdk` 同一套打包口径：`tsdown`（Rolldown）出 ESM + CJS + `.d.ts` + 单文件 IIFE，
+`javascript-obfuscator` 后处理单行 `.min.js`，`verify-bundle` 在 Node VM 实测。共享的混淆策略 / 产物基线 /
+读数逻辑在 `@walnut/scripts/lib/sdk-bundle`；本包的记录向量与 AAD 不变量在 `scripts/verify-bundle.ts`。
+
+| 产物（`dist/`，gitignored）  | 说明                                                                                     |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| `index.js` / `index.cjs`     | ESM / CJS；`@walnut/crypto-sdk` 与其 `@walnut/contract/crypto-wire` 已内联，无外部包依赖 |
+| `index.d.ts`                 | 独立消费方的 d.ts；仓库类型检查仍走 `types: ./src/index.ts`                              |
+| `walnut-storage-sdk.iife.js` | tsdown 单文件 IIFE（压缩、未混淆；`globalName: WalnutStorageSDK`）                       |
+| `walnut-storage-sdk.min.js`  | 单行混淆版（固定 seed 20261219；字符串数组 base64 + 标识符 hex 改名）                    |
+| `storage-sdk-artifacts.json` | 大小 / gzip / 行数 / sha256 / 验证读数                                                   |
+
+- **IIFE 用途**：无构建工具的页面 / 外部端 / WebView 用 `<script src=".../walnut-storage-sdk.min.js">` 引入，
+  取 `globalThis.WalnutStorageSDK`；单文件、无外部依赖（含内联的 crypto-sdk AES-GCM），target es2018。
+  平台能力仍走注入端口（记录层本身只需 `crypto.subtle` / `TextEncoder` / `TextDecoder`）。
+- **verify-bundle**：v2 记录前缀 / AAD 域分隔 JSON 数组与源码契约逐字节一致；ESM 与 VM IIFE 的
+  `sealRecord` / `openRecord`、`parseRecord` / `encodeRecord` 双向往返且 canonical 字段顺序一致；
+  换命名空间 / 换记录 key / 换 AES key / 篡改密文 / 篡改 exp 均被拒绝（typed `StorageError`）；
+  混淆后保留 `WalnutStorageSDK` 与公开 API 属性名、不保留内部标识符与明文常量
+  （`walnut-storage-record-v2` / `walnut-storage:v2:` / `AES-256-GCM`）。读数写入 `dist/storage-sdk-artifacts.json`。
+- **source-first**：`source` 与 `types` 条件仍指 `src/index.ts`；只有 `import` / `require` / `default`
+  走 `dist/`；admin / miniapp 的 Vite / weapp-vite 配了 `source` 条件，开发与构建仍直接消费源码。
+- **版本**：`version: 0.2.8` 与 fixed 组一致；不单独 bump、不引入 SDK 私有 V1/V2 发布字段；记录格式 `v2`
+  是存储 wire 版本，不是包版本。

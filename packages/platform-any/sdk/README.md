@@ -83,19 +83,27 @@
   用的（会越包根再找一层），SDK 子包是纯 TS，类型检查真源就是子包自己的 `tsconfig.json`
   （经 `@walnut/tsconfig/ts.json`，同其他 platform-any 包）。将来若引入会经 Vite 编译的 `.vue`，
   那已经违反平台无关准入，另案处理。
-- 构建按子包需要自持（`@walnut/sign-sdk` 用 `tsdown` + 混淆/验证脚本，产出 ESM / CJS / `.d.ts` /
-  IIFE 到 gitignored 的 `dist/`）；不要求 SDK 共用构建脚本。构建配置里的 workspace 依赖 alias
+- **四包统一打包（Round5 起）**：sign / crypto / storage / auth 都用 `tsdown` 出 ESM + CJS + `.d.ts` +
+  单文件 IIFE（`walnut-<sdk>.iife.js`）到 gitignored 的 `dist/`，`javascript-obfuscator` 后处理单行
+  `.min.js`，`verify-bundle` 在 Node VM 实测并写 `<sdk>-artifacts.json`；`build` 为
+  `tsdown && obfuscate-iife && verify-bundle`，`test:bundle` 可单跑。混淆策略 / 产物基线 / 读数等**与具体
+  SDK 无关**的机械部分收敛在 `@walnut/scripts/lib/sdk-bundle`（四包共用，避免复制漂移）；各包仍自持
+  `tsdown.config.ts`（入口与依赖内联不同）与包级向量校验脚本。构建配置里的 workspace 依赖 alias
   要按**新目录深度**写相对路径（`sdk/sign` 到 `utils-core` 是 `../../utils-core`），不要依赖旧层级。
+- **运行时 source-first**：四包 `exports` 都保留 `source`（与 `types`）条件指向 `src/`，`import` / `require` /
+  `default` 指 `dist/`；admin / miniapp 的 Vite / weapp-vite 配了 `source` 条件，开发与构建直接消费源码；
+  未配 `source` 的 Node 消费方走构建产物。**版本**统一走 `pnpm-workspace.yaml` 的单一 `versioning.fixed`
+  组（当前 `0.2.8`），四包不单独 bump、不引入 SDK 私有 V1/V2 发布字段。
 - 安全边界老样子：密钥 / 会话 / 存储由宿主注入，SDK 不缓存、不落盘、不打印凭据与签名原文。
 
 ### 3.4 现有子包
 
-| 子包                              | 包名                  | 说明                                                                                                                                                                                                                                                                                                    |
-| --------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`sign/`](./sign/README.md)       | `@walnut/sign-sdk`    | 请求签名 SDK：签名原文规范化、HMAC-SHA256（WebCrypto 优先 / 纯 JS 回退）、native 会话签名、浏览器 AES/HKDF 签名原语；多端 ESM/CJS + 单文件 IIFE；Round3 native 头收敛为 `X-Sign: v1.<kid>.<hmac>` 三头。                                                                                                |
-| [`crypto/`](./crypto/README.md)   | `@walnut/crypto-sdk`  | 无状态密码学机制 SDK：AES-256-GCM、RSA-OAEP-SHA256、标准 Base64 / UTF-8、v1 字段信封编解码、混合信封 seal/open、单步握手命令、typed errors、KAT / 红线；无存储 / HTTP / 业务码 / 重试；source-first 无构建产物。                                                                                        |
-| [`auth/`](./auth/README.md)       | `@walnut/auth-sdk`    | 认证 / 会话编排 SDK（纯 TS）：会话凭据记录、版本 / 陈旧守卫、refresh 单飞（锁 / 40102-rotate 重试）、签名材料协调、清理顺序、step-up UX 标记、事件；存储 / 网络 / 时钟 / 锁端口注入，不含 HTTP / 路由 / UI / 错误码表；结构实现 `@walnut/request` 的 `SessionPort`；admin / miniapp / mobile 真实接入。 |
-| [`storage/`](./storage/README.md) | `@walnut/storage-sdk` | 加密 KV / keyring / 记录 v2 + AAD / rotation；Web adapter（localStorage 记录 + IDB keyring）与旧 extractable 主密钥迁移；`@walnut/client` / admin / miniapp / mobile 已接（miniapp 记录 v2 / keyring / AAD；mobile Keystore + 规范 AAD）。                                                              |
+| 子包                              | 包名                  | 说明                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`sign/`](./sign/README.md)       | `@walnut/sign-sdk`    | 请求签名 SDK：签名原文规范化、HMAC-SHA256（WebCrypto 优先 / 纯 JS 回退）、native 会话签名、浏览器 AES/HKDF 签名原语；多端 ESM/CJS + 单文件 IIFE；Round3 native 头收敛为 `X-Sign: v1.<kid>.<hmac>` 三头。                                                                                                                                           |
+| [`crypto/`](./crypto/README.md)   | `@walnut/crypto-sdk`  | 无状态密码学机制 SDK：AES-256-GCM、RSA-OAEP-SHA256、标准 Base64 / UTF-8、v1 字段信封编解码、混合信封 seal/open、单步握手命令、typed errors、KAT / 红线；无存储 / HTTP / 业务码 / 重试；source-first + tsdown ESM/CJS/d.ts/IIFE/混淆 `.min.js`（Round5 对齐 sign）。                                                                                |
+| [`auth/`](./auth/README.md)       | `@walnut/auth-sdk`    | 认证 / 会话编排 SDK（纯 TS）：会话凭据记录、版本 / 陈旧守卫、refresh 单飞（锁 / 40102-rotate 重试）、签名材料协调、清理顺序、step-up UX 标记、事件；存储 / 网络 / 时钟 / 锁端口注入，不含 HTTP / 路由 / UI / 错误码表；结构实现 `@walnut/request` 的 `SessionPort`；admin / miniapp / mobile 真实接入；多入口 ESM/CJS/d.ts + IIFE/混淆（Round5）。 |
+| [`storage/`](./storage/README.md) | `@walnut/storage-sdk` | 加密 KV / keyring / 记录 v2 + AAD / rotation；Web adapter（localStorage 记录 + IDB keyring）与旧 extractable 主密钥迁移；`@walnut/client` / admin / miniapp / mobile 已接（miniapp 记录 v2 / keyring / AAD；mobile Keystore + 规范 AAD）；tsdown ESM/CJS/d.ts + IIFE（内联 crypto-sdk）/混淆（Round5）。                                           |
 
 > **规划中 / 未创建（不在上表，不得写成已落地）**：`sdk/logging`（日志 / 可观测，候选名 `logging`）。落点与准入见
 > [四端客户端 JSSDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/client-sdk.md) 与

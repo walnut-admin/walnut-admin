@@ -6,18 +6,21 @@
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
-  "main": "./src/index.ts",
-  "module": "./src/index.ts",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
   "types": "./src/index.ts",
   "exports": {
     ".": {
       "source": "./src/index.ts",
       "types": "./src/index.ts",
-      "default": "./src/index.ts"
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs",
+      "default": "./dist/index.cjs"
     }
   },
   "scripts": {
-    "build": "echo 'crypto-sdk: pure source, no build needed'",
+    "build": "tsdown && node scripts/obfuscate-iife.ts && node scripts/verify-bundle.ts",
+    "test:bundle": "node scripts/verify-bundle.ts",
     "lint": "eslint . --concurrency=4",
     "lint:fix": "eslint . --fix --concurrency=4",
     "types:check": "tsrs --noEmit --pretty",
@@ -31,9 +34,12 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@walnut/scripts": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "@walnut/vitest-config": "workspace:*",
+    "javascript-obfuscator": "catalog:",
     "rimraf": "catalog:",
+    "tsdown": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

@@ -70,6 +70,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@walnut/scripts": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "@walnut/vitest-config": "workspace:*",
     "javascript-obfuscator": "catalog:",

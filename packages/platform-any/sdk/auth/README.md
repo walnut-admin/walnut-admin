@@ -7,7 +7,7 @@
 > 业务请求层（`@walnut/request`）仍是「响应码 → 动作 / 重试预算 / 重放 / endSession」的唯一 owner；
 > 本包**不 import request**，以结构兼容实现它的 `SessionPort`（见 §4）。
 
-目录：`packages/platform-any/sdk/auth` ｜ 包名：`@walnut/auth-sdk` ｜ source-first（无构建产物）
+目录：`packages/platform-any/sdk/auth` ｜ 包名：`@walnut/auth-sdk` ｜ source-first（`source` 条件读 `src/`；构建产物在 gitignored `dist/`）
 ｜ 运行时依赖：仅 `@walnut/contract`（type-only）。
 
 ---
@@ -252,6 +252,8 @@ admin 未启用（无本地 step-up 标记，40119 弹窗仍走旧 `sensitiveVer
 
 ```bash
 pnpm --filter @walnut/auth-sdk test        # 6 files / 65 tests
+pnpm --filter @walnut/auth-sdk build       # tsdown → obfuscate → verify-bundle（任一步失败即非 0）
+pnpm --filter @walnut/auth-sdk test:bundle # 只重跑产物验证（需 dist 已存在）
 pnpm --filter @walnut/auth-sdk types:check
 ```
 
@@ -274,3 +276,30 @@ refresh（并发 / 失败释放 / 40102-rotate 一次与两次 / 已登录重登
 
 - admin：`git revert` 本次 `feat(auth-sdk): …` 提交（无 wire / 契约 / 服务端 / DB 变更）；旧拦截器回滚开关 `USE_LEGACY_INTERCEPTORS` 保留。
 - 包整体：删除 `packages/platform-any/sdk/auth` + 还原登记面（workspace fixed / commitlint / attribution / knip / turbo 夹具 / admin 依赖）+ lock。
+
+## 11. 构建 / 产物 / 版本（Round5）
+
+与 `@walnut/sign-sdk` 同一套打包口径：`tsdown`（Rolldown）出 ESM + CJS + `.d.ts`（多入口）+ 单文件 IIFE，
+`javascript-obfuscator` 后处理单行 `.min.js`，`verify-bundle` 在 Node VM 实测。共享的混淆策略 / 产物基线 /
+读数逻辑在 `@walnut/scripts/lib/sdk-bundle`；本包的会话场景 / 单飞行为在 `scripts/verify-bundle.ts`。
+
+| 产物（`dist/`，gitignored）                                                                              | 说明                                                                                      |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `index.js` / `index.cjs` / `index.d.ts` + `ports` / `singleflight` / `step-up` / `session-port` 同名产物 | 保留既有子路径导出（ESM / CJS / d.ts）；`@walnut/contract` 仅 type-only，无运行时外部依赖 |
+| `walnut-auth-sdk.iife.js`                                                                                | tsdown 单文件 IIFE（压缩、未混淆；`globalName: WalnutAuthSDK`；覆盖根入口桶全部 API）     |
+| `walnut-auth-sdk.min.js`                                                                                 | 单行混淆版（固定 seed 20261219；字符串数组 base64 + 标识符 hex 改名）                     |
+| `auth-sdk-artifacts.json`                                                                                | 大小 / gzip / 行数 / sha256 / 验证读数                                                    |
+
+- **IIFE 用途**：无构建工具的页面 / 外部端 / WebView 用 `<script src=".../walnut-auth-sdk.min.js">` 引入，
+  取 `globalThis.WalnutAuthSDK`；单文件、无外部依赖、target es2018。`decodeJwtPayload` / step-up 需要标准
+  Web API（`atob` / `TextDecoder`）；存储 / 传输 / 锁仍全部由宿主注入端口。
+- **verify-bundle**：在 ESM dist 与 VM IIFE 上跑同一最小会话场景并比较观测结果 —— `createAuthClient` 登录
+  提交（version=1 / snapshot / 持久化记录 / 清旧 signMaterial + step-up / 事件）、并发 `refresh()` 单飞
+  （transport 仅 1 次、共享 version=2 提交）、`clearSession`（version=3 / 清会话 + 材料 + step-up / 凭据清空 /
+  事件）；另测 `createSingleFlight` 并发复用 / `invalidate` / `generation` / `flush`、`createNoopLock`、
+  `isRotateRaceError`、`decodeJwtPayload`。混淆后保留 `WalnutAuthSDK` 与公开 API 属性名、不保留内部标识符
+  与明文常量（`session:cleared` / `session:refreshed` / `sign-material:invalidated`）。读数写入
+  `dist/auth-sdk-artifacts.json`。
+- **source-first**：`source` 与 `types` 条件仍指 `src/*.ts`；只有 `import` / `require` / `default` 走 `dist/`；
+  admin / miniapp 的 Vite / weapp-vite 配了 `source` 条件，开发与构建仍直接消费源码。
+- **版本**：`version: 0.2.8` 与 fixed 组一致；不单独 bump、不引入 SDK 私有 V1/V2 发布字段。
