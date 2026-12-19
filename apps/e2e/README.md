@@ -71,6 +71,10 @@ fail-fast（退出码 2）。`default` 的值与改造前逐字相同。
 两份 compose 的**内容同源**（镜像 `postgres:18-alpine` + `redis:8-alpine`、凭据、健康检查、
 卷挂载点逐字一致），差别只有端口发布与命名：
 
+> **2026-12-19 Round3**：e2e / CI 栈（5433）**有意保留 `postgres:18-alpine`** 作为对照 / 回滚；dev 栈（5432）已切
+> `postgres:19-alpine`（PostgreSQL 19.0，见 [backend/postgresql.md](../docs/src/zh-CN/content/backend/postgresql.md)），
+> 两者不要混用 / 互相升级。
+
 | 形态       | 文件                              | 适用                                              | 端口发布                            | compose 项目     |
 | ---------- | --------------------------------- | ------------------------------------------------- | ----------------------------------- | ---------------- |
 | WSL 常驻栈 | `apps/e2e/docker-compose.wsl.yml` | Docker 跑在 WSL 里（本机采用）                    | `127.0.0.1:5433` / `127.0.0.1:6380` | `walnut-e2e-wsl` |

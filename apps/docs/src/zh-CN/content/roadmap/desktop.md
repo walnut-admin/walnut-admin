@@ -22,6 +22,19 @@
 > `ensureDesktopSummaryUserAgent` / `getSummaryUserAgent`），**不改服务端守卫、不放宽 Bot 检查**；重新打包安装后
 > 真实跨端一键登录 10/10 通过（`desktop-loopback-round2.md`）。真实 LNA 弹窗 / OS 深链 / SmartScreen / 自动更新
 > 首 tag 仍为人工发布门禁；最终 HEAD 的 e2e 复跑由最终 e2e Agent 记录。
+>
+> **2026-12-19 Round3 追记**：① **真实安装版回归（修复版）**：NSIS sha256 `a4d6c086…`（`116,578,320 B / 111.18 MiB`）
+> 安装到 `D:\walnut-verify\round3-final`（**529 文件 / 339,008,082 B / 323.30 MiB**）；developer 经 OPAQUE+TOTP 登录、
+> Policy Center 目录 / 有效值 / 模式写入 / 仿真、signout 回登录页并验证受保护路由重定向；CDP 断言 **18/18**、关联断言
+> **12/12**；monitor 17 次全部 20000（40099=0）、signout 恰 1 次 20000（40102=0）、服务端验签 21 verified / 0 rejected /
+> 0 40112/40113；loopback + 健康 5/5。**真实阻断**：首次构建（缺 `ensureSignMaterial` 修复）安装后卡 `/auth` 无输入框，
+> 根因与 Web 首跑同一处 `session.ts` 自等待死锁；`9bef81e9` 修复后重建 admin（100s）与 desktop（123s）才通过
+> （`e2e-round3-desktop.md` §3、`e2e-round3-web.md` §2）。跨端一键登录（Web→loopback→desktop 确认）本轮 NOT RUN。
+> ② **体积瘦身**：安装态 `378.97 → 323.28 MiB`（-55.69 MiB / -14.70%），NSIS `126.02 → 111.17 MiB`（-14.85 MiB /
+> -11.79%）；`app.asar` 2.38 → 0.96 MiB，locales 55 → 2 份（1.14 MiB），admin dist 剔 `.gz`/`.br`/`.d.ts` / source map
+> （506 文件）；优化后 Electron 壳仍占 **94–96%**（安装态约 95.7%），打包配置无法把安装体积做到 300 MiB 以下；
+> `compression: maximum` 无效已回退；opt-in 进一步裁剪（如换大版本 / 运行时）可再评估（`desktop-size.md`）。
+> 证据：gitignored `verification-artifacts/2026-12-19-round3/reports/e2e-round3-desktop.md`、`desktop-size.md`、`final-round3-summary.md`。
 
 ## 0. 定位与边界
 

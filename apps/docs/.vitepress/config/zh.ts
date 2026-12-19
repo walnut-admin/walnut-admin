@@ -500,6 +500,10 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '0051 客户端 SDK 下沉边界',
           link: '/content/adr/0051-client-sdk-auth-and-logging-boundaries',
         },
+        {
+          text: '0052 业务请求层与 business 目录组',
+          link: '/content/adr/0052-client-business-request-layer-and-business-group',
+        },
         { text: 'Zod vs class-validator 评估', link: '/content/adr/zod-evaluation' },
       ],
     },
@@ -651,6 +655,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: 'Auth 权限模块审计最终收口计划（2026-12-17）',
           link: '/content/plans/auth-permission-audit-final-closure-plan',
+        },
+        {
+          text: '存储 / 加密 / 密钥 SDK 调研结论与实施计划',
+          link: '/content/plans/storage-crypto-sdk-plan',
         },
         {
           text: 'Auth 全链路执行清单（2026-12-12）',
@@ -865,6 +873,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '扫码抗截图 / 抗翻拍调研（2026-12）',
           link: '/content/industry-research/qr-screenshot-photo-protection-research',
+        },
+        {
+          text: '存储 / 加密 / 密钥 SDK 行业调研（2026-12-19）',
+          link: '/content/industry-research/storage-crypto-sdk-research',
         },
       ],
     },

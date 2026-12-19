@@ -186,6 +186,37 @@
 - **证据**：包 README 与文档站「请求签名 SDK」页；逐条测试 / 产物读数见 gitignored 的
   `verification-artifacts/2026-12-18-overnight/reports/sign-sdk-round2.md`（不入库）。
 
+### 2026-12-19 · Round3 收口（Status 仍为 Proposed）
+
+- **签名 SDK：迁入 `sdk/sign` + native 头 v1 三头**：`@walnut/sign-sdk` 位于 `packages/platform-any/sdk/sign`（包名 / 版本 /
+  消费方不变）；native 默认只发 `X-Sign: v1.<kid>.<hmac>` + `X-Nonce` + `X-Timestamp`（不再发 `X-Sign-Mode` /
+  `X-Sign-Key-Id`），服务端 `SignGuard` 双解析（旧裸 64 hex + key id 兼容窗口；`RequestHeaders.SIGN_MODE` / `SIGN_KEY_ID`
+  与 CORS allowHeader 暂留，sunset 分窗口）。真实验证：mobile 新 APK 冷设备全链路 + legacy 兼容 PASS、v1 4/4；miniapp
+  auth-wasm 1/1、capture 10/10、v1 12/12、服务端 native 验签 52 + 浏览器 30；两端 40112 / 40113 = 0；`mobile-app-sign.api-spec`
+  10/10（`sign-headers.md`、`e2e-round3-mobile.md`、`e2e-round3-miniapp.md`）。
+- **业务请求层：ADR 0052（Accepted）部分取代本 ADR Decision 1 / 2 的落地路径**：新增 `@walnut/request` @
+  `packages/business/request`（`business` 目录组与 platform-any / platform-web 同级；仍 `kind-lib` + `platform-any` +
+  `layer-infra`，**不新造 platform tag**）；admin 默认接入（旧拦截器保留 + `USE_LEGACY_INTERCEPTORS` 回滚），
+  拥有响应码策略 / 重试预算 / 单飞 / 陈旧守卫 / `40102-rotate` / `40122` 兼容 override，并通过 `SessionPort` 等端口反向注入
+  认证 / 签名能力（零 import 认证 / 签名 SDK）。**A1 不再另起 `auth-flow` 包**；请求策略不再按原计划先由认证编排承载。
+  真实 Web 28/28、probe 4/4、analyzer 7/7、Desktop 18/18 + 12/12；Web 首跑暴露 `ensureSignMaterial(false)` 自等待死锁，
+  经 `9bef81e9` 修复后通过（`request-layer-implementation.md`、`e2e-round3-web.md`、`e2e-round3-desktop.md`）。
+- **认证编排（A1 / A2）：未落地**：`auth-sdk` 原型（5 files / 55 tests，当时全绿）已按新分层方向**暂停并移出 workspace**；
+  `packages/platform-any/sdk/auth` 不存在、三端 `package.json` 依赖与 workspace / commitlint / attribution / knip 登记全部还原
+  （workspace diff = 0）；原型仅存于 gitignored 的 `prototypes/auth-sdk/`。认证 / 会话编排继续待调研与拍板，不得写成已完成。
+- **存储 / 加密 / 密钥 SDK：先调研后实施（未创建）**：`crypto-sdk` / `storage-sdk` 只有行业调研与计划；`storage-sdk` 有
+  Web + 小程序多端需求可先立项，`crypto-sdk` 当前仅 admin 一个真实消费者 → 先 PoC / 内部 core 或用户批准例外；Android
+  保留原生 Keystore、小程序首轮不做 RSA、40119 不进 crypto-sdk。前置已修：服务端 sign.cache 日志脱敏、响应解密
+  fail-closed、IDB vault 初始化竞态、40011（request 层）；`extractable` / 存储 v2 / 密钥对单记录 / 小程序旧明文迁移未做。
+  见 [计划](../plans/storage-crypto-sdk-plan.md) 与 [行业调研](../industry-research/storage-crypto-sdk-research.md)。
+- **日志可观测（L1+）与 `40122` 终态语义**：仍未开工 / 仍未裁决。`40122` canonical 已按「能力拒绝、保留会话」实现，
+  admin 暂用 override 保留 legacy 终态 + revoke（一处删除即切）；是否切换待所有者拍板。
+- **Status 仍为 `Proposed` 的原因**：Decision 5 只被签名试点部分修订；Decision 1 / 2 的落地路径被 ADR 0052 部分取代；
+  A1 / L1 未落地、认证 SDK 暂停、存储加密仅调研；是否把签名 / 请求层试点升格为正式决策与 40122 裁决仍待评审。
+- **证据**：gitignored 的 `verification-artifacts/2026-12-19-round3/reports/`（`sdk-layout.md`、`sign-headers.md`、
+  `request-layer-implementation.md`、`e2e-round3-web.md`、`e2e-round3-desktop.md`、`e2e-round3-mobile.md`、
+  `e2e-round3-miniapp.md`、`crypto-prefixes.md`、`storage-crypto-summary.md`、`final-round3-summary.md`）。
+
 ## Related
 
 - [ADR 0001 包命名](./0001-package-naming.md) — 候选包名不使用 `core` / `shared`
@@ -196,3 +227,5 @@
 - [四端客户端 JSSDK 路线图](../roadmap/client-sdk.md) — A / L / S 三条线的阶段与不做清单
 - [日志与可观测 SDK 路线图](../roadmap/logging-sdk.md) — 现状、行业参考、L0–L6 与隐私基线
 - [权限与认证（Auth）路线图](../roadmap/auth.md) — §2.8 客户端认证编排 SDK（C0–C4）
+- [ADR 0052 客户端业务请求层与 business 目录组](./0052-client-business-request-layer-and-business-group.md) — 部分取代本 ADR Decision 1 / 2 的落地路径
+- [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md) · [行业调研](../industry-research/storage-crypto-sdk-research.md) — 相邻低层 SDK 的先调研后实施

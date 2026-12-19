@@ -1,0 +1,96 @@
+# ADR-0052: 客户端业务请求层与 `business` 目录组
+
+**Date:** 2026-12-19
+**Status:** Accepted
+
+## Context
+
+[ADR 0051](./0051-client-sdk-auth-and-logging-boundaries.md) 把「可下沉的客户端逻辑」限定为纯决策与端口编排，传输、拦截器挂载、存储、加密、路由、UI 留端；并计划先做 `auth-flow` 的 `errors` + `retry`。2026-12-19 的调研（`business-layer-design.md`、`session-sdk-design.md`）发现，三端真正重复且已经造成线上缺陷的，不是一份错误码常量，而是**整条请求生命周期**：
+
+- admin（含 desktop 渲染层）把「加解密 → 签名 → token 刷新 → 业务码分类 → 重试 / 重放 → 单飞清态 → 通知 / 跳转 / 40119 弹窗」全部塞在 axios 拦截器与 store 里；miniapp 是另一种 500+ 行单文件；mobile-app 是 fetch 版本。三端各有各的错误码 `if` 顺序、刷新单飞与重放预算，语义相似、载具不同。
+- 已有可复现缺陷正来自这层耦合：40011 自愈重放时复用了克隆的旧密文 config 且没有预算（可能无限 40011）；40102 在刷新轮换（`revokeReason=rotate`）时被 admin 当会话终态清态 / 撤 RT；`monitor/user/state` 40099 的心跳噪声与重复 signout 40102 也都在该链路被观测到。
+- `@walnut/http` 已上收 platform-any（[ADR 0041](./0041-http-uplift-to-platform-any.md)），但它只提供**机制**（实例、拦截器钩子、id / cancel / cache / throttle、`replayWithoutDedup`），明确不认识业务码。把「40102-rotate / 40122 / 40116 预算 / 单飞 endSession / 陈旧守卫」继续塞回 `@walnut/http` 会违背 0041 的边界；放在 admin 则 miniapp / mobile 永远各写一份。
+- 团队同时收到用户纠正：**业务层不能和 HTTP 机制层同放在 platform-any**。它是独立职责，应与 `platform-any` / `platform-web` 同级。
+
+因此需要一篇 ADR 固化：业务请求层放哪、拥有什么、如何与 SDK 及端适配器划界、兼容与回滚怎么做，以及上线前必须拿到的真实验证。
+
+## Decision 1: 三层结构——`@walnut/http` → `@walnut/request`（`packages/business/request`）→ UI
+
+**三层职责（从下到上）**：
+
+1. **`@walnut/http`（机制层，不动）**：Axios 实例、拦截器钩子、id / cancel / cache / throttle、`replayWithoutDedup`；不认识任何业务码，不读 store / i18n / router。
+2. **`@walnut/request`（业务请求层，2026-12-19 落地）**：请求组装顺序、响应码策略（canonical 表 + 端点策略 + 端 override）、重试 / 重放预算、单飞 `endSession`、陈旧会话守卫、`40102-rotate`、错误归一与 notify 决策；通过 `./axios` 适配器复用 `@walnut/http`。源码直消费（`exports: { "./*": "./src/*.ts" }`、`sideEffects: false`、无 build 产物、无 tsdown / IIFE），**不是 SDK、不单独发版**。
+3. **UI / 端适配（apps）**：路由、通知、弹窗、store、i18n、登录协议、业务 API 函数与各端 ports 实现；只把 typed ports 交给业务层，并执行业务层返回的 effect 决策。
+
+**目录组**：业务层放 `packages/business/`，**与 `packages/platform-any/`、`packages/platform-web/` 同级**（目录组自身无 `package.json`，规则真源见 `packages/business/README.md`）。`packages/platform-any/*` 保持「平台无关的机制 / 纯函数 / 契约 / SDK」；业务层认识 `20000` / `40102` / `40122` 等业务码与重试预算，二者不是一类东西。
+
+**不新建 platform tag**：`@walnut/request` 的 `turbo.json` tags 仍是 `kind-lib` + `platform-any` + `layer-infra`（`platform-any` 表示不依赖 DOM / Vue / wx 的可移植性，不表示「放在 platform-any 目录」）；boundaries 与 `lint:turbo-cache` 按 tags 工作，不按目录前缀发明新轴。`packages/business/` 是**职责目录组**，不是运行平台。
+
+## Decision 2: 业务层拥有策略与编排，用端口反向注入宿主；零 import 认证 / 签名 SDK
+
+- **归 `@walnut/request` 所有**：响应码 → 语义分类（success / refresh / sign / terminal / duplicate / capability / cap / stepUp / mfa / lock / deviceReset / crypto / forbidden / rate-limited）、端点级覆盖与「端点只能收紧」、每类重试预算（默认每类 1 次、总预算封顶）、`40102-rotate` 不终态、`40109` 并发单飞只撤一次 / 清一次 / 回调一次、陈旧会话守卫（`sentAccessToken` / `sentSessionVersion` 与当前会话不一致时不做任何副作用，抛 `stale-session`）、signout / refresh 端点不递归自愈、错误归一与去重通知。40011 / 40012 / 40112 / 40113 的预算与重放属于策略，由 request 层决定，重放统一走 `replayWithoutDedup` 且「先扣预算、再按新 state 重新加密」。
+- **端口归 `@walnut/request` 定义（所有权在业务层）**：`SessionPort`（getSnapshot / getCredentials / refresh / ensureSignMaterial / endSession …）、`SignerPort`、`CapPort`、`StepUpPort`、`DeviceResetPort`、`RequestTransforms`、`EffectPorts`。实现由各端组合根提供：admin 首版在 `apps/admin/src/utils/http/business/`（`session.ts` 等）以 store / `@walnut/sign-sdk` / 既有加密能力桥接。
+- **`@walnut/request` 零 import 认证 / 会话 / 签名 SDK**：不 import `@walnut/sign-sdk`，也不依赖规划中的认证 SDK；认证 / 会话 SDK 若未来落地，应**实现 `SessionPort`**（依赖倒置），而不是让 request 反向依赖它。`@walnut/request` 仅依赖 `@walnut/contract` / `@walnut/utils` / `@walnut/http`（仅 `./axios`）；不依赖 `@walnut/client`、Vue、Naive、router、Pinia、i18n 或任何 `apps/*` 源码。
+- **端适配只做宿主能力**：加解密 / RSA 握手 / 40119 弹窗 / 登录跳转 / 权限重拉 / socket 广播仍留端或后续 SDK；request 层不实现密码学、存储、路由、UI，也不建通用事件总线。
+
+## Decision 3: 兼容与回滚——旧拦截器保留、`USE_LEGACY_INTERCEPTORS` 一行切回、`40122` 暂用 admin override
+
+- **admin 默认启用新管线**：`AppAxios = createBusinessAxiosClient({ originalConfig, ...createAdminBusinessOptions() })`；旧拦截器全部保留。回滚开关 `USE_LEGACY_INTERCEPTORS` 在 `apps/admin/src/utils/http/index.ts`：改为 `true` 后重新构建即走旧 Axios + `AxiosTransform` 路径。旧回滚路径也同步修复了 40011（克隆 config 恢复 `_plainData` / `_encrypted=false`、共享 `_cryptoRetried` 预算）。
+- **`40122` 兼容 override**：canonical 表把 40122 定义为 **capability-denied（保留会话、不重试不清态）**，与 miniapp / mobile-app 现有语义一致；admin 目前用一处 override 保留 legacy「terminal + revoke + Session Ended」行为（`overrides.ts`），不污染 canonical 表。删除该 override 即可切到 canonical；是否切换仍待所有者拍板（ADR 0051 Decision 3 的裁决未因本 ADR 自动生效）。
+- **行为差异透明登记**：无信封非 2xx 的文案为 `HTTP 502`（不再映射 i18n `app.ajax.502`）；40116 / 40117 CAP 失败会按策略 notify；`40102-rotate` 在 `navigator.locks` 不可用时退回进程内单飞，多标签并发轮换的最坏结果是本次刷新失败（不再误登出）。这些差异在 `request-layer-implementation.md` §9 列明。
+- **回滚分支**：新包是 additive；如需整体回退可 `git revert` 对应提交（无 DB / 契约 / 服务端变更），或只切运行时开关。
+
+## Decision 4: 先 admin 收口，三端迁移与相邻 SDK 分线推进
+
+- **本期范围仅 admin（含 desktop 渲染层）**：miniapp / mobile-app **未接入** `@walnut/request`；`./fetch` 适配器未写；三者继续走各自既有请求链。跨端接线须另批，先验证本 ADR 的端口与策略在三端语义上可对齐。
+- **认证 SDK 不在本 ADR 落地**：`auth-sdk` 原型在 2026-12-19 已按新方向**暂停并移出 workspace**（原型仅存于 gitignored 的 `verification-artifacts/2026-12-19-round3/prototypes/auth-sdk/`，未提交、未接入任何端），SDK 组的 `sdk/auth` 目录不存在。认证 / 会话编排继续走调研与计划，不得写成已落地。
+- **存储 / 加密 / 密钥 SDK 先调研后实施**：加密与存储仍留端；`crypto-sdk` / `storage-sdk` 目前只是规划（另见 [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md) 与 [行业调研](../industry-research/storage-crypto-sdk-research.md)），不在本 ADR 中创建；40119 是敏感操作 step-up（服务端授权状态），不属密码学，不放进未来 crypto SDK。
+- **与 ADR 0051 的关系**：本 ADR **部分取代** ADR 0051 Decision 1 / 2 的落地路径——请求生命周期编排不再留端，也不再先落 `auth-flow` 包；改由 `@walnut/request`（业务层，不是 SDK）拥有策略与端口编排，认证 SDK 暂停。ADR 0051 的其余结论继续有效：认证 / 日志 / 存储 / 加密 / UI 不整体下沉；`40122` 终态语义仍待裁决；风控 SDK 不立项；签名 SDK 试点不因本 ADR 改变。ADR 0051 的 `Status` 仍为 `Proposed`，不因本 ADR 改写。
+
+## Alternatives considered
+
+- **继续让拦截器 / 错误码策略留在各端（现状）**：三端三套 `if` 顺序与重试预算，已导致 40011 无预算死循环、40102-rotate 误登出等真实缺陷；继续留端只会重复修复。拒绝。
+- **把业务码策略放进 `@walnut/http`**：`@walnut/http` 的契约是机制层、不认识业务码（ADR 0041）；放进去会让机制层依赖业务语义与 store，且 miniapp / mobile 的机制差异被策略污染。拒绝。
+- **把 `@walnut/request` 做成 SDK（`platform-any/sdk/request`）**：它没有独立协议 / wire、没有多形态产物与稳定公共发布面，只有源码直消费的跨端编排；做成 SDK 会凭空增加版本 / 构建 / 发布面。拒绝（目录组归 `packages/business`）。
+- **为 business 新造 platform tag 或顶层 platform**：业务层是职责分组，不是运行平台；新 tag 会再造一套目录 / turbo 规则，且与 `platform-any` 的可移植性断言冲突。拒绝（tags 仍 `kind-lib` + `platform-any` + `layer-infra`）。
+- **让 request 直接依赖认证 / 签名 SDK**：会把 SDK 的存储 / 错误语义与请求策略绑死，也让 auth-sdk 无法独立暂停 / 替换；改为 request 定义端口、宿主适配。拒绝。
+- **先做完整 `auth-flow` / 认证 SDK 再统一请求层（ADR 0051 原路径）**：认证原型在落地前已因分层调整暂停，40122 语义也未最终裁决；等待它会阻塞已可独立验证的请求层。改为先收口 request 业务层，auth / 存储加密分线。拒绝。
+- **一次性把三端都切到新请求层**：miniapp / mobile 的传输与错误语义、CAP / step-up 处理差异大，且本期真实证据只在 Web / Desktop；三端同时切无法独立回滚。拒绝（先 admin，三端另批）。
+- **直接删除旧拦截器、不保留回滚开关**：新管线首次真实 Web 运行曾暴露 `ensureSignMaterial` 自等待死锁（已修），说明真实路径仍有未知；保留旧路径与一行开关的代价远小于一次全量回归的爆炸半径。拒绝（保留旧路径一版，待观察后另批删除）。
+
+## Consequences
+
+**正面**
+
+- 三端重复的请求策略第一次有了单一真源与可单测的运行时：147 个 request 单测 + admin 适配单测覆盖 40011 / 40102-rotate / 40122 / 40109 / 40116 预算、陈旧守卫、单飞 endSession 等；40011 的旧路径 bug 也一并修复。
+- 分层可解释：`@walnut/http` 仍只做机制；业务策略在 `packages/business/request`；UI 与平台差异留 apps；未来认证 / 存储加密 SDK 只需实现端口，不必反向改进 request。
+- 真实 Web 与 Desktop 在最终修复版上验证：Web 28/28、signed-request-probe 4/4、analyzer 7/7；Desktop 18/18 + 关联断言 12/12；`monitor 40099=0`、重复 `signout 40102=0`、服务端验签 Web 116 / Desktop 21 次 verified，无 40112 / 40113。`USE_LEGACY_INTERCEPTORS` 默认 `false`。
+- 回滚成本低：旧拦截器保留、一行开关；新包 additive、无 DB / 契约 / 服务端变更；未改依赖 catalog（新增 workspace 链接与 lock 路径除外）。
+
+**负面 / 代价**
+
+- 多了一套需要维护的编排层与两套并行路径（旧拦截器 + 新管线）直到观察期结束；`40122` 的 admin override 是明确的临时技术债，需所有者裁决后删除或保留。
+- `packages/business/` 新增目录组需要 README、workspace / fixed 组、commitlint、attribution、knip、cycles、turbo 夹具、文档与 ADR 登记面；后续子包必须走 `packages/business/README.md` 的清单。
+- 三端尚未统一：miniapp / mobile 仍走旧链，40102-rotate / 重放预算 / 陈旧守卫只在 admin 生效；跨端接线前不能宣称「三端请求层已统一」。
+- 部分真实路径仍只由单测覆盖：真实多标签 40102-rotate、40011 / 40012 注入、40122、陈旧守卫、legacy A/B 回滚未在本轮浏览器 E2E 中执行；`./fetch` 适配器与 notify 去重窗口未做。
+- 本 ADR 的 Web / Desktop 读数来自 `8e368ca9` 加工作树中的 `ensureSignMaterial` 修复（该修复现已在 `9bef81e9`）；最终证据以 gitignored 报告为准，不替代外部发布门禁（真机矩阵、LNA、SmartScreen、自动更新、生产观察等）。
+
+**中性 / 进行中**
+
+- `@walnut/request` 的长期归宿（是否在未来产生第二个跨端业务子包、`./fetch` 适配器、notify 去重）属后续批次；本 ADR 只固定当前分层与边界。
+
+## Implementation Progress
+
+- **2026-12-19 · 落地**：`@walnut/request` @ `packages/business/request`（源码直消费；core 无 axios / DOM）；admin 接入默认启用，旧拦截器保留 + `USE_LEGACY_INTERCEPTORS` 回滚。提交：`491b5534 feat(request): add shared business request layer and wire admin http pipeline`、`9bef81e9 fix(admin): avoid sign-material self-wait on signed requests`（原 `8e368ca9` 后修复）；均在本地 `main`，未 push。
+- **测试**：request 6 files / 147 tests；admin 定向与新增回归通过；真实 Web 28/28 + probe 4/4 + analyzer 7/7；真实 Desktop 安装包 18/18 + 12/12。逐项命令 / 日志见 gitignored 的 `verification-artifacts/2026-12-19-round3/reports/request-layer-implementation.md`、`e2e-round3-web.md`、`e2e-round3-desktop.md` 及 `reports/final-round3-summary.md`。
+- **真实阻断与修复（如实记录，不是一次全绿）**：新管线首次真实 Web 运行卡在 splash——`ensureSignMaterial(false)` 在已有 aesKey 时仍 `SingletonPromiseSign()`，与嵌套 `/security/sign/aes-key` 自等待死锁，登录表单 30s 不出现（该次 0/1 fatal）；`9bef81e9` 改为只读 `getSignAesSecretKey || null` + 4 回归测试后 28/28。Desktop 缺该修复的首个安装包同样失败（归档 `pre-fix-build/`），重建 admin / desktop 后 18/18 + 12/12。旧拦截器与回滚开关保留；legacy A/B 未执行。
+- **未做**：miniapp / mobile 接入、`./fetch` 适配器、真实多标签与 40011 / 40012 / 40122 / legacy A/B E2E、notify 去重窗口；`40122` admin override 待裁决；auth-sdk 原型暂停（未落地）；存储 / 加密 / 密钥 SDK 仅调研 + 计划（未实施）。
+
+## Related
+
+- [ADR 0051 客户端 SDK 的下沉边界](./0051-client-sdk-auth-and-logging-boundaries.md) — 本 ADR 部分取代其 Decision 1 / 2 的落地路径，`Status` 仍 `Proposed`
+- [ADR 0041 `@walnut/http` 上收](./0041-http-uplift-to-platform-any.md) — 机制层边界
+- [ADR 0035 platform-any 纯度准入](./0035-platform-any-purity-admission.md) — `platform-any` 的可移植性含义
+- [四端客户端 JSSDK 路线图](../roadmap/client-sdk.md) — 认证 / 日志 / 签名与请求层的分工
+- [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md) · [行业调研](../industry-research/storage-crypto-sdk-research.md) — 相邻低层 SDK 的调研与分期
+- [业务封装层目录组 README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/business/README.md) 与 [`@walnut/request` README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/business/request/README.md)

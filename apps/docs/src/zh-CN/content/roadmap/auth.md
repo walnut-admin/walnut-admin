@@ -144,6 +144,13 @@
 | OpenAPI 安全元数据     | **已落地（2026-12-16）**：`x-walnut-guards` / `x-walnut-permission` / `x-walnut-role` / `x-walnut-role-mode` 自动注入；`currentRole` 为 `string \| null`，新签 AT 使用 `sid` 必填的 `IWalnutAdminIssuedAccessTokenPayload`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 无（生成物随代码重导）                                                                                                                                                                                                              |
 | 微信高级生态           | 已取消（开放平台网站应用 / Web 微信 OAuth / 手机号快速验证 / 微信扫码登录）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 基础 openid 模块 / 表 / 绑定 / 小程序 openid 登录保留，默认开关控制；见 §4                                                                                                                                                          |
 
+> **2026-12-19 Round3 追记（端侧存储 / 加密 / 认证 SDK）**：**认证 SDK 原型已暂停并移出 workspace（未落地；无三端接入）**；
+> 存储 / 加密 / 密钥 SDK 仅完成行业调研与计划（[storage-crypto-sdk-plan](../plans/storage-crypto-sdk-plan.md)），
+> `crypto-sdk` / `storage-sdk` 未创建。本轮已修前置：服务端 `sign.cache` debug 日志脱敏（只记 deviceId + payload length）、
+> 响应解密 fail-closed（`ResponseDecryptError`；`/sign/aes-key` 自愈保留）、Web vault 初始化多标签竞态（IDB 单事务二次检查）；
+> 40011 已由 `@walnut/request` 修（新旧路径）；`extractable` / 存储 v2 / 密钥对单记录 / 小程序旧明文迁移未做。
+> 详见 `verification-artifacts/2026-12-19-round3/reports/crypto-prefixes.md` 与 `storage-crypto-summary.md`。
+
 ## 1. 设计原则
 
 1. **K 是硬前置**：先让 realm / 端 / 会话 / 授权判定点收口到 `AuthContext` + `RealmGuard` +
@@ -251,18 +258,21 @@
 - **T2 / 最终 Review**：K 完成后对所有端、所有登录方式、扫码、快捷登录、跨 realm、错误码、
   装饰器元数据、刷新 / 踢人 / 绝对过期做系统性真实集成测试与独立 Review。
 
-### 2.8 C · 客户端认证编排 SDK（调研完成；未开工）
+### 2.8 C · 客户端认证编排 SDK（原型暂停；未落地）
 
 > **定位**：Auth 的**客户端**共享层，不是新的登录协议，也不改变服务端 Auth 内核。可行性与边界见
 > [四端客户端 JSSDK 路线图](./client-sdk.md)；执行批次与验收口径以该页与后续 ADR 为准。
 >
-> **2026-12-19**：Track S 的签名 SDK 试点（`@walnut/sign-sdk`）已实现并随 Round2 集成；C1–C4 仍未开工，
-> `40122` 终态语义裁决仍是 C1 的前置。签名试点不改变本节的认证编排批次状态。
+> **2026-12-19 Round3 更新**：Track S 的签名 SDK（`@walnut/sign-sdk`）已落地并完成 native v1 头精简（`X-Sign: v1.<kid>.<hmac>` 三头 + 服务端双解析）；
+> 业务请求层 `@walnut/request`（`packages/business/request`）已落地（仅 admin；ADR 0052），承担响应码 / 重试 / 单飞 / 陈旧守卫 /
+> `40102-rotate` / `40122` 兼容 override；**认证 SDK 原型已暂停并移出 workspace（未落地）**，C1 不再另起 `auth-flow` 包；
+> C1–C4 未开工，`40122` 终态语义裁决仍未定（canonical 按能力拒绝实现；admin 暂用 override 保留 legacy 终态，一处删除即切）。
+> 存储 / 加密 / 密钥 SDK 先调研后实施（[计划](../plans/storage-crypto-sdk-plan.md)）。签名 / 请求层落地不改变本节的认证编排批次状态。
 
 | 批次   | 目标                                                                                                    | 状态                           |
 | ------ | ------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | **C0** | 四端现状矩阵、可下沉 / 不可下沉边界、包分层、接口草案、ROI / 风险 / 测试策略（A0 调研）                 | **已完成（2026-12-18，调研）** |
-| **C1** | `auth-flow`（候选包名）的 `errors` + `retry`；admin / miniapp / mobile 接线；跨端决策矩阵与 parity 测试 | **计划（P1，MVP）**            |
+| **C1** | `auth-flow`（候选包名）的 `errors` + `retry`；admin / miniapp / mobile 接线；跨端决策矩阵与 parity 测试 | **计划（暂停；未落地）**       |
 | **C2** | 认证边界 `guard` 决策 + `session` 刷新单飞 / 版本协调（ports）                                          | **计划（P1/P2）**              |
 | **C3** | OPAQUE 登录多步协议编排（仅 ports；加密 / WASM 留端）                                                   | **登记**                       |
 | **C4** | 认证事件接入日志 SDK（不含凭据），用于排障与 4012x 观察                                                 | **计划（与日志 L2/L3 同步）**  |
@@ -276,9 +286,7 @@
 - **前置（必须先裁）**：`40122` 的终态语义。admin（`@walnut/client/auth-error.ts` + admin 拦截器）把 40122
   与 40121 / 40123 / 40124 一起当会话终态并撤 RT；miniapp / mobile 明确按「能力拒绝、保留会话」处理。
   建议统一为**能力拒绝（保留会话）**；admin 单独改并补回归。裁决前 C1 不开工，避免把漂移固化进共享表。
-- **建议包**：候选包名 `auth-flow`（`platform-any`，纯 TS，单包 + 子路径，仅依赖 `@walnut/contract`；
-  命名避开 ADR 0001 反对的 `core` / `shared`）。边界已以
-  [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（`Proposed`）记录；A1 起仍未开工。
+- **建议包**：请求策略已由 `@walnut/request`（`packages/business/request`，ADR 0052）承担，不再另起 `auth-flow` 包；认证 SDK 目标落 `sdk/auth`（候选名 `auth-sdk`，原型暂停、未创建；命名避开 ADR 0001 反对的 `core` / `shared`）。边界见 [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（`Proposed`）；A1 起仍未落地。
 - **量级与排期**：C1 约 2–4 人日（含跨端决策矩阵、三端回归）；C2 约 3–5 天起（先一端试点，admin 可后接）；
   C3 只在触发条件成立时立项。**不追求三端一次性统一**，每端替换独立可回滚。
 
@@ -380,11 +388,7 @@
     [决策 O-11 / O-12](../plans/auth-module-audit-2026-12-15-decisions.md)、
     [app_setting 迁移计划](../plans/auth-config-policy-center-migration-plan.md) 与
     [env 治理计划](../plans/backend-env-config-governance-plan.md)（AU-28 / AU-29 / AU-31 / AU-32 / AU-33 关闭；AU-30 工程关闭、30 天观察待外部执行；多实例工程前置闭环，真机 / 旧行清理 / 实际多副本部署等外部门禁见台账与 [决策 O-13](../plans/auth-module-audit-2026-12-15-decisions.md#o-13)）。
-13. **40122 终态语义与客户端认证 SDK（2026-12-18，待裁；2026-12-19 签名 SDK 已试点落地，不改变本项前置与 C1 未开工）**：admin 当前把 40122 当终态（清态 + 撤 RT），
-    miniapp / mobile 当能力拒绝（保留会话）；建议统一为能力拒绝并给 admin 补回归。裁决前 C1 不开工；
-    同时待拍板包名（建议 `auth-flow`，`platform-any`）；边界已以
-    [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（`Proposed`）记录。详见
-    [四端客户端 JSSDK 路线图](./client-sdk.md) §5。
+13. **40122 终态语义与客户端认证 SDK（2026-12-18 登记；2026-12-19 Round3 更新）**：canonical 已按「能力拒绝、保留会话」实现（miniapp / mobile 同口径）；**admin 暂用 `overrides.ts` 一处 override 保留 legacy「终态 + revoke」，删除即切 canonical**，是否切换待所有者裁决。认证 SDK 原型已暂停并移出 workspace（未落地）；请求策略由 `@walnut/request` 承担（[ADR 0052](../adr/0052-client-business-request-layer-and-business-group.md)），认证 SDK 目标落 `sdk/auth`（候选名 `auth-sdk`，未创建），不再另起 `auth-flow`。裁决前 C1 不恢复。边界见 [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（`Proposed`）。详见 [四端客户端 JSSDK 路线图](./client-sdk.md) §5。
 14. **日志 / 可观测优先级与边界（2026-12-18，待裁）**：Sentry v11 的 `dataCollection` / `beforeSend` 未配置，
     建议先做隐私收紧小 PR；日志 SDK 建包、采集边界（假名 hash / 匿名登录前事件 / 保留期）与 owner 见
     [日志与可观测 SDK 路线图](./logging-sdk.md) §8。

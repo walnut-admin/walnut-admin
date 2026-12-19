@@ -7,6 +7,13 @@ PostgreSQL 与 Redis 7+。**单节点 PG 即完整 ACID**，事务不再对部�
 [`apps/server/docker/docker-compose.dev.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/docker/docker-compose.dev.yml)
 一条 `docker compose up -d` 起齐库与缓存。
 
+> **2026-12-19 Round3 PG 版本口径**：本地 dev（WSL Docker，端口 **5432**，`apps/server/docker/docker-compose.dev.yml`）已从
+> PostgreSQL 18.6 切到 **PostgreSQL 19.0**（`postgres:19-alpine`，GA 2026-11-19；2026-12-19 升级）。本机 dev 实为 Docker
+> 容器（`dev-single-postgres`，非 apt 安装）；17 个库备份 / 恢复并逐库对比、`walnut_pg` 经授权补到最新迁移、22/22
+> node-postgres / RLS / 事务 smoke 通过。**e2e / CI（端口 5433，`apps/e2e/docker-compose*.yml`）仍用 `postgres:18-alpine`**，
+> 作为对照 / 回滚保留；**生产未升级**（生产编排 / 部署配置本轮未动）。旧镜像 `postgres:18-alpine` 与旧卷保留，可回滚
+> （步骤见 gitignored `verification-artifacts/2026-12-19-round3/reports/pg19-upgrade.md` §7）。
+
 连接参数由后端那份 env 决定（`apps/server/env-local/.env.${NODE_ENV ?? development}` 里的
 `DATABASE_PG_*` 一组：host / port / user / pass / name），不是一条拼出来的 URI —— 这一点决定了
 下面的工具都按**同一份 env** 连接。
@@ -194,7 +201,7 @@ ObjectId 经 uuid v5 派生，派生实现见 `tooling/scripts/src/db/uuid5.ts`�
 两条链路真实跑通（**未写 dev `walnut_pg`、未写生产、未 FLUSH**；逐项读数 / 边界见 gitignored 的
 `verification-artifacts/2026-12-18-overnight/reports/db-demo-finalization-round2.md`）：
 
-- **持久 Demo 库 `walnut_demo_20261219`**（本地 `127.0.0.1:5432`，PG 18.6）：`walnut_demo` 本身不符合
+- **持久 Demo 库 `walnut_demo_20261219`**（本地 `127.0.0.1:5432`，建于 Round2 的 PG 18.6；Round3 已随 dev 升到 PG 19.0，库保留、34 migration 口径未重跑）：`walnut_demo` 本身不符合
   `^walnut_demo_[a-z0-9_]+$` 命名闸，故用带日期后缀名。空库执行 **34 个 migration** → `db:seed:pg`
   （10 表，**未传 `--admin`**）→ `db:demo:seed --apply` **556 行 / 校验 55/55**；重跑 `--apply` 0 写入且
   55/55，`--verify-db` 55/55。16 张 demo 表共 798 行（bundle 556 + base seed 242）；逻辑孤儿 0；约束 / 索引

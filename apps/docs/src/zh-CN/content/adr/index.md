@@ -118,6 +118,7 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 | [0049](./0049-desktop-loopback-progressive-enhancement-diagnostics.md) | 桌面 loopback 渐进增强、LNA 降级与只读诊断面——显式点击探测、白名单状态、兜底页修复与人工门禁                  | Accepted |
 | [0050](./0050-database-data-planes-demo-prod-sync.md)                  | 数据库数据平面——Demo ↔ Prod 受控双向同步、可加性 schema、Prod 真实数据回灌与日期化 migration                  | Accepted |
 | [0051](./0051-client-sdk-auth-and-logging-boundaries.md)               | 客户端 SDK 的下沉边界——认证编排与日志可观测的纯内核 + 端适配                                                  | Proposed |
+| [0052](./0052-client-business-request-layer-and-business-group.md)     | 客户端业务请求层——`business` 目录组、`@walnut/request` 三层与端口边界                                         | Accepted |
 
 > 已登记的 ADR 除 [0051](./0051-client-sdk-auth-and-logging-boundaries.md) 为 `Proposed`（**2026-12-19 签名 SDK 试点已实现**；认证编排与日志可观测仍按方向 / 未开工）外均为 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被
@@ -155,6 +156,8 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 > **部分修订**；认证编排（A1/A2）与日志可观测（L1+）仍是方向、未开工，`40122` 终态语义仍待裁决。
 > 见 0051 的 `Implementation Progress` 与 [客户端 JSSDK 路线图](../roadmap/client-sdk.md)。[0050](./0050-database-data-planes-demo-prod-sync.md)
 > 补记持久 Demo 库与 `--privacy redact` 真实 apply、日期化 migration 的隔离库验证（状态仍 `Accepted`）。
+>
+> **2026-12-19 Round3 追记**：新增 [0052](./0052-client-business-request-layer-and-business-group.md)（**Accepted**）——客户端业务请求层与 `business` 目录组：`@walnut/http` → `@walnut/request`（`packages/business/request`）→ UI 三层、`packages/business/` 与 platform-any / platform-web 同级、不新增 platform tag、`SessionPort` 归业务层且零 import 认证 / 签名 SDK、40102-rotate / 重放预算 / 陈旧守卫 / 40122 兼容 override 与 `USE_LEGACY_INTERCEPTORS` 回滚；真实 Web 28/28、Desktop 安装版 18/18 + 12/12 验证。它**部分取代** 0051 Decision 1 / 2 的落地路径，0051 的 `Status` 保持 `Proposed`（签名 SDK 试点已实现；认证编排原型已暂停并移出 workspace、未落地；日志 / 存储加密未开工）。存储 / 加密 / 密钥 SDK 的行业调研与分期见 [计划](../plans/storage-crypto-sdk-plan.md) 与 [行业调研](../industry-research/storage-crypto-sdk-research.md)（均「先调研、未实施」）。
 
 ## 补充文档
 

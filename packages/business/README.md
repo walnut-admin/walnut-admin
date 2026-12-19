@@ -41,7 +41,7 @@ UI 层（apps/admin · apps/miniapp · apps/mobile-app · apps/desktop 渲染层
 - **不含 UI 框架 / 路由 / store / i18n / 弹窗 / 平台 API**：不 import `vue`、`vue-router`、`pinia`、`naive-ui`、
   `vue-i18n`、`wx`、`@/` 别名、`apps/*` 源码；不读 DOM 全局（`./axios` 入口因 axios / `@walnut/http` 类型需要 `lib: DOM`，属既有先例）。
 - **不依赖未来认证/会话 SDK / `@walnut/sign-sdk`**（首版零 import）：业务层定义 `SessionPort` / `SignerPort` 等端口，
-  由端适配器桥接；auth-sdk 结构实现 `SessionPort` 即可替换。依赖方向见 `request/README.md`。
+  由端适配器桥接；未来认证 SDK（原型暂停、**未落地**）结构实现 `SessionPort` 即可替换。依赖方向见 `request/README.md`。
 - **不做接口/协议/算法实现**：登录协议（OPAQUE/MFA/QR）、签名算法、加密实现、存储、CAP 求解、VerifyAuth 弹窗、
   权限/菜单投影、socket、业务 API 函数（`*API`）全部留在端或 SDK。
 - **不做通用事件总线 / 不传 UI 对象**：只允许 typed effect ports（纯数据 / 回调 / 回执）。
@@ -51,8 +51,8 @@ UI 层（apps/admin · apps/miniapp · apps/mobile-app · apps/desktop 渲染层
 
 ## 4. 当前子包
 
-| 子包 | 目录 | 说明 |
-| --- | --- | --- |
+| 子包              | 目录                              | 说明                                                                                                                                               |
+| ----------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@walnut/request` | [`request/`](./request/README.md) | 业务请求层：`@walnut/http` 之上的请求/响应编排、响应码策略、重试预算、单飞 endSession、陈旧守卫、typed ports、`./axios` 适配器（admin 首版已接入） |
 
 后续若出现第二个真正跨端共享的业务编排包，再在本目录组下新增子包；不要预建空包。
@@ -67,13 +67,17 @@ UI 层（apps/admin · apps/miniapp · apps/mobile-app · apps/desktop 渲染层
 - `tooling/release/src/release/attribution.ts` 的 `SCOPE_TO_PACKAGE`：加 `'request': '@walnut/request'`（值必须是真实包名；路径归属仍按最长前缀）。
 - `knip.config.ts`：加 `'packages/business/<pkg>': { project: ['src/**/*.ts'] }`。
 - `tooling/scripts/src/ci/check-cycles.ts`：`SCAN_ROOTS` + `WORKSPACE_SOURCES` 加本目录组的源码树（白名单式，漏了就不进循环门禁）。
-- 文档：根 `AGENTS.md` 仓库结构行、docs 包表/架构图、ADR（业务层为 ADR 0052 草案；见本轮报告）、`packages/platform-any/sdk/README.md` 的「不要放进来」清单。
+- 文档：根 `AGENTS.md` 仓库结构行、根 `README.md` 目录树、docs 包表/架构图、ADR（业务层已由 [ADR 0052](../../apps/docs/src/zh-CN/content/adr/0052-client-business-request-layer-and-business-group.md) `Accepted` 固化）、`packages/platform-any/sdk/README.md` 的「不要放进来」清单。
+
+> **2026-12-19 Round3 状态**：本组当前唯一子包是 `@walnut/request`（已落地，admin 默认接入；miniapp / mobile 未接）。
+> 认证 SDK 原型已暂停并移出 workspace（未落地，目标 `sdk/auth`，不在本组）；`crypto-sdk` / `storage-sdk` 仅调研 + 计划
+> （未创建，目标 `packages/platform-any/sdk/*`，不在本组）。业务层不因 SDK 规划改变准入——只收真实跨端业务编排。
 
 ## 6. 与其他目录组的对照
 
-| 目录组 | 关心什么 | 是否业务码 | 是否 UI | 产物 |
-| --- | --- | --- | --- | --- |
-| `packages/platform-any/*` | 跨端机制 / 纯函数 / 契约 | 否（`contract` 只定义码常量与类型） | 否 | 双模或源码；SDK 子组有产物 |
-| `packages/platform-web/*` | 浏览器 / Vue 能力 | 否 | 部分（ui/*） | 源码直消费 |
-| **`packages/business/*`** | **跨端业务编排（请求生命周期、错误策略、单飞/守卫）** | **是** | **否** | **源码直消费、无 build** |
-| `apps/*` | 各端 UI、路由、store、登录协议、业务 API | 消费方 | 是 | app 产物 |
+| 目录组                    | 关心什么                                              | 是否业务码                          | 是否 UI      | 产物                       |
+| ------------------------- | ----------------------------------------------------- | ----------------------------------- | ------------ | -------------------------- |
+| `packages/platform-any/*` | 跨端机制 / 纯函数 / 契约                              | 否（`contract` 只定义码常量与类型） | 否           | 双模或源码；SDK 子组有产物 |
+| `packages/platform-web/*` | 浏览器 / Vue 能力                                     | 否                                  | 部分（ui/*） | 源码直消费                 |
+| **`packages/business/*`** | **跨端业务编排（请求生命周期、错误策略、单飞/守卫）** | **是**                              | **否**       | **源码直消费、无 build**   |
+| `apps/*`                  | 各端 UI、路由、store、登录协议、业务 API              | 消费方                              | 是           | app 产物                   |

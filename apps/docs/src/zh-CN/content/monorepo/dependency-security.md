@@ -230,6 +230,27 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
    等上游三选一，处置不了就按判据 ② / ③ 登记，不许含糊 ignore。
 8. **计数口径差异**：Dependabot 与 `pnpm audit` 的总数天然对不上，对账只比 (包, GHSA) 集合。
 
+### 5.4 缓存依赖复核：`cache-manager` / `@keyv/redis`（2026-12-19 Round3）
+
+> 结论：**截至 2026-12-19 10:30 +08 仍不能按官方组合升级；当前保持 `cache-manager 7.2.9` / `@keyv/redis 5.1.6` / keyv 5.6.0 /
+> `@nestjs/cache-manager 12.0.5`**。不是「@keyv/redis 不能升」，而是 `cache-manager` 的原生 keyv 6 迁移（v8）还没来，而
+> `cache-manager` 最新的 7.2.12 修复版又还差约 22 小时才过本仓 24h 龄期。逐项查询 / 实验 / 补丁见 gitignored
+> `verification-artifacts/2026-12-19-round3/reports/cache-keyv-recheck.md`。
+
+- **`cache-manager`**：最新稳定 `7.2.12`（npm 发布 `2026-12-19T00:39:48Z` = **12-19 08:39:48 +08**），**无 8.x / alpha / beta**；
+  `7.2.10` 已被 yank。7.2.12 的依赖仍是 **`keyv ^5.6.0`**（`CreateCacheOptions.stores: Keyv[]` 还是 keyv 5 类型），
+  其 `main` 分支同样还是 7.2.12 + keyv ^5.6.0；原生 keyv 6 要等 **cache-manager 8**（未发布、无 PR、无 ETA）。
+- **`@keyv/redis` / `keyv`**：最新均为 `6.2.0`（2026-12-07 发布，**已过 24h 龄期**）；`@keyv/redis` peer 要求 `keyv ^6.2.0`、
+  deps 要求 `@redis/client ^6.4.0`。但已发布的 cache-manager 7.x 仍是 keyv 5 契约 → 官方组合不能原生 keyv 6。
+- **24h 满龄**：`minimumReleaseAge: 1440`。`@cacheable/utils@2.5.2` → **12-20 05:21:23 +08**、`cache-manager@7.2.11` → **12-20 05:20:44 +08**、
+  `cache-manager@7.2.12` → **12-20 08:39:48 +08** 满 24h；10:30 时 `--frozen-lockfile` 实跑被 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` 拒。
+- **12-20 08:40 +08 起可走**（实际建议 08:45 后，并确认 7.2.12 未被 yank）：
+  - **路径 A（最小、保守）**：只升 `cache-manager 7.2.9 → 7.2.12`（保留 keyv 5 / `@keyv/redis 5.1.6`）；已验证 types / build / 全量 server 单测 / 真实 Redis 探针全绿。
+  - **路径 B（keyv6 过渡组合）**：`cache-manager 7.2.12` + `@keyv/redis 6.2.0` + `keyv 6.2.0` + 适配 `CacheConfigService`（补丁已含重新生成的 auth 准入清单）；已实测 set/get/mget/mset/del/ttl/wrap、Nest CacheModule、类型、build、全量 server 单测、真实 Redis 探针通过。代价：cache-manager 仍带嵌套 keyv 5.6.0（双副本）、直接 API 仍 keyv5 类型，属上游明确说的 7.x 过渡兼容。
+  - **路径 C（官方原生 keyv 6）**：等 `cache-manager 8` 发布（同样要满 24h），再一并升 `cache-manager 8 + @keyv/redis 6.2.0 + keyv 6.2.0 + @nestjs/cache-manager` 适配器（若新版有发版），重跑探针。
+- **`@nestjs/cache-manager` 不是 blocker**：最新 `12.0.5`（2026-11-13，已满龄）；本仓传 `createKeyv()` 返回的 Keyv 实例，不受 `#1261` 二次包裹 bug 影响。
+- 升级后按 `cache-keyv-recheck.md` §7 的操作清单重放（含重新生成 auth manifest / 全量单测 / 真实 Redis 探针），不要把本轮 worktree 的补丁在未重放的情况下直接套到已前进的 `main`。
+
 ## 6. 运维口径（防退化）
 
 - `minimumReleaseAge`（24h 冷却）的 `minimumReleaseAgeExclude` **加条目必须带理由**；

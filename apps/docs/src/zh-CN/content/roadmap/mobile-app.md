@@ -30,6 +30,15 @@
 > 最终 APK 冷设备全链路（登录 → MFA → 首页 → profile GET/PUT → refresh → 冷启动恢复 → signout）通过，raw logcat
 > 0 敏感命中（`mobile-defects-round2.md`、`cors-sign-headers-round2.md` §8.4）。签名原语已改消费 `@walnut/sign-sdk`
 > （Round2 试点）。仍为 debug APK 侧载 / 模拟器 + CDP 驱动；真机 Keystore / 真机矩阵 / 商店发布未做。
+>
+> **2026-12-19 Round3 追记**：**新 APK 冷设备全链路 PASS + legacy 兼容 PASS + v1 三头**。新 APK（`10,389,989 B`，
+> sha256 `A38D45A6…`）冷设备链路 login=mfa → MFA=home → profile GET/PUT → refresh 200 → 冷启动 restore → signout 全过；
+> 真机 CDP 抓包 4/4 签名请求为 `X-Sign: v1.<32hex kid>.<64hex hmac>`（100 字符），**无 `X-Sign-Mode` / `X-Sign-Key-Id`**；
+> 服务端 native verified=4、非 verified=0、40112/40113=0；旧 APK（旧五头）对最终 server 同一全链路通过（`--allow-legacy` 4/4，
+> strict 4/4 按预期拒绝），证明兼容窗口有效；F4 logcat 敏感 10 项全 0；monitor 不调（40099 N/A）；signout 恰 1 次 20000、
+> 40102=0；`mobile-app-sign.api-spec` 10/10 + 静态协议检查 38/38。仍为 AVD 模拟器 + stock debug APK，真机 Keystore /
+> 真机矩阵 / 商店发布未做；**未接入 `@walnut/request`**（仍走 fetch 请求链）；认证 SDK 原型暂停（未落地）。
+> 证据：`e2e-round3-mobile.md`、`sign-headers.md`、`final-round3-summary.md`。
 
 ## 0. 定位与边界
 

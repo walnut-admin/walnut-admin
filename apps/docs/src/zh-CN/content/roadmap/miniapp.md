@@ -38,6 +38,21 @@
 > （`e2e-miniapp-qr-round2.md` §5）。仍非真机 / 真实触摸 / 相机扫码；iOS / Android 真机兼容性与低版本基础库
 > 仍是人工发布门禁。
 >
+> **2026-12-19 Round3 追记**：**v1 签名头 / 真链路读数**：`auth-wasm` 真链路 **1/1**（9 个 `[real-e2e]` 阶段、0 console error）、
+> automator capture **10/10**（9 张 PNG、0 console error）、真机抓包 **v1 12/12**（`X-Sign: v1.<kid32>.<hmac64>` + `X-Nonce` +
+> `X-Timestamp`，无 `X-Sign-Mode` / `X-Sign-Key-Id`）、服务端 `Sign guard (native): verified` **52**（全部 `client=miniapp`）+
+> 浏览器分支 **30**（QR 的 Web admin）、native 非 verified=0 / mismatch=0 / 40112=0 / 40113=0 / 40099=0；QR 第二次
+> **pass2 免 MFA 直达 `/home`**（第 2 次 33 checks / 30 ok + 3 个与 round2 相同的脚本测量误报；QR 仍为 DevTools + `wx.scanCode`
+> 接缝，非相机 / 真机）。**miniapp 页面登出既有缺陷已修复并真实验证**（`miniapp-signout-fix.md`；`apps/miniapp` 5 modified + 3 new，已提交 `28f339fd`）：
+> 根因 `performSignout()` 先清本地再发 signout → 无 RT header → CAP 40117 → 服务端 RT 未撤销；修法为 `signout()` 在首个 `await` 前同步快照
+> AT / RT、`signoutAPI` 显式带 `x-refresh-token` / `Authorization`，页面「先 `signout()` 快照 → 同步清本地 → 回登录页 → 后台 best-effort」。
+> 真实 DevTools 复测（`9bef81e9` + 工作树修复，12:41；该修复现已提交 `28f339fd`）：`POST /auth/signout` 恰 **1 次 HTTP 200**、触发后 **0 次 CAP**、`AuthAudit signout/success=1`、
+> `User logout completed=1`、`Transaction commit AuthController.signout=1`、`Cap Refresh Required` / 40102 / 40117 均 0、DB miniapp RT
+> `revoked=true`（clone 内 `miniapp_active=0`）；miniapp 全量单测 **56 files / 559 tests**、types / lint / format / 构建（主包 1724.4 KB）通过。
+> 边界：DevTools automator + 页面方法（非真机 / 真实触摸）；CDP 不支持 `Network.getResponseBody`，未直接读到响应体 20000（以 HTTP 200 + 审计 + DB + 无 40102/40117 证明）；
+> 未模拟断网 / 未重跑完整 `test:weapp` / 全量 `test:runtime`；**未接入 `@walnut/request`**；认证 SDK 原型暂停（未落地）。
+> 证据：`e2e-round3-miniapp.md`、`miniapp-signout-fix.md`、`sign-headers.md`、`final-round3-summary.md`。
+>
 > **一句话判断**：小程序已具备「管理员 OTP + MFA 前置 / app 与 admin 统一 OPAQUE / 同域扫码确认 / 标准
 > CAP（cap-wx）」的完整工程链路；接下来是**真机兼容性验收（iOS / Android）**与运营观察；`admin-mobile` 已
 > 完全移除，无兼容层。
