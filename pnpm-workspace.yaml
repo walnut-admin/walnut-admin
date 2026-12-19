@@ -639,8 +639,8 @@ catalog:
   '@types/serve-favicon': 2.5.7
   '@types/sortablejs': 1.15.9
   '@types/supertest': 7.2.1
-  '@unocss/eslint-plugin': 66.14.0
-  '@unocss/reset': 66.14.0
+  '@unocss/eslint-plugin': 66.6.8
+  '@unocss/reset': 66.13.0
   '@vitejs/plugin-legacy': 8.2.5
   '@vitejs/plugin-vue': 6.1.1
   '@vitejs/plugin-vue-jsx': 5.1.7
@@ -846,7 +846,7 @@ catalog:
   # 精确锁：桥接串本身自带 tsgo 版本，写范围会在跨 N 时误升到另一版 tsgo。
   typescript: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
   ua-parser-js: 2.0.11
-  unocss: 66.14.0
+  unocss: 66.13.0
   unplugin-info: 1.4.0
   # 2.0.0：unplugin 2→3（Node >=20.19/22.12），插件选项未变；本仓 5 份 vitest 配置仍走
   # swc.vite({ module: { type: 'es6' } })；验收：server 单测全量。
