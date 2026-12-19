@@ -2,6 +2,7 @@ import {
   AuthRoutes,
   ClientType,
   Locale,
+  RequestHeaders,
   SecurityRoutes,
   SystemEndpointRoutes,
   WalnutAdminConstAppResponseCode,
@@ -342,6 +343,32 @@ describe('多端认证请求头（x-client-type / x-device-id / x-refresh-token�
       expect(request.headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]).toBe(ClientType.MINIAPP)
       expect(request.headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID]).toBe('d1_test_device')
     }
+  })
+
+  it('signout 显式快照头：store 已无 AT/RT 时拦截器不覆盖，RT/AT 原样发出并附端 / 设备', async () => {
+    // 页面顺序：signout() 同步快照 → clearAuthSession() → 请求才进入拦截器。
+    // 这里 store 无任何 token，只有请求配置里的显式快照头。
+    setDeviceId('d1_signout_device')
+    const captured: Array<{ url?: string; headers: Record<string, unknown> }> = []
+    const client = createCapturingClient(captured)
+
+    await client.post({
+      url: AuthRoutes.SIGNOUT,
+      headers: {
+        [WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN]: 'rt-snapshot',
+        [RequestHeaders.AUTHORIZATION]: 'Bearer at-snapshot',
+      },
+    })
+
+    expect(captured).toHaveLength(1)
+    const headers = captured[0]?.headers ?? {}
+    expect(headers[WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN]).toBe('rt-snapshot')
+    expect(headers[RequestHeaders.AUTHORIZATION]).toBe('Bearer at-snapshot')
+    // 设备 / 端声明仍由拦截器补齐（服务端 `@CapFree('native')` 要核对 RT 行 + 设备）。
+    expect(headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID]).toBe('d1_signout_device')
+    expect(headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]).toBe(ClientType.MINIAPP)
+    // SIGNOUT 是 SignFree：不附签名头（也不因无 AT 触发 signKey 签发）。
+    expect(headers[RequestHeaders.SIGN]).toBeUndefined()
   })
 })
 

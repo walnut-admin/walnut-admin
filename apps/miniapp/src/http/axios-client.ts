@@ -553,8 +553,14 @@ configureCapRawRequest(rawHttpRequest)
 /** 页面 / API 模块消费的单例（与 `@walnut/client` 的 `BaseAPIHttpClient` 同形）。 */
 export const httpClient: HttpClient = {
   get: <T = unknown>(config: { url: string }) => axiosInstance.get<T>({ url: config.url }),
-  post: <T = unknown>(config: { url: string; data?: unknown }) =>
-    axiosInstance.post<T>({ url: config.url, data: config.data }),
+  post: <T = unknown>(config: { url: string; data?: unknown; headers?: Record<string, string> }) =>
+    axiosInstance.post<T>({
+      url: config.url,
+      data: config.data,
+      // 显式头（signout 快照凭据）原样下传；未提供时不改请求结构。request interceptor
+      // 只在 store 有 token 时写 Authorization / RT，本地已清时不会覆盖这里的快照。
+      ...(config.headers ? { headers: config.headers } : {}),
+    }),
   put: <T = unknown>(config: { url: string; data?: unknown }) =>
     axiosInstance.put<T>({ url: config.url, data: config.data }),
   delete: <T = unknown>(config: { url: string }) => axiosInstance.delete<T>({ url: config.url }),

@@ -10,9 +10,8 @@ import {
 } from '@walnut/contract'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onShow, ref } from 'wevu'
-import { signout } from '@/api/auth'
 import { isOpaqueLoginEnabled, loadAuthCapabilitiesCached } from '@/api/auth-capabilities'
-import { clearAuthSession, decodeAccessTokenPayload, getAuthSession } from '@/api/auth-token'
+import { decodeAccessTokenPayload, getAuthSession } from '@/api/auth-token'
 import {
   buildMiniAppProfileUpdate,
   canSaveMiniAppProfile,
@@ -27,8 +26,9 @@ import { t, useI18n } from '@/i18n'
 import { applyTabBarTexts, usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
 import { syncCustomTabBar } from '@/navigation/navigation'
-import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
+import { guardProtectedPageOnShow } from '@/pages/login/guard'
 import { readWotInputValue, readWotSwitchValue } from '@/utils/wot-event'
+import { performProfileSignout } from './signout-flow'
 
 definePageJson({
   // 静态标题只是冷启动占位；运行期由 usePageTitle 按当前语言覆盖。
@@ -197,12 +197,9 @@ function handleThemeChange(event: WdSwitchEvent) {
 }
 
 function performSignout() {
-  // 本地清态与回登录页必须是同步的：若先 `await signout()` 等网络往返，请求挂起
-  // 期间 token 仍在，登录页 onLoad 的 shouldLeaveLogin 会把人又折返首页；请求失败
-  // 时更会停留在「已退出但首页可进」的状态。服务端撤 RT 是 best-effort（RT 是
-  clearAuthSession()
-  reLaunchToLogin()
-  void signout()
+  // 同步清态 / 回登录页由 signout-flow 保证：先 signout() 同步快照 AT/RT，再 clear + reLaunch。
+  // 服务端撤 RT 仍在后台 best-effort 进行（失败不阻断本地登出）。
+  void performProfileSignout()
 }
 
 function openPasswordPage() {

@@ -38,9 +38,18 @@ export class MiniAppSignChannelUnavailableError extends Error {
   }
 }
 
+/** `post` 的显式请求头：目前只有 signout 快照凭据使用（本地清态后仍要回传 RT/AT）。 */
+export interface MiniAppHttpRequestHeaders {
+  [header: string]: string
+}
+
 export interface HttpClient {
   get: <T = unknown>(config: { url: string }) => Promise<T>
-  post: <T = unknown>(config: { url: string; data?: unknown }) => Promise<T>
+  post: <T = unknown>(config: {
+    url: string
+    data?: unknown
+    headers?: MiniAppHttpRequestHeaders
+  }) => Promise<T>
   put: <T = unknown>(config: { url: string; data?: unknown }) => Promise<T>
   delete: <T = unknown>(config: { url: string }) => Promise<T>
 }
