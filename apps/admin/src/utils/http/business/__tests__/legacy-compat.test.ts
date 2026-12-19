@@ -47,7 +47,7 @@ function createFakeSession() {
 }
 
 describe('旧调用点兼容：_duplicateAuthRetried / _carryToken', () => {
-  it('_duplicateAuthRetried:true → 40109 不自愈、不清态，只 notify + 抛错（旧 QR / device-login 行为）', async () => {
+  it('_duplicateAuthRetried:true → 40109 不自愈、不清态；QR/device 端点静默（页面内联承接）', async () => {
     const calls: unknown[] = []
     const adapter: AxiosAdapter = async (config) => {
       calls.push(config)
@@ -81,6 +81,34 @@ describe('旧调用点兼容：_duplicateAuthRetried / _carryToken', () => {
     expect(revoke).not.toHaveBeenCalled()
     expect(fake.counters.clears).toBe(0)
     expect(onSessionExpired).not.toHaveBeenCalled()
+    // 四端错误码矩阵：QR / device 端点由页面状态机 inline 展示（40109 页内有「退出当前会话」出口），
+    // 端点级 silent 抑制全局 toast，避免与页面文案重复。
+    expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('_duplicateAuthRetried:true 在普通端点 → 仍不自愈 / 不清态，按 canonical notify 一次', async () => {
+    const adapter: AxiosAdapter = async (config) => ({
+      data: { code: 40109, msg: 'duplicate auth' },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+    })
+    const fake = createFakeSession()
+    const notify = vi.fn()
+    const client = createBusinessAxiosClient({
+      profile: 'admin-web',
+      originalConfig: { adapter },
+      session: fake.session,
+      codeOverrides: ADMIN_CODE_OVERRIDES,
+      endpoints: ADMIN_ENDPOINTS,
+      effects: { notify },
+    })
+    const error = await client
+      .post({ url: '/system/user/profile', _duplicateAuthRetried: true })
+      .catch((e: unknown) => e)
+    expect((error as { code: number }).code).toBe(40109)
+    expect(fake.counters.clears).toBe(0)
     expect(notify).toHaveBeenCalledTimes(1)
   })
 

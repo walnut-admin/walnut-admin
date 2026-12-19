@@ -12,17 +12,58 @@ type PolicySeed = Omit<ResolvedCodePolicy, 'code' | 'source'>
 
 const BUSINESS: PolicySeed = { class: 'business', action: 'business' }
 
+/** 明确的业务码（通用错误提示）：`notify: 'auto'`，不自动清态 / 刷新 / 重试。 */
+function business(cls: PolicySeed['class'] = 'business'): PolicySeed {
+  return { class: cls, action: 'business' }
+}
+
+/**
+ * 扫码 / 本机一键登录（login intent）：错误只由登录页 / 扫码页状态机按 code 内联展示
+ * （Web / Desktop：二维码页、设备确认页、扫码确认页；miniapp / mobile：扫码页映射为页面态）。
+ * 请求层不自动 toast —— 否则页面内联文案与全局 toast 会重复。
+ */
+function loginIntent(): PolicySeed {
+  return { class: 'login-intent', action: 'business', notify: 'never' }
+}
+
 function forbidden(reason: PolicySeed['reason']): PolicySeed {
-  return { class: 'forbidden', action: 'forbidden', reason, notify: 'never' }
+  // notify 不在 seed 里写死：forbidden 是自愈/兜底类 action，`buildPolicy` 会统一落 `auto`
+  // （由 `onForbidden` 返回 handled 或端 override 的 `notify:'never'` 抑制）。
+  return { class: 'forbidden', action: 'forbidden', reason }
 }
 
 /**
  * canonical 码表（唯一错误 → 动作 owner = 业务层）。
- * 未列出的码默认 `business`：不自动清态 / 刷新 / 重试 —— 新码不会把用户登出。
+ * **contract 的每个码都必须在下面显式登记**（`code-policy.test.ts` 的 exhaustive 测试机械守护）；
+ * 仅「未来新增、尚未决策」的未知码默认 `business`：不自动清态 / 刷新 / 重试 —— 新码不会把用户登出。
  * 40122 canonical = 能力拒绝、保留会话；admin 新管线也走 canonical，仅旧回滚拦截器保留 legacy 终态。
  */
 export const DEFAULT_CODE_POLICY: Readonly<Record<number, PolicySeed>> = {
   [Code.SUCCESS]: { class: 'success', action: 'success' },
+
+  // ---- request / data errors（业务码：展示服务端文案，不自动重试）----
+  [Code.BAD_REQUEST]: business('request-invalid'),
+  [Code.BAD_REQUEST_DATA_EXISTS]: business('request-invalid'),
+  [Code.BAD_REQUEST_INVALID_ID]: business('request-invalid'),
+  [Code.BAD_REQUEST_DATA_STALE]: business('request-invalid'),
+  [Code.BAD_REQUEST_DATA_ERROR]: business('request-invalid'),
+
+  // ---- login intent（QR / 本机一键登录）：页面状态机内联承接，请求层不 toast ----
+  [Code.QR_TICKET_INVALID]: loginIntent(),
+  [Code.QR_TICKET_EXPIRED]: loginIntent(),
+  [Code.QR_TICKET_STATE_CONFLICT]: loginIntent(),
+  [Code.QR_TICKET_ALREADY_SCANNED]: loginIntent(),
+  [Code.QR_TICKET_SCANNER_MISMATCH]: loginIntent(),
+  [Code.QR_EXCHANGE_INVALID]: loginIntent(),
+  [Code.QR_EXCHANGE_DEVICE_MISMATCH]: loginIntent(),
+  [Code.QR_TICKET_LIMIT]: loginIntent(),
+  [Code.DEVICE_INTENT_INVALID]: loginIntent(),
+  [Code.DEVICE_INTENT_EXPIRED]: loginIntent(),
+  [Code.DEVICE_INTENT_STATE_CONFLICT]: loginIntent(),
+  [Code.DEVICE_INTENT_ALREADY_ATTACHED]: loginIntent(),
+  [Code.DEVICE_SIGNATURE_INVALID]: loginIntent(),
+  [Code.DEVICE_KEY_INVALID]: loginIntent(),
+  [Code.DEVICE_KEY_CONFLICT]: loginIntent(),
 
   // ---- auth: refresh ----
   [Code.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED]: {
@@ -103,6 +144,22 @@ export const DEFAULT_CODE_POLICY: Readonly<Record<number, PolicySeed>> = {
     notify: 'never',
   },
 
+  // ---- login-flow business signals（凭据 / 封禁 / 注册 / 登出 / 登录通道）----
+  // 这些码的客户端动作是「提示 + 由登录页决定下一步」，不是自动刷新 / 清态；
+  // Web / Desktop 由全局 toast 展示服务端文案，miniapp / mobile 由登录页映射成页面态。
+  [Code.UNAUTHORIZED_INVALID_CREDENTIALS]: business(),
+  [Code.UNAUTHORIZED_ACCOUNT_BANNED]: business(),
+  [Code.UNAUTHORIZED_OAUTH_FAILED]: business(),
+  [Code.UNAUTHORIZED_SIGNUP_BANNED]: business(),
+  [Code.UNAUTHORIZED_SIGNOUT_FAILED]: business(),
+  [Code.UNAUTHORIZED_WECHAT_CODE_INVALID]: business(),
+  [Code.UNAUTHORIZED_WECHAT_UPSTREAM_REJECTED]: business(),
+  [Code.UNAUTHORIZED_WECHAT_BINDING_CONFLICT]: business(),
+  [Code.UNAUTHORIZED_WECHAT_PHONE_REQUIRED]: business(),
+  [Code.UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID]: business(),
+  [Code.UNAUTHORIZED_WECHAT_REALM_CONFLICT]: business(),
+  [Code.UNAUTHORIZED_IDENTITY_REALM_CONFLICT]: business(),
+
   // ---- capability / captcha / step-up ----
   [Code.UNAUTHORIZED_BOT_VERIFY_FAILED]: {
     class: 'captcha',
@@ -172,6 +229,22 @@ export const DEFAULT_CODE_POLICY: Readonly<Record<number, PolicySeed>> = {
     notify: 'auto',
   },
 
+  // ---- not found / timeout / server / unavailable（明确类型，默认业务提示）----
+  [Code.NOT_FOUND]: business('not-found'),
+  [Code.NOT_FOUND_DATA_NOT_FOUND]: business('not-found'),
+  [Code.NOT_FOUND_ROUTE_NOT_FOUND]: business('not-found'),
+  [Code.REQUEST_TIMEOUT]: business('timeout'),
+  [Code.INTERNAL_SERVER_ERROR]: business('server-error'),
+  [Code.INTERNAL_SERVER_ERROR_DATABASE]: business('server-error'),
+  [Code.INTERNAL_SERVER_ERROR_CACHE]: business('server-error'),
+  [Code.INTERNAL_SERVER_ERROR_MQ]: business('server-error'),
+  [Code.SERVICE_UNAVAILABLE]: business('service-unavailable'),
+  [Code.SERVICE_UNAVAILABLE_ENDPOINT_DOWN]: business('service-unavailable'),
+  [Code.SERVICE_UNAVAILABLE_DEPENDENCY_DOWN]: business('service-unavailable'),
+  [Code.SERVICE_UNAVAILABLE_MAINTENANCE]: business('service-unavailable'),
+  [Code.GATEWAY_TIMEOUT]: business('timeout'),
+  [Code.HTTP_VERSION_NOT_SUPPORTED]: business('server-error'),
+
   // ---- device / crypto self-heal ----
   [Code.NOT_ACCEPTABLE_DEVICE_UNSUPPORTED]: {
     class: 'device-reset',
@@ -231,6 +304,20 @@ function buildPolicy(
 export interface ResolveCodePolicyContext {
   /** 仅用于遥测/未来端策略；canonical 表与 profile 无关。 */
   profile?: RequestProfile
+}
+
+/**
+ * `40102 + meta.revokeReason === 'rotate'` 的并发轮换墓碑判定（refresh 原语内部重试一次）。
+ * 错误策略归业务层：SDK 只保留 `isRotateRaceError` 注入点，三端 auth-sdk 组合根从本模块注入；
+ * 端要终态由 `codeOverrides` 决定，本函数只做匹配。
+ */
+export function isRotateRaceError(error: unknown): boolean {
+  if (error === null || typeof error !== 'object') return false
+  const candidate = error as { code?: unknown; meta?: { revokeReason?: unknown } }
+  return (
+    candidate.code === Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED &&
+    candidate.meta?.revokeReason === 'rotate'
+  )
 }
 
 /**
@@ -385,6 +472,20 @@ export function errorKindForPolicy(
       return 'rate-limited'
     case 'success':
     case 'business':
+      break
+    default:
+      break
+  }
+  // 业务类细分的 class 直接成为 kind（流程可按 server-error / not-found / login-intent 等分流）；
+  // 其余（含未知 class）仍归 business，无信封非 2xx 归 http。
+  switch (policy.class) {
+    case 'request-invalid':
+    case 'login-intent':
+    case 'not-found':
+    case 'server-error':
+    case 'service-unavailable':
+    case 'timeout':
+      return policy.class
     default:
       return policy.class === 'http' ? 'http' : 'business'
   }

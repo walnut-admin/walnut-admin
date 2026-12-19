@@ -1,9 +1,9 @@
 # 认证与权限错误码目录
 
-> **定位**：把认证、会话、授权与小程序登录链上的响应码收成一张可对账的目录：每个码的语义、主要触发点、`meta`、客户端动作、可重试性与日志红线。
+> **定位**：把认证、会话、授权与小程序登录链上的响应码收成一张可对账的目录：每个码的语义、主要触发点、`meta`、客户端动作、可重试性与日志红线。**逐码的「类型 → 自动动作 → Web / Desktop / 小程序 / 手机 APP 用户侧表现」决策见 [四端错误码决策矩阵](./error-code-matrix.md)**（覆盖 contract 全部码；本页只展开认证 / 权限专项码）。
 > **读者**：排查 40099 / 401xx 的前后端开发者、接入新登录通道的端侧开发者、以及新增或调整错误码的实施者。
 > **权威边界**：数值与常量名以 `packages/platform-any/contract/src/response-code.ts` 为准；异常类以 `apps/server/libs/exceptions/src/business/auth.ts` 与 `business/login-intent.ts` 为准；i18n 以 `apps/server/apps/api/src/i18n/zh_CN/response.json` 与 `en_US/response.json` 为准；演练映射以 `apps/server/libs/app-domain/src/error/error.controller.ts` 的 `ErrorMap` 为准。本页只做目录与客户端动作，各专题页的失败模式仍是深潜真源。
-> **基线**：2026-12-12（2026-12-16 同步登录 / QR / CAP 语义）。覆盖 `40050-40066`（扫码登录 / 本机桌面端一键登录；`40058` / `40059` 预留不用）、`40099`、`40100-40124`、`40131-40137` 与微信上游限流 `42901`；`40125-40130` 在 contract 中无定义，不虚构；预留段（`40091-40099`、`40191-40199` 等）不展开。`40131-40136` 属于 legacy 微信小程序登录（历史 Batch A），不是当前登录方式，见 §3.8；`40137` 是登录身份跨 realm 冲突码，见 §3.11。
+> **基线**：2026-12-12（2026-12-16 同步登录 / QR / CAP 语义；2026-12-19 Round5 补齐四端决策矩阵）。本页目录覆盖 `40050-40066`（扫码登录 / 本机桌面端一键登录；`40058` / `40059` 预留不用）、`40099`、`40100-40124`、`40131-40137` 与微信上游限流 `42901`；`40125-40130` 在 contract 中无定义，不虚构；预留段（`40091-40099`、`40191-40199` 等）不展开。**其余通用码**（`40000-40003`、`40011` / `40012`、`40300`、`404xx`、`406xx`、`40800`、`42900`、`5xx`）的类型、自动动作与四端表现见 [决策矩阵](./error-code-matrix.md#matrix)。`40131-40136` 属于 legacy 微信小程序登录（历史 Batch A），不是当前登录方式，见 §3.8；`40137` 是登录身份跨 realm 冲突码，见 §3.11。
 >
 > **方向（2026-12-16 最终，含 miniapp 全量上线）**：不再依赖微信外部登录。微信登录代码与 `/auth/wechat/*` 端点保留，但标记 legacy、默认关闭（`app.auth.wechat.authEnable=0`），当前支持的登录方式不含微信；app realm 为手机/邮箱 OTP + 统一 OPAQUE（四端：`admin-web` / `admin-desktop` / `mobile-app` / `miniapp`；miniapp 经 WXWebAssembly 具备 `opaqueClient:true`，密码登录 / 设置 / 修改 UI 已落地），旧 app 账号密码与 `/auth/app/password/*` 已移除，**仅 `opaque-v1` 可按 OPAQUE 读取**（缺失 metadata / 旧 `app-password-v1` / 未知格式行不再按 OPAQUE 读取，`resetRequired`；旧格式识别分支已删除，历史迁移 / 审计保留）。
 
@@ -226,17 +226,43 @@
   重放不再触碰 `admin:miniapp`。
 - **40401**：revision 不存在（合法 UUID 查无此条）。
 
-## 4. 前端与端侧映射 {#client-mapping}
+## 4. 四端用户侧表现与端侧映射 {#client-mapping}
 
-| 位置                                                                           | 覆盖的码                                                      | 行为                                                                                                                                                                                                        |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/platform-web/client/src/auth-error.ts`                               | canonical 40121 / 40123 / 40124；`LEGACY_*` 另含 40122        | canonical 终态：40121 调服务端 signout 撤 RT，40123/40124 只做本地登出；**40122 不在 canonical 终态**（capability-denied）。旧 admin 回滚管线用 `LEGACY_TERMINAL_AUTH_ERROR_CODES` 保留 40122 终态 + revoke |
-| `apps/admin/src/utils/http/business/`（新管线，默认）                          | 40122 等 401xx 码                                             | canonical：**40122 capability-denied**（只拒本次请求、保留会话、不 revoke/清态/跳登录；`onCapabilityDenied` 用服务端文案提示）；40121 终态 + revoke；40123/40124 本地登出                                   |
-| `apps/admin/src/utils/http/interceptors/response/interceptor.ts`（旧回滚路径） | 40101、40120、40119、40102、40121-40124、40114/40115/40118 等 | 40101/40120 刷新后重放；40119 step-up 后重放一次；40102 本地登出；**legacy 终态 40121-40124 清会话**（40121/40122 先撤 RT）；40114/40115/40118 跳对应页面                                                   |
-| `apps/miniapp/src/http/axios-client.ts`                                        | 40101、40120、40121-40124、40112/40113、40102、40100          | 40101/40120 刷新后重放；终态清会话并尽量撤服务端 RT；签名失败重新握手                                                                                                                                       |
-| `apps/miniapp/src/api/wechat.ts`                                               | 40131-40136、40108、40104（legacy 微信链）                    | 映射为 `WECHAT_*` 业务错误码，供页面分支；微信默认关闭，不构成当前登录能力                                                                                                                                  |
+**逐码决策在独立页 [四端错误码决策矩阵](./error-code-matrix.md)**：一行一个码，列为「类型 / canonical 自动动作 / Web / Desktop（= 同 Web）/ 小程序 / 手机 APP / notify / 文案来源 / 备注」。本节只留「实现在哪」与「为什么端 override 不同」。
 
-> 端侧新增映射时，先确认「客户端动作是否真的不同」。如果只是文案不同，复用现有码 + i18n；不要新增只改提示的错误码。
+### 4.1 canonical 与端 override 的分工 {#canonical-vs-override}
+
+| 层                     | 位置                                                                    | 拥有什么                                                                                                                                                                                                                       |
+| ---------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| canonical              | `packages/business/request/src/code-policy.ts` 的 `DEFAULT_CODE_POLICY` | 类型（`class`）、自动动作（`action`）、`notify`、`endReason` / `revoke` / `reason`；**contract 每个码都显式登记**（`code-policy.test.ts` 的 exhaustive 测试；未知码才落默认 `business`）                                       |
+| Web / Desktop override | `apps/admin/src/utils/http/business/overrides.ts`、`runtime.ts`         | 40100 business；40111 / 42900 → not-allowed；40113 re-key；固定 error.message 信号；QR / device 端点 `silent:true`；`signRetryExhausted:business`；40102-rotate 由 auth-sdk 60ms 重试一次                                      |
+| 小程序 override        | `apps/miniapp/src/http/business/overrides.ts`、`layer.ts`               | 40102-rotate → terminal；signout 40109 自愈；sign-free 端点；refresh 端点自身 40101 / 40120 清态；`SIGN_FREE_URLS` 的 `sign:none`                                                                                              |
+| 手机 APP override      | `apps/mobile-app/src/http/business/policy.ts`、`fetch-client.ts`        | 40100 business；unsigned / CAP / RT-header 端点白名单；`signRetryExhausted:business`                                                                                                                                           |
+| auth-sdk（只机制）     | `packages/platform-any/sdk/auth` + 三端 auth-client 组合根              | **不含错误码表**：`classifyRefreshFailure` 由端注入；40102-rotate 匹配器（`isRotateRaceError`）2026-12-19 从 SDK 迁到 `@walnut/request/code-policy`，由三端组合根注入。`retryRotateRace` / `allowedClientTypes` 等只是机制开关 |
+
+**端差异要点**（完整表见矩阵 §3）：
+
+- **40100**：admin / mobile override 为 `business`（只提示 + 抛错，不清态），miniapp 保持 canonical `terminal`；该码当前无生产抛出点。
+- **40102 + `meta.revokeReason=rotate`**：Web `refreshRace`（auth-sdk 60ms 重试一次，仍失败只抛不终态）；miniapp override → `terminal`；mobile 保持 `refreshRace`。
+- **40111 / 42900**：admin 保留旧 not-allowed 页（override 为 forbidden），miniapp / mobile 走 canonical（CAP 求解 / 限流提示）。
+- **40112 / 40113 重放耗尽**：Web / mobile `signRetryExhausted:business`（只抛不清态）；miniapp 走 canonical `terminal`。
+- **40122**：三端一致 capability-denied（保留会话、只拒本次请求）；admin 的旧回滚拦截器才保留 legacy 终态窗口。
+- **40011 / 40012 / 40605**：只有 Web 有 `recoverCrypto` / `deviceReset` 端口；miniapp / mobile 抛给页面。
+
+### 4.2 实现在哪（2026-12-19 新管线默认启用） {#implementation}
+
+| 位置                                                                                                                                         | 覆盖的码                                                                                                           | 行为                                                                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/business/request/src/{code-policy,runtime,endpoints,request-state}.ts`                                                             | contract 全部码 + 未知码默认                                                                                       | canonical 表 / 重试预算 1·类·总 5 / 陈旧守卫 / 单飞 endSession / 端点策略 / notify 决策 / 类型 + kind                                                                    |
+| `apps/admin/src/utils/http/business/`（默认）                                                                                                | 全部码（canonical + `ADMIN_CODE_OVERRIDES`）                                                                       | toast（服务端 msg）/ not-allowed / MFA / lock / step-up / CAP / deviceReset / crypto / 终态 / QR·device 页面内联；旧拦截器仅在 `USE_LEGACY_INTERCEPTORS=true` 回滚时使用 |
+| `apps/admin/src/views/auth/src/common/qr-login.ts`、`apps/admin/src/utils/desktop/device-login*.ts`、`apps/admin/src/views/qr/qr-confirm.ts` | 40050–40066、40109、42901、50301                                                                                   | 二维码 / 扫码确认 / 本机一键登录页按 code 映射为页面态或内联文案；端点 `silent` 防重复 toast                                                                             |
+| `apps/miniapp/src/http/business/`                                                                                                            | 全部码（canonical + rotate override）                                                                              | 无全局 toast；`notify` no-op；`MiniAppHttpError` 抛给页面；40102-rotate terminal；refresh 端点自身 40101 / 40120 清态；`session:cleared` → reLaunch 登录                 |
+| `apps/miniapp/src/api/{otp,opaque,wechat,mfa,qr}.ts`                                                                                         | 40137 / 42901 / 50301 / 40099 / 40000 / 40103 / 40104 / 40108 / 40109 / 40121–40124 / 40131–40136 / 40050–40057 等 | 映射为 `MiniAppOtpError` / `MiniAppQrError` / `WechatAuthError` 的页面错误码；登录 / 扫码 / MFA 页按 code 呈现                                                           |
+| `apps/mobile-app/src/http/` + `apps/mobile-app/src/session/auth-client.ts`                                                                   | 全部码（canonical + 40100 override）                                                                               | fetch 适配器；`FetchHttpError` 保留 `code/kind/meta`；无全局 toast（`onNotify` 可选）；`onSessionCleared` → 登录页；OTP / OPAQUE / QR 页按 code 映射                     |
+| `packages/platform-web/client/src/auth-error.ts`                                                                                             | 旧回滚管线：canonical 40121 / 40123 / 40124；`LEGACY_*` 另含 40122                                                 | 只在 `USE_LEGACY_INTERCEPTORS=true` 的回滚路径使用；40122 不在 canonical 终态                                                                                            |
+| `apps/miniapp/src/api/wechat.ts`                                                                                                             | 40131–40136、40108、40104、42901（legacy 微信链）                                                                  | 映射为 `WECHAT_*` 业务错误码；微信默认关闭（`app.auth.wechat.authEnable=0`）                                                                                             |
+
+> 端侧新增映射时，先确认「客户端动作是否真的不同」。如果只是文案不同，复用现有码 + i18n；不要新增只改提示的错误码。新增码必须在 `DEFAULT_CODE_POLICY` 显式登记、在 [决策矩阵](./error-code-matrix.md) 加行，并补 exhaustive / 端测试。
 
 ## 5. 新增或调整错误码的流程 {#add-new-code}
 
@@ -247,14 +273,15 @@
 3. **i18n**：同步 `apps/server/apps/api/src/i18n/zh_CN/response.json` 与 `en_US/response.json`；跑 `pnpm walnut contract:i18n`（JSON ↔ 生成物 ↔ contract 码全覆盖）。
 4. **ErrorMap**：在 `apps/server/libs/app-domain/src/error/error.controller.ts` 登记映射；跑 `pnpm -C apps/server exec vitest run --config ./apps/api/vitest.config.ts apps/api/test/architecture/error-map.drift.spec.ts`，它会机械实例化每个类并核对 `errCode`。
 5. **OpenAPI / 前端类型**：跑 `pnpm walnut openapi:check`（导出 openapi.json → 生成类型 → git diff 校验）；把 `apps/server/openapi.json` 与 `packages/generated/api-types/src/schema.d.ts` 一起提交。不要手改生成物；DTO / 路由变化没重导出时，前端类型会静默说谎。
-6. **前端映射**：按需改 `packages/platform-web/client/src/auth-error.ts`（是否终态、是否撤服务端会话）、`apps/admin/src/utils/http/interceptors/response/interceptor.ts`、`apps/miniapp/src/http/axios-client.ts` 或 `apps/miniapp/src/api/wechat.ts`（legacy）。
-7. **文档**：在本页加行；若引入新流程，同步对应专题页的「失败模式」段，并在页面里引用错误码目录锚点。改完跑 `pnpm walnut lint:docs-refs`、`pnpm walnut lint:doc-ts`、`pnpm walnut lint:doc-budget`；涉及链接时用 `pnpm walnut build:docs` 校验死链。
+6. **前端映射**：在 `packages/business/request/src/code-policy.ts` 的 `DEFAULT_CODE_POLICY` 显式登记 canonical；只有端差异才进 `apps/admin/.../business/overrides.ts`、`apps/miniapp/.../business/overrides.ts`、`apps/mobile-app/.../business/policy.ts`，并补/改对应页面的内联或状态机映射。不要改 `@walnut/auth-sdk` 加码表（它只保留注入点；`isRotateRaceError` 在 request）。
+7. **文档**：在本页（认证 / 权限专项）与 [四端错误码决策矩阵](./error-code-matrix.md) 加行；若引入新流程，同步对应专题页的「失败模式」段。改完跑 `pnpm walnut lint:docs-refs`、`pnpm walnut lint:doc-ts`、`pnpm walnut lint:doc-budget`；涉及链接时用 `pnpm walnut build:docs` 校验死链，再跑 `pnpm walnut format:check`。
 8. **测试**：至少一条 API 用例断言 `body.code`；改了前端判定时补一条客户端动作单测；改了 `meta` 时补序列化/脱敏断言。
 9. **兼容**：不重编号、不删除已发布的码；废弃码保留在 contract 与 `ErrorMap`，在目录里标注「无生产抛出点」或「计划中，未入 contract」。
 
 ## 6. 相关文档 {#related}
 
 - [权限与安全总览](./index.md) —— 阅读顺序与模块地图。
+- [四端错误码决策矩阵](./error-code-matrix.md) —— 每个码的类型 / 自动动作 / 四端 UI / notify / 文案来源。
 - [登录与账号域](./login-account.md#errors) —— OPAQUE / OTP / Google / Gitee / GitHub 的失败模式。
 - [Token 与会话](./token-session.md#refresh-rotation) —— 刷新轮换、reuse 宽限与撤销矩阵。
 - [MFA](./mfa.md#first-setup-vs-rebind) —— ticket 生命周期与 40114/40115 的完整判定。

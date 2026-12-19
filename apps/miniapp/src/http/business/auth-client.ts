@@ -21,6 +21,7 @@ import {
   WalnutAdminConstAppResponseCode as Code,
   SecurityRoutes,
 } from '@walnut/contract'
+import { isRotateRaceError } from '@walnut/request/code-policy'
 import {
   authCredentialStore,
   authTokenStore,
@@ -235,6 +236,9 @@ export function createMiniAppAuthClient(
       },
     },
     signMaterial: createMiniAppSignMaterialProvider(() => requester),
+    // 40102-rotate 判定由业务层提供（SDK 不内置码表）；miniapp 不重试 rotate
+    // （`retryRotateRace:false` + `MINIAPP_CODE_OVERRIDES` 把 rotate 当终态）。
+    isRotateRaceError,
     clock: { now: () => Date.now() },
     policy,
     onEvent: handleAuthEvent,

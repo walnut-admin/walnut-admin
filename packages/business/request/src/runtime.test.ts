@@ -245,7 +245,7 @@ describe('runtime：成功与普通业务错误', () => {
       meta: { k: 'v' },
       requestId: 'req-1',
       status: 200,
-      kind: 'business',
+      kind: 'request-invalid',
       message: '[40099] bad input',
       method: 'POST',
       path: '/system/user/me/profile',
@@ -256,7 +256,7 @@ describe('runtime：成功与普通业务错误', () => {
         level: 'error',
         message: 'bad input',
         code: 40099,
-        kind: 'business',
+        kind: 'request-invalid',
         requestId: 'req-1',
       }),
     )

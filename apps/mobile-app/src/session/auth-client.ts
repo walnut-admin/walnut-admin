@@ -16,7 +16,7 @@ import {
   WalnutAdminConstAppResponseCode as Code,
   SecurityRoutes,
 } from '@walnut/contract'
-import { resolveCodePolicy } from '@walnut/request/code-policy'
+import { isRotateRaceError, resolveCodePolicy } from '@walnut/request/code-policy'
 import { MOBILE_CODE_OVERRIDES } from '@/http/business/policy'
 import { MOBILE_APP_CLIENT_TYPE } from '@/http/clientType'
 import { FetchHttpError, SignChannelUnavailableError } from '@/http/errors'
@@ -203,6 +203,8 @@ export function createMobileAuthClient(deps: MobileAuthClientDeps): AuthClient<S
       },
     },
     stepUp,
+    // 40102-rotate 判定由业务层提供（SDK 不内置码表）；mobile 不重试 rotate。
+    isRotateRaceError,
     clock: { now },
     policy,
     onEvent: handleEvent,

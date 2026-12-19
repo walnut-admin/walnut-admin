@@ -54,6 +54,47 @@ function seedSession(accessToken = 'current-token') {
 }
 
 describe('miniapp 业务层策略（@walnut/request core + 端覆盖）', () => {
+  it('四端错误码矩阵：登录意图静默、5xx 分类、40100 终态（miniapp 无 override）', () => {
+    for (const code of [
+      Code.QR_TICKET_INVALID,
+      Code.QR_TICKET_EXPIRED,
+      Code.DEVICE_INTENT_INVALID,
+      Code.DEVICE_KEY_CONFLICT,
+    ]) {
+      expect(
+        resolveCodePolicy(code, 'miniapp', MINIAPP_CODE_OVERRIDES),
+        String(code),
+      ).toMatchObject({
+        class: 'login-intent',
+        action: 'business',
+        notify: 'never',
+      })
+    }
+    expect(
+      resolveCodePolicy(Code.INTERNAL_SERVER_ERROR, 'miniapp', MINIAPP_CODE_OVERRIDES),
+    ).toMatchObject({ class: 'server-error', action: 'business', notify: 'auto' })
+    expect(
+      resolveCodePolicy(
+        Code.SERVICE_UNAVAILABLE_DEPENDENCY_DOWN,
+        'miniapp',
+        MINIAPP_CODE_OVERRIDES,
+      ),
+    ).toMatchObject({ class: 'service-unavailable', notify: 'auto' })
+    expect(
+      resolveCodePolicy(
+        Code.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
+        'miniapp',
+        MINIAPP_CODE_OVERRIDES,
+      ),
+    ).toMatchObject({ action: 'business', notify: 'auto' })
+    // 40100 在 miniapp 走 canonical 终态（清态 reLaunch 登录）；admin / mobile 才 override 成 business。
+    expect(resolveCodePolicy(Code.UNAUTHORIZED, 'miniapp', MINIAPP_CODE_OVERRIDES)).toMatchObject({
+      action: 'terminal',
+      endReason: 'unauthenticated',
+      notify: 'never',
+    })
+  })
+
   it('40102-rotate：miniapp 单端保留旧终态语义；canonical 仍是 refreshRace', () => {
     const rotate = resolveCodePolicy(
       Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,

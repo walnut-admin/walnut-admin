@@ -8,6 +8,7 @@ import type {
 } from '@walnut/auth-sdk'
 import { createAuthClient } from '@walnut/auth-sdk'
 import { ClientType } from '@walnut/contract'
+import { isRotateRaceError } from '@walnut/request/code-policy'
 import { refreshTokenAPI } from '@/api/auth'
 import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 import { useAppStoreSecurity } from '@/store/modules/app/app-security'
@@ -160,6 +161,8 @@ export function getAdminAuthClient(): AuthClient<AdminSignMaterial> {
     },
     signMaterial: createAdminSignMaterialProvider(),
     lock: createAdminRefreshLock(),
+    // 40102-rotate 判定由业务层提供（SDK 不内置码表）。
+    isRotateRaceError,
     clock: { now: () => Date.now() },
     policy: {
       expectedClientType: ClientType.ADMIN_WEB,

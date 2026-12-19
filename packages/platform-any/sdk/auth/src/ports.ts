@@ -75,10 +75,3 @@ export type RefreshFailureClassifier = (
   error: unknown,
   context: { clearOnFailure: boolean },
 ) => SessionEndReason | null
-
-/** 判断 40102 + `meta.revokeReason === 'rotate'` 的并发刷新墓碑（默认实现）。 */
-export function isRotateRaceError(error: unknown): boolean {
-  if (error === null || typeof error !== 'object') return false
-  const candidate = error as { code?: unknown; meta?: { revokeReason?: unknown } }
-  return candidate.code === 40102 && candidate.meta?.revokeReason === 'rotate'
-}
