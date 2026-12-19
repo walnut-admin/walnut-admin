@@ -132,10 +132,7 @@ export async function validateAccessPayload(
   // F-04：端策略读失败（readFailed）必须受控 40122，不能回落内置默认继续放行已签发 AT。
   // 放在 shareToken / 身份一致性分支之前：保证共享读腿失败也返回 40122（不是 40121 /
   // 默认允许），与 refresh 的读失败语义一致。读失败结果不入 60s 缓存（BE-15）。
-  const policyMeta = await deps.clientPolicyService.resolveWithMeta(
-    sessionRealm,
-    sessionClientType,
-  )
+  const policyMeta = await deps.clientPolicyService.resolveWithMeta(sessionRealm, sessionClientType)
 
   if (policyMeta.readFailed) {
     deps.logger?.warn(

@@ -406,10 +406,7 @@ describe('resolver · MFA floor / visitor / require_mfa_setup / failure mode', (
   })
 
   it('app floor：读失败 / 未装配 → MFA fail-closed（requireMfa + requireMfaSetup，visitor 不豁免）', () => {
-    for (const policy of [
-      null,
-      policyInput(Realm.APP, ClientType.MINIAPP, {}, true),
-    ]) {
+    for (const policy of [null, policyInput(Realm.APP, ClientType.MINIAPP, {}, true)]) {
       const decision = resolveMfaDecision({
         realm: Realm.APP,
         clientType: ClientType.MINIAPP,

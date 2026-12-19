@@ -519,9 +519,7 @@ describe('mfa guard：app realm 的 MFA 策略边界（正常显式配置 / 读�
     })
 
     await expect(
-      guard.canActivate(
-        createContext({ user: appUser({ mfaSetup: true }), deviceId: 'device-1' }),
-      ),
+      guard.canActivate(createContext({ user: appUser({ mfaSetup: true }), deviceId: 'device-1' })),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
     expect(mocks.getVerifiedCache).toHaveBeenCalledTimes(1)
   })
