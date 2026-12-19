@@ -14,6 +14,7 @@ import type {
   RequestPolicy,
   RequestState,
   ResolvedCodePolicy,
+  ResponseSignOutcome,
   RetryKind,
   SessionEndInput,
   SessionEndResult,
@@ -405,6 +406,74 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
       let policy: ResolvedCodePolicy
       let rawEnvelopeMessage: string | undefined
 
+      /**
+       * 高价值响应签名：仅对「成功信封」在 `afterSuccess`（字段解密）之前校验。
+       * 错误壳 / `@FreeResponse` / 非 2xx 服务端不签，客户端也不要求；成功白名单 v2 响应缺头 /
+       * 畸形 / 验签失败 → fail-closed 的 40099 + kind `response-signature`：不 refresh、不重签、
+       * 不清态、不自动重试（响应篡改不会因重发变可信）。
+       */
+      const verifySuccessResponseSign = async (): Promise<Interpretation | null> => {
+        const responseSign = options.responseSign
+        if (!responseSign) return null
+
+        let outcome: ResponseSignOutcome
+        try {
+          outcome = await responseSign.check({
+            method,
+            path,
+            status: response.status,
+            ...(response.rawBody === undefined ? {} : { rawBody: response.rawBody }),
+            ...(response.responseSignHeader === undefined
+              ? {}
+              : { responseSignHeader: response.responseSignHeader }),
+            ...(response.requestNonce === undefined ? {} : { requestNonce: response.requestNonce }),
+            ...(response.requestKid === undefined ? {} : { requestKid: response.requestKid }),
+            requestSignV2: response.requestSignV2 === true,
+          })
+        } catch {
+          outcome = { verified: false, failure: 'verifier-error' }
+        }
+
+        if (outcome.failure === null) {
+          if (outcome.verified)
+            telemetry({ type: 'response-sign', phase: 'verified', method, path })
+          return null
+        }
+
+        const signError = new BusinessRequestError({
+          code: 40099,
+          msg: '响应完整性校验失败，请重试',
+          message: '响应完整性校验失败，请重试',
+          kind: 'response-signature',
+          method,
+          path,
+          status: response.status,
+        })
+        telemetry({
+          type: 'response-sign',
+          phase: 'failed',
+          reason: outcome.failure,
+          method,
+          path,
+        })
+        telemetry({
+          type: 'request',
+          phase: 'failure',
+          method,
+          path,
+          code: signError.code,
+          status: response.status,
+          kind: 'response-signature',
+        })
+        await notifyIfAllowed(
+          signError,
+          resolveCodePolicy(signError.code, options.profile, overrides),
+          requestPolicy,
+          endpoint,
+        )
+        return { type: 'throw', error: signError }
+      }
+
       if (responseMode === 'raw') {
         if (response.status >= 200 && response.status < 300) {
           const rawData = response.body
@@ -435,6 +504,9 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
       } else {
         const decoded = decodeEnvelope(response.status, response.body)
         if (decoded.ok) {
+          const failed = await verifySuccessResponseSign()
+          if (failed !== null) return failed
+
           const decodedData = decoded.data
           const data = transforms?.afterSuccess
             ? await transforms.afterSuccess(decodedData, {

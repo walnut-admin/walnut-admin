@@ -9,6 +9,7 @@ import {
 } from './effects'
 import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS } from './overrides'
 import { createAdminEnvPort, createAdminSigner, createAdminTransforms } from './request'
+import { createAdminResponseSign } from './response-sign'
 import { createAdminSessionPort } from './session'
 
 /**
@@ -38,6 +39,8 @@ export function createAdminBusinessOptions(): BusinessRuntimeOptions {
     session: createAdminSessionPort(),
     env: createAdminEnvPort(),
     signer: createAdminSigner(),
+    // 高价值响应签名校验（X-Response-Sign）：白名单 v2 dual-factor 成功响应缺头 / 验签失败 → fail-closed。
+    responseSign: createAdminResponseSign(),
     transforms: createAdminTransforms(),
     cap: createAdminCapPort(),
     stepUp: createAdminStepUpPort(),

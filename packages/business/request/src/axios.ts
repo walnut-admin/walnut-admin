@@ -12,12 +12,20 @@ import type {
   RequestDraft,
   RequestPolicy,
   RequestState,
+  TransportResponse,
   WalnutRequestOptions,
 } from './types'
+import { isResponseSignRequired } from '@walnut/contract/response-sign'
 import { Axios as WalnutAxios } from '@walnut/http/instance'
 import { replayWithoutDedup } from '@walnut/http/replay'
 import { BusinessRequestError, isBusinessRequestError, isCanceledError } from './errors'
 import { cloneRequestState } from './request-state'
+import {
+  installAxiosRawBodyCapture,
+  readAxiosRawBody,
+  readHeaderValue,
+  readSentResponseSignContext,
+} from './response-sign'
 import { createBusinessRuntime, splitUrl } from './runtime'
 
 declare module 'axios' {
@@ -150,6 +158,26 @@ function replay(client: Axios, config: AxiosRequestConfig, kind: string): Promis
   return replayWithoutDedup(client, config)
 }
 
+/** 从 axios response/config 提取响应验签所需字段（原始文本 / 头 / 已发请求的 nonce+kid+v2）。 */
+function readResponseSignTransport(
+  res: AxiosResponse,
+): Pick<
+  TransportResponse,
+  'rawBody' | 'responseSignHeader' | 'requestNonce' | 'requestKid' | 'requestSignV2'
+> {
+  const config = res.config as unknown as Record<string, unknown> | undefined
+  const sent = readSentResponseSignContext(config?.headers)
+  const rawBody = readAxiosRawBody(config)
+  const responseSignHeader = readHeaderValue(res.headers, 'x-response-sign')
+  return {
+    ...(rawBody === undefined ? {} : { rawBody }),
+    ...(responseSignHeader === undefined ? {} : { responseSignHeader }),
+    ...(sent.requestNonce === undefined ? {} : { requestNonce: sent.requestNonce }),
+    ...(sent.requestKid === undefined ? {} : { requestKid: sent.requestKid }),
+    requestSignV2: sent.requestSignV2,
+  }
+}
+
 /**
  * 创建业务 axios 客户端：返回 `@walnut/http` 的 `Axios` 实例（`AppAxios` 形状不变）。
  * 三拦截器由 runtime 驱动；重放走 `replayWithoutDedup`；默认 `validateStatus:()=>true`；
@@ -174,6 +202,14 @@ export function createBusinessAxiosClient(options: BusinessAxiosOptions): Axios 
       const draft = createDraft(config, policy)
       const prepared = await runtime.prepare(draft, state)
       applyDraft(config, prepared.draft)
+      // 带响应签名的敏感响应不进客户端内存缓存：缓存命中会重放旧响应对象（旧 config / 旧 nonce /
+      // 旧签名），破坏「响应只配这次请求」的绑定；也符合「不缓存带签敏感响应」。仅白名单路径生效。
+      if (isResponseSignRequired(prepared.draft.method, prepared.draft.path)) {
+        ;(config as unknown as { _cache?: boolean })._cache = false
+      }
+      // 响应签名需要「实际收到的未重序列化文本」：在 transformResponse 最前面捕获原始 JSON 字符串，
+      // 后续仍沿用 axios 默认 JSON.parse（不改 res.data 形态）。
+      installAxiosRawBodyCapture(config as unknown as { transformResponse?: unknown })
       config._walnut = { ...(config._walnut ?? {}), policy, state: prepared.state }
       return config
     },
@@ -184,7 +220,7 @@ export function createBusinessAxiosClient(options: BusinessAxiosOptions): Axios 
       const policy = readConfigPolicy(config)
       const { path } = splitUrl(config.url ?? '')
       const out = await runtime.interpret(
-        { status: res.status, body: res.data },
+        { status: res.status, body: res.data, ...readResponseSignTransport(res) },
         {
           method: (config.method ?? 'get').toUpperCase(),
           path,

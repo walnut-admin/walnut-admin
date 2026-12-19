@@ -20,6 +20,7 @@ export class CorsMiddleware implements NestMiddleware {
 
     const allowMethod = this.configService.get<string[]>('middleware.cors.allowMethod')
     const allowHeader = this.configService.get<string[]>('middleware.cors.allowHeader')
+    const exposedHeaders = this.configService.get<string[]>('middleware.cors.exposedHeaders')
 
     // 不变量的运行时告警（不是拒绝启动）：通配源 + 凭据在浏览器侧必然失败，
     // 静默下去只会表现为「跨源请求拿不到响应」，排查成本极高。
@@ -34,6 +35,7 @@ export class CorsMiddleware implements NestMiddleware {
       origin: allowOrigin,
       methods: allowMethod,
       allowedHeaders: allowHeader,
+      ...(exposedHeaders === undefined ? {} : { exposedHeaders }),
       preflightContinue: false,
       credentials: true,
       optionsSuccessStatus: HttpStatus.NO_CONTENT,

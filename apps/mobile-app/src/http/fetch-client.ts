@@ -9,6 +9,7 @@ import type {
   EffectPorts,
   NotifyInput,
   RequestEnvPort,
+  ResponseSignPort,
   SignerPort,
   StepUpPort,
 } from '@walnut/request/types'
@@ -17,6 +18,7 @@ import type { MobileSigningPort } from '@/crypto/mobile-crypto-session'
 import type { SessionStore } from '@/session/session'
 import { Locale, RequestHeaders, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { createBusinessFetchClient } from '@walnut/request/fetch'
+import { createResponseSignVerifier } from '@walnut/request/response-sign'
 import { createMobileCryptoSession } from '@/crypto/mobile-crypto-session'
 import { createSessionStore, getSessionRealm } from '@/session/session'
 import { createBrowserStorage } from '@/session/storage'
@@ -80,6 +82,11 @@ export interface FetchHttpClientOptions {
   signing?: MobileSigningPort
   /** 单测强制 crypto 模式（缺省探测）；仅在使用默认 signing 时生效。 */
   cryptoMode?: 'webcrypto' | 'pure-js'
+  /**
+   * 高价值响应签名校验端口；缺省 = 默认 `enforce`（凭据取 signing 缓存 + sessionStore.sessionKey）。
+   * 传 `null` 仅用于单测 / 回滚；回滚时必须同步关闭服务端 `RESPONSE_SIGN_ENABLED`。
+   */
+  responseSign?: ResponseSignPort | null
 }
 
 export interface MobileHttpClient extends BaseAPIHttpClient {
@@ -185,6 +192,21 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     sign: (input) => signing.sign(input),
   }
 
+  // 高价值响应签名校验（X-Response-Sign）：白名单 v2 dual-factor 成功响应缺头 / 验签失败 → fail-closed。
+  const responseSign: ResponseSignPort | null =
+    options.responseSign === undefined
+      ? createResponseSignVerifier({
+          mode: 'enforce',
+          getCredentials: () => {
+            const material = signing.peekSignMaterial?.() ?? null
+            const sessionKey = store.getSession()?.sessionKey ?? ''
+            if (material === null || material.aesKey === '' || sessionKey === '') return null
+            return { aesKey: material.aesKey, sessionKey }
+          },
+          now,
+        })
+      : options.responseSign
+
   const cap: CapPort = {
     getToken: () => capSolver?.getToken() ?? null,
     async solve({ usedToken }) {
@@ -223,6 +245,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     session: bridge.port,
     env,
     signer,
+    ...(responseSign === null ? {} : { responseSign }),
     // 40012（服务端无该设备 RSA 公钥）→ 重新握手（force）后重放一次；字段加密未接，40011 不假恢复。
     transforms: {
       recoverCrypto: (input) => signing.recoverCrypto(input),

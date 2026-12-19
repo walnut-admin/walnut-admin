@@ -6,6 +6,7 @@ import { WalnutAdminConstAppHTTPMethods } from '@walnut-server/const/app/methods
 import { getPackageJsonData } from '@walnut-server/utils/pkg'
 import { WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
+import { ResponseHeaders } from '@walnut/contract/response-sign'
 
 const pkg = getPackageJsonData()
 
@@ -76,6 +77,10 @@ export function buildMiddlewareConfig(
       ],
 
       allowOrigin: resolveAllowOrigin(env.isProd),
+
+      // 浏览器跨源时默认读不到非 safelisted 响应头：高价值响应签名头必须显式 expose，
+      // 否则 admin dev（3100 → 3000）等跨源场景 `X-Response-Sign` 读取为 null → 验签失败。
+      exposedHeaders: [ResponseHeaders.RESPONSE_SIGN],
 
       allowHeader: [
         'Accept',

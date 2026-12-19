@@ -250,6 +250,8 @@ export type ErrorKind =
   | 'timeout'
   | 'refresh'
   | 'signature'
+  /** 高价值响应签名缺失 / 畸形 / 验签失败（fail-closed；不是请求签名，也不触发重签 / 清态）。 */
+  | 'response-signature'
   | 'refresh-race'
   | 'session-terminal'
   | 'duplicate-auth'
@@ -340,6 +342,14 @@ export type BusinessEvent =
       code?: number
     }
   | { type: 'crypto'; phase: 'recovered' | 'failed'; code?: number }
+  | {
+      type: 'response-sign'
+      phase: 'verified' | 'failed'
+      /** 失败原因（不含 body / 密钥 / 签名）；verified 时缺省。 */
+      reason?: string
+      method?: string
+      path?: string
+    }
 
 /** 端口：typed effects（UI / 路由 / 通知 / 遥测全部走回调，core 不认识它们）。 */
 export interface EffectPorts {
@@ -488,11 +498,55 @@ export interface BusinessRuntimeOptions {
   notifyDedupeMs?: number
   /** 覆盖不参与去重的码集合（默认 `NOTIFY_DEDUPE_EXEMPT_CODES`）；`[]` = 没有例外。 */
   notifyDedupeExemptCodes?: readonly number[]
+  /**
+   * 高价值响应签名校验端口（`@walnut/request/response-sign`）：成功信封解包后、`afterSuccess`
+   * 字段解密前调用；缺失 / 验签失败 → 40099 + kind `response-signature`（fail-closed，不重试 /
+   * 不 refresh / 不清态）。缺省 = 不校验（旧测试 / 回滚端）；生产三端组合根默认接 `enforce`。
+   */
+  responseSign?: ResponseSignPort
 }
 
 export interface TransportResponse {
   status: number
   body: unknown
+  /**
+   * 实际收到、**未经重序列化**的响应文本（响应签名 body hash 的唯一输入）。
+   * axios：由 `installAxiosRawBodyCapture` 在 transformResponse 捕获；fetch：`response.text()`。
+   * 缺失时若白名单 v2 请求需要验签 → fail-closed（`raw-body-missing`）。
+   */
+  rawBody?: string
+  /** `X-Response-Sign` 响应头原值。 */
+  responseSignHeader?: string
+  /** 本次实际发出的 `X-Nonce`（响应签名绑定）。 */
+  requestNonce?: string
+  /** 本次实际发出的 `X-Sign` 的 kid（v2 信封）；响应 kid 必须一致。 */
+  requestKid?: string
+  /** 本次实际发出的请求是 v2 签名信封（`X-Sign: v2.…`）。 */
+  requestSignV2?: boolean
+}
+
+/** 响应签名校验输入（runtime 在成功信封解包后、字段解密前调用端口）。 */
+export interface ResponseSignCheck {
+  method: string
+  path: string
+  status: number
+  rawBody?: string
+  responseSignHeader?: string
+  requestNonce?: string
+  requestKid?: string
+  /** 本次请求是 v2 签名信封；配合 `sessionKey` 非空即 dual-factor（服务端只给这类响应签）。 */
+  requestSignV2: boolean
+}
+
+/** 响应签名校验结果：`failure !== null` 必须 fail-closed；`verified` 仅表示实际验签通过。 */
+export interface ResponseSignOutcome {
+  readonly verified: boolean
+  readonly failure: string | null
+}
+
+/** 响应签名端口（`@walnut/request/response-sign` 的 `createResponseSignVerifier` 实现）。 */
+export interface ResponseSignPort {
+  check: (input: ResponseSignCheck) => Promise<ResponseSignOutcome> | ResponseSignOutcome
 }
 
 export interface PreparedRequest {

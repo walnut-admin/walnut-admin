@@ -8,6 +8,7 @@ import type {
   WalnutRequestOptions,
 } from './types'
 import { isCanceledError } from './errors'
+import { readHeaderValue, readSentResponseSignContext } from './response-sign'
 import { createBusinessRuntime, splitUrl } from './runtime'
 
 /**
@@ -253,31 +254,34 @@ function resolveFetchImpl(options: BusinessFetchOptions): FetchLike {
 async function readResponseBody(
   response: FetchResponseLike,
   responseType: FetchResponseType,
-): Promise<unknown> {
+): Promise<{ body: unknown; rawText?: string }> {
   if (typeof response.text === 'function') {
     let text: string
     try {
       text = await response.text()
     } catch {
-      return undefined
+      return { body: undefined }
     }
-    if (responseType === 'text') return text
-    if (text.trim() === '') return responseType === 'json' ? undefined : text
+    // 响应签名的 body hash 必须对「收到的原始文本」计算（不是重序列化后的对象）；
+    // 即使 JSON.parse 失败 / 空体也保留 text，只有成功信封才会进入验签。
+    if (responseType === 'text') return { body: text, rawText: text }
+    if (text.trim() === '')
+      return { body: responseType === 'json' ? undefined : text, rawText: text }
     try {
-      return JSON.parse(text) as unknown
+      return { body: JSON.parse(text) as unknown, rawText: text }
     } catch {
-      return responseType === 'json' ? undefined : text
+      return { body: responseType === 'json' ? undefined : text, rawText: text }
     }
   }
 
   if (typeof response.json === 'function') {
     try {
-      return await response.json()
+      return { body: await response.json() }
     } catch {
-      return undefined
+      return { body: undefined }
     }
   }
-  return undefined
+  return { body: undefined }
 }
 
 interface SendContext {
@@ -408,10 +412,18 @@ export function createBusinessFetchClient(options: BusinessFetchOptions): Busine
         continue
       }
 
+      const read = await readResponseBody(response, responseTypeFor(config))
+      const sent = readSentResponseSignContext(prepared.draft.headers)
+      const responseSignHeader = readHeaderValue(response.headers, 'x-response-sign')
       const out = await runtime.interpret(
         {
           status: response.status,
-          body: await readResponseBody(response, responseTypeFor(config)),
+          body: read.body,
+          ...(read.rawText === undefined ? {} : { rawBody: read.rawText }),
+          ...(responseSignHeader === undefined ? {} : { responseSignHeader }),
+          ...(sent.requestNonce === undefined ? {} : { requestNonce: sent.requestNonce }),
+          ...(sent.requestKid === undefined ? {} : { requestKid: sent.requestKid }),
+          requestSignV2: sent.requestSignV2,
         },
         {
           method: prepared.draft.method,

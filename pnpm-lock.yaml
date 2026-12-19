@@ -2050,6 +2050,9 @@ importers:
       '@walnut/http':
         specifier: workspace:*
         version: link:../../platform-any/http
+      '@walnut/sign-sdk':
+        specifier: workspace:*
+        version: link:../../platform-any/sdk/sign
       '@walnut/utils':
         specifier: workspace:*
         version: link:../../platform-any/utils-core
