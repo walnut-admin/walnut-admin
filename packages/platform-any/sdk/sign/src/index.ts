@@ -71,17 +71,7 @@ export { generateNonce, generateSignNonce, isValidSignNonce, SIGN_NONCE_PATTERN 
 export { buildRequestRaw, createRequestSigner } from './request-signer'
 export type { RequestSignerOptions } from './request-signer'
 
-export {
-  bytesToBase64Url,
-  deriveOpaqueExportSessionDataKey,
-  deriveStorageKek,
-  isSessionDataKey,
-  SESSION_DATA_KEY_BYTES,
-  SESSION_DATA_KEY_INFO,
-  SESSION_DATA_KEY_LENGTH,
-  STORAGE_KEK_INFO,
-} from './session-key'
-export type { StorageKekBinding } from './session-key'
+export { bytesToBase64Url, isSessionDataKey, SESSION_DATA_KEY_BYTES, SESSION_DATA_KEY_LENGTH } from './session-key'
 
 /**
  * `@walnut/sign-sdk` 包入口（对外公共 API）。

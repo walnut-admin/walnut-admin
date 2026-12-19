@@ -347,8 +347,8 @@ export async function loginWithOpaque(
     if (!vaultReady) clearPersistedAuthCredentials()
 
     // 所有登录方式统一：`sessionDataKey` 取服务端登录响应的统一字段（独立随机 per-session key，
-    // 与签名 sessionKey 分离；服务端可见，不是 E2E）。`loginResult.exportKey`（client-only 稳定秘密）
-    // 本轮不消费，保留为未来真 E2E 扩展，避免 OPAQUE 与其他登录方式两套逻辑。
+    // 与签名 sessionKey 分离；服务端可见，不是 E2E）。所有登录方式统一用该字段，
+    // OPAQUE 库返回的 exportKey 不进入 walnut 的登录字段/密钥体系。
     return await applyAuthTokenPayload(
       response,
       resolveUserNameFromAccessToken(response.accessToken),

@@ -161,7 +161,7 @@ describe('loginWithOpaque（统一 /auth/opaque/login/* + 设备登记）', () =
     expect(getAccessToken()).toBe(JWT)
   })
 
-  it('opaque 登录同样消费服务端统一 sessionDataKey（不消费 exportKey 自算；只内存）', async () => {
+  it('opaque 登录同样消费服务端统一 sessionDataKey（不消费 OPAQUE 库 exportKey；只内存）', async () => {
     const OPAQUE_EXPORT_KEY = Buffer.from(
       Uint8Array.from({ length: 64 }, (_, index) => (index * 13 + 1) & 0xff),
     ).toString('base64url')

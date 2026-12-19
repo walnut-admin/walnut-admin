@@ -292,7 +292,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       )
 
       // 会话加密 key（与签名 sessionKey 分离）：只存内存、不写 storage / 日志；登录统一传服务端
-      // `sessionDataKey`（含 OPAQUE；client-only exportKey 本轮不消费）。rotate 不传 → 保留同会话值；
+      // `sessionDataKey`（含 OPAQUE；所有登录方式服务端统一生成）。rotate 不传 → 保留同会话值；
       // 登出 / 清会话由 auth-client.clearSession 清空。
       if (typeof sessionDataKey === 'string' && sessionDataKey !== '') {
         useAppStoreSecurity().setSessionDataKey(sessionDataKey)
@@ -423,8 +423,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
         else this.setRemember(undefined)
 
         // execute core fn
-        // OPAQUE 同样消费服务端统一返回的 `sessionDataKey`（与签名 sessionKey 分离；不是 E2E）。
-        // `loginResult.exportKey`（client-only 稳定秘密）本轮不消费：保留为未来真 E2E 扩展。
+        // 所有登录方式统一消费服务端返回的 `sessionDataKey`（与签名 sessionKey 分离；server-visible，非 E2E）。
         await this.ExecuteCoreFnAfterAuth(res.accessToken, res.sessionKey, res.sessionDataKey)
       } catch (error: any) {
         console.error('Login failed:', error)

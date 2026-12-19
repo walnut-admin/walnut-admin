@@ -578,7 +578,7 @@ describe('authSharedService.generateAuthTokens：日志隐私', () => {
  * 认证后「会话加密 key」（`sessionDataKey`）：
  * - **所有登录方式（含 OPAQUE）统一**：服务端签发独立随机 32B per-session key（与签名根
  *   authSessionKey 用途分离）；服务端可见（不是对服务端的 E2E 密钥）。
- * - OPAQUE 的 client-only exportKey 不参与本字段（保留未来真 E2E 扩展）。
+ * - 所有登录方式（含 OPAQUE）统一由服务端生成本字段；无 OPAQUE 专用分支。
  * 只在登录签发；refresh / MFA 轮换走 `AuthTokenRotationDTO`，不带该字段。
  */
 describe('authSharedService.generateAuthTokens：sessionDataKey（会话加密 key）', () => {

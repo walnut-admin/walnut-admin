@@ -69,7 +69,7 @@ export class AuthTokenRotationDTO {
  * （`AuthTokenRotationDTO`）不含 `sessionKey` / `sessionDataKey`。
  * `sessionDataKey` 是**会话加密用途**的 per-session key（与 `sessionKey` 用途分离，不得用于签名）：
  * 所有登录方式统一由服务端生成独立随机 32B（base64url）返回；**服务端可见**，不是对服务端的 E2E 密钥；
- * OPAQUE 的 client-only `exportKey` 不参与本字段（保留未来真 E2E 扩展）。只在登录响应出现，
+ * 所有登录方式（含 OPAQUE）统一由服务端生成本字段，不存在 OPAQUE 专用分支/字段。只在登录响应出现，
  * refresh / MFA / TOTP / WebAuthn 轮换不重发。
  */
 export class AuthSuccessDTO extends AuthTokenRotationDTO {
