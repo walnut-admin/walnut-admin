@@ -38,7 +38,7 @@ apps/server/
 ## 环境要求
 
 - Node.js >= 24.24.0
-- **PostgreSQL**（单节点即完整 ACID；本地 dev compose 自 2026-12-19 起用 `postgres:19-alpine` / PostgreSQL 19.0；e2e / CI 的 5433 栈仍用 `postgres:18-alpine` 作对照 / 回滚；生产未升级；升级 / 回滚见 `apps/docs/src/zh-CN/content/backend/postgresql.md`）
+- **PostgreSQL**（单节点即完整 ACID；本地 dev compose 与 E2E / CI 的 5433 栈自 2026-12-19 起均用 `postgres:19-alpine` / PostgreSQL 19.0；生产仍用 `postgres:18-alpine`，未升级；升级 / 回滚见 `apps/docs/src/zh-CN/content/backend/postgresql.md`）
 - **Redis 7+**（本地 compose 用 `redis:8-alpine`）
 
 ## 快速开始

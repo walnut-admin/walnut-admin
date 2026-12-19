@@ -7,12 +7,14 @@ PostgreSQL 与 Redis 7+。**单节点 PG 即完整 ACID**，事务不再对部�
 [`apps/server/docker/docker-compose.dev.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/server/docker/docker-compose.dev.yml)
 一条 `docker compose up -d` 起齐库与缓存。
 
-> **2026-12-19 Round3 PG 版本口径**：本地 dev（WSL Docker，端口 **5432**，`apps/server/docker/docker-compose.dev.yml`）已从
-> PostgreSQL 18.6 切到 **PostgreSQL 19.0**（`postgres:19-alpine`，GA 2026-11-19；2026-12-19 升级）。本机 dev 实为 Docker
+> **2026-12-19 PG 版本口径（Round3 dev + Round4 E2E/CI）**：本地 dev（WSL Docker，端口 **5432**，`apps/server/docker/docker-compose.dev.yml`）已从
+> PostgreSQL 18.6 切到 **PostgreSQL 19.0**（`postgres:19-alpine`，GA 2026-11-19；2026-12-19 Round3 升级）。本机 dev 实为 Docker
 > 容器（`dev-single-postgres`，非 apt 安装）；17 个库备份 / 恢复并逐库对比、`walnut_pg` 经授权补到最新迁移、22/22
-> node-postgres / RLS / 事务 smoke 通过。**e2e / CI（端口 5433，`apps/e2e/docker-compose*.yml`）仍用 `postgres:18-alpine`**，
-> 作为对照 / 回滚保留；**生产未升级**（生产编排 / 部署配置本轮未动）。旧镜像 `postgres:18-alpine` 与旧卷保留，可回滚
-> （步骤见 gitignored `verification-artifacts/2026-12-19-round3/reports/pg19-upgrade.md` §7）。
+> node-postgres / RLS / 事务 smoke 通过。**E2E / CI（端口 5433，`apps/e2e/docker-compose*.yml`、`.github/workflows/{e2e,ci}.yml`）已在
+> 2026-12-19 Round4 同步升至 `postgres:19-alpine`**（本地 E2E 验证见 gitignored
+> `verification-artifacts/2026-12-19-round3/reports/pg19-ci-e2e.md`）。**生产未升级，仍用 `postgres:18-alpine`**
+> （生产编排 / 部署配置本轮未动）。旧 18 镜像 / 数据卷保留作回滚（dev 回滚步骤见 gitignored
+> `verification-artifacts/2026-12-19-round3/reports/pg19-upgrade.md` §7）；E2E 切回 18 需回退镜像并使用 PG18 数据卷或重建基线，PG 大版本不共享 PGDATA。
 
 连接参数由后端那份 env 决定（`apps/server/env-local/.env.${NODE_ENV ?? development}` 里的
 `DATABASE_PG_*` 一组：host / port / user / pass / name），不是一条拼出来的 URI —— 这一点决定了

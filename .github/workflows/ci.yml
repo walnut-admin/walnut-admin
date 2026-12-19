@@ -381,7 +381,7 @@ jobs:
       # 连接参数对齐 apps/server/env-encrypted/.env.development 解密后的值（127.0.0.1:5432 /
       # 127.0.0.1:6379、用户名/库名），这里只是 CI 一次性实例，不承载任何真实数据。
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: walnut
           POSTGRES_PASSWORD: '123456'
@@ -556,7 +556,7 @@ jobs:
       DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: walnut
           POSTGRES_PASSWORD: '123456'
@@ -624,7 +624,7 @@ jobs:
       DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: walnut
           POSTGRES_PASSWORD: '123456'

@@ -139,7 +139,7 @@
     "E2E_INCLUDE_QUARANTINE",
     // 基线 dump / restore 的执行层（`apps/e2e/scripts/pg-container.ts`）：
     //   · `E2E_PG_CONTAINER` —— 数据栈容器名（默认 e2e-wsl-postgres；通用 compose 是 e2e-postgres；
-    //     CI 上不设时按镜像 postgres:18-alpine 解析 service 容器）；
+    //     CI 上不设时按镜像 postgres:19-alpine 解析 service 容器）；
     "E2E_PG_CONTAINER",
     "E2E_PG_EXEC_MODE",
     // 全链路 E2E 的 **stack profile** 选择（`apps/e2e/scripts/stack-profiles.ts`， Phase A）：

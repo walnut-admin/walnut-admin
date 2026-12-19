@@ -191,30 +191,41 @@ async function promoteAdminToRoot(
 }
 
 /**
- * CAP 在**本栈库**里的测试放宽（只改 `app_setting` 设置行，不动源码，生产零影响）。
+ * CAP 在**本栈库**里的测试放宽（只改 Policy Center 权威表 `sys_policy_value`，不动源码，生产零影响）。
  *
- * 两项，都有独立的、可复核的理由（不变量 9「放宽只改库」）：
- *
+ * 安全策略键的权威存储已从 `app_setting` 迁到 Policy Center（seed 只留 5 个前端键；
+ * 迁移 179363 的 backfill 在旧库升级时才从 `app_setting` 回填，fresh 库没有行），所以 fresh E2E 库
+ * 必须直接写 `sys_policy_value`。这里按 descriptor 默认值写全对象，仅放宽两项（不变量 9）：
+ * `throttleLimit` 调大、`difficulty` 降到 2；其余字段保持 Policy Center `app.global.capjs.config`
+ * descriptor 的默认值。`prepareDatabase` 每次 DROP/CREATE 库，因此正常路径是 INSERT；UPSERT 只是
+ * 让重复调用也幂等。
  */
+const E2E_CAPJS_CONFIG = {
+  count: 10,
+  size: 16,
+  difficulty: 2,
+  ttl: 3600,
+  throttleLimit: 10000,
+  throttleTtl: 60,
+} as const
+
 async function relaxCapForTests(client: Client): Promise<void> {
   const key = ServerSettingKey.APP_GLOBAL_CAPJS_CONFIG
-  const { rows } = await client.query<{ setting_value: string }>(
-    'SELECT setting_value FROM app_setting WHERE setting_key = $1',
-    [key],
+  const result = await client.query(
+    `INSERT INTO sys_policy_value (policy_key, value, version)
+     VALUES ($1, $2::jsonb, 1)
+     ON CONFLICT (policy_key) DO UPDATE
+       SET value = EXCLUDED.value,
+           version = sys_policy_value.version + 1,
+           updated_at = now()`,
+    [key, JSON.stringify(E2E_CAPJS_CONFIG)],
   )
-  const raw = rows[0]?.setting_value
-  if (raw === undefined) {
-    throw new Error(`seed 里没有 ${key} 设置行（app_setting.json）`)
+  if ((result.rowCount ?? 0) < 1) {
+    throw new Error(`未能写入 Policy Center ${key}（sys_policy_value）`)
   }
-
-  const config = JSON.parse(raw) as Record<string, unknown>
-  config.throttleLimit = 10000
-  config.difficulty = 2
-  await client.query('UPDATE app_setting SET setting_value = $1 WHERE setting_key = $2', [
-    JSON.stringify(config),
-    key,
-  ])
-  log(`已放宽 ${key}：throttleLimit → 10000、difficulty → 2（仅本栈库；E2E 仍完整走 CAP 协议）`)
+  log(
+    `已放宽 Policy Center ${key}（sys_policy_value）：throttleLimit → 10000、difficulty → 2（仅本栈库；E2E 仍完整走 CAP 协议）`,
+  )
 }
 
 /**
