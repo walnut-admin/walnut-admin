@@ -22,11 +22,12 @@ import { clone, isUndefined, omitBy } from 'lodash-es'
 import { defineStore } from 'pinia'
 import { getCurrentInstance, ref, shallowRef } from 'vue'
 import { rsaPublicKeyAPI } from '@/api/security/rsa'
-import { signAesKeyAPI, signInitialAPI } from '@/api/security/sign'
+import { signAesKeyAPI, signChallengeAPI, signInitialAPI } from '@/api/security/sign'
 import { AppConstRequestHeaders } from '@/const/app'
 import { AppConstPersistKey } from '@/const/persistent'
 import { migrateLegacySessionKeyStorage } from '@/store/modules/app/session-key-storage'
 import { fetchSignAesKeyPayload } from '@/store/modules/app/sign-aes-key-recovery'
+import { registerSignPublicKeyWithProof } from '@/store/modules/app/sign-initial-pop'
 import { setSessionMarker } from '@/store/modules/user/session-marker'
 import { AxiosQsParamsSerializer } from '@/utils/http/params'
 import { StoreKeys } from '../../constant'
@@ -288,14 +289,27 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
 
     /**
      * 登记 / 重发当前客户端公钥。`force=true` 用于 `/security/sign/aes-key` 响应解密失败
-     * （服务端缓存的是旧公钥）：强制用当前公钥覆盖服务端缓存。没有 keypair 时先按新装路径生成。
+     * （服务端缓存的是旧公钥）：强制用当前公钥覆盖服务端缓存；没有 keypair 时先按新装路径生成。
+     * R2 PoP：先取一次性挑战、用本机 RSA-OAEP 私钥解出 nonce 回传（首次 / force 都要求）。
      */
     async sendRsaPubKeyToServer(force: boolean) {
       await this.refreshDeviceRsaKeyPairFromStorage()
       if (!clientRsaKeyPairState.value) {
         await this.createFreshDeviceRsaKeyPair()
       }
-      await signInitialAPI(this.getClientRsaPubKey, force)
+
+      const privateKey = this.getClientResponsePrivateKey
+      if (privateKey === null) {
+        throw new Error('[app-security] 设备 RSA 私钥不可用，无法完成签名初始化持有证明（PoP）')
+      }
+
+      await registerSignPublicKeyWithProof({
+        rsaPubKey: this.getClientRsaPubKey,
+        privateKey,
+        force,
+        requestChallenge: signChallengeAPI,
+        requestInitial: signInitialAPI,
+      })
     },
 
     async setupSign() {

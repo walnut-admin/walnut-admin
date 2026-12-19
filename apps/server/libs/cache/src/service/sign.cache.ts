@@ -69,6 +69,39 @@ export class AppTechCacheSignService {
   }
 
   /**
+   * 换钥（force 轮换）成功后清掉旧握手态：旧 aesKey 立即失效、旧 sign ticket 作废。
+   * 调用方（`SecuritySignService.initial`）先 `setRsaPubKeyCache` 再清这两项；新客户端随后的
+   * `/sign/aes-key` 会拿到新 aesKey（被新公钥包裹），下一次签名请求会重签 ticket。
+   * 不做这一步，旧 aesKey / 旧 ticket 在换钥后仍然有效 —— 换钥就只是换了解密目标。
+   */
+  async resetSignHandshakeState(deviceId: string) {
+    await this.cacheService.del(`${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_AES_KEY}:${deviceId}`)
+    await this.cacheService.del(`${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_TICKET}:${deviceId}`)
+  }
+
+  /**
+   * 请求签名握手 PoP 挑战：短 TTL 的一次性记录。
+   * 消费必须原子（`GETDEL`）——「先读后删」并发两次 `sign/initial` 会双放行同一 challenge。
+   */
+  async setSignInitialChallenge<T>(
+    challengeId: string,
+    payload: T,
+    ttlSeconds: number,
+  ): Promise<void> {
+    await this.cacheService.set(
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_INITIAL_CHALLENGE}:${challengeId}`,
+      payload,
+      { t: WalnutAdminConstAppCacheType.AUTH, ttl: ttlSeconds },
+    )
+  }
+
+  async takeSignInitialChallenge<T>(challengeId: string): Promise<T | null> {
+    return this.cacheService.take<T>(
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_INITIAL_CHALLENGE}:${challengeId}`,
+    )
+  }
+
+  /**
    * nonce 一次性记录改为原子 `SET NX EX` —— 返回 false 即该 nonce
    * 已被使用（并发同 nonce 只有一路能写入）。
    * TTL 必须覆盖「未来时间戳的剩余有效窗口」：见 `SIGN_NONCE_TTL_SECONDS`（11 分钟）。

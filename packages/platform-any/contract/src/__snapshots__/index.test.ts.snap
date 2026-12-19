@@ -126,6 +126,7 @@ exports[`contract snapshots > api routes never change silently 1`] = `
     "SENSITIVE_VERIFY": "/security/sensitive/verify",
     "SIGN": "/security/sign",
     "SIGN_AES_KEY": "/security/sign/aes-key",
+    "SIGN_CHALLENGE": "/security/sign/challenge",
     "SIGN_INITIAL": "/security/sign/initial",
     "SIGN_MINIAPP": "/security/sign/miniapp",
     "SIGN_MINIAPP_KEY": "/security/sign/miniapp/key",

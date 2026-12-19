@@ -16,6 +16,7 @@ import {
   computeDualFactorSign,
   computeSingleFactorSign,
   decryptAesKeyEnvelope,
+  decryptSignInitialChallenge,
   deriveApiSignKey,
   generateClientRsaKeyPair,
   generateNonce,
@@ -174,11 +175,24 @@ export class WalnutApiClient {
     }
     client._capToken = typeof redeemBody.token === 'string' ? redeemBody.token : ''
 
-    // 3. 签名握手
+    // 3. 签名握手（R2 PoP）：challenge → 私钥解出 nonce → initial 带证明
+    const signChallengeRes = await client.execute({
+      method: 'POST',
+      url: client.apiPath('/security/sign/challenge'),
+      body: { rsaPubKey: publicKeyPem, force: false },
+    })
+    expectOk(signChallengeRes, 'sign challenge')
+    const challengeData = bodyOf<{ challengeId: string; challenge: string }>(signChallengeRes).data
+
     const initialRes = await client.execute({
       method: 'POST',
       url: client.apiPath('/security/sign/initial'),
-      body: { rsaPubKey: publicKeyPem, force: false },
+      body: {
+        rsaPubKey: publicKeyPem,
+        force: false,
+        challengeId: challengeData.challengeId,
+        nonce: decryptSignInitialChallenge(privateKeyPem, challengeData.challenge),
+      },
     })
     expectOk(initialRes, 'sign initial')
 

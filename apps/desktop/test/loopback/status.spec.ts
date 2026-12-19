@@ -108,6 +108,36 @@ async function startStubBackend(): Promise<StubBackend> {
         res.end(payload)
       }
 
+      // R2 PoP：admin 先取挑战（RSA-OAEP-SHA256 加密的随机 nonce），用本机私钥解出后回传 initial。
+      // 无后端 stub 不校验 nonce（没有私钥），只把挑战密文按同一口径封给提交的公钥，让客户端
+      // 的「challenge → 解密 → initial」链路能真实走通（否则 sign 是 blocking 步骤，页面挂不上）。
+      if (pathname.endsWith('/security/sign/challenge')) {
+        const rsaPubKey = typeof body.rsaPubKey === 'string' ? body.rsaPubKey : ''
+        let challenge: string | null = null
+        try {
+          challenge = publicEncrypt(
+            {
+              key: rsaPubKey,
+              padding: constants.RSA_PKCS1_OAEP_PADDING,
+              oaepHash: 'sha256',
+            },
+            Buffer.from('stub-sign-initial-nonce', 'utf8'),
+          ).toString('base64')
+        } catch {
+          challenge = null
+        }
+        send(
+          challenge === null
+            ? null
+            : {
+                challengeId: 'stub-challenge-id',
+                challenge,
+                expiresAt: Date.now() + 120_000,
+              },
+        )
+        return
+      }
+
       if (pathname.endsWith('/security/sign/initial')) {
         if (typeof body.rsaPubKey === 'string') clientRsaPublicKey = body.rsaPubKey
         send(null)

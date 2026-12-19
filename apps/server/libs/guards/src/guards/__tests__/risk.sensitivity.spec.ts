@@ -334,6 +334,7 @@ describe('敏感度解析', () => {
       ['POST', '/auth/wechat/phone/change'],
       ['GET', '/auth/oauth/github/callback'],
       ['GET', '/auth/oauth/gitee/callback'],
+      ['POST', '/security/sign/challenge'],
       ['POST', '/security/sign/initial'],
       ['POST', '/security/sign/aes-key'],
       ['POST', '/security/sign/miniapp/key'],
@@ -473,6 +474,7 @@ describe('敏感端点清单 ↔ 真实路由对账（新增端点必须显式�
       'POST /auth/wechat/phone/change',
       'POST /auth/wechat/unbind',
       'POST /security/sign/aes-key',
+      'POST /security/sign/challenge',
       'POST /security/sign/initial',
       'POST /security/sign/miniapp/key',
     ])

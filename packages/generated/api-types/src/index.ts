@@ -272,6 +272,12 @@ export type AuthSecretKeys = components['schemas']['AuthSecretKeysResponseDTO']
 /** `POST /security/sign/aes-key` 响应（`aesKey` 是 RSA 信封字符串 + hkdfInfo）。 */
 export type SecuritySignAesKey = components['schemas']['SecuritySignSessionKeyResponseDTO']
 
+/**
+ * `POST /security/sign/challenge` 响应（R2 PoP 挑战：`challenge` 是提交公钥的 RSA-OAEP 密文，
+ * `force` 换钥时另有 `previousChallenge` 旧公钥密文；一次性、短 TTL）。
+ */
+export type SecuritySignChallenge = components['schemas']['SecuritySignChallengeResponseDTO']
+
 // ---------------------------------------------------------------- auth / mfa webauthn
 
 /**
