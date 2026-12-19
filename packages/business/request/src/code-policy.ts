@@ -308,8 +308,7 @@ export interface ResolveCodePolicyContext {
 
 /**
  * `40102 + meta.revokeReason === 'rotate'` 的并发轮换墓碑判定（refresh 原语内部重试一次）。
- * 错误策略归业务层：SDK 只保留 `isRotateRaceError` 注入点，三端 auth-sdk 组合根从本模块注入；
- * 端要终态由 `codeOverrides` 决定，本函数只做匹配。
+ * 错误策略归业务层：admin 的 refresh 外壳把它作为重试谓词；端要终态由 `codeOverrides` 决定。
  */
 export function isRotateRaceError(error: unknown): boolean {
   if (error === null || typeof error !== 'object') return false

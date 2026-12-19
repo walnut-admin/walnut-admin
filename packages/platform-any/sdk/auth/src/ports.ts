@@ -1,9 +1,4 @@
-import type {
-  AuthResponsePayload,
-  AuthSessionRecord,
-  SessionEndReason,
-  SignMaterial,
-} from './types'
+import type { AuthResponsePayload, AuthSessionRecord, SignMaterial } from './types'
 
 /** 注入时钟（毫秒）；默认 `Date.now`。 */
 export interface ClockPort {
@@ -69,9 +64,3 @@ export interface SignMaterialProvider<TMaterial extends SignMaterial = SignMater
   persist: (material: TMaterial) => void | Promise<void>
   clear: () => void | Promise<void>
 }
-
-/** 刷新失败时由端适配器注入的清理策略（错误码分类归业务层 / adapter，SDK 不内置错误表）。 */
-export type RefreshFailureClassifier = (
-  error: unknown,
-  context: { clearOnFailure: boolean },
-) => SessionEndReason | null

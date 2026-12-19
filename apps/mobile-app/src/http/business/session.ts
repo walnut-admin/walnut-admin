@@ -1,4 +1,3 @@
-import type { AuthClient } from '@walnut/auth-sdk'
 import type { BusinessFetchRequestConfig } from '@walnut/request/fetch'
 import type {
   SessionCredentials,
@@ -6,7 +5,7 @@ import type {
   SessionPort,
   SessionSnapshot,
 } from '@walnut/request/types'
-import type { MobileSessionClearedReason } from '@/session/auth-client'
+import type { MobileAuthClient, MobileSessionClearedReason } from '@/session/auth-client'
 import type { SessionStore, SignCredentials } from '@/session/session'
 import { AuthRoutes } from '@walnut/contract'
 import {
@@ -28,7 +27,7 @@ export interface MobileSessionBridgeDeps {
 export interface MobileSessionBridge {
   port: SessionPort
   /** `@walnut/auth-sdk` 会话状态机（测试 / 诊断用；页面不要直接消费）。 */
-  authClient: AuthClient<SignCredentials>
+  authClient: MobileAuthClient
   /** 单飞签发 / 复用 signKey（SDK 签名材料协调器）；40122 转 `SignChannelUnavailableError`。 */
   ensureSignKey: (force?: boolean) => Promise<SignCredentials>
   /** 直接刷新：SDK 单飞 / 陈旧守卫 + 旧 `clearOnFailure` 失败矩阵（能力拒绝保留、终态清态）。 */

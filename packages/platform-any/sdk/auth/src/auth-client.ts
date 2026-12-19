@@ -1,6 +1,5 @@
 import type {
   ClockPort,
-  RefreshFailureClassifier,
   RefreshLockPort,
   RefreshTransportPort,
   SessionPersistencePort,
@@ -34,19 +33,6 @@ export interface AuthClientPolicy {
   refreshSkewMs?: number
   /** 签名材料提前量（默认 0，由 adapter 显式传 native 60s）。 */
   signMaterialSkewMs?: number
-  /** 并发 40102-rotate 是否重试一次（默认 true；需同时注入 `isRotateRaceError`，否则不重试）。 */
-  retryRotateRace?: boolean
-  /** 刷新失败时默认是否清本地（默认 false；由业务层 / adapter 决定）。 */
-  clearOnRefreshFailure?: boolean
-  /**
-   * RT 来源：`record`（native：会话记录 / body RT，默认）或 `cookie`（admin：HttpOnly cookie，
-   * 会话记录里的 refreshToken 恒为空串，refresh 不以记录缺 RT 判失败）。
-   */
-  refreshTokenMode?: 'record' | 'cookie'
-  /** refresh 响应是否必须带新 RT（默认：`record` 模式 true，`cookie` 模式 false）。 */
-  requireRefreshTokenOnRefresh?: boolean
-  /** 40102-rotate 宽限期重试前的等待（ms，默认 0；admin 旧实现为 60）。 */
-  rotateRetryDelayMs?: number
   /**
    * 登录提交 / 会话清理时是否清空签名材料。
    * native 的 signKey 是会话级材料 → 默认 true；admin 的 aesKey 是设备级材料 → 设 false。
@@ -60,11 +46,6 @@ export interface AuthClientPolicy {
    * AT 的 `ct` 可能是 `admin-web` 或 `admin-desktop` → 传 `['admin-desktop']`。
    */
   allowedClientTypes?: readonly string[]
-  /**
-   * 端适配器注入的失败清理策略（错误码 → 是否清态）。返回 null 表示保留会话。
-   * 未注入时：`clearOnFailure` 为 true → `'expired'`，否则保留。
-   */
-  classifyRefreshFailure?: RefreshFailureClassifier
 }
 
 export interface AuthClientOptions<TMaterial extends SignMaterial = SignMaterial> {
@@ -85,10 +66,11 @@ export interface AuthClientOptions<TMaterial extends SignMaterial = SignMaterial
   /** 事件订阅；不含凭据。 */
   onEvent?: (event: AuthEvent) => void
   /**
-   * 40102-rotate 判定（由端 / 业务层注入；如 `@walnut/request/code-policy` 的 `isRotateRaceError`）。
-   * SDK 不内置错误码表：未注入时视为「不是 rotate 竞态」，不会自动重试。
+   * 这一条持久化记录是否具备可恢复的刷新凭据（restore 用）。
+   * 缺省 = record 模式（`refreshToken !== ''`）；admin 的 cookie RT 记录恒为空串 → 传 `() => true`。
+   * 只决定 restore 是否尝试刷新；**不**参与错误码 / 清态策略。
    */
-  isRotateRaceError?: (error: unknown) => boolean
+  canRestore?: (record: AuthSessionRecord) => boolean
 }
 
 export interface CommitAuthResponseOptions {
@@ -103,9 +85,12 @@ export interface CommitAuthResponseOptions {
 }
 
 export interface RefreshOptions {
-  /** 覆盖 policy.clearOnRefreshFailure（restore 传 false：离线保留会话）。 */
-  clearOnFailure?: boolean
   reason?: 'expired' | 'manual'
+  /**
+   * 本次 refresh 响应是否必须带新 RT（缺省 true）。admin 的 RT 在 HttpOnly cookie 里、响应不回 RT → 传 false。
+   * 业务侧是否重试 / 是否清态由 `@walnut/request/refresh-policy` 组合根决定，SDK 不处理。
+   */
+  requireRefreshToken?: boolean
   /**
    * 端侧 post-refresh 副作用（如 admin `AppCoreFn1()` 重拉权限），在单飞 refresh 成功提交后、
    * promise 结算前 `await` 一次；随首个调用方执行（并发调用共享同一 flight，不重复跑）。
@@ -117,6 +102,8 @@ export interface RefreshOptions {
 export interface RestoreOptions {
   /** AT 可用性提前量；缺省 policy.refreshSkewMs ?? 60s。 */
   skewMs?: number
+  /** 恢复触发的 refresh 是否必须回新 RT（缺省 true）；cookie RT 载体传 false。 */
+  requireRefreshToken?: boolean
 }
 
 /** 刷新提交的陈旧守卫快照：落盘前后都核对 version / 起始 AT。 */
@@ -147,7 +134,7 @@ export interface AuthClient<TMaterial extends SignMaterial = SignMaterial> {
     options?: CommitAuthResponseOptions,
   ) => Promise<AuthSnapshot>
 
-  /** 刷新：单飞 + 可选跨实例锁 + 版本/AT 守卫 + 40102-rotate 重试一次；不导航 / 不清态（除非策略指定）。 */
+  /** 刷新：单飞 + 可选跨实例锁 + 版本/AT 守卫 + 一次 issue；不重试、不导航、不清态。 */
   refresh: (options?: RefreshOptions) => Promise<AuthSnapshot>
 
   /** 签名材料：单飞 + TTL skew + force + 过期作废旧在途。接受 boolean 以对齐 SessionPort。 */
@@ -294,7 +281,7 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
   async function commitInternal(
     payload: AuthResponsePayload,
     commitOptions: CommitAuthResponseOptions,
-    refreshReason?: 'expired' | 'manual' | 'rotate-race',
+    refreshReason?: 'expired' | 'manual',
     guard?: SessionMutationGuard,
   ): Promise<CommitInternalResult> {
     const mode = commitOptions.mode ?? 'refresh'
@@ -400,7 +387,6 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
       const startRecord = options.persistence.readSession()
       const startAccessToken = startRecord?.accessToken ?? ''
       const guard: SessionMutationGuard = { version: startVersion, accessToken: startAccessToken }
-      const clearOnFailure = refreshOptions.clearOnFailure ?? policy.clearOnRefreshFailure ?? false
       const isStale = (): boolean => isGuardStale(guard)
       let committedSnapshot: AuthSnapshot | null = null
 
@@ -408,79 +394,28 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
         if (isStale()) return snapshot()
 
         const current = options.persistence.readSession()
-        const cookieMode = policy.refreshTokenMode === 'cookie'
-        if (current === null && !cookieMode) {
-          throw new AuthSessionError(
-            'MISSING_REFRESH_TOKEN',
-            'no refresh token available for this session',
-          )
-        }
-        if (!cookieMode && (current === null || current.refreshToken === '')) {
-          throw new AuthSessionError(
-            'MISSING_REFRESH_TOKEN',
-            'no refresh token available for this session',
-          )
-        }
-
-        let attempt = 0
-        for (;;) {
-          // 等待 rotateRetryDelayMs 期间可能已经重新登录 / 清理：不得再发起下一次 refresh。
-          if (isStale()) return snapshot()
-          try {
-            const payload = await options.refreshTransport.issueRefresh({
-              refreshToken: current?.refreshToken ?? '',
-            })
-            // 迟到响应：刷新期间重新登录 / 清理 / 刷新被作废 → 丢弃，不覆盖新会话。
-            if (isStale()) return snapshot()
-            const result = await commitInternal(
-              payload,
-              {
-                mode: 'refresh',
-                requireRefreshToken:
-                  policy.requireRefreshTokenOnRefresh ?? policy.refreshTokenMode !== 'cookie',
-              },
-              refreshOptions.reason ?? 'expired',
-              guard,
-            )
-            if (result.committed) committedSnapshot = result.snapshot
-            return result.snapshot
-          } catch (error) {
-            if (
-              options.isRotateRaceError?.(error) === true &&
-              attempt === 0 &&
-              policy.retryRotateRace !== false
-            ) {
-              attempt += 1
-              emit({ type: 'refresh:rotate-race', attempt })
-              const retryDelayMs = policy.rotateRetryDelayMs ?? 0
-              if (retryDelayMs > 0) {
-                await new Promise<void>((resolve) => {
-                  setTimeout(resolve, retryDelayMs)
-                })
-              }
-              continue
-            }
-            throw error
-          }
-        }
+        // 一次 issue（预算 / 重试 / 失败分类在 `@walnut/request/refresh-policy` 的组合根外壳）；
+        // 无刷新凭据时由 adapter 的 refreshTransport 决定抛错（如 AuthSessionError MISSING_REFRESH_TOKEN）。
+        const payload = await options.refreshTransport.issueRefresh({
+          refreshToken: current?.refreshToken ?? '',
+        })
+        // 迟到响应：刷新期间重新登录 / 清理 / 刷新被作废 → 丢弃，不覆盖新会话。
+        if (isStale()) return snapshot()
+        const result = await commitInternal(
+          payload,
+          {
+            mode: 'refresh',
+            requireRefreshToken: refreshOptions.requireRefreshToken ?? true,
+          },
+          refreshOptions.reason ?? 'expired',
+          guard,
+        )
+        if (result.committed) committedSnapshot = result.snapshot
+        return result.snapshot
       }
 
-      let result: AuthSnapshot
-      try {
-        result = options.lock ? await options.lock.runExclusive(run) : await run()
-      } catch (error) {
-        // 错误 → 动作表归业务层 / adapter（通过 classifyRefreshFailure 注入）；SDK 不内置码表。
-        const reason: SessionEndReason | null = policy.classifyRefreshFailure
-          ? policy.classifyRefreshFailure(error, { clearOnFailure })
-          : clearOnFailure
-            ? 'expired'
-            : null
-        if (reason !== null && !isStale()) {
-          await clearSession(reason)
-        }
-        throw error
-      }
-      // afterCommit 是成功提交后的端侧副作用，不属于刷新失败 / rotate 重试分类：
+      const result = options.lock ? await options.lock.runExclusive(run) : await run()
+      // afterCommit 是成功提交后的端侧副作用，不属于刷新失败（分类 / 重试在 request 外壳）：
       // 放在分类 catch 之外，且只在真正提交（非 stale 丢弃）后执行。
       if (committedSnapshot === null) {
         // 被新登录 / clear 作废：等已入队的会话变更完成，返回的 snapshot 才是最终会话，
@@ -532,20 +467,26 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
         return 'restored'
       }
 
-      if (record.refreshToken === '') {
+      const canRestore = options.canRestore ?? ((candidate) => candidate.refreshToken !== '')
+      if (!canRestore(record)) {
         await clearSession('expired')
         return 'expired'
       }
 
       status = 'restoring'
       try {
-        await refresh({ clearOnFailure: false, reason: 'expired' })
+        await refresh({
+          reason: 'expired',
+          ...(restoreOptions.requireRefreshToken === undefined
+            ? {}
+            : { requireRefreshToken: restoreOptions.requireRefreshToken }),
+        })
         status = 'authenticated'
         if (options.persistence.readSession() === null) return 'expired'
         emit({ type: 'session:restored', version })
         return 'restored'
       } catch {
-        // 离线 / 5xx：保留本地会话，由后续业务请求 40101 再刷新；终态由 classify 清态后返回 expired。
+        // 刷新失败不在这里分类 / 清态（策略在 request / adapter 的 refresh 外壳）；会话仍在 → offline。
         const alive = options.persistence.readSession() !== null
         status = alive ? 'authenticated' : 'anonymous'
         return alive ? 'offline' : 'expired'

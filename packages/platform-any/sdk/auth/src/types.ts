@@ -107,12 +107,11 @@ export interface AuthCredentials {
 /** 事件不含任何凭据 / raw / 签名。 */
 export type AuthEvent =
   | { type: 'session:login'; version: number; reason: 'login' | 'rotate' }
-  | { type: 'session:refreshed'; version: number; reason: 'expired' | 'manual' | 'rotate-race' }
+  | { type: 'session:refreshed'; version: number; reason: 'expired' | 'manual' }
   | { type: 'session:restored'; version: number }
   | { type: 'session:cleared'; reason: SessionEndReason; version: number }
   | { type: 'sign-material:issued'; expiresAt: number | null }
   | { type: 'sign-material:invalidated' }
-  | { type: 'refresh:rotate-race'; attempt: number }
   | { type: 'step-up:verified'; expiresAt: number }
   | { type: 'step-up:cleared' }
 

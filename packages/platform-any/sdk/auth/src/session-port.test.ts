@@ -14,7 +14,7 @@ import {
   deferred,
   makeJwt,
 } from './__tests__/fakes'
-import { createAuthClient, toSessionPort } from './index'
+import { AuthSessionError, createAuthClient, toSessionPort } from './index'
 
 const NOW = 1_700_000_000_000
 /** admin：admin-web 端、cookie RT、设备级 aesKey。 */
@@ -76,10 +76,9 @@ function setupAdmin(
     signMaterial: sign.provider,
     clock: { now: () => NOW },
     onEvent: collected.onEvent,
+    // cookie RT：记录里 refreshToken 恒空；restore 允许尝试刷新（admin adapter 注入）。
+    canRestore: () => true,
     policy: {
-      refreshTokenMode: 'cookie',
-      requireRefreshTokenOnRefresh: false,
-      clearOnRefreshFailure: false,
       clearSignMaterialOnLogin: false,
       clearSignMaterialOnSessionEnd: false,
       ...(options.policy ?? {}),
@@ -98,7 +97,7 @@ describe('admin cookie refresh mode', () => {
         return { accessToken: token }
       },
     }
-    const snapshot = await client.refresh()
+    const snapshot = await client.refresh({ requireRefreshToken: false })
     expect(transport.calls).toEqual([{ refreshToken: '' }])
     expect(snapshot.status).toBe('authenticated')
     expect(persistence.record).toEqual({
@@ -109,13 +108,21 @@ describe('admin cookie refresh mode', () => {
     })
   })
 
-  it('record mode still fails fast without an RT (native semantics unchanged)', async () => {
+  it('空 RT 前置检查已迁到 adapter transport：SDK 把空 RT 交给 transport，由 transport 抛 MISSING_REFRESH_TOKEN', async () => {
     const persistence = createFakePersistence({
       accessToken: 'at-old',
       refreshToken: '',
       sessionKey: 'sk-1',
     })
-    const transport = createTransport(async () => ({ accessToken: freshAt() }))
+    const transport = createTransport(async ({ refreshToken }) => {
+      if (refreshToken === '') {
+        throw new AuthSessionError(
+          'MISSING_REFRESH_TOKEN',
+          'no refresh token available for this session',
+        )
+      }
+      return { accessToken: freshAt(), refreshToken: 'rt-new' }
+    })
     const client = createAuthClient({
       clientType: 'mobile-app',
       persistence: persistence.port,
@@ -123,7 +130,7 @@ describe('admin cookie refresh mode', () => {
       clock: { now: () => NOW },
     })
     await expect(client.refresh()).rejects.toMatchObject({ code: 'MISSING_REFRESH_TOKEN' })
-    expect(transport.calls).toHaveLength(0)
+    expect(transport.calls).toEqual([{ refreshToken: '' }])
   })
 
   it('recoverable admin record (empty AT + sessionKey after reload) can refresh the AT back via cookie', async () => {
@@ -141,13 +148,13 @@ describe('admin cookie refresh mode', () => {
       refreshTransport: transport.port,
       signMaterial: sign.provider,
       clock: { now: () => NOW },
-      policy: { refreshTokenMode: 'cookie', requireRefreshTokenOnRefresh: false },
+      canRestore: () => true,
     })
 
     // 刷新页后：AT 未恢复、sessionKey 还在 → 记录非空（adapter 语义），可走 cookie 刷新。
     expect(client.getSnapshot().status).toBe('authenticated')
     expect(client.getCredentials().accessToken).toBe('')
-    await client.refresh()
+    await client.refresh({ requireRefreshToken: false })
     expect(client.getCredentials().accessToken).toBe(freshAt())
     expect(client.getCredentials().sessionKey).toBe('sk-recovered')
   })
@@ -167,18 +174,20 @@ describe('admin afterCommit post-refresh effect', () => {
       persistence: persistence.port,
       refreshTransport: transport.port,
       clock: { now: () => NOW },
-      policy: { refreshTokenMode: 'cookie', requireRefreshTokenOnRefresh: false },
+      canRestore: () => true,
     })
 
     let afterCommitCalls = 0
     let afterCommitVersion = -1
     const first = client.refresh({
+      requireRefreshToken: false,
       afterCommit: (snapshot) => {
         afterCommitCalls += 1
         afterCommitVersion = snapshot.version
       },
     })
     const second = client.refresh({
+      requireRefreshToken: false,
       afterCommit: () => {
         afterCommitCalls += 1
       },
@@ -204,11 +213,12 @@ describe('admin afterCommit post-refresh effect', () => {
       persistence: persistence.port,
       refreshTransport: transport.port,
       clock: { now: () => NOW },
-      policy: { refreshTokenMode: 'cookie', requireRefreshTokenOnRefresh: false },
+      canRestore: () => true,
     })
 
     let afterCommitCalls = 0
     const refreshing = client.refresh({
+      requireRefreshToken: false,
       afterCommit: () => {
         afterCommitCalls += 1
       },
@@ -340,8 +350,6 @@ describe('allowedClientTypes（admin web / desktop 同一份产物）', () => {
       clock: { now: () => NOW },
       policy: {
         allowedClientTypes: ['admin-desktop'],
-        refreshTokenMode: 'cookie',
-        requireRefreshTokenOnRefresh: false,
       },
     })
 

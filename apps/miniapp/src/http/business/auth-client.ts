@@ -4,24 +4,26 @@ import type {
   AuthEvent,
   AuthResponsePayload,
   AuthSessionRecord,
-  RefreshFailureClassifier,
+  AuthSnapshot,
+  RefreshOptions,
   SessionPersistencePort,
   SignMaterial,
   SignMaterialProvider,
 } from '@walnut/auth-sdk'
 import type { Axios } from '@walnut/http/instance'
+import type { RefreshFailureClassifier } from '@walnut/request/refresh-policy'
 import type { BusinessRuntime } from '@walnut/request/runtime'
 import type { SessionEndReason } from '@walnut/request/types'
 import type { SignCredentials } from '@/api/auth-token'
 import type { MiniAppSignKeyResponse, SignKeyRequester } from '@/api/wechat-sign'
-import { createAuthClient } from '@walnut/auth-sdk'
+import { AuthSessionError, createAuthClient } from '@walnut/auth-sdk'
 import {
   AuthRoutes,
   ClientType,
   WalnutAdminConstAppResponseCode as Code,
   SecurityRoutes,
 } from '@walnut/contract'
-import { isRotateRaceError } from '@walnut/request/code-policy'
+import { refreshWithPolicy } from '@walnut/request/refresh-policy'
 import {
   authCredentialStore,
   authTokenStore,
@@ -161,6 +163,39 @@ export const classifyMiniAppRefreshFailure: RefreshFailureClassifier = (
   return 'refresh-expired'
 }
 
+export interface MiniAppRefreshOptions extends RefreshOptions {
+  /** 单次 refresh 失败是否按 classifier 清态（旧 SDK 的 clearOnFailure；默认 false，classifier 仍会被调用）。 */
+  clearOnFailure?: boolean
+}
+
+/**
+ * miniapp 的 refresh 业务外壳（从 SDK 迁出）：40102-rotate **不重试**（单端单实例），失败按
+ * `classifyMiniAppRefreshFailure` 清态（40122 保留 / 其余清态）。SDK 只做一次 issue + merge + 单飞。
+ */
+export async function refreshMiniAppAuth(
+  client: AuthClient<MiniAppSignMaterial>,
+  options: MiniAppRefreshOptions = {},
+): Promise<AuthSnapshot> {
+  const { clearOnFailure, ...sdkOptions } = options
+  return refreshWithPolicy({
+    refresh: (afterCommit) =>
+      client.refresh({
+        ...sdkOptions,
+        ...(afterCommit === undefined ? {} : { afterCommit }),
+        requireRefreshToken: true,
+      }),
+    ...(sdkOptions.afterCommit === undefined ? {} : { afterCommit: sdkOptions.afterCommit }),
+    readGuard: () => ({
+      version: client.getSnapshot().version,
+      accessToken: client.getAccessToken(),
+    }),
+    readSnapshot: () => client.getSnapshot(),
+    clearSession: (reason) => client.clearSession(reason),
+    classifyFailure: classifyMiniAppRefreshFailure,
+    clearOnFailure: clearOnFailure ?? false,
+  })
+}
+
 export interface MiniAppAuthClientRuntimeDeps {
   getClient: () => Axios
   getRuntime: () => BusinessRuntime
@@ -212,37 +247,38 @@ export function createMiniAppAuthClient(
   const policy: AuthClientPolicy = {
     expectedClientType: ClientType.MINIAPP,
     signMaterialSkewMs: SIGN_KEY_EXPIRY_SKEW_MS,
-    refreshTokenMode: 'record',
-    // 非浏览器端每次刷新必须回新 RT（缺失即拒绝，避免继续用已轮换的旧 jti）。
-    requireRefreshTokenOnRefresh: true,
-    // miniapp 是单端单实例：40102-rotate 在端覆盖里是终态（清态回登录），没有多标签宽限重试。
-    retryRotateRace: false,
-    // 刷新失败收口走 `classifyMiniAppRefreshFailure`（40122 保留 / 其余清态）——旧端语义。
-    clearOnRefreshFailure: false,
-    classifyRefreshFailure: classifyMiniAppRefreshFailure,
     // signKey 是会话级材料：登录换会话 / 本地清理都要清（旧 clearSignCredentials 语义）。
     clearSignMaterialOnLogin: true,
     clearSignMaterialOnSessionEnd: true,
   }
 
-  return createAuthClient<MiniAppSignMaterial>({
+  const sdk = createAuthClient<MiniAppSignMaterial>({
     clientType: ClientType.MINIAPP,
     persistence: createMiniAppSessionPersistence(),
     refreshTransport: {
       // bare refresh 仍走新 request 管线（refresh 端点 refresh:'none' 不递归、silent）；RT 在
       // `x-refresh-token` 头由 env 端口从 store 注入。失败原样抛（带 code / meta）。
-      async issueRefresh(): Promise<AuthResponsePayload> {
+      async issueRefresh({ refreshToken }): Promise<AuthResponsePayload> {
+        // record 模式：没有 RT 时由传输层拒绝（旧 SDK 的 MISSING_REFRESH_TOKEN 前置检查迁到这里）。
+        if (refreshToken === '') {
+          throw new AuthSessionError(
+            'MISSING_REFRESH_TOKEN',
+            'no refresh token available for this session',
+          )
+        }
         return getClient().post<AuthResponsePayload>({ url: AuthRoutes.REFRESH })
       },
     },
     signMaterial: createMiniAppSignMaterialProvider(() => requester),
-    // 40102-rotate 判定由业务层提供（SDK 不内置码表）；miniapp 不重试 rotate
-    // （`retryRotateRace:false` + `MINIAPP_CODE_OVERRIDES` 把 rotate 当终态）。
-    isRotateRaceError,
     clock: { now: () => Date.now() },
     policy,
     onEvent: handleAuthEvent,
   })
+  // 重试（miniapp 无）/ 失败分类清态（classifier）在 request 外壳；SDK 只做一次 issue + 单飞 + 版本守卫。
+  return {
+    ...sdk,
+    refresh: (options = {}) => refreshMiniAppAuth(sdk, options),
+  }
 }
 
 let miniAppAuthClient: AuthClient<MiniAppSignMaterial> | null = null
