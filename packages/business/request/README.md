@@ -12,7 +12,7 @@
 > **2026-12-19 Round5 状态**：contract 全部码在 `DEFAULT_CODE_POLICY` 显式决策（exhaustive 测试守护，未知码才落默认 `business`）；
 > 逐码「类型 → 自动动作 → Web / Desktop / 小程序 / 手机 APP 表现」见
 > [四端错误码决策矩阵](../../../apps/docs/src/zh-CN/content/backend/permissions/error-code-matrix.md)（文档真源）。
-> `auth-sdk` 不再内置 40102-rotate 码值：`isRotateRaceError` 已迁到本包 `code-policy`，由三端 auth-sdk 组合根注入。
+> **2026-12-19 Round5 追补（`5d16f00f`，auth P1-5）**：新增 **`@walnut/request/refresh-policy`**（`refreshWithPolicy` / `RefreshFailureClassifier` / `RefreshGuard`）——40102-rotate 重试（admin 60ms 一次）、失败清态、afterCommit 错误隔离归本包；auth-sdk 只做一次 issue + merge + version / stale 守卫 + 单飞 + 清理 + 事件 + signMaterial；三端组合根包装 `refreshAdminAuth` / `refreshMiniAppAuth` / `refreshMobileAuth`。`isRotateRaceError` 在本包 `code-policy`，由 request refresh 外壳使用（不再注入 SDK）；`retryRotateRace` / `classifyRefreshFailure` / `clearOnRefreshFailure` / `refreshTokenMode` 等 SDK 选项已删除。
 
 目录组与职责分层见 [`packages/business/README.md`](../README.md)；架构设计与决策记录见本轮报告
 `verification-artifacts/2026-12-19-round3/reports/business-layer-design.md` 与 `request-layer-implementation.md`
@@ -55,6 +55,7 @@ apps/admin（UI：路由/通知/弹窗/store/i18n/登录协议/业务 API 函数
 | `@walnut/request/fetch`                            | `createBusinessFetchClient(options): BusinessFetchClient`（`request/get/post/put/patch/delete` + `runtime`）；`FetchLike` / `AbortController` / `resolveUrl` / `serializeQuery` 可注入；`_walnut` 与 axios 同义 |
 | `@walnut/request/runtime`                          | `createBusinessRuntime(options)`（transport-agnostic 的 `prepare / interpret / handleTransportError / isStale / endSession`）                                                                                   |
 | `@walnut/request/code-policy`                      | `DEFAULT_CODE_POLICY`、`resolveCodePolicy`、`classifyHttpStatus`、`isSuccessEnvelope`、`errorKindForPolicy`                                                                                                     |
+| `@walnut/request/refresh-policy`                   | `refreshWithPolicy`（重试一次 / 失败清态 / afterCommit 隔离）、`RefreshFailureClassifier`、`RefreshGuard`、`RefreshWithPolicyOptions`（Round5 追补 `5d16f00f`；auth-sdk 的 retry / clear 策略迁入）             |
 | `@walnut/request/endpoints`                        | `DEFAULT_ENDPOINT_RULES`、`createEndpointResolver`、`resolveEndpointPolicy`、`isRetryAllowed`                                                                                                                   |
 | `@walnut/request/end-session`                      | `createSessionEndCoordinator`（单飞 revoke once → clear once → onSessionExpired once）                                                                                                                          |
 | `@walnut/request/request-state`                    | `createRequestState` / `cloneRequestState` / `spendRetry` / `isStaleAttempt` / `withSentSession`                                                                                                                |
@@ -129,6 +130,16 @@ getAppAxios().request({ url, _walnut: { policy: { response: 'raw', auth: 'none',
 miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默认未接）——「无全局 toast」由端端口决定。
 **陈旧守卫**：`sentAccessToken`（与 `sentSessionVersion`）≠ 当前会话 → 迟到响应不做任何副作用（refresh / 重放 / 清态 / toast），
 以 `kind: 'stale-session'` 抛原 code/meta。匿名发出、当前仍匿名不 stale（40109 登录自愈 / 恢复期 40102 仍处理）。
+
+### 4.1 刷新重试 / 失败清态外壳（`@walnut/request/refresh-policy`）
+
+`refreshWithPolicy<TResult>(options)`（Round5 追补 `5d16f00f`；从 `@walnut/auth-sdk` 迁出的业务策略）：
+
+- `refresh`：调用 SDK 的**一次** `client.refresh()`（单飞 / 锁 / version / stale 守卫 / 落盘 / 事件仍在 SDK）；`afterCommit` 由外壳包装传入，抛错用 `WeakSet` 标记，**不重试 / 不分类 / 不清态**。
+- **重试**：`shouldRetry(error)` 命中 → `onRetry(1)` → 等 `retryDelayMs` → 若 `readGuard()` 的 version / AT 已变（新登录 / 清理）→ **不再发第二次**，有 `readSnapshot` 则返回当前快照；否则重试一次；第二次失败进入失败处理。
+- **失败清态**：最终失败若 guard 已陈旧 → 不清态；否则 `classifyFailure(error, { clearOnFailure })` 返回 reason → `clearSession(reason)`；无 classifier 时 `clearOnFailure:true` → `refresh-expired`（request 词表），否则保留。**只调 SDK 显式 `clearSession`**，SDK 的 `refresh()` 失败只原样抛错。
+- **三端组合根**：admin `refreshAdminAuth`（`shouldRetry: isRotateRaceError` + 60ms + 一次；`clearOnFailure:false`）；miniapp `refreshMiniAppAuth`（`classifyMiniAppRefreshFailure`：40122 保留 / 其余清；不重试）；mobile `refreshMobileAuth`（`classifyMobileRefreshFailure`：`refresh-expired` 词表；不重试；`bridge.refresh` 默认 `clearOnFailure:true`、`SessionPort.refresh` false）。
+- **测试**：`refresh-policy.test.ts` 9 条（重试 / 等待期 stale 返回快照 / 二次失败清态一次 / classifier 收到 `clearOnFailure` / 无 classifier 清与留 / 失败时 guard 已变不清 / afterCommit 抛 rotate 形状错误不重试不分类不清 / 成功 afterCommit 一次）。
 
 ## 5. 端口清单
 
@@ -209,11 +220,10 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
 - **默认启用，无 legacy 开关**：回滚 = `git revert` 本次移动端接入提交（新增 `./fetch` 为 additive；无 DB / 契约 /
   服务端 / wire 变更）。接入深度 / 行为对照 / 未接点见报告
   `verification-artifacts/2026-12-19-round3/reports/request-mobile-integration.md`。
-- **40102-rotate 匹配器**：`isRotateRaceError` 由本包 `code-policy` 提供，mobile / miniapp / admin 的 auth-sdk 组合根注入；
-  mobile 不重试 rotate（`retryRotateRace:false`），保持 canonical `refreshRace`（保留会话）。
+- **40102-rotate 匹配器 / 重试 / 清态**：`isRotateRaceError` 由本包 `code-policy` 提供，三端由 `refreshMobileAuth` / `refreshMiniAppAuth` / `refreshAdminAuth` → `refreshWithPolicy` 外壳使用（`5d16f00f`；不再注入 auth-sdk）；mobile 不重试 rotate，保持 canonical `refreshRace`（保留会话），失败清态按 `classifyMobileRefreshFailure`。
 - 行为差异（共享层收紧，既有 mobile 用例全绿）：`40102 + meta.revokeReason='rotate'` 不再清态；40101 触发的 refresh
   遇到 5xx / 网络错误保留会话（旧实现 `clearOnFailure:true` 会清）；`40100` 由 override 保留旧「只抛错不清态」；
-  直接 `client.refresh()` 仍保留旧 `clearOnFailure` 失败矩阵（restore 的 `clearOnFailure:false` 语义不变）。
+  直接 `client.refresh()` 现在**失败只抛错、不分类不清态**，恢复 / 刷新外壳由 `refreshMobileAuth` → `refreshWithPolicy` 负责（`bridge.refresh` 默认 `clearOnFailure:true`、`SessionPort.refresh` false）。
 - 端上仍未接：`onNotify` 只提供可选回调（mobile 旧端没有 toast，默认不展示）；`onMfaRequired` 等 MFA 路由仍由
   登录页按错误码分流；Android 真机 / 真后端 e2e 未在本轮重跑（见 §9）。
 
@@ -232,14 +242,13 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
 ## 8. 测试与门禁
 
 ```bash
-pnpm --filter @walnut/request test        # 7 files / 164 tests：code-policy(42) · request-state(11) · endpoints(12)
-                                          # · end-session(9) · runtime(56) · axios(17) · fetch(17)
+pnpm --filter @walnut/request test        # 8 files / 181 tests（2026-12-19 追补后口径；含 Round5 85 码 exhaustive、
+                                          # 类型 / login-intent / rotate 匹配器、refresh-policy 9 条、end-session / runtime 复核等）
 pnpm --filter @walnut/request types:check
-pnpm --filter @walnut/mobile-app test     # 32 files / 273 tests（基线 31/257 + fetch-client.request-layer 16）
+pnpm --filter @walnut/mobile-app test     # 39 files / 390 tests（2026-12-19 最终口径）
 pnpm --filter @walnut/mobile-app types:check
 pnpm --filter @walnut/mobile-app build
-pnpm --filter @walnut/admin test          # 45 files / 401 tests（基线 42/377 + 新增 overrides 12 / request-40011 5 /
-                                          # legacy-compat 2 + …）
+pnpm --filter @walnut/admin test          # 52 files / 450 tests（2026-12-19 最终口径）
 pnpm --filter @walnut/admin types:check
 pnpm --filter @walnut/admin build
 pnpm walnut boundaries
@@ -255,9 +264,7 @@ mock 传输）：首次 `enc:k0:p@ss` → 40011 → 重放 `enc:k1:p@ss`（新�
 ## 9. 未做 / 后续
 
 - **三端已接**：admin `./axios`；mobile `./fetch`（§7.1）；miniapp `createBusinessRuntime` + axios 胶水（§7.2）；`./axios` 只被 admin 消费。
-- **认证 / 会话 SDK 已落地并接入**：`@walnut/auth-sdk` 实现 `SessionPort`（admin / miniapp / mobile adapter 注入）；
-  `endSession` 单飞 / revoke / 错误码表 / 重试预算仍在 request，未复制进 SDK；40102-rotate 匹配器 2026-12-19 起也由
-  `@walnut/request/code-policy#isRotateRaceError` 注入（SDK 零码值）。
+- **认证 / 会话 SDK 已落地并接入；P1-5 追补（`5d16f00f`）**：`@walnut/auth-sdk` 只做一次 issue + merge + version / stale 守卫 + 单飞 + 清理 + 事件 + signMaterial；**重试 / 失败清态 / cookie 空 RT 已迁本包 `@walnut/request/refresh-policy`**（`refreshWithPolicy` / `RefreshFailureClassifier` / `RefreshGuard`），三端组合根 `refreshAdminAuth` / `refreshMiniAppAuth` / `refreshMobileAuth` 包装 `client.refresh()`；`isRotateRaceError` 由本包 `code-policy` 提供并在 refresh 外壳使用（不再注入 SDK）；`endSession` 单飞 / revoke / 错误码表 / 重试预算仍在 request。SDK 的 `restore()` 留作机制、无生产调用；`SessionEndReason` 词表 / A7 等仍未做（见 auth README §9）。
 - **四端错误码决策矩阵（2026-12-19）**：contract 全量码显式登记 + 端 override 差异 + 页面 UI 词表 / 文案来源 / 预算 / 未知码默认
   见 [matrix](../../../apps/docs/src/zh-CN/content/backend/permissions/error-code-matrix.md)；盘点脚本与报告在
   `verification-artifacts/2026-12-19-round5/{scripts,reports}`。
@@ -266,7 +273,7 @@ mock 传输）：首次 `enc:k0:p@ss` → 40011 → 重放 `enc:k1:p@ss`（新�
 - **未做**：notify 去重窗口（`dedupeMs` 可选项未实现，admin 保持每次失败一次 toast）；旧拦截器删除与 legacy A/B；
   40012 / 40122 之外的注入矩阵与 stale-session 真实 E2E；`_autoEncrypt*` 等旧字段迁入 `_walnut.policy`；
   共享默认表尚未含 mobile 的 unsigned / RT-header 白名单（mobile 端内 `business/policy.ts` 维护；miniapp 自有表）；
-  miniapp / mobile 真机与真实后端 E2E；桌面跨端 CUA（待报告）。
+  miniapp / mobile 真机与真实后端 E2E；桌面跨端 CUA（待报告）；`restore()` 移出 SDK / `SessionEndReason` 词表统一 / A7 跨实例锁去重（auth 侧，不属于本包）。
 - **仍待观察**：mobile 无 legacy 开关（回滚 = revert 接入提交）；admin / miniapp `USE_LEGACY_INTERCEPTORS` 默认 `false`，旧拦截器保留。
 - **已知边界**：无信封非 2xx 的展示文案由 admin `notify` 用 `msg`（`HTTP 502`）而非旧 i18n `app.ajax.502`（网关异常页路径；
   业务码信封路径文案不变）；40109 在 heal 被禁用时的 reject 文案统一为 `DUPLICATE_AUTH_HEALED_MESSAGE`（旧为 `[40109] msg`，

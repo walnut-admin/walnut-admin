@@ -16,6 +16,8 @@
 > NSIS 0.2.8 实际安装到 `D:\walnut-verify\installed-final`、loopback `47822` 与诊断页实测）；剩下的是真实更新首 tag、OS / LNA /
 > SmartScreen 人工验收与分发收口；壳保持薄，不要重写登录协议，也不要在壳里新造会话或权限判定。
 >
+> **2026-12-19 Round5 追记**：**RSA 四端复核确认只有 Web / Desktop 走设备 RSA + 浏览器签名 + 字段级信封**，miniapp / mobile 走 TLS + per-session `signKey`；desktop 复用 admin 产物，无第二套 RSA 代码（[四端覆盖矩阵](../shared/sign-four-end-coverage.md)）。admin 侧已**删除旧装 RSA 迁移 / 开关 / 旧 PEM 双读**，只保留新装 non-extractable 唯一路径（`479026ec`）；**R1 已落地**（`2d0f8b16`：`/security/sign/initial`、`/security/sign/aes-key`、`/security/rsa/public-key` 收窄 `admin-web` / `admin-desktop` + 非 AuthFlow Public 声明端 enforce；desktop 的 loopback `x-client-type: admin-desktop` 在允许集内）；**R1b 候选** `/auth/keys`、`/shared/ali/sts`；锁屏 `@DecryptRequest` 不盲目收窄；`x-client-type` 仍是自报、R2 匿名公钥覆盖不变；R2–R4 保留，**未单独跑真实 desktop E2E**。Round5 三段录屏包含 desktop（24.93s，[视频页](../monorepo/four-end-video-demos.md)）；**真实多标签 / 真实后端新装唯一路径 E2E、真实安装版完整登录回归、自动更新 / SmartScreen 仍为未做 / 人工门禁**（win-unpacked ≠ 安装版）。
+>
 > **2026-12-19 Round2 追记**：安装态真实登录 / 诊断 / Policy Center / 登出与受保护路由重定向经
 > `e2e-desktop-round2.md` 验证通过；Web → loopback 一键登录原被 Bot 守卫 40608 拦（主进程摘要请求未带 UA）。
 > 修复：主进程摘要请求显式带壳的 Chrome-like 第一方 UA（含 `@walnut/desktop/<version>`，
@@ -152,6 +154,7 @@
 - **扫码 / 快捷登录批次**：[自建扫码 + 本机桌面端一键登录计划](../plans/self-built-qr-device-login-plan.md)。
 - **执行顺序**：[Auth 全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)。
 - **本机命令与发布口径**：仓库内 `apps/desktop/README.md`。
-- **客户端共享 SDK（规划）**：[四端客户端 JSSDK 路线图](./client-sdk.md) ｜
-  [日志与可观测 SDK 路线图](./logging-sdk.md)。渲染层与 admin 共用认证 / 日志实现（desktop 不重复造）；
-  主进程日志（Node）另作 L4 适配。
+- **客户端共享 SDK**：[四端客户端 JSSDK 路线图](./client-sdk.md) ｜
+  [日志与可观测 SDK 路线图](./logging-sdk.md) ｜ [Round5 四 SDK 独立审计](../monorepo/sdk-audit-round5.md) ｜
+  [四端签名与加密覆盖矩阵](../shared/sign-four-end-coverage.md)。渲染层与 admin 共用认证 / 日志实现（desktop 不重复造）；
+  Round5 四包打包一致化（tsdown / 混淆单行 `.min.js` / verify，version 0.2.8）与审计状态见审计页；主进程日志（Node）另作 L4 适配。

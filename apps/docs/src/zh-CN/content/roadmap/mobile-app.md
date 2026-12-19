@@ -21,6 +21,8 @@
 > 已放开（管理员 OTP + MFA），admin-mobile 已删除；接下来是 debug APK 侧载真机验收（CAP / OPAQUE /
 > Keystore / 扫码）与商店发布另触发；商店发布（M3）本轮不做。
 >
+> **2026-12-19 Round5 追记**：**mobile 没有设备 RSA**（RSA 只在 Web / Desktop），走 TLS + per-session `signKey` + CAP / Device；`SignGuard` 不回落另一通道（[四端覆盖矩阵](../shared/sign-four-end-coverage.md)）。**storage 审计 P0-1 已修**（`b0e5f9df`）：`SecureStore.get` 解密失败只抛 `E_DECRYPT_FAILED`、不再 `reset()` 清空全部；显式 `clear()`；JS 单条失败只清该 key 缓存；AVD instrumentation **7/7**。**auth 审计 P1-1~4 已修**（`d8f25937` / `a2118928`；`prepare` 复核会话对 mobile 生效）；**P1-5 已落地**（`5d16f00f`：`refreshMobileAuth` → `@walnut/request/refresh-policy`；classifier 用 request 词表 `refresh-expired`；不重试 rotate；transport 补空 RT 检查；auth-sdk 只留机制；`restore()` 留作机制无生产调用）；A7 跨实例只串行不去重、mobile 直清 store、refresh timeout 等 P2 未做。**RSA R1 已落地**（`2d0f8b16`）：mobile 已认证 AT 与匿名调 `/security/sign/initial`、`/security/sign/aes-key`、`/security/rsa/public-key` 均 **40122**；`/security/sign/miniapp/key` 通道不变；**R1b 候选** `/auth/keys`、`/shared/ali/sts`；R2–R4 保留。**仍保留**：旧 v0.2.8 APK 数据 → 新桥接完整升级 E2E **未做**（当前证据 = Kotlin instrumentation + JS 单测；不能拿 Round4 的旧 APK 兼容窗口当升级 E2E）；mobile kid 轮换 / 零化 / anti-rollback、真机未做。Round5 录屏含 mobile（25.80s，[视频页](../monorepo/four-end-video-demos.md)）；当前单测 mobile 39 / 390（HEAD `aea31caa`）。见 [Round5 四 SDK 独立审计](../monorepo/sdk-audit-round5.md)。
+>
 > **2026-12-19 Round2 追记**：Android 模拟器 + stock debug APK（直连隔离后端 3314）真实复测修复并闭环：
 > F1 CORS 预检缺 `X-Sign-Mode` / `X-Sign-Key-Id`（契约 `RequestHeaders` 补两常量、CORS allowHeader 自动派生；
 > 重建 contract + server dist 后通过）；F2 冷设备首登风险锁 unlock 失败 40667（murlock 全局 `autoExtend` /
@@ -203,6 +205,7 @@
   [realm 能力矩阵统一计划](../plans/auth-realm-capability-unification-plan.md)。
 - **验收清单**：[移动端真机 / 现实环境验收清单](../plans/mobile-app-real-device-acceptance-checklist.md)。
 - **本机命令与现状边界**：仓库内 `apps/mobile-app/README.md`（已同步单载体与安全存储现状）。
-- **客户端共享 SDK（规划）**：[四端客户端 JSSDK 路线图](./client-sdk.md) ｜
-  [日志与可观测 SDK 路线图](./logging-sdk.md)。mobile-app 是认证 A1 的三端消费者之一；日志适配在 L4，
+- **客户端共享 SDK**：[四端客户端 JSSDK 路线图](./client-sdk.md) ｜
+  [日志与可观测 SDK 路线图](./logging-sdk.md) ｜ [Round5 四 SDK 独立审计](../monorepo/sdk-audit-round5.md) ｜
+  [四端签名与加密覆盖矩阵](../shared/sign-four-end-coverage.md)。mobile-app 是认证 SDK 的三端消费者之一；日志适配在 L4，
   原生崩溃 / 日志桥为登记项。

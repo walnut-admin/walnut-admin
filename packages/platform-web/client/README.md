@@ -97,7 +97,9 @@ const plain = await aesGcmDecrypt(key, cipher) // 解不开时返回 null，不�
 
 迁移细节：只检查 `legacyKeys` 白名单（其它 key 不读不删）；允许值 = 缺失 / 合法 v2（过期删掉也算 OK）/ 旧格式按旧 key 解密后写 v2（新 key + AAD + 回读校验）；任一键失败 → `failed` 且**保留旧 key** 供双读，已成功者已是 v2，`migrateLegacy()` 幂等重试；全部通过才 `deleteLegacyKey()`（删除失败 → `failed`，下次重试）；旧 key 只被读、不参与新写 / keyring / AAD；迁移后旧格式值 fail-closed（白名单键 → `missing-key`，其它 → `corrupt`，永不回退明文 / 静默 null）。
 
-**测试**：`src/persistent/storage-vault/web.test.ts`（11 tests：新装 non-extractable / 并发首启与 rotate / 迁移成功 / 部分失败双读 / 崩溃恢复 / legacy-readonly / RSA 响应端到端 / 无关 key 不动）、`idb/index.test.ts`（6 tests：IDB keyring + 迁移）、`enhance/index.test.ts`（3 tests）。`pnpm --filter @walnut/client test` = 21 files / 120 tests；`@walnut/admin` = 51 files / 436 tests。
+**测试**：`src/persistent/storage-vault/web.test.ts`（11 tests：新装 non-extractable / 并发首启与 rotate / 迁移成功 / 部分失败双读 / 崩溃恢复 / legacy-readonly / RSA 响应端到端 / 无关 key 不动）、`idb/index.test.ts`（6 tests：IDB keyring + 迁移）、`enhance/index.test.ts`（3 tests）。`pnpm --filter @walnut/client test` = **22 files / 128 tests**；`@walnut/admin` = **52 files / 450 tests**（2026-12-19 Round5 最终口径）。
+
+**Round5 审计修复**：`persistent/storage/async.ts` 的 `useAppStorageAsync.read()` 现将 `getItem` 纳入 try，单条 `corrupt / missing-key / unsupported / version` 读错误按缺失移除并重建默认值（`837c953d`）；`unavailable` / 未知错误仍 fail-closed。真实 `WebStorageVault` 坏 legacy 值自愈用例已补（`enhance/index.test.ts`）。见 [Round5 四 SDK 独立审计](../../../apps/docs/src/zh-CN/content/monorepo/sdk-audit-round5.md)。
 
 **已知残留**：admin 的 namespace / legacy allowlist 常量仍在本包 `persistent/idb/index.ts`（端 adapter 配置，不在 SDK）；若要进一步下沉到 `apps/admin`，需把配置注入 `createStorageVault` 并保证 AAD namespace 与既有安装（`walnut-admin.local-storage`）兼容，本轮不做。
 

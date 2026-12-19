@@ -58,6 +58,8 @@
 > **一句话判断**：小程序已具备「管理员 OTP + MFA 前置 / app 与 admin 统一 OPAQUE / 同域扫码确认 / 标准
 > CAP（cap-wx）」的完整工程链路；接下来是**真机兼容性验收（iOS / Android）**与运营观察；`admin-mobile` 已
 > 完全移除，无兼容层。
+>
+> **2026-12-19 Round5 追记**：**miniapp 没有设备 RSA**（RSA 只在 Web / Desktop），走 TLS + per-session `signKey` + CAP / Device（[四端覆盖矩阵](../shared/sign-four-end-coverage.md)）。**storage 审计 P1-2 已修**（`e0fb1d24`）：空 / 截断 keyring 不再当首次安装覆盖，只有 ENOENT 才视为缺失；keyring 写改 `.tmp` 回读 + `renameSync` + `.bak`；**`.bak` 只写不自动恢复**。**sign 审计 P2-3 已修**（`8de04de2`）：miniapp signer 把 `input.params` 序列化进签名 query，与 wire 共用同一 serializer。**auth 审计 P1-4 已修**（`a2118928`：`prepare` 复核会话）、P1-1~3 同批；**P1-5 已落地**（`5d16f00f`：`refreshMiniAppAuth` → `@walnut/request/refresh-policy`；classifier 保留 40122 保留 / 其余清态，不重试 rotate；transport 补空 RT 检查）；miniapp MFA 轮换缺 `requireRefreshToken` 等 P2 未做。**RSA R1 已落地**（`2d0f8b16`）：miniapp 已认证 / 匿名调 3 个 RSA 握手 / 公钥端点 → **40122**；`/security/sign/miniapp/key` 通道不变；**R1b 候选** `/auth/keys`、`/shared/ali/sts`；R2–R4 保留。**Round5 未录 miniapp 视频**（无导出录屏接口，未用截图假冒；截图仍入 [图库](../monorepo/four-end-screenshot-gallery.md)）；**40122 / 40109 / 40121 真实 DevTools 注入、TOTP `mfa_verify`、真机仍为未做**。当前单测 miniapp 61 / 610（HEAD `aea31caa`）。见 [Round5 四 SDK 独立审计](../monorepo/sdk-audit-round5.md)。
 
 ## 0. 定位与边界
 
@@ -207,6 +209,6 @@
   [ADR 0044 原生 CAP 与小程序 WX 门禁](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md) ｜
   [WXWebAssembly spike](../plans/miniapp-wxwebassembly-cap-opaque-spike.md)。
 - **本端开发约束**：仓库内 `apps/miniapp/AGENTS.md`。
-- **客户端共享 SDK（规划）**：[四端客户端 JSSDK 路线图](./client-sdk.md) ｜
+- **客户端共享 SDK**：[四端客户端 JSSDK 路线图](./client-sdk.md) ｜
   [日志与可观测 SDK 路线图](./logging-sdk.md)。miniapp 只可消费 `platform-any`；认证 A1 是三端消费者之一，
-  日志先接平台实时日志兜底（L4），包体预算与真机门禁不放松。
+  日志先接平台实时日志兜底（L4），包体预算与真机门禁不放松；Round5 审计 / 打包 / 覆盖见 [审计摘要](../monorepo/sdk-audit-round5.md)。

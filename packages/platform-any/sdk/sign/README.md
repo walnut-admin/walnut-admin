@@ -229,7 +229,7 @@ Round5 起，混淆策略 / seed / 单行与全局名硬约束收敛在 `@walnut
 
 ```bash
 pnpm --filter @walnut/sign-sdk build       # tsdown → obfuscate → verify-bundle（任一步失败即非 0）
-pnpm --filter @walnut/sign-sdk test        # 包级单测（RFC 4231 / 协议固定向量 / 端口 / admin 对拍）
+pnpm --filter @walnut/sign-sdk test        # 6 files / 69 tests（RFC 4231 / 协议固定向量 / 端口 / admin 对拍；2026-12-19 最终口径）
 pnpm --filter @walnut/sign-sdk test:bundle # 只重跑产物验证（需 dist 已存在）
 pnpm --filter @walnut/sign-sdk types:check
 ```

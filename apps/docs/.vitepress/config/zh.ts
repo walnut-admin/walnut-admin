@@ -349,6 +349,10 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '四端演示视频（Web / Desktop / 小程序 / Mobile）',
           link: '/content/monorepo/four-end-video-demos',
         },
+        {
+          text: 'Round5 四 SDK 独立审计与加固摘要',
+          link: '/content/monorepo/sdk-audit-round5',
+        },
         { text: '与参考仓 Z 的基建交叉对比', link: '/content/monorepo/reference-repo-comparison' },
         { text: '架构待办事项', link: '/content/monorepo/architecture-todo' },
         {

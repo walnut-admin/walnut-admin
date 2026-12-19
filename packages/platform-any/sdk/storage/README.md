@@ -3,7 +3,7 @@
 本地加密存储 **核心机制**：**记录 v2 + AAD**、**keyring generation / `kid` 轮换与双读**、**命名空间加密 KV（SecureVault）**。
 平台 adapter 不在本包：**Web adapter**（localStorage 记录 + IndexedDB keyring + 旧 extractable 主密钥迁移）位于 `packages/platform-web/client/src/persistent/storage-vault/`；miniapp / mobile adapter 在各自 app（§7）。
 
-> 日期：2026-12-19 Round5（分层收口）· 位置 `packages/platform-any/sdk/storage` · source-first（无 dist / IIFE） · 运行时依赖仅 `@walnut/crypto-sdk`。
+> 日期：2026-12-19 Round5（分层收口 + 审计加固）· 位置 `packages/platform-any/sdk/storage` · source-first；Round5 起统一 tsdown 构建（ESM / CJS / `.d.ts` / IIFE / 混淆单行 `.min.js`，见 §11） · 运行时依赖仅 `@walnut/crypto-sdk`。
 > 纯 TS：**不碰 DOM / wx / Capacitor / HTTP / UI / 业务码 / 业务存储 key**；平台原语（KV、keyring 持久化、跨标签锁）全部由调用方以端口注入 —— 红线测试机械扫描。
 > 相关：`@walnut/crypto-sdk`（AES-GCM / RSA 原语）、Web adapter `packages/platform-web/client/src/persistent/storage-vault/`（`web.ts` / `legacy.ts`）与 `client/src/persistent/{idb,enhance}`、`apps/docs/.../plans/storage-crypto-sdk-plan.md`。
 
@@ -121,12 +121,14 @@ Web adapter **不再从 SDK 导出**，完整实现与状态机在 `packages/pla
 
 ## 8. 测试与门禁（worktree 内实测）
 
+> **Round5 审计修复（HEAD `29736f64`）**：P0-1 mobile AAD 失败不再 `reset()` 清空全部（`b0e5f9df`）；P1-1 admin 坏值当缺失重建（`837c953d`）；P1-2 miniapp 空 / 截断 keyring fail-closed + 原子写 / `.bak`（`e0fb1d24`）；另修 `maxPlaintextBytes > 512KiB` 契约、`assertKeyringState`、rotate 写前校验（`e2580bb9`）。**仍未做**：旧 v0.2.8 APK → 新桥接完整升级 E2E、miniapp `.bak` 自动恢复、mobile kid 轮换 / 零化 / anti-rollback、exp 边界、Web Locks 写竞争。见 [Round5 四 SDK 独立审计](../../../../apps/docs/src/zh-CN/content/monorepo/sdk-audit-round5.md)。
+
 ```bash
-pnpm --filter @walnut/storage-sdk test        # 4 files / 47 tests（record / keyring / vault / red-line）
+pnpm --filter @walnut/storage-sdk test        # 4 files / 48 tests（record / keyring / vault / red-line；2026-12-19 最终口径）
 pnpm --filter @walnut/storage-sdk types:check
-pnpm --filter @walnut/client test             # 21 files / 120 tests（含 Web adapter 11 + idb/enhance 9）
+pnpm --filter @walnut/client test             # 22 files / 128 tests（含 Web adapter 11 + idb/enhance 9）
 pnpm --filter @walnut/client types:check
-pnpm --filter @walnut/admin test              # 51 files / 436 tests
+pnpm --filter @walnut/admin test              # 52 files / 450 tests
 ```
 
 - 用例矩阵：`record.test.ts`（KAT / AAD / 篡改 / 严格解析 / 超限）、`keyring.test.ts`（不可导出 / 并发首启 / 并发 rotate / retire / 跨标签 resolve / 畸形状态 / clearMemory）、`vault.test.ts`（KV / 过期 / 写失败回滚 / 回读回滚 / 写顺序 / 轮换+渐进重加密 / 旧 key 退役 / AAD 替换）、`red-line.test.ts`（导入白名单 / 无 DOM/wx/HTTP/console / 无业务码 / 无 admin key / 不导出 Web adapter / 无原始 key 导出 / 无 `extractable:true`）。

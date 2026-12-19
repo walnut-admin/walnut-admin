@@ -65,6 +65,7 @@ walnut-admin/
 > `kind-lib` + `platform-any` + `layer-infra`，不新造 platform tag。SDK 目录组现有 `sdk/sign`、`sdk/crypto`、`sdk/storage`、`sdk/auth`
 > 四个已落地子包（`@walnut/sign-sdk` / `@walnut/crypto-sdk` / `@walnut/storage-sdk` / `@walnut/auth-sdk`）；`auth` 已接 admin / miniapp / mobile，`storage` 已接 Web / admin / miniapp / mobile；见 [ADR 0053](./apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md) 与
 > [存储 / 加密 / 密钥 SDK 计划](./apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md)。
+> Round5 已完成四 SDK 独立审计与加固、四包统一 tsdown 打包（ESM / CJS / `.d.ts` / IIFE / 混淆单行 `.min.js` / verify，version 0.2.8）与 85 码错误码矩阵；入口见 [Round5 四 SDK 独立审计](./apps/docs/src/zh-CN/content/monorepo/sdk-audit-round5.md)、[四端签名与加密覆盖矩阵](./apps/docs/src/zh-CN/content/shared/sign-four-end-coverage.md) 与 [四端错误码决策矩阵](./apps/docs/src/zh-CN/content/backend/permissions/error-code-matrix.md)。
 
 > 架构决策见 [`apps/docs/src/zh-CN/content/`](./apps/docs/src/zh-CN/content/)：
 > [monorepo 架构](./apps/docs/src/zh-CN/content/monorepo/) · [ADR](./apps/docs/src/zh-CN/content/adr/) ·
