@@ -114,7 +114,8 @@ function pseudonym(ctx: PrivacyContext, kind: string, value: unknown): unknown {
     case 'person':
       return `成员-${hmacHex(ctx, 'person', value, 6)}`
     case 'device_id':
-      return `dev_${hmacHex(ctx, 'device_id', value, 16)}`
+      // 必须满足 sys_device 的 ck_device_device_id_form（^d1_[0-9a-f]{32}$）；同一原值跨表仍是同一假名
+      return `d1_${hmacHex(ctx, 'device_id', value, 32)}`
     case 'device_name':
       return `设备-${hmacHex(ctx, 'device_name', value, 8)}`
     case 'visitor':
@@ -127,8 +128,10 @@ function pseudonym(ctx: PrivacyContext, kind: string, value: unknown): unknown {
 }
 
 /** 敏感键（snake_case / camelCase 都认）：用于嵌套 JSON 递归掩码。 */
+// 请求头里的签名/设备指纹/随机数以及 authorization/cookie 也是敏感值（x-fingerprint 会与
+// app_monitor_user.visitor_id 同值），不能在 redacted 副本里原样残留。
 const SENSITIVE_KEY_PATTERN =
-  /pass(word|wd)?|secret|cipher|token|credential|(public|private)_?key|hash$|^email|e?mail|phone|mobile|^ip$|^ip_?history$|^ip_?whitelist$|^device|device_?id|device_?name|^location|^geo|avatar|openid|unionid|nick_?name|real_?name|full_?name|^name$|identifier|visitor_?id|user_?name|employee_?name/i
+  /pass(word|wd)?|secret|cipher|token|credential|(public|private)_?key|hash$|^email|e?mail|phone|mobile|^ip$|^ip_?history$|^ip_?whitelist$|^device|device_?id|device_?name|^location|^geo|avatar|openid|unionid|nick_?name|real_?name|full_?name|^name$|identifier|visitor_?id|user_?name|employee_?name|^authorization$|^cookie$|(^|[-_])(x[-_])?(sign|signature|fingerprint|nonce)$/i
 
 const COORD_KEY_PATTERN = /^(lat|lng|latitude|longitude|geo_?latitude|geo_?longitude)$/i
 

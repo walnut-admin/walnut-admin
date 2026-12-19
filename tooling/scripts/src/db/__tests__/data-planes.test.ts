@@ -607,7 +607,8 @@ describe('隐私模式（keep 默认 / redact 可选）', () => {
       },
       redact,
     )
-    expect(dev.device_id).toMatch(/^dev_[0-9a-f]{16}$/)
+    // 与 ck_device_device_id_form 同形：d1_ + 32 位小写 hex
+    expect(dev.device_id).toMatch(/^d1_[0-9a-f]{32}$/)
     expect(log.device_id).toBe(dev.device_id)
     expect(log.user_name).toBe(a.user_name)
     expect(dev.device_name).not.toContain('Alice')
@@ -641,5 +642,40 @@ describe('隐私模式（keep 默认 / redact 可选）', () => {
     expect(redacted.user_name).not.toBe(
       applyPrivacy('sys_user', row, createPrivacyContext('redact', 'another-pepper')).user_name,
     )
+  })
+
+  it('redact：app_error 请求头里的指纹/签名/随机数/凭据也不原样残留', () => {
+    const fingerprint = '0123456789abcdef0123456789abcdef'
+    const sign = 'a'.repeat(64)
+    const nonce = 'b'.repeat(32)
+    const red = applyPrivacy(
+      'app_error',
+      {
+        id: 'e1',
+        headers: {
+          host: 'demo.example.test',
+          'user-agent': 'Mozilla/5.0',
+          cookie: 'sid=abcdef',
+          authorization: 'Bearer xyz',
+          'x-fingerprint': fingerprint,
+          'x-sign': sign,
+          'x-nonce': nonce,
+        },
+      },
+      redact,
+    )
+    expect(red.headers).toMatchObject({
+      host: 'demo.example.test',
+      'user-agent': 'Mozilla/5.0',
+      cookie: '<redacted:10>',
+      authorization: '<redacted:10>',
+      'x-fingerprint': `<redacted:${fingerprint.length}>`,
+      'x-sign': `<redacted:${sign.length}>`,
+      'x-nonce': `<redacted:${nonce.length}>`,
+    })
+    const serialized = JSON.stringify(red.headers)
+    for (const raw of [fingerprint, sign, nonce, 'sid=abcdef', 'Bearer xyz']) {
+      expect(serialized).not.toContain(raw)
+    }
   })
 })
