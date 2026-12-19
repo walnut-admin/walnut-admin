@@ -228,9 +228,9 @@ export class QrController {
     return new AuthSuccessDTO({
       accessToken: result.accessToken,
       sessionKey: result.sessionKey,
-      ...(result.sessionExportKey === undefined
+      ...(result.sessionDataKey === undefined
         ? {}
-        : { sessionExportKey: result.sessionExportKey }),
+        : { sessionDataKey: result.sessionDataKey }),
       clientType: result.clientType,
     })
   }

@@ -46,30 +46,30 @@ describe('auth 响应 DTO：登录 vs 轮换', () => {
     expect(dto).toMatchObject({ accessToken: 'at', sessionKey: 'sk' })
   })
 
-  it('sessionExportKey 是登录 DTO 的可选字段（所有登录方式统一返回；轮换 DTO 没有）', () => {
-    expectTypeOf<AuthSuccessDTO>().toHaveProperty('sessionExportKey')
-    expectTypeOf<NonNullable<AuthSuccessDTO['sessionExportKey']>>().toEqualTypeOf<string>()
-    expectTypeOf<AuthTokenRotationDTO>().not.toHaveProperty('sessionExportKey')
+  it('sessionDataKey 是登录 DTO 的可选字段（所有登录方式统一返回；轮换 DTO 没有）', () => {
+    expectTypeOf<AuthSuccessDTO>().toHaveProperty('sessionDataKey')
+    expectTypeOf<NonNullable<AuthSuccessDTO['sessionDataKey']>>().toEqualTypeOf<string>()
+    expectTypeOf<AuthTokenRotationDTO>().not.toHaveProperty('sessionDataKey')
 
     const withKey = new AuthSuccessDTOValue({
       accessToken: 'at',
       sessionKey: 'sk',
-      sessionExportKey: 'ek',
+      sessionDataKey: 'ek',
     })
-    expect(withKey.sessionExportKey).toBe('ek')
+    expect(withKey.sessionDataKey).toBe('ek')
     expect(withKey.sessionKey).toBe('sk')
 
     // 旧端 / 未传该字段时：toPlain 序列化后不出现（不污染旧 wire 形状；不落成 null）
     const withoutKey = new AuthSuccessDTOValue({ accessToken: 'at', sessionKey: 'sk' })
-    expect(withoutKey.sessionExportKey).toBeUndefined()
+    expect(withoutKey.sessionDataKey).toBeUndefined()
     // 走真实 wire 序列化（JSON.stringify）：undefined 字段消失、带 key 的响应出现
-    expect(JSON.stringify(instanceToPlain(withoutKey))).not.toContain('sessionExportKey')
+    expect(JSON.stringify(instanceToPlain(withoutKey))).not.toContain('sessionDataKey')
     const plainWithKey = JSON.parse(JSON.stringify(instanceToPlain(withKey))) as {
-      sessionExportKey?: string
+      sessionDataKey?: string
     }
-    expect(plainWithKey.sessionExportKey).toBe('ek')
+    expect(plainWithKey.sessionDataKey).toBe('ek')
     expect(
       JSON.stringify(instanceToPlain(new AuthTokenRotationDTOValue({ accessToken: 'at' }))),
-    ).not.toContain('sessionExportKey')
+    ).not.toContain('sessionDataKey')
   })
 })

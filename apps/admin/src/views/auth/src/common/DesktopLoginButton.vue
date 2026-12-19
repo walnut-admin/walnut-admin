@@ -43,8 +43,8 @@ const deepLinkAvailable = canAttemptDesktopDeepLink()
 
 const flow = createDeviceLoginFlowController({
   api: deviceLoginApi,
-  onAuthorized: (accessToken, sessionKey, sessionExportKey) =>
-    userStoreAuth.ExecuteCoreFnAfterAuth(accessToken, sessionKey, sessionExportKey),
+  onAuthorized: (accessToken, sessionKey, sessionDataKey) =>
+    userStoreAuth.ExecuteCoreFnAfterAuth(accessToken, sessionKey, sessionDataKey),
   onFallback: () => emit('fallback'),
   // 40109：只撤当前设备 RT，不做全局静默登出；随后由 flow 重新发起。
   onExitOtherSession: async () => {

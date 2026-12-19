@@ -73,12 +73,12 @@ export type { RequestSignerOptions } from './request-signer'
 
 export {
   bytesToBase64Url,
-  deriveOpaqueSessionExportKey,
+  deriveOpaqueExportSessionDataKey,
   deriveStorageKek,
-  isSessionExportKey,
-  SESSION_EXPORT_KEY_BYTES,
-  SESSION_EXPORT_KEY_INFO,
-  SESSION_EXPORT_KEY_LENGTH,
+  isSessionDataKey,
+  SESSION_DATA_KEY_BYTES,
+  SESSION_DATA_KEY_INFO,
+  SESSION_DATA_KEY_LENGTH,
   STORAGE_KEK_INFO,
 } from './session-key'
 export type { StorageKekBinding } from './session-key'

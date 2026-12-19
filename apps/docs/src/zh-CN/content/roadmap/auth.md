@@ -296,25 +296,25 @@
 - **量级与排期**：C1 约 2–4 人日（含跨端决策矩阵、三端回归）；C2 约 3–5 天起（先一端试点，admin 可后接）；
   C3 只在触发条件成立时立项。**不追求三端一次性统一**，每端替换独立可回滚。
 
-### 2.9 S · 认证后会话加密 key（`sessionExportKey`；2026-12-19 Round6 已落地）
+### 2.9 S · 认证后会话加密 key（`sessionDataKey`；2026-12-19 Round6 已落地）
 
 **用户拍板**：所有认证方式在认证完成后返回一把专属于当前 session 的加密 key，用于端到端加密 /
 派生加密信息；OPAQUE 登录后的 client-only `exportKey` 客户端已可得（`@serenity-kit/opaque@1.1.0`；
 64B base64url、账号 + 口令稳定），但**当前统一实现不消费它**（见下）。
 
-**当前口径（已实现，本地 commit；Round6 `feat/session-export-key6`）**：
+**当前口径（已实现，本地 commit；Round6 `feat/session-data-key6`）**：
 
-- `AuthSuccessDTO.sessionExportKey?: string`（登录响应统一字段，base64url 32B）：**所有登录方式统一**
+- `AuthSuccessDTO.sessionDataKey?: string`（登录响应统一字段，base64url 32B）：**所有登录方式统一**
   由服务端生成独立随机 32B per-session key（OPAQUE / OTP / Google / GitHub / Gitee / 微信 / QR
   exchange / 桌面设备 claim 均返回）；与签名根 `sessionKey` 分离、不参与签名 / 校验、不落库、不写日志；
   **服务端可见 → 不是对服务端的 E2E 密钥**。
 - 只在登录响应出现；refresh / MFA / TOTP / WebAuthn 轮换（`AuthTokenRotationDTO`）不重发；旧字段
   `sessionKey` 保留不变（签名 / signKey / HKDF 派生零改动）。
 - 四端登录成功后接入内存 / 安全存储并清理：admin `app-security` 内存态（不写 storage / cookie）、
-  miniapp 内存模块 `getSessionExportKey()`、mobile-app 安全存储槽（Keystore）；登出 / 清会话清空，
+  miniapp 内存模块 `getSessionDataKey()`、mobile-app 安全存储槽（Keystore）；登出 / 清会话清空，
   refresh / rotate 保留。`@walnut/auth-sdk` 不改。
 - miniapp 本地存储 KEK：**不用** per-session key 做持久根（每次登录变 → 重登后旧密文不可读）；
-  keyring 继续设备级方案；`@walnut/sign-sdk` 预留 `deriveOpaqueSessionExportKey` /
+  keyring 继续设备级方案；`@walnut/sign-sdk` 预留 `deriveOpaqueExportSessionDataKey` /
   `deriveStorageKek`（基于 OPAQUE `exportKey` 的稳定根）作为**未来可选扩展**，当前未接入。
 - 取舍（为什么 OPAQUE 不单独走 client-only `exportKey`）：用户明确要求「OPAQUE 登录后返回的 key
   与其他登录方式逻辑统一」；若 OPAQUE 客户端自算而其他方式服务端下发，会形成两套 key 语义与消费
@@ -324,13 +324,13 @@
 **后续路线（未做 / 待拍板）**：
 
 - S1 真 E2E：以 OPAQUE `exportKey`（client-only 稳定秘密）为根做真正的端到端加密 / 备份
-  （RFC 9807 §10.4）；当前 `sessionExportKey` 不宣称 E2E。启用时需独立字段 / 协议与密钥迁移，
+  （RFC 9807 §10.4）；当前 `sessionDataKey` 不宣称 E2E。启用时需独立字段 / 协议与密钥迁移，
   不复用 server-visible key。
 - S2 存储 KEK：miniapp / mobile 本地持久加密 KEK 的稳定来源与冷启动 / 重验证方案（用户正在调研
   Telegram / Signal 等做法，待 lead 与用户再定）；候选：OPAQUE `exportKey` 绑定
   `realm/userId/deviceId`（`deriveStorageKek`），非 OPAQUE 回退设备级 keyring / OS Keystore，或
   每次登录重包 DEK。
-- S3 消费方：业务端使用 `sessionExportKey` 的会话内加密 / 派生流程待按业务需求接入；本轮只交付
+- S3 消费方：业务端使用 `sessionDataKey` 的会话内加密 / 派生流程待按业务需求接入；本轮只交付
   「认证完成 → key 下发 → 客户端保存 / 清理」的契约与状态。
 - S4 改密 / 重注册：OPAQUE `exportKey` 会变（真 E2E / KEK 启用后旧密文需迁移或 crypto-erase）；
   当前 per-session key 随会话结束自然失效，无迁移负担。
@@ -437,8 +437,8 @@
 14. **日志 / 可观测优先级与边界（2026-12-18，待裁）**：Sentry v11 的 `dataCollection` / `beforeSend` 未配置，
     建议先做隐私收紧小 PR；日志 SDK 建包、采集边界（假名 hash / 匿名登录前事件 / 保留期）与 owner 见
     [日志与可观测 SDK 路线图](./logging-sdk.md) §8。
-15. **认证后 session export key 的消费与真 E2E（2026-12-19 Round6 登记，待裁）**：统一
-    `sessionExportKey` 已落地（服务端 per-session 随机 32B，server-visible，不是 E2E）；OPAQUE
+15. **认证后 session data key 的消费与真 E2E（2026-12-19 Round6 登记，待裁）**：统一
+    `sessionDataKey` 已落地（服务端 per-session 随机 32B，server-visible，不是 E2E）；OPAQUE
     client-only `exportKey` 暂未消费。是否 / 何时以 `exportKey` 做真 E2E、miniapp / mobile 本地存储
     KEK 的稳定根与冷启动 / 重验证策略，待用户与 lead 评估 Telegram / Signal 等方案后拍板；当前
     keyring 不用 per-session key 当持久根。详见 §2.9。

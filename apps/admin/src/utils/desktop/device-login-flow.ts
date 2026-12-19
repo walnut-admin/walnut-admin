@@ -122,7 +122,7 @@ export interface IDeviceLoginFlowDeps {
   onAuthorized: (
     accessToken: string,
     sessionKey: string,
-    sessionExportKey?: string,
+    sessionDataKey?: string,
   ) => void | Promise<void>
   /** 40109 的「退出当前会话」入口（调用方接 signout API） */
   onExitOtherSession?: () => void | Promise<void>
@@ -517,9 +517,9 @@ export function createDeviceLoginFlowController(
         // verifier 已完成使命：清掉内存里的唯一秘密，再交给唯一会话入口。
         verifier = null
         try {
-          // `sessionExportKey` 为新增可选字段：旧服务端响应没有它时不传第三参（保持旧行为 / 旧测试）。
-          if (typeof data.sessionExportKey === 'string' && data.sessionExportKey !== '') {
-            await deps.onAuthorized(accessToken, sessionKey, data.sessionExportKey)
+          // `sessionDataKey` 为新增可选字段：旧服务端响应没有它时不传第三参（保持旧行为 / 旧测试）。
+          if (typeof data.sessionDataKey === 'string' && data.sessionDataKey !== '') {
+            await deps.onAuthorized(accessToken, sessionKey, data.sessionDataKey)
           } else {
             await deps.onAuthorized(accessToken, sessionKey)
           }

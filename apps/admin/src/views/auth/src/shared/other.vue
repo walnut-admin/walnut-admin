@@ -98,7 +98,7 @@ async function onOAuth(type: string) {
           await userStoreAuth.ExecuteCoreFnAfterAuth(
             res.data.accessToken,
             res.data.sessionKey,
-            res.data.sessionExportKey,
+            res.data.sessionDataKey,
           )
         }
 

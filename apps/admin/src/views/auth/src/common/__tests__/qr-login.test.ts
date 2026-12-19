@@ -263,13 +263,13 @@ describe('qr 登录状态机', () => {
     controller.dispose()
   })
 
-  it('exchange 响应带 sessionExportKey → 作为第三参透传给 onAuthorized（会话加密 key 不留在控制器）', async () => {
+  it('exchange 响应带 sessionDataKey → 作为第三参透传给 onAuthorized（会话加密 key 不留在控制器）', async () => {
     const api = createApi({
       status: vi.fn().mockResolvedValue(status('APPROVED', 1, { userNameMasked: 'r**t' })),
       exchange: vi.fn(async () => ({
         accessToken: 'new-access-token',
         sessionKey: 'new-session-key',
-        sessionExportKey: 'new-session-export-key',
+        sessionDataKey: 'new-session-data-key',
       })),
     })
     const onAuthorized = vi.fn()
@@ -282,9 +282,9 @@ describe('qr 登录状态机', () => {
     expect(onAuthorized).toHaveBeenCalledWith(
       'new-access-token',
       'new-session-key',
-      'new-session-export-key',
+      'new-session-data-key',
     )
-    expect('sessionExportKey' in controller).toBe(false)
+    expect('sessionDataKey' in controller).toBe(false)
 
     controller.dispose()
   })

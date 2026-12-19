@@ -66,8 +66,8 @@ export class AuthTokenRotationDTO {
  * 登录成功的**响应** DTO（OPAQUE / OTP / Google 等全部登录方式）。
  *
  * `sessionKey` 是会话签名派生根密钥（Redis 只存哈希、原文只在登录回传一次）；轮换响应
- * （`AuthTokenRotationDTO`）不含 `sessionKey` / `sessionExportKey`。
- * `sessionExportKey` 是**会话加密用途**的 per-session key（与 `sessionKey` 用途分离，不得用于签名）：
+ * （`AuthTokenRotationDTO`）不含 `sessionKey` / `sessionDataKey`。
+ * `sessionDataKey` 是**会话加密用途**的 per-session key（与 `sessionKey` 用途分离，不得用于签名）：
  * 所有登录方式统一由服务端生成独立随机 32B（base64url）返回；**服务端可见**，不是对服务端的 E2E 密钥；
  * OPAQUE 的 client-only `exportKey` 不参与本字段（保留未来真 E2E 扩展）。只在登录响应出现，
  * refresh / MFA / TOTP / WebAuthn 轮换不重发。
@@ -85,7 +85,7 @@ export class AuthSuccessDTO extends AuthTokenRotationDTO {
     validateOptions: { optional: true },
     swaggerOptions: {
       required: false,
-      title: 'per-session export key for client-side encryption',
+      title: 'per-session data key for client-side encryption',
       description:
         'Independent 32-byte base64url per-session encryption key, separate from the signing sessionKey. Returned at login for every login method (OPAQUE, OTP, Google, GitHub/Gitee, WeChat, QR, device claim); server-visible (not end-to-end to the server). Never reissued on refresh/MFA/rotate.',
     },
@@ -95,7 +95,7 @@ export class AuthSuccessDTO extends AuthTokenRotationDTO {
   @Transform(({ value }: { value: unknown }) => (value === null ? undefined : value), {
     toPlainOnly: true,
   })
-  sessionExportKey?: string
+  sessionDataKey?: string
 }
 
 class VueRouteMetaDTO extends IntersectionType(

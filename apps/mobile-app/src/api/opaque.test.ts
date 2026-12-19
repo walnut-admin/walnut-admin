@@ -274,7 +274,7 @@ describe('opaque login（统一 /auth/opaque/login/*）', () => {
     expect(flush).toHaveBeenCalled()
   })
 
-  it('opaque 登录同样消费服务端统一 sessionExportKey → 写入安全存储槽；clearAuthSession 清空', async () => {
+  it('opaque 登录同样消费服务端统一 sessionDataKey → 写入安全存储槽；clearAuthSession 清空', async () => {
     const { store } = createFlushStore()
     const EXPORT_KEY = Buffer.from(
       Uint8Array.from({ length: 64 }, (_, index) => (index * 17 + 2) & 0xff),
@@ -290,7 +290,7 @@ describe('opaque login（统一 /auth/opaque/login/*）', () => {
     })
     const { client } = createPostMock((url) => {
       if (url.endsWith('/start')) return { start: 'server-start', identifier: 'canonical-user' }
-      return { ...authSuccessResponse('app'), sessionExportKey: SERVER_EXPORT_KEY }
+      return { ...authSuccessResponse('app'), sessionDataKey: SERVER_EXPORT_KEY }
     })
     const api = createOpaqueApi({
       client,
@@ -305,14 +305,14 @@ describe('opaque login（统一 /auth/opaque/login/*）', () => {
     await api.login({ identifier: 'tester', password: 'password-1' })
 
     // 统一口径：OPAQUE 也取服务端字段（不是 exportKey 派生的 client-only key）
-    expect(store.getSessionExportKey()).toBe(SERVER_EXPORT_KEY)
-    expect(store.getSessionExportKey()).not.toBe(EXPORT_KEY)
+    expect(store.getSessionDataKey()).toBe(SERVER_EXPORT_KEY)
+    expect(store.getSessionDataKey()).not.toBe(EXPORT_KEY)
     // 会话记录（AT/RT/sessionKey/userName）不混入派生 key
     expect(JSON.stringify(store.getSession())).not.toContain(SERVER_EXPORT_KEY)
     expect(JSON.stringify(store.getSession())).not.toContain(EXPORT_KEY)
 
     store.clearAuthSession()
-    expect(store.getSessionExportKey()).toBe('')
+    expect(store.getSessionDataKey()).toBe('')
     expect(store.getSession()).toBeNull()
   })
 

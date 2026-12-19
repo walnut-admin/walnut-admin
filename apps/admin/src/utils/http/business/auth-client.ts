@@ -94,7 +94,7 @@ export function createAdminSessionPersistence(): SessionPersistencePort {
       // 业务 store / 路由 / socket / 广播由 SessionPort.clearSession 的 `Signout(false)` 收尾。
       useAppStoreUserAuth().clearTokens()
       useAppStoreSecurity().clearSessionKey()
-      useAppStoreSecurity().clearSessionExportKey()
+      useAppStoreSecurity().clearSessionDataKey()
     },
 
     getDeviceId(): string | null {

@@ -152,7 +152,7 @@ export namespace IStoreApp {
      * **只存内存**（不写 sessionStorage / localStorage / cookie / 日志）；登出清空、刷新页丢失。
      * OPAQUE 登录 = 客户端用 exportKey + AT sid 派生；其他登录方式 = 服务端登录响应返回。
      */
-    sessionExportKey: string
+    sessionDataKey: string
   }
 
   /**

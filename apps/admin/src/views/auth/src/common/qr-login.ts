@@ -88,7 +88,7 @@ export interface IQrLoginControllerDeps {
   onAuthorized: (
     accessToken: string,
     sessionKey: string,
-    sessionExportKey?: string,
+    sessionDataKey?: string,
   ) => void | Promise<void>
   /** 40109 的「退出当前会话」入口（调用方接 signout API） */
   onExitOtherSession?: () => void | Promise<void>
@@ -348,9 +348,9 @@ export function createQrLoginController(deps: IQrLoginControllerDeps): IQrLoginC
       if (disposed) return
 
       // 不自己写 token 存储：调用方必须走 `ExecuteCoreFnAfterAuth`（§3.3 第 5 条）。
-      // `sessionExportKey` 为新增可选字段：旧服务端响应没有它时不传第三参（保持旧行为 / 旧测试）。
-      if (typeof data.sessionExportKey === 'string' && data.sessionExportKey !== '') {
-        await deps.onAuthorized(data.accessToken, data.sessionKey, data.sessionExportKey)
+      // `sessionDataKey` 为新增可选字段：旧服务端响应没有它时不传第三参（保持旧行为 / 旧测试）。
+      if (typeof data.sessionDataKey === 'string' && data.sessionDataKey !== '') {
+        await deps.onAuthorized(data.accessToken, data.sessionKey, data.sessionDataKey)
       } else {
         await deps.onAuthorized(data.accessToken, data.sessionKey)
       }

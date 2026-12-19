@@ -356,10 +356,10 @@ export class DeviceIntentClaimResponseDTO {
     validateOptions: { optional: true },
     swaggerOptions: {
       required: false,
-      title: 'per-session export key for client-side encryption',
+      title: 'per-session data key for client-side encryption',
     },
   })
-  sessionExportKey?: string
+  sessionDataKey?: string
 
   @WalnutAdminDecoratorFieldEnum(() => DeviceClaimIssuedClientType, {
     validateOptions: { optional: true },

@@ -219,13 +219,13 @@ describe('device login 状态机', () => {
     controller.dispose()
   })
 
-  it('claim 成功响应带 sessionExportKey → 作为第三参透传给 onAuthorized（旧响应无该字段时仍只传两参）', async () => {
+  it('claim 成功响应带 sessionDataKey → 作为第三参透传给 onAuthorized（旧响应无该字段时仍只传两参）', async () => {
     const api = createApi({
       claim: vi.fn(async () =>
         claimResponse('CLAIMED', {
           accessToken: 'at-export',
           sessionKey: 'sk-export',
-          sessionExportKey: 'ek-export',
+          sessionDataKey: 'ek-export',
         }),
       ),
     })

@@ -119,7 +119,7 @@ export class AuthSharedService {
     // 认证后「会话加密 key」：所有登录方式（含 OPAQUE）统一由服务端签发独立随机 32B per-session
     // key（只进登录响应、不落库、不用于签名 / 校验；刷新与 MFA 轮换不重发；server-visible，非 E2E）。
     // OPAQUE client-only exportKey 仍留客户端，作为未来真 E2E 扩展（本轮不参与该字段）。
-    const sessionExportKey = randomBytes(32).toString('base64url')
+    const sessionDataKey = randomBytes(32).toString('base64url')
 
     // sessionKey 是会话签名派生根密钥（Redis 只存哈希、原文只回传给客户端一次）；
     // 打 sessionId 足以定位会话，打 key 等于把会话根密钥写进轮转日志。
@@ -227,7 +227,7 @@ export class AuthSharedService {
         refreshTokenJti,
         clientType: context.clientType,
         authSessionKey: authSessionKey.toString('base64'),
-        sessionExportKey,
+        sessionDataKey,
         sessionId,
       }
     } catch (error) {
