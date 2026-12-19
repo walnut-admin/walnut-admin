@@ -155,17 +155,21 @@ const config: KnipConfig = {
       project: ['src/**/*.ts', 'scripts/**/*.ts'],
       entry: ['src/iife.ts'],
     },
-    // 无状态密码学机制 SDK（纯 source-first；无 IIFE / 构建脚本）。入口由 `exports` 推导。
+    // 无状态密码学机制 SDK：`src/iife.ts` 是 tsdown 的单文件 IIFE 入口（不挂 package exports），显式登记成 entry。
+    // `scripts/` 是 tsdown 后处理 / 产物验证脚本（与 sign-sdk 同形）；公共入口由 `exports` 推导。
     'packages/platform-any/sdk/crypto': {
-      project: ['src/**/*.ts'],
+      project: ['src/**/*.ts', 'scripts/**/*.ts'],
+      entry: ['src/iife.ts'],
     },
-    // 认证 / 会话编排 SDK（纯 source-first；端口注入，无平台 API）。入口由 `exports` 推导。
+    // 认证 / 会话编排 SDK：`src/iife.ts` 是 IIFE 入口；其余公共入口（含子路径）由 `exports` 推导。
     'packages/platform-any/sdk/auth': {
-      project: ['src/**/*.ts'],
+      project: ['src/**/*.ts', 'scripts/**/*.ts'],
+      entry: ['src/iife.ts'],
     },
-    // 本地加密存储 SDK（纯 source-first；平台能力走注入端口，不碰 DOM / wx）。
+    // 本地加密存储 SDK：`src/iife.ts` 是 IIFE 入口；公共入口由 `exports` 推导。
     'packages/platform-any/sdk/storage': {
-      project: ['src/**/*.ts'],
+      project: ['src/**/*.ts', 'scripts/**/*.ts'],
+      entry: ['src/iife.ts'],
     },
     // 纯 `.ts`（WithValue 的 `.tsx` 已于 删除）：不写 `entry`，
     // `./valueCodec` 与 `./*` 两个 exports 会按 client / http 口径推导公共面。

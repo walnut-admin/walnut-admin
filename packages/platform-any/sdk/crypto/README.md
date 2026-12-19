@@ -216,17 +216,21 @@ export type CryptoErrorStage = 'parse' | 'rsa' | 'aes' | 'key'
 
 ```bash
 pnpm --filter @walnut/crypto-sdk test        # vitest run（node 环境真实 WebCrypto + Node crypto 对拍）
+pnpm --filter @walnut/crypto-sdk build       # tsdown → obfuscate → verify-bundle（任一步失败即非 0）
+pnpm --filter @walnut/crypto-sdk test:bundle # 只重跑产物验证（需 dist 已存在）
 pnpm --filter @walnut/crypto-sdk types:check # tsrs --noEmit
 pnpm --filter @walnut/crypto-sdk lint
 ```
 
-纯 TS / source-first：`exports` 直接指向 `src/index.ts`；**本轮不产出 ESM / CJS / IIFE**（`build` 是空操作 echo）。
-需要 IIFE 或混淆产物时另立配置（与 sign-sdk 的 tsdown/verify 独立）。consumer 由 Vite / Vue-TSC 直接读源码；
-注意 `@walnut/contract/crypto-wire` 是运行时依赖（长度常量真源），未构建 contract 时请走 `turbo test`（`^build`）或先 build contract。
+**运行时 source-first + 发布形态双轨**（Round5 起，与 sign-sdk 同形）：`exports` 同时带 `source` / `import` /
+`require` / `default`；admin / miniapp 的 Vite / weapp-vite 配置了 `source` 条件 → 开发与构建直接读
+`src/index.ts`（无需先 build）；`import` / `require` 指 `dist/index.js` / `dist/index.cjs`（Node / 未配
+`source` 条件的消费方走构建产物）。`types` 仍指 `src/index.ts`（仓库类型检查不依赖构建）。包版本随
+`pnpm-workspace.yaml` 单一 `versioning.fixed` 组（当前 `0.2.8`），无 SDK 私有发布版本。详见 §10。
 
 ## 7. 未做 / 已知限制
 
-- 无 IIFE / CJS / `.d.ts` 产物、无混淆、无 bundle 验证；无 npm 发布（private）。
+- 无 npm 发布（private）；ESM / CJS / `.d.ts` / IIFE / 混淆产物只落 gitignored 的 `dist/`，不随仓库提交。
 - 无 v2 信封（版本 / `kid` / AAD / 双读）、无 HPKE、无后量子；无服务端实现改动。
 - 无 `KeyStore` / `ServerKeyPort` 实现，无「自动取公钥 / 注册 / force / 失效 / 轮换」状态机（归 storage-sdk / auth-sdk / admin adapter）。
 - 无纯 JS AES / RSA 回退；`crypto.subtle` 不可用（或缺少当前操作所需方法）即 `unsupported`（非安全上下文 / 老 WebView 由上层能力探测处理）。
@@ -251,3 +255,34 @@ pnpm --filter @walnut/crypto-sdk lint
 `pnpm-workspace.yaml` 的 `versioning.fixed` + 既有 `packages/platform-any/sdk/*`；`tooling/commitlint-config` 的 `crypto-sdk` scope；
 `tooling/release/src/release/attribution.ts` 的 `'crypto-sdk'` 兜底；`knip.config.ts` 的 `packages/platform-any/sdk/crypto`；
 `apps/admin` 与 `packages/platform-web/client` 的 `workspace:*` 依赖；`tooling/scripts` 的 `check-turbo-cache` 嵌套 SDK 夹具。
+
+## 10. 构建 / 产物 / 版本（Round5）
+
+与 `@walnut/sign-sdk` 同一套打包口径：`tsdown`（Rolldown）出 ESM + CJS + `.d.ts` + 单文件 IIFE，
+`javascript-obfuscator` 后处理单行 `.min.js`，`verify-bundle` 在 Node VM 实测。共享的混淆策略 / 产物基线 /
+读数逻辑在 `@walnut/scripts/lib/sdk-bundle`；本包的包级向量与不变量在 `scripts/verify-bundle.ts`。
+
+```bash
+pnpm --filter @walnut/crypto-sdk build       # tsdown → obfuscate-iife → verify-bundle
+pnpm --filter @walnut/crypto-sdk test:bundle # 只跑产物验证（需 dist 已存在）
+```
+
+| 产物（`dist/`，gitignored） | 说明                                                                  |
+| --------------------------- | --------------------------------------------------------------------- |
+| `index.js` / `index.cjs`    | ESM / CJS；`@walnut/contract/crypto-wire` 已内联，无外部包依赖        |
+| `index.d.ts`                | 独立消费方的 d.ts；仓库类型检查仍走 `types: ./src/index.ts`           |
+| `walnut-crypto-sdk.iife.js` | tsdown 单文件 IIFE（压缩、未混淆；`globalName: WalnutCryptoSDK`）     |
+| `walnut-crypto-sdk.min.js`  | 单行混淆版（固定 seed 20261219；字符串数组 base64 + 标识符 hex 改名） |
+| `crypto-sdk-artifacts.json` | 大小 / gzip / 行数 / sha256 / 验证读数                                |
+
+- **IIFE 用途**：无构建工具的页面 / 外部端 / WebView 用 `<script src=".../walnut-crypto-sdk.min.js">` 引入，
+  取 `globalThis.WalnutCryptoSDK`；单文件、无外部依赖、target es2018（运行需要 `crypto.subtle` /
+  `TextEncoder` / `TextDecoder`；`crypto.subtle` 不可用即 `unsupported`，本包无纯 JS AES/RSA 回退）。
+- **verify-bundle**：AES-256-GCM 与 Node `aes-256-gcm` 参考实现逐字节一致；AES / RSA-OAEP / v1 信封在
+  ESM dist 与 VM IIFE 之间双向往返；AAD / tag / 密文篡改被拒绝（typed `CryptoError`）；混淆后保留
+  `WalnutCryptoSDK` 与公开 API 属性名、不保留内部标识符与明文常量（`AES_256_GCM` / `RSA-OAEP` /
+  `decrypt-failed`）。读数写入 `dist/crypto-sdk-artifacts.json`。
+- **source-first**：`source` 与 `types` 条件仍指 `src/index.ts`；只有 `import` / `require` / `default`
+  走 `dist/`。`pnpm build`（turbo）按 `^build` 先构建本包，再构建依赖它的 storage-sdk / apps。
+- **版本**：`version: 0.2.8` 与 fixed 组一致；不单独 bump、不引入 SDK 私有 V1/V2 发布字段；wire 协议
+  `v1` 名称与常量保持不变。

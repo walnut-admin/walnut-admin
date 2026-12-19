@@ -23,6 +23,13 @@
 > admin 的纯签名原语改为消费 SDK（构建 / 文档 / 测试见 [请求签名 SDK](../shared/sign-sdk.md) 与
 > [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md) 的 Implementation Progress）；A1 起的认证批次与 L1 起的日志批次仍未开工。
 >
+> **2026-12-19 Round5 更新（打包一致化）**：四个 SDK 统一为 `tsdown` 构建 —— ESM / CJS（+ `.d.ts`）+ 单文件
+> IIFE（`walnut-<sdk>.iife.js`）+ javascript-obfuscator 单行 `.min.js` + `verify-bundle`（Node VM 实测 /
+> 无外部依赖 / 同向量 / 混淆特征 / `<sdk>-artifacts.json`）；`build` 为 `tsdown && obfuscate && verify`，
+> `test:bundle` 可单跑。运行时 `source` 条件仍指 `src/`（admin / miniapp 源码直用）；包版本统一走 fixed 组
+> （当前 `0.2.8`），无 SDK 私有发布版本。详细读数见 gitignored
+> `verification-artifacts/2026-12-19-round5/reports/sdk-build-consistency.md`。
+>
 > **2026-12-19 Round3 更新**：
 > ① **业务请求层已落地**：新增 `@walnut/request` @ `packages/business/request`（与 platform-any / platform-web 同级的 `business` 目录组；不是 SDK、不新增 platform tag），admin（含 desktop 渲染层）默认接入；**真实 Web 28/28、signed-request-probe 4/4、analyzer 7/7；Desktop 安装版 18/18 + 12/12**；40011 自愈、40102-rotate、重放预算、陈旧守卫、`40122` 兼容 override、`USE_LEGACY_INTERCEPTORS` 回滚见 [ADR 0052](../adr/0052-client-business-request-layer-and-business-group.md)。**真实阻断**：Web 首跑暴露 `ensureSignMaterial(false)` 自等待死锁（登录表单不出现），经 `9bef81e9` 修复后 28/28；ADR 0051 Decision 1 / 2 的落地路径被 **部分取代**（认证编排暂停、请求层改由 business 承担）。**miniapp / mobile-app 尚未接入 request 层**。
 > ② **native 签名头收口为 v1 最小三头**：`X-Sign: v1.<kid>.<hmac>` + `X-Nonce` + `X-Timestamp`，不再发 `X-Sign-Mode` / `X-Sign-Key-Id`；服务端双解析（旧五头兼容窗口）；mobile 新 APK 冷设备全链路 + legacy 兼容 PASS、v1 4/4；miniapp auth-wasm 1/1、capture 10/10、v1 12/12、服务端 native 验签 52 + 浏览器 30；两端 40112 / 40113 = 0。

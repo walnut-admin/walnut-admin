@@ -2165,12 +2165,24 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
+      '@walnut/scripts':
+        specifier: workspace:*
+        version: link:../../../../tooling/scripts
       '@walnut/tsconfig':
         specifier: workspace:*
         version: link:../../../../tooling/tsconfig
       '@walnut/vitest-config':
         specifier: workspace:*
         version: link:../../../../tooling/vitest-config
+      javascript-obfuscator:
+        specifier: 'catalog:'
+        version: 5.4.2
+      rimraf:
+        specifier: 'catalog:'
+        version: 6.1.5
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.7(@volar/typescript@2.4.33(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2))(@vue/language-core@3.3.14)(oxc-resolver@11.24.2)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs5)(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)(vue-tsc@3.3.14(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2))
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0-beta.tsrs5
@@ -2190,15 +2202,24 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
+      '@walnut/scripts':
+        specifier: workspace:*
+        version: link:../../../../tooling/scripts
       '@walnut/tsconfig':
         specifier: workspace:*
         version: link:../../../../tooling/tsconfig
       '@walnut/vitest-config':
         specifier: workspace:*
         version: link:../../../../tooling/vitest-config
+      javascript-obfuscator:
+        specifier: 'catalog:'
+        version: 5.4.2
       rimraf:
         specifier: 'catalog:'
         version: 6.1.5
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.7(@volar/typescript@2.4.33(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2))(@vue/language-core@3.3.14)(oxc-resolver@11.24.2)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs5)(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)(vue-tsc@3.3.14(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2))
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0-beta.tsrs5
@@ -2221,6 +2242,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
+      '@walnut/scripts':
+        specifier: workspace:*
+        version: link:../../../../tooling/scripts
       '@walnut/tsconfig':
         specifier: workspace:*
         version: link:../../../../tooling/tsconfig
@@ -2255,15 +2279,24 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
+      '@walnut/scripts':
+        specifier: workspace:*
+        version: link:../../../../tooling/scripts
       '@walnut/tsconfig':
         specifier: workspace:*
         version: link:../../../../tooling/tsconfig
       '@walnut/vitest-config':
         specifier: workspace:*
         version: link:../../../../tooling/vitest-config
+      javascript-obfuscator:
+        specifier: 'catalog:'
+        version: 5.4.2
       rimraf:
         specifier: 'catalog:'
         version: 6.1.5
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.7(@volar/typescript@2.4.33(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2))(@vue/language-core@3.3.14)(oxc-resolver@11.24.2)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs5)(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)(vue-tsc@3.3.14(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2))
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0-beta.tsrs5

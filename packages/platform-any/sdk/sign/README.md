@@ -223,6 +223,10 @@ RequestHeaders.SIGN_KEY_ID // 'X-Sign-Key-Id'
 
 ## 构建（tsdown + 后处理）
 
+Round5 起，混淆策略 / seed / 单行与全局名硬约束收敛在 `@walnut/scripts/lib/sdk-bundle`（四 SDK 共享）；本包
+`scripts/obfuscate-iife.ts` 只做 javascript-obfuscator 加载与调用。`verify-bundle.ts` 仍保留 sign 的全量向量
+（18KB 原脚本），crypto / storage / auth 复用其中的无依赖 / 单行 / 混淆基线并各自补包级向量。
+
 ```bash
 pnpm --filter @walnut/sign-sdk build       # tsdown → obfuscate → verify-bundle（任一步失败即非 0）
 pnpm --filter @walnut/sign-sdk test        # 包级单测（RFC 4231 / 协议固定向量 / 端口 / admin 对拍）

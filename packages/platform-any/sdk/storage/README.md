@@ -137,3 +137,32 @@ pnpm --filter @walnut/admin test              # 51 files / 436 tests
 - **记录存放在调用方的 sync KV**：保持既有 key 语义；Web adapter 选择 localStorage（按原 key），miniapp 用 wx 存储，mobile 用原生 Keystore。代价（localStorage 体积 / 同步写 / 迁移时大量 key 改写）属各 adapter 取舍，核心不感知。
 - **why `ns` 同时写记录与 AAD**：AAD 绑定是防替换的核心；记录里带 `ns` 才能让 `clear()` / `keys()` 在共享 KV 上按 namespace 收口（即便 `ns` 被改，AAD 也会拒绝）。
 - **`refresh()` 每次 resolve 读持久端口**：换取「跨标签轮换 / 退役立即生效」；加密读写频率低时代价可接受（adapter 可自行优化）。
+
+---
+
+## 11. 构建 / 产物 / 版本（Round5）
+
+与 `@walnut/sign-sdk` 同一套打包口径：`tsdown`（Rolldown）出 ESM + CJS + `.d.ts` + 单文件 IIFE，
+`javascript-obfuscator` 后处理单行 `.min.js`，`verify-bundle` 在 Node VM 实测。共享的混淆策略 / 产物基线 /
+读数逻辑在 `@walnut/scripts/lib/sdk-bundle`；本包的记录向量与 AAD 不变量在 `scripts/verify-bundle.ts`。
+
+| 产物（`dist/`，gitignored）  | 说明                                                                                     |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| `index.js` / `index.cjs`     | ESM / CJS；`@walnut/crypto-sdk` 与其 `@walnut/contract/crypto-wire` 已内联，无外部包依赖 |
+| `index.d.ts`                 | 独立消费方的 d.ts；仓库类型检查仍走 `types: ./src/index.ts`                              |
+| `walnut-storage-sdk.iife.js` | tsdown 单文件 IIFE（压缩、未混淆；`globalName: WalnutStorageSDK`）                       |
+| `walnut-storage-sdk.min.js`  | 单行混淆版（固定 seed 20261219；字符串数组 base64 + 标识符 hex 改名）                    |
+| `storage-sdk-artifacts.json` | 大小 / gzip / 行数 / sha256 / 验证读数                                                   |
+
+- **IIFE 用途**：无构建工具的页面 / 外部端 / WebView 用 `<script src=".../walnut-storage-sdk.min.js">` 引入，
+  取 `globalThis.WalnutStorageSDK`；单文件、无外部依赖（含内联的 crypto-sdk AES-GCM），target es2018。
+  平台能力仍走注入端口（记录层本身只需 `crypto.subtle` / `TextEncoder` / `TextDecoder`）。
+- **verify-bundle**：v2 记录前缀 / AAD 域分隔 JSON 数组与源码契约逐字节一致；ESM 与 VM IIFE 的
+  `sealRecord` / `openRecord`、`parseRecord` / `encodeRecord` 双向往返且 canonical 字段顺序一致；
+  换命名空间 / 换记录 key / 换 AES key / 篡改密文 / 篡改 exp 均被拒绝（typed `StorageError`）；
+  混淆后保留 `WalnutStorageSDK` 与公开 API 属性名、不保留内部标识符与明文常量
+  （`walnut-storage-record-v2` / `walnut-storage:v2:` / `AES-256-GCM`）。读数写入 `dist/storage-sdk-artifacts.json`。
+- **source-first**：`source` 与 `types` 条件仍指 `src/index.ts`；只有 `import` / `require` / `default`
+  走 `dist/`；admin / miniapp 的 Vite / weapp-vite 配了 `source` 条件，开发与构建仍直接消费源码。
+- **版本**：`version: 0.2.8` 与 fixed 组一致；不单独 bump、不引入 SDK 私有 V1/V2 发布字段；记录格式 `v2`
+  是存储 wire 版本，不是包版本。

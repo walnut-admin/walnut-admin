@@ -9,6 +9,7 @@
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync, webcrypto } from 'node:crypto'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
@@ -250,6 +251,15 @@ async function main(): Promise<void> {
     !/@walnut\/(utils|contract)/.test(cjsText),
     'CJS dist 文本不含 @walnut/utils|contract 运行时引用',
   )
+  for (const [label, text] of [
+    ['IIFE', iifeText],
+    ['min', minText],
+    ['ESM', esmText],
+    ['CJS', cjsText],
+  ] as const) {
+    check(!/\beval\s*\(/.test(text), `${label} 产物不含 eval(...)`)
+    check(!/\bnew\s+Function\b/.test(text), `${label} 产物不含 new Function(...)`)
+  }
 
   // ---------- 2. IIFE 在无依赖沙箱里加载并签名（纯 JS 回退路径） ----------
   let sandbox: Record<string, unknown> = {}
@@ -266,6 +276,12 @@ async function main(): Promise<void> {
     failures.push(`VM 加载 IIFE 失败：${String(error)}`)
     console.error(`  ✗ VM 加载 IIFE 失败：${String(error)}`)
   }
+  // 外层 IIFE 包裹后，混淆器引入的 `_0x…` 辅助变量不得泄漏成全局；只允许声明的全局名。
+  const bareGlobalKeys = Object.getOwnPropertyNames(sandbox).sort()
+  check(
+    bareGlobalKeys.length === 1 && bareGlobalKeys[0] === 'WalnutSignSdk',
+    `VM 全局键恰为 WalnutSignSdk（实际：${bareGlobalKeys.join(', ') || '无'}）`,
+  )
   const fallback = sandbox.WalnutSignSdk as unknown as SdkShape | undefined
 
   // ---------- 3. WebCrypto 路径：VM 注入 crypto.subtle，记录成功调用 ----------
@@ -286,9 +302,13 @@ async function main(): Promise<void> {
   let cryptoSetup = ''
   let cryptoApi: SdkShape | undefined
   let cryptoContextRef: vm.Context | undefined
+  let cryptoInjectedGlobalKeys: string[] = []
   try {
     const loaded = loadIifeInVm(minText, { crypto: { subtle: recordedSubtle } })
     cryptoContextRef = loaded.context
+    cryptoInjectedGlobalKeys = Object.getOwnPropertyNames(loaded.sandbox)
+      .filter((key) => key !== 'crypto')
+      .sort()
     cryptoApi = loaded.sandbox.WalnutSignSdk as unknown as SdkShape
     // 跨 realm 的普通对象在 `isPlainObject`（prototype === Object.prototype）下不算 plain object；
     // 真实浏览器 / 小程序只有一个 realm，不会遇到；VM 验证时在 VM 内重新构造输入，贴近真实运行。
@@ -311,6 +331,10 @@ async function main(): Promise<void> {
     subtleImportOk > 0 && subtleSignOk > 0,
     `VM 注入 crypto.subtle 后实际走 WebCrypto（importKey=${subtleImportOk}, sign=${subtleSignOk}）`,
   )
+  check(
+    cryptoInjectedGlobalKeys.length === 1 && cryptoInjectedGlobalKeys[0] === 'WalnutSignSdk',
+    `VM 注入 crypto 后除 crypto 外全局键恰为 WalnutSignSdk（实际：${cryptoInjectedGlobalKeys.join(', ') || '无'}）`,
+  )
 
   // ---------- 4. ESM dist 加载 ----------
   const esm = (await import(
@@ -319,6 +343,14 @@ async function main(): Promise<void> {
   check(
     typeof esm.buildNativeSignHeaders === 'function',
     'ESM dist 可 import 并取到 buildNativeSignHeaders',
+  )
+  const require = createRequire(import.meta.url)
+  const selfEsm = (await import('@walnut/sign-sdk')) as unknown as SdkShape
+  const selfCjs = require('@walnut/sign-sdk') as SdkShape
+  check(
+    typeof selfEsm.buildNativeSignHeaders === 'function' &&
+      typeof selfCjs.buildNativeSignHeaders === 'function',
+    'Node exports 解析可用（import "@walnut/sign-sdk" / require "@walnut/sign-sdk"）',
   )
 
   // ---------- 5. 同向量：VM IIFE vs ESM dist vs Node crypto ----------
@@ -473,6 +505,14 @@ async function main(): Promise<void> {
     missingApis.length === 0,
     `混淆产物保留公开 API 属性名（缺失：${missingApis.join(', ') || '无'}）`,
   )
+  const runtime = fallback as unknown as Record<string, unknown> | undefined
+  const missingRuntimeApis = publicApis.filter(
+    (name) => runtime === undefined || !(name in runtime),
+  )
+  check(
+    missingRuntimeApis.length === 0,
+    `VM 全局对象保留全部公开 API 属性（缺失：${missingRuntimeApis.join(', ') || '无'}）`,
+  )
   check(/_0x[0-9a-f]+/i.test(minText), '混淆产物含 hex 改名标识符（_0x…）')
   check(
     !minText.includes('walnut-miniapp'),
@@ -515,6 +555,14 @@ async function main(): Promise<void> {
       },
       obfuscated: /_0x[0-9a-f]+/i.test(minText),
       walnutGlobalKept: minText.includes('WalnutSignSdk'),
+      vmGlobalKeys: bareGlobalKeys,
+      vmGlobalKeysWithoutInjectedCrypto: cryptoInjectedGlobalKeys,
+      noEvalOrNewFunction:
+        !/\beval\s*\(/.test(minText) &&
+        !/\bnew\s+Function\b/.test(minText) &&
+        !/\beval\s*\(/.test(iifeText) &&
+        !/\bnew\s+Function\b/.test(iifeText),
+      apiShapeComplete: missingRuntimeApis.length === 0,
       failures,
     },
     artifacts,
