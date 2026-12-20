@@ -140,12 +140,14 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://www.walnut-admin.com/api/syste
 `AUTH_OPAQUE_SECRET`**，不能随仓库发布。它的建立是显式的一次性操作（见
 [`backend/postgresql.md`](../apps/docs/src/zh-CN/content/backend/postgresql.md) 的「哪些数据刻意不在仓库里」）。
 
-> **2026-12-20 事故/核查（v0.3.1 生产 `sys_user_identity` 为 0 行）**：生产 `walnut_pg` 是只有 seed+demo
+> **2026-12-20 事故/核查（v0.3.1 生产 `sys_user_identity` 为 0 行；以下为修复前状态）**：生产 `walnut_pg` 是只有 seed+demo
 > 参考数据的库，23 个账号全无口令/邮箱/手机身份、无 MFA/会话；`root` / `developer` 账号与 root 角色分配也
 > 不存在，所以 visitor 登录 40103 的日志原因是 `credential-missing`（不是 OPAQUE key / Redis / 镜像）。
 > 修复：从本机 dev 库补建 root/developer 档案 + 角色 + root email/phone（login+security），再用**生产
 > env** 对 root/developer/admin/visitor 走真实 OPAQUE 注册（`db:seed:pg --admin` 同法）并自验握手；
 > visitor 恢复为登录页公示的 `2020abcd`；root 首次登录进入 `/mfa-required` 绑定 Authenticator/WebAuthn。
+> 修复后 25 users / 8 identities；该补建是 `diag/auth-state` 上的一次性运维脚本（不在本分支、不随发版自动执行；
+> 运行记录见 `verification-artifacts/2026-12-20-round9/reports/production-auth-incident-round10.md`）。
 > 教训：**每次新库 / 恢复库 / 这次之类数据平面部署后，必须显式跑一次 `pnpm walnut db:credential-check`
 > 并核对 `sys_user_identity` 非空**（demo 数据平面故意不带 credentials；`sys_log_auth` 176 行是 demo 种子，
 > 不能当作真实登录史）。生产运行时 `USER_ID_ENCRYPTION_KEY` / `USER_ID_HASH_SALT` 指纹可与本地

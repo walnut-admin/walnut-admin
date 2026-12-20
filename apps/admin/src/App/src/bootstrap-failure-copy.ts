@@ -24,7 +24,10 @@ export function getBootstrapFailureCopy(input: IBootstrapFailureCopyInput): IBoo
   if (input.code === 40608) {
     return {
       title: '当前浏览器被风控拦截',
-      stepLabel: '失败的步骤：sign（设备登记 / 签名握手）',
+      stepLabel:
+        input.step === 'sign'
+          ? '失败的步骤：sign（设备登记 / 签名握手）'
+          : `失败的步骤：${input.step}`,
       detail:
         '[40608] Bot Detected —— 浏览器 User-Agent 被识别为自动化 / 无头浏览器（如 HeadlessChrome）。\n' +
         '这不是签名算法失败（40112/40113），也不是数据库、Redis 或 OPAQUE 密钥故障。',

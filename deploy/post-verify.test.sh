@@ -145,6 +145,8 @@ run_case '扫描器路径 /boaform 500（通用 UA）→ PASS' 0 FAKE_NGINX_LOGS
 run_case '扫描器路径 /wp-admin 500（通用 UA）→ PASS' 0 FAKE_NGINX_LOGS="$WP_SCANNER_500"
 run_case '扫描器路径 5xx 与浏览器 /robots.txt 5xx 共存 → 失败' 1 FAKE_NGINX_LOGS="$BOAFORM_SCANNER_500
 $BROWSER_ROBOTS_500"
+run_case '应用路径 /auth 5xx（通用 UA）→ 仍失败' 1 FAKE_NGINX_LOGS='203.0.113.12 - - [t] "GET /auth HTTP/1.1" 500 572 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36" "-"'
+run_case '/admin 不属扫描器路径白名单 → 仍失败' 1 FAKE_NGINX_LOGS='203.0.113.13 - - [t] "GET /admin HTTP/1.1" 500 572 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36" "-"'
 run_case '爬虫 5xx 与浏览器 5xx 共存 → 失败' 1 FAKE_NGINX_LOGS="$OAI_ROBOTS_500
 $BROWSER_ROBOTS_500"
 run_case '路径含 Googlebot 不豁免浏览器 5xx → 失败' 1 FAKE_NGINX_LOGS='203.0.113.9 - - [t] "GET /Googlebot HTTP/1.1" 500 572 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "-"'

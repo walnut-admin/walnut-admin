@@ -191,7 +191,7 @@ BOT_UA_RE='OAI-SearchBot|GPTBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|anthropi
 # 这些请求路径不是本应用路由（同源 SecurityGuard 永久黑名单 + 常见路由器/框架扫描前缀）；按**请求行
 # 路径**排除，与 UA 无关。只列明确的扫描/探测前缀（段边界），不排除 `/`、`/auth`、`/api/*`、`/robots.txt`
 # 等应用/正常探测路径 —— 真实浏览器、未知 UA 在这些路径上的 5xx 仍 fail-closed。
-SCAN_PATH_TOKENS='admin|phpmyadmin|wp-admin|wp-login|wp-content|wp-includes|\.env|\.git|config|backup|console|actuator|manager|webadmin|boaform|cgi-bin|vendor/phpunit|HNAP1|setup\.cgi|GponForm|druid|solr|nacos'
+SCAN_PATH_TOKENS='phpmyadmin|wp-admin|wp-login|wp-content|wp-includes|\.env|\.git|config|backup|console|actuator|manager|webadmin|boaform|cgi-bin|vendor/phpunit|HNAP1|setup\.cgi|GponForm|druid|solr|nacos'
 
 scan_http_logs() {
   local c logs matched noise filtered rc n nb
