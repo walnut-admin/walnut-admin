@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
+import { ConfigService } from '@nestjs/config'
 import { AuthClientPolicyService } from '@walnut-server/auth'
 import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
@@ -9,7 +10,7 @@ import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { ClientType, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
@@ -17,11 +18,7 @@ import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/a
 import { OPAQUE_SETTING_KEY, opaqueSetting } from '../../helpers/auth-policy-fixtures'
 import { createApiApp } from '../../helpers/create-api-app'
 import { clearOtpSendQuota } from '../../helpers/otp-abuse'
-import {
-  computeDualFactorSign,
-  deriveApiSignKey,
-  generateNonce,
-} from '../../helpers/sign-handshake'
+import { buildSignV2TestHeaders } from '../../helpers/sign-handshake'
 
 /**
  * B2 · app realm OTP（手机 / 邮箱）真实 HTTP 全链（计划 auth-app-realm-otp-plan §10.2）。
@@ -80,6 +77,8 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
   let redis: ReturnType<AppTechRedisService['getClient']>
   let adminFixture: WalnutRootUserFixture | null = null
   let restoreSettings: (() => Promise<void>) | null = null
+  let apiPrefix = ''
+  let apiVersion: string | number = ''
   /** 首次 app 登录的三件套（后续 signKey / 受保护端点用例复用） */
   let nativeSession: {
     accessToken: string
@@ -95,6 +94,9 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
 
   beforeAll(async () => {
     app = await createApiApp()
+    const configService = app.get(ConfigService)
+    apiPrefix = configService.get<string>('app.api.prefix')!
+    apiVersion = configService.get<string>('app.api.version')!
     native = await WalnutApiClient.create(app)
     adminClient = await WalnutApiClient.create(app)
     verifyCodeService = app.get(AppTechCacheVerifyCodeService)
@@ -200,8 +202,8 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
   }
 
   /**
-   * 登录后无 cookie 的 miniapp browser-style 双因子签名请求（Round6：旧 signKey 已退役）：
-   * `X-Sign` 裸 64hex（HMAC over buildSignRaw，UA 固定 MINIAPP_SIGN_UA）+ Bearer AT +
+   * 登录后无 cookie 的 miniapp Sign v2 双因子签名请求（Round8：默认 required 后 v1 已 sunset）：
+   * `X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`（canonical 含固定 MINIAPP_SIGN_UA）+ Bearer AT +
    * `x-device-id`；设备 aesKey 来自 `native` 客户端的设备握手，sessionKey 来自登录响应。
    */
   async function nativeSignedRequest(
@@ -210,29 +212,23 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     auth: { accessToken: string; sessionKey: string },
     body?: unknown,
   ): ReturnType<WalnutApiClient['unsigned']> {
-    const timestamp = Date.now()
-    const nonce = generateNonce()
-    const raw = buildSignRaw({
+    const signed = buildSignV2TestHeaders({
       method,
-      path,
-      body,
-      timestamp,
-      nonce,
+      url: native.apiPath(path),
+      ...(body === undefined ? {} : { body }),
+      sessionKey: auth.sessionKey,
+      aesKey: native.handshakeAesKey,
       ua: MINIAPP_SIGN_UA,
+      apiPrefix,
+      apiVersion,
     })
-    const sign = computeDualFactorSign(
-      raw,
-      deriveApiSignKey(auth.sessionKey, native.handshakeAesKey, native.handshakeHkdfInfo),
-    )
 
     return withoutCookies(async () =>
       native.unsigned(method, native.apiPath(path), body, {
         authorization: `Bearer ${auth.accessToken}`,
         'x-client-type': ClientType.MINIAPP,
         'x-device-id': native.deviceId,
-        'x-sign': sign,
-        'x-nonce': nonce,
-        'x-timestamp': String(timestamp),
+        ...signed.headers,
         [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: native.capToken,
       }),
     )

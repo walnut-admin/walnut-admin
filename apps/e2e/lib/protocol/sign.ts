@@ -3,8 +3,8 @@
  * 移植；该文件的注释是逐条对照服务端实现的原始依据）。
  *
  * 与那份 helper 的差异只有两处，都是为了不复制真源：
- * - 签名原文用 `@walnut/utils/sign-raw` 的 `buildSignRaw` —— 它就是服务端 sign.guard 用的
- *   同一份纯函数（双端逐字节同源），不再手抄拼接规则；
+ * - 签名原文用 `@walnut/utils/sign-raw` 的 `buildSignV2Raw`（默认 required）/ `buildSignRaw`（v1
+ *   负路径）—— 它是服务端 SignGuard 用的同一份纯函数（双端逐字节同源），不再手抄拼接规则；
  * - 本文件不依赖 Nest / supertest：cookie jar 与 HTTP 由 lib/protocol/client.ts 负责。
  *
  */
@@ -80,6 +80,63 @@ export function computeDualFactorSign(raw: string, derivedKey: Buffer): string {
     .digest('hex')
 }
 
+/* -------------------------------------------------------------------------- */
+/* Sign v2（默认 required）请求 key 派生与 HMAC：对照 `@walnut/utils/sign-raw` 的         */
+/* `buildSignV2Info` + 服务端 `deriveSignV2*RequestKey`（HKDF purpose + epoch）。       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Sign v2 双因子请求 key（已登录）：
+ * `HKDF-SHA256(ikm = SHA256(base64decode(sessionKey)), salt = UTF8(aesKey),
+ * info = "walnut-reqsign-v2:req:<epoch>", 32)`。
+ */
+export function deriveSignV2RequestKey(
+  sessionKeyBase64: string,
+  aesKey: string,
+  epoch: number,
+): Buffer {
+  const sessionKeyHash = createHash('sha256')
+    .update(Buffer.from(sessionKeyBase64, 'base64'))
+    .digest()
+
+  return Buffer.from(
+    hkdfSync(
+      'sha256',
+      sessionKeyHash,
+      Buffer.from(aesKey, 'utf8'),
+      Buffer.from(`walnut-reqsign-v2:req:${epoch}`, 'utf8'),
+      32,
+    ),
+  )
+}
+
+/**
+ * Sign v2 匿名单因子请求 key（未登录）：
+ * `HKDF-SHA256(ikm = SHA256(UTF8(aesKey)), salt = UTF8(aesKey),
+ * info = "walnut-reqsign-v2:anon:req:<epoch>", 32)`。
+ */
+export function deriveSignV2AnonymousRequestKey(aesKey: string, epoch: number): Buffer {
+  const aesKeyBytes = Buffer.from(aesKey, 'utf8')
+  const ikm = createHash('sha256').update(aesKeyBytes).digest()
+
+  return Buffer.from(
+    hkdfSync(
+      'sha256',
+      ikm,
+      aesKeyBytes,
+      Buffer.from(`walnut-reqsign-v2:anon:req:${epoch}`, 'utf8'),
+      32,
+    ),
+  )
+}
+
+/** Sign v2 请求签名：`HMAC-SHA256(raw, derivedKey)`（小写 hex，进 `v2.<kid>.<hmac>`）。 */
+export function computeSignV2Sign(raw: string, derivedKey: Buffer): string {
+  return createHmac('sha256', Buffer.from(new Uint8Array(derivedKey)))
+    .update(raw, 'utf8')
+    .digest('hex')
+}
+
 /**
  * 解握手第二步的 aesKey 信封（rsa.service encryptResponseValueWithClientRsaPubKey 的逆）：
  * envelope = base64(JSON{ cipher: base64, key: base64 })，key = RSA-OAEP-SHA256(aesKey|iv|tag)
@@ -111,6 +168,25 @@ export function decryptAesKeyEnvelope(privateKeyPem: string, envelopeBase64: str
     decipher.update(Buffer.from(payload.cipher, 'base64')),
     decipher.final(),
   ]).toString('utf8')
+}
+
+/**
+ * 解 R2 PoP `/security/sign/challenge` 下发的 RSA-OAEP-SHA256 挑战密文（新公钥持有证明）：
+ * 伪客户端用本次提交公钥的配套私钥还原 nonce 明文，再回传 `/security/sign/initial`。
+ * 与服务端 `encryptSignInitialChallenge` / `decryptSignInitialChallenge` 同口径。
+ */
+export function decryptSignInitialChallenge(
+  privateKeyPem: string,
+  challengeBase64: string,
+): string {
+  return privateDecrypt(
+    {
+      key: privateKeyPem,
+      padding: constants.RSA_PKCS1_OAEP_PADDING,
+      oaepHash: 'sha256',
+    },
+    Buffer.from(challengeBase64, 'base64'),
+  ).toString('utf8')
 }
 
 /**

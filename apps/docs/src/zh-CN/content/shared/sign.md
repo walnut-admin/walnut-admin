@@ -11,12 +11,13 @@
 > 现行口径以[设备与请求安全](../backend/permissions/request-security.md)、[四端签名与加密覆盖矩阵](./sign-four-end-coverage.md)、
 > [请求签名 SDK](./sign-sdk.md) 为准；**v2 已实施**（[计划](../plans/request-signing-hardening-plan.md) / [ADR 0054（Accepted）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)）。
 > **Round7 追记（2026-12-20，已落地，收口 `b6c56772`）**：Sign v2（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 10 字段含 **UA** / `ticketId`；
-> wire body SHA-256；`kid=e<epoch>` 12h；默认 `dual` + 高敏清单；四端全量 + 匿名单因子）、一次性 step-up ticket（旧 15 分钟 `sensitive_op:*` 下线）、
+> wire body SHA-256；`kid=e<epoch>` 12h；Round7 时点默认 `dual` + 高敏清单（Round8 起默认 `required`，见下）；四端全量 + 匿名单因子）、一次性 step-up ticket（旧 15 分钟 `sensitive_op:*` 下线）、
 > 响应签名 `X-Response-Sign`、R2-B（旧钥 proof / reset）与旧签名退役均已实现 —— 见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md) 与
 > [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md)（已按实现更新）。
+> **Round8 追记（2026-12-20）**：`SIGN_V2_MODE` 默认改为 **`required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试）；SEC-5（nonce 验签后记录 + `/security/sign/challenge` 20 次 / 60s / IP 限流）；OTP-only 改密 reauth ticket 等价 proof（仅 `change-password/finish`，且仅账号无可用 step-up 方式时）；sign / 响应签名指标。见 [Round7 实现摘要 §13](../monorepo/round7-signing-hardening.md)。
 > 下文是 2026-11 的 v1 设计说明（含历史错误码 40111/40114/40115 与「AXIOS 拦截器」措辞）：**以 Round7 现状为准** ——
 > 错误码为 **40112 / 40113**（v2 越窗 40113；v1 越窗 40112）；请求层是 `@walnut/request`（旧 axios 拦截器已删）；`X-Sign-Ticket` 是一次性 step-up 票，
-> 与设备级 `SIGN_TICKET` cookie 无关；响应签名只签白名单内 v2 dual-factor 成功 JSON。**长期路线未实施**（per-session 非对称 / DPoP / RFC 9421 / mTLS / 自托管 / R1b）。
+> 与设备级 `SIGN_TICKET` cookie 无关；响应签名只签白名单内 v2 dual-factor 成功 JSON。**长期路线未实施**（per-session 非对称 / DPoP / RFC 9421 / mTLS / 自托管 / R1b）；**Round8 决策：DPoP / RFC 9421 A 暂不立项、条件触发**。
 
 ## 介绍
 
@@ -309,10 +310,12 @@ sequenceDiagram
 
 ## Round7 签名现状（2026-12-20，已实施）
 
+> **Round8 更新（2026-12-20）**：`SIGN_V2_MODE` 默认改 `required`（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试）；SEC-5（nonce 验签后记录 + `/security/sign/challenge` 20 次 / 60s / IP 限流）；OTP-only 改密 reauth 等价（仅 `change-password/finish` 且仅无可用 step-up 方式时）；sign / 响应签名指标。见页首 Round8 追记与 [Round7 实现摘要 §13](../monorepo/round7-signing-hardening.md)。
+
 - **请求**：`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac64hex>` + `X-Timestamp` + `X-Nonce`（32 hex）+ 可选 `X-Sign-Ticket`；
   canonical 为 `v2\n` + 10 个长度前缀字段 `METHOD, path, query, content-type, bodySha256Hex, timestamp, nonce, kid, ticketId, ua`（**UA 保留**）。
   body 取实际 wire 字节 SHA-256（`rawBody: true`）；`kReq` 双因子 = `HKDF(SHA256(sessionKey), aesKey, "walnut-reqsign-v2:req:<epoch>")`；匿名 = `anon:req:<epoch>`（`SHA256(aesKey)` 为 ikm）；`kid=e<epoch>` 12h。
-  v2 时间窗 past 120s / future 60s（越窗 **40113**）；nonce `SECURITY:SIGN:NONCE:V2:<kid>:<nonce>` TTL 240s；默认 `SIGN_V2_MODE=dual`（高敏清单 required v2，其余 v1 / v2 双读）；`off/observe/required` 可切换；无静默降级。
+  v2 时间窗 past 120s / future 60s（越窗 **40113**）；nonce `SECURITY:SIGN:NONCE:V2:<kid>:<nonce>` TTL 240s；**Round7 时点默认 `SIGN_V2_MODE=dual`**（高敏清单 required v2，其余 v1 / v2 双读）；**Round8 起默认 `required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试）；无静默降级。
 - **高敏 step-up**：40119（`challengeId` 120s / `reason`）→ `POST /security/sensitive/verify` → 45s 一次性 `st_…` → `X-Sign-Ticket` 重放一次 → Lua 原子消费 + 300s 墓碑。
   绑定 user/device/sid/realm/action/resourceHash/bodyHash/level/operationType；**旧 15 分钟 `sensitive_op:*` 下线**（不读不写、遗留键不放行）。
 - **响应签名**：`X-Response-Sign: v2.<kid>.<hmac>`；`resp-v2\n<len>:requestNonce\n<len>:status\n<len>:bodySha256Hex\n`；只签 v2 dual-factor 成功 JSON 白名单（`RESPONSE_SIGN_WHITELIST`），`Cache-Control: no-store`，CORS expose；客户端 fail-closed `40099 / response-signature`，不 refresh / 不清态 / 不重试；不签 sign-free / 匿名 / 错误壳 / 非 2xx / SSE / 文件。

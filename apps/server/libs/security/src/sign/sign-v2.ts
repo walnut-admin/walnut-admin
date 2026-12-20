@@ -83,13 +83,21 @@ export interface IWalnutSignV2RequestContext {
   nonce: string
 }
 
-/** 版本灰度模式：`observe`（双读不强制）→ `dual`（高敏清单强制 v2）→ `required`（全量 v2）；`off` = 回滚仅 v1。 */
+/**
+ * 版本匹配模式（Round8：v1 sunset，默认 `required`）：
+ * - `required`（默认）：全量已签名端点只收 v2；v1 一律 40112；
+ * - `dual`：仅 `requiredPaths` 高敏清单强制 v2，其余端点 v1/v2 短双读（显式迁移/兼容开关）；
+ * - `observe`：双读不强制，仅影子采样观测；
+ * - `off`：回滚仅 v1（拒 v2）。
+ * 以上非默认值都必须通过 `SIGN_V2_MODE` 显式开启，不存在按请求/按端点的自动降级。
+ */
 export type SignV2Mode = 'off' | 'observe' | 'dual' | 'required'
 
 /**
- * 默认「高敏先 required v2」端点清单（业务路径，剥离 `/{prefix}/v{version}`、无 query）。
- * 其余已签名端点 = dual（v1/v2 双读）。清单可被 `SIGN_V2_REQUIRED_PATHS` 整体覆盖（逗号分隔，`*` 通配）。
- * 只列已认证 / 高价值 / 敏感写；不包含 `/auth/mfa/verify`（MFA 挑战链在 v1 旧端仍在使用）与只读查询。
+ * dual 模式的「高敏 required v2」端点清单（业务路径，剥离 `/{prefix}/v{version}`、无 query）。
+ * Round8 默认 `required` 下全量端点要求 v2，本清单只作为显式 `SIGN_V2_MODE=dual` 回滚/兼容时
+ * 的强制子集保留（可被 `SIGN_V2_REQUIRED_PATHS` 整体覆盖，逗号分隔，`*` 通配）。
+ * 只列已认证 / 高价值 / 敏感写；不包含 `/auth/mfa/verify`（MFA 挑战链）与只读查询。
  */
 export const DEFAULT_SIGN_V2_REQUIRED_PATHS: readonly string[] = Object.freeze([
   '/auth/keys',
@@ -129,9 +137,10 @@ function parseRequiredPaths(raw: unknown): readonly string[] {
 }
 
 /**
- * 解析 `app.signV2` 配置（来自 env：`SIGN_V2_MODE` / `SIGN_V2_REQUIRED_PATHS` /
- * `SIGN_V2_SHADOW_SAMPLE_RATE`）。未配置 → 默认 `dual` + 默认高敏清单。
- * 非法 mode 按最严 `required` 处理（fail-closed，避免拼写错误悄悄削弱保护）。
+ * 解析 `app.signV2`（env：`SIGN_V2_MODE` / `SIGN_V2_REQUIRED_PATHS` / `SIGN_V2_SHADOW_SAMPLE_RATE`）。
+ * 未配置 → 默认 `required`（Round8 v1 sunset）；`dual|observe|off` 必须显式传入才生效；
+ * 默认高敏清单仅在 `dual` 下参与判定；影子采样默认 0。
+ * 非法 mode 按最严 `required` 处理（fail-closed，避免拼写错误悄悄削弱保护）；
  */
 export function resolveSignV2Config(raw?: {
   mode?: unknown
@@ -140,7 +149,7 @@ export function resolveSignV2Config(raw?: {
 }): ISignV2Config {
   const rawMode = typeof raw?.mode === 'string' ? raw.mode.trim().toLowerCase() : ''
   let mode: SignV2Mode
-  if (rawMode === '') mode = 'dual'
+  if (rawMode === '') mode = 'required'
   else if ((SIGN_V2_MODES as readonly string[]).includes(rawMode)) mode = rawMode as SignV2Mode
   else mode = 'required'
 
@@ -166,7 +175,10 @@ function normalizeSignV2PolicyPath(path: string): string {
   return (noTrailingSlash === '' ? '/' : noTrailingSlash).toLowerCase()
 }
 
-/** 路径是否命中 required-v2 清单（支持 `*` 通配；业务路径不含 query；大小写/尾斜杠归一）。 */
+/**
+ * 路径是否要求 v2：`required` 模式全量 true；`dual` 模式按清单匹配（支持 `*` 通配；
+ * 业务路径不含 query；大小写/尾斜杠归一）；`observe` / `off` 不强制。
+ */
 export function isSignV2RequiredPath(path: string, config: ISignV2Config): boolean {
   if (config.mode === 'required') return true
   if (config.mode !== 'dual') return false

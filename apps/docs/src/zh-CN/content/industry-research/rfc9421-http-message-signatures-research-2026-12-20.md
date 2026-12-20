@@ -1,5 +1,6 @@
 # RFC 9421 HTTP Message Signatures（+ RFC 9530 Content-Digest）调研：与 X-Sign v2 的映射与迁移评估（2026-12-20）
 
+> **Round8 决策状态（2026-12-20）**：**A 暂不立项 / 保持 X-Sign v2；RFC 9421 Profile v3 迁移保留条件触发（不排期）**；迁移粗估 18–37 人日，无外部互通驱动时不立项 —— 见 [RFC 9421 迁移计划](../plans/rfc9421-http-message-signatures-migration-plan.md)（§8）。本文正文保留 2026-12-20 调研时点的事实。
 > **定位**：用户明确「后续可能按 RFC 9421 这个 HTTP 标准改造现有设计和架构」；本文是**架构迁移调研**（不实施），
 > 配套分阶段计划见 [RFC 9421 迁移计划](../plans/rfc9421-http-message-signatures-migration-plan.md)。
 > **状态**：**本轮不实施、不改 X-Sign v2**；Round7 P0（Sign v2 / ticket / 响应签 / R2-B）**已落地**（收口 `b6c56772`）；RFC 9421 本身未实施（A 保留 v2 借鉴；B profile 18–37 人日）。

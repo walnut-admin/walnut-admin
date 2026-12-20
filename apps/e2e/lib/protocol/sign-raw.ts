@@ -1,5 +1,5 @@
 /**
- * `@walnut/utils/sign-raw` 的运行期桥。
+ * `@walnut/utils/sign-raw` 的运行期桥（v1 + v2 canonical）。
  *
  * 为什么不能直接 `import { buildSignRaw } from '@walnut/utils/sign-raw'`：
  * 该包的 `exports.import` 指向 **源码**（`./src/*.ts`，仓库里是「源码直消费」），
@@ -15,18 +15,8 @@ import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 
-interface SignRawModule {
-  buildSignRaw: (parts: {
-    method: string
-    path: string
-    query?: string
-    body?: unknown
-    timestamp: number
-    nonce: string
-    ua: string
-  }) => string
-  splitPathAndQuery: (url: string) => { path: string; query?: string }
-}
+/** 运行期走 `require` 条件（`dist/sign-raw.cjs`）；类型直接取包的公开导出，不手抄一份。 */
+type SignRawModule = typeof import('@walnut/utils/sign-raw')
 
 function load(): SignRawModule {
   try {
@@ -48,4 +38,8 @@ function load(): SignRawModule {
 const mod = load()
 
 export const buildSignRaw = mod.buildSignRaw
+export const buildSignV2Raw = mod.buildSignV2Raw
 export const splitPathAndQuery = mod.splitPathAndQuery
+export const signV2EpochForTimestamp = mod.signV2EpochForTimestamp
+export const signV2KidForEpoch = mod.signV2KidForEpoch
+export const formatSignV2Envelope = mod.formatSignV2Envelope

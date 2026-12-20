@@ -605,9 +605,9 @@ export const ENV_REGISTRY: readonly IEnvRegistryEntry[] = Object.freeze([
     'SIGN_V2_MODE',
     'crypto',
     'enum',
-    'Sign v2 灰度：off（仅 v1，回滚）/ observe（双读不强制）/ dual（默认，高敏清单强制 v2）/ required（全量 v2）',
+    'Sign v2 版本模式：required（默认，全量 v2，v1 sunset）/ dual（高敏清单强制 v2，其余双读）/ observe（双读不强制）/ off（仅 v1，回滚）',
     {
-      default: 'dual',
+      default: 'required',
       consumers: ['app.config', 'security/sign/sign-v2', 'guards/sign.guard'],
     },
   ),
@@ -615,7 +615,7 @@ export const ENV_REGISTRY: readonly IEnvRegistryEntry[] = Object.freeze([
     'SIGN_V2_REQUIRED_PATHS',
     'crypto',
     'csv',
-    'required-v2 高敏端点清单覆盖（逗号分隔业务路径，`*` 通配；缺省用内置清单）',
+    'dual 模式的 required-v2 高敏端点清单覆盖（逗号分隔业务路径，`*` 通配；缺省用内置清单）',
     { consumers: ['app.config', 'security/sign/sign-v2', 'guards/sign.guard'] },
   ),
   optionalEnv(

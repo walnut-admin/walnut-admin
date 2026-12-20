@@ -41,7 +41,7 @@
 | [四端演示视频](./four-end-video-demos.md) | 流程录屏 |
 | [Round5 四 SDK 审计](./sdk-audit-round5.md) | 审计与加固 |
 | [Round6 实现摘要](./round6-native-rsa-exportkey.md) | native RSA 等 |
-| [Round7 实现摘要](./round7-signing-hardening.md) | Sign v2 等 |
+| [Round7/8 实现摘要](./round7-signing-hardening.md) | Sign v2 等 |
 | [Round7 流程媒体](./round7-flow-media.md) | 小程序 DevTools 实录 |
 | [架构待办事项](./architecture-todo.md) | 工程债 |
 

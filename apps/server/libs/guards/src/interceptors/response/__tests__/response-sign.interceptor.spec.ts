@@ -1,6 +1,7 @@
 import type { CallHandler, ExecutionContext } from '@nestjs/common'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
+import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
 import { deriveSignV2ResponseKey } from '@walnut-server/security'
 import {
   RESPONSE_SIGN_HKDF_INFO_PREFIX as CONTRACT_RESPONSE_SIGN_HKDF_INFO_PREFIX,
@@ -88,6 +89,7 @@ interface HarnessOptions {
   body?: unknown
   /** 发送前替换 res.json 实参（模拟字段加密后的最终对象）。 */
   finalBody?: unknown
+  metrics?: AuthMetricsService
 }
 
 function createHarness(options: HarnessOptions = {}) {
@@ -139,6 +141,7 @@ function createHarness(options: HarnessOptions = {}) {
   const interceptor = new WalnutAdminInterceptorResponseSign(
     reflector as never,
     configService as never,
+    options.metrics,
   )
   const next: CallHandler = { handle: () => of(options.body ?? OK_BODY) }
 
@@ -511,5 +514,30 @@ describe('response-sign 拦截器开关：扩展白名单 / 失败韧性', () =>
     const context = { getType: () => 'rpc' } as unknown as ExecutionContext
     const stream = interceptor.intercept(context, { handle: () => of({ ok: true }) })
     await expect(firstValueFrom(stream)).resolves.toEqual({ ok: true })
+  })
+
+  it('sign/response 指标：成功签名记 signed；错误壳记 skipped', async () => {
+    const metrics = new MetricsService()
+    const authMetrics = new AuthMetricsService(metrics)
+
+    const signed = await createHarness({ metrics: authMetrics }).run()
+    expect(signed.headers['x-response-sign']).toBeDefined()
+
+    const errorShell = await createHarness({
+      metrics: authMetrics,
+      body: { data: null, code: 40000, msg: 'bad request', requestId: 'req-err' },
+    }).run()
+    expect(errorShell.headers['x-response-sign']).toBeUndefined()
+
+    const responseMetric = (await metrics
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.signResponses)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    expect(responseMetric.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ labels: { result: 'signed' }, value: 1 }),
+        expect.objectContaining({ labels: { result: 'skipped' }, value: 1 }),
+      ]),
+    )
   })
 })

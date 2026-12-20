@@ -281,11 +281,20 @@ canonical 的自动动作：`refresh` / `sign` / `duplicateAuth` 每请求最多
 - **40099 `kind='response-signature'`**：客户端响应验签失败（缺头 / 畸形 / 错 nonce / 错 status / kid 不符 / body 被改 / 缺凭据）；`BusinessRequestError` 的 **kind 是 `response-signature`**（不是普通 `request-invalid`）；**不 refresh / 不清态 / 不自动重试 / 不扣重试预算**，按业务错误提示。普通 40099（参数等）仍走 `request-invalid`。
 - **40119 `meta.reason`**：一次性 step-up ticket 的六种失败原因（`ticket_missing` / `ticket_invalid` / `ticket_expired` / `ticket_unknown` / `ticket_replayed` / `ticket_binding_mismatch`）；`meta` 增 `challengeId` / `challengeExpiresAt`；客户端的 `StepUpPort.verify` 返回 `{ ticket, expiresAt }` 后重放一次（`X-Sign-Ticket`）。每请求 `stepUp` 预算 1 次、不循环。
 - **40000**（`business.auth.*`）：`sensitiveChallengeInvalid` / `sensitiveChallengeMismatch` / `verificationFailed` / `verifyMethodNotAllowed` / `noVerifyMethodAvailable`；`POST /security/sensitive/verify` 缺 `challengeId` → **40099**。校验失败不消费 challenge（可原地重试）。
-- **SEC-1 / SEC-4**：required-v2 4 条改参数路由 + 路径大小写 / 尾斜杠 / query 归一（`isSignV2RequiredPath`；`normalizeResponseSignPath` 同步）；**默认 `dual` + 高敏清单强制 v2；其余 v1/v2 短双读；响应签仅 v2 dual；v1 扁平 canonical 碰撞仍为已知残余（仅 v2 修）**；reset fresh-login 要求**完整登录 + MFA 已验**（`mfaVerified===false && mfaSetup!==false` 的 MFA-pending 不算；≤5min、refresh 不续期）。**响应签白名单收紧**：`admin-user-write` / `admin-role-write` 排除 `list|export|import|template`（POST `/system/user/list`、`/system/role/list`、`/system/user/export` 不签；contract 66 passed）。
+- **SEC-1 / SEC-4**：required-v2 4 条改参数路由 + 路径大小写 / 尾斜杠 / query 归一（`isSignV2RequiredPath`；`normalizeResponseSignPath` 同步）；**Round7 时点默认 `dual` + 高敏清单强制 v2；其余 v1/v2 短双读；响应签仅 v2 dual；v1 扁平 canonical 碰撞仍为已知残余（仅 v2 修）**（Round8 起默认 `required`，见 Round8 追记）；reset fresh-login 要求**完整登录 + MFA 已验**（`mfaVerified===false && mfaSetup!==false` 的 MFA-pending 不算；≤5min、refresh 不续期）。**响应签白名单收紧**：`admin-user-write` / `admin-role-write` 排除 `list|export|import|template`（POST `/system/user/list`、`/system/role/list`、`/system/user/export` 不签；contract 66 passed）。
 - **R2-B**：旧 proof 缺 / 错 / 旧指纹变 → **40099**；reset 无 fresh-login 且无内联凭据 → **40119**；设备不匹配 → **40605**；8 次 / 60s → **42900**；内联凭据 / 方式问题 → **40000**。**F2**：`SIGN_RESET` 免签（miniapp `SIGN_FREE_URLS`）；miniapp / mobile reset 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}` —— reset 的 40119 **没有 `challengeId`**，不进入通用 step-up 页；40119 只认 fresh-login 或显式内联凭据（admin `resetSignKey({method,credential})`；mobile 无 UI 入口；miniapp 无内联入口 / 自动 reset 仅 fresh-login 生效）；**miniapp 自动 reset 未 E2E 验证**（原 fake transport 覆盖不到；已加 miniapp-business / mobile policy 测试）。
 - **40400 NOT_FOUND**：`/security/sign/miniapp/key` 已删除（不再 40122）；旧 `signKey*` 响应字段消失。
 - **未变更**：40118 锁定页、40119 的 `StepUpPort` 原生指引页（Round6 时是「不采集验证码」；Round7 改为采集验证码并换 ticket 的直接 UI）、40122 realm / capability 语义、notify 3s 去重、42900 限流语义、40011 / 40012 / 40102-rotate。
 - **测试口径**：`main7-test4.log`（server 364 files / 3757 passed / 6 skipped；admin 57/506；miniapp 67/671；mobile 44/453；contract 9/219；sign-sdk 8/90；request 12/243）；最终以 lead `final-round7-summary.md` 为准（test-audit 后可能再变）。
+
+## 4.2 Round8 追记：v1 sunset / SEC-5 / OTP-only 改密（不新增码）
+
+> 2026-12-20 Round8 收尾（基线 `3182fc8b` + 本轮改动）；实现见 [Round7 实现摘要 §13](../../monorepo/round7-signing-hardening.md) 与 [request-security §6](./request-security.md#errors)。**未新增 contract 码**；Round7 §4.1 中「默认 `dual`」的清单口径已被下面取代：
+
+- **默认 `required` 下 v1 已签名请求 → 40112**（不消费 nonce、不回落 v2）；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试开关；`SIGN_V2_REQUIRED_PATHS` 仅 `dual` 生效；v1 解析保留用于回滚。v2 的错误码（40113 时间窗 / 40112 其余）不变。
+- **`POST /security/sign/challenge` 超限 → 42900** + `Retry-After`（20 次 / 60s / IP；`initial` / `aes-key` 不挂该桶）；**SEC-5** nonce 验签后写入：无效签名不写 nonce，并发同 nonce 仍一路成功、重放 40112。
+- **OTP-only 改密（review 后收窄）**：`POST /auth/opaque/user/change-password/finish` 仅当账号**无任何可用 step-up 方式**（`getUserAvailableMethods(...).length === 0`）时，有效 reauth ticket 才等价 `X-Sign-Ticket`（仅此端点；只验不消费、controller 唯一消费）；有 email / phone / TOTP 等可用方式时仍回退 40119 → verify（即使带有效 reauth ticket）；无 / 无效 / 过期 / 跨设备 / 错操作仍回退 40119；无可用方式仍 40000 `noVerifyMethodAvailable`（其他端点不放宽）。
+- **测试口径**：Round8 新增 / 调整 `sign-v2-required.api-spec.ts`、`sign-challenge-throttle.api-spec.ts`、`miniapp-cap-advanced.api-spec.ts`（OTP-only 改密）等；最终读数以 lead `final-round8-summary.md` 为准。
 
 ## 5. 相关文档 {#related}
 

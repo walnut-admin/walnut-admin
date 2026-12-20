@@ -21,7 +21,6 @@ import { overrideAppSettings } from '../../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
 import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 import { clearOtpSendQuota } from '../../helpers/otp-abuse'
-import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * 统一 OPAQUE 登录（真实 HTTP + PG/Redis）：
@@ -743,8 +742,14 @@ describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（�
     })
 
     // 5) 旧口令 OPAQUE reauth → change-password/start|finish
-    // Round7：改密 finish 走 account_critical step-up（与 reauth ticket 叠加）；补一个可用方式。
-    await seedSensitiveEmailAnchor(app, registerUser!.userId, 'unified-register')
+    // Round8：改密 finish 仅在账号无可用 step-up 方式时接受同一请求的 reauth ticket 等值。
+    // registerUser 只建 login 身份（无 security 锚点）→ 走等价路径；失效会以 40000 暴露。
+    expect(
+      await pg().query(
+        `SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND purpose = 'security'`,
+        [registerUser!.userId],
+      ),
+    ).toEqual([{ c: 0 }])
     const { clientLoginState, startLoginRequest } = opaque.client.startLogin({
       password: PASSWORD,
     })

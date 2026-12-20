@@ -2,11 +2,12 @@
 
 > **定位**：回答「现有请求签名还能优化什么、做复杂版大概什么路线、80% 简化版做到哪、需要哪些依赖和拍板」。
 > 本文是 Round6 时点的**方案 / 调研文档**；初始读码基线 `main` @ `c9bbdb39`，收口时 `main` 已推进到 **`314ec391`**，最终 Round6 main 为 **`fa6d86a3`**。
-> **Round7（2026-12-20）已实施 P0 全量 + R2-B**（收口 `b6c56772`）—— 实现事实与设计偏差见 **§12** 与 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)；本文 §1–§11 保留设计基线，**与 §12 冲突处以 §12 为准**。
+> **Round7（2026-12-20）已实施 P0 全量 + R2-B**（收口 `b6c56772`）—— 实现事实与设计偏差见 **§12** 与 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)；本文 §1–§11 保留设计基线，**与 §12 冲突处以 §12 为准**（Round8 以 **§13** 为准）。
+> **Round8（2026-12-20）收尾**：在 Round7 P0 之上落地 **v1 sunset（默认 `SIGN_V2_MODE=required`）**、**SEC-5（nonce 验签后记录 + `/security/sign/challenge` 20/60s/IP 限流）**、**OTP-only 改密 reauth ticket 等价 proof（仅无可用 step-up 方式时；review 后收窄）**、**sign / 响应签名指标** 等；P1 其余残余仍未做，部署 post-verify / robots 修复见 **§13** 与 [Round7 实现摘要 §13](../monorepo/round7-signing-hardening.md)。**§13 为 Round8 最新口径，与 §12 / 前文冲突处以 §13 为准**。
 >
-> **配套**：[ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md) ｜
+> **配套**：[ADR 0054（Accepted）](../adr/0054-request-signing-hardening-v2-and-device-proof.md) ｜
 > [请求签名与反爬行业调研（2026-12-19）](../industry-research/request-signing-and-anti-abuse-research-2026-12-19.md) ｜
-> [设备与请求安全](../backend/permissions/request-security.md)（§9 为尚未实施章节）｜
+> [设备与请求安全](../backend/permissions/request-security.md)（§9 已按 Round7 / Round8 实现更新）｜
 > [四端签名与加密覆盖矩阵](../shared/sign-four-end-coverage.md) ｜ [Round5 四 SDK 审计](../monorepo/sdk-audit-round5.md)。
 >
 > **基线口径（最终主树 `fa6d86a3`；收口时 `314ec391`）**：已并入 R2 PoP（`8a158302`）、
@@ -14,16 +15,16 @@
 > realm shared（`7afa875d`）、纯 JS RSA 兜底（`7e5b1988`）与严格锁屏信封。**四端已统一 browser-style 签名通道**；
 > 旧 native `signKey`（`X-Sign: v1.<kid>.<hmac>` / `X-Sign-Key-Id` / `X-Sign-Mode`）已退役（统一 40112）、`/security/sign/miniapp/key` 恒 40122。
 > `exportKey` 最终统一为**客户端加密根**（`48e50c47` 等；所有认证方式在客户端获得；服务端不再签发 `sessionDataKey` / `sessionExportKey`；`sessionKey` 仍为签名根）；见 [Auth 路线图 §2.9](../roadmap/auth.md)。
-> **本轮 v2 方案尚未实施**；v2 首版只覆盖已认证浏览器通道（admin-web / admin-desktop），native 四端 v2 接入放 P1。
+> **Round6 时点：v2 方案尚未实施**；v2 首版只覆盖已认证浏览器通道（admin-web / admin-desktop），native 四端 v2 接入放 P1（Round7 已落地，见 §12 / [Round7 实现摘要](../monorepo/round7-signing-hardening.md)）。
 >
-> **Round7 落地追记（2026-12-20，已实施，收口 `b6c56772`）**：**Sign v2**（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 10 字段含 **UA** / `ticketId`；wire body SHA-256；`kid=e<epoch>` 12h；past 120s / future 60s → 40113；nonce TTL 240s；默认 `dual` + 高敏清单；四端全量 + 匿名单因子）、
+> **Round7 落地追记（2026-12-20，已实施，收口 `b6c56772`）**：**Sign v2**（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 10 字段含 **UA** / `ticketId`；wire body SHA-256；`kid=e<epoch>` 12h；past 120s / future 60s → 40113；nonce TTL 240s；**Round7 时点默认 `dual`** + 高敏清单；四端全量 + 匿名单因子；**Round8 起默认 `required`，见 §13**）、
 > **一次性 step-up ticket**（40119 → `/security/sensitive/verify` → 45s `st_…` → `X-Sign-Ticket` 原子消费；旧 15 分钟 `sensitive_op:*` 下线；无通用 `/security/sign/ticket`）、
 > **响应签名**（`X-Response-Sign`；共享白名单；`no-store`；客户端 fail-closed 40099；真实 API 5/5）、**R2-B**（旧钥 proof；reset 只认 fresh-login / 内联凭据，不读旧 grant）与**旧签名退役**（`/security/sign/miniapp/key` 40400；旧拦截器 / `SIGN_CREDENTIALS` 删除）均已落地。
 > 同日新增并保留：[四端 SDK 架构与 Sign v2 数据流](./request-signing-architecture.md)（已按实现更新）、
 > [P1/P2 与长期路线](./request-signing-p1-p2-longterm-plan.md)（per-session 非对称 / mTLS / 开源自托管 / R1b 权限）、
-> [DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [DPoP 计划](./dpop-rfc9449-adoption-plan.md)（待用户决定；首选 B′ refresh-token-only；A 不做）、
+> [DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [DPoP 计划](./dpop-rfc9449-adoption-plan.md)（Round8 决策：A 暂不立项；B′ 条件触发）、
 > [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [RFC 9421 迁移计划](./rfc9421-http-message-signatures-migration-plan.md)（后续架构升级选项）、
-> [开源自托管反滥用调研](../industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20.md)（不做云端第三方）。**P1/P2 均未实施**。
+> [开源自托管反滥用调研](../industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20.md)（不做云端第三方）。**Round7 时点 P1/P2 均未实施；Round8 已收尾项见 §13，其余仍未做**。
 > 最终字段 / 状态 / 读数以 lead 的 `final-round7-summary.md` 与 [Round7 实现摘要](../monorepo/round7-signing-hardening.md) 为准；**设计 vs 落地偏差见 §12**。
 
 ## 0. 结论速览
@@ -437,6 +438,8 @@ X-Response-Sign: v2.e20452.<64 hex HMAC>
 
 ### 4.2 P1 —— 闭合残余 + 四端 + 设备 / 风险绑定（约 10–18 人日，视范围）
 
+> **Round8 状态（2026-12-20）**：以下 P1 项中已落地 **v1 sunset / SEC-5 / OTP-only 改密 / sign 指标**；设备 key 绑定、`riskRef`、错误壳响应签、批量 ticket、WebAuthn step-up、请求幂等、完整风险阶梯、SignGuard 拆分、R2-B reset UI、旧 APK 重跑等**仍未做**。逐项矩阵见 **§13.1**；不要把本列表读成「已完成」。
+
 - R2 残余：旧钥 proof 或「已认证会话 + AT 绑定」换钥；丢失旧钥 / IDB 清空 / 30 天过期时的恢复路径（强制重新登录 / 新设备身份 / 管理员重置）。
 - 设备 key 绑定：`kid` / 设备公钥指纹进会话记录（或 AT 声明），请求绑定当前设备 key；换钥 / 换设备时旧请求自动失效。
 - native 四端已在 Round6 走 browser-style；P1 把 v2 接到 miniapp / mobile（客户端适配、旧端升级观察）；`signKey` / `/security/sign/miniapp/key` 已退役（40122），无需再退。
@@ -450,7 +453,7 @@ X-Response-Sign: v2.e20452.<64 hex HMAC>
 - 验收：四端真实环境 E2E（Web / Desktop / miniapp DevTools / Android AVD），旧端升级矩阵，旧 APK 升级 E2E（若涉及）。
 
 > **长期项与 P1 分开**：per-session 非对称、DPoP、RFC 9421、mTLS、开源自托管反滥用、R1b 权限范围**不归入 P1 必做**；
-> 它们按触发条件 / 用户拍板另行立项，见 [P1/P2 与长期路线](./request-signing-p1-p2-longterm-plan.md) 与 [DPoP 计划](./dpop-rfc9449-adoption-plan.md)（2026-12-21 待决定）。
+> 它们按触发条件 / 用户拍板另行立项，见 [P1/P2 与长期路线](./request-signing-p1-p2-longterm-plan.md) 与 [DPoP 计划](./dpop-rfc9449-adoption-plan.md)（Round8 决策：A 暂不立项；B′ 条件触发）。
 
 ### 4.3 P2 —— 「复杂版」路线（15–30+ 人日 + 外部依赖）
 
@@ -470,8 +473,8 @@ X-Response-Sign: v2.e20452.<64 hex HMAC>
    （RFC 9421）；native 可用 Keystore / TEE 保管。优势：私钥不离开密钥存储、服务端只存公钥、天然抗「共享密钥拖库」；
    代价：密钥生命周期 / 注册 / 轮换 / 吊销 / 多端兼容 / 性能，明显大于 80% 目标；**不建议作为首版**。
    - per-session 非对称（P-256 / Ed25519）：[长期路线 §1](./request-signing-p1-p2-longterm-plan.md#per-session-asym)（P2 / 条件触发；现有设备 RSA 是 RSA-OAEP 密钥，不能用于签名）。
-   - **DPoP**：[调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [计划](./dpop-rfc9449-adoption-plan.md)（2026-12-21 待用户决定；首选 B′ refresh-token-only 最小试点；**不替代 X-Sign v2 的 body 覆盖**）。
-   - **RFC 9421 + RFC 9530**：[调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [迁移计划](./rfc9421-http-message-signatures-migration-plan.md)（后续架构升级选项；先 profile + 双读 PoC；不是必选）。
+   - **DPoP**：[调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [计划](./dpop-rfc9449-adoption-plan.md)（Round8 决策：**A 暂不立项**；B′ refresh-token-only 保留条件触发、不排期；**不替代 X-Sign v2 的 body 覆盖**）。
+   - **RFC 9421 + RFC 9530**：[调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [迁移计划](./rfc9421-http-message-signatures-migration-plan.md)（Round8 决策：**A 暂不立项**；Profile 迁移 18–37 人日，保留条件触发、不排期）。
 4. **mTLS / 设备证书**：适合内部服务 / server-to-server / 企业内网 / 托管桌面等有 PKI 的场景；浏览器 / 小程序 / 普通移动端不可行或成本过高，**不是四端主路径**；
    与请求签名互补、不替代每请求完整性。详见 [长期路线 §2](./request-signing-p1-p2-longterm-plan.md#mtls)。
 5. **WASM / native signer / 白盒**：若目标是「提高逆向成本」，可评估 WASM（Rust / AssemblyScript）或原生桥签名器 + 完整性校验；
@@ -542,29 +545,29 @@ native 四端 browser-only（Round6 已合并）；四端真机 / 真环境 E2E 
 
 ## 7. 必须用户拍板
 
-| #   | 决策                                             | 选项 / 建议                                                                                                                                                       | 不拍板的后果                                |
-| --- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| 1   | **目标与威胁模型**                               | 80% 简化版（建议）vs 只修 P2-5 / 只做小项 vs 做复杂版（设备证明 + 第三方 WAF）                                                                                    | 范围与投入无法定                            |
-| 2   | **R2 残余 / 旧钥 proof**                         | 仅新钥 PoP（现状）→ 可被 cookie 窃取者覆盖；旧钥 proof 或「已认证会话 + AT 换钥」（建议，需恢复路径）                                                             | cookie 泄露后换钥面仍在；非阻断但残余       |
-| 3   | **旧端升级 / 强制升级窗口**                      | native browser-only 已合入（旧 `X-Sign: v1.*` 已 40112）；是否强制旧 APK / 小程序升级、给多长窗口                                                                 | 旧端仍撞 40112；v2 无法收口四端             |
-| 4   | **一次性 ticket 范围**                           | 高风险操作（建议，80% 首版）；全部请求（批量预取，P1）；不做                                                                                                      | 不拍板只能默认高风险白名单                  |
-| 5   | **时间窗 / UA**                                  | v2 past 120s / future 60s + 去掉 UA（建议）；保留 ±5m / UA 兼容                                                                                                   | 40113 与兼容性难平衡                        |
-| 6   | **响应签名范围**                                 | 成功 JSON（建议先）；错误壳 / 全部 JSON；仅高价值端点                                                                                                             | 客户端验签与拦截器范围不明                  |
-| 7   | **P2 反滥用：只做开源自托管（不做云端第三方）**  | 用户已明确不做云 WAF / 云 CAP / 云 bot；先量滥用 → 用足 Cap / Risk / 限流 → 按层选一个自托管开源组件（P2）                                                        | 是否批准 PoC / 运维与误杀成本 / 数据主权    |
-| 8   | **Play Integrity / App Attest**                  | 不做（80%）；只做 Android 或 iOS；两端都做（P2）                                                                                                                  | 需要 Google / Apple 账号、真机、隐私声明    |
-| 9   | **WASM / native signer / 反 tamper**             | 不做（建议）；仅针对特定端做成本提升（P2）                                                                                                                        | 可能把预算投向低 ROI 的逆向对抗             |
-| 10  | **非对称会话密钥 / DPoP / RFC 9421 / mTLS**      | 不作为首版。per-session 非对称 / mTLS：P2 / 条件触发；**DPoP 2026-12-21 待决定**（首选 B′ RT-only 最小试点）；RFC 9421：后续架构升级选项（先 profile + 双读 PoC） | 复杂度与排期不确定；详见长期路线 / 专项计划 |
-| 11  | **错误码 / contract**                            | 本轮不新增；ticket / 响应签名复用 40112/40113 / 40119 或后续新增 401xx                                                                                            | 客户端重试与可观测语义未定                  |
-| 12  | **灰度 / sunset / 指标 owner**                   | 建议 2 个发布窗口 + ≥7 天观察；按端 / 版本指标；谁 on-call                                                                                                        | 旧版永不退场、双轨长期化                    |
-| 13  | **开源自托管反滥用（P2）**                       | 不做（默认）；有真实滥用数据后按层选一个自托管开源组件（Anubis / WAF / CrowdSec / ALTCHA）；不接云第三方                                                          | 没有 owner / 运维时不应引入新网关           |
-| 14  | **R1b 权限：app realm 是否授 STS / vendor keys** | 建议维持默认拒绝；有明确用例再按 F-12 最小化 + 加密响应能力 + 审计开放；旧库需重播 `db:seed:pg`                                                                   | app 默认 40105；有需求时另立单              |
+| #   | 决策                                             | 选项 / 建议                                                                                                                                                                    | 不拍板的后果                                |
+| --- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| 1   | **目标与威胁模型**                               | 80% 简化版（建议）vs 只修 P2-5 / 只做小项 vs 做复杂版（设备证明 + 第三方 WAF）                                                                                                 | 范围与投入无法定                            |
+| 2   | **R2 残余 / 旧钥 proof**                         | 仅新钥 PoP（现状）→ 可被 cookie 窃取者覆盖；旧钥 proof 或「已认证会话 + AT 换钥」（建议，需恢复路径）                                                                          | cookie 泄露后换钥面仍在；非阻断但残余       |
+| 3   | **旧端升级 / 强制升级窗口**                      | native browser-only 已合入（旧 `X-Sign: v1.*` 已 40112）；是否强制旧 APK / 小程序升级、给多长窗口                                                                              | 旧端仍撞 40112；v2 无法收口四端             |
+| 4   | **一次性 ticket 范围**                           | 高风险操作（建议，80% 首版）；全部请求（批量预取，P1）；不做                                                                                                                   | 不拍板只能默认高风险白名单                  |
+| 5   | **时间窗 / UA**                                  | v2 past 120s / future 60s + 去掉 UA（建议）；保留 ±5m / UA 兼容                                                                                                                | 40113 与兼容性难平衡                        |
+| 6   | **响应签名范围**                                 | 成功 JSON（建议先）；错误壳 / 全部 JSON；仅高价值端点                                                                                                                          | 客户端验签与拦截器范围不明                  |
+| 7   | **P2 反滥用：只做开源自托管（不做云端第三方）**  | 用户已明确不做云 WAF / 云 CAP / 云 bot；先量滥用 → 用足 Cap / Risk / 限流 → 按层选一个自托管开源组件（P2）                                                                     | 是否批准 PoC / 运维与误杀成本 / 数据主权    |
+| 8   | **Play Integrity / App Attest**                  | 不做（80%）；只做 Android 或 iOS；两端都做（P2）                                                                                                                               | 需要 Google / Apple 账号、真机、隐私声明    |
+| 9   | **WASM / native signer / 反 tamper**             | 不做（建议）；仅针对特定端做成本提升（P2）                                                                                                                                     | 可能把预算投向低 ROI 的逆向对抗             |
+| 10  | **非对称会话密钥 / DPoP / RFC 9421 / mTLS**      | 不作为首版。per-session 非对称 / mTLS：P2 / 条件触发；**Round8 决策：DPoP 与 RFC 9421 均 A 暂不立项、条件触发**（DPoP B′ RT-only 触发后再评估；RFC 9421 先 R0 profile + 向量） | 复杂度与排期不确定；详见长期路线 / 专项计划 |
+| 11  | **错误码 / contract**                            | 本轮不新增；ticket / 响应签名复用 40112/40113 / 40119 或后续新增 401xx                                                                                                         | 客户端重试与可观测语义未定                  |
+| 12  | **灰度 / sunset / 指标 owner**                   | 建议 2 个发布窗口 + ≥7 天观察；按端 / 版本指标；谁 on-call                                                                                                                     | 旧版永不退场、双轨长期化                    |
+| 13  | **开源自托管反滥用（P2）**                       | 不做（默认）；有真实滥用数据后按层选一个自托管开源组件（Anubis / WAF / CrowdSec / ALTCHA）；不接云第三方                                                                       | 没有 owner / 运维时不应引入新网关           |
+| 14  | **R1b 权限：app realm 是否授 STS / vendor keys** | 建议维持默认拒绝；有明确用例再按 F-12 最小化 + 加密响应能力 + 审计开放；旧库需重播 `db:seed:pg`                                                                                | app 默认 40105；有需求时另立单              |
 
 ## 8. 与现有文档 / ADR 的关系
 
 - [ADR 0026](../adr/0026-shared-sign-raw-across-frontend-and-backend.md)：v1 原文同源；**v2 是新增 canonical，不改 v1 的共享函数结论**。
 - [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)：四包分层、`sessionKey`（签名根）与 `exportKey`（客户端加密根）用途分离继续有效；
   v2 的 key 派生（`kReq` / `kResp`）复用 `sessionKey` hash + `aesKey`，不新增存储、不消费 `exportKey`。
-- [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)：本计划对应的决策记录；状态 `Proposed` 期间不实施。
+- [ADR 0054（Accepted）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)：本计划对应的决策记录；Round7 已落地、状态 `Accepted`；Round8 追记见本页 §13。
 - [ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md) / [ADR 0047](../adr/0047-auth-multi-instance-readiness-shared-state.md)：v2 的 `acceptVersions` / 时间窗 / ticket 配置先走代码常量 / env，稳定后再评估 Policy Center；nonce / ticket 缓存必须走共享 Redis（多实例）。
 - [四端请求签名与字段加密覆盖矩阵](../shared/sign-four-end-coverage.md)、[请求签名 SDK](../shared/sign-sdk.md)、[接口签名安全防护](../shared/sign.md)：v1 / PoP 现状；
   v2 上线后需同步更新「四端覆盖」「ticket / 响应签名 / 版本」段落。
@@ -614,7 +617,7 @@ native 四端 browser-only（Round6 已合并）；四端真机 / 真环境 E2E 
   [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [RFC 9421 迁移计划](./rfc9421-http-message-signatures-migration-plan.md)、
   [开源自托管反滥用调研](../industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20.md)。
 - **长期路线结论**：per-session 非对称（P2 / 条件触发，现有设备 RSA 是 RSA-OAEP 密钥不能用于签名）、mTLS（特定场景，不是四端主路径）、
-  DPoP（2026-12-21 待用户决定；首选 B′ refresh-token-only 最小试点，AT 仍 Bearer；不替代 X-Sign v2）、
+  DPoP（Round8 决策：A 暂不立项；B′ refresh-token-only 条件触发、不排期，AT 仍 Bearer；不替代 X-Sign v2）、
   RFC 9421 + RFC 9530（后续架构升级选项，先 profile + 双读 PoC；不是必选）、P2 只评估开源自托管（不做云端第三方）、
   R1b 权限决定留待用户（本轮不改权限 / seed / DB）。详见长期路线计划。
 - **本轮不做**：未改业务代码 / contract / 错误码 / DB / 权限实现；未实施 DPoP / RFC 9421 / per-session 非对称 / mTLS / 新反滥用组件；
@@ -626,6 +629,7 @@ native 四端 browser-only（Round6 已合并）；四端真机 / 真环境 E2E 
 > **用户拍板**：P0 全量 + R2-B；Round7 代码已合入 main（收口 `b6c56772`）；ADR 0054 → `Accepted`。
 > 实现摘要：[Round7 实现摘要](../monorepo/round7-signing-hardening.md)；逐项报告在 gitignored `verification-artifacts/2026-12-20-round7/reports/`。
 > 本节逐项记录**落地口径与设计稿的偏差**（与 §1–§11 冲突处以本节为准）。
+> **Round8 更新（2026-12-20）**：本节是 Round7 时点记录；其中「默认 `dual` / v1 仍双读 / v1 sunset 未做 / metrics 未做」已变更 —— **默认改 `required`（v1 sunset）、sign / 响应签名指标已接、SEC-5 与 OTP-only 改密见 §13**。
 
 | 设计稿（§3 等）                                                                       | Round7 落地实现                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -635,13 +639,44 @@ native 四端 browser-only（Round6 已合并）；四端真机 / 真环境 E2E 
 | v2 首版只已认证（双因子）；匿名 v2 留 P1                                              | 四端**所有签名请求发 v2**，并实现**匿名单因子** `anon:req:<epoch>`（`ikm=SHA256(aesKey)`，salt `aesKey`）；响应签名仍只对 dual-factor                                                                                                                                                                                                                                                                                                                                          |
 | 响应签名：`requestNonce + status + bodyHash`（先签 `/security/*`，含 sign-free 待定） | raw 具体为 `resp-v2\n<len>:requestNonce\n<len>:status\n<len>:bodySha256Hex\n`（**不含 method / path**）；只签**共享白名单**内 v2 dual-factor 成功 JSON；**不签** sign-free / 匿名 / 错误壳 / 非 2xx / SSE / 文件；`Cache-Control: no-store`；真实 API 5/5                                                                                                                                                                                                                      |
 | R2-B：`force` 旧钥 proof；reset 读「本设备已有敏感授权」                              | 旧钥 proof = `previousChallenge` → `previousNonce`（同一 challenge；缺 / 错 / 旧指纹变 → 40099；设备级锁；旧公钥损坏只新钥 PoP）；**reset 不读旧 grant**，只认 **fresh-login（完整登录 + MFA 已验的 ≤5min 会话，refresh 不续期；MFA-pending 不算）** 或 **内联凭据单次验证**（mfa/sms/email）；8/60s → 42900；审计 `sign_key_reset`；miniapp / mobile 尝试自动 reset 最多一次（仅 fresh-login 生效；miniapp 无内联入口；未 E2E 验证）；reset 端点免签 / 不进通用 step-up（F2） |
-| 灰度：按端 admin-web → desktop → miniapp / mobile；`acceptVersions` / `minVersion`    | `SIGN_V2_MODE=off\|observe\|dual(默认)\|required` + `SIGN_V2_REQUIRED_PATHS`（默认高敏清单）+ `SIGN_V2_SHADOW_SAMPLE_RATE`（默认 0）；回滚 `observe` / `off`；**v1 仍双读**（sunset 未做）；metrics / Policy Center 配置面未做                                                                                                                                                                                                                                                 |
+| 灰度：按端 admin-web → desktop → miniapp / mobile；`acceptVersions` / `minVersion`    | Round7 时点：`SIGN_V2_MODE=off\|observe\|dual(默认)\|required` + `SIGN_V2_REQUIRED_PATHS`（默认高敏清单）+ `SIGN_V2_SHADOW_SAMPLE_RATE`（默认 0）；回滚 `observe` / `off`；**v1 仍双读**（sunset 未做）；metrics / Policy Center 配置面未做。**Round8 已改**：默认 `required`（v1 sunset；`dual` / `observe` / `off` 仅显式回滚）；sign / 响应签名指标已接；Policy Center 配置面仍未做（见 §13）                                                                               |
 | 首版只支持 JSON；表单 / 二进制待定                                                    | v2 canonical 只支持 JSON / 空 body；multipart / FormData / 二进制在 prepare 阶段明确拒绝；`rawBody: true` 捕获实际字节                                                                                                                                                                                                                                                                                                                                                         |
 
 **落地新增 / 未做**：
 
 - **新增**：`X-Sign-Version` / `X-Sign-Ticket` 头；`@walnut/contract/response-sign` 共享白名单；`@walnut/request` 的 `responseSign` 端口与 wireBody 归一；`@walnut/sign-sdk` v2 信封 / 派生；`@WalnutAdminGuardMFAFree()`（BUG-1）；`getAuthSessionKeyHash` Buffer 回水（BUG-2）。
-- **未做**：CAP / Risk 摘要绑 ticket；ticket 的 `riskDecisionId` / `riskRef`；响应签名 metrics；错误壳响应签名；sign-free / 匿名响应签名；response raw 的 method/path 绑定；v1 sunset；设备证明（Play Integrity / App Attest / DeviceCheck）；WASM / native signer；P1/P2 全部（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限）。
+- **未做（Round7 时点）**：CAP / Risk 摘要绑 ticket；ticket 的 `riskDecisionId` / `riskRef`；响应签名 metrics；错误壳响应签名；sign-free / 匿名响应签名；response raw 的 method/path 绑定；v1 sunset；设备证明（Play Integrity / App Attest / DeviceCheck）；WASM / native signer；P1/P2 全部（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限）。**Round8 已补**：sign / 响应签名指标、默认 `required` 的 v1 sunset 收口（v1 解析保留回滚）；其余仍未做，见 §13。
 - **真实回归**（与本计划设计假设不同）：MFA-pending 会话首签被 40115 拦死（→ `@WalnutAdminGuardMFAFree()`）；响应签读取 Redis JSON Buffer 形状失败导致静默跳过（→ `getAuthSessionKeyHash` 回水 + `normalizeSessionKeyHash`）。
 - **测试 / E2E / 读数**：见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md) §9–§10；最终 `b6c56772`：Web 回归 54/54 + 新增特性 66/66、Desktop 41/41（以 `e2e-web-desktop.md` 为准）、Mobile run-7（v2 13/13 + 响应签 1）、Miniapp run-4 8/8（v2 10/10）+ ticket run-7 PASS（40119=4、v2 16 signed）；`8e887ca5` 基线 Web 45/45、Desktop 39/39；小程序 48.00s 真实录屏。**最终以 lead `final-round7-summary.md` 为准**。
 - **F1 / F2 收口**：① **F1 边界修订** —— `@walnut/request` 的 `response-sign.ts` 直接 import `@walnut/sign-sdk` 纯、无状态 crypto 原语（`base64ToBytes` / `hkdfSha256` / `hmacSha256Bytes` / `sha256Bytes` / `utf8Bytes`），**显式修订 ADR 0052 Decision 2「零 import」**（仅此文件 / 仅纯原语；不 import session / auth / transport / 状态；边界测试守护）；不再写「request 零 import sign-sdk」。② **F2 miniapp reset 死锁修复** —— miniapp `SIGN_FREE_URLS` 加 `SIGN_RESET`；miniapp / mobile reset 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}`（reset 40119 无 `challengeId`，不进通用 step-up）；40119 只认 fresh-login（≤5min）或显式内联凭据（admin `resetSignKey({method,credential})`；mobile 无 UI 入口；miniapp 无内联入口 / 自动 reset 仅 fresh-login 生效）；旧 `sensitive_op` 不读；**miniapp 自动 reset 未 E2E 验证**（已加 miniapp-business / mobile policy 测试）。③ **SEC-1 / SEC-4 / 白名单**：required-v2 4 条改参数路由 + 路径大小写 / 尾斜杠 / query 归一（`isSignV2RequiredPath` / `normalizeResponseSignPath`；单测 `/AUTH/KEYS`、`/auth/keys/`、参数路由）；reset fresh-login 要求完整登录 + MFA 已验（MFA-pending 不算；controller 传 `mfaVerified/mfaSetup`；sign.service 单测）；响应签 `admin-user-write` / `admin-role-write` 排除 `list|export|import|template`（contract 66 passed）；**v1 扁平 canonical 碰撞仅 v2 修、仍为已知残余**。④ `apps/admin/src/api/security/sign.ts` 已移除 retired `_sensitiveVerifyRetried`；admin dead v1 helpers / miniapp runtime mocks 等 review 项由 lead / test-audit 处理（以最终报告为准）。
+
+## 13. Round8 收尾追记（2026-12-20）
+
+> **状态**：Round8 代码 / 文档已提交并推送（PR #41 `feat/round8-signing-closure`）：`5fe6c124` 核心（默认 required / SEC-5 / reauth 等价 / sign 指标）、`776406ca` e2e 客户端 / TOTP、`0cb194f6` deploy post-verify / robots、`5c48d059` docs；**本轮独立 review 后的 reauth 收窄 / deploy / metrics 小修以 lead 最终提交与 PR CI 为准**。基线 `main` @ `3182fc8b`。
+> 逐项实现 / 测试 / 残余见 [Round7 实现摘要 §13](../monorepo/round7-signing-hardening.md)；**本节为 Round8 最新口径，与 §12 / 前文冲突处以本节为准**。
+
+### 13.1 本轮已落地
+
+| 项                        | Round8 实际                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| v1 sunset                 | `SIGN_V2_MODE` 默认 `required`（v1 已签名端点 → 40112）；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试；`SIGN_V2_REQUIRED_PATHS` 仅 `dual` 生效；v1 解析保留用于回滚                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| SEC-5                     | v1 / v2 nonce 改为**验签通过后** `SET NX EX`（无效签名不写 nonce；并发 / 重放语义不变；v1 越窗 / 缺签名材料按受控 reason 归因，`missing_signing_material` 单列）；`POST /security/sign/challenge` 20 次 / 60s / IP → 42900（`SecuritySignSettingService`）；`initial` / `aes-key` 不挂该桶                                                                                                                                                                                                                                                                                                       |
+| OTP-only 改密 reauth 等价 | 仅 `change-password/finish` 声明 `reauthOperation`；**且仅当账号无任何可用 step-up 方式（`getUserAvailableMethods(...).length === 0`，如 OTP-only 无 security 身份）时**，同一请求内有效一次性 reauth ticket 才等价 `X-Sign-Ticket`（只验不消费；controller 唯一消费）。**有 email / phone / TOTP 等可用方式时仍要求 `X-Sign-Ticket`（40119 + challenge），即使带有效 reauth ticket**；其他高敏端点不默认放宽；无效 / 缺失 / 过期 / 跨设备 / 错操作回退原 step-up（无可用方式 → 40000 `noVerifyMethodAvailable`）；审计沿用 `reauth_verify` + `security_policy` + 操作日志（未新增独立等价事件） |
+| sign / 响应签名指标       | `walnut_auth_sign_requests_total{version,client_type,result,reason}`（`SignGuard`；`reason` 含 `missing_signing_material`）与 `walnut_auth_sign_responses_total{result}`（响应签拦截器；写出成功后才计 `signed` / `skipped`，写出失败计 `error`）；详见 [审计与指标](../backend/permissions/audit-metrics.md#prometheus-metrics)                                                                                                                                                                                                                                                                 |
+| 部署 post-verify / robots | post-verify 先按 referer、再按 UA 字段排除已知爬虫 / 扫描器（**UA 可伪造：仅降噪、不是健康证明**；WhatsApp 内置 WebView 等正常 UA 不豁免）；admin `robots.txt`（`Disallow: /`）+ frontend nginx 精确 location；docs `robots.txt` + sitemap；**500 根因未定位、未重新发版验证**；详见 `deploy/README.md`                                                                                                                                                                                                                                                                                          |
+| 测试 / 文档               | API spec / server-e2e / E2E 协议客户端迁 v2；新增 `sign-v2-required` / `sign-challenge-throttle` 并纳入 `test:security`；DPoP / RFC 9421 Round8 决策（A 暂不立项 / 条件触发）写在 [Round7 实现摘要 §13](../monorepo/round7-signing-hardening.md)                                                                                                                                                                                                                                                                                                                                                 |
+
+### 13.2 仍未做
+
+- P1 残余：设备 key 绑定、独立 `riskRef`、错误壳 / 匿名 / sign-free 响应签、response raw method/path 绑定、批量 ticket、WebAuthn step-up、请求幂等 / 序列信号、完整风险阶梯、SignGuard 拆分、响应签名 Policy Center 配置面、R2-B reset UI、旧 APK 最终 HEAD、miniapp 自动 reset E2E。
+- P2：per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限；DPoP / RFC 9421 **A 暂不立项、条件触发**。
+
+### 13.3 最终读数（lead 2026-12-20 10:15 +08:00）
+
+- `test:security`：**129 files / 1228 passed**；纳入 2 个新 spec（`sign-v2-required` 4 tests、`sign-challenge-throttle` 2 tests）后 script **131 files**，两 spec 单独 **6/6 passed**；CI Auth matrix 为最终 131-file 读数。
+- reauth review 收窄后：API 4 文件 **41/41**、`sensitive-step-up` / `sensitive.guard` + drift **3 files / 28 passed**、guards/auth 单测 + 5 drift **39 files / 560 passed**（`logs/reauth-p1-*.log`）；审计未新增独立 reauth-equivalent 事件。
+- server-e2e 五模式：默认 **66** / entry **76** / all **72** / default-deny **71** / admin-native **13/13**（均在 `required` 默认代码上；entry / all / default-deny 重建 dist 后复跑）。
+- E2E：Playwright smoke **11/11**；`apps/e2e` 单测 **24 files / 316 passed**；协议客户端 v2；**未重跑 risk / journey 全量、未重打旧 APK**。
+- `prepush`：**40/40 passed（215.9s）**（`logs/round8-prepush3.log`）；修复新安全 spec 的 `test:security` drift、`sign.guard` 的 `@Optional authMetrics` 登记、格式与 auth manifest。
+- docs 门禁：refs 429 / adr 54 / doc-ts 305 / doc-budget / format / build:docs 357 pages 全过；详见 gitignored `verification-artifacts/2026-12-20-round8/reports/final-round8-summary.md`。
+- PR #41 首轮 CI 全绿；review 后新增提交的最终 CI 以 lead / PR 为准。

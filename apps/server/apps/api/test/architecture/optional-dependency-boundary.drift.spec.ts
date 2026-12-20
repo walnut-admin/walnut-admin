@@ -81,9 +81,24 @@ const BOUNDARIES: Record<string, IOptionalDependencyBoundary[]> = {
   ],
   'libs/guards/src/guards/sign.guard.ts': [
     {
+      dep: 'authMetrics',
+      missingBehavior: '不记录 sign 请求 / 拒绝指标（观测旁路，不影响验签与放行判定）',
+      failClosed: false,
+    },
+    {
       dep: 'authPolicyService',
       missingBehavior:
         '按最严 fallback：requireSign = 非 SignFree 且非 Postman；读失败不跳过（source=policy-failure）',
+      failClosed: true,
+    },
+  ],
+  // Round8：reauth ticket 等值 proof 的可选注入面。缺失时不启用等价（仍走 X-Sign-Ticket），
+  // 只有显式声明 `reauthOperation` 的端点才会尝试 reauth 短路 —— 更严，不是放宽。
+  'libs/guards/src/guards/sensitive.guard.ts': [
+    {
+      dep: 'authPasswordService',
+      missingBehavior:
+        '不启用 reauth ticket 等值 proof：声明 reauthOperation 的端点仍只认 X-Sign-Ticket step-up（fail-closed，最严兜底；未声明的端点行为不变）',
       failClosed: true,
     },
   ],

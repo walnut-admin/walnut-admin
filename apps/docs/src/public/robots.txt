@@ -1,0 +1,5 @@
+# Walnut Admin 文档站：公开内容，允许抓取。
+User-agent: *
+Allow: /
+
+Sitemap: https://walnut-admin-doc.netlify.app/sitemap.xml

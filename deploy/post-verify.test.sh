@@ -111,6 +111,15 @@ run_case() {
 
 FATAL_LOG="Error: Nest can't resolve dependencies of the AppModule"
 
+# 2026-12-19 v0.3.0 首次 Deploy 的真实误报现场（OAI-SearchBot 的 /robots.txt 500；referer 是 `-`，
+# 所以旧的「只按 referer 过滤」判据挡不住它，见 deploy/README.md「5xx 判据与外部爬虫噪声」）。
+OAI_ROBOTS_500='74.7.230.0 - - [19/Dec/2026:20:13:30 +0000] "GET /robots.txt HTTP/1.1" 500 572 "-" "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36; compatible; OAI-SearchBot/1.4; robots.txt; +https://openai.com/searchbot" "-"'
+# 真实浏览器的 5xx（UA 里没有爬虫 token，不能因为 UA 里有 Chrome/Safari 就被误豁免）
+BROWSER_ROBOTS_500='203.0.113.9 - - [t] "GET /robots.txt HTTP/1.1" 500 572 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "-"'
+# WhatsApp 内置 WebView 的正常移动 UA（带 `WhatsApp/2.26.8.73` 后缀，不是爬虫）。BOT_UA_RE 不能含裸
+# `WhatsApp`，否则真实移动浏览器 /robots.txt 的 5xx 会被误豁免（2026-12-20 独立 review P2）。
+WHATSAPP_WEBVIEW_500='203.0.113.10 - - [t] "GET /robots.txt HTTP/1.1" 500 572 "-" "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/145.0.0.0 Mobile Safari/537.36 WhatsApp/2.26.8.73" "-"'
+
 echo "== post-verify.sh 行为测试 =="
 run_case '全部正常 → PASS'                 0
 run_case '容器未运行 → 失败'               1 FAKE_STATUS=exited
@@ -121,6 +130,16 @@ run_case '前端 5xx → 失败'                 1 FAKE_FRONTEND_LOGS='1.2.3.4 -
 run_case '入口 nginx 5xx → 失败'           1 FAKE_NGINX_LOGS='1.2.3.4 - - [t] "GET / HTTP/1.1" 500 123 "-" "curl/8.0" "-"'
 run_case '自家域名 referer 5xx → 失败'     1 FAKE_NGINX_LOGS='1.2.3.4 - - [t] "GET /api HTTP/1.1" 500 123 "https://www.walnut-admin.com/" "Mozilla/5.0" "-"'
 run_case '外部 referer /ping 500 → PASS'   0 FAKE_NGINX_LOGS='62.169.151.109 - - [t] "GET /ping HTTP/1.1" 500 572 "http://v1.msplock.vip:8810/ping" "curl/8.0" "-"'
+run_case 'OAI-SearchBot 的 /robots.txt 500 → PASS' 0 FAKE_NGINX_LOGS="$OAI_ROBOTS_500"
+run_case 'Googlebot 的 5xx → PASS'         0 FAKE_FRONTEND_LOGS='66.249.66.1 - - [t] "GET /sitemap.xml HTTP/1.1" 500 572 "-" "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" "-"'
+run_case 'bingbot 的 5xx → PASS'           0 FAKE_NGINX_LOGS='40.77.167.1 - - [t] "GET /robots.txt HTTP/1.1" 503 572 "-" "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)" "-"'
+run_case 'masscan 扫描器的 5xx → PASS'     0 FAKE_NGINX_LOGS='198.51.100.7 - - [t] "GET / HTTP/1.1" 500 572 "-" "masscan/1.3 (https://github.com/robertdavidgraham/masscan)" "-"'
+run_case '爬虫正常 200 → PASS'             0 FAKE_NGINX_LOGS='74.7.230.0 - - [t] "GET /robots.txt HTTP/1.1" 200 30 "-" "Mozilla/5.0 (compatible; OAI-SearchBot/1.4; +https://openai.com/searchbot)" "-"'
+run_case '真实浏览器 /robots.txt 500 → 失败' 1 FAKE_NGINX_LOGS="$BROWSER_ROBOTS_500"
+run_case 'WhatsApp 内置浏览器 /robots.txt 500 → 失败' 1 FAKE_NGINX_LOGS="$WHATSAPP_WEBVIEW_500"
+run_case '爬虫 5xx 与浏览器 5xx 共存 → 失败' 1 FAKE_NGINX_LOGS="$OAI_ROBOTS_500
+$BROWSER_ROBOTS_500"
+run_case '路径含 Googlebot 不豁免浏览器 5xx → 失败' 1 FAKE_NGINX_LOGS='203.0.113.9 - - [t] "GET /Googlebot HTTP/1.1" 500 572 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "-"'
 run_case '前端非 200 → 超时失败'           1 FAKE_FRONT_CODE=503
 run_case 'API 非 200 → 超时失败'           1 FAKE_API_CODE=502
 run_case '健康探针经 nginx 未被挡（200）→ 失败' 1 FAKE_HEALTH_CODE=200

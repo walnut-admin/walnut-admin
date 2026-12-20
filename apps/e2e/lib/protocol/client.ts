@@ -11,10 +11,10 @@
 import type { DynamicEndpointData, HttpMethod } from './api-types.ts'
 import { randomUUID } from 'node:crypto'
 import * as opaque from '@serenity-kit/opaque'
-import { generateSync } from 'otplib'
 import { BACKEND_API_BASE, BACKEND_ORIGIN, readServerStageEnv } from '../../scripts/env.ts'
 import { E2ePreconditionError } from '../../scripts/failure.ts'
 import { uniqueLocalIp } from '../device-fixtures.ts'
+import { freshTotpCode } from '../totp-step.ts'
 import {
   AuthRoutes,
   RequestHeaders,
@@ -22,12 +22,10 @@ import {
   SystemEndpointRoutes,
   WalnutAdminConstAppResponseCode,
 } from './contract.ts'
-import { buildSignRaw, splitPathAndQuery } from './sign-raw.ts'
+import { buildSignV2RequestHeaders } from './sign-v2.ts'
 import {
-  computeDualFactorSign,
-  computeSingleFactorSign,
   decryptAesKeyEnvelope,
-  deriveApiSignKey,
+  decryptSignInitialChallenge,
   encryptRequestEnvelope,
   generateClientRsaKeyPair,
   generateNonce,
@@ -109,13 +107,22 @@ async function ensureOpaqueReady(): Promise<void> {
   await opaque.ready
 }
 
+/** 大小写不敏感读调用方传入的请求头（v2 canonical 的 `ticketId` 取 `X-Sign-Ticket` 原值）。 */
+function readHeader(headers: Record<string, string> | undefined, name: string): string | undefined {
+  if (headers === undefined) return undefined
+  const lower = name.toLowerCase()
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === lower) return value
+  }
+  return undefined
+}
+
 export class WalnutProtocolClient {
   private readonly cookies = new Map<string, string>()
   private readonly rsa = generateClientRsaKeyPair()
   private readonly fingerprint = randomUUID()
 
   private aesKey = ''
-  private hkdfInfo = ''
   private auth: WalnutAuthTokens | null = null
   private _deviceId = ''
   /** R4 严格请求信封：服务端 RSA 公钥（`/security/rsa/public-key`）懒取缓存 */
@@ -256,7 +263,10 @@ export class WalnutProtocolClient {
     }
   }
 
-  /** 真正发请求：签名头 / cookie / UA 都在这里装配 */
+  /**
+   * 真正发请求：签名头 / cookie / UA 都在这里装配（Round8：Sign v2 required，v1 被拒）。
+   * `wireBody` 只序列化一次（既进 v2 body hash 也作为 fetch body）→ 签的字节 = 发出的字节。
+   */
   private async signedFetch(
     method: HttpMethod,
     path: string,
@@ -269,9 +279,11 @@ export class WalnutProtocolClient {
       ...options.headers,
     }
 
+    const wireBody = options.body === undefined ? null : JSON.stringify(options.body)
+
     // 有 body 就必须带 content-type（express.json 只认这个头）：sign-free 的引导端点
     // （device/initial、sign/initial、cap/*）同样需要，否则 express 解析出空对象 → 40099。
-    if (options.body !== undefined) {
+    if (wireBody !== null) {
       headers['content-type'] = 'application/json'
     }
 
@@ -282,26 +294,22 @@ export class WalnutProtocolClient {
 
       const timestamp = Date.now()
       const nonce = generateNonce()
-      const { path: rawPath, query } = splitPathAndQuery(path)
-      const raw = buildSignRaw({
+      const ticketId = readHeader(options.headers, RequestHeaders.SIGN_TICKET)
+      const signed = buildSignV2RequestHeaders({
         method,
-        path: rawPath,
-        query,
-        body: options.body,
+        routePath: path,
+        wireBody,
         timestamp,
         nonce,
+        aesKey: this.aesKey,
+        sessionKey: this.auth?.sessionKey ?? null,
+        ...(ticketId === undefined || ticketId === '' ? {} : { ticketId }),
         ua: SIGN_USER_AGENT,
       })
-
-      headers[RequestHeaders.SIGN] =
-        this.auth !== null
-          ? computeDualFactorSign(
-              raw,
-              deriveApiSignKey(this.auth.sessionKey, this.aesKey, this.hkdfInfo),
-            )
-          : computeSingleFactorSign(raw, this.aesKey)
-      headers[RequestHeaders.TIMESTAMP] = String(timestamp)
-      headers[RequestHeaders.NONCE] = nonce
+      headers[RequestHeaders.SIGN_VERSION] = signed.headers['X-Sign-Version']
+      headers[RequestHeaders.SIGN] = signed.headers['X-Sign']
+      headers[RequestHeaders.TIMESTAMP] = signed.headers['X-Timestamp']
+      headers[RequestHeaders.NONCE] = signed.headers['X-Nonce']
     }
 
     if (this.cookies.size > 0) {
@@ -311,7 +319,7 @@ export class WalnutProtocolClient {
     const response = await fetch(`${this.apiBase}${path}`, {
       method,
       headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: wireBody ?? undefined,
     })
 
     this.captureCookies(response)
@@ -425,14 +433,23 @@ export class WalnutProtocolClient {
     // 2. CAP：challenge → 本地 PoW 求解 → redeem（服务端种 CAPJS_TOKEN cookie）
     await this.refreshCapToken()
 
-    // 3. 签名握手：提交客户端 RSA 公钥 → 拿被加密的 aesKey → 本地私钥解密
+    // 3. 签名握手（R2 PoP）：challenge → 私钥解 nonce → initial 登记公钥 → aes-key 取信封
+    const signChallenge = await this.request<{ challengeId: string; challenge: string }>(
+      'POST',
+      SecurityRoutes.SIGN_CHALLENGE,
+      { sign: false, body: { rsaPubKey: this.rsa.publicKeyPem, force: false } },
+    )
     await this.request('POST', SecurityRoutes.SIGN_INITIAL, {
       sign: false,
-      body: { rsaPubKey: this.rsa.publicKeyPem, force: false },
+      body: {
+        rsaPubKey: this.rsa.publicKeyPem,
+        force: false,
+        challengeId: signChallenge.data.challengeId,
+        nonce: decryptSignInitialChallenge(this.rsa.privateKeyPem, signChallenge.data.challenge),
+      },
     })
     const aesKeyBody = await this.request('POST', SecurityRoutes.SIGN_AES_KEY, { sign: false })
     this.aesKey = decryptAesKeyEnvelope(this.rsa.privateKeyPem, aesKeyBody.data.aesKey)
-    this.hkdfInfo = aesKeyBody.data.hkdfInfo
   }
 
   /**
@@ -589,7 +606,10 @@ export class WalnutProtocolClient {
       SystemEndpointRoutes.USER_MFA_TOTP_GENERATE,
       { reauthToken },
     )
-    const code = generateSync({ secret: generated.secret })
+    // 用新 secret 现算当前码（新 secret 没有历史 step ⇒ 立即返回）；同时把该步记进共享账本：
+    // bind 认领的是新 factor 的当前时间步，同一窗口内紧接着的新设备 TOTP 验证必须等下一窗口，
+    // 否则会被服务端 claimTotpTimeStep 当重放拒掉（bind 后马上 verify 的 risk / journey 用例会踩）。
+    const code = await freshTotpCode(generated.secret)
 
     const bound = await this.root<{ backupCodes: string[] }>(
       'POST',
@@ -629,7 +649,9 @@ export class WalnutProtocolClient {
     totpSecret: string,
     options: { trusted?: boolean } = {},
   ): Promise<void> {
-    return this.verifyMfaCode(generateSync({ secret: totpSecret }), options)
+    // 新设备登录验证用的是**已绑定**的 secret：必须经共享账本拿新时间步的码，
+    // 不能直接 generateSync（同一 30s 窗口内上一条用例 / UI 登录的码已被服务端认领）。
+    return this.verifyMfaCode(await freshTotpCode(totpSecret), options)
   }
 
   /**

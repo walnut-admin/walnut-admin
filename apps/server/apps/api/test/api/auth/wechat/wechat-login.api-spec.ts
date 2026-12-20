@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm'
 import { randomBytes } from 'node:crypto'
 import * as http from 'node:http'
 import * as process from 'node:process'
+import { ConfigService } from '@nestjs/config'
 import { AppSettingRepositoryService } from '@walnut-server/app-domain'
 import {
   AuthClientPolicyService,
@@ -19,14 +20,14 @@ import {
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
 import { ClientType, Realm, WalnutAdminConstAppResponseCode } from '@walnut/contract'
-import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { AuthWechatMiniapp1793490000000 } from '../../../../migrations/1793490000000-AuthWechatMiniapp'
 import { getWalnutPgAdminDataSource } from '../../../integration/helpers/create-integration-app'
 import { bodyOf, WalnutApiClient } from '../../helpers/api-client'
 import { decodeJwtPayload } from '../../helpers/client-login'
 import { createApiApp } from '../../helpers/create-api-app'
-import { computeDualFactorSign, deriveApiSignKey } from '../../helpers/sign-handshake'
+import { buildSignV2TestHeaders } from '../../helpers/sign-handshake'
 
 /**
  * 小程序微信 Auth（Batch A）定向集成测试：真实 PG/Redis + 本地微信 HTTP stub。
@@ -38,6 +39,10 @@ import { computeDualFactorSign, deriveApiSignKey } from '../../helpers/sign-hand
 
 const APP_ID = 'wx-it-appid'
 const STUB_SECRET = 'fake-secret-for-tests'
+
+/** API 前缀 / 版本（beforeAll 从 ConfigService 读取；v2 canonical 剥前缀需要） */
+let apiPrefix = ''
+let apiVersion: string | number = ''
 
 interface IWechatStub {
   server: http.Server
@@ -142,14 +147,13 @@ async function startWechatStub(): Promise<IWechatStub> {
 }
 
 /**
- * miniapp 浏览器式双因子签名头（Round6 起四端统一；旧 per-session signKey 已删除）：
- * `X-Sign` 裸 64hex = HMAC-SHA256(buildSignRaw(ua=MINIAPP_SIGN_UA),
- * HKDF-SHA256(SHA256(sessionKey), aesKey, hkdfInfo))；无 X-Sign-Mode / X-Sign-Key-Id。
+ * miniapp Sign v2 双因子签名头（Round8：默认 required 后 v1 已 sunset；旧 per-session signKey 已删除）：
+ * `X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 的 UA 固定 MINIAPP_SIGN_UA，
+ * 双因子 IKM 来自 sessionKey；无 X-Sign-Mode / X-Sign-Key-Id。
  */
 function browserSignHeaders(
   sessionKey: string,
   aesKey: string,
-  hkdfInfo: string,
   options: {
     method?: 'GET' | 'POST'
     path?: string
@@ -160,23 +164,18 @@ function browserSignHeaders(
 ): Record<string, string> {
   const method = options.method ?? 'GET'
   const path = options.path ?? '/auth/wechat/status'
-  const timestamp = options.timestamp ?? Date.now()
-  const nonce = options.nonce ?? randomBytes(16).toString('hex')
-  const raw = buildSignRaw({
+  return buildSignV2TestHeaders({
     method,
-    path,
-    body: options.body,
-    timestamp,
-    nonce,
+    url: `/${apiPrefix}/v${apiVersion}${path}`,
+    ...(options.body === undefined ? {} : { body: options.body }),
+    sessionKey,
+    aesKey,
+    ...(options.timestamp === undefined ? {} : { timestamp: options.timestamp }),
+    ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
     ua: MINIAPP_SIGN_UA,
-  })
-  const signature = computeDualFactorSign(raw, deriveApiSignKey(sessionKey, aesKey, hkdfInfo))
-
-  return {
-    'x-sign': signature,
-    'x-nonce': nonce,
-    'x-timestamp': String(timestamp),
-  }
+    apiPrefix,
+    apiVersion,
+  }).headers
 }
 
 interface IWechatTokensLike {
@@ -266,16 +265,11 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     const res = await client.unsigned(method, client.apiPath(path), body, {
       Authorization: `Bearer ${tokens.accessToken as string}`,
       ...miniClientHeaders(client),
-      ...browserSignHeaders(
-        tokens.sessionKey as string,
-        client.handshakeAesKey,
-        client.handshakeHkdfInfo,
-        {
-          method,
-          path,
-          ...(body === undefined ? {} : { body }),
-        },
-      ),
+      ...browserSignHeaders(tokens.sessionKey as string, client.handshakeAesKey, {
+        method,
+        path,
+        ...(body === undefined ? {} : { body }),
+      }),
     })
     return bodyOf<T>(res)
   }
@@ -336,6 +330,9 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     process.env.WECHAT_MINIAPP_TIMEOUT_MS = '2000'
 
     app = await createApiApp()
+    const configService = app.get(ConfigService)
+    apiPrefix = configService.get<string>('app.api.prefix')!
+    apiVersion = configService.get<string>('app.api.version')!
     client = await WalnutApiClient.create(app)
     // 注册表（sys_user 等）受 RLS 约束：断言/fixture 读必须走管理通道
     dataSource = getWalnutPgAdminDataSource(app)
@@ -700,11 +697,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     const wrongKey = await client.unsigned('GET', statusUrl, undefined, {
       Authorization: `Bearer ${accessToken}`,
       ...miniClientHeaders(client),
-      ...browserSignHeaders(
-        sessionKey,
-        'wrong-aes-key-for-negative-test',
-        client.handshakeHkdfInfo,
-      ),
+      ...browserSignHeaders(sessionKey, 'wrong-aes-key-for-negative-test'),
     })
     expect(bodyOf(wrongKey).code).toBe(
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
@@ -714,7 +707,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     const okHeaders = {
       Authorization: `Bearer ${accessToken}`,
       ...miniClientHeaders(client),
-      ...browserSignHeaders(sessionKey, client.handshakeAesKey, client.handshakeHkdfInfo, {
+      ...browserSignHeaders(sessionKey, client.handshakeAesKey, {
         nonce,
       }),
     }
@@ -735,16 +728,16 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     const replay = await client.unsigned('GET', statusUrl, undefined, okHeaders)
     expect(bodyOf(replay).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
 
-    // 时间戳越窗 → 40112（四端统一 browser 语义；旧 native 40113 不再用于时间戳）
+    // 时间戳越窗 → 40113（v2 窗口 past 120s / future 60s；v1 的 40112 语义已随 v1 sunset 退役）
     const expired = await client.unsigned('GET', statusUrl, undefined, {
       Authorization: `Bearer ${accessToken}`,
       ...miniClientHeaders(client),
-      ...browserSignHeaders(sessionKey, client.handshakeAesKey, client.handshakeHkdfInfo, {
+      ...browserSignHeaders(sessionKey, client.handshakeAesKey, {
         timestamp: Date.now() - 6 * 60 * 1000,
       }),
     })
     expect(bodyOf(expired).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
     )
   })
 

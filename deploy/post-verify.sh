@@ -7,7 +7,8 @@
 #   1) 三个容器的状态与**重启次数**（restart: always 会把崩溃重启伪装成"一直 running"）
 #   2) 运行中的镜像 tag 是否就是本次要部署的 tag
 #   3) 后端日志：是否出现致命错误、是否出现启动成功标记
-#   4) 前端与入口 nginx 日志：是否出现 5xx（日志走 stdout，见 deploy/nginx/Dockerfile）
+#   4) 前端与入口 nginx 日志：是否出现本应用的 5xx（外部 referer 与已知爬虫/扫描 UA 的噪声不计；
+#      日志走 stdout，见 deploy/nginx/Dockerfile）
 #   5) 端到端请求：经公网域名（--resolve 指回本机）访问前端与 API 静态路由，
 #      并确认 /health/ 探针与 /internal/metrics 被入口 nginx 挡成 404（挡板生效）
 #   6) 安全响应头：入口 nginx 有没有把 HSTS 等 4 个头发出来（见下方 check_security_headers）
@@ -159,19 +160,63 @@ scan_backend_logs() {
 }
 
 # ---- 前端 / 入口 nginx 日志：5xx ----
-# 只统计本应用产生的 5xx：日志格式（见 deploy/nginx/*.conf）为
-#   $remote_addr ... "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" ...
-# 外部扫描器直接探测 /ping 等路径时会经默认站点返回 500（referer 是外部域名），
-# 不属于应用故障；因此仅当 quoted referer 为 `-` 或自家域名时才计入/打印。
+# 只统计「本应用产生的 5xx」：日志格式（deploy/nginx/nginx.conf 的 log_format main）为
+#   $remote_addr ... "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" "$http_x_forwarded_for"
+# 两类**外部流量**的 5xx 不计入（它们不是本应用对真实用户是否可用的信号）：
+#   1) quoted referer 是外部域名：外部扫描器直接探测 /ping 等路径时会经默认站点返回 500（referer 是
+#      外部域名），2026-12-15 实测；所以只认 referer 为 `-` 或自家域名的行。
+#   2) User-Agent 命中 BOT_UA_RE 的已知外部爬虫/扫描器（OAI-SearchBot、Googlebot、bingbot、masscan …）。
+#      2026-12-19 v0.3.0 首次 Deploy 实测：OAI-SearchBot 的 `GET /robots.txt` 拿到一条 `500 572`
+#      （referer `-`），旧判据把它算成应用故障 → 部署假红；当时 front `/`、API probe 都 200、安全头齐全，
+#      同一批镜像重跑 Deploy 即通过。爬虫请求来自公网，不反映本应用健康，不能拿它判部署失败。
+#
+# fail-closed 的部分（仍然会让部署失败）：
+#   - 真实浏览器 / 未识别 UA 的 5xx（含 `/robots.txt`）—— 不认识的 UA 一律按应用流量算；
+#   - post-verify 自己的探测（curl）等真实应用流量的 5xx。
+# 注意：User-Agent 是客户端可以任意伪造的头 —— 这层 UA 过滤只是**降噪**（不把已知爬虫/扫描器的 5xx
+# 当成应用健康信号），**不是健康证明**；应用是否可用仍由 `/` 200、API probe 200、健康/指标挡板 404、
+# 安全头齐全、容器/镜像/后端日志这些硬条件把关。
+# BOT_UA_RE 只放**只在抓取 / 扫描时出现**的明确产品 token（匹配时 grep -Ei，大小写不敏感）：
+#   - 不要放 `bot` / `spider` / `crawler` 这类宽泛子串（浏览器 UA / 扩展名可能撞上，误伤 = 漏报）；
+#   - 不要放 Chrome / Safari / Firefox / curl / python / Go-http-client 等通用 token
+#     （正常浏览器与 post-verify 自己的探测就是这些 UA）；
+#   - 不要放聊天 App 的**内置 WebView** 也会带的 token：`WhatsApp`（`WhatsApp/2.x` 同时出现在其链接
+#     预览抓取和内置浏览器的正常移动 UA 里）2026-12-20 独立 review 已剔除，并加了「WhatsApp 内置浏览器
+#     /robots.txt 500 → 仍失败」回归用例。拿不准是否「只有爬虫才用」的 token 一律不要加 —— 漏掉一个
+#     爬虫只会多一次误报，误伤真实浏览器就是漏报。
+BOT_UA_RE='OAI-SearchBot|GPTBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|anthropic-ai|PerplexityBot|Perplexity-User|CCBot|Google-Extended|Applebot-Extended|Bytespider|Amazonbot|meta-externalagent|cohere-ai|Diffbot|ImagesiftBot|Omgilibot|YouBot|Googlebot|Google-InspectionTool|bingbot|BingPreview|YandexBot|DuckDuckBot|Baiduspider|Applebot|PetalBot|Sogou web spider|360Spider|YisouSpider|AhrefsBot|SemrushBot|MJ12bot|DotBot|BLEXBot|DataForSeoBot|facebookexternalhit|Twitterbot|Slackbot|Discordbot|TelegramBot|masscan|Nmap|sqlmap|Nikto|WPScan|Nuclei|zgrab|Censys|Shodan'
+
 scan_http_logs() {
-  local c logs n
+  local c logs matched noise filtered rc n nb
+  # 5xx 行 + quoted referer 为 `-` 或自家域名（字段位置对应 log_format main）
   local app_5xx_re='" 5[0-9]{2} [^ ]+ "(-|https?://(www\.|api\.)?walnut-admin\.com(:[0-9]+)?(/[^"]*)?)"'
+  # 「app 5xx 且 UA 字段（referer 后那一对引号里的 $http_user_agent）命中已知爬虫/扫描器」的行：
+  # 在 app_5xx_re 后面再拼一个「UA 字段」的引号段 —— 只认 UA 字段里的 token，不认 URL/referer 里的字样
+  # （免得请求路径里写个 `/Googlebot` 就能豁免真实 5xx）。
+  local bot_5xx_re="${app_5xx_re} \"[^\"]*(${BOT_UA_RE})[^\"]*\""
   for c in "$CONTAINER_FRONTEND" "$CONTAINER_NGINX"; do
     logs="$(docker logs --tail 300 "$c" 2>&1 || true)"
-    n="$(printf '%s\n' "$logs" | grep -Ec "$app_5xx_re" || true)"
+    matched="$(printf '%s\n' "$logs" | grep -E "$app_5xx_re" || true)"
+    [ -n "$matched" ] || continue
+    noise="$(printf '%s\n' "$matched" | grep -Ei "$bot_5xx_re" || true)"
+    if [ -n "$noise" ]; then
+      nb="$(printf '%s\n' "$noise" | grep -c . || true)"
+      nb="${nb:-0}"
+      say "容器 $c 有 $nb 条已知爬虫/扫描 UA 的 5xx，已排除出本应用判据（不计入失败）："
+      printf '%s\n' "$noise" | tail -n 3 | sed 's/^/   | /'
+    fi
+    filtered="$(printf '%s\n' "$matched" | grep -Eiv "$bot_5xx_re")"
+    rc=$?
+    # grep 退出 1 = 剩下的全是爬虫噪声（正常）；退出 >1 = grep 自己出错（正则写坏 / IO 错）。
+    # 后者不能因为「过滤失败」就静默放行 —— 回退到未过滤的原始 5xx 集合（fail-closed）。
+    if [ "$rc" -gt 1 ]; then
+      say "警告：爬虫 UA 过滤失败（grep exit $rc），按未过滤的 5xx 判据处理"
+      filtered="$matched"
+    fi
+    n="$(printf '%s\n' "$filtered" | grep -c . || true)"
     n="${n:-0}"
     if [ "$n" -gt 0 ]; then
-      printf '%s\n' "$logs" | grep -E "$app_5xx_re" | tail -n 5
+      printf '%s\n' "$filtered" | tail -n 5
       die "容器 $c 出现 $n 条 5xx 响应"
     fi
   done

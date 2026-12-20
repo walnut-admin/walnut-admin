@@ -88,7 +88,7 @@ kResp        = HKDF-SHA256(同双因子 ikm/salt, info="walnut-reqsign-v2:resp:<
 
 - `buildSignV2Raw` 真源在 `@walnut/utils/sign-raw`，SDK 与 server 同源；`content-type` 归一（小写 media type、去参数；无 body 为空串）；
   body 只以**实际 wire 字节 SHA-256** 出现（不再扁平化，修 `P2-5`）；`ticketId` 取 `X-Sign-Ticket` 原值；**UA 保留**（admin / desktop 真实 UA；miniapp / mobile 固定 `walnut-miniapp`）。
-- 四端所有签名请求发 v2（含 pre-auth 匿名单因子）；`exportKey` 不参与；`SIGN_V2_MODE=off|observe|dual(默认)|required` 由服务端决定放行；40112 / 40113 自愈沿用 request 的 sign 预算。
+- 四端所有签名请求发 v2（含 pre-auth 匿名单因子）；`exportKey` 不参与；**Round8 起默认 `SIGN_V2_MODE=required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试开关，由服务端决定放行）；40112 / 40113 自愈沿用 request 的 sign 预算。
 - 响应验签所需的 `kResp` / raw 在 `@walnut/request` 的 `response-sign.ts`（server helper 同公式）；`sign-sdk` 只提供 `deriveSignV2ResponseKey` 原语。
 - 旧 `buildSignRaw` / `buildNativeSignHeaders` / v1 信封原语仍在（兼容常量、负向测试与 verify-bundle），运行时四端不再调用旧 native 签名。
 

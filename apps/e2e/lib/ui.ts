@@ -12,10 +12,10 @@ import type { BrowserContext, Page, Response } from '@playwright/test'
 import type { WaitBudget } from './wait-budget.ts'
 import process from 'node:process'
 import { expect } from '@playwright/test'
-import { generateSync } from 'otplib'
 import { DEVICE_COOKIE_NAME, readCredentials, WEB_ORIGIN } from '../scripts/env.ts'
 import { WalnutAdminConstAppResponseCode } from './protocol/contract.ts'
 import { redactText } from './redact.ts'
+import { freshTotpCode } from './totp-step.ts'
 import { budgetStep, startWaitBudget } from './wait-budget.ts'
 
 /**
@@ -417,11 +417,6 @@ export async function readDeviceCookie(context: BrowserContext): Promise<{
       }
 }
 
-/** 生成当前 TOTP 六位码（与后端 otplib 的默认 TOTP 参数一致：30s / sha1 / 6 位） */
-function currentTotp(secret: string): string {
-  return generateSync({ secret })
-}
-
 /**
  * `solveCapIfPresent` 的选项。`budget` 存在时，三步（出现 / 点击 / 消失）都取
  * `min(本步上限, 链路剩余)` —— CAP 是登录链路里最不可控的一段（WASM 拉取 + PoW），
@@ -577,7 +572,9 @@ export async function verifyMfaIfPresent(
     .click({ timeout: limit('MFA 方法卡点击', 10_000) })
   const input = page.locator(MFA_CODE_INPUT_SELECTOR).first()
   await input.waitFor({ state: 'visible', timeout: limit('MFA 输入框出现', 10_000) })
-  await input.fill(currentTotp(totpSecret), { timeout: limit('MFA 输入', 10_000) })
+  // 与协议侧（verifyTotpForDevice / bindTotp）共用时间步账本：同一 30s 窗口里已被认领过的
+  // 步不再出码，必要时等下一窗口 —— 否则 UI 登录与 rootClient() 会互相踩服务端防重放。
+  await input.fill(await freshTotpCode(totpSecret), { timeout: limit('MFA 输入', 10_000) })
   await input.press('Enter', { timeout: limit('MFA 提交', 10_000) })
 
   // 验证通过后 ExecuteCoreFnAfterAuth 会 goIndex → 离开 /mfa-verified

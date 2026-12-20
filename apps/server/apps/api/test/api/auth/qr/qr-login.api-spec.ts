@@ -3,6 +3,7 @@ import type { WalnutAuthTokens } from '../../helpers/api-client'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import * as process from 'node:process'
+import { ConfigService } from '@nestjs/config'
 import { AuthSharedService, hashLoginIntentHandle } from '@walnut-server/auth'
 import {
   AppTechCacheAppSettingsService,
@@ -18,18 +19,14 @@ import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { SysUserSharedService } from '@walnut-server/identity'
 import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
 import { decodeJwtPayload, performHttpOpaqueLoginWithClient } from '../../helpers/client-login'
 import { createApiApp } from '../../helpers/create-api-app'
-import {
-  computeDualFactorSign,
-  deriveApiSignKey,
-  generateNonce,
-} from '../../helpers/sign-handshake'
+import { buildSignV2TestHeaders } from '../../helpers/sign-handshake'
 
 /**
  * Q1 · QR 登录真实 HTTP 全链（计划 self-built-qr-device-login-plan §3.1 / §3.2 / §7.3）。
@@ -107,6 +104,8 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
   let fixture: WalnutRootUserFixture
   let confirmerTokens: WalnutAuthTokens
   let restoreSettings: (() => Promise<void>) | null = null
+  let apiPrefix = ''
+  let apiVersion: string | number = ''
 
   const previousAdmissionMode = process.env.AUTH_ADMISSION_MODE
   const seed8 = randomUUID().slice(0, 8)
@@ -116,6 +115,9 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
     process.env.AUTH_ADMISSION_MODE = 'all'
 
     app = await createApiApp()
+    const configService = app.get(ConfigService)
+    apiPrefix = configService.get<string>('app.api.prefix')!
+    apiVersion = configService.get<string>('app.api.version')!
     web = await WalnutApiClient.create(app)
     confirmer = await WalnutApiClient.create(app)
     appClient = await WalnutApiClient.create(app)
@@ -479,34 +481,24 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
       },
     )
 
-    // 用真实 app 会话的 sessionKey + 设备握手 aesKey 做 browser-style 双因子签名
+    // 用真实 app 会话的 sessionKey + 设备握手 aesKey 做 Sign v2 双因子签名（默认 required 后 v1 已 sunset）
     async function miniappSignedPost(path: string, body: unknown) {
-      const timestamp = Date.now()
-      const nonce = generateNonce()
-      const raw = buildSignRaw({
+      const signed = buildSignV2TestHeaders({
         method: 'POST',
-        path,
+        url: appClient.apiPath(path),
         body,
-        timestamp,
-        nonce,
+        sessionKey: appTokens.authSessionKey,
+        aesKey: appClient.handshakeAesKey,
         ua: MINIAPP_SIGN_UA,
+        apiPrefix,
+        apiVersion,
       })
-      const sign = computeDualFactorSign(
-        raw,
-        deriveApiSignKey(
-          appTokens.authSessionKey,
-          appClient.handshakeAesKey,
-          appClient.handshakeHkdfInfo,
-        ),
-      )
 
       return appClient.unsigned('POST', appClient.apiPath(path), body, {
         authorization: `Bearer ${appTokens.accessToken}`,
         'x-client-type': ClientType.MINIAPP,
         'x-device-id': appClient.deviceId,
-        'x-sign': sign,
-        'x-nonce': nonce,
-        'x-timestamp': String(timestamp),
+        ...signed.headers,
       })
     }
 

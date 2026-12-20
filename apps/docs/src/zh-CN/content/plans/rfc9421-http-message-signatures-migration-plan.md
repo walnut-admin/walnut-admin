@@ -1,6 +1,7 @@
-# RFC 9421 HTTP Message Signatures 架构迁移计划（2026-12-20）
+# RFC 9421 HTTP Message Signatures 架构迁移计划：Round8 决策暂不立项、条件触发（2026-12-20）
 
-> **状态**：**Proposed / 后续架构升级选项；本轮不实施**（不改业务代码、contract、DB、端点；X-Sign v2 仍按 Round7 计划走）。
+> **状态**：**Round8 决策（2026-12-20）：A 暂不立项 / 保持 X-Sign v2；Profile v3 迁移保留条件触发（不排期）；本轮不实施**（不改业务代码、contract、DB、端点；X-Sign v2 已按 Round7 计划落地）。
+> 决策依据：本仓是内部四端闭环、无第三方 verifier / 网关互通需求；RFC 9421 是标准签名格式，不会自动提高安全性；全量迁移粗估 **18–37 人日**，且会与刚稳定、四端 E2E 已覆盖的 v2 并行增加复杂度与协议面；无外部互通 / 合规驱动。未来出现触发条件时，先做 R0（profile + 测试向量）再决定 R1；不宣称 RFC 9421 兼容。
 > 本文是 [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) 的分阶段计划：
 > 调研负责标准 / 组件 / 签名基 / 与 v2 映射 / 风险，本文回答「如果要做，先做什么、怎么兼容、怎么退、需要多少」。
 > **口径**：RFC 9421 是**标准签名格式**，不是安全能力自动升级；与 OPAQUE 无关，不是必选；可与 per-session 非对称 / DPoP 搭配但互不替代。
@@ -13,8 +14,8 @@
 
 ## 0. 一页结论
 
-- **建议**：**当前保持自定义 X-Sign v2**；若用户确认要推进 RFC 9421，先批 **R0（profile + 测试向量）**，再决定是否进 **R1（服务端双读 PoC）**；
-  **不要**在 v2 未稳定时并行全量迁移，也**不要**只改头名就宣称兼容。
+- **Round8 决策（2026-12-20）**：**A 暂不立项，保持自定义 X-Sign v2**；不推进 R0–R4，不占排期。**Profile v3 双读（B）保留条件触发**：若未来出现对外 API / 网关 / 第三方 verifier / 合规要求，先批 **R0（profile + 测试向量）**，再决定是否进 **R1（服务端双读 PoC）**；**不要**只改头名就宣称兼容，也不要为了「标准化」在无驱动时重写 v2。
+- **决策理由**：内部四端闭环、无外部互通需求；迁移不是改头名，需 profile + 双读 + 四端 + 响应签，粗估 **18–37 人日**；v2 已稳定且四端 E2E 覆盖；无真实互通 / 标准化驱动。**不宣称 RFC 9421 合规**。
 - **迁移架构**：**RFC 9421 Profile v3 与 v2 双读**（显式版本分派、无静默降级）；先请求后响应、先 Web/Desktop 后四端；
   网关 / 对外互通可走独立路线（仅网关层 9421，内部保持 v2）。
 - **Profile 是第一交付物**：覆盖组件、必需参数、算法白名单、`keyid` 解析、`Content-Digest`（sha-256）字节口径、`tag`、版本分派、重放 / 时间窗、
@@ -23,7 +24,7 @@
   只做「网关互通」路线会显著更小。
 - **不要同时开三个变量**：v2 稳定 → RFC 9421（先 HMAC）→ per-session 非对称 / DPoP。若未来要非对称，RFC 9421 的 `alg` 可以承接，
   但密钥登记 / token 绑定 / 轮换 / 吊销 / 响应签仍是独立工作。
-- **待用户拍板**：是否推进、驱动是什么；R0 还是 R0+R1；HMAC 还是非对称；覆盖组件与响应绑定方案；是否只做网关层（见 §8）。
+- **未来触发后需拍板（保留）**：是否推进、驱动是什么；R0 还是 R0+R1；HMAC 还是非对称；覆盖组件与响应绑定方案；是否只做网关层（见 §8）。
 
 ## 1. 目标与非目标
 
@@ -229,22 +230,32 @@ shadow / observe 先于 enforce；回滚后校验 v2 通过率 / 40112 恢复基
 - 无真实互通 / 标准化驱动，且 v2 已满足威胁模型 → 停，保留为长期选项；
 - 与 per-session 非对称 / DPoP 同时立项造成排期或安全语义混乱 → 拆开。
 
-## 8. 待用户拍板
+## 8. Round8 决策（2026-12-20）与未来触发条件
 
-1. **是否推进 RFC 9421**：驱动（对外互通 / 第三方 / 标准审计 / 偏好）是什么？没有驱动时是否同意「保留为长期选项、不立项」？
+> **Round8 决策（2026-12-20）**：**A 暂不立项（保持 X-Sign v2）**；B Profile v3 双读、C 仅网关层互通、D 全量替换均保留为条件触发 / 长期选项，不排期。理由是内部四端闭环、无外部互通需求、迁移 18–37 人日、v2 已稳定且 E2E 覆盖；不为「标准」二字叠加第二套签名。**不宣称 RFC 9421 合规**。
+
+**未来触发条件（任一成立再启动 R0 评估）**：
+
+1. 出现对外 API / 第三方 verifier / 网关 / 合作方要求 RFC 9421 互通；
+2. 合规 / 外部安全评审明确要求标准签名格式（不只是「偏好」）；
+3. v2 因密钥模型（如需 per-session 非对称 / 标准 `alg`）或互操作需要被重新评估，且 v2 稳定、四端升级窗口可接受。
+
+**触发后仍需先拍板（原 9 项保留）**：
+
+1. **驱动**：对外互通 / 第三方 / 标准审计 / 偏好的具体来源与验收标准是什么？
 2. **先做哪阶段**：只批 R0（profile + 向量）？还是 R0 + R1（服务端双读 PoC）？时间盒 / owner / 截止？
-3. **走哪条路线**：A 保持 v2 / B Profile v3 双读 / C 仅网关层互通 / D 全量替换（长期）？建议 A 或 C / B 的 R0–R1。
+3. **走哪条路线**：B Profile v3 双读 / C 仅网关层互通 / D 全量替换（长期）？建议 C / B 的 R0–R1。
 4. **密钥与算法**：首版 HMAC（`kReq` / `kResp`）还是直接非对称（per-session P-256/Ed25519）？是否与 per-session 非对称分开立项？
 5. **覆盖组件**：`@method` + `@authority` + `@path` + `@query`（含 `?`）？`@target-uri`？`@query-param`？`content-type` 是否归一？`x-client-type` 是否签？
 6. **响应绑定**：`req` 覆盖请求组件，还是保留应用层 requestNonce / request ID 方案？响应覆盖 `@status` / `content-digest` / `content-type` 是否足够？
 7. **网关 / 反代 / loopback**：public URL / authority 规则由谁配置、怎么验证？是否先在网关层做 9421 互通（C）？
 8. **版本 / 错误码**：`X-Sign-Version: 3` vs 独立 scheme 头；复用 40112 / 40113 还是新增；与 v2 sunset 的窗口。
-9. **与 DPoP 的关系**：DPoP 若做最小试点，是否只作为 token 层，与 RFC 9421 分开；两者是否共用 P-256 会话密钥底座？
+9. **与 DPoP 的关系**：DPoP 若触发 B′，是否只作为 token 层，与 RFC 9421 分开；两者是否共用 P-256 会话密钥底座？
 
 ## 9. 相关
 
 - [RFC 9421 HTTP Message Signatures 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md)
 - [P1/P2 与长期路线](./request-signing-p1-p2-longterm-plan.md) ｜ [四端 SDK 架构与 Sign v2 数据流](./request-signing-architecture.md) ｜ [请求签名加固计划](./request-signing-hardening-plan.md)
 - [DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [DPoP 计划](./dpop-rfc9449-adoption-plan.md)
-- [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md) ｜ [四端签名与加密覆盖矩阵](../shared/sign-four-end-coverage.md) ｜ [设备与请求安全](../backend/permissions/request-security.md)
+- [ADR 0054（Accepted）](../adr/0054-request-signing-hardening-v2-and-device-proof.md) ｜ [四端签名与加密覆盖矩阵](../shared/sign-four-end-coverage.md) ｜ [设备与请求安全](../backend/permissions/request-security.md)
 - [roadmap/client-sdk §3.3](../roadmap/client-sdk.md) ｜ [架构待办](../monorepo/architecture-todo.md)

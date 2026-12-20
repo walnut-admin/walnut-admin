@@ -440,6 +440,10 @@ export class AuthOpaqueUserController {
     level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
     type: WalnutAdminConstSecuritySensitiveType.PASSWORD_CHANGE,
     allowChoose: true,
+    // Round8：仅当账号无可用 step-up 方式时（OTP-only 无 security 身份 → 二次 step-up 恒 40000），
+    // 同一请求内有效的一次性 reauth ticket 才作为 sensitive proof 等价物（票绑定
+    // user/device/sid/操作且只消费一次）；有可用方式仍 40119。仅本端点显式声明。
+    reauthOperation: AUTH_REAUTH_OPERATION.CHANGE_PASSWORD,
   })
   async changePasswordFinish(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -448,6 +452,7 @@ export class AuthOpaqueUserController {
     @Body() dto: AuthOpaqueFinishChangePasswordDTO,
   ) {
     // 消费再认证证明（GETDEL）；无票 / 票已用 / 票据绑定的是别的操作 → 40103。
+    // 守卫的 reauth 等价只做 assertReauthTicket（只验不消费），这里是唯一消费点。
     await this.authPasswordService.consumeReauthTicket(
       user.userId,
       deviceId,

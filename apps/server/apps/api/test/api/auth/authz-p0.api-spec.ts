@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
+import { ConfigService } from '@nestjs/config'
 import { AuthRefreshSharedService, AuthSessionService } from '@walnut-server/auth'
 import {
   AppTechCacheAuthzService,
@@ -21,7 +22,7 @@ import { SysRoleRepoService } from '@walnut-server/system'
 import { AppTokenService } from '@walnut-server/token'
 import { SystemRoutes } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { generate } from 'otplib'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { SocketService } from '../../../src/socket/socket.service'
@@ -34,7 +35,7 @@ import {
   registerRootUserFixture,
 } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
-import { computeDualFactorSign, deriveApiSignKey, generateNonce } from '../helpers/sign-handshake'
+import { buildSignV2TestHeaders } from '../helpers/sign-handshake'
 
 /**
  * 安全止血的**真实 HTTP 全链**回归。
@@ -49,6 +50,10 @@ import { computeDualFactorSign, deriveApiSignKey, generateNonce } from '../helpe
 const OTP_EMAIL_SETTING_KEY = 'app.auth.email'
 const DEFAULT_VISITOR_ROLE_UUID = 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6'
 
+/** API 前缀 / 版本（beforeAll 从 ConfigService 读取；v2 canonical 剥前缀需要） */
+let apiPrefix = ''
+let apiVersion: string | number = ''
+
 function decodePayload(token: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as Record<
     string,
@@ -57,37 +62,28 @@ function decodePayload(token: string): Record<string, unknown> {
 }
 
 /**
- * Round6：miniapp 原生端与四端统一 browser-style 双因子签名（旧 per-session signKey 已退役）。
- * 这里按 guard 的 raw 口径（`buildSignRaw` + 固定 `MINIAPP_SIGN_UA`，path 已剥 API 前缀 +
- * HKDF(SHA256(sessionKey), aesKey, hkdfInfo)）生成头。
+ * Round8：miniapp 原生端与四端统一 Sign v2 双因子签名（默认 required 后 v1 已 sunset）。
+ * 与 `api-client` 同一实现（`buildSignV2TestHeaders`：X-Sign-Version:2 + v2.<kid>.<hmac> +
+ * X-Nonce/X-Timestamp；canonical 含固定 `MINIAPP_SIGN_UA` 与实际 body wire）。
  */
 function nativeBrowserSignHeaders(options: {
   method: 'GET' | 'POST'
-  path: string
+  /** 完整 URL（含 API 前缀与版本） */
+  url: string
   body?: unknown
   sessionKey: string
   aesKey: string
-  hkdfInfo: string
 }): Record<string, string> {
-  const timestamp = Date.now()
-  const nonce = generateNonce()
-  const raw = buildSignRaw({
+  return buildSignV2TestHeaders({
     method: options.method,
-    path: options.path,
-    body: options.body,
-    timestamp,
-    nonce,
+    url: options.url,
+    ...(options.body === undefined ? {} : { body: options.body }),
+    sessionKey: options.sessionKey,
+    aesKey: options.aesKey,
     ua: MINIAPP_SIGN_UA,
-  })
-
-  return {
-    'x-sign': computeDualFactorSign(
-      raw,
-      deriveApiSignKey(options.sessionKey, options.aesKey, options.hkdfInfo),
-    ),
-    'x-nonce': nonce,
-    'x-timestamp': String(timestamp),
-  }
+    apiPrefix,
+    apiVersion,
+  }).headers
 }
 
 describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP）', () => {
@@ -113,6 +109,9 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
 
   beforeAll(async () => {
     app = await createApiApp()
+    const configService = app.get(ConfigService)
+    apiPrefix = configService.get<string>('app.api.prefix')!
+    apiVersion = configService.get<string>('app.api.version')!
     api = await WalnutApiClient.create(app)
     // 设备 initial 有 4/min 限流：全文件只用 3 个客户端（api / anon / B）
     anonClient = await WalnutApiClient.create(app)
@@ -281,8 +280,8 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
       { clientType: 'miniapp', realm: 'admin' },
     )
 
-    // Round6：miniapp 与四端统一 browser-style 双因子签名（旧 signKey 通道已退役）。
-    // 设备握手材料复用 api 客户端（同一 deviceId；handshakeAesKey / hkdfInfo 由 /aes-key 得来），
+    // Round8：miniapp 与四端统一 Sign v2 双因子签名（默认 required 后 v1 已 sunset）。
+    // 设备握手材料复用 api 客户端（同一 deviceId；handshakeAesKey 由 /aes-key 得来），
     // 双因子 IKM 是刚创建的 native 会话 sessionKey（authSessionKey）。
     const user = await userRepo.findUserByUserId(fixture.userId)
     if (user === null) throw new Error('fixture user must exist')
@@ -330,11 +329,10 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
           'x-device-id': api.deviceId,
           ...nativeBrowserSignHeaders({
             method: 'POST',
-            path: '/auth/mfa/verify',
+            url: api.apiPath('/auth/mfa/verify'),
             body: { trusted: false },
             sessionKey: authSessionKey.toString('base64'),
             aesKey: api.handshakeAesKey,
-            hkdfInfo: api.handshakeHkdfInfo,
           }),
         },
       )

@@ -35,9 +35,7 @@ import { decodeJwtPayload } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
 import { seedSensitiveEmailAnchor } from '../helpers/sensitive-availability'
 import {
-  buildSignRaw,
-  computeSingleFactorSign,
-  generateNonce,
+  buildSignV2TestHeaders,
   solveCapChallenge,
   WALNUT_TEST_USER_AGENT,
 } from '../helpers/sign-handshake'
@@ -75,8 +73,9 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
   let tokens2: WalnutAuthTokens | null = null
   /** 主客户端设备行的 PG 主键（device ban/unban 的 :id 是行 uuid） */
   let deviceARowId = ''
-  /** sign guard 的路径规范化正则（strip `/{prefix}/v{version}`，与 buildSignRaw 同口径） */
-  let stripPrefixRegex: RegExp
+  /** API 前缀 / 版本（v2 canonical 剥前缀需要） */
+  let apiPrefix = ''
+  let apiVersion: string | number = ''
 
   /** 客户端侧只消费签名断言需要的键（AT payload 完整形状见 IWalnutAdminAccessTokenPayload） */
   interface WalnutClientAtPayload {
@@ -97,9 +96,8 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
     )
     app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
     const configService = app.get(ConfigService)
-    stripPrefixRegex = new RegExp(
-      `^/${configService.get<string>('app.api.prefix')}/v${configService.get<string>('app.api.version')}`,
-    )
+    apiPrefix = configService.get<string>('app.api.prefix')!
+    apiVersion = configService.get<string>('app.api.version')!
 
     /*
      * （测试确定性）：TEST-NET-3 是 RFC 5737 文档保留段，risk guard 的 location 评估会外连 `api.ip.sb/geoip`；该服务对保留 IP 段返回 HTTP 400 → 50302，与本文件断言的「IP guard 放行伪造 IP」无关，曾使「非黑名单伪造 IP 直通」用例确定性失败。
@@ -187,7 +185,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
     return payload
   }
 
-  /** 手工单因子签名头（未登录态 / JwtFree 路由；服务端 sign guard 按 req.user 缺失走单因子） */
+  /** 手工 v2 单因子签名头（未登录态 / JwtFree 路由；服务端 sign guard 按 req.user 缺失走单因子） */
   function singleFactorHeaders(opts: {
     method: 'GET' | 'POST' | 'PATCH'
     url: string
@@ -195,21 +193,17 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
     timestamp?: number
     nonce?: string
   }): Record<string, string> {
-    const timestamp = opts.timestamp ?? Date.now()
-    const nonce = opts.nonce ?? generateNonce()
-    const raw = buildSignRaw({
+    return buildSignV2TestHeaders({
       method: opts.method,
-      routePath: opts.url.replace(stripPrefixRegex, '') || '/',
-      body: opts.body,
-      timestamp,
-      nonce,
+      url: opts.url,
+      ...(opts.body === undefined ? {} : { body: opts.body }),
+      aesKey: api.handshakeAesKey,
+      ...(opts.timestamp === undefined ? {} : { timestamp: opts.timestamp }),
+      ...(opts.nonce === undefined ? {} : { nonce: opts.nonce }),
       ua: WALNUT_TEST_USER_AGENT,
-    })
-    return {
-      'X-Sign': computeSingleFactorSign(raw, api.handshakeAesKey),
-      'X-Timestamp': String(timestamp),
-      'X-Nonce': nonce,
-    }
+      apiPrefix,
+      apiVersion,
+    }).headers
   }
 
   /**
@@ -310,12 +304,11 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
   })
 
   // ============================================================
-  // Sign guard 安全语义（未登录单因子；时间窗 5min / nonce 32hex 一次性，源码常量）
+  // Sign guard 安全语义（未登录单因子 v2；时间窗 past 120s / future 60s / nonce 32hex 一次性）
   // ============================================================
-  describe('Sign guard 安全语义（未登录单因子）', () => {
-    it('签名篡改：body 改一字节 → 重放原签名 → 40112 InvalidSignature（nonce 已记录、签名比对失败）', async () => {
-      // 服务端按真实 body 现算 serverSign，与「按原 body 算出的客户端签名」必然失配；
-      // validateAndRecordNonce 先于签名比对执行 → 该 nonce 被消费，重放亦不可达
+  describe('Sign guard 安全语义（未登录单因子 v2）', () => {
+    it('签名篡改：body 改一字节 → 重放原签名 → 40112 InvalidSignature（body hash 失配）', async () => {
+      // 服务端按实际 wire body 算 body hash，与「按空 body 算出的客户端签名」必然失配 → 40112
       const res = await api.unsigned(
         'GET',
         api.apiPath('/'),
@@ -325,7 +318,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
     })
 
-    it('X-Timestamp 漂移超窗（-6min > 5min 容差）→ 40112（时间戳校验先于 nonce 记录）', async () => {
+    it('X-Timestamp 漂移超窗（-6min 远超 v2 past 120s 窗口）→ 40113 ExpiredSignature', async () => {
       const drifted = Date.now() - 6 * 60 * 1000
       const res = await api.unsigned(
         'GET',
@@ -333,7 +326,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
         undefined,
         singleFactorHeaders({ method: 'GET', url: api.apiPath('/'), timestamp: drifted }),
       )
-      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
+      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE)
     })
 
     it('nonce 重放：同一 nonce 第二次请求 → 40112（一次性 nonce 存储真实生效）', async () => {

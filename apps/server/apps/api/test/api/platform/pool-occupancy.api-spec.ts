@@ -3,6 +3,7 @@ import type { Response as SuperTestResponse } from 'supertest'
 import type { DataSource } from 'typeorm'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
+import { ConfigService } from '@nestjs/config'
 import { AppTechCacheDeviceService } from '@walnut-server/cache'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -13,12 +14,7 @@ import {
   registerRootUserFixture,
 } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
-import {
-  buildSignRaw,
-  computeSingleFactorSign,
-  generateNonce,
-  WALNUT_TEST_USER_AGENT,
-} from '../helpers/sign-handshake'
+import { buildSignV2TestHeaders, WALNUT_TEST_USER_AGENT } from '../helpers/sign-handshake'
 
 /**
  * L4：连接占用 spike 实测（apps/docs/src/zh-CN/content/plans/data-scope-remediation-plan.md §4.1/§4.2 前置项）。
@@ -103,11 +99,17 @@ describe('L4：连接占用 spike（注册实体 CRUD 的隐式事务 × 池排�
 
   const seed8 = randomUUID().slice(0, 8)
   let fixture: WalnutRootUserFixture | null = null
+  /** API 前缀 / 版本（v2 canonical 剥前缀需要） */
+  let apiPrefix = ''
+  let apiVersion: string | number = ''
   /** 本 spec 造的 demo 行（finally + afterAll 双清理，保证可重复跑） */
   const demoIds: string[] = []
 
   beforeAll(async () => {
     app = await createApiApp()
+    const configService = app.get(ConfigService)
+    apiPrefix = configService.get<string>('app.api.prefix')!
+    apiVersion = configService.get<string>('app.api.version')!
     api = await WalnutApiClient.create(app)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `pool-${seed8}`)
@@ -179,24 +181,17 @@ describe('L4：连接占用 spike（注册实体 CRUD 的隐式事务 × 池排�
    */
   async function helloOnce(): Promise<number> {
     const url = api.apiPath('/')
-    const timestamp = Date.now()
-    const nonce = generateNonce()
-    const raw = buildSignRaw({
+    const signed = buildSignV2TestHeaders({
       method: 'GET',
-      // 与 sign.guard buildSignRaw 同口径：去掉 `/{prefix}/v{version}` 前缀
-      routePath: url.replace(/^\/[^/]+\/v\d+/, '') || '/',
-      body: undefined,
-      timestamp,
-      nonce,
+      url,
+      aesKey: api.handshakeAesKey,
       ua: WALNUT_TEST_USER_AGENT,
+      apiPrefix,
+      apiVersion,
     })
 
     const startedAt = performance.now()
-    const res = await api.unsigned('GET', url, undefined, {
-      'X-Sign': computeSingleFactorSign(raw, api.handshakeAesKey),
-      'X-Timestamp': String(timestamp),
-      'X-Nonce': nonce,
-    })
+    const res = await api.unsigned('GET', url, undefined, signed.headers)
     const elapsed = performance.now() - startedAt
 
     expectOk(res, 'root hello')

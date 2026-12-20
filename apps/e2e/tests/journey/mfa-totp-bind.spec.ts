@@ -8,7 +8,6 @@
  * 验证码 → 完成）此前零覆盖 —— 它是新用户进入系统的唯一强制路径，断在这里所有功能都进不去。
  *
  */
-import { generateSync } from 'otplib'
 import { deleteLoginableUser } from '../../lib/account-fixtures.ts'
 import { openDevice, resolveDeviceId, trackDevice } from '../../lib/device-fixtures.ts'
 import { findTotpMfaRow, readUserMfaSetup, withPg } from '../../lib/pg.ts'
@@ -18,6 +17,7 @@ import {
   WalnutAdminConstAppResponseCode,
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
+import { freshTotpCode } from '../../lib/totp-step.ts'
 import { completeMfaReauth, SIDEBAR_MENU_SELECTOR } from '../../lib/ui.ts'
 import { expect, test } from '../fixtures.ts'
 import { createJourneyUser, loginUntilMfaPage } from './journey-support.ts'
@@ -85,8 +85,9 @@ test.describe('MFA 强制绑定 journey', { tag: '@journey' }, () => {
       const codeInput = page.getByTestId('mfa-required-totp-code-input')
       await expect(codeInput, '验证码输入框没有出现').toBeVisible({ timeout: 10_000 })
 
-      // 用服务端刚生成的 secret 现算 6 位码（与真实验证器同一算法：30s / sha1 / 6 位）
-      await codeInput.fill(generateSync({ secret: generateBody.data.secret }))
+      // 用服务端刚生成的 secret 现算 6 位码；走共享账本：新 secret 无历史 ⇒ 立即出当前码并
+      // 记账，同窗口重试 / 再验证会等下一时间步（不再绕过 fresh helper 直接 generateSync）
+      await codeInput.fill(await freshTotpCode(generateBody.data.secret))
 
       const bindResponse = page.waitForResponse(
         (response) =>
