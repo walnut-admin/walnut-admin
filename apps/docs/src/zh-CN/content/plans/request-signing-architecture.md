@@ -6,7 +6,7 @@
 > 旧签名退役**均已落地**（ADR 0054 → `Accepted`）。逐项实现摘要见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)；
 > 证据在 gitignored `verification-artifacts/2026-12-20-round7/reports/`。**P1/P2（per-session 非对称 / DPoP / RFC 9421 / mTLS /
 > 开源自托管 / R1b 权限）仍未实施**，见 [P1/P2 与长期路线](./request-signing-p1-p2-longterm-plan.md)。
-> **Round8 追记（2026-12-20）**：`SIGN_V2_MODE` 默认改 **`required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试）；SEC-5（nonce 验签后记录 + `/security/sign/challenge` 20 次 / 60s / IP 限流）；OTP-only 改密 reauth ticket 等价 proof（仅 `change-password/finish`）；sign / 响应签名指标。见 [Round7 实现摘要 §13](../monorepo/round7-signing-hardening.md)。
+> **Round8 追记（2026-12-20）**：`SIGN_V2_MODE` 默认改 **`required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试）；SEC-5（nonce 验签后记录 + `/security/sign/challenge` 20 次 / 60s / IP 限流）；OTP-only 改密 reauth ticket 等价 proof（仅 `change-password/finish`，且仅账号无可用 step-up 方式时）；sign / 响应签名指标。见 [Round7 实现摘要 §13](../monorepo/round7-signing-hardening.md)。
 > **配套**：[请求签名加固计划](./request-signing-hardening-plan.md) ｜ [P1/P2 与长期路线](./request-signing-p1-p2-longterm-plan.md) ｜
 > [DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [DPoP 计划](./dpop-rfc9449-adoption-plan.md) ｜
 > [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [RFC 9421 迁移计划](./rfc9421-http-message-signatures-migration-plan.md) ｜
@@ -215,7 +215,7 @@ sequenceDiagram
 | 一次性 ticket | **没有**通用 `POST /security/sign/ticket`：由 `POST /security/sensitive/verify` 签发（`challengeId` + 凭据）；45s、`st_<exp>_<43 base64url>`、Redis 只存 sha256 + 300s USED 墓碑；Lua 原子消费；绑定 user/device/sid/realm/action/resourceHash/bodyHash/level/operationType；消费即焚（handler 前）；目标请求带 `X-Sign-Ticket` 重放一次（`ticketId` 进 v2 canonical）；旧 15 分钟 grant 下线 |
 | 响应签名      | `X-Response-Sign: v2.<kid>.<hmac>`；raw `resp-v2\n<len>:requestNonce\n<len>:status\n<len>:bodySha256Hex\n`（**不含 method / path**；path 由共享白名单约束）；`kResp` 同双因子域；只签 v2 dual-factor 成功 JSON 白名单；`Cache-Control: no-store`；CORS expose；客户端 fail-closed `40099 / response-signature`；不签 sign-free / 匿名 / 错误壳 / 非 2xx / SSE / 文件                          |
 | 端点保护清单  | 高敏写走 step-up ticket 清单（§5.5），响应签名走共享 `RESPONSE_SIGN_WHITELIST`；客户端不自选强度；普通读只签名                                                                                                                                                                                                                                                                                |
-| 首版范围      | **四端全部签名请求发 v2**（含 pre-auth 的匿名单因子 `anon:req`）；响应签名只对 dual-factor 生效；R2-B 重置的 fresh-login / 内联凭据单次验证；**Round8 起默认 `required`，v1 仅显式 `dual` / `observe` / `off` 回滚模式可达（v1 解析保留）**；SEC-5 nonce 后置 + challenge 限流；OTP-only 改密 reauth 等价                                                                                     |
+| 首版范围      | **四端全部签名请求发 v2**（含 pre-auth 的匿名单因子 `anon:req`）；响应签名只对 dual-factor 生效；R2-B 重置的 fresh-login / 内联凭据单次验证；**Round8 起默认 `required`，v1 仅显式 `dual` / `observe` / `off` 回滚模式可达（v1 解析保留）**；SEC-5 nonce 后置 + challenge 限流；OTP-only 改密 reauth 等价（仅无可用 step-up 方式时）                                                          |
 
 **要特别避免的误读**
 
