@@ -1,12 +1,10 @@
 /**
  * 签名握手 / CAP 求解的**客户端侧**（从 `apps/server/apps/api/test/api/helpers/sign-handshake.ts`
  * 移植；该文件的注释是逐条对照服务端实现的原始依据）。
- *
  * 与那份 helper 的差异只有两处，都是为了不复制真源：
- * - 签名原文用 `@walnut/utils/sign-raw` 的 `buildSignV2Raw`（默认 required）/ `buildSignRaw`（v1
- *   负路径）—— 它是服务端 SignGuard 用的同一份纯函数（双端逐字节同源），不再手抄拼接规则；
+ * - 签名原文用 `@walnut/utils/sign-raw` 的 `buildSignV2Raw`（v2 是唯一回退版；v1 已随 server
+ *   legacy 删除）—— 它是服务端 SignGuard 用的同一份纯函数（双端逐字节同源），不再手抄拼接规则；
  * - 本文件不依赖 Nest / supertest：cookie jar 与 HTTP 由 lib/protocol/client.ts 负责。
- *
  */
 import { Buffer } from 'node:buffer'
 import {
@@ -43,41 +41,6 @@ export function generateClientRsaKeyPair(): ClientRsaKeyPair {
 /** 32 位十六进制 nonce（sign.guard 的 NONCE_REGEX） */
 export function generateNonce(): string {
   return randomBytes(16).toString('hex')
-}
-
-/** 单因子签名（未登录）：HMAC-SHA256(raw, aesKey)，key 为 base64url 串的 UTF-8 字节 */
-export function computeSingleFactorSign(raw: string, aesKey: string): string {
-  return createHmac('sha256', aesKey).update(raw, 'utf8').digest('hex')
-}
-
-/**
- * 双因子签名密钥派生（对照 session.service 的 deriveApiSignKey）：
- * HKDF-SHA256(ikm = SHA256(sessionKey 原始字节), salt = aesKey, info = hkdfInfo, 32)
- */
-export function deriveApiSignKey(
-  sessionKeyBase64: string,
-  aesKey: string,
-  hkdfInfo: string,
-): Buffer {
-  const authSessionKey = Buffer.from(sessionKeyBase64, 'base64')
-  const authSessionKeyHash = createHash('sha256').update(authSessionKey).digest()
-
-  return Buffer.from(
-    hkdfSync(
-      'sha256',
-      authSessionKeyHash,
-      Buffer.from(aesKey, 'utf8'),
-      Buffer.from(hkdfInfo, 'utf8'),
-      32,
-    ),
-  )
-}
-
-/** 双因子签名（已登录）：HMAC-SHA256(raw, derivedKey) */
-export function computeDualFactorSign(raw: string, derivedKey: Buffer): string {
-  return createHmac('sha256', Buffer.from(new Uint8Array(derivedKey)))
-    .update(raw, 'utf8')
-    .digest('hex')
 }
 
 /* -------------------------------------------------------------------------- */

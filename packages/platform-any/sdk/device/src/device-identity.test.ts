@@ -667,3 +667,62 @@ describe('失败清理 / 并发 / 不泄漏', () => {
     expect(caught).toMatchObject({ code: 'invalid-input', reason: 'invalid-transport' })
   })
 })
+
+describe('admin 兼容路径 / 内存-only 关闭（ensureRegistered / forgetCachedKey）', () => {
+  it('ensureRegistered:false：已登记后只取 /aes-key，不再重复 PoP；解包失败仍内置重登记一次', async () => {
+    const h = createHarness()
+    await h.identity.ensureDeviceId()
+    await h.identity.ensureKeyPair()
+    await h.identity.registerKey({ force: false })
+    expect(h.backend.calls).toMatchObject({ challenge: 1, initial: 1, aesKey: 0 })
+
+    const material = await h.identity.ensureSigningMaterial({
+      force: true,
+      ensureRegistered: false,
+    })
+    expect(material.aesKey).toBe(h.backend.getAesKey())
+    expect(h.backend.calls).toMatchObject({ challenge: 1, initial: 1, aesKey: 1 })
+
+    // 解包失败（server 缓存与本机不一致）→ 跳过“确保已登记”只影响初次；内置重登记仍执行一次。
+    h.backend.behavior.tamperAesKeyTimes = 1
+    const recovered = await h.identity.ensureSigningMaterial({
+      force: true,
+      ensureRegistered: false,
+    })
+    expect(recovered.aesKey).toBe(h.backend.getAesKey())
+    expect(h.backend.calls).toMatchObject({ challenge: 2, initial: 2, aesKey: 3 })
+  })
+
+  it('ensureRegistered:false 且 key 未加载 → key-unavailable（不触网、不伪造材料）', async () => {
+    const h = createHarness()
+    await h.identity.ensureDeviceId()
+    await expect(
+      h.identity.ensureSigningMaterial({ ensureRegistered: false }),
+    ).rejects.toMatchObject({ code: 'key-unavailable', operation: 'ensure-signing-material' })
+    expect(h.backend.calls).toMatchObject({ challenge: 0, initial: 0, aesKey: 0 })
+  })
+
+  it('forgetCachedKey：只丢内存（材料 + key 缓存）；磁盘记录保留，下次 ensure 重新读盘并登记同一把钥', async () => {
+    const h = createHarness()
+    await h.identity.ensureDeviceId()
+    const material = await h.identity.ensureSigningMaterial()
+    const info = h.identity.peekKeyInfo()
+    expect(info).not.toBeNull()
+    expect(h.memoryStore.peek()).not.toBeNull()
+
+    h.identity.forgetCachedKey()
+    expect(h.identity.readSigningMaterial()).toBeNull()
+    expect(h.identity.getActivePrivateKey()).toBeNull()
+    expect(h.identity.peekKeyInfo()).toBeNull()
+    // 磁盘记录未删（onHide 语义：不丢设备身份）。
+    expect(h.memoryStore.peek()?.kid).toBe(info?.kid)
+    expect(h.identity.peekDeviceId()).toBe(h.backend.state.localDeviceId)
+
+    const again = await h.identity.ensureSigningMaterial()
+    expect(again.aesKey).not.toBe('')
+    expect(h.identity.peekKeyInfo()?.kid).toBe(info?.kid)
+    expect(h.identity.peekKeyInfo()?.publicKeyPem).toBe(info?.publicKeyPem)
+    expect(h.backend.calls.challenge).toBeGreaterThanOrEqual(2)
+    expect(material.aesKey).toBeTruthy()
+  })
+})

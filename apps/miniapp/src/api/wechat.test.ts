@@ -161,7 +161,7 @@ describe('parsePhoneNumberEvent（detail.code / deny / 额度不足）', () => {
 describe('loginWithWechat（wx.login → /auth/wechat/login）', () => {
   it('已绑定：AT / RT / sessionKey 落盘，返回 bound', async () => {
     const post = mockPostRoutes({
-      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
       [AuthRoutes.WECHAT_LOGIN]: WECHAT_TOKEN_RESPONSE,
     })
 
@@ -175,13 +175,13 @@ describe('loginWithWechat（wx.login → /auth/wechat/login）', () => {
     expect(getAccessToken()).toBe(JWT)
     expect(getRefreshToken()).toBe('rt-jti-1')
     expect(getAuthSession()?.sessionKey).toBe('app-session-key')
-    expect(getDeviceId()).toBe('d1_test')
+    expect(getDeviceId()).toBe('d1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
   })
 
   it('未绑定：只返回 phone_required + bindTicket，不建会话、不落 ticket', async () => {
     const ticket = 'bind-ticket-opaque-1'
     mockPostRoutes({
-      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
       [AuthRoutes.WECHAT_LOGIN]: {
         status: 'phone_required',
         bindTicket: ticket,
@@ -207,7 +207,7 @@ describe('loginWithWechat（wx.login → /auth/wechat/login）', () => {
   it('首登闭环：/login 返回 ticket → /phone 用同一 ticket 换到 AT/RT/sessionKey', async () => {
     const ticket = 'bind-ticket-e2e'
     const post = mockPostRoutes({
-      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
       [AuthRoutes.WECHAT_LOGIN]: {
         status: 'phone_required',
         bindTicket: ticket,
@@ -233,7 +233,7 @@ describe('loginWithWechat（wx.login → /auth/wechat/login）', () => {
 
   it('phone_required 但缺 bindTicket ⇒ WECHAT_BIND_TICKET_INVALID', async () => {
     mockPostRoutes({
-      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
       [AuthRoutes.WECHAT_LOGIN]: { status: 'phone_required' },
     })
 
@@ -246,7 +246,7 @@ describe('loginWithWechat（wx.login → /auth/wechat/login）', () => {
 describe('loginWithWechatPhone（bindTicket / loginCode 两条路径）', () => {
   it('带 bindTicket：请求体含 ticket，成功后 token + sessionKey 落盘', async () => {
     const post = mockPostRoutes({
-      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
       [AuthRoutes.WECHAT_PHONE]: WECHAT_TOKEN_RESPONSE,
     })
 
@@ -264,7 +264,7 @@ describe('loginWithWechatPhone（bindTicket / loginCode 两条路径）', () => 
 
   it('无 bindTicket 时自动取 wx.login code（短路径）', async () => {
     const post = mockPostRoutes({
-      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
       [AuthRoutes.WECHAT_PHONE]: WECHAT_TOKEN_RESPONSE,
     })
 
@@ -296,7 +296,7 @@ describe('loginWithWechatPhone（bindTicket / loginCode 两条路径）', () => 
 
   it('服务端未签发 token（status 仍 phone_required）⇒ WECHAT_PHONE_REQUIRED', async () => {
     mockPostRoutes({
-      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
       [AuthRoutes.WECHAT_PHONE]: { status: 'phone_required' },
     })
 

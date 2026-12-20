@@ -3,7 +3,6 @@ import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
-import { resolveSignV2Config } from '@walnut-server/security'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
@@ -14,21 +13,22 @@ import {
 } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
 import {
-  buildSignRaw,
   buildSignV2TestHeaders,
-  computeSingleFactorSign,
   generateNonce,
   WALNUT_TEST_USER_AGENT,
 } from '../helpers/sign-handshake'
 
 /**
- * Round8 · Sign v2 默认 `required`（v1 sunset）真实 HTTP（隔离 PG / Redis），**不装 spy / 不改 env**：
- * `app.signV2` 未配置 → guard 默认 required；普通端点（`GET /`、`GET /auth/permissions`）与高敏端点
- * （`GET /auth/keys`）都是 v1 → 40112、v2 → 20000；`DEFAULT_SIGN_V2_REQUIRED_PATHS` 仅显式 dual 用。
- * SEC-5 真实 Redis 副作用：v2 无效签名不写 nonce；同 nonce 随后有效签名能过；重放仍 40112。
- * 与 `sign-guard.api-spec.ts` 分工：那边 beforeEach 覆写 dual 保留 v1 历史语义；本文件不覆写，证明默认。
+ * Round12 C3 · 版本分派（v1 已删除）：真实 HTTP（隔离 PG / Redis），**不装 spy / 不改 env**。
+ * - `X-Sign-Version` 缺失 / 未知（1、4、2.0 …）→ 40112，即使 `X-Sign` 是合法 v2 签名也不放行、
+ *   不消费 nonce；v1 裸 hex 不再有缺省回退。
+ * - `X-Sign-Version: 2` 是唯一回退版本：普通端点（`GET /`、`GET /auth/permissions`）与高敏端点
+ *   （`GET /auth/keys`）都 20000。
+ * - `app.signV2`（`SIGN_V2_MODE` 双读档位）已删除，config 不再暴露该键；`app.signV3` 仍在（默认 off
+ *   → 显式 v3 请求 40129）。
+ * - SEC-5 真实 Redis 副作用：v2 无效签名不写 nonce；同 nonce 随后有效签名能过；重放仍 40112。
  */
-describe('Round8 · Sign v2 默认 required（v1 sunset）真实 HTTP + SEC-5', () => {
+describe('Round12 C3 · 版本分派（缺版本 / 未知版本拒 + v2 唯一回退）真实 HTTP + SEC-5', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
   /** 未登录（无 sessionKey）客户端：`api.setAuth()` 之后 `api.anon` 也会按双因子签名，
@@ -72,67 +72,108 @@ describe('Round8 · Sign v2 默认 required（v1 sunset）真实 HTTP + SEC-5', 
     await app?.close()
   })
 
-  it('默认配置真源：app.signV2 未设置（无 SIGN_V2_MODE）→ resolveSignV2Config = required', () => {
+  it('config 真源：app.signV2 已删除；app.signV3 存在且默认未配置（→ off）', () => {
     const configService = app.get(ConfigService)
-    const raw = configService.get<{ mode?: string }>('app.signV2')
-    expect(raw?.mode).toBeUndefined()
-    const resolved = resolveSignV2Config(raw)
-    expect(resolved.mode).toBe('required')
-    // required 下清单不再影响判定（任何业务路径都要求 v2）
-    expect(resolved.requiredPaths.length).toBeGreaterThan(0)
+    expect(configService.get('app.signV2')).toBeUndefined()
+    const signV3 = configService.get<{ mode?: string }>('app.signV3')
+    expect(signV3?.mode).toBeUndefined()
   })
 
-  it('普通签名端点 GET /：v1 → 40112（且不写 nonce）；v2 → 20000', async () => {
+  it('缺 X-Sign-Version → 40112，且不消费 v2 nonce；合法 v2 带版本头 → 20000', async () => {
+    const configService = app.get(ConfigService)
+    const apiPrefix = configService.get<string>('app.api.prefix')!
+    const apiVersion = configService.get<string>('app.api.version')!
+    const url = anonClient.apiPath('/')
+    const nonce = generateNonce()
+    const timestamp = Date.now()
+    const signed = buildSignV2TestHeaders({
+      method: 'GET',
+      url,
+      aesKey: anonClient.handshakeAesKey,
+      timestamp,
+      nonce,
+      ua: WALNUT_TEST_USER_AGENT,
+      apiPrefix,
+      apiVersion,
+    })
+    const { kid } = signed
+    const withoutVersion: Record<string, string> = { ...signed.headers }
+    delete withoutVersion['X-Sign-Version']
+
+    // 缺版本头（签名本身对 v2 合法）→ 40112：不再有「缺省 = v1」缺失回退。
+    const missing = await anonClient.unsigned('GET', url, undefined, withoutVersion)
+    expect(bodyOf(missing).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+    )
+    expect(await anonClient.hasWalnutCacheKey(nonceKey(kid, nonce))).toBe(false)
+
+    // 同 nonce / 同签名、补回 X-Sign-Version: 2 → 20000（上面缺版本失败没有烧掉 nonce）。
+    expectOk(
+      await anonClient.unsigned('GET', url, undefined, signed.headers),
+      'v2 signed request with explicit version',
+    )
+    expect(await anonClient.hasWalnutCacheKey(nonceKey(kid, nonce))).toBe(true)
+  })
+
+  it('未知 / 已退役版本（1 / 4 / 2.0 / 02）→ 40112，不消费 nonce（即使 X-Sign 是合法 v2 签名）', async () => {
+    const configService = app.get(ConfigService)
+    const apiPrefix = configService.get<string>('app.api.prefix')!
+    const apiVersion = configService.get<string>('app.api.version')!
     const url = anonClient.apiPath('/')
 
-    // 手工 v1 有效签名（v1 校验被 required 闸在验签前拒绝），用于断言 nonce 未被写入。
-    const v1Nonce = generateNonce()
-    const v1Timestamp = Date.now()
-    const v1Raw = buildSignRaw({
-      method: 'GET',
-      routePath: '/',
-      body: undefined,
-      timestamp: v1Timestamp,
-      nonce: v1Nonce,
-      ua: WALNUT_TEST_USER_AGENT,
-    })
-    const v1Manual = await anonClient.unsigned('GET', url, undefined, {
-      'X-Sign': computeSingleFactorSign(v1Raw, anonClient.handshakeAesKey),
-      'X-Timestamp': String(v1Timestamp),
-      'X-Nonce': v1Nonce,
-    })
-    expect(bodyOf(v1Manual).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
-    )
-    expect(
-      await anonClient.hasWalnutCacheKey(
-        `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:${v1Nonce}`,
-      ),
-    ).toBe(false)
+    for (const version of ['1', '4', '2.0', '02']) {
+      const nonce = generateNonce()
+      const timestamp = Date.now()
+      const signed = buildSignV2TestHeaders({
+        method: 'GET',
+        url,
+        aesKey: anonClient.handshakeAesKey,
+        timestamp,
+        nonce,
+        ua: WALNUT_TEST_USER_AGENT,
+        apiPrefix,
+        apiVersion,
+      })
+      const res = await anonClient.unsigned('GET', url, undefined, {
+        ...signed.headers,
+        'X-Sign-Version': version,
+      })
+      expect(bodyOf(res).code, `version=${version}`).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+      )
+      expect(
+        await anonClient.hasWalnutCacheKey(nonceKey(signed.kid, nonce)),
+        `version=${version} must not consume nonce`,
+      ).toBe(false)
+    }
 
-    // 标准 helper 的 v1 同样被拒；v2（helper 默认）通过。
-    const v1Helper = await anonClient.anonV1('GET', url)
-    expect(bodyOf(v1Helper).code).toBe(
+    // 旧 v1 裸 64hex（无版本头）同样 40112：v1 验签路径已删除。
+    const v1Shaped = await anonClient.unsigned('GET', url, undefined, {
+      'X-Sign': 'a'.repeat(64),
+      'X-Timestamp': String(Date.now()),
+      'X-Nonce': generateNonce(),
+    })
+    expect(bodyOf(v1Shaped).code).toBe(
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
     )
-    expectOk(await anonClient.anon('GET', url), 'default required accepts v2 on ordinary endpoint')
   })
 
-  it('required 下高敏 / 普通已登录端点一致：GET /auth/keys 与 GET /auth/permissions 都是 v1→40112、v2→20000', async () => {
-    // 高敏（dual 默认清单内）：/auth/keys
-    const keysV1 = await api.rootV1('GET', api.apiPath('/auth/keys'))
-    expect(bodyOf(keysV1).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
-    expectOk(await api.root('GET', api.apiPath('/auth/keys')), 'v2 /auth/keys under required')
+  it('v3 请求在默认 SIGN_V3_MODE=off 下 → 40129（v3_disabled），不是 40112', async () => {
+    const res = await anonClient.unsigned('GET', anonClient.apiPath('/'), undefined, {
+      'X-Sign-Version': '3',
+      'X-Sign': `v3.sk1-AAAAAAAAAAAAAAAA.${'A'.repeat(86)}`,
+      'X-Timestamp': String(Date.now()),
+      'X-Nonce': generateNonce(),
+    })
+    expect(bodyOf(res).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED,
+    )
+  })
 
-    // 普通已登录端点（dual 默认清单外）：/auth/permissions —— required 下同样只收 v2
-    const permsV1 = await api.rootV1('GET', api.apiPath('/auth/permissions'))
-    expect(bodyOf(permsV1).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
-    )
-    expectOk(
-      await api.root('GET', api.apiPath('/auth/permissions')),
-      'v2 /auth/permissions under required',
-    )
+  it('v2 唯一回退版：普通与已登录端点（GET /、/auth/keys、/auth/permissions）均 20000', async () => {
+    expectOk(await anonClient.anon('GET', anonClient.apiPath('/')), 'anon v2 on GET /')
+    expectOk(await api.root('GET', api.apiPath('/auth/keys')), 'v2 /auth/keys')
+    expectOk(await api.root('GET', api.apiPath('/auth/permissions')), 'v2 /auth/permissions')
   })
 
   it('sec-5 真实 HTTP：v2 无效签名不写 nonce；同 nonce 有效签名通过；重放仍 40112', async () => {

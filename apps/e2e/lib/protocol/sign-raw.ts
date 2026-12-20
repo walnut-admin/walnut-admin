@@ -1,5 +1,5 @@
 /**
- * `@walnut/utils/sign-raw` 的运行期桥（v1 + v2 canonical）。
+ * `@walnut/utils/sign-raw` 的运行期桥（v2 canonical；v1 已随 server legacy 删除）。
  *
  * 为什么不能直接 `import { buildSignRaw } from '@walnut/utils/sign-raw'`：
  * 该包的 `exports.import` 指向 **源码**（`./src/*.ts`，仓库里是「源码直消费」），
@@ -37,7 +37,6 @@ function load(): SignRawModule {
 
 const mod = load()
 
-export const buildSignRaw = mod.buildSignRaw
 export const buildSignV2Raw = mod.buildSignV2Raw
 export const splitPathAndQuery = mod.splitPathAndQuery
 export const signV2EpochForTimestamp = mod.signV2EpochForTimestamp

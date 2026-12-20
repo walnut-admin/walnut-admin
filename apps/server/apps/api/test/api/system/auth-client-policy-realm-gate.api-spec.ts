@@ -127,7 +127,6 @@ describe('auth client policy × 原生登录 / 刷新收口（真实 HTTP 全链
       WalnutAdminConstCookieKeys.RT_JTI,
       WalnutAdminConstCookieKeys.CAPJS_TOKEN,
       WalnutAdminConstCookieKeys.DEVICE_ID,
-      WalnutAdminConstCookieKeys.SIGN_TICKET,
     ]
     const snapshot = keys.map((key) => [key, client.getCookie(key)] as const)
 

@@ -304,7 +304,7 @@ canonical 的自动动作：`refresh` / `sign` / `duplicateAuth` 每请求最多
 
 ## 4.3 Round12 追记：Sign v3 / pre-auth / MFA-pending（新增 40125–40129）
 
-> 2026-12-20 20:42，分支 `feat/round12-v3-full-flow` 工作区 WIP（**未提交 / 未发布**）；`SIGN_V3_MODE` 默认 `off`，v2 仍是生产默认。依据 [ADR 0055](../../adr/0055-session-p256-v3-request-signing.md) 与 [Round12 验证快照](../../monorepo/round12-v3-preauth-validation.md)。**review 7 项均已修并验证（跨层）；preauth 客户端（task-106）已交报告（真实 WebCrypto + 真实 HTTP 3/3，无真实浏览器 E2E）；miniapp E2E 修复（task-105）已修并真 DevTools 复验 7/7。**
+> 2026-12-20 20:42，分支 `feat/round12-v3-full-flow` 工作区 WIP（**未提交 / 未发布**）；`SIGN_V3_MODE` 默认 `off`，v2 仍是生产默认。依据 [ADR 0055](../../adr/0055-session-p256-v3-request-signing.md) 与 [Round12 验证快照](../../reports/round12-v3-validation.md)。**review 7 项均已修并验证（跨层）；preauth 客户端（task-106）已交报告（真实 WebCrypto + 真实 HTTP 3/3，无真实浏览器 E2E）；miniapp E2E 修复（task-105）已修并真 DevTools 复验 7/7。**
 
 - **新增 5 码与客户端动作**：40125 `sessionKey`（ensure / 登记后重签一次，不降级）；40126 `resign`（同 key 新 ts + nonce 重签一次，不失效材料 / 不清态）；40127 `terminal`（清 key + 清会话，Web 固定 `Session Key Revoked` 信号）；40128 `business`（ensure 内部重试一次，不直接清会话）；40129 `signVersionFallback`（仅 auto 查 status → 切 v2 重放一次并粘性；force / required 不回退）。
 - **模式语义**：`off` → v3 / v3-pre 请求 40129；`observe` / `prefer` → 接受 v3 / v3-pre，匿名 v2 仍可用；`required` → 匿名 v2 40125 `preauth_key_required`、已认证 v2 40125 `v3_required`（唯一例外为 MFA-pending 有界宽限）、v3 / v3-pre 接受；`required` 下 v1 一律 40112（**V3R-05 已修**；`SIGN_V2_MODE=' OFF '` 归一为 off，强制 v3 off 而非绕过）。

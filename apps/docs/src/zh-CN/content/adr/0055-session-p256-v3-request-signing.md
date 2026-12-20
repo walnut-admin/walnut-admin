@@ -2,9 +2,10 @@
 
 > **状态：Accepted（Implementation Progress）**。用户已批准「四端整条签名流程（含未登录）」，并拍板 **B2**（设备级 `pk1-` + `v3-pre`，仅 admin / desktop 未登录签名；native 未登录保持 sign-free）、**MFA-pending 宽限必修**。Round12 在分支 `feat/round12-v3-full-flow` 工作区落盘（**未 commit / 未 push**）；**`SIGN_V3_MODE` 默认仍为 `off`，v2 仍是现行生产协议**，尚未切 `required`。
 >
-> **时点**：2026-12-20 21:20（Asia/Shanghai）快照。核心协议 / 原语 / SDK / 服务端 / 已登录四端客户端 / preauth 客户端 / mobile-miniapp 客户端同步 / miniapp 真 DevTools 修复均已交付报告并各自通过定向测试。**独立 review 的 7 项发现已全部修复并验证（跨层）**：V3R-01 服务端 + admin 客户端、V3R-02 SDK + request/admin + mobile/miniapp、V3R-03/04 SDK、V3R-05/07 server、V3R-06 request + admin + mobile/miniapp。**仍无真实浏览器 / 桌面壳 / 真机 v3 E2E，无 v3-server 真 DevTools 联调**；`SIGN_V3_MODE` 默认 `off`、未合并 / 未发布。详细读数与未验边界见 [Round12 交付与验证快照](../monorepo/round12-v3-preauth-validation.md)。不要把未验项当成已验收 / 已上线。
+> **时点**：2026-12-20 21:20（Asia/Shanghai）快照。核心协议 / 原语 / SDK / 服务端 / 已登录四端客户端 / preauth 客户端 / mobile-miniapp 客户端同步 / miniapp 真 DevTools 修复均已交付报告并各自通过定向测试。**独立 review 的 7 项发现已全部修复并验证（跨层）**：V3R-01 服务端 + admin 客户端、V3R-02 SDK + request/admin + mobile/miniapp、V3R-03/04 SDK、V3R-05/07 server、V3R-06 request + admin + mobile/miniapp。**仍无真实浏览器 / 桌面壳 / 真机 v3 E2E，无 v3-server 真 DevTools 联调**；`SIGN_V3_MODE` 默认 `off`、未合并 / 未发布。详细读数与未验边界见 [Round12 交付与验证快照](../reports/round12-v3-validation.md)。不要把未验项当成已验收 / 已上线。
 >
 > 威胁模型、现行密钥关系与流程图以 [签名与加密体系](../shared/sign.md) 为唯一现行总览；本 ADR 保留决策与取舍。
+> **现行事实入口**：实现进度、开关默认值与验证边界以 [签名与加密体系](../shared/sign.md) 与 [V3 / pre-auth 验证快照](../reports/round12-v3-validation.md) 为准；本 ADR 的 `Status` 只表示决策生效。
 
 **Date:** 2026-12-20
 **Status:** Accepted
@@ -67,7 +68,7 @@ Round11 用户与 lead 追加确认：
 - **40128 `UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID`**：challenge 不存在 / 过期 / 已用 / 绑定不符、kid 与 SPKI 不一致、alg 非 ES256、PoP 签名错、rotate 旧钥 proof 错。客户端重新 challenge + 重签 PoP 重试一次；请求层按 business。
 - **40129 `UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED`**：客户端发 v3 但服务端 `SIGN_V3_MODE=off`；仅 `auto` 客户端查 status 后**回退 v2 重放一次**；`force=3` / `required` 下报错。
 - 复用：v3 / v3-pre 时间窗越界 → **40113**；未知版本 → 既有 **40112**；v2 的 40112/40113 语义不变；`required` 下 v1 一律 40112（**V3R-05 已修**）。
-- **review 修复状态（21:20 最终）**：**7 项均已修并验证（跨层）** —— V3R-01 服务端（task-107：MFA-pending 改服务端状态；单测 6 + sign.guard 57 + 真实 HTTP 8/8）与 admin 客户端（task-110：删除 `mfaVerified` 预判，status → ensure；post-MFA untrusted 可登记；MFA gate 40114/40115 才 skipped）；V3R-02 SDK 侧（task-108）+ request/admin（task-110：`40127 + rotation_in_progress` → business 不终态；同时修复 admin rotate 同源 signer 死锁）+ mobile（task-111）+ miniapp（task-112）；V3R-03（rotate 歧义保留候选 + `rotate-ambiguous`；dist 14/14）；V3R-04（pending + active 自动对齐；dist 14/14）；V3R-05（required 下 v1 封堵 + mode 归一）；V3R-06 request + admin（task-110：`sentSignVersion`，40112-on-v3 → fallback，不失效材料）+ mobile/miniapp（task-111/112：旧服务端探针失败粘性切 v2；required 不降级）；V3R-07（throttle 仅 challenge / register / rotate）。**仍无真实浏览器 / 桌面壳 / 真机 v3 E2E。** 详见 [Round12 验证快照](../monorepo/round12-v3-preauth-validation.md)。
+- **review 修复状态（21:20 最终）**：**7 项均已修并验证（跨层）** —— V3R-01 服务端（task-107：MFA-pending 改服务端状态；单测 6 + sign.guard 57 + 真实 HTTP 8/8）与 admin 客户端（task-110：删除 `mfaVerified` 预判，status → ensure；post-MFA untrusted 可登记；MFA gate 40114/40115 才 skipped）；V3R-02 SDK 侧（task-108）+ request/admin（task-110：`40127 + rotation_in_progress` → business 不终态；同时修复 admin rotate 同源 signer 死锁）+ mobile（task-111）+ miniapp（task-112）；V3R-03（rotate 歧义保留候选 + `rotate-ambiguous`；dist 14/14）；V3R-04（pending + active 自动对齐；dist 14/14）；V3R-05（required 下 v1 封堵 + mode 归一）；V3R-06 request + admin（task-110：`sentSignVersion`，40112-on-v3 → fallback，不失效材料）+ mobile/miniapp（task-111/112：旧服务端探针失败粘性切 v2；required 不降级）；V3R-07（throttle 仅 challenge / register / rotate）。**仍无真实浏览器 / 桌面壳 / 真机 v3 E2E。** 详见 [Round12 验证快照](../reports/round12-v3-validation.md)。
 
 ### 4.7 MFA-pending 宽限、灰度开关与回滚
 
@@ -101,7 +102,7 @@ Round11 用户与 lead 追加确认：
 
 ### 4.8 范围外
 
-非对称响应签、错误壳 / 匿名响应签、`resp-v3` method/path 绑定（第二轮蓝图，未实施）；设备 key 绑定 / 设备身份域（`@walnut/device-identity-sdk` 仍是 ADR 0056 设计，未建包）；DPoP / RFC 9421 / mTLS；完整在线自动轮换 / 多端恢复；SDK 四端全量迁移与 legacy 清理（见 §8 剩余项）。
+非对称响应签（`resp-v3` 是 HMAC 增强，另见 [签名与加密体系](../shared/sign.md)）；设备 key 绑定 / 设备证明；DPoP / RFC 9421 / mTLS；完整在线自动轮换 / 多端恢复；SDK 四端全量迁移与 legacy 清理（以当前代码与 [架构待办](../monorepo/architecture-todo.md) 为准）。
 
 ## Implementation Progress（Round12 快照）
 
@@ -145,8 +146,8 @@ Round11 用户与 lead 追加确认：
 | 未登录 pre-auth B2（admin/desktop + server + protocol + 测试）      | **13–23 人日（预期约 16–18）** | B2 拍板后增量；不含 native 未登录签名                                                                                                                       |
 | **整条签名流程合计（v3 + preauth）**                                | **36–61 人日（预期约 46–50）** | 不含非对称响应签、设备身份 SDK、legacy 清理与 SDK 四端全量迁移                                                                                              |
 | 只读运维总览（第二轮，另一工作包）                                  | 1.0–1.5 人日                   | 已实现（MVP A）；真实页面冒烟未做                                                                                                                           |
-| 响应签增强 / 错误壳 / SignGuard 拆分（第二轮蓝图）                  | 13.5–18.5 人日                 | **未实施**；与 v3 正交                                                                                                                                      |
-| SDK 拆分 / legacy 删除 / 四端全量迁移（SDK 审计）                   | 9–14 人日                      | **未做**；`@walnut/device-identity-sdk` 另 8–12 人日                                                                                                        |
+| 响应签增强 / 错误壳 / SignGuard 拆分（第二轮蓝图）                  | 13.5–18.5 人日                 | 已落盘（默认关闭）；现行结构见 [签名与加密体系](../shared/sign.md)                                                                                          |
+| SDK 拆分 / legacy 删除 / 四端全量迁移（SDK 审计）                   | 9–14 人日                      | 进行中 / 以当前代码为准；`@walnut/device-identity-sdk` 已建包（ADR 0056），三端收编见 [架构待办](../monorepo/architecture-todo.md)                          |
 | 安全边界 / 仍需排除                                                 | —                              | 不解决 XSS / 被控端 / 服务端被完全攻陷、RT 盗用、传输层、权限 / 风控 / 限流；不构成不可否认签名；`required` 防降级只在服务端显式模式 + 客户端不静默回落成立 |
 
 ## Consequences
@@ -155,7 +156,7 @@ Round11 用户与 lead 追加确认：
 - 收益只在 `required` 稳态、已登录与（admin/desktop）未登录 v2 都被拒后完整成立：降低「服务端静态材料可伪造请求」的面；**不解决** XSS / 被控端 / 服务端被完全攻陷、RT 盗用、响应签、传输层、权限 / 风控 / 限流；不构成不可否认签名。
 - 新依赖供应链：`@noble/curves` / `@noble/hashes` 2.5.1（MIT、无 native / 无 postinstall）仅经 `/p256-purejs` 子路径引入；主入口 / 主 IIFE 不含 `@noble/*`；未做独立密码学审计与全仓依赖审计。
 - pre-auth 的 `pk1-` 在 WebCrypto 下 non-extractable，miniapp / mobile 未登录不签；设备级 `pk1-` 的换钥 / 清理已覆盖 R2-B reset 与 RSA 换钥，但设备删除 / 封禁路径未逐一加清理（30d TTL 兜底）；字段 `rsaFingerprint` 仅写未校（review 低置信观察）。
-- legacy 仍活着：v1 verify、`SIGN_V2_MODE=dual|observe|off`、旧 `SIGN_TICKET` cookie 仍保留（默认 `required` 下 v1 被拒）；`@walnut/device-identity-sdk` 未建包，设备身份逻辑仍分散在 admin / miniapp / mobile；四 SDK 的 `sign` / `crypto` 原语归属与全量迁移未收编 —— 不能说「legacy 已删 / SDK 四端全量迁移完成」。
+- legacy 兼容面与 SDK 归属以当前代码与 [架构待办](../monorepo/architecture-todo.md) 为准；`@walnut/device-identity-sdk` 已建包（ADR 0056），三端收编进度不写在本 ADR。
 - 后续触发：合并 → 真实浏览器 / DevTools / AVD / 桌面壳的 v3 端到端验收（含真实 v3-server、旧服务端回滚、多标签、TOTP untrusted）→ 可选 `observe/prefer` 观察（≥7 天）→ 再评估 `required`；设备 SDK 与 legacy 清理另批。
 
 ## Alternatives considered
@@ -172,10 +173,10 @@ Round11 用户与 lead 追加确认：
 ## Related
 
 - [签名与加密体系（唯一现行总览）](../shared/sign.md) —— 密钥关系、v2 / v3 / v3-pre 数据流、SDK 现状与剩余目标。
-- [Round12 交付与验证快照](../monorepo/round12-v3-preauth-validation.md) —— 时点、测试读数、真机基线、review 修复状态与未验清单。
+- [Round12 交付与验证快照](../reports/round12-v3-validation.md) —— 时点、测试读数、真机基线、review 修复状态与未验清单。
 - [ADR 0054](./0054-request-signing-hardening-v2-and-device-proof.md) —— v2 与设备证明方向（本文继承其边界，不回溯修改）。
 - [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) —— 现有客户端 SDK 与会话 / 密钥边界。
-- [ADR 0056](./0056-device-identity-sdk.md) —— 设备身份 SDK（仍是设计，未建包）。
+- [ADR 0056](./0056-device-identity-sdk.md) —— 设备身份 SDK（已建包；三端收编以当前代码为准）。
 - [设备与请求安全](../backend/permissions/request-security.md) / [认证与权限错误码目录](../backend/permissions/error-codes.md) / [四端错误码决策矩阵](../backend/permissions/error-code-matrix.md)。
 
 ## Round12 第二批 ① 追记（响应签增强；2026-12-21，工作区 WIP）

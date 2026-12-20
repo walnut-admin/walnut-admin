@@ -18,7 +18,6 @@ export const WalnutAdminConstCookieKeys = {
   DEVICE_ID: getSafeCookieKey(_CookieBaseKeys.DEVICE_ID),
   CAPJS_TOKEN: getSafeCookieKey(_CookieBaseKeys.CAPJS_TOKEN),
   RT_JTI: getSafeCookieKey(_CookieBaseKeys.RT_JTI),
-  SIGN_TICKET: getSafeCookieKey(_CookieBaseKeys.SIGN_TICKET),
 } as const
 
 export type IWalnutAdminConstCookieKeys = ValueOf<typeof WalnutAdminConstCookieKeys>

@@ -541,17 +541,6 @@ export function resolveObligationDecision(input: {
 }
 
 /**
- * Sign 通道模式：Round6 起四端统一 browser-style，返回 `'anonymous'`（历史命名，即浏览器
- * 分支：X-Sign 裸 hex + X-Timestamp + X-Nonce）。旧 native per-session signKey 的 `'session'`
- * 已退役，本函数永不返回它 —— 保留联合类型只为读取端兼容与旧测试断言迁移。
- */
-export function resolveSignChannelMode(
-  _clientType: IWalnutAdminClientType,
-): 'anonymous' | 'session' {
-  return 'anonymous'
-}
-
-/**
  * CAP 前置能力事实：策略要求 CAP 但载体无 capSolver 时不可签发（由签发层拒绝 40122）。
  * 供 shared.service 的签发门与 provider 的等价门复用。
  */

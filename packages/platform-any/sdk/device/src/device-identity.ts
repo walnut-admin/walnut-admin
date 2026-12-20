@@ -59,6 +59,19 @@ export interface RegisterKeyOptions {
   force?: boolean
   /** 旧钥 proof 不可用时的恢复策略；缺省 `'none'`（不自动 reset）。`'reset-once'` 为显式宿主选择。 */
   autoRecover?: DeviceAutoRecover
+  /**
+   * 兼容 native 旧语义：challenge 带 `previousChallenge` 且没有独立旧钥句柄时，也尝试用**当前**
+   * 私钥解旧 proof（解不开 → `previous-challenge-decrypt-failed` → 按 `autoRecover` 走 reset）。
+   * admin 缺省关闭（旧 proof 缺失统一 `old-key-proof-required` / `old-key-unavailable`）；native
+   * 迁入前即「当前钥尝试解 previousChallenge」，显式开启以保留行为。
+   */
+  useCurrentKeyAsPreviousProof?: boolean
+  /**
+   * 只做 PoP 重登记（如 40012「server 丢失客户端公钥」，同一把 key）时保留已缓存签名材料：
+   * 不因「显式重登记」作废旧 `aesKey`（旧行为：登记成功后重放当前请求仍可用缓存材料；server
+   * 若同时丢了 aesKey 会 40113 → 再走重取）。缺省 false（显式重登记即作废旧材料）。
+   */
+  keepSigningMaterial?: boolean
 }
 
 export interface EnsureSigningMaterialOptions {
@@ -66,6 +79,15 @@ export interface EnsureSigningMaterialOptions {
   force?: boolean
   /** PoP 登记的 `force` 标志；缺省 = `force`。native 可固定 `true` 以保持既有 force 语义。 */
   registerForce?: boolean
+  /**
+   * 取材料前是否先执行「确保已登记」PoP（缺省 `true`：首次登记 / 同钥幂等 / 过期续期）。
+   * 宿主已自行登记、只想复用既有登记直接 `/aes-key` 时可显式 `false`（admin 的 40112 路径：
+   * 本地 key 已就绪，只有解包失败时才走内置的强制重登记一次）。为 `false` 时 key 必须已加载
+   * （`ensureKeyPair` / `inspectStoredKey` 之后），否则 `key-unavailable`。
+   */
+  ensureRegistered?: boolean
+  /** 见 `RegisterKeyOptions.useCurrentKeyAsPreviousProof`（native 旧行为兼容，admin 关闭）。 */
+  useCurrentKeyAsPreviousProof?: boolean
   /** 旧钥 proof 不可用时的恢复策略；缺省 `'none'`。 */
   autoRecover?: DeviceAutoRecover
 }
@@ -96,6 +118,12 @@ export interface DeviceIdentity<K = DeviceRsaPrivateKeyHandle> {
   ensureSigningMaterial: (options?: EnsureSigningMaterialOptions) => Promise<DeviceSigningMaterial>
   readSigningMaterial: () => DeviceSigningMaterial | null
   clearSigningMaterial: () => void
+  /**
+   * 只丢内存：清 `aesKey` 材料与在途签发、丢设备 RSA 私钥缓存（onHide / 内存-only 关闭）；
+   * 不动本地 keypair 记录、deviceId、server 状态。下次 `ensureSigningMaterial` 重新读盘并
+   * 重新登记 / 取材料。
+   */
+  forgetCachedKey: () => void
 
   // 跨子域：新 deviceId + 删本地 keypair + 清材料（先新身份、后删旧钥）
   resetDeviceIdentity: () => Promise<string>
@@ -337,6 +365,10 @@ export function createDeviceIdentity<K = DeviceRsaPrivateKeyHandle>(
     autoRecover: DeviceAutoRecover
     allowReset: boolean
     operation: DeviceIdentityOperation
+    /** native 旧语义：当前钥也尝试解 `previousChallenge`（见 `RegisterKeyOptions`）。 */
+    useCurrentKeyAsPreviousProof?: boolean
+    /** 仅 PoP 重登记时保留缓存材料（见 `RegisterKeyOptions.keepSigningMaterial`）。 */
+    keepSigningMaterial?: boolean
   }
 
   /** autoRecover='reset-once'：reset 一次 → 用当前钥 force 首次登记（不再循环 reset）。 */
@@ -370,8 +402,9 @@ export function createDeviceIdentity<K = DeviceRsaPrivateKeyHandle>(
         publicKeyPem: info.publicKeyPem,
         privateKey,
         force: args.force,
+        ...(args.useCurrentKeyAsPreviousProof === true ? { previousPrivateKey: privateKey } : {}),
       })
-      clearMaterialCache()
+      if (args.keepSigningMaterial !== true) clearMaterialCache()
       return info
     } catch (error) {
       if (
@@ -484,6 +517,7 @@ export function createDeviceIdentity<K = DeviceRsaPrivateKeyHandle>(
     autoRecover: DeviceAutoRecover
     allowReset: boolean
     operation: DeviceIdentityOperation
+    useCurrentKeyAsPreviousProof?: boolean
   }): Promise<DeviceSigningMaterial> {
     try {
       return await issueMaterialAndCache(args.epoch, args.operation)
@@ -497,6 +531,7 @@ export function createDeviceIdentity<K = DeviceRsaPrivateKeyHandle>(
       autoRecover: args.autoRecover,
       allowReset: args.allowReset,
       operation: args.operation,
+      ...(args.useCurrentKeyAsPreviousProof === true ? { useCurrentKeyAsPreviousProof: true } : {}),
     })
     return await issueMaterialAndCache(args.epoch, args.operation)
   }
@@ -512,17 +547,25 @@ export function createDeviceIdentity<K = DeviceRsaPrivateKeyHandle>(
     const allowReset = autoRecover === 'reset-once'
     const registerForce =
       options.registerForce === undefined ? force : options.registerForce === true
-    await ensureRegisteredKey({
-      force: registerForce,
-      autoRecover,
-      allowReset,
-      operation: 'ensure-signing-material',
-    })
+    if (options.ensureRegistered !== false) {
+      await ensureRegisteredKey({
+        force: registerForce,
+        autoRecover,
+        allowReset,
+        operation: 'ensure-signing-material',
+        ...(options.useCurrentKeyAsPreviousProof === true
+          ? { useCurrentKeyAsPreviousProof: true }
+          : {}),
+      })
+    }
     return await fetchMaterialWithRecovery({
       epoch,
       autoRecover,
       allowReset,
       operation: 'ensure-signing-material',
+      ...(options.useCurrentKeyAsPreviousProof === true
+        ? { useCurrentKeyAsPreviousProof: true }
+        : {}),
     })
   }
 
@@ -683,6 +726,10 @@ export function createDeviceIdentity<K = DeviceRsaPrivateKeyHandle>(
       autoRecover,
       allowReset: autoRecover === 'reset-once',
       operation: 'register-key',
+      ...(options.useCurrentKeyAsPreviousProof === true
+        ? { useCurrentKeyAsPreviousProof: true }
+        : {}),
+      ...(options.keepSigningMaterial === true ? { keepSigningMaterial: true } : {}),
     })
   }
 
@@ -695,8 +742,8 @@ export function createDeviceIdentity<K = DeviceRsaPrivateKeyHandle>(
     const key = `${options.force === true ? 'force' : 'plain'}|${options.autoRecover ?? 'none'}`
     const existing = registerFlights.get(key)
     if (existing !== undefined) return existing
-    // 显式重登记即作废旧材料（避免随后 ensure 拿到登记前的旧 aesKey）。
-    invalidateMaterial()
+    // 显式重登记即作废旧材料（避免随后 ensure 拿到登记前的旧 aesKey）；40012 同钥重登记可显式保留。
+    if (options.keepSigningMaterial !== true) invalidateMaterial()
     const flight = enqueue(() => registerKeyInternal(options))
     registerFlights.set(key, flight)
     const clear = (): void => {
@@ -807,6 +854,12 @@ export function createDeviceIdentity<K = DeviceRsaPrivateKeyHandle>(
     invalidateMaterial()
   }
 
+  function forgetCachedKey(): void {
+    invalidateMaterial()
+    pendingCommit = null
+    keyManager.forgetCachedKey()
+  }
+
   // ── 跨子域 ─────────────────────────────────────────────────────────────────
 
   async function resetDeviceIdentityInternal(): Promise<string> {
@@ -861,6 +914,7 @@ export function createDeviceIdentity<K = DeviceRsaPrivateKeyHandle>(
     ensureSigningMaterial,
     readSigningMaterial,
     clearSigningMaterial,
+    forgetCachedKey,
     resetDeviceIdentity,
   }
 }

@@ -3,11 +3,8 @@ import type { AuthSessionService } from '@walnut-server/auth'
 import type { AppTechCacheRsaService, AppTechCacheSignService } from '@walnut-server/cache'
 import type { Buffer } from 'node:buffer'
 import type { ISignVerifyInput, WalnutAdminSignV2ExpressRequest } from './sign-shared-types'
-import type { SignTicketHelper } from './sign-ticket'
 import { createHmac } from 'node:crypto'
 import { Logger } from '@nestjs/common'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { getWalnutAdminCookieString } from '@walnut-server/cookie'
 import {
   WalnutAdminExceptionExpiredSignature,
   WalnutAdminExceptionInvalidSignature,
@@ -37,9 +34,10 @@ import {
 
 /**
  * v2 验签器（`X-Sign-Version: 2` + `v2.<kid>.<hmac>`）：
- * 时间窗 → kid 白名单 → nonce 形态（v2 命名空间仅用于最终写入）→ signTicket（browser）→
+ * 时间窗 → kid 白名单 → nonce 形态（v2 命名空间仅用于最终写入）→ device → RSA →
  * aesKey → 双/单因子 HKDF → 基于 rawBody 的 canonical v2 → 常量时间比对 →
  * **验签通过后**原子记录 nonce（`SET NX EX` 240s，SEC-5）→ 挂 `req.walnutSignV2`。
+ * 旧 `SIGN_TICKET` cookie 已删除；`X-Sign-Ticket` 一次性 step-up 票原值仍进 canonical ticketId。
  * 只做协议校验；策略门控 / 版本门控 / sign 指标 / 拒绝日志在 guard + observer。
  */
 export class SignV2Verifier {
@@ -48,7 +46,6 @@ export class SignV2Verifier {
     private readonly cacheSignService: AppTechCacheSignService,
     private readonly cacheRsaService: AppTechCacheRsaService,
     private readonly authSessionService: AuthSessionService,
-    private readonly signTicket: SignTicketHelper,
     private readonly logger: Logger,
   ) {}
 
@@ -75,17 +72,6 @@ export class SignV2Verifier {
       this.logger.error(
         `Sign guard: v2 X-Sign must be v2.<kid>.<hmac> envelope ` +
           `(client=${clientType}, native=${profile.native})`,
-      )
-      throw new WalnutAdminExceptionInvalidSignature()
-    }
-
-    // 旧 native signKey 头（X-Sign-Key-Id / X-Sign-Mode）不与 v2 混用：任一带上即拒（不解析 / 不回落）。
-    const legacyKeyId = readSignGuardHeader(req, 'x-sign-key-id')
-    const legacyMode = readSignGuardHeader(req, 'x-sign-mode')
-    if (legacyKeyId !== undefined || legacyMode !== undefined) {
-      this.logger.error(
-        `Sign guard: retired signKey headers are not allowed with v2 ` +
-          `(client=${clientType}, hasKeyId=${legacyKeyId !== undefined}, hasMode=${legacyMode !== undefined})`,
       )
       throw new WalnutAdminExceptionInvalidSignature()
     }
@@ -118,7 +104,7 @@ export class SignV2Verifier {
     }
 
     // 3. nonce 格式检查（只读，不写缓存）：写入延后到验签通过之后（SEC-5），
-    //    届时仍按 kid 命名空间 `V2:<kid>:<nonce>` 原子判重（同 kid 重放被拒；与 v1 / 其它 kid 隔离）。
+    //    届时仍按 kid 命名空间 `V2:<kid>:<nonce>` 原子判重（同 kid 重放被拒；与其它 kid 隔离）。
     if (!isSignGuardNonce(nonce)) {
       this.logger.error(`Sign guard: v2 invalid nonce format (client=${clientType})`)
       throw new WalnutAdminExceptionInvalidSignature()
@@ -138,22 +124,16 @@ export class SignV2Verifier {
     // 5. RSA 证书（确保已完成握手）
     await this.cacheRsaService.getRsaPubKeyCache(deviceId)
 
-    // 6. SIGN_TICKET（仅 cookie 载体；v2 不依赖它做会话绑定，但浏览器双读期保持既有语义）
-    if (!profile.native) {
-      const signTicket = getWalnutAdminCookieString(req, WalnutAdminConstCookieKeys.SIGN_TICKET)
-      await this.signTicket.validate(deviceId, signTicket, req)
-    }
-
-    // 7. AES Key（握手协商；缺失 → 40113，与 v1 同语义）
+    // 6. AES Key（握手协商；缺失 → 40113）
     const aesKey = await getAesKey(this.cacheSignService, deviceId, this.logger)
 
-    // 8. canonical v2：body hash 必须基于实际 wire 字节（rawBody）+ 归一 content-type。
+    // 7. canonical v2：body hash 必须基于实际 wire 字节（rawBody）+ 归一 content-type。
     const body = resolveSignGuardBody(v2Req)
     if (!body.ok) {
       if (body.reason === 'raw_body_unavailable') {
         this.logger.error(
           `Sign guard: v2 raw body unavailable (client=${clientType}, endpoint=${digestLogIdentifier(path)}); ` +
-            'refusing to hash a reconstructed body (no v1 downgrade)',
+            'refusing to hash a reconstructed body',
         )
       } else {
         this.logger.error(
@@ -187,7 +167,7 @@ export class SignV2Verifier {
         `client=${profile.clientType}, native=${profile.native}`,
     )
 
-    // 9. 双因子（已登录，req.user 存在）/ 单因子匿名（未登录）：purpose 域分离，均不回落 v1。
+    // 8. 双因子（已登录，req.user 存在）/ 单因子匿名（未登录）：purpose 域分离。
     let serverSign: string
     let factor: 'single-factor' | 'dual-factor'
     let sessionKeyHash: Buffer | null = null
@@ -218,7 +198,7 @@ export class SignV2Verifier {
       serverSign = createHmac('sha256', key).update(raw, 'utf8').digest('hex')
     }
 
-    // 10. 常量时间比对
+    // 9. 常量时间比对
     if (!timingSafeCompare(envelope.hmac, serverSign)) {
       this.logger.error(
         `Sign guard: v2 signature mismatch (${factor}, kid=${envelope.kid}, ` +
@@ -230,7 +210,7 @@ export class SignV2Verifier {
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
-    // 11. 验签通过后才原子记录 nonce（`SET NX EX` 240s，kid 命名空间，SEC-5）：
+    // 10. 验签通过后才原子记录 nonce（`SET NX EX` 240s，kid 命名空间，SEC-5）：
     //     无效签名 / 错票 / 缺 aesKey / 越窗等失败路径都不写 nonce；并发同 nonce 仍只有
     //     SET NX 先到者成功，后到者 40112（重放防护不依赖「先记后验」）。
     const recorded = await this.cacheSignService.setNonceCacheV2(envelope.kid, nonce)
@@ -241,7 +221,7 @@ export class SignV2Verifier {
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
-    // 12. 验签成功：挂无敏感上下文供响应签名 / ticket / 审计；不写日志（aesKey/sessionKeyHash 是密钥材料）。
+    // 11. 验签成功：挂无敏感上下文供响应签名 / 审计；不写日志（aesKey/sessionKeyHash 是密钥材料）。
     v2Req.walnutSignV2 = {
       version: 2,
       kid: envelope.kid,

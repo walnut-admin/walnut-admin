@@ -36,7 +36,6 @@ export type DeviceKeyFamily =
   | 'cache:auth:mfa:webauthn'
   | 'cache:auth:intent-web'
   | 'cache:auth:opaque-state'
-  | 'cache:security:sign-ticket'
   | 'cache:security:sign-aes-key'
   | 'cache:security:cap-token'
   | 'cache:security:rsa-pub-key'
@@ -50,7 +49,6 @@ export type DeviceKeyFamily =
   | 'murlock:cap'
   | 'murlock:device-ip-change'
   | 'murlock:lock-guard'
-  | 'murlock:sign'
   | 'murlock:risk-failed-login'
   | 'murlock:risk-device'
   | 'murlock:risk-user-device'
@@ -85,11 +83,6 @@ export const DEVICE_KEY_FAMILIES: readonly {
   { family: 'cache:auth:intent-web', prefix: 'WALNUT_CACHE_AUTH:INTENT:WEB:', deviceIndex: 3 },
   { family: 'cache:auth:opaque-state', prefix: 'WALNUT_CACHE_AUTH:OPAQUE_STATE:', deviceIndex: 3 },
   {
-    family: 'cache:security:sign-ticket',
-    prefix: 'WALNUT_CACHE_SECURITY:SIGN:TICKET:',
-    deviceIndex: 3,
-  },
-  {
     family: 'cache:security:sign-aes-key',
     prefix: 'WALNUT_CACHE_SECURITY:SIGN:AES_KEY:',
     deviceIndex: 3,
@@ -118,7 +111,6 @@ export const DEVICE_KEY_FAMILIES: readonly {
   { family: 'murlock:cap', prefix: 'APP:MURLOCK:CAP:', deviceIndex: 3 },
   { family: 'murlock:device-ip-change', prefix: 'APP:MURLOCK:DEVICE:IP_CHANGE:', deviceIndex: 4 },
   { family: 'murlock:lock-guard', prefix: 'APP:MURLOCK:LOCK_GUARD:', deviceIndex: 4 },
-  { family: 'murlock:sign', prefix: 'APP:MURLOCK:SIGN:', deviceIndex: 3 },
   { family: 'murlock:risk-failed-login', prefix: 'APP:MURLOCK:RISK:FAILED_LOGIN:', deviceIndex: 4 },
   // 风控评估的请求级锁（security/risk/modules/{device,user_device}.service.ts）：正常路径
   // `runWithLock` 的 finally 会释放，只有崩溃 / 强杀才残留；设备行不在了 ⇒ 精确删。

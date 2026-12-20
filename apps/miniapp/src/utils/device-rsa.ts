@@ -1,15 +1,25 @@
+import type { RsaPrivateKeyHandle, RsaProvider, RsaProviderKeyPairPem } from '@walnut/crypto-sdk'
 import type {
-  RsaPrivateKeyHandle,
-  RsaProvider,
-  RsaProviderKeyPairPem,
-  RsaPublicKeyHandle,
-} from '@walnut/crypto-sdk'
+  DeviceHandshakeTransport,
+  DeviceIdentity,
+  DeviceIdPort,
+  DeviceKeyCryptoPort,
+  DeviceKeyStorePort,
+} from '@walnut/device-identity-sdk'
 import type { SyncRandomSource, WxRandomHost } from './random-pool'
+import { SecurityRoutes } from '@walnut/contract'
 import { createRsaProvider } from '@walnut/crypto-sdk'
 import {
   createPureJsRsaProvider,
   PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES,
 } from '@walnut/crypto-sdk/rsa-purejs'
+import {
+  createDeviceIdentity,
+  createDeviceKeyCryptoPort,
+  createMemoryDeviceKeyStore,
+  DeviceIdentityError,
+} from '@walnut/device-identity-sdk'
+import { miniAppAesGcmPort } from './device-v1'
 import { createSyncRandomSource } from './random-pool'
 import { wxStorage } from './storage'
 import { DEVICE_RSA_STORAGE_KEY, prepareStorageVault, wxEncryptedStorage } from './storage-crypto'
@@ -21,14 +31,13 @@ import '@/utils/wx-web-polyfills'
 export { DEVICE_RSA_STORAGE_KEY } from './storage-crypto'
 
 /**
- * 小程序设备级 RSA 身份（M1）：2048 / e=65537 / OAEP-SHA256；`node-rsa` 纯 JS provider 经
- * `createRsaProvider({prefer:'pure-js', fallback})` 静态注入（无 `crypto.subtle`、不 dynamic import）。
- * RNG：256 KiB 专用 wx 随机池；keygen 前 `ensureCapacity(262144)`，耗尽 / 失败 fail-closed。
- * at-rest：整条记录（含 PKCS#8 PEM）走 storage-sdk v2 AES-256-GCM + AAD（`WALNUT_MINI_DEVICE_RSA_KEY`）；
- * keyring 与密文同在小程序沙箱 → **best-effort，只防 storage 快照**，不是 OS Keystore。
- * 生命周期：设备级身份**登出不清**；30 天 TTL / 记录损坏时删除重建；显式 `resetDeviceRsa()` 才清
- * （之后下一笔握手自动重新 PoP 登记）。`onHide` 调 `closeDeviceRsaMemory()` 丢内存引用（JS 字符串
- * 无法可靠零化）；不写日志。
+ * 小程序设备身份 **平台 adapter**（**不是**第二套状态机）：Device ID 在 `api/device.ts`（SDK
+ * `createDeviceIdManager`）；设备 RSA 生命周期 / PoP / `aesKey` 解包在 `@walnut/device-identity-sdk`
+ * （`getMiniAppDeviceIdentity`）。本文件只提供 wx 端口：
+ * - 存储：`wxEncryptedStorage` v2 密文槽（含 PKCS#8 PEM；best-effort）↔ SDK `DeviceKeyStorePort`；
+ * - 密码学：纯 JS `RsaProvider`（node-rsa）+ 纯 JS AES 端口 → `DeviceKeyCryptoPort`；
+ * - RNG：256 KiB 专用 wx 随机池（keygen 前 `ensureCapacity(262144)`，耗尽 fail-closed）；测试
+ *   替身 `configureMiniAppSignDevice`；onHide `closeDeviceRsaMemory()` 只丢内存（SDK `forgetCachedKey`）。
  */
 export const DEVICE_RSA_KEY_BITS = 2048
 export const DEVICE_RSA_SHARED_EXPONENT = 65537
@@ -57,15 +66,6 @@ export class DeviceRsaError extends Error {
   }
 }
 
-export type DeviceRsaStatus = 'idle' | 'loading' | 'ready' | 'error'
-
-export interface DeviceRsaSession {
-  readonly publicKeyPem: string
-  readonly publicKey: RsaPublicKeyHandle
-  readonly privateKey: RsaPrivateKeyHandle
-  readonly provider: RsaProvider
-}
-
 export interface StoredDeviceRsaRecord {
   readonly v: 1
   readonly createdAt: number
@@ -74,39 +74,45 @@ export interface StoredDeviceRsaRecord {
   readonly privateKeyPem: string
 }
 
+/** `ensureDeviceRsa()` 返回的会话（字段解密 / transforms / 兼容调用方用）。 */
+export interface MiniAppDeviceRsaSession {
+  readonly publicKeyPem: string
+  readonly privateKey: RsaPrivateKeyHandle
+  readonly provider: RsaProvider
+  readonly createdAt: number
+  readonly expiresAt: number
+}
+
+/** 测试注入的假设备端口（不跑真实 keygen；解密由替身完成）。 */
+export interface MiniAppSignDeviceSession {
+  readonly publicKeyPem: string
+  decryptChallenge: (challengeBase64: string) => Promise<string>
+  decryptResponseField: (encoded: string) => Promise<string>
+}
+
+export interface MiniAppSignDevicePort {
+  ensure: () => Promise<MiniAppSignDeviceSession>
+}
+
+export interface MiniAppDeviceTransport {
+  post: (config: { url: string; data?: unknown }) => Promise<unknown>
+}
+
 const PUBLIC_PEM_HEADER = '-----BEGIN PUBLIC KEY-----'
 const PRIVATE_PEM_HEADER = '-----BEGIN PRIVATE KEY-----'
 
 let randomSource: SyncRandomSource | null = null
 let providerRef: RsaProvider | null = null
-let sessionRef: DeviceRsaSession | null = null
-let pendingEnsure: Promise<DeviceRsaSession> | null = null
-let resetGeneration = 0
-let status: DeviceRsaStatus = 'idle'
-const statusListeners = new Set<(status: DeviceRsaStatus) => void>()
+let post: MiniAppDeviceTransport['post'] | null = null
+let devicePortOverride: MiniAppSignDevicePort | null = null
+let identityRef: DeviceIdentity<RsaPrivateKeyHandle> | null = null
+let identityUsesOverride = false
 
-function setStatus(next: DeviceRsaStatus): void {
-  status = next
-  for (const listener of statusListeners) {
-    try {
-      listener(next)
-    } catch {
-      // 订阅方异常不能影响密钥生命周期。
-    }
-  }
-}
+/** 当前 RSA/keygen 状态（加载 / keygen 单飞由 SDK 拥有；这里只保留旧的 SDK 之外的诊断面）。 */
+export type DeviceRsaStatus = 'idle' | 'loading' | 'ready' | 'error'
 
-/** 当前 RSA/keygen 状态（'loading' 覆盖读盘 / keygen 的整段单飞；UI 可据此显示“安全环境准备中”）。 */
-export function getDeviceRsaStatus(): DeviceRsaStatus {
-  return status
-}
-
-/** 订阅 RSA 状态变化；返回取消订阅函数。 */
-export function subscribeDeviceRsaStatus(listener: (status: DeviceRsaStatus) => void): () => void {
-  statusListeners.add(listener)
-  return () => {
-    statusListeners.delete(listener)
-  }
+function setStatus(_next: DeviceRsaStatus): void {
+  // 兼容旧导出：状态订阅已退役（sign-handshake 维护自己的 status）；保留空实现避免误用。
 }
 
 /**
@@ -115,9 +121,6 @@ export function subscribeDeviceRsaStatus(listener: (status: DeviceRsaStatus) => 
  * 完全没有 `wx` 的宿主（Node 单测）才用 `globalThis.crypto.getRandomValues`（CSPRNG）。
  */
 function createDeviceRandomHost(): WxRandomHost {
-  // 小程序运行时 `wx` 一定存在：即使基础库缺 `wx.getRandomValues` 也**不**回落
-  // `globalThis.crypto.getRandomValues`（wevu webRuntime 的同名 shim 可能是 Math.random）。
-  // 只有完全没有 `wx` 的宿主（Node 单测）才用宿主 CSPRNG。
   if (typeof wx !== 'undefined') return createWxRandomHost()
   return {
     async getRandomValues(length: number): Promise<Uint8Array | null> {
@@ -125,8 +128,6 @@ function createDeviceRandomHost(): WxRandomHost {
       const cryptoApi = globalThis.crypto
       if (cryptoApi === undefined || typeof cryptoApi.getRandomValues !== 'function') return null
       const bytes = new Uint8Array(length)
-      // Node / 部分浏览器 WebCrypto 单次 getRandomValues 上限 65,536 字节；本池一次取
-      // 256 KiB → 分块填充（wx.getRandomValues 上限 1,048,576，不走这里）。
       const chunk = 65_536
       for (let offset = 0; offset < length; offset += chunk) {
         cryptoApi.getRandomValues(bytes.subarray(offset, Math.min(length, offset + chunk)))
@@ -207,179 +208,322 @@ function toRecord(value: unknown): StoredDeviceRsaRecord | null {
 }
 
 /**
- * 读已存记录。**先 prepare vault**：vault 未就绪（异步密钥尚未加载 / 文件读失败）时 fail-closed
- * 抛 `storage-unavailable`，绝不当成“损坏”去重新 keygen（否则一次瞬时失败会换掉设备身份）。
- * vault 就绪后：密文存在但解不开 / 形状非法 / 过期 → 删除并返回 null（调用方重新生成）。
+ * wx 加密槽 → SDK `DeviceKeyStorePort<RsaPrivateKeyHandle>`：`load` vault 未就绪 → 抛（SDK 归
+ * store-unavailable，不当损坏 keygen）；密文缺 / 坏 / 非法 → 清槽返回 null；**过期记录保留**（TTL
+ * 续期 = 旧钥 proof，SDK 编排）；`createIfAbsent` 导出 PKCS#8 PEM 写 v2 密文；`remove` 清槽。
  */
-async function readStoredRecord(): Promise<StoredDeviceRsaRecord | null> {
-  const ready = await prepareStorageVault()
-  if (!ready) {
-    throw new DeviceRsaError(
-      'storage-unavailable',
-      '[miniapp] device RSA storage vault is not available',
-    )
-  }
-
-  const raw = wxStorage.getItem(DEVICE_RSA_STORAGE_KEY)
-  const plain = wxEncryptedStorage.getItem(DEVICE_RSA_STORAGE_KEY)
-  if (plain === null) {
-    if (raw !== null) {
-      // 记录存在但解不开（keyring 换过 / 记录被篡改 / 形状坏）→ 丢弃，下一笔握手重新登记。
-      wxEncryptedStorage.removeItem(DEVICE_RSA_STORAGE_KEY)
-      return null
-    }
-    return null
-  }
-
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(plain)
-  } catch {
-    wxEncryptedStorage.removeItem(DEVICE_RSA_STORAGE_KEY)
-    return null
-  }
-
-  const record = toRecord(parsed)
-  if (record === null || record.expiresAt <= Date.now()) {
-    wxEncryptedStorage.removeItem(DEVICE_RSA_STORAGE_KEY)
-    return null
-  }
-  return record
-}
-
-async function importSession(
-  provider: RsaProvider,
-  record: Pick<StoredDeviceRsaRecord, 'publicKeyPem' | 'privateKeyPem'>,
-): Promise<DeviceRsaSession> {
-  const publicKey = await provider.importPublicKey(record.publicKeyPem)
-  const privateKey = await provider.importPrivateKey(record.privateKeyPem)
-  return {
-    publicKeyPem: record.publicKeyPem,
-    publicKey,
-    privateKey,
-    provider,
-  }
-}
-
-/**
- * 生成并**先落盘**（v2 密文 + 回读校验由 wxEncryptedStorage 负责）再返回可登记的公钥。
- * 落盘失败直接抛：不返回一把没持久化的 key（否则下次启动又生成新 key，PoP 登记反复换钥）。
- */
-async function generateAndPersist(): Promise<StoredDeviceRsaRecord & { provider: RsaProvider }> {
-  const provider = getDeviceRsaProvider()
-  try {
-    // 显式预热 256 KiB：node-rsa keygen 峰值消耗 20–65 KiB；池不足时 provider 内部 ensureCapacity
-    // 也会按 128 KiB 兜底，这里用更大目标确保低端机也不在半路耗尽。
-    await getRsaRandomSource().ensureCapacity(DEVICE_RSA_KEYGEN_RANDOM_BYTES)
-  } catch {
-    throw new DeviceRsaError(
-      'random-unavailable',
-      '[miniapp] wx random pool unavailable for keygen',
-    )
-  }
-
-  let pems: RsaProviderKeyPairPem
-  try {
-    pems = await provider.generateKeyPairPem()
-  } catch {
-    throw new DeviceRsaError('keygen-failed', '[miniapp] device RSA key generation failed')
-  }
-
-  const now = Date.now()
-  const record: StoredDeviceRsaRecord = {
-    v: 1,
-    createdAt: now,
-    expiresAt: now + DEVICE_RSA_TTL_MS,
-    publicKeyPem: pems.publicKey,
-    privateKeyPem: pems.privateKey,
-  }
-
-  const written = wxEncryptedStorage.setItem(DEVICE_RSA_STORAGE_KEY, JSON.stringify(record))
-  if (!written) {
-    throw new DeviceRsaError('persist-failed', '[miniapp] device RSA key could not be persisted')
-  }
-  return { ...record, provider }
-}
-
-/**
- * 保证设备 RSA 就绪（唯一单飞；并发调用共享同一 Promise）。读盘 → 导入 → 返回；缺失 / 过期 /
- * 损坏 → keygen（同步阻塞 1–4s）→ 落盘 → 导入。失败后清掉在途 Promise，下次调用可重试；
- * **不并发 keygen**（第二次调用拿到同一在途 Promise）。
- */
-export async function ensureDeviceRsa(): Promise<DeviceRsaSession> {
-  if (sessionRef !== null) return sessionRef
-  if (pendingEnsure !== null) return pendingEnsure
-
-  const generation = resetGeneration
-  setStatus('loading')
-  pendingEnsure = (async () => {
+function createWxDeviceKeyStore(): DeviceKeyStorePort<RsaPrivateKeyHandle> {
+  function removeRaw(): void {
     try {
-      const stored = await readStoredRecord()
-      if (generation !== resetGeneration) {
-        throw new DeviceRsaError('invalid-storage', '[miniapp] device RSA reset during load')
-      }
-      if (stored !== null) {
-        const provider = getDeviceRsaProvider()
-        const session = await importSession(provider, stored)
-        if (generation === resetGeneration) sessionRef = session
-        setStatus('ready')
-        return session
-      }
-
-      const generated = await generateAndPersist()
-      if (generation !== resetGeneration) {
-        throw new DeviceRsaError('invalid-storage', '[miniapp] device RSA reset during keygen')
-      }
-      const session = await importSession(generated.provider, generated)
-      if (generation === resetGeneration) sessionRef = session
-      setStatus('ready')
-      return session
-    } catch (error) {
-      setStatus('error')
-      throw error instanceof DeviceRsaError
-        ? error
-        : new DeviceRsaError('keygen-failed', '[miniapp] device RSA is unavailable')
-    } finally {
-      if (generation === resetGeneration) pendingEnsure = null
+      wxEncryptedStorage.removeItem(DEVICE_RSA_STORAGE_KEY)
+    } catch {
+      // best-effort；随后重建写入会再次暴露存储问题。
     }
-  })()
-  return pendingEnsure
+  }
+
+  return {
+    async load() {
+      const ready = await prepareStorageVault()
+      if (!ready) {
+        throw new DeviceRsaError(
+          'storage-unavailable',
+          '[miniapp] device RSA storage vault is not available',
+        )
+      }
+      const raw = wxStorage.getItem(DEVICE_RSA_STORAGE_KEY)
+      const plain = wxEncryptedStorage.getItem(DEVICE_RSA_STORAGE_KEY)
+      if (plain === null) {
+        if (raw !== null) removeRaw()
+        return null
+      }
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(plain)
+      } catch {
+        removeRaw()
+        return null
+      }
+      const record = toRecord(parsed)
+      if (record === null) {
+        removeRaw()
+        return null
+      }
+      let privateKey: RsaPrivateKeyHandle
+      try {
+        privateKey = await getDeviceRsaProvider().importPrivateKey(record.privateKeyPem)
+      } catch {
+        removeRaw()
+        return null
+      }
+      return {
+        v: 1,
+        publicKeyPem: record.publicKeyPem,
+        privateKey,
+        createdAt: record.createdAt,
+        expiresAt: record.expiresAt,
+      }
+    },
+
+    async createIfAbsent(candidate) {
+      let privateKeyPem: string
+      try {
+        privateKeyPem = await getDeviceRsaProvider().exportPrivateKeyPem(candidate.privateKey)
+      } catch {
+        throw new DeviceRsaError(
+          'persist-failed',
+          '[miniapp] device RSA key could not be exported for persistence',
+        )
+      }
+      const stored: StoredDeviceRsaRecord = {
+        v: 1,
+        createdAt: candidate.createdAt,
+        expiresAt: candidate.expiresAt,
+        publicKeyPem: candidate.publicKeyPem,
+        privateKeyPem,
+      }
+      const written = wxEncryptedStorage.setItem(DEVICE_RSA_STORAGE_KEY, JSON.stringify(stored))
+      if (!written) {
+        throw new DeviceRsaError(
+          'persist-failed',
+          '[miniapp] device RSA key could not be persisted',
+        )
+      }
+      return candidate
+    },
+
+    async remove() {
+      removeRaw()
+    },
+  }
 }
 
-/** 只丢弃内存里的私钥引用（onHide 用；磁盘记录不动）。回到前台 ensureDeviceRsa 会重新读盘。 */
-export function closeDeviceRsaMemory(): void {
-  sessionRef = null
-  setStatus('idle')
+let baseKeyCrypto: DeviceKeyCryptoPort<RsaPrivateKeyHandle> | null = null
+
+function getBaseKeyCrypto(): DeviceKeyCryptoPort<RsaPrivateKeyHandle> {
+  baseKeyCrypto ??= createDeviceKeyCryptoPort(getDeviceRsaProvider(), {
+    aesGcm: miniAppAesGcmPort,
+  })
+  return baseKeyCrypto
+}
+
+/** 真实设备 RSA 密码学端口：纯 JS provider + 纯 JS AES；keygen 前预热 256 KiB 随机池。 */
+function createRealKeyCrypto(): DeviceKeyCryptoPort<RsaPrivateKeyHandle> {
+  return {
+    async generateKeyPair() {
+      try {
+        await getRsaRandomSource().ensureCapacity(DEVICE_RSA_KEYGEN_RANDOM_BYTES)
+      } catch {
+        throw new DeviceIdentityError('random-unavailable', undefined, {
+          operation: 'generate-key',
+          reason: 'random-pool-unavailable',
+        })
+      }
+      return await getBaseKeyCrypto().generateKeyPair()
+    },
+    decryptChallenge: (privateKey, challengeBase64) =>
+      getBaseKeyCrypto().decryptChallenge(privateKey, challengeBase64),
+    decryptResponseField: (encoded, privateKey) =>
+      getBaseKeyCrypto().decryptResponseField!(encoded, privateKey),
+  }
+}
+
+/** 测试替身 → `DeviceKeyCryptoPort`（假 RSA 句柄只承载会话；解密由替身完成）。 */
+function createOverrideKeyCrypto(
+  port: MiniAppSignDevicePort,
+): DeviceKeyCryptoPort<RsaPrivateKeyHandle> {
+  return {
+    async generateKeyPair() {
+      const session = await port.ensure()
+      return {
+        publicKeyPem: session.publicKeyPem,
+        privateKey: {
+          kind: 'pure-js',
+          type: 'private',
+          key: session,
+          extractable: false,
+        } as RsaPrivateKeyHandle,
+      }
+    },
+    async decryptChallenge(_privateKey, challengeBase64) {
+      const session = await port.ensure()
+      return await session.decryptChallenge(challengeBase64)
+    },
+    async decryptResponseField(encoded) {
+      const session = await port.ensure()
+      return await session.decryptResponseField(encoded)
+    },
+  }
+}
+
+/** 未使用的 DeviceIdPort（signing identity 不负责 Device ID；`api/device.ts` 有自己的 manager）。 */
+const signingOnlyDeviceIdPort: DeviceIdPort = {
+  read: () => null,
+  write: () => undefined,
+  clear: () => undefined,
+  register: async () => {
+    throw new Error('[miniapp] device id is managed by api/device.ts')
+  },
+}
+
+function requirePost(): MiniAppDeviceTransport['post'] {
+  if (post === null) {
+    throw new Error('[miniapp] sign handshake transport is not configured')
+  }
+  return post
+}
+
+function createHandshakeTransport(): DeviceHandshakeTransport {
+  return {
+    async challenge(input) {
+      const caller = requirePost()
+      return await caller({
+        url: SecurityRoutes.SIGN_CHALLENGE,
+        data: {
+          rsaPubKey: input.rsaPubKey,
+          force: input.force,
+          ...(input.extra ?? {}),
+        },
+      })
+    },
+    async initial(input) {
+      const caller = requirePost()
+      return await caller({
+        url: SecurityRoutes.SIGN_INITIAL,
+        data: {
+          rsaPubKey: input.rsaPubKey,
+          force: input.force,
+          challengeId: input.challengeId,
+          nonce: input.nonce,
+          ...(input.previousNonce === undefined ? {} : { previousNonce: input.previousNonce }),
+          ...(input.extra ?? {}),
+        },
+      })
+    },
+    async aesKey() {
+      const caller = requirePost()
+      return await caller({ url: SecurityRoutes.SIGN_AES_KEY })
+    },
+    async reset(input) {
+      const caller = requirePost()
+      return await caller({ url: SecurityRoutes.SIGN_RESET, data: input })
+    },
+  }
+}
+
+function createMiniAppIdentity(): DeviceIdentity<RsaPrivateKeyHandle> {
+  if (devicePortOverride !== null) {
+    identityUsesOverride = true
+    return createDeviceIdentity<RsaPrivateKeyHandle>({
+      deviceId: signingOnlyDeviceIdPort,
+      keyStore: createMemoryDeviceKeyStore<RsaPrivateKeyHandle>(),
+      keyCrypto: createOverrideKeyCrypto(devicePortOverride),
+      transport: createHandshakeTransport(),
+      hkdfInfoFallback: 'walnut-admin-api-sign-v1',
+    })
+  }
+  identityUsesOverride = false
+  return createDeviceIdentity<RsaPrivateKeyHandle>({
+    deviceId: signingOnlyDeviceIdPort,
+    keyStore: createWxDeviceKeyStore(),
+    keyCrypto: createRealKeyCrypto(),
+    transport: createHandshakeTransport(),
+    random: { randomBytes: (length) => fillDeviceRandomBytes(length) },
+    hkdfInfoFallback: 'walnut-admin-api-sign-v1',
+  })
+}
+
+/** 取小程序设备身份实例（懒创建；compose root 只持有一个）。 */
+export function getMiniAppDeviceIdentity(): DeviceIdentity<RsaPrivateKeyHandle> {
+  identityRef ??= createMiniAppIdentity()
+  return identityRef
+}
+
+/** 当前是否使用测试替身（诊断 / 测试用）。 */
+export function isMiniAppDeviceIdentityOverridden(): boolean {
+  return identityUsesOverride
 }
 
 /**
- * 显式重置设备 RSA 身份（app reset / “安全密钥已失效，重置本机”）：删磁盘记录 + 丢内存引用，
- * 并使在途加载 / keygen 的结果作废。**登出不走这里**（设备身份跨会话保留）。
+ * 组合根 / 单测配置：注入 axios 传输 `post`，或注入假 `devicePort`（替身）。任一字段更新都会
+ * 重建设备身份实例（缓存 / 单飞状态丢弃；不是业务状态）。
  */
-export function resetDeviceRsa(): void {
-  resetGeneration += 1
-  pendingEnsure = null
-  sessionRef = null
-  try {
-    wxEncryptedStorage.removeItem(DEVICE_RSA_STORAGE_KEY)
-  } catch {
-    // 删除失败也丢内存；下次 ensure 若仍读到旧记录会继续用（记录未被篡改时无害）。
+export function configureMiniAppSignDevice(next: {
+  post?: MiniAppDeviceTransport['post']
+  devicePort?: MiniAppSignDevicePort
+}): void {
+  if (next.post !== undefined) post = next.post
+  if (next.devicePort !== undefined) devicePortOverride = next.devicePort
+  identityRef = null
+  identityUsesOverride = false
+}
+
+/** 当前是否已配置 transport（sign-handshake 在触达 SDK 前用它给出 `transport-not-configured`）。 */
+export function isMiniAppSignTransportConfigured(): boolean {
+  return post !== null
+}
+
+/**
+ * 保证设备 RSA 就绪（读盘 → 导入 → 返回；缺失生成并落盘由 SDK 单飞）。返回会话视图；
+ * 不登记公钥（PoP 在 sign-handshake 的 SDK root 调用里）。并发由 SDK key manager 单飞。
+ */
+export async function ensureDeviceRsa(): Promise<MiniAppDeviceRsaSession> {
+  const identity = getMiniAppDeviceIdentity()
+  const info = await identity.ensureKeyPair()
+  const privateKey = identity.getActivePrivateKey()
+  if (privateKey === null) {
+    throw new DeviceRsaError('keygen-failed', '[miniapp] device RSA is unavailable')
   }
-  setStatus('idle')
+  return {
+    publicKeyPem: info.publicKeyPem,
+    privateKey,
+    provider: getDeviceRsaProvider(),
+    createdAt: info.createdAt,
+    expiresAt: info.expiresAt,
+  }
+}
+
+/** 只丢弃内存里的私钥引用（onHide 用；磁盘记录不动）。回到前台 ensure 会重新读盘。 */
+export function closeDeviceRsaMemory(): void {
+  try {
+    getMiniAppDeviceIdentity().forgetCachedKey()
+  } catch {
+    // 尚未创建实例 → 无内存可丢。
+  }
+}
+
+/**
+ * 显式重置设备 RSA 身份（app reset / “安全密钥已失效，重置本机”）：删磁盘记录 + 丢内存引用。
+ * **登出不走这里**（设备身份跨会话保留）。
+ */
+export async function resetDeviceRsa(): Promise<void> {
+  await getMiniAppDeviceIdentity().removeLocalKey()
 }
 
 /** 当前内存中的设备公钥 PEM（未就绪为 null；不触发 keygen）。 */
 export function getCachedDeviceRsaPublicKeyPem(): string | null {
-  return sessionRef?.publicKeyPem ?? null
+  try {
+    return getMiniAppDeviceIdentity().peekKeyInfo()?.publicKeyPem ?? null
+  } catch {
+    return null
+  }
 }
 
 /** 测试用：清空所有模块级状态（不写 storage）。 */
 export function resetDeviceRsaModuleForTests(): void {
-  resetGeneration += 1
-  pendingEnsure = null
-  sessionRef = null
+  identityRef = null
+  identityUsesOverride = false
+  post = null
+  devicePortOverride = null
   providerRef = null
   randomSource = null
-  status = 'idle'
-  statusListeners.clear()
+  baseKeyCrypto = null
+  setStatus('idle')
 }
+
+/** 兼容旧测试名：重置设备身份模块状态。 */
+export function resetMiniAppDeviceRsaForTests(): void {
+  resetDeviceRsaModuleForTests()
+}
+
+// 保留旧类型导出名（调用方 / 测试按 `RsaProviderKeyPairPem` 场景引用时不必改 import 来源）。
+export type { RsaProviderKeyPairPem }

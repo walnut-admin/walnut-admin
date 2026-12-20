@@ -1,24 +1,23 @@
 import type { DeviceRsaKeyPairRecord } from '@walnut/client/persistent/rsa-keypair/index'
 import type { Ref } from 'vue'
 import type { IStoreApp } from '@/store/types'
-import {
-  generateDeviceRsaKeyPairCandidate,
-  getDeviceRsaKeyPairStore,
-  isDeviceRsaKeyPairError,
-} from '@walnut/client/persistent/rsa-keypair/index'
 import { getStorageKey } from '@walnut/client/persistent/shared'
 import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
 import { asyncSessionStorage } from '@walnut/client/persistent/storage/sessionStorage'
-import { SingletonPromise } from '@walnut/client/queue'
 import { clone } from 'lodash-es'
 import { defineStore } from 'pinia'
 import { getCurrentInstance, ref, shallowRef } from 'vue'
 import { rsaPublicKeyAPI } from '@/api/security/rsa'
-import { signAesKeyAPI, signChallengeAPI, signInitialAPI, signResetAPI } from '@/api/security/sign'
+import { signChallengeAPI, signInitialAPI } from '@/api/security/sign'
 import { AppConstPersistKey } from '@/const/persistent'
+import {
+  adminDeviceKeyStore,
+  getAdminDeviceIdentity,
+  loadStoredAdminDeviceKeyRecord,
+  toAdminSecurityError,
+} from '@/store/modules/app/device-identity'
+import { registerSignPublicKeyWithProof } from '@/store/modules/app/device-pop-adapter'
 import { migrateLegacySessionKeyStorage } from '@/store/modules/app/session-key-storage'
-import { fetchSignAesKeyPayload } from '@/store/modules/app/sign-aes-key-recovery'
-import { registerSignPublicKeyWithProof } from '@/store/modules/app/sign-initial-pop'
 import { setSessionMarker } from '@/store/modules/user/session-marker'
 import {
   cleanupPreAuthKeysForDeviceChange,
@@ -45,35 +44,20 @@ let storageHydrated = false
 let storageHydration: Promise<void> | null = null
 
 /**
- * 设备 RSA non-extractable 槽位（`vault/keyStore` → `rsa-key-pair-v2`）的**运行时**状态。
- * 不用 Pinia state 持有：`DeviceRsaKeyPairRecord.privateKey` 是 `CryptoKey`，不能被 Vue
- * proxy 包一层；`shallowRef` 只替换整个 record 引用，且 getter 可正常追踪。
- *
- * 这是设备 RSA 私钥的**唯一来源**：没有旧 PEM 字段、没有 pending 迁移态、没有字符串私钥回退。
+ * SDK 状态（key / 签名材料）是**非响应式**的；Pinia getter 是 Vue computed，必须读一个响应式
+ * 版本号才会在 SDK 状态变化后重算（否则首次读到的 `null` / `''` 会被永久缓存）。每次 SDK 操作后
+ * `touchDeviceState()` 递增；getter 开头读 `deviceRevision.value`。
  */
-const clientRsaKeyPairState = shallowRef<DeviceRsaKeyPairRecord | null>(null)
+const deviceRevision = shallowRef(0)
 
-async function loadStoredDeviceRsaKeyPair(): Promise<DeviceRsaKeyPairRecord | null> {
-  try {
-    return await (await getDeviceRsaKeyPairStore()).load()
-  } catch (error) {
-    if (isDeviceRsaKeyPairError(error) && error.code === 'corrupt') {
-      // 损坏的 v2 记录无法使用；清掉后由下一次 setupSign 重新生成 / 登记（错误对象不含密钥材料）。
-      try {
-        await (await getDeviceRsaKeyPairStore()).remove()
-      } catch {
-        // 清不掉也不阻塞启动；后续生成 / 写入会再次失败并让启动失败（不降级到可导出 PEM）。
-      }
-    }
-    throw error
-  }
+function touchDeviceState(): void {
+  deviceRevision.value += 1
 }
 
 /**
- * 读出本 store 的持久化字段，幂等。
- *
- * **时序**：`setupSign()`（bootstrap 的 blocking 步骤）依赖这里先恢复 `sessionKey` 与设备 RSA
- * 槽位；早于 hydrate 访问 store 会抛错（见 `requireStorageHydrated`）。
+ * 读出本 store 的持久化字段，幂等。**时序**：`setupSign()` 依赖这里先恢复 `sessionKey`；早于
+ * hydrate 访问 store 会抛错（见 `requireStorageHydrated`）。设备 RSA 只把 IDB 槽位（含过期记录）
+ * 载入 `@walnut/device-identity-sdk` key manager；缺失 / 损坏不在这里 keygen（仍由 setupSign 生成）。
  */
 export function hydrateAppSecurityStorage() {
   storageHydration ??= (async () => {
@@ -97,16 +81,17 @@ export function hydrateAppSecurityStorage() {
       storage: asyncSessionStorage,
     })
 
-    // 设备 RSA：读 `rsa-key-pair-v2`（非可导出 CryptoKey）。缺失 / 过期 / 损坏 → null，
-    // 由 setupSign 生成新 non-extractable keypair 并登记公钥；不读写任何旧 PEM 字段。
-    clientRsaKeyPairState.value = null
+    // 设备 RSA：读 `rsa-key-pair-v2`（非可导出 CryptoKey）并让 SDK 载入内存；缺失 / 过期 / 损坏 →
+    // 不预生成，由 setupSign 生成新 non-extractable keypair 并登记公钥；不读写任何旧 PEM 字段。
     try {
-      clientRsaKeyPairState.value = await loadStoredDeviceRsaKeyPair()
+      const stored = await loadStoredAdminDeviceKeyRecord()
+      if (stored !== null) await getAdminDeviceIdentity().ensureKeyPair()
     } catch {
       console.warn(
         '[app-security] device RSA v2 slot unreadable; next setup will generate a new non-extractable key pair',
       )
     }
+    touchDeviceState()
 
     storageHydrated = true
   })()
@@ -123,15 +108,6 @@ function requireStorageHydrated() {
   }
 }
 
-const rsaPubKeyOutDatedQueue = new SingletonPromise<void>()
-
-function SingletonPromiseRsaPubKeyOutDated() {
-  return rsaPubKeyOutDatedQueue.run(async () => {
-    const appStoreSecurity = useAppStoreSecurity()
-    await appStoreSecurity.sendRsaPubKeyToServer(true)
-  })
-}
-
 const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
   state: (): IStoreApp.Security => {
     requireStorageHydrated()
@@ -139,7 +115,7 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
     return {
       // get from API
       serverRsaPubKey: '',
-      // in memory
+      // in memory（兼容字段：真实材料由 SDK 内存持有，getter 直读 SDK）
       signAesSecretKey: '',
       // in memory
       signHKDFInfo: '',
@@ -155,26 +131,43 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
       return state.serverRsaPubKey
     },
 
-    /** 当前登记 / 40012 重发的公钥：只来自 v2 槽位的公钥 PEM（服务端加密响应字段用）。 */
+    /** 当前登记 / 40012 重发的公钥：只来自设备身份 SDK 的 key manager（IDB v2 槽位）。 */
     getClientRsaPubKey(): string {
-      return clientRsaKeyPairState.value?.publicKeyPem || ''
+      void deviceRevision.value
+      return getAdminDeviceIdentity().peekKeyInfo()?.publicKeyPem || ''
     },
 
+    /** 设备 RSA 记录视图（由 SDK 状态投影，不是第二份状态）：`CryptoKey` non-extractable。 */
     getClientRsaKeyPair(): DeviceRsaKeyPairRecord | null {
-      return clientRsaKeyPairState.value
+      void deviceRevision.value
+      const identity = getAdminDeviceIdentity()
+      const info = identity.peekKeyInfo()
+      const privateKey = identity.getActivePrivateKey()
+      if (info === null || privateKey === null || info.kid === undefined) return null
+      return {
+        v: 2,
+        kid: info.kid,
+        publicKeyPem: info.publicKeyPem,
+        privateKey,
+        createdAt: info.createdAt,
+        expiresAt: info.expiresAt,
+      }
     },
 
-    /** 响应受保护字段解密的唯一私钥：v2 的非可导出 CryptoKey（不再接受 PEM 字符串）。 */
+    /** 响应受保护字段解密的唯一私钥：SDK 活动 key 的 non-extractable CryptoKey（不再接受 PEM）。 */
     getClientResponsePrivateKey(): CryptoKey | null {
-      return clientRsaKeyPairState.value?.privateKey ?? null
+      void deviceRevision.value
+      return getAdminDeviceIdentity().getActivePrivateKey()
     },
 
-    getSignAesSecretKey(state) {
-      return state.signAesSecretKey!
+    getSignAesSecretKey(): string {
+      void deviceRevision.value
+      return getAdminDeviceIdentity().readSigningMaterial()?.aesKey ?? ''
     },
 
-    getSignHKDFInfo(state) {
-      return state.signHKDFInfo!
+    getSignHKDFInfo(): string {
+      void deviceRevision.value
+      return getAdminDeviceIdentity().readSigningMaterial()?.hkdfInfo ?? ''
     },
 
     getSessionKey(state) {
@@ -203,8 +196,8 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
 
     /** 40112 签名无效：丢掉旧 signKey/HKDF 材料，下一次 `getSignAesKey()` 会重新签发。 */
     clearSignAesKey() {
-      this.signAesSecretKey = ''
-      this.signHKDFInfo = ''
+      getAdminDeviceIdentity().clearSigningMaterial()
+      touchDeviceState()
     },
 
     setSessionKey(payload: string) {
@@ -232,35 +225,31 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
     },
 
     /**
-     * 读一次 IDB 新槽位并采用（另一标签新建 / 重建密钥后，本页读时收敛；也在响应解密失败时
-     * 重读一次）。旧 PEM 不参与；无槽位时保持现有状态。
+     * 读一次 IDB 槽位并让 SDK key manager 收敛（另一标签新建 / 重建密钥后，本页读时收敛；
+     * 也在响应解密失败时重读一次）。旧 PEM 不参与；无槽位时保持当前状态。
      */
     async refreshDeviceRsaKeyPairFromStorage(): Promise<DeviceRsaKeyPairRecord | null> {
-      let stored: DeviceRsaKeyPairRecord | null
       try {
-        stored = await loadStoredDeviceRsaKeyPair()
+        const stored = await adminDeviceKeyStore.load()
+        if (stored !== null) await getAdminDeviceIdentity().ensureKeyPair()
       } catch {
-        return clientRsaKeyPairState.value
+        touchDeviceState()
+        return this.getClientRsaKeyPair
       }
-      if (!stored) return clientRsaKeyPairState.value
-
-      const current = clientRsaKeyPairState.value
-      if (!current || current.kid !== stored.kid) {
-        clientRsaKeyPairState.value = stored
-      }
-      return clientRsaKeyPairState.value
+      touchDeviceState()
+      return this.getClientRsaKeyPair
     },
 
     /**
-     * 显式重置本机设备 RSA 密钥对：删 v2 槽位并清内存态（bootstrap 错误屏「重置本机密钥」出口；
+     * 显式重置本机设备 RSA 密钥对：删 v2 槽位并清内存 / 材料（bootstrap 错误屏「重置本机密钥」出口；
      * 下次 setupSign 会重新生成 non-extractable keypair 并登记公钥）。不动其它本机数据。
      */
     async resetDeviceRsaKeyPair(): Promise<void> {
       try {
-        await (await getDeviceRsaKeyPairStore()).remove()
+        await getAdminDeviceIdentity().removeLocalKey()
       } finally {
-        clientRsaKeyPairState.value = null
-        this.clearSignAesKey()
+        getAdminDeviceIdentity().clearSigningMaterial()
+        touchDeviceState()
       }
     },
 
@@ -270,33 +259,43 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
      * 不再回退到可导出 PEM 私钥。
      */
     async createFreshDeviceRsaKeyPair(): Promise<DeviceRsaKeyPairRecord> {
-      let candidate: DeviceRsaKeyPairRecord
       try {
-        candidate = await generateDeviceRsaKeyPairCandidate()
-      } catch {
-        throw new Error(
-          '[app-security] 无法生成不可导出的设备 RSA 密钥对（WebCrypto RSA 不可用）；已拒绝降级为可导出 PEM',
-        )
+        await getAdminDeviceIdentity().ensureKeyPair()
+      } catch (error) {
+        touchDeviceState()
+        throw toAdminSecurityError(error)
       }
-
-      let record: DeviceRsaKeyPairRecord
-      try {
-        record = await (await getDeviceRsaKeyPairStore()).createIfAbsent(candidate)
-      } catch {
-        throw new Error('[app-security] 设备 RSA 密钥对无法写入 IndexedDB；已拒绝降级为可导出 PEM')
+      touchDeviceState()
+      const record = this.getClientRsaKeyPair
+      if (record === null) {
+        throw new Error('[app-security] 无法创建设备 RSA 密钥对')
       }
-
-      clientRsaKeyPairState.value = record
       return record
     },
 
     /**
-     * `setupSign()` 的密钥对准备：本地已有 v2 keypair → 复用（服务端丢公钥时由 40012 自愈
-     * 重发当前公钥）；没有 → 生成 non-extractable keypair 并登记公钥。
+     * `setupSign()` 的密钥对准备：本地已有 v2 keypair → 复用（不重复登记；服务端丢公钥时由 40012
+     * 自愈重发当前公钥）；本地 TTL 到期 → SDK 旧钥 proof 续期；没有 → 生成 non-extractable
+     * keypair 并登记公钥。
      */
     async prepareDeviceRsaKeyPairForSign(): Promise<void> {
-      await this.refreshDeviceRsaKeyPairFromStorage()
-      if (clientRsaKeyPairState.value) return
+      const identity = getAdminDeviceIdentity()
+      if (identity.peekKeyInfo() === null) {
+        await this.refreshDeviceRsaKeyPairFromStorage()
+      }
+      const info = identity.peekKeyInfo()
+      if (info !== null) {
+        if (info.expired) {
+          try {
+            await identity.registerKey({ force: false })
+          } catch (error) {
+            touchDeviceState()
+            throw toAdminSecurityError(error)
+          }
+          touchDeviceState()
+        }
+        return
+      }
 
       await this.createFreshDeviceRsaKeyPair()
       await this.sendRsaPubKeyToServer(false)
@@ -308,48 +307,33 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
      * 不同的已登记公钥还要旧私钥 proof；自动自愈只有当前密钥（≠ 旧钥）→ `old-key-proof-unavailable`
      * （走 reset / 新设备身份，不重试空转）；计划内换钥用 `rotateDeviceRsaKeyPair()`。
      */
-    async sendRsaPubKeyToServer(
-      force: boolean,
-      options: { previousPrivateKey?: CryptoKey | null } = {},
-    ) {
-      await this.refreshDeviceRsaKeyPairFromStorage()
-      if (!clientRsaKeyPairState.value) {
+    async sendRsaPubKeyToServer(force: boolean) {
+      const identity = getAdminDeviceIdentity()
+      if (identity.peekKeyInfo() === null) {
         await this.createFreshDeviceRsaKeyPair()
       }
 
-      const privateKey = this.getClientResponsePrivateKey
-      if (privateKey === null) {
-        throw new Error('[app-security] 设备 RSA 私钥不可用，无法完成签名初始化持有证明（PoP）')
+      try {
+        await identity.registerKey({ force })
+      } catch (error) {
+        touchDeviceState()
+        throw toAdminSecurityError(error)
+      } finally {
+        touchDeviceState()
       }
-
-      await registerSignPublicKeyWithProof({
-        rsaPubKey: this.getClientRsaPubKey,
-        privateKey,
-        force,
-        previousPrivateKey: options.previousPrivateKey ?? null,
-        requestChallenge: signChallengeAPI,
-        requestInitial: signInitialAPI,
-      })
     },
 
     /**
-     * pre-auth B2：登记 / 重新登记当前设备的 P-256 `pk1-` key（复用现有 RSA `/sign/challenge` +
-     * `/initial` 的 `preAuthKey` 可选字段；`force=true` 走同 RSA force 幂等 / 首次 / 换钥路径）。
-     * 无需 AT / 无需 fresh-login；`deviceId` 取本地 device store（= 签名 DEVICE_ID cookie 同源值）。
-     * 新候选在登记成功后才落盘（失败不写本地）；已有本地 key 时用同一把 key 重登记（幂等）。
+     * pre-auth B2：登记 / 重新登记当前设备的 P-256 `pk1-` key（同一 RSA challenge/initial 的
+     * `preAuthKey` 可选字段；`force=true` 走同 RSA force 幂等 / 首次 / 换钥路径）。新候选登记成功后
+     * 才落盘；PoP 由 SDK `runSignInitialPop` + `popExtensions` 执行，不清已缓存的 aesKey 材料。
      */
     async ensurePreAuthKeyRegistered(options: { forceNew?: boolean } = {}): Promise<void> {
       const deviceId = getCurrentPreAuthDeviceId()
       if (deviceId === null) {
         throw new Error('[app-security] 当前没有可用的 deviceId，无法登记 pre-auth P-256 key')
       }
-      await this.refreshDeviceRsaKeyPairFromStorage()
-      if (clientRsaKeyPairState.value === null) await this.createFreshDeviceRsaKeyPair()
-      const privateKey = this.getClientResponsePrivateKey
-      if (privateKey === null) {
-        throw new Error('[app-security] 设备 RSA 私钥不可用，无法完成 pre-auth P-256 key 登记')
-      }
-
+      const identity = getAdminDeviceIdentity()
       await withPreAuthKeyLock(deviceId, async () => {
         const handle = await preparePreAuthKeyForEnrollment({
           deviceId,
@@ -358,8 +342,13 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
         if (handle === null) {
           throw new Error('[app-security] 无法准备 pre-auth P-256 key（无 deviceId / 存储不可用）')
         }
+        const info = await identity.ensureKeyPair()
+        const privateKey = identity.getActivePrivateKey()
+        if (privateKey === null) {
+          throw new Error('[app-security] 设备 RSA 私钥不可用，无法完成 pre-auth P-256 key 登记')
+        }
         await registerSignPublicKeyWithProof({
-          rsaPubKey: this.getClientRsaPubKey,
+          rsaPubKey: info.publicKeyPem,
           privateKey,
           force: true,
           requestChallenge: signChallengeAPI,
@@ -374,6 +363,7 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
         })
         await handle.persist()
       })
+      touchDeviceState()
     },
 
     /**
@@ -391,75 +381,58 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
     },
 
     /**
-     * R2-B 计划内换钥（新旧私钥都在手）：生成新的 non-extractable keypair → 旧私钥解
-     * `previousChallenge`、新私钥解 `challenge` → initial 双 proof → 服务端接受后再切本地槽位。
+     * R2-B 计划内换钥（新旧私钥都在手）：SDK `rotateKey` 生成候选 → 旧私钥解 `previousChallenge`、
+     * 新私钥解 `challenge` → initial 双 proof → 服务端接受后再切本地槽位。
      * 失败时服务端缓存不动、本地仍用旧钥（不产生半换钥态）。旧钥已丢失请走 `resetSignKey`。
      */
     async rotateDeviceRsaKeyPair(): Promise<DeviceRsaKeyPairRecord> {
-      await this.refreshDeviceRsaKeyPairFromStorage()
-      const previous = clientRsaKeyPairState.value
-      if (previous === null) {
-        throw new Error(
-          '[app-security] 没有可用的旧设备密钥，无法执行计划内换钥；旧钥已丢失请走安全重置',
+      const identity = getAdminDeviceIdentity()
+      try {
+        await identity.rotateKey()
+      } catch (error) {
+        touchDeviceState()
+        throw toAdminSecurityError(error)
+      } finally {
+        touchDeviceState()
+      }
+
+      // pre-auth B2：RSA 换钥后旧 pk1 已被服务端清除；本地换新候选（同 RSA force 登记）。
+      // 失败不使 RSA 换钥回滚（服务端已完成）；下次启动 / 40125 heal 会再次登记。
+      try {
+        await clearPreAuthKeyForCurrentDevice()
+        await this.ensurePreAuthKeyRegistered({ forceNew: true })
+      } catch (error) {
+        console.warn(
+          '[app-security] RSA 已换钥但 pre-auth P-256 key 换新失败；将在下次启动 / 40125 时重新登记',
+          error,
         )
       }
 
-      let candidate: DeviceRsaKeyPairRecord
-      try {
-        candidate = await generateDeviceRsaKeyPairCandidate()
-      } catch {
-        throw new Error('[app-security] 无法生成新的不可导出设备 RSA 密钥对；未改变任何状态')
+      const record = this.getClientRsaKeyPair
+      if (record === null) {
+        throw new Error('[app-security] 服务端已完成换钥但本机密钥不可用；请重新加载或重置签名密钥')
       }
-
-      await registerSignPublicKeyWithProof({
-        rsaPubKey: candidate.publicKeyPem,
-        privateKey: candidate.privateKey,
-        previousPrivateKey: previous.privateKey,
-        force: true,
-        requestChallenge: signChallengeAPI,
-        requestInitial: signInitialAPI,
-      })
-
-      // 服务端已接受双 proof：把本地槽位换成新钥（旧钥作废）。
-      try {
-        const store = await getDeviceRsaKeyPairStore()
-        await store.remove(previous.kid)
-        const stored = await store.createIfAbsent(candidate)
-        clientRsaKeyPairState.value = stored
-        this.clearSignAesKey()
-        // pre-auth B2：RSA 换钥后旧 pk1 已被服务端清除；本地换新候选（同 RSA force 登记）。
-        // 失败不使 RSA 换钥回滚（服务端已完成）；下次启动 / 40125 heal 会再次登记。
-        try {
-          await clearPreAuthKeyForCurrentDevice()
-          await this.ensurePreAuthKeyRegistered({ forceNew: true })
-        } catch (error) {
-          console.warn(
-            '[app-security] RSA 已换钥但 pre-auth P-256 key 换新失败；将在下次启动 / 40125 时重新登记',
-            error,
-          )
-        }
-        return stored
-      } catch {
-        throw new Error(
-          '[app-security] 服务端已完成换钥但本地写入新密钥失败；请重新加载或重置签名密钥',
-        )
-      }
+      return record
     },
 
     /**
-     * R2-B 丢钥安全重置（需已登录 AT + 高敏验证）：`POST /security/sign/reset` 清服务端
-     * RSA 公钥 / aesKey / sign ticket → 旧 cookie 继续有效 → 用本机当前（新）公钥走**首次登记**
+     * R2-B 丢钥安全重置（需已登录 AT + 高敏验证）：SDK `resetKey` → `POST /security/sign/reset`
+     * 清服务端 RSA 公钥 / aesKey / sign ticket → 旧 cookie 继续有效 → 用本机当前（新）公钥走**首次登记**
      * → 重取 aesKey。缺 AT / 缺高敏验证时服务端返回 40101 / 40119（原样抛出，由调用方引导）。
      */
     async resetSignKey(
       input: { method?: 'mfa' | 'sms' | 'email'; credential?: string } = {},
     ): Promise<void> {
-      this.clearSignAesKey()
-      await signResetAPI(input)
+      try {
+        await getAdminDeviceIdentity().resetKey(input)
+      } catch (error) {
+        touchDeviceState()
+        throw toAdminSecurityError(error)
+      } finally {
+        touchDeviceState()
+      }
       // R2-B reset 同时清掉服务端 pre-auth key：本机旧 pk1 作废，重新登记一把新 key。
       await clearPreAuthKeyForCurrentDevice()
-      await this.sendRsaPubKeyToServer(false)
-      await this.getSignAesKey()
       try {
         await this.ensurePreAuthKeyRegistered()
       } catch (error) {
@@ -490,19 +463,20 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
     },
 
     async getSignAesKey() {
-      // 响应解密失败＝服务端缓存公钥不匹配：force 登记当前公钥后只重取一次；两次都失败抛受控错误
-      // （不在 SingletonPromise 任务内递归，避免旧实现的自我等待死锁）。
-      let payload = await fetchSignAesKeyPayload(signAesKeyAPI)
-      if (!payload?.aesKey) {
-        await SingletonPromiseRsaPubKeyOutDated()
-        payload = await fetchSignAesKeyPayload(signAesKeyAPI)
+      // SDK 负责：`/aes-key`（v1 响应信封）用活动设备私钥解包 + 明文校验；解包失败内置「强制重登记
+      // 当前公钥 → 只重取一次」自愈（最多一次，不无限重试）。`ensureRegistered:false` 保留 admin
+      // 旧时序：本地 key 已在 setup 就绪，正常路径只取 /aes-key，不额外做一轮 PoP。
+      try {
+        const material = await getAdminDeviceIdentity().ensureSigningMaterial({
+          force: true,
+          ensureRegistered: false,
+        })
+        return material.aesKey
+      } catch (error) {
+        throw toAdminSecurityError(error)
+      } finally {
+        touchDeviceState()
       }
-      if (!payload?.aesKey) {
-        throw new Error('Failed to obtain sign AES key after RSA public key re-registration')
-      }
-      this.signAesSecretKey = payload.aesKey
-      this.signHKDFInfo = payload.hkdfInfo!
-      return payload.aesKey
     },
   },
 })

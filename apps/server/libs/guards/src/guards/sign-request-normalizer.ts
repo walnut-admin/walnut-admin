@@ -8,7 +8,7 @@ import {
 } from '@walnut/utils/sign-raw'
 
 /**
- * SignGuard 家族的请求归一（v1 / v2 / v3 / v3-pre 共用，无业务状态）：
+ * SignGuard 家族的请求归一（v2 / v3 / v3-pre 共用，无业务状态）：
  * - 读 header（数组取首项、空串视同缺失）；
  * - 解析业务路径 / query（剥离 `/{prefix}/v{version}`，与 canonical 同口径）；
  * - v2 / v3 共用的 wire body 归一：以 `req.rawBody`（Nest `rawBody: true` 捕获的实际 wire 字节）
@@ -61,13 +61,13 @@ export function resolveSignBusinessPath(
   return resolveSignRequestTarget(req, configService).path
 }
 
-/** `X-Timestamp` → 毫秒数（v1 / v2 共用：非有限数字视同非法格式；越窗由各自 verifier 判定）。 */
+/** `X-Timestamp` → 毫秒数（v2 用：非有限数字视同非法格式；越窗由 verifier 判定）。 */
 export function parseSignGuardTimestamp(timestamp: string): number | null {
   const ts = Number(timestamp)
   return Number.isFinite(ts) ? ts : null
 }
 
-/** v1 / v2 nonce 形态（32 位十六进制，大小写不敏感；v3 使用协议包的严格小写判定）。 */
+/** v2 nonce 形态（32 位十六进制，大小写不敏感；v3 使用协议包的严格小写判定）。 */
 export function isSignGuardNonce(nonce: string): boolean {
   return /^[0-9a-f]{32}$/i.test(nonce)
 }

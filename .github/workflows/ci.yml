@@ -178,6 +178,11 @@ jobs:
       - name: Doc budget check
         run: pnpm walnut lint:doc-budget
 
+      # 文档规范（按 docType 判现行 / 冻结）：历史字眼 / 段落墙 / 巨表 / 页长 / 代码块 / 可达性。
+      # 存量在 baseline 里，只挡**新增**违规；收紧用 `pnpm walnut lint:doc-norm --write-baseline`。
+      - name: Doc norm check
+        run: pnpm walnut lint:doc-norm
+
       # 注释里的 emoji 在非 UTF-8 代码页下必然乱码，也会污染 diff 与日志。ESLint 那条规则够不着
       # workflow / .gitignore / .toml / nginx .conf 这些文件，所以另有一条跨文件类型的门禁；
       # 常驻上下文文档走更严的一档（任意位置，不只注释）。

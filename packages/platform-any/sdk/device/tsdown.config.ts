@@ -12,6 +12,7 @@ const root = import.meta.dirname
 const alias = {
   // 本包在 `packages/platform-any/sdk/device/`；crypto-sdk 在相邻目录，contract 在 platform-any 下一级。
   '@walnut/crypto-sdk': resolve(root, '../crypto/src/index.ts'),
+  '@walnut/contract/device': resolve(root, '../../contract/src/device.ts'),
   '@walnut/contract/crypto-wire': resolve(root, '../../contract/src/crypto-wire.ts'),
 }
 

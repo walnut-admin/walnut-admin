@@ -157,8 +157,8 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
   })
 
   /**
-   * 无 cookie 原生请求：临时清空 cookie jar（DEVICE_ID / CAPJS_TOKEN / SIGN_TICKET /
-   * RT_JTI），只保留调用方显式给的头；响应再签发的 cookie 在本次调用结束后还原，
+   * 无 cookie 原生请求：临时清空 cookie jar（DEVICE_ID / CAPJS_TOKEN / RT_JTI），
+   * 只保留调用方显式给的头；响应再签发的 cookie 在本次调用结束后还原，
    * 下一次调用重新清空 —— 断言链路里不出现任何 Cookie 头。
    */
   async function withoutCookies<T>(fn: () => Promise<T>): Promise<T> {
@@ -166,7 +166,6 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
       WalnutAdminConstCookieKeys.RT_JTI,
       WalnutAdminConstCookieKeys.CAPJS_TOKEN,
       WalnutAdminConstCookieKeys.DEVICE_ID,
-      WalnutAdminConstCookieKeys.SIGN_TICKET,
     ]
     const snapshot = keys.map((key) => [key, native.getCookie(key)] as const)
 

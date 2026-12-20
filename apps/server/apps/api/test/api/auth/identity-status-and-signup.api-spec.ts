@@ -86,7 +86,6 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
       WalnutAdminConstCookieKeys.RT_JTI,
       WalnutAdminConstCookieKeys.CAPJS_TOKEN,
       WalnutAdminConstCookieKeys.DEVICE_ID,
-      WalnutAdminConstCookieKeys.SIGN_TICKET,
     ]
     const snapshot = keys.map((key) => [key, client.getCookie(key)] as const)
     for (const key of keys) client.dropCookie(key)

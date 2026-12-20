@@ -116,4 +116,5 @@ export type {
   DeviceRsaPublicKeyHandle,
   DeviceRsaPublicKeyInput,
   DeviceSignChallenge,
+  DeviceV1AesGcmPort,
 } from './ports'

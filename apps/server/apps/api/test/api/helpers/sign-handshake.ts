@@ -11,7 +11,6 @@ import {
 } from 'node:crypto'
 
 import type { CipherResponseEnvelope } from '@walnut/contract/crypto-wire'
-import { objectToPaths } from '@walnut-server/utils/general'
 import {
   buildSignV2Raw,
   SIGN_V2_EPOCH_MS,
@@ -22,9 +21,8 @@ import {
 /**
  * 签名握手与 HMAC 计算的**客户端侧复刻**（API 级测试助手）。
  * 规则逐条对照服务端实现抄写，不 mock 服务端：
- * 签名原文：`apps/server/libs/guards/src/guards/sign.guard.ts` 的 `buildSignRaw` ——`METHOD|PATH(去API前缀)|扁平化body排序串|timestamp=xx|nonce=xx|ua=xx`；扁平化直接复用服务端同一纯函数 `objectToPaths`（@walnut-server/utils/general），保证双端对同一 body 产出逐字节一致的展开结果；
- * 单因子 HMAC（未登录）：`HMAC-SHA256(raw, aesKey)`，key 为握手 base64url 串的 UTF-8 字节；
- * 双因子 HMAC（已登录）：`sessionDerivedKey = HKDF-SHA256(ikm = SHA256(sessionKey 原始字节), salt = aesKey, info = hkdfInfo, len = 32)`，对照 `apps/server/libs/auth/src/modules/session/session.service.ts` 的 `deriveApiSignKey`（sessionKey 从 login/finish 响应来，base64 编码；服务端只存 SHA256 hash，客户端持有原值）；
+ * 请求签名只走 **v2**（`X-Sign-Version: 2` + `v2.<kid>.<hmac>`，canonical 由 `@walnut/utils/sign-raw` 的
+ * `buildSignV2Raw` 共享真源产出）；v1 裸 64hex / 旧双因子派生已随 server legacy 删除；
  * 握手第二步的 aesKey 信封解密：对照 `libs/rsa/src/rsa.service.ts` 的 `encryptResponseValueWithClientRsaPubKey` —— 服务端用客户端 RSA 公钥（握手 initial 提交的）包一层一次性 AES-256-GCM（key|iv|tag 60 字节 blob，RSA-OAEP-SHA256），客户端用配套私钥还原；
  * CAP PoW 求解：对照 `@cap.js/server` 的 `prng`（fnv1a + xorshift32 → hex 串）与 `redeemChallenge` 的校验式 `sha256(salt + n).startsWith(target)` —— challenge 响应只给 `{c,s,d}` 参数，salt/target 由 token 确定性推导，客户端自算解。
  */
@@ -50,73 +48,6 @@ export function generateClientRsaKeyPair(): WalnutClientRsaKeyPair {
 /** 32 位十六进制 nonce（sign.guard 的 NONCE_REGEX） */
 export function generateNonce(): string {
   return randomBytes(16).toString('hex')
-}
-
-/**
- * 签名原文组装（对照 sign.guard buildSignRaw —— 顺序与拼接符逐字对齐）
- */
-export function buildSignRaw(params: {
-  method: string
-  /** 已去掉 `/{prefix}/v{version}` 前缀的路由路径（含 query 串，与 req.url 同形） */
-  routePath: string
-  body: unknown
-  timestamp: number
-  nonce: string
-  ua: string
-}): string {
-  const { method, routePath, body, timestamp, nonce, ua } = params
-
-  // 1. 扁平化 Request 体并排序（objectToPaths 是双端共用的纯函数）
-  const flattenObj = objectToPaths((body ?? {}) as never)
-  const sortedParams = Object.keys(flattenObj)
-    .sort()
-    .map((k) => `${k}=${flattenObj[k]}`)
-    .join('&')
-
-  // 2. 组装签名原文（多因子）
-  return [
-    method.toUpperCase(),
-    routePath === '' ? '/' : routePath,
-    sortedParams,
-    `timestamp=${timestamp}`,
-    `nonce=${nonce}`,
-    `ua=${ua}`,
-  ].join('|')
-}
-
-/** 单因子签名（未登录）：HMAC-SHA256(raw, aesKey)，key 为 base64url 串的 UTF-8 字节 */
-export function computeSingleFactorSign(raw: string, aesKey: string): string {
-  return createHmac('sha256', aesKey).update(raw, 'utf8').digest('hex')
-}
-
-/**
- * 双因子签名密钥派生（对照 session.service deriveApiSignKey）：
- * HKDF-SHA256(ikm = SHA256(sessionKey 原始字节), salt = aesKey, info = hkdfInfo, 32)
- */
-export function deriveApiSignKey(
-  sessionKeyBase64: string,
-  aesKey: string,
-  hkdfInfo: string,
-): Buffer {
-  const authSessionKey = Buffer.from(sessionKeyBase64, 'base64')
-  const authSessionKeyHash = createHash('sha256').update(authSessionKey).digest()
-
-  return Buffer.from(
-    hkdfSync(
-      'sha256',
-      authSessionKeyHash,
-      Buffer.from(aesKey, 'utf8'),
-      Buffer.from(hkdfInfo, 'utf8'),
-      32,
-    ),
-  )
-}
-
-/** 双因子签名（已登录）：HMAC-SHA256(raw, derivedKey) */
-export function computeDualFactorSign(raw: string, derivedKey: Buffer): string {
-  return createHmac('sha256', Buffer.from(new Uint8Array(derivedKey)))
-    .update(raw, 'utf8')
-    .digest('hex')
 }
 
 /* -------------------------------------------------------------------------- */

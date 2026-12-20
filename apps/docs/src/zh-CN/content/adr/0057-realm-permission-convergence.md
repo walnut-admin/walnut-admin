@@ -40,6 +40,6 @@
 ## Related
 
 - 本 ADR 基于 Round11 [Realm × 权限体系审计报告]（ignored artifact：`verification-artifacts/2026-12-20-round11/reports/realm-permission-audit.md`，含 259 handler 矩阵与 10 个拍板点）。
-- Round12 文档归拢：shared handler 计数已按 review P2-4 改为「4 shared + 1 双域自助 `totp/status`」；本 ADR 仍为 **Proposed / 未实施**，Round12 的 v3 / preauth 不改变其结论。当前状态快照见 [Round12 验证快照](../monorepo/round12-v3-preauth-validation.md)。
+- Round12 文档归拢：shared handler 计数已按 review P2-4 改为「4 shared + 1 双域自助 `totp/status`」；本 ADR 仍为 **Proposed / 未实施**，Round12 的 v3 / preauth 不改变其结论。当前状态快照见 [Round12 验证快照](../reports/round12-v3-validation.md)。
 - [后端权限与安全](../backend/permissions/index.md)、[授权](../backend/permissions/authorization.md)。
 - [ADR 0043](./0043-auth-realm-capability-unification-and-unified-opaque.md) —— realm 与统一 OPAQUE 的历史决策（当前实现以上述审计与本文为准）。

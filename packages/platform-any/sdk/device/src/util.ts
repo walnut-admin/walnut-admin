@@ -39,11 +39,14 @@ export function defaultDeviceRandomBytes(length: number): Uint8Array {
 const PUBLIC_KEY_HEADER = '-----BEGIN PUBLIC KEY-----'
 const PUBLIC_KEY_FOOTER = '-----END PUBLIC KEY-----'
 
-/** 是否是 SPKI 公钥 PEM（只做形状判定；不解析模数 —— 具体密码学校验由 server / provider 负责）。 */
+/**
+ * 是否是 SPKI 公钥 PEM（只做形状判定；不解析模数 —— 具体密码学校验由 server / provider 负责）。
+ * 长度只做防呆（头尾完整 + 非空内容），允许测试替身的短占位 PEM；真实 RSA-2048 SPKI 约 450 字符。
+ */
 export function looksLikeSpkiPem(value: unknown): value is string {
   if (typeof value !== 'string') return false
   const pem = value.trim()
-  if (pem.length < 100 || pem.length > 8192) return false
+  if (pem.length < 40 || pem.length > 8192) return false
   if (!pem.startsWith(PUBLIC_KEY_HEADER) || !pem.endsWith(PUBLIC_KEY_FOOTER)) return false
   return !pem.includes('PRIVATE KEY')
 }

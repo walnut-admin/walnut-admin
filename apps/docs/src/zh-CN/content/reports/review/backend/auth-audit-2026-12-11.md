@@ -1,8 +1,8 @@
 # Walnut Admin 认证与权限实现复审（临时快照）
 
 > **归档说明**：本文是 `c5763841` 基线的历史快照（2026-12-11，原为仓库根临时审计文件），
-> 正文结论与证据按该基线保留、未追改；后续修复进展以 [夜间任务留痕（Overnight Worklog）](../../plans/overnight-worklog.md) 与 [Auth 路线图](../../roadmap/auth.md) 为准（K0–K6 已完成、K7a / K7b / K7c 已完成（自动化））。
-> **2026-12-14 后续**：K7a/b/c 已完成（自动化），K7c 复审修复见 [账号定 realm（K7）计划](../../plans/auth-realm-from-account-plan.md)。
+> 正文结论与证据按该基线保留、未追改；后续修复进展以 [夜间任务留痕（Overnight Worklog）](../../../plans/overnight-worklog.md) 与 [Auth 路线图](../../../roadmap/auth.md) 为准（K0–K6 已完成、K7a / K7b / K7c 已完成（自动化））。
+> **2026-12-14 后续**：K7a/b/c 已完成（自动化），K7c 复审修复见 [账号定 realm（K7）计划](../../../plans/auth-realm-from-account-plan.md)。
 > **状态**：临时审计文档 · 2026-12-11 · 基线 `HEAD c5763841`
 > **触发**：另一对话完成 Sa-Token 概念集成与 auth 模块修复后，四路并行复审。
 > **方法**：4 路只读白盒审计——Sa-Token 概念集成 / auth 安全修复 / 会话与 RT 多端 / 授权与 PDP；辅以无 DB 单测与架构 drift spec。

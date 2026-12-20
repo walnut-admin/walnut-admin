@@ -1,8 +1,8 @@
 /**
  * `buildSignV2RequestHeaders`（E2E 协议客户端 Sign v2）的固定向量与协议边界。
  *
- * Round8 起服务端默认 `SIGN_V2_MODE=required`（v1 被拒），协议客户端的已签名请求必须发
- * `X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>` + `X-Nonce` / `X-Timestamp`。这里用与实现
+ * Round12 C3 起 v1 验签已删除、v2 是唯一回退版（缺版本 / 未知版本 40112），协议客户端的已签名
+ * 请求必须发 `X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>` + `X-Nonce` / `X-Timestamp`。这里用与实现
  * **独立的** Node crypto 推导（canonical 按协议文字手工拼、HKDF/HMAC 按 `@walnut/utils/sign-raw`
  * 的 purpose/epoch 规则重算）逐字节断言 canonical / body hash / kid / HMAC 与 4 个头；实现走样
  * （仍发 v1 裸 hex、body 扁平化、UA/ticketId/query 进错位置、匿名/双因子密钥域混用）都会红。

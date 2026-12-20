@@ -25,7 +25,6 @@ const DEVICE_ID = 'v2-direct-device'
 const UA = 'v2-direct-ua'
 const AES = 'v2-direct-aes'
 const NONCE = 'a1b2c3d4e5f60718a1b2c3d4e5f60718'
-const TICKET = 'v2-direct-ticket'
 const SESSION_HASH = Buffer.alloc(32, 9)
 const EPOCH_MS = 12 * 60 * 60 * 1000
 const DEFAULT_PATH = '/system/user/lock/read'
@@ -43,7 +42,6 @@ function createVerifier(
   const getAuthSessionKeyHash = vi.fn(async () =>
     options.sessionKeyHash === undefined ? SESSION_HASH : options.sessionKeyHash,
   )
-  const validate = vi.fn(async () => undefined)
   const logger = { debug: vi.fn(), error: vi.fn(), log: vi.fn(), warn: vi.fn() }
   const configService = {
     get: (key: string) => {
@@ -57,7 +55,6 @@ function createVerifier(
     { getAesKeyCache, setNonceCacheV2 } as never,
     { getRsaPubKeyCache } as never,
     { getAuthSessionKeyHash } as never,
-    { validate } as never,
     logger as unknown as Logger,
   )
   return {
@@ -67,7 +64,6 @@ function createVerifier(
     setNonceCacheV2,
     getRsaPubKeyCache,
     getAuthSessionKeyHash,
-    validate,
   }
 }
 
@@ -132,7 +128,6 @@ function buildRequest(options: BuildOptions = {}) {
     headers,
     signedCookies: {
       [WalnutAdminConstCookieKeys.DEVICE_ID]: DEVICE_ID,
-      [WalnutAdminConstCookieKeys.SIGN_TICKET]: TICKET,
     },
     user: options.user ?? null,
     ...(rawBody === undefined ? {} : { rawBody }),
@@ -151,14 +146,12 @@ function buildInput(req: IWalnutAdminExpressRequest, path: string): ISignVerifyI
 
 describe('signV2Verifier：匿名单因子 / 双因子', () => {
   it('匿名单因子：通过并挂 walnutSignV2；验签后写 nonce；不查 sessionKeyHash', async () => {
-    const { verifier, getAesKeyCache, setNonceCacheV2, getAuthSessionKeyHash, validate } =
-      createVerifier()
+    const { verifier, getAesKeyCache, setNonceCacheV2, getAuthSessionKeyHash } = createVerifier()
     const { req, path, kid, epoch, nonce } = buildRequest({ method: 'POST', body: { a: 1 } })
 
     await expect(verifier.verify(buildInput(req, path))).resolves.toBeUndefined()
 
     expect(getAuthSessionKeyHash).not.toHaveBeenCalled()
-    expect(validate).toHaveBeenCalledWith(DEVICE_ID, TICKET, req)
     expect(setNonceCacheV2).toHaveBeenCalledWith(kid, nonce)
     expect(setNonceCacheV2.mock.invocationCallOrder[0]).toBeGreaterThan(
       getAesKeyCache.mock.invocationCallOrder[0]!,
@@ -209,13 +202,11 @@ describe('signV2Verifier：匿名单因子 / 双因子', () => {
 })
 
 describe('signV2Verifier：元数据 / 信封 / 时间窗 / kid', () => {
-  it('缺 X-Sign / 非 v2 信封 / 旧 signKey 头 → 40112，不查 RSA / aesKey', async () => {
+  it('缺 X-Sign / 非 v2 信封（裸 hex / v1 信封）→ 40112，不查 RSA / aesKey', async () => {
     const cases: BuildOptions[] = [
       { omitSign: true },
       { signOverride: 'a'.repeat(64) },
       { signOverride: `v1.e1.${'a'.repeat(64)}` },
-      { extraHeaders: { 'x-sign-key-id': 'kid' } },
-      { extraHeaders: { 'x-sign-mode': 'native' } },
     ]
     for (const options of cases) {
       const { verifier, getRsaPubKeyCache, getAesKeyCache } = createVerifier()
@@ -226,6 +217,14 @@ describe('signV2Verifier：元数据 / 信封 / 时间窗 / kid', () => {
       expect(getRsaPubKeyCache).not.toHaveBeenCalled()
       expect(getAesKeyCache).not.toHaveBeenCalled()
     }
+  })
+
+  it('已退役的 X-Sign-Key-Id / X-Sign-Mode 头不再被识别：合法 v2 带旧头照常通过（不参与 canonical）', async () => {
+    const { verifier } = createVerifier()
+    const { req, path } = buildRequest({
+      extraHeaders: { 'x-sign-key-id': 'kid', 'x-sign-mode': 'native' },
+    })
+    await expect(verifier.verify(buildInput(req, path))).resolves.toBeUndefined()
   })
 
   it('时间戳非法 → 40112；越窗（past 120s / future 60s 外）→ 40113，不写 nonce', async () => {

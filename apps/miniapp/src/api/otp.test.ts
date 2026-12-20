@@ -62,7 +62,7 @@ afterEach(() => {
 describe('sendOtpCode（设备登记 → /auth/otp/send）', () => {
   it('先登记设备，再发送规范化后的标识；body 不带 clientType（header 声明端）', async () => {
     const { calls } = mockPostRoutes({
-      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
       [AuthRoutes.OTP_SEND]: true,
     })
 
@@ -73,12 +73,12 @@ describe('sendOtpCode（设备登记 → /auth/otp/send）', () => {
       AuthRoutes.OTP_SEND,
     ])
     expect(calls[1]?.data).toEqual({ type: 'sms', identifier: '13800138000' })
-    expect(getDeviceId()).toBe('d1_test')
+    expect(getDeviceId()).toBe('d1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
   })
 
   it('已有 deviceId 时不重复登记', async () => {
     const first = mockPostRoutes({
-      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_keep' },
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_dddddddddddddddddddddddddddddddd' },
       [AuthRoutes.OTP_SEND]: true,
     })
     await sendOtpCode({ type: 'email', identifier: 'a@x.com' })
@@ -87,7 +87,7 @@ describe('sendOtpCode（设备登记 → /auth/otp/send）', () => {
     ).toHaveLength(1)
 
     const second = mockPostRoutes({
-      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_new' },
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' },
       [AuthRoutes.OTP_SEND]: true,
     })
     await sendOtpCode({ type: 'email', identifier: 'a@x.com' })
@@ -98,7 +98,7 @@ describe('sendOtpCode（设备登记 → /auth/otp/send）', () => {
 describe('loginWithOtp（/auth/otp/verify → AT/RT/sessionKey 落盘）', () => {
   it('verify 带 clientType=miniapp（header 兼容体），成功后落 AT/RT/sessionKey', async () => {
     const { calls } = mockPostRoutes({
-      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
       [AuthRoutes.OTP_VERIFY]: AUTH_SUCCESS,
     })
 
@@ -132,7 +132,7 @@ describe('loginWithOtp（/auth/otp/verify → AT/RT/sessionKey 落盘）', () =>
 
   it('响应 clientType 非 miniapp ⇒ CLIENT_MISMATCH，不落 token', async () => {
     mockPostRoutes({
-      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' },
       [AuthRoutes.OTP_VERIFY]: { ...AUTH_SUCCESS, clientType: 'admin-web' },
     })
 

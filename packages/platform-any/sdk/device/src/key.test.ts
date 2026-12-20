@@ -319,7 +319,7 @@ describe('crypto port helpers（真 RSA 向量）', () => {
     await expect(port.decryptResponseField?.(envelope, pair.privateKey)).resolves.toBe(aesKey)
   })
 
-  it('createDeviceKeyCryptoPort 注入的 decryptResponseField 优先；无桥接的 pure-js provider 不伪造解包', async () => {
+  it('createDeviceKeyCryptoPort：注入的 decryptResponseField 优先；provider 句柄（含 pure-js）自动桥接解包', async () => {
     const provider = rsaProvider()
     let calls = 0
     const injected = createDeviceKeyCryptoPort(provider, {
@@ -336,8 +336,38 @@ describe('crypto port helpers（真 RSA 向量）', () => {
     expect(calls).toBe(1)
 
     const pureish: RsaProvider = { ...provider, kind: 'pure-js' }
-    const noBridge = createDeviceKeyCryptoPort(pureish)
-    expect('decryptResponseField' in noBridge).toBe(false)
+    const bridged = createDeviceKeyCryptoPort(pureish)
+    expect(bridged.decryptResponseField).toBeTypeOf('function')
+    const bridgedPair = await bridged.generateKeyPair()
+    const aesKey = 'e'.repeat(43)
+    await expect(
+      bridged.decryptResponseField?.(
+        await sealResponseEnvelope(bridgedPair.publicKeyPem, aesKey),
+        bridgedPair.privateKey,
+      ),
+    ).resolves.toBe(aesKey)
+  })
+
+  it('createDeviceKeyCryptoPort：无 WebCrypto 宿主可注入纯 JS aesGcm 端口', async () => {
+    const provider = rsaProvider()
+    let aesCalls = 0
+    const port = createDeviceKeyCryptoPort(provider, {
+      aesGcm: {
+        encrypt: () => {
+          throw new Error('encrypt must not be called by response unwrap')
+        },
+        decrypt: () => {
+          aesCalls += 1
+          return new TextEncoder().encode('d'.repeat(43))
+        },
+      },
+    })
+    const pair = await port.generateKeyPair()
+    const envelope = await sealResponseEnvelope(pair.publicKeyPem, 'unused')
+    await expect(port.decryptResponseField?.(envelope, pair.privateKey)).resolves.toBe(
+      'd'.repeat(43),
+    )
+    expect(aesCalls).toBe(1)
   })
 
   it('createWebCryptoDeviceKeyCryptoPort：CryptoKey handle、extractable:false、解 challenge 与响应字段', async () => {

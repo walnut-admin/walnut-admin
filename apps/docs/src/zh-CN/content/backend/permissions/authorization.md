@@ -232,7 +232,7 @@ flowchart TD
 
 > **2026-12-20 Round11**：realm × 权限体系只读审计与收敛提案见 [ADR 0057](../../adr/0057-realm-permission-convergence.md)（Proposed，未实施）：保留 realm 作为账号域 / 安全下限 / 权限域；`clientType` 管端，RBAC 是唯一功能授权；**4 个 shared handler**（`/auth/keys`、`/shared/ali/sts`、`/shared/area/children`、`/shared/area/feedback`）+ 1 个双域自助 `PUT /system/user/mfa/totp/status`（有权限点但不是 shared handler）目前已 `@RequireRealm(admin, app)`；真正阻碍是 RBAC 授权、客户端接线、STS F-12 策略与审计 / 限流，而不是 realm 门。STS / vendor keys 继续默认拒绝，只给 app 专用角色显式授予。
 >
-> **2026-12-20 Round12（工作区 WIP）**：**v3 / pre-auth 不新增 RBAC 权限点** —— `/auth/session-key/*` 是 `@AuthenticatedOnly` + 设备绑定的自助端点（按 `authenticated-only` 豁免登记）；`/app/monitor/ops/overview` 复用 `app:monitor:server:system` + `@RequireRealm(admin)` + root/developer 角色 + `@VisitorDeny`（**零新权限 / 零 seed**，实测 admin 40106 / visitor 40105 / 匿名 40101）。未改权限 / seed / 迁移；详见 [Round12 验证快照](../../monorepo/round12-v3-preauth-validation.md)。
+> **2026-12-20 Round12（工作区 WIP）**：**v3 / pre-auth 不新增 RBAC 权限点** —— `/auth/session-key/*` 是 `@AuthenticatedOnly` + 设备绑定的自助端点（按 `authenticated-only` 豁免登记）；`/app/monitor/ops/overview` 复用 `app:monitor:server:system` + `@RequireRealm(admin)` + root/developer 角色 + `@VisitorDeny`（**零新权限 / 零 seed**，实测 admin 40106 / visitor 40105 / 匿名 40101）。未改权限 / seed / 迁移；详见 [Round12 验证快照](../../reports/round12-v3-validation.md)。
 
 > **2026-12-20 Round7 权限收口复核（不改权限 / seed / DB）**：Round7 的 Sign v2 / 一次性 ticket / 响应签名 / R2-B **均不新增权限点或角色**：
 > ① 高敏 step-up ticket 的覆盖清单沿用既有 `Sensitive` / `SensitiveForTarget` 与权限 / realm 门（如 `auth-policy`、`policy-center`、系统设备、monitor force-quit 等既有权限）；ticket 只是**附加**的二次验证，不替代原有权限 / 角色 / realm / 限流检查；
@@ -270,6 +270,6 @@ flowchart TD
 - [系统核心域](../modules/system-core.md) §2 —— 权限推导链路、effective roleMode、缓存失效覆盖面。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— D4（授权抽象节奏）、P2-1（AuthorizationProvider）、P1-1（realm 进入角色/菜单）。
 - [ADR 0027：数据权限行级设计](../../adr/0027-data-scope-row-level-six-tier-and-rls.md) —— 数据权限与功能权限的分界。
-- [认证与权限专项评审](../../review/backend/auth-permission-audit.md) —— AUTHZ 系列发现的背景快照。
-- **遗留**：角色 DTO 已回显 `realm`，用户 DTO 仍不回显；admin 前端 `hasPermission` 已与后端同 matcher；CAP / Lock 原生 deviceId 与标准 CAP / `X-Cap-Token` 已实现（真机 / WX 待验）。2026-12-15 夜间审计、2026-12-16 实现与遗留见 [评审快照](../../review/backend/auth-module-audit-2026-12-15.md) / [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md) / [realm 计划 §12](../../plans/auth-realm-capability-unification-plan.md)。
+- [认证与权限专项评审](../../reports/review/backend/auth-permission-audit.md) —— AUTHZ 系列发现的背景快照。
+- **遗留**：角色 DTO 已回显 `realm`，用户 DTO 仍不回显；admin 前端 `hasPermission` 已与后端同 matcher；CAP / Lock 原生 deviceId 与标准 CAP / `X-Cap-Token` 已实现（真机 / WX 待验）。2026-12-15 夜间审计、2026-12-16 实现与遗留见 [评审快照](../../reports/review/backend/auth-module-audit-2026-12-15.md) / [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md) / [realm 计划 §12](../../plans/auth-realm-capability-unification-plan.md)。
 - **R1b 待拍板**：app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`（默认拒绝；Ali STS app 范围 F-12；旧库 `db:seed:pg` 重播；native 加密响应消费）→ [长期路线 §5](/content/shared/sign) / [Round6 实现摘要 §4](/content/shared/sign)。

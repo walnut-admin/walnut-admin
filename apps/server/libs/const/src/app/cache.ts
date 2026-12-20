@@ -63,7 +63,6 @@ export const WalnutAdminConstAppCacheKeys = {
 
   SECURITY_LOCK: 'SECURITY:LOCK',
   SECURITY_RSA_PUB_KEY: 'SECURITY:RSA:PUB_KEY',
-  SECURITY_SIGN_TICKET: 'SECURITY:SIGN:TICKET',
   SECURITY_SIGN_AES_KEY: 'SECURITY:SIGN:AES_KEY',
   SECURITY_SIGN_NONCE: 'SECURITY:SIGN:NONCE',
   // v3（每会话 P-256）登记 / 轮换的一次性 PoP challenge（value 绑定 purpose/sid/用户/设备/挑战原文；
@@ -76,7 +75,6 @@ export const WalnutAdminConstAppCacheKeys = {
   SECURITY_SIGN_PREAUTH_KEY: 'SECURITY:SIGN:PREAUTH_KEY',
   // 旧钥丢失重置的限流计数（`SECURITY:SIGN:RESET:ATTEMPTS:<userId>:<deviceId>`；只存整数计数）
   SECURITY_SIGN_RESET_ATTEMPTS: 'SECURITY:SIGN:RESET:ATTEMPTS',
-  // 原生载体（miniapp / mobile-app）per-session 签名密钥（Redis 只存 SHA-256 与归属元数据）
   SECURITY_CAP_TOKEN: 'SECURITY:CAP_TOKEN',
   // CAP 共享存储（cap.js storage hooks，AUTH_CAP_TOKEN_STORE=redis 时启用；Redis TTL 自清理）
   SECURITY_CAP_CHALLENGE: 'SECURITY:CAP:CHALLENGE',

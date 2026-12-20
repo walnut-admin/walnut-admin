@@ -149,19 +149,25 @@ const backendContent = [
 
 const nav: DefaultTheme.NavItem[] = [
   {
+    text: '怎么读',
+    link: '/content/start/',
+  },
+  {
     text: '包含内容',
     activeMatch: '^/(content|component|guide)',
     items: [
       { text: '简介', link: '/content/introduction' },
       { text: '内容总览', link: '/content' },
       { text: '架构', link: '/content/monorepo/' },
-      { text: 'ADR', link: '/content/adr/' },
       { text: '后端', link: '/content/backend/' },
       { text: '前端', link: '/content/frontend/introduction' },
       { text: '共享能力', link: '/content/shared/' },
+      { text: '流程', link: '/content/flows/' },
+      { text: '错误码', link: '/content/errors/' },
+      { text: '测试', link: '/content/testing/' },
       { text: '路线图', link: '/content/roadmap/' },
+      { text: 'ADR', link: '/content/adr/' },
       { text: '计划总览', link: '/content/plans/' },
-      { text: '评审总览', link: '/content/review/' },
       { text: '行业调研', link: '/content/industry-research/' },
       { text: '归档', link: '/content/archive/' },
       { text: '组件文档（legacy 快照）', link: '/component/' },
@@ -169,9 +175,8 @@ const nav: DefaultTheme.NavItem[] = [
     ],
   },
   {
-    // 工程记录：本轮架构收尾的**结论索引**，正文只写结论与证据指针，
-    // 过程日志不进文档站；逐批原文与逐条证据已随 收尾归档至 git 历史。
-    text: '工程记录',
+    // 报告与证据：时点结论（报告 / 评审快照）的索引；现状看现行页。
+    text: '报告与证据',
     activeMatch: '^/content/reports/',
     link: '/content/reports/',
   },
@@ -303,10 +308,14 @@ const sidebar: DefaultTheme.Sidebar = {
   ],
   '/content/': [
     {
-      text: '入门',
+      text: '开始',
       items: [
-        { text: '简介', link: '/content/introduction' },
+        { text: '文档怎么读', link: '/content/start/' },
+        { text: '文档怎么更新', link: '/content/start/contributing' },
+        { text: '文档类型与稳定性', link: '/content/start/doc-types' },
+        { text: '文档模板', link: '/content/start/templates' },
         { text: '内容总览', link: '/content' },
+        { text: '项目简介', link: '/content/introduction' },
       ],
     },
     {
@@ -318,7 +327,6 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: 'TypeScript 配置', link: '/content/monorepo/typescript' },
         { text: 'ESLint 配置', link: '/content/monorepo/eslint' },
         { text: '注释规范', link: '/content/monorepo/comment-conventions' },
-        { text: '文档规范（写之前先看这一页）', link: '/content/monorepo/doc-conventions' },
         { text: 'package.json & Scripts', link: '/content/monorepo/package-scripts' },
         { text: 'pnpm Catalog', link: '/content/monorepo/pnpm-catalog' },
         { text: 'pnpm-workspace.yaml 配置详解', link: '/content/monorepo/pnpm-workspace-config' },
@@ -337,22 +345,6 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: 'Knip：死代码与无用依赖检测', link: '/content/monorepo/knip' },
         { text: '环境变量加密管理', link: '/content/monorepo/env-management' },
         { text: 'Worktree 环境初始化', link: '/content/monorepo/worktree' },
-        {
-          text: 'Round12 交付与验证快照（V3 / pre-auth / E2E）',
-          link: '/content/monorepo/round12-v3-preauth-validation',
-        },
-        {
-          text: '三端闭环验证手册（Web / Desktop / 小程序）',
-          link: '/content/monorepo/three-end-closed-loop-verification',
-        },
-        {
-          text: '四端基线截图与关键节点图库',
-          link: '/content/monorepo/four-end-screenshot-gallery',
-        },
-        {
-          text: '四端演示视频（Web / Desktop / 小程序 / Mobile）',
-          link: '/content/monorepo/four-end-video-demos',
-        },
         { text: '与参考仓 Z 的基建交叉对比', link: '/content/monorepo/reference-repo-comparison' },
         { text: '架构待办事项', link: '/content/monorepo/architecture-todo' },
         {
@@ -361,7 +353,7 @@ const sidebar: DefaultTheme.Sidebar = {
         },
         {
           text: '　⤷ 未裁决（等你一句话）',
-          link: '/content/monorepo/architecture-todo#未裁决-等你一句话',
+          link: '/content/monorepo/architecture-todo#未裁决-等所有者一句话',
         },
       ],
     },
@@ -582,9 +574,32 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: 'Cap.js 简易人机验证', link: '/content/shared/capjs' },
         { text: '签名与加密体系（唯一入口）', link: '/content/shared/sign' },
         { text: 'OPAQUE 认证', link: '/content/shared/opaque' },
+      ],
+    },
+    {
+      text: '流程与错误码',
+      items: [
+        { text: '流程总览', link: '/content/flows/' },
+        { text: '错误码总览', link: '/content/errors/' },
+      ],
+    },
+    {
+      text: '测试与验证',
+      items: [
+        { text: '测试总览', link: '/content/testing/' },
+        { text: '后端测试与夹具', link: '/content/backend/testing' },
+        { text: '测试与故障排查', link: '/content/backend/permissions/testing-troubleshooting' },
         {
-          text: 'Shared 文档编写规范',
-          link: '/content/shared/WRITING_GUIDE',
+          text: '三端闭环验证手册（Web / Desktop / 小程序）',
+          link: '/content/monorepo/three-end-closed-loop-verification',
+        },
+        {
+          text: '四端基线截图与关键节点图库',
+          link: '/content/monorepo/four-end-screenshot-gallery',
+        },
+        {
+          text: '四端演示视频（Web / Desktop / 小程序 / Mobile）',
+          link: '/content/monorepo/four-end-video-demos',
         },
       ],
     },
@@ -602,196 +617,49 @@ const sidebar: DefaultTheme.Sidebar = {
       ],
     },
     {
-      // 计划与设计：活跃的设计真源 / 路线图与已完结的实施计划（自仓库根 docs/plans/
-      // 迁入）。每篇篇头有状态与后续演进指向；已完全闭环、仅作历史留痕的过程文档归「归档」段；本段的「已完结」篇仍是当前设计真源。
-      // 默认收起：先露「计划总览」入口，避免首屏可见条目过多。
+      // 计划只留「仍在执行、仍有下一步」的活跃计划（≤8 篇）；完成即走。
+      // 退役计划保留旧 URL 指针页，归宿见 content/archive/round13-retired-plans.md。
       text: '计划与设计',
       collapsed: true,
       items: [
         { text: '计划总览', link: '/content/plans/' },
-        { text: '数据权限行级设计', link: '/content/plans/data-scope-design' },
-        { text: '数据权限 Phase 2-3 计划', link: '/content/plans/data-scope-phase2-3-plan' },
-        { text: '数据权限整改计划', link: '/content/plans/data-scope-remediation-plan' },
-        {
-          text: '后端多端认证与权限升级计划',
-          link: '/content/plans/auth-multi-client-upgrade-plan',
-        },
-        {
-          text: 'Auth R1 生产化收口实施计划',
-          link: '/content/plans/auth-r1-production-hardening-plan',
-        },
-        {
-          text: 'Auth R2 授权与策略管理计划',
-          link: '/content/plans/auth-r2-policy-management-plan',
-        },
-        {
-          text: 'Auth R3 运维观测与多实例计划',
-          link: '/content/plans/auth-r3-multi-instance-observability-plan',
-        },
-        {
-          text: 'Auth 多实例就绪评估清单（2026-12-16）',
-          link: '/content/plans/auth-multi-instance-readiness',
-        },
-        {
-          text: 'Auth realm 隔离与能力矩阵统一设计（2026-12-16）',
-          link: '/content/plans/auth-realm-capability-unification-plan',
-        },
-        {
-          text: 'app_setting ↔ Policy Center 配置迁移计划（2026-12-16）',
-          link: '/content/plans/auth-config-policy-center-migration-plan',
-        },
-        {
-          text: '后端 env / config 治理专项计划（2026-12-16）',
-          link: '/content/plans/backend-env-config-governance-plan',
-        },
-        {
-          text: '小程序 WXWebAssembly CAP / OPAQUE spike（2026-12-16）',
-          link: '/content/plans/miniapp-wxwebassembly-cap-opaque-spike',
-        },
-        {
-          text: '移动端真机验收清单（2026-12-16）',
-          link: '/content/plans/mobile-app-real-device-acceptance-checklist',
-        },
-        {
-          text: '小程序微信 Auth 子模块实施计划',
-          link: '/content/plans/auth-miniapp-wechat-plan',
-        },
-        {
-          text: 'App realm 登录（密码 + 手机/邮箱 OTP）计划',
-          link: '/content/plans/auth-app-realm-otp-plan',
-        },
-        {
-          text: '账号定 realm（K7）计划（2026-12-13）',
-          link: '/content/plans/auth-realm-from-account-plan',
-        },
-        {
-          text: 'Auth 内核重构计划 K0–K6',
-          link: '/content/plans/auth-kernel-refactor-plan',
-        },
-        {
-          text: 'Auth 全链路交付路线图（2026-12-12）',
-          link: '/content/plans/auth-full-chain-delivery-roadmap',
-        },
-        {
-          text: 'Auth 权限模块夜间审计计划（2026-12-15）',
-          link: '/content/plans/auth-module-audit-plan',
-        },
-        {
-          text: 'Auth 权限模块审计遗留台账（2026-12-15）',
-          link: '/content/plans/auth-module-audit-2026-12-15-ledger',
-        },
-        {
-          text: 'Auth 权限模块审计决策记录（2026-12-15）',
-          link: '/content/plans/auth-module-audit-2026-12-15-decisions',
-        },
-        {
-          text: 'Auth 权限模块审计最终收口计划（2026-12-17）',
-          link: '/content/plans/auth-permission-audit-final-closure-plan',
-        },
-        {
-          text: 'F-09 大文件清单与 @Optional 边界',
-          link: '/content/plans/f09-large-files-inventory',
-        },
-        {
-          text: 'Auth 全链路执行清单（2026-12-12）',
-          link: '/content/plans/auth-full-chain-execution-plan',
-        },
-        {
-          text: 'Auth 模块组织与文档体系梳理计划',
-          link: '/content/plans/auth-module-organization-docs-plan',
-        },
-        {
-          text: '微信生态接入现状评估（2026-12）',
-          link: '/content/plans/wechat-ecosystem-integration-assessment',
-        },
-        { text: '微信生态接入路线图（2026-12）', link: '/content/plans/wechat-ecosystem-roadmap' },
-        {
-          text: '自建扫码/设备发现仓库评估（2026-12）',
-          link: '/content/plans/self-built-qr-device-login-repo-assessment',
-        },
-        {
-          text: '自建扫码 + 本机桌面端一键登录计划（2026-12）',
-          link: '/content/plans/self-built-qr-device-login-plan',
-        },
-        { text: 'PostgreSQL 迁移 Phase 2', link: '/content/plans/postgres-migration-phase2' },
-        {
-          text: 'PostgreSQL 迁移 Phase 3 计划',
-          link: '/content/plans/postgres-migration-phase3-plan',
-        },
-        { text: '现代化路线图', link: '/content/plans/modernization-roadmap' },
-        { text: 'libs 解耦残留与后续', link: '/content/plans/libs-decoupling-residuals' },
-        { text: 'Package 下沉提案', link: '/content/plans/package-sinking-proposal' },
-        { text: 'Package 抽离实施计划', link: '/content/plans/package-extraction-plan' },
-        { text: 'mobile-app / miniapp 实施计划', link: '/content/plans/mobile-miniapp-plan' },
-        { text: '小程序（miniapp）路线图', link: '/content/plans/miniapp-roadmap' },
-        { text: '夜间任务留痕（Overnight Worklog）', link: '/content/plans/overnight-worklog' },
-        { text: '桌面端壳实施计划', link: '/content/plans/desktop-app-plan' },
-        { text: 'HOC 包实施计划', link: '/content/plans/hoc-package-plan' },
-        { text: 'M1 @walnut/ui 建包细致计划', link: '/content/plans/ui-package-m1-plan' },
-        { text: 'UI 层级架构计划', link: '/content/plans/ui-layer-architecture-plan' },
-        { text: '中期 M3-M7 实施计划', link: '/content/plans/mid-term-m3-m7-plan' },
-        { text: 'tooling 收束与根脚本改造计划', link: '/content/plans/tooling-restructure-plan' },
-        { text: 'E2E 沙盒测试计划', link: '/content/plans/e2e-sandbox-plan' },
-        { text: 'apps/e2e 改造优化方案', link: '/content/plans/e2e-optimization-plan' },
-        { text: 'Rust 化工具链迁移计划', link: '/content/plans/rust-toolchain-migration-plan' },
-        {
-          text: 'Rust 化工具链迁移执行计划',
-          link: '/content/plans/rust-toolchain-migration-execution',
-        },
-        {
-          text: '测试基建 Rust 化计划',
-          link: '/content/plans/testing-infrastructure-rust-plan',
-        },
-        { text: '前后端契约收口计划', link: '/content/plans/contract-completion-plan' },
-        { text: '依赖安全整改计划', link: '/content/plans/dependency-security-remediation-plan' },
         {
           text: '依赖安全长期治理计划',
           link: '/content/plans/dependency-security-longterm-plan',
         },
+        { text: 'E2E 沙盒测试工程', link: '/content/plans/e2e-sandbox-plan' },
+        { text: '测试基建 Rust 化', link: '/content/plans/testing-infrastructure-rust-plan' },
+        {
+          text: 'Auth 多实例就绪评估清单',
+          link: '/content/plans/auth-multi-instance-readiness',
+        },
+        {
+          text: '移动端真机验收清单',
+          link: '/content/plans/mobile-app-real-device-acceptance-checklist',
+        },
+        { text: 'F-09 大文件清单与拆分建议', link: '/content/plans/f09-large-files-inventory' },
+        { text: 'libs 解耦终审残留事项', link: '/content/plans/libs-decoupling-residuals' },
+        { text: '已退役计划登记（归宿）', link: '/content/archive/round13-retired-plans' },
       ],
     },
     {
-      // 评审（自 `apps/server/review/` 迁入）：与 ADR 同一条口径 —— md 一律住文档站，
-      // 不为任何目录做门禁特例。正文是评审当时的快照，未追改；现状看 ADR 0022 与各专题文档。
-      text: '评审',
+      // 报告与证据：时点结论（报告 / 评审快照）的索引；现状看现行页，不追改。
+      text: '报告与证据',
       items: [
-        { text: '评审总览', link: '/content/review/' },
-        { text: '评审汇总（FINDINGS）', link: '/content/review/backend/' },
-        { text: '接口清单（API Catalog）', link: '/content/review/backend/api-catalog' },
-        { text: '接口文档注解审查（DOC）', link: '/content/review/backend/api-docs-findings' },
-        { text: '架构与模块构成（ARCH）', link: '/content/review/backend/architecture' },
-        { text: '代码质量（CQ）', link: '/content/review/backend/code-quality' },
-        { text: '安全审查（SEC）', link: '/content/review/backend/security' },
-        { text: '认证与权限专项（AUTHZ）', link: '/content/review/backend/auth-permission-audit' },
+        { text: '报告与证据', link: '/content/reports/' },
+        { text: 'Auth 审计收口报告', link: '/content/reports/auth-audit-2026-12' },
+        { text: 'V3 / pre-auth 验证快照', link: '/content/reports/round12-v3-validation' },
+        { text: '需要拍板的（历史报告）', link: '/content/reports/decisions' },
+        { text: '批次执行记录（历史报告）', link: '/content/reports/batches' },
+        { text: '评审快照总览', link: '/content/reports/review/' },
+        { text: '后端评审汇总（FINDINGS）', link: '/content/reports/review/backend/' },
         {
-          text: '认证与权限复审（2026-12-11 快照）',
-          link: '/content/review/backend/auth-audit-2026-12-11',
-        },
-        {
-          text: 'Auth 判定点架构测绘（2026-12-12）',
-          link: '/content/review/backend/auth-enforcement-architecture-review',
-        },
-        {
-          text: 'Auth 权限模块全量审计与复审（2026-12-15 快照）',
-          link: '/content/review/backend/auth-module-audit-2026-12-15',
+          text: 'Auth 权限模块审计评审（2026-12-15 快照）',
+          link: '/content/reports/review/backend/auth-module-audit-2026-12-15',
         },
         {
           text: '认证权限反复 review 的根因',
-          link: '/content/review/backend/auth-repeated-findings-root-cause',
-        },
-      ],
-    },
-    {
-      // 工程记录：本轮架构收尾的结论索引与执行摘要。原始证据不进文档站
-      // （已随收尾归档至 git 历史）；对应的调研快照见下方「后端架构调研（归档）」。
-      text: '工程记录',
-      items: [
-        { text: '工程记录', link: '/content/reports/' },
-        { text: '需要拍板的', link: '/content/reports/decisions' },
-        { text: '批次执行记录', link: '/content/reports/batches' },
-        {
-          text: 'Auth 权限模块审计实施报告（2026-12-15）',
-          link: '/content/reports/auth-module-audit-2026-12-15-implementation',
+          link: '/content/reports/review/backend/auth-repeated-findings-root-cause',
         },
       ],
     },
@@ -946,6 +814,11 @@ const sidebar: DefaultTheme.Sidebar = {
       text: '归档：设计 / 计划 / 评审',
       items: [
         { text: '归档：设计 / 计划 / 评审', link: '/content/archive/' },
+        { text: '已退役计划登记（Round13）', link: '/content/archive/round13-retired-plans' },
+        {
+          text: 'Auth 审计归档摘要（2026-12）',
+          link: '/content/archive/auth-audit-2026-12-summary',
+        },
         {
           text: '2026-07-26 内部 lib 抽取建议',
           link: '/content/archive/2026-07-26-lib-extraction-recommendations',

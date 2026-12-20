@@ -1,8 +1,8 @@
 import { Buffer } from 'node:buffer'
 import { constants, createCipheriv, publicEncrypt, randomBytes } from 'node:crypto'
+import { decodeV1ResponseEnvelope } from '@walnut/crypto-sdk'
 import { describe, expect, it } from 'vitest'
 import { createMobileCryptoRuntime } from './runtime'
-import { parseV1ResponseEnvelope } from './v1-response'
 
 /**
  * `/security/sign/aes-key` 的 v1 响应信封解密（RSA-OAEP-SHA256 60B key blob + AES-256-GCM）：
@@ -116,16 +116,15 @@ describe.each(['webcrypto', 'pure-js'] as const)('v1 响应信封解密（%s 模
   })
 })
 
-describe('parseV1ResponseEnvelope 结构校验', () => {
+describe('decodeV1ResponseEnvelope 结构校验（crypto-sdk 真源）', () => {
   it('接受 {cipher,key} 信封；拒绝其它形态', () => {
-    const parsed = parseV1ResponseEnvelope(
+    const parsed = decodeV1ResponseEnvelope(
       Buffer.from(JSON.stringify({ cipher: 'YWJj', key: 'ZGVm' })).toString('base64'),
     )
-    expect(Buffer.from(parsed.cipherBytes).toString('utf8')).toBe('abc')
-    expect(Buffer.from(parsed.wrappedKeyBytes).toString('utf8')).toBe('def')
-    expect(() => parseV1ResponseEnvelope('')).toThrow()
+    expect(parsed).toEqual({ cipher: 'YWJj', key: 'ZGVm' })
+    expect(() => decodeV1ResponseEnvelope('')).toThrow()
     expect(() =>
-      parseV1ResponseEnvelope(Buffer.from(JSON.stringify(['a', 'b'])).toString('base64')),
+      decodeV1ResponseEnvelope(Buffer.from(JSON.stringify(['a', 'b'])).toString('base64')),
     ).toThrow()
   })
 })

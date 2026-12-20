@@ -1,6 +1,7 @@
 # ADR-0054: 请求签名 v2 与设备证明方向——分层加固、80% 简化目标与「不做白盒」
 
 > **历史决策记录**：本文只记录当时的决定与背景；当前签名 / 加密 / 密钥体系与 SDK 分层以 [签名与加密体系](../shared/sign.md) 为准。
+> **现行事实入口**：实现进度、开关默认值与验证边界以 [签名与加密体系](../shared/sign.md) 与 [V3 / pre-auth 验证快照](../reports/round12-v3-validation.md) 为准；本 ADR 的 `Status` 只表示决策生效。
 
 **Date:** 2026-12-19
 **Status:** Accepted
@@ -14,7 +15,7 @@
 > **DPoP / RFC 9421 Round8 决策：A 暂不立项（保持 X-Sign v2）；B′ / RFC 9421 迁移保留条件触发、不排期**（见 Decision 7 与 [DPoP 计划](/content/shared/sign) §6 / [RFC 9421 迁移计划](/content/shared/sign) §8）；
 > P1 其余项仍未实施。实现摘要见 [Round7 实现摘要 §13](/content/shared/sign)。
 
-> **Round12 追记（2026-12-20，工作区 WIP，未提交 / 未发布）**：本 ADR 的范围（v2 / 响应签 / R2-B）保持不变；**per-session 非对称现已实现** —— 每会话 P-256 `sk1-`（v3）与设备级 `pk1-` / `v3-pre`（仅 admin/desktop 未登录；native sign-free）、`@walnut/session-key-sdk`、`crypto-sdk` P-256、server session-key / SignGuard v3。**`SIGN_V3_MODE` 默认 `off`**，v2 仍是生产默认；独立 review 的 7 项均已修并验证（跨层）；preauth 客户端（task-106）已交报告（无真实浏览器 E2E）；未切 `required`。DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限仍未做。详见 [ADR 0055](./0055-session-p256-v3-request-signing.md) 与 [Round12 验证快照](../monorepo/round12-v3-preauth-validation.md)。
+> **Round12 追记（2026-12-20，工作区 WIP，未提交 / 未发布）**：本 ADR 的范围（v2 / 响应签 / R2-B）保持不变；**per-session 非对称现已实现** —— 每会话 P-256 `sk1-`（v3）与设备级 `pk1-` / `v3-pre`（仅 admin/desktop 未登录；native sign-free）、`@walnut/session-key-sdk`、`crypto-sdk` P-256、server session-key / SignGuard v3。**`SIGN_V3_MODE` 默认 `off`**，v2 仍是生产默认；独立 review 的 7 项均已修并验证（跨层）；preauth 客户端（task-106）已交报告（无真实浏览器 E2E）；未切 `required`。DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限仍未做。详见 [ADR 0055](./0055-session-p256-v3-request-signing.md) 与 [Round12 验证快照](../reports/round12-v3-validation.md)。
 
 ## Context
 
@@ -235,7 +236,7 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
   - 门禁与报告：见 gitignored `verification-artifacts/2026-12-19-round6/reports/signing-plan.md`。
 - **2026-12-19 · Round6 文档收口追记（HEAD `fa6d86a3`；仅文档，不改业务代码）**：
   - `pnpm prepush` **40/40（202.9s）**；`pnpm test` **40/40**；`openapi:check` / `auth:manifest` / `format:check` / `lint` / `types:check` / `build` 通过（详见 prepush log 与 [Round6 实现摘要](/content/shared/sign)）。
-  - 最终文档对齐：`exportKey` 客户端口径（`sessionDataKey` / `sessionExportKey` 移除、`sessionKey` 签名根不变）已同步到本 ADR 与计划；`R1b`（`/auth/keys` 权限门 `app:shared:vendor:keys`、shared `RequireRealm(admin, app)`）、`R4`（锁屏 strict 信封）、`error P2`、native RSA / storage / auth P2 摘要见 [Round6 实现摘要](/content/shared/sign)。**0054 仍为 `Proposed`，v2 仍未实施。**
+  - 最终文档对齐：`exportKey` 客户端口径（`sessionDataKey` / `sessionExportKey` 移除、`sessionKey` 签名根不变）已同步到本 ADR 与计划；`R1b`（`/auth/keys` 权限门 `app:shared:vendor:keys`、shared `RequireRealm(admin, app)`）、`R4`（锁屏 strict 信封）、`error P2`、native RSA / storage / auth P2 摘要见 [Round6 实现摘要](/content/shared/sign)。该时点「仍为 Proposed」的表述已由头部 `Status: Accepted` 与下方 Round7 / Round12 追记取代。
 - **2026-12-20 · Round7 P1/P2 与标准路线文档（仅文档，不改业务代码）**：
   - 新增 [四端 SDK 架构与 Sign v2 数据流](/content/shared/sign)（Mermaid 架构 + 签名材料 + Sign v2 / ticket / 响应签时序）、
     [P1/P2 与长期路线](/content/shared/sign)、[DPoP 调研](/content/shared/sign) · [DPoP 计划](/content/shared/sign)（Round8 决策：A 暂不立项；B′ 条件触发）、
@@ -245,7 +246,7 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
     [架构待办](../monorepo/architecture-todo.md)、[四端 JSSDK 路线图](../roadmap/client-sdk.md)、[四端覆盖矩阵](/content/shared/sign)、
     [sign-sdk](/content/shared/sign)、[授权](../backend/permissions/authorization.md)、[共享模块](../backend/modules/app-shared.md)、错误码目录 / 矩阵、index / sidebar。
   - **Round7 P0（Sign v2 / 一次性 ticket / 响应签名 / R2-B）正由其它任务实施中；本文完成时 main 仍为 `4143628c`，未合并**；
-    本 ADR 仍为 `Proposed`，v2 未实施。最终字段 / 状态以 lead 收口后的 main 与 Round7 追记更新为准。
+    该时点的「仍为 Proposed / 未实施」已由头部 `Status: Accepted` 与 Round7 追记取代；当前实现进度见 [签名与加密体系](/content/shared/sign)。
   - 门禁与报告：`verification-artifacts/2026-12-20-round7/reports/p1p2-docs.md`（gitignored）。
 - **2026-12-20 · Round7 落地收口（ADR → `Accepted`；最终 HEAD / 门禁 / 读数以 lead `final-round7-summary.md` 为准）**：
   - **Sign v2**：`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 10 字段（含 **UA** 与 `ticketId`）；body = wire 原始字节 SHA-256（Nest `rawBody: true`）；

@@ -66,7 +66,6 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
       WalnutAdminConstCookieKeys.RT_JTI,
       WalnutAdminConstCookieKeys.CAPJS_TOKEN,
       WalnutAdminConstCookieKeys.DEVICE_ID,
-      WalnutAdminConstCookieKeys.SIGN_TICKET,
     ]
     const snapshot = keys.map((key) => [key, api.getCookie(key)] as const)
     for (const key of keys) api.dropCookie(key)

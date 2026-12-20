@@ -61,6 +61,25 @@ export interface DeviceClockPort {
 }
 
 /**
+ * v1 AES-256-GCM 分段端口（结构兼容 `@walnut/crypto-sdk` 的 `V1AesGcmPort`，d.ts 不引用
+ * workspace 类型）：无 WebCrypto 的宿主（miniapp / mobile pure-js）注入自己的纯 JS 实现。
+ * v1 固定无 AAD、12B IV、16B tag；`decrypt` 认证失败返回 `null`。
+ */
+export interface DeviceV1AesGcmPort {
+  encrypt: (input: {
+    key: Uint8Array
+    iv: Uint8Array
+    plaintext: Uint8Array
+  }) => { ct: Uint8Array; tag: Uint8Array } | Promise<{ ct: Uint8Array; tag: Uint8Array }>
+  decrypt: (input: {
+    key: Uint8Array
+    iv: Uint8Array
+    ct: Uint8Array
+    tag: Uint8Array
+  }) => Uint8Array | null | Promise<Uint8Array | null>
+}
+
+/**
  * CSPRNG 端口。SDK 只用它生成本地 `kid`（诊断 / CAS 用，不进 wire）；RSA 密钥随机性由
  * `keyCrypto`（provider）负责。不可用 / 返回非法字节 → `random-unavailable`（绝不回退 Math.random）。
  * 缺省用 `globalThis.crypto.getRandomValues`（Web / Node 24）；miniapp / mobile 应注入自己的

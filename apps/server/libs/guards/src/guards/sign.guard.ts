@@ -1,10 +1,7 @@
-import type { WalnutLockService } from '@walnut-server/lock'
-import type { ISignV2Config } from '@walnut-server/security/sign/sign-v2'
 import type { IWalnutAdminClientType } from '@walnut/contract'
 import {
   CanActivate,
   ExecutionContext,
-  Inject,
   Injectable,
   Logger,
   Optional,
@@ -21,16 +18,12 @@ import {
 } from '@walnut-server/cache'
 import { resolveSignV3Mode } from '@walnut-server/const/app/sign-v3'
 import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
-import { AppTechCookieService } from '@walnut-server/cookie'
 import {
   WalnutAdminExceptionInvalidSignature,
   WalnutAdminExceptionSessionKeyRequired,
   WalnutAdminExceptionSignVersionUnsupported,
 } from '@walnut-server/exceptions/business/auth'
-import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AuthMetricsService } from '@walnut-server/observability'
-import { isSignV2RequiredPath, resolveSignV2Config } from '@walnut-server/security/sign/sign-v2'
-import { AppTokenService } from '@walnut-server/token'
 import { digestLogIdentifier } from '@walnut-server/utils'
 import { Realm, WalnutAdminConstSignV3Mode, WalnutAdminConstSignV3Reason } from '@walnut/contract'
 import { resolveGuardRequestClientType } from './client-profile'
@@ -38,8 +31,6 @@ import { resolveRequiredV2Grace } from './mfa-pending'
 import { resolveSignRequestProfile } from './sign-device-source'
 import { SignGuardObserver } from './sign-observability'
 import { readSignGuardHeader, resolveSignBusinessPath } from './sign-request-normalizer'
-import { SignTicketHelper } from './sign-ticket'
-import { SignV1Verifier } from './sign-v1.verifier'
 import { SignV2Verifier } from './sign-v2.verifier'
 import { SignV3PreAuthVerifier } from './sign-v3-preauth.verifier'
 import { SignV3Verifier } from './sign-v3.verifier'
@@ -51,10 +42,11 @@ export function WalnutAdminGuardSignFree() {
 }
 
 /**
- * 签名验证守卫（编排器）：只做策略门、版本 / 降级门控、verifier 分派、指标与失败归类；
- * 协议流水线在 `sign-v{1,2,3}*.verifier.ts`，body / ticket / crypto / 观测分别在
- * `sign-request-normalizer.ts` / `sign-ticket.ts` / `sign-crypto.ts` / `sign-observability.ts`。
- * v1 裸 64hex ±5min；v2 `v2.<kid>.<hmac>` + rawBody hash；v3 / v3-pre 见各自 verifier；
+ * 签名验证守卫（编排器）：只做策略门、版本 / v3 模式门控、verifier 分派、指标与失败归类；
+ * 协议流水线在 `sign-v{2,3}*.verifier.ts`，body / crypto / 观测分别在
+ * `sign-request-normalizer.ts` / `sign-crypto.ts` / `sign-observability.ts`。
+ * 版本分派只接受显式 `X-Sign-Version: 2`（唯一回退版）或 `3`（v3 / v3-pre）；缺版本 / 未知版本
+ * 一律 40112（v1 裸 64hex 路径、`SIGN_V2_MODE` 双读档位与旧 `SIGN_TICKET` cookie 已删除）。
  * SEC-5 nonce 只在验签通过后 `SET NX EX`；成功挂 `req.walnutSignV2`（敏感字段不落日志）。
  * LINK: apps/docs/src/zh-CN/content/backend/modules/security.md
  */
@@ -62,7 +54,6 @@ export function WalnutAdminGuardSignFree() {
 export class WalnutAdminGuardSign implements CanActivate {
   private readonly logger = new Logger(WalnutAdminGuardSign.name)
   private readonly observer: SignGuardObserver
-  private readonly signV1Verifier: SignV1Verifier
   private readonly signV2Verifier: SignV2Verifier
   private readonly signV3Verifier: SignV3Verifier
   private readonly signV3PreAuthVerifier: SignV3PreAuthVerifier
@@ -70,16 +61,13 @@ export class WalnutAdminGuardSign implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly cacheSignService: AppTechCacheSignService,
-    private readonly cookieService: AppTechCookieService,
     private readonly cacheRsaService: AppTechCacheRsaService,
     private readonly authSessionService: AuthSessionService,
     private readonly configService: ConfigService,
-    @Inject(WALNUT_ADMIN_LOCK) private readonly lockService: WalnutLockService,
-    private readonly tokenService: AppTokenService,
     /** 准入 PDP（K3）：Sign 的「要不要做」与 native 登录入口免签都由 policy 决策 */
     @Optional()
     private readonly authPolicyService?: AuthPolicyService,
-    /** 观测（可选）：v1/v2 与成功/拒绝原因分布；不记 path / raw / 签名 / 密钥。 */
+    /** 观测（可选）：v2 / v3 与成功 / 拒绝原因分布；不记 path / raw / 签名 / 密钥。 */
     @Optional()
     private readonly authMetrics?: AuthMetricsService,
     /**
@@ -90,27 +78,11 @@ export class WalnutAdminGuardSign implements CanActivate {
     private readonly cacheMfaService?: AppTechCacheMfaService,
   ) {
     this.observer = new SignGuardObserver(this.logger, this.authMetrics)
-    const signTicket = new SignTicketHelper(
-      this.logger,
-      this.cacheSignService,
-      this.cookieService,
-      this.lockService,
-      this.tokenService,
-    )
-    this.signV1Verifier = new SignV1Verifier(
-      this.configService,
-      this.cacheSignService,
-      this.cacheRsaService,
-      this.authSessionService,
-      signTicket,
-      this.logger,
-    )
     this.signV2Verifier = new SignV2Verifier(
       this.configService,
       this.cacheSignService,
       this.cacheRsaService,
       this.authSessionService,
-      signTicket,
       this.logger,
     )
     this.signV3Verifier = new SignV3Verifier(
@@ -147,7 +119,7 @@ export class WalnutAdminGuardSign implements CanActivate {
       this.authPolicyService === undefined
         ? {
             requireSign: signFree !== true && req.isPostman !== true,
-            // 四端统一 browser-style：策略缺失时也走同一 browser 分支（fail-closed on requireSign）。
+            // 四端统一 browser-style：策略缺失时也走同一版本分派（fail-closed on requireSign）。
             mode: 'anonymous' as const,
             source: 'policy-failure' as const,
             reason: 'policy_read_failed' as const,
@@ -170,54 +142,45 @@ export class WalnutAdminGuardSign implements CanActivate {
       return true
     }
 
-    // Round6：四端统一 browser-style HMAC（X-Sign 裸 64hex + X-Timestamp + X-Nonce）。
-    // 旧 native per-session signKey（mode='session'）通道已退役：即使策略对象来自旧实现，
-    // 也不回落、不另走通道 —— 统一 40112 fail-closed（不消费 nonce / 不查缓存）。
-    if (decision.mode === 'session') {
-      this.logger.error(
-        `Sign guard: legacy session signKey mode is retired, rejecting (client=${clientType})`,
-      )
-      throw new WalnutAdminExceptionInvalidSignature()
-    }
-
-    return this.canActivateBrowserStyle(req, clientType)
+    return this.canActivateVersionDispatch(req, clientType)
   }
 
   /**
-   * 版本分派 + 端点保护清单：`X-Sign-Version` 缺省 / `1` → v1；`2` → v2；`3` → v3 / v3-pre；
-   * 其它 → 40112。`SIGN_V2_MODE`：required（默认，全量 v2，v1 sunset）/ dual 高敏清单 required v2 /
-   * observe 双读不强制 / off 仅 v1（回滚）。v1 命中 required（或默认 required 模式）→ 40112；
-   * 切 v2 后不得再降级回 v1。全部拒绝门统一经 observer 写摘要日志 + 受控 reason 指标。
+   * 版本分派：`X-Sign-Version` 只接受 `2`（v2 回退版）或 `3`（v3 / v3-pre）；缺版本 / 未知版本 → 40112。
+   * `SIGN_V3_MODE=off` 下的 v3 → 40129（唯一允许 auto 客户端回退 v2 的信号）；`required` 下已认证 v2
+   * 走 V3R-01 服务端状态宽限（否则 40125），匿名 v2 → 40125 `preauth_key_required`。
+   * 全部拒绝门统一经 observer 写摘要日志 + 受控 reason 指标。
    */
-  private async canActivateBrowserStyle(
+  private async canActivateVersionDispatch(
     req: IWalnutAdminExpressRequest,
     clientType: IWalnutAdminClientType,
   ): Promise<boolean> {
     const profile = resolveSignRequestProfile(req)
-    const config = this.getSignV2Config()
     const v3Mode = this.getSignV3Mode()
     const path = resolveSignBusinessPath(req, this.configService)
     const versionHeader = readSignGuardHeader(req, 'x-sign-version')
-    const version = versionHeader ?? '1'
     const native = profile.native
 
-    if (version !== '1' && version !== '2' && version !== '3') {
-      this.observer.reject(req, 'unsupported_version', version, clientType, path, native)
+    // v1 已删除：没有「缺省 = v1」的回退；缺版本与未知版本同样 40112。
+    if (versionHeader !== '2' && versionHeader !== '3') {
+      this.observer.reject(
+        req,
+        'unsupported_version',
+        versionHeader ?? 'missing',
+        clientType,
+        path,
+        native,
+      )
       throw new WalnutAdminExceptionInvalidSignature()
     }
+    const version = versionHeader
 
-    // v3：SIGN_V3_MODE=off（含回滚后）→ 40129（服务端明确告诉客户端「v3 不可用」；
-    // 与 40126 验签失败区分，唯一允许 auto 客户端重查 status 后回退 v2 的信号）。
+    // v3：SIGN_V3_MODE=off（含回滚后）→ 40129（与 40126 验签失败区分）。
     if (version === '3' && v3Mode === WalnutAdminConstSignV3Mode.OFF) {
       this.observer.reject(req, 'v3_disabled', version, clientType, path, native)
       throw new WalnutAdminExceptionSignVersionUnsupported({
         meta: { reason: WalnutAdminConstSignV3Reason.V3_DISABLED },
       })
-    }
-
-    if (version === '2' && config.mode === 'off') {
-      this.observer.reject(req, 'v2_disabled', version, clientType, path, native)
-      throw new WalnutAdminExceptionInvalidSignature()
     }
 
     // 防降级：required 下已认证 v2 → 40125。唯一宽限必须由**服务端状态**判定（V3R-01）：
@@ -258,24 +221,8 @@ export class WalnutAdminGuardSign implements CanActivate {
       })
     }
 
-    // V3R-05：required 下任何 v1 都拒绝（不再依赖 v2 模式 / 高敏清单）；非 required 仍走 v2 既有
-    // `isSignV2RequiredPath` 语义（dual 高敏清单等）。
-    if (
-      version === '1' &&
-      (v3Mode === WalnutAdminConstSignV3Mode.REQUIRED || isSignV2RequiredPath(path, config))
-    ) {
-      const reason =
-        v3Mode === WalnutAdminConstSignV3Mode.REQUIRED
-          ? 'v1_rejected_required_v3'
-          : 'v1_rejected_required_v2_endpoint'
-      this.observer.reject(req, reason, version, clientType, path, native)
-      throw new WalnutAdminExceptionInvalidSignature()
-    }
-
     try {
-      if (version === '1') {
-        await this.signV1Verifier.verify({ req, clientType, profile, path, config })
-      } else if (version === '2') {
+      if (version === '2') {
         await this.signV2Verifier.verify({ req, clientType, profile, path })
       } else if (req.user !== undefined && req.user !== null) {
         await this.signV3Verifier.verify({ req, clientType, profile, path })
@@ -290,20 +237,9 @@ export class WalnutAdminGuardSign implements CanActivate {
     }
   }
 
-  /** 当前生效的 v3 模式（缺省 / 非法 → off；`SIGN_V2_MODE=off` → 强制 off）。 */
+  /** 当前生效的 v3 模式（缺省 / 非法 → off；`SIGN_V2_MODE` 已删除，无强制 off 联动）。 */
   private getSignV3Mode() {
     const v3 = this.configService.get<{ mode?: unknown }>('app.signV3')
-    const v2 = this.configService.get<{ mode?: unknown }>('app.signV2')
-    return resolveSignV3Mode(v3?.mode, typeof v2?.mode === 'string' ? v2.mode : undefined)
-  }
-
-  private getSignV2Config(): ISignV2Config {
-    return resolveSignV2Config(
-      this.configService.get<{
-        mode?: unknown
-        requiredPaths?: unknown
-        shadowSampleRate?: unknown
-      }>('app.signV2'),
-    )
+    return resolveSignV3Mode(v3?.mode)
   }
 }

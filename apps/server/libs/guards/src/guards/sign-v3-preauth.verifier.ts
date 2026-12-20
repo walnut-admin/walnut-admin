@@ -60,7 +60,7 @@ const R = WalnutAdminConstSignV3Reason
 
 /**
  * 未登录（`req.user == null`）`v3-pre` 验签器（pre-auth B2 设计 §5.5）：
- * 旧头 → 信封（`v3.<pk1-…>`）→ 时间窗(40113) → nonce → `resolveSignDeviceSource` 取 deviceId →
+ * 信封（`v3.<pk1-…>`）→ 时间窗(40113) → nonce → `resolveSignDeviceSource` 取 deviceId →
  * 设备 pre-auth key（无 → 40125 `preauth_key_required`；kid 不匹配 → 40126 `preauth_key_unknown`；
  * SPKI 非法 / kid 不自洽 → 40126 `preauth_key_invalid`）→ `buildSignV3PreRaw`（deviceId 代 sid）→
  * ECDSA（只信记录里的 SPKI）→ 验签通过后 `SET NX EX` 写 `:V3P:` nonce → 挂 `walnutSignV3Pre`。
@@ -78,13 +78,6 @@ export class SignV3PreAuthVerifier {
 
     // 防御：已认证请求只能走 session v3（sk1-）；pre-auth 路径不接受 req.user。
     if (req.user !== undefined && req.user !== null) {
-      throw this.invalid(R.PREAUTH_ENVELOPE_INVALID)
-    }
-
-    if (
-      readSignGuardHeader(req, 'x-sign-key-id') !== undefined ||
-      readSignGuardHeader(req, 'x-sign-mode') !== undefined
-    ) {
       throw this.invalid(R.PREAUTH_ENVELOPE_INVALID)
     }
 

@@ -110,15 +110,7 @@ export class SignV3Verifier {
       throw this.required(R.SESSION_REQUIRED)
     }
 
-    // 2. 旧 native signKey 头不与 v3 混用（任一带上即拒，不解析 / 不回落）。
-    if (
-      readSignGuardHeader(req, 'x-sign-key-id') !== undefined ||
-      readSignGuardHeader(req, 'x-sign-mode') !== undefined
-    ) {
-      throw this.invalid(R.ENVELOPE_INVALID)
-    }
-
-    // 3. 信封与版本头严格一致：`X-Sign-Version` 必须是 "3"，`X-Sign` 必须是 `v3.<kid>.<sig>`。
+    // 2. 信封与版本头严格一致：`X-Sign-Version` 必须是 "3"，`X-Sign` 必须是 `v3.<kid>.<sig>`。
     const sign = readSignGuardHeader(req, 'x-sign')
     const nonce = readSignGuardHeader(req, 'x-nonce')
     const timestampHeader = readSignGuardHeader(req, 'x-timestamp')
@@ -140,7 +132,7 @@ export class SignV3Verifier {
       throw this.invalid(R.ENVELOPE_INVALID)
     }
 
-    // 4. 时间窗：非整数毫秒 / 格式错 → 40126 timestamp_invalid；越窗 → 40113（只重签）。
+    // 3. 时间窗：非整数毫秒 / 格式错 → 40126 timestamp_invalid；越窗 → 40113（只重签）。
     const ts = parseSignV3Timestamp(timestampHeader)
     if (ts === null) {
       throw this.invalid(R.TIMESTAMP_INVALID)
@@ -153,19 +145,19 @@ export class SignV3Verifier {
       throw new WalnutAdminExceptionExpiredSignature()
     }
 
-    // 5. nonce 形态（32 位小写 hex；只读，不写缓存 —— 写入延后到验签通过后）。
+    // 4. nonce 形态（32 位小写 hex；只读，不写缓存 —— 写入延后到验签通过后）。
     if (!isSignV3Nonce(nonce)) {
       throw this.invalid(R.NONCE_INVALID)
     }
 
-    // 6. 设备来源（浏览器只认签名 DEVICE_ID cookie；native 只认 AT 绑定的 x-device-id）。
+    // 5. 设备来源（浏览器只认签名 DEVICE_ID cookie；native 只认 AT 绑定的 x-device-id）。
     const deviceResolution = resolveSignDeviceSource(req)
     if (!deviceResolution.ok) {
       throw this.invalid(R.ENVELOPE_INVALID, { device: deviceResolution.reason })
     }
     const { deviceId } = deviceResolution
 
-    // 7. 取会话记录（与 JWT 校验同一会话键；记录缺失 → 40101）。
+    // 6. 取会话记录（与 JWT 校验同一会话键；记录缺失 → 40101）。
     const session = await this.authSessionService.getAuthSessionRecord(user.userId, deviceId, sid)
     if (session === null) {
       throw new WalnutAdminExceptionAccessTokenExpired()
@@ -198,7 +190,7 @@ export class SignV3Verifier {
       throw this.invalid(R.KEY_INVALID)
     }
 
-    // 8. canonical v3：复用共享 `buildSignV3Raw`；body 口径与 v2 同源（实际 wire 字节 rawBody）。
+    // 7. canonical v3：复用共享 `buildSignV3Raw`；body 口径与 v2 同源（实际 wire 字节 rawBody）。
     const body = resolveSignGuardBody(v3Req)
     if (!body.ok) {
       throw this.invalid(R.BODY_INVALID)
@@ -226,19 +218,19 @@ export class SignV3Verifier {
       throw this.invalid(R.ENVELOPE_INVALID)
     }
 
-    // 9. ECDSA（ES256）验签：只使用会话记录里的 SPKI（不信任请求自报 alg / 曲线 / 公钥）。
+    // 8. ECDSA（ES256）验签：只使用会话记录里的 SPKI（不信任请求自报 alg / 曲线 / 公钥）。
     //    验签失败不写 nonce；签名编码 / SPKI 异常一律 false。
     if (!(await verifySessionKeyEs256(key.spki, raw, envelope.signature))) {
       throw this.invalid(R.SIGNATURE_INVALID)
     }
 
-    // 10. 验签通过后才写 nonce（独立 V3 命名空间，SET NX EX 240s）；重放 / 并发后到者 40126。
+    // 9. 验签通过后才写 nonce（独立 V3 命名空间，SET NX EX 240s）；重放 / 并发后到者 40126。
     const recorded = await this.cacheSignService.setNonceCacheV3(envelope.kid, nonce)
     if (!recorded) {
       throw this.invalid(R.NONCE_REPLAY)
     }
 
-    // 11. 响应签上下文：响应 kid 用 `e<epoch>`（不是 v3 kid）；aesKey 仅用于 kResp，
+    // 10. 响应签上下文：响应 kid 用 `e<epoch>`（不是 v3 kid）；aesKey 仅用于 kResp，
     //     缺失不拒绝普通 v3 请求（响应签届时因无 aesKey 跳过，客户端 fail-closed 40099）。
     const epoch = signV2EpochForTimestamp(ts)
     const responseKid = signV2KidForEpoch(epoch)

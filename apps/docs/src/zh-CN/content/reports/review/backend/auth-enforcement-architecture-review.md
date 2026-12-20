@@ -10,7 +10,7 @@
 > `RealmGuard` / `AuthPolicyService` / 声明式元数据 / `EnforceAll` / default-deny）；
 > **K7a（账号定 realm）已完成**，K7b（策略 / 守卫 / 义务）已完成，K7c（放开 admin realm / 移除 admin-mobile）已完成（自动化；真机 / DevTools 证据待补）。文中「realm 由 `clientType`
 > 推导」「`AUTH_REALM_ENFORCE` 观察模式」等描述是**测绘时基线**，已被 K6 / K7a 取代；
-> 现状见 [Auth 路线图](../../roadmap/auth.md)。本文保留原始判定点清单作为重构输入证据。
+> 现状见 [Auth 路线图](../../../roadmap/auth.md)。本文保留原始判定点清单作为重构输入证据。
 >
 > **2026-12-16 追记**：自服务权限 `MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD` 与 `USER.PREFERENCE.*`（偏好 PATCH 4 项）已在 auth 收口清理中移除；相应端点现为无权限点双域自助。下表中对应行已就地标注，原文保留为测绘时快照。
 

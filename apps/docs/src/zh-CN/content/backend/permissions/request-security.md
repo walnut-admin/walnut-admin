@@ -2,7 +2,7 @@
 
 > **现行总览**：签名 / 加密 / 密钥体系、现行数据流与 SDK 设计以 [签名与加密体系](../../shared/sign.md) 为准；本页只讲后端 Guard / 错误码等实现细节。
 >
-> **Round12 状态（2026-12-20 工作区快照，未提交 / 未发布）**：现行生产默认仍是 **Sign v2**；**v3（已登录 `sk1-`）与 pre-auth B2（admin/desktop 未登录 `pk1-` / `v3-pre`）已实现，但 `SIGN_V3_MODE` 默认 `off`、尚未切 `required`**。新增 40125–40129、5 个 session-key 端点、challenge/initial 可选 `preAuthKey`。独立 review 7 项均已修并验证（跨层），V3R-02 请求层 / admin 40127 分流、V3R-06 40112-on-v3 回退、V3R-01 客户端 helper 已由 task-110 修复（mobile / miniapp 已同步 task-111/112）；admin preauth 客户端（task-106）已交报告（真实 WebCrypto + 真实 HTTP 3/3，无真实浏览器 E2E）；miniapp E2E 修复（task-105）已修并真 DevTools 复验 7/7。细节、测试读数与未验边界见 [Round12 验证快照](../../monorepo/round12-v3-preauth-validation.md) 与 [ADR 0055](../../adr/0055-session-p256-v3-request-signing.md)。
+> **Round12 状态（2026-12-20 工作区快照，未提交 / 未发布）**：现行生产默认仍是 **Sign v2**；**v3（已登录 `sk1-`）与 pre-auth B2（admin/desktop 未登录 `pk1-` / `v3-pre`）已实现，但 `SIGN_V3_MODE` 默认 `off`、尚未切 `required`**。新增 40125–40129、5 个 session-key 端点、challenge/initial 可选 `preAuthKey`。独立 review 7 项均已修并验证（跨层），V3R-02 请求层 / admin 40127 分流、V3R-06 40112-on-v3 回退、V3R-01 客户端 helper 已由 task-110 修复（mobile / miniapp 已同步 task-111/112）；admin preauth 客户端（task-106）已交报告（真实 WebCrypto + 真实 HTTP 3/3，无真实浏览器 E2E）；miniapp E2E 修复（task-105）已修并真 DevTools 复验 7/7。细节、测试读数与未验边界见 [Round12 验证快照](../../reports/round12-v3-validation.md) 与 [ADR 0055](../../adr/0055-session-p256-v3-request-signing.md)。
 
 > **定位**：一条请求在进入业务 handler 之前要穿过哪些闸，以及设备、风控、CAP、签名、敏感操作各自失败成什么码。
 > **读者**：排查 401/406 系列错误、调整 Guard 顺序、接新端或改请求签名的人。
@@ -189,7 +189,7 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 ### 5.4 签名 {#signing}
 
 > **现行生产默认协议是 Sign v2**（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`）。**Round12 已实现 Sign v3（已登录 `sk1-`）与 pre-auth `v3-pre`（admin/desktop 未登录 `pk1-`）**，但 `SIGN_V3_MODE` **默认 `off`**、未切 `preferred` / `required`；默认下 v2 行为不变。旧 v1 / native `signKey` / `SIGN_TICKET` cookie 目前仍在代码里（不是目标协议；清理见总览 §7.6）。
-> 密钥关系、请求 / 响应 / ticket 完整流程与 SDK 状态见 [签名与加密体系](../../shared/sign.md)；本页继续只讲后端 Guard 与实现细节。Round12 时点 / 读数 / 未验见 [验证快照](../../monorepo/round12-v3-preauth-validation.md)。
+> 密钥关系、请求 / 响应 / ticket 完整流程与 SDK 状态见 [签名与加密体系](../../shared/sign.md)；本页继续只讲后端 Guard 与实现细节。Round12 时点 / 读数 / 未验见 [验证快照](../../reports/round12-v3-validation.md)。
 
 #### 5.4.1 Sign v2（现行默认生产）
 
@@ -435,7 +435,7 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 ## 8. 关联文档与边界 {#related}
 
 - [签名与加密体系](../../shared/sign.md) —— **唯一现行总览**：密钥根、v2 / v3 / v3-pre 请求签、响应签、step-up ticket、字段信封、SDK 状态与剩余目标。
-- [Round12 交付与验证快照](../../monorepo/round12-v3-preauth-validation.md) —— 时点、测试读数、真机 E2E 基线、review 修复状态与未验边界。
+- [Round12 交付与验证快照](../../reports/round12-v3-validation.md) —— 时点、测试读数、真机 E2E 基线、review 修复状态与未验边界。
 - [安全与 guard 链](../modules/security.md) —— 逐 Guard 细节、CAP 单实例前提、IP 转发头部署约束。
 - [Cap.js 简易人机验证](../../shared/capjs.md)、[设备追踪](../../shared/device.md)、[OPAQUE 认证](../../shared/opaque.md)。
 - [ADR 索引](/content/adr/) —— 决策背景。ADR 只记录当时决定，现行实现与未来设计以总览为准。

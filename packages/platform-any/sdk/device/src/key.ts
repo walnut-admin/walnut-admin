@@ -17,11 +17,13 @@ import type {
   DeviceRsaKeyRecord,
   DeviceRsaPrivateKeyHandle,
   DeviceRsaProviderPort,
+  DeviceV1AesGcmPort,
 } from './ports'
 import {
   base64ToBytes,
   bytesToUtf8,
   decryptResponseField,
+  decryptResponseFieldWithProvider,
   exportKeyToPem,
   generateRsaOaepKeyPair,
   rsaOaepDecrypt,
@@ -186,6 +188,11 @@ export interface DeviceKeyManager<K = DeviceRsaPrivateKeyHandle> {
   ) => Promise<DeviceRsaKeyInfo>
   /** 删本地记录（可选 kid CAS）+ 清内存缓存；store 失败抛 `store-unavailable`（缓存仍清空）。 */
   removeLocalKey: (kid?: string) => Promise<void>
+  /**
+   * 只丢内存里的密钥缓存（onHide / 内存-only 关闭；磁盘记录、deviceId、进行中的 store 不动）。
+   * 下次 `ensureKeyPair` / `inspectStoredKey` 重新读盘；不删任何持久数据。
+   */
+  forgetCachedKey: () => void
 }
 
 export function createDeviceKeyManager<K = DeviceRsaPrivateKeyHandle>(
@@ -216,6 +223,7 @@ export function createDeviceKeyManager<K = DeviceRsaPrivateKeyHandle>(
   let cached: DeviceRsaKeyInspection<K> | null = null
   let ensureInFlight: Promise<DeviceRsaKeyInfo> | null = null
   let queue: Promise<unknown> = Promise.resolve()
+  let cacheEpoch = 0
 
   function exclusive<T>(task: () => Promise<T>): Promise<T> {
     const run = queue.then(task, task)
@@ -252,6 +260,7 @@ export function createDeviceKeyManager<K = DeviceRsaPrivateKeyHandle>(
   }
 
   async function loadFromStore(): Promise<DeviceRsaKeyInspection<K> | null> {
+    const epoch = cacheEpoch
     let raw: unknown
     try {
       raw = await keyStore.load()
@@ -259,7 +268,7 @@ export function createDeviceKeyManager<K = DeviceRsaPrivateKeyHandle>(
       throw storeFailure(error, 'load-key', 'key-load-failed')
     }
     if (raw === null || raw === undefined) {
-      cached = null
+      if (epoch === cacheEpoch) cached = null
       return null
     }
     if (!isValidDeviceRsaKeyRecord<K>(raw)) {
@@ -269,14 +278,14 @@ export function createDeviceKeyManager<K = DeviceRsaPrivateKeyHandle>(
       } catch (error) {
         throw storeFailure(error, 'load-key', 'corrupt-key-remove-failed')
       }
-      cached = null
+      if (epoch === cacheEpoch) cached = null
       return null
     }
     const inspection: DeviceRsaKeyInspection<K> = {
       info: toKeyInfo(raw, currentTime('load-key')),
       record: raw,
     }
-    cached = inspection
+    if (epoch === cacheEpoch) cached = inspection
     return inspection
   }
 
@@ -336,6 +345,7 @@ export function createDeviceKeyManager<K = DeviceRsaPrivateKeyHandle>(
   function ensureKeyPair(): Promise<DeviceRsaKeyInfo> {
     if (ensureInFlight !== null) return ensureInFlight
     const flight = exclusive(async () => {
+      const epoch = cacheEpoch
       const found = await loadFromStore()
       if (found !== null) return toKeyInfo(found.record, currentTime('ensure-key'))
       const candidate = await generateCandidate()
@@ -354,7 +364,7 @@ export function createDeviceKeyManager<K = DeviceRsaPrivateKeyHandle>(
         info: toKeyInfo(stored, currentTime('ensure-key')),
         record: stored,
       }
-      cached = inspection
+      if (epoch === cacheEpoch) cached = inspection
       return inspection.info
     })
     ensureInFlight = flight
@@ -378,6 +388,7 @@ export function createDeviceKeyManager<K = DeviceRsaPrivateKeyHandle>(
     previous: DeviceRsaKeyRecord<K> | null,
   ): Promise<DeviceRsaKeyInfo> {
     return exclusive(async () => {
+      const epoch = cacheEpoch
       if (!isValidDeviceRsaKeyRecord<K>(candidate)) {
         throw deviceIdentityError('invalid-input', 'commit-key', { reason: 'invalid-candidate' })
       }
@@ -410,7 +421,7 @@ export function createDeviceKeyManager<K = DeviceRsaPrivateKeyHandle>(
         info: toKeyInfo(stored, currentTime('commit-key')),
         record: stored,
       }
-      cached = inspection
+      if (epoch === cacheEpoch) cached = inspection
       return inspection.info
     })
   }
@@ -437,6 +448,11 @@ export function createDeviceKeyManager<K = DeviceRsaPrivateKeyHandle>(
     return cached === null ? null : cached.record.privateKey
   }
 
+  function forgetCachedKey(): void {
+    cacheEpoch += 1
+    cached = null
+  }
+
   return {
     ensureKeyPair,
     inspectStoredKey,
@@ -445,17 +461,23 @@ export function createDeviceKeyManager<K = DeviceRsaPrivateKeyHandle>(
     generateCandidate,
     commitCandidate,
     removeLocalKey,
+    forgetCachedKey,
   }
 }
 
 /** 可选：`createDeviceKeyCryptoPort` 的 v1 响应字段解包注入。 */
 export interface CreateDeviceKeyCryptoPortOptions {
   /**
-   * v1 响应字段解包（`/aes-key` 的 `aesKey`）。`@walnut/crypto-sdk` 的 `decryptResponseField`
-   * 目前只接 `CryptoKey | PEM string`：WebCrypto provider 由本 helper 自动桥接；pure-JS / mobile
-   * 的 `RsaPrivateKeyHandle` 需在此注入（待 crypto-sdk 补 provider 句柄入口后删除）。
+   * 覆盖 v1 响应字段解包（`/aes-key` 的 `aesKey`）。缺省由本 helper 用
+   * `crypto-sdk` 的 `decryptResponseFieldWithProvider` 自动桥接：WebCrypto 与 pure-JS 的
+   * `RsaPrivateKeyHandle` / `CryptoKey` 句柄都走同一个 `RsaProvider` 入口。仅测试 / 特殊宿主需注入。
    */
   decryptResponseField?: (encoded: string, privateKey: DeviceRsaPrivateKeyHandle) => Promise<string>
+  /**
+   * 纯 JS AES-256-GCM 端口（无 WebCrypto 的宿主：miniapp / mobile pure-js 模式）。缺省走
+   * WebCrypto `aesGcmDecrypt`（`crypto` 或 globalThis.crypto）。
+   */
+  aesGcm?: DeviceV1AesGcmPort
   /** WebCrypto 桥接解包时使用的 crypto provider（缺省 `globalThis.crypto`）。 */
   crypto?: DeviceCryptoProviderInput
 }
@@ -479,21 +501,18 @@ export function createDeviceKeyCryptoPort(
     throw deviceIdentityError('invalid-input', 'ensure-key', { reason: 'invalid-rsa-provider' })
   }
   const injected = options.decryptResponseField
-  const webCryptoBridge =
-    provider.kind === 'webcrypto'
-      ? async (encoded: string, privateKey: DeviceRsaPrivateKeyHandle): Promise<string> => {
-          const nativeKey = (privateKey as unknown as { key?: unknown }).key
-          if (nativeKey === null || typeof nativeKey !== 'object') {
-            throw new Error('webcrypto private handle does not wrap a CryptoKey')
-          }
-          return decryptResponseField(
-            encoded,
-            nativeKey as CryptoKey,
-            options.crypto === undefined ? {} : { crypto: options.crypto },
-          )
-        }
-      : undefined
-  const unwrap = injected ?? webCryptoBridge
+  const providerBridge = async (
+    encoded: string,
+    privateKey: DeviceRsaPrivateKeyHandle,
+  ): Promise<string> =>
+    decryptResponseFieldWithProvider(encoded, privateKey, {
+      rsaProvider: provider as unknown as Parameters<
+        typeof decryptResponseFieldWithProvider
+      >[2]['rsaProvider'],
+      ...(options.aesGcm === undefined ? {} : { aesGcm: options.aesGcm }),
+      ...(options.crypto === undefined ? {} : { crypto: options.crypto }),
+    })
+  const unwrap = injected ?? providerBridge
 
   return {
     async generateKeyPair() {

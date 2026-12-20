@@ -1,7 +1,7 @@
 import type { RsaPrivateKeyHandle, RsaProvider } from '@walnut/crypto-sdk'
 import type { MobileCryptoMode, MobileWebCryptoProbe } from './webcrypto'
 import { base64ToBytes, bytesToUtf8, createRsaProvider, CryptoError } from '@walnut/crypto-sdk'
-import { openV1ResponseField } from './v1-response'
+import { openV1ResponseField } from './device-v1'
 import { probeMobileWebCrypto } from './webcrypto'
 
 /**

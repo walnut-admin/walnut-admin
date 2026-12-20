@@ -10,8 +10,8 @@ hero:
     alt: Walnut Admin
   actions:
     - theme: brand
-      text: 快速开始
-      link: /content/introduction
+      text: 文档怎么读
+      link: /content/start/
     - theme: alt
       text: 在线预览
       link: https://www.walnut-admin.com

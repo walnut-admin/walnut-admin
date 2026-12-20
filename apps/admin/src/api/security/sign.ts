@@ -46,7 +46,8 @@ export interface SignInitialAPIInput {
 /**
  * R2 PoP 第二步：登记 / 覆盖客户端 RSA 公钥。
  * 写路径（首次登记 / force 覆盖）必须带 `challengeId` + 解出的 `nonce`（新公钥持有证明）。
- * 编排（申请挑战 → 解密 → 提交）在 `store/modules/app/sign-initial-pop.ts`。
+ * 编排（申请挑战 → 解密 → 提交）由 `@walnut/device-identity-sdk` 的 `runSignInitialPop` 执行
+ * （admin adapter 见 `store/modules/app/device-identity.ts` / `device-pop-adapter.ts`）。
  */
 export async function signInitialAPI(input: SignInitialAPIInput) {
   return await getAppAxios().post({
@@ -89,11 +90,12 @@ export async function signResetAPI(input: SignResetAPIInput = {}) {
 }
 
 /**
- * @description sign aes key
+ * sign aes key。响应 `aesKey` 是 **v1 响应信封**，不由响应拦截器自动解密：由
+ * `@walnut/device-identity-sdk` 用本机设备私钥解包 + 校验明文（解包属设备身份域；
+ * 响应字段策略仍归 request 拦截器，二者不混用）。
  */
 export async function signAesKeyAPI() {
   return await getAppAxios().post<SecuritySignAesKey>({
     url: SecurityRoutes.SIGN_AES_KEY satisfies ApiPath,
-    _autoDecryptResponseData: ['aesKey'],
   })
 }

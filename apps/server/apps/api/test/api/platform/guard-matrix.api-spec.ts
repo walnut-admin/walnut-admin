@@ -368,25 +368,6 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       )
       expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
     })
-
-    it('缺 SIGN_TICKET cookie + ticket 缓存清空 → guard 分布式锁路径自动签发放行（20000 + Set-Cookie）', async () => {
-      api.dropCookie(WalnutAdminConstCookieKeys.SIGN_TICKET)
-      await api.cleanupWalnutCacheKeys(
-        `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_TICKET}:${api.deviceId}`,
-      )
-
-      const res = await api.anon('GET', api.apiPath('/'))
-      expectOk(res, 'sign ticket auto issue')
-
-      const setCookies = res.headers['set-cookie'] as unknown as string[]
-      const ticketCookie = setCookies.find((raw) =>
-        raw.startsWith(`${WalnutAdminConstCookieKeys.SIGN_TICKET}=`),
-      )
-      expect(ticketCookie).toBeTruthy()
-      // 注意：不还原旧 ticket —— guard 已签发新 ticket（jar 自动捕获新值），把旧值种回去
-      // 会造成 cookie 与缓存失配，后续所有签名请求 40112（本次专项实测踩坑）。
-      expect(api.getCookie(WalnutAdminConstCookieKeys.SIGN_TICKET)).toBeTruthy()
-    })
   })
 
   // G1：Security guard 拒绝面（UA 存在性 / bot / suspicious / OS·浏览器白名单）

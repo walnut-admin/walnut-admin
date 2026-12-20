@@ -546,6 +546,13 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-check-doc-budgets'],
   },
   {
+    id: 'lint:doc-norm',
+    group: '门禁',
+    label: '文档规范（docType / 历史字眼 / 文字墙 / 页长 / 可达性，baseline 棘轮）',
+    why: '现有 docs 门禁只管形态与真实性；没有这一条就会继续往现行页贴 Round 追记、巨表与千字段落。基线只挡新增违规；`--report` 看读数，`--write-baseline` 收紧。',
+    argv: ['exec', 'walnut-check-doc-norm'],
+  },
+  {
     id: 'lint:dts',
     group: '门禁',
     label: '手写 .d.ts 检查（关掉 skipLibCheck，只报仓库内文件）',

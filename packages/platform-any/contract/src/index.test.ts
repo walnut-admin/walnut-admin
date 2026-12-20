@@ -197,11 +197,11 @@ describe('contract snapshots', () => {
     expect(RequestHeaders).toMatchSnapshot()
   })
 
-  // 服务端 CORS allowHeader 由 Object.values(RequestHeaders) 生成；这两项是
-  // mobile-app / miniapp 原生签名通道的头，缺了会在预检阶段被浏览器拒掉（F1）。
-  it('native sign headers are part of RequestHeaders (CORS allowHeader derives from them)', () => {
-    expect(RequestHeaders.SIGN_MODE).toBe('X-Sign-Mode')
-    expect(RequestHeaders.SIGN_KEY_ID).toBe('X-Sign-Key-Id')
+  // CORS allowHeader 由 Object.values(RequestHeaders) 派生；已退役的 native signKey 头
+  // 不得回流（旧客户端仍发这两头也不会被 CORS 预检放行）。
+  it('retired native sign headers are not part of RequestHeaders', () => {
+    expect(RequestHeaders).not.toHaveProperty('SIGN_MODE')
+    expect(RequestHeaders).not.toHaveProperty('SIGN_KEY_ID')
   })
 
   // ADR 0042：固定端口列表是 Web 探测 / 桌面绑定 / e2e 三处的同一份真源；

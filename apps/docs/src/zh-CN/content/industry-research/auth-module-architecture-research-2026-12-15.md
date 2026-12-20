@@ -281,5 +281,5 @@ Walnut 的 Auth 权限底座已经具备与业界主流方向一致的核心结�
 - [账号定 realm（K7）](../plans/auth-realm-from-account-plan.md)
 - [权限与安全手册](../backend/permissions/index.md)
 - [登录与账号域](../backend/permissions/login-account.md) · [Token 与会话](../backend/permissions/token-session.md) · [MFA](../backend/permissions/mfa.md) · [授权](../backend/permissions/authorization.md) · [数据权限](../backend/permissions/data-scope.md) · [审计与指标](../backend/permissions/audit-metrics.md)
-- [认证权限反复 review 的根因](../review/backend/auth-repeated-findings-root-cause.md)
+- [认证权限反复 review 的根因](../reports/review/backend/auth-repeated-findings-root-cause.md)
 - [多账号域/端类型/会话/授权收口调研](../industry-research/auth-enforcement-architecture-research.md)

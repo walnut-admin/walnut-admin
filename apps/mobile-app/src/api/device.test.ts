@@ -87,7 +87,7 @@ describe('createDeviceApi.ensureRegistered', () => {
 
     const api = createDeviceApi({ client: fakeClient(), store, port })
 
-    await expect(api.ensureRegistered()).rejects.toThrow(/valid deviceId/)
+    await expect(api.ensureRegistered()).rejects.toMatchObject({ code: 'invalid-device-id' })
     expect(store.getDeviceId()).toBe('')
   })
 })

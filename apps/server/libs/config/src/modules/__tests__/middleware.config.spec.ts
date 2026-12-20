@@ -97,32 +97,35 @@ describe('middleware.cors.allowOrigin：显式源白名单（F-43）', () => {
     expect(allowHeader).toContain('Authorization')
   })
 
-  it('native 会话签名的五个头都在 CORS allowHeader（Android stock preflight 不再拒签名头）', () => {
+  it('签名协议现行头（X-Sign / X-Sign-Version / X-Sign-Ticket / X-Nonce / X-Timestamp）都在 CORS allowHeader', () => {
     const { allowHeader } = loadCorsConfig()
 
     // allowHeader 从 Object.values(RequestHeaders) 派生；缺常量就会在跨源 preflight 阶段被浏览器拒掉。
     expect(allowHeader).toEqual(
-      expect.arrayContaining(['X-Sign-Mode', 'X-Sign-Key-Id', 'X-Sign', 'X-Nonce', 'X-Timestamp']),
+      expect.arrayContaining([
+        'X-Sign-Version',
+        'X-Sign-Ticket',
+        'X-Sign',
+        'X-Nonce',
+        'X-Timestamp',
+      ]),
     )
   })
 })
 
 /**
- * F1（stock APK 真实 Android 回归）：原生签名请求在 CORS preflight 被拒 ——
- * `Request header field x-sign-key-id is not allowed by Access-Control-Allow-Headers`。
- * 根因是 `X-Sign-Mode` / `X-Sign-Key-Id` 两个签名头不在 allowHeader 中。
- * 守三件事：1) 两个头都在 allowHeader；2) RequestHeaders 与凭据头常量全部被带入（含
- * x-device-id / x-refresh-token / x-client-type / x-cap-token）；3) prod 与 dev 无分叉。
+ * CORS allowHeader 由 `Object.values(RequestHeaders)` 派生。已删除的 native signKey 头
+ * （`X-Sign-Mode` / `X-Sign-Key-Id`）不得再进 allowHeader；现行协议头与凭据头全部被带入。
  */
-describe('middleware.cors.allowHeader：原生签名头（F1）', () => {
-  it('包含 X-Sign-Mode 与 X-Sign-Key-Id', () => {
+describe('middleware.cors.allowHeader：签名头 / 凭据头', () => {
+  it('已退役的 X-Sign-Mode 与 X-Sign-Key-Id 不在 allowHeader', () => {
     const { allowHeader } = loadCorsConfig()
 
-    expect(allowHeader).toContain('X-Sign-Mode')
-    expect(allowHeader).toContain('X-Sign-Key-Id')
+    expect(allowHeader).not.toContain('X-Sign-Mode')
+    expect(allowHeader).not.toContain('X-Sign-Key-Id')
   })
 
-  it('所有 RequestHeaders 与凭据头常量都进入 allowHeader（原生端实发头无遗漏）', () => {
+  it('所有 RequestHeaders 与凭据头常量都进入 allowHeader（各端实发头无遗漏）', () => {
     const { allowHeader } = loadCorsConfig()
 
     for (const header of [
@@ -135,10 +138,10 @@ describe('middleware.cors.allowHeader：原生签名头（F1）', () => {
     expect(allowHeader).toEqual(
       expect.arrayContaining([
         'X-Sign',
+        'X-Sign-Version',
+        'X-Sign-Ticket',
         'X-Nonce',
         'X-Timestamp',
-        'X-Sign-Mode',
-        'X-Sign-Key-Id',
         'x-device-id',
         'x-refresh-token',
         'x-client-type',
@@ -147,11 +150,13 @@ describe('middleware.cors.allowHeader：原生签名头（F1）', () => {
     )
   })
 
-  it('生产与开发环境的 allowHeader 同样包含两个签名头（不按环境裁剪）', () => {
+  it('生产与开发环境的 allowHeader 同样包含签名协议头（不按环境裁剪）', () => {
     const prod = loadCorsConfig({ prod: true }).allowHeader
 
-    expect(prod).toContain('X-Sign-Mode')
-    expect(prod).toContain('X-Sign-Key-Id')
+    expect(prod).toContain('X-Sign-Version')
+    expect(prod).toContain('X-Sign-Ticket')
+    expect(prod).not.toContain('X-Sign-Mode')
+    expect(prod).not.toContain('X-Sign-Key-Id')
   })
 })
 

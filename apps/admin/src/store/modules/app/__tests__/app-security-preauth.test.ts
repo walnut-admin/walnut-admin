@@ -66,10 +66,6 @@ vi.mock('@/store/modules/app/app-geo-ip', () => ({
 
 vi.mock('@/store/modules/user/session-marker', () => ({ setSessionMarker: vi.fn() }))
 
-vi.mock('@/store/modules/app/sign-aes-key-recovery', () => ({
-  fetchSignAesKeyPayload: async () => ({ aesKey: 'aes-key', hkdfInfo: 'hkdf-info' }),
-}))
-
 vi.mock('@/api/security/sign', () => ({
   signChallengeAPI: async (
     rsaPubKey: string,
@@ -176,7 +172,31 @@ vi.mock('@/api/security/sign', () => ({
     return true
   },
 
-  signAesKeyAPI: async () => ({ aesKey: 'aes-key', hkdfInfo: 'hkdf-info' }),
+  signAesKeyAPI: async () => {
+    // `/aes-key` 返回 v1 响应信封（RSA-OAEP key blob + AES-256-GCM cipher）：解包归设备身份 SDK，
+    // 用当前已登记公钥封给本机设备私钥解。明文 aesKey 需满足 SDK 校验（URL-safe 16–128）。
+    const { randomBytes, publicEncrypt, constants, createCipheriv } = await import('node:crypto')
+    const plaintext = 'aes-key-012345678901234567890123456789012345'
+    const aesKey = randomBytes(32)
+    const iv = randomBytes(12)
+    const cipher = createCipheriv('aes-256-gcm', aesKey, iv)
+    const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
+    const tag = cipher.getAuthTag()
+    const blob = Buffer.concat([aesKey, iv, tag])
+    const wrapped = publicEncrypt(
+      {
+        key: h.rsaRegistered as string,
+        padding: constants.RSA_PKCS1_OAEP_PADDING,
+        oaepHash: 'sha256',
+      },
+      blob,
+    )
+    const envelope = Buffer.from(
+      JSON.stringify({ cipher: ct.toString('base64'), key: wrapped.toString('base64') }),
+      'utf8',
+    ).toString('base64')
+    return { aesKey: envelope, hkdfInfo: 'hkdf-info' }
+  },
 }))
 
 vi.mock('@walnut/client/persistent/storage/async', async () => {

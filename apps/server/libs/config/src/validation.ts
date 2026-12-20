@@ -134,25 +134,6 @@ export class EnvironmentVariables {
   METRICS_TOKEN: string
 
   /**
-   * Sign v2 版本模式：off（仅 v1，回滚）/ observe（双读不强制）/ dual（高敏清单强制 v2）/
-   * required（**默认**，全量 v2；未配置即此值）；脏值启动失败（不静默降级）。
-   */
-  @IsOptional()
-  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
-  @IsIn(['off', 'observe', 'dual', 'required'])
-  SIGN_V2_MODE: string
-
-  /** dual 模式的 required-v2 高敏端点清单覆盖（逗号分隔业务路径，`*` 通配；缺省用内置清单）。 */
-  @IsOptional()
-  @IsString()
-  SIGN_V2_REQUIRED_PATHS: string
-
-  /** 影子采样率 0..1（字符串；解析在 `resolveSignV2Config`，非法值按 0 关闭）。 */
-  @IsOptional()
-  @IsString()
-  SIGN_V2_SHADOW_SAMPLE_RATE: string
-
-  /**
    * Sign v3（每会话 P-256）灰度模式：off（默认）/ observe / prefer / required。
    * 仅做字符串校验；非法值由 `resolveSignV3Mode` 归一为 off（fail-closed，不因拼写错误锁死旧端）。
    */

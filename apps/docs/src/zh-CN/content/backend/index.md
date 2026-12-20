@@ -24,7 +24,7 @@
 
 - [模块设计总览](./modules/index.md) —— 按业务域拆分的模块设计、接口表与关键流程。
 - [权限与安全](./permissions/index.md) —— 按安全域重组的认证 / 授权 / 数据权限手册。
-- [评审总览](/content/review/) —— 后端系统性 review 与工程记录入口。
+- [评审总览](/content/reports/review/) —— 后端系统性 review 与工程记录入口。
 
 ## 相关
 

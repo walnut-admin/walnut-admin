@@ -1,4 +1,4 @@
-import type { SignInitialRequestInput } from '../sign-initial-pop'
+import type { SignInitialRequestInput } from '../device-pop-adapter'
 import { webcrypto } from 'node:crypto'
 import {
   bytesToBase64,
@@ -7,7 +7,7 @@ import {
   rsaOaepEncrypt,
 } from '@walnut/crypto-sdk'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { registerSignPublicKeyWithProof, SignInitialProofError } from '../sign-initial-pop'
+import { registerSignPublicKeyWithProof, SignInitialProofError } from '../device-pop-adapter'
 
 /**
  * R2 PoP 客户端编排纯测试（真实 WebCrypto RSA-OAEP 密钥，不 mock 密码学）：
@@ -48,6 +48,7 @@ describe('registerSignPublicKeyWithProof（R2 PoP 客户端）', () => {
       }),
       requestInitial: async (input) => {
         initialCalls.push(input)
+        return true
       },
     })
 
@@ -76,6 +77,7 @@ describe('registerSignPublicKeyWithProof（R2 PoP 客户端）', () => {
       }),
       requestInitial: async (input) => {
         initialCalls.push(input)
+        return true
       },
     })
 
@@ -133,6 +135,7 @@ describe('registerSignPublicKeyWithProof（R2 PoP 客户端）', () => {
       }),
       requestInitial: async (input) => {
         initialCalls.push(input)
+        return true
       },
     })
 
@@ -221,6 +224,7 @@ describe('registerSignPublicKeyWithProof（R2 PoP 客户端）', () => {
       }),
       requestInitial: async (input) => {
         initialCalls.push(input)
+        return true
       },
     })
 

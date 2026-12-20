@@ -1,20 +1,46 @@
 import type { DeviceRsaKeyPairRecord } from '@walnut/client/persistent/rsa-keypair/index'
+import { Buffer } from 'node:buffer'
 import { webcrypto } from 'node:crypto'
 import { generateDeviceRsaKeyPairCandidate } from '@walnut/client/persistent/rsa-keypair/index'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ResponseDecryptError } from '@/utils/http/interceptors/response/crypto-error'
 import { hydrateAppSecurityStorage, useAppStoreSecurity } from '../app-security'
-import { SignInitialProofError } from '../sign-initial-pop'
+import { adminDeviceKeyCrypto } from '../device-identity'
+import { SignInitialProofError } from '../device-pop-adapter'
 
 /**
- * admin 设备 RSA 唯一路径（无旧装迁移 / 无旧 PEM 双读）+ R2 PoP 的组合根行为：
- * - 新装：生成 non-extractable keypair → 写 `rsa-key-pair-v2` → challenge → 私钥解 nonce → initial；
- * - 已有槽位：prepare 不重复生成；40012 自愈重发当前公钥（同样走 PoP）；force 重登记当前公钥；
- * - 生成 / 落盘失败：fail-closed 抛错，绝不回退可导出 PEM；
- * - `/security/sign/aes-key` 解密失败：force 走 PoP（证明持有当前/新私钥）。
- *
- * 真实 WebCrypto（Node 24）生成密钥；fake 槽位 + mock API（challenge 用真 RSA-OAEP 加密）；不触碰真实凭据 / 后端。
+ * admin 设备 RSA + R2 PoP 组合根行为（SDK 拥有生命周期 / PoP / R2-B / aesKey 解包；本文件验证
+ * admin adapter）：新装 keygen → v2 槽位 → PoP；已有槽位 prepare 不重复生成；40012 / force 重登记；
+ * 生成 / 落盘失败 fail-closed；`/aes-key` 解包失败 → force PoP 一次；rotate / reset / 旧 proof。
+ * 真实 WebCrypto（Node 24）+ fake 槽位 + mock API（challenge / aesKey 用真 RSA-OAEP + AES-GCM v1 信封）。
  */
+
+const VALID_AES_KEY_1 = 'unit-test-aes-key'
+const VALID_AES_KEY_2 = 'reissued-aes-key-0123456789'
+const VALID_AES_KEY_3 = 'after-reset-aes-key-0123456789'
+
+/** 用 Node crypto 生成 v1 响应信封（`/aes-key` 的 aesKey 字段）：server 参考实现同形。 */
+async function sealAesKeyResponse(
+  publicKeyPem: string,
+  plaintext: string,
+  hkdfInfo = 'unit-test-hkdf-info',
+): Promise<{ aesKey: string; hkdfInfo: string }> {
+  const { constants, createCipheriv, publicEncrypt, randomBytes } = await import('node:crypto')
+  const aesKey = randomBytes(32)
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', aesKey, iv)
+  const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
+  const tag = cipher.getAuthTag()
+  const blob = Buffer.concat([aesKey, iv, tag])
+  const wrapped = publicEncrypt(
+    { key: publicKeyPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' },
+    blob,
+  )
+  const envelope = Buffer.from(
+    JSON.stringify({ cipher: ct.toString('base64'), key: wrapped.toString('base64') }),
+    'utf8',
+  ).toString('base64')
+  return { aesKey: envelope, hkdfInfo }
+}
 
 const h = vi.hoisted(() => ({
   record: null as DeviceRsaKeyPairRecord | null,
@@ -36,6 +62,8 @@ const h = vi.hoisted(() => ({
   previousKey: null as { publicKeyPem: string } | null,
   resetCalls: [] as Array<{ method?: string; credential?: string }>,
   resetError: null as unknown,
+  /** 旧公钥（wrong public key）：用于生成「本机解不开」的 v1 信封（模拟 server 缓存不一致） */
+  wrongAesKeyPublicPem: null as string | null,
 }))
 
 vi.mock('@/api/security/sign', () => ({
@@ -109,10 +137,6 @@ vi.mock('@walnut/client/persistent/rsa-keypair/index', async (importOriginal) =>
     await importOriginal<typeof import('@walnut/client/persistent/rsa-keypair/index')>()
   return {
     ...actual,
-    generateDeviceRsaKeyPairCandidate: async (options?: { now?: () => number; ttlMs?: number }) => {
-      if (h.failGenerate) throw new actual.DeviceRsaKeyPairError('unsupported')
-      return await actual.generateDeviceRsaKeyPairCandidate(options)
-    },
     getDeviceRsaKeyPairStore: async () => ({
       async load() {
         h.loadCalls += 1
@@ -132,8 +156,12 @@ vi.mock('@walnut/client/persistent/rsa-keypair/index', async (importOriginal) =>
   }
 })
 
+const realGenerateKeyPair = adminDeviceKeyCrypto.generateKeyPair.bind(adminDeviceKeyCrypto)
+
 beforeAll(async () => {
   vi.stubGlobal('crypto', webcrypto)
+  const wrongPair = await generateDeviceRsaKeyPairCandidate()
+  h.wrongAesKeyPublicPem = wrongPair.publicKeyPem
   await hydrateAppSecurityStorage()
 })
 
@@ -148,6 +176,11 @@ beforeEach(() => {
   h.previousKey = null
   h.resetCalls = []
   h.resetError = null
+  // restoreMocks:true 每个用例后还原 spy → 必须在 beforeEach 重新挂（keygen 失败开关）。
+  vi.spyOn(adminDeviceKeyCrypto, 'generateKeyPair').mockImplementation(async () => {
+    if (h.failGenerate) throw new Error('WebCrypto RSA keygen unavailable')
+    return await realGenerateKeyPair()
+  })
 })
 
 describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径）+ R2 PoP', () => {
@@ -282,28 +315,37 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
     expect(h.signInitialCalls).toHaveLength(1)
   })
 
-  it('getSignAesKey：解密失败（ResponseDecryptError）⇒ force PoP 重登记当前公钥 → 只重取一次成功', async () => {
+  it('getSignAesKey：v1 信封解包失败 ⇒ SDK force PoP 重登记当前公钥 → 只重取一次成功', async () => {
     const store = useAppStoreSecurity()
     await store.prepareDeviceRsaKeyPairForSign()
     const current = store.getClientRsaKeyPair!
     h.signInitialCalls = []
+    const wrong = await sealAesKeyResponse(
+      h.wrongAesKeyPublicPem as string,
+      'wrong-key-key-0123456789',
+    )
+    const good = await sealAesKeyResponse(current.publicKeyPem, VALID_AES_KEY_1)
     h.aesKeyQueue = [
-      { ok: false, error: new ResponseDecryptError('rsa') },
-      { ok: true, value: { aesKey: 'unit-test-aes-key', hkdfInfo: 'unit-test-hkdf-info' } },
+      { ok: true, value: wrong },
+      { ok: true, value: good },
     ]
 
-    await expect(store.getSignAesKey()).resolves.toBe('unit-test-aes-key')
+    await expect(store.getSignAesKey()).resolves.toBe(VALID_AES_KEY_1)
     expect(h.signInitialCalls).toHaveLength(1)
     expect(h.signInitialCalls[0]).toMatchObject({ rsaPubKey: current.publicKeyPem, force: true })
-    expect(store.getSignAesSecretKey).toBe('unit-test-aes-key')
+    expect(store.getSignAesSecretKey).toBe(VALID_AES_KEY_1)
     expect(store.getSignHKDFInfo).toBe('unit-test-hkdf-info')
   })
 
   it('getSignAesKey：两次都解密失败 ⇒ 抛受控错误（force 最多一次，不无限重试）', async () => {
     h.signInitialCalls = []
+    const wrong = await sealAesKeyResponse(
+      h.wrongAesKeyPublicPem as string,
+      'wrong-key-key-0123456789',
+    )
     h.aesKeyQueue = [
-      { ok: false, error: new ResponseDecryptError('rsa') },
-      { ok: false, error: new ResponseDecryptError('rsa') },
+      { ok: true, value: wrong },
+      { ok: true, value: wrong },
     ]
 
     const store = useAppStoreSecurity()
@@ -321,9 +363,14 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
     expect(store.getSignAesSecretKey).toBe('')
     expect(store.getSignHKDFInfo).toBe('')
 
-    h.aesKeyQueue = [{ ok: true, value: { aesKey: 'reissued-aes', hkdfInfo: 'reissued-info' } }]
+    h.aesKeyQueue = [
+      {
+        ok: true,
+        value: await sealAesKeyResponse(store.getClientRsaPubKey, VALID_AES_KEY_2, 'reissued-info'),
+      },
+    ]
     await store.setupSign()
-    expect(store.getSignAesSecretKey).toBe('reissued-aes')
+    expect(store.getSignAesSecretKey).toBe(VALID_AES_KEY_2)
   })
 
   it('r2-B：force 且服务端要求旧 proof 但本机无旧私钥 → old-key-proof-unavailable；不发 initial、不循环', async () => {
@@ -383,7 +430,10 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
     h.challengeCalls = []
     h.previousKey = null
     h.aesKeyQueue = [
-      { ok: true, value: { aesKey: 'after-reset-aes', hkdfInfo: 'after-reset-info' } },
+      {
+        ok: true,
+        value: await sealAesKeyResponse(before.publicKeyPem, VALID_AES_KEY_3, 'after-reset-info'),
+      },
     ]
 
     await store.resetSignKey({ method: 'mfa', credential: '123456' })
@@ -396,7 +446,7 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
       force: false,
     })
     expect(h.signInitialCalls[0]).not.toHaveProperty('previousNonce')
-    expect(store.getSignAesSecretKey).toBe('after-reset-aes')
+    expect(store.getSignAesSecretKey).toBe(VALID_AES_KEY_3)
     expect(store.getSignHKDFInfo).toBe('after-reset-info')
   })
 
@@ -417,9 +467,13 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
     const oldKeyPair = await generateDeviceRsaKeyPairCandidate()
     h.previousKey = { publicKeyPem: oldKeyPair.publicKeyPem }
     h.signInitialCalls = []
+    const wrong = await sealAesKeyResponse(
+      h.wrongAesKeyPublicPem as string,
+      'wrong-key-key-0123456789',
+    )
     h.aesKeyQueue = [
-      { ok: false, error: new ResponseDecryptError('rsa') },
-      { ok: false, error: new ResponseDecryptError('rsa') },
+      { ok: true, value: wrong },
+      { ok: true, value: wrong },
     ]
 
     const error = await store.getSignAesKey().then(

@@ -409,11 +409,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     defaultValue: WalnutAdminConstCryptoHKDFInfo,
     priority: ['contract'],
     owner: 'security-owner',
-    consumers: [
-      'WalnutAdminConstCryptoHKDFInfo',
-      'SecuritySignService',
-      'AuthSessionService.deriveApiSignKey',
-    ],
+    consumers: ['WalnutAdminConstCryptoHKDFInfo', 'SecuritySignService'],
     editable: false,
     source: 'contract:HKDF invariant',
     observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,

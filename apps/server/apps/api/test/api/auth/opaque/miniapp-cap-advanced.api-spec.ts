@@ -110,7 +110,6 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       WalnutAdminConstCookieKeys.RT_JTI,
       WalnutAdminConstCookieKeys.CAPJS_TOKEN,
       WalnutAdminConstCookieKeys.DEVICE_ID,
-      WalnutAdminConstCookieKeys.SIGN_TICKET,
     ]
     const snapshot = keys.map((key) => [key, client.getCookie(key)] as const)
     for (const key of keys) client.dropCookie(key)

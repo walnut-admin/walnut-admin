@@ -1,18 +1,8 @@
-import { Buffer } from 'node:buffer'
 import { createHash, createHmac } from 'node:crypto'
 import { Logger } from '@nestjs/common'
-import {
-  WalnutAdminExceptionExpiredSignature,
-  WalnutAdminExceptionInvalidSignature,
-} from '@walnut-server/exceptions/business/auth'
+import { WalnutAdminExceptionExpiredSignature } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
-import {
-  computeDualFactorSignature,
-  computeSingleFactorSignature,
-  getAesKey,
-  secretDigest,
-  timingSafeCompare,
-} from '../sign-crypto'
+import { getAesKey, secretDigest, timingSafeCompare } from '../sign-crypto'
 import { getSignFailureReason } from '../sign-observability'
 
 function fakeLogger() {
@@ -42,14 +32,9 @@ describe('sign-crypto：纯函数原语', () => {
     expect(timingSafeCompare('deadbeef', sign)).toBe(false)
     expect(timingSafeCompare('not-hex', 'not-hex-longer')).toBe(false)
   })
-
-  it('computeSingleFactorSignature：HMAC-SHA256(raw, aesKey) hex', () => {
-    const expected = createHmac('sha256', 'aes').update('raw', 'utf8').digest('hex')
-    expect(computeSingleFactorSignature('raw', 'aes')).toBe(expected)
-  })
 })
 
-describe('sign-crypto：AES key / 双因子派生', () => {
+describe('sign-crypto：AES key', () => {
   it('getAesKey：命中返回 key，并只打长度 debug', async () => {
     const logger = fakeLogger()
     const cacheSignService = { getAesKeyCache: vi.fn(async () => 'aes-key') } as never
@@ -71,41 +56,5 @@ describe('sign-crypto：AES key / 双因子派生', () => {
     expect(thrown).toBeInstanceOf(WalnutAdminExceptionExpiredSignature)
     expect(getSignFailureReason(thrown)).toBe('missing_signing_material')
     expect(logger.error).toHaveBeenCalledWith('Sign guard: AES key not found for device=dev-1')
-  })
-
-  it('computeDualFactorSignature：用 deriveApiSignKey 的结果做 HMAC-SHA256', async () => {
-    const logger = fakeLogger()
-    const derived = Buffer.alloc(32, 7)
-    const deriveApiSignKey = vi.fn(async () => derived)
-    const authSessionService = { deriveApiSignKey } as never
-    const expected = createHmac('sha256', derived).update('raw', 'utf8').digest('hex')
-
-    await expect(
-      computeDualFactorSignature(authSessionService, logger as unknown as Logger, {
-        raw: 'raw',
-        userId: 'u-1',
-        deviceId: 'dev-1',
-        sessionId: 'sid-1',
-        aesKey: 'aes-key',
-      }),
-    ).resolves.toBe(expected)
-    expect(deriveApiSignKey).toHaveBeenCalledWith('u-1', 'dev-1', 'sid-1', 'aes-key')
-  })
-
-  it('computeDualFactorSignature：派生失败直接 40112，不降级单因子', async () => {
-    const logger = fakeLogger()
-    const authSessionService = { deriveApiSignKey: vi.fn(async () => null) } as never
-    await expect(
-      computeDualFactorSignature(authSessionService, logger as unknown as Logger, {
-        raw: 'raw',
-        userId: 'u-1',
-        deviceId: 'dev-1',
-        sessionId: 'sid-1',
-        aesKey: 'aes-key',
-      }),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
-    expect(logger.error).toHaveBeenCalledWith(
-      'Sign guard: session not found for authenticated request, rejecting (user=u-1, device=dev-1, session=sid-1)',
-    )
   })
 })

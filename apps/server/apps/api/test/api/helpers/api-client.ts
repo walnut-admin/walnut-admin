@@ -14,21 +14,16 @@ import supertest from 'supertest'
 import { getWalnutPgAdminDataSource } from '../../integration/helpers/create-integration-app'
 import { challengeIdOf, issueSensitiveTicketFromChallenge } from './sensitive-ticket'
 import {
-  buildSignRaw,
   buildSignV2TestHeaders,
-  computeDualFactorSign,
-  computeSingleFactorSign,
   decryptAesKeyEnvelope,
   decryptSignInitialChallenge,
-  deriveApiSignKey,
   generateClientRsaKeyPair,
-  generateNonce,
   solveCapChallenge,
   WALNUT_TEST_USER_AGENT,
 } from './sign-handshake'
 
 /**
- * API 级测试的 supertest 客户端封装：`create()` 自动完成「设备登记 → CAP → 签名握手」真实三步引导，此后每个请求按 sign.guard 规则现算 HMAC（未登录单因子 / 已登录双因子），并用手工 cookie jar 在请求间回传服务端签发的签名 cookie（DEVICE_ID / SIGN_TICKET / CAPJS_TOKEN / RT_JTI —— 服务端 cookie 全部 signed，值里已带签名，原样回传即可）。
+ * API 级测试的 supertest 客户端封装：`create()` 自动完成「设备登记 → CAP → 签名握手」真实三步引导，此后每个请求按 Sign v2 规则现算 HMAC（未登录匿名单因子 / 已登录双因子），并用手工 cookie jar 在请求间回传服务端签发的签名 cookie（DEVICE_ID / CAPJS_TOKEN / RT_JTI —— 服务端 cookie 全部 signed，值里已带签名，原样回传即可）。
  * 双形态：
  * `anon(...)`：无 Authorization，单因子签名（opaque 登录、公开冒烟）；
  * `root(...)`：带 `setAuth()` 注入的 AT（Authorization: Bearer）+ 双因子签名。
@@ -66,8 +61,6 @@ interface ExecuteOptions {
   headers?: Record<string, string>
   /** false = 不发签名头；true = 按 auth 状态现算 HMAC */
   sign?: boolean
-  /** 签名协议版本：默认 `v2`（新端全部 v2）；`v1` 仅用于双读 / 旧端兼容用例。 */
-  signVersion?: 'v1' | 'v2'
 }
 
 export class WalnutApiClient {
@@ -125,11 +118,6 @@ export class WalnutApiClient {
   /** `/{prefix}/v{version}` 前缀拼接（与 create-api-app 的 apiPath 同口径） */
   apiPath(url: string): string {
     return `/${this.apiPrefix}/v${this.apiVersion}${url}`
-  }
-
-  /** 对照 sign.guard buildSignRaw 的路径规范化：去掉 API 前缀与版本 */
-  private stripApiPrefix(url: string): string {
-    return url.replace(new RegExp(`^/${this.apiPrefix}/v${this.apiVersion}`), '') || '/'
   }
 
   /**
@@ -297,34 +285,9 @@ export class WalnutApiClient {
     })
   }
 
-  /** 已登录 + **v1** 签名（仅双读 / 旧端兼容用例；新用例一律 `root()` = v2）。 */
-  async rootV1(
-    method: WalnutHttpMethod,
-    url: string,
-    body?: unknown,
-    extraHeaders: Record<string, string> = {},
-  ): Promise<SuperTestResponse> {
-    if (this.auth === null) {
-      throw new Error('[api-client] rootV1() requires setAuth() first')
-    }
-    return this.execute({
-      method,
-      url,
-      body,
-      sign: true,
-      signVersion: 'v1',
-      headers: { Authorization: `Bearer ${this.auth.accessToken}`, ...extraHeaders },
-    })
-  }
-
   /** 匿名请求（单因子签名，无 Authorization） */
   async anon(method: WalnutHttpMethod, url: string, body?: unknown): Promise<SuperTestResponse> {
     return this.execute({ method, url, body, sign: true })
-  }
-
-  /** 匿名 + **v1** 单因子签名（仅双读 / 回滚兼容用例；`anon()` 默认走 v2）。 */
-  async anonV1(method: WalnutHttpMethod, url: string, body?: unknown): Promise<SuperTestResponse> {
-    return this.execute({ method, url, body, sign: true, signVersion: 'v1' })
   }
 
   /**
@@ -473,52 +436,22 @@ export class WalnutApiClient {
         throw new Error('[api-client] handshake incomplete: aesKey missing')
       }
       const signingUa = this.signingUaFor(headers)
-      if ((opts.signVersion ?? 'v2') === 'v2') {
-        const ticketEntry = Object.entries(headers).find(
-          ([name]) => name.toLowerCase() === 'x-sign-ticket',
-        )
-        const signed = buildSignV2TestHeaders({
-          method: opts.method,
-          url: opts.url,
-          body: opts.body,
-          sessionKey: this.auth?.sessionKey ?? null,
-          aesKey: this.aesKey,
-          ...(ticketEntry === undefined ? {} : { ticketId: ticketEntry[1] }),
-          ua: signingUa,
-          apiPrefix: this.apiPrefix,
-          apiVersion: this.apiVersion,
-        })
-        Object.assign(headers, signed.headers)
-        this._lastSignHeaders = { ...signed.headers }
-      } else {
-        const timestamp = Date.now()
-        const nonce = generateNonce()
-        const raw = buildSignRaw({
-          method: opts.method,
-          routePath: this.stripApiPrefix(opts.url),
-          body: opts.body,
-          timestamp,
-          nonce,
-          ua: signingUa,
-        })
-
-        const sign =
-          this.auth !== null
-            ? computeDualFactorSign(
-                raw,
-                deriveApiSignKey(this.auth.sessionKey, this.aesKey, this.hkdfInfo),
-              )
-            : computeSingleFactorSign(raw, this.aesKey)
-
-        headers['X-Sign'] = sign
-        headers['X-Timestamp'] = String(timestamp)
-        headers['X-Nonce'] = nonce
-        this._lastSignHeaders = {
-          'X-Sign': sign,
-          'X-Timestamp': String(timestamp),
-          'X-Nonce': nonce,
-        }
-      }
+      const ticketEntry = Object.entries(headers).find(
+        ([name]) => name.toLowerCase() === 'x-sign-ticket',
+      )
+      const signed = buildSignV2TestHeaders({
+        method: opts.method,
+        url: opts.url,
+        body: opts.body,
+        sessionKey: this.auth?.sessionKey ?? null,
+        aesKey: this.aesKey,
+        ...(ticketEntry === undefined ? {} : { ticketId: ticketEntry[1] }),
+        ua: signingUa,
+        apiPrefix: this.apiPrefix,
+        apiVersion: this.apiVersion,
+      })
+      Object.assign(headers, signed.headers)
+      this._lastSignHeaders = { ...signed.headers }
     }
 
     if (this.cookies.size > 0) {

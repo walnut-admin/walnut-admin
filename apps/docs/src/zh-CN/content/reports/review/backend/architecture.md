@@ -325,4 +325,4 @@ libs 中 `process.env` 直读仅存在于：`libs/config/src/modules/*`（config
 - ESLint 通配语义实证：以 `apps/server/node_modules/eslint` 的 Linter 在内存中对 banned group 形态跑 4 组 import 样本 + COMMON_IMPORT_PATTERNS 5 组样本（无文件写入）。
 - madge：`node node_modules/madge/bin/cli.js --circular --ts-config tsconfig.json apps/api/src libs --extensions ts`（cwd=apps/server，≈7s，899 文件）。
 - 交错点、worker 条件装配、token 绑定、forFeature 连接名：逐一读源核实，行号见正文。
-- 本报告为只读评审，未修改任何源码/文档；`apps/docs/src/zh-CN/content/review/backend/architecture.md` 为唯一新增产物。
+- 本报告为只读评审，未修改任何源码/文档；`apps/docs/src/zh-CN/content/reports/review/backend/architecture.md` 为唯一新增产物。

@@ -1,7 +1,6 @@
 import { SecurityRoutes } from '@walnut/contract'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MiniAppHttpError } from '@/http/http-client'
-import { V1EnvelopeError } from '@/utils/v1-envelope'
 import { clearAuthSession, setAuthSession } from './auth-token'
 import {
   clearSignHandshakeMemory,
@@ -164,8 +163,8 @@ describe('ensureSigningCredentials：登录后 PoP 握手 + /aes-key 解密', ()
       nonce: 'nonce-from-challenge',
     })
     expect(calls[2]?.data).toBeUndefined()
-    // register 与 fetch 各取一次 device 端口（生产默认实现复用 ensureDeviceRsa 内存单例 → 只 keygen 一次）。
-    expect(deviceCalls).toMatchObject({ ensure: 2, decryptChallenge: 1, decryptResponse: 1 })
+    // SDK 设备身份：keygen、解 challenge、解 aesKey 信封各取一次假设备端口（生产复用同一 key 缓存）。
+    expect(deviceCalls).toMatchObject({ ensure: 3, decryptChallenge: 1, decryptResponse: 1 })
     expect(getCachedSigningCredentials()).toEqual(credentials)
     expect(getSignHandshakeStatus()).toBe('ready')
   })
@@ -175,7 +174,8 @@ describe('ensureSigningCredentials：登录后 PoP 握手 + /aes-key 解密', ()
     const { calls } = installFakeServer({ challengeDelay: gate.promise })
     const first = ensureSigningCredentials()
     const second = ensureSigningCredentials()
-    await Promise.resolve()
+    // SDK 的 ensure 链比旧实现多几层 await（key store / 单飞队列）——等到 challenge 真正发出再断言。
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(calls).toHaveLength(1)
     gate.resolve()
     const [a, b] = await Promise.all([first, second])
@@ -282,7 +282,7 @@ describe('ensureSigningCredentials：登录后 PoP 握手 + /aes-key 解密', ()
     expect(getCachedSigningCredentials()).toBeNull()
   })
 
-  it('首次 aes-key 信封解不开（V1EnvelopeError rsa）⇒ 重新登记（challenge→initial）后重取一次', async () => {
+  it('首次 aes-key 信封解不开（RSA 阶段）⇒ SDK 重新登记（challenge→initial）后重取一次', async () => {
     let aesKeyCalls = 0
     const calls: HandshakeCall[] = []
     configureMiniAppSignHandshake({
@@ -300,7 +300,7 @@ describe('ensureSigningCredentials：登录后 PoP 握手 + /aes-key 解密', ()
           publicKeyPem: PUBLIC_KEY,
           decryptChallenge: async () => 'nonce',
           decryptResponseField: async () => {
-            if (aesKeyCalls === 1) throw new V1EnvelopeError('rsa', 'wrong key')
+            if (aesKeyCalls === 1) throw new Error('wrong key')
             return 'recovered-aes-key-1234567890'
           },
         }),

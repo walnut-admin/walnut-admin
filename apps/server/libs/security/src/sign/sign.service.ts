@@ -298,7 +298,7 @@ export class SecuritySignService {
   }
 
   /**
-   * R2 PoP 第二步：登记 / 覆盖公钥（`!force` 已登记 → 回吐缓存；覆盖成功清旧 aesKey + ticket；
+   * R2 PoP 第二步：登记 / 覆盖公钥（`!force` 已登记 → 回吐缓存；覆盖成功清旧 aesKey；
    * 同钥 force 幂等）。R2-B：覆盖不同的已登记公钥还须证明旧私钥（`previousNonce`）；「核对旧公钥
    * → 消费挑战 → 校验双 proof → 写缓存 → 清握手态」全部在设备级分布式锁内完成（并发换钥只有
    * 先到者成功；后到者旧公钥指纹已变 → 40099 需重取挑战）。
@@ -395,7 +395,7 @@ export class SecuritySignService {
 
         await this.cacheRsaService.setRsaPubKeyCache(deviceId, parsed.publicKeyPem)
 
-        // 覆盖换钥：旧 aesKey / sign ticket / 旧 pre-auth P-256 公钥立即失效。
+        // 覆盖换钥：旧 aesKey / 旧 pre-auth P-256 公钥立即失效。
         if (!isNil(cached)) {
           await this.cacheSignService.resetSignHandshakeState(deviceId)
           await this.cacheSignService.delPreAuthKeyCache(deviceId)
@@ -471,7 +471,7 @@ export class SecuritySignService {
   }
 
   /**
-   * R2-B 丢钥安全重置：清设备 RSA 公钥 / aesKey / sign ticket。**已认证 + 设备绑定 + 高敏验证**才放行
+   * R2-B 丢钥安全重置：清设备 RSA 公钥 / aesKey。**已认证 + 设备绑定 + 高敏验证**才放行
    * （绝不匿名 / 只凭 cookie+AT）：三选一 —— 已有 ACCOUNT_CRITICAL + IDENTITY_MANAGE 授权；
    * **重新登录证明**（会话 createdAt 在窗口内）；内联 MFA/SMS/Email 凭据。都没有 → 40119。
    * 限流 8 次/60s；成功后撤销授权 + `sign_key_reset` 审计；旧 cookie 仍有效，重置后首次登记只需新钥 PoP。
@@ -541,7 +541,7 @@ export class SecuritySignService {
       })
     }
 
-    // 3) 清状态：RSA 公钥 + aesKey + sign ticket（先清公钥，后续 initial 即走首次登记）
+    // 3) 清状态：RSA 公钥 + aesKey（先清公钥，后续 initial 即走首次登记）
     const hadRsaKey = await this.cacheRsaService.delRsaPubKeyCache(actor.deviceId)
     await this.cacheSignService.resetSignHandshakeState(actor.deviceId)
     // pre-auth B2：R2-B reset 同时作废设备 pre-auth P-256 公钥（旧 pk1 立即不能再签未登录请求）。

@@ -113,7 +113,7 @@
 
 ## 2.2 Round12 新增：Sign v3 / pre-auth / MFA-pending（新增 40125–40129）
 
-> 依据：[ADR 0055](../../adr/0055-session-p256-v3-request-signing.md)、[签名与加密体系](../../shared/sign.md) §7.7、[Round12 交付与验证快照](../../monorepo/round12-v3-preauth-validation.md)。**时点：2026-12-20 20:42 工作区 WIP，未提交 / 未发布；`SIGN_V3_MODE` 默认 `off`，v2 仍是生产默认。** 独立 review review 7 项均已修并验证（跨层）；**V3R-02 请求层 / admin 40127 分流、V3R-06 40112-on-v3 回退、V3R-01 客户端 helper 已由 task-110 修复（mobile / miniapp 已同步 task-111/112）**。admin/desktop pre-auth 客户端（task-106）已交报告（真实 WebCrypto + 真实 HTTP 3/3；无真实浏览器 E2E）；miniapp E2E 修复（task-105）已修并真 DevTools 复验 7/7。
+> 依据：[ADR 0055](../../adr/0055-session-p256-v3-request-signing.md)、[签名与加密体系](../../shared/sign.md) §7.7、[Round12 交付与验证快照](../../reports/round12-v3-validation.md)。**时点：2026-12-20 20:42 工作区 WIP，未提交 / 未发布；`SIGN_V3_MODE` 默认 `off`，v2 仍是生产默认。** 独立 review review 7 项均已修并验证（跨层）；**V3R-02 请求层 / admin 40127 分流、V3R-06 40112-on-v3 回退、V3R-01 客户端 helper 已由 task-110 修复（mobile / miniapp 已同步 task-111/112）**。admin/desktop pre-auth 客户端（task-106）已交报告（真实 WebCrypto + 真实 HTTP 3/3；无真实浏览器 E2E）；miniapp E2E 修复（task-105）已修并真 DevTools 复验 7/7。
 
 - **新增 5 个码，不与 v2 的 40112 / 40113 合并**：40125（升级 / 登记后重试）、40126（只重签）、40127（终态重登）、40128（换 challenge 重试）、40129（回退 v2）。`40130–40132` 仍**未定义**，不要为 v3 新造码；pre-auth 复用同一组码 + `meta.reason`。
 - **接口**：会话 key 生命周期在 `POST /auth/session-key/{challenge,register,rotate}`、`DELETE /auth/session-key`、`GET /auth/session-key/status`；`challenge` / `register` / `status` 为 SignFree（仍要求 AT + 设备绑定），`rotate` / `revoke` 正常签名。pre-auth 复用 `POST /security/sign/{challenge,initial}` 的可选 `preAuthKey`，不新增端点。

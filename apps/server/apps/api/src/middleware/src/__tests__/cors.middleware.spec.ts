@@ -117,14 +117,14 @@ describe('corsMiddleware：显式源 + credentials: true', () => {
 })
 
 /**
- * F1（stock APK 真实 Android 回归）：登录后 `/auth/mfa/status`、`/system/user/me/profile`
- * 等带原生签名的请求预检被拒。这里把 `middleware.config` 产出的真实 allowHeader 喂进
- * 真 cors 中间件，按浏览器预检形态发 OPTIONS，断言响应头放行全部原生签名 / 凭据头。
+ * 把 `middleware.config` 产出的真实 allowHeader 喂进真 cors 中间件，按浏览器预检形态发
+ * OPTIONS，断言响应头放行现行签名协议头（X-Sign-Version / X-Sign-Ticket 等）与凭据头；
+ * 已退役的 X-Sign-Mode / X-Sign-Key-Id 不再被放行。
  */
-describe('corsMiddleware：原生签名头预检（F1 回归）', () => {
+describe('corsMiddleware：签名协议头预检', () => {
   const SIGNED_REQUEST_HEADERS = [
-    'x-sign-mode',
-    'x-sign-key-id',
+    'x-sign-version',
+    'x-sign-ticket',
     'x-sign',
     'x-nonce',
     'x-timestamp',
@@ -144,7 +144,7 @@ describe('corsMiddleware：原生签名头预检（F1 回归）', () => {
     }
   }
 
-  it('原生签名 OPTIONS 预检 → 204，Access-Control-Allow-Headers 放行 X-Sign-Mode / X-Sign-Key-Id 等全部实发头', () => {
+  it('签名 OPTIONS 预检 → 204，Access-Control-Allow-Headers 放行 X-Sign-Version / X-Sign-Ticket 等全部实发头', () => {
     const middleware = createMiddleware(realAllowHeaderConfig())
     const { headers, next, res } = invoke(middleware, 'http://localhost:3000', {
       method: 'OPTIONS',
@@ -165,6 +165,8 @@ describe('corsMiddleware：原生签名头预检（F1 回归）', () => {
     expect(headers['access-control-allow-origin']).toBe('http://localhost:3000')
     expect(headers['access-control-allow-credentials']).toBe('true')
     expect(allowed).toEqual(expect.arrayContaining(SIGNED_REQUEST_HEADERS))
+    expect(allowed).not.toContain('x-sign-mode')
+    expect(allowed).not.toContain('x-sign-key-id')
   })
 })
 

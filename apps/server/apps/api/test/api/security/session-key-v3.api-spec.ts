@@ -806,8 +806,11 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
     expect(bodyOf(postMfaV2).code).toBe(40125)
     expect(bodyOf(postMfaV2).meta?.reason).toBe('v3_required')
 
-    // v1 仍 40112
-    expect(bodyOf(await api.rootV1('GET', api.apiPath('/auth/mfa/status'))).code).toBe(40112)
+    // 缺 X-Sign-Version（v1 缺省回退已删除）→ 40112；v1 验签路径不存在。
+    const noVersion = await api.unsigned('GET', api.apiPath('/auth/mfa/status'), undefined, {
+      authorization: `Bearer ${authTokens.accessToken}`,
+    })
+    expect(bodyOf(noVersion).code).toBe(40112)
 
     // 已满足 MFA 的会话（重签一枚 mfaVerified=true 的 AT；同一 sid / 会话）：v2 → 40125 v3_required
     // （不验 v2、不回落）。不能拿 MFA-pending AT 做此断言 —— 那正是上面宽限覆盖的会话。
@@ -825,17 +828,6 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
     }
     expect(downgradeCode).toBe(40125)
     expect(downgradeReason).toBe('v3_required')
-
-    // V3R-05：required + SIGN_V2_MODE=dual 下，v1 仍被 required 封堵（不再依赖 v2 高敏清单）
-    const signV2Raw = app.get(ConfigService).get<{ mode?: string }>('app.signV2')
-    const previousSignV2Mode = signV2Raw?.mode
-    if (signV2Raw !== undefined) signV2Raw.mode = 'dual'
-    try {
-      const v1ByDual = await api.rootV1('GET', api.apiPath('/auth/permissions'))
-      expect(bodyOf(v1ByDual).code).toBe(40112)
-    } finally {
-      if (signV2Raw !== undefined) signV2Raw.mode = previousSignV2Mode
-    }
 
     // v3 通过
     expectOk(

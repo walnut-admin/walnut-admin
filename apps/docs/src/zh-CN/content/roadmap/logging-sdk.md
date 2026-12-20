@@ -330,7 +330,7 @@ export interface CreateLoggerOptions {
 - **Auth**：[权限与认证（Auth）路线图](./auth.md)（认证事件、4012x、刷新失败率是日志首批用例）。
 - **各端**：[浏览器端](./admin-web.md) ｜ [桌面端](./desktop.md) ｜ [移动端](./mobile-app.md) ｜ [小程序](./miniapp.md)。
 - **验收 / 排障**：[三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md)（浏览器 console / 验收日志采集的现有做法与脱敏要求）。
-- **安全 / 合规**：[认证与权限复审](../review/backend/auth-audit-2026-12-11.md)、`backend/permissions/audit-metrics.md`（服务端可观测口径）。
+- **安全 / 合规**：[认证与权限复审](../reports/review/backend/auth-audit-2026-12-11.md)、`backend/permissions/audit-metrics.md`（服务端可观测口径）。
 - **ADR**：[ADR 0001](../adr/0001-package-naming.md) ｜ [ADR 0035](../adr/0035-platform-any-purity-admission.md) ｜
   [ADR 0037](../adr/0037-component-sinking-criteria.md) ｜ [ADR 0041](../adr/0041-http-uplift-to-platform-any.md) ｜
   [ADR 0051 客户端 SDK 下沉边界](../adr/0051-client-sdk-auth-and-logging-boundaries.md)。

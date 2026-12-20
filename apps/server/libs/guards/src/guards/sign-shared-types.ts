@@ -1,7 +1,4 @@
-import type {
-  ISignV2Config,
-  IWalnutSignV2RequestContext,
-} from '@walnut-server/security/sign/sign-v2'
+import type { IWalnutSignV2RequestContext } from '@walnut-server/security/sign/sign-v2'
 import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { Buffer } from 'node:buffer'
 import type { ISignRequestProfile } from './sign-device-source'
@@ -26,18 +23,4 @@ export interface ISignVerifyInput {
   profile: ISignRequestProfile
   /** 业务路径（已剥 `/{prefix}/v{version}`、无 query；与 canonical 同口径） */
   path: string
-}
-
-/** v1 额外需要当次请求的 `SIGN_V2_MODE` 配置（仅用于影子采样率 / 开关口径）。 */
-export interface ISignV1VerifyInput extends ISignVerifyInput {
-  config: ISignV2Config
-}
-
-/** v1 已登录双因子签名派生输入（HMAC-SHA256(raw, HKDF(sessionKeyHash, aesKey, info))）。 */
-export interface IDualFactorSignatureInput {
-  raw: string
-  userId: string
-  deviceId: string
-  sessionId: string
-  aesKey: string
 }

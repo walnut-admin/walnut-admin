@@ -141,11 +141,10 @@ export class AuthSessionKeyService {
   /* 配置 / 观测 / 错误                                                   */
   /* ------------------------------------------------------------------ */
 
-  /** 当前生效的 v3 模式（缺省 / 非法 → off；SIGN_V2_MODE=off → 强制 off）。 */
+  /** 当前生效的 v3 模式（缺省 / 非法 → off；v2 恒为回退版本，无 SIGN_V2_MODE 联动）。 */
   getMode(): (typeof WalnutAdminConstSignV3Mode)[keyof typeof WalnutAdminConstSignV3Mode] {
     const v3 = this.configService.get<{ mode?: unknown }>('app.signV3')
-    const v2 = this.configService.get<{ mode?: unknown }>('app.signV2')
-    return resolveSignV3Mode(v3?.mode, typeof v2?.mode === 'string' ? v2.mode : undefined)
+    return resolveSignV3Mode(v3?.mode)
   }
 
   private recordLifecycle(

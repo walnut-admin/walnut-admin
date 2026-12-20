@@ -77,17 +77,17 @@ describe('signGuardObserver：指标与 reason 归类', () => {
     observer.reject(
       request({ 'x-sign': 'garbage' }, 'post'),
       'invalid_signature',
-      '1',
+      '2',
       'admin-web',
       '',
       true,
     )
     expect(logger.warn).toHaveBeenCalledWith(
-      'Sign guard reject: reason=invalid_signature version=1 kid=- client=admin-web native=true endpoint=POST /',
+      'Sign guard reject: reason=invalid_signature version=2 kid=- client=admin-web native=true endpoint=POST /',
     )
   })
 
-  it('v1/v2 失败：WeakMap 标记优先（缺 aesKey → missing_signing_material，日志仍 expired_or_time_window）', () => {
+  it('v2 失败：WeakMap 标记优先（缺 aesKey → missing_signing_material，日志仍 expired_or_time_window）', () => {
     const { observer, logger, recordSignRequest } = setup()
     const error = tagSignFailure(
       new WalnutAdminExceptionExpiredSignature(),
@@ -105,24 +105,24 @@ describe('signGuardObserver：指标与 reason 归类', () => {
     )
   })
 
-  it('v1/v2 失败：40112 → invalid_signature；未知异常 → unknown 且不写 reject 日志', () => {
+  it('v2 失败：40112 → invalid_signature；未知异常 → unknown 且不写 reject 日志', () => {
     const first = setup()
     first.observer.recordFailure(
       request(),
       new WalnutAdminExceptionInvalidSignature(),
-      '1',
+      '2',
       'admin-web',
       '/auth/keys',
       false,
     )
     expect(first.recordSignRequest).toHaveBeenCalledWith({
-      version: '1',
+      version: '2',
       clientType: 'admin-web',
       result: 'rejected',
       reason: 'invalid_signature',
     })
     expect(first.logger.warn).toHaveBeenCalledWith(
-      'Sign guard reject: reason=invalid_signature version=1 kid=- client=admin-web native=false endpoint=GET /auth/keys',
+      'Sign guard reject: reason=invalid_signature version=2 kid=- client=admin-web native=false endpoint=GET /auth/keys',
     )
 
     const second = setup()

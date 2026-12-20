@@ -35,8 +35,8 @@ import {
 /**
  * R2-B · `POST /security/sign/reset` 真实 HTTP 全链（隔离 PG / Redis）：
  * 1. 匿名 / 无 AT → 40101；AT 与设备 cookie 不绑定的请求 → 40101（JWT 会话键 bound to device）；
- * 2. 已认证但「非重新登录 + 无敏感授权 + 无凭据」→ 40119，RSA 公钥 / aesKey / ticket 全部不动；
- * 3. 重新登录证明（刚登录的会话 `createdAt` 在窗口内）→ 20000，清 RSA 公钥 + aesKey + ticket；
+ * 2. 已认证但「非重新登录 + 无敏感授权 + 无凭据」→ 40119，RSA 公钥 / aesKey 全部不动；
+ * 3. 重新登录证明（刚登录的会话 `createdAt` 在窗口内）→ 20000，清 RSA 公钥 + aesKey；
  *    旧 cookie 仍可用 → 新公钥 force 首次登记（无需旧 proof）→ /aes-key 可用；
  * 4. 遗留 `sensitive_op:*` 15 分钟设备级授权不再放行（一次性 ticket 已替代）→ 40119；
  * 5. 内联验证方式不在可用集（无 TOTP 的 mfa / password）→ 40000；
@@ -92,9 +92,6 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
     `${WalnutAdminConstAppCacheKeys.SECURITY_RSA_PUB_KEY}:${deviceId}`
   const aesKeyKey = (deviceId: string) =>
     `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_AES_KEY}:${deviceId}`
-  const ticketKey = (deviceId: string) =>
-    `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_TICKET}:${deviceId}`
-
   const apiPath = (path: string) => api.apiPath(path)
 
   function cookieHeader(deviceCookie: string): string {
@@ -223,7 +220,7 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
       const deviceIds = [api.deviceId, extraDeviceId].filter((id) => id.length > 0)
       for (const deviceId of deviceIds) {
         await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [deviceId])
-        for (const key of [rsaKeyKey(deviceId), aesKeyKey(deviceId), ticketKey(deviceId)]) {
+        for (const key of [rsaKeyKey(deviceId), aesKeyKey(deviceId)]) {
           const full = `${walnutCachePrefix()}_${key}`
           await redis.del(full)
         }
@@ -260,7 +257,7 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
     expect(await cache.get<string>(rsaKeyKey(extraDeviceId))).toBeNull()
   })
 
-  it('已认证但非重新登录 + 无 sensitive 授权 + 无凭据 → 40119；RSA / aesKey / ticket 原样', async () => {
+  it('已认证但非重新登录 + 无 sensitive 授权 + 无凭据 → 40119；RSA / aesKey 原样', async () => {
     // 把当前会话 createdAt 改成窗口外（模拟「拿旧 RT 续了 AT」而不是刚登录）
     await setSessionCreatedAt(
       fixture.userId,
@@ -285,7 +282,7 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
     expect(await cache.get<string>(aesKeyKey(api.deviceId))).toBe(beforeAes)
   })
 
-  it('重新登录证明（新登录会话 createdAt 在窗口内）→ 20000；清 RSA / aesKey / ticket；旧 cookie 仍可用 → 新钥首次登记无需旧 proof', async () => {
+  it('重新登录证明（新登录会话 createdAt 在窗口内）→ 20000；清 RSA / aesKey；旧 cookie 仍可用 → 新钥首次登记无需旧 proof', async () => {
     // 重新登录：新会话（createdAt 现在）→ 旧会话被替换
     // 先清掉调用方内存里的旧登录态：`anon()` 在 auth != null 时会按旧 sessionKey 算双因子签名，
     // 旧会话已被替换后签名必然 40112。
@@ -295,18 +292,8 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
     api.setAuth(freshTokens)
     await api.seedMfaVerifiedCache(fixture.userId)
 
-    // 准备旧 aesKey + ticket，确认 reset 会把它们一起清掉
+    // 准备旧 aesKey，确认 reset 会把它一起清掉（旧 SIGN_TICKET cookie 缓存已随 legacy 删除）
     expect(await cache.get<string>(rsaKeyKey(api.deviceId))).not.toBeNull()
-    await redis.set(
-      `${walnutCachePrefix()}_${ticketKey(api.deviceId)}`,
-      JSON.stringify({
-        v: 'old-ticket',
-        ttl: 3600,
-        start: Date.now(),
-        t: WalnutAdminConstAppCacheType.AUTH,
-      }),
-      { EX: 3600 },
-    )
     await rawRequest('POST', apiPath('/security/sign/aes-key'), {
       cookie: cookieHeader(api.getCookie(WalnutAdminConstCookieKeys.DEVICE_ID)!),
     })
@@ -318,7 +305,6 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
 
     expect(await cache.get<string>(rsaKeyKey(api.deviceId))).toBeNull()
     expect(await cache.get<string>(aesKeyKey(api.deviceId))).toBeNull()
-    expect(await cache.get<string>(ticketKey(api.deviceId))).toBeNull()
 
     // 旧 cookie 仍有效：重置后按「首次登记」登记新公钥（challenge 不带 previousChallenge）
     const newKey = generateClientRsaKeyPair()

@@ -152,7 +152,6 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
       WalnutAdminConstCookieKeys.RT_JTI,
       WalnutAdminConstCookieKeys.CAPJS_TOKEN,
       WalnutAdminConstCookieKeys.DEVICE_ID,
-      WalnutAdminConstCookieKeys.SIGN_TICKET,
     ]
     const snapshot = keys.map((key) => [key, client.getCookie(key)] as const)
     for (const key of keys) client.dropCookie(key)

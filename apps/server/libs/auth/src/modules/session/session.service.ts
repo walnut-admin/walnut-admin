@@ -6,7 +6,7 @@ import type {
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import { Buffer } from 'node:buffer'
-import { createHash, hkdfSync, randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { Injectable, Logger, Optional } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { AppTechCacheService } from '@walnut-server/cache'
@@ -15,7 +15,6 @@ import {
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
-import { WalnutAdminConstCryptoHKDFInfo } from '@walnut-server/const/app/setting'
 import { WalnutAdminExceptionSessionAbsoluteExpired } from '@walnut-server/exceptions/business/auth'
 import { AuthEventBusService } from '@walnut-server/observability'
 import { AppTokenService } from '@walnut-server/token'
@@ -349,46 +348,6 @@ export class AuthSessionService {
     }
 
     return session === null ? 'missing' : 'present'
-  }
-
-  /**
-   * 派生 API 签名密钥（HKDF-SHA256）：ikm = authSessionKeyHash，salt = aesKey，
-   * info = 'walnut-admin-api-sign-v1'，输出 32 字节。
-   * 用 HKDF 从高熵会话根密钥派生独立子密钥：salt/info 不同则密钥不同，单密钥泄露不影响其他用途。
-   * LINK: ../../../../../../docs/src/zh-CN/content/backend/permissions/request-security.md#signing
-   */
-  async deriveApiSignKey(userId: string, deviceId: string, sessionId: string, aesKey: string) {
-    try {
-      // 1. 获取 Session Key Hash
-      const authSessionKeyHash = await this.getAuthSessionKeyHash(userId, deviceId, sessionId)
-      if (!authSessionKeyHash) {
-        this.logger.warn(
-          `Cannot derive sign key: session not found (user=${userId}, device=${deviceId}, session=${sessionId})`,
-        )
-        return null
-      }
-
-      // 1.1 HKDF info 是签名 / 加密不变量（ADR 0045），代码常量唯一真源
-      const hkdfInfo = WalnutAdminConstCryptoHKDFInfo.API_SIGN
-
-      // 2. 使用 HKDF 派生签名密钥
-      const derivedKey = hkdfSync(
-        'sha256',
-        Buffer.from(authSessionKeyHash), // IKM: session root 密钥的前 2 字节
-        Buffer.from(aesKey, 'utf8'), // salt: 设备握手密钥
-        Buffer.from(hkdfInfo, 'utf8'), // info: 用途标识
-        32, // length: 输出 32 字节
-      )
-
-      this.logger.debug(
-        `API sign key derived: user=${userId}, device=${deviceId}, session=${sessionId}`,
-      )
-
-      return derivedKey
-    } catch (error: any) {
-      this.logger.error(`Failed to derive API sign key: ${error}`)
-      return null
-    }
   }
 
   /**

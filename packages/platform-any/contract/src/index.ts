@@ -143,6 +143,9 @@ export {
   WalnutAdminDesktopLocalPaths,
 } from './desktop'
 
+// ADR 0056：Device ID 形态判据跨端唯一真源（server / device-identity-sdk / 三端 adapter 共用）。
+export { DEVICE_ID_PATTERN, isValidDeviceId, WALNUT_DEVICE_ID_PREFIX } from './device'
+
 export {
   DictBooleanValueConst,
   type DictBooleanValueConstType,

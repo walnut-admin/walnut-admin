@@ -4,22 +4,18 @@ import { buildSignV2Raw, SIGN_V2_EPOCH_MS } from '@walnut/utils/sign-raw'
 import { describe, expect, it } from 'vitest'
 
 import {
-  DEFAULT_SIGN_V2_REQUIRED_PATHS,
   deriveSignV2AnonymousRequestKey,
   deriveSignV2Key,
   deriveSignV2RequestKey,
   deriveSignV2ResponseKey,
   deriveSignV2TicketKey,
-  isSignV2RequiredPath,
-  resolveSignV2Config,
 } from '../sign-v2'
 
 /**
  * Sign v2 服务端 helper：
  * - 与客户端 sign-sdk 的 golden vector 逐字节对拍（同一组固定值在 `sdk/sign/src/sign-v2.test.ts` 也断言）；
  * - HKDF purpose 域分离（req / resp / ticket / anon）；
- * - 版本配置（mode / 高敏清单 / 影子采样率）默认值与覆盖语义：
- *   Round8 v1 sunset → 未配置默认 `required`；`dual` / `observe` / `off` 必须显式传入。
+ * - v2 是 v3 全量前唯一回退版本：`SIGN_V2_MODE` 灰度档位（dual/observe/off）与高敏清单已删除。
  */
 
 const GOLDEN_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0 Safari/537.36'
@@ -120,122 +116,5 @@ describe('hKDF purpose / epoch 域分离', () => {
     expect(anonKey.equals(dualKey)).toBe(false)
     // 也不是 v1 单因子 HMAC key = aesKey 原文
     expect(anonKey.equals(aesKeyBytes)).toBe(false)
-  })
-})
-
-describe('sign v2 灰度配置（resolveSignV2Config）', () => {
-  it('默认（未配置 app.signV2）：required（v1 sunset）+ 默认高敏清单保留供 dual + 影子采样关闭', () => {
-    const config = resolveSignV2Config(undefined)
-    expect(config.mode).toBe('required')
-    expect(config.requiredPaths).toEqual(DEFAULT_SIGN_V2_REQUIRED_PATHS)
-    expect(config.shadowSampleRate).toBe(0)
-    // 空对象 / 空串 mode 同样落默认 required（不靠 env 是否设置）
-    expect(resolveSignV2Config({}).mode).toBe('required')
-    expect(resolveSignV2Config({ mode: '  ' }).mode).toBe('required')
-    expect(resolveSignV2Config({ mode: null }).mode).toBe('required')
-  })
-
-  it('env 字符串解析：mode / csv 清单 / 采样率 clamp', () => {
-    const config = resolveSignV2Config({
-      mode: ' observe ',
-      requiredPaths: '/a, /b/* ,,',
-      shadowSampleRate: '0.25',
-    })
-    expect(config.mode).toBe('observe')
-    expect(config.requiredPaths).toEqual(['/a', '/b/*'])
-    expect(config.shadowSampleRate).toBe(0.25)
-
-    expect(resolveSignV2Config({ mode: 'required' }).mode).toBe('required')
-    expect(resolveSignV2Config({ mode: 'dual' }).mode).toBe('dual')
-    expect(resolveSignV2Config({ mode: 'off' }).mode).toBe('off')
-    expect(resolveSignV2Config({ shadowSampleRate: 5 }).shadowSampleRate).toBe(1)
-    expect(resolveSignV2Config({ shadowSampleRate: -1 }).shadowSampleRate).toBe(0)
-    expect(resolveSignV2Config({ shadowSampleRate: 'nope' }).shadowSampleRate).toBe(0)
-  })
-
-  it('requiredPaths 空串 = 显式空清单（覆盖默认）；数组原样过滤', () => {
-    expect(resolveSignV2Config({ requiredPaths: '' }).requiredPaths).toEqual([])
-    expect(resolveSignV2Config({ requiredPaths: ['/x', 1, ' /y '] }).requiredPaths).toEqual([
-      '/x',
-      '/y',
-    ])
-  })
-
-  it('非法 mode 按最严 required 处理（fail-closed，不静默削弱）', () => {
-    expect(resolveSignV2Config({ mode: 'duall' }).mode).toBe('required')
-    expect(resolveSignV2Config({ mode: 'true' }).mode).toBe('required')
-    expect(resolveSignV2Config({ mode: 'observe-only' }).mode).toBe('required')
-  })
-})
-
-describe('高敏端点清单（isSignV2RequiredPath）', () => {
-  // 显式 dual：Round8 默认 required 下该清单不再参与判定，但保留供显式回滚/兼容模式使用。
-  const dual = resolveSignV2Config({ mode: 'dual' })
-
-  it('显式 dual：高敏路径 required v2，只读 / 其它路径仍双读', () => {
-    for (const path of [
-      '/auth/keys',
-      '/shared/ali/sts',
-      '/security/sensitive/verify',
-      '/auth/sessions/revoke-all',
-      '/system/user/lock/reset/u1',
-      '/system/user/device/force-quit/d1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-      '/system/user/device/lock/d1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-      '/system/user/mfa/totp/unbind',
-      '/system/user/mfa/webauthn/unbind/abc',
-      // Express 大小写不敏感 + 忽略尾斜杠：策略匹配必须同口径（否则同一 handler 绕过 required）
-      '/AUTH/KEYS',
-      '/auth/keys/',
-      '/system/user/device/force-quit/d1_x/',
-    ]) {
-      expect(isSignV2RequiredPath(path, dual), path).toBe(true)
-    }
-    for (const path of [
-      '/',
-      '/auth/permissions',
-      '/system/user/lock/read',
-      '/auth/mfa/verify',
-      '/system/user/device/list',
-    ]) {
-      expect(isSignV2RequiredPath(path, dual), path).toBe(false)
-    }
-  })
-
-  it('高敏清单用真实参数路由（`*` 通配），裸前缀不是漏网路由', () => {
-    expect(isSignV2RequiredPath('/system/user/device/force-quit', dual)).toBe(false)
-    expect(isSignV2RequiredPath('/system/user/device/force-quit/d1_abc', dual)).toBe(true)
-    expect(isSignV2RequiredPath('/system/user/device/lock/d1_abc', dual)).toBe(true)
-    expect(isSignV2RequiredPath('/system/user/mfa/webauthn/unbind/id1', dual)).toBe(true)
-    expect(isSignV2RequiredPath('/system/user/lock/reset/u1', dual)).toBe(true)
-  })
-
-  it('observe 不强制（高敏端点也双读）；required 全量；off 不强制', () => {
-    const observe = resolveSignV2Config({ mode: 'observe' })
-    expect(isSignV2RequiredPath('/auth/keys', observe)).toBe(false)
-    const required = resolveSignV2Config({ mode: 'required' })
-    expect(isSignV2RequiredPath('/anything', required)).toBe(true)
-    // 未配置（生产默认 required）也是全量：普通只读端点同样要求 v2。
-    const defaulted = resolveSignV2Config(undefined)
-    expect(defaulted.mode).toBe('required')
-    expect(isSignV2RequiredPath('/', defaulted)).toBe(true)
-    expect(isSignV2RequiredPath('/system/user/lock/read', defaulted)).toBe(true)
-    expect(isSignV2RequiredPath('/auth/keys', defaulted)).toBe(true)
-    const off = resolveSignV2Config({ mode: 'off' })
-    expect(isSignV2RequiredPath('/auth/keys', off)).toBe(false)
-  })
-
-  it('自定义清单通配符只匹配业务路径（`*` → `.*`，整串锚定）', () => {
-    const custom = resolveSignV2Config({
-      mode: 'dual',
-      requiredPaths: ['/system/user/*', '/exact'],
-    })
-    expect(isSignV2RequiredPath('/system/user/lock/read', custom)).toBe(true)
-    expect(isSignV2RequiredPath('/system/user', custom)).toBe(false)
-    expect(isSignV2RequiredPath('/exact', custom)).toBe(true)
-    expect(isSignV2RequiredPath('/exactly', custom)).toBe(false)
-    // 正则元字符被转义（`.` 不匹配任意字符）。
-    const dotted = resolveSignV2Config({ mode: 'dual', requiredPaths: ['/a.b'] })
-    expect(isSignV2RequiredPath('/a.b', dotted)).toBe(true)
-    expect(isSignV2RequiredPath('/axb', dotted)).toBe(false)
   })
 })

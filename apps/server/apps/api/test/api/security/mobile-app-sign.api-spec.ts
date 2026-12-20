@@ -1,6 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import { Buffer } from 'node:buffer'
-import { createHash, createHmac, randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import {
   AppTechCacheLockService,
@@ -10,7 +10,7 @@ import {
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { ClientType, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
@@ -21,7 +21,6 @@ import {
   decryptAesKeyEnvelope,
   decryptSignInitialChallenge,
   generateClientRsaKeyPair,
-  generateNonce,
   WALNUT_TEST_USER_AGENT,
 } from '../helpers/sign-handshake'
 
@@ -29,7 +28,7 @@ import {
  * Round6（A+B）：mobile-app 四端统一 browser-only 签名通道（真实 HTTP 全链）。
  * 覆盖：① @NativePreAuth 登录前免签 → 登录给 AT+sessionKey；② sign/RSA 端点四端开放，native 用
  * AT 绑定的 x-device-id（匿名/错配/无 AT 拒绝）；③ 旧 signKey 全部 40112、miniapp/key 退役 40122；
- * ④ native 同一 v2 通道：X-Sign-Version:2 + v2.<kid>.<hmac>、固定 MINIAPP_SIGN_UA、无 signTicket、双因子；
+ * ④ native 同一 v2 通道：X-Sign-Version:2 + v2.<kid>.<hmac>、固定 MINIAPP_SIGN_UA、无旧 cookie、双因子；
  * ⑤ 登录后完整 PoP 握手 + /aes-key 响应信封（EncryptResponse 按 header deviceId 取公钥）；
  * ⑥ AT 错配 JWT / Lock 等既有 guard 不回归。
  */
@@ -93,7 +92,7 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
 
   /**
    * 无 cookie 的 mobile-app 请求：临时清空 cookie jar（DEVICE_ID / CAPJS_TOKEN /
-   * SIGN_TICKET / RT_JTI），只保留调用方显式给的头；响应再签发的 cookie 在本次调用
+   * RT_JTI），只保留调用方显式给的头；响应再签发的 cookie 在本次调用
    * 结束后还原 —— 断言链路里不出现任何 Cookie 头。
    */
   async function withoutCookies<T>(fn: () => Promise<T>): Promise<T> {
@@ -101,7 +100,6 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
       WalnutAdminConstCookieKeys.RT_JTI,
       WalnutAdminConstCookieKeys.CAPJS_TOKEN,
       WalnutAdminConstCookieKeys.DEVICE_ID,
-      WalnutAdminConstCookieKeys.SIGN_TICKET,
     ]
     const snapshot = keys.map((key) => [key, client.getCookie(key)] as const)
 
@@ -369,7 +367,7 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
     }
   })
 
-  it('旧 native signKey 彻底删除：/security/sign/miniapp/key → 40400（路由不存在）；v1 信封 / X-Sign-Key-Id / X-Sign-Mode → 40112', async () => {
+  it('旧 native signKey 彻底删除：/security/sign/miniapp/key → 40400；v1 信封 / 裸 hex（缺版本头）→ 40112；旧头已不参与验签', async () => {
     expect(session, '登录用例必须先通过').not.toBeNull()
 
     const retired = await mobileRequest('POST', '/security/sign/miniapp/key', undefined, {
@@ -380,21 +378,13 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
       WalnutAdminConstAppResponseCode.NOT_FOUND,
     )
 
-    // 旧 v1 信封：v1.<kid>.<hmac>（HMAC 用旧 signKey 口径的任意 key；服务端应在格式闸拒绝）
     const timestamp = Date.now()
-    const nonce = generateNonce()
-    const raw = buildSignRaw({
-      method: 'GET',
-      path: '/auth/permissions',
-      timestamp,
-      nonce,
-      ua: MINIAPP_SIGN_UA,
-    })
-    const oldHmac = createHmac('sha256', '0'.repeat(64)).update(raw, 'utf8').digest('hex')
+    const nonce = 'ab'.repeat(16)
 
+    // 旧 v1 信封：v1.<kid>.<hmac>，不带 X-Sign-Version → 缺版本 40112（v1 验签已删除，无缺省回退）。
     const v1 = await mobileRequest('GET', '/auth/permissions', undefined, {
       authorization: `Bearer ${session!.accessToken}`,
-      'x-sign': `v1.${'a'.repeat(32)}.${oldHmac}`,
+      'x-sign': `v1.${'a'.repeat(32)}.${'b'.repeat(64)}`,
       'x-timestamp': String(timestamp),
       'x-nonce': nonce,
     })
@@ -402,10 +392,10 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
     )
 
-    // 旧五头：裸 hex + X-Sign-Key-Id（+ X-Sign-Mode）
+    // 旧五头：裸 hex + X-Sign-Key-Id（+ X-Sign-Mode），同样缺版本头 → 40112。
     const legacy = await mobileRequest('GET', '/auth/permissions', undefined, {
       authorization: `Bearer ${session!.accessToken}`,
-      'x-sign': oldHmac,
+      'x-sign': 'c'.repeat(64),
       'x-sign-key-id': 'native-key-id',
       'x-sign-mode': 'native',
       'x-timestamp': String(timestamp),
@@ -415,24 +405,23 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
     )
 
-    // 合法 browser-style 签名 + 任一旧头 → 仍 40112（旧头是显式退役标记，不能混用）
-    const valid = signedHeaders({
-      method: 'GET',
-      path: '/auth/permissions',
-      sessionKey: session!.sessionKey,
-    })
+    // 合法 v2 签名 + 已退役旧头：旧头已删除、不参与 canonical → 照常 20000（不再作为退役标记）
     const legacyMarkers: Array<Record<string, string>> = [
       { 'x-sign-key-id': 'old-key-id' },
       { 'x-sign-mode': 'native' },
     ]
     for (const extra of legacyMarkers) {
+      // 每轮重新签（同一 nonce 二次使用会 40112 重放；与旧头无关）。
+      const valid = signedHeaders({
+        method: 'GET',
+        path: '/auth/permissions',
+        sessionKey: session!.sessionKey,
+      })
       const mixed = await mobileRequest('GET', '/auth/permissions', undefined, {
         ...valid,
         ...extra,
       })
-      expect(bodyOf(mixed).code, `valid sign + ${Object.keys(extra)[0]}`).toBe(
-        WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
-      )
+      expectOk(mixed, `valid v2 + retired header ${Object.keys(extra)[0]}`)
     }
   })
 

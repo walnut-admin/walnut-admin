@@ -552,6 +552,6 @@ POST /app/setting/cache/refresh               GET /system/locale/message/{locale
 
 ## 10. 交叉引用
 
-- 问题清单与修复建议：`apps/docs/src/zh-CN/content/review/backend/api-docs-findings.md`（DOC-01 ~ DOC-20 + 待用户裁决）。
+- 问题清单与修复建议：`apps/docs/src/zh-CN/content/reports/review/backend/api-docs-findings.md`（DOC-01 ~ DOC-20 + 待用户裁决）。
 - 历史测绘基线：`apps/server/apps/api/test/api/ENDPOINTS.md`（2026-10-25/26，45 controller 口径）。
 - 错误码全集：`libs/app-domain/src/error/error.controller.ts` ErrorMap + `@walnut/contract` response-code.ts。

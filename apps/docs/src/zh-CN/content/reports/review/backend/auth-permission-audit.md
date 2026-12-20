@@ -2,8 +2,8 @@
 
 > **后续进展（2026-12-14）**：本文是历史快照，文中多数 P0/P1 已由 R1 / R2 / R3 与 K0–K6 收口；
 > K7a（账号定 realm）已完成，K7b（策略 / 守卫 / 义务）已完成，K7c（放开 admin realm / 移除 admin-mobile）已完成（自动化）。
-> 2026-12-14 后续：K7a/b/c 已完成（自动化），K7c 复审修复见 [账号定 realm（K7）计划](../../plans/auth-realm-from-account-plan.md)。具体缺陷状态以代码、
-> [Auth 路线图](../../roadmap/auth.md) 与 [夜间任务留痕](../../plans/overnight-worklog.md) 为准，
+> 2026-12-14 后续：K7a/b/c 已完成（自动化），K7c 复审修复见 [账号定 realm（K7）计划](../../../plans/auth-realm-from-account-plan.md)。具体缺陷状态以代码、
+> [Auth 路线图](../../../roadmap/auth.md) 与 [夜间任务留痕](../../../plans/overnight-worklog.md) 为准，
 > 不要直接按本文的「未修」清单排期。
 
 > **状态**：专项审查 · 2026-12-10 工作区快照（只读，未起服务、未连数据库、未跑渗透）。
@@ -17,10 +17,10 @@
 > 对已知线索逐条标注「确认 / 部分确认 / 证伪」，证伪的写清原因，不硬凑。
 > **与其它文档的关系**：本篇是 [`review/backend`](index.md) 四线评审（DOC/ARCH/CQ/SEC）之后的**认证与权限专题加深**，
 > 不重复 socket/SSE 等通用项（见 [security.md](security.md) 的 SEC-001/002/003）；已知线索来自
-> [Sa-Token 调研篇](../../industry-research/sa-token-auth-system-research.md)，批次编号引用
-> [多端认证升级计划](../../plans/auth-multi-client-upgrade-plan.md)，**只引用、不修改**。
-> 模块级现状以 [backend/modules/auth.md](../../backend/modules/auth.md) 与
-> [ADR 0027](../../adr/0027-data-scope-row-level-six-tier-and-rls.md) 为准。
+> [Sa-Token 调研篇](../../../industry-research/sa-token-auth-system-research.md)，批次编号引用
+> [多端认证升级计划](../../../plans/auth-multi-client-upgrade-plan.md)，**只引用、不修改**。
+> 模块级现状以 [backend/modules/auth.md](../../../backend/modules/auth.md) 与
+> [ADR 0027](../../../adr/0027-data-scope-row-level-six-tier-and-rls.md) 为准。
 > **侧边栏**：已挂载到「后端评审」分组（2026-12-10）。
 
 ---
@@ -1004,7 +1004,7 @@ P2-1 的 AuthorizationProvider + P2-5 的独立权限表是把「资源/动作�
 
 ## 6. 与实施计划批次的映射（只引用，不修改计划）
 
-> 计划文档：[auth-multi-client-upgrade-plan.md](../../plans/auth-multi-client-upgrade-plan.md)。下表把本篇发现挂到既有批次，
+> 计划文档：[auth-multi-client-upgrade-plan.md](../../../plans/auth-multi-client-upgrade-plan.md)。下表把本篇发现挂到既有批次，
 > 便于排期时直接引用；**没有**新增/调整批次。
 
 | 批次  | 计划标题                 | 本篇对应                     | 备注                                                         |

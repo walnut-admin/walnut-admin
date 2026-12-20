@@ -1,7 +1,12 @@
 import type { DeviceIdPort } from './ports'
 import { describe, expect, it } from 'vitest'
 import { DeviceIdentityError, isDeviceIdentityError } from './errors'
-import { createDeviceIdManager, isValidDeviceId, WALNUT_DEVICE_ID_PREFIX } from './id'
+import {
+  createDeviceIdManager,
+  DEVICE_ID_PATTERN,
+  isValidDeviceId,
+  WALNUT_DEVICE_ID_PREFIX,
+} from './id'
 
 const VALID_A = 'd1_0123456789abcdef0123456789abcdef'
 const VALID_B = 'd1_fedcba9876543210fedcba9876543210'
@@ -245,5 +250,22 @@ describe('createDeviceIdManager', () => {
       serverCode: 42900,
       retryable: true,
     })
+  })
+
+  it('判据委托 @walnut/contract/device（同一真源；SDK 不再维护第二份正则）', async () => {
+    const contract = await import('@walnut/contract/device')
+    expect(WALNUT_DEVICE_ID_PREFIX).toBe(contract.WALNUT_DEVICE_ID_PREFIX)
+    expect(DEVICE_ID_PATTERN.source).toBe(contract.DEVICE_ID_PATTERN.source)
+    expect(DEVICE_ID_PATTERN.flags).toBe(contract.DEVICE_ID_PATTERN.flags)
+    for (const value of [
+      'd1_0123456789abcdef0123456789abcdef',
+      'a'.repeat(64),
+      `d1_${'A'.repeat(32)}`,
+      '',
+      null,
+      42,
+    ]) {
+      expect(isValidDeviceId(value)).toBe(contract.isValidDeviceId(value))
+    }
   })
 })

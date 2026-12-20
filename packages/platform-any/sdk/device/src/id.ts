@@ -1,14 +1,20 @@
 import type { DeviceIdentityErrorNormalizer, DeviceIdentityOperation } from './errors'
+import type { DeviceIdPort } from './ports'
 /**
  * `@walnut/device-identity-sdk/id`：Device ID 客户端状态机（ensure / reset / peek）。
  * 只接受服务端签发值（`DeviceIdPort.register` → `d1_` + 32 hex 校验 → `write`）；绝不本地生成 / 派生。
  * 并发 ensure 单飞；reset 与 ensure 串行（reset 在途时新的 ensure 等它完成再读，不拿旧值）。
  * 触发 reset 的是宿主（40605 / 登录前丢钥 / bootstrap 判据），不是 SDK 自动；`resetDeviceId` 只换 ID。
- * 形态判据待上提 `@walnut/contract`，当前内置同口径 `isValidDeviceId`，可经 option 注入覆盖。
+ * 形态判据真源在 `@walnut/contract/device`（`d1_` + 32 位小写 hex）；本文件 re-export 同一判据，
+ * 另支持经 option 覆盖（测试 / 未来协议扩展），默认即 contract predicate。
  *
  * LINK: apps/docs/src/zh-CN/content/adr/0056-device-identity-sdk.md
  */
-import type { DeviceIdPort } from './ports'
+import {
+  DEVICE_ID_PATTERN as CONTRACT_DEVICE_ID_PATTERN,
+  WALNUT_DEVICE_ID_PREFIX as CONTRACT_DEVICE_ID_PREFIX,
+  isValidDeviceId as isContractValidDeviceId,
+} from '@walnut/contract/device'
 import {
   DeviceIdentityError,
   deviceIdentityError,
@@ -16,18 +22,18 @@ import {
   toDeviceIdentityError,
 } from './errors'
 
-/** 服务端签发 Device ID 的固定前缀（与 server `WALNUT_DEVICE_ID_PREFIX` 同口径）。 */
-export const WALNUT_DEVICE_ID_PREFIX = 'd1_'
+/** 服务端签发 Device ID 的固定前缀（`@walnut/contract/device` 唯一真源）。 */
+export const WALNUT_DEVICE_ID_PREFIX = CONTRACT_DEVICE_ID_PREFIX
 
-/** 服务端签发形态：`d1_` + 32 位小写 hex（16 字节随机数）。旧 64 hex 与伪造串一律拒绝。 */
-export const DEVICE_ID_PATTERN = /^d1_[0-9a-f]{32}$/
+/** 服务端签发形态：`d1_` + 32 位小写 hex（16 字节随机数；`@walnut/contract/device` 唯一真源）。 */
+export const DEVICE_ID_PATTERN = CONTRACT_DEVICE_ID_PATTERN
 
 /**
- * Device ID 形态判据（客户端侧；待上提 `@walnut/contract` 后改由 contract 提供，这里保留同口径兜底）。
+ * Device ID 形态判据（委托 `@walnut/contract/device`；SDK 不再维护第二份正则）。
  * 旧形态 64 位 hex、大写 hex、无前缀、空值均返回 false。
  */
 export function isValidDeviceId(value: unknown): value is string {
-  return typeof value === 'string' && DEVICE_ID_PATTERN.test(value)
+  return isContractValidDeviceId(value)
 }
 
 export interface DeviceIdManagerOptions {

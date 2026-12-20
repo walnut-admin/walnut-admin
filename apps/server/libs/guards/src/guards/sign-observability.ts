@@ -11,8 +11,8 @@ import { readSignGuardHeader } from './sign-request-normalizer'
 
 /**
  * 给异常打上受控的 Sign 指标原因（只用于观测分类；异常类型 / HTTP 码不变）。
- * 例：v1 越窗与 v2 越窗都抛 40112 / 40113 的历史语义不同，缺 aesKey 也抛 40113，
- * 仅凭异常类无法准确区分 `expired_or_time_window` 与 `missing_signing_material`。
+ * 例：v2 缺 aesKey 也抛 40113，仅凭异常类无法准确区分 `expired_or_time_window` 与
+ * `missing_signing_material`。
  */
 const signFailureReasons = new WeakMap<object, string>()
 
@@ -66,7 +66,7 @@ export class SignGuardObserver {
   /**
    * 验签抛错后的受控 reason 归类 + 摘要日志 + 指标（只改观测分类，异常原样抛回给 guard）。
    * - v3：reason 取异常 `meta.reason`；越窗统一 `timestamp_out_of_window`；
-   * - v1 / v2：优先 WeakMap 标记（如缺 aesKey → `missing_signing_material`），否则按异常类；
+   * - v2：优先 WeakMap 标记（如缺 aesKey → `missing_signing_material`），否则按异常类；
    *   40112 / 40113 的日志 reason 仍沿用历史统一归类。
    */
   recordFailure(
@@ -131,7 +131,7 @@ export class SignGuardObserver {
     }
     const endpoint = `${(req.method ?? 'GET').toUpperCase()} ${path === '' ? '/' : path}`
     this.logger.warn(
-      `Sign guard reject: reason=${reason} version=${version ?? '1'} kid=${kid} ` +
+      `Sign guard reject: reason=${reason} version=${version ?? '-'} kid=${kid} ` +
         `client=${clientType} native=${native} endpoint=${endpoint}`,
     )
   }

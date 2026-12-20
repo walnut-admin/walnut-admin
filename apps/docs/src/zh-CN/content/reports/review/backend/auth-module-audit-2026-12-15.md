@@ -1,10 +1,10 @@
 # Auth 权限模块全量审计与复审快照（2026-12-15）
 
-> **状态**：历史评审快照（as-of 2026-12-16 03:10 +08:00；执行跨 2026-12-15 夜间至 2026-12-16 凌晨）。本文按该快照保留，不随代码追改；**快照后补记**：2026-12-16 凌晨真实环境验证发现并修复的问题（monitor 心跳幽灵行、seed 缺失文案、i18n 生成类型）与最终门禁读数见 §5，后续进展以 [夜间任务留痕](../../plans/overnight-worklog.md) 与 [总计划](../../plans/auth-module-audit-plan.md) 为准；2026-12-16 既有新波次（miniapp WXWebAssembly 全量上线 / 严格 `opaque-v1` / Policy Center v1 后端 + Admin UI / env 治理）见文末 §7 追记，**运行期 / 配置 / 测试波次**见 §8 追记（O-13），**2026-12-17 最终收口**见 §9 追记（工程台账全部关闭、三端证据与外部发布门禁单列），**2026-12-17 独立多轮复审与修复波次**见 §10 追记。
-> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；快照时工作区包含本轮全部改动，**快照时未 commit / 未 push**；快照后历史批次已提交（`95719150..d05fafc2`），Round 2 审计项已本地提交（`5bb3cba5..65936b1d`），后续实现、清理与文档同步已提交（实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log；均未 push），详见 [夜间任务留痕](../../plans/overnight-worklog.md)。
+> **状态**：历史评审快照（as-of 2026-12-16 03:10 +08:00；执行跨 2026-12-15 夜间至 2026-12-16 凌晨）。本文按该快照保留，不随代码追改；**快照后补记**：2026-12-16 凌晨真实环境验证发现并修复的问题（monitor 心跳幽灵行、seed 缺失文案、i18n 生成类型）与最终门禁读数见 §5，后续进展以 [夜间任务留痕](../../../plans/overnight-worklog.md) 与 [总计划](../../../plans/auth-module-audit-plan.md) 为准；2026-12-16 既有新波次（miniapp WXWebAssembly 全量上线 / 严格 `opaque-v1` / Policy Center v1 后端 + Admin UI / env 治理）见文末 §7 追记，**运行期 / 配置 / 测试波次**见 §8 追记（O-13），**2026-12-17 最终收口**见 §9 追记（工程台账全部关闭、三端证据与外部发布门禁单列），**2026-12-17 独立多轮复审与修复波次**见 §10 追记。
+> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；快照时工作区包含本轮全部改动，**快照时未 commit / 未 push**；快照后历史批次已提交（`95719150..d05fafc2`），Round 2 审计项已本地提交（`5bb3cba5..65936b1d`），后续实现、清理与文档同步已提交（实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log；均未 push），详见 [夜间任务留痕](../../../plans/overnight-worklog.md)。
 > **方法**：四路只读探索审计（静态 + 仓库对账）+ 实施 + 独立复审 + 真实 HTTP/PG/Redis 验证；运行期测试使用隔离测试 PG/Redis 与真实 NestJS 子进程，不 mock 认证链（仅替换短信/邮件/OAuth 供应商 HTTP 边界）。
 > **边界**：未做生产部署；未使用真实微信/OAuth 供应商凭证；未对在用 `env-local` 执行 `setup-env`；未 FLUSH 开发 Redis DB0、未触碰开发库；未做真机/人工 UI 验收（缺口见 ledger AU-22）。
-> **定位**：记录本轮四路初始发现摘要、独立复审 `REV-*` 发现与处置、已确认安全项、证据路径与未核实边界；逐条修复细节见 [实施报告](../../reports/auth-module-audit-2026-12-15-implementation.md)，未做项见 [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md)，决策见 [决策记录](../../plans/auth-module-audit-2026-12-15-decisions.md)。
+> **定位**：记录本轮四路初始发现摘要、独立复审 `REV-*` 发现与处置、已确认安全项、证据路径与未核实边界；逐条修复细节见 [实施报告](../../../reports/auth-module-audit-2026-12-15-implementation.md)，未做项见 [遗留台账](../../../plans/auth-module-audit-2026-12-15-ledger.md)，决策见 [决策记录](../../../plans/auth-module-audit-2026-12-15-decisions.md)。
 
 ## 0. 结论摘要
 
@@ -15,7 +15,7 @@
 
 ## 1. 初始探索发现摘要（`BE` / `CL` / `TS`）
 
-> 原始编号由四路只读审计固定；逐条处置与验证见 [实施报告](../../reports/auth-module-audit-2026-12-15-implementation.md) §4，未关闭项见 [ledger](../../plans/auth-module-audit-2026-12-15-ledger.md)。
+> 原始编号由四路只读审计固定；逐条处置与验证见 [实施报告](../../../reports/auth-module-audit-2026-12-15-implementation.md) §4，未关闭项见 [ledger](../../../plans/auth-module-audit-2026-12-15-ledger.md)。
 
 | 审计流                 | 主要发现                                                                                                                                                                                                                                                                                 | 处置结果                                                                                                                                     |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -86,12 +86,12 @@
 
 ## 5. 快照后补记（2026-12-16 凌晨）
 
-> 以下为快照之后的真实环境验证与最终收口读数，不追改 §0–§4 的历史快照正文；证据见 [实施报告](../../reports/auth-module-audit-2026-12-15-implementation.md) §3.7 / §4.5 / §6 与 [worklog](../../plans/overnight-worklog.md) `2026-12-15` 节。
+> 以下为快照之后的真实环境验证与最终收口读数，不追改 §0–§4 的历史快照正文；证据见 [实施报告](../../../reports/auth-module-audit-2026-12-15-implementation.md) §3.7 / §4.5 / §6 与 [worklog](../../../plans/overnight-worklog.md) `2026-12-15` 节。
 
 - **真实环境验证发现已修复（real-env findings fixed）**：
-  - `MON-01`（P1）：新浏览器匿名 pre-device 心跳写入空白 `device_id` 幽灵行，真实设备心跳撞 `uq_monitor_visitor` 报 40000；`AppMonitorUserService.updateState`/repo 改为空白 deviceId no-op、按 visitorId 条件收养幽灵行、跨设备仍 40099；新增 10 单测（server unit 2917→2927）。决策 [D-13](../../plans/auth-module-audit-2026-12-15-decisions.md)。
+  - `MON-01`（P1）：新浏览器匿名 pre-device 心跳写入空白 `device_id` 幽灵行，真实设备心跳撞 `uq_monitor_visitor` 报 40000；`AppMonitorUserService.updateState`/repo 改为空白 deviceId no-op、按 visitorId 条件收养幽灵行、跨设备仍 40099；新增 10 单测（server unit 2917→2927）。决策 [D-13](../../../plans/auth-module-audit-2026-12-15-decisions.md)。
   - `I18N-01/02`（P2）：seed `sys_locale` 补 `security.verify.title1` / `security.bind.title1` / `app.auth.other.google`（zh/en，2280→2286）；`i18n.generated.d.ts` 补 `auth.profileFieldNotEditable`；`contract:i18n` 通过。
-  - 启动期 settings-cache null 告警（新库预热前、预热后正常）登记 [ledger](../../plans/auth-module-audit-2026-12-15-ledger.md) AU-25。
+  - 启动期 settings-cache null 告警（新库预热前、预热后正常）登记 [ledger](../../../plans/auth-module-audit-2026-12-15-ledger.md) AU-25。
 - **真实环境链路**：隔离 PG `walnut_admin_overnight_ui_*`（5432）+ Redis DB14 unique prefix，26 个 migration + 全量 seed（`app_setting` 24 行 / 每 key 一行）；构建 server 3000 + admin dev 3100（HTTPS self-signed）；Playwright chromium 经 OPAQUE + 真实 TOTP MFA 登录，`/system/auth-policy` 8 行 + 编辑抽屉（reason/version/fields）、`/me/basic` payload 无 `userName`、`/me` MFA 状态（TOTP enabled + WebAuthn bound）与会话弹窗通过；visitor-only 账号登录后各只读页显示提示且无被拒 API/40105；截图 `/tmp/auth-ui-verify/`；清理：进程停止、库 drop、Redis 147 测试键清除留 1 基线键、dev DB0 858→858（无 FLUSHDB）。
 - **miniapp 验证**：`pnpm --filter @walnut/miniapp dev` 编译通过（首次约 87.7s）后停止；微信开发者工具 CLI 已登录，`test:weapp` 10/10（含 8 个真实 DevTools automator 测试）通过；DevTools 退出、端口释放。
 - **测试基础设施**：新增 `apps/server/apps/api/test/api/helpers/otp-abuse.ts`（`clearOtpSendQuota` 清当前前缀 IP/设备配额）并接入 OTP 相关 specs；`wechat-login.api-spec.ts` 旧迁移回放前清理旧 CHECK 值集之外的 `sys_log_auth` 行；之后全量 integration 收口通过。
@@ -114,11 +114,11 @@
 ## 7. 2026-12-16 最终新波次追记（非原快照）
 
 > 以下为快照后的实施进展摘要，不追改 §0–§6 的历史评审结论；新波次已随 2026-12-17 收口 26 个本地提交提交（`eb8ee611..b34d55f5`，未 push；复审修复波次已在本地工作区完成，见 §10），详见
-> [决策 O-12](../../plans/auth-module-audit-2026-12-15-decisions.md#o-12)、
-> [realm 计划 §12.4](../../plans/auth-realm-capability-unification-plan.md#implementation-status)、
-> [app_setting 迁移计划](../../plans/auth-config-policy-center-migration-plan.md)、
-> [env 治理计划](../../plans/backend-env-config-governance-plan.md) 与
-> [夜间任务留痕](../../plans/overnight-worklog.md)。
+> [决策 O-12](../../../plans/auth-module-audit-2026-12-15-decisions.md#o-12)、
+> [realm 计划 §12.4](../../../plans/auth-realm-capability-unification-plan.md#implementation-status)、
+> [app_setting 迁移计划](../../../plans/auth-config-policy-center-migration-plan.md)、
+> [env 治理计划](../../../plans/backend-env-config-governance-plan.md) 与
+> [夜间任务留痕](../../../plans/overnight-worklog.md)。
 
 - **miniapp WXWebAssembly 全量上线**：`capSolver:'cap-wx'` + `opaqueClient:true`，标准 CAP / OPAQUE
   WASM 抽取、密码登录 / 设置 / 修改 UI、统一端点接受 miniapp、迁移 179360；CAP 等价例外与 2027 门禁
@@ -169,14 +169,14 @@
 - **残余 / 未验证（历史口径，后续已由 §9 收口）**：多实例跨进程缓存失效原按 AU-18 延后；30 天观察未执行、生产看板 / 告警外部接线未建；旧库遗留
   `app_setting` 行物理清理可选；miniapp iOS / Android 真机、真机 mobile CAP / OPAQUE 未验证；原「未做 NSIS 安装 /
   浏览器 / 人工三端闭环」已由 2026-12-16 三端手工证据覆盖（见 §9 与三端手册 §8，真机 / LNA / SmartScreen 仍待）；定向分批 integration 与三端最终验证见 §9（`prepush` / push 未执行）。
-  详见 [决策 O-13](../../plans/auth-module-audit-2026-12-15-decisions.md#o-13) 与
-  [夜间任务留痕](../../plans/overnight-worklog.md)。
+  详见 [决策 O-13](../../../plans/auth-module-audit-2026-12-15-decisions.md#o-13) 与
+  [夜间任务留痕](../../../plans/overnight-worklog.md)。
 
 ## 9. 2026-12-17 最终收口追记（非原快照）
 
 > 以下为 2026-12-16/17 最终收口波次的复核结论，不追改 §0–§8 的历史快照正文。逐条证据见
-> [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md) §1–§2 与
-> [最终收口计划](../../plans/auth-permission-audit-final-closure-plan.md)。
+> [遗留台账](../../../plans/auth-module-audit-2026-12-15-ledger.md) §1–§2 与
+> [最终收口计划](../../../plans/auth-permission-audit-final-closure-plan.md)。
 
 - **工程台账全部关闭**：`AU-01..AU-33` 均无开放工程行；AU-11 全量处置表覆盖 `W` / `R1` / `N12` / `R2` / `TS`
   （含已实现 / 已关闭 / 已取代 / 正式 won't-do 与依据），不再是「本轮未声称关闭」的悬挂状态。
@@ -191,7 +191,7 @@
   `PolicyCatalogGroups` render-key 组件 + jsdom 回归测试修复；fresh-seed 通道全关 / `JSON.parse(undefined)`
   回归已由 `policy-center-fresh-defaults` / `fresh-startup-preheat` 覆盖。
 - **已执行的三端与自动化最终验证（2026-12-17；修复波次前基线）**：最终门禁（定向分批）读数见
-  [最终收口计划 §4](../../plans/auth-permission-audit-final-closure-plan.md)：server unit / architecture
+  [最终收口计划 §4](../../../plans/auth-permission-audit-final-closure-plan.md)：server unit / architecture
   339 文件 / 3340 passed / 1 skipped，contract 153，admin 328，miniapp 530，desktop 198 + loopback 4，
   mobile-app 207，tooling scripts 1256 passed / 4 skipped、release 249；真实 PG/Redis Batch A 21/199、
   Batch B 22/194、role API 1/8、server-e2e 5/46（3 skipped）、`test:security` 39/321；全部隔离 run DB0
@@ -204,21 +204,21 @@
   9 截图 + 530 单测（MFA trusted-switch 边界如实记录、未伪造）。证据在 gitignored
   `verification-artifacts/2026-12-17-auth-closure/`（三端 `final-evidence.md` + README 索引 +
   `round1/20261216-evidence/` 历史证据），逐项见
-  [三端闭环手册](../../monorepo/three-end-closed-loop-verification.md) §8。**未执行**：真机 / OS 深链 /
+  [三端闭环手册](../../../monorepo/three-end-closed-loop-verification.md) §8。**未执行**：真机 / OS 深链 /
   Chromium LNA 权限弹窗 / SmartScreen / 微信真机、多副本部署拓扑与 staging 演练、30 天生产观察、旧身份行 /
   旧配置清理、`prepush` / push（本地 commit 已完成 26 个，未 push）。这些属外部发布运维 / 人工门禁，不以自动化结果冒充。
   三端手工证据为修复波次前基线；修复后由完整自动化 + desktop loopback Playwright 复核（见 §10），未重拍手工三端。
 - **文档 / ADR / 调研**：新增 ADR 0047（多实例工程边界）、0048（TOTP 与 app realm）、0049（桌面 loopback）；
   ADR 0040/0042/0043–0046 追记；新增收口决策调研、最终收口计划并登记 sidebar / index；文档门禁结果见
-  [夜间任务留痕](../../plans/overnight-worklog.md) 2026-12-17 节。
+  [夜间任务留痕](../../../plans/overnight-worklog.md) 2026-12-17 节。
 
 ## 10. 2026-12-17 独立多轮复审与修复波次追记（非原快照）
 
 > 独立多轮复审（Round 1 五路并行 reviewer + 独立对抗探针；Round 2 复审 / 对抗复跑）发现 P1 / P2
 > （无 P0）与残余问题；全部在本地工作区修复波次修复（未提交，未 push），修复后全量自动化最终门禁通过。
-> 逐项证据见 [最终收口计划 §7](../../plans/auth-permission-audit-final-closure-plan.md)、
-> [决策 O-27](../../plans/auth-module-audit-2026-12-15-decisions.md) 与
-> [夜间任务留痕](../../plans/overnight-worklog.md) 2026-12-17 节。
+> 逐项证据见 [最终收口计划 §7](../../../plans/auth-permission-audit-final-closure-plan.md)、
+> [决策 O-27](../../../plans/auth-module-audit-2026-12-15-decisions.md) 与
+> [夜间任务留痕](../../../plans/overnight-worklog.md) 2026-12-17 节。
 
 - **复审结论**：Round 1 发现 P1 / P2（无 P0）；Round 2 发现残余（FunctionalGuard 完整形状 fail-closed、
   Redis 有界连接 / 退出、TOTP 绑定并发唯一索引 / 迁移等）；全部修复后自动化门禁全绿。无已确认未处理 P0。

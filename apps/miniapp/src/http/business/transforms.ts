@@ -6,9 +6,10 @@ import type {
   RequestTransforms,
 } from '@walnut/request/types'
 import { SecurityRoutes } from '@walnut/contract'
+import { CryptoError } from '@walnut/crypto-sdk'
 import { recoverDeviceRegistration } from '@/api/sign-handshake'
 import { ensureDeviceRsa, fillDeviceRandomBytes, getDeviceRsaProvider } from '@/utils/device-rsa'
-import { decryptV1ResponseField, encryptV1RequestField, V1EnvelopeError } from '@/utils/v1-envelope'
+import { decryptV1ResponseField, encryptV1RequestField } from '@/utils/device-v1'
 
 /**
  * miniapp 字段加密 transforms（Round6 四端统一 v1 信封；与 admin `createAdminTransforms` 同语义）：
@@ -81,7 +82,7 @@ export function createServerRsaPubKeyLoader(getClient: () => Axios): () => Promi
     if (serverRsaPubKey !== '') return serverRsaPubKey
     const value = await getClient().get<string>({ url: SecurityRoutes.RSA_PUBLIC_KEY })
     if (typeof value !== 'string' || !value.startsWith(PUBLIC_PEM_HEADER)) {
-      throw new V1EnvelopeError('parse', '[miniapp] server RSA public key is malformed')
+      throw new CryptoError('invalid-input', { stage: 'parse' })
     }
     serverRsaPubKey = value
     return value
@@ -146,8 +147,8 @@ export function createMiniAppTransforms(deps: MiniAppTransformsDeps): RequestTra
             )
           } catch (error) {
             // 响应字段解密失败：fail-closed（保留原始错误阶段，不返回密文冒充明文）。
-            if (error instanceof V1EnvelopeError) throw error
-            throw new V1EnvelopeError('parse', '[miniapp] encrypted response field is malformed')
+            if (error instanceof CryptoError) throw error
+            throw new CryptoError('invalid-input', { stage: 'parse' })
           }
         }
       }

@@ -13,11 +13,6 @@
 | [签名与加密体系](./sign.md)       | 密钥根、v2 / v3 / v3-pre 请求签、响应签、step-up ticket、字段信封、SDK 现状与 P-256 落地状态 |
 | [OPAQUE 认证](./opaque.md)        | OPAQUE 口令认证流程与跨端实现                                                                |
 
-## 内部规范（非用户文档）
-
-- [Shared 文档编写规范](./WRITING_GUIDE.md) —— **内部规范，非用户文档**。只约束本目录技术文档的
-  章节结构与写法，不是产品功能说明。
-
 ## 相关
 
-- [内容总览](/content) ｜ [后端：Guard 链与安全](/content/backend/modules/security) ｜ [权限与安全](/content/backend/permissions/) ｜ [ADR 索引](/content/adr/)
+- [内容总览](/content) ｜ [后端：Guard 链与安全](/content/backend/modules/security) ｜ [权限与安全](/content/backend/permissions/) ｜ [ADR 索引](/content/adr/) ｜ [文档怎么更新](/content/start/contributing)

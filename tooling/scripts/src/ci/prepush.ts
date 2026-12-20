@@ -211,6 +211,12 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: '根 `AGENTS.md` / `CLAUDE.md` / 包级指引是**每次会话都进上下文**的常驻内容，膨胀了会挤掉别的东西；预算用不到一半同样算失败（那种预算已经失效）。',
   },
   {
+    id: 'doc-norm',
+    label: '文档规范（docType / 历史字眼 / 文字墙 / 页长 / 可达性，baseline 棘轮）',
+    argv: ['lint:doc-norm'],
+    why: '前四道 docs 闸只管「形态与真实性」：没人拦现行页里的 Round 追记、千字段落、巨表与孤儿页。这一条按 `docType` 判现行 / 冻结，只挡**新增**违规（存量在 baseline 里，收紧后用 `--write-baseline` 更新）。',
+  },
+  {
     id: 'emoji',
     label: '注释与常驻文档里不许有 emoji（跨所有被跟踪文本文件）',
     argv: ['lint:emoji'],

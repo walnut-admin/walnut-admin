@@ -335,7 +335,6 @@ exports[`contract snapshots > cookie keys never change silently 1`] = `
   "CAPJS_TOKEN": "CAPJS_TOKEN",
   "DEVICE_ID": "DEVICE_ID",
   "RT_JTI": "RT_JTI",
-  "SIGN_TICKET": "SIGN_TICKET",
 }
 `;
 
@@ -832,6 +831,7 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "DESKTOP_SUMMARY_SIGN_ALG",
   "DESKTOP_SUMMARY_SIGN_CONTEXT",
   "DESKTOP_SUMMARY_VERSION",
+  "DEVICE_ID_PATTERN",
   "DEVICE_IP_HISTORY_MAX_SIZE",
   "DataScope",
   "DefaultAbsoluteTtlSeconds",
@@ -947,6 +947,7 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "USER_NICKNAME_MAX_LENGTH",
   "UUID_PATTERN",
   "VERIFY_CODE_LENGTH",
+  "WALNUT_DEVICE_ID_PREFIX",
   "WalnutAdminConstAppCacheType",
   "WalnutAdminConstAppHTTPMethods",
   "WalnutAdminConstAppResponseCode",
@@ -1009,6 +1010,7 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "isResponseSignSignFreeRequired",
   "isUuid",
   "isValidAllowedLoginChannels",
+  "isValidDeviceId",
   "isWalnutAdminClientType",
   "isWalnutAdminLoginChannel",
   "isWalnutAdminRealm",
@@ -1041,8 +1043,6 @@ exports[`contract snapshots > request header names never change silently 1`] = `
   "RES_TIME": "X-Response-Time",
   "SERIAL": "X-Serial",
   "SIGN": "X-Sign",
-  "SIGN_KEY_ID": "X-Sign-Key-Id",
-  "SIGN_MODE": "X-Sign-Mode",
   "SIGN_TICKET": "X-Sign-Ticket",
   "SIGN_VERSION": "X-Sign-Version",
   "TIMESTAMP": "X-Timestamp",

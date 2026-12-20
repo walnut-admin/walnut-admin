@@ -102,7 +102,7 @@ const FIELD_ASSIGNMENT = new RegExp(
  * 值止于 `;` 或空白 —— cookie 的分隔符，不会吃进下一个键。
  */
 const COOKIE_ASSIGNMENT =
-  /\b(DEVICE_ID|CAPJS_TOKEN|SIGN_TICKET|RT_JTI|AT_JTI|ACCESS_TOKEN|REFRESH_TOKEN)\s*=\s*[^;\s&'"}\],]+/gi
+  /\b(DEVICE_ID|CAPJS_TOKEN|RT_JTI|AT_JTI|ACCESS_TOKEN|REFRESH_TOKEN)\s*=\s*[^;\s&'"}\],]+/gi
 
 /** `Bearer <token>`（Authorization 值已被整段杀掉，这里兜底「裸写在消息里」的形态） */
 const BEARER_TOKEN = /\bBearer\s+[\w.~+/=-]{6,}/gi

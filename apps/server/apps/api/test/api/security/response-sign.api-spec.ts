@@ -3,8 +3,6 @@ import type { WalnutApiClient } from '../helpers/api-client'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync, randomUUID } from 'node:crypto'
-import { ConfigService } from '@nestjs/config'
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient as WalnutApiClientClass } from '../helpers/api-client'
 import {
@@ -130,12 +128,6 @@ describe('高价值响应签名 X-Response-Sign（真实 HTTP / 隔离 PG+Redis�
 
   beforeAll(async () => {
     app = await createApiApp()
-    // 本 spec 含 v1 历史用例，显式以 dual 运行（不依赖 Round8 默认 required）；dual = v1/v2 双读 +
-    // 高敏清单 required v2，前面的 v2 用例同样成立。只改本 app 内存配置对象（不用 beforeAll 的
-    // vi.spyOn：共享 vitest 预设 restoreMocks=true 会在每个 test 前还原 spy）；不改 env / 源码。
-    const signV2Config = app.get(ConfigService).get<{ mode?: string }>('app.signV2')
-    if (signV2Config === undefined) throw new Error('app.signV2 config missing')
-    signV2Config.mode = 'dual'
     api = await WalnutApiClientClass.create(app)
     fixture = await registerRootUserFixture(app, api.pgDataSource, `resp-sign-${seed8}`)
     api.setAuth(await performHttpOpaqueLogin(api, app, fixture))
@@ -287,24 +279,6 @@ describe('高价值响应签名 X-Response-Sign（真实 HTTP / 隔离 PG+Redis�
   it('非白名单端点（GET /auth/permissions）→ 无 X-Response-Sign，无 no-store', async () => {
     const res = await api.root('GET', api.apiPath('/auth/permissions'))
     expectOk(res, 'permissions')
-    expect(res.headers[RESPONSE_SIGN_HEADER]).toBeUndefined()
-    expect(res.headers['cache-control']).not.toBe('no-store')
-  })
-
-  it('旧端 v1 请求打白名单端点（GET /auth/sessions）→ 20000 但不签发（响应签名只跟 v2 dual-factor 上下文）', async () => {
-    // 本 spec 显式 dual 模式（见 beforeAll）：混合版本灰度 / 回滚期 v1 请求仍是合法请求
-    // （/auth/sessions 不在 required-v2 清单），但没有 `req.walnutSignV2` → 不得签、不得 no-store；
-    // Round8 默认 required 下 v1 一律 40112（见下一条与 sign-guard spec）。
-    const res = await api.rootV1('GET', api.apiPath('/auth/sessions'))
-    expectOk(res, 'v1 sessions request remains accepted')
-    expect(res.headers[RESPONSE_SIGN_HEADER]).toBeUndefined()
-    expect(res.headers['cache-control']).not.toBe('no-store')
-  })
-
-  it('高敏端点 required-v2：root + v1 签名打 GET /auth/keys → 40112（不降级，也不签响应）', async () => {
-    // 显式 dual 模式下 `/auth/keys` 在高敏清单里：旧端 v1 必须被拒（不能靠 v1 绕过 v2 保护）。
-    const res = await api.rootV1('GET', api.apiPath('/auth/keys'))
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
     expect(res.headers[RESPONSE_SIGN_HEADER]).toBeUndefined()
     expect(res.headers['cache-control']).not.toBe('no-store')
   })

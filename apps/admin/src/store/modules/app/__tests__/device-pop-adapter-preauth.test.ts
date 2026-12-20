@@ -1,4 +1,4 @@
-import type { SignInitialPreAuthKeyInput, SignInitialRequestInput } from '../sign-initial-pop'
+import type { SignInitialPreAuthKeyInput, SignInitialRequestInput } from '../device-pop-adapter'
 import { webcrypto } from 'node:crypto'
 import {
   bytesToBase64,
@@ -10,7 +10,7 @@ import { createP256Provider, verifyP256Sha256 } from '@walnut/crypto-sdk/p256'
 import { buildPreAuthKeyPopRaw } from '@walnut/sign-sdk/protocol'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { generatePreAuthKeyRecord } from '@/utils/http/business/preauth-crypto'
-import { registerSignPublicKeyWithProof, SignInitialProofError } from '../sign-initial-pop'
+import { registerSignPublicKeyWithProof, SignInitialProofError } from '../device-pop-adapter'
 
 /**
  * pre-auth B2：设备 RSA `/security/sign/challenge` + `/initial` 合并可选 `preAuthKey`：
@@ -79,6 +79,7 @@ describe('registerSignPublicKeyWithProof：preAuthKey 并入 RSA PoP 登记', ()
       },
       requestInitial: async (input) => {
         initialCalls.push(input)
+        return true
       },
     })
 
@@ -151,6 +152,7 @@ describe('registerSignPublicKeyWithProof：preAuthKey 并入 RSA PoP 登记', ()
       }),
       requestInitial: async (input) => {
         initialCalls.push(input)
+        return true
       },
     })
 
@@ -207,6 +209,7 @@ describe('registerSignPublicKeyWithProof：preAuthKey 并入 RSA PoP 登记', ()
       }),
       requestInitial: async (input) => {
         initialCalls.push(input)
+        return true
       },
     }).catch((reason: unknown) => reason)
 
@@ -234,6 +237,7 @@ describe('registerSignPublicKeyWithProof：preAuthKey 并入 RSA PoP 登记', ()
       },
       requestInitial: async (input) => {
         initialCalls.push(input)
+        return true
       },
     })
 
