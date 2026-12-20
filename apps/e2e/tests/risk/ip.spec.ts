@@ -16,6 +16,7 @@ import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import {
   AppRoutes,
   AuthRoutes,
+  ClientType,
   SystemEndpointRoutes,
   SystemRoutes,
   WalnutAdminConstAppResponseCode,
@@ -35,8 +36,10 @@ test.describe('IP 黑名单', { tag: '@risk' }, () => {
     browser,
   }) => {
     const bannedIp = uniqueLocalIp()
-    // 名单的读写走 root 权限 + 服务端的缓存刷新端点（与真实写通道同一条缓存失效链路）
-    const client = await rootClient()
+    // 名单读写走 root 权限 + 服务端缓存刷新端点。UI 登录（admin-web，同 admin 账号）在默认
+    // `onNewLogin=replace(same_client)` 下会替换 root 会话（1e093606 → 旧 AT 40101）；
+    // 改用真实 admin-desktop 端声明与浏览器会话并存，不改服务端策略。
+    const client = await rootClient({ clientType: ClientType.ADMIN_DESKTOP })
 
     const originalList = await withPg((pg) => readPermanentIpBlacklist(pg))
     let restored = false

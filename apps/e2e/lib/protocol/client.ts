@@ -46,6 +46,55 @@ export interface WalnutAuthTokens {
   sessionKey: string
 }
 
+/**
+ * 40119 `meta` 里与 step-up 相关的挑战描述符（server `assertSensitiveTicket` 下发）。
+ * `availableMethods` / `challengeId` 都是服务端事实，客户端只读不改。
+ */
+export interface SensitiveChallengeDescriptor {
+  challengeId: string
+  level: string
+  operationType: string
+  availableMethods: string[]
+}
+
+/**
+ * `rootWithStepUp` 的凭据选择。缺省：mfa + 本客户端已登记的 TOTP secret（经共享账本
+ * `freshTotpCode` 取新时间步的码）。备用码 / email / sms 等显式凭据由调用方传入。
+ */
+export interface SensitiveStepUpOptions {
+  /** 指定验证方式（必须在该 40119 的 availableMethods 里） */
+  method?: string
+  /** 显式凭据（TOTP 六位码 / 备用码 / email 或 sms 验证码）；缺省按 method=mfa 用 totpSecret 现算 */
+  credential?: string
+}
+
+/** 从 40119 的 meta 解析挑战描述符；缺关键键返回 null（不猜、不补默认值） */
+function parseSensitiveChallenge(
+  meta: Record<string, unknown> | undefined,
+): SensitiveChallengeDescriptor | null {
+  if (meta === undefined) return null
+  const { challengeId, level, operationType, availableMethods } = meta
+  if (
+    typeof challengeId !== 'string' ||
+    challengeId === '' ||
+    typeof level !== 'string' ||
+    level === '' ||
+    typeof operationType !== 'string' ||
+    operationType === '' ||
+    !Array.isArray(availableMethods)
+  ) {
+    return null
+  }
+  return {
+    challengeId,
+    level,
+    operationType,
+    availableMethods: availableMethods.filter(
+      (method): method is string => typeof method === 'string' && method !== '',
+    ),
+  }
+}
+
 interface RequestOptions {
   body?: unknown
   /** false = 不发签名头（sign-free 引导端点） */
@@ -129,6 +178,8 @@ export class WalnutProtocolClient {
   private serverRsaPubKeyPem: string | null = null
   /** 登录口令：MFA 首绑等敏感操作需要再用旧口令换一次性再认证 ticket */
   private credential: { userName: string; password: string } | null = null
+  /** 已绑定 TOTP 的 secret（sensitive step-up 现算码用；bindTotp / verifyTotpForDevice 登记） */
+  private totpSecret: string | null = null
 
   private readonly apiBase: string
   /**
@@ -386,6 +437,137 @@ export class WalnutProtocolClient {
   }
 
   /**
+   * 显式登记本客户端的 TOTP secret（sensitive step-up 用）。
+   * `verifyTotpForDevice` / `bindTotpWithBackupCodes` 会自动登记；本方法给其它已拿到 secret 的场景。
+   */
+  setTotpSecret(secret: string): void {
+    this.totpSecret = secret === '' ? null : secret
+  }
+
+  /**
+   * 已登录 + 真实 sensitive step-up 的 root 请求（一次性 X-Sign-Ticket）：
+   * 40119 → `POST /security/sensitive/verify`（TOTP 新时间步码换票）→ 同一请求带票重放一次。
+   * 首次无票被拒的 challenge 绑定 user/device/sid/realm/action/resourceHash/bodyHash；
+   * 本方法不写 Redis、不绕过校验，重放失败按真实业务错误抛出；首次即成功则直接返回。
+   */
+  async rootWithStepUp<T = Record<string, unknown>>(
+    method: HttpMethod,
+    path: string,
+    body?: unknown,
+    options: { headers?: Record<string, string>; stepUp?: SensitiveStepUpOptions } = {},
+  ): Promise<T> {
+    const headers = options.headers ?? {}
+
+    try {
+      return await this.root<T>(method, path, body, headers)
+    } catch (error) {
+      if (
+        !(error instanceof WalnutProtocolRequestError) ||
+        error.code !==
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED
+      ) {
+        throw error
+      }
+
+      const challenge = parseSensitiveChallenge(error.meta)
+      if (challenge === null) {
+        throw new Error(
+          `[e2e/protocol] ${method} ${path} 40119 的 meta 缺 challengeId/level/operationType/availableMethods：` +
+            `${JSON.stringify(error.meta)}`,
+          { cause: error },
+        )
+      }
+
+      const issued = await this.issueSensitiveTicket(challenge, options.stepUp)
+      return await this.root<T>(method, path, body, {
+        ...headers,
+        [RequestHeaders.SIGN_TICKET]: issued.ticket,
+      })
+    }
+  }
+
+  /** 为刚拿到的 40119 challenge 走真实 verify 换一次性 ticket（失败按真实业务错误抛出） */
+  private async issueSensitiveTicket(
+    challenge: SensitiveChallengeDescriptor,
+    options: SensitiveStepUpOptions = {},
+  ): Promise<{ ticket: string; expiresAt: number }> {
+    const method = this.resolveStepUpMethod(challenge, options)
+
+    let credential: string
+    if (options.credential !== undefined && options.credential !== '') {
+      credential = options.credential
+    } else if (method === 'mfa' && this.totpSecret !== null) {
+      // 与登录链 / verifyTotpForDevice 共用时间步账本：服务端 TOTP 时间步只能成功一次
+      credential = await freshTotpCode(this.totpSecret)
+    } else {
+      throw new Error(
+        `[e2e/protocol] 无法为 40119 提供凭据（availableMethods=${challenge.availableMethods.join(',') || '<空>'}，` +
+          `method=${method}）：未登记 TOTP secret（先 bindTotp / verifyTotpForDevice）且未显式传 stepUp.credential`,
+      )
+    }
+
+    const issued = await this.root<{ ticket?: unknown; expiresAt?: unknown }>(
+      'POST',
+      SecurityRoutes.SENSITIVE_VERIFY,
+      {
+        level: challenge.level,
+        operationType: challenge.operationType,
+        method,
+        credential,
+        challengeId: challenge.challengeId,
+      },
+    )
+
+    if (typeof issued.ticket !== 'string' || issued.ticket === '') {
+      throw new Error(
+        `[e2e/protocol] /security/sensitive/verify 响应缺 ticket：${JSON.stringify(issued)}`,
+      )
+    }
+
+    return {
+      ticket: issued.ticket,
+      expiresAt: typeof issued.expiresAt === 'number' ? issued.expiresAt : 0,
+    }
+  }
+
+  /**
+   * 从 40119 的 availableMethods 选一个本客户端能满足的验证方式：
+   * 显式 method 优先（必须可用）；否则有 TOTP 凭据时选 mfa；仅一种可用方式时交给凭据解析报错。
+   */
+  private resolveStepUpMethod(
+    challenge: SensitiveChallengeDescriptor,
+    options: SensitiveStepUpOptions,
+  ): string {
+    const { availableMethods } = challenge
+
+    if (options.method !== undefined) {
+      if (!availableMethods.includes(options.method)) {
+        throw new Error(
+          `[e2e/protocol] stepUp.method=${options.method} 不在该 40119 的 availableMethods ` +
+            `[${availableMethods.join(', ')}] 里`,
+        )
+      }
+      return options.method
+    }
+
+    if (
+      availableMethods.includes('mfa') &&
+      (options.credential !== undefined || this.totpSecret !== null)
+    ) {
+      return 'mfa'
+    }
+
+    if (availableMethods.length === 1) {
+      return availableMethods[0]!
+    }
+
+    throw new Error(
+      `[e2e/protocol] 40119 可用方式 [${availableMethods.join(', ')}] 中没有本客户端可自动完成的 mfa；` +
+        '请显式传 stepUp.method + stepUp.credential',
+    )
+  }
+
+  /**
    * 真实三步引导：设备登记 → CAP → 签名握手（顺序与 browser bootstrap 一致）。
    *
    * `headers` 只作用于**设备登记**那一次请求（IP 矩阵用例用它指定 XFF；CAP 与握手请求
@@ -636,6 +818,9 @@ export class WalnutProtocolClient {
       this.auth = { ...this.auth, accessToken: verified.accessToken }
     }
 
+    // 后续敏感端点 step-up（例如 M4 的 TOTP 解绑）用这枚刚绑定的 secret 出码
+    this.totpSecret = generated.secret
+
     return { secret: generated.secret, backupCodes: bound.backupCodes }
   }
 
@@ -651,7 +836,9 @@ export class WalnutProtocolClient {
   ): Promise<void> {
     // 新设备登录验证用的是**已绑定**的 secret：必须经共享账本拿新时间步的码，
     // 不能直接 generateSync（同一 30s 窗口内上一条用例 / UI 登录的码已被服务端认领）。
-    return this.verifyMfaCode(await freshTotpCode(totpSecret), options)
+    await this.verifyMfaCode(await freshTotpCode(totpSecret), options)
+    // 之后对敏感端点的 step-up 复用同一 secret（freshTotpCode 会继续避让已用时间步）
+    this.totpSecret = totpSecret
   }
 
   /**

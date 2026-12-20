@@ -186,6 +186,13 @@ scan_backend_logs() {
 #     爬虫只会多一次误报，误伤真实浏览器就是漏报。
 BOT_UA_RE='OAI-SearchBot|GPTBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|anthropic-ai|PerplexityBot|Perplexity-User|CCBot|Google-Extended|Applebot-Extended|Bytespider|Amazonbot|meta-externalagent|cohere-ai|Diffbot|ImagesiftBot|Omgilibot|YouBot|Googlebot|Google-InspectionTool|bingbot|BingPreview|YandexBot|DuckDuckBot|Baiduspider|Applebot|PetalBot|Sogou web spider|360Spider|YisouSpider|AhrefsBot|SemrushBot|MJ12bot|DotBot|BLEXBot|DataForSeoBot|facebookexternalhit|Twitterbot|Slackbot|Discordbot|TelegramBot|masscan|Nmap|sqlmap|Nikto|WPScan|Nuclei|zgrab|Censys|Shodan'
 
+# 2026-12-20 0.3.1 首次 Deploy 实测：外部扫描器带通用 UA `Mozilla/5.0` 探测
+# `/boaform/adminformLogout//boaform/admin/login.asp`，nginx 返回 500 → UA 名单认不出，又被算成应用 5xx。
+# 这些请求路径不是本应用路由（同源 SecurityGuard 永久黑名单 + 常见路由器/框架扫描前缀）；按**请求行
+# 路径**排除，与 UA 无关。只列明确的扫描/探测前缀（段边界），不排除 `/`、`/auth`、`/api/*`、`/robots.txt`
+# 等应用/正常探测路径 —— 真实浏览器、未知 UA 在这些路径上的 5xx 仍 fail-closed。
+SCAN_PATH_TOKENS='admin|phpmyadmin|wp-admin|wp-login|wp-content|wp-includes|\.env|\.git|config|backup|console|actuator|manager|webadmin|boaform|cgi-bin|vendor/phpunit|HNAP1|setup\.cgi|GponForm|druid|solr|nacos'
+
 scan_http_logs() {
   local c logs matched noise filtered rc n nb
   # 5xx 行 + quoted referer 为 `-` 或自家域名（字段位置对应 log_format main）
@@ -194,23 +201,26 @@ scan_http_logs() {
   # 在 app_5xx_re 后面再拼一个「UA 字段」的引号段 —— 只认 UA 字段里的 token，不认 URL/referer 里的字样
   # （免得请求路径里写个 `/Googlebot` 就能豁免真实 5xx）。
   local bot_5xx_re="${app_5xx_re} \"[^\"]*(${BOT_UA_RE})[^\"]*\""
+  # 请求行 `"GET /boaform/... HTTP/1.0"` → `" 5xx`；路径第一段命中扫描前缀（带 / ? 空格 或引号边界）。
+  local scanner_5xx_re="\"(GET|POST|HEAD|PUT|DELETE|PATCH|OPTIONS) /(${SCAN_PATH_TOKENS})([/? ]|\\\")[^\"]*\" 5[0-9]{2} "
+  local noise_5xx_re="${bot_5xx_re}|${scanner_5xx_re}"
   for c in "$CONTAINER_FRONTEND" "$CONTAINER_NGINX"; do
     logs="$(docker logs --tail 300 "$c" 2>&1 || true)"
     matched="$(printf '%s\n' "$logs" | grep -E "$app_5xx_re" || true)"
     [ -n "$matched" ] || continue
-    noise="$(printf '%s\n' "$matched" | grep -Ei "$bot_5xx_re" || true)"
+    noise="$(printf '%s\n' "$matched" | grep -Ei "$noise_5xx_re" || true)"
     if [ -n "$noise" ]; then
       nb="$(printf '%s\n' "$noise" | grep -c . || true)"
       nb="${nb:-0}"
-      say "容器 $c 有 $nb 条已知爬虫/扫描 UA 的 5xx，已排除出本应用判据（不计入失败）："
+      say "容器 $c 有 $nb 条已知爬虫 UA / 扫描器路径的 5xx，已排除出本应用判据（不计入失败）："
       printf '%s\n' "$noise" | tail -n 3 | sed 's/^/   | /'
     fi
-    filtered="$(printf '%s\n' "$matched" | grep -Eiv "$bot_5xx_re")"
+    filtered="$(printf '%s\n' "$matched" | grep -Eiv "$noise_5xx_re")"
     rc=$?
     # grep 退出 1 = 剩下的全是爬虫噪声（正常）；退出 >1 = grep 自己出错（正则写坏 / IO 错）。
     # 后者不能因为「过滤失败」就静默放行 —— 回退到未过滤的原始 5xx 集合（fail-closed）。
     if [ "$rc" -gt 1 ]; then
-      say "警告：爬虫 UA 过滤失败（grep exit $rc），按未过滤的 5xx 判据处理"
+      say "警告：爬虫 UA / 扫描器路径过滤失败（grep exit $rc），按未过滤的 5xx 判据处理"
       filtered="$matched"
     fi
     n="$(printf '%s\n' "$filtered" | grep -c . || true)"

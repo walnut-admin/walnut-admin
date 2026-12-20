@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Page, Request, Response } from '@playwright/test'
 import { Buffer } from 'node:buffer'
 import { deleteLoginableUser } from '../../lib/account-fixtures.ts'
 import { openDevice, resolveDeviceId, trackDevice } from '../../lib/device-fixtures.ts'
@@ -12,6 +12,7 @@ import {
 } from '../../lib/pg.ts'
 import { WalnutProtocolRequestError } from '../../lib/protocol/client.ts'
 import {
+  ClientType,
   LockModeConst,
   SystemEndpointRoutes,
   WalnutAdminConstAppResponseCode,
@@ -26,6 +27,7 @@ import {
 } from '../../lib/redis.ts'
 import {
   captureEnvelopes,
+  completeSensitiveVerifyWithTotp,
   loginViaUI,
   navigateInApp,
   verifyMfaIfPresent,
@@ -75,10 +77,80 @@ interface ServerEnvelope<T = Record<string, unknown>> {
   }
 }
 
-/** 登录态下的设置页：security 模式 + 锁屏密码 + 跨设备开关，并返回保存请求体 */
+interface SavedLockPreference {
+  /** 被重放的那次 PATCH 的实际 body（可能含密文信封） */
+  requestBody: Record<string, unknown>
+  /** 保存成功后 store 重拉的 GET read 响应壳（未等 read 时为 null） */
+  readBody: ServerEnvelope<{ lockPwdSet?: boolean; lockMode?: string }> | null
+}
+
+function isPreferenceRequest(request: Request): boolean {
+  return request.method() === 'PATCH' && request.url().endsWith(PREFERENCE_API_PATH)
+}
+
+function isPreferenceResponse(response: Response): boolean {
+  return response.request().method() === 'PATCH' && response.url().endsWith(PREFERENCE_API_PATH)
+}
+
+/**
+ * 点「保存」走完锁屏偏好真实链路：无票首腿 40119 → VerifyAuth 弹窗 TOTP step-up →
+ * 运行时带 X-Sign-Ticket 重放原 PATCH → store 重拉 read。
+ * 返回重放那次 PATCH 的请求体（Q10 密文断言用）与 read 响应壳。
+ */
+async function saveLockPreference(
+  page: Page,
+  totpSecret: string,
+  options: { waitForRead?: boolean } = {},
+): Promise<SavedLockPreference> {
+  const firstRequest = page.waitForRequest(isPreferenceRequest)
+  const firstResponse = page.waitForResponse(isPreferenceResponse)
+  const readPromise =
+    options.waitForRead === true
+      ? page.waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' && response.url().endsWith(READ_API_PATH),
+        )
+      : null
+
+  await page.getByTestId('lock-settings-save').click()
+
+  let request = await firstRequest
+  let response = await firstResponse
+  let body = (await response.json()) as ServerEnvelope<boolean>
+
+  if (body.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED) {
+    // 40119 首腿被请求运行时挂起（等 step-up 结果）：先挂好重放请求 / 响应的等待，再在
+    // VerifyAuth 弹窗里用共享账本分配的 TOTP 新时间步码完成验证。
+    const replayRequest = page.waitForRequest(isPreferenceRequest)
+    const replayResponse = page.waitForResponse(isPreferenceResponse)
+    await completeSensitiveVerifyWithTotp(page, totpSecret)
+    ;[request, response] = await Promise.all([replayRequest, replayResponse])
+    body = (await response.json()) as ServerEnvelope<boolean>
+  }
+
+  expect(body.code, `保存锁屏偏好失败：${body.msg ?? ''}`).toBe(
+    WalnutAdminConstAppResponseCode.SUCCESS,
+  )
+
+  let readBody: SavedLockPreference['readBody'] = null
+  if (readPromise !== null) {
+    readBody = (await (await readPromise).json()) as ServerEnvelope<{
+      lockPwdSet?: boolean
+      lockMode?: string
+    }>
+    expect(readBody.code, '保存后重拉锁屏偏好失败').toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+  }
+
+  return {
+    requestBody: JSON.parse(request.postData() ?? '{}') as Record<string, unknown>,
+    readBody,
+  }
+}
+
+/** 登录态下的设置页：security 模式 + 锁屏密码 + 跨设备开关，并返回重放后的保存请求体 */
 async function configureSecurityLock(
   page: Page,
-  options: { lockPwd: string; crossDevice: boolean },
+  options: { lockPwd: string; crossDevice: boolean; totpSecret: string },
 ): Promise<Record<string, unknown>> {
   // `Me` 菜单的真实路径是 `me/:tab?/:child_tab?`（useRouterParam 读 route.params，不是 query）
   await page.goto('/me/security/5')
@@ -98,32 +170,10 @@ async function configureSecurityLock(
   await page.getByTestId('lock-pwd-set').fill(options.lockPwd)
   await page.getByTestId('lock-pwd-set-confirm').fill(options.lockPwd)
 
-  const requestPromise = page.waitForRequest(
-    (request) => request.method() === 'PATCH' && request.url().endsWith(PREFERENCE_API_PATH),
-  )
-  const responsePromise = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'PATCH' && response.url().endsWith(PREFERENCE_API_PATH),
-  )
-  const readPromise = page.waitForResponse(
-    (response) => response.request().method() === 'GET' && response.url().endsWith(READ_API_PATH),
-  )
-
-  await page.getByTestId('lock-settings-save').click()
-
-  const [request, response] = await Promise.all([requestPromise, responsePromise])
-  const body = (await response.json()) as ServerEnvelope<boolean>
-  expect(body.code, `保存锁屏偏好失败：${body.msg ?? ''}`).toBe(
-    WalnutAdminConstAppResponseCode.SUCCESS,
-  )
-
   // 保存后 store.onInitLockState() 会重拉 read（L2 要求的「保存后重拉」）
-  const refreshed = await readPromise
-  const refreshedBody = (await refreshed.json()) as ServerEnvelope<{ lockPwdSet?: boolean }>
-  expect(refreshedBody.code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
-  expect(refreshedBody.data.lockPwdSet, '保存后 read 应回 lockPwdSet=true').toBe(true)
-
-  return JSON.parse(request.postData() ?? '{}') as Record<string, unknown>
+  const saved = await saveLockPreference(page, options.totpSecret, { waitForRead: true })
+  expect(saved.readBody?.data.lockPwdSet, '保存后 read 应回 lockPwdSet=true').toBe(true)
+  return saved.requestBody
 }
 
 /**
@@ -215,12 +265,19 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
   test('J1 security 全流程：信封设置 → 密码框 → 5 次失败退避 → 退避期正确口令也拒 → 回填后解锁', async ({
     browser,
   }) => {
+    // 本用例含多次 TOTP step-up（保存偏好 / 切回 default）与退避校验，TOTP 时间步串行
+    // 复用最多等 30s/次；默认 120s 不够，test.slow() 给 3x。真卡死仍会红。
+    test.slow()
+
     const root = await rootClient()
-    const {
-      user,
-      totpSecret,
-      client: protocolDevice,
-    } = await createLockTestUser(root, 'e2e-lock-j1')
+    const { user, totpSecret } = await createLockTestUser(root, 'e2e-lock-j1')
+
+    // 退避期的「另一台设备」须在 UI 登录前登录并存活：UI 登录按 replace/same_client 撤销
+    // 同账号 admin-web 协议会话；退避期内再登录又会 clearUnlockFailure 清退避。故用
+    // admin-desktop（同 realm / 同守卫，仅端类型不同）预先登录。
+    const otherDevice = await loginVerifiedDevice(user, totpSecret, {
+      clientType: ClientType.ADMIN_DESKTOP,
+    })
 
     // socket 帧监听必须在 login 之前挂：socket 在登录后的 getProfile 里建立，
     // 晚了只能看到「之后新开的」websocket，已连上的那条收不到 UNLOCK。
@@ -238,6 +295,7 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
       const preferenceBody = await configureSecurityLock(page, {
         lockPwd: LOCK_PWD,
         crossDevice: true,
+        totpSecret,
       })
       expect(preferenceBody.lockMode).toBe(LockModeConst.SECURITY)
       expect(preferenceBody.lockCrossDevice).toBe(true)
@@ -287,7 +345,7 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
       //    另一台已登录的协议设备提交正确锁屏密码 —— 40000 + retryAfterSec>0 才能证明
       let backoffError: WalnutProtocolRequestError | null = null
       try {
-        await unlockDevice(protocolDevice, LOCK_PWD)
+        await unlockDevice(otherDevice, LOCK_PWD)
       } catch (error) {
         if (error instanceof WalnutProtocolRequestError) {
           backoffError = error
@@ -351,21 +409,10 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
       await expect(page.getByTestId('lock-settings')).toBeVisible()
       await page.getByTestId('lock-mode-default').click()
 
-      const defaultSave = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'PATCH' && response.url().endsWith(PREFERENCE_API_PATH),
-      )
-      const defaultRead = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'GET' && response.url().endsWith(READ_API_PATH),
-      )
-      await page.getByTestId('lock-settings-save').click()
-      expect(((await (await defaultSave).json()) as ServerEnvelope<boolean>).code).toBe(
-        WalnutAdminConstAppResponseCode.SUCCESS,
-      )
-      expect(
-        ((await (await defaultRead).json()) as ServerEnvelope<{ lockMode?: string }>).data.lockMode,
-      ).toBe(LockModeConst.DEFAULT)
+      // 切回 default 的保存同样过敏感守卫：再走一遍 40119 → VerifyAuth(TOTP) → 带票重放
+      const savedDefault = await saveLockPreference(page, totpSecret, { waitForRead: true })
+      expect(savedDefault.requestBody.lockMode).toBe(LockModeConst.DEFAULT)
+      expect(savedDefault.readBody?.data.lockMode).toBe(LockModeConst.DEFAULT)
 
       await page.getByTestId('lock-trigger').click()
       await page.waitForURL((url) => url.pathname === '/lock', { timeout: 20_000 })
@@ -400,6 +447,9 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
   test('J2 忘记锁屏密码：口令错客户端即失败；40115 到 /mfa-verified（D3）；正确口令解锁', async ({
     browser,
   }) => {
+    // 保存偏好（40119 step-up）与 /mfa-verified 各消耗一个 TOTP 时间步，最多等 30s/次。
+    test.slow()
+
     const root = await rootClient()
     const { user, totpSecret } = await createLockTestUser(root, 'e2e-lock-j2')
     const session = await openLoggedInDevice(browser, user, totpSecret)
@@ -413,7 +463,11 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
     })
 
     try {
-      await configureSecurityLock(page, { lockPwd: LOCK_PWD, crossDevice: false })
+      await configureSecurityLock(page, {
+        lockPwd: LOCK_PWD,
+        crossDevice: false,
+        totpSecret,
+      })
 
       await page.getByTestId('lock-trigger').click()
       await expectLockPage(page)
@@ -509,6 +563,9 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
   })
 
   test('J3 root 在用户管理行内重置被锁用户 → 设备锁态解除 + 审计行', async ({ browser }) => {
+    // 协议侧写偏好要过 40119 + TOTP step-up（时间步可能需等下一窗口）。
+    test.slow()
+
     const root = await rootClient()
     const { user, client: victim } = await createLockTestUser(root, 'e2e-lock-j3')
 
@@ -576,6 +633,9 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
   })
 
   test('J4 登录即解锁：lockCrossDevice=true 全解 / false 只解本台（两态都钉）', async () => {
+    // 两次写偏好（各需 TOTP step-up）+ 两台 admin-desktop 设备登录验证，TOTP 时间步串行。
+    test.slow()
+
     const root = await rootClient()
     const { user, totpSecret, client: deviceA } = await createLockTestUser(root, 'e2e-lock-j4')
 
@@ -592,7 +652,12 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
         })
         .toBe(true)
 
-      const deviceB = await loginVerifiedDevice(user, totpSecret)
+      // admin-web 的缺省 onNewLogin=replace/same_client 会撤销同账号旧 admin-web 会话：
+      // 第二/第三台设备用 admin-desktop（同 realm、同守卫）登录，deviceA 的 admin-web
+      // 会话保持有效，后面才能继续写偏好 / 解锁；登录即解锁的用户级语义不受端类型影响。
+      const deviceB = await loginVerifiedDevice(user, totpSecret, {
+        clientType: ClientType.ADMIN_DESKTOP,
+      })
       await expect
         .poll(() => readDeviceLocked(user.userId, deviceA.deviceId), { timeout: 10_000 })
         .toBe(false)
@@ -615,7 +680,9 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
         })
         .toBe(true)
 
-      const deviceC = await loginVerifiedDevice(user, totpSecret)
+      const deviceC = await loginVerifiedDevice(user, totpSecret, {
+        clientType: ClientType.ADMIN_DESKTOP,
+      })
       expect(
         await readDeviceLocked(user.userId, deviceA.deviceId),
         '单设备偏好下，别台登录不得解锁 deviceA',

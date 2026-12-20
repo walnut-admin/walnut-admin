@@ -9,16 +9,20 @@
  * 用**构造的键名**做交叉验证，不连 Redis / PG：GC 那边解析、fixture 这边模式匹配，
  */
 import type { DeviceKeyFamily } from '../scripts/redis-gc.ts'
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { DEVICE_KEY_FAMILIES, parseDeviceKey } from '../scripts/redis-gc.ts'
 import {
   authIntentRateDeviceKeys,
   deviceScopedKeyPatterns,
+  digestLogIdentifier,
   lockCacheKey,
   mfaVerifiedDevicePattern,
   mfaVerifiedKey,
+  otpAbuseIdentifierKeys,
   realmPermissionsKey,
   riskDeviceStatePatterns,
+  riskFailedLoginKey,
   rolePermissionsKey,
   userAuthzAllPattern,
   userAuthzGenerationKey,
@@ -175,6 +179,38 @@ describe('fixture 清理键模式表', () => {
       expect(pattern).not.toBe('*')
       expect(pattern).not.toBe('*:*')
     }
+  })
+})
+
+describe('失败登录计数键（BE-17 摘要）与 OTP abuse 清理键', () => {
+  it('digestLogIdentifier 与 server 日志摘要同口径（round9 实测 admin = len=5,sha256:8c6976e5b541）', () => {
+    expect(digestLogIdentifier('admin')).toBe('len=5,sha256:8c6976e5b541')
+    expect(digestLogIdentifier('')).toBe('len=0')
+  })
+
+  it('riskFailedLoginKey 用摘要段而非标识原文，且仍被设备清理模式命中', () => {
+    const key = riskFailedLoginKey('admin', DID)
+    expect(key).toBe(`risk:failed_login:len=5,sha256:8c6976e5b541:${DID}`)
+    expect(key).not.toContain('admin')
+    expect(
+      riskDeviceStatePatterns(DID).some((pattern) => matchesPattern(key, pattern)),
+      '摘要键必须仍被设备清理模式（risk:failed_login:*:<deviceId>）命中',
+    ).toBe(true)
+  })
+
+  it('otpAbuseIdentifierKeys：4 个键按标识摘要 + 通道，email 归一化后同键', () => {
+    const digest = createHash('sha256')
+      .update('e2e-sensitive@example.com', 'utf8')
+      .digest('hex')
+      .slice(0, 16)
+    const keys = otpAbuseIdentifierKeys('email', '  E2E-Sensitive@Example.com  ')
+    expect(keys).toEqual([
+      `WALNUT_CACHE_AUTH:OTP:COOLDOWN:email:${digest}`,
+      `WALNUT_CACHE_AUTH:OTP:SEND:ID:email:${digest}`,
+      `WALNUT_CACHE_AUTH:OTP:SEND:IDD:email:${digest}`,
+      `WALNUT_CACHE_AUTH:OTP:VERIFY_FAIL:email:${digest}`,
+    ])
+    expect(keys.join(' ')).not.toContain('e2e-sensitive')
   })
 })
 

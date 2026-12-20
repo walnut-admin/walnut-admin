@@ -354,3 +354,32 @@ kResp = HKDF-SHA256(SHA256(base64decode(sessionKey)), UTF8(aesKey), "walnut-reqs
 
 - **`3w` 子域**：无代码可修（DNS 无记录）；正确入口 `www.walnut-admin.com`。若确需 `3w`，需在 DNS/CDN 侧新增别名并同步 CORS/cookie 域，不在本轮擅改。
 - **robots 500 根因**：现场无 nginx error log，仍未定位；0.3.1 上线后复测 `/robots.txt` 200 text/plain 与缺文件 404，不把「降噪 + 显式路由」写成根因修复。
+
+## 15. Round10 / 0.3.2：生产认证数据事件、40608 文案与 E2E 债清零（2026-12-20）
+
+### 15.1 两个「签名错误」不是同一件事
+
+- **DSH 内置 / 无头浏览器打开就报「sign / Not Allowed」**：无头 UA（如 `… HeadlessChrome/…`）被 `isbot` 判为 bot → `/app/monitor/user/state`、`/system/device/initial`、`/security/sign/challenge` 返回 **40608 Bot Detected**；前端把 40608 映射为 `notAllowed`，bootstrap 的 `sign` 步骤因此失败，错误屏写「失败的步骤：sign」。**没有 40112/40113 签名校验失败**；不是 DB / Redis / OPAQUE / 部署问题。普通 Chrome UA 同一路径全部 20000 → `/auth`。
+- **处理**：保留风控，**不把 HeadlessChrome / 无头 UA 加白**（UA 可伪造，加白等于给自动化开敏感路径）。`bootstrap-failure-copy.ts` 把 40608 单独展示为「当前浏览器被风控拦截 / [40608] Bot Detected …不是签名算法失败（40112/40113），也不是数据库、Redis 或 OPAQUE 密钥故障；请改用普通 Chrome/Edge/Firefox/Safari」；隐藏「重置本机密钥」；测试 2/2。
+- **生产打开页面的「sign 40667」是另一条历史问题**（Round9）：旧 localStorage deviceId + 失效 HttpOnly cookie；0.3.1 的启动自愈已修（§14），0.3.1 上线后普通窗口实测进 `/auth`。
+
+### 15.2 visitor 登不进去：生产库从未初始化凭证（不是 OPAQUE key / Redis / 部署）
+
+- **现象**：普通 Chrome + 真实 CAP 登录 visitor → 40103。生产 backend 日志：`reason: credential-missing`。
+- **DB 审计（只读；walnut_pg）**：`sys_user_identity` **0 行**（`pg_stat_user_tables.n_tup_ins=0`、`n_tup_del=0`，该库从未写入过）；`sys_user_mfa` / `sys_user_lock` / `auth_refresh_token` / `auth_device_key` / `sys_user_oauth` / `sys_user_wechat` 全 0；`sys_user` 23（admin + visitor + 21 demo.*，**无 root / developer**，root 角色 0 人）；`sys_log_auth` 176 行是 **demo bundle 种子**（不是真实登录史）；`app_key` 2 条 ACTIVE；`sys_user_role` 28。Redis `PING` PONG / dbsize 95；容器 healthy、镜像 tag v0.3.1、seed/health 成功 —— **不是 Redis、不是漏迁移/错库、不是镜像没部署**。
+- **密钥指纹**：生产运行时 `AUTH_OPAQUE_SECRET`（len 171, adfa7193c5）与本地 `.env.production` 一致 → **不是 OPAQUE serverSetup 轮换**；`APP_COOKIE_SECRET` 一致；`USER_ID_ENCRYPTION_KEY`（len 43, cf3b75deb6）与 `USER_ID_HASH_SALT`（len 43, 5b103c6ae0）与本地文件（len 44, 3a8bc68f44 / 0ff8e696ce）**不一致**（生产较新/本机陈旧或已轮换）。没有旧 identity 行可解，所以 40103 的直接原因是 `credential-missing`；但**旧 env 下生成的密文/旧备份不能直接恢复**，补建必须在生产容器内用 `/app/env-local/.env.production`。
+- **修复（显式运维，用户提供 account.txt 口令）**：从本机 dev 档案补建 root/developer（含 root/developer 角色）；root 补 email/phone 的 login+security 四条（verified/status=true）；生产容器内用生产 env 走真实 OPAQUE 注册并自验 root/developer/admin 口令（account.txt）与 visitor 公示口令 `2020abcd`。结果：`users=2, rolesInserted=2, identities=4, passwordsVerified=root,developer,admin,visitor`；修复后 `sys_user_identity` 8 行（4 password opaque-v1 + root email×2 + phone×2），`sys_user` 25；页面登录实测 visitor→`/home`，root/admin/developer 密码通过→`/mfa-required`（首次绑定 MFA；root 的 TOTP 未跨环境迁移，绑定后即可用手机/邮箱 OTP 与安全验证）。
+- **一次性运维 payload 已在 GitHub Secret 用后删除**；未把任何口令/明文身份写进仓库或报告。
+
+### 15.3 E2E 全量 19 个失败与两个 flake（0.3.2 修复）
+
+- 裸 `e2e`（default 栈，57 tests）38 passed / 19 failed；官方 E2E matrix（run 50588638405）同样：smoke / network / pages **通过**，risk 15 passed / 10 failed，journey 6 passed / 9 failed。根因（0.3.2 前）：`auth_client_policy` 默认 `onNewLogin=replace` 使「共享 authedContext root 会话 + 用例内 rootClient」互相替换（J9/J7/J8、M5、U11 等）；`PATCH /system/user/lock/preference` 等敏感动作仍是旧「设备级授权」测试假设（需真实 40119 step-up ticket）；U19/U20 把协议 cookie 搬进无 RSA 旧私钥的浏览器 context（R2-B 旧钥 proof 失败）；U12 failed_login Redis 键已摘要化；S1/S2 邮箱 OTP 被刚 bind 的 60s 冷却挡住；D4a/J8 `app.auth.deviceLogin`/`app.functional.role` 已迁 Policy Center（`sys_policy_value`），测试还读 `app_setting`。
+- **修复原则**：测试/helper 迁移到真协议（真实 TOTP step-up → X-Sign-Ticket；跨端并存用真实 `admin-desktop` clientType；浏览器自己 bootstrap 保留私钥；按摘要构造 Redis 键；仅清本用例唯一邮箱 OTP 冷却；Policy Center 读写走其 API）——**不改 onNewLogin 默认策略、不绕过 40119、不弱化服务端安全、不 skip 断言**。最终读数见 `final-round10-summary.md`。
+- **两个 flake 不是并发数据竞争**：① `rsa-purejs.test.ts` 纯 JS RSA keygen 在满载 CI 超过默认 5s（CPU 竞争；release Quality gates 实测超时、rerun 通过）→ 该重测显式 45s、断言不变；② `auth-wave-migrations.int-spec.ts` 的索引规划在空/小表 + 统计波动下选中 Seq Scan（或旧 `idx_rt_expired`）→ 事务内 `DROP idx_rt_expired`（回滚恢复）、`enable_seqscan/bitmapscan/sort=off`，只验证新部分索引；单文件 13/13 通过。
+- **post-verify 新噪声**：0.3.1 首次 Deploy 被外部扫描器 `GET /boaform/...`（通用 UA `Mozilla/5.0`）触发 nginx 500 的 5xx 命中；`post-verify.sh` 新增**请求路径**过滤 `SCAN_PATH_TOKENS`（与 UA 无关；`/`、`/auth`、`/api/*`、`/robots.txt` 不在内）；用例 26→30，30/30 通过。仍不宣称扫描器 500 根因修复。
+
+### 15.4 剩余项：建议与不做
+
+- **不做/不建议现在做**（需要单独设计/排期，不能用热修塞入 0.3.2）：设备 key 绑定 / per-session 非对称（8–15 人日试点、20–40 全端）、独立 `riskRef`/CAP 摘要绑定（2–4 人日，需定 digest/兼容）、错误壳/匿名响应签 + raw method/path（3–6 人日，改四端协议）、WebAuthn step-up（3–6 人日）、请求幂等/序列（2–4 人日 + DTO/客户端）、完整风险阶梯（5–10 人日）、mTLS、DPoP/RFC 9421（Round8 A 暂不立项、条件触发）、开源自托管、R1b。批量 ticket 无价值；SignGuard 拆分为低 ROI 工程债。
+- **建议下一轮优先**（若用户要立项）：R2-B native reset UI / miniapp 自动 reset E2E（2–4 人日，丢钥用户当前需重登）；`riskRef`（2–4 人日，若需要跨路由复用风险判定）；WebAuthn step-up（若产品要 passkey）。所有身份/安全类改动仍需生产 env 指纹与 `db:credential-check` 核查。
+- 生产数据核查建议固化：新库/恢复库/数据平面部署后必须 `pnpm walnut db:credential-check` + `sys_user_identity` 非空 + root/developer 存在性检查；本次事故就是缺这一步（`sys_log_auth` 的 demo 数据造成「曾经能登录」的假象）。

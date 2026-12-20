@@ -10,13 +10,27 @@ import { readCredentials } from '../../scripts/env.ts'
  */
 import { trackDevice, uniqueLocalIp } from '../device-fixtures.ts'
 import { WalnutProtocolClient } from './client.ts'
+import type { ClientType } from './contract.ts'
 
-export async function rootClient(): Promise<WalnutProtocolClient> {
+export type RootClientType = (typeof ClientType)[keyof typeof ClientType]
+
+/**
+ * `clientType` 缺省 admin-web；U11/U18 需与 admin-web 浏览器设备并存时传 admin-desktop：
+ * 1e093606 起默认 `onNewLogin=replace(same_client)` 会替换同端旧会话（旧 AT 40101）。
+ * 走真实协议已支持的端声明（同 admin realm，同一套签名 / CAP / MFA 守卫），不改服务端策略。
+ */
+export async function rootClient(
+  options: { clientType?: RootClientType } = {},
+): Promise<WalnutProtocolClient> {
   const credentials = readCredentials()
   const client = new WalnutProtocolClient({ realIp: uniqueLocalIp() })
   await client.bootstrap()
   trackDevice(client.deviceId)
-  await client.login(credentials.userName, credentials.password)
+  await client.login(
+    credentials.userName,
+    credentials.password,
+    options.clientType === undefined ? {} : { clientType: options.clientType },
+  )
   await client.verifyTotpForDevice(credentials.totpSecret)
   return client
 }

@@ -11,10 +11,16 @@
 import type { Browser } from '@playwright/test'
 import type { LoginableUser } from '../../lib/account-fixtures.ts'
 import type { DeviceSession } from '../../lib/device-fixtures.ts'
-import type { WalnutProtocolClient } from '../../lib/protocol/client.ts'
+import type { ClientType } from '../../lib/protocol/contract.ts'
 import { createLoginableUser, loginAs } from '../../lib/account-fixtures.ts'
-import { openDevice, resolveDeviceId, trackDevice } from '../../lib/device-fixtures.ts'
+import {
+  openDevice,
+  resolveDeviceId,
+  trackDevice,
+  uniqueLocalIp,
+} from '../../lib/device-fixtures.ts'
 import { findRoleIdByName, withPg } from '../../lib/pg.ts'
+import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import { LockModeConst, Role, SystemEndpointRoutes } from '../../lib/protocol/contract.ts'
 import { loginViaUI } from '../../lib/ui.ts'
 
@@ -59,9 +65,9 @@ export async function openLoggedInDevice(
 }
 
 /**
- * 写锁屏偏好（协议侧）。R4 严格请求信封：`lockPwdHash` 非空时必须用服务端 RSA 公钥包成
- * `base64(JSON{enc,key,iv,ct,tag})`（admin 的 `_autoEncryptRequestData` 同形），明文会被
- * 服务端 40011 拒绝；缺省 / ''（非 security 模式不提交密码）原样发送。
+ * 写锁屏偏好（协议侧）。`lockPwdHash` 非空时用服务端 RSA 公钥包成请求信封（明文 40011）。
+ * Round7 起端点挂 account_critical 敏感守卫：`rootWithStepUp` 完成 40119 → verify（TOTP）
+ * → 一次性 X-Sign-Ticket 重放；不改服务端校验、不写 Redis 授权键。
  */
 export async function setLockPreference(
   client: WalnutProtocolClient,
@@ -73,7 +79,7 @@ export async function setLockPreference(
       ? { ...payload, lockPwdHash: await client.encryptRequestField(pwd) }
       : payload
 
-  await client.root('PATCH', SystemEndpointRoutes.USER_LOCK_PREFERENCE, body)
+  await client.rootWithStepUp('PATCH', SystemEndpointRoutes.USER_LOCK_PREFERENCE, body)
 }
 
 /** security 模式的最小偏好 payload（跨设备开关由调用方覆盖） */
@@ -116,8 +122,21 @@ export async function unlockDevice(
 export async function loginVerifiedDevice(
   user: LoginableUser,
   totpSecret: string,
+  options: { clientType?: (typeof ClientType)[keyof typeof ClientType] } = {},
 ): Promise<WalnutProtocolClient> {
-  const client = await loginAs(user)
+  let client: WalnutProtocolClient
+
+  if (options.clientType === undefined) {
+    client = await loginAs(user)
+  } else {
+    // admin-web 默认 onNewLogin=replace/same_client：同账号第二台 admin-web 设备会撤销旧会话。
+    // 需要「多台设备并存」的用例显式用 admin-desktop（同 realm / 同守卫，仅端类型不同）。
+    client = new WalnutProtocolClient({ realIp: uniqueLocalIp() })
+    await client.bootstrap()
+    trackDevice(client.deviceId)
+    await client.login(user.userName, user.password, { clientType: options.clientType })
+  }
+
   await client.verifyTotpForDevice(totpSecret)
   return client
 }

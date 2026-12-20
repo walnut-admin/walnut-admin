@@ -45,6 +45,11 @@ export const SIDEBAR_MENU_ITEM_SELECTOR =
 const MFA_METHOD_CARD_SELECTOR = '[data-testid="mfa-method-card"]:visible, .w-card:visible'
 const MFA_CODE_INPUT_SELECTOR =
   '[data-testid="mfa-code-input"]:visible, input[placeholder="000000"]:visible'
+/** 40119 → 全局 VerifyAuth 弹窗（testid 见 admin `components/Global/VerifyAuth`） */
+export const VERIFY_AUTH_METHOD_TOTP_SELECTOR = '[data-testid="verify-auth-method-totp"]'
+export const VERIFY_AUTH_METHOD_EMAIL_SELECTOR = '[data-testid="verify-auth-method-email"]'
+export const VERIFY_AUTH_CODE_BOX_SELECTOR = '[data-testid="verify-auth-code"]'
+export const VERIFY_AUTH_SUBMIT_SELECTOR = '[data-testid="verify-auth-submit"]'
 /**
  * cap.js 交互 widget（standalone，需要点一下的复选框）。U13 的 post-auth CAP 重武装
  * 要在「对话框可见」这一步断言它，所以选择器从实现细节提升为导出常量。
@@ -697,6 +702,37 @@ async function performLogin(
 export async function expectSidebarRendered(page: Page): Promise<void> {
   const items = page.locator(SIDEBAR_MENU_ITEM_SELECTOR).first()
   await expect(items).toBeVisible({ timeout: 30_000 })
+}
+
+/**
+ * 在 40119 的全局 VerifyAuth 弹窗里用 TOTP 完成**真实** sensitive step-up：
+ * 点 TOTP 卡 → 输共享账本分配的**新时间步**码 → 点验证；弹窗内调真实
+ * `POST /security/sensitive/verify` 换票，`X-Sign-Ticket` 重放由 admin 拦截器完成。
+ * 返回时弹窗已关闭（本 helper 不直接发任何请求、不伪造 ticket）；调用方再等原请求 20000。
+ */
+export async function completeSensitiveVerifyWithTotp(
+  page: Page,
+  totpSecret: string,
+  options: { timeoutMs?: number } = {},
+): Promise<void> {
+  const timeout = options.timeoutMs ?? 30_000
+  const methodCard = page.locator(VERIFY_AUTH_METHOD_TOTP_SELECTOR)
+  await expect(methodCard, '40119 应弹出全局二次验证（TOTP 方式卡可见）').toBeVisible({
+    timeout,
+  })
+
+  await methodCard.click({ timeout })
+  const codeBox = page.locator(VERIFY_AUTH_CODE_BOX_SELECTOR)
+  await expect(codeBox, '选择 TOTP 后应进入验证码步').toBeVisible({ timeout })
+
+  const input = codeBox.locator('input').first()
+  await input.waitFor({ state: 'visible', timeout })
+  await input.fill(await freshTotpCode(totpSecret), { timeout })
+  await page.locator(VERIFY_AUTH_SUBMIT_SELECTOR).click({ timeout })
+
+  await expect(methodCard, 'TOTP step-up 成功后 VerifyAuth 弹窗应关闭').toBeHidden({
+    timeout: 30_000,
+  })
 }
 
 /**

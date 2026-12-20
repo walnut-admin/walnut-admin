@@ -140,6 +140,18 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://www.walnut-admin.com/api/syste
 `AUTH_OPAQUE_SECRET`**，不能随仓库发布。它的建立是显式的一次性操作（见
 [`backend/postgresql.md`](../apps/docs/src/zh-CN/content/backend/postgresql.md) 的「哪些数据刻意不在仓库里」）。
 
+> **2026-12-20 事故/核查（v0.3.1 生产 `sys_user_identity` 为 0 行）**：生产 `walnut_pg` 是只有 seed+demo
+> 参考数据的库，23 个账号全无口令/邮箱/手机身份、无 MFA/会话；`root` / `developer` 账号与 root 角色分配也
+> 不存在，所以 visitor 登录 40103 的日志原因是 `credential-missing`（不是 OPAQUE key / Redis / 镜像）。
+> 修复：从本机 dev 库补建 root/developer 档案 + 角色 + root email/phone（login+security），再用**生产
+> env** 对 root/developer/admin/visitor 走真实 OPAQUE 注册（`db:seed:pg --admin` 同法）并自验握手；
+> visitor 恢复为登录页公示的 `2020abcd`；root 首次登录进入 `/mfa-required` 绑定 Authenticator/WebAuthn。
+> 教训：**每次新库 / 恢复库 / 这次之类数据平面部署后，必须显式跑一次 `pnpm walnut db:credential-check`
+> 并核对 `sys_user_identity` 非空**（demo 数据平面故意不带 credentials；`sys_log_auth` 176 行是 demo 种子，
+> 不能当作真实登录史）。生产运行时 `USER_ID_ENCRYPTION_KEY` / `USER_ID_HASH_SALT` 指纹可与本地
+> `.env.production` 不同（曾轮换/本机陈旧），恢复旧身份备份不可直接照搬旧 env 密文；补建须在生产容器内用
+> `/app/env-local/.env.production`。
+
 ### 发版数据顺序与 Demo 数据平面（Demo → Prod，每次发版自动跑）
 
 一次发版在服务器上的数据顺序（任一步失败即阻断部署，不会带着半套数据进入健康检查）：
@@ -373,6 +385,13 @@ docker cp "$BID":"$PLANE" "db-data-plane-runs/prod-to-demo-$TS"
   2026-12-20 独立 review 已把 `WhatsApp` 从 `BOT_UA_RE` 剔除，并加了「WhatsApp 内置浏览器 /robots.txt
   500 → 仍失败」的回归用例。拿不准是不是「只有爬虫才用」的 token 就别加（漏掉爬虫只是多一次可能的
   误报；误伤真实浏览器就是漏报）。
+- **扫描器路径噪声（2026-12-20 0.3.1 首次 Deploy 实测）**：外部扫描器用通用 UA `Mozilla/5.0` 请求
+  `GET /boaform/adminformLogout//boaform/admin/login.asp`，nginx 返回 500 → UA 名单认不出，仍被算成应用 5xx。
+  现按**请求行路径**排除明确扫描前缀（`SCAN_PATH_TOKENS`：`boaform` / `cgi-bin` / `wp-admin` / `phpmyadmin` /
+  `.env` / `.git` / `actuator` / `console` / `config` / `backup` / `manager` / `webadmin` 等，段边界匹配），
+  与 UA 无关；`/`、`/auth`、`/api/*`、`/robots.txt` 等应用/正常探测路径不在其中，真实浏览器与未知 UA 在这些
+  路径上的 5xx 仍 fail-closed。回归用例：`/boaform`（通用 UA）→ PASS、`/wp-admin` → PASS、与浏览器
+  `/robots.txt` 5xx 共存 → 仍失败。路径过滤同样只是降噪，不是健康证明；UA 仍可伪造。
 - **`/robots.txt` 不再落到 SPA 回退**：`apps/admin/public/robots.txt`（`User-agent: *` + `Disallow: /`，
   管理端不需要被索引）随 Vite 构建进 `html/robots.txt`；frontend nginx 用
   `location = /robots.txt { try_files $uri =404; }` 原样返回（`text/plain`），文件即使缺失也显式 404，

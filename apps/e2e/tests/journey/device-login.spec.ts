@@ -6,16 +6,9 @@ import { Buffer } from 'node:buffer'
 import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto'
 import { createLoginableUser, deleteLoginableUser } from '../../lib/account-fixtures.ts'
 import { openDevice, trackDevice, uniqueLocalIp } from '../../lib/device-fixtures.ts'
-import {
-  deleteAuthDeviceKeysForDevice,
-  findRoleIdByName,
-  readAppSettingValue,
-  updateAppSettingValue,
-  withPg,
-} from '../../lib/pg.ts'
+import { deleteAuthDeviceKeysForDevice, findRoleIdByName, withPg } from '../../lib/pg.ts'
 import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import {
-  AppRoutes,
   AuthRoutes,
   ClientType,
   DESKTOP_APPROVE_SIGN_CONTEXT,
@@ -44,6 +37,7 @@ import {
   WEB_ORIGIN,
 } from '../../scripts/env.ts'
 import { expect, test } from '../fixtures.ts'
+import { overridePolicyFamily } from './journey-support.ts'
 
 /**
  * D4a 本机桌面端一键登录 · 真实浏览器 e2e（Web 点击 → create → 轮询 claim → 登录成功）。
@@ -382,36 +376,29 @@ function decodeJwtPayload(accessToken: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(segment, 'base64url').toString('utf8')) as Record<string, unknown>
 }
 
-/** 开启 `app.auth.deviceLogin=1` 并刷新服务端缓存；restore 幂等（失败不掩盖断言） */
+/**
+ * 开启 `app.auth.deviceLogin=1`；restore 幂等。该键权威值在 Policy Center
+ * `sys_policy_value`（`app_setting` 已无行，旧报错是读错表）：读 effective 取当前值 +
+ * version，再走真实 PATCH（schema / CAS / revision / 投影刷新 / ADMIN_CRITICAL TOTP
+ * step-up）—— 不再手改库或调 cache refresh。
+ */
 async function enableDeviceLoginSetting(
   root: WalnutProtocolClient,
 ): Promise<{ restore: () => Promise<void> }> {
   const settingKey = ServerSettingKey.APP_AUTH_DEVICE_LOGIN
-  const original = await withPg((pg) => readAppSettingValue(pg, settingKey))
-  if (original === null) {
-    throw new Error(`[e2e/device-login] app_setting 缺 ${settingKey} 行（seed 应包含）`)
-  }
-
-  let restored = false
-  const restore = async (): Promise<void> => {
-    if (restored) {
-      return
-    }
-    restored = true
-    await withPg((pg) => updateAppSettingValue(pg, settingKey, original))
-    await root.root('POST', AppRoutes.SETTING_CACHE_REFRESH)
-  }
-
+  const override = await overridePolicyFamily(
+    root,
+    settingKey,
+    1,
+    'e2e device-login: enable desktop one-click login',
+  )
   try {
-    const updated = await withPg((pg) => updateAppSettingValue(pg, settingKey, '1'))
-    expect(updated, `更新 ${settingKey} 应命中 1 行`).toBe(1)
-    await root.root('POST', AppRoutes.SETTING_CACHE_REFRESH)
+    expect(override.after.value, `${settingKey} 写入后有效值应为 1`).toBe(1)
   } catch (error) {
-    await restore().catch(() => {})
+    await override.restore().catch(() => {})
     throw error
   }
-
-  return { restore }
+  return { restore: override.restore }
 }
 
 /**
@@ -547,6 +534,10 @@ test.describe('本机桌面端一键登录（D4a 真实 e2e）', { tag: '@journe
   test('Web 点击一键登录 → 桌面确认端 detail/summary/attach/approve → 轮询 claim 登录成功，Web 不拿桌面 token', async ({
     browser,
   }) => {
+    // 开关写 / 恢复各一次 TOTP step-up，Web 新设备登录再过一次 MFA（TOTP 时间步串行，
+    // 最多等 30s/次）；默认 120s 在共机噪声下不够，test.slow() 给 3x。真卡死仍会红。
+    test.slow()
+
     const root = await rootClient()
     const setting = await enableDeviceLoginSetting(root)
     let confirmer: DesktopConfirmer | null = null
@@ -791,6 +782,9 @@ test.describe('本机桌面端一键登录（D4a 真实 e2e）', { tag: '@journe
   test('桌面端签名拒绝（deny）→ Web claim 40062 → 停在登录页并给出重试 / 降级入口，不签发会话', async ({
     browser,
   }) => {
+    // 开关写 / 恢复各一次 TOTP step-up，默认 120s 在共机噪声下不够，test.slow() 给 3x。
+    test.slow()
+
     const root = await rootClient()
     const setting = await enableDeviceLoginSetting(root)
     let confirmer: DesktopConfirmer | null = null
