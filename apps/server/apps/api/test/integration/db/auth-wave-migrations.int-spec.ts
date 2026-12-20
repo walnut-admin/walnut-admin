@@ -630,12 +630,8 @@ describe('20261219 refresh token 未撤销过期部分索引（真实 PG，事�
       await migration.up(runner)
       expect(await indexDef(INDEX_NAME)).toContain('WHERE (revoked = false)')
 
-      // 与 refresh.repo.service 的过期清理 SQL 同形：revoked=false + expired_at<now() + ORDER BY expired_at。
-      // 小/空样本表下规划器仍可能在 enable_seqscan=off 时选 Seq Scan + Sort（成本估算可压过
-      // 禁用惩罚）；同时关闭 sort/bitmap 才唯一剩下按 expired_at 有序的索引扫描路径 ——
-      // 让断言只验证「部分索引可用」，不依赖统计信息/表行数，消除规划器 flake。
-      // 事务内临时移走旧的普通索引（前面已断言保留；事务回滚会恢复），避免规划器在两个
-      // 都满足 ORDER BY 的索引之间按代价随机选到旧的 idx_rt_expired。
+      // 与 refresh.repo 清理 SQL 同形。小/空表下规划器可能选 Seq/旧索引：事务内临时移走旧索引
+      // （回滚恢复）并关 seq/bitmap/sort，只留部分索引有序扫描路径，断言不依赖统计/表行数。
       await runner.query('DROP INDEX IF EXISTS idx_rt_expired')
       await runner.query('SET LOCAL enable_seqscan = off')
       await runner.query('SET LOCAL enable_bitmapscan = off')
