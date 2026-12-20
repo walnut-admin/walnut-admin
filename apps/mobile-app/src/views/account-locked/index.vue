@@ -12,7 +12,8 @@ import {
  * 40118（账号锁定）锁定页（mobile-app）。
  *
  * - 由请求层 `onAccountLocked` → router.replace 进入（不保留可返回的上一页）；
- * - 只展示服务端 `msg`（缺省固定文案），**不发起任何业务请求 / 不自动重试** → 不会循环 40118；
+ * - 主文案：服务端 `msg` 已本地化为中文时展示它，否则用 resolver 中文兜底（避免混入 `Account Locked`）；
+ *   **不发起任何业务请求 / 不自动重试** → 不会循环 40118；
  * - 唯一主操作「返回登录页」：`http.signout()` best-effort 撤服务端 RT + auth-sdk 清本地会话 /
  *   signKey / step-up 标记（`signout` 走 JwtRefreshGuard，不依赖 AT 锁守卫），随后回 `/login`；
  * - 错误本身仍由请求层以 `account-locked` 抛出（不会静默成功）。

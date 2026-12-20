@@ -100,8 +100,27 @@ async function navigateFlow(target: keyof MobileHttpFlowNavigation): Promise<voi
 let lastServerMessage = ''
 let lastAccountLockedNavigationAt = 0
 
+/**
+ * 锁定页固定中文（mobile 无 i18n 目录，resolver copy 只有中文兜底），服务端 `msg` 必须与页面语言
+ * 一致才展示。判据按**文字**而不是某个英文常量：任何未本地化成中文的 `msg` 都回落兜底。
+ */
+const CHINESE_CHARACTER_RE = /[\u3400-\u9FFF]/
+
+/**
+ * 锁定页主文案：服务端 `msg` 已本地化为中文时用它（保留服务端可本地化文案的原则），否则用 resolver
+ * 中文兜底。不能无条件用它：mobile 只带 `Accept-Language`（按 `navigator.language` 落 `zh_CN`/`en_US`，
+ * 英文设备即 `en_US`），nestjs-i18n 的 AcceptLanguageResolver 按 BCP47 匹配 `zh_CN`/`en_US` 目录
+ * 失败 → 回落 `APP_I18N_FALLBACK=en_US`，40118 就成 `Account Locked`（Round13 F4 / media F4）。
+ */
+export function pickMobileAccountLockedMessage(serverMessage?: string): string {
+  const message = typeof serverMessage === 'string' ? serverMessage.trim() : ''
+  return message !== '' && CHINESE_CHARACTER_RE.test(message)
+    ? message
+    : MOBILE_ACCOUNT_LOCKED_FALLBACK
+}
+
 export function getMobileAccountLockedMessage(): string {
-  return lastServerMessage !== '' ? lastServerMessage : MOBILE_ACCOUNT_LOCKED_FALLBACK
+  return pickMobileAccountLockedMessage(lastServerMessage)
 }
 
 /** 40118 effect：记录服务端文案；短时间去抖后导航到锁定页（并发 40118 只跳一次）。 */

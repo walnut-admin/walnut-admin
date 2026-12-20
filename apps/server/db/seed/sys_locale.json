@@ -25678,5 +25678,21 @@
     "value": "This session has ended. Please sign in again.",
     "created_at": "2026-12-20T00:00:00.000Z",
     "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "ac6d5044-dcac-4539-b2eb-562b45372692",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "table.user.roles_count",
+    "value": "角色数量",
+    "created_at": "2026-12-21T00:00:00.000Z",
+    "updated_at": "2026-12-21T00:00:00.000Z"
+  },
+  {
+    "id": "6abd7502-e306-4f84-ac82-e91483ed1c13",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "table.user.roles_count",
+    "value": "Role's Count",
+    "created_at": "2026-12-21T00:00:00.000Z",
+    "updated_at": "2026-12-21T00:00:00.000Z"
   }
 ]

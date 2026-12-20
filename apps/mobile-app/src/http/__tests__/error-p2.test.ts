@@ -19,6 +19,7 @@ import {
   MOBILE_ACCOUNT_LOCKED_FALLBACK,
   MOBILE_ACCOUNT_LOCKED_ROUTE,
   MOBILE_STEP_UP_ROUTE,
+  pickMobileAccountLockedMessage,
   readMobileStepUpState,
   resetMobileAccountLockedForTests,
   resetMobileStepUpForTests,
@@ -112,7 +113,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
     expect(notify).not.toHaveBeenCalled()
   })
 
-  it('40118 锁定页 effect：导航到 account-locked；并发 / 短时间重复只跳一次；文案跟随服务端', async () => {
+  it('40118 锁定页 effect：导航到 account-locked；并发 / 短时间重复只跳一次；文案跟随中文服务端', async () => {
     const toAccountLocked = vi.fn()
     const toStepUp = vi.fn()
     configureMobileHttpFlows({ toAccountLocked, toStepUp, toSignRecovery: vi.fn() })
@@ -130,6 +131,26 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
 
     resetMobileAccountLockedForTests()
     expect(getMobileAccountLockedMessage()).toBe(MOBILE_ACCOUNT_LOCKED_FALLBACK)
+  })
+
+  it('40118 锁定页文案：服务端 en_US msg（Account Locked）回落 resolver 中文兜底（不只拦某个英文常量）', async () => {
+    const toAccountLocked = vi.fn()
+    configureMobileHttpFlows({ toAccountLocked, toStepUp: vi.fn(), toSignRecovery: vi.fn() })
+    const effect = createMobileAccountLockedEffect()
+
+    await effect({ code: 40118, msg: 'Account Locked' })
+    expect(toAccountLocked).toHaveBeenCalledTimes(1)
+    expect(getMobileAccountLockedMessage()).toBe(MOBILE_ACCOUNT_LOCKED_FALLBACK)
+    expect(getMobileAccountLockedMessage()).toContain('账号已被锁定')
+    expect(getMobileAccountLockedMessage()).not.toContain('Account Locked')
+
+    // 判据按是否含中文：英文 / 其它语言 / 空串都回落中文兜底；中文服务端文案仍然优先
+    expect(pickMobileAccountLockedMessage('Account Locked')).toBe(MOBILE_ACCOUNT_LOCKED_FALLBACK)
+    expect(pickMobileAccountLockedMessage('アカウントがロックされています')).toBe(
+      MOBILE_ACCOUNT_LOCKED_FALLBACK,
+    )
+    expect(pickMobileAccountLockedMessage('')).toBe(MOBILE_ACCOUNT_LOCKED_FALLBACK)
+    expect(pickMobileAccountLockedMessage('账号已被锁定')).toBe('账号已被锁定')
   })
 
   it('40119：StepUpPort 返回 true → 重放原请求一次成功；不 notify', async () => {
