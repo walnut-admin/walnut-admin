@@ -26,7 +26,16 @@ interface MatrixFile {
   rows: MatrixRow[]
 }
 
-const commit = readFileSync(path.join(REPO, '.git/HEAD'), 'utf8').trim()
+// `.git/HEAD` 是 `ref: refs/heads/...` 不是提交号 —— 用 git 解析 HEAD（失败再回退读文件）。
+const commitResult = spawnSync('git', ['rev-parse', '--short', 'HEAD'], {
+  cwd: REPO,
+  encoding: 'utf8',
+  windowsHide: true,
+})
+const commit =
+  commitResult.status === 0 && commitResult.stdout.trim() !== ''
+    ? commitResult.stdout.trim()
+    : readFileSync(path.join(REPO, '.git/HEAD'), 'utf8').trim()
 const matrix = JSON.parse(readFileSync(MATRIX, 'utf8')) as MatrixFile
 
 interface IndexedItem extends MediaItem {
@@ -100,6 +109,12 @@ const coverage = {
   pending: items.filter((item) => item.status === 'pending').map((item) => item.id),
   notCaptured: items.filter((item) => item.status === 'not-captured'),
   notCapturedGroups: NOT_CAPTURED,
+  sources: Object.fromEntries(
+    (['real', 'injected-response', 'page-render'] as const).map((source) => [
+      source,
+      items.filter((item) => item.status === 'captured' && item.source === source).length,
+    ]),
+  ),
   drillOnlyNotFaked: [40666, 40100, 40110, 40402, 40600, 40800, 50003, 50303, 50400, 50500],
 }
 
@@ -122,6 +137,12 @@ const index = {
         'apps/e2e/scripts/round13-media/capture-miniapp.ts（WeChat DevTools automator 9421）',
       'round13-media-mobile':
         'apps/e2e/scripts/round13-media/capture-mobile.ts（AVD emulator-5554 + WebView CDP）',
+      'round13-media-expansion-web':
+        'apps/e2e/tests/media/round13-media-expansion.spec.ts（default profile；真实请求注入 canonical 错误壳 + 真 MFA 守卫）',
+      'round13-media-expansion-miniapp':
+        'apps/e2e/scripts/round13-media/capture-miniapp-expansion.ts（WeChat DevTools automator 9421；真 LockGuard / MFA 守卫 / sensitive 40119）',
+      'round13-media-expansion-mobile':
+        'apps/e2e/scripts/round13-media/capture-mobile-expansion.ts（AVD emulator-5554 + WebView CDP；真 LockGuard / MFA 守卫）',
       'round12-v3-full':
         'verification-artifacts/2026-12-21-round12/e2e/final（Web/off、Desktop、Miniapp、Mobile）',
     },

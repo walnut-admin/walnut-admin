@@ -6,6 +6,8 @@
 
 export type MediaSurface = 'web-desktop' | 'miniapp' | 'mobile'
 export type MediaStatus = 'captured' | 'pending' | 'not-captured'
+/** 影像来源：真实触发 / 真实请求上注入 canonical 错误壳（UI 链路真实）/ 页面渲染直达。 */
+export type MediaSource = 'real' | 'injected-response' | 'page-render'
 
 export interface MediaItem {
   id: string
@@ -23,6 +25,7 @@ export interface MediaItem {
   redaction: string[]
   requiresUI: boolean
   status: MediaStatus
+  source: MediaSource
   capturedAt: string
   sourceRun: string
 }
@@ -48,6 +51,7 @@ function flow(
     behavior?: string
     code?: number | null
     kind?: 'flow' | 'error'
+    source?: MediaSource
   } = {},
 ): MediaItem {
   const covers =
@@ -73,12 +77,73 @@ function flow(
     redaction: REDACTED,
     requiresUI: true,
     status: 'captured',
+    source: options.source ?? 'real',
     capturedAt: options.capturedAt ?? '2026-12-21T00:20:00+08:00',
     sourceRun: options.sourceRun ?? 'round12-v3-full',
   }
 }
 
 const R12 = '2026-12-21T00:20:00+08:00'
+const EXPAND_AT = '2026-12-21T02:20:00+08:00'
+
+/**
+ * Web 全局 toast 批量注入（source=injected-response）。
+ * 每个码对应同一个真实 `/system/user/list` 请求 + canonical 错误壳；UI 链路（request → error-presentation
+ * → WMessage）是真实的，**不是**静态页面/测试替身。文案来自服务端 `zh_CN/response.json`。
+ */
+const TOAST_COPY: Array<[number, string]> = [
+  [40000, '请求参数错误'],
+  [40001, '数据已存在'],
+  [40002, '无效的资源ID'],
+  [40003, '配置已被他人修改，请刷新后重试'],
+  [40099, '通用请求参数错误'],
+  [40104, '账号被禁止登录'],
+  [40105, '无访问权限'],
+  [40106, '无角色权限'],
+  [40107, '第三方认证失败'],
+  [40108, '系统已禁止注册'],
+  [40122, '当前登录入口不支持该客户端类型'],
+  [40128, '签名登记校验失败，请重新获取挑战后重试'],
+  [40131, '微信登录凭证无效或已过期，请重新登录'],
+  [40132, '微信拒绝了本次登录，请稍后重试或联系客服'],
+  [40133, '微信或手机号绑定冲突，请按提示换绑或联系客服'],
+  [40134, '需要先完成手机号验证'],
+  [40135, '登录票据已失效，请重新发起微信登录'],
+  [40136, '该手机号已用于管理端账号，请使用管理端或联系管理员'],
+  [40137, '该手机号或邮箱属于另一账号域，请在对应客户端登录，或联系管理员。'],
+  [40300, '禁止访问'],
+  [40400, '资源未找到'],
+  [40401, '数据未找到'],
+  [40609, '检测到可疑请求'],
+  [40610, '路径被拒绝'],
+  [40667, '风控服务不可用，请稍后重试'],
+  [42901, '接口限流'],
+  [50000, '服务器内部错误'],
+  [50001, '数据库错误'],
+  [50002, '缓存错误'],
+  [50300, '服务不可用'],
+  [50301, '接口不可用'],
+  [50302, '依赖服务不可用'],
+]
+
+const TOAST_INJECTION_ITEMS: MediaItem[] = TOAST_COPY.map(([code, msg]) =>
+  flow(
+    `wd-toast-${code}`,
+    'web-desktop',
+    'toast-injected',
+    `toast-${code}`,
+    [`web-desktop/errors/toast-${code}.png`],
+    `Web：${code} ${msg}（真实请求注入 canonical 错误壳 → 全局 toast）`,
+    {
+      kind: 'error',
+      code,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-web',
+      behavior: `injected-response：真实 POST /system/user/list → error-presentation → 全局 toast（${msg}）`,
+      source: 'injected-response',
+    },
+  ),
+)
 
 export const ITEMS: MediaItem[] = [
   // ── Round12 真实登录 / MFA / 首页 / 签名恢复（复用） ──────────────────────────────
@@ -441,6 +506,7 @@ export const ITEMS: MediaItem[] = [
       capturedAt: '2026-12-21T00:59:00+08:00',
       sourceRun: 'round13-media-web',
       behavior: 'page /not-allowed?type=tooManyRequests（页面渲染直达，非触发链）',
+      source: 'page-render',
     },
   ),
   flow(
@@ -456,6 +522,7 @@ export const ITEMS: MediaItem[] = [
       capturedAt: '2026-12-21T00:59:00+08:00',
       sourceRun: 'round13-media-web',
       behavior: 'page /not-allowed?type=capjsTokenInvalid（页面渲染直达）',
+      source: 'page-render',
     },
   ),
   flow(
@@ -471,6 +538,7 @@ export const ITEMS: MediaItem[] = [
       capturedAt: '2026-12-21T00:59:00+08:00',
       sourceRun: 'round13-media-web',
       behavior: 'page /not-allowed?type=userAgent（页面渲染直达）',
+      source: 'page-render',
     },
   ),
   flow(
@@ -486,6 +554,7 @@ export const ITEMS: MediaItem[] = [
       capturedAt: '2026-12-21T00:59:00+08:00',
       sourceRun: 'round13-media-web',
       behavior: 'page /not-allowed?type=riskTooHigh（页面渲染直达）',
+      source: 'page-render',
     },
   ),
 
@@ -724,6 +793,250 @@ export const ITEMS: MediaItem[] = [
       behavior: '40101 → refresh 40102+meta → 登录页 banner（用户被踢）',
     },
   ),
+  // ── 新采集 · Web+Desktop 扩覆盖（round13-media-expansion-web）────────────────────────────
+  // 1) toast 批量注入：真实列表请求 + canonical 错误壳（source=injected-response），真实 request →
+  //    error-presentation → 全局 WMessage toast。文案为服务端 zh_CN canonical msg。
+  ...TOAST_INJECTION_ITEMS,
+  // 2) not-allowed 触发链：同一注入方式，应用自己 onForbidden → /not-allowed?type=（非页面直达）
+  flow(
+    'wd-not-allowed-chain-os',
+    'web-desktop',
+    'not-allowed',
+    'not-allowed-chain-os',
+    ['web-desktop/errors/not-allowed-chain-os.png'],
+    'Web：真实列表请求注入 40601 → onForbidden → /not-allowed?type=os',
+    {
+      kind: 'error',
+      code: 40601,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-web',
+      behavior:
+        'injected-response：真实 POST /system/user/list → error-presentation → 路由 /not-allowed?type=os',
+      source: 'injected-response',
+    },
+  ),
+  flow(
+    'wd-not-allowed-chain-browser',
+    'web-desktop',
+    'not-allowed',
+    'not-allowed-chain-browser',
+    ['web-desktop/errors/not-allowed-chain-browser.png'],
+    'Web：真实列表请求注入 40602 → onForbidden → /not-allowed?type=browser',
+    {
+      kind: 'error',
+      code: 40602,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-web',
+      behavior:
+        'injected-response：真实 POST /system/user/list → error-presentation → 路由 /not-allowed?type=browser',
+      source: 'injected-response',
+    },
+  ),
+  flow(
+    'wd-not-allowed-chain-ip',
+    'web-desktop',
+    'not-allowed',
+    'not-allowed-chain-ip',
+    ['web-desktop/errors/not-allowed-chain-ip.png'],
+    'Web：真实列表请求注入 40603 → onForbidden → /not-allowed?type=ip',
+    {
+      kind: 'error',
+      code: 40603,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-web',
+      behavior:
+        'injected-response：真实 POST /system/user/list → error-presentation → 路由 /not-allowed?type=ip',
+      source: 'injected-response',
+    },
+  ),
+  flow(
+    'wd-not-allowed-chain-userAgent',
+    'web-desktop',
+    'not-allowed',
+    'not-allowed-chain-userAgent',
+    ['web-desktop/errors/not-allowed-chain-userAgent.png'],
+    'Web：真实列表请求注入 40604 → onForbidden → /not-allowed?type=userAgent（触发链）',
+    {
+      kind: 'error',
+      code: 40604,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-web',
+      behavior:
+        'injected-response：真实 POST /system/user/list → error-presentation → 路由 /not-allowed?type=userAgent',
+      source: 'injected-response',
+    },
+  ),
+  flow(
+    'wd-not-allowed-chain-notAllowed',
+    'web-desktop',
+    'not-allowed',
+    'not-allowed-chain-notAllowed',
+    ['web-desktop/errors/not-allowed-chain-notAllowed.png'],
+    'Web：真实列表请求注入 40608 → onForbidden → /not-allowed?type=notAllowed',
+    {
+      kind: 'error',
+      code: 40608,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-web',
+      behavior:
+        'injected-response：真实 POST /system/user/list → error-presentation → 路由 /not-allowed?type=notAllowed',
+      source: 'injected-response',
+    },
+  ),
+  // 3) MFA 落点（真实服务端守卫触发）
+  flow(
+    'wd-40114-mfa-required',
+    'web-desktop',
+    'mfa',
+    'mfa-required-setup-page',
+    ['web-desktop/errors/mfa-required-setup-page.png'],
+    'Web：真实无 MFA 用户登录 → 受保护请求真实 40114 → /mfa-required「启用双因素认证」页',
+    {
+      kind: 'error',
+      code: 40114,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-web',
+      behavior:
+        'real：OPAQUE 登录无 MFA 用户 → GET /system/user/me/profile 真实 40114 → onMfaRequired → /mfa-required 启用双因素认证页',
+    },
+  ),
+  flow(
+    'wd-40115-mfa-verified',
+    'web-desktop',
+    'mfa',
+    'mfa-verified-route',
+    ['web-desktop/errors/40115-mfa-verified-route.png'],
+    'Web：清 MFA 已验证缓存 → 受保护请求真实 40115 → /mfa-verified',
+    {
+      kind: 'error',
+      code: 40115,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-web',
+      behavior:
+        'real：清 AUTH:MFA:VERIFIED 缓存 → 真实 MFA 守卫 40115 → onMfaVerifyFailed → /mfa-verified',
+    },
+  ),
+  // 4) 登录认证入口（真实 /auth 页面；不提交验证码）
+  flow(
+    'wd-flow-otp-sms-tab',
+    'web-desktop',
+    'login',
+    'otp-sms-tab',
+    ['web-desktop/flows/login/otp-sms-tab.png'],
+    'Web：/auth 短信 OTP 登录入口（真实验证码登录 tab；未提交验证码）',
+    {
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-web',
+      behavior: '真实 /auth 页切到短信登录 tab',
+    },
+  ),
+  flow(
+    'wd-flow-otp-email-tab',
+    'web-desktop',
+    'login',
+    'otp-email-tab',
+    ['web-desktop/flows/login/otp-email-tab.png'],
+    'Web：/auth 邮箱 OTP 登录入口（真实验证码登录 tab；未提交验证码）',
+    {
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-web',
+      behavior: '真实 /auth 页切到邮箱登录 tab',
+    },
+  ),
+  flow(
+    'wd-flow-forgot-password-dialog',
+    'web-desktop',
+    'login',
+    'forgot-password-dialog',
+    ['web-desktop/flows/login/forgot-password-dialog.png'],
+    'Web：/auth 「忘记密码？」弹窗（匿名 OTP → OPAQUE 重置入口；未发送验证码 / 未重置）',
+    {
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-web',
+      behavior: '真实 /auth 页点「忘记密码？」打开 AuthForgetPassword 弹窗',
+    },
+  ),
+
+  // ── 新采集 · miniapp 扩覆盖（round13-media-expansion-miniapp：真 DevTools 9421）──────────
+  flow(
+    'mp-40118-account-locked',
+    'miniapp',
+    'account-locked',
+    'account-locked-page',
+    ['miniapp/errors/40118-account-locked-page.png'],
+    'miniapp：DB 锁定 + 清锁屏缓存 → 真实 LockGuard 40118 → pages/account-locked（仅「返回登录」）',
+    {
+      kind: 'error',
+      code: 40118,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-miniapp',
+      behavior:
+        'real：sys_user_device.locked=true + 清锁屏缓存 → 真实 40118 → reLaunch pages/account-locked',
+    },
+  ),
+  flow(
+    'mp-40115-mfa-reverify',
+    'miniapp',
+    'mfa',
+    'mfa-reverify-page',
+    ['miniapp/errors/40115-mfa-reverify-page.png'],
+    'miniapp：清 MFA 已验证缓存 → 非登录页请求真实 40115 → reLaunch pages/mfa（再验证落点）',
+    {
+      kind: 'error',
+      code: 40115,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-miniapp',
+      behavior: 'real：清 AUTH:MFA:VERIFIED → 真实 MFA 守卫 40115 → reLaunch pages/mfa?redirect=…',
+    },
+  ),
+  flow(
+    'mp-40119-step-up',
+    'miniapp',
+    'step-up',
+    'step-up-page',
+    ['miniapp/errors/40119-step-up-page.png'],
+    'miniapp：真实改密申请被 sensitive 守卫 40119 → navigateTo pages/step-up（未完成改密）',
+    {
+      kind: 'error',
+      code: 40119,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-miniapp',
+      behavior:
+        'real：pages/password 提交旧口令改密 → change-password/finish 40119 → pages/step-up',
+    },
+  ),
+
+  // ── 新采集 · mobile 扩覆盖（round13-media-expansion-mobile：真 AVD + WebView CDP）────────
+  flow(
+    'mb-40118-account-locked',
+    'mobile',
+    'account-locked',
+    'account-locked-page',
+    ['mobile/errors/40118-account-locked-page.png'],
+    'mobile：DB 锁定 + 清锁屏缓存 → 真实 LockGuard 40118 → #/account-locked（仅「返回登录」）',
+    {
+      kind: 'error',
+      code: 40118,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-mobile',
+      behavior: 'real：sys_user_device.locked=true + 清锁屏缓存 → 真实 40118 → /account-locked',
+    },
+  ),
+  flow(
+    'mb-40115-mfa-reverify',
+    'mobile',
+    'mfa',
+    'mfa-reverify-step',
+    ['mobile/errors/40115-mfa-reverify-step.png'],
+    'mobile：清 MFA 已验证缓存 → profile 请求真实 40115 → login?step=mfa（再验证落点）',
+    {
+      kind: 'error',
+      code: 40115,
+      capturedAt: EXPAND_AT,
+      sourceRun: 'round13-media-expansion-mobile',
+      behavior: 'real：清 AUTH:MFA:VERIFIED → 真实 MFA 守卫 40115 → router.replace login?step=mfa',
+    },
+  ),
 ]
 
 /** 关键「未采集」项（不入 files；覆盖矩阵之外，文档站未采集清单说明原因） */
@@ -742,38 +1055,60 @@ export const NOT_CAPTURED: Array<{
     alternative: '单测 / API spec；Web 有 40116 / 40117 真实弹窗截图',
   },
   {
-    id: 'nc-40118-native',
-    surface: 'miniapp+mobile',
-    area: '40118 账号锁定页',
-    reason: '时间窗优先给了设备封禁 / 锁定与 40102；未在 DevTools / AVD 触发 LockGuard',
-    alternative: '端单测 / 构建；Web 有真实 /lock + AccountLockBanner 截图',
+    id: 'nc-40119-mobile',
+    surface: 'mobile',
+    area: '40119 step-up 页（mobile）',
+    reason:
+      'mobile 当前没有会调用 sensitive 守卫的真实 UI 入口（views 无改密 / 安全身份操作；api/sensitive.ts 只被 step-up 页自身消费）；未用注入冒充真实触发',
+    alternative:
+      'Web VerifyAuth 弹窗 + miniapp pages/step-up 已真采；mobile 由单测 / error-presentation 覆盖',
   },
   {
-    id: 'nc-40119-native',
+    id: 'nc-native-40114',
     surface: 'miniapp+mobile',
-    area: '40119 step-up 页',
-    reason: '未在 native 真机触发敏感接口 40119',
-    alternative: '单测（error-p2 / error-presentation）；Web 有 VerifyAuth 弹窗截图',
+    area: '40114「MFA 未开启」native 落点',
+    reason:
+      'miniapp/mobile 对无 MFA 会话有 post-login 拦截（留登录页提示去绑定），未形成非登录页 40114 落点；本轮未构造/绕过该守卫',
+    alternative:
+      'Web 已真采无 MFA 用户 40114 → /mfa-required 设置页；native 40115 落点已真采（miniapp pages/mfa、mobile login?step=mfa）',
   },
   {
-    id: 'nc-oauth-qr-loopback-webauthn',
+    id: 'nc-qr-device-inline-codes',
+    surface: 'web-desktop',
+    area: '40050–40057 QR / 40060–40066 设备一键登录 inline 状态码',
+    reason:
+      '本轮只采登录页入口（短信 / 邮箱 / 忘记密码弹窗）；default 栈能力探测未启用扫码登录 tab（登录页仅 账号/短信/邮箱 3 tab）；逐码需 QR 状态机多端推进或 Desktop loopback 真实握手',
+    alternative: 'QR 状态机单测 / 既有 journey/device-login.spec.ts；页面入口已真采',
+  },
+  {
+    id: 'nc-oauth-full-flow',
     surface: 'all',
-    area: 'OAuth / QR 跨端 / 桌面 loopback / WebAuthn / OTP 登录',
-    reason: '本轮影像聚焦登录主链与 B2 新 UI；这些流程需外部 OAuth / 第二设备 / 真实身份验证器',
-    alternative: 'Round12 报告与既有 journey E2E（device-login / webauthn / mfa-totp-bind）',
+    area: 'OAuth（Google/GitHub/Gitee）、QR 跨端确认、Desktop loopback 一键登录、WebAuthn、OTP 发送+验证、注册/忘记完整重置',
+    reason:
+      '需真实外部 OAuth、第二设备、真实身份验证器 / 邮件短信通道；本轮只采登录入口 UI（真实 /auth tab + 忘记密码弹窗），不伪造成功态',
+    alternative:
+      'Round12 报告与既有 journey E2E（device-login / webauthn / mfa-totp-bind）；登录入口截图见 evidence',
   },
   {
     id: 'nc-v3-self-heal',
     surface: 'all',
-    area: '40125–40129 自愈 / 40099 response-signature / 40122',
-    reason: 'v3 默认 SIGN_V3_MODE=off；需指定环境或触发注入，本轮未录网络序列',
+    area: '40125–40129 自愈网络序列 / 40099+response-signature / 40111、42900 触发链 / 40605 自愈失败',
+    reason:
+      'v3 默认 SIGN_V3_MODE=off；40099/40111/42900 的触发需构造签名/限流状态；本轮只做 canonical 注入与页面渲染，不伪造自愈序列',
     alternative: '单测 / API spec / Round12 v3-full 报告',
   },
   {
     id: 'nc-revoke-reasons',
     surface: 'web-desktop',
-    area: '40109 / 40121 / 40123 / 40124 / 40127 原因',
-    reason: '未逐个触发（改密 40102 updatePass 已采）；socket force:quit 由既有 E2E 覆盖',
+    area: '40109 / 40121 / 40123 / 40124 / 40127 原因 banner（及 socket force:quit）',
+    reason: '未逐个触发（改密 40102 updatePass 已真采）；force:quit 由既有 journey E2E 覆盖',
     alternative: 'session-end 单测 + force-quit journey E2E',
+  },
+  {
+    id: 'nc-video',
+    surface: 'all',
+    area: '关键流程视频 / GIF',
+    reason: '可选项目；本轮优先截图扩覆盖与 native 页面真采，未录音视频（不伪造动图）',
+    alternative: '逐步骤截图 + capture-log / 网络 envelope 序列',
   },
 ]

@@ -88,8 +88,8 @@ owner: auth
 
 ## 证据覆盖与未采集（如实口径）
 
-- **已采真实影像**：共 **50 张 / 11 个码**（Web+Desktop 23 / miniapp 13 / mobile 14）——登录 / MFA / 首页（三套端真栈 + 新采集）、设备封禁 / 锁定三套端、`40102 updatePass`（Web）、`40102 userKickOther`（miniapp / mobile）、`40118`、`40119`（Web）、`40103`、`40116` / `40117`（Web）、`/not-allowed` 4 个补齐 key（Web）。
-- **未采集 + 原因**：`40111` 触发链、`40122` 触发链、`40109/40121/40123/40124/40127` 原因、`40099 response-signature`、`40125–40129` v3 自愈、`40114` / `40115` 路由页、OAuth / QR / loopback / WebAuthn、视频、native `40118` / `40119`。详见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，均标注原因与可替代证据，**不用 mock 截图冒充真实 UI**。
+- **已采影像**：共 **97 张 / 49 个码**（Web+Desktop 65 / miniapp 16 / mobile 16；`source`: `real` 56 / `injected-response` 37 / `page-render` 4）——登录 / MFA / 首页（三套端真栈 + 新采集）、设备封禁 / 锁定三套端、`40102 updatePass`（Web）、`40102 userKickOther`（miniapp / mobile）、`40118`（三套端）、`40119`（Web VerifyAuth + miniapp step-up）、`40103`、`40116` / `40117`（Web）、`/not-allowed` 4 个页面渲染 + 5 个触发链（Web）、**32 个 toast 注入码**（Web）、`40114`（Web `/mfa-required`）与 `40115`（三套端）、登录入口（短信 / 邮箱 / 忘记密码弹窗）。
+- **未采集 + 原因**：`40050–40057` / `40060–40066` inline（QR 能力未启用 / 需多端状态机）、`40109/40121/40123/40124/40127` 原因、`40111`/`42900` 触发链、`40099 response-signature`、`40125–40129` v3 自愈、`40605`、OAuth 成功回调 / WebAuthn / Desktop loopback / OTP 发送+验证 / 视频、native `40114`、mobile `40119`。详见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，均标注原因与可替代证据，**不用 mock 截图冒充真实 UI**。
 
 ## 相关
 

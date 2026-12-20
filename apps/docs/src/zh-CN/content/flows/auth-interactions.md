@@ -43,15 +43,15 @@ owner: auth
   └─ 无 challengeId → silent + sign-recovery（不进通用 step-up；走重置签名恢复）
 ```
 
-| 端          | 落点                                                                                                                  | 证据                                                                                                                                                        |
-| ----------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Web+Desktop | 全局 `VerifyAuth` 弹窗（选方式 → 验证码 → 提交）；成功后自动带 ticket 重放原请求                                      | ![40119 VerifyAuth 弹窗](/media/round13/web-desktop/errors/40119-step-up-verify-dialog.png) —— 设备管理页点「锁定」→ 40119 → VerifyAuth（TOTP）→ 重放 20000 |
-| miniapp     | `pages/step-up`：按 `challengeId + availableMethods` 采集 → `/security/sensitive/verify` → 重放 1 次；取消/失败不重放 | 未采集（未跑 miniapp step-up 真流程；单测/组件覆盖）                                                                                                        |
-| mobile      | `/step-up`（`views/step-up`）                                                                                         | 未采集（同上）                                                                                                                                              |
+| 端          | 落点                                                                                                                  | 证据                                                                                                                                                                                                                    |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web+Desktop | 全局 `VerifyAuth` 弹窗（选方式 → 验证码 → 提交）；成功后自动带 ticket 重放原请求                                      | ![40119 VerifyAuth 弹窗](/media/round13/web-desktop/errors/40119-step-up-verify-dialog.png) —— 设备管理页点「锁定」→ 40119 → VerifyAuth（TOTP）→ 重放 20000                                                             |
+| miniapp     | `pages/step-up`：按 `challengeId + availableMethods` 采集 → `/security/sensitive/verify` → 重放 1 次；取消/失败不重放 | ![miniapp 40119 step-up](/media/round13/miniapp/errors/40119-step-up-page.png) —— 真实改密（`pages/password` → `change-password/finish`）被 sensitive 守卫 40119 → `navigateTo pages/step-up`（截图后取消，未完成改密） |
+| mobile      | `/step-up`（`views/step-up`）                                                                                         | 未采集：mobile 当前没有会调用 sensitive 守卫的真实 UI 入口（无改密 / 安全身份操作），不伪造；`views/step-up` 由单测覆盖                                                                                                 |
 
 **真实采集步骤（Web）**：root UI 登录 → `/system/device` 设备管理 → 选中设备（协议侧只登记、不登录）→ 详情抽屉 → 锁定 → 确认 → 首次 `PATCH .../lock` 得 `40119` → VerifyAuth 弹窗（截图）→ 选 TOTP → 输入新时间步验证码 → 弹窗关闭 → 带 `X-Sign-Ticket` 重放 → `20000`。证据同时记录在 `capture-log.json`（envelope code 序列 `40119 → 20000`）。
 
-**未采集说明**：miniapp / mobile 的 step-up 采集页未跑真机（采集窗口优先设备封禁 / 锁定与 40102）；见 [影像归档 · 未采集](/content/errors/evidence#gaps)。
+**miniapp 真实采集（后续①）**：root UI 登录 → `pages/password` 填旧口令 + 新口令 → 提交改密 → OPAQUE reauth → `change-password/finish` 被 sensitive 守卫 40119 → `pages/step-up`（`challengeId + availableMethods` 已下发）；截图后取消，root 口令未变。**mobile 未采**（无真实 UI 触发入口），原因见 [影像归档 · 未采集](/content/errors/evidence#gaps)。
 
 ## 40102 会话终止原因（`meta.revokeReason`） {#session-end}
 
@@ -91,11 +91,11 @@ owner: auth
 
 **触发**：用户 / 设备被锁定（`sys_user_device.locked` 或 `sys_user_lock` 跨设备），`LockGuard` 在 JWT 之后拦截 → `40118`。**不是**登录失败次数锁定，也不是屏保锁本身。
 
-| 端          | 落点                                                                              | 证据                                                                                                                                                                              |
-| ----------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Web+Desktop | 复用 `/lock` 锁屏页 + 顶部 `AccountLockBanner`（账号已锁定 / 退出登录）；不另建页 | ![40118 账号锁定 /lock](/media/round13/web-desktop/errors/40118-account-locked-lock-page.png) —— 本机 `sys_user_device.locked=true` + 清锁屏缓存 → 真实 LockGuard 40118 → `/lock` |
-| miniapp     | `pages/account-locked`（仅「返回登录」）                                          | 未采集（页面由单测 + 构建覆盖）                                                                                                                                                   |
-| mobile      | `/account-locked`（仅「返回登录」）                                               | 未采集                                                                                                                                                                            |
+| 端          | 落点                                                                              | 证据                                                                                                                                                                               |
+| ----------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web+Desktop | 复用 `/lock` 锁屏页 + 顶部 `AccountLockBanner`（账号已锁定 / 退出登录）；不另建页 | ![40118 账号锁定 /lock](/media/round13/web-desktop/errors/40118-account-locked-lock-page.png) —— 本机 `sys_user_device.locked=true` + 清锁屏缓存 → 真实 LockGuard 40118 → `/lock`  |
+| miniapp     | `pages/account-locked`（仅「返回登录」）                                          | ![miniapp 40118 账号锁定页](/media/round13/miniapp/errors/40118-account-locked-page.png) —— DB `locked=true` + 清锁屏缓存 → 真实 LockGuard 40118 → `reLaunch pages/account-locked` |
+| mobile      | `/account-locked`（仅「返回登录」）                                               | ![mobile 40118 账号锁定页](/media/round13/mobile/errors/40118-account-locked-page.png) —— 同一 DB/缓存触发 → `#/account-locked`；点「返回登录」清本机会话后重新登录                |
 
 **文案 / 动作**来自 resolver：`copy` 用 `errors.accountLocked.web.*`（web 专属）；native 的 `actions` 只有 `logout`。`meta.retryAfterSec` 初始 40118 未做首屏倒计时（解锁接口错误响应才有），属已知 P2。
 
@@ -107,7 +107,12 @@ owner: auth
 | miniapp     | 登录页 / MFA 页内联；40115 可重试                                       | `wx.reLaunch('/pages/mfa/index?redirect=…')`（白名单 redirect；1s 去抖） |
 | mobile      | 登录页 `step=mfa` 步骤；40115 可重试                                    | `router.replace({name:'login', query:{step:'mfa'}})`                     |
 
-证据：miniapp / mobile 的 MFA 步骤截图见 [登录认证全流程](/content/flows/auth-login#miniapp)；Web 的 40114/40115 路由页未单独截图（`journey/mfa-totp-bind.spec.ts` + 单测覆盖）。
+证据（后续① 真采）：
+
+- Web `40115`：登录后清除 `AUTH:MFA:VERIFIED` 缓存 → 下一次受保护请求被真实 MFA 守卫 40115 → `/mfa-verified`：![Web 40115 /mfa-verified](/media/round13/web-desktop/errors/40115-mfa-verified-route.png)
+- Web `40114`：无 MFA 绑定用户真实登录 → 受保护请求（`/system/user/me/profile`）真实 40114 → `/mfa-required`（启用双因素认证页）：![Web 40114 /mfa-required](/media/round13/web-desktop/errors/mfa-required-setup-page.png)
+- miniapp / mobile `40115`：清 MFA 已验证缓存 → 非登录页请求真实 40115 → 分别落 `pages/mfa`（![miniapp 40115](/media/round13/miniapp/errors/40115-mfa-reverify-page.png)）与 `login?step=mfa`（![mobile 40115](/media/round13/mobile/errors/40115-mfa-reverify-step.png)）。
+- native `40114` 未单独采集：miniapp / mobile 对无 MFA 会话有 post-login 拦截（留登录页提示去绑定），未形成非登录页 40114 落点；原因见 [影像归档 · 未采集](/content/errors/evidence#gaps)。
 
 ## 相关
 

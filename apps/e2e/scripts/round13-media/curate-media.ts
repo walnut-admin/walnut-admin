@@ -55,5 +55,10 @@ for (const [rawSurface, targetSurface] of Object.entries(MAP)) {
     mkdirSync(ARTIFACTS, { recursive: true })
     copyFileSync(log, path.join(ARTIFACTS, `capture-log-${rawSurface}.json`))
   }
+  const expansionLog = path.join(rawDir, 'capture-log-expansion.json')
+  if (existsSync(expansionLog)) {
+    mkdirSync(ARTIFACTS, { recursive: true })
+    copyFileSync(expansionLog, path.join(ARTIFACTS, `capture-log-${rawSurface}-expansion.json`))
+  }
 }
 console.log(`[curate] copied ${copied} screenshots → ${PUBLIC}`)

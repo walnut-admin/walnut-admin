@@ -1,6 +1,6 @@
 # Round13 影像归档 · `media/round13`
 
-本目录是 [错误码影像归档](/content/errors/evidence) 与 [认证流程](/content/flows/auth-login) / [设备禁用流程](/content/flows/device-banned) 引用的真实截图。入口索引：`index.json`（schema `round13-evidence-v1`）。
+本目录是 [错误码影像归档](/content/errors/evidence) 与 [认证流程](/content/flows/auth-login) / [设备禁用流程](/content/flows/device-banned) 引用的真实截图。入口索引：`index.json`（schema `round13-evidence-v1`；当前 **97 items / 49 码**；`source`: `real` 56 / `injected-response` 37 / `page-render` 4）。
 
 ## 目录
 
@@ -22,7 +22,8 @@ round13/
 | `not-captured` | 本轮未采集（列 [未采集清单](/content/errors/evidence#gaps)，给原因 / 替代证据，**不伪造 UI**）                           |
 | `drill-only`   | 无生产 throw 的 10 个码（`40100 40110 40402 40600 40666 40800 50003 50303 50400 50500`）只经 ErrorMap 演练，不建 UI 影像 |
 
-- `not-allowed` 的 4 张图是**页面渲染**（合法受控 `?type=` 直达）；触发链（`forbidden → notAllowedType`）由单测与既有 E2E 覆盖，不冒充触发。
+- `source` 标注（每个 item）：`real` = 真实触发（DB/缓存/服务端守卫）；`injected-response` = 仅用 Playwright `page.route` 把真实请求的响应换成 canonical 错误壳（request → error-presentation → UI 链路真实，含 32 个 toast 码与 5 个 not-allowed 触发链）；`page-render` = 合法 `?type=` 页面直达（4 张 `/not-allowed`）。
+- `not-allowed` 的 4 张图是**页面渲染**（合法受控 `?type=` 直达，`page-render`）；后续①另采 5 个**触发链** `errors/not-allowed-chain-*.png`（真实列表请求注入 40601/40602/40603/40604/40608 → 应用自己 `onForbidden → notAllowedType`，`source: injected-response`）。
 - 无 UI 变化的码（`40117` 成功路径、`40125–29` 自愈等）用网络序列 / 行为说明；不伪造弹层。
 
 ## 脱敏
@@ -41,11 +42,17 @@ round13/
 cd apps\e2e
 node scripts/run.ts --project=media          # 输出 verification-artifacts/2026-12-22-round13/media/raw/web
 
+# 1b) 后续① Web 扩覆盖（32 toast 注入 / 5 not-allowed 触发链 / 40114 / 40115 / 登录入口；约 3 分钟）
+$env:E2E_MEDIA_CAPTURE='1'
+node scripts/run.ts --project=media tests/media/round13-media-expansion.spec.ts
+
 # 2) miniapp（先起 3001 后端 + 微信开发者工具 automator 9421，连着本仓 miniapp 构建）
 node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/capture-miniapp.ts
+node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/capture-miniapp-expansion.ts  # 后续①：40118 / 40115 / 40119
 
 # 3) mobile（AVD emulator-5554 已起、app-debug.apk 已安装、3001 已起）
 node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/capture-mobile.ts
+node_modules\.bin\jiti.cmd apps/e2e\scripts\round13-media\capture-mobile-expansion.ts  # 后续①：40118 / 40115
 
 # 4) 策展 → 文档站 public + 索引（校验文件存在 / sha256 / 覆盖矩阵）
 node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/build-media-index.ts
@@ -54,6 +61,6 @@ node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/build-media-index.ts
 node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/generate-error-matrix.ts
 ```
 
-脚本：`apps/e2e/tests/media/round13-media.spec.ts`（Playwright project `media`，仅在 `--project=media` 时注册，常规 run 不加载）、`apps/e2e/scripts/round13-media/{capture-miniapp,capture-mobile,build-media-index,generate-error-matrix}.ts`。
+脚本：`apps/e2e/tests/media/{round13-media,round13-media-expansion}.spec.ts`（Playwright project `media`，仅在 `--project=media` 时注册，常规 run 不加载）、`apps/e2e/scripts/round13-media/{capture-miniapp,capture-miniapp-expansion,capture-mobile,capture-mobile-expansion,build-media-index,generate-error-matrix}.ts`。
 
-来源 run：`round13-media-web`（真实 stage 栈 3001/4173）、`round13-media-miniapp`（DevTools 9421）、`round13-media-mobile`（AVD emulator-5554 + WebView CDP）、`round12-v3-full`（Round12 真栈 Web/Desktop/miniapp/mobile 的登录 / MFA / 首页 / 签名恢复）。
+来源 run：`round13-media-web`（真实 stage 栈 3001/4173）、`round13-media-miniapp`（DevTools 9421）、`round13-media-mobile`（AVD emulator-5554 + WebView CDP）、`round13-media-expansion-web`（注入 canonical 错误壳 + 真 MFA 守卫）、`round13-media-expansion-miniapp`（真 DevTools：40118 / 40115 / 40119）、`round13-media-expansion-mobile`（真 AVD：40118 / 40115）、`round12-v3-full`（Round12 真栈 Web/Desktop/miniapp/mobile 的登录 / MFA / 首页 / 签名恢复）。

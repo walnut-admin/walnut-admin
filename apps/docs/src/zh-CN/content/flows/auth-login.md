@@ -29,12 +29,17 @@ owner: auth
 
 同一套 admin 构建；Desktop 只是 Electron 壳。**新采集**（`apps/e2e/tests/media/round13-media.spec.ts`，真实 stage 栈 3001/4173，default profile）：
 
-| 步骤            | 影像                                                                           | 说明                                                                            |
-| --------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| 登录页          | ![Web 登录页](/media/round13/web-desktop/flows/login/01-login-page.png)        | `/auth`；账号 + 密码表单（B2 之后的一次性 `login-notice` 在有原因时显示在顶部） |
-| 登录成功 → 首页 | ![Web 首页](/media/round13/web-desktop/flows/login/02-home-after-login.png)    | 真实 OPAQUE + CAP + TOTP 通过后进入默认布局；侧边栏来自 `/auth/permissions`     |
-| 数据页          | ![Web 数据页](/media/round13/web-desktop/flows/login/03-data-page.png)         | 登录后的受保护页面（`v3-e2e-full` 真栈，`web/off`）                             |
-| 登出后重登      | ![Web 重登后首页](/media/round13/web-desktop/flows/login/04-after-relogin.png) | 登出 → 登录页 → 重登回首页（`v3-e2e-full` 真栈，`web/off`）                     |
+| 步骤              | 影像                                                                                   | 说明                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 登录页            | ![Web 登录页](/media/round13/web-desktop/flows/login/01-login-page.png)                | `/auth`；账号 + 密码表单（B2 之后的一次性 `login-notice` 在有原因时显示在顶部） |
+| 登录成功 → 首页   | ![Web 首页](/media/round13/web-desktop/flows/login/02-home-after-login.png)            | 真实 OPAQUE + CAP + TOTP 通过后进入默认布局；侧边栏来自 `/auth/permissions`     |
+| 数据页            | ![Web 数据页](/media/round13/web-desktop/flows/login/03-data-page.png)                 | 登录后的受保护页面（`v3-e2e-full` 真栈，`web/off`）                             |
+| 登出后重登        | ![Web 重登后首页](/media/round13/web-desktop/flows/login/04-after-relogin.png)         | 登出 → 登录页 → 重登回首页（`v3-e2e-full` 真栈，`web/off`）                     |
+| 短信 OTP 登录入口 | ![Web 短信登录 tab](/media/round13/web-desktop/flows/login/otp-sms-tab.png)            | 真实 `/auth` 切到「短信登录」tab（未提交验证码）；后续① 扩拍                    |
+| 邮箱 OTP 登录入口 | ![Web 邮箱登录 tab](/media/round13/web-desktop/flows/login/otp-email-tab.png)          | 真实 `/auth` 切到「邮箱登录」tab（未提交验证码）；后续① 扩拍                    |
+| 忘记密码弹窗      | ![Web 忘记密码弹窗](/media/round13/web-desktop/flows/login/forgot-password-dialog.png) | `/auth`「忘记密码？」→ 匿名 OTP → OPAQUE 重置入口（未发送验证码 / 未重置）      |
+
+> **后续① 登录入口说明**：上述 3 张是真实 `/auth` 页面入口截图（`source: real`，`round13-media-expansion-web`）。default 栈的 `/auth/capabilities` 未启用 QR 能力，登录页实际只渲染「账号登录 / 短信登录 / 邮箱登录」3 个 tab（原计划采的扫码 tab 不存在，**未采集**）；OAuth 第三方登录按钮仅见入口，未采成功回调。`40104/40105/40106/40107/40108/40122/40128/40131–40137/40300/40400/40401/40609/40610/40667/42901/50000–50302/40000–40003/40099` 共 32 个 Web toast 码的**注入响应**代表截图见 [影像归档 · Web 扩覆盖](/content/errors/evidence#web-expansion)。
 
 **Desktop 壳**（真 Electron 45.8.2 + `apps/desktop/dist` + loopback 代理；`admin-desktop` 端类型）：
 
@@ -61,6 +66,7 @@ owner: auth
 - 证据来源：`verification-artifacts/2026-12-21-round12/e2e/final/miniapp/`（`miniapp-v3-e2e.mjs` / `miniapp-v3-resume.mjs`，真 DevTools + appservice CDP 网络）。
 - **B2 之后的设备封禁 / 锁定 / 登录页原因 banner**：见 [设备禁用 / 锁定流程 · miniapp](/content/flows/device-banned#miniapp) 与 [40102 原因](/content/flows/auth-interactions#session-end)。
 - 未验：微信 legacy 登录、OAuth、QR 确认、WebAuthn（miniapp 不适用）等不在本页影像范围。
+- 后续① 真实采集：`40118` 账号锁定页、`40119` step-up 页、`40115` MFA 再验证落点（见 [关键交互](/content/flows/auth-interactions)）。
 
 ## mobile {#mobile}
 
@@ -77,6 +83,7 @@ owner: auth
 
 - 证据来源：`verification-artifacts/2026-12-21-round12/e2e/final/mobile/`（`mobile-v3-e2e.mjs`，6/6 steps）。
 - **B2 之后的设备封禁 / 锁定 / 登录页原因 banner**：见 [设备禁用 / 锁定流程 · mobile](/content/flows/device-banned#mobile) 与 [40102 原因](/content/flows/auth-interactions#session-end)。
+- 后续① 真实采集：`40118` 账号锁定页、`40115` MFA 再验证落点（`login?step=mfa`）；`40119` 无真实 UI 入口，未采（见 [关键交互](/content/flows/auth-interactions)）。
 
 ## 分支 → 错误码对照
 

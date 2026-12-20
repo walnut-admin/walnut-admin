@@ -1,6 +1,8 @@
 ---
 docType: error-code
 owner: auth
+sizeException: 'true'
+sizeReason: '三套端影像归档：97 项 / 49 码 + 未采集清单'
 ---
 
 # 错误码影像归档
@@ -12,13 +14,13 @@ owner: auth
 
 ## 覆盖速览 {#coverage}
 
-| 端          | 已采证据                                                                                                                                   | 已采到的错误码                                                                                  | 说明                                                                  |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Web+Desktop | 登录页 / 首页 / 数据页 / 重登；设备封禁 4 步 + 设备锁定 3 步；`40103` `40102` `40118` `40119` `40116` `40117`；`/not-allowed` 4 个补齐 key | `40102` `40103` `40116` `40117` `40118` `40119` `40606` `40607`（+ 4 个 not-allowed type 页面） | 真实 stage 栈（3001/4173）；Desktop 壳登录 / 首页复用真 Electron 证据 |
-| miniapp     | 登录 / MFA / 首页 / 签名恢复（真 DevTools）；设备封禁 4 步 + 设备锁定 3 步；`40102 userKickOther` banner；设备页白屏 bug 修复后复采        | `40102` `40606` `40607`（+ 登录流程截图）                                                       | 真 WeChat DevTools 9421 + 真后端；F2 修复后复采（`miniapp/errors/`）  |
-| mobile      | 登录 / MFA / 首页 / 资料 / 签名恢复（真 AVD）；设备封禁 4 步 + 设备锁定 3 步；`40102 userKickOther` banner                                 | `40102` `40606` `40607`（+ 登录流程截图）                                                       | 真 AVD `emulator-5554` + 真 APK（当前 HEAD 构建）+ 真后端             |
+| 端          | 已采证据                                                                                                                                | 已采到的错误码                                  | 说明                           |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------ |
+| Web+Desktop | 登录 / 首页 / 数据页 / 重登；设备封禁 4 步 + 设备锁定 3 步；32 toast 注入 + 5 not-allowed 触发链；`40114` `40115` 路由页；登录入口 3 张 | 49 码（详见 [扩覆盖](#web-expansion) 与下表）   | 真实 stage 栈；`source` 见索引 |
+| miniapp     | 登录 / MFA / 首页 / 签名恢复；设备封禁 4 步 + 设备锁定 3 步；`40102` banner；`40118` / `40115` / `40119`                                | `40102` `40115` `40118` `40119` `40606` `40607` | 真 DevTools 9421 + 真后端      |
+| mobile      | 登录 / MFA / 首页 / 资料 / 签名恢复；设备封禁 4 步 + 设备锁定 3 步；`40102` banner；`40118` / `40115`                                   | `40102` `40115` `40118` `40606` `40607`         | 真 AVD + 真 APK + 真后端       |
 
-> 影像合计 **50 张 / 11 个码**（Web+Desktop 23 / miniapp 13 / mobile 14；另有 4 个 `/not-allowed` type 页面映射）。68 个「有 UI」的生产码按矩阵**默认 context** 的 `ui` 列统计：已采 9 个（含 3 个 `/not-allowed` 页面渲染）；其余 **59 个**参数 / 业务 toast / inline 码共用同一组件，未逐个截屏（`coverage.uiRequiredNotCaptured`），列在 [未采集清单](#gaps)（不是缺失实现）。**仅变体有 UI** 的码（`40117` `stage=cap-refresh-failed`、`40119` 带 `challengeId`）不在该 68 码内，两者均已采（见下表）。`drill-only` 10 码见下，不伪造 UI。
+> 影像合计 **97 张 / 49 个码**（Web+Desktop 65 / miniapp 16 / mobile 16；另有 4 个 `/not-allowed` type 页面渲染 + 5 个 not-allowed 触发链 + 32 个 toast 注入）。68 个「有 UI」的生产码按矩阵**默认 context** 的 `ui` 列统计：已采 **47 个**（含 32 个 toast 注入与 5 个 not-allowed type 触发链）；其余 **21 个**（QR / 设备一键登录 inline 15 码、`40109` `40121` `40123` `40124` `40127` 原因 banner 5 码、`40605` 1 码）未逐个截屏（`coverage.uiRequiredNotCaptured`），列在 [未采集清单](#gaps)（不是缺失实现）。**仅变体有 UI** 的码（`40117` `stage=cap-refresh-failed`、`40119` 带 `challengeId`）不在该 68 码内，两者均已采。`drill-only` 10 码见下，不伪造 UI。**来源**（`index.json.coverage.sources`，按 item 计）：`real` 56 / `injected-response` 37 / `page-render` 4。
 
 来源 run（`index.json.sourceRun`）：`round13-media-web`（`apps/e2e/tests/media/round13-media.spec.ts`，default profile 3001/4173）、`round13-media-miniapp`（`apps/e2e/scripts/round13-media/capture-miniapp.ts`）、`round13-media-mobile`（`apps/e2e/scripts/round13-media/capture-mobile.ts`）、`round12-v3-full`（既有真栈登录 / MFA / 首页 / 签名恢复）。
 
@@ -69,44 +71,94 @@ owner: auth
 
 > `/not-allowed` 4 张图是页面渲染证据（合法受控 type 直达），**不冒充**「服务端 forbidden → notAllowedType」触发链；其中 `riskTooHigh` 集中表暂无默认码映射，仅采补齐后的页面渲染。映射由 `@walnut/error-presentation` 单测 + 既有 `guard-matrix` E2E 覆盖。触发链未单独录像。
 
+### 后续① 扩覆盖：toast 注入 / not-allowed 触发链 / MFA 路由 / 登录入口 {#web-expansion}
+
+> 来源 run：`round13-media-expansion-web`（`apps/e2e/tests/media/round13-media-expansion.spec.ts`；default 栈 3001/4173 + 当前 admin 构建）。`index.json` 每项新增 `source`：`real`（真实触发）/ `injected-response`（仅注入响应壳，链路真实）/ `page-render`（页面直达）。
+
+#### A. 32 个 Web toast 类码（`source: injected-response`）
+
+- **机制**：`page.route` 只把真实 `POST /api/system/user/list` 的响应替换为 canonical 错误壳 `{data:null,code,msg,requestId}`（`msg` 取服务端 `zh_CN/response.json`）；随后完全走应用自己的 `request → @walnut/error-presentation → 全局 WMessage toast`。**不是 mock 页面 / 不是测试替身**。
+- **覆盖（32）**：`40000 40001 40002 40003 40099 40104 40105 40106 40107 40108 40122 40128 40131 40132 40133 40134 40135 40136 40137 40300 40400 40401 40609 40610 40667 42901 50000 50001 50002 50300 50301 50302`。每码一张 `web-desktop/errors/toast-<code>.png`（`index.json`：`flow: toast-injected`），`capture-log` 记录每码的实际 toast 文案（= canonical `msg`）。
+- 代表（其余 29 张按同法采集，见索引）：
+
+  | `40000` 请求参数错误                                              | `40105` 无访问权限                                                | `50000` 服务器内部错误                                            |
+  | ----------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------- |
+  | ![toast 40000](/media/round13/web-desktop/errors/toast-40000.png) | ![toast 40105](/media/round13/web-desktop/errors/toast-40105.png) | ![toast 50000](/media/round13/web-desktop/errors/toast-50000.png) |
+
+#### B. not-allowed 触发链（`source: injected-response`，5 个）
+
+同一真实列表请求注入对应错误码 → 应用自己的 `onForbidden → notAllowedType` → `/not-allowed?type=`（截图 URL 已在 `capture-log` 记录）；与上方 4 张「页面渲染直达」互补：
+
+| 码      | `/not-allowed?type=` | 影像                                                                                                 |
+| ------- | -------------------- | ---------------------------------------------------------------------------------------------------- |
+| `40601` | `os`                 | ![not-allowed os 触发链](/media/round13/web-desktop/errors/not-allowed-chain-os.png)                 |
+| `40602` | `browser`            | ![not-allowed browser 触发链](/media/round13/web-desktop/errors/not-allowed-chain-browser.png)       |
+| `40603` | `ip`                 | ![not-allowed ip 触发链](/media/round13/web-desktop/errors/not-allowed-chain-ip.png)                 |
+| `40604` | `userAgent`          | ![not-allowed userAgent 触发链](/media/round13/web-desktop/errors/not-allowed-chain-userAgent.png)   |
+| `40608` | `notAllowed`         | ![not-allowed notAllowed 触发链](/media/round13/web-desktop/errors/not-allowed-chain-notAllowed.png) |
+
+#### C. MFA 路由页（`source: real`，2 个）
+
+| 码      | 真实触发                                                                                                                         | 影像                                                                                       |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `40114` | 无 MFA 绑定用户 OPAQUE 登录 → `GET /system/user/me/profile` 真实 `40114` → `onMfaRequired` → `/mfa-required`（启用双因素认证页） | ![Web 40114 /mfa-required](/media/round13/web-desktop/errors/mfa-required-setup-page.png)  |
+| `40115` | root 登录后清除 `AUTH:MFA:VERIFIED` 缓存 → 下一次受保护请求真实 `40115` → `/mfa-verified`                                        | ![Web 40115 /mfa-verified](/media/round13/web-desktop/errors/40115-mfa-verified-route.png) |
+
+#### D. 登录入口（`source: real`，3 张；未提交验证码）
+
+| 入口                    | 影像                                                                                   | 说明                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 短信 OTP（登录 / 注册） | ![Web 短信登录 tab](/media/round13/web-desktop/flows/login/otp-sms-tab.png)            | 真实 `/auth` 切 tab；手机号 + 验证码 + 协议勾选；未发送验证码 |
+| 邮箱 OTP                | ![Web 邮箱登录 tab](/media/round13/web-desktop/flows/login/otp-email-tab.png)          | 真实 `/auth` 切 tab；未发送验证码                             |
+| 忘记密码弹窗            | ![Web 忘记密码弹窗](/media/round13/web-desktop/flows/login/forgot-password-dialog.png) | `/auth`「忘记密码？」→ 匿名 OTP → OPAQUE 重置入口；未发起重置 |
+
+> **未采**：default 栈 `/auth/capabilities` 未启用 QR 能力（登录页实际只有 账号登录 / 短信登录 / 邮箱登录 3 tab，`capture-log` 已记录 `qr-tab-absent`），扫码登录 tab / 二维码未采；OAuth 成功回调、OTP 发送+验证、忘记密码完整重置、WebAuthn、Desktop loopback 未采（见 [未采集清单](#gaps)）。
+
 ## miniapp
 
-| 步骤                           | 影像                                                                                              | 行为                                                                          |
-| ------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| 登录页                         | ![miniapp 登录页](/media/round13/miniapp/flows/login/01-login.png)                                | `pages/login/index`（验证码 / 密码）                                          |
-| MFA 步骤                       | ![miniapp MFA](/media/round13/miniapp/flows/login/02-mfa-step.png)                                | 真实 TOTP 后进首页                                                            |
-| 首页                           | ![miniapp 首页](/media/round13/miniapp/flows/login/03-home.png)                                   | 登录成功                                                                      |
-| 签名恢复页                     | ![miniapp 恢复页](/media/round13/miniapp/flows/login/04-sign-recovery-mfa.png)                    | 旧钥丢失 → `pages/sign-recovery` 内联 MFA（`v3-e2e-full` R2-B）               |
-| 恢复完成                       | ![miniapp 恢复完成](/media/round13/miniapp/flows/login/05-sign-recovery-done.png)                 | 重置后重新握手                                                                |
-| `40102` + `userKickOther`      | ![miniapp 40102 banner](/media/round13/miniapp/errors/40102-revoked-userKickOther-banner.png)     | 服务端修复后真 DevTools 复采：登录页一次性原因 banner（「已在其他设备登录」） |
-| 40607 → `pages/device-blocked` | ![miniapp 设备封禁页](/media/round13/miniapp/flows/device-banned/01-device-blocked-page.png)      | 独立页：退出登录 / 联系管理员 / 脱敏编号                                      |
-| 退出 → 登录页 banner           | ![miniapp 封禁退出 banner](/media/round13/miniapp/flows/device-banned/02-login-notice-banner.png) | `deviceLoginNotice='blocked'` 一次性 banner                                   |
-| 重登 → 回设备页                | ![miniapp 重登仍被挡](/media/round13/miniapp/flows/device-banned/03-relogin-back-to-blocked.png)  | 登录被 40607 挡 → 回设备页                                                    |
-| 解禁 → 重登                    | ![miniapp 解禁后首页](/media/round13/miniapp/flows/device-banned/04-unbanned-relogin-home.png)    | 回首页                                                                        |
-| 40606 → `pages/device-locked`  | ![miniapp 设备锁定页](/media/round13/miniapp/flows/device-locked/01-device-locked-page.png)       | 独立页：重新检测 / 退出 / 联系管理员                                          |
-| 仍锁时重新检测                 | ![miniapp 重新检测仍锁](/media/round13/miniapp/flows/device-locked/02-retry-still-locked.png)     | 仍留在锁定页                                                                  |
-| 解锁 → 重新检测                | ![miniapp 解锁后恢复](/media/round13/miniapp/flows/device-locked/03-unlocked-retry-recovered.png) | 回首页                                                                        |
+| 步骤                           | 影像                                                                                              | 行为                                                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 登录页                         | ![miniapp 登录页](/media/round13/miniapp/flows/login/01-login.png)                                | `pages/login/index`（验证码 / 密码）                                                                                                                   |
+| MFA 步骤                       | ![miniapp MFA](/media/round13/miniapp/flows/login/02-mfa-step.png)                                | 真实 TOTP 后进首页                                                                                                                                     |
+| 首页                           | ![miniapp 首页](/media/round13/miniapp/flows/login/03-home.png)                                   | 登录成功                                                                                                                                               |
+| 签名恢复页                     | ![miniapp 恢复页](/media/round13/miniapp/flows/login/04-sign-recovery-mfa.png)                    | 旧钥丢失 → `pages/sign-recovery` 内联 MFA（`v3-e2e-full` R2-B）                                                                                        |
+| 恢复完成                       | ![miniapp 恢复完成](/media/round13/miniapp/flows/login/05-sign-recovery-done.png)                 | 重置后重新握手                                                                                                                                         |
+| `40102` + `userKickOther`      | ![miniapp 40102 banner](/media/round13/miniapp/errors/40102-revoked-userKickOther-banner.png)     | 服务端修复后真 DevTools 复采：登录页一次性原因 banner（「已在其他设备登录」）                                                                          |
+| 40607 → `pages/device-blocked` | ![miniapp 设备封禁页](/media/round13/miniapp/flows/device-banned/01-device-blocked-page.png)      | 独立页：退出登录 / 联系管理员 / 脱敏编号                                                                                                               |
+| 退出 → 登录页 banner           | ![miniapp 封禁退出 banner](/media/round13/miniapp/flows/device-banned/02-login-notice-banner.png) | `deviceLoginNotice='blocked'` 一次性 banner                                                                                                            |
+| 重登 → 回设备页                | ![miniapp 重登仍被挡](/media/round13/miniapp/flows/device-banned/03-relogin-back-to-blocked.png)  | 登录被 40607 挡 → 回设备页                                                                                                                             |
+| 解禁 → 重登                    | ![miniapp 解禁后首页](/media/round13/miniapp/flows/device-banned/04-unbanned-relogin-home.png)    | 回首页                                                                                                                                                 |
+| 40606 → `pages/device-locked`  | ![miniapp 设备锁定页](/media/round13/miniapp/flows/device-locked/01-device-locked-page.png)       | 独立页：重新检测 / 退出 / 联系管理员                                                                                                                   |
+| 仍锁时重新检测                 | ![miniapp 重新检测仍锁](/media/round13/miniapp/flows/device-locked/02-retry-still-locked.png)     | 仍留在锁定页                                                                                                                                           |
+| 解锁 → 重新检测                | ![miniapp 解锁后恢复](/media/round13/miniapp/flows/device-locked/03-unlocked-retry-recovered.png) | 回首页                                                                                                                                                 |
+| `40118` 账号锁定页             | ![miniapp 40118 锁定页](/media/round13/miniapp/errors/40118-account-locked-page.png)              | DB `sys_user_device.locked=true` + 清锁屏缓存 → 真实 LockGuard 40118 → `pages/account-locked`（仅「返回登录」；不自动重试）                            |
+| `40115` MFA 再验证落点         | ![miniapp 40115 再验证](/media/round13/miniapp/errors/40115-mfa-reverify-page.png)                | 清 `AUTH:MFA:VERIFIED` 缓存 → 非登录页请求真实 40115 → `reLaunch pages/mfa`（TOTP / 备用码）                                                           |
+| `40119` step-up 页             | ![miniapp 40119 step-up](/media/round13/miniapp/errors/40119-step-up-page.png)                    | `pages/password` 提交改密 → `change-password/finish` 被 sensitive 守卫 40119 → `navigateTo pages/step-up`（操作类型=修改密码；截图后取消，未完成改密） |
 
 > miniapp 设备页首采时整页空白（wevu 页面数据代理 + 冻结 resolution 的 P0 渲染 bug）；修复（`readPlainView` 浅拷贝）并重建/复采后为上方有效 UI。`40102` 原因 banner 在服务端 origin guard 修复后已真 DevTools 复采（见上表与 F2）。详见 [发现并修复的问题](#findings)。
 
 ## mobile
 
-| 步骤                      | 影像                                                                                            | 行为                                                                                 |
-| ------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| 登录页                    | ![mobile 登录页](/media/round13/mobile/flows/login/01-login-page.png)                           | `/login`（手机 / 邮箱验证码、密码）；测试占位号码已遮盖（banner 图除外，见脱敏说明） |
-| MFA 步骤                  | ![mobile MFA](/media/round13/mobile/flows/login/02-mfa-step.png)                                | 真实 TOTP 后 `#/home`                                                                |
-| 首页                      | ![mobile 首页](/media/round13/mobile/flows/login/03-home-after-login.png)                       | 登录成功                                                                             |
-| 资料页                    | ![mobile 资料页](/media/round13/mobile/flows/login/04-profile-loaded.png)                       | 登录态读 `/system/user/me/profile`                                                   |
-| 签名恢复                  | ![mobile 恢复页](/media/round13/mobile/flows/login/05-sign-recovery-attempt.png)                | `/sign-recovery` 重置入口                                                            |
-| 恢复完成                  | ![mobile 恢复完成](/media/round13/mobile/flows/login/06-sign-recovery-done.png)                 | 重置并重新登记                                                                       |
-| 40607 → `/device-blocked` | ![mobile 设备封禁页](/media/round13/mobile/flows/device-banned/01-device-blocked-page.png)      | 独立页：退出登录 / 联系管理员 / 脱敏编号                                             |
-| 退出 → 登录页 banner      | ![mobile 封禁退出 banner](/media/round13/mobile/flows/device-banned/02-login-notice-banner.png) | `login-notice` 一次性 banner                                                         |
-| 重登 → 回设备页           | ![mobile 重登仍被挡](/media/round13/mobile/flows/device-banned/03-relogin-back-to-blocked.png)  | 登录被 40607 挡 → 回设备页                                                           |
-| 解禁 → 重登               | ![mobile 解禁后首页](/media/round13/mobile/flows/device-banned/04-unbanned-relogin-home.png)    | 回 `#/home`                                                                          |
-| 40606 → `/device-locked`  | ![mobile 设备锁定页](/media/round13/mobile/flows/device-locked/01-device-locked-page.png)       | 独立页：重新检测 / 退出 / 联系管理员                                                 |
-| 仍锁时重新检测            | ![mobile 重新检测仍锁](/media/round13/mobile/flows/device-locked/02-retry-still-locked.png)     | 仍留在 `/device-locked`                                                              |
-| 解锁 → 重新检测           | ![mobile 解锁后恢复](/media/round13/mobile/flows/device-locked/03-unlocked-retry-recovered.png) | 回 `#/home`                                                                          |
-| `40102` + `userKickOther` | ![mobile 40102 banner](/media/round13/mobile/errors/40102-revoked-userKickOther-banner.png)     | 登录页一次性原因 banner（测试占位号码已脱敏）                                        |
+| 步骤                      | 影像                                                                                            | 行为                                                                                        |
+| ------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| 登录页                    | ![mobile 登录页](/media/round13/mobile/flows/login/01-login-page.png)                           | `/login`（手机 / 邮箱验证码、密码）；测试占位号码已遮盖（banner 图除外，见脱敏说明）        |
+| MFA 步骤                  | ![mobile MFA](/media/round13/mobile/flows/login/02-mfa-step.png)                                | 真实 TOTP 后 `#/home`                                                                       |
+| 首页                      | ![mobile 首页](/media/round13/mobile/flows/login/03-home-after-login.png)                       | 登录成功                                                                                    |
+| 资料页                    | ![mobile 资料页](/media/round13/mobile/flows/login/04-profile-loaded.png)                       | 登录态读 `/system/user/me/profile`                                                          |
+| 签名恢复                  | ![mobile 恢复页](/media/round13/mobile/flows/login/05-sign-recovery-attempt.png)                | `/sign-recovery` 重置入口                                                                   |
+| 恢复完成                  | ![mobile 恢复完成](/media/round13/mobile/flows/login/06-sign-recovery-done.png)                 | 重置并重新登记                                                                              |
+| 40607 → `/device-blocked` | ![mobile 设备封禁页](/media/round13/mobile/flows/device-banned/01-device-blocked-page.png)      | 独立页：退出登录 / 联系管理员 / 脱敏编号                                                    |
+| 退出 → 登录页 banner      | ![mobile 封禁退出 banner](/media/round13/mobile/flows/device-banned/02-login-notice-banner.png) | `login-notice` 一次性 banner                                                                |
+| 重登 → 回设备页           | ![mobile 重登仍被挡](/media/round13/mobile/flows/device-banned/03-relogin-back-to-blocked.png)  | 登录被 40607 挡 → 回设备页                                                                  |
+| 解禁 → 重登               | ![mobile 解禁后首页](/media/round13/mobile/flows/device-banned/04-unbanned-relogin-home.png)    | 回 `#/home`                                                                                 |
+| 40606 → `/device-locked`  | ![mobile 设备锁定页](/media/round13/mobile/flows/device-locked/01-device-locked-page.png)       | 独立页：重新检测 / 退出 / 联系管理员                                                        |
+| 仍锁时重新检测            | ![mobile 重新检测仍锁](/media/round13/mobile/flows/device-locked/02-retry-still-locked.png)     | 仍留在 `/device-locked`                                                                     |
+| 解锁 → 重新检测           | ![mobile 解锁后恢复](/media/round13/mobile/flows/device-locked/03-unlocked-retry-recovered.png) | 回 `#/home`                                                                                 |
+| `40102` + `userKickOther` | ![mobile 40102 banner](/media/round13/mobile/errors/40102-revoked-userKickOther-banner.png)     | 登录页一次性原因 banner（测试占位号码已脱敏）                                               |
+| `40118` 账号锁定页        | ![mobile 40118 锁定页](/media/round13/mobile/errors/40118-account-locked-page.png)              | DB `locked=true` + 清锁屏缓存 → 真实 LockGuard 40118 → `#/account-locked`（仅「返回登录」） |
+| `40115` MFA 再验证落点    | ![mobile 40115 再验证](/media/round13/mobile/errors/40115-mfa-reverify-step.png)                | 清 `AUTH:MFA:VERIFIED` 缓存 → profile 请求真实 40115 → `login?step=mfa`（TOTP / 备用码）    |
+
+> mobile `40119` 未采：当前 views 没有会调用 sensitive 守卫的真实 UI 入口（无改密 / 安全身份操作）；不伪造。miniapp `40114` 未采：无 MFA 会话由 post-login 守卫拦在登录页（提示去绑定），无「非登录页 40114」落点。
 
 ## 发现并修复的问题 {#findings}
 
@@ -124,21 +176,30 @@ owner: auth
 - **修复**：`AuthRequestOriginGuard` 仅对原生 refresh 通道（header / body RT + 合法 `x-device-id` + RT 行 `clientType ∈ {miniapp, mobile-app}`，**含 revoked**）放行 origin；不签发 token，随后仍由 `JwtRefreshGuard` 返回 40102 + `meta`；web / cookie 跨站、无 / 错 deviceId、非 native clientType 仍 40000。origin guard 单测 25 passed（+7 正反）；miniapp 回归 77 files / 781 tests（含 `40101 → refresh 40102 + userKickOther` 完整拦截器链）。
 - **复验**：重建 `dist-stage` 后真 WeChat DevTools 复采通过 —— `miniapp/errors/40102-revoked-userKickOther-banner.png`（登录页一次性原因 banner「已在其他设备登录」），后端不再对该 refresh 返回 40000 origin-guard；影像索引 50 items / miniapp 13。Web `40102 updatePass` 与 mobile `40102 userKickOther` 已有真实 banner。
 
+### F3（观察，未修）：`/system/user` 表头显示原始 i18n key `table.user.roles_count`
+
+- **现象**：后续① toast 截图中 `/system/user` 表头列显示原始 key `table.user.roles_count`（`apps/admin/src/views/system/user/index.vue:202` 使用 `key: 'roles_count'`；seed 语言包只有 `table.user.populated_roles_count`，没有 `roles_count`）。真实采集时每张 `/system/user` 截图都可见；**不影响错误码链路**。
+- **处置**：属 UI 文案缺陷（P3），非此次错误码/影像范围；未改产品代码，已报 lead（建议补 seed locale 或改列 key）。后续 toast 截图保留真实界面（含该 key），不 P 图。
+
+### F4（观察，未修）：native 40118 锁定页服务端 `msg` 为英文 `Account Locked`
+
+- **现象**：miniapp `pages/account-locked` 与 mobile `/account-locked` 的标题/正文为中文，但服务端 `msg`（`40118`）显示为 `Account Locked`（`en_US` 文案）——请求语言协商落英文；同页其余文案中文。
+- **处置**：i18n 一致性问题（P3）；建议 native 优先用 resolver copy（中文 fallback）或不直接展示服务端 `msg`。未改产品代码，已记录；截图保留真实输出。
+
 ## 未采集清单（如实） {#gaps}
 
-| 范围        | 未采集                                                                                                         | 原因                                                                   | 替代证据                                                                       |
-| ----------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Web+Desktop | `40109` / `40121` / `40123` / `40124` / `40127` 各自原因 banner；socket `force:quit` 登录页 banner             | 未逐个触发（`40102 updatePass` 已真采）；socket 强踢有既有 journey E2E | `session-end` 单测 + `journey/force-quit.spec.ts`                              |
-| Web+Desktop | `40099 + response-signature`、`40122`、`40125–40129` 自愈网络序列                                              | v3 默认 off；需指定环境或触发注入                                      | 单测 / API spec / `v3-e2e-full` 报告                                           |
-| Web+Desktop | `40111`、`42900` 的**触发链**（非页面渲染）                                                                    | 需构造 CAP 凭据形态 / 限流桶；此处只采 `/not-allowed` 页面渲染         | `risk/cap.spec.ts`、`guard-matrix` API spec                                    |
-| Web+Desktop | `40114` / `40115` MFA 路由页；MFA 首次绑定                                                                     | 登录流程中已走真实 MFA，但未单独截 `/mfa-required` / `/mfa-verified`   | `journey/mfa-totp-bind.spec.ts` + 端单测                                       |
-| Web+Desktop | `40601–40605`、`40608`、`40610` 的 `/not-allowed` 各 type；`40605` 自愈失败                                    | 复用同一 NotAllowed 组件；此处采 4 个补齐 key                          | 组件单测 + `guard-matrix`                                                      |
-| miniapp     | `40118`、`40119`、`40114/40115` 落点；`40102` 其它 `revokeReason`（`userKickOther` 已采）                      | 采集窗口优先设备页 / 登录；未在 DevTools 触发锁定 / step-up 分支       | 端单测；Web 有 40118 / 40119 / 40102；miniapp / mobile 有 userKickOther banner |
-| mobile      | `40118` 账号锁定页、`40119` step-up 页、`40114/40115` MFA 落点                                                 | 采集窗口优先设备页与 40102；未在 AVD 触发锁定 / step-up 分支           | 端单测 / 构建；Web 有 40118 / 40119 影像                                       |
-| 三端        | OAuth（Google/GitHub/Gitee）、QR 跨端、Desktop loopback 一键登录、WebAuthn、OTP 登录、注册 / 忘记 / 改密全流程 | 需外部 OAuth / 第二设备 / 真实认证器；不在当前采集窗口                 | `v3-e2e-full` 报告、既有 journey E2E；登录主链已采                             |
-| 三端        | 视频（mp4/webm）                                                                                               | 全部用真实截图 + 网络 / 行为说明；未录视频（不做无用转码 / 体积）      | 截图 + `capture-log.json`                                                      |
+| 范围             | 未采集                                                                                                                | 原因                                                                                                                       | 替代证据                                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Web+Desktop      | `40050–40057` QR / `40060–40066` 设备一键登录 inline 状态码（15 码）                                                  | default 栈 `/auth/capabilities` 未启用 QR（登录页仅 账号/短信/邮箱 3 tab）；逐码需 QR 多端状态机或 Desktop loopback 真握手 | QR 状态机单测 / 既有 `journey/device-login.spec.ts`；登录入口已真采               |
+| Web+Desktop      | `40109` / `40121` / `40123` / `40124` / `40127` 原因 banner；socket `force:quit` 登录页 banner                        | 未逐个触发（`40102 updatePass` 已真采）；socket 强踢有既有 journey E2E                                                     | `session-end` 单测 + `journey/force-quit.spec.ts`                                 |
+| Web+Desktop      | `40111`、`42900` 的**触发链**；`40099 + response-signature`、`40125–40129` 自愈序列；`40605` 自愈失败                 | 需构造 CAP 凭据形态 / 限流桶 / v3 环境；此次只做 canonical 注入与页面渲染                                                  | `risk/cap.spec.ts`、`guard-matrix`、v3 单测 / `v3-e2e-full` 报告                  |
+| Web+Desktop      | OAuth（Google/GitHub/Gitee）成功回调、OTP 发送+验证、注册、忘记密码完整重置、WebAuthn、Desktop loopback、MFA 首次绑定 | 需真实外部 OAuth / 邮件短信通道 / 身份验证器；此次只采登录入口 UI                                                          | `journey` E2E（device-login / webauthn / mfa-totp-bind）；入口截图已采            |
+| miniapp + mobile | `40114` native 落点；`40102` 其它 `revokeReason`（`updatePass`/`userKickOther` 已采）                                 | 无 MFA 会话被 native post-login 守卫拦在登录页（提示去绑定），未形成非登录页 40114 落点                                    | Web 已真采 40114 / 40115；`40115` native 落点已真采；端单测                       |
+| mobile           | `40119` step-up 页                                                                                                    | mobile 当前无会调用 sensitive 守卫的真实 UI 入口（无改密 / 安全身份操作）；不伪造                                          | Web VerifyAuth + miniapp `pages/step-up` 已真采；mobile 单测 / error-presentation |
+| miniapp + mobile | `40116` / `40117` CAP 交互**网络序列**                                                                                | native 为静默自动求解（WASM PoW / 隐藏 widget），无可见弹层；此次未录网络序列                                              | 单测 / API spec；Web 有 40116 / 40117 真实弹窗截图                                |
+| 三端             | 视频（mp4/webm）/ GIF                                                                                                 | 可选项目；此次优先截图扩覆盖与 native 页真采，未录视频（不伪造动图）                                                       | 逐步骤截图 + `capture-log` / envelope 序列                                        |
 
-**其余「有 UI」的生产码**（参数 / 业务 / 服务端 toast / inline 类共 **59 个**，见 `index.json` 的 `coverage.uiRequiredNotCaptured`）未逐个截屏：它们复用同一 toast / 页内提示组件（代表证据：`40103` toast、`not-allowed` 页），行为由 [90 码 × 三套端矩阵](/content/errors/matrix) 与端单测覆盖。**不把「未单独截图」写成「无 UI」**。
+**其余「有 UI」的生产码**（参数 / 业务 / 服务端 toast / inline 类共 **21 个**：`40050–40057`、`40060–40066`、`40109`、`40121`、`40123`、`40124`、`40127`、`40605`，见 `index.json` 的 `coverage.uiRequiredNotCaptured`）未逐个截屏：其中 `40122` 已由 toast 注入补采；其余复用同一 toast / 页内提示组件或需特殊状态机，行为由 [90 码 × 三套端矩阵](/content/errors/matrix) 与端单测覆盖。**不把「未单独截图」写成「无 UI」**。
 
 **`drill-only` 10 码**：`40100 40110 40402 40600 40666 40800 50003 50303 50400 50500` 无生产 throw（`40666` 风险过高只升级 CAP），只能 ErrorMap 演练；**不建 UI 影像**，矩阵里标 `drill-only`。`40666` 在 Web/native 都是仅 console。
 
