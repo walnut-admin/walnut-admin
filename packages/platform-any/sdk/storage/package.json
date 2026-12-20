@@ -1,6 +1,6 @@
 {
   "name": "@walnut/storage-sdk",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "本地加密存储 SDK 核心：v2 记录（AAD 绑定命名空间/记录 key/kid/版本/过期）、keyring generation 轮换、双读与失败回滚。不碰 DOM / wx / Capacitor / HTTP / 业务码；Web adapter 与旧主密钥迁移在 @walnut/client。",
   "license": "MIT",

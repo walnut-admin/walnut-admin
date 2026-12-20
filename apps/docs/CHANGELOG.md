@@ -1,5 +1,11 @@
 # @walnut/docs
 
+## 0.3.1
+
+### 修复
+
+- [`0cb194f`](https://github.com/walnut-admin/walnut-admin/commit/0cb194f69887fbf1b85c3a92fbb7c2b9831e0d6f) by @Zhaocl1997 **deploy** ignore crawler 5xx noise and serve robots.txt
+
 ## 0.3.0
 
 ### 新功能
