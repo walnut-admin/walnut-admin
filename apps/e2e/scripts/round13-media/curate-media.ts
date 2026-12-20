@@ -60,5 +60,12 @@ for (const [rawSurface, targetSurface] of Object.entries(MAP)) {
     mkdirSync(ARTIFACTS, { recursive: true })
     copyFileSync(expansionLog, path.join(ARTIFACTS, `capture-log-${rawSurface}-expansion.json`))
   }
+  // 后续③：每个用例单独一份 capture-log（worker 失败重启不会互覆盖）
+  for (const entry of readdirSync(rawDir)) {
+    if (!/^capture-log-final-.+\.json$/.test(entry)) continue
+    mkdirSync(ARTIFACTS, { recursive: true })
+    const target = `capture-log-${rawSurface}-${entry.replace('capture-log-final-', 'final-')}`
+    copyFileSync(path.join(rawDir, entry), path.join(ARTIFACTS, target))
+  }
 }
 console.log(`[curate] copied ${copied} screenshots → ${PUBLIC}`)

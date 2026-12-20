@@ -1,6 +1,6 @@
 # Round13 影像归档 · `media/round13`
 
-本目录是 [错误码影像归档](/content/errors/evidence) 与 [认证流程](/content/flows/auth-login) / [设备禁用流程](/content/flows/device-banned) 引用的真实截图。入口索引：`index.json`（schema `round13-evidence-v1`；当前 **97 items / 49 码**；`source`: `real` 56 / `injected-response` 37 / `page-render` 4）。
+本目录是 [错误码影像归档](/content/errors/evidence) 与 [认证流程](/content/flows/auth-login) / [设备禁用流程](/content/flows/device-banned) 引用的真实截图。入口索引：`index.json`（schema `round13-evidence-v1`；当前 **125 items / 70 码**；68 个有 UI 的生产码全部已采；`source`: `real` 59 / `injected-response` 62 / `page-render` 4；item 带派生 `type: image | video`，当前无 video item）。
 
 ## 目录
 
@@ -22,15 +22,17 @@ round13/
 | `not-captured` | 本轮未采集（列 [未采集清单](/content/errors/evidence#gaps)，给原因 / 替代证据，**不伪造 UI**）                           |
 | `drill-only`   | 无生产 throw 的 10 个码（`40100 40110 40402 40600 40666 40800 50003 50303 50400 50500`）只经 ErrorMap 演练，不建 UI 影像 |
 
-- `source` 标注（每个 item）：`real` = 真实触发（DB/缓存/服务端守卫）；`injected-response` = 仅用 Playwright `page.route` 把真实请求的响应换成 canonical 错误壳（request → error-presentation → UI 链路真实，含 32 个 toast 码与 5 个 not-allowed 触发链）；`page-render` = 合法 `?type=` 页面直达（4 张 `/not-allowed`）。
+- `source` 标注（每个 item）：`real` = 真实触发（DB/缓存/服务端守卫 / 真实 Policy Center 开启 QR·deviceLogin 后的入口与等待态）；`injected-response` = 仅用 Playwright `page.route` 把真实请求的响应换成 canonical 错误壳（request → error-presentation → UI 链路真实：32 个 toast 码、5 个 not-allowed 触发链、后续③ 的 QR/设备登录 15 码、会话终态 5 码、`40605` 自愈失败）；`page-render` = 合法 `?type=` 页面直达（4 张 `/not-allowed`）。
 - `not-allowed` 的 4 张图是**页面渲染**（合法受控 `?type=` 直达，`page-render`）；后续①另采 5 个**触发链** `errors/not-allowed-chain-*.png`（真实列表请求注入 40601/40602/40603/40604/40608 → 应用自己 `onForbidden → notAllowedType`，`source: injected-response`）。
 - 无 UI 变化的码（`40117` 成功路径、`40125–29` 自愈等）用网络序列 / 行为说明；不伪造弹层。
+- **后续③ 新增 28 items**（`round13-media-final-web`，`apps/e2e/tests/media/round13-media-final.spec.ts`）：真实 Policy Center PATCH 临时开启 `app.auth.qrcode` / `app.auth.deviceLogin`（采后恢复）→ QR 登录 tab + 二维码、桌面端一键登录入口 / 等待态（3 个 `real`）；QR 登录发起端 40050–40052、QR 确认页 40050–40057、设备登录 40060–40066 + 40109、会话终态 banner 40109/40121/40123/40124/40127、`40605` 自愈失败（25 个 `injected-response`）。**40064–40066 的自然产生方是桌面端密钥登记 / 确认签名**，Web 图是对真实 create 请求的注入，不声称自然触发。
+- **旧图与 P3 修复**：`/system/user` 表头 raw key（F3）与 native `40118` 英文 `Account Locked`（F4）的 P3 修复已落盘并提交（`c1ca9415`，task-143 / 144），但**旧图未重采**：32 张 Web toast 图 / `/system/user` 相关图仍显示修复前表头，miniapp / mobile `40118` 图仍显示英文 msg；不得把旧图当作修复后界面证据（见 [影像归档 · F3/F4](/content/errors/evidence#findings)）。后续③ 的 QR / 设备登录图重新采集于新 seed 之后（登录页无该表头 / 无 native 40118 页）。
 
 ## 脱敏
 
 - 不出现：AT/RT/ticket/challengeId、密码、验证码、真实邮箱 / 手机、完整 deviceId、密钥、内网 IP。
-- 截图里只出现测试账号（root/admin）与种子测试数据；mobile 登录页主截图（`01-login-page.png`）的测试占位号码（`13800138000`）已用同色块遮盖并标注「已脱敏」；`mobile/errors/40102-revoked-userKickOther-banner.png` 中该测试占位号码可见（公开测试号、非真实 PII）。
-- `capture-log.json`（在 `verification-artifacts/.../media/raw/**`，不入文档站）只记 envelope `code` / `msg` / 白名单 `meta` 与界面文案；不记 headers / cookie / 请求体 / token。
+- 截图里只出现测试账号（root/admin）与种子测试数据；mobile 登录页主截图（`01-login-page.png`）的测试占位号码（`13800138000`）已用同色块遮盖并标注「已脱敏」；`mobile/errors/40102-revoked-userKickOther-banner.png` 中该测试占位号码可见（公开测试号、非真实 PII）。后续③ 新增的 QR / 设备登录登录页截图右上角「演示凭据」弹层已用 `media/redact-web.py` 同位置遮盖；QR 确认页无弹层、无真实票据（`#t=` 为占位票）。
+- `capture-log*.json`（在 `verification-artifacts/.../media/raw/**`，不入文档站）只记 envelope `code` / `msg` / 白名单 `meta` 与界面文案；不记 headers / cookie / 请求体 / ticket / intent / verifier。后续③ 每个用例单独一份 `capture-log-final-*.json`（失败重启 worker 不互覆盖）。
 - 重新导出前请对图片做人工复核 + `grep` 敏感模式（`Bearer `、`eyJ`、`x-refresh-token` 等）；原 HAR / trace 留本机。
 
 ## 重新采集（可复跑）
@@ -46,6 +48,15 @@ node scripts/run.ts --project=media          # 输出 verification-artifacts/202
 $env:E2E_MEDIA_CAPTURE='1'
 node scripts/run.ts --project=media tests/media/round13-media-expansion.spec.ts
 
+# 1c) 后续③ 剩余 21 UI 码（真实开启 QR/deviceLogin + 注入；约 5–7 分钟；跑完恢复开关）
+$env:E2E_MEDIA_CAPTURE='1'
+node scripts/run.ts --project=media tests/media/round13-media-final.spec.ts
+# 只重跑会话终态 5 码（socket 被 stub 的 websocket 阻断）：
+# node modules\.bin\playwright.cmd test --project=media tests/media/round13-media-final.spec.ts -g "40109/40121"
+
+# 1d) 脱敏（登录页演示凭据弹层；新增 QR / 设备登录登录页图已列入 media/redact-web.py）
+python verification-artifacts\2026-12-22-round13\media\redact-web.py
+
 # 2) miniapp（先起 3001 后端 + 微信开发者工具 automator 9421，连着本仓 miniapp 构建）
 node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/capture-miniapp.ts
 node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/capture-miniapp-expansion.ts  # 后续①：40118 / 40115 / 40119
@@ -54,13 +65,20 @@ node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/capture-miniapp-expans
 node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/capture-mobile.ts
 node_modules\.bin\jiti.cmd apps/e2e\scripts\round13-media\capture-mobile-expansion.ts  # 后续①：40118 / 40115
 
-# 4) 策展 → 文档站 public + 索引（校验文件存在 / sha256 / 覆盖矩阵）
+# 4) 策展（raw → public，含 capture-log-final-* 拷到 artifacts）→ 索引（校验文件存在 / sha256 / 覆盖矩阵）
+node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/curate-media.ts
 node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/build-media-index.ts
 
 # 5) 90 码 × 三端矩阵重生成（改 error-presentation 后）
 node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/generate-error-matrix.ts
 ```
 
-脚本：`apps/e2e/tests/media/{round13-media,round13-media-expansion}.spec.ts`（Playwright project `media`，仅在 `--project=media` 时注册，常规 run 不加载）、`apps/e2e/scripts/round13-media/{capture-miniapp,capture-miniapp-expansion,capture-mobile,capture-mobile-expansion,build-media-index,generate-error-matrix}.ts`。
+脚本：`apps/e2e/tests/media/{round13-media,round13-media-expansion,round13-media-final}.spec.ts`（Playwright project `media`，仅在 `--project=media` 时注册，常规 run 不加载）、`apps/e2e/scripts/round13-media/{capture-miniapp,capture-miniapp-expansion,capture-mobile,capture-mobile-expansion,curate-media,build-media-index,generate-error-matrix}.ts`。
 
-来源 run：`round13-media-web`（真实 stage 栈 3001/4173）、`round13-media-miniapp`（DevTools 9421）、`round13-media-mobile`（AVD emulator-5554 + WebView CDP）、`round13-media-expansion-web`（注入 canonical 错误壳 + 真 MFA 守卫）、`round13-media-expansion-miniapp`（真 DevTools：40118 / 40115 / 40119）、`round13-media-expansion-mobile`（真 AVD：40118 / 40115）、`round12-v3-full`（Round12 真栈 Web/Desktop/miniapp/mobile 的登录 / MFA / 首页 / 签名恢复）。
+来源 run：`round13-media-web`（真实 stage 栈 3001/4173）、`round13-media-miniapp`（DevTools 9421）、`round13-media-mobile`（AVD emulator-5554 + WebView CDP）、`round13-media-expansion-web`（注入 canonical 错误壳 + 真 MFA 守卫）、`round13-media-expansion-miniapp`（真 DevTools：40118 / 40115 / 40119）、`round13-media-expansion-mobile`（真 AVD：40118 / 40115）、`round13-media-final-web`（真实 Policy Center 开启 QR / deviceLogin + canonical 注入 + 40605 自愈失败 + 会话终态 banner）、`round12-v3-full`（Round12 真栈 Web/Desktop/miniapp/mobile 的登录 / MFA / 首页 / 签名恢复）。
+
+## 未采（如实）
+
+- 视频 / GIF 未采（可选；本轮优先把 68 个 UI 码补齐；`index.json` 的 item 已有派生 `type: image | video`、`evidenceType` 与 `video` 字段但当前无 video item）。
+- OAuth 成功回调、OTP 发送+验证、注册 / 忘记密码完整重置、WebAuthn、Desktop loopback 真握手 / Electron 原生确认框、QR 跨端 approve→exchange 成功流程、native `40114`、mobile `40119` 未采（原因与替代证据见 [未采集清单](/content/errors/evidence#gaps)）。
+- 后续③ 采集注记：真实 `POST /auth/qr/ticket` / `POST /auth/device/intent` 首次 v3 签名被 `40129 v3_disabled` 拒绝 → 自动回退 v2 成功；`capture-log` 的 `qr-ticket-created` / `device-intent-created` envelope 记的是首个响应 40129（页面已渲染二维码 / 进入等待态可证成功，报告已注明）。后续重跑已改为取最终响应。

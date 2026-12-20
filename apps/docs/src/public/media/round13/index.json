@@ -1,7 +1,7 @@
 {
   "schema": "round13-evidence-v1",
-  "generatedAt": "2026-12-20T18:37:33.732Z",
-  "commit": "41aa92c9",
+  "generatedAt": "2026-12-20T19:33:30.692Z",
+  "commit": "c1ca9415",
   "branch": "feat/round12-v3-full-flow",
   "environment": "e2e/default stage stack (3001/4173) · WeChat DevTools · Android AVD",
   "policy": {
@@ -16,6 +16,7 @@
       "round13-media-expansion-web": "apps/e2e/tests/media/round13-media-expansion.spec.ts（default profile；真实请求注入 canonical 错误壳 + 真 MFA 守卫）",
       "round13-media-expansion-miniapp": "apps/e2e/scripts/round13-media/capture-miniapp-expansion.ts（WeChat DevTools automator 9421；真 LockGuard / MFA 守卫 / sensitive 40119）",
       "round13-media-expansion-mobile": "apps/e2e/scripts/round13-media/capture-mobile-expansion.ts（AVD emulator-5554 + WebView CDP；真 LockGuard / MFA 守卫）",
+      "round13-media-final-web": "apps/e2e/tests/media/round13-media-final.spec.ts（default profile；真实 Policy Center 开启 QR / deviceLogin；canonical 注入 + 40605 自愈失败 + 会话终态 banner）",
       "round12-v3-full": "verification-artifacts/2026-12-21-round12/e2e/final（Web/off、Desktop、Miniapp、Mobile）"
     }
   },
@@ -44,6 +45,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:20:00+08:00",
       "sourceRun": "round12-v3-full",
+      "type": "image",
       "sha256": ["cbbfaa53c14f3052a6b5fa548c5bc2b7af1e1b9c0cd2bab210a666d294742543"],
       "bytes": [70334]
     },
@@ -71,6 +73,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:20:00+08:00",
       "sourceRun": "round12-v3-full",
+      "type": "image",
       "sha256": ["29238ea38d3eff659c65f1a9849856ca44707e35df646024cf134471f34a4ba3"],
       "bytes": [45177]
     },
@@ -98,6 +101,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:20:00+08:00",
       "sourceRun": "round12-v3-full",
+      "type": "image",
       "sha256": ["0a63731cd901adbf04ae266049ca96a173a4c3c205b52a7e742a36376e6ff782"],
       "bytes": [46112]
     },
@@ -125,6 +129,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:20:00+08:00",
       "sourceRun": "round12-v3-full",
+      "type": "image",
       "sha256": ["f96420bd8d10cc908b457181bc9829f22f0760d1dffce6e3b1c3900ec8375fa4"],
       "bytes": [70126]
     },
@@ -152,6 +157,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
+      "type": "image",
       "sha256": ["6b003c8794b26ae304226857128a68b0cc697d5dbfe0f0b3bf4c69cb30183967"],
       "bytes": [43206]
     },
@@ -179,6 +185,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
+      "type": "image",
       "sha256": ["ae79be2f0c1aeb6a3d614049ad0347128a60e45ed90b5783afa83ac8068584e5"],
       "bytes": [51981]
     },
@@ -206,6 +213,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
+      "type": "image",
       "sha256": ["b96ddb09fb1081a14c6167b22a90495682591131641a013fbeb9a17d195924e7"],
       "bytes": [40117]
     },
@@ -233,6 +241,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:20:00+08:00",
       "sourceRun": "round12-v3-full",
+      "type": "image",
       "sha256": ["0f33c64e06431e5a94f623790bd25e5cfa2a503d50a127cb2b585d6d27b311a9"],
       "bytes": [98876]
     },
@@ -260,6 +269,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:20:00+08:00",
       "sourceRun": "round12-v3-full",
+      "type": "image",
       "sha256": ["e63ce214964c59ca9ca4d916bd352d1b480d4d88824bf8b1415e3eed03c07140"],
       "bytes": [41698]
     },
@@ -287,6 +297,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:15:00+08:00",
       "sourceRun": "round13-media-mobile",
+      "type": "image",
       "sha256": ["9f8a2c3a36c9b73f1794e9ba95c0059ad5b5a0f98808097c5ecdabe619b9ede8"],
       "bytes": [114793]
     },
@@ -314,6 +325,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:15:00+08:00",
       "sourceRun": "round13-media-mobile",
+      "type": "image",
       "sha256": ["abbe2641c20569eb5cf0a140dbd2488f7a6fb649ab0ee5a46d928e6eeb6c5e03"],
       "bytes": [147823]
     },
@@ -341,6 +353,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:15:00+08:00",
       "sourceRun": "round13-media-mobile",
+      "type": "image",
       "sha256": ["747e66e28444472b92ba6182feb8506b5b37db853c708b1ae9ff8a0b4a046b2f"],
       "bytes": [120627]
     },
@@ -368,6 +381,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:20:00+08:00",
       "sourceRun": "round12-v3-full",
+      "type": "image",
       "sha256": ["63ae52201f0a069b558fed783db4cea160f9f69e159525b077478cfee18b4b10"],
       "bytes": [250573]
     },
@@ -395,6 +409,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:20:00+08:00",
       "sourceRun": "round12-v3-full",
+      "type": "image",
       "sha256": ["fd7fdd518ac8ec2a9771abc2116063a5f43fa0bddbfa61f5998150ea4f6b1136"],
       "bytes": [450350]
     },
@@ -422,6 +437,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:20:00+08:00",
       "sourceRun": "round12-v3-full",
+      "type": "image",
       "sha256": ["121b38ce2d67650e3007c4db7b27c2280ee1b2d5d54425bf18470ce8d0c0db28"],
       "bytes": [315877]
     },
@@ -449,6 +465,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:54:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["177f3476357d002e70c8eef45611383e9ad058d7ebdfe58e4150d5b543f02bf3"],
       "bytes": [237119]
     },
@@ -476,6 +493,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:54:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["774ce18d37ebd9e7ab1b1fc1330b17d54148b75269233aeede3dc47925c7d930"],
       "bytes": [38135]
     },
@@ -503,6 +521,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:00:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["c1c8f447ca6ec7a1b0ce85a4f930c6352b7b5a6f578a8045b05858b917d31a8f"],
       "bytes": [22665]
     },
@@ -530,6 +549,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:00:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["84144b362bbd47f4a767ea34b7717f29a3f2e96df1e090c2dc85f5a20d109a5a"],
       "bytes": [211357]
     },
@@ -557,6 +577,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:00:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["26e50b3937f1cd4f4c4c4f6b46cbc381ddda3edf828fbbf81843eb420f78a827"],
       "bytes": [23632]
     },
@@ -584,6 +605,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:01:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["774ce18d37ebd9e7ab1b1fc1330b17d54148b75269233aeede3dc47925c7d930"],
       "bytes": [38135]
     },
@@ -611,6 +633,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:05:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["14fbdc94329277fca0fdfd76ecdadf314978d544da340b2ee17f277061235a6e"],
       "bytes": [24201]
     },
@@ -638,6 +661,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:05:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["7f5eb4c2407ccab01d95be181da12d95781b1076e84ecca4e9a8a21f8edc535c"],
       "bytes": [24245]
     },
@@ -665,6 +689,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:05:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["b285f1b614868e43dd77b4b0c98cc0c4cd8fb0e9867ab7fa631a2fa17a9b482a"],
       "bytes": [54672]
     },
@@ -692,6 +717,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:54:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["9ea390098a09656111ddd3b89827a98ae4cc97ad933919b838f89f340ca2c044"],
       "bytes": [232545]
     },
@@ -719,6 +745,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:57:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["216c716a66feb1d6ab17d2f42bccfd97a1ba4557d2e80f87970fc98d438b6692"],
       "bytes": [204655]
     },
@@ -746,6 +773,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:57:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["6289ac5a50bdad0e9029a250e352afca28be8c7561bf25382ee3ae58d15a7fdd"],
       "bytes": [28507]
     },
@@ -773,6 +801,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:02:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["fc026663c894cee73873c68f71ac998582ee8e682aa8db9e02c908b6a88f88c8"],
       "bytes": [116457]
     },
@@ -800,6 +829,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T00:58:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["9e95e92e88aa6a87df5429ca7825fcd9fc3144ef6dbaf44cdc3d09cc8d2733b8"],
       "bytes": [59723]
     },
@@ -827,6 +857,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:06:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["72085fc26faee336bdadb5dd74539ab7e11b4d1f2a985c86a77b6b1acc4445cd"],
       "bytes": [56609]
     },
@@ -854,6 +885,7 @@
       "source": "page-render",
       "capturedAt": "2026-12-21T00:59:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["73fe7fa48d23c5aa613f4575471ee0cb86c854918100392f848f1b5f503231ef"],
       "bytes": [18514]
     },
@@ -881,6 +913,7 @@
       "source": "page-render",
       "capturedAt": "2026-12-21T00:59:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["8d4699b65b9d28669b3ddd413819ce40064505ad757876b56bb49f6af724aba8"],
       "bytes": [18531]
     },
@@ -908,6 +941,7 @@
       "source": "page-render",
       "capturedAt": "2026-12-21T00:59:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["976c2e1922cb64a30e3e440092db6214e6c1c61f7c84328a09353c7bf3ab81fa"],
       "bytes": [18832]
     },
@@ -935,6 +969,7 @@
       "source": "page-render",
       "capturedAt": "2026-12-21T00:59:00+08:00",
       "sourceRun": "round13-media-web",
+      "type": "image",
       "sha256": ["dcdc3a00c6791b6804a2bdb785082ac25aeeb0e78cf57d89276db15d9398c989"],
       "bytes": [18628]
     },
@@ -962,6 +997,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
+      "type": "image",
       "sha256": ["361c916db89cf6e3ffb72cc2c0f78513046ae91922f6d9f041f7f907e43f08d9"],
       "bytes": [67572]
     },
@@ -989,6 +1025,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
+      "type": "image",
       "sha256": ["cbb15206ee0c97c2b0d8023e2508563dd1c95f479c61d6203f0b4b97d0bf0efe"],
       "bytes": [56554]
     },
@@ -1016,6 +1053,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
+      "type": "image",
       "sha256": ["361c916db89cf6e3ffb72cc2c0f78513046ae91922f6d9f041f7f907e43f08d9"],
       "bytes": [67572]
     },
@@ -1043,6 +1081,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
+      "type": "image",
       "sha256": ["93f4144adea4735f84af4646c8a982c86d32fb5740c4eb4143a125a1e9c942e6"],
       "bytes": [40174]
     },
@@ -1070,6 +1109,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
+      "type": "image",
       "sha256": ["47254f2bb40ed8e93ddbc567c1a4f0160c080e471c37ea6e2d2ff111348359c3"],
       "bytes": [71739]
     },
@@ -1097,6 +1137,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
+      "type": "image",
       "sha256": ["825ec224a6977205da4ee4803b0cd67988f2111c5990f0337bc9049edf17317b"],
       "bytes": [79678]
     },
@@ -1124,6 +1165,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
+      "type": "image",
       "sha256": ["93f4144adea4735f84af4646c8a982c86d32fb5740c4eb4143a125a1e9c942e6"],
       "bytes": [40174]
     },
@@ -1151,6 +1193,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
+      "type": "image",
       "sha256": ["dd54d2b2c0b6137e59ed6f5d23c37573d15d59d0cc234781085c74e3ca3ac961"],
       "bytes": [52336]
     },
@@ -1178,6 +1221,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:15:00+08:00",
       "sourceRun": "round13-media-mobile",
+      "type": "image",
       "sha256": ["a6eda733eb7dd43cf11d1a5d8752241ac37e8c2e5330e08d0c02cda3492e0deb"],
       "bytes": [484538]
     },
@@ -1205,6 +1249,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:15:00+08:00",
       "sourceRun": "round13-media-mobile",
+      "type": "image",
       "sha256": ["2c422ed01ba92f913c273dd09fb31ebeaa8a13ea250c1289d3d126732c841335"],
       "bytes": [166986]
     },
@@ -1232,6 +1277,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:15:00+08:00",
       "sourceRun": "round13-media-mobile",
+      "type": "image",
       "sha256": ["a6eda733eb7dd43cf11d1a5d8752241ac37e8c2e5330e08d0c02cda3492e0deb"],
       "bytes": [484538]
     },
@@ -1259,6 +1305,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:15:00+08:00",
       "sourceRun": "round13-media-mobile",
+      "type": "image",
       "sha256": ["7c78ae6e41ad84efe658d5064cc1ebb7e7d6b5597be819bb28906c7a7425c4c2"],
       "bytes": [121523]
     },
@@ -1286,6 +1333,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:15:00+08:00",
       "sourceRun": "round13-media-mobile",
+      "type": "image",
       "sha256": ["ba4d49e45d03f098ced81312016027b823f2eb51f0eb41f21b9948deb4ada832"],
       "bytes": [490788]
     },
@@ -1313,6 +1361,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:15:00+08:00",
       "sourceRun": "round13-media-mobile",
+      "type": "image",
       "sha256": ["8a4f2d882ae067345c08324f51b36d2c73a2546158a82c41221c4ee189bc1b4c"],
       "bytes": [534321]
     },
@@ -1340,6 +1389,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:15:00+08:00",
       "sourceRun": "round13-media-mobile",
+      "type": "image",
       "sha256": ["7c78ae6e41ad84efe658d5064cc1ebb7e7d6b5597be819bb28906c7a7425c4c2"],
       "bytes": [121523]
     },
@@ -1367,6 +1417,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T01:15:00+08:00",
       "sourceRun": "round13-media-mobile",
+      "type": "image",
       "sha256": ["d5d1ff46cc2549e6c4444a7dae51ce42eb4c8ca6d2bfb683e6e80fb7c06b3f58"],
       "bytes": [136584]
     },
@@ -1394,6 +1445,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["f1499c01747f2399675a3f9ef46f6d4f6b127d58227e78626115d411c1c0ad44"],
       "bytes": [53926]
     },
@@ -1421,6 +1473,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["4da5614227fd4c4266e4f1cdfe1a53a2cde71b1f657bd49c272df78fc070f253"],
       "bytes": [59041]
     },
@@ -1448,6 +1501,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["048b1cf16b4c219483b777ba6bfc8bec1276c5400eb2b346889c744564e94578"],
       "bytes": [63138]
     },
@@ -1475,6 +1529,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["76db78f97be83ed1e10df1bd6d18ca7c4a72fdc9fedbb074495d854d5d9b2b18"],
       "bytes": [55467]
     },
@@ -1502,6 +1557,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["b9190baabadbf370860519c38a9b3fa900147219d78408b27ba3e6c52a05749d"],
       "bytes": [59652]
     },
@@ -1529,6 +1585,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["e04b3949353de8bb26a4b3b6851ba3c865b26c17d4a506adbb9de50ac1e6090f"],
       "bytes": [55402]
     },
@@ -1556,6 +1613,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["afe16b75bba8d89e27a7dfd3cf329d7ae7643af34c98b11341e44cb4a0b7a314"],
       "bytes": [59278]
     },
@@ -1583,6 +1641,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["e766c2b2c366d8f822a27db33bf2dabe979304a7bf0fd55aee1262feff72c705"],
       "bytes": [55032]
     },
@@ -1610,6 +1669,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["a8e7764626edc82285628b4d5230119a5b4044e144e4ee92ec7075612e856ad5"],
       "bytes": [59369]
     },
@@ -1637,6 +1697,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["201236e2bc2e4289ba590307299fd8f8175f405aa1d0e4c5632deb5b9e20d2d1"],
       "bytes": [59301]
     },
@@ -1664,6 +1725,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["0c01631aa140ef8c76a9ff3825067c424b07c1a5eda1a636d4ba85b84fa49e66"],
       "bytes": [60469]
     },
@@ -1691,6 +1753,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["dfd7b43f3c0952665860953a2e18eca27e73dda36f997ca707d21134becf31bd"],
       "bytes": [61562]
     },
@@ -1718,6 +1781,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["897d0331f9991270921516fe9132c54bfc660c26573b9b6c732a6582572846d6"],
       "bytes": [61023]
     },
@@ -1745,6 +1809,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["780e448d25efbb6ea8b6a8741f415680de142ef072c5ddfca37517c3a9c933e1"],
       "bytes": [61535]
     },
@@ -1772,6 +1837,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["38b654d7c6647522506e3c928a4f6608ccdeeaab71322a5e06d12f79c2e48e6d"],
       "bytes": [61726]
     },
@@ -1799,6 +1865,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["8ac8a0775f38b47ba2fd0fc51a199ec888a8970d77a5962d7d9302a0e51865e2"],
       "bytes": [59774]
     },
@@ -1826,6 +1893,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["f8abc33f65b05d4a55f41ae6a15b06899f928ff26a06e3a382022a8342815485"],
       "bytes": [60904]
     },
@@ -1853,6 +1921,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["793422f5aaae228e728bdd47705236e8273a160c1d0885d894d754d877df0361"],
       "bytes": [61079]
     },
@@ -1880,6 +1949,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["9426492758331e7dccd9e35adcce8fd0b2296cf39a95d5bff545bb64b984d109"],
       "bytes": [60747]
     },
@@ -1907,6 +1977,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["8f88a7e5ed60586bb73428682cfec6e125ca94a35342829098df2d9f103ebc34"],
       "bytes": [54578]
     },
@@ -1934,6 +2005,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["360c77e0b2742ddc41e97b8d37bc90ad42a07ed28f1cfe21fde7b4d9245d7dc3"],
       "bytes": [59219]
     },
@@ -1961,6 +2033,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["c5efed275816b929a2ecacb6ecd435eb3656a6bd26515d072918526538be7422"],
       "bytes": [59266]
     },
@@ -1988,6 +2061,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["d312a9f0522a477bb14f277a43299e23849979331bca03dd2463dfa9f7f89fef"],
       "bytes": [59642]
     },
@@ -2015,6 +2089,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["ce4a4944f6cf945d558ac85a36f926c83839547a5d55c86ca2f3d2e4e5afb2d5"],
       "bytes": [59292]
     },
@@ -2042,6 +2117,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["bf302999f2bfc164602a3618241919a40088b75d1a1b5ddaaa528f317767788e"],
       "bytes": [60240]
     },
@@ -2069,6 +2145,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["1e24ae4683840147e1c3238db8a8c8480e769b407c7df6c1fe96fea6f3d9421b"],
       "bytes": [59025]
     },
@@ -2096,6 +2173,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["4614e54bb2a85ebd54fb57182a5e62d374d8ecff04a3484c2e74ef947eea6183"],
       "bytes": [59529]
     },
@@ -2123,6 +2201,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["08f08d71febea548b297db84d565e0fbc63b0244212417afcd87fcabcdda9e00"],
       "bytes": [59208]
     },
@@ -2150,6 +2229,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["b899b5db1bd3ca2c3ab2ebc14595dbd81c5743c519de7523d5f89c093f093e41"],
       "bytes": [58995]
     },
@@ -2177,6 +2257,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["391e50a5b17214a508995e7c8bf731f5d73c48466bcacfe96183024c8b1b8ab4"],
       "bytes": [58996]
     },
@@ -2204,6 +2285,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["8270609fb6e16e143b9bbafe0a51e68cb952073f8d93841da0b27259bbfdde58"],
       "bytes": [58857]
     },
@@ -2231,6 +2313,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["e6d4e80148ff0cca76f7332cbba53ef61f0bb43393be3e5f10cc61cf0461c64e"],
       "bytes": [59531]
     },
@@ -2258,6 +2341,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["5f6e3a7ecfc264c2aa9bdaf05d047cb58dc812bd35f7d18d43cb986d04d00205"],
       "bytes": [17783]
     },
@@ -2285,6 +2369,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["ebd89e394326cd0d06d39198c4603ebbea8caa7a7e45079ede8e5bc01394d948"],
       "bytes": [17711]
     },
@@ -2312,6 +2397,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["7a04e87ac73e6862c298f8e8a83f1bb080e3a558e9263246f9ef01d2e9c2c8f5"],
       "bytes": [17326]
     },
@@ -2339,6 +2425,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["ef04290d20816870250bf23ad30f9b5e4a3cd3e284c0121f8231651f4a2ec37d"],
       "bytes": [18419]
     },
@@ -2366,6 +2453,7 @@
       "source": "injected-response",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["0e1f06c02b7ff051b9a63de24852d80ce3808daae354d25ef34a2008f637beef"],
       "bytes": [17383]
     },
@@ -2393,6 +2481,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["e36b6323b3b94ba543ad7cd889993738de8696a576eb9b35267986e626082c28"],
       "bytes": [46043]
     },
@@ -2420,6 +2509,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["8556b7dbead370d7c32959a9ffe44464ce131fbf37cbf9d53f4fee45bc7b1956"],
       "bytes": [29837]
     },
@@ -2447,6 +2537,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["90616b255c712b85f96fb54d5a3b8cebd2d049df5d3af0025339ef13670fae09"],
       "bytes": [243593]
     },
@@ -2474,6 +2565,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["4d14620615e0fbe00a3018b60d04852cc38e4b8bd84a12056e86513606cf2cca"],
       "bytes": [240915]
     },
@@ -2501,6 +2593,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-web",
+      "type": "image",
       "sha256": ["35375495d7ed978b9e82104b2fae671726dffd163ac5e4b54e2ce87399934785"],
       "bytes": [217439]
     },
@@ -2528,6 +2621,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-miniapp",
+      "type": "image",
       "sha256": ["44e7185993eed40f2811ed2fca20b2cb3170f66534ef2437272cfaadaf956b0d"],
       "bytes": [51873]
     },
@@ -2555,6 +2649,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-miniapp",
+      "type": "image",
       "sha256": ["d054dc0acca141dd18258833f608de12e166b1c357f5b2556909af712b0edd61"],
       "bytes": [51972]
     },
@@ -2582,6 +2677,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-miniapp",
+      "type": "image",
       "sha256": ["e509969bc4a208a0934bb0e4de52d8c91b99bfaf648c0cb7c9db84635b439697"],
       "bytes": [53331]
     },
@@ -2609,6 +2705,7 @@
       "source": "real",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-mobile",
+      "type": "image",
       "sha256": ["44f77a05e60877eecf518644ad840d5f7be95b388c0f84a3a585609f4b06172d"],
       "bytes": [456781]
     },
@@ -2636,8 +2733,793 @@
       "source": "real",
       "capturedAt": "2026-12-21T02:20:00+08:00",
       "sourceRun": "round13-media-expansion-mobile",
+      "type": "image",
       "sha256": ["b4090f71fde935f1e7e612671bfc39ebfef8fe88009e8a833014beb0e76625e7"],
       "bytes": [148741]
+    },
+    {
+      "id": "wd-flow-qr-login-ready",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "qr-login",
+      "step": "qr-tab-ready",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/qr-login/01-qr-tab-ready.png"],
+      "video": null,
+      "caption": "Web：真实开启 app.auth.qrcode=1 → /auth 出现「扫码登录」tab + 真实二维码（真实 ticket，二维码内容不入日志）",
+      "behavior": "real：Policy Center PATCH 临时开启 app.auth.qrcode=1 → /auth 扫码 tab → 真实 POST /auth/qr/ticket（首次 v3 40129 v3_disabled → 自动回退 v2 成功，页面渲染二维码）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["3de6f041610d9b958ff6df42c6827367d3940eb53e5fe8055fbda638c9b98c7a"],
+      "bytes": [234889]
+    },
+    {
+      "id": "wd-40050-qr-login-invalid",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40050,
+      "flow": "qr-login-error",
+      "step": "40050",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40050-qr-login-invalid.png"],
+      "video": null,
+      "caption": "Web：40050 → QR 登录状态轮询注入 → 终端态「二维码已过期」+ inline「二维码无效，请刷新」",
+      "behavior": "injected-response：真实 POST /auth/qr/status 返回 canonical 40050 → 控制器终端态 + errorKey",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["f68c4fb955a35942e7644fb0f4d62dbd1a2d1e218465f058cb0d2fec6192d5fc"],
+      "bytes": [231007]
+    },
+    {
+      "id": "wd-40051-qr-login-expired",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40051,
+      "flow": "qr-login-error",
+      "step": "40051",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40051-qr-login-expired.png"],
+      "video": null,
+      "caption": "Web：40051 → QR 登录状态轮询注入 → 终端态「二维码已过期」",
+      "behavior": "injected-response：真实 POST /auth/qr/status 返回 canonical 40051 → 控制器终端态",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["d3b852f053eab6d8aad803e4cd25f99f49609c5a265a1c329fa89d1a2b2de4a5"],
+      "bytes": [231267]
+    },
+    {
+      "id": "wd-40052-qr-login-state-conflict",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40052,
+      "flow": "qr-login-error",
+      "step": "40052",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40052-qr-login-state-conflict.png"],
+      "video": null,
+      "caption": "Web：40052 → QR 登录状态轮询注入 → 终端态 + inline「二维码状态已变化，请刷新」",
+      "behavior": "injected-response：真实 POST /auth/qr/status 返回 canonical 40052 → 控制器终端态 + errorKey",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["a3b5720a8ecbc2340dfcec52bb5791900d542e3d7717dce9b38992545717a9f5"],
+      "bytes": [232906]
+    },
+    {
+      "id": "wd-qr-confirm-40050",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40050,
+      "flow": "qr-confirm-error",
+      "step": "40050",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40050-qr-confirm-invalid.png"],
+      "video": null,
+      "caption": "Web 已登录确认页：40050 → scan 注入 → error alert「票据无效或已过期，请重新扫码」",
+      "behavior": "injected-response：/qr/confirm#t=<ticket> → POST /auth/qr/scan 返回 canonical 40050 → 页内 error alert",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["d07138b9acdb0fab44372f751dd02e279fdcf8bd6325601e35434d9ea1d2d86f"],
+      "bytes": [13234]
+    },
+    {
+      "id": "wd-qr-confirm-40051",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40051,
+      "flow": "qr-confirm-error",
+      "step": "40051",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40051-qr-confirm-expired.png"],
+      "video": null,
+      "caption": "Web 已登录确认页：40051 → scan 注入 → error alert「票据已过期，请重新扫码」",
+      "behavior": "injected-response：POST /auth/qr/scan 返回 canonical 40051 → 页内 error alert",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["425de5dd335f80ef1e55751187adac0e8ea1d8981c70a6e61d9754d821d70e76"],
+      "bytes": [12604]
+    },
+    {
+      "id": "wd-qr-confirm-40052",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40052,
+      "flow": "qr-confirm-error",
+      "step": "40052",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40052-qr-confirm-state-conflict.png"],
+      "video": null,
+      "caption": "Web 已登录确认页：40052 → scan 注入 → error alert「票据状态已变化，请重新扫码」",
+      "behavior": "injected-response：POST /auth/qr/scan 返回 canonical 40052 → 页内 error alert",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["693c216a0b57ed23106a52b529bb4305a4f617612f652ab2c1b15cf3856edbc6"],
+      "bytes": [13066]
+    },
+    {
+      "id": "wd-qr-confirm-40053",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40053,
+      "flow": "qr-confirm-error",
+      "step": "40053",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40053-qr-confirm-already-scanned.png"],
+      "video": null,
+      "caption": "Web 已登录确认页：40053 → scan 注入 → error alert「票据状态已变化，请重新扫码」",
+      "behavior": "injected-response：POST /auth/qr/scan 返回 canonical 40053 → 页内 error alert",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["693c216a0b57ed23106a52b529bb4305a4f617612f652ab2c1b15cf3856edbc6"],
+      "bytes": [13066]
+    },
+    {
+      "id": "wd-qr-confirm-40054",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40054,
+      "flow": "qr-confirm-error",
+      "step": "40054",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40054-qr-confirm-scanner-mismatch.png"],
+      "video": null,
+      "caption": "Web 已登录确认页：40054 → scan 注入 → error alert「当前账号与扫码账号不一致，请重新扫码」",
+      "behavior": "injected-response：POST /auth/qr/scan 返回 canonical 40054 → 页内 error alert",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["acb759ae1bbbed698a5993f4ab373c147bacfe64259b42a6ba9e5d7ea7e718a4"],
+      "bytes": [13001]
+    },
+    {
+      "id": "wd-qr-confirm-40055",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40055,
+      "flow": "qr-confirm-error",
+      "step": "40055",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40055-qr-confirm-exchange-invalid.png"],
+      "video": null,
+      "caption": "Web 已登录确认页：40055 → scan 注入 → error alert「票据无效或已过期，请重新扫码」",
+      "behavior": "injected-response：POST /auth/qr/scan 返回 canonical 40055 → 页内 error alert",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["d07138b9acdb0fab44372f751dd02e279fdcf8bd6325601e35434d9ea1d2d86f"],
+      "bytes": [13234]
+    },
+    {
+      "id": "wd-qr-confirm-40056",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40056,
+      "flow": "qr-confirm-error",
+      "step": "40056",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40056-qr-confirm-device-mismatch.png"],
+      "video": null,
+      "caption": "Web 已登录确认页：40056 → scan 注入 → error alert「票据无效或已过期，请重新扫码」",
+      "behavior": "injected-response：POST /auth/qr/scan 返回 canonical 40056 → 页内 error alert",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["d07138b9acdb0fab44372f751dd02e279fdcf8bd6325601e35434d9ea1d2d86f"],
+      "bytes": [13234]
+    },
+    {
+      "id": "wd-qr-confirm-40057",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40057,
+      "flow": "qr-confirm-error",
+      "step": "40057",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40057-qr-confirm-rate-limited.png"],
+      "video": null,
+      "caption": "Web 已登录确认页：40057 → scan 注入 → error alert「操作过于频繁，请稍后再试」",
+      "behavior": "injected-response：POST /auth/qr/scan 返回 canonical 40057 → 页内 error alert",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["5249a8978fb4948d884cf85fc04aa11f0ffd1474d8534bf77493778a6029d4f3"],
+      "bytes": [12914]
+    },
+    {
+      "id": "wd-flow-desktop-login-entry",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "desktop-login",
+      "step": "entry",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/desktop-login/01-entry.png"],
+      "video": null,
+      "caption": "Web：真实开启 app.auth.deviceLogin=1 → /auth 出现「使用本机桌面端登录」入口",
+      "behavior": "real：Policy Center PATCH 临时开启 app.auth.deviceLogin=1 → 登录页入口可见（非桌面壳）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["9286879c862a69ef2e471ef62424e21763606ba15cfd4c488b8e7cc2321a9cc4"],
+      "bytes": [242518]
+    },
+    {
+      "id": "wd-flow-desktop-login-waiting",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "desktop-login",
+      "step": "waiting",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/desktop-login/02-waiting.png"],
+      "video": null,
+      "caption": "Web：点击「使用本机桌面端登录」→ 真实 device intent 创建 → 等待桌面端确认（matchCode / 倒计时）",
+      "behavior": "real：真实 POST /auth/device/intent（首次 v3 40129 v3_disabled → 自动回退 v2 成功）→ 深链探查/唤起 + 轮询 claim；未记 intent/verifier",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["d90248525e3088fc2d243f72889f385f758bd65ff0c4c03d2ff207f31a34fa7e"],
+      "bytes": [247186]
+    },
+    {
+      "id": "wd-40060-device-login-invalid",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40060,
+      "flow": "device-login-error",
+      "step": "40060",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40060-device-login-invalid.png"],
+      "video": null,
+      "caption": "Web：40060 → 真实 create 后 claim 注入 → 页内 alert「登录请求无效，请重新发起」",
+      "behavior": "injected-response：真实 POST /auth/device/intent 后，POST .../claim 返回 canonical 40060 → 终端态",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["1e6b3ec1e65e9ac6e015b33bf800927a3017d50382e710f8feba7ab48bde6b9e"],
+      "bytes": [242126]
+    },
+    {
+      "id": "wd-40061-device-login-expired",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40061,
+      "flow": "device-login-error",
+      "step": "40061",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40061-device-login-expired.png"],
+      "video": null,
+      "caption": "Web：40061 → 真实 create 后 claim 注入 → 页内 alert「登录请求已过期，请重新发起」",
+      "behavior": "injected-response：POST .../claim 返回 canonical 40061 → 终端态",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["60aeb011c68de4afb3c3a65a55916675ee4efa856e4f05903e7d526649fd1109"],
+      "bytes": [242788]
+    },
+    {
+      "id": "wd-40062-device-login-state-conflict",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40062,
+      "flow": "device-login-error",
+      "step": "40062",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40062-device-login-state-conflict.png"],
+      "video": null,
+      "caption": "Web：40062 → 真实 create 后 claim 注入 → 页内 alert「桌面端已拒绝，或登录请求已失效，请重新发起」",
+      "behavior": "injected-response：POST .../claim 返回 canonical 40062 → 终端态",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["65449188461b695eeb1707f2834bb2fca031d6f55b5b95764a59d4c95d39ee59"],
+      "bytes": [246249]
+    },
+    {
+      "id": "wd-40063-device-login-already-attached",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40063,
+      "flow": "device-login-error",
+      "step": "40063",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40063-device-login-already-attached.png"],
+      "video": null,
+      "caption": "Web：40063 → 真实 create 后 claim 注入 → 页内 alert「该请求已被其它桌面端处理」",
+      "behavior": "injected-response：POST .../claim 返回 canonical 40063 → 终端态",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["feef4a02ca3f3330c4fb3d488cec044c61ea2ba9c2fde8fc2605744f874af4c9"],
+      "bytes": [244504]
+    },
+    {
+      "id": "wd-40064-device-login-signature-invalid",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40064,
+      "flow": "device-login-error",
+      "step": "40064",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40064-device-login-signature-invalid.png"],
+      "video": null,
+      "caption": "Web：40064 → 真实 create 请求注入 → 页内 alert「桌面端确认签名无效，请重新确认」",
+      "behavior": "injected-response：真实 POST /auth/device/intent 返回 canonical 40064 → 同一 getDeviceLoginErrorMessageKey 页内 alert（自然产生方为桌面端确认签名）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["8837b9575e686783e7ea224264410a87329ecaaba6137db770ba61a4222bc59a"],
+      "bytes": [245496]
+    },
+    {
+      "id": "wd-40065-device-login-key-invalid",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40065,
+      "flow": "device-login-error",
+      "step": "40065",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40065-device-login-key-invalid.png"],
+      "video": null,
+      "caption": "Web：40065 → 真实 create 请求注入 → 页内 alert「桌面端设备密钥无效，请重新登录桌面端」",
+      "behavior": "injected-response：真实 POST /auth/device/intent 返回 canonical 40065 → 页内 alert（自然产生方为桌面端密钥登记）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["64a38c5c48854944ee7eeb844904769cf1de1499ac14c786a62262d64c0d4219"],
+      "bytes": [246835]
+    },
+    {
+      "id": "wd-40066-device-login-key-conflict",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40066,
+      "flow": "device-login-error",
+      "step": "40066",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40066-device-login-key-conflict.png"],
+      "video": null,
+      "caption": "Web：40066 → 真实 create 请求注入 → 页内 alert「桌面端设备密钥需要重新登记」",
+      "behavior": "injected-response：真实 POST /auth/device/intent 返回 canonical 40066 → 页内 alert（自然产生方为桌面端密钥注册对账）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["541524853a0753c1128c77f50cf49e5bb9ed1b23b381869e9fad1db1c8918a3b"],
+      "bytes": [245824]
+    },
+    {
+      "id": "wd-40109-device-login-duplicate-auth",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40109,
+      "flow": "device-login-error",
+      "step": "40109",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40109-device-login-duplicate-auth.png"],
+      "video": null,
+      "caption": "Web：40109 → 真实 create 后 claim 注入 → 页内 alert「该设备已有登录会话，请先退出或换账号」+ 退出当前会话出口",
+      "behavior": "injected-response：POST .../claim 返回 canonical 40109 → 终端态 + 退出当前会话并重试 / 改用其它账号",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["9ca804327af0320d836acd4d6d3e90adffd3690fd6b41a96fd9d774b2a97add0"],
+      "bytes": [247657]
+    },
+    {
+      "id": "wd-40109-duplicate-auth-login-notice",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40109,
+      "flow": "session-end",
+      "step": "40109-login-notice",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40109-duplicate-auth-login-notice.png"],
+      "video": null,
+      "caption": "Web：40109 → 登录页一次性原因 banner「会话已结束 / 已结束本设备旧会话，请重新登录。」",
+      "behavior": "injected-response：已登录会话 POST /system/user/list 返回 canonical 40109 → 自愈清态 → onSessionExpired(duplicate-auth) → login-notice",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["98fa581d0e1ba6f1dbd31ce7fd5cab2476405fc93dd0dc0d4b15fbc266b2c49b"],
+      "bytes": [236807]
+    },
+    {
+      "id": "wd-40121-client-mismatch-login-notice",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40121,
+      "flow": "session-end",
+      "step": "40121-login-notice",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40121-client-mismatch-login-notice.png"],
+      "video": null,
+      "caption": "Web：40121 → 登录页一次性原因 banner「会话已结束 / 登录端与会话不匹配，请使用正确的客户端重新登录。」",
+      "behavior": "injected-response：POST /system/user/list 返回 canonical 40121 → 终态清态 → onSessionExpired(client-mismatch) → login-notice",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["e334ced15661cd137a86c012463b82369174f4ef964962a6d8b8a8f63104f273"],
+      "bytes": [239188]
+    },
+    {
+      "id": "wd-40123-absolute-expired-login-notice",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40123,
+      "flow": "session-end",
+      "step": "40123-login-notice",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40123-absolute-expired-login-notice.png"],
+      "video": null,
+      "caption": "Web：40123 → 登录页一次性原因 banner「会话已结束 / 会话已达到最长有效期，请重新登录。」",
+      "behavior": "injected-response：POST /system/user/list 返回 canonical 40123 → 终态清态 → onSessionExpired(absoluteExpired) → login-notice",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["df3cb6cf92b018c1fa0a19e1ad1faccd5f9c3fadeb54c91ed79a3ef69a92b855"],
+      "bytes": [237656]
+    },
+    {
+      "id": "wd-40124-rt-reuse-login-notice",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40124,
+      "flow": "session-end",
+      "step": "40124-login-notice",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40124-rt-reuse-login-notice.png"],
+      "video": null,
+      "caption": "Web：40124 → 登录页一次性原因 banner「会话已结束 / 检测到旧令牌重放，本会话已失效，请重新登录。」",
+      "behavior": "injected-response：POST /system/user/list 返回 canonical 40124 → 终态清态 → onSessionExpired(rtReuse) → login-notice",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["b5030af5899c935e54a43804922fd0b25fa3500740019bdfcd1089b88763be14"],
+      "bytes": [237190]
+    },
+    {
+      "id": "wd-40127-sign-key-revoked-login-notice",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40127,
+      "flow": "session-end",
+      "step": "40127-login-notice",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40127-sign-key-revoked-login-notice.png"],
+      "video": null,
+      "caption": "Web：40127（meta.reason=key_state_revoked）→ 登录页一次性原因 banner「会话已结束 / 会话签名密钥已失效，请重新登录。」",
+      "behavior": "injected-response：POST /system/user/list 返回 canonical 40127 + meta.reason=key_state_revoked → 终态 → login-notice（rotation_in_progress 非终态由单测覆盖）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["88da67396a328d13dbcdd1e1f6593ab44d0fae234f590b96c5ef27378e6bed40"],
+      "bytes": [234648]
+    },
+    {
+      "id": "wd-40605-not-allowed-device-self-heal-failed",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40605,
+      "flow": "not-allowed",
+      "step": "40605-self-heal-failed",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40605-not-allowed-device-self-heal-failed.png"],
+      "video": null,
+      "caption": "Web：40605 → deviceReset 自愈失败回落 → /not-allowed?type=device「禁止访问系统 / 禁止访问原因：设备」",
+      "behavior": "injected-response：POST /system/user/list 返回 40605 → 应用 deviceReset 重打 /system/device/initial（注入 50301 失败）→ 自愈失败回落 onForbidden → /not-allowed?type=device",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "injected-response",
+      "capturedAt": "2026-12-21T03:30:00+08:00",
+      "sourceRun": "round13-media-final-web",
+      "type": "image",
+      "sha256": ["5dca5d0b825a3a0d6dd4a2b984c1012ff9aef149bd82fba056e59a0da2aa6402"],
+      "bytes": [28154]
     }
   ],
   "coverage": {
@@ -2652,23 +3534,24 @@
       50300, 50301, 50302
     ],
     "capturedCodes": [
-      40000, 40001, 40002, 40003, 40099, 40102, 40103, 40104, 40105, 40106, 40107, 40108, 40111,
-      40114, 40115, 40116, 40117, 40118, 40119, 40122, 40128, 40131, 40132, 40133, 40134, 40135,
-      40136, 40137, 40300, 40400, 40401, 40601, 40602, 40603, 40604, 40606, 40607, 40608, 40609,
-      40610, 40667, 42900, 42901, 50000, 50001, 50002, 50300, 50301, 50302
+      40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
+      40061, 40062, 40063, 40064, 40065, 40066, 40099, 40102, 40103, 40104, 40105, 40106, 40107,
+      40108, 40109, 40111, 40114, 40115, 40116, 40117, 40118, 40119, 40121, 40122, 40123, 40124,
+      40127, 40128, 40131, 40132, 40133, 40134, 40135, 40136, 40137, 40300, 40400, 40401, 40601,
+      40602, 40603, 40604, 40605, 40606, 40607, 40608, 40609, 40610, 40667, 42900, 42901, 50000,
+      50001, 50002, 50300, 50301, 50302
     ],
-    "uiRequiredNotCaptured": [
-      40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060, 40061, 40062, 40063, 40064,
-      40065, 40066, 40109, 40121, 40123, 40124, 40127, 40605
-    ],
+    "uiRequiredNotCaptured": [],
     "bySurface": {
       "web-desktop": {
-        "items": 65,
+        "items": 93,
         "codes": [
-          40000, 40001, 40002, 40003, 40099, 40102, 40103, 40104, 40105, 40106, 40107, 40108, 40111,
-          40114, 40115, 40116, 40117, 40118, 40119, 40122, 40128, 40131, 40132, 40133, 40134, 40135,
-          40136, 40137, 40300, 40400, 40401, 40601, 40602, 40603, 40604, 40606, 40607, 40608, 40609,
-          40610, 40667, 42900, 42901, 50000, 50001, 50002, 50300, 50301, 50302
+          40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
+          40061, 40062, 40063, 40064, 40065, 40066, 40099, 40102, 40103, 40104, 40105, 40106, 40107,
+          40108, 40109, 40111, 40114, 40115, 40116, 40117, 40118, 40119, 40121, 40122, 40123, 40124,
+          40127, 40128, 40131, 40132, 40133, 40134, 40135, 40136, 40137, 40300, 40400, 40401, 40601,
+          40602, 40603, 40604, 40605, 40606, 40607, 40608, 40609, 40610, 40667, 42900, 42901, 50000,
+          50001, 50002, 50300, 50301, 50302
         ]
       },
       "miniapp": {
@@ -2705,11 +3588,11 @@
         "alternative": "Web 已真采无 MFA 用户 40114 → /mfa-required 设置页；native 40115 落点已真采（miniapp pages/mfa、mobile login?step=mfa）"
       },
       {
-        "id": "nc-qr-device-inline-codes",
-        "surface": "web-desktop",
-        "area": "40050–40057 QR / 40060–40066 设备一键登录 inline 状态码",
-        "reason": "本轮只采登录页入口（短信 / 邮箱 / 忘记密码弹窗）；default 栈能力探测未启用扫码登录 tab（登录页仅 账号/短信/邮箱 3 tab）；逐码需 QR 状态机多端推进或 Desktop loopback 真实握手",
-        "alternative": "QR 状态机单测 / 既有 journey/device-login.spec.ts；页面入口已真采"
+        "id": "nc-qr-cross-device-success",
+        "surface": "web-desktop+miniapp",
+        "area": "QR 跨端确认成功流程（approve → exchange）/ Desktop 原生确认框 / loopback 真握手",
+        "reason": "后续③已用真实 Policy Center 开启 QR / deviceLogin 并采齐 40050–40066 inline 错误态与发起端/确认页/入口；跨端 approve→exchange 与 Electron 原生确认框需第二端真设备握手，本轮未重走（不伪造成功态）",
+        "alternative": "既有 journey/device-login.spec.ts 真 E2E（loopback / 深链 / 确认）/ QR 状态机单测"
       },
       {
         "id": "nc-oauth-full-flow",
@@ -2721,15 +3604,15 @@
       {
         "id": "nc-v3-self-heal",
         "surface": "all",
-        "area": "40125–40129 自愈网络序列 / 40099+response-signature / 40111、42900 触发链 / 40605 自愈失败",
+        "area": "40125–40129 自愈网络序列 / 40099+response-signature / 40111、42900 触发链",
         "reason": "v3 默认 SIGN_V3_MODE=off；40099/40111/42900 的触发需构造签名/限流状态；本轮只做 canonical 注入与页面渲染，不伪造自愈序列",
         "alternative": "单测 / API spec / Round12 v3-full 报告"
       },
       {
         "id": "nc-revoke-reasons",
         "surface": "web-desktop",
-        "area": "40109 / 40121 / 40123 / 40124 / 40127 原因 banner（及 socket force:quit）",
-        "reason": "未逐个触发（改密 40102 updatePass 已真采）；force:quit 由既有 journey E2E 覆盖",
+        "area": "socket force:quit 的登录页 banner（40102 forceQuitOnline）",
+        "reason": "后续③已采齐 40109 / 40121 / 40123 / 40124 / 40127 原因 banner（canonical 注入）；socket 强踢由既有 journey E2E 覆盖，未单独截图",
         "alternative": "session-end 单测 + force-quit journey E2E"
       },
       {
@@ -2741,8 +3624,8 @@
       }
     ],
     "sources": {
-      "real": 56,
-      "injected-response": 37,
+      "real": 59,
+      "injected-response": 62,
       "page-render": 4
     },
     "drillOnlyNotFaked": [40666, 40100, 40110, 40402, 40600, 40800, 50003, 50303, 50400, 50500]

@@ -78,18 +78,18 @@ owner: auth
 
 ## 关键交互（摘要） {#interactions}
 
-| 交互                  | 一句话结论                                                                                                                                                   | 详情                                                              |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| `40117` CAP 刷新失败  | Web：无感刷新空 token / 抛错 → 回退**交互 CAP**（与 40116 同一单飞），成功重放 1 次；native 仍静默自动求解                                                   | [关键交互 · 40117](/content/flows/auth-interactions#cap-40117)    |
-| `40119` step-up       | 有 `challengeId` → Web VerifyAuth 弹窗 / native step-up 页 → `/security/sensitive/verify` 换一次性 ticket → 带 `X-Sign-Ticket` 重放 1 次；无 → sign-recovery | [关键交互 · 40119](/content/flows/auth-interactions#step-up)      |
-| `40102` 会话终止原因  | 13 个 `revokeReason` + 6 个终态码 → `describeSessionEndNotice` → 登录页一次性 banner；`deviceBanned` → 设备页；`rotate` / `rotation_in_progress` 不展示      | [关键交互 · 40102](/content/flows/auth-interactions#session-end)  |
-| `40118` 账号锁定      | Web 复用 `/lock` + `AccountLockBanner`；native 专用锁定页；不自动重试                                                                                        | [关键交互 · 40118](/content/flows/auth-interactions#account-lock) |
-| `40114` / `40115` MFA | 登录页内联；非登录页 Web 走 `/mfa-required` `/mfa-verified`；miniapp `pages/mfa`；mobile `/login?step=mfa`                                                   | [关键交互 · MFA](/content/flows/auth-interactions#mfa)            |
+| 交互                  | 一句话结论                                                                                                                                                                                              | 详情                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `40117` CAP 刷新失败  | Web：无感刷新空 token / 抛错 → 回退**交互 CAP**（与 40116 同一单飞），成功重放 1 次；native 仍静默自动求解                                                                                              | [关键交互 · 40117](/content/flows/auth-interactions#cap-40117)    |
+| `40119` step-up       | 有 `challengeId` → Web VerifyAuth 弹窗 / native step-up 页 → `/security/sensitive/verify` 换一次性 ticket → 带 `X-Sign-Ticket` 重放 1 次；无 → sign-recovery                                            | [关键交互 · 40119](/content/flows/auth-interactions#step-up)      |
+| `40102` 会话终止原因  | 13 个 `revokeReason` + 6 个终态码 → `describeSessionEndNotice` → 登录页一次性 banner；`40109/40121/40123/40124/40127` 已逐个注入采集；`deviceBanned` → 设备页；`rotate` / `rotation_in_progress` 不展示 | [关键交互 · 40102](/content/flows/auth-interactions#session-end)  |
+| `40118` 账号锁定      | Web 复用 `/lock` + `AccountLockBanner`；native 专用锁定页；不自动重试                                                                                                                                   | [关键交互 · 40118](/content/flows/auth-interactions#account-lock) |
+| `40114` / `40115` MFA | 登录页内联；非登录页 Web 走 `/mfa-required` `/mfa-verified`；miniapp `pages/mfa`；mobile `/login?step=mfa`                                                                                              | [关键交互 · MFA](/content/flows/auth-interactions#mfa)            |
 
 ## 证据覆盖与未采集（如实口径）
 
-- **已采影像**：共 **97 张 / 49 个码**（Web+Desktop 65 / miniapp 16 / mobile 16；`source`: `real` 56 / `injected-response` 37 / `page-render` 4）——登录 / MFA / 首页（三套端真栈 + 新采集）、设备封禁 / 锁定三套端、`40102 updatePass`（Web）、`40102 userKickOther`（miniapp / mobile）、`40118`（三套端）、`40119`（Web VerifyAuth + miniapp step-up）、`40103`、`40116` / `40117`（Web）、`/not-allowed` 4 个页面渲染 + 5 个触发链（Web）、**32 个 toast 注入码**（Web）、`40114`（Web `/mfa-required`）与 `40115`（三套端）、登录入口（短信 / 邮箱 / 忘记密码弹窗）。
-- **未采集 + 原因**：`40050–40057` / `40060–40066` inline（QR 能力未启用 / 需多端状态机）、`40109/40121/40123/40124/40127` 原因、`40111`/`42900` 触发链、`40099 response-signature`、`40125–40129` v3 自愈、`40605`、OAuth 成功回调 / WebAuthn / Desktop loopback / OTP 发送+验证 / 视频、native `40114`、mobile `40119`。详见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，均标注原因与可替代证据，**不用 mock 截图冒充真实 UI**。
+- **已采影像**：共 **125 张 / 70 个码**（Web+Desktop 93 / miniapp 16 / mobile 16；`source`: `real` 59 / `injected-response` 62 / `page-render` 4）——登录 / MFA / 首页（三套端真栈 + 新采集）、设备封禁 / 锁定三套端、`40102 updatePass`（Web）、`40102 userKickOther`（miniapp / mobile）、`40118`（三套端）、`40119`（Web VerifyAuth + miniapp step-up）、`40103`、`40116` / `40117`（Web）、`/not-allowed` 4 个页面渲染 + 5 个触发链（Web）、**32 个 toast 注入码**（Web）、`40114`（Web `/mfa-required`）与 `40115`（三套端）、登录入口（短信 / 邮箱 / 忘记密码弹窗）、**后续③：扫码登录 tab / 确认页 8 码 + 设备一键登录入口 / 等待态 / 8 码 + 会话终态 5 码 banner + `40605` 自愈失败**。68 个有 UI 的生产码**全部已采**。
+- **未采集 + 原因**：`40111`/`42900` 触发链、`40099 response-signature`、`40125–40129` v3 自愈、OAuth 成功回调 / WebAuthn / Desktop loopback 真握手 / OTP 发送+验证 / 注册忘记完整流程 / QR 跨端成功流程、native `40114`、mobile `40119`、视频。详见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，均标注原因与可替代证据，**不用 mock 截图冒充真实 UI**。
 
 ## 相关
 

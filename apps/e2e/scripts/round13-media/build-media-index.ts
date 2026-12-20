@@ -39,6 +39,8 @@ const commit =
 const matrix = JSON.parse(readFileSync(MATRIX, 'utf8')) as MatrixFile
 
 interface IndexedItem extends MediaItem {
+  /** 派生字段：`video` = 关键流程短视频；其余为静态截图（`evidenceType` 保持原值） */
+  type: 'image' | 'video'
   files: string[]
   sha256: string[]
   bytes: number[]
@@ -60,7 +62,7 @@ const items: IndexedItem[] = ITEMS.map((item) => {
     bytes.push(statSync(abs).size)
     files.push(file)
   }
-  return { ...item, files, sha256, bytes }
+  return { ...item, type: item.evidenceType === 'video' ? 'video' : 'image', files, sha256, bytes }
 })
 
 const captured = items.filter((item) => item.status === 'captured')
@@ -143,6 +145,8 @@ const index = {
         'apps/e2e/scripts/round13-media/capture-miniapp-expansion.ts（WeChat DevTools automator 9421；真 LockGuard / MFA 守卫 / sensitive 40119）',
       'round13-media-expansion-mobile':
         'apps/e2e/scripts/round13-media/capture-mobile-expansion.ts（AVD emulator-5554 + WebView CDP；真 LockGuard / MFA 守卫）',
+      'round13-media-final-web':
+        'apps/e2e/tests/media/round13-media-final.spec.ts（default profile；真实 Policy Center 开启 QR / deviceLogin；canonical 注入 + 40605 自愈失败 + 会话终态 banner）',
       'round12-v3-full':
         'verification-artifacts/2026-12-21-round12/e2e/final（Web/off、Desktop、Miniapp、Mobile）',
     },

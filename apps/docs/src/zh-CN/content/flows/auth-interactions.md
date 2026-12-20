@@ -85,7 +85,19 @@ owner: auth
 
 - `capture-log.json` 记录此次的 envelope / banner 文案；`login-notice` 为一次性（消费即清、不写 URL / 不落盘）。
 - **socket 强踢**（`force:quit`）由既有 `journey/force-quit.spec.ts` 真 E2E 覆盖；其登录页 banner 与 40102 同源（`forceQuitOnline` 文案），未单独截图。
-- **未采集**：`40109 / 40121 / 40123 / 40124 / 40127` 各自原因的独立截图（单测 + API spec 覆盖，未逐个触发）；`40102` 的 `userKickOther` 已在 Web（updatePass）、mobile、miniapp 三端真采；其它 `revokeReason` 未逐个触发（见 [未采集](/content/errors/evidence#gaps)）。`rotate` / `rotation_in_progress` 不展示由单测钉住。
+- **`40109 / 40121 / 40123 / 40124 / 40127`（后续③ 已逐个采）**：已登录会话导航 `/system/user`，真实 `POST /system/user/list` 注入 canonical 终态码（`40127` 带 `meta.reason=key_state_revoked`）→ 应用自己的终态清态 → 登录页 `login-notice` 一次性 banner（`source: injected-response`，不是真实服务端抛码）：
+
+  | 码 / 原因               | banner（实测）                                                | 影像                                                                                |
+  | ----------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+  | `40109 duplicateAuth`   | 会话已结束 / 已结束本设备旧会话，请重新登录。                 | ![40109](/media/round13/web-desktop/errors/40109-duplicate-auth-login-notice.png)   |
+  | `40121 clientMismatch`  | 会话已结束 / 登录端与会话不匹配，请使用正确的客户端重新登录。 | ![40121](/media/round13/web-desktop/errors/40121-client-mismatch-login-notice.png)  |
+  | `40123 absoluteExpired` | 会话已结束 / 会话已达到最长有效期，请重新登录。               | ![40123](/media/round13/web-desktop/errors/40123-absolute-expired-login-notice.png) |
+  | `40124 rtReuse`         | 会话已结束 / 检测到旧令牌重放，本会话已失效，请重新登录。     | ![40124](/media/round13/web-desktop/errors/40124-rt-reuse-login-notice.png)         |
+  | `40127 signKeyRevoked`  | 会话已结束 / 会话签名密钥已失效，请重新登录。                 | ![40127](/media/round13/web-desktop/errors/40127-sign-key-revoked-login-notice.png) |
+
+  > **实测注记**：`40109 / 40121` 的终态路径会 revoke 服务端会话；socket 在线时服务端 reconcile 发现会话键缺失 → 推 `force:quit` → banner 被覆盖成 `forceQuitOnline`（「已被强制下线」）。上述采集阻断 websocket 通道（模拟无实时通道的端；`40123/40124/40127` revoke=false 不受影响）后才得到 code-specific 文案；该覆盖现象已在 [影像归档](/content/errors/evidence#web-final) 记录。
+
+- 仍未单独截图的：socket 强踢 `force:quit` 的 banner（既有 journey E2E）；`40102` 其它 `revokeReason`（`updatePass` / `userKickOther` 已采）。`rotate` / `rotation_in_progress` 不展示由单测钉住。
 
 ## 40118 账号锁定 {#account-lock}
 

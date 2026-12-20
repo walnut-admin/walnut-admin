@@ -97,7 +97,7 @@ owner: auth
 ## 已知边界 / 未采集
 
 - **`40102 + revokeReason=deviceBanned` 落设备页**：由 admin / native 单测覆盖（`error-presentation` 适配 + 设备页状态）；此处真实采集用 40607 / 40606 触发设备页，未单独走 RT 撤销后的 40102 设备页路径。
-- **`40605` 自愈失败 → `/not-allowed?type=device`**：未采（既有 `guard-matrix` E2E / 单测覆盖）。
+- **`40605` 自愈失败 → `/not-allowed?type=device`**：后续③已采（`source: injected-response`）——真实列表请求注入 40605 → 应用自己的 deviceReset 重打 `/system/device/initial`（注入 50301 失败）→ 自愈失败回落 `onForbidden` → `/not-allowed?type=device`。截图见 [影像归档 · 后续③](/content/errors/evidence#web-final)（`web-desktop/errors/40605-not-allowed-device-self-heal-failed.png`），页面顶端同时有失败链真实 toast（未 P 图）。
 - **native 的「复制设备编号 / 联系管理员」**：页面有按钮；截图未点开弹窗 / 剪贴板（剪贴板在 WebView 里依赖安全上下文，未真机验证）。
 - **Desktop 壳的 ban / lock**：未单独录（共用 Web UI）。
 - 影像索引 / 脱敏 / 重录步骤见 [错误码影像归档](/content/errors/evidence) 与 `apps/docs/src/public/media/round13/README.md`。
