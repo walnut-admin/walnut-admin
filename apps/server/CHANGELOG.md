@@ -1,5 +1,11 @@
 # @walnut/server
 
+## 0.3.2
+
+### 修复
+
+- [`92b8f42`](https://github.com/walnut-admin/walnut-admin/commit/92b8f42357a5eef21bafb048330871311229d510) by @Zhaocl1997 harden round10 e2e, bootstrap diagnostics and post-verify
+
 ## 0.3.1
 
 ### 新功能
