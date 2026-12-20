@@ -525,7 +525,7 @@ describe('pure-js RsaProvider: PSS-SHA256 saltLength 32', () => {
 })
 
 describe('pure-js RsaProvider: injected random source (fail-closed)', () => {
-  // 纯 JS RSA 素数搜索在 CI 满载时可能超过默认 5s（release Quality gates 2026-12-20 实测超时；
+  // 纯 JS RSA 素数搜索在 CI 满载时可能超过默认 5s（release Quality gates 实测超时；
   // 单机/空闲重跑通过）。这是 CPU 竞争造成的慢，不是逻辑失败：给重测 45s，不放宽任何断言。
   it('routes keygen/encrypt/sign random through the injected pool and enforces capacity', async () => {
     const { source, state } = createCountingRandom()
