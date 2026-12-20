@@ -1,4 +1,5 @@
 import type { MediaItem } from './media-items.ts'
+import { spawnSync } from 'node:child_process'
 /**
  * 由策展清单 `media-items.ts` 生成影像索引：校验文件存在、算 sha256 / 字节数、汇总覆盖矩阵。
  * 运行：`node_modules/.bin/jiti.cmd apps/e2e/scripts/round13-media/build-media-index.ts`
@@ -9,7 +10,6 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { spawnSync } from 'node:child_process'
 import { ITEMS, NOT_CAPTURED } from './media-items.ts'
 
 const REPO = process.cwd()
