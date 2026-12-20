@@ -17,11 +17,11 @@ import { createPureJsP256Provider, verifyP256Sha256 } from '@walnut/crypto-sdk/p
 import {
   buildSessionKeyPopRaw,
   buildSignV3Raw,
+  MINIAPP_SIGN_UA,
   parseSignV3Envelope,
   sessionKeyFingerprint,
   sessionKeyKidForSpki,
 } from '@walnut/sign-sdk/protocol'
-import { MINIAPP_SIGN_UA } from '@walnut/sign-sdk/sign-raw'
 
 /**
  * 会话密钥单测夹具：**真实 pure-JS P-256**（noble + 真 CSPRNG）的假 server + 内存存储。

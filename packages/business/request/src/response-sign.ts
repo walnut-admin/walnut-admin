@@ -17,60 +17,53 @@ import type {
 } from './types'
 import { SIGN_V3_ENVELOPE_PATTERN, SIGN_V3_PREAUTH_ENVELOPE_PATTERN } from '@walnut/contract'
 import {
-  buildResponseSignRawV3,
   isResponseSignAnonymousRequired,
   isResponseSignRequired,
   isResponseSignSignFreeRequired,
   ResponseHeaders,
 } from '@walnut/contract/response-sign'
 import {
-  base64ToBytes,
-  hkdfSha256,
-  hmacSha256Bytes,
-  sha256Bytes,
-  utf8Bytes,
-} from '@walnut/sign-sdk'
-
-/** 响应签名 `raw` 前缀（与 `@walnut/contract/response-sign` / sign-v2 对齐）。 */
-export const RESPONSE_SIGN_RAW_PREFIX = 'resp-v2'
-
-/** kResp HKDF info 前缀（`walnut-reqsign-v2:resp:<epoch>`）。 */
-export const RESPONSE_SIGN_HKDF_INFO_PREFIX = 'walnut-reqsign-v2:resp:'
-
-/** 响应签名信封前缀。 */
-export const RESPONSE_SIGN_VERSION = 'v2'
-
-/** 响应签 v3 信封前缀 / raw 前缀 / 设备绑定 kRespDevice HKDF info 前缀。 */
-export const RESPONSE_SIGN_V3_VERSION = 'v3'
-export const RESPONSE_SIGN_V3_RAW_PREFIX = 'resp-v3'
-export const RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX = 'walnut-reqsign-v2:anon:resp:'
-
-export { buildResponseSignRawV3 }
+  buildResponseSignRaw,
+  buildResponseSignRawV3,
+  deriveResponseSignDeviceKey,
+  deriveResponseSignKey,
+  isResponseSignHmacHex,
+  parseResponseSignHeader,
+  RESPONSE_SIGN_EPOCH_TOLERANCE,
+  responseSignEpoch,
+  responseSignHmacMatches,
+  responseSignKidForTimestamp,
+  sha256HexOfText,
+} from '@walnut/sign-sdk/response'
 
 /**
- * 响应签 v3 协商用的请求 `X-Nonce`（32 位小写 hex）：sign-free 请求没有签名器可产 nonce，
- * 由 runtime 在 accept-v3 时补齐（已签名请求仍由 signer 覆盖为签名 nonce）。
- * 与 `@walnut/sign-sdk` 的 generateNonce 同形（本文件是 request 内 sign-sdk 唯一允许消费点）。
+ * 响应签纯协议（kResp / kRespDevice 派生、resp-v2 raw、envelope、epoch、nonce、HMAC 比对）已收敛到
+ * `@walnut/sign-sdk/response`；本文件保留 request 侧编排（白名单 / 版本协商 / 失败原因 / 验签端口）并
+ * 重导出这些纯函数给 runtime / 测试。**本文件是 request 内唯一允许 import `@walnut/sign-sdk` 的地方**
+ * （仅 `/response` 子路径；不 import 根 / `/request` / `/protocol`，也不直接 import `@walnut/crypto-sdk`）。
  */
-export function generateResponseSignNonce(): string {
-  const cryptoApi = globalThis.crypto
-  if (cryptoApi !== undefined && typeof cryptoApi.getRandomValues === 'function') {
-    const bytes = new Uint8Array(16)
-    cryptoApi.getRandomValues(bytes)
-    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-  }
-  let hex = ''
-  for (let index = 0; index < 4; index += 1) {
-    hex += (Math.floor(Math.random() * 0x1_0000_0000) >>> 0).toString(16).padStart(8, '0')
-  }
-  return hex
-}
-
-/** 单个 epoch 的长度（12 小时，毫秒）。 */
-export const RESPONSE_SIGN_EPOCH_MS = 12 * 60 * 60 * 1000
-
-/** 允许的 kid epoch 偏差（相邻 epoch 内接受；与 v2 时间窗 + 跨边界语义一致）。 */
-export const RESPONSE_SIGN_EPOCH_TOLERANCE = 1
+export {
+  buildResponseSignRaw,
+  buildResponseSignRawV3,
+  deriveResponseSignDeviceKey,
+  deriveResponseSignKey,
+  generateResponseSignNonce,
+  parseResponseSignHeader,
+  RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX,
+  RESPONSE_SIGN_EPOCH_MS,
+  RESPONSE_SIGN_EPOCH_TOLERANCE,
+  RESPONSE_SIGN_HKDF_INFO_PREFIX,
+  RESPONSE_SIGN_RAW_PREFIX,
+  RESPONSE_SIGN_V3_RAW_PREFIX,
+  RESPONSE_SIGN_V3_VERSION,
+  RESPONSE_SIGN_VERSION,
+  responseSignEpoch,
+  responseSignEpochForKid,
+  responseSignKidForTimestamp,
+  sha256HexOfText,
+  utf8ByteLength,
+} from '@walnut/sign-sdk/response'
+export type { ResponseSignEnvelope } from '@walnut/sign-sdk/response'
 
 /** 客户端侧失败原因（可进日志 / telemetry；不含 body / 密钥 / 签名原文）。 */
 export type ResponseSignFailureReason =
@@ -87,9 +80,6 @@ export type ResponseSignFailureReason =
   | 'version-downgrade'
   /** accept 未开（off）却收到 v3 头。 */
   | 'unexpected-version'
-
-const EPOCH_KID_PATTERN = /^e(\d+)$/
-const RESPONSE_SIGN_ENVELOPE_PATTERN = /^v(2|3)\.(e\d+)\.([0-9a-f]{64})$/
 
 export interface ResponseSignCredentials {
   /** 当前会话签名根（base64；登录响应 / auth-sdk 持有）。 */
@@ -123,150 +113,6 @@ export interface ResponseSignVerifierOptions {
   accept?: ResponseSignAcceptMode
   /** 单测注入时钟；运行期 `Date.now`。 */
   now?: () => number
-}
-
-/** epoch（毫秒时间戳 → 12h 时间片）。 */
-export function responseSignEpoch(nowMs: number): number {
-  return Math.floor(nowMs / RESPONSE_SIGN_EPOCH_MS)
-}
-
-/** kid（`e<epoch>`）→ epoch；非法返回 null。 */
-export function responseSignEpochForKid(kid: string): number | null {
-  const matched = EPOCH_KID_PATTERN.exec(kid)
-  if (!matched) return null
-  const epoch = Number(matched[1])
-  return Number.isSafeInteger(epoch) ? epoch : null
-}
-
-export interface ResponseSignEnvelope {
-  readonly version: 'v2' | 'v3'
-  readonly kid: string
-  readonly epoch: number
-  readonly hmac: string
-}
-
-/** 解析 `X-Response-Sign`：`v2|v3.<e-kid>.<64hex>`；非法返回 null。 */
-export function parseResponseSignHeader(
-  value: string | undefined | null,
-): ResponseSignEnvelope | null {
-  if (typeof value !== 'string') return null
-  const trimmed = value.trim()
-  const matched = RESPONSE_SIGN_ENVELOPE_PATTERN.exec(trimmed)
-  if (!matched) return null
-  const version = matched[1] === '3' ? 'v3' : 'v2'
-  const kid = matched[2]!
-  const epoch = responseSignEpochForKid(kid)
-  if (epoch === null) return null
-  return { version, kid, epoch, hmac: matched[3]! }
-}
-
-/** UTF-8 字节长度（与服务端 Buffer.byteLength(..., 'utf8') 同口径）。 */
-export function utf8ByteLength(value: string): number {
-  return utf8Bytes(value).length
-}
-
-function hexOf(bytes: Uint8Array): string {
-  let out = ''
-  for (let index = 0; index < bytes.length; index += 1) {
-    out += bytes[index]!.toString(16).padStart(2, '0')
-  }
-  return out
-}
-
-/** 字符串 UTF-8 字节的 SHA-256 小写 hex（响应体哈希）。 */
-export function sha256HexOfText(text: string): string {
-  return hexOf(sha256Bytes(utf8Bytes(text)))
-}
-
-/**
- * 响应签名原文（与 sign-v2 / 服务端逐字节一致）：
- * `resp-v2\n<len>:<nonce>\n<len>:<status>\n<len>:<bodySha256Hex>\n`。
- */
-export function buildResponseSignRaw(input: {
-  requestNonce: string
-  status: number | string
-  bodySha256Hex: string
-}): string {
-  const nonce = String(input.requestNonce)
-  const status = String(input.status)
-  const bodyHash = String(input.bodySha256Hex)
-  return (
-    `${RESPONSE_SIGN_RAW_PREFIX}\n` +
-    `${utf8ByteLength(nonce)}:${nonce}\n` +
-    `${utf8ByteLength(status)}:${status}\n` +
-    `${utf8ByteLength(bodyHash)}:${bodyHash}\n`
-  )
-}
-
-/**
- * 派生响应签名 key（32 字节）：`HKDF-SHA256(SHA256(base64decode(sessionKey)), UTF8(aesKey),
- * "walnut-reqsign-v2:resp:" + epoch, 32)`。
- * NOTE(sign-v2)：与 `@walnut/sign-sdk` 的 `deriveSignV2ResponseKey` 同公式；合并后可换用后者（单一真源）。
- */
-export function deriveResponseSignKey(
-  sessionKey: string,
-  aesKey: string,
-  epoch: number,
-): Uint8Array {
-  if (sessionKey === '' || aesKey === '') {
-    throw new Error('[response-sign] sessionKey / aesKey is required')
-  }
-  if (!Number.isSafeInteger(epoch) || epoch < 0) {
-    throw new Error('[response-sign] invalid epoch')
-  }
-  const sessionKeyBytes = base64ToBytes(sessionKey)
-  if (sessionKeyBytes.length === 0) {
-    throw new Error('[response-sign] sessionKey is not valid base64')
-  }
-  const ikm = sha256Bytes(sessionKeyBytes)
-  return hkdfSha256(
-    ikm,
-    utf8Bytes(aesKey),
-    utf8Bytes(`${RESPONSE_SIGN_HKDF_INFO_PREFIX}${epoch}`),
-    32,
-  )
-}
-
-/**
- * R4 设备绑定响应签 key（kRespDevice，32 字节）：
- * `HKDF-SHA256(ikm=SHA256(UTF8(aesKey)), salt=UTF8(aesKey), info="walnut-reqsign-v2:anon:resp:"+epoch)`。
- * 与 anon kReq `walnut-reqsign-v2:anon:req:` 镜像；与 kResp 域分离（匿名 / sign-free 无 sessionKey）。
- */
-export function deriveResponseSignDeviceKey(aesKey: string, epoch: number): Uint8Array {
-  if (typeof aesKey !== 'string' || aesKey === '') {
-    throw new Error('[response-sign] aesKey is required for device response key')
-  }
-  if (!Number.isSafeInteger(epoch) || epoch < 0) {
-    throw new Error('[response-sign] invalid epoch')
-  }
-  const aesKeyBytes = utf8Bytes(aesKey)
-  const ikm = sha256Bytes(aesKeyBytes)
-  return hkdfSha256(
-    ikm,
-    aesKeyBytes,
-    utf8Bytes(`${RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX}${epoch}`),
-    32,
-  )
-}
-
-/** 常数时间比较两块字节（仅用于 HMAC 结果；长度不同直接 false）。 */
-function timingSafeEqualBytes(left: Uint8Array, right: Uint8Array): boolean {
-  if (left.length !== right.length) return false
-  let diff = 0
-  for (let index = 0; index < left.length; index += 1) {
-    diff |= left[index]! ^ right[index]!
-  }
-  return diff === 0
-}
-
-/** 把 hex 字符串解码为字节；非法返回 null（不抛）。 */
-function hexToBytes(value: string): Uint8Array | null {
-  if (value.length % 2 !== 0 || !/^[0-9a-f]+$/.test(value)) return null
-  const out = new Uint8Array(value.length / 2)
-  for (let index = 0; index < out.length; index += 1) {
-    out[index] = Number.parseInt(value.slice(index * 2, index * 2 + 2), 16)
-  }
-  return out
 }
 
 export interface ResponseSignVerifyResult extends ResponseSignOutcome {
@@ -415,8 +261,9 @@ export function verifyResponseSignature(
     return { verified: false, failure: 'epoch-out-of-window', reason: 'epoch-out-of-window' }
   }
 
-  const received = hexToBytes(envelope.hmac)
-  if (received === null) return { verified: false, failure: 'malformed', reason: 'malformed' }
+  if (!isResponseSignHmacHex(envelope.hmac)) {
+    return { verified: false, failure: 'malformed', reason: 'malformed' }
+  }
 
   const bodySha256Hex = sha256HexOfText(input.rawBody)
 
@@ -441,8 +288,7 @@ export function verifyResponseSignature(
         status: input.status,
         bodySha256Hex,
       })
-      const expectedBytes = hmacSha256Bytes(raw, key)
-      if (!timingSafeEqualBytes(expectedBytes, received)) {
+      if (!responseSignHmacMatches(raw, key, envelope.hmac)) {
         return { verified: false, failure: 'bad-signature', reason: 'bad-signature' }
       }
     } catch {
@@ -479,8 +325,7 @@ export function verifyResponseSignature(
       bodySha256Hex,
     })
     for (const key of candidates) {
-      const expectedBytes = hmacSha256Bytes(raw, key)
-      if (timingSafeEqualBytes(expectedBytes, received)) {
+      if (responseSignHmacMatches(raw, key, envelope.hmac)) {
         return { verified: true, failure: null }
       }
     }
@@ -614,15 +459,7 @@ function parseRequestTimestamp(value: string | undefined): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null
 }
 
-/**
- * 服务端响应签上下文 `kid = e<epoch>`、`epoch = floor(请求 X-Timestamp / 12h)`，与
- * `sign-v3.verifier.ts` 的 `signV2EpochForTimestamp` / `signV2KidForEpoch` 同一公式
- * （本文件边界只允许 sign-sdk 的 5 个纯原语，故不新增 import；`RESPONSE_SIGN_EPOCH_MS` 同值）。
- */
-function responseKidForRequestTimestamp(timestamp: number): string | null {
-  const epoch = Math.floor(timestamp / RESPONSE_SIGN_EPOCH_MS)
-  return Number.isSafeInteger(epoch) && epoch >= 0 ? `e${epoch}` : null
-}
+/** 服务端响应签上下文 `kid = e<floor(请求 X-Timestamp / 12h)>`（公式在 sign-sdk/response 单一实现）。 */
 
 /**
  * 从「实际发出的请求头」提取响应验签上下文：
@@ -648,7 +485,7 @@ export function readSentResponseSignContext(headers: unknown): SentResponseSignC
   if (v3Envelope !== null || v3PreEnvelope !== null) {
     const timestamp = parseRequestTimestamp(readHeaderValue(headers, REQUEST_TIMESTAMP_HEADER))
     if (timestamp !== null) {
-      requestKid = responseKidForRequestTimestamp(timestamp) ?? undefined
+      requestKid = responseSignKidForTimestamp(timestamp) ?? undefined
     }
   }
 

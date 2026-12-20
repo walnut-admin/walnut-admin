@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
-import { buildSignV2Raw, signV2EpochForTimestamp, splitPathAndQuery } from '@walnut/sign-sdk'
+import { buildSignV2Raw, signV2EpochForTimestamp } from '@walnut/sign-sdk/protocol'
+import { splitPathAndQuery } from '@walnut/utils/sign-raw'
 import { describe, expect, it } from 'vitest'
 import { AxiosQsParamsSerializer } from '../../params'
 import { signAdminBrowserRequest, toAdminSignableRequest } from '../admin-browser-sign'
@@ -178,7 +179,7 @@ describe('admin 浏览器 Sign v2 ↔ SDK ↔ 服务端同 canonical', () => {
     }
     const result = await signAdminBrowserRequest(
       config,
-      { aesKey: AES_KEY, sessionKey: SESSION_KEY, hkdfInfo: 'ignored-in-v2' },
+      { aesKey: AES_KEY, sessionKey: SESSION_KEY },
       { ua: UA, timestamp: TIMESTAMP, nonce: NONCE },
     )
     const raw = serverV2Raw(config)
@@ -236,22 +237,14 @@ describe('admin 浏览器 Sign v2 ↔ SDK ↔ 服务端同 canonical', () => {
     expect(result.signature).toBe(nodeHmacV2(raw, true))
   })
 
-  it('空 aesKey：保持旧 wire（X-Sign 为空串，仍带 timestamp/nonce、无 X-Sign-Version）且不产 HMAC', async () => {
-    const result = await signAdminBrowserRequest(
-      { method: 'POST', url: '/x', data: { a: 1 } },
-      { aesKey: '', sessionKey: SESSION_KEY },
-      { ua: UA, timestamp: TIMESTAMP, nonce: NONCE },
-    )
-
-    expect(result).toMatchObject({
-      timestamp: TIMESTAMP,
-      nonce: NONCE,
-      signature: '',
-      headers: { 'X-Sign': '', 'X-Nonce': NONCE, 'X-Timestamp': String(TIMESTAMP) },
-    })
-    expect(result.factor).toBeUndefined()
-    expect(result.raw).toBeUndefined()
-    expect(result.headers['X-Sign-Version']).toBeUndefined()
+  it('空 aesKey（未握手）：fail-closed 抛错，不再发 3 头无版本旧 wire / 半签名头', async () => {
+    await expect(
+      signAdminBrowserRequest(
+        { method: 'POST', url: '/x', data: { a: 1 } },
+        { aesKey: '', sessionKey: SESSION_KEY },
+        { ua: UA, timestamp: TIMESTAMP, nonce: NONCE },
+      ),
+    ).rejects.toThrow(/requires aesKey/)
   })
 
   it('toAdminSignableRequest：params 走与 axios 实例相同的 AxiosQsParamsSerializer；url 原样作 path', () => {

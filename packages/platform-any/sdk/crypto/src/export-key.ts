@@ -6,11 +6,12 @@
  *   两种来源同字段 / 同语义 / 同 `deriveExportKeySubkey`，不做 OPAQUE 专用分支。
  * - `sessionKey` 是签名根（服务端已知）；与本文件无关，勿混用。
  * - `deriveExportKeySubkey` 通用 HKDF-SHA256（无来源特判）：`purpose` + sessionId/realm/userId/deviceId。
- * LINK: apps/docs/src/zh-CN/content/roadmap/auth.md
+ * LINK: docs roadmap/auth（exportKey 通用 helper）
  */
 
+import { base64ToBytesFlexible, bytesToBase64Url } from './encoding'
+import { hkdfSha256 } from './hkdf'
 import { utf8Bytes } from './hmac-sha256'
-import { base64ToBytes, hkdfSha256 } from './kdf'
 
 /** `exportKey` 字节数（64B；OPAQUE exportKey 与本地 CSPRNG 生成根统一）。 */
 export const EXPORT_KEY_BYTES = 64
@@ -24,34 +25,8 @@ export const EXPORT_KEY_SUBKEY_BYTES = 32
 /** `deriveExportKeySubkey` 输出 base64url 文本长度（32 字节无 padding = 43 字符）。 */
 export const EXPORT_KEY_SUBKEY_LENGTH = 43
 
-const BASE64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const EXPORT_KEY_PATTERN = /^[\w-]{86}$/
 const MAX_PURPOSE_LENGTH = 128
-
-/** 字节 → 无 padding base64url（`exportKey` / 子密钥的 wire 编码）。 */
-export function bytesToBase64Url(bytes: Uint8Array): string {
-  let output = ''
-  let index = 0
-  for (; index + 2 < bytes.length; index += 3) {
-    const chunk = (bytes[index]! << 16) | (bytes[index + 1]! << 8) | bytes[index + 2]!
-    output += BASE64URL_ALPHABET[(chunk >> 18) & 63]!
-    output += BASE64URL_ALPHABET[(chunk >> 12) & 63]!
-    output += BASE64URL_ALPHABET[(chunk >> 6) & 63]!
-    output += BASE64URL_ALPHABET[chunk & 63]!
-  }
-  const remaining = bytes.length - index
-  if (remaining === 1) {
-    const chunk = bytes[index]! << 16
-    output += BASE64URL_ALPHABET[(chunk >> 18) & 63]!
-    output += BASE64URL_ALPHABET[(chunk >> 12) & 63]!
-  } else if (remaining === 2) {
-    const chunk = (bytes[index]! << 16) | (bytes[index + 1]! << 8)
-    output += BASE64URL_ALPHABET[(chunk >> 18) & 63]!
-    output += BASE64URL_ALPHABET[(chunk >> 12) & 63]!
-    output += BASE64URL_ALPHABET[(chunk >> 6) & 63]!
-  }
-  return output
-}
 
 /** 校验 `exportKey`：64B、无 padding base64url、86 字符（OPAQUE 与本地生成根同格式）。 */
 export function isExportKey(value: unknown): value is string {
@@ -65,14 +40,14 @@ export type ExportKeyRandomSource = (length: number) => Uint8Array
  * 客户端本地生成 `exportKey`（64B CSPRNG → base64url 86 字符）：所有非 OPAQUE 登录成功后统一调用
  * （与 OPAQUE `finishOpaqueLogin().exportKey` 同格式 / 同消费路径）。
  * 缺省用 `globalThis.crypto.getRandomValues`；**绝不回落 `Math.random`**——CSPRNG 不可用直接抛错
- * （fail-closed）。miniapp 无同步 WebCrypto 时由调用方传入由 `wx.getRandomValues` 预取池填充的随机源。
+ * （fail-closed）。miniapp 无同步 WebCrypto 时由调用方传入由小程序随机池预取的随机源。
  */
 export function generateExportKey(randomSource?: ExportKeyRandomSource): string {
   if (randomSource !== undefined) {
     const provided = randomSource(EXPORT_KEY_BYTES)
     if (!(provided instanceof Uint8Array) || provided.length !== EXPORT_KEY_BYTES) {
       throw new RangeError(
-        `[sign-sdk] exportKey random source must return exactly ${EXPORT_KEY_BYTES} bytes`,
+        `[crypto-sdk] exportKey random source must return exactly ${EXPORT_KEY_BYTES} bytes`,
       )
     }
     return bytesToBase64Url(provided)
@@ -80,7 +55,7 @@ export function generateExportKey(randomSource?: ExportKeyRandomSource): string 
 
   const cryptoApi = globalThis.crypto
   if (cryptoApi === undefined || typeof cryptoApi.getRandomValues !== 'function') {
-    throw new Error('[sign-sdk] generateExportKey requires a CSPRNG (crypto.getRandomValues)')
+    throw new Error('[crypto-sdk] generateExportKey requires a CSPRNG (crypto.getRandomValues)')
   }
   const bytes = new Uint8Array(EXPORT_KEY_BYTES)
   cryptoApi.getRandomValues(bytes)
@@ -102,7 +77,7 @@ export interface ExportKeySubkeyContext {
 function assertNoColon(label: string, value: string | undefined): string {
   if (value === undefined) return ''
   if (value.includes(':')) {
-    throw new RangeError(`[sign-sdk] ${label} must not contain ":"`)
+    throw new RangeError(`[crypto-sdk] ${label} must not contain ":"`)
   }
   return value
 }
@@ -115,7 +90,7 @@ function assertNoColon(label: string, value: string | undefined): string {
  */
 export function deriveExportKeySubkey(exportKey: string, context: ExportKeySubkeyContext): string {
   if (!isExportKey(exportKey)) {
-    throw new RangeError('[sign-sdk] exportKey must be 64-byte base64url (86 chars)')
+    throw new RangeError('[crypto-sdk] exportKey must be 64-byte base64url (86 chars)')
   }
   const purpose = context.purpose
   if (
@@ -124,7 +99,7 @@ export function deriveExportKeySubkey(exportKey: string, context: ExportKeySubke
     purpose.length > MAX_PURPOSE_LENGTH ||
     purpose.includes(':')
   ) {
-    throw new RangeError('[sign-sdk] deriveExportKeySubkey requires a valid purpose (no ":")')
+    throw new RangeError('[crypto-sdk] deriveExportKeySubkey requires a valid purpose (no ":")')
   }
   const realm = assertNoColon('realm', context.realm)
   const userId = assertNoColon('userId', context.userId)
@@ -133,6 +108,6 @@ export function deriveExportKeySubkey(exportKey: string, context: ExportKeySubke
 
   const salt = utf8Bytes(`walnut:export-key:${realm}:${userId}:${deviceId}`)
   const info = utf8Bytes(`walnut:export-key-subkey:v1:${purpose}:${sessionId}`)
-  const derived = hkdfSha256(base64ToBytes(exportKey), salt, info, EXPORT_KEY_SUBKEY_BYTES)
+  const derived = hkdfSha256(base64ToBytesFlexible(exportKey), salt, info, EXPORT_KEY_SUBKEY_BYTES)
   return bytesToBase64Url(derived)
 }

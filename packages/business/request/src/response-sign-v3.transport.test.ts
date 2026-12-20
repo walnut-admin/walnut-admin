@@ -6,7 +6,7 @@ import {
   hmacSha256Bytes,
   sha256Bytes,
   utf8Bytes,
-} from '@walnut/sign-sdk'
+} from '@walnut/crypto-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import { isBusinessRequestError } from './errors'
 import { createBusinessFetchClient } from './fetch'

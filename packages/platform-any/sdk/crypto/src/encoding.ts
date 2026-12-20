@@ -108,6 +108,49 @@ export function base64ToBytes(input: string): Bytes {
   return output
 }
 
+const BASE64_FLEXIBLE_LOOKUP = (() => {
+  const lookup = new Int16Array(128).fill(-1)
+  for (let index = 0; index < BASE64_ALPHABET.length; index += 1) {
+    lookup[BASE64_ALPHABET.charCodeAt(index)] = index
+  }
+  return lookup
+})()
+
+/**
+ * Lenient Base64 → bytes for protocol wire material (sessionKey / SPKI / exportKey).
+ * Accepts standard + URL-safe alphabets, optional `=` padding and whitespace; skips
+ * malformed characters. Distinct from the strict `base64ToBytes` (v1 envelopes).
+ */
+export function base64ToBytesFlexible(input: string): Uint8Array {
+  if (typeof input !== 'string') throw new CryptoError('invalid-input')
+  const bytes: number[] = []
+  let buffer = 0
+  let bufferedBits = 0
+
+  for (let index = 0; index < input.length; index += 1) {
+    const code = input.charCodeAt(index)
+    if (code === 0x3d) break // '='
+
+    let value = code < 128 ? (BASE64_FLEXIBLE_LOOKUP[code] ?? -1) : -1
+    if (value === -1) {
+      // URL-safe alphabet (`-` / `_`) is equivalent to standard (`+` / `/`).
+      if (code === 0x2d) value = 62
+      else if (code === 0x5f) value = 63
+      else continue // whitespace / other characters: ignored
+    }
+
+    buffer = (buffer << 6) | value
+    bufferedBits += 6
+
+    if (bufferedBits >= 8) {
+      bufferedBits -= 8
+      bytes.push((buffer >> bufferedBits) & 0xff)
+    }
+  }
+
+  return Uint8Array.from(bytes)
+}
+
 /**
  * URL-safe Base64 without padding (RFC 4648 §5: `-` / `_`, no `=`).
  * P-256 wire encoding for SPKI DER and 64-byte raw signatures (strict both ways).

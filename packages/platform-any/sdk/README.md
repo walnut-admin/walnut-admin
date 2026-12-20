@@ -75,10 +75,10 @@
 
 - 只允许依赖 `platform-any` 包；复用 `@walnut/contract` / `@walnut/utils` 走 `workspace:*`。
 - **不得用相对路径跨子包 import**：需要跨 SDK 复用的纯函数先下沉到 `@walnut/utils`（或 `@walnut/contract`
-  的契约常量），不做兄弟子包互引；SDK 之间的编排依赖（若将来出现）显式写进 `dependencies`，
-  方向由 boundaries 与评审共同约束。
-- 根入口桶只在**有真实消费者**时保留（`@walnut/sign-sdk` 的根桶是四端公共面）；协议 / 运行时形态
-  差异走子路径导出（如 `/native`、`/browser`、`/hmac`、`/nonce`、`/sign-raw`），不用 `export *`。
+  的契约常量）；SDK 之间的依赖显式写进 `dependencies`（如 sign-sdk → crypto-sdk 的原语依赖），
+  方向由 boundaries 与评审共同约束，不反向依赖协议层。
+- 根入口桶只在**有真实消费者**时保留（`@walnut/sign-sdk` 的根桶是协议公共面）；协议 / 运行时形态
+  差异走子路径导出（如 `/protocol`、`/request`、`/response`、`/p256`、`/rsa-purejs`），不用 `export *`。
 - 不建 facade / barrel 把多个 SDK 聚合导出。
 
 ### 3.3 形态与构建
@@ -95,7 +95,7 @@
 
 | 子包                              | 包名                  | 说明                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`sign/`](./sign/README.md)       | `@walnut/sign-sdk`    | 请求签名 SDK：签名原文规范化、HMAC-SHA256（WebCrypto 优先 / 纯 JS 回退）、native 会话签名、浏览器 AES/HKDF 签名原语；多端 ESM/CJS + 单文件 IIFE；Round3 native 头收敛为 `X-Sign: v1.<kid>.<hmac>` 三头。                                                                                                                                                                                                                                                                                                               |
+| [`sign/`](./sign/README.md)       | `@walnut/sign-sdk`    | 请求 / 响应签名**协议** SDK（Round12 C1/C2）：`/protocol`（v2 canonical 委托 utils + v3 / v3-pre / PoP / nonce / UA）、`/request`（v2 请求签）、`/response`（kResp / kRespDevice / resp-v2 raw / envelope / HMAC 比对）；根 barrel = 协议公共面；原语（SHA/HMAC/HKDF/base64/exportKey）在 `@walnut/crypto-sdk`；v1 / native / request-signer 已删。多端 ESM/CJS + 单文件 IIFE + verify-bundle。                                                                                                                        |
 | [`crypto/`](./crypto/README.md)   | `@walnut/crypto-sdk`  | 无状态密码学机制 SDK：AES-256-GCM、RSA-OAEP-SHA256、标准 Base64 / UTF-8、v1 字段信封编解码、混合信封 seal/open、单步握手命令、typed errors、KAT / 红线；无存储 / HTTP / 业务码 / 重试；source-first；Round5 起统一 tsdown 构建（ESM / CJS / `.d.ts` / IIFE / 混淆 `.min.js`）。                                                                                                                                                                                                                                        |
 | [`auth/`](./auth/README.md)       | `@walnut/auth-sdk`    | 认证 / 会话编排 SDK（纯 TS）：会话凭据记录、版本 / 陈旧守卫、refresh 单飞（锁）、签名材料协调、清理顺序、step-up UX 标记、事件；存储 / 网络 / 时钟 / 锁端口注入，不含 HTTP / 路由 / UI；结构实现 `@walnut/request` 的 `SessionPort`；admin / miniapp / mobile 真实接入。**Round5 追补**：错误码 / 重试 / 失败清态迁 `@walnut/request/refresh-policy`（`5d16f00f`）；auth-sdk 只留一次 issue + merge + version/stale/单飞/清理/事件/signMaterial；`restore()` 留作机制无生产调用；`SessionEndReason` 词表 / A7 等保留。 |
 | [`storage/`](./storage/README.md) | `@walnut/storage-sdk` | 加密 KV / keyring / 记录 v2 + AAD / rotation **核心**；Web adapter（localStorage 记录 + IDB keyring + 旧 extractable 主密钥迁移）在 `@walnut/client/src/persistent/storage-vault`（Round5 迁出）；`@walnut/client` / admin / miniapp / mobile 已接（miniapp 记录 v2 / keyring / AAD；mobile Keystore + 规范 AAD）。                                                                                                                                                                                                    |

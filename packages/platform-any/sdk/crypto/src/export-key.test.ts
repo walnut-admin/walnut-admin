@@ -1,8 +1,8 @@
 import { Buffer } from 'node:buffer'
 import { hkdfSync } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { bytesToBase64Url } from './encoding'
 import {
-  bytesToBase64Url,
   deriveExportKeySubkey,
   EXPORT_KEY_BYTES,
   EXPORT_KEY_LENGTH,

@@ -1,4 +1,4 @@
-import { EXPORT_KEY_BYTES, generateExportKey } from '@walnut/sign-sdk'
+import { EXPORT_KEY_BYTES, generateExportKey } from '@walnut/crypto-sdk'
 import { getWxRandomSource } from './wx-random-pool'
 
 /**

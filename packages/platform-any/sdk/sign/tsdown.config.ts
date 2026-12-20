@@ -3,24 +3,30 @@ import { defineConfig } from 'tsdown'
 
 /**
  * 构建分两层，全部由 tsdown（Rolldown）产出：
- * 1. ESM（`.js`）+ CJS（`.cjs`）+ `d.ts`（多入口）；
+ * 1. ESM（`.js`）+ CJS（`.cjs`）+ `d.ts`（多入口：`.` / `./protocol` / `./request` / `./response`）；
  * 2. IIFE → `dist/walnut-sign-sdk.iife.js`（单文件、压缩）；随后 obfuscate-iife 产单行混淆 `.min.js`，verify-bundle 在 Node VM 实测。
- * 产物内联 `@walnut/utils`（sign-raw 真源）与 `@walnut/contract`（header 常量），ESM/CJS/IIFE 都无外部包依赖；
- * 构建不要求先构建这两个依赖（alias 直接指向源码）。细节见 README §构建。
+ * 产物内联 `@walnut/utils`（sign-raw / sign-basis 真源）、`@walnut/contract`（header / sign-v3 / response-sign 常量）
+ * 与 `@walnut/crypto-sdk`（SHA/HMAC/HKDF/base64 原语，主入口无 noble / P-256）；ESM/CJS/IIFE 都无外部包依赖。
+ * 构建不要求先构建这些依赖（alias 直接指向源码）。细节见 README §构建。
  */
 const root = import.meta.dirname
 
 const alias = {
   // 本包在目录组容器内（`packages/platform-any/sdk/sign`），依赖仍是 platform-any 下一级。
   '@walnut/utils/sign-raw': resolve(root, '../../utils-core/src/sign-raw.ts'),
-  '@walnut/utils/sign-header': resolve(root, '../../utils-core/src/sign-header.ts'),
   '@walnut/contract/http': resolve(root, '../../contract/src/http.ts'),
   '@walnut/contract/sign-v3': resolve(root, '../../contract/src/sign-v3.ts'),
+  '@walnut/contract/response-sign': resolve(root, '../../contract/src/response-sign.ts'),
+  '@walnut/contract/crypto-wire': resolve(root, '../../contract/src/crypto-wire.ts'),
+  '@walnut/crypto-sdk': resolve(root, '../crypto/src/index.ts'),
 }
 
 const shared = {
-  // 只内联这两个 platform-any workspace 包；不引第三方运行时依赖。
-  deps: { alwaysBundle: [/^@walnut\/(utils|contract)(\/|$)/], onlyBundle: false },
+  // 只内联 platform-any workspace 包；不引第三方运行时依赖（noble 不进主入口）。
+  deps: {
+    alwaysBundle: [/^@walnut\/(utils|contract|crypto-sdk)(\/|$)/],
+    onlyBundle: false,
+  },
   alias,
   sourcemap: false,
   target: 'es2018',
@@ -36,12 +42,9 @@ export default defineConfig([
     cwd: root,
     entry: {
       index: resolve(root, 'src/index.ts'),
-      'browser-session': resolve(root, 'src/browser-session.ts'),
-      'hmac-sha256': resolve(root, 'src/hmac-sha256.ts'),
-      'native-session': resolve(root, 'src/native-session.ts'),
-      nonce: resolve(root, 'src/nonce.ts'),
       protocol: resolve(root, 'src/protocol.ts'),
-      'sign-raw': resolve(root, 'src/sign-raw.ts'),
+      request: resolve(root, 'src/request.ts'),
+      response: resolve(root, 'src/response.ts'),
     },
     outDir: 'dist',
     format: ['esm', 'cjs'],

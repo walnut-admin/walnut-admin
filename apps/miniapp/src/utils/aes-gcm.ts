@@ -1,5 +1,5 @@
 import { AES_GCM_WIRE } from '@walnut/contract/crypto-wire'
-import { utf8Bytes } from './hmac-sha256'
+import { utf8Bytes } from '@walnut/crypto-sdk'
 
 /**
  * 纯 JS 的 AES-256-GCM（小程序无 WebCrypto）。线格式与前端 WebCrypto 侧一致：

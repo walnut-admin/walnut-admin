@@ -5,7 +5,7 @@ import type { MobileCryptoRuntime } from './runtime'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
 import { AuthRoutes, SecurityRoutes } from '@walnut/contract'
-import { buildSignV2Raw, MINIAPP_SIGN_UA, signV2EpochForTimestamp } from '@walnut/sign-sdk'
+import { buildSignV2Raw, MINIAPP_SIGN_UA, signV2EpochForTimestamp } from '@walnut/sign-sdk/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { accessTokenFor, TEST_NOW } from '@/http/__tests__/test-utils'
 import { createSessionStore, SESSION_STORAGE_KEYS } from '@/session/session'
@@ -110,10 +110,6 @@ function createFakeRuntime(
         return 'previous-nonce'
       }
       return Buffer.from(encodedChallenge, 'base64').toString('utf8')
-    },
-    async signRaw(raw, sessionKey, material) {
-      const { computeBrowserSignature } = await import('./sign-engine')
-      return computeBrowserSignature('pure-js', raw, sessionKey, material)
     },
     async openV1ResponseField(encoded) {
       // fake server 用 `v1:<plaintext>` 代表已封装的 v1 响应信封（真实 RSA+AES 在 runtime.test 覆盖）。

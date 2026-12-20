@@ -7,8 +7,8 @@ import { defineConfig } from 'tsdown'
  * 2. IIFE → `dist/walnut-session-key-sdk.iife.js`（单文件、压缩）；随后 `scripts/obfuscate-iife.ts`
  *    产出单行混淆 `.min.js`，`scripts/verify-bundle.ts` 在 Node VM 实测。
  *
- * 产物内联 `@walnut/sign-sdk/protocol`（含其 `@walnut/utils` / `@walnut/contract` 依赖）；
- * `@walnut/crypto-sdk` 只有 `import type`，不进入运行时代码（provider 由宿主注入）。
+ * 产物内联 `@walnut/sign-sdk/protocol`（含其 `@walnut/crypto-sdk` 原语 / `@walnut/utils` / `@walnut/contract` 依赖）；
+ * P-256 provider 仍由宿主注入（`@walnut/crypto-sdk/p256` 只在测试消费）。
  * 构建不要求先构建 workspace 依赖（alias 直指源码）。细节见 README §构建。
  */
 const root = import.meta.dirname
@@ -16,8 +16,8 @@ const root = import.meta.dirname
 const alias = {
   // 本包在 `packages/platform-any/sdk/session-key/`；协议/工具来源在 platform-any 下一级。
   '@walnut/sign-sdk/protocol': resolve(root, '../sign/src/protocol.ts'),
+  '@walnut/crypto-sdk': resolve(root, '../crypto/src/index.ts'),
   '@walnut/utils/sign-raw': resolve(root, '../../utils-core/src/sign-raw.ts'),
-  '@walnut/utils/sign-header': resolve(root, '../../utils-core/src/sign-header.ts'),
   '@walnut/contract/http': resolve(root, '../../contract/src/http.ts'),
   '@walnut/contract/sign-v3': resolve(root, '../../contract/src/sign-v3.ts'),
 }

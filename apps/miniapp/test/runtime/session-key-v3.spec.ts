@@ -9,9 +9,9 @@ import {
 import {
   buildSessionKeyPopRaw,
   buildSignV3Raw,
+  MINIAPP_SIGN_UA,
   parseSignV3Envelope,
 } from '@walnut/sign-sdk/protocol'
-import { MINIAPP_SIGN_UA } from '@walnut/sign-sdk/sign-raw'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
 import {

@@ -4,7 +4,7 @@ import {
   hmacSha256Bytes,
   sha256Bytes,
   utf8Bytes,
-} from '@walnut/sign-sdk'
+} from '@walnut/crypto-sdk'
 import { describe, expect, it } from 'vitest'
 import {
   AXIOS_RAW_RESPONSE_BODY_KEY,

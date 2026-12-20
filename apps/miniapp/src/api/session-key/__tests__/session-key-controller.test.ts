@@ -1,7 +1,6 @@
 import type { SessionKeyTransportPort } from '@walnut/session-key-sdk'
 import type { FakeSessionKeyServerOptions } from './test-session-key-harness'
-import { parseSignV3Envelope } from '@walnut/sign-sdk/protocol'
-import { MINIAPP_SIGN_UA } from '@walnut/sign-sdk/sign-raw'
+import { MINIAPP_SIGN_UA, parseSignV3Envelope } from '@walnut/sign-sdk/protocol'
 import { describe, expect, it } from 'vitest'
 import { createMiniAppSessionKeyController } from '../session-key-controller'
 import { createMiniAppSessionKeyStore } from '../session-key-store'

@@ -1,8 +1,8 @@
 /**
- * SDK 公共类型：请求输入、签名上下文与两个可插拔端口。
+ * SDK 公共类型：请求输入、签名上下文与算法端口。
  *
  * 设计边界：SDK **不持有**密钥 / 会话 / 存储，也不替宿主决定「要不要签」；
- * 这些由 `keyProvider` / `signer` 回调注入（见 `createRequestSigner`）。
+ * 这些由宿主 / `signer` 回调注入（v2 请求签见 `./request`）。
  */
 
 /** 待签名的请求：业务路由（不含 API 前缀与 baseURL）+ 已序列化的 query + 请求体。 */
@@ -26,20 +26,6 @@ export interface SignatureContext {
 }
 
 /**
- * 密钥端口：由宿主按请求解析密钥材料。
- *
- * - native 会话签名：返回 `{ signKey, signKeyId }`（来自宿主自己的安全存储 / 单飞签发）；
- * - 浏览器签名：可以返回 AES key / sessionKey 等原始材料，或直接返回派生后的 key；
- * - 后续风控 / 日志签名：换成自己的密钥材料即可。
- *
- * SDK 不缓存、不打印、不持久化返回值；每次 `sign` 都会重新调用。
- */
-export type SignKeyProvider<TKey = string> = (
-  request: SignableRequest,
-  context: SignatureContext,
-) => TKey | Promise<TKey>
-
-/**
  * 签名算法端口：`raw` 为规范化签名原文，`key` 为 `keyProvider` 返回值。
  * 缺省实现 = HMAC-SHA256 hex（WebCrypto 优先、纯 JS 回退）。
  */
@@ -48,7 +34,7 @@ export type Signer<TKey = string> = (raw: string, key: TKey) => string | Promise
 /** 一次签名的结果。 */
 export interface SignedRequest extends SignatureContext {
   /**
-   * 签名原文（`METHOD|path?query|扁平 body 排序串|timestamp=…|nonce=…|ua=…`）。
+   * 签名原文（v2 长度前缀 canonical / v3 canonical；原样字符串）。
    *
    * raw 里含请求体（密码 / OTP / PII 均可能出现），**不得写入日志 / 上报 / 持久化**；
    * 只允许用于测试对拍或排障时打摘要（服务端 SignGuard 同样只打摘要）。SDK 自身不打印它。

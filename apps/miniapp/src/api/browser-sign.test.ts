@@ -1,23 +1,15 @@
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto'
+import { hkdfSha256 } from '@walnut/crypto-sdk'
 import {
   buildSignV2Raw,
-  deriveSignV2AnonymousRequestKey,
-  deriveSignV2RequestKey,
-  hkdfSha256,
   SIGN_V2_EPOCH_MS,
   signV2EpochForTimestamp,
-  splitPathAndQuery,
-} from '@walnut/sign-sdk'
+} from '@walnut/sign-sdk/protocol'
+import { deriveSignV2AnonymousRequestKey, deriveSignV2RequestKey } from '@walnut/sign-sdk/request'
+import { splitPathAndQuery } from '@walnut/utils/sign-raw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  buildMiniAppSignHeaders,
-  buildMiniAppSignRaw,
-  generateMiniAppSignNonce,
-  MINIAPP_SIGN_HEX_PATTERN,
-  MINIAPP_SIGN_V2_ENVELOPE_PATTERN,
-  MINIAPP_SIGN_VERSION,
-} from './browser-sign'
+import { buildMiniAppSignHeaders, generateMiniAppSignNonce } from './browser-sign'
 
 /**
  * Round7 Sign v2 向量（miniapp）：
@@ -25,7 +17,7 @@ import {
  * - canonical v2 = 长度前缀字段序列；body 只以实际 wire 字节 SHA-256 出现（修扁平碰撞）；
  * - 双因子 key = HKDF(sha256(sessionKeyBytes), salt=aesKey, info="walnut-reqsign-v2:req:<epoch>")；
  * - 纯 JS HKDF 与 Node `hkdfSync` 对拍（无 crypto.subtle 也能签）；
- * - 旧 v1 扁平化 `buildMiniAppSignRaw` 仅 legacy 对拍（线上 signer 不再使用）。
+ * - v1 扁平化 raw / 旧常量已删除（v1 不再存在）；只断言 v2 四头与同向量。
  */
 
 const FIXED_TIMESTAMP = 1_700_000_000_000
@@ -113,22 +105,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('legacy v1 扁平化 raw（仅兼容对拍；线上 signer 不再使用）', () => {
-  it('buildMiniAppSignRaw 保留旧口径（path + 扁平化 body + 固定 MINIAPP_SIGN_UA）', () => {
-    const raw = buildMiniAppSignRaw(
-      { method: 'POST', url: '/auth/wechat/status', data: { a: 1, b: '中文' } },
-      FIXED_TIMESTAMP,
-      FIXED_NONCE,
-    )
-    expect(raw).toBe(
-      'POST|/auth/wechat/status|a=1&b=中文|timestamp=1700000000000|nonce=0123456789abcdef0123456789abcdef|ua=walnut-miniapp',
-    )
-    expect(raw.split('|')[0]).toBe('POST')
-    expect(MINIAPP_SIGN_HEX_PATTERN.test('a'.repeat(64))).toBe(true)
-    expect(MINIAPP_SIGN_HEX_PATTERN.test(`v2.${KID}.${'a'.repeat(64)}`)).toBe(false)
-  })
-})
-
 describe('v2 纯 JS HKDF / 双因子 key（无 crypto.subtle 也能签）', () => {
   it('sign-sdk deriveSignV2RequestKey / deriveSignV2AnonymousRequestKey 与 Node hkdfSync 逐字节一致', () => {
     expect(Buffer.from(deriveSignV2RequestKey(SESSION_KEY, AES_KEY, EPOCH)).toString('hex')).toBe(
@@ -175,7 +151,7 @@ describe('v2 纯 JS HKDF / 双因子 key（无 crypto.subtle 也能签）', () =
 
     expect(headers['X-Sign-Version']).toBe('2')
     expect(headers['X-Sign']).toBe(`v2.${KID}.${expected}`)
-    expect(headers['X-Sign']).toMatch(MINIAPP_SIGN_V2_ENVELOPE_PATTERN)
+    expect(headers['X-Sign']).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
     expect(headers['X-Nonce']).toBe(FIXED_NONCE)
     expect(headers['X-Timestamp']).toBe(String(FIXED_TIMESTAMP))
   })
@@ -189,7 +165,6 @@ describe('buildMiniAppSignHeaders（Sign v2 四头）', () => {
       data: { a: 1, b: '中文' },
       aesKey: AES_KEY,
       sessionKey: SESSION_KEY,
-      hkdfInfo: 'ignored-in-v2',
       timestamp: FIXED_TIMESTAMP,
       nonce: FIXED_NONCE,
     })
@@ -202,8 +177,8 @@ describe('buildMiniAppSignHeaders（Sign v2 四头）', () => {
     expect(headers).not.toHaveProperty('X-Sign-Mode')
     expect(headers).not.toHaveProperty('X-Sign-Key-Id')
     expect(headers['X-Sign'].startsWith('v1.')).toBe(false)
-    expect(MINIAPP_SIGN_HEX_PATTERN.test(headers['X-Sign'])).toBe(false)
-    expect(MINIAPP_SIGN_VERSION).toBe('2')
+    expect(headers['X-Sign']).not.toMatch(/^[0-9a-f]{64}$/)
+    expect(headers['X-Sign-Version']).toBe('2')
     expect(headers['X-Sign']).toBe(
       `v2.${KID}.${nodeV2Sign(expectedV2Raw({ method: 'POST', url: '/auth/wechat/status', data: { a: 1, b: '中文' } }))}`,
     )
@@ -280,7 +255,7 @@ describe('buildMiniAppSignHeaders（Sign v2 四头）', () => {
     })
     expect(headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
     expect(Number(headers['X-Timestamp'])).toBeGreaterThanOrEqual(before)
-    expect(headers['X-Sign']).toMatch(MINIAPP_SIGN_V2_ENVELOPE_PATTERN)
+    expect(headers['X-Sign']).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
     expect(headers['X-Sign-Version']).toBe('2')
   })
 })

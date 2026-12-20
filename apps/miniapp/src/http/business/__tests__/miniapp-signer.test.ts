@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
 import { AuthRoutes } from '@walnut/contract'
-import { buildSignV2Raw } from '@walnut/sign-sdk/sign-raw'
+import { buildSignV2Raw } from '@walnut/sign-sdk/protocol'
 import { describe, expect, it } from 'vitest'
 import { createMiniAppSigner } from '../request'
 

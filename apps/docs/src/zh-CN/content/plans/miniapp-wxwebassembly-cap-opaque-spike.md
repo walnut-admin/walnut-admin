@@ -135,7 +135,7 @@
 - 当前 seed 配置 `count=10, size=16, difficulty=4, ttl=3600`：10 个 16-bit 挑战期望约
   65 万次 SHA-256。
 - 实测（不是手机）：Node 中 wasm 求解整组默认 10 个挑战约 **250–400 ms**；DevTools 单个
-  16-bit 向量约 **70 ms**；本仓 `apps/miniapp/src/utils/hmac-sha256.ts` 的纯 JS SHA-256 在
+  16-bit 向量约 **70 ms**；本仓 `@walnut/crypto-sdk` 的纯 JS HMAC/SHA 实现（原 miniapp 内联版已收编）在
   桌面 Node 上 65,536 次约 **520 ms**（手机 iOS 无 JIT，预计慢数倍）。
 - 小程序可用 WXWebAssembly 跑 `cap_wasm_bg.wasm`（优先），或用纯 JS SHA-256 兜底（慢、需真实
   设备评估体验）；不能依赖 widget 的 `crypto.subtle` fallback。

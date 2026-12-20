@@ -41,7 +41,7 @@ UI 层（apps/admin · apps/miniapp · apps/mobile-app · apps/desktop 渲染层
 - **不含 UI 框架 / 路由 / store / i18n / 弹窗 / 平台 API**：不 import `vue`、`vue-router`、`pinia`、`naive-ui`、
   `vue-i18n`、`wx`、`@/` 别名、`apps/*` 源码；core 不读 DOM 全局（`./axios` / `./fetch` 入口仅在缺省传输时
   读标准全局，且 `FetchLike` / `AbortController` 可注入；`lib: DOM` 仅类型面）。
-- **不依赖认证/会话 SDK**；`@walnut/sign-sdk` 仅允许 `request/src/response-sign.ts` 消费**纯、无状态** crypto 原语（Round7 F1 修订；不 import 编排 / session / transport / 状态）：业务层定义 `SessionPort` / `SignerPort` 等端口，
+- **不依赖认证/会话 SDK**；`@walnut/sign-sdk` 仅允许 `request/src/response-sign.ts` 消费 `/response` 子路径的**纯协议**函数（kResp / raw / envelope / HMAC 比对；C2 收敛，不 import 编排 / session / transport / 状态）：业务层定义 `SessionPort` / `SignerPort` 等端口，
   由端适配器桥接；`@walnut/auth-sdk` 已落地并三端接入，结构实现 `SessionPort`，但不被 request 反向依赖。依赖方向见 `request/README.md`。
 - **不做接口/协议/算法实现**：登录协议（OPAQUE/MFA/QR）、签名算法、加密实现、存储、CAP 求解、VerifyAuth 弹窗、
   权限/菜单投影、socket、业务 API 函数（`*API`）全部留在端或 SDK。

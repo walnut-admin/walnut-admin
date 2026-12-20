@@ -42,6 +42,8 @@ export const SCOPE_TO_PACKAGE: Record<string, string> = {
   'storage-sdk': '@walnut/storage-sdk',
   // 会话 P-256 密钥生命周期 / v3 请求签名 SDK（packages/platform-any/sdk/session-key → @walnut/session-key-sdk）。
   'session-key-sdk': '@walnut/session-key-sdk',
+  // 设备身份核心 SDK（packages/platform-any/sdk/device → @walnut/device-identity-sdk）。
+  'device-identity-sdk': '@walnut/device-identity-sdk',
   // business（packages/business/request → @walnut/request；路径归属由最长前缀命中，这条兜底）
   request: '@walnut/request',
   // platform-web

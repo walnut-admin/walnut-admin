@@ -147,7 +147,6 @@ export function createMiniAppSignMaterialProvider(): SignMaterialProvider<MiniAp
     isUsable(material) {
       return (
         material.aesKey !== '' &&
-        material.hkdfInfo !== '' &&
         material.sessionKey !== '' &&
         material.sessionKey === (getAuthSession()?.sessionKey ?? '')
       )

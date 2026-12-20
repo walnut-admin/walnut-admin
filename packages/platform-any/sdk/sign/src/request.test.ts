@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { buildSignV2Raw } from '@walnut/utils/sign-raw'
 
-import { signBrowserSessionV2 } from './sign-v2'
+import { signBrowserSessionV2 } from './request'
 
 const TIMESTAMP = 1797744000000
 const NONCE = '0123456789abcdef0123456789abcdef'

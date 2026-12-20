@@ -10,7 +10,7 @@ import {
   WalnutAdminConstAppResponseCode as Code,
   SecurityRoutes,
 } from '@walnut/contract'
-import { generateSignNonce } from '@walnut/sign-sdk'
+import { generateSignNonce } from '@walnut/sign-sdk/protocol'
 import { MOBILE_APP_SIGN_UA } from '@/http/clientType'
 import { isAccessTokenUsable } from '@/session/jwt'
 import { createDeviceRsaManager } from './device-rsa'

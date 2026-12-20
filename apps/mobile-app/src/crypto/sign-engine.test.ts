@@ -1,20 +1,16 @@
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
 import {
-  buildRequestRaw,
   buildSignV2Raw,
-  deriveAdminSignKey,
-  deriveSignV2RequestKey,
   MINIAPP_SIGN_UA,
   SIGN_V2_EPOCH_MS,
   signV2EpochForTimestamp,
-} from '@walnut/sign-sdk'
+} from '@walnut/sign-sdk/protocol'
+import { deriveSignV2RequestKey } from '@walnut/sign-sdk/request'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildBrowserSignHeaders,
-  computeBrowserSignature,
   computeBrowserSignatureV2,
-  deriveBrowserSignKeyWebCrypto,
   deriveSignV2KeyWebCrypto,
 } from './sign-engine'
 import { MOBILE_REQUIRED_SUBTLE_METHODS, probeMobileWebCrypto } from './webcrypto'
@@ -22,32 +18,8 @@ import { MOBILE_REQUIRED_SUBTLE_METHODS, probeMobileWebCrypto } from './webcrypt
 /** 合法 base64 32B sessionKey（与服务端登录响应同形）。 */
 const SESSION_KEY = Buffer.from('0123456789abcdef0123456789abcdef').toString('base64')
 const AES_KEY = 'AaBbCcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTtUuVvWw'
-const HKDF_INFO = 'walnut-admin-api-sign-v1'
 const TIMESTAMP = 1_760_000_000_000
 const NONCE = 'a'.repeat(32)
-
-/** 独立按 Node crypto 复算：四端统一 browser-style 双因子 key + HMAC。 */
-function nodeExpectedSignature(
-  raw: string,
-  sessionKey: string | null = SESSION_KEY,
-  aesKey = AES_KEY,
-  hkdfInfo = HKDF_INFO,
-): string {
-  if (sessionKey === null) {
-    return createHmac('sha256', Buffer.from(aesKey, 'utf8')).update(raw, 'utf8').digest('hex')
-  }
-  const sessionKeyHash = createHash('sha256').update(Buffer.from(sessionKey, 'base64')).digest()
-  const key = Buffer.from(
-    hkdfSync(
-      'sha256',
-      sessionKeyHash,
-      Buffer.from(aesKey, 'utf8'),
-      Buffer.from(hkdfInfo, 'utf8'),
-      32,
-    ),
-  )
-  return createHmac('sha256', key).update(raw, 'utf8').digest('hex')
-}
 
 /** v2 双因子 / 单因子 expected signature（Node crypto 独立复算）。 */
 function nodeExpectedV2Signature(
@@ -110,85 +82,16 @@ function expectedV2Raw(params: {
   })
 }
 
-describe('browser-style 签名向量（与 admin / server 同口径）', () => {
-  it('raw 与 sign-sdk / @walnut/utils 同源：UA 固定 MINIAPP_SIGN_UA（walnut-miniapp）', () => {
-    const raw = buildRequestRaw(
-      {
-        method: 'post',
-        path: '/auth/keys?b=2&a=1',
-        body: { b: { d: 4, c: 3 }, a: 1 },
-      },
-      { timestamp: TIMESTAMP, nonce: NONCE },
-      MINIAPP_SIGN_UA,
-    )
-    expect(raw).toBe(
-      [
-        'POST',
-        '/auth/keys?b=2&a=1',
-        'a=1&b.c=3&b.d=4',
-        `timestamp=${TIMESTAMP}`,
-        `nonce=${NONCE}`,
-        `ua=${MINIAPP_SIGN_UA}`,
-      ].join('|'),
-    )
+describe('mobile Sign v2 签名向量（与 admin / server 同口径）', () => {
+  it('ua 固定 MINIAPP_SIGN_UA（walnut-miniapp）；canonical 由 @walnut/sign-sdk/protocol 生成', () => {
     expect(MINIAPP_SIGN_UA).toBe('walnut-miniapp')
-  })
-
-  it('双因子：pure-js 与 WebCrypto 两条路径逐字节一致，且等于 Node hkdf + HMAC 独立向量', async () => {
-    const raw = buildRequestRaw(
-      {
-        method: 'POST',
-        path: '/system/user/update',
-        query: 'lang=zh_CN',
-        body: { profile: { name: '张三', tags: ['a', 'b'] }, n: 1 },
-      },
-      { timestamp: TIMESTAMP, nonce: NONCE },
-      MINIAPP_SIGN_UA,
-    )
-    const expected = nodeExpectedSignature(raw)
-
-    const pure = await computeBrowserSignature('pure-js', raw, SESSION_KEY, {
-      aesKey: AES_KEY,
-      hkdfInfo: HKDF_INFO,
+    const raw = expectedV2Raw({
+      method: 'post',
+      path: '/auth/keys?b=2&a=1',
+      body: { b: { d: 4, c: 3 }, a: 1 },
     })
-    const web = await computeBrowserSignature('webcrypto', raw, SESSION_KEY, {
-      aesKey: AES_KEY,
-      hkdfInfo: HKDF_INFO,
-    })
-
-    expect(pure).toBe(expected)
-    expect(web).toBe(expected)
-    expect(pure).toMatch(/^[0-9a-f]{64}$/)
-  })
-
-  it('hKDF 派生对拍：WebCrypto deriveBits == 纯 JS deriveAdminSignKey == Node hkdfSync', async () => {
-    const pureKey = deriveAdminSignKey(SESSION_KEY, AES_KEY, HKDF_INFO)
-    const webKey = await deriveBrowserSignKeyWebCrypto(SESSION_KEY, AES_KEY, HKDF_INFO)
-    const sessionKeyHash = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
-    const nodeKey = Buffer.from(
-      hkdfSync(
-        'sha256',
-        sessionKeyHash,
-        Buffer.from(AES_KEY, 'utf8'),
-        Buffer.from(HKDF_INFO, 'utf8'),
-        32,
-      ),
-    )
-
-    expect(Array.from(webKey)).toEqual(Array.from(pureKey))
-    expect(Buffer.from(pureKey).equals(nodeKey)).toBe(true)
-    expect(webKey.length).toBe(32)
-  })
-
-  it('单因子（无 sessionKey）：HMAC(raw, aesKey UTF-8) 与 Node 一致', async () => {
-    const raw = `GET|/auth/permissions||timestamp=${TIMESTAMP}|nonce=${NONCE}|ua=${MINIAPP_SIGN_UA}`
-    const expected = nodeExpectedSignature(raw, null)
-    await expect(
-      computeBrowserSignature('pure-js', raw, null, { aesKey: AES_KEY, hkdfInfo: HKDF_INFO }),
-    ).resolves.toBe(expected)
-    await expect(
-      computeBrowserSignature('webcrypto', raw, '', { aesKey: AES_KEY, hkdfInfo: HKDF_INFO }),
-    ).resolves.toBe(expected)
+    expect(raw.startsWith('v2\n')).toBe(true)
+    expect(raw).toContain(`\n14:${MINIAPP_SIGN_UA}\n`)
   })
 
   it('v2 headers：X-Sign-Version: 2 + X-Sign: v2.<kid>.<hmac> + X-Timestamp/X-Nonce；无旧头', async () => {
@@ -197,7 +100,7 @@ describe('browser-style 签名向量（与 admin / server 同口径）', () => {
       method: 'GET',
       path: '/auth/permissions',
       sessionKey: SESSION_KEY,
-      material: { aesKey: AES_KEY, hkdfInfo: HKDF_INFO },
+      material: { aesKey: AES_KEY },
       timestamp: TIMESTAMP,
       nonce: NONCE,
     })
@@ -228,7 +131,7 @@ describe('browser-style 签名向量（与 admin / server 同口径）', () => {
       query: 'page=1&q=x+y',
       body: { filters: { active: true } },
       sessionKey: SESSION_KEY,
-      material: { aesKey: AES_KEY, hkdfInfo: HKDF_INFO },
+      material: { aesKey: AES_KEY, hkdfInfo: 'ignored-in-v2' },
       timestamp: TIMESTAMP,
       nonce: NONCE,
     })
@@ -264,20 +167,14 @@ describe('browser-style 签名向量（与 admin / server 同口径）', () => {
       'pure-js',
       raw,
       SESSION_KEY,
-      {
-        aesKey: AES_KEY,
-        hkdfInfo: HKDF_INFO,
-      },
+      { aesKey: AES_KEY },
       epoch,
     )
     const web = await computeBrowserSignatureV2(
       'webcrypto',
       raw,
       SESSION_KEY,
-      {
-        aesKey: AES_KEY,
-        hkdfInfo: HKDF_INFO,
-      },
+      { aesKey: AES_KEY },
       epoch,
     )
     expect(pure).toBe(expected)
@@ -293,40 +190,29 @@ describe('browser-style 签名向量（与 admin / server 同口径）', () => {
     const epoch = signV2EpochForTimestamp(TIMESTAMP)
     const expected = nodeExpectedV2Signature(raw, TIMESTAMP, null)
     await expect(
-      computeBrowserSignatureV2(
-        'pure-js',
-        raw,
-        null,
-        { aesKey: AES_KEY, hkdfInfo: HKDF_INFO },
-        epoch,
-      ),
+      computeBrowserSignatureV2('pure-js', raw, null, { aesKey: AES_KEY }, epoch),
     ).resolves.toBe(expected)
     await expect(
-      computeBrowserSignatureV2(
-        'webcrypto',
-        raw,
-        '',
-        { aesKey: AES_KEY, hkdfInfo: HKDF_INFO },
-        epoch,
-      ),
+      computeBrowserSignatureV2('webcrypto', raw, '', { aesKey: AES_KEY }, epoch),
     ).resolves.toBe(expected)
     expect(SIGN_V2_EPOCH_MS).toBe(12 * 60 * 60 * 1000)
   })
 
   it('webCrypto 缺失 → 抛错，不静默回退 pure-js（即便纯 JS 实现可用）', async () => {
-    const raw = `GET|/auth/permissions||timestamp=${TIMESTAMP}|nonce=${NONCE}|ua=${MINIAPP_SIGN_UA}`
-    const pureBefore = await computeBrowserSignature('pure-js', raw, SESSION_KEY, {
-      aesKey: AES_KEY,
-      hkdfInfo: HKDF_INFO,
-    })
+    const raw = expectedV2Raw({ method: 'GET', path: '/auth/permissions' })
+    const epoch = signV2EpochForTimestamp(TIMESTAMP)
+    const pureBefore = await computeBrowserSignatureV2(
+      'pure-js',
+      raw,
+      SESSION_KEY,
+      { aesKey: AES_KEY },
+      epoch,
+    )
 
     vi.stubGlobal('crypto', { subtle: undefined })
     try {
       await expect(
-        computeBrowserSignature('webcrypto', raw, SESSION_KEY, {
-          aesKey: AES_KEY,
-          hkdfInfo: HKDF_INFO,
-        }),
+        computeBrowserSignatureV2('webcrypto', raw, SESSION_KEY, { aesKey: AES_KEY }, epoch),
       ).rejects.toThrow(/WebCrypto subtle is unavailable/)
     } finally {
       vi.unstubAllGlobals()
@@ -334,15 +220,13 @@ describe('browser-style 签名向量（与 admin / server 同口径）', () => {
 
     // 显式 pure-js 模式仍可用（模式由调用方决定；不因一次失败自动切换）。
     await expect(
-      computeBrowserSignature('pure-js', raw, SESSION_KEY, {
-        aesKey: AES_KEY,
-        hkdfInfo: HKDF_INFO,
-      }),
+      computeBrowserSignatureV2('pure-js', raw, SESSION_KEY, { aesKey: AES_KEY }, epoch),
     ).resolves.toBe(pureBefore)
   })
 
   it('webCrypto 存在但操作失败 → fail-closed 抛错（不回落纯 JS）', async () => {
-    const raw = `GET|/auth/permissions||timestamp=${TIMESTAMP}|nonce=${NONCE}|ua=${MINIAPP_SIGN_UA}`
+    const raw = expectedV2Raw({ method: 'GET', path: '/auth/permissions' })
+    const epoch = signV2EpochForTimestamp(TIMESTAMP)
     const realSubtle = globalThis.crypto.subtle
     const failing = Object.create(realSubtle) as SubtleCrypto
     failing.digest = (() =>
@@ -350,10 +234,7 @@ describe('browser-style 签名向量（与 admin / server 同口径）', () => {
     vi.stubGlobal('crypto', { subtle: failing })
     try {
       await expect(
-        computeBrowserSignature('webcrypto', raw, SESSION_KEY, {
-          aesKey: AES_KEY,
-          hkdfInfo: HKDF_INFO,
-        }),
+        computeBrowserSignatureV2('webcrypto', raw, SESSION_KEY, { aesKey: AES_KEY }, epoch),
       ).rejects.toThrow('webcrypto exploded')
     } finally {
       vi.unstubAllGlobals()

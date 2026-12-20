@@ -7,25 +7,28 @@
 > 它只回答「怎么算」：AES-256-GCM / RSA-OAEP-SHA256 / **ES256（P-256）** 原语、字节 / base64 编码、v1 字段信封编解码、
 > 混合信封的 `seal` / `open`、单步握手命令、typed errors、KAT。RSA 另有 **WebCrypto 优先的 `RsaProvider`** 与
 > **显式 `@walnut/crypto-sdk/rsa-purejs` 纯 JS 兜底子路径**（node-rsa，端侧注入、主入口不自动加载）。
+> **Round12 C1（2026-12-20）起还拥有**：SHA-256 / HMAC-SHA256（WebCrypto 优先 + 纯 JS 回退）/ HKDF-SHA256 /
+> 纯 JS UTF-8 / 宽松 base64url 解码 / `exportKey` 生成与子密钥派生（自 sign-sdk 迁入，单一真源；主入口仍无 noble）。
 > P-256 有 **`@walnut/crypto-sdk/p256`（WebCrypto，Node 24 亦可用）** 与 **`@walnut/crypto-sdk/p256-purejs`（noble 纯 JS）**
 > 两个显式子路径，主入口 / 主 IIFE 不引用它们（见 §2.7）。
 > **不读存储、不发 HTTP、不做重试 / 降级 / force、不认识业务码和端点、不 import admin / store / IDB / DOM / wx / Capacitor。**
 
 ## 1. 边界（先看这一节）
 
-| 关注点                                                             | `@walnut/crypto-sdk`（本包）                                              | 谁拥有                                                     |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| AES-GCM / 编码 / CSPRNG                                            | **拥有**（WebCrypto 封装；AES 无纯 JS 回退）                              | 本包                                                       |
-| RSA-OAEP-SHA256 / RSA-PSS-SHA256 / keygen / PEM                    | **拥有**：`RsaProvider`（WebCrypto 优先）；`/rsa-purejs` 为显式纯 JS 兜底 | 本包                                                       |
-| P-256 / ES256 原语、SPKI 严格解析、`fp`/`kid`、raw `r\|\|s` 签名   | **拥有**：`/p256`（WebCrypto）/ `/p256-purejs`（noble，显式）             | 本包                                                       |
-| v1 请求 / 响应信封 wire 编解码、60B `key\|iv\|tag` blob            | **拥有**（逐字节兼容现有 admin / 服务端）                                 | 本包                                                       |
-| `seal` / `open`、wrap / unwrap、RSA keypair 生成与 PEM 导入导出    | **拥有**（单步、显式、无状态）                                            | 本包                                                       |
-| 哪些字段 / 端点要加密、何时加密（签名之前）                        | 不做                                                                      | `@walnut/request` + admin adapter                          |
-| 40011 / 40012 / 40112 / 40113 / 40119、重试预算、重放、force、自愈 | **不认识、不内置**                                                        | `@walnut/request` + admin（`sign-aes-key-recovery.ts` 等） |
-| 密钥持久化、IDB、keyring、rotation、`extractable` 迁移             | 不做（`CryptoKey` 由调用方持有）                                          | storage-sdk / 平台 adapter                                 |
-| HMAC / HKDF / 签名原文 / 签名头 / v3 canonical                     | 不做（避免与 sign-sdk 双 owner；crypto 只签传入 bytes）                   | `@walnut/sign-sdk`                                         |
-| 40119 step-up / UI / 路由 / 日志脱敏                               | 不做                                                                      | admin / request / UI                                       |
-| 40119 之外的业务错误码、HTTP、日志                                 | **无**（连 `console` 都没有）                                             | 调用方                                                     |
+| 关注点                                                                      | `@walnut/crypto-sdk`（本包）                                              | 谁拥有                                                     |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| AES-GCM / 编码 / CSPRNG                                                     | **拥有**（WebCrypto 封装；AES 无纯 JS 回退）                              | 本包                                                       |
+| RSA-OAEP-SHA256 / RSA-PSS-SHA256 / keygen / PEM                             | **拥有**：`RsaProvider`（WebCrypto 优先）；`/rsa-purejs` 为显式纯 JS 兜底 | 本包                                                       |
+| P-256 / ES256 原语、SPKI 严格解析、`fp`/`kid`、raw `r\|\|s` 签名            | **拥有**：`/p256`（WebCrypto）/ `/p256-purejs`（noble，显式）             | 本包                                                       |
+| v1 请求 / 响应信封 wire 编解码、60B `key\|iv\|tag` blob                     | **拥有**（逐字节兼容现有 admin / 服务端）                                 | 本包                                                       |
+| `seal` / `open`、wrap / unwrap、RSA keypair 生成与 PEM 导入导出             | **拥有**（单步、显式、无状态）                                            | 本包                                                       |
+| 哪些字段 / 端点要加密、何时加密（签名之前）                                 | 不做                                                                      | `@walnut/request` + admin adapter                          |
+| 40011 / 40012 / 40112 / 40113 / 40119、重试预算、重放、force、自愈          | **不认识、不内置**                                                        | `@walnut/request` + admin（`sign-aes-key-recovery.ts` 等） |
+| 密钥持久化、IDB、keyring、rotation、`extractable` 迁移                      | 不做（`CryptoKey` 由调用方持有）                                          | storage-sdk / 平台 adapter                                 |
+| SHA-256 / HMAC-SHA256 / HKDF-SHA256 / 纯 JS UTF-8 / base64url / `exportKey` | **拥有**（无状态原语；WebCrypto 优先 + 纯 JS 回退）                       | 本包                                                       |
+| 签名原文 / 签名头 / key schedule / v2 / v3 canonical / 响应签协议           | 不做（原语由本包提供）                                                    | `@walnut/sign-sdk`（`/protocol` `/request` `/response`）   |
+| 40119 step-up / UI / 路由 / 日志脱敏                                        | 不做                                                                      | admin / request / UI                                       |
+| 40119 之外的业务错误码、HTTP、日志                                          | **无**（连 `console` 都没有）                                             | 调用方                                                     |
 
 红线由 `src/red-line.test.ts` 静态扫描守：只允许 relative import 与 `@walnut/contract/crypto-wire`；
 例外只有显式纯 JS 子路径：`src/rsa-purejs.ts` 的 `node-rsa`、`src/p256-purejs.ts` 的 `@noble/curves/*`、
@@ -45,9 +48,37 @@
 ### 2.1 编码 / 字节（`encoding.ts`）
 
 - `utf8ToBytes(text)` / `bytesToUtf8(bytes)`
+- `utf8Bytes(text)`：**纯 JS** UTF-8 编码（不依赖 `TextEncoder`；miniapp / 非安全上下文可用）；`utf8ToBytes` 是 `TextEncoder` 路径。
 - `bytesToBase64(bytes)` / `base64ToBytes(text)`：**标准 Base64（`+` `/`，带 `=` padding）**，与现有 `btoa` / `js-base64` / Node `Buffer.toString('base64')` 一致；
   decode 严格校验（URL-safe、缺 padding、空白、非法字符 → `invalid-input`）；非规范 trailing pad bits 仍接受（与 Node `Buffer` 一致）。
+- `base64ToBytesFlexible(text)`：宽松解码（标准 + URL-safe 字母表、可无 padding、忽略空白、非法字符跳过）——
+  sessionKey / SPKI / exportKey 等协议 wire 材料用；与严格 `base64ToBytes` 分工明确。
+- `bytesToBase64Url(bytes)`：无 padding base64url（`exportKey` / 子密钥 / P-256 wire）。
 - `concatBytes(...parts)`；类型 `Bytes = Uint8Array<ArrayBuffer>`。
+
+### 2.1b SHA-256 / HMAC / HKDF / exportKey（`hmac-sha256.ts` / `hkdf.ts` / `export-key.ts`）
+
+```ts
+import {
+  sha256Bytes,
+  hmacSha256Bytes,
+  hmacSha256Hex,
+  signHmacSha256Hex,
+  hkdfSha256,
+  generateExportKey,
+  isExportKey,
+  deriveExportKeySubkey,
+} from '@walnut/crypto-sdk'
+```
+
+- `sha256Bytes(input)` / `utf8Bytes(text)`：纯 JS（`Uint8Array` / `DataView`，无 WebCrypto / TextEncoder），与 Node `createHash` 一致。
+- `hmacSha256Bytes(message, key)` / `hmacSha256Hex(message, key)`：纯 JS（RFC 2104 / RFC 4231 向量）；`signHmacSha256Hex`
+  为 WebCrypto 优先、`crypto.subtle` 不可用 / 抛错时回落纯 JS，两条路径逐字节一致。
+- `hkdfSha256(ikm, salt, info, length = 32)`：RFC 5869（SHA-256；`length` ≤ 255×32）；`hkdf.test.ts` 含 RFC 5869 A.1–A.3 KAT + Node `hkdfSync` 对拍。
+- `generateExportKey(randomSource?)`（64B CSPRNG → 86 字符 base64url；可注入 miniapp 随机池；CSPRNG 不可用 fail-closed）、
+  `isExportKey`、`deriveExportKeySubkey(exportKey, context)`（通用 HKDF 子密钥；与 OPAQUE / 本地生成根同规则）、`EXPORT_KEY_*` 常量。
+  `exportKey` 是客户端加密根（服务端不签发；与签名 `sessionKey` 分离）；不参与请求签名。
+- `verify-bundle.ts` 对上述原语做 VM（纯 JS 回退 / WebCrypto）与 ESM 的 KAT 对拍（SHA / RFC 4231 HMAC / RFC 5869 HKDF / exportKey 向量）。
 
 ### 2.2 AES-256-GCM（`aes-gcm.ts`）
 
@@ -373,7 +404,7 @@ const pureSig = await pure.sign({ privateKey: purePair.privateKey, message: cano
 
 ## 5. KAT / 对拍 / 验证矩阵
 
-`pnpm --filter @walnut/crypto-sdk test` → **9 files / 125 tests**（v2 既有 91 tests 全保留；Round12 新增 P-256 +34）；`types:check` 通过。测试全部用运行时随机生成的测试密钥
+`pnpm --filter @walnut/crypto-sdk test` → **12 files / 152 tests**（Round12 既有 P-256 全保留；C1 迁入 hmac-sha256 +8、hkdf +4、export-key +7 等）；`types:check` 通过。测试全部用运行时随机生成的测试密钥
 （不落盘、不提交真实密钥），固定向量为公开 NIST / 自造 KAT（标注 test-only），不是生产材料。
 
 | 类别                     | 用例 / 真源                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |

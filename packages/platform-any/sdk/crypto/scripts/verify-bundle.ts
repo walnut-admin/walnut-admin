@@ -11,7 +11,10 @@
 import { Buffer } from 'node:buffer'
 import {
   createCipheriv,
+  createHash,
+  createHmac,
   createPublicKey,
+  hkdfSync,
   verify as nodeVerify,
   randomBytes,
   webcrypto,
@@ -73,6 +76,18 @@ interface CryptoModule {
   isCryptoError: (error: unknown) => boolean
   V1_REQUEST_ENC: string
   RSA_OAEP_MODULUS_LENGTH: number
+  sha256Bytes: (input: Uint8Array) => Uint8Array
+  hmacSha256Hex: (message: string | Uint8Array, key: string | Uint8Array) => string
+  signHmacSha256Hex: (message: string | Uint8Array, key: string | Uint8Array) => Promise<string>
+  hkdfSha256: (ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, length?: number) => Uint8Array
+  utf8Bytes: (input: string) => Uint8Array
+  base64ToBytesFlexible: (input: string) => Uint8Array
+  generateExportKey: (randomSource?: (length: number) => Uint8Array) => string
+  deriveExportKeySubkey: (
+    exportKey: string,
+    context: { purpose: string; sessionId?: string },
+  ) => string
+  isExportKey: (value: unknown) => boolean
 }
 
 interface PureJsRsaVmProvider {
@@ -210,10 +225,25 @@ const PUBLIC_APIS = [
   'importAesGcmKey',
   'splitAesGcmPayload',
   'base64ToBytes',
+  'base64ToBytesFlexible',
   'bytesToBase64',
+  'bytesToBase64Url',
   'bytesToUtf8',
   'concatBytes',
   'utf8ToBytes',
+  'utf8Bytes',
+  'sha256Bytes',
+  'hmacSha256Bytes',
+  'hmacSha256Hex',
+  'signHmacSha256Hex',
+  'hkdfSha256',
+  'generateExportKey',
+  'isExportKey',
+  'deriveExportKeySubkey',
+  'EXPORT_KEY_BYTES',
+  'EXPORT_KEY_LENGTH',
+  'EXPORT_KEY_SUBKEY_BYTES',
+  'EXPORT_KEY_SUBKEY_LENGTH',
   'CryptoError',
   'isCryptoError',
   'randomBytes',
@@ -359,6 +389,85 @@ async function main(): Promise<void> {
     'Node exports 解析可用（import "@walnut/crypto-sdk" / require "@walnut/crypto-sdk"）',
   )
   v.check(esm.V1_REQUEST_ENC === iife.V1_REQUEST_ENC, 'ESM 与 IIFE 的 V1_REQUEST_ENC 一致')
+
+  // ---------- 2b. 原语（自 sign-sdk 迁入）：SHA-256 / HMAC / HKDF / exportKey / 编码 KAT ----------
+  const primitiveMessage = 'walnut-crypto-sdk:primitive-vector'
+  const primitiveBytes = new TextEncoder().encode(primitiveMessage)
+  const nodeSha = createHash('sha256').update(primitiveBytes).digest('hex')
+  v.check(
+    toBase64(esm.sha256Bytes(primitiveBytes)) ===
+      toBase64(createHash('sha256').update(primitiveBytes).digest()),
+    'ESM sha256Bytes 与 Node createHash 一致',
+  )
+  v.check(
+    toBase64(iife.sha256Bytes(vmBytes(context, primitiveBytes))) ===
+      toBase64(createHash('sha256').update(primitiveBytes).digest()),
+    'IIFE/VM sha256Bytes 与 Node createHash 一致',
+  )
+  // RFC 4231 Test Case 2: key = "Jefe", data = "what do ya want for nothing?"
+  const rfc4231Key = 'Jefe'
+  const rfc4231Data = 'what do ya want for nothing?'
+  const rfc4231Expected = '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843'
+  v.check(
+    esm.hmacSha256Hex(rfc4231Data, rfc4231Key) === rfc4231Expected &&
+      iife.hmacSha256Hex(rfc4231Data, rfc4231Key) === rfc4231Expected &&
+      createHmac('sha256', rfc4231Key).update(rfc4231Data, 'utf8').digest('hex') ===
+        rfc4231Expected,
+    'hmacSha256Hex RFC 4231 TC2（ESM / IIFE / Node 三方一致）',
+  )
+  v.check(
+    (await esm.signHmacSha256Hex(primitiveMessage, 'walnut-key')) ===
+      createHmac('sha256', 'walnut-key').update(primitiveMessage, 'utf8').digest('hex') &&
+      (await iife.signHmacSha256Hex(primitiveMessage, 'walnut-key')) ===
+        createHmac('sha256', 'walnut-key').update(primitiveMessage, 'utf8').digest('hex'),
+    'signHmacSha256Hex（WebCrypto 优先 + 纯 JS 回退）与 Node HMAC 一致',
+  )
+  v.check(
+    toBase64(esm.utf8Bytes('你好，walnut 🌰')) ===
+      toBase64(Buffer.from('你好，walnut 🌰', 'utf8')) &&
+      toBase64(iife.utf8Bytes('你好，walnut 🌰')) ===
+        toBase64(Buffer.from('你好，walnut 🌰', 'utf8')),
+    'utf8Bytes 与 Node UTF-8 编码逐字节一致（ESM / IIFE）',
+  )
+  const hkdfIkm = Uint8Array.from({ length: 22 }, () => 0x0b)
+  const hkdfSalt = Uint8Array.from({ length: 13 }, (_, index) => index)
+  const hkdfInfo = Uint8Array.from({ length: 10 }, (_, index) => 0xf0 + index)
+  const nodeHkdf = Buffer.from(hkdfSync('sha256', hkdfIkm, hkdfSalt, hkdfInfo, 42)).toString('hex')
+  v.check(
+    Buffer.from(esm.hkdfSha256(hkdfIkm, hkdfSalt, hkdfInfo, 42)).toString('hex') === nodeHkdf &&
+      Buffer.from(iife.hkdfSha256(hkdfIkm, hkdfSalt, hkdfInfo, 42)).toString('hex') === nodeHkdf,
+    'hkdfSha256 RFC 5869 TC1 与 Node hkdfSync 一致（ESM / IIFE）',
+  )
+  v.check(
+    toBase64(esm.base64ToBytesFlexible('Zm9v')) === toBase64(Buffer.from('foo')) &&
+      toBase64(iife.base64ToBytesFlexible('Zm9v')) === toBase64(Buffer.from('foo')) &&
+      toBase64(esm.base64ToBytesFlexible('_-7dzA')) ===
+        toBase64(Buffer.from('_-7dzA', 'base64url')),
+    'base64ToBytesFlexible 接受标准 / URL-safe / 无 padding（ESM / IIFE）',
+  )
+  const exportKeySeed = Buffer.from(new Uint8Array(64).fill(7)).toString('base64url')
+  const nodeSubkey = Buffer.from(
+    hkdfSync(
+      'sha256',
+      Buffer.from(exportKeySeed, 'base64url'),
+      Buffer.from('walnut:export-key:::'),
+      Buffer.from('walnut:export-key-subkey:v1:only-purpose:'),
+      32,
+    ),
+  ).toString('base64url')
+  v.check(
+    esm.isExportKey(exportKeySeed) &&
+      iife.isExportKey(exportKeySeed) &&
+      esm.deriveExportKeySubkey(exportKeySeed, { purpose: 'only-purpose' }) === nodeSubkey &&
+      iife.deriveExportKeySubkey(exportKeySeed, { purpose: 'only-purpose' }) === nodeSubkey,
+    'exportKey 校验 / 子密钥派生与 Node HKDF 向量一致（ESM / IIFE）',
+  )
+  const generatedExportKey = esm.generateExportKey(() => new Uint8Array(64).fill(7))
+  v.check(
+    generatedExportKey === exportKeySeed && esm.isExportKey(generatedExportKey),
+    'generateExportKey 64B CSPRNG（可注入随机源）→ 86 字符 base64url',
+  )
+  v.check(nodeSha.length === 64, 'Node SHA-256 参考向量生成正常')
 
   // ---------- 3. AES-256-GCM：固定 key/iv/aad，与 Node aes-256-gcm 参考实现逐字节一致 ----------
   const key = Uint8Array.from({ length: 32 }, (_, index) => index + 1)

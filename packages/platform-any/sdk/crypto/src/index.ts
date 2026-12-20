@@ -26,11 +26,40 @@ export type {
   GenerateAes256KeyOptions,
 } from './aes-gcm'
 
-export { base64ToBytes, bytesToBase64, bytesToUtf8, concatBytes, utf8ToBytes } from './encoding'
+export {
+  base64ToBytes,
+  base64ToBytesFlexible,
+  bytesToBase64,
+  bytesToBase64Url,
+  bytesToUtf8,
+  concatBytes,
+  utf8ToBytes,
+} from './encoding'
 export type { Bytes } from './encoding'
 
 export { CryptoError, isCryptoError } from './errors'
 export type { CryptoErrorCode, CryptoErrorOptions, CryptoErrorStage } from './errors'
+
+export {
+  deriveExportKeySubkey,
+  EXPORT_KEY_BYTES,
+  EXPORT_KEY_LENGTH,
+  EXPORT_KEY_SUBKEY_BYTES,
+  EXPORT_KEY_SUBKEY_LENGTH,
+  generateExportKey,
+  isExportKey,
+} from './export-key'
+export type { ExportKeyRandomSource, ExportKeySubkeyContext } from './export-key'
+
+export { hkdfSha256 } from './hkdf'
+
+export {
+  hmacSha256Bytes,
+  hmacSha256Hex,
+  sha256Bytes,
+  signHmacSha256Hex,
+  utf8Bytes,
+} from './hmac-sha256'
 
 export { randomBytes, resolveCryptoProvider } from './provider'
 export type { CryptoProvider, CryptoProviderInput } from './provider'

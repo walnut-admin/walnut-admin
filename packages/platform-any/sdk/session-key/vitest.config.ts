@@ -17,11 +17,8 @@ export default defineWalnutVitestConfig({
     alias: {
       '@walnut/sign-sdk/protocol': resolve(import.meta.dirname, '../sign/src/protocol.ts'),
       '@walnut/crypto-sdk/p256': resolve(import.meta.dirname, '../crypto/src/p256.ts'),
+      '@walnut/crypto-sdk': resolve(import.meta.dirname, '../crypto/src/index.ts'),
       '@walnut/utils/sign-raw': resolve(import.meta.dirname, '../../utils-core/src/sign-raw.ts'),
-      '@walnut/utils/sign-header': resolve(
-        import.meta.dirname,
-        '../../utils-core/src/sign-header.ts',
-      ),
       '@walnut/contract/http': resolve(import.meta.dirname, '../../contract/src/http.ts'),
       '@walnut/contract/sign-v3': resolve(import.meta.dirname, '../../contract/src/sign-v3.ts'),
     },

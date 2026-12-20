@@ -2,7 +2,7 @@ import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract
 import type { KeyValueStorage } from './storage'
 import { AuthSessionError } from '@walnut/auth-sdk'
 import { Realm } from '@walnut/contract'
-import { generateExportKey } from '@walnut/sign-sdk'
+import { generateExportKey } from '@walnut/crypto-sdk'
 import { getMobileAuthClientForStore } from './auth-client'
 import { MobileSessionError } from './errors'
 import { decodeAccessTokenPayload } from './jwt'

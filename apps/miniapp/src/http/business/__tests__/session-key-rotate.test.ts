@@ -4,11 +4,11 @@ import { randomBytes } from 'node:crypto'
 import { AuthRoutes, WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
 import {
   buildSignV3Raw,
+  MINIAPP_SIGN_UA,
   parseSignV3Envelope,
   sessionKeyFingerprint,
   sessionKeyKidForSpki,
 } from '@walnut/sign-sdk/protocol'
-import { MINIAPP_SIGN_UA } from '@walnut/sign-sdk/sign-raw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAuthSession, getAccessToken, setAuthSession } from '@/api/auth-token'
 import {

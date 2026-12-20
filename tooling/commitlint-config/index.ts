@@ -26,6 +26,8 @@ const SCOPES = [
   'storage-sdk',
   // 会话 P-256 密钥生命周期 / v3 请求签名 SDK（packages/platform-any/sdk/session-key → @walnut/session-key-sdk）
   'session-key-sdk',
+  // 设备身份核心 SDK（packages/platform-any/sdk/device → @walnut/device-identity-sdk）
+  'device-identity-sdk',
   // business（packages/business/request → @walnut/request；跨端业务请求编排层）
   'request',
   // platform-web

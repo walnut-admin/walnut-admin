@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { generateNonce, generateSignNonce, isValidSignNonce, SIGN_NONCE_PATTERN } from './nonce'
+import { generateNonce, generateSignNonce, isValidSignNonce, SIGN_NONCE_PATTERN } from './protocol'
 
 describe('generateSignNonce（native 会话口径）', () => {
   it('固定时间戳 → 16 hex 时间戳 + 16 hex 随机，恒为 32 位小写 hex', () => {

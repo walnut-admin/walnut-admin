@@ -11,7 +11,7 @@ import {
   WalnutAdminConstAuthHeaderKeys,
 } from '@walnut/contract'
 import { Axios } from '@walnut/http/instance'
-import { buildSignV2Raw } from '@walnut/sign-sdk/sign-raw'
+import { buildSignV2Raw } from '@walnut/sign-sdk/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearAuthSession,

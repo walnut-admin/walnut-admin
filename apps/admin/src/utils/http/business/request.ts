@@ -56,7 +56,7 @@ export function createAdminEnvPort(): RequestEnvPort {
  * admin Sign v2 签名端口（旧协议 / 未登录 / 无 v3 key / 回退）：canonical / body hash /
  * epoch HKDF / HMAC / 信封由 `signAdminBrowserRequest` 产出；这里只注入 store 凭据 + 实际 UA +
  * 请求层归一的 wireBody / headers。query = url query + params（不含 afterSign 才补的 `t`）；
- * body 只以 wire 字节 SHA-256 出现。无 AES key 时保持旧 wire（空 `X-Sign`、无版本头）。
+ * body 只以 wire 字节 SHA-256 出现。无 AES key（未握手）时 signer fail-closed 抛错，不发旧 3 头 wire。
  */
 export function createAdminV2Signer(): SignerPort {
   return {
@@ -67,7 +67,6 @@ export function createAdminV2Signer(): SignerPort {
         {
           aesKey: security.getSignAesSecretKey,
           sessionKey: security.getSessionKey,
-          hkdfInfo: security.getSignHKDFInfo,
         },
         {
           ua: navigator.userAgent,
@@ -76,15 +75,12 @@ export function createAdminV2Signer(): SignerPort {
         },
       )
 
-      const headers: Record<string, string> = {
+      return {
         [AppConstRequestHeaders.TIMESTAMP]: result.headers['X-Timestamp'],
         [AppConstRequestHeaders.NONCE]: result.headers['X-Nonce'],
         [AppConstRequestHeaders.SIGN]: result.headers['X-Sign'],
+        [AppConstRequestHeaders.SIGN_VERSION]: result.headers['X-Sign-Version'],
       }
-      if (result.headers['X-Sign-Version'] !== undefined) {
-        headers[AppConstRequestHeaders.SIGN_VERSION] = result.headers['X-Sign-Version']
-      }
-      return headers
     },
   }
 }

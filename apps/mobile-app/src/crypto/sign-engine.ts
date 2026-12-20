@@ -1,33 +1,29 @@
 import type { MobileCryptoMode } from './webcrypto'
 import { RequestHeaders } from '@walnut/contract'
+import { base64ToBytesFlexible, hmacSha256Hex, utf8Bytes } from '@walnut/crypto-sdk'
+import { buildSignV2Info, formatSignV2Envelope, MINIAPP_SIGN_UA } from '@walnut/sign-sdk/protocol'
 import {
-  base64ToBytes,
-  buildSignV2Info,
-  deriveAdminSignKey,
   deriveSignV2AnonymousRequestKey,
   deriveSignV2RequestKey,
-  formatSignV2Envelope,
-  hmacSha256Hex,
-  MINIAPP_SIGN_UA,
   prepareSignV2Request,
-  utf8Bytes,
-} from '@walnut/sign-sdk'
+} from '@walnut/sign-sdk/request'
 
 /**
- * 浏览器式请求签名（四端统一口径，mobile-app）：
- * `raw = buildRequestRaw(..., ua=MINIAPP_SIGN_UA)`；`X-Sign = hex(HMAC-SHA256(raw, key))` +
- * X-Timestamp + X-Nonce；**无** X-Sign-Mode / X-Sign-Key-Id，也不再使用 signKey。
- * 已登录：key = HKDF(SHA-256(base64decode(sessionKey)), UTF8(aesKey), UTF8(hkdfInfo), 32)；
- * 未登录：HMAC(raw, aesKey)（mobile 登录前请求免签，不触发）。
+ * mobile-app 请求签名（Sign v2，浏览器式 canonical）：`X-Sign-Version: 2` +
+ * `X-Sign: v2.<kid>.<hmac>` + `X-Timestamp` + `X-Nonce`；canonical / 信封 / 四头来自
+ * `@walnut/sign-sdk/{protocol,request}`，原语来自 `@walnut/crypto-sdk`。
+ * - 已登录双因子：`HKDF(SHA-256(base64decode(sessionKey)), UTF8(aesKey), "walnut-reqsign-v2:req:<epoch>")`
+ * - 未登录单因子：`HKDF(SHA-256(UTF8(aesKey)), UTF8(aesKey), "walnut-reqsign-v2:anon:req:<epoch>")`
  * 模式由 `probeMobileWebCrypto` 启动时一次选定；webcrypto 任一步失败直接抛错（fail-closed，
- * 绝不回落）；pure-js 用 sign-sdk 的 deriveAdminSignKey / hmacSha256Hex，与 Node 向量逐字节一致。
+ * 绝不回落）；pure-js 用 crypto-sdk 的纯 JS HKDF/HMAC，与 Node 向量逐字节一致。
+ * v1 `computeBrowserSignature` / `deriveBrowserSignKeyWebCrypto` / `MOBILE_BROWSER_SIGN_UA` 已删除。
  */
 
 export interface BrowserSignMaterial {
-  /** 设备握手 `/sign/aes-key` 解出的明文 AES key（base64url 字符串；UTF-8 作为 HKDF salt / 单因子 key）。 */
+  /** 设备握手 `/sign/aes-key` 解出的明文 AES key（base64url 字符串；UTF-8 作为 HKDF salt / ikm 源）。 */
   aesKey: string
-  /** 服务端随 aesKey 下发的 HKDF info（缺省 `walnut-admin-api-sign-v1`）。 */
-  hkdfInfo: string
+  /** 握手响应里的历史字段（v2 不消费；保留可选仅为既有材料对象兼容）。 */
+  hkdfInfo?: string
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -61,28 +57,6 @@ function subtleOf(): SubtleLike {
   return subtle
 }
 
-/** WebCrypto 双因子派生：与 `deriveAdminSignKey`（纯 JS）逐字节一致。 */
-export async function deriveBrowserSignKeyWebCrypto(
-  sessionKey: string,
-  aesKey: string,
-  hkdfInfo: string,
-): Promise<Uint8Array> {
-  const subtle = subtleOf()
-  const sessionKeyHash = new Uint8Array(await subtle.digest('SHA-256', base64ToBytes(sessionKey)))
-  const hkdfKey = await subtle.importKey('raw', sessionKeyHash, 'HKDF', false, ['deriveBits'])
-  const derived = await subtle.deriveBits(
-    {
-      name: 'HKDF',
-      hash: 'SHA-256',
-      salt: utf8Bytes(aesKey),
-      info: utf8Bytes(hkdfInfo),
-    },
-    hkdfKey,
-    256,
-  )
-  return new Uint8Array(derived)
-}
-
 async function signHmacWebCrypto(raw: string, key: Uint8Array): Promise<string> {
   const subtle = subtleOf()
   const cryptoKey = await subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, [
@@ -92,39 +66,8 @@ async function signHmacWebCrypto(raw: string, key: Uint8Array): Promise<string> 
   return toHex(new Uint8Array(signature))
 }
 
-/**
- * 计算浏览器式 HMAC 签名（64 位小写 hex）。
- * `sessionKey` 非空 → 双因子 HKDF；空 / null → 单因子（直接用 aesKey，mobile 仅登录前理论路径）。
- */
-export async function computeBrowserSignature(
-  mode: MobileCryptoMode,
-  raw: string,
-  sessionKey: string | null | undefined,
-  material: BrowserSignMaterial,
-): Promise<string> {
-  if (typeof material.aesKey !== 'string' || material.aesKey === '') {
-    throw new Error('[mobile-app] aesKey is unavailable for request signing')
-  }
-  const dual = typeof sessionKey === 'string' && sessionKey !== ''
-
-  if (mode === 'webcrypto') {
-    const key = dual
-      ? await deriveBrowserSignKeyWebCrypto(sessionKey, material.aesKey, material.hkdfInfo)
-      : utf8Bytes(material.aesKey)
-    return signHmacWebCrypto(raw, key)
-  }
-
-  // pure-js：固定走纯 JS 实现（即使运行期后来出现 subtle 也不切换，保持单模式 fail-closed）。
-  const key = dual
-    ? deriveAdminSignKey(sessionKey, material.aesKey, material.hkdfInfo)
-    : material.aesKey
-  return hmacSha256Hex(raw, key)
-}
-
-export { MINIAPP_SIGN_UA as MOBILE_BROWSER_SIGN_UA }
-
 /* -------------------------------------------------------------------------- */
-/* Sign v2：production mobile signer 走这里；v1 原语仅保留 legacy 对拍 / 回滚。 */
+/* Sign v2：production mobile signer 走这里（v1 原语已删除）                     */
 /* -------------------------------------------------------------------------- */
 
 /** WebCrypto v2 HKDF：双因子 info=req:<epoch>；单因子 info=anon:req:<epoch>（ikm=sha256(aesKey)）。 */
@@ -136,7 +79,7 @@ export async function deriveSignV2KeyWebCrypto(
   const subtle = subtleOf()
   const dual = typeof sessionKey === 'string' && sessionKey !== ''
   const ikm = dual
-    ? new Uint8Array(await subtle.digest('SHA-256', base64ToBytes(sessionKey)))
+    ? new Uint8Array(await subtle.digest('SHA-256', base64ToBytesFlexible(sessionKey)))
     : new Uint8Array(await subtle.digest('SHA-256', utf8Bytes(aesKey)))
   const hkdfKey = await subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits'])
   const info = buildSignV2Info(dual ? 'request' : 'anonymous-request', epoch)

@@ -1,6 +1,7 @@
 import { createHash, createHmac } from 'node:crypto'
 import { AuthRoutes, SystemEndpointRoutes, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
-import { buildSignV2Raw, deriveSignV2RequestKey, MINIAPP_SIGN_UA } from '@walnut/sign-sdk'
+import { buildSignV2Raw, MINIAPP_SIGN_UA } from '@walnut/sign-sdk/protocol'
+import { deriveSignV2RequestKey } from '@walnut/sign-sdk/request'
 import { describe, expect, it, vi } from 'vitest'
 import { createSessionStore, getSessionRealm } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'

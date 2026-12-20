@@ -22,9 +22,9 @@ import {
   buildSignV3RequestHeaders,
   isSignV3Nonce,
   isSignV3Signature,
+  MINIAPP_SIGN_UA,
   prepareSignV3Request,
 } from '@walnut/sign-sdk/protocol'
-import { MINIAPP_SIGN_UA } from '@walnut/sign-sdk/sign-raw'
 
 /**
  * 小程序会话 P-256 组合根控制器（依赖注入，无 wx / HTTP 全局）：

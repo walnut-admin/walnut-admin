@@ -1,12 +1,12 @@
 /**
  * 纯 JS 的 SHA-256 / HMAC-SHA256 + WebCrypto 优先入口。
  *
- * 为什么自带纯 JS 实现：微信小程序 AppService 没有标准 `crypto.subtle`；Capacitor 的
+ * 为什么自带纯 JS 实现：微信小程序 AppService 没有标准 `crypto.subtle`；移动端壳的
  * live reload（http LAN）不是安全上下文，`crypto.subtle` 同样为 undefined。没有回退时，
- * 签名只在部分运行环境可用。此实现与 `apps/miniapp` / `apps/mobile-app` 既有实现同源
+ * 签名只在部分运行环境可用。此实现与 miniapp / mobile 既有实现同源
  * （RFC 4231 向量 + Node `createHmac` 交叉验证），现在收口为 SDK 的唯一一份。
  *
- * 只依赖 `Uint8Array` / `DataView`：不碰 DOM / Node `Buffer` / `process` / `TextEncoder`。
+ * 只依赖 `Uint8Array` / `DataView`：不碰 DOM / Node 全局 / `TextEncoder`。
  */
 
 /** SHA-256 轮常量（FIPS 180-4）。 */

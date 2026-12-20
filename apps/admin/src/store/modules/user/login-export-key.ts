@@ -1,4 +1,4 @@
-import { generateExportKey } from '@walnut/sign-sdk'
+import { generateExportKey } from '@walnut/crypto-sdk'
 import { useAppStoreSecurity } from '@/store/modules/app/app-security'
 
 /**

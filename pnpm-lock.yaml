@@ -2081,6 +2081,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass@2.1.0)(terser@5.51.4)(yaml@2.9.1))(vitest@5.1.2)
+      '@walnut/crypto-sdk':
+        specifier: workspace:*
+        version: link:../../platform-any/sdk/crypto
       '@walnut/tsconfig':
         specifier: workspace:*
         version: link:../../../tooling/tsconfig
@@ -2272,6 +2275,43 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass@2.1.0)(terser@5.51.4)(yaml@2.9.1))
 
+  packages/platform-any/sdk/device:
+    dependencies:
+      '@walnut/crypto-sdk':
+        specifier: workspace:*
+        version: link:../crypto
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      '@walnut/scripts':
+        specifier: workspace:*
+        version: link:../../../../tooling/scripts
+      '@walnut/tsconfig':
+        specifier: workspace:*
+        version: link:../../../../tooling/tsconfig
+      '@walnut/vitest-config':
+        specifier: workspace:*
+        version: link:../../../../tooling/vitest-config
+      javascript-obfuscator:
+        specifier: 'catalog:'
+        version: 5.4.2
+      rimraf:
+        specifier: 'catalog:'
+        version: 6.1.5
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.7(@volar/typescript@2.4.33(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2))(@vue/language-core@3.3.14)(oxc-resolver@11.24.2)(publint@0.3.25)(tsrs@7.1.0-beta.tsrs5)(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)(vue-tsc@3.3.14(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2))
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0-beta.tsrs5
+      typescript:
+        specifier: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
+        version: typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass@2.1.0)(terser@5.51.4)(yaml@2.9.1))
+
   packages/platform-any/sdk/session-key:
     dependencies:
       '@walnut/sign-sdk':
@@ -2317,6 +2357,9 @@ importers:
       '@walnut/contract':
         specifier: workspace:*
         version: link:../../contract
+      '@walnut/crypto-sdk':
+        specifier: workspace:*
+        version: link:../crypto
       '@walnut/utils':
         specifier: workspace:*
         version: link:../../utils-core

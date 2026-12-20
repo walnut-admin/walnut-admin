@@ -2,7 +2,6 @@ import type { ErrorKind } from '@walnut/request/types'
 import type { SignRecoveryRequirement } from './sign-recovery'
 import { SecurityRoutes } from '@walnut/contract'
 import { base64ToBytes, bytesToUtf8 } from '@walnut/crypto-sdk'
-import { DEFAULT_BROWSER_SIGN_HKDF_INFO } from '@walnut/sign-sdk'
 import { MiniAppHttpError } from '@/http/http-client'
 import { ensureDeviceRsa, resetDeviceRsaModuleForTests } from '@/utils/device-rsa'
 import { decryptV1ResponseField, V1EnvelopeError } from '@/utils/v1-envelope'
@@ -270,10 +269,8 @@ function assertAesKeyResponse(value: unknown): { aesKey: string; hkdfInfo: strin
   if (typeof candidate.aesKey !== 'string' || candidate.aesKey === '') {
     throw new SignHandshakeError('malformed-response', '[miniapp] aes-key response is malformed')
   }
-  const info =
-    typeof candidate.hkdfInfo === 'string' && candidate.hkdfInfo !== ''
-      ? candidate.hkdfInfo
-      : DEFAULT_BROWSER_SIGN_HKDF_INFO
+  // v2 不消费 hkdfInfo（v1 的默认 info 常量已删除）；保留 server 响应字段仅为握手材料形状兼容。
+  const info = typeof candidate.hkdfInfo === 'string' ? candidate.hkdfInfo : ''
   return { aesKey: candidate.aesKey, hkdfInfo: info }
 }
 

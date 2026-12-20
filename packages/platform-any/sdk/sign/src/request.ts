@@ -1,27 +1,33 @@
 /**
- * 请求签名 v2 客户端实现（纯 JS / WebCrypto 通用），与 server SignGuard v2 /
- * `@walnut/utils/sign-raw` 的 `buildSignV2Raw` 同源：
+ * `@walnut/sign-sdk/request` — Sign v2 请求签名纯函数（纯 JS / WebCrypto 通用），与 server
+ * SignGuard v2 / `@walnut/utils/sign-raw` 的 `buildSignV2Raw` 同源：
  * - `X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；`kid = e<floor(timestampMs / 12h)>`
  * - canonical = 长度前缀字段序列；body 只以**实际 wire 字节 SHA-256** 出现
  * - 已登录：`HKDF(sha256(sessionKeyBytes), salt=aesKey, info=req:<epoch>)`
  * - 未登录：`HKDF(sha256(UTF8(aesKey)), salt=aesKey, info=anon:req:<epoch>)`
  * - 时间窗 / kid 白名单 / nonce 命名空间由服务端校验；本文件不读存储 / 网络、不缓存密钥、不打印敏感值。
+ * 原语（SHA/HMAC/HKDF/base64）来自 `@walnut/crypto-sdk`；响应密钥派生在 `./response`。
  */
 import type { SignableRequest, SignedRequest, Signer } from './types'
 import { RequestHeaders } from '@walnut/contract/http'
 import {
+  base64ToBytesFlexible,
+  hkdfSha256,
+  sha256Bytes,
+  signHmacSha256Hex,
+  utf8Bytes,
+} from '@walnut/crypto-sdk'
+import {
   buildSignV2Info,
   buildSignV2Raw,
   formatSignV2Envelope,
+  generateNonce,
+  normalizeRequestTarget,
   normalizeSignV2ContentType,
   resolveSignV2WireBody,
   signV2EpochForTimestamp,
   signV2KidForEpoch,
-} from '@walnut/utils/sign-raw'
-import { hmacSha256Hex, sha256Bytes, signHmacSha256Hex, utf8Bytes } from './hmac-sha256'
-import { base64ToBytes, hkdfSha256 } from './kdf'
-import { generateNonce } from './nonce'
-import { normalizeRequestTarget } from './sign-raw'
+} from './protocol'
 
 export type SignV2Factor = 'single-factor' | 'dual-factor'
 
@@ -161,7 +167,7 @@ export function deriveSignV2RequestKey(
   aesKey: string,
   epoch: number,
 ): Uint8Array {
-  const sessionKeyHash = sha256Bytes(base64ToBytes(sessionKey))
+  const sessionKeyHash = sha256Bytes(base64ToBytesFlexible(sessionKey))
   return hkdfSha256(
     sessionKeyHash,
     utf8Bytes(aesKey),
@@ -184,26 +190,8 @@ export function deriveSignV2AnonymousRequestKey(aesKey: string, epoch: number): 
   )
 }
 
-/**
- * 响应签名 key（kResp）：`HKDF-SHA256(sha256(sessionKeyBytes), salt=UTF8(aesKey),
- * info="walnut-reqsign-v2:resp:<epoch>", 32)`。只用于成功 JSON 响应签名（见 response-sign 任务）。
- */
-export function deriveSignV2ResponseKey(
-  sessionKey: string,
-  aesKey: string,
-  epoch: number,
-): Uint8Array {
-  const sessionKeyHash = sha256Bytes(base64ToBytes(sessionKey))
-  return hkdfSha256(
-    sessionKeyHash,
-    utf8Bytes(aesKey),
-    utf8Bytes(buildSignV2Info('response', epoch)),
-    32,
-  )
-}
-
 /** 按凭据选择因子并派生本次请求 key（与 prepareSignV2Request 的 epoch 对齐）。 */
-export function resolveSignV2Key(
+function resolveSignV2Key(
   credentials: BrowserSignV2Credentials,
   epoch: number,
 ): { factor: SignV2Factor; key: Uint8Array; info: string } {
@@ -296,64 +284,3 @@ export async function buildBrowserSignHeadersV2(
 ): Promise<BrowserSignV2Headers> {
   return (await signBrowserSessionV2(request, credentials, options)).headers
 }
-
-export interface BrowserSessionSignerV2Options<
-  TCredentials extends BrowserSignV2Credentials = BrowserSignV2Credentials,
-> {
-  /** 密钥端口：按请求解析当前 AES / sessionKey；SDK 不缓存、不打印。 */
-  keyProvider: (request: SignableRequestV2) => TCredentials | Promise<TCredentials>
-  /** 进入 canonical 的 UA；函数形式可每请求读取 navigator.userAgent。 */
-  ua: string | ((request: SignableRequestV2) => string)
-  now?: () => number
-  nonce?: () => string
-  signer?: Signer<string | Uint8Array>
-}
-
-export interface BrowserSessionSignerV2 {
-  sign: (request: SignableRequestV2) => Promise<BrowserSignV2Headers>
-  signDetailed: (request: SignableRequestV2) => Promise<BrowserSignV2Result>
-}
-
-/** 端口版 v2 浏览器签名器：每次 sign 重新取密钥 / 时间 / nonce（40113 重签自动换 epoch）。 */
-export function createBrowserSessionSignerV2<
-  TCredentials extends BrowserSignV2Credentials = BrowserSignV2Credentials,
->(options: BrowserSessionSignerV2Options<TCredentials>): BrowserSessionSignerV2 {
-  const now = options.now ?? Date.now
-  const nonceFor = options.nonce ?? generateNonce
-  const signer = options.signer ?? signHmacSha256Hex
-
-  const signDetailed = async (request: SignableRequestV2): Promise<BrowserSignV2Result> => {
-    const timestamp = now()
-    const nonce = nonceFor()
-    const ua = typeof options.ua === 'function' ? options.ua(request) : options.ua
-    const prepared = prepareSignV2Request(request, { timestamp, nonce }, ua)
-    const credentials = await options.keyProvider(request)
-    if (credentials.aesKey === '') {
-      throw new Error('[sign-sdk] v2 signing requires aesKey')
-    }
-    const { factor, key } = resolveSignV2Key(credentials, prepared.epoch)
-    const signature = await signer(prepared.raw, key)
-
-    return {
-      raw: prepared.raw,
-      signature,
-      timestamp,
-      nonce,
-      factor,
-      kid: prepared.kid,
-      epoch: prepared.epoch,
-      bodySha256Hex: prepared.bodySha256Hex,
-      contentType: prepared.contentType,
-      ticketId: prepared.ticketId,
-      headers: toV2Headers(timestamp, nonce, prepared.kid, signature),
-    }
-  }
-
-  return {
-    signDetailed,
-    sign: async (request) => (await signDetailed(request)).headers,
-  }
-}
-
-/** 纯 JS HMAC 别名：native（无 crypto.subtle）signer 显式注入用。 */
-export const signV2HmacSha256Hex = hmacSha256Hex

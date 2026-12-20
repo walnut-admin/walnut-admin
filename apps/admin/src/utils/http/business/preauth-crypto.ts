@@ -8,10 +8,10 @@ import {
   PREAUTH_KEY_VERSION,
 } from '@walnut/client/persistent/preauth-key/record'
 import { createP256Provider } from '@walnut/crypto-sdk/p256'
-import { generateNonce } from '@walnut/sign-sdk/nonce'
 import {
   buildPreAuthKeyPopRaw,
   buildSignV3PreRequestHeaders,
+  generateNonce,
   preAuthKeyFingerprint,
   preAuthKeyKidForSpki,
   prepareSignV3PreRequest,

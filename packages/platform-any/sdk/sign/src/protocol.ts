@@ -1,26 +1,24 @@
 /**
- * `@walnut/sign-sdk/protocol` — Sign v3（每会话 P-256 / ES256）与共享 canonical 的**纯函数**入口。
- *
- * - 已登录：`v3` canonical（首行 `v3` + 11 字段，含 `sid`）、`sk1-` kid、session-key PoP（`walnut-session-key-pop-v1` + 12 字段）。
- * - 未登录：`v3-pre` canonical（首行 `v3-pre` + 11 字段，`deviceId` 代 `sid`）、`pk1-` kid、pre-auth PoP（`walnut-preauth-key-pop-v1` + 9 字段）。
- * - 信封同为 `X-Sign: v3.<kid>.<signature>`；kid 前缀 + canonical 首行 + 请求主体（已认证 / 未认证）三重分域。
+ * `@walnut/sign-sdk/protocol` — Sign v3（每会话 P-256 / ES256）+ v3-pre + 共享 canonical 的**纯函数**入口。
+ * - 已登录：`v3` canonical（`sid`）、`sk1-` kid、session-key PoP（`walnut-session-key-pop-v1` + 12 字段）。
+ * - 未登录：`v3-pre` canonical（`deviceId`）、`pk1-` kid、pre-auth PoP（`walnut-preauth-key-pop-v1` + 9 字段）。
+ * 信封同为 `X-Sign: v3.<kid>.<signature>`；kid 前缀 + canonical 首行 + 请求主体三重分域。
  * 无 IO / 无密钥 / 无 ECDSA / 无 WebCrypto（验签走 `@walnut/crypto-sdk`）。
- * v2 canonical 仍在 `@walnut/utils/sign-raw`（不复制）；常量真源在 `@walnut/contract/sign-v3`（显式重声明保持 d.ts 自包含）。
+ * v2 canonical 真源仍在 `@walnut/utils/sign-raw`（经 `./v2-protocol` 零逻辑转发）；`MINIAPP_SIGN_UA`、nonce、
+ * `normalizeRequestTarget` 同在此处。v3 常量真源在 `@walnut/contract/sign-v3`。
  * LINK: apps/docs/src/zh-CN/content/adr/0055-session-p256-v3-request-signing.md
  */
 
 import type { SignableRequest } from './types'
 import { RequestHeaders } from '@walnut/contract/http'
 import * as SignV3Contract from '@walnut/contract/sign-v3'
+import { base64ToBytesFlexible, bytesToBase64Url, sha256Bytes, utf8Bytes } from '@walnut/crypto-sdk'
 import {
+  normalizeRequestTarget,
   normalizeSignV2ContentType,
   resolveSignV2WireBody,
   utf8ByteLength,
-} from '@walnut/utils/sign-raw'
-import { bytesToBase64Url } from './export-key'
-import { sha256Bytes, utf8Bytes } from './hmac-sha256'
-import { base64ToBytes } from './kdf'
-import { normalizeRequestTarget } from './sign-raw'
+} from './v2-protocol'
 
 /* -------------------------------------------------------------------------- */
 /* v3 协议常量：真源 = @walnut/contract/sign-v3；显式重声明以保持 .d.ts 自包含    */
@@ -687,7 +685,7 @@ export type SessionKeySpkiInput = string | Uint8Array
 function resolveSpkiBytes(spki: SessionKeySpkiInput): Uint8Array {
   if (typeof spki === 'string') {
     if (spki.length === 0) throw new RangeError('[sign-v3] spki must not be empty')
-    return base64ToBytes(spki)
+    return base64ToBytesFlexible(spki)
   }
   if (!(spki instanceof Uint8Array)) {
     throw new TypeError('[sign-v3] spki must be a base64url string or Uint8Array')
@@ -1063,4 +1061,95 @@ export function parsePreAuthKeyPopRaw(raw: string): PreAuthKeyPopRawParts | null
     issuedAt,
     expiresAt,
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* v2 canonical / epoch / envelope（真源 = @walnut/utils/sign-raw；v2-protocol 转发） */
+/* -------------------------------------------------------------------------- */
+
+export type { SignableRequest } from './types'
+export {
+  buildSignV2Info,
+  buildSignV2Raw,
+  formatSignV2Envelope,
+  MINIAPP_SIGN_UA,
+  normalizeRequestTarget,
+  normalizeSignV2ContentType,
+  parseSignV2Envelope,
+  resolveSignV2WireBody,
+  SIGN_V2_EPOCH_MS,
+  SIGN_V2_FUTURE_SKEW_MS,
+  SIGN_V2_NONCE_TTL_SECONDS,
+  SIGN_V2_PAST_SKEW_MS,
+  SIGN_V2_VERSION,
+  signV2EpochForKid,
+  signV2EpochForTimestamp,
+  signV2EpochsForVerification,
+  signV2KidForEpoch,
+  utf8ByteLength,
+} from './v2-protocol'
+export type {
+  ParsedSignV2Envelope,
+  SignV2Purpose,
+  SignV2RawParts,
+  SignV2WireBody,
+  SignV2WireBodyResolution,
+} from './v2-protocol'
+
+/* -------------------------------------------------------------------------- */
+/* nonce（32 位小写十六进制；两种既有口径并存，不合并）                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 请求签名 nonce（32 位小写十六进制，服务端 `NONCE_REGEX` 要求）。
+ * - `generateSignNonce(now)`：mobile-app 会话签名 = 16 hex 时间戳 + 16 hex 随机；
+ * - `generateNonce()`：admin 浏览器签名 = 16 字节随机。
+ * nonce 不是秘密，只要求每次请求唯一；防重放由服务端 Redis 原子写入保证。
+ */
+
+/** 服务端 `SignGuard` 的 nonce 形态：32 位十六进制（大小写不敏感）。 */
+export const SIGN_NONCE_PATTERN = /^[0-9a-f]{32}$/i
+
+/** 生成 16 位十六进制随机段（8 字节）；无 WebCrypto 时用两次 32 位随机拼接，避免超安全整数。 */
+function randomHex16(): string {
+  const cryptoApi = globalThis.crypto
+
+  if (cryptoApi !== undefined && typeof cryptoApi.getRandomValues === 'function') {
+    const bytes = new Uint8Array(8)
+    cryptoApi.getRandomValues(bytes)
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  }
+
+  // 非安全上下文 / 老 WebView：两次 32 位随机各 8 hex，拼成 16 hex。
+  const high = Math.floor(Math.random() * 0x1_0000_0000) >>> 0
+  const low = Math.floor(Math.random() * 0x1_0000_0000) >>> 0
+  return `${high.toString(16).padStart(8, '0')}${low.toString(16).padStart(8, '0')}`
+}
+
+/** native 会话签名 nonce：16 hex 时间戳 + 16 hex 随机（32 位十六进制）。 */
+export function generateSignNonce(now = Date.now()): string {
+  const timePart = Math.floor(now).toString(16).padStart(16, '0').slice(-16)
+  return `${timePart}${randomHex16()}`
+}
+
+/** 浏览器（admin）签名 nonce：16 字节随机 → 32 位十六进制（与 `@walnut/utils/nonce` 同形）。 */
+export function generateNonce(): string {
+  const cryptoApi = globalThis.crypto
+
+  if (cryptoApi !== undefined && typeof cryptoApi.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16)
+    cryptoApi.getRandomValues(bytes)
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  }
+
+  let hex = ''
+  for (let index = 0; index < 4; index += 1) {
+    hex += (Math.floor(Math.random() * 0x1_0000_0000) >>> 0).toString(16).padStart(8, '0')
+  }
+  return hex
+}
+
+/** 判断字符串是否符合服务端 nonce 形态（32 位十六进制）。 */
+export function isValidSignNonce(value: string): boolean {
+  return SIGN_NONCE_PATTERN.test(value)
 }

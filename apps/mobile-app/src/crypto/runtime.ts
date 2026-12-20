@@ -1,8 +1,6 @@
 import type { RsaPrivateKeyHandle, RsaProvider } from '@walnut/crypto-sdk'
-import type { BrowserSignMaterial } from './sign-engine'
 import type { MobileCryptoMode, MobileWebCryptoProbe } from './webcrypto'
 import { base64ToBytes, bytesToUtf8, createRsaProvider, CryptoError } from '@walnut/crypto-sdk'
-import { computeBrowserSignature } from './sign-engine'
 import { openV1ResponseField } from './v1-response'
 import { probeMobileWebCrypto } from './webcrypto'
 
@@ -34,12 +32,6 @@ export interface MobileCryptoRuntime {
   decryptOaep: (privateKey: RsaPrivateKeyHandle, ciphertext: Uint8Array) => Promise<Uint8Array>
   /** 解 PoP challenge：base64 → RSA-OAEP-SHA256 → UTF-8 nonce。 */
   decryptChallenge: (encodedChallenge: string, privateKey: RsaPrivateKeyHandle) => Promise<string>
-  /** 浏览器式 HMAC 签名（单 / 双因子；见 sign-engine）。 */
-  signRaw: (
-    raw: string,
-    sessionKey: string | null,
-    material: BrowserSignMaterial,
-  ) => Promise<string>
   /** 解 v1 响应信封字段（`/sign/aes-key` 的 aesKey）。 */
   openV1ResponseField: (encoded: string, privateKey: RsaPrivateKeyHandle) => Promise<string>
   /** 语义化诊断（不含密钥 / 明文）。 */
@@ -131,8 +123,6 @@ export async function createMobileCryptoRuntime(
     selfTestDeviceKey,
     decryptOaep,
     decryptChallenge,
-    signRaw: (raw, sessionKey, material) =>
-      computeBrowserSignature(mode, raw, sessionKey, material),
     openV1ResponseField: (encoded, privateKey) =>
       openV1ResponseField(encoded, { mode, provider, privateKey }),
     describe: () => ({

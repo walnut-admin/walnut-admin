@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@vitest/coverage-v8": "catalog:",
+    "@walnut/crypto-sdk": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "@walnut/vitest-config": "workspace:*",
     "axios": "catalog:",

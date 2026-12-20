@@ -180,6 +180,7 @@ versioning:
       - '@walnut/auth-sdk'
       - '@walnut/storage-sdk'
       - '@walnut/session-key-sdk'
+      - '@walnut/device-identity-sdk'
       - '@walnut/hoc'
       - '@walnut/ui'
       - '@walnut/ui-composite'

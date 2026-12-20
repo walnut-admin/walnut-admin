@@ -1,6 +1,6 @@
 import type { MiniAppOtpErrorCode } from './otp'
 import { AuthRoutes, SystemEndpointRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
-import { isExportKey } from '@walnut/sign-sdk'
+import { isExportKey } from '@walnut/crypto-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { httpClient } from '@/http/axios-client'
 import { MiniAppHttpError } from '@/http/http-client'

@@ -1,28 +1,25 @@
-import type {
-  BrowserSignHeaders,
-  SignableRequest,
-  SignableRequestV2,
-} from '@walnut/sign-sdk/browser'
+import type { SignableRequest } from '@walnut/sign-sdk/protocol'
+import type { BrowserSignV2Headers, SignableRequestV2 } from '@walnut/sign-sdk/request'
 import type { AxiosRequestConfig } from 'axios'
-import { signBrowserSessionV2 } from '@walnut/sign-sdk/browser'
-import { generateNonce } from '@walnut/sign-sdk/nonce'
+import { generateNonce } from '@walnut/sign-sdk/protocol'
+import { signBrowserSessionV2 } from '@walnut/sign-sdk/request'
 import { isUndefined, omitBy } from 'lodash-es'
 import { AxiosQsParamsSerializer } from '../params'
 
 /**
  * admin / desktop 浏览器签名唯一入口（Sign v2）：canonical / body hash / epoch HKDF / HMAC /
- * 信封全部来自 `@walnut/sign-sdk/browser` 的 `signBrowserSessionV2`；admin 只适配 axios config、
- * 提供 store 凭据与请求层归一的 wireBody / 请求头，并保留「无 aesKey → 空 X-Sign」宿主守卫。
- * 适配口径：params 走 `AxiosQsParamsSerializer`（与真实 wire 同源）；url 自带 query 与尾随 `?`
- * 由 SDK `normalizeRequestTarget` 按 `&` 合并；body 由请求层按实际 wire JSON 归一并传入 wireBody。
+ * 信封全部来自 `@walnut/sign-sdk/request` 的 `signBrowserSessionV2`；admin 只适配 axios config、
+ * 提供 store 凭据与请求层归一的 wireBody / 请求头。适配口径：params 走 `AxiosQsParamsSerializer`
+ * （与真实 wire 同源）；url 自带 query 与尾随 `?` 由 SDK `normalizeRequestTarget` 按 `&` 合并；
+ * body 由请求层按实际 wire JSON 归一并传入 wireBody。无 aesKey（未完成设备握手）→ fail-closed，
+ * 不再发 3 头无版本旧 wire（v1 已删除）。
  */
 export type AdminBrowserSignConfig = Pick<AxiosRequestConfig, 'method' | 'url' | 'params' | 'data'>
 
-/** 由 store 提供的浏览器签名材料（`aesKey` 为空 = 未握手，保持旧 wire：空 `X-Sign`）。 */
+/** 由 store 提供的浏览器签名材料；`aesKey` 为空（未握手）= 不得签名（fail-closed）。 */
 export interface AdminBrowserSignCredentials {
   aesKey: string
   sessionKey?: string
-  hkdfInfo?: string
 }
 
 export interface AdminBrowserSignOptions {
@@ -38,7 +35,8 @@ export interface AdminBrowserSignOptions {
   headers?: Record<string, string>
 }
 
-export type AdminBrowserSignHeaders = BrowserSignHeaders & { 'X-Sign-Version'?: string }
+/** admin 的 v2 四头（`X-Sign-Version` 恒存在；不再有 v1 三头 wire）。 */
+export type AdminBrowserSignHeaders = BrowserSignV2Headers
 
 export interface AdminBrowserSignResult {
   timestamp: number
@@ -50,14 +48,6 @@ export interface AdminBrowserSignResult {
   kid?: string
   epoch?: number
   headers: AdminBrowserSignHeaders
-}
-
-function toBrowserHeaders(timestamp: number, nonce: string, signature: string): BrowserSignHeaders {
-  return {
-    'X-Sign': signature,
-    'X-Nonce': nonce,
-    'X-Timestamp': String(timestamp),
-  }
 }
 
 /**
@@ -93,7 +83,7 @@ function toAdminSignableRequestV2(
 
 /**
  * 用给定凭据签一笔 admin 浏览器 v2 请求。
- * - `aesKey` 为空：不调 SDK、不产 HMAC，返回空 `X-Sign` + 新 timestamp/nonce；不发版本头、不降级 v1；
+ * - `aesKey` 为空（未握手）：fail-closed 抛错 —— 不产半签名 / 无版本 3 头旧 wire；
  * - 否则：`signBrowserSessionV2`（双因子 req:epoch / 匿名 anon:req:epoch）→ v2 四头 + 签名明细。
  */
 export async function signAdminBrowserRequest(
@@ -101,17 +91,11 @@ export async function signAdminBrowserRequest(
   credentials: AdminBrowserSignCredentials,
   options: AdminBrowserSignOptions,
 ): Promise<AdminBrowserSignResult> {
+  if (credentials.aesKey === '') {
+    throw new Error('[admin] v2 signing requires aesKey (device sign handshake not ready)')
+  }
   const timestamp = options.timestamp ?? Date.now()
   const nonce = options.nonce ?? generateNonce()
-
-  if (credentials.aesKey === '') {
-    return {
-      timestamp,
-      nonce,
-      signature: '',
-      headers: toBrowserHeaders(timestamp, nonce, ''),
-    }
-  }
 
   const result = await signBrowserSessionV2(
     toAdminSignableRequestV2(config, options),
