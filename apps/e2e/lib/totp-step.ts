@@ -3,8 +3,9 @@
  *
  * 服务端 `claimTotpTimeStep` 让同一 userId + factor 的 30s 时间步只能成功用一次；E2E 的
  * `rootClient()` 每用例新建设备、UI 登录又共用 admin secret，同一窗口反复 `generateSync`
- * 必然撞 40000。这里按 secret 记最后使用的时间步（含落盘，跨 Playwright worker）：
+ * 必然撞 40000。这里按 secret 记最后使用时步（落盘，串行 worker 进程先后共享账本），
  * 当前步已用过就等到下一窗口（边界 + 余量）再出码；服务端防重放不做任何削弱。
+ * 并发边界：只支持当前 E2E 的 workers=1 串行模型；非并发安全，勿用于 workers>1 / 并行 run。
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -26,13 +27,13 @@ const MAX_WAIT_ATTEMPTS = 8
 const STALE_STEP_AGE = 240
 
 /**
- * 跨 worker 共享的时间步账本（gitignored；命名 profile 各用各的目录）。
+ * 供串行 worker 进程顺序共享的时间步账本（gitignored；命名 profile 各用各的目录）。
  *
  * 为什么落盘：workers=1 下 project 边界（stack-setup → auth-setup → smoke，或失败后）仍会
  * 重启 worker 进程，模块级 Map 跨不过去；auth-setup 的 UI 用掉 S 步后，smoke 第一个
  * rootClient() 在另一进程里，只靠内存会以为 S 还没用过、又生成同一个码。账本只存
  * `sha256(secret) → 时间步`（不落明文），`.e2e/` 已 gitignored。
- * 跨进程靠「顺序读 → 原子 rename」（本机串行硬约束），进程内同 secret 再用队列串行化。
+ * 写入是「顺序读 → 原子 rename」但**不加文件锁**：只能串行使用，非并发安全（见文件头）。
  */
 export const TOTP_STEP_TRACKER_FILE = path.join(ARTIFACT_DIR, 'totp-step-tracker.json')
 
@@ -132,7 +133,7 @@ function persistUsedStep(
     renameSync(tmpFile, stateFile)
   } catch (error) {
     console.warn(
-      `[e2e/totp-step] 写时间步账本失败（仅影响跨进程去重）：${stateFile}: ${String(error)}`,
+      `[e2e/totp-step] 写时间步账本失败（仅影响后续 worker 的去重）：${stateFile}: ${String(error)}`,
     )
   }
 }
@@ -203,8 +204,8 @@ export function resetTotpStepTrackerForTests(
 }
 
 /**
- * 只清进程内账本、保留状态文件 —— 单测用来模拟「另一个 worker 进程」：
- * 新进程没有内存账本，但能从磁盘读到上一步。
+ * 只清进程内账本、保留状态文件 —— 单测用来模拟「串行交替的另一个 worker 进程」：
+ * 新进程没有内存账本，但能从磁盘读到上一步（不代表并发进程安全）。
  */
 export function forgetTotpStepMemoryForTests(): void {
   usedSteps.clear()

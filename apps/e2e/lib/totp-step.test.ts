@@ -1,8 +1,8 @@
 /**
  * `lib/totp-step.ts`：跨 30s 时间步的「新鲜验证码」分配。
  *
- * 判据：同 step 第二次调用要等到下一窗口；不同 secret 互不拖累；账本落盘可跨 worker 且
- * 只存 hash；并发调用依次拿不同 step。全部用注入的假时钟，不真等 30s。
+ * 判据：同 step 第二次调用要等到下一窗口；不同 secret 互不拖累；账本落盘供串行 worker
+ * 进程先后共享且只存 hash；同进程并发调用依次拿不同 step。全部用假时钟，不真等 30s。
  */
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -113,7 +113,7 @@ describe('freshTotpCode', () => {
     expect(bSecond).toBe(codeForStep(SECRET_B, START_STEP + 1))
   })
 
-  it('账本落盘可跨 worker 进程：清掉内存后仍能认出上一进程用过的 step', async () => {
+  it('账本落盘供串行 worker 进程共享：清掉内存后仍能认出上一进程用过的 step', async () => {
     const clock = manualClock(START_MS)
     const first = await freshTotpCode(SECRET_A, { ...clock, stateFile })
 
