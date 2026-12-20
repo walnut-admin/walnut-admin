@@ -4,6 +4,7 @@ import {
   AuthRoutes,
   WalnutAdminConstAppResponseCode as Code,
   SecurityRoutes,
+  SystemEndpointRoutes,
 } from '@walnut/contract'
 import { DUPLICATE_AUTH_HEALED_MESSAGE } from '../interceptors/response/duplicateAuth'
 
@@ -123,13 +124,30 @@ export const ADMIN_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
  *
  * - refresh / signout：会话生命周期 —— 不自动 refresh/sign 重放/heal、静默（外层 `handleRefreshFailure`
  *   或 `Signout` 的 catch 负责收口；revoke 传输另带 `endSession:'none'` 防自等待）；
- * - aes-key（signKey）：保留旧语义 —— 可刷新（40101）、不自动 sign 重放（防死结）、正常签名、错误照旧提示。
+ * - SignFree 握手/引导族（device/initial、sign challenge/initial/aes-key/reset、rsa public-key）：
+ *   `sign:'none'`（冷启动无 aesKey，客户端不能签名；服务端 SignFree 放行）；
+ * - aes-key：可刷新（40101）、不自动 sign 重放（防死结）、非静默（错误照旧提示）；签名由默认表给定为 none。
  */
 export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
   // 登录意图（QR / device）页面自己的 inline 错误态：不重复全局 toast。
   ...ADMIN_PAGE_OWNED_ERROR_PATHS.map((path): EndpointRule => ({
     path,
     policy: { silent: true },
+  })),
+  // SignFree 握手 / 引导族：服务端 `@WalnutAdminGuardSignFree` 放行，**客户端不得签名**。
+  // v2 请求签依赖 aesKey，而冷启动第一步（`/system/device/initial`）时 aesKey 尚未取得
+  // （`signAdminBrowserRequest` 对空 aesKey fail-closed）→ 必须 sign:'none'，否则登录不可用。
+  // 注意：只列 SignFree 端点；登录端点（OPAQUE start/finish 等）需要 v3-pre 预签名，保持 sign:auto。
+  ...[
+    SystemEndpointRoutes.DEVICE_INITIAL,
+    SecurityRoutes.SIGN_CHALLENGE,
+    SecurityRoutes.SIGN_INITIAL,
+    SecurityRoutes.SIGN_AES_KEY,
+    SecurityRoutes.SIGN_RESET,
+    SecurityRoutes.RSA_PUBLIC_KEY,
+  ].map((path): EndpointRule => ({
+    path,
+    policy: { sign: 'none' },
   })),
   {
     path: AuthRoutes.REFRESH,
@@ -154,7 +172,7 @@ export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
   {
     path: SecurityRoutes.SIGN_AES_KEY,
     policy: {
-      sign: 'auto',
+      // sign 沿用默认表 / 上面 SignFree 规则的 none（曾误设 sign:'auto' → 冷启动空 aesKey fail-closed）。
       refresh: 'auto',
       signRetry: 'none',
       duplicateAuthHeal: 'none',

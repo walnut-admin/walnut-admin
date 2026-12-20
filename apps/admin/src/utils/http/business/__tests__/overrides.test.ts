@@ -3,6 +3,7 @@ import {
   AuthRoutes,
   WalnutAdminConstAppResponseCode as Code,
   SecurityRoutes,
+  SystemEndpointRoutes,
 } from '@walnut/contract'
 import { resolveCodePolicy } from '@walnut/request/code-policy'
 import { createEndpointResolver } from '@walnut/request/endpoints'
@@ -229,15 +230,33 @@ describe('admin 端点覆盖（ADMIN_ENDPOINTS）', () => {
     }
   })
 
-  it('aes-key：保留旧 admin 的「可刷新、正常签名、非静默」，但不自动 sign 重放（防死结）', () => {
+  it('aes-key：可刷新、非静默、sign none（SignFree）；不自动 sign 重放（防死结）', () => {
     expect(resolver('POST', SecurityRoutes.SIGN_AES_KEY)).toMatchObject({
-      sign: 'auto',
+      sign: 'none',
       refresh: 'auto',
       signRetry: 'none',
       duplicateAuthHeal: 'none',
       sessionLifecycle: false,
       silent: false,
     })
+  })
+
+  it('SignFree 引导族 sign none：冷启动空 aesKey 不调 signer；登录端点仍 auto', () => {
+    for (const path of [
+      SystemEndpointRoutes.DEVICE_INITIAL,
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_INITIAL,
+      SecurityRoutes.SIGN_AES_KEY,
+      SecurityRoutes.SIGN_RESET,
+      SecurityRoutes.RSA_PUBLIC_KEY,
+      SecurityRoutes.CAP_CHALLENGE,
+      SecurityRoutes.CAP_REDEEM,
+    ]) {
+      expect(resolver('POST', path), path).toMatchObject({ sign: 'none' })
+    }
+    for (const path of [AuthRoutes.OPAQUE_LOGIN_START, AuthRoutes.OPAQUE_LOGIN_FINISH, AuthRoutes.OTP_SEND, AuthRoutes.QR_TICKET, AuthRoutes.CAPABILITIES]) {
+      expect(resolver('POST', path), path).toMatchObject({ sign: 'auto' })
+    }
   })
 
   it('普通端点不受影响：refresh auto / sign auto / 非静默；CAP raw 仍生效（若走客户端）', () => {
