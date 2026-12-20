@@ -312,6 +312,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # fresh checkout 没有 workspace 包的 dist；runtime 编译要解析 @walnut/* 的构建产物。
+      # 只构建 miniapp 的上游依赖（不构建 miniapp 自身，test:runtime 会做真实构建）。
+      - name: Build miniapp dependencies
+        run: pnpm exec turbo run build --filter=@walnut/miniapp^...
+
       - name: Miniapp runtime (weapp-vite build + headless)
         working-directory: apps/miniapp
         run: pnpm test:runtime
