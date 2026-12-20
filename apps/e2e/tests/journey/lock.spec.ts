@@ -119,7 +119,7 @@ async function saveLockPreference(
   let body = (await response.json()) as ServerEnvelope<boolean>
 
   // 首腿**必须**是 40119：若 lock preference 的 sensitive guard 被删/失效，这里立刻红，
-  // 不能接受 20000 跳过 MFA step-up（review P1：防止安全回归测试静默变绿）。
+  // 不能接受 20000 跳过 MFA step-up（防止安全回归测试静默变绿）。
   expect(body.code, '锁屏偏好首腿必须 40119（敏感守卫回归）').toBe(
     WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
   )
