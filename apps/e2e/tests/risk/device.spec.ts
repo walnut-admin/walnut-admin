@@ -272,8 +272,8 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
     await session.context.clearCookies({ name: DEVICE_COOKIE_NAME })
 
     const captured = captureEnvelopes(session.page)
-    // 不 reload：丢 cookie 后整页重载会先卡在 blocking 的 sign 步骤（security/sign/* 是
-    // 风控 fail-close，缺 deviceId 直接 40667，应用进错误屏）——自愈跑在**已挂载**的请求上。
+    // 不 reload：这里验证的是**已挂载**会话的 40605 运行期自愈（重放原请求）；整页重载时
+    // sign 步骤先失败 40667、由 bootstrap 的设备身份自愈处理（见 U8b）。
     await navigateInApp(session.page, SystemRoutes.USER)
 
     // 先出现 40605（DeviceGuard 拒绝）
@@ -331,6 +331,39 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
     })
 
     captured.stop()
+    await session.context.close()
+  })
+
+  test('U8b 启动期 stale device 自愈：cookie 丢、localStorage 在 → reload 不落 40667 错误屏', async ({
+    browser,
+  }) => {
+    const session = await loginDevice(browser)
+    const oldDeviceId = session.deviceId
+
+    // 复现线上返回用户的陈旧状态：localStorage 仍有 deviceId，HttpOnly DEVICE_ID cookie 已失效。
+    // 修复前：setupDeviceId 因本地有值早退 → setupSign 无 deviceId → RiskGuard fail-close 40667 →
+    // 应用停在「应用启动失败 / 失败的步骤：sign」。
+    await session.context.clearCookies({ name: DEVICE_COOKIE_NAME })
+    await session.page.reload()
+
+    await session.page.waitForURL((url) => url.pathname === '/auth', { timeout: 90_000 })
+    await expect(
+      session.page.getByText('应用启动失败'),
+      'stale deviceId 启动应自愈，不应停在启动失败错误屏',
+    ).toHaveCount(0)
+
+    // 自愈后：新设备身份签发（cookie + localStorage 一致）、库里有行、旧 deviceId 不再复用。
+    const newDeviceId = await resolveDeviceId(session.page)
+    trackDevice(newDeviceId)
+    expect(newDeviceId).toMatch(/^d1_[0-9a-f]{32}$/)
+    expect(newDeviceId).not.toBe(oldDeviceId)
+    await expect.poll(() => readLocalDeviceId(session.page), { timeout: 10_000 }).toBe(newDeviceId)
+    const cookie = await readDeviceCookie(session.context)
+    expect(cookie, '自愈后应重新拿到 DEVICE_ID cookie').not.toBeNull()
+    await withPg(async (pg) => {
+      expect(await findDeviceRow(pg, newDeviceId)).not.toBeNull()
+    })
+
     await session.context.close()
   })
 
