@@ -1,15 +1,16 @@
 # ADR-0055: 每会话 P-256 请求签名（`@walnut/session-key-sdk`）、v3 / v3-pre 协议与 MFA-pending 宽限
 
-> **状态：Accepted（Implementation Progress）**。用户已批准「四端整条签名流程（含未登录）」，并拍板 **B2**（设备级 `pk1-` + `v3-pre`，仅 admin / desktop 未登录签名；native 未登录保持 sign-free）、**MFA-pending 宽限必修**。Round12 在分支 `feat/round12-v3-full-flow` 工作区落盘（**未 commit / 未 push**）；**`SIGN_V3_MODE` 默认仍为 `off`，v2 仍是现行生产协议**，尚未切 `required`。
+> **状态：Accepted（Implementation Progress）**。用户已批准「四端整条签名流程（含未登录）」，并拍板 **B2**（设备级 `pk1-` + `v3-pre`，仅 admin / desktop 未登录签名；native 未登录保持 sign-free）、**MFA-pending 宽限必修**。Round12 实现在分支 `feat/round12-v3-full-flow` 已提交（`f73cfe67` 等；**未合并 / 未发布**）；**`SIGN_V3_MODE` 默认仍为 `off`，v2 仍是现行生产协议**，尚未切 `required`。
 >
 > **时点**：2026-12-20 21:20（Asia/Shanghai）快照。核心协议 / 原语 / SDK / 服务端 / 已登录四端客户端 / preauth 客户端 / mobile-miniapp 客户端同步 / miniapp 真 DevTools 修复均已交付报告并各自通过定向测试。**独立 review 的 7 项发现已全部修复并验证（跨层）**：V3R-01 服务端 + admin 客户端、V3R-02 SDK + request/admin + mobile/miniapp、V3R-03/04 SDK、V3R-05/07 server、V3R-06 request + admin + mobile/miniapp。**仍无真实浏览器 / 桌面壳 / 真机 v3 E2E，无 v3-server 真 DevTools 联调**；`SIGN_V3_MODE` 默认 `off`、未合并 / 未发布。详细读数与未验边界见 [Round12 交付与验证快照](../reports/round12-v3-validation.md)。不要把未验项当成已验收 / 已上线。
 >
 > 威胁模型、现行密钥关系与流程图以 [签名与加密体系](../shared/sign.md) 为唯一现行总览；本 ADR 保留决策与取舍。
 > **现行事实入口**：实现进度、开关默认值与验证边界以 [签名与加密体系](../shared/sign.md) 与 [V3 / pre-auth 验证快照](../reports/round12-v3-validation.md) 为准；本 ADR 的 `Status` 只表示决策生效。
+> **Round12 收尾补记（最终）**：server legacy 已删除（v1 验签、`SIGN_V2_MODE` 双读、旧 `SIGN_TICKET` cookie、旧头、`deriveApiSignKey`）；`X-Sign-Version` 缺失 / 未知 → 40112；v2 是唯一回退版本。响应签 v3 / 错误壳 / 设备绑定已落盘（默认 `off`）；设备身份 SDK 已三端收编（ADR 0056）；`@walnut/sign-sdk` 已拆 `/protocol` / `/request` / `/response`，原语与 `exportKey` 归 `@walnut/crypto-sdk`。下文「工作区 WIP / 未 commit」是 21:20 时点快照，已被本补记取代。
 
 **Date:** 2026-12-20
 **Status:** Accepted
-**Implementation Progress:** Round12（工作区 WIP；`SIGN_V3_MODE` 默认 `off`，未合并 / 未发布；review 7/7 已修并验证；preauth 客户端、mobile/miniapp 同步与 miniapp E2E 修复已交报告）
+**Implementation Progress:** Round12 收尾（已提交本分支 `f73cfe67` 等；`SIGN_V3_MODE` 默认 `off`，未合并 / 未发布；review 7/7 已修并验证；legacy 删除、响应签 v3、设备 SDK 三端收编、sign-sdk 拆分已落盘）
 
 ## Context
 

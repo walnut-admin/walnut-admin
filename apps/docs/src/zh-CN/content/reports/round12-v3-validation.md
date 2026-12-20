@@ -5,6 +5,14 @@
 > **已收到的报告**：`v3-core-review.md`（20:22，review 基线）；`session-key-sdk-review-fixes.md`（20:32，V3R-02 SDK 侧 / 03 / 04）；`v3-review-server-fixes.md`（20:36，V3R-01 服务端 / 05 / 07）；`v3-client-web-preauth-report.md`（20:38，pre-auth 客户端）；`v3-review-client-fixes.md`（20:56，V3R-02/06/01 request + admin）；`miniapp-e2e-fixes.md`（21:03，暖会话自动恢复导航 + minify boot 根因 / 修复 / 真 DevTools 7/7）；`v3-review-native-client-sync.md`（21:18，mobile task-111 + miniapp task-112 同步）。**独立 review 7 项已全部修复并验证（跨层）**；**没有任务在途**。仍无真实浏览器 / 桌面壳 / 真机 v3 E2E，无 v3-server 真 DevTools 联调；`SIGN_V3_MODE` 默认 `off`。不要把无真实端到端证据写成已验收。
 >
 > 现行总览看 [签名与加密体系](../shared/sign.md)；决策与取舍看 [ADR 0055](../adr/0055-session-p256-v3-request-signing.md)。
+>
+> **最终收尾补记（本页是 21:20 时点快照，以下事项随后已变，以 [签名与加密体系](../shared/sign.md)、[ADR 0056](../adr/0056-device-identity-sdk.md) 与代码为准）**：
+>
+> - server legacy 已删除：v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 缺失 / 未知 → 40112；v2 是唯一回退版本。
+> - 响应签 v3（`resp-v3`）/ 错误壳 / 匿名与 sign-free 设备绑定 / Policy Center `auth.response-sign.runtime` 已落盘，默认 `off`；SignGuard 已拆分为 v2 / v3 / v3-pre。
+> - `@walnut/device-identity-sdk` 已三端收编（admin / desktop、miniapp、mobile），旧 PoP / v1 解包 / RSA 生命周期副本已删除或降为 adapter；核心包 80 tests。
+> - `@walnut/sign-sdk` 已拆为 `/protocol` / `/request` / `/response`；原语（SHA / HMAC / HKDF / base64 / `exportKey`）归 `@walnut/crypto-sdk`。
+> - 真实运行端 v3 E2E 的最终证据以 `round12-final-report.md` 为准（task-125 在途，本页未更新）。
 
 ## 1. 到了什么、没到什么
 

@@ -75,7 +75,7 @@ UI 层（apps/admin · apps/miniapp · apps/mobile-app · apps/desktop 渲染层
 > **2026-12-20 Round13 状态**：本组有两个子包 —— `@walnut/request`（三端默认接入：admin `./axios`、mobile-app `./fetch`、
 > miniapp `createBusinessRuntime` + axios 胶水）与 `@walnut/error-presentation`（90 码表现表 / 三端 override / 会话终态文案；
 > 纯数据 + 纯函数，只依赖 `@walnut/contract`，本轮只建表不接三端，接线由后续 B2 任务完成）。
-> 认证 / 加密 / 存储 SDK 均已落地在 `packages/platform-any/sdk/{auth,crypto,storage,device}`（不在本组）；`@walnut/auth-sdk`
+> 认证 / 加密 / 存储 SDK 均已落地在 `packages/platform-any/sdk/{auth,crypto,storage,sign,session-key,device}`（不在本组）；三套端消费矩阵与「不接的包」豁免见 [SDK 与业务包消费矩阵](../../apps/docs/src/zh-CN/content/shared/sdk-consumption.md)；`knip:packages` 是非阻塞定期复审项（不是门禁）。`@walnut/auth-sdk`
 > 三端接入并实现 request 的 `SessionPort`，业务层不反向依赖它。业务层不因 SDK 落地改变准入——只收真实跨端业务编排。
 
 ## 6. 与其他目录组的对照

@@ -1,5 +1,7 @@
 # 浏览器端（admin-web）路线图
 
+> **最终收尾（当前事实）**：v2 是唯一回退；v3 / v3-pre / 响应签 v3 已落盘、开关默认 `off`；设备身份 SDK 三端收编、server legacy 已删；错误码 UI（B2）在途。详见 [签名与加密体系](/content/shared/sign)、[SDK 消费矩阵](/content/shared/sdk-consumption) 与 [路线图总览](./index)。
+
 > **定位**：`apps/admin` 浏览器 SPA 的载体路线图。它是管理员与普通用户共用的 Web 入口（2026-12-16
 > 起承载 `admin + app` 双 realm），不是 C 端独立站点。共享前置、realm 与 clientType 的口径见
 > [路线图总览](./index.md)；Auth 内核与批次见 [Auth 路线图](./auth.md)。

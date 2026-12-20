@@ -273,14 +273,12 @@ active ──clear / 会话变化──▶ 本地清空；在途操作 → sessi
 
 ## 已知限制 / 待办
 
-- 客户端尚未接入：admin-web / admin-desktop / miniapp / mobile 的 adapter（IDB / 封存槽 / transport / 组合根
-  生命周期接线）由后续客户端任务完成；本包只提供核心与端口。
+- 客户端已接入（Round12 收尾）：admin / desktop（组合根 + IDB 槽）、miniapp（纯 JS P-256 + 加密封存槽）、mobile（WebCrypto / Keystore 槽 + pure-js fallback）；本包只提供核心与端口。`SIGN_V3_MODE` 默认 `off`；是否启用 v3 由端组合根按开关与 40125 / 40129 自愈决定。
 - 跨标签：本包只保证**单实例**单飞；Web Locks / BroadcastChannel / IDB 事务 CAS 在 adapter 落地前，多标签
   同时首次 ensure 由服务端锁 + 幂等 register 兜底：同 kid 已被服务端 active 时，ensure / challenge 40127 会按
   status adopt 为本地 active（不再死锁）；不同 kid 的 active 属于丢钥，按 `key-lost` 重登处理。仍建议 adapter
   注入 `locks` + 广播减少竞争与额外 RTT。
-- 匿名 / pre-auth v3（未登录请求）不在本包；ADR 0055 当前 v3 仅已登录。若 pre-auth 设计追加匿名 key，
-  将另扩展（不建议把匿名单 `sid` 混入本管理器）。
+- pre-auth（未登录 `pk1-` / `v3-pre`）不在本包：协议在 `@walnut/sign-sdk/protocol`、服务端与 admin 组合根；本包只管已登录的每会话 `sk1-`。不要把手写匿名 key 混入本管理器。
 - 不自动定时 rotate；不提供 `revokeAll`（服务端会话清理即 key 随记录消失）；`expiresAt` 仅 GC 提示。
 - 轮换在途候选若 `store.replace` 在服务端成功后持续失败：`rotate` 抛 `store-unavailable`
   （reason `rotate-commit-failed`），候选保留在记录中，由下次 `ensureRegistered` / `reconcile` 提升；

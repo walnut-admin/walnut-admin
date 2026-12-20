@@ -1,8 +1,7 @@
 # `@walnut/crypto-sdk`
 
 > **无状态密码学机制 SDK**（`packages/platform-any/sdk/crypto` → `@walnut/crypto-sdk`，`0.3.2`，private，随仓库单一 fixed 组发版）。
-> 2026-12-19 Round3 经用户批准作为 SDK 准入例外落地：当前真实客户端消费者只有 admin（服务端为 v1 wire 对端），
-> **先做内部 core**，不承诺对外稳定公共 API；storage / auth SDK 落地后按需复用。
+> 2026-12-19 Round3 经用户批准作为 SDK 准入例外落地；**Round12 收尾起三套端（Web+Desktop、miniapp、mobile）均已直接消费**（device / session-key / sign / storage / auth / request 共用原语与 `exportKey` helper）。仍**先做内部 core**，不承诺对外稳定公共 API。
 >
 > 它只回答「怎么算」：AES-256-GCM / RSA-OAEP-SHA256 / **ES256（P-256）** 原语、字节 / base64 编码、v1 字段信封编解码、
 > 混合信封的 `seal` / `open`、单步握手命令、typed errors、KAT。RSA 另有 **WebCrypto 优先的 `RsaProvider`** 与

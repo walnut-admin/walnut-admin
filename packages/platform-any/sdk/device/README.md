@@ -7,6 +7,8 @@
 > 运行时仅依赖 `@walnut/crypto-sdk`（RSA-OAEP / v1 字段信封原语，构建内联）；存储 / 传输 / RNG / 时钟 /
 > `normalizeError` 全部端口注入。**不 import** `sign-sdk` / `auth-sdk` / `request` / `storage-sdk` / `api-types`。
 
+> **当前状态（Round12 收尾）**：三套端已收编（admin / desktop、miniapp、mobile）；旧 PoP / v1 解包 / RSA 生命周期副本已删或降为 adapter；核心包 **80 tests**。
+
 ## 它是什么 / 不是什么
 
 **是**：设备身份域的一套状态机——`Device ID` 客户端 `ensure / reset`；设备 RSA（RSA-OAEP-SHA256 2048、
@@ -234,39 +236,27 @@ challenge {rsaPubKey, force}
 
 adapter 归一示例（**数字码表不进 SDK**）：`normalizeError: (error, operation) => { const code = error?.code; if (code === 40099) return new DeviceIdentityError('challenge-rejected', undefined, { operation, serverCode: code }); … }`。
 
-## 三端迁移映射（本轮不改三端）
+## 三端收编（已完成）
 
-| 端              | 现状                                                                                                                                         | 迁移到 SDK                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| admin / desktop | `sign-initial-pop.ts`（PoP + preauth）；`app-security.ts`（keypair / rotate / reset / `getSignAesKey`）；`app-geo-ip.ts`；`sign-recovery.ts` | `registerSignPublicKeyWithProof` → `runSignInitialPop` / `ensureSigningMaterial`；preauth 用 `popExtensions`；keypair：`@walnut/client/persistent/rsa-keypair` 适配 `DeviceKeyStorePort<CryptoKey>` + `createWebCryptoDeviceKeyCryptoPort()`；`sendRsaPubKeyToServer` → `registerKey`；`rotateDeviceRsaKeyPair` → `rotateKey`；`resetSignKey` → `resetKey`；`getSignAesKey` → `ensureSigningMaterial({ force: true })` + auth-sdk coordinator；`resetDeviceRsaKeyPair` → `removeLocalKey`；`app-geo-ip` → `DeviceIdPort`（`ensure / resetDeviceId / resetDeviceIdentity`）；`sign-recovery` 保留 40119 UI / fresh-login 判据，错误码映射成 SDK 分类；字段解密用 `getActivePrivateKey()` + `decryptResponseValue`（策略留 admin） |
-| miniapp         | `utils/device-rsa.ts`、`api/sign-handshake.ts`、`api/device.ts`、`utils/v1-envelope.ts`                                                      | `wxEncryptedStorage` + `DEVICE_RSA_STORAGE_KEY` 适配 `DeviceKeyStorePort`；纯 JS provider `createRsaProvider({prefer:'pure-js', fallback})` + `createDeviceKeyCryptoPort(provider, { decryptResponseField: v1 解包 })`；wx 随机池 → `random` 端口；`ensureDeviceRegistered` → `DeviceIdPort` + `ensureDeviceId`；`sign-handshake` 协议 → root（`autoRecover:'reset-once'` 对应现行自动 reset；会话级闸门 / 恢复页 / `SIGN_FREE_URLS` 留端）；`fetchAesKey` 的解密失败重登记由 SDK 内置一次重试；删除 `pendingRegister` / `pendingEnsure` 重复单飞；`v1-envelope.ts` 暂留到 crypto-sdk provider 句柄入口；`auth-client` provider → `createSignMaterialProvider(identity)`                                                         |
-| mobile-app      | `crypto/device-rsa.ts`、`crypto/mobile-crypto-session.ts`、`crypto/v1-response.ts`、`api/device.ts`、`crypto/runtime.ts`                     | Keystore `SessionStore` 安全槽 → `DeviceKeyStorePort`（读入时补 `expiresAt = createdAt + 30d`、`kid` 可缺省）；`runtime` → `DeviceKeyCryptoPort`（`decryptResponseField` 注入 `v1-response`）；`performHandshake` → root；40099 / 40012 / 40605 的一次重试、refresh、`recoverCrypto`、`sign`、`refreshSession` 留 mobile / request；`resetSigningKey` → `resetKey`；`resetDeviceIdentity` → root；`material / inFlight / boundSessionKey / generation` 交给 SDK + auth-sdk coordinator（迁移时补 `signMaterial` 配置）；`v1-response.ts` 暂留至 crypto-sdk 上提                                                                                                                                                                  |
+> **状态：Round12 收尾已三端收编**（admin/desktop、miniapp、mobile）；旧 PoP / v1 解包 / RSA 生命周期副本已删除或收缩为 adapter；核心包 **80 tests**。集成细节见 gitignored 的 `verification-artifacts/2026-12-21-round12/reports/device-identity-sdk-integration-report.md`。
 
-三端都要改的 wiring：`createDeviceIdentity(...)` 实例由组合根创建一次；`DeviceHandshakeTransport` 把业务码经
-`normalizeError` 归一；`popExtensions` 仅 admin preauth 使用；`auth-client` 用 `createSignMaterialProvider(identity)`
-（不再自建 `pendingEnsure` / `inFlight`）；`getActivePrivateKey()` 仅交给字段解密 adapter（不扩散成 `decryptField`）。
+| 端              | 落点（adapter / app 编排壳）                                                                                                       | 说明                                                                                                                                                            |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| admin / desktop | `apps/admin/src/store/modules/app/device-identity.ts`、`device-pop-adapter.ts`、`app-security.ts`、`app-geo-ip.ts`                 | SDK 单例 + 端口（DeviceId / KeyStore / WebCrypto / transport）；pre-auth 扩展搬到 `device-pop-adapter`；`sign-initial-pop.ts` / `sign-aes-key-recovery.ts` 已删 |
+| miniapp         | `apps/miniapp/src/utils/device-rsa.ts`（wx adapter）、`api/sign-handshake.ts`、`api/device.ts`、`utils/device-v1.ts`               | 生命周期归 SDK；`v1-envelope.ts` 已删，解包走 `crypto-sdk` provider 入口；onHide 走 `forgetCachedKey`                                                           |
+| mobile-app      | `apps/mobile-app/src/crypto/device-rsa.ts`（Keystore adapter）、`mobile-crypto-session.ts`、`api/device.ts`、`crypto/device-v1.ts` | Keystore 保根 + 规范 v1 解包；`v1-response.ts` 已删；Device ID 走 `createDeviceIdManager`                                                                       |
 
-## 未决 / 待上提项（本轮未改 contract / crypto-sdk / 三端）
+**实现偏差 / 新增选项**（为保留旧时序与语义）：`ensureRegistered`、`useCurrentKeyAsPreviousProof`、`keepSigningMaterial`、`forgetCachedKey`、`DeviceV1AesGcmPort`；Device ID 判据委托 `@walnut/contract/device`（`d1_` + 32 hex 唯一真源）；`@walnut/crypto-sdk` 增 `RsaProvider` 句柄版 v1 入口。**未改 wire / 服务端协议**。
 
-1. **`isValidDeviceId` / `WALNUT_DEVICE_ID_PREFIX` 上提 `@walnut/contract`**：当前 SDK 内置与 server
-   `apps/server/libs/const/src/app/device.ts` 同口径的 predicate（`d1_` + 32 位小写 hex），并允许经
-   `isValidDeviceId` option 注入未来 contract 版本。上提后建议 root 默认改 import contract（并加 `@walnut/contract`
-   dependency）；本轮未改 contract，避免越界。
-2. **`@walnut/crypto-sdk` v1 解包补 `RsaProvider` / `RsaPrivateKeyHandle` 句柄入口**：当前 `decryptResponseField`
-   只接 `CryptoKey | PEM string`。WebCrypto provider 由 `createDeviceKeyCryptoPort` 自动桥接；pure-JS / mobile 的
-   `RsaPrivateKeyHandle` 需 adapter 注入 `decryptResponseField`（`v1-envelope` / `v1-response` 副本暂不能删）。
-   上提后删除注入与副本。
-3. **admin pre-auth B2（`preAuthKey`）**：核心包不拥有 P-256 / preauth 状态；通过 `popExtensions.challengeExtra /
-   initialExtra` 透传字段（transport 把 `extra` 合并进 body），`preauth-key.ts` 的存储 / 签名 / 清理仍留 admin。
-4. **mobile / miniapp 内存-only 关闭**：`closeDeviceRsaMemory`（onHide 丢内存引用、不删磁盘）当前无对应 API；
-   可后续在 `/key` 增加 `forgetKeyCache()` 或由 adapter 在 onHide 丢弃实例（本包保留为待办）。
-5. **多标签 / 跨实例**：本包只保证单实例单飞；Web IDB CAS / Web Locks / BroadcastChannel 清理广播由 adapter 落地。
-6. **`pendingCommit` 内存态**：换钥 server 已接受但本地提交失败时有效；进程重启前未重试提交则退回丢钥重置边界。
-7. **`rotateKey` 的歧义网络失败**：候选未落盘；若 server 实际已接受而响应丢失，下一次会走旧 proof 失败 → reset
-   （与 admin 现有 `rotateDeviceRsaKeyPair` 同边界）；后续可评估候选持久化 / 对账。
-8. **三端收编 / 文档更新**：本包未改 admin / miniapp / mobile / server / sign-sdk / contract；`sdk/README.md`、
-   `shared/sign.md`、ADR 0056 状态与 `tooling/scripts/src/lib/sdk-bundle.ts` 的 `SDK_BUNDLE_SPECS` 收编由后续任务做
-   （本包 `scripts/bundle-spec.ts` 自持 spec，与 session-key 同法）。
+## 已知限制 / 后续（不在本轮范围）
+
+1. **设备 key 绑定 / 设备证明**：每请求设备私钥签名、公钥指纹进会话；Play Integrity / App Attest / DeviceCheck 未接（P2）。
+2. **mobile 真 Keystore RSA / kid 轮换**：当前 Keystore 保 AES 根 + 规范 AAD；真 Keystore RSA 与 kid 轮换未做。
+3. **`apps/server` 仍保留一份 `d1_` 判据副本**（`libs/const/src/app/device.ts`）：后续可 re-export `@walnut/contract/device` 并把 e2e drift 真源指 contract。
+4. **真 DevTools / AVD smoke 与最终 E2E** 由 Round12 收尾验证记录；单测 / 类型 / lint / 构建已过。
+5. **单实例单飞**：多标签 / 跨实例由 adapter 的 IDB CAS / Web Locks / BroadcastChannel 兜底（不属本包）。
+6. **`rotateKey` 歧义网络失败 / `pendingCommit`**：见源码注释；当前与 admin 既有边界一致。
+7. **miniapp / mobile 纯 JS AES 两份实现**（`apps/miniapp/src/utils/aes-gcm.ts` 与 `apps/mobile-app/src/crypto/purejs-aes-gcm.ts`）仍留端；后续可评估下沉 `@walnut/crypto-sdk` 子路径。
 
 ## 构建 / 验证 / 测试
 

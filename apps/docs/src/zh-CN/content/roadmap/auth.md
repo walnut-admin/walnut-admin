@@ -13,27 +13,27 @@ owner: lead
 
 **工程主线已收口**：统一 OPAQUE 登录面、双域（admin-web / admin-desktop）+ app realm 能力矩阵、标准 CAP 与小程序 WXWebAssembly、中立 QR 同域确认、Policy Center（observe / enforce + fail-closed）、多实例工程前置、TOTP 防重放、app 账号互联 / MFA、桌面 loopback 渐进增强、统一 env 治理均已落地。审计登记的工程项已关闭；证据与外部门禁见 [Auth 审计收口报告](/content/reports/auth-audit-2026-12)。
 
-| 能力       | 当前状态（现在时）                                                                                                                                          |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 登录协议   | 统一 OPAQUE（`opaque-v1`）、邮箱 / 短信 OTP、Google FedCM、GitHub / Gitee OAuth；app 账号密码已硬切移除                                                     |
-| 令牌与会话 | AT + RT 行级轮换、Redis 在线会话、`sid` 关联、绝对 TTL、reuse detection、会话列表 / 按 sid 踢 / 全端登出                                                    |
-| 多端边界   | realm 隔离保留；`clientType` 管端、RBAC 管功能；admin-web / admin-desktop 双域；miniapp / mobile 走 app realm                                               |
-| 第二因子   | TOTP（永不重显 secret、备用码、时间步防重放）、WebAuthn、MFA step-up                                                                                        |
-| 风控 / CAP | 服务端 CAP / Device / Sign / Risk 守卫；Policy Center 安全族 enforce-only；风险与挑战在服务端判定                                                           |
-| 请求签名   | v2 生产默认；v3（每会话 P-256）与 v3-pre（未登录）已落盘，`SIGN_V3_MODE` 默认 `off`；响应签 `resp-v3` 默认 `off`；见 [签名与加密体系](/content/shared/sign) |
-| 多实例     | 共享 CAP 存储、跨实例失效、实例身份 / 心跳、nginx / SSE、观测基线已就绪；**实际多副本部署与 30 天观察是外部发布门禁**                                       |
+| 能力       | 当前状态（现在时）                                                                                                                                                                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 登录协议   | 统一 OPAQUE（`opaque-v1`）、邮箱 / 短信 OTP、Google FedCM、GitHub / Gitee OAuth；app 账号密码已硬切移除                                                                                                                                                          |
+| 令牌与会话 | AT + RT 行级轮换、Redis 在线会话、`sid` 关联、绝对 TTL、reuse detection、会话列表 / 按 sid 踢 / 全端登出                                                                                                                                                         |
+| 多端边界   | realm 隔离保留；`clientType` 管端、RBAC 管功能；admin-web / admin-desktop 双域；miniapp / mobile 走 app realm                                                                                                                                                    |
+| 第二因子   | TOTP（永不重显 secret、备用码、时间步防重放）、WebAuthn、MFA step-up                                                                                                                                                                                             |
+| 风控 / CAP | 服务端 CAP / Device / Sign / Risk 守卫；Policy Center 安全族 enforce-only；风险与挑战在服务端判定                                                                                                                                                                |
+| 请求签名   | v2 生产默认与**唯一回退**；v3（每会话 P-256）与 v3-pre（未登录）已落盘，`SIGN_V3_MODE` 默认 `off`；响应签 `resp-v3` 默认 `off`；server legacy（v1 验签 / `SIGN_V2_MODE` 双读 / 旧 `SIGN_TICKET` cookie / 旧头）已删除；见 [签名与加密体系](/content/shared/sign) |
+| 多实例     | 共享 CAP 存储、跨实例失效、实例身份 / 心跳、nginx / SSE、观测基线已就绪；**实际多副本部署与 30 天观察是外部发布门禁**                                                                                                                                            |
 
 ## 下一步
 
-| 优先级 | 项                                                                                                             | 依赖                   | 验收                                                                                                          |
-| ------ | -------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
-| P0     | **外部发布门禁**：真机验收（mobile CAP / OPAQUE、miniapp iOS / Android）、Chromium LNA / SmartScreen / OS 深链 | 真机 / 签名 / 发布流程 | 清单逐项勾选，见 [移动端真机验收清单](/content/plans/mobile-app-real-device-acceptance-checklist)             |
-| P0     | **多副本部署与 staging 演练**、30 天生产观察                                                                   | 部署拓扑 / LB / 观测   | 见 [Auth 多实例就绪评估](/content/plans/auth-multi-instance-readiness)                                        |
-| P1     | **v3 / pre-auth 灰度**：按 `off → observe → prefer → required` 推进；回滚反向                                  | 真运行端 E2E、开关评审 | 见 [签名与加密体系](/content/shared/sign) 与 [V3 / pre-auth 验证快照](/content/reports/round12-v3-validation) |
-| P1     | **响应签 `resp-v3` 灰度**：服务端 `prefer` → 端 `prefer` → 端 `required`                                       | 三套端真实 E2E         | Policy Center `auth.response-sign.runtime` 与开关说明                                                         |
-| P1     | **错误码三套端统一处置 + 设备禁用 / 被锁流程**                                                                 | 错误码策略表与 UI      | 见 [错误码总览](/content/errors/)、[流程总览](/content/flows/)                                                |
-| P2     | 多端 SDK 消费与分层收口（设备身份 SDK 三端收编、签名 / 原语归位）                                              | 各端适配               | 见 [客户端 JSSDK 路线图](/content/roadmap/client-sdk)                                                         |
-| P2     | 旧行 / 旧配置 / 兼容面清理；残余人审项                                                                         | 发布节奏               | 见 [架构待办](/content/monorepo/architecture-todo)                                                            |
+| 优先级 | 项                                                                                                                                                   | 依赖                   | 验收                                                                                                          |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| P0     | **外部发布门禁**：真机验收（mobile CAP / OPAQUE、miniapp iOS / Android）、Chromium LNA / SmartScreen / OS 深链                                       | 真机 / 签名 / 发布流程 | 清单逐项勾选，见 [移动端真机验收清单](/content/plans/mobile-app-real-device-acceptance-checklist)             |
+| P0     | **多副本部署与 staging 演练**、30 天生产观察                                                                                                         | 部署拓扑 / LB / 观测   | 见 [Auth 多实例就绪评估](/content/plans/auth-multi-instance-readiness)                                        |
+| P1     | **v3 / pre-auth 灰度**：按 `off → observe → prefer → required` 推进；回滚反向                                                                        | 真运行端 E2E、开关评审 | 见 [签名与加密体系](/content/shared/sign) 与 [V3 / pre-auth 验证快照](/content/reports/round12-v3-validation) |
+| P1     | **响应签 `resp-v3` 灰度**：服务端 `prefer` → 端 `prefer` → 端 `required`                                                                             | 三套端真实 E2E         | Policy Center `auth.response-sign.runtime` 与开关说明                                                         |
+| P1     | **错误码三套端统一处置 + 设备禁用 / 被锁流程**：`@walnut/error-presentation` 已建包；Web+Desktop / miniapp / mobile 接线与设备页 **B2 在途**         | 错误码策略表与 UI      | 见 [错误码总览](/content/errors/)、[流程总览](/content/flows/)                                                |
+| 已完成 | 多端 SDK 消费与分层收口：device SDK 三端收编、sign-sdk `/protocol` `/request` `/response` 拆分、原语 / `exportKey` 归 crypto-sdk、server legacy 删除 | —                      | 见 [客户端 JSSDK 路线图](/content/roadmap/client-sdk)、[测试总览](/content/testing/)                          |
+| P2     | 残余旧行 / 旧配置清理；SDK 消费矩阵与定期复核；残余人审项                                                                                            | 发布节奏               | 见 [架构待办](/content/monorepo/architecture-todo)                                                            |
 
 ## 暂缓与触发条件
 

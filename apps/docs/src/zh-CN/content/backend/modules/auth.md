@@ -7,6 +7,10 @@
 已知缺陷的登记与裁决见
 `apps/server/apps/api/test/api/DESIGN-ISSUES.md`（下文以 `P?-?` 引用条目号）。
 
+> **最终收尾（当前事实；下方 Round 段为过程记录，冲突时以本行与 [签名与加密体系](/content/shared/sign) 为准）**：
+> server legacy 已删——v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 缺失 / 未知 → 40112；**v2 是唯一回退**。
+> 会话 P-256 v3（`sk1-`）/ pre-auth（`pk1-` / `v3-pre`）已落盘，`SIGN_V3_MODE` 默认 `off`；响应签 v3 / 错误壳 / 设备绑定已落盘（默认 `off`）；`@walnut/sign-sdk` 拆 `/protocol` `/request` `/response`、原语与 `exportKey` 归 `@walnut/crypto-sdk`；`@walnut/device-identity-sdk` 已三端收编（旧 PoP / v1 解包副本已删）。
+>
 > **2026-12-16 注**：2026-12-15 夜间全量审计的变更已同步到本页对应小节（生产准入
 > fail-closed、OAuth / Google 服务自管事务、OTP `adminSignup` 与失败补偿、seed 最小权限矩阵、
 > MFA verified 按 sid）；历史修复注记保留。剩余项见 [评审快照](../../reports/review/backend/auth-module-audit-2026-12-15.md) 与 [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md)。
@@ -45,7 +49,7 @@
 
 > **2026-12-20 Round8 收尾（改密 reauth proof，review 后收窄）**：`POST /auth/opaque/user/change-password/finish` 显式声明 `reauthOperation: 'change-password'` —— **仅当账号无任何可用 step-up 方式**（`getUserAvailableMethods(...).length === 0`）时，同一请求体内有效的一次性 reauth ticket（`assertReauthTicket`，只验不消费）才视为 `X-Sign-Ticket` 的等价 sensitive proof；`consumeReauthTicket` 仍由该 handler 唯一消费。**OTP-only app 用户**（无 security email / phone / TOTP 等）完成 OTP reauth 后可直接改密，不再 `40000 noVerifyMethodAvailable`。**有 email / phone / TOTP 等可用方式时仍要求 `X-Sign-Ticket`（40119 + challenge），即使带有效 reauth ticket**；**仅此端点声明**，其他高敏端点不默认放宽；无 / 无效 / 过期 / 跨设备 / 错操作 reauth ticket 仍走原 step-up（无可用方式 → 40000 `noVerifyMethodAvailable`；有可用方式 → 40119 + challenge）。**审计**未新增独立「reauth-equivalent」事件，沿用 `reauth_verify`（签发 ticket）+ `security_policy`（updatePass）+ 操作日志。上方 Round7 的「与 reauth ticket 叠加」口径以此为准。
 
-> **2026-12-20 Round12（工作区 WIP，未提交 / 未发布；`SIGN_V3_MODE` 默认 `off`）**：auth 侧新增**会话 P-256 key（Sign v3）生命周期** —— `POST /auth/session-key/{challenge,register,rotate}`、`DELETE /auth/session-key`、`GET /auth/session-key/status`；`AuthSession` 记录增 `sessionKeys`（`state` / `activeKid` / keys / retiring，**不新增 DB 迁移**）；`AuthSessionKeyService` / `AuthSessionKeyController`（auth 模块）与 `SignV3Verifier` / `SignV3PreAuthVerifier`（guards）负责 v3 / v3-pre；新增 **40125–40129** + `meta.reason`。`off` 下 v3 / v3-pre → 40129；`required` 下已认证 v2 / 匿名 v2 → 40125（**MFA-pending 有界宽限**）；`observe` / `prefer` 接受 v3 / v3-pre，匿名 v2 仍可用。pre-auth 的 `pk1-` 复用 `/security/sign/{challenge,initial}` 可选 `preAuthKey`，不新增端点。**MFA-pending 宽限的最终目标语义是服务端状态（`state=none` + fresh 5min + 本会话 MFA 未完成 + fail-closed），不看 AT `mfaVerified`（设备信任）**；独立 review 的 V3R-01…07：**7 项均已修并验证（跨层）**。admin preauth 客户端（task-106）已交报告（真实 WebCrypto + 真实 HTTP 3/3；无真实浏览器 E2E）；miniapp E2E 修复（task-105）已修并真 DevTools 复验 7/7。详见 [ADR 0055](../../adr/0055-session-p256-v3-request-signing.md)、[签名与加密体系](../../shared/sign.md) §7.7、[Round12 验证快照](../../reports/round12-v3-validation.md)。
+> **2026-12-20 Round12 最终收尾（已提交本分支；`SIGN_V3_MODE` 默认 `off`）**：auth 侧新增**会话 P-256 key（Sign v3）生命周期** —— `POST /auth/session-key/{challenge,register,rotate}`、`DELETE /auth/session-key`、`GET /auth/session-key/status`；`AuthSession` 记录增 `sessionKeys`（`state` / `activeKid` / keys / retiring，**不新增 DB 迁移**）；`AuthSessionKeyService` / `AuthSessionKeyController`（auth 模块）与 `SignV3Verifier` / `SignV3PreAuthVerifier`（guards）负责 v3 / v3-pre；新增 **40125–40129** + `meta.reason`。`off` 下 v3 / v3-pre → 40129；`required` 下已认证 v2 / 匿名 v2 → 40125（**MFA-pending 有界宽限**）；`observe` / `prefer` 接受 v3 / v3-pre，匿名 v2 仍可用。pre-auth 的 `pk1-` 复用 `/security/sign/{challenge,initial}` 可选 `preAuthKey`，不新增端点。**MFA-pending 宽限的最终目标语义是服务端状态（`state=none` + fresh 5min + 本会话 MFA 未完成 + fail-closed），不看 AT `mfaVerified`（设备信任）**；独立 review 的 V3R-01…07：**7 项均已修并验证（跨层）**。**收尾删除 server legacy（v1 / `SIGN_V2_MODE` / 旧 `SIGN_TICKET` cookie / 旧头），v2 是唯一回退；`SIGN_V3_MODE` 只读 `app.signV3`。** 详见 [ADR 0055](../../adr/0055-session-p256-v3-request-signing.md)、[签名与加密体系](../../shared/sign.md)、[V3 / pre-auth 验证快照](../../reports/round12-v3-validation.md)。
 
 源码入口：数据面在 `apps/server/libs/auth/src/`（service / strategy / module），HTTP 面在
 `apps/server/apps/api/src/modules/auth/`（controller + passport mixin guard；controller 清单以
@@ -744,7 +748,7 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 
 ### 3.7 会话 P-256 key（Sign v3）生命周期（Round12，默认 `off`）
 
-> 2026-12-20 工作区 WIP（未提交 / 未发布）；`SIGN_V3_MODE` 默认 `off`，v2 仍是生产默认。详细错误码见 [认证与权限错误码目录 §2.2](../permissions/error-codes.md#catalog) 与 [设备与请求安全 §5.4.4–5.4.6](../permissions/request-security.md#signing)。
+> 已提交本分支（未合并 / 未发布）；`SIGN_V3_MODE` 默认 `off`，v2 仍是生产默认、唯一回退。server legacy 已删（全局收尾事实见本页顶部）。详细错误码见 [认证与权限错误码目录](../permissions/error-codes.md) 与 [设备与请求安全](../permissions/request-security.md#signing)。
 
 - **存储**：不新增 DB 迁移；`AuthSession`（Redis 会话记录）增加 `sessionKeys`：`state`（`none` / `active` / `revoked`）、`activeKid`、keys（`kid` / SPKI / 指纹 / 注册时间）、retiring（旧钥 `retireAt`）。会话记录保留原 TTL / 绝对上限口径；服务端只见公钥。
 - **接口（auth 模块，非 security controller）**：`POST /auth/session-key/challenge`（`purpose: register|rotate`，120s 一次性 `GETDEL` + 120s challenge）、`POST /auth/session-key/register`、`POST /auth/session-key/rotate`、`DELETE /auth/session-key`、`GET /auth/session-key/status`。全部 `@AuthenticatedOnly` + 设备绑定（`resolveSignDeviceSource`；失败 40605），realm 接受 admin / app、四端可用；`challenge` / `register` / `status` 为 SignFree（仍要求 AT），`rotate` / `revoke` 走正常签名链。`challenge` / `register` / `rotate` 每 handler 20 次 / 60s / IP。
@@ -752,7 +756,7 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 - **轮换 / 撤销**：`rotate` 需新钥 PoP + 旧钥 proof；旧 key 120s `retiring` 宽限，新 key active；`revoke` 置 `state=revoked`、后续 v3 40127；`DELETE` 幂等；**v2 会话仍可用**（撤销的是 v3 key，不清会话）。**review 修复**：V3R-03（歧义 rotate 保留候选、`rotate-ambiguous` retryable）与 V3R-04（pending + active 自动对齐）已修（dist 14/14）；V3R-02 跨层已修：SDK（task-108）+ request/admin（task-110）+ mobile/miniapp（task-111/112），`rotation_in_progress` → business 不终态。
 - **鉴权 / 生命周期联动**：`sid` 取 AT，设备取服务器解析（不信任 body / 头）；refresh 同 sid 不换 key；登出 / 撤销 / 踢出清 `sessionKeys` 与客户端本地私钥；客户端登出 best-effort `DELETE /auth/session-key`。**MFA-pending 宽限**的最终目标看服务端状态（`state=none` + fresh ≤5min + 本会话 MFA 未完成 + fail-closed），**不看 AT `mfaVerified`**；**V3R-01 服务端已修（task-107）**：读 `AuthSession` + 本会话 MFA verified cache；40125 `meta` 增 `graceReason`；单测 + 真实 HTTP 8/8 覆盖 post-MFA untrusted / active+untrusted / fresh pending / seed cache 后 40125；未加显式 `mfaPending` claim。**客户端 helper 已修（task-110：admin 删除 `mfaVerified` 预判；post-MFA untrusted 可登记）**。
 - **pre-auth（未登录）不在本模块**：`pk1-` 由 `/security/sign/{challenge,initial}` 可选 `preAuthKey` 登记，`SignV3PreAuthVerifier` 验签；仅 admin-web / admin-desktop 未登录，native 保持 sign-free（见 security 模块 §2.6）。
-- **模式**：`SIGN_V3_MODE=off|observe|prefer|required`，**默认 `off`**；`off` → v3 / v3-pre 40129；`observe` / `prefer` 接受 v3 / v3-pre；`required` → 已认证 v2（非宽限）/ 匿名 v2 → 40125。`SIGN_V2_MODE=off` 强制 v3 `off`。**本轮未开启非 off 模式，未发布。**
+- **模式**：`SIGN_V3_MODE=off|observe|prefer|required`，**默认 `off`**；`off` → v3 / v3-pre 40129；`observe` / `prefer` 接受 v3 / v3-pre；`required` → 已认证 v2（非宽限）/ 匿名 v2 → 40125。`SIGN_V2_MODE` 已删除、不再与 v3 联动；v2 是唯一回退。**未开启非 off 模式，未发布。**
 
 ## 4. 外部 OAuth
 

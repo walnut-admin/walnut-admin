@@ -2,7 +2,7 @@
 
 > **现行总览**：签名 / 加密 / 密钥体系、现行数据流与 SDK 设计以 [签名与加密体系](../../shared/sign.md) 为准；本页只讲后端 Guard / 错误码等实现细节。
 >
-> **Round12 状态（2026-12-20 工作区快照，未提交 / 未发布）**：现行生产默认仍是 **Sign v2**；**v3（已登录 `sk1-`）与 pre-auth B2（admin/desktop 未登录 `pk1-` / `v3-pre`）已实现，但 `SIGN_V3_MODE` 默认 `off`、尚未切 `required`**。新增 40125–40129、5 个 session-key 端点、challenge/initial 可选 `preAuthKey`。独立 review 7 项均已修并验证（跨层），V3R-02 请求层 / admin 40127 分流、V3R-06 40112-on-v3 回退、V3R-01 客户端 helper 已由 task-110 修复（mobile / miniapp 已同步 task-111/112）；admin preauth 客户端（task-106）已交报告（真实 WebCrypto + 真实 HTTP 3/3，无真实浏览器 E2E）；miniapp E2E 修复（task-105）已修并真 DevTools 复验 7/7。细节、测试读数与未验边界见 [Round12 验证快照](../../reports/round12-v3-validation.md) 与 [ADR 0055](../../adr/0055-session-p256-v3-request-signing.md)。
+> **最终收尾（当前事实；下方 Round 段为过程记录）**：现行生产默认仍是 **Sign v2**（唯一回退版本）；**v3（已登录 `sk1-`）与 pre-auth B2（admin/desktop 未登录 `pk1-` / `v3-pre`）已落盘，`SIGN_V3_MODE` 默认 `off`**；新增 40125–40129、5 个 session-key 端点、challenge/initial 可选 `preAuthKey`。**server legacy 已删**：v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 只接受 `2` / `3`，缺失 / 未知 → 40112。响应签 v3 / 错误壳 / 设备绑定 / `auth.response-sign.runtime` 已落盘（默认 `off`）；SignGuard 已拆分。细节、测试读数与未验边界见 [V3 / pre-auth 验证快照](../../reports/round12-v3-validation.md) 与 [ADR 0055](../../adr/0055-session-p256-v3-request-signing.md)。
 
 > **定位**：一条请求在进入业务 handler 之前要穿过哪些闸，以及设备、风控、CAP、签名、敏感操作各自失败成什么码。
 > **读者**：排查 401/406 系列错误、调整 Guard 顺序、接新端或改请求签名的人。
@@ -35,7 +35,7 @@
 | 缓存 | `SECURITY:SIGN:AES_KEY:<deviceId>`                        | 设备级 AES 会话密钥，TTL = AT 有效期                                                                                                                                                                                                                                                           |
 | 缓存 | `SECURITY:SIGN:INITIAL_CHALLENGE:<challengeId>`           | Round6 R2 PoP 一次性挑战记录（绑定 deviceId / 公钥指纹 / force，120 秒、`GETDEL` 消费）                                                                                                                                                                                                        |
 | 缓存 | `SECURITY:SIGN:NONCE:<nonce>`                             | 已消费 nonce，TTL **660 秒**（P2-6：覆盖「未来时间戳 + nonce 窗口」，非 300 秒）；`SET NX EX` 原子写入                                                                                                                                                                                         |
-| 缓存 | `SECURITY:SIGN:TICKET:<deviceId>`                         | `SIGN_TICKET` cookie 的服务端值，首次请求自动签发                                                                                                                                                                                                                                              |
+| 缓存 | ~~`SECURITY:SIGN:TICKET:<deviceId>`~~                     | **已删除**（最终收尾）：旧 `SIGN_TICKET` cookie 机制随 server legacy 删除；一次性 `X-Sign-Ticket` 见下方 `SECURITY:SENSITIVE:TICKET:*`。                                                                                                                                                       |
 | 缓存 | `SECURITY:CAP_TOKEN:<deviceId>:<sha256(token) 前 16 hex>` | CAP 凭据校验结果，TTL = `min(ttl, 20min)` 秒                                                                                                                                                                                                                                                   |
 | 缓存 | `risk:failed_login:<identifier>:<deviceId>`               | 失败登录计数（Hash，15 分钟），达阈值临时封 IP                                                                                                                                                                                                                                                 |
 | 缓存 | `risk:ip_blacklist:<normalizedIp>`                        | 临时 IP 黑名单，TTL 1800 秒                                                                                                                                                                                                                                                                    |
@@ -188,7 +188,7 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 
 ### 5.4 签名 {#signing}
 
-> **现行生产默认协议是 Sign v2**（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`）。**Round12 已实现 Sign v3（已登录 `sk1-`）与 pre-auth `v3-pre`（admin/desktop 未登录 `pk1-`）**，但 `SIGN_V3_MODE` **默认 `off`**、未切 `preferred` / `required`；默认下 v2 行为不变。旧 v1 / native `signKey` / `SIGN_TICKET` cookie 目前仍在代码里（不是目标协议；清理见总览 §7.6）。
+> **现行生产默认协议是 Sign v2**（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`），也是**唯一回退版本**。**Sign v3（已登录 `sk1-`）与 pre-auth `v3-pre`（admin/desktop 未登录 `pk1-`）已落盘**，`SIGN_V3_MODE` 默认 `off`；`required` 下已认证 v2（非宽限）/ 匿名 v2 → 40125。**v1 / native `signKey` / 旧 `SIGN_TICKET` cookie / 旧头已删除**；`X-Sign-Version` 缺失 / 未知 → 40112，没有任何 env 能恢复 v1。响应签 v3 / 错误壳 / 设备绑定（`resp-v3`）已落盘，默认 `off`。见 [签名与加密体系](../../shared/sign.md)。
 > 密钥关系、请求 / 响应 / ticket 完整流程与 SDK 状态见 [签名与加密体系](../../shared/sign.md)；本页继续只讲后端 Guard 与实现细节。Round12 时点 / 读数 / 未验见 [验证快照](../../reports/round12-v3-validation.md)。
 
 #### 5.4.1 Sign v2（现行默认生产）

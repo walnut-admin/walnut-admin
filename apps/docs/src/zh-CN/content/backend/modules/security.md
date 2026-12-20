@@ -8,6 +8,11 @@
 本文写**当前实现**与部署前提。认证流程本身的端点与令牌语义见 [认证全链](./auth.md)；
 守卫链在 `apps/server/AGENTS.md` 里有简表，本文是展开版。
 
+> **最终收尾（当前事实；§2.3–§2.6 为过程记录，冲突时以本行与 [签名与加密体系](/content/shared/sign) 为准）**：
+> server legacy 已删——v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 只接受 `2` / `3`，缺失 / 未知 → 40112；**v2 是唯一回退**，没有任何 env 能恢复 v1。
+> `SIGN_V3_MODE` 仍为 `off|observe|prefer|required`、默认 `off`；SignGuard 已拆为 v2 / v3 / v3-pre verifier；`X-Sign-Ticket` 一次性头保留。
+> 响应签 v3（`resp-v3`）/ 错误壳 / 设备绑定 / Policy Center `auth.response-sign.runtime` 已落盘，默认 `off`；`@walnut/sign-sdk` 已拆 `/protocol` / `/request` / `/response`，原语与 `exportKey` 归 `@walnut/crypto-sdk`；`@walnut/device-identity-sdk` 已三端收编。
+
 ## 1. 全局 guard 链全景
 
 ### 1.1 顺序与职责
@@ -222,7 +227,7 @@ CUSTOM 改为部门清单后，角色成员变化不再影响同角色其他成�
 > 实现摘要见 [Round7 实现摘要](/content/shared/sign)；口径见[设备与请求安全 §5.4](../permissions/request-security.md#signing) 与 [ADR 0054（Accepted）](../../adr/0054-request-signing-hardening-v2-and-device-proof.md)。
 > **2026-12-20 Round8 收尾**：**默认 `SIGN_V2_MODE=required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试开关）、**SEC-5**（nonce 验签通过后才记录；`POST /security/sign/challenge` 20 次 / 60s / IP → 42900）、**OTP-only 改密 reauth ticket 等价 proof**（仅 `change-password/finish`，且仅账号无可用 step-up 方式时）、**sign / 响应签名指标**；见 §2.5 与 [Round7 实现摘要 §13](/content/shared/sign)。
 >
-> **2026-12-20 Round12（工作区 WIP，未提交 / 未发布）**：**已实现**每会话 P-256 v3（`sk1-`）、pre-auth B2（admin/desktop 未登录 `pk1-` / `v3-pre`）、`@walnut/session-key-sdk` 与 P-256 原语；新增 40125–40129。**`SIGN_V3_MODE` 默认 `off`，v2 仍是生产默认、未切 `required`**。独立 review 发现 3 P1 + 4 P2（V3R-01…07，含 MFA-pending 宽限只看 `mfaVerified`、rotate `40127` 被误终态、歧义丢新私钥）；**7 项均已修并验证（跨层）**，**V3R-02 请求层 / admin 40127 分流、V3R-06 40112-on-v3 回退、V3R-01 客户端 helper 已由 task-110 修复（mobile / miniapp 已同步 task-111/112）**；admin preauth 客户端（task-106）已交报告（真实 WebCrypto + 真实 HTTP 3/3，无真实浏览器 E2E）；miniapp E2E 修复（task-105）已修并真 DevTools 复验 7/7；细节与读数见 §2.6 与 [Round12 验证快照](../../reports/round12-v3-validation.md)。仍**未做**：非对称响应签 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限 / SDK 拆分与 legacy 清理 / 设备身份 SDK。
+> **2026-12-20 最终收尾**：每会话 P-256 v3（`sk1-`）、pre-auth B2（admin/desktop 未登录 `pk1-` / `v3-pre`）已落盘，`SIGN_V3_MODE` 默认 `off`、v2 仍是生产默认；review 7 项已修并验证（跨层）。**收尾变更**：server legacy 已删（v1 / `SIGN_V2_MODE` 双读 / 旧 `SIGN_TICKET` cookie / 旧头 / `deriveApiSignKey`）；`X-Sign-Version` 缺失 / 未知 → 40112；v2 是唯一回退；响应签 v3 / 错误壳 / 设备绑定已落盘（默认 `off`）；`@walnut/sign-sdk` 拆 `/protocol` `/request` `/response`、原语归 `crypto-sdk`；`@walnut/device-identity-sdk` 已三端收编；SignGuard 已拆分。仍**未做**：非对称响应签 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限 / 设备 key 绑定 / 设备证明。过程细节见 §2.6 与 [V3 / pre-auth 验证快照](../../reports/round12-v3-validation.md)。
 
 ### 2.1 签名原文
 
@@ -263,7 +268,7 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态body排序串|timestamp=<ms>|n
 
 ### 2.3 历史 v1 口径：nonce、时间窗与 Sign Ticket（v2 见 §2.4）
 
-> 以下为 Round7 之前的 **v1** 口径；v2 已改为 CANONICAL 10 字段 + 独立 nonce / 时间窗，见 §2.4。`SIGN_TICKET` 旧 cookie 目前仍在 v2 浏览器路径生效（legacy，待清理）。
+> 以下为 Round7 之前的 **v1** 口径（历史记录）；v1 / `SIGN_TICKET` 旧 cookie 已在最终收尾删除，当前口径见 §2.7 与 [签名与加密体系](/content/shared/sign)。
 
 - `X-Timestamp` 与服务端时间差超过 **5 分钟**（300000 ms）→ 40112（四端统一 browser 语义；旧 native 40113 不再用于时间戳）。
 - `X-Nonce` 必须是 **32 位十六进制**，否则 40112（格式校验先于签名比对）。
@@ -323,9 +328,17 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态body排序串|timestamp=<ms>|n
 - **SignGuard 拆分（第二批③，2026-12-20）**：`sign.guard.ts` 收薄为编排器（策略门 → 版本 / 降级门控 → verifier 分派 → 指标 / 失败归类）；协议校验在 `sign-v{1,2,3}.verifier.ts` / `sign-v3-preauth.verifier.ts`，请求归一在 `sign-request-normalizer.ts`（原 `sign-request-body.ts` 合入，导出名保留），ticket / crypto / 观测分别在 `sign-ticket.ts` / `sign-crypto.ts` / `sign-observability.ts`，共享类型在 `sign-shared-types.ts`。**构造器 / DI、守卫顺序、`req.walnutSignV2` 上下文形状、错误码与验签顺序不变**（纯移动）；单测 `sign.guard.spec` 57 + 新增专项 65、真实 API 6 spec 58/58、架构 344 passed / 1 skipped、types / build / 定向 lint 通过。
 - **模式（`SIGN_V3_MODE`，默认 `off`）**：`off` → v3 / v3-pre 40129、v2 照旧；`observe` / `prefer` → 接受 v3 / v3-pre、匿名 v2 仍可用；`required` → 匿名 v2 40125 `preauth_key_required`、已认证 v2 40125 `v3_required`（唯一例外 MFA-pending 有界宽限）、v3 / v3-pre 通过；`required` 下 v1 一律 40112（**V3R-05 已修**；`SIGN_V2_MODE=' OFF '` 归一为 off，强制 v3 off）。`SIGN_V2_MODE=off` 强制 v3 `off`。
 - **MFA-pending 宽限（最终目标语义）**：`required` 下已认证 v2 仅当服务端判断 `AuthSession.sessionKeys.state='none'` + `createdAt ≤ 5min`（refresh 不续期）+ 本会话 MFA 未完成（verified cache 未命中；`mfaSetup=false` 仅保留 fresh 登记窗口）+ 读取不失败（fail-closed）时放行；**不得用 AT `mfaVerified`（设备信任 `isTrusted`）**。**V3R-01 服务端已修（task-107）**：读 `AuthSession` + 本会话 MFA verified cache；40125 `meta` 增 `graceReason`；单测 + 真实 HTTP 8/8 覆盖 post-MFA untrusted / active+untrusted / fresh pending / seed cache 后 40125；未加显式 `mfaPending` claim。**客户端 helper 已修（task-110：admin 删除 `mfaVerified` 预判；post-MFA untrusted 可登记）**。
-- **响应签**：仍 HMAC v2（`v2.<e-epoch>.<hmac>`，`kid` 不是 `sk1-`）；v3 上下文以 `factor='session-key'` 进既有拦截器；pre-auth 不签。**非对称响应签 / 错误壳 / 匿名响应签未做。**
+- **响应签**：v2 为 `v2.<e-epoch>.<hmac>`（`kid` 不是 `sk1-`）；pre-auth 不签；另已落盘 `resp-v3` / 安全错误壳 / 匿名与 sign-free 设备绑定（`kRespDevice`）与 Policy Center `auth.response-sign.runtime`，默认 `off`，详见 §2.7 与 [签名与加密体系](/content/shared/sign)。非对称响应签未做。
 - **review 发现与状态（0 P0 / 3 P1 / 4 P2）**：V3R-01 MFA-pending 语义 —— **服务端已修**（task-107），客户端 helper 已修（task-110）；V3R-02 40127 全 terminal 误伤 `rotation_in_progress` —— **已修**（task-108 + task-110 + task-111/112；`rotation_in_progress` → business 不终态，admin rotate 预签解死锁）；V3R-03 rotate 歧义 rollback 丢新私钥 —— **已修**（task-108；dist 14/14）；V3R-04 pending+active 同 kid 死锁 —— **已修**（task-108；dist 14/14）；V3R-05 required 下 v1 / `' OFF '` 绕过 —— **已修**（task-107）；V3R-06 v3 收到 40112 不回退 —— **已修（task-110）**；V3R-07 throttle 覆盖 status / revoke —— **已修**（task-107）。
 - **测试读数（修复后、各报告时点）**：`session-key-v3.api-spec` 8/8、`sign-v3-preauth.api-spec` 6/6、旧安全 API 44/44、架构 344 passed / 1 skipped；server unit 77/77（mfa-pending 6、sign.guard 57、sign-v3 8、session-key.controller 2、optional-dependency 4）；session-key-sdk 49/49 + dist 14/14；客户端 admin 613 / client 139 / miniapp 759 + runtime 31 / mobile 537；preauth 真实 WebCrypto + 真实 HTTP 3/3。**无 v3 真运行端 E2E**（真机基线是 v3 前；Web 11/11、risk 3/3、miniapp DevTools R2-B 暖会话自动导航 / minify boot 已由 task-105 修复复验 7/7、mobile AVD 6/6）；**review 7 项已全部修复并验证（task-107/108/110/111/112）**。
+
+### 2.7 最终收尾（当前事实）
+
+- **版本分派**：`X-Sign-Version` 只接受 `2` / `3`；缺失、`1`、`4`、`02` 等未知值 → 40112。v1 验签（`sign-v1.verifier`）、`SIGN_V2_MODE` 及 `SIGN_V2_REQUIRED_PATHS` / `SIGN_V2_SHADOW_SAMPLE_RATE`、旧 `SIGN_TICKET` cookie（`sign-ticket.ts` / 缓存键 / cookie 常量 / 生成锁）、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey` 均已删除；`SIGN_V3_MODE` 只读 `app.signV3`。
+- **分派**：`sign.guard` 收薄为策略门 + 版本 / 降级门控 + verifier 分派；v2 / v3 / v3-pre 各有 verifier；`X-Sign-Ticket` 一次性头保留（进 canonical `ticketId`）。
+- **v3 / pre-auth**：`SIGN_V3_MODE` 默认 `off`；`required` 的 MFA-pending 宽限与匿名 v2 → 40125 不变；`SIGN_V2_MODE` 不再存在，v2 是唯一回退。
+- **响应签**：`resp-v2` 不变；`resp-v3`（METHOD + 归一化 path）、安全 4xxxx 错误壳、匿名 / sign-free 设备绑定（`kRespDevice`）、`auth.response-sign.runtime` 已落盘，默认 `off`。
+- **SDK 归属**：`@walnut/sign-sdk` 拆 `/protocol` / `/request` / `/response`；原语与 `exportKey` 归 `@walnut/crypto-sdk`；设备身份由 `@walnut/device-identity-sdk` 拥有并已三端收编（旧 PoP / v1 解包 / RSA 生命周期副本已删或降为 adapter）。
 
 ## 3. CAP
 

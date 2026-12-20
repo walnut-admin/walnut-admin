@@ -40,7 +40,7 @@
     },
     "content/backend/modules/auth.md": {
       "frontmatter": 1,
-      "history": 98,
+      "history": 95,
       "paragraphWall": 4,
       "tableCell": 2,
       "tableRow": 19,
@@ -51,7 +51,7 @@
     },
     "content/backend/modules/security.md": {
       "frontmatter": 1,
-      "history": 66,
+      "history": 64,
       "paragraphWall": 2,
       "tableCell": 1,
       "pageSize": 1
@@ -122,7 +122,7 @@
     },
     "content/backend/permissions/request-security.md": {
       "frontmatter": 1,
-      "history": 74,
+      "history": 70,
       "paragraphWall": 5,
       "tableCell": 2,
       "tableRow": 10,
@@ -241,9 +241,9 @@
     },
     "content/monorepo/architecture.md": {
       "frontmatter": 1,
-      "history": 46,
-      "tableCell": 8,
-      "tableRow": 48,
+      "history": 38,
+      "tableCell": 5,
+      "tableRow": 51,
       "pageSize": 1
     },
     "content/monorepo/ci-cd.md": {
@@ -386,29 +386,11 @@
       "tableCell": 1,
       "tableRow": 11
     },
-    "content/roadmap/index.md": {
-      "frontmatter": 1,
-      "history": 62,
-      "tableCell": 6,
-      "tableRow": 12,
-      "pageSize": 1
-    },
     "content/roadmap/logging-sdk.md": {
       "frontmatter": 1,
       "history": 31,
       "tableRow": 10,
       "pageSize": 1
-    },
-    "content/roadmap/miniapp.md": {
-      "frontmatter": 1,
-      "history": 71,
-      "tableRow": 5
-    },
-    "content/roadmap/mobile-app.md": {
-      "frontmatter": 1,
-      "history": 69,
-      "tableCell": 1,
-      "tableRow": 12
     },
     "content/shared/capjs.md": {
       "frontmatter": 1,
@@ -417,9 +399,6 @@
     "content/shared/device.md": {
       "frontmatter": 1,
       "history": 2
-    },
-    "content/shared/index.md": {
-      "frontmatter": 1
     },
     "content/shared/introduction.md": {
       "frontmatter": 1

@@ -1,5 +1,7 @@
 # 桌面端（desktop）路线图
 
+> **最终收尾（当前事实）**：desktop 共用 admin 构建，因此继承 v2 唯一回退、v3 / v3-pre / 响应签 v3（默认 `off`）、设备身份 SDK 三端收编与 server legacy 删除；错误码 UI（B2）在途。详见 [签名与加密体系](/content/shared/sign)、[SDK 消费矩阵](/content/shared/sdk-consumption) 与 [路线图总览](./index)。
+
 > **定位**：`apps/desktop` Electron 薄壳的载体路线图。壳加载 admin 构建产物，承载既有登录协议；
 > 它不复制业务面。**2026-12-16 实现（ADR 0043）**：`admin-desktop` 允许域已扩为
 > `admin + app`（与 admin-web 同样双域），并接入标准 cap.js。

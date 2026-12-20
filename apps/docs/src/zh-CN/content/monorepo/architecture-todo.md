@@ -21,22 +21,42 @@ owner: lead
 | 搁置   | 等外部条件                  | 见「搁置」                                      |
 | 未裁决 | 连做不做都还没定            | 见「未裁决」                                    |
 
+## 最近收尾已完成（不再列为待办）
+
+- **server legacy 已删**：v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 缺失 / 未知 → 40112；v2 是唯一回退版本。
+- **签名协议收口**：`@walnut/sign-sdk` 拆 `/protocol`、`/request`、`/response`；原语（SHA / HMAC / HKDF / base64 / `exportKey`）归 `@walnut/crypto-sdk`；SignGuard 拆分为 v2 / v3 / v3-pre。
+- **v3 / pre-auth / 响应签 v3**：每会话 P-256（`sk1-`）、设备级 `pk1-` / `v3-pre`、`resp-v3` / 错误壳 / 设备绑定 / Policy Center `auth.response-sign.runtime` 已落盘，开关默认 `off`；见 [签名与加密体系](/content/shared/sign)。
+- **设备身份 SDK 三端收编**：admin / desktop、miniapp、mobile 已切 `@walnut/device-identity-sdk`，旧 PoP / v1 解包 / RSA 生命周期副本已删或降为 adapter（ADR 0056 已 Accepted）。
+- **错误表现策略包**：`@walnut/error-presentation` 已建包（90 码 BASE + 三端 override + 会话终态文案 + 纯函数 resolver）；**三端接线在途**（B2）。
+- **SDK 消费审计**：核心五件套三端生产已覆盖；storage 为三种正确深度（miniapp 完整 / admin 经 client 间接 / mobile 仅 record-v2 AAD）；`knip:packages` 非阻塞。见 [SDK 消费矩阵](/content/shared/sdk-consumption)。
+
+## 在途（不计入已完成）
+
+| 项                                 | 状态         | 说明                                                                                                                     |
+| ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| 错误码 UI 补齐 + 设备禁用 / 锁定页 | B2 在途      | `@walnut/error-presentation` 已建包；Web+Desktop / miniapp / mobile 接线、40117 CAP 回退、40102 原因、40606/40607 专用页 |
+| 错误码 / 流程影像证据              | B3 待 B2 后  | 三套端 × 认证流程 × 需 UI 的码；无 UI 码用 console / 网络 / 路由证据                                                     |
+| 测试基建优化 + 测试章节            | D2 / D3 在途 | runtime harness、mobile test-support、AVD runner tracked 化、`test:runtime` 进 PR CI；见 [测试总览](/content/testing/)   |
+| v3 / pre-auth / `resp-v3` 灰度     | 默认 `off`   | 按 `off → observe → prefer → required` 推进，回滚反向；先补真运行端 E2E                                                  |
+
 ## P3 — 远期 / 条件触发
 
-| 事项                                     | 判据 / 现状                                                                                                                            | 下一步 / 触发条件                                                                    |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| 后端验证策略落地                         | 方向不变；真正缺口在持久化读回 / 队列 / SSE 三处边界校验，不在换校验器                                                                 | 补上三处边界后再评估（ADR 0016、zod 评估）                                           |
-| E2E 收尾（Phase 3）                      | 独立 workspace 包、真实浏览器 × 真实后端 × 独立 PG/Redis；剩余模块 spec 与 worker 账号池                                               | 见 [E2E 沙盒计划](/content/plans/e2e-sandbox-plan)                                   |
-| 按新命名补写组件文档                     | 规划页一篇未写；旧树仍在 sidebar 可达                                                                                                  | 新页存在 → 旧树删除 → sidebar 改指 → 死链校验                                        |
-| 两处安全观察                             | ① `openOAuthWindow` 未带 `noopener`（但调用点依赖返回值关窗，不能照抄）；② 开 `no-dangerous-html` 会命中 4 个 `v-html` 与 2 处清空赋值 | 有明确修法 / 规则方案时再动                                                          |
-| `@walnut/i18n` / `@walnut/security` 新包 | 目录未创建；前置是前端组合根                                                                                                           | 先做显式 `createWalnutApp(options)`                                                  |
-| Phase 4 组件自动注册迁移                 | `unplugin-vue-components` 仍在，无类型安全网                                                                                           | codemod + 运行时冒烟                                                                 |
-| `Global/AI` 评审缺陷                     | localStorage 无字段校验、硬编码文案、暗色样式、输出无守卫                                                                              | 有 owner 时排期                                                                      |
-| env 模板三个 `VITE_*` 空串               | `VITE_SERVER_STATIC_PUBLIC_KEY` 无消费点兜底                                                                                           | 定「空值 ⇒ 功能关闭」的统一约定，或给 dev 值                                         |
-| `list` 的旧 `query` 兼容路径退役         | HTTP 层已不接收；只剩库内 / 库外直接构造入参的兜底                                                                                     | 静态 0 调用点 + 运行面连续 30 天无触达                                               |
-| 设备缓存 TTL 兜底自愈                    | `SYSTEM:DEVICE:<deviceId>` 无 TTL，漏失效即永久放行                                                                                    | TTL 与写路径失效并存后再上                                                           |
-| F-09 鉴权大文件与 `@Optional` 边界       | 部分：边界登记已做，大文件未拆；`@Optional` 仍有未登记处                                                                               | 见 [F-09 大文件清单](/content/plans/f09-large-files-inventory)；另开结构批时先扩登记 |
-| UI 分层遗留                              | DemoCard 归属观察、`comp.alioss.initFailed` 死 key、naive 私有深路径升级检查项、TextScroll 首项疑点                                    | 逐项按观察结论处理；不提前改私有类型                                                 |
+| 事项                                     | 判据 / 现状                                                                                                                               | 下一步 / 触发条件                                                                    |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 后端验证策略落地                         | 方向不变；真正缺口在持久化读回 / 队列 / SSE 三处边界校验，不在换校验器                                                                    | 补上三处边界后再评估（ADR 0016、zod 评估）                                           |
+| E2E 收尾（Phase 3）                      | 独立 workspace 包、真实浏览器 × 真实后端 × 独立 PG/Redis；剩余模块 spec 与 worker 账号池                                                  | 见 [E2E 沙盒计划](/content/plans/e2e-sandbox-plan)                                   |
+| 按新命名补写组件文档                     | 规划页一篇未写；旧树仍在 sidebar 可达                                                                                                     | 新页存在 → 旧树删除 → sidebar 改指 → 死链校验                                        |
+| 两处安全观察                             | ① `openOAuthWindow` 未带 `noopener`（但调用点依赖返回值关窗，不能照抄）；② 开 `no-dangerous-html` 会命中 4 个 `v-html` 与 2 处清空赋值    | 有明确修法 / 规则方案时再动                                                          |
+| `@walnut/i18n` / `@walnut/security` 新包 | 目录未创建；前置是前端组合根                                                                                                              | 先做显式 `createWalnutApp(options)`                                                  |
+| Phase 4 组件自动注册迁移                 | `unplugin-vue-components` 仍在，无类型安全网                                                                                              | codemod + 运行时冒烟                                                                 |
+| `Global/AI` 评审缺陷                     | localStorage 无字段校验、硬编码文案、暗色样式、输出无守卫                                                                                 | 有 owner 时排期                                                                      |
+| env 模板三个 `VITE_*` 空串               | `VITE_SERVER_STATIC_PUBLIC_KEY` 无消费点兜底                                                                                              | 定「空值 ⇒ 功能关闭」的统一约定，或给 dev 值                                         |
+| `list` 的旧 `query` 兼容路径退役         | HTTP 层已不接收；只剩库内 / 库外直接构造入参的兜底                                                                                        | 静态 0 调用点 + 运行面连续 30 天无触达                                               |
+| 设备缓存 TTL 兜底自愈                    | `SYSTEM:DEVICE:<deviceId>` 无 TTL，漏失效即永久放行                                                                                       | TTL 与写路径失效并存后再上                                                           |
+| F-09 鉴权大文件与 `@Optional` 边界       | 部分：边界登记已做，大文件未拆；`@Optional` 仍有未登记处                                                                                  | 见 [F-09 大文件清单](/content/plans/f09-large-files-inventory)；另开结构批时先扩登记 |
+| UI 分层遗留                              | DemoCard 归属观察、`comp.alioss.initFailed` 死 key、naive 私有深路径升级检查项、TextScroll 首项疑点                                       | 逐项按观察结论处理；不提前改私有类型                                                 |
+| 错误码 / 流程文档收口                    | `error-codes` / `error-code-matrix` 仍与 B1 盘点有口径差（如 native step-up 已采集验证码）；三章骨架已建，旧页待 A3 迁并                  | 见 [错误码总览](/content/errors/)、[流程总览](/content/flows/)                       |
+| 其他大页去历史 / 拆墙                    | `backend/modules/auth`、`request-security`、`modules/security`、`monorepo/architecture` 等仍有逐轮过程记录，`lint:doc-norm` baseline 承接 | 每次改动顺手清；改好跑 `--write-baseline` 收紧                                       |
 
 ## 外部发布门禁（工程已就绪，动作未执行）
 
@@ -55,6 +75,8 @@ owner: lead
 - **Sign 的坏签名不再崩成 50000**：由守卫按 40112 / 40113 / 40126 等协议错误返回。
 - **契约生成 `defaultNonNullable` 关闭**；要改需评估生成物 diff。
 - **Windows 本机 Node 原生崩溃**（24.15+ 回归带）：维持重试兜底 + `engines` 约束；上游修复后评估升级。
+- **`@walnut/device-identity-sdk` 已三端收编，但 `apps/server` 仍保留一份 `d1_` 判据副本**；后续可 re-export `@walnut/contract/device`，未改前不要写「判据已全仓唯一」。
+- **`knip:packages` 非阻塞**：仍有既有 unused exports（多数在 `tooling/scripts` 的 db 部分；SDK 少量别名）；不进 pre-push / CI，属定期复审项。
 
 ## 搁置（等条件成熟）
 

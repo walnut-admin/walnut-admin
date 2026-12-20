@@ -573,6 +573,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '设备追踪', link: '/content/shared/device' },
         { text: 'Cap.js 简易人机验证', link: '/content/shared/capjs' },
         { text: '签名与加密体系（唯一入口）', link: '/content/shared/sign' },
+        { text: 'SDK 与业务包消费矩阵', link: '/content/shared/sdk-consumption' },
         { text: 'OPAQUE 认证', link: '/content/shared/opaque' },
       ],
     },

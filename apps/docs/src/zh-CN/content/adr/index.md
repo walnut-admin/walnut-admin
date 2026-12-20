@@ -110,7 +110,7 @@
 | [0053](./0053-client-sdk-four-packages-and-session-key-policies.md)    | 客户端 SDK 四包落地——四包分层、40122 / 同端替换与会话 / 密钥策略                                                                                                    | Accepted |
 | [0054](./0054-request-signing-hardening-v2-and-device-proof.md)        | 请求签名 v2 与设备证明方向——分层加固、80% 简化目标与「不做白盒」                                                                                                    | Accepted |
 | [0055](./0055-session-p256-v3-request-signing.md)                      | 每会话 P-256 请求签名与 v3 / pre-auth 协议——`@walnut/session-key-sdk`、sid / pk1 绑定、MFA-pending 宽限、40125–40129、四端交付（Implementation Progress，默认 off） | Accepted |
-| [0056](./0056-device-identity-sdk.md)                                  | 设备身份 SDK——`@walnut/device-identity-sdk`、Device ID / 设备 RSA / PoP / R2-B 收编（已建包；三端收编以当前代码为准）                                               | Proposed |
+| [0056](./0056-device-identity-sdk.md)                                  | 设备身份 SDK——`@walnut/device-identity-sdk`、Device ID / 设备 RSA / PoP / R2-B 收编（已三端收编；核心包 80 tests）                                                  | Accepted |
 | [0057](./0057-realm-permission-convergence.md)                         | Realm × 权限体系收敛——保留账号域、clientType 管端、RBAC 管功能；shared / STS 开放边界（设计提案）                                                                   | Proposed |
 
 ## 部分取代 / 推进关系
