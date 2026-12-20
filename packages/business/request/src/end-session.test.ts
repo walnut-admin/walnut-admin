@@ -264,4 +264,39 @@ describe('单飞 endSession（per-client 协调器）', () => {
     expect(onSessionExpired).not.toHaveBeenCalled()
     expect(revoke).toHaveBeenCalledTimes(1)
   })
+
+  it('meta 原样透传给 onSessionExpired（40102 revokeReason），无 meta 时不添字段', async () => {
+    const fake = createFakeSession()
+    const onSessionExpired = vi.fn()
+    const coordinator = createSessionEndCoordinator({
+      session: fake.session,
+      onSessionExpired,
+    })
+    const meta = { revokeReason: 'forceQuitOnline', retryAfterSec: 12 }
+
+    await coordinator.end({
+      reason: 'refresh-expired',
+      revoke: false,
+      code: 40102,
+      meta,
+    })
+    expect(onSessionExpired).toHaveBeenCalledTimes(1)
+    expect(onSessionExpired).toHaveBeenCalledWith({
+      reason: 'refresh-expired',
+      code: 40102,
+      meta,
+    })
+
+    const second = createFakeSession()
+    const onSecond = vi.fn()
+    const secondCoordinator = createSessionEndCoordinator({
+      session: second.session,
+      onSessionExpired: onSecond,
+    })
+    await secondCoordinator.end({ reason: 'duplicate-auth', revoke: true, code: 40109 })
+    expect(onSecond).toHaveBeenCalledWith({ reason: 'duplicate-auth', code: 40109 })
+    const secondPayload = onSecond.mock.calls[0]?.[0] as Record<string, unknown> | undefined
+    expect(secondPayload).toBeDefined()
+    expect(secondPayload !== undefined && 'meta' in secondPayload).toBe(false)
+  })
 })

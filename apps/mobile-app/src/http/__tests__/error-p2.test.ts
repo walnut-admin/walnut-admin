@@ -62,6 +62,7 @@ function createClient(
 }
 
 const STEP_UP_META = {
+  challengeId: 'ch_step_up_1',
   needsVerification: true,
   level: 'account_critical',
   operationType: 'identity_manage',
@@ -248,6 +249,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
     expect(MOBILE_STEP_UP_ROUTE).toBe('step-up')
     const state = readMobileStepUpState()
     expect(state?.challenge).toEqual({
+      challengeId: 'ch_step_up_1',
       needsVerification: true,
       level: 'account_critical',
       operationType: 'identity_manage',

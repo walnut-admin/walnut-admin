@@ -50,6 +50,7 @@ function seedSession(accessToken = 'current-token') {
 const CONFIG = { url: '/system/user/me', headers: { Authorization: 'Bearer current-token' } }
 
 const STEP_UP_META = {
+  challengeId: 'ch_step_up_1',
   needsVerification: true,
   level: 'account_critical',
   operationType: 'identity_manage',
@@ -148,6 +149,7 @@ describe('错误码收尾（miniapp）：40118 锁定页 / 40119 step-up / 40100
     })
     const state = readMiniAppStepUpState()
     expect(state?.challenge).toEqual({
+      challengeId: 'ch_step_up_1',
       needsVerification: true,
       level: 'account_critical',
       operationType: 'identity_manage',

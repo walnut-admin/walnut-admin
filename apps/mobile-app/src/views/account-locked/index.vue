@@ -2,7 +2,11 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { http } from '@/api'
-import { getMobileAccountLockedMessage, MOBILE_ACCOUNT_LOCKED_TITLE } from '@/http/business/flows'
+import {
+  getMobileAccountLockedActions,
+  getMobileAccountLockedMessage,
+  MOBILE_ACCOUNT_LOCKED_TITLE,
+} from '@/http/business/flows'
 
 /**
  * 40118（账号锁定）锁定页（mobile-app）。
@@ -16,6 +20,9 @@ import { getMobileAccountLockedMessage, MOBILE_ACCOUNT_LOCKED_TITLE } from '@/ht
 const router = useRouter()
 const message = ref(getMobileAccountLockedMessage())
 const busy = ref(false)
+// resolver（mobile override）：40118 = route + logout（无 retry / 无 Web 解锁面板）→ 只渲染退出登录。
+const lockedActions = getMobileAccountLockedActions()
+const canLogout = lockedActions.includes('logout')
 
 onMounted(() => {
   message.value = getMobileAccountLockedMessage()
@@ -48,6 +55,7 @@ async function backToLogin(): Promise<void> {
       </p>
       <div class="actions">
         <button
+          v-if="canLogout"
           type="button"
           class="primary"
           :disabled="busy"

@@ -403,6 +403,29 @@ describe('runtime：40101 / 40120 刷新重放与每类一次预算', () => {
     expect(h.effects.notify).not.toHaveBeenCalled()
   })
 
+  it('刷新失败 40102 + meta.revokeReason → onSessionExpired 原样透传 meta', async () => {
+    const h = createHarness()
+    vi.mocked(h.session.refresh).mockRejectedValueOnce(
+      new BusinessRequestError({
+        code: 40102,
+        msg: 'rt expired',
+        meta: { revokeReason: 'forceQuitOnline' },
+        kind: 'session-terminal',
+      }),
+    )
+    const error = await expectThrow(h.runtime.interpret(envelope(40101), context()))
+    expect(error.code).toBe(40102)
+    expect(error.sessionEnded).toBe(true)
+    expect(h.effects.onSessionExpired).toHaveBeenCalledTimes(1)
+    expect(h.effects.onSessionExpired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: 'refresh-expired',
+        code: 40102,
+        meta: { revokeReason: 'forceQuitOnline' },
+      }),
+    )
+  })
+
   it('刷新失败 40121 → 终态 + revoke（单飞，revoke once）', async () => {
     const h = createHarness()
     vi.mocked(h.session.refresh).mockRejectedValueOnce(

@@ -1,6 +1,7 @@
 import type { SensitiveChallengeDescriptor } from '@walnut/request/sensitive-challenge'
 import type { StepUpResult } from '@walnut/request/types'
 import { parseSensitiveChallenge } from '@walnut/request/sensitive-challenge'
+import { resolveMiniAppErrorPresentation } from './error-presentation'
 
 /**
  * 40119 敏感 step-up miniapp 接线：`StepUpPort` → `/pages/step-up/index` 验证页。
@@ -43,6 +44,15 @@ export function isMiniAppStepUpPending(): boolean {
 export function openMiniAppStepUp(input: {
   meta?: Record<string, unknown>
 }): Promise<StepUpResult> {
+  // resolver：只有带 challengeId 的 40119 在 native 才解析到 step-up 页（actions 含 step-up）；
+  // 无 challengeId（sign reset）→ silent + sign-recovery，交给恢复页，不进通用 step-up。
+  const presentation = resolveMiniAppErrorPresentation(40119, {
+    ...(input.meta === undefined ? {} : { meta: input.meta }),
+  })
+  if (presentation.page !== 'step-up' || !presentation.actions.includes('step-up')) {
+    return Promise.resolve(false)
+  }
+
   const challenge = parseSensitiveChallenge(input.meta)
   if (challenge === null) return Promise.resolve(false)
 

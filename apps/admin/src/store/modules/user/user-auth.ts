@@ -72,6 +72,7 @@ import {
   resetDesktopQrDeepLinkOnPrincipalChange,
   resetDesktopQrDeepLinkState,
 } from '@/utils/desktop/qr-deep-link-install'
+import { clearErrorFlowSessionState } from '@/utils/http/business/error-flow-state'
 import {
   clearAdminSessionKeyAfterSessionEnd,
   prepareAdminSessionKeyAfterAuth,
@@ -284,6 +285,8 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
      * 持久化端口把 AT 写回内存、sessionKey 写回 sessionStorage、置 `HAS_SESSION` 并广播。
      */
     async ExecuteCoreFnAfterAuth(at: string, sessionKey?: string, exportKey?: string) {
+      // 登录成功：清掉上一次会话遗留的设备页 / 账号锁定 transient 状态（登录原因 banner 由登录页一次性消费）。
+      clearErrorFlowSessionState()
       const userStoreProfile = useAppStoreUserProfile()
       const appStoreMenu = useAppStoreMenu()
 
@@ -732,6 +735,9 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
 
           // clear lock
           appStoreLock.$reset()
+
+          // 清掉设备页 / 账号锁定的 transient 状态（登录页原因 banner 不在此清：它由登录页一次性消费）
+          clearErrorFlowSessionState()
 
           // disconnect socket
           destroySocket()

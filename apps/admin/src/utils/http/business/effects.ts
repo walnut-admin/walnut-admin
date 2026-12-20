@@ -1,6 +1,6 @@
 import type { CapPort, DeviceResetPort, EffectPorts, StepUpPort } from '@walnut/request/types'
 import { removeCurrentPageRequests } from '@walnut/http/adapters/cancel'
-import { useAppMsgError, useAppMsgWarning } from '@/hooks/component/useMessage'
+import { useAppMsgError } from '@/hooks/component/useMessage'
 import { useAppNotiError } from '@/hooks/component/useNoti'
 import { AppI18n } from '@/locales/index'
 import { AppRouter, useAppRouterPush } from '@/router/index'
@@ -11,21 +11,36 @@ import {
   mainoutMfaRequiredRoute,
   mainoutMfaVerifiedRoute,
 } from '@/router/routes/mainout'
+import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 import { useAppStoreRoute } from '@/store/modules/app/app-route'
 import {
   SingletonPromiseCapJSInteraction,
   SingletonPromiseCapJSRefresh,
 } from '../interceptors/response/capJSToken'
 import { SingletonPromiseDeviceReset } from '../interceptors/response/device'
-import { DUPLICATE_AUTH_HEALED_MESSAGE } from '../interceptors/response/duplicateAuth'
 import { SingletonPromiseSensitiveVerify } from '../interceptors/response/sensitiveVerify'
+import { isDevicePagePath, showDevicePage } from './device-page'
+import { maskDeviceId, rememberAccountLockState, rememberLoginNotice } from './error-flow-state'
+import {
+  errorCopyText,
+  loginNoticeFromSessionEnd,
+  resolveAdminError,
+  resolveCapRefreshFailure,
+  resolveForbiddenTarget,
+  resolveSessionEndPresentation,
+} from './error-presentation'
 import { shouldReplaceMfaRoute } from './mfa-route-guard'
-import { ADMIN_NOT_ALLOWED_ROUTE_MAP, ADMIN_SESSION_KEY_REVOKED_MESSAGE } from './overrides'
+
+/** 全局 i18n `t` 的窄包装（resolver copy key → 文案；缺词条由 `errorCopyText` 回落 fallback）。 */
+function translateErrorCopy(key: string): string {
+  return AppI18n().global.t(key)
+}
 
 /**
- * CAP 求解端口（admin）：40116 → 交互弹窗；40117 → 无感刷新（空 token = false，不重放不跳转）。
- * 40111 首版由 `ADMIN_CODE_OVERRIDES` 走 forbidden('capjsTokenInvalid')，不进这里；
- * 求解失败保留会话、抛原错误（runtime 兜底 notify）。
+ * CAP 端口：40116 → 交互弹窗；40117 先无感刷新，空 token / 抛错 → 按 resolver
+ * `stage:'cap-refresh-failed'` 变体（Web `dialog+reopen-cap`）重弹交互 CAP，成功后 runtime 重放；
+ * 交互仍失败 → false（cap 预算 1 次 → 只 notify 一次，不死循环）。
+ * 40111 由 `ADMIN_CODE_OVERRIDES` 走 forbidden → `/not-allowed`，不进这里。
  */
 export function createAdminCapPort(): CapPort {
   return {
@@ -43,15 +58,21 @@ export function createAdminCapPort(): CapPort {
       if (code === 40117) {
         try {
           const capToken = await SingletonPromiseCapJSRefresh()
-          if (!capToken) {
-            // 空串 = 无感刷新失败（WASM 被 CSP 拦 / cap.js 不可用）。不重放、不跳 /not-allowed。
-            console.warn('[cap] silent refresh failed, original request is not replayed')
+          if (capToken) return true
+        } catch {
+          // 无感刷新失败（WASM 被 CSP 拦 / cap.js 不可用 / 网络）→ 走下面的交互回退
+        }
+
+        const fallback = resolveCapRefreshFailure()
+        if (fallback.ui === 'modal' && fallback.actions.includes('reopen-cap')) {
+          try {
+            await SingletonPromiseCapJSInteraction()
+            return true
+          } catch {
             return false
           }
-          return true
-        } catch {
-          return false
         }
+        return false
       }
       return false
     },
@@ -80,23 +101,41 @@ export function createAdminDeviceResetPort(): DeviceResetPort {
 }
 
 /**
- * admin 的 typed effects：通知 / 会话结束 / MFA / 锁定 / forbidden 路由 / 网络错误。
- * 文案与路由名全部留在 admin（共享层只给 code/kind/reason）。effect 抛错由 runtime 吞掉，
- * 不改变原 `BusinessRequestError` 的 reject 结论。
+ * admin typed effects：表现策略不写在 admin —— `onForbidden` / `onSessionExpired` /
+ * `onAccountLocked` / CAP 回退都经 `./error-presentation.ts` 消费集中表（actions/page/
+ * notAllowedType/tags/copy/severity/once）；文案与路由名仍留在 admin。
  */
 export function createAdminEffectPorts(): EffectPorts {
   return {
-    notify: ({ message }) => {
-      // 旧兜底：useAppMsgError(wire msg)；错误提示文案仍由 i18n/服务端 msg 决定。
-      useAppMsgError(message)
+    notify: ({ message, code, meta }) => {
+      // 业务错误兜底：沿用服务端 msg/service message；空串时才用 resolver 的 copy fallback。
+      const text =
+        message ||
+        errorCopyText(
+          resolveAdminError(code, meta === undefined ? {} : { meta }).copy,
+          'message',
+          translateErrorCopy,
+        )
+      useAppMsgError(text)
     },
 
-    onSessionExpired: ({ reason }) => {
-      // 其余终态：`clearSession` = Signout(false) 已经完成清态 + 跳登录页，不重复提示。
-      // 40109 自愈成功：保留旧 warning 文案（「已结束本设备旧会话，请重新登录」）。
-      if (reason === 'duplicate-auth') useAppMsgWarning(DUPLICATE_AUTH_HEALED_MESSAGE)
-      // 40127 Sign v3 会话 key revoked / 不可恢复：清会话回登录前提示一次原因。
-      if (reason === 'session-key-revoked') useAppMsgWarning(ADMIN_SESSION_KEY_REVOKED_MESSAGE)
+    onSessionExpired: async ({ code, meta }) => {
+      const presentation = resolveSessionEndPresentation(code, meta)
+      if (presentation.kind === 'none') return
+
+      if (presentation.kind === 'device') {
+        // 40102 + revokeReason:'deviceBanned'（refresh 先于 DeviceGuard 命中）→ 设备封禁页。
+        await showDevicePage({
+          page: presentation.page,
+          code: presentation.code,
+          deviceIdMasked: maskDeviceId(useAppStoreGeoIP().getDeviceId),
+        })
+        return
+      }
+
+      // 登录页一次性原因 banner：40102 各 revokeReason / 40109 / 40121 / 40123 / 40124 / 40127。
+      // 旧 duplicate-auth / session-key-revoked warning toast 由 banner 取代（不重复提示）。
+      rememberLoginNotice(loginNoticeFromSessionEnd(presentation.notice))
     },
 
     onMfaRequired: async () => {
@@ -120,34 +159,64 @@ export function createAdminEffectPorts(): EffectPorts {
       await AppRouter.replace({ name: mainoutConst.mfaVerified.name, force: true })
     },
 
-    onAccountLocked: async () => {
+    onAccountLocked: async ({ code }) => {
+      // 40118：复用 `/lock` 锁屏页（解锁口令 / 登录口令兜底路径不变）+ 专属「账号已锁定」文案。
+      rememberAccountLockState({ code })
       useAppStoreRoute().addDynamicAuthRoute(mainoutLockRoute)
+      if (AppRouter.currentRoute.value.name === mainoutConst.lock.name) return
       await AppRouter.replace({ name: mainoutConst.lock.name, force: true })
     },
 
     /**
      * 返回 true（已路由）→ runtime 不再自动 toast；返回 false → 按普通 forbidden 错误提示。
-     * 旧行为：40105/40106/40300/40609/40610/40667/42901 不在 map → toast；其余 406xx/40111/42900 走 not-allowed。
+     * 落点完全来自 resolver：`not-allowed` 用 `notAllowedType` 做 `?type=`（替代旧手写 map）；
+     * 40606 / 40607 → 专用设备页；log-only（40666 死码）只记 console 不产生 UI。
      */
-    onForbidden: async ({ code }) => {
-      const type = ADMIN_NOT_ALLOWED_ROUTE_MAP[code]
-      if (type === undefined) return false
-      await AppRouter.replace({
-        name: mainoutConst.notAllowed.name,
-        force: true,
-        query: { type },
+    onForbidden: async ({ code, msg, meta }) => {
+      const target = resolveForbiddenTarget(code, meta)
+
+      if (target === null) {
+        // `log-only` → ui `console`（40666 死码）：按集中表只记 console、不产生 UI 提示。
+        if (resolveAdminError(code, meta === undefined ? {} : { meta }).ui === 'console') {
+          console.info('[error-presentation] log-only error code (no UI):', code)
+          return true
+        }
+        return false
+      }
+
+      if (target.page === 'not-allowed') {
+        if (target.notAllowedType === undefined) return false
+        // 已在 /not-allowed：不再 replace（防并发 406xx 反复跳转 / 取消同页请求）。
+        if (AppRouter.currentRoute.value.name === mainoutConst.notAllowed.name) return true
+        const fromPath = AppRouter.currentRoute.value.path
+        await AppRouter.replace({
+          name: mainoutConst.notAllowed.name,
+          force: true,
+          query: { type: target.notAllowedType },
+        })
+        if (fromPath !== '' && !isDevicePagePath(fromPath)) removeCurrentPageRequests(fromPath)
+        return true
+      }
+
+      await showDevicePage({
+        page: target.page,
+        code,
+        msg,
+        deviceIdMasked: maskDeviceId(useAppStoreGeoIP().getDeviceId),
       })
-      removeCurrentPageRequests(AppRouter.currentRoute.value.path)
       return true
     },
 
     /**
      * 40122（能力拒绝）：只拒绝本次请求，**保留登录态**（不清本地会话、不撤 RT、
      * 不跳登录页，与 miniapp / mobile-app 一致）。runtime 对 capability 不自动 notify，
-     * 这里用服务端文案做一次错误提示，保证「业务失败可读」。
+     * 这里用服务端文案做一次错误提示（缺省用 resolver copy fallback）。
      */
-    onCapabilityDenied: ({ msg }) => {
-      useAppMsgError(msg || 'Not Allowed')
+    onCapabilityDenied: ({ code, msg, meta }) => {
+      const resolution = resolveAdminError(code, meta === undefined ? {} : { meta })
+      useAppMsgError(
+        msg || errorCopyText(resolution.copy, 'message', translateErrorCopy) || 'Not Allowed',
+      )
     },
 
     onTransportError: async ({ kind }) => {

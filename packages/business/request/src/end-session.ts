@@ -97,6 +97,7 @@ export function createSessionEndCoordinator(deps: SessionEndDeps): SessionEndCoo
             reason: input.reason,
             ...(input.code === undefined ? {} : { code: input.code }),
             ...(input.msg === undefined ? {} : { msg: input.msg }),
+            ...(input.meta === undefined ? {} : { meta: input.meta }),
           })
         } catch {
           // effect 抛错不改变业务结论

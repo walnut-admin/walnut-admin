@@ -1,11 +1,14 @@
 <script lang="ts" setup>
+import type { LoginNotice } from '@/utils/http/business/error-flow-state'
 import { UnTyper } from 'untyper'
-import { nextTick, watch } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 import { useAppEnvTitle } from '@/hooks/app/useAppEnv'
 import { useAppI18n } from '@/locales/index'
+import { consumeLoginNotice } from '@/utils/http/business/error-flow-state'
 import { openExternalLink } from '@/utils/window/open'
 import St21HoverGlareCard from './src/21st/hover-glare-card.vue'
 import St21LetterGlitch from './src/21st/letter-glitch.vue'
+import LoginNoticeBanner from './src/common/LoginNoticeBanner.vue'
 import AuthFormTab from './src/index.vue'
 import { useDemonstrate } from './useDemonstrate'
 
@@ -18,6 +21,18 @@ const { t, locale } = useAppI18n()
 const { title: envTitle } = useAppEnvTitle()
 
 const { signInRef } = useDemonstrate()
+
+/**
+ * 登录页一次性原因 banner（`once` 语义，内存态，不写 URL / 不落盘）：
+ * - 40102 + `meta.revokeReason` / 40109 / 40121 / 40123 / 40124 / 40127 → `describeSessionEndNotice`；
+ * - 设备页「退出登录」/ socket 强制下线 → 对应 notice。
+ * `consumeLoginNotice()` 只在挂载时读一次并清空；同一登录页生命周期内由本地 ref 保持展示。
+ */
+const loginNotice = ref<LoginNotice | null>(null)
+
+onMounted(() => {
+  loginNotice.value = consumeLoginNotice()
+})
 
 function onClickBeian() {
   openExternalLink('http://beian.miit.gov.cn/')
@@ -70,6 +85,8 @@ watch(
                   {{ envTitle }}
                 </span>
               </h1>
+
+              <LoginNoticeBanner v-if="loginNotice" :notice="loginNotice" />
 
               <div class="w-full">
                 <WTransition transition-name="fade-right" appear :duration="500">

@@ -123,6 +123,47 @@ describe('移动端路由守卫（/profile）', () => {
     expect(router.currentRoute.value.name).toBe('home')
   })
 
+  it('设备页（device-blocked / device-locked）无会话也可到达，不被守卫送回登录页（防循环）', async () => {
+    for (const path of ['/device-blocked', '/device-locked']) {
+      const router = createMobileRouter(createMemoryHistory())
+      await router.push(path)
+      await router.isReady()
+      expect(router.currentRoute.value.name, path).toBe(path.slice(1))
+      expect(router.currentRoute.value.path, path).toBe(path)
+    }
+  })
+
+  it('设备页已登录 / MFA pending 会话同样直达（不被登录页 ↔ 首页重定向干扰）', async () => {
+    seedMfaPendingSession()
+    const router = createMobileRouter(createMemoryHistory())
+    await router.push('/device-locked')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('device-locked')
+  })
+
+  it('40114/40115 落点 login?step=mfa：已登录会话放行登录页（不重定向首页）；普通 /login 仍回首页', async () => {
+    seedSession()
+    const mfaRouter = createMobileRouter(createMemoryHistory())
+    await mfaRouter.push({ name: 'login', query: { step: 'mfa' } })
+    await mfaRouter.isReady()
+    expect(mfaRouter.currentRoute.value.name).toBe('login')
+    expect(mfaRouter.currentRoute.value.query.step).toBe('mfa')
+
+    const plainRouter = createMobileRouter(createMemoryHistory())
+    await plainRouter.push('/login')
+    await plainRouter.isReady()
+    expect(plainRouter.currentRoute.value.name).toBe('home')
+  })
+
+  it('mfa pending 会话访问 /home → 重定向 login?step=mfa（登录页据此恢复 MFA 步骤）', async () => {
+    seedMfaPendingSession()
+    const router = createMobileRouter(createMemoryHistory())
+    await router.push('/home')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('login')
+    expect(router.currentRoute.value.query.step).toBe('mfa')
+  })
+
   it('未完成 MFA 的会话访问 /home 或 /profile：送回登录页（首页不得显示已登录）', async () => {
     seedMfaPendingSession()
     for (const path of ['/home', '/profile']) {

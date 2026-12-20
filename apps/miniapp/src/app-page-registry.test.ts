@@ -74,6 +74,27 @@ describe('app page registry 不变量', () => {
     expect(APP_TAB_PAGES.some((page) => page.route === 'pages/sign-recovery/index')).toBe(false)
   })
 
+  it('40606/40607 设备页是非 tab 的隐藏公开页（允许无会话到达，不参与菜单投影）', () => {
+    const blocked = findPageByKey('miniapp/device-blocked')
+    const locked = findPageByKey('miniapp/device-locked')
+    expect(blocked).toMatchObject({
+      route: 'pages/device-blocked/index',
+      kind: 'hidden',
+      requiresAuth: false,
+      titleKey: 'errors.deviceBlocked.title',
+    })
+    expect(locked).toMatchObject({
+      route: 'pages/device-locked/index',
+      kind: 'hidden',
+      requiresAuth: false,
+      titleKey: 'errors.deviceLocked.title',
+    })
+    for (const route of ['pages/device-blocked/index', 'pages/device-locked/index']) {
+      expect(APP_PAGES).toContain(route)
+      expect(APP_TAB_PAGES.some((page) => page.route === route)).toBe(false)
+    }
+  })
+
   it('冷启动首页仍是 home（pages 第一项，保持现有三页 tab 行为）', () => {
     expect(APP_PAGES[0]).toBe('pages/home/index')
     expect(APP_TAB_PAGES.map((page) => page.route)).toEqual([

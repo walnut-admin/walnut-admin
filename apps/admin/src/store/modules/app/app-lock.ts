@@ -15,6 +15,7 @@ import { registerSocketEvent } from '@/socket/index'
 import { useAppStoreMenu } from '@/store/modules/app/app-menu'
 import { useAppStoreRoute } from '@/store/modules/app/app-route'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
+import { clearAccountLockState } from '@/utils/http/business/error-flow-state'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
@@ -156,6 +157,8 @@ const useAppStoreLockInside = defineStore(StoreKeys.APP_LOCK, {
      * @description logic after unlock
      */
     async logicAfterUnlock() {
+      // 40118 复用 /lock：解锁成功即清「账号已锁定」文案状态（下次屏保锁不再显示）。
+      clearAccountLockState()
       const userStoreProfile = useAppStoreUserProfile()
       await userStoreProfile.getProfile()
       await AppCoreFn1()

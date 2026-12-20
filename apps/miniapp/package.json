@@ -31,6 +31,7 @@
     "@walnut/contract": "workspace:*",
     "@walnut/crypto-sdk": "workspace:*",
     "@walnut/device-identity-sdk": "workspace:*",
+    "@walnut/error-presentation": "workspace:*",
     "@walnut/http": "workspace:*",
     "@walnut/request": "workspace:*",
     "@walnut/session-key-sdk": "workspace:*",

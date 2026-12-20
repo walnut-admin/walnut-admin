@@ -16,6 +16,9 @@ const LOCK_FREE_ROUTE_NAMES: readonly string[] = [
   mainoutConst.lock.name,
   mainoutConst.mfaRequired.name,
   mainoutConst.mfaVerified.name,
+  // 设备锁定 / 封禁页：设备状态优先于屏保锁（否则会被屏保守卫打回 /lock，看不到封禁原因）。
+  mainoutConst.deviceBlocked.name,
+  mainoutConst.deviceLocked.name,
 ]
 
 export function createLockGuard(router: Router) {

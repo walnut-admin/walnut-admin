@@ -318,6 +318,11 @@ export interface SessionExpiredEvent {
   reason: SessionEndReason
   code?: number
   msg?: string
+  /**
+   * 终态响应 / 刷新失败的 wire `meta`（未信任输入；如 40102 的 `revokeReason`）。
+   * core 只透传不解释；端 adapter 用 `@walnut/error-presentation` 的 `describeSessionEndNotice` 映射文案。
+   */
+  meta?: Record<string, unknown>
 }
 
 export interface AuthFlowEvent {
@@ -686,6 +691,8 @@ export interface SessionEndInput {
   revoke: boolean
   code?: number
   msg?: string
+  /** 同 `SessionExpiredEvent.meta`：只在 `onSessionExpired` 回调整理透传给端，core 不读取其中字段。 */
+  meta?: Record<string, unknown>
   /** 请求已陈旧（sent token 与当前不一致）→ 不做任何副作用。 */
   stale?: boolean
 }

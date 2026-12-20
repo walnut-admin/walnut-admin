@@ -49,6 +49,14 @@ export const mainoutConst = {
     path: '/mfa-verified',
     name: 'MfaVerified',
   },
+  deviceBlocked: {
+    path: '/device-blocked',
+    name: 'DeviceBlocked',
+  },
+  deviceLocked: {
+    path: '/device-locked',
+    name: 'DeviceLocked',
+  },
   qrConfirm: {
     path: '/qr/confirm',
     name: 'QrConfirm',
@@ -177,6 +185,37 @@ export const mainoutMfaVerifiedRoute: RouteRecordSingleView = {
 }
 
 /**
+ * 40606 / 40607 专用设备页（`device-locked` / `device-blocked`）。
+ *
+ * 放在 `mainoutRoutes`（**静态公开路由**）而不是动态认证路由：
+ * - DeviceGuard 在认证前拦截 → 未登录的登录请求也会撞 40607，页面必须无 AT 可达；
+ * - 设备页「重新检测」/ 硬刷新 / 直接打开 `/device-blocked` 不能 404（动态路由刷新会丢）；
+ * - `_auth:false` → 进公开白名单，`beforeEach` 放行；页面自身不发受保护请求。
+ * 同一 SFC 以 `kind` prop 区分两种语义（文案 / 主操作 / 是否可重新检测都来自 resolver）。
+ */
+export const mainoutDeviceBlockedRoute: RouteRecordSingleView = {
+  name: mainoutConst.deviceBlocked.name,
+  path: mainoutConst.deviceBlocked.path,
+  component: () => import('../../views/error/DeviceStatus/index.vue'),
+  props: { kind: 'blocked' },
+  meta: {
+    title: 'app.base.deviceBanned',
+    _auth: false,
+  },
+}
+
+export const mainoutDeviceLockedRoute: RouteRecordSingleView = {
+  name: mainoutConst.deviceLocked.name,
+  path: mainoutConst.deviceLocked.path,
+  component: () => import('../../views/error/DeviceStatus/index.vue'),
+  props: { kind: 'locked' },
+  meta: {
+    title: 'app.base.deviceLocked',
+    _auth: false,
+  },
+}
+
+/**
  * 扫码确认页（Q2）：admin 已登录才能确认；ticket 从 URL fragment `#t=` 读取。
  *
  * 挂在 `builtinRoutes` 而不是 `mainoutRoutes`：后者整体进 `app-route` 白名单，
@@ -225,6 +264,8 @@ export const mainoutRoutes: RouteRecordRaw[] = [
   testFrontAuthRoute,
   splashCursorRoute,
   mainoutNotAllowedRoute,
+  mainoutDeviceBlockedRoute,
+  mainoutDeviceLockedRoute,
   mainoutDesktopDiagnosticsRoute,
 ]
 

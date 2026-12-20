@@ -31,6 +31,7 @@ import { MiniAppHttpError } from '@/http/http-client'
 import { configureMiniAppAuthClient } from './auth-client'
 import { currentRequestContext, runWithRequestContext } from './context'
 import { createMiniAppCapPort, createMiniAppEffectPorts, createMiniAppStepUpPort } from './effects'
+import { applyMiniAppPresentation } from './error-presentation-handler'
 import { normalizeThrownError, toMiniAppHttpError } from './errors'
 import { MINIAPP_CODE_OVERRIDES, MINIAPP_ENDPOINTS } from './overrides'
 import {
@@ -247,6 +248,9 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
    */
   function rejectWithRecovery(error: BusinessRequestError): never {
     const mapped = toMiniAppHttpError(error)
+    // resolver 表现收口：会话终态原因 → 登录页一次性 notice；40102+deviceBanned → 设备封禁页。
+    // 设备页 / MFA 落点分别在 onForbidden / onMfa* effects 里按 resolver page/tag 处理。
+    applyMiniAppPresentation(mapped)
     notifyMiniAppSignRecoveryRequired(mapped)
     throw mapped
   }
@@ -360,6 +364,7 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     // request 拦截器抛出的端侧错误 / 响应拦截器已归一的 MiniAppHttpError：统一恢复判定后透传
     // （嵌套请求的 prepare catch 已触发过时由同会话指纹去重）。
     if (error instanceof MiniAppHttpError) {
+      applyMiniAppPresentation(error)
       notifyMiniAppSignRecoveryRequired(error)
       throw error
     }

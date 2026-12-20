@@ -5,6 +5,7 @@ import {
   createMobileAccountLockedEffect,
   createMobileSignRecoveryEffect,
   createMobileStepUpPort,
+  isMobileDeviceBlockActive,
 } from './business/flows'
 import { createCapSolver } from './cap'
 import { createFetchHttpClient } from './fetch-client'
@@ -53,10 +54,14 @@ export const http = createFetchHttpClient({
   onSessionCleared: () => {
     void import('@/router')
       .then(({ router }) => {
-        if (router.currentRoute.value.name !== 'login') {
-          return router.replace({ name: 'login' })
+        // 40102+deviceBanned 的设备页由 call() 错误出口接管：onCleared 可能先于或晚于记录触发 ——
+        // 已记录（isMobileDeviceBlockActive）或已到设备页时都不把用户 replace 回登录页。
+        if (isMobileDeviceBlockActive()) return undefined
+        const current = router.currentRoute.value.name
+        if (current === 'login' || current === 'device-blocked' || current === 'device-locked') {
+          return undefined
         }
-        return undefined
+        return router.replace({ name: 'login' })
       })
       .catch(() => undefined)
   },

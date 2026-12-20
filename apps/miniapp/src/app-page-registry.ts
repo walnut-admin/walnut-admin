@@ -163,6 +163,27 @@ const REGISTRY: readonly MiniAppPageEntry[] = [
     titleKey: 'miniapp.accountLocked.title',
   },
   {
+    // 40607 / 40102+deviceBanned 设备封禁页：请求层 onForbidden / 终态收口 reLaunch 进入。
+    // banned 时 RT 已被撤销、40102+deviceBanned 会话已清 → requiresAuth:false（不把用户弹回登录），
+    // 页面自身不调用受保护接口 → 不会循环 40607。
+    pageKey: 'miniapp/device-blocked',
+    route: 'pages/device-blocked/index',
+    kind: 'hidden',
+    fallbackTitle: '设备已被禁用',
+    requiresAuth: false,
+    titleKey: 'errors.deviceBlocked.title',
+  },
+  {
+    // 40606 设备锁定页：onForbidden reLaunch 进入。锁定不撤 RT / 不清会话，但解锁前受保护请求
+    // 都会被 DeviceGuard 拒绝；requiresAuth:false 让「退出登录后 → 登录页」与直接深链都能到达。
+    pageKey: 'miniapp/device-locked',
+    route: 'pages/device-locked/index',
+    kind: 'hidden',
+    fallbackTitle: '设备已被锁定',
+    requiresAuth: false,
+    titleKey: 'errors.deviceLocked.title',
+  },
+  {
     // 40119 step-up 可操作指引页：`StepUpPort` `navigateTo` 进入；不进菜单 / 二级入口。
     pageKey: 'miniapp/step-up',
     route: 'pages/step-up/index',

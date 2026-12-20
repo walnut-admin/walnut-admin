@@ -24,6 +24,19 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/views/account-locked/index.vue'),
   },
   {
+    // 40607 / 40102+deviceBanned（设备禁用）：onForbidden / 终态收口 → replace 进入。
+    // 允许无会话到达（banned 已撤 RT / 40102+deviceBanned 已清会话），页面不发受保护请求 → 不循环。
+    path: '/device-blocked',
+    name: 'device-blocked',
+    component: () => import('@/views/device-blocked/index.vue'),
+  },
+  {
+    // 40606（设备锁定）：onForbidden → replace 进入。锁定不撤 RT；解锁后用户点「重新检测」回首页。
+    path: '/device-locked',
+    name: 'device-locked',
+    component: () => import('@/views/device-locked/index.vue'),
+  },
+  {
     // 40119（敏感操作 step-up）：StepUpPort push 进入；用户确认后重放原请求一次。
     // 与登录 MFA（40114/40115）不共用页面 / 流程。
     path: '/step-up',
@@ -60,21 +73,27 @@ export function createMobileRouter(history: RouterHistory = createWebHashHistory
   instance.beforeEach((to) => {
     const session = sessionStore.getSession()
 
+    // 设备页（device-blocked / device-locked）：允许无会话 / MFA pending 到达，且不参与下文
+    // 登录页 ↔ 首页的互相重定向（否则 40102+deviceBanned 会被守卫送回登录页，或设备页进退循环）。
+    if (to.name === 'device-blocked' || to.name === 'device-locked') return true
+
     if (session === null && to.name !== 'login') {
       return { name: 'login' }
     }
 
     // F3：AT 的 `mfaVerified` 是设备信任语义（trusted=false 的 TOTP 成功后轮换 AT 仍为 false）；
     // 只对没有本地 step-up 完成标记（或标记已过期）的 verify 会话送回登录页，避免误伤已测会话。
+    // 40114/40115 从非登录页落到 `login?step=mfa`：放行登录页并由登录页进入 MFA 步骤（见 login view）。
+    const mfaStepRequested = to.name === 'login' && to.query.step === 'mfa'
     if (
       session !== null &&
       resolvePostLoginMfaDecision(decodeAccessTokenPayload(session.accessToken)) === 'verify' &&
       !mfaStepUpTracker.isVerified(session)
     ) {
-      return to.name === 'login' ? true : { name: 'login' }
+      return to.name === 'login' ? true : { name: 'login', query: { step: 'mfa' } }
     }
 
-    if (session !== null && to.name === 'login') {
+    if (session !== null && to.name === 'login' && !mfaStepRequested) {
       return { name: 'home' }
     }
 

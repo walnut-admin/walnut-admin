@@ -728,6 +728,7 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
           revoke,
           code: error.code,
           msg: error.msg,
+          ...(error.meta === undefined ? {} : { meta: error.meta }),
           stale: false,
         })
         let next = error
@@ -1081,6 +1082,7 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
             revoke,
             ...(refreshCode === undefined ? {} : { code: refreshCode }),
             ...(info?.msg === undefined ? {} : { msg: info.msg }),
+            ...(refreshMeta === undefined ? {} : { meta: refreshMeta }),
             stale: false,
           })
           const rebuilt = toRefreshError(refreshError, info, originalError, effective, false)

@@ -1,4 +1,6 @@
+import type { ErrorAction } from '@walnut/error-presentation'
 import { getCurrentRoute } from '@/pages/login/guard'
+import { resolveMiniAppErrorPresentation } from './error-presentation'
 
 /**
  * 40118（账号锁定）miniapp UI 接线：`onAccountLocked` → `reLaunch` 独立锁定页。
@@ -8,10 +10,23 @@ import { getCurrentRoute } from '@/pages/login/guard'
  * 细节见 error-code-matrix §2.5 / §4。
  */
 export const MINIAPP_ACCOUNT_LOCKED_ROUTE = '/pages/account-locked/index'
-export const MINIAPP_ACCOUNT_LOCKED_TITLE = '账号已锁定'
+/** 文案兜底来自 resolver（copy fallback），端内不再自写一份 40118 文案。 */
+const ACCOUNT_LOCKED_PRESENTATION = resolveMiniAppErrorPresentation(40118) // Code.UNAUTHORIZED_ACCOUNT_LOCKED
+export const MINIAPP_ACCOUNT_LOCKED_TITLE =
+  ACCOUNT_LOCKED_PRESENTATION.copy.fallbackTitle ?? '账号已锁定'
 export const MINIAPP_ACCOUNT_LOCKED_FALLBACK =
-  '账号已被锁定，当前设备暂时无法继续操作。请先解锁账号，再返回登录。'
+  ACCOUNT_LOCKED_PRESENTATION.copy.fallbackMessage ?? '账号已被锁定，请先解锁账号后再继续操作。'
 export const ACCOUNT_LOCKED_RELAUNCH_DEBOUNCE_MS = 1_500
+
+/** 40118 的端侧动作（resolver native override：route + logout，无 retry / 无 Web 解锁面板）。 */
+export function getMiniAppAccountLockedActions(): readonly ErrorAction[] {
+  return ACCOUNT_LOCKED_PRESENTATION.actions
+}
+
+/** resolver `page` 应为 account-locked；返回 false 时页面不应把它当锁定页入口。 */
+export function isMiniAppAccountLockedPresentation(): boolean {
+  return ACCOUNT_LOCKED_PRESENTATION.page === 'account-locked'
+}
 
 let lastServerMessage = ''
 let lastRelaunchAt = 0

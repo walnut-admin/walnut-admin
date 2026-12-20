@@ -28,6 +28,8 @@ import { createMobileSessionKeySession } from '@/crypto/session-key/session'
 import { readSignRecoveryRequirement } from '@/crypto/sign-recovery'
 import { createSessionStore, getSessionRealm } from '@/session/session'
 import { createBrowserStorage } from '@/session/storage'
+import { applyMobilePresentation } from './business/error-presentation-handler'
+import { handleMobileForbidden, showMobileMfaRequired } from './business/flows'
 import {
   isMobileCapBypassPath,
   isMobileRefreshTokenHeaderPath,
@@ -35,6 +37,7 @@ import {
   MOBILE_ENDPOINT_RULES,
 } from './business/policy'
 import { createMobileSessionBridge } from './business/session'
+import { rememberMobileSessionEndNoticeFromError } from './business/session-end-notice'
 import { assertRealmAllowsRequest, MOBILE_APP_CLIENT_TYPE } from './clientType'
 import { toMobileRequestError } from './errors'
 import { createV3AwareResponseSignPort, MOBILE_RESPONSE_SIGN_V3_MODE } from './response-sign-v3'
@@ -188,6 +191,9 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
       return await client.request<T>(config)
     } catch (error) {
       const normalized = toMobileRequestError(error)
+      // resolver 表现收口：会话终态原因 → 登录页一次性 notice；40102+deviceBanned → 设备封禁页。
+      // 设备页 / MFA 落点分别在 onForbidden / onMfa* effects 里按 resolver page/tag 处理。
+      applyMobilePresentation(normalized, { deviceId: store.getDeviceId() })
       // R2-B：旧钥丢失且自动 reset 被拒 → 让 UI 打开可操作的恢复页（错误仍原样抛出）。
       const recovery = readSignRecoveryRequirement(normalized)
       if (recovery !== null) {
@@ -341,9 +347,30 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
       options.onNotify?.(input)
     },
     onAccountLocked: (input) => options.onAccountLocked?.(input),
-    // 会话被清后的 UI 回调（`onSessionCleared`）现在由 `@walnut/auth-sdk` 的 `session:cleared`
-    // 事件驱动（bridge 的 `onCleared`）：endSession / 刷新失败收口 / 直接 refresh 共用同一出口，
-    // 这里不再重复接 `onSessionExpired`（否则同一次清理会回调两次）。
+    // 40606/40607 全局处置：resolver page → device-locked / device-blocked（去抖导航见 flows）。
+    onForbidden: (input) => handleMobileForbidden(input, store.getDeviceId()),
+    // 40114/40115：native resolver 为 inline + MFA tag；非登录页统一回登录页 MFA 步骤（?step=mfa）。
+    onMfaRequired: (input) => {
+      showMobileMfaRequired({
+        code: input.code,
+        ...(input.meta === undefined ? {} : { meta: input.meta }),
+      })
+    },
+    onMfaVerifyFailed: (input) => {
+      showMobileMfaRequired({
+        code: input.code,
+        ...(input.meta === undefined ? {} : { meta: input.meta }),
+      })
+    },
+    // 会话终态（40102 + revokeReason 等）：request 判定终态并清态后回调；记录登录页一次性原因。
+    onSessionExpired: (input) => {
+      // 40102 的专属原因只能来自 wire meta.revokeReason；无 meta（非 wire 调用）时留给 call()
+      // 错误出口从抛出错误上的 meta 记录（避免先用 generic 覆盖真实原因）。
+      if (input.code === 40102 && input.meta === undefined) return
+      rememberMobileSessionEndNoticeFromError(input)
+    },
+    // 清态后的登录导航仍由 `@walnut/auth-sdk` 的 `session:cleared` 事件驱动（bridge 的 onCleared /
+    // `options.onSessionCleared`）；`onSessionExpired` 这里只记录一次性原因，不导航、不再清态。
   }
 
   bridge = createMobileSessionBridge({

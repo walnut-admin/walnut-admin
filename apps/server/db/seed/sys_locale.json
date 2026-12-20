@@ -24990,5 +24990,693 @@
     "value": "Failed to update TOTP status. Complete security verification or try again later.",
     "created_at": "2026-12-17T00:00:00.000Z",
     "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "81e254a2-3e3b-4e8e-a78a-1afdb0e2d536",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.base.userAgent",
+    "value": "客户端标识不受支持",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "3286f8ea-6e81-4797-a6dd-5ec605db734e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.base.userAgent",
+    "value": "Unsupported User-Agent",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "644d7ccc-5204-47b6-a3a5-487050732dab",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.base.riskTooHigh",
+    "value": "风险等级过高",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "b9298e21-74a3-4016-aba1-f14ab2c31d6b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.base.riskTooHigh",
+    "value": "Risk Too High",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "098964a6-03e5-4b2e-abc5-204fd35e038d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.base.tooManyRequests",
+    "value": "请求过于频繁",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "ddf383cc-b96c-4c51-aeb8-384d556c8949",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.base.tooManyRequests",
+    "value": "Too Many Requests",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "9102e1c3-12d2-4c0c-ab38-4e7eb034b9ee",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.base.capjsTokenInvalid",
+    "value": "人机验证失败",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "0194152b-2da2-49c5-a376-ee113e8f7c4d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.base.capjsTokenInvalid",
+    "value": "CAP Verification Failed",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "9cd36ae5-6495-49d9-a652-65239bd36678",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.base.recheckDevice",
+    "value": "重新检测",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "6cc59abb-edd0-4c39-a585-2d5f2d55ed84",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.base.recheckDevice",
+    "value": "Re-check",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "31e45193-6c27-499d-ad7f-4946f2ac9cc7",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.deviceBlocked.title",
+    "value": "设备已被禁用",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "c9815ba8-38a5-4a6f-a8ec-b87d990dbbc2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.deviceBlocked.title",
+    "value": "Device Disabled",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "33031571-567a-48b7-a4dd-d1981a92f674",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.deviceBlocked.message",
+    "value": "此设备已被管理员停用，暂时无法访问或登录。请使用其他设备或联系管理员。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "8b727e20-2a4c-4bac-a20c-4c2ba9745b9c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.deviceBlocked.message",
+    "value": "This device has been disabled by an administrator and cannot access or sign in for now. Please use another device or contact an administrator.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "59013966-5a47-46a1-abe4-960aebea1d9a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.deviceLocked.title",
+    "value": "设备已被锁定",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "0535c5f8-f220-4b28-a436-7fd2a96db3d2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.deviceLocked.title",
+    "value": "Device Locked",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "b5b207cd-e9b8-46b0-afbb-74041baf8835",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.deviceLocked.message",
+    "value": "此设备已被管理员锁定，解锁后可重新检测并继续使用。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "3ae0e9af-b5f0-4d9e-abb7-d47c1ba19d8d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.deviceLocked.message",
+    "value": "This device has been locked by an administrator. You can re-check and continue once it is unlocked.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "5ed0f4d6-a6fa-4ca9-ab3a-4a9ff06335c2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.accountLocked.web.title",
+    "value": "账号已锁定",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "e5f18cf7-4696-4d6c-abf1-4faa16110736",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.accountLocked.web.title",
+    "value": "Account Locked",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "4f41ed3b-c2c8-4fe7-af95-b50aedcede16",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.accountLocked.web.message",
+    "value": "账号已被锁定。请输入解锁口令后继续操作。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "2758a224-b04d-4dfc-a7f1-af8db249a373",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.accountLocked.web.message",
+    "value": "Your account is locked. Enter your unlock password to continue.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "0ff8c81b-a28b-4288-a15a-346a7f676dfe",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.forceQuitOnline.title",
+    "value": "已被强制下线",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "901a1485-0c82-4207-a34b-56cc379d7fff",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.forceQuitOnline.title",
+    "value": "Forced Offline",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "bd9b7044-4d2a-4baa-af35-c9014bd7eea3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.forceQuitOnline.message",
+    "value": "您已被管理员强制下线，请重新登录。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "994af995-fd7f-48e5-a253-4d48f8dbd4f0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.forceQuitOnline.message",
+    "value": "You have been signed out by an administrator. Please sign in again.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "56723abb-851d-4a25-a21b-0f7885d147ff",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.forceQuitOffline.title",
+    "value": "已被强制下线",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "24b6ea4a-ee0a-466a-a09b-c70f7cd67604",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.forceQuitOffline.title",
+    "value": "Forced Offline",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "5d016093-7093-400c-afad-c459cabb468b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.forceQuitOffline.message",
+    "value": "您已被管理员强制下线，请重新登录。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "e928fc31-e434-481f-a830-256232505a10",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.forceQuitOffline.message",
+    "value": "You have been signed out by an administrator. Please sign in again.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "657f180f-b6a9-46e1-a55c-8f2fc466541e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.userKickOther.title",
+    "value": "已在其他设备登录",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "19f32707-55fb-43c5-aaf4-0e4667114001",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.userKickOther.title",
+    "value": "Signed In Elsewhere",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "eeadc44c-890c-496b-a613-80d7c43b7fd3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.userKickOther.message",
+    "value": "您已在其他设备登录，本会话已结束。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "8e8245c9-ba32-4ce0-a7a2-1213bb769af6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.userKickOther.message",
+    "value": "Your account signed in on another device; this session has ended.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "afd74011-841e-491b-a3c8-15eb7c53efaa",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.currentRoleBanned.title",
+    "value": "角色已停用",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "eead5b00-78f5-43f0-a583-873b896c14af",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.currentRoleBanned.title",
+    "value": "Role Disabled",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "5376e5e5-e1c4-41c3-a6fe-6c4b0092549b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.currentRoleBanned.message",
+    "value": "当前角色已被停用，请重新登录。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "75c7850f-6208-4f6f-abd3-6dea3afa6002",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.currentRoleBanned.message",
+    "value": "Your current role has been disabled. Please sign in again.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "e6b4c62f-f802-4022-a46f-da30cc07839a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.currentUserBanned.title",
+    "value": "账号已被禁用",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "fc69c97e-6956-4ade-a2fd-e0bf60af30b6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.currentUserBanned.title",
+    "value": "Account Disabled",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "282eeb8a-82c1-49c4-a866-caa0733de41f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.currentUserBanned.message",
+    "value": "账号已被禁用，请联系管理员。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "0454e166-8b6c-4051-a927-b6d8ca02794e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.currentUserBanned.message",
+    "value": "Your account has been disabled. Please contact an administrator.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "4058d286-003c-4b83-a0a6-6c8de2e32fd7",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.deviceHighRisk.title",
+    "value": "会话因安全风险结束",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "a180417b-618f-4f9e-a272-fe1e71ead97e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.deviceHighRisk.title",
+    "value": "Session Ended for Security",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "6cfda763-d6eb-4226-ac0c-a4a7114f3057",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.deviceHighRisk.message",
+    "value": "本次会话因安全风险已结束，请重新登录。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "d4a56df0-5dfb-4317-a88d-4d35906d9964",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.deviceHighRisk.message",
+    "value": "This session ended due to a security risk. Please sign in again.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "697f970f-0a1b-499e-ac4a-bcb0a74110ac",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.deviceBanned.title",
+    "value": "设备已被禁用",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "f6bf4920-6cec-4466-afb3-b67668b846db",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.deviceBanned.title",
+    "value": "Device Disabled",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "1bb74612-98e6-40c0-ad83-8fd232e1b8a5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.deviceBanned.message",
+    "value": "本设备已被管理员禁用，请使用其他设备或联系管理员。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "401d98db-d50b-4d0a-a6f5-6c48d5f18b63",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.deviceBanned.message",
+    "value": "This device has been disabled by an administrator. Please use another device or contact an administrator.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "9c8f39cb-a39c-45fb-a285-8060adb64fee",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.versionUpgrade.title",
+    "value": "系统已升级",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "4a74af89-611e-47de-af70-4db0ec3198ff",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.versionUpgrade.title",
+    "value": "System Upgraded",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "b8a28974-8017-4360-a5e9-88136df1937e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.versionUpgrade.message",
+    "value": "系统已升级，请重新登录。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "d3743efe-1cd5-4544-a5f4-344b8021dec1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.versionUpgrade.message",
+    "value": "The system has been upgraded. Please sign in again.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "73b3fe90-bc66-4b74-a22c-02843907b1af",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.credentialChanged.title",
+    "value": "账号安全信息已变更",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "8e9d8f4e-17e5-4ec5-adbc-0a8ec0dff0b6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.credentialChanged.title",
+    "value": "Account Security Changed",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "8bf738d0-3b82-4f54-a6f8-396dc2a040af",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.credentialChanged.message",
+    "value": "账号安全信息已变更，请重新登录。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "02618b84-768a-42d7-a0ea-e33144bc104d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.credentialChanged.message",
+    "value": "Your account security information has changed. Please sign in again.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "ce830e82-6d44-4360-a479-6f202822db0d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.rotate.title",
+    "value": "会话刷新中",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "8a3141d7-0210-4c9f-ab98-4dfaa25c75c6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.rotate.title",
+    "value": "Session Refreshing",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "e8377d0d-a12c-4bf9-acf9-4a543333fd25",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.rotate.message",
+    "value": "会话正在刷新，请稍后重试。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "669b0eb4-a208-406e-ab88-059b9bce326d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.rotate.message",
+    "value": "Your session is being refreshed. Please try again later.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "bcbc2134-fbcd-4677-a35d-7075ea64e577",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.duplicateAuth.title",
+    "value": "会话已结束",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "e8fdf8e7-8c7c-44c4-afb3-bc2ee8c6754f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.duplicateAuth.title",
+    "value": "Session Ended",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "17489cda-5369-4c85-a242-e57dc94a336e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.duplicateAuth.message",
+    "value": "已结束本设备旧会话，请重新登录。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "1c090d2b-1044-41fd-ad43-da0238aeda30",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.duplicateAuth.message",
+    "value": "The previous session on this device has ended. Please sign in again.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "56376532-3ed4-4dc9-a6e8-40f092cce3b0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.clientMismatch.title",
+    "value": "会话已结束",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "362483c0-317d-4d55-a823-f0db714de674",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.clientMismatch.title",
+    "value": "Session Ended",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "7d25988d-eee1-453a-aace-3b5595e55ae0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.clientMismatch.message",
+    "value": "登录端与会话不匹配，请使用正确的客户端重新登录。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "7c87337b-f016-4d01-a4b0-5b63c8a0e7d3",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.clientMismatch.message",
+    "value": "This session does not match this client. Please sign in again from the correct client.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "7ad08c8a-d1f5-4801-a143-1db53a19a454",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.absoluteExpired.title",
+    "value": "会话已结束",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "6716215d-c42c-4f69-a9a2-d1152391475b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.absoluteExpired.title",
+    "value": "Session Ended",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "6dd51a5c-b343-478f-ab15-0137aea89e82",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.absoluteExpired.message",
+    "value": "会话已达到最长有效期，请重新登录。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "65bed29e-443a-490a-a7f7-4f12fffd4103",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.absoluteExpired.message",
+    "value": "This session reached its maximum lifetime. Please sign in again.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "008c19cd-d19b-4dd3-aa4f-42a63dad719d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.rtReuse.title",
+    "value": "会话已结束",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "9346fb08-de92-4aa3-a043-a5f389cb3f9e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.rtReuse.title",
+    "value": "Session Ended",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "d6eb9bb5-ae7d-48a9-af42-d336c2d13d34",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.rtReuse.message",
+    "value": "检测到旧令牌重放，本会话已失效，请重新登录。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "0d0694ca-9fe9-4ea8-a8b0-c1cbf9757975",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.rtReuse.message",
+    "value": "Old token reuse was detected and this session is no longer valid. Please sign in again.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "33270d79-224f-43e8-a818-82128de884c7",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.signKeyRevoked.title",
+    "value": "会话已结束",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "852914de-fea2-49a7-ac03-591daa582846",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.signKeyRevoked.title",
+    "value": "Session Ended",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "b58b329f-5c21-4314-ab80-66887533f160",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.signKeyRevoked.message",
+    "value": "会话签名密钥已失效，请重新登录。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "44c945a0-dabe-4047-a8a5-c124bc520385",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.signKeyRevoked.message",
+    "value": "The session signing key is no longer valid. Please sign in again.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "177d9bda-4bb8-4c29-a347-ea247f7525aa",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.generic.title",
+    "value": "会话已结束",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "825e0e2e-d11a-4edf-a8d3-b15a460cfb4d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.generic.title",
+    "value": "Session Ended",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "915325f2-1f40-4e33-ab5c-91bf2e123f18",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "errors.sessionEnd.generic.message",
+    "value": "会话已结束，请重新登录。",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
+  },
+  {
+    "id": "7fe36678-6779-4aaa-a9d9-c44e11545f78",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "errors.sessionEnd.generic.message",
+    "value": "This session has ended. Please sign in again.",
+    "created_at": "2026-12-20T00:00:00.000Z",
+    "updated_at": "2026-12-20T00:00:00.000Z"
   }
 ]

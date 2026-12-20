@@ -16,6 +16,16 @@ import {
   sessionStore,
 } from '@/api'
 import AppView from '@/App.vue'
+import {
+  consumeMobileDeviceLoginNotice,
+  rememberMobileDeviceLoginNotice,
+  resetMobileDeviceBlockForTests,
+} from '@/http/business/flows'
+import {
+  peekMobileSessionEndNotice,
+  rememberMobileSessionEndNotice,
+  resetMobileSessionEndNoticeForTests,
+} from '@/http/business/session-end-notice'
 import { sessionStorageReady } from '@/http/http'
 import { createMobileRouter } from '@/router'
 import { mfaStepUpTracker } from '@/session/mfa-step-up'
@@ -134,6 +144,8 @@ beforeEach(() => {
   localStorage.clear()
   mfaStepUpTracker.clear()
   sessionStore.clearAuthSession()
+  resetMobileDeviceBlockForTests()
+  resetMobileSessionEndNoticeForTests()
   vi.spyOn(authCapabilitiesApi, 'load').mockResolvedValue(null)
   vi.spyOn(deviceApi, 'ensureRegistered').mockResolvedValue('d1_test_device')
   // Sign v3 登记在真实流程里由 `http.ensureSessionKeyAfterLogin` 发 challenge/register；本文件只测
@@ -148,6 +160,8 @@ afterEach(() => {
   mountedContainer = null
   mfaStepUpTracker.clear()
   sessionStore.clearAuthSession()
+  resetMobileDeviceBlockForTests()
+  resetMobileSessionEndNoticeForTests()
   vi.restoreAllMocks()
 })
 
@@ -381,5 +395,52 @@ describe('登录页 completeLogin · F3：mfa/status 失败不得伪装已登录
     await waitFor(() => router.currentRoute.value.name === 'home')
     expect(http.ensureSessionKeyAfterLogin).toHaveBeenCalledTimes(1)
     expect(container.querySelector('[data-testid="home-screen"]')).not.toBeNull()
+  })
+})
+
+describe('登录页一次性原因 banner（40102 + revokeReason / 设备页退出）', () => {
+  it('40102 + currentUserBanned → 展示原因（describeSessionEndNotice）；关闭后清除', async () => {
+    rememberMobileSessionEndNotice({
+      code: 40102,
+      meta: { revokeReason: 'currentUserBanned' },
+    })
+    const { container } = await mountLogin()
+    await waitFor(() => container.querySelector('[data-testid="login-notice"]') !== null)
+
+    const notice = container.querySelector('[data-testid="login-notice"]')!
+    expect(notice.textContent).toContain('账号已被禁用')
+    expect(notice.textContent).toContain('账号已被禁用，请联系管理员。')
+    // 已展示 → pending 已清空（一次性；不写 URL / 不落盘）。
+    expect(peekMobileSessionEndNotice()).toBeNull()
+
+    container.querySelector<HTMLButtonElement>('[data-testid="login-notice-dismiss"]')!.click()
+    await flushPromises()
+    expect(container.querySelector('[data-testid="login-notice"]')).toBeNull()
+  })
+
+  it('设备页「退出登录」回登录页：展示 resolver 设备页原因；device notice 只消费一次', async () => {
+    rememberMobileDeviceLoginNotice('locked')
+    const { container } = await mountLogin()
+    await waitFor(() => container.querySelector('[data-testid="login-notice"]') !== null)
+
+    const notice = container.querySelector('[data-testid="login-notice"]')!
+    expect(notice.textContent).toContain('设备已被锁定')
+    expect(notice.textContent).toContain('解锁后可重新检测并继续使用')
+    expect(consumeMobileDeviceLoginNotice()).toBeNull()
+  })
+
+  it('晚到的会话终态原因（onSessionCleared 导航先于记录）也能在已挂载的登录页展示', async () => {
+    const { container } = await mountLogin()
+    expect(container.querySelector('[data-testid="login-notice"]')).toBeNull()
+
+    rememberMobileSessionEndNotice({ code: 40102, meta: { revokeReason: 'versionUpgrade' } })
+    await nextTick()
+    await flushPromises()
+
+    await waitFor(() => container.querySelector('[data-testid="login-notice"]') !== null)
+    expect(container.querySelector('[data-testid="login-notice"]')!.textContent).toContain(
+      '系统已升级',
+    )
+    expect(peekMobileSessionEndNotice()).toBeNull()
   })
 })
