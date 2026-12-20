@@ -30,6 +30,7 @@ import {
   WalnutAdminExceptionInvalidSignature,
 } from '@walnut-server/exceptions/business/auth'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
+import { AuthMetricsService } from '@walnut-server/observability'
 import {
   deriveSignV2AnonymousRequestKey,
   deriveSignV2RequestKey,
@@ -68,13 +69,13 @@ type WalnutAdminSignV2ExpressRequest = IWalnutAdminExpressRequest & {
 
 /**
  * 签名验证守卫：v1 短双读 + v2 显式版本分派（不静默降级）。
- * - v1（缺省 / `X-Sign-Version: 1`）：裸 64hex；±5min（越窗 40112）；nonce TTL 660s；旧 signKey 头 40112。
- * - v2：`X-Sign-Version: 2` + `v2.<kid>.<hmac>`；长度前缀 canonical + rawBody SHA-256；仅 JSON /
- *   空 body；kid 只接受 current/previous（+ 时间窗内 timestamp epoch）；双因子 HKDF req:epoch /
- *   匿名 anon:req:epoch；past 120s / future 60s（越窗 40113）；nonce `...:V2:<kid>:<nonce>` TTL 240s。
- * - 灰度：`SIGN_V2_MODE=off|observe|dual（默认）|required` + `SIGN_V2_REQUIRED_PATHS`。
- * - 成功后挂 `req.walnutSignV2`（kid/epoch/factor/ticketId/aesKey/sessionKeyHash/nonce）；日志只打
- *   version/kid/端/端点/摘要，不打 raw / 签名 / 密钥。
+ * - v1：裸 64hex；±5min（越窗 40112）；nonce TTL 660s；旧 signKey 头 40112。
+ * - v2：`X-Sign-Version: 2` + `v2.<kid>.<hmac>`；长度前缀 canonical + rawBody SHA-256；只收 JSON /
+ *   空 body；kid ∈ current/previous；HKDF req:epoch / anon:req:epoch；past 120s / future 60s（40113）；
+ *   nonce `...:V2:<kid>:<nonce>` TTL 240s。
+ * - `SIGN_V2_MODE`：默认 `required`（Round8 v1 sunset；全量仅 v2，v1 40112）；`dual|observe|off` 仅显式回滚/兼容；`SIGN_V2_REQUIRED_PATHS` 仅 dual 生效。
+ * - SEC-5：nonce 只在验签通过后 `SET NX EX`（失败签名 / 越窗 / 错票 / 缺 aesKey 不写）；并发同 nonce +
+ *   有效签名仍只一路成功；成功挂 `req.walnutSignV2`（敏感字段不落日志，日志只打 version/kid/端/端点/摘要）。
  */
 @Injectable()
 export class WalnutAdminGuardSign implements CanActivate {
@@ -101,6 +102,9 @@ export class WalnutAdminGuardSign implements CanActivate {
     /** 准入 PDP（K3）：Sign 的「要不要做」与 native 登录入口免签都由 policy 决策 */
     @Optional()
     private readonly authPolicyService?: AuthPolicyService,
+    /** 观测（可选）：v1/v2 与成功/拒绝原因分布；不记 path / raw / 签名 / 密钥。 */
+    @Optional()
+    private readonly authMetrics?: AuthMetricsService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -164,8 +168,9 @@ export class WalnutAdminGuardSign implements CanActivate {
 
   /**
    * 版本分派 + 端点保护清单：`X-Sign-Version` 缺省 / `1` → v1；`2` → v2；其它 → 40112。
-   * `SIGN_V2_MODE`：off 仅 v1（回滚）/ observe 双读不强制 / dual（默认）高敏清单 required v2 /
-   * required 全量 v2。v1 命中 required 清单 → 40112；切 v2 后不得再降级回 v1。
+   * `SIGN_V2_MODE`：required（默认，全量 v2，v1 sunset）/ dual 高敏清单 required v2 /
+   * observe 双读不强制 / off 仅 v1（回滚）。v1 命中 required（或默认 required 模式）→ 40112；
+   * 切 v2 后不得再降级回 v1。
    */
   private async canActivateBrowserStyle(
     req: IWalnutAdminExpressRequest,
@@ -186,11 +191,23 @@ export class WalnutAdminGuardSign implements CanActivate {
         path,
         profile.native,
       )
+      this.authMetrics?.recordSignRequest({
+        version,
+        clientType,
+        result: 'rejected',
+        reason: 'unsupported_version',
+      })
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
     if (version === '2' && config.mode === 'off') {
       this.logReject(req, 'v2_disabled', version, clientType, path, profile.native)
+      this.authMetrics?.recordSignRequest({
+        version,
+        clientType,
+        result: 'rejected',
+        reason: 'v2_disabled',
+      })
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
@@ -203,20 +220,42 @@ export class WalnutAdminGuardSign implements CanActivate {
         path,
         profile.native,
       )
+      this.authMetrics?.recordSignRequest({
+        version,
+        clientType,
+        result: 'rejected',
+        reason: 'v1_rejected_required_v2_endpoint',
+      })
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
     try {
-      if (version === '1') {
-        return await this.verifyV1(req, clientType, profile, config)
-      }
-      return await this.verifyV2(req, clientType, profile, path)
+      const ok =
+        version === '1'
+          ? await this.verifyV1(req, clientType, profile, config)
+          : await this.verifyV2(req, clientType, profile, path)
+      this.authMetrics?.recordSignRequest({
+        version,
+        clientType,
+        result: ok ? 'success' : 'rejected',
+        reason: ok ? 'ok' : 'unknown',
+      })
+      return ok
     } catch (error) {
+      let reason = 'unknown'
       if (error instanceof WalnutAdminExceptionExpiredSignature) {
+        reason = 'expired_or_time_window'
         this.logReject(req, 'expired_or_time_window', version, clientType, path, profile.native)
       } else if (error instanceof WalnutAdminExceptionInvalidSignature) {
+        reason = 'invalid_signature'
         this.logReject(req, 'invalid_signature', version, clientType, path, profile.native)
       }
+      this.authMetrics?.recordSignRequest({
+        version,
+        clientType,
+        result: 'rejected',
+        reason,
+      })
       throw error
     }
   }
@@ -265,7 +304,8 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * v1 校验（Round6 语义原样保留）：裸 64hex `X-Sign` / ±5min / 660s nonce / signTicket。
+   * v1 校验（Round6 语义 + Round8 SEC-5 nonce 后置）：裸 64hex `X-Sign` / ±5min / 660s nonce /
+   * signTicket。nonce 只在 HMAC 比对通过后 `SET NX` 记录（失败签名不写 nonce）。
    * 不被 v2 复用；v1 失败不自动切 v2，v2 失败也不回落到这里。
    */
   private async verifyV1(
@@ -300,8 +340,9 @@ export class WalnutAdminGuardSign implements CanActivate {
     // 3. 验证时间戳（防止重放攻击；browser 语义：非法 / 越窗统一 40112）
     this.validateTimestamp(timestamp)
 
-    // 4. 验证并记录 Nonce（防止重复 Request）
-    await this.validateAndRecordNonce(nonce)
+    // 4. 只校验 Nonce 形态（不写缓存）：真正的原子记录延后到验签通过之后（SEC-5）。
+    //    格式错误早拒，避免把明显畸形请求带进 ticket / HMAC 计算。
+    this.validateNonceFormat(nonce)
 
     // 5. 验证 Sign Ticket（仅 cookie 载体；native 无 cookie jar，显式跳过）
     if (!profile.native) {
@@ -379,6 +420,11 @@ export class WalnutAdminGuardSign implements CanActivate {
       `Sign guard: v1 signature verified (${signMode}, client=${profile.clientType})`,
     )
 
+    // 11. 验签通过后才原子记录 nonce（`SET NX EX` 660s，SEC-5）：无效签名 / 错票 / 缺 aesKey /
+    //     越窗等失败路径都不写 nonce 键；并发同 nonce 仍由 SET NX 只放行先到者，后到者 40112
+    //     （重放防护不依赖「先记后验」）。ticket 本身只校验/续签、不消费，顺序与既有语义一致。
+    await this.recordV1Nonce(nonce)
+
     // 影子采样（不阻塞、不改变放行结果）：统计 v1 流量里「若切 v2 前置条件是否就绪」，
     // 供灰度 / sunset 判断（rawBody 可用性 / JSON-only / v2 时间窗）。默认采样率 0 关闭。
     this.maybeShadowV1Readiness(req, path, profile, config)
@@ -388,8 +434,9 @@ export class WalnutAdminGuardSign implements CanActivate {
 
   /**
    * v2 校验（`X-Sign-Version: 2` + `v2.<kid>.<hmac>`）：
-   * 时间窗 → kid 白名单 → nonce（v2 命名空间）→ signTicket（browser）→ aesKey → 双/单因子 HKDF
-   * → 基于 rawBody 的 canonical v2 → 常量时间比对 → 挂 `req.walnutSignV2`。
+   * 时间窗 → kid 白名单 → nonce 形态（v2 命名空间仅用于最终写入）→ signTicket（browser）→
+   * aesKey → 双/单因子 HKDF → 基于 rawBody 的 canonical v2 → 常量时间比对 →
+   * **验签通过后**原子记录 nonce（`SET NX EX` 240s，SEC-5）→ 挂 `req.walnutSignV2`。
    */
   private async verifyV2(
     req: IWalnutAdminExpressRequest,
@@ -460,7 +507,8 @@ export class WalnutAdminGuardSign implements CanActivate {
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
-    // 3. nonce 格式 + v2 命名空间原子判重（同 kid 重放被拒；与 v1 / 其它 kid 隔离）。
+    // 3. nonce 格式检查（只读，不写缓存）：写入延后到验签通过之后（SEC-5），
+    //    届时仍按 kid 命名空间 `V2:<kid>:<nonce>` 原子判重（同 kid 重放被拒；与 v1 / 其它 kid 隔离）。
     if (!this.NONCE_REGEX.test(nonce)) {
       this.logger.error(`Sign guard: v2 invalid nonce format (client=${clientType})`)
       throw new WalnutAdminExceptionInvalidSignature()
@@ -480,25 +528,16 @@ export class WalnutAdminGuardSign implements CanActivate {
     // 5. RSA 证书（确保已完成握手）
     await this.cacheRsaService.getRsaPubKeyCache(deviceId)
 
-    // 6. 记录 nonce（先记后验，与 v1 口径一致；失败原因区分 duplicate / format / kid / window）
-    const recorded = await this.cacheSignService.setNonceCacheV2(envelope.kid, nonce)
-    if (!recorded) {
-      this.logger.error(
-        `Sign guard: v2 duplicate nonce detected (kid=${envelope.kid}, client=${clientType})`,
-      )
-      throw new WalnutAdminExceptionInvalidSignature()
-    }
-
-    // 7. SIGN_TICKET（仅 cookie 载体；v2 不依赖它做会话绑定，但浏览器双读期保持既有语义）
+    // 6. SIGN_TICKET（仅 cookie 载体；v2 不依赖它做会话绑定，但浏览器双读期保持既有语义）
     if (!profile.native) {
       const signTicket = getWalnutAdminCookieString(req, WalnutAdminConstCookieKeys.SIGN_TICKET)
       await this.validateSignTicket(deviceId, signTicket, req)
     }
 
-    // 8. AES Key（握手协商；缺失 → 40113，与 v1 同语义）
+    // 7. AES Key（握手协商；缺失 → 40113，与 v1 同语义）
     const aesKey = await this.getAesKey(deviceId)
 
-    // 9. canonical v2：body hash 必须基于实际 wire 字节（rawBody）+ 归一 content-type。
+    // 8. canonical v2：body hash 必须基于实际 wire 字节（rawBody）+ 归一 content-type。
     const { bodySha256Hex, contentType } = this.resolveV2Body(req, v2Req, clientType, path)
     const APIPrefix = this.configService.get<string>('app.api.prefix')!
     const APIVersion = this.configService.get<string>('app.api.version')!
@@ -524,7 +563,7 @@ export class WalnutAdminGuardSign implements CanActivate {
         `client=${profile.clientType}, native=${profile.native}`,
     )
 
-    // 10. 双因子（已登录，req.user 存在）/ 单因子匿名（未登录）：purpose 域分离，均不回落 v1。
+    // 9. 双因子（已登录，req.user 存在）/ 单因子匿名（未登录）：purpose 域分离，均不回落 v1。
     let serverSign: string
     let factor: 'single-factor' | 'dual-factor'
     let sessionKeyHash: Buffer | null = null
@@ -555,7 +594,7 @@ export class WalnutAdminGuardSign implements CanActivate {
       serverSign = createHmac('sha256', key).update(raw, 'utf8').digest('hex')
     }
 
-    // 11. 常量时间比对
+    // 10. 常量时间比对
     if (!this.timingSafeCompare(envelope.hmac, serverSign)) {
       this.logger.error(
         `Sign guard: v2 signature mismatch (${factor}, kid=${envelope.kid}, ` +
@@ -563,6 +602,17 @@ export class WalnutAdminGuardSign implements CanActivate {
           `  Client digest: ${this.secretDigest(envelope.hmac)}\n` +
           `  Server digest: ${this.secretDigest(serverSign)}\n` +
           `  Raw length: ${raw.length}, raw digest: ${this.secretDigest(raw)}`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 11. 验签通过后才原子记录 nonce（`SET NX EX` 240s，kid 命名空间，SEC-5）：
+    //     无效签名 / 错票 / 缺 aesKey / 越窗等失败路径都不写 nonce；并发同 nonce 仍只有
+    //     SET NX 先到者成功，后到者 40112（重放防护不依赖「先记后验」）。
+    const recorded = await this.cacheSignService.setNonceCacheV2(envelope.kid, nonce)
+    if (!recorded) {
+      this.logger.error(
+        `Sign guard: v2 duplicate nonce detected (kid=${envelope.kid}, client=${clientType})`,
       )
       throw new WalnutAdminExceptionInvalidSignature()
     }
@@ -778,17 +828,19 @@ export class WalnutAdminGuardSign implements CanActivate {
     }
   }
 
-  /**
-   * 验证并记录 Nonce（v1：`SET NX EX` 原子判重，TTL 660s）
-   */
-  private async validateAndRecordNonce(nonce: string) {
-    // 验证格式
+  /** v1 nonce 形态检查（32hex；只读，不写缓存 —— 记录延后到验签通过后，SEC-5）。 */
+  private validateNonceFormat(nonce: string) {
     if (!this.NONCE_REGEX.test(nonce)) {
       this.logger.error(`Sign guard: invalid nonce format: ${nonce}`)
       throw new WalnutAdminExceptionInvalidSignature()
     }
+  }
 
-    // 原子写入：写入失败 = 该 nonce 已被消费（含并发同 nonce 的后到者）
+  /**
+   * v1 nonce 原子记录（`SET NX EX`，TTL 660s）。**只在 HMAC 比对通过后调用**（SEC-5）：
+   * 无效签名不写 nonce 键；写入失败 = 该 nonce 已被消费（重放 / 并发同 nonce 的后到者）→ 40112。
+   */
+  private async recordV1Nonce(nonce: string) {
     const recorded = await this.cacheSignService.setNonceCache(nonce)
 
     if (!recorded) {

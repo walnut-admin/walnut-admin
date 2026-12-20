@@ -11,7 +11,7 @@ import {
  * `initial` 登记公钥 → `aes-key` 取被设备公钥加密的 aesKey 信封 → 解出 aesKey。
  *
  * 旧 per-session signKey（`/security/sign/miniapp/key`）已彻底删除；后续 `signed()` 用
- * `HKDF(SHA256(sessionKey), aesKey, hkdfInfo)` 做双因子 HMAC。
+ * Sign v2（epoch HKDF：`walnut-reqsign-v2:req:<epoch>`）做双因子 HMAC。
  */
 export interface ServerE2eNativeSignMaterial {
   aesKey: string

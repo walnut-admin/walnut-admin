@@ -567,4 +567,84 @@ describe('事件总线 / reconcile 指标（R3-B1）：固定枚举，禁止敏�
       ?.get()) as { values: Array<{ value: number }> }
     expect(lastSuccess.values[0]?.value).toBe(1_700_000_000)
   })
+
+  it('sign 请求按 version / client_type / result / 受控 reason 计数；非法值归 unknown', async () => {
+    const metrics = new MetricsService()
+    const auth = new AuthMetricsService(metrics)
+
+    auth.recordSignRequest({
+      version: '2',
+      clientType: 'admin-web',
+      result: 'success',
+      reason: 'ok',
+    })
+    auth.recordSignRequest({
+      version: '1',
+      clientType: 'miniapp',
+      result: 'rejected',
+      reason: 'v1_rejected_required_v2_endpoint',
+    })
+    auth.recordSignRequest({
+      version: 'evil-version',
+      clientType: 'evil-client',
+      result: 'whatever',
+      reason: '/w/v1/secret?token=abc',
+    })
+
+    const sign = (await metrics
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.signRequests)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    expect(sign.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          labels: { version: '2', client_type: 'admin-web', result: 'success', reason: 'ok' },
+          value: 1,
+        }),
+        expect.objectContaining({
+          labels: {
+            version: '1',
+            client_type: 'miniapp',
+            result: 'rejected',
+            reason: 'v1_rejected_required_v2_endpoint',
+          },
+          value: 1,
+        }),
+        expect.objectContaining({
+          labels: {
+            version: 'unknown',
+            client_type: 'unknown',
+            result: 'rejected',
+            reason: 'unknown',
+          },
+          value: 1,
+        }),
+      ]),
+    )
+    const rendered = await metrics.render()
+    expect(rendered).not.toContain('evil-client')
+    expect(rendered).not.toContain('secret')
+  })
+
+  it('sign 响应签名结果只接受 signed / skipped / error；非法值归 error', async () => {
+    const metrics = new MetricsService()
+    const auth = new AuthMetricsService(metrics)
+
+    auth.recordSignResponse('signed')
+    auth.recordSignResponse('skipped')
+    auth.recordSignResponse('error')
+    auth.recordSignResponse('user-controlled')
+
+    const responses = (await metrics
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.signResponses)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    expect(responses.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ labels: { result: 'signed' }, value: 1 }),
+        expect.objectContaining({ labels: { result: 'skipped' }, value: 1 }),
+        expect.objectContaining({ labels: { result: 'error' }, value: 2 }),
+      ]),
+    )
+  })
 })

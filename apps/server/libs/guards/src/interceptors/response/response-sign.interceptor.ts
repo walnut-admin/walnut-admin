@@ -1,11 +1,12 @@
 import type { CallHandler, ExecutionContext, NestInterceptor } from '@nestjs/common'
 import type { Observable } from 'rxjs'
 import { Buffer } from 'node:buffer'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { Reflector } from '@nestjs/core'
 import { getProcessEnv } from '@walnut-server/const/app/env'
 import { WalnutAdminConstDecoratorFreeResponseMetadataKey } from '@walnut-server/const/decorator/response'
+import { AuthMetricsService } from '@walnut-server/observability'
 import { digestLogIdentifier } from '@walnut-server/utils'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { ResponseHeaders } from '@walnut/contract/response-sign'
@@ -63,6 +64,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
   constructor(
     private readonly reflector: Reflector,
     private readonly configService: ConfigService,
+    @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
@@ -76,18 +78,27 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
 
     // 只签 v2 dual-factor 请求（kResp 需要 sessionKey hash；single-factor / v1 无 kResp）。
     const signV2 = readResponseSignV2Context(request)
-    if (signV2 === null || signV2.sessionKeyHash === null) return next.handle()
+    if (signV2 === null || signV2.sessionKeyHash === null) {
+      this.authMetrics?.recordSignResponse('skipped')
+      return next.handle()
+    }
 
     // @FreeResponse（CAP / OAuth 回调 / SSE 等）：显式不签，即使路径命中扩展白名单也不签。
     const freeResponse = this.reflector.getAllAndOverride<boolean>(
       WalnutAdminConstDecoratorFreeResponseMetadataKey.FREE_RESPONSE,
       [context.getHandler(), context.getClass()],
     )
-    if (freeResponse === true) return next.handle()
+    if (freeResponse === true) {
+      this.authMetrics?.recordSignResponse('skipped')
+      return next.handle()
+    }
 
     const method = (request.method ?? 'GET').toUpperCase()
     const businessPath = this.resolveBusinessPath(request)
-    if (!isResponseSignTargetPath(method, businessPath, getProcessEnv())) return next.handle()
+    if (!isResponseSignTargetPath(method, businessPath, getProcessEnv())) {
+      this.authMetrics?.recordSignResponse('skipped')
+      return next.handle()
+    }
 
     const requestNonce = signV2.nonce ?? this.readNonceHeader(request)
     if (requestNonce === undefined || requestNonce === '') {
@@ -95,6 +106,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
       this.logger.warn(
         `Response signing skipped: missing request nonce (${method} ${businessPath})`,
       )
+      this.authMetrics?.recordSignResponse('skipped')
       return next.handle()
     }
 
@@ -107,6 +119,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
       })
     } catch {
       this.logger.error(`Response signing key derivation failed (${method} ${businessPath})`)
+      this.authMetrics?.recordSignResponse('error')
       return next.handle()
     }
 
@@ -165,6 +178,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
     if (typeof originalJson !== 'function') return
 
     const logger = this.logger
+    const authMetrics = this.authMetrics
     res.json = (body: unknown): unknown => {
       try {
         const statusCode = typeof res.statusCode === 'number' ? res.statusCode : 200
@@ -185,7 +199,11 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
               `Response signed: ${plan.method} ${digestLogIdentifier(plan.path)} kid=${plan.kid} ` +
                 `rule=${ruleId ?? 'unknown'} bytes=${Buffer.byteLength(bodyText, 'utf8')}`,
             )
+            authMetrics?.recordSignResponse('signed')
           }
+        } else {
+          // 非 2xx / 错误壳 / 非成功信封：不签，仅计入 skipped 观测。
+          authMetrics?.recordSignResponse('skipped')
         }
         // 非 2xx / 错误壳 / 非成功信封：不签、不删已有头（正常路径本来也没有）。
       } catch (error) {
@@ -194,6 +212,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
           `Response signing failed: ${plan.method} ${digestLogIdentifier(plan.path)} kid=${plan.kid}`,
           error instanceof Error ? error.message : undefined,
         )
+        authMetrics?.recordSignResponse('error')
       }
       return originalJson.call(res, body)
     }

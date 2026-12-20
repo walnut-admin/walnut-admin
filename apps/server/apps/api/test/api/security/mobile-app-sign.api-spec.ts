@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, randomUUID } from 'node:crypto'
+import { ConfigService } from '@nestjs/config'
 import {
   AppTechCacheLockService,
   AppTechCacheVerifyCodeService,
@@ -16,11 +17,9 @@ import { overrideAppSettings } from '../helpers/app-settings'
 import { createApiApp } from '../helpers/create-api-app'
 import { clearOtpSendQuota } from '../helpers/otp-abuse'
 import {
-  computeDualFactorSign,
-  computeSingleFactorSign,
+  buildSignV2TestHeaders,
   decryptAesKeyEnvelope,
   decryptSignInitialChallenge,
-  deriveApiSignKey,
   generateClientRsaKeyPair,
   generateNonce,
   WALNUT_TEST_USER_AGENT,
@@ -30,7 +29,7 @@ import {
  * Round6（A+B）：mobile-app 四端统一 browser-only 签名通道（真实 HTTP 全链）。
  * 覆盖：① @NativePreAuth 登录前免签 → 登录给 AT+sessionKey；② sign/RSA 端点四端开放，native 用
  * AT 绑定的 x-device-id（匿名/错配/无 AT 拒绝）；③ 旧 signKey 全部 40112、miniapp/key 退役 40122；
- * ④ native 同一 browser 分支：裸 hex + 时间戳 + nonce、固定 MINIAPP_SIGN_UA、无 signTicket、双因子；
+ * ④ native 同一 v2 通道：X-Sign-Version:2 + v2.<kid>.<hmac>、固定 MINIAPP_SIGN_UA、无 signTicket、双因子；
  * ⑤ 登录后完整 PoP 握手 + /aes-key 响应信封（EncryptResponse 按 header deviceId 取公钥）；
  * ⑥ AT 错配 JWT / Lock 等既有 guard 不回归。
  */
@@ -56,6 +55,9 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
   } | null = null
   /** 当前设备有效的 aesKey（初始来自 admin 客户端握手；native 重新 PoP 换钥后更新） */
   let activeAesKey = ''
+  /** API 前缀 / 版本（v2 canonical 剥前缀需要） */
+  let apiPrefix = ''
+  let apiVersion: string | number = ''
 
   function emailSetting(): string {
     return JSON.stringify({
@@ -148,10 +150,9 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
   }
 
   /**
-   * browser-style 签名头（与 SignGuard 同一 raw / HMAC / HKDF 口径）：
-   * - raw = buildSignRaw({ method, path, body, timestamp, nonce, ua: 固定 MINIAPP_SIGN_UA })
-   * - 已登录：HMAC-SHA256(raw, HKDF-SHA256(SHA256(sessionKey), aesKey, hkdfInfo))
-   * - 未登录：HMAC-SHA256(raw, aesKey)
+   * Sign v2 签名头（与 SignGuard 同 canonical / HKDF 口径；默认 required 后 v1 已 sunset）：
+   * `X-Sign-Version:2` + `X-Sign: v2.<kid>.<hmac>` + `X-Nonce`/`X-Timestamp`；canonical UA 固定
+   * `MINIAPP_SIGN_UA`；已登录取 sessionKey 双因子，未登录走匿名单因子。
    */
   function signedHeaders(options: {
     method: 'GET' | 'POST'
@@ -166,31 +167,28 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
     includeAuth?: boolean
     extra?: Record<string, string>
   }): Record<string, string> {
-    const timestamp = options.timestamp ?? Date.now()
-    const nonce = options.nonce ?? generateNonce()
     const aesKey = options.aesKey ?? activeAesKey
-    const raw = buildSignRaw({
+    const signed = buildSignV2TestHeaders({
       method: options.method,
-      path: options.path,
-      body: options.body,
-      timestamp,
-      nonce,
+      url: client.apiPath(options.path),
+      ...(options.body === undefined ? {} : { body: options.body }),
+      sessionKey: options.sessionKey ?? null,
+      aesKey,
       ua: options.ua ?? MINIAPP_SIGN_UA,
+      ...(options.timestamp === undefined ? {} : { timestamp: options.timestamp }),
+      ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
+      apiPrefix,
+      apiVersion,
     })
-    const sign =
-      options.sessionKey === undefined
-        ? computeSingleFactorSign(raw, aesKey)
-        : computeDualFactorSign(
-            raw,
-            deriveApiSignKey(options.sessionKey, aesKey, client.handshakeHkdfInfo),
-          )
+    const signedHeaders = signed.headers
 
     return {
       ...(options.includeAuth === false ? {} : { authorization: `Bearer ${session!.accessToken}` }),
       'x-device-id': options.deviceId ?? client.deviceId,
-      'x-sign': sign,
-      'x-timestamp': String(timestamp),
-      'x-nonce': nonce,
+      'x-sign-version': signedHeaders['X-Sign-Version']!,
+      'x-sign': signedHeaders['X-Sign']!,
+      'x-timestamp': signedHeaders['X-Timestamp']!,
+      'x-nonce': signedHeaders['X-Nonce']!,
       ...(options.extra ?? {}),
     }
   }
@@ -214,6 +212,9 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
 
   beforeAll(async () => {
     app = await createApiApp()
+    const configService = app.get(ConfigService)
+    apiPrefix = configService.get<string>('app.api.prefix')!
+    apiVersion = configService.get<string>('app.api.version')!
     client = await WalnutApiClient.create(app)
     activeAesKey = client.handshakeAesKey
     verifyCodeService = app.get(AppTechCacheVerifyCodeService)

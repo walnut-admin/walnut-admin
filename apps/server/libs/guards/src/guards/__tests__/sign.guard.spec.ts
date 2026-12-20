@@ -13,11 +13,13 @@ import { WalnutAdminGuardSign } from '../sign.guard'
 
 /**
  * Round6：SignGuard 四端统一 browser-style（X-Sign 裸 64hex + X-Timestamp + X-Nonce）单测。
- * - 浏览器分支（G3/G4）保留：缺头 / 时间戳 / ticket 失配 / AES 缺失 / 双因子不降级；
- * - 新增：native（miniapp / mobile-app）走同一 browser 分支：deviceId 来自 AT 绑定的
- *   `x-device-id` header、raw UA 固定 `MINIAPP_SIGN_UA`、跳过 signTicket；
- * - 旧 native signKey（`v1.<kid>.<hmac>` / `X-Sign-Key-Id` / `X-Sign-Mode` / 策略 mode=session）
- *   一律 40112，不回落、不消费 nonce。
+ * - 浏览器分支（G3/G4）：缺头 / 时间戳 / ticket 失配 / AES 缺失 / 双因子不降级；
+ * - native（miniapp / mobile-app）走同一分支：deviceId 来自 AT 绑定 `x-device-id`、raw UA 固定
+ *   `MINIAPP_SIGN_UA`、跳过 signTicket；旧 native signKey / 旧头 / 策略 mode=session 一律 40112、
+ *   不回落、不消费 nonce。
+ * - Round8：未配置 app.signV2 = required（v1 sunset）；本文件 v1 用例由夹具显式 dual 运行，
+ *   默认 required 用 `signV2: null` 断言；SEC-5 nonce 只在验签通过后写，失败签名不落 nonce，
+ *   重放与并发仍只过一路。
  */
 
 const DEVICE_ID = 'g3-unit-device'
@@ -49,8 +51,13 @@ interface CreateGuardOptions {
   nonceV2Recorded?: boolean
   /** F-05：注入策略服务，断言 guard 原样透传声明（不自行解释端） */
   authPolicyService?: { evaluateSign: ReturnType<typeof vi.fn> }
-  /** app.signV2（undefined → 默认 dual + 默认高敏清单） */
-  signV2?: { mode?: string; requiredPaths?: string[]; shadowSampleRate?: number }
+  /**
+   * app.signV2：
+   * - 省略 = 夹具显式 `{ mode: 'dual' }`（保留既有 v1 双读用例；不是生产默认）；
+   * - `null` = 不提供该键（还原真实默认 → required，v1 sunset）；
+   * - 对象 = 原样透传（显式 dual / observe / required / off 用例）。
+   */
+  signV2?: { mode?: string; requiredPaths?: string[]; shadowSampleRate?: number } | null
 }
 
 function createGuard(options: CreateGuardOptions = {}): {
@@ -79,7 +86,9 @@ function createGuard(options: CreateGuardOptions = {}): {
     get: (key: string) => {
       if (key === 'app.api.prefix') return 'w'
       if (key === 'app.api.version') return 1
-      if (key === 'app.signV2') return options.signV2
+      if (key === 'app.signV2') {
+        return options.signV2 === null ? undefined : (options.signV2 ?? { mode: 'dual' })
+      }
       return undefined
     },
   }
@@ -600,7 +609,8 @@ describe('sign guard native browser-only：miniapp / mobile-app', () => {
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
       WalnutAdminExceptionExpiredSignature,
     )
-    expect(mocks.setNonceCache).toHaveBeenCalledWith(NATIVE_NONCE)
+    // SEC-5：40113 出在取 aesKey（验签之前）→ 不写 nonce（旧实现先记后验会烧掉 nonce 键）。
+    expect(mocks.setNonceCache).not.toHaveBeenCalled()
   })
 
   it('native nonce 重放（缓存已占用）→ 40112', async () => {
@@ -871,6 +881,10 @@ describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => 
     expect(mocks.deriveApiSignKey).not.toHaveBeenCalled()
     expect(mocks.setNonceCacheV2).toHaveBeenCalledWith(kid, nonce)
     expect(mocks.setNonceCache).not.toHaveBeenCalled()
+    // SEC-5：nonce 的 SET NX 晚于 aesKey 读取 + HMAC 比对（先验后记）。
+    expect(mocks.setNonceCacheV2.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.getAesKeyCache.mock.invocationCallOrder[0]!,
+    )
     expect(request.walnutSignV2).toMatchObject({
       version: 2,
       kid,
@@ -1143,17 +1157,23 @@ describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => 
     ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
   })
 
-  it('v2 nonce 重放（缓存已占用）→ 40112；校验先于签名比较', async () => {
+  it('v2 nonce 重放（缓存已占用，签名本身有效）→ 40112；判重延后到验签通过之后（SEC-5）', async () => {
     const { guard, mocks } = createGuard({
       signTicketCache: SIGN_TICKET,
       nonceV2Recorded: false,
     })
-    const { context } = buildV2Context({ user: { userId: 'u', sid: 's' } })
+    const { context, request } = buildV2Context({ user: { userId: 'u', sid: 's' } })
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
       WalnutAdminExceptionInvalidSignature,
     )
+    // 先完成 aesKey 读取 + HMAC 比对，再 SET NX；SET NX 失败（已占用）才 40112。
     expect(mocks.setNonceCacheV2).toHaveBeenCalledTimes(1)
-    expect(mocks.getAesKeyCache).not.toHaveBeenCalled()
+    expect(mocks.getAesKeyCache).toHaveBeenCalledTimes(1)
+    expect(mocks.setNonceCacheV2.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.getAesKeyCache.mock.invocationCallOrder[0]!,
+    )
+    // 失败不挂已验签上下文（响应签名 / ticket / 审计不会把它当成功请求）。
+    expect(request.walnutSignV2).toBeUndefined()
   })
 
   it('v2 已登录但会话不存在（sessionKeyHash=null）→ 40112，不回落单因子 / v1', async () => {
@@ -1165,16 +1185,16 @@ describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => 
     )
   })
 
-  it('端点清单 / 灰度：默认 dual 下高敏 v1 被拒；observe 放行；required 全量要求 v2；off 回滚仅 v1', async () => {
-    // 默认 dual + 高敏清单：`/auth/keys` 的 v1 请求 → 40112（不消费 nonce / 不查 aesKey）
-    const dualGuard = createGuard({ signTicketCache: SIGN_TICKET })
+  it('显式 dual / observe / required / off：保留 v1 双读回滚与 dual 高敏清单', async () => {
+    // 显式 dual + 默认高敏清单：`/auth/keys` 的 v1 请求 → 40112（不消费 nonce / 不查 aesKey）
+    const dualGuard = createGuard({ signTicketCache: SIGN_TICKET, signV2: { mode: 'dual' } })
     await expect(dualGuard.guard.canActivate(buildV1Context('/auth/keys'))).rejects.toBeInstanceOf(
       WalnutAdminExceptionInvalidSignature,
     )
     expect(dualGuard.mocks.setNonceCache).not.toHaveBeenCalled()
 
-    // 普通端点：默认 dual 仍接受 v1（短双读）
-    const normal = createGuard({ signTicketCache: SIGN_TICKET })
+    // 普通端点：显式 dual 仍接受 v1（短双读）
+    const normal = createGuard({ signTicketCache: SIGN_TICKET, signV2: { mode: 'dual' } })
     await expect(normal.guard.canActivate(buildV1Context('/'))).resolves.toBe(true)
 
     // observe：高敏端点也接受 v1（双读观察期）
@@ -1207,6 +1227,22 @@ describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => 
     )
     const offV1 = createGuard({ signTicketCache: SIGN_TICKET, signV2: { mode: 'off' } })
     await expect(offV1.guard.canActivate(buildV1Context('/auth/keys'))).resolves.toBe(true)
+  })
+
+  it('生产默认（app.signV2 未配置 → required）：高敏与普通端点 v1 一律 40112 且不消费 nonce；v2 通过', async () => {
+    for (const path of ['/', '/auth/keys', '/system/user/lock/read']) {
+      const defaulted = createGuard({ signTicketCache: SIGN_TICKET, signV2: null })
+      await expect(defaulted.guard.canActivate(buildV1Context(path)), path).rejects.toBeInstanceOf(
+        WalnutAdminExceptionInvalidSignature,
+      )
+      expect(defaulted.mocks.setNonceCache, `${path} 不写 v1 nonce`).not.toHaveBeenCalled()
+      expect(defaulted.mocks.getAesKeyCache, `${path} 不取 aesKey`).not.toHaveBeenCalled()
+    }
+
+    const defaultedV2 = createGuard({ signTicketCache: SIGN_TICKET, signV2: null })
+    const v2ctx = buildV2Context({ user: { userId: 'u', sid: 's' } })
+    await expect(defaultedV2.guard.canActivate(v2ctx.context)).resolves.toBe(true)
+    expect(defaultedV2.mocks.setNonceCacheV2).toHaveBeenCalledTimes(1)
   })
 
   it('env 覆盖清单：SIGN_V2_REQUIRED_PATHS 通配 / 空清单 / 非法 mode fail-closed 为 required', async () => {
@@ -1257,6 +1293,115 @@ describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => 
       ).toBe(false)
     } finally {
       logSpy.mockRestore()
+    }
+  })
+
+  // ============================================================
+  // SEC-5：nonce 后置到验签成功之后（失败签名不烧 nonce；重放/并发仍只过一路）
+  // ============================================================
+  it('sec-5 v1：无效签名 → 40112，不写 nonce（SET NX 发生在 HMAC 比对之后）', async () => {
+    const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+    const context = createContext()
+    const request = context.switchToHttp().getRequest<{ headers: Record<string, string> }>()
+    Object.assign(request.headers, browserSingleFactorHeaders())
+    const valid = request.headers['x-sign']!
+    request.headers['x-sign'] = `${valid.startsWith('0') ? '1' : '0'}${valid.slice(1)}`
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
+    // 已走到验签（取了 aesKey 并比对失败），但 nonce 没有被写。
+    expect(mocks.getAesKeyCache).toHaveBeenCalledTimes(1)
+    expect(mocks.setNonceCache).not.toHaveBeenCalled()
+  })
+
+  it('sec-5 v1：有效签名 → 验签通过后写 nonce（晚于取 aesKey / 签名计算）', async () => {
+    const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+    const context = createContext()
+    const request = context.switchToHttp().getRequest<{ headers: Record<string, string> }>()
+    Object.assign(request.headers, browserSingleFactorHeaders())
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(mocks.setNonceCache).toHaveBeenCalledTimes(1)
+    expect(mocks.setNonceCache).toHaveBeenCalledWith(NONCE)
+    expect(mocks.setNonceCache.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.getAesKeyCache.mock.invocationCallOrder[0]!,
+    )
+  })
+
+  it('sec-5 v1 并发同 nonce + 有效签名：SET NX 只放行一路，另一路 40112', async () => {
+    const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+    mocks.setNonceCache
+      .mockReturnValueOnce(Promise.resolve(true))
+      .mockReturnValueOnce(Promise.resolve(false))
+
+    const results = await Promise.allSettled([
+      guard.canActivate(buildV1Context('/')),
+      guard.canActivate(buildV1Context('/')),
+    ])
+
+    expect(mocks.getAesKeyCache).toHaveBeenCalledTimes(2)
+    expect(mocks.setNonceCache).toHaveBeenCalledTimes(2)
+    expect(results.filter((item) => item.status === 'fulfilled')).toHaveLength(1)
+    const rejected = results.filter((item) => item.status === 'rejected')
+    expect(rejected).toHaveLength(1)
+    for (const item of rejected) {
+      expect(item.reason).toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+    }
+  })
+
+  it('sec-5 v2：无效签名 → 40112，不写 nonce；同 nonce 的有效签名随后仍可通过', async () => {
+    const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+    const bad = buildV2Context({ user: { userId: 'u', sid: 's' } })
+    const badHeaders = bad.request.headers as Record<string, string>
+    const [prefix, kid, hmac] = badHeaders['x-sign']!.split('.')
+    badHeaders['x-sign'] = `${prefix}.${kid}.${hmac!.startsWith('0') ? '1' : '0'}${hmac!.slice(1)}`
+
+    await expect(guard.canActivate(bad.context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
+    // 已取 aesKey 并完成 HMAC 比对（失败），但 nonce 键没有落。
+    expect(mocks.getAesKeyCache).toHaveBeenCalledTimes(1)
+    expect(mocks.setNonceCacheV2).not.toHaveBeenCalled()
+
+    const good = buildV2Context({
+      user: { userId: 'u', sid: 's' },
+      nonce: bad.nonce,
+      timestamp: bad.timestamp,
+    })
+    await expect(guard.canActivate(good.context)).resolves.toBe(true)
+    expect(mocks.setNonceCacheV2).toHaveBeenCalledTimes(1)
+    expect(mocks.setNonceCacheV2).toHaveBeenCalledWith(good.kid, good.nonce)
+  })
+
+  it('sec-5 v2 并发同 nonce + 有效签名：SET NX 只放行一路，其余 40112（原子判重保留）', async () => {
+    const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+    mocks.setNonceCacheV2
+      .mockReturnValueOnce(Promise.resolve(true))
+      .mockReturnValueOnce(Promise.resolve(false))
+      .mockReturnValueOnce(Promise.resolve(false))
+    const timestamp = Date.now()
+    const nonce = 'bc'.repeat(16)
+
+    const results = await Promise.allSettled([
+      guard.canActivate(
+        buildV2Context({ user: { userId: 'u', sid: 's' }, nonce, timestamp }).context,
+      ),
+      guard.canActivate(
+        buildV2Context({ user: { userId: 'u', sid: 's' }, nonce, timestamp }).context,
+      ),
+      guard.canActivate(
+        buildV2Context({ user: { userId: 'u', sid: 's' }, nonce, timestamp }).context,
+      ),
+    ])
+
+    expect(mocks.getAesKeyCache).toHaveBeenCalledTimes(3)
+    expect(mocks.setNonceCacheV2).toHaveBeenCalledTimes(3)
+    expect(results.filter((item) => item.status === 'fulfilled')).toHaveLength(1)
+    const rejected = results.filter((item) => item.status === 'rejected')
+    expect(rejected).toHaveLength(2)
+    for (const item of rejected) {
+      expect(item.reason).toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
     }
   })
 })

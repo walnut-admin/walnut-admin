@@ -10,7 +10,7 @@ import {
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { SIGN_V2_EPOCH_MS } from '@walnut/utils/sign-raw'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { createApiApp } from '../helpers/create-api-app'
 import {
@@ -24,13 +24,9 @@ import { signCookieValue, unsignCookieValue } from '../helpers/signed-cookie'
 
 /**
  * A 路 · Sign 家族（G3）拒绝面 —— 真实 HTTP 全链，每条断言 `body.code` 精确值 + 真实副作用（Redis 键 / Set-Cookie / PG 行）。
- * 与既有覆盖的分工（本文件**只补既有覆盖拿不到的**）：
- * `platform/guard-matrix.api-spec.ts` 的 Sign 段：签名篡改 / X-Timestamp `-6min` 单侧 / nonce 重放 / 缺 ticket 自动签发；`libs/guards/src/guards/__tests__/sign.guard.spec.ts`：40113 只有 mock 缓存的单测。
- * 本文件补的六条，构造它们都需要**真 cookie 签名**或**真 Redis 缓存通道**：
- * 1. 40113：删掉 aesKey 握手态、ticket 仍合法 ⇒ ExpiredSignature（与 40012「握手根本没做过」区分）；2. SIGN_TICKET cookie ≠ 缓存（helper 签的合法签名 + 服务端没见过的值）⇒ 40112，含「不带 `s:` 前缀被整条丢弃 ⇒ 走续签」的机制对照组；
- * 3. ticket 过期（缓存键消失）⇒ guard 重签新 ticket，缓存与 cookie 同步，第二次请求 20000；4. 时间窗两侧：`+4m59s` 通过、`-5m01s` 拒绝（既有只有 `-6min` 单侧）；
- * 5. B5 旧形态 64hex DEVICE_ID：合法签名 ⇒ Device guard 40605（形态判据），同一枚值在 DeviceFree 的 `/` 上 ⇒ 40012（说明它**真的被解析成了设备 id 字符串**，而不是被 cookie 层丢弃后变成「缺失」）—— 无签名的同一枚值 ⇒ 40112，两种拒绝原因因此可分。
- * 全部用例走**匿名单因子**（登录态会切双因子，与本文件无关）；破坏性动作自建自还原。
+ * 与既有覆盖分工：`platform/guard-matrix.api-spec.ts` 的 Sign 段（Round8 已迁 v2：签名篡改 / 时间戳越窗 40113 / nonce 重放 / ticket）与 `sign.guard.spec.ts`（40113 仅 mock 缓存）。
+ * 本文件补真 cookie / 真 Redis 的六条：① 删 aesKey 但 ticket 合法 ⇒ 40113（区分 40012）；② SIGN_TICKET cookie ≠ 缓存 ⇒ 40112（含无 `s:` 前缀被丢弃 ⇒ 续签的对照）；③ ticket 过期 ⇒ 重签并与 cookie 同步；④ 时间窗两侧 `+4m59s` 过 / `-5m01s` 拒；⑤ B5 旧形态 64hex DEVICE_ID：合法签名 ⇒ DeviceGuard 40605、在 DeviceFree 的 `/` 上 ⇒ 40012、无签名 ⇒ 40112；⑥ 全部匿名单因子，破坏性动作自建自还原。
+ * Round8：生产默认 `required`（v1 sunset）。本文件的 v1 双读 / 时间窗 / B5 / ticket 历史语义通过 beforeEach 只读 spy 覆写本 app `app.signV2 = dual` 运行（不改默认）；默认 required 真 HTTP 断言见 `sign-v2-required.api-spec.ts`。
  */
 
 /** B5 之前的设备 id 形态：64 位小写 hex（旧客户端 cookie 里的值）。现在是「签名合法、内容非法」样本 */
@@ -51,6 +47,7 @@ describe('A 路 · Sign 家族：40113 握手态 / ticket 校验 / 时间窗边�
   let apiB: WalnutApiClient
 
   let cache: AppTechCacheService
+  let configService: ConfigService
   let cookieSecret: string
   let stripPrefixRegex: RegExp
 
@@ -73,11 +70,12 @@ describe('A 路 · Sign 家族：40113 握手态 / ticket 校验 / 时间窗边�
 
   beforeAll(async () => {
     app = await createApiApp()
+
     api = await WalnutApiClient.create(app)
     apiB = await WalnutApiClient.create(app)
     cache = app.get(AppTechCacheService)
 
-    const configService = app.get(ConfigService)
+    configService = app.get(ConfigService)
     cookieSecret = configService.get<string>('app.cookie.secret')!
     stripPrefixRegex = new RegExp(
       `^/${configService.get<string>('app.api.prefix')}/v${configService.get<string>('app.api.version')}`,
@@ -86,6 +84,17 @@ describe('A 路 · Sign 家族：40113 握手态 / ticket 校验 / 时间窗边�
     // 首个成功请求把本设备的 CAP 验证缓存（键 = deviceId + token 指纹）落到真 Redis ——
     // 之后走完整 guard 链的请求都靠它，不必每轮重解 PoW
     expectOk(await api.anon('GET', api.apiPath('/')), 'warm-up: CAP 验证缓存落位')
+  })
+
+  // Round8：本 spec 显式 dual（v1 历史语义）—— 共享预设 restoreMocks 会在每个 test 前还原 beforeAll 的
+  // spy，故必须 beforeEach 重装只读 spy（只覆写 app.signV2 → {mode:'dual'}，其余委托原 get）；
+  // 默认 required 不在此改，由 sign-v2-required.api-spec.ts 真 HTTP 证明。
+  beforeEach(() => {
+    const originalGet = ConfigService.prototype.get.bind(configService)
+    vi.spyOn(configService, 'get').mockImplementation(((key: string) =>
+      key === 'app.signV2'
+        ? { mode: 'dual' }
+        : originalGet<unknown>(key)) as typeof configService.get)
   })
 
   afterAll(async () => {
@@ -103,7 +112,11 @@ describe('A 路 · Sign 家族：40113 握手态 / ticket 校验 / 时间窗边�
       await api.cleanupWalnutCacheKeys(...deviceIds)
     }
 
-    await app?.close()
+    try {
+      await app?.close()
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
 
   /** 手工单因子签名头（匿名态）：时间戳 / nonce 可注入，其余按 sign.guard 的原文规则现算 */
@@ -203,7 +216,7 @@ describe('A 路 · Sign 家族：40113 握手态 / ticket 校验 / 时间窗边�
         }).headers
       }
 
-      it('v2 匿名单因子通过；v1 在普通端点仍被接受（短双读）', async () => {
+      it('v2 匿名单因子通过；v1 在普通端点仍被接受（本 spec 显式 dual 的短双读）', async () => {
         expectOk(await api.anon('GET', api.apiPath('/')), 'v2 anon default helper')
         expectOk(await api.anonV1('GET', api.apiPath('/')), 'v1 dual-read on non-required endpoint')
       })
@@ -566,11 +579,47 @@ describe('A 路 · Sign 家族：40113 握手态 / ticket 校验 / 时间窗边�
       const res = await apiB.anon('GET', apiB.apiPath('/'))
       expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE)
 
-      // 副作用 ①：guard 在第 7 步（ticket 续签）已经写了 Set-Cookie，第 8 步（取 aesKey）才抛
+      // 副作用 ①：guard 在 ticket 校验/续签之后、取 aesKey 这一步才抛 40113
       // —— 证明 40113 出在 aesKey 这一步，不是更靠前的 ticket/时间戳/nonce
       expect(cookieValueFromResponse(res, WalnutAdminConstCookieKeys.SIGN_TICKET)).toBeTruthy()
       // 副作用 ②：缺失的 aesKey 不会被这次请求补回来（只有 POST /security/sign/aes-key 能写）
       expect(await cache.get<string>(aesKeyKey(apiB.deviceId))).toBeNull()
+      // 副作用 ③（SEC-5）：40113 出在验签之前 → 本次请求的 v2 nonce 未被写入（旧实现先记后验会烧掉）。
+      const failedSign = apiB.lastSignHeaders
+      const failedKid = failedSign['X-Sign']!.split('.')[1]!
+      expect(
+        await api.hasWalnutCacheKey(
+          `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:V2:${failedKid}:${failedSign['X-Nonce']!}`,
+        ),
+        'SEC-5: aesKey-missing 40113 must not consume the v2 nonce',
+      ).toBe(false)
+    })
+  })
+
+  // ============================================================
+  // 2b. SEC-5：无效签名不写 nonce（真实 Redis；v1 双读语义）
+  // ============================================================
+  describe('SEC-5：无效签名不写 nonce（真实 Redis）', () => {
+    it('v1 签名错误 → 40112，且 nonce 键不存在（未被烧掉）', async () => {
+      const nonce = generateNonce()
+      const timestamp = Date.now()
+      const raw = buildSignRaw({
+        method: 'GET',
+        routePath: '/',
+        body: undefined,
+        timestamp,
+        nonce,
+        ua: WALNUT_TEST_USER_AGENT,
+      })
+      const res = await api.unsigned('GET', api.apiPath('/'), undefined, {
+        'X-Sign': computeSingleFactorSign(raw, 'not-the-handshake-aes-key'),
+        'X-Timestamp': String(timestamp),
+        'X-Nonce': nonce,
+      })
+      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
+      expect(
+        await cache.get<string>(`${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:${nonce}`),
+      ).toBeNull()
     })
   })
 
@@ -631,7 +680,7 @@ describe('A 路 · Sign 家族：40113 握手态 / ticket 校验 / 时间窗边�
         signHeaders({ url: api.apiPath('/'), timestamp: past, nonce }),
       )
       expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
-      // 副作用：nonce 未被落库（validateTimestamp 在 validateAndRecordNonce 之前）
+      // 副作用：nonce 未被落库（validateTimestamp 在验签/nonce 记录之前）
       expect(
         await cache.get<string>(`${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:${nonce}`),
       ).toBeNull()

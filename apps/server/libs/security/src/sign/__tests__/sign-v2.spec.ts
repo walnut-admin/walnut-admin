@@ -18,7 +18,8 @@ import {
  * Sign v2 服务端 helper：
  * - 与客户端 sign-sdk 的 golden vector 逐字节对拍（同一组固定值在 `sdk/sign/src/sign-v2.test.ts` 也断言）；
  * - HKDF purpose 域分离（req / resp / ticket / anon）；
- * - 灰度配置（mode / 高敏清单 / 影子采样率）默认值与覆盖语义。
+ * - 版本配置（mode / 高敏清单 / 影子采样率）默认值与覆盖语义：
+ *   Round8 v1 sunset → 未配置默认 `required`；`dual` / `observe` / `off` 必须显式传入。
  */
 
 const GOLDEN_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0 Safari/537.36'
@@ -123,11 +124,15 @@ describe('hKDF purpose / epoch 域分离', () => {
 })
 
 describe('sign v2 灰度配置（resolveSignV2Config）', () => {
-  it('默认：dual + 默认高敏清单 + 影子采样关闭', () => {
+  it('默认（未配置 app.signV2）：required（v1 sunset）+ 默认高敏清单保留供 dual + 影子采样关闭', () => {
     const config = resolveSignV2Config(undefined)
-    expect(config.mode).toBe('dual')
+    expect(config.mode).toBe('required')
     expect(config.requiredPaths).toEqual(DEFAULT_SIGN_V2_REQUIRED_PATHS)
     expect(config.shadowSampleRate).toBe(0)
+    // 空对象 / 空串 mode 同样落默认 required（不靠 env 是否设置）
+    expect(resolveSignV2Config({}).mode).toBe('required')
+    expect(resolveSignV2Config({ mode: '  ' }).mode).toBe('required')
+    expect(resolveSignV2Config({ mode: null }).mode).toBe('required')
   })
 
   it('env 字符串解析：mode / csv 清单 / 采样率 clamp', () => {
@@ -141,6 +146,7 @@ describe('sign v2 灰度配置（resolveSignV2Config）', () => {
     expect(config.shadowSampleRate).toBe(0.25)
 
     expect(resolveSignV2Config({ mode: 'required' }).mode).toBe('required')
+    expect(resolveSignV2Config({ mode: 'dual' }).mode).toBe('dual')
     expect(resolveSignV2Config({ mode: 'off' }).mode).toBe('off')
     expect(resolveSignV2Config({ shadowSampleRate: 5 }).shadowSampleRate).toBe(1)
     expect(resolveSignV2Config({ shadowSampleRate: -1 }).shadowSampleRate).toBe(0)
@@ -158,13 +164,15 @@ describe('sign v2 灰度配置（resolveSignV2Config）', () => {
   it('非法 mode 按最严 required 处理（fail-closed，不静默削弱）', () => {
     expect(resolveSignV2Config({ mode: 'duall' }).mode).toBe('required')
     expect(resolveSignV2Config({ mode: 'true' }).mode).toBe('required')
+    expect(resolveSignV2Config({ mode: 'observe-only' }).mode).toBe('required')
   })
 })
 
 describe('高敏端点清单（isSignV2RequiredPath）', () => {
-  const dual = resolveSignV2Config(undefined)
+  // 显式 dual：Round8 默认 required 下该清单不再参与判定，但保留供显式回滚/兼容模式使用。
+  const dual = resolveSignV2Config({ mode: 'dual' })
 
-  it('默认 dual：高敏路径 required v2，只读 / 其它路径仍双读', () => {
+  it('显式 dual：高敏路径 required v2，只读 / 其它路径仍双读', () => {
     for (const path of [
       '/auth/keys',
       '/shared/ali/sts',
@@ -206,6 +214,12 @@ describe('高敏端点清单（isSignV2RequiredPath）', () => {
     expect(isSignV2RequiredPath('/auth/keys', observe)).toBe(false)
     const required = resolveSignV2Config({ mode: 'required' })
     expect(isSignV2RequiredPath('/anything', required)).toBe(true)
+    // 未配置（生产默认 required）也是全量：普通只读端点同样要求 v2。
+    const defaulted = resolveSignV2Config(undefined)
+    expect(defaulted.mode).toBe('required')
+    expect(isSignV2RequiredPath('/', defaulted)).toBe(true)
+    expect(isSignV2RequiredPath('/system/user/lock/read', defaulted)).toBe(true)
+    expect(isSignV2RequiredPath('/auth/keys', defaulted)).toBe(true)
     const off = resolveSignV2Config({ mode: 'off' })
     expect(isSignV2RequiredPath('/auth/keys', off)).toBe(false)
   })

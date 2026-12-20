@@ -6,6 +6,10 @@ import type {
   IAuthMetricSource,
   IAuthMfaVerifyFactor,
   IAuthPolicyCacheResult,
+  IAuthSignReason,
+  IAuthSignRequestResult,
+  IAuthSignResponseResult,
+  IAuthSignVersion,
   IAuthSocketReconcileReason,
   IAuthWorkerRole,
 } from './metrics.const'
@@ -36,6 +40,10 @@ import {
   AUTH_POLICY_RUNTIME_KEY_LABELS,
   AUTH_POLICY_RUNTIME_REASON_LABELS,
   AUTH_SECURITY_ERROR_CODES,
+  AUTH_SIGN_REASONS,
+  AUTH_SIGN_REQUEST_RESULTS,
+  AUTH_SIGN_RESPONSE_RESULTS,
+  AUTH_SIGN_VERSIONS,
   AUTH_SOCKET_RECONCILE_REASONS,
   AUTH_WORKER_ROLES,
 } from './metrics.const'
@@ -157,6 +165,30 @@ const EVENT_BUS_PUBLISH_RESULTS = new Set<string>(AUTH_EVENT_BUS_PUBLISH_RESULTS
 const EVENT_BUS_RECEIVE_RESULTS = new Set<string>(AUTH_EVENT_BUS_RECEIVE_RESULTS)
 const SOCKET_RECONCILE_REASONS = new Set<string>(AUTH_SOCKET_RECONCILE_REASONS)
 const WORKER_ROLES = new Set<string>(AUTH_WORKER_ROLES)
+const SIGN_VERSIONS = new Set<string>(AUTH_SIGN_VERSIONS)
+const SIGN_REQUEST_RESULTS = new Set<string>(AUTH_SIGN_REQUEST_RESULTS)
+const SIGN_REASONS = new Set<string>(AUTH_SIGN_REASONS)
+const SIGN_RESPONSE_RESULTS = new Set<string>(AUTH_SIGN_RESPONSE_RESULTS)
+
+/** Sign 版本：只接受 1 / 2；缺省、未知版本归 unknown */
+export function normalizeSignVersion(value: string): IAuthSignVersion {
+  return SIGN_VERSIONS.has(value) ? (value as IAuthSignVersion) : UNKNOWN
+}
+
+/** Sign 终局：success / rejected；其它值按 rejected fail-closed 归一 */
+export function normalizeSignRequestResult(value: string): IAuthSignRequestResult {
+  return SIGN_REQUEST_RESULTS.has(value) ? (value as IAuthSignRequestResult) : 'rejected'
+}
+
+/** Sign 拒绝原因：受控枚举；不记 path / raw / 签名 / 密钥 */
+export function normalizeSignReason(value: string): IAuthSignReason {
+  return SIGN_REASONS.has(value) ? (value as IAuthSignReason) : UNKNOWN
+}
+
+/** 响应签名结果：signed / skipped / error */
+export function normalizeSignResponseResult(value: string): IAuthSignResponseResult {
+  return SIGN_RESPONSE_RESULTS.has(value) ? (value as IAuthSignResponseResult) : 'error'
+}
 
 /** worker 心跳 role：只接受固定枚举，非法值归一 unknown */
 export function normalizeWorkerRole(value: string): IAuthWorkerRole {
@@ -210,6 +242,8 @@ type EventBusReceiveLabel = 'type' | 'result'
 type EventBusLagLabel = 'type'
 type SocketReconcileLabel = 'reason'
 type WorkerHeartbeatLabel = 'worker_instance' | 'role'
+type SignRequestLabel = 'version' | 'client_type' | 'result' | 'reason'
+type SignResponseLabel = 'result'
 
 /**
  * Auth 业务指标（R3-B0）。
@@ -221,6 +255,8 @@ type WorkerHeartbeatLabel = 'worker_instance' | 'role'
  */
 @Injectable()
 export class AuthMetricsService {
+  private readonly signRequests: Counter<SignRequestLabel>
+  private readonly signResponses: Counter<SignResponseLabel>
   private readonly loginAttempts: Counter<LoginLabel>
   private readonly mfaVerify: Counter<MfaVerifyLabel>
   private readonly securityErrors: Counter<SecurityErrorLabel>
@@ -247,6 +283,20 @@ export class AuthMetricsService {
   private readonly workerHeartbeat: Gauge<WorkerHeartbeatLabel>
 
   constructor(private readonly metrics: MetricsService) {
+    this.signRequests = new Counter({
+      name: AUTH_METRIC_NAMES.signRequests,
+      help: 'Sign requests by version, client type, result and controlled rejection reason',
+      labelNames: [...AUTH_METRIC_LABELS.signRequests] as SignRequestLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.signResponses = new Counter({
+      name: AUTH_METRIC_NAMES.signResponses,
+      help: 'High-value response signing outcomes (signed / skipped / error)',
+      labelNames: [...AUTH_METRIC_LABELS.signResponses] as SignResponseLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
     this.loginAttempts = new Counter({
       name: AUTH_METRIC_NAMES.loginAttempts,
       help: 'Authentication attempts (success / failure) by login method, realm and client type',
@@ -426,6 +476,26 @@ export class AuthMetricsService {
     for (const job of AUTH_CLEANUP_JOB_LIST) {
       this.setCleanupState(job, createEmptyAuthCleanupMetricRecord())
     }
+  }
+
+  /** Sign 请求终局：版本 / 端 / 成功或拒绝 / 受控原因（v1 sunset 与灰度观察） */
+  recordSignRequest(input: {
+    version: string
+    clientType: string
+    result: string
+    reason: string
+  }): void {
+    this.signRequests.inc({
+      version: normalizeSignVersion(input.version),
+      client_type: normalizeClientType(input.clientType),
+      result: normalizeSignRequestResult(input.result),
+      reason: normalizeSignReason(input.reason),
+    })
+  }
+
+  /** 高价值响应签名结果（signed / skipped / error）；不记 path / body / 签名 */
+  recordSignResponse(result: string): void {
+    this.signResponses.inc({ result: normalizeSignResponseResult(result) })
   }
 
   /** 登录尝试：成功 / 失败都必计（`recordAuth` 是统一入口） */

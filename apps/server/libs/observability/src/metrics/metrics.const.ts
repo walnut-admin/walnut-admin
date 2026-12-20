@@ -21,6 +21,13 @@ import { AUTH_BUS_EVENT_TYPES } from '../event-bus/event-bus.types'
 export const AUTH_METRIC_NAMES = {
   /** 现役会话数（Gauge；由 api 侧周期采集，见 observability 文档） */
   sessionsActive: 'walnut_auth_sessions_active',
+  /**
+   * Sign 请求终局（按版本 / 端 / 成功或拒绝 / 受控原因）：
+   * 版本与成功/失败分布用于灰度和 v1 sunset 观察；原因不记 raw / path / 签名 / 密钥。
+   */
+  signRequests: 'walnut_auth_sign_requests_total',
+  /** 高价值响应签名结果（signed / skipped / error），用于确认白名单响应确实被签 */
+  signResponses: 'walnut_auth_sign_responses_total',
   /** 登录尝试（成功 / 失败统一入口：SysLogAuthSharedService.recordAuth） */
   loginAttempts: 'walnut_auth_login_attempts_total',
   /**
@@ -85,6 +92,8 @@ export const AUTH_METRIC_LABELS: Readonly<
   Record<keyof typeof AUTH_METRIC_NAMES, readonly string[]>
 > = {
   sessionsActive: ['realm', 'client_type'],
+  signRequests: ['version', 'client_type', 'result', 'reason'],
+  signResponses: ['result'],
   loginAttempts: ['method', 'realm', 'client_type', 'result'],
   mfaVerify: ['realm', 'client_type', 'factor', 'result'],
   securityErrors: ['code', 'scope'],
@@ -161,6 +170,24 @@ export type IAuthSecurityErrorCode = (typeof AUTH_SECURITY_ERROR_CODES)[number] 
 export type IAuthMetricSource = 'http' | 'ws'
 
 export type IAuthPolicyCacheResult = 'hit' | 'miss' | 'error'
+
+/** Sign 指标受控值：版本只接受 1 / 2；非法/未知拒绝归 unknown。 */
+export const AUTH_SIGN_VERSIONS = ['1', '2'] as const
+export type IAuthSignVersion = (typeof AUTH_SIGN_VERSIONS)[number] | 'unknown'
+export const AUTH_SIGN_REQUEST_RESULTS = ['success', 'rejected'] as const
+export type IAuthSignRequestResult = (typeof AUTH_SIGN_REQUEST_RESULTS)[number]
+export const AUTH_SIGN_REASONS = [
+  'ok',
+  'unsupported_version',
+  'v2_disabled',
+  'v1_rejected_required_v2_endpoint',
+  'expired_or_time_window',
+  'invalid_signature',
+  'unknown',
+] as const
+export type IAuthSignReason = (typeof AUTH_SIGN_REASONS)[number]
+export const AUTH_SIGN_RESPONSE_RESULTS = ['signed', 'skipped', 'error'] as const
+export type IAuthSignResponseResult = (typeof AUTH_SIGN_RESPONSE_RESULTS)[number]
 
 /** Policy Center 运行期决策的受控标签值（非法值归一 unknown） */
 export const AUTH_POLICY_RUNTIME_KEY_LABELS = AUTH_POLICY_RUNTIME_KEYS

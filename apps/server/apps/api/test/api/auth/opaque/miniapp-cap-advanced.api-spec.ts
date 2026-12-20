@@ -1,10 +1,21 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import { Buffer } from 'node:buffer'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import * as opaque from '@serenity-kit/opaque'
-import { AuthOpaqueCoreService } from '@walnut-server/auth'
-import { AppTechCacheCapService, AppTechCacheVerifyCodeService } from '@walnut-server/cache'
+import {
+  AUTH_REAUTH_OPERATION,
+  AuthAuditService,
+  AuthClientPolicyService,
+  AuthOpaqueCoreService,
+  WalnutAdminAuthAuditEvent,
+} from '@walnut-server/auth'
+import {
+  AppTechCacheCapService,
+  AppTechCacheVerifyCodeService,
+  AppTechRedisService,
+} from '@walnut-server/cache'
+import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { SysUserIdentitySharedService, SysUserSharedService } from '@walnut-server/identity'
 import {
@@ -12,9 +23,9 @@ import {
   WalnutAdminConstAppResponseCode,
   WalnutAdminConstAuthHeaderKeys,
 } from '@walnut/contract'
-import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
+import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
 import {
   cleanupRootUserFixture,
@@ -23,13 +34,7 @@ import {
 } from '../../helpers/auth-login'
 import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 import { clearOtpSendQuota } from '../../helpers/otp-abuse'
-import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
-import {
-  buildSignV2TestHeaders,
-  computeDualFactorSign,
-  deriveApiSignKey,
-  solveCapChallenge,
-} from '../../helpers/sign-handshake'
+import { buildSignV2TestHeaders, solveCapChallenge } from '../../helpers/sign-handshake'
 
 /**
  * 小程序 WXWebAssembly（cap-wx + OPAQUE）边界增强（真实 HTTP + PG/Redis）：
@@ -95,56 +100,70 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
     }
   }
 
-  async function withoutCookies<T>(fn: () => Promise<T>): Promise<T> {
+  async function withoutCookies<T>(
+    fn: () => Promise<T>,
+    client: WalnutApiClient = api,
+  ): Promise<T> {
     const keys = [
       WalnutAdminConstCookieKeys.RT_JTI,
       WalnutAdminConstCookieKeys.CAPJS_TOKEN,
       WalnutAdminConstCookieKeys.DEVICE_ID,
       WalnutAdminConstCookieKeys.SIGN_TICKET,
     ]
-    const snapshot = keys.map((key) => [key, api.getCookie(key)] as const)
-    for (const key of keys) api.dropCookie(key)
+    const snapshot = keys.map((key) => [key, client.getCookie(key)] as const)
+    for (const key of keys) client.dropCookie(key)
     try {
       return await fn()
     } finally {
       for (const [key, value] of snapshot) {
-        if (value !== undefined) api.setCookie(key, value)
+        if (value !== undefined) client.setCookie(key, value)
       }
     }
   }
 
-  function miniHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  function miniHeaders(
+    extra: Record<string, string> = {},
+    client: WalnutApiClient = api,
+  ): Record<string, string> {
     return {
       'x-client-type': ClientType.MINIAPP,
-      'x-device-id': api.deviceId,
-      'X-Fingerprint': api.deviceId,
+      'x-device-id': client.deviceId,
+      'X-Fingerprint': client.deviceId,
       ...extra,
     }
   }
 
   async function miniappRequest(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
     options: {
       capToken?: string | null
       headers?: Record<string, string>
       authToken?: string
+      /** 默认主客户端 `api`；跨设备用例传第二台设备的客户端。 */
+      client?: WalnutApiClient
     } = {},
   ) {
-    const headers: Record<string, string> = miniHeaders(options.headers)
+    const client = options.client ?? api
+    const headers: Record<string, string> = miniHeaders(options.headers, client)
     if (options.capToken !== null && options.capToken !== undefined && options.capToken !== '') {
       headers[WalnutAdminConstAuthHeaderKeys.CAP_TOKEN] = options.capToken
     }
     if (options.authToken !== undefined) {
       headers.authorization = `Bearer ${options.authToken}`
     }
-    return withoutCookies(async () => api.unsigned(method, api.apiPath(path), body, headers))
+    return withoutCookies(
+      async () => client.unsigned(method, client.apiPath(path), body, headers),
+      client,
+    )
   }
 
-  async function mintRawCapToken(): Promise<string> {
+  async function mintRawCapToken(client: WalnutApiClient = api): Promise<string> {
     await clearThrottlerState(app)
-    const challengeRes = await miniappRequest('POST', '/security/cap/challenge')
+    const challengeRes = await miniappRequest('POST', '/security/cap/challenge', undefined, {
+      client,
+    })
     expect(challengeRes.status).toBe(200)
     const challengeBody = challengeRes.body as {
       challenge?: { c: number; s: number; d: number }
@@ -155,10 +174,15 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
     expect(challengeBody.challenge).toBeTruthy()
     expect(typeof challengeBody.token).toBe('string')
     const solutions = solveCapChallenge(challengeBody.challenge!, challengeBody.token!)
-    const redeemRes = await miniappRequest('POST', '/security/cap/redeem', {
-      token: challengeBody.token,
-      solutions,
-    })
+    const redeemRes = await miniappRequest(
+      'POST',
+      '/security/cap/redeem',
+      {
+        token: challengeBody.token,
+        solutions,
+      },
+      { client },
+    )
     expect(redeemRes.status).toBe(200)
     const redeemed = redeemRes.body as { success?: boolean; token?: string }
     expect(redeemed.success).toBe(true)
@@ -202,7 +226,11 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
     identifier: string,
     password: string,
     capToken: string,
-    options: { identifierType?: string; headers?: Record<string, string> } = {},
+    options: {
+      identifierType?: string
+      headers?: Record<string, string>
+      client?: WalnutApiClient
+    } = {},
   ): Promise<{
     code: number
     startData: { start: string; identifier: string } | null
@@ -217,7 +245,11 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         ...(options.identifierType === undefined ? {} : { identifierType: options.identifierType }),
         start: startLoginRequest,
       },
-      { capToken, headers: options.headers },
+      {
+        capToken,
+        headers: options.headers,
+        ...(options.client === undefined ? {} : { client: options.client }),
+      },
     )
     const body = bodyOf<{ start: string; identifier: string }>(res)
     if (body.code !== 20000 || body.data === undefined) {
@@ -230,7 +262,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
     identifier: string,
     password: string,
     capToken: string,
-    options: { headers?: Record<string, string> } = {},
+    options: { headers?: Record<string, string>; client?: WalnutApiClient } = {},
   ): Promise<{
     code: number
     data: {
@@ -257,7 +289,11 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       'POST',
       '/auth/opaque/login/finish',
       { userName: start.startData.identifier, finish: finish.finishLoginRequest },
-      { capToken, headers: options.headers },
+      {
+        capToken,
+        headers: options.headers,
+        ...(options.client === undefined ? {} : { client: options.client }),
+      },
     )
     const body = bodyOf<{
       accessToken: string
@@ -271,62 +307,37 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
     return { code: body.code, data: body.data }
   }
 
+  /**
+   * Round8：统一走 Sign v2（默认 required 后 v1 已 40112）。请求体 / UA / 可选
+   * `X-Sign-Ticket` 都进 canonical；`X-Sign-Ticket` 既写 header 也计入签名原文。
+   */
   async function miniappSignedRequest(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     auth: { accessToken: string; sessionKey: string },
     capToken: string | null,
     body?: unknown,
     extraHeaders: Record<string, string> = {},
+    client: WalnutApiClient = api,
   ) {
-    const timestamp = Date.now()
-    const nonce = randomUUID().replaceAll('-', '')
-    const raw = buildSignRaw({
-      method,
-      path,
-      body,
-      timestamp,
-      nonce,
-      ua: MINIAPP_SIGN_UA,
-    })
-    const sign = computeDualFactorSign(
-      raw,
-      deriveApiSignKey(auth.sessionKey, api.handshakeAesKey, api.handshakeHkdfInfo),
+    const ticketEntry = Object.entries(extraHeaders).find(
+      ([name]) => name.toLowerCase() === 'x-sign-ticket',
     )
-    return miniappRequest(method, path, body, {
-      capToken,
-      authToken: auth.accessToken,
-      headers: {
-        'x-sign': sign,
-        'x-nonce': nonce,
-        'x-timestamp': String(timestamp),
-        ...extraHeaders,
-      },
-    })
-  }
-
-  /** Round7：`/security/sensitive/verify` 在 required-v2 清单中，单独走 v2 签名。 */
-  async function miniappSignedV2Request(
-    method: 'GET' | 'POST',
-    path: string,
-    auth: { accessToken: string; sessionKey: string },
-    capToken: string | null,
-    body?: unknown,
-    extraHeaders: Record<string, string> = {},
-  ) {
     const signed = buildSignV2TestHeaders({
       method,
       url: path,
       body,
       sessionKey: auth.sessionKey,
-      aesKey: api.handshakeAesKey,
+      aesKey: client.handshakeAesKey,
+      ...(ticketEntry === undefined ? {} : { ticketId: ticketEntry[1] }),
       ua: MINIAPP_SIGN_UA,
-      apiPrefix: 'w',
-      apiVersion: '1',
+      apiPrefix: app.get(ConfigService).get<string>('app.api.prefix')!,
+      apiVersion: app.get(ConfigService).get<string>('app.api.version')!,
     })
     return miniappRequest(method, path, body, {
       capToken,
       authToken: auth.accessToken,
+      client,
       headers: {
         'x-sign-version': signed.headers['X-Sign-Version'] ?? '2',
         'x-sign': signed.headers['X-Sign'] ?? '',
@@ -340,13 +351,14 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
   async function signedSessionFor(
     identifier: string,
     password: string,
+    client: WalnutApiClient = api,
   ): Promise<{
     accessToken: string
     sessionKey: string
     refreshToken: string
   }> {
-    const capToken = await mintRawCapToken()
-    const login = await opaqueLoginMiniapp(identifier, password, capToken)
+    const capToken = await mintRawCapToken(client)
+    const login = await opaqueLoginMiniapp(identifier, password, capToken, { client })
     if (login.code !== 20000 || login.data === null) {
       throw new Error(`[miniapp-adv] opaque login failed for ${identifier}: code=${login.code}`)
     }
@@ -356,6 +368,97 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       sessionKey: data.sessionKey,
       refreshToken: String(data.refreshToken),
     }
+  }
+
+  /** 再认证票的 Redis 逻辑键（与 AuthPasswordService.reauthTicketKey 同拼法；operation 未声明时是 `any`）。 */
+  function reauthTicketKey(
+    userId: string,
+    deviceId: string,
+    sid: string,
+    operation: string,
+    token: string,
+  ): string {
+    return `${WalnutAdminConstAppCacheKeys.AUTH_REAUTH_TICKET}:${userId}:${deviceId}:${sid}:${operation}:${createHash('sha256').update(token).digest('hex')}`
+  }
+
+  /** 旧口令 OPAQUE reauth（真实两步）→ 一次性 reauth ticket。 */
+  async function obtainPasswordReauthToken(
+    userName: string,
+    password: string,
+    auth: { accessToken: string; sessionKey: string },
+    capToken: string,
+    client: WalnutApiClient = api,
+  ): Promise<string> {
+    // 同端 reauth 限流 4/60s：连续取票前清计数（只清 THROTTLE:*，不动 CAP 缓存）。
+    await clearThrottlerState(app)
+    const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password })
+    const startRes = await miniappSignedRequest(
+      'POST',
+      '/auth/opaque/user/reauth/start',
+      auth,
+      capToken,
+      { start: startLoginRequest },
+      {},
+      client,
+    )
+    expectOk(startRes, 'reauth start')
+    const loginResponse = bodyOf<string>(startRes).data
+    const finished = opaque.client.finishLogin({
+      clientLoginState,
+      loginResponse,
+      password,
+      identifiers: { client: userName, server: appName },
+    })
+    expect(finished).not.toBeNull()
+    const finishRes = await miniappSignedRequest(
+      'POST',
+      '/auth/opaque/user/reauth/finish',
+      auth,
+      capToken,
+      { finish: finished!.finishLoginRequest },
+      {},
+      client,
+    )
+    expectOk(finishRes, 'reauth finish')
+    return bodyOf<{ reauthToken: string }>(finishRes).data.reauthToken
+  }
+
+  /** 已绑定登录邮箱 OTP reauth（真实 send → 读码 → verify）→ 一次性 reauth ticket。 */
+  async function obtainOtpReauthToken(
+    user: AppUserFixture,
+    auth: { accessToken: string; sessionKey: string },
+    capToken: string,
+    client: WalnutApiClient = api,
+  ): Promise<string> {
+    await clearThrottlerState(app)
+    await clearOtpSendQuota(app)
+    const send = await miniappSignedRequest(
+      'POST',
+      '/auth/opaque/user/reauth/otp/send',
+      auth,
+      capToken,
+      { type: 'email' },
+      {},
+      client,
+    )
+    expectOk(send, 'reauth otp send')
+    const code = await verifyCodeService.getVerifyCodeForAuthUserCache(
+      user.userId,
+      user.email,
+      'reauth',
+    )
+    expect(code).not.toBeNull()
+    const verify = await miniappSignedRequest(
+      'POST',
+      '/auth/opaque/user/reauth/otp/verify',
+      auth,
+      capToken,
+      { type: 'email', verifyCode: String(code) },
+      {},
+      client,
+    )
+    expectOk(verify, 'reauth otp verify')
+    return bodyOf<{ reauthToken: string }>(verify).data.reauthToken
   }
 
   beforeAll(async () => {
@@ -646,9 +749,9 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
   describe('miniapp 统一 OPAQUE：login / OTP reauth 首设 / 改密 / status / 边界', () => {
     it('OTP reauth 首设口令 → 全端下线 → 新口令登录 → 改密 → 旧口令失效', async () => {
       const user = await createAppUser('mini-set-change', PASSWORD)
-      // 一次性 ticket：改密 finish 需高敏验证；给该 app 用户挂 security email 锚点，
-      // 下面通过真实 verify（email 码）拿 ticket 后重放一次（不再有 15 分钟旧授权）。
-      const anchorEmail = await seedSensitiveEmailAnchor(app, user.userId, 'mini-set-change')
+      // OTP-only app 用户：只有 login 用途的 email/phone，**没有** security 身份锚点 →
+      // change-password/finish 的 account_critical step-up 没有可用验证方式。
+      // Round8：同一请求里有效的 reauth ticket 就是 sensitive proof 等价物，无需第二次 verify。
 
       // 1) 首设前用初始口令（fixture 已写 opaque-v1）登录并检查 status
       const session1 = await signedSessionFor(user.userName, PASSWORD)
@@ -769,7 +872,9 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         resetRequired: false,
       })
 
-      // 4) 旧口令 reauth → change-password/start|finish
+      // 4) 旧口令 reauth → change-password/start|finish（OTP-only：无 security email/phone）
+      const auditSpy = vi.spyOn(AuthAuditService.prototype, 'emit')
+      const sid2 = String(decodeJwt(session2.accessToken).sid)
       const cap4 = await mintRawCapToken()
       const { clientLoginState, startLoginRequest } = opaque.client.startLogin({
         password: SET_PASSWORD,
@@ -805,6 +910,12 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       )
       expectOk(reauthFinish, 'miniapp reauth finish')
       const changeTicket = bodyOf<{ reauthToken: string }>(reauthFinish).data.reauthToken
+      // 票绑定 session2 的 device + sid；签发时未声明操作 → any 占位键，start 时迁移到操作键。
+      const ticketHash = createHash('sha256').update(changeTicket).digest('hex')
+      const ticketKeyPrefix = `${WalnutAdminConstAppCacheKeys.AUTH_REAUTH_TICKET}:${user.userId}:${api.deviceId}:${sid2}`
+      const anyTicketKey = `${ticketKeyPrefix}:any:${ticketHash}`
+      const changeTicketKey = `${ticketKeyPrefix}:${AUTH_REAUTH_OPERATION.CHANGE_PASSWORD}:${ticketHash}`
+      expect(await api.hasWalnutCacheKey(anyTicketKey), '签发后是未绑定操作的 any 键').toBe(true)
 
       const changeReg = opaque.client.startRegistration({ password: CHANGE_PASSWORD })
       const changeStart = await miniappSignedRequest(
@@ -818,6 +929,11 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         { start: changeReg.registrationRequest, reauthToken: changeTicket },
       )
       expectOk(changeStart, 'miniapp change-password start')
+      // start 只验不消费：any 票原子迁移为 change-password 操作键，票仍在。
+      expect(await api.hasWalnutCacheKey(anyTicketKey)).toBe(false)
+      expect(await api.hasWalnutCacheKey(changeTicketKey), 'start 后票仍在（只验不消费）').toBe(
+        true,
+      )
       const changeResponse = bodyOf<string>(changeStart).data
       const changeRecord = opaque.client.finishRegistration({
         clientRegistrationState: changeReg.clientRegistrationState,
@@ -825,62 +941,8 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         password: CHANGE_PASSWORD,
         identifiers: { client: user.userName, server: appName },
       }).registrationRecord
-      const changeFinishBody = { finish: changeRecord, reauthToken: changeTicket }
-      const changeFinishDenied = await miniappSignedRequest(
-        'POST',
-        '/auth/opaque/user/change-password/finish',
-        {
-          accessToken: session2.accessToken,
-          sessionKey: session2.sessionKey,
-        },
-        cap4,
-        changeFinishBody,
-      )
-      const deniedBody = bodyOf<{
-        code: number
-        meta?: {
-          challengeId?: string
-          level?: string
-          operationType?: string
-          availableMethods?: string[]
-        }
-      }>(changeFinishDenied)
-      expect(deniedBody.code, '改密 finish 缺一次性 ticket → 40119').toBe(
-        CODE.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
-      )
-      const challengeId = deniedBody.meta?.challengeId ?? ''
-      expect(challengeId).not.toBe('')
-      expect(deniedBody.meta?.availableMethods ?? []).toContain('email')
-
-      // 真实 verify：写入 security email 验证码 → /security/sensitive/verify → ticket。
-      const emailCode = 246810
-      await verifyCodeService.setVerifyCodeForAuthUserCache(
-        user.userId,
-        anchorEmail,
-        emailCode,
-        300,
-        'identity:security',
-      )
-      const verifyTicket = await miniappSignedV2Request(
-        'POST',
-        '/security/sensitive/verify',
-        {
-          accessToken: session2.accessToken,
-          sessionKey: session2.sessionKey,
-        },
-        await mintRawCapToken(),
-        {
-          level: deniedBody.meta?.level ?? 'account_critical',
-          operationType: deniedBody.meta?.operationType ?? 'password_change',
-          method: 'email',
-          credential: String(emailCode),
-          challengeId,
-        },
-      )
-      expectOk(verifyTicket, 'miniapp sensitive verify email')
-      const ticket = bodyOf<{ ticket: string }>(verifyTicket).data.ticket
-      expect(ticket).toMatch(/^st_/)
-
+      // Round8：OTP-only 用户无 security email/phone（二次 step-up 无可用方式 → 40000）；
+      // 同一请求里有效的 reauth ticket 即等价 sensitive proof → **不带 X-Sign-Ticket** 直接成功。
       const changeFinish = await miniappSignedRequest(
         'POST',
         '/auth/opaque/user/change-password/finish',
@@ -888,12 +950,38 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
           accessToken: session2.accessToken,
           sessionKey: session2.sessionKey,
         },
-        await mintRawCapToken(),
-        changeFinishBody,
-        { 'x-sign-ticket': ticket },
+        cap4,
+        { finish: changeRecord, reauthToken: changeTicket },
       )
-      expectOk(changeFinish, 'miniapp change-password finish')
+      expectOk(
+        changeFinish,
+        'miniapp change-password finish（reauth ticket 等价 proof，无 X-Sign-Ticket）',
+      )
       expect(bodyOf<boolean>(changeFinish).data).toBe(true)
+      // controller 的 consumeReauthTicket 是唯一消费点：GETDEL 之后票键消失（只能用一次）。
+      expect(await api.hasWalnutCacheKey(changeTicketKey), 'finish 后 reauth 票已消费').toBe(false)
+      // 审计：再认证成功 + 改密安全策略（全端下线）均留痕。
+      const auditEvents = auditSpy.mock.calls.map(
+        ([event]) => event as unknown as Record<string, unknown>,
+      )
+      expect(auditEvents).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: WalnutAdminAuthAuditEvent.REAUTH_VERIFY,
+            outcome: 'success',
+            userId: user.userId,
+            reason: 'opaque-reauth',
+            factor: 'password',
+            sessionId: sid2,
+          }),
+          expect.objectContaining({
+            type: WalnutAdminAuthAuditEvent.SECURITY_POLICY,
+            outcome: 'success',
+            userId: user.userId,
+            reason: 'updatePass',
+          }),
+        ]),
+      )
 
       const stale2 = await miniappSignedRequest(
         'GET',
@@ -922,6 +1010,331 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       const cap6 = await mintRawCapToken()
       const oldFinal = await opaqueLoginMiniapp(user.userName, SET_PASSWORD, cap6)
       expect(oldFinal.code).toBe(CODE.UNAUTHORIZED_INVALID_CREDENTIALS)
+    })
+
+    it('OTP-only 改密：OTP reauth 票直接完成 finish（无 security email、无 X-Sign-Ticket）→ 票消费一次、旧口令失效', async () => {
+      const user = await createAppUser('mini-otp-change', PASSWORD)
+      const session = await signedSessionFor(user.userName, PASSWORD)
+      const sid = String(decodeJwt(session.accessToken).sid)
+      const auditSpy = vi.spyOn(AuthAuditService.prototype, 'emit')
+      const cap = await mintRawCapToken()
+
+      // OTP reauth（已验证登录邮箱）→ 一次性 reauth ticket；用户没有任何 security 身份锚点。
+      const otpTicket = await obtainOtpReauthToken(user, session, cap)
+      expect(
+        await api.hasWalnutCacheKey(
+          reauthTicketKey(user.userId, api.deviceId, sid, 'any', otpTicket),
+        ),
+        '签发后票在 any 占位键下',
+      ).toBe(true)
+
+      const changedPassword = `Mini-Otp-Change-${SEED}#31`
+      const reg = opaque.client.startRegistration({ password: changedPassword })
+      const startRes = await miniappSignedRequest(
+        'POST',
+        '/auth/opaque/user/change-password/start',
+        session,
+        cap,
+        { start: reg.registrationRequest, reauthToken: otpTicket },
+      )
+      expectOk(startRes, 'OTP-only change-password start')
+      const boundKey = reauthTicketKey(
+        user.userId,
+        api.deviceId,
+        sid,
+        AUTH_REAUTH_OPERATION.CHANGE_PASSWORD,
+        otpTicket,
+      )
+      // start 只验不消费：any 票迁移为 change-password 操作键。
+      expect(await api.hasWalnutCacheKey(boundKey), 'start 后票绑定到 change-password 键').toBe(
+        true,
+      )
+      const record = opaque.client.finishRegistration({
+        clientRegistrationState: reg.clientRegistrationState,
+        registrationResponse: bodyOf<string>(startRes).data,
+        password: changedPassword,
+        identifiers: { client: user.userName, server: appName },
+      }).registrationRecord
+
+      // 关键闭环：不带 X-Sign-Ticket，只凭同一请求内有效的 OTP reauth 票即可完成改密。
+      const finishRes = await miniappSignedRequest(
+        'POST',
+        '/auth/opaque/user/change-password/finish',
+        session,
+        cap,
+        { finish: record, reauthToken: otpTicket },
+      )
+      expectOk(finishRes, 'OTP-only change-password finish（免二次 step-up）')
+      expect(bodyOf<boolean>(finishRes).data).toBe(true)
+      expect(await api.hasWalnutCacheKey(boundKey), 'finish 后 reauth 票已被 GETDEL 消费').toBe(
+        false,
+      )
+
+      // 审计：OTP 再认证成功 + 改密触发全端下线（security-policy）。
+      const auditEvents = auditSpy.mock.calls.map(
+        ([event]) => event as unknown as Record<string, unknown>,
+      )
+      expect(auditEvents).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: WalnutAdminAuthAuditEvent.REAUTH_VERIFY,
+            outcome: 'success',
+            userId: user.userId,
+            reason: 'otp-reauth',
+            factor: 'otp',
+            sessionId: sid,
+          }),
+          expect.objectContaining({
+            type: WalnutAdminAuthAuditEvent.SECURITY_POLICY,
+            outcome: 'success',
+            userId: user.userId,
+            reason: 'updatePass',
+          }),
+        ]),
+      )
+
+      // 旧口令失效、新口令可登录。
+      const capOld = await mintRawCapToken()
+      expect((await opaqueLoginMiniapp(user.userName, PASSWORD, capOld)).code).toBe(
+        CODE.UNAUTHORIZED_INVALID_CREDENTIALS,
+      )
+      const capNew = await mintRawCapToken()
+      expect((await opaqueLoginMiniapp(user.userName, changedPassword, capNew)).code).toBe(20000)
+    })
+
+    it('无效 / 缺失 / 错操作 / 过期 reauth ticket 均不能绕过 sensitive（回落 step-up → 40000）', async () => {
+      const user = await createAppUser('mini-reauth-bypass', PASSWORD)
+      const session = await signedSessionFor(user.userName, PASSWORD)
+      const sid = String(decodeJwt(session.accessToken).sid)
+      const cap = await mintRawCapToken()
+      const finishBody = (reauthToken?: string) => ({
+        finish: 'opaque-record-placeholder',
+        ...(reauthToken === undefined ? {} : { reauthToken }),
+      })
+      const expectStepUpFallback = (res: Awaited<ReturnType<typeof miniappSignedRequest>>) => {
+        const body = bodyOf(res)
+        expect(body.code).toBe(CODE.BAD_REQUEST)
+        expect((body as unknown as { _devMsg?: string })._devMsg).toBe(
+          'business.auth.noVerifyMethodAvailable',
+        )
+      }
+
+      // ① 伪造 / 未知票（无这段逻辑时 controller 会 40103，不应是 20000）。
+      expectStepUpFallback(
+        await miniappSignedRequest(
+          'POST',
+          '/auth/opaque/user/change-password/finish',
+          session,
+          cap,
+          finishBody('0'.repeat(64)),
+        ),
+      )
+
+      // ② 缺 reauthToken：同样回落 step-up（不是 20000，也不是 40099）。
+      expectStepUpFallback(
+        await miniappSignedRequest(
+          'POST',
+          '/auth/opaque/user/change-password/finish',
+          session,
+          cap,
+          finishBody(),
+        ),
+      )
+
+      // ③ 错操作：把一枚票先绑定到 register，再拿到 change-password/finish 用 → 找不到票。
+      const registerTicket = await obtainPasswordReauthToken(user.userName, PASSWORD, session, cap)
+      const registerReg = opaque.client.startRegistration({ password: `Mini-Reg-${SEED}#55` })
+      const registerStart = await miniappSignedRequest(
+        'POST',
+        '/auth/opaque/user/register/start',
+        session,
+        cap,
+        { start: registerReg.registrationRequest, reauthToken: registerTicket },
+      )
+      expectOk(registerStart, 'bind reauth ticket to register')
+      expectStepUpFallback(
+        await miniappSignedRequest(
+          'POST',
+          '/auth/opaque/user/change-password/finish',
+          session,
+          cap,
+          finishBody(registerTicket),
+        ),
+      )
+
+      // ④ 过期：change-password/start 绑定后把票键 TTL 压到 1s，过期再 finish → 回落 step-up。
+      const expiringTicket = await obtainPasswordReauthToken(user.userName, PASSWORD, session, cap)
+      const expReg = opaque.client.startRegistration({ password: `Mini-Exp-${SEED}#66` })
+      const expStart = await miniappSignedRequest(
+        'POST',
+        '/auth/opaque/user/change-password/start',
+        session,
+        cap,
+        { start: expReg.registrationRequest, reauthToken: expiringTicket },
+      )
+      expectOk(expStart, 'change-password start before expiry')
+      const expKey = reauthTicketKey(
+        user.userId,
+        api.deviceId,
+        sid,
+        AUTH_REAUTH_OPERATION.CHANGE_PASSWORD,
+        expiringTicket,
+      )
+      expect(await api.hasWalnutCacheKey(expKey)).toBe(true)
+      // 压到 1ms TTL 并短轮询直到 Redis 键真正到期（不依赖固定 sleep）。
+      const redis = app.get(AppTechRedisService).getClient()
+      const rawExpKey = walnutCacheKey(expKey)
+      await redis.pExpire(rawExpKey, 1)
+      const expiryDeadline = Date.now() + 2_000
+      while (Date.now() < expiryDeadline && (await redis.exists(rawExpKey)) > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+      expect(await api.hasWalnutCacheKey(expKey), 'TTL 到达后票键消失').toBe(false)
+      expectStepUpFallback(
+        await miniappSignedRequest(
+          'POST',
+          '/auth/opaque/user/change-password/finish',
+          session,
+          cap,
+          finishBody(expiringTicket),
+        ),
+      )
+    })
+
+    it('跨设备 reauth 票不能绕过：设备 B 拿设备 A 的改密票 → 40000；A 原票未被烧仍可消费', async () => {
+      const user = await createAppUser('mini-cross-device', PASSWORD)
+      // 默认 app×miniapp 是 on_new_login=replace（同端新设备会替换旧设备）；本用例需要 A/B 并存。
+      const [policyBefore] = await pg().query<
+        Array<{ on_new_login: string | null; max_sessions: number | null }>
+      >(
+        `SELECT on_new_login, max_sessions FROM auth_client_policy
+          WHERE realm = 'app' AND client_type = 'miniapp'`,
+      )
+      await pg().query(
+        `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
+          WHERE realm = 'app' AND client_type = 'miniapp'`,
+      )
+      app.get(AuthClientPolicyService).invalidate('app', 'miniapp')
+
+      const secondClient = await WalnutApiClient.create(app)
+      trackDevice(secondClient)
+      try {
+        const sessionA = await signedSessionFor(user.userName, PASSWORD)
+        const sessionB = await signedSessionFor(user.userName, PASSWORD, secondClient)
+        const sidA = String(decodeJwt(sessionA.accessToken).sid)
+        const sidB = String(decodeJwt(sessionB.accessToken).sid)
+        expect(sidA).not.toBe(sidB)
+
+        const capA = await mintRawCapToken()
+        const ticket = await obtainPasswordReauthToken(user.userName, PASSWORD, sessionA, capA)
+        const reg = opaque.client.startRegistration({ password: `Mini-Cross-${SEED}#88` })
+        const startRes = await miniappSignedRequest(
+          'POST',
+          '/auth/opaque/user/change-password/start',
+          sessionA,
+          capA,
+          { start: reg.registrationRequest, reauthToken: ticket },
+        )
+        expectOk(startRes, 'cross-device: device A change-password start')
+        const record = opaque.client.finishRegistration({
+          clientRegistrationState: reg.clientRegistrationState,
+          registrationResponse: bodyOf<string>(startRes).data,
+          password: `Mini-Cross-${SEED}#88`,
+          identifiers: { client: user.userName, server: appName },
+        }).registrationRecord
+
+        // 设备 B（不同 deviceId + sid）拿设备 A 的票：assert 不匹配 → 回落 step-up → OTP-only 40000。
+        const capB = await mintRawCapToken(secondClient)
+        const crossAttempt = await miniappSignedRequest(
+          'POST',
+          '/auth/opaque/user/change-password/finish',
+          sessionB,
+          capB,
+          { finish: record, reauthToken: ticket },
+          {},
+          secondClient,
+        )
+        const crossBody = bodyOf(crossAttempt)
+        expect(crossBody.code, '跨设备票不能当 sensitive proof').toBe(CODE.BAD_REQUEST)
+        expect((crossBody as unknown as { _devMsg?: string })._devMsg).toBe(
+          'business.auth.noVerifyMethodAvailable',
+        )
+
+        const ticketKeyA = reauthTicketKey(
+          user.userId,
+          api.deviceId,
+          sidA,
+          AUTH_REAUTH_OPERATION.CHANGE_PASSWORD,
+          ticket,
+        )
+        expect(await api.hasWalnutCacheKey(ticketKeyA), '跨设备失败不消费 A 的原票').toBe(true)
+
+        // 设备 A 用同一枚票完成 → 成功：票本身有效，设备 B 只是被 user/device/sid 绑定拒绝。
+        const finishA = await miniappSignedRequest(
+          'POST',
+          '/auth/opaque/user/change-password/finish',
+          sessionA,
+          capA,
+          { finish: record, reauthToken: ticket },
+        )
+        expectOk(finishA, 'cross-device: device A change-password finish')
+        expect(await api.hasWalnutCacheKey(ticketKeyA), 'A 消费后票键消失').toBe(false)
+      } finally {
+        await pg().query(
+          `UPDATE auth_client_policy SET on_new_login = $1, max_sessions = $2, updated_at = now()
+            WHERE realm = 'app' AND client_type = 'miniapp'`,
+          [policyBefore?.on_new_login ?? null, policyBefore?.max_sessions ?? null],
+        )
+        app.get(AuthClientPolicyService).invalidate('app', 'miniapp')
+      }
+    })
+
+    it('其他高敏端点不认 reauth 票：totp/unbind 仍走 step-up（40000）；同一枚票仅在声明的 change-password/finish 可用', async () => {
+      const user = await createAppUser('mini-other-sensitive', PASSWORD)
+      const session = await signedSessionFor(user.userName, PASSWORD)
+      const cap = await mintRawCapToken()
+      const ticket = await obtainPasswordReauthToken(user.userName, PASSWORD, session, cap)
+
+      // 未声明 reauthOperation 的端点：body 里塞 reauth token 也不能当 sensitive proof。
+      const unbind = await miniappSignedRequest(
+        'DELETE',
+        '/system/user/mfa/totp/unbind',
+        session,
+        cap,
+        { reauthToken: ticket },
+      )
+      const unbindBody = bodyOf(unbind)
+      expect(unbindBody.code, 'totp/unbind 无 X-Sign-Ticket → 仍 40000').toBe(CODE.BAD_REQUEST)
+      expect((unbindBody as unknown as { _devMsg?: string })._devMsg).toBe(
+        'business.auth.noVerifyMethodAvailable',
+      )
+
+      // 同一枚票仍有效：在显式声明的 change-password/finish 上可以直接用（证明拒绝只是端点未声明）。
+      const changedPassword = `Mini-Other-${SEED}#99`
+      const reg = opaque.client.startRegistration({ password: changedPassword })
+      const startRes = await miniappSignedRequest(
+        'POST',
+        '/auth/opaque/user/change-password/start',
+        session,
+        cap,
+        { start: reg.registrationRequest, reauthToken: ticket },
+      )
+      expectOk(startRes, 'other-sensitive: change-password start')
+      const record = opaque.client.finishRegistration({
+        clientRegistrationState: reg.clientRegistrationState,
+        registrationResponse: bodyOf<string>(startRes).data,
+        password: changedPassword,
+        identifiers: { client: user.userName, server: appName },
+      }).registrationRecord
+      const finishRes = await miniappSignedRequest(
+        'POST',
+        '/auth/opaque/user/change-password/finish',
+        session,
+        cap,
+        { finish: record, reauthToken: ticket },
+      )
+      expectOk(finishRes, 'same reauth ticket works on declared change-password finish')
+      expect(bodyOf<boolean>(finishRes).data).toBe(true)
     })
 
     it('miniapp 畸形/超长/越权 payload：40099 / 40103 / 40122', async () => {

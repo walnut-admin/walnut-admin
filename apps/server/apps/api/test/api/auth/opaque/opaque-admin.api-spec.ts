@@ -20,7 +20,6 @@ import {
 } from '../../helpers/auth-login'
 import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
-import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * D 段：`auth/opaque` 管理端 + me 通道改密（真实 opaque 客户端两步，真实 HTTP 全链）：
@@ -166,9 +165,8 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     targetTokens = tokensTarget
     apiTarget.setAuth(tokensTarget)
     await apiTarget.seedMfaVerifiedCache(fixtureTarget.userId)
-    // Round7：改密 finish 走 account_critical step-up（与 reauth ticket 叠加）；
-    // 给目标用户一个可用验证方式锚点。
-    await seedSensitiveEmailAnchor(app, fixtureTarget.userId, 'opaque-target')
+    // Round8：改密 finish 由同一请求内有效的 reauth ticket 作为 sensitive proof 等价物，
+    // 目标用户**不**挂 security 身份锚点 —— 若等价链路失效，finish 会以 40000 暴露。
 
     // 第二设备（全设备语义验证）
     apiTarget2 = await WalnutApiClient.create(app)

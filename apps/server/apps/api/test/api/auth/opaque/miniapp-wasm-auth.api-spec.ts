@@ -12,17 +12,13 @@ import {
   WalnutAdminConstAppResponseCode,
   WalnutAdminConstAuthHeaderKeys,
 } from '@walnut/contract'
-import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
 import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
-import {
-  computeDualFactorSign,
-  deriveApiSignKey,
-  solveCapChallenge,
-} from '../../helpers/sign-handshake'
+import { buildSignV2TestHeaders, solveCapChallenge } from '../../helpers/sign-handshake'
 
 /**
  * 小程序 WXWebAssembly 适配后的真实 HTTP 认证闭环（CAP cap-wx + OPAQUE password）：
@@ -55,6 +51,8 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
   let app: NestExpressApplication
   let api: WalnutApiClient
   let appName = ''
+  let apiPrefix = ''
+  let apiVersion: string | number = ''
   let opaqueCore: AuthOpaqueCoreService
   let identityShared: SysUserIdentitySharedService
   let userShared: SysUserSharedService
@@ -216,7 +214,7 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
     })
   }
 
-  /** browser-style 双因子签名头（固定 MINIAPP_SIGN_UA；无 X-Sign-Mode / X-Sign-Key-Id） */
+  /** Sign v2 双因子签名头（固定 MINIAPP_SIGN_UA；X-Sign-Version:2 + v2.<kid>.<hmac>） */
   function miniappSignHeaders(
     method: 'GET' | 'POST',
     path: string,
@@ -224,31 +222,26 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
     body?: unknown,
     options: { timestamp?: number; nonce?: string } = {},
   ): Record<string, string> {
-    const timestamp = options.timestamp ?? Date.now()
-    const nonce = options.nonce ?? randomUUID().replaceAll('-', '')
-    const raw = buildSignRaw({
+    return buildSignV2TestHeaders({
       method,
-      path,
-      body,
-      timestamp,
-      nonce,
+      url: api.apiPath(path),
+      ...(body === undefined ? {} : { body }),
+      sessionKey,
+      aesKey: api.handshakeAesKey,
+      ...(options.timestamp === undefined ? {} : { timestamp: options.timestamp }),
+      ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
       ua: MINIAPP_SIGN_UA,
-    })
-    const sign = computeDualFactorSign(
-      raw,
-      deriveApiSignKey(sessionKey, api.handshakeAesKey, api.handshakeHkdfInfo),
-    )
-
-    return {
-      'x-sign': sign,
-      'x-nonce': nonce,
-      'x-timestamp': String(timestamp),
-    }
+      apiPrefix,
+      apiVersion,
+    }).headers
   }
 
   beforeAll(async () => {
     await opaque.ready
     app = await createApiApp()
+    const configService = app.get(ConfigService)
+    apiPrefix = configService.get<string>('app.api.prefix')!
+    apiVersion = configService.get<string>('app.api.version')!
     api = await WalnutApiClient.create(app)
     opaqueCore = app.get(AuthOpaqueCoreService)
     identityShared = app.get(SysUserIdentitySharedService)

@@ -13,6 +13,7 @@ import {
   RequireClientType,
   resolveSignDeviceSource,
   WalnutAdminDecoratorEncryptResponse,
+  WalnutAdminDecoratorThrottle,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardLockFree,
@@ -27,6 +28,7 @@ import {
   SecuritySignService,
   SecuritySignSessionKeyResponseDTO,
 } from '@walnut-server/security'
+import { SecuritySignSettingService } from '@walnut-server/security/sign/sign.setting.service'
 import { ClientType, SecurityRoutes } from '@walnut/contract'
 
 /**
@@ -50,11 +52,13 @@ const SIGN_INITIAL_DATA_SCHEMA: SchemaObject = {
 
 /**
  * `/security/sign/*`：四端统一 RSA + PoP + aes-key 握手（旧 native signKey 通道已删）。
- * deviceId 来源由 `resolveSignDeviceSource` 裁决：admin/desktop 只认签名 DEVICE_ID cookie；
- * native 需有效 AT + `x-device-id` 且与会话绑定（匿名 / 缺失 / 错配 → 拒绝，不回落 cookie）。
- * MFAFree（Round7）：旧 signKey 签发端点曾是 admin-native 在第二因子前拿签名材料的唯一路径；
- * `/auth/mfa/verify` 受 SignGuard 约束，若握手被 MFA 拦成 40115 会死锁；这里仅跳 MFA 检查，
- * JWT/Device/CAP/Sign 仍校验，业务端点仍由 MFA guard 按会话状态拒绝。
+ * deviceId 由 `resolveSignDeviceSource` 裁决：admin/desktop 只认签名 DEVICE_ID cookie；native 需有效 AT +
+ * `x-device-id` 且与会话绑定（匿名 / 缺失 / 错配 → 拒绝，不回落 cookie）。MFAFree（Round7）：仅跳 MFA
+ * 检查，避免 MFA-pending 会话在 `/auth/mfa/verify` 前握手被 40115 死锁；业务端点门不变。
+ * SEC-5（Round8）：`challenge` 匿名可达（RSA-OAEP + Redis 写放大面），方法级挂
+ * `@WalnutAdminDecoratorThrottle(SecuritySignSettingService)`（IP 20 次/60s → 42900）。全局顺序
+ * Sign → Lock → Throttler：类级 SignFree 让 Sign 直接放行，Throttler 仍在控制器前生效；
+ * `initial`（设备锁 + 一次性 challenge + PoP）/ `aes-key` 不挂桶，避免正常重试被误伤。
  */
 @Controller(SecurityRoutes.SIGN)
 @ApiTags('security/sign')
@@ -83,6 +87,8 @@ export class SecuritySignController {
   /**
    * R2 PoP 第一步：申请一次性挑战（RSA-OAEP-SHA256 密文）。
    * 与 initial 同族（IP / Risk 敏感度表内；SignFree / CapFree / DeviceFree / LockFree）。
+   * SEC-5：按 `req.realIp` 限流 20 次/60s（`SecuritySignSettingService` + 共享 Redis
+   * `<prefix>:THROTTLE:*` 桶；独立于 device/cap 的桶）；超限 42900 + Retry-After。
    */
   @Post('challenge')
   @HttpCode(HttpStatus.OK)
@@ -94,6 +100,7 @@ export class SecuritySignController {
   @ApiOperation({
     summary: 'Issue a proof-of-possession challenge for the signing handshake',
   })
+  @WalnutAdminDecoratorThrottle(SecuritySignSettingService)
   @Public({
     // 可选 JWT：admin/desktop 匿名 PoP（无 AT）；native 登录后带 AT 绑定（见上方 deviceId 规则）。
     auth: 'optional',

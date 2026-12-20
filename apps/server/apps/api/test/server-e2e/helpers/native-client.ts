@@ -2,10 +2,7 @@ import type { ServerE2eHttpResponse } from './client'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import {
-  buildSignRaw,
-  computeDualFactorSign,
-  deriveApiSignKey,
-  generateNonce,
+  buildSignV2TestHeaders,
   solveCapChallenge,
   WALNUT_TEST_USER_AGENT,
 } from '../../api/helpers/sign-handshake'
@@ -136,11 +133,6 @@ export class ServerE2eNativeClient {
     return `/${this.options.apiPrefix}/v${this.options.apiVersion}${path}`
   }
 
-  private stripApiPrefix(path: string): string {
-    const prefix = `/${this.options.apiPrefix}/v${this.options.apiVersion}`
-    return path.startsWith(prefix) ? path.slice(prefix.length) || '/' : path
-  }
-
   private baseHeaders(): Record<string, string> {
     return {
       'user-agent': this.options.userAgent ?? WALNUT_TEST_USER_AGENT,
@@ -207,23 +199,25 @@ export class ServerE2eNativeClient {
           throw new Error('[native-client] sign request 需要先登录并完成签名握手')
         }
 
-        const timestamp = Date.now()
-        const nonce = generateNonce()
-        const raw = buildSignRaw({
+        // Round8：Sign v2 默认 required（v1 被拒）；原生载体 canonical UA 固定 MINIAPP_SIGN_UA
+        // （与真实请求头 user-agent 无关，服务端同样按 native 取该常量验签）。
+        const ticketId =
+          options.headers?.['X-Sign-Ticket'] ?? options.headers?.['x-sign-ticket'] ?? undefined
+        const signed = buildSignV2TestHeaders({
           method: options.method,
-          routePath: this.stripApiPrefix(this.apiPath(options.path)),
+          url: this.apiPath(options.path),
           body: options.body,
-          timestamp,
-          nonce,
+          sessionKey: this.session.sessionKey,
+          aesKey: this.aesKey,
+          ...(ticketId === undefined || ticketId === '' ? {} : { ticketId }),
           ua: MINIAPP_SIGN_UA,
+          apiPrefix: this.options.apiPrefix,
+          apiVersion: this.options.apiVersion,
         })
-
-        headers['x-sign'] = computeDualFactorSign(
-          raw,
-          deriveApiSignKey(this.session.sessionKey, this.aesKey, this.hkdfInfo),
-        )
-        headers['x-nonce'] = nonce
-        headers['x-timestamp'] = String(timestamp)
+        headers['x-sign-version'] = signed.headers['X-Sign-Version'] ?? '2'
+        headers['x-sign'] = signed.headers['X-Sign'] ?? ''
+        headers['x-timestamp'] = signed.headers['X-Timestamp'] ?? ''
+        headers['x-nonce'] = signed.headers['X-Nonce'] ?? ''
       }
 
       const response = await fetch(new URL(this.apiPath(options.path), this.baseUrl), {
