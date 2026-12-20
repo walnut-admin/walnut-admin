@@ -52,7 +52,40 @@ export function maskDeviceId(value: string | null | undefined): string | null {
   return `${prefix}••••••${raw.slice(-4)}`
 }
 
-export function rememberLoginNotice(notice: LoginNotice | null): void {
+/**
+ * 登录页 notice 的「原因具体度」（F5）：通用强制下线（forceQuitOnline/Offline）低优先级，
+ * 40109/40121/40102 revokeReason/40123/40124/40127、设备页退出原因等具体原因高优先级。
+ * 两个到达顺序都收敛到具体原因：具体先写 → 通用不覆盖；通用先写 → 具体覆盖。
+ */
+export function loginNoticePriority(notice: LoginNotice): number {
+  if (notice.kind !== 'session-end') return 2
+  return notice.reason === 'forceQuitOnline' || notice.reason === 'forceQuitOffline' ? 1 : 2
+}
+
+export interface RememberLoginNoticeOptions {
+  /**
+   * 缺省 `true`：低优先级的通用 forceQuit 提示不得覆盖已存在的更具体 notice；
+   * 显式 `false` 时无条件后写覆盖（保留给确有「必须换掉」语义的调用方）。
+   */
+  preserveMoreSpecific?: boolean
+}
+
+export function rememberLoginNotice(
+  notice: LoginNotice | null,
+  options: RememberLoginNoticeOptions = {},
+): void {
+  if (notice === null) {
+    loginNotice = null
+    return
+  }
+  const existing = loginNotice
+  if (
+    options.preserveMoreSpecific !== false &&
+    existing !== null &&
+    loginNoticePriority(existing) > loginNoticePriority(notice)
+  ) {
+    return
+  }
   loginNotice = notice
 }
 

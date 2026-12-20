@@ -59,6 +59,7 @@ export function setupSocket() {
     log: (strategy) => console.log('[Socket] FORCE_QUIT received:', strategy),
     signoutLocally: async () => {
       // socket 只带 strategy、不带 revokeReason：强制下线统一按 forceQuit 文案落登录页一次性 banner。
+      // F5：该提示是「通用原因」（低优先级）；同会话已记录的具体终态原因（40109/40121 等）不会被覆盖。
       rememberLoginNotice(
         loginNoticeFromSessionEnd(describeSessionEndNotice({ revokeReason: 'forceQuitOnline' })),
       )

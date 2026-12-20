@@ -1,13 +1,15 @@
 import type { ForbiddenEvent } from '@walnut/request/types'
+import { describeSessionEndNotice } from '@walnut/error-presentation'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearAccountLockState,
   peekLoginNotice,
   readAccountLockState,
   readDeviceBlockState,
+  rememberLoginNotice,
   resetErrorFlowState,
 } from '../error-flow-state'
-import { resolveAdminError } from '../error-presentation'
+import { loginNoticeFromSessionEnd, resolveAdminError } from '../error-presentation'
 
 import { mainoutConst, mainoutLockRoute } from '@/router/routes/mainout'
 import { createAdminCapPort, createAdminEffectPorts } from '../effects'
@@ -352,6 +354,38 @@ describe('effects.onSessionExpired：40102 原因 → 登录页一次性 banner 
       })
     }
   })
+
+  it('先有通用 forceQuit 提示 → 40109/40121 具体原因覆盖通用提示（F5 后到具体原因胜出）', async () => {
+    for (const [code, noticeReason] of [
+      [40109, 'duplicateAuth'],
+      [40121, 'clientMismatch'],
+    ] as const) {
+      resetErrorFlowState()
+      rememberLoginNotice(
+        loginNoticeFromSessionEnd(describeSessionEndNotice({ revokeReason: 'forceQuitOnline' })),
+      )
+      expect(peekLoginNotice()?.reason).toBe('forceQuitOnline')
+
+      const effects = createAdminEffectPorts()
+      await effects.onSessionExpired!({ reason: 'unauthenticated', code })
+
+      expect(peekLoginNotice(), String(code)).toMatchObject({
+        kind: 'session-end',
+        reason: noticeReason,
+      })
+    }
+  })
+
+  it('已有 40109 具体原因 → 40102 + forceQuitOnline（通用原因）不覆盖具体原因（F5）', async () => {
+    const effects = createAdminEffectPorts()
+    await effects.onSessionExpired!({ reason: 'duplicate-auth', code: 40109 })
+    await effects.onSessionExpired!({
+      reason: 'refresh-expired',
+      code: 40102,
+      meta: { revokeReason: 'forceQuitOnline' },
+    })
+    expect(peekLoginNotice()).toMatchObject({ kind: 'session-end', reason: 'duplicateAuth' })
+  })
 })
 
 describe('effects.onAccountLocked：40118 复用 /lock + 账号锁定状态', () => {
@@ -359,12 +393,24 @@ describe('effects.onAccountLocked：40118 复用 /lock + 账号锁定状态', ()
     const effects = createAdminEffectPorts()
     await effects.onAccountLocked!({ code: 40118, msg: 'user locked' })
     expect(readAccountLockState()).toEqual({ code: 40118 })
+    expect(peekLoginNotice()).toBeNull()
     expect(mocks.addDynamicAuthRoute).toHaveBeenCalledWith(mainoutLockRoute)
     expect(mocks.replace).toHaveBeenCalledWith({ name: mainoutConst.lock.name, force: true })
 
     mocks.replace.mockClear()
     await effects.onAccountLocked!({ code: 40118, msg: 'user locked' })
     expect(mocks.replace).not.toHaveBeenCalled()
+  })
+
+  it('40118 不写登录 notice → 真正强制下线仍按 forceQuit 提示（F5 优先级不影响账号锁定流程）', async () => {
+    const effects = createAdminEffectPorts()
+    await effects.onAccountLocked!({ code: 40118, msg: 'user locked' })
+    expect(peekLoginNotice()).toBeNull()
+
+    rememberLoginNotice(
+      loginNoticeFromSessionEnd(describeSessionEndNotice({ revokeReason: 'forceQuitOnline' })),
+    )
+    expect(peekLoginNotice()).toMatchObject({ kind: 'session-end', reason: 'forceQuitOnline' })
   })
 })
 

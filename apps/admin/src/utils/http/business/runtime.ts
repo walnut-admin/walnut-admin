@@ -1,6 +1,4 @@
-import type { BusinessRuntimeOptions, SessionEndInput } from '@walnut/request/types'
-import type { AxiosRequestConfig } from 'axios'
-import { signoutAPI } from '@/api/auth'
+import type { BusinessRuntimeOptions } from '@walnut/request/types'
 import {
   createAdminCapPort,
   createAdminDeviceResetPort,
@@ -11,24 +9,8 @@ import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS } from './overrides'
 import { createAdminEnvPort, createAdminSigner, createAdminTransforms } from './request'
 import { ADMIN_RESPONSE_SIGN_V3_MODE, createAdminResponseSign } from './response-sign'
 import { createAdminSessionPort } from './session'
+import { revokeAdminServerSession } from './session-end-revoke'
 import { createAdminSessionKeyPorts } from './session-key'
-
-/**
- * 撤服务端会话（endSession revoke）：signoutAPI（cookie RT + 当前 AT，等价旧 Signout(true)）；
- * `_duplicateAuthRetried` 兼容；`endSession:'none'` 防 40102 重入等待自己（死锁）；
- * `notify:'none'` 撤会话失败不 toast（best-effort）。
- */
-async function revokeAdminServerSession(_input: SessionEndInput): Promise<void> {
-  await signoutAPI({
-    _duplicateAuthRetried: true,
-    _walnut: {
-      policy: {
-        endSession: 'none',
-        notify: 'none',
-      },
-    },
-  } as AxiosRequestConfig)
-}
 
 /**
  * admin 组合根：把所有 typed ports 接到现有 store / helper / router / message。

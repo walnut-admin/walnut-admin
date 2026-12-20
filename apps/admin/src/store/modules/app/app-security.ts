@@ -4,6 +4,8 @@ import type { IStoreApp } from '@/store/types'
 import { getStorageKey } from '@walnut/client/persistent/shared'
 import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
 import { asyncSessionStorage } from '@walnut/client/persistent/storage/sessionStorage'
+import { WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
+import { isBusinessRequestError } from '@walnut/request/errors'
 import { clone } from 'lodash-es'
 import { defineStore } from 'pinia'
 import { getCurrentInstance, ref, shallowRef } from 'vue'
@@ -106,6 +108,15 @@ function requireStorageHydrated() {
       '[app-security] 持久化状态尚未 hydrate：bootstrap 必须先 await hydrateAppSecurityStorage() 再用本 store',
     )
   }
+}
+
+/**
+ * F6：`/aes-key` 40012（服务端没有本设备 RSA 公钥）。典型来源：上次启动「keypair 已落盘、
+ * `initial` 尚未完成就被刷新 / 中断」→ 这次启动本地 key 仍有效、`prepareDeviceRsaKeyPairForSign`
+ * 不再登记 → 首取 aesKey 命中 40012。由 `getSignAesKey` 在 SDK 队列释放后重登记一次再重取。
+ */
+function isRsaPubKeyNotFoundError(error: unknown): boolean {
+  return isBusinessRequestError(error) && error.code === Code.BAD_REQUEST_RSA_PUB_KEY_NOT_FOUND
 }
 
 const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
@@ -466,12 +477,21 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
       // SDK 负责：`/aes-key`（v1 响应信封）用活动设备私钥解包 + 明文校验；解包失败内置「强制重登记
       // 当前公钥 → 只重取一次」自愈（最多一次，不无限重试）。`ensureRegistered:false` 保留 admin
       // 旧时序：本地 key 已在 setup 就绪，正常路径只取 /aes-key，不额外做一轮 PoP。
+      const identity = getAdminDeviceIdentity()
+      const fetchMaterial = async (): Promise<string> =>
+        (await identity.ensureSigningMaterial({ force: true, ensureRegistered: false })).aesKey
       try {
-        const material = await getAdminDeviceIdentity().ensureSigningMaterial({
-          force: true,
-          ensureRegistered: false,
-        })
-        return material.aesKey
+        try {
+          return await fetchMaterial()
+        } catch (error) {
+          const mapped = toAdminSecurityError(error)
+          if (!isRsaPubKeyNotFoundError(mapped)) throw mapped
+          // F6：40012 = 服务端无本设备 RSA 公钥（上次 initial 被中断 / 缓存丢失）。不能交给请求层
+          // recoverCrypto：那会 registerKey 排队到当前 ensureSigningMaterial 任务之后（自等待 20s）。
+          // 本次任务已失败、队列已释放 → 重登记一次（force=false PoP）后只重取一次；仍失败原样抛。
+          await this.sendRsaPubKeyToServer(false)
+          return await fetchMaterial()
+        }
       } catch (error) {
         throw toAdminSecurityError(error)
       } finally {

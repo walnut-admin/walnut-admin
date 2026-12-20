@@ -37,6 +37,7 @@ async function onForceQuit() {
     compStoreForceQuit.onCloseForceQuitModal()
     compStoreForceQuit.$reset()
     // 倒计时结束 / 主动立即退出：与 socket 立即退出共用 forceQuit 原因文案（登录页一次性 banner）。
+    // 通用原因优先级低：同会话已有更具体的终态原因（如并发到达的 40102 revokeReason）时不覆盖。
     rememberLoginNotice(
       loginNoticeFromSessionEnd(describeSessionEndNotice({ revokeReason: 'forceQuitOnline' })),
     )

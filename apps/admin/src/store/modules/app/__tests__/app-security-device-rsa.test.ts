@@ -2,6 +2,7 @@ import type { DeviceRsaKeyPairRecord } from '@walnut/client/persistent/rsa-keypa
 import { Buffer } from 'node:buffer'
 import { webcrypto } from 'node:crypto'
 import { generateDeviceRsaKeyPairCandidate } from '@walnut/client/persistent/rsa-keypair/index'
+import { BusinessRequestError } from '@walnut/request/errors'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hydrateAppSecurityStorage, useAppStoreSecurity } from '../app-security'
 import { adminDeviceKeyCrypto } from '../device-identity'
@@ -484,6 +485,84 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
     expect((error as SignInitialProofError).code).toBe('old-key-proof-unavailable')
     expect(h.signInitialCalls).toEqual([])
     expect(store.getSignAesSecretKey).toBe('')
+  })
+})
+
+describe('aes-key 40012 自愈（F6：本地 key 在、服务端缺公钥 → 队列外重登记一次再重取）', () => {
+  function rsaPubKeyNotFound(): BusinessRequestError {
+    return new BusinessRequestError({ code: 40012, msg: 'RSA Public Key Not Found' })
+  }
+
+  it('上次登记被中断：本地 key 仍有效 → 首取 40012 → 重登记当前公钥（force=false PoP）→ 只重取一次成功', async () => {
+    const store = useAppStoreSecurity()
+    await store.prepareDeviceRsaKeyPairForSign()
+    const current = store.getClientRsaKeyPair!
+    h.challengeCalls = []
+    h.signInitialCalls = []
+    h.issuedNonces = []
+    h.aesKeyQueue = [
+      { ok: false, error: rsaPubKeyNotFound() },
+      { ok: true, value: await sealAesKeyResponse(current.publicKeyPem, VALID_AES_KEY_1) },
+    ]
+
+    // setupSign 的启动路径：prepare 看到本地未过期 key 会跳过登记 → getSignAesKey 首取命中 40012。
+    await expect(store.setupSign()).resolves.toBeUndefined()
+
+    expect(h.challengeCalls).toEqual([{ pub: current.publicKeyPem, force: false }])
+    expect(h.signInitialCalls).toHaveLength(1)
+    expect(h.signInitialCalls[0]).toMatchObject({
+      rsaPubKey: current.publicKeyPem,
+      force: false,
+      challengeId: 'challenge-1',
+    })
+    expect(h.signInitialCalls[0]?.nonce).toBe(h.issuedNonces[0])
+    expect(h.aesKeyQueue).toHaveLength(0)
+    expect(store.getSignAesSecretKey).toBe(VALID_AES_KEY_1)
+    // 不换本机 key：只是重发当前公钥（同 kid）。
+    expect(store.getClientRsaKeyPair?.kid).toBe(current.kid)
+  })
+
+  it('重登记后仍 40012：只重登记一次 / 只重取一次 → 原样抛 40012（不无限重试）', async () => {
+    const store = useAppStoreSecurity()
+    await store.prepareDeviceRsaKeyPairForSign()
+    h.challengeCalls = []
+    h.signInitialCalls = []
+    h.aesKeyQueue = [
+      { ok: false, error: rsaPubKeyNotFound() },
+      { ok: false, error: rsaPubKeyNotFound() },
+    ]
+
+    const error = await store.getSignAesKey().then(
+      () => null,
+      (caught: unknown) => caught,
+    )
+
+    expect(error).toMatchObject({ name: 'BusinessRequestError', code: 40012 })
+    expect(h.challengeCalls).toHaveLength(1)
+    expect(h.signInitialCalls).toHaveLength(1)
+    expect(h.aesKeyQueue).toHaveLength(0)
+  })
+
+  it('40012 但服务端已有另一把公钥 → 仍按 R2-B old-key-proof-unavailable 抛出，不 force 覆盖 / 不循环', async () => {
+    const store = useAppStoreSecurity()
+    await store.prepareDeviceRsaKeyPairForSign()
+    const oldKeyPair = await generateDeviceRsaKeyPairCandidate()
+    h.previousKey = { publicKeyPem: oldKeyPair.publicKeyPem }
+    h.challengeCalls = []
+    h.signInitialCalls = []
+    h.aesKeyQueue = [{ ok: false, error: rsaPubKeyNotFound() }]
+
+    const error = await store.getSignAesKey().then(
+      () => null,
+      (caught: unknown) => caught,
+    )
+
+    expect(error).toBeInstanceOf(SignInitialProofError)
+    expect((error as SignInitialProofError).code).toBe('old-key-proof-unavailable')
+    // 只挑战一次（force=false 的当前公钥）；旧 proof 缺失 → 绝不提交 initial 做 force 覆盖。
+    expect(h.challengeCalls).toHaveLength(1)
+    expect(h.challengeCalls[0]?.force).toBe(false)
+    expect(h.signInitialCalls).toEqual([])
   })
 })
 
