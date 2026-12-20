@@ -342,7 +342,7 @@ docker cp "$BID":"$PLANE" "db-data-plane-runs/prod-to-demo-$TS"
 | 容器状态与重启次数          | 三个容器必须 `running` 且 `RestartCount=0`（`restart: always` 会把崩溃重启伪装成"一直 running"）                                                                                                                                                                                                                                                                                             |
 | 运行中的镜像 tag            | `Config.Image` 必须以本次 `.env` 的 `IMG_TAG` 结尾（防"部署成功但没换镜像"）                                                                                                                                                                                                                                                                                                                 |
 | 后端日志                    | 不得出现 `Nest can't resolve` / `MODULE_NOT_FOUND` / `EADDRINUSE` / `ECONNREFUSED` 等；必须出现启动标记 `APP is running in`（来自 `apps/server/apps/api/src/main.ts`）                                                                                                                                                                                                                       |
-| 前端 / 入口 nginx 日志      | 不得出现**本应用**的 5xx：先按 quoted referer 只认 `-` 或自家域名，再按 User-Agent 字段排除已知外部爬虫/扫描器；真实浏览器 / 未识别 UA / `curl` 探测的 5xx 仍判失败（`BOT_UA_RE` 与取舍见下文「5xx 判据与外部爬虫噪声」）                                                                                                                                                                    |
+| 前端 / 入口 nginx 日志      | 不得出现**本应用**的 5xx：先按 quoted referer 只认 `-` 或自家域名，再按 User-Agent 字段排除已知外部爬虫/扫描器；真实浏览器 / 未识别 UA / `curl` 探测的 5xx 仍判失败（`BOT_UA_RE` 与取舍见下文「5xx 判据与外部爬虫噪声」；UA 可伪造，此过滤仅降噪、不是健康证明）                                                                                                                             |
 | 健康探针挡板                | 经入口 nginx 访问 `/health/ready` 必须 404——探针只给编排层，公网可达 = PG/Redis 可用性侦察面泄露（W2-B 起）                                                                                                                                                                                                                                                                                  |
 | 端到端                      | 经公网域名 `--resolve` 指回本机：前端 `/` = 200，API `/w/v1/static/images/demo.png` = 200                                                                                                                                                                                                                                                                                                    |
 | 安全响应头                  | **两个域名各取一次响应头**，`Strict-Transport-Security` / `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` 必须都在（只比头名、不比取值）。它们写死在 `nginx/conf.d/` 里，而本机没有 Docker ⇒ 这是唯一验得到「头真的发出去了」的地方                                                                                                                                         |
@@ -364,6 +364,15 @@ docker cp "$BID":"$PLANE" "db-data-plane-runs/prod-to-demo-$TS"
   自己探测（`curl`）的 5xx 仍然判失败，未知 UA 一律按应用流量算（fail-closed）。
   取舍：爬虫请求来自公网、我们控制不了，它的 5xx 不是「本应用对真实用户可用」的信号；而 `/`、
   API probe、健康 / 指标挡板、安全头这些硬条件照旧，不会因为放宽这一条而漏掉应用整体不可用。
+- **边界（UA 可伪造；过滤只是降噪，不是健康证明）**：User-Agent 是客户端可以任意设置的请求头，爬虫可以
+  把 UA 伪装成浏览器，任何人也能拿 `Googlebot` 的 UA 发请求。因此这层 UA 过滤**只用于降低外部噪声
+  误报**，不能拿来证明应用健康 —— 应用是否可用仍由 `/` 200、API probe 200、`/health` 与 `/internal`
+  挡板 404、安全头齐全、容器 / 镜像 / 后端日志这些硬条件把关。清单只收「只有爬虫 / 扫描器才会用」的
+  token：聊天 App 的**内置 WebView** 也会带的 token 不能放 —— 例如 `WhatsApp/2.x` 既出现在 WhatsApp
+  的链接预览抓取，也出现在其内置浏览器的正常移动 UA 里（`… Mobile Safari/537.36 WhatsApp/2.26.8.73`）；
+  2026-12-20 独立 review 已把 `WhatsApp` 从 `BOT_UA_RE` 剔除，并加了「WhatsApp 内置浏览器 /robots.txt
+  500 → 仍失败」的回归用例。拿不准是不是「只有爬虫才用」的 token 就别加（漏掉爬虫只是多一次可能的
+  误报；误伤真实浏览器就是漏报）。
 - **`/robots.txt` 不再落到 SPA 回退**：`apps/admin/public/robots.txt`（`User-agent: *` + `Disallow: /`，
   管理端不需要被索引）随 Vite 构建进 `html/robots.txt`；frontend nginx 用
   `location = /robots.txt { try_files $uri =404; }` 原样返回（`text/plain`），文件即使缺失也显式 404，

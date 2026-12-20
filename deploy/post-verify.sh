@@ -173,11 +173,18 @@ scan_backend_logs() {
 # fail-closed 的部分（仍然会让部署失败）：
 #   - 真实浏览器 / 未识别 UA 的 5xx（含 `/robots.txt`）—— 不认识的 UA 一律按应用流量算；
 #   - post-verify 自己的探测（curl）等真实应用流量的 5xx。
-# BOT_UA_RE 只放**明确的爬虫/扫描器产品 token**（匹配时 grep -Ei，大小写不敏感）：
+# 注意：User-Agent 是客户端可以任意伪造的头 —— 这层 UA 过滤只是**降噪**（不把已知爬虫/扫描器的 5xx
+# 当成应用健康信号），**不是健康证明**；应用是否可用仍由 `/` 200、API probe 200、健康/指标挡板 404、
+# 安全头齐全、容器/镜像/后端日志这些硬条件把关。
+# BOT_UA_RE 只放**只在抓取 / 扫描时出现**的明确产品 token（匹配时 grep -Ei，大小写不敏感）：
 #   - 不要放 `bot` / `spider` / `crawler` 这类宽泛子串（浏览器 UA / 扩展名可能撞上，误伤 = 漏报）；
 #   - 不要放 Chrome / Safari / Firefox / curl / python / Go-http-client 等通用 token
-#     （正常浏览器与 post-verify 自己的探测就是这些 UA）。
-BOT_UA_RE='OAI-SearchBot|GPTBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|anthropic-ai|PerplexityBot|Perplexity-User|CCBot|Google-Extended|Applebot-Extended|Bytespider|Amazonbot|meta-externalagent|cohere-ai|Diffbot|ImagesiftBot|Omgilibot|YouBot|Googlebot|Google-InspectionTool|bingbot|BingPreview|YandexBot|DuckDuckBot|Baiduspider|Applebot|PetalBot|Sogou web spider|360Spider|YisouSpider|AhrefsBot|SemrushBot|MJ12bot|DotBot|BLEXBot|DataForSeoBot|facebookexternalhit|Twitterbot|Slackbot|Discordbot|WhatsApp|TelegramBot|masscan|Nmap|sqlmap|Nikto|WPScan|Nuclei|zgrab|Censys|Shodan'
+#     （正常浏览器与 post-verify 自己的探测就是这些 UA）；
+#   - 不要放聊天 App 的**内置 WebView** 也会带的 token：`WhatsApp`（`WhatsApp/2.x` 同时出现在其链接
+#     预览抓取和内置浏览器的正常移动 UA 里）2026-12-20 独立 review 已剔除，并加了「WhatsApp 内置浏览器
+#     /robots.txt 500 → 仍失败」回归用例。拿不准是否「只有爬虫才用」的 token 一律不要加 —— 漏掉一个
+#     爬虫只会多一次误报，误伤真实浏览器就是漏报。
+BOT_UA_RE='OAI-SearchBot|GPTBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|anthropic-ai|PerplexityBot|Perplexity-User|CCBot|Google-Extended|Applebot-Extended|Bytespider|Amazonbot|meta-externalagent|cohere-ai|Diffbot|ImagesiftBot|Omgilibot|YouBot|Googlebot|Google-InspectionTool|bingbot|BingPreview|YandexBot|DuckDuckBot|Baiduspider|Applebot|PetalBot|Sogou web spider|360Spider|YisouSpider|AhrefsBot|SemrushBot|MJ12bot|DotBot|BLEXBot|DataForSeoBot|facebookexternalhit|Twitterbot|Slackbot|Discordbot|TelegramBot|masscan|Nmap|sqlmap|Nikto|WPScan|Nuclei|zgrab|Censys|Shodan'
 
 scan_http_logs() {
   local c logs matched noise filtered rc n nb
