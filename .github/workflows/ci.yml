@@ -772,7 +772,7 @@ jobs:
           {
             echo '## E2E affected plan（非阻塞提示）'
             echo ''
-            echo '仅提示本次 PR 改动按 `apps/e2e/scripts/affected-plan.ts` 会命中哪些 E2E project；'
+            echo '仅提示本次 PR 改动按 apps/e2e/scripts/affected-plan.ts 会命中哪些 E2E project；'
             echo '**不执行** E2E（全量仍由 nightly 负责），也不阻塞合并。'
             echo ''
             echo '```json'
