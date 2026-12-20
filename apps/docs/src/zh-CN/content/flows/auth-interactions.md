@@ -1,0 +1,110 @@
+---
+docType: flow
+owner: auth
+---
+
+# 40102 / 40117 / 40119 关键交互
+
+> **定位**：四类「不是普通 toast」的错误码交互：CAP 无感刷新失败重弹（40117）、敏感操作二次验证（40119）、会话终止原因（40102）、账号锁定（40118）；附 MFA 落点（40114/40115）。
+> **读者**：前端 / 测试 / 评审。
+> **权威边界**：动作 / 预算 / 终态判定归 `@walnut/request`；用户侧表现归 `@walnut/error-presentation`；本页给流程与真实影像。码语义见 [错误码总览](/content/errors/)。
+
+## 40117 CAP 无感刷新失败 → 回退交互弹窗 {#cap-40117}
+
+**触发**：服务端判定 CAP token 缺失 / 过期（`40117 CAPTCHA_REFRESH_REQUIRED`）→ 客户端先「无感刷新」CAP（`cap.solve()` 重新求解）；若刷新失败（返回空 token / 抛错）→ B2 起 Web 以 `stage:'cap-refresh-failed'` 查表得 `dialog + reopen-cap` → 回退到与 `40116` 同一交互单飞弹窗。
+
+```text
+请求 → 40117 → cap port: 无感刷新 CAP（cap.solve）
+  ├─ 成功 → 带 token 重放原请求（用户无感）
+  └─ 失败 → resolver(stage='cap-refresh-failed') = dialog + reopen-cap
+        → 交互 cap-widget 弹窗 → 用户求解 → 重放 1 次
+        → 仍失败：cap 预算 1 次，只 notify 一次（不死循环）
+```
+
+| 端          | 行为                                                                        | 证据                                                                                                                                                                                                                                           |
+| ----------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web+Desktop | 40116 交互弹窗；40117 无感刷新失败 → 回退交互弹窗；成功后同一请求重放 20000 | 真实采集：`web-desktop/errors/40117-cap-refresh-fallback.png`（清 CAP 凭据、保留已处理的 critical 风险标记 → 真实 40117；阻断 `/security/cap/**` 使无感刷新失败 → 回退 `cap-widget` → 求解重放）；单测 `error-effects.test.ts`（40117 各分支） |
+| miniapp     | 40117 静默（WASM PoW 自动重解）；失败由页面 inline                          | 无独立弹层 —— 未采集（见下）                                                                                                                                                                                                                   |
+| mobile      | 40117 静默（隐藏 widget 自动重解）                                          | 无独立弹层 —— 未采集（见下）                                                                                                                                                                                                                   |
+
+**40116（交互 CAP）真实采集**：清风险状态 + CAP 缓存后导航 → 40116 → `cap-widget` → 求解 → 同一请求重放 20000；截图 `web-desktop/errors/40116-cap-interaction-modal.png`。
+
+**未采集说明**：`40111`（签名合法但 CAP 凭据形态非法 → `/not-allowed?type=capjsTokenInvalid`）的触发链仅单测/API spec 覆盖，文档站只收录 `/not-allowed` 补齐 key 的页面渲染图（[影像归档](/content/errors/evidence#web)）；`40117` 的**真实**触发需要「CAP 义务仍要求 + 已处理的风险因子（`shouldChallenge=false`）+ CAP 凭据缺失」：清 CAP token 缓存/cookie 但**保留**登录时写入的已处理标记 → 真实 40117；再用网络阻断 `/security/cap/**` 让无感刷新失败，回退交互 cap-widget（真实 40117 信封 + 真实 cap-widget，非 mock 页面）。
+
+## 40119 敏感操作二次验证（step-up） {#step-up}
+
+**触发**：高敏接口（`account_critical` 级）首次请求被服务端 sensitive 守卫拦下 → `40119` + `meta.challengeId / availableMethods / level / operationType`。
+
+```text
+敏感请求 → 40119 → 端 step-up 端口
+  ├─ 有 challengeId → Web VerifyAuth 弹窗 / miniapp pages/step-up / mobile /step-up
+  │     → POST /security/sensitive/verify 换一次性 X-Sign-Ticket
+  │     → 带 ticket 自动重放原请求 1 次 → 20000
+  └─ 无 challengeId → silent + sign-recovery（不进通用 step-up；走重置签名恢复）
+```
+
+| 端          | 落点                                                                                                                  | 证据                                                                                                                                                        |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web+Desktop | 全局 `VerifyAuth` 弹窗（选方式 → 验证码 → 提交）；成功后自动带 ticket 重放原请求                                      | ![40119 VerifyAuth 弹窗](/media/round13/web-desktop/errors/40119-step-up-verify-dialog.png) —— 设备管理页点「锁定」→ 40119 → VerifyAuth（TOTP）→ 重放 20000 |
+| miniapp     | `pages/step-up`：按 `challengeId + availableMethods` 采集 → `/security/sensitive/verify` → 重放 1 次；取消/失败不重放 | 未采集（未跑 miniapp step-up 真流程；单测/组件覆盖）                                                                                                        |
+| mobile      | `/step-up`（`views/step-up`）                                                                                         | 未采集（同上）                                                                                                                                              |
+
+**真实采集步骤（Web）**：root UI 登录 → `/system/device` 设备管理 → 选中设备（协议侧只登记、不登录）→ 详情抽屉 → 锁定 → 确认 → 首次 `PATCH .../lock` 得 `40119` → VerifyAuth 弹窗（截图）→ 选 TOTP → 输入新时间步验证码 → 弹窗关闭 → 带 `X-Sign-Ticket` 重放 → `20000`。证据同时记录在 `capture-log.json`（envelope code 序列 `40119 → 20000`）。
+
+**未采集说明**：miniapp / mobile 的 step-up 采集页未跑真机（采集窗口优先设备封禁 / 锁定与 40102）；见 [影像归档 · 未采集](/content/errors/evidence#gaps)。
+
+## 40102 会话终止原因（`meta.revokeReason`） {#session-end}
+
+**触发**：refresh 失败返回 `40102` + `meta.revokeReason`（RT 墓碑），或 `40109 / 40121 / 40123 / 40124 / 40127` 终态码。`@walnut/request` 把 `meta` 原样透传到 `onSessionExpired`；端调用 `describeSessionEndNotice(meta, code)` 取唯一映射，登录页展示**一次性** banner。
+
+| reason / code                                                                                                                      | 登录页 banner 文案（fallback）                     | 端落点                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------- |
+| `updatePass` / `resetPass` / `updateEmail` / `updatePhoneNumber`                                                                   | 账号凭据已变更，请重新登录（credentialChanged）    | 三端登录页 banner                             |
+| `forceQuitOnline` / `forceQuitOffline`                                                                                             | 账号已被强制下线（socket `force:quit` 也落此文案） | 三端登录页 banner                             |
+| `userKickOther`                                                                                                                    | 账号已在其他设备被管理员下线                       | 三端登录页 banner                             |
+| `currentUserBanned` / `currentRoleBanned`                                                                                          | 账号 / 当前角色已被停用                            | 三端登录页 banner                             |
+| `deviceBanned`                                                                                                                     | ——（不落登录 banner）                              | **设备页** `/device-blocked`（native 设备页） |
+| `deviceHighRisk` / `versionUpgrade`                                                                                                | 设备风险 / 版本升级提示                            | 三端登录页 banner                             |
+| `duplicateAuth`（40109） / `clientMismatch`（40121） / `absoluteExpired`（40123） / `rtReuse`（40124） / `signKeyRevoked`（40127） | 对应原因文案（once）                               | 三端登录页 banner                             |
+| `rotate`（40102） / `rotation_in_progress`（40127）                                                                                | **不展示**（`present:false`）                      | 无 banner；40127 rotation 不清会话            |
+| 未知 reason                                                                                                                        | 通用「会话已结束，请重新登录」                     | 登录页 banner                                 |
+
+**Web 真实采集**：root 登录 → 阻断 socket（模拟无实时通道的端）→ 管理员重置口令（`security-policy`，`revokeReason=updatePass`）→ 已挂载应用内导航触发受保护请求 → `40101` → silent refresh 拿 `40102 + meta.revokeReason=updatePass` → 清态 → 登录页一次性原因 banner：
+
+![40102 updatePass 登录页原因 banner](/media/round13/web-desktop/errors/40102-revoked-updatePass-banner.png)
+
+**mobile 真实采集**：撤 RT 墓碑（`revoke_reason=userKickOther`）+ 清 `AUTH:SESSIONS` 后，下一次请求 `40101` → refresh 拿 `40102 + meta.revokeReason=userKickOther` → 清态 → 登录页一次性原因 banner：
+
+![40102 userKickOther 登录页原因 banner（mobile）](/media/round13/mobile/errors/40102-revoked-userKickOther-banner.png)
+
+**miniapp**：同一注入（撤 RT + 清 `AUTH:SESSIONS`）后落登录页但**未出现**原因 banner（`sessionEndNotice=null`、`loginNotice=null`），未采到；已记入 [影像归档 · 发现的问题 / 未采集](/content/errors/evidence#findings)（待查）。
+
+- `capture-log.json` 记录此次的 envelope / banner 文案；`login-notice` 为一次性（消费即清、不写 URL / 不落盘）。
+- **socket 强踢**（`force:quit`）由既有 `journey/force-quit.spec.ts` 真 E2E 覆盖；其登录页 banner 与 40102 同源（`forceQuitOnline` 文案），未单独截图。
+- **未采集**：`40109 / 40121 / 40123 / 40124 / 40127` 各自原因的独立截图（单测 + API spec 覆盖，未逐个触发）；mobile 的 40102 `userKickOther` banner 已真采（上图）；miniapp 同注入未落 banner（待查，见 [未采集](/content/errors/evidence#gaps)）。`rotate` / `rotation_in_progress` 不展示由单测钉住。
+
+## 40118 账号锁定 {#account-lock}
+
+**触发**：用户 / 设备被锁定（`sys_user_device.locked` 或 `sys_user_lock` 跨设备），`LockGuard` 在 JWT 之后拦截 → `40118`。**不是**登录失败次数锁定，也不是屏保锁本身。
+
+| 端          | 落点                                                                              | 证据                                                                                                                                                                              |
+| ----------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web+Desktop | 复用 `/lock` 锁屏页 + 顶部 `AccountLockBanner`（账号已锁定 / 退出登录）；不另建页 | ![40118 账号锁定 /lock](/media/round13/web-desktop/errors/40118-account-locked-lock-page.png) —— 本机 `sys_user_device.locked=true` + 清锁屏缓存 → 真实 LockGuard 40118 → `/lock` |
+| miniapp     | `pages/account-locked`（仅「返回登录」）                                          | 未采集（页面由单测 + 构建覆盖）                                                                                                                                                   |
+| mobile      | `/account-locked`（仅「返回登录」）                                               | 未采集                                                                                                                                                                            |
+
+**文案 / 动作**来自 resolver：`copy` 用 `errors.accountLocked.web.*`（web 专属）；native 的 `actions` 只有 `logout`。`meta.retryAfterSec` 初始 40118 未做首屏倒计时（解锁接口错误响应才有），属已知 P2。
+
+## 40114 / 40115 MFA 落点 {#mfa}
+
+| 端          | 登录页 / MFA 页                                                         | 非登录页                                                                 |
+| ----------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Web+Desktop | `/mfa-verified`（40115 验证失败留页内可重试）、`/mfa-required`（40114） | 路由守卫 → `/mfa-required` / `/mfa-verified`                             |
+| miniapp     | 登录页 / MFA 页内联；40115 可重试                                       | `wx.reLaunch('/pages/mfa/index?redirect=…')`（白名单 redirect；1s 去抖） |
+| mobile      | 登录页 `step=mfa` 步骤；40115 可重试                                    | `router.replace({name:'login', query:{step:'mfa'}})`                     |
+
+证据：miniapp / mobile 的 MFA 步骤截图见 [登录认证全流程](/content/flows/auth-login#miniapp)；Web 的 40114/40115 路由页未单独截图（`journey/mfa-totp-bind.spec.ts` + 单测覆盖）。
+
+## 相关
+
+[流程总览](/content/flows/) ｜ [登录认证全流程](/content/flows/auth-login) ｜ [设备禁用 / 锁定流程](/content/flows/device-banned) ｜ [错误码总览](/content/errors/) ｜ [错误码影像归档](/content/errors/evidence) ｜ [90 码 × 三套端矩阵](/content/errors/matrix)

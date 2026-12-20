@@ -27,6 +27,7 @@
     "@types/pg": "catalog:",
     "@walnut/api-types": "workspace:*",
     "@walnut/contract": "workspace:*",
+    "@walnut/error-presentation": "workspace:*",
     "@walnut/eslint-config": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "@walnut/utils": "workspace:*",

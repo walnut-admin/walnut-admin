@@ -581,13 +581,29 @@ const sidebar: DefaultTheme.Sidebar = {
       text: '流程与错误码',
       items: [
         { text: '流程总览', link: '/content/flows/' },
+        { text: '登录认证全流程（三套端）', link: '/content/flows/auth-login' },
+        { text: '设备禁用 / 锁定流程', link: '/content/flows/device-banned' },
+        { text: '40102 / 40117 / 40119 关键交互', link: '/content/flows/auth-interactions' },
         { text: '错误码总览', link: '/content/errors/' },
+        { text: '90 码 × 三套端行为矩阵', link: '/content/errors/matrix' },
+        { text: '错误码影像归档', link: '/content/errors/evidence' },
       ],
     },
     {
-      text: '测试与验证',
+      text: '测试',
       items: [
-        { text: '测试总览', link: '/content/testing/' },
+        { text: '测试总览（先读这一页）', link: '/content/testing/' },
+        { text: '三套端测试架构与边界', link: '/content/testing/architecture' },
+        { text: '功能测试（功能域 × 三套端）', link: '/content/testing/functional-testing' },
+        {
+          text: '集成测试（API / DB / 真实 server）',
+          link: '/content/testing/integration-testing',
+        },
+        { text: 'E2E 测试（Web / Desktop 共用）', link: '/content/testing/e2e-testing' },
+        { text: '一推一测试（推送 / PR 门禁）', link: '/content/testing/one-push-one-test' },
+        { text: '真机与真实运行时验证', link: '/content/testing/real-device' },
+        { text: '证据与视频归档', link: '/content/testing/evidence' },
+        { text: '如何新增 / 维护测试', link: '/content/testing/how-to-add' },
         { text: '后端测试与夹具', link: '/content/backend/testing' },
         { text: '测试与故障排查', link: '/content/backend/permissions/testing-troubleshooting' },
         {

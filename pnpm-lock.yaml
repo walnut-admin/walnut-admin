@@ -1492,6 +1492,9 @@ importers:
       '@walnut/contract':
         specifier: workspace:*
         version: link:../../packages/platform-any/contract
+      '@walnut/error-presentation':
+        specifier: workspace:*
+        version: link:../../packages/business/error-presentation
       '@walnut/eslint-config':
         specifier: workspace:*
         version: link:../../tooling/eslint-config

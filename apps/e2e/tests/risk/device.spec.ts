@@ -537,7 +537,7 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
 
     try {
       // 两个阶段用 test.step 分段：合并的是登录（同一条 victim 设备），失败定位仍在具体阶段。
-      await test.step('ban：40607 → /not-allowed?type=deviceBanned', async () => {
+      await test.step('ban：40607 → /device-blocked（B2 专用设备页）', async () => {
         // device 动作端点挂 sensitive（ADMIN_CRITICAL）：真实 40119 → TOTP verify → 带票重放
         await root.client.rootWithStepUp('PATCH', `${SystemRoutes.DEVICE}/${uuid}/ban`)
         await victim.page.reload()
@@ -548,11 +548,18 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
           40_000,
         )
         expect(banned.code).toBe(WalnutAdminConstAppResponseCode.NOT_ACCEPTABLE_DEVICE_BANNED)
-        await victim.page.waitForURL(
-          (url) => url.pathname === '/not-allowed' && url.search.includes('type=deviceBanned'),
-          { timeout: 30_000 },
-        )
-        expect(victim.page.url()).toContain('type=deviceBanned')
+        await victim.page.waitForURL((url) => url.pathname === '/device-blocked', {
+          timeout: 30_000,
+        })
+        await expect(victim.page.getByTestId('device-status-result')).toBeVisible({
+          timeout: 20_000,
+        })
+        // blocked 页只给退出 / 联系管理员：没有会循环的「重新检测」；设备号只显示脱敏值
+        await expect(victim.page.getByTestId('device-retry')).toHaveCount(0)
+        await expect(victim.page.getByTestId('device-logout')).toBeVisible()
+        const maskedId =
+          (await victim.page.getByTestId('device-id-masked').textContent())?.trim() ?? ''
+        expect(maskedId, '设备页只应展示脱敏 deviceId（不得出现完整值）').not.toContain(victimId)
 
         await withPg(async (pg) => {
           const row = await findDeviceRow(pg, victimId)
@@ -560,7 +567,7 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
         })
       })
 
-      await test.step('lock：解封后锁定，40606 → /not-allowed?type=deviceLocked', async () => {
+      await test.step('lock：解封后锁定，40606 → /device-locked（B2 专用设备页）', async () => {
         // DeviceGuard 的判定顺序是 banned 先于 locked：不先解封，锁定状态永远看不到 40606。
         await root.client.rootWithStepUp('PATCH', `${SystemRoutes.DEVICE}/${uuid}/unban`)
         await root.client.rootWithStepUp('PATCH', `${SystemRoutes.DEVICE}/${uuid}/lock`)
@@ -574,11 +581,15 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
           40_000,
         )
         expect(locked.code).toBe(WalnutAdminConstAppResponseCode.NOT_ACCEPTABLE_DEVICE_LOCKED)
-        await victim.page.waitForURL(
-          (url) => url.pathname === '/not-allowed' && url.search.includes('type=deviceLocked'),
-          { timeout: 30_000 },
-        )
-        expect(victim.page.url()).toContain('type=deviceLocked')
+        await victim.page.waitForURL((url) => url.pathname === '/device-locked', {
+          timeout: 30_000,
+        })
+        await expect(victim.page.getByTestId('device-status-result')).toBeVisible({
+          timeout: 20_000,
+        })
+        // locked 页：重新检测 + 退出登录 都可操作
+        await expect(victim.page.getByTestId('device-retry')).toBeVisible()
+        await expect(victim.page.getByTestId('device-logout')).toBeVisible()
 
         await withPg(async (pg) => {
           const row = await findDeviceRow(pg, victimId)

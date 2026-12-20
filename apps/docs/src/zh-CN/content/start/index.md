@@ -17,7 +17,8 @@ owner: docs
 | 知道仓库怎么组织、新东西放哪、常用命令 | [Monorepo 架构地图](/content/monorepo/architecture) |
 | 知道后端怎么分层、Guard 链怎么走       | [后端架构](/content/backend/architecture)           |
 | 知道认证怎么走、设备被禁用会怎样       | [流程总览](/content/flows/)                         |
-| 查某个错误码在三套端分别有什么表现     | [错误码目录](/content/errors/)                      |
+| 查某个错误码在三套端分别有什么表现     | [错误码 × 三套端矩阵](/content/errors/matrix)       |
+| 看认证流程 / 设备禁用 / 错误码真实影像 | [错误码影像归档](/content/errors/evidence)          |
 | 知道测试怎么分层、怎么跑、什么算通过   | [测试总览](/content/testing/)                       |
 | 知道某个设计为什么这样定               | [ADR 索引](/content/adr/)                           |
 | 知道现在做到哪、下一步是什么           | [路线图总览](/content/roadmap/)                     |

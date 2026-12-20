@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { sessionStore } from '@/api'
 import {
@@ -17,7 +17,9 @@ import { mfaStepUpTracker } from '@/session/mfa-step-up'
  * 设备号脱敏展示，完整值仅显式点击复制；退出只清本地会话（不发会撞 40607 的 API）。
  */
 const router = useRouter()
-const view = ref(readMobileDeviceBlockView('blocked', sessionStore.getDeviceId()))
+// 设备页 view 带 resolver 的深度冻结 resolution：深层 reactive 会因只读不可配置属性触发
+// proxy invariant TypeError → 白屏；shallowRef 只追踪整体替换。
+const view = shallowRef(readMobileDeviceBlockView('blocked', sessionStore.getDeviceId()))
 const copyText = computed(() => ({
   title: view.value.resolution.copy.fallbackTitle ?? '设备已被禁用',
   message:

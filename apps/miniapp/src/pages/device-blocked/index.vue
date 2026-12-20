@@ -31,8 +31,24 @@ definePageJson({
 const { themeClass } = useTheme()
 const pageTitle = usePageTitle('errors.deviceBlocked.title', '设备已被禁用')
 
-const view = ref(readMiniAppDeviceBlockView('blocked'))
-const copyText = computed(() => translateMiniAppErrorCopy(view.value.resolution.copy, t))
+/**
+ * 只把原始字段 / 文案浅拷贝进页面状态：resolver 的 resolution 是深度冻结对象（copy 只读不可配置），
+ * 放进 wevu 页面数据代理会触发 proxy invariant TypeError → 整页白屏。
+ */
+function readPlainView() {
+  const raw = readMiniAppDeviceBlockView('blocked')
+  return {
+    severity: raw.severity,
+    serverMessage: raw.serverMessage,
+    maskedDeviceId: raw.maskedDeviceId,
+    rawDeviceId: raw.rawDeviceId,
+    canLogout: raw.canLogout,
+    copy: { ...raw.resolution.copy },
+  }
+}
+
+const view = ref(readPlainView())
+const copyText = computed(() => translateMiniAppErrorCopy(view.value.copy, t))
 const title = computed(() => copyText.value.title || '设备已被禁用')
 const message = computed(
   () => copyText.value.message || '此设备已被管理员停用，暂时无法访问或登录。',
@@ -41,7 +57,7 @@ const busy = ref(false)
 const feedback = ref('')
 
 onShow(() => {
-  view.value = readMiniAppDeviceBlockView('blocked')
+  view.value = readPlainView()
 })
 
 function copyDeviceId(): void {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { profileApi, sessionStore } from '@/api'
 import {
@@ -16,7 +16,8 @@ import { mfaStepUpTracker } from '@/session/mfa-step-up'
  * 触发一次受保护请求，成功才回首页；「退出登录」只清本地 + 登录页一次性原因。设备号脱敏展示。
  */
 const router = useRouter()
-const view = ref(readMobileDeviceBlockView('locked', sessionStore.getDeviceId()))
+// 同 device-blocked：冻结 resolution 用 shallowRef，避免深层 reactive 的 proxy invariant 错误。
+const view = shallowRef(readMobileDeviceBlockView('locked', sessionStore.getDeviceId()))
 const copyText = computed(() => ({
   title: view.value.resolution.copy.fallbackTitle ?? '设备已被锁定',
   message:

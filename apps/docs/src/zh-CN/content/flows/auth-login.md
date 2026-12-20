@@ -1,0 +1,98 @@
+---
+docType: flow
+owner: auth
+---
+
+# 登录认证全流程（三套端）
+
+> **定位**：一次完整登录从打开应用到首页的真实步骤、三套端各自的页面与分支、以及每一步的真实影像。
+> **读者**：前端 / 测试 / 评审。
+> **权威边界**：本页是流程与证据索引；协议细节看 [签名与加密体系](/content/shared/sign)、[OPAQUE 认证](/content/shared/opaque)、[登录与账号域](/content/backend/permissions/login-account)。影像来自真实栈（Playwright / Electron / WeChat DevTools / Android AVD），来源与时间见每张图下的说明。
+
+## 端到端步骤（共用语义）
+
+| #   | 步骤                                                       | 成功态                                                                 | 关键失败分支                                                                                             |
+| --- | ---------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 1   | 设备 bootstrap：`device/initial` + 签名握手 + capabilities | 设备 ID 落 cookie / storage，能力探测完成                              | `40667` 风控 fail-close；`40011/40012` 换钥重签；`42900` 限流                                            |
+| 2   | 打开登录页                                                 | 登录表单可见；若带一次性原因（40102 等）显示 banner                    | `40102` → banner（见 [关键交互](/content/flows/auth-interactions#session-end)）                          |
+| 3   | 选择登录方式                                               | OPAQUE 密码 / 邮箱·手机 OTP / OAuth / QR 跨端 / Desktop loopback       | `40103` 口令错、`40104` 账号禁用、`40107` OAuth 失败、`40108` 注册关闭、`40137` realm 冲突、`42901` 频控 |
+| 4   | CAP（风控要求时）                                          | Web：交互 `cap-widget`；native：静默自动求解后重放                     | `40116` 弹窗；`40111` → `/not-allowed?type=capjsTokenInvalid`；`40117` 刷新失败（Web 回退交互 CAP）      |
+| 5   | MFA                                                        | Web `/mfa-verified` 选方式并验证；native MFA 页 / 步骤；通过后进入应用 | `40114` 未完成 → MFA 页；`40115` 验证失败页内可重试；`40118` 账号锁定 → `/lock` / 锁定页                 |
+| 6   | 会话建立 + 首页                                            | AT / RT + 设备信任；首页 + 侧边栏（菜单来自真实 `/auth/permissions`）  | `40109`（重复认证）→ 登录页原因；`40102 + deviceBanned` → 设备页                                         |
+| 7   | 后续请求 / 续期                                            | `40101` / `40120` → **silent refresh** → 重放原请求，用户无感          | `40102 + revokeReason` → 登录页原因 banner / 设备页；`40122` 保留会话 inline                             |
+| 8   | 登出 / 重登                                                | 清态 → 登录页；重登成功回首页                                          | `40110` 无生产 throw；signout 失败静默                                                                   |
+
+> **MFA 首次绑定**：登录后引导绑定 TOTP（`journey/mfa-totp-bind.spec.ts` J5–J10 有真 Web E2E）；登录影像使用已绑 TOTP 的测试账号，登录时走真实 `/mfa-verified` 步骤。
+> **v3 / pre-auth**：`SIGN_V3_MODE` 默认 `off`；v3 的 `40125–40129` 自愈链路不在本页影像范围（未采集，见 [未采集清单](/content/errors/evidence#gaps)）。
+
+## Web+Desktop {#web-desktop}
+
+同一套 admin 构建；Desktop 只是 Electron 壳。**新采集**（`apps/e2e/tests/media/round13-media.spec.ts`，真实 stage 栈 3001/4173，default profile）：
+
+| 步骤            | 影像                                                                           | 说明                                                                            |
+| --------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| 登录页          | ![Web 登录页](/media/round13/web-desktop/flows/login/01-login-page.png)        | `/auth`；账号 + 密码表单（B2 之后的一次性 `login-notice` 在有原因时显示在顶部） |
+| 登录成功 → 首页 | ![Web 首页](/media/round13/web-desktop/flows/login/02-home-after-login.png)    | 真实 OPAQUE + CAP + TOTP 通过后进入默认布局；侧边栏来自 `/auth/permissions`     |
+| 数据页          | ![Web 数据页](/media/round13/web-desktop/flows/login/03-data-page.png)         | 登录后的受保护页面（`v3-e2e-full` 真栈，`web/off`）                             |
+| 登出后重登      | ![Web 重登后首页](/media/round13/web-desktop/flows/login/04-after-relogin.png) | 登出 → 登录页 → 重登回首页（`v3-e2e-full` 真栈，`web/off`）                     |
+
+**Desktop 壳**（真 Electron 45.8.2 + `apps/desktop/dist` + loopback 代理；`admin-desktop` 端类型）：
+
+| 步骤            | 影像                                                                                              | 说明                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 壳内登录后首页  | ![Desktop 首页](/media/round13/web-desktop/flows/login/desktop-shell-home.png)                    | 壳内真实 UI 登录（CAP→OPAQUE→MFA→home）；`AT ct=admin-desktop`        |
+| 壳内数据页      | ![Desktop 数据页](/media/round13/web-desktop/flows/login/desktop-shell-data.png)                  | `/system/user` 列表；loopback 改写 `x-client-type` 为 `admin-desktop` |
+| 壳内登出 / 重登 | 见 `verification-artifacts/2026-12-21-round12/e2e/final/desktop/screenshots/05-after-relogin.png` | 既有真栈证据（含 demo 登录提示，未收进文档站）                        |
+
+> Desktop 的 loopback 一键登录 / device intent、deep link、托盘**未在真实影像中验证**（见 `v3-e2e-full.md` §4 未验）；本页不声称其已通过。
+
+## miniapp {#miniapp}
+
+`v3-e2e-full` 真栈的 **WeChat DevTools + 真后端**（`miniapp-v3-e2e.mjs`，OPAQUE 密码 → CAP 自动求解 → MFA → home）：
+
+| 步骤                   | 影像                                                                              | 说明                                                                              |
+| ---------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 登录页                 | ![miniapp 登录页](/media/round13/miniapp/flows/login/01-login.png)                | `pages/login/index`：验证码登录 / 密码登录切换；能力探测 ready 后显示             |
+| MFA 步骤               | ![miniapp MFA](/media/round13/miniapp/flows/login/02-mfa-step.png)                | `pages/mfa/index`：TOTP / 备用码；真实输入 TOTP 后进入首页                        |
+| 首页                   | ![miniapp 首页](/media/round13/miniapp/flows/login/03-home.png)                   | 登录成功，侧栏 / 首页就绪                                                         |
+| 签名恢复页（内联 MFA） | ![miniapp 恢复页](/media/round13/miniapp/flows/login/04-sign-recovery-mfa.png)    | 旧钥丢失 → `pages/sign-recovery/index` → 内联 MFA 重置（`v3-e2e-full` R2-B：3/3） |
+| 恢复完成               | ![miniapp 恢复完成](/media/round13/miniapp/flows/login/05-sign-recovery-done.png) | 重置后重新握手（challenge→initial→aes-key）                                       |
+
+- 证据来源：`verification-artifacts/2026-12-21-round12/e2e/final/miniapp/`（`miniapp-v3-e2e.mjs` / `miniapp-v3-resume.mjs`，真 DevTools + appservice CDP 网络）。
+- **B2 之后的设备封禁 / 锁定 / 登录页原因 banner**：见 [设备禁用 / 锁定流程 · miniapp](/content/flows/device-banned#miniapp) 与 [40102 原因](/content/flows/auth-interactions#session-end)。
+- 未验：微信 legacy 登录、OAuth、QR 确认、WebAuthn（miniapp 不适用）等不在本页影像范围。
+
+## mobile {#mobile}
+
+`v3-e2e-full` 真栈的 **Android AVD（Pixel 7 / API 35）+ 真 APK + 真后端**（`mobile-v3-e2e.mjs`，adb 触摸 + WebView CDP）：
+
+| 步骤     | 影像                                                                             | 说明                                                                           |
+| -------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| 登录页   | ![mobile 登录页](/media/round13/mobile/flows/login/01-login-page.png)            | `/login`：手机验证码 / 邮箱验证码 / 密码；用户输入已脱敏（测试占位号码已遮盖） |
+| MFA 步骤 | ![mobile MFA](/media/round13/mobile/flows/login/02-mfa-step.png)                 | 登录页 MFA 步骤：TOTP / 备用码；真实 TOTP 后 `#/home`                          |
+| 首页     | ![mobile 首页](/media/round13/mobile/flows/login/03-home-after-login.png)        | 登录成功（`#/home`）                                                           |
+| 个人资料 | ![mobile 资料页](/media/round13/mobile/flows/login/04-profile-loaded.png)        | 登录态读取 `/system/user/me/profile`（v3 sk1）                                 |
+| 签名恢复 | ![mobile 恢复页](/media/round13/mobile/flows/login/05-sign-recovery-attempt.png) | `/sign-recovery`：旧钥丢失 → 重置 → 重新握手                                   |
+| 恢复完成 | ![mobile 恢复完成](/media/round13/mobile/flows/login/06-sign-recovery-done.png)  | 重置成功并回首页 / 资料页                                                      |
+
+- 证据来源：`verification-artifacts/2026-12-21-round12/e2e/final/mobile/`（`mobile-v3-e2e.mjs`，6/6 steps）。
+- **B2 之后的设备封禁 / 锁定 / 登录页原因 banner**：见 [设备禁用 / 锁定流程 · mobile](/content/flows/device-banned#mobile) 与 [40102 原因](/content/flows/auth-interactions#session-end)。
+
+## 分支 → 错误码对照
+
+| 分支                             | 错误码                      | 三套端表现（默认）                                                               |
+| -------------------------------- | --------------------------- | -------------------------------------------------------------------------------- |
+| 口令错误                         | `40103`                     | Web toast（[截图](/content/errors/evidence#web)）；native 登录页 inline          |
+| 账号禁用 / 注册关闭 / realm 冲突 | `40104` / `40108` / `40137` | Web toast；native inline                                                         |
+| OAuth 失败                       | `40107`                     | 仅 Web 登录页提示                                                                |
+| CAP 触发 / 失效                  | `40116` / `40111` / `40117` | Web 弹窗 / `/not-allowed?type=capjsTokenInvalid` / 回退 CAP；native 静默自动求解 |
+| MFA                              | `40114` / `40115` / `40118` | MFA 页 / 页内重试 / 锁定页                                                       |
+| 会话终态                         | `40102` + `revokeReason`    | 登录页 banner；`deviceBanned` → 设备页；`rotate` 不展示                          |
+| 设备封禁 / 锁定                  | `40607` / `40606`           | 设备页（见 [设备禁用流程](/content/flows/device-banned)）                        |
+| 请求参数 / 服务端                | `40000–40003` / `5xx`       | Web toast；native inline                                                         |
+
+完整 90 码见 [错误码 × 三套端矩阵](/content/errors/matrix)；证据与未采集见 [错误码影像归档](/content/errors/evidence)。
+
+## 相关
+
+[流程总览](/content/flows/) ｜ [设备禁用 / 锁定流程](/content/flows/device-banned) ｜ [40102 / 40117 / 40119 关键交互](/content/flows/auth-interactions) ｜ [错误码总览](/content/errors/) ｜ [错误码影像归档](/content/errors/evidence) ｜ [OPAQUE 认证](/content/shared/opaque)

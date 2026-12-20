@@ -232,5 +232,22 @@ export default defineConfig({
       workers: 1,
       use: { ...devices['Desktop Chrome'], userAgent: SIGN_USER_AGENT },
     },
+    /**
+     * 影像采集（capture-only）：**默认不存在**——只有 `E2E_MEDIA_CAPTURE=1` 才注册，
+     * 常规 run（`pnpm walnut e2e` / CI）不会带上截图/录屏。只依赖 `stack-setup`（绑 TOTP / 写 credentials）。
+     * 运行：`E2E_MEDIA_CAPTURE=1 node scripts/run.ts --project=media`（default profile）。
+     */
+    ...(process.env.E2E_MEDIA_CAPTURE === '1'
+      ? [
+          {
+            name: 'media',
+            testMatch: /media\/.*\.spec\.ts/,
+            dependencies: ['stack-setup'],
+            fullyParallel: false,
+            workers: 1,
+            use: { ...devices['Desktop Chrome'], userAgent: SIGN_USER_AGENT },
+          },
+        ]
+      : []),
   ],
 })

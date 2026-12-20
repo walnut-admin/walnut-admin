@@ -36,8 +36,22 @@ definePageJson({
 const { themeClass } = useTheme()
 const pageTitle = usePageTitle('errors.deviceLocked.title', '设备已被锁定')
 
-const view = ref(readMiniAppDeviceBlockView('locked'))
-const copyText = computed(() => translateMiniAppErrorCopy(view.value.resolution.copy, t))
+/** 同 device-blocked：只把原始字段 / 文案浅拷贝进页面状态，冻结的 resolution 不进页面数据代理。 */
+function readPlainView() {
+  const raw = readMiniAppDeviceBlockView('locked')
+  return {
+    severity: raw.severity,
+    serverMessage: raw.serverMessage,
+    maskedDeviceId: raw.maskedDeviceId,
+    rawDeviceId: raw.rawDeviceId,
+    canRecheck: raw.canRecheck,
+    canLogout: raw.canLogout,
+    copy: { ...raw.resolution.copy },
+  }
+}
+
+const view = ref(readPlainView())
+const copyText = computed(() => translateMiniAppErrorCopy(view.value.copy, t))
 const title = computed(() => copyText.value.title || '设备已被锁定')
 const message = computed(
   () => copyText.value.message || '此设备已被管理员锁定，解锁后可重新检测并继续使用。',
@@ -46,7 +60,7 @@ const busy = ref(false)
 const feedback = ref('')
 
 onShow(() => {
-  view.value = readMiniAppDeviceBlockView('locked')
+  view.value = readPlainView()
 })
 
 function copyDeviceId(): void {
@@ -96,7 +110,7 @@ async function recheck(): Promise<void> {
     wx.reLaunch({ url: HOME_ROUTE })
   } catch {
     // 仍被锁定：请求层 onForbidden 已记录最新状态（同页不叠跳）；其它失败只给提示，不自动重试。
-    view.value = readMiniAppDeviceBlockView('locked')
+    view.value = readPlainView()
     feedback.value = '设备仍处于锁定状态，或检测失败。请在管理员解锁后再次点击「重新检测」。'
   } finally {
     busy.value = false

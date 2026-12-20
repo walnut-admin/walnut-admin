@@ -1,0 +1,1956 @@
+{
+  "schema": "round13-evidence-v1",
+  "generatedAt": "2026-12-20T17:22:53.048Z",
+  "commit": "ref: refs/heads/feat/round12-v3-full-flow",
+  "branch": "feat/round12-v3-full-flow",
+  "environment": "e2e/default stage stack (3001/4173) · WeChat DevTools · Android AVD",
+  "policy": {
+    "base": "apps/docs/src/zh-CN/content/errors/matrix.md",
+    "source": "@walnut/error-presentation resolver + 真实运行端",
+    "redaction": "无 token / 密码 / 验证码 / 真实邮箱手机 / 完整 deviceId / 密钥 / 内网 IP；mobile 登录页测试占位号码已遮盖；capture-log 只记 envelope code/msg 与界面文案",
+    "naming": "apps/docs/src/public/media/round13/<surface>/<flows|errors>/<code-or-flow>/<step>.png",
+    "sourceRuns": {
+      "round13-media-web": "apps/e2e/tests/media/round13-media.spec.ts（default profile，真实 3001/4173）",
+      "round13-media-miniapp": "apps/e2e/scripts/round13-media/capture-miniapp.ts（WeChat DevTools automator 9421）",
+      "round13-media-mobile": "apps/e2e/scripts/round13-media/capture-mobile.ts（AVD emulator-5554 + WebView CDP）",
+      "round12-v3-full": "verification-artifacts/2026-12-21-round12/e2e/final（Web/off、Desktop、Miniapp、Mobile）"
+    }
+  },
+  "items": [
+    {
+      "id": "wd-flow-login-data",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "data-page",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/login/03-data-page.png"
+      ],
+      "video": null,
+      "caption": "Web：登录后进入受保护数据页（Round12 v3-full，web/off）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:20:00+08:00",
+      "sourceRun": "round12-v3-full",
+      "sha256": [
+        "cbbfaa53c14f3052a6b5fa548c5bc2b7af1e1b9c0cd2bab210a666d294742543"
+      ],
+      "bytes": [
+        70334
+      ]
+    },
+    {
+      "id": "wd-flow-login-relogin",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "after-relogin",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/login/04-after-relogin.png"
+      ],
+      "video": null,
+      "caption": "Web：登出后重登回首页（Round12 v3-full，web/off）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:20:00+08:00",
+      "sourceRun": "round12-v3-full",
+      "sha256": [
+        "29238ea38d3eff659c65f1a9849856ca44707e35df646024cf134471f34a4ba3"
+      ],
+      "bytes": [
+        45177
+      ]
+    },
+    {
+      "id": "wd-flow-login-desktop-home",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "desktop-shell-home",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/login/desktop-shell-home.png"
+      ],
+      "video": null,
+      "caption": "Desktop 壳：真 Electron 内 UI 登录后首页（Round12，admin-desktop）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:20:00+08:00",
+      "sourceRun": "round12-v3-full",
+      "sha256": [
+        "0a63731cd901adbf04ae266049ca96a173a4c3c205b52a7e742a36376e6ff782"
+      ],
+      "bytes": [
+        46112
+      ]
+    },
+    {
+      "id": "wd-flow-login-desktop-data",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "desktop-shell-data",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/login/desktop-shell-data.png"
+      ],
+      "video": null,
+      "caption": "Desktop 壳：壳内 /system/user 数据页（Round12，loopback 代理）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:20:00+08:00",
+      "sourceRun": "round12-v3-full",
+      "sha256": [
+        "f96420bd8d10cc908b457181bc9829f22f0760d1dffce6e3b1c3900ec8375fa4"
+      ],
+      "bytes": [
+        70126
+      ]
+    },
+    {
+      "id": "mp-flow-login-page",
+      "surface": "miniapp",
+      "coversSurfaces": [
+        "miniapp"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "login-page",
+      "evidenceType": "screenshot",
+      "files": [
+        "miniapp/flows/login/01-login.png"
+      ],
+      "video": null,
+      "caption": "miniapp：登录页（真 DevTools + 当前 HEAD 构建；验证码 / 密码登录）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "sourceRun": "round13-media-miniapp",
+      "sha256": [
+        "d968086f456e9bacd35102266c87bc98972cf39ce8b3b61ae58d97c602252116"
+      ],
+      "bytes": [
+        43131
+      ]
+    },
+    {
+      "id": "mp-flow-login-mfa",
+      "surface": "miniapp",
+      "coversSurfaces": [
+        "miniapp"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "mfa-step",
+      "evidenceType": "screenshot",
+      "files": [
+        "miniapp/flows/login/02-mfa-step.png"
+      ],
+      "video": null,
+      "caption": "miniapp：MFA 步骤（TOTP / 备用码；真 DevTools）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "sourceRun": "round13-media-miniapp",
+      "sha256": [
+        "11832d6734d553ececeff0ee072147ce96d35ca615122794815d9691222986b8"
+      ],
+      "bytes": [
+        51941
+      ]
+    },
+    {
+      "id": "mp-flow-login-home",
+      "surface": "miniapp",
+      "coversSurfaces": [
+        "miniapp"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "home",
+      "evidenceType": "screenshot",
+      "files": [
+        "miniapp/flows/login/03-home.png"
+      ],
+      "video": null,
+      "caption": "miniapp：登录成功后的首页（真 DevTools）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "sourceRun": "round13-media-miniapp",
+      "sha256": [
+        "8ccb351398f3f920157bfc6c955ddb5882f4675f2c5f7e187e488d4a0bc30dc4"
+      ],
+      "bytes": [
+        40037
+      ]
+    },
+    {
+      "id": "mp-flow-sign-recovery-mfa",
+      "surface": "miniapp",
+      "coversSurfaces": [
+        "miniapp"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "sign-recovery",
+      "step": "inline-mfa",
+      "evidenceType": "screenshot",
+      "files": [
+        "miniapp/flows/login/04-sign-recovery-mfa.png"
+      ],
+      "video": null,
+      "caption": "miniapp：旧签名密钥丢失 → pages/sign-recovery 内联 MFA（Round12 R2-B）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:20:00+08:00",
+      "sourceRun": "round12-v3-full",
+      "sha256": [
+        "0f33c64e06431e5a94f623790bd25e5cfa2a503d50a127cb2b585d6d27b311a9"
+      ],
+      "bytes": [
+        98876
+      ]
+    },
+    {
+      "id": "mp-flow-sign-recovery-done",
+      "surface": "miniapp",
+      "coversSurfaces": [
+        "miniapp"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "sign-recovery",
+      "step": "done",
+      "evidenceType": "screenshot",
+      "files": [
+        "miniapp/flows/login/05-sign-recovery-done.png"
+      ],
+      "video": null,
+      "caption": "miniapp：安全重置并重新登记完成（Round12 R2-B）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:20:00+08:00",
+      "sourceRun": "round12-v3-full",
+      "sha256": [
+        "e63ce214964c59ca9ca4d916bd352d1b480d4d88824bf8b1415e3eed03c07140"
+      ],
+      "bytes": [
+        41698
+      ]
+    },
+    {
+      "id": "mb-flow-login-page",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "login-page",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/login/01-login-page.png"
+      ],
+      "video": null,
+      "caption": "mobile：登录页（真 AVD；测试占位手机号已遮盖）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:15:00+08:00",
+      "sourceRun": "round13-media-mobile",
+      "sha256": [
+        "9f8a2c3a36c9b73f1794e9ba95c0059ad5b5a0f98808097c5ecdabe619b9ede8"
+      ],
+      "bytes": [
+        114793
+      ]
+    },
+    {
+      "id": "mb-flow-login-mfa",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "mfa-step",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/login/02-mfa-step.png"
+      ],
+      "video": null,
+      "caption": "mobile：MFA 步骤（真 AVD；TOTP 输入就绪态）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:15:00+08:00",
+      "sourceRun": "round13-media-mobile",
+      "sha256": [
+        "abbe2641c20569eb5cf0a140dbd2488f7a6fb649ab0ee5a46d928e6eeb6c5e03"
+      ],
+      "bytes": [
+        147823
+      ]
+    },
+    {
+      "id": "mb-flow-login-home",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "home",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/login/03-home-after-login.png"
+      ],
+      "video": null,
+      "caption": "mobile：登录成功后的首页（真 AVD）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:15:00+08:00",
+      "sourceRun": "round13-media-mobile",
+      "sha256": [
+        "747e66e28444472b92ba6182feb8506b5b37db853c708b1ae9ff8a0b4a046b2f"
+      ],
+      "bytes": [
+        120627
+      ]
+    },
+    {
+      "id": "mb-flow-login-profile",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "profile-loaded",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/login/04-profile-loaded.png"
+      ],
+      "video": null,
+      "caption": "mobile：登录态读取个人资料（Round12 真 AVD）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:20:00+08:00",
+      "sourceRun": "round12-v3-full",
+      "sha256": [
+        "63ae52201f0a069b558fed783db4cea160f9f69e159525b077478cfee18b4b10"
+      ],
+      "bytes": [
+        250573
+      ]
+    },
+    {
+      "id": "mb-flow-sign-recovery-attempt",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "sign-recovery",
+      "step": "attempt",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/login/05-sign-recovery-attempt.png"
+      ],
+      "video": null,
+      "caption": "mobile：/sign-recovery 安全重置入口（Round12 真 AVD）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:20:00+08:00",
+      "sourceRun": "round12-v3-full",
+      "sha256": [
+        "fd7fdd518ac8ec2a9771abc2116063a5f43fa0bddbfa61f5998150ea4f6b1136"
+      ],
+      "bytes": [
+        450350
+      ]
+    },
+    {
+      "id": "mb-flow-sign-recovery-done",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "sign-recovery",
+      "step": "done",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/login/06-sign-recovery-done.png"
+      ],
+      "video": null,
+      "caption": "mobile：重置并重新登记完成（Round12 真 AVD）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:20:00+08:00",
+      "sourceRun": "round12-v3-full",
+      "sha256": [
+        "121b38ce2d67650e3007c4db7b27c2280ee1b2d5d54425bf18470ce8d0c0db28"
+      ],
+      "bytes": [
+        315877
+      ]
+    },
+    {
+      "id": "wd-flow-login-page",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "login-page",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/login/01-login-page.png"
+      ],
+      "video": null,
+      "caption": "Web：登录页（真实 stage 栈；右上角演示凭据弹层已脱敏）",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:54:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "177f3476357d002e70c8eef45611383e9ad058d7ebdfe58e4150d5b543f02bf3"
+      ],
+      "bytes": [
+        237119
+      ]
+    },
+    {
+      "id": "wd-flow-login-home",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "login",
+      "step": "home-after-login",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/login/02-home-after-login.png"
+      ],
+      "video": null,
+      "caption": "Web：真实 OPAQUE + CAP + TOTP 登录成功后的首页",
+      "behavior": "真实运行端截图（登录认证流程）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:54:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "774ce18d37ebd9e7ab1b1fc1330b17d54148b75269233aeede3dc47925c7d930"
+      ],
+      "bytes": [
+        38135
+      ]
+    },
+    {
+      "id": "wd-40607-device-blocked",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40607,
+      "flow": "device-banned",
+      "step": "blocked-page",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/device-banned/01-device-blocked-page.png"
+      ],
+      "video": null,
+      "caption": "Web：40607 设备封禁页 /device-blocked（真实 DeviceGuard；无重新检测，脱敏设备号）",
+      "behavior": "page /device-blocked；退出登录 + 联系管理员",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:00:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "c1c8f447ca6ec7a1b0ce85a4f930c6352b7b5a6f578a8045b05858b917d31a8f"
+      ],
+      "bytes": [
+        22665
+      ]
+    },
+    {
+      "id": "wd-40607-blocked-login-notice",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40607,
+      "flow": "device-banned",
+      "step": "login-notice-banner",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/device-banned/02-login-notice-banner.png"
+      ],
+      "video": null,
+      "caption": "Web：设备页退出登录 → 登录页一次性原因 banner（演示凭据弹层已脱敏）",
+      "behavior": "登录页 login-notice（一次性原因）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:00:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "84144b362bbd47f4a767ea34b7717f29a3f2e96df1e090c2dc85f5a20d109a5a"
+      ],
+      "bytes": [
+        211357
+      ]
+    },
+    {
+      "id": "wd-40607-relogin-blocked",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40607,
+      "flow": "device-banned",
+      "step": "relogin-back-to-blocked",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/device-banned/03-relogin-back-to-blocked.png"
+      ],
+      "video": null,
+      "caption": "Web：封禁态重登 → 40607 → 回 /device-blocked（防登录循环）",
+      "behavior": "登录请求 40607 → 回设备页",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:00:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "26e50b3937f1cd4f4c4c4f6b46cbc381ddda3edf828fbbf81843eb420f78a827"
+      ],
+      "bytes": [
+        23632
+      ]
+    },
+    {
+      "id": "wd-40607-unbanned-relogin",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "device-banned",
+      "step": "unbanned-relogin-home",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/device-banned/04-unbanned-relogin-home.png"
+      ],
+      "video": null,
+      "caption": "Web：解禁后重新登录 → 首页（恢复）",
+      "behavior": "解禁后真实登录恢复",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:01:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "774ce18d37ebd9e7ab1b1fc1330b17d54148b75269233aeede3dc47925c7d930"
+      ],
+      "bytes": [
+        38135
+      ]
+    },
+    {
+      "id": "wd-40606-device-locked",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40606,
+      "flow": "device-locked",
+      "step": "locked-page",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/device-locked/01-device-locked-page.png"
+      ],
+      "video": null,
+      "caption": "Web：40606 设备锁定页 /device-locked（重新检测 + 退出登录 + 联系管理员）",
+      "behavior": "page /device-locked；有重新检测",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:05:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "14fbdc94329277fca0fdfd76ecdadf314978d544da340b2ee17f277061235a6e"
+      ],
+      "bytes": [
+        24201
+      ]
+    },
+    {
+      "id": "wd-40606-retry-still-locked",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40606,
+      "flow": "device-locked",
+      "step": "retry-still-locked",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/device-locked/02-retry-still-locked.png"
+      ],
+      "video": null,
+      "caption": "Web：仍锁定时点「重新检测」→ 再次 40606 → 留在设备页（无自动重试 / 无死循环）",
+      "behavior": "重新检测 → 再次 40606 → 回设备页",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:05:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "7f5eb4c2407ccab01d95be181da12d95781b1076e84ecca4e9a8a21f8edc535c"
+      ],
+      "bytes": [
+        24245
+      ]
+    },
+    {
+      "id": "wd-40606-unlocked-recovered",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "device-locked",
+      "step": "unlocked-retry-recovered",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/flows/device-locked/03-unlocked-retry-recovered.png"
+      ],
+      "video": null,
+      "caption": "Web：解锁后点「重新检测」→ 回被拦路由 /system/user（恢复）",
+      "behavior": "解锁后重新检测 → 回原路由",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:05:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "b285f1b614868e43dd77b4b0c98cc0c4cd8fb0e9867ab7fa631a2fa17a9b482a"
+      ],
+      "bytes": [
+        54672
+      ]
+    },
+    {
+      "id": "wd-40103-wrong-password",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40103,
+      "flow": "login",
+      "step": "40103-wrong-password",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/errors/40103-wrong-password.png"
+      ],
+      "video": null,
+      "caption": "Web：40103 用户名或密码错误 → 登录页 toast",
+      "behavior": "toast（服务端 msg）；随后正确口令可登录",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:54:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "9ea390098a09656111ddd3b89827a98ae4cc97ad933919b838f89f340ca2c044"
+      ],
+      "bytes": [
+        232545
+      ]
+    },
+    {
+      "id": "wd-40102-updatePass-banner",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40102,
+      "flow": "session-end",
+      "step": "40102-revoked-updatePass-banner",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/errors/40102-revoked-updatePass-banner.png"
+      ],
+      "video": null,
+      "caption": "Web：40102 + meta.revokeReason=updatePass → 登录页一次性原因 banner（演示凭据弹层已脱敏）",
+      "behavior": "refresh 40102+meta → 登录页 banner（credentialChanged）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:57:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "216c716a66feb1d6ab17d2f42bccfd97a1ba4557d2e80f87970fc98d438b6692"
+      ],
+      "bytes": [
+        204655
+      ]
+    },
+    {
+      "id": "wd-40118-account-locked",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40118,
+      "flow": "account-locked",
+      "step": "40118-account-locked-lock-page",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/errors/40118-account-locked-lock-page.png"
+      ],
+      "video": null,
+      "caption": "Web：40118 账号锁定 → 复用 /lock + AccountLockBanner（真实 LockGuard）",
+      "behavior": "page /lock + AccountLockBanner",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:57:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "6289ac5a50bdad0e9029a250e352afca28be8c7561bf25382ee3ae58d15a7fdd"
+      ],
+      "bytes": [
+        28507
+      ]
+    },
+    {
+      "id": "wd-40119-step-up",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40119,
+      "flow": "step-up",
+      "step": "40119-step-up-verify-dialog",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/errors/40119-step-up-verify-dialog.png"
+      ],
+      "video": null,
+      "caption": "Web：40119 敏感操作 → 全局 VerifyAuth 弹窗（TOTP；设备详情里的 deviceId / IP 已脱敏）",
+      "behavior": "dialog VerifyAuth → verify → 带 ticket 重放 20000",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:02:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "fc026663c894cee73873c68f71ac998582ee8e682aa8db9e02c908b6a88f88c8"
+      ],
+      "bytes": [
+        116457
+      ]
+    },
+    {
+      "id": "wd-40116-cap-modal",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40116,
+      "flow": "captcha",
+      "step": "40116-cap-interaction-modal",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/errors/40116-cap-interaction-modal.png"
+      ],
+      "video": null,
+      "caption": "Web：40116 CAP 交互弹窗（cap-widget）→ 求解 → 同一请求重放 20000",
+      "behavior": "dialog cap-widget → 重放 20000",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:58:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "9e95e92e88aa6a87df5429ca7825fcd9fc3144ef6dbaf44cdc3d09cc8d2733b8"
+      ],
+      "bytes": [
+        59723
+      ]
+    },
+    {
+      "id": "wd-40117-cap-refresh-fallback",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40117,
+      "flow": "captcha",
+      "step": "40117-cap-refresh-fallback",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/errors/40117-cap-refresh-fallback.png"
+      ],
+      "video": null,
+      "caption": "Web：真实 40117 → 无感刷新失败（阻断 /security/cap）→ 回退交互 cap-widget → 求解重放",
+      "behavior": "40117 → 回退 dialog cap-widget（B2 reopen-cap）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:06:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "72085fc26faee336bdadb5dd74539ab7e11b4d1f2a985c86a77b6b1acc4445cd"
+      ],
+      "bytes": [
+        56609
+      ]
+    },
+    {
+      "id": "wd-not-allowed-tooManyRequests",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 42900,
+      "flow": "not-allowed",
+      "step": "not-allowed-tooManyRequests",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/errors/not-allowed-tooManyRequests.png"
+      ],
+      "video": null,
+      "caption": "Web：/not-allowed?type=tooManyRequests（42900 的 notAllowedType；页面渲染）",
+      "behavior": "page /not-allowed?type=tooManyRequests（页面渲染直达，非触发链）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:59:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "73fe7fa48d23c5aa613f4575471ee0cb86c854918100392f848f1b5f503231ef"
+      ],
+      "bytes": [
+        18514
+      ]
+    },
+    {
+      "id": "wd-not-allowed-capjsTokenInvalid",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40111,
+      "flow": "not-allowed",
+      "step": "not-allowed-capjsTokenInvalid",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/errors/not-allowed-capjsTokenInvalid.png"
+      ],
+      "video": null,
+      "caption": "Web：/not-allowed?type=capjsTokenInvalid（40111 的 notAllowedType；页面渲染）",
+      "behavior": "page /not-allowed?type=capjsTokenInvalid（页面渲染直达）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:59:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "8d4699b65b9d28669b3ddd413819ce40064505ad757876b56bb49f6af724aba8"
+      ],
+      "bytes": [
+        18531
+      ]
+    },
+    {
+      "id": "wd-not-allowed-userAgent",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": 40604,
+      "flow": "not-allowed",
+      "step": "not-allowed-userAgent",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/errors/not-allowed-userAgent.png"
+      ],
+      "video": null,
+      "caption": "Web：/not-allowed?type=userAgent（40604 的 notAllowedType；页面渲染）",
+      "behavior": "page /not-allowed?type=userAgent（页面渲染直达）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:59:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "976c2e1922cb64a30e3e440092db6214e6c1c61f7c84328a09353c7bf3ab81fa"
+      ],
+      "bytes": [
+        18832
+      ]
+    },
+    {
+      "id": "wd-not-allowed-riskTooHigh",
+      "surface": "web-desktop",
+      "coversSurfaces": [
+        "admin",
+        "desktop"
+      ],
+      "kind": "error",
+      "code": null,
+      "flow": "not-allowed",
+      "step": "not-allowed-riskTooHigh",
+      "evidenceType": "screenshot",
+      "files": [
+        "web-desktop/errors/not-allowed-riskTooHigh.png"
+      ],
+      "video": null,
+      "caption": "Web：/not-allowed?type=riskTooHigh（补齐文案 key；页面渲染；集中表暂无默认码映射到此 type）",
+      "behavior": "page /not-allowed?type=riskTooHigh（页面渲染直达）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T00:59:00+08:00",
+      "sourceRun": "round13-media-web",
+      "sha256": [
+        "dcdc3a00c6791b6804a2bdb785082ac25aeeb0e78cf57d89276db15d9398c989"
+      ],
+      "bytes": [
+        18628
+      ]
+    },
+    {
+      "id": "mp-40607-device-blocked",
+      "surface": "miniapp",
+      "coversSurfaces": [
+        "miniapp"
+      ],
+      "kind": "error",
+      "code": 40607,
+      "flow": "device-banned",
+      "step": "blocked-page",
+      "evidenceType": "screenshot",
+      "files": [
+        "miniapp/flows/device-banned/01-device-blocked-page.png"
+      ],
+      "video": null,
+      "caption": "miniapp：40607 设备封禁页 pages/device-blocked（退出登录 + 联系管理员 + 复制编号；脱敏编号）",
+      "behavior": "reLaunch pages/device-blocked；无重新检测",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "sourceRun": "round13-media-miniapp",
+      "sha256": [
+        "cd2835aa557f0c6670f9318336a0f40470a639628fe97371307ccdd301df942b"
+      ],
+      "bytes": [
+        67398
+      ]
+    },
+    {
+      "id": "mp-40607-blocked-login-notice",
+      "surface": "miniapp",
+      "coversSurfaces": [
+        "miniapp"
+      ],
+      "kind": "error",
+      "code": 40607,
+      "flow": "device-banned",
+      "step": "login-notice-banner",
+      "evidenceType": "screenshot",
+      "files": [
+        "miniapp/flows/device-banned/02-login-notice-banner.png"
+      ],
+      "video": null,
+      "caption": "miniapp：设备页退出登录 → 登录页一次性原因 banner",
+      "behavior": "deviceLoginNotice=blocked → 登录页 banner",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "sourceRun": "round13-media-miniapp",
+      "sha256": [
+        "e6ec2320e309637f3d5edd9578f061c14c025eae283ce1330af2e5a3607c570c"
+      ],
+      "bytes": [
+        56421
+      ]
+    },
+    {
+      "id": "mp-40607-relogin-blocked",
+      "surface": "miniapp",
+      "coversSurfaces": [
+        "miniapp"
+      ],
+      "kind": "error",
+      "code": 40607,
+      "flow": "device-banned",
+      "step": "relogin-back-to-blocked",
+      "evidenceType": "screenshot",
+      "files": [
+        "miniapp/flows/device-banned/03-relogin-back-to-blocked.png"
+      ],
+      "video": null,
+      "caption": "miniapp：封禁态重登 → 40607 → 回 pages/device-blocked（防登录循环）",
+      "behavior": "登录请求 40607 → 回设备页",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "sourceRun": "round13-media-miniapp",
+      "sha256": [
+        "cd2835aa557f0c6670f9318336a0f40470a639628fe97371307ccdd301df942b"
+      ],
+      "bytes": [
+        67398
+      ]
+    },
+    {
+      "id": "mp-40607-unbanned-relogin",
+      "surface": "miniapp",
+      "coversSurfaces": [
+        "miniapp"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "device-banned",
+      "step": "unbanned-relogin-home",
+      "evidenceType": "screenshot",
+      "files": [
+        "miniapp/flows/device-banned/04-unbanned-relogin-home.png"
+      ],
+      "video": null,
+      "caption": "miniapp：解禁后重新登录 → 首页",
+      "behavior": "解禁后真实登录恢复",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "sourceRun": "round13-media-miniapp",
+      "sha256": [
+        "0641f8cba2ce7e48d87f851a4ba2cf33d1a2b13be0f7f20a38dfe88ce30db04a"
+      ],
+      "bytes": [
+        40072
+      ]
+    },
+    {
+      "id": "mp-40606-device-locked",
+      "surface": "miniapp",
+      "coversSurfaces": [
+        "miniapp"
+      ],
+      "kind": "error",
+      "code": 40606,
+      "flow": "device-locked",
+      "step": "locked-page",
+      "evidenceType": "screenshot",
+      "files": [
+        "miniapp/flows/device-locked/01-device-locked-page.png"
+      ],
+      "video": null,
+      "caption": "miniapp：40606 设备锁定页 pages/device-locked（重新检测 + 退出登录 + 联系管理员）",
+      "behavior": "reLaunch pages/device-locked；有重新检测",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "sourceRun": "round13-media-miniapp",
+      "sha256": [
+        "eab3f91aceeb84a5708b52380ecb3af8acdc1a3058900c8f87c72e4b4e14b1e5"
+      ],
+      "bytes": [
+        71602
+      ]
+    },
+    {
+      "id": "mp-40606-retry-still-locked",
+      "surface": "miniapp",
+      "coversSurfaces": [
+        "miniapp"
+      ],
+      "kind": "error",
+      "code": 40606,
+      "flow": "device-locked",
+      "step": "retry-still-locked",
+      "evidenceType": "screenshot",
+      "files": [
+        "miniapp/flows/device-locked/02-retry-still-locked.png"
+      ],
+      "video": null,
+      "caption": "miniapp：仍锁定时点「重新检测」→ 仍留锁定页（无自动重试）",
+      "behavior": "重新检测 → 仍 40606 → 留锁定页",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "sourceRun": "round13-media-miniapp",
+      "sha256": [
+        "a87cd7a49c4c41bd04388fb8b2565a67f4898116474315db522c875a24b40902"
+      ],
+      "bytes": [
+        79535
+      ]
+    },
+    {
+      "id": "mp-40606-unlocked-recovered",
+      "surface": "miniapp",
+      "coversSurfaces": [
+        "miniapp"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "device-locked",
+      "step": "unlocked-retry-recovered",
+      "evidenceType": "screenshot",
+      "files": [
+        "miniapp/flows/device-locked/03-unlocked-retry-recovered.png"
+      ],
+      "video": null,
+      "caption": "miniapp：解锁后重新检测 → 回首页（恢复）",
+      "behavior": "解锁后重新检测 → reLaunch 首页",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "sourceRun": "round13-media-miniapp",
+      "sha256": [
+        "0641f8cba2ce7e48d87f851a4ba2cf33d1a2b13be0f7f20a38dfe88ce30db04a"
+      ],
+      "bytes": [
+        40072
+      ]
+    },
+    {
+      "id": "mb-40607-device-blocked",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "error",
+      "code": 40607,
+      "flow": "device-banned",
+      "step": "blocked-page",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/device-banned/01-device-blocked-page.png"
+      ],
+      "video": null,
+      "caption": "mobile：40607 设备封禁页 /device-blocked（退出登录 + 联系管理员 + 复制编号；脱敏编号）",
+      "behavior": "router.replace /device-blocked；无重新检测",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:15:00+08:00",
+      "sourceRun": "round13-media-mobile",
+      "sha256": [
+        "a6eda733eb7dd43cf11d1a5d8752241ac37e8c2e5330e08d0c02cda3492e0deb"
+      ],
+      "bytes": [
+        484538
+      ]
+    },
+    {
+      "id": "mb-40607-blocked-login-notice",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "error",
+      "code": 40607,
+      "flow": "device-banned",
+      "step": "login-notice-banner",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/device-banned/02-login-notice-banner.png"
+      ],
+      "video": null,
+      "caption": "mobile：设备页退出登录 → 登录页一次性原因 banner",
+      "behavior": "登录页 login-notice banner",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:15:00+08:00",
+      "sourceRun": "round13-media-mobile",
+      "sha256": [
+        "2c422ed01ba92f913c273dd09fb31ebeaa8a13ea250c1289d3d126732c841335"
+      ],
+      "bytes": [
+        166986
+      ]
+    },
+    {
+      "id": "mb-40607-relogin-blocked",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "error",
+      "code": 40607,
+      "flow": "device-banned",
+      "step": "relogin-back-to-blocked",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/device-banned/03-relogin-back-to-blocked.png"
+      ],
+      "video": null,
+      "caption": "mobile：封禁态重登 → 40607 → 回 /device-blocked（防登录循环）",
+      "behavior": "登录请求 40607 → 回设备页",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:15:00+08:00",
+      "sourceRun": "round13-media-mobile",
+      "sha256": [
+        "a6eda733eb7dd43cf11d1a5d8752241ac37e8c2e5330e08d0c02cda3492e0deb"
+      ],
+      "bytes": [
+        484538
+      ]
+    },
+    {
+      "id": "mb-40607-unbanned-relogin",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "device-banned",
+      "step": "unbanned-relogin-home",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/device-banned/04-unbanned-relogin-home.png"
+      ],
+      "video": null,
+      "caption": "mobile：解禁后重新登录 → 首页",
+      "behavior": "解禁后真实登录恢复",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:15:00+08:00",
+      "sourceRun": "round13-media-mobile",
+      "sha256": [
+        "7c78ae6e41ad84efe658d5064cc1ebb7e7d6b5597be819bb28906c7a7425c4c2"
+      ],
+      "bytes": [
+        121523
+      ]
+    },
+    {
+      "id": "mb-40606-device-locked",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "error",
+      "code": 40606,
+      "flow": "device-locked",
+      "step": "locked-page",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/device-locked/01-device-locked-page.png"
+      ],
+      "video": null,
+      "caption": "mobile：40606 设备锁定页 /device-locked（重新检测 + 退出登录 + 联系管理员）",
+      "behavior": "router.replace /device-locked；有重新检测",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:15:00+08:00",
+      "sourceRun": "round13-media-mobile",
+      "sha256": [
+        "ba4d49e45d03f098ced81312016027b823f2eb51f0eb41f21b9948deb4ada832"
+      ],
+      "bytes": [
+        490788
+      ]
+    },
+    {
+      "id": "mb-40606-retry-still-locked",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "error",
+      "code": 40606,
+      "flow": "device-locked",
+      "step": "retry-still-locked",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/device-locked/02-retry-still-locked.png"
+      ],
+      "video": null,
+      "caption": "mobile：仍锁定时点「重新检测」→ 仍留锁定页（无自动重试）",
+      "behavior": "重新检测 → 仍 40606 → 留锁定页",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:15:00+08:00",
+      "sourceRun": "round13-media-mobile",
+      "sha256": [
+        "8a4f2d882ae067345c08324f51b36d2c73a2546158a82c41221c4ee189bc1b4c"
+      ],
+      "bytes": [
+        534321
+      ]
+    },
+    {
+      "id": "mb-40606-unlocked-recovered",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "flow",
+      "code": null,
+      "flow": "device-locked",
+      "step": "unlocked-retry-recovered",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/flows/device-locked/03-unlocked-retry-recovered.png"
+      ],
+      "video": null,
+      "caption": "mobile：解锁后重新检测 → 回首页（恢复）",
+      "behavior": "解锁后重新检测 → replace 首页",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:15:00+08:00",
+      "sourceRun": "round13-media-mobile",
+      "sha256": [
+        "7c78ae6e41ad84efe658d5064cc1ebb7e7d6b5597be819bb28906c7a7425c4c2"
+      ],
+      "bytes": [
+        121523
+      ]
+    },
+    {
+      "id": "mb-40102-userKickOther-banner",
+      "surface": "mobile",
+      "coversSurfaces": [
+        "mobile"
+      ],
+      "kind": "error",
+      "code": 40102,
+      "flow": "session-end",
+      "step": "40102-revoked-userKickOther-banner",
+      "evidenceType": "screenshot",
+      "files": [
+        "mobile/errors/40102-revoked-userKickOther-banner.png"
+      ],
+      "video": null,
+      "caption": "mobile：40102 + meta.revokeReason=userKickOther → 登录页一次性原因 banner（测试占位号码已脱敏）",
+      "behavior": "40101 → refresh 40102+meta → 登录页 banner（用户被踢）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:15:00+08:00",
+      "sourceRun": "round13-media-mobile",
+      "sha256": [
+        "d5d1ff46cc2549e6c4444a7dae51ce42eb4c8ca6d2bfb683e6e80fb7c06b3f58"
+      ],
+      "bytes": [
+        136584
+      ]
+    }
+  ],
+  "coverage": {
+    "codesTotal": 90,
+    "errorCodes": 89,
+    "uiRequiredCodes": [
+      40000,
+      40001,
+      40002,
+      40003,
+      40050,
+      40051,
+      40052,
+      40053,
+      40054,
+      40055,
+      40056,
+      40057,
+      40060,
+      40061,
+      40062,
+      40063,
+      40064,
+      40065,
+      40066,
+      40099,
+      40102,
+      40103,
+      40104,
+      40105,
+      40106,
+      40107,
+      40108,
+      40109,
+      40111,
+      40114,
+      40115,
+      40116,
+      40118,
+      40121,
+      40122,
+      40123,
+      40124,
+      40127,
+      40128,
+      40131,
+      40132,
+      40133,
+      40134,
+      40135,
+      40136,
+      40137,
+      40300,
+      40400,
+      40401,
+      40601,
+      40602,
+      40603,
+      40604,
+      40605,
+      40606,
+      40607,
+      40608,
+      40609,
+      40610,
+      40667,
+      42900,
+      42901,
+      50000,
+      50001,
+      50002,
+      50300,
+      50301,
+      50302
+    ],
+    "capturedCodes": [
+      40102,
+      40103,
+      40111,
+      40116,
+      40117,
+      40118,
+      40119,
+      40604,
+      40606,
+      40607,
+      42900
+    ],
+    "uiRequiredNotCaptured": [
+      40000,
+      40001,
+      40002,
+      40003,
+      40050,
+      40051,
+      40052,
+      40053,
+      40054,
+      40055,
+      40056,
+      40057,
+      40060,
+      40061,
+      40062,
+      40063,
+      40064,
+      40065,
+      40066,
+      40099,
+      40104,
+      40105,
+      40106,
+      40107,
+      40108,
+      40109,
+      40114,
+      40115,
+      40121,
+      40122,
+      40123,
+      40124,
+      40127,
+      40128,
+      40131,
+      40132,
+      40133,
+      40134,
+      40135,
+      40136,
+      40137,
+      40300,
+      40400,
+      40401,
+      40601,
+      40602,
+      40603,
+      40605,
+      40608,
+      40609,
+      40610,
+      40667,
+      42901,
+      50000,
+      50001,
+      50002,
+      50300,
+      50301,
+      50302
+    ],
+    "bySurface": {
+      "web-desktop": {
+        "items": 23,
+        "codes": [
+          40102,
+          40103,
+          40111,
+          40116,
+          40117,
+          40118,
+          40119,
+          40604,
+          40606,
+          40607,
+          42900
+        ]
+      },
+      "miniapp": {
+        "items": 12,
+        "codes": [
+          40606,
+          40607
+        ]
+      },
+      "mobile": {
+        "items": 14,
+        "codes": [
+          40102,
+          40606,
+          40607
+        ]
+      }
+    },
+    "pending": [],
+    "notCaptured": [],
+    "notCapturedGroups": [
+      {
+        "id": "nc-cap-40116-40117-native",
+        "surface": "miniapp+mobile",
+        "area": "40116 / 40117 CAP 交互",
+        "reason": "native 是静默自动求解（WASM PoW / 隐藏 widget），无可见弹层；本轮未单独录网络序列",
+        "alternative": "单测 / API spec；Web 有 40116 / 40117 真实弹窗截图"
+      },
+      {
+        "id": "nc-40118-native",
+        "surface": "miniapp+mobile",
+        "area": "40118 账号锁定页",
+        "reason": "时间窗优先给了设备封禁 / 锁定与 40102；未在 DevTools / AVD 触发 LockGuard",
+        "alternative": "端单测 / 构建；Web 有真实 /lock + AccountLockBanner 截图"
+      },
+      {
+        "id": "nc-40119-native",
+        "surface": "miniapp+mobile",
+        "area": "40119 step-up 页",
+        "reason": "未在 native 真机触发敏感接口 40119",
+        "alternative": "单测（error-p2 / error-presentation）；Web 有 VerifyAuth 弹窗截图"
+      },
+      {
+        "id": "nc-40102-native",
+        "surface": "miniapp",
+        "area": "40102 各 revokeReason 登录页 banner（miniapp）",
+        "reason": "mobile 已真采 userKickOther；miniapp 用同一注入（撤 RT 墓碑 + 清 AUTH:SESSIONS）后落登录页但无 notice，未采到 banner（见报告「发现/待查」）",
+        "alternative": "端单测 / 组件测试；Web updatePass 与 mobile userKickOther 真实 banner 截图"
+      },
+      {
+        "id": "nc-oauth-qr-loopback-webauthn",
+        "surface": "all",
+        "area": "OAuth / QR 跨端 / 桌面 loopback / WebAuthn / OTP 登录",
+        "reason": "本轮影像聚焦登录主链与 B2 新 UI；这些流程需外部 OAuth / 第二设备 / 真实身份验证器",
+        "alternative": "Round12 报告与既有 journey E2E（device-login / webauthn / mfa-totp-bind）"
+      },
+      {
+        "id": "nc-v3-self-heal",
+        "surface": "all",
+        "area": "40125–40129 自愈 / 40099 response-signature / 40122",
+        "reason": "v3 默认 SIGN_V3_MODE=off；需指定环境或触发注入，本轮未录网络序列",
+        "alternative": "单测 / API spec / Round12 v3-full 报告"
+      },
+      {
+        "id": "nc-revoke-reasons",
+        "surface": "web-desktop",
+        "area": "40109 / 40121 / 40123 / 40124 / 40127 原因",
+        "reason": "未逐个触发（改密 40102 updatePass 已采）；socket force:quit 由既有 E2E 覆盖",
+        "alternative": "session-end 单测 + force-quit journey E2E"
+      }
+    ],
+    "drillOnlyNotFaked": [
+      40666,
+      40100,
+      40110,
+      40402,
+      40600,
+      40800,
+      50003,
+      50303,
+      50400,
+      50500
+    ]
+  }
+}
