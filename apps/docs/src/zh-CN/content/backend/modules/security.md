@@ -306,7 +306,8 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态body排序串|timestamp=<ms>|n
 - **SEC-5 challenge 限流**：`POST /security/sign/challenge` 挂 `@WalnutAdminDecoratorThrottle(SecuritySignSettingService)`（20 次 / 60s / IP，共享 Redis 桶，`req.realIp`）→ 42900 + `Retry-After`；在 RSA-OAEP / Redis 写之前生效。`initial` / `aes-key` 不挂该桶。
 - **OTP-only 改密（review 后收窄）**：`POST /auth/opaque/user/change-password/finish` 显式声明 `reauthOperation: 'change-password'`；**仅当账号无任何可用 step-up 方式（`getUserAvailableMethods(...).length === 0`）时**，同一请求内有效的一次性 reauth ticket 才等价 `X-Sign-Ticket`（只验不消费；controller 唯一消费）；有 email / phone / TOTP 等可用方式时仍要求 `X-Sign-Ticket`（40119 + challenge）；其他高敏端点不默认放宽。
 - **指标**：`walnut_auth_sign_requests_total{version,client_type,result,reason}` 与 `walnut_auth_sign_responses_total{result}`（标签 / 口径见 [审计与指标 §4.3.2](../permissions/audit-metrics.md#prometheus-metrics)）；不含 path / raw / 签名 / 密钥。
-- **仍未做**：CAP / Risk 判定摘要绑 ticket、独立 `riskRef`、错误壳响应签名、设备 key 绑定、批量 ticket、WebAuthn step-up、请求幂等、完整风险阶梯、SignGuard 拆分、响应签名 Policy Center 配置面、R2-B reset UI、旧 APK 最终 HEAD、miniapp 自动 reset E2E。
+- **Round11 已落地**：mobile / miniapp 的 R2-B reset 恢复页 + 按 `sessionKey` 的自动 reset 闸门（40119 后同会话不再自动 reset；miniapp 真实编译 headless runtime 2/2；真机 / DevTools E2E 未跑）。
+- **仍未做**：CAP / Risk 判定摘要绑 ticket、独立 `riskRef`、错误壳响应签名、设备 key 绑定、批量 ticket、WebAuthn step-up、请求幂等、完整风险阶梯、SignGuard 拆分、响应签名 Policy Center 配置面、旧 APK 最终 HEAD、native R2-B 真机 E2E。
 
 ## 3. CAP
 

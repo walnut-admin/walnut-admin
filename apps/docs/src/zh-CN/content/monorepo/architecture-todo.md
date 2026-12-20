@@ -225,7 +225,8 @@
 > 未做的是 **CAP / Risk 绑定 ticket、metrics / Policy Center 配置面、v1 sunset、设备证明、真 Keystore RSA / kid 轮换**等，不再列 P0。
 > P2 反滥用按用户要求改为：**不做云端第三方**，只评估开源自托管（现有自托管 Cap 为基线）；长期路线与 R1b 权限待办见下表。
 > **2026-12-20 Round8 更新（收尾，基线 `3182fc8b` + 本轮改动）**：**v1 sunset（默认 `required`）、SEC-5（nonce 验签后记录 + challenge 20/60s/IP 限流）、OTP-only 改密 reauth 等价（仅无可用 step-up 方式时）、sign / 响应签名指标**已落地；**metrics / v1 sunset 已从「仍余」移出**。
-> **仍余**：CAP / Risk 判定摘要绑 ticket、独立 `riskRef`、错误壳 / 匿名 / sign-free 响应签、response raw method/path 绑定、设备 key 绑定、批量 ticket、WebAuthn step-up、请求幂等 / 序列信号、完整风险阶梯、SignGuard 拆分、响应签名 Policy Center 配置面、R2-B reset UI、旧 APK 最终 HEAD、miniapp 自动 reset E2E；
+> **仍余**：CAP / Risk 判定摘要绑 ticket、独立 `riskRef`、错误壳 / 匿名 / sign-free 响应签、response raw method/path 绑定、设备 key 绑定、批量 ticket、WebAuthn step-up、请求幂等 / 序列信号、完整风险阶梯、SignGuard 拆分、响应签名 Policy Center 配置面、旧 APK 最终 HEAD、native R2-B 真机 E2E；
+> **Round11 已落地**：mobile / miniapp R2-B reset 恢复页 + 会话级 reset 闸门（miniapp headless runtime 2/2；真机 / DevTools E2E 未跑）。
 > 设备证明、真 Keystore RSA / kid 轮换仍未做。逐项矩阵见 [Round7 实现摘要 §13](/content/shared/sign)。
 
 ### 2026-12-20 Round7 签名长期路线与权限待办（调研 / 规划，未实施；P0 已另行落地）
