@@ -230,6 +230,8 @@ flowchart TD
 > 旧库是否重播 `db:seed:pg`、native 加密响应消费，**均留待用户拍板**；**建议继续默认拒绝**，有明确用例再按 F-12 最小化 + 加密响应能力 + 审计 / 限流开放。
 > 本轮未改任何权限 / seed / 迁移 / 端点 / 错误码。详见 [P1/P2 与长期路线 §5](/content/shared/sign) 与 [共享模块 §2.3](../modules/app-shared.md)。
 
+> **2026-12-20 Round11**：realm × 权限体系只读审计与收敛提案见 [ADR 0057](../../adr/0057-realm-permission-convergence.md)（Proposed，未实施）：保留 realm 作为账号域 / 安全下限 / 权限域；`clientType` 管端，RBAC 是唯一功能授权；shared 5 个 handler 目前已 `@RequireRealm(admin, app)`，真正阻碍是 RBAC 授权、客户端接线、STS F-12 策略与审计 / 限流，而不是 realm 门。STS / vendor keys 继续默认拒绝，只给 app 专用角色显式授予。
+
 > **2026-12-20 Round7 权限收口复核（不改权限 / seed / DB）**：Round7 的 Sign v2 / 一次性 ticket / 响应签名 / R2-B **均不新增权限点或角色**：
 > ① 高敏 step-up ticket 的覆盖清单沿用既有 `Sensitive` / `SensitiveForTarget` 与权限 / realm 门（如 `auth-policy`、`policy-center`、系统设备、monitor force-quit 等既有权限）；ticket 只是**附加**的二次验证，不替代原有权限 / 角色 / realm / 限流检查；
 > ② `POST /security/sign/reset` 要求 `@AuthenticatedOnly` + 设备绑定 + `@RequireRealm(admin, app)` + fresh-login 或内联凭据（不读旧 grant），不是匿名入口、不需要新权限点；

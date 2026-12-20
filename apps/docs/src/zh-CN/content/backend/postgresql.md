@@ -85,11 +85,18 @@ pnpm walnut db:seed:pg --only sys_role    # 只播某几个集合
 pnpm walnut lint:seed                                   # 形态门禁：必需/禁入表、体积、凭据形状、引用完整性、无 EJSON 残留、菜单权限 ⊆ contract 全集
 pnpm walnut db:seed:pg --admin <账号> --password <口令>   # 在**本环境**给某账号建口令凭证并当场验证登录
 pnpm walnut db:credential-check                         # 只读探针：库存口令行能否被当前 env 解密、valueHash 是否自洽
+pnpm walnut db:auth-readiness                           # 发布门禁：账号 / 角色 / 登录身份 / 口令凭证整体是否可用
 ```
 
 `db:credential-check` 是凭证绑定面（OPAQUE identifiers / ① 的 AES 信封 / `USER_ID_*` 密钥）
 变更后的第一道排查：逐行列出 `ok` / `stale-format` / `missing-identity` 与修复命令，任一行
 不可用即退出码 1，可直接进自动化；它只读，不触发登录失败计数与风控。
+
+`db:auth-readiness` 是生产 Deploy 的登录可用性门禁（`deploy.yml` 在 seed / 数据平面 / 健康之后自动执行）：
+不只查 password 行，还检查 `sys_user_identity` 非空、root / developer / admin 账号与生效角色、
+root 邮箱 / 手机 login + security 身份，以及 `AUTH_OPAQUE_SECRET` / `USER_ID_*` 指纹。默认 fail-closed；
+全新空库（identity 0 行且无 root/developer）只在手动 Deploy 勾选 `allow_auth_bootstrap=true` 时以 warning 放行，
+部署后必须立即补齐凭证并以严格模式重跑。详见 [deploy/README](https://github.com/walnut-admin/walnut-admin/blob/main/deploy/README.md) 的「新库首装凭证 bootstrap」。
 
 `db:audit:junctions` 是 safe role 的遗留面审计：列出 `sys_user_role` 里绑定到
 `root` / `developer` 角色、但用户不是内置 safe user（root / developer 账号本身）的行。

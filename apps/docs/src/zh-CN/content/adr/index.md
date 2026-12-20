@@ -121,8 +121,11 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 | [0052](./0052-client-business-request-layer-and-business-group.md)     | 客户端业务请求层——`business` 目录组、`@walnut/request` 三层与端口边界                                         | Accepted |
 | [0053](./0053-client-sdk-four-packages-and-session-key-policies.md)    | 客户端 SDK 四包落地——四包分层、40122 / 同端替换与会话 / 密钥策略                                              | Accepted |
 | [0054](./0054-request-signing-hardening-v2-and-device-proof.md)        | 请求签名 v2 与设备证明方向——分层加固、80% 简化目标与「不做白盒」                                              | Accepted |
+| [0055](./0055-session-p256-v3-request-signing.md)                      | 每会话 P-256 请求签名与 v3 协议——`@walnut/session-key-sdk`、sid 绑定、四端完整交付（设计提案）                | Proposed |
+| [0056](./0056-device-identity-sdk.md)                                  | 设备身份 SDK——`@walnut/device-identity-sdk`、Device ID / 设备 RSA / PoP / R2-B 收编（设计提案）               | Proposed |
+| [0057](./0057-realm-permission-convergence.md)                         | Realm × 权限体系收敛——保留账号域、clientType 管端、RBAC 管功能；shared / STS 开放边界（设计提案）             | Proposed |
 
-> 已登记的 ADR 除 [0051](./0051-client-sdk-auth-and-logging-boundaries.md)（**2026-12-19 签名 SDK 试点已实现**；认证编排与日志可观测仍按方向 / 未开工）为 `Proposed` 外均为 `Accepted`（[0054](./0054-request-signing-hardening-v2-and-device-proof.md) 2026-12-20 随 Round7 落地转 `Accepted`）。其中 [0014](./0014-eslint-config-strategy.md) 的
+> 已登记的 ADR 除 [0051](./0051-client-sdk-auth-and-logging-boundaries.md)（**2026-12-19 签名 SDK 试点已实现**；认证编排与日志可观测仍按方向 / 未开工）与 Round11 设计提案 [0055](./0055-session-p256-v3-request-signing.md) / [0056](./0056-device-identity-sdk.md) / [0057](./0057-realm-permission-convergence.md) 为 `Proposed` 外均为 `Accepted`（[0054](./0054-request-signing-hardening-v2-and-device-proof.md) 2026-12-20 随 Round7 落地转 `Accepted`）。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被
 > [0031](./0031-rust-toolchain-migration.md) **部分取代**；[0032](./0032-backend-tsconfig-single-source-and-build-assertions.md)
 > 的 Decision 5（`module: nodenext` 本轮不采用）已被 [0033](./0033-server-esm-migration.md)
@@ -168,6 +171,8 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 > **2026-12-20 Round7 追记**：[0054](./0054-request-signing-hardening-v2-and-device-proof.md) 随 Round7 落地由 `Proposed` 转 **`Accepted`**（用户拍板 P0 全量 + R2-B；实现事实见 [Round7 实现摘要](/content/shared/sign)）。落地的四件：**Sign v2**（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 10 字段含 **UA** / `ticketId`；wire body SHA-256；Round7 时点默认 `dual`（Round8 起 `required`）；`kid=e<epoch>`；past 120s / future 60s → 40113；`req.walnutSignV2`；四端全量 + 匿名单因子）、**一次性 step-up ticket**（40119 → `/security/sensitive/verify` → 45s `st_…` → `X-Sign-Ticket` 原子消费；旧 15 分钟 `sensitive_op:*` 下线）、**响应签名**（`X-Response-Sign` + 共享白名单 + fail-closed 40099；`Cache-Control: no-store`；真实 API 5/5）、**R2-B**（旧钥 proof；reset 只认 fresh-login / 内联凭据；不再读旧 grant；限流 / 审计）与**旧签名退役**（`/security/sign/miniapp/key` 40400；旧拦截器 / `USE_LEGACY_INTERCEPTORS` / `SIGN_CREDENTIALS` 删除）。真实回归：MFA-pending 握手 `@WalnutAdminGuardMFAFree()`、响应签 Redis JSON Buffer 回水。**P1/P2（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限）未实施、仅文档**。0051 日志线与 0052 / 0053 已落地结论不变；0051 仍 `Proposed`。
 >
 > **2026-12-20 Round8 追记**：[0054](./0054-request-signing-hardening-v2-and-device-proof.md) 追记 Round8 收尾（状态仍 `Accepted`）：默认 `SIGN_V2_MODE=required`（v1 sunset；`dual` / `observe` / `off` 仅显式回滚）、SEC-5（nonce 验签后记录 + `/security/sign/challenge` 20 次 / 60s / IP 限流）、OTP-only 改密 reauth ticket 等价 proof（仅 `change-password/finish`，且仅账号无可用 step-up 方式时）、sign / 响应签名指标；**DPoP / RFC 9421 决策：A 暂不立项（保持 X-Sign v2）、条件触发**；P1 其余项仍未实施。见 [Round7 实现摘要 §13](/content/shared/sign) 与 [ADR 0054](./0054-request-signing-hardening-v2-and-device-proof.md) Decision 7 / Implementation Progress。
+
+> **2026-12-20 Round11 追记**：文档站签名 / 加密旧计划与历史页已收敛为 [签名与加密体系](../shared/sign.md) 唯一入口；Round11 新增三篇 **Proposed** 设计提案：[0055](./0055-session-p256-v3-request-signing.md) 每会话 P-256 与 v3（`@walnut/session-key-sdk`）、[0056](./0056-device-identity-sdk.md) 设备身份 SDK（`@walnut/device-identity-sdk`）、[0057](./0057-realm-permission-convergence.md) Realm × 权限收敛。**均未实施**，现行仍以 0.3.2 为准；设备 SDK 是用户本轮新提议，P-256 / 设备身份两个新包并列，不互相合并。
 
 ## 补充文档
 

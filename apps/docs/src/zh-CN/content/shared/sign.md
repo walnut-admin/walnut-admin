@@ -178,22 +178,22 @@ sequenceDiagram
 
 ## 7.【设计待实施】目标 SDK 与分层
 
-> 本节是已确认方向的**目标设计**：只新增一个 SDK 包；legacy 直接删除，不保留兼容层；P-256 按四端完整交付。**本轮不改代码**。
+> 本节是已确认方向的**目标设计**：新增两个 SDK 包（会话密钥、设备身份）；legacy 直接删除，不保留兼容层；P-256 按四端完整交付。**以下 SDK 拆分 / v3 / 设备 SDK 尚未实施**；决策见 [ADR 0055](../adr/0055-session-p256-v3-request-signing.md)、[ADR 0056](../adr/0056-device-identity-sdk.md)。
 
-### 7.1 包结论：只新增 `@walnut/session-key-sdk`
+### 7.1 包结论：新增 `@walnut/session-key-sdk` 与 `@walnut/device-identity-sdk`
 
-| 包                                  | 是否新增                          | 定位（一句话）                                                                     | 包名 / 语义                                                              |
-| ----------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `@walnut/crypto-sdk`                | 已有                              | **原语层**：AES-GCM、RSA-OAEP、P-256、HMAC、HKDF、SHA、编码、KAT、`exportKey` 辅助 | `crypto` = 只回答「怎么算」                                              |
-| `@walnut/sign-sdk`                  | 已有，重定义边界                  | **签名协议层**：HTTP 请求签名 + 响应签名（canonical、信封、头、派生、校验）        | `sign` = 「HTTP 签名协议」，不是仅请求签名；**不新建 response-sign-sdk** |
-| **`@walnut/session-key-sdk`**       | **唯一新增**                      | **会话密钥生命周期**：每会话 P-256 密钥对、登记 / PoP、v3 请求签名、清理           | `session-key` = 钥匙怎么来 / 怎么登记 / 怎么丢；语义独立清晰             |
-| `@walnut/auth-sdk`                  | 已有                              | 会话状态机、refresh 单飞、过期 / 失效、签名材料与生命周期协调                      | 通过端口协调，不内置算法                                                 |
-| `@walnut/storage-sdk`               | 已有                              | 客户端加密存储、AAD、keyring / rotation                                            | 本地持久化，不参与服务端签名                                             |
-| `@walnut/request`                   | 已有（business 请求层，不是 SDK） | 请求编排、响应码策略、重试 / 重放、step-up 重放、响应验签编排                      | 不生成密钥、不做算法原语                                                 |
-| `@walnut/contract`                  | 已有                              | 共享契约：header 名、版本、canonical 常量与类型、响应白名单、错误码                | 客户端 / 服务端单一事实来源                                              |
-| 设备身份域（设备 RSA / PoP / R2-B） | **不新增包**                      | 由 auth 域 + 各端 adapter 负责；`crypto-sdk` 提供原语、`storage-sdk` 提供存储      | 不混入 `session-key-sdk`，不与 P-256 共用生命周期                        |
+| 包                                | 是否新增                          | 定位（一句话）                                                                     | 包名 / 语义                                                               |
+| --------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `@walnut/crypto-sdk`              | 已有                              | **原语层**：AES-GCM、RSA-OAEP、P-256、HMAC、HKDF、SHA、编码、KAT、`exportKey` 辅助 | `crypto` = 只回答「怎么算」                                               |
+| `@walnut/sign-sdk`                | 已有，重定义边界                  | **签名协议层**：HTTP 请求签名 + 响应签名（canonical、信封、头、派生、校验）        | `sign` = 「HTTP 签名协议」，不是仅请求签名；**不新建 response-sign-sdk**  |
+| **`@walnut/session-key-sdk`**     | **新增**                          | **会话密钥生命周期**：每会话 P-256 密钥对、登记 / PoP、v3 请求签名、清理           | `session-key` = 钥匙怎么来 / 怎么登记 / 怎么丢；语义独立清晰              |
+| **`@walnut/device-identity-sdk`** | **新增**                          | **设备身份与设备密钥生命周期**：Device ID ensure/自愈、设备 RSA、PoP、R2-B         | `device-identity` = 设备级身份与设备钥匙；不碰会话 / 请求签 / 设备管理 UI |
+| `@walnut/auth-sdk`                | 已有                              | 会话状态机、refresh 单飞、过期 / 失效、签名材料与生命周期协调                      | 通过端口协调，不内置算法                                                  |
+| `@walnut/storage-sdk`             | 已有                              | 客户端加密存储、AAD、keyring / rotation                                            | 本地持久化，不参与服务端签名                                              |
+| `@walnut/request`                 | 已有（business 请求层，不是 SDK） | 请求编排、响应码策略、重试 / 重放、step-up 重放、响应验签编排                      | 不生成密钥、不做算法原语                                                  |
+| `@walnut/contract`                | 已有                              | 共享契约：header 名、版本、canonical 常量与类型、响应白名单、错误码                | 客户端 / 服务端单一事实来源                                               |
 
-**不新增的包**：`response-sign-sdk`、`signing-protocol-sdk`、`device-identity-sdk`、新的 `crypto` 包或改名后的 `sign` 包。`@walnut/sign-sdk` **不改名**，以明确文档和子路径替代。
+**不新增的包**：`response-sign-sdk`、`signing-protocol-sdk`、新的 `crypto` 包或改名后的 `sign` 包。`@walnut/sign-sdk` **不改名**，以明确文档和子路径替代。除上面两个新 SDK 外，其余能力都归已有包或 `auth` 域。
 
 ### 7.2 目标分层图
 
@@ -210,17 +210,15 @@ flowchart TB
   subgraph PROTO["L2 签名协议层（已有，清理后）"]
     SIGN["@walnut/sign-sdk<br/>/request · /response · /protocol"]
   end
-  subgraph KEY["L2 会话密钥域（新增）"]
+  subgraph KEY["L2 密钥域（新增两个 SDK）"]
     SK["@walnut/session-key-sdk<br/>P-256 密钥生命周期 + v3 请求签"]
+    DEV["@walnut/device-identity-sdk<br/>Device ID · 设备 RSA · PoP · R2-B"]
   end
   subgraph PRIM["L1 原语层（已有）"]
     CRYPTO["@walnut/crypto-sdk<br/>AES · RSA · P-256 · HMAC/HKDF · exportKey"]
   end
   subgraph CONTRACT["L0 共享契约（已有）"]
     CT["@walnut/contract<br/>headers · canonical · 白名单 · 错误码"]
-  end
-  subgraph DEVICE["设备身份域（无新包）"]
-    DEV["设备 RSA · PoP · R2-B"]
   end
 
   APP --> ORCH
@@ -232,18 +230,18 @@ flowchart TB
   SIGN --> CRYPTO
   SK --> SIGN
   SK --> CRYPTO
-  AUTH --> KEY
-  AUTH --> DEVICE
-  DEVICE --> CRYPTO
-  DEVICE --> STOR
+  AUTH -.->|"port / provider"| KEY
+  AUTH -.->|"port / provider"| DEV
+  DEV --> CRYPTO
+  DEV --> STOR
 ```
 
 **读图要点**
 
-- `@walnut/sign-sdk` 管**协议**（请求 + 响应），`@walnut/session-key-sdk` 管**会话密钥生命周期**，`@walnut/crypto-sdk` 管**算法原语**；三者不重叠。
-- `@walnut/auth-sdk` 只做编排，通过端口调用会话密钥；它不 import 密码学实现。
+- `@walnut/sign-sdk` 管**协议**（请求 + 响应），`@walnut/session-key-sdk` 管**会话密钥生命周期**，`@walnut/device-identity-sdk` 管**设备身份与设备密钥生命周期**，`@walnut/crypto-sdk` 管**算法原语**；四者不重叠。
+- `@walnut/auth-sdk` 只做编排，通过端口调用会话密钥与设备身份（`AUTH -.-> KEY/DEV` 是 port / provider，不是 import）；它不 import 密码学实现。
 - 响应签的规则（白名单）在 `@walnut/contract`，签发 / 验签在 `@walnut/sign-sdk/response`，客户端的失败处理 / 重试策略在 `@walnut/request`；**服务端仍由 guard / interceptor 做最终权威**。
-- 设备身份域不新增包；R2-B 与设备 RSA 保持独立，**不是** P-256 的 Phase 0 硬依赖。
+- 设备身份域是独立 SDK（`@walnut/device-identity-sdk`）；R2-B 与设备 RSA 保持独立，**不是** P-256 的 Phase 0 硬依赖，也不能和会话 P-256 共用 key / 生命周期。
 
 ### 7.3 `@walnut/sign-sdk` 的清理与拆分
 
@@ -274,13 +272,21 @@ flowchart TB
 
 **明确不拥有**（写进包 README，防再次膨胀）：登录 / OPAQUE / CAP / MFA、会话状态机 / refresh 单飞（`auth-sdk`）、HTTP 重试 / 错误码策略（`request`）、响应签（`sign-sdk/response`）、设备 RSA / PoP / R2-B、UI。包内不复制 canonical；只消费共享协议和原语。
 
-### 7.5 设备身份域（不新增包）
+完整 ADR（威胁模型、sid 绑定、v3 canonical、接口 / 错误码候选、四端里程碑与 WBS）见 [ADR 0055](../adr/0055-session-p256-v3-request-signing.md)。
 
-设备 RSA / PoP / R2-B 仍是独立一层：
+### 7.5 新 `@walnut/device-identity-sdk`（设备身份与设备密钥域）
 
-- 归属：`auth` 域 + `@walnut/auth-sdk` 的端口 + 各端 adapter；`crypto-sdk` 提供 RSA 原语、`storage-sdk` 提供安全存储。
-- 生命周期：30 天设备级；R2-B 旧钥 proof、reset；与 `sessionKey` / `aesKey` / `exportKey` / 未来会话 P-256 都是不同对象。
-- **不把它和 P-256 合成一把 key**：设备 RSA 继续负责设备身份、PoP、字段 / 信封；P-256 只负责每会话请求签。若将来要单独抽包，另行 ADR；本次不新增。
+设备体系本来就是一套独立、跨端重复的「设备身份域」，值得从各端 adapter / auth 组合根抽成一个 SDK：
+
+- **拥有**：Device ID 的客户端 ensure / 注册 / reset 能力；设备 RSA 生成 / 安全存储 / 加载 / 清理（非可导出、平台槽位）；PoP（challenge → initial）与 R2-B 旧钥 proof / reset / rotate；设备私钥的受控能力（解 `aesKey`、字段解密用的私钥句柄 / 签名材料 provider）。**bootstrap 40667 / 40605 的触发、重试和跳转仍留 app / request**，SDK 只提供 reset 能力。
+- **不拥有**：设备服务端签发与 Device Guard、设备管理（ban / lock / list / 强制下线）UI 与服务端状态、登录 / 会话 / 请求重试、请求签 / 响应签 / 字段加密策略（只给私钥句柄）、CAP / Risk、UI 文案；桌面快捷登录的 Ed25519 批准钥（ADR 0042）是另一域，不混入。
+- **与 P-256 分开**：设备 RSA（约 30 天设备级）和会话 P-256（每次登录）是两把 key、两种算法、两套生命周期；可以共享 `crypto-sdk` 原语、`storage-sdk` 适配与 kid / 指纹概念，但**不合并**。
+- **与其它包**：只依赖 `@walnut/crypto-sdk` 原语 + `@walnut/contract`；不 import `sign-sdk`，也不把 HTTP / 存储硬编码进包——传输、存储、设备 ID 存取由 app adapter 以端口注入；状态编排由 `auth-sdk` / 组合根通过端口调用（`auth-sdk` 继续拥有会话记录、refresh 单飞、step-up；设备 SDK 提供设备签名材料端口）。
+- **推荐子路径**：`/id`（Device ID ensure / 注册 / reset 能力）、`/key`（设备 RSA 与安全存储适配）、`/pop`（challenge / initial、旧钥 proof）、`/handshake`（握手 / `aesKey` / reset 编排）。不要叫 `/pow`：这里是持有私钥的 PoP，不是 CAP 的工作量证明。
+- **现状对照**：目前分散在 admin 的 `app-security.ts` / `sign-initial-pop.ts` / `sign-recovery.ts` 与平台存储、miniapp 的 `sign-handshake.ts` / `device-rsa.ts`、mobile 的 crypto 模块和各端 adapter；抽 SDK 的核心收益是统一设备状态机、PoP / R2-B 与存储适配边界，减少四端漂移。
+- **迁移顺序**：先 R2-B native reset 收口（避免重复改），再把纯函数 / 状态机抽入 SDK，最后收编 admin / miniapp / mobile 适配器并**删除旧副本**；如果只搬家而旧实现继续并行，收益为负。全量粗估 **8–12 人日**（设计 / 抽象 0.5–1、包核心 2–3、三端切换与删旧 3–5、回归 / 测试 / 文档 2–3；只做包核心 + 1–2 端不是完整交付）。前置可先做：`isValidDeviceId` 等共享判据上提 `@walnut/contract`、补齐 `crypto-sdk` 的 RSA 句柄 + v1 解包入口。
+
+包边界、三端重复 / 漂移证据、API 草案与分阶段迁移见 [ADR 0056](../adr/0056-device-identity-sdk.md)。
 
 ### 7.6 Legacy 清理（直接删除，不保留兼容层）
 
@@ -344,4 +350,5 @@ flowchart LR
 | **`SIGN_TICKET` cookie**              | 旧 v1 设备级 cookie；属于要删除的 legacy，和 `X-Sign-Ticket` 无关                                                 |
 | **字段信封**                          | 少量字段的 RSA-OAEP / AES-GCM 补充机密性；不是全量加密、不是签名                                                  |
 | **P-256 / `@walnut/session-key-sdk`** | 未来每会话非对称签名密钥与 SDK；与设备 RSA、`exportKey` 分开；四端完整交付，当前仅设计                            |
+| **`@walnut/device-identity-sdk`**     | 设备身份与设备密钥 SDK：Device ID、设备 RSA、PoP、R2-B；与会话 P-256 分开；当前仅设计                             |
 | **ADR**                               | 架构决策记录；只记录当时决定，不是现状说明；现行以本页为准                                                        |
