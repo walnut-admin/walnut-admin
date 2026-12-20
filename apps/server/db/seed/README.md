@@ -7,7 +7,12 @@ pnpm walnut db:seed:pg              # 按 id 幂等 upsert 进 PostgreSQL（重�
 pnpm walnut db:seed:pg --dry-run    # 只看会写什么，不落库
 pnpm walnut db:seed:pg --admin <userName> --password <口令>   # 现生成 admin 口令凭证（见下）
 pnpm walnut db:credential-check                    # 只读探针：库存口令行能否解密 + valueHash 自洽
+pnpm walnut db:auth-readiness                      # 生产登录 readiness 门禁：账号 / 角色 / 登录身份 / 口令凭证 + env 指纹
 ```
+
+生产 Deploy 会在 seed / 数据平面 / 健康之后自动跑 `db:auth-readiness`；它查的不是单个 password 行，
+而是“这套库里这些登录凭证 + 账号/角色 + root 联系身份在本环境是否能真的登录”。新库首装允许手动
+`workflow_dispatch` + `allow_auth_bootstrap=true` 临时降级为 warning（只限干净空库），补齐凭证后必须严格重跑。
 
 凭证探针（`db:credential-check`）读 `sys_user_identity` 的 `type='password'` 行，按当前 env 的
 `USER_ID_ENCRYPTION_KEY` / `USER_ID_HASH_SALT` 判定 `ok` / `stale-format` / `missing-identity`；

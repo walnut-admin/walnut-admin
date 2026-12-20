@@ -872,6 +872,13 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-db-credential-check'],
   },
   {
+    id: 'db:auth-readiness',
+    group: '数据库',
+    label: '登录 readiness 门禁：identity 非空 + 口令可解 + 账号/角色 + root 联系身份',
+    why: '2026-12-20 v0.3.1 事故：部署成功、容器 healthy，但生产 sys_user_identity 0 行、root/developer 不存在，visitor 登录 40103 credential-missing。本命令把「登录真的可用」固化为只读门禁：password 行复用 db:credential-check 判定，并核对 root/developer/admin 账号与**实际生效**角色、root 的 email/phone × login/security；deploy.yml 在 seed/数据平面之后默认严格执行，新库首装必须手工 allow_auth_bootstrap=true 显式放行（只放行干净空库）。',
+    argv: ['exec', 'walnut-db-auth-readiness'],
+  },
+  {
     id: 'db:audit:junctions',
     group: '数据库',
     label: '只读审计：非内置账号的 root/developer junction',

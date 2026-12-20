@@ -28,6 +28,14 @@ on:
         required: false
         type: boolean
         default: false
+      # 仅新库首装 / 重建：只有当 sys_user_identity 为 0 行且 root/developer 都不存在（干净的
+      # 空凭证库）时，才把登录 readiness 门禁从 fail 降级为 warning。正常发版保持 false；
+      # 自动 release（workflow_call）不传 → false，永不自动放行。
+      allow_auth_bootstrap:
+        description: '仅新库首装/重建：手动确认允许干净空凭证库把登录 readiness 降级为 warning；部署后必须立即补齐凭证并重跑严格 readiness；正常发版保持 false'
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       image_tag:
@@ -45,6 +53,14 @@ on:
       # 正常部署必须保持 false；自动 release/tag 触发永远不会启用本豁免。
       allow_auth_observe_exemption:
         description: '仅应急回滚：允许 observe/entry + AUTH_ALLOW_OBSERVE_IN_PROD=1 的临时窗口（到期必须撤掉；正常部署勿勾）'
+        required: false
+        type: boolean
+        default: false
+      # 仅新库首装 / 重建，正常部署勿勾：空凭证库（identity 0 行 + 无 root/developer）时把
+      # `Verify login readiness on server` 降级为 warning；任何有身份 / 有账号的中间态仍严格失败。
+      # 部署成功后必须立即补齐 root/developer/admin 凭证与 root 联系身份并以默认 false 重跑。
+      allow_auth_bootstrap:
+        description: '仅新库首装/重建：显式允许干净空凭证库把登录 readiness 降级为 warning（部署后必须立即补齐凭证并重跑严格 readiness；正常部署勿勾）'
         required: false
         type: boolean
         default: false
@@ -106,6 +122,7 @@ jobs:
       - name: Generate server env files
         env:
           ALLOW_AUTH_OBSERVE_EXEMPTION: ${{ inputs.allow_auth_observe_exemption }}
+          ALLOW_AUTH_BOOTSTRAP: ${{ inputs.allow_auth_bootstrap }}
           DEPLOY_EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
@@ -201,6 +218,34 @@ jobs:
             echo "生产 env preflight 通过：AUTH_ADMISSION_MODE=${admission_mode}；AUTH_ADMISSION_COVERAGE_MANIFEST=非空；AUTH_ALLOW_OBSERVE_IN_PROD=未启用"
           fi
 
+          # ---- 登录 readiness bootstrap 放行（仅新库首装/重建；手工显式）----
+          # 默认 false = 严格 fail-closed：空凭证库 / 部分认证状态会让后面的
+          # `Verify login readiness on server` 步骤失败（2026-12-20 v0.3.1 事故的固化门禁）。
+          # 只有 **直接手动触发 deploy.yml（workflow_dispatch）** 且显式勾选
+          # allow_auth_bootstrap=true 时，才把「identity 0 行且 root/developer 不存在」的
+          # 干净空库态降级为 warning；自动 release/tag（workflow_call）默认 false，永不启用。
+          # 放行只覆盖干净首装态：有身份但缺号 / 有号但缺凭证等中间态仍严格失败（db:auth-readiness 判定）。
+          # 只输出布尔状态，不涉及任何密钥。
+          allow_bootstrap="$(printf '%s' "${ALLOW_AUTH_BOOTSTRAP:-false}" | tr '[:upper:]' '[:lower:]')"
+          case "$allow_bootstrap" in
+            ''|false) allow_bootstrap=0 ;;
+            true) allow_bootstrap=1 ;;
+            *)
+              echo "::error::生产 env preflight 失败：allow_auth_bootstrap 只接受 true/false（当前值非法）"
+              exit 1
+              ;;
+          esac
+          if [ "$allow_bootstrap" = "1" ] && [ "${DEPLOY_EVENT_NAME:-}" != "workflow_dispatch" ]; then
+            echo "::error::生产 env preflight 失败：登录 readiness bootstrap 放行只允许直接手动触发 deploy.yml（workflow_dispatch）；自动 release/tag 触发不得启用"
+            exit 1
+          fi
+          if [ "$allow_bootstrap" = "1" ]; then
+            echo "AUTH_BOOTSTRAP_ALLOWED=true" >> "$GITHUB_ENV"
+            echo "::warning::登录 readiness bootstrap 放行已启用（allow_auth_bootstrap=true）：仅「identity 0 行且 root/developer 不存在」的干净新库可降级为 warning；部署成功后必须立即补齐 root/developer/admin 口令与 root 邮箱/手机身份，再以默认（false）重新部署，严格 readiness 必须通过"
+          else
+            echo "AUTH_BOOTSTRAP_ALLOWED=false" >> "$GITHUB_ENV"
+          fi
+
           sed -i \
             -e 's|^APP_REDIS_HOST=.*|APP_REDIS_HOST=prod-single-redis|' \
             -e 's|^DATABASE_PG_HOST=.*|DATABASE_PG_HOST=postgres|' \
@@ -283,6 +328,8 @@ jobs:
             # 清掉上一轮可能残留的 post-verify 日志：本次流程若在前面失败，
             # Fetch post-verify verdict 不应把旧 deploy 的判定当成本次结果抓走。
             rm -f /tmp/post-verify.log
+            # 登录 readiness 日志同理（同一个失败注解步骤会取回它；旧文件不能被当成本次判定）。
+            rm -f /tmp/auth-readiness.log
 
             # ---- 写入 CI 生成的环境文件 ----
             mv -f deploy-files/.env .env
@@ -597,7 +644,7 @@ jobs:
             command -v curl >/dev/null || { echo "ERROR: 服务器缺少 curl，无法健康检查"; exit 1; }
             code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve www.walnut-admin.com:443:127.0.0.1 https://www.walnut-admin.com/ -m 10 || true)
             test "$code" = "200" -o "$code" = "301" -o "$code" = "302" || { echo "ERROR: 部署后健康检查失败（HTTP $code）"; exit 1; }
-            echo "部署成功：IMG_TAG=${{ env.TAG }}，健康检查 HTTP $code"
+            echo "应用容器已更新：IMG_TAG=${{ env.TAG }}，健康检查 HTTP $code（后续还有 seed / 登录 readiness / post-verify 门禁，全部通过才算部署成功）"
 
       # 部署后验证（post-verify）：上一步只保证"容器起来了 + healthcheck 过"，
       # 这一步持续观察 2 分钟，证明服务真的在工作：镜像 tag 正确、后端出现启动标记、
@@ -931,6 +978,61 @@ jobs:
               echo "ERROR: 后端日志里有启动期错误（上面这些行）"; exit 1
             } || echo "后端日志无启动期错误"
 
+      # ---- 登录可用性 readiness（seed / 数据平面 / 健康之后，部署成功之前）----
+      #
+      # 2026-12-20 v0.3.1 事故：部署成功、容器 healthy，但 production walnut_pg 的
+      # sys_user_identity 是 0 行、root/developer 不存在 ⇒ visitor 登录 40103 credential-missing。
+      # 这是那条教训的固化门禁：用 backend 容器内**同一份** env 读生产库（只读，不写库、不产生
+      # 登录失败计数），检查（详见 tooling/scripts/src/db/auth-readiness.ts 与 deploy/README.md）：
+      #   · DB 可达、sys_user_identity 非空；
+      #   · 所有 password 行复用 db:credential-check 判定（opaque-v1 + 当前 env 可解 + valueHash 自洽）；
+      #   · root / developer / admin 账号存在、启用、realm=admin，绑定且**实际生效**对应角色
+      #     （root/developer 还必须是内置 safe user / safe role id）；
+      #   · root 的 email/phone × login/security 四条身份齐全且 verified/status=true；
+      #   · 打印 AUTH_OPAQUE_SECRET / USER_ID_* 的 sha256 前 10 位供比对（不输出原值 / 口令 / PII）。
+      # 默认严格（fail-closed）：任一判据不满足 → 本步失败 → 整个 Deploy job 失败（post-verify 不再跑）。
+      # 新库首装：seed + Demo 数据平面之后「identity 0 行且 root/developer 不存在」是合法态，
+      # 但默认同样失败；只有手动 workflow_dispatch + allow_auth_bootstrap=true 时 db:auth-readiness
+      # 才把这一「干净空库」降级为 warning 并 exit 0（AUTH_BOOTSTRAP_ALLOWED 来自 Generate 步骤，
+      # 自动 release 不传该输入 → false）。放行后必须立即补齐凭证并重跑严格 readiness。
+      # 工具链：Seed 步骤收尾会清掉 /app/seed-tooling，这里从同一份 seed-tooling.tar.gz 重新拷入，
+      # 跑完清掉；输出落到 /tmp/auth-readiness.log，失败时由后面的注解步骤取回（远端 ::error:: 不生效）。
+      - name: Verify login readiness on server
+        uses: appleboy/ssh-action@v0.1.10
+        env:
+          AUTH_BOOTSTRAP_ALLOWED: ${{ env.AUTH_BOOTSTRAP_ALLOWED }}
+        with:
+          host: ${{ secrets.PROD_SERVER_HOST }}
+          username: ${{ secrets.PROD_SERVER_USERNAME }}
+          password: ${{ secrets.PROD_SERVER_PASSWORD }}
+          envs: AUTH_BOOTSTRAP_ALLOWED
+          command_timeout: 5m
+          script: |
+            set -e
+            cd /home/ubuntu/walnut-admin/deploy
+            rm -rf readiness-tooling && mkdir -p readiness-tooling
+            tar xzf seed-tooling.tar.gz -C readiness-tooling
+            BID=$(docker compose ps -q backend)
+            test -n "$BID" || { echo "ERROR: 找不到 backend 容器"; exit 1; }
+            docker compose exec -T backend rm -rf /app/seed-tooling
+            docker cp readiness-tooling/. "$BID":/app/seed-tooling/
+
+            set -- --env-file /app/env-local/.env.production
+            if [ "${AUTH_BOOTSTRAP_ALLOWED:-false}" = "true" ]; then
+              echo "WARN 登录 readiness bootstrap 放行生效（allow_auth_bootstrap=true）：仅「identity 0 行且 root/developer 不存在」的干净空库降级为 warning；部署后必须立即补齐凭证并重跑严格 readiness"
+              set -- "$@" --allow-bootstrap
+            fi
+            rm -f /tmp/auth-readiness.log
+            set +e
+            docker compose exec -T backend node /app/seed-tooling/bin/db-auth-readiness.ts "$@" > /tmp/auth-readiness.log 2>&1
+            rc=$?
+            set -e
+            cat /tmp/auth-readiness.log
+
+            docker compose exec -T backend rm -rf /app/seed-tooling || true
+            rm -rf readiness-tooling
+            exit "$rc"
+
       # 部署后验证放在**最后**：它要观察 2 分钟（镜像 tag / 后端启动标记 / 无致命错误 / 无 5xx /
       # 公网 200），而首次部署到空库时后端会在注入参考数据之前先崩一轮 —— 排在注入之前必然假红
       # （实测）。顺序：up -d（不等）→ 注入数据 → 等健康 → 再跑这条持续观察。
@@ -1002,14 +1104,15 @@ jobs:
             echo "::error::post-verify 失败：$reason"
             exit 1
 
-      # 把服务器上 post-verify 的**判定原文**取回 runner 并变成注解。
+      # 把服务器上 post-verify / 登录 readiness 的**判定原文**取回 runner 并变成注解。
       #
-      # 为什么必须这么做（此前反复踩过）：post-verify 跑在服务器上，它的输出我读不到 ——
-      # ssh-action 远端的 `::error::` **不会**被 runner 解析成注解（实测），而步骤日志要鉴权。
-      # 只有 **runner 侧 `run:` 步骤的 stdout** 会进注解。所以这里在 runner 上装 sshpass、
-      # 直接把 /tmp/post-verify.log 的判定行抓回来（失败时两条判据行都在：每轮的 `#N …` 快照
-      # 与最终的 `POST-VERIFY FAILED: <原因>`）。
-      - name: Fetch post-verify verdict (annotation)
+      # 为什么必须这么做（此前反复踩过）：这两个步骤跑在服务器上，输出在 ssh 步骤日志里（要鉴权）——
+      # ssh-action 远端的 `::error::` **不会**被 runner 解析成注解（实测）。只有 **runner 侧 `run:` 步骤
+      # 的 stdout** 会进注解，所以这里在 runner 上装 sshpass，把 /tmp/post-verify.log 与
+      # /tmp/auth-readiness.log 的判定行抓回来（post-verify 失败时两条判据行都在：每轮的 `#N …` 快照
+      # 与最终的 `POST-VERIFY FAILED: <原因>`；readiness 的判定行是 `AUTH-READINESS FAILED:` /
+      # `AUTH-READINESS BOOTSTRAP-WARN:`）。
+      - name: Fetch failure verdict (annotation)
         if: failure()
         env:
           SSHPASS: ${{ secrets.PROD_SERVER_PASSWORD }}
@@ -1019,10 +1122,18 @@ jobs:
           set -uo pipefail
           sudo apt-get update -qq >/dev/null 2>&1 || true
           sudo apt-get install -y -qq sshpass >/dev/null 2>&1 || true
-          command -v sshpass >/dev/null 2>&1 || { echo "::warning::没装上 sshpass，取不到 post-verify 判定"; exit 0; }
+          command -v sshpass >/dev/null 2>&1 || { echo "::warning::没装上 sshpass，取不到 post-verify / readiness 判定"; exit 0; }
           out="$(sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 \
             "$SUSER@$SHOST" 'tail -40 /tmp/post-verify.log 2>/dev/null || echo "（服务器上没有 /tmp/post-verify.log）"' 2>&1 || true)"
           echo "$out"
+          # 登录 readiness 的判定（Deploy on server 开头已清掉旧文件；未跑到 / 失败才有内容）。
+          readiness="$(sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 \
+            "$SUSER@$SHOST" 'tail -80 /tmp/auth-readiness.log 2>/dev/null || true' 2>&1 || true)"
+          readiness="$(printf '%s\n' "$readiness" | grep -v 'Permanently added' | tail -60)"
+          if [ -n "$readiness" ]; then
+            echo "---- 登录 readiness 日志尾部 ----"
+            printf '%s\n' "$readiness"
+          fi
           # 容器与监听现状。**必须把 ssh 的 known_hosts 提示行滤掉** —— 2026-09-30 实测它排在
           # 最前面，把注解前 320 字符全占了，真正的输出被挤没（等于白跑一轮）。
           # 这几条直接回答两个问题：① 容器到底存不存在；② 443 为什么从外面连不上。
@@ -1032,13 +1143,25 @@ jobs:
           echo "::warning::容器与监听：${state_clean:-（取不到）}"
           # post-verify 的判定原文（这一步存在的**首要理由**，别删）。
           reason="$(printf '%s\n' "$out" | grep -m1 'POST-VERIFY FAILED' || true)"
+          readiness_failed="$(printf '%s\n' "$readiness" | grep -m1 'AUTH-READINESS FAILED' || true)"
+          readiness_bootstrap="$(printf '%s\n' "$readiness" | grep -m1 'AUTH-READINESS BOOTSTRAP-WARN' || true)"
+          readiness_precondition="$(printf '%s\n' "$readiness" | grep -m1 '前置条件未满足' || true)"
           # 快照行的关键字是 `就绪=`（2026-09-30 起是 `#N 就绪=…`；早前叫 `后端就绪=`，改过名，
           # 取值时别再按旧名字 grep —— 否则拿不到"是哪一项不满足"）。
           last="$(printf '%s\n' "$out" | grep -m1 '就绪=' || true)"
+          if [ -n "$readiness_failed" ]; then
+            echo "::error::登录 readiness 判定：$readiness_failed"
+          fi
+          if [ -n "$readiness_precondition" ]; then
+            echo "::error::登录 readiness 前置条件：$readiness_precondition"
+          fi
+          if [ -n "$readiness_bootstrap" ]; then
+            echo "::warning::登录 readiness：$readiness_bootstrap"
+          fi
           if [ -n "$reason" ]; then
             echo "::error::post-verify 判定：$reason"
-          else
-            echo "::error::post-verify 未通过但没抓到判据行；最后一个快照：${last:-（无）}"
+          elif [ -z "$readiness_failed" ] && [ -z "$readiness_precondition" ]; then
+            echo "::error::没抓到 post-verify / 登录 readiness 的判据行（失败可能发生在它们之前，见失败步骤日志）；最后一个快照：${last:-（无）}"
           fi
           [ -n "$last" ] && echo "::warning::post-verify 最后一轮快照：$last"
 
@@ -1054,12 +1177,20 @@ jobs:
               echo "> 这是临时回滚窗口，到期必须撤掉：恢复 all/default-deny 并移除 AUTH_ALLOW_OBSERVE_IN_PROD，重新加密 env 后正常发版。"
               echo ""
             fi
+            if [ "${AUTH_BOOTSTRAP_ALLOWED:-false}" = "true" ]; then
+              echo "> [!WARNING]"
+              echo "> 本次部署启用了**登录 readiness bootstrap 放行**（allow_auth_bootstrap=true）：空凭证库被降级为 warning，部署成功不等于登录可用。"
+              echo "> 部署成功后必须立即按 deploy/README.md「新库首装凭证 bootstrap」补齐 root/developer/admin 口令与 root 邮箱/手机身份，再以默认（false）重新部署，让严格 readiness 通过。"
+              echo ""
+            fi
             echo "| 项 | 值 |"
             echo "| --- | --- |"
             echo "| 环境 | ${INPUT_ENV} |"
             echo "| IMG_TAG | \`${TAG}\` |"
             echo "| 准入回滚豁免 | ${AUTH_OBSERVE_EXEMPTION_ACTIVE:-未知（preflight 未执行/未通过）}（true = 临时回滚窗口，到期必须撤掉） |"
+            echo "| 登录 readiness bootstrap 放行 | ${AUTH_BOOTSTRAP_ALLOWED:-未知（preflight 未执行/未通过）}（true = 空凭证新库告警放行，部署后必须补齐凭证并重跑严格 readiness） |"
             echo "| 部署步骤 | 见 Deploy on server |"
+            echo "| 登录 readiness | 见 Verify login readiness on server（默认严格；失败即整个 job 失败） |"
             echo "| 部署后验证 | 见 Post-deploy verification（失败即整个 job 失败） |"
             echo "| 结果 | ${{ job.status }} |"
             echo ""

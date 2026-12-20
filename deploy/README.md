@@ -71,7 +71,7 @@ systemctl stop nginx && systemctl disable nginx   # 停宿主机 nginx
 
 ```
 verify（全量质量门禁）  ┐
-                        ├─→ images（构建推送三镜像）→ GitHub Release → deploy（拉镜像 + 滚动重启 + 迁移 + seed + Demo 数据平面 + 健康检查）
+├─→ images（构建推送三镜像）→ GitHub Release → deploy（拉镜像 + 滚动重启 + 迁移 + seed + Demo 数据平面 + 健康检查 + 登录 readiness）
 images（构建推送镜像）  ┘
 ```
 
@@ -148,11 +148,88 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://www.walnut-admin.com/api/syste
 > visitor 恢复为登录页公示的 `2020abcd`；root 首次登录进入 `/mfa-required` 绑定 Authenticator/WebAuthn。
 > 修复后 25 users / 8 identities；该补建是 `diag/auth-state` 上的一次性运维脚本（不在本分支、不随发版自动执行；
 > 运行记录见 `verification-artifacts/2026-12-20-round9/reports/production-auth-incident-round10.md`）。
-> 教训：**每次新库 / 恢复库 / 这次之类数据平面部署后，必须显式跑一次 `pnpm walnut db:credential-check`
-> 并核对 `sys_user_identity` 非空**（demo 数据平面故意不带 credentials；`sys_log_auth` 176 行是 demo 种子，
-> 不能当作真实登录史）。生产运行时 `USER_ID_ENCRYPTION_KEY` / `USER_ID_HASH_SALT` 指纹可与本地
-> `.env.production` 不同（曾轮换/本机陈旧），恢复旧身份备份不可直接照搬旧 env 密文；补建须在生产容器内用
-> `/app/env-local/.env.production`。
+> 教训（**已固化为 deploy 门禁**）：每次新库 / 恢复库 / 数据平面部署后必须核对 `sys_user_identity` 非空与
+> root/developer/admin 可登录 —— 现在由下面的 `Verify login readiness on server`（`db:auth-readiness`）
+> 在每次部署的 seed / 数据平面之后**自动**执行，默认严格；新库首装必须显式走 `allow_auth_bootstrap` 窗口
+> （demo 数据平面故意不带 credentials；`sys_log_auth` 行是 demo 种子，不能当作真实登录史）。
+> 生产运行时 `USER_ID_ENCRYPTION_KEY` / `USER_ID_HASH_SALT` 指纹可与本地 `.env.production` 不同（曾轮换 /
+> 本机陈旧），恢复旧身份备份不可直接照搬旧 env 密文；补建须在生产容器内用 `/app/env-local/.env.production`。
+
+### 登录可用性 readiness（部署自动门禁，2026-12-20 起）
+
+`deploy.yml` 在 **seed / Demo 数据平面 / `Wait for health after seeding` 之后、post-verify 之前**新增一步
+`Verify login readiness on server`（`db:auth-readiness`，**只读**，不写库、不产生登录失败计数）。
+**默认 fail-closed**：任一判据不满足 → 该 step 失败 → 整个 Deploy job 失败，不会再出现
+「部署成功、容器 healthy，但没人能登录」。
+
+它检查什么（实现：`tooling/scripts/src/db/auth-readiness.ts`；输出只有计数 / 用户名 / userId / 槽位名 /
+env 指纹前 10 位，**不输出口令、密文、邮箱 / 手机号原文**）：
+
+| 判据                                                                                                                                                                                                                                           | 失败意味着什么                                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| PG 可达；`sys_user` / `sys_role` / `sys_user_role` / `sys_user_identity` 四张表存在                                                                                                                                                            | 连错库 / migration 没跑完（前面步骤本应保证，这里再兜一道）                                                           |
+| `sys_user_identity` 非空                                                                                                                                                                                                                       | 0 行 = 事故形态（登录必然 40103 `credential-missing`）                                                                |
+| 所有 `type='password'` 行复用 `db:credential-check` 口径：metadata=opaque-v1、当前 env 的 `USER_ID_ENCRYPTION_KEY` 可解、`USER_ID_HASH_SALT` 的 valueHash 自洽                                                                                 | 旧明文 / 旧格式 / 换过密钥 / valueHash 不一致的口令行（按输出「建议」逐账号用**当前 env** 重跑 `db:seed:pg --admin`） |
+| 内置角色 root / developer / admin 存在且启用（root/developer 为内置 safe role id）                                                                                                                                                             | seed 没把内置角色播进去（不属于「缺凭证」类，bootstrap 开关也不放行）                                                 |
+| root / developer / admin 账号存在、启用、realm=admin；绑定**且在登录时实际生效**对应角色（switchable 看 `current_role_id`，失效则回退按 role_id 排序的首个启用角色；combinable 取全部启用绑定）；root/developer 的用户与角色必须是内置 safe id | 账号 / 角色缺失、实际生效角色不对（例如 root 的 current_role 指向 admin）、或删除保护 / junction 审计认不出它         |
+| root 的 email / phone × login / security 四条身份齐全，verified + status=true，可被当前 `USER_ID_ENCRYPTION_KEY` 解密；login 行允许 legacy 原文 hash（登录查找本来就走 canonical → legacy 兼容）                                               | 邮箱 / 手机登录或敏感验证缺一条，或密钥不一致                                                                         |
+| **观察项（warn，不阻断）**：root/developer 角色绑到非内置账号；root 联系身份的 valueHash 与当前盐不一致（旧盐 / legacy 行）                                                                                                                    | 建议只读审计：`db:audit:junctions` / `db:audit:login-identifiers` 后人工复核 / 归一                                   |
+
+此外打印 `AUTH_OPAQUE_SECRET` / `USER_ID_ENCRYPTION_KEY` / `USER_ID_HASH_SALT` 的 **sha256 前 10 位 + 长度**，
+用于和「写入凭证时的 env」比对（2026-12-20 事故就是靠这组指纹发现生产与本机 `.env.production` 的
+`USER_ID_*` 不一致）。没有明文口令就无法重放 OPAQUE 握手：口令登录绑定 `AUTH_OPAQUE_SECRET` 的最终证明
+仍是 `db:seed:pg --admin` 的写后自验（同一份 env 走完整握手）与真实登录 / post-verify。
+
+#### 新库首装凭证 bootstrap：默认严格，只有显式放行才过
+
+`sys_user_identity` 0 行且 root / developer 都不存在，是 seed + Demo 数据平面之后**合法的新库首装态**
+（demo 数据平面按设计永不带 credentials）。策略：
+
+- **默认（自动 release / tag 触发的 `workflow_call` 永不启用）**：readiness 直接失败（exit 1），
+  提示走下面的首装窗口。
+- **首装 / 重建窗口**：Actions → **Deploy** → Run workflow，填 `image_tag`，勾选
+  **`allow_auth_bootstrap`**（仅 `workflow_dispatch` 可启用；`workflow_call` 不传该输入 → 默认 false）。
+  `db:auth-readiness --allow-bootstrap` **只**对「identity 0 行且 root / developer 都不存在」的**干净空库**
+  把「缺凭证」类判据降级为 warning 并 exit 0；**任何中间态都不放行**：只要已有任何 identity 行、
+  或 root / developer 已存在、或内置角色缺失 / 停用，仍严格失败。放行时该步输出
+  `AUTH-READINESS BOOTSTRAP-WARN:` 标记，Summary 顶部有 WARNING 横幅并记录放行状态。
+- **放行后必须收尾**（这是部署窗口，不是长期豁免）：
+  1. 在生产 **backend 容器内**用生产 env（`/app/env-local/.env.production`，与后端运行时同一份）补齐：
+     root / developer / admin 账号（root/developer 用内置 safe user id）及 root/developer 角色绑定、
+     root 的 email/phone 的 login + security 四条 verified/status=true 身份行、三个账号的 OPAQUE 口令。
+     **root/developer 档案与 root 的联系身份不在仓库 seed 里**（demo 数据平面也不带）—— 按 2026-12-20
+     一次性修复的同口径补齐；内置 safe id 见 `apps/server/libs/const/src/role/index.ts`。
+     口令用与发版同一条命令、同一份生产 env 写入并自验：`db:seed:pg --admin <账号> --password <新口令>`
+     （需要先把该 tag 的 seed 资产与 `seed-tooling` 重新拷进 backend 容器，命令同上面
+     「Seed reference data on server」一步，额外带 `--admin` / `--password`）。
+     **不要**用本地旧 env 生成后再导入（`USER_ID_*` 指纹不一致时密文不可用）。
+  2. 重新跑一次**不带** `allow_auth_bootstrap`（默认 false）的 Deploy，`Verify login readiness on server`
+     必须全绿。
+  3. 之后每次发版都会自动跑同一门禁；若仍是空凭证库会直接阻断（不会重复自动放行）。
+
+**手动复核**（不用等发版；在服务器上、backend 容器里执行同一份脚本）：
+
+```bash
+cd /home/ubuntu/walnut-admin/deploy
+# Seed 步骤收尾会清掉 /app/seed-tooling；seed-tooling.tar.gz 仍在部署目录，按需重新拷入：
+rm -rf readiness-tooling && mkdir -p readiness-tooling && tar xzf seed-tooling.tar.gz -C readiness-tooling
+BID=$(docker compose ps -q backend)
+docker compose exec -T backend rm -rf /app/seed-tooling
+docker cp readiness-tooling/. "$BID":/app/seed-tooling/
+# 严格检查（与部署同口径；只读，不写库）
+docker compose exec -T backend node /app/seed-tooling/bin/db-auth-readiness.ts \
+  --env-file /app/env-local/.env.production
+# 新库首装窗口（只对干净空库有效）：
+docker compose exec -T backend node /app/seed-tooling/bin/db-auth-readiness.ts \
+  --env-file /app/env-local/.env.production --allow-bootstrap
+docker compose exec -T backend rm -rf /app/seed-tooling && rm -rf readiness-tooling
+```
+
+本地（连 dev 库）等价命令：`pnpm walnut db:auth-readiness`（默认读
+`apps/server/env-local/.env.development`）；指定 env / 库：`pnpm walnut db:auth-readiness --env-file <env> --pg-db <db>`。
+它不替代 `db:credential-check`（后者是单点口令探针），但复用同一套口令判定并补上
+账号 / 生效角色 / 联系身份 / 空表检查。失败注解由 `Fetch failure verdict (annotation)` 从
+`/tmp/auth-readiness.log` 取回（`AUTH-READINESS FAILED:` 行会变成 `::error::`）。
 
 ### 发版数据顺序与 Demo 数据平面（Demo → Prod，每次发版自动跑）
 
@@ -164,6 +241,7 @@ Deploy on server:
   2. db:seed:pg dry-run → apply     仓内参考数据（seed/）按 id upsert 收敛
   3. data-plane demo-to-prod        dry-run（只读）→ --apply（单事务）
   4. Wait for health after seeding  数据就位后才等健康检查
+  5. db:auth-readiness              登录 readiness（只读；默认严格，新库首装须 allow_auth_bootstrap=true 显式放行）
 ```
 
 数据平面只在 seed 资产含 `demo/` 时执行：`release.yml` 的 **Pack seed asset** 固定打 `seed/`，仓内
@@ -447,8 +525,8 @@ sed -i "s/^IMG_TAG=.*/IMG_TAG=v0.9.0/" .env
 docker compose pull && docker compose up -d --wait
 ```
 
-> 手动兜底只换镜像，**不经过** workflow 的 preflight、migration / seed / Demo 数据平面；应急回退后请尽快
-> 用 Actions → Deploy 正常发一次，让 env preflight 与数据收敛重新生效。
+> 手动兜底只换镜像，**不经过** workflow 的 preflight、migration / seed / Demo 数据平面与登录 readiness；
+> 应急回退后请尽快用 Actions → Deploy 正常发一次，让 env preflight、数据收敛与登录 readiness 重新生效。
 
 ### 生产 env preflight 与受控临时回滚豁免（AUTH）
 
