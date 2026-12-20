@@ -99,11 +99,24 @@ describe('rootWithStepUp（40119 → verify → X-Sign-Ticket 重放）', () => 
     expect(freshTotpCode).toHaveBeenCalledWith(SECRET)
   })
 
-  it('首次即 20000：直接返回，不发 verify、不取 TOTP', async () => {
+  it('默认要求首腿 40119：首次即 20000 会失败（敏感守卫回归保护）', async () => {
     const client = new WalnutProtocolClient({ realIp: '127.0.0.1' })
     const root = vi.spyOn(client, 'root').mockResolvedValue(true as never)
 
-    await expect(client.rootWithStepUp('PATCH', TARGET, { locked: true })).resolves.toBe(true)
+    await expect(client.rootWithStepUp('PATCH', TARGET, { locked: true })).rejects.toThrow(
+      /首次即成功、没有 40119/,
+    )
+    expect(root).toHaveBeenCalledOnce()
+    expect(freshTotpCode).not.toHaveBeenCalled()
+  })
+
+  it('显式 allowDirect:true 才接受首次 20000，不发 verify、不取 TOTP', async () => {
+    const client = new WalnutProtocolClient({ realIp: '127.0.0.1' })
+    const root = vi.spyOn(client, 'root').mockResolvedValue(true as never)
+
+    await expect(
+      client.rootWithStepUp('PATCH', TARGET, { locked: true }, { allowDirect: true }),
+    ).resolves.toBe(true)
 
     expect(root).toHaveBeenCalledOnce()
     expect(freshTotpCode).not.toHaveBeenCalled()
@@ -169,9 +182,7 @@ describe('rootWithStepUp 负向：不绕过、不猜挑战', () => {
     const client = new WalnutProtocolClient({ realIp: '127.0.0.1' })
     const root = vi
       .spyOn(client, 'root')
-      .mockRejectedValue(
-        new WalnutProtocolRequestError('PATCH', TARGET, 200, 40000, 'Bad Request'),
-      )
+      .mockRejectedValue(new WalnutProtocolRequestError('PATCH', TARGET, 200, 40000, 'Bad Request'))
 
     await expect(client.rootWithStepUp('PATCH', TARGET)).rejects.toMatchObject({ code: 40000 })
     expect(root).toHaveBeenCalledOnce()

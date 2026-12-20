@@ -454,17 +454,31 @@ export class WalnutProtocolClient {
     method: HttpMethod,
     path: string,
     body?: unknown,
-    options: { headers?: Record<string, string>; stepUp?: SensitiveStepUpOptions } = {},
+    options: {
+      headers?: Record<string, string>
+      stepUp?: SensitiveStepUpOptions
+      /**
+       * 仅当端点**确实不需要** sensitive step-up 时显式传 true 才接受首腿 20000。
+       * 默认 false：首腿直接成功说明敏感守卫可能回归，必须失败（E2E 要守住「必须有 40119」）。
+       */
+      allowDirect?: boolean
+    } = {},
   ): Promise<T> {
     const headers = options.headers ?? {}
 
     try {
-      return await this.root<T>(method, path, body, headers)
+      const first = await this.root<T>(method, path, body, headers)
+      if (options.allowDirect !== true) {
+        throw new Error(
+          `[e2e/protocol] ${method} ${path} 首次即成功、没有 40119 —— 敏感守卫可能回归；` +
+            '如该端点本来就不需要 step-up，请显式传 allowDirect:true',
+        )
+      }
+      return first
     } catch (error) {
       if (
         !(error instanceof WalnutProtocolRequestError) ||
-        error.code !==
-          WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED
+        error.code !== WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED
       ) {
         throw error
       }

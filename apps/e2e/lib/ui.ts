@@ -730,7 +730,9 @@ export async function completeSensitiveVerifyWithTotp(
   await input.fill(await freshTotpCode(totpSecret), { timeout })
   await page.locator(VERIFY_AUTH_SUBMIT_SELECTOR).click({ timeout })
 
-  await expect(methodCard, 'TOTP step-up 成功后 VerifyAuth 弹窗应关闭').toBeHidden({
+  // 不能等 methodCard 隐藏：点击 TOTP 卡时 currentStep 已从 select 切到 verify（v-show），
+  // methodCard 在输码前就隐藏了，等它会立刻空过。等验证码盒隐藏 = 整个弹窗真正关闭。
+  await expect(codeBox, 'TOTP step-up 成功后 VerifyAuth 弹窗应关闭').toBeHidden({
     timeout: 30_000,
   })
 }

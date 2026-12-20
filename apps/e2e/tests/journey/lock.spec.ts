@@ -118,15 +118,18 @@ async function saveLockPreference(
   let response = await firstResponse
   let body = (await response.json()) as ServerEnvelope<boolean>
 
-  if (body.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED) {
-    // 40119 首腿被请求运行时挂起（等 step-up 结果）：先挂好重放请求 / 响应的等待，再在
-    // VerifyAuth 弹窗里用共享账本分配的 TOTP 新时间步码完成验证。
-    const replayRequest = page.waitForRequest(isPreferenceRequest)
-    const replayResponse = page.waitForResponse(isPreferenceResponse)
-    await completeSensitiveVerifyWithTotp(page, totpSecret)
-    ;[request, response] = await Promise.all([replayRequest, replayResponse])
-    body = (await response.json()) as ServerEnvelope<boolean>
-  }
+  // 首腿**必须**是 40119：若 lock preference 的 sensitive guard 被删/失效，这里立刻红，
+  // 不能接受 20000 跳过 MFA step-up（review P1：防止安全回归测试静默变绿）。
+  expect(body.code, '锁屏偏好首腿必须 40119（敏感守卫回归）').toBe(
+    WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+  )
+  // 40119 首腿被请求运行时挂起（等 step-up 结果）：先挂好重放请求 / 响应的等待，再在
+  // VerifyAuth 弹窗里用共享账本分配的 TOTP 新时间步码完成验证。
+  const replayRequest = page.waitForRequest(isPreferenceRequest)
+  const replayResponse = page.waitForResponse(isPreferenceResponse)
+  await completeSensitiveVerifyWithTotp(page, totpSecret)
+  ;[request, response] = await Promise.all([replayRequest, replayResponse])
+  body = (await response.json()) as ServerEnvelope<boolean>
 
   expect(body.code, `保存锁屏偏好失败：${body.msg ?? ''}`).toBe(
     WalnutAdminConstAppResponseCode.SUCCESS,
