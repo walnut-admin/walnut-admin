@@ -159,20 +159,30 @@ describe('已批准的 breaking 账本（ERR + WARN 两份）', () => {
     // contract:diff 照常按 --fail-on WARN 出结果。所以这里只钉行形态，**不**要求非空。
     for (const rel of [APPROVED_BREAKINGS_FILE, WARN_IGNORE_FILE]) {
       const bad = ledgerLines(rel).filter(
-        (line) => !/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/\S+ \S+/.test(line.trim()),
+        // 允许根路径 `GET /`（`\S*`）；其余路径仍须非空且带说明。
+        (line) => !/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/\S* \S+/.test(line.trim()),
       )
       expect(bad, `${rel} 有非 \`METHOD /path <说明>\` 形态的行`).toEqual([])
     }
   })
 
-  it('warn 账本当前入账 139 条（C0 3 / C2 20 / C6 57 / R1-K7 13 / realm-floor 44 / BE-07 1 / Round7 1）—— 删行即红，证明档位确实在判 WARN', () => {
+  it('warn 账本当前入账 1404 条（C0 3 / C2 20 / C6 57 / R1-K7 13 / realm-floor 44 / BE-07 1 / Round7 1 / Round12 v3 error-code enum 1265）—— 删行即红，证明档位确实在判 WARN', () => {
     // 这是一次性账本（合并后清空），数量在这里只是「C12 收敛 + round2 收口时的快照」；清空后本用例
     // 会随账本一起删（见文件头生命周期）。分组数比总数更重要：漏一组说明来源没对齐。
     const lines = ledgerLines(WARN_IGNORE_FILE)
-    expect(lines).toHaveLength(139)
+    expect(lines).toHaveLength(1404)
     const addedEnumValues = lines.filter((line) => line.includes('added the new'))
-    expect(addedEnumValues).toHaveLength(56) // C0 3 + R1 auth log type 9 + realm-floor 44
-    expect(addedEnumValues.filter((line) => line.includes('/system/log/auth'))).toHaveLength(9)
+    expect(addedEnumValues).toHaveLength(1321) // 原 56 + Round12 v3 error-code enum 1265
+    // Round12：全局响应壳 code 枚举新增 40125–40129；每个端点 5 行（含 GET /），共 253 × 5。
+    expect(
+      addedEnumValues.filter((line) => /`4012[5-9]\.00`/.test(line)),
+    ).toHaveLength(1265)
+    // 原有 auth-log 枚举 9 条；Round12 的 5 个全局错误码另计（见上），不混入本组。
+    expect(
+      addedEnumValues.filter(
+        (line) => line.includes('/system/log/auth') && !/`4012[5-9]\.00`/.test(line),
+      ),
+    ).toHaveLength(9)
     // realm-floor：4 个 auth-policy 端点 × 11 个既有来源字段（新增来源字段不构成枚举 breaking）
     const realmFloor = addedEnumValues.filter((line) => line.includes('realm-floor'))
     expect(realmFloor).toHaveLength(44)
