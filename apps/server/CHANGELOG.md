@@ -1,5 +1,15 @@
 # @walnut/server
 
+## 0.3.1
+
+### 新功能
+
+- [`5fe6c12`](https://github.com/walnut-admin/walnut-admin/commit/5fe6c1240261370a8b7c760b6f6b2b1aa90edef6) by @Zhaocl1997 **server** close round8 signing residuals and sunset sign v1
+
+### 修复
+
+- [`3082af9`](https://github.com/walnut-admin/walnut-admin/commit/3082af9ccaab6506e4b318f93b0732c269aa86ff) by @Zhaocl1997 **server** scope reauth proof to no-step-up accounts and refine sign metrics
+
 ## 0.3.0
 
 ### 新功能
