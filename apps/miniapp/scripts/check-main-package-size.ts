@@ -99,11 +99,11 @@ if (mainSize > MAIN_PACKAGE_LIMIT) {
 }
 
 /**
- * 真 DevTools「增强编译」安全门禁：`wv build --minify`默认压顶层标识符，weapp-vite 注入的
- * `__defProp` / `__exportAll` helper 会变单字母 `e`/`t`；DevTools 增强编译（es6+enhance）把块级
- * `let e/t` 降级成函数级 `var e/t` 后会覆盖 helper → `TypeError: e is not a function` → app.js
- * 不执行 → 页面未注册。weapp-vite.config.ts 的 `mangle.toplevel=false` 保留长名修复；本检查在
- * `build` 后校验 helper 不是单字母，防配置被误删 / 被 CLI 覆盖后静默回归（build:weapp 不跑）。
+ * 真 DevTools「增强编译」安全门禁（`mangle:false`）：`wv build --minify` 默认压短标识符，而
+ * DevTools 的 Babel es6→es5 把块级 let 升成函数级 var 且不重命名遮蔽闭包的绑定——weapp-vite 顶层
+ * helper（e/t）被覆盖会 boot 失败，request `interpret()` 的 `let switched`→`na` 遮蔽闭包
+ * `codeOverrides` 会让 40113 override 丢失、不重握手。故关闭标识符混淆（compress 保留，主包仍
+ * <2MB）；本检查校验顶层 helper 长名与关键标识符未被压短，防 mangle 被误开 / CLI 覆盖回归。
  */
 const VENDOR_DIR = path.join(DIST_DIR, 'weapp-vendors')
 const TOP_LEVEL_HELPER_RE =
@@ -124,17 +124,27 @@ function assertDevToolsEnhanceSafe(): void {
       violations.push(`${entry}: 顶层 helper 被压缩为 ${definePropertyName} / ${exportAllName}`)
     }
   }
+  // 标识符混淆关闭的机械证据：request runtime 的关键标识符必须保持原名（mangle:false 时存在）。
+  const commonFile = path.join(VENDOR_DIR, 'common.js')
+  if (existsSync(commonFile)) {
+    const common = readFileSync(commonFile, 'utf8')
+    if (!common.includes('resolveCodePolicy') || !common.includes('let switched')) {
+      violations.push(
+        'common.js: 标识符被混淆（mangle 未关闭）→ let→var 可能遮蔽闭包 codeOverrides，40113 override 丢失',
+      )
+    }
+  }
   if (violations.length > 0) {
     console.error(
-      '[miniapp:devtools] ❌ 顶层 helper 被 minify 压成单字母，真 DevTools 增强编译会 boot 失败：',
+      '[miniapp:devtools] ❌ 产物不符合真 DevTools 增强编译安全约束（mangle 未关闭 / helper 被压短）：',
     )
     for (const line of violations) console.error(`  ${line}`)
     console.error(
-      '  修复：保留 weapp-vite.config.ts 的 build.rolldownOptions.output.minify.mangle.toplevel=false（详见该文件注释）。',
+      '  修复：保留 weapp-vite.config.ts 的 build.rolldownOptions.output.minify.mangle=false（详见该文件注释）。',
     )
     process.exit(1)
   }
-  console.log('[miniapp:devtools] 顶层 helper 保留长名（mangle.toplevel=false）✓ 增强编译安全')
+  console.log('[miniapp:devtools] 标识符未混淆（mangle:false）+ 顶层 helper 长名 ✓ 增强编译安全')
 }
 
 assertDevToolsEnhanceSafe()
