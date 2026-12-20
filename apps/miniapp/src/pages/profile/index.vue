@@ -18,6 +18,7 @@ import {
   getProfileAPI,
   updateProfileAPI,
 } from '@/api/profile'
+import { isMiniAppSignRecoveryRequired } from '@/api/sign-recovery'
 import { TAB_PAGE_SHELL_CLASS } from '@/app-page-registry'
 import PageShell from '@/components/PageShell/index.vue'
 import { keepAliveKey } from '@/composables/keep-alive'
@@ -66,6 +67,8 @@ const profileLoaded = ref(false)
 const profileDirty = ref(false)
 const profileError = ref('')
 const profileNotice = ref('')
+/** R2-B：资料请求因「本机签名密钥需重置」失败 → 给出明确恢复入口（不显示泛化错误）。 */
+const profileRecoveryRequired = ref(false)
 const profileForm = ref({
   nickName: '',
   bio: '',
@@ -90,6 +93,7 @@ async function loadProfile(): Promise<void> {
   const revisionAtStart = profileRevision
   profileLoading.value = true
   profileError.value = ''
+  profileRecoveryRequired.value = false
   try {
     const profile = await getProfileAPI()
     // 请求期间用户改过表单：保留本地草稿，不让在途响应覆盖；等保存 / 下次重载。
@@ -101,10 +105,13 @@ async function loadProfile(): Promise<void> {
     }
     profileLoaded.value = true
     profileDirty.value = false
-  } catch {
+  } catch (reason) {
     // 初次加载失败保持 profileLoaded=false：禁用编辑 / 保存并展示「重新加载」，
     // 防止空白表单 PUT 覆盖服务端资料；已成功加载过时保留现有表单内容。
-    profileError.value = t('miniapp.profile.loadFailed', '加载个人资料失败，请稍后重试。')
+    profileRecoveryRequired.value = isMiniAppSignRecoveryRequired(reason)
+    profileError.value = profileRecoveryRequired.value
+      ? '本机设备签名密钥已丢失，需要先完成安全重置。'
+      : t('miniapp.profile.loadFailed', '加载个人资料失败，请稍后重试。')
   } finally {
     profileLoading.value = false
   }
@@ -135,6 +142,7 @@ async function onSaveProfile(): Promise<void> {
   if (!canSave.value) return
   profileError.value = ''
   profileNotice.value = ''
+  profileRecoveryRequired.value = false
 
   const built = buildMiniAppProfileUpdate(profileForm.value)
   if (!built.ok) {
@@ -151,8 +159,11 @@ async function onSaveProfile(): Promise<void> {
     profileDirty.value = false
     profileNotice.value = t('miniapp.profile.saveSuccess', '个人资料已更新')
     await loadProfile()
-  } catch {
-    profileError.value = t('miniapp.profile.saveFailed', '保存个人资料失败，请稍后重试。')
+  } catch (reason) {
+    profileRecoveryRequired.value = isMiniAppSignRecoveryRequired(reason)
+    profileError.value = profileRecoveryRequired.value
+      ? '本机设备签名密钥已丢失，需要先完成安全重置。'
+      : t('miniapp.profile.saveFailed', '保存个人资料失败，请稍后重试。')
   } finally {
     profileSaving.value = false
   }
@@ -206,6 +217,10 @@ function openPasswordPage() {
   wx.navigateTo({ url: '/pages/password/index' })
 }
 
+function openSignRecoveryPage() {
+  wx.navigateTo({ url: '/pages/sign-recovery/index' })
+}
+
 function handleSignout() {
   wx.showModal({
     title: signoutLabel.value,
@@ -235,6 +250,7 @@ function handleSignout() {
             is-link
             @click="openPasswordPage"
           />
+          <wd-cell title="设备签名密钥" value="安全重置" is-link @click="openSignRecoveryPage" />
         </wd-cell-group>
       </view>
 
@@ -279,6 +295,14 @@ function handleSignout() {
             {{ t('comp.base.loading', '加载中…') }}
           </text>
           <text v-if="profileError" class="profile-error">{{ profileError }}</text>
+          <wd-button
+            v-if="profileRecoveryRequired"
+            size="small"
+            data-testid="profile-sign-recovery-entry"
+            @click="openSignRecoveryPage"
+          >
+            安全重置本设备密钥
+          </wd-button>
           <text v-if="profileNotice" class="profile-success">{{ profileNotice }}</text>
           <view class="profile-actions">
             <wd-button v-if="!profileLoaded && !profileLoading" size="small" @click="loadProfile">

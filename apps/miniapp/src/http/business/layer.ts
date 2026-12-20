@@ -20,6 +20,7 @@ import {
 import { createBusinessRuntime, splitUrl } from '@walnut/request/runtime'
 import { getRefreshToken } from '@/api/auth-token'
 import { configureMiniAppSignHandshake } from '@/api/sign-handshake'
+import { isMiniAppSignRecoveryRequired } from '@/api/sign-recovery'
 import { MiniAppHttpError } from '@/http/http-client'
 import { configureMiniAppAuthClient } from './auth-client'
 import { currentRequestContext, runWithRequestContext } from './context'
@@ -36,6 +37,7 @@ import {
 import { createMiniAppEnvPort, createMiniAppSigner } from './request'
 import { createMiniAppResponseSign } from './response-sign'
 import { createMiniAppSessionPort } from './session'
+import { showMiniAppSignRecovery } from './sign-recovery'
 import { createMiniAppTransforms, createServerRsaPubKeyLoader } from './transforms'
 
 type MiniAppConfig = InternalAxiosRequestConfig & {
@@ -234,7 +236,10 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
       }
       return config
     } catch (error) {
-      throw normalizeThrownError(error)
+      const normalized = normalizeThrownError(error)
+      // R2-B：丢钥 + 自动 reset 被拒 → 打开恢复页（错误仍原样抛出；恢复页内不叠页）。
+      if (isMiniAppSignRecoveryRequired(normalized)) showMiniAppSignRecovery()
+      throw normalized
     }
   }
 

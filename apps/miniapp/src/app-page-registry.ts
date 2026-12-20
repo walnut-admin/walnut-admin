@@ -172,6 +172,16 @@ const REGISTRY: readonly MiniAppPageEntry[] = [
     titleKey: 'miniapp.stepUp.title',
   },
   {
+    // R2-B 旧签名密钥丢失恢复页：自动 reset 被拒时由请求层 navigateTo 进入；也可从「我的」
+    // 页手动进入。不进菜单 / 二级入口（hidden，不参与菜单投影）。
+    pageKey: 'miniapp/sign-recovery',
+    route: 'pages/sign-recovery/index',
+    kind: 'hidden',
+    fallbackTitle: '安全重置',
+    requiresAuth: true,
+    titleKey: 'miniapp.signRecovery.title',
+  },
+  {
     // 登录页《用户协议》/《隐私政策》web-view 页：仅在构建期配置了 https 协议地址后
     // 由登录页 navigateTo 打开；未配置时登录页不渲染链接，本页仅保留安全文字兜底。
     pageKey: 'miniapp/legal',

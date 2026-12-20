@@ -1,5 +1,6 @@
 import { SecurityRoutes } from '@walnut/contract'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { MiniAppHttpError } from '@/http/http-client'
 import { V1EnvelopeError } from '@/utils/v1-envelope'
 import { clearAuthSession, setAuthSession } from './auth-token'
 import {
@@ -8,9 +9,11 @@ import {
   ensureSigningCredentials,
   getCachedSigningCredentials,
   getSignHandshakeStatus,
+  getSignRecoveryRequirement,
   MINIAPP_SIGN_HANDSHAKE_FORCE,
   recoverDeviceRegistration,
   resetMiniAppSignHandshakeForTests,
+  resetSigningKey,
   SignHandshakeError,
 } from './sign-handshake'
 
@@ -49,11 +52,16 @@ function installFakeServer(
     canDecryptPrevious?: boolean
     /** R2-B：reset 请求的错误（如 40119 缺高敏验证） */
     resetError?: unknown
+    /** R2-B：reset 请求按次抛错（用尽后成功） */
+    resetErrors?: unknown[]
+    /** R2-B：每次 challenge 都带 previousChallenge，直到 reset 成功（模拟服务端旧公钥持续存在） */
+    previousChallengeUntilReset?: boolean
   } = {},
 ) {
   const calls: HandshakeCall[] = []
   const deviceCalls = { ensure: 0, decryptChallenge: 0, decryptResponse: 0 }
   let challengeCount = 0
+  let resetSucceeded = false
 
   configureMiniAppSignHandshake({
     post: async (config) => {
@@ -62,17 +70,23 @@ function installFakeServer(
         if (options.challengeDelay) await options.challengeDelay
         if (options.challengeError !== undefined) throw options.challengeError
         challengeCount += 1
+        const withPrevious =
+          options.previousChallenge !== undefined &&
+          (challengeCount === 1 ||
+            (options.previousChallengeUntilReset === true && !resetSucceeded))
         return {
           challengeId: 'challenge-id-1',
           challenge: 'Y2hhbGxlbmdl',
           expiresAt: Date.now() + 120_000,
-          ...(challengeCount === 1 && options.previousChallenge !== undefined
-            ? { previousChallenge: options.previousChallenge }
-            : {}),
+          ...(withPrevious ? { previousChallenge: options.previousChallenge } : {}),
         }
       }
       if (config.url === SecurityRoutes.SIGN_RESET) {
+        if (options.resetErrors !== undefined && options.resetErrors.length > 0) {
+          throw options.resetErrors.shift()
+        }
         if (options.resetError !== undefined) throw options.resetError
+        resetSucceeded = true
         return true
       }
       if (config.url === SecurityRoutes.SIGN_INITIAL) {
@@ -420,6 +434,113 @@ describe('r2-b：旧私钥 proof / 丢钥自动 reset', () => {
     expect(getCachedSigningCredentials()).toBeNull()
     expect(getSignHandshakeStatus()).toBe('error')
     expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_RESET)).toHaveLength(1)
+  })
+
+  it('reset 40119 后同一会话再次 ensure：不再自动 reset（有界），抛同形 40119（path=reset + meta）', async () => {
+    const denied = new MiniAppHttpError(40119, '敏感操作需要确认', {
+      kind: 'step-up',
+      path: SecurityRoutes.SIGN_RESET,
+      meta: { availableMethods: ['mfa'], preferredMethod: 'mfa' },
+    })
+    const { calls } = installFakeServer({
+      previousChallenge: PREVIOUS_CHALLENGE,
+      previousChallengeUntilReset: true,
+      resetError: denied,
+    })
+
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({ code: 40119 })
+    expect(getSignRecoveryRequirement()).toEqual({
+      reason: 'step-up-required',
+      availableMethods: ['mfa'],
+      code: 40119,
+    })
+
+    // 第二次 / 第三次签名请求：challenge 仍带 previousChallenge，但本会话自动 reset 已被拒 →
+    // 直接抛同形恢复错误（不再次 POST SIGN_RESET、不烧 8 次/60s 限流）。
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({
+      name: 'MiniAppHttpError',
+      code: 40119,
+      path: SecurityRoutes.SIGN_RESET,
+      meta: { availableMethods: ['mfa'] },
+    })
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({ code: 40119 })
+    expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_RESET)).toHaveLength(1)
+    expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_CHALLENGE)).toHaveLength(3)
+    expect(getCachedSigningCredentials()).toBeNull()
+  })
+
+  it('重新登录（新 sessionKey）后闸门解除：允许再次自动 reset 并成功', async () => {
+    const denied = new MiniAppHttpError(40119, '敏感操作需要确认', {
+      path: SecurityRoutes.SIGN_RESET,
+      meta: { availableMethods: ['mfa'] },
+    })
+    const { calls } = installFakeServer({
+      previousChallenge: PREVIOUS_CHALLENGE,
+      previousChallengeUntilReset: true,
+      resetErrors: [denied],
+    })
+
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({ code: 40119 })
+    expect(getSignRecoveryRequirement()).not.toBeNull()
+
+    // 退出后重新登录 = 新 sessionKey → 恢复闸门解除（fresh-login 证明由服务端判定）。
+    clearAuthSession()
+    setAuthSession({ accessToken: 'at-handshake', sessionKey: 'sk-new-session', userName: 'alice' })
+    expect(getSignRecoveryRequirement()).toBeNull()
+
+    const credentials = await ensureSigningCredentials()
+    expect(credentials.aesKey).toBe('aes-key-plaintext-43-chars-000000000000000')
+    expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_RESET)).toHaveLength(2)
+    expect(getSignRecoveryRequirement()).toBeNull()
+  })
+
+  it('显式 resetSigningKey：失败不清闸；对码成功后清闸并重新登记（challenge 不再带 previous）', async () => {
+    const denied = new MiniAppHttpError(40119, '敏感操作需要确认', {
+      path: SecurityRoutes.SIGN_RESET,
+      meta: { availableMethods: ['mfa'] },
+    })
+    const wrong = new MiniAppHttpError(40000, '验证码错误', {
+      kind: 'request-invalid',
+      path: SecurityRoutes.SIGN_RESET,
+    })
+    const { calls } = installFakeServer({
+      previousChallenge: PREVIOUS_CHALLENGE,
+      previousChallengeUntilReset: true,
+      resetErrors: [denied, wrong],
+    })
+
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({ code: 40119 })
+    expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_RESET)).toHaveLength(1)
+
+    // 错码：reset 40000；闸门保持（下一次普通 ensure 直接抛 40119 恢复错误，不再自动 reset）。
+    await expect(resetSigningKey({ method: 'mfa', credential: '000000' })).rejects.toMatchObject({
+      code: 40000,
+    })
+    expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_RESET).at(-1)?.data).toEqual({
+      method: 'mfa',
+      credential: '000000',
+    })
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({
+      code: 40119,
+      path: SecurityRoutes.SIGN_RESET,
+      meta: { availableMethods: ['mfa'] },
+    })
+    expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_RESET)).toHaveLength(2)
+    expect(getSignRecoveryRequirement()).not.toBeNull()
+
+    // 对码：reset 成功 → 清闸 → 首次登记（challenge 不再带 previous）→ 取 aesKey。
+    const credentials = await resetSigningKey({ method: 'mfa', credential: '123456' })
+    expect(credentials.aesKey).toBe('aes-key-plaintext-43-chars-000000000000000')
+    expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_RESET)).toHaveLength(3)
+    expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_RESET).at(-1)?.data).toEqual({
+      method: 'mfa',
+      credential: '123456',
+    })
+    expect(getSignRecoveryRequirement()).toBeNull()
+    expect(getCachedSigningCredentials()).toEqual(credentials)
+    const initial = calls.at(-2)
+    expect(initial?.url).toBe(SecurityRoutes.SIGN_INITIAL)
+    expect(initial?.data).not.toHaveProperty('previousNonce')
   })
 
   it('reset 成功但重新 challenge 仍带 previousChallenge（异常服务端）→ 抛 old-key-proof-required，不二次 reset', async () => {

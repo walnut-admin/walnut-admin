@@ -65,6 +65,15 @@ describe('app page registry 不变量', () => {
     }
   })
 
+  it('设备签名密钥恢复页是非 tab 的隐藏受保护页（不参与菜单投影）', () => {
+    const recovery = findPageByKey('miniapp/sign-recovery')
+    expect(recovery?.route).toBe('pages/sign-recovery/index')
+    expect(recovery?.kind).toBe('hidden')
+    expect(recovery?.requiresAuth).toBe(true)
+    expect(APP_PAGES).toContain('pages/sign-recovery/index')
+    expect(APP_TAB_PAGES.some((page) => page.route === 'pages/sign-recovery/index')).toBe(false)
+  })
+
   it('冷启动首页仍是 home（pages 第一项，保持现有三页 tab 行为）', () => {
     expect(APP_PAGES[0]).toBe('pages/home/index')
     expect(APP_TAB_PAGES.map((page) => page.route)).toEqual([
