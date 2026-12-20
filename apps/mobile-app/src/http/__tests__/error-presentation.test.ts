@@ -1,6 +1,13 @@
 import { ALL_ERROR_CODES } from '@walnut/error-presentation'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  createRecordingFetch,
+  createTestStore,
+  failure,
+  jsonResponse,
+  TEST_NOW,
+} from '@/test-support'
+import {
   isMobileMfaLanding,
   isMobileResponseSignatureFailure,
   isMobileSessionTerminal,
@@ -35,13 +42,6 @@ import {
 } from '../business/session-end-notice'
 import { createFetchHttpClient } from '../fetch-client'
 import { createTestSigningPort } from './test-signing'
-import {
-  createRecordingFetch,
-  createTestStore,
-  failure,
-  jsonResponse,
-  TEST_NOW,
-} from './test-utils'
 
 const BASE_URL = 'https://api.example/w/v1'
 const FIXED_NONCE = 'f'.repeat(32)

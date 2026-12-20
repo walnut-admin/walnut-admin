@@ -9,7 +9,7 @@ import {
   headerOf,
   jsonResponse,
   success,
-} from './__tests__/test-utils'
+} from '@/test-support'
 import { createCapSolver } from './cap'
 import { createFetchHttpClient } from './fetch-client'
 

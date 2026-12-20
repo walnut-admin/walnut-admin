@@ -1,181 +1,131 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
-import { Buffer } from 'node:buffer'
-import path from 'node:path'
-import { WalnutAdminConstAppResponseCode, WalnutAdminConstAppTokenKey } from '@walnut/contract'
+import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
+import { createRuntimeProject, makeAccessToken, success } from './harness'
 
 /**
  * 登录页 headless 渲染（登录守卫的放行终点）。
  * 验证真实产物里 OTP 卡片、微信开关、统一能力驱动的密码模式展示，以及未登录不被再次重定向。
  */
-const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
+const CAPABILITIES_DATA = {
+  password: { enabled: false },
+  otp: {
+    sms: { enabled: true, sendEnabled: true, configured: true },
+    email: { enabled: true, sendEnabled: true, configured: true },
+  },
+  wechat: { enabled: false, legacy: true },
+}
 
-const CAPABILITIES_RESPONSE = {
-  code: WalnutAdminConstAppResponseCode.SUCCESS,
-  msg: 'ok',
-  data: {
-    password: { enabled: false },
+const AUTH_CAPABILITIES_DATA = {
+  carrier: {
+    clientType: 'miniapp',
+    refreshToken: 'body',
+    capSolver: 'cap-wx',
+    sign: 'session',
+    mfaFactorUi: false,
+    qrConfirmUi: true,
+    opaqueClient: true,
+  },
+  channels: {
     otp: {
       sms: { enabled: true, sendEnabled: true, configured: true },
       email: { enabled: true, sendEnabled: true, configured: true },
     },
+    opaque: { enabled: true },
+    qr: { enabled: true },
+    oauth: { enabled: false, providers: {} },
     wechat: { enabled: false, legacy: true },
   },
-}
-
-const AUTH_CAPABILITIES_RESPONSE = {
-  code: WalnutAdminConstAppResponseCode.SUCCESS,
-  msg: 'ok',
-  data: {
-    carrier: {
-      clientType: 'miniapp',
-      refreshToken: 'body',
-      capSolver: 'cap-wx',
-      sign: 'session',
-      mfaFactorUi: false,
-      qrConfirmUi: true,
-      opaqueClient: true,
-    },
-    channels: {
-      otp: {
-        sms: { enabled: true, sendEnabled: true, configured: true },
-        email: { enabled: true, sendEnabled: true, configured: true },
-      },
-      opaque: { enabled: true },
-      qr: { enabled: true },
-      oauth: { enabled: false, providers: {} },
-      wechat: { enabled: false, legacy: true },
-    },
-    registration: { allowed: false, targetRealm: null, allowedRealms: [] },
-  },
+  registration: { allowed: false, targetRealm: null, allowedRealms: [] },
 }
 
 let project: MiniProgramTestProject | undefined
 let otpVerifyCalls = 0
 let signoutCalls = 0
 
-function setupRequiredAccessToken(): string {
-  const payload = Buffer.from(
-    JSON.stringify({
-      userName: 'admin',
-      userId: 'u1',
-      realm: 'admin',
-      mfaSetup: false,
-      mfaSetupRequired: true,
-    }),
-  ).toString('base64url')
-  return `header.${payload}.signature`
-}
+const setupRequiredAccessToken = (): string =>
+  makeAccessToken({
+    userName: 'admin',
+    userId: 'u1',
+    realm: 'admin',
+    mfaSetup: false,
+    mfaSetupRequired: true,
+  })
 
 interface SessionLike {
   callWxMethod: (name: string, ...args: unknown[]) => unknown
 }
 
 beforeAll(async () => {
-  const artifact = await buildTestArtifact({
-    cwd: APP_ROOT,
-    configFile: 'weapp-vite.config.ts',
-  })
-
-  project = createTestProject({
-    artifact,
-    host: {
-      modal: { confirm: true },
-      request: [
-        {
-          url: /\/system\/locale\/message\/zh_CN$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () =>
-            JSON.stringify({
-              code: WalnutAdminConstAppResponseCode.SUCCESS,
-              msg: 'ok',
-              data: { 'menu.title': '首页' },
-            }),
+  project = createRuntimeProject({
+    modal: { confirm: true },
+    request: [
+      {
+        url: /\/system\/locale\/message\/zh_CN$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () => success({ 'menu.title': '首页' }),
+      },
+      {
+        url: /\/system\/device\/initial$/,
+        method: 'POST',
+        statusCode: 200,
+        response: () => success({ deviceId: `d1_${'a'.repeat(32)}` }),
+      },
+      {
+        url: /\/auth\/app\/capabilities$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () => success(CAPABILITIES_DATA),
+      },
+      {
+        url: /\/auth\/capabilities$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () => success(AUTH_CAPABILITIES_DATA),
+      },
+      {
+        url: /\/auth\/permissions$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () =>
+          success({ permissionMenuTree: [], permissionStrings: [], indexMenuName: null }),
+      },
+      {
+        url: /\/security\/sign\/miniapp\/key$/,
+        method: 'POST',
+        statusCode: 200,
+        response: () =>
+          success({
+            signKey: 'k'.repeat(64),
+            signKeyId: 'test-sign-key-id',
+            expiresAt: Date.now() + 3_600_000,
+          }),
+      },
+      {
+        url: /\/auth\/otp\/verify$/,
+        method: 'POST',
+        statusCode: 200,
+        response: () => {
+          otpVerifyCalls += 1
+          return success({
+            accessToken: setupRequiredAccessToken(),
+            refreshToken: 'rt-setup-required',
+            sessionKey: 'sk-setup-required',
+            clientType: 'miniapp',
+          })
         },
-        {
-          url: /\/system\/device\/initial$/,
-          method: 'POST',
-          statusCode: 200,
-          response: () =>
-            JSON.stringify({
-              code: WalnutAdminConstAppResponseCode.SUCCESS,
-              msg: 'ok',
-              data: { deviceId: `d1_${'a'.repeat(32)}` },
-            }),
+      },
+      {
+        url: /\/auth\/signout$/,
+        method: 'POST',
+        statusCode: 200,
+        response: () => {
+          signoutCalls += 1
+          return success(true)
         },
-        {
-          url: /\/auth\/app\/capabilities$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () => JSON.stringify(CAPABILITIES_RESPONSE),
-        },
-        {
-          url: /\/auth\/capabilities$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () => JSON.stringify(AUTH_CAPABILITIES_RESPONSE),
-        },
-        {
-          url: /\/auth\/permissions$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () =>
-            JSON.stringify({
-              code: WalnutAdminConstAppResponseCode.SUCCESS,
-              msg: 'ok',
-              data: { permissionMenuTree: [], permissionStrings: [], indexMenuName: null },
-            }),
-        },
-        {
-          url: /\/security\/sign\/miniapp\/key$/,
-          method: 'POST',
-          statusCode: 200,
-          response: () =>
-            JSON.stringify({
-              code: WalnutAdminConstAppResponseCode.SUCCESS,
-              msg: 'ok',
-              data: {
-                signKey: 'k'.repeat(64),
-                signKeyId: 'test-sign-key-id',
-                expiresAt: Date.now() + 3_600_000,
-              },
-            }),
-        },
-        {
-          url: /\/auth\/otp\/verify$/,
-          method: 'POST',
-          statusCode: 200,
-          response: () => {
-            otpVerifyCalls += 1
-            return JSON.stringify({
-              code: WalnutAdminConstAppResponseCode.SUCCESS,
-              msg: 'ok',
-              data: {
-                accessToken: setupRequiredAccessToken(),
-                refreshToken: 'rt-setup-required',
-                sessionKey: 'sk-setup-required',
-                clientType: 'miniapp',
-              },
-            })
-          },
-        },
-        {
-          url: /\/auth\/signout$/,
-          method: 'POST',
-          statusCode: 200,
-          response: () => {
-            signoutCalls += 1
-            return JSON.stringify({
-              code: WalnutAdminConstAppResponseCode.SUCCESS,
-              msg: 'ok',
-              data: true,
-            })
-          },
-        },
-      ],
-    },
+      },
+    ],
   })
 })
 

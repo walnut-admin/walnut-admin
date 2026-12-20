@@ -3,6 +3,15 @@ import { WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
 import { errorKindForPolicy, resolveCodePolicy } from '@walnut/request/code-policy'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  createRecordingFetch,
+  createTestStore,
+  failure,
+  headerOf,
+  jsonResponse,
+  success,
+  TEST_NOW,
+} from '@/test-support'
+import {
   configureMobileHttpFlows,
   createMobileAccountLockedEffect,
   createMobileStepUpPort,
@@ -18,15 +27,6 @@ import {
 import { MOBILE_CODE_OVERRIDES } from '../business/policy'
 import { createFetchHttpClient } from '../fetch-client'
 import { createTestSigningPort } from './test-signing'
-import {
-  createRecordingFetch,
-  createTestStore,
-  failure,
-  headerOf,
-  jsonResponse,
-  success,
-  TEST_NOW,
-} from './test-utils'
 
 const BASE_URL = 'https://api.example/w/v1'
 const FIXED_NONCE = 'f'.repeat(32)

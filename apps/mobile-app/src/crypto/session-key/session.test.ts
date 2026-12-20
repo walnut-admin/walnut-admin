@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest'
 import { MOBILE_APP_SIGN_UA } from '@/http/clientType'
 import { createSessionStore, SESSION_STORAGE_KEYS } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
+import { makeAccessToken } from '@/test-support'
 import { createFakeIdbFactory } from './__tests__/fake-idb'
 import { createMobileSessionKeySession } from './session'
 
@@ -34,27 +35,13 @@ const SID_B = 'b'.repeat(32)
 const USER_ID = 'user-1'
 const DEVICE_ID = `d1_${'d'.repeat(32)}`
 
-function makeAccessToken(sid: string): string {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
-  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    userId: USER_ID,
-    userName: 'tester',
-    sid,
-    realm: 'app',
-    ct: 'mobile-app',
-    mfaSetup: false,
-    mfaVerified: false,
-    exp: Math.floor(Date.now() / 1000) + 3600,
-  })}.sig`
-}
-
 function setSession(
   store: ReturnType<typeof createSessionStore>,
   sid: string,
   refreshToken = 'rt-1',
 ): void {
   store.setSession({
-    accessToken: makeAccessToken(sid),
+    accessToken: makeAccessToken({ sid, realm: 'app', userName: 'tester', userId: USER_ID }),
     refreshToken,
     sessionKey: Buffer.from('mobile-session-root-0123456789abcd').toString('base64'),
     userName: 'tester',

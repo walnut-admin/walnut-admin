@@ -290,6 +290,32 @@ jobs:
       - name: Workspace version lockstep (pnpm change check)
         run: pnpm change check
 
+  # ---------- miniapp 真实编译 headless runtime（PR 门禁）----------
+  # `test:runtime` = 真实 weapp-vite 编译产物 + @mpcore/test 模拟器（不需要 DevTools / DB / Redis /
+  # secrets，fork PR 也能跑）。vitest globalSetup 只编译一次产物（apps/miniapp/test/runtime/harness.ts），
+  # 覆盖登录握手、MFA、密码、资料、R2-B 恢复、Sign v3；失败即红，不 retry。
+  # 真 DevTools 的 `test:weapp` 需要本机工具链，仍走自托管 / pre-release，不在这个 job。
+  miniapp-runtime:
+    name: Miniapp runtime (real build + headless)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.24.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Miniapp runtime (weapp-vite build + headless)
+        working-directory: apps/miniapp
+        run: pnpm test:runtime
+
   build:
     name: Build (server + shared packages, admin if secrets available)
     needs: quality

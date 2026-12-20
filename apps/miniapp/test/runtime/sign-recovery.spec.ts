@@ -1,13 +1,19 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
-import type { RuntimeSessionSeed, SeedableRuntimeSession } from './runtime-session-seed'
+import type { RuntimeSessionSeed } from './runtime-session-seed'
 import { Buffer } from 'node:buffer'
-import { constants, createCipheriv, publicEncrypt, randomBytes } from 'node:crypto'
-import path from 'node:path'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
-import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
-import { installRuntimeWxRandomValues } from './sign-handshake-host-mocks'
+import {
+  bodyOf,
+  createRuntimeProject,
+  createRuntimeTestSession,
+  encryptAesKeyEnvelope,
+  failure,
+  rsaOaepEncrypt,
+  success,
+  waitFor,
+  withRuntimeSession,
+} from './harness'
 
 /**
  * R2-B 旧签名密钥丢失恢复 · miniapp **真实编译 + headless 模拟器**（weapp-vite/test）：
@@ -18,10 +24,7 @@ import { installRuntimeWxRandomValues } from './sign-handshake-host-mocks'
  * server 语义按真实 sign reset 契约手写（40119 meta / reset 清旧公钥）。
  */
 
-const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
-
-interface SessionLike extends SeedableRuntimeSession {
-  reLaunch: (route: string) => unknown
+interface SessionLike {
   getCurrentPages?: () => Array<{ route?: string }>
   callWxMethod: (name: string, ...args: unknown[]) => unknown
 }
@@ -77,45 +80,6 @@ const PROFILE = {
   nickName: 'Tester',
   description: '',
   age: null,
-}
-
-function success(data: unknown): string {
-  return JSON.stringify({ code: WalnutAdminConstAppResponseCode.SUCCESS, msg: 'ok', data })
-}
-
-function bodyOf(options: { data?: unknown }): Record<string, unknown> {
-  const raw = options.data
-  if (raw === undefined || raw === null || raw === '') return {}
-  if (typeof raw === 'string') {
-    try {
-      return JSON.parse(raw) as Record<string, unknown>
-    } catch {
-      return {}
-    }
-  }
-  if (typeof raw === 'object') return raw as Record<string, unknown>
-  return {}
-}
-
-function rsaOaepEncrypt(publicKeyPem: string, plaintext: Buffer): string {
-  return publicEncrypt(
-    { key: publicKeyPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' },
-    plaintext,
-  ).toString('base64')
-}
-
-function encryptAesKeyEnvelope(publicKeyPem: string, plaintext: string): string {
-  const key = randomBytes(32)
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
-  const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
-  const tag = cipher.getAuthTag()
-  return Buffer.from(
-    JSON.stringify({
-      cipher: ct.toString('base64'),
-      key: rsaOaepEncrypt(publicKeyPem, Buffer.concat([key, iv, tag])),
-    }),
-  ).toString('base64')
 }
 
 /* ---------------- host mocks 可观测状态 ---------------- */
@@ -218,18 +182,17 @@ function buildHostMocks() {
         resetBodies.push(bodyOf(options))
         if (resetDenyRemaining > 0) {
           resetDenyRemaining -= 1
-          return JSON.stringify({
-            code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
-            msg: '敏感操作需要确认',
-            data: null,
-            meta: {
+          return failure(
+            WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+            '敏感操作需要确认',
+            {
               needsVerification: true,
               level: 'account_critical',
               operationType: 'identity_manage',
               availableMethods: ['mfa'],
               preferredMethod: 'mfa',
             },
-          })
+          )
         }
         return success(true)
       },
@@ -266,11 +229,10 @@ function buildHostMocks() {
         profileGetCount += 1
         if (profileRejectExpiredSignature) {
           profileRejectExpiredSignature = false
-          return JSON.stringify({
-            code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
-            msg: 'signature expired',
-            data: null,
-          })
+          return failure(
+            WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
+            'signature expired',
+          )
         }
         return success(PROFILE)
       },
@@ -278,55 +240,26 @@ function buildHostMocks() {
   ]
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error('waitFor timed out')
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  }
-}
-
 /**
  * 渲染一个已登录页面：复用 runtime 种子（storage v2 + test keyring）与 reLaunch 钩子（在首次
  * 导航前种会话 + 安装 wx.getRandomValues）。
  */
 async function renderWithSession(route: string) {
-  const probe = await project!.renderPage('/pages/about/index')
-  const session = (probe.page as unknown as { session: SessionLike }).session
-  const proto = Object.getPrototypeOf(session) as {
-    reLaunch: (this: SessionLike, route: string) => unknown
-  }
-  const original = proto.reLaunch
-  proto.reLaunch = function (this: SessionLike, target: string) {
-    seedRuntimeSession(this, runtimeSeed!)
-    installRuntimeWxRandomValues(this)
-    return original.call(this, target)
-  }
-  await probe.close()
-  try {
-    const result = await project!.renderPage(route)
-    return {
-      result,
-      session: (result.page as unknown as { session: SessionLike }).session,
-    }
-  } finally {
-    proto.reLaunch = original
+  const result = await withRuntimeSession(
+    project!,
+    runtimeSeed!,
+    () => project!.renderPage(route),
+    { installRandomValues: true },
+  )
+  return {
+    result,
+    session: (result.page as unknown as { session: SessionLike }).session,
   }
 }
 
 beforeAll(async () => {
-  const artifact = await buildTestArtifact({
-    cwd: APP_ROOT,
-    configFile: 'weapp-vite.config.ts',
-  })
-  project = createTestProject({ artifact, host: { request: buildHostMocks() } })
-  runtimeSeed = await createRuntimeSessionSeed(
-    JSON.stringify({
-      accessToken: 'test-access-token',
-      sessionKey: 'test-session-key',
-      userName: 'tester',
-    }),
-  )
+  project = createRuntimeProject({ request: buildHostMocks() })
+  runtimeSeed = await createRuntimeTestSession()
 }, 180_000)
 
 beforeEach(() => {

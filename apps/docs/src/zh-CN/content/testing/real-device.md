@@ -1,0 +1,81 @@
+---
+docType: testing
+owner: testing
+---
+
+# 真机与真实运行时验证
+
+> **读这一页能回答**：什么算「真端」、什么只是模拟器；三套端各自有哪些真实运行时入口、前置条件与证据；发版前真机 checklist 怎么填。
+> **权威边界**：命令以各包 `package.json` 与 `apps/e2e/README.md` 为准；本页写口径、矩阵与未验边界。
+
+## 口径（先统一用词）
+
+| 名称                       | 是什么                                                      | 不等于                       |
+| -------------------------- | ----------------------------------------------------------- | ---------------------------- |
+| Web Chromium               | 真浏览器（Playwright 隔离 profile）                         | 真机 / 真微信                |
+| Desktop Electron           | 真壳（Windows 真窗口）                                      | 浏览器 E2E                   |
+| 微信开发者工具（DevTools） | 小程序**模拟器** + automator                                | 真微信客户端                 |
+| Android AVD                | **模拟器**（emulator）                                      | Android 真机                 |
+| 真机                       | 真微信客户端、Android 真机、iOS（如可用）、真实安装的桌面版 | 任何模拟器 / 单测 / API spec |
+
+**未验 ≠ 通过**：没有在真机 / 真端跑过的，就写「未验」；不要用单测、API spec、AVD 或 DevTools 截图代替真机结论。
+
+## 三套端真实运行时矩阵
+
+| 端                      | 入口                                                          | 环境 / 前置                                                              | 结果口径                                                     | 证据                                                                    |
+| ----------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Web                     | `pnpm walnut e2e:smoke` / `e2e:default` / 各 project          | 独立 PG/Redis、stage 产物、Chromium                                      | nightly / 本地真实浏览器                                     | `verification-artifacts/<date>-roundN/e2e/`（ignored）；公开媒体在 docs |
+| Desktop                 | `pnpm --filter @walnut/desktop test:loopback`、`test:smoke`   | Windows + Electron + 显示环境；smoke 需真后端                            | 壳层 / 接线 smoke；不进 CI                                   | 本地证据；不把业务 E2E 搬进 Desktop                                     |
+| miniapp · headless      | `pnpm --filter @walnut/miniapp test:runtime`                  | 仅 Node（真实 weapp-vite 编译 + 模拟器；无需 DevTools/DB）               | PR `miniapp-runtime` job                                     | CI 日志 / 本地日志                                                      |
+| miniapp · DevTools      | `pnpm --filter @walnut/miniapp test:weapp`                    | 先 `build:weapp` 出 `dist/app.json`；本机微信开发者工具 + CLI / 服务端口 | mock 冒烟 + gated 真实链路；strict 才可作证据                | 本地 / 自托管日志 + 截图                                                |
+| miniapp · 真微信        | 手工 checklist                                                | 真微信客户端、测试账号、可用后端 / 域名                                  | 发版前手工验收                                               | 脱敏截图 / 录屏 + 记录表                                                |
+| mobile · 单测           | `pnpm --filter @walnut/mobile-app test`                       | Node + jsdom                                                             | PR `quality`（affected）                                     | CI / 本地日志                                                           |
+| mobile · Maestro        | `pnpm --filter @walnut/mobile-app test:e2e:android`           | 已安装 APK + Maestro + AVD / 真机                                        | 首屏 smoke（`test/maestro/home.yaml`）                       | 本地日志 / 截图                                                         |
+| mobile · AVD / 真机链路 | 手工或 runner（全流程 tracked runner 仍待补）                 | `adb`、AVD / 真机、APK、后端地址（如 AVD 用 `10.0.2.2`）                 | 登录 / 握手 / 恢复等真实链路                                 | 本地证据；未进 CI                                                       |
+| mobile · native         | `./gradlew connectedDebugAndroidTest`（`SecureStoreTest.kt`） | Android 设备 / AVD                                                       | Keystore 安全存储仪器测试                                    | 本地日志；不进 CI                                                       |
+| Desktop 安装版          | 手工 checklist                                                | Windows 安装包 / `win-unpacked`                                          | 安装 / 升级 / 单实例 / 托盘 / 深链 / loopback 回退 / updater | 发版前证据                                                              |
+
+> nightly 的 `mobile` project 是 Web admin 在 Pixel 7 视口下的布局回归，**不是** mobile-app 客户端 E2E。
+
+## miniapp：runtime、DevTools 与 strict
+
+1. **`test:runtime`（PR 必跑）**：`vitest.runtime.config.ts` 的 `globalSetup`（`test/runtime/global-setup.ts`）调 `harness.buildRuntimeArtifact()` 只编译一次产物到 `.weapp-vite/test-artifacts/runtime`，各 spec 经 `harness.createRuntimeProject()` 复用；teardown 删除产物目录，避免陈旧产物。不要用裸 `vitest run test/runtime/x.spec.ts` 跑单文件（没有 globalSetup，会明确报缺少共享产物）。
+2. **`test:weapp`（DevTools automator）**：命令先 `build:weapp` 再跑 `vitest.e2e.config.ts`。两类 spec：mock 冒烟（`weapp.e2e.spec.ts`）与真实链路（`auth-wasm.e2e.spec.ts`，需 `MINIAPP_REAL_AUTH_E2E=1` + 本机后端 :3300 + DB/Redis）。缺 dist / DevTools CLI 时默认 `describe.skip`（exit 0），并打印 `SKIPPED ≠ PASS`。
+3. **strict 证据 run**：`MINIAPP_E2E_REQUIRE=1` 下任何 skip 原因都让对应 spec 在收集阶段失败（非零退出），包括缺 dist、缺 CLI、未开启 `MINIAPP_REAL_AUTH_E2E=1`。判据在 `test/e2e-gate.ts`，单测在 `test/node/e2e-gate.test.ts`；不要用默认宽松模式的「全 skipped」当证据。
+4. **真微信手工**：DevTools 通过不等于真机通过。发版前按下方 checklist 在真微信走登录 / 扫码 / 设备禁用等关键路径。
+5. **注意**：`test:weapp` 的 `build:weapp` 是未压缩产物，用于 automator；主包体积门禁看 `pnpm --filter @walnut/miniapp build`。DevTools 版本、基础库、dist 大小 / SHA 与后端 commit 都要记录。
+
+## mobile：单测、Maestro、AVD 与 native
+
+- `test` 覆盖逻辑 / 组件 / 路由 / 会话密钥 / 签名 / 错误码策略；测试 helper 统一从 `src/test-support.ts` 取，不再在 spec 内抄 `makeAccessToken` / `fakeClient` / `createFlushStore`。
+- `test:e2e:android` 是 Maestro 首屏 smoke（`test/maestro/home.yaml`），只证明安装包能启动到登录首屏；不代表完整登录 / 握手 / 恢复流程。
+- 完整 AVD / 真机链路的 tracked runner 尚未落地；当前以本地脚本 + 手工 checklist 为准，证据落 gitignored 的验收目录，不能把 Maestro 首屏绿写成全链路通过。
+- `SecureStoreTest.kt`（`infra/native/android/app/src/androidTest/...`）是 native 仪器测试，验证 Keystore 安全存储；用 `./gradlew connectedDebugAndroidTest` 跑，记录设备 / API 版本。
+- 真机 / AVD 记录：设备名 / 型号、Android 版本 / API、APK SHA、后端地址与 commit、账号（脱敏）、步骤结果、截图 / 录屏路径。
+
+## Desktop 与 Web
+
+- Desktop：`test`（壳层单测）随 turbo test；`test:loopback` 无后端，验证端口回退 / 诊断 / 深链 / clipboard 等；`test:smoke` 需真后端 + 真窗口。二者需要 Windows + 显示环境，不进 GitHub-hosted CI；发版前在 Windows 真壳 / 安装版走 checklist。
+- Web：Playwright 真 Chromium；nightly 矩阵覆盖 smoke / risk / network / pages / journey / mobile（Pixel 7 布局）。本地命令与排障见 [E2E 测试](/content/testing/e2e-testing)。
+- 真机 / 安装版验收：安装、升级、单实例、托盘、深链、loopback 回退、updater 等；不复制 Web 业务 E2E。
+
+## 发版前真机 checklist
+
+| 端      | 至少验证                                                                                                             | 记录                                                                      |
+| ------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| miniapp | 真微信登录（OTP / 密码按配置）、扫码 / 深链、设备绑定、设备被禁用 / 锁定页面、退出重登、`test:weapp` strict 证据     | 微信版本 / 基础库 / 设备、dist SHA / 大小、后端 commit、结果、截图 / 录屏 |
+| mobile  | 安装最新 APK、登录（OTP / OPAQUE / MFA）、会话密钥登记、资料 / 恢复页、设备禁用 / 锁定、退出重登、native SecureStore | 设备 / Android / API、APK SHA、后端地址 / commit、结果、证据              |
+| Desktop | 安装 / 启动、登录 / 退出、loopback、深链、托盘、单实例、updater                                                      | 安装包版本 / commit、机器 / 系统、结果、证据                              |
+| Web     | 最近一轮 nightly 全绿或本地 smoke / 关键 project 复跑                                                                | run 链接 / 日志、profile、commit                                          |
+
+## 未验清单（当前边界）
+
+- **真微信客户端**、**Android 真机**、**iOS**（如可用）、**Windows 安装版**的实际发版验收：未验。
+- `test:weapp` 在当前提交上的**全量** DevTools 读数未复核；已做的是 strict 负对照（缺 dist / 缺真实链路开关时非零退出）。
+- **mobile AVD 全流程 tracked runner**、**miniapp DevTools 的 nightly 自托管 job**：未落地。
+- `B3` 的错误码 / 流程影像：按 [错误码总览](/content/errors/) 与 [流程总览](/content/flows/) 的索引补齐；未采集的条目保持「未验」。
+- 低版本基础库 / 旧 Android WebView 兼容性：未系统验证。
+
+## 相关
+
+[测试总览](/content/testing/) ｜ [E2E 测试](/content/testing/e2e-testing) ｜ [证据与视频归档](/content/testing/evidence) ｜ [一推一测试](/content/testing/one-push-one-test) ｜ [三端闭环验证手册](/content/monorepo/three-end-closed-loop-verification)

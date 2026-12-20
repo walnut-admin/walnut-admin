@@ -15,6 +15,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createSessionStore } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
+import { makeAccessToken } from '@/test-support'
 import { createFetchHttpClient } from '../fetch-client'
 
 /**
@@ -30,20 +31,6 @@ const DEVICE_ID = `d1_${'f'.repeat(32)}`
 const SESSION_KEY = Buffer.from('fedcba9876543210fedcba9876543210').toString('base64')
 const UA = 'walnut-miniapp'
 const GRACE_MS = 120_000
-
-function makeAccessToken(sid: string): string {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
-  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    userId: 'user-1',
-    userName: 'tester',
-    sid,
-    realm: 'app',
-    ct: 'mobile-app',
-    mfaSetup: false,
-    mfaVerified: false,
-    exp: Math.floor(Date.now() / 1000) + 7200,
-  })}.sig`
-}
 
 type HeaderBag = IncomingMessage['headers']
 
@@ -528,7 +515,7 @@ describe('mobile V3R-02 · rotate 跨层（真实 runtime + SDK manager + 真实
     const store = createSessionStore(storage)
     store.setDeviceId(DEVICE_ID)
     store.setSession({
-      accessToken: makeAccessToken(SID),
+      accessToken: makeAccessToken({ sid: SID, expSeconds: 7200 }),
       refreshToken: 'rt-1',
       sessionKey: SESSION_KEY,
       userName: 'tester',

@@ -1,8 +1,6 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
-import path from 'node:path'
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
+import { createRuntimeProject, success } from './harness'
 
 /**
  * 组件页交互回归（Wot UI 是 uni-app 方言组件，事件值在 `event.detail`）。
@@ -14,34 +12,21 @@ import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
  *
  * 用 `renderComponent` 而不是 `renderPage`：页面挂到内存宿主页上，不触发 app.vue 的
  */
-const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
-
 let project: MiniProgramTestProject | undefined
 
 beforeAll(async () => {
-  const artifact = await buildTestArtifact({
-    cwd: APP_ROOT,
-    configFile: 'weapp-vite.config.ts',
-  })
   // app.vue 的 onLaunch 会拉一次语言包（i18n 基础，并行批次加入）；组件页本身不发请求。
   // 与 home.spec 同一口径 mock 该契约路由，保持本用例只验证组件交互。
-  project = createTestProject({
-    artifact,
-    host: {
-      request: [
-        {
-          url: /\/system\/locale\/message\/zh_CN$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () =>
-            JSON.stringify({
-              code: WalnutAdminConstAppResponseCode.SUCCESS,
-              msg: 'ok',
-              data: { 'components.title': '组件' },
-            }),
-        },
-      ],
-    },
+  // 构建产物由 vitest globalSetup 统一编译一次（见 harness.ts）。
+  project = createRuntimeProject({
+    request: [
+      {
+        url: /\/system\/locale\/message\/zh_CN$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () => success({ 'components.title': '组件' }),
+      },
+    ],
   })
 })
 

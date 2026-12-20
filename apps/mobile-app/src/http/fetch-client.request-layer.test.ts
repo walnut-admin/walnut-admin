@@ -1,12 +1,10 @@
 import { AuthRoutes } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
-import { createSessionStore } from '@/session/session'
-import { createMemoryStorage } from '@/session/storage'
-import { createTestSigningPort } from './__tests__/test-signing'
 import {
   accessTokenFor,
   authSuccess,
   bodyOf,
+  createFlushStore,
   createRecordingFetch,
   createTestStore,
   failure,
@@ -14,7 +12,8 @@ import {
   jsonResponse,
   success,
   TEST_NOW,
-} from './__tests__/test-utils'
+} from '@/test-support'
+import { createTestSigningPort } from './__tests__/test-signing'
 import { createFetchHttpClient } from './fetch-client'
 
 const BASE_URL = 'https://api.example/w/v1'
@@ -53,20 +52,6 @@ function createClient(
     ...(extra.onNotify === undefined ? {} : { onNotify: extra.onNotify }),
   })
   return { client, calls: recording.calls, signing }
-}
-
-function createFlushStore(realm: 'admin' | 'app' = 'admin') {
-  const flush = vi.fn(async () => undefined)
-  const store = createSessionStore({ ...createMemoryStorage(), flush })
-  store.setDeviceId(`d1_${'a'.repeat(32)}`)
-  store.setDeviceRsaKey('device-rsa-record')
-  store.setSession({
-    accessToken: accessTokenFor({ clientType: 'mobile-app', realm, userName: 'tester' }),
-    refreshToken: 'rt-1',
-    sessionKey: 'session-key-1',
-    userName: 'tester',
-  })
-  return { store, flush }
 }
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
@@ -144,7 +129,7 @@ describe('fetch-client × @walnut/request：响应码策略对齐', () => {
   it.each([40123, 40124])(
     '%s 终态：清 AT/RT/sessionKey + 清 MFA 标记 + await flush + 回调 expired',
     async (code) => {
-      const { store, flush } = createFlushStore()
+      const { store, flush } = createFlushStore({ withSession: true, withDevice: true })
       const cleared = vi.fn()
       const { client } = createClient(
         store,
@@ -299,7 +284,7 @@ describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预�
   })
 
   it('直接 client.refresh：网络错误按 clearOnFailure 决定清态/保留（旧失败矩阵保留）', async () => {
-    const kept = createFlushStore()
+    const kept = createFlushStore({ withSession: true, withDevice: true })
     const keptCleared = vi.fn()
     const keptClient = createClient(
       kept.store,
@@ -315,7 +300,7 @@ describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预�
     expect(kept.store.getSession()).not.toBeNull()
     expect(keptCleared).not.toHaveBeenCalled()
 
-    const cleared = createFlushStore()
+    const cleared = createFlushStore({ withSession: true, withDevice: true })
     const clearedCb = vi.fn()
     const clearedClient = createClient(
       cleared.store,

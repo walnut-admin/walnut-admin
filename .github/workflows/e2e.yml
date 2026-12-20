@@ -7,25 +7,25 @@ name: E2E (nightly)
 # - fork PR 拿不到 ENV_KEYS secret（没有解密后的 stage env 就构建不出 admin 产物）；
 # - 全量 E2E 的职责是「长尾 + 真实链路」的周期性证据，不是合并阻塞项。
 #
-# **矩阵：stack-per-profile**
-# - 五个 job 并行，每个 job 一个 profile（`smoke` / `risk` / `network` / `pages` / `journey`），
-#   `fail-fast: false`：一个 profile 红，其余 job 照跑（失败隔离）。前三个 job 覆盖改造前的
-#   default 面（`@network` 只由 network job 跑；risk 的 grepInvert 不变）；`pages` / `journey`
-#   是扩面批次（E4 / E5'）的 profile —— **spec 已落地**（`tests/pages/` 与 `tests/journey/`
-#   的 J1–J10），五个 job 现在是**预期绿**。历史说明保留：不要用 `if: false` / 空 spec
-#   把空 project 洗成绿；落地前那段时间它们确实以 "No tests found" 红过，那是诚实状态。
+# **矩阵：stack-per-profile + mobile device profile**
+# - 六个 job 并行：五个 stack profile（`smoke` / `risk` / `network` / `pages` / `journey`）各自一个
+#   job（`fail-fast: false`：一个 profile 红，其余 job 照跑），另加 `mobile` job —— 它是
+#   **device profile**（Pixel 7 视口 / UA），共用 default 栈（`.e2e` 根 / 3001 / 3002 / 4173），
+#   不是第 6 个 stack profile。`pages` / `journey` 是扩面批次（E4 / E5'）的 profile，spec 已落地
+#   （`tests/pages/` 与 `tests/journey/` 的 J1–J10），五个 stack job 现在是**预期绿**。不要用
+#   `if: false` / 空 spec 把空 project 洗成绿。
 # - 每个 job 独立 checkout + 独立 services（PG / Redis），天然隔离；`E2E_STACK_PROFILE` 决定库名、
 #   后端 / socket / 静态代理端口与基线目录（见 apps/e2e/scripts/stack-profiles.ts，单一真源）。
-#   五套 profile 的端口 / 库名 / IP 段 / 锁 key 互不重叠（单测钉住）。
-# - `--project=${{ matrix.profile }}` 与 profile 同名 1:1；`scripts/run.ts` 还会机械校验
-#   （命名 profile 跑别的 project 直接按退出码 2 拒绝），所以一个 job 不可能跑别的 profile 的用例。
+#   五套 stack profile 的端口 / 库名 / IP 段 / 锁 key 互不重叠（单测钉住）。
+# - `--project=${{ matrix.profile }}`：五个命名 stack profile 与同名 project 1:1（`scripts/run.ts`
+#   机械校验：命名 profile 跑别的 project 直接按退出码 2 拒绝）；`mobile` 用 `stack_profile: default`。
 #
 # **产物共享：prepare job**
 # - 改造前（R3）三个 matrix job 各自 install / `pnpm build` / 两处 stage 构建 —— 同一 commit、
 #   同一份 env 下产出的是**同一份**产物，等于付三遍机器时间（R3 实测：总机器时间约 3×）。
 # - 现在只有 **prepare** 一个 job 构建，产物经 artifact（`e2e-stage-bundle`，保留 1 天）广播给矩阵；
 #   matrix job 只做 install → download → playwright install → 测试。墙钟 ≈ prepare + 最慢 profile
-#   的用例时间 + 每个 job 的 install / download 固定开销；机器时间 ≈ 1× 构建 + 5× 测试。
+#   的用例时间 + 每个 job 的 install / download 固定开销；机器时间 ≈ 1× 构建 + 6× 测试（含 mobile）。
 # - bundle 清单（四个目录，缺任何一个是**运行时必炸**的硬前置，不是「顺手带上」）：
 #   · `apps/admin/dist-staging/` —— 静态代理伺服的根（apps/e2e/scripts/env.ts 的 ADMIN_DIST_DIR）；
 #   · `apps/server/dist-stage/` —— webServer 的 `start:stage` 入口（SERVER_DIST_DIR / SERVER_MAIN_FILE）；
@@ -201,13 +201,33 @@ jobs:
       fail-fast: false
       matrix:
         # pages / journey 是扩面批次（E4 / E5'）的 profile，spec 已落地（预期绿）。
-        # 五个 job 的基线缓存首轮均 miss → 各自全量 prepare + seal（见文件头「矩阵」一节）。
-        profile: [smoke, risk, network, pages, journey]
+        # 五个 stack job 的基线缓存首轮均 miss → 各自全量 prepare + seal（见文件头「矩阵」一节）。
+        # mobile 是 device profile：共用 default 栈，基线目录在 `.e2e` 根（artifact_dir）。
+        include:
+          - profile: smoke
+            stack_profile: smoke
+            artifact_dir: .e2e/smoke
+          - profile: risk
+            stack_profile: risk
+            artifact_dir: .e2e/risk
+          - profile: network
+            stack_profile: network
+            artifact_dir: .e2e/network
+          - profile: pages
+            stack_profile: pages
+            artifact_dir: .e2e/pages
+          - profile: journey
+            stack_profile: journey
+            artifact_dir: .e2e/journey
+          - profile: mobile
+            stack_profile: default
+            artifact_dir: .e2e
     env:
       # secrets 上下文不能出现在 `if` 里 → 绑到 job 级 env，在 step 的 shell 里判断（见文件头硬约束 1）
       ENV_KEYS: ${{ secrets.ENV_KEYS }}
-      # profile 决定库名 / 端口 / 基线目录 / IP 段（apps/e2e/scripts/stack-profiles.ts）
-      E2E_STACK_PROFILE: ${{ matrix.profile }}
+      # stack profile 决定库名 / 端口 / 基线目录 / IP 段（apps/e2e/scripts/stack-profiles.ts）；
+      # mobile 用 `default`（device profile 不是 stack profile）。
+      E2E_STACK_PROFILE: ${{ matrix.stack_profile }}
     services:
       # 独立数据栈：端口 / 凭据必须与 `apps/e2e/scripts/env.ts` **逐字一致**（那是唯一真源，
       # 两份 compose 也照它对齐）。这些是本机测试栈的固定明文，不是 secret。
@@ -334,13 +354,13 @@ jobs:
         uses: actions/cache@v6
         with:
           path: |
-            apps/e2e/.e2e/${{ matrix.profile }}/baseline.dump
-            apps/e2e/.e2e/${{ matrix.profile }}/baseline.manifest.json
-            apps/e2e/.e2e/${{ matrix.profile }}/baseline.credentials.json
+            apps/e2e/${{ matrix.artifact_dir }}/baseline.dump
+            apps/e2e/${{ matrix.artifact_dir }}/baseline.manifest.json
+            apps/e2e/${{ matrix.artifact_dir }}/baseline.credentials.json
           key: e2e-baseline-${{ matrix.profile }}-${{ needs.prepare.outputs.cache-key }}
 
-      # 每个 job 只跑与自己同名的 project（profile 与 project 1:1；scripts/run.ts 仍会机械校验）。
-      # 有缓存 ⇒ restore；没有（首跑 / dataKey 变）⇒ 全量 prepare + seal 兜底。
+      # 每个 job 只跑与自己同名的 project（命名 stack profile 与 project 1:1；mobile 是 device
+      # profile，走 default 栈）。有缓存 ⇒ restore；没有（首跑 / dataKey 变）⇒ 全量 prepare + seal 兜底。
       - name: Run e2e (${{ matrix.profile }})
         run: pnpm walnut e2e --project=${{ matrix.profile }}
 
@@ -372,5 +392,5 @@ jobs:
             apps/e2e/test-results/junit.xml
             apps/e2e/test-results/results.json
             apps/e2e/test-results/backend.log
-            apps/e2e/.e2e/${{ matrix.profile }}/stack.json
-            apps/e2e/.e2e/${{ matrix.profile }}/baseline.manifest.json
+            apps/e2e/${{ matrix.artifact_dir }}/stack.json
+            apps/e2e/${{ matrix.artifact_dir }}/baseline.manifest.json

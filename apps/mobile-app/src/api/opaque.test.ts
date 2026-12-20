@@ -3,10 +3,9 @@ import type { MobileOpaquePrimitives } from './opaque'
 import type { MobileHttpClient } from '@/http/fetch-client'
 import { Buffer } from 'node:buffer'
 import { describe, expect, it, vi } from 'vitest'
-import { accessTokenFor } from '@/http/__tests__/test-utils'
 import { FetchHttpError } from '@/http/fetch-client'
-import { createSessionStore, getSessionRealm } from '@/session/session'
-import { createMemoryStorage } from '@/session/storage'
+import { getSessionRealm } from '@/session/session'
+import { accessTokenFor, createFlushStore } from '@/test-support'
 import { createOpaqueApi, MobileOpaqueError, toMobileOpaqueError } from './opaque'
 
 const IDENTITY = { clientType: 'mobile-app' } as const
@@ -23,11 +22,6 @@ function createPostMock(handler: (url: string, data?: unknown) => unknown) {
     handler(config.url, config.data),
   )
   return { post, client: { post } as unknown as Pick<MobileHttpClient, 'post'> }
-}
-
-function createFlushStore() {
-  const flush = vi.fn(async () => undefined)
-  return { store: createSessionStore({ ...createMemoryStorage(), flush }), flush }
 }
 
 function createPrimitives(

@@ -2,7 +2,6 @@
 import type { App } from 'vue'
 import type { Router } from 'vue-router'
 import type { StoredAuthSession } from '@/session/session'
-import { Buffer } from 'node:buffer'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick } from 'vue'
 import { createMemoryHistory } from 'vue-router'
@@ -29,6 +28,7 @@ import {
 import { sessionStorageReady } from '@/http/http'
 import { createMobileRouter } from '@/router'
 import { mfaStepUpTracker } from '@/session/mfa-step-up'
+import { flushPromises, makeAccessToken, waitFor } from '@/test-support'
 
 /**
  * F3 登录页回归（真实组件 + 真实路由守卫挂载）：
@@ -39,24 +39,16 @@ import { mfaStepUpTracker } from '@/session/mfa-step-up'
  * - 冷启动未验证仍停在 MFA，已验证（本地 step-up 标记）可直接恢复首页。
  */
 
-function makeAccessToken(payload: Record<string, unknown>): string {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
-  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    userName: 'admin',
-    userId: 'u1',
-    realm: 'admin',
-    ct: 'mobile-app',
-    sid: 'sid-login-test',
-    mfaSetup: true,
-    mfaVerified: false,
-    exp: Math.floor(Date.now() / 1000) + 3600,
-    ...payload,
-  })}.sig`
-}
-
 function createMfaPendingSession(sid = 'sid-login-test'): StoredAuthSession {
   return {
-    accessToken: makeAccessToken({ sid }),
+    accessToken: makeAccessToken({
+      sid,
+      realm: 'admin',
+      userName: 'admin',
+      userId: 'u1',
+      mfaSetup: true,
+      mfaVerified: false,
+    }),
     refreshToken: 'rt-1',
     sessionKey: 'sk-1',
     userName: 'admin',
@@ -69,27 +61,14 @@ function createRotatedSession(sid = 'sid-login-test'): StoredAuthSession {
     ...createMfaPendingSession(sid),
     accessToken: makeAccessToken({
       sid,
+      realm: 'admin',
+      userName: 'admin',
+      userId: 'u1',
       mfaSetup: true,
       mfaVerified: false,
       iat: Math.floor(Date.now() / 1000),
     }),
     refreshToken: 'rt-2',
-  }
-}
-
-async function flushPromises(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  await nextTick()
-  await nextTick()
-}
-
-async function waitFor(check: () => boolean, timeoutMs = 3000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (!check()) {
-    if (Date.now() > deadline) {
-      throw new Error('waitFor timed out')
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10))
   }
 }
 
@@ -332,7 +311,13 @@ describe('登录页 completeLogin · F3：mfa/status 失败不得伪装已登录
   it('sign v3：无 MFA 登录先 ensure 登记再进首页；登记失败（非 fresh）→ 清会话留在登录页提示重登', async () => {
     // mfaSetup=false → 登录完成直接回首页（不走 MFA 步骤）；此时才应 ensure 登记。
     const session: StoredAuthSession = {
-      accessToken: makeAccessToken({ sid: 'sid-v3-login', mfaSetup: false }),
+      accessToken: makeAccessToken({
+        sid: 'sid-v3-login',
+        realm: 'admin',
+        userName: 'admin',
+        userId: 'u1',
+        mfaSetup: false,
+      }),
       refreshToken: 'rt-1',
       sessionKey: 'sk-1',
       userName: 'admin',

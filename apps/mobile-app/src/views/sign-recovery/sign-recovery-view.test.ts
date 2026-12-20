@@ -9,6 +9,7 @@ import { http, sessionApi, sessionStore } from '@/api'
 import { resetMobileSignRecoveryForTests, showMobileSignRecovery } from '@/http/business/flows'
 import { FetchHttpError } from '@/http/errors'
 import { sessionStorageReady } from '@/http/http'
+import { flushPromises } from '@/test-support'
 import SignRecoveryView from './index.vue'
 
 /**
@@ -18,12 +19,6 @@ import SignRecoveryView from './index.vue'
  * - 错码留在页面可重试、绝不伪造成功；
  * - 无可用 MFA → 只能「退出并重新登录」（signout + 回登录页）。
  */
-
-async function flushPromises(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  await nextTick()
-  await nextTick()
-}
 
 let mountedApp: App | null = null
 let mountedContainer: HTMLElement | null = null

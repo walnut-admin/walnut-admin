@@ -3,13 +3,12 @@ import { AuthRoutes, SystemEndpointRoutes, WalnutAdminConstAuthHeaderKeys } from
 import { buildSignV2Raw, MINIAPP_SIGN_UA } from '@walnut/sign-sdk/protocol'
 import { deriveSignV2RequestKey } from '@walnut/sign-sdk/request'
 import { describe, expect, it, vi } from 'vitest'
-import { createSessionStore, getSessionRealm } from '@/session/session'
-import { createMemoryStorage } from '@/session/storage'
-import { createTestSigningPort, TEST_AES_KEY } from './__tests__/test-signing'
+import { getSessionRealm } from '@/session/session'
 import {
   accessTokenFor,
   authSuccess,
   bodyOf,
+  createFlushStore,
   createRecordingFetch,
   createTestStore,
   failure,
@@ -17,7 +16,8 @@ import {
   jsonResponse,
   success,
   TEST_NOW,
-} from './__tests__/test-utils'
+} from '@/test-support'
+import { createTestSigningPort, TEST_AES_KEY } from './__tests__/test-signing'
 import { MobileRealmEndpointError } from './clientType'
 import { createFetchHttpClient, FetchHttpError } from './fetch-client'
 
@@ -47,38 +47,6 @@ function createClient(
     responseSign: null,
   })
   return { client, calls: recording.calls, signing }
-}
-
-/** 带 flush 探针的 store：验证刷新 / 登出 / 清态会把异步安全存储写完。 */
-function createFlushStore(
-  options: {
-    realm?: 'admin' | 'app'
-    withSession?: boolean
-  } = {},
-): {
-  store: ReturnType<typeof createSessionStore>
-  flush: ReturnType<typeof vi.fn>
-} {
-  const flush = vi.fn(async () => undefined)
-  const base = createMemoryStorage()
-  const store = createSessionStore({ ...base, flush })
-  store.setDeviceId(`d1_${'a'.repeat(32)}`)
-  store.setDeviceRsaKey('device-rsa-record')
-
-  if (options.withSession !== false) {
-    store.setSession({
-      accessToken: accessTokenFor({
-        clientType: 'mobile-app',
-        realm: options.realm ?? 'admin',
-        userName: 'tester',
-      }),
-      refreshToken: 'rt-1',
-      sessionKey: 'session-key-1',
-      userName: 'tester',
-    })
-  }
-
-  return { store, flush }
 }
 
 /**
@@ -352,7 +320,7 @@ describe('fetch-client：body RT 与刷新', () => {
   })
 
   it('refresh 成功后 await 会话存储 flush（新 RT 先落盘）', async () => {
-    const { store, flush } = createFlushStore()
+    const { store, flush } = createFlushStore({ withSession: true, withDevice: true })
     const nextAt = accessTokenFor({
       clientType: 'mobile-app',
       realm: 'admin',
@@ -601,7 +569,7 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
   })
 
   it('signout 失败也保证本地清态，并 await flush', async () => {
-    const { store, flush } = createFlushStore()
+    const { store, flush } = createFlushStore({ withSession: true, withDevice: true })
     const { client } = createClient(store, () => jsonResponse(failure(50000, 'server error'), 500))
 
     await expect(client.signout()).resolves.toBeUndefined()
@@ -613,7 +581,7 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
   })
 
   it('终态 401 清态后 await flush', async () => {
-    const { store, flush } = createFlushStore()
+    const { store, flush } = createFlushStore({ withSession: true, withDevice: true })
     const { client } = createClient(store, () =>
       jsonResponse(failure(40121, 'client mismatch'), 401),
     )
@@ -625,7 +593,11 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
   })
 
   it('mfa verify 返回 40102：清会话并 await flush（登录页据此退回登录步骤）', async () => {
-    const { store, flush } = createFlushStore({ realm: 'admin' })
+    const { store, flush } = createFlushStore({
+      realm: 'admin',
+      withSession: true,
+      withDevice: true,
+    })
     const cleared = vi.fn()
     const { client } = createClient(
       store,

@@ -1,15 +1,11 @@
 import type { DeviceRegistrationPort } from './device'
-import type { MobileHttpClient } from '@/http/fetch-client'
 import { describe, expect, it, vi } from 'vitest'
 import { createSessionStore } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
+import { createFakeClient } from '@/test-support'
 import { buildDeviceInitialPayload, createDeviceApi, readWindowViewport } from './device'
 
 const DEVICE_ID = `d1_${'b'.repeat(32)}`
-
-function fakeClient(): Pick<MobileHttpClient, 'post'> {
-  return { post: vi.fn() } as unknown as Pick<MobileHttpClient, 'post'>
-}
 
 function createPort(response: { deviceId: string } = { deviceId: DEVICE_ID }) {
   const initial = vi.fn(
@@ -52,7 +48,7 @@ describe('createDeviceApi.ensureRegistered', () => {
     store.setDeviceId(DEVICE_ID)
     const { port, initial } = createPort()
 
-    const api = createDeviceApi({ client: fakeClient(), store, port })
+    const api = createDeviceApi({ client: createFakeClient().client, store, port })
 
     await expect(api.ensureRegistered()).resolves.toBe(DEVICE_ID)
     expect(initial).not.toHaveBeenCalled()
@@ -62,7 +58,7 @@ describe('createDeviceApi.ensureRegistered', () => {
     const store = createSessionStore(createMemoryStorage())
     const { port, initial } = createPort()
 
-    const api = createDeviceApi({ client: fakeClient(), store, port })
+    const api = createDeviceApi({ client: createFakeClient().client, store, port })
 
     await expect(api.ensureRegistered()).resolves.toBe(DEVICE_ID)
     expect(initial).toHaveBeenCalledTimes(1)
@@ -74,7 +70,7 @@ describe('createDeviceApi.ensureRegistered', () => {
     store.setDeviceId('legacy-fingerprint')
     const { port, initial } = createPort()
 
-    const api = createDeviceApi({ client: fakeClient(), store, port })
+    const api = createDeviceApi({ client: createFakeClient().client, store, port })
 
     await api.ensureRegistered()
     expect(initial).toHaveBeenCalledTimes(1)
@@ -85,7 +81,7 @@ describe('createDeviceApi.ensureRegistered', () => {
     const store = createSessionStore(createMemoryStorage())
     const { port } = createPort({ deviceId: 'not-a-device' })
 
-    const api = createDeviceApi({ client: fakeClient(), store, port })
+    const api = createDeviceApi({ client: createFakeClient().client, store, port })
 
     await expect(api.ensureRegistered()).rejects.toMatchObject({ code: 'invalid-device-id' })
     expect(store.getDeviceId()).toBe('')

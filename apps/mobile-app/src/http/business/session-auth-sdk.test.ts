@@ -3,11 +3,11 @@ import type { SessionClearedReason } from './session'
 import { AuthRoutes } from '@walnut/contract'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestSigningPort, TEST_AES_KEY, TEST_HKDF_INFO } from '@/http/__tests__/test-signing'
-import { accessTokenFor, authSuccess, makeJwt, TEST_NOW } from '@/http/__tests__/test-utils'
 import { FetchHttpError } from '@/http/errors'
 import { mfaStepUpTracker } from '@/session/mfa-step-up'
 import { applyAuthResponse, createSessionStore, SESSION_STORAGE_KEYS } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
+import { accessTokenFor, authSuccess, makeJwt, TEST_NOW } from '@/test-support'
 import { createMobileSessionBridge } from './session'
 
 /**

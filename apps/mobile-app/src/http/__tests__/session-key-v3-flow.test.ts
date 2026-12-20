@@ -18,6 +18,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createSessionStore } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
+import { makeAccessToken } from '@/test-support'
 import { createFetchHttpClient } from '../fetch-client'
 
 /**
@@ -37,20 +38,6 @@ const AES_KEY = 'v3-http-flow-aes-key-0123456789'
 const SESSION_KEY = Buffer.from('0123456789abcdef0123456789abcdef').toString('base64')
 const HKDF_INFO = 'walnut-admin-api-sign-v1'
 const UA = 'walnut-miniapp'
-
-function makeAccessToken(sid: string, expSeconds = Math.floor(Date.now() / 1000) + 3600): string {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
-  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    userId: 'user-1',
-    userName: 'tester',
-    sid,
-    realm: 'app',
-    ct: 'mobile-app',
-    mfaSetup: false,
-    mfaVerified: false,
-    exp: expSeconds,
-  })}.sig`
-}
 
 type HeaderBag = IncomingMessage['headers']
 
@@ -523,7 +510,7 @@ describe('mobile Sign v3 · 请求层端到端（真实 fetch + 真实 P-256 + �
           return
         }
         sendSuccess(res, record, {
-          accessToken: makeAccessToken(SID),
+          accessToken: makeAccessToken({ sid: SID }),
           refreshToken: `rt-next-${refreshToken}`,
           clientType: 'mobile-app',
         })
@@ -575,7 +562,7 @@ describe('mobile Sign v3 · 请求层端到端（真实 fetch + 真实 P-256 + �
     const store = createSessionStore(storage)
     store.setDeviceId(DEVICE_ID)
     store.setSession({
-      accessToken: makeAccessToken(SID),
+      accessToken: makeAccessToken({ sid: SID }),
       refreshToken: 'rt-1',
       sessionKey: SESSION_KEY,
       userName: 'tester',

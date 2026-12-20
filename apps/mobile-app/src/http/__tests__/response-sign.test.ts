@@ -2,9 +2,9 @@ import type { MobileSigningPort } from '@/crypto/mobile-crypto-session'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { createRecordingFetch, createTestStore, headerOf } from '@/test-support'
 import { createFetchHttpClient } from '../fetch-client'
 import { createTestSigningPort } from './test-signing'
-import { createRecordingFetch, createTestStore, headerOf } from './test-utils'
 
 /**
  * mobile-app 响应签名端到端（Round7 task-54）：真实 `createFetchHttpClient` 组合根 +

@@ -1,7 +1,6 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
 import { Buffer } from 'node:buffer'
 import { createHash, createPublicKey, verify as cryptoVerify, randomBytes } from 'node:crypto'
-import path from 'node:path'
 import {
   WalnutAdminConstAppResponseCode as Code,
   WalnutAdminConstAppTokenKey,
@@ -13,11 +12,16 @@ import {
   parseSignV3Envelope,
 } from '@walnut/sign-sdk/protocol'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
 import {
-  createSignHandshakeHostMocks,
+  bodyOf,
+  createRuntimeProject,
+  failure,
   installRuntimeWxRandomValues,
-} from './sign-handshake-host-mocks'
+  makeAccessToken,
+  success,
+  waitFor,
+} from './harness'
+import { createSignHandshakeHostMocks } from './sign-handshake-host-mocks'
 
 /**
  * Sign v3（会话 P-256）真实编译产物 headless 验证（weapp-vite/test；非 DevTools / 真机）：
@@ -26,8 +30,6 @@ import {
  * - sign-free 的 challenge/register 不带 `X-Sign`；私钥封存在 wxEncryptedStorage 独立槽（密文无 JWK 明文）；
  * - observe（recommended=2）不登记、已登录请求保持 v2；40127 终态清本地 key / 会话并回登录页。
  */
-
-const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
 
 const SID = 'c'.repeat(32)
 const USER_ID = 'user-v3'
@@ -64,44 +66,6 @@ let permissionsCalls = 0
 let popVerified = false
 let registered: { kid: string; spki: string } | null = null
 let challenge: { id: string; challenge: string; issuedAt: number; expiresAt: number } | null = null
-
-function success(data: unknown): string {
-  return JSON.stringify({ code: Code.SUCCESS, msg: 'ok', data })
-}
-
-function failure(code: number, msg: string, meta?: Record<string, unknown>): string {
-  return JSON.stringify({ code, msg, data: null, ...(meta === undefined ? {} : { meta }) })
-}
-
-function bodyOf(options: { data?: unknown }): Record<string, unknown> {
-  const raw = options.data
-  if (raw === undefined || raw === null || raw === '') return {}
-  if (typeof raw === 'string') {
-    try {
-      return JSON.parse(raw) as Record<string, unknown>
-    } catch {
-      return {}
-    }
-  }
-  if (typeof raw === 'object') return raw as Record<string, unknown>
-  return {}
-}
-
-function accessTokenFor(sid: string): string {
-  const payload = Buffer.from(
-    JSON.stringify({
-      userId: USER_ID,
-      userName: 'v3tester',
-      realm: 'admin',
-      ct: 'miniapp',
-      sid,
-      mfaSetup: false,
-      mfaVerified: false,
-    }),
-    'utf8',
-  ).toString('base64url')
-  return `header.${payload}.signature`
-}
 
 function sha256Hex(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex')
@@ -229,7 +193,15 @@ function requestMocks() {
       statusCode: 200,
       response: () =>
         success({
-          accessToken: accessTokenFor(SID),
+          accessToken: makeAccessToken({
+            userId: USER_ID,
+            userName: 'v3tester',
+            realm: 'admin',
+            ct: 'miniapp',
+            sid: SID,
+            mfaSetup: false,
+            mfaVerified: false,
+          }),
           refreshToken: REFRESH_TOKEN,
           sessionKey: SESSION_KEY,
           clientType: 'miniapp',
@@ -365,14 +337,6 @@ function requestMocks() {
   ]
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 60_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error('waitFor timed out')
-    await new Promise((resolve) => setTimeout(resolve, 25))
-  }
-}
-
 function headerOf(log: RequestLog, name: string): string | undefined {
   const target = name.toLowerCase()
   for (const [key, value] of Object.entries(log.header ?? {})) {
@@ -453,14 +417,7 @@ async function submitOtpLogin(
 }
 
 beforeAll(async () => {
-  const artifact = await buildTestArtifact({
-    cwd: APP_ROOT,
-    configFile: 'weapp-vite.config.ts',
-  })
-  project = createTestProject({
-    artifact,
-    host: { request: requestMocks() },
-  })
+  project = createRuntimeProject({ request: requestMocks() })
 })
 
 beforeEach(() => {
@@ -476,7 +433,7 @@ describe('登录后 Sign v3 真实编译产物（weapp-vite/test）', () => {
     const { session, close } = await submitOtpLogin(project!)
     try {
       // 1) 等 ensure 完成（register 成功）并等到 /auth/permissions 发出。
-      await waitFor(() => registered !== null && permissionsCalls > 0)
+      await waitFor(() => registered !== null && permissionsCalls > 0, 60_000)
       const logs = logsOf(session)
 
       const challengeLogs = logs.filter((log) => isSessionKeyLog(log, 'challenge'))
@@ -530,7 +487,7 @@ describe('登录后 Sign v3 真实编译产物（weapp-vite/test）', () => {
       await waitFor(() => {
         const current = session.getCurrentPages?.().at(-1)?.route ?? ''
         return current.includes('home')
-      })
+      }, 60_000)
     } finally {
       await close()
     }
@@ -547,6 +504,7 @@ describe('登录后 Sign v3 真实编译产物（weapp-vite/test）', () => {
             (log) =>
               log.url.includes('/auth/permissions') && headerOf(log, 'x-sign-version') === '2',
           ),
+        60_000,
       )
       const logs = logsOf(session)
       expect(statusCalls).toBeGreaterThanOrEqual(1)
@@ -575,7 +533,7 @@ describe('登录后 Sign v3 真实编译产物（weapp-vite/test）', () => {
     const { session, close } = await submitOtpLogin(project!)
     try {
       // 注册成功且 v3 请求发出（随后服务端 40127）。
-      await waitFor(() => registered !== null && permissionsCalls > 0)
+      await waitFor(() => registered !== null && permissionsCalls > 0, 60_000)
       // 终态清理：ACCESS / 会话密钥槽都被清掉，并 reLaunch 回登录页。
       await waitFor(() => {
         const access = session.callWxMethod('getStorageSync', ACCESS_KEY)

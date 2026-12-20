@@ -1,10 +1,10 @@
 import type { DeviceApi } from './device'
 import type { MobileHttpClient } from '@/http/fetch-client'
 import { describe, expect, it, vi } from 'vitest'
-import { accessTokenFor } from '@/http/__tests__/test-utils'
 import { FetchHttpError } from '@/http/fetch-client'
 import { createSessionStore, getSessionRealm } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
+import { accessTokenFor, createFlushStore } from '@/test-support'
 import { createOtpApi, isLoginIdentifierValid, MobileOtpError, toMobileOtpError } from './otp'
 
 const IDENTITY = { clientType: 'mobile-app' } as const
@@ -26,11 +26,6 @@ function createPostMock(handler: (url: string, data?: unknown) => unknown): {
 
 function createStore() {
   return createSessionStore(createMemoryStorage())
-}
-
-function createFlushStore() {
-  const flush = vi.fn(async () => undefined)
-  return { store: createSessionStore({ ...createMemoryStorage(), flush }), flush }
 }
 
 describe('otp send', () => {

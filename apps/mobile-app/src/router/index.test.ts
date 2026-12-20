@@ -2,7 +2,6 @@
 import type { App } from 'vue'
 import type { MobileProfile } from '@/api/profile'
 import type { StoredAuthSession } from '@/session/session'
-import { Buffer } from 'node:buffer'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 import { createMemoryHistory } from 'vue-router'
@@ -10,6 +9,7 @@ import { profileApi, sessionStore } from '@/api'
 import AppView from '@/App.vue'
 import { sessionStorageReady } from '@/http/http'
 import { MFA_STEP_UP_STORAGE_KEY, mfaStepUpTracker } from '@/session/mfa-step-up'
+import { flushPromises, makeAccessToken, waitFor } from '@/test-support'
 import { createMobileRouter } from './index'
 
 const PROFILE = {
@@ -30,22 +30,14 @@ function seedSession(): void {
   })
 }
 
-function makeAccessToken(payload: Record<string, unknown>): string {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
-  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    userName: 'admin',
-    userId: 'u1',
-    realm: 'admin',
-    exp: Math.floor(Date.now() / 1000) + 3600,
-    ...payload,
-  })}.sig`
-}
-
 /** 已建立会话但 AT 仍声明需要 MFA（mfaSetup=true, mfaVerified=false）。 */
 function seedMfaPendingSession(options: { sid?: string; exp?: number } = {}): StoredAuthSession {
   const session = {
     accessToken: makeAccessToken({
       sid: options.sid ?? 'sid-mfa-1',
+      realm: 'admin',
+      userName: 'admin',
+      userId: 'u1',
       mfaSetup: true,
       mfaVerified: false,
       ...(options.exp !== undefined ? { exp: options.exp } : {}),
@@ -56,21 +48,6 @@ function seedMfaPendingSession(options: { sid?: string; exp?: number } = {}): St
   }
   sessionStore.setSession(session)
   return session
-}
-
-async function flushPromises(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  await Promise.resolve()
-}
-
-async function waitFor(check: () => boolean, timeoutMs = 2000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (!check()) {
-    if (Date.now() > deadline) {
-      throw new Error('waitFor timed out')
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
 }
 
 let mountedApp: App | null = null
@@ -206,6 +183,9 @@ describe('移动端路由守卫（/profile）', () => {
       ...session,
       accessToken: makeAccessToken({
         sid: 'sid-stepup',
+        realm: 'admin',
+        userName: 'admin',
+        userId: 'u1',
         mfaSetup: true,
         mfaVerified: false,
         iat: Math.floor(Date.now() / 1000),
