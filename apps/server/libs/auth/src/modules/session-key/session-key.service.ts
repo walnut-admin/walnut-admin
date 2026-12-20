@@ -614,7 +614,9 @@ export class AuthSessionKeyService {
 
       const retireAt = now + SIGN_V3_ROTATE_GRACE_MS
       const retained = pruneExpiredRetiringKeys(existing.keys, now).map((key) =>
-        key.kid === existing.activeKid ? { ...key, state: RECORD_RETIRING, retireAt } : key,
+        key.kid === existing.activeKid
+          ? Object.assign({}, key, { state: RECORD_RETIRING, retireAt })
+          : key,
       )
       const newKey: IWalnutAuthSessionKeyRecord = {
         kid: parsedKey.kid,

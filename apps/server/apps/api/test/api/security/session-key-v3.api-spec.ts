@@ -320,6 +320,30 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
       required: false,
     })
 
+    // MFA-pending 登录死锁回归：status 为 MFAFree 只读端点 —— fresh MFA-pending 会话在
+    // off 下也能安全读取（20000，registration.allowed=false），不再 40115 触发全局 MFA effect。
+    const pendingStatusRes = await pendingClient.root(
+      'GET',
+      pendingClient.apiPath('/auth/session-key/status'),
+    )
+    expectOk(pendingStatusRes, 'MFA-pending status under off (MFAFree)')
+    const pendingStatus = bodyOf<{
+      key: { state: string }
+      registration: { allowed: boolean; reason: string }
+      signVersions: { mode: string }
+    }>(pendingStatusRes).data
+    expect(pendingStatus.key.state).toBe('none')
+    expect(pendingStatus.registration).toEqual({ allowed: false, reason: 'v3_disabled' })
+    expect(pendingStatus.signVersions.mode).toBe('off')
+
+    // status MFAFree 不泄漏登记能力：MFA-pending 的 challenge 仍被 MFA guard 拒绝（不能登记 sk1）。
+    const pendingChallenge = await pendingClient.root(
+      'POST',
+      pendingClient.apiPath('/auth/session-key/challenge'),
+      { purpose: 'register' },
+    )
+    expect([40114, 40115]).toContain(bodyOf(pendingChallenge).code)
+
     // v2 回归：off 只拒 v3，v2 已认证请求仍通过
     expectOk(await api.root('GET', api.apiPath('/auth/permissions')), 'v2 under v3 off')
   })
@@ -693,7 +717,7 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
       sessionKeys: {
         ...record!.sessionKeys,
         keys: record!.sessionKeys.keys.map((key) =>
-          key.kid === keyA.kid ? { ...key, retireAt: Date.now() - 1_000 } : key,
+          key.kid === keyA.kid ? Object.assign({}, key, { retireAt: Date.now() - 1_000 }) : key,
         ),
       },
     }
@@ -733,12 +757,51 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
 
     // 真正的 fresh pending 会话（pendingClient：同一账号另一设备，未 seed verified cache、
     // state=none、createdAt 在 5min 内）→ 唯一宽限：v2 调 MFAFree `/auth/mfa/status` → 20000。
+    // status 为 MFAFree：MFA-pending 可安全读取（required 下 v2 fresh pending 宽限），不触发 40115。
+    const pendingStatusRes = await pendingClient.root(
+      'GET',
+      pendingClient.apiPath('/auth/session-key/status'),
+    )
+    expectOk(pendingStatusRes, 'MFA-pending status under required (MFAFree)')
+    const pendingStatus = bodyOf<{
+      key: { state: string }
+      registration: { allowed: boolean; reason: string }
+      signVersions: { mode: string; accepted: number[]; required: boolean }
+    }>(pendingStatusRes).data
+    expect(pendingStatus.key.state).toBe('none')
+    expect(pendingStatus.registration).toEqual({
+      allowed: false,
+      reason: 'register_not_fresh',
+    })
+    expect(pendingStatus.signVersions).toEqual({
+      mode: 'required',
+      accepted: [3],
+      recommended: 3,
+      required: true,
+    })
+    // MFA-pending 仍不能登记：challenge / register 仍受 MFA guard 保护（status MFAFree 不放行登记）。
+    const pendingChallenge = await pendingClient.root(
+      'POST',
+      pendingClient.apiPath('/auth/session-key/challenge'),
+      { purpose: 'register' },
+    )
+    expect([40114, 40115]).toContain(bodyOf(pendingChallenge).code)
+
     expectOk(
       await pendingClient.root('GET', pendingClient.apiPath('/auth/mfa/status')),
       'fresh MFA-pending session may use v2 on /auth/mfa/status under required',
     )
     // 该会话完成 MFA（verified cache 命中）后：AT 仍 mfaVerified=false（设备不信任）也必须拒 → 40125
     await pendingClient.seedMfaVerifiedCache(pendingFixture.userId)
+    // MFA 完成后（verified cache 命中）：status 预检 registration.allowed=true（fresh 窗口内可登记）。
+    const postMfaStatusRes = await pendingClient.root(
+      'GET',
+      pendingClient.apiPath('/auth/session-key/status'),
+    )
+    expectOk(postMfaStatusRes, 'post-MFA untrusted status allowed')
+    expect(
+      bodyOf<{ registration: { allowed: boolean } }>(postMfaStatusRes).data.registration.allowed,
+    ).toBe(true)
     const postMfaV2 = await pendingClient.root('GET', pendingClient.apiPath('/auth/mfa/status'))
     expect(bodyOf(postMfaV2).code).toBe(40125)
     expect(bodyOf(postMfaV2).meta?.reason).toBe('v3_required')
