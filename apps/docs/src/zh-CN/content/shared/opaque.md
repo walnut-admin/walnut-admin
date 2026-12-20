@@ -244,17 +244,13 @@ sequenceDiagram
 
 ## 补充说明
 
-### ExportKey
+### exportKey
 
-在通过 OPAQUE 协议完成登录认证后，前端还会获得一个由协议导出的 **Export Key**。
+登录完成后，客户端持有一个 64B（base64url 86 字符）的 **exportKey**。它的定位是**客户端加密根**，与签名根 `sessionKey` 分离：
 
-根据 OPAQUE 协议的设计说明，该 `Export Key` 可作为后续安全能力的基础，例如：
+- **来源**：OPAQUE 用 `finishOpaqueLogin().exportKey`（客户端本地导出，账号 + 口令稳定）；其他认证方式（OTP / OAuth / 微信 / QR / device claim）成功后由客户端本地 CSPRNG 生成。
+- **服务端不参与**：登录响应 / SSE / OpenAPI 不含该字段；服务端不签发、不知道它。
+- **当前用途**：客户端内存态保留（refresh / rotate 保留、登出清除）。本地持久 vault 暂未按登录方式分叉、把 exportKey 接成 KEK 根（高价值 vault 走统一 app 级解锁或设备根），KEK 方案待后续拍板；`@walnut/crypto-sdk` 提供通用 `deriveExportKeySubkey`（HKDF，分域）供后续消费。
+- **不参与签名**：不得把它当签名 key，也不得派生 `sk1-` / `pk1-` 私钥；它也不是 E2E 密钥。
 
-- 用于 **端到端加密（End-to-End Encryption, E2EE）**
-- 派生会话级别的对称密钥
-- 用于客户端与客户端，或客户端与服务端之间的加密通信
-
-在当前项目中，该能力尚未实际启用，`Export Key` 仅作为登录流程中的一个可扩展产物保留，并未参与现有的业务逻辑。
-
-不过，从安全架构角度来看，`Export Key` 为系统提供了进一步增强安全性的可能性。
-对于对密码学或端到端加密感兴趣的读者，可以基于该 Key 深入探索 OPAQUE 在 **零知识认证 + E2EE** 场景下的应用，这也是该协议中一个非常有价值且具有扩展潜力的设计点。
+> 依据：[签名与加密体系](/content/shared/sign) 的材料表与 [ADR 0053](/content/adr/0053-client-sdk-four-packages-and-session-key-policies) §6；客户端状态见 `apps/admin/src/store/modules/user/login-export-key.ts`、`apps/miniapp/src/utils/export-key.ts`、`apps/mobile-app/src/session/session.ts`。

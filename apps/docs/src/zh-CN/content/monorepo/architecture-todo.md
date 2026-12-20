@@ -27,20 +27,21 @@ owner: lead
 - **签名协议收口**：`@walnut/sign-sdk` 拆 `/protocol`、`/request`、`/response`；原语（SHA / HMAC / HKDF / base64 / `exportKey`）归 `@walnut/crypto-sdk`；SignGuard 拆分为 v2 / v3 / v3-pre。
 - **v3 / pre-auth / 响应签 v3**：每会话 P-256（`sk1-`）、设备级 `pk1-` / `v3-pre`、`resp-v3` / 错误壳 / 设备绑定 / Policy Center `auth.response-sign.runtime` 已落盘，开关默认 `off`；见 [签名与加密体系](/content/shared/sign)。
 - **设备身份 SDK 三端收编**：admin / desktop、miniapp、mobile 已切 `@walnut/device-identity-sdk`，旧 PoP / v1 解包 / RSA 生命周期副本已删或降为 adapter（ADR 0056 已 Accepted）。
-- **错误表现策略包与三端 UI**：`@walnut/error-presentation` 已建包（90 码 BASE + 三端 override + 变体 + 会话终态 + resolver；包自测 125 tests）并接入 Web+Desktop / miniapp / mobile；40117 CAP 回退、40118 锁屏、40102 原因、40119 step-up、40114/15 落点、40606/40607 设备页已落盘；见 [错误码总览](/content/errors/)。
-- **影像归档**：三套端真实截图 **50 张 / 11 个码**；未采集清单（59 个有 UI 码共用组件未逐个截屏、视频未采、OAuth / QR / WebAuthn、native 40118/40119 等）如实列在 [错误码影像归档](/content/errors/evidence#gaps)。
-- **D2 测试基建与测试章节**：miniapp runtime 共享 harness（`test:runtime` 单次编译、文件并行；落地读数 48–53s）、mobile `test-support.ts` helper 统一、`test:weapp` strict 门禁、PR CI `miniapp-runtime` job、nightly 加 mobile；测试章节覆盖总览 / 三套端架构 / 功能 / 集成 / E2E / 一推一测试 / 真机 / 证据 / 如何新增；见 [测试总览](/content/testing/)。
+- **错误表现策略包与三端 UI**：`@walnut/error-presentation` 已建包（90 码 BASE + 三端 override + 变体 + 会话终态 + resolver；只依赖 contract，包内 `test` 全绿）并接入 Web+Desktop / miniapp / mobile；40117 CAP 回退、40118 锁屏、40102 原因、40119 step-up、40114/15 落点、40606/40607 设备页已落盘；见 [错误码总览](/content/errors/)。
+- **影像归档**：三套端真实运行时影像已归档，68 个有 UI 生产码全部有截图（Web+Desktop / miniapp / mobile）；WebAuthn（CDP 虚拟认证器）、QR 跨端成功、邮箱 OTP 登录、Web 端 `40114` / `40115`、not-allowed 触发链、会话终态 5 码 banner、`40605` 自愈失败等已入库，P3 旧图（32 张 toast、`40118` 等）已重采；覆盖、来源与未采集清单见 [错误码影像归档](/content/errors/evidence)。
+- **F5 / F6 / 语言协商**：F5（`40109` / `40121` 终态 revoke 后 `force:quit` 覆盖原因 banner）与 F6（首访 `/aes-key` 40012 → 启动 `sign` 超时 20s）已修（`57c853cb`）：revoke 前预记原因 + notice 优先级、`/aes-key` 队列外重登记一次；`WalnutAcceptLanguageResolver` 已让 `Accept-Language` 归一（`X-Language` / `?xl=` 仍优先）。`LanguageMiddleware`（OTP / 邮件）仍读原始头、`revoke=false` 40102 与 FORCE_QUIT 的 stale 竞态仍属残余。
+- **D2 测试基建与测试章节**：miniapp runtime 共享 harness（`test:runtime` 单次编译、文件并行；落地读数 48–53s）、mobile `test-support.ts` helper 统一、`test:weapp` strict 门禁、PR CI `miniapp-runtime` job、nightly 加 mobile；首跑读数：nightly `integration` 全量 165/165 files（1445 passed / 1 skipped、约 18m21s）、mobile AVD tracked runner 6/6（GitHub-hosted nightly 未触发）；测试章节覆盖总览 / 三套端架构 / 功能 / 集成 / E2E / 一推一测试 / 真机 / 证据 / 如何新增；见 [测试总览](/content/testing/)。
 - **SDK 消费审计**：核心五件套三端生产已覆盖；storage 为三种正确深度（miniapp 完整 / admin 经 client 间接 / mobile 仅 record-v2 AAD）；`knip:packages` 非阻塞。见 [SDK 消费矩阵](/content/shared/sdk-consumption)。
 
 ## 在途与残余（不计入已完成）
 
-| 项                             | 状态       | 说明                                                                                                                                                                    |
-| ------------------------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v3 / pre-auth / `resp-v3` 灰度 | 默认 `off` | 按 `off → observe → prefer → required` 推进，回滚反向；真机、`resp-v3` 端到端与 30 天观察未做；最终真运行端 E2E 已跑（报告在 artifacts）                                |
-| C 审计 P2 候选                 | 部分       | `auth-error` 终态文案层已迁入 `@walnut/error-presentation`；`session-key-runtime（候选）` / `auth-capabilities（候选）` 保留 P2；`knip:packages` 不进硬门禁             |
-| 影像未覆盖                     | 部分       | 50 张 / 11 码已归档；59 个有 UI 码共用组件未逐个截屏、视频未采、OAuth / QR / WebAuthn、native 40118/40119 等；见 [影像归档](/content/errors/evidence#gaps)              |
-| 真机 / 安装版                  | 未验       | 真微信 / Android 真机 / iOS / Windows 安装版；AVD 与 DevTools 不等于真机                                                                                                |
-| 测试长尾                       | 部分       | 已补：nightly 全量 `integration` job、mobile AVD tracked runner（`test:e2e:android:flow`，待首次实跑）、PR 非阻塞 `e2e-affected` 摘要；仍缺 miniapp DevTools 自托管 job |
+| 项                             | 状态       | 说明                                                                                                                                                                                                                                              |
+| ------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v3 / pre-auth / `resp-v3` 灰度 | 默认 `off` | 按 `off → observe → prefer → required` 推进，回滚反向；真机、`resp-v3` 端到端与 30 天观察未做；最终真运行端 E2E 已跑（报告在 artifacts）                                                                                                          |
+| C 审计 P2 候选                 | 部分       | `auth-error` 终态文案层已迁入 `@walnut/error-presentation`；`session-key-runtime（候选）` / `auth-capabilities（候选）` 保留 P2；`knip:packages` 不进硬门禁                                                                                       |
+| 影像未覆盖                     | 部分       | 68 个有 UI 生产码全部有截图；未采集：视频/GIF、OAuth 成功回调、OTP 自动注册（app realm）、Desktop loopback 真握手 / Electron 原生确认框、native `40114`、mobile `40119`、v3 自愈网络序列等；以 [影像归档](/content/errors/evidence#gaps) 清单为准 |
+| 真机 / 安装版                  | 未验       | 真微信 / Android 真机 / iOS / Windows 安装版；AVD 与 DevTools 不等于真机                                                                                                                                                                          |
+| 测试长尾                       | 部分       | 已补：nightly 全量 `integration`（本地首跑 165/165 files）、mobile AVD tracked runner（`test:e2e:android:flow`，首跑 6/6）、PR 非阻塞 `e2e-affected` 摘要；仍缺 miniapp DevTools 自托管 job；GitHub-hosted nightly 未触发                         |
 
 ## P3 — 远期 / 条件触发
 

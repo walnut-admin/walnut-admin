@@ -25,14 +25,14 @@ owner: lead
 
 ## 下一步
 
-| 优先级 | 项                                                                                                                                      | 依赖                         | 验收                                                                                    |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------- |
-| 已完成 | **错误码 UI 接线**：`onForbidden` → device-blocked / device-locked 页；40102 + `revokeReason` 原因；40114/40115 统一落点；40119 step-up | `@walnut/error-presentation` | 单测 + 真 DevTools 设备页 / 登录影像；不形成登录循环；设备号脱敏；40102 待复采          |
-| 已完成 | **错误码 / 流程证据**：登录主链、设备禁用 / 锁定、关键交互；50 张 / 11 码全站归档                                                       | B3                           | [影像归档](/content/errors/evidence) + 未采集清单；无 UI 码给 console / 网络 / 路由证据 |
-| P1     | **真实 DevTools / 真后端 v3 E2E**：`ensure` → v3 请求 → 40125–29 → refresh → 登出；R2-B 恢复                                            | 最终 E2E 窗口                | 证据落 `verification-artifacts/`，写 as-of 与未验边界                                   |
-| 已完成 | **测试基建（D2）**：`test:runtime` 进 PR CI（`miniapp-runtime` job）；runtime harness 抽离并共享一次构建；`test:weapp` strict 门禁      | D 线                         | 见 [测试总览](/content/testing/)                                                        |
-| P1     | **真机验收**：iOS / Android 真微信、低版本基础库、冷启动 / 恢复                                                                         | 真机                         | 逐项清单 + 证据；DevTools 不等于真机                                                    |
-| P2     | v3 / pre-auth 灰度（按开关 `off → observe → prefer → required`）                                                                        | 真机 E2E、开关评审           | 见 [签名与加密体系](/content/shared/sign)                                               |
+| 优先级 | 项                                                                                                                                            | 依赖                         | 验收                                                                                           |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| 已完成 | **错误码 UI 接线**：`onForbidden` → device-blocked / device-locked 页；40102 + `revokeReason` 原因；40114/40115 统一落点；40119 step-up       | `@walnut/error-presentation` | 单测 + 真 DevTools 设备页 / 登录影像；不形成登录循环；设备号脱敏；`40102 userKickOther` 已复采 |
+| 已完成 | **错误码 / 流程证据**：登录主链、设备禁用 / 锁定、关键交互、`40118` / `40115` / `40119` 重采；影像归档见 [影像归档](/content/errors/evidence) | B3                           | [影像归档](/content/errors/evidence) + 未采集清单；无 UI 码给 console / 网络 / 路由证据        |
+| P1     | **真实 DevTools / 真后端 v3 E2E**：`ensure` → v3 请求 → 40125–29 → refresh → 登出；R2-B 恢复                                                  | 最终 E2E 窗口                | 证据落 `verification-artifacts/`，写 as-of 与未验边界                                          |
+| 已完成 | **测试基建（D2）**：`test:runtime` 进 PR CI（`miniapp-runtime` job）；runtime harness 抽离并共享一次构建；`test:weapp` strict 门禁            | D 线                         | 见 [测试总览](/content/testing/)                                                               |
+| P1     | **真机验收**：iOS / Android 真微信、低版本基础库、冷启动 / 恢复                                                                               | 真机                         | 逐项清单 + 证据；DevTools 不等于真机                                                           |
+| P2     | v3 / pre-auth 灰度（按开关 `off → observe → prefer → required`）                                                                              | 真机 E2E、开关评审           | 见 [签名与加密体系](/content/shared/sign)                                                      |
 
 ## 暂缓与触发条件
 
@@ -48,7 +48,7 @@ owner: lead
 
 - 真机（iOS / Android 实机）与低版本基础库兼容性：**未验**。
 - 真实 DevTools + 真实 v3 server 的全链路：以最终 E2E 报告与 [测试总览](/content/testing/) 为准；单测与 headless runtime 不替代真 DevTools。
-- 错误码 UI 与设备禁用 / 锁定页已实现并采到真 DevTools 影像；`40102 userKickOther` banner 在服务端 origin guard 修复后已复采（F2）；`40118` / `40119` / `40114–15` native 页、`40102` 其它原因未采；**未采 ≠ 已通过**，见 [影像归档 · 未采集](/content/errors/evidence#gaps)。
+- 错误码 UI 与设备禁用 / 锁定页已实现并采到真 DevTools 影像；`40102 userKickOther` banner、`40118` / `40115` / `40119` 已复采；native `40114`、`40102` 其它原因、CAP 交互网络序列等未采；**未采 ≠ 已通过**，见 [影像归档 · 未采集](/content/errors/evidence#gaps)。
 - 老版本 APK / 旧包的兼容策略：当前为开发阶段，不做 legacy 兼容层；以现行协议为准。
 
 ## 相关

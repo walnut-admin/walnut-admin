@@ -155,6 +155,10 @@ const index = {
         'apps/e2e/scripts/round13-media/capture-mobile-expansion.ts 重采（已含 P3 的 3002 APK）',
       'round13-media-auth-web':
         'apps/e2e/tests/media/round13-media-auth.spec.ts（真实 WebAuthn 虚拟认证器 / QR 跨端成功 / 邮箱 OTP + 忘记密码重置）',
+      'round13-media-auth2-web':
+        'apps/e2e/tests/media/round13-media-auth.spec.ts 重跑（后续⑦：独立匿名忘记密码完整重置 7 张 + 邮箱 OTP 登录回归；不再依赖 OTP 登录后登出；57c853cb admin 构建）',
+      'round13-media-final2-web':
+        'apps/e2e/tests/media/round13-media-final.spec.ts 会话终态用例重跑（后续⑦：去掉 WebSocket stub/阻断，真实 socket.io 连接收到 FORCE_QUIT 仍保留 code-specific banner；57c853cb admin 构建）',
       'round12-v3-full':
         'verification-artifacts/2026-12-21-round12/e2e/final（Web/off、Desktop、Miniapp、Mobile）',
     },

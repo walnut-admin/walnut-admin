@@ -17,7 +17,7 @@ owner: auth
 > server legacy 已删——v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 只接受 `2` / `3`，缺失 / 未知 → 40112；**v2 是唯一回退**，没有任何 env 能恢复 v1。
 > `SIGN_V3_MODE` 仍为 `off|observe|prefer|required`、默认 `off`；SignGuard 已拆为 v2 / v3 / v3-pre verifier；`X-Sign-Ticket` 一次性头保留。
 > 响应签 v3（`resp-v3`）/ 错误壳 / 设备绑定 / Policy Center `auth.response-sign.runtime` 已落盘，默认 `off`；`@walnut/sign-sdk` 已拆 `/protocol` / `/request` / `/response`，原语与 `exportKey` 归 `@walnut/crypto-sdk`；`@walnut/device-identity-sdk` 已三端收编。
-> **客户端错误码表现**：`@walnut/error-presentation` 已三端接入；40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页；用户侧行为见 [错误码总览](/content/errors/) 与 [流程总览](/content/flows/)（影像 50 张 / 11 码，未采项见 [影像归档](/content/errors/evidence#gaps)）。
+> **客户端错误码表现**：`@walnut/error-presentation` 已三端接入；40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页；用户侧行为见 [错误码总览](/content/errors/) 与 [流程总览](/content/flows/)（影像覆盖与未采项见 [影像归档](/content/errors/evidence#gaps)）。
 
 ## 1. 全局 guard 链全景
 
@@ -348,7 +348,7 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态body排序串|timestamp=<ms>|n
 - **v3 / pre-auth**：`SIGN_V3_MODE` 默认 `off`；`required` 的 MFA-pending 宽限与匿名 v2 → 40125 不变；`SIGN_V2_MODE` 不再存在，v2 是唯一回退。
 - **响应签**：`resp-v2` 不变；`resp-v3`（METHOD + 归一化 path）、安全 4xxxx 错误壳、匿名 / sign-free 设备绑定（`kRespDevice`）、`auth.response-sign.runtime` 已落盘，默认 `off`。
 - **SDK 归属**：`@walnut/sign-sdk` 拆 `/protocol` / `/request` / `/response`；原语与 `exportKey` 归 `@walnut/crypto-sdk`；设备身份由 `@walnut/device-identity-sdk` 拥有并已三端收编（旧 PoP / v1 解包 / RSA 生命周期副本已删或降为 adapter）。
-- **客户端错误码表现**：`@walnut/error-presentation` 已三端接入（Web+Desktop / miniapp / mobile）；40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页已落盘；用户侧行为以 [错误码总览](/content/errors/) 为准，影像 50 张 / 11 码，未采项见 [影像归档](/content/errors/evidence#gaps)。
+- **客户端错误码表现**：`@walnut/error-presentation` 已三端接入（Web+Desktop / miniapp / mobile）；40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页已落盘；用户侧行为以 [错误码总览](/content/errors/) 为准，影像覆盖与未采项见 [影像归档](/content/errors/evidence#gaps)。
 
 ## 3. CAP
 

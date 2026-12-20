@@ -29,7 +29,7 @@ const LOG_FILE = path.join(OUT_DIR, 'capture-log-final.json')
 
 interface CaptureEvent {
   step: string
-  kind: 'screenshot' | 'envelope' | 'ui-text' | 'note'
+  kind: 'screenshot' | 'envelope' | 'ui-text' | 'note' | 'socket'
   file?: string
   code?: number
   msg?: string
@@ -163,29 +163,47 @@ async function waitBootSignSettled(page: Page): Promise<void> {
   }
 }
 
-/** 新设备 + 真实 UI 登录（boot 失败自动重载一次；登录后登记设备给清理 fixture）。 */
-async function loginRootSession(browser: Browser, options: { blockSocket?: boolean } = {}) {
-  const session = await openDevice(browser, '/auth')
-  if (options.blockSocket === true) {
-    // 40109/40121 revoke 后 socket reconcile 发现会话键缺失 → force:quit 覆盖原因 banner（实测）；
-    // stage socket 走同源 `/socket/**` 且 transports=['websocket']（route 拦不到 WS upgrade）→
-    // init script 把 WebSocket 构造置为抛错并 reload（模拟无实时通道的端），让 HTTP 终态原因可见。
-    await session.page.addInitScript(() => {
-      Object.defineProperty(window, 'WebSocket', {
-        configurable: true,
-        value: class {
-          constructor() {
-            throw new Error('[media] websocket blocked for capture')
-          }
-        },
-      })
-    })
-    await session.page.reload()
-    await session.page.route(
-      (url) => url.pathname === '/socket' || url.pathname.startsWith('/socket/'),
-      (route) => route.abort(),
-    )
+interface SocketCaptureState {
+  connected: boolean
+  forceQuit: boolean
+  forceQuitPayload: string | null
+  errors: string[]
+}
+
+/**
+ * 监听**真实** socket.io 连接（无 stub / 无阻断）：控制台生命周期日志 + `force:quit` 帧。
+ * 帧只保留事件名与 strategy（不落 token / 认证载荷 / 其他事件）。
+ */
+function watchRealSocket(page: Page): SocketCaptureState {
+  const state: SocketCaptureState = {
+    connected: false,
+    forceQuit: false,
+    forceQuitPayload: null,
+    errors: [],
   }
+  page.on('console', (message) => {
+    const text = message.text()
+    if (text.includes('[Socket] Connected')) state.connected = true
+    if (text.includes('[Socket] Connection error')) state.errors.push(text.slice(0, 200))
+  })
+  page.on('websocket', (ws) => {
+    if (!ws.url().includes('/socket')) return
+    ws.on('framereceived', (frame) => {
+      const payload =
+        typeof frame.payload === 'string' ? frame.payload : frame.payload.toString('utf8')
+      if (!payload.includes('force:quit')) return
+      const strategy = /"strategy"\s*:\s*"([\w-]+)"/.exec(payload)?.[1] ?? 'unknown'
+      state.forceQuit = true
+      state.forceQuitPayload = `force:quit strategy=${strategy}`
+    })
+  })
+  return state
+}
+
+/** 新设备 + 真实 UI 登录（boot 失败自动重载一次；登录后登记设备给清理 fixture）。 */
+async function loginRootSession(browser: Browser, options: { onPage?: (page: Page) => void } = {}) {
+  const session = await openDevice(browser, '/auth')
+  options.onPage?.(session.page)
   await waitBootSignSettled(session.page)
   await loginViaUI(session.page)
   session.deviceId = await resolveDeviceId(session.page)
@@ -697,18 +715,28 @@ test.describe('Round13 media final · 剩余 21 个 UI 码', { tag: '@media' }, 
     expect(failures, `桌面一键登录错误态失败：${failures.join(' ; ')}`).toEqual([])
   })
 
-  test('会话终态 5 码：已登录会话注入 40109/40121/40123/40124/40127 → 登录页原因 banner', async ({
+  test('会话终态 5 码（真实 socket，无 stub）：40109/40121 终态 revoke 后 FORCE_QUIT 不覆盖 code-specific banner', async ({
     browser,
   }) => {
     test.setTimeout(480_000)
     useLog('session-end')
     note(
-      'socket-blocked',
-      '40109 / 40121 的终态会 revoke 服务端会话：socket 在线时 reconcile 发现会话键缺失 → force:quit 覆盖原因 banner（实测）。本用例阻断同源 /socket/**（模拟无实时通道的端），让 HTTP 终态原因可见；40123/40124/40127 同样阻断以保持口径一致。',
+      'socket-real',
+      'F5 修复（57c853cb）后去 stub 重采：不 addInitScript 覆盖 WebSocket、不阻断 /socket/**。登录后等真实 socket.io 连接（[Socket] Connected）；40109/40121 终态 revoke 后由真实 socket 通道收到 FORCE_QUIT（记录 websocket force:quit 帧 + strategy），断言其不覆盖 code-specific 登录页 banner；40123/40124/40127 revoke=false，同真实 socket 口径复核。',
     )
     const failures: string[] = []
     for (const item of SESSION_END_CASES) {
-      const session = await loginRootSession(browser, { blockSocket: true })
+      let socket: SocketCaptureState = {
+        connected: false,
+        forceQuit: false,
+        forceQuitPayload: null,
+        errors: [],
+      }
+      const session = await loginRootSession(browser, {
+        onPage: (page) => {
+          socket = watchRealSocket(page)
+        },
+      })
       const page = session.page
       const injection: Injection = {
         code: item.code,
@@ -716,6 +744,12 @@ test.describe('Round13 media final · 剩余 21 个 UI 码', { tag: '@media' }, 
         ...(item.meta === undefined ? {} : { meta: item.meta }),
       }
       try {
+        await expect
+          .poll(() => socket.connected, {
+            timeout: 25_000,
+            message: `${item.code}: 真实 socket 未连接（[Socket] Connected 未出现）`,
+          })
+          .toBe(true)
         await routeEnvelope(page, '/system/user/list', () => injection)
         await navigateInApp(page, '/system/user')
         await page.waitForURL((url) => url.pathname === '/auth', { timeout: 50_000 })
@@ -723,6 +757,19 @@ test.describe('Round13 media final · 剩余 21 个 UI 码', { tag: '@media' }, 
         await expect(notice, `${item.code} 登录页应出现 login-notice`).toBeVisible({
           timeout: 25_000,
         })
+        if (item.code === 40109 || item.code === 40121) {
+          // 真实 socket 在线：revoke 触发服务端 kick → FORCE_QUIT 必达（旧 F5 症状的充要条件）
+          await expect
+            .poll(() => socket.forceQuit, {
+              timeout: 25_000,
+              message: `${item.code}: 真实 socket 未收到 force:quit 帧`,
+            })
+            .toBe(true)
+          // 给 FORCE_QUIT 的 Signout(false) / notice 消费留出落定窗口；若仍被覆盖，banner 会变「已被强制下线」
+          await page.waitForTimeout(1200)
+        } else {
+          await page.waitForTimeout(400)
+        }
         const text = ((await notice.textContent()) ?? '').replace(/\s+/g, ' ').trim()
         await expect(notice, `${item.code} banner 标题`).toContainText(item.title, {
           timeout: 10_000,
@@ -730,6 +777,12 @@ test.describe('Round13 media final · 剩余 21 个 UI 码', { tag: '@media' }, 
         await expect(notice, `${item.code} banner 正文`).toContainText(item.body, {
           timeout: 10_000,
         })
+        if (item.code === 40109 || item.code === 40121) {
+          await expect(
+            notice,
+            `${item.code} 不应被通用 forceQuitOnline 文案覆盖`,
+          ).not.toContainText('已被强制下线')
+        }
         await page.waitForTimeout(400)
         events.push({
           step: `session-end-${item.code}`,
@@ -740,11 +793,18 @@ test.describe('Round13 media final · 剩余 21 个 UI 码', { tag: '@media' }, 
           source: 'injected-response',
           text,
         })
+        events.push({
+          step: `socket-${item.code}`,
+          kind: 'socket',
+          code: item.code,
+          source: 'injected-response',
+          text: `url=${page.url()} | socket.connected=${String(socket.connected)} | forceQuit=${String(socket.forceQuit)} | frame=${socket.forceQuitPayload ?? 'none'} | errors=${socket.errors.join(' ; ') || 'none'} | notice=${text}`,
+        })
         flushLog()
         await shot(page, item.file)
         note(
           `session-end-${item.code}`,
-          `injected-response：已登录会话导航 /system/user，POST /system/user/list 返回 canonical ${item.code}${item.meta === undefined ? '' : ` + meta.reason=${String(item.meta.reason)}`} → 应用 request 终态清态 → onSessionExpired(${item.label}) → 登录页一次性 login-notice banner。`,
+          `injected-response（socket 真实、无 stub）：已登录会话导航 /system/user，POST /system/user/list 返回 canonical ${item.code}${item.meta === undefined ? '' : ` + meta.reason=${String(item.meta.reason)}`} → 应用 request 终态清态 → onSessionExpired(${item.label}) → 登录页一次性 login-notice banner（${item.title} / ${item.body}）。真实 socket 连接=${String(socket.connected)}，force:quit=${String(socket.forceQuit)}（${socket.forceQuitPayload ?? 'none'}）。`,
         )
       } catch (error) {
         failures.push(
@@ -765,7 +825,7 @@ test.describe('Round13 media final · 剩余 21 个 UI 码', { tag: '@media' }, 
     }
     note(
       'session-end',
-      `injected-response：40109/40121/40123/40124/40127（40127 带 meta.reason=key_state_revoked 终态；rotation_in_progress 非终态由单测覆盖）→ 登录页 login-notice 原因 banner。成功 ${SESSION_END_CASES.length - failures.length}/${SESSION_END_CASES.length}；失败：${failures.join(' | ') || '无'}`,
+      `injected-response + 真实 socket.io（无 stub / 不阻断 /socket）：40109/40121/40123/40124/40127（40127 带 meta.reason=key_state_revoked 终态；rotation_in_progress 非终态由单测覆盖）→ 登录页 login-notice 原因 banner。40109/40121 的 force:quit 帧真实到达且未覆盖具体原因。成功 ${SESSION_END_CASES.length - failures.length}/${SESSION_END_CASES.length}；失败：${failures.join(' | ') || '无'}`,
     )
     expect(failures, `会话终态 banner 失败：${failures.join(' ; ')}`).toEqual([])
   })

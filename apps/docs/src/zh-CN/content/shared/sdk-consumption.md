@@ -26,7 +26,7 @@ owner: sdk
 | `@walnut/session-key-sdk`                | 直接                               | 直接                         | 直接                  | 三端已接；每会话 P-256（v3）；`SIGN_V3_MODE` 默认 `off`                                                                      |
 | `@walnut/device-identity-sdk`            | 直接                               | 直接                         | 直接                  | **三端已收编**；旧 PoP / v1 解包 / RSA 生命周期副本已删或降为 adapter                                                        |
 | `@walnut/storage-sdk`                    | 有效间接（`@walnut/client` vault） | 直接完整                     | 仅 record-v2 AAD 契约 | 三种正确深度，见下节                                                                                                         |
-| `@walnut/error-presentation`（business） | 已接（adapter）                    | 已接（adapter）              | 已接（adapter）       | 三端已接线，端 adapter 只做机械翻译；90 码 BASE + 109 override + 6 变体 + 16 会话终态原因；包自测 125 tests；只依赖 contract |
+| `@walnut/error-presentation`（business） | 已接（adapter）                    | 已接（adapter）              | 已接（adapter）       | 三端已接线，端 adapter 只做机械翻译；90 码 BASE + 109 override + 6 变体 + 16 会话终态原因；只依赖 contract；包内 `test` 全绿 |
 | `@walnut/contract`                       | 直接                               | 直接                         | 直接                  | 契约唯一真源                                                                                                                 |
 
 ### storage：三种「有效消费」深度（不是缺口）
@@ -68,7 +68,7 @@ owner: sdk
 - `session-key-runtime（候选）`（P2）：三端 session-key 生命周期组合仍有重复，未抽取；当前各自在端内组合 `@walnut/session-key-sdk`。
 - `auth-capabilities（候选）`（P3，可选）：能力探测装配仍在端内。
 - ~~`auth-error` 文案层迁移到 `@walnut/error-presentation`~~ **已完成（见上）**；`knip:packages` 升级为阻塞门禁未做。
-- 三端错误码 UI 已接；**影像未全覆盖**（50 张 / 11 码；59 个有 UI 码未逐个截屏、视频未采），见 [影像归档](/content/errors/evidence)。
+- 影像 / 证据覆盖与未采集清单不在本页判定范围，见 [影像归档](/content/errors/evidence) 与 [流程总览](/content/flows/)。
 
 ## 门禁与定期复核
 

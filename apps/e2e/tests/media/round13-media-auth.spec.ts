@@ -195,12 +195,47 @@ async function waitOtpCode(cacheKey: string, timeout = 15_000): Promise<string> 
   )
 }
 
+/**
+ * UI 登出：页头 hover 下拉 → 退出登录 → 确认。
+ * 后续⑤ 实测：登录后头像/昵称异步填充使触发区重排，单次 hover 偶发不展开下拉 → 重试移动到
+ * 触发区中心（必要时补发 mouseenter）；仍失败才回退「清本地会话 + reload」（写 capture-log，非 UI 证据）。
+ */
 async function logoutViaUI(page: Page): Promise<void> {
-  await page.getByTestId('header-user-dropdown').hover()
+  const dropdown = page.getByTestId('header-user-dropdown').first()
+  await dropdown.waitFor({ state: 'visible', timeout: 20_000 })
+  await page.waitForTimeout(800)
   // 下拉项在下拉收合 / 重渲染时会 detached（headless 实测 element is not stable）→ 等可见后原生 click
   // （与 journey 退出确认按钮同手法：验的是「点击 → signout → 回登录页」这条链，不是命中测试）
-  const logoutItem = page.getByText('退出登录', { exact: true })
-  await logoutItem.waitFor({ state: 'visible', timeout: 10_000 })
+  const logoutItem = page.getByText('退出登录', { exact: true }).first()
+  let opened = false
+  for (let attempt = 0; attempt < 6 && !opened; attempt += 1) {
+    const box = await dropdown.boundingBox()
+    if (box !== null) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 })
+    } else {
+      await dropdown.hover({ force: true }).catch(() => {})
+    }
+    await page.waitForTimeout(500)
+    opened = await logoutItem.isVisible().catch(() => false)
+    if (!opened) {
+      await dropdown.dispatchEvent('mouseenter').catch(() => {})
+      await page.waitForTimeout(400)
+      opened = await logoutItem.isVisible().catch(() => false)
+    }
+  }
+  if (!opened) {
+    note(
+      'logout-fallback-local-storage',
+      '页头 hover 下拉连续重试仍未出现「退出登录」→ 清除本地会话存储并 reload 进入匿名 /auth（非 UI 登出证据，仅本次采集兜底）',
+    )
+    await page.evaluate(() => {
+      window.localStorage.clear()
+      window.sessionStorage.clear()
+    })
+    await page.reload()
+    await page.waitForURL((url) => url.pathname === '/auth', { timeout: 30_000 })
+    return
+  }
   await logoutItem.evaluate((element) => {
     ;(element as HTMLElement).click()
   })
@@ -561,20 +596,18 @@ test.describe('Round13 media auth · 剩余认证流程（真实链路）', { ta
     }
   })
 
-  test('OTP 登录 + 忘记密码重置：新 admin 用户绑定邮箱 → 邮箱 OTP 登录 → 匿名 OTP 重置 → 新口令登录', async ({
+  test('邮箱 OTP 登录：新 admin 用户绑定邮箱 → 邮箱 OTP 登录（真实 TOTP 到首页）', async ({
     browser,
   }) => {
-    test.setTimeout(420_000)
-    useLog('otp-forgot')
+    test.setTimeout(300_000)
+    useLog('otp-login')
     const root = await rootClient()
     const roleId = await withPg((pg) => findRoleIdByName(pg, Role.ADMIN))
     const user = await createLoginableUser(root, { userNamePrefix: 'e2e-media-otp', roleId })
     const email = `e2e-otp-${Date.now()}@example.test`
-    const newPassword = 'N3w-Media-Reset!2026aA'
     const session = await openDevice(browser, '/auth')
     const page = session.page
     let userClient: WalnutProtocolClient | null = null
-    let otpSendAt = 0
     try {
       // ── 1) 测试账号准备：真实协议登录 → 绑 TOTP → 真实身份绑定 API 绑定邮箱登录 identity ──
       userClient = await loginAs(user)
@@ -628,7 +661,6 @@ test.describe('Round13 media auth · 剩余认证流程（真实链路）', { ta
         .click()
       const sendBody = await sendEnvelope
       expect(sendBody.code, 'OTP send 失败').toBe(WalnutAdminConstAppResponseCode.SUCCESS)
-      otpSendAt = Date.now()
       logEnvelope(
         'otp-send',
         sendBody.code,
@@ -671,18 +703,85 @@ test.describe('Round13 media auth · 剩余认证流程（真实链路）', { ta
         'otp-login-success',
         `邮箱 OTP 登录成功：真实发码 → 测试库 Redis 读真实验证码（未落日志/截图）→ verify 20000 → /mfa-verified（真实 TOTP）→ 首页。账号=${user.userName}，邮箱为 example.test 保留域。`,
       )
+    } finally {
+      await session.context.close()
+      await deleteLoginableUser(user)
+    }
+  })
 
-      // ── 3) 忘记密码：登出 → 匿名 OTP → 重设口令 → 新口令登录 ──────────────────────────
-      await logoutViaUI(page)
-      await page.locator('.w-tabs-tab[data-name="opaque"]').click()
-      await page.waitForTimeout(500)
-      await page.locator('button').filter({ hasText: '忘记密码？' }).first().click()
+  test('忘记密码完整重置：匿名入口 → 邮箱 OTP → OPAQUE 新口令 → 新口令登录到首页', async ({
+    browser,
+  }) => {
+    test.setTimeout(420_000)
+    useLog('forgot-password')
+    const root = await rootClient()
+    const roleId = await withPg((pg) => findRoleIdByName(pg, Role.ADMIN))
+    const user = await createLoginableUser(root, {
+      userNamePrefix: 'e2e-media-forgot',
+      roleId,
+    })
+    const email = `e2e-forgot-${Date.now()}@example.test`
+    const newPassword = 'N3w-Media-Reset!2026aA'
+    // 独立匿名上下文：后续⑤ 在「OTP 登录后 hover 页头登出」处受阻（已改为不依赖浏览器先登录再登出）。
+    // 忘记密码本来就是匿名入口；邮箱绑定 / TOTP 在协议层用真实 API 准备。
+    const session = await openDevice(browser, '/auth')
+    const page = session.page
+    try {
+      // ── 1) 测试账号（协议层，真实 API）：绑 TOTP + 绑定邮箱登录 identity ──────────────
+      const userClient = await loginAs(user)
+      const totpSecret = await userClient.bindTotp()
+      const identityCheckAt = Date.now()
+      const checkCode = await userClient.root<boolean>(
+        'POST',
+        `${SystemEndpointRoutes.USER_IDENTITY_CHECK}/emailAddress/login`,
+        { identifier: email },
+      )
+      expect(checkCode).toBe(true)
+      const bindCode = await waitOtpCode(
+        `WALNUT_CACHE_AUTH:VERIFY_CODE:${user.userId}:identity:login:${email}`,
+      )
+      const bound = await userClient.root<boolean>(
+        'POST',
+        `${SystemEndpointRoutes.USER_IDENTITY_BIND}/emailAddress/login`,
+        { identifier: email, verifyCode: bindCode },
+      )
+      expect(bound).toBe(true)
+      note(
+        'identity-bound',
+        `新测试用户 ${user.userName} 已绑定邮箱登录 identity（真实 check + bind API；验证码从测试库 Redis 读入内存，不入日志）；TOTP 已绑定。`,
+      )
+
+      // ── 2) 匿名入口：/auth → OPAQUE tab → 忘记密码？→ 弹窗 ─────────────────────────────
+      await waitBootSignSettled(page)
+      const opaqueTab = page.locator('.w-tabs-tab[data-name="opaque"]')
+      await expect(opaqueTab, '/auth 应出现 OPAQUE 账号登录 tab').toBeVisible({ timeout: 20_000 })
+      await opaqueTab.click()
+      await page.waitForTimeout(600)
+      await page
+        .locator('button')
+        .filter({ hasText: /忘记密码/ })
+        .first()
+        .click()
       await page.getByTestId('forget-identifier').waitFor({ state: 'visible', timeout: 15_000 })
+      await page.waitForTimeout(600)
+      await shot(page, 'flows/forgot-password/01-entry-dialog')
+      note(
+        'forgot-entry',
+        '匿名 /auth → 「忘记密码？」→ AuthForgetPassword 弹窗（邮箱 OTP + OPAQUE 重置入口；未登录）。',
+      )
+
+      // ── 3) 填邮箱 → 等 OTP 冷却 → 真实发码（验证码只从 Redis 读，不入日志/截图）──────────
       // Naive NInput 的 data-testid 落在组件根节点，真实 <input> 在其内部 → 先定位内部 input 再 fill
       await page.getByTestId('forget-identifier').locator('input').first().fill(email)
-      // 忘记密码 send 与 OTP 登录 send 共用同一邮箱冷却窗口（按 identifier 计）→ 等满 62s
-      const waitBeforeForget = otpSendAt + 62_000 - Date.now()
-      if (waitBeforeForget > 0) await page.waitForTimeout(waitBeforeForget)
+      // OtpAbuseService 冷却按 type+identifier 计（不分 purpose）：身份绑定 check 刚发过码 → 等满 62s
+      const waitBeforeForget = identityCheckAt + 62_000 - Date.now()
+      if (waitBeforeForget > 0) {
+        note(
+          'otp-cooldown-wait',
+          `等待 OTP 60s 冷却（同邮箱 identity check 与 password-reset 共用冷却桶）：${Math.ceil(waitBeforeForget / 1000)}s（未绕过限流）。`,
+        )
+        await page.waitForTimeout(waitBeforeForget)
+      }
       const forgetSendEnvelope = waitStableEnvelope(
         page,
         '/auth/opaque/user/password/forget/send',
@@ -693,44 +792,95 @@ test.describe('Round13 media auth · 剩余认证流程（真实链路）', { ta
       expect(forgetSendBody.code, '忘记密码 send 失败').toBe(
         WalnutAdminConstAppResponseCode.SUCCESS,
       )
-      logEnvelope('forgot-send', forgetSendBody.code)
+      logEnvelope(
+        'forgot-send',
+        forgetSendBody.code,
+        '真实 POST /auth/opaque/user/password/forget/send → 20000（EMAIL_HOST 指向本地不可达端口，不发真实邮件）',
+      )
       const resetCode = await waitOtpCode(
         `WALNUT_CACHE_AUTH:VERIFY_CODE:${user.userId}:password-reset:${email}`,
       )
+      await page.waitForTimeout(600)
+      await shot(page, 'flows/forgot-password/02-code-sent')
+
+      // ── 4) 新口令两框（验证码框留空 → 截图不含码/口令明文）→ 填真实码 → OPAQUE 重置 ────
       await page.getByTestId('forget-new-password').locator('input').first().fill(newPassword)
       await page
         .getByTestId('forget-new-password-confirm')
         .locator('input')
         .first()
         .fill(newPassword)
-      await page.waitForTimeout(500)
-      // 此时验证码输入框仍为空：截图里不含任何验证码/口令明文（口令框为 password 类型）。
-      await shot(page, 'flows/forgot-password/01-dialog-filled')
+      await page.waitForTimeout(400)
+      await shot(page, 'flows/forgot-password/03-new-password-filled')
       await page.getByTestId('forget-verify-code').locator('input').first().fill(resetCode)
-      const resetEnvelope = waitStableEnvelope(
+      const startEnvelope = waitStableEnvelope(
+        page,
+        '/auth/opaque/user/password/forget/start',
+        'POST',
+      )
+      const finishEnvelope = waitStableEnvelope(
         page,
         '/auth/opaque/user/password/forget/finish',
         'POST',
       )
+      finishEnvelope.catch(() => {})
       await page.getByTestId('forget-submit').click()
-      const resetBody = await resetEnvelope
+      const startBody = await startEnvelope
+      expect(startBody.code, '忘记密码 start（OTP 验码 + OPAQUE registration start）失败').toBe(
+        WalnutAdminConstAppResponseCode.SUCCESS,
+      )
+      logEnvelope(
+        'forgot-start',
+        startBody.code,
+        '真实 password/forget/start（OTP 验码 + OPAQUE 注册首腿）→ 20000',
+      )
+      const resetBody = await finishEnvelope
       expect(resetBody.code, '忘记密码 finish 失败').toBe(WalnutAdminConstAppResponseCode.SUCCESS)
       logEnvelope(
         'forgot-finish',
         resetBody.code,
-        '真实 password/forget/{send,start,finish} → OPAQUE 重置 20000',
+        '真实 password/forget/finish → 新 OPAQUE 凭据落库 20000',
       )
       await expect(page.getByTestId('forget-identifier')).toBeHidden({ timeout: 20_000 })
-      await page.waitForTimeout(600)
-      await shot(page, 'flows/forgot-password/02-reset-success')
-
-      // 新口令登录（旧口令已失效；验证重置真的写入了新 OPAQUE 凭据）
-      await loginViaUI(page, { userName: user.userName, password: newPassword, totpSecret })
-      await page.waitForTimeout(800)
-      await shot(page, 'flows/forgot-password/03-home-after-new-password')
+      await page.waitForTimeout(500)
+      await shot(page, 'flows/forgot-password/04-reset-success')
       note(
-        'forgot-success',
-        `忘记密码重置成功：匿名 OTP（purpose=password-reset，测试库 Redis 读码）→ OPAQUE forget/start+finish 20000 → 弹窗关闭 → 用新口令 + TOTP 真实登录到首页。旧口令已不可用（未单独断言，重置 finish 会写新 OPAQUE 记录）。`,
+        'forgot-reset-success',
+        '忘记密码重置成功：匿名邮箱 OTP（purpose=password-reset，Redis 读码）→ OPAQUE forget/start+finish 20000 → 弹窗关闭回登录页。',
+      )
+
+      // ── 5) 新口令登录：填账号 + 新口令 → 提交 → CAP（如有）→ /mfa-verified → TOTP → 首页 ──
+      await page.goto('/auth')
+      await waitBootSignSettled(page)
+      await expect(page.getByTestId('login-username').first(), '登录表单未出现').toBeVisible({
+        timeout: 20_000,
+      })
+      await page.getByTestId('login-username').first().fill(user.userName)
+      await page.getByTestId('login-password').first().fill(newPassword)
+      await page.waitForTimeout(400)
+      await shot(page, 'flows/forgot-password/05-login-new-password')
+      await page.getByTestId('login-password').first().press('Enter')
+      await settlePostLoginCap(page)
+      await page.waitForURL((url) => url.pathname === '/mfa-verified', { timeout: 40_000 })
+      await page
+        .locator('[data-testid="mfa-method-card"]:visible')
+        .first()
+        .waitFor({ state: 'visible', timeout: 15_000 })
+      await page.waitForTimeout(700)
+      await shot(page, 'flows/forgot-password/06-mfa-verified-after-reset')
+      await verifyMfaIfPresent(page, totpSecret)
+      await page.waitForURL((url) => url.pathname !== '/mfa-verified' && url.pathname !== '/auth', {
+        timeout: 40_000,
+      })
+      await page
+        .locator('[data-testid="sidebar-menu"], .w-menu')
+        .first()
+        .waitFor({ state: 'visible', timeout: 30_000 })
+      await page.waitForTimeout(1000)
+      await shot(page, 'flows/forgot-password/07-home-after-new-password')
+      note(
+        'forgot-new-password-login',
+        `新口令登录成功（旧 OPAQUE 凭据已被 forget/finish 覆盖）：${user.userName} + 新口令 → 真实 CAP（如有）→ /mfa-verified → 真实 TOTP → 首页 sidebar。测试账号 finally 删除；未单独断言旧口令失败。`,
       )
     } finally {
       await session.context.close()

@@ -85,7 +85,7 @@ owner: auth
 
 - `capture-log.json` 记录此次的 envelope / banner 文案；`login-notice` 为一次性（消费即清、不写 URL / 不落盘）。
 - **socket 强踢**（`force:quit`）由既有 `journey/force-quit.spec.ts` 真 E2E 覆盖；其登录页 banner 与 40102 同源（`forceQuitOnline` 文案），未单独截图。
-- **`40109 / 40121 / 40123 / 40124 / 40127`（后续③ 已逐个采）**：已登录会话导航 `/system/user`，真实 `POST /system/user/list` 注入 canonical 终态码（`40127` 带 `meta.reason=key_state_revoked`）→ 应用自己的终态清态 → 登录页 `login-notice` 一次性 banner（`source: injected-response`，不是真实服务端抛码）：
+- **`40109 / 40121 / 40123 / 40124 / 40127`（后续③首采；后续⑦去 stub 真实 socket 重采）**：已登录会话导航 `/system/user`，真实 `POST /system/user/list` 注入 canonical 终态码（`40127` 带 `meta.reason=key_state_revoked`）→ 应用自己的终态清态 → 登录页 `login-notice` 一次性 banner（`source: injected-response`，不是真实服务端抛码）：
 
   | 码 / 原因               | banner（实测）                                                | 影像                                                                                |
   | ----------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -95,9 +95,9 @@ owner: auth
   | `40124 rtReuse`         | 会话已结束 / 检测到旧令牌重放，本会话已失效，请重新登录。     | ![40124](/media/round13/web-desktop/errors/40124-rt-reuse-login-notice.png)         |
   | `40127 signKeyRevoked`  | 会话已结束 / 会话签名密钥已失效，请重新登录。                 | ![40127](/media/round13/web-desktop/errors/40127-sign-key-revoked-login-notice.png) |
 
-  > **实测注记**：`40109 / 40121` 的终态路径会 revoke 服务端会话；socket 在线时服务端 reconcile 发现会话键缺失 → 推 `force:quit` → banner 被覆盖成 `forceQuitOnline`（「已被强制下线」）。上述采集阻断 websocket 通道（模拟无实时通道的端；`40123/40124/40127` revoke=false 不受影响）后才得到 code-specific 文案；该覆盖现象已在 [影像归档](/content/errors/evidence#web-final) 记录。
+  > **真实 socket 重采（后续⑦）**：`57c853cb` 修复 F5（revoke 前预记原因 + `forceQuitOnline` 不覆盖具体 notice）后，在重建的 admin 上去掉 WebSocket stub 与 `/socket/**` 阻断重采 5 码：真实 socket.io 连接下 `40109` / `40121` 均收到 `force:quit`（`FORCE_IMMEDIATE_SIGNOUT`），banner 仍为 code-specific 文案；`40123/40124/40127`（revoke=false）无 `force:quit`。`source` 仍是 `injected-response`（错误壳由 `page.route` 注入），不是真实服务端抛码。详见 [影像归档 · 后续⑦](/content/errors/evidence#web-auth2)。
 
-- 仍未单独截图的：socket 强踢 `force:quit` 的 banner（既有 journey E2E）；`40102` 其它 `revokeReason`（`updatePass` / `userKickOther` 已采）。`rotate` / `rotation_in_progress` 不展示由单测钉住。
+- 仍未单独截图的：服务端主动发起的 `40102 forceQuitOnline` 登录页 banner（既有 journey E2E）；`40102` 其它 `revokeReason`（`updatePass` / `userKickOther` 已采）。`rotate` / `rotation_in_progress` 不展示由单测钉住。
 
 ## 40118 账号锁定 {#account-lock}
 

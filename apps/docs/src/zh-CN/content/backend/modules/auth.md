@@ -15,7 +15,8 @@ owner: auth
 > **最终收尾（当前事实；下方 Round 段为过程记录，冲突时以本行与 [签名与加密体系](/content/shared/sign) 为准）**：
 > server legacy 已删——v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 缺失 / 未知 → 40112；**v2 是唯一回退**。
 > 会话 P-256 v3（`sk1-`）/ pre-auth（`pk1-` / `v3-pre`）已落盘，`SIGN_V3_MODE` 默认 `off`；响应签 v3 / 错误壳 / 设备绑定已落盘（默认 `off`）；`@walnut/sign-sdk` 拆 `/protocol` `/request` `/response`、原语与 `exportKey` 归 `@walnut/crypto-sdk`；`@walnut/device-identity-sdk` 已三端收编（旧 PoP / v1 解包副本已删）。
-> **客户端错误码表现**：`@walnut/error-presentation` 已三端接入（40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页）；用户侧行为以 [错误码总览](/content/errors/) 与 [流程总览](/content/flows/) 为准；影像 50 张 / 11 码，未采项见 [影像归档](/content/errors/evidence#gaps)。
+> **客户端错误码表现**：`@walnut/error-presentation` 已三端接入（40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页）；用户侧行为以 [错误码总览](/content/errors/) 与 [流程总览](/content/flows/) 为准；影像覆盖与未采项见 [影像归档](/content/errors/evidence#gaps)。
+> **语言协商**：`WalnutAcceptLanguageResolver` 已实现——`Accept-Language` 的 BCP47 / 下划线归一到 `zh_CN` / `en_US`，保 q 偏好；`X-Language` / `?xl=` 仍优先。`LanguageMiddleware`（OTP / 欢迎邮件 `req.language`）仍读原始头，`zh-CN` 邮件仍会回退 en_US，属残余。
 >
 > **2026-12-16 注**：2026-12-15 夜间全量审计的变更已同步到本页对应小节（生产准入
 > fail-closed、OAuth / Google 服务自管事务、OTP `adminSignup` 与失败补偿、seed 最小权限矩阵、

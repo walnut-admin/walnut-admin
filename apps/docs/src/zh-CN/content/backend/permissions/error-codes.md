@@ -13,7 +13,7 @@ owner: auth
 > **方向（2026-12-16 最终，含 miniapp 全量上线）**：不再依赖微信外部登录。微信登录代码与 `/auth/wechat/*` 端点保留，但标记 legacy、默认关闭（`app.auth.wechat.authEnable=0`），当前支持的登录方式不含微信；app realm 为手机/邮箱 OTP + 统一 OPAQUE（四端：`admin-web` / `admin-desktop` / `mobile-app` / `miniapp`；miniapp 经 WXWebAssembly 具备 `opaqueClient:true`，密码登录 / 设置 / 修改 UI 已落地），旧 app 账号密码与 `/auth/app/password/*` 已移除，**仅 `opaque-v1` 可按 OPAQUE 读取**（缺失 metadata / 旧 `app-password-v1` / 未知格式行不再按 OPAQUE 读取，`resetRequired`；旧格式识别分支已删除，历史迁移 / 审计保留）。
 
 > **最终收尾（当前事实）**：server legacy 已删——v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 只接受 `2` / `3`，缺失 / 未知 → **40112**；**v2 是唯一回退**，40125–40129 的语义不变（`SIGN_V3_MODE` 默认 `off`）。
-> **错误码 UI 已三端接入**：`@walnut/error-presentation`（90 码 BASE + 三端 override + 变体 + 会话终态 + 纯函数 resolver；包自测 125 tests）由 Web+Desktop / miniapp / mobile adapter 消费；40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页已落盘。**逐码用户侧表现以 [错误码总览](/content/errors/) 与 [90 码 × 三套端矩阵](/content/errors/matrix) 为准**；本页的「客户端动作」是 request 层事实；影像 50 张 / 11 码，未采项见 [影像归档](/content/errors/evidence)。
+> **错误码 UI 已三端接入**：`@walnut/error-presentation`（90 码 BASE + 三端 override + 变体 + 会话终态 + 纯函数 resolver；只依赖 contract，包内 `test` 全绿）由 Web+Desktop / miniapp / mobile adapter 消费；40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页已落盘。**逐码用户侧表现以 [错误码总览](/content/errors/) 与 [90 码 × 三套端矩阵](/content/errors/matrix) 为准**；本页的「客户端动作」是 request 层事实；影像覆盖与未采项见 [影像归档](/content/errors/evidence)。
 
 ## 1. 读法与口径 {#conventions}
 

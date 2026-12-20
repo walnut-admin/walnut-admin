@@ -1,7 +1,7 @@
 {
   "schema": "round13-evidence-v1",
-  "generatedAt": "2026-12-20T21:18:47.173Z",
-  "commit": "57c853cb",
+  "generatedAt": "2026-12-20T21:53:34.229Z",
+  "commit": "415ec00a",
   "branch": "feat/round12-v3-full-flow",
   "environment": "e2e/default stage stack (3001/4173) · WeChat DevTools · Android AVD",
   "policy": {
@@ -21,6 +21,8 @@
       "round13-media-recapture-miniapp": "apps/e2e/scripts/round13-media/capture-miniapp-expansion.ts 重采（P3 `mangle:false` 重建 dist + DevTools compile cache clean）",
       "round13-media-recapture-mobile": "apps/e2e/scripts/round13-media/capture-mobile-expansion.ts 重采（已含 P3 的 3002 APK）",
       "round13-media-auth-web": "apps/e2e/tests/media/round13-media-auth.spec.ts（真实 WebAuthn 虚拟认证器 / QR 跨端成功 / 邮箱 OTP + 忘记密码重置）",
+      "round13-media-auth2-web": "apps/e2e/tests/media/round13-media-auth.spec.ts 重跑（后续⑦：独立匿名忘记密码完整重置 7 张 + 邮箱 OTP 登录回归；不再依赖 OTP 登录后登出；57c853cb admin 构建）",
+      "round13-media-final2-web": "apps/e2e/tests/media/round13-media-final.spec.ts 会话终态用例重跑（后续⑦：去掉 WebSocket stub/阻断，真实 socket.io 连接收到 FORCE_QUIT 仍保留 code-specific banner；57c853cb admin 构建）",
       "round12-v3-full": "verification-artifacts/2026-12-21-round12/e2e/final（Web/off、Desktop、Miniapp、Mobile）"
     }
   },
@@ -3369,7 +3371,7 @@
       "files": ["web-desktop/errors/40109-duplicate-auth-login-notice.png"],
       "video": null,
       "caption": "Web：40109 → 登录页一次性原因 banner「会话已结束 / 已结束本设备旧会话，请重新登录。」",
-      "behavior": "injected-response：已登录会话 POST /system/user/list 返回 canonical 40109 → 自愈清态 → onSessionExpired(duplicate-auth) → login-notice",
+      "behavior": "injected-response（socket 真实、无 stub/阻断）：POST /system/user/list 返回 canonical 40109 → revoke 前预记原因 → 真实 socket.io 收到 FORCE_QUIT（FORCE_IMMEDIATE_SIGNOUT）后 code-specific login-notice 不被覆盖（F5 修复后重采）",
       "redaction": [
         "无 token/密码/验证码",
         "测试账号（root/admin）",
@@ -3379,11 +3381,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T03:30:00+08:00",
-      "sourceRun": "round13-media-final-web",
+      "capturedAt": "2026-12-21T05:46:00+08:00",
+      "sourceRun": "round13-media-final2-web",
       "type": "image",
-      "sha256": ["98fa581d0e1ba6f1dbd31ce7fd5cab2476405fc93dd0dc0d4b15fbc266b2c49b"],
-      "bytes": [236807]
+      "sha256": ["1f6f8388a40158d30e3064ad2f0fe91c8cffea7f8f837d6a96ecfae7192d85b8"],
+      "bytes": [241342]
     },
     {
       "id": "wd-40121-client-mismatch-login-notice",
@@ -3397,7 +3399,7 @@
       "files": ["web-desktop/errors/40121-client-mismatch-login-notice.png"],
       "video": null,
       "caption": "Web：40121 → 登录页一次性原因 banner「会话已结束 / 登录端与会话不匹配，请使用正确的客户端重新登录。」",
-      "behavior": "injected-response：POST /system/user/list 返回 canonical 40121 → 终态清态 → onSessionExpired(client-mismatch) → login-notice",
+      "behavior": "injected-response（socket 真实、无 stub/阻断）：POST /system/user/list 返回 canonical 40121 → revoke 前预记原因 → 真实 socket.io 收到 FORCE_QUIT（FORCE_IMMEDIATE_SIGNOUT）后 code-specific login-notice 不被覆盖（F5 修复后重采）",
       "redaction": [
         "无 token/密码/验证码",
         "测试账号（root/admin）",
@@ -3407,11 +3409,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T03:30:00+08:00",
-      "sourceRun": "round13-media-final-web",
+      "capturedAt": "2026-12-21T05:46:00+08:00",
+      "sourceRun": "round13-media-final2-web",
       "type": "image",
-      "sha256": ["e334ced15661cd137a86c012463b82369174f4ef964962a6d8b8a8f63104f273"],
-      "bytes": [239188]
+      "sha256": ["085ecdc0b7a0efb99e38ee2384e2b55353b0c1d2f96a60710c6d9e8e0252fec1"],
+      "bytes": [240565]
     },
     {
       "id": "wd-40123-absolute-expired-login-notice",
@@ -3425,7 +3427,7 @@
       "files": ["web-desktop/errors/40123-absolute-expired-login-notice.png"],
       "video": null,
       "caption": "Web：40123 → 登录页一次性原因 banner「会话已结束 / 会话已达到最长有效期，请重新登录。」",
-      "behavior": "injected-response：POST /system/user/list 返回 canonical 40123 → 终态清态 → onSessionExpired(absoluteExpired) → login-notice",
+      "behavior": "injected-response（socket 真实、无 stub/阻断）：POST /system/user/list 返回 canonical 40123（revoke=false，无 FORCE_QUIT）→ 终态清态 → onSessionExpired(absoluteExpired) → login-notice；复核不受 F5 修复影响",
       "redaction": [
         "无 token/密码/验证码",
         "测试账号（root/admin）",
@@ -3435,11 +3437,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T03:30:00+08:00",
-      "sourceRun": "round13-media-final-web",
+      "capturedAt": "2026-12-21T05:46:00+08:00",
+      "sourceRun": "round13-media-final2-web",
       "type": "image",
-      "sha256": ["df3cb6cf92b018c1fa0a19e1ad1faccd5f9c3fadeb54c91ed79a3ef69a92b855"],
-      "bytes": [237656]
+      "sha256": ["a5b2113d038746672b4bf383e6f882ed42740cc2c172bf6dbc87c0bb847dfa6a"],
+      "bytes": [238660]
     },
     {
       "id": "wd-40124-rt-reuse-login-notice",
@@ -3453,7 +3455,7 @@
       "files": ["web-desktop/errors/40124-rt-reuse-login-notice.png"],
       "video": null,
       "caption": "Web：40124 → 登录页一次性原因 banner「会话已结束 / 检测到旧令牌重放，本会话已失效，请重新登录。」",
-      "behavior": "injected-response：POST /system/user/list 返回 canonical 40124 → 终态清态 → onSessionExpired(rtReuse) → login-notice",
+      "behavior": "injected-response（socket 真实、无 stub/阻断）：POST /system/user/list 返回 canonical 40124（revoke=false，无 FORCE_QUIT）→ 终态清态 → onSessionExpired(rtReuse) → login-notice；复核不受 F5 修复影响",
       "redaction": [
         "无 token/密码/验证码",
         "测试账号（root/admin）",
@@ -3463,11 +3465,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T03:30:00+08:00",
-      "sourceRun": "round13-media-final-web",
+      "capturedAt": "2026-12-21T05:46:00+08:00",
+      "sourceRun": "round13-media-final2-web",
       "type": "image",
-      "sha256": ["b5030af5899c935e54a43804922fd0b25fa3500740019bdfcd1089b88763be14"],
-      "bytes": [237190]
+      "sha256": ["46431391b535595e2b423901e2eebd0575d960925460bf34fc653bad2e0e124c"],
+      "bytes": [241374]
     },
     {
       "id": "wd-40127-sign-key-revoked-login-notice",
@@ -3481,7 +3483,7 @@
       "files": ["web-desktop/errors/40127-sign-key-revoked-login-notice.png"],
       "video": null,
       "caption": "Web：40127（meta.reason=key_state_revoked）→ 登录页一次性原因 banner「会话已结束 / 会话签名密钥已失效，请重新登录。」",
-      "behavior": "injected-response：POST /system/user/list 返回 canonical 40127 + meta.reason=key_state_revoked → 终态 → login-notice（rotation_in_progress 非终态由单测覆盖）",
+      "behavior": "injected-response（socket 真实、无 stub/阻断）：POST /system/user/list 返回 canonical 40127 + meta.reason=key_state_revoked（revoke=false，无 FORCE_QUIT）→ 终态 → login-notice；复核不受 F5 修复影响（rotation_in_progress 非终态由单测覆盖）",
       "redaction": [
         "无 token/密码/验证码",
         "测试账号（root/admin）",
@@ -3491,11 +3493,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T03:30:00+08:00",
-      "sourceRun": "round13-media-final-web",
+      "capturedAt": "2026-12-21T05:46:00+08:00",
+      "sourceRun": "round13-media-final2-web",
       "type": "image",
-      "sha256": ["88da67396a328d13dbcdd1e1f6593ab44d0fae234f590b96c5ef27378e6bed40"],
-      "bytes": [234648]
+      "sha256": ["071a15f18f651b4850d6d6745252f1a43c19be32cce1fe393a46a38c216d386b"],
+      "bytes": [238333]
     },
     {
       "id": "wd-40605-not-allowed-device-self-heal-failed",
@@ -3855,11 +3857,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T04:55:00+08:00",
-      "sourceRun": "round13-media-auth-web",
+      "capturedAt": "2026-12-21T05:49:00+08:00",
+      "sourceRun": "round13-media-auth2-web",
       "type": "image",
-      "sha256": ["9439040f7ef04101eec3c2d2a2d48a2d4aea63f0e93821247fb42edc36f35386"],
-      "bytes": [242211]
+      "sha256": ["3b238aa02c108a520d68bf8bf7c6436a2cf2500bb8e54783abbe0faafb72d7c2"],
+      "bytes": [239134]
     },
     {
       "id": "wd-flow-otp-login-mfa-verified",
@@ -3883,8 +3885,8 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T04:55:00+08:00",
-      "sourceRun": "round13-media-auth-web",
+      "capturedAt": "2026-12-21T05:49:00+08:00",
+      "sourceRun": "round13-media-auth2-web",
       "type": "image",
       "sha256": ["a663e44565119876f858772b8485c47c41772a6ce7090e3d20ffdc064242bf41"],
       "bytes": [28993]
@@ -3911,11 +3913,207 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T04:55:00+08:00",
-      "sourceRun": "round13-media-auth-web",
+      "capturedAt": "2026-12-21T05:49:00+08:00",
+      "sourceRun": "round13-media-auth2-web",
       "type": "image",
-      "sha256": ["b89167553e1881f5439f0000673e8c611f5e9e7478eee4f806c9a313406d5cdc"],
-      "bytes": [120040]
+      "sha256": ["c1b65fae3f81092e8819bd771eb279ac44ff980eb44cf3e02a85ff349cc42b7a"],
+      "bytes": [123982]
+    },
+    {
+      "id": "wd-flow-forgot-password-entry",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "forgot-password",
+      "step": "01-entry-dialog",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/forgot-password/01-entry-dialog.png"],
+      "video": null,
+      "caption": "Web：匿名 /auth → 「忘记密码？」→ 邮箱 OTP + OPAQUE 重置弹窗（入口，未登录）",
+      "behavior": "real：匿名上下文（未登录）在 /auth 点「忘记密码？」打开 AuthForgetPassword 弹窗；无注入、无本地会话",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T05:50:00+08:00",
+      "sourceRun": "round13-media-auth2-web",
+      "type": "image",
+      "sha256": ["ad1dbaf6943090c0ae88455c53ca2fa65de7d647cf60d52f9689aac2ecf4a101"],
+      "bytes": [219832]
+    },
+    {
+      "id": "wd-flow-forgot-password-code-sent",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "forgot-password",
+      "step": "02-code-sent",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/forgot-password/02-code-sent.png"],
+      "video": null,
+      "caption": "Web：忘记密码弹窗填邮箱 → 真实 POST .../password/forget/send 20000 → 60s 倒计时（验证码不入日志/截图）",
+      "behavior": "real：等满 60s OTP 冷却（未绕过限流）后真实发送；EMAIL_HOST=127.0.0.1:1 不发真实邮件；验证码只从测试库 Redis 读入内存，不落日志/截图",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T05:50:00+08:00",
+      "sourceRun": "round13-media-auth2-web",
+      "type": "image",
+      "sha256": ["f1cb910bea37bf35b9d019bec43e7d2f72e7c9ea151e64c2749110b88df44d05"],
+      "bytes": [218926]
+    },
+    {
+      "id": "wd-flow-forgot-password-new-password",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "forgot-password",
+      "step": "03-new-password-filled",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/forgot-password/03-new-password-filled.png"],
+      "video": null,
+      "caption": "Web：忘记密码弹窗填新口令 + 确认（password 类型；验证码框此时为空 → 截图不含码/口令明文）",
+      "behavior": "real：新口令两框已填（圆点遮罩）；验证码框留空截图，随后才填 Redis 真码并提交",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T05:50:00+08:00",
+      "sourceRun": "round13-media-auth2-web",
+      "type": "image",
+      "sha256": ["4bff283c1cca029a37fa53a53eb8c4adf7f2ce398948cbf06be472ce076fffac"],
+      "bytes": [218766]
+    },
+    {
+      "id": "wd-flow-forgot-password-reset-success",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "forgot-password",
+      "step": "04-reset-success",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/forgot-password/04-reset-success.png"],
+      "video": null,
+      "caption": "Web：真实 OPAQUE password/forget/start → finish 均 20000 → 弹窗关闭回登录页（成功 toast）",
+      "behavior": "real：forget/start（OTP 验码 + OPAQUE registration start）20000 → forget/finish（registration record 落库）20000 → 弹窗关闭，登录页显示成功 toast",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T05:50:00+08:00",
+      "sourceRun": "round13-media-auth2-web",
+      "type": "image",
+      "sha256": ["397db7d74fe8ba7a5cc087c6dadeef25c089b05a513b169a7317185f355dabe3"],
+      "bytes": [238609]
+    },
+    {
+      "id": "wd-flow-forgot-password-login-new-password",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "forgot-password",
+      "step": "05-login-new-password",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/forgot-password/05-login-new-password.png"],
+      "video": null,
+      "caption": "Web：重置后回 /auth，填测试账号 + 新口令（password 类型遮罩）→ 准备提交",
+      "behavior": "real：因重置已登出，匿名登录页填新口令；随后 Enter 提交（旧 OPAQUE 凭据已被 forget/finish 覆盖）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T05:50:00+08:00",
+      "sourceRun": "round13-media-auth2-web",
+      "type": "image",
+      "sha256": ["b1a4d90e184046da9ae86bba6c391ebaf1ce1227fcfb2744d8022dc4a4e26287"],
+      "bytes": [237164]
+    },
+    {
+      "id": "wd-flow-forgot-password-mfa-verified",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "forgot-password",
+      "step": "06-mfa-verified",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/forgot-password/06-mfa-verified-after-reset.png"],
+      "video": null,
+      "caption": "Web：新口令登录 → 真实 /mfa-verified（TOTP 身份认证器卡片）",
+      "behavior": "real：新口令通过 OPAQUE 校验 → 账号 MFA 仍生效 → /mfa-verified（真实 TOTP 卡片）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T05:50:00+08:00",
+      "sourceRun": "round13-media-auth2-web",
+      "type": "image",
+      "sha256": ["a663e44565119876f858772b8485c47c41772a6ce7090e3d20ffdc064242bf41"],
+      "bytes": [28993]
+    },
+    {
+      "id": "wd-flow-forgot-password-home",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "forgot-password",
+      "step": "07-home-after-new-password",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/forgot-password/07-home-after-new-password.png"],
+      "video": null,
+      "caption": "Web：真实 TOTP 通过 → 首页（匿名忘记密码 → OPAQUE 重置 → 新口令登录闭环）",
+      "behavior": "real：真实 TOTP → 首页 sidebar；旧 OPAQUE 凭据已被 forget/finish 覆盖；测试账号 finally 删除（未单独断言旧口令失败）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T05:50:00+08:00",
+      "sourceRun": "round13-media-auth2-web",
+      "type": "image",
+      "sha256": ["f8cf3917fe35c9806fab7556afd2164126836cdf93626aec5298245399b36007"],
+      "bytes": [122362]
     }
   ],
   "coverage": {
@@ -3940,7 +4138,7 @@
     "uiRequiredNotCaptured": [],
     "bySurface": {
       "web-desktop": {
-        "items": 107,
+        "items": 114,
         "codes": [
           40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
           40061, 40062, 40063, 40064, 40065, 40066, 40099, 40102, 40103, 40104, 40105, 40106, 40107,
@@ -3993,9 +4191,9 @@
       {
         "id": "nc-oauth-full-flow",
         "surface": "all",
-        "area": "OAuth（Google/GitHub/Gitee）成功回调、OTP 自动注册（app realm 新用户）、忘记密码 → OPAQUE 重置完整流程、MFA 首次绑定（native）",
-        "reason": "OAuth 成功回调需真实外部 provider 账号 + 可达回调地址（本栈回调不属于 4173，且为外部真实账号，不伪造）；OTP 自动注册需 `app.auth.*.newUserSignup=1` 的 app realm（miniapp/mobile）入口，本轮已真采 admin 测试账号的邮箱 OTP 登录 + 忘记密码重置，未采 app realm 新用户自动注册；**忘记密码 → OPAQUE 重置** 的采集脚本在 OTP 登录后登出步骤（hover 退出菜单）受阻，未跑通（入口弹窗图与密码校验单测已有）；MFA 首次绑定由 journey E2E 覆盖",
-        "alternative": "后续⑤ `round13-media-auth-web`（WebAuthn / QR 成功 / 邮箱 OTP 登录 / 忘记密码重置）；journey/mfa-totp-bind；OAuth 仅入口 / 40107 错误码由 error-presentation 单测与 API spec 覆盖"
+        "area": "OAuth（Google/GitHub/Gitee）成功回调、OTP 自动注册（app realm 新用户）、MFA 首次绑定（native）",
+        "reason": "OAuth 成功回调需真实外部 provider 账号 + 可达回调地址（本栈回调不属于 4173，且为外部真实账号，不伪造）；OTP 自动注册需 `app.auth.*.newUserSignup=1` 的 app realm（miniapp/mobile）入口，本轮已真采 admin 测试账号的邮箱 OTP 登录，未采 app realm 新用户自动注册；MFA 首次绑定由 journey E2E 覆盖。**忘记密码 → OPAQUE 重置** 已由后续⑦ `round13-media-auth2-web` 真实采齐（见 `wd-flow-forgot-password-*`），不在此列",
+        "alternative": "后续⑤ `round13-media-auth-web`（WebAuthn / QR 成功 / 邮箱 OTP 登录）；后续⑦ `round13-media-auth2-web`（忘记密码完整重置 7 张）；journey/mfa-totp-bind；OAuth 仅入口 / 40107 错误码由 error-presentation 单测与 API spec 覆盖"
       },
       {
         "id": "nc-v3-self-heal",
@@ -4008,19 +4206,19 @@
         "id": "nc-revoke-reasons",
         "surface": "web-desktop",
         "area": "socket force:quit 的登录页 banner（40102 forceQuitOnline）",
-        "reason": "后续③已采齐 40109 / 40121 / 40123 / 40124 / 40127 原因 banner（canonical 注入）；其中 40109 / 40121 两张是 F5 修复前用 stub WebSocket（无实时通道）采的 code-specific banner。P3-second `57c853cb` 已修「FORCE_QUIT 覆盖已有 notice」，但本轮在 2ad0d636 的 admin 构建上采认证流程，未在 57c853cb 上重采这两张；socket 强踢由既有 journey E2E 覆盖",
-        "alternative": "session-end 单测 + force-quit journey E2E"
+        "reason": "后续⑦ 已在 `57c853cb` 重建的 admin 构建上去掉 WebSocket addInitScript / `/socket/**` 阻断重采 5 码：40109/40121 真实 socket.io 收到 FORCE_QUIT（FORCE_IMMEDIATE_SIGNOUT）但 code-specific banner 未被覆盖，40123/40124/40127 不受影响（capture-log 记录 `socket.connected=true` + force:quit 帧）。真正由服务端主动发起的 40102 forceQuitOnline 登录页 banner 仍未单独截图，由既有 journey E2E 覆盖",
+        "alternative": "session-end 单测 + force-quit journey E2E；后续⑦ `round13-media-final2-web` real-socket 重采"
       },
       {
         "id": "nc-video",
         "surface": "all",
         "area": "关键流程视频 / GIF",
-        "reason": "可选项目；本轮优先认证流程截图、P3 旧图重采与索引 / evidence 收口，未录视频（不伪造动图；Playwright recordVideo 未启用）",
+        "reason": "可选项目；后续⑦ 优先忘记密码完整重置 + F5 去 stub 重采 + 文档收口，未录视频（不伪造动图；Playwright recordVideo 未启用）",
         "alternative": "逐步骤截图 + capture-log / 网络 envelope 序列"
       }
     ],
     "sources": {
-      "real": 73,
+      "real": 80,
       "injected-response": 62,
       "page-render": 4
     },

@@ -22,18 +22,18 @@ owner: testing
 
 ## 三套端真实运行时矩阵
 
-| 端                 | 入口                                                          | 环境 / 前置                                                              | 结果口径                                                     | 证据                                                                    |
-| ------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| Web                | `pnpm walnut e2e:smoke` / `e2e:default` / 各 project          | 独立 PG/Redis、stage 产物、Chromium                                      | nightly / 本地真实浏览器                                     | `verification-artifacts/<date>-roundN/e2e/`（ignored）；公开媒体在 docs |
-| Desktop            | `pnpm --filter @walnut/desktop test:loopback`、`test:smoke`   | Windows + Electron + 显示环境；smoke 需真后端                            | 壳层 / 接线 smoke；不进 CI                                   | 本地证据；不把业务 E2E 搬进 Desktop                                     |
-| miniapp · headless | `pnpm --filter @walnut/miniapp test:runtime`                  | 仅 Node（真实 weapp-vite 编译 + 模拟器；无需 DevTools/DB）               | PR `miniapp-runtime` job                                     | CI 日志 / 本地日志                                                      |
-| miniapp · DevTools | `pnpm --filter @walnut/miniapp test:weapp`                    | 先 `build:weapp` 出 `dist/app.json`；本机微信开发者工具 + CLI / 服务端口 | mock 冒烟 + gated 真实链路；strict 才可作证据                | 本地 / 自托管日志 + 截图                                                |
-| miniapp · 真微信   | 手工 checklist                                                | 真微信客户端、测试账号、可用后端 / 域名                                  | 发版前手工验收                                               | 脱敏截图 / 录屏 + 记录表                                                |
-| mobile · 单测      | `pnpm --filter @walnut/mobile-app test`                       | Node + jsdom                                                             | PR `quality`（affected）                                     | CI / 本地日志                                                           |
-| mobile · Maestro   | `pnpm --filter @walnut/mobile-app test:e2e:android`           | 已安装 APK + Maestro + AVD / 真机                                        | 首屏 smoke（`test/maestro/home.yaml`）                       | 本地日志 / 截图                                                         |
-| mobile · AVD 链路  | `pnpm --filter @walnut/mobile-app test:e2e:android:flow`      | `adb`、AVD（默认 `walnut-pixel`）、已装 APK、e2e 凭据、真后端            | 登录 + MFA → v3 会话密钥 → 资料页 → 重置密钥 → 回首页无循环  | 本地证据（`apps/mobile-app/test-results/`，gitignored）；未进 CI        |
-| mobile · native    | `./gradlew connectedDebugAndroidTest`（`SecureStoreTest.kt`） | Android 设备 / AVD                                                       | Keystore 安全存储仪器测试                                    | 本地日志；不进 CI                                                       |
-| Desktop 安装版     | 手工 checklist                                                | Windows 安装包 / `win-unpacked`                                          | 安装 / 升级 / 单实例 / 托盘 / 深链 / loopback 回退 / updater | 发版前证据                                                              |
+| 端                 | 入口                                                          | 环境 / 前置                                                              | 结果口径                                                                | 证据                                                                    |
+| ------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Web                | `pnpm walnut e2e:smoke` / `e2e:default` / 各 project          | 独立 PG/Redis、stage 产物、Chromium                                      | nightly / 本地真实浏览器                                                | `verification-artifacts/<date>-roundN/e2e/`（ignored）；公开媒体在 docs |
+| Desktop            | `pnpm --filter @walnut/desktop test:loopback`、`test:smoke`   | Windows + Electron + 显示环境；smoke 需真后端                            | 壳层 / 接线 smoke；不进 CI                                              | 本地证据；不把业务 E2E 搬进 Desktop                                     |
+| miniapp · headless | `pnpm --filter @walnut/miniapp test:runtime`                  | 仅 Node（真实 weapp-vite 编译 + 模拟器；无需 DevTools/DB）               | PR `miniapp-runtime` job                                                | CI 日志 / 本地日志                                                      |
+| miniapp · DevTools | `pnpm --filter @walnut/miniapp test:weapp`                    | 先 `build:weapp` 出 `dist/app.json`；本机微信开发者工具 + CLI / 服务端口 | mock 冒烟 + gated 真实链路；strict 才可作证据                           | 本地 / 自托管日志 + 截图                                                |
+| miniapp · 真微信   | 手工 checklist                                                | 真微信客户端、测试账号、可用后端 / 域名                                  | 发版前手工验收                                                          | 脱敏截图 / 录屏 + 记录表                                                |
+| mobile · 单测      | `pnpm --filter @walnut/mobile-app test`                       | Node + jsdom                                                             | PR `quality`（affected）                                                | CI / 本地日志                                                           |
+| mobile · Maestro   | `pnpm --filter @walnut/mobile-app test:e2e:android`           | 已安装 APK + Maestro + AVD / 真机                                        | 首屏 smoke（`test/maestro/home.yaml`）                                  | 本地日志 / 截图                                                         |
+| mobile · AVD 链路  | `pnpm --filter @walnut/mobile-app test:e2e:android:flow`      | `adb`、AVD（默认 `walnut-pixel`）、已装 APK、e2e 凭据、真后端            | 登录 + MFA → v3 会话密钥 → 资料页 → 重置密钥 → 回首页无循环（首跑 6/6） | 本地证据（`apps/mobile-app/test-results/`，gitignored）；未进 CI        |
+| mobile · native    | `./gradlew connectedDebugAndroidTest`（`SecureStoreTest.kt`） | Android 设备 / AVD                                                       | Keystore 安全存储仪器测试                                               | 本地日志；不进 CI                                                       |
+| Desktop 安装版     | 手工 checklist                                                | Windows 安装包 / `win-unpacked`                                          | 安装 / 升级 / 单实例 / 托盘 / 深链 / loopback 回退 / updater            | 发版前证据                                                              |
 
 > nightly 的 `mobile` project 是 Web admin 在 Pixel 7 视口下的布局回归，**不是** mobile-app 客户端 E2E。
 
@@ -50,7 +50,7 @@ owner: testing
 - `test` 覆盖逻辑 / 组件 / 路由 / 会话密钥 / 签名 / 错误码策略；测试 helper 统一从 `src/test-support.ts` 取，不再在 spec 内抄 `makeAccessToken` / `fakeClient` / `createFlushStore`。
 - `test:e2e:android` 是 Maestro 首屏 smoke（`test/maestro/home.yaml`），只证明安装包能启动到登录首屏；不代表完整登录 / 握手 / 恢复流程。
 - `test:e2e:android:flow` 是 **tracked 的真 AVD 链路 runner**（`test/e2e/mobile-v3-flow.ts`，README 在 `test/e2e/README.md`）：`adb` 真实触摸 + WebView CDP，登录 + MFA → v3 会话密钥登记 → 资料页（`v3.sk1-*` 签名断言）→ 重置设备签名密钥 → 回首页 → 资料页再载入（无 reset 循环）。缺凭据 / adb / 设备 / APK 直接 exit 2，不 skip 成绿；时间步账本与 Web e2e 共享（`apps/e2e/.e2e/totp-step-tracker.json`）。
-- 该 runner **不进 GitHub-hosted CI**（需要 Android SDK + AVD + 真后端）；证据落 gitignored 的 `apps/mobile-app/test-results/e2e/android-v3-flow/`（截图 / 日志 / summary；原始抓包只留 `.local/`）。它只覆盖 v3 主链路，不等于完整回归；**首次 AVD 实跑尚未完成**（只验 `--help` / TOTP 单测 / lint / format），读数待补。
+- 该 runner **不进 GitHub-hosted CI**（需要 Android SDK + AVD + 真后端）；证据落 gitignored 的 `apps/mobile-app/test-results/e2e/android-v3-flow/`（截图 / 日志 / summary；原始抓包只留 `.local/`）。它只覆盖登录 + MFA → v3 会话密钥 → 资料页 → reset → 重握手这条主链路，不等于完整回归。**首跑已通过 6/6**（AVD `walnut-pixel` / Android 15 + 真后端 3001 + 3002 APK；runner 31.7s）：register 1×20000、profile 为 `v3.sk1-*`、reset 恰 1 次、重握手 1/1/1、重置后 resetCount=0；证据在 `verification-artifacts/2026-12-22-round13/firstrun/mobile/`（ignored）。前置见 `test/e2e/README.md`：先 `android:version` 再 assemble（否则 `INSTALL_FAILED_VERSION_DOWNGRADE`）、后端用 `backendEnvOverrides()` 启动并把 `http://localhost` 加进 CORS（裸 `start:stage` 会被引导密码启动闸拒绝）。
 - `SecureStoreTest.kt`（`infra/native/android/app/src/androidTest/...`）是 native 仪器测试，验证 Keystore 安全存储；用 `./gradlew connectedDebugAndroidTest` 跑，记录设备 / API 版本。
 - 真机 / AVD 记录：设备名 / 型号、Android 版本 / API、APK SHA、后端地址与 commit、账号（脱敏）、步骤结果、截图 / 录屏路径。
 
@@ -73,8 +73,9 @@ owner: testing
 
 - **真微信客户端**、**Android 真机**、**iOS**（如可用）、**Windows 安装版**的实际发版验收：未验。
 - `test:weapp` 在当前提交上的**全量** DevTools 读数未复核；已做的是 strict 负对照（缺 dist / 缺真实链路开关时非零退出）。
-- **mobile AVD runner 实跑读数**：`test:e2e:android:flow` tracked 化已落地，但尚未在 AVD 上实跑；**miniapp DevTools 的 nightly 自托管 job**未落地。
-- 错误码 / 流程影像：已归档 **50 张 / 11 个码**（Web+Desktop / miniapp / mobile 真运行时），未采集条目（含 59 个有 UI 码未逐个截屏、视频、OAuth / QR / WebAuthn、40118 / 40119 native 等）见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，保持「未验」。
+- **mobile AVD runner**：已首跑 6/6（AVD，非真机）；GitHub-hosted nightly 未触发，runner 仍依赖本机 / 自托管环境；**miniapp DevTools 的 nightly 自托管 job** 未落地。
+- **GitHub-hosted nightly**：`e2e.yml` 的定时 / 手动触发尚未在 GitHub 上实跑；本地已首跑 `integration` 全量（165/165 files、1445 passed / 1 skipped、约 18m21s；60min job 余量约 3.2×），Web E2E 按各 project 单独跑。首次真实夜间 run 的时长 / artifact 仍待观测。
+- 错误码 / 流程影像：已归档三套端真实运行时影像（68 个有 UI 生产码全部有截图）；覆盖、来源与未采集条目（视频、OAuth 成功回调、OTP 自动注册、Desktop loopback 真握手 / Electron 原生确认框、native `40114`、mobile `40119` 等，以清单为准）见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，保持「未验」。
 - 低版本基础库 / 旧 Android WebView 兼容性：未系统验证。
 
 ## 相关

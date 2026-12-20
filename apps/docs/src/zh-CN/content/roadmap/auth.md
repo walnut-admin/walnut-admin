@@ -59,6 +59,7 @@ owner: lead
 
 - 外部发布门禁（真机 / OS 级 / 多副本 / 30 天观察）未执行；工程关闭不等于发布通过。
 - v3 真运行端证据：最终已在 Web 三模式 / Desktop 真壳 / miniapp 真 DevTools / mobile 真 AVD 复跑（读数见 `round12-final-report.md`，gitignored）；`resp-v3` 端到端、真机与 `required` 灰度仍未验，单测与 API spec 不替代真机证据；见 [测试总览](/content/testing/)。
+- 语言协商：`WalnutAcceptLanguageResolver` 已实现（`Accept-Language` 的 BCP47 / 下划线归一到 `zh_CN` / `en_US`，保 q 偏好；`X-Language` / `?xl=` 仍优先）；`LanguageMiddleware`（OTP / 欢迎邮件 `req.language`）仍读原始头，`zh-CN` 邮件仍会回退 en_US，属残余。
 
 ## 相关
 

@@ -1404,11 +1404,11 @@ const RAW_ITEMS: MediaItem[] = [
     {
       kind: 'error',
       code: 40109,
-      capturedAt: FINAL_AT,
-      sourceRun: 'round13-media-final-web',
+      capturedAt: '2026-12-21T05:46:00+08:00',
+      sourceRun: 'round13-media-final2-web',
       source: 'injected-response',
       behavior:
-        'injected-response：已登录会话 POST /system/user/list 返回 canonical 40109 → 自愈清态 → onSessionExpired(duplicate-auth) → login-notice',
+        'injected-response（socket 真实、无 stub/阻断）：POST /system/user/list 返回 canonical 40109 → revoke 前预记原因 → 真实 socket.io 收到 FORCE_QUIT（FORCE_IMMEDIATE_SIGNOUT）后 code-specific login-notice 不被覆盖（F5 修复后重采）',
     },
   ),
   flow(
@@ -1421,11 +1421,11 @@ const RAW_ITEMS: MediaItem[] = [
     {
       kind: 'error',
       code: 40121,
-      capturedAt: FINAL_AT,
-      sourceRun: 'round13-media-final-web',
+      capturedAt: '2026-12-21T05:46:00+08:00',
+      sourceRun: 'round13-media-final2-web',
       source: 'injected-response',
       behavior:
-        'injected-response：POST /system/user/list 返回 canonical 40121 → 终态清态 → onSessionExpired(client-mismatch) → login-notice',
+        'injected-response（socket 真实、无 stub/阻断）：POST /system/user/list 返回 canonical 40121 → revoke 前预记原因 → 真实 socket.io 收到 FORCE_QUIT（FORCE_IMMEDIATE_SIGNOUT）后 code-specific login-notice 不被覆盖（F5 修复后重采）',
     },
   ),
   flow(
@@ -1438,11 +1438,11 @@ const RAW_ITEMS: MediaItem[] = [
     {
       kind: 'error',
       code: 40123,
-      capturedAt: FINAL_AT,
-      sourceRun: 'round13-media-final-web',
+      capturedAt: '2026-12-21T05:46:00+08:00',
+      sourceRun: 'round13-media-final2-web',
       source: 'injected-response',
       behavior:
-        'injected-response：POST /system/user/list 返回 canonical 40123 → 终态清态 → onSessionExpired(absoluteExpired) → login-notice',
+        'injected-response（socket 真实、无 stub/阻断）：POST /system/user/list 返回 canonical 40123（revoke=false，无 FORCE_QUIT）→ 终态清态 → onSessionExpired(absoluteExpired) → login-notice；复核不受 F5 修复影响',
     },
   ),
   flow(
@@ -1455,11 +1455,11 @@ const RAW_ITEMS: MediaItem[] = [
     {
       kind: 'error',
       code: 40124,
-      capturedAt: FINAL_AT,
-      sourceRun: 'round13-media-final-web',
+      capturedAt: '2026-12-21T05:46:00+08:00',
+      sourceRun: 'round13-media-final2-web',
       source: 'injected-response',
       behavior:
-        'injected-response：POST /system/user/list 返回 canonical 40124 → 终态清态 → onSessionExpired(rtReuse) → login-notice',
+        'injected-response（socket 真实、无 stub/阻断）：POST /system/user/list 返回 canonical 40124（revoke=false，无 FORCE_QUIT）→ 终态清态 → onSessionExpired(rtReuse) → login-notice；复核不受 F5 修复影响',
     },
   ),
   flow(
@@ -1472,11 +1472,11 @@ const RAW_ITEMS: MediaItem[] = [
     {
       kind: 'error',
       code: 40127,
-      capturedAt: FINAL_AT,
-      sourceRun: 'round13-media-final-web',
+      capturedAt: '2026-12-21T05:46:00+08:00',
+      sourceRun: 'round13-media-final2-web',
       source: 'injected-response',
       behavior:
-        'injected-response：POST /system/user/list 返回 canonical 40127 + meta.reason=key_state_revoked → 终态 → login-notice（rotation_in_progress 非终态由单测覆盖）',
+        'injected-response（socket 真实、无 stub/阻断）：POST /system/user/list 返回 canonical 40127 + meta.reason=key_state_revoked（revoke=false，无 FORCE_QUIT）→ 终态 → login-notice；复核不受 F5 修复影响（rotation_in_progress 非终态由单测覆盖）',
     },
   ),
   flow(
@@ -1670,8 +1670,8 @@ const RAW_ITEMS: MediaItem[] = [
     ['web-desktop/flows/otp-login/01-email-code-sent.png'],
     'Web：新 admin 测试账号绑定邮箱登录 identity → 邮箱 OTP 登录 tab 真实发码（验证码不入日志/截图）',
     {
-      capturedAt: '2026-12-21T04:55:00+08:00',
-      sourceRun: 'round13-media-auth-web',
+      capturedAt: '2026-12-21T05:49:00+08:00',
+      sourceRun: 'round13-media-auth2-web',
       source: 'real',
       behavior:
         'real：真实身份绑定（check+bind，验证码从测试库 Redis 读）→ /auth 邮箱 tab → POST /auth/otp/send 20000 → 已发送态；EMAIL_HOST 指向本地不可达端口，未外发真实邮件',
@@ -1685,8 +1685,8 @@ const RAW_ITEMS: MediaItem[] = [
     ['web-desktop/flows/otp-login/02-mfa-verified.png'],
     'Web：真实验证码 → POST /auth/otp/verify 20000 → /mfa-verified（真实 TOTP）',
     {
-      capturedAt: '2026-12-21T04:55:00+08:00',
-      sourceRun: 'round13-media-auth-web',
+      capturedAt: '2026-12-21T05:49:00+08:00',
+      sourceRun: 'round13-media-auth2-web',
       source: 'real',
       behavior: 'real：6 位真实验证码（Redis 读入内存）→ otp/verify 20000 → /mfa-verified 卡片',
     },
@@ -1699,11 +1699,115 @@ const RAW_ITEMS: MediaItem[] = [
     ['web-desktop/flows/otp-login/03-home-after-otp-login.png'],
     'Web：OTP 登录 + TOTP 通过 → 首页（新 admin 测试账号；用后清理）',
     {
-      capturedAt: '2026-12-21T04:55:00+08:00',
-      sourceRun: 'round13-media-auth-web',
+      capturedAt: '2026-12-21T05:49:00+08:00',
+      sourceRun: 'round13-media-auth2-web',
       source: 'real',
       behavior:
         'real：OTP verify → /mfa-verified → 真实 TOTP → 首页 sidebar；测试账号 finally 删除',
+    },
+  ),
+  // ── 后续⑦ · 忘记密码完整重置（round13-media-auth2-web：独立匿名上下文；真实 OTP + OPAQUE）───
+  flow(
+    'wd-flow-forgot-password-entry',
+    'web-desktop',
+    'forgot-password',
+    '01-entry-dialog',
+    ['web-desktop/flows/forgot-password/01-entry-dialog.png'],
+    'Web：匿名 /auth → 「忘记密码？」→ 邮箱 OTP + OPAQUE 重置弹窗（入口，未登录）',
+    {
+      capturedAt: '2026-12-21T05:50:00+08:00',
+      sourceRun: 'round13-media-auth2-web',
+      source: 'real',
+      behavior:
+        'real：匿名上下文（未登录）在 /auth 点「忘记密码？」打开 AuthForgetPassword 弹窗；无注入、无本地会话',
+    },
+  ),
+  flow(
+    'wd-flow-forgot-password-code-sent',
+    'web-desktop',
+    'forgot-password',
+    '02-code-sent',
+    ['web-desktop/flows/forgot-password/02-code-sent.png'],
+    'Web：忘记密码弹窗填邮箱 → 真实 POST .../password/forget/send 20000 → 60s 倒计时（验证码不入日志/截图）',
+    {
+      capturedAt: '2026-12-21T05:50:00+08:00',
+      sourceRun: 'round13-media-auth2-web',
+      source: 'real',
+      behavior:
+        'real：等满 60s OTP 冷却（未绕过限流）后真实发送；EMAIL_HOST=127.0.0.1:1 不发真实邮件；验证码只从测试库 Redis 读入内存，不落日志/截图',
+    },
+  ),
+  flow(
+    'wd-flow-forgot-password-new-password',
+    'web-desktop',
+    'forgot-password',
+    '03-new-password-filled',
+    ['web-desktop/flows/forgot-password/03-new-password-filled.png'],
+    'Web：忘记密码弹窗填新口令 + 确认（password 类型；验证码框此时为空 → 截图不含码/口令明文）',
+    {
+      capturedAt: '2026-12-21T05:50:00+08:00',
+      sourceRun: 'round13-media-auth2-web',
+      source: 'real',
+      behavior: 'real：新口令两框已填（圆点遮罩）；验证码框留空截图，随后才填 Redis 真码并提交',
+    },
+  ),
+  flow(
+    'wd-flow-forgot-password-reset-success',
+    'web-desktop',
+    'forgot-password',
+    '04-reset-success',
+    ['web-desktop/flows/forgot-password/04-reset-success.png'],
+    'Web：真实 OPAQUE password/forget/start → finish 均 20000 → 弹窗关闭回登录页（成功 toast）',
+    {
+      capturedAt: '2026-12-21T05:50:00+08:00',
+      sourceRun: 'round13-media-auth2-web',
+      source: 'real',
+      behavior:
+        'real：forget/start（OTP 验码 + OPAQUE registration start）20000 → forget/finish（registration record 落库）20000 → 弹窗关闭，登录页显示成功 toast',
+    },
+  ),
+  flow(
+    'wd-flow-forgot-password-login-new-password',
+    'web-desktop',
+    'forgot-password',
+    '05-login-new-password',
+    ['web-desktop/flows/forgot-password/05-login-new-password.png'],
+    'Web：重置后回 /auth，填测试账号 + 新口令（password 类型遮罩）→ 准备提交',
+    {
+      capturedAt: '2026-12-21T05:50:00+08:00',
+      sourceRun: 'round13-media-auth2-web',
+      source: 'real',
+      behavior:
+        'real：因重置已登出，匿名登录页填新口令；随后 Enter 提交（旧 OPAQUE 凭据已被 forget/finish 覆盖）',
+    },
+  ),
+  flow(
+    'wd-flow-forgot-password-mfa-verified',
+    'web-desktop',
+    'forgot-password',
+    '06-mfa-verified',
+    ['web-desktop/flows/forgot-password/06-mfa-verified-after-reset.png'],
+    'Web：新口令登录 → 真实 /mfa-verified（TOTP 身份认证器卡片）',
+    {
+      capturedAt: '2026-12-21T05:50:00+08:00',
+      sourceRun: 'round13-media-auth2-web',
+      source: 'real',
+      behavior: 'real：新口令通过 OPAQUE 校验 → 账号 MFA 仍生效 → /mfa-verified（真实 TOTP 卡片）',
+    },
+  ),
+  flow(
+    'wd-flow-forgot-password-home',
+    'web-desktop',
+    'forgot-password',
+    '07-home-after-new-password',
+    ['web-desktop/flows/forgot-password/07-home-after-new-password.png'],
+    'Web：真实 TOTP 通过 → 首页（匿名忘记密码 → OPAQUE 重置 → 新口令登录闭环）',
+    {
+      capturedAt: '2026-12-21T05:50:00+08:00',
+      sourceRun: 'round13-media-auth2-web',
+      source: 'real',
+      behavior:
+        'real：真实 TOTP → 首页 sidebar；旧 OPAQUE 凭据已被 forget/finish 覆盖；测试账号 finally 删除（未单独断言旧口令失败）',
     },
   ),
 ]
@@ -1783,11 +1887,11 @@ export const NOT_CAPTURED: Array<{
   {
     id: 'nc-oauth-full-flow',
     surface: 'all',
-    area: 'OAuth（Google/GitHub/Gitee）成功回调、OTP 自动注册（app realm 新用户）、忘记密码 → OPAQUE 重置完整流程、MFA 首次绑定（native）',
+    area: 'OAuth（Google/GitHub/Gitee）成功回调、OTP 自动注册（app realm 新用户）、MFA 首次绑定（native）',
     reason:
-      'OAuth 成功回调需真实外部 provider 账号 + 可达回调地址（本栈回调不属于 4173，且为外部真实账号，不伪造）；OTP 自动注册需 `app.auth.*.newUserSignup=1` 的 app realm（miniapp/mobile）入口，本轮已真采 admin 测试账号的邮箱 OTP 登录 + 忘记密码重置，未采 app realm 新用户自动注册；**忘记密码 → OPAQUE 重置** 的采集脚本在 OTP 登录后登出步骤（hover 退出菜单）受阻，未跑通（入口弹窗图与密码校验单测已有）；MFA 首次绑定由 journey E2E 覆盖',
+      'OAuth 成功回调需真实外部 provider 账号 + 可达回调地址（本栈回调不属于 4173，且为外部真实账号，不伪造）；OTP 自动注册需 `app.auth.*.newUserSignup=1` 的 app realm（miniapp/mobile）入口，本轮已真采 admin 测试账号的邮箱 OTP 登录，未采 app realm 新用户自动注册；MFA 首次绑定由 journey E2E 覆盖。**忘记密码 → OPAQUE 重置** 已由后续⑦ `round13-media-auth2-web` 真实采齐（见 `wd-flow-forgot-password-*`），不在此列',
     alternative:
-      '后续⑤ `round13-media-auth-web`（WebAuthn / QR 成功 / 邮箱 OTP 登录 / 忘记密码重置）；journey/mfa-totp-bind；OAuth 仅入口 / 40107 错误码由 error-presentation 单测与 API spec 覆盖',
+      '后续⑤ `round13-media-auth-web`（WebAuthn / QR 成功 / 邮箱 OTP 登录）；后续⑦ `round13-media-auth2-web`（忘记密码完整重置 7 张）；journey/mfa-totp-bind；OAuth 仅入口 / 40107 错误码由 error-presentation 单测与 API spec 覆盖',
   },
   {
     id: 'nc-v3-self-heal',
@@ -1802,15 +1906,16 @@ export const NOT_CAPTURED: Array<{
     surface: 'web-desktop',
     area: 'socket force:quit 的登录页 banner（40102 forceQuitOnline）',
     reason:
-      '后续③已采齐 40109 / 40121 / 40123 / 40124 / 40127 原因 banner（canonical 注入）；其中 40109 / 40121 两张是 F5 修复前用 stub WebSocket（无实时通道）采的 code-specific banner。P3-second `57c853cb` 已修「FORCE_QUIT 覆盖已有 notice」，但本轮在 2ad0d636 的 admin 构建上采认证流程，未在 57c853cb 上重采这两张；socket 强踢由既有 journey E2E 覆盖',
-    alternative: 'session-end 单测 + force-quit journey E2E',
+      '后续⑦ 已在 `57c853cb` 重建的 admin 构建上去掉 WebSocket addInitScript / `/socket/**` 阻断重采 5 码：40109/40121 真实 socket.io 收到 FORCE_QUIT（FORCE_IMMEDIATE_SIGNOUT）但 code-specific banner 未被覆盖，40123/40124/40127 不受影响（capture-log 记录 `socket.connected=true` + force:quit 帧）。真正由服务端主动发起的 40102 forceQuitOnline 登录页 banner 仍未单独截图，由既有 journey E2E 覆盖',
+    alternative:
+      'session-end 单测 + force-quit journey E2E；后续⑦ `round13-media-final2-web` real-socket 重采',
   },
   {
     id: 'nc-video',
     surface: 'all',
     area: '关键流程视频 / GIF',
     reason:
-      '可选项目；本轮优先认证流程截图、P3 旧图重采与索引 / evidence 收口，未录视频（不伪造动图；Playwright recordVideo 未启用）',
+      '可选项目；后续⑦ 优先忘记密码完整重置 + F5 去 stub 重采 + 文档收口，未录视频（不伪造动图；Playwright recordVideo 未启用）',
     alternative: '逐步骤截图 + capture-log / 网络 envelope 序列',
   },
 ]

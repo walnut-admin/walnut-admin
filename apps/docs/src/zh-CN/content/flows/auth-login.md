@@ -63,7 +63,7 @@ owner: auth
 
 ### 后续⑤ 认证流程影像（WebAuthn / QR 跨端成功 / 邮箱 OTP）{#web-auth-flows}
 
-来源：`round13-media-auth-web`（`apps/e2e/tests/media/round13-media-auth.spec.ts`；default 栈 3001/4173，真实 2ad0d636 admin 构建）；**全链路无响应注入，`source: real`**。逐图、脱敏与未采见 [影像归档 · 后续⑤](/content/errors/evidence#web-auth)。
+来源：`round13-media-auth-web` / **`round13-media-auth2-web`**（`apps/e2e/tests/media/round13-media-auth.spec.ts`；default 栈 3001/4173；后续⑦在 `57c853cb` 重建 admin 上重跑）；**全链路无响应注入，`source: real`**。逐图、脱敏与未采见 [影像归档 · 后续⑤](/content/errors/evidence#web-auth)。
 
 #### WebAuthn（CDP 虚拟认证器，非硬件密钥）
 
@@ -101,7 +101,29 @@ owner: auth
 | 登录后首页                  | [03-home-after-otp-login](/media/round13/web-desktop/flows/otp-login/03-home-after-otp-login.png) |
 
 - 采集口径：WebAuthn 的 options/verify 与 PG 落库真实，认证器为 Chrome CDP 虚拟认证器；OTP 验证码从测试库 Redis 读入内存，截图与 capture-log 不含码；`app.auth.qrcode` 真实 PATCH 开启并在 finally 恢复（确认端登录可能使根协议客户端会话失效，实测用新 root 会话兜底恢复成功）。
-- 未采（如实）：OAuth 成功回调（需真实外部 provider 账号与可达回调）、OTP 自动注册（app realm 新用户，需 `newUserSignup=1` 的 miniapp/mobile 入口）、**忘记密码 → OPAQUE 重置**（采集脚本在 OTP 登录后登出步骤 hover 退出菜单受阻，未跑通；入口弹窗图已采）、Desktop loopback 真握手 / Electron 原生确认框 —— 见 [未采集清单](/content/errors/evidence#gaps)。
+- 未采（如实）：OAuth 成功回调（需真实外部 provider 账号与可达回调）、OTP 自动注册（app realm 新用户，需 `newUserSignup=1` 的 miniapp/mobile 入口）、Desktop loopback 真握手 / Electron 原生确认框 —— 见 [未采集清单](/content/errors/evidence#gaps)。**忘记密码 → OPAQUE 重置**已由后续⑦补齐（见下）。
+
+### 后续⑦ 忘记密码完整重置 + F5 去 stub 真实 socket 重采 {#web-auth2-flows}
+
+来源：`round13-media-auth2-web`（`round13-media-auth.spec.ts` 的独立匿名「忘记密码完整重置」用例 + 邮箱 OTP 登录回归）、`round13-media-final2-web`（`round13-media-final.spec.ts` 会话终态 5 码去 stub 重采），default 栈 3001/4173、admin 于 05:39 用 HEAD `415ec00a`（含 `57c853cb` F5/F6）重建。逐图见 [影像归档 · 后续⑦](/content/errors/evidence#web-auth2)。
+
+#### 忘记密码完整重置（匿名 → 邮箱 OTP → OPAQUE 新口令 → 新口令登录）
+
+不再走「OTP 登录后 hover 页头登出」：忘记密码本来就是匿名入口，用例在独立匿名上下文直接打开 `/auth` → 「忘记密码？」（旧脚本受阻的 OTP 登录与忘记密码已拆成两条用例；`logoutViaUI` 另加 hover 重试与清本地会话兜底）。测试账号在协议层用真实 API 建号、绑 TOTP、绑定邮箱登录 identity（`@example.test` 保留域）→ 填邮箱 → **等满 60s OTP 冷却**（`OtpAbuseService` 按 type+identifier 计、不分 purpose；未绕过限流）→ 真实 `POST /auth/opaque/user/password/forget/send` 20000 → 从测试库 Redis 读 6 位码（不入日志 / 截图）→ 填新口令两框（截图时验证码框为空、口令框圆点遮罩）→ 填真码提交 → 真实 `forget/start` 20000（OTP 验码 + OPAQUE registration start）→ `forget/finish` 20000（新 OPAQUE 凭据落库）→ 弹窗关闭回登录页 → 用**新口令**登录 → 真实 `/mfa-verified` → 真实 TOTP → 首页。后端 `EMAIL_HOST=127.0.0.1` / `EMAIL_PORT=1`（本地不可达端口，不发真实邮件）；测试账号 finally 硬删；未单独断言旧口令失败。
+
+| 步骤                                  | 影像                                                                                                            |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 匿名入口：忘记密码弹窗                | [01-entry-dialog](/media/round13/web-desktop/flows/forgot-password/01-entry-dialog.png)                         |
+| 填邮箱 → 真实发码成功 + 60s 倒计时    | [02-code-sent](/media/round13/web-desktop/flows/forgot-password/02-code-sent.png)                               |
+| 新口令两框（验证码框留空）            | [03-new-password-filled](/media/round13/web-desktop/flows/forgot-password/03-new-password-filled.png)           |
+| OPAQUE `forget/start` + `finish` 成功 | [04-reset-success](/media/round13/web-desktop/flows/forgot-password/04-reset-success.png)                       |
+| 新口令登录（password 类型遮罩）       | [05-login-new-password](/media/round13/web-desktop/flows/forgot-password/05-login-new-password.png)             |
+| `/mfa-verified`（真实 TOTP）          | [06-mfa-verified-after-reset](/media/round13/web-desktop/flows/forgot-password/06-mfa-verified-after-reset.png) |
+| TOTP 通过 → 首页                      | [07-home-after-new-password](/media/round13/web-desktop/flows/forgot-password/07-home-after-new-password.png)   |
+
+#### F5 去 stub 重采：真实 socket.io 下 `FORCE_QUIT` 不覆盖 40109 / 40121 原因 banner
+
+`round13-media-final.spec.ts` 会话终态用例去掉 `addInitScript` 覆盖 `WebSocket` 与 `/socket/**` 阻断；登录后等真实 socket.io 连接（`[Socket] Connected`）→ 已登录会话导航 `/system/user` → `POST /system/user/list` 注入 canonical `40109 / 40121 / 40123 / 40124 / 40127`。`40109` / `40121` 的 **真实 socket 收到 `force:quit` 帧（`strategy: FORCE_IMMEDIATE_SIGNOUT`）**后，登录页 banner 仍是「已结束本设备旧会话，请重新登录。」/「登录端与会话不匹配，请使用正确的客户端重新登录。」（未被「已被强制下线」覆盖）；`40123/40124/40127`（revoke=false）无 `force:quit`，文案不变。`capture-log-web-final-session-end.json` 记录 URL / banner 文案 / `socket.connected=true` / `force:quit` 帧与 strategy。5 张 `errors/*-login-notice.png` 已刷新（`source` 仍为 `injected-response`：错误码是 canonical 注入，socket 通道真实）。
 
 ## miniapp {#miniapp}
 

@@ -38,13 +38,13 @@ flowchart TB
   L0["L0 静态 / 契约：lint、types、boundaries、contract、ADR、docs 门禁"]
 ```
 
-| 层               | 是什么                                                                                  | 入口                                                | 频率                                                                            |
-| ---------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------- |
-| L0 静态 / 契约   | lint / types / boundaries / contract / openapi / ADR / docs 门禁                        | `pnpm prepush`、CI `quality` 与 `openapi`           | 每次 push（本地 + PR）                                                          |
-| L1 单元 / 组件   | vitest：admin / miniapp / mobile / server unit / SDK / utils / e2e harness              | `pnpm test`（turbo）或各包 `test`                   | 每次 push                                                                       |
-| L2 集成 / 运行时 | server `test:security` / `test:integration` / `test:server:e2e`；miniapp `test:runtime` | 见 [集成测试](/content/testing/integration-testing) | PR 跑 security + server-e2e + runtime；全量 integration 仍以本地 / nightly 为准 |
-| L3 E2E           | Web `apps/e2e`、miniapp `test:weapp`、mobile AVD、Desktop 壳 smoke                      | 见 [E2E 测试](/content/testing/e2e-testing)         | Web nightly；真端走自托管 / 发版前                                              |
-| L4 真机 / 预发   | 真微信、Android 真机、iOS、真 Electron 安装版、预发域名                                 | 手工 checklist + 脚本 + 截图 / 视频                 | 发版前 / 重要变更后                                                             |
+| 层               | 是什么                                                                                  | 入口                                                | 频率                                                                                                     |
+| ---------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| L0 静态 / 契约   | lint / types / boundaries / contract / openapi / ADR / docs 门禁                        | `pnpm prepush`、CI `quality` 与 `openapi`           | 每次 push（本地 + PR）                                                                                   |
+| L1 单元 / 组件   | vitest：admin / miniapp / mobile / server unit / SDK / utils / e2e harness              | `pnpm test`（turbo）或各包 `test`                   | 每次 push                                                                                                |
+| L2 集成 / 运行时 | server `test:security` / `test:integration` / `test:server:e2e`；miniapp `test:runtime` | 见 [集成测试](/content/testing/integration-testing) | PR 跑 security + server-e2e + runtime；全量 integration 走 nightly（本地首跑全绿，GitHub-hosted 未触发） |
+| L3 E2E           | Web `apps/e2e`、miniapp `test:weapp`、mobile AVD、Desktop 壳 smoke                      | 见 [E2E 测试](/content/testing/e2e-testing)         | Web nightly；真端走自托管 / 发版前                                                                       |
+| L4 真机 / 预发   | 真微信、Android 真机、iOS、真 Electron 安装版、预发域名                                 | 手工 checklist + 脚本 + 截图 / 视频                 | 发版前 / 重要变更后                                                                                      |
 
 ## 命令速查
 
@@ -71,13 +71,13 @@ flowchart TB
 
 ## 门禁触发（速览）
 
-| 触发             | 内容                                                                                                                                                                       | 细节                                                                              |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| pre-commit       | lint-staged：oxlint / eslint / oxfmt                                                                                                                                       | [一推一测试](/content/testing/one-push-one-test)                                  |
-| pre-push（本地） | `pnpm prepush`：boundaries / lint / types / turbo test / contract / docs / 安全门禁                                                                                        | 同上；不跑 E2E / DB 集成                                                          |
-| PR CI            | `quality`（affected lint/types/test）、`openapi`、`miniapp-runtime`、`auth-api`（`test:security`，需 secret）、`server-e2e`（需 secret）、`e2e-affected`（非阻塞计划摘要） | 同上；fork PR 无 secret 时显式 notice 跳过 DB-backed job                          |
-| nightly          | Web E2E 矩阵：`smoke` / `risk` / `network` / `pages` / `journey` + `mobile`；全量 `test:integration`（含 PR 未跑的剩余 API / 集成文件）                                    | [E2E 测试](/content/testing/e2e-testing)                                          |
-| release / 发版前 | 质量门禁 + 真机 checklist + 证据索引                                                                                                                                       | [真机验证](/content/testing/real-device)、[证据与视频](/content/testing/evidence) |
+| 触发             | 内容                                                                                                                                                                                  | 细节                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| pre-commit       | lint-staged：oxlint / eslint / oxfmt                                                                                                                                                  | [一推一测试](/content/testing/one-push-one-test)                                  |
+| pre-push（本地） | `pnpm prepush`：boundaries / lint / types / turbo test / contract / docs / 安全门禁                                                                                                   | 同上；不跑 E2E / DB 集成                                                          |
+| PR CI            | `quality`（affected lint/types/test）、`openapi`、`miniapp-runtime`、`auth-api`（`test:security`，需 secret）、`server-e2e`（需 secret）、`e2e-affected`（非阻塞计划摘要）            | 同上；fork PR 无 secret 时显式 notice 跳过 DB-backed job                          |
+| nightly          | Web E2E 矩阵：`smoke` / `risk` / `network` / `pages` / `journey` + `mobile`；全量 `test:integration`（含 PR 未跑的剩余 API / 集成文件；本地首跑 165/165 files，GitHub-hosted 未触发） | [E2E 测试](/content/testing/e2e-testing)                                          |
+| release / 发版前 | 质量门禁 + 真机 checklist + 证据索引                                                                                                                                                  | [真机验证](/content/testing/real-device)、[证据与视频](/content/testing/evidence) |
 
 `ci.yml` 只在 `push main` 与 `pull_request` 触发：feature 分支裸 push 只跑本地 pre-push，不跑 CI。
 
@@ -96,14 +96,15 @@ flowchart TB
 - **CI 诊断**：E2E 只上传 5 样（junit / results.json / 脱敏 backend.log / stack.json / baseline.manifest.json）；trace、截图、HTML 报告留本机。
 - **验收 / 文档媒体**：截图、录屏、summary、脱敏日志；规范、命名、脱敏与保留期见 [证据与视频归档](/content/testing/evidence)。
 - **公开媒体索引**：[错误码总览](/content/errors/)、[流程总览](/content/flows/)、[四端基线截图图库](/content/monorepo/four-end-screenshot-gallery)、[四端演示视频](/content/monorepo/four-end-video-demos)。
-- **错误码行为与 UI 证据**：策略与三套端行为见 [错误码总览](/content/errors/)（`@walnut/error-presentation` 90 码策略表已接入三套端）；真实影像 **50 张 / 11 个码**与未采集清单见 [影像归档](/content/errors/evidence)，未验项不写成已通过。
+- **错误码行为与 UI 证据**：策略与三套端行为见 [错误码总览](/content/errors/)（`@walnut/error-presentation` 90 码策略表已接入三套端）；影像覆盖（68 个有 UI 生产码全部有截图）与未采集清单见 [影像归档](/content/errors/evidence)，未验项不写成已通过。
 
 ## 当前边界与未验（诚实口径）
 
 - **已进 PR**：各端单测 / 组件（affected）、miniapp `test:runtime`、server `test:security`、五种 `test:server:e2e`（后两者需 `ENV_KEYS`）。
 - **只在 nightly / 手工**：Web E2E（含 `mobile` project）；nightly 全量 `test:integration`；miniapp `test:weapp`（需 DevTools）；mobile AVD tracked runner（`test:e2e:android:flow`）；Desktop Electron smoke。
-- **尚未纳入常规门禁**：miniapp DevTools 的 nightly 自托管 job；mobile AVD runner 的首次实跑读数；`test:weapp` 全量成功路径在当前提交的复跑。
-- **未验**：真微信客户端、Android 真机、iOS、Windows 安装版的实际发版验证；低版本基础库；`test:weapp` 在当前提交上的全量读数（当前只见 strict 负对照）。
+- **已本地首跑（证据在 gitignored `verification-artifacts/`）**：nightly `integration` 全量 165/165 files、1445 passed / 1 skipped、约 18m21s（60min job 余量约 3.2×）；mobile AVD tracked runner 6/6（真 AVD + 3002 APK）。两者都**不等于 GitHub-hosted nightly 已触发**：`e2e.yml` 未在 GitHub 上实跑，首次夜间时长 / artifact 仍待观测。
+- **尚未纳入常规门禁**：miniapp DevTools 的 nightly 自托管 job 未落地；`test:weapp` 全量成功路径在当前提交上仍未见新读数（当前只见 strict 负对照）。
+- **未验**：真微信客户端、Android 真机、iOS、Windows 安装版的实际发版验证；低版本基础库。
 - **文档里的数字**：`--list` / 运行日志才是计数真源；本页不写易腐的用例数。
 
 ## 相关

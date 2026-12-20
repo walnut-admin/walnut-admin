@@ -161,12 +161,12 @@ sequenceDiagram
 | 后端说明                                                    | [设备与请求安全](/content/backend/permissions/request-security)、[安全与 guard 链](/content/backend/modules/security)                                                                                  |
 | 登录协议 / `exportKey` 来源                                 | [OPAQUE 认证](/content/shared/opaque)                                                                                                                                                                  |
 
-> **最终收尾现状**：v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey` 已从 server / contract 删除；`SIGN_V2_MODE` / `SIGN_V2_REQUIRED_PATHS` / `SIGN_V2_SHADOW_SAMPLE_RATE` 已从 env 注册表移除。设备身份由 `@walnut/device-identity-sdk` 拥有，admin / desktop、miniapp、mobile 已切换并删除旧副本。签名协议已收口到 `@walnut/sign-sdk` 的 `/protocol`、`/request`、`/response`；原语与 `exportKey` helper 归 `@walnut/crypto-sdk`。`v3` / `v3-pre` 与 `resp-v3` 均已落盘，默认 `off`；`v2` 仍是生产默认与唯一回退版本。用户侧错误码表现由 `@walnut/error-presentation` 三端接入（40117 / 40118 / 40102 / 40119 / 40114–15 / 40606–07 的 UI 落点见 [错误码总览](/content/errors/)）；影像归档 50 张 / 11 码，未采集如实列出。见 [V3 / pre-auth 交付与验证快照](/content/reports/round12-v3-validation) 与 [ADR 0055](/content/adr/0055-session-p256-v3-request-signing)。
+> **最终收尾现状**：v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey` 已从 server / contract 删除；`SIGN_V2_MODE` / `SIGN_V2_REQUIRED_PATHS` / `SIGN_V2_SHADOW_SAMPLE_RATE` 已从 env 注册表移除。设备身份由 `@walnut/device-identity-sdk` 拥有，admin / desktop、miniapp、mobile 已切换并删除旧副本。签名协议已收口到 `@walnut/sign-sdk` 的 `/protocol`、`/request`、`/response`；原语与 `exportKey` helper 归 `@walnut/crypto-sdk`。`v3` / `v3-pre` 与 `resp-v3` 均已落盘，默认 `off`；`v2` 仍是生产默认与唯一回退版本。用户侧错误码表现由 `@walnut/error-presentation` 三端接入（40117 / 40118 / 40102 / 40119 / 40114–15 / 40606–07 的 UI 落点见 [错误码总览](/content/errors/)）；影像覆盖与未采集清单见 [错误码影像归档](/content/errors/evidence#gaps)。见 [V3 / pre-auth 交付与验证快照](/content/reports/round12-v3-validation) 与 [ADR 0055](/content/adr/0055-session-p256-v3-request-signing)。
 
 ## 7. 未验 / 边界
 
 - 本页描述协议结构与不变量；**某个时点的验证读数、未验清单、review 修复状态**只写在 [V3 / pre-auth 交付与验证快照](/content/reports/round12-v3-validation)（写 as-of）与 `verification-artifacts/`（gitignored）。
-- 真实浏览器 / 桌面壳 / 真机上的 v3 全链路、响应签 `resp-v3` 与错误壳签的端到端证据，以该报告与后续测试章为准；不要把单测 / API spec 当作真机证据。
+- 真运行端 v3 全链路已在 Web 三模式 / Desktop 真壳 / miniapp 真 DevTools / mobile 真 AVD 复跑（读数见 `round12-final-report.md`，ignored）；`resp-v3` 端到端、`required` 灰度与真机未验；不要把单测 / API spec 当作真机证据。
 - 决策理由：[ADR 0054](/content/adr/0054-request-signing-hardening-v2-and-device-proof)、[0055](/content/adr/0055-session-p256-v3-request-signing)、[0056](/content/adr/0056-device-identity-sdk)、[0057](/content/adr/0057-realm-permission-convergence)。
 
 ## 相关

@@ -11,7 +11,7 @@ owner: auth
 >
 > **基线**：2026-12-19 Round5（main `731cdb88`）；**Round6（最终 main `fa6d86a3`）收口**：native 40118 / 40119 接线、40100 三端对齐、notify 短窗口去重；R1b 同 controller 跨 realm（`/auth/keys` 改权限门 `app:shared:vendor:keys` → 40105；共享端点 `RequireRealm` 拒绝走 40122 `realm_not_allowed`）；**Round12（已提交本分支；PR #49 待合并；未发布）**：Sign v3 / pre-auth 新增 **40125–40129**，`SIGN_V3_MODE` 默认 `off`，v2 仍是生产默认。覆盖 `response-code.ts` 的全部码（含此前目录未列出的 `40000–40003` / `40011` / `40012` / `40300` / `404xx` / `406xx` / `40800` / `42900` / `5xx`）；`40058` / `40059` 预留不用，`40091-40099`、`40191-40199` 等预留段不展开。
 
-> **最终收尾（当前事实）**：server legacy 已删（v1 / `SIGN_V2_MODE` / 旧 `SIGN_TICKET` cookie / 旧头）；`X-Sign-Version` 缺失 / 未知 → 40112；v2 是唯一回退；`SIGN_V3_MODE` 默认 `off`。**错误码 UI 已三端接入**：`@walnut/error-presentation` 已建包（90 码 BASE + 三端 override + 变体 + 会话终态 + resolver；包自测 125 tests）并接入 Web+Desktop / miniapp / mobile；40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页已落盘。**现行逐码表现以 [错误码总览](/content/errors/) 与 [90 码 × 三套端矩阵](/content/errors/matrix) 为准**；本页保留 B1 决策基线；影像 50 张 / 11 码，未采项见 [影像归档](/content/errors/evidence)。
+> **最终收尾（当前事实）**：server legacy 已删（v1 / `SIGN_V2_MODE` / 旧 `SIGN_TICKET` cookie / 旧头）；`X-Sign-Version` 缺失 / 未知 → 40112；v2 是唯一回退；`SIGN_V3_MODE` 默认 `off`。**错误码 UI 已三端接入**：`@walnut/error-presentation` 已建包（90 码 BASE + 三端 override + 变体 + 会话终态 + resolver；只依赖 contract，包内 `test` 全绿）并接入 Web+Desktop / miniapp / mobile；40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页已落盘。**现行逐码表现以 [错误码总览](/content/errors/) 与 [90 码 × 三套端矩阵](/content/errors/matrix) 为准**；本页保留 B1 决策基线；影像覆盖与未采项见 [影像归档](/content/errors/evidence)。
 
 ## 1. 读法与决策模型 {#model}
 

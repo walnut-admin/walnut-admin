@@ -84,7 +84,8 @@ pnpm walnut e2e:affected -- --json   # 只打印受影响 project 计划（PR �
 - `prepare` job 构建一次 stage 产物（admin `dist-staging` + server `dist-stage` + 契约 / utils 的 CJS dist）并经 artifact 广播；matrix job 各自 install / decrypt / download / Playwright install / 测试。
 - 矩阵：`smoke` / `risk` / `network` / `pages` / `journey` + `mobile`；`fail-fast: false`，一个 profile 红不影响其余；`concurrency` 排队不取消在途。
 - 诊断 artifact 严格 5 样（`junit.xml`、`results.json`、脱敏 `backend.log`、`stack.json`、`baseline.manifest.json`）；`redact` 步骤失败则不上传；trace / 截图 / HTML 报告留本机。
-- `e2e:affected` 计划已作为 PR 非阻塞 `e2e-affected` job 写进 job summary（不执行 E2E）；`--json` 路径不 import `env.ts`，CI 里无需 install / build。nightly 另加 `integration` job 跑全量 `test:integration`。
+- `e2e:affected` 计划已作为 PR 非阻塞 `e2e-affected` job 写进 job summary（不执行 E2E）；`--json` 路径不 import `env.ts`，CI 里无需 install / build。nightly 另加 `integration` job 跑全量 `test:integration`（本地已首跑 165/165 files、1445 passed / 1 skipped、约 18m21s）。
+- 触发状态：`e2e.yml` 的 **GitHub-hosted 定时 / 手动 run 尚未真实触发**；本地已分别跑过 Web E2E 各 project 与全量 `test:integration`（读数见 [集成测试](/content/testing/integration-testing)），不能把本地读数当成夜间 job 首跑。
 
 ## 怎么加一条 E2E
 

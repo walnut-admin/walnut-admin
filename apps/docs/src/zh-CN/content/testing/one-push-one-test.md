@@ -62,8 +62,8 @@ owner: testing
 
 ## 当前缺口（如实）
 
-- 全量 `test:integration` 仍未进 PR（PR 只跑 `test:security` 子集）；**nightly 新增了全量 `integration` job**（含剩余 API / 集成文件），首次夜间运行读数待补。
-- `test:weapp`（真 DevTools）、mobile AVD tracked runner（`test:e2e:android:flow`）、Desktop Electron smoke 仍依赖本机 / 自托管环境，不在 GitHub-hosted PR / nightly 矩阵。
+- 全量 `test:integration` 仍未进 PR（PR 只跑 `test:security` 子集）；**nightly 的 `integration` job 已本地首跑**：165/165 files、1445 passed / 1 skipped、约 18m21s（60min timeout 余量约 3.2×），teardown 正常；**GitHub-hosted nightly 尚未真实触发**，首次夜间读数 / artifact 待观测。
+- `test:weapp`（真 DevTools）、mobile AVD tracked runner（`test:e2e:android:flow`）、Desktop Electron smoke 仍依赖本机 / 自托管环境，不在 GitHub-hosted PR / nightly 矩阵。其中 mobile AVD runner 已在本机 AVD 首跑 **6/6**（非 GitHub-hosted、非真机）；`test:weapp` 全量成功路径仍未见当前提交的新读数。
 - nightly 的 `mobile` 是 Web admin 的 Pixel 7 布局 project，**不是** mobile-app 客户端的 AVD 测试。
 - 真机、安装版、预发验证是发版前手工 checklist，不是每次 push 的自动门禁。
 - `e2e:affected` 已接为 PR 非阻塞 `e2e-affected` job（只写 summary，不执行 E2E）。
