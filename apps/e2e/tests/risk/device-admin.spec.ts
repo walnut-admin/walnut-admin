@@ -145,7 +145,8 @@ test.describe('设备管理页', { tag: '@risk' }, () => {
         captured.entries,
         (entry) =>
           entry.url.endsWith(lockPath) &&
-          entry.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+          entry.code ===
+            WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
         30_000,
       )
       expect(challenged.code, '首次 lock 应被 40119 拦下').toBe(
@@ -155,14 +156,11 @@ test.describe('设备管理页', { tag: '@risk' }, () => {
       await waitForEnvelope(
         captured.entries,
         (entry) =>
-          entry.url.endsWith(lockPath) &&
-          entry.code === WalnutAdminConstAppResponseCode.SUCCESS,
+          entry.url.endsWith(lockPath) && entry.code === WalnutAdminConstAppResponseCode.SUCCESS,
         40_000,
       )
       expect(
-        captured.entries
-          .filter((entry) => entry.url.endsWith(lockPath))
-          .map((entry) => entry.code),
+        captured.entries.filter((entry) => entry.url.endsWith(lockPath)).map((entry) => entry.code),
         'lock 应恰好两次：先 40119，再带 ticket 重放 20000',
       ).toEqual([
         WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,

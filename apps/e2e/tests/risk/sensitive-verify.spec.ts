@@ -422,13 +422,13 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
     } finally {
       await context.close()
       await deleteVerifyCode(user.userId, user.email)
-      await withRedis((redis) => deleteOtpAbuseStateForIdentifier(redis, 'email', user.email)).catch(
-        (error: unknown) => {
-          console.warn(
-            `[e2e] S1 清理 OTP abuse 状态失败：${error instanceof Error ? error.message : String(error)}`,
-          )
-        },
-      )
+      await withRedis((redis) =>
+        deleteOtpAbuseStateForIdentifier(redis, 'email', user.email),
+      ).catch((error: unknown) => {
+        console.warn(
+          `[e2e] S1 清理 OTP abuse 状态失败：${error instanceof Error ? error.message : String(error)}`,
+        )
+      })
       await deleteLoginableUser(user)
     }
   })
@@ -534,13 +534,13 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
     } finally {
       await context.close()
       await deleteVerifyCode(user.userId, user.email)
-      await withRedis((redis) => deleteOtpAbuseStateForIdentifier(redis, 'email', user.email)).catch(
-        (error: unknown) => {
-          console.warn(
-            `[e2e] S2 清理 OTP abuse 状态失败：${error instanceof Error ? error.message : String(error)}`,
-          )
-        },
-      )
+      await withRedis((redis) =>
+        deleteOtpAbuseStateForIdentifier(redis, 'email', user.email),
+      ).catch((error: unknown) => {
+        console.warn(
+          `[e2e] S2 清理 OTP abuse 状态失败：${error instanceof Error ? error.message : String(error)}`,
+        )
+      })
       await deleteLoginableUser(user)
     }
   })

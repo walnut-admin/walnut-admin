@@ -1,3 +1,4 @@
+import type { ClientType } from './contract.ts'
 import { readCredentials } from '../../scripts/env.ts'
 /**
  * 已登录 root 协议客户端（模块 spec / auth 矩阵 / risk 用例共用）。
@@ -10,7 +11,6 @@ import { readCredentials } from '../../scripts/env.ts'
  */
 import { trackDevice, uniqueLocalIp } from '../device-fixtures.ts'
 import { WalnutProtocolClient } from './client.ts'
-import type { ClientType } from './contract.ts'
 
 export type RootClientType = (typeof ClientType)[keyof typeof ClientType]
 

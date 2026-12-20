@@ -124,7 +124,9 @@ async function waitForBootRiskSettled(page: Page): Promise<void> {
       .catch(() => false)
     if (loginVisible || capVisible) return
     if (Date.now() > deadline) {
-      throw new Error('[e2e] 回填 created_at 后 40s 内登录表单与 CAP widget 都没出现（boot 卡住？）')
+      throw new Error(
+        '[e2e] 回填 created_at 后 40s 内登录表单与 CAP widget 都没出现（boot 卡住？）',
+      )
     }
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
