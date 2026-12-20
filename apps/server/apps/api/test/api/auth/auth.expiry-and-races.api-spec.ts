@@ -817,14 +817,15 @@ describe('过期边界与并发竞态（真实 HTTP 全链）', () => {
     const modeCode = bodyOf(switchModeRes).code
     expect(roleCode).toBeLessThan(50000)
     expect(modeCode).toBeLessThan(50000)
-    expect([
+    // switchRoleMode 可能先写成 combinable；switchRole 在 COMBINE 下按 SWITCH-only 准入返回 40000，
+    // 这是合法竞态结果而非 5xx；两路至少一路成功。
+    const switchAllowed = [
       WalnutAdminConstAppResponseCode.SUCCESS,
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
-    ]).toContain(roleCode)
-    expect([
-      WalnutAdminConstAppResponseCode.SUCCESS,
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
-    ]).toContain(modeCode)
+      WalnutAdminConstAppResponseCode.BAD_REQUEST,
+    ]
+    expect(switchAllowed).toContain(roleCode)
+    expect(switchAllowed).toContain(modeCode)
     expect([roleCode, modeCode]).toContain(WalnutAdminConstAppResponseCode.SUCCESS)
 
     const rowRows: Array<{ role_mode: string; current_role_id: string | null }> = await pg().query(
