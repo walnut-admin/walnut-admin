@@ -17,8 +17,9 @@ import { WalnutAdminGuardRequireSensitive, WalnutAdminGuardSensitive } from '../
 /**
  * Round8：`@WalnutAdminGuardRequireSensitive` 的 `reauthOperation` 声明与 `@Optional()`
  * AuthPasswordService 注入边界。
- *
- * - 声明了 `reauthOperation` 的端点：有效 reauth ticket 可等价 sensitive proof（只验不消费）；
+ * - 声明了 `reauthOperation` 的端点：**仅无可用 step-up 方式时**（`getUserAvailableMethods` 为空，
+ *   如 OTP-only）有效 reauth ticket 才可等价 sensitive proof（只验不消费）；有可用方式（email /
+ *   手机 / TOTP）仍 40119，不扩大等值范围；
  * - **未声明的端点**（例如 totp unbind）：body 里即使有有效 reauth token 也仍只认
  *   `X-Sign-Ticket`（40119），且不会调用 `assertReauthTicket`；
  * - AuthPasswordService 未装配（`@Optional` 缺失）→ 回落 step-up（fail-closed，不放宽）。
@@ -161,8 +162,8 @@ describe('walnutAdminGuardSensitive：reauth 等值只对声明端点生效', ()
     expect(mocks.assertReauthTicket).not.toHaveBeenCalled()
   })
 
-  it('声明 reauthOperation + 有效 reauth ticket → 放行；不消费 X-Sign-Ticket、不签发 challenge', async () => {
-    const { guard, mocks } = createGuardRig({ reauthValid: true, availableMethods: ['email'] })
+  it('声明 reauthOperation + OTP-only 无可用方式 + 有效 reauth ticket → 放行；不消费 X-Sign-Ticket、不签发 challenge', async () => {
+    const { guard, mocks } = createGuardRig({ reauthValid: true, availableMethods: [] })
 
     await expect(guard.canActivate(contextOf(baseRequest()))).resolves.toBe(true)
 
@@ -173,7 +174,50 @@ describe('walnutAdminGuardSensitive：reauth 等值只对声明端点生效', ()
       'change-password',
       REAUTH_TOKEN,
     )
-    expect(mocks.consumeTicket).not.toHaveBeenCalled()
+    expect(mocks.consumeTicket).toHaveBeenCalledOnce()
+    expect(mocks.getUserAvailableMethods).toHaveBeenCalledOnce()
+    expect(mocks.issueChallenge).not.toHaveBeenCalled()
+  })
+
+  it('声明 reauthOperation + 有可用 step-up 方式（如 security email）→ 带有效 reauth ticket 仍 40119，不调用 assertReauthTicket', async () => {
+    const { guard, mocks } = createGuardRig({
+      reauthValid: true,
+      availableMethods: ['email'],
+    })
+
+    let error: unknown
+    try {
+      await guard.canActivate(contextOf(baseRequest()))
+    } catch (caught) {
+      error = caught
+    }
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionSensitiveVerificationFailed)
+    expect(metaOf(error)).toMatchObject({
+      needsVerification: true,
+      operationType: TYPE,
+      availableMethods: ['email'],
+      preferredMethod: 'email',
+      challengeId: CHALLENGE_ID,
+      reason: 'ticket_missing',
+    })
+    expect(mocks.assertReauthTicket).not.toHaveBeenCalled()
+    expect(mocks.consumeTicket).toHaveBeenCalledOnce()
+    expect(mocks.issueChallenge).toHaveBeenCalledOnce()
+  })
+
+  it('声明 reauthOperation + 有可用方式 + 有效 X-Sign-Ticket + 有效 reauth → 先消费 ticket 通过，不触碰 reauth', async () => {
+    const { guard, mocks } = createGuardRig({
+      reauthValid: true,
+      ticketAllowed: true,
+      availableMethods: ['email'],
+    })
+
+    await expect(
+      guard.canActivate(contextOf(baseRequest({ headers: { 'x-sign-ticket': 'st_test-ticket' } }))),
+    ).resolves.toBe(true)
+    expect(mocks.assertReauthTicket).not.toHaveBeenCalled()
+    expect(mocks.getUserAvailableMethods).not.toHaveBeenCalled()
     expect(mocks.issueChallenge).not.toHaveBeenCalled()
   })
 
@@ -237,13 +281,13 @@ describe('walnutAdminGuardSensitive：reauth 等值只对声明端点生效', ()
     expect(mocks.issueChallenge).not.toHaveBeenCalled()
   })
 
-  it('声明 reauthOperation + 无效 reauth ticket + 有效 X-Sign-Ticket → 仍可通过 step-up', async () => {
+  it('声明 reauthOperation + 无效 reauth ticket + 有效 X-Sign-Ticket → 以 ticket 通过（不触碰 reauth）', async () => {
     const { guard, mocks } = createGuardRig({ reauthValid: false, ticketAllowed: true })
 
     await expect(
       guard.canActivate(contextOf(baseRequest({ headers: { 'x-sign-ticket': 'st_test-ticket' } }))),
     ).resolves.toBe(true)
-    expect(mocks.assertReauthTicket).toHaveBeenCalledOnce()
+    expect(mocks.assertReauthTicket).not.toHaveBeenCalled()
     expect(mocks.consumeTicket).toHaveBeenCalledWith('st_test-ticket', expect.any(Object), {
       level: LEVEL,
       operationType: TYPE,

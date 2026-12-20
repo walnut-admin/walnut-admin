@@ -440,9 +440,9 @@ export class AuthOpaqueUserController {
     level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
     type: WalnutAdminConstSecuritySensitiveType.PASSWORD_CHANGE,
     allowChoose: true,
-    // Round8：接受同一请求内有效的一次性 reauth ticket 作为 sensitive proof 等价物（OTP-only
-    // 无 security 身份 → 二次 step-up 恒 40000；票已绑定 user/device/sid/操作且只消费一次）。
-    // 仅本端点显式声明；其他高敏端点仍走 X-Sign-Ticket（40119），不默认放宽。
+    // Round8：仅当账号无可用 step-up 方式时（OTP-only 无 security 身份 → 二次 step-up 恒 40000），
+    // 同一请求内有效的一次性 reauth ticket 才作为 sensitive proof 等价物（票绑定
+    // user/device/sid/操作且只消费一次）；有可用方式仍 40119。仅本端点显式声明。
     reauthOperation: AUTH_REAUTH_OPERATION.CHANGE_PASSWORD,
   })
   async changePasswordFinish(

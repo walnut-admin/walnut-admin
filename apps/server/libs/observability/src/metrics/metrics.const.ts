@@ -183,6 +183,7 @@ export const AUTH_SIGN_REASONS = [
   'v1_rejected_required_v2_endpoint',
   'expired_or_time_window',
   'invalid_signature',
+  'missing_signing_material',
   'unknown',
 ] as const
 export type IAuthSignReason = (typeof AUTH_SIGN_REASONS)[number]

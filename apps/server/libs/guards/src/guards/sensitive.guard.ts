@@ -31,8 +31,9 @@ export function WalnutAdminGuardRequireSensitive(
 /**
  * 高风险 step-up 守卫（Round7）：校验绑定本次请求的一次性 `X-Sign-Ticket`；缺失 / 过期 / 重放 /
  * 绑定不符 → 40119 + 新 challenge（旧 15 分钟设备级授权不再读取）。verify 后带 ticket 重放。
- * Round8：仅显式声明 `reauthOperation` 的端点把同一请求内有效的一次性 reauth ticket 视为
- * 等价 proof（`assertReauthTicket` 只验不消费）；失败回落 step-up，未声明端点仍只认 ticket。
+ * Round8：仅显式声明 `reauthOperation` 的端点、且账号无可用 step-up 方式（如 OTP-only）时，
+ * 才把同一请求内有效的一次性 reauth ticket 视为等价 proof（`assertReauthTicket` 只验不消费）；
+ * 有可用方式仍 40119，未声明端点仍只认 ticket。
  */
 @Injectable()
 export class WalnutAdminGuardSensitive implements CanActivate {

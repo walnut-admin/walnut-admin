@@ -165,8 +165,9 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     targetTokens = tokensTarget
     apiTarget.setAuth(tokensTarget)
     await apiTarget.seedMfaVerifiedCache(fixtureTarget.userId)
-    // Round8：改密 finish 由同一请求内有效的 reauth ticket 作为 sensitive proof 等价物，
-    // 目标用户**不**挂 security 身份锚点 —— 若等价链路失效，finish 会以 40000 暴露。
+    // Round8：改密 finish 仅在账号**无可用 step-up 方式**时接受同一请求的 reauth ticket 等值。
+    // 目标用户是 OTP-only（seedPermissionChainUser 只建 login 身份，不挂 security 锚点）——
+    // 若等价链路失效，finish 会以 40000 暴露；有 security 身份时仍走 40119。
 
     // 第二设备（全设备语义验证）
     apiTarget2 = await WalnutApiClient.create(app)
@@ -237,6 +238,14 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
   it('me 通道 change-password：start → finish（真实 opaque 两步）→ identity 替换 + 全设备 RT/会话/缓存清（updatePass）', async () => {
     const identityBefore = await readPasswordIdentity(fixtureTarget!.userId)
     expect(identityBefore).not.toBeNull()
+    // OTP-only：目标用户无 security 身份 → step-up 无可用方式；由同一请求的 reauth ticket 等值放行。
+    // （若有 security 身份，本用例的 finish 会先收到 40119 而不是 20000。）
+    expect(
+      await api.pgDataSource.query(
+        `SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND purpose = 'security'`,
+        [fixtureTarget!.userId],
+      ),
+    ).toEqual([{ c: 0 }])
 
     const device1Sid = app
       .get(JwtService)

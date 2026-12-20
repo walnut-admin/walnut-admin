@@ -34,6 +34,8 @@ import {
 } from '../../helpers/auth-login'
 import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 import { clearOtpSendQuota } from '../../helpers/otp-abuse'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
+import { issueSensitiveTicketFromChallenge } from '../../helpers/sensitive-ticket'
 import { buildSignV2TestHeaders, solveCapChallenge } from '../../helpers/sign-handshake'
 
 /**
@@ -1094,6 +1096,98 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       )
 
       // 旧口令失效、新口令可登录。
+      const capOld = await mintRawCapToken()
+      expect((await opaqueLoginMiniapp(user.userName, PASSWORD, capOld)).code).toBe(
+        CODE.UNAUTHORIZED_INVALID_CREDENTIALS,
+      )
+      const capNew = await mintRawCapToken()
+      expect((await opaqueLoginMiniapp(user.userName, changedPassword, capNew)).code).toBe(20000)
+    })
+
+    it('有 security email 的账号：带有效 reauth ticket 仍 40119（不消费 reauth 票）；带 X-Sign-Ticket + reauth 才成功', async () => {
+      const user = await createAppUser('mini-with-security', PASSWORD)
+      await seedSensitiveEmailAnchor(app, user.userId, 'mini-with-security')
+      const session = await signedSessionFor(user.userName, PASSWORD)
+      const sid = String(decodeJwt(session.accessToken).sid)
+      const cap = await mintRawCapToken()
+      const reauthTicket = await obtainPasswordReauthToken(user.userName, PASSWORD, session, cap)
+
+      const changedPassword = `Mini-Sec-Change-${SEED}#41`
+      const reg = opaque.client.startRegistration({ password: changedPassword })
+      const startRes = await miniappSignedRequest(
+        'POST',
+        '/auth/opaque/user/change-password/start',
+        session,
+        cap,
+        { start: reg.registrationRequest, reauthToken: reauthTicket },
+      )
+      expectOk(startRes, 'security-email: change-password start')
+      const record = opaque.client.finishRegistration({
+        clientRegistrationState: reg.clientRegistrationState,
+        registrationResponse: bodyOf<string>(startRes).data,
+        password: changedPassword,
+        identifiers: { client: user.userName, server: appName },
+      }).registrationRecord
+      const reauthKey = reauthTicketKey(
+        user.userId,
+        api.deviceId,
+        sid,
+        AUTH_REAUTH_OPERATION.CHANGE_PASSWORD,
+        reauthTicket,
+      )
+      expect(await api.hasWalnutCacheKey(reauthKey)).toBe(true)
+
+      const finishBody = { finish: record, reauthToken: reauthTicket }
+
+      // 账号有可用 step-up 方式（security email）：即便带有效 reauth ticket，也不能免第二次验证 ——
+      // 仍 40119 + challenge；且 reauth 票不被消费（留给带 X-Sign-Ticket 的同请求重放）。
+      const denied = await miniappSignedRequest(
+        'POST',
+        '/auth/opaque/user/change-password/finish',
+        session,
+        cap,
+        finishBody,
+      )
+      const deniedMeta = (
+        bodyOf(denied) as unknown as {
+          meta?: {
+            challengeId?: string
+            level?: string
+            operationType?: string
+            availableMethods?: string[]
+            reason?: string
+          }
+        }
+      ).meta
+      expect(bodyOf(denied).code, '有可用方式 + 有效 reauth ticket 仍 40119').toBe(
+        CODE.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+      )
+      expect(deniedMeta?.availableMethods ?? []).toContain('email')
+      expect(deniedMeta?.operationType).toBe('password_change')
+      expect(deniedMeta?.level).toBe('account_critical')
+      expect(deniedMeta?.reason).toBe('ticket_missing')
+      const challengeId = deniedMeta?.challengeId ?? ''
+      expect(challengeId).not.toBe('')
+      expect(await api.hasWalnutCacheKey(reauthKey), '40119 不消费 reauth 票').toBe(true)
+
+      // 拿到匹配本请求绑定的敏感票后，带 X-Sign-Ticket + 同一 reauth 票重放 → 才成功。
+      const sensitiveTicket = await issueSensitiveTicketFromChallenge(app, challengeId)
+      expect(sensitiveTicket).not.toBeNull()
+      const finishRes = await miniappSignedRequest(
+        'POST',
+        '/auth/opaque/user/change-password/finish',
+        session,
+        cap,
+        finishBody,
+        { 'x-sign-ticket': sensitiveTicket! },
+      )
+      expectOk(finishRes, '带 X-Sign-Ticket + reauth 改密成功')
+      expect(bodyOf<boolean>(finishRes).data).toBe(true)
+      expect(await api.hasWalnutCacheKey(reauthKey), 'finish 后 reauth 票被 controller 消费').toBe(
+        false,
+      )
+
+      // 真实改密已落库：旧口令失效、新口令可登录。
       const capOld = await mintRawCapToken()
       expect((await opaqueLoginMiniapp(user.userName, PASSWORD, capOld)).code).toBe(
         CODE.UNAUTHORIZED_INVALID_CREDENTIALS,

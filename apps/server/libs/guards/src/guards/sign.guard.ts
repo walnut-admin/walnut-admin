@@ -62,6 +62,18 @@ export function WalnutAdminGuardSignFree() {
   return SetMetadata(WalnutAdminConstDecoratorSignFreeKey, true)
 }
 
+/**
+ * 给异常打上受控的 Sign 指标原因（只用于观测分类；异常类型 / HTTP 码不变）。
+ * 例：v1 越窗与 v2 越窗都抛 40112 / 40113 的历史语义不同，缺 aesKey 也抛 40113，
+ * 仅凭异常类无法准确区分 `expired_or_time_window` 与 `missing_signing_material`。
+ */
+const signFailureReasons = new WeakMap<object, string>()
+
+function tagSignFailure<T extends Error>(error: T, reason: string): T {
+  signFailureReasons.set(error, reason)
+  return error
+}
+
 type WalnutAdminSignV2ExpressRequest = IWalnutAdminExpressRequest & {
   rawBody?: Buffer
   walnutSignV2?: IWalnutSignV2RequestContext
@@ -242,12 +254,13 @@ export class WalnutAdminGuardSign implements CanActivate {
       })
       return ok
     } catch (error) {
-      let reason = 'unknown'
+      const taggedReason = error instanceof Error ? signFailureReasons.get(error) : undefined
+      let reason = taggedReason ?? 'unknown'
       if (error instanceof WalnutAdminExceptionExpiredSignature) {
-        reason = 'expired_or_time_window'
+        reason = taggedReason ?? 'expired_or_time_window'
         this.logReject(req, 'expired_or_time_window', version, clientType, path, profile.native)
       } else if (error instanceof WalnutAdminExceptionInvalidSignature) {
-        reason = 'invalid_signature'
+        reason = taggedReason ?? 'invalid_signature'
         this.logReject(req, 'invalid_signature', version, clientType, path, profile.native)
       }
       this.authMetrics?.recordSignRequest({
@@ -824,7 +837,8 @@ export class WalnutAdminGuardSign implements CanActivate {
           `  Client: ${ts}\n` +
           `  Diff: ${diff}ms (max: ${this.TIMESTAMP_TOLERANCE_MS}ms)`,
       )
-      throw new WalnutAdminExceptionInvalidSignature()
+      // v1 历史语义仍是 40112；指标 reason 单独标为越窗，避免归因成签名错误。
+      throw tagSignFailure(new WalnutAdminExceptionInvalidSignature(), 'expired_or_time_window')
     }
   }
 
@@ -930,7 +944,7 @@ export class WalnutAdminGuardSign implements CanActivate {
 
     if (isNil(aesKey)) {
       this.logger.error(`Sign guard: AES key not found for device=${deviceId}`)
-      throw new WalnutAdminExceptionExpiredSignature()
+      throw tagSignFailure(new WalnutAdminExceptionExpiredSignature(), 'missing_signing_material')
     }
 
     // aesKey 是握手协商的会话密钥（HMAC 的 key），任何长度前缀都不该入日志；

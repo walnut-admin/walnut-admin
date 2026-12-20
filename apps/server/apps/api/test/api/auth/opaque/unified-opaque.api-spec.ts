@@ -742,8 +742,14 @@ describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（�
     })
 
     // 5) 旧口令 OPAQUE reauth → change-password/start|finish
-    // Round8：改密 finish 由同一请求内有效的 reauth ticket 作为 sensitive proof 等价物，
-    // 不再补 security 身份锚点（若等价链路失效，finish 会以 40000 暴露）。
+    // Round8：改密 finish 仅在账号无可用 step-up 方式时接受同一请求的 reauth ticket 等值。
+    // registerUser 只建 login 身份（无 security 锚点）→ 走等价路径；失效会以 40000 暴露。
+    expect(
+      await pg().query(
+        `SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND purpose = 'security'`,
+        [registerUser!.userId],
+      ),
+    ).toEqual([{ c: 0 }])
     const { clientLoginState, startLoginRequest } = opaque.client.startLogin({
       password: PASSWORD,
     })

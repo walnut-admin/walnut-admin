@@ -180,6 +180,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
     const logger = this.logger
     const authMetrics = this.authMetrics
     res.json = (body: unknown): unknown => {
+      let outcome: 'signed' | 'skipped' | 'error' | null = null
       try {
         const statusCode = typeof res.statusCode === 'number' ? res.statusCode : 200
         if (statusCode >= 200 && statusCode < 300 && isSuccessResponseEnvelope(body)) {
@@ -199,11 +200,13 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
               `Response signed: ${plan.method} ${digestLogIdentifier(plan.path)} kid=${plan.kid} ` +
                 `rule=${ruleId ?? 'unknown'} bytes=${Buffer.byteLength(bodyText, 'utf8')}`,
             )
-            authMetrics?.recordSignResponse('signed')
+            outcome = 'signed'
+          } else {
+            outcome = 'skipped'
           }
         } else {
           // 非 2xx / 错误壳 / 非成功信封：不签，仅计入 skipped 观测。
-          authMetrics?.recordSignResponse('skipped')
+          outcome = 'skipped'
         }
         // 非 2xx / 错误壳 / 非成功信封：不签、不删已有头（正常路径本来也没有）。
       } catch (error) {
@@ -212,9 +215,17 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
           `Response signing failed: ${plan.method} ${digestLogIdentifier(plan.path)} kid=${plan.kid}`,
           error instanceof Error ? error.message : undefined,
         )
-        authMetrics?.recordSignResponse('error')
+        outcome = 'error'
       }
-      return originalJson.call(res, body)
+      try {
+        const result = originalJson.call(res, body)
+        if (outcome !== null) authMetrics?.recordSignResponse(outcome)
+        return result
+      } catch (error) {
+        // 真正写出失败也计入 error；签名阶段的 error 已记过则不重复计数。
+        if (outcome !== 'error') authMetrics?.recordSignResponse('error')
+        throw error
+      }
     }
   }
 }

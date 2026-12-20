@@ -14,14 +14,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { assertSensitiveTicket } from '../sensitive-step-up'
 
 /**
- * Round8：高敏 step-up 的 reauth ticket 等值 proof（只对显式声明 `reauthOperation` 的端点）。
- *
- * 锁定语义：
- * - 有效 reauth ticket → 放行；**不消费** `X-Sign-Ticket`、不签发 challenge、只调只验不消费的
- *   `assertReauthTicket`；
- * - reauth 缺失 / 非字符串 / 无效 / 过期 / 错操作 / 跨设备 / 存储异常 → 一律回落原 step-up
- *   （有可用方式 40119 / OTP-only 40000），不绕过、不 500、不误伤有效 `X-Sign-Ticket`；
- * - 未声明 `reauth` 时不读取 body.reauthToken（其他高敏端点保持原语义）。
+ * Round8（收窄后）：高敏 step-up 的 reauth ticket 等值 proof 只对显式声明
+ * `reauthOperation` 的端点、且**仅当账号无可用 step-up 方式**（`getUserAvailableMethods` 为空，
+ * 如 OTP-only）时生效。顺序：先消费 `X-Sign-Ticket`（有效即过，不探测 reauth / 方式）；
+ * 无票 → 探测可用方式 → 0 方式 + 有效 reauth → 放行（只验不消费、不签 challenge、不触发回调）；
+ * 有可用方式 → 即使带有效 reauth 也 40119；0 方式 + 无效/缺失 reauth → 40000。
  */
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
@@ -126,12 +123,26 @@ function metaOf(error: unknown): Record<string, unknown> {
     .meta as Record<string, unknown>
 }
 
-describe('assertSensitiveTicket：reauth ticket 等值 proof（显式声明端点）', () => {
-  it('有效一次性 reauth ticket → 放行；不消费 X-Sign-Ticket、不签发 challenge、只验不消费', async () => {
-    const { input, mocks } = makeRig({ reauthValid: true })
+async function catchError(run: () => Promise<unknown>): Promise<unknown> {
+  try {
+    await run()
+  } catch (error) {
+    return error
+  }
+  return undefined
+}
+
+describe('assertSensitiveTicket：无可用 step-up 方式时 reauth ticket 才等值', () => {
+  it('无可用 step-up 方式（OTP-only）+ 有效一次性 reauth ticket → 放行；不签 challenge、只验不消费', async () => {
+    const { input, mocks } = makeRig({ reauthValid: true, availableMethods: [] })
 
     await expect(assertSensitiveTicket(input)).resolves.toBe(true)
 
+    expect(mocks.consumeTicket).toHaveBeenCalledOnce()
+    expect(mocks.getUserAvailableMethods).toHaveBeenCalledExactlyOnceWith(
+      USER_ID,
+      expect.any(Array),
+    )
     expect(mocks.assertReauthTicket).toHaveBeenCalledExactlyOnceWith(
       USER_ID,
       DEVICE_ID,
@@ -139,10 +150,33 @@ describe('assertSensitiveTicket：reauth ticket 等值 proof（显式声明端�
       'change-password',
       TOKEN,
     )
-    expect(mocks.consumeTicket).not.toHaveBeenCalled()
-    expect(mocks.getUserAvailableMethods).not.toHaveBeenCalled()
     expect(mocks.issueChallenge).not.toHaveBeenCalled()
     expect(mocks.onChallengeRequired).not.toHaveBeenCalled()
+  })
+
+  it('有可用 step-up 方式（email / sms / mfa）→ 即使带有效 reauth ticket 仍 40119，不探测/不消费 reauth', async () => {
+    for (const availableMethods of [['email'], ['sms'], ['mfa'], ['sms', 'email', 'mfa']]) {
+      const { input, mocks } = makeRig({ reauthValid: true, availableMethods })
+
+      const error = await catchError(async () => assertSensitiveTicket(input))
+
+      expect(error, availableMethods.join(',')).toBeInstanceOf(
+        WalnutAdminExceptionSensitiveVerificationFailed,
+      )
+      expect(metaOf(error)).toMatchObject({
+        needsVerification: true,
+        level: LEVEL,
+        operationType: TYPE,
+        availableMethods,
+        preferredMethod: availableMethods[0],
+        challengeId: CHALLENGE_ID,
+        reason: 'ticket_missing',
+      })
+      expect(mocks.consumeTicket).toHaveBeenCalledOnce()
+      expect(mocks.assertReauthTicket).not.toHaveBeenCalled()
+      expect(mocks.issueChallenge).toHaveBeenCalledOnce()
+      expect(mocks.onChallengeRequired).toHaveBeenCalledWith('ticket_missing')
+    }
   })
 
   it('reauth 校验使用与 controller 同口径的 deviceId：无签名 cookie 的 native 兼容 x-device-id 回落', async () => {
@@ -150,7 +184,11 @@ describe('assertSensitiveTicket：reauth ticket 等值 proof（显式声明端�
       signedCookies: {},
       headers: { 'x-device-id': DEVICE_ID },
     })
-    const { input, mocks } = makeRig({ reauthValid: true, request: headerRequest })
+    const { input, mocks } = makeRig({
+      reauthValid: true,
+      availableMethods: [],
+      request: headerRequest,
+    })
 
     await expect(assertSensitiveTicket(input)).resolves.toBe(true)
     expect(mocks.assertReauthTicket).toHaveBeenCalledWith(
@@ -162,41 +200,10 @@ describe('assertSensitiveTicket：reauth ticket 等值 proof（显式声明端�
     )
   })
 
-  it('reauth 校验失败 → 回落 step-up：有可用方式时仍 40119（新 challenge），不绕过', async () => {
-    const { input, mocks } = makeRig({ reauthValid: false, availableMethods: ['email'] })
-
-    let error: unknown
-    try {
-      await assertSensitiveTicket(input)
-    } catch (caught) {
-      error = caught
-    }
-
-    expect(error).toBeInstanceOf(WalnutAdminExceptionSensitiveVerificationFailed)
-    expect(metaOf(error)).toMatchObject({
-      needsVerification: true,
-      level: LEVEL,
-      operationType: TYPE,
-      availableMethods: ['email'],
-      preferredMethod: 'email',
-      challengeId: CHALLENGE_ID,
-      reason: 'ticket_missing',
-    })
-    expect(mocks.assertReauthTicket).toHaveBeenCalledOnce()
-    expect(mocks.consumeTicket).toHaveBeenCalledOnce()
-    expect(mocks.issueChallenge).toHaveBeenCalledOnce()
-    expect(mocks.onChallengeRequired).toHaveBeenCalledWith('ticket_missing')
-  })
-
-  it('reauth 校验失败 + OTP-only 无可用方式 → 40000 noVerifyMethodAvailable，不签发 challenge', async () => {
+  it('无可用方式 + reauth 校验失败 → 40000 noVerifyMethodAvailable，不签发 challenge', async () => {
     const { input, mocks } = makeRig({ reauthValid: false, availableMethods: [] })
 
-    let error: unknown
-    try {
-      await assertSensitiveTicket(input)
-    } catch (caught) {
-      error = caught
-    }
+    const error = await catchError(async () => assertSensitiveTicket(input))
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionBadRequest)
     expect(
@@ -205,57 +212,77 @@ describe('assertSensitiveTicket：reauth ticket 等值 proof（显式声明端�
     expect(mocks.assertReauthTicket).toHaveBeenCalledOnce()
     expect(mocks.consumeTicket).toHaveBeenCalledOnce()
     expect(mocks.issueChallenge).not.toHaveBeenCalled()
+    expect(mocks.onChallengeRequired).toHaveBeenCalledWith('ticket_missing')
   })
 
-  it('reauth 校验抛非业务异常（如缓存故障）→ 同样回落 step-up，不 500、不绕过', async () => {
+  it('无可用方式 + reauth 抛非业务异常（如缓存故障）→ 回落 40000，不 500、不绕过', async () => {
     const { input, mocks } = makeRig({
       reauthError: new Error('redis unavailable'),
-      availableMethods: ['email'],
+      availableMethods: [],
     })
 
     await expect(assertSensitiveTicket(input)).rejects.toBeInstanceOf(
-      WalnutAdminExceptionSensitiveVerificationFailed,
+      WalnutAdminExceptionBadRequest,
     )
     expect(mocks.assertReauthTicket).toHaveBeenCalledOnce()
     expect(mocks.consumeTicket).toHaveBeenCalledOnce()
-    expect(mocks.issueChallenge).toHaveBeenCalledOnce()
+    expect(mocks.issueChallenge).not.toHaveBeenCalled()
   })
 
-  it('reauth 校验失败但带有效 X-Sign-Ticket → 回落 step-up 仍可通过，不误伤', async () => {
+  it('有效 X-Sign-Ticket 优先：ticket 消费成功即放行，不探测可用方式、不触碰 reauth（即使带有效 reauth）', async () => {
     const request = baseRequest({ headers: { 'x-sign-ticket': 'st_test-ticket' } })
-    const { input, mocks } = makeRig({
-      reauthValid: false,
-      ticketAllowed: true,
-      request,
-    })
+    const { input, mocks } = makeRig({ reauthValid: true, ticketAllowed: true, request })
 
     await expect(assertSensitiveTicket(input)).resolves.toBe(true)
-    expect(mocks.assertReauthTicket).toHaveBeenCalledOnce()
+
     expect(mocks.consumeTicket).toHaveBeenCalledWith('st_test-ticket', expect.any(Object), {
       level: LEVEL,
       operationType: TYPE,
     })
+    expect(mocks.getUserAvailableMethods).not.toHaveBeenCalled()
+    expect(mocks.assertReauthTicket).not.toHaveBeenCalled()
+    expect(mocks.issueChallenge).not.toHaveBeenCalled()
+    expect(mocks.onChallengeRequired).not.toHaveBeenCalled()
+  })
+
+  it('有效 X-Sign-Ticket + 无效 reauth ticket + 有可用方式 → 仍以 ticket 通过，不误伤', async () => {
+    const request = baseRequest({ headers: { 'x-sign-ticket': 'st_test-ticket' } })
+    const { input, mocks } = makeRig({
+      reauthValid: false,
+      ticketAllowed: true,
+      availableMethods: ['email'],
+      request,
+    })
+
+    await expect(assertSensitiveTicket(input)).resolves.toBe(true)
+    expect(mocks.assertReauthTicket).not.toHaveBeenCalled()
     expect(mocks.issueChallenge).not.toHaveBeenCalled()
   })
 })
 
-describe('assertSensitiveTicket：reauth 缺失 / 非声明端点不放宽', () => {
+describe('assertSensitiveTicket：reauth 缺失 / 未声明端点不放宽', () => {
   it.each([
     ['缺失', { finish: 'opaque-record' }],
     ['空串', { finish: 'opaque-record', reauthToken: '' }],
     ['非字符串', { finish: 'opaque-record', reauthToken: 123 }],
     ['null', { finish: 'opaque-record', reauthToken: null }],
   ])('reauthToken %s → 不调用 assertReauthTicket，照常走 step-up', async (_label, body) => {
-    const { input, mocks } = makeRig({ body, availableMethods: ['email'] })
-
-    await expect(assertSensitiveTicket(input)).rejects.toBeInstanceOf(
+    const withMethods = makeRig({ body, availableMethods: ['email'] })
+    await expect(assertSensitiveTicket(withMethods.input)).rejects.toBeInstanceOf(
       WalnutAdminExceptionSensitiveVerificationFailed,
     )
-    expect(mocks.assertReauthTicket).not.toHaveBeenCalled()
-    expect(mocks.consumeTicket).toHaveBeenCalledOnce()
+    expect(withMethods.mocks.assertReauthTicket).not.toHaveBeenCalled()
+    expect(withMethods.mocks.consumeTicket).toHaveBeenCalledOnce()
+
+    const otpOnly = makeRig({ body, availableMethods: [] })
+    await expect(assertSensitiveTicket(otpOnly.input)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionBadRequest,
+    )
+    expect(otpOnly.mocks.assertReauthTicket).not.toHaveBeenCalled()
+    expect(otpOnly.mocks.onChallengeRequired).toHaveBeenCalledWith('ticket_missing')
   })
 
-  it('未声明 reauth（其他高敏端点）→ body 带 reauthToken / verifier 存在也不读取，仍只认 X-Sign-Ticket', async () => {
+  it('未声明 reauth（其他高敏端点）→ body 带 reauthToken 也不读取，有可用方式仍只认 X-Sign-Ticket', async () => {
     const { input, mocks } = makeRig({
       withReauth: false,
       reauthValid: true,
@@ -268,5 +295,30 @@ describe('assertSensitiveTicket：reauth 缺失 / 非声明端点不放宽', () 
     expect(mocks.assertReauthTicket).not.toHaveBeenCalled()
     expect(mocks.consumeTicket).toHaveBeenCalledOnce()
     expect(mocks.issueChallenge).toHaveBeenCalledOnce()
+  })
+
+  it('未声明 reauth + 无可用方式 → 即使 body 带有效 reauth 也仍 40000（不会全局放宽）', async () => {
+    const { input, mocks } = makeRig({
+      withReauth: false,
+      reauthValid: true,
+      availableMethods: [],
+    })
+
+    await expect(assertSensitiveTicket(input)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionBadRequest,
+    )
+    expect(mocks.assertReauthTicket).not.toHaveBeenCalled()
+    expect(mocks.issueChallenge).not.toHaveBeenCalled()
+  })
+
+  it('未声明 reauth 的调用方保持原 onChallengeRequired 顺序（先留痕，再探测可用方式）', async () => {
+    const { input, mocks } = makeRig({ withReauth: false, availableMethods: ['email'] })
+
+    await expect(assertSensitiveTicket(input)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionSensitiveVerificationFailed,
+    )
+    expect(mocks.onChallengeRequired.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.getUserAvailableMethods.mock.invocationCallOrder[0]!,
+    )
   })
 })
