@@ -139,6 +139,11 @@ export type I18nTranslations = {
         "40122": string;
         "40123": string;
         "40124": string;
+        "40125": string;
+        "40126": string;
+        "40127": string;
+        "40128": string;
+        "40129": string;
         "40131": string;
         "40132": string;
         "40133": string;

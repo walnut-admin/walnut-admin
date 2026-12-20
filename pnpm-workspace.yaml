@@ -621,7 +621,7 @@ catalog:
   '@nestjs/typeorm': 12.0.3
   '@nestjs/websockets': 12.7.2
   # P-256 / ES256 纯 JS 兜底（miniapp 无 crypto.subtle；crypto-sdk 的 /p256-purejs 子路径）。
-  # 精确钉版：2.5.1（2026-12-18）为当前最新补丁，MIT，纯 ESM/TS、无 native、无 postinstall；
+  # 精确钉版：2.5.1 为当前最新补丁，MIT，纯 ESM/TS、无 native、无 postinstall；
   # 依赖 @noble/hashes 2.5.1（同为 MIT，SHA-256 / HMAC-DRBG 用）；Node >=20.19 / TS >=5.7
   # （本仓 Node 24.24 / TNB 6.0.3 满足）。只从子路径 import，不进主入口 / 主 IIFE。
   '@noble/curves': 2.5.1
