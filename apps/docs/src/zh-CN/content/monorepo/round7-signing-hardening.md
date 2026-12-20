@@ -316,3 +316,41 @@ kResp = HKDF-SHA256(SHA256(base64decode(sessionKey)), UTF8(aesKey), "walnut-reqs
 2. **P2 / 长期**：per-session 非对称、DPoP、RFC 9421、mTLS、开源自托管反滥用、R1b 权限；DPoP / RFC 9421 已决策 A 暂不立项、条件触发；其余仅文档 / 待拍板。
 3. **验证边界**：未重跑全量真机 / 旧 APK / 生产观察；部署 post-verify / robots 为脚本与测试级验证（不声称已在生产再次发版）；sign 指标值 / 告警看板接线是部署侧待办。
 4. **不把 docs 门禁 / 定向单测当全量验收**；最终以 lead 的 `final-round8-summary.md` 为准。
+
+## 14. 0.3.1：线上启动自愈与剩余项 ROI（2026-12-20）
+
+### 14.1 线上探测发现（Computer Use，www.walnut-admin.com）
+
+- **`3w.walnut-admin.com` 不存在**：DNS 解析 NXDOMAIN（无此主机名）；生产入口是 **`https://www.walnut-admin.com/`**。apex `walnut-admin.com` 返回 API 404 JSON，不是 SPA；分享/验收请用 `www` 域名。
+- **干净浏览器可正常进登录页**：Chrome 无痕窗口打开 `www.walnut-admin.com` → 跳 `/auth`，账号/短信/邮箱登录、CAP、OAuth 按钮齐全。
+- **返回用户可能卡在启动错误屏**：同一 Chrome 普通窗口（localStorage 留有旧 `GEO_IP_DEVICE_ID`、HttpOnly `DEVICE_ID` cookie 已失效）→ 页面显示「应用启动失败 / 失败的步骤：sign / [40667] 风控服务不可用」，重试仍失败。
+- **根因**：`setupDeviceId()` 见 localStorage 有 `deviceId` 就早退，不重签 cookie；随后 blocking 的 `sign` 步骤请求 `/security/sign/*`（RiskGuard fail-close 端点）时缺 deviceId → 40667。已有 40605 自愈只覆盖**已挂载后的运行期请求**，覆盖不到 startup。
+
+### 14.2 本轮修复（0.3.1）
+
+- `apps/admin/src/store/modules/app/sign-recovery.ts` 新增 `shouldRecoverBootstrapDeviceIdentity(error, hasStoredOrFailedDeviceId)`：只认 `40667` / `40605` 且存在旧设备状态。
+- `apps/admin/src/App/src/bootstrap.ts`：`sign` 步骤失败命中上述判据 → `resetDeviceId()`（清旧 deviceId，重走 `/system/device/initial` 取得新 deviceId + 新签名 cookie）→ **重试 `setupSign()` 一次**；只成功一次即继续启动，重试仍失败或其它错误仍走原错误屏（不掩盖真风控故障）。未改服务端 fail-close 语义、未降级签名。
+- 验证：`sign-recovery.test.ts` **9/9**；E2E **U8b**（clear cookie + 保留 localStorage → reload → 落到 `/auth`、无「应用启动失败」、新 deviceId / cookie / 库内行一致）通过；`admin types:check` 通过。生产生效以 0.3.1 部署后复测为准。
+
+### 14.3 剩余项优先级 / ROI（粗估，不承诺；0.3.1 只做高 ROI）
+
+| 待办                                                   | 价值 / 紧迫                                             |                       粗估 | ROI        | 本轮决策                                            |
+| ------------------------------------------------------ | ------------------------------------------------------- | -------------------------: | ---------- | --------------------------------------------------- |
+| 启动期 stale device 自愈（本次线上发现）               | 高（真实返回用户进不去）                                |                 0.5–1 人日 | **高**     | **已做**（0.3.1）                                   |
+| 部署 robots / post-verify 过滤随 0.3.1 上线            | 高（部署门禁误红、robots 正确性）                       |                     已完成 | **高**     | **随 0.3.1 上线**                                   |
+| R2-B native 自动 reset / reset UI（miniapp/mobile）    | 中高（丢钥用户需重登）                                  |        2–4 人日 + 旧端验证 | 中         | 未做；当前可新设备/fresh-login 恢复，等丢钥工单再排 |
+| 独立 `riskRef` / CAP 摘要绑 ticket                     | 中（纵深；ticket 已绑 user/sid/device/action/bodyHash） |                   2–4 人日 | 中         | 未做；先定 digest 字段与兼容                        |
+| 错误壳 / 匿名 / sign-free 响应签 + raw method/path     | 中（改四端错误处理与协议）                              |                   3–6 人日 | 中低       | 未做；有篡改事件/合规要求再立                       |
+| 设备 key 绑定（kid / 公钥指纹进会话）                  | 中高但大                                                | 8–15 人日试点 / 20–40 全端 | 低（当前） | 未做；并入 per-session 非对称 P2                    |
+| WebAuthn / passkey step-up                             | 中                                                      |                   3–6 人日 | 中低       | 未做；已有 email/sms/TOTP                           |
+| 请求幂等 / 序列信号                                    | 中                                                      |      2–4 人日 + DTO/客户端 | 中         | 未做；先有并发/重放业务案例                         |
+| 完整风险阶梯与 CAP/Risk 联动                           | 中                                                      |                  5–10 人日 | 中低       | 未做；现有 Risk→CAP 保留                            |
+| 响应签 Policy Center 配置面                            | 低中                                                    |                   1–2 人日 | 中低       | 未做；当前代码白名单 + 审计                         |
+| SignGuard 拆分（F-09）                                 | 低（工程债，行为不变）                                  |                   2–4 人日 | 低         | 未做；不挤热修版本                                  |
+| 批量 ticket                                            | 低                                                      |                          — | 低         | 不做（收益有限）                                    |
+| 旧 APK / 真机 / miniapp 自动 reset E2E                 | 验证债                                                  |            1–3 人日 + 设备 | 中         | 未做；本轮补 U8b/J10/smoke/CI                       |
+| DPoP B′ / RFC 9421 / per-session / mTLS / 自托管 / R1b | 条件触发 / 待拍板                                       |                  4–37 人日 | 低（当前） | 未做；保留 Round8 A 决策与触发条件                  |
+| 指标告警看板（Prometheus 侧）                          | 低中                                                    |                 0.5–1 人日 | 中         | 未做；指标已暴露，待部署侧接线                      |
+
+- **`3w` 子域**：无代码可修（DNS 无记录）；正确入口 `www.walnut-admin.com`。若确需 `3w`，需在 DNS/CDN 侧新增别名并同步 CORS/cookie 域，不在本轮擅改。
+- **robots 500 根因**：现场无 nginx error log，仍未定位；0.3.1 上线后复测 `/robots.txt` 200 text/plain 与缺文件 404，不把「降噪 + 显式路由」写成根因修复。

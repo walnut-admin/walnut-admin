@@ -2,6 +2,7 @@ import type { SignRecoveryDeps } from '../sign-recovery'
 import { describe, expect, it, vi } from 'vitest'
 import {
   resetDeviceIdentityForSignRecovery,
+  shouldRecoverBootstrapDeviceIdentity,
   startSignRecovery,
   submitSignRecoveryMfa,
 } from '../sign-recovery'
@@ -126,5 +127,24 @@ describe('r2-B admin 丢钥恢复编排', () => {
     const { deps, calls } = makeDeps()
     await resetDeviceIdentityForSignRecovery(deps)
     expect(calls).toEqual(['reset-device', 'reset-local-keypair'])
+  })
+
+  it('启动期 sign 自愈判据：只有 40667 / 40605 且存在旧设备状态才重建设备身份', () => {
+    for (const code of [40667, 40605]) {
+      expect(
+        shouldRecoverBootstrapDeviceIdentity(Object.assign(new Error('x'), { code }), true),
+      ).toBe(true)
+      // 干净首次启动（无旧 deviceId、device-id 步骤未失败）不重建，避免风控真故障时循环。
+      expect(
+        shouldRecoverBootstrapDeviceIdentity(Object.assign(new Error('x'), { code }), false),
+      ).toBe(false)
+    }
+    for (const code of [40112, 40119, 40000, 50000, 42900]) {
+      expect(
+        shouldRecoverBootstrapDeviceIdentity(Object.assign(new Error('x'), { code }), true),
+      ).toBe(false)
+    }
+    expect(shouldRecoverBootstrapDeviceIdentity(new Error('no code'), true)).toBe(false)
+    expect(shouldRecoverBootstrapDeviceIdentity(null, true)).toBe(false)
   })
 })

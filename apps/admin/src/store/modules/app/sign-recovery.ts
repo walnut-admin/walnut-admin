@@ -32,6 +32,19 @@ function errorCodeOf(error: unknown): number | undefined {
   return typeof code === 'number' && Number.isFinite(code) ? code : undefined
 }
 
+/**
+ * 启动期 sign 失败自愈判据（0.3.1）：旧 deviceId 在本地、cookie 已失效 → sign 40667 / 40605。
+ * 仅当本地有旧 deviceId 或 device-id 步骤失败时允许重建设备身份；干净首次启动不触发。
+ */
+export function shouldRecoverBootstrapDeviceIdentity(
+  error: unknown,
+  hasStoredOrFailedDeviceId: boolean,
+): boolean {
+  if (!hasStoredOrFailedDeviceId) return false
+  const code = errorCodeOf(error)
+  return code === 40667 || code === 40605
+}
+
 function errorMetaOf(error: unknown): Record<string, unknown> | undefined {
   if (error === null || typeof error !== 'object') return undefined
   const meta = (error as { meta?: unknown }).meta

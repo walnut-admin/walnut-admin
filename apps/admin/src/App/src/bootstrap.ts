@@ -19,6 +19,7 @@ import { hydrateAppSecurityStorage, useAppStoreSecurity } from '@/store/modules/
 import { isOldKeyProofUnavailableError } from '@/store/modules/app/sign-initial-pop'
 import {
   resetDeviceIdentityForSignRecovery,
+  shouldRecoverBootstrapDeviceIdentity,
   startSignRecovery,
   submitSignRecoveryMfa,
 } from '@/store/modules/app/sign-recovery'
@@ -305,8 +306,30 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
     try {
       await (step.timeout === true ? withTimeout(step.name, step.run) : step.run())
     } catch (error) {
+      let failure: unknown = error
+      // 0.3.1：旧 deviceId 在 localStorage、但 HttpOnly DEVICE_ID cookie 失效 → sign 40667。
+      // 仅此时重建设备身份并重试一次；其它错误或重试仍失败按原逻辑处理（不掩盖真风控故障）。
+      if (step.name === 'sign') {
+        const deviceIdStepFailed = problems.some((problem) => problem.step === 'device-id')
+        const hasStoredDeviceId = Boolean(useAppStoreGeoIP().getDeviceId)
+        if (
+          shouldRecoverBootstrapDeviceIdentity(failure, hasStoredDeviceId || deviceIdStepFailed)
+        ) {
+          try {
+            console.warn(
+              '[bootstrap] sign 启动失败（stale device identity）→ 重建设备身份后重试一次',
+            )
+            await useAppStoreGeoIP().resetDeviceId()
+            await (step.timeout === true ? withTimeout(step.name, step.run) : step.run())
+            console.info('[bootstrap] 设备身份已自愈，sign 步骤重试成功')
+            continue
+          } catch (recoveryError) {
+            failure = recoveryError
+          }
+        }
+      }
       const level = step.level ?? 'degraded'
-      const problem: BootstrapProblem = { step: step.name, level, error }
+      const problem: BootstrapProblem = { step: step.name, level, error: failure }
       if (level === 'blocking') return { fatal: problem, problems }
       problems.push(problem)
     }
