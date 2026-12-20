@@ -299,8 +299,8 @@ refresh（并发 / 失败释放 / 已登录重登丢弃旧响应 / clear 期间�
   login / clearSession；miniapp MFA 轮换 `requireRefreshToken`（端层）；mobile 登录 / OTP / OPAQUE / MFA 失败改走 SDK
   `clearSession`（端层）。**仍保留**：`onRetry` 遥测三端未接；adapter 的 `refresh` 超时默认值（15s）与 `signal` 透传需各端
   真实 transport 配合（admin axios / miniapp axios / mobile fetch 已传）；真实多标签浏览器 / 真机 / 真实后端 E2E 未跑（本轮为
-  单测 + 本地 HTTP 集成 + 既有证据）；见 [Round5 四 SDK 独立审计](../../../../apps/docs/src/zh-CN/content/monorepo/sdk-audit-round5.md)。
-- 不依赖 storage-sdk（存储端口是 `SessionPersistencePort`，由端 adapter 包现有 secure store）；文档站 / ADR 已在 Round5 更新（[ADR 0053](../../../../apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md) / [审计摘要](../../../../apps/docs/src/zh-CN/content/monorepo/sdk-audit-round5.md)）。
+  单测 + 本地 HTTP 集成 + 既有证据）；见 [Round5 四 SDK 独立审计](../../../../apps/docs/src/zh-CN/content/shared/sign.md)。
+- 不依赖 storage-sdk（存储端口是 `SessionPersistencePort`，由端 adapter 包现有 secure store）；文档站 / ADR 已在 Round5 更新（[ADR 0053](../../../../apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md) / [审计摘要](../../../../apps/docs/src/zh-CN/content/shared/sign.md)）。
 
 ## 10. 回滚
 

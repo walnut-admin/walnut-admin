@@ -219,9 +219,9 @@ CUSTOM 改为部门清单后，角色成员变化不再影响同角色其他成�
 > **一次性 step-up ticket**（`X-Sign-Ticket`；旧 15 分钟 `sensitive_op:*` 下线）、**响应签名 `X-Response-Sign`**（白名单成功 JSON + 客户端 fail-closed）、
 > **R2-B 旧钥 proof / reset**、**旧签名退役**（`MiniAppSignService` / `NativeSignService` / `SIGN_MINIAPP*` / `/security/sign/miniapp/key` → 40400 全删）均已实施。
 > `exportKey` 仍为**客户端加密根**（`48e50c47` 等；服务端不签发 `sessionDataKey` / `sessionExportKey`；`sessionKey` 仍为签名根、v2 不消费 `exportKey`）。
-> 实现摘要见 [Round7 实现摘要](../../monorepo/round7-signing-hardening.md)；口径见[设备与请求安全 §5.4 / §9](../permissions/request-security.md#planned-sign-v2) 与 [ADR 0054（Accepted）](../../adr/0054-request-signing-hardening-v2-and-device-proof.md)。
+> 实现摘要见 [Round7 实现摘要](/content/shared/sign)；口径见[设备与请求安全 §5.4 / §9](../permissions/request-security.md#planned-sign-v2) 与 [ADR 0054（Accepted）](../../adr/0054-request-signing-hardening-v2-and-device-proof.md)。
 > **P1/P2 未实施**（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限）。
-> **2026-12-20 Round8 收尾**：**默认 `SIGN_V2_MODE=required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试开关）、**SEC-5**（nonce 验签通过后才记录；`POST /security/sign/challenge` 20 次 / 60s / IP → 42900）、**OTP-only 改密 reauth ticket 等价 proof**（仅 `change-password/finish`，且仅账号无可用 step-up 方式时）、**sign / 响应签名指标**；见 §2.5 与 [Round7 实现摘要 §13](../../monorepo/round7-signing-hardening.md)。P1 其余项仍未做。
+> **2026-12-20 Round8 收尾**：**默认 `SIGN_V2_MODE=required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试开关）、**SEC-5**（nonce 验签通过后才记录；`POST /security/sign/challenge` 20 次 / 60s / IP → 42900）、**OTP-only 改密 reauth ticket 等价 proof**（仅 `change-password/finish`，且仅账号无可用 step-up 方式时）、**sign / 响应签名指标**；见 §2.5 与 [Round7 实现摘要 §13](/content/shared/sign)。P1 其余项仍未做。
 
 ### 2.1 签名原文
 

@@ -3,10 +3,10 @@
 > 前端请求签名 JS SDK：把「签名原文规范化 → HMAC-SHA256 → 协议头」收口成一份多端可用的纯 TS 实现。
 > 2026-12-19 起作为四端客户端 JSSDK 的**签名试点**落地（[ADR 0051](../../../../apps/docs/src/zh-CN/content/adr/0051-client-sdk-auth-and-logging-boundaries.md) 的实现进展，
 > 边界仍以 [ADR 0026](../../../../apps/docs/src/zh-CN/content/adr/0026-shared-sign-raw-across-frontend-and-backend.md) 的 wire 同源为底线）。
-> 文档站入口：[共享能力 · 请求签名 SDK](../../../../apps/docs/src/zh-CN/content/shared/sign-sdk.md)。
+> 文档站入口：[共享能力 · 请求签名 SDK](../../../../apps/docs/src/zh-CN/content/shared/sign.md)。
 > 2026-12-19 起迁入 [SDK 目录组容器](../README.md)（`packages/platform-any/sdk/`）；**包名 `@walnut/sign-sdk` 与消费方均不变**。
 >
-> **2026-12-19 Round6 现状**：四端已统一 **browser-style**（native 登录后设备 RSA + PoP + `/aes-key`，走 `@walnut/sign-sdk/browser` 的 `buildBrowserSignHeaders` / `signBrowserSession`；旧 native `signKey` / `X-Sign: v1.<kid>.<hmac>` 已退役，服务端 40112）。下方「native 会话签名」/ native 端口为**兼容窗口保留**，不再由 miniapp / mobile 生产调用。新增 **`exportKey` 通用 helper**（`EXPORT_KEY_BYTES` / `EXPORT_KEY_LENGTH` / `isExportKey` / `generateExportKey` / `deriveExportKeySubkey` / `bytesToBase64Url`；无 OPAQUE 特化）—— `exportKey` 是客户端加密根（服务端不签发；`sessionKey` 仍为签名根），见 [Auth 路线图 §2.9](../../../../apps/docs/src/zh-CN/content/roadmap/auth.md)。单测 **7 files / 78**；Round6 摘要见 [Round6 实现摘要](../../../../apps/docs/src/zh-CN/content/monorepo/round6-native-rsa-exportkey.md)。
+> **2026-12-19 Round6 现状**：四端已统一 **browser-style**（native 登录后设备 RSA + PoP + `/aes-key`，走 `@walnut/sign-sdk/browser` 的 `buildBrowserSignHeaders` / `signBrowserSession`；旧 native `signKey` / `X-Sign: v1.<kid>.<hmac>` 已退役，服务端 40112）。下方「native 会话签名」/ native 端口为**兼容窗口保留**，不再由 miniapp / mobile 生产调用。新增 **`exportKey` 通用 helper**（`EXPORT_KEY_BYTES` / `EXPORT_KEY_LENGTH` / `isExportKey` / `generateExportKey` / `deriveExportKeySubkey` / `bytesToBase64Url`；无 OPAQUE 特化）—— `exportKey` 是客户端加密根（服务端不签发；`sessionKey` 仍为签名根），见 [Auth 路线图 §2.9](../../../../apps/docs/src/zh-CN/content/roadmap/auth.md)。单测 **7 files / 78**；Round6 摘要见 [Round6 实现摘要](../../../../apps/docs/src/zh-CN/content/shared/sign.md)。
 
 |               |                                                                                                                                                                                                  |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -321,7 +321,7 @@ tsdown 的能力边界：**能出 IIFE（`format: 'iife'` + `globalName`），�
 
 - [ADR 0026 签名原文跨端统一](../../../../apps/docs/src/zh-CN/content/adr/0026-shared-sign-raw-across-frontend-and-backend.md)
 - [ADR 0051 客户端 SDK 下沉边界（Implementation Progress）](../../../../apps/docs/src/zh-CN/content/adr/0051-client-sdk-auth-and-logging-boundaries.md)
-- [共享能力 · 请求签名 SDK（文档站）](../../../../apps/docs/src/zh-CN/content/shared/sign-sdk.md)
+- [共享能力 · 请求签名 SDK（文档站）](../../../../apps/docs/src/zh-CN/content/shared/sign.md)
 - [四端客户端 JSSDK 路线图](../../../../apps/docs/src/zh-CN/content/roadmap/client-sdk.md)
 - [SDK 目录组容器](../README.md)
 - [服务端 SignGuard](../../../../apps/server/libs/guards/src/guards/sign.guard.ts) ｜ [契约 RequestHeaders](../../contract/src/http.ts)

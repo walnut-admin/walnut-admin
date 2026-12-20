@@ -353,8 +353,8 @@ pnpm --filter @walnut/crypto-sdk lint
 
 ## 8. 相关
 
-- [存储 / 加密 / 密钥 SDK 计划](../../../../apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md)
-- [行业调研](../../../../apps/docs/src/zh-CN/content/industry-research/storage-crypto-sdk-research.md)
+- [存储 / 加密 / 密钥 SDK 计划](../../../../apps/docs/src/zh-CN/content/shared/sign.md)
+- [行业调研](../../../../apps/docs/src/zh-CN/content/shared/sign.md)
 - [SDK 目录组规则](../README.md) · [`@walnut/sign-sdk`](../sign/README.md) · [`@walnut/request`](../../../business/request/README.md)
 
 ## 9. 登记面（Round3）

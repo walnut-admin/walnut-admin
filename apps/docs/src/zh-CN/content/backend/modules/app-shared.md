@@ -351,7 +351,7 @@ app realm 当前没有对应菜单 / 授权 → 40105，需显式授予才可用
 > **R1b 权限范围：待用户拍板（2026-12-20 Round7 仅文档复核；本轮不改权限 / seed / DB）**：Round6 已落地「同一 controller 跨 realm + app realm 默认拒绝 + 可显式授予」；
 > app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`、Ali STS 的 app 权限范围（F-12：只读 vs 只读 + 上传、是否加用户前缀）、
 > 旧库重播 `db:seed:pg`、native 加密响应消费，**均留待用户拍板**；**建议继续默认拒绝**，有明确用例再按 F-12 最小化 + 加密响应能力 + 审计 / 限流开放。
-> 详见 [P1/P2 与长期路线 §5](../../plans/request-signing-p1-p2-longterm-plan.md#r1b-permission) 与 [授权文档](../permissions/authorization.md)。
+> 详见 [P1/P2 与长期路线 §5](/content/shared/sign) 与 [授权文档](../permissions/authorization.md)。
 
 ## 3. 根端点
 

@@ -89,7 +89,7 @@
 
 ## 2.1 Round7 新增语义（不新增 contract 码；2026-12-20，已实施）
 
-> 依据：[设备与请求安全](./request-security.md) §5.4 / §5.5 / §6、[Round7 实现摘要](../../monorepo/round7-signing-hardening.md)。
+> 依据：[设备与请求安全](./request-security.md) §5.4 / §5.5 / §6、[Round7 实现摘要](/content/shared/sign)。
 > **不新增错误码**；下列为既有码的新触发面 / 新 `meta` / 新客户端语义。
 
 | 场景                                                                                                                        | 码 / 位置                                                   | 说明                                                                                                                                                                                                                             |
@@ -107,7 +107,7 @@
 
 > **SEC-1（不新增码，影响 required-v2 判定）**：`DEFAULT_SIGN_V2_REQUIRED_PATHS` 4 条为真实参数路由；`isSignV2RequiredPath` 大小写 / 尾斜杠 / query 归一（Express 同口径）；`normalizeResponseSignPath` 同步小写 + 尾斜杠。**Round7 时点默认 `dual` + 高敏清单强制 v2；其余 v1/v2 短双读；响应签仅 v2 dual；v1 扁平 canonical 碰撞仍为已知残余（仅 v2 修）**（Round8 起默认 `required`，见 Round8 追记）。**响应签白名单收紧**：`admin-user-write` / `admin-role-write` 排除 `list|export|import|template`（POST `/system/user/list`、`/system/role/list`、`/system/user/export` 不签）。
 
-> **Round8 追记（2026-12-20，不新增码）**：**默认 `SIGN_V2_MODE=required`** —— v1 已签名请求 → **40112**（不消费 nonce、不回落 v2）；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试开关（上一段 `dual` 清单口径为 Round7 时点；Round8 默认 `required` 下全量要求 v2，`SIGN_V2_REQUIRED_PATHS` 仅 `dual` 生效）；v1 解析保留用于回滚。**SEC-5**：`POST /security/sign/challenge` 超限 → **42900** + `Retry-After`（20 次 / 60s / IP）；nonce 验签后才记录（无效签名不写 nonce），重放 / 并发仍 40112。**OTP-only 改密**：仅 `change-password/finish` 声明 `reauthOperation`，且**仅当账号无可用 step-up 方式（`getUserAvailableMethods(...).length === 0`）时**同一请求有效一次性 reauth ticket 才等价 `X-Sign-Ticket`；有 email / phone / TOTP 等可用方式仍 40119；无 / 无效 / 过期 / 跨设备 / 错操作仍 40119 / 40000。详见 [request-security §6](./request-security.md#errors) 与 [Round7 实现摘要 §13](../../monorepo/round7-signing-hardening.md)。
+> **Round8 追记（2026-12-20，不新增码）**：**默认 `SIGN_V2_MODE=required`** —— v1 已签名请求 → **40112**（不消费 nonce、不回落 v2）；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试开关（上一段 `dual` 清单口径为 Round7 时点；Round8 默认 `required` 下全量要求 v2，`SIGN_V2_REQUIRED_PATHS` 仅 `dual` 生效）；v1 解析保留用于回滚。**SEC-5**：`POST /security/sign/challenge` 超限 → **42900** + `Retry-After`（20 次 / 60s / IP）；nonce 验签后才记录（无效签名不写 nonce），重放 / 并发仍 40112。**OTP-only 改密**：仅 `change-password/finish` 声明 `reauthOperation`，且**仅当账号无可用 step-up 方式（`getUserAvailableMethods(...).length === 0`）时**同一请求有效一次性 reauth ticket 才等价 `X-Sign-Ticket`；有 email / phone / TOTP 等可用方式仍 40119；无 / 无效 / 过期 / 跨设备 / 错操作仍 40119 / 40000。详见 [request-security §6](./request-security.md#errors) 与 [Round7 实现摘要 §13](/content/shared/sign)。
 
 ## 3. 易混码辨析 {#disambiguation}
 
@@ -115,7 +115,7 @@
 
 ### 3.1 40105 与 40106 {#no-permission-vs-no-role}
 
-- **40105 = 权限面**：`PermissionGuard` 的权限串不匹配、visitor 写动作或 `VisitorDeny`、数据权限天花板、目标高角色保护。**Round6 R1b**：`/auth/keys` 去掉 `@HasRole(root, developer)` 角色门，改权限 `app:shared:vendor:keys` → 无权限现在报 **40105**（不再是 40106）；`/shared/ali/sts`、`/shared/area/*` 同 controller 跨 realm + 既有权限点，app realm 默认无授权 → 40105。**Round7 仅文档复核**：上述 40105 / 40122 归因不变；app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`（F-12、旧库 `db:seed:pg`、native 加密响应消费）**待用户拍板，本轮未改权限 / seed / DB**，建议继续默认拒绝 → [长期路线 §5](../../plans/request-signing-p1-p2-longterm-plan.md#r1b-permission)。
+- **40105 = 权限面**：`PermissionGuard` 的权限串不匹配、visitor 写动作或 `VisitorDeny`、数据权限天花板、目标高角色保护。**Round6 R1b**：`/auth/keys` 去掉 `@HasRole(root, developer)` 角色门，改权限 `app:shared:vendor:keys` → 无权限现在报 **40105**（不再是 40106）；`/shared/ali/sts`、`/shared/area/*` 同 controller 跨 realm + 既有权限点，app realm 默认无授权 → 40105。**Round7 仅文档复核**：上述 40105 / 40122 归因不变；app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`（F-12、旧库 `db:seed:pg`、native 加密响应消费）**待用户拍板，本轮未改权限 / seed / DB**，建议继续默认拒绝 → [长期路线 §5](/content/shared/sign)。
 - **40106 = 角色面**：`@HasRole` 的角色集合不满足，含 SWITCH 下「数组 + AND」的误配组合；`/auth/keys` 已不再走此门。
 - 两者都是 401 HTTP 语义；**不要改成 403**。40105 先看菜单/装饰器需求串与 effective 角色集合，40106 只看角色集合。已认证端点的 `@RequireRealm` 不含当前账号域是 **40122**（`realm_not_allowed`，capability 保留会话），不要记成 40106。
 

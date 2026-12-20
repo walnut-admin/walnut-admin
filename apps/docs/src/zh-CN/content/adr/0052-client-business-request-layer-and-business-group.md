@@ -1,5 +1,7 @@
 # ADR-0052: 客户端业务请求层与 `business` 目录组
 
+> **历史决策记录**：本文只记录当时的决定与背景；当前签名 / 加密 / 密钥体系与 SDK 分层以 [签名与加密体系](../shared/sign.md) 为准。
+
 **Date:** 2026-12-19
 **Status:** Accepted
 
@@ -46,7 +48,7 @@
 
 - **本期范围仅 admin（含 desktop 渲染层）**：miniapp / mobile-app **未接入** `@walnut/request`；`./fetch` 适配器未写；三者继续走各自既有请求链。跨端接线须另批，先验证本 ADR 的端口与策略在三端语义上可对齐。
 - **认证 SDK 不在本 ADR 落地**：`auth-sdk` 原型在 2026-12-19 已按新方向**暂停并移出 workspace**（原型仅存于 gitignored 的 `verification-artifacts/2026-12-19-round3/prototypes/auth-sdk/`，未提交、未接入任何端），SDK 组的 `sdk/auth` 目录不存在。认证 / 会话编排继续走调研与计划，不得写成已落地。
-- **存储 / 加密 / 密钥 SDK 先调研后实施**：加密与存储仍留端；`crypto-sdk` / `storage-sdk` 目前只是规划（另见 [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md) 与 [行业调研](../industry-research/storage-crypto-sdk-research.md)），不在本 ADR 中创建；40119 是敏感操作 step-up（服务端授权状态），不属密码学，不放进未来 crypto SDK。
+- **存储 / 加密 / 密钥 SDK 先调研后实施**：加密与存储仍留端；`crypto-sdk` / `storage-sdk` 目前只是规划（另见 [存储 / 加密 / 密钥 SDK 计划](/content/shared/sign) 与 [行业调研](/content/shared/sign)），不在本 ADR 中创建；40119 是敏感操作 step-up（服务端授权状态），不属密码学，不放进未来 crypto SDK。
 - **与 ADR 0051 的关系**：本 ADR **部分取代** ADR 0051 Decision 1 / 2 的落地路径——请求生命周期编排不再留端，也不再先落 `auth-flow` 包；改由 `@walnut/request`（业务层，不是 SDK）拥有策略与端口编排，认证 SDK 暂停。ADR 0051 的其余结论继续有效：认证 / 日志 / 存储 / 加密 / UI 不整体下沉；**`40122` 终态语义已于 2026-12-19 裁决为 capability-denied（见 Decision 3 追记）**；风控 SDK 不立项；签名 SDK 试点不因本 ADR 改变。ADR 0051 的 `Status` 仍为 `Proposed`，不因本 ADR 改写。
 
 > **2026-12-19 Round4 追记（本节「本期范围」与「认证 / 存储 SDK 未落地」已被取代）**：三端接入、`auth-sdk` 与 `crypto-sdk` / `storage-sdk` 均已落地——`@walnut/request` 现为 **admin（`./axios`）+ mobile-app（`./fetch`，默认启用）+ miniapp（`createBusinessRuntime` + axios 胶水，默认启用）**；`auth-sdk` 已在 admin / miniapp / mobile 真实接入（`SessionPort` 结构镜像、不反向依赖 request）；`crypto-sdk` / `storage-sdk` 已创建并接入 Web/admin；`storage-sdk` 的 miniapp / mobile adapter 也已并入（`1d90e755` / 合并 `6b8070bc`：miniapp 记录 v2 / keyring / AAD，mobile native Keystore + 规范 AAD）。**本 ADR 的 Decision 1–3 仍有效**（三层、端口归属、回滚开关与 40122 canonical）；三端范围与四包策略以 [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) 为准。旧 admin / miniapp 拦截器仍保留为回滚窗口；mobile 无 legacy 开关（回滚 = revert 接入提交）。
@@ -101,8 +103,8 @@
 - **2026-12-19 · Round6 追记（错误码 P2 / notify 去重 / SessionEndReason / 真实 HTTP 集成）**：
   - **错误码 P2 收口（`ac9ff7a8` 等）**：miniapp / mobile 接 `onAccountLocked` → 独立锁定页（40118）与 `StepUpPort` → step-up 指引页（40119，确认后重放 1 次、不采集验证码）；miniapp 补 `40100 → business`，三端有效策略统一为 `business` / `notify:auto`（canonical 仍 `terminal` / `never`）；`notify-dedupe.ts` 默认 3000ms 短窗口去重（键 = `METHOD + path + code`，文案变化 / 过期放行；例外 40122 / 40118 / 40119 / 40114 / 40115；**单 runtime 内存级，不跨标签**）。`error-code-matrix.md` / `error-codes.md` 已合并 realm 的 40105 / `app:shared:vendor:keys` / 40122 `realm_not_allowed` 更新并保留 40118 / 40119 / 40100 / notify 状态。
   - **会话词表与 refresh 机制**：`SessionEndReason` 唯一真源迁 `@walnut/contract`（request / auth-sdk type-only 共用）；`refresh-policy` 导出 `DEFAULT_REFRESH_TIMEOUT_MS = 15_000`，三端 wrapper 缺省 `timeoutMs`、可传 `AbortSignal`；auth-sdk `restore()` 移除（各端自恢复）、A7 跨实例 refresh 共享（admin BroadcastChannel 纯内存）、signMaterial persist 串行 / clear 失败 best-effort。**真实 `node:http` + 真实 request / auth-sdk 三端 refresh 集成测试 28 条**（并发 / 40101 / 40102 / 40109 / 40122 / 5xx 等）；**真实 Nest / 真实浏览器多标签 / 真机 E2E 未做**。
-  - **最终读数（HEAD `fa6d86a3`）**：`pnpm prepush` **40/40（202.9s）**；`pnpm test` **40/40**；request **10 files / 196**、auth-sdk **8 / 77**、admin **56 / 494**、miniapp **66 / 665**、mobile **44 / 447**、server 363 files（3 skipped）/ **3659 passed / 6 skipped**。详见 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md) 与 [台账 §15](../plans/auth-module-audit-2026-12-15-ledger.md)。
-- **2026-12-20 · Round7 追记（Sign v2 / ticket / 响应签名 / R2-B；`Status` 保持 `Accepted`）**：`@walnut/request` 作为 business 层的职责按设计扩容 —— **wireBody 归一**（`resolveSignV2WireBody`，axios / fetch 发送同一文本）、**`X-Sign-Ticket` 重放编排**（`StepUpPort.verify` 返回 `{ticket, expiresAt}`；prepare 在 signer 前写头；每请求 1 次预算、不循环）、**响应验签 fail-closed**（`responseSign` 端口，`BusinessRequestError(code=40099, kind='response-signature')`，不 refresh / 不清态 / 不重试；白名单路径 `_cache=false`）。旧 admin / miniapp 拦截器与 `USE_LEGACY_INTERCEPTORS` 已删，唯一管线就是本层。逐项见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)。
+  - **最终读数（HEAD `fa6d86a3`）**：`pnpm prepush` **40/40（202.9s）**；`pnpm test` **40/40**；request **10 files / 196**、auth-sdk **8 / 77**、admin **56 / 494**、miniapp **66 / 665**、mobile **44 / 447**、server 363 files（3 skipped）/ **3659 passed / 6 skipped**。详见 [Round6 实现摘要](/content/shared/sign) 与 [台账 §15](../plans/auth-module-audit-2026-12-15-ledger.md)。
+- **2026-12-20 · Round7 追记（Sign v2 / ticket / 响应签名 / R2-B；`Status` 保持 `Accepted`）**：`@walnut/request` 作为 business 层的职责按设计扩容 —— **wireBody 归一**（`resolveSignV2WireBody`，axios / fetch 发送同一文本）、**`X-Sign-Ticket` 重放编排**（`StepUpPort.verify` 返回 `{ticket, expiresAt}`；prepare 在 signer 前写头；每请求 1 次预算、不循环）、**响应验签 fail-closed**（`responseSign` 端口，`BusinessRequestError(code=40099, kind='response-signature')`，不 refresh / 不清态 / 不重试；白名单路径 `_cache=false`）。旧 admin / miniapp 拦截器与 `USE_LEGACY_INTERCEPTORS` 已删，唯一管线就是本层。逐项见 [Round7 实现摘要](/content/shared/sign)。
 - **2026-12-20 · Round7 边界修订（F1）与 reset 端点策略（F2）**：`@walnut/request` 的 `src/response-sign.ts` 直接 import `@walnut/sign-sdk` 纯、无状态 crypto 原语（`base64ToBytes` / `hkdfSha256` / `hmacSha256Bytes` / `sha256Bytes` / `utf8Bytes`）——**显式修订 Decision 2「零 import sign-sdk」**（仅此文件、仅纯原语；边界测试守护；不 import auth / session / transport / 状态）；`@walnut/request` 仍不 import `@walnut/auth-sdk`、请求签名仍走 `SignerPort`。**F2**：miniapp `SIGN_FREE_URLS` 加 `SIGN_RESET`；miniapp / mobile 对 `POST /security/sign/reset` 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}`（mobile 另 `notify:'none'`）——reset 的 40119 **无 `challengeId`**，不交给通用 step-up 页；40119 只认 fresh-login 或显式内联凭据（admin recovery `resetSignKey({method,credential})`；mobile `resetSigningKey` 无 UI 入口；miniapp 无内联入口，自动 reset 仅 fresh-login 生效）；旧 `sensitive_op` 不读。测试：miniapp-business / mobile policy（fake transport 覆盖不到，补 policy 断言）；**不要写 miniapp 自动 reset 已 E2E 验证**。
 
 ## Related
@@ -112,5 +114,5 @@
 - [ADR 0041 `@walnut/http` 上收](./0041-http-uplift-to-platform-any.md) — 机制层边界
 - [ADR 0035 platform-any 纯度准入](./0035-platform-any-purity-admission.md) — `platform-any` 的可移植性含义
 - [四端客户端 JSSDK 路线图](../roadmap/client-sdk.md) — 认证 / 日志 / 签名与请求层的分工
-- [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md) · [行业调研](../industry-research/storage-crypto-sdk-research.md) — 相邻低层 SDK 的调研与分期
+- [存储 / 加密 / 密钥 SDK 计划](/content/shared/sign) · [行业调研](/content/shared/sign) — 相邻低层 SDK 的调研与分期
 - [业务封装层目录组 README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/business/README.md) 与 [`@walnut/request` README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/business/request/README.md)

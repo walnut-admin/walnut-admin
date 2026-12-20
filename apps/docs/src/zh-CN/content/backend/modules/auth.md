@@ -41,7 +41,7 @@
 > ③ 响应签名白名单覆盖 `/auth/keys`、`/auth/sessions*`、`/auth/device/key*`、`/auth/opaque/*` 改密 / 注册 / reauth 等（共享 `RESPONSE_SIGN_WHITELIST`）；
 > ④ **BUG-2 修复**：`getAuthSessionKeyHash` 对 Redis JSON 的 `{type:'Buffer',data}` 统一回水 Buffer（响应签名依赖 `req.walnutSignV2.sessionKeyHash`）；
 > ⑤ 登录 / refresh 等签名请求发 **v2 匿名单因子**（`anon:req`）；`/security/sign/*` 与 `/security/rsa/*` 加 `@WalnutAdminGuardMFAFree()`（MFA-pending 会话可完成握手，业务端点 MFA 门不变）。
-> 旧 native `signKey` 字段 / 旧拦截器已删。详见 [Round7 实现摘要](../../monorepo/round7-signing-hardening.md)。
+> 旧 native `signKey` 字段 / 旧拦截器已删。详见 [Round7 实现摘要](/content/shared/sign)。
 
 > **2026-12-20 Round8 收尾（改密 reauth proof，review 后收窄）**：`POST /auth/opaque/user/change-password/finish` 显式声明 `reauthOperation: 'change-password'` —— **仅当账号无任何可用 step-up 方式**（`getUserAvailableMethods(...).length === 0`）时，同一请求体内有效的一次性 reauth ticket（`assertReauthTicket`，只验不消费）才视为 `X-Sign-Ticket` 的等价 sensitive proof；`consumeReauthTicket` 仍由该 handler 唯一消费。**OTP-only app 用户**（无 security email / phone / TOTP 等）完成 OTP reauth 后可直接改密，不再 `40000 noVerifyMethodAvailable`。**有 email / phone / TOTP 等可用方式时仍要求 `X-Sign-Ticket`（40119 + challenge），即使带有效 reauth ticket**；**仅此端点声明**，其他高敏端点不默认放宽；无 / 无效 / 过期 / 跨设备 / 错操作 reauth ticket 仍走原 step-up（无可用方式 → 40000 `noVerifyMethodAvailable`；有可用方式 → 40119 + challenge）。**审计**未新增独立「reauth-equivalent」事件，沿用 `reauth_verify`（签发 ticket）+ `security_policy`（updatePass）+ 操作日志。上方 Round7 的「与 reauth ticket 叠加」口径以此为准。
 

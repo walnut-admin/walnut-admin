@@ -228,14 +228,14 @@ flowchart TD
 > **R1b 权限范围：待用户拍板（2026-12-20 Round7 仅文档复核；本轮不改权限 / seed / DB）**：Round6 现状是「同一 controller 跨 realm + app realm 默认拒绝 + 可显式授予」；
 > app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`、Ali STS 的 app 权限范围（F-12：只读 vs 只读 + 上传、是否加用户前缀）、
 > 旧库是否重播 `db:seed:pg`、native 加密响应消费，**均留待用户拍板**；**建议继续默认拒绝**，有明确用例再按 F-12 最小化 + 加密响应能力 + 审计 / 限流开放。
-> 本轮未改任何权限 / seed / 迁移 / 端点 / 错误码。详见 [P1/P2 与长期路线 §5](../../plans/request-signing-p1-p2-longterm-plan.md#r1b-permission) 与 [共享模块 §2.3](../modules/app-shared.md)。
+> 本轮未改任何权限 / seed / 迁移 / 端点 / 错误码。详见 [P1/P2 与长期路线 §5](/content/shared/sign) 与 [共享模块 §2.3](../modules/app-shared.md)。
 
 > **2026-12-20 Round7 权限收口复核（不改权限 / seed / DB）**：Round7 的 Sign v2 / 一次性 ticket / 响应签名 / R2-B **均不新增权限点或角色**：
 > ① 高敏 step-up ticket 的覆盖清单沿用既有 `Sensitive` / `SensitiveForTarget` 与权限 / realm 门（如 `auth-policy`、`policy-center`、系统设备、monitor force-quit 等既有权限）；ticket 只是**附加**的二次验证，不替代原有权限 / 角色 / realm / 限流检查；
 > ② `POST /security/sign/reset` 要求 `@AuthenticatedOnly` + 设备绑定 + `@RequireRealm(admin, app)` + fresh-login 或内联凭据（不读旧 grant），不是匿名入口、不需要新权限点；
 > ③ 响应签名白名单是完整性与防篡改层，不是授权；未命中白名单的响应只是不签，权限判定不变；
-> ④ R1b 权限范围（app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`；Ali STS app 范围 F-12；旧库 `db:seed:pg` 重播；native 加密响应消费）**仍待用户拍板，本轮未改** —— 建议维持默认拒绝（app 不授角色、默认无权限 → 40105），见 [长期路线 §5](../../plans/request-signing-p1-p2-longterm-plan.md#r1b-permission)。
-> 实现摘要：[Round7 实现摘要](../../monorepo/round7-signing-hardening.md)。
+> ④ R1b 权限范围（app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`；Ali STS app 范围 F-12；旧库 `db:seed:pg` 重播；native 加密响应消费）**仍待用户拍板，本轮未改** —— 建议维持默认拒绝（app 不授角色、默认无权限 → 40105），见 [长期路线 §5](/content/shared/sign)。
+> 实现摘要：[Round7 实现摘要](/content/shared/sign)。
 
 ## 9. 失败模式与错误码 {#errors}
 
@@ -268,4 +268,4 @@ flowchart TD
 - [ADR 0027：数据权限行级设计](../../adr/0027-data-scope-row-level-six-tier-and-rls.md) —— 数据权限与功能权限的分界。
 - [认证与权限专项评审](../../review/backend/auth-permission-audit.md) —— AUTHZ 系列发现的背景快照。
 - **遗留**：角色 DTO 已回显 `realm`，用户 DTO 仍不回显；admin 前端 `hasPermission` 已与后端同 matcher；CAP / Lock 原生 deviceId 与标准 CAP / `X-Cap-Token` 已实现（真机 / WX 待验）。2026-12-15 夜间审计、2026-12-16 实现与遗留见 [评审快照](../../review/backend/auth-module-audit-2026-12-15.md) / [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md) / [realm 计划 §12](../../plans/auth-realm-capability-unification-plan.md)。
-- **R1b 待拍板**：app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`（默认拒绝；Ali STS app 范围 F-12；旧库 `db:seed:pg` 重播；native 加密响应消费）→ [长期路线 §5](../../plans/request-signing-p1-p2-longterm-plan.md#r1b-permission) / [Round6 实现摘要 §4](../../monorepo/round6-native-rsa-exportkey.md)。
+- **R1b 待拍板**：app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`（默认拒绝；Ali STS app 范围 F-12；旧库 `db:seed:pg` 重播；native 加密响应消费）→ [长期路线 §5](/content/shared/sign) / [Round6 实现摘要 §4](/content/shared/sign)。

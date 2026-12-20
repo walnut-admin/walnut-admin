@@ -13,12 +13,12 @@
 > （`@walnut/storage-sdk`，记录 v2 / AAD / keyring / rotation 核心；Web adapter / 旧主密钥迁移在 `@walnut/client`
 > `persistent/storage-vault`，见 [storage README](./storage/README.md)）。`crypto-sdk` 当前仅 admin 一个真实客户端消费者，**不严格满足准入第 1 条**，
 > 由用户批准例外；storage 已接 Web + 小程序 / 手机（miniapp 记录 v2 / keyring / AAD；mobile Keystore 保根 + 规范 AAD；`1d90e755`）。**Round4 最终 HEAD 真实端已补**（`e2e-round4-miniapp.md` / `e2e-round4-mobile.md`）：miniapp DevTools auth-wasm 1/1、capture 10/10、v1 12/12、native verified 29、storage v2 keyring 230 B + v1→v2 真实迁移（**发现并修复**缺文件文案 `not found` 不被 `isMissingFileError` 识别 → keyring 永不生成、vault 永久 fail-closed 的真实 bug，`bfd5b2b0`；单测 59 / 598）；mobile AVD 重打 APK 冷设备全链路 PASS、storage v2 AAD 14/14、旧 APK 兼容 PASS（单测 38 / 383）；**均为模拟器，非真机**；未做：真机、miniapp `40122` 真 DevTools 注入、RSA 旧装默认迁移。见
-> [存储 / 加密 / 密钥 SDK 计划](../../../apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md) 与
-> [行业调研](../../../apps/docs/src/zh-CN/content/industry-research/storage-crypto-sdk-research.md)。
+> [存储 / 加密 / 密钥 SDK 计划](../../../apps/docs/src/zh-CN/content/shared/sign.md) 与
+> [行业调研](../../../apps/docs/src/zh-CN/content/shared/sign.md)。
 >
-> **2026-12-19 Round6 更新（最终 HEAD `fa6d86a3`）**：crypto-sdk 增 `RsaProvider` + `./rsa-purejs`（`node-rsa@2.1.0` 纯 JS fallback）；miniapp / mobile 接入设备 RSA + PoP + `/aes-key`，**四端统一 browser-style 签名**（旧 native `signKey` 退役）；sign-sdk 增 `exportKey` 通用 helper（`generateExportKey` / `isExportKey` / `deriveExportKeySubkey`）；auth-sdk `restore()` 移除、A7 跨实例 refresh 共享、`SessionEndReason` 统一；storage-sdk `.bak` 自动恢复 / `.anchor` / 同步记录层。单测：sign-sdk 7/78、crypto-sdk 7/91、storage-sdk 4/52、auth-sdk 8/77、client 22/130；详见 [Round6 实现摘要](../../../apps/docs/src/zh-CN/content/monorepo/round6-native-rsa-exportkey.md)。
+> **2026-12-19 Round6 更新（最终 HEAD `fa6d86a3`）**：crypto-sdk 增 `RsaProvider` + `./rsa-purejs`（`node-rsa@2.1.0` 纯 JS fallback）；miniapp / mobile 接入设备 RSA + PoP + `/aes-key`，**四端统一 browser-style 签名**（旧 native `signKey` 退役）；sign-sdk 增 `exportKey` 通用 helper（`generateExportKey` / `isExportKey` / `deriveExportKeySubkey`）；auth-sdk `restore()` 移除、A7 跨实例 refresh 共享、`SessionEndReason` 统一；storage-sdk `.bak` 自动恢复 / `.anchor` / 同步记录层。单测：sign-sdk 7/78、crypto-sdk 7/91、storage-sdk 4/52、auth-sdk 8/77、client 22/130；详见 [Round6 实现摘要](../../../apps/docs/src/zh-CN/content/shared/sign.md)。
 >
-> **2026-12-19 Round5 审计 / 打包 / 分层（主收口 `29736f64`；追补 HEAD `aea31caa`）**：四包独立审计（sign / crypto 无 P0/P1；storage P0-1 + P1-1/2 与 auth P1-1~4 已修；**auth P1-5 已落地**——`5d16f00f`：`@walnut/request/refresh-policy`；auth-sdk 只留一次 issue + merge + version/stale/单飞/清理/事件/signMaterial 机制；删除 retry / classify / clear / refreshTokenMode / isRotateRaceError 选项与 `refresh:rotate-race` 事件；`restore()` 留作机制无生产调用）；四包统一 tsdown 双配置（ESM + CJS + `.d.ts` + IIFE）+ 混淆单行 `.min.js` + `verify-bundle`（`ec1c561e`；version **0.2.8**；VM 全局键恰为各自命名空间）；storage Web adapter 迁 `@walnut/client/persistent/storage-vault`（`af240b4d`）；**RSA R1 已落地**（`2d0f8b16`：3 个握手 / 公钥端点收窄 Web / Desktop + 非 AuthFlow Public 声明端 enforce；miniapp / mobile → 40122；R1b 候选 `/auth/keys`、`/shared/ali/sts`）。摘要见 [Round5 四 SDK 独立审计](../../../apps/docs/src/zh-CN/content/monorepo/sdk-audit-round5.md)。**追补后 `pnpm test` 40/40**；**旧 v0.2.8 APK 升级 E2E、真机、miniapp 录屏仍为未做。**
+> **2026-12-19 Round5 审计 / 打包 / 分层（主收口 `29736f64`；追补 HEAD `aea31caa`）**：四包独立审计（sign / crypto 无 P0/P1；storage P0-1 + P1-1/2 与 auth P1-1~4 已修；**auth P1-5 已落地**——`5d16f00f`：`@walnut/request/refresh-policy`；auth-sdk 只留一次 issue + merge + version/stale/单飞/清理/事件/signMaterial 机制；删除 retry / classify / clear / refreshTokenMode / isRotateRaceError 选项与 `refresh:rotate-race` 事件；`restore()` 留作机制无生产调用）；四包统一 tsdown 双配置（ESM + CJS + `.d.ts` + IIFE）+ 混淆单行 `.min.js` + `verify-bundle`（`ec1c561e`；version **0.2.8**；VM 全局键恰为各自命名空间）；storage Web adapter 迁 `@walnut/client/persistent/storage-vault`（`af240b4d`）；**RSA R1 已落地**（`2d0f8b16`：3 个握手 / 公钥端点收窄 Web / Desktop + 非 AuthFlow Public 声明端 enforce；miniapp / mobile → 40122；R1b 候选 `/auth/keys`、`/shared/ali/sts`）。摘要见 [Round5 四 SDK 独立审计](../../../apps/docs/src/zh-CN/content/shared/sign.md)。**追补后 `pnpm test` 40/40**；**旧 v0.2.8 APK 升级 E2E、真机、miniapp 录屏仍为未做。**
 
 |                |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -124,7 +124,7 @@
    得出（最长前缀），不需要手写路径映射表。
 5. **消费方**：`apps/*/package.json` 按需加 `"@walnut/<x>": "workspace:*"`；pnpm 会按新的
    workspace 路径重建链接，`pnpm-lock.yaml` 的 workspace 路径随之更新。
-6. **文档**：包 README（必须）、本文件 §3.4 子包表、[文档站请求签名 SDK 页](../../../apps/docs/src/zh-CN/content/shared/sign-sdk.md)
+6. **文档**：包 README（必须）、本文件 §3.4 子包表、[文档站请求签名 SDK 页](../../../apps/docs/src/zh-CN/content/shared/sign.md)
    同族页面、[架构页](../../../apps/docs/src/zh-CN/content/monorepo/architecture.md)目录树 /
    包表、[knip 文档](../../../apps/docs/src/zh-CN/content/monorepo/knip.md) 等活文档；跑
    `pnpm walnut lint:docs-refs` / `lint:doc-ts` / `lint:adr` 与 `pnpm walnut format:check`。
@@ -136,7 +136,7 @@
 
 > **2026-12-19 Round4 口径**：`sign/`、`crypto/`、`storage/` 与 `auth/` 四个子包均已落地（[ADR 0053](../../../apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md)）；日志 `sdk/logging` 仍规划未创建。
 > `auth-sdk` 已接 admin / miniapp / mobile；`storage-sdk` 已接 Web / admin / miniapp / mobile；`crypto-sdk` 仅 admin / Web 真实消费（用户批准例外）。
-> **Round5 追补**：四包审计与修复见 [审计摘要](../../../apps/docs/src/zh-CN/content/monorepo/sdk-audit-round5.md)；`auth-sdk` 的 **P1-5 已落地**（`5d16f00f`：`@walnut/request/refresh-policy`；auth-sdk 只留机制），`restore()` 留作机制 / 无生产调用、`SessionEndReason` 词表 / A7 等仍保留；RSA R1 已落地（`2d0f8b16`）；打包统一 `ec1c561e`。
+> **Round5 追补**：四包审计与修复见 [审计摘要](../../../apps/docs/src/zh-CN/content/shared/sign.md)；`auth-sdk` 的 **P1-5 已落地**（`5d16f00f`：`@walnut/request/refresh-policy`；auth-sdk 只留机制），`restore()` 留作机制 / 无生产调用、`SessionEndReason` 词表 / A7 等仍保留；RSA R1 已落地（`2d0f8b16`）；打包统一 `ec1c561e`。
 
 - **认证 / 会话编排**：`sdk/auth`（`@walnut/auth-sdk`，**已落地**；纯 TS 状态机 + 端口注入；结构实现 `@walnut/request` 的
   `SessionPort`，不反向依赖 request；admin / miniapp / mobile 真实接入）。具体存储（wxStorage / Keystore / localStorage）
@@ -152,8 +152,8 @@
   多端需求，可先立项做 core + PoC；`crypto-sdk` 当前只有 admin 一个真实客户端消费者，**不满足准入第 1 条** →
   经用户明确批准先做内部 core（后续 storage / auth 复用）。Android 保留原生 Keystore 实现（只作强 adapter），
   不重写为 JS 加密；小程序首轮不做 RSA；40119 不进 crypto-sdk。详见
-  [计划](../../../apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md) 与
-  [行业调研](../../../apps/docs/src/zh-CN/content/industry-research/storage-crypto-sdk-research.md)。
+  [计划](../../../apps/docs/src/zh-CN/content/shared/sign.md) 与
+  [行业调研](../../../apps/docs/src/zh-CN/content/shared/sign.md)。
 - **日志 / 可观测**：纯核心落 `sdk/logging`（候选包名 `logging`，未创建）；浏览器 / WebView 适配仍归
   `packages/platform-web`（候选 `logging-web`），不属本组；隐私 / 脱敏 / 采集边界按
   [日志与可观测 SDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/logging-sdk.md) 的 L1 结论走。
@@ -173,11 +173,11 @@
 
 - [sign 子包](./sign/README.md)（`@walnut/sign-sdk`） · [crypto 子包](./crypto/README.md)（`@walnut/crypto-sdk`）
 - [auth 子包](./auth/README.md)（`@walnut/auth-sdk`） · [storage 子包](./storage/README.md)（`@walnut/storage-sdk`）
-- [请求签名 SDK（文档站）](../../../apps/docs/src/zh-CN/content/shared/sign-sdk.md)
+- [请求签名 SDK（文档站）](../../../apps/docs/src/zh-CN/content/shared/sign.md)
 - [四端客户端 JSSDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/client-sdk.md) ·
   [日志与可观测 SDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/logging-sdk.md)
-- [存储 / 加密 / 密钥 SDK 计划](../../../apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md) ·
-  [行业调研](../../../apps/docs/src/zh-CN/content/industry-research/storage-crypto-sdk-research.md)
+- [存储 / 加密 / 密钥 SDK 计划](../../../apps/docs/src/zh-CN/content/shared/sign.md) ·
+  [行业调研](../../../apps/docs/src/zh-CN/content/shared/sign.md)
 - [ADR 0051：客户端 SDK 的认证 / 日志下沉边界](../../../apps/docs/src/zh-CN/content/adr/0051-client-sdk-auth-and-logging-boundaries.md) ·
   [ADR 0052：业务请求层与 business 目录组](../../../apps/docs/src/zh-CN/content/adr/0052-client-business-request-layer-and-business-group.md) ·
   [ADR 0053：客户端 SDK 四包落地与会话 / 密钥策略](../../../apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md)

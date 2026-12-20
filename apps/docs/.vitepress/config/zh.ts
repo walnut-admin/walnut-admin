@@ -349,22 +349,6 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '四端演示视频（Web / Desktop / 小程序 / Mobile）',
           link: '/content/monorepo/four-end-video-demos',
         },
-        {
-          text: 'Round5 四 SDK 独立审计与加固摘要',
-          link: '/content/monorepo/sdk-audit-round5',
-        },
-        {
-          text: 'Round6 实现摘要（native RSA / exportKey / realm / storage / error）',
-          link: '/content/monorepo/round6-native-rsa-exportkey',
-        },
-        {
-          text: 'Round7 实现摘要（Sign v2 / ticket / 响应签 / R2-B / 退役）',
-          link: '/content/monorepo/round7-signing-hardening',
-        },
-        {
-          text: 'Round7 四端流程媒体（小程序 DevTools 实录）',
-          link: '/content/monorepo/round7-flow-media',
-        },
         { text: '与参考仓 Z 的基建交叉对比', link: '/content/monorepo/reference-repo-comparison' },
         { text: '架构待办事项', link: '/content/monorepo/architecture-todo' },
         {
@@ -580,9 +564,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '介绍', link: '/content/shared/introduction' },
         { text: '设备追踪', link: '/content/shared/device' },
         { text: 'Cap.js 简易人机验证', link: '/content/shared/capjs' },
-        { text: '接口签名安全防护', link: '/content/shared/sign' },
-        { text: '请求签名 SDK', link: '/content/shared/sign-sdk' },
-        { text: '四端签名与加密覆盖矩阵', link: '/content/shared/sign-four-end-coverage' },
+        { text: '签名与加密体系（唯一入口）', link: '/content/shared/sign' },
         { text: 'OPAQUE 认证', link: '/content/shared/opaque' },
         {
           text: 'Shared 文档编写规范',
@@ -689,30 +671,6 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: 'Auth 权限模块审计最终收口计划（2026-12-17）',
           link: '/content/plans/auth-permission-audit-final-closure-plan',
-        },
-        {
-          text: '存储 / 加密 / 密钥 SDK 调研结论与实施计划',
-          link: '/content/plans/storage-crypto-sdk-plan',
-        },
-        {
-          text: '请求签名加固与 Sign v2 简化目标计划（2026-12-19）',
-          link: '/content/plans/request-signing-hardening-plan',
-        },
-        {
-          text: '四端 SDK 架构与 Sign v2 数据流（2026-12-20）',
-          link: '/content/plans/request-signing-architecture',
-        },
-        {
-          text: '请求签名 P1/P2 与长期路线（2026-12-20）',
-          link: '/content/plans/request-signing-p1-p2-longterm-plan',
-        },
-        {
-          text: 'DPoP（RFC 9449）采纳计划（2026-12-21 待决定）',
-          link: '/content/plans/dpop-rfc9449-adoption-plan',
-        },
-        {
-          text: 'RFC 9421 HTTP Message Signatures 迁移计划（2026-12-20）',
-          link: '/content/plans/rfc9421-http-message-signatures-migration-plan',
         },
         {
           text: 'F-09 大文件清单与 @Optional 边界',
@@ -933,32 +891,12 @@ const sidebar: DefaultTheme.Sidebar = {
           link: '/content/industry-research/qr-screenshot-photo-protection-research',
         },
         {
-          text: '存储 / 加密 / 密钥 SDK 行业调研（2026-12-19）',
-          link: '/content/industry-research/storage-crypto-sdk-research',
-        },
-        {
           text: 'Electron 体积与运行时选型调研（2026-12-19）',
           link: '/content/industry-research/electron-size-and-runtime-research-2026-12-19',
         },
         {
           text: '移动端一号码与指纹调研（2026-12-19）',
           link: '/content/industry-research/mobile-number-auth-and-biometric-research-2026-12-19',
-        },
-        {
-          text: '请求签名与反爬行业调研（2026-12-19）',
-          link: '/content/industry-research/request-signing-and-anti-abuse-research-2026-12-19',
-        },
-        {
-          text: 'DPoP（RFC 9449）调研（2026-12-20）',
-          link: '/content/industry-research/dpop-rfc9449-research-2026-12-20',
-        },
-        {
-          text: 'RFC 9421 HTTP Message Signatures 调研（2026-12-20）',
-          link: '/content/industry-research/rfc9421-http-message-signatures-research-2026-12-20',
-        },
-        {
-          text: '开源自托管反滥用调研（2026-12-20）',
-          link: '/content/industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20',
         },
       ],
     },
