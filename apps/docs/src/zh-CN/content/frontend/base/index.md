@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: frontend
+---
+
 # 前端基础配置总览
 
 > 本目录收 `apps/admin` 的基础设施与工程配置说明：项目结构、UI 库、i18n、Vite 插件、

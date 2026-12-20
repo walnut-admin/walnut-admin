@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # package.json & Scripts
 
 ## 概述

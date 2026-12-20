@@ -1,3 +1,8 @@
+---
+docType: roadmap
+owner: lead
+---
+
 # 日志与可观测 SDK 路线图（四端统一日志 / 错误上报）
 
 > **定位**：四端（Web / Desktop / Miniapp / Mobile-App）客户端日志与错误上报的中长期路线图。

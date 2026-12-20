@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # TypeScript 配置
 
 ## 概述

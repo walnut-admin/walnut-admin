@@ -1,7 +1,7 @@
 # `@walnut/utils`
 
 > **平台无关的纯函数**都在这里（D5，2026-12-01 拍板）：
-> ① **双端同源** —— **`sign-raw`**（请求签名原文构造）与 **`object-paths`**（嵌套对象 ↔ 扁平 path），
+> ① **双端同源** —— **`sign-raw`**（请求签名原文 v2 canonical）与 **`object-paths`**（嵌套对象 ↔ 扁平 path），
 > 判据是「两端是否对同一批字节 / 同一棵树负责」，各算各的必然漂移；
 > ② **平台无关纯函数** —— **`error-boundary`**（事件处理器错误边界）、**`http-envelope`**
 > （后端响应信封判据）、**`i18n-messages`**（语言包查表 / 形状判定）、**`list-filters`**
@@ -25,20 +25,19 @@
 一端消费，但准入判据是纯度而不是「有没有第二个消费方」—— 它们零平台专有 API，所以进
 `platform-any`，不进 `@walnut/client`。
 
-| 消费方                                                             | 入口                             | 用途                               |
-| ------------------------------------------------------------------ | -------------------------------- | ---------------------------------- |
-| `apps/server/libs/guards`（`sign.guard.ts` / `security.guard.ts`） | `@walnut/utils/sign-raw`         | 校验请求签名（与前端算同一段原文） |
-| `apps/server/libs/utils`（`general.ts` re-export）                 | `@walnut/utils/object-paths`     | 审计日志的扁平化 diff              |
-| `apps/admin`（`store/modules/app/app-security.ts`）                | `@walnut/utils/sign-raw`         | 构造待签名原文（与后端逐字节同源） |
-| `apps/admin`（`store/modules/app/app-security.ts`）                | `@walnut/utils/nonce`            | 生成请求签名 nonce                 |
-| `apps/admin`（组件 / 视图的事件处理器）                            | `@walnut/utils/error-boundary`   | 接住 naive-ui 回调返回的 rejection |
-| `apps/admin`（Table / ApiSelect / 设备列表）                       | `@walnut/utils/list-filters`     | 界面态 → 显式 filters 的 wire 构造 |
-| `apps/miniapp`（`http/http-client.ts`）                            | `@walnut/utils/http-envelope`    | 信封判据（错误类留本端）           |
-| `apps/miniapp`（`i18n/messages.ts`）                               | `@walnut/utils/i18n-messages`    | 语言包查表（加载 / 缓存留本端）    |
-| `apps/mobile-app`（`http/fetch-client.ts`）                        | `@walnut/utils/http-envelope`    | 信封判据（错误类留本端）           |
-| `@walnut/ui-motion`（`const/transition.ts` re-export）             | `@walnut/utils/transition-names` | web 过渡组件 / 选择器的过渡名清单  |
-| `apps/miniapp`（`transitions/page-transition.ts`）                 | `@walnut/utils/transition-names` | 页面进场动画的三名字子集           |
-| `@walnut/client`（`browser/shared.ts` re-export）                  | `@walnut/utils/object-paths`     | 前端同名的扁平化工具               |
+| 消费方                                                             | 入口                             | 用途                                    |
+| ------------------------------------------------------------------ | -------------------------------- | --------------------------------------- |
+| `apps/server/libs/guards`（`sign.guard.ts` / `security.guard.ts`） | `@walnut/utils/sign-raw`         | v2 canonical 验签（与前端算同一段原文） |
+| `apps/server/libs/utils`（`general.ts` re-export）                 | `@walnut/utils/object-paths`     | 审计日志的扁平化 diff                   |
+| `apps/admin`（`store/modules/app/app-security.ts`）                | `@walnut/utils/nonce`            | 生成请求签名 nonce                      |
+| `apps/admin`（组件 / 视图的事件处理器）                            | `@walnut/utils/error-boundary`   | 接住 naive-ui 回调返回的 rejection      |
+| `apps/admin`（Table / ApiSelect / 设备列表）                       | `@walnut/utils/list-filters`     | 界面态 → 显式 filters 的 wire 构造      |
+| `apps/miniapp`（`http/http-client.ts`）                            | `@walnut/utils/http-envelope`    | 信封判据（错误类留本端）                |
+| `apps/miniapp`（`i18n/messages.ts`）                               | `@walnut/utils/i18n-messages`    | 语言包查表（加载 / 缓存留本端）         |
+| `apps/mobile-app`（`http/fetch-client.ts`）                        | `@walnut/utils/http-envelope`    | 信封判据（错误类留本端）                |
+| `@walnut/ui-motion`（`const/transition.ts` re-export）             | `@walnut/utils/transition-names` | web 过渡组件 / 选择器的过渡名清单       |
+| `apps/miniapp`（`transitions/page-transition.ts`）                 | `@walnut/utils/transition-names` | 页面进场动画的三名字子集                |
+| `@walnut/client`（`browser/shared.ts` re-export）                  | `@walnut/utils/object-paths`     | 前端同名的扁平化工具                    |
 
 ## 它是什么
 
@@ -58,17 +57,17 @@
 
 `exports` 的 `"."` 与 `"./*"` 与 `@walnut/contract` 同形（`source` / `types` → `src/*.ts`，`import` → `dist/*.js`，`require` / `default` → `dist/*.cjs`）。子路径入口与 tsdown 构建条目**一一对应**：
 
-| 入口                 | 内容                                                                                   |
-| -------------------- | -------------------------------------------------------------------------------------- |
-| `.`                  | 下列全部导出（`src/index.ts`，选择性 barrel，ADR 0013）                                |
-| `./error-boundary`   | `withErrorBoundary`                                                                    |
-| `./http-envelope`    | `parseResponseEnvelope`，类型 `ResponseEnvelopeResult`                                 |
-| `./i18n-messages`    | `resolveMessage` / `isLocaleMessages`，类型 `LocaleMessages`                           |
-| `./list-filters`     | `buildWalnutListFilter` / `buildWalnutListFilters` / `toWalnutListParams`              |
-| `./nonce`            | `generateNonce`                                                                        |
-| `./object-paths`     | `objectToPaths` / `pathsToObject`，类型 `ObjectToPathsOptions` / `PathRecord`          |
-| `./sign-raw`         | `buildSignRaw` / `splitPathAndQuery` / `stripApiPrefix`，类型 `SignRawParts`           |
-| `./transition-names` | `transitionNames`（38 个，web animate.css 命名），类型 `ValueOfAppConstTransitionName` |
+| 入口                 | 内容                                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `.`                  | 下列全部导出（`src/index.ts`，选择性 barrel，ADR 0013）                                                                                    |
+| `./error-boundary`   | `withErrorBoundary`                                                                                                                        |
+| `./http-envelope`    | `parseResponseEnvelope`，类型 `ResponseEnvelopeResult`                                                                                     |
+| `./i18n-messages`    | `resolveMessage` / `isLocaleMessages`，类型 `LocaleMessages`                                                                               |
+| `./list-filters`     | `buildWalnutListFilter` / `buildWalnutListFilters` / `toWalnutListParams`                                                                  |
+| `./nonce`            | `generateNonce`                                                                                                                            |
+| `./object-paths`     | `objectToPaths` / `pathsToObject`，类型 `ObjectToPathsOptions` / `PathRecord`                                                              |
+| `./sign-raw`         | v2 canonical：`buildSignV2Raw` / `buildSignV2Info` / `parseSignV2Envelope` 等 + `splitPathAndQuery` / `stripApiPrefix` / `MINIAPP_SIGN_UA` |
+| `./transition-names` | `transitionNames`（38 个，web animate.css 命名），类型 `ValueOfAppConstTransitionName`                                                     |
 
 > 加文件前先问一句：它**零平台专有 API** 吗？是双端同源，还是纯到能脱离浏览器 / Node 运行？
 > `tsdown.config.ts` 的 entries 表就是这条判据的物理形态（混进平台专有实现 = 判据被绕过了）。
@@ -76,12 +75,20 @@
 ## 怎么用
 
 ```ts
-// ① 签名原文：前后端**必须**调同一个函数（各自手写一定会漂移，漂移的表现是 401 / 签名不符）
-import { buildSignRaw, splitPathAndQuery } from '@walnut/utils/sign-raw'
+// ① 签名原文：前后端**必须**调同一个函数（各自手写一定会漂移，漂移的表现是 40112 / 签名不符）
+import { buildSignV2Raw, splitPathAndQuery } from '@walnut/utils/sign-raw'
 
-export function signRawFor(method: string, url: string, body: unknown): string {
+export function signRawFor(
+  method: string,
+  url: string,
+  bodySha256Hex: string,
+  timestamp: number,
+  nonce: string,
+  kid: string,
+  ua: string,
+): string {
   const { path, query } = splitPathAndQuery(url)
-  return buildSignRaw({ method, path, query, body })
+  return buildSignV2Raw({ method, path, query, bodySha256Hex, timestamp, nonce, kid, ua })
 }
 ```
 

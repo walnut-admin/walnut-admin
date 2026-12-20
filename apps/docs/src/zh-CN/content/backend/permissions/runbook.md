@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: auth
+---
+
 # 认证运维 Runbook
 
 > **定位**：Auth R1 生产化的四个可执行流程 —— 准入开关上线、存量会话清理、AT 轮换、RT 轮换，以及

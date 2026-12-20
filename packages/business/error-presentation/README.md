@@ -52,6 +52,7 @@ L3 apps/{admin,miniapp,mobile-app}  端 adapter：把 { ui, page, notAllowedType
 | `/overrides`          | `WEB_PRESENTATION_OVERRIDES` / `MINIAPP_PRESENTATION_OVERRIDES` / `MOBILE_PRESENTATION_OVERRIDES` / `ERROR_PRESENTATION_OVERRIDES` / `NATIVE_INLINE_CODES` |
 | `/resolve`            | `resolveErrorPresentation(input, tables?)`、`DEFAULT_ERROR_PRESENTATION_TABLES`                                                                            |
 | `/session-end`        | `describeSessionEndNotice(meta?, code?)`、`SESSION_END_NOTICES`、`SESSION_END_CODES`、`ALL_SESSION_END_KINDS`、`ALL_SESSION_END_REASON_IDS`                |
+| `/terminal-copy`      | `getTerminalAuthErrorMessage(code)`、`RT_REUSE_DETECTED_MESSAGE`、`SESSION_KEY_REVOKED_MESSAGE`、`SESSION_ENDED_MESSAGE`                                   |
 | `/validate`           | `validateErrorPresentation(tables?)`、`assertValidErrorPresentation(tables?)`、`containsSensitiveCopyLeak`、`COPY_KEY_PATTERN`                             |
 | `/vocabulary`         | 封闭词表 + 类型守卫 + `deriveErrorUiKind(actions)` + `ALL_ERROR_CODES`                                                                                     |
 | `/types`              | 公共类型（零运行时）                                                                                                                                       |
@@ -233,6 +234,21 @@ BASE 默认 = **Web + Desktop 现状**；原生独有码（登录意图 / 微信
 `SessionEndNotice = { kind, reason, titleKey, messageKey, fallbackTitle, fallback, severity, present }`；
 key 固定 `errors.sessionEnd.<reason>.title` / `.message`（与 40102 / 40109 / 40121 / 40123 / 40124 / 40127 的页面 copy key 同源）。
 `SESSION_END_CODES = [40102, 40109, 40121, 40123, 40124, 40127]`；`present === false` 只属于 `rotate`。
+
+### 5.1 终态固定文案 `getTerminalAuthErrorMessage(code)`
+
+Round13 C-D3 起由本包单一提供（原 `@walnut/client/auth-error.ts` 已删除）。它**只做文案映射**，不做终态判定：
+哪些码是 terminal / 是否 revoke 由 `@walnut/request` 的 canonical 策略（`DEFAULT_CODE_POLICY` + 端 override）决定；
+admin 只在 `ADMIN_CODE_OVERRIDES.message` 里消费它，保持 `error.message` 字符串兼容。
+
+| 码                                                                      | 文案                           |
+| ----------------------------------------------------------------------- | ------------------------------ |
+| `40124` `UNAUTHORIZED_RT_REUSE_DETECTED`                                | `Refresh Token Reuse Detected` |
+| `40127` `UNAUTHORIZED_SESSION_KEY_REVOKED`（非 `rotation_in_progress`） | `Session Key Revoked`          |
+| 其余（40121 / 40123 / 未知）                                            | `Session Ended`                |
+
+旧 `TERMINAL_AUTH_ERROR_CODES` / `isTerminalAuthErrorCode` / `shouldRevokeServerSessionOnTerminalAuthError`
+生产无消费者，已随文件删除（终态判定见 `@walnut/request`，revoke 由 code-policy 的 `revoke` 字段决定）。
 
 ## 6. 决策表（按组；实现细节看 `src/base.ts` 注释）
 

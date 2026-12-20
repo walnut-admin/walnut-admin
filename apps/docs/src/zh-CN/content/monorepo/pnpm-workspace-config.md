@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # pnpm-workspace.yaml 配置详解
 
 > 本文档逐项解释 `pnpm-workspace.yaml` 中的每一个配置项——它是什么、为什么这么配、改了会怎样。

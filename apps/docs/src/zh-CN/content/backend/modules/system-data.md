@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # 数据域与 techniques（deleted / logs / cache / event / queue / task / health）
 
 数据域覆盖三件事：**回收站**（`system/deleted`）、**双日志体系**（`system/logs/auth`、

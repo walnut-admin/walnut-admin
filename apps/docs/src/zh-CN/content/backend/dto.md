@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # DTO 与装饰器
 
 > 本文是后端常驻指引 `apps/server/AGENTS.md` 的**参考部分**：里面只留了「写 DTO 之前必须知道的两条」，

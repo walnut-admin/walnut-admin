@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # Syncpack 依赖版本一致性
 
 > 基于 [syncpack](https://github.com/JamieMason/syncpack) v15.3.2，确保 monorepo 所有 workspace 中同类依赖版本一致。

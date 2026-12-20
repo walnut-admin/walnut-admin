@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: frontend
+---
+
 # <WPageTitle></WPageTitle>
 
 ## 一、UI库的选择

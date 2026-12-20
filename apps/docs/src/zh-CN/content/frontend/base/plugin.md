@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: frontend
+---
+
 # <WPageTitle></WPageTitle>
 
 ## 一、插件概述

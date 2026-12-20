@@ -55,7 +55,7 @@ owner: testing
 ## 限制与未纳入
 
 - 不测外部 provider 的真实网络行为；OAuth SSE / 短信等以本地桩或人工验证为准。
-- `test:integration` 全量当前不在 PR 门禁；剩余文件进 PR 或 nightly 的排期属于待补缺口（见 [一推一测试](/content/testing/one-push-one-test)）。
+- `test:integration` 全量当前不在 PR 门禁；**nightly 的 `integration` job 跑全量**（含剩余 API / 集成文件，DB-backed；首次夜间运行读数待补）。PR 仍只跑 `test:security` 子集（见 [一推一测试](/content/testing/one-push-one-test)）。
 - `test:security` 的固定清单仍在 `apps/server/package.json`；清单外置与机械对账是后续工作，新增关键 spec 时必须同步该脚本或在 PR 说明缺口。
 - 覆盖率目标仅作方向性信号，不作为阻塞阈值；测试的价值在断言是否真的能拦住回归。
 

@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # app 模块族与 shared（demo / error / key / setting / monitor / logger / area / ali）
 
 本篇覆盖三类「非业务主域」的后端代码：`libs/app-domain/` 的应用级模块族（演示、错误通道、密钥、

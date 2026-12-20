@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # Monorepo 架构地图
 
 > **这一页回答「这个仓长什么样、东西该放哪」。** 逐主题的细节见各专题文档（见下方索引）；

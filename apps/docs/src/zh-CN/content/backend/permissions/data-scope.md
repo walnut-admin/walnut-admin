@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: auth
+---
+
 # 数据权限
 
 > **定位**：说明「同一个接口，不同用户能看到/改到哪些行」的六档语义、应用层谓词与 PostgreSQL RLS 的双保险。

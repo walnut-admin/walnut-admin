@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: frontend
+---
+
 # <WPageTitle></WPageTitle>
 
 > **2026-12-03 迁移说明**：admin 的 `components/Vendor` 目录已清空。第三方库的 Vue 封装

@@ -394,3 +394,85 @@ jobs:
             apps/e2e/test-results/backend.log
             apps/e2e/${{ matrix.artifact_dir }}/stack.json
             apps/e2e/${{ matrix.artifact_dir }}/baseline.manifest.json
+
+  # ---------- 全量 API / 集成 spec（nightly；PR 只跑 `test:security` 子集）----------
+  # `test:integration` = 全部 `*.api-spec.ts` + `*.int-spec.ts`：包含 PR 的 `test:security` 子集
+  # （auth-api job）与**剩余未进 PR 的** system / app / shared / integration 文件（详见
+  # `apps/docs/src/zh-CN/content/testing/integration-testing.md` 与 `one-push-one-test.md`）。
+  # 独立于 `prepare` / e2e matrix：自建 PG + Redis service，走 integration 自己的 globalSetup
+  # （每轮随机库名 + 租 Redis 逻辑库，不碰 dev 库）。失败即红，不 retry。
+  # 未在 GitHub-hosted runner 实测全量时长（timeout 60m 留余量）；首次夜间运行后据实调整。
+  integration:
+    name: integration (full API + int specs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # secrets 不能写进 if（见文件头硬约束 1）：先绑 job env，再在 step 里用 env 判断。
+      DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: walnut
+          POSTGRES_PASSWORD: '123456'
+          POSTGRES_DB: walnut_pg
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U walnut -d walnut_pg"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        # 同 e2e matrix：services 不支持 `command:`（actionlint 会判非法），口令在容器起来后
+        # 用 `CONFIG SET` 设上；健康检查写成 `|| redis-cli ping` 兜底（设密码前第一条 AUTH 报错）。
+        options: >-
+          --health-cmd "redis-cli -a 123456 ping || redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        # 版本取自根 package.json 的 packageManager 字段
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.24.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Decrypt environment files
+        if: env.DOTENVX_KEYS != ''
+        uses: ./.github/actions/decrypt-env
+        with:
+          keys: ${{ env.DOTENVX_KEYS }}
+
+      # 口令必须与解密后的 `APP_REDIS_PASS` 一致（CI 一次性实例的固定明文，不是 secret）。
+      # 与 e2e matrix 同一做法：按镜像名找本 job 唯一的 redis:8-alpine 容器再 CONFIG SET。
+      - name: Set redis password
+        run: |
+          set -euo pipefail
+          container="$(docker ps -q --filter ancestor=redis:8-alpine | head -n1)"
+          if [ -z "$container" ]; then
+            echo "::error::找不到 Redis service 容器（redis:8-alpine）"
+            exit 1
+          fi
+          docker exec "$container" redis-cli CONFIG SET requirepass 123456
+
+      # 与 ci.yml 的 auth-api job 同一环境契约（test:security 是 test:integration 的子集）；
+      # 这里跑**全量**，把剩余 API / 集成文件纳入常态回归。
+      - name: Full integration suite (DB-backed)
+        if: env.DOTENVX_KEYS != ''
+        working-directory: apps/server
+        run: pnpm test:integration
+
+      - name: Note skipped integration suite
+        if: env.DOTENVX_KEYS == ''
+        run: echo "::notice::未配置 ENV_KEYS secret，跳过 nightly 全量 integration；需受信环境（有 secrets）才能跑"

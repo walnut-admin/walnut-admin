@@ -37,9 +37,8 @@ export { objectToPaths, pathsToObject } from './object-paths'
 
 export type { ObjectToPathsOptions, PathRecord } from './object-paths'
 
-// 签名原文构造（双端逐字节同源）：v2 长度前缀 canonical / epoch / kid（+ v1 扁平化历史函数）
+// 签名原文构造（双端逐字节同源）：v2 长度前缀 canonical / epoch / kid（v1 扁平化 `buildSignRaw` 已删）
 export {
-  buildSignRaw,
   buildSignV2Info,
   buildSignV2Raw,
   formatSignV2Envelope,
@@ -68,7 +67,6 @@ export {
 } from './sign-raw'
 export type {
   ParsedSignV2Envelope,
-  SignRawParts,
   SignV2Purpose,
   SignV2RawParts,
   SignV2WireBody,

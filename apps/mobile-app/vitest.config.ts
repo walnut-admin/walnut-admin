@@ -10,7 +10,7 @@ const base = defineWalnutVitestConfig({
   coverageInclude: ['src', 'build'],
   plugins: [vue()],
   test: {
-    include: ['src/**/*.test.ts', 'build/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'build/**/*.test.ts', 'test/**/*.test.ts'],
   },
 })
 

@@ -19,7 +19,8 @@
     "types:check": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e:android": "maestro test test/maestro/home.yaml"
+    "test:e2e:android": "maestro test test/maestro/home.yaml",
+    "test:e2e:android:flow": "node test/e2e/mobile-v3-flow.ts"
   },
   "dependencies": {
     "@capacitor/android": "catalog:",

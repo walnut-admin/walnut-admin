@@ -22,6 +22,12 @@ export {
   SESSION_END_CODES,
   SESSION_END_NOTICES,
 } from './session-end'
+export {
+  getTerminalAuthErrorMessage,
+  RT_REUSE_DETECTED_MESSAGE,
+  SESSION_ENDED_MESSAGE,
+  SESSION_KEY_REVOKED_MESSAGE,
+} from './terminal-copy'
 export type {
   ErrorCode,
   ErrorMatchContext,

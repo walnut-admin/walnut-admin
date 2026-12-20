@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # Worktree 环境初始化
 
 > 一句话：`git worktree add` 出来的新目录不共享 `node_modules`，也不共享 gitignored 的

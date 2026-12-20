@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # 数据模型与表设计（PostgreSQL）
 
 这是站内的**持久化设计摘要**：表清单、关键约束、FK 政策与迁移纪律。逐列真源是

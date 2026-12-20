@@ -50,6 +50,7 @@ flowchart LR
 | `apps/miniapp/test/*.e2e.spec.ts`                            | DevTools automator                                                              | `test:weapp`；缺前置时由 `test/e2e-gate.ts` 决定 skip / fail              |
 | `apps/mobile-app/src/**/*.test.ts`                           | mobile 单测 / 组件                                                              | jsdom 逐文件声明；共享 `src/test-support.ts`                              |
 | `apps/mobile-app/test/maestro/home.yaml`                     | Maestro 首屏 smoke                                                              | `test:e2e:android`                                                        |
+| `apps/mobile-app/test/e2e/mobile-v3-flow.ts`                 | 真 AVD 链路 runner（adb + WebView CDP；登录 + MFA → v3 → 重置 → 回首页）        | `test:e2e:android:flow`；需 AVD / APK / 凭据；不进 CI                     |
 | `apps/server/apps/api/test/**`                               | server 单测 / api-spec / int-spec / server-e2e / architecture                   | 隔离库 / Redis / seed 见 [集成测试](/content/testing/integration-testing) |
 | `apps/server/libs/**`、`packages/**`、`tooling/**`           | 共享底座单测                                                                    | 随 `pnpm test` / `turbo test`                                             |
 
@@ -69,6 +70,7 @@ flowchart LR
 | `apps/miniapp/test/e2e-gate.ts`                      | `test:weapp` 的 run / skip / fail 判据与文案                                                                                                | 两个 `*.e2e.spec.ts` 与单测                         |
 | `apps/mobile-app/src/test-support.ts`                | `makeJwt` / `accessTokenFor` / `makeAccessToken` / `createFakeClient` / `createFlushStore` / `flushPromises` / `waitFor` / HTTP 录制 helper | 只给测试；生产 `src/**` 不 import                   |
 | `apps/mobile-app/src/http/__tests__/test-signing.ts` | mobile 签名单测的确定性 provider（固定 aesKey / hkdfInfo）                                                                                  | 只给 mobile 测试                                    |
+| `apps/mobile-app/test/e2e/totp.ts`                   | AVD runner 的最小 TOTP 生成 + 时间步账本（与服务端 `claimTotpTimeStep` 同口径，与 Web e2e 共享账本文件）                                    | 只给 AVD runner 与 `totp.test.ts`                   |
 | `apps/e2e/lib/**`                                    | Playwright helper、协议客户端、设备 / CAP / TOTP、封板 / 锁 / 清理                                                                          | 只给 Web + Desktop 的 E2E                           |
 
 **不建通用 `test-kit` 包**：跨 app 共享会把 Playwright / Node / pg / redis 或小程序运行时依赖带进另一端；纯协议向量由 `@walnut/sign-sdk` / `@walnut/utils` 提供单一真源，两端各自保留 transport。e2e 的 `lib/protocol/sign*` 与 server 的 `api/test/api/helpers/sign-handshake.ts` 保留各自传输层，只在纯协议原语上共用 SDK。

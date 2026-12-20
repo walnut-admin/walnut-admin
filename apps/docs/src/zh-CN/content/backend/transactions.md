@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # PostgreSQL 事务
 
 事务建立在 PostgreSQL 之上 —— **单节点即完整 ACID**，没有副本集前置条件，库起好就有事务

@@ -16,18 +16,18 @@ owner: testing
 
 ## 门禁表
 
-| 触发                      | 实际内容                                                                                                                                                                                  | 覆盖                                                        | 谁跑 / 失败怎么办                                             |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------- |
-| pre-commit                | lint-staged：oxlint / eslint / oxfmt                                                                                                                                                      | 暂存文件                                                    | 本地；修复后重新提交                                          |
-| pre-push（本地）          | `pnpm prepush`：boundaries、循环依赖、lint、format、types、**turbo run test**（各包单测 / 组件 / harness 单测）、syncpack、workflow lint、docs 门禁、契约 / OpenAPI、依赖审计、版本锁步等 | 纯单测 + 静态；**不含** E2E、DB 集成、miniapp runtime、真端 | 本地；失败不 push。门禁表在 `prepush.ts`，不在此复制          |
-| PR CI · `quality`         | affected lint / format / types / `turbo run test --affected`、boundaries、docs、contract、audit 等                                                                                        | 受影响包的单测 / 静态                                       | GitHub Actions；红则不可合并                                  |
-| PR CI · `openapi`         | OpenAPI 导出 / 生成漂移、contract lint / 路由 / 权限 / i18n parity；部分段需 `ENV_KEYS`                                                                                                   | 契约与生成物                                                | 同上；无 secret 时显式 notice 跳过需 secret 的段              |
-| PR CI · `miniapp-runtime` | `pnpm --filter @walnut/miniapp test:runtime`（真实 weapp-vite 编译 headless）                                                                                                             | miniapp 真实页面 / 握手 / MFA / 资料 / R2-B 恢复 / Sign v3  | 独立 job，fork PR 也跑；红则不可合并                          |
-| PR CI · `auth-api`        | `pnpm test:security`                                                                                                                                                                      | server DB-backed 授权矩阵子集（非全量 `test:integration`）  | 需 `ENV_KEYS`；fork PR 显式 notice 跳过，合并前需受信环境补跑 |
-| PR CI · `server-e2e`      | `test:server:e2e` 及 `:entry` / `:all` / `:default-deny` / `:admin-native`                                                                                                                | 真实 server 进程 + 真实 HTTP 的五种准入模式                 | 需 `ENV_KEYS`；fork PR 显式 notice 跳过                       |
-| PR 非阻塞                 | `pnpm walnut e2e:affected -- --json` 计划摘要                                                                                                                                             | 仅提示受影响 profile                                        | 脚本已有、**未接线**                                          |
-| nightly                   | Web E2E 矩阵：`smoke` / `risk` / `network` / `pages` / `journey` + `mobile`                                                                                                               | 真实 Chromium × stage 后端 × 独立 PG/Redis                  | `e2e.yml`；定时 + 手动 dispatch。`fail-fast: false`           |
-| release / 发版前          | 质量门禁 + 真机 checklist + 证据索引                                                                                                                                                      | 真微信、Android 真机、iOS（如可用）、Desktop 安装版、预发   | 见 [真机与真实运行时验证](/content/testing/real-device)       |
+| 触发                      | 实际内容                                                                                                                                                                                  | 覆盖                                                          | 谁跑 / 失败怎么办                                             |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------- |
+| pre-commit                | lint-staged：oxlint / eslint / oxfmt                                                                                                                                                      | 暂存文件                                                      | 本地；修复后重新提交                                          |
+| pre-push（本地）          | `pnpm prepush`：boundaries、循环依赖、lint、format、types、**turbo run test**（各包单测 / 组件 / harness 单测）、syncpack、workflow lint、docs 门禁、契约 / OpenAPI、依赖审计、版本锁步等 | 纯单测 + 静态；**不含** E2E、DB 集成、miniapp runtime、真端   | 本地；失败不 push。门禁表在 `prepush.ts`，不在此复制          |
+| PR CI · `quality`         | affected lint / format / types / `turbo run test --affected`、boundaries、docs、contract、audit 等                                                                                        | 受影响包的单测 / 静态                                         | GitHub Actions；红则不可合并                                  |
+| PR CI · `openapi`         | OpenAPI 导出 / 生成漂移、contract lint / 路由 / 权限 / i18n parity；部分段需 `ENV_KEYS`                                                                                                   | 契约与生成物                                                  | 同上；无 secret 时显式 notice 跳过需 secret 的段              |
+| PR CI · `miniapp-runtime` | `pnpm --filter @walnut/miniapp test:runtime`（真实 weapp-vite 编译 headless）                                                                                                             | miniapp 真实页面 / 握手 / MFA / 资料 / R2-B 恢复 / Sign v3    | 独立 job，fork PR 也跑；红则不可合并                          |
+| PR CI · `auth-api`        | `pnpm test:security`                                                                                                                                                                      | server DB-backed 授权矩阵子集（非全量 `test:integration`）    | 需 `ENV_KEYS`；fork PR 显式 notice 跳过，合并前需受信环境补跑 |
+| PR CI · `server-e2e`      | `test:server:e2e` 及 `:entry` / `:all` / `:default-deny` / `:admin-native`                                                                                                                | 真实 server 进程 + 真实 HTTP 的五种准入模式                   | 需 `ENV_KEYS`；fork PR 显式 notice 跳过                       |
+| PR 非阻塞                 | `e2e-affected` job：`node scripts/affected.ts --base <base sha> --json` → job summary                                                                                                     | 仅提示受影响 profile；不执行 E2E                              | `continue-on-error: true`；不改 E2E 触发                      |
+| nightly                   | Web E2E 矩阵：`smoke` / `risk` / `network` / `pages` / `journey` + `mobile`；全量 `test:integration`（DB-backed）                                                                         | 真实 Chromium × stage 后端 × 独立 PG/Redis；剩余 API/集成文件 | `e2e.yml`；定时 + 手动 dispatch。`fail-fast: false`           |
+| release / 发版前          | 质量门禁 + 真机 checklist + 证据索引                                                                                                                                                      | 真微信、Android 真机、iOS（如可用）、Desktop 安装版、预发     | 见 [真机与真实运行时验证](/content/testing/real-device)       |
 
 > `ci.yml` 只在 `push main` + `pull_request` 触发：**feature 分支裸 push 不会跑 CI**，只有本地 pre-push。不要把「推了就有 CI」当默认。
 
@@ -62,11 +62,11 @@ owner: testing
 
 ## 当前缺口（如实）
 
-- 全量 `test:integration` 仍未进 PR；剩余 API / 集成文件也未进 nightly（`test:security` 只是子集）。
-- `test:weapp`（真 DevTools）、mobile AVD 全流程、Desktop Electron smoke 仍依赖本机 / 自托管环境，不在 GitHub-hosted PR / nightly 矩阵。
+- 全量 `test:integration` 仍未进 PR（PR 只跑 `test:security` 子集）；**nightly 新增了全量 `integration` job**（含剩余 API / 集成文件），首次夜间运行读数待补。
+- `test:weapp`（真 DevTools）、mobile AVD tracked runner（`test:e2e:android:flow`）、Desktop Electron smoke 仍依赖本机 / 自托管环境，不在 GitHub-hosted PR / nightly 矩阵。
 - nightly 的 `mobile` 是 Web admin 的 Pixel 7 布局 project，**不是** mobile-app 客户端的 AVD 测试。
 - 真机、安装版、预发验证是发版前手工 checklist，不是每次 push 的自动门禁。
-- `e2e:affected` 尚未作为 PR 非阻塞摘要接线。
+- `e2e:affected` 已接为 PR 非阻塞 `e2e-affected` job（只写 summary，不执行 E2E）。
 
 ## 相关
 

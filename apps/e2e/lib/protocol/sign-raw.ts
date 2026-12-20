@@ -1,7 +1,7 @@
 /**
  * `@walnut/utils/sign-raw` 的运行期桥（v2 canonical；v1 已随 server legacy 删除）。
  *
- * 为什么不能直接 `import { buildSignRaw } from '@walnut/utils/sign-raw'`：
+ * 为什么不能直接 `import { buildSignV2Raw } from '@walnut/utils/sign-raw'`：
  * 该包的 `exports.import` 指向 **源码**（`./src/*.ts`，仓库里是「源码直消费」），
  * 而源码内部是**无扩展名的相对导入**（`./object-paths`）—— Node 原生 ESM 不做扩展名推断，
  * 直接 import 会在解析阶段 `ERR_MODULE_NOT_FOUND`（tsc / Vite / vitest 各自有解析器，

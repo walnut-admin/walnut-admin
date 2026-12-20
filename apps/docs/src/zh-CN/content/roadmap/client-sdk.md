@@ -37,16 +37,16 @@ owner: lead
 
 ## 下一步
 
-| 优先级 | 项                                                                                                                                                                             | 依赖                 | 验收                                                                              |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- | --------------------------------------------------------------------------------- |
-| 已完成 | **设备身份 SDK 三端收编**：admin / miniapp / mobile 切换到 `@walnut/device-identity-sdk`，删旧副本                                                                             | —                    | 三端测试全绿；旧路径无残留；R2-B / 暖会话恢复回归                                 |
-| 已完成 | **签名层收口**：v2 / v3 / v3-pre / 响应签按 `/protocol` / `/request` / `/response` 分工；原语与 `exportKey` 归 `crypto-sdk`；server legacy 已删                                | —                    | 无第二份 canonical；三套端消费同一协议                                            |
-| 已完成 | **错误码三套端策略统一**：`@walnut/error-presentation` 三端已接入；设备禁用页、会话终态原因、40117 CAP 回退、40118 锁屏、40119 step-up                                         | 错误码盘点与 UI 补齐 | 见 [错误码总览](/content/errors/)、[流程总览](/content/flows/)；未采项见 evidence |
-| P1     | **SDK 消费矩阵与复核**：哪些包在哪端用、为什么不用、能否等价替代；storage 三端三种深度；`knip:packages` 非阻塞定期复审                                                         | 各端依赖清单         | 见 [SDK 消费矩阵](/content/shared/sdk-consumption)；不把「用上」当目标            |
-| P2     | **C 审计 P2 候选未做**：`session-key-runtime（候选）`（三端 session-key 组合重复）、`auth-capabilities（候选）`（可选）、`@walnut/client/auth-error.ts` 文案层迁移；不强行建包 | 真实重复 / 维护成本  | 见 [SDK 消费矩阵](/content/shared/sdk-consumption)                                |
-| P2     | 残余兼容面 / 旧行 / 旧配置清理（server legacy 已删；端侧旧 helper 按审计清单收敛）                                                                                             | 发布节奏             | 以当前代码与门禁为准，不保留新兼容层                                              |
-| P2     | **日志与可观测**：统一日志核心、Web 采集、脱敏与采样                                                                                                                           | 另线排期             | 见 [日志与可观测 SDK 路线图](/content/roadmap/logging-sdk)                        |
-| P2     | 残余兼容面清理（旧拦截器 / 旧开关 / 旧头）                                                                                                                                     | 发布节奏             | 以当前代码与门禁为准，不保留新兼容层                                              |
+| 优先级 | 项                                                                                                                                                                           | 依赖                 | 验收                                                                              |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------- |
+| 已完成 | **设备身份 SDK 三端收编**：admin / miniapp / mobile 切换到 `@walnut/device-identity-sdk`，删旧副本                                                                           | —                    | 三端测试全绿；旧路径无残留；R2-B / 暖会话恢复回归                                 |
+| 已完成 | **签名层收口**：v2 / v3 / v3-pre / 响应签按 `/protocol` / `/request` / `/response` 分工；原语与 `exportKey` 归 `crypto-sdk`；server legacy 已删                              | —                    | 无第二份 canonical；三套端消费同一协议                                            |
+| 已完成 | **错误码三套端策略统一**：`@walnut/error-presentation` 三端已接入；设备禁用页、会话终态原因、40117 CAP 回退、40118 锁屏、40119 step-up                                       | 错误码盘点与 UI 补齐 | 见 [错误码总览](/content/errors/)、[流程总览](/content/flows/)；未采项见 evidence |
+| P1     | **SDK 消费矩阵与复核**：哪些包在哪端用、为什么不用、能否等价替代；storage 三端三种深度；`knip:packages` 非阻塞定期复审                                                       | 各端依赖清单         | 见 [SDK 消费矩阵](/content/shared/sdk-consumption)；不把「用上」当目标            |
+| P2     | **C 审计 P2 候选**：`auth-error` 文案层已迁入 `@walnut/error-presentation`；`session-key-runtime（候选）`、`auth-capabilities（候选）` 仍保留 P2（只读审计评估，不强行建包） | 真实重复 / 维护成本  | 见 [SDK 消费矩阵](/content/shared/sdk-consumption)                                |
+| P2     | 残余兼容面 / 旧行 / 旧配置清理（server legacy 已删；端侧旧 helper 按审计清单收敛）                                                                                           | 发布节奏             | 以当前代码与门禁为准，不保留新兼容层                                              |
+| P2     | **日志与可观测**：统一日志核心、Web 采集、脱敏与采样                                                                                                                         | 另线排期             | 见 [日志与可观测 SDK 路线图](/content/roadmap/logging-sdk)                        |
+| P2     | 残余兼容面清理（旧拦截器 / 旧开关 / 旧头）                                                                                                                                   | 发布节奏             | 以当前代码与门禁为准，不保留新兼容层                                              |
 
 ## 暂缓与触发条件
 

@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # 后端架构与模块结构
 
 > 本文是后端常驻指引 `apps/server/AGENTS.md` 的**参考部分**。改后端代码前请先读那份 ——

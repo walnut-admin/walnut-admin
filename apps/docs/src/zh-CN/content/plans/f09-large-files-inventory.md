@@ -1,3 +1,8 @@
+---
+docType: plan
+owner: lead
+---
+
 # F-09 大文件清单：逐文件、`@Optional` 边界与拆分建议
 
 > **状态（2026-12-19）**：**F-09 仍为「部分」**——Round3 只落 `@Optional` 边界登记 + drift 守卫；**5 个点名文件一个都没有拆**，Round4 也未做拆分。

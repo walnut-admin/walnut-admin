@@ -86,6 +86,7 @@ import {
 - `browser-session.ts`（v1 `buildBrowserSignHeaders` / `signBrowserSession` / `createBrowserSessionSigner`）
 - `kdf.ts` 的 v1 `deriveAdminSignKey` / `DEFAULT_BROWSER_SIGN_HKDF_INFO`；`sign-raw.ts` 的 `buildSignRaw` / `normalizeSignBody`；
   `nonce.ts` 独立子路径（函数并入 `/protocol`）；`hmac-sha256.ts`、`export-key.ts`（迁 crypto-sdk）
+- `@walnut/utils/sign-raw` 的 v1 `buildSignRaw` / `SignRawParts`（Round13 残余清理；e2e 的 `lib/protocol/sign-raw.ts` 只桥接 v2 canonical）
 - 旧子路径 `./browser` `./native` `./hmac` `./nonce` `./sign-raw`；`createBrowserSessionSignerV2`、`signV2HmacSha256Hex` 等无消费导出
 - 端侧同步删除：admin 空 aesKey 旧 3 头 wire；miniapp `buildMiniAppSignRaw` / v1 常量 / hkdf 默认 fallback / `utils/hmac-sha256.ts`；
   mobile `computeBrowserSignature` / `deriveBrowserSignKeyWebCrypto` / `MOBILE_BROWSER_SIGN_UA` / `runtime.signRaw` / `utils/hmac-sha256.ts`；

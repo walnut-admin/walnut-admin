@@ -140,6 +140,7 @@ describe('依赖边界：仅 @walnut/contract（+ 自身相对模块）', () => 
         'overrides.ts',
         'resolve.ts',
         'session-end.ts',
+        'terminal-copy.ts',
         'types.ts',
         'validate.ts',
         'vocabulary.ts',

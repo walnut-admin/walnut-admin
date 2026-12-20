@@ -25,3 +25,17 @@ from = "/en-us/*"
 to = "/"
 status = 301
 force = true
+
+# 评审快照已从 `content/review/**` 迁到 `content/reports/review/**`（站内链接已重写）。
+# 保留旧外部书签 / 旧 PR 评论里的链接：301 到新路径，避免 404。
+[[redirects]]
+from = "/content/review/*"
+to = "/content/reports/review/:splat"
+status = 301
+force = true
+
+[[redirects]]
+from = "/content/review"
+to = "/content/reports/review/"
+status = 301
+force = true

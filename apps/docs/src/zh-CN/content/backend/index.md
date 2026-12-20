@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # 后端文档总览
 
 > 本目录收 `apps/server` 的规范、模块设计与权限安全专题。改后端代码前先读

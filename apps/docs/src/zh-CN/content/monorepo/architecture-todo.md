@@ -34,13 +34,13 @@ owner: lead
 
 ## 在途与残余（不计入已完成）
 
-| 项                             | 状态       | 说明                                                                                                                                                       |
-| ------------------------------ | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v3 / pre-auth / `resp-v3` 灰度 | 默认 `off` | 按 `off → observe → prefer → required` 推进，回滚反向；真机、`resp-v3` 端到端与 30 天观察未做；最终真运行端 E2E 已跑（报告在 artifacts）                   |
-| C 审计 P2 候选                 | 未做       | `session-key-runtime（候选）`、`auth-capabilities（候选）`、`@walnut/client/auth-error.ts` 文案层迁移；`knip:packages` 不进硬门禁                          |
-| 影像未覆盖                     | 部分       | 50 张 / 11 码已归档；59 个有 UI 码共用组件未逐个截屏、视频未采、OAuth / QR / WebAuthn、native 40118/40119 等；见 [影像归档](/content/errors/evidence#gaps) |
-| 真机 / 安装版                  | 未验       | 真微信 / Android 真机 / iOS / Windows 安装版；AVD 与 DevTools 不等于真机                                                                                   |
-| 测试长尾                       | 未进 PR    | 全量 `test:integration` 剩余 API / 集成文件、mobile AVD tracked runner、miniapp DevTools nightly 自托管 job、`e2e:affected` PR 摘要                        |
+| 项                             | 状态       | 说明                                                                                                                                                                    |
+| ------------------------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v3 / pre-auth / `resp-v3` 灰度 | 默认 `off` | 按 `off → observe → prefer → required` 推进，回滚反向；真机、`resp-v3` 端到端与 30 天观察未做；最终真运行端 E2E 已跑（报告在 artifacts）                                |
+| C 审计 P2 候选                 | 部分       | `auth-error` 终态文案层已迁入 `@walnut/error-presentation`；`session-key-runtime（候选）` / `auth-capabilities（候选）` 保留 P2；`knip:packages` 不进硬门禁             |
+| 影像未覆盖                     | 部分       | 50 张 / 11 码已归档；59 个有 UI 码共用组件未逐个截屏、视频未采、OAuth / QR / WebAuthn、native 40118/40119 等；见 [影像归档](/content/errors/evidence#gaps)              |
+| 真机 / 安装版                  | 未验       | 真微信 / Android 真机 / iOS / Windows 安装版；AVD 与 DevTools 不等于真机                                                                                                |
+| 测试长尾                       | 部分       | 已补：nightly 全量 `integration` job、mobile AVD tracked runner（`test:e2e:android:flow`，待首次实跑）、PR 非阻塞 `e2e-affected` 摘要；仍缺 miniapp DevTools 自托管 job |
 
 ## P3 — 远期 / 条件触发
 

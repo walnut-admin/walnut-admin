@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # 环境配置
 
 ## 密文随仓库提交

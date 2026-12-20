@@ -237,7 +237,10 @@ CUSTOM 改为部门清单后，角色成员变化不再影响同角色其他成�
 
 ### 2.1 签名原文
 
-`sign-v1.verifier.ts` 的 `buildSignRaw` 按固定顺序拼接：
+> **v1（已删除）**：`sign-v1.verifier.ts` 已随 server legacy 删除，其 `buildSignRaw` 按固定顺序拼接；
+> `@walnut/utils/sign-raw` 的 v1 `buildSignRaw` / `SignRawParts` 也已删除。**现行唯一规则是 v2 canonical**
+> （见 §2.4 与 [签名与加密体系](../../shared/sign.md)）。下方只保留 v1 的拼接规则说明（P2-5 扁平碰撞的
+> 来由），不再有生产实现。
 
 ```
 METHOD|PATH(去 /{prefix}/v{version})|扁平静态body排序串|timestamp=<ms>|nonce=<32hex>|ua=<User-Agent>

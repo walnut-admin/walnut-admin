@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # pnpm Catalog
 
 ## 概述

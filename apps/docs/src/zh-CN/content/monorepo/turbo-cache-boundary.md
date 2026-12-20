@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # Turborepo 缓存边界（实测判据表）
 
 > **一句话**：本页回答「**改哪个文件，会让哪个 task 的缓存失效**」。

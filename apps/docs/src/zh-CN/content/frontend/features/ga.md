@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: frontend
+---
+
 # web-vitals & google-analytics
 
 - 简单来说就是通过vite插件的`transformIndexHtml`方法动态插入`script`代码块，让<WBaseLink preset="gtag-js">gtag.js</WBaseLink>最先加载，这样window对象上就有需要的`dataLayer`了

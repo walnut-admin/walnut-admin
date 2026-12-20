@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: frontend
+---
+
 # <WPageTitle></WPageTitle>
 
 项目组件按**分层**组织：四个可复用层住在 workspace 包 `packages/platform-web/ui/` 下，复杂编排与

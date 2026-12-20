@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # 代码风格
 
 > 本文是后端常驻指引 `apps/server/AGENTS.md` 的**参考部分**。这里的每一条都对应一次真实踩坑，

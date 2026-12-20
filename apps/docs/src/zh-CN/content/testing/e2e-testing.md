@@ -25,7 +25,7 @@ pnpm walnut e2e:default         # 日常：smoke + risk + network + mobile
 pnpm walnut e2e:smoke           # smoke
 pnpm walnut e2e:risk            # risk（不含 @network）
 pnpm walnut e2e:network         # 只跑 @network（真实外网）
-pnpm walnut e2e:affected -- --json   # 只打印受影响 project 计划（未接线 PR）
+pnpm walnut e2e:affected -- --json   # 只打印受影响 project 计划（PR 的 e2e-affected job 用同一脚本）
 ```
 
 ## stack profile（库 / 端口 / 基线）与 Playwright project
@@ -84,7 +84,7 @@ pnpm walnut e2e:affected -- --json   # 只打印受影响 project 计划（未�
 - `prepare` job 构建一次 stage 产物（admin `dist-staging` + server `dist-stage` + 契约 / utils 的 CJS dist）并经 artifact 广播；matrix job 各自 install / decrypt / download / Playwright install / 测试。
 - 矩阵：`smoke` / `risk` / `network` / `pages` / `journey` + `mobile`；`fail-fast: false`，一个 profile 红不影响其余；`concurrency` 排队不取消在途。
 - 诊断 artifact 严格 5 样（`junit.xml`、`results.json`、脱敏 `backend.log`、`stack.json`、`baseline.manifest.json`）；`redact` 步骤失败则不上传；trace / 截图 / HTML 报告留本机。
-- `e2e:affected` 只在本地产出受影响 profile 计划，尚未作为 PR 非阻塞 job 接线。
+- `e2e:affected` 计划已作为 PR 非阻塞 `e2e-affected` job 写进 job summary（不执行 E2E）；`--json` 路径不 import `env.ts`，CI 里无需 install / build。nightly 另加 `integration` job 跑全量 `test:integration`。
 
 ## 怎么加一条 E2E
 

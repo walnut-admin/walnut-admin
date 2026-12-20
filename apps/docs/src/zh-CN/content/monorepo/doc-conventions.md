@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # 文档规范（指针）
 
 > **本页只保留旧 URL 指针**：文档规范已统一到 [文档怎么更新](/content/start/contributing)。

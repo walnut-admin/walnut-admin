@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: frontend
+---
+
 # <WPageTitle></WPageTitle>
 
 > 目录按用途分三层：`hooks/app`（应用级状态与布局）、`hooks/component`（消息 / 弹窗等 UI 反馈）、

@@ -60,14 +60,14 @@ owner: sdk
 **已知灰区（如实）**：
 
 - `@walnut/session-key-sdk` 保留 40125–40129 的**协议错误词表**与 40128 一次重试（协议级例外，不是动作策略）。
-- `@walnut/client/auth-error.ts` 仍提供终态固定 `error.message`（admin `overrides.ts` 仍消费 `getTerminalAuthErrorMessage`），偏业务表现层；B2 未迁移，归 P2 后续，不要把它当长期边界。
+- ~~`@walnut/client/auth-error.ts` 文案层错层~~ **已迁移（C-D3）**：终态固定 `error.message` 现由 `@walnut/error-presentation` 的 `terminal-copy.ts` 单一提供（`getTerminalAuthErrorMessage`，admin `overrides.ts` 消费）；`auth-error.ts` 及无消费者的终态判定导出已删除，终态判定仍归 `@walnut/request`。
 - 错误码的「动作 / 重试 / 清态」归 `@walnut/request`；「用户看到什么」归 `@walnut/error-presentation`；「实际怎么弹 / 怎么跳」归三端 adapter。三者不要互相吞并。
 
 **C 审计留下的 P2 候选（未做，不写成已完成）**：
 
 - `session-key-runtime（候选）`（P2）：三端 session-key 生命周期组合仍有重复，未抽取；当前各自在端内组合 `@walnut/session-key-sdk`。
 - `auth-capabilities（候选）`（P3，可选）：能力探测装配仍在端内。
-- `auth-error` 文案层迁移到 `@walnut/error-presentation`（P2，见上）；`knip:packages` 升级为阻塞门禁未做。
+- ~~`auth-error` 文案层迁移到 `@walnut/error-presentation`~~ **已完成（见上）**；`knip:packages` 升级为阻塞门禁未做。
 - 三端错误码 UI 已接；**影像未全覆盖**（50 张 / 11 码；59 个有 UI 码未逐个截屏、视频未采），见 [影像归档](/content/errors/evidence)。
 
 ## 门禁与定期复核

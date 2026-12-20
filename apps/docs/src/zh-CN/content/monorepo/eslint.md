@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # ESLint 配置
 
 ## 概述

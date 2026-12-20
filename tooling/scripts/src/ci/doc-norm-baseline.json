@@ -3,38 +3,25 @@
   "note": "Round13 文档规范过渡基线：只挡新增违规；收紧用 `pnpm walnut lint:doc-norm --write-baseline`。",
   "files": {
     "content/backend/architecture.md": {
-      "frontmatter": 1,
       "history": 1
     },
     "content/backend/code-doc.md": {
-      "frontmatter": 1,
       "history": 2
     },
     "content/backend/code-style.md": {
-      "frontmatter": 1,
       "history": 1
     },
     "content/backend/configuration.md": {
-      "frontmatter": 1,
       "history": 14,
       "tableRow": 17
     },
-    "content/backend/cors.md": {
-      "frontmatter": 1
-    },
     "content/backend/dto.md": {
-      "frontmatter": 1,
       "history": 1
     },
-    "content/backend/index.md": {
-      "frontmatter": 1
-    },
     "content/backend/introduction.md": {
-      "frontmatter": 1,
       "history": 3
     },
     "content/backend/modules/app-shared.md": {
-      "frontmatter": 1,
       "history": 26,
       "pageSize": 1
     },
@@ -45,9 +32,6 @@
       "tableRow": 19,
       "pageSize": 1
     },
-    "content/backend/modules/index.md": {
-      "frontmatter": 1
-    },
     "content/backend/modules/security.md": {
       "history": 64,
       "paragraphWall": 2,
@@ -55,39 +39,33 @@
       "pageSize": 1
     },
     "content/backend/modules/system-account.md": {
-      "frontmatter": 1,
       "history": 28,
       "tableCell": 3,
       "tableRow": 1,
       "pageSize": 1
     },
     "content/backend/modules/system-core.md": {
-      "frontmatter": 1,
       "history": 41,
       "tableCell": 1,
       "pageSize": 1
     },
     "content/backend/modules/system-data.md": {
-      "frontmatter": 1,
       "history": 14,
       "tableRow": 4,
       "pageSize": 1
     },
     "content/backend/permissions/audit-metrics.md": {
-      "frontmatter": 1,
       "history": 12,
       "tableCell": 2,
       "tableRow": 14
     },
     "content/backend/permissions/authorization.md": {
-      "frontmatter": 1,
       "history": 31,
       "tableCell": 3,
       "tableRow": 5,
       "pageSize": 1
     },
     "content/backend/permissions/data-scope.md": {
-      "frontmatter": 1,
       "history": 1
     },
     "content/backend/permissions/error-code-matrix.md": {
@@ -104,13 +82,11 @@
       "pageSize": 1
     },
     "content/backend/permissions/login-account.md": {
-      "frontmatter": 1,
       "history": 16,
       "tableCell": 2,
       "tableRow": 6
     },
     "content/backend/permissions/mfa.md": {
-      "frontmatter": 1,
       "history": 14,
       "paragraphWall": 1,
       "tableCell": 4,
@@ -124,11 +100,9 @@
       "pageSize": 1
     },
     "content/backend/permissions/runbook.md": {
-      "frontmatter": 1,
       "history": 16
     },
     "content/backend/permissions/testing-troubleshooting.md": {
-      "frontmatter": 1,
       "history": 27,
       "paragraphWall": 2,
       "tableCell": 15,
@@ -136,7 +110,6 @@
       "pageSize": 1
     },
     "content/backend/permissions/token-session.md": {
-      "frontmatter": 1,
       "history": 28,
       "paragraphWall": 1,
       "tableCell": 4,
@@ -144,230 +117,138 @@
       "pageSize": 1
     },
     "content/backend/postgresql.md": {
-      "frontmatter": 1,
       "history": 30
     },
     "content/backend/schema.md": {
-      "frontmatter": 1,
       "history": 3,
       "tableCell": 2,
       "tableRow": 17,
       "pageSize": 1
     },
     "content/backend/testing.md": {
-      "frontmatter": 1,
       "history": 17
     },
     "content/backend/transactions.md": {
-      "frontmatter": 1,
       "history": 1
     },
     "content/frontend/base/axios.md": {
-      "frontmatter": 1,
       "history": 5
     },
-    "content/frontend/base/hooks.md": {
-      "frontmatter": 1
-    },
-    "content/frontend/base/i18n.md": {
-      "frontmatter": 1
-    },
     "content/frontend/base/icon.md": {
-      "frontmatter": 1,
       "history": 4
     },
     "content/frontend/base/index.md": {
-      "frontmatter": 1,
       "history": 1
     },
-    "content/frontend/base/naive-ui.md": {
-      "frontmatter": 1
-    },
     "content/frontend/base/plugin.md": {
-      "frontmatter": 1,
       "history": 8
     },
     "content/frontend/base/project.md": {
-      "frontmatter": 1,
       "history": 3
     },
-    "content/frontend/base/router.md": {
-      "frontmatter": 1
-    },
     "content/frontend/base/vendor.md": {
-      "frontmatter": 1,
       "history": 2
     },
     "content/frontend/component/index.md": {
-      "frontmatter": 1,
       "history": 1,
       "tableCell": 1,
       "tableRow": 9
     },
-    "content/frontend/features/21st.md": {
-      "frontmatter": 1
-    },
-    "content/frontend/features/ali-oss.md": {
-      "frontmatter": 1
-    },
-    "content/frontend/features/driver.md": {
-      "frontmatter": 1
-    },
-    "content/frontend/features/fingerprint.md": {
-      "frontmatter": 1
-    },
-    "content/frontend/features/ga.md": {
-      "frontmatter": 1
-    },
-    "content/frontend/features/html-to-image.md": {
-      "frontmatter": 1
-    },
-    "content/frontend/features/index.md": {
-      "frontmatter": 1
-    },
-    "content/frontend/features/sentry.md": {
-      "frontmatter": 1
-    },
-    "content/frontend/features/untyper.md": {
-      "frontmatter": 1
-    },
-    "content/frontend/introduction.md": {
-      "frontmatter": 1
-    },
     "content/monorepo/architecture.md": {
-      "frontmatter": 1,
       "history": 38,
       "tableCell": 5,
       "tableRow": 51,
       "pageSize": 1
     },
     "content/monorepo/ci-cd.md": {
-      "frontmatter": 1,
       "history": 29,
       "paragraphWall": 1,
       "tableCell": 1,
       "pageSize": 1
     },
     "content/monorepo/comment-conventions.md": {
-      "frontmatter": 1,
       "history": 2
     },
     "content/monorepo/dependency-security.md": {
-      "frontmatter": 1,
       "history": 24,
       "paragraphWall": 1,
       "tableRow": 6
     },
-    "content/monorepo/doc-conventions.md": {
-      "frontmatter": 1
-    },
     "content/monorepo/env-management.md": {
-      "frontmatter": 1,
       "history": 15,
       "paragraphWall": 1
     },
     "content/monorepo/eslint.md": {
-      "frontmatter": 1,
       "history": 21
     },
     "content/monorepo/four-end-screenshot-gallery.md": {
-      "frontmatter": 1,
       "history": 63,
       "pageSize": 1
     },
     "content/monorepo/four-end-video-demos.md": {
-      "frontmatter": 1,
       "history": 18,
       "tableCell": 3,
       "tableRow": 10
     },
     "content/monorepo/glossary.md": {
-      "frontmatter": 1,
       "history": 14,
       "tableCell": 1,
       "tableRow": 9
     },
     "content/monorepo/knip.md": {
-      "frontmatter": 1,
       "history": 34,
       "tableCell": 1
     },
     "content/monorepo/package-scripts.md": {
-      "frontmatter": 1,
       "history": 8
     },
     "content/monorepo/pnpm-catalog.md": {
-      "frontmatter": 1,
       "history": 2
     },
     "content/monorepo/pnpm-workspace-config.md": {
-      "frontmatter": 1,
       "history": 4
     },
     "content/monorepo/reference-repo-comparison.md": {
-      "frontmatter": 1,
       "history": 26,
       "tableCell": 5,
       "tableRow": 20,
       "pageSize": 1
     },
     "content/monorepo/release.md": {
-      "frontmatter": 1,
       "history": 14,
       "tableCell": 3
     },
     "content/monorepo/syncpack.md": {
-      "frontmatter": 1,
       "history": 1
     },
     "content/monorepo/three-end-closed-loop-verification.md": {
-      "frontmatter": 1,
       "history": 49,
       "tableCell": 11,
       "tableRow": 29,
       "pageSize": 1
     },
     "content/monorepo/turbo-cache-boundary.md": {
-      "frontmatter": 1,
       "history": 40,
       "tableRow": 9,
       "pageSize": 1
     },
     "content/monorepo/turbo.md": {
-      "frontmatter": 1,
       "history": 10
     },
     "content/monorepo/typescript.md": {
-      "frontmatter": 1,
       "history": 15
     },
     "content/monorepo/worktree.md": {
-      "frontmatter": 1,
       "history": 1
     },
     "content/plans/auth-multi-instance-readiness.md": {
-      "frontmatter": 1,
       "pageSize": 1
     },
     "content/plans/dependency-security-longterm-plan.md": {
-      "frontmatter": 1,
       "pageSize": 1
     },
     "content/plans/e2e-sandbox-plan.md": {
-      "frontmatter": 1,
       "pageSize": 1
-    },
-    "content/plans/f09-large-files-inventory.md": {
-      "frontmatter": 1
-    },
-    "content/plans/libs-decoupling-residuals.md": {
-      "frontmatter": 1
-    },
-    "content/plans/mobile-app-real-device-acceptance-checklist.md": {
-      "frontmatter": 1
-    },
-    "content/plans/testing-infrastructure-rust-plan.md": {
-      "frontmatter": 1
     },
     "content/roadmap/admin-web.md": {
       "history": 11,
@@ -380,24 +261,17 @@
       "tableRow": 11
     },
     "content/roadmap/logging-sdk.md": {
-      "frontmatter": 1,
       "history": 31,
       "tableRow": 10,
       "pageSize": 1
     },
     "content/shared/capjs.md": {
-      "frontmatter": 1,
       "codeBlock": 2
     },
     "content/shared/device.md": {
-      "frontmatter": 1,
       "history": 2
     },
-    "content/shared/introduction.md": {
-      "frontmatter": 1
-    },
     "content/shared/opaque.md": {
-      "frontmatter": 1,
       "history": 4
     }
   }

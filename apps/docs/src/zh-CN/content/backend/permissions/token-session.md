@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: auth
+---
+
 # Token 与会话
 
 > **定位**：解释 AT/RT 的职责边界、登录会话键、刷新轮换与登出/踢人时到底撤销了什么。

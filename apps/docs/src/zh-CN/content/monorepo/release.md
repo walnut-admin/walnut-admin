@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # 发布 & 发版指南
 
 ## 一句话版本

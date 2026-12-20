@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: shared
+---
+
 # <WPageTitle></WPageTitle>
 
 :::warning

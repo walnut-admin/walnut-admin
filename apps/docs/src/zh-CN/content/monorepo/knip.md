@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # Knip：死代码与无用依赖检测
 
 ## 概述

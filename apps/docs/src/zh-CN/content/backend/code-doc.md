@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # 代码文档（compodoc）
 
 > 后端代码的**结构视图**：模块图、provider 注入关系、类与方法清单、每个方法上挂了哪些装饰器。

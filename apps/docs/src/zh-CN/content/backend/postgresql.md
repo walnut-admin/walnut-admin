@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # 数据库与初始化数据
 
 ## 跑起来需要什么

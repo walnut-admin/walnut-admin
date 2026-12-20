@@ -742,3 +742,40 @@ jobs:
       - name: Note skipped server e2e
         if: env.DOTENVX_KEYS == ''
         run: echo "::notice::未配置 ENV_KEYS secret，跳过真实 server e2e（observe / entry / all / default-deny / admin-native，fork PR）；合并前请在受信环境跑 pnpm -C apps/server test:server:e2e 与各 test:server:e2e:<mode> 专用脚本"
+
+  # ---------- E2E affected 计划摘要（PR，非阻塞）----------
+  # `apps/e2e` 的 `e2e:affected --json` 只做 git diff + 纯映射规则（不抢锁 / 不跑 Playwright / 不碰 DB），
+  # 这里把「本次 PR 改动会影响哪些 E2E project」贴到 job summary，作为审阅提示。
+  # 非阻塞：`continue-on-error: true`；不改变 nightly 的 E2E 触发，也不替代它。
+  # `affected.ts` 的 --json 路径不 import env.ts（故无需 pnpm install / build），只需 Node 24 原生跑 TS。
+  e2e-affected:
+    name: E2E affected plan (advisory)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # base...HEAD 的 merge-base 需要完整历史
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.24.0
+
+      - name: Compute affected E2E plan (advisory)
+        working-directory: apps/e2e
+        run: |
+          set -euo pipefail
+          node scripts/affected.ts --base "${{ github.event.pull_request.base.sha }}" --json > affected-plan.json
+          {
+            echo '## E2E affected plan（非阻塞提示）'
+            echo ''
+            echo '仅提示本次 PR 改动按 `apps/e2e/scripts/affected-plan.ts` 会命中哪些 E2E project；'
+            echo '**不执行** E2E（全量仍由 nightly 负责），也不阻塞合并。'
+            echo ''
+            echo '```json'
+            cat affected-plan.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

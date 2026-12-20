@@ -13,7 +13,7 @@ owner: testing
 1. **bug 复现** → 最低能稳定复现的层：纯函数 / 组件单测 → 真实 HTTP api-spec → miniapp runtime → E2E / 真端。不要在 E2E 里重复单测。
 2. **新端点** → `apps/server/apps/api/test/api/<模块>/*.api-spec.ts` 正向 + 拒绝 + 校验；持久化 / 缓存 / 策略再加 `*.int-spec.ts`；涉及准入 / 签名 / 高敏再补 `server-e2e` / E2E。
 3. **新 UI 组件 / 页面** → admin / mobile 用 jsdom + vue 测试；miniapp 纯逻辑用 vitest，真实页面 / 握手 / 路由用 `test/runtime/*.spec.ts`。
-4. **跨端 / 真实协议流程** → Web 用 `apps/e2e/tests/<project>/`；miniapp 用 DevTools `*.e2e.spec.ts`；mobile 用 Maestro / AVD 手工或 runner；Desktop 只补壳层接线 smoke。
+4. **跨端 / 真实协议流程** → Web 用 `apps/e2e/tests/<project>/`；miniapp 用 DevTools `*.e2e.spec.ts` 或 runtime spec；mobile 用 Maestro 首屏 / AVD runner（`apps/mobile-app/test/e2e/mobile-v3-flow.ts`）；Desktop 只补壳层接线 smoke。
 5. **新认证 / 签名 / 设备流程** → 三套端各自单测 + 至少一套真实协议层（miniapp runtime / server api-spec / E2E）；真机证据按 [真机与真实运行时验证](/content/testing/real-device) 补。
 6. **错误码 / UI 行为** → `@walnut/error-presentation` 单测登记策略；三套端分别断言 UI / 路由 / 文案落点；真实触发优先。
 

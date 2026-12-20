@@ -1,16 +1,16 @@
 import type { CodePolicyOverride, EndpointRule } from '@walnut/request/types'
-import { getTerminalAuthErrorMessage } from '@walnut/client/auth-error'
 import {
   AuthRoutes,
   WalnutAdminConstAppResponseCode as Code,
   SecurityRoutes,
   SystemEndpointRoutes,
 } from '@walnut/contract'
-import { ALL_ERROR_CODES, resolveErrorPresentation } from '@walnut/error-presentation'
+import {
+  ALL_ERROR_CODES,
+  getTerminalAuthErrorMessage,
+  resolveErrorPresentation,
+} from '@walnut/error-presentation'
 import { DUPLICATE_AUTH_HEALED_MESSAGE } from '../interceptors/response/duplicateAuth'
-
-/** 40127 非 rotation 终态文案（会话 P-256 key revoked / 不可恢复 → 清会话重登）。 */
-export const ADMIN_SESSION_KEY_REVOKED_MESSAGE = 'Session Key Revoked'
 
 /**
  * 走 `/not-allowed?type=…` 的码 —— **由 `@walnut/error-presentation` resolver 现算**（web surface），

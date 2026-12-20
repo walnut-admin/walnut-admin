@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: auth
+---
+
 # MFA
 
 > **定位**：说明 TOTP / WebAuthn 的绑定、验证与设备可信状态，以及「首次开启」和「换绑/新增」为什么走不同的证明路径。

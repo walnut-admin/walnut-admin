@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # 环境变量加密管理
 
 ## 概述
