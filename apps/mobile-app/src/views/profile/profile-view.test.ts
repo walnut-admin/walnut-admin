@@ -2,10 +2,13 @@
 import type { App } from 'vue'
 import type { Router } from 'vue-router'
 import type { MobileProfile } from '@/api/profile'
+import { SecurityRoutes } from '@walnut/contract'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { profileApi, sessionStore } from '@/api'
+import { SignKeyResetRequiredError } from '@/crypto/sign-recovery'
+import { FetchHttpError } from '@/http/errors'
 import { sessionStorageReady } from '@/http/http'
 import ProfileView from './index.vue'
 
@@ -43,6 +46,11 @@ async function mountProfile(): Promise<{ container: HTMLElement; router: Router 
       { path: '/profile', name: 'profile', component: ProfileView },
       { path: '/login', name: 'login', component: { render: () => h('div') } },
       { path: '/home', name: 'home', component: { render: () => h('div') } },
+      {
+        path: '/sign-recovery',
+        name: 'sign-recovery',
+        component: { render: () => h('div', { 'data-testid': 'sign-recovery-stub' }) },
+      },
     ],
   })
   await router.push('/profile')
@@ -161,6 +169,69 @@ describe('个人资料页（profile）', () => {
     })
     expect(container.textContent).toContain('个人资料已更新')
     expect(save.disabled).toBe(true)
+  })
+
+  it('设备签名密钥卡片：点击「安全重置本设备密钥」进入 /sign-recovery 恢复页', async () => {
+    seedSession()
+    vi.spyOn(profileApi, 'getProfile').mockResolvedValue(PROFILE)
+
+    const { container, router } = await mountProfile()
+    expect(container.querySelector('[data-testid="sign-key-card"]')).not.toBeNull()
+    const entry = container.querySelector<HTMLButtonElement>(
+      '[data-testid="sign-key-recovery-entry"]',
+    )
+    expect(entry).not.toBeNull()
+    entry!.click()
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('sign-recovery')
+  })
+
+  it('资料加载失败于「本机签名密钥需重置」：显示明确恢复文案与入口，不显示泛化错误', async () => {
+    seedSession()
+    vi.spyOn(profileApi, 'getProfile').mockRejectedValue(
+      new SignKeyResetRequiredError({
+        reason: 'step-up-required',
+        availableMethods: ['mfa'],
+        code: 40119,
+      }),
+    )
+
+    const { container, router } = await mountProfile()
+    const errorText = container.querySelector('[data-testid="profile-error"]')?.textContent ?? ''
+    expect(errorText).toContain('设备签名密钥')
+    expect(errorText).not.toContain('个人资料')
+    const entry = container.querySelector<HTMLButtonElement>(
+      '[data-testid="profile-sign-recovery-entry"]',
+    )
+    expect(entry).not.toBeNull()
+    entry!.click()
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('sign-recovery')
+  })
+
+  it('资料保存失败于 reset 40119（path=/security/sign/reset）：同样给明确恢复入口', async () => {
+    seedSession()
+    vi.spyOn(profileApi, 'getProfile').mockResolvedValue(PROFILE)
+    vi.spyOn(profileApi, 'updateProfile').mockRejectedValue(
+      new FetchHttpError(40119, '敏感操作需要确认', {
+        kind: 'step-up',
+        path: SecurityRoutes.SIGN_RESET,
+        meta: { availableMethods: ['mfa'] },
+      }),
+    )
+
+    const { container } = await mountProfile()
+    const nickname = container.querySelector<HTMLInputElement>('[data-testid="profile-nickname"]')!
+    nickname.value = 'Alicia'
+    nickname.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    container.querySelector<HTMLButtonElement>('[data-testid="profile-save"]')!.click()
+    await flushPromises()
+
+    expect(container.querySelector('[data-testid="profile-error"]')?.textContent).toContain(
+      '设备签名密钥',
+    )
+    expect(container.querySelector('[data-testid="profile-sign-recovery-entry"]')).not.toBeNull()
   })
 
   it('校验与头像预览：非法字段阻断保存；合法地址显示预览，加载失败回落首字母', async () => {

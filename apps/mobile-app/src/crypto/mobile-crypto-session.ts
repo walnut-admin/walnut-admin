@@ -2,6 +2,7 @@ import type { BusinessFetchRequestConfig } from '@walnut/request/fetch'
 import type { CryptoRecoveryInput, SignerInput } from '@walnut/request/types'
 import type { DeviceRsaManager } from './device-rsa'
 import type { MobileCryptoRuntime } from './runtime'
+import type { SignRecoveryRequirement } from './sign-recovery'
 import type { MobileCryptoMode } from './webcrypto'
 import type { SessionStore } from '@/session/session'
 import {
@@ -15,15 +16,17 @@ import { isAccessTokenUsable } from '@/session/jwt'
 import { createDeviceRsaManager } from './device-rsa'
 import { createMobileCryptoRuntime } from './runtime'
 import { buildBrowserSignHeaders } from './sign-engine'
+import { readSignRecoveryRequirement, SignKeyResetRequiredError } from './sign-recovery'
 
 /**
- * mobile-app 登录后 RSA 握手 + 浏览器式签名管理器（Round6 A/B，M1）。AT 过期先 refresh → 设备 RSA
- * （Keystore 包裹）→ challenge(force) → 私钥解 nonce → initial(PoP) → /aes-key（v1 信封）→ 解出
- * aesKey；带签请求用 X-Sign 裸 64hex + 双因子 HKDF(sessionKey, aesKey, hkdfInfo)、raw UA 固定。
- * 自愈各一次：40112/40113 失效重握手；40012 recoverCrypto；40099 重新 challenge；40605 refresh。
- * R2-B：`force` 覆盖不同的旧公钥时 challenge 带 `previousChallenge` → 用旧私钥解 `previousNonce`；
- * 旧私钥丢失 → `PreviousSigningKeyProofRequiredError` → 自动 `POST /security/sign/reset`（server 强制
- * 重新登录证明 / 敏感授权 / 内联凭据；缺证明 40119 原样抛出）→ 首次登记。每次最多 reset 一次。
+ * mobile-app 登录后 RSA 握手 + 浏览器式签名管理器（Round6 A/B，M1）：refresh → 设备 RSA →
+ * challenge(force) → 解 nonce → initial(PoP) → /aes-key（v1 信封）→ aesKey；带签请求双因子 HKDF。
+ * 自愈各一次：40112/40113 重握手；40012 recoverCrypto；40099 重新 challenge；40605 refresh。
+ * R2-B：challenge 带 previousChallenge → 解 previousNonce；旧私钥丢失 → 自动
+ * `POST /security/sign/reset`（server 强制 fresh-login / 内联凭据；缺证明 40119 原样抛出）→ 首次登记；
+ * 每次握手最多 reset 一次。reset 被拒（40119 / 40000 / 42900 / 会话类）→ 按 sessionKey 记住恢复需求：
+ * 同一会话不再反复自动 reset（防烧限流），后续旧 proof 抛 `SignKeyResetRequiredError` 交恢复 UI。
+ * 重新登录（新 sessionKey）或显式 `resetSigningKey` 成功后解除闸门。
  */
 
 export interface MobileSigningMaterial {
@@ -45,6 +48,8 @@ export interface MobileSigningPort {
   recoverCrypto: (input: CryptoRecoveryInput) => Promise<boolean>
   reset?: () => void
   resetDeviceIdentity?: () => Promise<void>
+  /** R2-B：显式安全重置（供恢复页带内联凭据重试 / 设置入口）；缺省实现不支持。 */
+  resetSigningKey?: (input?: MobileSignResetInput) => Promise<MobileSigningMaterial | null>
 }
 
 export interface MobileCryptoSession extends MobileSigningPort {
@@ -147,6 +152,11 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
   let inFlight: Promise<MobileSigningMaterial> | null = null
   let boundSessionKey: string | null = null
   let generation = 0
+  /**
+   * 自动 reset 被拒后按会话记住恢复需求：同一会话内不再重复自动 reset（R2-B）。
+   * 新登录（sessionKey 变化）或显式 reset 成功后清空；仅内存态，不落盘。
+   */
+  let autoResetBlocked: { sessionKey: string; requirement: SignRecoveryRequirement } | null = null
 
   function getRuntime() {
     if (runtimePromise === null) {
@@ -199,6 +209,12 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
       if (refreshed === null || refreshed.accessToken === '') {
         throw handshakeError('session is unavailable after refresh')
       }
+    }
+
+    // 恢复闸门按会话（sessionKey）：重新登录 = 新 sessionKey → 允许再自动 reset 一次。
+    const sessionKeyNow = () => store.getSession()?.sessionKey ?? initialSession.sessionKey
+    if (autoResetBlocked !== null && autoResetBlocked.sessionKey !== sessionKeyNow()) {
+      autoResetBlocked = null
     }
 
     let popRetried = false
@@ -280,16 +296,30 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
         return { aesKey, hkdfInfo } satisfies MobileSigningMaterial
       } catch (error) {
         if (error instanceof PreviousSigningKeyProofRequiredError) {
+          const sessionKey = sessionKeyNow()
+          if (autoResetBlocked !== null && autoResetBlocked.sessionKey === sessionKey) {
+            // 本会话的自动 reset 已被服务端拒绝（40119 / 40000 / 42900 / 会话类）→ 不再重复
+            // 自动 reset（会烧 8 次/60s 限流、把真实原因盖成 42900）；交给恢复 UI。
+            throw new SignKeyResetRequiredError(autoResetBlocked.requirement, error)
+          }
           if (oldKeyResetAttempted) throw error
           oldKeyResetAttempted = true
           // 旧私钥丢失：已认证 + 设备绑定 + 高敏验证（native 登录后即「重新登录证明」）由
-          // server 强制；缺证明时 request 抛 40119 → 原样交给上层 step-up / 显式 reset。
-          await request<unknown>({
-            url: SecurityRoutes.SIGN_RESET,
-            method: 'POST',
-            data: {},
-            _walnut: { policy: { auth: 'auto', sign: 'none', notify: 'none' } },
-          })
+          // server 强制；缺证明时 request 抛 40119 → 记录恢复需求后原样上抛。
+          try {
+            await request<unknown>({
+              url: SecurityRoutes.SIGN_RESET,
+              method: 'POST',
+              data: {},
+              _walnut: { policy: { auth: 'auto', sign: 'none', notify: 'none' } },
+            })
+          } catch (resetError) {
+            const requirement = readSignRecoveryRequirement(resetError)
+            if (requirement !== null) {
+              autoResetBlocked = { sessionKey, requirement }
+            }
+            throw resetError
+          }
           continue
         }
         const code = errorCodeOf(error)
@@ -424,6 +454,9 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
       },
       _walnut: { policy: { auth: 'auto', sign: 'none', notify: 'none' } },
     })
+    // 服务端已清旧公钥 / aesKey → 旧 proof 闸门不再适用；失败（40119 / 40000 / 42900…）时
+    // 不改闸门，也不伪造成功（错误原样抛给恢复页）。
+    autoResetBlocked = null
     return await ensureSignMaterial(true)
   }
 

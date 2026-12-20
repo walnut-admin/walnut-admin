@@ -11,6 +11,7 @@ import { accessTokenFor, TEST_NOW } from '@/http/__tests__/test-utils'
 import { createSessionStore, SESSION_STORAGE_KEYS } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
 import { createMobileCryptoSession } from './mobile-crypto-session'
+import { SignKeyResetRequiredError } from './sign-recovery'
 
 /**
  * `crypto/mobile-crypto-session.ts` 协议状态机单测（fake server + fake crypto runtime）：
@@ -139,8 +140,8 @@ interface FakeServer {
   nonce: string
   aesKey: string
   hkdfInfo: string
-  failures: Map<string, number[]>
-  failNext: (url: string, code: number) => void
+  failures: Map<string, Array<{ code: number; meta?: Record<string, unknown> }>>
+  failNext: (url: string, code: number, meta?: Record<string, unknown>) => void
   initialResult: unknown
   /** R2-B：challenge 响应里的旧公钥密文；null = 不带 */
   previousChallenge: string | null
@@ -148,6 +149,8 @@ interface FakeServer {
   previousChallengeOnFirstChallengeOnly: boolean
   /** true：fake 设备仍持有旧私钥，能解 previousChallenge */
   canDecryptPrevious: boolean
+  /** true：reset 成功后 challenge 不再带 previousChallenge（真实 server 的行为） */
+  clearPreviousChallengeOnReset: boolean
   resetCount: number
   resetBodies: unknown[]
   request: <T = unknown>(config: BusinessFetchRequestConfig) => Promise<T>
@@ -165,15 +168,16 @@ function createFakeServer(): FakeServer {
     aesKey: AES_KEY,
     hkdfInfo: HKDF_INFO,
     failures: new Map(),
-    failNext(url, code) {
+    failNext(url, code, meta) {
       const queue = server.failures.get(url) ?? []
-      queue.push(code)
+      queue.push({ code, ...(meta === undefined ? {} : { meta }) })
       server.failures.set(url, queue)
     },
     initialResult: true,
     previousChallenge: null,
     previousChallengeOnFirstChallengeOnly: false,
     canDecryptPrevious: false,
+    clearPreviousChallengeOnReset: false,
     resetCount: 0,
     resetBodies: [],
     async request<T = unknown>(config: BusinessFetchRequestConfig): Promise<T> {
@@ -181,7 +185,7 @@ function createFakeServer(): FakeServer {
       server.events.push(url)
       server.requests.push(url)
       const queue = server.failures.get(url)
-      const failureCode = queue?.shift()
+      const failure = queue?.shift()
       const settle = (value: unknown): T => value as T
 
       if (url === SecurityRoutes.SIGN_CHALLENGE) server.attempts.challenge += 1
@@ -192,10 +196,13 @@ function createFakeServer(): FakeServer {
         server.resetBodies.push(config.data)
       }
 
-      if (failureCode !== undefined) {
-        throw Object.assign(new Error(`fake server error ${failureCode}`), {
+      if (failure !== undefined) {
+        throw Object.assign(new Error(`fake server error ${failure.code}`), {
           name: 'FetchHttpError',
-          code: failureCode,
+          code: failure.code,
+          // 与真实 FetchHttpError 同形：调用路径 + 业务 meta（R2-B 恢复判定依赖 path）。
+          path: url,
+          ...(failure.meta === undefined ? {} : { meta: failure.meta }),
         })
       }
 
@@ -213,6 +220,7 @@ function createFakeServer(): FakeServer {
         })
       }
       if (url === SecurityRoutes.SIGN_RESET) {
+        if (server.clearPreviousChallengeOnReset) server.previousChallenge = null
         return settle(true)
       }
       if (url === SecurityRoutes.SIGN_INITIAL) {
@@ -762,5 +770,86 @@ describe('r2-b：旧私钥 proof / 丢钥自动 reset', () => {
       SecurityRoutes.SIGN_INITIAL,
       SecurityRoutes.SIGN_AES_KEY,
     ])
+  })
+
+  it('reset 40119 后同一会话再次 ensure：不再自动 reset（有界），抛 SignKeyResetRequiredError', async () => {
+    const server = createFakeServer()
+    server.previousChallenge = PREVIOUS_CHALLENGE
+    server.canDecryptPrevious = false
+    server.failNext(SecurityRoutes.SIGN_RESET, 40119)
+    const { session } = createHarness({ server })
+
+    await expect(session.ensureSignMaterial(false)).rejects.toMatchObject({ code: 40119 })
+    expect(server.resetCount).toBe(1)
+
+    // 第二个 / 第三个签名请求：挑战仍带旧公钥密文，但本会话的自动 reset 已失败 → 直接抛
+    // 恢复错误（带 40119 的恢复需求），**不再**打 SIGN_RESET（不烧 8 次/60s 限流）。
+    await expect(session.ensureSignMaterial(false)).rejects.toBeInstanceOf(
+      SignKeyResetRequiredError,
+    )
+    await expect(session.ensureSignMaterial(false)).rejects.toMatchObject({
+      code: 'sign-key-reset-required',
+      requirement: { reason: 'step-up-required', availableMethods: null, code: 40119 },
+    })
+    expect(server.resetCount).toBe(1)
+    expect(server.events.filter((url) => url === SecurityRoutes.SIGN_RESET)).toHaveLength(1)
+    expect(server.attempts.challenge).toBe(3)
+    expect(server.attempts.initial).toBe(0)
+  })
+
+  it('重新登录（新 sessionKey）解除自动 reset 闸门：允许再次自动 reset 并成功', async () => {
+    const server = createFakeServer()
+    server.previousChallenge = PREVIOUS_CHALLENGE
+    server.canDecryptPrevious = false
+    server.failNext(SecurityRoutes.SIGN_RESET, 40119)
+    server.clearPreviousChallengeOnReset = true
+    const { session, store } = createHarness({ server })
+
+    await expect(session.ensureSignMaterial(false)).rejects.toMatchObject({ code: 40119 })
+    expect(server.resetCount).toBe(1)
+
+    // 重新登录 = 新 sessionKey（fresh-login 证明由服务端判定）→ 闸门失效 → 自动 reset 成功。
+    store.setSession({
+      accessToken: validAccessToken('tester'),
+      refreshToken: 'rt-new',
+      sessionKey: OTHER_SESSION_KEY,
+      userName: 'tester',
+    })
+    await expect(session.ensureSignMaterial(false)).resolves.toMatchObject({ aesKey: AES_KEY })
+    expect(server.resetCount).toBe(2)
+    expect(server.resetBodies).toEqual([{}, {}])
+    expect(server.lastInitialBody).not.toHaveProperty('previousNonce')
+  })
+
+  it('显式 reset 失败不清闸门；成功后才清闸并重新登记（不伪造成功）', async () => {
+    const server = createFakeServer()
+    server.previousChallenge = PREVIOUS_CHALLENGE
+    server.canDecryptPrevious = false
+    server.failNext(SecurityRoutes.SIGN_RESET, 40119)
+    const { session } = createHarness({ server })
+
+    await expect(session.ensureSignMaterial(false)).rejects.toMatchObject({ code: 40119 })
+    expect(server.resetCount).toBe(1)
+
+    // 错码：服务端 40000 → 恢复页可重试；闸门保持，普通请求仍直接抛恢复错误（不再自动 reset）。
+    server.failNext(SecurityRoutes.SIGN_RESET, 40000)
+    await expect(
+      session.resetSigningKey({ method: 'mfa', credential: '000000' }),
+    ).rejects.toMatchObject({ code: 40000 })
+    expect(server.resetBodies.at(-1)).toEqual({ method: 'mfa', credential: '000000' })
+    await expect(session.ensureSignMaterial(false)).rejects.toBeInstanceOf(
+      SignKeyResetRequiredError,
+    )
+    expect(server.resetCount).toBe(2)
+
+    // 对码：reset 成功（server 清旧公钥）→ 清闸 → 首次登记 → 取 aesKey。
+    server.clearPreviousChallengeOnReset = true
+    await expect(
+      session.resetSigningKey({ method: 'mfa', credential: '123456' }),
+    ).resolves.toMatchObject({ aesKey: AES_KEY })
+    expect(server.resetCount).toBe(3)
+    expect(server.resetBodies.at(-1)).toEqual({ method: 'mfa', credential: '123456' })
+    expect(server.attempts).toMatchObject({ challenge: 3, initial: 1, aesKey: 1 })
+    expect(server.lastInitialBody).not.toHaveProperty('previousNonce')
   })
 })

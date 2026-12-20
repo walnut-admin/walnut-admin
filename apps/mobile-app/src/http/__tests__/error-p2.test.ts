@@ -114,7 +114,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
   it('40118 锁定页 effect：导航到 account-locked；并发 / 短时间重复只跳一次；文案跟随服务端', async () => {
     const toAccountLocked = vi.fn()
     const toStepUp = vi.fn()
-    configureMobileHttpFlows({ toAccountLocked, toStepUp })
+    configureMobileHttpFlows({ toAccountLocked, toStepUp, toSignRecovery: vi.fn() })
     const effect = createMobileAccountLockedEffect()
 
     await Promise.all([
@@ -233,7 +233,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
   it('40119 指引页桥：合法 meta 才开页；确认 true / 取消 false；并发共享同一个待决', async () => {
     const toAccountLocked = vi.fn()
     const toStepUp = vi.fn()
-    configureMobileHttpFlows({ toAccountLocked, toStepUp })
+    configureMobileHttpFlows({ toAccountLocked, toStepUp, toSignRecovery: vi.fn() })
     const port = createMobileStepUpPort()
 
     // 非法 meta → 不导航、直接 false
