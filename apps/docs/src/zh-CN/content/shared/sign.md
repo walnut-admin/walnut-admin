@@ -3,7 +3,7 @@
 > **唯一现行总览**：签名、加密、非对称密钥、请求签名、响应签名、设备密钥与一次性 ticket 的现行结构、已落地的 v3 / v3-pre 与剩余目标，以本页为准。
 > 旧的签名设计、计划、Round 实施摘要、覆盖矩阵与相关调研页已从文档站移除；ADR 只保留为历史决策记录，**不代表当前实现**。
 >
-> **状态（2026-12-20 21:20 Round12 快照，工作区未提交）**：**现行生产默认仍是 v2**。Round12 已落盘「每会话 P-256 v3（已登录 `sk1-`）」与「pre-auth B2（`pk1-` / `v3-pre`，仅 admin-web / admin-desktop 未登录）」，`@walnut/session-key-sdk` 已建包并被 admin / miniapp / mobile 消费；**`SIGN_V3_MODE` 默认 `off`，尚未切 `observe` / `prefer` / `required`**。独立 review 7 项（3 P1 + 4 P2）**已全部修复并验证（跨层）**；admin preauth 客户端（task-106）、request/admin 客户端修复（task-110）、mobile（task-111）、miniapp（task-112）、miniapp 真 DevTools 修复（task-105）均已交报告。legacy 清理、`@walnut/device-identity-sdk`、SDK 四端全量迁移、非对称响应签**仍未做**。**仍无真实浏览器 / 桌面壳 / 真机 v3 E2E，无 v3-server 真 DevTools 联调**。带时点的测试读数与未验边界见 [Round12 交付与验证快照](../monorepo/round12-v3-preauth-validation.md)；决策见 [ADR 0055](../adr/0055-session-p256-v3-request-signing.md)。
+> **状态（2026-12-21 Round12 第二批 ① 快照，工作区未提交）**：**现行生产默认仍是 v2**。Round12 已落盘「每会话 P-256 v3（已登录 `sk1-`）」与「pre-auth B2（`pk1-` / `v3-pre`，仅 admin-web / admin-desktop 未登录）」，`@walnut/session-key-sdk` 已建包并被 admin / miniapp / mobile 消费；**`SIGN_V3_MODE` 默认 `off`，尚未切 `observe` / `prefer` / `required`**。独立 review 7 项（3 P1 + 4 P2）**已全部修复并验证（跨层）**；admin preauth 客户端（task-106）、request/admin 客户端修复（task-110）、mobile（task-111）、miniapp（task-112）、miniapp 真 DevTools 修复（task-105）均已交报告。**第二批 ① 响应签增强已落盘（§10）**：`resp-v3`（绑定 METHOD + 归一化 path）、错误壳签（4xxxx 安全壳）、匿名 / sign-free 设备绑定（`kRespDevice`）、`auth.response-sign.runtime` Policy Center 族与四端 `off/prefer/required` 模式；**服务端 policy 默认 `v3:'off'`、四端 `*_RESPONSE_SIGN_V3_MODE` 默认 `off`**，旧 `v2` 完全不动；真实 API spec 已覆盖 v3 成功 / sign-free refresh / dev `_devMsg` 安全闸。legacy 清理、`@walnut/device-identity-sdk`、SDK 四端全量迁移、非对称响应签**仍未做**。**仍无真实浏览器 / 桌面壳 / 真机 v3 E2E，无 v3-server 真 DevTools 联调**。带时点的测试读数与未验边界见 [Round12 交付与验证快照](../monorepo/round12-v3-preauth-validation.md) 与 `response-sign-v3-report.md`；决策见 [ADR 0055](../adr/0055-session-p256-v3-request-signing.md)。
 
 ## 1. 一页速览
 
@@ -28,7 +28,7 @@
 - **请求签名 v2（默认生产）**：`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>` + `X-Timestamp` + `X-Nonce`；canonical 含 method / path / query / content-type / wire body SHA-256 / timestamp / nonce / kid / `ticketId` / UA。`kReq` 由 `sessionKey` 与 `aesKey` 经 HKDF 按 `req:<epoch>` 分域派生；四端全量，含匿名 v2。
 - **请求签名 v3（已登录，`sk1-`）**：`X-Sign-Version: 3` + `X-Sign: v3.<sk1-kid>.<sig>`；canonical = v2 的 10 字段 + `sid`（11 字段）；私钥签 ES256；`sid` 由服务端从 AT 取。**`SIGN_V3_MODE=off`（默认）下 v3 请求 → 40129**；`observe` / `prefer` 接受；`required` 下已认证 v2 仅在 MFA-pending 有界宽限内可用，否则 40125。
 - **请求签名 v3-pre（未登录，`pk1-`）**：`X-Sign-Version: 3` + `X-Sign: v3.<pk1-kid>.<sig>`；canonical 首行 `v3-pre`、11 字段用 `deviceId` 代 `sid`；设备级 key 30 天，经既有 RSA `challenge` + `initial` 的可选 `preAuthKey` + P-256 PoP（`walnut-preauth-key-pop-v1`）登记。**只覆盖 admin-web / admin-desktop 未登录的签名请求**；`observe` / `prefer` / `required` 接受；`off` → 40129；`required` 下匿名 v2 → 40125 `preauth_key_required`。pre-auth 响应**不签** `X-Response-Sign`。
-- **响应签名（仍是 HMAC v2）**：`X-Response-Sign: v2.<kid>.<hmac>`；`kResp` 与 `kReq` 同根、不同 HKDF 域（`resp:<epoch>`），原文绑定 **request nonce + status + 响应体 hash**；当前不绑定 method / path，且只签共享白名单里的 v2 双因子成功 JSON。v3 请求的成功响应仍走 v2 响应签，`kid` 用请求 `X-Timestamp` 推导的 `e<epoch>`（**不是 `sk1-`**）；pre-auth 不签。
+- **响应签名**：**旧端 / 无 accept = HMAC v2 原样**（`X-Response-Sign: v2.<kid>.<hmac>`；`kResp` 与 `kReq` 同根、不同 HKDF 域（`resp:<epoch>`）；原文绑定 request nonce + status + 响应体 hash；不绑 method / path）。**accept-v3 客户端**（`X-Response-Sign-Version: 3`）+ 服务端 `auth.response-sign.runtime` 允许时发 **`resp-v3`**：`X-Response-Sign: v3.<e-epoch>.<hmac>`，原文额外绑定 **METHOD + 归一化业务 path**（仍不绑 query）；`kid` 恒 `e<epoch>`（不是 `sk1-`）。同时可签 **4xxxx 安全错误壳**（`data===null`、无 `_devMsg`/stack/trace）与 **匿名 / sign-free 设备绑定**（`kRespDevice`，aesKey 域）；细节与残余风险见 §10。v3 请求的成功响应仍可用 v2 或 v3（独立协商）；pre-auth 响应在未满足 R4 条件时不签。
 - **一次性 step-up ticket**：`40119` → 敏感验证（TOTP / email / SMS）→ 服务端签发约 45s 的 `st_…`，绑定 user / device / sid / action / resource / body 等；重放时 `X-Sign-Ticket` 进入请求 canonical，由 Sensitive 守卫原子消费。**它是授权凭证，不是密钥**；`X-Sign-Ticket` 也**不是**旧设备级 `SIGN_TICKET` cookie——后者目前仍留在 v2 浏览器路径（见 §7.6）。
 - **字段级信封**：只覆盖少量字段，不是全量加密、不是签名、不是端到端加密。请求字段（如锁屏口令类）用**服务端 RSA 公钥** + 每次随机 AES-GCM key；响应字段（`aesKey`、`/auth/keys`、`/shared/ali/sts` 等）用**客户端的设备 RSA 公钥**。
 - **本地存储**：`storage-sdk` 的加密记录 / 平台安全存储属于客户端持久化层，和服务端签名链无关。
@@ -375,25 +375,91 @@ flowchart LR
 
 ## 9. 术语表
 
-| 词                                | 含义                                                                                                                                                                                |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **设备 RSA**                      | 客户端生成的 RSA-OAEP 2048 位密钥对；约 30 天设备身份；PoP、包裹 `aesKey`、解字段密文；不是请求签                                                                                   |
-| **PoP**                           | Proof of Possession：设备 RSA 场景是客户端用设备私钥解 challenge nonce（不是 RSA 签名）；P-256 场景是用 P-256 私钥签 challenge 原文（session PoP / pre-auth PoP）                   |
-| **R2-B**                          | 换设备 RSA 的「旧私钥 proof」与丢钥 reset 流程                                                                                                                                      |
-| **OPAQUE**                        | 口令认证协议；登录后得到会话材料；`exportKey` 从客户端 `finishOpaqueLogin()` 得到                                                                                                   |
-| **`sessionKey`**                  | v2 签名根；请求 / 响应签的 HKDF ikm 来源；服务端知道                                                                                                                                |
-| **`aesKey`**                      | 设备因子；服务端用设备 RSA 公钥包裹下发；HKDF salt；不是业务 AES key                                                                                                                |
-| **`exportKey`**                   | 客户端加密根；仅客户端持有、服务端不知道；v2 / v3 都不消费；当前业务未接                                                                                                            |
-| **`kReq` / `kResp`**              | 由 `sessionKey` + `aesKey` 经 HKDF 分域派生的 v2 请求 / 响应签名 key；`kid = e<epoch>`                                                                                              |
-| **`sk1-` / v3**                   | 每会话 P-256（ES256）公钥 kid 前缀与已登录 v3 请求签名；canonical 含 `sid`；响应签仍 HMAC v2                                                                                        |
-| **`pk1-` / v3-pre**               | 设备级 pre-auth P-256 公钥 kid 前缀与未登录 v3 请求签名（仅 admin/desktop）；canonical 用 `deviceId` 代 `sid`；响应不签                                                             |
-| **`@walnut/session-key-sdk`**     | **已实现**：每会话 P-256 密钥生命周期 + 登记 / PoP + v3 请求签名 + 清理；不含登录 / 重试 / 响应签                                                                                   |
-| **`SIGN_V3_MODE`**                | v3 / v3-pre 灰度开关 `off                                                                                                                                                           | observe | prefer | required`；**默认 `off`**；本轮未切非 off |
-| **MFA-pending 宽限**              | `required` 下允许已认证 v2 的唯一例外：`state=none` + fresh ≤5min + 本会话 MFA 未完成 + fail-closed；**不看 `mfaVerified`**；服务端已修（task-107），客户端 helper 已修（task-110） |
-| **`X-Sign`**                      | 请求签名头：v2 `X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；v3 `X-Sign-Version: 3` + `X-Sign: v3.<sk1/pk1-kid>.<sig>`；+ `X-Timestamp` + `X-Nonce`（+ 可选 `X-Sign-Ticket`）    |
-| **`X-Response-Sign`**             | 响应签名头：`v2.<kid>.<hmac>`；绑定 request nonce + status + body hash，不绑 method / path；v3 请求也用 `e<epoch>`；pre-auth 不签                                                   |
-| **`X-Sign-Ticket`**               | 一次性 step-up ticket：40119 → 敏感验证 → 约 45s；进请求 canonical；由 Sensitive 守卫原子消费；不是密钥                                                                             |
-| **`SIGN_TICKET` cookie**          | 旧设备级长期 cookie，目前仍在 v2 浏览器路径生效；属于待清理 legacy，和 `X-Sign-Ticket` 无关                                                                                         |
-| **字段信封**                      | 少量字段的 RSA-OAEP / AES-GCM 补充机密性；不是全量加密、不是签名                                                                                                                    |
-| **`@walnut/device-identity-sdk`** | 设备身份与设备密钥 SDK：Device ID、设备 RSA、PoP、R2-B；与会话 P-256 分开；**仍是设计，未建包**                                                                                     |
-| **ADR**                           | 架构决策记录；只记录当时决定；现行以本页为准（ADR 0055 已随 Round12 修订为 Accepted · Implementation Progress）                                                                     |
+| 词                                | 含义                                                                                                                                                                                                        |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **设备 RSA**                      | 客户端生成的 RSA-OAEP 2048 位密钥对；约 30 天设备身份；PoP、包裹 `aesKey`、解字段密文；不是请求签                                                                                                           |
+| **PoP**                           | Proof of Possession：设备 RSA 场景是客户端用设备私钥解 challenge nonce（不是 RSA 签名）；P-256 场景是用 P-256 私钥签 challenge 原文（session PoP / pre-auth PoP）                                           |
+| **R2-B**                          | 换设备 RSA 的「旧私钥 proof」与丢钥 reset 流程                                                                                                                                                              |
+| **OPAQUE**                        | 口令认证协议；登录后得到会话材料；`exportKey` 从客户端 `finishOpaqueLogin()` 得到                                                                                                                           |
+| **`sessionKey`**                  | v2 签名根；请求 / 响应签的 HKDF ikm 来源；服务端知道                                                                                                                                                        |
+| **`aesKey`**                      | 设备因子；服务端用设备 RSA 公钥包裹下发；HKDF salt；不是业务 AES key                                                                                                                                        |
+| **`exportKey`**                   | 客户端加密根；仅客户端持有、服务端不知道；v2 / v3 都不消费；当前业务未接                                                                                                                                    |
+| **`kReq` / `kResp`**              | 由 `sessionKey` + `aesKey` 经 HKDF 分域派生的 v2 请求 / 响应签名 key；`kid = e<epoch>`                                                                                                                      |
+| **`sk1-` / v3**                   | 每会话 P-256（ES256）公钥 kid 前缀与已登录 v3 请求签名；canonical 含 `sid`；响应签仍 HMAC v2                                                                                                                |
+| **`pk1-` / v3-pre**               | 设备级 pre-auth P-256 公钥 kid 前缀与未登录 v3 请求签名（仅 admin/desktop）；canonical 用 `deviceId` 代 `sid`；响应不签                                                                                     |
+| **`@walnut/session-key-sdk`**     | **已实现**：每会话 P-256 密钥生命周期 + 登记 / PoP + v3 请求签名 + 清理；不含登录 / 重试 / 响应签                                                                                                           |
+| **`SIGN_V3_MODE`**                | v3 / v3-pre 灰度开关 `off                                                                                                                                                                                   | observe | prefer | required`；**默认 `off`**；本轮未切非 off |
+| **MFA-pending 宽限**              | `required` 下允许已认证 v2 的唯一例外：`state=none` + fresh ≤5min + 本会话 MFA 未完成 + fail-closed；**不看 `mfaVerified`**；服务端已修（task-107），客户端 helper 已修（task-110）                         |
+| **`X-Sign`**                      | 请求签名头：v2 `X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；v3 `X-Sign-Version: 3` + `X-Sign: v3.<sk1/pk1-kid>.<sig>`；+ `X-Timestamp` + `X-Nonce`（+ 可选 `X-Sign-Ticket`）                            |
+| **`X-Response-Sign`**             | 响应签名头：旧端 `v2.<kid>.<hmac>`（nonce + status + body hash）；accept-v3 新端 `v3.<e-epoch>.<hmac>`（+ METHOD + 归一化 path，仍不绑 query）；`kid` 恒 `e<epoch>`；错误壳 / 匿名 / sign-free 仅 v3（§10） |
+| **`X-Sign-Ticket`**               | 一次性 step-up ticket：40119 → 敏感验证 → 约 45s；进请求 canonical；由 Sensitive 守卫原子消费；不是密钥                                                                                                     |
+| **`SIGN_TICKET` cookie**          | 旧设备级长期 cookie，目前仍在 v2 浏览器路径生效；属于待清理 legacy，和 `X-Sign-Ticket` 无关                                                                                                                 |
+| **字段信封**                      | 少量字段的 RSA-OAEP / AES-GCM 补充机密性；不是全量加密、不是签名                                                                                                                                            |
+| **`@walnut/device-identity-sdk`** | 设备身份与设备密钥 SDK：Device ID、设备 RSA、PoP、R2-B；与会话 P-256 分开；**仍是设计，未建包**                                                                                                             |
+| **ADR**                           | 架构决策记录；只记录当时决定；现行以本页为准（ADR 0055 已随 Round12 修订为 Accepted · Implementation Progress）                                                                                             |
+
+## 10. Round12 第二批 ①：响应签增强（`resp-v3` / 错误壳 / 设备绑定 / Policy Center）
+
+> 状态（2026-12-21，工作区 WIP，未提交 / 未发布）：**已实现，默认关闭**。服务端 `auth.response-sign.runtime.v3 = 'off'`；四端 `ADMIN_RESPONSE_SIGN_V3_MODE` / `MINIAPP_RESPONSE_SIGN_V3_MODE` / `MOBILE_RESPONSE_SIGN_V3_MODE` = `'off'`。旧端 / 不带 `X-Response-Sign-Version: 3` 的请求**完全沿用 v2**，`resp-v2` 一行未改。完整改动 / 测试读数 / 未验边界见 `verification-artifacts/2026-12-21-round12/reports/response-sign-v3-report.md`。
+
+### 10.1 协商与模式
+
+- 新请求头 **`X-Response-Sign-Version: 3`**（`RequestHeaders.RESPONSE_SIGN_VERSION`，CORS `allowHeader` 自动派生）；只有 accept-v3 才可能收到 v3 信封。
+- **服务端策略**（`auth.response-sign.runtime`，Policy Center 安全族、恒 enforce）：`v3: 'off' | 'prefer'`、`errorShell`、`anonymous`、`signFree`、`extraPaths`。只有 `accept-v3 && v3 === 'prefer'` 才走 v3；否则回落 v2 现状（旧服务端忽略 accept 头同语义）。
+- **四端模式**（`responseSignAccept`，组合根与 verifier 用同一常量）：`off`（默认；不发 accept、只验 v2）→ `prefer`（发 accept；有 v3 头验 v3 / 无则 v2；错误壳有头就验；匿名 / sign-free 缺头放行）→ `required`（只接受 v3；v2 头 = `version-downgrade`；匿名 / sign-free 白名单缺头 = `missing`）。
+- **灰度顺序**：服务端 policy `v3:'prefer'` → 端上 `prefer` → 端上 `required`；回滚反向（先端 `prefer`，再服务端 `off`；`RESPONSE_SIGN_ENABLED=false` 为唯一 env kill switch，不依赖 DB）。
+- `prefer` 下中间层剥掉 accept 头会退回 v2（当前安全基线，不是新缺口）；只有 `required` 关闭降级。**不能宣称 `prefer` 已获得 method/path 绑定。**
+
+### 10.2 `resp-v3` 协议（HMAC，仍不是非对称响应签）
+
+- 信封：`X-Response-Sign: v3.<e-epoch>.<hmacHex>`；`kid = e<epoch>`（12h；**不是 `sk1-` / `pk1-`**）；`kResp` 派生公式不变。
+- raw（UTF-8 字节，全部长度前缀，末尾 LF）：
+
+```text
+resp-v3
+<utf8len>:<METHOD>
+<utf8len>:<path>
+<utf8len>:<nonce>
+<utf8len>:<status>
+<utf8len>:<bodySha256Hex>
+```
+
+- `METHOD` 大写；`path` = 业务路径（剥 `/w/v1`）经共享 `normalizeResponseSignPath`（去 query / 尾斜杠 / 小写；**不做 URL 解码**）；`nonce` = 本次请求 `X-Nonce` 原值；`status` = 发送点 status；body hash 仍取**最终 wire 文本**（字段加密之后）。
+- 不绑 query（本轮范围；残余风险：同一路径不同 query 的响应可互换，后续可在 r4 加 `queryHash`）。
+- 纯函数 / 向量只有一份：`@walnut/contract/response-sign` 的 `buildResponseSignRawV3`；server / request 复用；contract / server / request 三处固定向量逐字节对拍。
+- `v2` 信封 / raw / 白名单 / 客户端旧行为**全部不变**；v3 请求也可拿 v2 响应（accept 未开 / 服务端 `v3:'off'` / 端 `off`）。
+- 客户端 `version-downgrade`（required 收到 v2）、`unexpected-version`（off 收到 v3）、`malformed`、`kid-mismatch`、`bad-signature` 等一律 fail-closed 40099 `kind='response-signature'`；不 refresh / 不重签 / 不清态 / 不重试。
+
+### 10.3 错误壳签（R2）
+
+- **只签**：`accept-v3` + 已验证上下文（`req.walnutSignV2`；Sign 守卫通过后写入）+ `policy.errorShell` + **安全 4xxxx 壳**：
+  `code` 为整数 40000–49999、`data === null`、`msg` 为 string、**无 `_devMsg` / `stack` / `trace`**、HTTP 200。只签成功响应的扩展路径同理不改变 body / status。
+- **不签**：5xxxx、非安全壳（`data!==null` / 带 `_devMsg` 等）、非 2xx、签名前守卫失败（无上下文；40112 / 40113 / 40125–40129 仍原样）、`@FreeResponse`、匿名 / sign-free 错误壳。
+- **开发态 `_devMsg`**：`NODE_ENV=development` 时统一异常壳带 `_devMsg` → 安全闸跳过（即使 `errorShell=true`）；生产 / stage 无 `_devMsg` 才签。真实 API 集成测试（development）验证的是「带 `_devMsg` 不签」，安全壳签 v3 由 server 拦截器单测 + request transport 测试覆盖。
+- **客户端**：错误壳**缺头不校验**（原 40112 重签 / 40119 step-up / 40102 refresh 等流程不变）；**带头必须验**（任何 version），验不过 → 40099，且发生在 `resolveCodePolicy` / replay / stale 守卫**之前**，不给篡改的 40112 / 40119 / 40102 触发恢复的机会；telemetry 记 `response-sign` `scope:'error'`（已验 `verified` / 失败 `failed`）。
+- **残余风险**：错误壳是 best-effort（缺头放行）；主动中间人可剥离错误签、把服务端错误替换成任意**未签名**错误（但仍无法伪造成功响应）。错误壳签名只提升「带签错误」的完整性，不认证错误来源。
+
+### 10.4 设备绑定响应签（R4：匿名 / sign-free）
+
+- 新增 key 域 **`kRespDevice(epoch) = HKDF-SHA256(ikm=SHA256(UTF8(aesKey)), salt=UTF8(aesKey), info="walnut-reqsign-v2:anon:resp:"+epoch, 32)`**（与 anon kReq 镜像、与 kResp 域分离）；仍 `kid=e<epoch>`、仍 `resp-v3`。
+- **匿名白名单**（`RESPONSE_SIGN_ANONYMOUS_WHITELIST`，仅成功响应）：`POST /auth/opaque/login/start|finish`、`POST /auth/opaque/user/login/start|finish`、`POST /auth/otp/verify`、`POST /auth/qr/exchange`、`POST /auth/opaque/user/password/forget/start|finish`。服务端来源：v2 **single-factor** 上下文（`walnutSignV2.factor='single-factor'` + aesKey + nonce）或 **v3-pre** 上下文（`walnutSignV3Pre` + aesKey 缓存）。需 `policy.anonymous`。
+- **sign-free 白名单**（`RESPONSE_SIGN_SIGN_FREE_WHITELIST`，仅成功响应）：`POST /auth/refresh`、`POST /auth/signout`。Sign 守卫不运行 → interceptor 自行解析设备：`resolveSignDeviceSource`（浏览器只认签名 cookie；native 已绑定 AT 时 header 一致）优先，AT-less 的 refresh / signout 回落 `getWalnutAdminDeviceId`（与端点自身 `@WalnutAdminDecoratorDeviceId()` 同源；浏览器仍只认签名 cookie、原生端 `x-device-id`）→ `cacheSignService.getAesKeyCache(deviceId)` + 请求 `X-Nonce`；缺任一不签。需 `policy.signFree`。`@FreeResponse` 永不签。
+- **请求层补 `X-Nonce`**：`responseSignAccept !== 'off'` 的请求若尚无 `X-Nonce`，在签名前补 32hex（已签名请求由 signer 覆盖为签名 nonce；sign-free 请求保留）；accept 头在签名之后补（不在 v2/v3 canonical）。
+- **客户端密钥选择**：`requestSignFactor`（`dual-factor` / `single-factor` / `session-key` / `none`，由已发头推导：v3 `sk1-` → session-key；v3 `pk1-` → single-factor；v2 信封按有无 `Authorization` 判 dual/single）；sign-free 路径**始终** `kRespDevice`（admin 的 refresh / signout 可能仍带 `X-Sign`，服务端 SignFree 不读它）；匿名路径 single/none → `kRespDevice`，已登录 dual/session → `kResp`；非设备路径仍 kResp。
+- **缺头**：共享白名单的 v2/v3 已签名请求照旧 fail-closed；匿名 / sign-free 设备白名单只在 `required` 模式缺头 fail-closed，`prefer` 只 verify-if-present（服务端先上、客户端后上不破登录 / 刷新）。
+- **边界**：`kRespDevice` 是**设备级**（同设备不同用户不区分）；不替代请求签（sign-free 请求本身仍未认证）；不是加密；不防被控端 / 被攻陷服务端；TTL / 轮换跟随 `aesKey`（reset 换钥即失效，客户端 fail-closed）。
+
+### 10.5 Policy Center 配置面（`auth.response-sign.runtime`）
+
+- 目录版本 `1.4.0`；`group: security`、`BOUNDED_TUNABLE`、**enforce-only**、`editable: true`；数组字段新增 `itemPattern`（`extraPaths` 受控路径校验）。
+- 默认值 = `failClosedValue` = baseline：`{ v3:'off', errorShell:false, anonymous:false, signFree:false, extraPaths:[] }`。读失败 / `source=read-failed|invalid` / 非法值 / 缺字段 / 超限 → baseline（**全关**，不阻断响应）。
+- `extraPaths`：最多 20 条、严格小写绝对路径（无 `..` / `//` / 通配 / query / 尾斜杠）、`/a` 或 `/a/...` 前缀匹配；**只追加，不删共享 `RESPONSE_SIGN_WHITELIST`**（编译期下界）；仅 accept-v3 的 dual-factor / session-key 成功响应用 `policy-extra:<path>`；`RESPONSE_SIGN_EXTRA_PATHS` env 保留一个版本（旧行为 / 回滚，`rule=extra:<path>`；对所有已签请求生效，含旧端）。
+- 读路径：`ResponseSignPolicyService`（interceptor 内部单例）注入 `@Optional()` `PolicyCenterService`；**仅 accept-v3 才读**（旧端零额外 DB 读）；15s 内存 TTL + 单飞；读失败 warn 一次（不落策略原值 / 密钥）；不接 `AUTH_POLICY_RUNTIME_KEYS` preview 门面。策略变更 ≤15s 生效；更新走既有 `PATCH /system/policy-center/app-settings`（schema + CAS + revision + 审计 + step-up）。
+- 总 kill switch 仍是 env `RESPONSE_SIGN_ENABLED`（bootstrap，不依赖 DB）。
+
+### 10.6 指标 / 观测 / 测试口径
+
+- `walnut_auth_sign_responses_total{result}` 仍只有 `signed` / `skipped` / `error` 三值（**不新增标签**）：v3 成功 / 错误壳签成功 / R4 成功都计 `signed`；不签计 `skipped`；派生或写头失败计 `error`（发送点失败不阻断业务）。
+- 日志只打 `method + path digest` / `version` / `kind`（`success` / `error-shell`）/ `kid` / `ruleId`（`shared` 规则 id / `extra:<path>` / `policy-extra:<path>` / `device:anonymous` / `device:sign-free`）/ `bytes`；不落 body / key / 签名。
+- 服务端单测：`response-sign.interceptor.spec.ts`（49，含 v3 / 错误壳 / R4）、`response-sign.policy.spec.ts`（12）；真实 HTTP：`response-sign.api-spec.ts`（10，v3 成功 / sign-free refresh / dev `_devMsg` 安全闸 + 旧 v2 用例全保留）。请求层：`response-sign.test.ts`（43）、`response-sign-v3.transport.test.ts`（11）；四端响应签定向测试均已补 v3 / 设备 key 用例。
+- **未验**：无真实浏览器 / Desktop / miniapp 真 DevTools / mobile 真 AVD 的 v3 响应签 E2E；R4 匿名 single-factor 仅单测（真实登录全链依赖登录 payload / 验证码，未在 API spec 走 20000 成功）；R4 暂无 v3-pre 真实 HTTP 成功用例（单测覆盖）；无真实中间人剥离错误签的联调；错误壳「安全壳签 v3」无 production/ stage 真实 HTTP 用例（集成环境为 development，`_devMsg` 安全闸只验证跳过路径）。`RESPONSE_SIGN_EXTRA_PATHS` 与 policy `extraPaths` 的并集仅单测。

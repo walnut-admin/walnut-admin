@@ -425,6 +425,10 @@ export function createBusinessFetchClient(options: BusinessFetchOptions): Busine
           ...(sent.requestKid === undefined ? {} : { requestKid: sent.requestKid }),
           requestSignV2: sent.requestSignV2,
           ...(sent.requestSignV3 === undefined ? {} : { requestSignV3: sent.requestSignV3 }),
+          requestSignFactor: sent.requestSignFactor,
+          ...(sent.responseSignAcceptVersion === undefined
+            ? {}
+            : { responseSignAcceptVersion: sent.responseSignAcceptVersion }),
         },
         {
           method: prepared.draft.method,

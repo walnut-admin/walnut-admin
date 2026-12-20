@@ -272,8 +272,11 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
   - **OTP-only 改密**：`POST /auth/opaque/user/change-password/finish` 声明 `reauthOperation: 'change-password'`；**仅当账号无任何可用 step-up 方式**（`getUserAvailableMethods(...).length === 0`）时，同一请求内有效一次性 reauth ticket（`assertReauthTicket`，只验不消费）才等价 `X-Sign-Ticket`；`consumeReauthTicket` 仍由 handler 唯一消费；**仅此端点**，其他高敏端点不默认放宽；有可用方式仍 40119；无效 / 缺失回退原 step-up。
   - **指标**：`walnut_auth_sign_requests_total{version,client_type,result,reason}` / `walnut_auth_sign_responses_total{result}`（受控标签；不记 path / raw / 签名 / 密钥）；见 [审计与指标 §4.3.2](../backend/permissions/audit-metrics.md#prometheus-metrics)。
   - **测试 / 迁移**：默认 required 后 API spec / server-e2e / E2E 协议客户端普通流程签 v2；v1 负路径在显式 `dual` / `off` 或断言 40112 下保留；新增 `sign-v2-required.api-spec.ts` / `sign-challenge-throttle.api-spec.ts` / `sensitive-step-up.spec.ts` / `sensitive.guard.spec.ts` 等；最终读数以 lead `final-round8-summary.md` 为准（不把未跑的 prepush 写成通过）。
-  - **决策**：DPoP / RFC 9421 **A 暂不立项、条件触发**（分别见 [DPoP 计划 §6](/content/shared/sign)、[RFC 9421 迁移计划 §8](/content/shared/sign)）；**其余 P1 残余仍未做**：设备 key 绑定 / `riskRef` / 错误壳响应签 / 批量 ticket / WebAuthn step-up / 请求幂等 / 完整风险阶梯 / SignGuard 拆分 / R2-B reset UI / 旧 APK 最终 HEAD / miniapp 自动 reset E2E。
-  - 文档 / 报告：`verification-artifacts/2026-12-20-round8/reports/final-round8-summary.md`（gitignored）；摘要追记 [Round7 实现摘要 §13](/content/shared/sign)。
+- **决策**：DPoP / RFC 9421 **A 暂不立项、条件触发**（分别见 [DPoP 计划 §6](/content/shared/sign)、[RFC 9421 迁移计划 §8](/content/shared/sign)）；**其余 P1 残余仍未做**：设备 key 绑定 / `riskRef` / 错误壳响应签 / 批量 ticket / WebAuthn step-up / 请求幂等 / 完整风险阶梯 / SignGuard 拆分 / R2-B reset UI / 旧 APK 最终 HEAD / miniapp 自动 reset E2E。
+
+> **Round12 第二批 ① 追记（2026-12-21，工作区 WIP，未提交 / 未发布）**：本 ADR 的 `resp-v2` / 白名单 / 40099 / `no-store` 决策**不变**；第二批①新增的 `resp-v3`（METHOD + 归一化 path）、4xxxx 安全错误壳签、匿名 / sign-free 设备绑定（`kRespDevice`）与 `auth.response-sign.runtime` Policy Center 族是**纯增量且默认关闭**（服务端 `v3:'off'`；四端 `*_RESPONSE_SIGN_V3_MODE='off'`）。`resp-v2` 一行未改；仍 HMAC，非对称响应签仍未做；不绑 query 残余、错误壳 best-effort、设备级非用户级、无真实四端 v3 响应签 E2E 均已在 [签名与加密体系 §10](/content/shared/sign) 登记。此前「错误壳响应签 / 响应签 Policy Center 配置面未做」的表述自本追记起被取代。
+
+- 文档 / 报告：`verification-artifacts/2026-12-20-round8/reports/final-round8-summary.md`（gitignored）；摘要追记 [Round7 实现摘要 §13](/content/shared/sign)。
 
 ## Related
 

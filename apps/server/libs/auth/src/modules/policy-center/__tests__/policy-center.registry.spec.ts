@@ -55,6 +55,7 @@ describe('policy center registry / catalog', () => {
       'auth.risk.thresholds',
       'auth.session.runtime',
       'auth.event-bus.tunables',
+      'auth.response-sign.runtime',
       'auth.bootstrap.admission-mode',
     ]) {
       expect(POLICY_FAMILY_BY_KEY.has(required), required).toBe(true)
@@ -475,5 +476,100 @@ describe('policy center registry / catalog', () => {
     expect(POLICY_CATALOG_HASH).toMatch(/^[0-9a-f]{64}$/)
     expect(policyValueHash({ a: 1, b: 2 })).toBe(policyValueHash({ b: 2, a: 1 }))
     expect(policyValueHash({ a: 1 })).not.toBe(policyValueHash({ a: 2 }))
+  })
+})
+
+describe('auth.response-sign.runtime（Round12 响应签 v3 策略族）', () => {
+  const family = POLICY_FAMILY_BY_KEY.get('auth.response-sign.runtime')!
+
+  it('基线全关；editable / enforce-only / 安全分组；默认值与 failClosedValue 一致', () => {
+    expect(family).toBeDefined()
+    expect(family.descriptor.group).toBe('security')
+    expect(family.descriptor.editable).toBe(true)
+    expect(family.descriptor.observeAllowed).toBe(false)
+    expect(family.descriptor.observeStrategy).toBe(PolicyCenterObserveStrategy.ENFORCE_ONLY)
+    expect(family.descriptor.defaultValue).toEqual({
+      v3: 'off',
+      errorShell: false,
+      anonymous: false,
+      signFree: false,
+      extraPaths: [],
+    })
+    expect(family.failClosedValue).toEqual(family.descriptor.defaultValue)
+  })
+
+  it('合法值通过校验；v3 仅 off / prefer；extraPaths 只接受受控小写前缀路径', () => {
+    expect(
+      validatePolicyValue(family, {
+        v3: 'prefer',
+        errorShell: true,
+        anonymous: false,
+        signFree: true,
+        extraPaths: ['/system/user/list', '/system/dept'],
+      }),
+    ).toEqual([])
+    expect(
+      validatePolicyValue(family, {
+        v3: 'required',
+        errorShell: false,
+        anonymous: false,
+        signFree: false,
+        extraPaths: [],
+      }).length,
+    ).toBeGreaterThan(0)
+    for (const badPath of [
+      '*',
+      '/system/user/../secret',
+      '/system//user',
+      '/System/User',
+      '/system/user/',
+      '/system/user?x=1',
+      'system/user',
+    ]) {
+      expect(
+        validatePolicyValue(family, {
+          v3: 'prefer',
+          errorShell: false,
+          anonymous: false,
+          signFree: false,
+          extraPaths: [badPath],
+        }),
+        badPath,
+      ).not.toEqual([])
+    }
+  })
+
+  it('extraPaths 数量上限 20；normalizeFamilyValue 拒绝未知字段 / 缺字段；缺字段走 required 失败', () => {
+    const many = Array.from({ length: 21 }, (_, i) => `/p${i}`)
+    expect(
+      validatePolicyValue(family, {
+        v3: 'prefer',
+        errorShell: false,
+        anonymous: false,
+        signFree: false,
+        extraPaths: many,
+      }).length,
+    ).toBeGreaterThan(0)
+    expect(normalizeFamilyValue(family, { v3: 'prefer', errorShell: true }).ok).toBe(false)
+    // 未知字段被丢弃（既有 normalize 语义），已声明字段仍严格校验。
+    expect(
+      normalizeFamilyValue(family, {
+        v3: 'prefer',
+        errorShell: true,
+        anonymous: true,
+        signFree: false,
+        extraPaths: ['/system/dept'],
+        unknown: true,
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        v3: 'prefer',
+        errorShell: true,
+        anonymous: true,
+        signFree: false,
+        extraPaths: ['/system/dept'],
+      },
+    })
   })
 })

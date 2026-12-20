@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest'
+import { RequestHeaders } from './http'
 import {
+  buildResponseSignRawV3,
+  findResponseSignDeviceRule,
   findResponseSignRule,
+  isResponseSignAnonymousRequired,
   isResponseSignRequired,
+  isResponseSignSignFreeRequired,
+  normalizeResponseSignMethod,
   normalizeResponseSignPath,
+  RESPONSE_SIGN_ANONYMOUS_WHITELIST,
+  RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX,
+  RESPONSE_SIGN_SIGN_FREE_WHITELIST,
+  RESPONSE_SIGN_V3_RAW_PREFIX,
+  RESPONSE_SIGN_V3_VERSION,
   RESPONSE_SIGN_WHITELIST,
   ResponseHeaders,
 } from './response-sign'
@@ -113,5 +124,140 @@ describe('response-sign 共享契约', () => {
   it('白名单 id 唯一（防复制粘贴重复规则）', () => {
     const ids = RESPONSE_SIGN_WHITELIST.map((rule) => rule.id)
     expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+describe('response-sign v3（resp-v3）共享契约', () => {
+  it('常量与协商头：v3 / resp-v3 / X-Response-Sign-Version: 3', () => {
+    expect(RESPONSE_SIGN_V3_VERSION).toBe('v3')
+    expect(RESPONSE_SIGN_V3_RAW_PREFIX).toBe('resp-v3')
+    expect(RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX).toBe('walnut-reqsign-v2:anon:resp:')
+    expect(RequestHeaders.RESPONSE_SIGN_VERSION).toBe('X-Response-Sign-Version')
+  })
+
+  it('方法 / 路径归一：方法大写、路径小写、去 query 与尾斜杠', () => {
+    expect(normalizeResponseSignMethod('get')).toBe('GET')
+    expect(normalizeResponseSignMethod(' Post ')).toBe('POST')
+    expect(normalizeResponseSignMethod(undefined)).toBe('GET')
+    expect(normalizeResponseSignMethod('')).toBe('GET')
+  })
+
+  it('v3 raw：首行 resp-v3 + 长度前缀（METHOD / path / nonce / status / bodyHash）+ 尾随换行', () => {
+    const hash = 'a'.repeat(64)
+    const raw = buildResponseSignRawV3({
+      method: 'get',
+      path: '/AUTH/KEYS/?x=1',
+      requestNonce: '0123456789abcdef0123456789abcdef',
+      status: 200,
+      bodySha256Hex: hash,
+    })
+    expect(raw).toBe(
+      `resp-v3\n3:GET\n10:/auth/keys\n32:0123456789abcdef0123456789abcdef\n3:200\n64:${hash}\n`,
+    )
+  })
+
+  it('v3 raw 固定向量：与 server / request 测试逐字节对拍', () => {
+    // body = {"code":20000,"data":{"v":1}}，SHA-256 见 request response-sign.test.ts 固定向量。
+    const hash = '417e7e9964e8814713f40501414bdd1c4dfea934b167d48fad0797df89cec9bd'
+    expect(
+      buildResponseSignRawV3({
+        method: 'GET',
+        path: '/auth/keys',
+        requestNonce: '0123456789abcdef0123456789abcdef',
+        status: 200,
+        bodySha256Hex: hash,
+      }),
+    ).toBe(
+      'resp-v3\n3:GET\n10:/auth/keys\n32:0123456789abcdef0123456789abcdef\n3:200\n' +
+        `64:${hash}\n`,
+    )
+  })
+
+  it('v3 raw 长度按 UTF-8 字节（不是 UTF-16 码元）：unicode 路径 / nonce', () => {
+    const raw = buildResponseSignRawV3({
+      method: 'POST',
+      path: '/x/€/é',
+      requestNonce: '€',
+      status: 200,
+      bodySha256Hex: 'ab',
+    })
+    // '/x/€/é' = 1+1+1+3+1+2 = 9 bytes；'€' = 3 bytes；'POST' = 4。
+    expect(raw).toBe('resp-v3\n4:POST\n9:/x/€/é\n3:€\n3:200\n2:ab\n')
+  })
+
+  it('v3 raw 不绑 query：同一路径不同 query / 尾斜杠 / 大小写得到同一原文', () => {
+    const base = {
+      method: 'GET',
+      requestNonce: 'n',
+      status: 200,
+      bodySha256Hex: 'ab',
+    }
+    const a = buildResponseSignRawV3({ ...base, path: '/auth/keys' })
+    const b = buildResponseSignRawV3({ ...base, path: '/AUTH/KEYS/?x=1' })
+    const c = buildResponseSignRawV3({ ...base, path: '/auth/keys/' })
+    expect(a).toBe(b)
+    expect(a).toBe(c)
+    // 路径不同（方法 / 路径任一）→ 原文不同。
+    expect(buildResponseSignRawV3({ ...base, method: 'POST', path: '/auth/keys' })).not.toBe(a)
+    expect(buildResponseSignRawV3({ ...base, path: '/auth/sessions' })).not.toBe(a)
+  })
+
+  it('v3 raw 不 URL 解码：%2F 与 / 不同（白名单均为普通 ASCII 路由）', () => {
+    const base = {
+      method: 'GET',
+      requestNonce: 'n',
+      status: 200,
+      bodySha256Hex: 'ab',
+    }
+    expect(buildResponseSignRawV3({ ...base, path: '/x%2Fy' })).not.toBe(
+      buildResponseSignRawV3({ ...base, path: '/x/y' }),
+    )
+  })
+
+  it('匿名 / sign-free 设备白名单：命中预期路径且与共享 kResp 白名单互不重叠', () => {
+    for (const [method, path] of [
+      ['POST', '/auth/opaque/login/start'],
+      ['POST', '/auth/opaque/login/finish'],
+      ['POST', '/auth/opaque/user/login/start'],
+      ['POST', '/auth/opaque/user/login/finish'],
+      ['POST', '/auth/otp/verify'],
+      ['POST', '/auth/qr/exchange'],
+      ['POST', '/auth/opaque/user/password/forget/start'],
+      ['POST', '/auth/opaque/user/password/forget/finish'],
+    ] as const) {
+      expect(isResponseSignAnonymousRequired(method, path), path).toBe(true)
+      expect(isResponseSignRequired(method, path), `${path} 不应在共享白名单`).toBe(false)
+      expect(findResponseSignDeviceRule(method, path)?.kind).toBe('anonymous')
+    }
+    for (const [method, path] of [
+      ['POST', '/auth/refresh'],
+      ['POST', '/auth/signout'],
+    ] as const) {
+      expect(isResponseSignSignFreeRequired(method, path), path).toBe(true)
+      expect(isResponseSignRequired(method, path), `${path} 不应在共享白名单`).toBe(false)
+      expect(findResponseSignDeviceRule(method, path)?.kind).toBe('sign-free')
+    }
+    // 方法 / 路径边界：GET、wechat sign-free 登录、普通读、@FreeResponse 域均不命中设备表。
+    for (const [method, path] of [
+      ['GET', '/auth/refresh'],
+      ['POST', '/auth/wechat/login'],
+      ['POST', '/auth/wechat/phone'],
+      ['POST', '/auth/mfa/verify'],
+      ['POST', '/auth/opaque/user/register/finish'],
+      ['GET', '/system/user/preference/basic'],
+      ['POST', '/security/sign/reset'],
+    ] as const) {
+      expect(isResponseSignAnonymousRequired(method, path), path).toBe(false)
+      expect(isResponseSignSignFreeRequired(method, path), path).toBe(false)
+      expect(findResponseSignDeviceRule(method, path), path).toBeUndefined()
+    }
+  })
+
+  it('设备白名单 id 唯一；与共享白名单无交集', () => {
+    const deviceRules = [...RESPONSE_SIGN_ANONYMOUS_WHITELIST, ...RESPONSE_SIGN_SIGN_FREE_WHITELIST]
+    const ids = deviceRules.map((rule) => rule.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    const sharedIds = new Set(RESPONSE_SIGN_WHITELIST.map((rule) => rule.id))
+    for (const id of ids) expect(sharedIds.has(id)).toBe(false)
   })
 })

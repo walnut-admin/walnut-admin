@@ -21,9 +21,13 @@ import {
   SIGN_V3_FUTURE_SKEW_MS,
   SIGN_V3_PAST_SKEW_MS,
 } from '@walnut/sign-sdk/protocol'
-import { MINIAPP_SIGN_UA, splitPathAndQuery, stripApiPrefix } from '@walnut/utils/sign-raw'
+import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { resolveSignDeviceSource } from './sign-device-source'
-import { readSignGuardHeader, resolveSignGuardBody } from './sign-request-body'
+import {
+  readSignGuardHeader,
+  resolveSignGuardBody,
+  resolveSignRequestTarget,
+} from './sign-request-normalizer'
 
 /**
  * pre-auth v3-pre 验签成功后挂到 request 的只读上下文（无敏感值；不是响应签上下文——匿名响应不签）。
@@ -151,9 +155,7 @@ export class SignV3PreAuthVerifier {
       throw this.invalid(R.PREAUTH_BODY_INVALID)
     }
 
-    const APIPrefix = this.configService.get<string>('app.api.prefix')!
-    const APIVersion = this.configService.get<string>('app.api.version')!
-    const { query } = splitPathAndQuery(stripApiPrefix(req.url, APIPrefix, APIVersion))
+    const { query } = resolveSignRequestTarget(req, this.configService)
     const ticketId = readSignGuardHeader(req, 'x-sign-ticket') ?? ''
 
     let raw: string

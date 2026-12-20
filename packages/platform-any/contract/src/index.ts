@@ -294,14 +294,26 @@ export {
 } from './response-code'
 
 export {
+  buildResponseSignRawV3,
+  findResponseSignDeviceRule,
   findResponseSignRule,
+  isResponseSignAnonymousRequired,
   isResponseSignRequired,
+  isResponseSignSignFreeRequired,
+  normalizeResponseSignMethod,
   normalizeResponseSignPath,
+  RESPONSE_SIGN_ACCEPT_HEADER_VERSION,
+  RESPONSE_SIGN_ANONYMOUS_WHITELIST,
+  RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX,
   RESPONSE_SIGN_HKDF_INFO_PREFIX,
   RESPONSE_SIGN_RAW_PREFIX,
+  RESPONSE_SIGN_SIGN_FREE_WHITELIST,
+  RESPONSE_SIGN_V3_RAW_PREFIX,
+  RESPONSE_SIGN_V3_VERSION,
   RESPONSE_SIGN_VERSION,
   RESPONSE_SIGN_WHITELIST,
   ResponseHeaders,
+  type ResponseSignRawV3Input,
   type ResponseSignWhitelistRule,
 } from './response-sign'
 

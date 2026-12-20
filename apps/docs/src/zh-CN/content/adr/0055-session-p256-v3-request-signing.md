@@ -177,3 +177,14 @@ Round11 用户与 lead 追加确认：
 - [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) —— 现有客户端 SDK 与会话 / 密钥边界。
 - [ADR 0056](./0056-device-identity-sdk.md) —— 设备身份 SDK（仍是设计，未建包）。
 - [设备与请求安全](../backend/permissions/request-security.md) / [认证与权限错误码目录](../backend/permissions/error-codes.md) / [四端错误码决策矩阵](../backend/permissions/error-code-matrix.md)。
+
+## Round12 第二批 ① 追记（响应签增强；2026-12-21，工作区 WIP）
+
+> 本 ADR 的 v3 / v3-pre 决策不变。**响应签增强已实现但默认关闭**（服务端 `auth.response-sign.runtime.v3='off'`；四端 `*_RESPONSE_SIGN_V3_MODE='off'`）；**不是非对称响应签**，仍 HMAC。
+
+- **`resp-v3`**：`X-Response-Sign-Version: 3`（accept 请求头）协商；`X-Response-Sign: v3.<e-epoch>.<hmac>`；raw 在既有 `resp-v2` 字段（request nonce / status / bodyHash）之外**新增 METHOD + 归一化业务 path**（仍不绑 query；不 URL 解码；`kid` 仍 `e<epoch>` 不是 `sk1-` / `pk1-`）；`kResp` 公式与 `v2` 完全不动，旧端零变化。
+- **错误壳**：仅 accept-v3 + 已验证上下文（Sign 守卫通过后写入 `walnutSignV2`）+ `policy.errorShell` + **4xxxx 安全壳**（`data===null` / 整数 4xxxx / `msg` string / 无 `_devMsg`·stack·trace）；5xxxx / 不安全壳 / 非 2xx / 匿名 / sign-free 错误壳不签。客户端错误壳 verify-if-present（缺头走原流程；带头验不过 40099 且先于 `resolveCodePolicy` / replay）。
+- **设备绑定（R4）**：`kRespDevice`（`walnut-reqsign-v2:anon:resp:<epoch>`，aesKey 域）+ 匿名 single-factor / v3-pre 匿名白名单 + sign-free（refresh / signout）白名单；仅成功响应；`prefer` 有头才验、`required` 缺头 fail-closed。**设备级、非用户级、不是加密、不替代请求签**（sign-free 请求仍无认证）。
+- **Policy Center**：新增安全族 `auth.response-sign.runtime`（enforce-only、可编辑、只追加 `extraPaths`、不删共享白名单；目录 `1.4.0` + 数组 `itemPattern`）；15s 内存 TTL + 单飞 + 读失败 baseline；仅 accept-v3 才读；`RESPONSE_SIGN_ENABLED` 仍为唯一 env kill switch；`RESPONSE_SIGN_EXTRA_PATHS` 保留一个版本。
+- **默认 / 灰度**：服务端 policy `off`、四端模式 `off`；灰度顺序 policy `prefer` → 端 `prefer` → 端 `required`；回滚反向。`prefer` 不防 accept 头被剥离（退回 v2 现状）；`required` 才关闭降级。
+- **边界 / 未验**：不以「有错误壳签 / 设备签」宣称响应能防主动中间人（错误壳 best-effort；匿名 / sign-free 仅设备级）；无真实四端 v3 响应签 E2E；R4 匿名仅单测、R4 无 v3-pre 真实 HTTP 成功用例；错误壳安全壳签 v3 无 production/stage 真实 HTTP（集成环境为 development，只验 `_devMsg` 安全闸）；Policy Center 变更传播 / 回滚演练仅单测。完整细节见 [签名与加密体系 §10](../shared/sign.md) 与 `response-sign-v3-report.md`。

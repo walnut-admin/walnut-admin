@@ -25,6 +25,7 @@ import {
   WalnutAdminConstAppResponseCode as Code,
   RequestHeaders,
 } from '@walnut/contract'
+import { RESPONSE_SIGN_ACCEPT_HEADER_VERSION } from '@walnut/contract/response-sign'
 import { resolveSignV2WireBody } from '@walnut/utils/sign-raw'
 import { classifyHttpStatus, errorKindForPolicy, resolveCodePolicy } from './code-policy'
 import { createSessionEndCoordinator } from './end-session'
@@ -45,6 +46,7 @@ import {
   withSentSession,
   withSentSignVersion,
 } from './request-state'
+import { generateResponseSignNonce } from './response-sign'
 
 export interface RuntimeRequestContext {
   method?: string
@@ -359,6 +361,16 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
           }
         }
 
+        // 响应签 v3 协商（R1/R4）：开启 accept 的请求总是带 X-Nonce（sign-free 无签名器可产 nonce；
+        // 已签名请求的 signer 会用签名 nonce 覆盖它）。必须在 signer 之前补，且不覆盖调用方给定值。
+        const responseSignAccept = options.responseSignAccept ?? 'off'
+        if (
+          responseSignAccept !== 'off' &&
+          readHeaderIgnoreCase(nextDraft.headers, RequestHeaders.NONCE) === undefined
+        ) {
+          nextDraft.headers[RequestHeaders.NONCE] = generateResponseSignNonce()
+        }
+
         let sentSignVersion: '2' | '3' | undefined
         if (signAllowed && options.signer) {
           // Sign v2：签名前把 body 归一到实际 wire 文本（axios/fetch 都读 draft.wireBody），
@@ -392,6 +404,13 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
               if (headerValue !== undefined) nextDraft.headers[name] = headerValue
             }
           }
+        }
+
+        // accept 头在签名之后补（不在任何请求 canonical 内；v2/v3 raw 都不含它）。
+        // 与 `responseSignAccept` 同一开关：off 时绝不发送（旧端零变化）。
+        if (responseSignAccept !== 'off') {
+          nextDraft.headers[RequestHeaders.RESPONSE_SIGN_VERSION] =
+            RESPONSE_SIGN_ACCEPT_HEADER_VERSION
         }
 
         // 3) 签名之后的遗留后处理：admin `_timestamp` 的 `t` 必须在这里补（不能进签名原文）
@@ -445,14 +464,19 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
       let rawEnvelopeMessage: string | undefined
 
       /**
-       * 高价值响应签名：仅对「成功信封」在 `afterSuccess`（字段解密）之前校验。
-       * 错误壳 / `@FreeResponse` / 非 2xx 服务端不签，客户端也不要求；成功白名单 v2 响应缺头 /
-       * 畸形 / 验签失败 → fail-closed 的 40099 + kind `response-signature`：不 refresh、不重签、
-       * 不清态、不自动重试（响应篡改不会因重发变可信）。
+       * 响应签校验：`success` 在成功信封解包后、字段解密前；`error` 仅带头才验（缺头放行原错误流程）。
+       * 失败 → 40099 + kind `response-signature`：不 refresh / 不重签 / 不清态 / 不重试。
        */
-      const verifySuccessResponseSign = async (): Promise<Interpretation | null> => {
+      const verifyResponseSign = async (
+        scope: 'success' | 'error',
+      ): Promise<Interpretation | null> => {
         const responseSign = options.responseSign
         if (!responseSign) return null
+        // 错误壳缺头不校验（best-effort）：保留 40112 重签 / 40119 step-up / 40102 refresh 等原流程。
+        if (scope === 'error') {
+          const header = response.responseSignHeader
+          if (header === undefined || header === null || header.trim() === '') return null
+        }
 
         let outcome: ResponseSignOutcome
         try {
@@ -468,14 +492,25 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
             ...(response.requestKid === undefined ? {} : { requestKid: response.requestKid }),
             requestSignV2: response.requestSignV2 === true,
             requestSignV3: response.requestSignV3 === true,
+            ...(response.requestSignFactor === undefined
+              ? {}
+              : { requestSignFactor: response.requestSignFactor }),
+            ...(response.responseSignAcceptVersion === undefined
+              ? {}
+              : { responseSignAcceptVersion: response.responseSignAcceptVersion }),
           })
         } catch {
           outcome = { verified: false, failure: 'verifier-error' }
         }
 
         if (outcome.failure === null) {
-          if (outcome.verified)
-            telemetry({ type: 'response-sign', phase: 'verified', method, path })
+          if (outcome.verified) {
+            telemetry(
+              scope === 'error'
+                ? { type: 'response-sign', phase: 'verified', scope: 'error', method, path }
+                : { type: 'response-sign', phase: 'verified', method, path },
+            )
+          }
           return null
         }
 
@@ -488,13 +523,24 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
           path,
           status: response.status,
         })
-        telemetry({
-          type: 'response-sign',
-          phase: 'failed',
-          reason: outcome.failure,
-          method,
-          path,
-        })
+        telemetry(
+          scope === 'error'
+            ? {
+                type: 'response-sign',
+                phase: 'failed',
+                reason: outcome.failure,
+                scope: 'error',
+                method,
+                path,
+              }
+            : {
+                type: 'response-sign',
+                phase: 'failed',
+                reason: outcome.failure,
+                method,
+                path,
+              },
+        )
         telemetry({
           type: 'request',
           phase: 'failure',
@@ -543,7 +589,7 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
       } else {
         const decoded = decodeEnvelope(response.status, response.body)
         if (decoded.ok) {
-          const failed = await verifySuccessResponseSign()
+          const failed = await verifyResponseSign('success')
           if (failed !== null) return failed
 
           const decodedData = decoded.data
@@ -557,6 +603,19 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
             : decodedData
           telemetry({ type: 'request', phase: 'success', method, path, status: response.status })
           return { type: 'success', data }
+        }
+
+        // R2：错误壳头若存在则必须在 resolveCodePolicy / replay / stale 守卫之前验；验不过 40099，
+        // 不给篡改的 40112/40119/40102 触发重签 / step-up / refresh / 清态的机会。缺头走原流程。
+        // 注意：缺头分支**不 await**，保持旧错误流程首轮同步触发（40101 单飞等既有测试依赖）。
+        const errorSignHeader = response.responseSignHeader
+        if (
+          errorSignHeader !== undefined &&
+          errorSignHeader !== null &&
+          errorSignHeader.trim() !== ''
+        ) {
+          const errorSignFailed = await verifyResponseSign('error')
+          if (errorSignFailed !== null) return errorSignFailed
         }
 
         rawEnvelopeMessage = decoded.message

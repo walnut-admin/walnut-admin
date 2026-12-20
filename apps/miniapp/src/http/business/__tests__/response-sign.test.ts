@@ -1,7 +1,11 @@
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { createMiniAppResponseSign, MINIAPP_RESPONSE_SIGN_MODE } from '../response-sign'
+import {
+  createMiniAppResponseSign,
+  MINIAPP_RESPONSE_SIGN_MODE,
+  MINIAPP_RESPONSE_SIGN_V3_MODE,
+} from '../response-sign'
 
 /**
  * 小程序响应签名凭据接线（Round7 task-54）：`createMiniAppResponseSign` 默认读
@@ -48,6 +52,33 @@ function checkInput(overrides: Record<string, unknown> = {}) {
   }
 }
 
+function signV3(bodyText: string, keyKind: 'session' | 'device' = 'session'): string {
+  const aesKeyBytes = Buffer.from(AES_KEY, 'utf8')
+  const key =
+    keyKind === 'device'
+      ? Buffer.from(
+          hkdfSync(
+            'sha256',
+            createHash('sha256').update(aesKeyBytes).digest(),
+            aesKeyBytes,
+            Buffer.from(`walnut-reqsign-v2:anon:resp:${EPOCH}`, 'utf8'),
+            32,
+          ),
+        )
+      : Buffer.from(
+          hkdfSync(
+            'sha256',
+            createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest(),
+            aesKeyBytes,
+            Buffer.from(`walnut-reqsign-v2:resp:${EPOCH}`, 'utf8'),
+            32,
+          ),
+        )
+  const bodyHash = createHash('sha256').update(bodyText, 'utf8').digest('hex')
+  const raw = `resp-v3\n3:GET\n10:/auth/keys\n32:${NONCE}\n3:200\n64:${bodyHash}\n`
+  return `v3.${KID}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
+}
+
 describe('miniapp 响应签名端口（createMiniAppResponseSign）', () => {
   it('默认 enforce；回滚需显式改常量并同步关服务端', () => {
     expect(MINIAPP_RESPONSE_SIGN_MODE).toBe('enforce')
@@ -88,5 +119,58 @@ describe('miniapp 响应签名端口（createMiniAppResponseSign）', () => {
     await expect(
       verifier.check(checkInput({ path: '/system/user/list', responseSignHeader: undefined })),
     ).resolves.toEqual({ verified: false, failure: null })
+  })
+
+  it('响应签 v3 默认 off（灰度安全）；accept=prefer 时验 resp-v3 + 匿名设备签（getDeviceKey）', async () => {
+    expect(MINIAPP_RESPONSE_SIGN_V3_MODE).toBe('off')
+    const verifier = createMiniAppResponseSign({
+      getCredentials: () => CREDS,
+      accept: 'prefer',
+      now: () => NOW,
+    })
+    await expect(
+      verifier.check(
+        checkInput({
+          requestSignV2: false,
+          requestSignV3: true,
+          requestSignFactor: 'session-key',
+          responseSignHeader: signV3(BODY),
+        }),
+      ),
+    ).resolves.toEqual({ verified: true, failure: null })
+
+    const deviceVerifier = createMiniAppResponseSign({
+      getCredentials: () => null,
+      getDeviceKey: () => AES_KEY,
+      accept: 'prefer',
+      now: () => NOW,
+    })
+    await expect(
+      deviceVerifier.check({
+        method: 'POST',
+        path: '/auth/otp/verify',
+        status: 200,
+        rawBody: BODY,
+        requestNonce: NONCE,
+        requestKid: KID,
+        requestSignV2: true,
+        requestSignFactor: 'single-factor',
+        responseSignHeader: (() => {
+          const aesKeyBytes = Buffer.from(AES_KEY, 'utf8')
+          const key = Buffer.from(
+            hkdfSync(
+              'sha256',
+              createHash('sha256').update(aesKeyBytes).digest(),
+              aesKeyBytes,
+              Buffer.from(`walnut-reqsign-v2:anon:resp:${EPOCH}`, 'utf8'),
+              32,
+            ),
+          )
+          const bodyHash = createHash('sha256').update(BODY, 'utf8').digest('hex')
+          const raw = `resp-v3\n4:POST\n16:/auth/otp/verify\n32:${NONCE}\n3:200\n64:${bodyHash}\n`
+          return `v3.${KID}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
+        })(),
+      }),
+    ).resolves.toEqual({ verified: true, failure: null })
   })
 })

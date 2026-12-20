@@ -9,6 +9,7 @@ import type {
   EffectPorts,
   NotifyInput,
   RequestEnvPort,
+  ResponseSignAcceptMode,
   ResponseSignPort,
   SignerPort,
   StepUpPort,
@@ -36,7 +37,7 @@ import {
 import { createMobileSessionBridge } from './business/session'
 import { assertRealmAllowsRequest, MOBILE_APP_CLIENT_TYPE } from './clientType'
 import { toMobileRequestError } from './errors'
-import { createV3AwareResponseSignPort } from './response-sign-v3'
+import { createV3AwareResponseSignPort, MOBILE_RESPONSE_SIGN_V3_MODE } from './response-sign-v3'
 
 /**
  * 移动壳的真实 HTTP 客户端（fetch，无 cookie jar）。
@@ -52,6 +53,8 @@ import { createV3AwareResponseSignPort } from './response-sign-v3'
 export { FetchHttpError } from './errors'
 
 export interface FetchHttpClientOptions {
+  /** 单测 / 灰度注入响应签 v3 协商模式；缺省 `MOBILE_RESPONSE_SIGN_V3_MODE`（off）。 */
+  responseSignAccept?: ResponseSignAcceptMode
   /** 空串 = 同源相对路径（浏览器开发经 Vite proxy）；绝对地址用于原生壳 / 生产。 */
   baseURL?: string
   /** 会话存储；缺省创建一个 localStorage 后端（app 内应注入共享单例）。 */
@@ -296,16 +299,22 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
 
   // 高价值响应签名校验（X-Response-Sign）：白名单 v2 dual-factor 成功响应缺头 / 验签失败 → fail-closed。
   // v3 请求上下文（带 X-Nonce、非 v2 信封）的响应仍是 v2 信封，同样验签；缺头也 fail-closed。
+  const responseSignAccept = options.responseSignAccept ?? MOBILE_RESPONSE_SIGN_V3_MODE
   const responseSign: ResponseSignPort | null =
     options.responseSign === undefined
       ? createV3AwareResponseSignPort(
           createResponseSignVerifier({
             mode: 'enforce',
+            accept: responseSignAccept,
             getCredentials: () => {
               const material = signing.peekSignMaterial?.() ?? null
               const sessionRootKey = store.getSession()?.sessionKey ?? ''
               if (material === null || material.aesKey === '' || sessionRootKey === '') return null
               return { aesKey: material.aesKey, sessionKey: sessionRootKey }
+            },
+            getDeviceKey: () => {
+              const aesKey = signing.peekSignMaterial?.()?.aesKey ?? ''
+              return aesKey === '' ? null : aesKey
             },
             now,
           }),
@@ -352,6 +361,8 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     env,
     signer,
     ...(responseSign === null ? {} : { responseSign }),
+    // 响应签 v3 协商（默认 off；灰度改常量）：accept 3 → 服务端按 policy 签 resp-v3。
+    responseSignAccept,
     // 40012（服务端无该设备 RSA 公钥）→ 重新握手（force）后重放一次；字段加密未接，40011 不假恢复。
     transforms: {
       recoverCrypto: (input) => signing.recoverCrypto(input),

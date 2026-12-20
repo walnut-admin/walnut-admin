@@ -77,6 +77,19 @@ function statusOf(
   }
 }
 
+/** MFA-pending（或其它不可登记）会话的 status：只读可读，但 registration.allowed=false。 */
+function pendingStatusOf(
+  mode: Exclude<SessionKeyStatus['signVersions']['mode'], 'observe'>,
+): SessionKeyStatus {
+  return {
+    ...statusOf(mode),
+    registration: {
+      allowed: false,
+      reason: mode === 'off' ? 'v3_disabled' : 'register_not_fresh',
+    },
+  }
+}
+
 function createFakeManager(status: SessionKeyStatus | Error = statusOf('prefer')) {
   const ensureRegistered = vi.fn(async (sid: string) => ({
     sid,
@@ -175,6 +188,47 @@ describe('prepareAdminSessionKeyAfterAuth：登录 / MFA 完成后登记', () =>
     const untrustedAfterMfa = jwt({ sid: SID, mfaSetup: true, mfaVerified: false })
     await expect(prepareAdminSessionKeyAfterAuth(untrustedAfterMfa)).resolves.toBe('active')
     expect(fake.statusFn).toHaveBeenCalledExactlyOnceWith(SID)
+    expect(fake.ensureRegistered).toHaveBeenCalledExactlyOnceWith(SID)
+  })
+
+  it('mfa-pending：status=20000 且 registration.allowed=false → skipped、不 ensure（不发 challenge 40115 触发路由）；MFA 后 allowed=true → active', async () => {
+    for (const mode of ['prefer', 'required'] as const) {
+      resetAdminSessionKeyRuntimeForTests()
+      const fake = createFakeManager(pendingStatusOf(mode))
+      setAdminSessionKeyManagerForTests(fake.manager)
+      const pending = jwt({ sid: SID, mfaSetup: true, mfaVerified: false })
+
+      await expect(prepareAdminSessionKeyAfterAuth(pending)).resolves.toBe('skipped')
+      expect(fake.statusFn).toHaveBeenCalledExactlyOnceWith(SID)
+      expect(fake.ensureRegistered).not.toHaveBeenCalled()
+
+      // MFA 完成（verified cache 命中）：status registration.allowed=true → ensure → active。
+      fake.statusFn.mockResolvedValueOnce(statusOf(mode))
+      await expect(prepareAdminSessionKeyAfterAuth(pending)).resolves.toBe('active')
+      expect(fake.ensureRegistered).toHaveBeenCalledExactlyOnceWith(SID)
+    }
+  })
+
+  it('off + MFA-pending：status 可读（MFAFree）但 supportsV3=false → skipped、不 ensure', async () => {
+    const fake = createFakeManager(pendingStatusOf('off'))
+    setAdminSessionKeyManagerForTests(fake.manager)
+    const pending = jwt({ sid: SID, mfaSetup: true, mfaVerified: false })
+    await expect(prepareAdminSessionKeyAfterAuth(pending)).resolves.toBe('skipped')
+    expect(fake.statusFn).toHaveBeenCalledExactlyOnceWith(SID)
+    expect(fake.ensureRegistered).not.toHaveBeenCalled()
+    expect(isAdminV3Suppressed(SID)).toBe(true)
+  })
+
+  it('已登记 active（allowed=false already_registered）仍 ensure（不误跳过已有 key 的会话）', async () => {
+    const base = statusOf('prefer')
+    const activeStatus: SessionKeyStatus = {
+      ...base,
+      key: { ...base.key, state: 'active', activeKid: KID, alg: 'ES256' },
+      registration: { allowed: false, reason: 'already_registered' },
+    }
+    const fake = createFakeManager(activeStatus)
+    setAdminSessionKeyManagerForTests(fake.manager)
+    await expect(prepareAdminSessionKeyAfterAuth(TOKEN)).resolves.toBe('active')
     expect(fake.ensureRegistered).toHaveBeenCalledExactlyOnceWith(SID)
   })
 

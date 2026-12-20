@@ -1,5 +1,11 @@
-import type { ResponseSignPort } from '@walnut/request/types'
+import type { ResponseSignAcceptMode, ResponseSignPort } from '@walnut/request/types'
 import { isResponseSignRequired } from '@walnut/contract/response-sign'
+
+/**
+ * 响应签 v3 协商模式（响应签增强）：默认 `off`（灰度安全，旧行为）；`prefer` / `required` 同 admin。
+ * 必须与 fetch-client 的 runtime `responseSignAccept` 使用同一常量。
+ */
+export const MOBILE_RESPONSE_SIGN_V3_MODE: ResponseSignAcceptMode = 'off'
 
 /**
  * Sign v3 响应签 fail-closed 适配：响应签仍是 v2 信封（kResp = sessionKey + aesKey）；

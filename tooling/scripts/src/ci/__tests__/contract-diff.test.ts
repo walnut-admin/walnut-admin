@@ -174,9 +174,7 @@ describe('已批准的 breaking 账本（ERR + WARN 两份）', () => {
     const addedEnumValues = lines.filter((line) => line.includes('added the new'))
     expect(addedEnumValues).toHaveLength(1321) // 原 56 + Round12 v3 error-code enum 1265
     // Round12：全局响应壳 code 枚举新增 40125–40129；每个端点 5 行（含 GET /），共 253 × 5。
-    expect(
-      addedEnumValues.filter((line) => /`4012[5-9]\.00`/.test(line)),
-    ).toHaveLength(1265)
+    expect(addedEnumValues.filter((line) => /`4012[5-9]\.00`/.test(line))).toHaveLength(1265)
     // 原有 auth-log 枚举 9 条；Round12 的 5 个全局错误码另计（见上），不混入本组。
     expect(
       addedEnumValues.filter(

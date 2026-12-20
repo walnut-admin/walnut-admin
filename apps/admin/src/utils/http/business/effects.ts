@@ -19,6 +19,7 @@ import {
 import { SingletonPromiseDeviceReset } from '../interceptors/response/device'
 import { DUPLICATE_AUTH_HEALED_MESSAGE } from '../interceptors/response/duplicateAuth'
 import { SingletonPromiseSensitiveVerify } from '../interceptors/response/sensitiveVerify'
+import { shouldReplaceMfaRoute } from './mfa-route-guard'
 import { ADMIN_NOT_ALLOWED_ROUTE_MAP, ADMIN_SESSION_KEY_REVOKED_MESSAGE } from './overrides'
 
 /**
@@ -100,11 +101,22 @@ export function createAdminEffectPorts(): EffectPorts {
 
     onMfaRequired: async () => {
       useAppStoreRoute().addDynamicAuthRoute(mainoutMfaRequiredRoute)
+      // 幂等：已在该路由不再 replace(force)，防重复 40114 取消 mfa 页在途请求。
+      if (
+        !shouldReplaceMfaRoute(AppRouter.currentRoute.value.name, mainoutConst.mfaRequired.name)
+      ) {
+        return
+      }
       await AppRouter.replace({ name: mainoutConst.mfaRequired.name, force: true })
     },
 
     onMfaVerifyFailed: async () => {
       useAppStoreRoute().addDynamicAuthRoute(mainoutMfaVerifiedRoute)
+      if (
+        !shouldReplaceMfaRoute(AppRouter.currentRoute.value.name, mainoutConst.mfaVerified.name)
+      ) {
+        return
+      }
       await AppRouter.replace({ name: mainoutConst.mfaVerified.name, force: true })
     },
 

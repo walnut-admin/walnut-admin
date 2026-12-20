@@ -1,5 +1,5 @@
 import type { ResponseSignCredentials } from '@walnut/request/response-sign'
-import type { ResponseSignPort } from '@walnut/request/types'
+import type { ResponseSignAcceptMode, ResponseSignPort } from '@walnut/request/types'
 import { createResponseSignVerifier } from '@walnut/request/response-sign'
 import { getAuthSession } from '@/api/auth-token'
 import { getCachedSigningCredentials } from '@/api/sign-handshake'
@@ -15,9 +15,19 @@ import { getCachedSigningCredentials } from '@/api/sign-handshake'
  */
 export const MINIAPP_RESPONSE_SIGN_MODE: 'enforce' | 'off' = 'enforce'
 
+/**
+ * 响应签 v3 协商模式（Round12）：默认 `off`（灰度安全，旧行为）；`prefer` / `required` 同 admin。
+ * 与 `layer.ts` 的 `responseSignAccept` 必须使用同一常量。
+ */
+export const MINIAPP_RESPONSE_SIGN_V3_MODE: ResponseSignAcceptMode = 'off'
+
 export interface MiniAppResponseSignOptions {
   /** 单测注入；运行期缺省读握手缓存 aesKey + 当前 auth session 的 sessionKey。 */
   getCredentials?: () => ResponseSignCredentials | null
+  /** R4：设备响应签 aesKey（kRespDevice）；缺省读握手缓存 aesKey。 */
+  getDeviceKey?: () => string | null
+  /** 协商模式；缺省 `MINIAPP_RESPONSE_SIGN_V3_MODE`。 */
+  accept?: ResponseSignAcceptMode
   /** 单测注入时钟（epoch 窗口校验）；运行期缺省 `Date.now`。 */
   now?: () => number
 }
@@ -27,6 +37,7 @@ export function createMiniAppResponseSign(
 ): ResponseSignPort {
   return createResponseSignVerifier({
     mode: MINIAPP_RESPONSE_SIGN_MODE,
+    accept: options.accept ?? MINIAPP_RESPONSE_SIGN_V3_MODE,
     getCredentials:
       options.getCredentials ??
       (() => {
@@ -34,6 +45,12 @@ export function createMiniAppResponseSign(
         const sessionKey = getAuthSession()?.sessionKey ?? ''
         if (credentials === null || credentials.aesKey === '' || sessionKey === '') return null
         return { aesKey: credentials.aesKey, sessionKey }
+      }),
+    getDeviceKey:
+      options.getDeviceKey ??
+      (() => {
+        const aesKey = getCachedSigningCredentials()?.aesKey ?? ''
+        return aesKey === '' ? null : aesKey
       }),
     ...(options.now === undefined ? {} : { now: options.now }),
   })

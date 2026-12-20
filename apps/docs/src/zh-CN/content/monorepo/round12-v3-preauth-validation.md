@@ -21,6 +21,7 @@
 | miniapp 已登录 v3                                | **已实现；task-105/112 已修**   | 76 files / 759 tests；runtime 9 files / 31 tests（真实编译产物）；主包 1687.6 KB / 2048 KB；task-112 同步 V3R-02/06；task-105 修 minify boot 根因与暖会话自动恢复导航（真 DevTools 7/7，minified v3 + **基线后端**）；**无真实 v3-server DevTools E2E**；真实微信客户端 / 真机未验                                             |
 | mobile-app 已登录 v3                             | **已实现；task-111 已修**       | 56 files / 537 tests；task-111 同步 V3R-02/06（旧服务端 40112 回退、rotate 预签解死锁）；types / lint / build / oxfmt 通过；**无 v3 AVD / 真机 E2E**；WebCrypto + IDB / Keystore 真持久化未验                                                                                                                                  |
 | 只读运维总览（第二批，独立于 v3）                | **已实现**                      | `GET /app/monitor/ops/overview` + 服务监控页顶部区域；server 21 unit + 3 API；admin 13；授权 12/12；**真实登录页面 / 真实轮询未验**                                                                                                                                                                                            |
+| SignGuard 拆分（第二批③，v3 冻结后）             | **已实现（2026-12-20 晚）**     | `sign.guard.ts` 1236 → 309 行编排器 + v1 / v2 / v3 / v3-pre verifier + normalizer / ticket / crypto / observer / shared-types；构造器 / DI / 守卫顺序 / 上下文 / 错误码不变（纯移动）。读数：`sign.guard.spec` 57、新增专项 65、真实 API 6 spec 58/58、架构 344 passed / 1 skipped、types / build / 定向 lint 通过；见 §10     |
 | `@walnut/device-identity-sdk`                    | **仍只是设计**                  | ADR 0056 Proposed；未建包；设备身份逻辑仍分散在 admin / miniapp / mobile                                                                                                                                                                                                                                                       |
 | legacy 清理 / SDK 四端全量迁移                   | **未做**                        | v1 verify、`SIGN_V2_MODE=dual\|observe\|off`、旧 `SIGN_TICKET` cookie 仍在；`sign-sdk` 原语归属 / 四端 import 未收编（见 §7）                                                                                                                                                                                                  |
 
@@ -128,5 +129,14 @@ review 已核对 OK 的主路径：canonical / 域分隔（`sk1-` / `pk1-` / `v3
 - **未修 / 未做**：`required` 仍不可宣称已上线（review 7 项已修，但以上端到端未验）；灰度 `off → observe → prefer → required`（≥7 天观察）未开始；`SIGN_V3_MODE` 默认 `off`、未合并 / 未发布。
 - **灰度**：`off → observe → prefer → required`（≥7 天观察）；本轮未开启任何非 off 模式。
 - **SDK 拆分 / legacy 删除 / 四端全量迁移**（9–14 人日）；`@walnut/device-identity-sdk`（8–12 人日，设计未建包）。
-- **响应签增强 / 错误壳 / SignGuard 拆分**（第二轮蓝图 13.5–18.5 人日，未实施）；ops 真实页面冒烟 / 多副本聚合。
+- **响应签增强 / 错误壳**（第二轮蓝图 ①，并行任务交付，状态以 `response-sign-v3` 报告为准）；**SignGuard 拆分（第二批③）已落地**（见 §10）；ops 真实页面冒烟 / 多副本聚合。
 - **未合并 / 未发布**：所有 Round12 WIP 仍在工作区；合入前需 lead 跑全仓门禁、重新生成 OpenAPI / auth manifest，并按最终 diff 更新本页与 ADR 0055。
+
+## 10. SignGuard 拆分（第二批③，2026-12-20 晚追记）
+
+> 追加时点晚于页首快照（21:20）。拆分在 v3 / v3-pre 冻结之后进行，只移动代码、不改验签语义。
+
+- **结构**：`sign.guard.ts` 只留策略门（`AuthPolicyService.evaluateSign`）、版本 / 降级门控、verifier 分派、指标与失败 reason 归类（1236 → 309 行）。协议校验：`sign-v1.verifier.ts`（v1 裸 64hex / ±5min / ticket / 双因子 / shadow）、`sign-v2.verifier.ts`（canonical v2 / kid / 时间窗 / rawBody / 双单因子）、`sign-v3.verifier.ts`、`sign-v3-preauth.verifier.ts`。共用件：`sign-request-normalizer.ts`（header / 业务路径 / wire body，原 `sign-request-body.ts` 合入）、`sign-ticket.ts`、`sign-crypto.ts`、`sign-observability.ts`、`sign-shared-types.ts`；`mfa-pending.ts` 承接 `required` 宽限的状态读取（V3R-01 语义不变）。
+- **不变面**：`WalnutAdminGuardSign` 构造器依赖顺序与 `@Optional`（`authPolicyService` / `authMetrics` / `cacheMfaService`）留原位；导出面、14 条 `APP_GUARD` 顺序、`req.walnutSignV2` / `req.walnutSignV3Pre` 形状、40112 / 40113 / 40125–40129 与 `meta.reason`、nonce 命名空间与验签后写入时机、日志摘要口径均不变。
+- **读数**（2026-12-20 21:38，分支 `feat/round12-v3-full-flow` 工作区 WIP）：`sign.guard.spec` **57/57**（未改）、新增拆分专项 6 文件 + `mfa-pending.spec` 共 **65/65**、真实 HTTP 6 spec **58/58**（sign-guard 23、session-key-v3 8、sign-v3-preauth 6、sign-v2-required 4、sign-initial-pop 9、sign-r2b-reset 8）、架构 **343 passed / 1 skipped**（`auth-manifest.committed` 需重新生成 digest，已重生成）、types:check / build / 定向 lint / oxfmt 通过。
+- **残余 / 注意**：`risk.sensitivity.spec.ts` 的既有失败（session-key 5 条路由未归类）已由 task-120 补齐：challenge / register / rotate 为 **fail-close**，`DELETE`（撤销自救）与 `GET status`（只读）为 **fail-open**；`libs/guards/src` 全量 **45 files / 695 passed**。`auth-admission-coverage.json` 仅 `sourceDigest` / `generatedAt` 变化；并行 response-sign 任务若继续改服务端源码，合入前需最终再跑一次 `pnpm walnut auth:manifest`。

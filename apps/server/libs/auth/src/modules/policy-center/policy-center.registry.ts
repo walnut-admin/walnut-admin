@@ -41,8 +41,10 @@ import {
 /**
  * 目录版本（描述符结构与元数据的版本；变更描述符必须 bump）。
  * 1.3.0：F-06 whitelist `minItems` 1 → 0（空数组 = 全部拒绝，与 failClosedValue 自洽）。
+ * 1.4.0：新增 `auth.response-sign.runtime`（响应签 v3 协商 / 错误壳 / 匿名 / sign-free / extraPaths）
+ *        与数组字段 `itemPattern`（extraPaths 受控路径校验）。
  */
-export const POLICY_CENTER_CATALOG_VERSION = '1.3.0'
+export const POLICY_CENTER_CATALOG_VERSION = '1.4.0'
 
 export interface IPolicyFieldSpec {
   type: 'boolean' | 'number' | 'string' | 'enum' | 'array'
@@ -53,6 +55,8 @@ export interface IPolicyFieldSpec {
   items?: 'string'
   minItems?: number
   maxItems?: number
+  /** array 字段每个元素的额外正则（如 extraPaths 受控路径）；元素须为 string。 */
+  itemPattern?: RegExp
   pattern?: RegExp
   nullable?: boolean
 }
@@ -61,7 +65,13 @@ export type IPolicyValueSchema =
   | { kind: 'object'; fields: Record<string, IPolicyFieldSpec>; required?: readonly string[] }
   | { kind: 'number'; integer?: boolean; min?: number; max?: number }
   | { kind: 'boolean' }
-  | { kind: 'array'; items: 'string'; minItems?: number; maxItems?: number }
+  | {
+      kind: 'array'
+      items: 'string'
+      minItems?: number
+      maxItems?: number
+      itemPattern?: RegExp
+    }
   | { kind: 'string'; pattern?: RegExp }
   | { kind: 'matrix'; dimensions: readonly string[] }
   | { kind: 'client-policy'; fields?: readonly string[] }
@@ -1068,6 +1078,66 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       '事件总线运行期调参：publish 超时（1..60000ms，默认 500）与 socket reconcile 周期（5000..3600000ms，默认 60000）',
   }),
 
+  // ── 响应签运行期策略（安全族，恒 enforce，仅追加）────────────────
+  defineFamily({
+    key: 'auth.response-sign.runtime',
+    group: 'security',
+    boundaryClass: PolicyCenterBoundaryClass.BOUNDED_TUNABLE,
+    scopeDimensions: ['global'],
+    valueType: 'object',
+    schema: {
+      kind: 'object',
+      fields: {
+        v3: { type: 'enum', enumValues: ['off', 'prefer'] },
+        errorShell: { type: 'boolean' },
+        anonymous: { type: 'boolean' },
+        signFree: { type: 'boolean' },
+        extraPaths: {
+          type: 'array',
+          items: 'string',
+          minItems: 0,
+          maxItems: 20,
+          // 受控绝对路径：小写 / 无 .. / 无 // / 无 query / 无尾斜杠 / 无通配；≤100 字符。
+          itemPattern: /^(?!.*(?:\.\.|\/\/))\/[a-z0-9][a-z0-9._/-]{0,98}[a-z0-9_-]$|^\/[a-z0-9]$/,
+        },
+      },
+      required: ['v3', 'errorShell', 'anonymous', 'signFree', 'extraPaths'],
+    },
+    // baseline = 当前 v2 行为（新能力全关）。读失败 / 非法值 → failClosedValue = baseline。
+    defaultValue: {
+      v3: 'off',
+      errorShell: false,
+      anonymous: false,
+      signFree: false,
+      extraPaths: [],
+    },
+    failClosedValue: {
+      v3: 'off',
+      errorShell: false,
+      anonymous: false,
+      signFree: false,
+      extraPaths: [],
+    },
+    constraints: {
+      floor:
+        '共享 RESPONSE_SIGN_WHITELIST 是编译期下界；策略只可追加 extraPaths，不可删除共享白名单',
+      killSwitch: 'RESPONSE_SIGN_ENABLED=false（env，bootstrap；不依赖 DB/策略中心）仍为唯一总开关',
+      paths:
+        'extraPaths 仅匹配 /a 或 /a/... 前缀；只对 accept-v3（X-Response-Sign-Version: 3）的 dual-factor / session-key 成功响应生效',
+      scope:
+        'errorShell 仅签 4xxxx 安全壳（data===null、无 _devMsg/stack/trace）；anonymous / signFree 仅成功响应',
+      env: 'RESPONSE_SIGN_EXTRA_PATHS 保留一个版本（旧行为 / 回滚）；policy extraPaths 仅 accept-v3 生效',
+    },
+    priority: ['policy-center', 'default'],
+    owner: 'security-owner',
+    consumers: ['ResponseSignPolicyService', 'WalnutAdminInterceptorResponseSign'],
+    editable: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
+    description:
+      '响应签 v3 灰度与追加范围：v3 协商 / 错误壳 / 匿名与 sign-free 设备绑定 / 追加路径；恒 enforce，无 observe',
+  }),
+
   // ── 限时例外（只读登记）────────────────────────────────────────────────────
   defineFamily({
     key: 'auth.admission-overrides',
@@ -1255,6 +1325,11 @@ function validateField(
       }
       if (field.items === 'string' && value.some((item) => typeof item !== 'string')) {
         issues.push({ path, message: '数组元素必须是字符串' })
+      } else if (
+        field.itemPattern !== undefined &&
+        value.some((item) => typeof item === 'string' && !field.itemPattern!.test(item))
+      ) {
+        issues.push({ path, message: '数组元素格式非法' })
       }
   }
 }
@@ -1309,7 +1384,13 @@ export function validatePolicyValue(
   }
   if (schema.kind === 'array') {
     validateField(
-      { type: 'array', items: 'string', minItems: schema.minItems, maxItems: schema.maxItems },
+      {
+        type: 'array',
+        items: 'string',
+        minItems: schema.minItems,
+        maxItems: schema.maxItems,
+        ...(schema.itemPattern === undefined ? {} : { itemPattern: schema.itemPattern }),
+      },
       value,
       family.descriptor.key,
       issues,

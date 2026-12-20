@@ -30,15 +30,13 @@ import {
   SIGN_V3_PAST_SKEW_MS,
   SIGN_V3_SID_PATTERN,
 } from '@walnut/sign-sdk/protocol'
-import {
-  MINIAPP_SIGN_UA,
-  signV2EpochForTimestamp,
-  signV2KidForEpoch,
-  splitPathAndQuery,
-  stripApiPrefix,
-} from '@walnut/utils/sign-raw'
+import { MINIAPP_SIGN_UA, signV2EpochForTimestamp, signV2KidForEpoch } from '@walnut/utils/sign-raw'
 import { resolveSignDeviceSource } from './sign-device-source'
-import { resolveSignGuardBody } from './sign-request-body'
+import {
+  readSignGuardHeader,
+  resolveSignGuardBody,
+  resolveSignRequestTarget,
+} from './sign-request-normalizer'
 
 /**
  * Sign v3 验签成功后挂在 express request 上的上下文（供响应签名适配读取）。
@@ -114,18 +112,18 @@ export class SignV3Verifier {
 
     // 2. 旧 native signKey 头不与 v3 混用（任一带上即拒，不解析 / 不回落）。
     if (
-      this.readHeader(req, 'x-sign-key-id') !== undefined ||
-      this.readHeader(req, 'x-sign-mode') !== undefined
+      readSignGuardHeader(req, 'x-sign-key-id') !== undefined ||
+      readSignGuardHeader(req, 'x-sign-mode') !== undefined
     ) {
       throw this.invalid(R.ENVELOPE_INVALID)
     }
 
     // 3. 信封与版本头严格一致：`X-Sign-Version` 必须是 "3"，`X-Sign` 必须是 `v3.<kid>.<sig>`。
-    const sign = this.readHeader(req, 'x-sign')
-    const nonce = this.readHeader(req, 'x-nonce')
-    const timestampHeader = this.readHeader(req, 'x-timestamp')
-    const ua = profile.native ? MINIAPP_SIGN_UA : this.readHeader(req, 'user-agent')
-    const versionHeader = this.readHeader(req, 'x-sign-version')
+    const sign = readSignGuardHeader(req, 'x-sign')
+    const nonce = readSignGuardHeader(req, 'x-nonce')
+    const timestampHeader = readSignGuardHeader(req, 'x-timestamp')
+    const ua = profile.native ? MINIAPP_SIGN_UA : readSignGuardHeader(req, 'user-agent')
+    const versionHeader = readSignGuardHeader(req, 'x-sign-version')
 
     if (
       versionHeader !== '3' ||
@@ -206,10 +204,8 @@ export class SignV3Verifier {
       throw this.invalid(R.BODY_INVALID)
     }
     const { bodySha256Hex, contentType } = body
-    const APIPrefix = this.configService.get<string>('app.api.prefix')!
-    const APIVersion = this.configService.get<string>('app.api.version')!
-    const { query } = splitPathAndQuery(stripApiPrefix(req.url, APIPrefix, APIVersion))
-    const ticketId = this.readHeader(req, 'x-sign-ticket') ?? ''
+    const { query } = resolveSignRequestTarget(req, this.configService)
+    const ticketId = readSignGuardHeader(req, 'x-sign-ticket') ?? ''
 
     let raw: string
     try {
@@ -271,18 +267,8 @@ export class SignV3Verifier {
   }
 
   /* ------------------------------------------------------------------ */
-  /* body / header / error helpers                                       */
+  /* error helpers                                                       */
   /* ------------------------------------------------------------------ */
-
-  private readHeader(req: IWalnutAdminExpressRequest, name: string): string | undefined {
-    const value = req.headers?.[name]
-    if (typeof value === 'string' && value !== '') return value
-    if (Array.isArray(value)) {
-      const first = value[0]
-      return typeof first === 'string' && first !== '' ? first : undefined
-    }
-    return undefined
-  }
 
   private invalid(reason: string, meta: Record<string, unknown> = {}) {
     return new WalnutAdminExceptionSessionKeyInvalid({ meta: { reason, ...meta } })

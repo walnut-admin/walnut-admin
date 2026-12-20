@@ -12,14 +12,23 @@ import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
 import { getProcessEnv } from '@walnut-server/const/app/env'
 import {
+  buildResponseSignRawV3 as buildResponseSignRawV3Shared,
   findResponseSignRule,
   isResponseSignRequired,
+  normalizeResponseSignMethod,
   normalizeResponseSignPath,
   ResponseHeaders,
 } from '@walnut/contract/response-sign'
 
 export const RESPONSE_SIGN_RAW_PREFIX = 'resp-v2'
 export const RESPONSE_SIGN_HKDF_INFO_PREFIX = 'walnut-reqsign-v2:resp:'
+/** 设备绑定响应签（匿名 / sign-free）的 kRespDevice HKDF info 前缀。 */
+export const RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX = 'walnut-reqsign-v2:anon:resp:'
+/** 响应签 v3 协商头 `X-Response-Sign-Version` 的接受值。 */
+export const RESPONSE_SIGN_ACCEPT_HEADER_VERSION = '3'
+
+/** 响应签 v3 原文（与 contract / 客户端共用同一纯函数，避免三处漂移）。 */
+export const buildResponseSignRawV3 = buildResponseSignRawV3Shared
 
 /** 服务端读到的 sign-v2 请求上下文（SignGuard 验签成功后挂到 express request 上）。 */
 export interface ResponseSignV2RequestContext {
@@ -83,6 +92,87 @@ export function readResponseSignV2Context(request: {
     ...(typeof ctx.ticketId === 'string' ? { ticketId: ctx.ticketId } : {}),
     ...(ctx.version === undefined ? {} : { version: ctx.version }),
   }
+}
+
+/**
+ * R4 匿名单因子设备上下文：`walnutSignV2` 里 `factor:'single-factor'` 的成功验签上下文
+ * （无 sessionKeyHash → 不能派生 kResp）。`readResponseSignV2Context` 仍拒绝 single-factor
+ * （保持 v2 路径不签）；只有 accept-v3 + policy.anonymous + 匿名白名单才用它派生 kRespDevice。
+ * 不完整 / 非单因子 → null（不抛）。
+ */
+export interface ResponseSignDeviceRequestContext {
+  readonly epoch: number
+  readonly kid: string
+  readonly aesKey: string
+  readonly nonce: string
+}
+
+const RESPONSE_SIGN_DEVICE_KID_PATTERN = /^e(\d+)$/
+
+export function readResponseSignDeviceContext(request: {
+  walnutSignV2?: unknown
+}): ResponseSignDeviceRequestContext | null {
+  const raw = request.walnutSignV2
+  if (raw === null || raw === undefined || typeof raw !== 'object') return null
+  const ctx = raw as {
+    factor?: unknown
+    kid?: unknown
+    epoch?: unknown
+    aesKey?: unknown
+    nonce?: unknown
+  }
+  if (ctx.factor !== 'single-factor') return null
+  if (
+    typeof ctx.kid !== 'string' ||
+    typeof ctx.epoch !== 'number' ||
+    !Number.isSafeInteger(ctx.epoch) ||
+    ctx.epoch < 0 ||
+    typeof ctx.aesKey !== 'string' ||
+    ctx.aesKey === '' ||
+    typeof ctx.nonce !== 'string' ||
+    ctx.nonce === ''
+  ) {
+    return null
+  }
+  const kidMatched = RESPONSE_SIGN_DEVICE_KID_PATTERN.exec(ctx.kid)
+  if (kidMatched === null || Number(kidMatched[1]) !== ctx.epoch) return null
+  return { epoch: ctx.epoch, kid: ctx.kid, aesKey: ctx.aesKey, nonce: ctx.nonce }
+}
+
+/**
+ * R4 sign-free 设备上下文（v3-pre 匿名签名，`walnutSignV3Pre`）：只有已验签的 deviceId + nonce，
+ * aesKey 由调用方查缓存（`getAesKeyCache(deviceId)`）。不完整 → null。
+ */
+export interface ResponseSignPreAuthDeviceContext {
+  readonly deviceId: string
+  readonly nonce: string
+}
+
+export function readResponseSignPreAuthDeviceContext(request: {
+  walnutSignV3Pre?: unknown
+}): ResponseSignPreAuthDeviceContext | null {
+  const raw = request.walnutSignV3Pre
+  if (raw === null || raw === undefined || typeof raw !== 'object') return null
+  const ctx = raw as { deviceId?: unknown; nonce?: unknown }
+  if (typeof ctx.deviceId !== 'string' || ctx.deviceId === '') return null
+  if (typeof ctx.nonce !== 'string' || ctx.nonce === '') return null
+  return { deviceId: ctx.deviceId, nonce: ctx.nonce }
+}
+
+/** 读响应签 v3 accept 头：`X-Response-Sign-Version: 3` → `'3'`；其它 / 缺失 → null。 */
+export function readResponseSignAcceptVersion(request: {
+  headers?: Record<string, unknown>
+}): '3' | null {
+  const value = request.headers?.['x-response-sign-version']
+  if (typeof value === 'string' && value.trim() === RESPONSE_SIGN_ACCEPT_HEADER_VERSION) return '3'
+  if (Array.isArray(value)) {
+    const first = value.find(
+      (item): item is string =>
+        typeof item === 'string' && item.trim() === RESPONSE_SIGN_ACCEPT_HEADER_VERSION,
+    )
+    if (first !== undefined) return '3'
+  }
+  return null
 }
 
 /** 服务端响应签名总开关：`RESPONSE_SIGN_ENABLED`（默认开；`0/false/off/no` 显式关闭，回滚用）。 */
@@ -164,6 +254,30 @@ export function deriveResponseSignKey(input: {
   )
 }
 
+/**
+ * R4 设备绑定响应签 key（kRespDevice）：`HKDF-SHA256(ikm=SHA256(UTF8(aesKey)), salt=UTF8(aesKey),
+ * info="walnut-reqsign-v2:anon:resp:"+epoch, 32)`。与 anon kReq 域镜像，与 kResp 域分离。
+ */
+export function deriveResponseSignDeviceKey(input: { aesKey: string; epoch: number }): Buffer {
+  if (typeof input.aesKey !== 'string' || input.aesKey === '') {
+    throw new Error('[response-sign] aesKey is required for device response key')
+  }
+  if (!Number.isSafeInteger(input.epoch) || input.epoch < 0) {
+    throw new Error('[response-sign] invalid epoch')
+  }
+  const aesKeyBytes = Buffer.from(input.aesKey, 'utf8')
+  const ikm = createHash('sha256').update(aesKeyBytes).digest()
+  return Buffer.from(
+    hkdfSync(
+      'sha256',
+      ikm,
+      aesKeyBytes,
+      Buffer.from(`${RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX}${input.epoch}`, 'utf8'),
+      32,
+    ),
+  )
+}
+
 const utf8Length = (value: string) => Buffer.byteLength(value, 'utf8')
 
 /** 响应签名原文（与客户端 `buildResponseSignRaw` 逐字节一致）。 */
@@ -207,6 +321,49 @@ export function signResponseBody(input: {
   })
   const hmac = createHmac('sha256', input.key).update(raw, 'utf8').digest('hex')
   return `v2.${input.kid}.${hmac}`
+}
+
+/**
+ * v3 响应签：对最终响应体文本签 `v3.<kid>.<hmacHex>`，raw 绑定
+ * METHOD + 归一化路径 + 请求 nonce + status + bodySha256Hex（与 contract `buildResponseSignRawV3` 同源）。
+ */
+export function signResponseBodyV3(input: {
+  key: Buffer
+  kid: string
+  method: string
+  path: string
+  requestNonce: string
+  status: number
+  bodyText: string
+}): string {
+  const bodySha256Hex = sha256HexOfResponseBytes(input.bodyText)
+  const raw = buildResponseSignRawV3({
+    method: normalizeResponseSignMethod(input.method),
+    path: input.path,
+    requestNonce: input.requestNonce,
+    status: input.status,
+    bodySha256Hex,
+  })
+  const hmac = createHmac('sha256', input.key).update(raw, 'utf8').digest('hex')
+  return `v3.${input.kid}.${hmac}`
+}
+
+/**
+ * R2 错误壳安全闸：只允许「4xxxx 整数码 + data===null + msg 字符串 + 无内部诊断字段」的壳被签。
+ * `_devMsg`（开发环境）/ stack / trace 任一存在 → 不签；5xxxx / 非对象 / 非 4xxxx → 不签。
+ */
+export function isSignableErrorShell(body: unknown): boolean {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return false
+  const record = body as Record<string, unknown>
+  const code = record.code
+  if (typeof code !== 'number' || !Number.isInteger(code)) return false
+  if (code < 40000 || code >= 50000) return false
+  if (record.data !== null) return false
+  if (typeof record.msg !== 'string') return false
+  if (Object.hasOwn(record, '_devMsg')) return false
+  if (Object.hasOwn(record, 'stack')) return false
+  if (Object.hasOwn(record, 'trace')) return false
+  return true
 }
 
 export { ResponseHeaders }

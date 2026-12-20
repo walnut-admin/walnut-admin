@@ -9,7 +9,7 @@ import {
 } from './effects'
 import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS } from './overrides'
 import { createAdminEnvPort, createAdminSigner, createAdminTransforms } from './request'
-import { createAdminResponseSign } from './response-sign'
+import { ADMIN_RESPONSE_SIGN_V3_MODE, createAdminResponseSign } from './response-sign'
 import { createAdminSessionPort } from './session'
 import { createAdminSessionKeyPorts } from './session-key'
 
@@ -42,6 +42,8 @@ export function createAdminBusinessOptions(): BusinessRuntimeOptions {
     signer: createAdminSigner(),
     // 高价值响应签名校验（X-Response-Sign）：白名单 v2 dual-factor 成功响应缺头 / 验签失败 → fail-closed。
     responseSign: createAdminResponseSign(),
+    // 响应签 v3 协商（默认 off；灰度时改常量 / 注入）：发 accept 3 → 服务端按 policy 签 resp-v3。
+    responseSignAccept: ADMIN_RESPONSE_SIGN_V3_MODE,
     transforms: createAdminTransforms(),
     cap: createAdminCapPort(),
     stepUp: createAdminStepUpPort(),

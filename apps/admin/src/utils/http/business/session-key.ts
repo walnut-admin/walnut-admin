@@ -335,6 +335,11 @@ export async function prepareAdminSessionKeyAfterAuth(
     applySignVersions(sid, status.signVersions)
     if (!supportsV3(status.signVersions)) return 'skipped'
 
+    // 不可登记会话（MFA-pending 等）：status 是 MFAFree 只读端点，预检 allowed=false（fresh + state
+    // none + verified cache 未命中）→ 不能继续 ensure：challenge/register 仍受 MFA guard，40115 会触发
+    // 全局 MFA 路由 + profile 40115 force replace 取消 mfa 页请求（登录死锁）；MFA 后再进即登记。
+    if (status.key.state === 'none' && status.registration?.allowed === false) return 'skipped'
+
     await manager.ensureRegistered(sid)
     suppressedV2Sids.delete(sid)
     // 清掉旧会话 / 换号遗留的本地记录（只保留当前 sid；不误删其它标签页当前会话的 key）。

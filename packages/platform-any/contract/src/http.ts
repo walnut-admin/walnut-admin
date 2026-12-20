@@ -26,6 +26,13 @@ export const RequestHeaders = {
    */
   SIGN_VERSION: 'X-Sign-Version',
   /**
+   * 响应签 v3 协商头（accept）：`3` = 客户端接受 `X-Response-Sign: v3.<e-epoch>.<hmac>`
+   * （`resp-v3`，raw 额外绑定 method + 归一化业务路径）。缺省 = 旧端，服务端保持 v2 行为；
+   * 只有 accept-v3 且服务端 Policy Center `auth.response-sign.runtime` 允许时才发 v3。
+   * CORS allowHeader 自动派生。
+   */
+  RESPONSE_SIGN_VERSION: 'X-Response-Sign-Version',
+  /**
    * 一次性高风险操作票（绑定 `method/path/bodyHash/ticketId`；v2 canonical 的 ticketId 字段
    * 取本头原值，缺席为空串）。CORS allowHeader 自动派生。
    */

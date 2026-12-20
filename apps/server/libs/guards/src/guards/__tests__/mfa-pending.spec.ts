@@ -1,6 +1,7 @@
+import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { SIGN_V3_REGISTER_FRESH_MS } from '@walnut/contract'
-import { describe, expect, it } from 'vitest'
-import { resolveV2RequiredGrace } from '../mfa-pending'
+import { describe, expect, it, vi } from 'vitest'
+import { resolveRequiredV2Grace, resolveV2RequiredGrace } from '../mfa-pending'
 
 /**
  * V3R-01 修复后的 `required` v2 宽限判定（服务端状态口径）：
@@ -115,5 +116,168 @@ describe('resolveV2RequiredGrace（required 下已认证 v2 唯一宽限）', ()
         input({ mfaSetup: undefined as unknown as boolean, mfaVerifiedCache: null }),
       ),
     ).toEqual({ allow: true, reason: 'grace_allowed' })
+  })
+})
+
+describe('resolveRequiredV2Grace（读取 AuthSession + 本会话 MFA verified cache）', () => {
+  const DEVICE_ID = 'mfa-grace-device'
+
+  function request(
+    overrides: {
+      user?: { userId?: string; sid?: string; mfaSetup?: boolean } | null
+      deviceCookie?: string
+    } = {},
+  ) {
+    const signedCookies: Record<string, string> = {}
+    if (overrides.deviceCookie !== undefined) {
+      signedCookies[WalnutAdminConstCookieKeys.DEVICE_ID] = overrides.deviceCookie
+    }
+    return {
+      method: 'GET',
+      url: '/w/v1/system/user/lock/read',
+      headers: {},
+      signedCookies,
+      user:
+        overrides.user === undefined
+          ? { userId: 'u-1', sid: 's-1', mfaSetup: true }
+          : overrides.user,
+    } as unknown as IWalnutAdminExpressRequest
+  }
+
+  function deps(
+    options: {
+      session?: { createdAt?: number; sessionKeys?: { state?: string } } | null
+      sessionThrows?: boolean
+      cacheMfaMissing?: boolean
+      verified?: boolean
+      verifiedThrows?: boolean
+    } = {},
+  ) {
+    const getAuthSessionRecord = vi.fn(async () => {
+      if (options.sessionThrows === true) throw new Error('pg down')
+      return options.session === undefined ? null : options.session
+    })
+    const getVerifiedCache = vi.fn(async () => {
+      if (options.verifiedThrows === true) throw new Error('cache down')
+      return options.verified === true
+    })
+    return {
+      authSessionService: { getAuthSessionRecord } as never,
+      cacheMfaService:
+        options.cacheMfaMissing === true ? undefined : ({ getVerifiedCache } as never),
+      getAuthSessionRecord,
+      getVerifiedCache,
+    }
+  }
+
+  it('fresh pending：state none + 5min 内 + 缓存未命中 → 放行，且按 (userId, deviceId, sid) 查询', async () => {
+    const now = Date.now()
+    const { authSessionService, cacheMfaService, getAuthSessionRecord, getVerifiedCache } = deps({
+      session: { createdAt: now - 30_000, sessionKeys: { state: 'none' } },
+    })
+
+    await expect(
+      resolveRequiredV2Grace({
+        req: request({ deviceCookie: DEVICE_ID }),
+        authSessionService,
+        cacheMfaService,
+      }),
+    ).resolves.toEqual({ allow: true, reason: 'grace_allowed' })
+    expect(getAuthSessionRecord).toHaveBeenCalledWith('u-1', DEVICE_ID, 's-1')
+    expect(getVerifiedCache).toHaveBeenCalledWith('u-1', DEVICE_ID, 's-1')
+  })
+
+  it('mfa 已完成缓存命中 / 会话 key 已 active → 拒绝（不看 AT mfaVerified claim）', async () => {
+    const { authSessionService, cacheMfaService } = deps({
+      session: { createdAt: Date.now(), sessionKeys: { state: 'none' } },
+      verified: true,
+    })
+    await expect(
+      resolveRequiredV2Grace({
+        req: request({ deviceCookie: DEVICE_ID }),
+        authSessionService,
+        cacheMfaService,
+      }),
+    ).resolves.toEqual({ allow: false, reason: 'mfa_already_verified' })
+
+    const active = deps({
+      session: { createdAt: Date.now(), sessionKeys: { state: 'active' } },
+    })
+    await expect(
+      resolveRequiredV2Grace({
+        req: request({ deviceCookie: DEVICE_ID }),
+        authSessionService: active.authSessionService,
+        cacheMfaService: active.cacheMfaService,
+      }),
+    ).resolves.toEqual({ allow: false, reason: 'session_key_active' })
+  })
+
+  it('缺用户 / sid / 设备来源 / 会话读取失败 → fail-closed session_missing（不查 MFA 缓存）', async () => {
+    for (const req of [
+      request({ user: null, deviceCookie: DEVICE_ID }),
+      request({ user: { userId: 'u-1', sid: '', mfaSetup: true }, deviceCookie: DEVICE_ID }),
+      request({ user: { userId: 'u-1', sid: 's-1', mfaSetup: true }, deviceCookie: undefined }),
+    ]) {
+      const { authSessionService, cacheMfaService, getAuthSessionRecord, getVerifiedCache } = deps({
+        session: { createdAt: Date.now(), sessionKeys: { state: 'none' } },
+      })
+      await expect(
+        resolveRequiredV2Grace({ req, authSessionService, cacheMfaService }),
+      ).resolves.toEqual({ allow: false, reason: 'session_missing' })
+      expect(getAuthSessionRecord).not.toHaveBeenCalled()
+      expect(getVerifiedCache).not.toHaveBeenCalled()
+    }
+
+    const failed = deps({ sessionThrows: true })
+    await expect(
+      resolveRequiredV2Grace({
+        req: request({ deviceCookie: DEVICE_ID }),
+        authSessionService: failed.authSessionService,
+        cacheMfaService: failed.cacheMfaService,
+      }),
+    ).resolves.toEqual({ allow: false, reason: 'session_missing' })
+  })
+
+  it('mfa verified cache 读失败 / 未注入（MFA 已启用）→ mfa_state_unknown（fail-closed）', async () => {
+    const failed = deps({
+      session: { createdAt: Date.now(), sessionKeys: { state: 'none' } },
+      verifiedThrows: true,
+    })
+    await expect(
+      resolveRequiredV2Grace({
+        req: request({ deviceCookie: DEVICE_ID }),
+        authSessionService: failed.authSessionService,
+        cacheMfaService: failed.cacheMfaService,
+      }),
+    ).resolves.toEqual({ allow: false, reason: 'mfa_state_unknown' })
+
+    const missing = deps({
+      session: { createdAt: Date.now(), sessionKeys: { state: 'none' } },
+      cacheMfaMissing: true,
+    })
+    await expect(
+      resolveRequiredV2Grace({
+        req: request({ deviceCookie: DEVICE_ID }),
+        authSessionService: missing.authSessionService,
+        cacheMfaService: missing.cacheMfaService,
+      }),
+    ).resolves.toEqual({ allow: false, reason: 'mfa_state_unknown' })
+  })
+
+  it('未启用 MFA（mfaSetup=false）不读 verified cache：fresh + state none → 放行', async () => {
+    const { authSessionService, cacheMfaService, getVerifiedCache } = deps({
+      session: { createdAt: Date.now(), sessionKeys: { state: 'none' } },
+    })
+    await expect(
+      resolveRequiredV2Grace({
+        req: request({
+          deviceCookie: DEVICE_ID,
+          user: { userId: 'u-1', sid: 's-1', mfaSetup: false },
+        }),
+        authSessionService,
+        cacheMfaService,
+      }),
+    ).resolves.toEqual({ allow: true, reason: 'grace_allowed' })
+    expect(getVerifiedCache).not.toHaveBeenCalled()
   })
 })

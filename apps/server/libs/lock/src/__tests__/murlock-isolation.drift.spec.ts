@@ -94,7 +94,7 @@ describe('d11 锁端口化：murlock 被收在 libs/lock 内部', () => {
     expect(missingInject).toEqual([])
   })
 
-  it('消费方清单是 12 处（D11 的迁移面；Round7 R2-B 增加 sign.service 设备级换钥锁）', () => {
+  it('消费方清单是 13 处（D11 的迁移面；Round7 R2-B 增加 sign.service；Round12 增加 session-key.service 的会话密钥锁）', () => {
     const consumers = allFiles
       .filter((file) => !isInsideLockLib(file))
       .filter((file) => /@Inject\(\s*WALNUT_ADMIN_LOCK\s*\)/.test(textOf(file)))
@@ -103,6 +103,7 @@ describe('d11 锁端口化：murlock 被收在 libs/lock 内部', () => {
 
     expect(consumers).toEqual([
       'libs/app-domain/src/shared/area/area.service.ts',
+      'libs/auth/src/modules/session-key/session-key.service.ts',
       'libs/guards/src/guards/cap.guard.ts',
       'libs/guards/src/guards/device.guard.ts',
       'libs/guards/src/guards/lock.guard.ts',

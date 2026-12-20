@@ -1,5 +1,5 @@
 import { SecuritySessionKeySettingService } from '@walnut-server/auth'
-import { THROTTLE_SERVICE_KEY } from '@walnut-server/guards'
+import { THROTTLE_SERVICE_KEY, WalnutAdminConstDecoratorMFAKey } from '@walnut-server/guards'
 import { describe, expect, it } from 'vitest'
 import { AuthSessionKeyController } from '../session-key.controller'
 
@@ -28,5 +28,25 @@ describe('authSessionKeyController throttle 元数据（V3R-07）', () => {
         `${name} 不应挂 20/60s 生命周期桶`,
       ).toBeUndefined()
     }
+  })
+})
+
+describe('authSessionKeyController MFA 元数据（MFA-pending 登录死锁修复）', () => {
+  const proto = AuthSessionKeyController.prototype as unknown as Record<string, object>
+
+  it('status 挂 MFAFree（只读；MFA-pending 可安全读取）', () => {
+    expect(Reflect.getMetadata(WalnutAdminConstDecoratorMFAKey, proto.status!)).toBe(true)
+  })
+
+  it('challenge / register / rotate / revoke 不挂 MFAFree（MFA-pending 不能登记 / 轮换 / 撤销）', () => {
+    for (const name of ['challenge', 'register', 'rotate', 'revoke']) {
+      expect(
+        Reflect.getMetadata(WalnutAdminConstDecoratorMFAKey, proto[name]!),
+        `${name} 不应 MFAFree`,
+      ).toBeUndefined()
+    }
+    expect(
+      Reflect.getMetadata(WalnutAdminConstDecoratorMFAKey, AuthSessionKeyController),
+    ).toBeUndefined()
   })
 })

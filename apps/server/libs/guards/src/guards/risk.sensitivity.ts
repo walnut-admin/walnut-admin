@@ -466,6 +466,44 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
     reason: '只读当前设备自己的密钥元数据：不签发也不校验凭据',
   },
 
+  // ─── 会话 P-256 密钥（Sign v3）─────────────────────────────────────────────
+  // 与 /security/sign/* 同一凭据生命周期口径：挑战 / 登记 / 轮换 fail-close；
+  // 只读状态与纯撤销（DELETE）fail-open（风控挂掉时仍可读状态 / 自救吊销）。
+  {
+    method: 'POST',
+    path: AuthRoutes.SESSION_KEY_CHALLENGE,
+    sensitivity: 'fail-close',
+    reason:
+      '会话 P-256 密钥登记 / 轮换的一次性 PoP 挑战：密钥生命周期起点，风控缺席即拒绝（对齐 /security/sign/challenge）',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.SESSION_KEY_REGISTER,
+    sensitivity: 'fail-close',
+    reason:
+      '登记本会话 P-256 公钥（fresh-login + PoP）：新增 v3 请求验签身份，属凭据面，风控缺席即拒绝',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.SESSION_KEY_ROTATE,
+    sensitivity: 'fail-close',
+    reason:
+      '轮换本会话 P-256 验签密钥（新钥 PoP + 旧钥 proof）：替换现役验签身份，属凭据面，风控缺席即拒绝',
+  },
+  {
+    method: 'DELETE',
+    path: AuthRoutes.SESSION_KEY,
+    sensitivity: 'fail-open',
+    reason:
+      '撤销本会话 P-256 密钥：纯撤销方向，风控挂掉时必须仍能自救吊销（对齐设备密钥 / 会话撤销）',
+  },
+  {
+    method: 'GET',
+    path: AuthRoutes.SESSION_KEY_STATUS,
+    sensitivity: 'fail-open',
+    reason: '已认证读本会话 P-256 密钥状态 / 登记预检（SignFree + MFAFree）：不签发也不校验凭据',
+  },
+
   // ─── /security ────────────────────────────────────────────────────────────
   {
     method: 'POST',

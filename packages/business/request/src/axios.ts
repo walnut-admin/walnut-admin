@@ -169,6 +169,8 @@ function readResponseSignTransport(
   | 'requestKid'
   | 'requestSignV2'
   | 'requestSignV3'
+  | 'requestSignFactor'
+  | 'responseSignAcceptVersion'
 > {
   const config = res.config as unknown as Record<string, unknown> | undefined
   const sent = readSentResponseSignContext(config?.headers)
@@ -181,6 +183,10 @@ function readResponseSignTransport(
     ...(sent.requestKid === undefined ? {} : { requestKid: sent.requestKid }),
     requestSignV2: sent.requestSignV2,
     ...(sent.requestSignV3 === undefined ? {} : { requestSignV3: sent.requestSignV3 }),
+    requestSignFactor: sent.requestSignFactor,
+    ...(sent.responseSignAcceptVersion === undefined
+      ? {}
+      : { responseSignAcceptVersion: sent.responseSignAcceptVersion }),
   }
 }
 

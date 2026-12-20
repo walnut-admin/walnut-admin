@@ -1,4 +1,7 @@
+import type { AuthSessionService } from '@walnut-server/auth'
+import type { AppTechCacheMfaService } from '@walnut-server/cache'
 import { SIGN_V3_REGISTER_FRESH_MS } from '@walnut/contract'
+import { resolveSignDeviceSource } from './sign-device-source'
 
 /**
  * `SIGN_V3_MODE=required` 下已认证 v2 的唯一受控宽限（V3R-01：服务端状态口径）。
@@ -69,4 +72,64 @@ export function resolveV2RequiredGrace(input: IV2RequiredGraceInput): IV2Require
     return { allow: false, reason: 'mfa_state_unknown' }
   }
   return { allow: true, reason: 'grace_allowed' }
+}
+
+export interface IRequiredV2GraceRequest {
+  req: IWalnutAdminExpressRequest
+  authSessionService: Pick<AuthSessionService, 'getAuthSessionRecord'>
+  cacheMfaService?: Pick<AppTechCacheMfaService, 'getVerifiedCache'>
+}
+
+/**
+ * `required` 下已认证 v2 的宽限状态读取（V3R-01）：读 `AuthSession` + 本会话 MFA verified
+ * cache，再交给纯决策 `resolveV2RequiredGrace`。任何读取失败 / 缺字段都 fail-closed
+ * （返回 allow=false），不因异常放行 v2。deviceId 通过签名载体解析（与验签同一口径）。
+ */
+export async function resolveRequiredV2Grace(
+  input: IRequiredV2GraceRequest,
+): Promise<IV2RequiredGraceDecision> {
+  const { req, authSessionService, cacheMfaService } = input
+  const user = req.user
+  if (
+    user === undefined ||
+    user === null ||
+    typeof user.userId !== 'string' ||
+    typeof user.sid !== 'string' ||
+    user.sid === ''
+  ) {
+    return { allow: false, reason: 'session_missing' }
+  }
+  const userId = user.userId
+  const sid = user.sid
+  const mfaSetup = user.mfaSetup
+
+  const deviceResolution = resolveSignDeviceSource(req)
+  if (!deviceResolution.ok) return { allow: false, reason: 'session_missing' }
+  const { deviceId } = deviceResolution
+
+  let session: Awaited<ReturnType<AuthSessionService['getAuthSessionRecord']>> = null
+  try {
+    session = await authSessionService.getAuthSessionRecord(userId, deviceId, sid)
+  } catch {
+    return { allow: false, reason: 'session_missing' }
+  }
+
+  let mfaVerifiedCache: boolean | null | 'unavailable' = 'unavailable'
+  if (mfaSetup === false) {
+    mfaVerifiedCache = false
+  } else if (cacheMfaService !== undefined) {
+    try {
+      const verified = await cacheMfaService.getVerifiedCache(userId, deviceId, sid)
+      mfaVerifiedCache = verified === true
+    } catch {
+      mfaVerifiedCache = 'unavailable'
+    }
+  }
+
+  return resolveV2RequiredGrace({
+    session,
+    now: Date.now(),
+    mfaSetup,
+    mfaVerifiedCache,
+  })
 }

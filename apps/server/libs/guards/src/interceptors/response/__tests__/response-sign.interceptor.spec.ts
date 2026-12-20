@@ -1,6 +1,7 @@
 import type { CallHandler, ExecutionContext } from '@nestjs/common'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
+import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
 import { deriveSignV2ResponseKey } from '@walnut-server/security'
 import {
@@ -11,6 +12,8 @@ import { firstValueFrom, of } from 'rxjs'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildResponseSignRaw,
+  buildResponseSignRawV3,
+  deriveResponseSignDeviceKey,
   deriveResponseSignKey,
   isResponseSignEnabled,
   isResponseSignTargetPath,
@@ -18,6 +21,7 @@ import {
   RESPONSE_SIGN_HKDF_INFO_PREFIX,
   RESPONSE_SIGN_RAW_PREFIX,
   signResponseBody,
+  signResponseBodyV3,
 } from '../response-sign'
 import { WalnutAdminInterceptorResponseSign } from '../response-sign.interceptor'
 
@@ -68,6 +72,8 @@ interface SpecRequest {
   url: string
   headers: Record<string, string | string[] | undefined>
   walnutSignV2?: unknown
+  walnutSignV3Pre?: unknown
+  signedCookies?: Record<string, string>
 }
 
 interface SpecResponse {
@@ -90,6 +96,22 @@ interface HarnessOptions {
   /** 发送前替换 res.json 实参（模拟字段加密后的最终对象）。 */
   finalBody?: unknown
   metrics?: AuthMetricsService
+  /** 模拟 accept-v3（`X-Response-Sign-Version: 3`）。 */
+  acceptV3?: boolean
+  /** 假 Policy Center 返回的 `auth.response-sign.runtime` 值；undefined = 不注入 PolicyCenterService。 */
+  policy?: Record<string, unknown>
+  /** 把 policyCenter.getEffective 替换为抛错（读失败场景）。 */
+  policyReadFails?: boolean
+  /** 直接注入假 PolicyCenterService（缓存 / TTL 测试）。 */
+  policyCenterOverride?: unknown
+  /** 假设备 aesKey 缓存（sign-free / v3-pre 匿名）。 */
+  cacheAesKey?: string
+  /** 浏览器签名 DEVICE_ID cookie（sign-free 设备解析用）。 */
+  deviceCookie?: string
+  /** v3-pre 匿名验签上下文（walnutSignV3Pre）。 */
+  preAuthContext?: unknown
+  /** 额外请求头。 */
+  extraHeaders?: Record<string, string>
 }
 
 function createHarness(options: HarnessOptions = {}) {
@@ -102,7 +124,13 @@ function createHarness(options: HarnessOptions = {}) {
       ...(options.nonceHeader === undefined
         ? { 'x-nonce': NONCE }
         : { 'x-nonce': options.nonceHeader }),
+      ...(options.acceptV3 === true ? { 'x-response-sign-version': '3' } : {}),
+      ...(options.extraHeaders ?? {}),
     },
+    ...(options.deviceCookie === undefined
+      ? {}
+      : { signedCookies: { [WalnutAdminConstCookieKeys.DEVICE_ID]: options.deviceCookie } }),
+    ...(options.preAuthContext === undefined ? {} : { walnutSignV3Pre: options.preAuthContext }),
     ...(options.signV2 === null
       ? {}
       : { walnutSignV2: options.signV2 === undefined ? makeSignV2() : options.signV2 }),
@@ -138,16 +166,44 @@ function createHarness(options: HarnessOptions = {}) {
       key === 'app.api.prefix' ? 'w' : key === 'app.api.version' ? '1' : undefined,
   }
 
+  const policyCenter =
+    options.policyCenterOverride !== undefined
+      ? options.policyCenterOverride
+      : options.policy === undefined && options.policyReadFails !== true
+        ? undefined
+        : {
+            getEffective: async () => {
+              if (options.policyReadFails === true) throw new Error('policy center down')
+              return {
+                readFailed: false,
+                items: [
+                  {
+                    key: 'auth.response-sign.runtime',
+                    value: options.policy,
+                    readFailed: false,
+                    source: 'policy-center',
+                  },
+                ],
+              }
+            },
+          }
+  const cacheSignService =
+    options.cacheAesKey === undefined
+      ? undefined
+      : { getAesKeyCache: async () => options.cacheAesKey ?? null }
+
   const interceptor = new WalnutAdminInterceptorResponseSign(
     reflector as never,
     configService as never,
     options.metrics,
+    policyCenter as never,
+    cacheSignService as never,
   )
   const next: CallHandler = { handle: () => of(options.body ?? OK_BODY) }
 
   /** 走完拦截器 + 发送点（模拟 Nest 的 res.status → res.json）。 */
   async function run(finalBody?: unknown): Promise<SpecResponse> {
-    const stream = interceptor.intercept(context, next)
+    const stream = await interceptor.intercept(context, next)
     await firstValueFrom(stream)
     response.json(
       finalBody === undefined ? (options.finalBody ?? options.body ?? OK_BODY) : finalBody,
@@ -184,6 +240,63 @@ function verifyHeader(input: {
     `${Buffer.byteLength(String(input.status), 'utf8')}:${input.status}\n64:${bodyHash}\n`
   const expected = createHmac('sha256', key).update(raw, 'utf8').digest('hex')
   return expected === matched[2]
+}
+
+/** 测试侧独立 v3 验签（Node crypto；不复用被测 buildResponseSignRawV3 内部逻辑）。 */
+function verifyHeaderV3(input: {
+  header: string | undefined
+  bodyText: string
+  nonce: string
+  status: number
+  method: string
+  path: string
+  keyKind?: 'session' | 'device'
+  aesKey?: string
+}): boolean {
+  const matched = /^v3\.(e\d+)\.([0-9a-f]{64})$/.exec(input.header ?? '')
+  if (matched === null) return false
+  const epoch = Number(matched[1]!.slice(1))
+  const aesKey = input.aesKey ?? AES_KEY
+  const key =
+    input.keyKind === 'device'
+      ? Buffer.from(
+          hkdfSync(
+            'sha256',
+            createHash('sha256').update(Buffer.from(aesKey, 'utf8')).digest(),
+            Buffer.from(aesKey, 'utf8'),
+            Buffer.from(`walnut-reqsign-v2:anon:resp:${epoch}`, 'utf8'),
+            32,
+          ),
+        )
+      : Buffer.from(
+          hkdfSync(
+            'sha256',
+            SESSION_KEY_HASH,
+            Buffer.from(aesKey, 'utf8'),
+            Buffer.from(`walnut-reqsign-v2:resp:${epoch}`, 'utf8'),
+            32,
+          ),
+        )
+  const bodyHash = createHash('sha256').update(input.bodyText, 'utf8').digest('hex')
+  const raw =
+    `resp-v3\n${Buffer.byteLength(input.method.toUpperCase(), 'utf8')}:${input.method.toUpperCase()}\n` +
+    `${Buffer.byteLength(input.path.toLowerCase(), 'utf8')}:${input.path.toLowerCase()}\n` +
+    `${Buffer.byteLength(input.nonce, 'utf8')}:${input.nonce}\n` +
+    `${Buffer.byteLength(String(input.status), 'utf8')}:${input.status}\n` +
+    `64:${bodyHash}\n`
+  const expected = createHmac('sha256', key).update(raw, 'utf8').digest('hex')
+  return expected === matched[2]
+}
+
+function v3Policy(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    v3: 'prefer',
+    errorShell: false,
+    anonymous: false,
+    signFree: false,
+    extraPaths: [],
+    ...overrides,
+  }
 }
 
 describe('response-sign 服务端 helper（canonical / kResp / 跨端向量）', () => {
@@ -293,6 +406,53 @@ describe('response-sign 服务端 helper（canonical / kResp / 跨端向量）',
         epoch: EPOCH,
       }).toString('hex'),
     ).toBe(VECTOR_KEY_HEX)
+  })
+
+  it('v3 raw / kRespDevice 固定向量：与 contract / 客户端测试逐字节对拍', () => {
+    const hash = createHash('sha256').update(VECTOR_BODY, 'utf8').digest('hex')
+    const raw = buildResponseSignRawV3({
+      method: 'GET',
+      path: '/auth/keys',
+      requestNonce: NONCE,
+      status: 200,
+      bodySha256Hex: hash,
+    })
+    expect(raw).toBe(`resp-v3\n3:GET\n10:/auth/keys\n32:${NONCE}\n3:200\n64:${hash}\n`)
+    expect(deriveResponseSignDeviceKey({ aesKey: AES_KEY, epoch: EPOCH }).toString('hex')).toBe(
+      '1a1e9dd0ab98822e4208d397b39481ffd411d0bb999d35b8bdecc595606c1392',
+    )
+  })
+
+  it('v3 session-key 签名固定向量 + 拒绝空 aesKey / 非法 epoch', () => {
+    const key = deriveResponseSignKey({
+      authSessionKeyHash: SESSION_KEY_HASH,
+      aesKey: AES_KEY,
+      epoch: EPOCH,
+    })
+    const header = signResponseBodyV3({
+      key,
+      kid: KID,
+      method: 'get',
+      path: '/AUTH/KEYS/?x=1',
+      requestNonce: NONCE,
+      status: 200,
+      bodyText: VECTOR_BODY,
+    })
+    expect(header).toBe(
+      'v3.e20452.78511449c5dc61c308edf7979da50e73bd079d7352392d05b5c604e8a8218948',
+    )
+    expect(
+      verifyHeaderV3({
+        header,
+        bodyText: VECTOR_BODY,
+        nonce: NONCE,
+        status: 200,
+        method: 'GET',
+        path: '/auth/keys',
+      }),
+    ).toBe(true)
+    expect(() => deriveResponseSignDeviceKey({ aesKey: '', epoch: EPOCH })).toThrow()
+    expect(() => deriveResponseSignDeviceKey({ aesKey: AES_KEY, epoch: -1 })).toThrow()
   })
 })
 
@@ -512,7 +672,7 @@ describe('response-sign 拦截器开关：扩展白名单 / 失败韧性', () =>
       { get: () => undefined } as never,
     )
     const context = { getType: () => 'rpc' } as unknown as ExecutionContext
-    const stream = interceptor.intercept(context, { handle: () => of({ ok: true }) })
+    const stream = await interceptor.intercept(context, { handle: () => of({ ok: true }) })
     await expect(firstValueFrom(stream)).resolves.toEqual({ ok: true })
   })
 
@@ -539,5 +699,487 @@ describe('response-sign 拦截器开关：扩展白名单 / 失败韧性', () =>
         expect.objectContaining({ labels: { result: 'skipped' }, value: 1 }),
       ]),
     )
+  })
+})
+
+describe('response-sign v3（resp-v3）：accept + policy + 方法/路径绑定', () => {
+  it('accept-v3 + policy v3=prefer + dual-factor 白名单成功响应 → v3.<e-epoch>.<hmac>，绑定 method/path', async () => {
+    const { run } = createHarness({ acceptV3: true, policy: v3Policy() })
+    const res = await run()
+    const header = res.headers['x-response-sign']
+    expect(header).toMatch(/^v3\.e20452\.[0-9a-f]{64}$/)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(
+      verifyHeaderV3({
+        header,
+        bodyText: OK_BODY_TEXT,
+        nonce: NONCE,
+        status: 200,
+        method: 'GET',
+        path: '/auth/keys',
+      }),
+    ).toBe(true)
+    // 五个绑定字段任一变化都必须失败。
+    for (const tampered of [
+      { method: 'POST' },
+      { path: '/auth/sessions' },
+      { nonce: 'ffffffffffffffffffffffffffffffff' },
+      { status: 201 },
+    ]) {
+      expect(
+        verifyHeaderV3({
+          header,
+          bodyText: OK_BODY_TEXT,
+          nonce: NONCE,
+          status: 200,
+          method: 'GET',
+          path: '/auth/keys',
+          ...tampered,
+        }),
+        JSON.stringify(tampered),
+      ).toBe(false)
+    }
+    expect(
+      verifyHeaderV3({
+        header,
+        bodyText: OK_BODY_TEXT.replace('encrypted-response-field-value', 'tampered'),
+        nonce: NONCE,
+        status: 200,
+        method: 'GET',
+        path: '/auth/keys',
+      }),
+    ).toBe(false)
+  })
+
+  it('无 accept 头 → 即使 policy 开 v3 仍是 v2.<kid>.<hmac>（旧端零变化）', async () => {
+    const { run } = createHarness({ policy: v3Policy() })
+    const res = await run()
+    expect(res.headers['x-response-sign']).toMatch(/^v2\.e20452\.[0-9a-f]{64}$/)
+    expect(
+      verifyHeader({
+        header: res.headers['x-response-sign'],
+        bodyText: OK_BODY_TEXT,
+        nonce: NONCE,
+        status: 200,
+      }),
+    ).toBe(true)
+  })
+
+  it('accept-v3 但 policy v3=off → 回落 v2 现状（旧服务端忽略 accept 头同语义）', async () => {
+    const { run } = createHarness({ acceptV3: true, policy: v3Policy({ v3: 'off' }) })
+    const res = await run()
+    expect(res.headers['x-response-sign']).toMatch(/^v2\.e20452\.[0-9a-f]{64}$/)
+  })
+
+  it('policy 读失败 → baseline（v3 off，回落 v2，不阻断业务）', async () => {
+    const { run } = createHarness({ acceptV3: true, policyReadFails: true })
+    const res = await run()
+    expect(res.headers['x-response-sign']).toMatch(/^v2\.e20452\.[0-9a-f]{64}$/)
+  })
+
+  it('v3 session-key 上下文（factor=session-key，kid=e<epoch>）→ 签 v3 且 kid 仍为 e<epoch>（不是 sk1）', async () => {
+    const { run } = createHarness({
+      acceptV3: true,
+      policy: v3Policy(),
+      signV2: makeSignV2({ version: 3, factor: 'session-key' }),
+    })
+    const res = await run()
+    const header = res.headers['x-response-sign']
+    expect(header).toMatch(/^v3\.e20452\.[0-9a-f]{64}$/)
+    expect(header?.includes('sk1-')).toBe(false)
+    expect(
+      verifyHeaderV3({
+        header,
+        bodyText: OK_BODY_TEXT,
+        nonce: NONCE,
+        status: 200,
+        method: 'GET',
+        path: '/auth/keys',
+      }),
+    ).toBe(true)
+  })
+
+  it('v3 session-key 上下文 aesKey 为空 → 不签（skipped，客户端白名单缺头 fail-closed）', async () => {
+    const { run } = createHarness({
+      acceptV3: true,
+      policy: v3Policy(),
+      signV2: makeSignV2({ version: 3, factor: 'session-key', aesKey: '' }),
+    })
+    const res = await run()
+    expect(res.headers['x-response-sign']).toBeUndefined()
+  })
+
+  it('v3 extraPaths：仅 accept-v3 的 session 成功响应签；policy 追加路径不删白名单', async () => {
+    const body = { data: [], code: 20000, msg: 'response.20000', requestId: 'r1' }
+    const withAccept = await createHarness({
+      path: '/w/v1/system/user/list',
+      acceptV3: true,
+      policy: v3Policy({ extraPaths: ['/system/user/list'] }),
+      body,
+    }).run()
+    expect(withAccept.headers['x-response-sign']).toMatch(/^v3\.e20452\./)
+    expect(
+      verifyHeaderV3({
+        header: withAccept.headers['x-response-sign'],
+        bodyText: JSON.stringify(body),
+        nonce: NONCE,
+        status: 200,
+        method: 'GET',
+        path: '/system/user/list',
+      }),
+    ).toBe(true)
+
+    // 旧端（无 accept）不享受 policy extraPaths：仍是 v2 现状 → 不签。
+    const withoutAccept = await createHarness({
+      path: '/w/v1/system/user/list',
+      policy: v3Policy({ extraPaths: ['/system/user/list'] }),
+      body,
+    }).run()
+    expect(withoutAccept.headers['x-response-sign']).toBeUndefined()
+
+    // 白名单（编译期下界）在 policy v3=prefer 下仍被 v3 签。
+    const shared = await createHarness({ acceptV3: true, policy: v3Policy() }).run()
+    expect(shared.headers['x-response-sign']).toMatch(/^v3\.e20452\./)
+  })
+
+  it('v3 指标：成功签名记 signed；策略读失败回落 v2 仍 signed；非目标记 skipped', async () => {
+    const metrics = new MetricsService()
+    const authMetrics = new AuthMetricsService(metrics)
+    const ok = await createHarness({
+      acceptV3: true,
+      policy: v3Policy(),
+      metrics: authMetrics,
+    }).run()
+    expect(ok.headers['x-response-sign']).toMatch(/^v3\./)
+    await createHarness({
+      path: '/w/v1/system/user/list',
+      acceptV3: true,
+      policy: v3Policy(),
+      metrics: authMetrics,
+    }).run()
+    const values = (await metrics
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.signResponses)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    expect(values.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ labels: { result: 'signed' }, value: 1 }),
+        expect.objectContaining({ labels: { result: 'skipped' }, value: 1 }),
+      ]),
+    )
+  })
+})
+
+describe('r2 错误壳响应签（4xxxx 安全壳 + accept-v3 + 已验证上下文 + policy.errorShell）', () => {
+  const safeError = { data: null, code: 40105, msg: 'response.40105', requestId: 'req-err' }
+  const safeErrorText = JSON.stringify(safeError)
+
+  it('安全 4xxxx 壳 + policy.errorShell → 签 v3、body/status 不改、no-store、可验', async () => {
+    const { run } = createHarness({
+      acceptV3: true,
+      policy: v3Policy({ errorShell: true }),
+      body: safeError,
+    })
+    const res = await run()
+    const header = res.headers['x-response-sign']
+    expect(header).toMatch(/^v3\.e20452\.[0-9a-f]{64}$/)
+    expect(res.sentText).toBe(safeErrorText)
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(
+      verifyHeaderV3({
+        header,
+        bodyText: safeErrorText,
+        nonce: NONCE,
+        status: 200,
+        method: 'GET',
+        path: '/auth/keys',
+      }),
+    ).toBe(true)
+  })
+
+  it('接受 v3 但 policy.errorShell=false → 错误壳不签（旧端 / v2 同样不签）', async () => {
+    const off = await createHarness({
+      acceptV3: true,
+      policy: v3Policy({ errorShell: false }),
+      body: safeError,
+    }).run()
+    expect(off.headers['x-response-sign']).toBeUndefined()
+    expect(off.headers['cache-control']).toBeUndefined()
+
+    const legacy = await createHarness({ acceptV3: true, body: safeError }).run()
+    expect(legacy.headers['x-response-sign']).toBeUndefined()
+  })
+
+  it('不安全壳不签：_devMsg / stack / trace / data!==null / 5xxxx / 非对象 / 非 4xxxx', async () => {
+    const unsafeBodies: unknown[] = [
+      { ...safeError, _devMsg: 'DB check constraint violated: secret' },
+      { ...safeError, stack: 'Error: at x' },
+      { ...safeError, trace: 'trace-id' },
+      { data: { ok: false }, code: 40105, msg: 'response.40105' },
+      { data: null, code: 50000, msg: 'response.50000' },
+      { data: null, code: 40000.5, msg: 'x' },
+      { data: null, code: 30000, msg: 'x' },
+      'plain-text-error',
+      [],
+      0,
+    ]
+    for (const body of unsafeBodies) {
+      const res = await createHarness({
+        acceptV3: true,
+        policy: v3Policy({ errorShell: true }),
+        body,
+      }).run()
+      expect(res.headers['x-response-sign'], JSON.stringify(body)).toBeUndefined()
+    }
+  })
+
+  it('签名前守卫失败（无 walnutSignV2 上下文，如 40112/40125–40129）→ 不签；签名后守卫错误（有上下文）→ 签', async () => {
+    const noContext = await createHarness({
+      acceptV3: true,
+      policy: v3Policy({ errorShell: true }),
+      signV2: null,
+      body: { data: null, code: 40125, msg: 'response.40125', requestId: 'r' },
+    }).run()
+    expect(noContext.headers['x-response-sign']).toBeUndefined()
+
+    const withContext = await createHarness({
+      acceptV3: true,
+      policy: v3Policy({ errorShell: true }),
+      body: { data: null, code: 40119, msg: 'response.40119', requestId: 'r', meta: { c: 1 } },
+    }).run()
+    expect(withContext.headers['x-response-sign']).toMatch(/^v3\.e20452\./)
+  })
+
+  it('非 2xx（即使 4xxxx 安全壳）不签', async () => {
+    const res = await createHarness({
+      acceptV3: true,
+      policy: v3Policy({ errorShell: true }),
+      statusCode: 400,
+      body: safeError,
+    }).run()
+    expect(res.headers['x-response-sign']).toBeUndefined()
+  })
+})
+
+describe('r4 设备绑定响应签 kRespDevice（匿名 single-factor / v3-pre / sign-free）', () => {
+  const anonBody = { data: { userId: 'u1' }, code: 20000, msg: 'response.20000', requestId: 'r1' }
+  const anonPath = '/w/v1/auth/otp/verify'
+
+  it('匿名 single-factor + accept-v3 + policy.anonymous + 匿名白名单 → kRespDevice 签 v3 成功响应', async () => {
+    const { run } = createHarness({
+      path: anonPath,
+      method: 'POST',
+      acceptV3: true,
+      policy: v3Policy({ anonymous: true }),
+      signV2: makeSignV2({ factor: 'single-factor', sessionKeyHash: null }),
+      body: anonBody,
+    })
+    const res = await run()
+    const header = res.headers['x-response-sign']
+    expect(header).toMatch(/^v3\.e20452\.[0-9a-f]{64}$/)
+    expect(
+      verifyHeaderV3({
+        header,
+        bodyText: JSON.stringify(anonBody),
+        nonce: NONCE,
+        status: 200,
+        method: 'POST',
+        path: '/auth/otp/verify',
+        keyKind: 'device',
+      }),
+    ).toBe(true)
+    // 用 kResp 验证必须失败（域分离）。
+    expect(
+      verifyHeaderV3({
+        header,
+        bodyText: JSON.stringify(anonBody),
+        nonce: NONCE,
+        status: 200,
+        method: 'POST',
+        path: '/auth/otp/verify',
+      }),
+    ).toBe(false)
+  })
+
+  it('匿名单因子：policy.anonymous=false / 路径不在匿名白名单 / 无 accept → 不签', async () => {
+    const single = makeSignV2({ factor: 'single-factor', sessionKeyHash: null })
+    expect(
+      (
+        await createHarness({
+          path: anonPath,
+          method: 'POST',
+          acceptV3: true,
+          policy: v3Policy({ anonymous: false }),
+          signV2: single,
+          body: anonBody,
+        }).run()
+      ).headers['x-response-sign'],
+    ).toBeUndefined()
+
+    expect(
+      (
+        await createHarness({
+          path: '/w/v1/auth/sessions',
+          acceptV3: true,
+          policy: v3Policy({ anonymous: true }),
+          signV2: single,
+        }).run()
+      ).headers['x-response-sign'],
+    ).toBeUndefined()
+
+    expect(
+      (
+        await createHarness({
+          path: anonPath,
+          method: 'POST',
+          policy: v3Policy({ anonymous: true }),
+          signV2: single,
+          body: anonBody,
+        }).run()
+      ).headers['x-response-sign'],
+    ).toBeUndefined()
+  })
+
+  it('匿名 single-factor：错误壳不签（R4 仅成功响应）', async () => {
+    const res = await createHarness({
+      path: anonPath,
+      method: 'POST',
+      acceptV3: true,
+      policy: v3Policy({ anonymous: true, errorShell: true }),
+      signV2: makeSignV2({ factor: 'single-factor', sessionKeyHash: null }),
+      body: { data: null, code: 40000, msg: 'bad', requestId: 'r' },
+    }).run()
+    expect(res.headers['x-response-sign']).toBeUndefined()
+  })
+
+  it('匿名 v3-pre（walnutSignV3Pre）+ policy.anonymous + aesKey 缓存 → kRespDevice 签 v3', async () => {
+    const res = await createHarness({
+      path: anonPath,
+      method: 'POST',
+      acceptV3: true,
+      policy: v3Policy({ anonymous: true }),
+      signV2: null,
+      preAuthContext: { deviceId: 'd1_abcdef0123456789abcdef0123456789', nonce: NONCE },
+      cacheAesKey: AES_KEY,
+      body: anonBody,
+    }).run()
+    const header = res.headers['x-response-sign']
+    expect(header).toMatch(/^v3\.e\d+\.[0-9a-f]{64}$/)
+    expect(
+      verifyHeaderV3({
+        header,
+        bodyText: JSON.stringify(anonBody),
+        nonce: NONCE,
+        status: 200,
+        method: 'POST',
+        path: '/auth/otp/verify',
+        keyKind: 'device',
+      }),
+    ).toBe(true)
+  })
+
+  it('sign-free（refresh）+ accept-v3 + policy.signFree + 签名 cookie + X-Nonce + aesKey → v3 设备签', async () => {
+    const refreshBody = { data: { accessToken: 'at' }, code: 20000, msg: 'response.20000' }
+    const res = await createHarness({
+      path: '/w/v1/auth/refresh',
+      method: 'POST',
+      acceptV3: true,
+      policy: v3Policy({ signFree: true }),
+      signV2: null,
+      deviceCookie: 'd1_abcdef0123456789abcdef0123456789',
+      cacheAesKey: AES_KEY,
+      body: refreshBody,
+    }).run()
+    const header = res.headers['x-response-sign']
+    expect(header).toMatch(/^v3\.e\d+\.[0-9a-f]{64}$/)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(
+      verifyHeaderV3({
+        header,
+        bodyText: JSON.stringify(refreshBody),
+        nonce: NONCE,
+        status: 200,
+        method: 'POST',
+        path: '/auth/refresh',
+        keyKind: 'device',
+      }),
+    ).toBe(true)
+  })
+
+  it('sign-free：policy off / 缺 X-Nonce / 缺设备 cookie / 缺 aesKey / 非白名单 → 不签', async () => {
+    const base = {
+      path: '/w/v1/auth/refresh',
+      method: 'POST',
+      acceptV3: true,
+      signV2: null,
+      deviceCookie: 'd1_abcdef0123456789abcdef0123456789',
+      cacheAesKey: AES_KEY,
+    }
+    expect(
+      (await createHarness({ ...base, policy: v3Policy({ signFree: false }) }).run()).headers[
+        'x-response-sign'
+      ],
+    ).toBeUndefined()
+    expect(
+      (
+        await createHarness({
+          ...base,
+          policy: v3Policy({ signFree: true }),
+          nonceHeader: '',
+        }).run()
+      ).headers['x-response-sign'],
+    ).toBeUndefined()
+    expect(
+      (
+        await createHarness({
+          ...base,
+          deviceCookie: undefined,
+          policy: v3Policy({ signFree: true }),
+        }).run()
+      ).headers['x-response-sign'],
+    ).toBeUndefined()
+    expect(
+      (
+        await createHarness({
+          ...base,
+          cacheAesKey: undefined,
+          policy: v3Policy({ signFree: true }),
+        }).run()
+      ).headers['x-response-sign'],
+    ).toBeUndefined()
+    expect(
+      (
+        await createHarness({
+          ...base,
+          path: '/w/v1/auth/signout',
+          policy: v3Policy({ signFree: false }),
+        }).run()
+      ).headers['x-response-sign'],
+    ).toBeUndefined()
+  })
+
+  it('sign-free 错误壳不签；旧端（无 accept）不签', async () => {
+    const errRes = await createHarness({
+      path: '/w/v1/auth/refresh',
+      method: 'POST',
+      acceptV3: true,
+      policy: v3Policy({ signFree: true, errorShell: true }),
+      signV2: null,
+      deviceCookie: 'd1_abcdef0123456789abcdef0123456789',
+      cacheAesKey: AES_KEY,
+      body: { data: null, code: 40101, msg: 'expired', requestId: 'r' },
+    }).run()
+    expect(errRes.headers['x-response-sign']).toBeUndefined()
+
+    const legacyRes = await createHarness({
+      path: '/w/v1/auth/refresh',
+      method: 'POST',
+      policy: v3Policy({ signFree: true }),
+      signV2: null,
+      deviceCookie: 'd1_abcdef0123456789abcdef0123456789',
+      cacheAesKey: AES_KEY,
+    }).run()
+    expect(legacyRes.headers['x-response-sign']).toBeUndefined()
   })
 })

@@ -33,6 +33,9 @@ declare global {
       SIGN_V2_REQUIRED_PATHS?: string
       SIGN_V2_SHADOW_SAMPLE_RATE?: string
 
+      /* 可选：Sign v3（off / observe / prefer / required，默认 off）；v2 保持兼容 */
+      SIGN_V3_MODE?: string
+
       APP_I18N_FALLBACK: string
 
       APP_NAME: string

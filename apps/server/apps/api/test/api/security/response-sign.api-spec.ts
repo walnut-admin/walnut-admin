@@ -28,6 +28,8 @@ import { createApiApp } from '../helpers/create-api-app'
 const RESPONSE_SIGN_HEADER = 'x-response-sign'
 const EPOCH_MS = 12 * 60 * 60 * 1000
 const ENVELOPE_PATTERN = /^v2\.(e\d+)\.([0-9a-f]{64})$/
+const V3_ENVELOPE_PATTERN = /^v3\.(e\d+)\.([0-9a-f]{64})$/
+const RESPONSE_SIGN_POLICY_KEY = 'auth.response-sign.runtime'
 
 function verifyResponseSign(input: {
   header: string | undefined
@@ -65,6 +67,61 @@ function verifyResponseSign(input: {
   return expected === hmac ? { ok: true } : { ok: false, reason: 'bad-signature' }
 }
 
+/** 测试侧独立 v3 验签（resp-v3：METHOD + 归一化 path + nonce + status + bodyHash）。 */
+function verifyResponseSignV3(input: {
+  header: string | undefined
+  rawBody: string
+  nonce: string
+  status: number
+  method: string
+  path: string
+  aesKey: string
+  sessionKey?: string
+  keyKind?: 'session' | 'device'
+  now?: number
+}): { ok: boolean; reason?: string } {
+  const matched = V3_ENVELOPE_PATTERN.exec(input.header ?? '')
+  if (matched === null) return { ok: false, reason: 'malformed' }
+  const kid = matched[1]!
+  const hmac = matched[2]!
+  const epoch = Number(kid.slice(1))
+  const nowEpoch = Math.floor((input.now ?? Date.now()) / EPOCH_MS)
+  if (Math.abs(nowEpoch - epoch) > 1) return { ok: false, reason: 'epoch-out-of-window' }
+  const key =
+    input.keyKind === 'device'
+      ? Buffer.from(
+          hkdfSync(
+            'sha256',
+            createHash('sha256').update(Buffer.from(input.aesKey, 'utf8')).digest(),
+            Buffer.from(input.aesKey, 'utf8'),
+            Buffer.from(`walnut-reqsign-v2:anon:resp:${epoch}`, 'utf8'),
+            32,
+          ),
+        )
+      : Buffer.from(
+          hkdfSync(
+            'sha256',
+            createHash('sha256')
+              .update(Buffer.from(input.sessionKey ?? '', 'base64'))
+              .digest(),
+            Buffer.from(input.aesKey, 'utf8'),
+            Buffer.from(`walnut-reqsign-v2:resp:${epoch}`, 'utf8'),
+            32,
+          ),
+        )
+  const method = input.method.toUpperCase()
+  const path = input.path.toLowerCase()
+  const bodyHash = createHash('sha256').update(input.rawBody, 'utf8').digest('hex')
+  const raw =
+    `resp-v3\n${Buffer.byteLength(method, 'utf8')}:${method}\n` +
+    `${Buffer.byteLength(path, 'utf8')}:${path}\n` +
+    `${Buffer.byteLength(input.nonce, 'utf8')}:${input.nonce}\n` +
+    `${Buffer.byteLength(String(input.status), 'utf8')}:${input.status}\n` +
+    `64:${bodyHash}\n`
+  const expected = createHmac('sha256', key).update(raw, 'utf8').digest('hex')
+  return expected === hmac ? { ok: true } : { ok: false, reason: 'bad-signature' }
+}
+
 describe('高价值响应签名 X-Response-Sign（真实 HTTP / 隔离 PG+Redis）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
@@ -83,11 +140,30 @@ describe('高价值响应签名 X-Response-Sign（真实 HTTP / 隔离 PG+Redis�
     fixture = await registerRootUserFixture(app, api.pgDataSource, `resp-sign-${seed8}`)
     api.setAuth(await performHttpOpaqueLogin(api, app, fixture))
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round12 响应签 v3 策略：v3=prefer + errorShell + signFree（匿名在单测覆盖）。
+    // 直接写 Policy Center 权威表（与其它 API spec 同款 fixture 手法）；拦截器快照 15s TTL 首次读取即命中。
+    await api.pgDataSource.query(
+      `INSERT INTO sys_policy_value (policy_key, value, version) VALUES ($1, $2::jsonb, 1)
+       ON CONFLICT (policy_key) DO UPDATE SET value = EXCLUDED.value, version = sys_policy_value.version + 1`,
+      [
+        RESPONSE_SIGN_POLICY_KEY,
+        JSON.stringify({
+          v3: 'prefer',
+          errorShell: true,
+          anonymous: true,
+          signFree: true,
+          extraPaths: [],
+        }),
+      ],
+    )
   })
 
   afterAll(async () => {
     if (api !== undefined) {
       const pg = api.pgDataSource
+      await pg.query('DELETE FROM sys_policy_value WHERE policy_key = $1', [
+        RESPONSE_SIGN_POLICY_KEY,
+      ])
       await pg.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
       await pg.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await cleanupRootUserFixture(pg, fixture)
@@ -239,5 +315,105 @@ describe('高价值响应签名 X-Response-Sign（真实 HTTP / 隔离 PG+Redis�
     expect(body.code).not.toBe(20000)
     expect(res.headers[RESPONSE_SIGN_HEADER]).toBeUndefined()
     expect(res.headers['cache-control']).not.toBe('no-store')
+  })
+
+  it('accept-v3 + policy v3=prefer → GET /auth/sessions 响应 v3.<e-epoch>.<hmac>（method+path 绑定）+ no-store', async () => {
+    const res = await api.root('GET', api.apiPath('/auth/sessions'), undefined, {
+      'X-Response-Sign-Version': '3',
+    })
+    expectOk(res, 'v3 list sessions')
+    const sign = api.lastSignHeaders
+    const auth = api.getAuth()
+    expect(sign['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
+    expect(sign['X-Sign-Version']).toBe('2')
+    const header = res.headers[RESPONSE_SIGN_HEADER]
+    expect(header).toMatch(/^v3\.e\d+\.[0-9a-f]{64}$/)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(
+      verifyResponseSignV3({
+        header,
+        rawBody: res.text,
+        nonce: sign['X-Nonce']!,
+        status: res.status,
+        method: 'GET',
+        path: '/auth/sessions',
+        sessionKey: auth!.sessionKey,
+        aesKey: api.handshakeAesKey,
+      }),
+    ).toEqual({ ok: true })
+    // 改 method / 改 path / 改 nonce / 改 body 任一 → 验签失败（v3 新增绑定）。
+    for (const tampered of [
+      { method: 'POST' },
+      { path: '/auth/keys' },
+      { nonce: 'ffffffffffffffffffffffffffffffff' },
+      { rawBody: `${res.text} ` },
+    ]) {
+      expect(
+        verifyResponseSignV3({
+          header,
+          rawBody: res.text,
+          nonce: sign['X-Nonce']!,
+          status: res.status,
+          method: 'GET',
+          path: '/auth/sessions',
+          sessionKey: auth!.sessionKey,
+          aesKey: api.handshakeAesKey,
+          ...tampered,
+        }).ok,
+      ).toBe(false)
+    }
+    // 同路径不带 accept → 仍是 v2（旧端零变化）。
+    const legacy = await api.root('GET', api.apiPath('/auth/sessions'))
+    expectOk(legacy, 'legacy list sessions')
+    expect(legacy.headers[RESPONSE_SIGN_HEADER]).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+  })
+
+  it('accept-v3 + policy.errorShell：开发态错误壳带 _devMsg → 安全闸不签；body/status 原样', async () => {
+    // 集成测试 NODE_ENV=development：统一异常壳恒带 `_devMsg`（内部诊断）。R2 的安全闸必须跳过它；
+    // 生产态（无 `_devMsg`）的 4xxxx 安全壳签 v3 由 server interceptor 单测 + request transport 测试覆盖。
+    const roleId = randomUUID()
+    const res = await api.root(
+      'PATCH',
+      api.apiPath(`/system/user/me/role/switch/${roleId}`),
+      undefined,
+      { 'X-Response-Sign-Version': '3' },
+    )
+    const body = bodyOf<{ code?: number; data?: unknown }>(res)
+    expect(body.code).not.toBe(20000)
+    expect(
+      typeof body.code === 'number' &&
+        Number.isInteger(body.code) &&
+        body.code >= 40000 &&
+        body.code < 50000,
+    ).toBe(true)
+    expect(body.data).toBeNull()
+    expect(typeof (body as { _devMsg?: unknown })._devMsg).toBe('string')
+    const header = res.headers[RESPONSE_SIGN_HEADER]
+    expect(header).toBeUndefined()
+    expect(res.headers['cache-control']).not.toBe('no-store')
+  })
+
+  it('accept-v3 sign-free POST /auth/refresh → kRespDevice v3 签（anon:resp 域）且可验', async () => {
+    // 放最后：refresh 会轮换 RT（旧 AT 不再复用）。
+    const res = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
+      'X-Response-Sign-Version': '3',
+    })
+    expectOk(res, 'v3 sign-free refresh')
+    const sign = api.lastSignHeaders
+    const header = res.headers[RESPONSE_SIGN_HEADER]
+    expect(header).toMatch(/^v3\.e\d+\.[0-9a-f]{64}$/)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(
+      verifyResponseSignV3({
+        header,
+        rawBody: res.text,
+        nonce: sign['X-Nonce']!,
+        status: res.status,
+        method: 'POST',
+        path: '/auth/refresh',
+        aesKey: api.handshakeAesKey,
+        keyKind: 'device',
+      }),
+    ).toEqual({ ok: true })
   })
 })

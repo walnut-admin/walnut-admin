@@ -377,6 +377,8 @@ export type BusinessEvent =
       phase: 'verified' | 'failed'
       /** 失败原因（不含 body / 密钥 / 签名）；verified 时缺省。 */
       reason?: string
+      /** R2：错误壳验签（verify-if-present）带 `error`；成功响应不带该字段（保持旧事件形状）。 */
+      scope?: 'error'
       method?: string
       path?: string
     }
@@ -577,7 +579,27 @@ export interface BusinessRuntimeOptions {
    * 不 refresh / 不清态）。缺省 = 不校验（旧测试 / 回滚端）；生产三端组合根默认接 `enforce`。
    */
   responseSign?: ResponseSignPort
+  /**
+   * 响应签 v3 协商模式（配合 `responseSign` 端口；组合根须与 verifier 的 `accept` 用同一常量）：
+   * - `off`（默认）：不发 `X-Response-Sign-Version`，只按现状验 v2（旧端零变化）；
+   * - `prefer`：发 accept `3`；响应带 v3 头则验 v3，否则 v2 / 无头放行（白名单缺头仍 fail-closed）；
+   * - `required`：发 accept `3`；只接受 v3（v2 头 → `version-downgrade`）；匿名/sign-free 设备白名单
+   *   缺头也 fail-closed。
+   * 灰度顺序：先服务端 policy `v3:'prefer'`，再客户端 `prefer`，最后 `required`；回滚反向。
+   */
+  responseSignAccept?: ResponseSignAcceptMode
 }
+
+/** 响应签 v3 协商模式（客户端编译期常量 / 单测可注入）。 */
+export type ResponseSignAcceptMode = 'off' | 'prefer' | 'required'
+
+/**
+ * 本次已发请求的响应签「签名因子」：
+ * - `dual-factor` / `session-key` → 响应密钥域 kResp（sessionKey+aesKey）；
+ * - `single-factor`（v2 anon / v3-pre pk1）→ kRespDevice（aesKey 域）；
+ * - `none`（sign-free / 未签）→ 若命中设备白名单用 kRespDevice，否则不要求。
+ */
+export type ResponseSignFactor = 'dual-factor' | 'single-factor' | 'session-key' | 'none'
 
 export interface TransportResponse {
   status: number
@@ -598,6 +620,10 @@ export interface TransportResponse {
   requestSignV2?: boolean
   /** 本次实际发出的请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；响应仍 `v2.<e-epoch>`。 */
   requestSignV3?: boolean
+  /** 本次已发请求的签名因子（决定响应验签密钥域：kResp / kRespDevice）。 */
+  requestSignFactor?: ResponseSignFactor
+  /** 已发请求带 `X-Response-Sign-Version: 3`（accept-v3）。 */
+  responseSignAcceptVersion?: '3'
 }
 
 /** 响应签名校验输入（runtime 在成功信封解包后、字段解密前调用端口）。 */
@@ -616,6 +642,10 @@ export interface ResponseSignCheck {
    * 缺头 / kid 不匹配同样 fail-closed（服务端按请求 `X-Timestamp` 推导响应 kid `e<epoch>`）。
    */
   requestSignV3?: boolean
+  /** 本次已发请求的签名因子（缺省：v3→session-key / v2→dual-factor / 其它 none）。 */
+  requestSignFactor?: ResponseSignFactor
+  /** 已发请求带 `X-Response-Sign-Version: 3`。 */
+  responseSignAcceptVersion?: '3'
 }
 
 /** 响应签名校验结果：`failure !== null` 必须 fail-closed；`verified` 仅表示实际验签通过。 */

@@ -4,7 +4,7 @@ import { createHash, createHmac, hkdfSync } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { createFetchHttpClient } from '../fetch-client'
 import { createTestSigningPort } from './test-signing'
-import { createRecordingFetch, createTestStore } from './test-utils'
+import { createRecordingFetch, createTestStore, headerOf } from './test-utils'
 
 /**
  * mobile-app 响应签名端到端（Round7 task-54）：真实 `createFetchHttpClient` 组合根 +
@@ -36,6 +36,41 @@ function signResponse(bodyText: string, nonce = NONCE): string {
   const bodyHash = createHash('sha256').update(bodyText, 'utf8').digest('hex')
   const raw = `resp-v2\n${Buffer.byteLength(nonce, 'utf8')}:${nonce}\n3:200\n64:${bodyHash}\n`
   return `v2.${KID}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
+}
+
+function signResponseV3(
+  bodyText: string,
+  options: { keyKind?: 'session' | 'device'; method?: string; path?: string; nonce?: string } = {},
+): string {
+  const nonce = options.nonce ?? NONCE
+  const aesKeyBytes = Buffer.from(AES_KEY, 'utf8')
+  const key =
+    options.keyKind === 'device'
+      ? Buffer.from(
+          hkdfSync(
+            'sha256',
+            createHash('sha256').update(aesKeyBytes).digest(),
+            aesKeyBytes,
+            Buffer.from(`walnut-reqsign-v2:anon:resp:${EPOCH}`, 'utf8'),
+            32,
+          ),
+        )
+      : Buffer.from(
+          hkdfSync(
+            'sha256',
+            createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest(),
+            aesKeyBytes,
+            Buffer.from(`walnut-reqsign-v2:resp:${EPOCH}`, 'utf8'),
+            32,
+          ),
+        )
+  const method = (options.method ?? 'GET').toUpperCase()
+  const path = (options.path ?? PATH).toLowerCase()
+  const bodyHash = createHash('sha256').update(bodyText, 'utf8').digest('hex')
+  const raw =
+    `resp-v3\n${Buffer.byteLength(method)}:${method}\n${Buffer.byteLength(path)}:${path}\n` +
+    `${Buffer.byteLength(nonce)}:${nonce}\n3:200\n64:${bodyHash}\n`
+  return `v3.${KID}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
 }
 
 function responseWith(bodyText: string, signHeader?: string): Response {
@@ -172,5 +207,81 @@ describe('mobile-app 响应签名（X-Response-Sign）', () => {
       language: () => 'zh_CN',
     })
     await expect(client.get({ url: PATH })).resolves.toEqual({ ok: true })
+  })
+
+  it('响应签 v3（偏好模式）：v3 会话信封 + resp-v3 响应 → 验签通过；请求带 accept 头', async () => {
+    const { store } = createTestStore({ realm: 'app', withSession: true, sessionKey: SESSION_KEY })
+    const base = createTestSigningPort({
+      store,
+      now: () => NOW,
+      nonce: () => NONCE,
+      material: { aesKey: AES_KEY },
+    })
+    const signing: MobileSigningPort = {
+      ...base,
+      peekSignMaterial: () => base.material,
+      async sign() {
+        return {
+          'X-Sign-Version': '3',
+          'X-Sign': `v3.sk1-${'A'.repeat(16)}.${'a'.repeat(86)}`,
+          'X-Nonce': NONCE,
+          'X-Timestamp': String(NOW),
+        }
+      },
+    }
+    const recording = createRecordingFetch(() => responseWith(OK_BODY, signResponseV3(OK_BODY)))
+    const client = createFetchHttpClient({
+      baseURL: 'http://api.test',
+      sessionStore: store,
+      fetch: recording.fetch,
+      now: () => NOW,
+      nonce: () => NONCE,
+      signing,
+      language: () => 'zh_CN',
+      responseSignAccept: 'prefer',
+    })
+    await expect(client.get({ url: PATH })).resolves.toEqual({ ok: true })
+    expect(recording.calls).toHaveLength(1)
+    expect(headerOf(recording.calls[0]!, 'X-Response-Sign-Version')).toBe('3')
+  })
+
+  it('r4 sign-free refresh：accept=prefer + 设备绑定 v3 响应（kRespDevice，用 peekSignMaterial aesKey）→ 通过', async () => {
+    const refreshBody = JSON.stringify({
+      code: 20000,
+      data: { accessToken: 'at-new', refreshToken: 'rt-new' },
+      msg: 'response.20000',
+    })
+    const { store } = createTestStore({ realm: 'app', withSession: true, sessionKey: SESSION_KEY })
+    const base = createTestSigningPort({
+      store,
+      now: () => NOW,
+      nonce: () => NONCE,
+      material: { aesKey: AES_KEY },
+    })
+    const signing: MobileSigningPort = { ...base, peekSignMaterial: () => base.material }
+    const recording = createRecordingFetch((call) =>
+      responseWith(
+        refreshBody,
+        signResponseV3(refreshBody, {
+          keyKind: 'device',
+          method: 'POST',
+          path: '/auth/refresh',
+          nonce: headerOf(call, 'X-Nonce') ?? NONCE,
+        }),
+      ),
+    )
+    const client = createFetchHttpClient({
+      baseURL: 'http://api.test',
+      sessionStore: store,
+      fetch: recording.fetch,
+      now: () => NOW,
+      nonce: () => NONCE,
+      signing,
+      language: () => 'zh_CN',
+      responseSignAccept: 'prefer',
+    })
+    await client.refresh()
+    expect(recording.calls.length).toBeGreaterThanOrEqual(1)
+    expect(headerOf(recording.calls[0]!, 'X-Response-Sign-Version')).toBe('3')
   })
 })

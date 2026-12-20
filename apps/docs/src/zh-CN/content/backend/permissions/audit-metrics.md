@@ -167,6 +167,8 @@ flowchart LR
 - `walnut_auth_sign_responses_total{result="error"}` 应接近 0；`signed` / `skipped` 用于确认白名单响应确实被签、排除项未被误签（对照响应签拦截器日志与真实 API `response-sign.api-spec.ts` / 四端 E2E）。
 - `client_type` 只接受 contract 的端枚举 + `unknown`；`version` 只接受 `1` / `2` + `unknown`；`reason` 只接受固定集合（定义在 `apps/server/libs/observability/src/metrics/metrics.const.ts`，单测机械对账）。**不把 path / route / 用户输入 / 异常消息写进标签**。
 
+**Round12 第二批 ①（响应签 v3 / 错误壳 / 设备绑定）**：`walnut_auth_sign_responses_total{result}` **契约不变**（仍只有 `signed` / `skipped` / `error`，不新增标签）：v3 成功响应、4xxxx 安全错误壳签成功、R4 匿名 / sign-free 设备绑定签成功都计 `signed`；不签（非目标路径 / 5xxxx / 不安全壳 / 缺 nonce / 缺设备材料 / `@FreeResponse` 等）计 `skipped`；派生 / 写头失败计 `error`，发送点失败不阻断业务。区分 v3 / 错误壳 / 匿名 / sign-free 目前只靠受控 debug 日志的 `version` / `kind`（`success` | `error-shell`）/ `rule`（`shared` 规则 id / `extra:` / `policy-extra:` / `device:anonymous` / `device:sign-free`），**不进指标标签**；如日后要按版本 / 形态分桶，另立新 counter 并同步 `metrics.const.ts` / 单测 / 监控表达式 / 文档。响应签日志仍不落 path 原值 / body / 密钥 / 签名（path 走 `digestLogIdentifier`）。
+
 **标签 cardinality 硬规则**：
 
 - 只允许枚举 / 受控值：`realm`（2）、`client_type`（4 + `unknown`）、`method`（contract 登录类型）、`factor`（`totp` / `webauthn` / `backup_code` / `unknown`）、`result` / `code` / `scope` / `source` / `version` / `reason`（固定集合；sign 指标的 `version` 仅 `1` / `2` / `unknown`，`result` 为受控枚举）。

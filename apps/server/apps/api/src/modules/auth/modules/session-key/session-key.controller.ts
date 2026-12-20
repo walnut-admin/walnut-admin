@@ -29,6 +29,7 @@ import {
   resolveSignDeviceSource,
   WalnutAdminDecoratorThrottle,
   WalnutAdminDecoratorUser,
+  WalnutAdminGuardMFAFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { AuthRoutes } from '@walnut/contract'
@@ -36,8 +37,10 @@ import { AuthRoutes } from '@walnut/contract'
 /**
  * 会话 P-256（Sign v3）公钥生命周期（ADR 0055 §5.1）：
  * challenge / register / status 为 SignFree（尚无可用 v3 key / 只读）；rotate / revoke 走正常
- * 签名链。全部 `@AuthenticatedOnly()` + 设备绑定（`resolveSignDeviceSource`），不 MFAFree /
- * DeviceFree / RiskFree / CapFree / LockFree；realm 接受 admin / app，四端均可用。
+ * 签名链。全部 `@AuthenticatedOnly()` + 设备绑定（`resolveSignDeviceSource`），不 DeviceFree /
+ * RiskFree / CapFree / LockFree；realm 接受 admin / app，四端均可用。
+ * status 额外 MFAFree（只读、不登记；MFA-pending 可安全读取，registration.allowed=false）；
+ * challenge / register / rotate / revoke 仍受 MFA guard 保护（MFA-pending 不能登记 sk1）。
  * 身份取 AT、设备取 `resolveSignDeviceSource`；不信任 body/头里的 userId / sid / deviceId。
  * LINK: apps/docs/src/zh-CN/content/adr/0055-session-p256-v3-request-signing.md
  */
@@ -135,6 +138,7 @@ export class AuthSessionKeyController {
   @Get('status')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardSignFree()
+  @WalnutAdminGuardMFAFree()
   @ApiWalnutOkResponse({
     description:
       'Current session P-256 key status, registration precheck and server sign version capabilities',

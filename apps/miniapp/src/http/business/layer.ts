@@ -41,7 +41,7 @@ import {
   readWalnutRequestOptions,
 } from './policy'
 import { createMiniAppEnvPort, createMiniAppSigner } from './request'
-import { createMiniAppResponseSign } from './response-sign'
+import { createMiniAppResponseSign, MINIAPP_RESPONSE_SIGN_V3_MODE } from './response-sign'
 import { createMiniAppSessionPort } from './session'
 import { notifyMiniAppSignRecoveryRequired } from './sign-recovery'
 import { createMiniAppTransforms, createServerRsaPubKeyLoader } from './transforms'
@@ -224,6 +224,8 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     revokeServerSession,
     // 高价值响应签名校验（X-Response-Sign）：白名单 v2 dual-factor 成功响应缺头 / 验签失败 → fail-closed。
     responseSign: createMiniAppResponseSign(),
+    // 响应签 v3 协商（默认 off；灰度改常量）：accept 3 → 服务端按 policy 签 resp-v3。
+    responseSignAccept: MINIAPP_RESPONSE_SIGN_V3_MODE,
     codeOverrides: MINIAPP_CODE_OVERRIDES,
     endpoints: MINIAPP_ENDPOINTS,
     // Sign v3 自愈端口（40125 ensure → 重放；40129 / v3 40112 旧服务端 → auto 回退 v2 重放；
@@ -310,6 +312,10 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
           // `readSentResponseSignContext` 已识别 v3 并推导期望响应 kid（按 X-Timestamp 的
           // `e<epoch>`）；这里透传给 runtime → response-sign 的白名单缺头 fail-closed。
           ...(sent.requestSignV3 === true ? { requestSignV3: true } : {}),
+          requestSignFactor: sent.requestSignFactor,
+          ...(sent.responseSignAcceptVersion === undefined
+            ? {}
+            : { responseSignAcceptVersion: sent.responseSignAcceptVersion }),
         },
         { method, path, policy, state, source: config },
       ),
