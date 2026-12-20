@@ -7,6 +7,7 @@ export {
   getWalnutAdminDeviceId,
   getWalnutAdminDeviceIdWithSource,
   getWalnutAdminHeaderDeviceId,
+  getWalnutAdminNativeRefreshTokenJti,
   getWalnutAdminRefreshTokenJti,
   getWalnutAdminRefreshTokenJtiWithSource,
   type IWalnutAdminDeviceIdResolution,

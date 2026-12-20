@@ -588,6 +588,26 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     expect(rotated.data?.refreshToken).not.toBe(mobile!.refreshToken)
   })
 
+  it('已撤销 mobile-app RT + servicewechat Referer：origin 原生刷新通道放行 → 40102 + meta.revokeReason（非 40000）', async () => {
+    const mobileEmail = `policy-app-${seed8}-m3@example.com`
+    const mobile = await loginAppViaOtp(clientB, 'mobile-app', mobileEmail)
+    expect(mobile).not.toBeNull()
+    await pg().query(
+      `UPDATE auth_refresh_token SET revoked = true, revoke_reason = 'userKickOther' WHERE jti = $1`,
+      [mobile!.refreshToken],
+    )
+
+    const revoked = await refreshNative(clientB, 'mobile-app', mobile!.refreshToken, {
+      Referer: 'https://servicewechat.com/wx9028775f9f42e6aa/devtools/page-frame.html',
+      Origin: 'https://servicewechat.com',
+    })
+
+    expect(revoked.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED)
+    expect(bodyOf<{ meta?: { revokeReason?: string } }>(revoked.res).meta?.revokeReason).toBe(
+      'userKickOther',
+    )
+  })
+
   it('absolute_ttl_seconds：登录写入会话绝对上限；mid-session 改策略与 refresh 不重置，重登才生效', async () => {
     const fixture = ttlFixture
     const TOLERANCE_MS = 15_000

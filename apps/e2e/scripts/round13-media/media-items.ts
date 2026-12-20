@@ -125,7 +125,7 @@ export const ITEMS: MediaItem[] = [
     'login-page',
     ['miniapp/flows/login/01-login.png'],
     'miniapp：登录页（真 DevTools + 当前 HEAD 构建；验证码 / 密码登录）',
-    { capturedAt: '2026-12-21T01:16:00+08:00', sourceRun: 'round13-media-miniapp' },
+    { capturedAt: '2026-12-21T01:36:00+08:00', sourceRun: 'round13-media-miniapp' },
   ),
   flow(
     'mp-flow-login-mfa',
@@ -134,7 +134,7 @@ export const ITEMS: MediaItem[] = [
     'mfa-step',
     ['miniapp/flows/login/02-mfa-step.png'],
     'miniapp：MFA 步骤（TOTP / 备用码；真 DevTools）',
-    { capturedAt: '2026-12-21T01:16:00+08:00', sourceRun: 'round13-media-miniapp' },
+    { capturedAt: '2026-12-21T01:36:00+08:00', sourceRun: 'round13-media-miniapp' },
   ),
   flow(
     'mp-flow-login-home',
@@ -143,7 +143,7 @@ export const ITEMS: MediaItem[] = [
     'home',
     ['miniapp/flows/login/03-home.png'],
     'miniapp：登录成功后的首页（真 DevTools）',
-    { capturedAt: '2026-12-21T01:16:00+08:00', sourceRun: 'round13-media-miniapp' },
+    { capturedAt: '2026-12-21T01:36:00+08:00', sourceRun: 'round13-media-miniapp' },
   ),
   flow(
     'mp-flow-sign-recovery-mfa',
@@ -500,7 +500,7 @@ export const ITEMS: MediaItem[] = [
     {
       kind: 'error',
       code: 40607,
-      capturedAt: '2026-12-21T01:16:00+08:00',
+      capturedAt: '2026-12-21T01:36:00+08:00',
       sourceRun: 'round13-media-miniapp',
       behavior: 'reLaunch pages/device-blocked；无重新检测',
     },
@@ -515,7 +515,7 @@ export const ITEMS: MediaItem[] = [
     {
       kind: 'error',
       code: 40607,
-      capturedAt: '2026-12-21T01:16:00+08:00',
+      capturedAt: '2026-12-21T01:36:00+08:00',
       sourceRun: 'round13-media-miniapp',
       behavior: 'deviceLoginNotice=blocked → 登录页 banner',
     },
@@ -530,7 +530,7 @@ export const ITEMS: MediaItem[] = [
     {
       kind: 'error',
       code: 40607,
-      capturedAt: '2026-12-21T01:16:00+08:00',
+      capturedAt: '2026-12-21T01:36:00+08:00',
       sourceRun: 'round13-media-miniapp',
       behavior: '登录请求 40607 → 回设备页',
     },
@@ -543,7 +543,7 @@ export const ITEMS: MediaItem[] = [
     ['miniapp/flows/device-banned/04-unbanned-relogin-home.png'],
     'miniapp：解禁后重新登录 → 首页',
     {
-      capturedAt: '2026-12-21T01:16:00+08:00',
+      capturedAt: '2026-12-21T01:36:00+08:00',
       sourceRun: 'round13-media-miniapp',
       behavior: '解禁后真实登录恢复',
     },
@@ -558,7 +558,7 @@ export const ITEMS: MediaItem[] = [
     {
       kind: 'error',
       code: 40606,
-      capturedAt: '2026-12-21T01:16:00+08:00',
+      capturedAt: '2026-12-21T01:36:00+08:00',
       sourceRun: 'round13-media-miniapp',
       behavior: 'reLaunch pages/device-locked；有重新检测',
     },
@@ -573,7 +573,7 @@ export const ITEMS: MediaItem[] = [
     {
       kind: 'error',
       code: 40606,
-      capturedAt: '2026-12-21T01:16:00+08:00',
+      capturedAt: '2026-12-21T01:36:00+08:00',
       sourceRun: 'round13-media-miniapp',
       behavior: '重新检测 → 仍 40606 → 留锁定页',
     },
@@ -586,9 +586,24 @@ export const ITEMS: MediaItem[] = [
     ['miniapp/flows/device-locked/03-unlocked-retry-recovered.png'],
     'miniapp：解锁后重新检测 → 回首页（恢复）',
     {
-      capturedAt: '2026-12-21T01:16:00+08:00',
+      capturedAt: '2026-12-21T01:36:00+08:00',
       sourceRun: 'round13-media-miniapp',
       behavior: '解锁后重新检测 → reLaunch 首页',
+    },
+  ),
+  flow(
+    'mp-40102-userKickOther-banner',
+    'miniapp',
+    'errors',
+    '40102-revoked-userKickOther-banner',
+    ['miniapp/errors/40102-revoked-userKickOther-banner.png'],
+    'miniapp：40102 + meta.revokeReason=userKickOther → 登录页一次性原因 banner（真 DevTools；revoked RT refresh）',
+    {
+      kind: 'error',
+      code: 40102,
+      capturedAt: '2026-12-21T01:36:00+08:00',
+      sourceRun: 'round13-media-miniapp',
+      behavior: 'refresh 40102+meta.userKickOther → 登录页 banner（force-quit / 已在其他设备登录）',
     },
   ),
 
@@ -739,14 +754,6 @@ export const NOT_CAPTURED: Array<{
     area: '40119 step-up 页',
     reason: '未在 native 真机触发敏感接口 40119',
     alternative: '单测（error-p2 / error-presentation）；Web 有 VerifyAuth 弹窗截图',
-  },
-  {
-    id: 'nc-40102-native',
-    surface: 'miniapp',
-    area: '40102 各 revokeReason 登录页 banner（miniapp）',
-    reason:
-      'mobile 已真采 userKickOther；miniapp 用同一注入（撤 RT 墓碑 + 清 AUTH:SESSIONS）后落登录页但无 notice，未采到 banner（见报告「发现/待查」）',
-    alternative: '端单测 / 组件测试；Web updatePass 与 mobile userKickOther 真实 banner 截图',
   },
   {
     id: 'nc-oauth-qr-loopback-webauthn',

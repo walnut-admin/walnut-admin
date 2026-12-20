@@ -1,6 +1,6 @@
 {
   "schema": "round13-evidence-v1",
-  "generatedAt": "2026-12-20T17:23:03.589Z",
+  "generatedAt": "2026-12-20T17:38:16.678Z",
   "commit": "ref: refs/heads/feat/round12-v3-full-flow",
   "branch": "feat/round12-v3-full-flow",
   "environment": "e2e/default stage stack (3001/4173) · WeChat DevTools · Android AVD",
@@ -142,10 +142,10 @@
       ],
       "requiresUI": true,
       "status": "captured",
-      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
-      "sha256": ["d968086f456e9bacd35102266c87bc98972cf39ce8b3b61ae58d97c602252116"],
-      "bytes": [43131]
+      "sha256": ["6b003c8794b26ae304226857128a68b0cc697d5dbfe0f0b3bf4c69cb30183967"],
+      "bytes": [43206]
     },
     {
       "id": "mp-flow-login-mfa",
@@ -168,10 +168,10 @@
       ],
       "requiresUI": true,
       "status": "captured",
-      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
-      "sha256": ["11832d6734d553ececeff0ee072147ce96d35ca615122794815d9691222986b8"],
-      "bytes": [51941]
+      "sha256": ["ae79be2f0c1aeb6a3d614049ad0347128a60e45ed90b5783afa83ac8068584e5"],
+      "bytes": [51981]
     },
     {
       "id": "mp-flow-login-home",
@@ -194,10 +194,10 @@
       ],
       "requiresUI": true,
       "status": "captured",
-      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
-      "sha256": ["8ccb351398f3f920157bfc6c955ddb5882f4675f2c5f7e187e488d4a0bc30dc4"],
-      "bytes": [40037]
+      "sha256": ["b96ddb09fb1081a14c6167b22a90495682591131641a013fbeb9a17d195924e7"],
+      "bytes": [40117]
     },
     {
       "id": "mp-flow-sign-recovery-mfa",
@@ -922,10 +922,10 @@
       ],
       "requiresUI": true,
       "status": "captured",
-      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
-      "sha256": ["cd2835aa557f0c6670f9318336a0f40470a639628fe97371307ccdd301df942b"],
-      "bytes": [67398]
+      "sha256": ["361c916db89cf6e3ffb72cc2c0f78513046ae91922f6d9f041f7f907e43f08d9"],
+      "bytes": [67572]
     },
     {
       "id": "mp-40607-blocked-login-notice",
@@ -948,10 +948,10 @@
       ],
       "requiresUI": true,
       "status": "captured",
-      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
-      "sha256": ["e6ec2320e309637f3d5edd9578f061c14c025eae283ce1330af2e5a3607c570c"],
-      "bytes": [56421]
+      "sha256": ["cbb15206ee0c97c2b0d8023e2508563dd1c95f479c61d6203f0b4b97d0bf0efe"],
+      "bytes": [56554]
     },
     {
       "id": "mp-40607-relogin-blocked",
@@ -974,10 +974,10 @@
       ],
       "requiresUI": true,
       "status": "captured",
-      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
-      "sha256": ["cd2835aa557f0c6670f9318336a0f40470a639628fe97371307ccdd301df942b"],
-      "bytes": [67398]
+      "sha256": ["361c916db89cf6e3ffb72cc2c0f78513046ae91922f6d9f041f7f907e43f08d9"],
+      "bytes": [67572]
     },
     {
       "id": "mp-40607-unbanned-relogin",
@@ -1000,10 +1000,10 @@
       ],
       "requiresUI": true,
       "status": "captured",
-      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
-      "sha256": ["0641f8cba2ce7e48d87f851a4ba2cf33d1a2b13be0f7f20a38dfe88ce30db04a"],
-      "bytes": [40072]
+      "sha256": ["93f4144adea4735f84af4646c8a982c86d32fb5740c4eb4143a125a1e9c942e6"],
+      "bytes": [40174]
     },
     {
       "id": "mp-40606-device-locked",
@@ -1026,10 +1026,10 @@
       ],
       "requiresUI": true,
       "status": "captured",
-      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
-      "sha256": ["eab3f91aceeb84a5708b52380ecb3af8acdc1a3058900c8f87c72e4b4e14b1e5"],
-      "bytes": [71602]
+      "sha256": ["47254f2bb40ed8e93ddbc567c1a4f0160c080e471c37ea6e2d2ff111348359c3"],
+      "bytes": [71739]
     },
     {
       "id": "mp-40606-retry-still-locked",
@@ -1052,10 +1052,10 @@
       ],
       "requiresUI": true,
       "status": "captured",
-      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
-      "sha256": ["a87cd7a49c4c41bd04388fb8b2565a67f4898116474315db522c875a24b40902"],
-      "bytes": [79535]
+      "sha256": ["825ec224a6977205da4ee4803b0cd67988f2111c5990f0337bc9049edf17317b"],
+      "bytes": [79678]
     },
     {
       "id": "mp-40606-unlocked-recovered",
@@ -1078,10 +1078,36 @@
       ],
       "requiresUI": true,
       "status": "captured",
-      "capturedAt": "2026-12-21T01:16:00+08:00",
+      "capturedAt": "2026-12-21T01:36:00+08:00",
       "sourceRun": "round13-media-miniapp",
-      "sha256": ["0641f8cba2ce7e48d87f851a4ba2cf33d1a2b13be0f7f20a38dfe88ce30db04a"],
-      "bytes": [40072]
+      "sha256": ["93f4144adea4735f84af4646c8a982c86d32fb5740c4eb4143a125a1e9c942e6"],
+      "bytes": [40174]
+    },
+    {
+      "id": "mp-40102-userKickOther-banner",
+      "surface": "miniapp",
+      "coversSurfaces": ["miniapp"],
+      "kind": "error",
+      "code": 40102,
+      "flow": "errors",
+      "step": "40102-revoked-userKickOther-banner",
+      "evidenceType": "screenshot",
+      "files": ["miniapp/errors/40102-revoked-userKickOther-banner.png"],
+      "video": null,
+      "caption": "miniapp：40102 + meta.revokeReason=userKickOther → 登录页一次性原因 banner（真 DevTools；revoked RT refresh）",
+      "behavior": "refresh 40102+meta.userKickOther → 登录页 banner（force-quit / 已在其他设备登录）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "capturedAt": "2026-12-21T01:36:00+08:00",
+      "sourceRun": "round13-media-miniapp",
+      "sha256": ["dd54d2b2c0b6137e59ed6f5d23c37573d15d59d0cc234781085c74e3ca3ac961"],
+      "bytes": [52336]
     },
     {
       "id": "mb-40607-device-blocked",
@@ -1317,8 +1343,8 @@
         "codes": [40102, 40103, 40111, 40116, 40117, 40118, 40119, 40604, 40606, 40607, 42900]
       },
       "miniapp": {
-        "items": 12,
-        "codes": [40606, 40607]
+        "items": 13,
+        "codes": [40102, 40606, 40607]
       },
       "mobile": {
         "items": 14,
@@ -1348,13 +1374,6 @@
         "area": "40119 step-up 页",
         "reason": "未在 native 真机触发敏感接口 40119",
         "alternative": "单测（error-p2 / error-presentation）；Web 有 VerifyAuth 弹窗截图"
-      },
-      {
-        "id": "nc-40102-native",
-        "surface": "miniapp",
-        "area": "40102 各 revokeReason 登录页 banner（miniapp）",
-        "reason": "mobile 已真采 userKickOther；miniapp 用同一注入（撤 RT 墓碑 + 清 AUTH:SESSIONS）后落登录页但无 notice，未采到 banner（见报告「发现/待查」）",
-        "alternative": "端单测 / 组件测试；Web updatePass 与 mobile userKickOther 真实 banner 截图"
       },
       {
         "id": "nc-oauth-qr-loopback-webauthn",

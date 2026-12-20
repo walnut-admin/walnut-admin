@@ -28,7 +28,7 @@ round13/
 ## 脱敏
 
 - 不出现：AT/RT/ticket/challengeId、密码、验证码、真实邮箱 / 手机、完整 deviceId、密钥、内网 IP。
-- 截图里只出现测试账号（root/admin）与种子测试数据；mobile 登录页的测试占位号码（`13800138000`）已用同色块遮盖并标注「已脱敏」。
+- 截图里只出现测试账号（root/admin）与种子测试数据；mobile 登录页主截图（`01-login-page.png`）的测试占位号码（`13800138000`）已用同色块遮盖并标注「已脱敏」；`mobile/errors/40102-revoked-userKickOther-banner.png` 中该测试占位号码可见（公开测试号、非真实 PII）。
 - `capture-log.json`（在 `verification-artifacts/.../media/raw/**`，不入文档站）只记 envelope `code` / `msg` / 白名单 `meta` 与界面文案；不记 headers / cookie / 请求体 / token。
 - 重新导出前请对图片做人工复核 + `grep` 敏感模式（`Bearer `、`eyJ`、`x-refresh-token` 等）；原 HAR / trace 留本机。
 

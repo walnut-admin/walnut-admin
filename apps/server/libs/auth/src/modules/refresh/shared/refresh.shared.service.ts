@@ -444,6 +444,30 @@ export class AuthRefreshSharedService {
   }
 
   /**
+   * jti → 会话归属（**包含已撤销行**）—— 仅供 Origin 原生刷新通道证明：revoked 的 40102+revokeReason
+   * 回显依赖 origin guard 放行。不签发 token、不改变终态；调用方仍由 JwtRefreshGuard 返回 40102。
+   * 行不存在 → undefined。
+   */
+  async getRefreshSessionOwnerIncludingRevoked(jti: string): Promise<
+    | {
+        userId: string
+        deviceId: string
+        clientType: IWalnutAdminClientType
+        sessionId: string | null
+      }
+    | undefined
+  > {
+    const row = await this.authRefreshRepo.findByJti(jti)
+    if (!row) return undefined
+    return {
+      userId: row.userId,
+      deviceId: row.deviceId,
+      clientType: row.clientType,
+      sessionId: row.sessionId,
+    }
+  }
+
+  /**
    * @description revoke refresh token for user device
    * 撤销 RT 与删会话**同步**（after-commit）—— 旧实现两者分散在调用方，凡漏一处就出现「RT 已撤销但会话键仍在」或反之的漂移。
    * 同设备可并存多端会话。`options.clientType` 限定撤销范围到该端；

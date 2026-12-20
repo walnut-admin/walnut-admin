@@ -1,4 +1,4 @@
-import { WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
+import { AuthRoutes, WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
 import { ALL_ERROR_CODES } from '@walnut/error-presentation'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -422,6 +422,50 @@ describe('miniapp 全局表现收口（axios 拦截器 → resolver → 页面 /
     expect(notice?.fallback).toContain('强制下线')
     expect(consumeMiniAppSessionEndNotice()).toBeNull()
     expect(peekMiniAppSessionEndNotice()).toBeNull()
+  })
+
+  it('40101 → refresh 返回 40102 + userKickOther（真端同路径）：原因 notice 记录且登录只 reLaunch 一次', async () => {
+    seedSession()
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+    setCurrentRoute('pages/profile/index')
+    vi.spyOn(axiosInstance, 'post').mockImplementation(async (config: unknown) => {
+      const url = (config as { url?: string }).url
+      if (url === AuthRoutes.SIGNOUT) return true
+      if (url === AuthRoutes.REFRESH) {
+        // 模拟嵌套 refresh 请求走完整响应拦截器（真实端路径）：40102 终态 + meta.revokeReason。
+        return (await throughInterceptor(
+          401,
+          envelope(40102, 'refresh expired', { meta: { revokeReason: 'userKickOther' } }),
+          {
+            url: AuthRoutes.REFRESH,
+            method: 'post',
+            headers: {
+              Authorization: 'Bearer current-token',
+              'x-refresh-token': 'current-jti',
+            },
+          },
+        )) as never
+      }
+      return 'unexpected'
+    })
+
+    const error = await throughInterceptor(401, envelope(40101, 'AT expired'), {
+      url: '/system/user/me/profile',
+      headers: { Authorization: 'Bearer current-token' },
+    }).catch((reason: unknown) => reason)
+
+    expect(error).toMatchObject({ code: 40102, sessionEnded: true })
+    expect(getAccessToken()).toBe('')
+    const loginCalls = reLaunch.mock.calls.filter(
+      (call) => (call[0] as { url?: string }).url === '/pages/login/index',
+    )
+    expect(loginCalls).toHaveLength(1)
+    expect(consumeMiniAppSessionEndNotice()).toMatchObject({
+      kind: 'force-quit',
+      reason: 'userKickOther',
+      fallbackTitle: '已在其他设备登录',
+    })
   })
 
   it('40102 + revokeReason=rotate：miniapp 仍回登录，但 present:false → 不记录原因', async () => {

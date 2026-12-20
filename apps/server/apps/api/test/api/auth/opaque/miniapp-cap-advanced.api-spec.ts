@@ -1623,6 +1623,49 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       const after = await miniappRefresh(data2.refreshToken, { capToken: cap4 })
       expect(bodyOf(after).code).toBe(CODE.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED)
     })
+
+    it('已撤销原生 RT + servicewechat Referer：header/body RT 走 origin 原生通道放行 → 40102 + meta.revokeReason（非 40000）', async () => {
+      const user = await createAppUser('mini-origin-revoked', PASSWORD)
+      const session = await signedSessionFor(user.userName, PASSWORD)
+      await pg().query(
+        `UPDATE auth_refresh_token SET revoked = true, revoke_reason = 'userKickOther' WHERE jti = $1`,
+        [session.refreshToken],
+      )
+      const cap = await mintRawCapToken()
+      const referer = 'https://servicewechat.com/wx9028775f9f42e6aa/devtools/page-frame.html'
+
+      // 真 miniapp 通道：RT 只走 x-refresh-token 头（body 为空）；servicewechat Referer 不再被 40000 拦截。
+      const headerChannel = await miniappRequest(
+        'POST',
+        '/auth/refresh',
+        {},
+        {
+          capToken: cap,
+          headers: {
+            [WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN]: session.refreshToken,
+            Referer: referer,
+            Origin: 'https://servicewechat.com',
+          },
+        },
+      )
+      expect(bodyOf(headerChannel).code).toBe(CODE.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED)
+      expect(bodyOf<{ meta?: { revokeReason?: string } }>(headerChannel).meta?.revokeReason).toBe(
+        'userKickOther',
+      )
+
+      // body RT 通道同构（mobile-app 即走此通道）；用同一 miniapp revoked 行验证 origin 豁免。
+      const cap2 = await mintRawCapToken()
+      const bodyChannel = await miniappRequest(
+        'POST',
+        '/auth/refresh',
+        { refreshToken: session.refreshToken },
+        { capToken: cap2, headers: { Referer: referer, Origin: 'https://servicewechat.com' } },
+      )
+      expect(bodyOf(bodyChannel).code).toBe(CODE.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED)
+      expect(bodyOf<{ meta?: { revokeReason?: string } }>(bodyChannel).meta?.revokeReason).toBe(
+        'userKickOther',
+      )
+    })
   })
 
   // ───────────────────────────────────────────────────────────────────────────
