@@ -398,7 +398,7 @@ function applyHistorySuppressions(
   bodyStart: number,
   codeBlocks: readonly CodeBlock[],
 ): HistorySuppression {
-  const suppressed = new Array<boolean>(rawLines.length).fill(false)
+  const suppressed = rawLines.map(() => false)
   const invalidComments: number[] = []
   for (let i = bodyStart; i < rawLines.length; i += 1) {
     if ((masked[i] ?? '').trim() !== '') continue
