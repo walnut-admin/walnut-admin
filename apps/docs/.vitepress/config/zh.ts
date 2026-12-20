@@ -520,6 +520,18 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '0054 请求签名 v2 与设备证明方向',
           link: '/content/adr/0054-request-signing-hardening-v2-and-device-proof',
         },
+        {
+          text: '0055 每会话 P-256 请求签名与 v3',
+          link: '/content/adr/0055-session-p256-v3-request-signing',
+        },
+        {
+          text: '0056 设备身份 SDK',
+          link: '/content/adr/0056-device-identity-sdk',
+        },
+        {
+          text: '0057 Realm × 权限体系收敛',
+          link: '/content/adr/0057-realm-permission-convergence',
+        },
         { text: 'Zod vs class-validator 评估', link: '/content/adr/zod-evaluation' },
       ],
     },

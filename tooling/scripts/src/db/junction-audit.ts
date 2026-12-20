@@ -12,12 +12,10 @@ import { Client } from 'pg'
 import { PreconditionError, ViolationError } from '../lib/errors.ts'
 import { line, out } from '../lib/log.ts'
 import { resolvePgTarget } from './pg-conn.ts'
+import { SAFE_USER_IDS } from './safe-identities.ts'
 
 /** 与 `WalnutAdminConstSafeUserId` 同源（ETL 派生的 v5 uuid，root / developer 账号） */
-export const SAFE_USER_IDS: readonly string[] = [
-  '7323c6ec-322f-588d-bb6a-81a768912c35',
-  'fb053bc0-db73-559f-b01e-6d2f51b1d242',
-] as const
+export { SAFE_USER_IDS } from './safe-identities.ts'
 
 const SAFE_USER_ID_SET = new Set(SAFE_USER_IDS.map(normalizeUuid))
 

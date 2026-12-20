@@ -30,6 +30,13 @@ export const routes: RouteRecordRaw[] = [
     name: 'step-up',
     component: () => import('@/views/step-up/index.vue'),
   },
+  {
+    // R2-B 旧签名密钥丢失恢复：自动 reset 被拒 / 个人资料页入口 push 进入；内联 MFA 或重新登录。
+    // 只对已登录会话可达（未登录由守卫送回登录页）。
+    path: '/sign-recovery',
+    name: 'sign-recovery',
+    component: () => import('@/views/sign-recovery/index.vue'),
+  },
   { path: '/home', name: 'home', component: HomeView },
   {
     path: '/profile',

@@ -1,5 +1,6 @@
 import type { SensitiveChallengeDescriptor } from '@walnut/request/sensitive-challenge'
 import type { AuthFlowEvent, StepUpPort, StepUpResult } from '@walnut/request/types'
+import type { SignRecoveryRequirement } from '@/crypto/sign-recovery'
 import { parseSensitiveChallenge } from '@walnut/request/sensitive-challenge'
 
 /**
@@ -12,6 +13,7 @@ import { parseSensitiveChallenge } from '@walnut/request/sensitive-challenge'
  */
 export const MOBILE_ACCOUNT_LOCKED_ROUTE = 'account-locked'
 export const MOBILE_STEP_UP_ROUTE = 'step-up'
+export const MOBILE_SIGN_RECOVERY_ROUTE = 'sign-recovery'
 export const MOBILE_ACCOUNT_LOCKED_TITLE = '账号已锁定'
 export const MOBILE_ACCOUNT_LOCKED_FALLBACK =
   '账号已被锁定，当前设备暂时无法继续操作。请先解锁账号，再返回登录。'
@@ -23,6 +25,8 @@ export interface MobileHttpFlowNavigation {
   /** `router.replace` / `router.push` 的返回值（NavigationFailure | void | undefined）均可。 */
   toAccountLocked: () => unknown
   toStepUp: () => unknown
+  /** R2-B：旧签名密钥丢失恢复页（push；用户可返回）。 */
+  toSignRecovery: () => unknown
 }
 
 let navigation: MobileHttpFlowNavigation | null = null
@@ -38,6 +42,10 @@ async function navigateFlow(target: keyof MobileHttpFlowNavigation): Promise<voi
     return
   }
   const { router } = await import('@/router/index')
+  if (target === 'toSignRecovery') {
+    await router.push({ name: MOBILE_SIGN_RECOVERY_ROUTE })
+    return
+  }
   await router.replace({
     name: target === 'toAccountLocked' ? MOBILE_ACCOUNT_LOCKED_ROUTE : MOBILE_STEP_UP_ROUTE,
   })
@@ -150,4 +158,45 @@ export function resetMobileStepUpForTests(): void {
   current = null
   active?.resolve(false)
   sequence = 0
+}
+
+// ---- R2-B 旧签名密钥丢失恢复 --------------------------------------------------
+
+export const SIGN_RECOVERY_NAV_DEBOUNCE_MS = 1_000
+
+let currentSignRecovery: SignRecoveryRequirement | null = null
+let lastSignRecoveryNavigationAt = 0
+
+/** 最近一次自动 reset 被拒的恢复需求（恢复页读取；null = 直接进入 / 无记录）。 */
+export function readMobileSignRecoveryState(): SignRecoveryRequirement | null {
+  return currentSignRecovery
+}
+
+export function clearMobileSignRecoveryState(): void {
+  currentSignRecovery = null
+}
+
+/**
+ * R2-B 恢复入口：记录恢复需求 + push `/sign-recovery`（1s 去抖；已在恢复页时由 main 注入的
+ * `toSignRecovery` 短路）。错误仍由请求层原样抛出（不静默成功）；导航失败时需求仍保留，
+ * 用户可从个人资料页的「安全重置本设备密钥」入口手动进入。
+ */
+export function showMobileSignRecovery(requirement: SignRecoveryRequirement): void {
+  currentSignRecovery = requirement
+  const now = Date.now()
+  if (now - lastSignRecoveryNavigationAt < SIGN_RECOVERY_NAV_DEBOUNCE_MS) return
+  lastSignRecoveryNavigationAt = now
+  void navigateFlow('toSignRecovery').catch(() => {
+    // 导航失败：保留需求记录；错误本身已抛给调用页面。
+  })
+}
+
+/** `onSignRecoveryRequired` effect（组合根接到 fetch-client）。 */
+export function createMobileSignRecoveryEffect(): (input: SignRecoveryRequirement) => void {
+  return (input) => showMobileSignRecovery(input)
+}
+
+export function resetMobileSignRecoveryForTests(): void {
+  currentSignRecovery = null
+  lastSignRecoveryNavigationAt = 0
 }

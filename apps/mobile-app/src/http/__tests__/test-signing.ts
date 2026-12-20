@@ -1,5 +1,9 @@
 import type { CryptoRecoveryInput, SignerInput } from '@walnut/request/types'
-import type { MobileSigningMaterial, MobileSigningPort } from '@/crypto/mobile-crypto-session'
+import type {
+  MobileSigningMaterial,
+  MobileSigningPort,
+  MobileSignResetInput,
+} from '@/crypto/mobile-crypto-session'
 import type { SessionStore } from '@/session/session'
 import { buildBrowserSignHeaders } from '@/crypto/sign-engine'
 
@@ -17,6 +21,7 @@ export interface TestSigningCalls {
   invalidate: number
   recover: number
   resetDevice: number
+  resetSignKey: MobileSignResetInput[]
 }
 
 export interface TestSigningPort extends MobileSigningPort {
@@ -36,7 +41,13 @@ export function createTestSigningPort(options: {
     aesKey: options.material?.aesKey ?? TEST_AES_KEY,
     hkdfInfo: options.material?.hkdfInfo ?? TEST_HKDF_INFO,
   }
-  const calls: TestSigningCalls = { ensure: [], invalidate: 0, recover: 0, resetDevice: 0 }
+  const calls: TestSigningCalls = {
+    ensure: [],
+    invalidate: 0,
+    recover: 0,
+    resetDevice: 0,
+    resetSignKey: [],
+  }
   let recoverHandler: ((input: CryptoRecoveryInput) => Promise<boolean> | boolean) | null = null
 
   return {
@@ -79,6 +90,10 @@ export function createTestSigningPort(options: {
     },
     async resetDeviceIdentity() {
       calls.resetDevice += 1
+    },
+    async resetSigningKey(input: MobileSignResetInput = {}) {
+      calls.resetSignKey.push(input)
+      return material
     },
   }
 }

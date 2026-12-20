@@ -1,17 +1,22 @@
+import type { ErrorKind } from '@walnut/request/types'
+import type { SignRecoveryRequirement } from './sign-recovery'
 import { SecurityRoutes } from '@walnut/contract'
 import { base64ToBytes, bytesToUtf8 } from '@walnut/crypto-sdk'
 import { DEFAULT_BROWSER_SIGN_HKDF_INFO } from '@walnut/sign-sdk'
+import { MiniAppHttpError } from '@/http/http-client'
 import { ensureDeviceRsa, resetDeviceRsaModuleForTests } from '@/utils/device-rsa'
 import { decryptV1ResponseField, V1EnvelopeError } from '@/utils/v1-envelope'
 import { getAuthSession } from './auth-token'
+import { readSignRecoveryRequirement } from './sign-recovery'
 
 /**
- * miniapp 登录后握手（R2 PoP + `/aes-key`）与签名材料内存态。登录（@NativePreAuth）拿 AT + sessionKey
- * 后依次 `challenge(force:true)` → 设备私钥解 nonce → `initial` → `aes-key`（v1 信封）→ 明文 aesKey。
- * native 的 `/sign/*` 需 AT + x-device-id（server 校验绑定）。R2-B：`force` 覆盖不同的旧公钥时
- * challenge 带 `previousChallenge`（旧公钥密文）→ 必须解出 `previousNonce`；本机没有旧私钥
- * → `old-key-proof-required` → 自动 `POST /security/sign/reset`（server 强制 AT 绑定 + 高敏验证，
- * 缺证明 40119 原样抛出）→ 首次登记；只重试一次。40112/40113 清内存重握手；不降级 / 不存半成品。
+ * miniapp 登录后握手（R2 PoP + `/aes-key`）与签名材料内存态：challenge(force) → 解 nonce → initial →
+ * aes-key（v1 信封）→ 明文 aesKey；native `/sign/*` 需 AT + x-device-id。R2-B：challenge 带
+ * previousChallenge → 解 previousNonce；旧私钥丢失 → 自动 `POST /security/sign/reset`（server 强制 AT
+ * 绑定 + 高敏验证，缺证明 40119 原样抛出）→ 首次登记；只重试一次。40112/40113 清内存重握手。
+ * reset 被拒（40119 / 40000 / 42900 / 会话类）→ 按 sessionKey 记住恢复需求，同一会话不再自动 reset，
+ * 后续旧 proof 抛同形 `MiniAppHttpError`（path=reset + 原 meta）交恢复页；重新登录（新 sessionKey）
+ * 或显式 `resetSigningKey` 成功后解除闸门。
  */
 
 export interface SignHandshakeTransport {
@@ -102,6 +107,64 @@ let pendingEnsure: Promise<SignHandshakeCredentials> | null = null
 let pendingRegister: Promise<string> | null = null
 let status: SignHandshakeStatus = 'idle'
 const statusListeners = new Set<(status: SignHandshakeStatus) => void>()
+
+interface BlockedAutoReset {
+  readonly sessionKey: string
+  readonly requirement: SignRecoveryRequirement
+  readonly code: number
+  readonly message: string
+  readonly msg?: string
+  readonly kind?: ErrorKind
+  readonly meta?: Record<string, unknown>
+  readonly path?: string
+}
+
+/**
+ * 自动 reset 被拒后按会话记住恢复需求：同一会话内不再重复自动 reset（R2-B）。
+ * 新登录（sessionKey 变化）或显式 reset 成功后清空；仅内存态，不落盘。
+ */
+let autoResetBlocked: BlockedAutoReset | null = null
+
+function snapshotResetFailure(
+  error: unknown,
+  requirement: SignRecoveryRequirement,
+  sessionKey: string,
+): BlockedAutoReset | null {
+  if (requirement.code === null) return null
+  const record =
+    error !== null && typeof error === 'object' ? (error as Record<string, unknown>) : {}
+  const message =
+    typeof record.message === 'string' && record.message !== ''
+      ? record.message
+      : 'sign key reset failed'
+  const msg = typeof record.msg === 'string' ? record.msg : undefined
+  const kind = typeof record.kind === 'string' ? (record.kind as ErrorKind) : undefined
+  const meta =
+    record.meta !== null && typeof record.meta === 'object'
+      ? (record.meta as Record<string, unknown>)
+      : undefined
+  const path = typeof record.path === 'string' ? record.path : undefined
+  return {
+    sessionKey,
+    requirement,
+    code: requirement.code,
+    message,
+    ...(msg === undefined ? {} : { msg }),
+    ...(kind === undefined ? {} : { kind }),
+    ...(meta === undefined ? {} : { meta }),
+    ...(path === undefined ? {} : { path }),
+  }
+}
+
+/** 同一会话内再次需要旧 proof 时重放同形错误（path 固定 reset，供恢复 UI 识别）。 */
+function blockedAutoResetError(state: BlockedAutoReset): MiniAppHttpError {
+  return new MiniAppHttpError(state.code, state.message, {
+    ...(state.msg === undefined ? {} : { msg: state.msg }),
+    ...(state.kind === undefined ? {} : { kind: state.kind }),
+    ...(state.meta === undefined ? {} : { meta: state.meta }),
+    path: SecurityRoutes.SIGN_RESET,
+  })
+}
 
 function setStatus(next: SignHandshakeStatus): void {
   status = next
@@ -287,10 +350,10 @@ async function registerOnce(
 }
 
 /**
- * 只做 PoP 登记（不取 aesKey）；单飞。R2-B 丢钥自愈：`old-key-proof-required` → 调一次
- * `POST /security/sign/reset`（已认证 + 设备绑定 + 高敏验证由 server 强制；native 登录后即重新
- * 登录证明；缺证明 40119 原样抛出）→ 重走一次首次登记。只重试一次：reset 后仍要旧 proof 则
- * 直接抛 `old-key-proof-required`，绝不循环。
+ * 只做 PoP 登记（不取 aesKey）；单飞。R2-B 丢钥：`old-key-proof-required` → 自动 reset 一次
+ * （已认证 + 设备绑定 + 高敏验证由 server 强制；缺证明 40119 原样抛出）→ 重走一次首次登记；
+ * reset 后仍要旧 proof 直接抛 `old-key-proof-required`（不循环）。reset 被拒 → 记会话级闸门，
+ * 同一会话后续抛同形 `MiniAppHttpError`（不再自动 reset）。
  */
 export function recoverDeviceRegistration(): Promise<string> {
   if (pendingRegister !== null) return pendingRegister
@@ -298,6 +361,10 @@ export function recoverDeviceRegistration(): Promise<string> {
   pendingRegister = (async () => {
     const client = requireTransport()
     const device = await devicePort.ensure()
+    const sessionKey = readSessionKey()
+    if (autoResetBlocked !== null && autoResetBlocked.sessionKey !== sessionKey) {
+      autoResetBlocked = null
+    }
 
     try {
       return await registerOnce(client, device)
@@ -307,14 +374,63 @@ export function recoverDeviceRegistration(): Promise<string> {
       }
     }
 
+    if (autoResetBlocked !== null && autoResetBlocked.sessionKey === sessionKey) {
+      // 本会话的自动 reset 已被服务端拒绝 → 不重复打 SIGN_RESET（防 8 次/60s 限流掩盖原因）。
+      throw blockedAutoResetError(autoResetBlocked)
+    }
+
     // 旧钥丢失：已认证 + 高敏验证放行后 service 端清 RSA 公钥 / aesKey / ticket（旧 cookie 仍有效）。
-    await client.post({ url: SecurityRoutes.SIGN_RESET, data: {} })
+    try {
+      await client.post({ url: SecurityRoutes.SIGN_RESET, data: {} })
+    } catch (error) {
+      const requirement = readSignRecoveryRequirement(error)
+      if (requirement !== null) {
+        const snapshot = snapshotResetFailure(error, requirement, sessionKey)
+        if (snapshot !== null) autoResetBlocked = snapshot
+      }
+      throw error
+    }
     return await registerOnce(client, device)
   })().finally(() => {
     pendingRegister = null
   })
 
   return pendingRegister
+}
+
+export interface SignHandshakeResetInput {
+  method?: 'mfa' | 'sms' | 'email'
+  credential?: string
+}
+
+/** R2-B：当前会话的签名密钥恢复需求（恢复页读取）；无 / 已换会话 → null。 */
+export function getSignRecoveryRequirement(): SignRecoveryRequirement | null {
+  if (autoResetBlocked === null) return null
+  if (autoResetBlocked.sessionKey !== readSessionKey()) return null
+  return autoResetBlocked.requirement
+}
+
+/**
+ * R2-B：显式安全重置本机签名密钥（恢复页用）：`POST /security/sign/reset`（可带内联 MFA 凭据；
+ * server 仍强制 AT + 设备绑定 + fresh-login / 高敏验证）→ 清闸 → 重新握手（首次登记 + 取 aesKey）。
+ * 失败原样抛出（不改闸门、不伪造成功）。
+ */
+export async function resetSigningKey(
+  input: SignHandshakeResetInput = {},
+): Promise<SignHandshakeCredentials> {
+  const client = requireTransport()
+  await client.post({
+    url: SecurityRoutes.SIGN_RESET,
+    data: {
+      ...(input.method === undefined ? {} : { method: input.method }),
+      ...(input.credential === undefined || input.credential === ''
+        ? {}
+        : { credential: input.credential }),
+    },
+  })
+  // 服务端已清旧公钥 / aesKey → 旧 proof 闸门不再适用；失败时上面已抛出，闸门保持。
+  autoResetBlocked = null
+  return await ensureSigningCredentials({ force: true })
 }
 
 /** 取 `/sign/aes-key` 并用设备私钥解 v1 响应信封 → 明文 aesKey 字符串 + hkdfInfo。 */
@@ -406,5 +522,6 @@ export function resetMiniAppSignHandshakeForTests(): void {
   pendingRegister = null
   status = 'idle'
   statusListeners.clear()
+  autoResetBlocked = null
   resetDeviceRsaModuleForTests()
 }

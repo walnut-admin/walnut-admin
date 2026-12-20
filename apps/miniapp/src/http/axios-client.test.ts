@@ -25,9 +25,11 @@ import {
 } from '@/api/auth-token'
 import {
   configureMiniAppSignHandshake,
+  getSignRecoveryRequirement,
   resetMiniAppSignHandshakeForTests,
 } from '@/api/sign-handshake'
 import { resetMiniAppAuthClientForTests } from '@/http/business/auth-client'
+import { resetMiniAppSignRecoveryNavigationForTests } from '@/http/business/sign-recovery'
 import { axiosInstance, httpClient, miniappAxiosConfig } from './axios-client'
 import { MiniAppHttpError } from './http-client'
 
@@ -1126,6 +1128,129 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
       1,
     )
   }, 15_000)
+
+  it('r2-B reset 40119：真实握手层 → 恢复需求 + 导航恢复页；同一会话不再自动 reset；重新登录后自动 reset 成功', async () => {
+    resetMiniAppSignRecoveryNavigationForTests()
+    const navigateTo = vi.fn()
+    // 业务请求会走真实签名（nonce 从 wx 随机池取）→ 用统一 stub（含 getRandomValues）。
+    stubWxForSigning(vi.fn(), { navigateTo })
+
+    const captured: CapturedRequest[] = []
+    let challengeCount = 0
+    let resetCount = 0
+    let resetDeniedOnce = true
+    let resetSucceeded = false
+
+    const client = new Axios({
+      originalConfig: {
+        baseURL: 'http://miniapp.test',
+        validateStatus: () => true,
+        adapter: async (config) => {
+          captured.push({
+            url: config.url,
+            method: config.method,
+            headers: { ...(config.headers as unknown as Record<string, unknown>) },
+            data: config.data,
+          })
+          const respond = (status: number, data: string) => ({
+            status,
+            statusText: 'OK',
+            headers: {},
+            config,
+            data,
+          })
+          if (config.url === SecurityRoutes.SIGN_CHALLENGE) {
+            challengeCount += 1
+            return respond(
+              200,
+              envelope({
+                challengeId: `ch_${challengeCount}`,
+                challenge: 'Y2hhbGxlbmdl',
+                expiresAt: Date.now() + 60_000,
+                // reset 成功前服务端一直登记着旧公钥 → 每次 challenge 都要求旧 proof。
+                ...(resetSucceeded ? {} : { previousChallenge: 'b2xkLWNoYWxsZW5nZQ==' }),
+              }),
+            )
+          }
+          if (config.url === SecurityRoutes.SIGN_RESET) {
+            resetCount += 1
+            if (resetDeniedOnce) {
+              resetDeniedOnce = false
+              return respond(
+                401,
+                JSON.stringify({
+                  code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+                  msg: '敏感操作需要确认',
+                  data: null,
+                  meta: { availableMethods: ['mfa'], preferredMethod: 'mfa' },
+                }),
+              )
+            }
+            resetSucceeded = true
+            return respond(200, envelope(true))
+          }
+          if (config.url === SecurityRoutes.SIGN_INITIAL) return respond(200, envelope(true))
+          if (config.url === SecurityRoutes.SIGN_AES_KEY) {
+            return respond(200, envelope({ aesKey: 'ZW5jcnlwdGVk', hkdfInfo: HKDF_INFO }))
+          }
+          return respond(200, envelope('recovered-40119'))
+        },
+      },
+      transformers: miniappAxiosConfig.transformers,
+    })
+
+    vi.spyOn(axiosInstance, 'request').mockImplementation(((config: { url?: string }) =>
+      client.request(config as never)) as never)
+    configureMiniAppSignHandshake({
+      post: (config) => axiosInstance.post(config as never),
+      devicePort: {
+        ensure: async () => ({
+          publicKeyPem: '-----BEGIN PUBLIC KEY-----\nFAKE\n-----END PUBLIC KEY-----',
+          decryptChallenge: async (challenge: string) => {
+            if (challenge === 'b2xkLWNoYWxsZW5nZQ==') throw new Error('old private key is gone')
+            return 'nonce-from-challenge'
+          },
+          decryptResponseField: async () => AES_KEY,
+        }),
+      },
+    })
+
+    // 1) 自动 reset 被服务端拒（40119）：错误原样抛出，恢复需求被记录，导航到恢复页。
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+      path: SecurityRoutes.SIGN_RESET,
+    })
+    expect(resetCount).toBe(1)
+    expect(challengeCount).toBe(1)
+    expect(getSignRecoveryRequirement()).toEqual({
+      reason: 'step-up-required',
+      availableMethods: ['mfa'],
+      code: 40119,
+    })
+    await vi.waitFor(() => expect(navigateTo).toHaveBeenCalledTimes(1))
+    expect(navigateTo).toHaveBeenCalledWith({ url: '/pages/sign-recovery/index' })
+    expect(captured.filter((request) => request.url === AuthRoutes.WECHAT_STATUS)).toHaveLength(0)
+
+    // 2) 同一会话再次需要旧 proof：不再打 SIGN_RESET（防烧 8 次/60s 限流），抛同形 40119。
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).rejects.toMatchObject({
+      code: 40119,
+      path: SecurityRoutes.SIGN_RESET,
+      meta: { availableMethods: ['mfa'] },
+    })
+    expect(resetCount).toBe(1)
+    expect(challengeCount).toBe(2)
+    expect(navigateTo).toHaveBeenCalledTimes(1) // 去抖：并发/连续失败只导航一次
+
+    // 3) 重新登录（新 sessionKey）→ 闸门解除 → 自动 reset 成功 → 首次登记 → 业务请求签名成功。
+    setAuthSession({ accessToken: 'at-sign', sessionKey: 'sk-sign-session-2', userName: 'me' })
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('recovered-40119')
+    expect(resetCount).toBe(2)
+    expect(getSignRecoveryRequirement()).toBeNull()
+    expect(captured.filter((request) => request.url === AuthRoutes.WECHAT_STATUS)).toHaveLength(1)
+    expect(captured.filter((request) => request.url === SecurityRoutes.SIGN_AES_KEY)).toHaveLength(
+      1,
+    )
+  }, 15_000)
 })
 
 function dualFactorSign(raw: string, sessionKey: string, aesKey: string, epoch: number): string {
@@ -1143,7 +1268,10 @@ function dualFactorSign(raw: string, sessionKey: string, aesKey: string, epoch: 
 }
 
 /** 新签名测试里 stub wx：只给 reLaunch + wx.getRandomValues（nonce 走 wx 随机池路径）。 */
-function stubWxForSigning(reLaunch: ReturnType<typeof vi.fn>): void {
+function stubWxForSigning(
+  reLaunch: ReturnType<typeof vi.fn>,
+  extra: Record<string, unknown> = {},
+): void {
   vi.stubGlobal('wx', {
     reLaunch,
     getRandomValues: (input: {
@@ -1158,5 +1286,6 @@ function stubWxForSigning(reLaunch: ReturnType<typeof vi.fn>): void {
         ) as ArrayBuffer,
       })
     },
+    ...extra,
   })
 }

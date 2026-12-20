@@ -14,12 +14,14 @@ import type {
   StepUpPort,
 } from '@walnut/request/types'
 import type { CapTokenSolver } from './cap'
-import type { MobileSigningPort } from '@/crypto/mobile-crypto-session'
+import type { MobileSigningPort, MobileSignResetInput } from '@/crypto/mobile-crypto-session'
+import type { SignRecoveryRequirement } from '@/crypto/sign-recovery'
 import type { SessionStore } from '@/session/session'
 import { Locale, RequestHeaders, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { createBusinessFetchClient } from '@walnut/request/fetch'
 import { createResponseSignVerifier } from '@walnut/request/response-sign'
 import { createMobileCryptoSession } from '@/crypto/mobile-crypto-session'
+import { readSignRecoveryRequirement } from '@/crypto/sign-recovery'
 import { createSessionStore, getSessionRealm } from '@/session/session'
 import { createBrowserStorage } from '@/session/storage'
 import {
@@ -76,6 +78,11 @@ export interface FetchHttpClientOptions {
    */
   stepUp?: StepUpPort
   /**
+   * R2-B：签名密钥自动 reset 被拒（旧私钥丢失 + 40119 / 40000 / 42900 / 会话类）时的 UI 出口。
+   * 只在 reset 端点自己的失败码或 `old-key-proof-required` 时触发；错误本身仍抛出（不静默成功）。
+   */
+  onSignRecoveryRequired?: (input: SignRecoveryRequirement) => void
+  /**
    * 单测注入点：替换真实 RSA 握手 / 浏览器式签名管理器（缺省按 WebCrypto 探测结果创建，
    * 含设备 RSA 生成 / 恢复 / Keystore 包裹与 40112/40113/40012 自愈）。
    */
@@ -97,6 +104,11 @@ export interface MobileHttpClient extends BaseAPIHttpClient {
   signout: () => Promise<void>
   /** 显式重置设备 RSA 身份（清安全槽 + 内存材料；下次带签请求重新生成并 force 登记）。 */
   resetDeviceRsa: () => Promise<void>
+  /**
+   * R2-B：显式安全重置本机签名密钥（旧钥丢失恢复）：`POST /security/sign/reset`（可带内联
+   * MFA 凭据）→ 首次登记 → 重取 aesKey。服务端仍强制 AT + 设备绑定 + 高敏验证，失败原样抛出。
+   */
+  resetSignKey: (input?: MobileSignResetInput) => Promise<unknown>
 }
 
 function detectLanguage(): string {
@@ -127,7 +139,17 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
       if (client === undefined) throw new Error('[mobile-app] http client is not ready')
       return await client.request<T>(config)
     } catch (error) {
-      throw toMobileRequestError(error)
+      const normalized = toMobileRequestError(error)
+      // R2-B：旧钥丢失且自动 reset 被拒 → 让 UI 打开可操作的恢复页（错误仍原样抛出）。
+      const recovery = readSignRecoveryRequirement(normalized)
+      if (recovery !== null) {
+        try {
+          options.onSignRecoveryRequired?.(recovery)
+        } catch {
+          // UI 回调失败不能吞掉原始错误 / 改变失败语义。
+        }
+      }
+      throw normalized
     }
   }
 
@@ -279,6 +301,12 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     signout: () => bridge!.signout(),
     resetDeviceRsa: async () => {
       await signing.resetDeviceIdentity?.()
+    },
+    resetSignKey: async (input = {}) => {
+      if (typeof signing.resetSigningKey !== 'function') {
+        throw new TypeError('[mobile-app] signing port does not support sign key reset')
+      }
+      return await signing.resetSigningKey(input)
     },
   }
 }

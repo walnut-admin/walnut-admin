@@ -29,6 +29,11 @@ async function bootstrap(): Promise<void> {
   configureMobileHttpFlows({
     toAccountLocked: () => router.replace({ name: 'account-locked' }),
     toStepUp: () => router.push({ name: 'step-up' }),
+    // 已在恢复页时不再叠页：恢复页自己的 reset 失败也会触发 onSignRecoveryRequired。
+    toSignRecovery: () =>
+      router.currentRoute.value.name === 'sign-recovery'
+        ? undefined
+        : router.push({ name: 'sign-recovery' }),
   })
 
   createApp(App).use(router).mount('#app')

@@ -1,7 +1,11 @@
 import type { SecureStorageMode, SecureStorageStatus } from '@/session/secure-storage'
 import { createSecureSessionStorage } from '@/session/secure-storage'
 import { createSessionStore } from '@/session/session'
-import { createMobileAccountLockedEffect, createMobileStepUpPort } from './business/flows'
+import {
+  createMobileAccountLockedEffect,
+  createMobileSignRecoveryEffect,
+  createMobileStepUpPort,
+} from './business/flows'
 import { createCapSolver } from './cap'
 import { createFetchHttpClient } from './fetch-client'
 
@@ -40,4 +44,6 @@ export const http = createFetchHttpClient({
   // 40118 → /account-locked 锁定页；40119 → /step-up 指引页（导航由 main.ts 晚绑定 router）。
   onAccountLocked: createMobileAccountLockedEffect(),
   stepUp: createMobileStepUpPort(),
+  // R2-B：旧签名密钥丢失 + 自动 reset 被拒 → /sign-recovery 恢复页（TOTP 内联 / 重新登录）。
+  onSignRecoveryRequired: createMobileSignRecoveryEffect(),
 })

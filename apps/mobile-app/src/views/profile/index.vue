@@ -12,6 +12,7 @@ import {
   describeEnableFailure,
 } from '@/app-lock/messages'
 import { canEnableLock } from '@/app-lock/state'
+import { isSignKeyRecoveryRequired } from '@/crypto/sign-recovery'
 
 /**
  * 个人资料（app / admin 双域自助）：读取 / 更新 `nickName / description / age / avatar`。
@@ -33,6 +34,8 @@ const saving = ref(false)
 const error = ref('')
 const info = ref('')
 const avatarBroken = ref(false)
+/** R2-B：资料请求因「本机签名密钥需重置」失败 → 给出明确恢复入口（不显示泛化错误）。 */
+const recoveryRequired = ref(false)
 
 /** 指纹解锁（L1 本机门禁）设置：开关 / 立即锁定 / 状态说明。 */
 const lockState = computed(() => appLock.state)
@@ -90,6 +93,10 @@ function backHome(): void {
   void router.push({ name: 'home' })
 }
 
+function openSignRecovery(): void {
+  void router.push({ name: 'sign-recovery' })
+}
+
 function handleInput(field: keyof MobileProfileForm): void {
   dirty.value = true
   info.value = ''
@@ -104,6 +111,7 @@ async function loadProfile(): Promise<void> {
 
   loading.value = true
   error.value = ''
+  recoveryRequired.value = false
   try {
     const profile = await profileApi.getProfile()
     form.value = profileToForm(profile)
@@ -118,7 +126,10 @@ async function loadProfile(): Promise<void> {
       return
     }
     loaded.value = false
-    error.value = describeMobileProfileError(reason)
+    recoveryRequired.value = isSignKeyRecoveryRequired(reason)
+    error.value = recoveryRequired.value
+      ? '本机设备签名密钥已丢失，需要先完成安全重置。'
+      : describeMobileProfileError(reason)
   } finally {
     loading.value = false
   }
@@ -129,6 +140,7 @@ async function saveProfile(): Promise<void> {
 
   error.value = ''
   info.value = ''
+  recoveryRequired.value = false
 
   const built = validateMobileProfileForm(form.value)
   if (!built.ok) {
@@ -153,7 +165,10 @@ async function saveProfile(): Promise<void> {
       toLogin()
       return
     }
-    error.value = describeMobileProfileError(reason)
+    recoveryRequired.value = isSignKeyRecoveryRequired(reason)
+    error.value = recoveryRequired.value
+      ? '本机设备签名密钥已丢失，需要先完成安全重置。'
+      : describeMobileProfileError(reason)
   } finally {
     saving.value = false
   }
@@ -296,6 +311,15 @@ onMounted(() => {
       </template>
 
       <p v-if="error" class="error" role="alert" data-testid="profile-error">{{ error }}</p>
+      <button
+        v-if="recoveryRequired"
+        type="button"
+        class="secondary"
+        data-testid="profile-sign-recovery-entry"
+        @click="openSignRecovery"
+      >
+        安全重置本设备密钥
+      </button>
       <p v-if="info" class="info" data-testid="profile-info">{{ info }}</p>
 
       <div class="actions">
@@ -385,6 +409,32 @@ onMounted(() => {
         指纹解锁只保护「进入 App」这一步（本机 UX 门禁），不替代服务端认证； AT/RT/sessionKey
         仍在原安全存储中，不绑定生物识别。请妥善保留验证码 / 密码登录方式。
       </p>
+    </section>
+
+    <section class="card security" data-testid="sign-key-card">
+      <div class="security-head">
+        <div>
+          <h2 class="security-title">设备签名密钥</h2>
+          <p class="hint">请求签名与设备身份</p>
+        </div>
+      </div>
+
+      <p class="hint">
+        本机密钥丢失或损坏时（清理数据 / 换机 /
+        密钥损坏），服务端仍登记着旧公钥：换钥必须证明持有旧私钥。
+        请通过 MFA 验证码或退出后重新登录完成安全重置；重置不会修改密码、不会撤销其它设备。
+      </p>
+
+      <div class="actions">
+        <button
+          type="button"
+          class="secondary"
+          data-testid="sign-key-recovery-entry"
+          @click="openSignRecovery"
+        >
+          安全重置本设备密钥
+        </button>
+      </div>
     </section>
   </main>
 </template>
