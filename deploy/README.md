@@ -342,7 +342,7 @@ docker cp "$BID":"$PLANE" "db-data-plane-runs/prod-to-demo-$TS"
 | 容器状态与重启次数          | 三个容器必须 `running` 且 `RestartCount=0`（`restart: always` 会把崩溃重启伪装成"一直 running"）                                                                                                                                                                                                                                                                                             |
 | 运行中的镜像 tag            | `Config.Image` 必须以本次 `.env` 的 `IMG_TAG` 结尾（防"部署成功但没换镜像"）                                                                                                                                                                                                                                                                                                                 |
 | 后端日志                    | 不得出现 `Nest can't resolve` / `MODULE_NOT_FOUND` / `EADDRINUSE` / `ECONNREFUSED` 等；必须出现启动标记 `APP is running in`（来自 `apps/server/apps/api/src/main.ts`）                                                                                                                                                                                                                       |
-| 前端 / 入口 nginx 日志      | 不得出现 5xx                                                                                                                                                                                                                                                                                                                                                                                 |
+| 前端 / 入口 nginx 日志      | 不得出现**本应用**的 5xx：先按 quoted referer 只认 `-` 或自家域名，再按 User-Agent 字段排除已知外部爬虫/扫描器；真实浏览器 / 未识别 UA / `curl` 探测的 5xx 仍判失败（`BOT_UA_RE` 与取舍见下文「5xx 判据与外部爬虫噪声」）                                                                                                                                                                    |
 | 健康探针挡板                | 经入口 nginx 访问 `/health/ready` 必须 404——探针只给编排层，公网可达 = PG/Redis 可用性侦察面泄露（W2-B 起）                                                                                                                                                                                                                                                                                  |
 | 端到端                      | 经公网域名 `--resolve` 指回本机：前端 `/` = 200，API `/w/v1/static/images/demo.png` = 200                                                                                                                                                                                                                                                                                                    |
 | 安全响应头                  | **两个域名各取一次响应头**，`Strict-Transport-Security` / `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` 必须都在（只比头名、不比取值）。它们写死在 `nginx/conf.d/` 里，而本机没有 Docker ⇒ 这是唯一验得到「头真的发出去了」的地方                                                                                                                                         |
@@ -350,6 +350,34 @@ docker cp "$BID":"$PLANE" "db-data-plane-runs/prod-to-demo-$TS"
 
 任一硬条件在超时前不满足 → 该步骤失败（**部署不判成功**），并打印后端 / nginx 日志尾部便于定位。
 在 Actions 里看 `deploy` job 的 **Post-deploy verification** 步骤。
+
+#### 5xx 判据与外部爬虫噪声（2026-12-19 v0.3.0 首次 Deploy 假红）
+
+- **现场（有证据）**：v0.3.0 首次 Deploy 在 post-verify 失败，输出里唯一命中的是 `walnut-nginx` 的访问日志
+  `74.7.230.0 - - [19/Dec/2026:20:13:30 +0000] "GET /robots.txt HTTP/1.1" 500 572 "-" "Mozilla/5.0 (…; compatible; OAI-SearchBot/1.4; robots.txt; +https://openai.com/searchbot)" "-"`；
+  同一窗口部署自检 `front / -> 200`、API probe 200、安全头无缺失，容器 running、后端 healthy；
+  不改代码重跑 Deploy（`gh run rerun --failed`）即通过，生产探针 / 健康检查正常。
+- **判据（`deploy/post-verify.sh` 的 `scan_http_logs`）**：先按 quoted referer 过滤（只认 `-` 或自家域名），
+  再按 **User-Agent 字段**排除已知外部爬虫 / 扫描器（`BOT_UA_RE`：OAI-SearchBot / Googlebot / bingbot /
+  AhrefsBot / masscan / Nuclei …，完整清单见脚本）。只匹配 UA 字段里的明确产品 token：不放 `bot` /
+  `spider` 这类宽泛子串，也不放 Chrome / Safari / curl 等通用 token，所以真实浏览器与 post-verify
+  自己探测（`curl`）的 5xx 仍然判失败，未知 UA 一律按应用流量算（fail-closed）。
+  取舍：爬虫请求来自公网、我们控制不了，它的 5xx 不是「本应用对真实用户可用」的信号；而 `/`、
+  API probe、健康 / 指标挡板、安全头这些硬条件照旧，不会因为放宽这一条而漏掉应用整体不可用。
+- **`/robots.txt` 不再落到 SPA 回退**：`apps/admin/public/robots.txt`（`User-agent: *` + `Disallow: /`，
+  管理端不需要被索引）随 Vite 构建进 `html/robots.txt`；frontend nginx 用
+  `location = /robots.txt { try_files $uri =404; }` 原样返回（`text/plain`），文件即使缺失也显式 404，
+  不再回退 `/index.html`（兜底文件本身缺失时 `try_files` 会 internal redirection cycle → 500）。
+- **500 根因的证据边界**：现场只留下访问日志那一行，nginx error log 没进 artifact，**不能证明**是缺
+  `robots.txt` 触发了 500。用同版本 nginx + 本仓 frontend 配置实测：`index.html` 在时 `/robots.txt`
+  会回退到 SPA（200）；`index.html` 也不存在时才是 internal redirection cycle（500 响应体 170 B，
+  远小于现场的 572 B，且 `/` 会 403）。当前生产 `/robots.txt` 实测 200、返回 SPA 的 `index.html`
+  （约 7.6 KB），说明「缺文件」本身不会 500。因此按**部署窗口的瞬态 5xx** 处理：既补真实
+  `robots.txt`、收紧 nginx location，也让 post-verify 不再被外部爬虫的 5xx 带红；该 500 的准确
+  来源仍未定位。
+- **文档站**：`apps/docs/src/public/robots.txt`（并保持 `apps/docs/public/robots.txt` 镜像一致，与仓库
+  既有约定相同）允许抓取并声明 `https://walnut-admin-doc.netlify.app/sitemap.xml`（由 VitePress
+  `sitemap` 配置生成，线上实测 sitemap 200；加 robots 前 `/robots.txt` 为 404）。
 
 手动排查时在服务器上直接跑：
 
@@ -364,7 +392,7 @@ bash post-verify.sh 6 5      # 只想快速看一眼：30 秒
 （退出码 3），以 ubuntu runner 为权威。手工跑：
 
 ```bash
-bash deploy/post-verify.test.sh   # 覆盖各条失败分支：容器/tag/后端日志/5xx/端到端/安全头/超时
+bash deploy/post-verify.test.sh   # 覆盖各条失败分支：容器/tag/后端日志/5xx（含爬虫 UA 豁免）/端到端/安全头/超时
 ```
 
 > 安全响应头那一段有**两个面**，别只记住一个：

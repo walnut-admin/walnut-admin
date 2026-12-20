@@ -1,0 +1,4 @@
+# Walnut Admin 管理端（www.walnut-admin.com）：登录后的后台，不是公开内容站点。
+# 全站禁止抓取，避免搜索引擎 / AI 爬虫抓取 SPA 路由与后台页面。
+User-agent: *
+Disallow: /
