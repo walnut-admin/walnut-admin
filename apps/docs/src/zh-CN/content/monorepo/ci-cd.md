@@ -147,7 +147,7 @@ compose 以 bind mount 注入 `./env/.env.production`，镜像里不需要也不
 
 任一硬条件在超时前不满足 → 该步骤失败，**部署不判成功**，并打印后端 / nginx 日志尾部。在 Actions 里看 `deploy` job 的 **Post-deploy verification** 步骤。
 
-> **Round8（2026-12-20）**：v0.3.0 首次 Deploy 的 post-verify 曾因外部 `OAI-SearchBot` 请求 `/robots.txt` 的 5xx 被计入失败（当时前台 `/`、API probe 均 200）；Round8 按上述 UA 规则排除外部爬虫 / 扫描器噪声，并补 `apps/admin/public/robots.txt` + frontend nginx `location = /robots.txt { try_files $uri =404; }`（不回退 SPA）；文档站补 `robots.txt`。**500 根因未定位**（现场无 nginx error log；实测缺文件本身不会 500），不宣称已定位根因；**未在 Round8 重新发版验证**。详见 `deploy/README.md` 与 [Round7 实现摘要 §13](./round7-signing-hardening.md)。
+> **Round8（2026-12-20）**：v0.3.0 首次 Deploy 的 post-verify 曾因外部 `OAI-SearchBot` 请求 `/robots.txt` 的 5xx 被计入失败（当时前台 `/`、API probe 均 200）；Round8 按上述 UA 规则排除外部爬虫 / 扫描器噪声，并补 `apps/admin/public/robots.txt` + frontend nginx `location = /robots.txt { try_files $uri =404; }`（不回退 SPA）；文档站补 `robots.txt`。**500 根因未定位**（现场无 nginx error log；实测缺文件本身不会 500），不宣称已定位根因；**未在 Round8 重新发版验证**。详见 `deploy/README.md` 与 [Round7 实现摘要 §13](/content/shared/sign)。
 
 三个实现细节值得记住：
 

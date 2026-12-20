@@ -1,327 +1,347 @@
 # <WPageTitle></WPageTitle>
 
-:::warning
-- 由claude生成
-:::
+> **唯一入口**：签名、加密、非对称密钥、请求签名、响应签名、设备密钥与一次性 ticket 的现行结构与目标 SDK 设计，以本页为准。
+> 旧的签名设计、计划、Round 实施摘要、覆盖矩阵与相关调研页已从文档站移除；ADR 只保留为历史决策记录，**不代表当前实现**。
+>
+> **状态**：第 1–6 节描述 **0.3.2 现行实现**；第 7–9 节标 **【设计待实施】** 的部分是下一版 SDK 拆分、legacy 清理与 P-256 目标设计，**尚未改代码**。
 
-> **2026-12-19 现状提示**：本页是 2026-11 的原始设计说明，部分细节已过时 —— 设备 RSA 私钥已改为 IDB 非可导出
-> `CryptoKey`（`rsa-key-pair-v2`，非 localStorage）；四端签名错误码统一为 **40112 / 40113**（不是 40111/40114/40115）；
-> Round6 起 `/security/sign/initial` 需 PoP（`challenge` → `initial`），admin 的 `sessionKey` 只存 sessionStorage（native 各自安全存储）；
-> **Round6 native browser-only 已合并**：miniapp / mobile 也走设备 RSA + PoP + `/aes-key` + browser-style HMAC；旧 `X-Sign: v1.<kid>.<hmac>` `signKey` 已退役（40112）。
-> 现行口径以[设备与请求安全](../backend/permissions/request-security.md)、[四端签名与加密覆盖矩阵](./sign-four-end-coverage.md)、
-> [请求签名 SDK](./sign-sdk.md) 为准；**v2 已实施**（[计划](../plans/request-signing-hardening-plan.md) / [ADR 0054（Accepted）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)）。
-> **Round7 追记（2026-12-20，已落地，收口 `b6c56772`）**：Sign v2（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 10 字段含 **UA** / `ticketId`；
-> wire body SHA-256；`kid=e<epoch>` 12h；Round7 时点默认 `dual` + 高敏清单（Round8 起默认 `required`，见下）；四端全量 + 匿名单因子）、一次性 step-up ticket（旧 15 分钟 `sensitive_op:*` 下线）、
-> 响应签名 `X-Response-Sign`、R2-B（旧钥 proof / reset）与旧签名退役均已实现 —— 见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md) 与
-> [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md)（已按实现更新）。
-> **Round8 追记（2026-12-20）**：`SIGN_V2_MODE` 默认改为 **`required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试）；SEC-5（nonce 验签后记录 + `/security/sign/challenge` 20 次 / 60s / IP 限流）；OTP-only 改密 reauth ticket 等价 proof（仅 `change-password/finish`，且仅账号无可用 step-up 方式时）；sign / 响应签名指标。见 [Round7 实现摘要 §13](../monorepo/round7-signing-hardening.md)。
-> 下文是 2026-11 的 v1 设计说明（含历史错误码 40111/40114/40115 与「AXIOS 拦截器」措辞）：**以 Round7 现状为准** ——
-> 错误码为 **40112 / 40113**（v2 越窗 40113；v1 越窗 40112）；请求层是 `@walnut/request`（旧 axios 拦截器已删）；`X-Sign-Ticket` 是一次性 step-up 票，
-> 与设备级 `SIGN_TICKET` cookie 无关；响应签名只签白名单内 v2 dual-factor 成功 JSON。**长期路线未实施**（per-session 非对称 / DPoP / RFC 9421 / mTLS / 自托管 / R1b）；**Round8 决策：DPoP / RFC 9421 A 暂不立项、条件触发**。
+## 1. 一页速览
 
-## 介绍
+这套东西不要按「加密 / 签名」两个词一刀切。现行实现是 **四个密钥根或材料 + 两条签名通道 + 两类字段信封 + 一个一次性 ticket**，它们有的必须共用同一份事实，有的必须互相独立。
 
-在现代 Web 应用中，API 接口的安全防护是一个重要课题。为了防止接口被恶意调用、参数篡改、重放攻击等安全威胁，我在项目中实现了一套基于 RSA + AES + HMAC 的接口签名验证机制。
+### 1.1 四个根 / 材料
 
-这套机制的核心思想是：
+| 名称             | 谁生成、谁持有                                                                             | 生命周期                                        | 用途                                                                                           | 与其它部分的关系                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| **设备 RSA**     | 客户端生成；私钥留本地，公钥经 PoP 登记到服务端                                            | 设备级；约 30 天；R2-B 管理换钥 / reset         | 设备身份、PoP（解 challenge nonce，**不是 RSA 签名**）、RSA-OAEP 包裹 `aesKey`、解少量字段密文 | 通过 `aesKey` **间接支撑**请求 / 响应签名；**不能用于请求签名**       |
+| **`sessionKey`** | 登录时产生；客户端和服务端都知道（服务端存 hash）                                          | 会话级；refresh / MFA 不重发；登出 / 撤销失效   | **签名根**：经 HKDF 派生 `kReq` 与 `kResp`                                                     | 请求签与响应签共用它；不参与 `exportKey`、不用于设备握手              |
+| **`aesKey`**     | 服务端通过 `/security/sign/aes-key` 用设备 RSA 公钥包裹下发；客户端设备私钥解出            | 设备因子；换钥 / reset 时清掉；客户端仅内存持有 | **双因子签名的 HKDF salt**；未登录的匿名请求签名也由它派生；**不是业务数据加密的 AES key**     | 与 `sessionKey` 一起派生 `kReq` / `kResp`；本身来自设备 RSA           |
+| **`exportKey`**  | **仅客户端**：OPAQUE 从 `finishOpaqueLogin().exportKey` 得到；其他登录方式本地 CSPRNG 生成 | 客户端加密根；OPAQUE 跨登录稳定，其他登录每次变 | 预留给客户端本地加密 / vault；**当前业务未接**                                                 | **不参与 v2 请求签 / 响应签；服务端不知道**；不要用它派生会话签名私钥 |
 
-1. **RSA 非对称加密握手**：客户端生成 RSA 密钥对，将公钥发送给服务端，服务端使用该公钥加密 AES 密钥后返回，确保 AES 密钥在传输过程中的安全性
-2. **AES 对称密钥**：用于后续的签名计算，避免每次都使用 RSA 进行加密（性能开销大）
-3. **HMAC-SHA256 签名**：对请求的关键信息（方法、路径、参数、时间戳、随机数等）进行签名，服务端验证签名的一致性
-4. **双因子签名**：登录后结合用户会话密钥（Session Key）和设备密钥（AES Key）进行 HKDF 派生，生成更强的签名密钥
+> `sessionKey`、`aesKey`、`exportKey` 三个根**不能混用**：前两者供请求 / 响应签名，第三个是客户端加密根。
+> 设备 RSA 是 RSA-OAEP 的加密 / 解密密钥，不是签名密钥；未来的 P-256 是另一层「会话级签名密钥」。
 
-这套方案参考了抖音 Web 端的接口防护思路，但进行了简化和调整，使其更适合中后台系统的场景。
+### 1.2 两条签名、一个 ticket、两类字段信封
 
-需要说明的是：
+- **请求签名 v2**：`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>` + `X-Timestamp` + `X-Nonce`；canonical 含 method / path / query / content-type / wire body SHA-256 / timestamp / nonce / kid / `ticketId` / UA。`kReq` 由 `sessionKey` 与 `aesKey` 经 HKDF 按 `req:<epoch>` 分域派生。
+- **响应签名**：`X-Response-Sign: v2.<kid>.<hmac>`；`kResp` 与 `kReq` 同根、不同 HKDF 域（`resp:<epoch>`），原文绑定 **request nonce + status + 响应体 hash**；当前不绑定 method / path，且只签共享白名单里的 v2 双因子**成功 JSON**。
+- **一次性 step-up ticket**：`40119` → 敏感验证（TOTP / email / SMS）→ 服务端签发约 45s 的 `st_…`，绑定 user / device / sid / action / resource / body 等；重放时 `X-Sign-Ticket` 进入请求 canonical，由 Sensitive 守卫原子消费。**它是授权凭证，不是密钥**；`X-Sign-Ticket` 也**不是**旧设备级 `SIGN_TICKET` cookie——后者属于被删除的 legacy 层。
+- **字段级信封**：只覆盖少量字段，不是全量加密、不是签名、不是端到端加密。请求字段（如锁屏口令类）用**服务端 RSA 公钥** + 每次随机 AES-GCM key；响应字段（`aesKey`、`/auth/keys`、`/shared/ali/sts` 等）用**客户端的设备 RSA 公钥**。
+- **本地存储**：`storage-sdk` 的加密记录 / 平台安全存储属于客户端持久化层，和服务端签名链无关。
+- **CAP / Risk / 权限**：独立闸门，不是密码原语；当前 CAP / Risk 判定没有密码学绑定进 ticket（`riskRef` 是未来可选）。
 
-- 这种防护方案主要用于 C 端接口，防止爬虫、脚本等自动化工具的滥用
-- 对于懂逆向的攻击者，前端代码是完全透明的，因此这套方案并非绝对安全
-- 实际生产环境中，还需要结合 IP 限流、设备指纹、行为分析等多种手段
-- 项目中加入这套机制主要是出于技术兴趣和学习目的
+### 1.3 现状关系图
 
-下文将详细说明 RSA 握手流程和 Sign 签名流程，并提供完整的流程图。
+```mermaid
+flowchart LR
+  LOGIN["登录：OPAQUE / OTP / 二维码 等"] -->|"客户端 + 服务端"| SK["sessionKey<br/>签名根"]
+  LOGIN -->|"仅客户端"| EK["exportKey<br/>客户端加密根"]
+  DEV["设备 RSA<br/>30 天设备身份"] -->|"PoP 登记公钥"| PUB["服务端：设备公钥"]
+  PUB -->|"RSA-OAEP 包裹"| AES["aesKey<br/>设备因子"]
+  DEV -->|"设备私钥解出"| AES
+  SK -->|"HKDF ikm = SHA256(sessionKey)"| KREQ["kReq"]
+  AES -->|"HKDF salt"| KREQ
+  SK -->|"HKDF ikm"| KRESP["kResp"]
+  AES -->|"HKDF salt"| KRESP
+  KREQ --> XS["X-Sign v2<br/>请求签"]
+  KRESP --> XRS["X-Response-Sign<br/>响应签"]
+  TICKET["X-Sign-Ticket<br/>一次性 45s"] -->|"ticketId 进入 canonical"| XS
+  DEV -->|"设备私钥解字段密文"| FIELD["少量响应字段密文"]
+  SRV["服务端 RSA 公钥 + 随机 AES-GCM key"] --> REQENC["少量请求字段信封"]
+  EK -.->|"不参与 v2；当前业务未接"| FUTURE["后续客户端加密 / vault"]
+```
 
-## 相关链接
+**读图要点**
 
-- [体验地址](https://www.walnut-admin.com/)
-- 客户端纯签名逻辑已收口到 [`@walnut/sign-sdk`](./sign-sdk.md)：原生会话签名 / 浏览器双因子、构建产物与接入方式见「请求签名 SDK」页
+- 请求签与响应签**共用 `sessionKey` + `aesKey` 两个根**，靠 HKDF `info` 分域；这是有意的共享。
+- 设备 RSA 通过 `aesKey` **间接**支撑请求 / 响应签，但它是设备级、30 天、非签名的密钥。
+- `exportKey` 只和登录事件同时产生，**与 v2 签名无数据流关系**，服务端也不知道它。
+- ticket 进入请求 canonical，但不参与密钥派生；字段信封与本地存储各自独立。
 
-## 关键影响维度说明
-
-在实际使用过程中，以下几个关键参数会直接影响整个签名体系的有效性：
-
-### 1. Device ID（设备标识）
-
-`Device ID` 是客户端的唯一标识，用于在服务端区分不同的设备。在当前实现中：
-
-- 由**服务端随机签发**（`d1_` + 32 位小写 hex，`generateDeviceId`）；「客户端无法伪造」的来源是**签发权在服务端**，不是哈希 —— 指纹不参与身份派生
-- 存储在 Cookie（HTTP 请求自动携带）和 `localStorage`（前端缓存）中
-- 作为 Redis 中 RSA 公钥、AES 密钥等数据的 Key 的一部分
-- 一旦 Device ID 发生变化，需要重新进行 RSA 握手
-
-详细的设备标识流程请参考 [设备追踪](/content/shared/device)。
-
-### 2. RSA 密钥对
-
-客户端生成的 RSA-OAEP 密钥对（2048 位）：
-
-- 公钥发送给服务端，用于加密 AES 密钥
-- 私钥存储在 `localStorage` 中（使用 AES-GCM 加密存储）
-- 有效期为 30 天，过期后需要重新生成
-
-### 3. AES 密钥
-
-服务端生成的 AES 密钥（32 字节）：
-
-- 用于单因子签名的 HMAC 密钥
-- 用于双因子签名的 HKDF Salt
-- 存储在 Redis 中，过期时间与 Token 一致
-- 一旦过期，客户端会收到错误码 `40113`，需要重新获取
-
-### 4. Session Key（会话密钥）
-
-用户登录后，服务端返回的会话密钥：
-
-- 用于双因子签名的 HKDF IKM（Input Keying Material）
-- 存储在 `localStorage` 中，有效期 24 小时（滑动过期）
-- 退出登录后会被清除
-
-### 5. HKDF Info
-
-HKDF 派生过程中的 Info 参数：
-
-- 固定值：`walnut-admin-api-sign-v1`
-- 用于区分不同的派生用途
-- 如果该值发生变化，会导致签名验证失败
-
-## 流程图
-
-:::tabs
-== RSA 握手流程
+## 2. 流程一：设备登记 → 登录 → 会话材料
 
 ```mermaid
 sequenceDiagram
-    participant Client as 客户端<br/>(Frontend)
-    participant Server as 服务器<br/>(Backend)
-    participant Redis as Redis缓存
+  participant C as 客户端
+  participant S as 服务端
 
-    Note over Client,Redis: 步骤 1: 初始化安全模块
-    Client->>Client: setupAppScripts()<br/>应用启动/页面刷新时调用
-    activate Client
-    Client->>Client: appStoreSecurity.setupSign()
-    Client->>Client: 检查 localStorage<br/>是否存在 RSA 密钥对
-
-    alt 密钥对不存在 (初次访问)
-        Client->>Client: 生成新的 RSA-OAEP 密钥对<br/>(2048位)
-        Client->>Client: 将公钥和私钥存储到<br/>localStorage (30天过期)
-    else 密钥对存在 (刷新页面)
-        Client->>Client: 跳过密钥对生成
-    end
-
-    Client->>Client: 检查内存中的<br/>signAesSecretKey
-    deactivate Client
-
-    alt 需要发送公钥 (初次访问或强制更新)
-        Note over Client,Redis: 步骤 2: 发送公钥到服务端
-        Client->>Server: POST /security/sign/initial<br/>{ rsaPubKey, force? }
-        activate Server
-        Server->>Redis: 存储客户端公钥<br/>Key: SECURITY:RSA:PUB_KEY:{deviceId}<br/>TTL: 30天
-        Redis-->>Server: 存储成功
-        Server-->>Client: 返回 { success: true }
-        deactivate Server
-    end
-
-    Note over Client,Redis: 步骤 3: 获取 AES 密钥
-    Client->>Server: POST /security/sign/aes-key
-    activate Server
-    Server->>Redis: 查找 AES Key<br/>Key: SECURITY:SIGN:AES_KEY:{deviceId}
-    Redis-->>Server: 返回 AES Key (可能为空)
-
-    alt AES Key 不存在
-        Server->>Server: 生成随机 32 字节 AES Key<br/>(base64url 编码)
-        Server->>Redis: 存储 AES Key<br/>TTL: Token 过期时间
-        Redis-->>Server: 存储成功
-    end
-
-    Server->>Redis: 获取客户端公钥
-    Redis-->>Server: 返回公钥
-    Server->>Server: 使用 RSA 公钥加密 AES Key
-    Server-->>Client: 返回 { aesKey (加密后), hkdfInfo }
-    deactivate Server
-
-    Client->>Client: 使用 RSA 私钥解密 AES Key
-    activate Client
-
-    alt 解密成功
-        Client->>Client: 将 AES Key 和 hkdfInfo<br/>存储到内存中
-        Note over Client: RSA 握手完成，准备签名
-    else 解密失败 (公私钥不匹配)
-        Client->>Client: 触发 SingletonPromiseRsaPubKeyOutDated()
-        Client->>Server: POST /security/sign/initial<br/>{ rsaPubKey, force: true }
-        activate Server
-        Server->>Redis: 强制更新客户端公钥
-        Redis-->>Server: 更新成功
-        Server-->>Client: 返回 { success: true }
-        deactivate Server
-        Client->>Server: POST /security/sign/aes-key<br/>重新获取 AES Key
-        Server-->>Client: 返回新的加密 AES Key
-        Client->>Client: 解密成功，存储到内存
-    end
-    deactivate Client
+  C->>C: 取或生成设备 RSA 密钥对<br/>私钥只留本地
+  C->>S: POST /security/sign/challenge（公钥 + force）
+  S-->>C: challenge + challengeId<br/>换不同公钥时附 previousChallenge
+  C->>S: POST /security/sign/initial（公钥 + PoP<br/>换钥时附旧钥 proof）
+  S-->>C: 登记设备公钥（约 30 天）
+  C->>S: 登录（OPAQUE / OTP / 二维码 / …）
+  S-->>C: AT / RT + sessionKey（签名根）
+  C->>C: exportKey 客户端本地获得（不上送）
+  C->>S: POST /security/sign/aes-key
+  S-->>C: 设备 RSA 公钥加密的 aesKey
+  C->>C: 设备私钥解出 aesKey（仅内存）
 ```
 
-== Sign 签名流程
+- 设备 RSA 的 **PoP 是解密 challenge nonce**；不是 RSA 签名。R2-B 的 `force` 换钥要求旧私钥 proof，丢钥走 `/security/sign/reset`（已登录 + 设备绑定 + fresh-login 或内联凭据）。
+- `sessionKey` 由登录产生：OPAQUE 双方共享；其他登录方式服务端生成。refresh / MFA 不重发 `sessionKey`。
+- `exportKey` 为客户端独占：OPAQUE 用 `finishOpaqueLogin().exportKey`（同一账号 + 口令跨登录稳定）；其他登录方式本地生成随机值（每次登录变）；**服务端不签发、不返回、不参与**。
+- 设备私钥丢失或清除后：设备 RSA 由 R2-B 流程恢复；`sessionKey` / `aesKey` / `exportKey` 随会话或重新登录重建。**P-256 会话密钥的未来丢失恢复走重新登录（见第 8 节）**。
+
+## 3. 流程二：请求签名、step-up ticket、响应签名
 
 ```mermaid
 sequenceDiagram
-    participant Client as 客户端<br/>(Frontend)
-    participant Interceptor as Axios 请求拦截器
-    participant Server as 服务器<br/>(Backend)
-    participant Guard as Sign Guard
-    participant Redis as Redis缓存
-    participant DB as 数据库
+  participant C as 客户端
+  participant S as 服务端
+  participant G as Sensitive 守卫
+  participant H as 业务 Handler
 
-    Note over Client,DB: 步骤 1: 发起业务请求
-    Client->>Interceptor: 发起 API 请求
-    activate Interceptor
-    Interceptor->>Interceptor: 检查是否需要签名<br/>(非豁免接口)
-    Interceptor->>Interceptor: 检查 Session Key
-
-    alt 未登录 (单因子签名)
-        Note over Interceptor: 构造签名原文
-        Interceptor->>Interceptor: raw = METHOD|PATH|BODY_PARAMS<br/>|timestamp=xxx|nonce=xxx|ua=xxx
-        Interceptor->>Interceptor: signature = HMAC-SHA256(raw, aesKey)
-        Interceptor->>Interceptor: 添加请求头:<br/>X-Sign, X-Timestamp,<br/>X-Nonce, X-User-Agent
-    else 已登录 (双因子签名)
-        Note over Interceptor: 构造签名原文
-        Interceptor->>Interceptor: raw = METHOD|PATH|BODY_PARAMS<br/>|timestamp=xxx|nonce=xxx|ua=xxx
-        Interceptor->>Interceptor: 使用 HKDF 派生签名密钥:<br/>derivedKey = HKDF-SHA256(<br/>  ikm = SHA256(sessionKey),<br/>  salt = aesKey,<br/>  info = "walnut-admin-api-sign-v1",<br/>  length = 32<br/>)
-        Interceptor->>Interceptor: signature = HMAC-SHA256(raw, derivedKey)
-        Interceptor->>Interceptor: 添加请求头:<br/>X-Sign, X-Timestamp,<br/>X-Nonce, X-User-Agent,<br/>X-Sign-Ticket
-    end
-    deactivate Interceptor
-
-    Interceptor->>Server: 发送请求 (带签名)
-    activate Server
-    Server->>Guard: 进入 Sign Guard
-    activate Guard
-
-    Note over Guard: 验证签名
-    Guard->>Guard: 检查是否标记为<br/>@WalnutAdminGuardSignFree()
-    Guard->>Guard: 提取请求头:<br/>sign, ua, nonce, timestamp,<br/>deviceId, signTicket
-    Guard->>Redis: 验证 RSA 证书<br/>(检查公钥是否存在)
-    Redis-->>Guard: 证书有效
-    Guard->>Guard: 验证时间戳<br/>(5分钟容差)
-    Guard->>Redis: 验证 Nonce<br/>(防重放攻击)
-    Redis-->>Guard: Nonce 有效
-    Guard->>Redis: 获取 AES Key
-    Redis-->>Guard: 返回 AES Key
-
-    alt AES Key 不存在
-        Guard-->>Server: 抛出异常<br/>错误码 40113 (SIGNATURE_EXPIRED)
-        Server-->>Client: 返回 40113
-        Client->>Interceptor: 响应拦截器捕获 40113
-        Interceptor->>Interceptor: 触发 SingletonPromiseSign()<br/>重新获取 AES Key
-        Interceptor->>Server: 重试原请求
-    else AES Key 存在
-        Guard->>Guard: 检查是否登录
-
-        alt 未登录 (单因子验证)
-            Guard->>Guard: serverSign = HMAC-SHA256(raw, aesKey)
-        else 已登录 (双因子验证)
-            Guard->>Guard: 验证 Sign Ticket<br/>(会话绑定)
-            Guard->>Redis: 获取会话信息<br/>Key: AUTH:SESSIONS:{userId}:{deviceId}:{sessionId}
-            Redis-->>Guard: 返回会话信息
-            Guard->>Guard: 从会话中获取 sessionKey<br/>使用 HKDF 派生签名密钥<br/>serverSign = HMAC-SHA256(raw, derivedKey)
-        end
-
-        Guard->>Guard: 使用 timingSafeEqual<br/>安全比对签名
-
-        alt 签名验证成功
-            Guard-->>Server: 放行请求
-            deactivate Guard
-            Server->>Server: 执行业务逻辑
-
-            opt 需要查询数据库
-                Server->>DB: 查询数据
-                DB-->>Server: 返回数据
-            end
-
-            Server-->>Client: 返回业务数据
-        else 签名验证失败
-            Guard-->>Server: 抛出异常<br/>错误码 40111 (SIGNATURE_INVALID)
-            Server-->>Client: 返回 40111
-        end
-    end
-    deactivate Server
+  C->>C: kid 按 epoch 生成，<br/>kReq / kResp = HKDF(SHA256(sessionKey), salt=aesKey, info=req|resp+epoch)
+  C->>S: 业务请求（尚无 ticket）
+  S-->>C: 40119 meta{challengeId, level, operationType, availableMethods, …}
+  C->>S: POST /security/sensitive/verify（TOTP / email / SMS）
+  S-->>C: 20000 {ticket: st_…, expiresAt}（约 45s）
+  C->>S: 重放同一请求：先写 X-Sign-Ticket，再按 v2 规则签名
+  S->>S: 版本 / 时间窗 / kid / nonce / 重建 canonical / HMAC
+  S->>G: 若为敏感端点：原子消费 ticket，核对 user/device/sid/action/resource/bodyHash
+  G->>H: 通过 → 业务与权限链
+  H-->>S: 成功 JSON
+  S->>S: 白名单 + v2 双因子成功 JSON → kResp 签 resp-v2(nonce, status, bodyHash)
+  S-->>C: 业务响应 + X-Response-Sign + Cache-Control: no-store
+  C->>C: 原始响应文本验签；缺失 / 不匹配 → 40099 fail-closed
 ```
-:::
 
-## 补充说明
+**当前边界（写清楚，避免误读）**
 
-### 单因子签名 vs 双因子签名
+| 点             | 现行口径                                                                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 请求 canonical | method / path / query / content-type / **wire body SHA-256** / timestamp / nonce / kid / `ticketId` / ua；版本 v2                                         |
+| 响应原文       | `resp-v2` + request nonce + status + 响应体 SHA-256；**当前不含 method / path**；path 由共享白名单约束                                                    |
+| 响应白名单     | 只对共享规则命中的高价值端点、且 v2 **dual-factor**、且 2xx + `code=20000` 的成功 JSON 签发                                                               |
+| 不签的响应     | 错误壳（HTTP 200 + 业务失败）、非 2xx、`@FreeResponse`、SSE、文件、普通读请求、匿名 / sign-free 响应——**当前都不签**（错误壳 / 匿名响应签是下一轮设计项） |
+| step-up ticket | 一次性、内容绑定、原子消费；在业务 handler 前由 Sensitive 守卫处理；`X-Sign-Ticket` 进 canonical；不是密钥                                                |
+| 防重放         | 请求时间窗 + 一次性 nonce；响应签绑定请求 nonce；具体窗口以 SignGuard 实现为准                                                                            |
+| 安全边界       | 这是对请求 / 响应完整性的保护，不是加密；不防完全被攻陷的客户端或服务端                                                                                   |
 
-**单因子签名（未登录状态）：**
+> **v1 与旧 native `signKey` 不再是协议的一部分**：当前生产路径只有 v2；旧 v1 / native 构造器、`SIGN_TICKET` cookie 与 `dual/observe/off` 回滚模式均属于要删除的 legacy（见第 7.6 节）。
 
-- 仅使用设备级别的 AES 密钥进行签名
-- 适用于注册、登录等公开接口
-- 安全性较低，但足以防止简单的脚本攻击
+## 4. 流程三：字段信封与本地存储
 
-**双因子签名（已登录状态）：**
+| 方向              | 谁加密 | 用什么密钥                                      | 覆盖范围                                             | 与签名关系                                            |
+| ----------------- | ------ | ----------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------- |
+| 请求字段信封      | 客户端 | **服务端 RSA 公钥** + 每次随机 AES-GCM key      | 少量标注字段（例如锁屏口令类）                       | 独立于请求签；先字段加密再签 wire 字节                |
+| 响应字段信封      | 服务端 | **客户端设备 RSA 公钥**（或信封内随机 AES key） | `aesKey`、`/auth/keys`、`/shared/ali/sts` 等少量字段 | 独立于响应签；响应签对**发送点最终文本**取 hash       |
+| 本地存储          | 客户端 | `storage-sdk` / 平台安全存储                    | 本地记录、凭据、缓存                                 | 独立于服务端签名；不参与网络协议                      |
+| CAP / Risk / 权限 | 服务端 | 非密码学密钥；业务状态                          | 登录、请求、敏感操作                                 | 独立闸门；CAP / Risk 结果目前不进入密码学 ticket 绑定 |
 
-- 结合用户会话密钥（Session Key）和设备密钥（AES Key）
-- 使用 HKDF 派生出独立的签名密钥
-- 安全性更高，支持按用户粒度吊销
-- 即使 AES Key 泄露，攻击者也无法伪造签名（需要 Session Key）
+字段加密只是**少量字段的补充机密性**，不是全量请求加密、不是响应签名、也不是端到端加密。请求签名 / 响应签名证明完整性，不提供机密性。
 
-### 错误码说明
+## 5. 关系原则：什么必须共享，什么必须独立
 
-- `40111: SIGNATURE_INVALID` - 签名验证失败
-- `40112: SIGNATURE_CERTIFICATE_INVALID` - RSA 证书无效（未完成握手）
-- `40113: SIGNATURE_EXPIRED` - AES 密钥过期或不存在
-- `40114: SIGNATURE_TIMESTAMP_INVALID` - 时间戳无效（超出 5 分钟容差）
-- `40115: SIGNATURE_NONCE_INVALID` - Nonce 无效（重放攻击）
+**目标不是让各模块毫无关系，也不是全部共用一个 SDK。**
 
-### 安全特性
+| 必须共享 / 对齐                                                                         | 必须独立 / 不允许共用                                                          |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| canonical、协议头、版本、错误码、响应白名单——客户端与服务端同源                         | 请求签名密钥、响应签名密钥、字段加密 key、`exportKey`、设备 RSA 不共用一把 key |
+| `sessionKey` / `aesKey` 的根与 HKDF 分域标签；请求签与响应签必须是同一套派生            | 设备 RSA（30 天）与未来的会话 P-256（每次登录）生命周期互相独立                |
+| `sid` / user / device / realm / clientType 等会话事实；ticket 绑定与 canonical 字段一致 | 密钥生命周期、存储、算法实现不能放进 canonical 协议、HTTP 重试层或权限层       |
+| 一次操作里的 `X-Sign` 与 `X-Sign-Ticket` 的绑定关系                                     | CAP / Risk / RBAC 不是密码原语；不能把「权限通过」当「签名通过」               |
+| 同一套测试向量 / KAT（客户端与服务端互相校验）                                          | 设备 RSA 层不能知道请求重试、响应白名单或 UI 逻辑                              |
 
-1. **RSA 证书握手** - 防止中间人攻击，确保 AES 密钥传输安全
-2. **时间戳验证** - 5 分钟窗口，防止重放攻击
-3. **Nonce 去重** - Redis 存储 5 分钟，防止重复请求
-4. **Sign Ticket** - 会话绑定，防止跨会话攻击
-5. **HKDF 派生** - 从一个高熵密钥派生多个独立子密钥
-6. **timingSafeEqual** - 防止时序攻击
-7. **双因子签名** - 结合用户会话和设备密钥，安全性更高
+依赖只能**单向**：
 
-### 性能优化
+```text
+编排层    auth-sdk（会话状态） · @walnut/request（重试 / step-up / ticket） · 服务端 guards
+          ↓ 通过端口、事件、会话上下文协作
+应用层    请求签名 v2/v3 · 响应签名 · step-up ticket · 字段信封 · R2-B
+          ↓ 共享协议契约
+密钥域    设备 RSA 身份 · sessionKey / aesKey · exportKey · 未来的 per-session P-256
+          ↓ 只调用无状态原语
+原语层    AES-GCM · RSA-OAEP · ECDSA P-256 · HMAC · HKDF · SHA · 编码 / 信封 / KAT
+```
 
-1. **单例 Promise** - 避免并发请求时重复获取 AES Key
-2. **内存缓存** - AES Key 和 HKDF Info 存储在内存中，避免频繁读取 localStorage
-3. **Redis 缓存** - RSA 公钥、AES Key、Nonce 等数据存储在 Redis 中，快速读写
-4. **豁免机制** - 使用 `@WalnutAdminGuardSignFree()` 装饰器豁免不需要签名的接口
+**反模式清单**
 
-### 局限性
+- 把 `exportKey` 当签名 key，或拿它派生会话 P-256 私钥（见第 8 节）。
+- 把设备 RSA 当「每请求签名」；它只能做 PoP 和密钥 / 字段包裹。
+- 把 `X-Sign-Ticket` 当密钥，或和旧 `SIGN_TICKET` cookie 混写。
+- 把响应签名当加密，或把字段信封当全量 E2E。
+- 在 `@walnut/sign-sdk` 里放密钥存储、登录状态、HTTP 重试或响应白名单策略。
+- 客户端和服务端各写一份 canonical / HKDF info / 白名单，靠注释保持一致。
+- 把 CAP / Risk 判定说成已经密码学绑定进 ticket（那是 `riskRef` 的未来范围）。
 
-1. **前端代码透明** - 签名逻辑在前端完全可见，懂逆向的攻击者可以绕过
-2. **设备身份与指纹解耦** - 设备身份只由服务端签发，指纹只作风控特征 ⇒ 同一指纹的多台设备之间**没有任何关联判据**（这是有意的产品口径，不是缺口）
-3. **无行为分析** - 未结合用户行为分析、风控模型等
-4. **依赖 localStorage** - RSA 密钥对存储在 localStorage 中，存在被窃取的风险
+## 6. 现行代码在哪里看
 
-因此，这套方案更适合作为基础防护手段，需要结合其他安全措施（如 IP 限流、设备指纹、行为分析等）才能达到较高的安全水平。
+- 后端守卫与错误码：[设备与请求安全](../backend/permissions/request-security.md)
+- 设备标识与续期：[设备追踪](./device.md)
+- 登录协议与 `exportKey` 来源：[OPAQUE 认证](./opaque.md)
+- CAP：[Cap.js 简易人机验证](./capjs.md)
+- 决策记录：[ADR 索引](/content/adr/)（ADR 只保留决策背景，当前实现以本页为准）
 
-## Round7 签名现状（2026-12-20，已实施）
+---
 
-> **Round8 更新（2026-12-20）**：`SIGN_V2_MODE` 默认改 `required`（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试）；SEC-5（nonce 验签后记录 + `/security/sign/challenge` 20 次 / 60s / IP 限流）；OTP-only 改密 reauth 等价（仅 `change-password/finish` 且仅无可用 step-up 方式时）；sign / 响应签名指标。见页首 Round8 追记与 [Round7 实现摘要 §13](../monorepo/round7-signing-hardening.md)。
+## 7.【设计待实施】目标 SDK 与分层
 
-- **请求**：`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac64hex>` + `X-Timestamp` + `X-Nonce`（32 hex）+ 可选 `X-Sign-Ticket`；
-  canonical 为 `v2\n` + 10 个长度前缀字段 `METHOD, path, query, content-type, bodySha256Hex, timestamp, nonce, kid, ticketId, ua`（**UA 保留**）。
-  body 取实际 wire 字节 SHA-256（`rawBody: true`）；`kReq` 双因子 = `HKDF(SHA256(sessionKey), aesKey, "walnut-reqsign-v2:req:<epoch>")`；匿名 = `anon:req:<epoch>`（`SHA256(aesKey)` 为 ikm）；`kid=e<epoch>` 12h。
-  v2 时间窗 past 120s / future 60s（越窗 **40113**）；nonce `SECURITY:SIGN:NONCE:V2:<kid>:<nonce>` TTL 240s；**Round7 时点默认 `SIGN_V2_MODE=dual`**（高敏清单 required v2，其余 v1 / v2 双读）；**Round8 起默认 `required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试）；无静默降级。
-- **高敏 step-up**：40119（`challengeId` 120s / `reason`）→ `POST /security/sensitive/verify` → 45s 一次性 `st_…` → `X-Sign-Ticket` 重放一次 → Lua 原子消费 + 300s 墓碑。
-  绑定 user/device/sid/realm/action/resourceHash/bodyHash/level/operationType；**旧 15 分钟 `sensitive_op:*` 下线**（不读不写、遗留键不放行）。
-- **响应签名**：`X-Response-Sign: v2.<kid>.<hmac>`；`resp-v2\n<len>:requestNonce\n<len>:status\n<len>:bodySha256Hex\n`；只签 v2 dual-factor 成功 JSON 白名单（`RESPONSE_SIGN_WHITELIST`），`Cache-Control: no-store`，CORS expose；客户端 fail-closed `40099 / response-signature`，不 refresh / 不清态 / 不重试；不签 sign-free / 匿名 / 错误壳 / 非 2xx / SSE / 文件。
-- **SEC-1 / SEC-4 / 白名单**：required-v2 默认清单 4 条改参数路由 + `isSignV2RequiredPath` 大小写 / 尾斜杠 / query 归一（Express 同口径）；`normalizeResponseSignPath` 同步小写 + 尾斜杠；v1 扁平 canonical 碰撞仍为已知残余（仅 v2 修）；reset fresh-login 要求完整登录（MFA 已验），MFA-pending 不算；响应签 `admin-user-write` / `admin-role-write` 排除 `list|export|import|template`。
-- **R2-B**：`force` 换不同公钥要旧私钥 proof（`previousChallenge` → `previousNonce`；缺 / 错 / 旧指纹变 → 40099）；`POST /security/sign/reset` 只认 fresh-login（**完整登录 + MFA 已验**的 ≤5min 会话，refresh 不续期；MFA-pending 不算，SEC-4）或内联凭据单次校验（**不读旧 grant**）；8/60s → 42900；审计 `sign_key_reset`；miniapp / mobile 尝试自动 reset 最多一次（仅 fresh-login 生效；miniapp 无内联入口；未 E2E 验证）；reset 端点免签 / 不进通用 step-up（F2）。
-- **旧签名退役**：`MiniAppSignService` / `NativeSignService` / `/security/sign/miniapp/key`（40400）/ 微信 `signKey*` 字段 / admin 旧拦截器 / `USE_LEGACY_INTERCEPTORS` / `SIGN_CREDENTIALS` 均删除。
-- **F1 边界修订**：`@walnut/request` 的 `response-sign.ts` 直接 import `@walnut/sign-sdk` 纯 crypto 原语（不 import session / auth / transport / 状态），显式修订 ADR 0052 Decision 2「零 import」；**F2**：miniapp `SIGN_FREE_URLS` 加 `SIGN_RESET`，miniapp / mobile reset 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}`（40119 无 `challengeId`，不进通用 step-up）。
-- **真实回归**：MFA-pending 握手 `@WalnutAdminGuardMFAFree()`；响应签 `getAuthSessionKeyHash` Buffer 回水（Redis JSON `{type:'Buffer',data}`）。
-- **未实施**：per-session 非对称、DPoP、RFC 9421 / RFC 9530、mTLS、开源自托管反滥用、R1b 权限；v1 sunset。
+> 本节是已确认方向的**目标设计**：只新增一个 SDK 包；legacy 直接删除，不保留兼容层；P-256 按四端完整交付。**本轮不改代码**。
+
+### 7.1 包结论：只新增 `@walnut/session-key-sdk`
+
+| 包                                  | 是否新增                          | 定位（一句话）                                                                     | 包名 / 语义                                                              |
+| ----------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `@walnut/crypto-sdk`                | 已有                              | **原语层**：AES-GCM、RSA-OAEP、P-256、HMAC、HKDF、SHA、编码、KAT、`exportKey` 辅助 | `crypto` = 只回答「怎么算」                                              |
+| `@walnut/sign-sdk`                  | 已有，重定义边界                  | **签名协议层**：HTTP 请求签名 + 响应签名（canonical、信封、头、派生、校验）        | `sign` = 「HTTP 签名协议」，不是仅请求签名；**不新建 response-sign-sdk** |
+| **`@walnut/session-key-sdk`**       | **唯一新增**                      | **会话密钥生命周期**：每会话 P-256 密钥对、登记 / PoP、v3 请求签名、清理           | `session-key` = 钥匙怎么来 / 怎么登记 / 怎么丢；语义独立清晰             |
+| `@walnut/auth-sdk`                  | 已有                              | 会话状态机、refresh 单飞、过期 / 失效、签名材料与生命周期协调                      | 通过端口协调，不内置算法                                                 |
+| `@walnut/storage-sdk`               | 已有                              | 客户端加密存储、AAD、keyring / rotation                                            | 本地持久化，不参与服务端签名                                             |
+| `@walnut/request`                   | 已有（business 请求层，不是 SDK） | 请求编排、响应码策略、重试 / 重放、step-up 重放、响应验签编排                      | 不生成密钥、不做算法原语                                                 |
+| `@walnut/contract`                  | 已有                              | 共享契约：header 名、版本、canonical 常量与类型、响应白名单、错误码                | 客户端 / 服务端单一事实来源                                              |
+| 设备身份域（设备 RSA / PoP / R2-B） | **不新增包**                      | 由 auth 域 + 各端 adapter 负责；`crypto-sdk` 提供原语、`storage-sdk` 提供存储      | 不混入 `session-key-sdk`，不与 P-256 共用生命周期                        |
+
+**不新增的包**：`response-sign-sdk`、`signing-protocol-sdk`、`device-identity-sdk`、新的 `crypto` 包或改名后的 `sign` 包。`@walnut/sign-sdk` **不改名**，以明确文档和子路径替代。
+
+### 7.2 目标分层图
+
+```mermaid
+flowchart TB
+  subgraph ENDS["四端载体 / 组合根"]
+    APP["admin-web · admin-desktop · miniapp · mobile-app"]
+  end
+  subgraph ORCH["L3 编排层"]
+    REQ["@walnut/request<br/>重试 / step-up / 响应验签"]
+    AUTH["@walnut/auth-sdk<br/>会话状态 / 刷新单飞"]
+    STOR["@walnut/storage-sdk<br/>加密存储"]
+  end
+  subgraph PROTO["L2 签名协议层（已有，清理后）"]
+    SIGN["@walnut/sign-sdk<br/>/request · /response · /protocol"]
+  end
+  subgraph KEY["L2 会话密钥域（新增）"]
+    SK["@walnut/session-key-sdk<br/>P-256 密钥生命周期 + v3 请求签"]
+  end
+  subgraph PRIM["L1 原语层（已有）"]
+    CRYPTO["@walnut/crypto-sdk<br/>AES · RSA · P-256 · HMAC/HKDF · exportKey"]
+  end
+  subgraph CONTRACT["L0 共享契约（已有）"]
+    CT["@walnut/contract<br/>headers · canonical · 白名单 · 错误码"]
+  end
+  subgraph DEVICE["设备身份域（无新包）"]
+    DEV["设备 RSA · PoP · R2-B"]
+  end
+
+  APP --> ORCH
+  ORCH --> PROTO
+  ORCH --> KEY
+  ORCH --> PRIM
+  ORCH --> STOR
+  SIGN --> CT
+  SIGN --> CRYPTO
+  SK --> SIGN
+  SK --> CRYPTO
+  AUTH --> KEY
+  AUTH --> DEVICE
+  DEVICE --> CRYPTO
+  DEVICE --> STOR
+```
+
+**读图要点**
+
+- `@walnut/sign-sdk` 管**协议**（请求 + 响应），`@walnut/session-key-sdk` 管**会话密钥生命周期**，`@walnut/crypto-sdk` 管**算法原语**；三者不重叠。
+- `@walnut/auth-sdk` 只做编排，通过端口调用会话密钥；它不 import 密码学实现。
+- 响应签的规则（白名单）在 `@walnut/contract`，签发 / 验签在 `@walnut/sign-sdk/response`，客户端的失败处理 / 重试策略在 `@walnut/request`；**服务端仍由 guard / interceptor 做最终权威**。
+- 设备身份域不新增包；R2-B 与设备 RSA 保持独立，**不是** P-256 的 Phase 0 硬依赖。
+
+### 7.3 `@walnut/sign-sdk` 的清理与拆分
+
+现在 `sign-sdk` 根入口混了：v2 请求签、v1 / native 旧构造器、HMAC / HKDF / SHA 原语、`exportKey` 辅助、响应密钥派生与旧 `request-signer`。目标按子路径重新分工：
+
+| 子路径                      | 负责                                                                              | 不负责                                                            |
+| --------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `@walnut/sign-sdk/request`  | 请求签 v2 的 canonical、头、签名器 / 验签器（纯函数）；未来只承接协议版本分派     | 密钥生成 / 存储 / 刷新；不 import auth-sdk                        |
+| `@walnut/sign-sdk/response` | 响应签的 `kResp` 派生、原文规范、签 / 验纯函数；后续错误壳 / 匿名响应签在这里扩展 | 不拥有响应重试 / 刷新策略（在 `@walnut/request`）；不签发业务响应 |
+| `@walnut/sign-sdk/protocol` | 版本、header、envelope、canonical、key schedule 等共享协议类型与纯函数            | 不读存储、不发 HTTP、不碰业务错误码策略                           |
+| 主入口 `@walnut/sign-sdk`   | 只保留公共协议类型 / 入口；**不再从根 barrel 导出 legacy 或 `exportKey`**         | 不再是大杂烩 barrel                                               |
+
+**移出 sign-sdk**：
+
+- `exportKey` 生成 / 派生辅助 → `@walnut/crypto-sdk`（它是客户端加密根，不是签名协议）。
+- HMAC-SHA256、HKDF、SHA、base64 等底层实现 → `@walnut/crypto-sdk`（`sign-sdk` 只调用它们）。
+- 密钥存储、会话状态、HTTP 重试等：本来就不该在 sign-sdk，仍留在 auth-sdk / request / storage。
+
+**响应签不新建包**：`@walnut/sign-sdk/response` 负责纯协议计算；共享白名单仍在 `@walnut/contract`；客户端验签编排仍在 `@walnut/request`。`sign` = 请求 + 响应两向的**签名协议**，所以不再造一个 `response-sign-sdk`。
+
+### 7.4 新 `@walnut/session-key-sdk`
+
+**只做三件事**：
+
+1. **会话 P-256 密钥对生命周期**：生成（CSPRNG）、安全存储适配（WebCrypto non-extractable / 平台 Keystore 槽等）、加载 / 清理 / 丢失检测；不导出私钥。
+2. **登记与 PoP**：拿 challenge → 用新私钥签 PoP → 登记公钥；服务端按 `sid` / user / device 绑定 `kid`。
+3. **v3 请求签名**：使用 `@walnut/sign-sdk/protocol` 的共享 canonical / 头格式，用会话私钥签请求，输出版本 3 的签名头；供 `@walnut/request` 调用。
+
+**明确不拥有**（写进包 README，防再次膨胀）：登录 / OPAQUE / CAP / MFA、会话状态机 / refresh 单飞（`auth-sdk`）、HTTP 重试 / 错误码策略（`request`）、响应签（`sign-sdk/response`）、设备 RSA / PoP / R2-B、UI。包内不复制 canonical；只消费共享协议和原语。
+
+### 7.5 设备身份域（不新增包）
+
+设备 RSA / PoP / R2-B 仍是独立一层：
+
+- 归属：`auth` 域 + `@walnut/auth-sdk` 的端口 + 各端 adapter；`crypto-sdk` 提供 RSA 原语、`storage-sdk` 提供安全存储。
+- 生命周期：30 天设备级；R2-B 旧钥 proof、reset；与 `sessionKey` / `aesKey` / `exportKey` / 未来会话 P-256 都是不同对象。
+- **不把它和 P-256 合成一把 key**：设备 RSA 继续负责设备身份、PoP、字段 / 信封；P-256 只负责每会话请求签。若将来要单独抽包，另行 ADR；本次不新增。
+
+### 7.6 Legacy 清理（直接删除，不保留兼容层）
+
+因为当前没有真实存量用户，**不做 legacy 兼容**；随 SDK 拆分一起删除：
+
+- `@walnut/sign-sdk` 的 v1 / native 旧构造器、旧 `request-signer`、`browser-session` v1、`native-session`、v1 envelope 常量 / 解析与旧头；
+- 服务端 v1 解析路径、`SIGN_V2_MODE=dual/observe/off` 旧回滚模式、旧 `SIGN_TICKET` cookie、`X-Sign-Mode` / `X-Sign-Key-Id` 旧头分支与响应兼容；
+- 对应的 v1 / native 测试夹具、已删除旧文档 / 旧调研 / 实施日志；
+- 不再保留旧版本 `X-Sign` 裸 64hex 或 native `signKey` 的兼容入口。
+
+**保留为现行、不是 legacy**：
+
+- v2 请求签（当前唯一生产协议）；`X-Sign-Ticket` 一次性 ticket；响应签 `v2.<kid>.<hmac>`；
+- 设备 RSA / R2-B / `sessionKey` / `aesKey` / `exportKey`（`exportKey` 只换归属）。
+- 后续 P-256 是 **v3** 新协议，与「删除 legacy」分开；v2 在四端全部切到 v3 前仍是现行回退。
+
+### 7.7 目标 P-256 叠加关系【设计待实施】
+
+```mermaid
+flowchart LR
+  LOGIN["登录完成（sid / AT / RT）"] --> GEN["客户端生成 P-256 密钥对<br/>私钥本地、non-extractable"]
+  GEN --> REG["challenge + PoP 登记公钥"]
+  REG --> STORE["服务端：sid ↔ kid ↔ 公钥"]
+  REQ["已登录业务请求"] --> V3["X-Sign-Version: 3<br/>P-256 私钥签名"]
+  V3 --> VERIFY["验签：sid ↔ kid ↔ 公钥<br/>nonce / timestamp / ticket"]
+  STORE --> VERIFY
+  VERIFY --> HANDLER["业务 Handler"]
+  HANDLER --> RESP["响应签仍走 kResp（本阶段不变）"]
+  LOGOUT["登出 / 踢出 / 撤销"] --> REVOKE["撤销会话公钥记录<br/>客户端清私钥"]
+```
+
+- P-256 是**新增的会话级签名根**：登录后客户端 CSPRNG 独立生成，**不派生自 `exportKey` / `sessionKey`，服务端不接触私钥**；不替换设备 RSA。
+- 只替换 / 补充「已登录请求签」：未登录请求、设备 RSA / R2-B、`exportKey`、ticket、字段信封、响应签都保持；响应签未来若要非对称，另立项。
+- **实现口径**：不做单端生产试点；后端先改 → 先接一个端用新 SDK 跑通验收 → 其余三端全部接入；中间不再按端确认。实际发布保留 feature flag / v2 回退 / 观察；不硬切。
+- 粗估：四端完整 ADR 1–3 人日；四端完整实现（Web / Desktop / miniapp / mobile + server + 新 SDK + 刷新 / 撤销 / 兼容 / E2E）20–40 人日；不含非对称响应签、设备 key 绑定。详细接口与流程在 P-256 ADR 中定稿；本轮只做 ADR 与文档。
+
+## 8. 不变量 / 验收底线
+
+1. **一个 key 一个用途**：`sessionKey`、`aesKey`、`exportKey`、设备 RSA、未来的会话 P-256 不得互相当替身；HKDF 必须分域。
+2. **共享协议只有一份**：header 名 / 版本 / 错误码 / 响应白名单在 `@walnut/contract`；canonical / envelope / key schedule 纯函数在 `@walnut/sign-sdk/protocol`（由 contract 常量驱动）。服务端与四端消费同一份，不再各写一份。
+3. **依赖单向、无环**：编排层 → 应用协议 / 会话密钥域 → 原语层；原语不 import 业务，会话密钥域不 import request / auth 状态。
+4. **不静默降级**：v2 / 未来 v3 都按显式版本校验；签名 / 响应验签失败 fail-closed；版本 / 权限 / 风险都不得用「默认通过」兜底。
+5. **不夸大安全边界**：请求 / 响应签是完整性，不是加密；字段信封只覆盖少量字段；设备 RSA 不是每请求签名；P-256 也不能防被完全控制的客户端 / XSS。
+6. **无 legacy 包袱**：不保留 v1 / native / 旧 cookie / 旧回滚模式；新协议不为旧端做第二套分支。
+
+## 9. 术语表
+
+| 词                                    | 含义                                                                                                              |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **设备 RSA**                          | 客户端生成的 RSA-OAEP 2048 位密钥对；约 30 天设备身份；PoP、包裹 `aesKey`、解字段密文；不是请求签                 |
+| **PoP**                               | Proof of Possession：客户端用设备私钥解 challenge nonce，证明持有设备私钥；不是 RSA 签名                          |
+| **R2-B**                              | 换设备 RSA 的「旧私钥 proof」与丢钥 reset 流程                                                                    |
+| **OPAQUE**                            | 口令认证协议；登录后得到会话材料；`exportKey` 从客户端 `finishOpaqueLogin()` 得到                                 |
+| **`sessionKey`**                      | 会话签名根；请求 / 响应签的 HKDF ikm 来源；服务端知道                                                             |
+| **`aesKey`**                          | 设备因子；服务端用设备 RSA 公钥包裹下发；HKDF salt；不是业务 AES key                                              |
+| **`exportKey`**                       | 客户端加密根；仅客户端持有、服务端不知道；v2 不消费；当前业务未接                                                 |
+| **`kReq` / `kResp`**                  | 由 `sessionKey` + `aesKey` 经 HKDF 分域派生的请求 / 响应签名 key；`kid = e<epoch>`                                |
+| **`X-Sign`**                          | 请求签名头：`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>` + `X-Timestamp` + `X-Nonce`（+ 可选 `X-Sign-Ticket`） |
+| **`X-Response-Sign`**                 | 响应签名头：`v2.<kid>.<hmac>`；当前绑定 request nonce + status + body hash，不绑 method / path                    |
+| **`X-Sign-Ticket`**                   | 一次性 step-up ticket：40119 → 敏感验证 → 约 45s；进请求 canonical；由 Sensitive 守卫原子消费；不是密钥           |
+| **`SIGN_TICKET` cookie**              | 旧 v1 设备级 cookie；属于要删除的 legacy，和 `X-Sign-Ticket` 无关                                                 |
+| **字段信封**                          | 少量字段的 RSA-OAEP / AES-GCM 补充机密性；不是全量加密、不是签名                                                  |
+| **P-256 / `@walnut/session-key-sdk`** | 未来每会话非对称签名密钥与 SDK；与设备 RSA、`exportKey` 分开；四端完整交付，当前仅设计                            |
+| **ADR**                               | 架构决策记录；只记录当时决定，不是现状说明；现行以本页为准                                                        |

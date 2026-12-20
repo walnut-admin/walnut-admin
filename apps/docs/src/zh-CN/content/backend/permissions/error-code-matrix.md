@@ -233,7 +233,7 @@ canonical 的自动动作：`refresh` / `sign` / `duplicateAuth` 每请求最多
 | `42900` | `TOO_MANY_REQUESTS`                       | 限流（`rate-limited`）     | `rateLimited`（展示 retryAfter，不自动重试） | not-allowed(`tooManyRequests`)（admin override；不自动重试） | 同 Web  | inline（OTP / OPAQUE → `RATE_LIMITED`；其它页 catch）  | inline（OTP / OPAQUE → `RATE_LIMITED`；其它页 catch）  | `auto` | Not Allowed 页 i18n / 页面 i18n  | **端差异**：canonical 为 `rateLimited`；admin 保留 legacy override → not-allowed 页；miniapp / mobile 保持 canonical。 |
 | `42901` | `TOO_MANY_REQUESTS_RATE_LIMITED`          | 限流（`rate-limited`）     | `rateLimited`（展示 retryAfter，不自动重试） | toast（服务端 msg；提示按 retryAfter 等待，不自动重试）      | 同 Web  | inline（OTP / OPAQUE → `RATE_LIMITED`，提示稍后再试）  | inline（OTP / OPAQUE → `RATE_LIMITED`）                | `auto` | 服务端 msg / 页面 i18n           | OTP 冷却 / 登录限流 / 微信上游 45011；`meta.retryAfterSec`。                                                           |
 
-> **Round6 R1b 权限门变更（影响 40105 / 40106 / 40122 的归因，不是新码）**：`/auth/keys` 去掉 `@HasRole(root, developer)` 角色门，改 `@RequireRealm(admin, app)` + 权限 `app:shared:vendor:keys`——无权限现在是 **40105**（原角色门为 40106）；admin 的 root / developer 仍 20000，admin / visitor 改报 40105（结论仍是拒绝）。`/shared/ali/sts`、`/shared/area/*` 同样 `@RequireRealm(admin, app)` + 既有权限点，app realm 默认无授权 → 40105。已认证端点的 `@RequireRealm` 不含当前账号域 → **40122**（`realm_not_allowed`，capability 保留会话，不是 40106）。app realm 有隐藏同权限菜单可显式授予，**默认不授**；既有库需重播 `db:seed:pg`（或迁移）见 [授权文档](./authorization.md)。**Round7 仅文档复核**：归因与默认拒绝不变；app realm 是否授予 `app:shared:ali:sts` / `app:shared:vendor:keys`、F-12 app 范围、旧库重播、native 加密响应消费**待用户拍板，本轮未改权限 / seed / DB**（建议维持默认拒绝）→ [长期路线 §5](../../plans/request-signing-p1-p2-longterm-plan.md#r1b-permission)。
+> **Round6 R1b 权限门变更（影响 40105 / 40106 / 40122 的归因，不是新码）**：`/auth/keys` 去掉 `@HasRole(root, developer)` 角色门，改 `@RequireRealm(admin, app)` + 权限 `app:shared:vendor:keys`——无权限现在是 **40105**（原角色门为 40106）；admin 的 root / developer 仍 20000，admin / visitor 改报 40105（结论仍是拒绝）。`/shared/ali/sts`、`/shared/area/*` 同样 `@RequireRealm(admin, app)` + 既有权限点，app realm 默认无授权 → 40105。已认证端点的 `@RequireRealm` 不含当前账号域 → **40122**（`realm_not_allowed`，capability 保留会话，不是 40106）。app realm 有隐藏同权限菜单可显式授予，**默认不授**；既有库需重播 `db:seed:pg`（或迁移）见 [授权文档](./authorization.md)。**Round7 仅文档复核**：归因与默认拒绝不变；app realm 是否授予 `app:shared:ali:sts` / `app:shared:vendor:keys`、F-12 app 范围、旧库重播、native 加密响应消费**待用户拍板，本轮未改权限 / seed / DB**（建议维持默认拒绝）→ [长期路线 §5](/content/shared/sign)。
 
 ## 3. 端 override 与差异清单 {#overrides}
 
@@ -275,7 +275,7 @@ canonical 的自动动作：`refresh` / `sign` / `duplicateAuth` 每请求最多
 
 ## 4.1 Round7 追记：v2 / 步骤票 / 响应签名 / R2-B 对矩阵的影响（不新增码）
 
-> 2026-12-20 Round7 已落地（收口 `b6c56772`）；实现见 [Round7 实现摘要](../../monorepo/round7-signing-hardening.md)，码表见 [错误码目录](./error-codes.md) §2.1。**未新增 contract 码**，下列是既有码的新触发面：
+> 2026-12-20 Round7 已落地（收口 `b6c56772`）；实现见 [Round7 实现摘要](/content/shared/sign)，码表见 [错误码目录](./error-codes.md) §2.1。**未新增 contract 码**，下列是既有码的新触发面：
 
 - **40112 / 40113**：v2 时间窗越界（past 120s / future 60s）→ **40113**（仅时间窗，重签重放一次）；v2 版本 / 信封 / kid / nonce / canonical / HMAC 不符 → **40112**。v1 越窗仍是 40112。四端 `sign` 自愈走 `@walnut/request` 的 sign 预算（一次重放），40113 不清材料，40112 失效材料。
 - **40099 `kind='response-signature'`**：客户端响应验签失败（缺头 / 畸形 / 错 nonce / 错 status / kid 不符 / body 被改 / 缺凭据）；`BusinessRequestError` 的 **kind 是 `response-signature`**（不是普通 `request-invalid`）；**不 refresh / 不清态 / 不自动重试 / 不扣重试预算**，按业务错误提示。普通 40099（参数等）仍走 `request-invalid`。
@@ -289,7 +289,7 @@ canonical 的自动动作：`refresh` / `sign` / `duplicateAuth` 每请求最多
 
 ## 4.2 Round8 追记：v1 sunset / SEC-5 / OTP-only 改密（不新增码）
 
-> 2026-12-20 Round8 收尾（基线 `3182fc8b` + 本轮改动）；实现见 [Round7 实现摘要 §13](../../monorepo/round7-signing-hardening.md) 与 [request-security §6](./request-security.md#errors)。**未新增 contract 码**；Round7 §4.1 中「默认 `dual`」的清单口径已被下面取代：
+> 2026-12-20 Round8 收尾（基线 `3182fc8b` + 本轮改动）；实现见 [Round7 实现摘要 §13](/content/shared/sign) 与 [request-security §6](./request-security.md#errors)。**未新增 contract 码**；Round7 §4.1 中「默认 `dual`」的清单口径已被下面取代：
 
 - **默认 `required` 下 v1 已签名请求 → 40112**（不消费 nonce、不回落 v2）；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试开关；`SIGN_V2_REQUIRED_PATHS` 仅 `dual` 生效；v1 解析保留用于回滚。v2 的错误码（40113 时间窗 / 40112 其余）不变。
 - **`POST /security/sign/challenge` 超限 → 42900** + `Retry-After`（20 次 / 60s / IP；`initial` / `aes-key` 不挂该桶）；**SEC-5** nonce 验签后写入：无效签名不写 nonce，并发同 nonce 仍一路成功、重放 40112。
