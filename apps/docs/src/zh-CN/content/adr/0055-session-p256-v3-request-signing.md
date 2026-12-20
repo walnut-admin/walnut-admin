@@ -2,13 +2,13 @@
 
 > **状态：Accepted（Implementation Progress）**。用户已批准「四端整条签名流程（含未登录）」，并拍板 **B2**（设备级 `pk1-` + `v3-pre`，仅 admin / desktop 未登录签名；native 未登录保持 sign-free）、**MFA-pending 宽限必修**。Round12 在分支 `feat/round12-v3-full-flow` 工作区落盘（**未 commit / 未 push**）；**`SIGN_V3_MODE` 默认仍为 `off`，v2 仍是现行生产协议**，尚未切 `required`。
 >
-> **时点**：2026-12-20 20:42（Asia/Shanghai）快照。核心协议 / 原语 / SDK / 服务端 / 已登录四端客户端已实现并各自通过报告中的定向测试；**admin/desktop preauth 客户端（task-106）已交报告**（真实 WebCrypto + 真实 HTTP 3/3，无真实浏览器 / Electron E2E）。独立 review 的 7 项发现中，**V3R-01（服务端）/ V3R-03 / V3R-04 / V3R-05 / V3R-07 已修并有回归**；**V3R-02 的请求层 / admin 40127 分流、V3R-06（40112-on-v3 回退）、V3R-01 客户端 helper 仍由 task-110 处理**；miniapp 暖会话自动恢复导航 + 压缩产物 boot 由 task-105 处理中。详细读数与未验边界见 [Round12 交付与验证快照](../monorepo/round12-v3-preauth-validation.md)。不要把未修项或未验项当成已验收 / 已上线。
+> **时点**：2026-12-20 21:20（Asia/Shanghai）快照。核心协议 / 原语 / SDK / 服务端 / 已登录四端客户端 / preauth 客户端 / mobile-miniapp 客户端同步 / miniapp 真 DevTools 修复均已交付报告并各自通过定向测试。**独立 review 的 7 项发现已全部修复并验证（跨层）**：V3R-01 服务端 + admin 客户端、V3R-02 SDK + request/admin + mobile/miniapp、V3R-03/04 SDK、V3R-05/07 server、V3R-06 request + admin + mobile/miniapp。**仍无真实浏览器 / 桌面壳 / 真机 v3 E2E，无 v3-server 真 DevTools 联调**；`SIGN_V3_MODE` 默认 `off`、未合并 / 未发布。详细读数与未验边界见 [Round12 交付与验证快照](../monorepo/round12-v3-preauth-validation.md)。不要把未验项当成已验收 / 已上线。
 >
 > 威胁模型、现行密钥关系与流程图以 [签名与加密体系](../shared/sign.md) 为唯一现行总览；本 ADR 保留决策与取舍。
 
 **Date:** 2026-12-20
 **Status:** Accepted
-**Implementation Progress:** Round12（工作区 WIP；`SIGN_V3_MODE` 默认 `off`，未合并 / 未发布；review 5/7 已修、V3R-02 请求层 / V3R-06 / V3R-01 客户端 helper 在途；preauth 客户端已交报告）
+**Implementation Progress:** Round12（工作区 WIP；`SIGN_V3_MODE` 默认 `off`，未合并 / 未发布；review 7/7 已修并验证；preauth 客户端、mobile/miniapp 同步与 miniapp E2E 修复已交报告）
 
 ## Context
 
@@ -67,7 +67,7 @@ Round11 用户与 lead 追加确认：
 - **40128 `UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID`**：challenge 不存在 / 过期 / 已用 / 绑定不符、kid 与 SPKI 不一致、alg 非 ES256、PoP 签名错、rotate 旧钥 proof 错。客户端重新 challenge + 重签 PoP 重试一次；请求层按 business。
 - **40129 `UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED`**：客户端发 v3 但服务端 `SIGN_V3_MODE=off`；仅 `auto` 客户端查 status 后**回退 v2 重放一次**；`force=3` / `required` 下报错。
 - 复用：v3 / v3-pre 时间窗越界 → **40113**；未知版本 → 既有 **40112**；v2 的 40112/40113 语义不变；`required` 下 v1 一律 40112（**V3R-05 已修**）。
-- **review 修复状态（20:42）**：**已修并回归** —— V3R-01 服务端（MFA-pending 改服务端状态判定；单测 + 真实 HTTP）、V3R-03（rotate 歧义保留候选 + `rotate-ambiguous`；dist 14/14）、V3R-04（pending + active 自动对齐；dist 14/14）、V3R-05（required 下 v1 封堵 + mode 归一）、V3R-07（throttle 仅 challenge / register / rotate）。**仍在途（task-110）** —— V3R-02（SDK 侧已区分 `rotation-in-progress` retryable 与终态，但 `@walnut/request` / admin 仍把 40127 全部当 terminal → `rotation_in_progress` 会清会话）、V3R-06（v3 收到 40112 未回退）、V3R-01 客户端 helper（不再用 `mfaVerified` 判断 MFA 是否完成）。**未修项不写成已修。** 详见 [Round12 验证快照](../monorepo/round12-v3-preauth-validation.md)。
+- **review 修复状态（21:20 最终）**：**7 项均已修并验证（跨层）** —— V3R-01 服务端（task-107：MFA-pending 改服务端状态；单测 6 + sign.guard 57 + 真实 HTTP 8/8）与 admin 客户端（task-110：删除 `mfaVerified` 预判，status → ensure；post-MFA untrusted 可登记；MFA gate 40114/40115 才 skipped）；V3R-02 SDK 侧（task-108）+ request/admin（task-110：`40127 + rotation_in_progress` → business 不终态；同时修复 admin rotate 同源 signer 死锁）+ mobile（task-111）+ miniapp（task-112）；V3R-03（rotate 歧义保留候选 + `rotate-ambiguous`；dist 14/14）；V3R-04（pending + active 自动对齐；dist 14/14）；V3R-05（required 下 v1 封堵 + mode 归一）；V3R-06 request + admin（task-110：`sentSignVersion`，40112-on-v3 → fallback，不失效材料）+ mobile/miniapp（task-111/112：旧服务端探针失败粘性切 v2；required 不降级）；V3R-07（throttle 仅 challenge / register / rotate）。**仍无真实浏览器 / 桌面壳 / 真机 v3 E2E。** 详见 [Round12 验证快照](../monorepo/round12-v3-preauth-validation.md)。
 
 ### 4.7 MFA-pending 宽限、灰度开关与回滚
 
@@ -82,7 +82,7 @@ Round11 用户与 lead 追加确认：
 
 **不得**用 AT 的 `mfaVerified` 判断 MFA-pending —— 它的语义是设备信任 `isTrusted`，不是「本会话 MFA 已完成」；MFA 通过但 `trusted=false` / 备用码会话仍会得到 `mfaVerified=false`。客户端也不应以该 claim 决定是否登记 `sk1`；应依据 `GET /auth/session-key/status` / 显式信号。
 
-> **修复状态（重要）**：Round12 独立 review **V3R-01（P1）** 发现 review 时工作区实现只看 `mfaVerified` claim、未读 session 状态 / fresh 窗口，导致已通过 MFA 的不可信设备 / 备用码会话可长期走 v2。**服务端已修（task-107 报告）**：SignGuard 改读 `AuthSession` + 本会话 MFA verified cache，`mfaVerified` 不再作为宽限依据；40125 `meta` 追加受控 `graceReason`；单测（mfa-pending 6 + sign.guard 57）与真实 HTTP 8/8 覆盖「post-MFA untrusted → 40125、active + untrusted → 40125、fresh pending → 20000、seed verified cache 后 → 40125」；未加显式 `mfaPending` claim。**仍余**：客户端 helper（admin 登录 / MFA 后不再用 `mfaVerified` 跳过登记）由 **task-110 在途**；在此之前不把 MFA-pending 全链当成已完成。
+> **修复状态（重要）**：Round12 独立 review **V3R-01（P1）** 发现 review 时工作区实现只看 `mfaVerified` claim、未读 session 状态 / fresh 窗口，导致已通过 MFA 的不可信设备 / 备用码会话可长期走 v2。**服务端已修（task-107 报告）**：SignGuard 改读 `AuthSession` + 本会话 MFA verified cache，`mfaVerified` 不再作为宽限依据；40125 `meta` 追加受控 `graceReason`；单测（mfa-pending 6 + sign.guard 57）与真实 HTTP 8/8 覆盖「post-MFA untrusted → 40125、active + untrusted → 40125、fresh pending → 20000、seed verified cache 后 → 40125」；未加显式 `mfaPending` claim。**客户端 helper 已修（task-110）**：admin 删除 `isMfaPendingAccessTokenPayload` 预判，对有效 sid 先 status → ensure；MFA guard 拒绝（40114/40115）才 skipped；post-MFA untrusted 可登记；不再读 AT `mfaVerified`。**无真实 TOTP 前端全链路 E2E**。
 
 **灰度、开关与回滚**
 
@@ -105,37 +105,37 @@ Round11 用户与 lead 追加确认：
 
 ## Implementation Progress（Round12 快照）
 
-> 状态口径：**已实现** = 代码已落盘且有报告中的定向测试；**修复中 / 待验证** = 有独立 review 发现未关闭或客户端接线未交报告；**未验证** = 没有真实运行端 / 真机证据。所有代码在工作区，**未提交、未发布**；默认 `off`。时点 2026-12-20 20:42。
+> 状态口径：**已实现** = 代码已落盘且有报告中的定向测试；**未验证** = 没有真实运行端 / 真机证据。所有代码在工作区，**未提交、未发布**；默认 `off`。时点 2026-12-20 21:20；review 7 项均已修并验证。
 
-| 范围                                         | 状态                                 | 关键落盘 / 读数（2026-12-20 各报告）                                                                                                                                                                                                      |
-| -------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@walnut/contract`                           | 已实现                               | 40125–40129、`/auth/session-key/*`、v3 / v3-pre 常量、模式与 reason 词表；10 files / 234 tests                                                                                                                                            |
-| `@walnut/crypto-sdk` P-256                   | 已实现                               | WebCrypto `/p256` + `@noble/curves` 2.5.1 纯 JS `/p256-purejs`；SPKI / 指纹 / raw 64B ECDSA；`@noble/hashes` 2.5.1；9 files / 125 tests；verify-bundle P-256 62 checks 通过；**未做独立密码学审计 / 真机性能**                            |
-| `@walnut/sign-sdk/protocol`                  | 已实现                               | v3 canonical / envelope / PoP + v3-pre / pre-auth PoP / `pk1-`；10 files / 162 tests；v2 不回归                                                                                                                                           |
-| `@walnut/session-key-sdk`                    | 已实现；review 修复已交（V3R-03/04） | 新包，`createSessionKeyManager`、store / transport / P-256 port；**49/49 tests**、dist 对抗 14/14；V3R-03（歧义保留候选）/ V3R-04（pending+active 自动对齐）已修，V3R-02 SDK 侧分类已修；**V3R-02 请求层 / admin 分流在途**               |
-| server：session-key + SignGuard v3 + preauth | 已实现；V3R-01/05/07 已修            | 5 个 session-key 端点；v3 / v3-pre 验签；challenge/initial `preAuthKey`；修复后：unit 77/77、`session-key-v3.api-spec` 8/8、`sign-v3-preauth.api-spec` 6/6、旧安全回归 44/44、架构 344 passed / 1 skipped；types / build / 定向 lint 通过 |
-| admin-web / admin-desktop                    | 已登录 v3 + preauth 已实现           | admin **68 files / 605 tests**、client **24 / 139**；已登录 v3 真实 WebCrypto + 真实 HTTP 1/1；preauth 真实 WebCrypto + 真实 HTTP 3/3（task-106 报告）；desktop 共用 admin 构建，**桌面壳未跑 E2E**；**无真实浏览器 preauth E2E**         |
-| miniapp                                      | 已登录 v3 已实现                     | 75 files / 745 tests；runtime 9 files / 30 tests（真实编译产物）；主包 1487.9 KB / 2048 KB；**无真实 DevTools v3 E2E**；压缩产物 boot / 暖会话自动恢复导航由 task-105 修复中                                                              |
-| mobile-app                                   | 已登录 v3 已实现                     | 55 files / 531 tests；真实 P-256 + 本地 HTTP fake backend；**无 v3 AVD / 真机 E2E**；WebCrypto + IDB / Keystore 真持久化未验                                                                                                              |
-| 真机 / 真运行端基线                          | 已跑 **v3 前** 基线                  | HEAD `8fb49160`：Web smoke 11/11、Web risk 3/3、miniapp 真实 DevTools R2-B 链路通过（暖会话自动跳恢复页未触发）、mobile AVD 6/6；压缩产物 DevTools boot 失败；desktop 壳 / 真机未跑；**都不是 v3 证据**                                   |
-| 只读运维总览（第二轮，独立于 v3）            | 已实现                               | `GET /app/monitor/ops/overview` + 服务监控页顶部区域；server 21 unit + 3 API、admin 13、授权 12/12；**真实登录后页面 / 真实轮询未验**；复用 `app:monitor:server:system`，零 seed                                                          |
+| 范围                                         | 状态                                   | 关键落盘 / 读数（2026-12-20 各报告）                                                                                                                                                                                                      |
+| -------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@walnut/contract`                           | 已实现                                 | 40125–40129、`/auth/session-key/*`、v3 / v3-pre 常量、模式与 reason 词表；10 files / 234 tests                                                                                                                                            |
+| `@walnut/crypto-sdk` P-256                   | 已实现                                 | WebCrypto `/p256` + `@noble/curves` 2.5.1 纯 JS `/p256-purejs`；SPKI / 指纹 / raw 64B ECDSA；`@noble/hashes` 2.5.1；9 files / 125 tests；verify-bundle P-256 62 checks 通过；**未做独立密码学审计 / 真机性能**                            |
+| `@walnut/sign-sdk/protocol`                  | 已实现                                 | v3 canonical / envelope / PoP + v3-pre / pre-auth PoP / `pk1-`；10 files / 162 tests；v2 不回归                                                                                                                                           |
+| `@walnut/session-key-sdk`                    | 已实现；review 7 项均已修              | 新包，`createSessionKeyManager`、store / transport / P-256 port；**49/49 tests**、dist 对抗 14/14；V3R-03（歧义保留候选）/ V3R-04（pending+active 自动对齐）已修，V3R-02 SDK 侧分类已修；**V3R-02 请求层 / admin 分流已修（task-110）**   |
+| server：session-key + SignGuard v3 + preauth | 已实现；V3R-01/05/07 已修              | 5 个 session-key 端点；v3 / v3-pre 验签；challenge/initial `preAuthKey`；修复后：unit 77/77、`session-key-v3.api-spec` 8/8、`sign-v3-preauth.api-spec` 6/6、旧安全回归 44/44、架构 344 passed / 1 skipped；types / build / 定向 lint 通过 |
+| admin-web / admin-desktop                    | 已登录 v3 + preauth 已实现             | admin **70 files / 613 tests**、client **24 / 139**；已登录 v3 真实 WebCrypto + 真实 HTTP 1/1；preauth 真实 WebCrypto + 真实 HTTP 3/3（task-106 报告）；desktop 共用 admin 构建，**桌面壳未跑 E2E**；**无真实浏览器 preauth E2E**         |
+| miniapp                                      | 已登录 v3 已实现                       | 76 files / 759 tests；runtime 9 files / 31 tests（真实编译产物）；主包 1687.6 KB / 2048 KB；**无 v3-server 真 DevTools E2E**；压缩产物 boot 与暖会话自动恢复导航已由 task-105 修复并真 DevTools 复验 7/7（minified v3 + 基线后端）        |
+| mobile-app                                   | 已登录 v3 已实现                       | 56 files / 537 tests；真实 P-256 + 本地 HTTP fake backend；**无 v3 AVD / 真机 E2E**；WebCrypto + IDB / Keystore 真持久化未验                                                                                                              |
+| 真机 / 真运行端基线                          | 已跑 **v3 前** 基线 + miniapp 修复复验 | HEAD `8fb49160`：Web smoke 11/11、Web risk 3/3、miniapp 真实 DevTools R2-B 通过（暖会话自动导航 / minify boot 缺口已由 task-105 修复并复验 7/7）、mobile AVD 6/6；desktop 壳 / 真机未跑；**都不是 v3 证据**                               |
+| 只读运维总览（第二轮，独立于 v3）            | 已实现                                 | `GET /app/monitor/ops/overview` + 服务监控页顶部区域；server 21 unit + 3 API、admin 13、授权 12/12；**真实登录后页面 / 真实轮询未验**；复用 `app:monitor:server:system`，零 seed                                                          |
 
 ## Verification readings 与未验边界
 
 **读数（各报告时点，不能替代 lead 合并后的全量复跑）**：
 
-- 协议 / SDK：contract 234、sign-sdk 162、crypto 125、session-key-sdk **49**（含 review 回归；dist 14/14）、request 266（task-110 之后可能再变）。
+- 协议 / SDK：contract 234、sign-sdk 162、crypto 125、session-key-sdk **49**（含 review 回归；dist 14/14）、request **13 files / 275 tests**。
 - 服务端：修复后 unit **77/77**、`session-key-v3.api-spec` **8/8**（含 post-MFA untrusted / active / fresh pending / v1-under-dual）、`sign-v3-preauth.api-spec` **6/6**、旧安全 API 回归 **44/44**、架构 344 passed / 1 skipped；`types:check` / build / 定向 lint 通过；OpenAPI 无需重生成（无 DTO / wire / 路由变化）。
-- 客户端：admin **605**（含 preauth +27）、client **139**（+5）、request 266、miniapp 745 + runtime 30、mobile 531；各端 types / lint / build（admin / miniapp / mobile）通过；已登录 v3 真实 WebCrypto + 真实 HTTP 1/1；preauth 真实 WebCrypto + 真实 HTTP 3/3；admin build 50.52s。
-- 真机基线（HEAD `8fb49160`、**v3 前**、独立 clean worktree）：Web smoke 11/11（5.0m）与 risk 3/3（1.6m）；miniapp 真实微信 DevTools + 真后端 R2-B（自动 reset → 40119 → 内联 MFA → 首次登记 → done）走通，但暖会话 **未自动跳恢复页**；mobile 真 AVD + 真 APK R2-B 6/6；miniapp `wv build --minify` 产物在 DevTools **boot 失败**（`TypeError: e is not a function`，根因未定，task-105 跟进）。
+- 客户端：admin **70 files / 613 tests**、client **24 / 139**、request **13 / 275**、miniapp **76 / 759** + runtime **9 / 31**、mobile **56 / 537**；各端 types / lint / build（admin / miniapp / mobile）通过；已登录 v3 真实 WebCrypto + 真实 HTTP 1/1；preauth 真实 WebCrypto + 真实 HTTP 3/3；admin build 50.52s。
+- 真机基线（HEAD `8fb49160`、**v3 前**、独立 clean worktree）：Web smoke 11/11（5.0m）与 risk 3/3（1.6m）；miniapp 真实微信 DevTools + 真后端 R2-B（自动 reset → 40119 → 内联 MFA → 首次登记 → done）走通，但暖会话未自动跳恢复页、`wv build --minify` 产物 boot 失败；**这两项由 task-105 修复并在真 DevTools 复验 7/7**（minified v3 + 基线后端；v3-server 真联调未验）；mobile 真 AVD + 真 APK R2-B 6/6。
 
 **未验 / 不等于通过**：
 
 - **没有 v3 的真运行端 E2E**：已登录 v3 只在单测 + 真实 HTTP API / admin 混合签名器定向验证；miniapp / mobile 的 v3 是 fake backend / 模拟器；真实 DevTools / AVD 的 v3 登录 → ensure → refresh → 40125–29 → 登出未跑。
 - **没有真实浏览器 / Electron 的 preauth 端到端证据**：task-106 已用真实 WebCrypto + 真实 HTTP（admin 实际代码）3/3 验证，但「冷启动 → preauth 登记 → 未登录 v3-pre → 登录 → sk1 v3 → 登出保留 pk1 → 再 v3-pre」的真实 Chromium / desktop 流程未跑；desktop 壳未验。
-- **review 未全部关闭**（task-110 在途）：V3R-02 请求层 / admin 40127 分流、V3R-06 40112-on-v3 回退、V3R-01 客户端 helper 尚未交付；`required` 仍不可宣称可上线。其余 5 项已有报告中的回归。
-- desktop Electron 壳、Web 端 R2-B 旧钥 reset UI、miniapp 真机 / 冷启动 / 静默重登、mobile old-key 自动 reset / 真机 Keystore / Maestro、miniapp 压缩产物真实客户端影响等未验。
-- 多标签真实并发、真实 40112-on-v3 回退、rotate `rotation_in_progress` 跨层（admin + request + SDK + server）尚无跨层 / 真实 HTTP 回归；MFA-pending 服务端已有真实 HTTP 回归，但客户端 helper 在途。
+- **review 7 项已全部修复并验证**（task-107 / 108 / 110 / 111 / 112）：V3R-02（SDK + request/admin + mobile/miniapp）、V3R-06（request + admin + mobile/miniapp，旧服务端以 adapter / fake server 模拟）、V3R-01（服务端真实 HTTP + admin 单测）；但**无真实浏览器 / 桌面壳 / 真机 v3 E2E**，旧 Round11 服务端回滚 / 真 TOTP untrusted 前端全链路未联调；`required` 仍不可宣称已上线。
+- desktop Electron 壳、Web 端 R2-B 旧钥 reset UI、miniapp 真机 / 真实微信客户端 / 冷启动 / 静默重登、mobile old-key 自动 reset / 真机 Keystore / Maestro 等未验。
+- 多标签真实并发、真实 40112-on-v3 回退、rotate `rotation_in_progress` 跨层（admin + request + SDK + server 的真实 HTTP 联调）尚无单一端到端回归（SDK / request / admin / mobile / miniapp 各有跨层或 fake server 测试，server 有真实状态机 API spec）；MFA-pending 服务端已有真实 HTTP 回归，客户端 helper 已修（task-110），无真实 TOTP 前端 E2E。
 
 ## Workload / 成本
 
@@ -151,12 +151,12 @@ Round11 用户与 lead 追加确认：
 
 ## Consequences
 
-- 四端 + 服务端 + 新 SDK 的完整改造已从设计进入实现；但**尚未合并 / 发布**，`SIGN_V3_MODE=off` 下行为不变；`required` 尚不可宣称安全 —— review 7 项中 5 项已有修复 + 回归（V3R-01 服务端 / V3R-03 / V3R-04 / V3R-05 / V3R-07），**V3R-02 请求层 / admin 40127 分流、V3R-06 40112-on-v3 回退、V3R-01 客户端 helper 仍由 task-110 在途**。
+- 四端 + 服务端 + 新 SDK 的完整改造已从设计进入实现；但**尚未合并 / 发布**，`SIGN_V3_MODE=off` 下行为不变；`required` 尚不可宣称可上线 —— review 7 项均已修并验证，但仍缺真实浏览器 / 桌面壳 / 真机 v3 E2E、旧服务端回滚联调与 `observe` / `prefer` 灰度观察。
 - 收益只在 `required` 稳态、已登录与（admin/desktop）未登录 v2 都被拒后完整成立：降低「服务端静态材料可伪造请求」的面；**不解决** XSS / 被控端 / 服务端被完全攻陷、RT 盗用、响应签、传输层、权限 / 风控 / 限流；不构成不可否认签名。
 - 新依赖供应链：`@noble/curves` / `@noble/hashes` 2.5.1（MIT、无 native / 无 postinstall）仅经 `/p256-purejs` 子路径引入；主入口 / 主 IIFE 不含 `@noble/*`；未做独立密码学审计与全仓依赖审计。
 - pre-auth 的 `pk1-` 在 WebCrypto 下 non-extractable，miniapp / mobile 未登录不签；设备级 `pk1-` 的换钥 / 清理已覆盖 R2-B reset 与 RSA 换钥，但设备删除 / 封禁路径未逐一加清理（30d TTL 兜底）；字段 `rsaFingerprint` 仅写未校（review 低置信观察）。
 - legacy 仍活着：v1 verify、`SIGN_V2_MODE=dual|observe|off`、旧 `SIGN_TICKET` cookie 仍保留（默认 `required` 下 v1 被拒）；`@walnut/device-identity-sdk` 未建包，设备身份逻辑仍分散在 admin / miniapp / mobile；四 SDK 的 `sign` / `crypto` 原语归属与全量迁移未收编 —— 不能说「legacy 已删 / SDK 四端全量迁移完成」。
-- 后续触发：task-110（review 请求层 / 客户端余项）与 task-105（miniapp E2E 修复）完成并回归 → 合并 → 真实浏览器 / DevTools / AVD / 桌面壳的 v3 端到端验收 → 可选 `observe/prefer` 观察（≥7 天）→ 再评估 `required`；设备 SDK 与 legacy 清理另批。
+- 后续触发：合并 → 真实浏览器 / DevTools / AVD / 桌面壳的 v3 端到端验收（含真实 v3-server、旧服务端回滚、多标签、TOTP untrusted）→ 可选 `observe/prefer` 观察（≥7 天）→ 再评估 `required`；设备 SDK 与 legacy 清理另批。
 
 ## Alternatives considered
 

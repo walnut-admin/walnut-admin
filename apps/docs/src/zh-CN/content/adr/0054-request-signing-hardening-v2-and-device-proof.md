@@ -14,7 +14,7 @@
 > **DPoP / RFC 9421 Round8 决策：A 暂不立项（保持 X-Sign v2）；B′ / RFC 9421 迁移保留条件触发、不排期**（见 Decision 7 与 [DPoP 计划](/content/shared/sign) §6 / [RFC 9421 迁移计划](/content/shared/sign) §8）；
 > P1 其余项仍未实施。实现摘要见 [Round7 实现摘要 §13](/content/shared/sign)。
 
-> **Round12 追记（2026-12-20，工作区 WIP，未提交 / 未发布）**：本 ADR 的范围（v2 / 响应签 / R2-B）保持不变；**per-session 非对称现已实现** —— 每会话 P-256 `sk1-`（v3）与设备级 `pk1-` / `v3-pre`（仅 admin/desktop 未登录；native sign-free）、`@walnut/session-key-sdk`、`crypto-sdk` P-256、server session-key / SignGuard v3。**`SIGN_V3_MODE` 默认 `off`**，v2 仍是生产默认；独立 review 的 7 项中 5 项已修（V3R-01 服务端 / 03 / 04 / 05 / 07）；V3R-02 请求层 / admin、V3R-06、V3R-01 客户端 helper 在途（task-110）；preauth 客户端（task-106）已交报告（无真实浏览器 E2E）；未切 `required`。DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限仍未做。详见 [ADR 0055](./0055-session-p256-v3-request-signing.md) 与 [Round12 验证快照](../monorepo/round12-v3-preauth-validation.md)。
+> **Round12 追记（2026-12-20，工作区 WIP，未提交 / 未发布）**：本 ADR 的范围（v2 / 响应签 / R2-B）保持不变；**per-session 非对称现已实现** —— 每会话 P-256 `sk1-`（v3）与设备级 `pk1-` / `v3-pre`（仅 admin/desktop 未登录；native sign-free）、`@walnut/session-key-sdk`、`crypto-sdk` P-256、server session-key / SignGuard v3。**`SIGN_V3_MODE` 默认 `off`**，v2 仍是生产默认；独立 review 的 7 项均已修并验证（跨层）；preauth 客户端（task-106）已交报告（无真实浏览器 E2E）；未切 `required`。DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限仍未做。详见 [ADR 0055](./0055-session-p256-v3-request-signing.md) 与 [Round12 验证快照](../monorepo/round12-v3-preauth-validation.md)。
 
 ## Context
 
