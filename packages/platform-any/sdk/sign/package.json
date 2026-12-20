@@ -1,6 +1,6 @@
 {
   "name": "@walnut/sign-sdk",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "前端请求签名 JS SDK：签名原文规范化、HMAC-SHA256（WebCrypto 优先 / 纯 JS 回退）、native 会话签名与浏览器 AES/HKDF 签名适配。核心只产出签名与 headers，密钥/会话由宿主注入。",
   "license": "MIT",
