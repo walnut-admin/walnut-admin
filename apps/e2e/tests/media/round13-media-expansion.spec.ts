@@ -11,7 +11,12 @@ import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { createLoginableUser, deleteLoginableUser } from '../../lib/account-fixtures.ts'
-import { loginDevice, openDevice, trackDevice, uniqueLocalIp } from '../../lib/device-fixtures.ts'
+import {
+  openDevice,
+  resolveDeviceId,
+  trackDevice,
+  uniqueLocalIp,
+} from '../../lib/device-fixtures.ts'
 import { findRoleIdByName, findUserIdByUserName, withPg } from '../../lib/pg.ts'
 import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import { Role } from '../../lib/protocol/contract.ts'
@@ -96,10 +101,28 @@ async function installListInjection(page: Page): Promise<void> {
 }
 
 async function waitBootSignSettled(page: Page): Promise<void> {
-  await page
-    .locator('[data-testid="login-username"]')
-    .first()
-    .waitFor({ state: 'visible', timeout: 30_000 })
+  const input = page.locator('[data-testid="login-username"]').first()
+  // 启动 sign 步骤偶发 40012 RSA pub key race（见 round13-media-final 的 F6）→ 应用显示「应用启动失败」；
+  // 此时重新加载即可恢复，不是产品逻辑失败。最多重试 2 次，仍失败才抛错。
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const failed = page.getByText('应用启动失败').first()
+    await Promise.race([
+      input.waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {}),
+      failed.waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {}),
+    ])
+    if (await input.isVisible().catch(() => false)) break
+    events.push({
+      step: 'auth-boot-retry',
+      kind: 'note',
+      note: `应用启动失败（第 ${attempt + 1} 次）→ 重新加载 /auth（启动 sign 步骤 40012 时序抖动）`,
+    })
+    flushLog()
+    await page.reload()
+    await page.waitForTimeout(1500)
+    if (attempt === 2) {
+      throw new Error('[round13-media-expansion] /auth 启动失败：sign 步骤连续 3 次超时')
+    }
+  }
   for (let i = 0; i < 14; i += 1) {
     if (
       await page
@@ -115,6 +138,19 @@ async function waitBootSignSettled(page: Page): Promise<void> {
     await page.waitForTimeout(500)
     if (i >= 4) return
   }
+}
+
+/**
+ * 新设备 + 真实 UI 登录；boot 阶段若遇「应用启动失败」先按真实用户路径 reload（F6 时序抖动）。
+ * 与 round13-media-final 的 loginRootSession 同口径，避免一次 40012 抖动让整个用例失败。
+ */
+async function loginDeviceSettled(browser: Parameters<typeof openDevice>[0]) {
+  const session = await openDevice(browser, '/auth')
+  await waitBootSignSettled(session.page)
+  await loginViaUI(session.page)
+  session.deviceId = await resolveDeviceId(session.page)
+  trackDevice(session.deviceId)
+  return session
 }
 
 /** 服务端 zh_CN canonical 文案（注入响应用的 msg 与服务端真实返回同源） */
@@ -146,7 +182,7 @@ test.describe('Round13 media expansion · Web+Desktop', { tag: '@media' }, () =>
     browser,
   }) => {
     test.setTimeout(420_000)
-    const session = await loginDevice(browser)
+    const session = await loginDeviceSettled(browser)
     const page = session.page
     const failures: string[] = []
     try {
@@ -205,7 +241,7 @@ test.describe('Round13 media expansion · Web+Desktop', { tag: '@media' }, () =>
     browser,
   }) => {
     test.setTimeout(240_000)
-    const session = await loginDevice(browser)
+    const session = await loginDeviceSettled(browser)
     const page = session.page
     const failures: string[] = []
     try {
@@ -260,7 +296,7 @@ test.describe('Round13 media expansion · Web+Desktop', { tag: '@media' }, () =>
   }) => {
     test.setTimeout(180_000)
     const credentials = readCredentials()
-    const session = await loginDevice(browser)
+    const session = await loginDeviceSettled(browser)
     const page = session.page
     try {
       const userId = await withPg((pg) => findUserIdByUserName(pg, credentials.userName))

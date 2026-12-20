@@ -147,6 +147,14 @@ const index = {
         'apps/e2e/scripts/round13-media/capture-mobile-expansion.ts（AVD emulator-5554 + WebView CDP；真 LockGuard / MFA 守卫）',
       'round13-media-final-web':
         'apps/e2e/tests/media/round13-media-final.spec.ts（default profile；真实 Policy Center 开启 QR / deviceLogin；canonical 注入 + 40605 自愈失败 + 会话终态 banner）',
+      'round13-media-recapture-web':
+        'apps/e2e/tests/media/round13-media-expansion.spec.ts 重跑（P3 seed 生效后；32 toast 表头 = 角色数量；F6 启动抖动自动 reload）',
+      'round13-media-recapture-miniapp':
+        'apps/e2e/scripts/round13-media/capture-miniapp-expansion.ts 重采（P3 `mangle:false` 重建 dist + DevTools compile cache clean）',
+      'round13-media-recapture-mobile':
+        'apps/e2e/scripts/round13-media/capture-mobile-expansion.ts 重采（已含 P3 的 3002 APK）',
+      'round13-media-auth-web':
+        'apps/e2e/tests/media/round13-media-auth.spec.ts（真实 WebAuthn 虚拟认证器 / QR 跨端成功 / 邮箱 OTP + 忘记密码重置）',
       'round12-v3-full':
         'verification-artifacts/2026-12-21-round12/e2e/final（Web/off、Desktop、Miniapp、Mobile）',
     },

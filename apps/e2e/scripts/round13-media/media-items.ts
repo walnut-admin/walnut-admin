@@ -146,7 +146,7 @@ const TOAST_INJECTION_ITEMS: MediaItem[] = TOAST_COPY.map(([code, msg]) =>
   ),
 )
 
-export const ITEMS: MediaItem[] = [
+const RAW_ITEMS: MediaItem[] = [
   // ── Round12 真实登录 / MFA / 首页 / 签名恢复（复用） ──────────────────────────────
   flow(
     'wd-flow-login-data',
@@ -1496,7 +1496,247 @@ export const ITEMS: MediaItem[] = [
         'injected-response：POST /system/user/list 返回 40605 → 应用 deviceReset 重打 /system/device/initial（注入 50301 失败）→ 自愈失败回落 onForbidden → /not-allowed?type=device',
     },
   ),
+  // ── 后续⑤ · 剩余认证流程（round13-media-auth-web：真实 3001/4173 admin 构建；全链路无注入）────
+  flow(
+    'wd-flow-webauthn-required',
+    'web-desktop',
+    'webauthn',
+    'mfa-required-method',
+    ['web-desktop/flows/webauthn/01-mfa-required-method.png'],
+    'Web：无 MFA 新用户登录落 /mfa-required → 选择 WebAuthn 方法（CDP 虚拟认证器）',
+    {
+      capturedAt: '2026-12-21T04:50:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：OPAQUE 登录无 MFA 用户 → 40114 → /mfa-required；点 WebAuthn 卡片进入首次绑定（虚拟认证器，非真实硬件）',
+    },
+  ),
+  flow(
+    'wd-flow-webauthn-enroll-dialog',
+    'web-desktop',
+    'webauthn',
+    'enroll-dialog',
+    ['web-desktop/flows/webauthn/02-enroll-dialog.png'],
+    'Web：WebAuthn 首次绑定弹窗（确认设备名 → register/options → 虚拟认证器 create）',
+    {
+      capturedAt: '2026-12-21T04:50:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：真实 reauth（口令）→ 弹窗；浏览器 navigator.credentials.create 由 CDP 虚拟认证器响应；RP ID=localhost',
+    },
+  ),
+  flow(
+    'wd-flow-webauthn-enroll-success',
+    'web-desktop',
+    'webauthn',
+    'enroll-success',
+    ['web-desktop/flows/webauthn/03-enroll-success.png'],
+    'Web：WebAuthn 注册成功 → register/verify 20000；PG sys_user_mfa 启用凭据与虚拟认证器一致',
+    {
+      capturedAt: '2026-12-21T04:50:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：真实 POST .../webauthn/register/options + register/verify 均 20000；断言 credentialId / status / mfa_setup',
+    },
+  ),
+  flow(
+    'wd-flow-webauthn-mfa-verified',
+    'web-desktop',
+    'webauthn',
+    'mfa-verified',
+    ['web-desktop/flows/webauthn/04-mfa-verified-webauthn.png'],
+    'Web：登出重登落 /mfa-verified → 唯一 WebAuthn 卡片；allowCredentials 只含已注册凭据',
+    {
+      capturedAt: '2026-12-21T04:50:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：密码登录 → /mfa-verified；真实 authenticate/options 的 allowCredentials = [已注册凭据 base64url]',
+    },
+  ),
+  flow(
+    'wd-flow-webauthn-home',
+    'web-desktop',
+    'webauthn',
+    'home-after-login',
+    ['web-desktop/flows/webauthn/05-home-after-webauthn-login.png'],
+    'Web：同一虚拟凭据验证通过 → 首页（DB counter / last_used_at / 认证器 signCount 均递增）',
+    {
+      capturedAt: '2026-12-21T04:50:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：虚拟认证器 get → authenticate/verify 20000 → 首页；服务端防重放 counter 递增 + last_used_at 落库',
+    },
+  ),
+  flow(
+    'wd-flow-qr-login-initiator-pending',
+    'web-desktop',
+    'qr-login',
+    '02-initiator-pending',
+    ['web-desktop/flows/qr-login/02-initiator-qr-pending.png'],
+    'Web 发起端：真实开启 app.auth.qrcode=1 → 真实 POST /auth/qr/ticket → 等待确认（真票不入日志/截图）',
+    {
+      capturedAt: '2026-12-21T04:52:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：Policy Center 临时开关（PATCH + TOTP step-up，finally 恢复原值）→ QR tab → 真实一次性票 → 渲染二维码',
+    },
+  ),
+  flow(
+    'wd-flow-qr-login-confirm-page',
+    'web-desktop',
+    'qr-login',
+    '03-confirm-page',
+    ['web-desktop/flows/qr-login/03-confirm-page.png'],
+    'QR 确认端（第二设备上下文的已登录 root Web 会话）：/qr/confirm#t=<真实票> → 命中 scan → 展示站点/匹配码',
+    {
+      capturedAt: '2026-12-21T04:52:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：第二设备上下文真实登录 root → /qr/confirm#t=<真实票> → 真实 POST /auth/qr/scan；确认页展示发起端 UA/站点/匹配码',
+    },
+  ),
+  flow(
+    'wd-flow-qr-login-confirm-approved',
+    'web-desktop',
+    'qr-login',
+    '04-confirm-approved',
+    ['web-desktop/flows/qr-login/04-confirm-approved.png'],
+    'QR 确认端：点「确认登录」→ 真实 confirm 20000 → 页内「已确认登录，请回到发起端继续」',
+    {
+      capturedAt: '2026-12-21T04:52:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：显式点击「确认登录」→ 真实 POST /auth/qr/confirm → approved 成功态（无注入）',
+    },
+  ),
+  flow(
+    'wd-flow-qr-login-initiator-approved',
+    'web-desktop',
+    'qr-login',
+    '05-initiator-approved',
+    ['web-desktop/flows/qr-login/05-initiator-approved.png'],
+    'QR 发起端：真实 status 轮询到 APPROVED → 「已确认：<account>」+ 显式「进入管理后台」按钮（不自动登录）',
+    {
+      capturedAt: '2026-12-21T04:52:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：发起端轮询 /auth/qr/status 看到 approved → 页面展示已确认账号 + 进入管理后台按钮（控制器不自动 exchange）',
+    },
+  ),
+  flow(
+    'wd-flow-qr-login-initiator-mfa',
+    'web-desktop',
+    'qr-login',
+    '06-initiator-mfa-verified',
+    ['web-desktop/flows/qr-login/06-initiator-mfa-verified.png'],
+    'QR 发起端：exchange 拿到会话后新设备仍要求 MFA → 真实 40115 → /mfa-verified（真实 TOTP）',
+    {
+      capturedAt: '2026-12-21T04:52:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：QR exchange 20000 后新设备受保护请求真实 40115 → /mfa-verified；输入真实 TOTP 后进首页',
+    },
+  ),
+  flow(
+    'wd-flow-qr-login-initiator-home',
+    'web-desktop',
+    'qr-login',
+    '07-initiator-home',
+    ['web-desktop/flows/qr-login/07-initiator-home.png'],
+    'QR 发起端：TOTP 通过 → 首页（QR 跨端成功登录闭环；全链路无注入）',
+    {
+      capturedAt: '2026-12-21T04:52:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：TOTP 通过 → 首页 sidebar 可见；QR ticket/scan/confirm/status/exchange/MFA 全真',
+    },
+  ),
+  flow(
+    'wd-flow-otp-login-code-sent',
+    'web-desktop',
+    'otp-login',
+    'email-code-sent',
+    ['web-desktop/flows/otp-login/01-email-code-sent.png'],
+    'Web：新 admin 测试账号绑定邮箱登录 identity → 邮箱 OTP 登录 tab 真实发码（验证码不入日志/截图）',
+    {
+      capturedAt: '2026-12-21T04:55:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：真实身份绑定（check+bind，验证码从测试库 Redis 读）→ /auth 邮箱 tab → POST /auth/otp/send 20000 → 已发送态；EMAIL_HOST 指向本地不可达端口，未外发真实邮件',
+    },
+  ),
+  flow(
+    'wd-flow-otp-login-mfa-verified',
+    'web-desktop',
+    'otp-login',
+    'mfa-verified',
+    ['web-desktop/flows/otp-login/02-mfa-verified.png'],
+    'Web：真实验证码 → POST /auth/otp/verify 20000 → /mfa-verified（真实 TOTP）',
+    {
+      capturedAt: '2026-12-21T04:55:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior: 'real：6 位真实验证码（Redis 读入内存）→ otp/verify 20000 → /mfa-verified 卡片',
+    },
+  ),
+  flow(
+    'wd-flow-otp-login-home',
+    'web-desktop',
+    'otp-login',
+    'home-after-login',
+    ['web-desktop/flows/otp-login/03-home-after-otp-login.png'],
+    'Web：OTP 登录 + TOTP 通过 → 首页（新 admin 测试账号；用后清理）',
+    {
+      capturedAt: '2026-12-21T04:55:00+08:00',
+      sourceRun: 'round13-media-auth-web',
+      source: 'real',
+      behavior:
+        'real：OTP verify → /mfa-verified → 真实 TOTP → 首页 sidebar；测试账号 finally 删除',
+    },
+  ),
 ]
+
+/** 后续⑤ 重采（角色数 seed / native 40118 文案修复生效后）与认证流程的时间 / run 机器口径 */
+const RECAPTURE_WEB_AT = '2026-12-21T04:28:00+08:00'
+const RECAPTURE_MINI_AT = '2026-12-21T04:45:00+08:00'
+const RECAPTURE_MOBILE_AT = '2026-12-21T04:47:00+08:00'
+
+export const ITEMS: MediaItem[] = RAW_ITEMS.map((item) => {
+  if (item.sourceRun === 'round13-media-expansion-web') {
+    return {
+      ...item,
+      capturedAt: RECAPTURE_WEB_AT,
+      sourceRun: 'round13-media-recapture-web',
+    }
+  }
+  if (item.sourceRun === 'round13-media-expansion-miniapp') {
+    return {
+      ...item,
+      capturedAt: RECAPTURE_MINI_AT,
+      sourceRun: 'round13-media-recapture-miniapp',
+    }
+  }
+  if (item.sourceRun === 'round13-media-expansion-mobile') {
+    return {
+      ...item,
+      capturedAt: RECAPTURE_MOBILE_AT,
+      sourceRun: 'round13-media-recapture-mobile',
+    }
+  }
+  return item
+})
 
 /** 关键「未采集」项（不入 files；覆盖矩阵之外，文档站未采集清单说明原因） */
 export const NOT_CAPTURED: Array<{
@@ -1533,21 +1773,21 @@ export const NOT_CAPTURED: Array<{
   },
   {
     id: 'nc-qr-cross-device-success',
-    surface: 'web-desktop+miniapp',
-    area: 'QR 跨端确认成功流程（approve → exchange）/ Desktop 原生确认框 / loopback 真握手',
+    surface: 'web-desktop+desktop',
+    area: 'Desktop loopback 真握手 / Electron 原生确认框 / 深链实际唤起（QR 跨端成功已由后续⑤真采）',
     reason:
-      '后续③已用真实 Policy Center 开启 QR / deviceLogin 并采齐 40050–40066 inline 错误态与发起端/确认页/入口；跨端 approve→exchange 与 Electron 原生确认框需第二端真设备握手，本轮未重走（不伪造成功态）',
+      '后续⑤ `round13-media-auth-web` 已真采 QR 跨端成功（发起端 Web 拿真票 + 第二设备上下文的已登录 Web 确认端点「确认登录」→ 发起端 exchange 到首页，无注入）；Desktop Electron 原生确认框 / loopback 真握手需真 Electron 壳 + 第二端握手，本轮未重跑（不伪造）',
     alternative:
-      '既有 journey/device-login.spec.ts 真 E2E（loopback / 深链 / 确认）/ QR 状态机单测',
+      'Round12 `v3-e2e-full` 真 Electron 壳登录证据（desktop-shell-home/data）+ journey/device-login.spec.ts 真 E2E；Web 发起端 / 等待态已采',
   },
   {
     id: 'nc-oauth-full-flow',
     surface: 'all',
-    area: 'OAuth（Google/GitHub/Gitee）、QR 跨端确认、Desktop loopback 一键登录、WebAuthn、OTP 发送+验证、注册/忘记完整重置',
+    area: 'OAuth（Google/GitHub/Gitee）成功回调、OTP 自动注册（app realm 新用户）、忘记密码 → OPAQUE 重置完整流程、MFA 首次绑定（native）',
     reason:
-      '需真实外部 OAuth、第二设备、真实身份验证器 / 邮件短信通道；本轮只采登录入口 UI（真实 /auth tab + 忘记密码弹窗），不伪造成功态',
+      'OAuth 成功回调需真实外部 provider 账号 + 可达回调地址（本栈回调不属于 4173，且为外部真实账号，不伪造）；OTP 自动注册需 `app.auth.*.newUserSignup=1` 的 app realm（miniapp/mobile）入口，本轮已真采 admin 测试账号的邮箱 OTP 登录 + 忘记密码重置，未采 app realm 新用户自动注册；**忘记密码 → OPAQUE 重置** 的采集脚本在 OTP 登录后登出步骤（hover 退出菜单）受阻，未跑通（入口弹窗图与密码校验单测已有）；MFA 首次绑定由 journey E2E 覆盖',
     alternative:
-      'Round12 报告与既有 journey E2E（device-login / webauthn / mfa-totp-bind）；登录入口截图见 evidence',
+      '后续⑤ `round13-media-auth-web`（WebAuthn / QR 成功 / 邮箱 OTP 登录 / 忘记密码重置）；journey/mfa-totp-bind；OAuth 仅入口 / 40107 错误码由 error-presentation 单测与 API spec 覆盖',
   },
   {
     id: 'nc-v3-self-heal',
@@ -1562,14 +1802,15 @@ export const NOT_CAPTURED: Array<{
     surface: 'web-desktop',
     area: 'socket force:quit 的登录页 banner（40102 forceQuitOnline）',
     reason:
-      '后续③已采齐 40109 / 40121 / 40123 / 40124 / 40127 原因 banner（canonical 注入）；socket 强踢由既有 journey E2E 覆盖，未单独截图',
+      '后续③已采齐 40109 / 40121 / 40123 / 40124 / 40127 原因 banner（canonical 注入）；其中 40109 / 40121 两张是 F5 修复前用 stub WebSocket（无实时通道）采的 code-specific banner。P3-second `57c853cb` 已修「FORCE_QUIT 覆盖已有 notice」，但本轮在 2ad0d636 的 admin 构建上采认证流程，未在 57c853cb 上重采这两张；socket 强踢由既有 journey E2E 覆盖',
     alternative: 'session-end 单测 + force-quit journey E2E',
   },
   {
     id: 'nc-video',
     surface: 'all',
     area: '关键流程视频 / GIF',
-    reason: '可选项目；本轮优先截图扩覆盖与 native 页面真采，未录音视频（不伪造动图）',
+    reason:
+      '可选项目；本轮优先认证流程截图、P3 旧图重采与索引 / evidence 收口，未录视频（不伪造动图；Playwright recordVideo 未启用）',
     alternative: '逐步骤截图 + capture-log / 网络 envelope 序列',
   },
 ]

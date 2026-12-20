@@ -1,7 +1,7 @@
 {
   "schema": "round13-evidence-v1",
-  "generatedAt": "2026-12-20T19:33:30.692Z",
-  "commit": "c1ca9415",
+  "generatedAt": "2026-12-20T21:18:47.173Z",
+  "commit": "57c853cb",
   "branch": "feat/round12-v3-full-flow",
   "environment": "e2e/default stage stack (3001/4173) · WeChat DevTools · Android AVD",
   "policy": {
@@ -17,6 +17,10 @@
       "round13-media-expansion-miniapp": "apps/e2e/scripts/round13-media/capture-miniapp-expansion.ts（WeChat DevTools automator 9421；真 LockGuard / MFA 守卫 / sensitive 40119）",
       "round13-media-expansion-mobile": "apps/e2e/scripts/round13-media/capture-mobile-expansion.ts（AVD emulator-5554 + WebView CDP；真 LockGuard / MFA 守卫）",
       "round13-media-final-web": "apps/e2e/tests/media/round13-media-final.spec.ts（default profile；真实 Policy Center 开启 QR / deviceLogin；canonical 注入 + 40605 自愈失败 + 会话终态 banner）",
+      "round13-media-recapture-web": "apps/e2e/tests/media/round13-media-expansion.spec.ts 重跑（P3 seed 生效后；32 toast 表头 = 角色数量；F6 启动抖动自动 reload）",
+      "round13-media-recapture-miniapp": "apps/e2e/scripts/round13-media/capture-miniapp-expansion.ts 重采（P3 `mangle:false` 重建 dist + DevTools compile cache clean）",
+      "round13-media-recapture-mobile": "apps/e2e/scripts/round13-media/capture-mobile-expansion.ts 重采（已含 P3 的 3002 APK）",
+      "round13-media-auth-web": "apps/e2e/tests/media/round13-media-auth.spec.ts（真实 WebAuthn 虚拟认证器 / QR 跨端成功 / 邮箱 OTP + 忘记密码重置）",
       "round12-v3-full": "verification-artifacts/2026-12-21-round12/e2e/final（Web/off、Desktop、Miniapp、Mobile）"
     }
   },
@@ -1443,11 +1447,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["f1499c01747f2399675a3f9ef46f6d4f6b127d58227e78626115d411c1c0ad44"],
-      "bytes": [53926]
+      "sha256": ["a7112b9118eac45527e5a0ed39894b36d2287b831ee1ea1679b9d782c27d2e76"],
+      "bytes": [58751]
     },
     {
       "id": "wd-toast-40001",
@@ -1471,11 +1475,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["4da5614227fd4c4266e4f1cdfe1a53a2cde71b1f657bd49c272df78fc070f253"],
-      "bytes": [59041]
+      "sha256": ["828e897b7462229ad55513214fe0826d74efd71bf95461cdc6271bb99bafa3c9"],
+      "bytes": [58384]
     },
     {
       "id": "wd-toast-40002",
@@ -1499,11 +1503,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["048b1cf16b4c219483b777ba6bfc8bec1276c5400eb2b346889c744564e94578"],
-      "bytes": [63138]
+      "sha256": ["3c0c5230ef46cd1796da53855187cba85db256984ca4736566c94bce91e79c15"],
+      "bytes": [58779]
     },
     {
       "id": "wd-toast-40003",
@@ -1527,11 +1531,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["76db78f97be83ed1e10df1bd6d18ca7c4a72fdc9fedbb074495d854d5d9b2b18"],
-      "bytes": [55467]
+      "sha256": ["512e6bb042ec849145cd7699468bce0d072f0a68e6d9266740abc5e15c7ca5e7"],
+      "bytes": [56241]
     },
     {
       "id": "wd-toast-40099",
@@ -1555,11 +1559,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["b9190baabadbf370860519c38a9b3fa900147219d78408b27ba3e6c52a05749d"],
-      "bytes": [59652]
+      "sha256": ["8d252379388fe405bb607914898816a6d33af15bb6fcf1ef6d7fa99740c2d999"],
+      "bytes": [58998]
     },
     {
       "id": "wd-toast-40104",
@@ -1583,11 +1587,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["e04b3949353de8bb26a4b3b6851ba3c865b26c17d4a506adbb9de50ac1e6090f"],
-      "bytes": [55402]
+      "sha256": ["475ad2191d6bfe1e0ddd8f546fbee25b5f414b08067f902b7f6affdd951c7b1b"],
+      "bytes": [58803]
     },
     {
       "id": "wd-toast-40105",
@@ -1611,11 +1615,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["afe16b75bba8d89e27a7dfd3cf329d7ae7643af34c98b11341e44cb4a0b7a314"],
-      "bytes": [59278]
+      "sha256": ["45d78eb640bed9322e6e4be17ffbd40141a8eb09e77f2afda70ca5ce688c3131"],
+      "bytes": [54781]
     },
     {
       "id": "wd-toast-40106",
@@ -1639,11 +1643,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["e766c2b2c366d8f822a27db33bf2dabe979304a7bf0fd55aee1262feff72c705"],
-      "bytes": [55032]
+      "sha256": ["3de4e6bfe3c0aae76940cfde28f183485beb11f723d784a42efaa3719db3a84f"],
+      "bytes": [58588]
     },
     {
       "id": "wd-toast-40107",
@@ -1667,11 +1671,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["a8e7764626edc82285628b4d5230119a5b4044e144e4ee92ec7075612e856ad5"],
-      "bytes": [59369]
+      "sha256": ["c478dd3950af2c8497f0ab615e5f42d0fa39a80d5bb1b3e98a92a4fecb96b504"],
+      "bytes": [54237]
     },
     {
       "id": "wd-toast-40108",
@@ -1695,11 +1699,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["201236e2bc2e4289ba590307299fd8f8175f405aa1d0e4c5632deb5b9e20d2d1"],
-      "bytes": [59301]
+      "sha256": ["85495b29977d5acfa553337764bc30e80a09cce4e475861bcbbb98c3bb442e98"],
+      "bytes": [54399]
     },
     {
       "id": "wd-toast-40122",
@@ -1723,11 +1727,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["0c01631aa140ef8c76a9ff3825067c424b07c1a5eda1a636d4ba85b84fa49e66"],
-      "bytes": [60469]
+      "sha256": ["83d3c8f9dc98a658b89fa79aea7a184392a1a53240735511a51a93a1f0f5d0dc"],
+      "bytes": [59781]
     },
     {
       "id": "wd-toast-40128",
@@ -1751,11 +1755,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["dfd7b43f3c0952665860953a2e18eca27e73dda36f997ca707d21134becf31bd"],
-      "bytes": [61562]
+      "sha256": ["83d19cf2cd072a9cd42fda0cae61064ed7e9766233cb0e10184cc9c939cfc30a"],
+      "bytes": [56491]
     },
     {
       "id": "wd-toast-40131",
@@ -1779,11 +1783,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["897d0331f9991270921516fe9132c54bfc660c26573b9b6c732a6582572846d6"],
-      "bytes": [61023]
+      "sha256": ["6e5bb83935947805d57cae5d6aec732be34fc66f07de310a9a2c2448b8bfe11d"],
+      "bytes": [64030]
     },
     {
       "id": "wd-toast-40132",
@@ -1807,11 +1811,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["780e448d25efbb6ea8b6a8741f415680de142ef072c5ddfca37517c3a9c933e1"],
-      "bytes": [61535]
+      "sha256": ["5935bc4433c11bbbb7d7795cb75293a2df25d780e71529072ae29cd964d7ad34"],
+      "bytes": [55585]
     },
     {
       "id": "wd-toast-40133",
@@ -1835,11 +1839,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["38b654d7c6647522506e3c928a4f6608ccdeeaab71322a5e06d12f79c2e48e6d"],
-      "bytes": [61726]
+      "sha256": ["d3b6f190fd80987d54c13497a04acbe8a325f960be060736d4acb2a2776252dd"],
+      "bytes": [61022]
     },
     {
       "id": "wd-toast-40134",
@@ -1863,11 +1867,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["8ac8a0775f38b47ba2fd0fc51a199ec888a8970d77a5962d7d9302a0e51865e2"],
-      "bytes": [59774]
+      "sha256": ["e8c25bc813e1cff9f7e0f61fe827c7a18ddf8b006690fa30f297e83a344f6b58"],
+      "bytes": [54524]
     },
     {
       "id": "wd-toast-40135",
@@ -1891,11 +1895,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["f8abc33f65b05d4a55f41ae6a15b06899f928ff26a06e3a382022a8342815485"],
-      "bytes": [60904]
+      "sha256": ["aacd913aae828976cec4fdc9eb0cc598020fd90f1347254cad5d4ba258446145"],
+      "bytes": [60209]
     },
     {
       "id": "wd-toast-40136",
@@ -1919,11 +1923,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["793422f5aaae228e728bdd47705236e8273a160c1d0885d894d754d877df0361"],
-      "bytes": [61079]
+      "sha256": ["f0de047e23415ab54fc0dbfd61416adf25fd0733baa0e24589a559c8904f32e6"],
+      "bytes": [60389]
     },
     {
       "id": "wd-toast-40137",
@@ -1947,11 +1951,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["9426492758331e7dccd9e35adcce8fd0b2296cf39a95d5bff545bb64b984d109"],
-      "bytes": [60747]
+      "sha256": ["0b791ce44726cc504c417ab5f35f7928542178751aff9a5e51c678b66855ec38"],
+      "bytes": [56539]
     },
     {
       "id": "wd-toast-40300",
@@ -1975,11 +1979,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["8f88a7e5ed60586bb73428682cfec6e125ca94a35342829098df2d9f103ebc34"],
-      "bytes": [54578]
+      "sha256": ["d5e325b77d13287b20a8633e3c703c34953a8783eea4066be1d300a602b9e4d9"],
+      "bytes": [53522]
     },
     {
       "id": "wd-toast-40400",
@@ -2003,11 +2007,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["360c77e0b2742ddc41e97b8d37bc90ad42a07ed28f1cfe21fde7b4d9245d7dc3"],
-      "bytes": [59219]
+      "sha256": ["ecfa175726c0d0417e20ac50e04cad2c6dd821288228bc0f73dc4f3286b187ce"],
+      "bytes": [54315]
     },
     {
       "id": "wd-toast-40401",
@@ -2031,11 +2035,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["c5efed275816b929a2ecacb6ecd435eb3656a6bd26515d072918526538be7422"],
-      "bytes": [59266]
+      "sha256": ["f6d18f5ffef54ca93e1dbe33c7a64f0c71e3b817f704224c89803a2aad5e974e"],
+      "bytes": [58608]
     },
     {
       "id": "wd-toast-40609",
@@ -2059,11 +2063,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["d312a9f0522a477bb14f277a43299e23849979331bca03dd2463dfa9f7f89fef"],
-      "bytes": [59642]
+      "sha256": ["35bb2275950497e4223bde5f394eba3d8d8d760ba874c8bfa068c76c92356a53"],
+      "bytes": [54501]
     },
     {
       "id": "wd-toast-40610",
@@ -2087,11 +2091,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["ce4a4944f6cf945d558ac85a36f926c83839547a5d55c86ca2f3d2e4e5afb2d5"],
-      "bytes": [59292]
+      "sha256": ["33a9c7893c0f720fe866033aff491b030f2400f214ac745d7836dd1399dcc15d"],
+      "bytes": [58635]
     },
     {
       "id": "wd-toast-40667",
@@ -2115,11 +2119,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["bf302999f2bfc164602a3618241919a40088b75d1a1b5ddaaa528f317767788e"],
-      "bytes": [60240]
+      "sha256": ["07f1e59421289343cac362f3065befd0c6c6589512ecb43b3685cdf150b45df0"],
+      "bytes": [59573]
     },
     {
       "id": "wd-toast-42901",
@@ -2143,11 +2147,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["1e24ae4683840147e1c3238db8a8c8480e769b407c7df6c1fe96fea6f3d9421b"],
-      "bytes": [59025]
+      "sha256": ["fcda823f1fa7e5fa8f56972350b4e11deee9a01afcdbd0a40997ab379c30f6db"],
+      "bytes": [58369]
     },
     {
       "id": "wd-toast-50000",
@@ -2171,11 +2175,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["4614e54bb2a85ebd54fb57182a5e62d374d8ecff04a3484c2e74ef947eea6183"],
-      "bytes": [59529]
+      "sha256": ["70aa85b6656c80aaf4003ac7b841a25e2ea6ea25611ce8618ca436af3603b171"],
+      "bytes": [53543]
     },
     {
       "id": "wd-toast-50001",
@@ -2199,11 +2203,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["08f08d71febea548b297db84d565e0fbc63b0244212417afcd87fcabcdda9e00"],
-      "bytes": [59208]
+      "sha256": ["ac9d57616af1b6fb8d092f0fa91bf797baf742a3ffd0228cb80b16943fdf5819"],
+      "bytes": [58550]
     },
     {
       "id": "wd-toast-50002",
@@ -2227,11 +2231,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["b899b5db1bd3ca2c3ab2ebc14595dbd81c5743c519de7523d5f89c093f093e41"],
-      "bytes": [58995]
+      "sha256": ["4d1edf553d37194e09b7059a15d10fe6c56b1839f387d3848ec571ef84edcd74"],
+      "bytes": [58337]
     },
     {
       "id": "wd-toast-50300",
@@ -2255,11 +2259,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["391e50a5b17214a508995e7c8bf731f5d73c48466bcacfe96183024c8b1b8ab4"],
-      "bytes": [58996]
+      "sha256": ["dee259a19c43863200ea71becb02a28bfa72d1670568a73c818216a6400bd8ec"],
+      "bytes": [58341]
     },
     {
       "id": "wd-toast-50301",
@@ -2283,11 +2287,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["8270609fb6e16e143b9bbafe0a51e68cb952073f8d93841da0b27259bbfdde58"],
-      "bytes": [58857]
+      "sha256": ["267b543fdd3b34e24f838889298ec39006ebcd03b553875bb3559ed7facfb88d"],
+      "bytes": [53925]
     },
     {
       "id": "wd-toast-50302",
@@ -2311,11 +2315,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["e6d4e80148ff0cca76f7332cbba53ef61f0bb43393be3e5f10cc61cf0461c64e"],
-      "bytes": [59531]
+      "sha256": ["577e3cb5ad76dcd912d60ae1e150b2731a456d8433e193276c4a3512b8286599"],
+      "bytes": [54644]
     },
     {
       "id": "wd-not-allowed-chain-os",
@@ -2339,11 +2343,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["5f6e3a7ecfc264c2aa9bdaf05d047cb58dc812bd35f7d18d43cb986d04d00205"],
-      "bytes": [17783]
+      "sha256": ["17104003ece5a78e6e32ed8b06ff379fe0a4a7122910f856378cbabe0b92b138"],
+      "bytes": [17788]
     },
     {
       "id": "wd-not-allowed-chain-browser",
@@ -2367,11 +2371,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["ebd89e394326cd0d06d39198c4603ebbea8caa7a7e45079ede8e5bc01394d948"],
-      "bytes": [17711]
+      "sha256": ["7637cd4911fef7a7d881cf02500232f64cebf1c77254d0c47cec83cf013a0f83"],
+      "bytes": [17607]
     },
     {
       "id": "wd-not-allowed-chain-ip",
@@ -2395,11 +2399,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["7a04e87ac73e6862c298f8e8a83f1bb080e3a558e9263246f9ef01d2e9c2c8f5"],
-      "bytes": [17326]
+      "sha256": ["465708c3f6f7497e967081019b95d8ba92c3853fa8eb5b350c488810e76f357b"],
+      "bytes": [17330]
     },
     {
       "id": "wd-not-allowed-chain-userAgent",
@@ -2423,8 +2427,8 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
       "sha256": ["ef04290d20816870250bf23ad30f9b5e4a3cd3e284c0121f8231651f4a2ec37d"],
       "bytes": [18419]
@@ -2451,8 +2455,8 @@
       "requiresUI": true,
       "status": "captured",
       "source": "injected-response",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
       "sha256": ["0e1f06c02b7ff051b9a63de24852d80ce3808daae354d25ef34a2008f637beef"],
       "bytes": [17383]
@@ -2479,8 +2483,8 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
       "sha256": ["e36b6323b3b94ba543ad7cd889993738de8696a576eb9b35267986e626082c28"],
       "bytes": [46043]
@@ -2507,8 +2511,8 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
       "sha256": ["8556b7dbead370d7c32959a9ffe44464ce131fbf37cbf9d53f4fee45bc7b1956"],
       "bytes": [29837]
@@ -2535,11 +2539,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["90616b255c712b85f96fb54d5a3b8cebd2d049df5d3af0025339ef13670fae09"],
-      "bytes": [243593]
+      "sha256": ["74ee927b80f34ba9ae2c49c8ce2595103a25dfc69d622d5b05891ba5bd8ce7e8"],
+      "bytes": [241312]
     },
     {
       "id": "wd-flow-otp-email-tab",
@@ -2563,11 +2567,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["4d14620615e0fbe00a3018b60d04852cc38e4b8bd84a12056e86513606cf2cca"],
-      "bytes": [240915]
+      "sha256": ["f1a6ffb1edc425ae2804e8e08c5e915c706d90ac42a55a462f79c2d1f31ad889"],
+      "bytes": [238520]
     },
     {
       "id": "wd-flow-forgot-password-dialog",
@@ -2591,11 +2595,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-web",
+      "capturedAt": "2026-12-21T04:28:00+08:00",
+      "sourceRun": "round13-media-recapture-web",
       "type": "image",
-      "sha256": ["35375495d7ed978b9e82104b2fae671726dffd163ac5e4b54e2ce87399934785"],
-      "bytes": [217439]
+      "sha256": ["83877cce4a376ce264052c8ace297d5b371aa835870e87a269f8234ab657893a"],
+      "bytes": [215972]
     },
     {
       "id": "mp-40118-account-locked",
@@ -2619,11 +2623,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-miniapp",
+      "capturedAt": "2026-12-21T04:45:00+08:00",
+      "sourceRun": "round13-media-recapture-miniapp",
       "type": "image",
-      "sha256": ["44e7185993eed40f2811ed2fca20b2cb3170f66534ef2437272cfaadaf956b0d"],
-      "bytes": [51873]
+      "sha256": ["a03af387c3349978e03e19ec16bcac8ad84a4ea9468310ed8a542ad3636b7d25"],
+      "bytes": [55387]
     },
     {
       "id": "mp-40115-mfa-reverify",
@@ -2647,11 +2651,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-miniapp",
+      "capturedAt": "2026-12-21T04:45:00+08:00",
+      "sourceRun": "round13-media-recapture-miniapp",
       "type": "image",
-      "sha256": ["d054dc0acca141dd18258833f608de12e166b1c357f5b2556909af712b0edd61"],
-      "bytes": [51972]
+      "sha256": ["32c6e0ed218efa7130b3521b433ec086fde48aafaafed53a1ab2e2b08f7f3dfc"],
+      "bytes": [51973]
     },
     {
       "id": "mp-40119-step-up",
@@ -2675,11 +2679,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-miniapp",
+      "capturedAt": "2026-12-21T04:45:00+08:00",
+      "sourceRun": "round13-media-recapture-miniapp",
       "type": "image",
-      "sha256": ["e509969bc4a208a0934bb0e4de52d8c91b99bfaf648c0cb7c9db84635b439697"],
-      "bytes": [53331]
+      "sha256": ["a54ccc5018dd13fc16e3d9d3638cdf319d7a4306d5601a813c7f7ae9bfa02cc7"],
+      "bytes": [53225]
     },
     {
       "id": "mb-40118-account-locked",
@@ -2703,11 +2707,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-mobile",
+      "capturedAt": "2026-12-21T04:47:00+08:00",
+      "sourceRun": "round13-media-recapture-mobile",
       "type": "image",
-      "sha256": ["44f77a05e60877eecf518644ad840d5f7be95b388c0f84a3a585609f4b06172d"],
-      "bytes": [456781]
+      "sha256": ["be0066176ef54238826b105e462aa0aabe1197cf644784453f41fc6bc6f9b082"],
+      "bytes": [469690]
     },
     {
       "id": "mb-40115-mfa-reverify",
@@ -2731,11 +2735,11 @@
       "requiresUI": true,
       "status": "captured",
       "source": "real",
-      "capturedAt": "2026-12-21T02:20:00+08:00",
-      "sourceRun": "round13-media-expansion-mobile",
+      "capturedAt": "2026-12-21T04:47:00+08:00",
+      "sourceRun": "round13-media-recapture-mobile",
       "type": "image",
-      "sha256": ["b4090f71fde935f1e7e612671bfc39ebfef8fe88009e8a833014beb0e76625e7"],
-      "bytes": [148741]
+      "sha256": ["1d92492e61448e475a16670a3a602f3146cbe8f49e0e8babd28b440a483e7b19"],
+      "bytes": [148470]
     },
     {
       "id": "wd-flow-qr-login-ready",
@@ -3520,6 +3524,398 @@
       "type": "image",
       "sha256": ["5dca5d0b825a3a0d6dd4a2b984c1012ff9aef149bd82fba056e59a0da2aa6402"],
       "bytes": [28154]
+    },
+    {
+      "id": "wd-flow-webauthn-required",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "webauthn",
+      "step": "mfa-required-method",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/webauthn/01-mfa-required-method.png"],
+      "video": null,
+      "caption": "Web：无 MFA 新用户登录落 /mfa-required → 选择 WebAuthn 方法（CDP 虚拟认证器）",
+      "behavior": "real：OPAQUE 登录无 MFA 用户 → 40114 → /mfa-required；点 WebAuthn 卡片进入首次绑定（虚拟认证器，非真实硬件）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:50:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["e36b6323b3b94ba543ad7cd889993738de8696a576eb9b35267986e626082c28"],
+      "bytes": [46043]
+    },
+    {
+      "id": "wd-flow-webauthn-enroll-dialog",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "webauthn",
+      "step": "enroll-dialog",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/webauthn/02-enroll-dialog.png"],
+      "video": null,
+      "caption": "Web：WebAuthn 首次绑定弹窗（确认设备名 → register/options → 虚拟认证器 create）",
+      "behavior": "real：真实 reauth（口令）→ 弹窗；浏览器 navigator.credentials.create 由 CDP 虚拟认证器响应；RP ID=localhost",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:50:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["f1b8895f040a409d0ee8295585f71ac67509bfe5f15a7a5e05b362c16faafa1c"],
+      "bytes": [41639]
+    },
+    {
+      "id": "wd-flow-webauthn-enroll-success",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "webauthn",
+      "step": "enroll-success",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/webauthn/03-enroll-success.png"],
+      "video": null,
+      "caption": "Web：WebAuthn 注册成功 → register/verify 20000；PG sys_user_mfa 启用凭据与虚拟认证器一致",
+      "behavior": "real：真实 POST .../webauthn/register/options + register/verify 均 20000；断言 credentialId / status / mfa_setup",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:50:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["e74b3f9b2a8cc722db27b5e2bcdac386c190223dbe3170e3dd90b0be4e5917f4"],
+      "bytes": [38033]
+    },
+    {
+      "id": "wd-flow-webauthn-mfa-verified",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "webauthn",
+      "step": "mfa-verified",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/webauthn/04-mfa-verified-webauthn.png"],
+      "video": null,
+      "caption": "Web：登出重登落 /mfa-verified → 唯一 WebAuthn 卡片；allowCredentials 只含已注册凭据",
+      "behavior": "real：密码登录 → /mfa-verified；真实 authenticate/options 的 allowCredentials = [已注册凭据 base64url]",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:50:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["15e2f8d1c657067350119f457668401234449a72ff23c144e5a52da4115a8aac"],
+      "bytes": [32383]
+    },
+    {
+      "id": "wd-flow-webauthn-home",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "webauthn",
+      "step": "home-after-login",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/webauthn/05-home-after-webauthn-login.png"],
+      "video": null,
+      "caption": "Web：同一虚拟凭据验证通过 → 首页（DB counter / last_used_at / 认证器 signCount 均递增）",
+      "behavior": "real：虚拟认证器 get → authenticate/verify 20000 → 首页；服务端防重放 counter 递增 + last_used_at 落库",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:50:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["e453f10b2f66188ef13611095e748b72da8f7a87caa0f11f291b0a191c9d179f"],
+      "bytes": [120637]
+    },
+    {
+      "id": "wd-flow-qr-login-initiator-pending",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "qr-login",
+      "step": "02-initiator-pending",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/qr-login/02-initiator-qr-pending.png"],
+      "video": null,
+      "caption": "Web 发起端：真实开启 app.auth.qrcode=1 → 真实 POST /auth/qr/ticket → 等待确认（真票不入日志/截图）",
+      "behavior": "real：Policy Center 临时开关（PATCH + TOTP step-up，finally 恢复原值）→ QR tab → 真实一次性票 → 渲染二维码",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:52:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["6223222eb5c89412573b1add440b0dc0725b27c929b35336bbacd8894cc96230"],
+      "bytes": [234572]
+    },
+    {
+      "id": "wd-flow-qr-login-confirm-page",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "qr-login",
+      "step": "03-confirm-page",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/qr-login/03-confirm-page.png"],
+      "video": null,
+      "caption": "QR 确认端（第二设备上下文的已登录 root Web 会话）：/qr/confirm#t=<真实票> → 命中 scan → 展示站点/匹配码",
+      "behavior": "real：第二设备上下文真实登录 root → /qr/confirm#t=<真实票> → 真实 POST /auth/qr/scan；确认页展示发起端 UA/站点/匹配码",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:52:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["4782e7cdf24eb35a307da4d25dfb996c320ed9cd7112eb18fff91cfda1ac4829"],
+      "bytes": [43393]
+    },
+    {
+      "id": "wd-flow-qr-login-confirm-approved",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "qr-login",
+      "step": "04-confirm-approved",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/qr-login/04-confirm-approved.png"],
+      "video": null,
+      "caption": "QR 确认端：点「确认登录」→ 真实 confirm 20000 → 页内「已确认登录，请回到发起端继续」",
+      "behavior": "real：显式点击「确认登录」→ 真实 POST /auth/qr/confirm → approved 成功态（无注入）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:52:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["c39ee47c76e33d2e723b751e5191c590135e75e5871f00b6c50d3ecd0aee56bb"],
+      "bytes": [42880]
+    },
+    {
+      "id": "wd-flow-qr-login-initiator-approved",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "qr-login",
+      "step": "05-initiator-approved",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/qr-login/05-initiator-approved.png"],
+      "video": null,
+      "caption": "QR 发起端：真实 status 轮询到 APPROVED → 「已确认：<account>」+ 显式「进入管理后台」按钮（不自动登录）",
+      "behavior": "real：发起端轮询 /auth/qr/status 看到 approved → 页面展示已确认账号 + 进入管理后台按钮（控制器不自动 exchange）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:52:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["d73b10a3cad7d0344123017815e2f5e1be0e37611f12df4de4b231d6dccdc4f9"],
+      "bytes": [233870]
+    },
+    {
+      "id": "wd-flow-qr-login-initiator-mfa",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "qr-login",
+      "step": "06-initiator-mfa-verified",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/qr-login/06-initiator-mfa-verified.png"],
+      "video": null,
+      "caption": "QR 发起端：exchange 拿到会话后新设备仍要求 MFA → 真实 40115 → /mfa-verified（真实 TOTP）",
+      "behavior": "real：QR exchange 20000 后新设备受保护请求真实 40115 → /mfa-verified；输入真实 TOTP 后进首页",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:52:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["a663e44565119876f858772b8485c47c41772a6ce7090e3d20ffdc064242bf41"],
+      "bytes": [28993]
+    },
+    {
+      "id": "wd-flow-qr-login-initiator-home",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "qr-login",
+      "step": "07-initiator-home",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/qr-login/07-initiator-home.png"],
+      "video": null,
+      "caption": "QR 发起端：TOTP 通过 → 首页（QR 跨端成功登录闭环；全链路无注入）",
+      "behavior": "real：TOTP 通过 → 首页 sidebar 可见；QR ticket/scan/confirm/status/exchange/MFA 全真",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:52:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["0684dbe87e955a88f4279f1e4a7d575a2dcd747e00cbb5ff6ad7e50d2713238b"],
+      "bytes": [130097]
+    },
+    {
+      "id": "wd-flow-otp-login-code-sent",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "otp-login",
+      "step": "email-code-sent",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/otp-login/01-email-code-sent.png"],
+      "video": null,
+      "caption": "Web：新 admin 测试账号绑定邮箱登录 identity → 邮箱 OTP 登录 tab 真实发码（验证码不入日志/截图）",
+      "behavior": "real：真实身份绑定（check+bind，验证码从测试库 Redis 读）→ /auth 邮箱 tab → POST /auth/otp/send 20000 → 已发送态；EMAIL_HOST 指向本地不可达端口，未外发真实邮件",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:55:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["9439040f7ef04101eec3c2d2a2d48a2d4aea63f0e93821247fb42edc36f35386"],
+      "bytes": [242211]
+    },
+    {
+      "id": "wd-flow-otp-login-mfa-verified",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "otp-login",
+      "step": "mfa-verified",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/otp-login/02-mfa-verified.png"],
+      "video": null,
+      "caption": "Web：真实验证码 → POST /auth/otp/verify 20000 → /mfa-verified（真实 TOTP）",
+      "behavior": "real：6 位真实验证码（Redis 读入内存）→ otp/verify 20000 → /mfa-verified 卡片",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:55:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["a663e44565119876f858772b8485c47c41772a6ce7090e3d20ffdc064242bf41"],
+      "bytes": [28993]
+    },
+    {
+      "id": "wd-flow-otp-login-home",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "otp-login",
+      "step": "home-after-login",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/otp-login/03-home-after-otp-login.png"],
+      "video": null,
+      "caption": "Web：OTP 登录 + TOTP 通过 → 首页（新 admin 测试账号；用后清理）",
+      "behavior": "real：OTP verify → /mfa-verified → 真实 TOTP → 首页 sidebar；测试账号 finally 删除",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T04:55:00+08:00",
+      "sourceRun": "round13-media-auth-web",
+      "type": "image",
+      "sha256": ["b89167553e1881f5439f0000673e8c611f5e9e7478eee4f806c9a313406d5cdc"],
+      "bytes": [120040]
     }
   ],
   "coverage": {
@@ -3544,7 +3940,7 @@
     "uiRequiredNotCaptured": [],
     "bySurface": {
       "web-desktop": {
-        "items": 93,
+        "items": 107,
         "codes": [
           40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
           40061, 40062, 40063, 40064, 40065, 40066, 40099, 40102, 40103, 40104, 40105, 40106, 40107,
@@ -3589,17 +3985,17 @@
       },
       {
         "id": "nc-qr-cross-device-success",
-        "surface": "web-desktop+miniapp",
-        "area": "QR 跨端确认成功流程（approve → exchange）/ Desktop 原生确认框 / loopback 真握手",
-        "reason": "后续③已用真实 Policy Center 开启 QR / deviceLogin 并采齐 40050–40066 inline 错误态与发起端/确认页/入口；跨端 approve→exchange 与 Electron 原生确认框需第二端真设备握手，本轮未重走（不伪造成功态）",
-        "alternative": "既有 journey/device-login.spec.ts 真 E2E（loopback / 深链 / 确认）/ QR 状态机单测"
+        "surface": "web-desktop+desktop",
+        "area": "Desktop loopback 真握手 / Electron 原生确认框 / 深链实际唤起（QR 跨端成功已由后续⑤真采）",
+        "reason": "后续⑤ `round13-media-auth-web` 已真采 QR 跨端成功（发起端 Web 拿真票 + 第二设备上下文的已登录 Web 确认端点「确认登录」→ 发起端 exchange 到首页，无注入）；Desktop Electron 原生确认框 / loopback 真握手需真 Electron 壳 + 第二端握手，本轮未重跑（不伪造）",
+        "alternative": "Round12 `v3-e2e-full` 真 Electron 壳登录证据（desktop-shell-home/data）+ journey/device-login.spec.ts 真 E2E；Web 发起端 / 等待态已采"
       },
       {
         "id": "nc-oauth-full-flow",
         "surface": "all",
-        "area": "OAuth（Google/GitHub/Gitee）、QR 跨端确认、Desktop loopback 一键登录、WebAuthn、OTP 发送+验证、注册/忘记完整重置",
-        "reason": "需真实外部 OAuth、第二设备、真实身份验证器 / 邮件短信通道；本轮只采登录入口 UI（真实 /auth tab + 忘记密码弹窗），不伪造成功态",
-        "alternative": "Round12 报告与既有 journey E2E（device-login / webauthn / mfa-totp-bind）；登录入口截图见 evidence"
+        "area": "OAuth（Google/GitHub/Gitee）成功回调、OTP 自动注册（app realm 新用户）、忘记密码 → OPAQUE 重置完整流程、MFA 首次绑定（native）",
+        "reason": "OAuth 成功回调需真实外部 provider 账号 + 可达回调地址（本栈回调不属于 4173，且为外部真实账号，不伪造）；OTP 自动注册需 `app.auth.*.newUserSignup=1` 的 app realm（miniapp/mobile）入口，本轮已真采 admin 测试账号的邮箱 OTP 登录 + 忘记密码重置，未采 app realm 新用户自动注册；**忘记密码 → OPAQUE 重置** 的采集脚本在 OTP 登录后登出步骤（hover 退出菜单）受阻，未跑通（入口弹窗图与密码校验单测已有）；MFA 首次绑定由 journey E2E 覆盖",
+        "alternative": "后续⑤ `round13-media-auth-web`（WebAuthn / QR 成功 / 邮箱 OTP 登录 / 忘记密码重置）；journey/mfa-totp-bind；OAuth 仅入口 / 40107 错误码由 error-presentation 单测与 API spec 覆盖"
       },
       {
         "id": "nc-v3-self-heal",
@@ -3612,19 +4008,19 @@
         "id": "nc-revoke-reasons",
         "surface": "web-desktop",
         "area": "socket force:quit 的登录页 banner（40102 forceQuitOnline）",
-        "reason": "后续③已采齐 40109 / 40121 / 40123 / 40124 / 40127 原因 banner（canonical 注入）；socket 强踢由既有 journey E2E 覆盖，未单独截图",
+        "reason": "后续③已采齐 40109 / 40121 / 40123 / 40124 / 40127 原因 banner（canonical 注入）；其中 40109 / 40121 两张是 F5 修复前用 stub WebSocket（无实时通道）采的 code-specific banner。P3-second `57c853cb` 已修「FORCE_QUIT 覆盖已有 notice」，但本轮在 2ad0d636 的 admin 构建上采认证流程，未在 57c853cb 上重采这两张；socket 强踢由既有 journey E2E 覆盖",
         "alternative": "session-end 单测 + force-quit journey E2E"
       },
       {
         "id": "nc-video",
         "surface": "all",
         "area": "关键流程视频 / GIF",
-        "reason": "可选项目；本轮优先截图扩覆盖与 native 页面真采，未录音视频（不伪造动图）",
+        "reason": "可选项目；本轮优先认证流程截图、P3 旧图重采与索引 / evidence 收口，未录视频（不伪造动图；Playwright recordVideo 未启用）",
         "alternative": "逐步骤截图 + capture-log / 网络 envelope 序列"
       }
     ],
     "sources": {
-      "real": 59,
+      "real": 73,
       "injected-response": 62,
       "page-render": 4
     },

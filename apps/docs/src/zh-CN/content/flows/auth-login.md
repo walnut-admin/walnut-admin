@@ -61,6 +61,48 @@ owner: auth
 
 > Desktop 的 **Web 发起端**一键登录入口 / 等待态已由后续③采（见上）；Electron 壳内原生确认框、真 loopback 握手、深链实际唤起、托盘**未在真实影像中验证**（既有 `journey/device-login.spec.ts` 真 E2E 覆盖）；本页不声称其已通过。
 
+### 后续⑤ 认证流程影像（WebAuthn / QR 跨端成功 / 邮箱 OTP）{#web-auth-flows}
+
+来源：`round13-media-auth-web`（`apps/e2e/tests/media/round13-media-auth.spec.ts`；default 栈 3001/4173，真实 2ad0d636 admin 构建）；**全链路无响应注入，`source: real`**。逐图、脱敏与未采见 [影像归档 · 后续⑤](/content/errors/evidence#web-auth)。
+
+#### WebAuthn（CDP 虚拟认证器，非硬件密钥）
+
+无 MFA 新用户登录落 `/mfa-required` → 选 WebAuthn → 真实 reauth → 绑定弹窗 → `register/options` → 虚拟认证器 `create` → `register/verify` 20000（PG `sys_user_mfa` 启用凭据，`credentialId` 与认证器一致）→ 登出重登 `/mfa-verified` → `authenticate/options`（`allowCredentials` 只含已注册凭据）→ 虚拟认证器 `get` → `authenticate/verify` 20000 → 首页。DB `counter` / `last_used_at` / 认证器 `signCount` 均实测递增；测试用户 finally 删除。
+
+| 步骤                   | 影像                                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `/mfa-required` 选型   | [01-mfa-required-method](/media/round13/web-desktop/flows/webauthn/01-mfa-required-method.png)             |
+| 首次绑定弹窗           | [02-enroll-dialog](/media/round13/web-desktop/flows/webauthn/02-enroll-dialog.png)                         |
+| 注册成功               | [03-enroll-success](/media/round13/web-desktop/flows/webauthn/03-enroll-success.png)                       |
+| `/mfa-verified` 验证页 | [04-mfa-verified-webauthn](/media/round13/web-desktop/flows/webauthn/04-mfa-verified-webauthn.png)         |
+| 验证成功 → 首页        | [05-home-after-webauthn-login](/media/round13/web-desktop/flows/webauthn/05-home-after-webauthn-login.png) |
+
+#### QR 跨端成功登录（发起端 Web + 第二设备上下文的已登录 Web 确认端；非 miniapp 扫码）
+
+真实开 `app.auth.qrcode=1`（ADMIN_CRITICAL + TOTP step-up，finally 恢复原值）→ 发起端 Web 真实 `POST /auth/qr/ticket` 拿一次性票（**票原文不入日志/截图**）→ 第二设备上下文的已登录 root Web 会话打开 `/qr/confirm#t=<真实票>` → 真实 `scan` → 点「确认登录」→ 真实 `confirm` 20000 → 发起端真实轮询 `APPROVED`（展示「已确认：{account}」+「进入管理后台」；**控制器不自动登录**）→ 显式点「进入管理后台」→ 真实 `exchange` 20000 → 新设备仍要求 MFA（真实 40115 → `/mfa-verified` → TOTP）→ 首页。确认端是**第二个浏览器上下文**（设备身份独立），不是 miniapp 扫码。
+
+| 步骤                       | 影像                                                                                                 |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 发起端等待确认             | [02-initiator-qr-pending](/media/round13/web-desktop/flows/qr-login/02-initiator-qr-pending.png)     |
+| 确认页（真实票 scan）      | [03-confirm-page](/media/round13/web-desktop/flows/qr-login/03-confirm-page.png)                     |
+| 确认成功                   | [04-confirm-approved](/media/round13/web-desktop/flows/qr-login/04-confirm-approved.png)             |
+| 发起端已确认（不自动登录） | [05-initiator-approved](/media/round13/web-desktop/flows/qr-login/05-initiator-approved.png)         |
+| 发起端 MFA                 | [06-initiator-mfa-verified](/media/round13/web-desktop/flows/qr-login/06-initiator-mfa-verified.png) |
+| 发起端登录后首页           | [07-initiator-home](/media/round13/web-desktop/flows/qr-login/07-initiator-home.png)                 |
+
+#### 邮箱 OTP 登录（真实测试账号 + 测试库 Redis 读码；不发真实邮件）
+
+新建 admin 测试账号 → 真实协议登录并绑 TOTP → 真实身份绑定 API（`POST /system/user/identity/check|bind/emailAddress/login`）绑定邮箱登录 identity → `/auth` 邮箱 tab → 真实 `POST /auth/otp/send` 20000 → 从测试库 Redis 读 6 位真实验证码 → 真实 `POST /auth/otp/verify` 20000 → `/mfa-verified`（真实 TOTP）→ 首页。邮箱为 `@example.test` 保留域，后端 `EMAIL_HOST=127.0.0.1` / `EMAIL_PORT=1`（本地不可达端口，不外发）；验证码不入日志 / 截图；测试账号 finally 删除。
+
+| 步骤                        | 影像                                                                                              |
+| --------------------------- | ------------------------------------------------------------------------------------------------- |
+| 邮箱 OTP 已发送（码框为空） | [01-email-code-sent](/media/round13/web-desktop/flows/otp-login/01-email-code-sent.png)           |
+| `/mfa-verified`             | [02-mfa-verified](/media/round13/web-desktop/flows/otp-login/02-mfa-verified.png)                 |
+| 登录后首页                  | [03-home-after-otp-login](/media/round13/web-desktop/flows/otp-login/03-home-after-otp-login.png) |
+
+- 采集口径：WebAuthn 的 options/verify 与 PG 落库真实，认证器为 Chrome CDP 虚拟认证器；OTP 验证码从测试库 Redis 读入内存，截图与 capture-log 不含码；`app.auth.qrcode` 真实 PATCH 开启并在 finally 恢复（确认端登录可能使根协议客户端会话失效，实测用新 root 会话兜底恢复成功）。
+- 未采（如实）：OAuth 成功回调（需真实外部 provider 账号与可达回调）、OTP 自动注册（app realm 新用户，需 `newUserSignup=1` 的 miniapp/mobile 入口）、**忘记密码 → OPAQUE 重置**（采集脚本在 OTP 登录后登出步骤 hover 退出菜单受阻，未跑通；入口弹窗图已采）、Desktop loopback 真握手 / Electron 原生确认框 —— 见 [未采集清单](/content/errors/evidence#gaps)。
+
 ## miniapp {#miniapp}
 
 `v3-e2e-full` 真栈的 **WeChat DevTools + 真后端**（`miniapp-v3-e2e.mjs`，OPAQUE 密码 → CAP 自动求解 → MFA → home）：

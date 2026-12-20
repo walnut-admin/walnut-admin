@@ -67,5 +67,12 @@ for (const [rawSurface, targetSurface] of Object.entries(MAP)) {
     const target = `capture-log-${rawSurface}-${entry.replace('capture-log-final-', 'final-')}`
     copyFileSync(path.join(rawDir, entry), path.join(ARTIFACTS, target))
   }
+  // 后续⑤：认证流程（WebAuthn / QR 成功 / OTP + 忘记密码）每用例一份 capture-log-auth-*.json
+  for (const entry of readdirSync(rawDir)) {
+    if (!/^capture-log-auth-.+\.json$/.test(entry)) continue
+    mkdirSync(ARTIFACTS, { recursive: true })
+    const target = `capture-log-${rawSurface}-${entry.replace('capture-log-auth-', 'auth-')}`
+    copyFileSync(path.join(rawDir, entry), path.join(ARTIFACTS, target))
+  }
 }
 console.log(`[curate] copied ${copied} screenshots → ${PUBLIC}`)
