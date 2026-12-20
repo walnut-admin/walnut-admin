@@ -346,7 +346,7 @@ export async function setUserDeviceTrustExpiredAt(
   return result.rowCount ?? 0
 }
 
-/** `app_setting` 的永久 IP 黑名单键（来源见 `server-consts.ts`） */
+/** 永久 IP 黑名单的 Policy Center 策略键（来源见 `server-consts.ts`） */
 export const APP_SETTING_KEY_IP_BLACKLIST = ServerSettingKey.APP_GLOBAL_IP_BLACKLIST
 
 /** 读某条 app_setting 的原始 `setting_value`（不存在返回 null） */
@@ -371,15 +371,42 @@ export async function updateAppSettingValue(
   return result.rowCount ?? 0
 }
 
-/** 读永久 IP 黑名单（JSON 数组） */
+/**
+ * 读永久 IP 黑名单权威值（Policy Center `sys_policy_value`，jsonb 数组）。
+ *
+ * 迁移 179363 起 `app_setting` 不再是迁移键真源（只作 `APP:SETTING` 投影）：直接改
+ * `app_setting` 后 guard 读不到（U11 首错 = 读回 []）。读 `sys_policy_value` 才是权威。
+ */
 export async function readPermanentIpBlacklist(client: Client): Promise<string[]> {
-  const raw = await readAppSettingValue(client, APP_SETTING_KEY_IP_BLACKLIST)
-  return raw === null ? [] : (JSON.parse(raw) as string[])
+  const { rows } = await client.query<{ value: unknown }>(
+    'SELECT value FROM sys_policy_value WHERE policy_key = $1',
+    [APP_SETTING_KEY_IP_BLACKLIST],
+  )
+  const value = rows[0]?.value
+  if (typeof value === 'string') {
+    return JSON.parse(value) as string[]
+  }
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : []
 }
 
-/** 写永久 IP 黑名单（JSON 数组原样序列化，与服务端 `addToPermanentBlackList` 的落盘形态一致） */
+/**
+ * 写永久 IP 黑名单权威值（upsert `sys_policy_value`，version 递增；与服务端
+ * `PolicyCenterService.updateFamilyValueSystem` 的落盘形态一致）。改完仍须
+ * `POST /app/setting/cache/refresh`，由 extract 把策略中心有效值投影进 IP guard 读的 APP:SETTING。
+ */
 export async function writePermanentIpBlacklist(client: Client, ips: string[]): Promise<number> {
-  return updateAppSettingValue(client, APP_SETTING_KEY_IP_BLACKLIST, JSON.stringify(ips))
+  const result = await client.query(
+    `INSERT INTO sys_policy_value (policy_key, value, version)
+     VALUES ($1, $2::jsonb, 1)
+     ON CONFLICT (policy_key) DO UPDATE
+       SET value = EXCLUDED.value,
+           version = sys_policy_value.version + 1,
+           updated_at = now()`,
+    [APP_SETTING_KEY_IP_BLACKLIST, JSON.stringify(ips)],
+  )
+  return result.rowCount ?? 0
 }
 
 // ─── 模块 spec（菜单 / 角色 / 设置）与 auth 矩阵的断言 / fixture 通道 ────────────────

@@ -8,6 +8,7 @@
  *   不参与设备身份；
  * - 40605 自愈：cookie 丢了但 `localStorage.GEO_IP_DEVICE_ID` 还在（或行被删）⇒ 前端重打
  */
+import type { Browser, BrowserContext, Page } from '@playwright/test'
 import {
   loginDevice,
   newBrowserContext,
@@ -15,10 +16,10 @@ import {
   resolveDeviceId,
   trackDevice,
   uniqueLocalIp,
+  waitForRegisteredDevice,
 } from '../../lib/device-fixtures.ts'
 import {
   backdateDeviceCreatedAt,
-  clearRefreshTokensForDevice,
   findDeviceLocation,
   findDeviceRow,
   LOOPBACK_IP_PATTERN,
@@ -27,12 +28,12 @@ import {
 import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import {
   AuthRoutes,
+  ClientType,
   SystemEndpointRoutes,
   SystemRoutes,
   WalnutAdminConstAppResponseCode,
 } from '../../lib/protocol/contract.ts'
 import {
-  deleteAuthSessionsForDevice,
   deleteDeviceKeys,
   deviceCookieRenewKey,
   readRiskDevice,
@@ -42,7 +43,9 @@ import {
   withRedis,
 } from '../../lib/redis.ts'
 import {
+  CAP_WIDGET_SELECTOR,
   captureEnvelopes,
+  LOGIN_USERNAME_SELECTOR,
   loginViaUI,
   navigateInApp,
   readDeviceCookie,
@@ -56,13 +59,23 @@ import { expect, test } from '../fixtures.ts'
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
 
-/** 建一个已登录的 root 协议客户端（自带设备 + TOTP 设备验证）；设备随即登记给清理 fixture */
-async function rootClient(): Promise<{ client: WalnutProtocolClient; deviceId: string }> {
+/**
+ * 建一个已登录的 root 协议客户端（自带设备 + TOTP 设备验证）；设备随即登记给清理 fixture。
+ * `clientType` 缺省 admin-web；U18 的 victim 是 admin-web 浏览器，root 用 admin-desktop 以免
+ * 默认 `onNewLogin=replace(same_client)` 把 victim 的会话替换掉（1e093606）。
+ */
+async function rootClient(
+  options: { clientType?: (typeof ClientType)[keyof typeof ClientType] } = {},
+): Promise<{ client: WalnutProtocolClient; deviceId: string }> {
   const credentials = readCredentials()
   const client = new WalnutProtocolClient({ realIp: uniqueLocalIp() })
   await client.bootstrap()
   trackDevice(client.deviceId)
-  await client.login(credentials.userName, credentials.password)
+  await client.login(
+    credentials.userName,
+    credentials.password,
+    options.clientType === undefined ? {} : { clientType: options.clientType },
+  )
   await client.verifyTotpForDevice(credentials.totpSecret)
   return { client, deviceId: client.deviceId }
 }
@@ -80,39 +93,12 @@ async function deviceRowUuid(deviceId: string): Promise<string> {
 interface SeededDevice {
   deviceId: string
   realIp: string
-  /** 服务端签发的 DEVICE_ID cookie 值（Set-Cookie 原样，含 `s%3A` 编码） */
-  cookie: string
+  context: BrowserContext
+  page: Page
 }
 
-/**
- * 用协议客户端预置一台**已登录过**的设备，并把 `created_at` 回填到 N 毫秒前。
- *
- * 目的是把 DEVICE_NEW / DEVICE_RECENT 用例从「两次 UI 登录」降到「一次 UI 登录」：
- * 第一次登录走协议（设备登记 → CAP → 签名握手 → OPAQUE → TOTP），拿到服务端签发的
- */
-async function seedLoggedInDevice(msAgo: number): Promise<SeededDevice> {
-  const credentials = readCredentials()
-  const realIp = uniqueLocalIp()
-  const client = new WalnutProtocolClient({ realIp })
-  await client.bootstrap()
-  // 立刻登记：后面的断言失败时，清理 fixture 仍要能找到这台设备
-  trackDevice(client.deviceId)
-  const deviceId = client.deviceId
-
-  await client.login(credentials.userName, credentials.password)
-  await client.verifyTotpForDevice(credentials.totpSecret)
-
-  // 协议登录的「登出」：删 active RT 与会话键，避免 UI 登录撞 40109
-  await withPg(async (pg) => {
-    await clearRefreshTokensForDevice(pg, deviceId)
-  })
-  await withRedis(async (redis) => {
-    await deleteAuthSessionsForDevice(redis, deviceId)
-  })
-
-  await withPg(async (pg) => {
-    await backdateDeviceCreatedAt(pg, deviceId, msAgo)
-  })
+/** 清 pre-auth 评估缓存 + 已处理挑战标记：下一次加载按回填后的 created_at 重新评估 */
+async function resetDeviceRiskState(deviceId: string): Promise<void> {
   await withRedis(async (redis) => {
     await redis.del(riskDeviceKey(deviceId))
     const keys = await scanKeys(redis, riskChallengeKeyPattern(deviceId))
@@ -120,35 +106,68 @@ async function seedLoggedInDevice(msAgo: number): Promise<SeededDevice> {
       await redis.del(keys)
     }
   })
+}
 
-  const cookie = client.getCookie(DEVICE_COOKIE_NAME)
-  if (cookie === undefined) {
-    throw new Error('[e2e] 协议客户端没有拿到服务端签发的 DEVICE_ID cookie')
+/** 等 boot 的风险评估落定：登录表单或 CAP widget 可见（回填后 reload 用） */
+async function waitForBootRiskSettled(page: Page): Promise<void> {
+  const deadline = Date.now() + 40_000
+  for (;;) {
+    const loginVisible = await page
+      .locator(LOGIN_USERNAME_SELECTOR)
+      .first()
+      .isVisible()
+      .catch(() => false)
+    const capVisible = await page
+      .locator(CAP_WIDGET_SELECTOR)
+      .first()
+      .isVisible()
+      .catch(() => false)
+    if (loginVisible || capVisible) return
+    if (Date.now() > deadline) {
+      throw new Error(
+        '[e2e] 回填 created_at 后 40s 内登录表单与 CAP widget 都没出现（boot 卡住？）',
+      )
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200))
   }
-  return { deviceId, realIp, cookie }
 }
 
 /**
- * 打开一台「沿用预置设备身份」的浏览器 context：把协议客户端拿到的 DEVICE_ID 注入进去。
- *
- * stage 形态的 cookie 无前缀；`Secure` 在 http://127.0.0.1 上可用是本仓已实测的结论
- * （auth.setup 的 gate 3 每轮守它）。localStorage 故意不预置：应用启动时会用 cookie 里的 id
+ * 预置一台**由浏览器自己登记**的设备（同 context，RSA 私钥将由它在 IndexedDB 生成并持有），
+ * 回填 created_at 到 N 毫秒前、清掉该设备的风控评估缓存与挑战处理标记。
+ * R2-B（435ba90d）起换钥要求旧私钥 proof：不能再把协议客户端的 DEVICE_ID cookie 搬进新
+ * context（浏览器无旧私钥 → sign/initial 被拒）；之后 loginViaUI 在回填后完成 CAP+签名登录。
  */
-async function contextOnSeededDevice(
-  browser: import('@playwright/test').Browser,
-  seeded: SeededDevice,
-): Promise<import('@playwright/test').BrowserContext> {
-  const context = await newBrowserContext(browser, { realIp: seeded.realIp })
-  await context.addCookies([
-    {
-      name: DEVICE_COOKIE_NAME,
-      value: seeded.cookie,
-      url: WEB_ORIGIN,
-      secure: true,
-      httpOnly: true,
-    },
-  ])
-  return context
+async function seedLoggedInDevice(browser: Browser, msAgo: number): Promise<SeededDevice> {
+  const realIp = uniqueLocalIp()
+  const context = await newBrowserContext(browser, { realIp })
+  const page = await context.newPage()
+
+  try {
+    await page.goto('/auth')
+    // 只等设备登记完成（localStorage / DEVICE_ID cookie 就绪）：后续 bootstrap（CAP / 签名握手）
+    // 由 loginViaUI 在**回填之后**的页面加载里完成，浏览器自己生成并持有 RSA 私钥（同 context
+    // 的 IndexedDB），不会再出现「服务端要求旧钥 proof 而本机没有旧钥」的 sign 启动失败。
+    const deviceId = await waitForRegisteredDevice(page)
+    // 立刻登记：后面的断言失败时，清理 fixture 仍要能找到这台设备
+    trackDevice(deviceId)
+
+    await withPg(async (pg) => {
+      await backdateDeviceCreatedAt(pg, deviceId, msAgo)
+    })
+    await resetDeviceRiskState(deviceId)
+
+    // 回填后先加载一次并等 boot 的评估落定（CAP 或登录表单出现），再清第二次：把回填前
+    // 已开始、回填后才写回的旧评估也丢掉；loginViaUI 的加载会从 DB 重新评估 → 因子确定。
+    await page.goto('/auth')
+    await waitForBootRiskSettled(page)
+    await resetDeviceRiskState(deviceId)
+
+    return { deviceId, realIp, context, page }
+  } catch (error) {
+    await context.close()
+    throw error
+  }
 }
 
 test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
@@ -506,16 +525,21 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
   })
 
   test('封禁 / 锁定跳转：同一台 victim 先 ban 再 lock，分别 40607 / 40606', async ({ browser }) => {
+    // 3 个敏感操作（ban / unban / lock）各走一次 TOTP step-up，时间步单调递增 ⇒ 可能各等 ~30s
+    test.slow()
     const victim = await loginDevice(browser)
     const victimId = victim.deviceId
     const uuid = await deviceRowUuid(victimId)
-    const root = await rootClient()
+    // victim 是 admin-web 的浏览器会话（同 admin 账号）；root 协议客户端走真实 admin-desktop 端声明，
+    // 避免默认 onNewLogin=replace(same_client) 把 victim 的会话替换掉（1e093606）。
+    const root = await rootClient({ clientType: ClientType.ADMIN_DESKTOP })
     const captured = captureEnvelopes(victim.page)
 
     try {
       // 两个阶段用 test.step 分段：合并的是登录（同一条 victim 设备），失败定位仍在具体阶段。
       await test.step('ban：40607 → /not-allowed?type=deviceBanned', async () => {
-        await root.client.root('PATCH', `${SystemRoutes.DEVICE}/${uuid}/ban`)
+        // device 动作端点挂 sensitive（ADMIN_CRITICAL）：真实 40119 → TOTP verify → 带票重放
+        await root.client.rootWithStepUp('PATCH', `${SystemRoutes.DEVICE}/${uuid}/ban`)
         await victim.page.reload()
 
         const banned = await waitForEnvelope(
@@ -538,8 +562,8 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
 
       await test.step('lock：解封后锁定，40606 → /not-allowed?type=deviceLocked', async () => {
         // DeviceGuard 的判定顺序是 banned 先于 locked：不先解封，锁定状态永远看不到 40606。
-        await root.client.root('PATCH', `${SystemRoutes.DEVICE}/${uuid}/unban`)
-        await root.client.root('PATCH', `${SystemRoutes.DEVICE}/${uuid}/lock`)
+        await root.client.rootWithStepUp('PATCH', `${SystemRoutes.DEVICE}/${uuid}/unban`)
+        await root.client.rootWithStepUp('PATCH', `${SystemRoutes.DEVICE}/${uuid}/lock`)
         // 不能 reload /not-allowed：那页只是按 query 渲染错误文案，不会发受设备守卫保护的请求，
         // 也就不会有新的 40606。回首页重新走一次应用引导，让受保护请求去撞 DeviceGuard。
         await victim.page.goto('/')
@@ -572,17 +596,16 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
     '回填 created_at=1h → 重登触发 DEVICE_NEW critical 因子的 CAP',
     { tag: '@slow' },
     async ({ browser }) => {
-      // 一次协议登录 + 一次 UI 登录（CAP PoW + TOTP），距 120s 默认上限的余量仍然不大
+      // 浏览器自身 bootstrap + 回填后一次 UI 登录（CAP PoW + TOTP），距 120s 默认上限余量不大
       test.slow()
-      const seeded = await seedLoggedInDevice(HOUR_MS)
-      const context = await contextOnSeededDevice(browser, seeded)
+      const seeded = await seedLoggedInDevice(browser, HOUR_MS)
 
       try {
-        const page = await context.newPage()
+        const page = seeded.page
         const result = await loginViaUI(page)
         expect(result.capSolved, 'DEVICE_NEW（1 小时内新设备）应触发 cap-widget').toBe(true)
-        // 注入失败时 UI 登录会自愈成另一台新设备 —— 那时的 CAP 证明不了「预置设备」这条路径
-        expect(await resolveDeviceId(page), 'cookie 注入后 UI 登录应沿用预置设备').toBe(
+        // 同一浏览器 context 的设备（RSA 私钥在其 IndexedDB 里）—— 若不是同一台，CAP 证明不了预置路径
+        expect(await resolveDeviceId(page), 'UI 登录应沿用预置的同一台浏览器设备').toBe(
           seeded.deviceId,
         )
 
@@ -592,7 +615,7 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
           `风险因子应含 DEVICE_NEW，实际 ${JSON.stringify(risk?.factors)}`,
         ).toContain('DEVICE_NEW')
       } finally {
-        await context.close()
+        await seeded.context.close()
       }
     },
   )
@@ -601,17 +624,16 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
     '回填 created_at=3d → 重登触发 DEVICE_RECENT critical 因子的 CAP',
     { tag: '@slow' },
     async ({ browser }) => {
-      // 一次协议登录 + 一次 UI 登录（CAP PoW + TOTP），距 120s 默认上限的余量仍然不大
+      // 浏览器自身 bootstrap + 回填后一次 UI 登录（CAP PoW + TOTP），距 120s 默认上限余量不大
       test.slow()
-      const seeded = await seedLoggedInDevice(3 * DAY_MS)
-      const context = await contextOnSeededDevice(browser, seeded)
+      const seeded = await seedLoggedInDevice(browser, 3 * DAY_MS)
 
       try {
-        const page = await context.newPage()
+        const page = seeded.page
         const result = await loginViaUI(page)
         expect(result.capSolved, 'DEVICE_RECENT（3 天前设备）应触发 cap-widget').toBe(true)
-        // 注入失败时 UI 登录会自愈成另一台新设备 —— 那台设备会带 DEVICE_NEW，测不到 RECENT
-        expect(await resolveDeviceId(page), 'cookie 注入后 UI 登录应沿用预置设备').toBe(
+        // 同一浏览器 context 的设备；若自愈成新设备会带 DEVICE_NEW，测不到 RECENT
+        expect(await resolveDeviceId(page), 'UI 登录应沿用预置的同一台浏览器设备').toBe(
           seeded.deviceId,
         )
 
@@ -621,7 +643,7 @@ test.describe('设备 ID 生命周期', { tag: '@risk' }, () => {
           `风险因子应含 DEVICE_RECENT，实际 ${JSON.stringify(risk?.factors)}`,
         ).toContain('DEVICE_RECENT')
       } finally {
-        await context.close()
+        await seeded.context.close()
       }
     },
   )

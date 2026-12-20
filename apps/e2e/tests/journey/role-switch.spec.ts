@@ -8,8 +8,8 @@ import {
   withPg,
 } from '../../lib/pg.ts'
 import {
-  AppRoutes,
   AuthRoutes,
+  ClientType,
   MenuType,
   SystemEndpointRoutes,
   SystemPermissions,
@@ -21,7 +21,7 @@ import { readPermissionsCache, withRedis } from '../../lib/redis.ts'
 import { ServerSettingKey } from '../../lib/server-consts.ts'
 import { captureEnvelopes, loginViaUI, navigateInApp, navigateToRoute } from '../../lib/ui.ts'
 import { expect, test } from '../fixtures.ts'
-import { createJourneyUser } from './journey-support.ts'
+import { createJourneyUser, overridePolicyFamily } from './journey-support.ts'
 
 /**
  * J8 角色切换：页头下拉切 currentRole → 菜单 / 权限串 / 界面同趟换掉。
@@ -49,107 +49,50 @@ interface ServerEnvelope<T = Record<string, unknown>> {
   msg?: string
 }
 
-interface AppSettingRow {
-  id: string
-  settingKey: string
-  settingName: string
-  settingValue: string
-  settingType: string
-}
-
 /**
- * 临时把 `app.functional.role` 配成 GLOBAL / switchable，并返回恢复原值的收尾函数。
- * 默认 / seed 是 GLOBAL combinable（合并全部绑定角色），J8 断言需要 switchable。
- * 走真实设置写端点（root）：AppSettingService.update 会刷新缓存、bump data-scope epoch
- * 并失效授权快照（直接改库 + cache/refresh 不会清快照）；且须在建号 / 登录前设置。
+ * 临时把 `app.functional.role` 配成 GLOBAL / switchable，并返回恢复原值的收尾函数
+ * （J8 需 switchable；默认 combinable 合并全部角色）。权威值已在 Policy Center
+ * `sys_policy_value`：读 effective 取当前值 + version，再经真实 PATCH 写（CAS / revision /
+ * 缓存投影 / 授权快照与 epoch 失效在服务端执行；ADMIN_CRITICAL → TOTP step-up）。
  */
 async function enableSwitchableRoleSetting(
   root: Awaited<ReturnType<typeof rootClient>>,
 ): Promise<{ restore: () => Promise<void> }> {
   const settingKey = ServerSettingKey.APP_FUNCTIONAL_ROLE
-  const row = await withPg(async (pg) => {
-    const { rows } = await pg.query<{
-      id: string
-      setting_key: string
-      setting_name: string
-      setting_value: string
-      setting_type: string
-    }>(
-      'SELECT id, setting_key, setting_name, setting_value, setting_type FROM app_setting WHERE setting_key = $1',
-      [settingKey],
-    )
-    const found = rows[0]
-    if (found === undefined) {
-      return null
-    }
-    return {
-      id: found.id,
-      settingKey: found.setting_key,
-      settingName: found.setting_name,
-      settingValue: found.setting_value,
-      settingType: found.setting_type,
-    } satisfies AppSettingRow
-  })
-  if (row === null) {
-    throw new Error(`[e2e/role-switch] app_setting 缺 ${settingKey} 行（seed 应包含）`)
-  }
+  const override = await overridePolicyFamily(
+    root,
+    settingKey,
+    (current: unknown) => {
+      if (current === null || typeof current !== 'object' || Array.isArray(current)) {
+        throw new Error(
+          `[e2e/role-switch] ${settingKey} 当前有效值不是 JSON 对象：${JSON.stringify(current)}`,
+        )
+      }
+      const original = current as Record<string, unknown>
+      const defaultRole =
+        typeof original.defaultRole === 'string' && original.defaultRole !== ''
+          ? original.defaultRole
+          : DEFAULT_FUNCTIONAL_ROLE_ID
+      return {
+        ...original,
+        scope: 'global',
+        globalValue: 'switchable',
+        localKey: 'roleMode',
+        defaultRole,
+      }
+    },
+    'e2e role-switch: enable GLOBAL switchable role mode',
+  )
 
-  let original: Record<string, unknown>
+  const after = override.after.value as Record<string, unknown>
   try {
-    const parsed = JSON.parse(row.settingValue) as unknown
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('不是 JSON 对象')
-    }
-    original = parsed as Record<string, unknown>
+    expect(after.globalValue, `${settingKey} 未写成 switchable`).toBe('switchable')
   } catch (error) {
-    throw new Error(
-      `[e2e/role-switch] ${settingKey} 的 setting_value 不是合法 JSON 对象：${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    )
-  }
-
-  const defaultRole =
-    typeof original.defaultRole === 'string' && original.defaultRole !== ''
-      ? original.defaultRole
-      : DEFAULT_FUNCTIONAL_ROLE_ID
-  const switchableValue = JSON.stringify({
-    ...original,
-    scope: 'global',
-    globalValue: 'switchable',
-    localKey: 'roleMode',
-    defaultRole,
-  })
-
-  const payload = (settingValue: string) => ({
-    settingKey: row.settingKey,
-    settingName: row.settingName,
-    settingValue,
-    settingType: row.settingType,
-  })
-
-  let restored = false
-  const restore = async (): Promise<void> => {
-    if (restored) {
-      return
-    }
-    restored = true
-    await root.root('PUT', `${AppRoutes.SETTING}/${row.id}`, payload(row.settingValue))
-  }
-
-  try {
-    const updated = await root.root<{ settingValue?: string }>(
-      'PUT',
-      `${AppRoutes.SETTING}/${row.id}`,
-      payload(switchableValue),
-    )
-    expect(updated.settingValue, `${settingKey} 未写成 switchable`).toBe(switchableValue)
-  } catch (error) {
-    await restore().catch(() => {})
+    await override.restore().catch(() => {})
     throw error
   }
 
-  return { restore }
+  return { restore: override.restore }
 }
 
 /** 重签 AT 并读 `/auth/permissions`（AT payload 里的 currentRole 会在 refresh 时刷新） */
@@ -164,6 +107,10 @@ async function permissionsAfterRefresh(
 
 test.describe('角色切换 journey', { tag: '@journey' }, () => {
   test('J8 页头下拉切角色 → 权限串翻转 + 缓存覆盖 + 菜单/按钮随角色变化', async ({ browser }) => {
+    // Policy Center 写 / 恢复各一次 TOTP step-up + 用户 UI 登录 + 新协议设备登录（TOTP 时间步
+    // 串行，最多等 30s/次）；默认 120s 不够，test.slow() 给 3x。真卡死仍会红。
+    test.slow()
+
     const root = await rootClient()
     const suffix = `${Date.now()}`
     const roleAName = `e2e-switch-a-${suffix}`
@@ -206,10 +153,13 @@ test.describe('角色切换 journey', { tag: '@journey' }, () => {
       })
       roleBId = roleB.id
 
-      // 2. 双角色账号：建号（A）→ 补 B → 把 currentRole 钉到 A
+      // 2. 双角色账号：建号（A）→ 补 B → currentRole 钉到 A。协议设备用 admin-desktop：
+      // UI 的 admin-web 登录按 replace/same_client 会撤销同账号旧 admin-web 会话，而 step 9
+      // 还要用这条协议会话 refresh 后核对权限串（同 realm / 同守卫，仅端类型不同）。
       const { user, totpSecret, client } = await createJourneyUser(root, 'e2e-switch', {
         roleId: roleAId,
         bindTotp: true,
+        clientType: ClientType.ADMIN_DESKTOP,
       })
       await root.root('PUT', `${SystemRoutes.USER}/${user.userId}`, {
         userName: user.userName,

@@ -119,6 +119,10 @@ BROWSER_ROBOTS_500='203.0.113.9 - - [t] "GET /robots.txt HTTP/1.1" 500 572 "-" "
 # WhatsApp 内置 WebView 的正常移动 UA（带 `WhatsApp/2.26.8.73` 后缀，不是爬虫）。BOT_UA_RE 不能含裸
 # `WhatsApp`，否则真实移动浏览器 /robots.txt 的 5xx 会被误豁免（2026-12-20 独立 review P2）。
 WHATSAPP_WEBVIEW_500='203.0.113.10 - - [t] "GET /robots.txt HTTP/1.1" 500 572 "-" "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/145.0.0.0 Mobile Safari/537.36 WhatsApp/2.26.8.73" "-"'
+# 2026-12-20 0.3.1 首次 Deploy 的真实误报现场：外部扫描器用通用 UA 探测 /boaform/… 导致 nginx 500。
+# 这是扫描路径噪声（不是本应用路由），不能因为 UA 是通用 `Mozilla/5.0` 就把它算成应用故障。
+BOAFORM_SCANNER_500='186.188.120.53 - - [20/Dec/2026:05:04:42 +0000] "GET /boaform/adminformLogout//boaform/admin/login.asp HTTP/1.0" 500 170 "-" "Mozilla/5.0" "-"'
+WP_SCANNER_500='203.0.113.11 - - [t] "GET /wp-admin/install.php HTTP/1.1" 500 572 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36" "-"'
 
 echo "== post-verify.sh 行为测试 =="
 run_case '全部正常 → PASS'                 0
@@ -137,6 +141,12 @@ run_case 'masscan 扫描器的 5xx → PASS'     0 FAKE_NGINX_LOGS='198.51.100.7
 run_case '爬虫正常 200 → PASS'             0 FAKE_NGINX_LOGS='74.7.230.0 - - [t] "GET /robots.txt HTTP/1.1" 200 30 "-" "Mozilla/5.0 (compatible; OAI-SearchBot/1.4; +https://openai.com/searchbot)" "-"'
 run_case '真实浏览器 /robots.txt 500 → 失败' 1 FAKE_NGINX_LOGS="$BROWSER_ROBOTS_500"
 run_case 'WhatsApp 内置浏览器 /robots.txt 500 → 失败' 1 FAKE_NGINX_LOGS="$WHATSAPP_WEBVIEW_500"
+run_case '扫描器路径 /boaform 500（通用 UA）→ PASS' 0 FAKE_NGINX_LOGS="$BOAFORM_SCANNER_500"
+run_case '扫描器路径 /wp-admin 500（通用 UA）→ PASS' 0 FAKE_NGINX_LOGS="$WP_SCANNER_500"
+run_case '扫描器路径 5xx 与浏览器 /robots.txt 5xx 共存 → 失败' 1 FAKE_NGINX_LOGS="$BOAFORM_SCANNER_500
+$BROWSER_ROBOTS_500"
+run_case '应用路径 /auth 5xx（通用 UA）→ 仍失败' 1 FAKE_NGINX_LOGS='203.0.113.12 - - [t] "GET /auth HTTP/1.1" 500 572 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36" "-"'
+run_case '/admin 不属扫描器路径白名单 → 仍失败' 1 FAKE_NGINX_LOGS='203.0.113.13 - - [t] "GET /admin HTTP/1.1" 500 572 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36" "-"'
 run_case '爬虫 5xx 与浏览器 5xx 共存 → 失败' 1 FAKE_NGINX_LOGS="$OAI_ROBOTS_500
 $BROWSER_ROBOTS_500"
 run_case '路径含 Googlebot 不豁免浏览器 5xx → 失败' 1 FAKE_NGINX_LOGS='203.0.113.9 - - [t] "GET /Googlebot HTTP/1.1" 500 572 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "-"'

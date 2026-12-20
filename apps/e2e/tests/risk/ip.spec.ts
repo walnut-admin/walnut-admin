@@ -2,9 +2,9 @@
  * risk 矩阵 U11 / U12：IP 维度的两类黑名单。
  *
  * 证伪什么（对齐调研文档「每一层能证伪什么」的口径）：
- * - U11：IP guard 的**永久名单**真源是 `app_setting.app.global.ipBlackList` —— 直接改库后不刷新
- *   缓存不生效、刷新后生效；被拒请求是 40603 且前端跳 `/not-allowed?type=ip`。把 IP 从名单移除
- *   并刷新缓存后同一 context 恢复（否则「被拒」证明不了是名单造成的）。
+ * - U11：IP guard 的**永久名单**真源是 Policy Center `sys_policy_value`（`app.global.ipBlackList`；
+ *   `app_setting` 仅历史投影）—— 改权威值后经 `/app/setting/cache/refresh` 投影进 APP:SETTING 才生效；
+ *   被拒请求是 40603 且前端跳 `/not-allowed?type=ip`；移出名单并刷新后同一 context 恢复。
  * - U12：同一 deviceId + identifier 连续失败 5 次会写 `risk:ip_blacklist:<归一 IP>`（30 分钟 TTL），
  *   第 6 次请求 40603。注意坑：服务端 `SharedIpService.normalizeIp` 把 127/8 统一成 `127.0.0.1`，
  */
@@ -16,6 +16,7 @@ import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import {
   AppRoutes,
   AuthRoutes,
+  ClientType,
   SystemEndpointRoutes,
   SystemRoutes,
   WalnutAdminConstAppResponseCode,
@@ -31,12 +32,14 @@ const TEMP_BAN_KEY = ipTempBlacklistKey('127.0.0.1')
 const IP_TEMP_BAN_TTL_SECONDS = 1800
 
 test.describe('IP 黑名单', { tag: '@risk' }, () => {
-  test('U11 IP 永久黑名单：写 app_setting 后 40603 → /not-allowed?type=ip，移除即恢复', async ({
+  test('U11 IP 永久黑名单：写 Policy Center 后 40603 → /not-allowed?type=ip，移除即恢复', async ({
     browser,
   }) => {
     const bannedIp = uniqueLocalIp()
-    // 名单的读写走 root 权限 + 服务端的缓存刷新端点（与真实写通道同一条缓存失效链路）
-    const client = await rootClient()
+    // 名单读写走 root 权限 + 服务端缓存刷新端点。UI 登录（admin-web，同 admin 账号）在默认
+    // `onNewLogin=replace(same_client)` 下会替换 root 会话（1e093606 → 旧 AT 40101）；
+    // 改用真实 admin-desktop 端声明与浏览器会话并存，不改服务端策略。
+    const client = await rootClient({ clientType: ClientType.ADMIN_DESKTOP })
 
     const originalList = await withPg((pg) => readPermanentIpBlacklist(pg))
     let restored = false
@@ -54,14 +57,14 @@ test.describe('IP 黑名单', { tag: '@risk' }, () => {
       // 从这一刻开始采集：黑名单生效后的下一条业务请求就是判据
       const captured = captureEnvelopes(session.page)
 
-      // 永久名单：直接改 app_setting（JSON 数组），再经服务端端点刷新 APP:SETTING 缓存
+      // 永久名单：直接改 Policy Center 权威值（sys_policy_value），再经服务端端点刷新 APP:SETTING 投影
       await withPg((pg) => writePermanentIpBlacklist(pg, [...originalList, bannedIp]))
       await client.root('POST', AppRoutes.SETTING_CACHE_REFRESH)
 
-      // 状态落点：PG 行里确实有这条 IP（名单真源）
+      // 状态落点：Policy Center 权威行里确实有这条 IP（名单真源）
       await withPg(async (pg) => {
         const list = await readPermanentIpBlacklist(pg)
-        expect(list, 'app_setting 的永久名单里没有刚写入的 IP').toContain(bannedIp)
+        expect(list, 'Policy Center 的永久名单里没有刚写入的 IP').toContain(bannedIp)
       })
 
       // 已挂载应用里的真实导航（不 reload）：用户页挂载时发列表请求，IP guard 在 controller 之前拒绝它；

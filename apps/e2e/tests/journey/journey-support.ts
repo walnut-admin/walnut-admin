@@ -11,11 +11,17 @@
 import type { Browser, Page } from '@playwright/test'
 import type { LoginableUser } from '../../lib/account-fixtures.ts'
 import type { DeviceSession } from '../../lib/device-fixtures.ts'
-import type { WalnutProtocolClient } from '../../lib/protocol/client.ts'
+import type { ClientType } from '../../lib/protocol/contract.ts'
 import { createLoginableUser, loginAs } from '../../lib/account-fixtures.ts'
-import { openDevice, resolveDeviceId, trackDevice } from '../../lib/device-fixtures.ts'
+import {
+  openDevice,
+  resolveDeviceId,
+  trackDevice,
+  uniqueLocalIp,
+} from '../../lib/device-fixtures.ts'
 import { findRoleIdByName, withPg } from '../../lib/pg.ts'
-import { Role } from '../../lib/protocol/contract.ts'
+import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
+import { Role, SystemEndpointRoutes } from '../../lib/protocol/contract.ts'
 import {
   describeFailureContext,
   LOGIN_PASSWORD_SELECTOR,
@@ -36,6 +42,30 @@ export interface JourneyUser {
   client: WalnutProtocolClient
 }
 
+/** clientType 的封闭值集（contract 单一真源） */
+export type JourneyClientType = (typeof ClientType)[keyof typeof ClientType]
+
+/**
+ * 真实协议登录一台新设备；缺省沿用 `loginAs` 的 admin-web。
+ * 需要与浏览器 admin-web 会话并存时传 admin-desktop：admin-web 缺省
+ * `onNewLogin=replace/same_client` 会撤销同账号旧 admin-web 会话（旧 AT 40101）；
+ * admin-desktop 同 realm / 同守卫，只是 client_type 不同（same_client 不互相替换）。
+ */
+async function loginJourneyDevice(
+  user: Pick<LoginableUser, 'userName' | 'password'>,
+  options: { clientType?: JourneyClientType } = {},
+): Promise<WalnutProtocolClient> {
+  if (options.clientType === undefined) {
+    return loginAs(user)
+  }
+
+  const client = new WalnutProtocolClient({ realIp: uniqueLocalIp() })
+  await client.bootstrap()
+  trackDevice(client.deviceId)
+  await client.login(user.userName, user.password, { clientType: options.clientType })
+  return client
+}
+
 /**
  * root 建号 → 真实 OPAQUE 登录 →（可选）绑 TOTP。
  *
@@ -45,15 +75,129 @@ export interface JourneyUser {
 export async function createJourneyUser(
   root: WalnutProtocolClient,
   prefix: string,
-  options: { roleName?: string; roleId?: string; bindTotp?: boolean } = {},
+  options: {
+    roleName?: string
+    roleId?: string
+    bindTotp?: boolean
+    /** 协议设备端类型（缺省 admin-web；需与浏览器 admin-web 会话并存时传 admin-desktop） */
+    clientType?: JourneyClientType
+  } = {},
 ): Promise<JourneyUser> {
   const roleName = options.roleName ?? Role.ADMIN
   const roleId = options.roleId ?? (await withPg((pg) => findRoleIdByName(pg, roleName)))
   const user = await createLoginableUser(root, { userNamePrefix: prefix, roleId })
-  const client = await loginAs(user)
+  const client = await loginJourneyDevice(user, {
+    ...(options.clientType === undefined ? {} : { clientType: options.clientType }),
+  })
   const totpSecret = options.bindTotp === false ? null : await client.bindTotp()
 
   return { user, roleId, totpSecret, client }
+}
+
+/** Policy Center 有效值项里本仓用到的字段（`GET /system/policy-center/effective?key=…`） */
+export interface PolicyFamilySnapshot {
+  key: string
+  value: unknown
+  version: number
+  source: string
+}
+
+interface PolicyFamilyEffectiveResponse {
+  items: Array<{ key: string; value: unknown; version: number; source: string }>
+}
+
+interface PolicyFamilyMutationResponse {
+  revision?: { version?: number }
+  effective?: { value?: unknown; version?: number }
+}
+
+/**
+ * 读 Policy Center 权威有效值（`sys_policy_value`；未配置 = descriptor default）。
+ * `app.auth.*` / `app.functional.role` 已迁出 `app_setting`，旧 fixture 读该表必然 0 行；
+ * 读写一律走真实 API，返回项的 `version` 即下一次写入的 `expectedVersion`。
+ */
+export async function readPolicyFamily(
+  client: WalnutProtocolClient,
+  key: string,
+): Promise<PolicyFamilySnapshot> {
+  const path = `${SystemEndpointRoutes.POLICY_CENTER_EFFECTIVE}?key=${encodeURIComponent(key)}`
+  const effective = await client.root<PolicyFamilyEffectiveResponse>('GET', path)
+  const item = effective.items.find((entry) => entry.key === key)
+  if (item === undefined) {
+    throw new Error(
+      `[e2e/journey] Policy Center effective 缺 ${key}（items=${effective.items
+        .map((entry) => entry.key)
+        .join(', ')}）`,
+    )
+  }
+  return item
+}
+
+/**
+ * 经真实 `PATCH /system/policy-center/app-settings` 更新策略族（ADMIN_CRITICAL 高敏端点；
+ * `rootWithStepUp` 完成 40119 → 真实 TOTP verify → 一次性 `X-Sign-Ticket` 重放）。
+ * 返回更新后的有效值 / version（供恢复原值时作 CAS 的 `expectedVersion`）。
+ */
+export async function updatePolicyFamily(
+  client: WalnutProtocolClient,
+  key: string,
+  value: unknown,
+  expectedVersion: number,
+  reason: string,
+): Promise<PolicyFamilySnapshot> {
+  const response = await client.rootWithStepUp<PolicyFamilyMutationResponse>(
+    'PATCH',
+    SystemEndpointRoutes.POLICY_CENTER_APP_SETTINGS,
+    { key, value, expectedVersion, reason },
+  )
+  const version = response.effective?.version ?? response.revision?.version
+  if (typeof version !== 'number' || !Number.isFinite(version)) {
+    throw new TypeError(
+      `[e2e/journey] Policy Center 更新 ${key} 响应缺 version：${JSON.stringify(response)}`,
+    )
+  }
+  return {
+    key,
+    value: response.effective?.value ?? value,
+    version,
+    source: 'policy-center',
+  }
+}
+
+/**
+ * 临时改一个策略族的值，返回幂等的 `restore()`（带当前 version 写回原值）。
+ * 目标值与当前有效值相同则不发写请求（`restore` 也是 no-op）。
+ */
+export async function overridePolicyFamily(
+  client: WalnutProtocolClient,
+  key: string,
+  next: unknown | ((current: unknown) => unknown),
+  reason: string,
+): Promise<{
+  before: PolicyFamilySnapshot
+  after: PolicyFamilySnapshot
+  restore: () => Promise<void>
+}> {
+  const before = await readPolicyFamily(client, key)
+  const target =
+    typeof next === 'function' ? (next as (current: unknown) => unknown)(before.value) : next
+
+  if (JSON.stringify(target) === JSON.stringify(before.value)) {
+    return { before, after: before, restore: async () => {} }
+  }
+
+  const after = await updatePolicyFamily(client, key, target, before.version, reason)
+
+  let restored = false
+  const restore = async (): Promise<void> => {
+    if (restored) {
+      return
+    }
+    restored = true
+    await updatePolicyFamily(client, key, before.value, after.version, `${reason} (restore)`)
+  }
+
+  return { before, after, restore }
 }
 
 /**

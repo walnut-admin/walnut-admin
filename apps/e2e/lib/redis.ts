@@ -188,9 +188,62 @@ export function riskChallengeUserDeviceKey(
   return `${ServerRiskKey.CHALLENGE}:user-device:${userId}:${deviceId}:${factor}`
 }
 
-/** 失败登录计数键（`failedLogin.service` 的 getInfoKey：`risk:failed_login:<identifier>:<deviceId>`） */
+/**
+ * 与服务端 `digestLogIdentifier`（`apps/server/libs/utils/src/mask.ts`）同口径的标识摘要：
+ * `len=<原长>,sha256:<sha256 前 12 位>`。失败登录计数键（BE-17）与日志都用它，不落登录标识原文。
+ */
+export function digestLogIdentifier(value: string): string {
+  if (value === '') return 'len=0'
+  return `len=${value.length},sha256:${createHash('sha256').update(value).digest('hex').slice(0, 12)}`
+}
+
+/**
+ * 失败登录计数键（`failedLogin.service` 的 getInfoKey：`risk:failed_login:<摘要>:<deviceId>`）。
+ * BE-17 起标识段是 `digestLogIdentifier(identifier)` 的摘要，不是原文。
+ */
 export function riskFailedLoginKey(identifier: string, deviceId: string): string {
-  return `${ServerRiskKey.FAILED_LOGIN}:${identifier}:${deviceId}`
+  return `${ServerRiskKey.FAILED_LOGIN}:${digestLogIdentifier(identifier)}:${deviceId}`
+}
+
+/**
+ * OTP 防滥用键族（server `OtpAbuseService` 的 `AUTH:OTP:*`，经 `getWalnutAdminCacheKey` 前缀）。
+ *
+ * S1/S2 的 fixture 用真实 send-code 绑定 security 邮箱后，同一邮箱 60s 冷却
+ * （`AUTH:OTP:COOLDOWN:email:<digest>`）会让 UI 立刻再发一次验证码时 42901
+ * （dimension=cooldown）—— 弹窗停在方式选择步，`verify-auth-code` 永远不出现。
+ * 这里只按**本用例唯一的新邮箱**精确清理它自己的 abuse 计数（email 带时间戳 + 随机串），
+ * 不触碰其它标识 / 全局 IP 桶；服务端限流逻辑不改。
+ */
+const OTP_ABUSE_KEY_PREFIX = 'AUTH:OTP'
+const OTP_ABUSE_DIGEST_LENGTH = 16
+
+function otpAbuseDigest(identifier: string): string {
+  // `OtpAbuseService` 的 canonicalIdentifier：email 走 trim().toLowerCase()（调用方传已规范化值）
+  return createHash('sha256')
+    .update(identifier.trim().toLowerCase(), 'utf8')
+    .digest('hex')
+    .slice(0, OTP_ABUSE_DIGEST_LENGTH)
+}
+
+/** 某标识在 email/sms 通道上的 OTP abuse 键（冷却 / 小时 / 天 / 验证失败锁） */
+export function otpAbuseIdentifierKeys(type: 'email' | 'sms', identifier: string): string[] {
+  const digest = otpAbuseDigest(identifier)
+  const base = `${CACHE_PREFIX}_${OTP_ABUSE_KEY_PREFIX}`
+  return [
+    `${base}:COOLDOWN:${type}:${digest}`,
+    `${base}:SEND:ID:${type}:${digest}`,
+    `${base}:SEND:IDD:${type}:${digest}`,
+    `${base}:VERIFY_FAIL:${type}:${digest}`,
+  ]
+}
+
+/** 精确删掉本用例唯一邮箱自己的 OTP abuse 计数（不删全局 IP / 设备桶） */
+export async function deleteOtpAbuseStateForIdentifier(
+  client: E2eRedisClient,
+  type: 'email' | 'sms',
+  identifier: string,
+): Promise<number> {
+  return client.del(otpAbuseIdentifierKeys(type, identifier))
 }
 
 /**

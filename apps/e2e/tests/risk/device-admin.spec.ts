@@ -12,7 +12,13 @@ import { loginDevice, trackDevice, uniqueLocalIp } from '../../lib/device-fixtur
 import { findDeviceRow, withPg } from '../../lib/pg.ts'
 import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import { SystemRoutes, WalnutAdminConstAppResponseCode } from '../../lib/protocol/contract.ts'
-import { SIDEBAR_MENU_SELECTOR } from '../../lib/ui.ts'
+import {
+  captureEnvelopes,
+  completeSensitiveVerifyWithTotp,
+  SIDEBAR_MENU_SELECTOR,
+  waitForEnvelope,
+} from '../../lib/ui.ts'
+import { readCredentials } from '../../scripts/env.ts'
 import { expect, test } from '../fixtures.ts'
 
 /** `POST /system/device/list` 的列表壳（生成物的行只 pick 了 deviceId / id 等字段） */
@@ -23,6 +29,9 @@ interface DeviceListEnvelope {
 
 test.describe('设备管理页', { tag: '@risk' }, () => {
   test('U16 root 设备管理页：列表含本用例设备，lock 后 DB 行与响应码一致', async ({ browser }) => {
+    // lock 走 40119 → VerifyAuth TOTP step-up；登录刚用掉一个 30s 时间步，step-up 可能要等下一窗口
+    test.slow()
+    const credentials = readCredentials()
     // victim：协议客户端只登记设备（不登录），列表里立刻可见
     const victim = new WalnutProtocolClient({ realIp: uniqueLocalIp() })
     await victim.bootstrap()
@@ -37,6 +46,7 @@ test.describe('设备管理页', { tag: '@risk' }, () => {
     // admin 的 UI 登录（设备身份与 CAP / MFA 链路都真实走一遍）
     const session = await loginDevice(browser)
     const page = session.page
+    const captured = captureEnvelopes(page)
 
     try {
       // 列表请求在页面挂载时发出：先挂监听再导航
@@ -123,19 +133,39 @@ test.describe('设备管理页', { tag: '@risk' }, () => {
       ).toBeVisible()
 
       // 点 lock（footer 第一个按钮）→ 确认对话框 → 正按钮
-      const lockResponse = page.waitForResponse(
-        (response) =>
-          response.url().endsWith(`${SystemRoutes.DEVICE}/${victimRow.id}/lock`) &&
-          response.request().method() === 'PATCH',
-        { timeout: 30_000 },
-      )
+      const lockPath = `${SystemRoutes.DEVICE}/${victimRow.id}/lock`
       await footerButtons.first().click()
       const confirmButton = page.locator('.w-dialog__action button:visible').last()
       await expect(confirmButton, '确认对话框没有出现').toBeVisible({ timeout: 15_000 })
       await confirmButton.click()
 
-      const lockBody = (await (await lockResponse).json()) as { code: number }
-      expect(lockBody.code, 'lock 操作没有回 20000').toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+      // Round7 起 device lock 挂 sensitive：首次 PATCH 被 40119 拦下 → 全局 VerifyAuth 弹窗
+      // → TOTP 真实验证换一次性 ticket → 自动带 X-Sign-Ticket 重放同一 lock 请求一次。
+      const challenged = await waitForEnvelope(
+        captured.entries,
+        (entry) =>
+          entry.url.endsWith(lockPath) &&
+          entry.code ===
+            WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+        30_000,
+      )
+      expect(challenged.code, '首次 lock 应被 40119 拦下').toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+      )
+      await completeSensitiveVerifyWithTotp(page, credentials.totpSecret)
+      await waitForEnvelope(
+        captured.entries,
+        (entry) =>
+          entry.url.endsWith(lockPath) && entry.code === WalnutAdminConstAppResponseCode.SUCCESS,
+        40_000,
+      )
+      expect(
+        captured.entries.filter((entry) => entry.url.endsWith(lockPath)).map((entry) => entry.code),
+        'lock 应恰好两次：先 40119，再带 ticket 重放 20000',
+      ).toEqual([
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+        WalnutAdminConstAppResponseCode.SUCCESS,
+      ])
 
       // DB 行是最终判据：locked=true，banned 不受影响
       await withPg(async (pg) => {
@@ -145,6 +175,7 @@ test.describe('设备管理页', { tag: '@risk' }, () => {
         expect(row!.banned, 'lock 不应顺带改 banned').toBe(false)
       })
     } finally {
+      captured.stop()
       await session.context.close()
     }
   })

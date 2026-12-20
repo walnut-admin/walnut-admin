@@ -22,7 +22,7 @@ import {
   WalnutAdminConstSysUserIdentityType,
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
-import { withRedis } from '../../lib/redis.ts'
+import { deleteOtpAbuseStateForIdentifier, withRedis } from '../../lib/redis.ts'
 import { countNewUsedTicketKeys } from '../../lib/sensitive-ticket-evidence.ts'
 import {
   SENSITIVE_OP_KEY_PREFIX,
@@ -227,6 +227,11 @@ async function createSensitiveUser(userNamePrefix: string): Promise<SensitiveFix
     throw new Error(`[e2e/sensitive] security 用途邮箱应有 1 行，实际 ${bound}`)
   }
 
+  // OtpAbuse 60s 冷却在 bind 前那次真实 send-code 已占上：不清则 UI 点 email 再发码吃 42901
+  // （dimension=cooldown）→ 弹窗停在选择步、verify-auth-code 永远 hidden。只清本用例唯一
+  // 新邮箱自己的 abuse 计数（不改服务端限流；验证码仍由服务端真实签发、从真实缓存读取）。
+  await withRedis((redis) => deleteOtpAbuseStateForIdentifier(redis, 'email', email))
+
   return { ...user, totpSecret, email }
 }
 
@@ -417,6 +422,13 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
     } finally {
       await context.close()
       await deleteVerifyCode(user.userId, user.email)
+      await withRedis((redis) =>
+        deleteOtpAbuseStateForIdentifier(redis, 'email', user.email),
+      ).catch((error: unknown) => {
+        console.warn(
+          `[e2e] S1 清理 OTP abuse 状态失败：${error instanceof Error ? error.message : String(error)}`,
+        )
+      })
       await deleteLoginableUser(user)
     }
   })
@@ -522,6 +534,13 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
     } finally {
       await context.close()
       await deleteVerifyCode(user.userId, user.email)
+      await withRedis((redis) =>
+        deleteOtpAbuseStateForIdentifier(redis, 'email', user.email),
+      ).catch((error: unknown) => {
+        console.warn(
+          `[e2e] S2 清理 OTP abuse 状态失败：${error instanceof Error ? error.message : String(error)}`,
+        )
+      })
       await deleteLoginableUser(user)
     }
   })

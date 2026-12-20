@@ -525,6 +525,8 @@ describe('pure-js RsaProvider: PSS-SHA256 saltLength 32', () => {
 })
 
 describe('pure-js RsaProvider: injected random source (fail-closed)', () => {
+  // 纯 JS RSA 素数搜索在 CI 满载时可能超过默认 5s（release Quality gates 实测超时；
+  // 单机/空闲重跑通过）。这是 CPU 竞争造成的慢，不是逻辑失败：给重测 45s，不放宽任何断言。
   it('routes keygen/encrypt/sign random through the injected pool and enforces capacity', async () => {
     const { source, state } = createCountingRandom()
     const withRandom = createPureJsRsaProvider({ random: source })
@@ -549,7 +551,7 @@ describe('pure-js RsaProvider: injected random source (fail-closed)', () => {
     expect(Array.from(plaintext)).toEqual(Array.from(new Uint8Array(32).fill(7)))
     const signature = await withRandom.signPss!({ privateKey, message: 'pool' })
     expect(await withRandom.verifyPss!({ publicKey, message: 'pool', signature })).toBe(true)
-  })
+  }, 45_000)
 
   it('fails closed with CryptoError(unsupported) when the pool refuses/exhausts, then recovers after restore', async () => {
     const { source, state } = createCountingRandom()

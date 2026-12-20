@@ -24,6 +24,7 @@ import {
 import { WalnutProtocolClient } from '../../lib/protocol/client.ts'
 import {
   AuthRoutes,
+  ClientType,
   RequestHeaders,
   SystemEndpointRoutes,
   SystemRoutes,
@@ -183,6 +184,8 @@ test.describe('auth 面矩阵（MFA / 会话 / 登出）', { tag: '@risk' }, () 
   })
 
   test('M4 TOTP 解绑：sys_user_mfa 行删除，重绑生成新的一批备用码', async () => {
+    // TOTP 时间步防重放：bind 刚认领当前 30s 步，unbind 的 sensitive step-up 要等下一窗口
+    test.slow()
     const root = await rootClient()
     const user = await createPlainUser(root, 'e2e-auth-unbind')
 
@@ -197,8 +200,10 @@ test.describe('auth 面矩阵（MFA / 会话 / 登出）', { tag: '@risk' }, () 
         ).toBe(true)
       })
 
+      // Round7 起 unbind 挂 sensitive（account_critical / identity_manage）：不能再直调——走真实
+      // 40119 → TOTP verify 换一次性 ticket → 带 X-Sign-Ticket 重放一次（设备级 15 分钟授权已下线）。
       await expect(
-        device.root<boolean>('DELETE', SystemEndpointRoutes.USER_MFA_TOTP_UNBIND),
+        device.rootWithStepUp<boolean>('DELETE', SystemEndpointRoutes.USER_MFA_TOTP_UNBIND),
       ).resolves.toBe(true)
 
       await withPg(async (pg) => {
@@ -235,14 +240,20 @@ test.describe('auth 面矩阵（MFA / 会话 / 登出）', { tag: '@risk' }, () 
   })
 
   test('M5 多设备在线：device/list 同时可见 → root 踢掉另一台 → 被踢设备 40101、本机仍 20000', async () => {
+    // 两台设备的 TOTP 设备验证 + force-quit step-up 各占一个单调递增的时间步，可能各等 ~30s
+    test.slow()
     const credentials = readCredentials()
     const deviceA = await rootClient()
 
-    // 设备 B：同用户（admin）的一台全新设备，完成 TOTP 设备验证
+    // 设备 B：同用户（admin）的全新设备，完成 TOTP 设备验证。1e093606 起默认
+    // `onNewLogin=replace(same_client)`：同端再登录会替换 deviceA 会话（40101）。
+    // 这里用真实协议 `x-client-type=admin-desktop` 形成 Web + 桌面并存会话，不改服务端策略。
     const deviceB = new WalnutProtocolClient({ realIp: uniqueLocalIp() })
     await deviceB.bootstrap()
     trackDevice(deviceB.deviceId)
-    await deviceB.login(credentials.userName, credentials.password)
+    await deviceB.login(credentials.userName, credentials.password, {
+      clientType: ClientType.ADMIN_DESKTOP,
+    })
     await deviceB.verifyTotpForDevice(credentials.totpSecret)
 
     const adminUserId = await withPg((pg) => findUserIdByUserName(pg, credentials.userName))
@@ -264,7 +275,7 @@ test.describe('auth 面矩阵（MFA / 会话 / 登出）', { tag: '@risk' }, () 
       await withPg((pg) => insertMonitorUserRow(pg, adminUserId, deviceB.deviceId))
 
       await expect(
-        deviceA.root<boolean>(
+        deviceA.rootWithStepUp<boolean>(
           'DELETE',
           `${SystemRoutes.USER_DEVICE}/force-quit/${deviceB.deviceId}`,
         ),

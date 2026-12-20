@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { CapturedEnvelope } from '../../lib/ui.ts'
 import { randomBytes } from 'node:crypto'
+import { openDevice } from '../../lib/device-fixtures.ts'
 import {
   countDeletedRows,
   deleteUserByUserName,
@@ -9,6 +10,7 @@ import {
   withPg,
 } from '../../lib/pg.ts'
 import {
+  ClientType,
   RequestHeaders,
   Role,
   SystemEndpointRoutes,
@@ -20,6 +22,7 @@ import {
   captureEnvelopes,
   describeFailureContext,
   expectSidebarRendered,
+  loginViaUI,
   navigateToRoute,
   waitForEnvelope,
 } from '../../lib/ui.ts'
@@ -49,14 +52,15 @@ import { expect, test } from '../fixtures.ts'
  */
 const UI_SEGMENT_BUDGET_MS = 90_000
 /**
- * 用例级预算（`test.setTimeout`）。数值 = UI 段 90s + 三段 DB 轮询上限 3×10s（+）协议调用
- * 与收尾（~15s）≈ 135s，取 150s 留 15s 余量。
+ * 用例级预算（`test.setTimeout`）。现在本用例自己走两次登录（TOTP 时间步串行，每次最多
+ * 等 30s）：root admin-desktop 协议登录 + root 浏览器 UI 登录（CAP + TOTP），加上 UI 段
+ * 90s + 三段 DB 轮询上限 3×10s + 协议调用与收尾（~15s）≈ 195s，取 210s 留余量。
  *
- * 为什么比全局 120s **宽**：加固后的失败点都在步骤级（≤30s），150s 只是为了让「带现场的
- * 失败」一定先于 teardown 落地 —— 若沿用 120s，最坏路径（UI 90s + 三段轮询 30s）会正好
- * 撞上全局超时，现场又只剩 `Target page … closed`。
+ * 为什么比全局 120s **宽**：加固后的失败点都在步骤级（≤30s），210s 只是为了让「带现场的
+ * 失败」一定先于 teardown 落地 —— 若沿用 120s，最坏路径（两次登录 + UI 90s + 三段轮询
+ * 30s）会正好撞上全局超时，现场又只剩 `Target page … closed`。
  */
-const TEST_BUDGET_MS = 150_000
+const TEST_BUDGET_MS = 210_000
 /** 单次动作（点击 / 输入）上限：慢环境的 actionability 等待远用不到 10s，超过就是不健康 */
 const STEP_ACTION_MS = 10_000
 /** 一次业务响应（list / recover）的上限：后端在本栈是本地进程，20s 已很宽松 */
@@ -182,13 +186,17 @@ async function createDeletableUser(
 
 test.describe('回收站闭环 journey', { tag: '@journey' }, () => {
   test('J9 删除进 sys_deleted → 按快照名搜到 → 恢复回业务表 → 再删后真删不可恢复', async ({
-    authedPage,
+    browser,
   }) => {
     // C14：用例级预算，依据见文件头 TEST_BUDGET_MS 注释（默认 120s 不够「带现场失败」）
     test.setTimeout(TEST_BUDGET_MS)
 
-    const root = await rootClient()
+    // admin-web 缺省 onNewLogin=replace/same_client：root 的 admin-web 协议会话会被本轮
+    // 浏览器 UI 登录撤销（后面 GET / DELETE 40101）。协议腿改用 admin-desktop（同 realm /
+    // 同守卫），与浏览器 admin-web 会话并存；不改服务端策略、不伪造会话。
+    const root = await rootClient({ clientType: ClientType.ADMIN_DESKTOP })
     const user = await createDeletableUser(root)
+    let session: Awaited<ReturnType<typeof openDevice>> | null = null
 
     try {
       // 1. 软删：进 sys_deleted，快照里就是被删行
@@ -210,33 +218,30 @@ test.describe('回收站闭环 journey', { tag: '@journey' }, () => {
       expect(snapshot!.deletedBy, '快照应记录删除者 uuid').toMatch(/^[0-9a-f-]{36}$/)
       expect(snapshot!.deletedAt, '快照应记录删除时间').not.toBeNull()
 
-      // 2. 回收站页：按唯一 userName 搜到快照行，点恢复（confirm → 确认）
-      const captured = captureEnvelopes(authedPage)
+      // 2. 回收站页：按唯一 userName 搜到快照行，点恢复（confirm → 确认）。先真实 UI 登录 root
+      // 而非复用 authedContext：holder 的 root admin-web 会话已被开头 rootClient() 的
+      // replace/same_client 撤销（J7/J9 共同根因）；admin-desktop 协议腿不受影响。
+      session = await openDevice(browser, '/auth')
+      const page = session.page
+      await loginViaUI(page)
+      const captured = captureEnvelopes(page)
       // UI 段总预算：所有步骤共用这一份，`budgetStep` 取 min(步骤上限, 剩余)
       const uiBudget = startWaitBudget(UI_SEGMENT_BUDGET_MS)
       const step = (label: string, capMs: number): number => budgetStep(uiBudget, label, capMs)
       try {
         // 2a. 进页：外壳 → 回收站路由 → 表格挂载（`fromIndex` 在导航前取，跳过首页的响应）
         const fromIndex = captured.entries.length
-        await withDiagnostics(authedPage, captured.entries, '进入回收站页', async () => {
-          await authedPage.goto('/', { timeout: step('打开首页', 30_000) })
-          await expectSidebarRendered(authedPage)
-          await navigateToRoute(
-            authedPage,
-            '/system/deleted',
-            'Deleted',
-            step('路由到回收站', 20_000),
-          )
-          await expect(
-            authedPage.getByTestId('deleted-list-table'),
-            '回收站表格没挂载',
-          ).toBeVisible({
+        await withDiagnostics(page, captured.entries, '进入回收站页', async () => {
+          await page.goto('/', { timeout: step('打开首页', 30_000) })
+          await expectSidebarRendered(page)
+          await navigateToRoute(page, '/system/deleted', 'Deleted', step('路由到回收站', 20_000))
+          await expect(page.getByTestId('deleted-list-table'), '回收站表格没挂载').toBeVisible({
             timeout: step('回收站表格可见', 30_000),
           })
         })
 
         // 2b. 页面挂载时自己发的 list 必须成功（失败就是 429 / 401 一类，带现场红）
-        await withDiagnostics(authedPage, captured.entries, '回收站首次 list', () =>
+        await withDiagnostics(page, captured.entries, '回收站首次 list', () =>
           waitForEnvelope(
             captured.entries,
             (entry) =>
@@ -248,13 +253,13 @@ test.describe('回收站闭环 journey', { tag: '@journey' }, () => {
         )
 
         // 2c. 搜：唯一命中 ⇒ 表格只剩这一行（列表行不带 content，用行数 + 该行的恢复按钮定位）
-        await withDiagnostics(authedPage, captured.entries, '按快照名搜索', () =>
-          searchRecycleBin(authedPage, user.userName, user.id, step),
+        await withDiagnostics(page, captured.entries, '按快照名搜索', () =>
+          searchRecycleBin(page, user.userName, user.id, step),
         )
-        const row = authedPage.locator('tbody tr').first()
-        await withDiagnostics(authedPage, captured.entries, '搜索后的表格状态', async () => {
+        const row = page.locator('tbody tr').first()
+        await withDiagnostics(page, captured.entries, '搜索后的表格状态', async () => {
           await expect(
-            authedPage.locator('tbody tr'),
+            page.locator('tbody tr'),
             '按唯一 userName 搜索后表格应只剩这一条快照',
           ).toHaveCount(1, { timeout: step('唯一命中行', 20_000) })
           await expect(row.getByTestId('deleted-recover-btn'), '快照行缺恢复按钮').toBeVisible({
@@ -263,8 +268,8 @@ test.describe('回收站闭环 journey', { tag: '@journey' }, () => {
         })
 
         // 2d. 恢复：点行内按钮 → popconfirm 确认（与 lock J3 的 reset-lock 同一个组件）
-        await withDiagnostics(authedPage, captured.entries, '恢复快照行', async () => {
-          const recoverResponse = authedPage.waitForResponse(
+        await withDiagnostics(page, captured.entries, '恢复快照行', async () => {
+          const recoverResponse = page.waitForResponse(
             (response) =>
               response.request().method() === 'POST' &&
               response.url().endsWith(`/api${SystemEndpointRoutes.DELETED_RECOVER}`),
@@ -275,7 +280,7 @@ test.describe('回收站闭环 journey', { tag: '@journey' }, () => {
           await row
             .getByTestId('deleted-recover-btn')
             .click({ timeout: step('点恢复', STEP_ACTION_MS) })
-          const confirm = authedPage.getByRole('button', { name: '确认' })
+          const confirm = page.getByRole('button', { name: '确认' })
           await expect(confirm, '恢复的 popconfirm 没弹出「确认」按钮').toBeVisible({
             timeout: step('确认按钮可见', STEP_ACTION_MS),
           })
@@ -358,6 +363,7 @@ test.describe('回收站闭环 journey', { tag: '@journey' }, () => {
         WalnutAdminConstAppResponseCode.NOT_FOUND_DATA_NOT_FOUND,
       )
     } finally {
+      await session?.context.close().catch(() => {})
       // 用户行可能已被真删；按 name 兜底（软删状态下删不到行也不报错）
       await withPg((pg) => deleteUserByUserName(pg, user.userName)).catch(() => {})
     }

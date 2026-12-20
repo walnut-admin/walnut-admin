@@ -32,6 +32,7 @@ import { isDev } from '@/utils/constant/vue'
 import { installDesktopDeviceLogin } from '@/utils/desktop/device-login'
 import { installDesktopQrDeepLink } from '@/utils/desktop/qr-deep-link-install'
 import { setupAppAxios } from '@/utils/http'
+import { getBootstrapFailureCopy } from './bootstrap-failure-copy'
 import { reportRuntimeFatal } from './runtime-error'
 import { setupAnalytics, setupDeviceId, setupFingerprint, setupSign } from './scripts'
 import { setupGoogleSignIn } from './scripts/google-signin'
@@ -354,6 +355,17 @@ export function renderBootstrapFailure(problem: BootstrapProblem): void {
 
   const host = document.getElementById('app')
   if (host === null) return
+  const failureCode =
+    problem.error !== null &&
+    typeof problem.error === 'object' &&
+    typeof (problem.error as { code?: unknown }).code === 'number'
+      ? (problem.error as { code: number }).code
+      : undefined
+  const copy = getBootstrapFailureCopy({
+    step: problem.step,
+    message: problem.error instanceof Error ? problem.error.message : String(problem.error),
+    code: failureCode,
+  })
 
   const wrap = document.createElement('div')
   // 稳定标记：给冒烟/端到端断言用（`pnpm smoke:dist` 的负对照要判「错误屏出现了、页面不是空白」）。
@@ -367,15 +379,14 @@ export function renderBootstrapFailure(problem: BootstrapProblem): void {
   )
 
   const title = document.createElement('div')
-  title.textContent = '应用启动失败'
+  title.textContent = copy.title
   title.setAttribute('style', 'font-size:22px;font-weight:600;')
 
   const where = document.createElement('div')
-  where.textContent = `失败的步骤：${problem.step}`
+  where.textContent = copy.stepLabel
 
   const detail = document.createElement('pre')
-  detail.textContent =
-    problem.error instanceof Error ? problem.error.message : String(problem.error)
+  detail.textContent = copy.detail
   detail.setAttribute(
     'style',
     'max-width:min(760px,90vw);max-height:40vh;overflow:auto;margin:0;padding:12px;border-radius:8px;' +
@@ -384,9 +395,7 @@ export function renderBootstrapFailure(problem: BootstrapProblem): void {
 
   const hint = document.createElement('div')
   hint.setAttribute('style', 'max-width:min(760px,90vw);opacity:.75;')
-  hint.textContent =
-    '完整堆栈在浏览器控制台。本地最常见的原因：后端没起、或 Mongo 是空库' +
-    '（语言包/设备初始化都会拿不到数据）。'
+  hint.textContent = copy.hint
 
   const retry = document.createElement('button')
   retry.textContent = '重新加载'
@@ -401,7 +410,7 @@ export function renderBootstrapFailure(problem: BootstrapProblem): void {
   // sign 是 blocking 步骤。服务端丢了「客户端 RSA 公钥」时 40012 自愈会重发当前公钥；
   // 但本机 v2 槽位损坏 / 与登记材料不一致时，提供显式的「重置本机密钥」出口：
   // 只删 IDB `rsa-key-pair-v2`（不存在旧 PEM 字段 / 迁移路径），下次启动重新生成并登记。
-  if (problem.step === 'sign') {
+  if (problem.step === 'sign' && failureCode !== 40608) {
     if (isOldKeyProofUnavailableError(problem.error)) {
       // R2-B：旧私钥已丢失。不能再给「删本机密钥重试」——服务端旧公钥还在，删了重试只会
       // 无限回到同一错误屏。给两条安全出口（见 appendSignOldKeyLostRecovery）。

@@ -1,4 +1,4 @@
-import { deleteLoginableUser, loginAs } from '../../lib/account-fixtures.ts'
+import { deleteLoginableUser } from '../../lib/account-fixtures.ts'
 import { openDevice, resolveDeviceId, trackDevice } from '../../lib/device-fixtures.ts'
 import {
   deleteRoleById,
@@ -61,21 +61,14 @@ interface PermissionsPayload {
   permissionRouteTree: unknown
 }
 
-/** 用该用户自己的凭据开一台协议客户端读 `/auth/permissions`（独立于浏览器设备） */
-async function permissionsAs(
-  user: { userName: string; password: string },
-  totpSecret: string,
-): Promise<PermissionsPayload> {
-  const client = await loginAs(user)
-  await client.verifyTotpForDevice(totpSecret)
-  return await client.root<PermissionsPayload>('GET', AuthRoutes.PERMISSIONS)
-}
-
 test.describe('权限可见性 journey', { tag: '@journey' }, () => {
   test('J7 菜单给 / element 不给：表格空 + 按钮隐藏 + list 门禁；对照 root 全量可见', async ({
     browser,
-    authedPage,
   }) => {
+    // 本用例串起 root / 非 root 两次 UI 登录与各自 TOTP 时间步（串行最多 30s/次）；
+    // 默认 120s 在共机噪声下不够，test.slow() 给 3x。真卡死仍会红。
+    test.slow()
+
     const root = await rootClient()
     const roleName = `e2e-visibility-${Date.now()}`
     let roleId = ''
@@ -98,14 +91,16 @@ test.describe('权限可见性 journey', { tag: '@journey' }, () => {
       })
       roleId = role.id
 
-      const { user, totpSecret } = await createJourneyUser(root, 'e2e-visibility', {
+      const { user, totpSecret, client } = await createJourneyUser(root, 'e2e-visibility', {
         roleId,
         bindTotp: true,
       })
 
       try {
         // 2. 协议侧：菜单在（路由树有 User）、user 权限串不在
-        const ownPermissions = await permissionsAs(user, totpSecret!)
+        //    直接复用它绑 TOTP 的那台协议设备（已过设备级 MFA，无需再登录一次 TOTP）；
+        //    随后该用户 admin-web UI 登录会按 replace/same_client 撤销这台协议会话（已用完）。
+        const ownPermissions = await client.root<PermissionsPayload>('GET', AuthRoutes.PERMISSIONS)
         expect(ownPermissions.permissionStrings, 'dept:list 是页面依赖的辅助权限，应在').toContain(
           SystemPermissions.DEPT.LIST,
         )
@@ -182,13 +177,17 @@ test.describe('权限可见性 journey', { tag: '@journey' }, () => {
           await session.context.close()
         }
 
-        // 4. 对照 root：同页同表全量可见（worker 级共享登录 context，不额外付出一次 UI 登录）
-        const rootCaptured = captureEnvelopes(authedPage)
+        // 4. 对照 root：同页同表全量可见。不能复用 worker 级 authedContext —— holder 的
+        //    root admin-web 会话已被本用例 rootClient() 的 replace/same_client 撤销（恢复被踢
+        //    回 /auth）；这里用 root 凭据重新走真实 UI 登录，撤销的是已用完的 rootClient 会话。
+        const rootSession = await openDevice(browser, '/auth')
+        const rootCaptured = captureEnvelopes(rootSession.page)
         try {
-          await authedPage.goto('/')
-          await expectSidebarRendered(authedPage)
+          await loginViaUI(rootSession.page)
+          await rootSession.page.goto('/')
+          await expectSidebarRendered(rootSession.page)
           const fromIndex = rootCaptured.entries.length
-          await navigateToRoute(authedPage, '/system/user', 'User')
+          await navigateToRoute(rootSession.page, '/system/user', 'User')
           await waitForEnvelope(
             rootCaptured.entries,
             (entry) =>
@@ -197,17 +196,20 @@ test.describe('权限可见性 journey', { tag: '@journey' }, () => {
             20_000,
             fromIndex,
           )
-          await expect(authedPage.getByTestId('user-list-table')).toBeVisible({ timeout: 20_000 })
+          await expect(rootSession.page.getByTestId('user-list-table')).toBeVisible({
+            timeout: 20_000,
+          })
           await expect(
-            authedPage.getByTestId('user-create-btn'),
+            rootSession.page.getByTestId('user-create-btn'),
             'root 的 create 按钮应可见',
           ).toBeVisible({ timeout: 15_000 })
           await expect(
-            authedPage.getByTestId('user-edit-btn').first(),
+            rootSession.page.getByTestId('user-edit-btn').first(),
             'root 的行内 read 按钮应可见',
           ).toBeVisible({ timeout: 20_000 })
         } finally {
           rootCaptured.stop()
+          await rootSession.context.close()
         }
       } finally {
         await deleteLoginableUser(user)
