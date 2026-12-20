@@ -73,7 +73,7 @@ owner: testing
 - **真微信客户端**、**Android 真机**、**iOS**（如可用）、**Windows 安装版**的实际发版验收：未验。
 - `test:weapp` 在当前提交上的**全量** DevTools 读数未复核；已做的是 strict 负对照（缺 dist / 缺真实链路开关时非零退出）。
 - **mobile AVD 全流程 tracked runner**、**miniapp DevTools 的 nightly 自托管 job**：未落地。
-- `B3` 的错误码 / 流程影像：按 [错误码总览](/content/errors/) 与 [流程总览](/content/flows/) 的索引补齐；未采集的条目保持「未验」。
+- 错误码 / 流程影像：已归档 **50 张 / 11 个码**（Web+Desktop / miniapp / mobile 真运行时），未采集条目（含 59 个有 UI 码未逐个截屏、视频、OAuth / QR / WebAuthn、40118 / 40119 native 等）见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，保持「未验」。
 - 低版本基础库 / 旧 Android WebView 兼容性：未系统验证。
 
 ## 相关

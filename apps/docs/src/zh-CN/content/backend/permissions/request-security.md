@@ -1,8 +1,13 @@
+---
+docType: reference
+owner: auth
+---
+
 # 设备与请求安全
 
 > **现行总览**：签名 / 加密 / 密钥体系、现行数据流与 SDK 设计以 [签名与加密体系](../../shared/sign.md) 为准；本页只讲后端 Guard / 错误码等实现细节。
 >
-> **最终收尾（当前事实；下方 Round 段为过程记录）**：现行生产默认仍是 **Sign v2**（唯一回退版本）；**v3（已登录 `sk1-`）与 pre-auth B2（admin/desktop 未登录 `pk1-` / `v3-pre`）已落盘，`SIGN_V3_MODE` 默认 `off`**；新增 40125–40129、5 个 session-key 端点、challenge/initial 可选 `preAuthKey`。**server legacy 已删**：v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 只接受 `2` / `3`，缺失 / 未知 → 40112。响应签 v3 / 错误壳 / 设备绑定 / `auth.response-sign.runtime` 已落盘（默认 `off`）；SignGuard 已拆分。细节、测试读数与未验边界见 [V3 / pre-auth 验证快照](../../reports/round12-v3-validation.md) 与 [ADR 0055](../../adr/0055-session-p256-v3-request-signing.md)。
+> **最终收尾（当前事实；下方 Round 段为过程记录）**：现行生产默认仍是 **Sign v2**（唯一回退版本）；**v3（已登录 `sk1-`）与 pre-auth B2（admin/desktop 未登录 `pk1-` / `v3-pre`）已落盘，`SIGN_V3_MODE` 默认 `off`**；新增 40125–40129、5 个 session-key 端点、challenge/initial 可选 `preAuthKey`。**server legacy 已删**：v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 只接受 `2` / `3`，缺失 / 未知 → 40112。响应签 v3 / 错误壳 / 设备绑定 / `auth.response-sign.runtime` 已落盘（默认 `off`）；SignGuard 已拆分。**客户端错误码表现**：`@walnut/error-presentation` 已三端接入（40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/15 落点、40606/40607 设备页）；逐码表现见 [错误码总览](/content/errors/)。细节、测试读数与未验边界见 [V3 / pre-auth 验证快照](../../reports/round12-v3-validation.md) 与 [ADR 0055](../../adr/0055-session-p256-v3-request-signing.md)。
 
 > **定位**：一条请求在进入业务 handler 之前要穿过哪些闸，以及设备、风控、CAP、签名、敏感操作各自失败成什么码。
 > **读者**：排查 401/406 系列错误、调整 Guard 顺序、接新端或改请求签名的人。
@@ -246,7 +251,7 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 
 #### 5.4.5 Pre-auth B2（`pk1-` / `v3-pre`；Round12，默认 off）
 
-- **范围**：仅 **admin-web / admin-desktop 未登录**、原本需要签名的请求；miniapp / mobile 未登录保持 `@NativePreAuth` sign-free（不签、不要求 `pk1-`）；`refresh` / Google / OAuth / SSE / 微信 / CAP / 设备引导 / 能力查询等 sign-free 端点不新增签名。**admin preauth 客户端（task-106）已交报告**：独立 IDB `pk1-` 槽、复用 RSA challenge/initial + `preAuthKey`、40125 重登记 / 40126 重签 / 40129 粘性回退、登出保留 `pk1-`；真实 WebCrypto + 真实 HTTP 3/3；**无真实浏览器 / Electron E2E**；`40112-on-v3` 回退已修（task-110/111/112）；组合根登记为两步（RSA 后独立 force 登记 `pk1-`，多 2 RTT）。
+- **范围**：仅 **admin-web / admin-desktop 未登录**、原本需要签名的请求；miniapp / mobile 未登录保持 `@NativePreAuth` sign-free（不签、不要求 `pk1-`）；`refresh` / Google / OAuth / SSE / 微信 / CAP / 设备引导 / 能力查询等 sign-free 端点不新增签名。**admin preauth 客户端（task-106）已交报告**：独立 IDB `pk1-` 槽、复用 RSA challenge/initial + `preAuthKey`、40125 重登记 / 40126 重签 / 40129 粘性回退、登出保留 `pk1-`；真实 WebCrypto + 真实 HTTP 3/3；最终真运行端 E2E 已跑（Web 三模式 / Desktop 真壳 / miniapp 真 DevTools / mobile 真 AVD，见 `round12-final-report.md`）；`40112-on-v3` 回退已修（task-110/111/112）；组合根登记为两步（RSA 后独立 force 登记 `pk1-`，多 2 RTT）。
 - **登记复用**：`/security/sign/challenge` + `/security/sign/initial` 可选 `preAuthKey`（`kid` / `alg` / `publicKey` / `signature`）；challenge 响应追加 `issuedAt`；P-256 PoP 原文域 `walnut-preauth-key-pop-v1`（绑定 deviceId / kid / alg / spkiSha256 / challengeId / nonce / issuedAt / expiresAt），与 RSA PoP 同一次 challenge / 锁 / 先验后写；失败 40099 且不写状态；`force=false` 且已有 RSA 时带 `preAuthKey` → 40099；换 RSA 清旧 `pk1-`；R2-B reset 清 `pk1-`；同 RSA `force` 可补登记 / 替换。记录 `SECURITY:SIGN:PREAUTH_KEY:<deviceId>`（30d，不滑动）。
 - **请求验签（`SignV3PreAuthVerifier`）**：`req.user == null` 分派；`X-Sign-Version: 3` + `X-Sign: v3.<pk1-kid>.<sig>`；`parseSignV3PreEnvelope` 只认 `pk1-`；canonical 首行 `v3-pre` + 11 字段（`deviceId` 代 `sid`）；`deviceId` 只取 `resolveSignDeviceSource`（浏览器只认签名 `DEVICE_ID` cookie；native 未认证无 AT → 40126 `preauth_device_missing`）；时间窗 / nonce：`SECURITY:SIGN:NONCE:V3P:<kid>:<nonce>` 240s，验签通过后写；`preauth_s*` 受控 reason 进日志 / 指标。**已认证用 `pk1-` → 40126 `envelope_invalid`；未认证用 `sk1-` → 40126 `preauth_envelope_invalid`**。
 - **模式语义**：`off` → 40129 `v3_disabled`；`observe` / `prefer` → 接受 `v3-pre`，匿名 v2 仍可用；`required` → 匿名 v2 **40125 `preauth_key_required`**，`v3-pre` 通过（无记录 → 40125 `preauth_key_required`；kid 不匹配 / 签名错 → 40126）。pre-auth 请求成功响应**不签** `X-Response-Sign`。不新增 40130–40132。
@@ -440,4 +445,4 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 - [Cap.js 简易人机验证](../../shared/capjs.md)、[设备追踪](../../shared/device.md)、[OPAQUE 认证](../../shared/opaque.md)。
 - [ADR 索引](/content/adr/) —— 决策背景。ADR 只记录当时决定，现行实现与未来设计以总览为准。
 
-**当前与目标的边界**：当前生产默认是 v2；Round12 的 v3 / pre-auth 已实现但 `SIGN_V3_MODE` 默认 `off`，**未合并 / 未发布 / 未切 `required`**。review 7 项均已修并验证（跨层），V3R-02 / V3R-06 / V3R-01 客户端侧已修（task-110），mobile / miniapp 已同步（task-111/112）；preauth 客户端（task-106）已交报告（无真实浏览器 E2E）；`required` 前仍需 v3 真端 E2E 与灰度观察。v1 / native `signKey` / 旧 `SIGN_TICKET` cookie 目前仍在代码里（不是目标协议，清理见总览 §7.6；清理前不能说已删除）。SDK 拆分、响应签增强、设备身份 SDK 等剩余目标见 [签名与加密体系](../../shared/sign.md) 第 7–8 节；本页不重复，也不再保留旧计划 / 实施 / 调研页。
+**当前与目标的边界**：生产默认 v2；v3 / pre-auth 已实现但 `SIGN_V3_MODE` 默认 `off`，**PR #49 待合并、未发布、未切 `required`**。review 7 项已修并验证；preauth 有真实 WebCrypto + 真实 HTTP 3/3；最终真运行端 E2E 已跑（Web 三模式 / Desktop 真壳 / miniapp 真 DevTools / mobile 真 AVD，见 `round12-final-report.md`）。server legacy 已删，v2 是唯一回退；`resp-v3` 端到端、`required` 灰度与真机未验。`@walnut/error-presentation` 已三端接入（40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/15 落点、40606/40607 设备页）；影像 50 张 / 11 码，未采项见 [错误码影像归档](/content/errors/evidence#gaps)。SDK 拆分、响应签增强、设备身份 SDK 见 [签名与加密体系](../../shared/sign.md)。

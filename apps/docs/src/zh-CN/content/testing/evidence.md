@@ -48,7 +48,7 @@ E2E 的 `Upload diagnostics` 只匹配上面 5 个路径（`e2e-diagnostics-<pro
 - 建议命名：`<end>/<flow>-<step>-<yyyyMMdd>-<shortcommit>.<png|mp4|webm>`，例如 `miniapp/device-banned-verify-20261221-6e9e1c1f.png`；每一步配一行 caption。
 - 目录建议：验收证据 `verification-artifacts/<date>-roundN/e2e/<end>/`；公开媒体 `apps/docs/src/public/media/<round>/<end>/`（以实际索引页链接为准）。
 - 索引维护：错误码 → [错误码总览](/content/errors/)；认证 / 设备流程 → [流程总览](/content/flows/)；四端基线 / 视频 → [四端基线截图图库](/content/monorepo/four-end-screenshot-gallery)、[四端演示视频](/content/monorepo/four-end-video-demos)。新章节只**链接**索引，不复制媒体清单。
-- `B3` 的影像（认证流程 + 错误码效果 + 设备禁用流程）按错误码 / 流程页的 manifest 对账；未采集的 code × 端保持「未验」。
+- 错误码 / 流程影像已归档（**50 张 / 11 个码**，机器索引 `apps/docs/src/public/media/round13/index.json`）；覆盖与未采集清单见 [错误码影像归档](/content/errors/evidence)，未采集的 code × 端保持「未验」。
 
 ## 保留期与清理
 

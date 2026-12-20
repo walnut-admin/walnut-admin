@@ -17,12 +17,12 @@ owner: lead
 
 ## 1. 载体表
 
-| 载体       | clientType      | 当前阶段                                                                                                            | 路线图                     |
-| ---------- | --------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| 浏览器端   | `admin-web`     | 主路径完成；当前主线是外部发布门禁（真机 / LNA / SmartScreen / 多副本 / 30 天观察）与错误码 UI 收口                 | [admin-web](./admin-web)   |
-| 桌面壳     | `admin-desktop` | 与 admin-web 共用构建；loopback、设备密钥、深链主路径完成；安装 / 更新 / 签名人工门禁待执行                         | [desktop](./desktop)       |
-| 微信小程序 | `miniapp`       | 统一 OPAQUE / OTP / 标准 CAP（WXWebAssembly）/ 设备 RSA + PoP / session-key v3 已接；错误码 UI 与证据在途；真机待验 | [miniapp](./miniapp)       |
-| 手机 APP   | `mobile-app`    | 统一 OPAQUE / OTP / 设备 RSA + PoP / session-key v3 已接；错误码 UI 与证据在途；真机 / AVD 证据待补                 | [mobile-app](./mobile-app) |
+| 载体       | clientType      | 当前阶段                                                                                                                                                               | 路线图                     |
+| ---------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| 浏览器端   | `admin-web`     | 主路径完成；当前主线是外部发布门禁（真机 / LNA / SmartScreen / 多副本 / 30 天观察）；错误码表现层已接三端                                                              | [admin-web](./admin-web)   |
+| 桌面壳     | `admin-desktop` | 与 admin-web 共用构建；loopback、设备密钥、深链主路径完成；安装 / 更新 / 签名人工门禁待执行                                                                            | [desktop](./desktop)       |
+| 微信小程序 | `miniapp`       | 统一 OPAQUE / OTP / 标准 CAP（WXWebAssembly）/ 设备 RSA + PoP / session-key v3 已接；错误码表现 / 设备页已接；DevTools 影像见 [错误码总览](/content/errors/)；真机待验 | [miniapp](./miniapp)       |
+| 手机 APP   | `mobile-app`    | 统一 OPAQUE / OTP / 设备 RSA + PoP / session-key v3 已接；错误码表现 / 设备页已接；AVD 影像已采；真机待验                                                              | [mobile-app](./mobile-app) |
 
 ## 2. 共享层（当前状态）
 
@@ -36,10 +36,10 @@ owner: lead
 | 认证会话机制 | `@walnut/auth-sdk`                       | 会话记录、version、刷新单飞、签名材料协调、清理、step-up 事件；三套端已接                                                                                       |
 | 存储         | `@walnut/storage-sdk`                    | 记录 v2 / AAD / keyring / rotation 核心；**三端有效消费**：miniapp 完整直接、admin 经 `@walnut/client` vault 间接、mobile 只消费 record-v2 AAD（Keystore 保根） |
 | 业务请求层   | `@walnut/request`（business，不是 SDK）  | 响应码策略、重试 / 重放预算、陈旧守卫、step-up、响应验签编排、40125–40129 动作；三套端接入                                                                      |
-| 错误表现策略 | `@walnut/error-presentation`（business） | 90 码 BASE + 三套端 surface override + meta 变体 + 会话终态文案 + 纯函数 resolver；**已建包，三端接线在途**                                                     |
+| 错误表现策略 | `@walnut/error-presentation`（business） | 90 码 BASE + 三套端 override + 变体 + 会话终态 + 纯函数 resolver；**三端已接入**（adapter 机械翻译）；包自测 125 tests；影像见 [错误码总览](/content/errors/)   |
 | 日志与可观测 | 未建包（候选目录 `logging`）             | 另线；见 [日志与可观测 SDK 路线图](./logging-sdk)                                                                                                               |
 
-**共享层收敛方向**：核心五件套（request / sign / crypto / auth / session-key）三端生产已覆盖；device SDK 已收编；错误表现层从三端重复 if/else 收敛到 `@walnut/error-presentation`；storage 保持三种正确深度，不强迫所有端同一实现。**不做**大而全 `auth-core`、风控 SDK、通用事件总线；`knip:packages` 仍是非阻塞的定期复审项（既有 unused exports 在 tooling/db 等，不能写「已清零」）。
+**共享层收敛方向**：核心五件套（request / sign / crypto / auth / session-key）三端生产已覆盖；device SDK 已收编；错误表现层已收敛到 `@walnut/error-presentation`（三端 adapter 只做机械翻译）；storage 保持三种正确深度，不强迫所有端同一实现。**不做**大而全 `auth-core`、风控 SDK、通用事件总线；`knip:packages` 仍是非阻塞的定期复审项（既有 unused exports 在 tooling/db 等，不能写「已清零」）。
 
 ## 3. 端级路线图导航
 
@@ -52,13 +52,14 @@ owner: lead
 
 ## 5. 暂缓项与触发条件（跨载体）
 
-| 项                                                      | 处置                                          | 触发条件                                    |
-| ------------------------------------------------------- | --------------------------------------------- | ------------------------------------------- |
-| DPoP / RFC 9421 / mTLS / 非对称响应签                   | 暂不立项（保持 X-Sign v2 / v3 + HMAC 响应签） | 跨域重放、第三方 API 或合规要求             |
-| 日志与可观测 SDK                                        | 另线                                          | 见 [日志与可观测 SDK 路线图](./logging-sdk) |
-| 通用 `auth-flow` / `auth-core` 框架                     | 不做；机制由 `auth-sdk` + `request` 承担      | 出现真实第二消费者                          |
-| 设备 key 绑定 / 设备证明（Play Integrity / App Attest） | P2 暂缓                                       | 真实对抗数据 / 合规要求                     |
-| 应用商店发布 / iOS                                      | 暂不做；Android debug APK 侧载                | 运营决策                                    |
+| 项                                                          | 处置                                          | 触发条件                                    |
+| ----------------------------------------------------------- | --------------------------------------------- | ------------------------------------------- |
+| DPoP / RFC 9421 / mTLS / 非对称响应签                       | 暂不立项（保持 X-Sign v2 / v3 + HMAC 响应签） | 跨域重放、第三方 API 或合规要求             |
+| 日志与可观测 SDK                                            | 另线                                          | 见 [日志与可观测 SDK 路线图](./logging-sdk) |
+| 通用 `auth-flow` / `auth-core` 框架                         | 不做；机制由 `auth-sdk` + `request` 承担      | 出现真实第二消费者                          |
+| `session-key-runtime（候选）` / `auth-capabilities（候选）` | P2/P3 候选，未建包（C 审计；不强行抽取）      | 三端组合重复达到抽取阈值 / 真实第二消费者   |
+| 设备 key 绑定 / 设备证明（Play Integrity / App Attest）     | P2 暂缓                                       | 真实对抗数据 / 合规要求                     |
+| 应用商店发布 / iOS                                          | 暂不做；Android debug APK 侧载                | 运营决策                                    |
 
 ## 6. 相关
 

@@ -86,10 +86,10 @@ owner: auth
 | `40118` 账号锁定      | Web 复用 `/lock` + `AccountLockBanner`；native 专用锁定页；不自动重试                                                                                        | [关键交互 · 40118](/content/flows/auth-interactions#account-lock) |
 | `40114` / `40115` MFA | 登录页内联；非登录页 Web 走 `/mfa-required` `/mfa-verified`；miniapp `pages/mfa`；mobile `/login?step=mfa`                                                   | [关键交互 · MFA](/content/flows/auth-interactions#mfa)            |
 
-## 覆盖与未采集（B3 如实口径）
+## 证据覆盖与未采集（如实口径）
 
-- **已采真实影像**：登录 / MFA / 首页（三套端真栈 + 新采集）、设备封禁 / 锁定三套端、`40102 updatePass`、`40118`、`40119`（Web）、`40103`、`40116` / `40117`（Web）、`/not-allowed` 4 个补齐 key（Web）。
-- **未采集 + 原因**：`40111` 触发链、`40122` 触发链、`40109/40121/40123/40124/40127` 原因、`40099 response-signature`、`40125–40129` v3 自愈、OAuth / QR / loopback / WebAuthn / sign recovery 的新影像 —— 详见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，均标注原因与可替代证据，**不用 mock 截图冒充真实 UI**。
+- **已采真实影像**：共 **50 张 / 11 个码**（Web+Desktop 23 / miniapp 13 / mobile 14）——登录 / MFA / 首页（三套端真栈 + 新采集）、设备封禁 / 锁定三套端、`40102 updatePass`（Web）、`40102 userKickOther`（miniapp / mobile）、`40118`、`40119`（Web）、`40103`、`40116` / `40117`（Web）、`/not-allowed` 4 个补齐 key（Web）。
+- **未采集 + 原因**：`40111` 触发链、`40122` 触发链、`40109/40121/40123/40124/40127` 原因、`40099 response-signature`、`40125–40129` v3 自愈、`40114` / `40115` 路由页、OAuth / QR / loopback / WebAuthn、视频、native `40118` / `40119`。详见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，均标注原因与可替代证据，**不用 mock 截图冒充真实 UI**。
 
 ## 相关
 

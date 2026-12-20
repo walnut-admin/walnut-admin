@@ -232,7 +232,7 @@ flowchart TD
 
 > **2026-12-20 Round11**：realm × 权限体系只读审计与收敛提案见 [ADR 0057](../../adr/0057-realm-permission-convergence.md)（Proposed，未实施）：保留 realm 作为账号域 / 安全下限 / 权限域；`clientType` 管端，RBAC 是唯一功能授权；**4 个 shared handler**（`/auth/keys`、`/shared/ali/sts`、`/shared/area/children`、`/shared/area/feedback`）+ 1 个双域自助 `PUT /system/user/mfa/totp/status`（有权限点但不是 shared handler）目前已 `@RequireRealm(admin, app)`；真正阻碍是 RBAC 授权、客户端接线、STS F-12 策略与审计 / 限流，而不是 realm 门。STS / vendor keys 继续默认拒绝，只给 app 专用角色显式授予。
 >
-> **2026-12-20 Round12（工作区 WIP）**：**v3 / pre-auth 不新增 RBAC 权限点** —— `/auth/session-key/*` 是 `@AuthenticatedOnly` + 设备绑定的自助端点（按 `authenticated-only` 豁免登记）；`/app/monitor/ops/overview` 复用 `app:monitor:server:system` + `@RequireRealm(admin)` + root/developer 角色 + `@VisitorDeny`（**零新权限 / 零 seed**，实测 admin 40106 / visitor 40105 / 匿名 40101）。未改权限 / seed / 迁移；详见 [Round12 验证快照](../../reports/round12-v3-validation.md)。
+> **Round12（已提交本分支；PR #49 待合并；未发布）**：**v3 / pre-auth 不新增 RBAC 权限点** —— `/auth/session-key/*` 是 `@AuthenticatedOnly` + 设备绑定的自助端点（按 `authenticated-only` 豁免登记）；`/app/monitor/ops/overview` 复用 `app:monitor:server:system` + `@RequireRealm(admin)` + root/developer 角色 + `@VisitorDeny`（**零新权限 / 零 seed**，实测 admin 40106 / visitor 40105 / 匿名 40101）。未改权限 / seed / 迁移；详见 [Round12 验证快照](../../reports/round12-v3-validation.md)。
 
 > **2026-12-20 Round7 权限收口复核（不改权限 / seed / DB）**：Round7 的 Sign v2 / 一次性 ticket / 响应签名 / R2-B **均不新增权限点或角色**：
 > ① 高敏 step-up ticket 的覆盖清单沿用既有 `Sensitive` / `SensitiveForTarget` 与权限 / realm 门（如 `auth-policy`、`policy-center`、系统设备、monitor force-quit 等既有权限）；ticket 只是**附加**的二次验证，不替代原有权限 / 角色 / realm / 限流检查；

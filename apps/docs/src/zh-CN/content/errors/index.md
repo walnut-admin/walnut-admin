@@ -7,20 +7,21 @@ owner: auth
 
 > **定位**：错误码的入口——**90 个码 × 三套端**分别「用户看到什么 / 走哪个页面 / 静默还是纯逻辑 / 证据在哪」。
 > **读者**：前端、后端、测试、评审。
-> **权威边界**：码值与类型以 `@walnut/contract` 为真源；请求层动作 / 重试 / 预算以 `@walnut/request` 为准；**用户侧表现唯一真源是 `@walnut/error-presentation`**（90 条 BASE + 三端 override + meta/stage 变体 + resolver）；三端 adapter 只做机械落地。三端接线（B2）已随 `6e9e1c1f` 落盘；影像归档（B3）见 [错误码影像归档](/content/errors/evidence)，未采集项如实列在页内。
+> **权威边界**：码值与类型以 `@walnut/contract` 为真源；请求层动作 / 重试 / 预算以 `@walnut/request` 为准；**用户侧表现唯一真源是 `@walnut/error-presentation`**（90 条 BASE + 三端 override + meta/stage 变体 + resolver；包自测 7 文件 / 125 tests，仅依赖 contract）；三端 adapter 只做机械落地。三端已接线；影像归档见 [错误码影像归档](/content/errors/evidence)（50 张真实截图 / 11 个码，未采集项如实列在页内）。
 
 ## 一页结论
 
-| 项                    | 当前事实                                                                                                           |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| 码表                  | contract 90 个码（`20000 SUCCESS` + 89 个错误）；`DEFAULT_CODE_POLICY` 与 server `ErrorMap` 逐码对齐               |
-| 错误壳                | 业务错误**一律 HTTP 200** + `{ data:null, code, msg, meta?, requestId }`；非 2xx 只来自网关 / 代理 / 无信封        |
-| 证据级别              | `production` 80 · `drill-only` 10（无生产 throw，只能 `GET /app/error/:code` 演练）                                |
-| Web+Desktop 分布      | toast 41 · page 20 · inline 15 · none 12 · modal 1 · console 1（Web 与 Desktop 共用同一构建）                      |
-| miniapp / mobile 分布 | inline 66 · none 14 · page 9 · console 1 · **toast 0**                                                             |
-| 三端 override         | 109 条（web 8 / miniapp 51 / mobile 50），只在端行为与 BASE 不同时写、必带 `reason`                                |
-| 语义锁定（locked）    | 10 码：`40100 40109 40121 40122 40123 40124 40127 40606 40607 40666`（端 override 不得改 page/tags/once/语义动作） |
-| 完整矩阵              | [90 码 × 三套端行为矩阵](/content/errors/matrix)（由 resolver 现算生成；包 README §11 另有同源全表）               |
+| 项                    | 当前事实                                                                                                                                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 码表                  | contract 90 个码（`20000 SUCCESS` + 89 个错误）；`DEFAULT_CODE_POLICY` 与 server `ErrorMap` 逐码对齐                                                                                                                           |
+| 错误壳                | 业务错误**一律 HTTP 200** + `{ data:null, code, msg, meta?, requestId }`；非 2xx 只来自网关 / 代理 / 无信封                                                                                                                    |
+| 证据级别              | `production` 80 · `drill-only` 10（无生产 throw，只能 `GET /app/error/:code` 演练）                                                                                                                                            |
+| Web+Desktop 分布      | toast 41 · page 20 · inline 15 · none 12 · modal 1 · console 1（Web 与 Desktop 共用同一构建）                                                                                                                                  |
+| miniapp / mobile 分布 | inline 66 · none 14 · page 9 · console 1 · **toast 0**                                                                                                                                                                         |
+| 三端 override         | 109 条（web 8 / miniapp 51 / mobile 50），只在端行为与 BASE 不同时写、必带 `reason`                                                                                                                                            |
+| 语义锁定（locked）    | 10 码：`40100 40109 40121 40122 40123 40124 40127 40606 40607 40666`（端 override 不得改 page/tags/once/语义动作）                                                                                                             |
+| 完整矩阵              | [90 码 × 三套端行为矩阵](/content/errors/matrix)（由 resolver 现算生成；包 README §11 另有同源全表）                                                                                                                           |
+| 影像覆盖              | **50 张**真实截图 / **11 个码**；68 个有 UI 的生产码中 9 个已采（含 3 个 `/not-allowed` 页面渲染），**59 个**共用 toast / inline 组件未逐个截屏；`drill-only` 10 码不伪造 UI；见 [影像归档](/content/errors/evidence#coverage) |
 
 ## 分层：谁决定「看到什么」
 
@@ -44,7 +45,7 @@ L4 SDK                            零业务：不 import 以上任何错误表�
 | 请求 / 业务 / 服务端        | `40000–40003`、`40400–40401`、`5xx`、`503xx`                                                                                                                                            | toast / 页内错误                                       | 页内 inline                                                       | 真实触发优先；故障类可用 `GET /app/error/:code` 演练并标「演练」      |
 | 路由页                      | `40601–40605` → `/not-allowed?type=`；`40606` → `/device-blocked`；`40607` → `/device-locked`；`40118` → `/lock`；`40114/40115` → MFA 页；`42900` → `/not-allowed?type=tooManyRequests` | 页面                                                   | 专属页 / 登录页 / 内联                                            | [影像归档](/content/errors/evidence) 优先；未采集项单列               |
 | 会话终态                    | `40102`（16 个原因）、`40109 40121 40123 40124 40127`                                                                                                                                   | 登录页一次性 banner（`40102 + deviceBanned` → 设备页） | 登录页 banner / 设备页                                            | 40102 变体见 [关键交互](/content/flows/auth-interactions#session-end) |
-| 弹层 / 交互                 | `40116` CAP 交互弹窗；`40117` 无感刷新失败 → 回退交互 CAP；`40119` VerifyAuth / step-up                                                                                                 | modal                                                  | 40116/40117 **静默自动求解**；40119 有 `challengeId` → step-up 页 | Web 40119 已采；40117 仅单测 + 说明                                   |
+| 弹层 / 交互                 | `40116` CAP 交互弹窗；`40117` 无感刷新失败 → 回退交互 CAP；`40119` VerifyAuth / step-up                                                                                                 | modal                                                  | 40116/40117 **静默自动求解**；40119 有 `challengeId` → step-up 页 | Web 40119 / 40117 已采；native 未采                                   |
 | 纯逻辑 / 静默               | `40101 40120`（refresh 重放）、`40011 40012`（换钥重签）、`40112 40113 40125 40126 40129`（重签 / 自愈 / 回退）、`40122`（保留会话）、`40127 rotation`                                  | silent（成功后无 UI）                                  | silent                                                            | 网络序列 / console 截图 + 行为说明；v3 码默认 off，仅指定环境         |
 | 仅日志                      | `40666`（风险过高，无生产 throw）                                                                                                                                                       | console only                                           | console only                                                      | **reserved / drill-only**，不建 UI                                    |
 | 预留给 ErrorMap 演练        | `40100 40110 40402 40600 40800 50003 50303 50400 50500`                                                                                                                                 | 演练响应                                               | 演练响应                                                          | **drill-only**，不伪造 UI                                             |
@@ -63,7 +64,7 @@ L4 SDK                            零业务：不 import 以上任何错误表�
 | 40114 / 40115                | `/mfa-required` / `/mfa-verified`                                               | 登录 / MFA / 恢复页内联；其它页 → `/pages/mfa/index?redirect=`      | `/login?step=mfa`                     |
 | 40116 / 40117 CAP            | 40116 交互弹窗；40117 刷新失败回退交互弹窗（成功重放一次）                      | 静默自动求解（WASM PoW）                                            | 静默自动求解（隐藏 widget）           |
 | 40122                        | toast（服务端 msg 兜底）+ 保留会话                                              | 页内 inline + 保留会话                                              | 页内 inline + 保留会话                |
-| `40099 + response-signature` | 仍由 request 层现有文案处理（未接 variant）                                     | 命中 `response-signature` 专属 copy                                 | 同 miniapp                            |
+| `40099 + response-signature` | 仍由 request 层既有文案处理（admin 未接 variant，已知差异）                     | 命中 `response-signature` 专属 copy                                 | 同 miniapp                            |
 | 40666                        | 仅 console，不路由                                                              | 仅 console                                                          | 仅 console                            |
 
 ## dead / drill-only 10 码（不伪造 UI）

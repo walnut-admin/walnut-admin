@@ -255,7 +255,7 @@ force-quit 撤该 `(userId, deviceId)` 的全部 RT（P1-9 已修为全量撤销
 
 #### 1.5.4 ops：只读运维总览（Round12，第二轮 MVP A）
 
-> 2026-12-20 Round12 工作区 WIP（未提交 / 未发布）；实现报告见 `verification-artifacts/2026-12-21-round12/reports/ops-page-report.md`（ignored）；设计见 second-batch-blueprint §2。**这是独立于 v3 / 签名体系的第二轮交付。**
+> Round12（已提交本分支；PR #49 待合并；未发布）；实现报告见 `verification-artifacts/2026-12-21-round12/reports/ops-page-report.md`（ignored）；设计见 second-batch-blueprint §2。**这是独立于 v3 / 签名体系的第二轮交付。**
 
 - **端点**：`GET /app/monitor/ops/overview`（`AppMonitorOpsController`；唯一只读路由；无 query / body / 写方法）。不挂 `@FreeResponse` / `@EncryptResponse`；普通成功壳；**不在响应签白名单 → 不签 `X-Response-Sign`**；响应头 `Cache-Control: no-store`。
 - **权限 / 顺序**：类级 `@RequireRealm(admin)` + `@HasRole([root, developer], OR)` + `@VisitorDeny`；方法级复用 **`app:monitor:server:system`**（**不新增权限 / 菜单 / seed / locale**）。实测：root / developer 20000；admin **40106**（角色门先于权限）；visitor **40105**；匿名 **40101**；POST/PUT/PATCH/DELETE → 40400。

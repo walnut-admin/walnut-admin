@@ -33,14 +33,14 @@ owner: testing
 | QR / 扫码 / 桌面一键登录    | e2e `journey` D4a；admin 单测                      | `src/**/qr*.test`、runtime 扫码页                              | `src/api/qr.test`、`src/qr/*.test`                                  | 各端 `test`                                                                          |
 | 资料 / 密码 / 偏好          | admin 单测；e2e `pages` / `smoke`                  | runtime `profile.spec`、`password.spec`                        | `views/profile/profile-view.test`、`api/profile.test`               | `apps/miniapp/test/runtime/profile.spec.ts`                                          |
 | 页面可达 / 布局             | e2e `pages`；`mobile` layout（Pixel 7）            | runtime `home` / `components` / `navigation`                   | jsdom 视图测试                                                      | `apps/e2e/tests/pages`、`apps/e2e/tests/mobile`                                      |
-| 错误码 / 设备禁用 / 锁定 UI | admin 单测 + 组件；e2e 真实触发                    | runtime + 设备禁用页单测；真 DevTools 证据待补                 | `views/device-blocked`、错误码单测；AVD 证据待补                    | [错误码总览](/content/errors/)、[流程总览](/content/flows/)                          |
+| 错误码 / 设备禁用 / 锁定 UI | admin 单测 + 组件；e2e 真实触发                    | runtime + 设备禁用页单测；真 DevTools 设备页 / 登录已采        | `views/device-blocked`、错误码单测；AVD 设备页 / 40102 已采         | [错误码总览](/content/errors/)、[流程总览](/content/flows/)                          |
 
 ## 错误码与 UI 行为（跨三套端）
 
 - **策略**：`@walnut/error-presentation` 是纯数据 + 纯函数包（BASE 码表 + 变体 + 三套 surface override + resolver + 会话终态说明），单元测试在包内；不得把 UI / 路由 / 文案塞回 SDK。
 - **三套端**：Web+Desktop 共用一套 admin UI；miniapp / mobile 各自消费 resolver 并落到自己的路由 / 弹层 / 文案。测试分别断言：CAP 重弹、设备禁用 / 锁定页、`40102` 会话终止原因、`40119` step-up、`40114/40115` 回登录 / MFA、`40125–40129` 与未知码 fallback。
 - **真实触发优先**：能用服务端真实守卫触发（设备禁用、CAP、40119）的，不用仅 mock 一个错误对象代替；无法真实触发的 reserved / dead 码按 `content/errors/` 标注，不为「全部有 UI」伪造触发。
-- **影像证据**：错误码与流程的截图 / 视频索引在 [错误码总览](/content/errors/) 与 [流程总览](/content/flows/)；`B3` 的影像按索引补齐，未采集的项明确标「未验」。
+- **影像证据**：错误码与流程的截图索引在 [错误码总览](/content/errors/) 与 [流程总览](/content/flows/)；归档现状为 **50 张 / 11 个码**，未采集清单（59 个有 UI 码共用组件未逐个截屏、视频未采、OAuth / QR / WebAuthn 等）见 [影像归档](/content/errors/evidence#gaps)；未采集的项明确标「未验」。
 
 ## 新增一个功能的测试清单
 

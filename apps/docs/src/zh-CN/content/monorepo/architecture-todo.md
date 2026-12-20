@@ -27,17 +27,20 @@ owner: lead
 - **签名协议收口**：`@walnut/sign-sdk` 拆 `/protocol`、`/request`、`/response`；原语（SHA / HMAC / HKDF / base64 / `exportKey`）归 `@walnut/crypto-sdk`；SignGuard 拆分为 v2 / v3 / v3-pre。
 - **v3 / pre-auth / 响应签 v3**：每会话 P-256（`sk1-`）、设备级 `pk1-` / `v3-pre`、`resp-v3` / 错误壳 / 设备绑定 / Policy Center `auth.response-sign.runtime` 已落盘，开关默认 `off`；见 [签名与加密体系](/content/shared/sign)。
 - **设备身份 SDK 三端收编**：admin / desktop、miniapp、mobile 已切 `@walnut/device-identity-sdk`，旧 PoP / v1 解包 / RSA 生命周期副本已删或降为 adapter（ADR 0056 已 Accepted）。
-- **错误表现策略包**：`@walnut/error-presentation` 已建包（90 码 BASE + 三端 override + 会话终态文案 + 纯函数 resolver）；**三端接线在途**（B2）。
+- **错误表现策略包与三端 UI**：`@walnut/error-presentation` 已建包（90 码 BASE + 三端 override + 变体 + 会话终态 + resolver；包自测 125 tests）并接入 Web+Desktop / miniapp / mobile；40117 CAP 回退、40118 锁屏、40102 原因、40119 step-up、40114/15 落点、40606/40607 设备页已落盘；见 [错误码总览](/content/errors/)。
+- **影像归档**：三套端真实截图 **50 张 / 11 个码**；未采集清单（59 个有 UI 码共用组件未逐个截屏、视频未采、OAuth / QR / WebAuthn、native 40118/40119 等）如实列在 [错误码影像归档](/content/errors/evidence#gaps)。
+- **D2 测试基建与测试章节**：miniapp runtime 共享 harness（`test:runtime` 单次编译、文件并行；落地读数 48–53s）、mobile `test-support.ts` helper 统一、`test:weapp` strict 门禁、PR CI `miniapp-runtime` job、nightly 加 mobile；测试章节覆盖总览 / 三套端架构 / 功能 / 集成 / E2E / 一推一测试 / 真机 / 证据 / 如何新增；见 [测试总览](/content/testing/)。
 - **SDK 消费审计**：核心五件套三端生产已覆盖；storage 为三种正确深度（miniapp 完整 / admin 经 client 间接 / mobile 仅 record-v2 AAD）；`knip:packages` 非阻塞。见 [SDK 消费矩阵](/content/shared/sdk-consumption)。
 
-## 在途（不计入已完成）
+## 在途与残余（不计入已完成）
 
-| 项                                 | 状态         | 说明                                                                                                                     |
-| ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| 错误码 UI 补齐 + 设备禁用 / 锁定页 | B2 在途      | `@walnut/error-presentation` 已建包；Web+Desktop / miniapp / mobile 接线、40117 CAP 回退、40102 原因、40606/40607 专用页 |
-| 错误码 / 流程影像证据              | B3 待 B2 后  | 三套端 × 认证流程 × 需 UI 的码；无 UI 码用 console / 网络 / 路由证据                                                     |
-| 测试基建优化 + 测试章节            | D2 / D3 在途 | runtime harness、mobile test-support、AVD runner tracked 化、`test:runtime` 进 PR CI；见 [测试总览](/content/testing/)   |
-| v3 / pre-auth / `resp-v3` 灰度     | 默认 `off`   | 按 `off → observe → prefer → required` 推进，回滚反向；先补真运行端 E2E                                                  |
+| 项                             | 状态       | 说明                                                                                                                                                       |
+| ------------------------------ | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v3 / pre-auth / `resp-v3` 灰度 | 默认 `off` | 按 `off → observe → prefer → required` 推进，回滚反向；真机、`resp-v3` 端到端与 30 天观察未做；最终真运行端 E2E 已跑（报告在 artifacts）                   |
+| C 审计 P2 候选                 | 未做       | `session-key-runtime（候选）`、`auth-capabilities（候选）`、`@walnut/client/auth-error.ts` 文案层迁移；`knip:packages` 不进硬门禁                          |
+| 影像未覆盖                     | 部分       | 50 张 / 11 码已归档；59 个有 UI 码共用组件未逐个截屏、视频未采、OAuth / QR / WebAuthn、native 40118/40119 等；见 [影像归档](/content/errors/evidence#gaps) |
+| 真机 / 安装版                  | 未验       | 真微信 / Android 真机 / iOS / Windows 安装版；AVD 与 DevTools 不等于真机                                                                                   |
+| 测试长尾                       | 未进 PR    | 全量 `test:integration` 剩余 API / 集成文件、mobile AVD tracked runner、miniapp DevTools nightly 自托管 job、`e2e:affected` PR 摘要                        |
 
 ## P3 — 远期 / 条件触发
 
@@ -55,7 +58,6 @@ owner: lead
 | 设备缓存 TTL 兜底自愈                    | `SYSTEM:DEVICE:<deviceId>` 无 TTL，漏失效即永久放行                                                                                       | TTL 与写路径失效并存后再上                                                           |
 | F-09 鉴权大文件与 `@Optional` 边界       | 部分：边界登记已做，大文件未拆；`@Optional` 仍有未登记处                                                                                  | 见 [F-09 大文件清单](/content/plans/f09-large-files-inventory)；另开结构批时先扩登记 |
 | UI 分层遗留                              | DemoCard 归属观察、`comp.alioss.initFailed` 死 key、naive 私有深路径升级检查项、TextScroll 首项疑点                                       | 逐项按观察结论处理；不提前改私有类型                                                 |
-| 错误码 / 流程文档收口                    | `error-codes` / `error-code-matrix` 仍与 B1 盘点有口径差（如 native step-up 已采集验证码）；三章骨架已建，旧页待 A3 迁并                  | 见 [错误码总览](/content/errors/)、[流程总览](/content/flows/)                       |
 | 其他大页去历史 / 拆墙                    | `backend/modules/auth`、`request-security`、`modules/security`、`monorepo/architecture` 等仍有逐轮过程记录，`lint:doc-norm` baseline 承接 | 每次改动顺手清；改好跑 `--write-baseline` 收紧                                       |
 
 ## 外部发布门禁（工程已就绪，动作未执行）

@@ -35,12 +35,11 @@
     },
     "content/backend/modules/app-shared.md": {
       "frontmatter": 1,
-      "history": 27,
+      "history": 26,
       "pageSize": 1
     },
     "content/backend/modules/auth.md": {
-      "frontmatter": 1,
-      "history": 95,
+      "history": 94,
       "paragraphWall": 4,
       "tableCell": 2,
       "tableRow": 19,
@@ -50,7 +49,6 @@
       "frontmatter": 1
     },
     "content/backend/modules/security.md": {
-      "frontmatter": 1,
       "history": 64,
       "paragraphWall": 2,
       "tableCell": 1,
@@ -83,7 +81,7 @@
     },
     "content/backend/permissions/authorization.md": {
       "frontmatter": 1,
-      "history": 32,
+      "history": 31,
       "tableCell": 3,
       "tableRow": 5,
       "pageSize": 1
@@ -93,7 +91,6 @@
       "history": 1
     },
     "content/backend/permissions/error-code-matrix.md": {
-      "frontmatter": 1,
       "history": 51,
       "paragraphWall": 2,
       "tableCell": 2,
@@ -101,8 +98,7 @@
       "pageSize": 1
     },
     "content/backend/permissions/error-codes.md": {
-      "frontmatter": 1,
-      "history": 55,
+      "history": 54,
       "tableCell": 1,
       "tableRow": 15,
       "pageSize": 1
@@ -121,8 +117,7 @@
       "tableRow": 13
     },
     "content/backend/permissions/request-security.md": {
-      "frontmatter": 1,
-      "history": 70,
+      "history": 69,
       "paragraphWall": 5,
       "tableCell": 2,
       "tableRow": 10,
@@ -375,14 +370,12 @@
       "frontmatter": 1
     },
     "content/roadmap/admin-web.md": {
-      "frontmatter": 1,
       "history": 11,
       "tableCell": 1,
       "tableRow": 11
     },
     "content/roadmap/desktop.md": {
-      "frontmatter": 1,
-      "history": 45,
+      "history": 44,
       "tableCell": 1,
       "tableRow": 11
     },

@@ -25,15 +25,16 @@ owner: lead
 
 ## 下一步
 
-| 优先级 | 项                                                                                                                                                   | 依赖                   | 验收                                                                                                          |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
-| P0     | **外部发布门禁**：真机验收（mobile CAP / OPAQUE、miniapp iOS / Android）、Chromium LNA / SmartScreen / OS 深链                                       | 真机 / 签名 / 发布流程 | 清单逐项勾选，见 [移动端真机验收清单](/content/plans/mobile-app-real-device-acceptance-checklist)             |
-| P0     | **多副本部署与 staging 演练**、30 天生产观察                                                                                                         | 部署拓扑 / LB / 观测   | 见 [Auth 多实例就绪评估](/content/plans/auth-multi-instance-readiness)                                        |
-| P1     | **v3 / pre-auth 灰度**：按 `off → observe → prefer → required` 推进；回滚反向                                                                        | 真运行端 E2E、开关评审 | 见 [签名与加密体系](/content/shared/sign) 与 [V3 / pre-auth 验证快照](/content/reports/round12-v3-validation) |
-| P1     | **响应签 `resp-v3` 灰度**：服务端 `prefer` → 端 `prefer` → 端 `required`                                                                             | 三套端真实 E2E         | Policy Center `auth.response-sign.runtime` 与开关说明                                                         |
-| P1     | **错误码三套端统一处置 + 设备禁用 / 被锁流程**：`@walnut/error-presentation` 已建包；Web+Desktop / miniapp / mobile 接线与设备页 **B2 在途**         | 错误码策略表与 UI      | 见 [错误码总览](/content/errors/)、[流程总览](/content/flows/)                                                |
-| 已完成 | 多端 SDK 消费与分层收口：device SDK 三端收编、sign-sdk `/protocol` `/request` `/response` 拆分、原语 / `exportKey` 归 crypto-sdk、server legacy 删除 | —                      | 见 [客户端 JSSDK 路线图](/content/roadmap/client-sdk)、[测试总览](/content/testing/)                          |
-| P2     | 残余旧行 / 旧配置清理；SDK 消费矩阵与定期复核；残余人审项                                                                                            | 发布节奏               | 见 [架构待办](/content/monorepo/architecture-todo)                                                            |
+| 优先级 | 项                                                                                                                                                                                | 依赖                   | 验收                                                                                                          |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| P0     | **外部发布门禁**：真机验收（mobile CAP / OPAQUE、miniapp iOS / Android）、Chromium LNA / SmartScreen / OS 深链                                                                    | 真机 / 签名 / 发布流程 | 清单逐项勾选，见 [移动端真机验收清单](/content/plans/mobile-app-real-device-acceptance-checklist)             |
+| P0     | **多副本部署与 staging 演练**、30 天生产观察                                                                                                                                      | 部署拓扑 / LB / 观测   | 见 [Auth 多实例就绪评估](/content/plans/auth-multi-instance-readiness)                                        |
+| P1     | **v3 / pre-auth 灰度**：按 `off → observe → prefer → required` 推进；回滚反向                                                                                                     | 真运行端 E2E、开关评审 | 见 [签名与加密体系](/content/shared/sign) 与 [V3 / pre-auth 验证快照](/content/reports/round12-v3-validation) |
+| P1     | **响应签 `resp-v3` 灰度**：服务端 `prefer` → 端 `prefer` → 端 `required`                                                                                                          | 三套端真实 E2E         | Policy Center `auth.response-sign.runtime` 与开关说明                                                         |
+| 已完成 | **错误码三套端统一处置 + 设备禁用 / 被锁流程**：`@walnut/error-presentation` 三端已接入；40117 CAP 回退、40118 锁屏、40102 原因、40119 step-up、40114/15 落点、40606/40607 设备页 | 错误码策略表与 UI      | 单测 + 真运行端影像；未采项见 [影像归档](/content/errors/evidence#gaps)                                       |
+| P2     | **C 审计 P2 候选未做**：`session-key-runtime（候选）` / `auth-capabilities（候选）` 不强行抽取；`@walnut/client/auth-error.ts` 文案层仍由 admin overrides 消费                    | 真实重复 / 维护成本    | 见 [SDK 消费矩阵](/content/shared/sdk-consumption)                                                            |
+| 已完成 | 多端 SDK 消费与分层收口：device SDK 三端收编、sign-sdk `/protocol` `/request` `/response` 拆分、原语 / `exportKey` 归 crypto-sdk、server legacy 删除                              | —                      | 见 [客户端 JSSDK 路线图](/content/roadmap/client-sdk)、[测试总览](/content/testing/)                          |
+| P2     | 残余旧行 / 旧配置清理；SDK 消费矩阵与定期复核；残余人审项                                                                                                                         | 发布节奏               | 见 [架构待办](/content/monorepo/architecture-todo)                                                            |
 
 ## 暂缓与触发条件
 
@@ -57,7 +58,7 @@ owner: lead
 ## 未决 / 边界
 
 - 外部发布门禁（真机 / OS 级 / 多副本 / 30 天观察）未执行；工程关闭不等于发布通过。
-- 真实浏览器 / 桌面壳 / 真机上的 v3 全链路与响应签端到端证据，以时点报告与 [测试总览](/content/testing/) 为准；单测与 API spec 不替代真机证据。
+- v3 真运行端证据：最终已在 Web 三模式 / Desktop 真壳 / miniapp 真 DevTools / mobile 真 AVD 复跑（读数见 `round12-final-report.md`，gitignored）；`resp-v3` 端到端、真机与 `required` 灰度仍未验，单测与 API spec 不替代真机证据；见 [测试总览](/content/testing/)。
 
 ## 相关
 

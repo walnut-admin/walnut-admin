@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: auth
+---
+
 # 认证全链（auth 模块）
 
 认证模块覆盖「从裸设备到可用会话」的整条链路：匿名设备登记、CAP 人机验证、RSA/AES 签名握手、
@@ -10,6 +15,7 @@
 > **最终收尾（当前事实；下方 Round 段为过程记录，冲突时以本行与 [签名与加密体系](/content/shared/sign) 为准）**：
 > server legacy 已删——v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 缺失 / 未知 → 40112；**v2 是唯一回退**。
 > 会话 P-256 v3（`sk1-`）/ pre-auth（`pk1-` / `v3-pre`）已落盘，`SIGN_V3_MODE` 默认 `off`；响应签 v3 / 错误壳 / 设备绑定已落盘（默认 `off`）；`@walnut/sign-sdk` 拆 `/protocol` `/request` `/response`、原语与 `exportKey` 归 `@walnut/crypto-sdk`；`@walnut/device-identity-sdk` 已三端收编（旧 PoP / v1 解包副本已删）。
+> **客户端错误码表现**：`@walnut/error-presentation` 已三端接入（40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页）；用户侧行为以 [错误码总览](/content/errors/) 与 [流程总览](/content/flows/) 为准；影像 50 张 / 11 码，未采项见 [影像归档](/content/errors/evidence#gaps)。
 >
 > **2026-12-16 注**：2026-12-15 夜间全量审计的变更已同步到本页对应小节（生产准入
 > fail-closed、OAuth / Google 服务自管事务、OTP `adminSignup` 与失败补偿、seed 最小权限矩阵、
@@ -748,7 +754,7 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 
 ### 3.7 会话 P-256 key（Sign v3）生命周期（Round12，默认 `off`）
 
-> 已提交本分支（未合并 / 未发布）；`SIGN_V3_MODE` 默认 `off`，v2 仍是生产默认、唯一回退。server legacy 已删（全局收尾事实见本页顶部）。详细错误码见 [认证与权限错误码目录](../permissions/error-codes.md) 与 [设备与请求安全](../permissions/request-security.md#signing)。
+> 已提交本分支（PR #49 待合并；未发布）；`SIGN_V3_MODE` 默认 `off`，v2 仍是生产默认、唯一回退。server legacy 已删（全局收尾事实见本页顶部）。详细错误码见 [认证与权限错误码目录](../permissions/error-codes.md) 与 [设备与请求安全](../permissions/request-security.md#signing)。
 
 - **存储**：不新增 DB 迁移；`AuthSession`（Redis 会话记录）增加 `sessionKeys`：`state`（`none` / `active` / `revoked`）、`activeKid`、keys（`kid` / SPKI / 指纹 / 注册时间）、retiring（旧钥 `retireAt`）。会话记录保留原 TTL / 绝对上限口径；服务端只见公钥。
 - **接口（auth 模块，非 security controller）**：`POST /auth/session-key/challenge`（`purpose: register|rotate`，120s 一次性 `GETDEL` + 120s challenge）、`POST /auth/session-key/register`、`POST /auth/session-key/rotate`、`DELETE /auth/session-key`、`GET /auth/session-key/status`。全部 `@AuthenticatedOnly` + 设备绑定（`resolveSignDeviceSource`；失败 40605），realm 接受 admin / app、四端可用；`challenge` / `register` / `status` 为 SignFree（仍要求 AT），`rotate` / `revoke` 走正常签名链。`challenge` / `register` / `rotate` 每 handler 20 次 / 60s / IP。
@@ -1000,4 +1006,4 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
     用户 status/roles/roleMode/userName 变化都清本人快照（不再只在 roles 变化时清）。
     失败重试 3 次并记录 error，不静默吞掉；菜单/权限内容变更额外 INCR
     `AUTH:USER:AUTHZ_GEN`，快照读写比对世代，堵住「全清后并发回写旧派生值」。
-- **2026-12-20 Round12（工作区 WIP）**：会话 P-256（`sk1-`）生命周期、40125–40129、`SIGN_V3_MODE` 默认 `off`、pre-auth 复用 `/security/sign/{challenge,initial}` 见 §3.7 与 [ADR 0055](../../adr/0055-session-p256-v3-request-signing.md)。**review 7 项均已修并验证；V3R-02 / V3R-06 / V3R-01 客户端侧（task-110）与 mobile / miniapp（task-111/112）均已修**；admin preauth 客户端（task-106）已交报告（真实 WebCrypto + 真实 HTTP 3/3；无真实浏览器 E2E）；`required` 前不可把 MFA-pending 全链当成已验收。**未验**：v3 真运行端 E2E、桌面壳、miniapp / mobile 真机；真机基线是 v3 前 HEAD `8fb49160`（见 [Round12 验证快照](../../reports/round12-v3-validation.md)）。
+- **Round12 最终状态（已提交本分支，PR #49 待合并；未发布）**：会话 P-256（`sk1-`）生命周期、40125–40129、`SIGN_V3_MODE` 默认 `off`、pre-auth 复用 `/security/sign/{challenge,initial}` 见 §3.7 与 [ADR 0055](../../adr/0055-session-p256-v3-request-signing.md)。**review 7 项均已修并验证；V3R-02 / V3R-06 / V3R-01 客户端侧与 mobile / miniapp 已修**；admin preauth 客户端已交报告（真实 WebCrypto + 真实 HTTP 3/3）。Round12 最终真运行端 E2E 已跑（Web 三模式 / Desktop 真壳 / miniapp 真 DevTools / mobile 真 AVD；见 `round12-final-report.md`）；**未验**：`required` 灰度、`resp-v3` 端到端、真机；单测与 API spec 不替代真机证据。

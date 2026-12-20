@@ -77,11 +77,15 @@ owner: auth
 
 ![40102 userKickOther 登录页原因 banner（mobile）](/media/round13/mobile/errors/40102-revoked-userKickOther-banner.png)
 
-**miniapp**：同一注入（撤 RT + 清 `AUTH:SESSIONS`）后落登录页但**未出现**原因 banner（`sessionEndNotice=null`、`loginNotice=null`），未采到；已记入 [影像归档 · 发现的问题 / 未采集](/content/errors/evidence#findings)（待查）。
+**miniapp 真实采集**：服务端 origin guard 修复后，同一注入（撤 RT + 清 `AUTH:SESSIONS`）→ 下一次请求 `40101` → refresh 拿 `40102 + meta.revokeReason=userKickOther` → 清态 → 登录页一次性原因 banner（真 DevTools）：
+
+![40102 userKickOther 登录页原因 banner（miniapp）](/media/round13/miniapp/errors/40102-revoked-userKickOther-banner.png)
+
+根因与修复：miniapp 的 refresh 被服务端 `AuthRequestOriginGuard` 以 **40000 cross-site** 拒绝（`servicewechat` Referer 不在 allowlist；原生豁免要求 RT 行未撤销，而 `userKickOther` 注入恰是 revoked）→ 到不了 `JwtRefreshGuard` 的 40102 + `meta`。修复后仅原生 refresh 通道（header / body RT + 合法 `x-device-id` + native `clientType`，含 revoked）放行 origin；仍由 `JwtRefreshGuard` 给 40102 + `meta`。详见 [影像归档 · F2](/content/errors/evidence#findings)。
 
 - `capture-log.json` 记录此次的 envelope / banner 文案；`login-notice` 为一次性（消费即清、不写 URL / 不落盘）。
 - **socket 强踢**（`force:quit`）由既有 `journey/force-quit.spec.ts` 真 E2E 覆盖；其登录页 banner 与 40102 同源（`forceQuitOnline` 文案），未单独截图。
-- **未采集**：`40109 / 40121 / 40123 / 40124 / 40127` 各自原因的独立截图（单测 + API spec 覆盖，未逐个触发）；mobile 的 40102 `userKickOther` banner 已真采（上图）；miniapp 同注入未落 banner（待查，见 [未采集](/content/errors/evidence#gaps)）。`rotate` / `rotation_in_progress` 不展示由单测钉住。
+- **未采集**：`40109 / 40121 / 40123 / 40124 / 40127` 各自原因的独立截图（单测 + API spec 覆盖，未逐个触发）；`40102` 的 `userKickOther` 已在 Web（updatePass）、mobile、miniapp 三端真采；其它 `revokeReason` 未逐个触发（见 [未采集](/content/errors/evidence#gaps)）。`rotate` / `rotation_in_progress` 不展示由单测钉住。
 
 ## 40118 账号锁定 {#account-lock}
 
