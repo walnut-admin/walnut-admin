@@ -157,6 +157,8 @@
 
 > **2026-12-20 Round7 追记（已落地）**：**Sign v2**（canonical 10 字段含 UA / `ticketId`；wire body SHA-256；默认 `dual`；四端全量 + 匿名 `anon:req`）；**一次性 step-up ticket** 下发时 `POST /security/sensitive/verify` 的 40000 细分（`sensitiveChallengeInvalid|sensitiveChallengeMismatch|verificationFailed|verifyMethodNotAllowed|noVerifyMethodAvailable`）、缺 `challengeId` 40099；**改密 finish / MFA 凭证变更 / auth-policy 写**进 step-up 清单；**R2-B**：`POST /security/sign/reset` 的 fresh-login 读会话 `createdAt`（≤5min，refresh 不续期）**且要求完整登录 + MFA 已验（MFA-pending 不算，SEC-4）**，或内联 mfa/sms/email 单次校验（**不读旧 grant**）；`sign_key_reset` 审计；旧 15 分钟 `sensitive_op:*` 下线；响应签白名单覆盖 `/auth/sessions*` / `/auth/keys` / `/auth/device/key*` / `/auth/opaque/*`；`getAuthSessionKeyHash` Buffer 回水修 BUG-2；`/security/sign/*` + `/security/rsa/*` 的 `@WalnutAdminGuardMFAFree()` 修 BUG-1。**未实施**：DPoP / per-session 非对称 / RFC 9421 / mTLS / R1b 权限（仅文档）。详见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md)。
 
+> **2026-12-20 Round8 收尾（改密 reauth proof / SEC-5 / v1 sunset）**：`POST /auth/opaque/user/change-password/finish` 显式声明 `reauthOperation: 'change-password'` —— 同一请求体内有效的一次性 reauth ticket（只验不消费）等价 `X-Sign-Ticket`；`consumeReauthTicket` 仍由 handler 唯一消费；**OTP-only app 用户**完成 OTP reauth 后可直接改密，不再 `40000 noVerifyMethodAvailable`；**仅此端点**，其他高敏端点不默认放宽。`SIGN_V2_MODE` 默认改 `required`（v1 sunset）；SEC-5（nonce 验签后记录 + `/security/sign/challenge` 20 次 / 60s / IP 限流）；sign / 响应签名指标。**DPoP / RFC 9421 Round8 决策：A 暂不立项、条件触发**；P1 其余项仍未做。详见 [Round7 实现摘要 §13](../monorepo/round7-signing-hardening.md) 与 [auth 模块 §2.6](../backend/modules/auth.md)。
+
 ## 1. 设计原则
 
 1. **K 是硬前置**：先让 realm / 端 / 会话 / 授权判定点收口到 `AuthContext` + `RealmGuard` +

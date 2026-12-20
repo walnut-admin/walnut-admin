@@ -107,6 +107,8 @@
 
 > **SEC-1（不新增码，影响 required-v2 判定）**：`DEFAULT_SIGN_V2_REQUIRED_PATHS` 4 条为真实参数路由；`isSignV2RequiredPath` 大小写 / 尾斜杠 / query 归一（Express 同口径）；`normalizeResponseSignPath` 同步小写 + 尾斜杠。**默认 `dual` + 高敏清单强制 v2；其余 v1/v2 短双读；响应签仅 v2 dual；v1 扁平 canonical 碰撞仍为已知残余（仅 v2 修）**。**响应签白名单收紧**：`admin-user-write` / `admin-role-write` 排除 `list|export|import|template`（POST `/system/user/list`、`/system/role/list`、`/system/user/export` 不签）。
 
+> **Round8 追记（2026-12-20，不新增码）**：**默认 `SIGN_V2_MODE=required`** —— v1 已签名请求 → **40112**（不消费 nonce、不回落 v2）；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试开关（上一段 `dual` 清单口径为 Round7 时点；Round8 默认 `required` 下全量要求 v2，`SIGN_V2_REQUIRED_PATHS` 仅 `dual` 生效）；v1 解析保留用于回滚。**SEC-5**：`POST /security/sign/challenge` 超限 → **42900** + `Retry-After`（20 次 / 60s / IP）；nonce 验签后才记录（无效签名不写 nonce），重放 / 并发仍 40112。**OTP-only 改密**：仅 `change-password/finish` 声明 `reauthOperation`，同一请求有效一次性 reauth ticket 等价 `X-Sign-Ticket`；无 / 无效 / 过期 / 跨设备 / 错操作仍 40119 / 40000。详见 [request-security §6](./request-security.md#errors) 与 [Round7 实现摘要 §13](../../monorepo/round7-signing-hardening.md)。
+
 ## 3. 易混码辨析 {#disambiguation}
 
 以下分组是最容易在排障时被混用或改错的边界；每条的判据都来自代码分支，不要只按文案猜。

@@ -287,6 +287,15 @@ canonical 的自动动作：`refresh` / `sign` / `duplicateAuth` 每请求最多
 - **未变更**：40118 锁定页、40119 的 `StepUpPort` 原生指引页（Round6 时是「不采集验证码」；Round7 改为采集验证码并换 ticket 的直接 UI）、40122 realm / capability 语义、notify 3s 去重、42900 限流语义、40011 / 40012 / 40102-rotate。
 - **测试口径**：`main7-test4.log`（server 364 files / 3757 passed / 6 skipped；admin 57/506；miniapp 67/671；mobile 44/453；contract 9/219；sign-sdk 8/90；request 12/243）；最终以 lead `final-round7-summary.md` 为准（test-audit 后可能再变）。
 
+## 4.2 Round8 追记：v1 sunset / SEC-5 / OTP-only 改密（不新增码）
+
+> 2026-12-20 Round8 收尾（基线 `3182fc8b` + 本轮改动）；实现见 [Round7 实现摘要 §13](../../monorepo/round7-signing-hardening.md) 与 [request-security §6](./request-security.md#errors)。**未新增 contract 码**；Round7 §4.1 中「默认 `dual`」的清单口径已被下面取代：
+
+- **默认 `required` 下 v1 已签名请求 → 40112**（不消费 nonce、不回落 v2）；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试开关；`SIGN_V2_REQUIRED_PATHS` 仅 `dual` 生效；v1 解析保留用于回滚。v2 的错误码（40113 时间窗 / 40112 其余）不变。
+- **`POST /security/sign/challenge` 超限 → 42900** + `Retry-After`（20 次 / 60s / IP；`initial` / `aes-key` 不挂该桶）；**SEC-5** nonce 验签后写入：无效签名不写 nonce，并发同 nonce 仍一路成功、重放 40112。
+- **OTP-only 改密**：`POST /auth/opaque/user/change-password/finish` 的有效 reauth ticket 等价 `X-Sign-Ticket`（仅此端点；只验不消费、controller 唯一消费）；无 / 无效 / 过期 / 跨设备 / 错操作仍回退 40119 → verify；无可用方式仍 40000 `noVerifyMethodAvailable`（其他端点不放宽）。
+- **测试口径**：Round8 新增 / 调整 `sign-v2-required.api-spec.ts`、`sign-challenge-throttle.api-spec.ts`、`miniapp-cap-advanced.api-spec.ts`（OTP-only 改密）等；最终读数以 lead `final-round8-summary.md` 为准。
+
 ## 5. 相关文档 {#related}
 
 - [认证与权限错误码目录](./error-codes.md) —— 每个码的语义、触发点、`meta`、日志红线与易混码辨析。

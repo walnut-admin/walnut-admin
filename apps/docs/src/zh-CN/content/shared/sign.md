@@ -14,9 +14,10 @@
 > wire body SHA-256；`kid=e<epoch>` 12h；默认 `dual` + 高敏清单；四端全量 + 匿名单因子）、一次性 step-up ticket（旧 15 分钟 `sensitive_op:*` 下线）、
 > 响应签名 `X-Response-Sign`、R2-B（旧钥 proof / reset）与旧签名退役均已实现 —— 见 [Round7 实现摘要](../monorepo/round7-signing-hardening.md) 与
 > [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md)（已按实现更新）。
+> **Round8 追记（2026-12-20）**：`SIGN_V2_MODE` 默认改为 **`required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试）；SEC-5（nonce 验签后记录 + `/security/sign/challenge` 20 次 / 60s / IP 限流）；OTP-only 改密 reauth ticket 等价 proof（仅 `change-password/finish`）；sign / 响应签名指标。见 [Round7 实现摘要 §13](../monorepo/round7-signing-hardening.md)。
 > 下文是 2026-11 的 v1 设计说明（含历史错误码 40111/40114/40115 与「AXIOS 拦截器」措辞）：**以 Round7 现状为准** ——
 > 错误码为 **40112 / 40113**（v2 越窗 40113；v1 越窗 40112）；请求层是 `@walnut/request`（旧 axios 拦截器已删）；`X-Sign-Ticket` 是一次性 step-up 票，
-> 与设备级 `SIGN_TICKET` cookie 无关；响应签名只签白名单内 v2 dual-factor 成功 JSON。**长期路线未实施**（per-session 非对称 / DPoP / RFC 9421 / mTLS / 自托管 / R1b）。
+> 与设备级 `SIGN_TICKET` cookie 无关；响应签名只签白名单内 v2 dual-factor 成功 JSON。**长期路线未实施**（per-session 非对称 / DPoP / RFC 9421 / mTLS / 自托管 / R1b）；**Round8 决策：DPoP / RFC 9421 A 暂不立项、条件触发**。
 
 ## 介绍
 
