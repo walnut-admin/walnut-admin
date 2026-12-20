@@ -46,7 +46,9 @@ describe('resolveV2RequiredGrace（required 下已认证 v2 唯一宽限）', ()
 
   it('已登记 / 已撤销 key 的会话一律拒绝（不看 mfaVerified claim / 缓存）', () => {
     expect(
-      resolveV2RequiredGrace(input({ session: { createdAt: NOW, sessionKeys: { state: 'active' } } })),
+      resolveV2RequiredGrace(
+        input({ session: { createdAt: NOW, sessionKeys: { state: 'active' } } }),
+      ),
     ).toEqual({ allow: false, reason: 'session_key_active' })
     expect(
       resolveV2RequiredGrace(
@@ -54,7 +56,9 @@ describe('resolveV2RequiredGrace（required 下已认证 v2 唯一宽限）', ()
       ),
     ).toEqual({ allow: false, reason: 'session_key_revoked' })
     expect(
-      resolveV2RequiredGrace(input({ session: { createdAt: NOW, sessionKeys: { state: 'weird' } } })),
+      resolveV2RequiredGrace(
+        input({ session: { createdAt: NOW, sessionKeys: { state: 'weird' } } }),
+      ),
     ).toEqual({ allow: false, reason: 'session_key_unknown' })
   })
 
@@ -63,9 +67,10 @@ describe('resolveV2RequiredGrace（required 下已认证 v2 唯一宽限）', ()
       allow: false,
       reason: 'session_missing',
     })
-    expect(
-      resolveV2RequiredGrace(input({ session: { createdAt: NOW - 6 * 60_000 } })),
-    ).toEqual({ allow: false, reason: 'not_fresh' })
+    expect(resolveV2RequiredGrace(input({ session: { createdAt: NOW - 6 * 60_000 } }))).toEqual({
+      allow: false,
+      reason: 'not_fresh',
+    })
     expect(resolveV2RequiredGrace(input({ session: { createdAt: NOW + 1_000 } }))).toEqual({
       allow: false,
       reason: 'not_fresh',
@@ -77,13 +82,11 @@ describe('resolveV2RequiredGrace（required 下已认证 v2 唯一宽限）', ()
   })
 
   it('未启用 MFA（mfaSetup=false）：fresh + state none 的短暂登记窗口放行；仍受 fresh / state 约束', () => {
-    expect(resolveV2RequiredGrace(input({ mfaSetup: false, mfaVerifiedCache: 'unavailable' }))).toEqual(
-      { allow: true, reason: 'grace_allowed' },
-    )
     expect(
-      resolveV2RequiredGrace(
-        input({ mfaSetup: false, session: { createdAt: NOW - 6 * 60_000 } }),
-      ),
+      resolveV2RequiredGrace(input({ mfaSetup: false, mfaVerifiedCache: 'unavailable' })),
+    ).toEqual({ allow: true, reason: 'grace_allowed' })
+    expect(
+      resolveV2RequiredGrace(input({ mfaSetup: false, session: { createdAt: NOW - 6 * 60_000 } })),
     ).toEqual({ allow: false, reason: 'not_fresh' })
     expect(
       resolveV2RequiredGrace(

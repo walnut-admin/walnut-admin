@@ -5,7 +5,6 @@ import { Buffer } from 'node:buffer'
 import { createPublicKey, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   buildPreAuthKeyPopRaw,
   buildSignV3PreRequestHeaders,
@@ -13,6 +12,7 @@ import {
   preAuthKeyKidForSpki,
   prepareSignV3PreRequest,
 } from '@walnut/sign-sdk/protocol'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import {
   cleanupRootUserFixture,
@@ -574,7 +574,10 @@ describe('Round12 · pre-auth B2（pk1 登记 + v3-pre 验签 + required 匿名 
     expect(bodyOf(v3Off.res).code).toBe(40129)
     expect(bodyOf(v3Off.res).meta?.reason).toBe('v3_disabled')
 
-    expectOk(await anonClient.anon('GET', anonClient.apiPath('/')), 'anonymous v2 after off rollback')
+    expectOk(
+      await anonClient.anon('GET', anonClient.apiPath('/')),
+      'anonymous v2 after off rollback',
+    )
     setMode('observe')
   })
 })

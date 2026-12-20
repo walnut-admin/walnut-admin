@@ -1,3 +1,4 @@
+import type { ISignPreAuthKeyRecord } from '@walnut-server/security/sign/preauth-key'
 import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { ISignRequestProfile } from './sign-device-source'
 import { Buffer } from 'node:buffer'
@@ -9,6 +10,7 @@ import {
   WalnutAdminExceptionSessionKeyInvalid,
   WalnutAdminExceptionSessionKeyRequired,
 } from '@walnut-server/exceptions/business/auth'
+import { parsePreAuthKeyMaterial } from '@walnut-server/security/sign/preauth-key'
 import { WalnutAdminConstSignV3Reason } from '@walnut/contract'
 import {
   buildSignV3PreRaw,
@@ -19,11 +21,6 @@ import {
   SIGN_V3_FUTURE_SKEW_MS,
   SIGN_V3_PAST_SKEW_MS,
 } from '@walnut/sign-sdk/protocol'
-import {
-  
-  parsePreAuthKeyMaterial
-} from '@walnut-server/security/sign/preauth-key'
-import type {ISignPreAuthKeyRecord} from '@walnut-server/security/sign/preauth-key';
 import { MINIAPP_SIGN_UA, splitPathAndQuery, stripApiPrefix } from '@walnut/utils/sign-raw'
 import { resolveSignDeviceSource } from './sign-device-source'
 import { readSignGuardHeader, resolveSignGuardBody } from './sign-request-body'

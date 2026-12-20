@@ -190,7 +190,8 @@ export class SecuritySignChallengeResponseDTO {
   @WalnutAdminDecoratorFieldNumber({
     swaggerOptions: {
       required: false,
-      description: 'challenge issue time (epoch ms); used by pre-auth P-256 PoP when preAuthKey is bound',
+      description:
+        'challenge issue time (epoch ms); used by pre-auth P-256 PoP when preAuthKey is bound',
     },
   })
   issuedAt?: number

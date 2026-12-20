@@ -1,5 +1,10 @@
 import { Buffer } from 'node:buffer'
 import { WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
+import {
+  createRequestState,
+  withSentSession,
+  withSentSignVersion,
+} from '@walnut/request/request-state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAuthSession, getAccessToken, setAuthSession } from '@/api/auth-token'
 import {
@@ -60,6 +65,21 @@ function failure(code: number, reason: string) {
 
 function configFor(url = '/x') {
   return { url, headers: { Authorization: `Bearer ${accessTokenFor(TEST_SID)}` } }
+}
+
+/** 真实 v3 已发请求（state.sentSignVersion='3'）：40112-on-v3 的共享 runtime 判定依据。 */
+function configForV3(url = '/x') {
+  const accessToken = accessTokenFor(TEST_SID)
+  return {
+    url,
+    headers: { Authorization: `Bearer ${accessToken}` },
+    _walnut: {
+      state: withSentSignVersion(
+        withSentSession(createRequestState(), { accessToken, sessionVersion: null }),
+        '3',
+      ),
+    },
+  }
 }
 
 interface Harness {
@@ -224,5 +244,55 @@ describe('miniapp 40129 sign-version：仅 auto + recommended=2 回退 v2 一次
     expect(requestSpy).not.toHaveBeenCalled()
     expect(controller.resolveSignVersion(TEST_SID)).toBeUndefined()
     expect(server.calls.register).toBe(0)
+  })
+})
+
+describe('miniapp V3R-06：v3 请求 40112（旧服务端）→ auto 回退 v2', () => {
+  it('40112 + status 探针失败（旧服务端无 status / 404）→ 粘性切 v2 并重放 1 次；不失效材料 / 不清会话', async () => {
+    const { controller, requestSpy } = installHarness({
+      mode: 'prefer',
+      statusError: { code: 404, reason: 'not_found' },
+    })
+    const { status, body } = failure(Code.UNAUTHORIZED_INVALID_SIGNATURE, 'invalid_signature')
+    await expect(throughInterceptor(status, body, configForV3())).resolves.toBe('replayed')
+
+    expect(requestSpy).toHaveBeenCalledTimes(1)
+    const replay = requestSpy.mock.calls[0]?.[0] as {
+      _walnut?: { state?: { attempts?: Record<string, number> } }
+    }
+    expect(replay._walnut?.state?.attempts?.signVersionFallback).toBe(1)
+    expect(controller.resolveSignVersion(TEST_SID)).toBe(2)
+    // 不失效材料 / 不清会话：AT 仍在（40112 不是 40113，不触发 v2 的 invalidateSignMaterial）。
+    expect(getAccessToken()).not.toBe('')
+  })
+
+  it('40112 + 正常 status（prefer，accepted 含 2）→ 回退 v2 重放 1 次', async () => {
+    const { controller, requestSpy } = installHarness({ mode: 'prefer' })
+    const { status, body } = failure(Code.UNAUTHORIZED_INVALID_SIGNATURE, 'invalid_signature')
+    await expect(throughInterceptor(status, body, configForV3())).resolves.toBe('replayed')
+    expect(requestSpy).toHaveBeenCalledTimes(1)
+    expect(controller.resolveSignVersion(TEST_SID)).toBe(2)
+  })
+
+  it('40112 + required → 不降级：保留 40112 错误，不重放，不清会话', async () => {
+    const { controller, requestSpy } = installHarness({ mode: 'required' })
+    const { status, body } = failure(Code.UNAUTHORIZED_INVALID_SIGNATURE, 'invalid_signature')
+    const error = await rejection(throughInterceptor(status, body, configForV3()))
+    expect(error.code).toBe(Code.UNAUTHORIZED_INVALID_SIGNATURE)
+    expect(requestSpy).not.toHaveBeenCalled()
+    expect(controller.resolveSignVersion(TEST_SID)).toBeUndefined()
+    expect(getAccessToken()).not.toBe('')
+  })
+
+  it('40129 + status 探针失败 → 仍不降级（40129 必须 status 明确确认）', async () => {
+    const { controller, requestSpy } = installHarness({
+      mode: 'off',
+      statusError: { code: 404, reason: 'not_found' },
+    })
+    const { status, body } = failure(Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED, 'v3_disabled')
+    const error = await rejection(throughInterceptor(status, body, configForV3()))
+    expect(error.code).toBe(Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED)
+    expect(requestSpy).not.toHaveBeenCalled()
+    expect(controller.resolveSignVersion(TEST_SID)).toBeUndefined()
   })
 })

@@ -3,18 +3,27 @@ import type {
   SessionKeyManager,
   SessionKeyP256Provider,
   SessionKeyRevokeResult,
+  SessionKeyRotateResult,
   SessionKeySignedHeaders,
   SessionKeySignInput,
   SessionKeyStatus,
   SessionKeyStorePort,
   SessionKeyTelemetryPort,
   SessionKeyTransportPort,
+  StoredSessionKey,
 } from '@walnut/session-key-sdk'
+import { WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
 import {
   createSessionKeyManager,
   isSessionKeyError,
   SessionKeyError,
 } from '@walnut/session-key-sdk'
+import {
+  buildSignV3RequestHeaders,
+  isSignV3Nonce,
+  isSignV3Signature,
+  prepareSignV3Request,
+} from '@walnut/sign-sdk/protocol'
 import { MINIAPP_SIGN_UA } from '@walnut/sign-sdk/sign-raw'
 
 /**
@@ -35,6 +44,17 @@ export type SessionKeyLoginOutcome =
 export interface MiniAppSessionKeyReloginInput {
   readonly sid: string
   readonly reason: string
+}
+
+export interface MiniAppSignVersionFallbackContext {
+  readonly code?: number
+  readonly meta?: Record<string, unknown>
+}
+
+export interface MiniAppSessionKeyLifecycleInput {
+  readonly method: 'POST' | 'DELETE'
+  readonly path: string
+  readonly payload?: Record<string, unknown>
 }
 
 export interface MiniAppSessionKeyControllerDeps {
@@ -68,8 +88,12 @@ export interface MiniAppSessionKeyController {
   waitForPendingLoginEnsure: () => Promise<void>
   /** 40125：幂等 ensure；成功后可重放 v3；失败抛 SessionKeyError（runtime 落 40125 错误）。 */
   heal: () => Promise<void>
-  /** 40129：仅 auto 且 status 确认 recommended=2 / 非 required 时切 v2；返回 true 可重放一次。 */
-  fallbackToV2: () => Promise<boolean>
+  /**
+   * 40129 / v3 40112（旧服务端）：auto 下切 v2 并返回 true 可重放一次。40112 时 status 探针失败
+   * （旧服务端无 status 路由）也粘性切 v2；required / 不接受 v2 → false（不降级）。40129 仍需
+   * status 明确确认（recommended=2 / mode=off / accepted 不含 3）才切。
+   */
+  fallbackToV2: (context?: MiniAppSignVersionFallbackContext) => Promise<boolean>
   /** 当前 sid 的版本选择（未记录 → undefined，调用方按「有 active key 就 v3」）。 */
   resolveSignVersion: (sid: string) => MiniAppSessionKeyVersion | undefined
   /** 本地 active kid（损坏 → key-lost；无 / pending → null）。 */
@@ -81,6 +105,16 @@ export interface MiniAppSessionKeyController {
    * 服务端标 revoked + 清本地 + 同实例 tombstone；40127 按幂等成功。成功后需重登（调用方清会话）。
    */
   revoke: () => Promise<SessionKeyRevokeResult>
+  /** 主动轮换（`manager.rotate`）：成功记 v3；`key-lost` 才重登；`rotation-in-progress` 等不终态。 */
+  rotate: () => Promise<SessionKeyRotateResult>
+  /**
+   * 生命周期请求（rotate / revoke）预签：读 store **基准 active 记录**（忽略 rotation 候选）→
+   * `prepareSignV3Request` + provider 签 → v3 头（请求层 `sign:'none'` 发出）。不经 manager signer，
+   * 避免 `manager.rotate` 持 sid 锁时 signer 的 reconcile 重入同锁死锁（V3R-02）。失败 → null。
+   */
+  signLifecycleRequest: (
+    input: MiniAppSessionKeyLifecycleInput,
+  ) => Promise<Record<string, string> | null>
   /** 会话清除（登出 / 换会话 / 40127 终态）→ 按旧 sid 清单地 key；串行，不让新登录被误清。 */
   enqueueSessionCleared: (sid: string | null) => void
   /** 等已入队的本地清理完成（登录 ensure 前 / 测试）。 */
@@ -171,6 +205,14 @@ export function createMiniAppSessionKeyController(
     if (code === 'sign-version-unsupported' || mapped?.serverCode === 40129) {
       setVersion(sid, 2)
       return { status: 'v2', sid, reason: reason === 'ensure-failed' ? 'v3-disabled' : reason }
+    }
+
+    // 轮换在途（SDK 专用 code `rotation-in-progress`，可重试）：共享 policy 亦为 business（不清
+    // 会话）；ensure 中遇到时不泛化为 40127 终态（V3R-02 同步 review）。其它 rotate 40127
+    //（rotate-rejected 终态 / old-key mismatch）仍按终态。
+    if (code === 'rotation-in-progress' || reason === 'rotation_in_progress') {
+      setVersion(sid, 2)
+      return { status: 'v2', sid, reason: `rotate-retryable:${reason}` }
     }
 
     if (code === 'register-rejected' || mapped?.serverCode === 40127 || code === 'key-lost') {
@@ -294,17 +336,34 @@ export function createMiniAppSessionKeyController(
     }
   }
 
-  async function fallbackToV2(): Promise<boolean> {
+  async function fallbackToV2(context?: MiniAppSignVersionFallbackContext): Promise<boolean> {
     const sid = deps.getSid()
     if (sid === null) return false
+    // 旧服务端不识别 v3 → 已鉴权请求 40112（V3R-06）；status 探针本身可能也不存在 / 也 40112。
+    const oldServer40112 = context?.code === Code.UNAUTHORIZED_INVALID_SIGNATURE
     try {
       const status = await manager.status(sid)
-      if (status.signVersions.required === true) return false
-      if (status.signVersions.mode === 'required') return false
-      if (status.signVersions.recommended !== 2) return false
-      setVersion(sid, 2)
-      return true
+      const versions = status.signVersions
+      if (versions.required === true || versions.mode === 'required') return false
+      const acceptsV2 = versions.accepted.includes(2)
+      if (oldServer40112) {
+        if (!acceptsV2) return false
+        setVersion(sid, 2)
+        return true
+      }
+      if (!acceptsV2) return false
+      if (versions.mode === 'off' || versions.recommended === 2 || !versions.accepted.includes(3)) {
+        setVersion(sid, 2)
+        return true
+      }
+      return false
     } catch {
+      // 旧服务端（v3 40112）可能没有 `/auth/session-key/status` → 探针失败也粘性切 v2；
+      // 40129 仍要求 status 明确确认（探针失败 → false，不静默降级）。
+      if (oldServer40112) {
+        setVersion(sid, 2)
+        return true
+      }
       return false
     }
   }
@@ -322,6 +381,87 @@ export function createMiniAppSessionKeyController(
     return result
   }
 
+  async function rotate(): Promise<SessionKeyRotateResult> {
+    const sid = deps.getSid()
+    if (sid === null) {
+      throw new SessionKeyError('no-key', '[miniapp] session key rotate requires a session', {
+        operation: 'rotate',
+        reason: 'no-session',
+      })
+    }
+    try {
+      const result = await manager.rotate(sid)
+      setVersion(sid, 3)
+      return result
+    } catch (error) {
+      // 仅丢钥是终态；`rotation-in-progress` / `rotate-rejected`（40127 等）不清会话、不重登。
+      if (isSessionKeyError(error) && error.code === 'key-lost') {
+        await terminateForRelogin(sid, error.reason ?? error.code)
+      }
+      throw error
+    }
+  }
+
+  function lifecycleNonce(): string | null {
+    try {
+      let nonce: string
+      if (deps.nonce !== undefined) nonce = deps.nonce()
+      else if (deps.randomBytes !== undefined) {
+        const bytes = deps.randomBytes(16)
+        nonce = ''
+        for (const byte of bytes) nonce += byte.toString(16).padStart(2, '0')
+      } else return null
+      return isSignV3Nonce(nonce) ? nonce : null
+    } catch {
+      return null
+    }
+  }
+
+  async function signLifecycleRequest(
+    input: MiniAppSessionKeyLifecycleInput,
+  ): Promise<Record<string, string> | null> {
+    const sid = deps.getSid()
+    if (sid === null) return null
+    let record: StoredSessionKey | null
+    try {
+      record = await deps.store.load(sid)
+    } catch {
+      return null
+    }
+    if (record === null || (record.state ?? 'active') !== 'active') return null
+    if (typeof record.kid !== 'string' || record.kid === '') return null
+    if (record.material === null || record.material === undefined) return null
+    const nonce = lifecycleNonce()
+    if (nonce === null) return null
+    try {
+      const headers: Record<string, string> =
+        input.payload === undefined ? {} : { 'Content-Type': 'application/json' }
+      const prepared = prepareSignV3Request(
+        {
+          method: input.method,
+          path: input.path,
+          wireBody: input.payload === undefined ? null : JSON.stringify(input.payload),
+          headers,
+        },
+        {
+          timestamp: deps.now === undefined ? Date.now() : deps.now(),
+          nonce,
+          kid: record.kid,
+          sid,
+        },
+        MINIAPP_SIGN_UA,
+      )
+      const signature = await deps.provider.sign({
+        privateKey: record.material,
+        message: prepared.raw,
+      })
+      if (typeof signature !== 'string' || !isSignV3Signature(signature)) return null
+      return { ...buildSignV3RequestHeaders(prepared, signature) }
+    } catch {
+      return null
+    }
+  }
+
   return {
     manager,
     ensureAfterLogin,
@@ -329,6 +469,8 @@ export function createMiniAppSessionKeyController(
     heal,
     fallbackToV2,
     revoke,
+    rotate,
+    signLifecycleRequest,
     resolveSignVersion: (sid: string) => versions.get(sid),
     getActiveKid: (sid: string) => manager.getActiveKid(sid),
     // miniapp 的 UA 是固定常量（与 v2 `buildMiniAppSignHeaders` 的 `MINIAPP_SIGN_UA` 同源）；

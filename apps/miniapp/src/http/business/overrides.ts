@@ -54,22 +54,22 @@ export const MINIAPP_ENDPOINTS: readonly EndpointRule[] = [
   // 同样禁止在 `/auth/session-key/*` 上递归 sign 自愈（silent：错误由登录 / ensure / manager 处理）。
   {
     path: AuthRoutes.SESSION_KEY_CHALLENGE,
-    policy: { sign: 'none', signRetry: 'none', silent: true },
+    policy: { sign: 'none', signRetry: 'none', duplicateAuthHeal: 'none', silent: true },
   },
   {
     path: AuthRoutes.SESSION_KEY_REGISTER,
-    policy: { sign: 'none', signRetry: 'none', silent: true },
+    policy: { sign: 'none', signRetry: 'none', duplicateAuthHeal: 'none', silent: true },
   },
   {
     path: AuthRoutes.SESSION_KEY_STATUS,
-    policy: { sign: 'none', signRetry: 'none', silent: true },
+    policy: { sign: 'none', signRetry: 'none', duplicateAuthHeal: 'none', silent: true },
   },
   {
     path: AuthRoutes.SESSION_KEY_ROTATE,
-    policy: { signRetry: 'none', silent: true },
+    policy: { signRetry: 'none', duplicateAuthHeal: 'none', silent: true },
   },
   {
     path: AuthRoutes.SESSION_KEY,
-    policy: { signRetry: 'none', silent: true },
+    policy: { signRetry: 'none', duplicateAuthHeal: 'none', silent: true },
   },
 ]

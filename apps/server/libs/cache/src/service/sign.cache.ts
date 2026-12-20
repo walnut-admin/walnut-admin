@@ -4,8 +4,8 @@ import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
-import { SIGN_V3_NONCE_TTL_SECONDS } from '@walnut/contract'
 import { SIGN_PREAUTH_KEY_TTL_SECONDS } from '@walnut-server/const/app/sign-v3'
+import { SIGN_V3_NONCE_TTL_SECONDS } from '@walnut/contract'
 import { AppTechCacheService } from '../cache.service'
 import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
 
@@ -179,7 +179,11 @@ export class AppTechCacheSignService {
    * 会话 P-256 登记 / 轮换的一次性 PoP challenge（`SECURITY:SESSION_KEY:CHALLENGE:<challengeId>`，
    * TTL 120s；与 R2-B 设备 RSA challenge 的键完全隔离）。消费必须 `GETDEL`（`takeSessionKeyChallenge`）。
    */
-  async setSessionKeyChallenge<T>(challengeId: string, payload: T, ttlSeconds: number): Promise<void> {
+  async setSessionKeyChallenge<T>(
+    challengeId: string,
+    payload: T,
+    ttlSeconds: number,
+  ): Promise<void> {
     await this.cacheService.set(
       `${WalnutAdminConstAppCacheKeys.SECURITY_SESSION_KEY_CHALLENGE}:${challengeId}`,
       payload,
@@ -225,6 +229,8 @@ export class AppTechCacheSignService {
   }
 
   async delPreAuthKeyCache(deviceId: string): Promise<void> {
-    await this.cacheService.del(`${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_PREAUTH_KEY}:${deviceId}`)
+    await this.cacheService.del(
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_PREAUTH_KEY}:${deviceId}`,
+    )
   }
 }

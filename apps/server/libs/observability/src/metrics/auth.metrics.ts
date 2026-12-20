@@ -532,11 +532,7 @@ export class AuthMetricsService {
   }
 
   /** 会话 P-256 生命周期终局：action / result / 受控 reason（不含 sid / kid / userId） */
-  recordSessionKeyEvent(input: {
-    action: string
-    result: string
-    reason: string
-  }): void {
+  recordSessionKeyEvent(input: { action: string; result: string; reason: string }): void {
     this.sessionKeyEvents.inc({
       action: normalizeSessionKeyEventAction(input.action),
       result: normalizeSessionKeyEventResult(input.result),

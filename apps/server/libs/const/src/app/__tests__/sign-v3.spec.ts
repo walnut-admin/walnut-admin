@@ -1,7 +1,4 @@
-import {
-  resolveSignV3Capabilities,
-  WalnutAdminConstSignV3Mode,
-} from '@walnut/contract'
+import { resolveSignV3Capabilities, WalnutAdminConstSignV3Mode } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { resolveSignV3Mode } from '../sign-v3'
 

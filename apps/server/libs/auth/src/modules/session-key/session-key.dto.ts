@@ -6,16 +6,16 @@ import type {
   IWalnutAdminSignVersionsCapability,
 } from '@walnut/contract'
 import {
-  WalnutAdminConstSessionKeyPurpose,
-  WalnutAdminConstSessionKeyState,
-} from '@walnut/contract'
-import {
   WalnutAdminDecoratorFieldBoolean,
   WalnutAdminDecoratorFieldEnum,
   WalnutAdminDecoratorFieldNumber,
   WalnutAdminDecoratorFieldObject,
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
+import {
+  WalnutAdminConstSessionKeyPurpose,
+  WalnutAdminConstSessionKeyState,
+} from '@walnut/contract'
 
 /**
  * Sign v3 会话 P-256 密钥生命周期 wire DTO（ADR 0055 §5.2）。
@@ -37,7 +37,8 @@ export class SessionKeyChallengeRequestDTO {
     validateOptions: { optional: true, minLen: 1, maxLen: 32 },
     swaggerOptions: {
       required: false,
-      description: 'optional rotate hint: the caller expected active kid (server state remains authoritative)',
+      description:
+        'optional rotate hint: the caller expected active kid (server state remains authoritative)',
     },
   })
   previousKid: string

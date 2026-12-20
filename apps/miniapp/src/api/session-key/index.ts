@@ -1,10 +1,15 @@
 import type { P256Provider } from '@walnut/crypto-sdk/p256-purejs'
 import type {
   SessionKeyRevokeResult,
+  SessionKeyRotateResult,
   SessionKeySignedHeaders,
   SessionKeySignInput,
 } from '@walnut/session-key-sdk'
-import type { MiniAppSessionKeyController, SessionKeyLoginOutcome } from './session-key-controller'
+import type {
+  MiniAppSessionKeyController,
+  MiniAppSignVersionFallbackContext,
+  SessionKeyLoginOutcome,
+} from './session-key-controller'
 import type { MiniAppSessionKeyHttp } from './session-key-transport'
 import {
   createPureJsP256Provider,
@@ -70,13 +75,24 @@ async function defaultReloginRequired(): Promise<void> {
 function buildDefaultController(): MiniAppSessionKeyController {
   const provider = getSharedProvider()
   sharedStore ??= createMiniAppSessionKeyStore({ provider })
-  const transport = createMiniAppSessionKeyTransport(async (config) => {
-    if (configuredHttp === null) {
-      throw new Error('[miniapp] session-key http transport is not configured')
-    }
-    return await configuredHttp(config)
-  })
-  return createMiniAppSessionKeyController({
+  // 生命周期预签（rotate / revoke）走 store 基准 active 记录 + `sign:'none'`，不经 manager signer
+  // → 避免 rotate 持 sid 锁时 signer 的 reconcile 重入同锁死锁（V3R-02）。
+  let built: MiniAppSessionKeyController | null = null
+  const transport = createMiniAppSessionKeyTransport(
+    async (config) => {
+      if (configuredHttp === null) {
+        throw new Error('[miniapp] session-key http transport is not configured')
+      }
+      return await configuredHttp(config)
+    },
+    {
+      lifecycle: {
+        signLifecycle: async (input) =>
+          built === null ? null : await built.signLifecycleRequest(input),
+      },
+    },
+  )
+  built = createMiniAppSessionKeyController({
     provider,
     store: sharedStore,
     transport,
@@ -88,6 +104,7 @@ function buildDefaultController(): MiniAppSessionKeyController {
     },
     onReloginRequired: () => defaultReloginRequired(),
   })
+  return built
 }
 
 /** 当前组合根控制器（单例；测试可用 `setMiniAppSessionKeyControllerForTests` 替换）。 */
@@ -131,9 +148,14 @@ export function healMiniAppSessionKey(): Promise<void> {
   return getMiniAppSessionKeyController().heal()
 }
 
-/** 40129 `signVersionFallback.fallbackToV2()`：仅 auto；status 确认 recommended=2 才切 v2。 */
-export function fallbackMiniAppSignVersionToV2(): Promise<boolean> {
-  return getMiniAppSessionKeyController().fallbackToV2()
+/**
+ * `signVersionFallback.fallbackToV2(context)`：40129 需 status 确认 recommended=2 / mode=off；
+ * v3 40112（旧服务端）在 status 探针失败时也粘性切 v2；required / 不接受 v2 → false。
+ */
+export function fallbackMiniAppSignVersionToV2(
+  context?: MiniAppSignVersionFallbackContext,
+): Promise<boolean> {
+  return getMiniAppSessionKeyController().fallbackToV2(context)
 }
 
 /** 当前 sid 的版本选择（未记录 → undefined；调用方冷启动按「本地有 active key 即 v3」）。 */
@@ -181,12 +203,21 @@ export function revokeMiniAppSessionKey(): Promise<SessionKeyRevokeResult> {
   return getMiniAppSessionKeyController().revoke()
 }
 
+/** 主动轮换当前会话 key（无 UI 调用；`manager.rotate`，预签 + 宽限由 SDK / server 负责）。 */
+export function rotateMiniAppSessionKey(): Promise<SessionKeyRotateResult> {
+  return getMiniAppSessionKeyController().rotate()
+}
+
 // 会话清除（登出 / 换会话 / 40127 终态）→ 按旧 sid 清本地封存 key（auth-token 清 AT 之前广播）。
 onAuthSessionClearing((previousSid) => {
   getMiniAppSessionKeyController().enqueueSessionCleared(previousSid)
 })
 
-export type { MiniAppSessionKeyController, SessionKeyLoginOutcome }
+export type {
+  MiniAppSessionKeyController,
+  MiniAppSignVersionFallbackContext,
+  SessionKeyLoginOutcome,
+}
 export { createMiniAppSessionKeyController } from './session-key-controller'
 export { createMiniAppSessionKeyStore } from './session-key-store'
 export { createMiniAppSessionKeyTransport } from './session-key-transport'

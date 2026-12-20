@@ -150,6 +150,29 @@ describe('miniapp 会话密钥控制器：登录 ensure + auto 选版', () => {
     expect(server.calls.register).toBe(1)
   })
 
+  it('40127 rotation_in_progress 不泛化为终态：ensure 不重登/不清 key（V3R-02）', async () => {
+    const { controller, store, relogin } = setup({
+      mode: 'prefer',
+      registerReject: { code: 40127, reason: 'rotation_in_progress' },
+    })
+    const outcome = await controller.ensureAfterLogin()
+    expect(outcome).toMatchObject({ status: 'v2' })
+    expect(relogin).toEqual([])
+    expect(controller.resolveSignVersion(TEST_SID)).toBe(2)
+    expect(await store.listSids()).toEqual([TEST_SID])
+
+    // heal 同样不重登。
+    const healSetup = setup({
+      mode: 'required',
+      registerReject: { code: 40127, reason: 'rotation_in_progress' },
+    })
+    await expect(healSetup.controller.heal()).rejects.toMatchObject({
+      code: 'rotation-in-progress',
+    })
+    expect(healSetup.relogin).toEqual([])
+    expect(healSetup.controller.resolveSignVersion(TEST_SID)).toBe(2)
+  })
+
   it('status 不可用 + challenge 40129（v3 off）→ 回退 v2 并释放（不重登）', async () => {
     const provider = createTestP256Provider()
     const storage = createMemoryStorage()

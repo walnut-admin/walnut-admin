@@ -1,6 +1,7 @@
 import type { WalnutLockService } from '@walnut-server/lock'
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { IWalnutAdminConstVerifyMethod } from '../sensitive/sensitive.const'
+import type { IParsedPreAuthKeyMaterial, ISignPreAuthKeyRecord } from './preauth-key'
 import type { ISignInitialChallengeRecord } from './sign-pop'
 import { randomBytes } from 'node:crypto'
 import { HttpException, Inject, Injectable, Logger, Optional } from '@nestjs/common'
@@ -36,6 +37,11 @@ import {
 } from '../sensitive/sensitive.const'
 import { SecuritySensitiveService } from '../sensitive/sensitive.service'
 import {
+  parsePreAuthKeyMaterial,
+  SIGN_PREAUTH_KEY_TTL_SECONDS,
+  verifyPreAuthKeyPop,
+} from './preauth-key'
+import {
   encryptSignInitialChallenge,
   generateSignInitialChallengeId,
   generateSignInitialNonce,
@@ -45,14 +51,6 @@ import {
   signInitialKeyFingerprint,
   signInitialNonceEquals,
 } from './sign-pop'
-import {
-  
-  
-  parsePreAuthKeyMaterial,
-  SIGN_PREAUTH_KEY_TTL_SECONDS,
-  verifyPreAuthKeyPop
-} from './preauth-key'
-import type {IParsedPreAuthKeyMaterial, ISignPreAuthKeyRecord} from './preauth-key';
 import {
   SecuritySignChallengeRequestDTO,
   SecuritySignChallengeResponseDTO,
@@ -337,12 +335,7 @@ export class SecuritySignService {
           // pre-auth B2：同 RSA 的 force 幂等路径可补登记 / 替换设备 pre-auth P-256 公钥
           // （challenge 已绑定 preAuthKey；仍须验 challenge + P-256 PoP，先验后写）。
           if (payload.preAuthKey !== undefined && payload.preAuthKey !== null) {
-            const record = await this.consumeChallenge(
-              deviceId,
-              payload,
-              parsed.fingerprint,
-              force,
-            )
+            const record = await this.consumeChallenge(deviceId, payload, parsed.fingerprint, force)
             const material = await this.validatePreAuthEnrollment(
               deviceId,
               payload.challengeId!,
@@ -359,12 +352,7 @@ export class SecuritySignService {
             payload.nonce !== undefined ||
             payload.previousNonce !== undefined
           ) {
-            const record = await this.consumeChallenge(
-              deviceId,
-              payload,
-              parsed.fingerprint,
-              force,
-            )
+            const record = await this.consumeChallenge(deviceId, payload, parsed.fingerprint, force)
             if (record.preAuth !== undefined) {
               throw new WalnutAdminExceptionRequestDataError(
                 'sign initial PoP: challenge was issued for a pre-auth key; submit preAuthKey with its proof of possession',

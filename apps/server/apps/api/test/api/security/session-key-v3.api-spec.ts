@@ -18,7 +18,6 @@ import {
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   buildSessionKeyPopRaw,
   buildSignV3RequestHeaders,
@@ -26,14 +25,15 @@ import {
   sessionKeyFingerprint,
   sessionKeyKidForSpki,
 } from '@walnut/sign-sdk/protocol'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import {
   cleanupRootUserFixture,
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../helpers/auth-login'
-import { createApiApp } from '../helpers/create-api-app'
 import { resignAccessToken } from '../helpers/client-login'
+import { createApiApp } from '../helpers/create-api-app'
 import { generateNonce, WALNUT_TEST_USER_AGENT } from '../helpers/sign-handshake'
 
 /**

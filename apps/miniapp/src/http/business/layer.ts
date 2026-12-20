@@ -191,8 +191,17 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     post: (config) => getClient().post(config),
   })
   // 会话 P-256（Sign v3）生命周期：challenge / register / status 走 SignFree，rotate / revoke 走
-  // 正常签名链；全部复用同一 axios 实例（runtime 负责解包 / 刷新 / 40125–40129 策略）。
-  configureMiniAppSessionKeyHttp((config) => getClient().request(config as never))
+  // 生命周期预签 + `sign:'none'`（解 rotate 死锁）；全部复用同一 axios 实例（runtime 负责
+  // 解包 / 刷新 / 40125–40129 策略）。
+  configureMiniAppSessionKeyHttp((config) =>
+    getClient().request({
+      method: config.method,
+      url: config.url,
+      ...(config.data === undefined ? {} : { data: config.data }),
+      ...(config.headers === undefined ? {} : { headers: config.headers }),
+      ...(config.policy === undefined ? {} : { _walnut: { policy: config.policy } }),
+    } as never),
+  )
 
   const session = createMiniAppSessionPort({
     getClient,
@@ -217,10 +226,12 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     responseSign: createMiniAppResponseSign(),
     codeOverrides: MINIAPP_CODE_OVERRIDES,
     endpoints: MINIAPP_ENDPOINTS,
-    // Sign v3 自愈端口（40125 ensure → 重放；40129 仅 auto 且 status 确认 v2 → 重放；40126 的
-    // resign / 40127 的终态由共享 runtime 直接处理，无需端侧端口）。
+    // Sign v3 自愈端口（40125 ensure → 重放；40129 / v3 40112 旧服务端 → auto 回退 v2 重放；
+    // 40126 的 resign / 40127 的终态由共享 runtime 直接处理，无需端侧端口）。
     sessionKeyHeal: { ensure: () => healMiniAppSessionKey() },
-    signVersionFallback: { fallbackToV2: () => fallbackMiniAppSignVersionToV2() },
+    signVersionFallback: {
+      fallbackToV2: (context) => fallbackMiniAppSignVersionToV2(context),
+    },
   })
   const runtime = runtimeRef
 

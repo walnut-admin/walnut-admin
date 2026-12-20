@@ -1,10 +1,24 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { WalnutLockService } from '@walnut-server/lock'
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { AuthSession, IWalnutAuthSessionKeyRecord } from '../session/session.service'
 import { randomBytes } from 'node:crypto'
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { AppTechCacheMfaService, AppTechCacheSignService } from '@walnut-server/cache'
+import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
+import { isValidDeviceId } from '@walnut-server/const/app/device'
+import { resolveSignV3Mode } from '@walnut-server/const/app/sign-v3'
+import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptions/base/406'
+import {
+  WalnutAdminExceptionAccessTokenExpired,
+  WalnutAdminExceptionSessionKeyChallengeInvalid,
+  WalnutAdminExceptionSessionKeyInvalid,
+  WalnutAdminExceptionSessionKeyRequired,
+  WalnutAdminExceptionSessionKeyRevoked,
+  WalnutAdminExceptionSignVersionUnsupported,
+} from '@walnut-server/exceptions/business/auth'
+import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
+import { AuthMetricsService } from '@walnut-server/observability'
 import {
   resolveSignV3Capabilities,
   SESSION_KEY_CHALLENGE_ID_PATTERN,
@@ -20,20 +34,6 @@ import {
   WalnutAdminConstSignV3Mode,
   WalnutAdminConstSignV3Reason,
 } from '@walnut/contract'
-import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
-import { isValidDeviceId } from '@walnut-server/const/app/device'
-import { resolveSignV3Mode } from '@walnut-server/const/app/sign-v3'
-import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptions/base/406'
-import {
-  WalnutAdminExceptionAccessTokenExpired,
-  WalnutAdminExceptionSessionKeyChallengeInvalid,
-  WalnutAdminExceptionSessionKeyInvalid,
-  WalnutAdminExceptionSessionKeyRequired,
-  WalnutAdminExceptionSessionKeyRevoked,
-  WalnutAdminExceptionSignVersionUnsupported,
-} from '@walnut-server/exceptions/business/auth'
-import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
-import { AuthMetricsService } from '@walnut-server/observability'
 import { buildSessionKeyPopRaw } from '@walnut/sign-sdk/protocol'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthSessionService } from '../session/session.service'
@@ -95,13 +95,15 @@ function findUnexpiredRetiringKey(
   now: number,
 ): IWalnutAuthSessionKeyRecord | undefined {
   return (session.sessionKeys?.keys ?? []).find(
-    (key) => key.state === RECORD_RETIRING && typeof key.retireAt === 'number' && key.retireAt > now,
+    (key) =>
+      key.state === RECORD_RETIRING && typeof key.retireAt === 'number' && key.retireAt > now,
   )
 }
 
 function pruneExpiredRetiringKeys(keys: IWalnutAuthSessionKeyRecord[], now: number) {
   return keys.filter(
-    (key) => !(key.state === RECORD_RETIRING && typeof key.retireAt === 'number' && key.retireAt <= now),
+    (key) =>
+      !(key.state === RECORD_RETIRING && typeof key.retireAt === 'number' && key.retireAt <= now),
   )
 }
 
@@ -364,9 +366,8 @@ export class AuthSessionKeyService {
       return this.reject(action, actor, 'challenge', R.CHALLENGE_INVALID)
     }
 
-    const record = await this.cacheSignService.takeSessionKeyChallenge<ISessionKeyChallengeRecord>(
-      challengeId,
-    )
+    const record =
+      await this.cacheSignService.takeSessionKeyChallenge<ISessionKeyChallengeRecord>(challengeId)
 
     if (record === null || record === undefined) {
       return this.reject(action, actor, 'challenge', R.CHALLENGE_INVALID)
@@ -424,7 +425,11 @@ export class AuthSessionKeyService {
 
       if (state === ACTIVE) {
         const activeKey = existing?.keys.find((key) => key.kid === existing.activeKid)
-        if (activeKey !== undefined && activeKey.kid === payload.kid && activeKey.spki === parsedKey.spki) {
+        if (
+          activeKey !== undefined &&
+          activeKey.kid === payload.kid &&
+          activeKey.spki === parsedKey.spki
+        ) {
           // 并发 / 响应丢失重试的幂等成功：不重复写记录，也不要求仍处于 fresh-login 窗口。
           this.recordLifecycle('register', 'success', 'ok', actor, {
             kid: payload.kid,
@@ -609,9 +614,7 @@ export class AuthSessionKeyService {
 
       const retireAt = now + SIGN_V3_ROTATE_GRACE_MS
       const retained = pruneExpiredRetiringKeys(existing.keys, now).map((key) =>
-        key.kid === existing.activeKid
-          ? { ...key, state: RECORD_RETIRING, retireAt }
-          : key,
+        key.kid === existing.activeKid ? { ...key, state: RECORD_RETIRING, retireAt } : key,
       )
       const newKey: IWalnutAuthSessionKeyRecord = {
         kid: parsedKey.kid,
@@ -727,9 +730,7 @@ export class AuthSessionKeyService {
     const capabilities = resolveSignV3Capabilities(mode)
 
     const activeKey =
-      state === ACTIVE
-        ? keys?.keys.find((key) => key.kid === keys.activeKid) ?? null
-        : null
+      state === ACTIVE ? (keys?.keys.find((key) => key.kid === keys.activeKid) ?? null) : null
     const retiringKey = findUnexpiredRetiringKey(session, now) ?? null
 
     let registration: { allowed: boolean; reason: string }
@@ -748,9 +749,10 @@ export class AuthSessionKeyService {
     return new SessionKeyStatusResponseDTO({
       key: new SessionKeyStatusKeyDTO({
         state,
-        activeKid: state === ACTIVE ? keys?.activeKid ?? null : null,
+        activeKid: state === ACTIVE ? (keys?.activeKid ?? null) : null,
         alg: activeKey?.alg ?? null,
-        registeredAt: state === ACTIVE ? keys?.registeredAt ?? activeKey?.createdAt ?? null : null,
+        registeredAt:
+          state === ACTIVE ? (keys?.registeredAt ?? activeKey?.createdAt ?? null) : null,
         previousKid: retiringKey?.kid ?? null,
         previousRetireAt: retiringKey?.retireAt ?? null,
       }),

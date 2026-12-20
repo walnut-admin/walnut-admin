@@ -29,7 +29,11 @@ export interface IParsedSessionKeyPublicKey {
  * 失败返回 null（由调用方映射 40128 `kid_mismatch` / `pop_invalid` / 40126 `key_invalid`）。
  */
 export function parseSessionKeyPublicKey(spkiBase64Url: string): IParsedSessionKeyPublicKey | null {
-  if (typeof spkiBase64Url !== 'string' || spkiBase64Url.length === 0 || spkiBase64Url.length > 256) {
+  if (
+    typeof spkiBase64Url !== 'string' ||
+    spkiBase64Url.length === 0 ||
+    spkiBase64Url.length > 256
+  ) {
     return null
   }
   if (!isP256Spki(spkiBase64Url)) return null
@@ -57,7 +61,10 @@ export async function verifySessionKeyEs256(
   message: string,
   signatureBase64Url: string,
 ): Promise<boolean> {
-  if (typeof signatureBase64Url !== 'string' || !SIGN_V3_SIGNATURE_PATTERN.test(signatureBase64Url)) {
+  if (
+    typeof signatureBase64Url !== 'string' ||
+    !SIGN_V3_SIGNATURE_PATTERN.test(signatureBase64Url)
+  ) {
     return false
   }
   return verifyP256Sha256(spkiBase64Url, message, signatureBase64Url)

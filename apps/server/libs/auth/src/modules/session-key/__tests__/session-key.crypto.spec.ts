@@ -1,10 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { p256Fingerprint, verifyP256Sha256 } from '@walnut/crypto-sdk/p256'
-import {
-  sessionKeyFingerprint,
-  sessionKeyKidForSpki,
-} from '@walnut/sign-sdk/protocol'
+import { sessionKeyFingerprint, sessionKeyKidForSpki } from '@walnut/sign-sdk/protocol'
 import { describe, expect, it } from 'vitest'
 import { parseSessionKeyPublicKey, verifySessionKeyEs256 } from '../session-key.crypto'
 

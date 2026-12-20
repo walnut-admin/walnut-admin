@@ -5,6 +5,8 @@ import type {
 } from '@walnut-server/security/sign/sign-v2'
 import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { ISignRequestProfile } from './sign-device-source'
+import type { IWalnutSignV3PreAuthContext } from './sign-v3-preauth.verifier'
+import type { IWalnutSignV3RequestSignContext } from './sign-v3.verifier'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import {
@@ -27,6 +29,7 @@ import {
 } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import { resolveSignV3Mode } from '@walnut-server/const/app/sign-v3'
 import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
 import { AppTechCookieService, getWalnutAdminCookieString } from '@walnut-server/cookie'
 import {
@@ -46,7 +49,6 @@ import {
 import { AppTokenService } from '@walnut-server/token'
 import { digestLogIdentifier } from '@walnut-server/utils'
 import { Realm, WalnutAdminConstSignV3Mode, WalnutAdminConstSignV3Reason } from '@walnut/contract'
-import { resolveSignV3Mode } from '@walnut-server/const/app/sign-v3'
 import { parseSignV3Envelope, parseSignV3PreEnvelope } from '@walnut/sign-sdk/protocol'
 import {
   buildSignRaw,
@@ -65,9 +67,7 @@ import { resolveGuardRequestClientType } from './client-profile'
 import { resolveV2RequiredGrace } from './mfa-pending'
 import { resolveSignDeviceSource, resolveSignRequestProfile } from './sign-device-source'
 import { SignV3PreAuthVerifier } from './sign-v3-preauth.verifier'
-import type { IWalnutSignV3PreAuthContext } from './sign-v3-preauth.verifier'
 import { SignV3Verifier } from './sign-v3.verifier'
-import type { IWalnutSignV3RequestSignContext } from './sign-v3.verifier'
 
 export const WalnutAdminConstDecoratorSignFreeKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_SIGN_FREE')
 
@@ -327,14 +327,7 @@ export class WalnutAdminGuardSign implements CanActivate {
         v3Mode === WalnutAdminConstSignV3Mode.REQUIRED
           ? 'v1_rejected_required_v3'
           : 'v1_rejected_required_v2_endpoint'
-      this.logReject(
-        req,
-        reason,
-        version,
-        clientType,
-        path,
-        profile.native,
-      )
+      this.logReject(req, reason, version, clientType, path, profile.native)
       this.authMetrics?.recordSignRequest({
         version,
         clientType,

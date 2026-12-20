@@ -141,6 +141,14 @@ export interface FakeSessionKeyServerOptions {
   deviceId?: string
   /** 前 N 次 register 以 40128（可重取 challenge）拒绝。 */
   registerFailures?: number
+  /** 旧服务端：status 探针本身失败（404 等）—— V3R-06 40112 粘性回退测试。 */
+  statusError?: { code: number; reason: string }
+  /** register 以指定 40127 reason 拒绝（如 rotation_in_progress 分类测试）。 */
+  registerReject?: { code: number; reason: string }
+  /** 假时钟（rotate 宽限）。 */
+  now?: () => number
+  /** 轮换后旧 key 宽限（ms，默认 120s）。 */
+  rotateGraceMs?: number
 }
 
 export interface FakeSessionKeyServer extends SessionKeyTransportPort {
@@ -178,8 +186,11 @@ export function createFakeSessionKeyServer(
   const userId = options.userId ?? TEST_USER_ID
   const deviceId = options.deviceId ?? TEST_DEVICE_ID
   let active: { kid: string; spki: string; fp: string } | null = null
+  let retiring: { kid: string; spki: string; fp: string; retireAt: number } | null = null
   let revoked = false
   let revokeCount = 0
+  const clock = options.now ?? Date.now
+  const graceMs = options.rotateGraceMs ?? 120_000
   const challenges = new Map<
     string,
     { challenge: string; purpose: 'register' | 'rotate'; issuedAt: number; expiresAt: number }
@@ -206,7 +217,20 @@ export function createFakeSessionKeyServer(
       if (input.purpose === 'register' && active !== null) {
         throw httpLikeError(40127, 'already_registered')
       }
-      const now = Date.now()
+      if (input.purpose === 'rotate') {
+        if (active === null) throw httpLikeError(40127, 'rotation_old_key_mismatch')
+        if (retiring !== null && clock() < retiring.retireAt) {
+          throw httpLikeError(40127, 'rotation_in_progress')
+        }
+        if (
+          typeof input.previousKid === 'string' &&
+          input.previousKid !== '' &&
+          input.previousKid !== active.kid
+        ) {
+          throw httpLikeError(40127, 'rotation_old_key_mismatch')
+        }
+      }
+      const now = clock()
       const id = `sc_${randomBytes(16).toString('hex')}`
       const record = {
         challenge: randomBytes(32).toString('base64url'),
@@ -238,6 +262,9 @@ export function createFakeSessionKeyServer(
       if (registerFailures > 0) {
         registerFailures -= 1
         throw httpLikeError(40128, 'pop_invalid')
+      }
+      if (options.registerReject !== undefined) {
+        throw httpLikeError(options.registerReject.code, options.registerReject.reason)
       }
       if (active !== null) {
         if (active.kid === input.kid && active.spki === input.publicKey) {
@@ -293,9 +320,63 @@ export function createFakeSessionKeyServer(
       }
     },
 
-    async rotate(_input: SessionKeyRotateRequest): Promise<SessionKeyRotateResponse> {
+    async rotate(input: SessionKeyRotateRequest): Promise<SessionKeyRotateResponse> {
       calls.rotate += 1
-      throw httpLikeError(40127, 'rotation_in_progress')
+      if (mode === 'off') throw httpLikeError(40129, 'v3_disabled')
+      const challenge = challenges.get(input.challengeId)
+      challenges.delete(input.challengeId)
+      if (challenge === undefined || challenge.purpose !== 'rotate') {
+        throw httpLikeError(40128, 'challenge_invalid')
+      }
+      if (active === null) throw httpLikeError(40127, 'rotation_old_key_mismatch')
+      if (retiring !== null && clock() < retiring.retireAt) {
+        throw httpLikeError(40127, 'rotation_in_progress')
+      }
+      if (input.previousKid !== active.kid) {
+        throw httpLikeError(40127, 'rotation_old_key_mismatch')
+      }
+      let expectedKid: string
+      let fp: string
+      try {
+        expectedKid = sessionKeyKidForSpki(input.publicKey)
+        fp = sessionKeyFingerprint(input.publicKey)
+      } catch {
+        throw httpLikeError(40128, 'kid_mismatch')
+      }
+      if (expectedKid !== input.kid) throw httpLikeError(40128, 'kid_mismatch')
+      const raw = buildSessionKeyPopRaw({
+        purpose: 'rotate',
+        sid,
+        userId,
+        deviceId,
+        kid: input.kid,
+        alg: 'ES256',
+        spkiSha256Hex: fp,
+        previousKid: active.kid,
+        challengeId: input.challengeId,
+        challenge: challenge.challenge,
+        issuedAt: challenge.issuedAt,
+        expiresAt: challenge.expiresAt,
+      })
+      let newOk = false
+      let oldOk = false
+      try {
+        newOk = await verifyP256Sha256(input.publicKey, raw, input.signature)
+        oldOk = await verifyP256Sha256(active.spki, raw, input.previousSignature)
+      } catch {
+        newOk = false
+        oldOk = false
+      }
+      if (!newOk || !oldOk) throw httpLikeError(40128, 'pop_invalid')
+      const previous = active
+      const retireAt = clock() + graceMs
+      active = { kid: input.kid, spki: input.publicKey, fp }
+      retiring = { ...previous, retireAt }
+      return {
+        activeKid: active.kid,
+        previousKid: previous.kid,
+        previousRetireAt: retireAt,
+      }
     },
 
     async revoke(): Promise<boolean> {
@@ -307,6 +388,9 @@ export function createFakeSessionKeyServer(
 
     async status(): Promise<SessionKeyStatus> {
       calls.status += 1
+      if (options.statusError !== undefined) {
+        throw httpLikeError(options.statusError.code, options.statusError.reason)
+      }
       const capabilities = resolveSignV3Capabilities(mode)
       const state = revoked ? 'revoked' : active !== null ? 'active' : 'none'
       let allowed = false
@@ -332,8 +416,9 @@ export function createFakeSessionKeyServer(
           activeKid: state === 'active' ? (active?.kid ?? null) : null,
           alg: state === 'active' ? 'ES256' : null,
           registeredAt: state === 'active' ? Date.now() : null,
-          previousKid: null,
-          previousRetireAt: null,
+          previousKid: retiring !== null && clock() < retiring.retireAt ? retiring.kid : null,
+          previousRetireAt:
+            retiring !== null && clock() < retiring.retireAt ? retiring.retireAt : null,
         },
         registration: { allowed, reason },
         signVersions: {

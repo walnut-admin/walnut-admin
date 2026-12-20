@@ -1,11 +1,11 @@
-import { isP256Spki, verifyP256Sha256 } from '@walnut/crypto-sdk/p256'
+import { SIGN_PREAUTH_KEY_TTL_SECONDS } from '@walnut-server/const/app/sign-v3'
 import { SIGN_V3_ALG } from '@walnut/contract'
+import { isP256Spki, verifyP256Sha256 } from '@walnut/crypto-sdk/p256'
 import {
   buildPreAuthKeyPopRaw,
   preAuthKeyFingerprint,
   preAuthKeyKidForSpki,
 } from '@walnut/sign-sdk/protocol'
-import { SIGN_PREAUTH_KEY_TTL_SECONDS } from '@walnut-server/const/app/sign-v3'
 
 /**
  * 设备级 pre-auth P-256 公钥（`pk1-`）——未登录 v3-pre 请求的验签根（pre-auth 设计 §5.2 / §5.4）。
