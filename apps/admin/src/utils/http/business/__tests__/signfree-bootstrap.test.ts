@@ -6,15 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS } from '../overrides'
 
 /**
- * P0 回归：Web/Desktop 冷启动登录不可用。
- *
- * 根因：sign-sdk 拆分后 `signAdminBrowserRequest` 对空 aesKey fail-closed，但 SignFree 引导端点
- * （device/initial、sign challenge/initial/aes-key/reset、rsa public-key）仍是 `sign:'auto'`
- * → 冷启动第一步 `/system/device/initial` 调 signer 就抛 `[admin] v2 signing requires aesKey`。
- * 修复：这些 SignFree 端点在 `ADMIN_ENDPOINTS` 显式 `sign:'none'`（登录端点仍需 v3-pre，保持 auto）。
- *
- * 这里用**真实 runtime**（`createBusinessAxiosClient` + 真实 ADMIN_ENDPOINTS）+ 一个「空 aesKey
- * 即抛」的 signer 复现：sign none 路由不调 signer、不读签名材料、请求可达；登录端点仍会签名。
+ * 冷启动 SignFree 端点不签名回归：signer 对空 aesKey fail-closed，引导端点必须 sign:'none'；
+ * 这里用真实 runtime + 「空 aesKey 即抛」signer，保证 sign none 不调 signer 且请求可达。
  */
 
 function createAnonymousSession(): SessionPort {
@@ -70,7 +63,7 @@ const SIGN_FREE_PATHS = [
   SecurityRoutes.RSA_PUBLIC_KEY,
 ] as const
 
-describe('P0 冷启动 SignFree 端点不签名（空 aesKey 下仍可发请求）', () => {
+describe('冷启动 signFree 端点不签名（空 aesKey 下仍可发请求）', () => {
   it.each(SIGN_FREE_PATHS)('%s：sign:none → 不调 signer / 不读签名材料，请求成功', async (path) => {
     const h = createHarness()
     const data = await h.client.post({ url: path, data: {} })

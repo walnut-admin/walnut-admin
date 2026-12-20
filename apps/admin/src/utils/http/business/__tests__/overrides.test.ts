@@ -241,7 +241,7 @@ describe('admin 端点覆盖（ADMIN_ENDPOINTS）', () => {
     })
   })
 
-  it('SignFree 引导族 sign none：冷启动空 aesKey 不调 signer；登录端点仍 auto', () => {
+  it('signFree 引导族 sign none：冷启动空 aesKey 不调 signer；登录端点仍 auto', () => {
     for (const path of [
       SystemEndpointRoutes.DEVICE_INITIAL,
       SecurityRoutes.SIGN_CHALLENGE,

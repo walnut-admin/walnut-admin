@@ -134,10 +134,9 @@ export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
     path,
     policy: { silent: true },
   })),
-  // SignFree 握手 / 引导族：服务端 `@WalnutAdminGuardSignFree` 放行，**客户端不得签名**。
-  // v2 请求签依赖 aesKey，而冷启动第一步（`/system/device/initial`）时 aesKey 尚未取得
-  // （`signAdminBrowserRequest` 对空 aesKey fail-closed）→ 必须 sign:'none'，否则登录不可用。
-  // 注意：只列 SignFree 端点；登录端点（OPAQUE start/finish 等）需要 v3-pre 预签名，保持 sign:auto。
+  // SignFree 握手 / 引导族：冷启动尚无 aesKey（signer 对空 aesKey fail-closed），客户端不得签名；
+  // 登录端点需 v3-pre 预签名，保持 sign:auto，故这里只列服务端 @WalnutAdminGuardSignFree 端点。
+  // 详情：apps/docs/src/zh-CN/content/shared/sign.md
   ...[
     SystemEndpointRoutes.DEVICE_INITIAL,
     SecurityRoutes.SIGN_CHALLENGE,
