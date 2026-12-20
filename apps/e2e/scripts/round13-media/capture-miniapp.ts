@@ -9,7 +9,6 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { pathToFileURL } from 'node:url'
 import { withPg } from '../../lib/pg.ts'
 import { deleteAuthSessionsForDevice, deleteDeviceKeys, withRedis } from '../../lib/redis.ts'
 import { freshTotpCode } from '../../lib/totp-step.ts'
@@ -328,10 +327,10 @@ async function captureDeviceBanLock(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const automatorPath = pathToFileURL(
-    path.join(REPO, 'apps/miniapp/node_modules/@weapp-vite/miniprogram-automator/dist/index.mjs'),
-  ).href
-  const { Automator } = (await import(automatorPath)) as { Automator: AutomatorCtor }
+  // 字面量说明符：`lint:dynamic-imports` 要求可静态解析；依赖由 apps/e2e 显式声明。
+  const { Automator } = (await import('@weapp-vite/miniprogram-automator')) as {
+    Automator: AutomatorCtor
+  }
   program = await new Automator().connect({
     wsEndpoint: 'ws://127.0.0.1:9421',
     timeout: 30_000,

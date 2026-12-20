@@ -32,6 +32,7 @@
     "@walnut/tsconfig": "workspace:*",
     "@walnut/utils": "workspace:*",
     "@walnut/vitest-config": "workspace:*",
+    "@weapp-vite/miniprogram-automator": "catalog:",
     "eslint": "catalog:",
     "otplib": "catalog:",
     "pg": "catalog:",
