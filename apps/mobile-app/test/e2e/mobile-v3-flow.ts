@@ -58,7 +58,7 @@ const USAGE = [
   '',
   '前置（缺一即 exit 2，不会 skip 成绿）：',
   '  - AVD 已启动（默认 serial=emulator-5554，`walnut-pixel` profile）',
-  '  - APK 已安装：pnpm --filter @walnut/mobile-app build:android && pnpm --filter @walnut/mobile-app android:assemble',
+  '  - APK 已安装：pnpm --filter @walnut/mobile-app android:version && pnpm --filter @walnut/mobile-app build:android && pnpm --filter @walnut/mobile-app android:assemble',
   '    -> adb install -r infra/native/android/app/build/outputs/apk/debug/app-debug.apk',
   '  - 应用指向可达后端：AVD 内用 http://10.0.2.2:3001/w/v1；后端真实栈（walnut_e2e）已就绪',
   '  - e2e 凭据 apps/e2e/.auth/credentials.json（userName / password / totpSecret；gitignored，不复制进仓）',

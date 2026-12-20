@@ -25,12 +25,24 @@ node apps/mobile-app/test/e2e/mobile-v3-flow.ts --help
 1. **AVD**：`walnut-pixel` profile（Android 15 / API 35，x86_64）；默认 `ANDROID_SERIAL=emulator-5554`。
 2. **APK**：
    ```bash
+   pnpm --filter @walnut/mobile-app android:version
    pnpm --filter @walnut/mobile-app build:android
    pnpm --filter @walnut/mobile-app android:assemble
    adb install -r infra/native/android/app/build/outputs/apk/debug/app-debug.apk
    ```
    应用内 `VITE_API_BASE_URL` 指向 AVD 可达地址（`http://10.0.2.2:3001/w/v1`）；后端真实栈
    （`walnut_e2e` 库 / 默认 3001）需已启动。runner 不启动、不改后端。
+   **`android:version` 不能省**：仓库里的 `build.gradle` `versionCode` 是占位 `1`，该脚本按
+   `package.json` 写回 `versionCode 3002` / `versionName 0.3.2`（会改 tracked 的
+   `infra/native/android/app/build.gradle`，不提交时构建后还原）。已装 3002 的 AVD 跳过它直接
+   `adb install -r` 会 `INSTALL_FAILED_VERSION_DOWNGRADE`（2026-12-21 首跑实测）。
+   **起后端也不能直接 `pnpm --filter @walnut/server start:stage`**：`.env.stage` 的
+   `DATABASE_PG_APP_PASS` 是开发引导密码，`NODE_ENV=stage` 启动闸会拒绝。要像
+   `apps/e2e/playwright.config.ts` 的 `serverEnv()` 一样注入 `backendEnvOverrides()`
+   （`walnut_e2e` / 5433 / 6380 / 3001 / 3002 / `walnut_app_e2e_only` 等），并给 WebView 的
+   origin `http://localhost` 追加 CORS 白名单（`backendEnvOverrides()` 默认只列 4173 本体）。
+   2026-12-21 首跑用 `NODE_ENV=development` + `--env-file=env-local/.env.stage` + 上述覆盖启动
+   （命令见 `verification-artifacts/2026-12-22-round13/reports/round13-firstrun-report.md` §1.2）。
 3. **凭据**：`apps/e2e/.auth/credentials.json`（`userName` / `password` / `totpSecret`，由 e2e 的
    stack-setup 生成，gitignored）。runner 只读该文件，**不复制、不打印**凭据；可用
    `MOBILE_E2E_CREDENTIALS` 指向别的文件。
@@ -87,4 +99,7 @@ node apps/mobile-app/test/e2e/mobile-v3-flow.ts --help
   那些见 [功能测试](/content/testing/functional-testing) 与各端单测 / 影像归档。
 - 固定 DPR / 顶部偏移只对 `walnut-pixel` profile 校准过；换设备需用 env 覆盖并实测。
 - 时间步账本与 Web e2e 共享，**只支持串行 run**（非并发安全）；不要并发跑 AVD runner 与 Web e2e。
-- 本轮 tracked 化**未在 AVD 实跑**（AVD 被影像采集任务占用）；只做了 `--help`、TOTP 自检单测、lint / format / 类型静态检查。
+- **首跑已通过**（2026-12-21 03:44–03:45 Asia/Shanghai，HEAD `6d803fb2` + 新构建 APK/后端，AVD `walnut-pixel`）：
+  6/6 steps passed、exit 0、墙钟 61s；证据在
+  `verification-artifacts/2026-12-22-round13/firstrun/mobile/`（脱敏日志 / summary / 8 张截图，原始抓包未复制）。
+  旧记录：tracked 化落库时未在 AVD 实跑，仅做过 `--help` / TOTP 单测 / lint / format / 类型静态检查。
