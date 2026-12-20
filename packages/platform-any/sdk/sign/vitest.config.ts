@@ -21,6 +21,7 @@ export default defineWalnutVitestConfig({
         '../../utils-core/src/sign-header.ts',
       ),
       '@walnut/contract/http': resolve(import.meta.dirname, '../../contract/src/http.ts'),
+      '@walnut/contract/sign-v3': resolve(import.meta.dirname, '../../contract/src/sign-v3.ts'),
     },
   },
 })

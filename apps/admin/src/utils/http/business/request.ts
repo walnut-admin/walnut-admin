@@ -17,6 +17,14 @@ import { decryptResponseValue } from '../interceptors/response/crypto'
 import { SingletonPromiseRsaPubKeyNotFound } from '../interceptors/response/rsaPubKeyNotFound'
 import { AxiosQsParamsSerializer } from '../params'
 import { signAdminBrowserRequest } from './admin-browser-sign'
+import { getAdminPreAuthSigner } from './preauth-key'
+import {
+  getAdminSessionKeyManagerOrNull,
+  isAdminPreAuthV3Suppressed,
+  isAdminV3Suppressed,
+  readCurrentSessionKeySid,
+} from './session-key'
+import { createAdminHybridSigner } from './session-key-signer'
 
 function sourceConfig(draft: RequestDraft): AxiosRequestConfig | undefined {
   return draft.source as AxiosRequestConfig | undefined
@@ -45,12 +53,12 @@ export function createAdminEnvPort(): RequestEnvPort {
 }
 
 /**
- * admin Sign v2 签名端口：canonical / body hash / epoch HKDF / HMAC / 信封由
- * `signAdminBrowserRequest` 产出；这里只注入 store 凭据 + 实际 UA + 请求层归一的
- * wireBody / headers。query = url query + params（不含 afterSign 才补的 `t`）；body 只以
- * wire 字节 SHA-256 出现。无 AES key 时保持旧 wire（空 `X-Sign`、无版本头）。
+ * admin Sign v2 签名端口（旧协议 / 未登录 / 无 v3 key / 回退）：canonical / body hash /
+ * epoch HKDF / HMAC / 信封由 `signAdminBrowserRequest` 产出；这里只注入 store 凭据 + 实际 UA +
+ * 请求层归一的 wireBody / headers。query = url query + params（不含 afterSign 才补的 `t`）；
+ * body 只以 wire 字节 SHA-256 出现。无 AES key 时保持旧 wire（空 `X-Sign`、无版本头）。
  */
-export function createAdminSigner(): SignerPort {
+export function createAdminV2Signer(): SignerPort {
   return {
     async sign(input) {
       const security = useAppStoreSecurity()
@@ -79,6 +87,24 @@ export function createAdminSigner(): SignerPort {
       return headers
     },
   }
+}
+
+/**
+ * admin / desktop 请求签名端口（Round12 Sign v3）：已登录且有会话 P-256 key 时走 v3
+ * （`X-Sign-Version: 3`、`X-Sign: v3.<kid>.<sig>`、canonical 含 sid、UA 实际、path/query/body
+ * 与真实 wire 同源）；未登录且有设备 `pk1-` pre-auth key 时走 v3-pre（`v3.<pk1-kid>.<sig>`）；
+ * MFA-pending / 无 key / 服务端回退（40129）时保持 v2（旧行为不变）。
+ */
+export function createAdminSigner(): SignerPort {
+  return createAdminHybridSigner({
+    v2Signer: createAdminV2Signer(),
+    getSid: () => readCurrentSessionKeySid(),
+    getManager: getAdminSessionKeyManagerOrNull,
+    getUa: () => navigator.userAgent,
+    isV3Suppressed: isAdminV3Suppressed,
+    preauthSigner: getAdminPreAuthSigner(),
+    isPreAuthSuppressed: isAdminPreAuthV3Suppressed,
+  })
 }
 
 /** RSA 公钥自愈单飞（40011：清旧公钥 → 重新握手取公钥；与旧 `SingletonPromiseRsaDecryptFailed` 同义）。 */

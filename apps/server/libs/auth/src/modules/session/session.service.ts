@@ -1,5 +1,10 @@
 import type { IWalnutAdminAuthSessionRevokedEvent } from '@walnut-server/const/app/event'
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type {
+  IWalnutAdminClientType,
+  IWalnutAdminConstSessionKeyRecordState,
+  IWalnutAdminConstSessionKeyState,
+  IWalnutAdminRealm,
+} from '@walnut/contract'
 import { Buffer } from 'node:buffer'
 import { createHash, hkdfSync, randomBytes } from 'node:crypto'
 import { Injectable, Logger, Optional } from '@nestjs/common'
@@ -44,6 +49,39 @@ export interface AuthSession {
   lastAccessAt?: number
   /** 绝对过期时间戳（ms）；TTL 滑动不能越过它 */
   absoluteExpiresAt?: number
+
+  /**
+   * Sign v3 会话 P-256 公钥登记（可选；旧会话缺省 = state 'none'）。
+   * 与 `authSessionKeyHash` co-locate：所有会话撤销 / 过期 / 孤儿清理删除整条记录时，
+   * 公钥随之失效，无需额外的撤销钩子；**不建 DB 表、不做 DB 迁移**。
+   * 只存公钥（SPKI）与指纹，不存私钥；`sid ↔ kid ↔ SPKI` 仅在本会话内有效。
+   */
+  sessionKeys?: IWalnutAuthSessionKeys
+}
+
+/** 单条会话公钥记录（active 当前签名钥；retiring = rotate 后宽限期内的旧钥）。 */
+export interface IWalnutAuthSessionKeyRecord {
+  /** `sk1-` + base64url(SHA-256(SPKI DER)[0..12])，由服务端从 SPKI 重算校验。 */
+  kid: string
+  /** 唯一允许 ES256；验签时只使用记录里的 alg，不信任请求自报。 */
+  alg: 'ES256'
+  /** base64url(SPKI DER)（P-256 通常 91 字节）。公钥非秘密，不入日志 / 审计。 */
+  spki: string
+  /** sha256(SPKI DER) 64 位小写 hex。 */
+  fp: string
+  state: IWalnutAdminConstSessionKeyRecordState
+  createdAt: number
+  /** retiring 旧钥宽限截止（ms）；active 记录无此字段。 */
+  retireAt?: number
+}
+
+/** `AuthSession.sessionKeys`：缺省 = none；revoked 只能重新登录（新 sid）。 */
+export interface IWalnutAuthSessionKeys {
+  state: IWalnutAdminConstSessionKeyState
+  activeKid?: string
+  registeredAt?: number
+  revokedAt?: number
+  keys: IWalnutAuthSessionKeyRecord[]
 }
 
 /**
@@ -188,19 +226,46 @@ export class AuthSessionService {
   ): Promise<Buffer | null> {
     const raw: unknown = (await this.getAuthSessionRecord(userId, deviceId, sessionId))
       ?.authSessionKeyHash
-    if (raw === null || raw === undefined) return null
-    // Redis/JSON 读回复水：缓存层把 Buffer 序列化成 `{ type: 'Buffer', data: [...] }`；
-    // 旧代码只在部分调用点 `Buffer.from(...)`，响应签名等直接 instanceof Uint8Array 会误判为空。
-    if (Buffer.isBuffer(raw)) return raw
-    if (raw instanceof Uint8Array) return Buffer.from(raw)
-    if (
-      typeof raw === 'object' &&
-      (raw as { type?: unknown }).type === 'Buffer' &&
-      Array.isArray((raw as { data?: unknown }).data)
-    ) {
-      return Buffer.from((raw as { data: number[] }).data)
+    return normalizeAuthSessionKeyHash(raw)
+  }
+
+  /**
+   * 写回整条会话记录（Sign v3 公钥登记的读改写；必须在 per-sid 锁内调用）。
+   * TTL 沿用当前剩余生命周期（滑动上限 / 绝对上限取小），**不重置 TTL** 让 key 比会话活得久。
+   * 已过绝对期限 → 与 `touchAuthSessionTTL` 同口径抛 40123（不写回）。
+   */
+  async saveAuthSessionRecord(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    session: AuthSession,
+  ): Promise<void> {
+    const ttl = this.tokenService.getRefreshTokenExpireSeconds()
+    const cacheKey = this.getCacheKey(userId, deviceId, sessionId)
+
+    let effectiveTtl = ttl
+
+    if (session.absoluteExpiresAt !== undefined) {
+      const remaining = session.absoluteExpiresAt - Date.now()
+      if (remaining <= 0) {
+        await this.cacheService.del(cacheKey)
+        throw new WalnutAdminExceptionSessionAbsoluteExpired()
+      }
+      effectiveTtl = Math.min(ttl, Math.floor(remaining / 1000))
     }
-    return null
+
+    if (effectiveTtl <= 0) {
+      throw new WalnutAdminExceptionSessionAbsoluteExpired()
+    }
+
+    await this.cacheService.set(cacheKey, session, {
+      t: WalnutAdminConstAppCacheType.AUTH,
+      ttl: effectiveTtl,
+    })
+
+    this.logger.debug(
+      `Auth session record saved: user=${userId}, device=${deviceId}, session=${sessionId}, ttl=${effectiveTtl}s`,
+    )
   }
 
   /**
@@ -489,4 +554,23 @@ function normalizeToBuffer(input: Buffer | string): Buffer {
 
   // 假设 string 是 base64 编码（OPAQUE 协议的标准输出）
   return Buffer.from(input, 'base64')
+}
+
+/**
+ * 归一 `authSessionKeyHash`：缓存层把 Buffer 序列化成 `{ type: 'Buffer', data: [...] }`，
+ * 读回复水后可能是 Buffer / Uint8Array / JSON 形状。Sign v2 / v3 共用同一归一口径，
+ * 避免响应签名等 `instanceof Uint8Array` 误判为空（BUG-2 不再犯）。
+ */
+export function normalizeAuthSessionKeyHash(raw: unknown): Buffer | null {
+  if (raw === null || raw === undefined) return null
+  if (Buffer.isBuffer(raw)) return raw
+  if (raw instanceof Uint8Array) return Buffer.from(raw)
+  if (
+    typeof raw === 'object' &&
+    (raw as { type?: unknown }).type === 'Buffer' &&
+    Array.isArray((raw as { data?: unknown }).data)
+  ) {
+    return Buffer.from((raw as { data: number[] }).data)
+  }
+  return null
 }

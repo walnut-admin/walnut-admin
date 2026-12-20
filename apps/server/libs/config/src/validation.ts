@@ -152,6 +152,14 @@ export class EnvironmentVariables {
   @IsString()
   SIGN_V2_SHADOW_SAMPLE_RATE: string
 
+  /**
+   * Sign v3（每会话 P-256）灰度模式：off（默认）/ observe / prefer / required。
+   * 仅做字符串校验；非法值由 `resolveSignV3Mode` 归一为 off（fail-closed，不因拼写错误锁死旧端）。
+   */
+  @IsOptional()
+  @IsString()
+  SIGN_V3_MODE: string
+
   @IsString()
   APP_I18N_FALLBACK: string
 

@@ -2,7 +2,9 @@
  * 服务端高价值响应签名（`X-Response-Sign`）纯 helper：白名单开关 / kResp 派生 / 原文 / 发送点签名。
  * `X-Response-Sign: v2.<kid>.<hmac>`；raw = `resp-v2\n<utf8len>:<nonce>\n<len>:<status>\n<len>:<bodySha256Hex>\n`；
  * kResp = HKDF-SHA256(authSessionKeyHash, UTF8(aesKey), "walnut-reqsign-v2:resp:"+epoch, 32)。
- * 只对 v2 dual-factor 请求的成功业务 JSON 响应签发；kid/epoch 取 `req.walnutSignV2`（SignGuard v2 写入）。
+ * 只对 v2 dual-factor 或 v3 session-key 请求的成功业务 JSON 响应签发；kid/epoch 取
+ * `req.walnutSignV2`（SignGuard v2 / v3 写入）。**响应签始终是 v2 信封**：v3 请求上下文里
+ * `factor='session-key'`、`kid` 已是响应 kid（`e<epoch>`）——v3 请求的 `sk1-…` kid 绝不进响应信封。
  * body hash 必须取自实际写出的响应体字节（拦截器在 res.json 发送点对字段加密后的最终文本取 hash）。
  * LINK: apps/docs/src/zh-CN/content/plans/request-signing-hardening-plan.md §3.3.5
  */
@@ -24,7 +26,11 @@ export interface ResponseSignV2RequestContext {
   readonly version?: number
   readonly kid: string
   readonly epoch: number
-  readonly factor: 'dual-factor' | 'single-factor'
+  /**
+   * `dual-factor` = v2 已登录；`session-key` = v3 已登录请求（响应签仍 HMAC kResp v2）；
+   * `single-factor` = 匿名 v2（不签响应，读取时返回 null）。
+   */
+  readonly factor: 'dual-factor' | 'single-factor' | 'session-key'
   readonly ticketId?: string
   readonly aesKey: string
   readonly sessionKeyHash: Buffer | null
@@ -59,7 +65,7 @@ export function readResponseSignV2Context(request: {
     ctx.kid === '' ||
     typeof ctx.epoch !== 'number' ||
     !Number.isSafeInteger(ctx.epoch) ||
-    ctx.factor !== 'dual-factor' ||
+    (ctx.factor !== 'dual-factor' && ctx.factor !== 'session-key') ||
     typeof ctx.aesKey !== 'string' ||
     ctx.aesKey === '' ||
     sessionKeyHash === null ||

@@ -6,6 +6,7 @@ import {
   DEFAULT_CODE_POLICY,
   errorKindForPolicy,
   isRotateRaceError,
+  isSessionKeyRotationInProgressError,
   isSuccessEnvelope,
   resolveCodePolicy,
 } from './code-policy'
@@ -17,6 +18,11 @@ describe('canonical code policy', () => {
     [Code.UNAUTHORIZED_AUTHZ_VERSION_STALE, 'auth-refresh', 'refresh'],
     [Code.UNAUTHORIZED_INVALID_SIGNATURE, 'auth-signature', 'sign'],
     [Code.UNAUTHORIZED_EXPIRED_SIGNATURE, 'auth-signature', 'sign'],
+    [Code.UNAUTHORIZED_SESSION_KEY_REQUIRED, 'auth-signature', 'sessionKey'],
+    [Code.UNAUTHORIZED_SESSION_KEY_INVALID, 'auth-signature', 'resign'],
+    [Code.UNAUTHORIZED_SESSION_KEY_REVOKED, 'auth-session-terminal', 'terminal'],
+    [Code.UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID, 'business', 'business'],
+    [Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED, 'auth-signature', 'signVersionFallback'],
     [Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED, 'auth-session-terminal', 'terminal'],
     [Code.UNAUTHORIZED, 'auth-session-terminal', 'terminal'],
     [Code.UNAUTHORIZED_CLIENT_MISMATCH, 'auth-session-terminal', 'terminal'],
@@ -91,6 +97,124 @@ describe('canonical code policy', () => {
     ).toBe(false)
   })
 
+  it('40125–40129 策略：v3 独立动作（不混用 v2 sign）；40127 终态、40128 business；耗尽 notify 口径', () => {
+    // 40125：ensure 会话 key 后重签；不失效 v2 签名材料；耗尽按自愈类 auto notify（不走 v2 终态）
+    const required = resolveCodePolicy(Code.UNAUTHORIZED_SESSION_KEY_REQUIRED, 'admin-web')
+    expect(required).toMatchObject({
+      class: 'auth-signature',
+      action: 'sessionKey',
+      notify: 'auto',
+    })
+    expect(required.invalidateSignMaterial).toBeUndefined()
+    expect(errorKindForPolicy(required)).toBe('session-key')
+
+    // 40126：只重签（resign），不得失效签名材料；语义不是 v2 的 sign（不触发 invalidate / 终态）
+    const invalid = resolveCodePolicy(Code.UNAUTHORIZED_SESSION_KEY_INVALID, 'admin-web')
+    expect(invalid).toMatchObject({ class: 'auth-signature', action: 'resign', notify: 'auto' })
+    expect(invalid.invalidateSignMaterial).toBeUndefined()
+    expect(errorKindForPolicy(invalid)).toBe('signature')
+
+    // 40127：终态（不 revoke 服务端会话），清 key + 清会话 → 重登
+    expect(resolveCodePolicy(Code.UNAUTHORIZED_SESSION_KEY_REVOKED, 'admin-web')).toMatchObject({
+      class: 'auth-session-terminal',
+      action: 'terminal',
+      endReason: 'session-key-revoked',
+      revoke: false,
+      notify: 'never',
+    })
+
+    // 40128：ensure 内部已重试一次；业务请求层按 business（notify + 抛错），不自动重试 / 不清态
+    expect(
+      resolveCodePolicy(Code.UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID, 'admin-web'),
+    ).toMatchObject({ class: 'business', action: 'business', notify: 'auto' })
+
+    // 40129：仅 auto 客户端经端口查 status 切 v2；耗尽 / force 下 notify + 抛错
+    const unsupported = resolveCodePolicy(Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED, 'admin-web')
+    expect(unsupported).toMatchObject({
+      class: 'auth-signature',
+      action: 'signVersionFallback',
+      notify: 'auto',
+    })
+    expect(errorKindForPolicy(unsupported)).toBe('sign-version')
+
+    // v2 的 40112/40113 语义保持不变（回归）
+    expect(
+      resolveCodePolicy(Code.UNAUTHORIZED_INVALID_SIGNATURE, 'admin-web').invalidateSignMaterial,
+    ).toBe(true)
+    expect(
+      resolveCodePolicy(Code.UNAUTHORIZED_EXPIRED_SIGNATURE, 'admin-web').invalidateSignMaterial,
+    ).toBe(false)
+  })
+
+  it('v3r-02：40127 rotation_in_progress → business（不清会话 / 不终态）；其它 40127 仍 terminal', () => {
+    const rotation = { reason: 'rotation_in_progress' }
+    // 无 override：canonical 直接判 business。
+    expect(
+      resolveCodePolicy(Code.UNAUTHORIZED_SESSION_KEY_REVOKED, 'admin-web', undefined, rotation),
+    ).toEqual({
+      code: Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+      class: 'business',
+      action: 'business',
+      notify: 'auto',
+      source: 'builtin',
+    })
+
+    // 端无条件「40127 → terminal」旧 override 也不能把它改回终态；message 保留（admin 专用文案）。
+    const legacyOverride: CodePolicyOverride = {
+      code: Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+      class: 'auth-session-terminal',
+      action: 'terminal',
+      endReason: 'session-key-revoked',
+      revoke: false,
+      notify: 'never',
+      message: 'Session Key Revoked',
+    }
+    expect(
+      resolveCodePolicy(
+        Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+        'admin-web',
+        [legacyOverride],
+        rotation,
+      ),
+    ).toEqual({
+      code: Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+      class: 'business',
+      action: 'business',
+      notify: 'auto',
+      source: 'override',
+      message: 'Session Key Revoked',
+    })
+    // 非 rotation 的 40127 仍按 override / canonical terminal（缺 reason 也算 terminal，fail-closed）。
+    for (const meta of [
+      { reason: 'key_state_revoked' },
+      { reason: 'already_registered' },
+      undefined,
+    ]) {
+      expect(
+        resolveCodePolicy(Code.UNAUTHORIZED_SESSION_KEY_REVOKED, 'admin-web', undefined, meta),
+      ).toMatchObject({
+        class: 'auth-session-terminal',
+        action: 'terminal',
+        endReason: 'session-key-revoked',
+        revoke: false,
+      })
+    }
+
+    expect(
+      isSessionKeyRotationInProgressError({
+        code: Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+        meta: rotation,
+      }),
+    ).toBe(true)
+    expect(
+      isSessionKeyRotationInProgressError({
+        code: Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+        meta: { reason: 'key_state_revoked' },
+      }),
+    ).toBe(false)
+    expect(isSessionKeyRotationInProgressError(null)).toBe(false)
+  })
+
   it('未列出的未来码默认 business：不自动清态 / 刷新 / 重试（新码不会把用户登出）', () => {
     const unknown = resolveCodePolicy(49999, 'admin-web')
     expect(unknown).toMatchObject({ class: 'business', action: 'business', notify: 'auto' })
@@ -99,7 +223,7 @@ describe('canonical code policy', () => {
 
   it('contract 的每个码都在 DEFAULT_CODE_POLICY 显式登记（exhaustive；禁止落到默认 business 无人管）', () => {
     const contractCodes: number[] = Object.values(Code)
-    expect(contractCodes.length).toBe(85)
+    expect(contractCodes.length).toBe(90)
     const missing = contractCodes.filter((code) => DEFAULT_CODE_POLICY[code] === undefined)
     expect(missing).toEqual([])
     const unknownKeys = Object.keys(DEFAULT_CODE_POLICY)

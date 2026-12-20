@@ -50,12 +50,12 @@ function isSuccessResponseEnvelope(body: unknown): boolean {
 
 /**
  * 高价值响应签名拦截器（`X-Response-Sign`）：发送点对最终 wire 文本签名（绑定请求 nonce + status）。
- *
  * 注册在全局 APP_INTERCEPTOR 列表**最前**（响应 map 链最后）；不改成功壳 / 字段加密，改为 patch
  * 本请求的 `res.json`，在发送瞬间对 `JSON.stringify(body)`（= express `res.json` 默认同字节）取 hash。
- * 因此 `@EncryptResponse` 之后才签；压缩在之前（客户端解压后验同一文本）；错误壳（HTTP 200 + code!=20000）/
- * 非 2xx / @FreeResponse / SSE / 文件均不签。只签 `req.walnutSignV2.factor === 'dual-factor'` 且命中白名单的
- * 成功信封 + 2xx 响应；不记录 body / key / 签名。LINK: apps/docs/.../request-signing-hardening-plan.md §3.3.5
+ * 因此 `@EncryptResponse` 之后才签；错误壳 / 非 2xx / @FreeResponse / SSE / 文件均不签。
+ * 只签 `dual-factor` 或 `session-key`（v3 请求）且命中白名单的成功信封 + 2xx 响应；v3 响应 kid
+ * 取 `e<epoch>`（不是请求的 `sk1-…`）。不记录 body / key / 签名。
+ * LINK: apps/docs/.../request-signing-hardening-plan.md §3.3.5 · ADR 0055 §4.5
  */
 @Injectable()
 export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
@@ -76,7 +76,8 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
     const request = http.getRequest<RequestWithSignV2>()
     const response = http.getResponse<JsonResponseLike>()
 
-    // 只签 v2 dual-factor 请求（kResp 需要 sessionKey hash；single-factor / v1 无 kResp）。
+    // 只签已登录签名请求：v2 dual-factor 或 v3 session-key（kResp 需要 sessionKey hash；
+    // single-factor / v1 无 kResp）。v3 上下文的 kid 已是响应 kid `e<epoch>`。
     const signV2 = readResponseSignV2Context(request)
     if (signV2 === null || signV2.sessionKeyHash === null) {
       this.authMetrics?.recordSignResponse('skipped')

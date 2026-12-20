@@ -38,6 +38,24 @@ function importedSpecifiers(text: string): string[] {
 }
 
 const PURE_JS_ENTRY = 'rsa-purejs.ts'
+const PURE_JS_P256_ENTRY = 'p256-purejs.ts'
+const P256_COMMON_ENTRY = 'p256-common.ts'
+
+function isAllowedExternalImport(file: string, specifier: string): boolean {
+  if (specifier === '@walnut/contract/crypto-wire') return true
+  // node-rsa is allowed only in the explicit RSA pure-JS subpath entry.
+  if (file === PURE_JS_ENTRY && specifier === 'node-rsa') return true
+  // @noble/curves is allowed only in the explicit P-256 pure-JS subpath entry.
+  if (file === PURE_JS_P256_ENTRY && specifier.startsWith('@noble/curves/')) return true
+  // SHA-256 for the fingerprint rule (shared by both P-256 providers).
+  if (
+    (file === P256_COMMON_ENTRY || file === PURE_JS_P256_ENTRY) &&
+    specifier === '@noble/hashes/sha2.js'
+  ) {
+    return true
+  }
+  return false
+}
 
 describe('crypto-sdk red lines', () => {
   it('scans a non-trivial source set', () => {
@@ -45,17 +63,43 @@ describe('crypto-sdk red lines', () => {
     expect(contents.every((entry) => entry.text.length > 0)).toBe(true)
   })
 
-  it('imports only relative modules and @walnut/contract/crypto-wire', () => {
-    const allowed = new Set(['@walnut/contract/crypto-wire'])
+  it('imports only relative modules, @walnut/contract/crypto-wire and the explicit P-256 pure-JS entries', () => {
     for (const { file, text } of contents) {
       const specifiers = importedSpecifiers(text)
       for (const specifier of specifiers) {
-        if (specifier.startsWith('./')) continue
-        // node-rsa is allowed only in the explicit pure-JS subpath entry.
-        if (file === PURE_JS_ENTRY && specifier === 'node-rsa') continue
-        expect(allowed.has(specifier), `${file} imports ${specifier}`).toBe(true)
+        if (specifier.startsWith('./') || specifier.startsWith('../')) continue
+        expect(isAllowedExternalImport(file, specifier), `${file} imports ${specifier}`).toBe(true)
       }
       expect(text, `${file} uses dynamic import`).not.toMatch(/import\s*\(/)
+    }
+  })
+
+  it('keeps @noble/curves out of the WebCrypto / root entries and keeps @noble/hashes scoped to P-256', () => {
+    const nobleCurveImporters = contents
+      .filter(({ text }) => importedSpecifiers(text).some((s) => s.startsWith('@noble/curves/')))
+      .map(({ file }) => file)
+    expect(nobleCurveImporters).toEqual([PURE_JS_P256_ENTRY])
+
+    const hashImporters = contents
+      .filter(({ text }) => importedSpecifiers(text).includes('@noble/hashes/sha2.js'))
+      .map(({ file }) => file)
+      .sort()
+    expect(hashImporters).toEqual([P256_COMMON_ENTRY, PURE_JS_P256_ENTRY].sort())
+
+    for (const { file, text } of contents) {
+      const specifiers = importedSpecifiers(text)
+      if (['index.ts', 'iife.ts'].includes(file)) {
+        expect(
+          specifiers.some((s) => s.includes('p256')),
+          `${file} must not statically export P-256 (keeps the main bundle unchanged)`,
+        ).toBe(false)
+      }
+      if (file === 'p256.ts' || file === P256_COMMON_ENTRY || file === 'p256-types.ts') {
+        expect(
+          specifiers.some((s) => s.includes('p256-purejs') || s.startsWith('@noble/curves/')),
+          `${file} must not import the pure-JS provider / noble curves`,
+        ).toBe(false)
+      }
     }
   })
 
@@ -106,6 +150,36 @@ describe('crypto-sdk red lines', () => {
       'utf8',
     )
     expect(workspace).toMatch(/^\s{2}node-rsa: 2\.1\.0$/m)
+  })
+
+  it('declares p256 / p256-purejs subpaths and pins @noble packages via the workspace catalog', () => {
+    const manifest = JSON.parse(readFileSync(join(SRC_DIR, '..', 'package.json'), 'utf8')) as {
+      exports?: Record<string, Record<string, string>>
+      dependencies?: Record<string, string>
+    }
+    const web = manifest.exports?.['./p256']
+    expect(web).toBeDefined()
+    expect(web?.source).toBe('./src/p256.ts')
+    expect(web?.types).toBe('./src/p256.ts')
+    expect(web?.import).toBe('./dist/p256/index.js')
+    expect(web?.require).toBe('./dist/p256/index.cjs')
+
+    const pure = manifest.exports?.['./p256-purejs']
+    expect(pure).toBeDefined()
+    expect(pure?.source).toBe('./src/p256-purejs.ts')
+    expect(pure?.types).toBe('./src/p256-purejs.ts')
+    expect(pure?.import).toBe('./dist/p256-purejs/index.js')
+    expect(pure?.require).toBe('./dist/p256-purejs/index.cjs')
+
+    expect(manifest.dependencies?.['@noble/curves']).toBe('catalog:')
+    expect(manifest.dependencies?.['@noble/hashes']).toBe('catalog:')
+
+    const workspace = readFileSync(
+      join(SRC_DIR, '..', '..', '..', '..', '..', 'pnpm-workspace.yaml'),
+      'utf8',
+    )
+    expect(workspace).toMatch(/^\s{2}'@noble\/curves': 2\.5\.1$/m)
+    expect(workspace).toMatch(/^\s{2}'@noble\/hashes': 2\.5\.1$/m)
   })
 
   it('has no DOM / wx / Capacitor / Node-runtime / storage / HTTP / UI globals', () => {
@@ -160,12 +234,14 @@ describe('crypto-sdk red lines', () => {
     }
   })
 
-  it('package manifest depends only on @walnut/contract + catalog node-rsa and declares platform-any SDK', () => {
+  it('package manifest depends only on @walnut/contract + catalog node-rsa + the pinned noble P-256 stack, and declares platform-any SDK', () => {
     const manifest = JSON.parse(readFileSync(join(SRC_DIR, '..', 'package.json'), 'utf8')) as {
       dependencies?: Record<string, string>
       walnut?: { platform?: string; type?: string }
     }
     expect(Object.keys(manifest.dependencies ?? {}).sort()).toEqual([
+      '@noble/curves',
+      '@noble/hashes',
       '@walnut/contract',
       'node-rsa',
     ])

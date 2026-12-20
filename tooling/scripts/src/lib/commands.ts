@@ -875,8 +875,15 @@ export const COMMANDS: readonly Command[] = [
     id: 'db:auth-readiness',
     group: '数据库',
     label: '登录 readiness 门禁：identity 非空 + 口令可解 + 账号/角色 + root 联系身份',
-    why: '2026-12-20 v0.3.1 事故：部署成功、容器 healthy，但生产 sys_user_identity 0 行、root/developer 不存在，visitor 登录 40103 credential-missing。本命令把「登录真的可用」固化为只读门禁：password 行复用 db:credential-check 判定，并核对 root/developer/admin 账号与**实际生效**角色、root 的 email/phone × login/security；deploy.yml 在 seed/数据平面之后默认严格执行，新库首装必须手工 allow_auth_bootstrap=true 显式放行（只放行干净空库）。',
+    why: '2026-12-20 v0.3.1 事故：部署成功、容器 healthy，但生产 sys_user_identity 0 行、root/developer 不存在，visitor 登录 40103 credential-missing。本命令把「登录真的可用」固化为只读门禁：password 行复用 db:credential-check 判定，并核对 root/developer/admin 账号与**实际生效**角色（复现服务端 app.functional.role 解析链：默认 GLOBAL COMBINABLE / LOCAL 看用户行 / 读失败 fail-closed GLOBAL SWITCHABLE）、root 的 email/phone × login/security；deploy.yml 在 seed/数据平面之后默认严格执行，新库首装必须手工 allow_auth_bootstrap=true 显式放行（只放行干净空库）。',
     argv: ['exec', 'walnut-db-auth-readiness'],
+  },
+  {
+    id: 'db:bootstrap-auth',
+    group: '数据库',
+    label: '新库首装收尾（幂等）：root/developer/admin + 角色绑定 + root 联系身份 + OPAQUE 口令',
+    why: 'allow_auth_bootstrap 放行后的仓库内可执行收尾（随 seed-tooling 下发生成容器内可跑）：用**当前 env** 幂等创建 root/developer（内置 safe id）+ admin 账号与内置角色/绑定、root 的 email/phone × login/security verified 身份、三个账号 OPAQUE 口令；单事务写入，写后重放 OPAQUE 握手 + 严格 readiness 通过才提交（否则回滚）；默认写库、`--dry-run` 只出计划；口令/邮箱/手机号不回显。',
+    argv: ['exec', 'walnut-db-bootstrap-auth'],
   },
   {
     id: 'db:audit:junctions',

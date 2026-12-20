@@ -163,7 +163,12 @@ function readResponseSignTransport(
   res: AxiosResponse,
 ): Pick<
   TransportResponse,
-  'rawBody' | 'responseSignHeader' | 'requestNonce' | 'requestKid' | 'requestSignV2'
+  | 'rawBody'
+  | 'responseSignHeader'
+  | 'requestNonce'
+  | 'requestKid'
+  | 'requestSignV2'
+  | 'requestSignV3'
 > {
   const config = res.config as unknown as Record<string, unknown> | undefined
   const sent = readSentResponseSignContext(config?.headers)
@@ -175,6 +180,7 @@ function readResponseSignTransport(
     ...(sent.requestNonce === undefined ? {} : { requestNonce: sent.requestNonce }),
     ...(sent.requestKid === undefined ? {} : { requestKid: sent.requestKid }),
     requestSignV2: sent.requestSignV2,
+    ...(sent.requestSignV3 === undefined ? {} : { requestSignV3: sent.requestSignV3 }),
   }
 }
 

@@ -171,6 +171,11 @@ const config: KnipConfig = {
       project: ['src/**/*.ts', 'scripts/**/*.ts'],
       entry: ['src/iife.ts'],
     },
+    // 会话 P-256 密钥生命周期 / v3 请求签名 SDK：`src/iife.ts` 是 IIFE 入口；公共入口由 `exports` 推导。
+    'packages/platform-any/sdk/session-key': {
+      project: ['src/**/*.ts', 'scripts/**/*.ts'],
+      entry: ['src/iife.ts'],
+    },
     // 纯 `.ts`（WithValue 的 `.tsx` 已于 删除）：不写 `entry`，
     // `./valueCodec` 与 `./*` 两个 exports 会按 client / http 口径推导公共面。
     'packages/platform-web/hoc': {

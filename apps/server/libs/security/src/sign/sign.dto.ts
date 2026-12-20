@@ -3,9 +3,48 @@ import {
   WalnutAdminDecoratorFieldBoolean,
   WalnutAdminDecoratorFieldEnum,
   WalnutAdminDecoratorFieldNumber,
+  WalnutAdminDecoratorFieldObject,
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
 import { WalnutAdminConstVerifyMethod } from '@walnut/contract/security'
+
+/**
+ * 设备级 pre-auth P-256 公钥（`pk1-`）登记片段：挂在既有 `/sign/challenge` + `/sign/initial`
+ * 的可选 `preAuthKey` 上（pre-auth B2 设计 §5.4）。`signature` 仅 `/initial` 需要（P-256 PoP）。
+ */
+export class SecuritySignPreAuthKeyDTO {
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { minLen: 1, maxLen: 32 },
+    swaggerOptions: {
+      description: 'device pre-auth P-256 key id (pk1-<16 base64url>; fingerprint-derived)',
+    },
+  })
+  kid: string
+
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { minLen: 1, maxLen: 16 },
+    swaggerOptions: { description: 'only ES256 is accepted' },
+  })
+  alg: string
+
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { minLen: 1, maxLen: 512 },
+    swaggerOptions: {
+      description: 'base64url(SPKI DER) of the device pre-auth P-256 public key',
+    },
+  })
+  publicKey: string
+
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { optional: true, minLen: 1, maxLen: 128 },
+    swaggerOptions: {
+      required: false,
+      description:
+        'P-256 PoP signature over walnut-preauth-key-pop-v1 (required on POST /security/sign/initial)',
+    },
+  })
+  signature: string
+}
 
 /**
  * `POST /security/sign/initial` 请求。
@@ -68,6 +107,20 @@ export class SecuritySignHandShakeRequestDTO {
     },
   })
   previousNonce?: string
+
+  /**
+   * 可选：同一次 RSA PoP 登记中一并登记设备级 pre-auth P-256 公钥（未登录 v3-pre 请求验签用）。
+   * 带此字段时须带 challengeId + nonce + `force=true`（RSA 已登记时）；P-256 PoP 失败 40099 且不写任何状态。
+   */
+  @WalnutAdminDecoratorFieldObject(SecuritySignPreAuthKeyDTO, {
+    validateOptions: { required: false, nestedWhenPresent: true },
+    swaggerOptions: {
+      required: false,
+      description:
+        'optional device pre-auth P-256 public key enrollment (kid/alg/publicKey/signature over the same RSA challenge)',
+    },
+  })
+  preAuthKey?: SecuritySignPreAuthKeyDTO
 }
 
 /** `POST /security/sign/challenge` 请求：PoP 挑战申请（不写公钥缓存，只落一次性挑战记录） */
@@ -87,6 +140,17 @@ export class SecuritySignChallengeRequestDTO {
     },
   })
   force: boolean
+
+  /** 可选：为同一次 RSA PoP 登记绑定设备级 pre-auth P-256 公钥（指纹写入 challenge 记录）。 */
+  @WalnutAdminDecoratorFieldObject(SecuritySignPreAuthKeyDTO, {
+    validateOptions: { required: false, nestedWhenPresent: true },
+    swaggerOptions: {
+      required: false,
+      description:
+        'optional device pre-auth P-256 public key (kid/alg/publicKey) to bind into this challenge',
+    },
+  })
+  preAuthKey?: SecuritySignPreAuthKeyDTO
 }
 
 /**
@@ -118,6 +182,18 @@ export class SecuritySignChallengeResponseDTO {
     swaggerOptions: { description: 'challenge expiry (epoch ms)' },
   })
   expiresAt: number
+
+  /**
+   * challenge 签发时刻（epoch ms）——pre-auth P-256 PoP 原文需要 `issuedAt` / `expiresAt` 两值；
+   * 既有客户端忽略该新增字段（仅当 `challenge` 请求带 `preAuthKey` 时用于构造 PoP 原文）。
+   */
+  @WalnutAdminDecoratorFieldNumber({
+    swaggerOptions: {
+      required: false,
+      description: 'challenge issue time (epoch ms); used by pre-auth P-256 PoP when preAuthKey is bound',
+    },
+  })
+  issuedAt?: number
 
   /**
    * R2-B：`force` 覆盖一把已登记且不同的公钥时，用**旧公钥**加密的 `previousNonce` 密文

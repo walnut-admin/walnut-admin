@@ -1,3 +1,4 @@
+import type { ErrorKind } from '@walnut/request/types'
 import { SecurityRoutes } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { MiniAppHttpError } from '@/http/http-client'
@@ -14,10 +15,14 @@ import {
  * 「需要用户恢复」；普通 40119（step-up）不能误判；availableMethods 原样归一。
  */
 
-function resetFailure(code: number, meta?: Record<string, unknown>): MiniAppHttpError {
+function resetFailure(
+  code: number,
+  meta?: Record<string, unknown>,
+  kind: ErrorKind = 'step-up',
+): MiniAppHttpError {
   return new MiniAppHttpError(code, `reset failed ${code}`, {
     path: SecurityRoutes.SIGN_RESET,
-    kind: 'step-up',
+    kind,
     ...(meta === undefined ? {} : { meta }),
   })
 }
@@ -101,5 +106,57 @@ describe('sign-recovery（miniapp）：reset 失败 → 恢复需求', () => {
       canUseInlineTotp(requirementFromSignResetFailure(40119, { availableMethods: ['sms'] })),
     ).toBe(false)
     expect(canUseInlineTotp(requirementFromSignResetFailure(40000))).toBe(false)
+  })
+
+  it('reset 的瞬态 transport / timeout / canceled / stale-session / code 0 不算恢复需求（不落闸不导航）', () => {
+    const transientKinds: ErrorKind[] = ['transport', 'timeout', 'canceled', 'stale-session']
+    for (const kind of transientKinds) {
+      expect(readSignRecoveryRequirement(resetFailure(0, undefined, kind))).toBeNull()
+      expect(readSignRecoveryRequirement(resetFailure(40119, undefined, kind))).toBeNull()
+    }
+    expect(
+      readSignRecoveryRequirement({ code: 0, path: SecurityRoutes.SIGN_RESET, kind: 'transport' }),
+    ).toBeNull()
+    expect(
+      isMiniAppSignRecoveryRequired({
+        code: 0,
+        path: SecurityRoutes.SIGN_RESET,
+        kind: 'transport',
+      }),
+    ).toBe(false)
+    // 业务码仍照常识别（排除的是瞬态 kind，不是正码）。
+    expect(readSignRecoveryRequirement(resetFailure(40119))).toMatchObject({
+      reason: 'step-up-required',
+      code: 40119,
+    })
+  })
+
+  it('/security/sign/initial 的 40099 旧 proof 失败 → old-key-proof-required；response-signature 不误判', () => {
+    const oldProof = new MiniAppHttpError(40099, 'previous private key proof is required', {
+      path: SecurityRoutes.SIGN_INITIAL,
+      kind: 'request-invalid',
+    })
+    expect(readSignRecoveryRequirement(oldProof)).toEqual({
+      reason: 'old-key-proof-required',
+      availableMethods: null,
+      code: 40099,
+    })
+    expect(isMiniAppSignRecoveryRequired(oldProof)).toBe(true)
+
+    // 响应完整性 fail-closed（40099 kind=response-signature）是篡改 / 失配信号，不是旧钥丢失 → 不触发重置。
+    const responseSign = new MiniAppHttpError(40099, '响应完整性校验失败，请重试', {
+      path: '/system/user/me/profile',
+      kind: 'response-signature',
+    })
+    expect(readSignRecoveryRequirement(responseSign)).toBeNull()
+    expect(isMiniAppSignRecoveryRequired(responseSign)).toBe(false)
+    expect(
+      readSignRecoveryRequirement(
+        new MiniAppHttpError(40099, '响应完整性校验失败，请重试', {
+          path: SecurityRoutes.SIGN_RESET,
+          kind: 'response-signature',
+        }),
+      ),
+    ).toBeNull()
   })
 })

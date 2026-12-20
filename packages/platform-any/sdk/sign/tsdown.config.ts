@@ -15,6 +15,7 @@ const alias = {
   '@walnut/utils/sign-raw': resolve(root, '../../utils-core/src/sign-raw.ts'),
   '@walnut/utils/sign-header': resolve(root, '../../utils-core/src/sign-header.ts'),
   '@walnut/contract/http': resolve(root, '../../contract/src/http.ts'),
+  '@walnut/contract/sign-v3': resolve(root, '../../contract/src/sign-v3.ts'),
 }
 
 const shared = {
@@ -39,6 +40,7 @@ export default defineConfig([
       'hmac-sha256': resolve(root, 'src/hmac-sha256.ts'),
       'native-session': resolve(root, 'src/native-session.ts'),
       nonce: resolve(root, 'src/nonce.ts'),
+      protocol: resolve(root, 'src/protocol.ts'),
       'sign-raw': resolve(root, 'src/sign-raw.ts'),
     },
     outDir: 'dist',

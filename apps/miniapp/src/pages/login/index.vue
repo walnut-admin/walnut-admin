@@ -5,7 +5,7 @@ import type { LoginMode } from './password-login'
 import type { AppAuthCapabilities } from '@/api/app-capabilities'
 import type { AuthCapabilities } from '@/api/auth-capabilities'
 import type { WdInputEvent } from '@/types/wot-events'
-import { OtpType } from '@walnut/contract'
+import { WalnutAdminConstAppResponseCode as Code, OtpType } from '@walnut/contract'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onLoad, onUnload, ref } from 'wevu'
 import { loadAppAuthCapabilities, shouldShowWechatLogin } from '@/api/app-capabilities'
@@ -21,8 +21,10 @@ import {
   sendOtpCode,
   toMiniAppOtpError,
 } from '@/api/otp'
+import { ensureMiniAppSessionKeyAfterLogin } from '@/api/session-key'
 import { loginWithWechat, toMiniAppWechatError } from '@/api/wechat'
 import PageShell from '@/components/PageShell/index.vue'
+import { MiniAppHttpError } from '@/http/http-client'
 import { t } from '@/i18n'
 import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
@@ -274,9 +276,22 @@ async function finishLogin(accessToken: string) {
     return
   }
 
+  const targetRoute = resolvePostLoginRoute(payload)
+  // 登录完成（非 MFA）→ 会话 P-256 登记（auto 选版）：recommended=3 时 ensureRegistered；
+  // off/observe 保持 v2；40127 / 非 fresh / required 下登记失败 → 已清会话，留在登录页重登。
+  if (targetRoute === HOME_ROUTE) {
+    const outcome = await ensureMiniAppSessionKeyAfterLogin()
+    if (outcome.status === 'relogin-required') {
+      throw new MiniAppHttpError(
+        Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+        '会话密钥登记失败，请重新登录。',
+        { kind: 'session-key' },
+      )
+    }
+  }
   // 登录换会话：立即重拉权限投影（失败自动回落 registry 默认，不阻塞跳转）。
   void refreshNavigation()
-  wx.reLaunch({ url: resolvePostLoginRoute(payload) })
+  wx.reLaunch({ url: targetRoute })
 }
 
 function startCountdown() {

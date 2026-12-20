@@ -6,6 +6,7 @@ import type {
   SessionSnapshot,
 } from '@walnut/request/types'
 import type { MobileSigningPort } from '@/crypto/mobile-crypto-session'
+import type { MobileSessionKeySession } from '@/crypto/session-key/session'
 import type { MobileAuthClient, MobileSessionClearedReason } from '@/session/auth-client'
 import type { SessionStore } from '@/session/session'
 import { AuthRoutes } from '@walnut/contract'
@@ -24,6 +25,11 @@ export interface MobileSessionBridgeDeps {
   request: <T = unknown>(config: BusinessFetchRequestConfig) => Promise<T>
   /** Round6 登录后 RSA 握手 + 浏览器式签名材料端口（替代旧 signKey 协调器）。 */
   signing: MobileSigningPort
+  /**
+   * Sign v3 会话 P-256 编排：登出时先 best-effort revoke 当前 key 再清会话。
+   * 缺省（旧单测）按无 v3 处理；生产组合根（fetch-client）必传。
+   */
+  sessionKey?: Pick<MobileSessionKeySession, 'revokeForLogout'>
   onCleared?: (reason: SessionClearedReason) => void
 }
 
@@ -48,7 +54,7 @@ export interface MobileSessionBridge {
  * 这里只把 SessionPort 的 ensureSignMaterial / invalidateSignMaterial 转发过去。
  */
 export function createMobileSessionBridge(deps: MobileSessionBridgeDeps): MobileSessionBridge {
-  const { store, now, request, signing, onCleared } = deps
+  const { store, now, request, signing, sessionKey, onCleared } = deps
 
   const authClient = createMobileAuthClient({
     store,
@@ -99,6 +105,13 @@ export function createMobileSessionBridge(deps: MobileSessionBridgeDeps): Mobile
   }
 
   async function signout(): Promise<void> {
+    // Sign v3：先 best-effort revoke 当前会话 P-256 key（已签名 DELETE，需在会话仍有效时发），
+    // 再清本地 key 记录；任何失败都不阻断登出（本地会话仍会清掉）。
+    try {
+      await sessionKey?.revokeForLogout()
+    } catch {
+      // best-effort：不阻塞撤 RT / 清本地会话。
+    }
     await revokeQuietly()
     // `'logout'`：SDK 清 step-up / 会话记录 + flush；事件不触发 onCleared（旧 signout 语义）。
     await authClient.clearSession('logout')

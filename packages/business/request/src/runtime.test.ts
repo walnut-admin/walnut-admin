@@ -562,6 +562,356 @@ describe('runtime：40112 / 40113 签名重放与耗尽', () => {
   })
 })
 
+describe('runtime：Sign v3 40125–40129（sessionKey / resign / terminal / business / signVersionFallback）', () => {
+  const V3 = {
+    required: Code.UNAUTHORIZED_SESSION_KEY_REQUIRED,
+    invalid: Code.UNAUTHORIZED_SESSION_KEY_INVALID,
+    revoked: Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+    challengeInvalid: Code.UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID,
+    unsupported: Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED,
+  } as const
+
+  it('40125 → sessionKeyHeal.ensure() 一次 → replay(sessionKey)；不失效 v2 材料、不 notify', async () => {
+    const ensure = vi.fn(async () => undefined)
+    const h = createHarness({ runtime: { sessionKeyHeal: { ensure } } })
+    const out = expectReplay(await h.runtime.interpret(envelope(V3.required), context()))
+    expect(out.kind).toBe('sessionKey')
+    expect(out.state.attempts.sessionKey).toBe(1)
+    expect(ensure).toHaveBeenCalledTimes(1)
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.effects.notify).not.toHaveBeenCalled()
+  })
+
+  it('持久 40125：ensure 只 1 次；耗尽不清态，notify 一次 + 抛错（kind=session-key）', async () => {
+    const ensure = vi.fn(async () => undefined)
+    const h = createHarness({ runtime: { sessionKeyHeal: { ensure } } })
+    const first = expectReplay(await h.runtime.interpret(envelope(V3.required), context()))
+    const error = await expectThrow(
+      h.runtime.interpret(envelope(V3.required), context({ state: first.state })),
+    )
+    expect(error.code).toBe(V3.required)
+    expect(error.kind).toBe('session-key')
+    expect(ensure).toHaveBeenCalledTimes(1)
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.onSessionExpired).not.toHaveBeenCalled()
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('40125 无 sessionKeyHeal 端口 → 不 ensure v2 材料、不重放、notify 一次', async () => {
+    const h = createHarness()
+    const error = await expectThrow(h.runtime.interpret(envelope(V3.required), context()))
+    expect(error.code).toBe(V3.required)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('40126 → 只重签一次（resign）；不 invalidate / 不 ensure 材料 / 不 notify；耗尽只 notify、不清态', async () => {
+    const h = createHarness()
+    const first = expectReplay(await h.runtime.interpret(envelope(V3.invalid), context()))
+    expect(first.kind).toBe('resign')
+    expect(first.state.attempts.resign).toBe(1)
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.effects.notify).not.toHaveBeenCalled()
+
+    const error = await expectThrow(
+      h.runtime.interpret(envelope(V3.invalid), context({ state: first.state })),
+    )
+    expect(error.code).toBe(V3.invalid)
+    expect(error.kind).toBe('signature')
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.onSessionExpired).not.toHaveBeenCalled()
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('请求级 retry 可收窄 v3 自愈：retry.resign=0 时 40126 不重放', async () => {
+    const h = createHarness()
+    const error = await expectThrow(
+      h.runtime.interpret(envelope(V3.invalid), context({ policy: { retry: { resign: 0 } } })),
+    )
+    expect(error.code).toBe(V3.invalid)
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('40127 → 终态 endReason=session-key-revoked（revoke=false）清态一次；不 notify', async () => {
+    const h = createHarness()
+    const error = await expectThrow(h.runtime.interpret(envelope(V3.revoked), context()))
+    expect(error.code).toBe(V3.revoked)
+    expect(error.kind).toBe('session-terminal')
+    expect(h.counters.clears).toBe(1)
+    expect(h.revoke).not.toHaveBeenCalled()
+    expect(h.effects.onSessionExpired).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'session-key-revoked' }),
+    )
+    expect(h.effects.notify).not.toHaveBeenCalled()
+  })
+
+  it('40127 rotation_in_progress → business（V3R-02）：不清会话 / 不 revoke / 不触发终态；notify 一次 + 抛错', async () => {
+    const h = createHarness()
+    const error = await expectThrow(
+      h.runtime.interpret(
+        envelope(V3.revoked, { meta: { reason: 'rotation_in_progress' } }),
+        context({ state: { ...sentState(), sentSignVersion: '3' as const } }),
+      ),
+    )
+    expect(error.code).toBe(V3.revoked)
+    expect(error.meta).toEqual({ reason: 'rotation_in_progress' })
+    expect(error.kind).toBe('business')
+    expect(h.counters.clears).toBe(0)
+    expect(h.revoke).not.toHaveBeenCalled()
+    expect(h.effects.onSessionExpired).not.toHaveBeenCalled()
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('40127 key_state_revoked（显式 reason）/ 缺 reason → 仍 terminal 清态', async () => {
+    for (const meta of [{ reason: 'key_state_revoked' }, undefined]) {
+      const h = createHarness()
+      const error = await expectThrow(
+        h.runtime.interpret(envelope(V3.revoked, meta === undefined ? {} : { meta }), context()),
+      )
+      expect(error.kind).toBe('session-terminal')
+      expect(h.counters.clears).toBe(1)
+      expect(h.effects.onSessionExpired).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: 'session-key-revoked' }),
+      )
+    }
+  })
+
+  it('40128 → business：不重放 / 不清态，notify 一次 + 抛错', async () => {
+    const h = createHarness()
+    const error = await expectThrow(h.runtime.interpret(envelope(V3.challengeInvalid), context()))
+    expect(error.code).toBe(V3.challengeInvalid)
+    expect(error.kind).toBe('business')
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('40129 → fallbackToV2()=true → replay(signVersionFallback) 一次；耗尽 / false → notify + 抛错、不清态', async () => {
+    const fallbackToV2 = vi.fn(async () => true)
+    const h = createHarness({ runtime: { signVersionFallback: { fallbackToV2 } } })
+    const first = expectReplay(await h.runtime.interpret(envelope(V3.unsupported), context()))
+    expect(first.kind).toBe('signVersionFallback')
+    expect(first.state.attempts.signVersionFallback).toBe(1)
+    expect(fallbackToV2).toHaveBeenCalledTimes(1)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.effects.notify).not.toHaveBeenCalled()
+
+    const error = await expectThrow(
+      h.runtime.interpret(envelope(V3.unsupported), context({ state: first.state })),
+    )
+    expect(error.code).toBe(V3.unsupported)
+    expect(error.kind).toBe('sign-version')
+    expect(fallbackToV2).toHaveBeenCalledTimes(1)
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+
+    const noSwitch = createHarness({
+      runtime: { signVersionFallback: { fallbackToV2: () => false } },
+    })
+    const refused = await expectThrow(
+      noSwitch.runtime.interpret(envelope(V3.unsupported), context()),
+    )
+    expect(refused.code).toBe(V3.unsupported)
+    expect(noSwitch.counters.clears).toBe(0)
+    expect(noSwitch.effects.notify).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('runtime：V3R-06 — v3 / v3-pre 请求收到 40112 → signVersionFallback 回 v2（不失效材料）', () => {
+  const v3State = (): RequestState => ({ ...sentState(), sentSignVersion: '3' })
+
+  it('sent v3 + 40112 → fallbackToV2({code:40112}) → replay(signVersionFallback) 一次；不 invalidate / 不 ensure / 不清态', async () => {
+    const fallbackToV2 = vi.fn(async () => true)
+    const h = createHarness({
+      admin: true,
+      runtime: { signVersionFallback: { fallbackToV2 } },
+    })
+    const first = expectReplay(
+      await h.runtime.interpret(
+        envelope(Code.UNAUTHORIZED_INVALID_SIGNATURE),
+        context({ state: v3State() }),
+      ),
+    )
+    expect(first.kind).toBe('signVersionFallback')
+    expect(first.state.attempts.signVersionFallback).toBe(1)
+    expect(fallbackToV2).toHaveBeenCalledExactlyOnceWith({
+      code: Code.UNAUTHORIZED_INVALID_SIGNATURE,
+    })
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.notify).not.toHaveBeenCalled()
+
+    // 重放仍 40112（预算已耗尽）→ 不再调用端口；notify + 抛 sign-version，仍不失效材料 / 不清态。
+    const error = await expectThrow(
+      h.runtime.interpret(
+        envelope(Code.UNAUTHORIZED_INVALID_SIGNATURE),
+        context({ state: first.state }),
+      ),
+    )
+    expect(error.code).toBe(Code.UNAUTHORIZED_INVALID_SIGNATURE)
+    expect(error.kind).toBe('sign-version')
+    expect(fallbackToV2).toHaveBeenCalledTimes(1)
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('sent v2 + 40112 → 原 v2 自愈不变（sign：invalidateSignMaterial + ensureSignMaterial(force) + 重放）', async () => {
+    const fallbackToV2 = vi.fn(async () => true)
+    const h = createHarness({
+      admin: true,
+      runtime: { signVersionFallback: { fallbackToV2 } },
+    })
+    const out = expectReplay(
+      await h.runtime.interpret(
+        envelope(Code.UNAUTHORIZED_INVALID_SIGNATURE),
+        context({ state: { ...sentState(), sentSignVersion: '2' } }),
+      ),
+    )
+    expect(out.kind).toBe('sign')
+    expect(fallbackToV2).not.toHaveBeenCalled()
+    expect(h.counters.invalidations).toBe(1)
+    expect(h.counters.ensures).toEqual([true])
+  })
+
+  it('sent v3 + 40112 + 端口拒绝（auto 关闭 / required）→ 不降级、不失效材料、不清态；notify + sign-version 错误', async () => {
+    const fallbackToV2 = vi.fn(async () => false)
+    const h = createHarness({
+      admin: true,
+      runtime: { signVersionFallback: { fallbackToV2 } },
+    })
+    const error = await expectThrow(
+      h.runtime.interpret(
+        envelope(Code.UNAUTHORIZED_INVALID_SIGNATURE),
+        context({ state: v3State() }),
+      ),
+    )
+    expect(error.code).toBe(Code.UNAUTHORIZED_INVALID_SIGNATURE)
+    expect(error.kind).toBe('sign-version')
+    expect(fallbackToV2).toHaveBeenCalledTimes(1)
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('端点 signRetry=none（生命周期端点）→ v3 40112 不进入 fallback、不失效材料；notify + 抛错', async () => {
+    const fallbackToV2 = vi.fn(async () => true)
+    const h = createHarness({
+      admin: true,
+      runtime: {
+        signVersionFallback: { fallbackToV2 },
+        endpoints: [{ path: '/x', policy: { signRetry: 'none' } }],
+      },
+    })
+    const error = await expectThrow(
+      h.runtime.interpret(
+        envelope(Code.UNAUTHORIZED_INVALID_SIGNATURE),
+        context({ path: '/x', state: v3State() }),
+      ),
+    )
+    expect(error.code).toBe(Code.UNAUTHORIZED_INVALID_SIGNATURE)
+    expect(fallbackToV2).not.toHaveBeenCalled()
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('sent v3 + 40112 on /auth/session-key/status → 不走 fallback（防各端 fallback 的 status 探针递归）', async () => {
+    const fallbackToV2 = vi.fn(async () => true)
+    const h = createHarness({
+      admin: true,
+      runtime: {
+        signVersionFallback: { fallbackToV2 },
+        endpoints: [
+          { path: AuthRoutes.SESSION_KEY_STATUS, policy: { signRetry: 'none', silent: true } },
+        ],
+      },
+    })
+    const error = await expectThrow(
+      h.runtime.interpret(
+        envelope(Code.UNAUTHORIZED_INVALID_SIGNATURE),
+        context({ path: AuthRoutes.SESSION_KEY_STATUS, state: v3State() }),
+      ),
+    )
+    expect(error.code).toBe(Code.UNAUTHORIZED_INVALID_SIGNATURE)
+    expect(fallbackToV2).not.toHaveBeenCalled()
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.notify).not.toHaveBeenCalled()
+  })
+})
+
+describe('runtime：sentSignVersion 记录（V3R-06 的 sent-scope 依据）', () => {
+  it('prepare 按本次 signer 返回记录 3 / 2 / undefined；重放降级为 v2 时清除上一轮 3', async () => {
+    const fake = createFakeSession({ token: 'AT1', version: 1 })
+    let mode: '3' | '2' | 'empty' | 'envelope-only' = '3'
+    const runtime = createBusinessRuntime({
+      profile: 'test',
+      session: fake.session,
+      effects: createEffects(),
+      revokeServerSession: vi.fn(async () => undefined),
+      signer: {
+        sign: (): Record<string, string> => {
+          if (mode === '3') {
+            return {
+              'X-Sign-Version': '3',
+              'X-Sign': `v3.sk1-${'A'.repeat(16)}.${'a'.repeat(86)}`,
+              'X-Timestamp': '1',
+              'X-Nonce': 'n',
+            }
+          }
+          if (mode === 'envelope-only') {
+            return {
+              'X-Sign': `v3.pk1-${'B'.repeat(16)}.${'b'.repeat(86)}`,
+              'X-Timestamp': '1',
+              'X-Nonce': 'n',
+            }
+          }
+          if (mode === '2') {
+            return {
+              'X-Sign-Version': '2',
+              'X-Sign': `v2.e1.${'a'.repeat(64)}`,
+              'X-Timestamp': '1',
+              'X-Nonce': 'n',
+            }
+          }
+          return { 'X-Sign': '', 'X-Timestamp': '1', 'X-Nonce': 'n' }
+        },
+      },
+    })
+    const draft: RequestDraft = { method: 'GET', url: '/x', path: '/x', headers: {}, policy: {} }
+
+    const p3 = await runtime.prepare(draft, createRequestState())
+    expect(p3.state.sentSignVersion).toBe('3')
+
+    // v3-pre（无版本头但 v3.pk1- 信封）同样记录 3。
+    mode = 'envelope-only'
+    const pPre = await runtime.prepare(draft, { ...p3.state })
+    expect(pPre.state.sentSignVersion).toBe('3')
+
+    // 40112 fallback 后重放：本次 signer 返回 v2 → 覆盖为 2（不能残留上一轮 3）。
+    mode = '2'
+    const p2 = await runtime.prepare(draft, { ...pPre.state })
+    expect(p2.state.sentSignVersion).toBe('2')
+
+    // 无密钥空签（无版本头 / 空 X-Sign）→ 清除字段（不是 v3）。
+    mode = 'empty'
+    const pEmpty = await runtime.prepare(draft, { ...p2.state })
+    expect(pEmpty.state.sentSignVersion).toBeUndefined()
+    expect('sentSignVersion' in pEmpty.state).toBe(false)
+  })
+})
+
 describe('runtime：40109 重复认证自愈（单飞 endSession + 预算）', () => {
   it('40109 → endSession(reason=duplicate-auth, revoke=true) → 清态 + 回调一次，不 notify', async () => {
     const h = createHarness()

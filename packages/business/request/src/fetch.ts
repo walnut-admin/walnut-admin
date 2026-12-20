@@ -424,6 +424,7 @@ export function createBusinessFetchClient(options: BusinessFetchOptions): Busine
           ...(sent.requestNonce === undefined ? {} : { requestNonce: sent.requestNonce }),
           ...(sent.requestKid === undefined ? {} : { requestKid: sent.requestKid }),
           requestSignV2: sent.requestSignV2,
+          ...(sent.requestSignV3 === undefined ? {} : { requestSignV3: sent.requestSignV3 }),
         },
         {
           method: prepared.draft.method,

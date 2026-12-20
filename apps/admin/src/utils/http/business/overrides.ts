@@ -7,6 +7,9 @@ import {
 } from '@walnut/contract'
 import { DUPLICATE_AUTH_HEALED_MESSAGE } from '../interceptors/response/duplicateAuth'
 
+/** 40127 非 rotation 终态文案（会话 P-256 key revoked / 不可恢复 → 清会话重登）。 */
+export const ADMIN_SESSION_KEY_REVOKED_MESSAGE = 'Session Key Revoked'
+
 /**
  * admin 旧 not-allowed 路由集合（与旧 `response/interceptor.ts` 的 `notAllowedErrorCodeMap` 同集合）。
  * 40605（设备不支持）只有**自愈失败回落**时才会走到 onForbidden；自愈成功会重放。
@@ -93,6 +96,19 @@ export const ADMIN_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
     code: Code.UNAUTHORIZED_RT_REUSE_DETECTED,
     message: getTerminalAuthErrorMessage(Code.UNAUTHORIZED_RT_REUSE_DETECTED),
   },
+  // V3R-02：40127 仅在非 rotation_in_progress 时是终态（key_state_revoked / already_registered /
+  // register_not_fresh / 缺 reason 等）；`rotation_in_progress` 是 rotate 的可回滚 / 可重试拒绝，
+  // 由 @walnut/request 定型为 business（不清会话），这里只给专用文案、不套终态文案。
+  {
+    code: Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+    when: ({ meta }) => meta?.reason === 'rotation_in_progress',
+    message: 'Rotation In Progress',
+  },
+  {
+    code: Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+    when: ({ meta }) => meta?.reason !== 'rotation_in_progress',
+    message: getTerminalAuthErrorMessage(Code.UNAUTHORIZED_SESSION_KEY_REVOKED),
+  },
   { code: Code.UNAUTHORIZED_MFA_REQUIRED, message: 'MFA Required' },
   { code: Code.UNAUTHORIZED_MFA_VERIFY_FAILED, message: 'MFA Verified' },
   { code: Code.UNAUTHORIZED_ACCOUNT_LOCKED, message: 'User Locked' },
@@ -146,4 +162,20 @@ export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
       silent: false,
     },
   },
+  // Sign v3（ADR 0055）：`/auth/session-key/*` 自身不参与 40125/40126/40129 自愈重放
+  // （challenge/register 走 SignFree；rotate/revoke 是签名请求，失败由 manager / 调用方收口），
+  // 防 ensure 内部请求再触发 heal 递归；40127 非 rotation 仍走 terminal（清会话回登录）。
+  ...[
+    AuthRoutes.SESSION_KEY,
+    AuthRoutes.SESSION_KEY_CHALLENGE,
+    AuthRoutes.SESSION_KEY_REGISTER,
+    AuthRoutes.SESSION_KEY_ROTATE,
+    AuthRoutes.SESSION_KEY_STATUS,
+  ].map((path): EndpointRule => ({
+    path,
+    policy: {
+      signRetry: 'none',
+      duplicateAuthHeal: 'none',
+    },
+  })),
 ]

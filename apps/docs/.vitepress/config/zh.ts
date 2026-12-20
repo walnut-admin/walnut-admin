@@ -338,6 +338,10 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '环境变量加密管理', link: '/content/monorepo/env-management' },
         { text: 'Worktree 环境初始化', link: '/content/monorepo/worktree' },
         {
+          text: 'Round12 交付与验证快照（V3 / pre-auth / E2E）',
+          link: '/content/monorepo/round12-v3-preauth-validation',
+        },
+        {
           text: '三端闭环验证手册（Web / Desktop / 小程序）',
           link: '/content/monorepo/three-end-closed-loop-verification',
         },

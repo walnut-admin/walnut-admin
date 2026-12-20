@@ -165,20 +165,34 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://www.walnut-admin.com/api/syste
 它检查什么（实现：`tooling/scripts/src/db/auth-readiness.ts`；输出只有计数 / 用户名 / userId / 槽位名 /
 env 指纹前 10 位，**不输出口令、密文、邮箱 / 手机号原文**）：
 
-| 判据                                                                                                                                                                                                                                           | 失败意味着什么                                                                                                        |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| PG 可达；`sys_user` / `sys_role` / `sys_user_role` / `sys_user_identity` 四张表存在                                                                                                                                                            | 连错库 / migration 没跑完（前面步骤本应保证，这里再兜一道）                                                           |
-| `sys_user_identity` 非空                                                                                                                                                                                                                       | 0 行 = 事故形态（登录必然 40103 `credential-missing`）                                                                |
-| 所有 `type='password'` 行复用 `db:credential-check` 口径：metadata=opaque-v1、当前 env 的 `USER_ID_ENCRYPTION_KEY` 可解、`USER_ID_HASH_SALT` 的 valueHash 自洽                                                                                 | 旧明文 / 旧格式 / 换过密钥 / valueHash 不一致的口令行（按输出「建议」逐账号用**当前 env** 重跑 `db:seed:pg --admin`） |
-| 内置角色 root / developer / admin 存在且启用（root/developer 为内置 safe role id）                                                                                                                                                             | seed 没把内置角色播进去（不属于「缺凭证」类，bootstrap 开关也不放行）                                                 |
-| root / developer / admin 账号存在、启用、realm=admin；绑定**且在登录时实际生效**对应角色（switchable 看 `current_role_id`，失效则回退按 role_id 排序的首个启用角色；combinable 取全部启用绑定）；root/developer 的用户与角色必须是内置 safe id | 账号 / 角色缺失、实际生效角色不对（例如 root 的 current_role 指向 admin）、或删除保护 / junction 审计认不出它         |
-| root 的 email / phone × login / security 四条身份齐全，verified + status=true，可被当前 `USER_ID_ENCRYPTION_KEY` 解密；login 行允许 legacy 原文 hash（登录查找本来就走 canonical → legacy 兼容）                                               | 邮箱 / 手机登录或敏感验证缺一条，或密钥不一致                                                                         |
-| **观察项（warn，不阻断）**：root/developer 角色绑到非内置账号；root 联系身份的 valueHash 与当前盐不一致（旧盐 / legacy 行）                                                                                                                    | 建议只读审计：`db:audit:junctions` / `db:audit:login-identifiers` 后人工复核 / 归一                                   |
+| 判据                                                                                                                                                                                                                                                                                                                                      | 失败意味着什么                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| PG 可达；`sys_user` / `sys_role` / `sys_user_role` / `sys_user_identity` 四张表存在                                                                                                                                                                                                                                                       | 连错库 / migration 没跑完（前面步骤本应保证，这里再兜一道）                                                                                  |
+| `sys_user_identity` 非空                                                                                                                                                                                                                                                                                                                  | 0 行 = 事故形态（登录必然 40103 `credential-missing`）                                                                                       |
+| 所有 `type='password'` 行复用 `db:credential-check` 口径：metadata=opaque-v1、当前 env 的 `USER_ID_ENCRYPTION_KEY` 可解、`USER_ID_HASH_SALT` 的 valueHash 自洽                                                                                                                                                                            | 旧明文 / 旧格式 / 换过密钥 / valueHash 不一致的口令行（按输出「建议」用**当前 env** 重写：`db:bootstrap-auth` / `db:seed:pg --admin`）       |
+| 内置角色 root / developer / admin 存在且启用（root/developer 为内置 safe role id）                                                                                                                                                                                                                                                        | seed 没把内置角色播进去（不属于「缺凭证」类，bootstrap 开关也不放行）                                                                        |
+| 生效角色策略：读 Policy Center `sys_policy_value` 的 `app.functional.role`（无行 → descriptor 默认 GLOBAL COMBINABLE；`scope=global` 用 `globalValue`；`scope=scope`（LOCAL）才用 `sys_user.role_mode`；**读失败 / 值非法 → fail-closed GLOBAL SWITCHABLE**，只 warn 并按最严格口径判）                                                   | 策略表不可读 / 值非法：只 warn，但生效角色按 GLOBAL SWITCHABLE 判（可能因此失败）；详见下方「生效角色口径」                                  |
+| root / developer / admin 账号存在、启用、realm=admin；绑定**且按 effectiveRoleMode 实际生效**对应角色（GLOBAL COMBINABLE → 全部启用绑定都生效、不看 `current_role_id`；GLOBAL SWITCHABLE 或 LOCAL+`role_mode=switchable` → 只看 `current_role_id`，失效回退按 role_id 排序的首个启用角色）；root/developer 的用户与角色必须是内置 safe id | 账号 / 角色缺失、当前 effectiveRoleMode 下必需角色未生效、或删除保护 / junction 审计认不出它；注意根因可能是策略而非口令，处置见输出「建议」 |
+| root 的 email / phone × login / security 四条身份齐全，verified + status=true，可被当前 `USER_ID_ENCRYPTION_KEY` 解密；login 行允许 legacy 原文 hash（登录查找本来就走 canonical → legacy 兼容）                                                                                                                                          | 邮箱 / 手机登录或敏感验证缺一条，或密钥不一致                                                                                                |
+| **观察项（warn，不阻断）**：root/developer 角色绑到非内置账号（**`demo.*` 按 Demo 数据平面设计除外**，只作 ok 说明）；root 联系身份的 valueHash 与当前盐不一致（旧盐 / legacy 行）                                                                                                                                                        | 建议只读审计：`db:audit:junctions` / `db:audit:login-identifiers` 后人工复核 / 归一（demo 绑定仍可在 audit 里看全量）                        |
 
 此外打印 `AUTH_OPAQUE_SECRET` / `USER_ID_ENCRYPTION_KEY` / `USER_ID_HASH_SALT` 的 **sha256 前 10 位 + 长度**，
 用于和「写入凭证时的 env」比对（2026-12-20 事故就是靠这组指纹发现生产与本机 `.env.production` 的
 `USER_ID_*` 不一致）。没有明文口令就无法重放 OPAQUE 握手：口令登录绑定 `AUTH_OPAQUE_SECRET` 的最终证明
 仍是 `db:seed:pg --admin` 的写后自验（同一份 env 走完整握手）与真实登录 / post-verify。
+
+**生效角色口径（与服务端 `effectiveRoleMode` 同源）**：readiness 不把 `sys_user.role_mode` 当「实际生效」。
+它读权威表 `sys_policy_value` 的 `app.functional.role`（与 `policy-center.registry.ts` 的 descriptor 同形状）：
+
+- 无行 → descriptor 默认 `scope=global / globalValue=combinable`：**默认 GLOBAL COMBINABLE，全部启用绑定角色都生效**，
+  `role_mode` / `current_role_id` 不参与（`root` 把 current_role 切到 admin 仍能拿到 root 权限，不再误红）；
+- `scope=global` → 用 `globalValue`；`scope=scope`（LOCAL）→ 才用 `sys_user.role_mode`；
+- 读 `sys_policy_value` 失败 / 行值非法（scope/globalValue/defaultRole 不合法）→ 服务端 app settings 缓存会
+  fail-closed 回落 **GLOBAL SWITCHABLE**（readiness 同样按此判，并给一条 policy warn；此时只取 `current_role_id`，
+  失效回退 role_id 首角色 —— 可能把「仅靠 COMBINABLE 才生效」的账号判红，符合保守方向）。
+- readiness 直接读 DB 权威表；服务端运行时读 Redis 投影。若投影尚未刷新/损坏，服务端会 fail-closed 到
+  GLOBAL SWITCHABLE（比 readiness 判定的 COMBINABLE 更严格）—— 以策略行与输出里的 policy 来源为准核对。
+  `db:bootstrap-auth` 会把三个账号的 `role_mode`/`current_role_id` 归一到各自角色，因此两种策略下都能通过。
 
 #### 新库首装凭证 bootstrap：默认严格，只有显式放行才过
 
@@ -194,42 +208,64 @@ env 指纹前 10 位，**不输出口令、密文、邮箱 / 手机号原文**�
   或 root / developer 已存在、或内置角色缺失 / 停用，仍严格失败。放行时该步输出
   `AUTH-READINESS BOOTSTRAP-WARN:` 标记，Summary 顶部有 WARNING 横幅并记录放行状态。
 - **放行后必须收尾**（这是部署窗口，不是长期豁免）：
-  1. 在生产 **backend 容器内**用生产 env（`/app/env-local/.env.production`，与后端运行时同一份）补齐：
-     root / developer / admin 账号（root/developer 用内置 safe user id）及 root/developer 角色绑定、
-     root 的 email/phone 的 login + security 四条 verified/status=true 身份行、三个账号的 OPAQUE 口令。
-     **root/developer 档案与 root 的联系身份不在仓库 seed 里**（demo 数据平面也不带）—— 按 2026-12-20
-     一次性修复的同口径补齐；内置 safe id 见 `apps/server/libs/const/src/role/index.ts`。
-     口令用与发版同一条命令、同一份生产 env 写入并自验：`db:seed:pg --admin <账号> --password <新口令>`
-     （需要先把该 tag 的 seed 资产与 `seed-tooling` 重新拷进 backend 容器，命令同上面
-     「Seed reference data on server」一步，额外带 `--admin` / `--password`）。
-     **不要**用本地旧 env 生成后再导入（`USER_ID_*` 指纹不一致时密文不可用）。
-  2. 重新跑一次**不带** `allow_auth_bootstrap`（默认 false）的 Deploy，`Verify login readiness on server`
-     必须全绿。
+  1. **在 backend 容器内跑 `db:bootstrap-auth`**（随 `seed-tooling` 下发；幂等、单事务）：用**当前生产 env**
+     补齐 root / developer（内置 safe user id）+ admin 账号、内置角色（root/developer safe role id）与角色绑定、
+     root 的 email/phone × login/security 四条 verified/status=true 身份、三个账号的 OPAQUE 口令；写完先对库里的
+     密文重放 OPAQUE 握手，再跑严格 readiness —— **全部通过才提交，否则整笔回滚**。`--dry-run` 只出计划；
+     秘密用 `--payload-stdin`（推荐，JSON）或 `--admin-password` / `--root-password` / `--developer-password` /
+     `--root-email` / `--root-phone` 提供（root/developer 口令缺省沿用 admin 口令）；输出只有用户名 / 槽位 /
+     动作 / env 指纹，**不回显口令、邮箱、手机号**。
+     **root/developer 档案与 root 的联系身份不在仓库 seed 里**（demo 数据平面也不带），由本命令补齐 —— 不要再用
+     不在仓的一次性脚本，也不要用本地旧 env 生成后再导入（`USER_ID_*` 指纹不一致时密文不可用）。
+  2. 重新跑一次**不带** `allow_auth_bootstrap`（默认 false）的 Deploy（或按下面命令跑严格 readiness），
+     `Verify login readiness on server` 必须全绿。
   3. 之后每次发版都会自动跑同一门禁；若仍是空凭证库会直接阻断（不会重复自动放行）。
 
-**手动复核**（不用等发版；在服务器上、backend 容器里执行同一份脚本）：
+**首装收尾 / 手动复核的完整容器内命令**（发版窗口结束后 `seed-tooling.tar.gz` 仍在部署目录；`Seed` 步骤收尾会
+清掉 `/app/seed-tooling`，这里重新拷入）：
 
 ```bash
 cd /home/ubuntu/walnut-admin/deploy
-# Seed 步骤收尾会清掉 /app/seed-tooling；seed-tooling.tar.gz 仍在部署目录，按需重新拷入：
+# 1) 把同一 tag 的 seed-tooling 解包并拷进 backend 容器
 rm -rf readiness-tooling && mkdir -p readiness-tooling && tar xzf seed-tooling.tar.gz -C readiness-tooling
 BID=$(docker compose ps -q backend)
 docker compose exec -T backend rm -rf /app/seed-tooling
 docker cp readiness-tooling/. "$BID":/app/seed-tooling/
-# 严格检查（与部署同口径；只读，不写库）
+
+# 2) 准备 bootstrap payload（JSON；不要进 shell history / git / 日志；用后立即删）
+#    {"rootPassword":"…","developerPassword":"…","adminPassword":"…","rootEmail":"…","rootPhone":"…"}
+cat > /tmp/auth-bootstrap.json <<'JSON'
+{ "rootPassword": "<root口令>", "developerPassword": "<developer口令>", "adminPassword": "<admin口令>", "rootEmail": "<root邮箱>", "rootPhone": "<root手机号>" }
+JSON
+chmod 600 /tmp/auth-bootstrap.json
+
+# 3) 先 dry-run 看计划（不写库），再执行（写后 OPAQUE 握手自验 + 严格 readiness 通过才提交）
+docker compose exec -T backend node /app/seed-tooling/bin/db-bootstrap-auth.ts \
+  --env-file /app/env-local/.env.production --payload-stdin --dry-run < /tmp/auth-bootstrap.json
+docker compose exec -T backend node /app/seed-tooling/bin/db-bootstrap-auth.ts \
+  --env-file /app/env-local/.env.production --payload-stdin < /tmp/auth-bootstrap.json
+rm -f /tmp/auth-bootstrap.json
+
+# 4) 严格 readiness 复验（与部署同口径；只读）——应当 AUTH-READINESS OK
 docker compose exec -T backend node /app/seed-tooling/bin/db-auth-readiness.ts \
   --env-file /app/env-local/.env.production
-# 新库首装窗口（只对干净空库有效）：
-docker compose exec -T backend node /app/seed-tooling/bin/db-auth-readiness.ts \
-  --env-file /app/env-local/.env.production --allow-bootstrap
 docker compose exec -T backend rm -rf /app/seed-tooling && rm -rf readiness-tooling
 ```
 
-本地（连 dev 库）等价命令：`pnpm walnut db:auth-readiness`（默认读
-`apps/server/env-local/.env.development`）；指定 env / 库：`pnpm walnut db:auth-readiness --env-file <env> --pg-db <db>`。
-它不替代 `db:credential-check`（后者是单点口令探针），但复用同一套口令判定并补上
-账号 / 生效角色 / 联系身份 / 空表检查。失败注解由 `Fetch failure verdict (annotation)` 从
-`/tmp/auth-readiness.log` 取回（`AUTH-READINESS FAILED:` 行会变成 `::error::`）。
+> `db:bootstrap-auth` 语义：会 upsert（并**覆盖**）root 的 email/phone 身份为 payload 里的值、重写三个账号口令；
+> 同 payload 重复运行幂等（第二次全部 `已就绪 / 已可用（未重写）`）。不改 `mfa_setup`（已绑 MFA 的 root 不会被重置）、
+> 不建 visitor、不删多余的 `sys_user_role` 绑定。若已有同名但非内置 safe id 的 root/developer，或角色 id 冲突，会
+> 拒绝并交给运维人工处理。写后严格 readiness 若因**其它行**（如 visitor 旧格式口令）失败，整笔回滚 —— 先按
+> readiness 输出修掉那些行再跑。也可用旗标（会短暂出现在 argv / `ps`，生产优先 stdin）：
+> `--admin-password <pw> [--root-password <pw>] [--developer-password <pw>] --root-email <email> --root-phone <phone>`。
+
+本地（连 dev 库）等价命令：`pnpm walnut db:auth-readiness`（默认读 `apps/server/env-local/.env.development`）；
+指定 env / 库：`--env-file <env> --pg-db <db>`。本机演练首装收尾：`pnpm walnut db:bootstrap-auth --dry-run --admin-password … --root-email … --root-phone …`
+（`--payload-stdin` 亦可；写的是环境里那份库，不要对生产/共享 dev 库随意跑）。
+readiness 不替代 `db:credential-check`（后者是单点口令探针），但复用同一套口令判定并补上
+账号 / 生效角色（effectiveRoleMode）/ 联系身份 / 空表检查。失败注解由 `Fetch failure verdict (annotation)` 从
+`/tmp/auth-readiness.log` 取回（`AUTH-READINESS FAILED:` 行会变成 `::error::`；且只在 readiness 步骤本次真的
+失败时才取，避免更早步骤失败时读到上一轮残留日志）。
 
 ### 发版数据顺序与 Demo 数据平面（Demo → Prod，每次发版自动跑）
 

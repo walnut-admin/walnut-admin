@@ -1,18 +1,33 @@
-import type { ApiPath, SecuritySignAesKey, SecuritySignChallenge } from '@walnut/api-types'
+import type {
+  ApiPath,
+  components,
+  SecuritySignAesKey,
+  SecuritySignChallenge,
+} from '@walnut/api-types'
 import type { IWalnutAdminConstVerifyMethod } from '@walnut/contract/security'
 import { SecurityRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 
+/** 设备级 pre-auth P-256 登记载荷（challenge 只带 kid/alg/publicKey；initial 另带 signature）。 */
+export type SecuritySignPreAuthKey = components['schemas']['SecuritySignPreAuthKeyDTO']
+export type SecuritySignPreAuthKeyPublic = Pick<SecuritySignPreAuthKey, 'kid' | 'alg' | 'publicKey'>
+
 /**
  * R2 PoP 第一步：申请一次性持有证明挑战（RSA-OAEP-SHA256 密文）。
  * 无副作用（不写公钥缓存）；`force` 只用于把挑战绑定到后续 initial 的 force 取值。
+ * pre-auth B2：可选 `preAuthKey` 把设备级 P-256 公钥指纹绑定进本次 challenge（响应含 `issuedAt`）。
  */
-export async function signChallengeAPI(rsaPubKey: string, force = false) {
+export async function signChallengeAPI(
+  rsaPubKey: string,
+  force = false,
+  preAuthKey?: SecuritySignPreAuthKeyPublic,
+) {
   return await getAppAxios().post<SecuritySignChallenge>({
     url: SecurityRoutes.SIGN_CHALLENGE satisfies ApiPath,
     data: {
       rsaPubKey,
       force,
+      ...(preAuthKey === undefined ? {} : { preAuthKey }),
     },
   })
 }
@@ -24,6 +39,8 @@ export interface SignInitialAPIInput {
   nonce: string
   /** R2-B：旧公钥 `previousChallenge` 解出的明文 nonce（仅换钥时出现） */
   previousNonce?: string
+  /** pre-auth B2：与本次 challenge 绑定一致的设备级 P-256 公钥 + PoP 签名 */
+  preAuthKey?: SecuritySignPreAuthKey
 }
 
 /**
@@ -40,6 +57,7 @@ export async function signInitialAPI(input: SignInitialAPIInput) {
       challengeId: input.challengeId,
       nonce: input.nonce,
       ...(input.previousNonce === undefined ? {} : { previousNonce: input.previousNonce }),
+      ...(input.preAuthKey === undefined ? {} : { preAuthKey: input.preAuthKey }),
     },
   })
 }

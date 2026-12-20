@@ -37,6 +37,7 @@
 | [Worktree](./worktree.md) | 新 worktree 补齐依赖 / 环境 |
 | [参考仓 Z 对比](./reference-repo-comparison.md) | 基建差异 |
 | [三端闭环验证](./three-end-closed-loop-verification.md) | 三件套证据 |
+| [Round12 交付与验证快照](./round12-v3-preauth-validation.md) | V3 / pre-auth / 运维总览的实施状态、测试读数与未验边界 |
 | [四端截图图库](./four-end-screenshot-gallery.md) | 四端基线 |
 | [四端演示视频](./four-end-video-demos.md) | 流程录屏 |
 | [架构待办事项](./architecture-todo.md) | 工程债 |

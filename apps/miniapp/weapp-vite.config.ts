@@ -18,6 +18,14 @@ export default defineConfig({
   build: {
     // 与 project.config.json 的 `miniprogramRoot` 保持一致；显式写出，不依赖 CLI 隐式推导。
     outDir: 'dist',
+    // 真 DevTools 增强编译（es6+enhance）把块级 let 降成 var，会与 minify 压成单字母的 weapp-vite
+    // 顶层 helper（e/t）撞名 → boot 失败；toplevel:false 让 helper 保留 __defProp/__exportAll。
+    // 构建后由 scripts/check-main-package-size.ts 机械校验；根因见 round12 报告 miniapp-e2e-fixes.md。
+    rolldownOptions: {
+      output: {
+        minify: { mangle: { toplevel: false } },
+      },
+    },
   },
   weapp: {
     srcRoot: 'src',

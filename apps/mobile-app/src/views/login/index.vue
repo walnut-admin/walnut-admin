@@ -11,6 +11,7 @@ import { useRouter } from 'vue-router'
 import {
   authCapabilitiesApi,
   deviceApi,
+  http,
   mfaApi,
   opaqueApi,
   otpApi,
@@ -293,6 +294,25 @@ async function signOutToLoginForm(): Promise<void> {
   }
 }
 
+/**
+ * Sign v3：登录 / MFA 完成后的会话 P-256 登记（`ensureRegistered(sid)`，fresh-login 由服务端判定）。
+ * 成功 → 后续已登录请求走 v3；40129(auto) → 静默继续 v2；其余失败 → 组合根已清会话，停在登录
+ * 表单提示重新登录（「失败 / 非 fresh 重登」）。绝不把「登记失败」当成已登录放行。
+ */
+async function ensureSessionKeyForLogin(): Promise<boolean> {
+  try {
+    await http.ensureSessionKeyAfterLogin()
+    return true
+  } catch {
+    step.value = 'login'
+    mfaCode.value = ''
+    mfaStatusPhase.value = 'checking'
+    info.value = ''
+    error.value = '会话安全初始化失败，请重新登录后再试。'
+    return false
+  }
+}
+
 async function completeLogin(session: StoredAuthSession): Promise<void> {
   // 新的登录会话（新 sid）：先清旧会话的 step-up 标记，避免换会话后沿用旧标记
   mfaStepUpTracker.clear()
@@ -319,6 +339,8 @@ async function completeLogin(session: StoredAuthSession): Promise<void> {
     return
   }
 
+  // 登录完成（无 MFA）：先登记会话 P-256 key，成功后才允许进首页。
+  if (!(await ensureSessionKeyForLogin())) return
   await router.replace({ name: 'home' })
 }
 
@@ -388,6 +410,8 @@ async function submitMfa(): Promise<void> {
       info.value = ''
       return
     }
+    // MFA 完成 = 登录完成：登记会话 P-256 key（fresh-login 窗口从首次登录起算）；失败回登录表单。
+    if (!(await ensureSessionKeyForLogin())) return
     const transition = resolveMfaVerifyTransition({ ok: true })
     error.value = transition.error
     info.value = transition.info

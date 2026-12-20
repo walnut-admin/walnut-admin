@@ -159,7 +159,17 @@ export function resolveEndpointPolicy(
 
 /** 请求级 `retry` / `heal` 可收窄端点策略，但不能把 lifecycle 端点放开。 */
 export function isRetryAllowed(
-  kind: 'refresh' | 'sign' | 'cap' | 'stepUp' | 'deviceReset' | 'crypto' | 'duplicateAuth',
+  kind:
+    | 'refresh'
+    | 'sign'
+    | 'sessionKey'
+    | 'resign'
+    | 'signVersionFallback'
+    | 'cap'
+    | 'stepUp'
+    | 'deviceReset'
+    | 'crypto'
+    | 'duplicateAuth',
   endpoint: EndpointPolicy,
   requestPolicy: {
     retry?: Partial<Record<string, 0 | 1>>
@@ -172,6 +182,11 @@ export function isRetryAllowed(
   const endpointFlagForKind: Partial<Record<typeof kind, EndpointFlag | undefined>> = {
     refresh: endpoint.refresh,
     sign: endpoint.signRetry,
+    // Sign v3 的三种自愈与 v2 请求签共用端点 `signRetry` 闸：sessionLifecycle / signKey 端点
+    // 一律 none（防 `/auth/session-key/*` 自身 40125/40126/40129 递归重试）。
+    sessionKey: endpoint.signRetry,
+    resign: endpoint.signRetry,
+    signVersionFallback: endpoint.signRetry,
     cap: endpoint.capRetry,
     stepUp: endpoint.stepUpRetry,
     deviceReset: endpoint.deviceResetRetry,

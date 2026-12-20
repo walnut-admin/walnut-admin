@@ -12,6 +12,7 @@ import { REPO_ROOT } from '../../lib/repo-root.ts'
 
 interface WorkflowStep {
   name?: string
+  id?: string
   uses?: string
   if?: string
   env?: Record<string, string>
@@ -119,7 +120,14 @@ describe('deploy.yml：失败注解与 Summary', () => {
   it('失败注解步骤取回 /tmp/auth-readiness.log，并把 AUTH-READINESS FAILED 转成 ::error::', () => {
     const fetchStep = step('Fetch failure verdict (annotation)')
     expect(fetchStep.if).toBe('failure()')
+    // readiness 日志只在 readiness 步骤本次 outcome=failure 时才取，避免更早步骤失败时读到
+    // 上一轮部署残留的 /tmp/auth-readiness.log 并误标成本次失败。
+    expect(step('Verify login readiness on server').id).toBe('verify_login_readiness')
+    expect(fetchStep.env?.READINESS_OUTCOME).toBe(ghExpr('steps.verify_login_readiness.outcome'))
     const run = fetchStep.run ?? ''
+    expect(run).toMatch(
+      /if \[ "\$\{READINESS_OUTCOME:-\}" = "failure" \]; then[\s\S]*?\/tmp\/auth-readiness\.log/,
+    )
     expect(run).toContain('/tmp/auth-readiness.log')
     expect(run).toContain('AUTH-READINESS FAILED')
     expect(run).toContain('AUTH-READINESS BOOTSTRAP-WARN')

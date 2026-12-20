@@ -9,6 +9,7 @@
  * LINK: apps/docs/src/zh-CN/content/plans/request-signing-hardening-plan.md §3.3.5
  */
 import type { ResponseSignCheck, ResponseSignOutcome, ResponseSignPort } from './types'
+import { SIGN_V3_ENVELOPE_PATTERN } from '@walnut/contract'
 import { isResponseSignRequired, ResponseHeaders } from '@walnut/contract/response-sign'
 import {
   base64ToBytes,
@@ -209,7 +210,8 @@ export function verifyResponseSignature(
   const header = input.responseSignHeader
   if (header === undefined || header === null || header.trim() === '') {
     const required =
-      input.requestSignV2 === true && isResponseSignRequired(input.method, input.path)
+      (input.requestSignV2 === true || input.requestSignV3 === true) &&
+      isResponseSignRequired(input.method, input.path)
     if (required) return { verified: false, failure: 'missing', reason: 'missing' }
     return { verified: false, failure: null }
   }
@@ -364,19 +366,43 @@ export function readHeaderValue(headers: unknown, name: string): string | undefi
 
 export interface SentResponseSignContext {
   readonly requestNonce?: string
+  /**
+   * 期望的响应 kid（`e<epoch>`）：v2 来自 `X-Sign` 信封；v3（`sk1-`）由本次请求 `X-Timestamp`
+   * 按服务端同一公式推导（`sign-v3.verifier.ts` 的 `signV2EpochForTimestamp`）。**不是** sk1 kid。
+   */
   readonly requestKid?: string
   readonly requestSignV2: boolean
+  /** 已发请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；响应仍 HMAC v2，但同样需验签。 */
+  readonly requestSignV3?: boolean
 }
 
 export const RESPONSE_SIGN_REQUEST_VERSION_HEADER = 'x-sign-version'
 export const REQUEST_SIGN_HEADER = 'x-sign'
 export const REQUEST_NONCE_HEADER = 'x-nonce'
+export const REQUEST_TIMESTAMP_HEADER = 'x-timestamp'
+
+/** 严格十进制请求时间戳（毫秒）：无符号 / 前导零 / 小数 / 空白 → null。 */
+function parseRequestTimestamp(value: string | undefined): number | null {
+  if (value === undefined || !/^(?:0|[1-9]\d*)$/.test(value)) return null
+  const parsed = Number(value)
+  return Number.isSafeInteger(parsed) ? parsed : null
+}
+
+/**
+ * 服务端响应签上下文 `kid = e<epoch>`、`epoch = floor(请求 X-Timestamp / 12h)`，与
+ * `sign-v3.verifier.ts` 的 `signV2EpochForTimestamp` / `signV2KidForEpoch` 同一公式
+ * （本文件边界只允许 sign-sdk 的 5 个纯原语，故不新增 import；`RESPONSE_SIGN_EPOCH_MS` 同值）。
+ */
+function responseKidForRequestTimestamp(timestamp: number): string | null {
+  const epoch = Math.floor(timestamp / RESPONSE_SIGN_EPOCH_MS)
+  return Number.isSafeInteger(epoch) && epoch >= 0 ? `e${epoch}` : null
+}
 
 /**
  * 从「实际发出的请求头」提取响应验签上下文：
- * - `requestSignV2`：`X-Sign` 是 `v2.<kid>.<hmac>` 信封（v2 dual / single 均算，dual 由本地 sessionKey 判定）；
- * - `requestKid`：请求信封里的 kid（响应 kid 必须与之一致）；
- * - `requestNonce`：原始 `X-Nonce`（响应签名绑定）。
+ * - `requestSignV2` / `requestSignV3`：v2 / v3 `sk1-` 信封均属「已签名请求」（白名单缺头 fail-closed）；
+ *   pre-auth `pk1-` / `v3-pre` 不要求响应签；
+ * - `requestKid` / `requestNonce`：期望响应 kid `e<epoch>`（v2 取信封；v3 由 `X-Timestamp` 推导）/ 原始 nonce。
  */
 export function readSentResponseSignContext(headers: unknown): SentResponseSignContext {
   const sign = readHeaderValue(headers, REQUEST_SIGN_HEADER)?.trim()
@@ -386,11 +412,22 @@ export function readSentResponseSignContext(headers: unknown): SentResponseSignC
   const v2Envelope = sign === undefined ? null : /^v2\.(e\d+)\.[0-9a-f]{64}$/.exec(sign)
   const requestSignV2 =
     v2Envelope !== null || (version === '2' && sign !== undefined && sign.startsWith('v2.'))
+  const v3Envelope = sign === undefined ? null : SIGN_V3_ENVELOPE_PATTERN.exec(sign)
+  const requestSignV3 = v3Envelope !== null
+
+  let requestKid: string | undefined = v2Envelope === null ? undefined : (v2Envelope[1] as string)
+  if (requestSignV3) {
+    const timestamp = parseRequestTimestamp(readHeaderValue(headers, REQUEST_TIMESTAMP_HEADER))
+    if (timestamp !== null) {
+      requestKid = responseKidForRequestTimestamp(timestamp) ?? undefined
+    }
+  }
 
   return {
     ...(nonce === undefined || nonce === '' ? {} : { requestNonce: nonce }),
-    ...(v2Envelope === null ? {} : { requestKid: v2Envelope[1] }),
+    ...(requestKid === undefined ? {} : { requestKid }),
     requestSignV2,
+    ...(requestSignV3 ? { requestSignV3: true } : {}),
   }
 }
 

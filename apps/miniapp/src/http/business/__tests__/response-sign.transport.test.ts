@@ -292,3 +292,59 @@ describe('miniapp 响应签名 transport：错误壳 / 非白名单', () => {
     })
   })
 })
+
+describe('miniapp 响应签名 transport：v3 请求上下文仍验 v2 响应签', () => {
+  function configForV3(path: string): Record<string, unknown> {
+    return {
+      url: path,
+      method: 'get',
+      headers: {
+        'X-Sign-Version': '3',
+        // v3 信封的 kid 是 sk1-…（不是响应 kid e<epoch>）；响应签仍是 v2 HMAC kResp。
+        'X-Sign': `v3.sk1-aaaaaaaaaaaaaaaa.${'b'.repeat(86)}`,
+        'X-Nonce': NONCE,
+        'X-Timestamp': String(Date.now()),
+        Authorization: 'Bearer at-current',
+      },
+      __walnutRawResponseBody: OK_BODY,
+    }
+  }
+
+  it('v3 请求 + 合法 v2 响应签（nonce 取本次 X-Nonce）→ 验签通过', async () => {
+    const { header } = signLive(OK_BODY)
+    await expect(
+      throughInterceptor(200, JSON.parse(OK_BODY), configForV3(WHITELIST_PATH), {
+        'x-response-sign': header,
+      }),
+    ).resolves.toEqual({ ok: true })
+  })
+
+  it('v3 请求 + 白名单缺头 → 40099 fail-closed（不再因 requestSignV2=false 而放过）', async () => {
+    const error = await rejection(
+      throughInterceptor(200, JSON.parse(OK_BODY), configForV3(WHITELIST_PATH)),
+    )
+    expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
+  })
+
+  it('v3 请求 + 篡改 body → 40099', async () => {
+    const { header } = signLive(OK_BODY)
+    const config = {
+      ...configForV3(WHITELIST_PATH),
+      __walnutRawResponseBody: OK_BODY.replace('"ok":true', '"ok":false'),
+    }
+    const error = await rejection(
+      throughInterceptor(200, JSON.parse(OK_BODY), config, { 'x-response-sign': header }),
+    )
+    expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
+  })
+
+  it('v3 请求 + 旧 nonce 签的响应 → 40099', async () => {
+    const { header } = signLive(OK_BODY, { nonce: 'f'.repeat(32) })
+    const error = await rejection(
+      throughInterceptor(200, JSON.parse(OK_BODY), configForV3(WHITELIST_PATH), {
+        'x-response-sign': header,
+      }),
+    )
+    expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
+  })
+})

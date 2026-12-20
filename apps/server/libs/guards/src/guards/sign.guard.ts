@@ -20,7 +20,11 @@ import { ConfigService } from '@nestjs/config'
 import { Reflector } from '@nestjs/core'
 import { AuthSessionService } from '@walnut-server/auth'
 import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
-import { AppTechCacheRsaService, AppTechCacheSignService } from '@walnut-server/cache'
+import {
+  AppTechCacheMfaService,
+  AppTechCacheRsaService,
+  AppTechCacheSignService,
+} from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
@@ -28,6 +32,8 @@ import { AppTechCookieService, getWalnutAdminCookieString } from '@walnut-server
 import {
   WalnutAdminExceptionExpiredSignature,
   WalnutAdminExceptionInvalidSignature,
+  WalnutAdminExceptionSessionKeyRequired,
+  WalnutAdminExceptionSignVersionUnsupported,
 } from '@walnut-server/exceptions/business/auth'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AuthMetricsService } from '@walnut-server/observability'
@@ -39,7 +45,9 @@ import {
 } from '@walnut-server/security/sign/sign-v2'
 import { AppTokenService } from '@walnut-server/token'
 import { digestLogIdentifier } from '@walnut-server/utils'
-import { Realm } from '@walnut/contract'
+import { Realm, WalnutAdminConstSignV3Mode, WalnutAdminConstSignV3Reason } from '@walnut/contract'
+import { resolveSignV3Mode } from '@walnut-server/const/app/sign-v3'
+import { parseSignV3Envelope, parseSignV3PreEnvelope } from '@walnut/sign-sdk/protocol'
 import {
   buildSignRaw,
   buildSignV2Raw,
@@ -54,7 +62,12 @@ import {
 } from '@walnut/utils/sign-raw'
 import isNil from 'lodash/isNil.js'
 import { resolveGuardRequestClientType } from './client-profile'
+import { resolveV2RequiredGrace } from './mfa-pending'
 import { resolveSignDeviceSource, resolveSignRequestProfile } from './sign-device-source'
+import { SignV3PreAuthVerifier } from './sign-v3-preauth.verifier'
+import type { IWalnutSignV3PreAuthContext } from './sign-v3-preauth.verifier'
+import { SignV3Verifier } from './sign-v3.verifier'
+import type { IWalnutSignV3RequestSignContext } from './sign-v3.verifier'
 
 export const WalnutAdminConstDecoratorSignFreeKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_SIGN_FREE')
 
@@ -76,7 +89,8 @@ function tagSignFailure<T extends Error>(error: T, reason: string): T {
 
 type WalnutAdminSignV2ExpressRequest = IWalnutAdminExpressRequest & {
   rawBody?: Buffer
-  walnutSignV2?: IWalnutSignV2RequestContext
+  walnutSignV2?: IWalnutSignV2RequestContext | IWalnutSignV3RequestSignContext
+  walnutSignV3Pre?: IWalnutSignV3PreAuthContext
 }
 
 /**
@@ -92,6 +106,8 @@ type WalnutAdminSignV2ExpressRequest = IWalnutAdminExpressRequest & {
 @Injectable()
 export class WalnutAdminGuardSign implements CanActivate {
   private readonly logger = new Logger(WalnutAdminGuardSign.name)
+  private readonly signV3Verifier: SignV3Verifier
+  private readonly signV3PreAuthVerifier: SignV3PreAuthVerifier
 
   // v1 时间戳容差（毫秒）
   private readonly TIMESTAMP_TOLERANCE_MS = 5 * 60 * 1000 // 5 分钟
@@ -117,7 +133,23 @@ export class WalnutAdminGuardSign implements CanActivate {
     /** 观测（可选）：v1/v2 与成功/拒绝原因分布；不记 path / raw / 签名 / 密钥。 */
     @Optional()
     private readonly authMetrics?: AuthMetricsService,
-  ) {}
+    /**
+     * MFA verified cache（可选）：`required` 下判定「本会话 MFA 是否已完成」的唯一服务端状态
+     * （AT `mfaVerified` 实为设备信任 `isTrusted`，不能当 MFA-pending 依据）。缺失 → fail-closed。
+     */
+    @Optional()
+    private readonly cacheMfaService?: AppTechCacheMfaService,
+  ) {
+    this.signV3Verifier = new SignV3Verifier(
+      this.configService,
+      this.authSessionService,
+      this.cacheSignService,
+    )
+    this.signV3PreAuthVerifier = new SignV3PreAuthVerifier(
+      this.configService,
+      this.cacheSignService,
+    )
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     // return true
@@ -190,11 +222,12 @@ export class WalnutAdminGuardSign implements CanActivate {
   ): Promise<boolean> {
     const profile = resolveSignRequestProfile(req)
     const config = this.getSignV2Config()
+    const v3Mode = this.getSignV3Mode()
     const path = this.businessPath(req)
     const versionHeader = this.readHeader(req, 'x-sign-version')
     const version = versionHeader ?? '1'
 
-    if (version !== '1' && version !== '2') {
+    if (version !== '1' && version !== '2' && version !== '3') {
       this.logReject(
         req,
         'unsupported_version',
@@ -212,6 +245,21 @@ export class WalnutAdminGuardSign implements CanActivate {
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
+    // v3：SIGN_V3_MODE=off（含回滚后）→ 40129（服务端明确告诉客户端「v3 不可用」；
+    // 与 40126 验签失败区分，唯一允许 auto 客户端重查 status 后回退 v2 的信号）。
+    if (version === '3' && v3Mode === WalnutAdminConstSignV3Mode.OFF) {
+      this.logReject(req, 'v3_disabled', version, clientType, path, profile.native)
+      this.authMetrics?.recordSignRequest({
+        version,
+        clientType,
+        result: 'rejected',
+        reason: 'v3_disabled',
+      })
+      throw new WalnutAdminExceptionSignVersionUnsupported({
+        meta: { reason: WalnutAdminConstSignV3Reason.V3_DISABLED },
+      })
+    }
+
     if (version === '2' && config.mode === 'off') {
       this.logReject(req, 'v2_disabled', version, clientType, path, profile.native)
       this.authMetrics?.recordSignRequest({
@@ -223,10 +271,65 @@ export class WalnutAdminGuardSign implements CanActivate {
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
-    if (version === '1' && isSignV2RequiredPath(path, config)) {
+    // 防降级：required 下已认证 v2 → 40125。唯一宽限必须由**服务端状态**判定（V3R-01）：
+    // 本会话尚无 sk1（state==='none'）+ fresh-login 5min 内 + 本会话 MFA 未完成（verified cache 未命中）；
+    // 不看 AT `mfaVerified`（其语义是设备信任 isTrusted）。LINK: v3-pre-auth-design.md §5.6
+    if (
+      version === '2' &&
+      req.user !== undefined &&
+      req.user !== null &&
+      v3Mode === WalnutAdminConstSignV3Mode.REQUIRED
+    ) {
+      const grace = await this.resolveRequiredV2Grace(req)
+      if (!grace.allow) {
+        this.logReject(req, 'v3_required', version, clientType, path, profile.native)
+        this.authMetrics?.recordSignRequest({
+          version,
+          clientType,
+          result: 'rejected',
+          reason: 'v3_required',
+        })
+        throw new WalnutAdminExceptionSessionKeyRequired({
+          meta: { reason: WalnutAdminConstSignV3Reason.V3_REQUIRED, graceReason: grace.reason },
+        })
+      }
+      this.logger.debug(
+        `Sign guard: required v2 grace allowed (${grace.reason}) client=${clientType} endpoint=${digestLogIdentifier(path)}`,
+      )
+    }
+
+    // pre-auth B2（required）：未登录匿名 v2 → 40125 `preauth_key_required`，新客户端应改用 v3-pre
+    // （`pk1-` + deviceId canonical）；off / observe / prefer 下匿名 v2 仍照旧可用。
+    if (
+      version === '2' &&
+      (req.user === undefined || req.user === null) &&
+      v3Mode === WalnutAdminConstSignV3Mode.REQUIRED
+    ) {
+      this.logReject(req, 'preauth_key_required', version, clientType, path, profile.native)
+      this.authMetrics?.recordSignRequest({
+        version,
+        clientType,
+        result: 'rejected',
+        reason: 'preauth_key_required',
+      })
+      throw new WalnutAdminExceptionSessionKeyRequired({
+        meta: { reason: WalnutAdminConstSignV3Reason.PREAUTH_KEY_REQUIRED },
+      })
+    }
+
+    // V3R-05：required 下任何 v1 都拒绝（不再依赖 v2 模式 / 高敏清单）；非 required 仍走 v2 既有
+    // `isSignV2RequiredPath` 语义（dual 高敏清单等）。
+    if (
+      version === '1' &&
+      (v3Mode === WalnutAdminConstSignV3Mode.REQUIRED || isSignV2RequiredPath(path, config))
+    ) {
+      const reason =
+        v3Mode === WalnutAdminConstSignV3Mode.REQUIRED
+          ? 'v1_rejected_required_v3'
+          : 'v1_rejected_required_v2_endpoint'
       this.logReject(
         req,
-        'v1_rejected_required_v2_endpoint',
+        reason,
         version,
         clientType,
         path,
@@ -236,7 +339,7 @@ export class WalnutAdminGuardSign implements CanActivate {
         version,
         clientType,
         result: 'rejected',
-        reason: 'v1_rejected_required_v2_endpoint',
+        reason,
       })
       throw new WalnutAdminExceptionInvalidSignature()
     }
@@ -245,7 +348,11 @@ export class WalnutAdminGuardSign implements CanActivate {
       const ok =
         version === '1'
           ? await this.verifyV1(req, clientType, profile, config)
-          : await this.verifyV2(req, clientType, profile, path)
+          : version === '2'
+            ? await this.verifyV2(req, clientType, profile, path)
+            : req.user !== undefined && req.user !== null
+              ? await this.verifyV3(req, clientType, profile, path)
+              : await this.verifyV3Pre(req, clientType, profile, path)
       this.authMetrics?.recordSignRequest({
         version,
         clientType,
@@ -254,14 +361,25 @@ export class WalnutAdminGuardSign implements CanActivate {
       })
       return ok
     } catch (error) {
-      const taggedReason = error instanceof Error ? signFailureReasons.get(error) : undefined
-      let reason = taggedReason ?? 'unknown'
-      if (error instanceof WalnutAdminExceptionExpiredSignature) {
-        reason = taggedReason ?? 'expired_or_time_window'
-        this.logReject(req, 'expired_or_time_window', version, clientType, path, profile.native)
-      } else if (error instanceof WalnutAdminExceptionInvalidSignature) {
-        reason = taggedReason ?? 'invalid_signature'
-        this.logReject(req, 'invalid_signature', version, clientType, path, profile.native)
+      let reason: string
+      if (version === '3') {
+        // v3：受控 reason 来自异常 meta.reason（40125–40129 / 40113）；越窗统一时间窗原因。
+        reason =
+          this.readFailureReason(error) ??
+          (error instanceof WalnutAdminExceptionExpiredSignature
+            ? 'timestamp_out_of_window'
+            : 'unknown')
+        this.logReject(req, reason, version, clientType, path, profile.native)
+      } else {
+        const taggedReason = error instanceof Error ? signFailureReasons.get(error) : undefined
+        reason = taggedReason ?? 'unknown'
+        if (error instanceof WalnutAdminExceptionExpiredSignature) {
+          reason = taggedReason ?? 'expired_or_time_window'
+          this.logReject(req, 'expired_or_time_window', version, clientType, path, profile.native)
+        } else if (error instanceof WalnutAdminExceptionInvalidSignature) {
+          reason = taggedReason ?? 'invalid_signature'
+          this.logReject(req, 'invalid_signature', version, clientType, path, profile.native)
+        }
       }
       this.authMetrics?.recordSignRequest({
         version,
@@ -271,6 +389,101 @@ export class WalnutAdminGuardSign implements CanActivate {
       })
       throw error
     }
+  }
+
+  /** 当前生效的 v3 模式（缺省 / 非法 → off；`SIGN_V2_MODE=off` → 强制 off）。 */
+  private getSignV3Mode() {
+    const v3 = this.configService.get<{ mode?: unknown }>('app.signV3')
+    const v2 = this.configService.get<{ mode?: unknown }>('app.signV2')
+    return resolveSignV3Mode(v3?.mode, typeof v2?.mode === 'string' ? v2.mode : undefined)
+  }
+
+  /**
+   * `required` 下已认证 v2 的唯一宽限判定（V3R-01）：读 `AuthSession` + 本会话 MFA verified cache。
+   * 任何读取失败 / 缺字段都 fail-closed（返回 allow=false），不因异常放行 v2。
+   */
+  private async resolveRequiredV2Grace(
+    req: IWalnutAdminExpressRequest,
+  ): Promise<{ allow: boolean; reason: string }> {
+    const user = req.user
+    if (
+      user === undefined ||
+      user === null ||
+      typeof user.userId !== 'string' ||
+      typeof user.sid !== 'string' ||
+      user.sid === ''
+    ) {
+      return { allow: false, reason: 'session_missing' }
+    }
+
+    const deviceResolution = resolveSignDeviceSource(req)
+    if (!deviceResolution.ok) return { allow: false, reason: 'session_missing' }
+    const { deviceId } = deviceResolution
+
+    let session: Awaited<ReturnType<AuthSessionService['getAuthSessionRecord']>> = null
+    try {
+      session = await this.authSessionService.getAuthSessionRecord(user.userId, deviceId, user.sid)
+    } catch {
+      return { allow: false, reason: 'session_missing' }
+    }
+
+    let mfaVerifiedCache: boolean | null | 'unavailable' = 'unavailable'
+    if (user.mfaSetup === false) {
+      mfaVerifiedCache = false
+    } else if (this.cacheMfaService !== undefined) {
+      try {
+        const verified = await this.cacheMfaService.getVerifiedCache(
+          user.userId,
+          deviceId,
+          user.sid,
+        )
+        mfaVerifiedCache = verified === true
+      } catch {
+        mfaVerifiedCache = 'unavailable'
+      }
+    }
+
+    return resolveV2RequiredGrace({
+      session,
+      now: Date.now(),
+      mfaSetup: user.mfaSetup,
+      mfaVerifiedCache,
+    })
+  }
+
+  /** 从 WalnutAdmin 异常响应体读受控 `meta.reason`（仅用于 v3 指标 / 日志分类）。 */
+  private readFailureReason(error: unknown): string | undefined {
+    if (!(error instanceof Error)) return undefined
+    const getResponse = (error as { getResponse?: () => unknown }).getResponse
+    if (typeof getResponse !== 'function') return undefined
+    try {
+      const response = getResponse.call(error) as { meta?: { reason?: unknown } } | undefined
+      return typeof response?.meta?.reason === 'string' ? response.meta.reason : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** v3 验签：委托独立 `SignV3Verifier`（不把 1025 行的 guard 再撑大）。 */
+  private async verifyV3(
+    req: IWalnutAdminExpressRequest,
+    clientType: IWalnutAdminClientType,
+    profile: ISignRequestProfile,
+    path: string,
+  ): Promise<boolean> {
+    await this.signV3Verifier.verify({ req, clientType, profile, path })
+    return true
+  }
+
+  /** v3-pre 验签（未登录 / `pk1-`）：委托独立 `SignV3PreAuthVerifier`；已认证请求绝不到这里。 */
+  private async verifyV3Pre(
+    req: IWalnutAdminExpressRequest,
+    clientType: IWalnutAdminClientType,
+    profile: ISignRequestProfile,
+    path: string,
+  ): Promise<boolean> {
+    await this.signV3PreAuthVerifier.verify({ req, clientType, profile, path })
+    return true
   }
 
   /** 业务路径（剥离 `/{prefix}/v{version}`、无 query；与 canonical path 同口径）。 */
@@ -306,8 +519,13 @@ export class WalnutAdminGuardSign implements CanActivate {
     let kid = '-'
     const sign = this.readHeader(req, 'x-sign')
     if (sign !== undefined) {
-      const parsed = parseSignV2Envelope(sign)
-      if (parsed !== null) kid = parsed.kid
+      if (version === '3') {
+        const parsed = parseSignV3Envelope(sign) ?? parseSignV3PreEnvelope(sign)
+        if (parsed !== null) kid = parsed.kid
+      } else {
+        const parsed = parseSignV2Envelope(sign)
+        if (parsed !== null) kid = parsed.kid
+      }
     }
     const endpoint = `${(req.method ?? 'GET').toUpperCase()} ${path === '' ? '/' : path}`
     this.logger.warn(

@@ -314,6 +314,49 @@ describe('verifyResponseSignature：白名单 / 缺头语义（fail-closed，不
     ).toEqual({ verified: false, failure: null })
   })
 
+  it('白名单 + v3 会话 key 请求缺头 → missing（fail-closed，响应仍 HMAC v2）', () => {
+    expect(
+      verifyResponseSignature(
+        {
+          ...base,
+          path: '/auth/keys',
+          requestSignV2: false,
+          requestSignV3: true,
+          responseSignHeader: undefined,
+        },
+        CREDS,
+        { now },
+      ),
+    ).toMatchObject({ verified: false, failure: 'missing' })
+  })
+
+  it('v3 请求的响应 kid 由请求 X-Timestamp 推导（e<epoch>）：合法通过 / 错 kid fail-closed', () => {
+    const responseSignHeader = serverSign({ bodyText: BODY_TEXT, nonce: NONCE, status: 200 })
+    const v3Check = {
+      ...base,
+      path: '/auth/keys',
+      requestSignV2: false,
+      requestSignV3: true,
+      responseSignHeader,
+    }
+    expect(verifyResponseSignature(v3Check, CREDS, { now })).toEqual({
+      verified: true,
+      failure: null,
+    })
+    // 响应 kid 不是本次请求时间戳对应的 epoch → kid-mismatch；不因 v3 请求跳过。
+    expect(
+      verifyResponseSignature({ ...v3Check, requestKid: `e${EPOCH + 1}` }, CREDS, { now }),
+    ).toMatchObject({ verified: false, failure: 'kid-mismatch' })
+    // 非白名单 v3 请求缺头仍不要求（仅带头才验）。
+    expect(
+      verifyResponseSignature(
+        { ...v3Check, path: '/system/user/list', responseSignHeader: undefined },
+        CREDS,
+        { now },
+      ),
+    ).toEqual({ verified: false, failure: null })
+  })
+
   it('非白名单 v2 请求缺头 → 跳过（普通 JSON 不签）', () => {
     expect(
       verifyResponseSignature(
@@ -428,6 +471,43 @@ describe('transport helpers：头读取 / 已发请求上下文 / axios 原始�
     })
 
     expect(readSentResponseSignContext(undefined)).toEqual({ requestSignV2: false })
+  })
+
+  it('readSentResponseSignContext：v3 sk1 信封 → 期望响应 kid 由 X-Timestamp 推导；pk1/v3-pre 不要求响应签', () => {
+    const v3Envelope = `v3.sk1-${'A'.repeat(16)}.${'a'.repeat(86)}`
+    expect(
+      readSentResponseSignContext({
+        'X-Sign-Version': '3',
+        'X-Sign': v3Envelope,
+        'X-Nonce': NONCE,
+        'X-Timestamp': String(NOW),
+      }),
+    ).toEqual({
+      requestNonce: NONCE,
+      requestKid: KID,
+      requestSignV2: false,
+      requestSignV3: true,
+    })
+
+    // 缺失 / 非法 X-Timestamp：仍标记 v3 签名请求（缺头 fail-closed），但不猜响应 kid。
+    expect(
+      readSentResponseSignContext({
+        'X-Sign-Version': '3',
+        'X-Sign': v3Envelope,
+        'X-Nonce': NONCE,
+        'X-Timestamp': 'not-a-timestamp',
+      }),
+    ).toEqual({ requestNonce: NONCE, requestSignV2: false, requestSignV3: true })
+
+    // pre-auth pk1（v3-pre）不产生响应签：不要求、不推导 e<epoch>。
+    expect(
+      readSentResponseSignContext({
+        'X-Sign-Version': '3',
+        'X-Sign': `v3.pk1-${'B'.repeat(16)}.${'b'.repeat(86)}`,
+        'X-Nonce': NONCE,
+        'X-Timestamp': String(NOW),
+      }),
+    ).toEqual({ requestNonce: NONCE, requestSignV2: false })
   })
 
   it('installAxiosRawBodyCapture：先记录原始字符串，再沿用既有 JSON.parse 链', () => {

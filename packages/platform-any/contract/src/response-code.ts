@@ -129,6 +129,38 @@ export const WalnutAdminConstAppResponseCode = {
   UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED: 40123,
   /** 旧 RT jti 在轮换后被重放：撤销该设备全部会话并告警 */
   UNAUTHORIZED_RT_REUSE_DETECTED: 40124,
+  // ----- Sign v3（每会话 P-256 / ES256）-----
+  // 行为分类不可合并：40125（升级/登记后重试）≠ 40126（只重签）≠ 40127（重登）≠ 40128（换 challenge 重试）≠ 40129（回退 v2）；v2 的 40112/40113 语义不变。
+  // LINK: apps/docs/src/zh-CN/content/adr/0055-session-p256-v3-request-signing.md §4.6
+  /**
+   * 需要会话 P-256 签名 key（v3）：已认证 v2 但 `SIGN_V3_MODE=required`；v3 请求但会话
+   * `sessionKeys` 缺省 / `none`；或缺少已认证 `sid`。客户端：`ensure()` 登记后重签 v3 重放一次
+   * （不得降级 v2）；无法登记 / 仍失败则展示错误（required 下清会话重登）。
+   */
+  UNAUTHORIZED_SESSION_KEY_REQUIRED: 40125,
+  /**
+   * v3 验签失败：信封 / 版本头 / 旧头混用 / kid 未知或过期 / ECDSA 签名 / body / sid / UA /
+   * nonce 重放等。客户端：同一 key 用新 timestamp + 新 nonce **只重签一次**；不换 key、
+   * 不重取设备材料、不降级 v2、不清会话。
+   */
+  UNAUTHORIZED_SESSION_KEY_INVALID: 40126,
+  /**
+   * 会话 key 状态不允许：`state=revoked`、登记冲突（已有不同 active key）、非 fresh-login、
+   * rotate 状态不允许等。客户端：终态清 key + 清会话回登录（不自动重试、不降级）。
+   */
+  UNAUTHORIZED_SESSION_KEY_REVOKED: 40127,
+  /**
+   * 登记 / 轮换的 challenge 或 PoP 材料无效：challenge 不存在 / 过期 / 已用 / 绑定不符；
+   * kid 与 SPKI 不一致；alg 非 ES256；SPKI 非法；PoP 签名错误；rotate 旧钥 proof 缺失 / 错误。
+   * 客户端：重新 challenge + 重签 PoP 重试一次；仍失败展示错误（不直接清会话）。
+   */
+  UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID: 40128,
+  /**
+   * 客户端发 v3 但服务端 `SIGN_V3_MODE=off`（含回滚后）；未知版本仍沿用既有 40112。
+   * 仅 `SIGN_VERSION=auto` 时查 status 切 v2 重放一次（唯一 v3→v2 自动回退）；
+   * `force=3` / required 下报错。
+   */
+  UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED: 40129,
 
   // ----- 微信小程序（app realm）-----
   /** 微信 code / 手机号 quick-verify code 无效、过期或已使用（含 errcode 40029 / 40163） */

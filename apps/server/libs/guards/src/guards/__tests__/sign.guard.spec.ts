@@ -6,6 +6,8 @@ import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import {
   WalnutAdminExceptionExpiredSignature,
   WalnutAdminExceptionInvalidSignature,
+  WalnutAdminExceptionSessionKeyRequired,
+  WalnutAdminExceptionSignVersionUnsupported,
 } from '@walnut-server/exceptions/business/auth'
 import { buildSignRaw, buildSignV2Raw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { describe, expect, it, vi } from 'vitest'
@@ -36,6 +38,9 @@ interface SignGuardMocks {
   getAesKeyCache: ReturnType<typeof vi.fn>
   setNonceCache: ReturnType<typeof vi.fn>
   setNonceCacheV2: ReturnType<typeof vi.fn>
+  setNonceCacheV3: ReturnType<typeof vi.fn>
+  setNonceCacheV3Pre: ReturnType<typeof vi.fn>
+  getPreAuthKeyCache: ReturnType<typeof vi.fn>
   deriveApiSignKey: ReturnType<typeof vi.fn>
   getAuthSessionKeyHash: ReturnType<typeof vi.fn>
   runWithLock: ReturnType<typeof vi.fn>
@@ -58,6 +63,14 @@ interface CreateGuardOptions {
    * - 对象 = 原样透传（显式 dual / observe / required / off 用例）。
    */
   signV2?: { mode?: string; requiredPaths?: string[]; shadowSampleRate?: number } | null
+  /** app.signV3（缺省 = off：拒 v3 → 40129）。 */
+  signV3?: { mode?: string } | null
+  /** getAuthSessionRecord 返回值（required 宽限判定；缺省 null）。 */
+  session?: { createdAt?: number; sessionKeys?: { state?: string } } | null
+  /** 本会话 MFA verified cache：true = 已完成；false/null = 未完成；'throw' = 读失败。 */
+  mfaVerifiedCache?: boolean | null | 'throw'
+  /** 不注入 cacheMfaService（模拟 DI 缺失 → fail-closed）。 */
+  skipMfaCache?: boolean
 }
 
 function createGuard(options: CreateGuardOptions = {}): {
@@ -70,6 +83,16 @@ function createGuard(options: CreateGuardOptions = {}): {
     getAesKeyCache: vi.fn(async () => (options.aesKey === undefined ? AES_KEY : options.aesKey)),
     setNonceCache: vi.fn(async () => options.nonceRecorded ?? true),
     setNonceCacheV2: vi.fn(async () => options.nonceV2Recorded ?? true),
+    setNonceCacheV3: vi.fn(async () => true),
+    setNonceCacheV3Pre: vi.fn(async () => true),
+    getPreAuthKeyCache: vi.fn(async () => null),
+    getAuthSessionRecord: vi.fn(async () =>
+      options.session === undefined ? null : options.session,
+    ),
+    getVerifiedCache: vi.fn(async () => {
+      if (options.mfaVerifiedCache === 'throw') throw new Error('mfa cache down')
+      return options.mfaVerifiedCache === true
+    }),
     deriveApiSignKey: vi.fn(async () =>
       options.deriveKey === undefined ? NATIVE_DERIVED_KEY : options.deriveKey,
     ),
@@ -89,6 +112,9 @@ function createGuard(options: CreateGuardOptions = {}): {
       if (key === 'app.signV2') {
         return options.signV2 === null ? undefined : (options.signV2 ?? { mode: 'dual' })
       }
+      if (key === 'app.signV3') {
+        return options.signV3 === null ? undefined : options.signV3
+      }
       return undefined
     },
   }
@@ -102,17 +128,25 @@ function createGuard(options: CreateGuardOptions = {}): {
       getAesKeyCache: mocks.getAesKeyCache,
       setNonceCache: mocks.setNonceCache,
       setNonceCacheV2: mocks.setNonceCacheV2,
+      setNonceCacheV3: mocks.setNonceCacheV3,
+      setNonceCacheV3Pre: mocks.setNonceCacheV3Pre,
+      getPreAuthKeyCache: mocks.getPreAuthKeyCache,
     } as never,
     cookieService as never,
     cacheRsaService as never,
     {
       deriveApiSignKey: mocks.deriveApiSignKey,
       getAuthSessionKeyHash: mocks.getAuthSessionKeyHash,
+      getAuthSessionRecord: mocks.getAuthSessionRecord,
     } as never,
     configService as never,
     { runWithLock: mocks.runWithLock } as never,
     tokenService as never,
     options.authPolicyService as never,
+    undefined,
+    options.skipMfaCache === true
+      ? undefined
+      : ({ getVerifiedCache: mocks.getVerifiedCache } as never),
   )
 
   return { guard, mocks }
@@ -695,7 +729,12 @@ describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => 
   const EPOCH_MS = 12 * 60 * 60 * 1000
 
   interface V2ContextOptions {
-    user?: { userId: string; sid: string } | null
+    user?: {
+      userId: string
+      sid: string
+      mfaVerified?: boolean
+      mfaSetup?: boolean
+    } | null
     nativeClientType?: 'miniapp' | 'mobile-app'
     method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
     path?: string
@@ -1056,7 +1095,7 @@ describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => 
 
   it('版本 / 形态不一致与未知版本一律 40112；不静默降级 v1、不消费 nonce', async () => {
     const cases: V2ContextOptions[] = [
-      { versionHeader: '3' },
+      { versionHeader: '4' },
       { versionHeader: '02' },
       { versionHeader: '2.0' },
       { versionHeader: '2', signOverride: 'a'.repeat(64) },
@@ -1072,6 +1111,178 @@ describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => 
         WalnutAdminExceptionInvalidSignature,
       )
       expect(mocks.setNonceCacheV2).not.toHaveBeenCalled()
+    }
+  })
+
+  it('v3 版本分派：SIGN_V3_MODE 缺省（off）→ 40129 v3_disabled（不是 40112；不消费 nonce）', async () => {
+    const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+    const { context } = buildV2Context({
+      user: { userId: 'u', sid: 's' },
+      versionHeader: '3',
+      signOverride: `v3.sk1-AAAAAAAAAAAAAAAA.${'A'.repeat(86)}`,
+    })
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionSignVersionUnsupported,
+    )
+    expect(mocks.setNonceCacheV3).not.toHaveBeenCalled()
+    expect(mocks.setNonceCacheV2).not.toHaveBeenCalled()
+  })
+
+  it('required 防降级（V3R-01 服务端状态口径）：仅 fresh pending 放行；post-MFA untrusted / active key / 超 5min / 缺 session / 缓存不可用 → 40125', async () => {
+    const required = { signV3: { mode: 'required' }, signV2: { mode: 'required' } }
+    const now = Date.now()
+    const freshNone = { createdAt: now - 30_000, sessionKeys: { state: 'none' } }
+    const userPending = { userId: 'u', sid: 's', mfaVerified: false, mfaSetup: true }
+
+    // 1) V3R-01 核心：MFA 已完成（verified cache 命中）但 AT mfaVerified=false（设备不信任）→ 40125
+    const postMfa = buildV2Context({ user: userPending })
+    const postMfaGuard = createGuard({
+      ...required,
+      signTicketCache: SIGN_TICKET,
+      session: freshNone,
+      mfaVerifiedCache: true,
+    })
+    await expect(postMfaGuard.guard.canActivate(postMfa.context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionSessionKeyRequired,
+    )
+    expect(postMfaGuard.mocks.setNonceCacheV2).not.toHaveBeenCalled()
+
+    // 2) 已登记 sk1（state active）+ mfaVerified=false → 不看 claims，state 直接拒 → 40125
+    const activeKey = buildV2Context({ user: userPending })
+    await expect(
+      createGuard({
+        ...required,
+        signTicketCache: SIGN_TICKET,
+        session: { createdAt: now, sessionKeys: { state: 'active' } },
+        mfaVerifiedCache: false,
+      }).guard.canActivate(activeKey.context),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionSessionKeyRequired)
+
+    // 3) pending 超过 5min → 40125（refresh 不续期 createdAt）
+    const stale = buildV2Context({ user: userPending })
+    await expect(
+      createGuard({
+        ...required,
+        signTicketCache: SIGN_TICKET,
+        session: { createdAt: now - 6 * 60_000, sessionKeys: { state: 'none' } },
+        mfaVerifiedCache: false,
+      }).guard.canActivate(stale.context),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionSessionKeyRequired)
+
+    // 4) 缺 session → 40125
+    await expect(
+      createGuard({
+        ...required,
+        signTicketCache: SIGN_TICKET,
+        session: null,
+        mfaVerifiedCache: false,
+      }).guard.canActivate(stale.context),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionSessionKeyRequired)
+
+    // 5) MFA 已启用但 verified cache 不可用 / 读失败 / 未注入 → fail-closed 40125
+    const pending = buildV2Context({ user: userPending })
+    await expect(
+      createGuard({
+        ...required,
+        signTicketCache: SIGN_TICKET,
+        session: freshNone,
+        skipMfaCache: true,
+      }).guard.canActivate(pending.context),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionSessionKeyRequired)
+    await expect(
+      createGuard({
+        ...required,
+        signTicketCache: SIGN_TICKET,
+        session: freshNone,
+        mfaVerifiedCache: 'throw',
+      }).guard.canActivate(pending.context),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionSessionKeyRequired)
+
+    // 6) 唯一宽限：fresh pending（state none + 5min 内 + 本会话 MFA 未完成）→ v2 放行
+    const pendingGuard = createGuard({
+      ...required,
+      signTicketCache: SIGN_TICKET,
+      session: freshNone,
+      mfaVerifiedCache: false,
+    })
+    await expect(pendingGuard.guard.canActivate(pending.context)).resolves.toBe(true)
+    expect(pendingGuard.mocks.setNonceCacheV2).toHaveBeenCalledTimes(1)
+
+    // 7) 未启用 MFA（mfaSetup=false）：fresh + state none 的短暂登记窗口仍放行（缓存不可用也可）
+    const noMfa = buildV2Context({
+      user: { userId: 'u', sid: 's', mfaVerified: false, mfaSetup: false },
+    })
+    await expect(
+      createGuard({
+        ...required,
+        signTicketCache: SIGN_TICKET,
+        session: freshNone,
+        skipMfaCache: true,
+      }).guard.canActivate(noMfa.context),
+    ).resolves.toBe(true)
+
+    // 8) AT mfaVerified=true（设备信任）不再是放行依据：缓存命中 / state active 仍按服务端状态拒
+    const trusted = buildV2Context({
+      user: { userId: 'u', sid: 's', mfaVerified: true, mfaSetup: true },
+    })
+    await expect(
+      createGuard({
+        ...required,
+        signTicketCache: SIGN_TICKET,
+        session: freshNone,
+        mfaVerifiedCache: true,
+      }).guard.canActivate(trusted.context),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionSessionKeyRequired)
+
+    // 9) pre-auth B2：required 下匿名 v2 → 40125 preauth_key_required（不走 session / MFA 判定）
+    const anon = buildV2Context({ user: null })
+    await expect(
+      createGuard({ ...required, signTicketCache: SIGN_TICKET }).guard.canActivate(anon.context),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionSessionKeyRequired)
+  })
+
+  it('v3r-05：required 下 v1 一律 40112（即使 SIGN_V2_MODE=dual/observe）；非 required dual 仍按既有清单', async () => {
+    // required + v2 dual / observe / required：v1 都被 v3 required 封堵
+    for (const mode of ['dual', 'observe', 'required']) {
+      const context = createContext()
+      const request = context.switchToHttp().getRequest<{ headers: Record<string, string> }>()
+      Object.assign(request.headers, browserSingleFactorHeaders())
+      const { guard, mocks } = createGuard({
+        signV3: { mode: 'required' },
+        signV2: { mode },
+        signTicketCache: SIGN_TICKET,
+      })
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionInvalidSignature,
+      )
+      expect(mocks.setNonceCache).not.toHaveBeenCalled()
+    }
+
+    // 对照：v3 off + v2 dual 下，同一 v1 请求照旧通过（历史双读语义不变）
+    {
+      const context = createContext()
+      const request = context.switchToHttp().getRequest<{ headers: Record<string, string> }>()
+      Object.assign(request.headers, browserSingleFactorHeaders())
+      const { guard } = createGuard({
+        signV3: { mode: 'off' },
+        signV2: { mode: 'dual' },
+        signTicketCache: SIGN_TICKET,
+      })
+      await expect(guard.canActivate(context)).resolves.toBe(true)
+    }
+
+    // V3R-05 大小写/空白：`' OFF '` 归一为 v2 off → 强制 v3 off（与显式 'off' 同口径；
+    // v2-off 回滚模式下 v1 恢复可用是既定语义，不再是「required 被绕过」）。
+    for (const rawV2 of ['off', ' OFF ', 'Off']) {
+      const context = createContext()
+      const request = context.switchToHttp().getRequest<{ headers: Record<string, string> }>()
+      Object.assign(request.headers, browserSingleFactorHeaders())
+      const { guard } = createGuard({
+        signV3: { mode: 'required' },
+        signV2: { mode: rawV2 },
+        signTicketCache: SIGN_TICKET,
+      })
+      await expect(guard.canActivate(context)).resolves.toBe(true)
     }
   })
 

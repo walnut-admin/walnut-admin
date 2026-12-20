@@ -90,6 +90,12 @@ export const WalnutAdminAuthAuditEvent = {
    */
   SIGN_KEY_RESET: 'sign_key_reset',
   /**
+   * Sign v3 会话 P-256 公钥生命周期（Round12）：challenge / register / rotate / revoke。
+   * 字段：userId / actorId / realm / clientType / deviceId / sessionId / reason / meta
+   * （stage、kid、previousKid、retiredAt）。**不记** SPKI 全文、challenge、签名、私钥。
+   */
+  SESSION_KEY: 'session_key',
+  /**
    * 敏感操作前的再认证（旧口令 OPAQUE / 绑定 OTP）。成功与失败都记录：
    * userId / realm / clientType / deviceId / sessionId / reason（`opaque-reauth` / `otp-reauth`）/ factor；
    * 不记录口令、OTP 验证码、再认证票据原文或错误详情。

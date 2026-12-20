@@ -48,6 +48,11 @@ export const SIGN_FREE_URLS: ReadonlySet<string> = new Set([
   SecurityRoutes.SIGN_RESET,
   SecurityRoutes.RSA_PUBLIC_KEY,
   SystemEndpointRoutes.DEVICE_INITIAL,
+  // 会话 P-256（Sign v3）登记 / 能力：challenge / register / status 是 SignFree（尚无可用 v3 key
+  // 或只读能力）；rotate / DELETE `/auth/session-key` 仍是正常签名请求（用当前 active key 签）。
+  AuthRoutes.SESSION_KEY_CHALLENGE,
+  AuthRoutes.SESSION_KEY_REGISTER,
+  AuthRoutes.SESSION_KEY_STATUS,
 ])
 
 /**

@@ -6,7 +6,15 @@ import { Buffer } from 'node:buffer'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick } from 'vue'
 import { createMemoryHistory } from 'vue-router'
-import { authCapabilitiesApi, deviceApi, mfaApi, otpApi, sessionApi, sessionStore } from '@/api'
+import {
+  authCapabilitiesApi,
+  deviceApi,
+  http,
+  mfaApi,
+  otpApi,
+  sessionApi,
+  sessionStore,
+} from '@/api'
 import AppView from '@/App.vue'
 import { sessionStorageReady } from '@/http/http'
 import { createMobileRouter } from '@/router'
@@ -128,6 +136,9 @@ beforeEach(() => {
   sessionStore.clearAuthSession()
   vi.spyOn(authCapabilitiesApi, 'load').mockResolvedValue(null)
   vi.spyOn(deviceApi, 'ensureRegistered').mockResolvedValue('d1_test_device')
+  // Sign v3 登记在真实流程里由 `http.ensureSessionKeyAfterLogin` 发 challenge/register；本文件只测
+  // 登录页状态机（CORS/网络域），默认打桩成功；失败路径见下方专门用例与 session-key 测试。
+  vi.spyOn(http, 'ensureSessionKeyAfterLogin').mockResolvedValue(undefined)
 })
 
 afterEach(() => {
@@ -302,5 +313,73 @@ describe('登录页 completeLogin · F3：mfa/status 失败不得伪装已登录
     expect(router.currentRoute.value.name).toBe('home')
     expect(container.querySelector('[data-testid="login-screen"]')).toBeNull()
     expect(getStatus).not.toHaveBeenCalled()
+  })
+
+  it('sign v3：无 MFA 登录先 ensure 登记再进首页；登记失败（非 fresh）→ 清会话留在登录页提示重登', async () => {
+    // mfaSetup=false → 登录完成直接回首页（不走 MFA 步骤）；此时才应 ensure 登记。
+    const session: StoredAuthSession = {
+      accessToken: makeAccessToken({ sid: 'sid-v3-login', mfaSetup: false }),
+      refreshToken: 'rt-1',
+      sessionKey: 'sk-1',
+      userName: 'admin',
+    }
+    vi.spyOn(otpApi, 'login').mockImplementation(async () => {
+      sessionStore.setSession(session)
+      return session
+    })
+    // 用真实失败语义模拟：ensure 失败时模块已清会话（fresh 登记失败 → 重登）。
+    vi.spyOn(http, 'ensureSessionKeyAfterLogin').mockImplementation(async () => {
+      sessionStore.clearAuthSession()
+      throw new Error('register_not_fresh')
+    })
+
+    const { container, router } = await mountLogin()
+    await submitOtpLogin(container)
+
+    await waitFor(
+      () =>
+        container
+          .querySelector('[data-testid="login-error"]')
+          ?.textContent?.includes('会话安全初始化失败') === true,
+    )
+    expect(router.currentRoute.value.name).toBe('login')
+    expect(container.querySelector('[data-testid="home-screen"]')).toBeNull()
+    expect(sessionStore.getSession()).toBeNull()
+    expect(http.ensureSessionKeyAfterLogin).toHaveBeenCalledTimes(1)
+
+    // 重新登录成功（ensure 通过）才允许进首页。
+    vi.spyOn(http, 'ensureSessionKeyAfterLogin').mockResolvedValue(undefined)
+    await submitOtpLogin(container)
+    await waitFor(() => router.currentRoute.value.name === 'home')
+    expect(container.querySelector('[data-testid="home-screen"]')).not.toBeNull()
+  })
+
+  it('sign v3：MFA 场景首因子登录不登记（等待第二因子）；verify 成功后才 ensure 一次并进首页', async () => {
+    const session = createMfaPendingSession('sid-v3-mfa')
+    vi.spyOn(otpApi, 'login').mockImplementation(async () => {
+      sessionStore.setSession(session)
+      return session
+    })
+    vi.spyOn(mfaApi, 'getStatus').mockResolvedValue([{ type: 'totp', enabled: true }] as never)
+    const rotated = createRotatedSession('sid-v3-mfa')
+    vi.spyOn(mfaApi, 'verifyTotp').mockImplementation(async () => {
+      sessionStore.setSession(rotated)
+      return rotated
+    })
+
+    const { container, router } = await mountLogin()
+    await submitOtpLogin(container)
+    await waitFor(() => container.querySelector('[data-testid="mfa-code"]') !== null)
+    // 第二因子尚未完成：不能提前登记（服务端 MFA 闸会拒）。
+    expect(http.ensureSessionKeyAfterLogin).not.toHaveBeenCalled()
+
+    const codeInput = container.querySelector<HTMLInputElement>('[data-testid="mfa-code"]')!
+    codeInput.value = '123456'
+    codeInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    container.querySelector<HTMLButtonElement>('[data-testid="mfa-submit"]')!.click()
+    await waitFor(() => router.currentRoute.value.name === 'home')
+    expect(http.ensureSessionKeyAfterLogin).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-testid="home-screen"]')).not.toBeNull()
   })
 })

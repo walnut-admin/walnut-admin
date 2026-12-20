@@ -91,6 +91,12 @@ const BOUNDARIES: Record<string, IOptionalDependencyBoundary[]> = {
         '按最严 fallback：requireSign = 非 SignFree 且非 Postman；读失败不跳过（source=policy-failure）',
       failClosed: true,
     },
+    {
+      dep: 'cacheMfaService',
+      missingBehavior:
+        'required 下已认证 v2 无法确认本会话 MFA 是否完成 → mfa_state_unknown，fail-closed 拒绝（40125 v3_required）；v3 / 非 required 请求不受影响',
+      failClosed: true,
+    },
   ],
   // Round8：reauth ticket 等值 proof 的可选注入面。缺失时不启用等价（仍走 X-Sign-Ticket），
   // 只有显式声明 `reauthOperation` 的端点才会尝试 reauth 短路 —— 更严，不是放宽。

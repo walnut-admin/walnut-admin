@@ -228,6 +228,60 @@ export class WalnutAdminExceptionRefreshTokenReuseDetected extends WalnutAdminEx
   }
 }
 
+// ─── Sign v3（每会话 P-256）错误类别（ADR 0055 §4.6）─────────────────────────
+// 行为分类不可合并：40125（升级）≠ 40126（只重签）≠ 40127（重登）≠ 40128（换 challenge）
+// ≠ 40129（回退 v2）；`meta.reason` 只放受控枚举。
+
+/** 40125：需要会话签名 key（required 下已认证 v2 / v3 无 key / 无已认证 sid） */
+export class WalnutAdminExceptionSessionKeyRequired extends WalnutAdminExceptionUnauthorized {
+  constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_REQUIRED,
+      meta: payload?.meta,
+    })
+  }
+}
+
+/** 40126：v3 信封 / timestamp / nonce / kid / 签名 / body / sid / nonce 重放均无效（客户端只重签一次） */
+export class WalnutAdminExceptionSessionKeyInvalid extends WalnutAdminExceptionUnauthorized {
+  constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_INVALID,
+      meta: payload?.meta,
+    })
+  }
+}
+
+/** 40127：会话 key 状态 / 登记冲突（revoked、already_registered、register_not_fresh、rotate 冲突）→ 重登 */
+export class WalnutAdminExceptionSessionKeyRevoked extends WalnutAdminExceptionUnauthorized {
+  constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_REVOKED,
+      meta: payload?.meta,
+    })
+  }
+}
+
+/** 40128：登记 / 轮换的 challenge、公钥材料、PoP 或旧钥 proof 无效（换 challenge 重试一次） */
+export class WalnutAdminExceptionSessionKeyChallengeInvalid extends WalnutAdminExceptionUnauthorized {
+  constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID,
+      meta: payload?.meta,
+    })
+  }
+}
+
+/** 40129：服务端 `SIGN_V3_MODE=off`（含回滚后）；唯一允许 auto 客户端回退 v2 的信号 */
+export class WalnutAdminExceptionSignVersionUnsupported extends WalnutAdminExceptionUnauthorized {
+  constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED,
+      meta: payload?.meta,
+    })
+  }
+}
+
 // ─── 微信小程序（app realm）─────────────────────────────────────────────────────
 
 /**

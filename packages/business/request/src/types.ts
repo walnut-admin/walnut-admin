@@ -15,6 +15,9 @@ export type RequestProfile = string
 export type RetryKind =
   | 'refresh'
   | 'sign'
+  | 'sessionKey'
+  | 'resign'
+  | 'signVersionFallback'
   | 'cap'
   | 'stepUp'
   | 'deviceReset'
@@ -73,7 +76,16 @@ export interface RequestPolicy {
   retry?: Partial<Record<RetryKind, 0 | 1>>
   heal?: Partial<
     Record<
-      'duplicateAuth' | 'deviceReset' | 'cap' | 'stepUp' | 'crypto' | 'refresh' | 'sign',
+      | 'duplicateAuth'
+      | 'deviceReset'
+      | 'cap'
+      | 'stepUp'
+      | 'crypto'
+      | 'refresh'
+      | 'sign'
+      | 'sessionKey'
+      | 'resign'
+      | 'signVersionFallback',
       boolean
     >
   >
@@ -92,6 +104,12 @@ export interface RequestState {
   /** 本次实际发出的 AT（每次 prepare 更新；stale 守卫比对用）。 */
   readonly sentAccessToken: string | null
   readonly sentSessionVersion: number | null
+  /**
+   * 本次实际发出的签名协议版本：`'3'` = v3（`sk1-`）或 v3-pre（`pk1-`）；`'2'` = v2；
+   * 缺省 = 未签名 / 无密钥空签。用于把「v3 请求收到 40112（旧服务端不识别 v3）」与
+   * 「v2 请求收到 40112（签名错误）」区分开（V3R-06）；每次 prepare 按本次 signer 返回重算。
+   */
+  readonly sentSignVersion?: '2' | '3'
   /**
    * 40119 step-up 成功后拿到的一次性票据（`X-Sign-Ticket`）。只存活于本次请求的重放：
    * 重放 prepare 把它写进请求头（在签名之前），目标高敏守卫消费即焚；不落持久存储、不写日志。
@@ -181,6 +199,9 @@ export type CodeAction =
   | 'business'
   | 'refresh'
   | 'sign'
+  | 'sessionKey'
+  | 'resign'
+  | 'signVersionFallback'
   | 'refreshRace'
   | 'cap'
   | 'stepUp'
@@ -255,6 +276,10 @@ export type ErrorKind =
   | 'timeout'
   | 'refresh'
   | 'signature'
+  /** Sign v3 40125：会话 P-256 key 升级 / 登记后重签。 */
+  | 'session-key'
+  /** Sign v3 40129：服务端明确 v3 不可用，auto 客户端切回 v2。 */
+  | 'sign-version'
   /** 高价值响应签名缺失 / 畸形 / 验签失败（fail-closed；不是请求签名，也不触发重签 / 清态）。 */
   | 'response-signature'
   | 'refresh-race'
@@ -461,6 +486,30 @@ export interface DeviceResetPort {
   reset: () => Promise<void>
 }
 
+/**
+ * Sign v3（40125）：`sessionKey.ensure()`（challenge + PoP 登记，已有 active 则幂等）后重放重签。
+ * 由组合根注入（`@walnut/session-key-sdk` 的 manager）；缺省 = 落错误。每次请求预算 1。
+ */
+export interface SessionKeyHealPort {
+  ensure: () => Promise<unknown> | unknown
+}
+
+/**
+ * Sign v3（40129）：仅 `SIGN_VERSION=auto` 时查 status 并切回 v2；返回 `true` 表示已切换可重放一次。
+ * `force=2/3` 或 required 下必须返回 false（不得自动回退）。
+ */
+export interface SignVersionFallbackPort {
+  /**
+   * 40129（服务端明确 v3 不可用）或 v3/v3-pre 请求收到 40112（旧服务端不识别 v3，V3R-06）时调用。
+   * 仅 auto 且确认非 required / accepts 2 时返回 true；force / required 返回 false。
+   * `context.code` 让端区分两种来源（40112 时旧服务端可能没有 `/auth/session-key/status`）。
+   */
+  fallbackToV2: (context?: {
+    code?: number
+    meta?: Record<string, unknown>
+  }) => Promise<boolean> | boolean
+}
+
 export interface CryptoRecoveryInput {
   /** 可变 state（重放用的那一份）；恢复明文并置 `encrypted = false`。 */
   state: RequestState
@@ -492,6 +541,10 @@ export interface BusinessRuntimeOptions {
   cap?: CapPort
   stepUp?: StepUpPort
   deviceReset?: DeviceResetPort
+  /** Sign v3 40125 端口；缺省 → 不自动 ensure，按失败处理（notify + 抛错）。 */
+  sessionKeyHeal?: SessionKeyHealPort
+  /** Sign v3 40129 端口（仅 auto）；缺省 → 不自动回退。 */
+  signVersionFallback?: SignVersionFallbackPort
   effects?: EffectPorts
   /**
    * best-effort 撤服务端会话（endSession 的 revoke 步骤）。实现必须用 bare / `sessionLifecycle`
@@ -543,6 +596,8 @@ export interface TransportResponse {
   requestKid?: string
   /** 本次实际发出的请求是 v2 签名信封（`X-Sign: v2.…`）。 */
   requestSignV2?: boolean
+  /** 本次实际发出的请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；响应仍 `v2.<e-epoch>`。 */
+  requestSignV3?: boolean
 }
 
 /** 响应签名校验输入（runtime 在成功信封解包后、字段解密前调用端口）。 */
@@ -556,6 +611,11 @@ export interface ResponseSignCheck {
   requestKid?: string
   /** 本次请求是 v2 签名信封；配合 `sessionKey` 非空即 dual-factor（服务端只给这类响应签）。 */
   requestSignV2: boolean
+  /**
+   * 本次请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；响应仍 HMAC v2，白名单成功响应
+   * 缺头 / kid 不匹配同样 fail-closed（服务端按请求 `X-Timestamp` 推导响应 kid `e<epoch>`）。
+   */
+  requestSignV3?: boolean
 }
 
 /** 响应签名校验结果：`failure !== null` 必须 fail-closed；`verified` 仅表示实际验签通过。 */

@@ -1251,6 +1251,134 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
       1,
     )
   }, 15_000)
+
+  it('暖会话 40113：响应路径重握手 → old-key → 自动 reset 40119 → 恢复页自动导航（同会话不重复）', async () => {
+    resetMiniAppSignRecoveryNavigationForTests()
+    const navigateTo = vi.fn()
+    stubWxForSigning(vi.fn(), { navigateTo })
+
+    const captured: CapturedRequest[] = []
+    let challengeCount = 0
+    let resetCount = 0
+    let statusAttempts = 0
+    let now = 6_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+    const client = new Axios({
+      originalConfig: {
+        baseURL: 'http://miniapp.test',
+        validateStatus: () => true,
+        adapter: async (config) => {
+          captured.push({
+            url: config.url,
+            method: config.method,
+            headers: { ...(config.headers as unknown as Record<string, unknown>) },
+            data: config.data,
+          })
+          const respond = (status: number, data: string) => ({
+            status,
+            statusText: 'OK',
+            headers: {},
+            config,
+            data,
+          })
+          if (config.url === SecurityRoutes.SIGN_CHALLENGE) {
+            challengeCount += 1
+            return respond(
+              200,
+              envelope({
+                challengeId: `ch_${challengeCount}`,
+                challenge: 'Y2hhbGxlbmdl',
+                expiresAt: now + 60_000,
+                // 第一次（首次业务请求 prepare）正常登记；40113 后的 force 重握手带 previousChallenge。
+                ...(challengeCount === 1 ? {} : { previousChallenge: 'b2xkLWNoYWxsZW5nZQ==' }),
+              }),
+            )
+          }
+          if (config.url === SecurityRoutes.SIGN_RESET) {
+            resetCount += 1
+            return respond(
+              401,
+              JSON.stringify({
+                code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+                msg: '敏感操作需要确认',
+                data: null,
+                meta: { availableMethods: ['mfa'], preferredMethod: 'mfa' },
+              }),
+            )
+          }
+          if (config.url === SecurityRoutes.SIGN_INITIAL) return respond(200, envelope(true))
+          if (config.url === SecurityRoutes.SIGN_AES_KEY) {
+            return respond(200, envelope({ aesKey: 'ZW5jcnlwdGVk', hkdfInfo: HKDF_INFO }))
+          }
+          if (config.url === AuthRoutes.WECHAT_STATUS) {
+            statusAttempts += 1
+            if (statusAttempts === 1) return respond(200, envelope('warm-ok'))
+            return respond(
+              401,
+              JSON.stringify({
+                code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
+                msg: 'signature expired',
+              }),
+            )
+          }
+          return respond(200, envelope('other'))
+        },
+      },
+      transformers: miniappAxiosConfig.transformers,
+    })
+
+    vi.spyOn(axiosInstance, 'request').mockImplementation(((config: { url?: string }) =>
+      client.request(config as never)) as never)
+    configureMiniAppSignHandshake({
+      post: (config) => axiosInstance.post(config as never),
+      devicePort: {
+        ensure: async () => ({
+          publicKeyPem: '-----BEGIN PUBLIC KEY-----\nFAKE\n-----END PUBLIC KEY-----',
+          decryptChallenge: async (challenge: string) => {
+            if (challenge === 'b2xkLWNoYWxsZW5nZQ==') throw new Error('old private key is gone')
+            return 'nonce-from-challenge'
+          },
+          decryptResponseField: async () => 'aes-key-from-server',
+        }),
+      },
+    })
+
+    // 1) 暖会话：第一次请求首次握手 + 签名成功（aesKey / sessionKey 已在内存，之后不经过 prepare catch）。
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('warm-ok')
+    expect(challengeCount).toBe(1)
+    expect(resetCount).toBe(0)
+    expect(navigateTo).not.toHaveBeenCalled()
+
+    // 2) 过 5s（超过去抖窗口）后服务端旧钥丢失：已签请求 40113 → sign 自愈 force 重握手 →
+    //    previousChallenge 解不开 → 自动 reset {} → 40119 → 响应路径统一触发点自动导航恢复页。
+    now += 5_000
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+      path: SecurityRoutes.SIGN_RESET,
+      meta: { availableMethods: ['mfa'] },
+    })
+    expect(statusAttempts).toBe(2)
+    expect(challengeCount).toBe(2)
+    expect(resetCount).toBe(1)
+    expect(getSignRecoveryRequirement()).toEqual({
+      reason: 'step-up-required',
+      availableMethods: ['mfa'],
+      code: 40119,
+    })
+    await vi.waitFor(() => expect(navigateTo).toHaveBeenCalledTimes(1))
+    expect(navigateTo).toHaveBeenCalledWith({ url: '/pages/sign-recovery/index' })
+
+    // 3) 同会话再发请求（仍丢钥）：闸门生效不再自动 reset；即使又超过去抖窗口也不再重复导航。
+    now += 5_000
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+      path: SecurityRoutes.SIGN_RESET,
+    })
+    expect(resetCount).toBe(1)
+    expect(statusAttempts).toBe(2) // 第二次请求在 prepare（重握手）阶段就失败，没有出网。
+    expect(navigateTo).toHaveBeenCalledTimes(1)
+  }, 15_000)
 })
 
 function dualFactorSign(raw: string, sessionKey: string, aesKey: string, epoch: number): string {

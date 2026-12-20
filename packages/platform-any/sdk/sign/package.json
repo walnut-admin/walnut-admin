@@ -45,6 +45,13 @@
       "require": "./dist/nonce.cjs",
       "default": "./dist/nonce.cjs"
     },
+    "./protocol": {
+      "source": "./src/protocol.ts",
+      "types": "./src/protocol.ts",
+      "import": "./dist/protocol.js",
+      "require": "./dist/protocol.cjs",
+      "default": "./dist/protocol.cjs"
+    },
     "./sign-raw": {
       "source": "./src/sign-raw.ts",
       "types": "./src/sign-raw.ts",

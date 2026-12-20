@@ -20,7 +20,11 @@ import type {
   SessionEndResult,
   TransportResponse,
 } from './types'
-import { RequestHeaders } from '@walnut/contract'
+import {
+  AuthRoutes,
+  WalnutAdminConstAppResponseCode as Code,
+  RequestHeaders,
+} from '@walnut/contract'
 import { resolveSignV2WireBody } from '@walnut/utils/sign-raw'
 import { classifyHttpStatus, errorKindForPolicy, resolveCodePolicy } from './code-policy'
 import { createSessionEndCoordinator } from './end-session'
@@ -39,6 +43,7 @@ import {
   isStaleAttempt,
   spendRetry,
   withSentSession,
+  withSentSignVersion,
 } from './request-state'
 
 export interface RuntimeRequestContext {
@@ -102,6 +107,22 @@ function setHeaderIgnoreCase(headers: Record<string, string>, name: string, valu
     }
   }
   headers[name] = value
+}
+
+/**
+ * 本次 signer 返回的签名协议版本：`'3'` = v3（`sk1-`）或 v3-pre（`pk1-`，同样
+ * `X-Sign-Version: 3` + `X-Sign: v3.…`）；`'2'` = v2。优先读版本头，缺省按信封前缀判定；
+ * 未签名 / 无密钥空签（无版本头且空 X-Sign）→ `undefined`。只读**本次返回**的 headers
+ * （不读重放前的旧头，避免降级回 v2 后仍被误判为 v3）。
+ */
+function sentSignVersionOf(headers: Record<string, string>): '2' | '3' | undefined {
+  const version = readHeaderIgnoreCase(headers, 'x-sign-version')?.trim()
+  if (version === '3') return '3'
+  if (version === '2') return '2'
+  const sign = readHeaderIgnoreCase(headers, 'x-sign')?.trim() ?? ''
+  if (sign.startsWith('v3.')) return '3'
+  if (sign.startsWith('v2.')) return '2'
+  return undefined
 }
 
 function sessionIsStale(state: RequestState, session: BusinessRuntimeOptions['session']): boolean {
@@ -338,6 +359,7 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
           }
         }
 
+        let sentSignVersion: '2' | '3' | undefined
         if (signAllowed && options.signer) {
           // Sign v2：签名前把 body 归一到实际 wire 文本（axios/fetch 都读 draft.wireBody），
           // 只有拿到签名材料的请求才归一；FormData / 二进制 / 非 JSON → 明确 prepare 失败。
@@ -364,6 +386,7 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
             now: Date.now(),
           })
           if (headers) {
+            sentSignVersion = sentSignVersionOf(headers)
             for (const [name, value] of Object.entries(headers)) {
               const headerValue = toHeaderString(value)
               if (headerValue !== undefined) nextDraft.headers[name] = headerValue
@@ -377,10 +400,13 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
         const sentAccessToken =
           credentials && credentials.accessToken !== '' ? credentials.accessToken : null
         const sentSessionVersion = credentials?.version ?? snapshotVersion ?? null
-        const nextState = withSentSession(state, {
-          accessToken: sentAccessToken,
-          sessionVersion: sentSessionVersion,
-        })
+        const nextState = withSentSignVersion(
+          withSentSession(state, {
+            accessToken: sentAccessToken,
+            sessionVersion: sentSessionVersion,
+          }),
+          sentSignVersion,
+        )
 
         const tags: string[] = []
         for (const tag of [...(env?.tags ?? []), ...(requestPolicy.tags ?? [])]) {
@@ -441,6 +467,7 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
             ...(response.requestNonce === undefined ? {} : { requestNonce: response.requestNonce }),
             ...(response.requestKid === undefined ? {} : { requestKid: response.requestKid }),
             requestSignV2: response.requestSignV2 === true,
+            requestSignV3: response.requestSignV3 === true,
           })
         } catch {
           outcome = { verified: false, failure: 'verifier-error' }
@@ -536,6 +563,23 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
         policy = decoded.hasEnvelope
           ? resolveCodePolicy(decoded.code, options.profile, overrides, decoded.meta)
           : classifyHttpStatus(response.status)
+
+        // V3R-06：v3 请求 40112 = 旧服务端不认 v3 → signVersionFallback（不先走 v2 invalidate/重发材料）。
+        // status 端点除外：各端 fallbackToV2 用它做探针，旧服务端对 v3 status 也回 40112 → 防递归。
+        if (
+          decoded.hasEnvelope &&
+          decoded.code === Code.UNAUTHORIZED_INVALID_SIGNATURE &&
+          state.sentSignVersion === '3' &&
+          path !== AuthRoutes.SESSION_KEY_STATUS
+        ) {
+          policy = {
+            code: decoded.code,
+            class: 'auth-signature',
+            action: 'signVersionFallback',
+            notify: 'auto',
+            source: 'builtin',
+          }
+        }
 
         error = buildError(
           {
@@ -704,6 +748,59 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
             })
             return throwResult(patchBusinessError(ended, { retryExhausted: 'sign' }))
           }
+          break
+        }
+
+        case 'sessionKey': {
+          // 40125：先 ensure 会话 P-256 key（challenge + PoP 登记，已 active 则幂等），再重放重签。
+          // 不失效 v2 签名材料、不重取设备材料；无端口 / 失败 / 预算耗尽 → 落错（notify + 抛错）。
+          if (!options.sessionKeyHeal || !allowed('sessionKey')) break
+          const next = spend('sessionKey')
+          if (!next) break
+          try {
+            await options.sessionKeyHeal.ensure()
+            return replayResult('sessionKey', next)
+          } catch (healError) {
+            return throwResult(
+              isBusinessRequestError(healError)
+                ? healError
+                : patchBusinessError(error, {
+                    kind: 'session-key',
+                    message:
+                      healError instanceof Error && healError.message
+                        ? healError.message
+                        : error.message,
+                  }),
+            )
+          }
+        }
+
+        case 'resign': {
+          // 40126：同一 key / 同一份会话用新 timestamp + 新 nonce 重签一次；不换 key、不失效材料、
+          // 不重取设备材料、不降级 v2、不清会话（耗尽也只 notify + 抛错；每次调用重新走 prepare/sign）。
+          if (!allowed('resign')) break
+          const next = spend('resign')
+          if (!next) break
+          return replayResult('resign', next)
+        }
+
+        case 'signVersionFallback': {
+          // 40129（服务端明确 v3 不可用）或 v3/v3-pre 40112（旧服务端，V3R-06）。仅 auto 时由端口
+          // 确认后切回 v2 并重放一次；force=3 / required 下端口应返回 false（不自动回退）。
+          if (!options.signVersionFallback || !allowed('signVersionFallback')) break
+          const next = spend('signVersionFallback')
+          if (!next) break
+          let switched = false
+          try {
+            switched =
+              (await options.signVersionFallback.fallbackToV2({
+                code: error.code,
+                ...(error.meta === undefined ? {} : { meta: error.meta }),
+              })) === true
+          } catch {
+            switched = false
+          }
+          if (switched) return replayResult('signVersionFallback', next)
           break
         }
 

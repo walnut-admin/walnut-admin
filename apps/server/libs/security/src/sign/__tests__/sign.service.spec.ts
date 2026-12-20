@@ -75,6 +75,7 @@ class InMemorySignCache {
   tickets = new Map<string, string>()
   issuedTtls: number[] = []
   resetAttempts = new Map<string, number>()
+  preAuthKeys = new Map<string, unknown>()
 
   async setSignInitialChallenge(
     challengeId: string,
@@ -102,6 +103,18 @@ class InMemorySignCache {
   async resetSignHandshakeState(deviceId: string) {
     this.aesKeys.delete(deviceId)
     this.tickets.delete(deviceId)
+  }
+
+  async setPreAuthKeyCache(deviceId: string, payload: unknown) {
+    this.preAuthKeys.set(deviceId, payload)
+  }
+
+  async getPreAuthKeyCache(deviceId: string) {
+    return this.preAuthKeys.get(deviceId) ?? null
+  }
+
+  async delPreAuthKeyCache(deviceId: string) {
+    this.preAuthKeys.delete(deviceId)
   }
 
   async increaseSignResetAttempts(userId: string, deviceId: string) {

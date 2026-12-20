@@ -260,17 +260,29 @@ describe('A 路 · Sign 家族：40113 握手态 / ticket 校验 / 时间窗边�
         )
       })
 
-      it('v2 版本 / 形态不一致、未知版本、错 kid → 40112（不降级 v1）', async () => {
+      it('v2 版本 / 形态不一致、未知版本（4+）、错 kid → 40112（不降级 v1）；v3 在 off 下 → 40129', async () => {
         const url = api.apiPath('/')
         const valid = v2Headers()
 
         const unknownVersion = await api.unsigned('GET', url, undefined, {
           ...valid,
-          'X-Sign-Version': '3',
+          'X-Sign-Version': '4',
         })
         expect(bodyOf(unknownVersion).code).toBe(
           WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
         )
+
+        // Round12：`3` 已是已知版本；默认 SIGN_V3_MODE=off（本 spec 未配置 app.signV3）→ 40129
+        // v3_disabled（不是 40112；服务端明确告诉客户端「v3 不可用」）。
+        const v3Disabled = await api.unsigned('GET', url, undefined, {
+          ...valid,
+          'X-Sign-Version': '3',
+          'X-Sign': `v3.sk1-AAAAAAAAAAAAAAAA.${'A'.repeat(86)}`,
+        })
+        expect(bodyOf(v3Disabled).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED,
+        )
+        expect(bodyOf(v3Disabled).meta?.reason).toBe('v3_disabled')
 
         const leadingZeroVersion = await api.unsigned('GET', url, undefined, {
           ...valid,

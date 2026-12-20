@@ -101,7 +101,6 @@ export const ALLOWED_MISSING_PACKAGES: Record<string, string> = {
   // 规划中（架构待办有对应条目，建出来之后应从本清单删掉）
   '@walnut/i18n': '规划中（待办 A8）',
   '@walnut/security': '规划中（待办 A9）',
-  '@walnut/session-key-sdk': '规划中（P-256 会话密钥 SDK 设计；建包后从本清单删除）',
   '@walnut/device-identity-sdk': '规划中（设备身份 SDK 设计；建包后从本清单删除）',
   // 已更名 / 已删除：引用处都是历史叙述
   '@walnut/axios':

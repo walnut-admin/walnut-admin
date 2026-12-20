@@ -11,6 +11,7 @@ import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS } from './overrides'
 import { createAdminEnvPort, createAdminSigner, createAdminTransforms } from './request'
 import { createAdminResponseSign } from './response-sign'
 import { createAdminSessionPort } from './session'
+import { createAdminSessionKeyPorts } from './session-key'
 
 /**
  * 撤服务端会话（endSession revoke）：signoutAPI（cookie RT + 当前 AT，等价旧 Signout(true)）；
@@ -49,6 +50,9 @@ export function createAdminBusinessOptions(): BusinessRuntimeOptions {
     revokeServerSession: revokeAdminServerSession,
     codeOverrides: ADMIN_CODE_OVERRIDES,
     endpoints: ADMIN_ENDPOINTS,
+    // Round12 Sign v3：40125 → ensure 会话 P-256 key 后重放；40129 → 仅 auto 查 status 回 v2。
+    // 40126 / 40127 / 40128 的恢复与终态在 @walnut/request 策略层；40127 非 rotation → clearSession。
+    ...createAdminSessionKeyPorts(),
     // admin legacy：40112/40113 重放耗尽只提示 + 抛错，不主动清态（canonical 是终态清态）。
     signRetryExhausted: 'business',
   }

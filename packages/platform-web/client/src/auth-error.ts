@@ -12,6 +12,8 @@ export const TERMINAL_AUTH_ERROR_CODES = [
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH,
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED,
+  // Round12 Sign v3：会话 P-256 key 已 revoked / 不可恢复（40127）→ 清会话重登，不能 refresh 自愈。
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_REVOKED,
 ] as const
 
 export function isTerminalAuthErrorCode(code: number): boolean {
@@ -20,9 +22,13 @@ export function isTerminalAuthErrorCode(code: number): boolean {
 
 /** 终态错误的客户端提示（只有 RT 重用需要额外告知，其余统一「会话已结束」） */
 export function getTerminalAuthErrorMessage(code: number): string {
-  return code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED
-    ? 'Refresh Token Reuse Detected'
-    : 'Session Ended'
+  if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED) {
+    return 'Refresh Token Reuse Detected'
+  }
+  if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_REVOKED) {
+    return 'Session Key Revoked'
+  }
+  return 'Session Ended'
 }
 
 /**

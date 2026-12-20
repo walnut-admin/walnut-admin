@@ -97,3 +97,44 @@ if (mainSize > MAIN_PACKAGE_LIMIT) {
   }
   process.exit(1)
 }
+
+/**
+ * 真 DevTools「增强编译」安全门禁：`wv build --minify`默认压顶层标识符，weapp-vite 注入的
+ * `__defProp` / `__exportAll` helper 会变单字母 `e`/`t`；DevTools 增强编译（es6+enhance）把块级
+ * `let e/t` 降级成函数级 `var e/t` 后会覆盖 helper → `TypeError: e is not a function` → app.js
+ * 不执行 → 页面未注册。weapp-vite.config.ts 的 `mangle.toplevel=false` 保留长名修复；本检查在
+ * `build` 后校验 helper 不是单字母，防配置被误删 / 被 CLI 覆盖后静默回归（build:weapp 不跑）。
+ */
+const VENDOR_DIR = path.join(DIST_DIR, 'weapp-vendors')
+const TOP_LEVEL_HELPER_RE =
+  /(?:^|[;\n])var ([A-Za-z_$][\w$]*)=Object\.defineProperty,([A-Za-z_$][\w$]*)=\(/
+
+function assertDevToolsEnhanceSafe(): void {
+  if (!existsSync(VENDOR_DIR)) return
+  const violations: string[] = []
+  for (const entry of readdirSync(VENDOR_DIR)) {
+    if (!entry.endsWith('.js')) continue
+    const file = path.join(VENDOR_DIR, entry)
+    const head = readFileSync(file, 'utf8').slice(0, 4096)
+    const match = TOP_LEVEL_HELPER_RE.exec(head)
+    if (!match) continue
+    const definePropertyName = match[1] ?? ''
+    const exportAllName = match[2] ?? ''
+    if (definePropertyName.length <= 2 || exportAllName.length <= 2) {
+      violations.push(`${entry}: 顶层 helper 被压缩为 ${definePropertyName} / ${exportAllName}`)
+    }
+  }
+  if (violations.length > 0) {
+    console.error(
+      '[miniapp:devtools] ❌ 顶层 helper 被 minify 压成单字母，真 DevTools 增强编译会 boot 失败：',
+    )
+    for (const line of violations) console.error(`  ${line}`)
+    console.error(
+      '  修复：保留 weapp-vite.config.ts 的 build.rolldownOptions.output.minify.mangle.toplevel=false（详见该文件注释）。',
+    )
+    process.exit(1)
+  }
+  console.log('[miniapp:devtools] 顶层 helper 保留长名（mangle.toplevel=false）✓ 增强编译安全')
+}
+
+assertDevToolsEnhanceSafe()

@@ -154,6 +154,29 @@ describe('miniapp 业务层策略（@walnut/request core + 端覆盖）', () => 
       refresh: 'auto',
       duplicateAuthHeal: 'auto',
     })
+    // Sign v3 会话 P-256 生命周期端点：challenge/register/status 免签且不做 sign 自愈；
+    // rotate/revoke 正常签名但同样禁止在 `/auth/session-key/*` 上递归 sign 自愈 / notify。
+    for (const path of [
+      AuthRoutes.SESSION_KEY_CHALLENGE,
+      AuthRoutes.SESSION_KEY_REGISTER,
+      AuthRoutes.SESSION_KEY_STATUS,
+    ]) {
+      expect(resolveEndpointPolicy('POST', path, MINIAPP_ENDPOINTS), path).toMatchObject({
+        sign: 'none',
+        signRetry: 'none',
+        silent: true,
+      })
+    }
+    for (const [method, path] of [
+      ['POST', AuthRoutes.SESSION_KEY_ROTATE],
+      ['DELETE', AuthRoutes.SESSION_KEY],
+    ] as const) {
+      expect(resolveEndpointPolicy(method, path, MINIAPP_ENDPOINTS), path).toMatchObject({
+        sign: 'auto',
+        signRetry: 'none',
+        silent: true,
+      })
+    }
   })
 
   it('请求策略：raw flag、信封默认、旧 retried 标记与 _carryToken 兼容', () => {

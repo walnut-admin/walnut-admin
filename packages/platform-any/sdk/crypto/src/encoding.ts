@@ -108,6 +108,35 @@ export function base64ToBytes(input: string): Bytes {
   return output
 }
 
+/**
+ * URL-safe Base64 without padding (RFC 4648 §5: `-` / `_`, no `=`).
+ * P-256 wire encoding for SPKI DER and 64-byte raw signatures (strict both ways).
+ */
+export function bytesToBase64Url(bytes: Uint8Array): string {
+  return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+/**
+ * Strict URL-safe Base64 decode (no padding). Rejects standard Base64
+ * characters (`+` / `/`), `=` padding, whitespace, impossible lengths, and
+ * non-canonical trailing bits (`AB` and `AA` must not both decode to one byte).
+ */
+export function base64UrlToBytes(input: string): Bytes {
+  if (typeof input !== 'string') throw new CryptoError('invalid-input')
+  if (input.length === 0) return new Uint8Array(0)
+  if (!/^[\w-]+$/.test(input)) throw new CryptoError('invalid-input')
+
+  const remainder = input.length % 4
+  if (remainder === 1) throw new CryptoError('invalid-input')
+
+  const standard = input.replace(/-/g, '+').replace(/_/g, '/')
+  const padded = standard + '='.repeat((4 - remainder) % 4)
+  const output = base64ToBytes(padded)
+  // Canonical check: reject alternate encodings of the final partial block.
+  if (bytesToBase64Url(output) !== input) throw new CryptoError('invalid-input')
+  return output
+}
+
 /** Concatenate byte arrays into one `ArrayBuffer`-backed `Uint8Array`. */
 export function concatBytes(...parts: Uint8Array[]): Bytes {
   const total = parts.reduce((sum, part) => sum + part.length, 0)

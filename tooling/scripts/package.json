@@ -40,6 +40,7 @@
     "walnut-db-audit-junctions": "./bin/db-audit-junctions.ts",
     "walnut-db-audit-login-identifiers": "./bin/db-audit-login-identifiers.ts",
     "walnut-db-auth-readiness": "./bin/db-auth-readiness.ts",
+    "walnut-db-bootstrap-auth": "./bin/db-bootstrap-auth.ts",
     "walnut-db-credential-check": "./bin/db-credential-check.ts",
     "walnut-db-data-plane": "./bin/db-data-plane.ts",
     "walnut-db-demo-seed": "./bin/db-demo-seed.ts",

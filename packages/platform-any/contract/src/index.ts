@@ -330,6 +330,18 @@ export {
 export type { SessionEndReason } from './session-end'
 
 export {
+  type IWalnutAdminConstSessionKeyPurpose,
+  type IWalnutAdminConstSessionKeyRecordState,
+  type IWalnutAdminConstSessionKeyState,
+  SESSION_KEY_CHALLENGE_ID_PATTERN,
+  SESSION_KEY_CHALLENGE_ID_PREFIX,
+  SESSION_KEY_CHALLENGE_PATTERN,
+  WalnutAdminConstSessionKeyPurpose,
+  WalnutAdminConstSessionKeyRecordState,
+  WalnutAdminConstSessionKeyState,
+} from './session-key'
+
+export {
   type IWalnutAdminConstAppSettingForceQuit,
   type IWalnutAdminConstAppSettingForceQuitStrategy,
   type IWalnutAdminConstAppSettingScopeType,
@@ -339,6 +351,60 @@ export {
   WalnutAdminConstAppSettingType,
 } from './setting'
 
+export {
+  isWalnutAdminSignV3Mode,
+  type IWalnutAdminConstSignV3Mode,
+  type IWalnutAdminConstSignV3Reason,
+  type IWalnutAdminConstSignVersionPreference,
+  type IWalnutAdminSessionKeyPopField,
+  type IWalnutAdminSignV3Alg,
+  type IWalnutAdminSignV3CanonicalField,
+  type IWalnutAdminSignV3PreAuthCanonicalField,
+  type IWalnutAdminSignV3PreAuthPopField,
+  type IWalnutAdminSignVersion,
+  type IWalnutAdminSignVersionsCapability,
+  resolveSignV3Capabilities,
+  SESSION_KEY_POP_DOMAIN,
+  SESSION_KEY_POP_FIELDS,
+  SIGN_V3_ALG,
+  SIGN_V3_BODY_SHA256_PATTERN,
+  SIGN_V3_CANONICAL_FIELDS,
+  SIGN_V3_CANONICAL_PREFIX,
+  SIGN_V3_CHALLENGE_TTL_MS,
+  SIGN_V3_ENVELOPE_PATTERN,
+  SIGN_V3_ENVELOPE_PREFIX,
+  SIGN_V3_ENVELOPE_REGEX,
+  SIGN_V3_FUTURE_SKEW_MS,
+  SIGN_V3_KID_BYTES,
+  SIGN_V3_KID_PATTERN,
+  SIGN_V3_KID_PREFIX,
+  SIGN_V3_KID_REGEX,
+  SIGN_V3_NONCE_PATTERN,
+  SIGN_V3_NONCE_REGEX,
+  SIGN_V3_NONCE_TTL_SECONDS,
+  SIGN_V3_PAST_SKEW_MS,
+  SIGN_V3_PREAUTH_CANONICAL_FIELDS,
+  SIGN_V3_PREAUTH_CANONICAL_PREFIX,
+  SIGN_V3_PREAUTH_ENVELOPE_PATTERN,
+  SIGN_V3_PREAUTH_ENVELOPE_REGEX,
+  SIGN_V3_PREAUTH_KID_PATTERN,
+  SIGN_V3_PREAUTH_KID_PREFIX,
+  SIGN_V3_PREAUTH_KID_REGEX,
+  SIGN_V3_PREAUTH_POP_DOMAIN,
+  SIGN_V3_PREAUTH_POP_FIELDS,
+  SIGN_V3_REGISTER_FRESH_MS,
+  SIGN_V3_ROTATE_GRACE_MS,
+  SIGN_V3_SHA256_HEX_PATTERN,
+  SIGN_V3_SID_PATTERN,
+  SIGN_V3_SID_REGEX,
+  SIGN_V3_SIGNATURE_BYTES,
+  SIGN_V3_SIGNATURE_PATTERN,
+  SIGN_V3_SIGNATURE_REGEX,
+  SIGN_V3_VERSION,
+  WalnutAdminConstSignV3Mode,
+  WalnutAdminConstSignV3Reason,
+  WalnutAdminConstSignVersionPreference,
+} from './sign-v3'
 export {
   type IWalnutAdminSocketEventDataMap,
   type IWalnutAdminSocketEvents,
@@ -357,6 +423,7 @@ export {
   type IWalnutAdminRefreshTokenPayload,
   type IWalnutAdminTokenUser,
 } from './token'
+
 export { WalnutAdminConstAppTokenKey } from './token-key'
 
 export { type ILockModeConst, LockModeConst } from './user-lock'

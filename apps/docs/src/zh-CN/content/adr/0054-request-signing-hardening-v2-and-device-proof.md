@@ -7,12 +7,14 @@
 
 > **Round7 落地（2026-12-20）**：用户已拍板 **P0 全量 + R2-B**；Round7 代码已合入 main（收口 `b6c56772`），
 > 本 ADR 由 `Proposed` 改为 **`Accepted`**。实现摘要见 [Round7 实现摘要](/content/shared/sign)；
-> **P1/P2（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限）未实施、仍按决策 7/8 的文档口径**。
+> **P1/P2（DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限）未实施、仍按决策 7/8 的文档口径**；原本同列的 **per-session 非对称已由 Round12 的 [ADR 0055](./0055-session-p256-v3-request-signing.md) 实现**（`SIGN_V3_MODE` 默认 `off`；见下方 Round12 注）。
 > 落地的偏差（**保留 UA**、ticket 由 `POST /security/sensitive/verify` 签发而非 `/security/sign/ticket`、旧 15 分钟 grant 直接下线、
 > R2-B reset 不读旧授权只认 fresh-login / 内联凭据、响应签名不含 method/path 且不签 sign-free 等）见 Decision 1 与 Implementation Progress。
 > **Round8 收尾（2026-12-20）**：`SIGN_V2_MODE` 默认改为 **`required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试开关）、**SEC-5**（nonce 验签后记录 + `POST /security/sign/challenge` 20 次 / 60s / IP 限流）、**OTP-only 改密 reauth ticket 等价 proof**（仅 `change-password/finish`，且仅账号无任何可用 step-up 方式时）、**sign / 响应签名指标**；
 > **DPoP / RFC 9421 Round8 决策：A 暂不立项（保持 X-Sign v2）；B′ / RFC 9421 迁移保留条件触发、不排期**（见 Decision 7 与 [DPoP 计划](/content/shared/sign) §6 / [RFC 9421 迁移计划](/content/shared/sign) §8）；
 > P1 其余项仍未实施。实现摘要见 [Round7 实现摘要 §13](/content/shared/sign)。
+
+> **Round12 追记（2026-12-20，工作区 WIP，未提交 / 未发布）**：本 ADR 的范围（v2 / 响应签 / R2-B）保持不变；**per-session 非对称现已实现** —— 每会话 P-256 `sk1-`（v3）与设备级 `pk1-` / `v3-pre`（仅 admin/desktop 未登录；native sign-free）、`@walnut/session-key-sdk`、`crypto-sdk` P-256、server session-key / SignGuard v3。**`SIGN_V3_MODE` 默认 `off`**，v2 仍是生产默认；独立 review 的 7 项中 5 项已修（V3R-01 服务端 / 03 / 04 / 05 / 07）；V3R-02 请求层 / admin、V3R-06、V3R-01 客户端 helper 在途（task-110）；preauth 客户端（task-106）已交报告（无真实浏览器 E2E）；未切 `required`。DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限仍未做。详见 [ADR 0055](./0055-session-p256-v3-request-signing.md) 与 [Round12 验证快照](../monorepo/round12-v3-preauth-validation.md)。
 
 ## Context
 

@@ -29,6 +29,9 @@ export function createFakeVault(initial: Record<string, unknown> = {}): FakeVaul
       async get(_store: string, key: string) {
         return values.get(key)
       },
+      async getAllKeys(_store: string) {
+        return [...values.keys()]
+      },
       async delete(_store: string, key: string) {
         values.delete(key)
         deletes.push(key)
@@ -55,6 +58,7 @@ export function createFakeVault(initial: Record<string, unknown> = {}): FakeVaul
 
         const store = {
           get: (key: string) => enqueue(() => values.get(key)),
+          getAllKeys: () => enqueue(() => [...values.keys()]),
           put: (value: unknown, key: string) =>
             enqueue(() => {
               values.set(key, value)

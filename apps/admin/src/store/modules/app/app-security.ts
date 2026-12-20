@@ -20,6 +20,14 @@ import { migrateLegacySessionKeyStorage } from '@/store/modules/app/session-key-
 import { fetchSignAesKeyPayload } from '@/store/modules/app/sign-aes-key-recovery'
 import { registerSignPublicKeyWithProof } from '@/store/modules/app/sign-initial-pop'
 import { setSessionMarker } from '@/store/modules/user/session-marker'
+import {
+  cleanupPreAuthKeysForDeviceChange,
+  clearPreAuthKeyForCurrentDevice,
+  getCurrentPreAuthDeviceId,
+  loadUsablePreAuthKey,
+  preparePreAuthKeyForEnrollment,
+  withPreAuthKeyLock,
+} from '@/utils/http/business/preauth-key'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
@@ -325,6 +333,64 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
     },
 
     /**
+     * pre-auth B2：登记 / 重新登记当前设备的 P-256 `pk1-` key（复用现有 RSA `/sign/challenge` +
+     * `/initial` 的 `preAuthKey` 可选字段；`force=true` 走同 RSA force 幂等 / 首次 / 换钥路径）。
+     * 无需 AT / 无需 fresh-login；`deviceId` 取本地 device store（= 签名 DEVICE_ID cookie 同源值）。
+     * 新候选在登记成功后才落盘（失败不写本地）；已有本地 key 时用同一把 key 重登记（幂等）。
+     */
+    async ensurePreAuthKeyRegistered(options: { forceNew?: boolean } = {}): Promise<void> {
+      const deviceId = getCurrentPreAuthDeviceId()
+      if (deviceId === null) {
+        throw new Error('[app-security] 当前没有可用的 deviceId，无法登记 pre-auth P-256 key')
+      }
+      await this.refreshDeviceRsaKeyPairFromStorage()
+      if (clientRsaKeyPairState.value === null) await this.createFreshDeviceRsaKeyPair()
+      const privateKey = this.getClientResponsePrivateKey
+      if (privateKey === null) {
+        throw new Error('[app-security] 设备 RSA 私钥不可用，无法完成 pre-auth P-256 key 登记')
+      }
+
+      await withPreAuthKeyLock(deviceId, async () => {
+        const handle = await preparePreAuthKeyForEnrollment({
+          deviceId,
+          forceNew: options.forceNew === true,
+        })
+        if (handle === null) {
+          throw new Error('[app-security] 无法准备 pre-auth P-256 key（无 deviceId / 存储不可用）')
+        }
+        await registerSignPublicKeyWithProof({
+          rsaPubKey: this.getClientRsaPubKey,
+          privateKey,
+          force: true,
+          requestChallenge: signChallengeAPI,
+          requestInitial: signInitialAPI,
+          preAuthKey: {
+            kid: handle.record.kid,
+            spki: handle.record.spki,
+            fp: handle.record.fp,
+            material: handle.record.material,
+            deviceId,
+          },
+        })
+        await handle.persist()
+      })
+    },
+
+    /**
+     * 启动期（`setupSign`）best-effort 登记：本地已有可用 pre-auth key → 直接复用（0 RTT）；
+     * 新装 / 升级旧装 / 过期 / 损坏 / R2-B reset 后 → 同 RSA force 幂等登记（`preAuthKey`）。
+     * 失败不抛出（调用方 catch 后继续 v2；`required` 下首个请求 40125 → heal 再登记）。
+     */
+    async ensurePreAuthKeyEnrolledAtBoot(): Promise<void> {
+      const deviceId = getCurrentPreAuthDeviceId()
+      if (deviceId === null) return
+      await cleanupPreAuthKeysForDeviceChange(deviceId)
+      const existing = await loadUsablePreAuthKey(deviceId)
+      if (existing !== null) return
+      await this.ensurePreAuthKeyRegistered()
+    },
+
+    /**
      * R2-B 计划内换钥（新旧私钥都在手）：生成新的 non-extractable keypair → 旧私钥解
      * `previousChallenge`、新私钥解 `challenge` → initial 双 proof → 服务端接受后再切本地槽位。
      * 失败时服务端缓存不动、本地仍用旧钥（不产生半换钥态）。旧钥已丢失请走 `resetSignKey`。
@@ -361,6 +427,17 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
         const stored = await store.createIfAbsent(candidate)
         clientRsaKeyPairState.value = stored
         this.clearSignAesKey()
+        // pre-auth B2：RSA 换钥后旧 pk1 已被服务端清除；本地换新候选（同 RSA force 登记）。
+        // 失败不使 RSA 换钥回滚（服务端已完成）；下次启动 / 40125 heal 会再次登记。
+        try {
+          await clearPreAuthKeyForCurrentDevice()
+          await this.ensurePreAuthKeyRegistered({ forceNew: true })
+        } catch (error) {
+          console.warn(
+            '[app-security] RSA 已换钥但 pre-auth P-256 key 换新失败；将在下次启动 / 40125 时重新登记',
+            error,
+          )
+        }
         return stored
       } catch {
         throw new Error(
@@ -379,8 +456,18 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
     ): Promise<void> {
       this.clearSignAesKey()
       await signResetAPI(input)
+      // R2-B reset 同时清掉服务端 pre-auth key：本机旧 pk1 作废，重新登记一把新 key。
+      await clearPreAuthKeyForCurrentDevice()
       await this.sendRsaPubKeyToServer(false)
       await this.getSignAesKey()
+      try {
+        await this.ensurePreAuthKeyRegistered()
+      } catch (error) {
+        console.warn(
+          '[app-security] reset 后 pre-auth P-256 key 重登记失败；将在下次启动 / 40125 时重试',
+          error,
+        )
+      }
     },
 
     async setupSign() {
@@ -388,6 +475,17 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
 
       if (!this.getSignAesSecretKey) {
         await this.getSignAesKey()
+      }
+
+      // pre-auth B2：设备 RSA / aesKey 就绪后 best-effort 登记设备级 P-256（`pk1-`）。
+      // 不影响既有启动成败：失败继续 v2，`required` 下由 40125 → heal 重试。
+      try {
+        await this.ensurePreAuthKeyEnrolledAtBoot()
+      } catch (error) {
+        console.warn(
+          '[app-security] pre-auth P-256 key 启动登记失败；暂以 v2 继续，收到 40125 再登记',
+          error,
+        )
       }
     },
 

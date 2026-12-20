@@ -8,20 +8,21 @@ import {
 } from './auth-error'
 
 /**
- * canonical 终态是 40121 / 40123 / 40124（安全复审）。
+ * canonical 终态是 40121 / 40123 / 40124（安全复审）+ 40127（Round12 Sign v3 会话 key revoked）。
  * 反例（旧实现）：40123 只弹 toast，token/路由都不清 → 用户卡在「每次请求都提示、
  * 但永远不登出」的循环里。
  * 40122 是 capability-denied：只拒绝本次请求、保留会话，不 refresh / 不 revoke / 不清态 / 不跳登录；
  * 旧 admin 回滚管线（USE_LEGACY_INTERCEPTORS）已退役，不再有 40122 的 legacy 终态。
  */
 describe('terminal auth error codes', () => {
-  it('40121/40123/40124 是 canonical 终态；40122 不是', () => {
-    expect(TERMINAL_AUTH_ERROR_CODES).toHaveLength(3)
+  it('40121/40123/40124/40127 是 canonical 终态；40122 不是', () => {
+    expect(TERMINAL_AUTH_ERROR_CODES).toHaveLength(4)
 
     for (const code of [
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH,
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_REVOKED,
     ]) {
       expect(isTerminalAuthErrorCode(code), `code ${code}`).toBe(true)
     }
@@ -69,6 +70,12 @@ describe('terminal auth error codes', () => {
         WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED,
       ),
     ).toBe(false)
+    // 40127：服务端已把会话 key 标 revoked，只需清本地会话回登录（不 revoke）。
+    expect(
+      shouldRevokeServerSessionOnTerminalAuthError(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_REVOKED,
+      ),
+    ).toBe(false)
   })
 
   it('只有 40124 使用「RT 重用」提示，其余统一会话结束', () => {
@@ -81,5 +88,8 @@ describe('terminal auth error codes', () => {
         WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
       ),
     ).toBe('Session Ended')
+    expect(
+      getTerminalAuthErrorMessage(WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_REVOKED),
+    ).toBe('Session Key Revoked')
   })
 })

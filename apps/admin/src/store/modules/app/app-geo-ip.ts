@@ -72,6 +72,16 @@ const useAppStoreGeoIPInside = defineStore(StoreKeys.APP_GEO_IP, {
         },
       })
 
+      // pre-auth B2：deviceId 重建后旧设备的 pk1 槽不再使用 → 清掉，仅保留新 deviceId 的记录
+      // （新设备尚无记录，首次登记 / 40125 heal 会生成）。动态 import 避免 store ↔ preauth 的静态环。
+      try {
+        const { cleanupPreAuthKeysForDeviceChange } =
+          await import('@/utils/http/business/preauth-key')
+        await cleanupPreAuthKeysForDeviceChange(res.deviceId)
+      } catch {
+        // best-effort：旧槽按旧 deviceId 命名，不再被读取；清理失败不影响新设备初始化。
+      }
+
       return res
     },
   },

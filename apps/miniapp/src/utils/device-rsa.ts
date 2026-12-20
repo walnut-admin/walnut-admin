@@ -159,6 +159,16 @@ export async function fillDeviceRandomBytes(length: number): Promise<Uint8Array>
   }
 }
 
+/**
+ * 共享的设备级同步随机源（设备 RSA keygen / 会话 P-256 keygen+sign 的 noble scalar blinding）。
+ * 与 `fillDeviceRandomBytes` 同一个 wx CSPRNG 池：`ensureCapacity` 异步补池、`fillRandom` 同步消费，
+ * 耗尽 / 不可用直接抛错（fail-closed，绝不 `Math.random`）。调用方必须先在异步边界 `await
+ * ensureCapacity(needed)`，再在同步签名路径里 `fillRandom`。
+ */
+export function getDeviceRandomSource(): SyncRandomSource {
+  return getRsaRandomSource()
+}
+
 /** 唯一的纯 JS provider（静态注入 node-rsa；`prefer:'pure-js'`，不依赖 WebCrypto）。 */
 export function getDeviceRsaProvider(): RsaProvider {
   providerRef ??= createRsaProvider({

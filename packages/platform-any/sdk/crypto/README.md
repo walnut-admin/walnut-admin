@@ -1,12 +1,14 @@
 # `@walnut/crypto-sdk`
 
-> **无状态密码学机制 SDK**（`packages/platform-any/sdk/crypto` → `@walnut/crypto-sdk`，`0.2.8`，private，随仓库单一 fixed 组发版）。
+> **无状态密码学机制 SDK**（`packages/platform-any/sdk/crypto` → `@walnut/crypto-sdk`，`0.3.2`，private，随仓库单一 fixed 组发版）。
 > 2026-12-19 Round3 经用户批准作为 SDK 准入例外落地：当前真实客户端消费者只有 admin（服务端为 v1 wire 对端），
 > **先做内部 core**，不承诺对外稳定公共 API；storage / auth SDK 落地后按需复用。
 >
-> 它只回答「怎么算」：AES-256-GCM / RSA-OAEP-SHA256 原语、字节 / base64 编码、v1 字段信封编解码、
+> 它只回答「怎么算」：AES-256-GCM / RSA-OAEP-SHA256 / **ES256（P-256）** 原语、字节 / base64 编码、v1 字段信封编解码、
 > 混合信封的 `seal` / `open`、单步握手命令、typed errors、KAT。RSA 另有 **WebCrypto 优先的 `RsaProvider`** 与
 > **显式 `@walnut/crypto-sdk/rsa-purejs` 纯 JS 兜底子路径**（node-rsa，端侧注入、主入口不自动加载）。
+> P-256 有 **`@walnut/crypto-sdk/p256`（WebCrypto，Node 24 亦可用）** 与 **`@walnut/crypto-sdk/p256-purejs`（noble 纯 JS）**
+> 两个显式子路径，主入口 / 主 IIFE 不引用它们（见 §2.7）。
 > **不读存储、不发 HTTP、不做重试 / 降级 / force、不认识业务码和端点、不 import admin / store / IDB / DOM / wx / Capacitor。**
 
 ## 1. 边界（先看这一节）
@@ -15,24 +17,26 @@
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | AES-GCM / 编码 / CSPRNG                                            | **拥有**（WebCrypto 封装；AES 无纯 JS 回退）                              | 本包                                                       |
 | RSA-OAEP-SHA256 / RSA-PSS-SHA256 / keygen / PEM                    | **拥有**：`RsaProvider`（WebCrypto 优先）；`/rsa-purejs` 为显式纯 JS 兜底 | 本包                                                       |
+| P-256 / ES256 原语、SPKI 严格解析、`fp`/`kid`、raw `r\|\|s` 签名   | **拥有**：`/p256`（WebCrypto）/ `/p256-purejs`（noble，显式）             | 本包                                                       |
 | v1 请求 / 响应信封 wire 编解码、60B `key\|iv\|tag` blob            | **拥有**（逐字节兼容现有 admin / 服务端）                                 | 本包                                                       |
 | `seal` / `open`、wrap / unwrap、RSA keypair 生成与 PEM 导入导出    | **拥有**（单步、显式、无状态）                                            | 本包                                                       |
 | 哪些字段 / 端点要加密、何时加密（签名之前）                        | 不做                                                                      | `@walnut/request` + admin adapter                          |
 | 40011 / 40012 / 40112 / 40113 / 40119、重试预算、重放、force、自愈 | **不认识、不内置**                                                        | `@walnut/request` + admin（`sign-aes-key-recovery.ts` 等） |
 | 密钥持久化、IDB、keyring、rotation、`extractable` 迁移             | 不做（`CryptoKey` 由调用方持有）                                          | storage-sdk / 平台 adapter                                 |
-| HMAC / HKDF / 签名原文 / 签名头                                    | 不做（避免与 sign-sdk 双 owner）                                          | `@walnut/sign-sdk`                                         |
+| HMAC / HKDF / 签名原文 / 签名头 / v3 canonical                     | 不做（避免与 sign-sdk 双 owner；crypto 只签传入 bytes）                   | `@walnut/sign-sdk`                                         |
 | 40119 step-up / UI / 路由 / 日志脱敏                               | 不做                                                                      | admin / request / UI                                       |
 | 40119 之外的业务错误码、HTTP、日志                                 | **无**（连 `console` 都没有）                                             | 调用方                                                     |
 
 红线由 `src/red-line.test.ts` 静态扫描守：只允许 relative import 与 `@walnut/contract/crypto-wire`；
-**唯一例外**是 `src/rsa-purejs.ts` 的 `node-rsa`（且只有该文件能 import；`index.ts` / `iife.ts` / `rsa-provider.ts` 不得引用 fallback）。
+例外只有显式纯 JS 子路径：`src/rsa-purejs.ts` 的 `node-rsa`、`src/p256-purejs.ts` 的 `@noble/curves/*`、
+`src/p256-common.ts` + `src/p256-purejs.ts` 的 `@noble/hashes/sha2.js`（`index.ts` / `iife.ts` / `rsa-provider.ts` / `p256.ts` 不得引用它们）。
 仍禁止 DOM / wx / Capacitor / Node 运行时 / 存储 / HTTP / UI 全局，禁止业务码 / 端点 / `ResponseDecryptError` / `retry` / `force`。
-`dependencies` 只有 `@walnut/contract` 与 catalog 钉版的 `node-rsa`（仅 fallback 子路径运行时需要）。
+`dependencies` 只有 `@walnut/contract`、catalog 钉版的 `node-rsa`（仅 RSA fallback 子路径）与 `@noble/curves` / `@noble/hashes`（仅 P-256 子路径）。
 `package.json` 的 `walnut.platform = any`、`walnut.type = sdk`。
 
 **安全边界不夸大**：本包是字段级补充机密性的机制层，不是全量加密、不是用户认证、不防 XSS / 主动 MITM / 重放 / 回滚；
-真正的边界仍是 TLS + CSP / 依赖治理 + 服务端撤销 + OS 密钥库。**AES-GCM / v1 主入口没有纯 JS 回退**；RSA 的纯 JS
-兜底只在 `@walnut/crypto-sdk/rsa-purejs` 子路径、由端显式注入 `createRsaProvider({ fallback })` 才启用（§2.6），
+真正的边界仍是 TLS + CSP / 依赖治理 + 服务端撤销 + OS 密钥库。**AES-GCM / v1 主入口没有纯 JS 回退**；RSA / P-256 的纯 JS
+兜底只在 `@walnut/crypto-sdk/rsa-purejs` / `@walnut/crypto-sdk/p256-purejs` 子路径显式启用（§2.6 / §2.7），
 主入口与 `CryptoProvider` 旧接口仍是 WebCrypto-only。v1 **没有 AAD 参数**；`aesGcmEncrypt` 的 AAD 只供新调用方
 （如 storage v2）使用，不会进入 v1 信封。密钥 / 明文 / 密文 / 信封 / PEM 不进入错误信息与日志。
 
@@ -147,7 +151,7 @@ export type CryptoErrorCode =
   | 'key-unavailable'
   | 'payload-too-large'
   | 'unsupported'
-export type CryptoErrorStage = 'parse' | 'rsa' | 'aes' | 'key'
+export type CryptoErrorStage = 'parse' | 'rsa' | 'aes' | 'key' | 'p256'
 ```
 
 - `CryptoError extends Error`：稳定 `code` + 可选 coarse `stage`；message 只有 `crypto: <code> (stage)`；
@@ -251,6 +255,83 @@ const sig = await rsa.signPss?.({ privateKey: pair.privateKey, message }) // 仅
   （或 Keystore）包裹 PKCS#8。**只在 WebCrypto 不可用时作为显式兜底**，不是等价替代；PoP 走 OAEP 挑战-响应，
   不依赖 PSS。PKCS#1 v1.5 签名本轮未实现（`capabilities.pkcs1Sha256=false`）。
 
+### 2.7 P-256 / ES256（`/p256` WebCrypto；`/p256-purejs` noble；Round12）
+
+ADR 0055（每会话 P-256 v3 请求签名）的原语层。**两个子路径、同一 `P256Provider` 接口**；根入口与主 IIFE **不**
+export / 不 import 它们（主包不含 `@noble/*`，v1 / RSA 行为不变）。Web / Desktop / Node 用 `/p256`；miniapp 等无
+`crypto.subtle` 的端显式 import `/p256-purejs` 并注入 CSPRNG；SDK 不自动 fallback、不运行期切后端。
+
+```ts
+import { createP256Provider, p256Fingerprint, verifyP256Sha256 } from '@walnut/crypto-sdk/p256'
+import { createPureJsP256Provider } from '@walnut/crypto-sdk/p256-purejs'
+
+// Web / Desktop / Node：私钥默认 non-extractable
+const web = createP256Provider()
+const pair = await web.generateKeyPair({ extractablePrivate: false })
+// pair = { publicKey, privateKey, spki, fp, kid }
+const sig = await web.sign({ privateKey: pair.privateKey, message: canonicalBytes }) // 86 字符 base64url = raw 64B r||s
+const ok = await verifyP256Sha256(pair.spki, canonicalBytes, sig) // true
+const { fp, kid } = p256Fingerprint(pair.spki) // 同步；纯 JS SHA-256
+
+// miniapp：显式纯 JS；random 可为 { ensureCapacity?, fillRandom }（wx 池）或 randomBytes(length)
+const pure = createPureJsP256Provider({ random: p256Pool }) // ADR 命名别名：createP256PureJsProvider
+const purePair = await pure.generateKeyPair()
+const pureSig = await pure.sign({ privateKey: purePair.privateKey, message: canonicalBytes })
+```
+
+**wire 契约（ADR 0055 §3.2；模块内单一实现）**
+
+| 项       | 规则                                                                                                                                                                                                                                   |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 算法     | 仅 `ES256`（ECDSA P-256 + SHA-256）；无算法 / 曲线协商                                                                                                                                                                                 |
+| 公钥     | **canonical 91B SPKI DER**（`30 59 30 13 … 03 42 00` + `04‖X‖Y`）→ base64url 无 padding；`parseP256Spki` / `isP256Spki` 严格校验前缀、长度、点在曲线上；P-384/P-521/Ed25519/RSA、压缩点、非规范 DER、padding、空白、非规范尾位一律拒绝 |
+| 指纹/kid | `fp = sha256(SPKI DER)` 64 位小写 hex；`kid = 'sk1-' + base64url(sha256(SPKI DER)[0..12])`（16 字符，总长 20）；`p256Fingerprint(input)` 同步、WebCrypto / noble 同值；`publicKeyFingerprint` 为别名                                   |
+| 签名     | raw 64B `r‖s`（IEEE P1363）→ base64url 86 字符（`sign` / `signP256Sha256`）；`signBytes` / `signP256Sha256Bytes` 返回 raw；`verify` 两种都收                                                                                           |
+| low-S    | **不要求**：验证必须接受 high-S（WebCrypto / Node crypto 原生接受；noble verify 显式 `lowS:false`）                                                                                                                                    |
+| 验签     | `verifyP256Sha256(publicKey, message, signature, { crypto? })`：publicKey = base64url SPKI / DER bytes / handle / CryptoKey；**永不抛**，非法 SPKI / 曲线 / 长度 / padding / 篡改 / 错 key → `false`                                   |
+| 正则     | `P256_KID_PATTERN=/^sk1-[\w-]{16}$/`（同 ADR `^sk1-[A-Za-z0-9_-]{16}$`）、`P256_SIGNATURE_BASE64URL_PATTERN=/^[\w-]{86}$/`；常量 `P256_ALGORITHM='ES256'`、`P256_SPKI_BYTES=91`、`P256_SIGNATURE_BYTES=64`                             |
+
+**公开面**
+
+- `/p256`：`createP256Provider({ crypto? })`、`detectWebCryptoP256(crypto?)`、`generateP256KeyPair({ extractablePrivate?, crypto? })`、
+  `importP256Spki`、`exportP256Spki`、`signP256Sha256`、`signP256Sha256Bytes`、`verifyP256Sha256`，以及共享 helper / 常量 / 类型
+  （`P256Provider`、`P256PrivateKeyInput`、`P256PublicKeyInput` …）。Node 24：`globalThis.crypto` 或注入 `nodeCrypto.webcrypto`。
+- `/p256-purejs`：`createPureJsP256Provider({ random? | randomBytes? })`（别名 `createP256PureJsProvider`）、同名 stateless 函数、
+  `PURE_JS_P256_KEYGEN_RANDOM_BYTES=256`、`PURE_JS_P256_SIGN_RANDOM_BYTES=128`、`PURE_JS_P256_RECOMMENDED_RANDOM_POOL_BYTES=4096`。
+- `P256Provider`：`kind` / `capabilities` / `generateKeyPair` / `importPublicKey` / `importPrivateKeyJwk` / `exportPublicKey` /
+  `exportPrivateKeyJwk` / `sign` / `signBytes` / `verify`。`P256KeyPair = { publicKey, privateKey, spki, fp, kid }`。
+
+**私钥 / 存储（诚实边界）**
+
+- WebCrypto `generateKeyPair()` 默认 `extractablePrivate:false`：Node 返回 `privateKey.extractable === false`；后端若违背返回
+  可导出 key → `unsupported`（不静默接受）。仅 `{ extractablePrivate:true }` 才可 `exportPrivateKeyJwk`；否则 `key-unavailable`。
+- pure-JS 私钥是 JS 堆内材料（`capabilities.nonExportable=false`；`extractable:true` 是诚实值）。`generateKeyPair` **不返回**私钥材料：
+  32B scalar 仅在模块私有 `WeakMap`（以句柄对象为 key），句柄属性 / `JSON.stringify` 均不含 scalar。`importPrivateKeyJwk` /
+  `exportPrivateKeyJwk` 是唯一封存恢复面（归一化 `{kty:'EC',crv:'P-256',x,y,d,ext:true,key_ops:['sign'],alg:'ES256'}`）；
+  端侧用它经 storage-sdk AES-GCM / Keystore 加密后落盘，**不得明文持久化 / 日志**（与 RSA pure-js 同一威胁模型）。
+- `importPrivateKeyJwk(jwk, { extractable? })`：只接受 kty=EC、crv=P-256、32B canonical x/y/d、点在曲线上、`1≤d<n`、
+  `alg` 缺省或 ES256；拒绝 `d` 与 x/y 不匹配（WebCrypto 以 sign/verify 自检；pure-JS 从 `d` 推导公钥逐字节比对）。
+- 纯 JS 随机：keygen 前 `ensureCapacity(256)`、每次 sign 前 `ensureCapacity(128)`；实测构造 48B + keygen 48B = 96B，
+  每次 sign 48B（RFC 6979 nonce 确定性；noble 用于 scalar blinding），验签 0B。`random` 直接适配 miniapp
+  `createSyncRandomSource`（`{ ensureCapacity, fillRandom }`）；`randomBytes(length)` 为 ADR §6.3 简写。缺失 / 耗尽 / 长度不符 →
+  `unsupported`，**绝不** `Math.random`；验签不需要 RNG（无 crypto 的 VM 实测通过）。
+- 错误：`CryptoError`，P-256 统一 `stage:'p256'`；`invalid-input`（非法 SPKI / 签名 / JWK / handle / message）、
+  `key-unavailable`（不可导出 / 非 CryptoKey）、`unsupported`（WebCrypto 缺失 / 后端异常 / CSPRNG 不可用）。
+  message 仍只有 `crypto: <code> (p256)`，不含材料。
+
+**依赖 / 构建**
+
+- `@noble/curves@2.5.1` + `@noble/hashes@2.5.1`：catalog 精确钉版，MIT，纯 ESM/TS，无 native、无 postinstall；
+  Node ≥20.19、TS ≥5.7（本仓 Node 24.24 / TNB 6.0.3 满足）。`@noble/curves` 仅 `src/p256-purejs.ts`；`@noble/hashes/sha2.js`
+  仅 `src/p256-common.ts` + `src/p256-purejs.ts`（red-line 测试守）。
+- `/p256` ESM/CJS 只把 `@noble/hashes/sha2.js` 当外部依赖；IIFE 自包含（内联 SHA-256，无 `@noble/curves`）。
+  `/p256-purejs` ESM/CJS 把 `@noble/curves/*` + `@noble/hashes/sha2.js` 当外部依赖；IIFE 自包含（内联 noble；无 require /
+  node:crypto / eval）。CJS 在 Node 24 走 `require(esm)`（build / verify 实测）。
+- 产物：`dist/p256/{index.js,index.cjs,index.d.ts,p256.iife.js}`（`globalName: WalnutCryptoP256`）、
+  `dist/p256-purejs/{index.js,index.cjs,index.d.ts,p256-purejs.iife.js}`（`WalnutCryptoP256PureJs`）。
+- **未验**：真实微信开发者工具 / 真机上的 miniapp 打包体积（主包预算）、低端机 p95、BigInt 基础库下限；当前只有 Node VM
+  读数（多次单次 keygen 35–76ms、sign 4–19ms，波动；非真机）与 Node 侧 gzip（`/p256-purejs` IIFE 57,089 B / gzip 19,501 B）。
+
 ## 3. 单步握手命令（无状态、无网络）
 
 本包**没有** `ensureLocalKey / registerDeviceKey / ensureServerKey / invalidateServerKey` 这些带缓存 / 网络 / 状态机的方法；
@@ -292,7 +373,7 @@ const sig = await rsa.signPss?.({ privateKey: pair.privateKey, message }) // 仅
 
 ## 5. KAT / 对拍 / 验证矩阵
 
-`pnpm --filter @walnut/crypto-sdk test` → **7 files / 91 tests**（原 5 files / 60 tests 全保留）；`types:check` 通过。测试全部用运行时随机生成的测试密钥
+`pnpm --filter @walnut/crypto-sdk test` → **9 files / 125 tests**（v2 既有 91 tests 全保留；Round12 新增 P-256 +34）；`types:check` 通过。测试全部用运行时随机生成的测试密钥
 （不落盘、不提交真实密钥），固定向量为公开 NIST / 自造 KAT（标注 test-only），不是生产材料。
 
 | 类别                     | 用例 / 真源                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -309,7 +390,11 @@ const sig = await rsa.signPss?.({ privateKey: pair.privateKey, message }) // 仅
 | RsaProvider（WebCrypto） | `rsa-provider.test.ts`：auto 优先 WebCrypto 且不构造/调用 fallback；`prefer:webcrypto` 不降级；`prefer:pure-js` 显式选 fallback；无 subtle 无 fallback → `unsupported`；**WebCrypto 操作失败（proxy 抛错）→ typed error 且 fallback 工厂 0 调用**；默认 non-extractable / `extractablePrivate`；PEM 导入导出与 `CryptoKey` 句柄；32B/60B/190B/191B、篡改/错 key/错长度；弱 key/e=3 拒绝；Node `publicEncrypt`/`privateDecrypt` 双向对拍；旧 `rsaOaep*` 逐字节兼容                                                     |
 | RsaProvider（pure-js）   | `rsa-purejs.test.ts`：kind/capabilities；keygen→SPKI/PKCS#8（LF/64 列）→导入导出/CRLF 归一；弱 key/PKCS#1/e=3 拒绝；32B/60B/190B/191B/空/UTF-8、256B、篡改/错 key/255B/257B；WebCrypto ↔ pure-js OAEP 双向（两种 key 来源）；Node `privateDecrypt`/`publicEncrypt` 对拍；PSS-SHA256 salt32 ↔ WebCrypto 双向验签；**默认 SHA1/salt20 陷阱对照**（raw 默认输出不能通过 WebCrypto 验证）；`verifyPss` 坏输入恒 `false`；注入 RNG：keygen 消耗/`ensureCapacity`、耗尽与池不足 → `unsupported`、恢复后再用；跨后端句柄拒绝 |
 | RsaProvider（VM / 产物） | `verify-bundle`：主入口 / 主 IIFE / 混淆产物无 node-rsa、不内联 pure-js；fallback ESM/CJS 仅 external `node-rsa`；fallback IIFE 自包含（无 require/node:crypto/eval）；VM 裸环境只给 TextEncoder/TextDecoder/atob/btoa/getRandomValues，keygen→与宿主 WebCrypto 双向 OAEP（32/60/190B）、191B/篡改/错 key/255B、PSS salt32 双向；**无全局 crypto + 仅注入 random** 的 VM 完成 keygen/OAEP/PSS，池耗尽 fail-closed 且恢复；读数含 keygen ms / 随机消耗 / IIFE 字节数                                                   |
-| 红线                     | 源文件静态扫描：只允许 relative + `@walnut/contract/crypto-wire`；**`node-rsa` 仅 `rsa-purejs.ts`**；无 DOM/wx/Capacitor/Node/存储/HTTP/console/业务码/端点/retry/force；deps 仅 contract + catalog `node-rsa`；`./rsa-purejs` exports 与 catalog 精确 2.1.0 有测试                                                                                                                                                                                                                                                   |
+| P-256 共享 / 指纹        | `p256.test.ts`：golden SPKI → `fp=f1d5…7da7` / `kid=sk1-8dWUSbcnFl3nMr8o`（Node SHA-256 独立复算 + protocol 同向量）；严格拒绝 P-384/P-521/Ed25519/RSA、错 OID、压缩点、off-curve、x=p、零点点、90/92B、标准 base64、padding、空白、非规范尾位；`base64Url` 严格 codec（`encoding.test.ts` +3）                                                                                                                                                                                                                       |
+| P-256 WebCrypto          | `p256.test.ts`：默认 non-extractable（后端返回可导出 key → `unsupported`）；`extractablePrivate:true` + JWK 归一化往返；`sign`/`signBytes` + `verify` 四种公钥输入（base64url/DER/handle/CryptoKey）；篡改/错 key/长度/padding → false；golden RFC 6979 签名 + high-S 接受；Node crypto 双向（SPKI / IEEE-P1363）；JWK 自检拒绝 `d` 不匹配 / 弱坐标 / 错 crv/alg；P-384 CryptoKey 拒绝                                                                                                                                |
+| P-256 pure-js            | `p256-purejs.test.ts`：golden 固定 `d` → SPKI/fp/kid + RFC 6979 确定性签名与 protocol/Node 逐字节一致；pure-js ↔ WebCrypto ↔ Node 双向；High-S 接受；handle 不含 scalar（WeakMap）；注入 RNG 实测 keygen 96B / sign 48B、`ensureCapacity(256/128)`、耗尽/失败 fail-closed 与恢复；无 crypto 环境 keygen/sign/import 拒绝而 verify 可用；`randomBytes` 简写 + 别名 `createP256PureJsProvider`；JWK 不一致拒绝 + 封存恢复                                                                                               |
+| P-256（VM / 产物）       | `verify-bundle`：P-256 子路径产物齐全；主入口/主 IIFE 无 noble / P-256；`/p256` ESM/CJS 仅外部 `@noble/hashes/sha2.js`，`/p256-purejs` 仅外部 noble（IIFE 自包含）；CJS `require(esm)` 实测；ESM/CJS/IIFE 四方 golden 验证；VM WebCrypto keygen/sign ↔ 宿主/Node；VM 无 crypto pure-js 验签 / keygen fail-closed；VM 注入 RNG（keygen 96B、sign 48B、耗尽恢复）；VM 无 crypto 下 golden JWK 导入→确定性签名→导出→新 provider 恢复；IIFE 全局键恰为 `WalnutCryptoP256` / `WalnutCryptoP256PureJs`                      |
+| 红线                     | 源文件静态扫描：只允许 relative + `@walnut/contract/crypto-wire`；**`node-rsa` 仅 `rsa-purejs.ts`**；**`@noble/curves/*` 仅 `p256-purejs.ts`**、`@noble/hashes/sha2.js` 仅 `p256-common.ts` + `p256-purejs.ts`；root / iife 不 import P-256；`p256.ts` 不 import pure-js；无 DOM/wx/Capacitor/Node/存储/HTTP/console/业务码/端点/retry/force；deps = contract + catalog `node-rsa` + `@noble/curves` + `@noble/hashes`；`./rsa-purejs`、`./p256`、`./p256-purejs` exports 与 catalog 精确钉版有测试                   |
 
 ## 6. 命令
 
@@ -325,8 +410,9 @@ pnpm --filter @walnut/crypto-sdk lint
 `require` / `default`；admin / miniapp 的 Vite / weapp-vite 配置了 `source` 条件 → 开发与构建直接读
 `src/index.ts`（无需先 build）；`import` / `require` 指 `dist/index.js` / `dist/index.cjs`（Node / 未配
 `source` 条件的消费方走构建产物）。`types` 仍指 `src/index.ts`（仓库类型检查不依赖构建）。包版本随
-`pnpm-workspace.yaml` 单一 `versioning.fixed` 组（当前 `0.2.8`），无 SDK 私有发布版本。`./rsa-purejs` 子路径同形：
-`source`/`types` → `src/rsa-purejs.ts`，`import`/`require` → `dist/rsa-purejs/index.js|cjs`。详见 §10。
+`pnpm-workspace.yaml` 单一 `versioning.fixed` 组（当前 `0.3.2`），无 SDK 私有发布版本。`./rsa-purejs`、`./p256`、`./p256-purejs`
+子路径同形：`source`/`types` → `src/rsa-purejs.ts` / `src/p256.ts` / `src/p256-purejs.ts`，`import`/`require` →
+`dist/rsa-purejs/index.js|cjs` / `dist/p256/index.js|cjs` / `dist/p256-purejs/index.js|cjs`。详见 §10。
 
 ## 7. 未做 / 已知限制
 
@@ -336,6 +422,12 @@ pnpm --filter @walnut/crypto-sdk lint
 - **主入口 / AES / v1 信封仍无纯 JS 回退**；`crypto.subtle` 不可用（或缺少当前操作所需方法）即 `unsupported`。
   RSA 的纯 JS 兜底只在显式 `@walnut/crypto-sdk/rsa-purejs` 子路径 + `createRsaProvider({ fallback })` 下启用（§2.6）；
   它不改变旧 `rsaOaep*` / `v1` 函数的 WebCrypto-only 语义，也不让 `sealV1Envelope` 在无 subtle 的端可用（AES-GCM 仍需端侧纯 JS 实现）。
+  P-256 的纯 JS 实现同样只在显式 `@walnut/crypto-sdk/p256-purejs` 子路径；`/p256` 的失败不会自动落到 noble（无静默降级，
+  由端组合根决定 import 哪个 provider）；`p256Fingerprint` / `isP256Spki` 是同步纯 JS（含 SHA-256），WebCrypto / noble 同值。
+- **P-256 未验项**：真实微信开发者工具 / 真机上的 miniapp 打包体积（主包 2MB 预算）与低端机 p95、BigInt 基础库下限；真机 /
+  mobile WebView 的 `random` 注入与 keygen/sign 实测；真实浏览器 E2E。当前只有 Node VM 读数（keygen 35–76ms / sign 4–19ms，非真机）。
+  `/p256-purejs` 私钥是 JS 内存材料（`nonExportable=false`），封存依赖端侧 storage-sdk / Keystore；不防 XSS / 同沙箱 / root。
+  未做密码学独立审计（沿用既有状态）；`kid` / 指纹口径与 protocol 用 golden 对拍，不共享实现。
 - **v1 兼容取舍（Round5 未收紧）**：未知 extra 字段仍被忽略（不拒绝，避免破坏 v1 对端）；非规范 base64 trailing pad bits 仍接受（与 Node 一致）；
   UTF-8 解码非 fatal（非法字节 → U+FFFD，而非报错）；`encodeV1*` 不校验 base64 / 字段长度；AES / v1 信封无明文/密文字节上限
   （storage-sdk 另有记录级上限）。这些是已登记 P2，收紧需另立 v2 / 兼容评估。
@@ -348,8 +440,9 @@ pnpm --filter @walnut/crypto-sdk lint
   设备私钥 AES-GCM/Keystore 包裹、`/aes-key` 解包、v1 纯 JS AES 适配）留给后续任务；WebCrypto 侧 PSS / PKCS#1 未实现；
   pure-js 只保证 v1 2048 profile（接受 >=2048 的 key，但明文仍预卡 190B、密文长度按 key 模长校验）；没有独立密码学审计。
 - 文档站包表 / 计划 / 路线图未在本轮更新（可由 lead 汇总）；Round3 报告在
-  `verification-artifacts/2026-12-19-round3/reports/crypto-sdk-implementation.md`，本轮报告在
-  `verification-artifacts/2026-12-19-round6/reports/rsa-provider-impl.md`。
+  `verification-artifacts/2026-12-19-round3/reports/crypto-sdk-implementation.md`，Round6 报告在
+  `verification-artifacts/2026-12-19-round6/reports/rsa-provider-impl.md`，Round12 P-256 报告在
+  `verification-artifacts/2026-12-21-round12/reports/p256-crypto-report.md`。
 
 ## 8. 相关
 
@@ -364,6 +457,9 @@ pnpm --filter @walnut/crypto-sdk lint
 `apps/admin` 与 `packages/platform-web/client` 的 `workspace:*` 依赖；`tooling/scripts` 的 `check-turbo-cache` 嵌套 SDK 夹具。
 Round6 新增：`pnpm-workspace.yaml` catalog `node-rsa: 2.1.0`（精确钉版）；`@walnut/crypto-sdk` `dependencies.node-rsa: catalog:`；
 `exports["./rsa-purejs"]`；`tsdown` 两个 fallback 构建对象（ESM/CJS/d.ts 子目录 + 浏览器 IIFE）；`verify-bundle` fallback 段。
+Round12 新增：catalog `@noble/curves: 2.5.1` + `@noble/hashes: 2.5.1`（精确钉版，MIT）；`dependencies` 两项 `catalog:`；
+`exports["./p256"]` / `exports["./p256-purejs"]`；`tsdown` 四个 P-256 构建对象（各自 ESM/CJS/d.ts 子目录 + 浏览器 IIFE）；
+`src/p256*.ts`、`verify-bundle` P-256 段、red-line 例外收敛到 `p256-purejs.ts` / `p256-common.ts`。
 
 ## 10. 构建 / 产物 / 版本（Round5）
 
@@ -376,21 +472,29 @@ pnpm --filter @walnut/crypto-sdk build       # tsdown → obfuscate-iife → ver
 pnpm --filter @walnut/crypto-sdk test:bundle # 只跑产物验证（需 dist 已存在）
 ```
 
-| 产物（`dist/`，gitignored）         | 说明                                                                                                    |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `index.js` / `index.cjs`            | ESM / CJS；`@walnut/contract/crypto-wire` 已内联，无外部包依赖                                          |
-| `index.d.ts`                        | 独立消费方的 d.ts；仓库类型检查仍走 `types: ./src/index.ts`                                             |
-| `walnut-crypto-sdk.iife.js`         | tsdown 单文件 IIFE（压缩、未混淆；`globalName: WalnutCryptoSDK`）                                       |
-| `walnut-crypto-sdk.min.js`          | 单行混淆版（固定 seed 20261219；字符串数组 base64 + 标识符 hex 改名）                                   |
-| `crypto-sdk-artifacts.json`         | 大小 / gzip / 行数 / sha256 / 验证读数                                                                  |
-| `rsa-purejs/index.js` / `index.cjs` | fallback ESM / CJS；**仅** `node-rsa` 外部依赖（不内联），`@walnut/contract` 已内联                     |
-| `rsa-purejs/index.d.ts`             | fallback 类型声明（`PureJsRsaRandomSource` 等）                                                         |
-| `rsa-purejs/rsa-purejs.iife.js`     | 自包含 fallback IIFE（`globalName: WalnutCryptoRsaPureJs`；内联 node-rsa browser 入口 / @noble/hashes） |
+| 产物（`dist/`，gitignored）          | 说明                                                                                                           |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `index.js` / `index.cjs`             | ESM / CJS；`@walnut/contract/crypto-wire` 已内联，无外部包依赖                                                 |
+| `index.d.ts`                         | 独立消费方的 d.ts；仓库类型检查仍走 `types: ./src/index.ts`                                                    |
+| `walnut-crypto-sdk.iife.js`          | tsdown 单文件 IIFE（压缩、未混淆；`globalName: WalnutCryptoSDK`）                                              |
+| `walnut-crypto-sdk.min.js`           | 单行混淆版（固定 seed 20261219；字符串数组 base64 + 标识符 hex 改名）                                          |
+| `crypto-sdk-artifacts.json`          | 大小 / gzip / 行数 / sha256 / 验证读数                                                                         |
+| `rsa-purejs/index.js` / `index.cjs`  | fallback ESM / CJS；**仅** `node-rsa` 外部依赖（不内联），`@walnut/contract` 已内联                            |
+| `rsa-purejs/index.d.ts`              | fallback 类型声明（`PureJsRsaRandomSource` 等）                                                                |
+| `rsa-purejs/rsa-purejs.iife.js`      | 自包含 fallback IIFE（`globalName: WalnutCryptoRsaPureJs`；内联 node-rsa browser 入口 / @noble/hashes）        |
+| `p256/index.js` / `index.cjs`        | WebCrypto P-256 ESM / CJS；**仅** `@noble/hashes/sha2.js` 外部依赖（SHA-256 指纹），`@walnut/contract` 已内联  |
+| `p256/index.d.ts`                    | P-256 类型声明（`P256Provider` / `P256PrivateKeyInput` / 常量等；不暴露 noble 类型）                           |
+| `p256/p256.iife.js`                  | WebCrypto P-256 自包含 IIFE（`globalName: WalnutCryptoP256`；内联 SHA-256，无 `@noble/curves`）                |
+| `p256-purejs/index.js` / `index.cjs` | pure-JS P-256 ESM / CJS；外部依赖 `@noble/curves/*` + `@noble/hashes/sha2.js`（Node 24 CJS 走 `require(esm)`） |
+| `p256-purejs/index.d.ts`             | pure-JS 类型声明（`createPureJsP256Provider` / `PureJsP256RandomSource` / `PURE_JS_P256_*` 等）                |
+| `p256-purejs/p256-purejs.iife.js`    | 自包含 pure-JS IIFE（`globalName: WalnutCryptoP256PureJs`；内联 noble curves + hashes）                        |
 
 - **IIFE 用途**：无构建工具的页面 / 外部端 / WebView 用 `<script src=".../walnut-crypto-sdk.min.js">` 引入，
   取 `globalThis.WalnutCryptoSDK`；单文件、无外部依赖、target es2018（运行需要 `crypto.subtle` /
   `TextEncoder` / `TextDecoder`；`crypto.subtle` 不可用即 `unsupported`，主 IIFE 不含 node-rsa）。纯 JS fallback 用
   `dist/rsa-purejs/rsa-purejs.iife.js`（`WalnutCryptoRsaPureJs.createPureJsRsaProvider`）或在构建链中走 `./rsa-purejs` 子路径。
+  P-256 用 `dist/p256/p256.iife.js`（`WalnutCryptoP256.*`，需注入 `crypto`）或 `dist/p256-purejs/p256-purejs.iife.js`
+  （`WalnutCryptoP256PureJs.*`，可无 `crypto`，需注入 `random` / `randomBytes` CSPRNG）；或走对应子路径。
 - **verify-bundle**：AES-256-GCM 与 Node `aes-256-gcm` 参考实现逐字节一致；AES / RSA-OAEP / v1 信封在
   ESM dist 与 VM IIFE 之间双向往返；AAD / tag / 密文篡改被拒绝（typed `CryptoError`）；混淆后保留
   `WalnutCryptoSDK` 与公开 API 属性名、不保留内部标识符与明文常量（`AES_256_GCM` / `RSA-OAEP` /
@@ -398,11 +502,23 @@ pnpm --filter @walnut/crypto-sdk test:bundle # 只跑产物验证（需 dist 已
   IIFE 自包含；VM 裸环境（仅文本 API + `getRandomValues`）完成 pure-js keygen + 与宿主 WebCrypto 双向 OAEP/PSS，
   无全局 crypto 时仅注入 random source 也完成同样流程并验证池耗尽 fail-closed。读数（含 fallback IIFE 字节数 /
   VM keygen ms / 随机消耗）写入 `dist/crypto-sdk-artifacts.json`。
+  **P-256（Round12）**：子路径产物存在；主入口 / 主 IIFE / 混淆产物无 noble、不内联 P-256；`/p256` ESM/CJS 仅 external
+  `@noble/hashes/sha2.js`，`/p256-purejs` ESM/CJS 仅 external noble（IIFE 自包含）；`import` / `require` 包 exports 解析实测；
+  golden SPKI → `fp` / `kid`；golden 签名在 WebCrypto ESM/CJS、pure-js ESM/CJS、Node crypto 全部验证通过；VM WebCrypto
+  keygen/sign ↔ 宿主 / Node 双向；VM 无 crypto 的 pure-js 验签通过、keygen fail-closed → `unsupported`；VM 注入 random
+  的 pure-js keygen / sign（96B / 48B、`ensureCapacity(256/128)`）、耗尽 fail-closed 与恢复；VM 无 crypto 下 golden JWK
+  导入 → RFC 6979 确定性签名逐字节一致 → JWK 导出 → 新 provider 恢复后同签名；high-S 在 WebCrypto / pure-js / Node 均接受。
 - **source-first**：`source` 与 `types` 条件仍指 `src/index.ts`；只有 `import` / `require` / `default`
   走 `dist/`。`pnpm build`（turbo）按 `^build` 先构建本包，再构建依赖它的 storage-sdk / apps。
 - **主包体积增量（Round6，相对 main `ac9ff7a8` 的 Round5 dist 读数）**：`index.js` 36,531 → 44,586 B、
   `index.cjs` 37,867 → 45,979 B、IIFE 15,276 → 18,618 B、min 35,542 → 42,710 B（新增的是 `RsaProvider` 主入口代码；
   **不含 node-rsa**）。fallback 另计：ESM 17,870 B（gzip 5,484）、CJS 19,216 B（gzip 5,914）、d.ts 8,442 B、
   IIFE 100,921 B（gzip 28,067）。admin dist 前后对比见 Round6 报告。
-- **版本**：`version: 0.2.8` 与 fixed 组一致；不单独 bump、不引入 SDK 私有 V1/V2 发布字段；wire 协议
+- **Round12 P-256 体积读数**（`dist/crypto-sdk-artifacts.json`，最后一次 build）：`p256/index.js` 28,556 B（gzip 7,824）、
+  `p256/p256.iife.js` 17,927 B（gzip 6,437）；`p256-purejs/index.js` 29,506 B（gzip 8,358）、
+  `p256-purejs/p256-purejs.iife.js` 57,089 B（gzip 19,501）。主入口读数：`index.js` 44,426 B（gzip 11,269）、
+  `index.cjs` 45,819 B（gzip 11,517）、IIFE 18,618 B（gzip 5,452）、min 42,710 B（gzip 12,141）——主包不含
+  `@noble/*` / P-256；P-256 只计入显式 import 该子路径的消费方。VM 读数：pure-js keygen 35–76 ms、sign 4–19 ms（Node VM，
+  多次单次读数波动；不代表真机）。
+- **版本**：`version: 0.3.2` 与 fixed 组一致；不单独 bump、不引入 SDK 私有 V1/V2 发布字段；wire 协议
   `v1` 名称与常量保持不变。

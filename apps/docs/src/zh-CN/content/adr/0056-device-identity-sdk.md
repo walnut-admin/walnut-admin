@@ -1,6 +1,6 @@
 # ADR-0056: 设备身份 SDK（`@walnut/device-identity-sdk`）
 
-> **设计提案（Proposed）**：尚未实施；按用户 Round11 提议把设备体系独立成 SDK。详细调研、三端差异矩阵与迁移步骤见 Round11 设备身份 SDK 设计报告。
+> **设计提案（Proposed）**：尚未实施、未建包；按用户 Round11 提议把设备体系独立成 SDK。详细调研、三端差异矩阵与迁移步骤见 Round11 设备身份 SDK 设计报告。**Round12 更新（2026-12-20）**：同批的 `@walnut/session-key-sdk` 已建包并实现（默认 `off` 的 v3 / pre-auth 也复用既有 RSA 握手登记 `pk1-`），但**本 ADR 的设备身份 SDK 仍未开工**；设备身份逻辑仍分散在 admin / miniapp / mobile，`pk1-` 没有独立 SDK。状态仍 `Proposed`，工作量与迁移顺序不变（另见 [Round12 验证快照](../monorepo/round12-v3-preauth-validation.md)）。
 
 **Date:** 2026-12-20
 **Status:** Proposed
@@ -32,7 +32,7 @@
 
 - 统一设备状态机、PoP / R2-B / 存储适配边界，减少四端漂移；不新增安全性质、不改 wire / server 校验、不防 XSS / root / 被控客户端，也不提升性能。
 - 三端切换和删旧是 8–12 人日的主要成本；与 R2-B native reset 有顺序依赖，不能同时改同一批 native 文件。
-- 需要新的端口 / adapter 设计与回归；`device-identity-sdk` 与 `session-key-sdk` 共享 `crypto-sdk` / `storage-sdk` 原语与平台适配模式，但各自独立生命周期。
+- 需要新的端口 / adapter 设计与回归；`device-identity-sdk` 与 `session-key-sdk` 共享 `crypto-sdk` 原语与平台适配模式，但**不 import `@walnut/storage-sdk`**（存储由 app adapter 端口注入；Round11 review P2-3 已统一口径），各自独立生命周期。
 
 ## Related
 

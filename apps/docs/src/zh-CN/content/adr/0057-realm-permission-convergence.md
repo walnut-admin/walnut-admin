@@ -12,7 +12,7 @@
 审计事实：
 
 - `Realm = {admin, app}` 今天已**不是多端轴**，而是账号域 / 权限域（role / menu 归属）/ 安全下限与默认值；端由 `ClientType`（admin-web / admin-desktop / miniapp / mobile-app）表达。
-- 5 个 shared handler（`/auth/keys`、`/shared/ali/sts`、`/shared/area/*`）已是 `@RequireRealm(admin, app)`、无 `@RequireClientType`，**realm 门不是当前阻碍**。真正阻碍是：app realm 无 RBAC grant；客户端未接线（mobile 无通用字段解密，miniapp 有引擎未配置）；Ali STS 的 F-12 策略对非 visitor 是 bucket 级只读 + 上传；无 STS / vendor key 的专属审计与限流；文档 / 测试仍写 native 无 RSA（Round6 起已四端设备 RSA）。
+- **4 个 shared handler**（`/auth/keys`、`/shared/ali/sts`、`/shared/area/children`、`/shared/area/feedback`）已是 `@RequireRealm(admin, app)`、无 `@RequireClientType`，**realm 门不是当前阻碍**；另有 **1 个双域自助** `PUT /system/user/mfa/totp/status`（有独立权限点 / 两套授权语义，但**不是** shared handler——Round11 review P2-4 已纠偏，旧文「5 个 shared」是误算）。真正阻碍是：app realm 无 RBAC grant；客户端未接线（mobile 已有设备 RSA，但通用字段解密 / 加密响应消费未接；miniapp 有引擎未配置）；Ali STS 的 F-12 策略对非 visitor 是 bucket 级只读 + 上传；无 STS / vendor key 的专属审计与限流；文档旧表述「native 无 RSA / 40012」已按 Round6 四端设备 RSA 现状修正（`@EncryptResponse` 仍不是授权边界）。
 - 冗余 / 冲突：共享权限在每个 realm 各有一份菜单（seed 双份）；`PUT /system/user/mfa/totp/status` 按 realm 走两套授权；root / visitor 按名字跨域短路；22 个 admin-only handler 无静态权限；多数 admin-only 不限端（admin 账号可在 native 调管理面）。
 
 ## Decision
@@ -40,5 +40,6 @@
 ## Related
 
 - 本 ADR 基于 Round11 [Realm × 权限体系审计报告]（ignored artifact：`verification-artifacts/2026-12-20-round11/reports/realm-permission-audit.md`，含 259 handler 矩阵与 10 个拍板点）。
+- Round12 文档归拢：shared handler 计数已按 review P2-4 改为「4 shared + 1 双域自助 `totp/status`」；本 ADR 仍为 **Proposed / 未实施**，Round12 的 v3 / preauth 不改变其结论。当前状态快照见 [Round12 验证快照](../monorepo/round12-v3-preauth-validation.md)。
 - [后端权限与安全](../backend/permissions/index.md)、[授权](../backend/permissions/authorization.md)。
 - [ADR 0043](./0043-auth-realm-capability-unification-and-unified-opaque.md) —— realm 与统一 OPAQUE 的历史决策（当前实现以上述审计与本文为准）。

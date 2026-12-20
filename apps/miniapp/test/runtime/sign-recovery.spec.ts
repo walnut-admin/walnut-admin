@@ -125,6 +125,8 @@ let initialCount = 0
 let aesKeyCount = 0
 let profileGetCount = 0
 let challengeCarriesPrevious = false
+/** 暖会话用例：下一次资料 GET 返回 40113（已握手成功后的旧 aesKey 失效），只生效一次。 */
+let profileRejectExpiredSignature = false
 /** 接下来多少次 /security/sign/reset 返回 40119（用尽后成功）。 */
 let resetDenyRemaining = 0
 const resetBodies: unknown[] = []
@@ -137,6 +139,7 @@ function resetHostMocks() {
   aesKeyCount = 0
   profileGetCount = 0
   challengeCarriesPrevious = false
+  profileRejectExpiredSignature = false
   resetDenyRemaining = 0
   resetBodies.length = 0
   requestLog.length = 0
@@ -261,6 +264,14 @@ function buildHostMocks() {
       statusCode: 200,
       response: () => {
         profileGetCount += 1
+        if (profileRejectExpiredSignature) {
+          profileRejectExpiredSignature = false
+          return JSON.stringify({
+            code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
+            msg: 'signature expired',
+            data: null,
+          })
+        }
         return success(PROFILE)
       },
     },
@@ -393,4 +404,41 @@ describe('r2-B 旧签名密钥丢失恢复（miniapp 真实产物 headless）', 
       await result.close()
     }
   }, 60_000)
+
+  it('暖会话 40113：已握手成功后旧钥丢失 → 响应路径重握手 old-key → reset 40119 → 自动导航恢复页（同会话不重复）', async () => {
+    challengeCarriesPrevious = false
+    resetDenyRemaining = 99
+
+    const { result, session } = await renderWithSession('/pages/profile/index')
+    try {
+      // 1) 暖会话起点：首请求正常握手（challenge 1 次）→ 资料 GET 成功 → 无恢复导航 / reset。
+      await result.page.waitForData('profileLoaded', true, { timeout: 20_000 })
+      expect(profileGetCount).toBe(1)
+      expect(challengeCount).toBe(1)
+      expect(resetBodies).toHaveLength(0)
+      expect(session.getCurrentPages?.().at(-1)?.route).toBe('pages/profile/index')
+
+      // 2) 旧钥丢失（已过 fresh-login 窗口）：下一次已签 GET 返回 40113 → sign 自愈 force 重握手 →
+      //    challenge 带 previousChallenge 解不开 → 自动 reset {} → 40119 → 统一触发点导航恢复页。
+      challengeCarriesPrevious = true
+      profileRejectExpiredSignature = true
+      await result.page.callMethod('loadProfile')
+
+      await waitFor(
+        () => session.getCurrentPages?.().at(-1)?.route === 'pages/sign-recovery/index',
+        20_000,
+      )
+      expect(resetBodies).toEqual([{}])
+      expect(challengeCount).toBe(2) // 初始握手 1 次 + 40113 后 force 重握手 1 次
+      expect(profileGetCount).toBe(2) // 40113 的那次 GET（失败）；没有重放成功
+      expect(requestLog.filter((url) => url === 'reset')).toHaveLength(1)
+
+      // 恢复页挂载后等一会：同会话不重复自动 reset（不烧 8 次/60s 限流）也不重复 push。
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      expect(resetBodies).toHaveLength(1)
+      expect(session.getCurrentPages?.().at(-1)?.route).toBe('pages/sign-recovery/index')
+    } finally {
+      await result.close()
+    }
+  }, 90_000)
 })

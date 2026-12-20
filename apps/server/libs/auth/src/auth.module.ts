@@ -23,6 +23,7 @@ import { AuthRefreshModule } from './modules/refresh/refresh.module'
 import { AuthRefreshSharedModule } from './modules/refresh/shared/refresh.shared.module'
 import { AuthSessionManagementModule } from './modules/session/session-management.module'
 import { AuthSessionModule } from './modules/session/session.module'
+import { AuthSessionKeyModule } from './modules/session-key/session-key.module'
 import { AuthSharedModule } from './modules/shared/shared.module'
 import { AuthSignoutModule } from './modules/signout/signout.module'
 import { AuthWechatModule } from './modules/wechat/wechat.module'
@@ -51,6 +52,7 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     SysMenuSharedModule,
     AuthSessionModule,
     AuthSessionManagementModule,
+    AuthSessionKeyModule,
     SessionMaintenanceModule,
     AuthSharedModule,
 
@@ -90,6 +92,7 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     SysMenuSharedModule,
     AuthSessionModule,
     AuthSessionManagementModule,
+    AuthSessionKeyModule,
     SessionMaintenanceModule,
     AuthSharedModule,
     AuthRefreshModule,

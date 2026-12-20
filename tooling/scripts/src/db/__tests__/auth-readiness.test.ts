@@ -24,6 +24,8 @@ import {
   formatSecretFingerprint,
   parseAuthReadinessArgs,
   REQUIRED_ACCOUNTS,
+  resolveEffectiveRoleModeForUser,
+  resolveFunctionalRolePolicy,
   ROOT_CONTACT_SLOTS,
 } from '../auth-readiness.ts'
 import { normalizeLoginIdentifier } from '../login-identifier-migration.ts'
@@ -133,6 +135,42 @@ function contactIdentity(
   }
 }
 
+/** `sys_policy_value` 的全局组合 / 全局切换 / LOCAL 策略夹具（与 server descriptor 形状一致） */
+function globalRolePolicy(
+  globalValue: 'combinable' | 'switchable',
+): AuthReadinessSnapshot['policy'] {
+  return {
+    ok: true,
+    functionalRoleValue: {
+      scope: 'global',
+      globalValue,
+      localKey: 'roleMode',
+      defaultRole: ADMIN_ROLE_ID,
+    },
+  }
+}
+
+function localRolePolicy(
+  globalValue: 'combinable' | 'switchable' = 'combinable',
+): AuthReadinessSnapshot['policy'] {
+  return {
+    ok: true,
+    functionalRoleValue: {
+      scope: 'scope',
+      globalValue,
+      localKey: 'roleMode',
+      defaultRole: ADMIN_ROLE_ID,
+    },
+  }
+}
+
+/** 读 `sys_policy_value` 失败（如当前库没跑 Policy Center migration）→ 服务端回退 GLOBAL SWITCHABLE */
+function failedRolePolicy(
+  error = 'relation "sys_policy_value" does not exist',
+): AuthReadinessSnapshot['policy'] {
+  return { ok: false, error }
+}
+
 function healthySnapshot(): AuthReadinessSnapshot {
   return {
     users: [
@@ -180,6 +218,8 @@ function healthySnapshot(): AuthReadinessSnapshot {
       contactIdentity('phoneNumber', 'login', ROOT_PHONE),
       contactIdentity('phoneNumber', 'security', ROOT_PHONE),
     ],
+    // 无 policy 行 → descriptor 默认 GLOBAL COMBINABLE（生产默认形态）
+    policy: { ok: true },
   }
 }
 
@@ -203,6 +243,7 @@ function cleanBootstrapSnapshot(): AuthReadinessSnapshot {
     ],
     userRoles: [{ userId: ADMIN_USER_ID, roleId: ADMIN_ROLE_ID }],
     identities: [],
+    policy: { ok: true },
   }
 }
 
@@ -239,6 +280,12 @@ describe('健康快照 → 通过（含计数与不泄密）', () => {
     }
     expect(finding(evaluation, 'root:contact').severity).toBe('ok')
     expect(finding(evaluation, 'roles:unsafe-bindings').severity).toBe('ok')
+    expect(finding(evaluation, 'policy:functional-role').severity).toBe('ok')
+    expect(evaluation.functionalRolePolicy).toMatchObject({
+      scope: 'global',
+      globalValue: 'combinable',
+      source: 'default',
+    })
   })
 
   it('报告文本只含计数 / 用户名 / 槽位名：不出现明文、密文、valueHash、口令 registration record 或 env 密钥', () => {
@@ -456,8 +503,9 @@ describe('root / developer / admin 账号与角色', () => {
     expect(finding(evaluation, 'account:root').detail).toContain('未绑定启用中的 root 角色')
   })
 
-  it('root 绑了 root 但 current_role_id 指向 admin → 实际生效角色不是 root，fail', () => {
+  it('在 GLOBAL SWITCHABLE 下 root 绑了 root 但 current_role_id 指向 admin → 实际生效角色不是 root，fail', () => {
     const snapshot = healthySnapshot()
+    snapshot.policy = globalRolePolicy('switchable')
     snapshot.userRoles.push({ userId: SAFE_ROOT_USER_ID, roleId: ADMIN_ROLE_ID })
     snapshot.users[0]!.currentRoleId = ADMIN_ROLE_ID
     const evaluation = evaluateAuthReadiness(snapshot, KEYS)
@@ -466,8 +514,9 @@ describe('root / developer / admin 账号与角色', () => {
     expect(finding(evaluation, 'account:root').detail).toContain('实际生效角色是 admin')
   })
 
-  it('root 同时绑 root+admin、current_role_id=NULL → 按 role_id 排序回退到 admin，fail（与登录语义一致）', () => {
+  it('在 GLOBAL SWITCHABLE 下 root 同时绑 root+admin、current_role_id=NULL → 按 role_id 排序回退到 admin，fail（与登录语义一致）', () => {
     const snapshot = healthySnapshot()
+    snapshot.policy = globalRolePolicy('switchable')
     snapshot.userRoles.push({ userId: SAFE_ROOT_USER_ID, roleId: ADMIN_ROLE_ID })
     snapshot.users[0]!.currentRoleId = null
     const evaluation = evaluateAuthReadiness(snapshot, KEYS)
@@ -526,7 +575,7 @@ describe('root / developer / admin 账号与角色', () => {
     expect(finding(evaluation, 'account:admin').detail).toContain('缺 password / login 身份行')
   })
 
-  it('combinable 模式下绑 root 即生效；未绑 root 仍 fail', () => {
+  it('在 GLOBAL COMBINABLE 下 role_mode 不参与：绑 root 即生效；未绑 root 仍 fail', () => {
     const good = healthySnapshot()
     good.users[0]!.roleMode = 'combinable'
     good.users[0]!.currentRoleId = null
@@ -540,6 +589,188 @@ describe('root / developer / admin 账号与角色', () => {
     expect(finding(evaluateAuthReadiness(bad, KEYS), 'account:root').detail).toContain(
       '未绑定启用中的 root 角色',
     )
+  })
+})
+
+describe('effectiveRoleMode 复现服务端 app.functional.role 解析链', () => {
+  /** root 同时绑 root+admin，current_role 指向 admin —— 旧实现按 user.role_mode 判，会产生误红/误绿 */
+  function rootWithCurrentAdmin(overrides: { roleMode?: 'switchable' | 'combinable' } = {}) {
+    const snapshot = healthySnapshot()
+    snapshot.userRoles.push({ userId: SAFE_ROOT_USER_ID, roleId: ADMIN_ROLE_ID })
+    snapshot.users[0]!.roleMode = overrides.roleMode ?? 'switchable'
+    snapshot.users[0]!.currentRoleId = ADMIN_ROLE_ID
+    return snapshot
+  }
+
+  it('默认（sys_policy_value 无行）→ GLOBAL COMBINABLE：switchable root 的 current_role=admin 仍 ok（不再误红）', () => {
+    const evaluation = evaluateAuthReadiness(rootWithCurrentAdmin(), KEYS)
+
+    expect(evaluation.verdict).toBe('ok')
+    expect(evaluation.functionalRolePolicy).toMatchObject({
+      scope: 'global',
+      globalValue: 'combinable',
+      source: 'default',
+    })
+    expect(finding(evaluation, 'policy:functional-role').severity).toBe('ok')
+    expect(finding(evaluation, 'account:root').severity).toBe('ok')
+    expect(finding(evaluation, 'account:root').detail).toContain('effectiveRoleMode=combinable')
+  })
+
+  it('显式 GLOBAL COMBINABLE 行：combinable root 的 current_role=admin 仍 ok；policy 来源=policy-center', () => {
+    const snapshot = rootWithCurrentAdmin({ roleMode: 'combinable' })
+    snapshot.policy = globalRolePolicy('combinable')
+    const evaluation = evaluateAuthReadiness(snapshot, KEYS)
+
+    expect(evaluation.verdict).toBe('ok')
+    expect(evaluation.functionalRolePolicy).toMatchObject({ source: 'policy-center' })
+    expect(finding(evaluation, 'policy:functional-role').detail).toContain(
+      'scope=global / globalValue=combinable',
+    )
+  })
+
+  it('在 GLOBAL SWITCHABLE 下：combinable root 的 current_role=admin 绑 root+admin → fail（不再误绿）', () => {
+    const snapshot = rootWithCurrentAdmin({ roleMode: 'combinable' })
+    snapshot.policy = globalRolePolicy('switchable')
+    const evaluation = evaluateAuthReadiness(snapshot, KEYS)
+
+    expect(evaluation.verdict).toBe('failed')
+    expect(evaluation.functionalRolePolicy).toMatchObject({ globalValue: 'switchable' })
+    const root = finding(evaluation, 'account:root')
+    expect(root.detail).toContain('effectiveRoleMode=switchable')
+    expect(root.detail).toContain('实际生效角色是 admin')
+    // 建议不能再是「重跑 seed 改口令」：应指向角色/策略
+    expect(root.suggestion).toContain('app.functional.role')
+    expect(root.suggestion).not.toContain('db:seed:pg --admin')
+  })
+
+  it('在 GLOBAL SWITCHABLE 且 current_role=root → ok（只看 current/首个，不看用户行 combinable）', () => {
+    const snapshot = healthySnapshot()
+    snapshot.policy = globalRolePolicy('switchable')
+    snapshot.users[0]!.roleMode = 'combinable'
+    snapshot.users[0]!.currentRoleId = SAFE_ROOT_ROLE_ID
+    expect(evaluateAuthReadiness(snapshot, KEYS).verdict).toBe('ok')
+  })
+
+  it('lOCAL（scope=scope）才用 sys_user.role_mode：combinable → ok；switchable → fail', () => {
+    const combinable = rootWithCurrentAdmin({ roleMode: 'combinable' })
+    combinable.policy = localRolePolicy()
+    const okEval = evaluateAuthReadiness(combinable, KEYS)
+    expect(okEval.verdict).toBe('ok')
+    expect(okEval.functionalRolePolicy.scope).toBe('scope')
+    expect(finding(okEval, 'account:root').detail).toContain('effectiveRoleMode=combinable')
+    expect(finding(okEval, 'account:root').detail).toContain('sys_user.role_mode=combinable')
+
+    const switchable = rootWithCurrentAdmin({ roleMode: 'switchable' })
+    switchable.policy = localRolePolicy()
+    const failEval = evaluateAuthReadiness(switchable, KEYS)
+    expect(failEval.verdict).toBe('failed')
+    expect(finding(failEval, 'account:root').detail).toContain('实际生效角色是 admin')
+    expect(finding(failEval, 'account:root').detail).toContain('sys_user.role_mode=switchable')
+  })
+
+  it('读 app.functional.role 失败（sys_policy_value 不可读）→ fail-closed GLOBAL SWITCHABLE + policy warn', () => {
+    const snapshot = rootWithCurrentAdmin({ roleMode: 'combinable' })
+    snapshot.policy = failedRolePolicy()
+    const evaluation = evaluateAuthReadiness(snapshot, KEYS)
+
+    expect(evaluation.verdict).toBe('failed')
+    expect(evaluation.functionalRolePolicy).toMatchObject({
+      scope: 'global',
+      globalValue: 'switchable',
+      source: 'fail-closed',
+    })
+    const policy = finding(evaluation, 'policy:functional-role')
+    expect(policy.severity).toBe('warn')
+    expect(policy.detail).toContain('fail-closed 回退 GLOBAL SWITCHABLE')
+    expect(finding(evaluation, 'account:root').detail).toContain('effectiveRoleMode=switchable')
+  })
+
+  it('读失败回退 GLOBAL SWITCHABLE 但 current_role=root → 仍可 ok，policy 只 warn', () => {
+    const snapshot = healthySnapshot()
+    snapshot.policy = failedRolePolicy()
+    snapshot.users[0]!.roleMode = 'combinable'
+    snapshot.users[0]!.currentRoleId = SAFE_ROOT_ROLE_ID
+    const evaluation = evaluateAuthReadiness(snapshot, KEYS)
+
+    expect(evaluation.verdict).toBe('ok')
+    expect(finding(evaluation, 'policy:functional-role').severity).toBe('warn')
+  })
+
+  it('app.functional.role 值非法（globalValue / scope / defaultRole / 非对象）→ 一律 fail-closed GLOBAL SWITCHABLE', () => {
+    const invalidValues: unknown[] = [
+      'not-an-object',
+      {
+        scope: 'global',
+        globalValue: 'sometimes',
+        localKey: 'roleMode',
+        defaultRole: ADMIN_ROLE_ID,
+      },
+      {
+        scope: 'local',
+        globalValue: 'combinable',
+        localKey: 'roleMode',
+        defaultRole: ADMIN_ROLE_ID,
+      },
+      { scope: 'global', globalValue: 'combinable', localKey: 'roleMode' },
+    ]
+    for (const functionalRoleValue of invalidValues) {
+      const resolved = resolveFunctionalRolePolicy({ ok: true, functionalRoleValue })
+      expect(resolved.source, JSON.stringify(functionalRoleValue)).toBe('fail-closed')
+      expect(resolved.globalValue).toBe('switchable')
+
+      const snapshot = rootWithCurrentAdmin({ roleMode: 'combinable' })
+      snapshot.policy = { ok: true, functionalRoleValue }
+      expect(
+        evaluateAuthReadiness(snapshot, KEYS).verdict,
+        JSON.stringify(functionalRoleValue),
+      ).toBe('failed')
+    }
+  })
+
+  it('lOCAL 但 localKey 非 roleMode（readiness 只识别 roleMode）→ 按 fail-closed SWITCHABLE 判', () => {
+    const snapshot = rootWithCurrentAdmin({ roleMode: 'combinable' })
+    snapshot.policy = {
+      ok: true,
+      functionalRoleValue: {
+        scope: 'scope',
+        globalValue: 'combinable',
+        localKey: 'realm',
+        defaultRole: ADMIN_ROLE_ID,
+      },
+    }
+    const evaluation = evaluateAuthReadiness(snapshot, KEYS)
+    expect(evaluation.verdict).toBe('failed')
+    expect(finding(evaluation, 'account:root').detail).toContain('localKey=realm')
+  })
+
+  it('策略解析纯函数：默认 / 合法行 / 读失败 / LOCAL 用户行', () => {
+    expect(resolveFunctionalRolePolicy({ ok: true })).toMatchObject({
+      scope: 'global',
+      globalValue: 'combinable',
+      source: 'default',
+    })
+    expect(resolveFunctionalRolePolicy(globalRolePolicy('switchable'))).toMatchObject({
+      globalValue: 'switchable',
+      source: 'policy-center',
+    })
+    expect(resolveFunctionalRolePolicy(failedRolePolicy('boom'))).toMatchObject({
+      source: 'fail-closed',
+      globalValue: 'switchable',
+    })
+    const local = resolveFunctionalRolePolicy(localRolePolicy())
+    expect(local.scope).toBe('scope')
+    expect(resolveEffectiveRoleModeForUser(local, { roleMode: 'combinable' })).toMatchObject({
+      mode: 'combinable',
+      source: 'local',
+    })
+    expect(resolveEffectiveRoleModeForUser(local, { roleMode: 'switchable' })).toMatchObject({
+      mode: 'switchable',
+      source: 'local',
+    })
+    expect(resolveEffectiveRoleModeForUser(local, { roleMode: '' })).toMatchObject({
+      mode: 'switchable',
+      source: 'fallback',
+    })
   })
 })
 
@@ -684,6 +915,28 @@ describe('安全观察：非内置账号绑定 root/developer 只 warn，不阻�
     expect(warning.detail).toContain('ops → root')
     expect(warning.suggestion).toContain('db:audit:junctions')
     expect(evaluation.unsafeSafeRoleBindings).toHaveLength(1)
+  })
+
+  it('demo.* 账号挂 developer（Demo 数据平面默认形态）→ 不告警，只作 ok 说明并保留全量审计入口', () => {
+    const snapshot = healthySnapshot()
+    snapshot.users.push({
+      id: OPS_USER_ID,
+      userName: 'demo.gu.chengan',
+      status: true,
+      realm: 'admin',
+      roleMode: 'switchable',
+      currentRoleId: SAFE_DEVELOPER_ROLE_ID,
+    })
+    snapshot.userRoles.push({ userId: OPS_USER_ID, roleId: SAFE_DEVELOPER_ROLE_ID })
+    const evaluation = evaluateAuthReadiness(snapshot, KEYS)
+
+    expect(evaluation.verdict).toBe('ok')
+    expect(evaluation.unsafeSafeRoleBindings).toHaveLength(0)
+    expect(evaluation.demoSafeRoleBindings).toHaveLength(1)
+    const findingLine = finding(evaluation, 'roles:unsafe-bindings')
+    expect(findingLine.severity).toBe('ok')
+    expect(findingLine.detail).toContain('1 条 demo.*')
+    expect(findingLine.detail).toContain('db:audit:junctions')
   })
 })
 

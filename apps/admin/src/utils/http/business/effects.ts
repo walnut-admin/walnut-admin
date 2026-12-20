@@ -19,7 +19,7 @@ import {
 import { SingletonPromiseDeviceReset } from '../interceptors/response/device'
 import { DUPLICATE_AUTH_HEALED_MESSAGE } from '../interceptors/response/duplicateAuth'
 import { SingletonPromiseSensitiveVerify } from '../interceptors/response/sensitiveVerify'
-import { ADMIN_NOT_ALLOWED_ROUTE_MAP } from './overrides'
+import { ADMIN_NOT_ALLOWED_ROUTE_MAP, ADMIN_SESSION_KEY_REVOKED_MESSAGE } from './overrides'
 
 /**
  * CAP 求解端口（admin）：40116 → 交互弹窗；40117 → 无感刷新（空 token = false，不重放不跳转）。
@@ -94,6 +94,8 @@ export function createAdminEffectPorts(): EffectPorts {
       // 其余终态：`clearSession` = Signout(false) 已经完成清态 + 跳登录页，不重复提示。
       // 40109 自愈成功：保留旧 warning 文案（「已结束本设备旧会话，请重新登录」）。
       if (reason === 'duplicate-auth') useAppMsgWarning(DUPLICATE_AUTH_HEALED_MESSAGE)
+      // 40127 Sign v3 会话 key revoked / 不可恢复：清会话回登录前提示一次原因。
+      if (reason === 'session-key-revoked') useAppMsgWarning(ADMIN_SESSION_KEY_REVOKED_MESSAGE)
     },
 
     onMfaRequired: async () => {

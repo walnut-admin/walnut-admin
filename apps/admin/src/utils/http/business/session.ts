@@ -8,6 +8,7 @@ import { AppCoreFn1 } from '@/core'
 import { useAppStoreSecurity } from '@/store/modules/app/app-security'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import { getAdminAuthClient } from './auth-client'
+import { clearAdminSessionKeyAfterSessionEnd, readCurrentSessionKeySid } from './session-key'
 
 /**
  * admin `SessionPort`：由 `@walnut/auth-sdk` 会话状态机驱动（薄适配）。`refresh` 的 `afterCommit` 把
@@ -52,7 +53,10 @@ export function createAdminSessionPort(): SessionPort {
     },
 
     async clearSession(reason?: SessionEndReason): Promise<void> {
+      // Sign v3：40127 非 rotation 终态 / 会话结束时清本地 P-256（不 revoke：服务端已撤销或登出链负责）。
+      const sessionKeySid = readCurrentSessionKeySid()
       await getAdminAuthClient().clearSession(reason)
+      await clearAdminSessionKeyAfterSessionEnd(sessionKeySid)
       await useAppStoreUserAuth().Signout(false)
     },
 

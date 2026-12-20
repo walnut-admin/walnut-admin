@@ -56,6 +56,8 @@ function installFakeServer(
     resetErrors?: unknown[]
     /** R2-B：每次 challenge 都带 previousChallenge，直到 reset 成功（模拟服务端旧公钥持续存在） */
     previousChallengeUntilReset?: boolean
+    /** R2-B：reset 成功后 challenge 仍带 previousChallenge（模拟异常服务端 / 并发） */
+    previousChallengeAlways?: boolean
   } = {},
 ) {
   const calls: HandshakeCall[] = []
@@ -73,7 +75,8 @@ function installFakeServer(
         const withPrevious =
           options.previousChallenge !== undefined &&
           (challengeCount === 1 ||
-            (options.previousChallengeUntilReset === true && !resetSucceeded))
+            (options.previousChallengeUntilReset === true && !resetSucceeded) ||
+            options.previousChallengeAlways === true)
         return {
           challengeId: 'challenge-id-1',
           challenge: 'Y2hhbGxlbmdl',
@@ -586,5 +589,45 @@ describe('r2-b：旧私钥 proof / 丢钥自动 reset', () => {
       SecurityRoutes.SIGN_RESET,
       SecurityRoutes.SIGN_CHALLENGE,
     ])
+  })
+
+  it('reset 成功但重新 challenge 仍带 previousChallenge → 同会话落闸不再自动 reset；新登录后恢复', async () => {
+    const { calls } = installFakeServer({
+      previousChallenge: PREVIOUS_CHALLENGE,
+      previousChallengeAlways: true,
+    })
+    const resets = () => calls.filter((call) => call.url === SecurityRoutes.SIGN_RESET)
+
+    // 第一次：old-key → reset 成功 → 再次 challenge 仍带 previousChallenge → 仍抛 old-key-proof-required。
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({
+      name: 'SignHandshakeError',
+      code: 'old-key-proof-required',
+    })
+    expect(resets()).toHaveLength(1)
+    expect(getSignRecoveryRequirement()).toEqual({
+      reason: 'old-key-proof-required',
+      availableMethods: null,
+      code: null,
+    })
+
+    // 同会话第二次 ensure：只再取一次 challenge，绝不再打 SIGN_RESET（否则每请求烧 reset 限流）。
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({
+      code: 'old-key-proof-required',
+    })
+    expect(resets()).toHaveLength(1)
+    expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_CHALLENGE)).toHaveLength(3)
+
+    // 重新登录（新 sessionKey）→ 闸门解除，允许再次自动 reset（仍被异常服务端要求旧 proof）。
+    clearAuthSession()
+    setAuthSession({
+      accessToken: 'at-new-session',
+      sessionKey: 'sk-new-session',
+      userName: 'alice',
+    })
+    expect(getSignRecoveryRequirement()).toBeNull()
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({
+      code: 'old-key-proof-required',
+    })
+    expect(resets()).toHaveLength(2)
   })
 })

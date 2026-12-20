@@ -13,6 +13,7 @@ export function createRequestState(initial: Partial<RequestState> = {}): Request
     attempts: { ...(initial.attempts ?? {}) },
     sentAccessToken: initial.sentAccessToken ?? null,
     sentSessionVersion: initial.sentSessionVersion ?? null,
+    ...(initial.sentSignVersion === undefined ? {} : { sentSignVersion: initial.sentSignVersion }),
     ...(initial.encrypted === undefined ? {} : { encrypted: initial.encrypted }),
     ...(initial.plainBody === undefined ? {} : { plainBody: initial.plainBody }),
     ...(initial.sensitiveTicket === undefined ? {} : { sensitiveTicket: initial.sensitiveTicket }),
@@ -68,6 +69,20 @@ export function withSentSession(
   sent: { accessToken: string | null; sessionVersion: number | null },
 ): RequestState {
   return { ...state, sentAccessToken: sent.accessToken, sentSessionVersion: sent.sessionVersion }
+}
+
+/**
+ * 记录本次实际发出的签名版本（prepare 每次按本次 signer 返回重算）。
+ * `undefined`（未签 / 无密钥空签）时移除上一轮残留值，避免重放降级回 v2 后被误判为 v3。
+ */
+export function withSentSignVersion(
+  state: RequestState,
+  version: '2' | '3' | undefined,
+): RequestState {
+  if (version !== undefined) return { ...state, sentSignVersion: version }
+  if (!('sentSignVersion' in state)) return state
+  const { sentSignVersion: _dropped, ...rest } = state
+  return rest
 }
 
 export interface CurrentSessionIdentity {

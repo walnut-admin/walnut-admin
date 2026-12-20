@@ -74,10 +74,51 @@ import {
   WalnutAdminConstVerifyMethod,
 } from './security'
 import {
+  SESSION_KEY_CHALLENGE_ID_PATTERN,
+  SESSION_KEY_CHALLENGE_PATTERN,
+  WalnutAdminConstSessionKeyPurpose,
+  WalnutAdminConstSessionKeyRecordState,
+  WalnutAdminConstSessionKeyState,
+} from './session-key'
+import {
   WalnutAdminConstAppSettingForceQuitStrategy,
   WalnutAdminConstAppSettingScopeType,
   WalnutAdminConstAppSettingType,
 } from './setting'
+import {
+  SESSION_KEY_POP_DOMAIN,
+  SESSION_KEY_POP_FIELDS,
+  SIGN_V3_ALG,
+  SIGN_V3_CANONICAL_FIELDS,
+  SIGN_V3_CANONICAL_PREFIX,
+  SIGN_V3_CHALLENGE_TTL_MS,
+  SIGN_V3_ENVELOPE_PATTERN,
+  SIGN_V3_ENVELOPE_PREFIX,
+  SIGN_V3_FUTURE_SKEW_MS,
+  SIGN_V3_KID_BYTES,
+  SIGN_V3_KID_PATTERN,
+  SIGN_V3_KID_PREFIX,
+  SIGN_V3_NONCE_PATTERN,
+  SIGN_V3_NONCE_TTL_SECONDS,
+  SIGN_V3_PAST_SKEW_MS,
+  SIGN_V3_PREAUTH_CANONICAL_FIELDS,
+  SIGN_V3_PREAUTH_CANONICAL_PREFIX,
+  SIGN_V3_PREAUTH_ENVELOPE_PATTERN,
+  SIGN_V3_PREAUTH_KID_PATTERN,
+  SIGN_V3_PREAUTH_KID_PREFIX,
+  SIGN_V3_PREAUTH_POP_DOMAIN,
+  SIGN_V3_PREAUTH_POP_FIELDS,
+  SIGN_V3_REGISTER_FRESH_MS,
+  SIGN_V3_ROTATE_GRACE_MS,
+  SIGN_V3_SHA256_HEX_PATTERN,
+  SIGN_V3_SID_PATTERN,
+  SIGN_V3_SIGNATURE_BYTES,
+  SIGN_V3_SIGNATURE_PATTERN,
+  SIGN_V3_VERSION,
+  WalnutAdminConstSignV3Mode,
+  WalnutAdminConstSignV3Reason,
+  WalnutAdminConstSignVersionPreference,
+} from './sign-v3'
 import { WalnutAdminSocketEvents, WalnutAdminSocketRooms } from './socket'
 import { WalnutAdminSseEvents } from './sse'
 import { WalnutAdminConstAppTokenKey } from './token-key'
@@ -212,6 +253,78 @@ describe('contract snapshots', () => {
 
   it('risk degraded reasons never change silently', () => {
     expect(WalnutAdminConstRiskDegradedReason).toMatchSnapshot()
+  })
+
+  // ADR 0055：v3 canonical / 信封 / kid / 时间窗 / PoP domain 是跨端字节级 wire 协议，
+  // 任一值变化都必须显式决策（同时影响 server SignGuard 与四端 signer）。
+  it('sign v3 protocol vocabulary never changes silently', () => {
+    expect({
+      version: SIGN_V3_VERSION,
+      alg: SIGN_V3_ALG,
+      envelopePrefix: SIGN_V3_ENVELOPE_PREFIX,
+      canonicalPrefix: SIGN_V3_CANONICAL_PREFIX,
+      canonicalFields: SIGN_V3_CANONICAL_FIELDS,
+      kidPrefix: SIGN_V3_KID_PREFIX,
+      kidBytes: SIGN_V3_KID_BYTES,
+      signatureBytes: SIGN_V3_SIGNATURE_BYTES,
+      kid: { source: SIGN_V3_KID_PATTERN.source, flags: SIGN_V3_KID_PATTERN.flags },
+      signature: {
+        source: SIGN_V3_SIGNATURE_PATTERN.source,
+        flags: SIGN_V3_SIGNATURE_PATTERN.flags,
+      },
+      envelope: {
+        source: SIGN_V3_ENVELOPE_PATTERN.source,
+        flags: SIGN_V3_ENVELOPE_PATTERN.flags,
+      },
+      nonce: { source: SIGN_V3_NONCE_PATTERN.source, flags: SIGN_V3_NONCE_PATTERN.flags },
+      sid: { source: SIGN_V3_SID_PATTERN.source, flags: SIGN_V3_SID_PATTERN.flags },
+      sha256Hex: {
+        source: SIGN_V3_SHA256_HEX_PATTERN.source,
+        flags: SIGN_V3_SHA256_HEX_PATTERN.flags,
+      },
+      timing: {
+        pastSkewMs: SIGN_V3_PAST_SKEW_MS,
+        futureSkewMs: SIGN_V3_FUTURE_SKEW_MS,
+        nonceTtlSeconds: SIGN_V3_NONCE_TTL_SECONDS,
+        challengeTtlMs: SIGN_V3_CHALLENGE_TTL_MS,
+        registerFreshMs: SIGN_V3_REGISTER_FRESH_MS,
+        rotateGraceMs: SIGN_V3_ROTATE_GRACE_MS,
+      },
+      pop: { domain: SESSION_KEY_POP_DOMAIN, fields: SESSION_KEY_POP_FIELDS },
+      preauth: {
+        kidPrefix: SIGN_V3_PREAUTH_KID_PREFIX,
+        kid: {
+          source: SIGN_V3_PREAUTH_KID_PATTERN.source,
+          flags: SIGN_V3_PREAUTH_KID_PATTERN.flags,
+        },
+        envelope: {
+          source: SIGN_V3_PREAUTH_ENVELOPE_PATTERN.source,
+          flags: SIGN_V3_PREAUTH_ENVELOPE_PATTERN.flags,
+        },
+        canonicalPrefix: SIGN_V3_PREAUTH_CANONICAL_PREFIX,
+        canonicalFields: SIGN_V3_PREAUTH_CANONICAL_FIELDS,
+        pop: {
+          domain: SIGN_V3_PREAUTH_POP_DOMAIN,
+          fields: SIGN_V3_PREAUTH_POP_FIELDS,
+        },
+      },
+      modes: WalnutAdminConstSignV3Mode,
+      preferences: WalnutAdminConstSignVersionPreference,
+      reasons: WalnutAdminConstSignV3Reason,
+      sessionKey: {
+        purpose: WalnutAdminConstSessionKeyPurpose,
+        state: WalnutAdminConstSessionKeyState,
+        recordState: WalnutAdminConstSessionKeyRecordState,
+        challengeId: {
+          source: SESSION_KEY_CHALLENGE_ID_PATTERN.source,
+          flags: SESSION_KEY_CHALLENGE_ID_PATTERN.flags,
+        },
+        challenge: {
+          source: SESSION_KEY_CHALLENGE_PATTERN.source,
+          flags: SESSION_KEY_CHALLENGE_PATTERN.flags,
+        },
+      },
+    }).toMatchSnapshot()
   })
 
   it('audit log vocabulary never changes silently', () => {

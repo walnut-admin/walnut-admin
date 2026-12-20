@@ -4,6 +4,8 @@ import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
+import { SIGN_V3_NONCE_TTL_SECONDS } from '@walnut/contract'
+import { SIGN_PREAUTH_KEY_TTL_SECONDS } from '@walnut-server/const/app/sign-v3'
 import { AppTechCacheService } from '../cache.service'
 import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
 
@@ -157,5 +159,72 @@ export class AppTechCacheSignService {
       1,
       { t: WalnutAdminConstAppCacheType.AUTH, ttl: SIGN_V2_NONCE_TTL_SECONDS },
     )
+  }
+
+  /**
+   * v3 nonce 一次性记录：与 v1 / v2 **命名空间隔离**（`SECURITY:SIGN:NONCE:V3:<kid>:<nonce>`），
+   * TTL 240s（`SIGN_V3_NONCE_TTL_SECONDS`）。**只在 ECDSA 验签通过后**调用原子 `SET NX EX`：
+   * 并发同 kid+nonce 只放行先到者，后到者 40126 `nonce_replay`；无效签名 / 越窗不写 nonce。
+   */
+  async setNonceCacheV3(kid: string, nonce: string): Promise<boolean> {
+    this.logger.debug(`set v3 nonce cache, kid: ${kid}, nonce: ${nonce}`)
+    return this.cacheService.setIfAbsent(
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:V3:${kid}:${nonce}`,
+      1,
+      { t: WalnutAdminConstAppCacheType.AUTH, ttl: SIGN_V3_NONCE_TTL_SECONDS },
+    )
+  }
+
+  /**
+   * 会话 P-256 登记 / 轮换的一次性 PoP challenge（`SECURITY:SESSION_KEY:CHALLENGE:<challengeId>`，
+   * TTL 120s；与 R2-B 设备 RSA challenge 的键完全隔离）。消费必须 `GETDEL`（`takeSessionKeyChallenge`）。
+   */
+  async setSessionKeyChallenge<T>(challengeId: string, payload: T, ttlSeconds: number): Promise<void> {
+    await this.cacheService.set(
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SESSION_KEY_CHALLENGE}:${challengeId}`,
+      payload,
+      { t: WalnutAdminConstAppCacheType.AUTH, ttl: ttlSeconds },
+    )
+  }
+
+  async takeSessionKeyChallenge<T>(challengeId: string): Promise<T | null> {
+    return this.cacheService.take<T>(
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SESSION_KEY_CHALLENGE}:${challengeId}`,
+    )
+  }
+
+  /**
+   * pre-auth v3-pre nonce 一次性记录：独立命名空间 `SECURITY:SIGN:NONCE:V3P:<kid>:<nonce>`，TTL 240s。
+   * 只在 ECDSA 验签通过后 `SET NX EX`；重放 / 并发后到者返回 false（40126 `preauth_nonce_replay`）。
+   */
+  async setNonceCacheV3Pre(kid: string, nonce: string): Promise<boolean> {
+    this.logger.debug(`set v3-pre nonce cache, kid: ${kid}, nonce: ${nonce}`)
+    return this.cacheService.setIfAbsent(
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:V3P:${kid}:${nonce}`,
+      1,
+      { t: WalnutAdminConstAppCacheType.AUTH, ttl: SIGN_V3_NONCE_TTL_SECONDS },
+    )
+  }
+
+  /**
+   * 设备级 pre-auth P-256 公钥（`pk1-`）：30 天固定 TTL（与设备 RSA 对齐，不滑动）；
+   * 换 RSA / R2-B reset 时由 `delPreAuthKeyCache` 清除。
+   */
+  async setPreAuthKeyCache<T>(deviceId: string, payload: T): Promise<void> {
+    await this.cacheService.set(
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_PREAUTH_KEY}:${deviceId}`,
+      payload,
+      { t: WalnutAdminConstAppCacheType.AUTH, ttl: SIGN_PREAUTH_KEY_TTL_SECONDS },
+    )
+  }
+
+  async getPreAuthKeyCache<T>(deviceId: string): Promise<T | null> {
+    return this.cacheService.get<T>(
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_PREAUTH_KEY}:${deviceId}`,
+    )
+  }
+
+  async delPreAuthKeyCache(deviceId: string): Promise<void> {
+    await this.cacheService.del(`${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_PREAUTH_KEY}:${deviceId}`)
   }
 }

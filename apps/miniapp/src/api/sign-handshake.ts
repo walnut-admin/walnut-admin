@@ -125,6 +125,13 @@ interface BlockedAutoReset {
  */
 let autoResetBlocked: BlockedAutoReset | null = null
 
+/**
+ * reset 成功但重新 challenge 仍带 previousChallenge（异常 / 并发）→ 第二次登记仍抛
+ * `old-key-proof-required`：同样落会话级闸门，同会话后续 ensure 不再二次自动 reset
+ * （否则每个请求都打一次 `SIGN_RESET`，烧 8 次/60s 限流）。新登录 / 显式 reset 成功才清。
+ */
+let oldKeyProofBlocked: { readonly sessionKey: string; readonly message: string } | null = null
+
 function snapshotResetFailure(
   error: unknown,
   requirement: SignRecoveryRequirement,
@@ -365,6 +372,9 @@ export function recoverDeviceRegistration(): Promise<string> {
     if (autoResetBlocked !== null && autoResetBlocked.sessionKey !== sessionKey) {
       autoResetBlocked = null
     }
+    if (oldKeyProofBlocked !== null && oldKeyProofBlocked.sessionKey !== sessionKey) {
+      oldKeyProofBlocked = null
+    }
 
     try {
       return await registerOnce(client, device)
@@ -378,6 +388,10 @@ export function recoverDeviceRegistration(): Promise<string> {
       // 本会话的自动 reset 已被服务端拒绝 → 不重复打 SIGN_RESET（防 8 次/60s 限流掩盖原因）。
       throw blockedAutoResetError(autoResetBlocked)
     }
+    if (oldKeyProofBlocked !== null && oldKeyProofBlocked.sessionKey === sessionKey) {
+      // 本会话 reset 成功后仍被要求旧 proof → 同样不再自动 reset（避免每请求烧 reset 限流）。
+      throw new SignHandshakeError('old-key-proof-required', oldKeyProofBlocked.message)
+    }
 
     // 旧钥丢失：已认证 + 高敏验证放行后 service 端清 RSA 公钥 / aesKey / ticket（旧 cookie 仍有效）。
     try {
@@ -390,7 +404,14 @@ export function recoverDeviceRegistration(): Promise<string> {
       }
       throw error
     }
-    return await registerOnce(client, device)
+    try {
+      return await registerOnce(client, device)
+    } catch (error) {
+      if (error instanceof SignHandshakeError && error.code === 'old-key-proof-required') {
+        oldKeyProofBlocked = { sessionKey, message: error.message }
+      }
+      throw error
+    }
   })().finally(() => {
     pendingRegister = null
   })
@@ -405,9 +426,14 @@ export interface SignHandshakeResetInput {
 
 /** R2-B：当前会话的签名密钥恢复需求（恢复页读取）；无 / 已换会话 → null。 */
 export function getSignRecoveryRequirement(): SignRecoveryRequirement | null {
-  if (autoResetBlocked === null) return null
-  if (autoResetBlocked.sessionKey !== readSessionKey()) return null
-  return autoResetBlocked.requirement
+  const sessionKey = readSessionKey()
+  if (autoResetBlocked !== null && autoResetBlocked.sessionKey === sessionKey) {
+    return autoResetBlocked.requirement
+  }
+  if (oldKeyProofBlocked !== null && oldKeyProofBlocked.sessionKey === sessionKey) {
+    return { reason: 'old-key-proof-required', availableMethods: null, code: null }
+  }
+  return null
 }
 
 /**
@@ -430,6 +456,7 @@ export async function resetSigningKey(
   })
   // 服务端已清旧公钥 / aesKey → 旧 proof 闸门不再适用；失败时上面已抛出，闸门保持。
   autoResetBlocked = null
+  oldKeyProofBlocked = null
   return await ensureSigningCredentials({ force: true })
 }
 
@@ -523,5 +550,6 @@ export function resetMiniAppSignHandshakeForTests(): void {
   status = 'idle'
   statusListeners.clear()
   autoResetBlocked = null
+  oldKeyProofBlocked = null
   resetDeviceRsaModuleForTests()
 }
