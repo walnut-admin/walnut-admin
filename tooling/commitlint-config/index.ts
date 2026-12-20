@@ -30,6 +30,8 @@ const SCOPES = [
   'device-identity-sdk',
   // business（packages/business/request → @walnut/request；跨端业务请求编排层）
   'request',
+  // business（packages/business/error-presentation → @walnut/error-presentation；错误码表现策略表）
+  'error-presentation',
   // platform-web
   'client',
   'http',

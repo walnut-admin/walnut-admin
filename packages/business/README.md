@@ -52,11 +52,13 @@ UI 层（apps/admin · apps/miniapp · apps/mobile-app · apps/desktop 渲染层
 
 ## 4. 当前子包
 
-| 子包              | 目录                              | 说明                                                                                                                                                                               |
-| ----------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@walnut/request` | [`request/`](./request/README.md) | 业务请求层：响应码策略、重试预算、单飞 endSession、陈旧守卫、typed ports；admin（`./axios`）、mobile-app（`./fetch`）、miniapp（`createBusinessRuntime` + axios 胶水）三端默认接入 |
+| 子包                         | 目录                                                    | 说明                                                                                                                                                                                                              |
+| ---------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@walnut/request`            | [`request/`](./request/README.md)                       | 业务请求层：响应码策略、重试预算、单飞 endSession、陈旧守卫、typed ports；admin（`./axios`）、mobile-app（`./fetch`）、miniapp（`createBusinessRuntime` + axios 胶水）三端默认接入                                |
+| `@walnut/error-presentation` | [`error-presentation/`](./error-presentation/README.md) | 错误表现策略：90 码 BASE + 三端 surface override + `describeSessionEndNotice` + 纯函数 resolver；纯数据 + 纯函数，只依赖 `@walnut/contract`（**不写** action / 预算 / UI；B2 起三端按表翻译成路由 / 弹层 / 文案） |
 
-后续若出现第二个真正跨端共享的业务编排包，再在本目录组下新增子包；不要预建空包。
+后续若出现真正跨端共享的业务编排包，再在本目录组下新增子包；不要预建空包。
+`@walnut/error-presentation` 是「码 → 用户侧表现」的唯一真源，与 `@walnut/request` 的「码 → 动作 / 预算 / notify」显式分工（见其 README §2）。
 
 ## 5. workspace / 门禁登记（新增子包时的检查清单）
 
@@ -70,9 +72,10 @@ UI 层（apps/admin · apps/miniapp · apps/mobile-app · apps/desktop 渲染层
 - `tooling/scripts/src/ci/check-cycles.ts`：`SCAN_ROOTS` + `WORKSPACE_SOURCES` 加本目录组的源码树（白名单式，漏了就不进循环门禁）。
 - 文档：根 `AGENTS.md` 仓库结构行、根 `README.md` 目录树、docs 包表/架构图、ADR（业务层已由 [ADR 0052](../../apps/docs/src/zh-CN/content/adr/0052-client-business-request-layer-and-business-group.md) `Accepted` 固化）、`packages/platform-any/sdk/README.md` 的「不要放进来」清单。
 
-> **2026-12-19 Round4 状态**：本组当前唯一子包是 `@walnut/request`（三端默认接入：admin `./axios`、mobile-app `./fetch`、
-> miniapp `createBusinessRuntime` + axios 胶水；admin / miniapp 旧拦截器仅作 `USE_LEGACY_INTERCEPTORS` 回滚窗口）。
-> 认证 / 加密 / 存储 SDK 均已落地在 `packages/platform-any/sdk/{auth,crypto,storage}`（不在本组）；`@walnut/auth-sdk`
+> **2026-12-20 Round13 状态**：本组有两个子包 —— `@walnut/request`（三端默认接入：admin `./axios`、mobile-app `./fetch`、
+> miniapp `createBusinessRuntime` + axios 胶水）与 `@walnut/error-presentation`（90 码表现表 / 三端 override / 会话终态文案；
+> 纯数据 + 纯函数，只依赖 `@walnut/contract`，本轮只建表不接三端，接线由后续 B2 任务完成）。
+> 认证 / 加密 / 存储 SDK 均已落地在 `packages/platform-any/sdk/{auth,crypto,storage,device}`（不在本组）；`@walnut/auth-sdk`
 > 三端接入并实现 request 的 `SessionPort`，业务层不反向依赖它。业务层不因 SDK 落地改变准入——只收真实跨端业务编排。
 
 ## 6. 与其他目录组的对照

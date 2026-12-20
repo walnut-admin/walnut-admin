@@ -46,6 +46,8 @@ export const SCOPE_TO_PACKAGE: Record<string, string> = {
   'device-identity-sdk': '@walnut/device-identity-sdk',
   // business（packages/business/request → @walnut/request；路径归属由最长前缀命中，这条兜底）
   request: '@walnut/request',
+  // business（packages/business/error-presentation → @walnut/error-presentation；错误码表现策略表）
+  'error-presentation': '@walnut/error-presentation',
   // platform-web
   client: '@walnut/client',
   http: '@walnut/http',

@@ -149,6 +149,10 @@ const config: KnipConfig = {
     'packages/business/request': {
       project: ['src/**/*.ts'],
     },
+    // 错误表现策略（packages/business 目录组）：纯数据 + 纯函数；`exports` 的 `.` 与 `./*` 推导公共面。
+    'packages/business/error-presentation': {
+      project: ['src/**/*.ts'],
+    },
     // 签名 SDK：`src/iife.ts` 是 tsdown 的单文件 IIFE 入口（不挂 package exports），显式登记成 entry。
     // 位于 SDK 目录组容器 `packages/platform-any/sdk/` 下（容器无 manifest，规则见其 README）。
     'packages/platform-any/sdk/sign': {

@@ -175,6 +175,7 @@ versioning:
       - '@walnut/client'
       - '@walnut/http'
       - '@walnut/request'
+      - '@walnut/error-presentation'
       - '@walnut/sign-sdk'
       - '@walnut/crypto-sdk'
       - '@walnut/auth-sdk'
