@@ -16,7 +16,7 @@ owner: frontend
 | [简化的项目配置](./project.md) | `apps/admin` 的目录结构、路径别名与基础配置          |
 | [naive-ui](./naive-ui.md)      | Naive UI 的接入与二次封装约定                        |
 | [i18n](./i18n.md)              | vue-i18n、语言包与词条组织                           |
-| [vite 插件](./plugin.md)       | 构建插件、UnoCSS、自动导入边界（已移除 auto-import） |
+| [vite 插件](./plugin.md)       | 构建插件、UnoCSS、自动导入边界（不使用 auto-import） |
 | [axios](./axios.md)            | 请求层封装、拦截器与错误处理                         |
 | [图标 icon](./icon.md)         | iconify 图标方案、图标选择器与构建命令               |
 | [路由 router](./router.md)     | 静态路由、动态菜单生成与守卫                         |

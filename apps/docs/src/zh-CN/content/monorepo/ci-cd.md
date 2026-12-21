@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: monorepo
+stability: iterating
+stabilityReason: CI/CD 与容器构建仍在演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # CI/CD 与容器构建

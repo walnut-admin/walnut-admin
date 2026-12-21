@@ -1,5 +1,5 @@
 ---
-docType: reference
+docType: research
 owner: monorepo
 ---
 

@@ -29,17 +29,22 @@ owner: auth
 
 ## 流程
 
-```text
-管理员 ban / lock（服务端落 sys_device.banned / locked）
-  → 受害设备下一次 device-guarded 请求（或 refresh）收到 40607 / 40606
-  → request: forbidden → 端 effects.onForbidden
-      Web: router.replace('/device-blocked' | '/device-locked')
-      miniapp: wx.reLaunch('/pages/device-blocked/index' | '/pages/device-locked/index')
-      mobile: router.replace('/device-blocked' | '/device-locked')
-  → 退出登录：清本地会话 → 登录页一次性原因 banner；仍封禁时重登 → 40607 → 回设备页
-  → 锁定态「重新检测」：清设备页状态 → 回被拦路径 → 仍锁则再次 40606 → 留在设备页（无自动重试 / 不死循环）
-  → 解锁 / 解禁：重新检测 / 重新登录 → 恢复
+```mermaid
+flowchart TD
+  ADMIN["管理员 ban / lock<br/>sys_device.banned / locked"] --> HIT["设备下一次请求或 refresh<br/>收到 40607 / 40606"]
+  HIT --> GUARD["DeviceGuard 拦截<br/>端 effects.onForbidden"]
+  GUARD --> PAGE["设备页<br/>Web / miniapp / mobile 各自路由"]
+  HIT -->|"40102 + deviceBanned"| PAGE
+  PAGE -->|"退出登录"| CLEAR["清本地会话 → 登录页一次性原因 banner"]
+  CLEAR -->|"仍封禁，重登"| HIT
+  PAGE -->|"锁定态：重新检测"| RETRY["清设备页状态 → 回被拦路径重发请求"]
+  RETRY -->|"仍锁：再次 40606"| PAGE
+  ADMIN -->|"解锁 / 解禁"| UNLOCK["重新检测 / 重新登录"]
+  RETRY -->|"已解锁"| OK["回原路由或首页"]
+  UNLOCK --> OK
 ```
+
+一句话：**封禁只有退出登录 + 联系管理员（无重新检测），锁定才有重新检测**；设备页退出后重登仍被挡 → 回设备页，不进入登录循环。
 
 **防循环**：Web 用设备页守卫（设备态存在时任何导航都回设备页，含 Signout 的 200ms `/auth` 跳转）；miniapp 用 `reLaunch` + 1.5s 去抖 + 白名单路由；mobile 用 `replace` + 路由守卫白名单 + 在设备页时不 replace 登录页。banned 页不提供「重新检测」。
 

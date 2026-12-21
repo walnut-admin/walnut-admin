@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: monorepo
+stability: iterating
+stabilityReason: ESLint 配置随工具链调整，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # ESLint 配置

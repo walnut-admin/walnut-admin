@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: auth
+stability: iterating
+stabilityReason: 请求安全随 v3 签名与策略中心演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 设备与请求安全

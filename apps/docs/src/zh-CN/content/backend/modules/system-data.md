@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: backend
+stability: iterating
+stabilityReason: 数据域与 techniques 仍在演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 数据域与 techniques（deleted / logs / cache / event / queue / task / health）

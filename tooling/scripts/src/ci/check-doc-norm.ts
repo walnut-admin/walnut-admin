@@ -78,6 +78,26 @@ export const STABILITY_BY_DOC_TYPE: Record<DocType, Stability> = {
   archive: 'frozen',
 }
 
+/**
+ * 非经常改动的「稳定章节」：这些目录里的 `architecture` / `reference` 页默认按 stable 管理，
+ * 历史词 / 过程词走硬门禁（不进 baseline、不接受 `history-ok`）。规则见 `content/start/doc-types.md`。
+ */
+export const STABLE_SECTIONS = [
+  'content/monorepo/',
+  'content/backend/',
+  'content/frontend/',
+  'content/shared/',
+] as const
+
+/** 稳定硬门禁覆盖的 docType（`testing` 章由 baseline 从 0 起算拦新增，不并入本硬闸）。 */
+export const STABLE_SCOPE_TYPES: readonly DocType[] = ['architecture', 'reference']
+
+/** 稳定页额外禁止的过程词（WIP / 未提交等）；普通现行页不套用。 */
+export const STABLE_PROCESS_PATTERNS: readonly RegExp[] = [
+  /\bWIP\b/gi,
+  /未提交|未\s*push|待合并|未发布/g,
+]
+
 /** 基线里逐文件计数的规则键。 */
 export const RULE_KEYS = [
   'frontmatter',
@@ -202,6 +222,27 @@ export function isActiveType(docType: DocType): boolean {
 
 export function isHistoryAllowed(docType: DocType): boolean {
   return HISTORY_ALLOWED_TYPES.includes(docType)
+}
+
+export function isStableSection(relPath: string): boolean {
+  const p = relPath.replace(/\\/g, '/')
+  return STABLE_SECTIONS.some((section) => p.startsWith(section))
+}
+
+/**
+ * 稳定页 = 稳定章节里的 `architecture` / `reference` 页，且没有显式 `stability: iterating`。
+ * 显式 iterating 是唯一出口（必须带 `stabilityReason`，由 N1 校验），退出硬门禁但仍受 baseline 约束。
+ */
+export function isStablePage(relPath: string, docType: DocType | null, fm: Frontmatter): boolean {
+  if (docType === null || !STABLE_SCOPE_TYPES.includes(docType)) return false
+  if (!isStableSection(relPath)) return false
+  return (fm.data.stability ?? '').trim() !== 'iterating'
+}
+
+/** 有效 stability：稳定章节的 architecture / reference 默认 stable，其余按 docType 推导。 */
+export function derivedStability(relPath: string, docType: DocType): Stability {
+  if (isStableSection(relPath) && STABLE_SCOPE_TYPES.includes(docType)) return 'stable'
+  return STABILITY_BY_DOC_TYPE[docType]
 }
 
 // ── frontmatter ──────────────────────────────────────────────────────────
@@ -366,10 +407,20 @@ export function countHistory(text: string): number {
   return count
 }
 
+/** 稳定页硬门禁口径：历史 / 日期词 + WIP / 未提交等过程词。 */
+export function countStableHistory(text: string): number {
+  let count = countHistory(text)
+  for (const pattern of STABLE_PROCESS_PATTERNS) {
+    pattern.lastIndex = 0
+    count += text.match(pattern)?.length ?? 0
+  }
+  return count
+}
+
 // ── 单文件分析 ───────────────────────────────────────────────────────────
 
 export interface NormFinding {
-  rule: RuleKey | 'adrIndex' | 'plans'
+  rule: RuleKey | 'adrIndex' | 'plans' | 'historyStable'
   line?: number
   message: string
 }
@@ -379,6 +430,10 @@ export interface FileNormResult {
   file: string
   docType: DocType | null
   siteShell: boolean
+  /** 是否受稳定页历史词硬门禁约束 */
+  stable: boolean
+  /** 稳定页硬门禁命中数（不进 baseline；另计入 counts.history 便于报表） */
+  stableHistory: number
   counts: RuleCounts
   findings: NormFinding[]
   suppressions: number
@@ -584,7 +639,7 @@ function analyzeFrontmatter(
       add(`owner 不是合法 slug：\`${owner}\`（小写字母 / 数字 / 连字符）`)
     }
     if (docType !== null) {
-      const derived = STABILITY_BY_DOC_TYPE[docType]
+      const derived = derivedStability(relPath, docType)
       const stated = (fm.data.stability ?? '').trim()
       if (stated !== '') {
         if (stated !== 'stable' && stated !== 'iterating' && stated !== 'frozen') {
@@ -634,6 +689,8 @@ export function analyzeMarkdown(relPath: string, text: string): FileNormResult {
       file,
       docType: null,
       siteShell: true,
+      stable: false,
+      stableHistory: 0,
       counts: {},
       findings: [],
       suppressions: 0,
@@ -647,49 +704,78 @@ export function analyzeMarkdown(relPath: string, text: string): FileNormResult {
   const fmResult = analyzeFrontmatter(file, fm, pathType)
   const docType = fmResult.docType
   const active = docType !== null && isActiveType(docType)
+  const stablePage = isStablePage(file, docType, fm)
   const counts: RuleCounts = {}
   const findings: NormFinding[] = [...fmResult.findings]
   if (fmResult.frontmatterCount > 0) counts.frontmatter = fmResult.frontmatterCount
   let suppressions = 0
+  let stableHistory = 0
 
   if (docType !== null && (active || docType === 'plan')) {
     if (siteShell) {
       // 壳页不参与（默认路径不会落到这里）
     } else if (active) {
       const { masked, codeBlocks } = maskCodeAndComments(rawLines, fm.bodyStart)
-      const suppression = applyHistorySuppressions(rawLines, masked, fm.bodyStart, codeBlocks)
-      if (suppression.invalidComments.length > 0) {
-        counts.suppression = suppression.invalidComments.length
-        for (const lineNo of suppression.invalidComments) {
+      if (stablePage) {
+        // N10 稳定页硬门禁：历史 / 日期 / 过程词直接判红；不读 baseline、不认 history-ok。
+        for (let i = fm.bodyStart; i < masked.length; i += 1) {
+          const cleaned = stripForHistory(masked[i] ?? '')
+          if (cleaned.trim() === '') continue
+          const hit = countStableHistory(cleaned)
+          if (hit === 0) continue
+          stableHistory += hit
           findings.push({
-            rule: 'suppression',
-            line: lineNo,
-            message: '`doc-norm: history-ok` 缺 reason（≥4 字符）',
+            rule: 'historyStable',
+            line: i + 1,
+            message: `稳定页历史 / 过程字眼 ${hit} 处：${cleaned.trim().slice(0, 50)}`,
           })
         }
-      }
-
-      // N2 历史字眼
-      let history = 0
-      for (let i = fm.bodyStart; i < masked.length; i += 1) {
-        const base = masked[i] ?? ''
-        if (base.trim() === '') continue
-        const cleaned = stripForHistory(base)
-        if (cleaned.trim() === '') continue
-        const hit = countHistory(cleaned)
-        if (hit === 0) continue
-        if (suppression.suppressed[i] === true) {
-          suppressions += hit
-          continue
+        for (let i = fm.bodyStart; i < rawLines.length; i += 1) {
+          if (codeBlocks.some((b) => i > b.startLine && i <= b.startLine + b.lines)) continue
+          if (!SUPPRESS_RE.test(rawLines[i] ?? '')) continue
+          findings.push({
+            rule: 'historyStable',
+            line: i + 1,
+            message:
+              '稳定页不允许 `doc-norm: history-ok` 豁免：改写为现行事实，或把历史迁到 ADR / report / archive',
+          })
         }
-        history += hit
-        findings.push({
-          rule: 'history',
-          line: i + 1,
-          message: `历史字眼 ${hit} 处：${cleaned.trim().slice(0, 50)}`,
-        })
+        if (stableHistory > 0) counts.history = stableHistory
+      } else {
+        const suppression = applyHistorySuppressions(rawLines, masked, fm.bodyStart, codeBlocks)
+        if (suppression.invalidComments.length > 0) {
+          counts.suppression = suppression.invalidComments.length
+          for (const lineNo of suppression.invalidComments) {
+            findings.push({
+              rule: 'suppression',
+              line: lineNo,
+              message: '`doc-norm: history-ok` 缺 reason（≥4 字符）',
+            })
+          }
+        }
+
+        // N2 历史字眼
+        let history = 0
+        for (let i = fm.bodyStart; i < masked.length; i += 1) {
+          const base = masked[i] ?? ''
+          if (base.trim() === '') continue
+          const cleaned = stripForHistory(base)
+          if (cleaned.trim() === '') continue
+          const hit = countHistory(cleaned)
+          if (hit === 0) continue
+          if (suppression.suppressed[i] === true) {
+            suppressions += hit
+            continue
+          }
+          history += hit
+          findings.push({
+            rule: 'history',
+            line: i + 1,
+            message: `历史字眼 ${hit} 处：${cleaned.trim().slice(0, 50)}`,
+          })
+        }
+        if (history > 0) counts.history = history
       }
-      if (history > 0) counts.history = history
 
       // N3 / N4 段落墙、巨表
       const walls = measureWalls(masked, fm.bodyStart)
@@ -734,6 +820,8 @@ export function analyzeMarkdown(relPath: string, text: string): FileNormResult {
     file,
     docType,
     siteShell,
+    stable: stablePage,
+    stableHistory,
     counts,
     findings,
     suppressions,
@@ -971,7 +1059,7 @@ export function diffBaseline(
 export function emptyBaseline(): BaselineFile {
   return {
     version: 1,
-    note: 'Round13 文档规范过渡基线：只挡新增违规；收紧用 `pnpm walnut lint:doc-norm --write-baseline`。',
+    note: '文档规范过渡基线：只挡新增违规（稳定页历史词走硬门禁，不在此豁免）；收紧用 `pnpm walnut lint:doc-norm --write-baseline`。',
     files: {},
   }
 }
@@ -1023,6 +1111,11 @@ export interface DocNormRun {
   activeCount: number
   frozenCount: number
   shellCount: number
+  /** 受稳定页历史词硬门禁约束的页数 */
+  stableCount: number
+  /** 稳定章节里显式 `stability: iterating`（退出硬门禁）的页数 */
+  stableOptOutCount: number
+  stableHistory: number
 }
 
 export function runDocNorm(
@@ -1060,6 +1153,15 @@ export function runDocNorm(
       (r) => r.docType !== null && !isActiveType(r.docType) && r.docType !== 'plan',
     ).length,
     shellCount: results.filter((r) => r.siteShell).length,
+    stableCount: results.filter((r) => r.stable).length,
+    stableOptOutCount: results.filter(
+      (r) =>
+        isStableSection(r.file) &&
+        r.docType !== null &&
+        STABLE_SCOPE_TYPES.includes(r.docType) &&
+        !r.stable,
+    ).length,
+    stableHistory: results.reduce((sum, r) => sum + r.stableHistory, 0),
   }
 }
 
@@ -1104,6 +1206,9 @@ function printReport(run: DocNormRun, baseline: BaselineFile): void {
   out(`文档规范报告（只读）`)
   out(
     `  现行页 ${run.activeCount} 篇 ｜ 冻结 / 过程页 ${run.frozenCount} 篇 ｜ 站点壳页 ${run.shellCount} 篇 ｜ 扫描 ${run.results.length} 篇`,
+  )
+  out(
+    `  N10 稳定页硬门禁（monorepo/backend/frontend/shared 的 architecture/reference 默认 stable；不认 baseline / history-ok）：稳定页 ${run.stableCount} 篇，命中 ${run.stableHistory} 处 ｜ 显式 iterating ${run.stableOptOutCount} 篇`,
   )
   out('')
   out('  规则读数（现行页；baseline 棘轮计数）：')
@@ -1150,13 +1255,21 @@ function printReport(run: DocNormRun, baseline: BaselineFile): void {
     `  缺 / 不合规 frontmatter 的现行页与 plan：${missingFm.length} 篇（存量由 baseline 承接，新页必填）`,
   )
   const iterating = run.results.filter(
-    (r) => r.docType !== null && STABILITY_BY_DOC_TYPE[r.docType] === 'iterating',
+    (r) => r.docType !== null && !r.stable && isActiveType(r.docType),
   )
   const verified = iterating.filter((r) => readLastVerified(r.file) !== null)
   out(
     `  iterating 页 ${iterating.length} 篇，其中带 lastVerified ${verified.length} 篇（仅报表，不做内容门禁）`,
   )
   out(`  history-ok 豁免：${run.results.reduce((sum, r) => sum + r.suppressions, 0)} 处命中被抑制`)
+  const stableHits = run.results
+    .filter((r) => r.stable && r.stableHistory > 0)
+    .sort((a, b) => b.stableHistory - a.stableHistory || a.file.localeCompare(b.file))
+  if (stableHits.length > 0) {
+    out(`  N10 稳定页命中（${stableHits.length} 篇，硬红）：`)
+    for (const r of stableHits.slice(0, 15))
+      out(`    ${String(r.stableHistory).padStart(4)}  ${r.file}`)
+  }
   if (run.unreachable.length > 0) {
     out(`  N7 不可达页面（${run.unreachable.length}）：`)
     for (const f of run.unreachable) out(`    - ${f}`)
@@ -1240,6 +1353,18 @@ export function main(): void {
   for (const r of invalid) {
     hardFailures.push(`N2 ${r.file} 的 history-ok 注释缺 reason（${r.counts.suppression} 处）`)
   }
+  // N10 稳定页历史词硬门禁：不吃 baseline、不吃 history-ok，出现即红。
+  const stableFindings = run.results.flatMap((r) =>
+    r.findings.filter((f) => f.rule === 'historyStable').map((f) => ({ file: r.file, ...f })),
+  )
+  for (const f of stableFindings.slice(0, 40)) {
+    hardFailures.push(`N10 ${f.file}${f.line !== undefined ? `:${f.line}` : ''} ${f.message}`)
+  }
+  if (stableFindings.length > 40) {
+    hardFailures.push(
+      `N10 另有 ${stableFindings.length - 40} 处稳定页命中未列出；跑 \`pnpm walnut lint:doc-norm --report\` 看全量`,
+    )
+  }
 
   const diff = diffBaseline(run.actual, baseline)
   if (diff.added.length > 0) {
@@ -1256,7 +1381,7 @@ export function main(): void {
   if (diff.added.length > 0 || hardFailures.length > 0) {
     err('')
     err(
-      '处置：现行页去历史化 / 拆墙 / 拆页；历史与证据放 ADR、report、archive。规则见 `apps/docs/src/zh-CN/content/start/contributing.md`。',
+      '处置：现行页去历史化 / 拆墙 / 拆页；历史与证据放 ADR、report、archive。稳定页（N10）必须改写或显式迁 iterating；历史词不进 baseline。规则见 `apps/docs/src/zh-CN/content/start/contributing.md`。',
     )
     throw new ViolationError(
       `文档规范校验失败：新增违规 ${diff.added.length} 项，硬规则 ${hardFailures.length} 项（明细见上）`,

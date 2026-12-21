@@ -61,10 +61,11 @@ owner: docs
 
 ## 五、历史字眼规则（现行页）
 
+- **稳定章节硬门禁**：`content/monorepo/`、`content/backend/`、`content/frontend/`、`content/shared/` 的 `architecture` / `reference` 页默认 `stable`，历史词 / 过程词**零容忍**（`Round N`、日期串、`此前`、`曾`、`后来`、`旧版`、`当时`、`追记`、`WIP`、`未提交` 等）。出现即红（N10 `historyStable`），**不进 baseline、也不认 `history-ok`**；确属高频演进的页面写 `stability: iterating` + `stabilityReason` 退出硬门禁（仍受 baseline 约束）。
 - 现行页（`architecture` / `reference` / `flow` / `error-code` / `testing` / `guide` / `roadmap`）**不写**：`Round N`、日期串（如 `2026-12-20`）、`本轮`、`上一轮`、`此前`、`曾经`、`后来`、`当时`、`旧版`、`旧实现`、`旧口径`、`追记`。
 - 需要表达「以前是 X、现在是 Y」→ 只写现行是 Y；理由进 ADR，过程进 report / archive / Git 历史。
 - 允许历史叙述的只有 `adr` / `research` / `review` / `report` / `archive` / `plan`（按 `docType` 判定，不按目录）。
-- 引用原文 / 测试证据确实要出现历史词 → 紧邻上一行写 `<!-- doc-norm: history-ok reason="引用原文" -->`；**没有 reason 的豁免会被拒**。
+- 非稳定页引用原文 / 测试证据确实要出现历史词 → 紧邻上一行写 `<!-- doc-norm: history-ok reason="引用原文" -->`；**没有 reason 的豁免会被拒**；稳定页没有这个出口（改写，或按 `iterating` 管理，或迁 report / archive / ADR）。
 - 不要写 `追记`：事实变了就改现行页；决策变了就新 ADR，旧 ADR 标 `Superseded by` 或 `Partially superseded by`。
 
 常见改写：
@@ -126,16 +127,16 @@ owner: docs
 
 ## 八、门禁
 
-| 命令                          | 管什么                                                                 |
-| ----------------------------- | ---------------------------------------------------------------------- |
-| `pnpm walnut build:docs`      | 死链 + 构建（VitePress 内建）                                          |
-| `pnpm walnut lint:docs-refs`  | 反引号里的包名 / 仓库路径真实存在                                      |
-| `pnpm walnut lint:adr`        | ADR 编号 / Status 枚举 / 四小节 / index 双向对齐                       |
-| `pnpm walnut lint:doc-ts`     | 标 `ts` 的围栏块可解析                                                 |
-| `pnpm walnut lint:doc-budget` | 常驻上下文文件防膨胀（双向）                                           |
-| `pnpm walnut lint:doc-norm`   | docType / 历史词 / 段落墙 / 巨表 / 页长 / 代码块 / 可达性 / plans 回潮 |
+| 命令                          | 管什么                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `pnpm walnut build:docs`      | 死链 + 构建（VitePress 内建）                                                              |
+| `pnpm walnut lint:docs-refs`  | 反引号里的包名 / 仓库路径真实存在                                                          |
+| `pnpm walnut lint:adr`        | ADR 编号 / Status 枚举 / 四小节 / index 双向对齐                                           |
+| `pnpm walnut lint:doc-ts`     | 标 `ts` 的围栏块可解析                                                                     |
+| `pnpm walnut lint:doc-budget` | 常驻上下文文件防膨胀（双向）                                                               |
+| `pnpm walnut lint:doc-norm`   | docType / 历史词（稳定页 N10 硬门禁）/ 段落墙 / 巨表 / 页长 / 代码块 / 可达性 / plans 回潮 |
 
-`lint:doc-norm` 采用 **baseline 棘轮**：存量违规记在 `tooling/scripts/src/ci/doc-norm-baseline.json`，`实际 > 基线` 才判红（新增违规）；改好存量后跑 `--write-baseline` 收紧。新页没有基线条目，从 0 起算。基线只许降，不允许为新违规加条目。只读读数是 `pnpm walnut lint:doc-norm --report`。
+`lint:doc-norm` 对非稳定页采用 **baseline 棘轮**：存量违规记在 `tooling/scripts/src/ci/doc-norm-baseline.json`，`实际 > 基线` 才判红（新增违规）；改好存量后跑 `--write-baseline` 收紧。新页没有基线条目，从 0 起算。基线只许降，不允许为新违规加条目。**稳定页历史词（N10）不参与 baseline**：出现即红，没有豁免。只读读数是 `pnpm walnut lint:doc-norm --report`。
 
 ## 九、每个迭代的文档收口清单
 
@@ -160,3 +161,4 @@ owner: docs
 - **`docType` 和实际内容不符？** → 改 frontmatter；混合区（`backend` / `monorepo` / `shared`）用 frontmatter 覆盖路径默认。
 - **`lastVerified` 过期会红吗？** → 不会；只进月度报表，不自动删页。
 - **基线太松了怎么办？** → 改好存量后跑 `pnpm walnut lint:doc-norm --write-baseline`，把基线收紧到当前读数。
+- **稳定页里确实有必须保留的过程记录？** → 先改写成现行事实；过程与理由迁 ADR / report / archive；页面确属高频演进则写 `stability: iterating` + `stabilityReason`（退出 N10，仍受 baseline 约束）。

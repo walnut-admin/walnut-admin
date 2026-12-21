@@ -5,7 +5,7 @@ owner: backend
 
 # DTO 与装饰器
 
-> 本文是后端常驻指引 `apps/server/AGENTS.md` 的**参考部分**：里面只留了「写 DTO 之前必须知道的两条」，
+> 本文是后端常驻指引 `apps/server/AGENTS.md` 的**参考部分**：里面只留了「写 DTO 前必须知道的两条」，
 > 完整规则、全部示例与装饰器顺序在这里。
 
 ## CRUD 装饰器工厂

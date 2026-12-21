@@ -50,13 +50,11 @@ versioning:
 
 **本段是版本策略的唯一真源**——取代原来的 `.changeset/config.json`（已删除）。意图文件仍是 changesets 格式（`.changeset/*.md`）：由 `pnpm change` 写、`pnpm version -r` 消费、消费结果记进 `.changeset/ledger.yaml`；发版编排在 `tooling/release/src/release/`。详见 [发布 & 发版指南](./release.md)。
 
-为什么是**一个** fixed 组（而不是历史上的 Apps 3 + Packages 9 两组）：pnpm 的 fixed 组各自独立，只动共享包的发版会只 bump Packages 组、`apps/admin` 版本不变 ⇒ 编排命中"版本号未变更，跳过发版"而退出 0，留下"已被 bump 却永远不会打 tag"的脏工作区。单组从结构上消灭这条路径，发布 tag `vX.Y.Z` 因此永远只有唯一来源。
+为什么是**一个** fixed 组（Apps 与 Packages 不拆成两组）：pnpm 的 fixed 组各自独立，拆组后只动共享包的发版会只 bump Packages 组、`apps/admin` 版本不变 ⇒ 编排命中"版本号未变更，跳过发版"而退出 0，留下"已被 bump 却永远不会打 tag"的脏工作区。单组从结构上消灭这条路径，发布 tag `vX.Y.Z` 因此永远只有唯一来源。
 
 > ⚠️ 新增 workspace 包时**必须**把它加进 `fixed`，否则 `pnpm change check`（CI 与 pre-push 都会跑）报锁步失败。
 
-> 本次发版迁移对 catalog 的增删：新增 `git-cliff@2.13.1`、`lefthook@2.1.14`、`yaml@2.9.0`；移除 `@changesets/cli`、`@changesets/changelog-github`、`simple-git-hooks`。
-
-> 2026-09-23 工具链拆分对 catalog 的增删：新增 `jiti@2.7.0`（ESLint 加载 `eslint.config.ts` 的官方 TS 加载器，根 devDependency）；`yaml@2.9.0` 与 `git-cliff@2.13.1` 的所有权从根/`@walnut/tooling` 下沉——`yaml` 变为 `@walnut/release` 的 dependency（同时是 `@walnut/scripts` 的 devDependency，只给 lefthook 配置的审计用例用），`git-cliff` 变为 `@walnut/release` 的 dependency；`@dotenvx/dotenvx@2.19.0` 变为 `@walnut/scripts` 的 dependency；**移除 `tsx@4.21.0`**（仓内最后一个使用者是 `apps/admin` 的 `predev` / `types:check:log`，两个脚本改由 Node 24 原生类型剥离执行后已无任何直接依赖）。catalog 条目数随增删变化，以 `pnpm-workspace.yaml` 的 `catalog:` 段为准。
+> **catalog 归属的现行口径**：按「谁消费谁声明」——`jiti` 属于根 devDependencies（ESLint 加载 `eslint.config.ts` 的官方 TS 加载器）；`yaml` 与 `git-cliff` 归 `@walnut/release`（`yaml` 同时是 `@walnut/scripts` 的 devDependency，供 lefthook 配置的审计用例使用）；`@dotenvx/dotenvx` 归 `@walnut/scripts`。`tsx` 不在依赖里：所有 `.ts` 入口由 Node 24 原生类型剥离执行（[ADR 0019](../adr/0019-tsconfig-presets-and-no-mjs.md)）。条目随增删变化，以 `pnpm-workspace.yaml` 的 `catalog:` 段为准。
 
 ### `hoist: false`
 
@@ -185,7 +183,7 @@ blockExoticSubdeps: true
 | 设置                        | 作用                                                                                                           |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `minimumReleaseAge: 1440`   | 新发布的版本需存放满 1440 分钟（1 天）才允许解析安装。恶意版本通常在数小时内被发现并下架，冷却期可避开这个窗口 |
-| `trustPolicy: no-downgrade` | 某包此前由可信发布者发布、现在只剩 provenance 或无可信证据时，拒绝安装                                         |
+| `trustPolicy: no-downgrade` | 某包从可信发布者变为只剩 provenance 或无可信证据时，拒绝安装                                                   |
 | `blockExoticSubdeps: true`  | 阻止**传递依赖**走 git 仓库、直连 tarball 等异源，只允许从 registry 解析                                       |
 
 `minimumReleaseAge` 显式写出是为了避免默认值变化时策略无声失效。

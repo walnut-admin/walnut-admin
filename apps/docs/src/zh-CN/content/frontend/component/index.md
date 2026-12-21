@@ -30,7 +30,7 @@ admin 在 `apps/admin/src/App/src/bootstrap.ts` 统一 provide；逐座位契约
 **仍留 admin 的组件**：`Form` / `Table` / `Tree` / `CRUD` 编排壳，`RoleSelect` / `AvatarUpload`
 （绑定具体 API / store 的业务薄壳），`Dict` / `DictLabel`（只保留字典取数与缓存的宿主薄壳），
 `LocaleSelect`（locale store + router）。`IconPicker` 的组件本体已迁 composite，admin 只留注入
-`virtual:icon/*` 的薄适配器（`apps/admin/src/components/Extra/IconPicker/`，ADR 0037 追记）。
+`virtual:icon/*` 的薄适配器（`apps/admin/src/components/Extra/IconPicker/`，见 ADR 0037）。
 `Eyedropper` 已删除（能力内联进 base 的 `ColorPicker`）。触发条件与解冻条件见
 [架构待办](/content/monorepo/architecture-todo) 的 P3 表「UI 分层遗留」。
 

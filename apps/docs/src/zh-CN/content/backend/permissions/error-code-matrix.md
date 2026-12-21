@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: auth
+stability: iterating
+stabilityReason: 四端错误码矩阵随认证改造演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 四端错误码决策矩阵（Web / Desktop / 小程序 / 手机 APP）

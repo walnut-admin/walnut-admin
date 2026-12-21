@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: backend
+stability: iterating
+stabilityReason: 后端测试与夹具仍在演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 测试与夹具（集成库 / Redis / 账号矩阵）

@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: auth
+stability: iterating
+stabilityReason: 安全与 guard 链仍在演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 安全与 guard 链

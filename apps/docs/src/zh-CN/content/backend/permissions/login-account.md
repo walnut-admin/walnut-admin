@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: auth
+stability: iterating
+stabilityReason: 登录与账号域随多端认证演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 登录与账号域

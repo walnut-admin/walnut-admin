@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: auth
+stability: iterating
+stabilityReason: 授权模型仍在演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 授权

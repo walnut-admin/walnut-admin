@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: monorepo
+stability: iterating
+stabilityReason: 依赖安全治理随门禁调整，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 依赖安全治理：三档处置、门禁与对账

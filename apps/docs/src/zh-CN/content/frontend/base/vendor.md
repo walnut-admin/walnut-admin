@@ -5,9 +5,9 @@ owner: frontend
 
 # <WPageTitle></WPageTitle>
 
-> **2026-12-03 迁移说明**：admin 的 `components/Vendor` 目录已清空。第三方库的 Vue 封装
+> **Vendor 封装归属**：admin 的 `components/Vendor` 目录为空。第三方库的 Vue 封装
 > （Mindmap / CodeMirror / CodeMirrorMerge / ECharts / Tinymce / Cropper / JSONEditor /
-> LocationPicker / OSSUpload，以及 P4 已迁的 Password / SignPad 与 B3 已迁的 PhoneNumberInput）全部住在
+> LocationPicker / OSSUpload，以及 Password / SignPad 与 PhoneNumberInput）全部位于
 > workspace 包 `@walnut/ui-plugin`；三方能力库按 **optional peer** 登记，不随包进 `dependencies`。
 > 宿主 public 资产与消费者编译配置的三项契约（tinymce / cropperjs / ali-oss）写在
 > [plugin README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/ui/plugin/README.md)。
@@ -84,7 +84,7 @@ owner: frontend
 
 - [rrweb]：记录和重放用户操作流程
   - **应用场景**：主要用于银行或金融业务中，满足国家要求的用户操作流程追踪需求。
-  - **个人兴趣**：因作者有保险投保业务经验，曾在手机端接入腾讯SDK，对该功能感兴趣，故计划集成到项目中。
+  - **个人兴趣**：作者有保险投保业务经验，在手机端接过腾讯 SDK，对该功能感兴趣，故计划集成到项目中。
 
 [crypto-js]: https://github.com/brix/crypto-js
 [highlight.js]: https://github.com/highlightjs/highlight.js

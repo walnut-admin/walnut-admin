@@ -14,7 +14,7 @@ owner: shared
 在调研现代密码认证方案的过程中，我最初接触到的是 SRP（Secure Remote Password）协议。
 SRP 的核心思想是：密码始终只保存在客户端，登录过程中不会将明文密码发送至服务端，从而降低服务端因数据泄露导致密码被窃取的风险。
 
-基于这一特性，我曾尝试将 SRP 集成到现有系统中。但在 Node.js 生态中，能够实际使用且仍然维护的 SRP 实现非常有限，相关库大多处于不活跃状态，难以满足生产环境的需求。
+基于这一特性，SRP 是一个候选方案；但在 Node.js 生态中，能够实际使用且仍然维护的 SRP 实现非常有限，相关库大多处于不活跃状态，难以满足生产环境的需求。
 
 在进一步的调研中，我了解到 OPAQUE 协议。OPAQUE 可以视为在 SRP 思想基础上的一次重要演进：
 它在安全模型上进行了改进，解决了 SRP 已知的一些安全隐患，并采用了更现代的密码学设计，被认为是当前较为先进的 PAKE（Password-Authenticated Key Exchange）协议之一。
@@ -25,7 +25,7 @@ SRP 的核心思想是：密码始终只保存在客户端，登录过程中不�
 
 下文将提供相关参考链接，便于进一步了解 OPAQUE 协议的设计与原理。同时，也会给出当前系统中已实现部分的流程图，用以直观展示前后端在认证过程中的整体交互与数据流转。
 
-> **2026-12-16 统一 OPAQUE 现状（含 miniapp 全量上线与严格 `opaque-v1`）**：
+> **统一 OPAQUE 现状（含 miniapp 全量上线与严格 `opaque-v1`）**：
 >
 > - 登录端点为 `POST /auth/opaque/login/start` / `POST /auth/opaque/login/finish` /
 >   `POST /auth/opaque/login/client-error`；旧 `/auth/opaque/user/login/*` 仅保留为
@@ -39,9 +39,9 @@ SRP 的核心思想是：密码始终只保存在客户端，登录过程中不�
 >   `{ format: 'opaque-v1', algo: 'opaque', version: 1 }`；**只有 `metadata.format === 'opaque-v1'`
 >   可按 OPAQUE 读取**（`apps/server/libs/identity/src/user_identity/opaque-format.ts`）——缺失
 >   metadata、旧 `app-password-v1` 与任何未知显式格式一律不按 OPAQUE 读取，`GET /auth/opaque/user/status`
->   返回 `{ set, usable, resetRequired }`，需经 OTP 重置 / 首设覆盖为 `opaque-v1`（旧格式识别分支已
->   移除；历史 migration / audit 保留）。
-> - 旧 app 账号密码（`/auth/app/password/*`、旧模块 / 设置 / `@node-rs/argon2`）已移除；口令强度由
+>   返回 `{ set, usable, resetRequired }`，需经 OTP 重置 / 首设覆盖为 `opaque-v1`（旧格式不再
+>   识别；历史 migration / audit 保留）。
+> - 旧 app 账号密码通道（`/auth/app/password/*`、旧模块 / 设置 / `@node-rs/argon2`）已不存在；口令强度由
 >   `POST /auth/password/strength/check`（k-anonymity SHA-1 前缀；本地语料 + 可选远端 range、1.8s
 >   超时 / TTL 缓存 / fail-open）提供，客户端只发送前缀。
 > - 下方登录 / 注册流程保留协议交互示意，端点与「已登录补挂口令」语义以本段为准。
@@ -239,7 +239,7 @@ sequenceDiagram
 > `GET /auth/opaque/user/status` 可在客户端渲染「已设置 / 可用 / 需重置口令」；
 > 仅 `opaque-v1` 行可按 OPAQUE 使用；缺失 / 旧 `app-password-v1` / 未知格式行返回
 > `resetRequired=true`，经 OTP 证明后再走 register / forget 重置写入 `opaque-v1`，旧 Argon2
-> 口令不会被验证（旧格式识别与历史遗留兼容分支已移除，历史 migration / audit 行保留）。
+> 口令不会被验证（旧格式不再识别，历史 migration / audit 行保留）。
 :::
 
 ## 补充说明

@@ -9,6 +9,32 @@ owner: auth
 > **读者**：前端 / 测试 / 评审。
 > **权威边界**：本页是流程与证据索引；协议细节看 [签名与加密体系](/content/shared/sign)、[OPAQUE 认证](/content/shared/opaque)、[登录与账号域](/content/backend/permissions/login-account)。影像来自真实栈（Playwright / Electron / WeChat DevTools / Android AVD），来源与时间见每张图下的说明。
 
+## 主流程一图
+
+三套端共用同一条登录认证骨架：CAP 与 MFA 是服务端策略触发的可选闸门，会话建立后按错误码进入不同的自愈分支；CAP、MFA 各自的三套端页面见下表与下文。
+
+```mermaid
+flowchart TD
+  A["打开应用<br/>设备 bootstrap + 签名握手"] --> B["登录页<br/>一次性原因 banner"]
+  B --> C{"登录方式"}
+  C -->|"密码"| D["OPAQUE"]
+  C -->|"邮箱 / 手机"| E["OTP"]
+  C -->|"OAuth / QR / loopback"| F["第三方 / 扫码 / 桌面一键"]
+  D --> G{"风控要求 CAP?"}
+  E --> G
+  F --> G
+  G -->|"是（Web 弹窗 / native 自动求解）"| H["CAP 求解 → 重放"]
+  G -->|"否"| I{"需要 MFA?"}
+  H --> I
+  I -->|"是"| J["MFA：TOTP / 备用码 / WebAuthn"]
+  I -->|"否"| K["MFA 首次绑定引导"]
+  J --> L["会话建立：AT / RT + 设备信任<br/>（v3 可选：登记会话 P-256 key）"]
+  K --> L
+  L --> M["首页；后续请求按错误码走 silent refresh / CAP 重弹 / step-up"]
+```
+
+图下结论：登录成功的关键是「CAP → MFA → 会话建立」三段落点；任一段失败都落到下表的错误码分支，不另起流程。
+
 ## 端到端步骤（共用语义）
 
 | #   | 步骤                                                       | 成功态                                                                 | 关键失败分支                                                                                             |

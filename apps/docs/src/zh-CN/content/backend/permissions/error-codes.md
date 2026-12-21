@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: auth
+stability: iterating
+stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 认证与权限错误码目录

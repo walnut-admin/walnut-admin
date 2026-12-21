@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: backend
+stability: iterating
+stabilityReason: 系统核心域仍在演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 系统核心域（user / role / menu / dict / lang / locale）

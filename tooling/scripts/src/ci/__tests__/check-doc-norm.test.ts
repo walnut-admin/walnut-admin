@@ -23,13 +23,18 @@ import {
 } from '../check-doc-norm.ts'
 
 const FM = ['---', 'docType: reference', 'owner: backend', '---', ''].join('\n')
+const FLOW_FM = ['---', 'docType: flow', 'owner: auth', '---', ''].join('\n')
 
 function active(body: string, frontmatter = FM): ReturnType<typeof analyzeMarkdown> {
   return analyzeMarkdown('content/backend/demo.md', `${frontmatter}${body}`)
 }
 
+function activeFlow(body: string, frontmatter = FLOW_FM): ReturnType<typeof analyzeMarkdown> {
+  return analyzeMarkdown('content/flows/demo.md', `${frontmatter}${body}`)
+}
+
 function countsOf(body: string): RuleCounts {
-  return active(body).counts
+  return activeFlow(body).counts
 }
 
 describe('作用域：冻结 / 过程区豁免 N2–N6', () => {
@@ -83,18 +88,16 @@ describe('n1 frontmatter 契约', () => {
     )
     expect(badType.counts.frontmatter).toBe(1)
     const badStability = analyzeMarkdown(
-      'content/backend/demo.md',
-      ['---', 'docType: reference', 'owner: backend', 'stability: stable', '---', '', '# x'].join(
-        '\n',
-      ),
+      'content/flows/demo.md',
+      ['---', 'docType: flow', 'owner: auth', 'stability: stable', '---', '', '# x'].join('\n'),
     )
     expect(badStability.counts.frontmatter).toBe(1)
     const override = analyzeMarkdown(
-      'content/backend/demo.md',
+      'content/flows/demo.md',
       [
         '---',
-        'docType: reference',
-        'owner: backend',
+        'docType: flow',
+        'owner: auth',
         'stability: stable',
         'stabilityReason: 重构期临时覆盖',
         '---',
@@ -103,6 +106,43 @@ describe('n1 frontmatter 契约', () => {
       ].join('\n'),
     )
     expect(override.counts.frontmatter).toBeUndefined()
+    // 稳定章节的 reference 默认 stable：写 stability: stable 不需要 reason；显式 iterating 才需要。
+    const stableDefault = analyzeMarkdown(
+      'content/backend/demo.md',
+      ['---', 'docType: reference', 'owner: backend', 'stability: stable', '---', '', '# x'].join(
+        '\n',
+      ),
+    )
+    expect(stableDefault.counts.frontmatter).toBeUndefined()
+    expect(stableDefault.stable).toBe(true)
+    const noReasonOptOut = analyzeMarkdown(
+      'content/backend/demo.md',
+      [
+        '---',
+        'docType: reference',
+        'owner: backend',
+        'stability: iterating',
+        '---',
+        '',
+        '# x',
+      ].join('\n'),
+    )
+    expect(noReasonOptOut.counts.frontmatter).toBe(1)
+    const optOut = analyzeMarkdown(
+      'content/backend/demo.md',
+      [
+        '---',
+        'docType: reference',
+        'owner: backend',
+        'stability: iterating',
+        'stabilityReason: 模块仍在重构，过程注记待收口',
+        '---',
+        '',
+        '# x',
+      ].join('\n'),
+    )
+    expect(optOut.counts.frontmatter).toBeUndefined()
+    expect(optOut.stable).toBe(false)
     const badDate = analyzeMarkdown(
       'content/backend/demo.md',
       [
@@ -179,12 +219,69 @@ describe('n2 历史字眼 / 代码与链接不算正文', () => {
   it('正文里的历史词计数；history-ok 带 reason 可以豁免，无 reason 报 suppression', () => {
     const hit = countsOf('Round 7 落地了 v3。\n')
     expect(hit.history).toBe(1)
-    const ok = active('<!-- doc-norm: history-ok reason="引用原文" -->\nRound 7 落地了 v3。\n')
+    const ok = activeFlow('<!-- doc-norm: history-ok reason="引用原文" -->\nRound 7 落地了 v3。\n')
     expect(ok.counts.history).toBeUndefined()
     expect(ok.suppressions).toBe(1)
-    const bad = active('<!-- doc-norm: history-ok -->\nRound 7 落地了 v3。\n')
+    const bad = activeFlow('<!-- doc-norm: history-ok -->\nRound 7 落地了 v3。\n')
     expect(bad.counts.suppression).toBe(1)
     expect(bad.counts.history).toBe(1)
+  })
+})
+
+describe('n10 稳定页历史词硬门禁', () => {
+  it('稳定章节的 reference / architecture 页命中历史词、日期、过程词即 historyStable', () => {
+    const hit = active('# 标题\n\nRound 12 落地；2026-12-20 追记；WIP；未提交。\n')
+    expect(hit.stable).toBe(true)
+    expect(hit.stableHistory).toBeGreaterThan(0)
+    expect(hit.findings.some((f) => f.rule === 'historyStable')).toBe(true)
+    expect(active('# 标题\n\n当前使用 v3 会话签名。\n').stableHistory).toBe(0)
+    const arch = analyzeMarkdown(
+      'content/shared/demo.md',
+      '---\ndocType: architecture\nowner: shared\n---\n\n# x\n\nRound 3 的旧版设计。\n',
+    )
+    expect(arch.stable).toBe(true)
+    expect(arch.stableHistory).toBeGreaterThan(0)
+  })
+
+  it('稳定页不接受 history-ok 豁免，豁免注释本身也判红', () => {
+    const suppressed = active(
+      '<!-- doc-norm: history-ok reason="引用原文" -->\nRound 7 落地了 v3。\n',
+    )
+    expect(suppressed.stableHistory).toBeGreaterThan(0)
+    expect(suppressed.suppressions).toBe(0)
+    expect(
+      suppressed.findings.filter((f) => f.rule === 'historyStable').length,
+    ).toBeGreaterThanOrEqual(2)
+  })
+
+  it('稳定页显式 iterating 退出硬门禁，但历史词仍由 baseline 棘轮计数', () => {
+    const text = [
+      '---',
+      'docType: reference',
+      'owner: backend',
+      'stability: iterating',
+      'stabilityReason: 模块仍在重构，过程注记待收口',
+      '---',
+      '',
+      '# 标题',
+      '',
+      'Round 7 与 2026-12-20。',
+    ].join('\n')
+    const optOut = analyzeMarkdown('content/backend/demo.md', text)
+    expect(optOut.stable).toBe(false)
+    expect(optOut.stableHistory).toBe(0)
+    expect(optOut.counts.history).toBeGreaterThan(0)
+    expect(optOut.counts.frontmatter).toBeUndefined()
+  })
+
+  it('非稳定章节 / 冻结类型不受 N10 约束', () => {
+    expect(activeFlow('# 标题\n\nRound 7 与 2026-12-20 的历史叙述。\n').stableHistory).toBe(0)
+    const frozen = analyzeMarkdown(
+      'content/backend/demo.md',
+      '---\ndocType: report\nowner: backend\n---\n\n# x\n\nRound 7 与 2026-12-20。\n',
+    )
+    expect(frozen.stable).toBe(false)
+    expect(frozen.stableHistory).toBe(0)
   })
 })
 

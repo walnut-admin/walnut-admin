@@ -47,7 +47,6 @@ owner: monorepo
 ---
 docType: reference
 owner: backend
-lastVerified: 2026-12-20
 ---
 # <对象>参考
 
@@ -68,6 +67,8 @@ lastVerified: 2026-12-20
 ## 失败与排障
 → 错误码 ｜ 流程 ｜ 测试
 ```
+
+稳定章节（`monorepo` / `backend` / `frontend` / `shared`）的 `reference` 默认 `stable`，**不写 `lastVerified`**，并受历史词硬门禁（N10）约束。确需按 `iterating` 管理时，写 `stability: iterating` + `stabilityReason`，才可加 `lastVerified`。
 
 ## 3. flow（三套端；失败分支必须落到错误码）
 

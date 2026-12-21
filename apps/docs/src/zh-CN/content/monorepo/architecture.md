@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: monorepo
+stability: iterating
+stabilityReason: 架构地图随多端与工具链演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # Monorepo 架构地图

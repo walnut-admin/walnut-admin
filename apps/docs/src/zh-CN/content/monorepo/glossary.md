@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: monorepo
+stability: iterating
+stabilityReason: 术语随多端与认证演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 术语表

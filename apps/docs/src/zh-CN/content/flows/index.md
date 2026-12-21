@@ -30,15 +30,23 @@ owner: auth
 
 ## 登录认证全流程（摘要）
 
-```text
-打开应用 → 设备 bootstrap（device/initial + 签名握手）→ 登录页
-  → 选择方式：OPAQUE 密码 / 邮箱·手机 OTP / OAuth（Google·GitHub·Gitee）/ QR 跨端 / 桌面 loopback
-  → 风控要求时 CAP（Web 交互弹窗；native 自动求解）
-  → MFA（TOTP / 备用码 / WebAuthn；40114 → MFA 页，40115 验证失败留在页内）
-  → 会话建立（AT / RT；设备信任）→ 首页
-  → 后续请求：40101/40120 → silent refresh → 重放；40102 → 登录页原因 banner 或设备页
-  → 登出：清本地 + signout；40110 无生产 throw
+```mermaid
+flowchart TD
+  OPEN["打开应用"] --> BOOT["设备 bootstrap<br/>device/initial + 签名握手"]
+  BOOT --> LOGIN["登录：OPAQUE / OTP / OAuth / QR / loopback"]
+  LOGIN -->|"风控要求"| CAP["CAP：Web 交互弹窗<br/>native 自动求解"]
+  CAP --> MFA
+  LOGIN --> MFA["MFA：TOTP / 备用码 / WebAuthn"]
+  MFA --> HOME["会话建立：AT / RT + 设备信任 → 首页"]
+  HOME --> REQ["业务请求"]
+  REQ -->|"40101 / 40120"| REFRESH["silent refresh → 重放"]
+  REQ -->|"40102"| NOTICE["登录页原因 banner / 设备页"]
+  REQ -->|"40117 / 40119"| ACT["CAP 重弹 / step-up → 重放"]
+  REQ -->|"40606 / 40607"| DEVICE["设备锁定 / 封禁页"]
+  NOTICE --> LOGIN
 ```
+
+三套端共用这条骨架；差异只在页面、弹层与返回栈。逐端步骤与分支见 [登录认证全流程](/content/flows/auth-login)，错误码落点见本文的「分支 → 错误码对照」。
 
 | 步骤         | Web+Desktop                                                                     | miniapp                                                        | mobile                                                   |
 | ------------ | ------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |

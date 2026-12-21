@@ -1,5 +1,5 @@
 ---
-docType: reference
+docType: guide
 owner: monorepo
 ---
 

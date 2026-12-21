@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: monorepo
+stability: iterating
+stabilityReason: 缓存边界判据来自逐轮实测，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # Turborepo 缓存边界（实测判据表）

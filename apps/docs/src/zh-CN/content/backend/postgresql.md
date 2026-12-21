@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: backend
+stability: iterating
+stabilityReason: 数据库与初始化数据随 schema 演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 数据库与初始化数据

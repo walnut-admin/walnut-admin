@@ -1,25 +1,10 @@
 {
   "version": 1,
-  "note": "Round13 文档规范过渡基线：只挡新增违规；收紧用 `pnpm walnut lint:doc-norm --write-baseline`。",
+  "note": "文档规范过渡基线：只挡新增违规（稳定页历史词走硬门禁，不在此豁免）；收紧用 `pnpm walnut lint:doc-norm --write-baseline`。",
   "files": {
-    "content/backend/architecture.md": {
-      "history": 1
-    },
-    "content/backend/code-doc.md": {
-      "history": 2
-    },
-    "content/backend/code-style.md": {
-      "history": 1
-    },
     "content/backend/configuration.md": {
       "history": 14,
       "tableRow": 17
-    },
-    "content/backend/dto.md": {
-      "history": 1
-    },
-    "content/backend/introduction.md": {
-      "history": 3
     },
     "content/backend/modules/app-shared.md": {
       "history": 26,
@@ -64,9 +49,6 @@
       "tableCell": 3,
       "tableRow": 5,
       "pageSize": 1
-    },
-    "content/backend/permissions/data-scope.md": {
-      "history": 1
     },
     "content/backend/permissions/error-code-matrix.md": {
       "history": 51,
@@ -120,7 +102,6 @@
       "history": 30
     },
     "content/backend/schema.md": {
-      "history": 3,
       "tableCell": 2,
       "tableRow": 17,
       "pageSize": 1
@@ -128,29 +109,7 @@
     "content/backend/testing.md": {
       "history": 17
     },
-    "content/backend/transactions.md": {
-      "history": 1
-    },
-    "content/frontend/base/axios.md": {
-      "history": 5
-    },
-    "content/frontend/base/icon.md": {
-      "history": 4
-    },
-    "content/frontend/base/index.md": {
-      "history": 1
-    },
-    "content/frontend/base/plugin.md": {
-      "history": 8
-    },
-    "content/frontend/base/project.md": {
-      "history": 3
-    },
-    "content/frontend/base/vendor.md": {
-      "history": 2
-    },
     "content/frontend/component/index.md": {
-      "history": 1,
       "tableCell": 1,
       "tableRow": 9
     },
@@ -166,9 +125,6 @@
       "tableCell": 1,
       "pageSize": 1
     },
-    "content/monorepo/comment-conventions.md": {
-      "history": 2
-    },
     "content/monorepo/dependency-security.md": {
       "history": 24,
       "paragraphWall": 1,
@@ -180,15 +136,6 @@
     },
     "content/monorepo/eslint.md": {
       "history": 21
-    },
-    "content/monorepo/four-end-screenshot-gallery.md": {
-      "history": 63,
-      "pageSize": 1
-    },
-    "content/monorepo/four-end-video-demos.md": {
-      "history": 18,
-      "tableCell": 3,
-      "tableRow": 10
     },
     "content/monorepo/glossary.md": {
       "history": 14,
@@ -202,24 +149,9 @@
     "content/monorepo/package-scripts.md": {
       "history": 8
     },
-    "content/monorepo/pnpm-catalog.md": {
-      "history": 2
-    },
-    "content/monorepo/pnpm-workspace-config.md": {
-      "history": 4
-    },
-    "content/monorepo/reference-repo-comparison.md": {
-      "history": 26,
-      "tableCell": 5,
-      "tableRow": 20,
-      "pageSize": 1
-    },
     "content/monorepo/release.md": {
       "history": 14,
       "tableCell": 3
-    },
-    "content/monorepo/syncpack.md": {
-      "history": 1
     },
     "content/monorepo/three-end-closed-loop-verification.md": {
       "history": 49,
@@ -237,9 +169,6 @@
     },
     "content/monorepo/typescript.md": {
       "history": 15
-    },
-    "content/monorepo/worktree.md": {
-      "history": 1
     },
     "content/plans/auth-multi-instance-readiness.md": {
       "pageSize": 1
@@ -267,12 +196,6 @@
     },
     "content/shared/capjs.md": {
       "codeBlock": 2
-    },
-    "content/shared/device.md": {
-      "history": 2
-    },
-    "content/shared/opaque.md": {
-      "history": 4
     }
   }
 }

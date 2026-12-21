@@ -1,5 +1,5 @@
 ---
-docType: reference
+docType: report
 owner: monorepo
 ---
 

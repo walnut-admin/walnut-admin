@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: auth
+stability: iterating
+stabilityReason: Token 与会话随 v3 会话密钥演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # Token 与会话

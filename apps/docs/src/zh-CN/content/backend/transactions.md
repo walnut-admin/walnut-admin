@@ -30,7 +30,7 @@ class UserController {
 - 拦截器内部走 **QueryRunner 方式**而不是 `DataSource.transaction()` 回调式 —— 后者把事务
   生命周期锁在回调作用域里，无法与拦截器的 commit / release 解耦，也无法把事务内的
   EntityManager 交出去给业务层。
-- 装饰器顺序里它排在第 7 位（Guard Free 之后、Swagger 之前），完整顺序见 [DTO 与装饰器](./dto.md)。
+- 装饰器顺序里它排在第 7 位（Guard Free 后、Swagger 前），完整顺序见 [DTO 与装饰器](./dto.md)。
 - 事务上下文经 `@WalnutTxSession()` 参数装饰器取出，它读的是 `request.txContext`，
   形状是 `WalnutTxContext = { em: EntityManager }`。
 

@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: auth
+stability: iterating
+stabilityReason: 测试与故障排查随认证改造演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 测试与故障排查

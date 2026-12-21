@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: auth
+stability: iterating
+stabilityReason: MFA 随认证改造演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # MFA

@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: monorepo
+stability: iterating
+stabilityReason: 发版流程随工具链调整，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 发布 & 发版指南

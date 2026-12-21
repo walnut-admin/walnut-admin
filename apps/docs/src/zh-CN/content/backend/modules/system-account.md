@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: backend
+stability: iterating
+stabilityReason: 系统账户外围域仍在演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 系统账户外围域（device / user_device / identity / lock / mfa / preference）

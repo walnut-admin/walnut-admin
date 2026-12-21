@@ -13,13 +13,19 @@ owner: auth
 
 **触发**：服务端判定 CAP token 缺失 / 过期（`40117 CAPTCHA_REFRESH_REQUIRED`）→ 客户端先「无感刷新」CAP（`cap.solve()` 重新求解）；若刷新失败（返回空 token / 抛错）→ B2 起 Web 以 `stage:'cap-refresh-failed'` 查表得 `dialog + reopen-cap` → 回退到与 `40116` 同一交互单飞弹窗。
 
-```text
-请求 → 40117 → cap port: 无感刷新 CAP（cap.solve）
-  ├─ 成功 → 带 token 重放原请求（用户无感）
-  └─ 失败 → resolver(stage='cap-refresh-failed') = dialog + reopen-cap
-        → 交互 cap-widget 弹窗 → 用户求解 → 重放 1 次
-        → 仍失败：cap 预算 1 次，只 notify 一次（不死循环）
+```mermaid
+flowchart TD
+  REQ["业务请求"] --> CODE["40117 CAP token 缺失 / 过期"]
+  CODE --> SILENT["无感刷新 CAP：cap.solve()"]
+  SILENT -->|"拿到 token"| REPLAY["带新 token 重放原请求（用户无感）"]
+  SILENT -->|"空 token / 抛错"| DIALOG["Web：回退交互 cap-widget 弹窗<br/>与 40116 同一单飞"]
+  DIALOG --> SOLVE["用户求解 → 重放 1 次"]
+  REPLAY -->|"20000"| OK["成功"]
+  SOLVE -->|"20000"| OK
+  SOLVE -->|"仍失败"| STOP["预算耗尽：只 notify 一次，不循环"]
 ```
+
+**结论**：Web 在无感刷新失败时回退交互 CAP，成功后同一请求重放 1 次；miniapp / mobile 仍静默自动求解，无交互弹层。
 
 | 端          | 行为                                                                        | 证据                                                                                                                                                                                                                                           |
 | ----------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -35,13 +41,18 @@ owner: auth
 
 **触发**：高敏接口（`account_critical` 级）首次请求被服务端 sensitive 守卫拦下 → `40119` + `meta.challengeId / availableMethods / level / operationType`。
 
-```text
-敏感请求 → 40119 → 端 step-up 端口
-  ├─ 有 challengeId → Web VerifyAuth 弹窗 / miniapp pages/step-up / mobile /step-up
-  │     → POST /security/sensitive/verify 换一次性 X-Sign-Ticket
-  │     → 带 ticket 自动重放原请求 1 次 → 20000
-  └─ 无 challengeId → silent + sign-recovery（不进通用 step-up；走重置签名恢复）
+```mermaid
+flowchart TD
+  SENS["高敏请求（account_critical）"] --> CODE["40119 + challengeId / availableMethods"]
+  CODE --> HAS{"有 challengeId?"}
+  HAS -->|"有"| UI["Web VerifyAuth 弹窗<br/>miniapp pages/step-up<br/>mobile /step-up"]
+  UI --> VERIFY["POST /security/sensitive/verify<br/>→ 一次性 X-Sign-Ticket"]
+  VERIFY --> REPLAY["带 X-Sign-Ticket 重放原请求 1 次"]
+  REPLAY -->|"20000"| OK["成功"]
+  HAS -->|"无"| RECOVER["silent + sign-recovery（不进通用 step-up）"]
 ```
+
+**结论**：有 `challengeId` 才进 step-up 弹窗/页面，换票后重放 1 次；无 `challengeId` 走签名恢复。
 
 | 端          | 落点                                                                                                                  | 证据                                                                                                                                                                                                                    |
 | ----------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -56,6 +67,18 @@ owner: auth
 ## 40102 会话终止原因（`meta.revokeReason`） {#session-end}
 
 **触发**：refresh 失败返回 `40102` + `meta.revokeReason`（RT 墓碑），或 `40109 / 40121 / 40123 / 40124 / 40127` 终态码。`@walnut/request` 把 `meta` 原样透传到 `onSessionExpired`；端调用 `describeSessionEndNotice(meta, code)` 取唯一映射，登录页展示**一次性** banner。
+
+```mermaid
+flowchart TD
+  REQ["受保护请求"] --> REFRESH["silent refresh"]
+  REFRESH -->|"40102 + meta.revokeReason"| MAP["describeSessionEndNotice(meta, code)"]
+  REFRESH -->|"40109 / 40121 / 40123 / 40124 / 40127"| MAP
+  MAP -->|"present: true"| BANNER["三端登录页一次性原因 banner"]
+  MAP -->|"revokeReason = deviceBanned"| DEVICE["设备页（不落登录 banner）"]
+  MAP -->|"present: false（rotate / rotation_in_progress）"| SILENT["只清态，不展示 banner"]
+```
+
+**结论**：`40102` 的用户落点由 `describeSessionEndNotice` 单一映射决定——登录页 banner、设备页或不展示；不要在各端另写一套 reason 判断。
 
 | reason / code                                                                                                                      | 登录页 banner 文案（fallback）                     | 端落点                                        |
 | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------- |

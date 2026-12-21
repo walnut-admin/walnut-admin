@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: backend
+stability: iterating
+stabilityReason: 后端配置随 env 治理演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # 环境配置

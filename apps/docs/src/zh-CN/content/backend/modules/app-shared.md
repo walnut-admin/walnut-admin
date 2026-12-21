@@ -1,6 +1,8 @@
 ---
 docType: reference
 owner: backend
+stability: iterating
+stabilityReason: app 模块族仍在演进，页内含轮次与日期注记，待收口后转稳定
 ---
 
 # app 模块族与 shared（demo / error / key / setting / monitor / logger / area / ali）
