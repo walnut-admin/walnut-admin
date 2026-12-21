@@ -6445,7 +6445,7 @@
           "device": "required",
           "sign": "free",
           "cap": "required",
-          "mfa": "required",
+          "mfa": "free",
           "lock": "required"
         }
       }
@@ -6700,7 +6700,7 @@
           "device": "required",
           "sign": "free",
           "cap": "required",
-          "mfa": "required",
+          "mfa": "free",
           "lock": "required"
         }
       }
