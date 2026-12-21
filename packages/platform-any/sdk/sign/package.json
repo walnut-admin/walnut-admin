@@ -1,6 +1,6 @@
 {
   "name": "@walnut/sign-sdk",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "description": "请求 / 响应签名协议 SDK：v2 请求签（/request）、kResp 响应签（/response）、v2 canonical + v3/v3-pre/PoP 共享协议（/protocol）；SHA/HMAC/HKDF/编码/exportKey 原语在 @walnut/crypto-sdk。无 IO、无存储、无密钥生命周期。",
   "license": "MIT",

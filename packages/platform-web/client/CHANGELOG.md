@@ -1,5 +1,20 @@
 # @walnut/client
 
+## 0.4.0
+
+### 新功能
+
+- [`c71a6ac`](https://github.com/walnut-admin/walnut-admin/commit/c71a6acb1059cb1df457a317581d16eb7a10394b) by @Zhaocl1997 **session-key-sdk** deliver P-256 v3 full-stack signing and Round12 validation
+- [`f73cfe6`](https://github.com/walnut-admin/walnut-admin/commit/f73cfe678d500f2f4288027e3ba10db3726714d6) by @Zhaocl1997 **server** remove signing legacy, integrate device SDK and add docs norms
+
+### 修复
+
+- [`fef4462`](https://github.com/walnut-admin/walnut-admin/commit/fef446268b4aff59ef38c4fb9f252c171c92fd39) by @Zhaocl1997 **scripts** satisfy new oxlint correctness rules
+
+### 重构
+
+- [`fcae7cf`](https://github.com/walnut-admin/walnut-admin/commit/fcae7cfc65d196141cb7e5a339ab68f8136b71d6) by @Zhaocl1997 **utils** drop v1 raw builder and move terminal auth copy
+
 ## 0.3.0
 
 ### 新功能

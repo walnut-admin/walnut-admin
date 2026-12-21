@@ -1,5 +1,27 @@
 # @walnut/e2e
 
+## 0.4.0
+
+### 新功能
+
+- [`f73cfe6`](https://github.com/walnut-admin/walnut-admin/commit/f73cfe678d500f2f4288027e3ba10db3726714d6) by @Zhaocl1997 **server** remove signing legacy, integrate device SDK and add docs norms
+- [`e610f26`](https://github.com/walnut-admin/walnut-admin/commit/e610f26191d37895a9a4d61504dcc52b30ed413b) by @Zhaocl1997 **docs** add error-code evidence archive and flow guides
+- [`5a8baed`](https://github.com/walnut-admin/walnut-admin/commit/5a8baedc2c8f10d8847354a5a7986433156285e3) by @Zhaocl1997 **docs** expand error-code and auth-flow media coverage
+- [`6d803fb`](https://github.com/walnut-admin/walnut-admin/commit/6d803fb2df59a2747abf25dd402ddf6a851e2533) by @Zhaocl1997 **docs** complete UI error-code evidence coverage
+- [`415ec00`](https://github.com/walnut-admin/walnut-admin/commit/415ec00ac6c1fcb32422e505b01d3afe164eb34c) by @Zhaocl1997 **docs** add auth-flow evidence and recapture P3 screens
+- [`452f51b`](https://github.com/walnut-admin/walnut-admin/commit/452f51b5aa2e37cd82ac1d366dd08289379e4d90) by @Zhaocl1997 **security** make request and response signing v3-only
+- [`2dbec92`](https://github.com/walnut-admin/walnut-admin/commit/2dbec927d381658a82bd5c32b06446e8a9c180ca) by @Zhaocl1997 **security** complete v3-only migration, evidence and docs
+
+### 修复
+
+- [`cf86984`](https://github.com/walnut-admin/walnut-admin/commit/cf86984d89c5ce60234925168ad84b811913ff08) by @Zhaocl1997 **e2e** declare automator dependency for media capture
+- [`bdfbb98`](https://github.com/walnut-admin/walnut-admin/commit/bdfbb98089430f4f61243a4ac2d2dea2fbc96e45) by @Zhaocl1997 **server** allow native refresh origin for revoked token reasons
+- [`fef4462`](https://github.com/walnut-admin/walnut-admin/commit/fef446268b4aff59ef38c4fb9f252c171c92fd39) by @Zhaocl1997 **scripts** satisfy new oxlint correctness rules
+
+### 重构
+
+- [`fcae7cf`](https://github.com/walnut-admin/walnut-admin/commit/fcae7cfc65d196141cb7e5a339ab68f8136b71d6) by @Zhaocl1997 **utils** drop v1 raw builder and move terminal auth copy
+
 ## 0.3.2
 
 ### 修复
