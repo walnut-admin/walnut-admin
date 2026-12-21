@@ -116,7 +116,7 @@ export class SysUserRepositoryService {
         if (k !== 'id' && v !== undefined) patch[k] = v
       }
       if (Object.keys(patch).length > 0) {
-        const result = await repository.update({ id }, patch as never)
+        const result = await repository.update({ id }, patch)
         if ((result.affected ?? 0) === 0) return null
       }
       return repository.findOne({ where: { id } })
