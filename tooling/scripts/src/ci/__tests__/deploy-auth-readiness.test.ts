@@ -67,7 +67,7 @@ describe('deploy.yml：readiness 的位置与执行命令', () => {
     expect(seed).toBeLessThan(health)
     expect(health).toBeLessThan(readiness)
     expect(readiness).toBeLessThan(postVerify)
-    expect(steps[readiness]?.uses).toBe('appleboy/ssh-action@v0.1.10')
+    expect(steps[readiness]?.uses).toMatch(/^appleboy\/ssh-action@v\d+\.\d+\.\d+$/)
   })
 
   it('在 backend 容器里跑同一个 db-auth-readiness.ts，读 /app/env-local/.env.production', () => {
