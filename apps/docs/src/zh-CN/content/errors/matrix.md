@@ -86,7 +86,7 @@ owner: auth
 | `40126` | 请求签名校验失败，请重新签名后重试                                     | auth-signature      | 静默                                       | 静默                              | 静默                              | production              |      |
 | `40127` | 会话签名密钥已失效，请重新登录。                                       | auth-session        | `/auth（登录页 banner）` · 回登录页 · 终态 | `登录页 banner` · 回登录页 · 终态 | `登录页 banner` · 回登录页 · 终态 | production              | 是   |
 | `40128` | 签名登记校验失败，请重新获取挑战后重试                                 | auth-signature      | toast                                      | 页内 inline                       | 页内 inline                       | production              |      |
-| `40129` | 当前服务端暂不支持该请求签名版本，请切换后重试                         | auth-signature      | 静默                                       | 静默                              | 静默                              | production              |      |
+| `40129` | 当前服务端暂不支持该请求签名版本，请切换后重试                         | auth-signature      | 静默                                       | 静默                              | 静默                              | reserved                |      |
 | `40131` | 微信登录凭证无效或已过期，请重新登录                                   | auth-wechat         | toast                                      | 页内 inline                       | 页内 inline                       | production              |      |
 | `40132` | 微信拒绝了本次登录，请稍后重试或联系客服                               | auth-wechat         | toast                                      | 页内 inline                       | 页内 inline                       | production              |      |
 | `40133` | 微信或手机号绑定冲突，请按提示换绑或联系客服                           | auth-wechat         | toast                                      | 页内 inline                       | 页内 inline                       | production              |      |
@@ -136,6 +136,8 @@ owner: auth
 | `40119` | meta.challengeId 非空              | `dialog` · step-up                         | `pages/step-up` · step-up         | `/step-up` · step-up              |
 | `40127` | meta.reason='rotation_in_progress' | 静默                                       | 静默                              | 静默                              |
 | `40099` | stage='response-signature'         | toast                                      | 页内 inline                       | 页内 inline                       |
+
+> **v3-only 语义**：`40112` 只由 `X-Sign-Version` 缺失 / `2` / 未知触发（v2 请求签已删）；`40113` 为 v3 时间窗越界；`40125`（缺会话 key → `sessionKeyHeal`）、`40126`（信封 / 签名 / nonce 无效 → 只重签）、`40113` 为静默自愈；`40127` 终态重登；`40128` 按 business 报错；`40129` 仅保留枚举 / **reserved（不再 emit；`X-Sign-Version: 2` 头实测 → `40112`）**，行内文案仅保留回退。见 [影像归档 · 后续⑧](/content/errors/evidence#web-v3)。
 
 ## 与 `@walnut/request` 的分工
 

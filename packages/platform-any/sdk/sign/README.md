@@ -10,8 +10,8 @@
 > - 本包收敛为两个子路径 **`/protocol` `/response`** + 根协议 barrel；**v2 请求签 `/request`（`signBrowserSessionV2` /
 >   `prepareSignV2Request` / `deriveSignV2RequestKey` 等）已删除**；v1 / native / request-signer /
 >   v1 browser-session / 旧 `sign-raw` `nonce` `hmac` 子路径**全部删除（无兼容层）**；
-> - **请求签唯一协议 = v3（已登录 sk1）+ v3-pre（未登录 / MFA-pending admin·desktop pk1）**；`SIGN_V3_MODE` 已删除。
->   **响应签唯一协议 = `resp-v3`**（`v3.<e-kid>.<64hex>`，无 v2 信封 / v2 raw / accept 模式开关）；`/protocol` 的 v2 canonical helper 只服务 v3 请求的 wire body 归一 / 历史协议常量。
+> - **请求签唯一协议 = v3（已登录 sk1）+ v3-pre（未登录 / MFA-pending admin·desktop pk1）**；没有版本模式开关。
+>   **响应签唯一协议 = `resp-v3`**（`v3.<e-kid>.<64hex>`，无 v2 信封 / v2 raw / accept 模式开关）；`/protocol` 的 v2 canonical helper 只服务 v3 请求的 wire body 归一 / 既有协议常量（域名字）。
 > - 单测 **5 files / 94 tests**；`build`（tsdown → obfuscate → verify-bundle）与 `test:bundle` 通过。
 
 ## 1. 子路径与职责
@@ -29,9 +29,9 @@
 `bytesToBase64Url`、`generateExportKey` / `isExportKey` / `deriveExportKeySubkey` / `EXPORT_KEY_*`。
 P-256 仍是 `@walnut/crypto-sdk/p256` / `/p256-purejs` 子路径，签名 SDK 不引用。
 
-## 2. 协议口径（v2 / v3 / v3-pre）
+## 2. 协议口径（v3 / v3-pre / 响应签）
 
-- **v2 请求签已删除（Round14）**：`X-Sign-Version` 只接受 `3`；无 v2 signer / 40129 fallback。`/protocol` 的
+- **v2 请求签不存在**：`X-Sign-Version` 只接受 `3`；无 v2 signer / 40129 fallback。`/protocol` 的
   `buildSignV2Raw` / `formatSignV2Envelope` / epoch helper 仍保留（v3 请求的 wire body 归一 / 历史 canonical 同源）。
 - **响应签 v3-only（Round14 task-155）**：`X-Response-Sign: v3.<e-kid>.<64hex>`（`kid` 恒 `e<epoch>`，不是 sk1/pk1 kid）；
   raw = `resp-v3\n<len>:METHOD\n<len>:path\n<len>:nonce\n<len>:status\n64:<bodySha256Hex>\n`（**METHOD + 归一化业务 path 绑定**，不绑 query）；
@@ -79,7 +79,7 @@ import {
 - `browser-session.ts`（v1 `buildBrowserSignHeaders` / `signBrowserSession` / `createBrowserSessionSigner`）
 - `kdf.ts` 的 v1 `deriveAdminSignKey` / `DEFAULT_BROWSER_SIGN_HKDF_INFO`；`sign-raw.ts` 的 `buildSignRaw` / `normalizeSignBody`；
   `nonce.ts` 独立子路径（函数并入 `/protocol`）；`hmac-sha256.ts`、`export-key.ts`（迁 crypto-sdk）
-- `@walnut/utils/sign-raw` 的 v1 `buildSignRaw` / `SignRawParts`（Round13 残余清理；e2e 的 `lib/protocol/sign-raw.ts` 只桥接 v2 canonical）
+- `@walnut/utils/sign-raw` 的 v1 `buildSignRaw` / `SignRawParts`（v1 已删）；e2e 的 `lib/protocol/sign-raw.ts` 已无（v2 canonical 经 sdk/protocol）
 - 旧子路径 `./browser` `./native` `./hmac` `./nonce` `./sign-raw`；`createBrowserSessionSignerV2`、`signV2HmacSha256Hex` 等无消费导出
 - **`./request` 子路径 + `src/request.ts`（`prepareSignV2Request` / `signBrowserSessionV2` / `buildBrowserSignHeadersV2` /
   `deriveSignV2RequestKey` / `deriveSignV2AnonymousRequestKey` / `readSignV2Header`）**：Round14 请求签 v3-only 时删除
@@ -98,13 +98,13 @@ pnpm --filter @walnut/sign-sdk types:check
 pnpm --filter @walnut/sign-sdk lint
 ```
 
-`verify-bundle.ts` 只验证 **v2 / v3 / v3-pre 现状**（旧 v1 断言全部删除）：
+`verify-bundle.ts` 验证 **v3 / v3-pre / 响应签** 现状：
 
 - 产物：ESM/CJS（`index` / `protocol` / `response` + shared chunks）+ d.ts + IIFE + 混淆单行 `.min.js`；
   全部只允许相对 chunk，不引用 `@walnut/*` 运行时、不含 noble / P-256 / node-rsa；
 - Node exports 解析：根 + `/protocol` + `/response` 的 ESM `import` 与 CJS `require` 均可用；
 - VM：无 `crypto` 沙箱走纯 JS 回退；v3 / v3-pre canonical 向量由 VM 纯 JS / VM WebCrypto / ESM protocol 与 Node crypto 独立复算一致
-  （v2 请求 HMAC 向量已随 `/request` 删除）；
+  （v2 请求 HMAC 向量随 `/request` 移除）；
 - 向量：v3 / v3-pre canonical（手动长度前缀）；
   `prepareSignV3Request`（wireBody / ticket / content-type）；envelope 正反；session-key / pre-auth PoP 往返；
   SPKI fingerprint / sk1 / pk1 kid；kResp / kRespDevice / resp-v3 raw / HMAC 比对；envelope 解析（v3 接受、v2 / v1 拒绝）；

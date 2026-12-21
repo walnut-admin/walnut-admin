@@ -47,6 +47,9 @@ describe('r3-b0：/internal/metrics 与 Auth 指标（真实 HTTP + PG + Redis�
 
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
+    // 40120 用例要先把 sk1 登记好（否则第一次 root() 会在 bump 之后补登记 challenge，
+    // 用旧 AT 先记一次 40120）。登记要求 fresh-login + 本会话 MFA verified（同其它 spec 的引导）。
+    await api.seedMfaVerifiedCache(fixture.userId)
   })
 
   afterAll(async () => {
@@ -109,6 +112,19 @@ describe('r3-b0：/internal/metrics 与 Auth 指标（真实 HTTP + PG + Redis�
   })
 
   it('真实 40120（旧 AT + bump 后的 authzVersion）→ security_errors_total{code=40120,scope=http} +1', async () => {
+    // 首次 root() 会先懒登记 sk1（challenge/register 用当前 AT）。若放到 bump 之后，
+    // 登记用的 challenge 请求会拿旧 AT 先触发一次 40120，主请求再 +1 ⇒ 计数变 2。
+    // 先完成登记，再做 bump，让被测的 /auth/permissions 成为唯一一次 40120。
+    expect(
+      await api.ensureTestSessionKey(api.getAuth()!.accessToken),
+      'sk1 warm-up before bump',
+    ).not.toBeNull()
+    const before = await scrape(`Bearer ${METRICS_TOKEN}`)
+    const beforeCount = /walnut_auth_security_errors_total\{code="40120",scope="http"\} (\d+)/.exec(
+      before.text,
+    )
+    const baseline = beforeCount === null ? 0 : Number(beforeCount[1])
+
     const authz = app.get(AppTechCacheAuthzService)
     await authz.bumpVersion(fixture!.userId)
 
@@ -119,7 +135,9 @@ describe('r3-b0：/internal/metrics 与 Auth 指标（真实 HTTP + PG + Redis�
 
     const response = await scrape(`Bearer ${METRICS_TOKEN}`)
     expect(response.text).toMatch(
-      /walnut_auth_security_errors_total\{code="40120",scope="http"\} 1/,
+      new RegExp(
+        `walnut_auth_security_errors_total\\{code="40120",scope="http"\\} ${baseline + 1}(\\s|$)`,
+      ),
     )
   })
 

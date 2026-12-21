@@ -64,7 +64,7 @@ export type SessionKeyErrorCode =
   | 'session-key-required'
   /** 40126：业务请求的 v3 信封 / 验签失败（请求层只重签一次，不换 key）。 */
   | 'request-signature-invalid'
-  /** 40129：服务端 `SIGN_V3_MODE=off`，仅 `auto` 模式可回退 v2。 */
+  /** 40129：保留枚举（reserved）；v3-only 下服务端不再 emit，客户端无 v2 回退。 */
   | 'sign-version-unsupported'
   /** 40101 / 40102 / 40123 / 40124 等会话终态。 */
   | 'session-invalid'

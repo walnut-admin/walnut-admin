@@ -40,12 +40,12 @@ describe('覆盖率 —— contract 90 码逐一登记（BASE）', () => {
 })
 
 describe('统计读数（BASE，供 B3 manifest / 报告引用）', () => {
-  it('证据级别：80 production + 10 drill-only；10 个无生产 throw 的码精确匹配', () => {
+  it('证据级别：79 production + 10 drill-only + 1 reserved；10 个无生产 throw 的码精确匹配', () => {
     const { stats } = validateErrorPresentation()
     expect(stats.evidence).toEqual({
-      production: 80,
+      production: 79,
       'drill-only': 10,
-      reserved: 0,
+      reserved: 1,
       deprecated: 0,
     })
     const drillOnly = ALL_ERROR_CODES.filter(

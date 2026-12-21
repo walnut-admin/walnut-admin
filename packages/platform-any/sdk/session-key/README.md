@@ -103,7 +103,7 @@ await manager.revoke(session.sid)
 `ensureRegistered` 后重放（预算 1）；40126 → 只重签（新 ts/nonce）；40127 里**仅 `rotation_in_progress` 可重试**
 （SDK 归类 `rotation-in-progress` / `retryable: true`；请求层不得按 `session-key-revoked` 清会话），其余
 40127（`key_state_revoked` / `already_registered` / `register_not_fresh` 等）为终态；40128 在 `ensure`
-内部已重试一次；40129 仅 `auto` 回退 v2。SDK 不替请求层做这些决策。
+内部已重试一次；40129 为 reserved（`sign-version-unsupported`），没有 v2 回退。SDK 不替请求层做这些决策。
 
 ### 完整 manager 方法
 
@@ -112,7 +112,7 @@ await manager.revoke(session.sid)
 | `ensureRegistered(sid)`                      | `{ sid, kid, reused, registered }`；本地 active 复用；pending / rotation 先按 status 对齐（同 kid active → commit；server none → 重试）；并发单飞 |
 | `rotate(sid)`                                | `{ sid, kid, previousKid, previousRetireAt }`；确定性失败回滚；歧义失败保留候选并抛 `rotate-ambiguous`                                            |
 | `revoke(sid)`                                | `{ sid, revoked: true, alreadyRevoked, localCleared }`；成功后 tombstone 阻止同实例再 ensure/sign                                                 |
-| `status(sid)`                                | 服务端 `SessionKeyStatus`（`key` / `registration` / `signVersions`，只读 SignFree）                                                               |
+| `status(sid)`                                | 服务端 `SessionKeyStatus`（`key` / `registration`（reason 含 `mfa_pending`）/ `signVersions` 固定能力，只读 SignFree + MFAFree）                  |
 | `reconcile(sid)`                             | `SessionKeyReconcileResult`：`local` / `server` / `activeKid` / `changed` / `keyLost` / `needsRelogin`                                            |
 | `signRequest(sid, input)`                    | v3 头；`no-key`（无记录 / pending）、`key-lost`（损坏）、`session-revoked`、`random-unavailable`、`crypto-unavailable` 等                         |
 | `createSigner({ getSid, ua, now?, nonce? })` | `{ sign(input) }`；`getSid()` 返回 null → `no-key`；每次新 ts/nonce                                                                               |
@@ -182,15 +182,14 @@ active ──clear / 会话变化──▶ 本地清空；在途操作 → sessi
 - 40128 自动重试**仅一次**（`challengeRetries` 默认 1，可 0–3）。40127 **按 reason 区分**：
   `rotation_in_progress` → `rotation-in-progress`（`retryable: true`，宽限后重试，不清 key / 会话）；
   `key_state_revoked` / `rotation_old_key_mismatch` / `already_registered` / `register_not_fresh` → 对应的
-  `*-rejected`（`retryable: false`，终态）。40125/40126/40129 在 `rotate` / `revoke` / `status` 的传输错误里
+  `*-rejected`（`retryable: false`，终态）。40125/40126/40128/40129（reserved）在 `rotate` / `revoke` / `status` 的传输错误里
   只做映射（`session-key-required` / `request-signature-invalid` / `sign-version-unsupported`），不改变策略。
 - `rotate` 传输失败分类（`isAmbiguousSessionKeyFailure`）：`server-error` 无 `serverCode`（网络 / timeout / 5xx /
   响应损坏）或 `serverCode >= 50000` → **歧义** → 保留 `rotation` 候选并抛 `rotate-ambiguous`
   （`retryable: true`，`reason: 'rotate-outcome-unknown'`）；带 4xxxx 业务码 → 确定性拒绝 → 回滚并抛原分类。
   `rotate-ambiguous` 之后不要盲目重试 rotate：先 `ensureRegistered` / `signRequest`（自动 reconcile）或显式
   `reconcile(sid)`；若已提交会提升新 key，若未提交则清候选、继续用旧 key。
-- 非 `required` 模式下的降级（v2）与 `required` 下重登由 `@walnut/request` / 组合根根据 `serverCode` +
-  `meta.reason` 决定；SDK 不静默降级 v2。
+- 40125–40128 的恢复动作由 `@walnut/request` / 组合根根据 `serverCode` + `meta.reason` 决定；没有 v2 回退、没有版本模式；SDK 不静默降级。
 - `error.toJSON()` 只含 `name` / `code` / `operation` / `serverCode` / `reason` / `retryable`，不含 `cause`；
   `reason` 只接受 `[A-Za-z0-9_.:-]{1,64}`，其它服务端文案被丢弃。错误 message 只含静态文案与 reason。
 
@@ -219,16 +218,16 @@ active ──clear / 会话变化──▶ 本地清空；在途操作 → sessi
 `sessionKeyErrorFromUnknown(error, operation)` 识别业务错误 `{ code | serverCode | businessCode, meta.reason }`
 与 axios 风格 `{ response: { status, data: { code, meta } } }`。
 
-| 服务端码                  | SDK 归类（`ensure` / `rotate` / `revoke`）                                                                                                   | 上层动作（请求层 / 组合根）                                                                      |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 40125                     | `session-key-required`（retryable）                                                                                                          | ensure 后重放一次（预算 1）                                                                      |
-| 40126                     | `request-signature-invalid`（retryable）                                                                                                     | 只重签一次（新 ts/nonce），不换 key                                                              |
-| 40127                     | `rotation_in_progress` → `rotation-in-progress`（retryable）；其余 → `register-rejected` / `rotate-rejected` / `revoke-rejected`（terminal） | 仅 `rotation-in-progress` 不清会话（宽限后重试 rotate）；其余终态清会话重登；非 required 可先 v2 |
-| 无 code / 5xxxx（rotate） | `rotate-ambiguous`（retryable）                                                                                                              | 保留候选；先 ensure / sign / reconcile 对齐，不盲重试 rotate                                     |
-| 40128                     | `challenge-rejected`（SDK 已重试一次）                                                                                                       | 不再自动重试，上报 / 展示                                                                        |
-| 40129                     | `sign-version-unsupported`                                                                                                                   | 仅 `auto` 回退 v2 一次（重查 status）                                                            |
-| 40101/40102/40123/40124   | `session-invalid`                                                                                                                            | 清 key + 清会话                                                                                  |
-| 其它                      | `server-error`（429/5xx 标 retryable）                                                                                                       | 按请求层策略                                                                                     |
+| 服务端码                  | SDK 归类（`ensure` / `rotate` / `revoke`）                                                                                                   | 上层动作（请求层 / 组合根）                                                 |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| 40125                     | `session-key-required`（retryable）                                                                                                          | ensure 后重放一次（预算 1）                                                 |
+| 40126                     | `request-signature-invalid`（retryable）                                                                                                     | 只重签一次（新 ts/nonce），不换 key                                         |
+| 40127                     | `rotation_in_progress` → `rotation-in-progress`（retryable）；其余 → `register-rejected` / `rotate-rejected` / `revoke-rejected`（terminal） | 仅 `rotation-in-progress` 不清会话（宽限后重试 rotate）；其余终态清会话重登 |
+| 无 code / 5xxxx（rotate） | `rotate-ambiguous`（retryable）                                                                                                              | 保留候选；先 ensure / sign / reconcile 对齐，不盲重试 rotate                |
+| 40128                     | `challenge-rejected`（SDK 已重试一次）                                                                                                       | 不再自动重试，上报 / 展示                                                   |
+| 40129                     | `sign-version-unsupported`                                                                                                                   | reserved：仅保留错误词表；无 v2 回退                                        |
+| 40101/40102/40123/40124   | `session-invalid`                                                                                                                            | 清 key + 清会话                                                             |
+| 其它                      | `server-error`（429/5xx 标 retryable）                                                                                                       | 按请求层策略                                                                |
 
 ## 私钥 / 安全边界
 
@@ -273,12 +272,12 @@ active ──clear / 会话变化──▶ 本地清空；在途操作 → sessi
 
 ## 已知限制 / 待办
 
-- 客户端已接入（Round12 收尾）：admin / desktop（组合根 + IDB 槽）、miniapp（纯 JS P-256 + 加密封存槽）、mobile（WebCrypto / Keystore 槽 + pure-js fallback）；本包只提供核心与端口。`SIGN_V3_MODE` 默认 `off`；是否启用 v3 由端组合根按开关与 40125 / 40129 自愈决定。
+- 客户端已接入（Round12 收尾）：admin / desktop（组合根 + IDB 槽）、miniapp（纯 JS P-256 + 加密封存槽）、mobile（WebCrypto / Keystore 槽 + pure-js fallback）；本包只提供核心与端口。请求签 v3-only；没有版本模式开关——由端组合根按 `signVersions` 固定能力与 40125–40128 自愈决定。
 - 跨标签：本包只保证**单实例**单飞；Web Locks / BroadcastChannel / IDB 事务 CAS 在 adapter 落地前，多标签
   同时首次 ensure 由服务端锁 + 幂等 register 兜底：同 kid 已被服务端 active 时，ensure / challenge 40127 会按
   status adopt 为本地 active（不再死锁）；不同 kid 的 active 属于丢钥，按 `key-lost` 重登处理。仍建议 adapter
   注入 `locks` + 广播减少竞争与额外 RTT。
-- pre-auth（未登录 `pk1-` / `v3-pre`）不在本包：协议在 `@walnut/sign-sdk/protocol`、服务端与 admin 组合根；本包只管已登录的每会话 `sk1-`。不要把手写匿名 key 混入本管理器。
+- pre-auth（未登录 / MFA-pending 的 `pk1-` / `v3-pre`）不在本包：协议在 `@walnut/sign-sdk/protocol`、服务端与 admin 组合根；本包只管已登录的每会话 `sk1-`。不要把手写匿名 key 混入本管理器。
 - 不自动定时 rotate；不提供 `revokeAll`（服务端会话清理即 key 随记录消失）；`expiresAt` 仅 GC 提示。
 - 轮换在途候选若 `store.replace` 在服务端成功后持续失败：`rotate` 抛 `store-unavailable`
   （reason `rotate-commit-failed`），候选保留在记录中，由下次 `ensureRegistered` / `reconcile` 提升；
@@ -286,7 +285,7 @@ active ──clear / 会话变化──▶ 本地清空；在途操作 → sessi
 - `rotate-ambiguous` 是歧义窗口（可能已提交）：不要按确定失败处理；`ensureRegistered` / `signRequest` / `reconcile`
   会自动对齐（已提交 → 提升新 key；未提交 → 清候选继续用旧 key）。若在途候选存在且 status 也不可用，
   `signRequest` 会继续用旧 active key（retiring 宽限内仍有效），恢复后再对齐。
-- `resign`（40126）/ `sessionKeyHeal`（40125）/ 版本回退（40129）策略与预算在 `@walnut/request`，不在本包。
+- `resign`（40126）/ `sessionKeyHeal`（40125）/ 40128 `business`（40129 reserved）策略与预算在 `@walnut/request`，不在本包。
 
 ## 相关
 

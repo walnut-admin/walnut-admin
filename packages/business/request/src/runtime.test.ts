@@ -585,7 +585,7 @@ describe('runtime：40112 / 40113 签名重放与耗尽', () => {
   })
 })
 
-describe('runtime：Sign v3 40125–40129（sessionKey / resign / terminal / business / signVersionFallback）', () => {
+describe('runtime：Sign v3 40125–40129（sessionKey / resign / terminal / business / reserved 40129）', () => {
   const V3 = {
     required: Code.UNAUTHORIZED_SESSION_KEY_REQUIRED,
     invalid: Code.UNAUTHORIZED_SESSION_KEY_INVALID,

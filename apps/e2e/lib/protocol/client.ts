@@ -312,51 +312,60 @@ export class WalnutProtocolClient {
     })
   }
 
-  /** 懒登记会话 P-256 key（sk1）；返回 null = 当前不可登记（MFA-pending / 已有 active 等）。 */
+  /**
+   * 懒登记会话 P-256 key（sk1）；返回 null = 当前不可登记或预检失败（MFA-pending / 已有 active /
+   * 40101/40111 等）。预检失败不就地抛错：回退 v3-pre 让目标端点给出权威错误码（被踢的 40101、
+   * 伪造 CAP 的 40111 等），否则会被 lazy 登记的 status 调用抢走错误。
+   */
   private async ensureSessionKey(sid: string, userId: string): Promise<ProtocolP256Key | null> {
     if (this.sessionKeyRecord?.sid === sid) return this.sessionKeyRecord.key
     if (this.auth === null) return null
-    const authHeaders = { [RequestHeaders.AUTHORIZATION]: `Bearer ${this.auth.accessToken}` }
-    const status = await this.request<{
-      key: { state: string }
-      registration: { allowed: boolean; reason: string }
-    }>('GET', AuthRoutes.SESSION_KEY_STATUS, { sign: false, headers: authHeaders })
-    if (status.data.registration.allowed !== true) return null
+    try {
+      const authHeaders = { [RequestHeaders.AUTHORIZATION]: `Bearer ${this.auth.accessToken}` }
+      const status = await this.request<{
+        key: { state: string }
+        registration: { allowed: boolean; reason: string }
+      }>('GET', AuthRoutes.SESSION_KEY_STATUS, { sign: false, headers: authHeaders })
+      if (status.data.registration.allowed !== true) return null
 
-    const key = createProtocolP256Key('session')
-    const challenge = await this.request<{
-      challengeId: string
-      challenge: string
-      issuedAt: number
-      expiresAt: number
-    }>('POST', AuthRoutes.SESSION_KEY_CHALLENGE, {
-      sign: false,
-      headers: authHeaders,
-      body: { purpose: 'register' },
-    })
-    const raw = buildSessionRegisterPop({
-      sid,
-      userId,
-      deviceId: this._deviceId,
-      key,
-      challengeId: challenge.data.challengeId,
-      challenge: challenge.data.challenge,
-      issuedAt: challenge.data.issuedAt ?? challenge.data.expiresAt - 120_000,
-      expiresAt: challenge.data.expiresAt,
-    })
-    await this.request('POST', AuthRoutes.SESSION_KEY_REGISTER, {
-      sign: false,
-      headers: authHeaders,
-      body: {
+      const key = createProtocolP256Key('session')
+      const challenge = await this.request<{
+        challengeId: string
+        challenge: string
+        issuedAt: number
+        expiresAt: number
+      }>('POST', AuthRoutes.SESSION_KEY_CHALLENGE, {
+        sign: false,
+        headers: authHeaders,
+        body: { purpose: 'register' },
+      })
+      const raw = buildSessionRegisterPop({
+        sid,
+        userId,
+        deviceId: this._deviceId,
+        key,
         challengeId: challenge.data.challengeId,
-        kid: key.kid,
-        alg: 'ES256',
-        publicKey: key.spki,
-        signature: signProtocolP256(key, raw),
-      },
-    })
-    this.sessionKeyRecord = { sid, key }
-    return key
+        challenge: challenge.data.challenge,
+        issuedAt: challenge.data.issuedAt ?? challenge.data.expiresAt - 120_000,
+        expiresAt: challenge.data.expiresAt,
+      })
+      await this.request('POST', AuthRoutes.SESSION_KEY_REGISTER, {
+        sign: false,
+        headers: authHeaders,
+        body: {
+          challengeId: challenge.data.challengeId,
+          kid: key.kid,
+          alg: 'ES256',
+          publicKey: key.spki,
+          signature: signProtocolP256(key, raw),
+        },
+      })
+      this.sessionKeyRecord = { sid, key }
+      return key
+    } catch {
+      // 预检 / 登记被拒（业务码或网络异常）→ 交给真正目标请求决定错误语义。
+      return null
+    }
   }
 
   /** 裸 fetch（不带签名头）。XFF / UA 等完全由调用方决定 */

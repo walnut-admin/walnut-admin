@@ -6,8 +6,11 @@
 
 export type MediaSurface = 'web-desktop' | 'miniapp' | 'mobile'
 export type MediaStatus = 'captured' | 'pending' | 'not-captured'
-/** 影像来源：真实触发 / 真实请求上注入 canonical 错误壳（UI 链路真实）/ 页面渲染直达。 */
-export type MediaSource = 'real' | 'injected-response' | 'page-render'
+/**
+ * 影像来源：真实触发 / 真实请求上注入 canonical 错误壳（UI 链路真实）/ 页面渲染直达 /
+ * real-tampered（真实 v3 签名响应在传输中被测试代理篡改/去签 → 客户端真实验签 40099；不是 canonical 注入）。
+ */
+export type MediaSource = 'real' | 'injected-response' | 'page-render' | 'real-tampered'
 
 export interface MediaItem {
   id: string
@@ -1812,12 +1815,300 @@ const RAW_ITEMS: MediaItem[] = [
   ),
 ]
 
+/* -------------------------------------------------------------------------- */
+/* 后续⑧：v3-only 真端验证 + 缺失错误码证据（round14-v3-web）                    */
+/* -------------------------------------------------------------------------- */
+
+const V3_AT = '2026-12-21T10:55:00+08:00'
+const V3_RUN = 'round14-v3-web'
+const V3_NET_REDACTION = [
+  '请求头只记 X-Sign-Version/X-Sign/X-Nonce/X-Timestamp（无 token/cookie）',
+  '响应只记 code/msg/meta.reason + X-Response-Sign',
+  '无完整 deviceId',
+]
+
+function v3Net(
+  id: string,
+  code: number | null,
+  step: string,
+  files: string[],
+  caption: string,
+  behavior: string,
+  source: MediaSource = 'real',
+): MediaItem {
+  return {
+    id,
+    surface: 'web-desktop',
+    coversSurfaces: ['admin', 'desktop'],
+    kind: 'error',
+    code,
+    flow: 'v3-error-network',
+    step,
+    evidenceType: 'network',
+    files,
+    video: null,
+    caption,
+    behavior,
+    redaction: V3_NET_REDACTION,
+    requiresUI: false,
+    status: 'captured',
+    source,
+    capturedAt: V3_AT,
+    sourceRun: V3_RUN,
+  }
+}
+
+/**
+ * v3-only 真端证据（`round14-media-v3.spec.ts` + `probe-v3-errors.ts`）：
+ * `real` = 真实 server 响应（请求头 / 会话状态由测试 harness 受控构造）；
+ * `real-tampered` = 真实 v3 签名响应在传输中被测试代理改 body / 去签 → 客户端真实验签 40099。
+ */
+const V3_ITEMS: MediaItem[] = [
+  flow(
+    'wd-v3-flow-login-page',
+    'web-desktop',
+    'login-v3',
+    '01-login-page',
+    ['web-desktop/flows/login-v3/01-login-page.png'],
+    'Web（v3-only）：真实 /auth 登录页（登录前）',
+    {
+      capturedAt: V3_AT,
+      sourceRun: V3_RUN,
+      behavior:
+        'real：v3-only 构建真实 /auth；同一次运行捕获 boot / 登录期间 v3-pre / v3 / 响应签头（web-desktop/captures/v3-login-network.json）',
+    },
+  ),
+  flow(
+    'wd-v3-flow-mfa',
+    'web-desktop',
+    'login-v3',
+    '02-mfa-verified',
+    ['web-desktop/flows/login-v3/02-mfa-verified.png'],
+    'Web（v3-only）：真实 /mfa-verified（MFA-pending 阶段；请求用 pk1 v3-pre）',
+    {
+      capturedAt: V3_AT,
+      sourceRun: V3_RUN,
+      behavior:
+        'real：OPAQUE 登录后真实 40115 → /mfa-verified；该阶段请求带 v3.pk1-…（v3-pre），响应无响应签',
+    },
+  ),
+  flow(
+    'wd-v3-flow-home',
+    'web-desktop',
+    'login-v3',
+    '03-home-after-login',
+    ['web-desktop/flows/login-v3/03-home-after-login.png'],
+    'Web（v3-only）：真实 TOTP 通过 → sk1 登记 → 首页（sk1 v3 请求）',
+    {
+      capturedAt: V3_AT,
+      sourceRun: V3_RUN,
+      behavior:
+        'real：TOTP 通过 → /auth/session-key/challenge+register → 之后请求 v3.sk1-…；/system/user/lock/read 响应带 X-Response-Sign: v3.…',
+    },
+  ),
+  flow(
+    'wd-v3-flow-healed',
+    'web-desktop',
+    'login-v3',
+    '04-healed-system-user',
+    ['web-desktop/flows/login-v3/04-healed-system-user.png'],
+    'Web（v3-only）：40126 / 40113 真实自愈后 /system/user 正常',
+    {
+      capturedAt: V3_AT,
+      sourceRun: V3_RUN,
+      behavior:
+        'real：篡改 X-Sign → 40126 重签；X-Timestamp 越窗 → 40113 重签 → 重放 20000；无弹窗/无登出（40101 / 40120 由 probe 真触发并经 refresh 自愈）',
+    },
+  ),
+  flow(
+    'wd-v3-flow-preauth-heal',
+    'web-desktop',
+    'login-v3',
+    '05-preauth-key-heal',
+    ['web-desktop/flows/login-v3/05-preauth-key-heal.png'],
+    'Web（v3-only）：v3-pre 40125 preauth_key_required 自愈后登录成功 → 首页',
+    {
+      capturedAt: V3_AT,
+      sourceRun: V3_RUN,
+      behavior:
+        'real：删设备 pk1 后提交登录 → /auth/opaque/login/start 40125 → ensurePreAuthKeyRegistered（/security/sign/initial 20000）→ 新 pk1 重放登录 20000 → MFA → 首页',
+    },
+  ),
+  flow(
+    'wd-v3-40099-response-signature-tampered',
+    'web-desktop',
+    'v3-response-signature',
+    '40099-tampered',
+    ['web-desktop/errors/40099-response-signature-tampered.png'],
+    'Web：40099 response-signature（真实 v3 响应被改 body）→ toast「响应完整性校验失败，请重试」',
+    {
+      capturedAt: V3_AT,
+      sourceRun: V3_RUN,
+      source: 'real-tampered',
+      kind: 'error',
+      code: 40099,
+      behavior:
+        'real-tampered：真实 /system/user/lock/read 20000 带 X-Response-Sign v3，测试代理改 body 并保留原签名 → 客户端验签失败 → 40099 stage=response-signature → toast；启动请求被阻断，页面未完成渲染（截图仅 toast + 空白）',
+    },
+  ),
+  flow(
+    'wd-v3-40099-response-signature-missing',
+    'web-desktop',
+    'v3-response-signature',
+    '40099-missing',
+    ['web-desktop/errors/40099-response-signature-missing.png'],
+    'Web：40099 response-signature（真实 v3 响应去 X-Response-Sign 头）→ toast「响应完整性校验失败，请重试」',
+    {
+      capturedAt: V3_AT,
+      sourceRun: V3_RUN,
+      source: 'real-tampered',
+      kind: 'error',
+      code: 40099,
+      behavior:
+        'real-tampered：真实 /system/user/lock/read 20000 去 X-Response-Sign 头（保留 body）→ 会话白名单强制层 missing → 40099 stage=response-signature → toast',
+    },
+  ),
+  flow(
+    'wd-v3-40127-real-revoked',
+    'web-desktop',
+    'v3-session-key-revoked',
+    '40127-real',
+    ['web-desktop/errors/40127-key-state-revoked-real.png'],
+    'Web：真实 40127（key_state_revoked）→ /auth login-notice「会话已结束 / 会话签名密钥已失效，请重新登录。」',
+    {
+      capturedAt: V3_AT,
+      sourceRun: V3_RUN,
+      kind: 'error',
+      code: 40127,
+      behavior:
+        'real：把本会话 sessionKeys.state 置 revoked（Redis 受控服务端状态，保留会话记录）→ 下一次请求由真实 SignGuard 返回 40127 meta.reason=key_state_revoked → 客户端终态清态 → /auth 一次性 banner；区别于既有 canonical 注入图',
+    },
+  ),
+  flow(
+    'wd-v3-40125-divergence',
+    'web-desktop',
+    'v3-session-key-required',
+    '40125-no-session-key-divergence',
+    ['web-desktop/errors/40125-no-session-key-not-healed.png'],
+    'Web：40125 no_session_key 分歧场景 → toast「当前会话需要启用新的请求签名密钥，请重试或重新登录」（F-V3-1，未自愈）',
+    {
+      capturedAt: V3_AT,
+      sourceRun: V3_RUN,
+      kind: 'error',
+      code: 40125,
+      behavior:
+        'real：删会话 sessionKeys 后 v3 请求 → 40125 no_session_key（2 次）→ sessionKeyHeal.ensure() 复用本地 active key（不查 status / 不发起 register）→ 重放仍 40125 → 耗尽 → toast（截图时正在淡出，页面未完成渲染）；F-V3-1（已建 task-161，产品未改）',
+    },
+  ),
+  v3Net(
+    'wd-v3-net-40112',
+    40112,
+    '40112',
+    ['web-desktop/captures/v3-probe-errors.json'],
+    'Web 网络证据：40112（X-Sign-Version 缺失 / 2 / 未知）→ 40112；旧版本头不回退 v2、不产生 40129',
+    'real（API 探针）：真实 v3 签名 + 受控版本头（缺 / 2 / 4）→ 40112；另 40112 的 v3-pre 场景。浏览器侧自愈（失效材料重签）本轮未单独复采（静默无 UI）',
+  ),
+  v3Net(
+    'wd-v3-net-40113',
+    40113,
+    '40113',
+    ['web-desktop/captures/v3-heal-network.json'],
+    'Web 网络证据：X-Timestamp 越窗 → 40113 → 客户端重签重放 20000',
+    'real：浏览器真实请求把 X-Timestamp 改到 20 分钟前 → 服务端 40113 → 客户端 sign 重放（新 timestamp + nonce）→ 20000；无 UI 变化',
+  ),
+  v3Net(
+    'wd-v3-net-40125',
+    40125,
+    '40125',
+    [
+      'web-desktop/captures/v3-heal-network.json',
+      'web-desktop/captures/v3-preauth-heal-network.json',
+      'web-desktop/captures/v3-probe-errors.json',
+    ],
+    'Web 网络证据：40125 no_session_key（未自愈，F-V3-1）/ preauth_key_required（重新登记 pk1 自愈）',
+    'real：删会话 sessionKeys → 40125 no_session_key（重放仍 40125，未发起 register → F-V3-1）；删设备 pk1 后登录 → 40125 preauth_key_required → /security/sign/initial 20000 → 登录重放 20000 → 首页',
+  ),
+  v3Net(
+    'wd-v3-net-40126',
+    40126,
+    '40126',
+    ['web-desktop/captures/v3-heal-network.json', 'web-desktop/captures/v3-probe-errors.json'],
+    'Web 网络证据：篡改 X-Sign → 40126 signature_invalid → 重签 20000；probe 覆盖 9 个 reason',
+    'real：浏览器首请求篡改 X-Sign → 40126 signature_invalid → 客户端 resign（新 nonce）→ 20000；probe 另覆盖 envelope_invalid / unknown_kid / nonce_invalid / timestamp_invalid / nonce_replay / preauth_envelope_invalid / preauth_signature_invalid / preauth_key_unknown / preauth_nonce_replay',
+  ),
+  v3Net(
+    'wd-v3-net-40127',
+    40127,
+    '40127',
+    ['web-desktop/captures/v3-failure-network.json', 'web-desktop/captures/v3-probe-errors.json'],
+    'Web 网络证据：真实 40127 key_state_revoked → 终态 → /auth banner；probe 覆盖 already_registered',
+    'real：sessionKeys.state=revoked → 40127 key_state_revoked → /auth login-notice；probe：已有 active 时 challenge(register) → 40127 already_registered；revoke 后旧 key → 40127 key_state_revoked',
+  ),
+  v3Net(
+    'wd-v3-net-40128',
+    40128,
+    '40128',
+    ['web-desktop/captures/v3-probe-errors.json'],
+    'Web 网络证据：40128 pop_invalid / challenge_invalid（真实 API 探针）；浏览器侧因 F-V3-1 未触发',
+    'real（probe）：fresh 会话真实 challenge 后被篡改 PoP → 40128 pop_invalid；bogus challengeId 与已用 challenge 再提交 → 40128 challenge_invalid。浏览器 40128 toast 图仍为 injected-response',
+  ),
+  v3Net(
+    'wd-v3-net-40099',
+    40099,
+    '40099',
+    ['web-desktop/captures/v3-failure-network.json'],
+    'Web 网络证据：40099 response-signature（真实响应被改 body / 去签 → 客户端 40099 → toast）',
+    'real-tampered：真实 /system/user/lock/read 20000 带 X-Response-Sign v3；测试代理改 body 保留签名 或 去掉响应签头 → 客户端验签失败合成 40099 stage=response-signature → toast「响应完整性校验失败，请重试」',
+    'real-tampered',
+  ),
+  v3Net(
+    'wd-v3-net-40101',
+    40101,
+    '40101',
+    ['web-desktop/captures/v3-probe-errors.json'],
+    'Web 网络证据：无效 AT → 40101 → refresh → 重放 20000',
+    'real（probe）：v3 签名合法但 Authorization 为无效 AT → 40101 → client.refresh() 换新 AT → 原 v3 请求重放 20000；浏览器侧 refresh 轮换与 boot 竞态（40102 rotate）不稳定，未纳入 UI 用例',
+  ),
+  v3Net(
+    'wd-v3-net-40120',
+    40120,
+    '40120',
+    ['web-desktop/captures/v3-probe-errors.json'],
+    'Web 网络证据：INCR authzVersion → 40120 → refresh（新 AT av=1）→ 重放 20000',
+    'real（probe）：Redis 真实 INCR AUTH:USER:VERSION:<userId> → 旧 AT av 落后 → 40120 → client.refresh() → 新 AT av=1 → 原 v3 请求重放 20000；浏览器侧 SPA 并发 40120 会触发 refresh 竞态（40102 rotate），未在 UI 用例重复',
+  ),
+  v3Net(
+    'wd-v3-net-40111',
+    40111,
+    '40111',
+    ['web-desktop/captures/v3-probe-errors.json'],
+    'Web 网络证据：伪造签名 CAP cookie → 40111 → 换真 CAP 重放 20000',
+    'real（API 探针）：真实 sk1 v3 签名 + 用 cookie secret 签的畸形 CAPJS_TOKEN（非 cap.js 形态）→ 40111 → refreshCapToken 换真凭据 → 20000；既有 not-allowed 页面渲染图保留',
+  ),
+  v3Net(
+    'wd-v3-net-42900',
+    42900,
+    '42900',
+    ['web-desktop/captures/v3-probe-errors.json'],
+    'Web 网络证据：同 realIp 60s 内第 5 次 POST /system/device/initial → 42900',
+    'real（API 探针）：同一 X-Forwarded-For 连续 5 次 device/initial，前 4 次 20000、第 5 次 42900（真实限流桶）；既有 not-allowed 页面渲染图保留',
+  ),
+  v3Net(
+    'wd-v3-net-probe-all',
+    null,
+    'probe-all',
+    ['web-desktop/captures/v3-probe-errors.json'],
+    'Web 网络证据：v3-only 错误码 API 探针 35 场景全匹配（含 40129 reserved 不产生）',
+    'real（API 探针，probe-v3-errors.ts）：真实 backend + 真实 v3(sk1)/v3-pre(pk1) 签名，35 场景 matched=35；覆盖 40112 / 40125 / 40126 / 40127 / 40128 / 40113 / 40111 / 42900 / 40120 与响应签 v3（lock/read）；40129 仅枚举证据（无 emit）',
+  ),
+]
+
 /** 后续⑤ 重采（角色数 seed / native 40118 文案修复生效后）与认证流程的时间 / run 机器口径 */
 const RECAPTURE_WEB_AT = '2026-12-21T04:28:00+08:00'
 const RECAPTURE_MINI_AT = '2026-12-21T04:45:00+08:00'
 const RECAPTURE_MOBILE_AT = '2026-12-21T04:47:00+08:00'
 
-export const ITEMS: MediaItem[] = RAW_ITEMS.map((item) => {
+const ITEMS_MAPPED: MediaItem[] = RAW_ITEMS.map((item) => {
   if (item.sourceRun === 'round13-media-expansion-web') {
     return {
       ...item,
@@ -1841,6 +2132,9 @@ export const ITEMS: MediaItem[] = RAW_ITEMS.map((item) => {
   }
   return item
 })
+
+/** 既有 146 items（后续①–⑦） + 后续⑧ v3-only 真端证据（V3_ITEMS）。 */
+export const ITEMS: MediaItem[] = [...ITEMS_MAPPED, ...V3_ITEMS]
 
 /** 关键「未采集」项（不入 files；覆盖矩阵之外，文档站未采集清单说明原因） */
 export const NOT_CAPTURED: Array<{
@@ -1894,12 +2188,22 @@ export const NOT_CAPTURED: Array<{
       '后续⑤ `round13-media-auth-web`（WebAuthn / QR 成功 / 邮箱 OTP 登录）；后续⑦ `round13-media-auth2-web`（忘记密码完整重置 7 张）；journey/mfa-totp-bind；OAuth 仅入口 / 40107 错误码由 error-presentation 单测与 API spec 覆盖',
   },
   {
-    id: 'nc-v3-self-heal',
-    surface: 'all',
-    area: '40125–40129 自愈网络序列 / 40099+response-signature / 40111、42900 触发链',
+    id: 'nc-v3-residual',
+    surface: 'web-desktop',
+    area: '40125 no_session_key 分歧自愈（F-V3-1）/ 40128 真实 UI / 40011·40012 换钥重签 / 40129 reserved',
     reason:
-      'v3 默认 SIGN_V3_MODE=off；40099/40111/42900 的触发需构造签名/限流状态；本轮只做 canonical 注入与页面渲染，不伪造自愈序列',
-    alternative: '单测 / API spec / Round12 v3-full 报告',
+      'v3-only 已真采 40112/40113/40125/40126/40127/40128(probe)/40099/40111/42900/40101/40120；其中 40125 no_session_key 时客户端 ensure 复用本地 active key 不重新登记（F-V3-1，未修），40128 浏览器路径因此未触发；40011/40012 换钥重签需构造 RSA 信封，未单独构造；40129 仅保留枚举、不产生（`X-Sign-Version: 2` → 40112）',
+    alternative:
+      '后续⑧ `probe-v3-errors.json`（35 场景全匹配）+ `capture-log-v3-*.json`；40128 既有 toast 图仍为 injected-response；40011/40012 由单测 / API spec 覆盖',
+  },
+  {
+    id: 'nc-v3-native',
+    surface: 'miniapp+mobile',
+    area: 'v3-only 真端回归（WeChat DevTools / Android AVD）',
+    reason:
+      '本轮 WeChat DevTools 9421 与 AVD emulator-5554 均未启动；未跑 miniapp DevTools v3 smoke 与 mobile `test:e2e:android:flow`。Web 真端 + 真实协议（v3/v3-pre）已验',
+    alternative:
+      '`round14-v3-web` 真端（v3 登录 / MFA / 自愈 / 40099 / 40127）+ `probe-v3-errors.ts` + `risk/cap`·`risk/sensitive-verify`·`risk/auth-matrix`；native 沿用既有 Round13 影像与单测',
   },
   {
     id: 'nc-revoke-reasons',

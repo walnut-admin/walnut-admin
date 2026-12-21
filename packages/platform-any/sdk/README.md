@@ -14,14 +14,14 @@
 
 本组已落地 **6 个子包**：
 
-- `sign/`（`@walnut/sign-sdk`）：签名协议；已拆 `/protocol`（v2 canonical 委托 utils + v3 / v3-pre / PoP / nonce / UA）、`/request`（v2 请求签）、`/response`（响应签）。**v1 / native / request-signer 已删**；原语与 `exportKey` helper 归 `crypto/`。
+- `sign/`（`@walnut/sign-sdk`）：签名协议；已拆 `/protocol`（v3 / v3-pre / PoP / nonce / UA；v2 canonical helper 供 wire body 归一）、`/response`（`resp-v3` / kResp / kRespDevice / HMAC 比对）。**v1 / native / request-signer / `/request` 不存在**；原语与 `exportKey` helper 归 `crypto/`。
 - `crypto/`（`@walnut/crypto-sdk`）：无状态原语；AES-GCM / RSA-OAEP / P-256 / HMAC / HKDF / 编码 / KAT / `exportKey` helper；`RsaProvider` 句柄版 v1 入口。**三套端已直接消费**。
 - `auth/`（`@walnut/auth-sdk`）：会话机制；三套端已接；不含错误码 / 重试 / 失败清态（归 `@walnut/request/refresh-policy`）。
 - `storage/`（`@walnut/storage-sdk`）：加密记录 v2 / AAD / keyring / rotation 核心；**三端三种有效深度**（miniapp 完整直接 / admin 经 `@walnut/client` vault 间接 / mobile 仅 record-v2 AAD + Keystore 保根）。
-- `session-key/`（`@walnut/session-key-sdk`）：每会话 P-256 生命周期 + v3 签名；三套端已消费；`SIGN_V3_MODE` 默认 `off`。
+- `session-key/`（`@walnut/session-key-sdk`）：每会话 P-256 生命周期 + v3 签名；三套端已消费；`signVersions` 固定 `{ accepted: [3], recommended: 3, required: true }`。
 - `device/`（`@walnut/device-identity-sdk`）：Device ID / 设备 RSA / PoP / R2-B；**三套端已收编**（admin/desktop、miniapp、mobile），旧 PoP / v1 解包 / RSA 生命周期副本已删或降为 adapter；核心包 **80 tests**。
 
-**不在本组**：`@walnut/request` 与 `@walnut/error-presentation` 在 `packages/business/`（业务层，不是 SDK）；日志 / 可观测 `sdk/logging` 未创建。安全状态：`v2` 是唯一回退；server legacy 已删（v1 / `SIGN_V2_MODE` / 旧 `SIGN_TICKET` cookie / 旧头）；响应签 v3（`resp-v3`）已落盘，默认 `off`。三套端消费结论与「不接的包」豁免见消费矩阵。
+**不在本组**：`@walnut/request` 与 `@walnut/error-presentation` 在 `packages/business/`（业务层，不是 SDK）；日志 / 可观测 `sdk/logging` 未创建。安全状态：请求签 v3-only（v3 / v3-pre；无版本模式、无 v2 回退；40129 reserved）；响应签 v3-only（`resp-v3`）；没有响应签开关或模式。三套端消费结论与「不接的包」豁免见消费矩阵。
 
 |                |                                                                                                                                                                                                                                                                                                                                                               |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -59,7 +59,7 @@
 
 - 只允许依赖 `platform-any` 包；复用 `@walnut/contract` / `@walnut/utils` 走 `workspace:*`。
 - **不得用相对路径跨子包 import**：需要跨 SDK 复用的纯函数先下沉到 `@walnut/utils`（或 `@walnut/contract` 的契约常量）；SDK 之间的依赖显式写进 `dependencies`（如 sign-sdk → crypto-sdk 的原语依赖），方向由 boundaries 与评审共同约束，不反向依赖协议层。
-- 根入口桶只在**有真实消费者**时保留；协议 / 运行时形态差异走子路径导出（`/protocol`、`/request`、`/response`、`/p256`、`/rsa-purejs`），不用 `export *`。
+- 根入口桶只在**有真实消费者**时保留；协议 / 运行时形态差异走子路径导出（`/protocol`、`/response`、`/p256`、`/rsa-purejs`），不用 `export *`。
 - 不建 facade / barrel 把多个 SDK 聚合导出。
 
 ### 3.3 形态与构建
@@ -70,14 +70,14 @@
 
 ### 3.4 现有子包
 
-| 子包                                      | 包名                          | 说明                                                                                                                                                                             |
-| ----------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`sign/`](./sign/README.md)               | `@walnut/sign-sdk`            | 签名协议：`/protocol`、`/request`、`/response`；根 barrel = 协议公共面；原语与 `exportKey` 归 crypto-sdk；v1 / native / request-signer 已删；多端 ESM/CJS + IIFE + verify-bundle |
-| [`crypto/`](./crypto/README.md)           | `@walnut/crypto-sdk`          | 无状态原语：AES-256-GCM、RSA-OAEP-SHA256、P-256、HMAC / HKDF / SHA、Base64 / UTF-8、v1 信封、单步握手、KAT / 红线；`RsaProvider` 句柄版 v1 入口；三套端已消费                    |
-| [`auth/`](./auth/README.md)               | `@walnut/auth-sdk`            | 会话机制：会话记录、version / 陈旧守卫、刷新单飞、签名材料协调、清理顺序、step-up 标记、事件；端口注入，不含 HTTP / 路由 / UI；三套端已接                                        |
-| [`storage/`](./storage/README.md)         | `@walnut/storage-sdk`         | 记录 v2 + AAD、keyring / rotation、SecureVault 核心、`.bak` 恢复 / `.anchor`；Web adapter 在 `@walnut/client/persistent/storage-vault/`；三端三种有效深度（见消费矩阵）          |
-| [`session-key/`](./session-key/README.md) | `@walnut/session-key-sdk`     | 每会话 P-256（`sk1-`）生命周期：登记 / PoP / rotate / revoke / status + v3 请求签名；三套端已接；`SIGN_V3_MODE` 默认 `off`                                                       |
-| [`device/`](./device/README.md)           | `@walnut/device-identity-sdk` | Device ID / 设备 RSA / PoP / R2-B；三套端已收编；80 tests；不 import `storage-sdk` / `sign-sdk`                                                                                  |
+| 子包                                      | 包名                          | 说明                                                                                                                                                                                |
+| ----------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`sign/`](./sign/README.md)               | `@walnut/sign-sdk`            | 签名协议：`/protocol`、`/response`；根 barrel = 协议公共面；原语与 `exportKey` 归 crypto-sdk；v1 / native / request-signer / `/request` 不存在；多端 ESM/CJS + IIFE + verify-bundle |
+| [`crypto/`](./crypto/README.md)           | `@walnut/crypto-sdk`          | 无状态原语：AES-256-GCM、RSA-OAEP-SHA256、P-256、HMAC / HKDF / SHA、Base64 / UTF-8、v1 信封、单步握手、KAT / 红线；`RsaProvider` 句柄版 v1 入口；三套端已消费                       |
+| [`auth/`](./auth/README.md)               | `@walnut/auth-sdk`            | 会话机制：会话记录、version / 陈旧守卫、刷新单飞、签名材料协调、清理顺序、step-up 标记、事件；端口注入，不含 HTTP / 路由 / UI；三套端已接                                           |
+| [`storage/`](./storage/README.md)         | `@walnut/storage-sdk`         | 记录 v2 + AAD、keyring / rotation、SecureVault 核心、`.bak` 恢复 / `.anchor`；Web adapter 在 `@walnut/client/persistent/storage-vault/`；三端三种有效深度（见消费矩阵）             |
+| [`session-key/`](./session-key/README.md) | `@walnut/session-key-sdk`     | 每会话 P-256（`sk1-`）生命周期：登记 / PoP / rotate / revoke / status + v3 请求签名；三套端已接；`signVersions` 固定 `{ accepted: [3], recommended: 3, required: true }`            |
+| [`device/`](./device/README.md)           | `@walnut/device-identity-sdk` | Device ID / 设备 RSA / PoP / R2-B；三套端已收编；80 tests；不 import `storage-sdk` / `sign-sdk`                                                                                     |
 
 > **未创建**：`sdk/logging`（日志 / 可观测，候选名 `logging`）。落点与准入见 [客户端 JSSDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/client-sdk.md) 与 [日志与可观测 SDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/logging-sdk.md)。
 

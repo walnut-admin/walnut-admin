@@ -23,9 +23,9 @@ owner: lead
 
 ## 最近收尾已完成（不再列为待办）
 
-- **server legacy 已删**：v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 缺失 / 未知 → 40112；v2 是唯一回退版本。
-- **签名协议收口**：`@walnut/sign-sdk` 拆 `/protocol`、`/request`、`/response`；原语（SHA / HMAC / HKDF / base64 / `exportKey`）归 `@walnut/crypto-sdk`；SignGuard 拆分为 v2 / v3 / v3-pre。
-- **v3 / pre-auth / 响应签 v3**：每会话 P-256（`sk1-`）、设备级 `pk1-` / `v3-pre`、`resp-v3` / 错误壳 / 设备绑定 / Policy Center `auth.response-sign.runtime` 已落盘，开关默认 `off`；见 [签名与加密体系](/content/shared/sign)。
+- **请求签 v3-only**：`X-Sign-Version` 只接受 `3`；v2 / v1 请求验签、版本模式 env 与 v2 回退不存在；40129 reserved、不 emit；MFA 端点与 session-key 的 challenge / register / status 为 SignFree（后三者另 MFAFree）；MFA-pending 按服务端状态走 `pk1-` v3-pre。
+- **签名协议收口**：`@walnut/sign-sdk` 只暴露 `/protocol`、`/response`；原语（SHA / HMAC / HKDF / base64 / `exportKey`）归 `@walnut/crypto-sdk`；SignGuard 按 v3 / v3-pre 分派。
+- **响应签 v3-only**：唯一 `resp-v3`；客户端恒发 `X-Response-Sign-Version: 3` + `X-Nonce`；`auth.response-sign.runtime`（catalog 1.5.0）只有 `errorShell` / `anonymous` / `signFree` / `extraPaths`；见 [签名与加密体系](/content/shared/sign)。
 - **设备身份 SDK 三端收编**：admin / desktop、miniapp、mobile 已切 `@walnut/device-identity-sdk`，旧 PoP / v1 解包 / RSA 生命周期副本已删或降为 adapter（ADR 0056 已 Accepted）。
 - **错误表现策略包与三端 UI**：`@walnut/error-presentation` 已建包（90 码 BASE + 三端 override + 变体 + 会话终态 + resolver；只依赖 contract，包内 `test` 全绿）并接入 Web+Desktop / miniapp / mobile；40117 CAP 回退、40118 锁屏、40102 原因、40119 step-up、40114/15 落点、40606/40607 设备页已落盘；见 [错误码总览](/content/errors/)。
 - **影像归档**：三套端真实运行时影像已归档，68 个有 UI 生产码全部有截图（Web+Desktop / miniapp / mobile）；WebAuthn（CDP 虚拟认证器）、QR 跨端成功、邮箱 OTP 登录、Web 端 `40114` / `40115`、not-allowed 触发链、会话终态 5 码 banner、`40605` 自愈失败等已入库，P3 旧图（32 张 toast、`40118` 等）已重采；覆盖、来源与未采集清单见 [错误码影像归档](/content/errors/evidence)。
@@ -35,13 +35,13 @@ owner: lead
 
 ## 在途与残余（不计入已完成）
 
-| 项                             | 状态       | 说明                                                                                                                                                                                                                                              |
-| ------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v3 / pre-auth / `resp-v3` 灰度 | 默认 `off` | 按 `off → observe → prefer → required` 推进，回滚反向；真机、`resp-v3` 端到端与 30 天观察未做；最终真运行端 E2E 已跑（报告在 artifacts）                                                                                                          |
-| C 审计 P2 候选                 | 部分       | `auth-error` 终态文案层已迁入 `@walnut/error-presentation`；`session-key-runtime（候选）` / `auth-capabilities（候选）` 保留 P2；`knip:packages` 不进硬门禁                                                                                       |
-| 影像未覆盖                     | 部分       | 68 个有 UI 生产码全部有截图；未采集：视频/GIF、OAuth 成功回调、OTP 自动注册（app realm）、Desktop loopback 真握手 / Electron 原生确认框、native `40114`、mobile `40119`、v3 自愈网络序列等；以 [影像归档](/content/errors/evidence#gaps) 清单为准 |
-| 真机 / 安装版                  | 未验       | 真微信 / Android 真机 / iOS / Windows 安装版；AVD 与 DevTools 不等于真机                                                                                                                                                                          |
-| 测试长尾                       | 部分       | 已补：nightly 全量 `integration`（本地首跑 165/165 files）、mobile AVD tracked runner（`test:e2e:android:flow`，首跑 6/6）、PR 非阻塞 `e2e-affected` 摘要；仍缺 miniapp DevTools 自托管 job；GitHub-hosted nightly 未触发                         |
+| 项               | 状态 | 说明                                                                                                                                                                                                                                              |
+| ---------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v3-only 真端回归 | 待补 | 响应签 v3-only 后的真浏览器全链、miniapp 真 DevTools、mobile 真 AVD / 真机；`anonymous` / `signFree` / `errorShell` 开启后的设备绑定与 `extraPaths` 管理端编辑                                                                                    |
+| C 审计 P2 候选   | 部分 | `auth-error` 终态文案层已迁入 `@walnut/error-presentation`；`session-key-runtime（候选）` / `auth-capabilities（候选）` 保留 P2；`knip:packages` 不进硬门禁                                                                                       |
+| 影像未覆盖       | 部分 | 68 个有 UI 生产码全部有截图；未采集：视频/GIF、OAuth 成功回调、OTP 自动注册（app realm）、Desktop loopback 真握手 / Electron 原生确认框、native `40114`、mobile `40119`、v3 自愈网络序列等；以 [影像归档](/content/errors/evidence#gaps) 清单为准 |
+| 真机 / 安装版    | 未验 | 真微信 / Android 真机 / iOS / Windows 安装版；AVD 与 DevTools 不等于真机                                                                                                                                                                          |
+| 测试长尾         | 部分 | 已补：nightly 全量 `integration`（本地首跑 165/165 files）、mobile AVD tracked runner（`test:e2e:android:flow`，首跑 6/6）、PR 非阻塞 `e2e-affected` 摘要；仍缺 miniapp DevTools 自托管 job；GitHub-hosted nightly 未触发                         |
 
 ## P3 — 远期 / 条件触发
 

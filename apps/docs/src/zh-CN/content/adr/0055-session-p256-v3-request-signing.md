@@ -1,6 +1,8 @@
 # ADR-0055: 每会话 P-256 请求签名（`@walnut/session-key-sdk`）、v3 / v3-pre 协议与 MFA-pending 宽限
 
-> **状态：Accepted（Implementation Progress）**。用户已批准「四端整条签名流程（含未登录）」，并拍板 **B2**（设备级 `pk1-` + `v3-pre`，仅 admin / desktop 未登录签名；native 未登录保持 sign-free）、**MFA-pending 宽限必修**。Round12 实现在分支 `feat/round12-v3-full-flow` 已提交（`f73cfe67` 等；**未合并 / 未发布**）；**`SIGN_V3_MODE` 默认仍为 `off`，v2 仍是现行生产协议**，尚未切 `required`。
+> **状态：Accepted（Implementation Progress）**。用户已批准「四端整条签名流程（含未登录）」，并拍板 **B2**（设备级 `pk1-` + `v3-pre`，仅 admin / desktop 未登录签名；native 未登录保持 sign-free）、**MFA-pending 宽限必修**。Round12 实现在分支 `feat/round12-v3-full-flow` 已提交（`f73cfe67` 等；**未合并 / 未发布**）；**当时 `SIGN_V3_MODE` 默认 `off`、v2 仍是生产协议**——该状态已被下方 v3-only 注记取代。
+>
+> **后续取代（2026-12-21，Round14 收口）**：**请求签 v3-only 已落地** —— `SIGN_V3_MODE` 四态（off / observe / prefer / required）与 v2 / v1 请求验签已删除；`X-Sign-Version` 只接受 `3`；已认证走 v3（`sk1-`），未登录 admin / desktop 走 v3-pre（`pk1-`）；**MFA-pending 改为服务端状态判定 + `pk1-` v3-pre**（不再允许已认证 v2）；`/auth/mfa/*` 与 `/system/user/mfa/totp/*` 为 SignFree，session-key 的 challenge / register / status 为 SignFree + MFAFree；`signVersions` 固定 `{ accepted: [3], recommended: 3, required: true }`（无 `mode`）；`registration.reason` 新增 `mfa_pending`；**40129 保留为 reserved、不 emit**；响应签 v3-only（`resp-v3`）；`@walnut/sign-sdk` 只暴露 `/protocol` `/response`（`/request` 删除）；`auth.response-sign.runtime` catalog 1.5.0 只有 `errorShell` / `anonymous` / `signFree` / `extraPaths`。下文 `SIGN_V3_MODE` / `off` / `required` / v2 宽限等均为时点决策；当前以 [签名与加密体系](../shared/sign.md) 为准。
 >
 > **时点**：2026-12-20 21:20（Asia/Shanghai）快照。核心协议 / 原语 / SDK / 服务端 / 已登录四端客户端 / preauth 客户端 / mobile-miniapp 客户端同步 / miniapp 真 DevTools 修复均已交付报告并各自通过定向测试。**独立 review 的 7 项发现已全部修复并验证（跨层）**：V3R-01 服务端 + admin 客户端、V3R-02 SDK + request/admin + mobile/miniapp、V3R-03/04 SDK、V3R-05/07 server、V3R-06 request + admin + mobile/miniapp。**仍无真实浏览器 / 桌面壳 / 真机 v3 E2E，无 v3-server 真 DevTools 联调**；`SIGN_V3_MODE` 默认 `off`、未合并 / 未发布。详细读数与未验边界见 [Round12 交付与验证快照](../reports/round12-v3-validation.md)。不要把未验项当成已验收 / 已上线。
 >
@@ -10,7 +12,7 @@
 
 **Date:** 2026-12-20
 **Status:** Accepted
-**Implementation Progress:** Round12 收尾（已提交本分支 `f73cfe67` 等；`SIGN_V3_MODE` 默认 `off`，未合并 / 未发布；review 7/7 已修并验证；legacy 删除、响应签 v3、设备 SDK 三端收编、sign-sdk 拆分已落盘）
+**Implementation Progress:** v3-only 已收口（无版本模式、无 v2 回退；40129 reserved；响应签 v3-only；MFA-pending 走 pk1 v3-pre）；Round12 的 review 7/7 修复、设备 SDK 三端收编与 sign-sdk `/protocol` `/response` 拆分仍有效；时点详情见顶部注记。
 
 ## Context
 

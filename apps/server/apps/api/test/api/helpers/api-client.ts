@@ -75,6 +75,11 @@ interface ExecuteOptions {
   headers?: Record<string, string>
   /** false = 不发签名头；true = 按 auth 状态现算 HMAC */
   sign?: boolean
+  /**
+   * 本请求签名用的 AT 快照（root() 传入）。省略 = 用当前 this.auth（anon() 等沿用旧口径）。
+   * 快照避免 `await ensureSessionKey()` 期间并发 `setAuth()` 把签名因子与 Authorization 撕开。
+   */
+  authToken?: string
 }
 
 export class WalnutApiClient {
@@ -86,6 +91,13 @@ export class WalnutApiClient {
   private preAuthKey: WalnutTestP256Key = generateTestP256Key('preauth')
   /** sid → 已登记会话 P-256 key（v3）；每个客户端一份。 */
   private readonly sessionKeys = new Map<string, WalnutTestP256Key>()
+  /**
+   * sid → 在途 lazy 登记（challenge → register）Promise。**并发 root() 必须单飞**：
+   * v3 登记是「一次性」的（第二个不同 kid 的 register 会被判 already_registered），
+   * 并发各自登记时失败方回退 v3-pre → 40126 preauth_envelope_invalid。
+   * 失败后从表里移除（MFA 完成后可重新登记）；成功由 `sessionKeys` 长期缓存。
+   */
+  private readonly sessionKeyInflight = new Map<string, Promise<WalnutTestP256Key | null>>()
   private aesKey = ''
   private hkdfInfo = ''
   private _deviceId = ''
@@ -348,7 +360,8 @@ export class WalnutApiClient {
     body?: unknown,
     extraHeaders: Record<string, string> = {},
   ): Promise<SuperTestResponse> {
-    if (this.auth === null) {
+    const auth = this.auth
+    if (auth === null) {
       throw new Error('[api-client] root() requires setAuth() first')
     }
     return this.execute({
@@ -356,7 +369,8 @@ export class WalnutApiClient {
       url,
       body,
       sign: true,
-      headers: { Authorization: `Bearer ${this.auth.accessToken}`, ...extraHeaders },
+      authToken: auth.accessToken,
+      headers: { Authorization: `Bearer ${auth.accessToken}`, ...extraHeaders },
     })
   }
 
@@ -522,13 +536,32 @@ export class WalnutApiClient {
   /**
    * 懒登记当前会话的 `sk1`（真实调用 challenge → PoP → register；两者 SignFree）。
    * 返回 null：无会话 sid / MFA-pending（40114/40115）/ 其它登记失败 → 调用方按 v3-pre 尝试。
+   * 同 sid 的并发调用单飞（共用同一在途 Promise）；失败不缓存，下一次可重试。
    */
   private async ensureSessionKey(token: string): Promise<WalnutTestP256Key | null> {
     const decoded = this.decodeAuth(token)
     if (decoded === null) return null
     const cached = this.sessionKeys.get(decoded.sid)
     if (cached !== undefined) return cached
+    const inflight = this.sessionKeyInflight.get(decoded.sid)
+    if (inflight !== undefined) return inflight
 
+    const registration = this.registerSessionKey(token, decoded)
+      .catch(() => null)
+      .finally(() => {
+        if (this.sessionKeyInflight.get(decoded.sid) === registration) {
+          this.sessionKeyInflight.delete(decoded.sid)
+        }
+      })
+    this.sessionKeyInflight.set(decoded.sid, registration)
+    return registration
+  }
+
+  /** `ensureSessionKey` 的真实登记腿（每个 sid 同时只跑一份，见 `sessionKeyInflight`）。 */
+  private async registerSessionKey(
+    token: string,
+    decoded: { sid: string; userId: string },
+  ): Promise<WalnutTestP256Key | null> {
     const key = generateTestP256Key('session')
     // native AT（ct=miniapp/mobile-app）的设备身份只认 x-device-id header（且须与 AT 绑定设备
     // 一致）；浏览器 AT 只认 DEVICE_ID cookie（多余 header 被忽略）。两条通道都带上。
@@ -606,6 +639,8 @@ export class WalnutApiClient {
     body?: unknown
     headers: Record<string, string>
     ua: string
+    /** 本请求的 AT 快照（root() 传入）；null = 匿名 v3-pre。 */
+    authToken: string | null
   }): Promise<Record<string, string>> {
     const path = stripApiPrefix(input.url, this.apiPrefix, this.apiVersion) || '/'
     const ticketId = this.headerValue(input.headers, 'x-sign-ticket')
@@ -634,10 +669,10 @@ export class WalnutApiClient {
       return {}
     }
 
-    const auth = this.auth
-    if (auth !== null) {
-      const decoded = this.decodeAuth(auth.accessToken)
-      const key = await this.ensureSessionKey(auth.accessToken)
+    const authToken = input.authToken
+    if (authToken !== null) {
+      const decoded = this.decodeAuth(authToken)
+      const key = await this.ensureSessionKey(authToken)
       if (decoded !== null && key !== null) {
         const prepared = prepareSignV3Request(
           requestBase,
@@ -675,11 +710,13 @@ export class WalnutApiClient {
         throw new Error('[api-client] handshake incomplete: aesKey missing')
       }
       const signingUa = this.signingUaFor(headers)
+      const authToken =
+        opts.authToken !== undefined ? opts.authToken : (this.auth?.accessToken ?? null)
       // 已认证 native 载体：v3 的 deviceId 来自 AT 绑定的 x-device-id header（不参与 canonical）。
       const declaredNative = signingUa === MINIAPP_SIGN_UA
       if (
         declaredNative &&
-        this.auth !== null &&
+        authToken !== null &&
         this.headerValue(headers, 'x-device-id') === undefined
       ) {
         headers['x-device-id'] = this.deviceId
@@ -690,6 +727,7 @@ export class WalnutApiClient {
         ...(opts.body === undefined ? {} : { body: opts.body }),
         headers,
         ua: signingUa,
+        authToken,
       })
       Object.assign(headers, signed)
       this._lastSignHeaders = { ...signed }

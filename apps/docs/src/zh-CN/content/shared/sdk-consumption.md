@@ -20,10 +20,10 @@ owner: sdk
 | 包                                       | Web+Desktop                        | miniapp                      | mobile                | 结论                                                                                                                         |
 | ---------------------------------------- | ---------------------------------- | ---------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `@walnut/request`（business）            | 直接（`./axios`）                  | 直接（runtime + axios 胶水） | 直接（`./fetch`）     | 三端已接                                                                                                                     |
-| `@walnut/sign-sdk`                       | 直接                               | 直接                         | 直接                  | 三端已接；`/protocol` `/request` `/response`；v1 / native 已删                                                               |
+| `@walnut/sign-sdk`                       | 直接                               | 直接                         | 直接                  | 三端已接；只暴露 `/protocol` `/response` 两个子路径（v2 请求签 `/request` 不存在）                                           |
 | `@walnut/crypto-sdk`                     | 直接（+ `@walnut/client` 兼容层）  | 直接                         | 直接                  | 三端已接；原语与 `exportKey` helper 的唯一家                                                                                 |
 | `@walnut/auth-sdk`                       | 直接                               | 直接                         | 直接                  | 三端已接；只做会话机制，不含错误码 / 重试 / 清态                                                                             |
-| `@walnut/session-key-sdk`                | 直接                               | 直接                         | 直接                  | 三端已接；每会话 P-256（v3）；`SIGN_V3_MODE` 默认 `off`                                                                      |
+| `@walnut/session-key-sdk`                | 直接                               | 直接                         | 直接                  | 三端已接；每会话 P-256（v3）；`signVersions` 固定 `{accepted:[3],recommended:3,required:true}`                               |
 | `@walnut/device-identity-sdk`            | 直接                               | 直接                         | 直接                  | **三端已收编**；旧 PoP / v1 解包 / RSA 生命周期副本已删或降为 adapter                                                        |
 | `@walnut/storage-sdk`                    | 有效间接（`@walnut/client` vault） | 直接完整                     | 仅 record-v2 AAD 契约 | 三种正确深度，见下节                                                                                                         |
 | `@walnut/error-presentation`（business） | 已接（adapter）                    | 已接（adapter）              | 已接（adapter）       | 三端已接线，端 adapter 只做机械翻译；90 码 BASE + 109 override + 6 变体 + 16 会话终态原因；只依赖 contract；包内 `test` 全绿 |
@@ -59,7 +59,7 @@ owner: sdk
 
 **已知灰区（如实）**：
 
-- `@walnut/session-key-sdk` 保留 40125–40129 的**协议错误词表**与 40128 一次重试（协议级例外，不是动作策略）。
+- `@walnut/session-key-sdk` 保留 40125–40128 的**协议错误词表**、40129 保留词（reserved，不 emit）与 40128 一次重试（协议级例外，不是动作策略）。
 - ~~`@walnut/client/auth-error.ts` 文案层错层~~ **已迁移（C-D3）**：终态固定 `error.message` 现由 `@walnut/error-presentation` 的 `terminal-copy.ts` 单一提供（`getTerminalAuthErrorMessage`，admin `overrides.ts` 消费）；`auth-error.ts` 及无消费者的终态判定导出已删除，终态判定仍归 `@walnut/request`。
 - 错误码的「动作 / 重试 / 清态」归 `@walnut/request`；「用户看到什么」归 `@walnut/error-presentation`；「实际怎么弹 / 怎么跳」归三端 adapter。三者不要互相吞并。
 

@@ -2,7 +2,7 @@
 
 > **历史决策记录**：本文只记录当时的决定与背景；当前签名 / 加密 / 密钥体系与 SDK 分层以 [签名与加密体系](../shared/sign.md) 为准。
 > **现行事实入口**：实现进度、开关默认值与验证边界以 [签名与加密体系](../shared/sign.md) 与 [V3 / pre-auth 验证快照](../reports/round12-v3-validation.md) 为准；本 ADR 的 `Status` 只表示决策生效。
-> **后续取代（最终收尾）**：`SIGN_V2_MODE` 及其 `dual` / `observe` / `off` 回滚档位已在 Round12 收尾删除；v1 不再被接受（缺版本 / 未知版本 → 40112）；v2 是唯一回退版本（`SIGN_V3_MODE` 默认 `off`）。响应签 v3 / 错误壳 / 设备绑定已落盘（默认 `off`）。下文「Round8 `SIGN_V2_MODE` 默认 required」等表述属于当时决策，已被本行取代。
+> **后续取代（2026-12-21，Round14 收口）**：本 ADR 的 **v2 请求签、v2 / v1 双读与回滚档位、响应签模式开关与 `resp-v2` 信封均已删除**。现行：请求签 v3-only（`X-Sign-Version` 只接受 `3`；已认证 `sk1-` / 未登录与 MFA-pending 的 admin·desktop `pk1-`；无 `SIGN_V3_MODE` 等模式 / 回退；40129 reserved、不 emit）；响应签 v3-only（`resp-v3`；无 `RESPONSE_SIGN_ENABLED` / 模式开关；`auth.response-sign.runtime` 1.5.0 只剩 `errorShell` / `anonymous` / `signFree` / `extraPaths`）。当前以 [签名与加密体系](../shared/sign.md) 与 [ADR 0055](./0055-session-p256-v3-request-signing.md) 顶部注记为准；下文 `SIGN_V2_MODE` / `SIGN_V3_MODE` / `resp-v2` / 开关默认值均为当时决策。
 
 **Date:** 2026-12-19
 **Status:** Accepted

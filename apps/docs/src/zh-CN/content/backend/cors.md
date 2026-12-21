@@ -23,7 +23,7 @@ owner: backend
 
 <img src="/images/cors2.png" alt="暴力解决跨域方式二" width="auto" height="100%">
 
-- 3. 后台也嵌入了 express 的[cors](https://github.com/expressjs/cors)中间件。**注意 `allowOrigin` 不能再写成 `*`**：下面这张图是历史写法，在本项目里是坏的 —— 全站走 cookie（`DEVICE_ID` / `SIGN_TICKET` / `CAPJS_TOKEN`）且中间件固定 `credentials: true`，而 CORS 规范里 `Access-Control-Allow-Origin: *` 与「带凭据」**互斥**，浏览器会直接拒绝这种组合的跨源响应（开发下表现为「登录态跨源请求拿不到响应」，线上是静默失效）。
+- 3. 后台也嵌入了 express 的[cors](https://github.com/expressjs/cors)中间件。**注意 `allowOrigin` 不能再写成 `*`**：下面这张图是历史写法，在本项目里是坏的 —— 全站走 cookie（`DEVICE_ID` / `CAPJS_TOKEN`）且中间件固定 `credentials: true`，而 CORS 规范里 `Access-Control-Allow-Origin: *` 与「带凭据」**互斥**，浏览器会直接拒绝这种组合的跨源响应（开发下表现为「登录态跨源请求拿不到响应」，线上是静默失效）。
 
 <img src="/images/cors3.png" alt="暴力解决跨域方式三（历史写法，本项目不用）" width="auto" height="100%">
 

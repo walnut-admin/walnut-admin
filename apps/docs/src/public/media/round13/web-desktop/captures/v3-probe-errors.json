@@ -1,0 +1,943 @@
+{
+  "schema": "round14-v3-error-probe-v1",
+  "startedAt": "2026-12-21T02:56:10.451Z",
+  "finishedAt": "2026-12-21T02:57:01.074Z",
+  "stack": {
+    "backend": "http://127.0.0.1:3001",
+    "commit": "452f51b5a"
+  },
+  "note": "真实 backend + 真实 v3(sk1)/v3-pre(pk1) 签名；受控错误由真实请求头/签名/challenge/撤销构造。无 UI 落点者在 evidence.md 标 network。",
+  "totals": {
+    "scenarios": 35,
+    "matched": 35,
+    "mismatched": []
+  },
+  "results": [
+    {
+      "name": "40125-no-session-key",
+      "category": "40125",
+      "description": "已认证 + MFA 已完成但会话未登记 sk1 → 用未登记 sk1 信封签 GET /system/user/me/profile",
+      "expectedCode": 40125,
+      "expectedReason": "no_session_key",
+      "observedCode": 40125,
+      "observedReason": "no_session_key",
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-lpViLFcmBK9iwPX5.8ObLFbHeL-hykAdB49jywIPiGrKrpHkqAbB5BNOJGhabkWB7dvAKcOa3DeDEyqdlp9rgayS0xAxUp4YAJqwLXw",
+          "X-Timestamp": "1797821773623",
+          "X-Nonce": "26dc03c4d74bcee935b3e88017eaa56a"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40125,
+        "msg": "A new request signing key is required for this session. Retry or sign in again.",
+        "meta": {
+          "reason": "no_session_key"
+        },
+        "requestId": "mxwonynu98fe1ed373",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "v3-session-baseline",
+      "category": "baseline",
+      "description": "登记 sk1 后真实 v3 会话请求成功（对照组）",
+      "expectedCode": 20000,
+      "observedCode": 20000,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.MVP5t0bQiIwe_1qmHi01i8BVUBPOdeCfkoiwRGVEdJ6SvQ0ZXY3JTw_9dvQlGtY0ikxn-1oU8Bm4v2N8ao8_Pg",
+          "X-Timestamp": "1797821773767",
+          "X-Nonce": "17b334cb17904217c316c97d127e6bd7"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 20000,
+        "msg": "Success",
+        "requestId": "mxwonyrscbb6ceb7e2",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "v3-session-response-sign",
+      "category": "response-sign",
+      "description": "v3 会话白名单端点 GET /system/user/lock/read → 20000 且响应带 X-Response-Sign v3 信封（<e-kid>）",
+      "expectedCode": 20000,
+      "observedCode": 20000,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/lock/read",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.VdkEeUJThgc-8pNXUjMx1OmJ2LwHs3PPa7oykpkXjX-tj5swrEBoDSy9kDdz1jpZfw1q8iCBJt73LtnGoqXClg",
+          "X-Timestamp": "1797821773810",
+          "X-Nonce": "fef0b11ba51380738e93761499a1c5ed"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 20000,
+        "msg": "Success",
+        "requestId": "mxwonysz39aceb9f1b",
+        "xResponseSign": "v3.e41616.b418f584b5569dd9cf973b27b8377804049cddc05146f77e1688a6a2a7b0464f"
+      },
+      "note": "X-Response-Sign 前缀=v3.e41…；长度=74"
+    },
+    {
+      "name": "40112-missing-version",
+      "category": "40112",
+      "description": "缺失 X-Sign-Version → 40112（不是 40129、不回退 v2）",
+      "expectedCode": 40112,
+      "observedCode": 40112,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.MVP5t0bQiIwe_1qmHi01i8BVUBPOdeCfkoiwRGVEdJ6SvQ0ZXY3JTw_9dvQlGtY0ikxn-1oU8Bm4v2N8ao8_Pg",
+          "X-Timestamp": "1797821773767",
+          "X-Nonce": "17b334cb17904217c316c97d127e6bd7"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40112,
+        "msg": "Invalid Signature",
+        "requestId": "mxwonyu545617f6da9",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40112-version-2",
+      "category": "40112",
+      "description": "X-Sign-Version: 2（旧 v2 头） → 40112（不是 40129、不回退 v2）",
+      "expectedCode": 40112,
+      "observedCode": 40112,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "2",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.MVP5t0bQiIwe_1qmHi01i8BVUBPOdeCfkoiwRGVEdJ6SvQ0ZXY3JTw_9dvQlGtY0ikxn-1oU8Bm4v2N8ao8_Pg",
+          "X-Timestamp": "1797821773767",
+          "X-Nonce": "17b334cb17904217c316c97d127e6bd7"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40112,
+        "msg": "Invalid Signature",
+        "requestId": "mxwonyun5a73a0cd15",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40112-version-unknown",
+      "category": "40112",
+      "description": "X-Sign-Version: 4（未知版本） → 40112（不是 40129、不回退 v2）",
+      "expectedCode": 40112,
+      "observedCode": 40112,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "4",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.MVP5t0bQiIwe_1qmHi01i8BVUBPOdeCfkoiwRGVEdJ6SvQ0ZXY3JTw_9dvQlGtY0ikxn-1oU8Bm4v2N8ao8_Pg",
+          "X-Timestamp": "1797821773767",
+          "X-Nonce": "17b334cb17904217c316c97d127e6bd7"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40112,
+        "msg": "Invalid Signature",
+        "requestId": "mxwonyv8c16fa316aa",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40126-envelope-invalid",
+      "category": "40126",
+      "description": "X-Sign 信封形态非法（v3.sk1-not-a-valid-envelope）→ 40126 envelope_invalid",
+      "expectedCode": 40126,
+      "expectedReason": "envelope_invalid",
+      "observedCode": 40126,
+      "observedReason": "envelope_invalid",
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-not-a-valid-envelope",
+          "X-Timestamp": "1797821773767",
+          "X-Nonce": "17b334cb17904217c316c97d127e6bd7"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40126,
+        "msg": "Request signature verification failed. Please re-sign and retry.",
+        "meta": {
+          "reason": "envelope_invalid"
+        },
+        "requestId": "mxwonyvo77bb49d984",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40126-signature-invalid",
+      "category": "40126",
+      "description": "合法信封 + 篡改 ECDSA 签名（首字符翻转）→ 40126 signature_invalid",
+      "expectedCode": 40126,
+      "expectedReason": "signature_invalid",
+      "observedCode": 40126,
+      "observedReason": "signature_invalid",
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.AVP5t0bQiIwe_1qmHi01i8BVUBPOdeCfkoiwRGVEdJ6SvQ0ZXY3JTw_9dvQlGtY0ikxn-1oU8Bm4v2N8ao8_Pg",
+          "X-Timestamp": "1797821773767",
+          "X-Nonce": "17b334cb17904217c316c97d127e6bd7"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40126,
+        "msg": "Request signature verification failed. Please re-sign and retry.",
+        "meta": {
+          "reason": "signature_invalid"
+        },
+        "requestId": "mxwonyw3f933c1cda9",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40126-unknown-kid",
+      "category": "40126",
+      "description": "另一把未登记 sk1 的合法信封/签名（kid 不在会话记录）→ 40126 unknown_kid",
+      "expectedCode": 40126,
+      "expectedReason": "unknown_kid",
+      "observedCode": 40126,
+      "observedReason": "unknown_kid",
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-UqAZ1RLR0spDZOYp.laLCgEqg4l1JCbIToCsDu46eY0rXe3bvMrpu3Bpi_EczrGmH2CU7wyqVnM-cIgh11ZQT0nrvDcb47L4N3W9zPw",
+          "X-Timestamp": "1797821773941",
+          "X-Nonce": "1172639425d345556f2a9f7659085694"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40126,
+        "msg": "Request signature verification failed. Please re-sign and retry.",
+        "meta": {
+          "reason": "unknown_kid"
+        },
+        "requestId": "mxwonywl7fcf2b17db",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40126-nonce-invalid",
+      "category": "40126",
+      "description": "X-Nonce 形态非法（非 32 位小写 hex，合法签名后覆写头）→ 40126 nonce_invalid",
+      "expectedCode": 40126,
+      "expectedReason": "nonce_invalid",
+      "observedCode": 40126,
+      "observedReason": "nonce_invalid",
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.xzhpWPJUkf7_IcwP1L8kaqlquNzJ_nRDzP7lFP0K_izmgFv5PWcBqb4RYFFgvpnxdddy1P6OpmhXIM0if-lKag",
+          "X-Timestamp": "1797821773958",
+          "X-Nonce": "zz"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40126,
+        "msg": "Request signature verification failed. Please re-sign and retry.",
+        "meta": {
+          "reason": "nonce_invalid"
+        },
+        "requestId": "mxwonyx26afb68b24c",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40126-timestamp-invalid",
+      "category": "40126",
+      "description": "X-Timestamp 非整数毫秒 → 40126 timestamp_invalid",
+      "expectedCode": 40126,
+      "expectedReason": "timestamp_invalid",
+      "observedCode": 40126,
+      "observedReason": "timestamp_invalid",
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.MVP5t0bQiIwe_1qmHi01i8BVUBPOdeCfkoiwRGVEdJ6SvQ0ZXY3JTw_9dvQlGtY0ikxn-1oU8Bm4v2N8ao8_Pg",
+          "X-Timestamp": "not-a-number",
+          "X-Nonce": "17b334cb17904217c316c97d127e6bd7"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40126,
+        "msg": "Request signature verification failed. Please re-sign and retry.",
+        "meta": {
+          "reason": "timestamp_invalid"
+        },
+        "requestId": "mxwonyxh50893babed",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40113-timestamp-out-of-window",
+      "category": "40113",
+      "description": "合法签名但 X-Timestamp 早于 120s 窗口（10 分钟前）→ 40113（v3 下仍用于越窗）",
+      "expectedCode": 40113,
+      "observedCode": 40113,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.Ww6REGXhEMDyhVlQIBswdDi1gqhv-5bsIYjUOuPGpVct7BiqF-RfOov7Ab88enXiWVe2JB7d5cHgw_xIwj5cBQ",
+          "X-Timestamp": "1797821173987",
+          "X-Nonce": "a475b9977f3d8c56f3f4b311a6f2add0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40113,
+        "msg": "Expired Signature",
+        "requestId": "mxwonyxv0d3c01e1c7",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40126-nonce-replay-first",
+      "category": "baseline",
+      "description": "重放对照组：同一份合法 v3 头第一次发送 → 20000（验签通过后写 nonce）",
+      "expectedCode": 20000,
+      "observedCode": 20000,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.VdpVpGBWue5OAvBXSZLOHqaj8WHtyDvqWX8JedGEViCuXhkq_J3oxVJZcW5464-gcgyXD6eV4RIooaYnt8yMHA",
+          "X-Timestamp": "1797821774001",
+          "X-Nonce": "816288e848ccd9356f3bc4b9b4bf3cf9"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 20000,
+        "msg": "Success",
+        "requestId": "mxwonyy9767234c53d",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40126-nonce-replay-second",
+      "category": "40126",
+      "description": "同一份 v3 头（同 nonce）第二次重放 → 40126 nonce_replay",
+      "expectedCode": 40126,
+      "expectedReason": "nonce_replay",
+      "observedCode": 40126,
+      "observedReason": "nonce_replay",
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.VdpVpGBWue5OAvBXSZLOHqaj8WHtyDvqWX8JedGEViCuXhkq_J3oxVJZcW5464-gcgyXD6eV4RIooaYnt8yMHA",
+          "X-Timestamp": "1797821774001",
+          "X-Nonce": "816288e848ccd9356f3bc4b9b4bf3cf9"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40126,
+        "msg": "Request signature verification failed. Please re-sign and retry.",
+        "meta": {
+          "reason": "nonce_replay"
+        },
+        "requestId": "mxwonyz28699cdd9ce",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40126-preauth-envelope-invalid",
+      "category": "40126",
+      "description": "已认证 + MFA 完成（非 pending）用 pk1 v3-pre 信封 → 40126 preauth_envelope_invalid（meta.pending 说明）",
+      "expectedCode": 40126,
+      "expectedReason": "preauth_envelope_invalid",
+      "observedCode": 40126,
+      "observedReason": "preauth_envelope_invalid",
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.pk1-k1iX4U9sZVBHqg1W.6gV6NjGBcqnk0ueSxb9RLHnRw21CTKtkA6vA0VNseooWy64KZ1w3SelddObD0eLNQpWA5WA1jsNZ7Hg9A4yghg",
+          "X-Timestamp": "1797821774045",
+          "X-Nonce": "2a78a4ca7ceb007f168cd270fec8a0ef"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40126,
+        "msg": "Request signature verification failed. Please re-sign and retry.",
+        "meta": {
+          "reason": "preauth_envelope_invalid",
+          "pending": "session_key_active"
+        },
+        "requestId": "mxwonyzhf69b3864bc",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40127-already-registered",
+      "category": "40127",
+      "description": "已有 active sk1 时再次 POST /auth/session-key/challenge {purpose:register} → 40127 already_registered",
+      "expectedCode": 40127,
+      "expectedReason": "already_registered",
+      "observedCode": 40127,
+      "observedReason": "already_registered",
+      "matched": true,
+      "request": {
+        "method": "POST",
+        "path": "/auth/session-key/challenge",
+        "headers": {},
+        "body": "{\"purpose\":\"register\"}"
+      },
+      "response": {
+        "status": 200,
+        "code": 40127,
+        "msg": "The session signing key is no longer valid. Please sign in again.",
+        "meta": {
+          "reason": "already_registered"
+        },
+        "requestId": "mxwonyzxb199501665",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40128-challenge-invalid",
+      "category": "40128",
+      "description": "POST /auth/session-key/register 带形态合法但不存在的 challengeId → 40128 challenge_invalid",
+      "expectedCode": 40128,
+      "expectedReason": "challenge_invalid",
+      "observedCode": 40128,
+      "observedReason": "challenge_invalid",
+      "matched": true,
+      "request": {
+        "method": "POST",
+        "path": "/auth/session-key/register",
+        "headers": {},
+        "body": "{\"challengeId\":\"sc_00000000000000000000000000000000\",\"kid\":\"sk1-I8q3VsYZyY3H7BAe\",\"alg\":\"ES256\",\"publicKey\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEy_L_kpS3yPLJBLP95OlQvs1EGKD_6eERSb0O5nY80ShMMAB0JBUd8vQonwAfyDKR0y1lL4Q1FF4Hf9p4ePWVbw\",\"signature\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"
+      },
+      "response": {
+        "status": 200,
+        "code": 40128,
+        "msg": "Signing key enrollment verification failed. Please request a new challenge and retry.",
+        "meta": {
+          "reason": "challenge_invalid"
+        },
+        "requestId": "mxwonz0g1d282980cb",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40101-access-token-invalid",
+      "category": "40101",
+      "description": "v3 签名合法但 Authorization 为无效 AT → JWT 层 40101 Access Token Expired",
+      "expectedCode": 40101,
+      "observedCode": 40101,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.Z6P_Pfipwk3JvBRRyvPjYPbt8f0hQjo8_RoeGddUkvIDZTcVkCaTNRPT03aRKWvUFrLIkUDOyrE3RAwF4olNgQ",
+          "X-Timestamp": "1797821774100",
+          "X-Nonce": "6efde0e84a78f9f6008666097a3a05f7"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40101,
+        "msg": "Access Token Expired",
+        "requestId": "mxwonz11202e69f5c1",
+        "xResponseSign": null
+      },
+      "note": "请求头记录只含 X-*；authorization 被替换为 invalid 值，不入证据。"
+    },
+    {
+      "name": "40101-refresh-replay",
+      "category": "baseline",
+      "description": "refresh 换新 AT 后原 v3 请求重放 → 20000（40101 由 refresh 自愈）",
+      "expectedCode": 20000,
+      "observedCode": 20000,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.F8aahv1_PrIrzZd1k9nGOGVJb2sMDDXO57STVmAwa1Vnis-XeNzzJXeKOAwUlJcfM0CfERPH67bbi55OJdkxQQ",
+          "X-Timestamp": "1797821774518",
+          "X-Nonce": "196e6ee3dac9c5202b267c7c6a7b9640"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 20000,
+        "msg": "Success",
+        "requestId": "mxwonzcm99e8db8598",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40120-authz-version-stale",
+      "category": "40120",
+      "description": "INCR 用户授权版本（= 5）后旧 AT 的 av 落后 → 40120 authz version stale",
+      "expectedCode": 40120,
+      "observedCode": 40120,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.GDyriTeSVWsifudDN6At-db-PNkYVNFBf0isXBfwuMtIKcMgubRzJiiV7PebNC75SIHJMK88tEny0DFwAK8sFQ",
+          "X-Timestamp": "1797821774577",
+          "X-Nonce": "155d20ffa9e7520dac0085dff8874c38"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40120,
+        "msg": "Authorization Changed, Please Refresh",
+        "requestId": "mxwonze9d9e37edf59",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40120-refresh-replay",
+      "category": "baseline",
+      "description": "refresh 后新 AT（av=5）→ 原 v3 请求重放 20000",
+      "expectedCode": 20000,
+      "observedCode": 20000,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.hNCcHFQgW8vNCRmhLOTwmu2hFbj4gZxdBdfLOMCf46oFcOkpKPRomdamILY-iVnWhxY4uO_buON8AKToiCcFAQ",
+          "X-Timestamp": "1797821775227",
+          "X-Nonce": "330cb299abae70f07a27fac945798d8d"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 20000,
+        "msg": "Success",
+        "requestId": "mxwonzwc86f8432741",
+        "xResponseSign": null
+      },
+      "note": "refresh 后新 AT 的 av=5；重放 20000（40120 由 refresh 自愈）"
+    },
+    {
+      "name": "40127-revoke-endpoint",
+      "category": "baseline",
+      "description": "v3 签名 DELETE /auth/session-key（真实撤销会话 sk1）→ 20000",
+      "expectedCode": 20000,
+      "observedCode": 20000,
+      "matched": true,
+      "request": {
+        "method": "DELETE",
+        "path": "/auth/session-key",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.bogrGAhvaNYgpQVwj4i2BncmLWdpBTccbGRVD_DJd26QGNdn0B3d2921LhkRT0MAHhP0TdtBi6yYijmodJyMoA",
+          "X-Timestamp": "1797821775267",
+          "X-Nonce": "7bfa04805b037b4a2db14231bbeb850f"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 20000,
+        "msg": "Success",
+        "requestId": "mxwonzxf21e7653f1e",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40127-key-state-revoked",
+      "category": "40127",
+      "description": "sk1 已撤销后继续用旧 key 发 GET /system/user/me/profile → 40127 key_state_revoked",
+      "expectedCode": 40127,
+      "expectedReason": "key_state_revoked",
+      "observedCode": 40127,
+      "observedReason": "key_state_revoked",
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.sk1-I8q3VsYZyY3H7BAe.ZxksbJQsLZGANQWSZneXCScd3jC1zBcIBk9xsZKHgceqWsIFjH3jPwpHs-dpbOxFg-b1449KA67oC6gktmC5jg",
+          "X-Timestamp": "1797821775295",
+          "X-Nonce": "7c10f75beac182fd2912a19a73c2edfe"
+        }
+      },
+      "response": {
+        "status": 200,
+        "code": 40127,
+        "msg": "The session signing key is no longer valid. Please sign in again.",
+        "meta": {
+          "reason": "key_state_revoked"
+        },
+        "requestId": "mxwonzy8a8e11e60d0",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40128-pop-invalid",
+      "category": "40128",
+      "description": "fresh 会话拿到真实 challenge 后提交被篡改的 PoP 签名 → 40128 pop_invalid",
+      "expectedCode": 40128,
+      "expectedReason": "pop_invalid",
+      "observedCode": 40128,
+      "observedReason": "pop_invalid",
+      "matched": true,
+      "request": {
+        "method": "POST",
+        "path": "/auth/session-key/register",
+        "headers": {},
+        "body": "{\"challengeId\":\"sc_8dedd836b4460234a3f6d5cb6b85a3d7\",\"kid\":\"sk1-Ev80szHWGz8kZcNk\",\"alg\":\"ES256\",\"publicKey\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErr9ZExqxUYaPD9e8W_IN6hmhXd7PC6ouExAI4yusElBNlP6o8Ot9fFWSSGJ57TcnW_RNBPfE3GfaJddnhUGoKA\",\"signature\":\"wqQqo6S8rmUi_jKdmphi004EcGN2Tqmd_u1aUy40DxzgdIwJuiKkrtySKvP7pHzzGwOZPM_wmJIRh2uJZj-ctw\"}"
+      },
+      "response": {
+        "status": 200,
+        "code": 40128,
+        "msg": "Signing key enrollment verification failed. Please request a new challenge and retry.",
+        "meta": {
+          "reason": "pop_invalid"
+        },
+        "requestId": "mxwooct9dcf69501e3",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40128-challenge-used",
+      "category": "40128",
+      "description": "同一一次性 challenge 第二次提交（已被 take / 用掉）→ 40128 challenge_invalid",
+      "expectedCode": 40128,
+      "expectedReason": "challenge_invalid",
+      "observedCode": 40128,
+      "observedReason": "challenge_invalid",
+      "matched": true,
+      "request": {
+        "method": "POST",
+        "path": "/auth/session-key/register",
+        "headers": {},
+        "body": "{\"challengeId\":\"sc_8dedd836b4460234a3f6d5cb6b85a3d7\",\"kid\":\"sk1-Ev80szHWGz8kZcNk\",\"alg\":\"ES256\",\"publicKey\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErr9ZExqxUYaPD9e8W_IN6hmhXd7PC6ouExAI4yusElBNlP6o8Ot9fFWSSGJ57TcnW_RNBPfE3GfaJddnhUGoKA\",\"signature\":\"-0GM-NS7ReQjExRzJ4T83ilCiiKTY8zYkpgzFbwDLs05jIbuKdaOC2C0hsw1uQgTAeMDBkfvgVC-Y_ualT1itQ\"}"
+      },
+      "response": {
+        "status": 200,
+        "code": 40128,
+        "msg": "Signing key enrollment verification failed. Please request a new challenge and retry.",
+        "meta": {
+          "reason": "challenge_invalid"
+        },
+        "requestId": "mxwoocu31f5dc0026f",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40126-preauth-signature-invalid",
+      "category": "40126",
+      "description": "匿名 v3-pre：合法 pk1 信封 + 篡改 ECDSA 签名 → 40126 preauth_signature_invalid",
+      "expectedCode": 40126,
+      "expectedReason": "preauth_signature_invalid",
+      "observedCode": 40126,
+      "observedReason": "preauth_signature_invalid",
+      "matched": true,
+      "request": {
+        "method": "POST",
+        "path": "/auth/opaque/user/login/start",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.pk1-X78jOJzEUjvNcZcv.AbHPNGaj7tjdzOzspA_pHeLM5NKWFfwdy8SZKm5CX_I43_5bBlK6SYl57NrED01egygQSeCxsEOkR8aNEJbSQQ",
+          "X-Timestamp": "1797821792236",
+          "X-Nonce": "79bea6e448f50605e4d06b6ede3137bd"
+        },
+        "body": "{\"userName\":\"e2e-probe-no-such-user\",\"start\":\"e2e-probe-invalid-start\"}"
+      },
+      "response": {
+        "status": 200,
+        "code": 40126,
+        "msg": "Request signature verification failed. Please re-sign and retry.",
+        "meta": {
+          "reason": "preauth_signature_invalid"
+        },
+        "requestId": "mxwood0td6cf0decfc",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40126-preauth-key-unknown",
+      "category": "40126",
+      "description": "匿名 v3-pre：用另一把未登记 pk1 的合法信封签名 → 40126 preauth_key_unknown",
+      "expectedCode": 40126,
+      "expectedReason": "preauth_key_unknown",
+      "observedCode": 40126,
+      "observedReason": "preauth_key_unknown",
+      "matched": true,
+      "request": {
+        "method": "POST",
+        "path": "/auth/opaque/user/login/start",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.pk1-vDakESCAzvW5UZn3.iJSANEPjGaRQrJtw8-5XDBnAsg3WkO8VlcgfrzEOCWDhKZIYmHQLTtpJBS4bHjC5Kt6hx_-_QVXXdMF7o_qDxA",
+          "X-Timestamp": "1797821792261",
+          "X-Nonce": "c7d6cc4d5a03b8ff276443ce6d813acd"
+        },
+        "body": "{\"userName\":\"e2e-probe-no-such-user\",\"start\":\"e2e-probe-invalid-start\"}"
+      },
+      "response": {
+        "status": 200,
+        "code": 40126,
+        "msg": "Request signature verification failed. Please re-sign and retry.",
+        "meta": {
+          "reason": "preauth_key_unknown"
+        },
+        "requestId": "mxwood1i0fab4368ad",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40126-preauth-nonce-replay-first",
+      "category": "baseline",
+      "description": "匿名 v3-pre 重放对照组：合法签名第一次发送（业务层因不存在账号/无效 start 拒绝，但签名已通过并写 nonce）→ 非 40126",
+      "expectedCode": 40103,
+      "observedCode": 40103,
+      "matched": true,
+      "request": {
+        "method": "POST",
+        "path": "/auth/opaque/user/login/start",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.pk1-X78jOJzEUjvNcZcv.Fjo6_JkLexvLvqSgKN7xsFq592ydBQnSP5Jl6juAVxlboVs35QXeENLeqtqOrqqxdSM0r3Xa7Y8jS5XEgHjmWg",
+          "X-Timestamp": "1797821792278",
+          "X-Nonce": "168404872019d60adddb087d198cdd5e"
+        },
+        "body": "{\"userName\":\"e2e-probe-no-such-user\",\"start\":\"e2e-probe-invalid-start\"}"
+      },
+      "response": {
+        "status": 200,
+        "code": 40103,
+        "msg": "Invalid Username or Password",
+        "requestId": "mxwood1z4923fc5dba",
+        "xResponseSign": null
+      },
+      "note": "签名通过即写 nonce；业务码取决于 OPAQUE 登录入口对无效入参的响应（非签名错误）"
+    },
+    {
+      "name": "40126-preauth-nonce-replay-second",
+      "category": "40126",
+      "description": "同一份 v3-pre 头（同 nonce）重放 → 40126 preauth_nonce_replay",
+      "expectedCode": 40126,
+      "expectedReason": "preauth_nonce_replay",
+      "observedCode": 40126,
+      "observedReason": "preauth_nonce_replay",
+      "matched": true,
+      "request": {
+        "method": "POST",
+        "path": "/auth/opaque/user/login/start",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.pk1-X78jOJzEUjvNcZcv.Fjo6_JkLexvLvqSgKN7xsFq592ydBQnSP5Jl6juAVxlboVs35QXeENLeqtqOrqqxdSM0r3Xa7Y8jS5XEgHjmWg",
+          "X-Timestamp": "1797821792278",
+          "X-Nonce": "168404872019d60adddb087d198cdd5e"
+        },
+        "body": "{\"userName\":\"e2e-probe-no-such-user\",\"start\":\"e2e-probe-invalid-start\"}"
+      },
+      "response": {
+        "status": 200,
+        "code": 40126,
+        "msg": "Request signature verification failed. Please re-sign and retry.",
+        "meta": {
+          "reason": "preauth_nonce_replay"
+        },
+        "requestId": "mxwoodgeebe9e94083",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40112-preauth-version-2",
+      "category": "40112",
+      "description": "匿名 v3-pre 请求带旧 X-Sign-Version: 2 → 40112（不是 40129）",
+      "expectedCode": 40112,
+      "observedCode": 40112,
+      "matched": true,
+      "request": {
+        "method": "POST",
+        "path": "/auth/opaque/user/login/start",
+        "headers": {
+          "X-Sign-Version": "2",
+          "X-Sign": "v3.pk1-X78jOJzEUjvNcZcv.hBF3niQ5X_PAjKBKlCgnJObP5Qls2nh39hySrJtPCbTkiZwaoiceeBJ8uoDf1luI02q-Wqx916FrF9uCJ68jcQ",
+          "X-Timestamp": "1797821792827",
+          "X-Nonce": "0f879bde323a29e10fb2b1d41571909a"
+        },
+        "body": "{\"userName\":\"e2e-probe-no-such-user\",\"start\":\"e2e-probe-invalid-start\"}"
+      },
+      "response": {
+        "status": 200,
+        "code": 40112,
+        "msg": "Invalid Signature",
+        "requestId": "mxwoodh8e79772bfa5",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "40125-preauth-key-required",
+      "category": "40125",
+      "description": "新设备只完成 /system/device/initial、未登记 pk1，用随机 pk1 签 v3-pre → 40125 preauth_key_required",
+      "expectedCode": 40125,
+      "expectedReason": "preauth_key_required",
+      "observedCode": 40125,
+      "observedReason": "preauth_key_required",
+      "matched": true,
+      "request": {
+        "method": "POST",
+        "path": "/auth/opaque/user/login/start",
+        "headers": {
+          "X-Sign-Version": "3",
+          "X-Sign": "v3.pk1-mpfLln1eSX0QROg2.ep7gT9smijAA3jPfkHqbPBSe8FcAj4x9Ek3TT64TOpYrqEvH07XRLyOKrE57gBoBXIv40YyzrKLde9QJjzqPcw",
+          "X-Timestamp": "1797821792918",
+          "X-Nonce": "8bbb1538d7b9e982dafe16adbfe21196"
+        },
+        "body": "{\"userName\":\"e2e-probe-no-such-user\",\"start\":\"e2e-probe-invalid-start\"}"
+      },
+      "response": {
+        "status": 200,
+        "code": 40125,
+        "msg": "A new request signing key is required for this session. Retry or sign in again.",
+        "meta": {
+          "reason": "preauth_key_required"
+        },
+        "requestId": "mxwoodjr26b00f109e",
+        "xResponseSign": null
+      }
+    },
+    {
+      "name": "42900-device-initial-rate-limit",
+      "category": "42900",
+      "description": "同一 realIp 60s 内第 5 次 POST /system/device/initial → 42900（真实限流桶）",
+      "expectedCode": 42900,
+      "observedCode": 42900,
+      "matched": true,
+      "request": {
+        "method": "POST",
+        "path": "/system/device/initial",
+        "headers": {},
+        "body": "{\"deviceInfo\":{},\"hardwareInfo\":{},\"sr\":{\"height\":1080,\"width\":1920},\"vp\":{\"height\":900,\"width\":1600},\"private\":false}"
+      },
+      "response": {
+        "status": 200,
+        "code": 42900,
+        "msg": "Too Many Requests"
+      },
+      "note": "attempts=[{\"attempt\":1,\"status\":200,\"code\":20000,\"msg\":\"Success\"},{\"attempt\":2,\"status\":200,\"code\":20000,\"msg\":\"Success\"},{\"attempt\":3,\"status\":200,\"code\":20000,\"msg\":\"Success\"},{\"attempt\":4,\"status\":200,\"code\":20000,\"msg\":\"Success\"},{\"attempt\":5,\"status\":200,\"code\":42900,\"msg\":\"Too Many Requests\"}]；deviceId 不入库（仅清理）"
+    },
+    {
+      "name": "40111-forged-cap-cookie",
+      "category": "40111",
+      "description": "真实 sk1 v3 签名请求 + 用测试服务端 cookie secret 签名的畸形 CAPJS_TOKEN（值非 cap.js 形态）→ CAP guard 40111；随后 refreshCapToken 换真凭据重放同一请求 → 20000",
+      "expectedCode": 40111,
+      "observedCode": 40111,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "code": 40111,
+        "msg": "Bot Verify Failed"
+      },
+      "note": "请求头由 WalnutProtocolClient 现签（真实 sk1）；CAPJS_TOKEN 为伪造签名 cookie；不伪造响应。"
+    },
+    {
+      "name": "40111-replay-with-real-cap",
+      "category": "baseline",
+      "description": "换真 CAP 凭据后重放同一请求 → 20000（40111 可自愈）",
+      "expectedCode": 20000,
+      "observedCode": 20000,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "code": 20000
+      }
+    },
+    {
+      "name": "40129-reserved-no-emit",
+      "category": "40129",
+      "description": "40129 仅保留 contract 枚举与异常类（WalnutAdminExceptionSignVersionUnsupported），server 生产代码无 throw 路径；旧 v2 头实测回 40112（见 40112-version-2 / 40112-preauth-version-2）",
+      "expectedCode": 40129,
+      "matched": true,
+      "request": {
+        "method": "GET",
+        "path": "/system/user/me/profile",
+        "headers": {}
+      },
+      "response": {
+        "status": 0
+      },
+      "note": "not-emitted-by-design：此条为枚举/可达性证据，不是 40129 响应；真实旧版本头响应见 40112 场景。"
+    }
+  ]
+}

@@ -164,10 +164,11 @@ docker compose -f apps/e2e/docker-compose.yml down -v
    `.env.keys`）。prepare-db 把它整份复制成 seed 的 env（0600、seed 一结束就删）—— OPAQUE 口令
    必须与后端同一把密钥，只给数据库几项不够。
 3. **workspace 包的双格式 dist 已构建**：`pnpm build`（同一次 `tsdown` 产出 CJS 与 ESM 两套产物
-   —— `@walnut/utils` 的 `dist/sign-raw.{cjs,js}` 与 `@walnut/contract` 的 `dist/index.{cjs,js}`）。
-   `lib/protocol/sign-raw.ts` / `contract.ts` 经 **`require` 条件**消费 `dist/*.cjs`（这是 E2E
-   自己的 Node 原生执行腿）；后端 stage 进程以 ESM 消费 `dist/*.js`（见 ADR 0033）。缺了会在
-   webServer 启动时炸成 180s 超时；preflight 现在会提前以退出码 2 报出并给修复命令。
+   —— `@walnut/contract` 的 `dist/index.{cjs,js}` 等）。`lib/protocol/contract.ts` 经 **`require` 条件**
+   消费 `dist/*.cjs`（这是 E2E 自己的 Node 原生执行腿）；`lib/protocol/sign-v3.ts` 用
+   `@walnut/sign-sdk/protocol` 组装 v3 / v3-pre canonical 并用 Node P-256 签名；后端 stage 进程以 ESM
+   消费 `dist/*.js`（见 ADR 0033）。缺了会在 webServer 启动时炸成 180s 超时；preflight 现在会提前
+   以退出码 2 报出并给修复命令。
 4. stage 产物已构建：`apps/server/dist-stage`（`pnpm --filter @walnut/server build:stage`，产物是
    ESM：`type: module` 由 `apps/server/package.json` 决定）与 `apps/admin/dist-staging`
    （`pnpm walnut build:stage`）。
@@ -176,6 +177,9 @@ docker compose -f apps/e2e/docker-compose.yml down -v
    3011–3015 / 4181–4185 —— 后端、socket.io、静态代理）。复用已在监听的进程时见下面
    「复用已在监听的进程」（`E2E_REUSE_SERVER=1`，preflight 会改查「可达 + 身份」）。
 7. Node >= 24.24.0、pnpm >= 12（根 `package.json` 的 engines）。
+8. **协议客户端走 v3-only**：`lib/protocol/client.ts` 的 `bootstrap()` 登记设备级 `pk1-`；未登录 /
+   MFA-pending 用 `pk1-` 的 v3-pre，登录后按需懒登记 `sk1-` 走 v3（`/auth/session-key/{challenge,register,status}`
+   为 SignFree）；`X-Sign-Version` 只发 `3`，没有 v2 请求头或回退。
 
 > `apps/server/env-local/.env.e2e`（prepare-db 的迁移通道文件）含数据库口令：写入时是 `0600`，
 > 文件头也写了「勿提交」，且迁移一结束就删。**Windows 上 Node 的 `mode` 基本不生效**（NTFS

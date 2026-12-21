@@ -247,6 +247,10 @@ for (const v of variantRows) {
   )
 }
 md.push('')
+md.push(
+  '> **v3-only 语义**：`40112` 只由 `X-Sign-Version` 缺失 / `2` / 未知触发（v2 请求签已删）；`40113` 为 v3 时间窗越界；`40125`（缺会话 key → `sessionKeyHeal`）、`40126`（信封 / 签名 / nonce 无效 → 只重签）、`40113` 为静默自愈；`40127` 终态重登；`40128` 按 business 报错；`40129` 仅保留枚举 / **reserved（不再 emit；`X-Sign-Version: 2` 头实测 → `40112`）**，行内文案仅保留回退。见 [影像归档 · 后续⑧](/content/errors/evidence#web-v3)。',
+)
+md.push('')
 md.push('## 与 `@walnut/request` 的分工')
 md.push('')
 md.push(

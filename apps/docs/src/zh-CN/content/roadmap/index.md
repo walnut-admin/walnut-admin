@@ -30,12 +30,12 @@ owner: lead
 | ------------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 契约         | `@walnut/contract`                       | 签名头 / canonical 常量 / 响应白名单 / 错误码 / Device ID 判据唯一真源                                                                                          |
 | 密码学原语   | `@walnut/crypto-sdk`                     | AES-GCM、RSA-OAEP、P-256、HMAC、HKDF、编码、`exportKey` helper；WebCrypto + 纯 JS 兜底                                                                          |
-| 签名协议     | `@walnut/sign-sdk`                       | `/protocol`（v2 canonical 委托 utils + v3 / v3-pre / PoP / nonce / UA）、`/request`（v2 请求签）、`/response`（响应签）；**v1 / native / request-signer 已删**  |
-| 会话密钥     | `@walnut/session-key-sdk`                | 每会话 P-256 生命周期（登记 / PoP / rotate / revoke）；三套端已接；`SIGN_V3_MODE` 默认 `off`                                                                    |
+| 签名协议     | `@walnut/sign-sdk`                       | `/protocol`（v3 / v3-pre / PoP / nonce / UA；含 v2 canonical wire body 归一 helper）、`/response`（`resp-v3` / kResp / kRespDevice / HMAC）；`/request` 不存在  |
+| 会话密钥     | `@walnut/session-key-sdk`                | 每会话 P-256 生命周期（登记 / PoP / rotate / revoke）；三套端已接；`signVersions` 固定 `{accepted:[3],recommended:3,required:true}`                             |
 | 设备身份     | `@walnut/device-identity-sdk`            | Device ID / 设备 RSA / PoP / R2-B；**三套端已收编**，旧 PoP / v1 解包 / RSA 生命周期副本已删                                                                    |
 | 认证会话机制 | `@walnut/auth-sdk`                       | 会话记录、version、刷新单飞、签名材料协调、清理、step-up 事件；三套端已接                                                                                       |
 | 存储         | `@walnut/storage-sdk`                    | 记录 v2 / AAD / keyring / rotation 核心；**三端有效消费**：miniapp 完整直接、admin 经 `@walnut/client` vault 间接、mobile 只消费 record-v2 AAD（Keystore 保根） |
-| 业务请求层   | `@walnut/request`（business，不是 SDK）  | 响应码策略、重试 / 重放预算、陈旧守卫、step-up、响应验签编排、40125–40129 动作；三套端接入                                                                      |
+| 业务请求层   | `@walnut/request`（business，不是 SDK）  | 响应码策略、重试 / 重放预算、陈旧守卫、step-up、响应验签编排、40125–40128 动作（40129 reserved）；三套端接入                                                    |
 | 错误表现策略 | `@walnut/error-presentation`（business） | 90 码 BASE + 三套端 override + 变体 + 会话终态 + 纯函数 resolver；**三端已接入**（adapter 机械翻译）；包内 `test` 全绿；影像见 [错误码总览](/content/errors/)   |
 | 日志与可观测 | 未建包（候选目录 `logging`）             | 另线；见 [日志与可观测 SDK 路线图](./logging-sdk)                                                                                                               |
 
@@ -52,14 +52,14 @@ owner: lead
 
 ## 5. 暂缓项与触发条件（跨载体）
 
-| 项                                                          | 处置                                          | 触发条件                                    |
-| ----------------------------------------------------------- | --------------------------------------------- | ------------------------------------------- |
-| DPoP / RFC 9421 / mTLS / 非对称响应签                       | 暂不立项（保持 X-Sign v2 / v3 + HMAC 响应签） | 跨域重放、第三方 API 或合规要求             |
-| 日志与可观测 SDK                                            | 另线                                          | 见 [日志与可观测 SDK 路线图](./logging-sdk) |
-| 通用 `auth-flow` / `auth-core` 框架                         | 不做；机制由 `auth-sdk` + `request` 承担      | 出现真实第二消费者                          |
-| `session-key-runtime（候选）` / `auth-capabilities（候选）` | P2/P3 候选，未建包（C 审计；不强行抽取）      | 三端组合重复达到抽取阈值 / 真实第二消费者   |
-| 设备 key 绑定 / 设备证明（Play Integrity / App Attest）     | P2 暂缓                                       | 真实对抗数据 / 合规要求                     |
-| 应用商店发布 / iOS                                          | 暂不做；Android debug APK 侧载                | 运营决策                                    |
+| 项                                                          | 处置                                               | 触发条件                                    |
+| ----------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------- |
+| DPoP / RFC 9421 / mTLS / 非对称响应签                       | 暂不立项（保持 X-Sign v3 + HMAC `resp-v3` 响应签） | 跨域重放、第三方 API 或合规要求             |
+| 日志与可观测 SDK                                            | 另线                                               | 见 [日志与可观测 SDK 路线图](./logging-sdk) |
+| 通用 `auth-flow` / `auth-core` 框架                         | 不做；机制由 `auth-sdk` + `request` 承担           | 出现真实第二消费者                          |
+| `session-key-runtime（候选）` / `auth-capabilities（候选）` | P2/P3 候选，未建包（C 审计；不强行抽取）           | 三端组合重复达到抽取阈值 / 真实第二消费者   |
+| 设备 key 绑定 / 设备证明（Play Integrity / App Attest）     | P2 暂缓                                            | 真实对抗数据 / 合规要求                     |
+| 应用商店发布 / iOS                                          | 暂不做；Android debug APK 侧载                     | 运营决策                                    |
 
 ## 6. 相关
 

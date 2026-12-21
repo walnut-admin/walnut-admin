@@ -7,7 +7,7 @@
 > **2026-12-19 Round4 状态**：**admin（`./axios`）、mobile-app（`./fetch`）、miniapp（`createBusinessRuntime` + axios 胶水）三端已默认接入**；
 > **Round7**：admin / miniapp 旧拦截器与 `USE_LEGACY_INTERCEPTORS` 回滚窗口已**删除**，本包是唯一管线。`@walnut/auth-sdk` 已落地并实现 `SessionPort`
 > （admin / miniapp / mobile adapter 注入），本包**不 import `@walnut/auth-sdk`**；**C2 收敛（2026-12-20）**：响应签纯协议（kResp / kRespDevice / resp-v3 raw / envelope / HMAC 比对）收归 `@walnut/sign-sdk/response`；`src/response-sign.ts` 是 request 内**唯一**可 import `@walnut/sign-sdk` 的文件，且只允许 `/response` 子路径（旧的「仅 response-sign 可 import 5 个 crypto 原语」例外已删除；本包不直接依赖 `@walnut/crypto-sdk`）；不 import 签名编排 / session / transport / 状态（边界测试守护）。`40122` 已裁决为 capability 保留会话，同端新设备默认 `replace`。
-> **响应签 v3-only（Round14 task-155）**：runtime 恒发 `X-Response-Sign-Version: 3` 与 `X-Nonce`；验签只接受 `v3.<e-kid>.<64hex>`（`resp-v3` + METHOD + 归一化 path + nonce + status + body hash），v2 信封 / v2 raw 已删除；**没有** `responseSignAccept` / `ResponseSignAcceptMode` / `mode` 参数。共享白名单 + v3 会话请求缺头 / 验签失败 → 40099 `response-signature`（不 refresh / 不重签 / 不清态 / 不重试）；匿名 / sign-free 设备层与错误壳是可选层（带头必验、验不过 fail-closed；缺头走原流程）。
+> **响应签 v3-only**：runtime 恒发 `X-Response-Sign-Version: 3` 与 `X-Nonce`；验签只接受 `v3.<e-kid>.<64hex>`（`resp-v3` + METHOD + 归一化 path + nonce + status + body hash），v2 信封 / v2 raw 已删除；**没有**客户端响应签模式 / accept / `mode` 参数。共享白名单 + v3 会话请求缺头 / 验签失败 → 40099 `response-signature`（不 refresh / 不重签 / 不清态 / 不重试）；匿名 / sign-free 设备层与错误壳是可选层（带头必验、验不过 fail-closed；缺头走原流程）。
 > **Round7 功能**：`responseSign` 端口（响应验签 fail-closed `40099 / response-signature`）、`wireBody` 归一、`X-Sign-Ticket` 重放编排；miniapp / mobile 的 `POST /security/sign/reset` 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}`（mobile 另 `notify:'none'`；reset 40119 无 `challengeId`，不进通用 step-up）。
 > 决策见 [ADR 0052](../../../apps/docs/src/zh-CN/content/adr/0052-client-business-request-layer-and-business-group.md) / [ADR 0053](../../../apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
 >
@@ -41,7 +41,7 @@ apps/admin（UI：路由/通知/弹窗/store/i18n/登录协议/业务 API 函数
 
 - **依赖** `@walnut/contract`（码 / 路由常量 / ResponseBase）、`@walnut/utils`（`http-envelope` 纯函数）、
   `@walnut/http`（仅 `./axios` 入口）、**`@walnut/sign-sdk/response`（仅 `src/response-sign.ts`：kResp / kRespDevice / resp-v3 raw / envelope / epoch / HMAC 比对纯函数；`@walnut/contract/response-sign` 仍拥有白名单与 resp-v3 raw；边界测试守护）**。**不依赖** Vue / Naive UI / vue-router / Pinia / vue-i18n / `@walnut/client` /
-  认证/会话 SDK（`@walnut/auth-sdk` 由端适配器注入，不在本包 import）/ 签名编排（`signBrowserSessionV2` 等）/ session / transport / 状态 / `apps/*`。
+  认证/会话 SDK（`@walnut/auth-sdk` 由端适配器注入，不在本包 import）/ 签名编排（v3 签名由 `SignerPort` 注入）/ session / transport / 状态 / `apps/*`。
 - **core 零 axios / 零 DOM**：`code-policy / endpoints / envelope / request-state / errors / end-session / runtime` 不 import axios、
   `@walnut/http` 或 DOM 全局；`src/axios.ts` 只接触 `@walnut/http` 与 axios 类型，`src/fetch.ts` 只用可注入的
   `FetchLike` / `AbortController`（缺省时读标准 `globalThis.fetch` / `AbortController`，不依赖 DOM 对象模型）。
@@ -111,7 +111,7 @@ getAppAxios().request({ url, _walnut: { policy: { response: 'raw', auth: 'none',
 | `40126`（Sign v3）                                    | `resign`                                                                       | 只重签（新 ts + new nonce，重新走 prepare/sign）1 次；不失效 / 不重取材料、不换 key、不降级、不清态；耗尽只 notify + 抛错 |
 | `40127`（Sign v3）                                    | `terminal(session-key-revoked, no revoke)`                                     | 清 key + 清会话 → 登录页（不自动重试、不降级）                                                                            |
 | `40128`（Sign v3）                                    | `business`                                                                     | ensure 内部已重试一次；业务请求层只 notify + 抛错，不自动重试 / 不清态                                                    |
-| `40129`（Sign v3）                                    | `signVersionFallback`                                                          | 仅 auto：`signVersionFallback.fallbackToV2()`（查 status 切 v2）→ 重放 1 次；force/required / 耗尽 → notify + 抛错        |
+| `40129`（Sign v3，reserved）                          | `business`                                                                     | 保留错误词表；服务端不 emit，无 v2 回退（不重放、不清态）                                                                 |
 | `40102` 非 rotate                                     | `terminal(refresh-expired, no revoke)`                                         | 单飞清态 → 回调                                                                                                           |
 | **`40102` + `meta.revokeReason='rotate'`**            | **`refreshRace`**                                                              | **不清、不 revoke、不 notify、不重放**（refresh 原语内部重试一次；仍抛出则原样抛）                                        |
 | `40121`                                               | `terminal(client-mismatch, revoke)`                                            | best-effort 撤 RT → 清 → 回调                                                                                             |
@@ -164,8 +164,7 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
   `afterSuccess`（字段解密）、`recoverCrypto`（40011/40012：**改重放用的 state**，返回 true 才重放）。
 - `CapPort` / `StepUpPort` / `DeviceResetPort`：挑战求解 / 二次验证 / 设备重置（单飞在 admin 旧 helper）；40119 `meta` 的
   契约校验解析在 `sensitive-challenge.ts`（admin 另映射 VerifyAuth 组件词表；native 用来渲染 step-up 指引页）。
-- `SessionKeyHealPort`（`sessionKeyHeal.ensure()`，40125）/ `SignVersionFallbackPort`（`signVersionFallback.fallbackToV2()`，
-  40129）：Sign v3 会话 key 升级 / 版本回退端口，由组合根注入（`@walnut/session-key-sdk` manager + 端版本选择）；
+- `SessionKeyHealPort`（`sessionKeyHeal.ensure()`，40125）：Sign v3 会话 key 升级端口，由组合根注入（`@walnut/session-key-sdk` manager）；40129 为 reserved，没有版本回退端口 / v2 回退；
   缺省 = 不做对应动作（只 notify + 抛错）。40126 的 `resign` 不需要端口（runtime 直接用同一 signer 重新 prepare/sign）。
 - `EffectPorts`：`notify`、`onSessionExpired`、`onMfaRequired`、`onMfaVerifyFailed`、`onAccountLocked`、
   `onForbidden`（返回 true = 已处理，runtime 不再 toast）、`onCapabilityDenied`、`onTransportError`、`telemetry`。

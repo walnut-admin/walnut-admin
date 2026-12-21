@@ -245,6 +245,13 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
     const tokensB = await performHttpOpaqueLogin(apiB, app, fixture!)
     apiB.setAuth(tokensB)
     await apiB.seedMfaVerifiedCache(fixture!.userId)
+    // 首次 root() 会先懒登记 sk1；跨设备锁定后 LockGuard 会拦 session-key 的 challenge/register
+    // （它们不 LockFree），届时再登记就晚了（回退 v3-pre → 40126）。按真实客户端顺序：
+    // 登录后先完成 sk1 登记，再由设备 A 置锁。
+    expect(
+      await apiB.ensureTestSessionKey(tokensB.accessToken),
+      'device B sk1 warm-up',
+    ).not.toBeNull()
 
     try {
       // 偏好：security + 密码 + 跨设备

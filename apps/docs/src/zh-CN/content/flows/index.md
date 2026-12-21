@@ -96,9 +96,9 @@ flowchart TD
 
 ## 证据覆盖与未采集（如实口径）
 
-- **已采影像**：共 **146 张 / 70 个码**（Web+Desktop 114 / miniapp 16 / mobile 16；`source`: `real` 80 / `injected-response` 62 / `page-render` 4）。68 个有 UI 的生产码**全部已采**；P3 修后的 32 张 toast 与 native `40118` 已重采；F5 会话终态 5 码已去 WebSocket stub 在真实 socket 下重采。
-- **覆盖明细**：三套端登录 / MFA / 首页与设备页；Web 32 个 toast 注入码、5 条 not-allowed 触发链、`40114` / `40115` / `40116` / `40117` / `40118` / `40119` / `40605`；QR 登录 + 设备一键登录 15 码；会话终态 5 码 banner（真实 socket 重采）；WebAuthn、QR 跨端成功、邮箱 OTP、忘记密码完整重置 7 张。逐图 / 来源 / 未采项见 [影像归档](/content/errors/evidence#coverage)。
-- **未采集 + 原因**：`40111`/`42900` 触发链、`40099 response-signature`、`40125–40129` v3 自愈、OAuth 成功回调 / OTP 自动注册（app realm）/ Desktop loopback 真握手 / Electron 原生确认框、native `40114`、mobile `40119`、视频。详见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，均标注原因与可替代证据，**不用 mock 截图冒充真实 UI**。
+- **已采影像**：共 **167 项 / 76 个码**（Web+Desktop 135 / miniapp 16 / mobile 16；`source`: `real` 98 / `injected-response` 62 / `page-render` 4 / `real-tampered` 3，含后续⑧ network capture）。68 个有 UI 的生产码**全部已采**；P3 修后的 32 张 toast 与 native `40118` 已重采；F5 会话终态 5 码已去 WebSocket stub 在真实 socket 下重采；后续⑧ 在 v3-only 下重采登录 / MFA / 首页 + 40099 / 40127 真实失败图，并为 40112 / 40113 / 40125 / 40126 / 40101 / 40120 补真实网络证据。
+- **覆盖明细**：三套端登录 / MFA / 首页与设备页；Web 32 个 toast 注入码、5 条 not-allowed 触发链、`40114` / `40115` / `40116` / `40117` / `40118` / `40119` / `40605`；QR 登录 + 设备一键登录 15 码；会话终态 5 码 banner（真实 socket 重采）；WebAuthn、QR 跨端成功、邮箱 OTP、忘记密码完整重置 7 张；后续⑧ v3 真端（40112 / 40113 / 40125 / 40126 / 40127 / 40128 / 40099 / 40101 / 40120 / 40111 / 42900，40129 reserved 不产生）。逐图 / 来源 / 未采项见 [影像归档](/content/errors/evidence#coverage)。
+- **未采集 + 原因**：`40125 no_session_key` 分歧自愈（F-V3-1，未修）、`40128` 真实 UI、`40011` / `40012` 换钥重签、OAuth 成功回调 / OTP 自动注册（app realm）/ Desktop loopback 真握手 / Electron 原生确认框、native `40114`、mobile `40119`、miniapp/mobile v3 真端回归（DevTools / AVD 未启动）、视频。详见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，均标注原因与可替代证据，**不用 mock 截图冒充真实 UI**。
 
 ## 相关
 

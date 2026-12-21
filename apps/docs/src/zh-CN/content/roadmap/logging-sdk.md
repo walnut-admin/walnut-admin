@@ -115,7 +115,7 @@ owner: lead
 | 服务端       | `apps/server` 新 module/controller                                                                  | `POST` 客户端日志 ingest：DTO 校验、大小 / 条数 / 频率限制、来源与鉴权、二次脱敏、保留 / 清理、查询；接入 winston                            | 不建第二套日志平台；匿名登录前日志单独评估；DB 迁移如涉及另批                                        |
 | 可选 sink    | Sentry / 后续 OTel / 云 RUM                                                                         | 通过 transport / sink 端口接入                                                                                                               | 不在 core 硬编码第三方；不替换 Sentry 的异常 / replay                                                |
 
-> 签名的边界：**请求签名 SDK 已以 `@walnut/sign-sdk` 试点落地**（仅 canonical 组装 + HMAC + 协议头；见
+> 签名的边界：**请求签名 SDK 已以 `@walnut/sign-sdk` 试点落地**（v3 / v3-pre canonical + ES256 验签 / PoP + `resp-v3` 协议头；见
 > [四端客户端 JSSDK 路线图](./client-sdk.md) §3.3）；**风控模块 SDK 仍不建**。日志 SDK 与签名 SDK 独立。
 > 认证只向日志发结构化事件（枚举 + reason，**无 token**）；日志订阅 auth 事件，不反向依赖。
 
@@ -306,7 +306,7 @@ export interface CreateLoggerOptions {
 | 用户反馈附带本地日志包              | **登记**                                         | 有用户反馈渠道与隐私同意 / 删除流程后；参考 Logan 触发式                                                               |
 | OpenTelemetry 格式桥接              | **登记**                                         | 后端 tracing 体系明确采用 OTel，或需要对接云观测；MVP 不预埋复杂抽象                                                   |
 | 独立日志平台 / 看板采购             | **暂缓**                                         | 先自建薄 ingest + 现有 Sentry；数据量或运营需求证明不足时再评估                                                        |
-| 请求签名 SDK / 风控模块 SDK         | 签名 SDK 已试点落地；风控 SDK **登记（不立项）** | 签名只收口 canonical 组装 + HMAC + 协议头（`@walnut/sign-sdk`，2026-12-19）；风控见 [client-sdk](./client-sdk.md) §3.3 |
+| 请求签名 SDK / 风控模块 SDK         | 签名 SDK 已试点落地；风控 SDK **登记（不立项）** | 签名只收口 canonical 组装 / ES256 签名 / PoP / 协议头（`@walnut/sign-sdk`）；风控见 [client-sdk](./client-sdk.md) §3.3 |
 | 浏览器扩展 / dev-only 本地落盘工具  | **不做（产品遥测）/ 可作开发诊断**               | 仅 dev、显式开关、脱敏、短期；不作为生产遥测依据                                                                       |
 
 ## 8. 未决决策（需 lead / 所有者拍板）

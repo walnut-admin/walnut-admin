@@ -5,7 +5,7 @@ owner: lead
 
 # 桌面端（desktop）路线图
 
-> **最终收尾（当前事实）**：desktop 共用 admin 构建，因此继承 v2 唯一回退、v3 / v3-pre / 响应签 v3（默认 `off`）、设备身份 SDK 三端收编、server legacy 删除与错误码表现层（三端已接；设备页 / 40102 / 40117 / 40118 / 40119）。Round12 最终 E2E 已跑真 Electron 壳登录 / 数据页（0 failures）；安装包 / 自动更新 / LNA / SmartScreen 仍是人工门禁。详见 [签名与加密体系](/content/shared/sign)、[SDK 消费矩阵](/content/shared/sdk-consumption) 与 [路线图总览](./index)。
+> **当前事实**：desktop 共用 admin 构建，因此继承请求签 v3-only（已认证 `sk1-` / 未登录与 MFA-pending `pk1-` 的 v3-pre；无版本模式、无 v2 回退，40129 reserved）与响应签 v3-only（`resp-v3`；`auth.response-sign.runtime` 1.5.0 只有 `errorShell` / `anonymous` / `signFree` / `extraPaths`）、设备身份 SDK 三端收编与错误码表现层（三端已接；设备页 / 40102 / 40117 / 40118 / 40119）。真 Electron 壳登录 / 数据页 E2E 已跑；安装包 / 自动更新 / LNA / SmartScreen 仍是人工门禁。详见 [签名与加密体系](/content/shared/sign)、[SDK 消费矩阵](/content/shared/sdk-consumption) 与 [路线图总览](./index)。
 
 > **定位**：`apps/desktop` Electron 薄壳的载体路线图。壳加载 admin 构建产物，承载既有登录协议；
 > 它不复制业务面。**2026-12-16 实现（ADR 0043）**：`admin-desktop` 允许域已扩为
@@ -23,7 +23,7 @@ owner: lead
 > NSIS 0.2.8 实际安装到 `D:\walnut-verify\installed-final`、loopback `47822` 与诊断页实测）；剩下的是真实更新首 tag、OS / LNA /
 > SmartScreen 人工验收与分发收口；壳保持薄，不要重写登录协议，也不要在壳里新造会话或权限判定。
 >
-> **Round12 最终状态（已提交本分支，PR #49 待合并；未发布）**：desktop 共用 `apps/admin/dist`，因此 **v3 已登录请求**、**pre-auth 未登录 `v3-pre` / `pk1-`** 与 **错误码表现层（三端已接）** 随 admin 构建继承（`x-client-type` 仍由 loopback 纠正为 `admin-desktop`）；desktop 不独立依赖 SDK、不单独接 `session-key-sdk`。**Round12 最终 E2E 已跑真 Electron 壳登录 / 数据页（0 failures）**；桌面安装包 / loopback 深链 / 自动更新 / SmartScreen 不在该次 E2E 内，仍是人工门禁；不能把 admin 单测 / Web 真实 HTTP 证据写成「桌面安装版已验证」。`SIGN_V3_MODE` 默认 `off`；详见 [Round12 验证快照](../reports/round12-v3-validation.md)。
+> **Round12 时点记录（历史快照；当前口径见本页顶部）**：desktop 共用 `apps/admin/dist`，因此 **v3 已登录请求**、**pre-auth 未登录 `v3-pre` / `pk1-`** 与 **错误码表现层（三端已接）** 随 admin 构建继承（`x-client-type` 仍由 loopback 纠正为 `admin-desktop`）；desktop 不独立依赖 SDK、不单独接 `session-key-sdk`。真 Electron 壳登录 / 数据页 E2E 已跑；桌面安装包 / loopback 深链 / 自动更新 / SmartScreen 仍是人工门禁；不能把 admin 单测 / Web 真实 HTTP 证据写成「桌面安装版已验证」。详见 [Round12 验证快照](../reports/round12-v3-validation.md)。
 >
 > **2026-12-19 Round5 追记**：**RSA 四端复核确认只有 Web / Desktop 走设备 RSA + 浏览器签名 + 字段级信封**，miniapp / mobile 走 TLS + per-session `signKey`；desktop 复用 admin 产物，无第二套 RSA 代码（[四端覆盖矩阵](/content/shared/sign)）。admin 侧已**删除旧装 RSA 迁移 / 开关 / 旧 PEM 双读**，只保留新装 non-extractable 唯一路径（`479026ec`）；**R1 已落地**（`2d0f8b16`：`/security/sign/initial`、`/security/sign/aes-key`、`/security/rsa/public-key` 收窄 `admin-web` / `admin-desktop` + 非 AuthFlow Public 声明端 enforce；desktop 的 loopback `x-client-type: admin-desktop` 在允许集内）；**R1b 候选** `/auth/keys`、`/shared/ali/sts`；锁屏 `@DecryptRequest` 不盲目收窄；`x-client-type` 仍是自报、R2 匿名公钥覆盖不变；R2–R4 保留，**未单独跑真实 desktop E2E**。Round5 三段录屏包含 desktop（24.93s，[视频页](../monorepo/four-end-video-demos.md)）；**真实多标签 / 真实后端新装唯一路径 E2E、真实安装版完整登录回归、自动更新 / SmartScreen 仍为未做 / 人工门禁**（win-unpacked ≠ 安装版）。
 >

@@ -157,7 +157,7 @@ CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动
 它是**覆盖**而不是追加：只要解析出非空数组，内置列表就整体让位 —— 想额外放行一个源，要把原来那些
 源一起写进去。
 
-**不要写 `*`**：本项目全站走 cookie（`DEVICE_ID` / `SIGN_TICKET` / `CAPJS_TOKEN`）且中间件固定
+**不要写 `*`**：本项目全站走 cookie（`DEVICE_ID` / `CAPJS_TOKEN`）且中间件固定
 `credentials: true`，而 CORS 规范里 `Access-Control-Allow-Origin: *` 与凭据**互斥** —— 浏览器会
 直接拒绝这种组合的跨源响应（开发下表现为「登录态跨源请求拿不到响应」，线上是静默失效）。
 真配了 `*`，`CorsMiddleware` 启动时会打一条 warn，但**浏览器那侧照拒**：能修的地方在 env，

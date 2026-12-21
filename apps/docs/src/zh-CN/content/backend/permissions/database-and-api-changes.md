@@ -76,7 +76,7 @@ owner: backend
 | 面              | 现行口径                                                                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | RT 通道         | 浏览器 / 桌面走 cookie；原生端（miniapp / mobile）走 body / header；登录、刷新、登出统一由服务端校验                         |
-| 登录 / 刷新响应 | AT / RT + `sessionKey`（v2 签名根）；`exportKey` 只在客户端产生，服务端不返回                                                |
+| 登录 / 刷新响应 | AT / RT + `sessionKey`（仅响应签 `kResp` 的 HKDF ikm；不参与请求签）；`exportKey` 只在客户端产生，服务端不返回               |
 | 会话管理        | `GET /auth/sessions`（可按 `realm` 过滤）、`DELETE /auth/sessions/:sid`、全端登出；权威是 RT 现役行 + 会话键                 |
 | 刷新与轮换      | RT 行级轮换；旧 RT 重放按 reuse detection 处理；绝对 TTL 到点 40123                                                          |
 | MFA / step-up   | 40119 → 敏感验证 → 一次性 `X-Sign-Ticket`（约 45s）→ 重放原请求；详见 [MFA](./mfa) 与 [签名与加密体系](/content/shared/sign) |
@@ -88,7 +88,7 @@ owner: backend
 
 - 安全策略默认值、模式（observe / enforce）与例外统一在 **Policy Center**（`/system/policy-center`）；env 只保留启动级 kill switch 与基础设施配置。
 - 环境变量清单与分类以 `apps/server/libs/config` 的 env 注册表为准；治理决策见 [ADR 0046](/content/adr/0046-backend-env-config-governance)。
-- 签名开关（`SIGN_V3_MODE`、`auth.response-sign.runtime`）与默认值见 [签名与加密体系](/content/shared/sign)；不要在本页或代码外另抄默认值。
+- 签名协议 v3-only（请求 v3 / v3-pre，响应 `resp-v3`）；`auth.response-sign.runtime`（catalog 1.5.0）只有 `errorShell` / `anonymous` / `signFree` / `extraPaths` 四个非模式扩展，没有版本 / 模式开关；详见 [签名与加密体系](/content/shared/sign)。
 
 ## 5. 真源矩阵 {#truth-source-matrix}
 

@@ -39,8 +39,8 @@ const commit =
 const matrix = JSON.parse(readFileSync(MATRIX, 'utf8')) as MatrixFile
 
 interface IndexedItem extends MediaItem {
-  /** 派生字段：`video` = 关键流程短视频；其余为静态截图（`evidenceType` 保持原值） */
-  type: 'image' | 'video'
+  /** 派生字段：`video` = 短视频；`capture` = network/console/text 证据文件；其余为静态截图（`evidenceType` 保持原值） */
+  type: 'image' | 'video' | 'capture'
   files: string[]
   sha256: string[]
   bytes: number[]
@@ -62,7 +62,18 @@ const items: IndexedItem[] = ITEMS.map((item) => {
     bytes.push(statSync(abs).size)
     files.push(file)
   }
-  return { ...item, type: item.evidenceType === 'video' ? 'video' : 'image', files, sha256, bytes }
+  return {
+    ...item,
+    type:
+      item.evidenceType === 'video'
+        ? 'video'
+        : ['network', 'console', 'text'].includes(item.evidenceType)
+          ? 'capture'
+          : 'image',
+    files,
+    sha256,
+    bytes,
+  }
 })
 
 const captured = items.filter((item) => item.status === 'captured')
@@ -112,7 +123,7 @@ const coverage = {
   notCaptured: items.filter((item) => item.status === 'not-captured'),
   notCapturedGroups: NOT_CAPTURED,
   sources: Object.fromEntries(
-    (['real', 'injected-response', 'page-render'] as const).map((source) => [
+    (['real', 'injected-response', 'page-render', 'real-tampered'] as const).map((source) => [
       source,
       items.filter((item) => item.status === 'captured' && item.source === source).length,
     ]),
@@ -159,6 +170,8 @@ const index = {
         'apps/e2e/tests/media/round13-media-auth.spec.ts 重跑（后续⑦：独立匿名忘记密码完整重置 7 张 + 邮箱 OTP 登录回归；不再依赖 OTP 登录后登出；57c853cb admin 构建）',
       'round13-media-final2-web':
         'apps/e2e/tests/media/round13-media-final.spec.ts 会话终态用例重跑（后续⑦：去掉 WebSocket stub/阻断，真实 socket.io 连接收到 FORCE_QUIT 仍保留 code-specific banner；57c853cb admin 构建）',
+      'round14-v3-web':
+        'apps/e2e/tests/media/round14-media-v3.spec.ts + apps/e2e/scripts/round14-v3/probe-v3-errors.ts（default profile，真实 3001/4173；v3-only 真端登录/MFA 重采、40125–40128/40112/40113/40099/40101/40120/40111/42900 真实触发）',
       'round12-v3-full':
         'verification-artifacts/2026-12-21-round12/e2e/final（Web/off、Desktop、Miniapp、Mobile）',
     },

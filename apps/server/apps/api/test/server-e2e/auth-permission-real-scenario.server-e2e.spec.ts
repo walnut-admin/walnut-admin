@@ -11,7 +11,7 @@ import {
   WalnutAdminConstAppResponseCode,
 } from '@walnut/contract'
 import { generate } from 'otplib'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { clearOtpAbuseKeys, readVerifyCode } from './helpers/app-users'
 import {
   installScenarioFetchClose,
@@ -24,6 +24,7 @@ import { ServerE2eApiClient } from './helpers/client'
 import { serverE2eIdentity } from './helpers/const'
 import { nativeCodeOf, ServerE2eNativeClient } from './helpers/native-client'
 import { countDevDbRunKeys, createHarnessPgClient, createHarnessRedisClient } from './helpers/setup'
+import { clearServerE2eThrottlerState } from './helpers/throttle'
 
 /**
  * 真实场景认证/权限模拟（真实子进程 + 真实 HTTP + 真实 PG/Redis）。
@@ -388,6 +389,13 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
     pg = await createHarnessPgClient()
     redis = await createHarnessRedisClient()
     matrix = await seedAuthScenario({ identity, pg, redis })
+  })
+
+  // v3-only 后每次新登录都要登记 sk1（challenge/register 各 20 次/60s/IP）；本 spec 跨用例复用
+  // 少数设备槽 IP，登录数 30+ → 桶会在后段打满（42900 → 退 v3-pre → 40126 mfa_not_pending）。
+  // 与 integration spec 的 clearThrottlerState 同口径，每用例前清本轮限流桶（不碰业务数据）。
+  beforeEach(async () => {
+    await clearServerE2eThrottlerState(redis, identity.cachePrefix)
   })
 
   afterEach(async () => {

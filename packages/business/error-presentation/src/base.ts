@@ -626,7 +626,7 @@ export const ERROR_PRESENTATION_BASE: Readonly<Record<number, ErrorPresentationR
   },
 
   // ── 认证：Sign v3 会话密钥（40125–40129）────────────────────────────────────────────
-  // 40125 / 40126 / 40129 由 request 自愈（ensure / 重签 / 回退 v2），成功无 UI；
+  // 40125 / 40126 由 request 自愈（ensure / 重签），成功无 UI；40129 保留枚举、不再产生（reserved）；
   // 40127 非 rotation 是终态（见上），rotation 是 variant silent；40128 是 business。
   [Code.UNAUTHORIZED_SESSION_KEY_REQUIRED]: {
     actions: ['silent'],
@@ -658,7 +658,7 @@ export const ERROR_PRESENTATION_BASE: Readonly<Record<number, ErrorPresentationR
   [Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED]: {
     actions: ['silent'],
     severity: 'info',
-    evidence: 'production',
+    evidence: 'reserved',
     group: 'auth-signature',
     copy: messageCopy(
       'errors.signVersion.unsupported',

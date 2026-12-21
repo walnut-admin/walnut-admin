@@ -260,7 +260,7 @@ admin 只在 `ADMIN_CODE_OVERRIDES.message` 里消费它，保持 `error.message
 | `login-intent-qr`（40050–40057）                                                   | 8    | inline / inline                                                                                          | tag `login-intent`；页面状态机承接                                                                |
 | `login-intent-device`（40060–40066）                                               | 7    | inline / inline                                                                                          | 仅 Web/Desktop 产生；tag `login-intent`                                                           |
 | `auth-refresh`（40101、40120）                                                     | 2    | silent / silent                                                                                          | request 自愈 refresh                                                                              |
-| `auth-signature`（40112、40113、40125、40126、40128、40129）                       | 6    | silent / silent（40128 toast / inline）                                                                  | 自愈 / 重签 / 回退 / 换 challenge；40128 是 business                                              |
+| `auth-signature`（40112、40113、40125、40126、40128、40129）                       | 6    | silent / silent（40128 toast / inline）                                                                  | 自愈 / 重签 / 换 challenge；40128 是 business；40129 保留枚举不产生                               |
 | `auth-session`（40100、40102、40109、40121、40123、40124、40127）                  | 7    | toast/inline；终态 → login                                                                               | 40100 drill-only（不登出）；其余 `once` + `session-ended`（见 §4 / §5）                           |
 | `auth-credential`（40103、40104、40107、40108、40110、40137）                      | 6    | toast / inline                                                                                           | 40110 drill-only；40137 tag `realm-conflict`                                                      |
 | `auth-wechat`（40131–40136）                                                       | 6    | inline / inline（Web → toast）                                                                           | tag `wechat-legacy`；40136 另 tag `realm-conflict`                                                |
@@ -316,7 +316,7 @@ pnpm exec oxfmt --check packages/business/error-presentation
   `src/resolve.test.ts`（fallback / 优先级 / locked / 冻结 / variant）、`src/session-end.test.ts`（13 reason + 6 code + 恶意 meta）、
   `src/validate.test.ts`（校验器正反例 + 敏感扫描）、`__tests__/boundary.drift.test.ts`（纯数据边界扫描）、
   `__tests__/registration.drift.test.ts`（登记面）。
-- 真实表读数：**90 码**（80 production + 10 drill-only）、**109 override**（web 8 / miniapp 51 / mobile 50 / all 0）、
+- 真实表读数：**90 码**（79 production + 10 drill-only + 1 reserved）、**109 override**（web 8 / miniapp 51 / mobile 50 / all 0）、
   **locked 10**、**once 6**、**16 个 session-end reason**。
 
 ## 9. 登记面（照 `packages/business/README.md §5`）
@@ -417,7 +417,7 @@ pnpm exec oxfmt --check packages/business/error-presentation
 | 40126 | UNAUTHORIZED_SESSION_KEY_INVALID             | auth-signature      | production | none                                           | none                                           | none                                           |
 | 40127 | UNAUTHORIZED_SESSION_KEY_REVOKED             | auth-session        | production | page · `login` · terminal                      | page · `login` · terminal                      | page · `login` · terminal                      |
 | 40128 | UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID   | auth-signature      | production | toast                                          | inline                                         | inline                                         |
-| 40129 | UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED        | auth-signature      | production | none                                           | none                                           | none                                           |
+| 40129 | UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED        | auth-signature      | reserved   | none                                           | none                                           | none                                           |
 | 40131 | UNAUTHORIZED_WECHAT_CODE_INVALID             | auth-wechat         | production | toast                                          | inline                                         | inline                                         |
 | 40132 | UNAUTHORIZED_WECHAT_UPSTREAM_REJECTED        | auth-wechat         | production | toast                                          | inline                                         | inline                                         |
 | 40133 | UNAUTHORIZED_WECHAT_BINDING_CONFLICT         | auth-wechat         | production | toast                                          | inline                                         | inline                                         |

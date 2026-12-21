@@ -5,7 +5,7 @@ owner: lead
 
 # 浏览器端（admin-web）路线图
 
-> **最终收尾（当前事实）**：v2 是唯一回退；v3 / v3-pre / 响应签 v3 已落盘、开关默认 `off`；设备身份 SDK 三端收编、server legacy 已删；错误码表现层 `@walnut/error-presentation` 已接三端（40117 CAP 回退、40118 锁屏、40102 原因、40606/40607 设备页、40114/15 落点）。详见 [签名与加密体系](/content/shared/sign)、[SDK 消费矩阵](/content/shared/sdk-consumption) 与 [路线图总览](./index)。
+> **当前事实**：请求签 v3-only（已认证 `sk1-` / 未登录与 MFA-pending `pk1-` 的 v3-pre；无版本模式、无 v2 回退，40129 reserved）；响应签 v3-only（`resp-v3`、恒发 `X-Response-Sign-Version: 3` + `X-Nonce`；`auth.response-sign.runtime` 1.5.0 只有 `errorShell` / `anonymous` / `signFree` / `extraPaths`）；设备身份 SDK 三端收编；错误码表现层 `@walnut/error-presentation` 已接三端（40117 CAP 回退、40118 锁屏、40102 原因、40606/40607 设备页、40114/15 落点）。详见 [签名与加密体系](/content/shared/sign)、[SDK 消费矩阵](/content/shared/sdk-consumption) 与 [路线图总览](./index)。
 
 > **定位**：`apps/admin` 浏览器 SPA 的载体路线图。它是管理员与普通用户共用的 Web 入口（2026-12-16
 > 起承载 `admin + app` 双 realm），不是 C 端独立站点。共享前置、realm 与 clientType 的口径见

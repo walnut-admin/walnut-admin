@@ -6,6 +6,8 @@
 >
 > 现行总览看 [签名与加密体系](../shared/sign.md)；决策与取舍看 [ADR 0055](../adr/0055-session-p256-v3-request-signing.md)。
 >
+> **已被取代（2026-12-21）**：本页是 Round12 时点快照 —— 文中 `SIGN_V3_MODE` 默认 `off`、v2 生产默认 / 唯一回退、`resp-v3` 默认 `off`、40129 回退与 `/request` 子路径均为当时状态。现行请求签 / 响应签均 v3-only（无模式开关、无 v2 回退、40129 reserved、sign-sdk 只暴露 `/protocol` `/response`）；以 [签名与加密体系](../shared/sign.md) 与 [ADR 0055](../adr/0055-session-p256-v3-request-signing.md) 顶部注记为准。
+>
 > **最终收尾补记（本页是 21:20 时点快照，以下事项随后已变，以 [签名与加密体系](../shared/sign.md)、[ADR 0056](../adr/0056-device-identity-sdk.md) 与代码为准）**：
 >
 > - server legacy 已删除：v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 缺失 / 未知 → 40112；v2 是唯一回退版本。

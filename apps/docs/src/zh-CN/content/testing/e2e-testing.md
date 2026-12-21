@@ -66,7 +66,7 @@ pnpm walnut e2e:affected -- --json   # 只打印受影响 project 计划（PR �
 ## 真实协议与 helper
 
 - **登录**：`lib/ui.ts#loginViaUI` 走真实 UI（CAP + MFA），`lib/protocol/client.ts` 是真实 fetch 协议客户端；协议登录与 UI 登录不能互相替代。
-- **签名 / 设备**：E2E 使用真实 Sign v2 / v3、v3-pre、设备 RSA PoP、响应签；唯一的 `SIGN_USER_AGENT` 真源在 `lib/protocol/sign.ts`（`playwright.config.ts` 与 `newBrowserContext` 必须 import 同一份）。
+- **签名 / 设备**：E2E 使用真实 Sign v3（已登录 `sk1-`）/ v3-pre（未登录 / MFA-pending `pk1-`）、设备 RSA PoP、响应签（v3-only，无 v2 请求头）；protocol 客户端在 `lib/protocol/client.ts` 里登记 `pk1-`、按需懒登记 `sk1-`（`lib/protocol/sign-v3.ts`）；唯一的 `SIGN_USER_AGENT` 真源在 `lib/protocol/sign.ts`（`playwright.config.ts` 与 `newBrowserContext` 必须 import 同一份）。
 - **设备 IP**：每个协议客户端 / 用例一个独立 `127/8` 地址（`uniqueLocalIp()`），`POST /system/device/initial` 每 realIp 限流；`bootstrap()` 撞 42900 会换地址重放。
 - **TOTP**：`lib/totp-step.ts#freshTotpCode` 避免同一 30s 时间步重复用码；服务端 `claimTotpTimeStep` 防重放不削弱。
 - **封包观测**：`captureEnvelopes` / `waitForEnvelope` 等 helper 统一断言真实 envelope；spec 不使用固定 `waitForTimeout`。

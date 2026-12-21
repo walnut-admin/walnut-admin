@@ -2,7 +2,7 @@
 docType: error-code
 owner: auth
 sizeException: 'true'
-sizeReason: '三套端影像归档：146 项 / 70 码 + 未采集清单'
+sizeReason: '三套端影像归档：167 项 / 76 码 + 未采集清单'
 ---
 
 # 错误码影像归档
@@ -14,17 +14,17 @@ sizeReason: '三套端影像归档：146 项 / 70 码 + 未采集清单'
 
 ## 覆盖速览 {#coverage}
 
-| 端          | 已采证据（要点）                                                                                                                                                                                                                                                                   | 已采错误码                                                                                           |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Web+Desktop | 登录 / 首页 / 数据页 / 重登；设备封禁 4 步 + 锁定 3 步；32 toast 注入 + 5 not-allowed 触发链；`40114` `40115`；登录入口 3 张；QR / 设备一键登录 15 码 inline；会话终态 5 码 banner（真实 socket 重采）；`40605` 自愈失败；WebAuthn / QR 跨端成功 / 邮箱 OTP；忘记密码完整重置 7 张 | 70 码（详见 [扩覆盖](#web-expansion)、[后续③](#web-final)、[后续⑤](#web-auth)、[后续⑦](#web-auth2)） |
-| miniapp     | 登录 / MFA / 首页 / 签名恢复；设备封禁 / 锁定；`40102` banner；`40118` / `40115` / `40119`                                                                                                                                                                                         | `40102` `40115` `40118` `40119` `40606` `40607`                                                      |
-| mobile      | 登录 / MFA / 首页 / 资料 / 签名恢复；设备封禁 / 锁定；`40102` banner；`40118` / `40115`                                                                                                                                                                                            | `40102` `40115` `40118` `40606` `40607`                                                              |
+| 端          | 已采证据（要点）                                                                                                                                                                                                                                                                                                                                                            | 已采错误码                                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Web+Desktop | 登录 / 首页 / 数据页 / 重登；设备封禁 4 步 + 锁定 3 步；32 toast 注入 + 5 not-allowed 触发链；`40114` `40115`；登录入口 3 张；QR / 设备一键登录 15 码 inline；会话终态 5 码 banner（真实 socket 重采）；`40605` 自愈失败；WebAuthn / QR 跨端成功 / 邮箱 OTP；忘记密码完整重置 7 张；后续⑧ v3 登录 / MFA 重采 + 40112–40128 / 40099 / 40101 / 40120 / 40111 / 42900 真实证据 | 76 码（详见 [扩覆盖](#web-expansion)、[后续③](#web-final)、[后续⑤](#web-auth)、[后续⑦](#web-auth2)、[后续⑧](#web-v3)） |
+| miniapp     | 登录 / MFA / 首页 / 签名恢复；设备封禁 / 锁定；`40102` banner；`40118` / `40115` / `40119`                                                                                                                                                                                                                                                                                  | `40102` `40115` `40118` `40119` `40606` `40607`                                                                        |
+| mobile      | 登录 / MFA / 首页 / 资料 / 签名恢复；设备封禁 / 锁定；`40102` banner；`40118` / `40115`                                                                                                                                                                                                                                                                                     | `40102` `40115` `40118` `40606` `40607`                                                                                |
 
-> 影像合计 **146 项 / 70 个码**（Web+Desktop 114 / miniapp 16 / mobile 16）；`source`（按 item）：`real` 80 / `injected-response` 62 / `page-render` 4。68 个有 UI 生产码**全部已采**（`uiRequiredNotCaptured` 为空；其中 21 个由后续③补采）；仅变体有 UI 的 `40117` / `40119` 已采；`drill-only` 10 码不伪造 UI。后续⑤新增 14 项、后续⑦新增 7 项均为 `real`，无新增码。
+> 影像合计 **167 项 / 76 个码**（Web+Desktop 135 / miniapp 16 / mobile 16）；`source`（按 item）：`real` 98 / `injected-response` 62 / `page-render` 4 / `real-tampered` 3。68 个有 UI 生产码**全部已采**（`uiRequiredNotCaptured` 为空；其中 21 个由后续③补采）；仅变体有 UI 的 `40117` / `40119` 已采；`drill-only` 10 码不伪造 UI。后续⑤新增 14 项、后续⑦新增 7 项均为 `real`；后续⑧新增 21 项（18 `real` / 3 `real-tampered`），新覆盖 40112 / 40113 / 40125 / 40126 / 40101 / 40120（→ 76 码）。
 
 设备封禁 / 锁定的三套端逐图见 [设备禁用 / 锁定流程](/content/flows/device-banned)；本页其余章节只列错误码与认证流程影像。
 
-**来源 run**（`index.json.sourceRun`，逐项见索引）：`round13-media-web`（基础登录 / 设备 / 错误码）、`recapture-web`（P3 旧图重采）、`final-web`（QR / 设备登录 / 40605 / 会话终态）、`auth-web`（WebAuthn / QR 跨端成功 / 邮箱 OTP）、`auth2-web`（后续⑦：忘记密码 7 张 + OTP 回归）、`final2-web`（后续⑦：会话终态 5 码真实 socket 重采）、`round13-media-miniapp` / `round13-media-mobile`（及 `-recapture-*`）、`round12-v3-full`（既有真栈）。
+**来源 run**（`index.json.sourceRun`，逐项见索引）：`round13-media-web`、`recapture-web`、`final-web`、`auth-web` / `auth2-web`、`final2-web`、`round14-v3-web`（后续⑧）、`round13-media-miniapp` / `round13-media-mobile`（及 `-recapture-*`）、`round12-v3-full`。
 
 ## Web+Desktop
 
@@ -67,7 +67,7 @@ sizeReason: '三套端影像归档：146 项 / 70 码 + 未采集清单'
 #### A. 32 个 Web toast 类码（`source: injected-response`）
 
 - **机制**：`page.route` 只把真实 `POST /api/system/user/list` 的响应替换为 canonical 错误壳 `{data:null,code,msg,requestId}`（`msg` 取服务端 `zh_CN/response.json`）；随后完全走应用自己的 `request → @walnut/error-presentation → 全局 WMessage toast`。**不是 mock 页面 / 不是测试替身**。
-- **覆盖（32）**：`40000 40001 40002 40003 40099 40104 40105 40106 40107 40108 40122 40128 40131 40132 40133 40134 40135 40136 40137 40300 40400 40401 40609 40610 40667 42901 50000 50001 50002 50300 50301 50302`。每码一张 `web-desktop/errors/toast-<code>.png`（`index.json`：`flow: toast-injected`），`capture-log` 记录每码的实际 toast 文案（= canonical `msg`）。
+- **覆盖（32）**：`40000–40003`、`40099`、`40104–40108`、`40122`、`40128`、`40131–40137`、`40300`、`40400`、`40401`、`40609`、`40610`、`40667`、`42901`、`50000–50002`、`50300–50302`。每码一张 `web-desktop/errors/toast-<code>.png`，`capture-log` 记录每码的实际 toast 文案（= canonical `msg`）。
 - 代表（其余 29 张按同法采集，见索引）：
 
   | `40000` 请求参数错误                                              | `40105` 无访问权限                                                | `50000` 服务器内部错误                                            |
@@ -105,12 +105,12 @@ sizeReason: '三套端影像归档：146 项 / 70 码 + 未采集清单'
 
 ### 后续③：剩余 21 个 UI 码（QR / 设备一键登录 · 会话终态 · 40605）{#web-final}
 
-> 来源 run：`round13-media-final-web`（`apps/e2e/tests/media/round13-media-final.spec.ts`；default 栈 3001/4173 + 当前 admin 构建）。28 个新 item：`real` 3（真实开启能力后的入口 / 等待态）+ `injected-response` 25（只替换真实请求的响应壳，msg 取服务端 `zh_CN/response.json`；request → error-presentation → 页面状态机 / 路由全是应用自身）。原始记录：`media/artifacts/capture-log-web-final-*.json` 与 `media/logs-final/web-final-*.log`。
+> 来源 run：`round13-media-final-web`（`apps/e2e/tests/media/round13-media-final.spec.ts`；default 栈 3001/4173 + 当前 admin 构建）。28 个新 item：`real` 3（真实开启能力后的入口 / 等待态）+ `injected-response` 25（只替换真实请求的响应壳，msg 取服务端 `zh_CN/response.json`；request → error-presentation → 页面状态机 / 路由全是应用自身）。原始记录：`media/artifacts/capture-log-web-final-*.json`。
 
 #### A. 扫码登录：真实开启 `app.auth.qrcode=1`
 
 - **开启**：root 协议客户端真实 `PATCH /system/policy-center/app-settings`（ADMIN_CRITICAL + TOTP step-up）把 `app.auth.qrcode` 从默认 0 临时改 1 → `/auth/capabilities` 的 `channels.qr.enabled=true` → 登录页出现「扫码登录」tab；采后恢复原值。
-- **真实票**：切 tab 后应用真实 `POST /auth/qr/ticket` 并渲染二维码（一次性 ticket，不入日志 / 文档）。首访该请求的 v3 签名先被 `40129 v3_disabled` 拒绝 → 客户端自动回退 v2 成功；`capture-log` 的 envelope 记的是首个响应 40129，**不是**失败（页面已渲染二维码可证）。
+- **真实票**：切 tab 后应用真实 `POST /auth/qr/ticket` 并渲染二维码（一次性 ticket，不入日志 / 文档）。该图采集于 v2/v3 双模式期：首访该请求先被 `40129 v3_disabled` 拒绝、客户端回退 v2 成功（`capture-log` 记首个响应 40129）；现行 v3-only 已无 `40129` / v2 回退，`/auth/qr/ticket` 走 v3 签名直达（见 [后续⑧](#web-v3)）。
 - **发起端错误态**：只对真实 `POST /auth/qr/status` 注入 canonical 错误壳；控制器把 40050 / 40051 / 40052 映射为终端态 + inline 文案。40053–40057 在发起端只是退避重试、**无可见错误态**，Web UI 在确认页。
 
 | 场景                      | 影像                                                                                      | 说明                                         |
@@ -137,7 +137,7 @@ sizeReason: '三套端影像归档：146 项 / 70 码 + 未采集清单'
 
 #### C. 本机桌面端一键登录：真实开启 `app.auth.deviceLogin=1`
 
-- **入口 / 等待态（`real`）**：同一 Policy Center PATCH 临时开启 `app.auth.deviceLogin=1` → `/auth` 出现「使用本机桌面端登录」按钮；点击后真实 `POST /auth/device/intent` 成功（同样首访 40129 → v2 回退）→ 页面进入等待确认（matchCode / 倒计时 / 深链 `walnut-admin://` 由浏览器尝试唤起）。
+- **入口 / 等待态（`real`）**：同一 Policy Center PATCH 临时开启 `app.auth.deviceLogin=1` → `/auth` 出现「使用本机桌面端登录」按钮；点击后真实 `POST /auth/device/intent` 成功（该图采集于 v2/v3 双模式期，首访 40129 → v2 回退；现行 v3-only 无此回退，见 [后续⑧](#web-v3)）→ 页面进入等待确认（matchCode / 倒计时 / 深链 `walnut-admin://` 由浏览器尝试唤起）。
 - **`40060–40063` + `40109`（claim 终态）**：真实 create 成功后的真实 `POST /auth/device/intent/claim` 注入 canonical 错误壳 → 页面内联 alert；`40109` 另有「退出当前会话并重试」出口。
 - **`40064–40066`**：自然产生方是**桌面端**密钥登记 / 确认签名（Electron 主进程）；Web 发起端 `create` 错误分支走同一 `getDeviceLoginErrorMessageKey` → 对真实 `POST /auth/device/intent` 注入 canonical 错误壳采其页内 alert。**不声称自然触发**。
 
@@ -154,7 +154,7 @@ sizeReason: '三套端影像归档：146 项 / 70 码 + 未采集清单'
 
 已登录会话导航 `/system/user`，真实 `POST /system/user/list` 注入 canonical `40109 / 40121 / 40123 / 40124 / 40127`（`40127` 带 `meta.reason=key_state_revoked`）→ 应用自己的终态清态 → `onSessionExpired` → `/auth` 的 `login-notice` 一次性 banner。
 
-> **采集注记（后续⑦已去 stub 重采）**：后续③首采时 `40109` / `40121` 会 revoke 服务端会话，socket 在线时 `force:quit` 覆盖原因 banner（F5）；那一批用 stub WebSocket 采到 code-specific banner。F5 已在 `57c853cb` 修复（revoke 前预记原因 + `forceQuitOnline` 不覆盖具体 notice）；后续⑦在 `57c853cb` 重建的 admin 上去掉 WebSocket stub 与 `/socket/**` 阻断重采 5 码：真实 socket.io 连接下 `40109` / `40121` 均收到 `force:quit`（`FORCE_IMMEDIATE_SIGNOUT`）但 banner 保持 code-specific，`40123/40124/40127`（revoke=false，无 force:quit）不受影响。`40127 rotation_in_progress` 非终态、不展示 banner（仅单测）。下方影像为后续⑦刷新后的文件（`source: injected-response` 不变，socket 通道真实；证据见 `capture-log-web-final-session-end.json`）。
+> **采集注记（后续⑦去 stub 重采）**：F5 已在 `57c853cb` 修复（revoke 前预记原因 + `forceQuitOnline` 不覆盖具体 notice）。后续⑦去掉 WebSocket stub 与 `/socket/**` 阻断重采 5 码：真实 socket.io 下 `40109` / `40121` 收到 `force:quit`（`FORCE_IMMEDIATE_SIGNOUT`）但 banner 仍 code-specific；`40123/40124/40127`（revoke=false）不受影响；`40127 rotation_in_progress` 非终态仅单测。下方影像为刷新后文件（`source: injected-response` 不变，socket 通道真实；`capture-log-web-final-session-end.json`）。
 
 | 码      | banner 标题 / 正文                                            | 影像                                                                                       |
 | ------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -170,11 +170,11 @@ sizeReason: '三套端影像归档：146 项 / 70 码 + 未采集清单'
 
 ![40605 自愈失败回落](/media/round13/web-desktop/errors/40605-not-allowed-device-self-heal-failed.png)
 
-> 后续⑤ 已补采：WebAuthn（虚拟认证器）、QR 跨端成功、邮箱 OTP 登录 —— 见 [后续⑤](#web-auth)；后续⑦ 已补采忘记密码完整重置 —— 见 [后续⑦](#web-auth2)。仍未采：OAuth 成功回调、OTP 自动注册（app realm 新用户）、Desktop loopback 真握手 / Electron 原生确认框（见 [未采集清单](#gaps)）。
+> 后续⑤ / ⑦ 已补采 WebAuthn、QR 跨端成功、邮箱 OTP、忘记密码重置；仍未采 OAuth 成功回调、OTP 自动注册、Desktop loopback 真握手 / Electron 原生确认框（见 [未采集清单](#gaps)）。
 
 ### 后续⑤：剩余认证流程（WebAuthn / QR 跨端成功 / 邮箱 OTP）{#web-auth}
 
-> 来源 run：`round13-media-auth-web`（`round13-media-auth.spec.ts`；真实 2ad0d636 admin 构建，全链路无注入）与 **`round13-media-auth2-web`**（后续⑦ 在 `57c853cb` 重建 admin 上重跑）。**14 个新 item，全部 `source: real`**：WebAuthn 5 张、QR 跨端成功 6 张（含 exchange 后新设备 MFA）、邮箱 OTP 3 张（真实验证码只从测试库 Redis 读入内存，截图/日志不含码）。**忘记密码 → OPAQUE 重置** 已由后续⑦补齐（见 [后续⑦](#web-auth2)）。流程与逐图见 [登录认证全流程 · 后续⑤](/content/flows/auth-login#web-auth-flows)；原始记录 `media/artifacts/capture-log-web-auth-*.json`。未采与脱敏见 [未采集清单](#gaps) / [脱敏](#脱敏与校验)。
+> 来源 run：`round13-media-auth-web`（真实 admin 构建，无注入）与 `round13-media-auth2-web`（重建 admin 重跑）。**14 个新 item，全部 `source: real`**：WebAuthn 5、QR 跨端成功 6、邮箱 OTP 3（验证码只从测试库 Redis 读入内存）。流程见 [登录认证全流程 · 后续⑤](/content/flows/auth-login#web-auth-flows)；原始记录 `media/artifacts/capture-log-web-auth-*.json`；脱敏见 [脱敏](#脱敏与校验)。
 
 ### 后续⑦：忘记密码完整重置 + F5 去 stub 真实 socket 重采（`round13-media-auth2-web` / `round13-media-final2-web`）{#web-auth2}
 
@@ -182,7 +182,7 @@ sizeReason: '三套端影像归档：146 项 / 70 码 + 未采集清单'
 
 **A. 忘记密码完整重置（匿名 → 邮箱 OTP → OPAQUE 新口令 → 新口令登录到首页）**
 
-独立匿名上下文（不再依赖「OTP 登录后 hover 登出」；OTP 登录与忘记密码拆为两条用例）；测试账号在协议层用真实 API 建号 + 绑 TOTP + 绑定邮箱登录 identity（`@example.test` 保留域）→ `/auth`「忘记密码？」→ 填邮箱 → **等满 60s OTP 冷却**（未绕过限流）→ 真实 `POST /auth/opaque/user/password/forget/send` 20000 → 从测试库 Redis 读 6 位码（不入日志/截图）→ 填新口令 + 验证码 → 真实 `forget/start` 20000（OTP 验码 + OPAQUE registration start）→ `forget/finish` 20000（新 OPAQUE 凭据落库）→ 弹窗关闭回登录页 → 新口令登录 → 真实 `/mfa-verified` → 真实 TOTP → 首页。测试账号 finally 硬删（级联 identity / device / session / TOTP）；未单独断言旧口令失败。
+独立匿名上下文（OTP 登录与忘记密码拆为两条用例）；协议层真实 API 建号 + 绑 TOTP + 绑定邮箱 identity（`@example.test`）→ `/auth`「忘记密码？」→ 填邮箱 → **等满 60s 冷却**（未绕过限流）→ `forget/send` 20000 → 从测试库 Redis 读 6 位码（不入日志/截图）→ 新口令 + 验证码 → `forget/start` 20000（OPAQUE registration start）→ `forget/finish` 20000 → 回登录页 → 新口令登录 → `/mfa-verified` → TOTP → 首页。测试账号 finally 硬删（级联 identity / device / session / TOTP）；未单独断言旧口令失败。
 
 | 步骤                                             | 影像                                                                                                |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
@@ -196,9 +196,28 @@ sizeReason: '三套端影像归档：146 项 / 70 码 + 未采集清单'
 
 **B. 会话终态 5 码去 stub 重采（真实 socket.io）**
 
-`round13-media-final.spec.ts` 的会话终态用例删除 `addInitScript` 覆盖 `WebSocket` 与 `/socket/**` 阻断：登录后等真实 socket.io 连接（`[Socket] Connected`），注入 canonical `40109 / 40121 / 40123 / 40124 / 40127` → `/auth`。`40109/40121` 的真实 socket **收到 `force:quit` 帧（`strategy: FORCE_IMMEDIATE_SIGNOUT`）**后，banner 仍为 `duplicateAuth` / `clientMismatch` 文案（未被 `forceQuitOnline` 覆盖）；`40123/40124/40127` 无 `force:quit`，文案不变。`capture-log-web-final-session-end.json` 记录每次的 URL、banner 文案、`socket.connected=true`、`force:quit` 帧与 strategy（不落 token / 认证载荷）。5 张影像已刷新（路径不变）。
+`round13-media-final.spec.ts` 去掉 `addInitScript` WebSocket 覆盖与 `/socket/**` 阻断：登录后等真实 socket.io 连接，注入 canonical `40109 / 40121 / 40123 / 40124 / 40127`。`40109/40121` 真实收到 `force:quit`（`FORCE_IMMEDIATE_SIGNOUT`）后 banner 仍为 `duplicateAuth` / `clientMismatch`（未被覆盖）；`40123/40124/40127` 无 `force:quit`。`capture-log-web-final-session-end.json` 记录 URL / banner / `socket.connected=true` / 帧与 strategy（不落 token / 认证载荷）。5 张影像已刷新（路径不变）。
 
-> 口径：`401xx` 错误仍由 `page.route` 注入 canonical 错误壳，故 `source` 保持 `injected-response`；「去 stub」指 socket 通道真实（不再阻断 / 不伪造 `WebSocket`），不把注入说成真实触发。F5 修复在真实浏览器 + 真实 socket 下验证通过；F5 报告 §1.6 的「`revoke=false` 的 40102 竞态」残余不属本用例。
+> 口径：`401xx` 仍为 `page.route` canonical 注入（`source: injected-response`）；「去 stub」指 socket 通道真实。F5 报告 §1.6 的 `revoke=false` 40102 竞态残余不属本用例。
+
+### 后续⑧：v3-only 真端验证 + v3 错误码证据（`round14-v3-web`）{#web-v3}
+
+> **v3-only 现状**：请求签只认 `X-Sign-Version: 3`（`sk1-` 会话 / `pk1-` v3-pre）；响应签只认 `X-Response-Sign: v3.…`；`SIGN_V3_MODE` 与 v2 回退已删；`40129` 仅保留枚举、不产生（`X-Sign-Version: 2` 实测回 `40112`）。真端复验：`stack-setup` → `auth-setup`（真实 CAP + MFA UI）→ `smoke/home`；auth-setup trace 41 个 `/api/*`：17 个 v3 签名（12 `pk1-` + 5 `sk1-`）、0 非 3 / v2 信封，`/system/user/lock/read` 响应 `X-Response-Sign: v3.…`；risk 精选（40116 重武装 / 40119 S1–S2 / auth-matrix M1–M4·M6）通过。`round14-v3-web` 真采登录 / MFA / 首页 3 张（`source: real`）与逐请求头（[`v3-login-network.json`](/media/round13/web-desktop/captures/v3-login-network.json)）；真实错误码证据单列 network / 截图：
+
+| 码                | 真实触发（probe + 浏览器）                                                                                                                                          | 落点 / 证据                                                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `40112`           | `X-Sign-Version` 缺失 / `2` / `4` → 40112；`v3` 签名请求被改版本头 → 40112 → 失效材料重签重放 20000                                                                 | 静默；[`v3-probe-errors.json`](/media/round13/web-desktop/captures/v3-probe-errors.json)                                                               |
+| `40113`           | `X-Timestamp` 改到 20 分钟前 → 40113 → 重签重放 20000                                                                                                               | 静默；`v3-heal-network.json`                                                                                                                           |
+| `40125`           | 删会话 `sessionKeys` → `no_session_key`（无 UI；未自愈 F-V3-1）；删 pk1 后登录 → `preauth_key_required` → 重登记 pk1 → 登录重放 20000 → 首页                        | 静默；`v3-heal-network.json`、`v3-preauth-heal-network.json`                                                                                           |
+| `40126`           | 篡改 `X-Sign` → `signature_invalid` → 重签 20000；另 `envelope_invalid` / `unknown_kid` / `nonce_invalid` / `timestamp_invalid` / `nonce_replay` / `preauth_*` 4 项 | 静默；`v3-heal-network.json` + probe                                                                                                                   |
+| `40127`           | `sessionKeys.state=revoked` → 真实 `key_state_revoked` → 终态 → `/auth` login-notice；另 `already_registered`（probe）                                              | 登录页 banner 真图 [`40127-key-state-revoked-real.png`](/media/round13/web-desktop/errors/40127-key-state-revoked-real.png)；`v3-failure-network.json` |
+| `40128`           | `pop_invalid` / `challenge_invalid`（probe）；浏览器侧未触发（F-V3-1 使 40125 不发起 register）                                                                     | 既有 toast 图仍为 injected-response；probe                                                                                                             |
+| `40099`           | 真实 `/system/user/lock/read` v3 响应被改 body / 去 `X-Response-Sign` → 客户端 40099 `stage=response-signature` → toast「响应完整性校验失败，请重试」               | 2 张真图（`source: real-tampered`）；`v3-failure-network.json`                                                                                         |
+| `40111` / `42900` | 伪造签名 CAP cookie → 40111 → 换真 CAP 20000；同 IP 第 5 次 `device/initial` → 42900                                                                                | 无 UI；probe                                                                                                                                           |
+| `40101` / `40120` | 无效 AT → 40101 → refresh → 20000；INCR authzVersion → 40120 → refresh（新 AT av=1）→ 20000（均 probe `v3-probe-errors.json`）                                      | 静默                                                                                                                                                   |
+| `40129`           | **reserved / 不产生**：contract 枚举 + 异常类保留、server 无 emit 路径；`X-Sign-Version: 2` 实测 40112                                                              | 非缺采                                                                                                                                                 |
+
+> **F-V3-1（真实发现，未改产品）**：40125 `no_session_key` 时客户端 `sessionKeyHeal.ensure()` 的 `manager.ensureRegistered(sid)` 命中本地 active 记录即返回（不查 status、不重新登记）→ 重放仍 40125 → 耗尽报错；服务端会话 key 丢失而客户端仍有本地 key 时**无法自愈**。证据 `capture-log-v3-heal.json`；`preauth_key_required` 可自愈。已建 task-161。
 
 ## miniapp
 
@@ -245,17 +264,20 @@ sizeReason: '三套端影像归档：146 项 / 70 码 + 未采集清单'
 | F5   | P3，已修 + 真实 socket 重采 | `40109` / `40121` 终态 revoke 后 `force:quit` 覆盖原因 banner。修 `57c853cb`（revoke 前预记原因 + `forceQuitOnline` 不覆盖具体 notice）。后续⑦去 stub：真实 socket.io 收到 `force:quit`（`FORCE_IMMEDIATE_SIGNOUT`）后 banner 仍 code-specific；5 张 `*-login-notice.png` 刷新。       |
 | F6   | P3，已修                    | 首访 `/auth` 偶发 40012 → boot `sign` 超时 20s。修 `57c853cb`（`/aes-key` 40012 队列外重登记一次 + `heal.crypto:false` + Accept-Language resolver）。后续⑦ 7 次新设备登录未再触发「应用启动失败」；spec 仍留 reload 兜底。                                                             |
 
+> **F-V3-1（未修，已建 task）**：40125 `no_session_key` 时客户端 `sessionKeyHeal.ensure()` 的 `manager.ensureRegistered(sid)` 命中本地 active 记录即返回（不查 status、不重新登记）→ 重放仍 40125 → 耗尽后报错，**无法自愈**。详见 [后续⑧](#web-v3)。
+
 ## 未采集清单（如实） {#gaps}
 
-| 范围             | 未采集                                                                                                | 原因                                                                                                                                                                                            | 替代证据                                                                                                                  |
-| ---------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Web+Desktop      | `40111`、`42900` 的**触发链**；`40099 + response-signature`、`40125–40129` 自愈序列                   | 需构造 CAP 凭据形态 / 限流桶 / v3 环境；后续③只做 canonical 注入与页面渲染                                                                                                                      | `risk/cap.spec.ts`、`guard-matrix`、v3 单测 / `v3-e2e-full` 报告                                                          |
-| Web+Desktop      | OAuth 成功回调、OTP 自动注册（app realm）、Desktop loopback / Electron 确认框、MFA 首次绑定（native） | 需真实外部 OAuth 账号 / 可达回调 / 真 Electron 壳；OTP 自动注册需 `newUserSignup=1` 的 native 入口；不伪造。**忘记密码 → OPAQUE 重置** 已由后续⑦真采（[后续⑦](#web-auth2)）                     | `round13-media-auth-web`（WebAuthn / QR / 邮箱 OTP）+ `auth2-web`（忘记密码 7 张）；`journey` E2E；既有真 Electron 壳证据 |
-| Web+Desktop      | socket `force:quit` 的登录页 banner（服务端**主动**发起的 `40102 forceQuitOnline` 同源）              | 40109 / 40121 / 40123 / 40124 / 40127 已采并**去 stub 真实 socket 重采** 5 码（40109/40121 收到 `force:quit` 未覆盖）；服务端主动发起的 40102 force:quit banner 未单独截图，由 journey E2E 覆盖 | `session-end` 单测 + `journey/force-quit.spec.ts` + `round13-media-final2-web` capture-log                                |
-| miniapp + mobile | `40114` native 落点；`40102` 其它 `revokeReason`（`updatePass`/`userKickOther` 已采）                 | 无 MFA 会话被 native post-login 守卫拦在登录页（提示去绑定），未形成非登录页 40114 落点                                                                                                         | Web 已真采 40114 / 40115；`40115` native 落点已真采；端单测                                                               |
-| mobile           | `40119` step-up 页                                                                                    | mobile 当前无会调用 sensitive 守卫的真实 UI 入口（无改密 / 安全身份操作）；不伪造                                                                                                               | Web VerifyAuth + miniapp `pages/step-up` 已真采；mobile 单测 / error-presentation                                         |
-| miniapp + mobile | `40116` / `40117` CAP 交互**网络序列**                                                                | native 为静默自动求解（WASM PoW / 隐藏 widget），无可见弹层；此次未录网络序列                                                                                                                   | 单测 / API spec；Web 有 40116 / 40117 真实弹窗截图                                                                        |
-| 三端             | 视频（mp4/webm）/ GIF                                                                                 | 可选；后续⑦优先忘记密码 / F5 重采 / 收口，未录视频（Playwright recordVideo 未启用；不伪造动图）                                                                                                 | 逐步骤截图 + `capture-log` / envelope 序列                                                                                |
+| 范围             | 未采集                                                                                                | 原因                                                                                                                                                                                            | 替代证据                                                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web+Desktop      | `40125 no_session_key` 分歧自愈（F-V3-1）；`40128` 真实 UI；`40011` / `40012` 换钥重签                | `40125` ensure 复用本地 active key、不重新登记（F-V3-1 未修）→ 40128 浏览器路径无 register 可篡改；换钥需 RSA 信封；40129 reserved                                                              | 后续⑧：`40128` 由 probe（pop_invalid / challenge_invalid）真触发；`40125 preauth_key_required` 自愈已真采；既有 40128 toast 图（injected-response） |
+| miniapp + mobile | v3-only 真端回归（WeChat DevTools / Android AVD）                                                     | DevTools 9421、AVD emulator-5554 未启动，未跑 miniapp v3 smoke / `test:e2e:android:flow`；Web 真端 + 真实协议已验                                                                               | `round14-v3-web` + `probe-v3-errors.ts` + `risk/*`；native 沿用既有影像与单测                                                                       |
+| Web+Desktop      | OAuth 成功回调、OTP 自动注册（app realm）、Desktop loopback / Electron 确认框、MFA 首次绑定（native） | 需真实外部 OAuth 账号 / 可达回调 / 真 Electron 壳；OTP 自动注册需 `newUserSignup=1` 的 native 入口；不伪造。**忘记密码 → OPAQUE 重置** 已由后续⑦真采（[后续⑦](#web-auth2)）                     | `round13-media-auth-web`（WebAuthn / QR / 邮箱 OTP）+ `auth2-web`（忘记密码 7 张）；`journey` E2E；既有真 Electron 壳证据                           |
+| Web+Desktop      | socket `force:quit` 的登录页 banner（服务端**主动**发起的 `40102 forceQuitOnline` 同源）              | 40109 / 40121 / 40123 / 40124 / 40127 已采并**去 stub 真实 socket 重采** 5 码（40109/40121 收到 `force:quit` 未覆盖）；服务端主动发起的 40102 force:quit banner 未单独截图，由 journey E2E 覆盖 | `session-end` 单测 + `journey/force-quit.spec.ts` + `round13-media-final2-web` capture-log                                                          |
+| miniapp + mobile | `40114` native 落点；`40102` 其它 `revokeReason`（`updatePass`/`userKickOther` 已采）                 | 无 MFA 会话被 native post-login 守卫拦在登录页（提示去绑定），未形成非登录页 40114 落点                                                                                                         | Web 已真采 40114 / 40115；`40115` native 落点已真采；端单测                                                                                         |
+| mobile           | `40119` step-up 页                                                                                    | mobile 当前无会调用 sensitive 守卫的真实 UI 入口（无改密 / 安全身份操作）；不伪造                                                                                                               | Web VerifyAuth + miniapp `pages/step-up` 已真采；mobile 单测 / error-presentation                                                                   |
+| miniapp + mobile | `40116` / `40117` CAP 交互**网络序列**                                                                | native 为静默自动求解（WASM PoW / 隐藏 widget），无可见弹层；此次未录网络序列                                                                                                                   | 单测 / API spec；Web 有 40116 / 40117 真实弹窗截图                                                                                                  |
+| 三端             | 视频（mp4/webm）/ GIF                                                                                 | 可选；后续⑦优先忘记密码 / F5 重采 / 收口，未录视频（Playwright recordVideo 未启用；不伪造动图）                                                                                                 | 逐步骤截图 + `capture-log` / envelope 序列                                                                                                          |
 
 **68 个「有 UI」的生产码已全部有截屏**（`index.json.coverage.uiRequiredNotCaptured` 为空）：前 47 个见 [后续①](#web-expansion) 与上表，后 21 个（`40050–40066` 15 码、`40109` `40121` `40123` `40124` `40127` 5 码、`40605`）由 [后续③](#web-final) 补齐。其中 40064–40066 的 Web 图为 create 注入（自然产生方在桌面端），已在该节标明；不把它写成自然触发。
 
@@ -264,12 +286,13 @@ sizeReason: '三套端影像归档：146 项 / 70 码 + 未采集清单'
 ## 脱敏与校验
 
 - **脱敏**：无 token / 密码 / 验证码 / 真实邮箱手机 / 完整 deviceId / 密钥 / 内网 IP；mobile 登录页主截图的测试占位号码已遮盖；`40102` banner 图中该测试占位号可见（公开测试号 `13800138000`，非真实 PII）；后续③ 新增的 QR / 设备一键登录登录页截图右上角「演示凭据」弹层已用 `media/redact-web.py` 同位置遮盖；QR 确认页无演示弹层，ticket 是 `/qr/confirm#t=<占位票>` 的占位串（未进服务端）。
-- **脱敏（后续⑤）**：OTP 验证码**只从测试库 Redis 读入内存**参与真实 verify（不打印、不进 `capture-log`、截图不显示）；验证码框在截图时留空；邮箱用 `example.test` 保留域 + `EMAIL_HOST=127.0.0.1:1`（不发真实邮件）；QR 成功流程的真实一次性 ticket 不落日志/截图；测试账号（`e2e-media-*`）finally 硬删。`capture-log*.json` 只记 envelope `code` / `msg`、白名单 `meta` 与界面文案（元数据在 `verification-artifacts/.../media/raw/**`，不入文档站）；不记 token / cookie / 请求体 / ticket / intent / verifier。
-- **脱敏（后续⑦）**：忘记密码 7 张中落在 `/auth` 的 5 张（入口 / 发码 / 新口令 / 重置成功 / 新口令登录）与真实 socket 重采的 5 张会话终态 banner，右上角「演示凭据」弹层均由 `media/redact-web.py` 同位置遮盖；OTP 验证码只从测试库 Redis 读入内存，截图时验证码框为空，口令框为 password 类型（圆点）；邮箱 `example.test` 保留域 + `EMAIL_HOST=127.0.0.1:1`；测试账号 `e2e-media-forgot-*` / `e2e-media-otp-*` finally 删除；capture-log 不记 socket 认证载荷 / token（只记 `socket.connected` 与 `force:quit` 事件名 + strategy）。
+- **脱敏（后续⑤）**：OTP 验证码只从测试库 Redis 读入内存参与真实 verify（不打印、截图时验证码框留空）；邮箱 `example.test` + `EMAIL_HOST=127.0.0.1:1`（不发真实邮件）；QR 一次性 ticket 不落日志/截图；测试账号 finally 硬删。`capture-log*.json` 只记 `code` / `msg` / 白名单 `meta` 与界面文案（raw 元数据不入文档站）；不记 token / cookie / 请求体 / ticket / intent / verifier。
+- **脱敏（后续⑦）**：忘记密码 5 张 `/auth` 截图与真实 socket 重采的 5 张 banner，右上角「演示凭据」弹层由 `media/redact-web.py` 同位置遮盖；验证码只入内存、截图时为空；邮箱 `example.test` + 本地不可达邮件端口；测试账号 finally 删除；capture-log 不记 socket 认证载荷 / token。
+- **脱敏（后续⑧）**：v3 网络证据（`web-desktop/captures/v3-*.json`）只记请求头子集（X-Sign-Version / X-Sign / X-Nonce / X-Timestamp）与响应 `code` / `msg` / `meta.reason` / `X-Response-Sign`；不记 token / cookie / 完整 deviceId；`probe-v3-errors.json` 的 `CAPJS_TOKEN` 为伪造签名 cookie（无真实凭据）；40099 图仅 toast + 空白。
 - **人工复核**：逐张看过 login / MFA / device 页 / 错误页截图；`/media/round13/index.json` 记录每个文件的 `sha256` / `bytes`；引用的文件都存在（`build-media-index.ts` 校验）。
 - **可复跑**：见 `/media/round13/README.md` 与 `apps/e2e/scripts/round13-media/`；`media` project 只在 `--project=media` 显式注册，常规 E2E / CI 不带采集。
-- **真实机制**：40606 / 40607 为 DB 真值 + 清缓存后由真实 DeviceGuard 拦截（非 mock）；40102 为管理员改密真实 revoke（Web） / RT 墓碑 + 清会话（mobile `userKickOther`）；40118 为 DB 锁定 + 清缓存后真实 LockGuard；40119 为真实 sensitive 守卫；40116 / 40117 为真实 CAP 守卫（40117：清 CAP 凭据但保留已处理风险标记 → 真实 40117；阻断 `/security/cap/**` 让无感刷新失败 → 回退交互 cap-widget → 求解重放）。
-- **真实机制（后续⑤ / ⑦）**：WebAuthn 真实 `navigator.credentials` + CDP 虚拟认证器 + 服务端 options/verify + PG 落库（counter / last_used_at）；QR 成功全链路真实 ticket/scan/confirm/status/exchange；OTP 与忘记密码真实 send/verify + OPAQUE forget/start/finish（码来自测试库 Redis，不发真实邮件；忘记密码等待 60s 冷却，未绕过限流）；`app.auth.qrcode` 真实 PATCH 开启并 finally 恢复原值；会话终态 5 码去 WebSocket stub，真实 socket.io 连接下验证 `FORCE_QUIT` 不覆盖 code-specific banner。
+- **真实机制**：40606 / 40607 为 DB 真值 + 清缓存后真实 DeviceGuard；40102 为真实 revoke / RT 墓碑；40118 为 DB 锁定 + 清缓存后真实 LockGuard；40119 真实 sensitive 守卫；40116 / 40117 真实 CAP 守卫（40117：清 CAP 凭据保留已处理风险标记 → 真实 40117；阻断 `/security/cap/**` 让无感刷新失败 → 回退交互 cap-widget → 求解重放）。
+- **真实机制（后续⑤ / ⑦）**：WebAuthn 真实 `navigator.credentials` + CDP 虚拟认证器 + 服务端 verify + PG 落库；QR 全链路真实 ticket/scan/confirm/status/exchange；OTP / 忘记密码真实 send/verify + OPAQUE forget/start/finish；`app.auth.qrcode` 真实 PATCH 开启并恢复；会话终态 5 码真实 socket.io 下验证 `FORCE_QUIT` 不覆盖 banner。
 
 ## 相关
 

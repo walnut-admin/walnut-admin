@@ -117,13 +117,15 @@ export class SysRoleBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
   }
 
   /**
-   * junction 整组替换：先删后插，同 em 下与角色行写入同事务。PK (role_id, menu_id)
-   * 即去重（DTO 层另有 ArrayUnique 拦输入重复）。
+   * junction 整组替换：先删后插，同 em 下与角色行写入同事务。PK 即去重。
+   * 替换前锁角色行（`FOR UPDATE` 到事务提交）：并发 DELETE+INSERT 在 READ COMMITTED 下
+   * 若不串行，后一事务的 DELETE 快照看不到前一事务刚插入的行，两组菜单并集成并集。
    */
   private async replaceMenus(roleId: string, menuIds: string[], em?: EntityManager) {
     const manager = this.getManager(em)
     const repository = manager.getRepository(SysRoleMenuEntity)
 
+    await this.lockRoleForJunctionReplace(roleId, manager)
     await repository.delete({ roleId })
 
     if (menuIds.length > 0) {
@@ -139,10 +141,16 @@ export class SysRoleBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
     const manager = this.getManager(em)
     const repository = manager.getRepository(SysRoleDeptEntity)
 
+    await this.lockRoleForJunctionReplace(roleId, manager)
     await repository.delete({ roleId })
 
     if (deptIds.length > 0) {
       await repository.insert(deptIds.map((deptId) => ({ roleId, deptId })))
     }
+  }
+
+  /** 整组替换的互斥点：锁住角色行（同一事务内有效；create/update 均经 @WalnutTx 传入 em）。 */
+  private async lockRoleForJunctionReplace(roleId: string, manager: EntityManager): Promise<void> {
+    await manager.query('SELECT id FROM sys_role WHERE id = $1 FOR UPDATE', [roleId])
   }
 }
