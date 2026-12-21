@@ -32,9 +32,12 @@ interface Manifest {
 const manifest = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8')) as Manifest
 
 describe('package.json 形态（对齐 packages/business/request；纯源码直消费）', () => {
-  it('包名 @walnut/error-presentation / v0.3.2 fixed 组 / private / ESM / sideEffects:false', () => {
+  it('包名 @walnut/error-presentation / 与 fixed 组同版本 / private / ESM / sideEffects:false', () => {
     expect(manifest.name).toBe('@walnut/error-presentation')
-    expect(manifest.version).toBe('0.3.2')
+    // 版本由 fixed 组统一 bump（pnpm release），断言与同组兄弟包锁步而不是写死某个版本号。
+    const sibling = JSON.parse(read('packages/business/request/package.json')) as Manifest
+    expect(manifest.version).toBe(sibling.version)
+    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/)
     expect(manifest.private).toBe(true)
     expect(manifest.type).toBe('module')
     expect(manifest.sideEffects).toBe(false)
