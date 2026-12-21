@@ -1,7 +1,7 @@
 # 从 Alpine 官方仓库同源安装 nginx + brotli 动态模块（同一次 apk 安装，版本必然匹配）
 # 背景：nginx:alpine 官方镜像的 nginx 可能超前于仓库模块版本
 # （如 1.27.5 镜像 vs 1.26.3 模块 → ABI 不匹配：module version 1026003 instead of 1027005）
-FROM alpine:3.21
+FROM alpine:3.25
 
 RUN apk add --no-cache nginx nginx-mod-http-brotli
 

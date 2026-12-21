@@ -21,6 +21,7 @@ import {
   WalnutAdminInterceptorRequestAuthLog,
 } from '@walnut-server/guards'
 
+import type { I18nTranslations } from '@walnut-server/types/i18n.generated'
 import { SharedIpService } from '@walnut-server/ip'
 import { SysDeletedEntity } from '@walnut-server/repository'
 import {
@@ -31,6 +32,7 @@ import {
 } from '@walnut-server/system'
 import { digestLogIdentifier } from '@walnut-server/utils'
 import { I18nContext, I18nService } from 'nestjs-i18n'
+import { I18nMessageFormat } from 'nestjs-i18n/dist/utils'
 import { from, lastValueFrom, throwError } from 'rxjs'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
@@ -52,12 +54,13 @@ import { integrationDatabaseName } from '../helpers/integration.const'
 describe('log bypass (fire-and-forget) on real PG', () => {
   let app: INestApplication
   let pgDataSource: DataSource
-  let i18nService: I18nService
+  let i18nService: I18nService<I18nTranslations>
+  let i18nMessageFormat: I18nMessageFormat
   let operateInterceptor: WalnutAdminInterceptorRequestOperateLog
   let authInterceptor: WalnutAdminInterceptorRequestAuthLog
 
   const runSpec = async (fn: () => Promise<void>) =>
-    I18nContext.createAsync(new I18nContext('zh_CN', i18nService), fn)
+    I18nContext.createAsync(new I18nContext('zh_CN', i18nService, i18nMessageFormat), fn)
 
   function makeOperateContext(
     request: Record<string, unknown>,
@@ -144,6 +147,7 @@ describe('log bypass (fire-and-forget) on real PG', () => {
     expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     i18nService = app.get(I18nService)
+    i18nMessageFormat = app.get(I18nMessageFormat, { strict: false })
 
     operateInterceptor = new WalnutAdminInterceptorRequestOperateLog(
       app.get(Reflector),
@@ -378,7 +382,9 @@ describe('log bypass (fire-and-forget) on real PG', () => {
       expect(row.userId).toBe(userId)
       expect(row.userName).toBe('spec-auth-user')
       expect(row.type).toBe(WalnutAdminConstDecoratorLogAuthType.OPAQUE)
-      expect(row.msg).toBe(String(new I18nContext('zh_CN', i18nService).t('response.20000')))
+      expect(row.msg).toBe(
+        String(new I18nContext('zh_CN', i18nService, i18nMessageFormat).t('response.20000')),
+      )
     })
   })
 

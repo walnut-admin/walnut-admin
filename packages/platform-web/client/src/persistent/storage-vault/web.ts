@@ -340,9 +340,7 @@ export class WebStorageVault {
       legacyKeyRetired,
       errors,
     }
-    if (errors.length > 0) {
-      for (const error of errors) this.reportMigrationError(error)
-    }
+    for (const error of errors) this.reportMigrationError(error)
     return this.migrationState
   }
 
