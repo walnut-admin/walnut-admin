@@ -346,10 +346,8 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
         ])
       }
 
-      if (rootFixtures.length > 0) {
-        for (const fixture of rootFixtures) {
-          await cleanupRootUserFixture(pg(), fixture)
-        }
+      for (const fixture of rootFixtures) {
+        await cleanupRootUserFixture(pg(), fixture)
       }
 
       await pg().query('DELETE FROM sys_log_auth WHERE device_id = ANY($1::text[])', [deviceIds])

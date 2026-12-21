@@ -279,9 +279,7 @@ async function runDb(
     const failed = verification.checks.filter((check) => !check.ok)
     const passed = verification.checks.length - failed.length
     out(`校验项：${passed}/${verification.checks.length} 通过`)
-    if (failed.length > 0) {
-      for (const item of failed) out(`  ❌ ${item.name}：${item.detail}`)
-    }
+    for (const item of failed) out(`  ❌ ${item.name}：${item.detail}`)
     out(`摘要：${JSON.stringify(verification.summary)}`)
     if (options.report !== undefined) {
       const reportPath = resolve(repoRoot, options.report)

@@ -1367,17 +1367,10 @@ export function main(): void {
   }
 
   const diff = diffBaseline(run.actual, baseline)
-  if (diff.added.length > 0) {
-    for (const item of diff.added) {
-      lineErr(
-        'violation',
-        `${item.file}  [${item.rule}] 实际 ${item.actual} > 基线 ${item.baseline}`,
-      )
-    }
+  for (const item of diff.added) {
+    lineErr('violation', `${item.file}  [${item.rule}] 实际 ${item.actual} > 基线 ${item.baseline}`)
   }
-  if (hardFailures.length > 0) {
-    for (const message of hardFailures) lineErr('violation', message)
-  }
+  for (const message of hardFailures) lineErr('violation', message)
   if (diff.added.length > 0 || hardFailures.length > 0) {
     err('')
     err(

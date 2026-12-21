@@ -33,7 +33,6 @@ import {
   signProtocolP256,
 } from './sign-v3.ts'
 import {
-  decryptAesKeyEnvelope,
   decryptSignInitialChallenge,
   encryptRequestEnvelope,
   generateClientRsaKeyPair,
@@ -201,7 +200,6 @@ export class WalnutProtocolClient {
   private readonly rsa = generateClientRsaKeyPair()
   private readonly fingerprint = randomUUID()
 
-  private aesKey = ''
   private auth: WalnutAuthTokens | null = null
   private _deviceId = ''
   /** 设备级 pre-auth key（pk1）：bootstrap 的 challenge/initial 登记；未登录 / MFA-pending 签 v3-pre。 */
@@ -800,8 +798,6 @@ export class WalnutProtocolClient {
         },
       },
     })
-    const aesKeyBody = await this.request('POST', SecurityRoutes.SIGN_AES_KEY, { sign: false })
-    this.aesKey = decryptAesKeyEnvelope(this.rsa.privateKeyPem, aesKeyBody.data.aesKey)
   }
 
   /**
