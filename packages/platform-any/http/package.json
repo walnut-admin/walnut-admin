@@ -1,6 +1,6 @@
 {
   "name": "@walnut/http",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "description": "Axios-based HTTP client mechanism layer — platform-any: admin / mobile-app / miniapp share the instance + interceptor seam; no Vue, DOM read is typeof-guarded",
   "license": "MIT",

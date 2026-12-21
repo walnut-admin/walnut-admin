@@ -1,5 +1,28 @@
 # @walnut/docs
 
+## 0.4.0
+
+### 新功能
+
+- [`c71a6ac`](https://github.com/walnut-admin/walnut-admin/commit/c71a6acb1059cb1df457a317581d16eb7a10394b) by @Zhaocl1997 **session-key-sdk** deliver P-256 v3 full-stack signing and Round12 validation
+- [`5e674da`](https://github.com/walnut-admin/walnut-admin/commit/5e674da7f36ccd9a4d4ffb1ef2d6e8b98da5c7e1) by @Zhaocl1997 **server** response signing v3, SignGuard split and MFA login fix
+- [`9d0257d`](https://github.com/walnut-admin/walnut-admin/commit/9d0257db1e5cc158af2649fdb69c9662c16ba983) by @Zhaocl1997 **sdk** split sign-sdk, move primitives to crypto-sdk, add device identity SDK core
+- [`f73cfe6`](https://github.com/walnut-admin/walnut-admin/commit/f73cfe678d500f2f4288027e3ba10db3726714d6) by @Zhaocl1997 **server** remove signing legacy, integrate device SDK and add docs norms
+- [`e610f26`](https://github.com/walnut-admin/walnut-admin/commit/e610f26191d37895a9a4d61504dcc52b30ed413b) by @Zhaocl1997 **docs** add error-code evidence archive and flow guides
+- [`5a8baed`](https://github.com/walnut-admin/walnut-admin/commit/5a8baedc2c8f10d8847354a5a7986433156285e3) by @Zhaocl1997 **docs** expand error-code and auth-flow media coverage
+- [`6d803fb`](https://github.com/walnut-admin/walnut-admin/commit/6d803fb2df59a2747abf25dd402ddf6a851e2533) by @Zhaocl1997 **docs** complete UI error-code evidence coverage
+- [`415ec00`](https://github.com/walnut-admin/walnut-admin/commit/415ec00ac6c1fcb32422e505b01d3afe164eb34c) by @Zhaocl1997 **docs** add auth-flow evidence and recapture P3 screens
+- [`2dbec92`](https://github.com/walnut-admin/walnut-admin/commit/2dbec927d381658a82bd5c32b06446e8a9c180ca) by @Zhaocl1997 **security** complete v3-only migration, evidence and docs
+
+### 修复
+
+- [`bdfbb98`](https://github.com/walnut-admin/walnut-admin/commit/bdfbb98089430f4f61243a4ac2d2dea2fbc96e45) by @Zhaocl1997 **server** allow native refresh origin for revoked token reasons
+- [`fc50f5b`](https://github.com/walnut-admin/walnut-admin/commit/fc50f5bf896d19f9e8a8ff514158522fae79a723) by @Zhaocl1997 **server** adapt i18n types and dependency configs for Renovate bump
+
+### 重构
+
+- [`fcae7cf`](https://github.com/walnut-admin/walnut-admin/commit/fcae7cfc65d196141cb7e5a339ab68f8136b71d6) by @Zhaocl1997 **utils** drop v1 raw builder and move terminal auth copy
+
 ## 0.3.2
 
 ### 修复

@@ -1,6 +1,6 @@
 {
   "name": "@walnut/auth-sdk",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "description": "密钥 / 会话体系 SDK（platform-any，纯 TS）：单飞、会话记录校验、refresh 编排（锁 / 版本守卫 / rotate 重试）、签名材料签发协调、清理与 step-up 标记；存储 / 传输 / 锁由宿主注入。",
   "license": "MIT",

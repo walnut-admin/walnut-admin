@@ -299,6 +299,20 @@
   intents:
     - brave-crabs-tickle
     - silly-cats-knock
+"@walnut/admin@0.4.0":
+  dir: apps/admin
+  intents:
+    - afraid-trains-guess
+    - dry-geese-fly
+    - eager-buses-tease
+    - fair-bees-unite
+    - fast-swans-grow
+    - friendly-ants-beam
+    - heavy-mangos-raise
+    - pretty-kids-itch
+    - silly-geckos-reflect
+    - wicked-trains-tap
+    - young-birds-work
 "@walnut/api-types@0.2.0":
   dir: packages/generated/api-types
   intents:
@@ -363,6 +377,11 @@
     - thin-forks-bet
     - tiny-bats-taste
     - tiny-geese-join
+"@walnut/api-types@0.4.0":
+  dir: packages/generated/api-types
+  intents:
+    - eager-buses-tease
+    - heavy-mangos-raise
 "@walnut/auth-sdk@0.3.0":
   dir: packages/platform-any/sdk/auth
   intents:
@@ -430,6 +449,13 @@
     - quick-keys-worry
     - real-cats-agree
     - real-sheep-work
+"@walnut/client@0.4.0":
+  dir: packages/platform-web/client
+  intents:
+    - friendly-ants-beam
+    - heavy-mangos-raise
+    - silly-geckos-reflect
+    - wicked-spiders-fix
 "@walnut/commitlint-config@0.1.0":
   dir: packages/tooling/commitlint-config
   intents:
@@ -463,6 +489,12 @@
     - khaki-mangos-float
     - old-kiwis-tan
     - proud-spiders-begin
+"@walnut/commitlint-config@0.4.0":
+  dir: tooling/commitlint-config
+  intents:
+    - ancient-eels-marry
+    - dry-geese-fly
+    - heavy-mangos-raise
 "@walnut/contract@0.1.0":
   dir: packages/platform-any/contract
   intents:
@@ -568,6 +600,13 @@
     - tiny-geese-join
     - vast-planes-exist
     - young-carrots-lick
+"@walnut/contract@0.4.0":
+  dir: packages/platform-any/contract
+  intents:
+    - afraid-trains-guess
+    - eager-buses-tease
+    - heavy-mangos-raise
+    - silly-geckos-reflect
 "@walnut/crypto-sdk@0.3.0":
   dir: packages/platform-any/sdk/crypto
   intents:
@@ -581,6 +620,12 @@
   dir: packages/platform-any/sdk/crypto
   intents:
     - brave-crabs-tickle
+"@walnut/crypto-sdk@0.4.0":
+  dir: packages/platform-any/sdk/crypto
+  intents:
+    - dry-geese-fly
+    - heavy-mangos-raise
+    - silly-geckos-reflect
 "@walnut/desktop@0.2.0":
   dir: apps/desktop
   intents:
@@ -613,6 +658,11 @@
     - nice-squids-roll
     - smooth-elephants-give
     - weak-suns-sit
+"@walnut/device-identity-sdk@0.4.0":
+  dir: packages/platform-any/sdk/device
+  intents:
+    - dry-geese-fly
+    - silly-geckos-reflect
 "@walnut/docs@0.1.0":
   dir: apps/docs
   intents:
@@ -831,6 +881,21 @@
   intents:
     - brave-crabs-tickle
     - silly-cats-knock
+"@walnut/docs@0.4.0":
+  dir: apps/docs
+  intents:
+    - afraid-trains-guess
+    - ancient-moons-camp
+    - big-trains-sneeze
+    - dry-geese-fly
+    - friendly-ants-beam
+    - heavy-mangos-raise
+    - nice-birds-rescue
+    - olive-rocks-attack
+    - purple-icons-perform
+    - silly-geckos-reflect
+    - small-jokes-enjoy
+    - tough-bottles-play
 "@walnut/e2e@0.2.0":
   dir: apps/e2e
   intents:
@@ -891,6 +956,26 @@
   dir: apps/e2e
   intents:
     - brave-crabs-tickle
+"@walnut/e2e@0.4.0":
+  dir: apps/e2e
+  intents:
+    - ancient-moons-camp
+    - eager-buses-tease
+    - friendly-ants-beam
+    - nice-birds-rescue
+    - olive-rocks-attack
+    - purple-icons-perform
+    - silly-geckos-reflect
+    - small-jokes-enjoy
+    - spicy-flowers-grin
+    - tough-bottles-play
+    - wicked-spiders-fix
+"@walnut/error-presentation@0.4.0":
+  dir: packages/business/error-presentation
+  intents:
+    - ancient-eels-marry
+    - friendly-ants-beam
+    - purple-icons-perform
 "@walnut/eslint-config@0.1.0":
   dir: packages/tooling/eslint-config
   intents:
@@ -1045,6 +1130,22 @@
     - weak-pigs-yawn
     - wet-bees-cheat
     - young-carrots-lick
+"@walnut/miniapp@0.4.0":
+  dir: apps/miniapp
+  intents:
+    - afraid-trains-guess
+    - ancient-moons-camp
+    - bright-peaches-search
+    - dry-geese-fly
+    - dry-mugs-retire
+    - eager-buses-tease
+    - fast-swans-grow
+    - heavy-mangos-raise
+    - nice-birds-rescue
+    - pretty-kids-itch
+    - silly-geckos-reflect
+    - wise-queens-smell
+    - young-birds-work
 "@walnut/mobile-app@0.2.0":
   dir: apps/mobile-app
   intents:
@@ -1100,6 +1201,20 @@
     - weak-flowers-compete
     - weak-pigs-yawn
     - young-carrots-lick
+"@walnut/mobile-app@0.4.0":
+  dir: apps/mobile-app
+  intents:
+    - afraid-trains-guess
+    - ancient-moons-camp
+    - dry-geese-fly
+    - eager-buses-tease
+    - fast-swans-grow
+    - friendly-ants-beam
+    - heavy-mangos-raise
+    - pretty-kids-itch
+    - silly-geckos-reflect
+    - silly-mails-flow
+    - young-birds-work
 "@walnut/release@0.1.0":
   dir: packages/tooling/release
   intents:
@@ -1176,6 +1291,13 @@
     - old-kiwis-tan
     - proud-spiders-begin
     - wicked-kings-stay
+"@walnut/release@0.4.0":
+  dir: tooling/release
+  intents:
+    - ancient-eels-marry
+    - dry-geese-fly
+    - heavy-mangos-raise
+    - silly-geckos-reflect
 "@walnut/request@0.3.0":
   dir: packages/business/request
   intents:
@@ -1195,6 +1317,15 @@
     - real-cats-agree
     - tall-falcons-camp
     - young-carrots-lick
+"@walnut/request@0.4.0":
+  dir: packages/business/request
+  intents:
+    - afraid-trains-guess
+    - dry-geese-fly
+    - eager-buses-tease
+    - fast-swans-grow
+    - heavy-mangos-raise
+    - purple-icons-perform
 "@walnut/scripts@0.1.0":
   dir: packages/tooling/scripts
   intents:
@@ -1519,6 +1650,20 @@
   dir: tooling/scripts
   intents:
     - sharp-onions-wait
+"@walnut/scripts@0.4.0":
+  dir: tooling/scripts
+  intents:
+    - afraid-trains-guess
+    - dry-geese-fly
+    - friendly-ants-beam
+    - great-grapes-shine
+    - great-poets-press
+    - heavy-mangos-raise
+    - large-swans-explode
+    - mighty-taxis-search
+    - silly-geckos-reflect
+    - wet-wolves-judge
+    - wicked-spiders-fix
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
@@ -1925,6 +2070,34 @@
   dir: apps/server
   intents:
     - brave-crabs-tickle
+"@walnut/server@0.4.0":
+  dir: apps/server
+  intents:
+    - afraid-trains-guess
+    - big-trains-sneeze
+    - eager-buses-tease
+    - fair-tigers-cheer
+    - fast-swans-grow
+    - great-grapes-shine
+    - heavy-mangos-raise
+    - loud-roses-begin
+    - nice-birds-rescue
+    - pretty-kids-itch
+    - purple-icons-perform
+    - sharp-socks-rule
+    - silly-geckos-reflect
+    - sweet-hats-listen
+    - wicked-spiders-fix
+    - wicked-trains-tap
+    - wise-queens-smell
+    - young-birds-work
+"@walnut/session-key-sdk@0.4.0":
+  dir: packages/platform-any/sdk/session-key
+  intents:
+    - dry-geese-fly
+    - eager-buses-tease
+    - heavy-mangos-raise
+    - purple-icons-perform
 "@walnut/sign-sdk@0.3.0":
   dir: packages/platform-any/sdk/sign
   intents:
@@ -1939,6 +2112,14 @@
     - real-cats-agree
     - thin-forks-bet
     - tiny-geese-join
+"@walnut/sign-sdk@0.4.0":
+  dir: packages/platform-any/sdk/sign
+  intents:
+    - dry-geese-fly
+    - eager-buses-tease
+    - friendly-ants-beam
+    - heavy-mangos-raise
+    - purple-icons-perform
 "@walnut/storage-sdk@0.3.0":
   dir: packages/platform-any/sdk/storage
   intents:
@@ -2159,6 +2340,11 @@
     - curly-doors-begin
     - honest-boats-sin
     - rare-zebras-tap
+"@walnut/utils@0.4.0":
+  dir: packages/platform-any/utils-core
+  intents:
+    - dry-geese-fly
+    - friendly-ants-beam
 "@walnut/vite-config@0.2.0":
   dir: tooling/vite-config
   intents:

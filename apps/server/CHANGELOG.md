@@ -1,5 +1,31 @@
 # @walnut/server
 
+## 0.4.0
+
+### 新功能
+
+- [`cc80f63`](https://github.com/walnut-admin/walnut-admin/commit/cc80f6363f99d560a00cd196d5d788ae813891a8) by @Zhaocl1997 **scripts** add db:auth-readiness production gate
+- [`c71a6ac`](https://github.com/walnut-admin/walnut-admin/commit/c71a6acb1059cb1df457a317581d16eb7a10394b) by @Zhaocl1997 **session-key-sdk** deliver P-256 v3 full-stack signing and Round12 validation
+- [`5e674da`](https://github.com/walnut-admin/walnut-admin/commit/5e674da7f36ccd9a4d4ffb1ef2d6e8b98da5c7e1) by @Zhaocl1997 **server** response signing v3, SignGuard split and MFA login fix
+- [`f73cfe6`](https://github.com/walnut-admin/walnut-admin/commit/f73cfe678d500f2f4288027e3ba10db3726714d6) by @Zhaocl1997 **server** remove signing legacy, integrate device SDK and add docs norms
+- [`6e9e1c1`](https://github.com/walnut-admin/walnut-admin/commit/6e9e1c1fe9849bc0ca11d5f3c87e1e7b2d623c7b) by @Zhaocl1997 **admin** integrate error presentation and device-block UX across three surfaces
+- [`452f51b`](https://github.com/walnut-admin/walnut-admin/commit/452f51b5aa2e37cd82ac1d366dd08289379e4d90) by @Zhaocl1997 **security** make request and response signing v3-only
+- [`2dbec92`](https://github.com/walnut-admin/walnut-admin/commit/2dbec927d381658a82bd5c32b06446e8a9c180ca) by @Zhaocl1997 **security** complete v3-only migration, evidence and docs
+
+### 修复
+
+- [`0373d9d`](https://github.com/walnut-admin/walnut-admin/commit/0373d9d6532b960e531c1282dc3d8db48537d5ad) by @Zhaocl1997 **miniapp** sync v3 review fixes and Round12 validation formatting
+- [`28bcbe2`](https://github.com/walnut-admin/walnut-admin/commit/28bcbe2ea1c5b07a90eaf49b0e9c72d84b374f84) by @Zhaocl1997 **contract** refresh i18n type coverage for v3 error codes
+- [`2403c1a`](https://github.com/walnut-admin/walnut-admin/commit/2403c1ad0e2b8fdb041d4e9e4b1037e1bd108c76) by @Zhaocl1997 **server** avoid object spread in map for oxlint
+- [`da839b8`](https://github.com/walnut-admin/walnut-admin/commit/da839b8552a033d7211efd2433153f64971eeec7) by @Zhaocl1997 **contract** regenerate OpenAPI for MFA-free session-key status
+- [`bdfbb98`](https://github.com/walnut-admin/walnut-admin/commit/bdfbb98089430f4f61243a4ac2d2dea2fbc96e45) by @Zhaocl1997 **server** allow native refresh origin for revoked token reasons
+- [`c1ca941`](https://github.com/walnut-admin/walnut-admin/commit/c1ca941586937ed055ea62672c9ed463bc68edfb) by @Zhaocl1997 **admin** seed roles count header and localize lock page copy
+- [`57c853c`](https://github.com/walnut-admin/walnut-admin/commit/57c853cb6204ccedbbeadbd0a8e7ffdc1824ff70) by @Zhaocl1997 **admin** preserve session-end reason and heal first aes-key 40012
+- [`ee441ca`](https://github.com/walnut-admin/walnut-admin/commit/ee441cac1e7e74650ff4c9b7fae4e492b83232cb) by @Zhaocl1997 **session-key** reconcile before 40125 heal across clients
+- [`3a31cde`](https://github.com/walnut-admin/walnut-admin/commit/3a31cded258a02e93d79de0e5a12307686303d18) by @Zhaocl1997 **identity** avoid lost update in concurrent role switches
+- [`fc50f5b`](https://github.com/walnut-admin/walnut-admin/commit/fc50f5bf896d19f9e8a8ff514158522fae79a723) by @Zhaocl1997 **server** adapt i18n types and dependency configs for Renovate bump
+- [`fef4462`](https://github.com/walnut-admin/walnut-admin/commit/fef446268b4aff59ef38c4fb9f252c171c92fd39) by @Zhaocl1997 **scripts** satisfy new oxlint correctness rules
+
 ## 0.3.2
 
 ### 修复

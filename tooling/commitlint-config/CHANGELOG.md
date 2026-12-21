@@ -1,5 +1,13 @@
 # @walnut/commitlint-config
 
+## 0.4.0
+
+### 新功能
+
+- [`c71a6ac`](https://github.com/walnut-admin/walnut-admin/commit/c71a6acb1059cb1df457a317581d16eb7a10394b) by @Zhaocl1997 **session-key-sdk** deliver P-256 v3 full-stack signing and Round12 validation
+- [`9d0257d`](https://github.com/walnut-admin/walnut-admin/commit/9d0257db1e5cc158af2649fdb69c9662c16ba983) by @Zhaocl1997 **sdk** split sign-sdk, move primitives to crypto-sdk, add device identity SDK core
+- [`a9a48fd`](https://github.com/walnut-admin/walnut-admin/commit/a9a48fd9f1d39412c1a758fe7a47b3f61653c068) by @Zhaocl1997 **error-presentation** add 90-code presentation policy package
+
 ## 0.3.2
 
 ## 0.3.1
