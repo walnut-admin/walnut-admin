@@ -155,10 +155,6 @@ describe('p1-7：SignGuard 档位', () => {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       policy,
     )
   }

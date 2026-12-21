@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # Syncpack 依赖版本一致性
 
 > 基于 [syncpack](https://github.com/JamieMason/syncpack) v15.3.2，确保 monorepo 所有 workspace 中同类依赖版本一致。
@@ -90,7 +95,7 @@ pnpm walnut syncpack:update
 
 ## 版本信息
 
-- **最新版本**：15.3.2（2026-06-15）
+- **版本**：15.3.2（以 catalog 为准）
 - **月下载量**：~360 万
 - **使用者**：AWS、Cloudflare、DataDog、Microsoft、Vercel、WordPress Gutenberg 等
 

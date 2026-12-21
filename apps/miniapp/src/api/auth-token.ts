@@ -1,11 +1,12 @@
 import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
 import type { KeyValueStorage } from '@/utils/storage'
 import { isWalnutAdminRootActor, WalnutAdminConstAppTokenKey } from '@walnut/contract'
+import { SIGN_V3_SID_PATTERN } from '@walnut/sign-sdk/protocol'
 import { clearKeepAlive } from '@/composables/keep-alive'
 import { clearExportKey } from '@/utils/export-key'
 import { wxStorage } from '@/utils/storage'
 import { wxEncryptedStorage } from '@/utils/storage-crypto'
-import { emitAuthSessionChange } from './session-events'
+import { emitAuthSessionChange, emitAuthSessionClearing } from './session-events'
 
 /**
  * 登录会话本地存储（AT + sessionKey + 用户名）；ACCESS 键用 contract 常量。
@@ -276,6 +277,17 @@ export function getAccessToken(): string {
   return authTokenStore.getAccessToken()
 }
 
+/**
+ * 当前会话 id（来自 AT payload 的 `sid`；只接受 Sign v3 的 32 位小写 hex）。
+ * 未登录 / 旧 token / 解析失败 → null。只做 base64url 解码，不验签（服务端权威）。
+ */
+export function getCurrentSessionSid(): string | null {
+  const accessToken = getAccessToken()
+  if (accessToken === '') return null
+  const sid = decodeAccessTokenPayload(accessToken)?.sid
+  return typeof sid === 'string' && SIGN_V3_SID_PATTERN.test(sid) ? sid : null
+}
+
 export function setAuthSession(
   session: AuthSession,
   options: { replacePersisted?: boolean } = {},
@@ -346,6 +358,8 @@ export function isCurrentSessionRoot(): boolean {
  * 复用，**不在这里清**（`utils/device-rsa.ts` 独立生命周期）。
  */
 export function clearAuthSession(): void {
+  // 会话 P-256 封存槽：清 AT 之前先广播旧 sid（会话密钥监听方清本地记录；与 AT/RT 分键）。
+  emitAuthSessionClearing(getCurrentSessionSid())
   clearKeepAlive()
   authTokenStore.clear()
   authCredentialStore.clearRefreshToken()

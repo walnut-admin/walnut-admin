@@ -154,6 +154,25 @@ export function getWalnutAdminRefreshTokenJtiWithSource(
 }
 
 /**
+ * 原生通道 RT jti：**只看** `x-refresh-token` header / body.refreshToken（忽略 cookie）——给
+ * Origin/CSRF 原生刷新豁免用（revoked RT 无法用活跃行证明 native；跨站浏览器不能无预检伪造）。
+ */
+export function getWalnutAdminNativeRefreshTokenJti(
+  req: IWalnutAdminExpressRequest,
+): { jti: string; source: 'header' | 'body' } | undefined {
+  const headerValue = readHeader(req, WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN)
+  if (headerValue !== undefined && headerValue !== '') {
+    return { jti: headerValue, source: 'header' }
+  }
+
+  const body = req.body as Record<string, unknown> | undefined
+  const bodyValue = body?.[WalnutAdminConstRefreshTokenBodyField]
+  return typeof bodyValue === 'string' && bodyValue.length > 0
+    ? { jti: bodyValue, source: 'body' }
+    : undefined
+}
+
+/**
  * 读 refresh token 的 jti：cookie → `x-refresh-token` header → body.refreshToken。
  *
  * 返回的是 jti（随机串），真正的 signed RT 在服务端加密行里；三通道共用同一套

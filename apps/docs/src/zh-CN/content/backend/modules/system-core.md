@@ -1,3 +1,10 @@
+---
+docType: reference
+owner: backend
+stability: iterating
+stabilityReason: 系统核心域仍在演进，页内含轮次与日期注记，待收口后转稳定
+---
+
 # 系统核心域（user / role / menu / dict / lang / locale）
 
 系统核心域覆盖后台的「人、权、菜单、文案、字典」五件事，落地为六个模块：

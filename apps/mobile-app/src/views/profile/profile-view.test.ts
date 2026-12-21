@@ -10,6 +10,7 @@ import { profileApi, sessionStore } from '@/api'
 import { SignKeyResetRequiredError } from '@/crypto/sign-recovery'
 import { FetchHttpError } from '@/http/errors'
 import { sessionStorageReady } from '@/http/http'
+import { flushPromises } from '@/test-support'
 import ProfileView from './index.vue'
 
 const PROFILE = {
@@ -20,12 +21,6 @@ const PROFILE = {
   age: 28,
   avatar: null,
 } as unknown as MobileProfile
-
-async function flushPromises(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  await nextTick()
-  await nextTick()
-}
 
 function seedSession(): void {
   sessionStore.setSession({

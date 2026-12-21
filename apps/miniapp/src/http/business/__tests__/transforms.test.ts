@@ -236,7 +236,7 @@ describe('afterSuccess（设备 RSA 私钥解 v1 响应信封）', () => {
     expect(result).toEqual({ secret: 'sensitive-value', other: 'ok' })
   }, 30_000)
 
-  it('响应密文被篡改 → fail-closed 抛 V1EnvelopeError（不返回密文冒充明文）', async () => {
+  it('响应密文被篡改 → fail-closed 抛 CryptoError（不返回密文冒充明文）', async () => {
     const transforms = createMiniAppTransforms({
       getServerRsaPubKey: async () => serverKeyPair.publicKey,
     })
@@ -258,7 +258,7 @@ describe('afterSuccess（设备 RSA 私钥解 v1 响应信封）', () => {
         state: state() as never,
         source: { _autoDecryptResponseData: 'secret' },
       } as never),
-    ).rejects.toMatchObject({ name: 'V1EnvelopeError', stage: 'aes' })
+    ).rejects.toMatchObject({ name: 'CryptoError', stage: 'aes' })
   }, 30_000)
 
   it('无 _autoDecryptResponseData 时不触碰设备 RSA、原样返回', async () => {
@@ -341,6 +341,6 @@ describe('createServerRsaPubKeyLoader', () => {
 
     clearCachedServerRsaPubKey()
     get.mockResolvedValueOnce('not-a-pem')
-    await expect(load()).rejects.toMatchObject({ name: 'V1EnvelopeError', stage: 'parse' })
+    await expect(load()).rejects.toMatchObject({ name: 'CryptoError', stage: 'parse' })
   })
 })

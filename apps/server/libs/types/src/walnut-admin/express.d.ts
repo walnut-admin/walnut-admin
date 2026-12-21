@@ -22,10 +22,6 @@ declare global {
      * @description DO NOT USE req.signedCookies directly, use `getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.RT_JTI)` instead
      */
     RT_JTI?: string
-    /**
-     * @description DO NOT USE req.signedCookies directly, use `getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.SIGN_TICKET)` instead
-     */
-    SIGN_TICKET?: string
   }
 
   interface IWalnutAdminExpressRequest extends Request {

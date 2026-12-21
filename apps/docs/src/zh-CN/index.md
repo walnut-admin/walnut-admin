@@ -10,8 +10,8 @@ hero:
     alt: Walnut Admin
   actions:
     - theme: brand
-      text: 快速开始
-      link: /content/introduction
+      text: 文档怎么读
+      link: /content/start/
     - theme: alt
       text: 在线预览
       link: https://www.walnut-admin.com
@@ -29,4 +29,8 @@ features:
     details: 国际化、丰富的主题配置及黑暗主题适配
   - title: 🔑 权限管理
     details: 完善的前后端权限管理方案
+  - title: 🎬 认证流程与错误码影像
+    details: 登录认证全流程、设备禁用 / 锁定、40102 / 40117 / 40119 等关键交互的真实三套端截图与行为矩阵
+    link: /content/errors/evidence
+    linkText: 打开影像归档
 ---

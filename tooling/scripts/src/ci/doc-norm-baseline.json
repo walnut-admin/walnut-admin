@@ -1,0 +1,201 @@
+{
+  "version": 1,
+  "note": "文档规范过渡基线：只挡新增违规（稳定页历史词走硬门禁，不在此豁免）；收紧用 `pnpm walnut lint:doc-norm --write-baseline`。",
+  "files": {
+    "content/backend/configuration.md": {
+      "history": 14,
+      "tableRow": 17
+    },
+    "content/backend/modules/app-shared.md": {
+      "history": 26,
+      "pageSize": 1
+    },
+    "content/backend/modules/auth.md": {
+      "history": 94,
+      "paragraphWall": 4,
+      "tableCell": 2,
+      "tableRow": 19,
+      "pageSize": 1
+    },
+    "content/backend/modules/security.md": {
+      "history": 64,
+      "paragraphWall": 2,
+      "tableCell": 1,
+      "pageSize": 1
+    },
+    "content/backend/modules/system-account.md": {
+      "history": 28,
+      "tableCell": 3,
+      "tableRow": 1,
+      "pageSize": 1
+    },
+    "content/backend/modules/system-core.md": {
+      "history": 41,
+      "tableCell": 1,
+      "pageSize": 1
+    },
+    "content/backend/modules/system-data.md": {
+      "history": 14,
+      "tableRow": 4,
+      "pageSize": 1
+    },
+    "content/backend/permissions/audit-metrics.md": {
+      "history": 12,
+      "tableCell": 2,
+      "tableRow": 14
+    },
+    "content/backend/permissions/authorization.md": {
+      "history": 31,
+      "tableCell": 3,
+      "tableRow": 5,
+      "pageSize": 1
+    },
+    "content/backend/permissions/error-code-matrix.md": {
+      "history": 51,
+      "paragraphWall": 2,
+      "tableCell": 2,
+      "tableRow": 56,
+      "pageSize": 1
+    },
+    "content/backend/permissions/error-codes.md": {
+      "history": 54,
+      "tableCell": 1,
+      "tableRow": 15,
+      "pageSize": 1
+    },
+    "content/backend/permissions/login-account.md": {
+      "history": 16,
+      "tableCell": 2,
+      "tableRow": 6
+    },
+    "content/backend/permissions/mfa.md": {
+      "history": 14,
+      "paragraphWall": 1,
+      "tableCell": 4,
+      "tableRow": 13
+    },
+    "content/backend/permissions/request-security.md": {
+      "history": 69,
+      "paragraphWall": 5,
+      "tableCell": 2,
+      "tableRow": 10,
+      "pageSize": 1
+    },
+    "content/backend/permissions/runbook.md": {
+      "history": 16
+    },
+    "content/backend/permissions/testing-troubleshooting.md": {
+      "history": 27,
+      "paragraphWall": 2,
+      "tableCell": 15,
+      "tableRow": 14,
+      "pageSize": 1
+    },
+    "content/backend/permissions/token-session.md": {
+      "history": 28,
+      "paragraphWall": 1,
+      "tableCell": 4,
+      "tableRow": 7,
+      "pageSize": 1
+    },
+    "content/backend/postgresql.md": {
+      "history": 30
+    },
+    "content/backend/schema.md": {
+      "tableCell": 2,
+      "tableRow": 17,
+      "pageSize": 1
+    },
+    "content/backend/testing.md": {
+      "history": 17
+    },
+    "content/frontend/component/index.md": {
+      "tableCell": 1,
+      "tableRow": 9
+    },
+    "content/monorepo/architecture.md": {
+      "history": 38,
+      "tableCell": 5,
+      "tableRow": 51,
+      "pageSize": 1
+    },
+    "content/monorepo/ci-cd.md": {
+      "history": 29,
+      "paragraphWall": 1,
+      "tableCell": 1,
+      "pageSize": 1
+    },
+    "content/monorepo/dependency-security.md": {
+      "history": 24,
+      "paragraphWall": 1,
+      "tableRow": 6
+    },
+    "content/monorepo/env-management.md": {
+      "history": 15,
+      "paragraphWall": 1
+    },
+    "content/monorepo/eslint.md": {
+      "history": 21
+    },
+    "content/monorepo/glossary.md": {
+      "history": 14,
+      "tableCell": 1,
+      "tableRow": 9
+    },
+    "content/monorepo/knip.md": {
+      "history": 34,
+      "tableCell": 1
+    },
+    "content/monorepo/package-scripts.md": {
+      "history": 8
+    },
+    "content/monorepo/release.md": {
+      "history": 14,
+      "tableCell": 3
+    },
+    "content/monorepo/three-end-closed-loop-verification.md": {
+      "history": 49,
+      "tableCell": 11,
+      "tableRow": 29,
+      "pageSize": 1
+    },
+    "content/monorepo/turbo-cache-boundary.md": {
+      "history": 40,
+      "tableRow": 9,
+      "pageSize": 1
+    },
+    "content/monorepo/turbo.md": {
+      "history": 10
+    },
+    "content/monorepo/typescript.md": {
+      "history": 15
+    },
+    "content/plans/auth-multi-instance-readiness.md": {
+      "pageSize": 1
+    },
+    "content/plans/dependency-security-longterm-plan.md": {
+      "pageSize": 1
+    },
+    "content/plans/e2e-sandbox-plan.md": {
+      "pageSize": 1
+    },
+    "content/roadmap/admin-web.md": {
+      "history": 11,
+      "tableCell": 1,
+      "tableRow": 11
+    },
+    "content/roadmap/desktop.md": {
+      "history": 44,
+      "tableCell": 1,
+      "tableRow": 11
+    },
+    "content/roadmap/logging-sdk.md": {
+      "history": 31,
+      "tableRow": 10,
+      "pageSize": 1
+    },
+    "content/shared/capjs.md": {
+      "codeBlock": 2
+    }
+  }
+}

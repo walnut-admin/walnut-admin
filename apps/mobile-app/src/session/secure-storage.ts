@@ -26,13 +26,15 @@ export const SECURE_STORAGE_AAD_NAMESPACE = 'walnut-mobile.secure-store'
 export const SECURE_STORAGE_KEY_KID = 'k1-android-keystore'
 
 /**
- * 机密进安全存储：会话级（AT/RT/sessionKey、会话加密 key）与设备级（RSA 私钥 PKCS#8 记录）。
- * deviceId / fingerprint 是设备级伪匿名标识，保留在普通存储。
+ * 机密进安全存储：会话级（AT/RT/sessionKey、会话加密 key、Sign v3 会话 P-256 记录）与
+ * 设备级（RSA 私钥 PKCS#8 记录）。deviceId / fingerprint 是设备级伪匿名标识，保留在普通存储。
+ * `SESSION_KEYS` 与 `DEVICE_RSA_KEY` 分键隔离（ADR 0055：会话 P-256 不放进设备 RSA 槽）。
  */
 const SECURE_KEYS = [
   SESSION_STORAGE_KEYS.SESSION,
   SESSION_STORAGE_KEYS.EXPORT_KEY,
   SESSION_STORAGE_KEYS.DEVICE_RSA_KEY,
+  SESSION_STORAGE_KEYS.SESSION_KEYS,
 ] as const
 
 const LEGACY_SECRET_KEYS = SECURE_KEYS

@@ -1,0 +1,44 @@
+{
+  "name": "@walnut/error-presentation",
+  "version": "0.3.2",
+  "private": true,
+  "description": "Cross-surface error presentation policy — platform-any pure data + pure functions: 90-code presentation table, three-surface overrides, session-end notice mapping, deterministic resolver. No UI / router / store / SDK / request / network dependencies; depends only on @walnut/contract.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "build": "echo 'error-presentation: pure source, no build needed'",
+    "lint": "eslint . --concurrency=4",
+    "lint:fix": "eslint . --fix --concurrency=4",
+    "types:check": "tsrs --noEmit --pretty",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist node_modules"
+  },
+  "dependencies": {
+    "@walnut/contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "catalog:",
+    "@walnut/tsconfig": "workspace:*",
+    "@walnut/vitest-config": "workspace:*",
+    "rimraf": "catalog:",
+    "tsrs": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.24.0",
+    "pnpm": ">=12.10.0"
+  },
+  "walnut": {
+    "platform": "any",
+    "type": "error-presentation",
+    "runtime": "none"
+  }
+}

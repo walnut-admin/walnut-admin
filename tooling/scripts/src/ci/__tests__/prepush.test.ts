@@ -182,6 +182,7 @@ describe('pREPUSH_GATES —— 表本身', () => {
       'adr',
       'doc-ts',
       'doc-budget',
+      'doc-norm',
       'emoji',
       'no-npx',
       'seed',

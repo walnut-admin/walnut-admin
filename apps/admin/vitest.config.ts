@@ -43,6 +43,13 @@ export default defineWalnutVitestConfig({
   environment: 'jsdom',
   plugins: [testVueSfcPlugin()],
   test: {
+    // 本包存在多个文件对同一模块（如 app-geo-ip）给出不同 vi.mock；共享的 isolate:false
+    // 会让先加载的 mock 泄漏到后续文件，CI 文件顺序变化时出现「本地绿、CI 红」。
+    // 此包显式开启 per-file 隔离，保证顺序无关；其余包仍走共享预设。
+    isolate: true,
+    // 隔离后每个文件新建 jsdom 环境，个别真实 WebCrypto + IndexedDB + manager 流程
+    // 在冷环境下会超过默认 5s；给足预算，避免把环境启动成本误判成功能回归。
+    testTimeout: 15_000,
     alias: {
       '@': resolve(import.meta.dirname, 'src'),
     },

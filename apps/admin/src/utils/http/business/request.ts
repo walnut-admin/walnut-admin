@@ -16,7 +16,13 @@ import { encryptRequestValue } from '../interceptors/request/crypto'
 import { decryptResponseValue } from '../interceptors/response/crypto'
 import { SingletonPromiseRsaPubKeyNotFound } from '../interceptors/response/rsaPubKeyNotFound'
 import { AxiosQsParamsSerializer } from '../params'
-import { signAdminBrowserRequest } from './admin-browser-sign'
+import { getAdminPreAuthSigner } from './preauth-key'
+import {
+  getAdminSessionKeyManagerOrNull,
+  isAdminMfaPending,
+  readCurrentSessionKeySid,
+} from './session-key'
+import { createAdminHybridSigner } from './session-key-signer'
 
 function sourceConfig(draft: RequestDraft): AxiosRequestConfig | undefined {
   return draft.source as AxiosRequestConfig | undefined
@@ -45,40 +51,22 @@ export function createAdminEnvPort(): RequestEnvPort {
 }
 
 /**
- * admin Sign v2 签名端口：canonical / body hash / epoch HKDF / HMAC / 信封由
- * `signAdminBrowserRequest` 产出；这里只注入 store 凭据 + 实际 UA + 请求层归一的
- * wireBody / headers。query = url query + params（不含 afterSign 才补的 `t`）；body 只以
- * wire 字节 SHA-256 出现。无 AES key 时保持旧 wire（空 `X-Sign`、无版本头）。
+ * admin / desktop 请求签名端口（**v3-only**；无 `SIGN_V3_MODE` / 无 v2 / 无 40129 回退）：
+ * 已登录且有会话 P-256 key → v3（`X-Sign-Version: 3` + `sk1-`）；未登录或 MFA-pending → v3-pre
+ * （设备 `pk1-`）；无 key 时 ensure / 重试，绝不回 v2。canonical 与真实 wire 同源。
  */
 export function createAdminSigner(): SignerPort {
-  return {
-    async sign(input) {
-      const security = useAppStoreSecurity()
-      const result = await signAdminBrowserRequest(
-        { method: input.method, url: input.url, params: input.params, data: input.body },
-        {
-          aesKey: security.getSignAesSecretKey,
-          sessionKey: security.getSessionKey,
-          hkdfInfo: security.getSignHKDFInfo,
-        },
-        {
-          ua: navigator.userAgent,
-          ...(input.wireBody === undefined ? {} : { wireBody: input.wireBody }),
-          headers: input.headers,
-        },
-      )
-
-      const headers: Record<string, string> = {
-        [AppConstRequestHeaders.TIMESTAMP]: result.headers['X-Timestamp'],
-        [AppConstRequestHeaders.NONCE]: result.headers['X-Nonce'],
-        [AppConstRequestHeaders.SIGN]: result.headers['X-Sign'],
-      }
-      if (result.headers['X-Sign-Version'] !== undefined) {
-        headers[AppConstRequestHeaders.SIGN_VERSION] = result.headers['X-Sign-Version']
-      }
-      return headers
+  return createAdminHybridSigner({
+    getSid: () => readCurrentSessionKeySid(),
+    getManager: getAdminSessionKeyManagerOrNull,
+    getUa: () => navigator.userAgent,
+    isMfaPending: isAdminMfaPending,
+    preauthSigner: getAdminPreAuthSigner(),
+    ensurePreAuthKey: async () => {
+      const { useAppStoreSecurity } = await import('@/store/modules/app/app-security')
+      await useAppStoreSecurity().ensurePreAuthKeyRegistered()
     },
-  }
+  })
 }
 
 /** RSA 公钥自愈单飞（40011：清旧公钥 → 重新握手取公钥；与旧 `SingletonPromiseRsaDecryptFailed` 同义）。 */

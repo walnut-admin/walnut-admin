@@ -50,4 +50,26 @@ export const MINIAPP_ENDPOINTS: readonly EndpointRule[] = [
     path: AuthRoutes.SIGNOUT,
     policy: { duplicateAuthHeal: 'auto' },
   },
+  // Sign v3 生命周期端点：challenge/register/status 免签且不做 sign 自愈；rotate/revoke 正常签名但
+  // 同样禁止在 `/auth/session-key/*` 上递归 sign 自愈（silent：错误由登录 / ensure / manager 处理）。
+  {
+    path: AuthRoutes.SESSION_KEY_CHALLENGE,
+    policy: { sign: 'none', signRetry: 'none', duplicateAuthHeal: 'none', silent: true },
+  },
+  {
+    path: AuthRoutes.SESSION_KEY_REGISTER,
+    policy: { sign: 'none', signRetry: 'none', duplicateAuthHeal: 'none', silent: true },
+  },
+  {
+    path: AuthRoutes.SESSION_KEY_STATUS,
+    policy: { sign: 'none', signRetry: 'none', duplicateAuthHeal: 'none', silent: true },
+  },
+  {
+    path: AuthRoutes.SESSION_KEY_ROTATE,
+    policy: { signRetry: 'none', duplicateAuthHeal: 'none', silent: true },
+  },
+  {
+    path: AuthRoutes.SESSION_KEY,
+    policy: { signRetry: 'none', duplicateAuthHeal: 'none', silent: true },
+  },
 ]

@@ -1,14 +1,11 @@
-import { createHash, createHmac } from 'node:crypto'
 import { AuthRoutes, SystemEndpointRoutes, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
-import { buildSignV2Raw, deriveSignV2RequestKey, MINIAPP_SIGN_UA } from '@walnut/sign-sdk'
 import { describe, expect, it, vi } from 'vitest'
-import { createSessionStore, getSessionRealm } from '@/session/session'
-import { createMemoryStorage } from '@/session/storage'
-import { createTestSigningPort, TEST_AES_KEY } from './__tests__/test-signing'
+import { getSessionRealm } from '@/session/session'
 import {
   accessTokenFor,
   authSuccess,
   bodyOf,
+  createFlushStore,
   createRecordingFetch,
   createTestStore,
   failure,
@@ -16,13 +13,13 @@ import {
   jsonResponse,
   success,
   TEST_NOW,
-} from './__tests__/test-utils'
+} from '@/test-support'
+import { createTestSigningPort } from './__tests__/test-signing'
 import { MobileRealmEndpointError } from './clientType'
 import { createFetchHttpClient, FetchHttpError } from './fetch-client'
 
 const BASE_URL = 'https://api.example/w/v1'
 const FIXED_NONCE = 'f'.repeat(32)
-const TEST_SESSION_KEY = 'session-key-1'
 
 function createClient(
   store: ReturnType<typeof createTestStore>['store'],
@@ -48,75 +45,6 @@ function createClient(
   return { client, calls: recording.calls, signing }
 }
 
-/** 带 flush 探针的 store：验证刷新 / 登出 / 清态会把异步安全存储写完。 */
-function createFlushStore(
-  options: {
-    realm?: 'admin' | 'app'
-    withSession?: boolean
-  } = {},
-): {
-  store: ReturnType<typeof createSessionStore>
-  flush: ReturnType<typeof vi.fn>
-} {
-  const flush = vi.fn(async () => undefined)
-  const base = createMemoryStorage()
-  const store = createSessionStore({ ...base, flush })
-  store.setDeviceId(`d1_${'a'.repeat(32)}`)
-  store.setDeviceRsaKey('device-rsa-record')
-
-  if (options.withSession !== false) {
-    store.setSession({
-      accessToken: accessTokenFor({
-        clientType: 'mobile-app',
-        realm: options.realm ?? 'admin',
-        userName: 'tester',
-      }),
-      refreshToken: 'rt-1',
-      sessionKey: 'session-key-1',
-      userName: 'tester',
-    })
-  }
-
-  return { store, flush }
-}
-
-/**
- * 独立重算 Sign v2：`v2.<kid>.<hmac>`；canonical 与 `@walnut/utils/sign-raw` 同源、
- * key = HKDF(SHA256(base64(sessionKey)), aesKey, info="walnut-reqsign-v2:req:<epoch>")、
- * UA 固定 MINIAPP_SIGN_UA、body 以实际 wire 字节 SHA-256 出现。
- */
-function expectedBrowserSign(
-  call: { url: string; init: RequestInit },
-  options: { sessionKey?: string; aesKey?: string } = {},
-): string {
-  const url = new URL(call.url)
-  const path = url.pathname.replace('/w/v1', '')
-  const timestamp = Number(headerOf(call, 'X-Timestamp'))
-  const nonce = String(headerOf(call, 'X-Nonce'))
-  const epoch = Math.floor(timestamp / (12 * 60 * 60 * 1000))
-  const kid = `e${epoch}`
-  const wireBody = typeof call.init.body === 'string' ? call.init.body : null
-  const raw = buildSignV2Raw({
-    method: String(call.init.method ?? 'GET'),
-    path,
-    ...(url.search === '' ? {} : { query: url.search.slice(1) }),
-    ...(wireBody === null ? {} : { contentType: 'application/json' }),
-    bodySha256Hex: createHash('sha256')
-      .update(wireBody ?? '', 'utf8')
-      .digest('hex'),
-    timestamp,
-    nonce,
-    kid,
-    ua: MINIAPP_SIGN_UA,
-  })
-  const key = deriveSignV2RequestKey(
-    options.sessionKey ?? TEST_SESSION_KEY,
-    options.aesKey ?? TEST_AES_KEY,
-    epoch,
-  )
-  return `v2.${kid}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
-}
-
 describe('fetch-client：单载体固定头与无 cookie', () => {
   it('每笔请求固定 x-client-type=mobile-app / x-device-id / x-fingerprint，credentials=omit', async () => {
     const { store } = createTestStore({ realm: 'admin', withSession: true })
@@ -139,50 +67,6 @@ describe('fetch-client：单载体固定头与无 cookie', () => {
     expect(headerOf(call, 'Accept-Language')).toBe('zh_CN')
     expect(headerOf(call, 'cookie')).toBeUndefined()
     expect(headerOf(call, 'X-Sign')).toBeUndefined()
-  })
-
-  it('admin realm 会话的业务请求走 Sign v2：X-Sign-Version: 2 + v2.<kid>.<hmac>（双因子 HKDF）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
-
-    const { client, calls, signing } = createClient(store, () =>
-      jsonResponse(success({ id: 'u1' })),
-    )
-
-    await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({ id: 'u1' })
-
-    // 只发 1 个业务请求：不调用旧 /security/sign/miniapp/key，也不预取 signKey。
-    expect(calls).toHaveLength(1)
-    expect(calls.some((call) => call.url.includes('/security/sign/miniapp/key'))).toBe(false)
-    const businessCall = calls[0]!
-
-    // 四端统一：只发 X-Sign / X-Timestamp / X-Nonce；旧 native signKey 头绝不出现。
-    expect(headerOf(businessCall, 'X-Sign-Mode')).toBeUndefined()
-    expect(headerOf(businessCall, 'X-Sign-Key-Id')).toBeUndefined()
-    expect(headerOf(businessCall, 'X-Nonce')).toBe(FIXED_NONCE)
-    expect(headerOf(businessCall, 'X-Timestamp')).toBe(String(TEST_NOW))
-    expect(headerOf(businessCall, 'X-Sign-Version')).toBe('2')
-    expect(headerOf(businessCall, 'X-Sign')).toBe(expectedBrowserSign(businessCall))
-    expect(headerOf(businessCall, 'X-Sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
-    expect(headerOf(businessCall, 'Authorization')).toMatch(/^Bearer /)
-    expect(signing.calls.ensure).toEqual([false])
-  })
-
-  it('带 params 的请求：签名 raw 含 wire 序列化后的 query（与真实 URL 一致）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
-
-    const { client, calls } = createClient(store, () => jsonResponse(success({ ok: true })))
-
-    // MobileHttpClient 的公共面（BaseAPIHttpClient）未声明 params；运行时 BusinessFetchRequestConfig 支持。
-    await client.get({ url: '/system/user/list', params: { page: 1, q: 'x y' } } as never)
-
-    expect(calls).toHaveLength(1)
-    const businessCall = calls[0]!
-    const requestUrl = new URL(businessCall.url)
-    const wireQuery = requestUrl.search.slice(1)
-    expect(wireQuery).toBe('page=1&q=x+y')
-
-    expect(headerOf(businessCall, 'X-Sign')).toBe(expectedBrowserSign(businessCall))
-    expect(headerOf(businessCall, 'X-Sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
   })
 
   it('绝对 URL 与跨 realm 端点直接拒绝（fetch 不会被调用）', async () => {
@@ -351,7 +235,7 @@ describe('fetch-client：body RT 与刷新', () => {
   })
 
   it('refresh 成功后 await 会话存储 flush（新 RT 先落盘）', async () => {
-    const { store, flush } = createFlushStore()
+    const { store, flush } = createFlushStore({ withSession: true, withDevice: true })
     const nextAt = accessTokenFor({
       clientType: 'mobile-app',
       realm: 'admin',
@@ -559,48 +443,8 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
     expect(cleared).not.toHaveBeenCalled()
   })
 
-  it('40112 失效签名材料 + 重新握手一次并重放（X-Sign 裸 hex 重算，无旧 signKey 头）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
-    let businessCalls = 0
-    let nonceCounter = 0
-
-    const { client, calls, signing } = createClient(
-      store,
-      () => {
-        businessCalls += 1
-        return businessCalls === 1
-          ? jsonResponse(failure(40112, 'invalid signature'), 401)
-          : jsonResponse(success({ ok: true }))
-      },
-      undefined,
-      () => `${'a'.repeat(31)}${nonceCounter++}`,
-    )
-
-    await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({ ok: true })
-
-    // 首次 ensure(false) → 40112 触发 invalidate + ensure(true)（重新握手 / 重取 aesKey）→ 重放。
-    // 首次 ensure(false) → 40112 invalidate + ensure(true) → 重放 prepare 再 ensure(false)（缓存命中）。
-    expect(signing.calls.ensure).toEqual([false, true, false])
-    expect(signing.calls.invalidate).toBe(1)
-    const businessCallList = calls.filter((call) => call.url.endsWith('/system/user/me'))
-    expect(businessCallList).toHaveLength(2)
-    expect(headerOf(businessCallList[0]!, 'X-Sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
-    expect(headerOf(businessCallList[1]!, 'X-Sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
-    expect(headerOf(businessCallList[0]!, 'X-Sign')).toBe(expectedBrowserSign(businessCallList[0]!))
-    expect(headerOf(businessCallList[1]!, 'X-Sign')).toBe(expectedBrowserSign(businessCallList[1]!))
-    expect(headerOf(businessCallList[0]!, 'X-Sign-Key-Id')).toBeUndefined()
-    expect(headerOf(businessCallList[1]!, 'X-Sign-Key-Id')).toBeUndefined()
-    expect(headerOf(businessCallList[0]!, 'X-Sign-Mode')).toBeUndefined()
-    expect(headerOf(businessCallList[1]!, 'X-Sign-Mode')).toBeUndefined()
-    // 重放必须用新 nonce（旧 nonce 已被服务端一次性消费）。
-    expect(headerOf(businessCallList[1]!, 'X-Nonce')).not.toBe(
-      headerOf(businessCallList[0]!, 'X-Nonce'),
-    )
-    expect(store.getSession()).not.toBeNull()
-  })
-
   it('signout 失败也保证本地清态，并 await flush', async () => {
-    const { store, flush } = createFlushStore()
+    const { store, flush } = createFlushStore({ withSession: true, withDevice: true })
     const { client } = createClient(store, () => jsonResponse(failure(50000, 'server error'), 500))
 
     await expect(client.signout()).resolves.toBeUndefined()
@@ -612,7 +456,7 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
   })
 
   it('终态 401 清态后 await flush', async () => {
-    const { store, flush } = createFlushStore()
+    const { store, flush } = createFlushStore({ withSession: true, withDevice: true })
     const { client } = createClient(store, () =>
       jsonResponse(failure(40121, 'client mismatch'), 401),
     )
@@ -624,7 +468,11 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
   })
 
   it('mfa verify 返回 40102：清会话并 await flush（登录页据此退回登录步骤）', async () => {
-    const { store, flush } = createFlushStore({ realm: 'admin' })
+    const { store, flush } = createFlushStore({
+      realm: 'admin',
+      withSession: true,
+      withDevice: true,
+    })
     const cleared = vi.fn()
     const { client } = createClient(
       store,

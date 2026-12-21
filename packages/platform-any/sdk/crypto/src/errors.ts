@@ -13,8 +13,8 @@ export type CryptoErrorCode =
   | 'payload-too-large'
   | 'unsupported'
 
-/** Coarse phase that failed. v1 wire helpers use `parse` / `rsa` / `aes`. */
-export type CryptoErrorStage = 'parse' | 'rsa' | 'aes' | 'key'
+/** Coarse phase that failed. v1 wire helpers use `parse` / `rsa` / `aes`; P-256 uses `p256`. */
+export type CryptoErrorStage = 'parse' | 'rsa' | 'aes' | 'key' | 'p256'
 
 export interface CryptoErrorOptions {
   stage?: CryptoErrorStage

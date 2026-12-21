@@ -4,6 +4,7 @@ import {
   aesGcmEncrypt,
   bytesToBase64,
   createRsaProvider,
+  CryptoError,
   decodeV1RequestEnvelope,
   encodeV1ResponseEnvelope,
   exportAesKeyToRaw,
@@ -14,13 +15,15 @@ import {
 } from '@walnut/crypto-sdk'
 import { createPureJsRsaProvider } from '@walnut/crypto-sdk/rsa-purejs'
 import { describe, expect, it } from 'vitest'
-import { decryptV1ResponseField, encryptV1RequestField, V1EnvelopeError } from './v1-envelope'
+import { decryptV1ResponseField, encryptV1RequestField } from './device-v1'
 
 /**
  * 小程序纯 JS v1 信封编解码与 server / admin（WebCrypto）逐字节互通：
  * - 响应：admin/WebCrypto 加密（wrapV1KeyMaterial + AES-GCM）→ 小程序 RsaProvider + 纯 JS AES-GCM 解；
  * - 请求：小程序纯 JS 加密 → crypto-sdk WebCrypto `openV1Envelope`（server 同 wire）解；
- * - 篡改 / 错 key / 畸形 → V1EnvelopeError（fail-closed，不返回半成品）。
+ * - 篡改 / 错 key / 畸形 → CryptoError（stage parse/rsa/aes；fail-closed，不返回半成品）。
+ *   v1 编解码 / RSA-OAEP / 明文校验归 `@walnut/crypto-sdk` 的 provider 句柄入口；本测试覆盖小程序的
+ *   纯 JS AES-GCM 端口 + 薄封装。
  */
 
 function pureJsProvider() {
@@ -60,7 +63,7 @@ describe('v1 响应信封（/sign/aes-key 与 @EncryptResponse 字段）', () =>
     await expect(decryptV1ResponseField(encoded, provider, privateHandle)).resolves.toBe(plaintext)
   }, 30_000)
 
-  it('篡改 cipher / key 或换错私钥 → 抛 V1EnvelopeError（stage aes / rsa），绝不返回半成品', async () => {
+  it('篡改 cipher / key 或换错私钥 → 抛 CryptoError（stage aes / rsa），绝不返回半成品', async () => {
     const { publicKey, privateKey } = await generateRsaOaepKeyPairPem()
     const other = await generateRsaOaepKeyPairPem()
     const provider = pureJsProvider()
@@ -80,16 +83,16 @@ describe('v1 响应信封（/sign/aes-key 与 @EncryptResponse 字段）', () =>
     })
 
     await expect(decryptV1ResponseField(tampered, provider, privateHandle)).rejects.toMatchObject({
-      name: 'V1EnvelopeError',
+      name: 'CryptoError',
       stage: 'aes',
     })
     await expect(decryptV1ResponseField(encoded, provider, otherHandle)).rejects.toMatchObject({
-      name: 'V1EnvelopeError',
+      name: 'CryptoError',
       stage: 'rsa',
     })
     await expect(
       decryptV1ResponseField('not-base64!', provider, privateHandle),
-    ).rejects.toBeInstanceOf(V1EnvelopeError)
+    ).rejects.toBeInstanceOf(CryptoError)
   }, 30_000)
 })
 

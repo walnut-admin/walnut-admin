@@ -998,6 +998,7 @@ jobs:
       # 工具链：Seed 步骤收尾会清掉 /app/seed-tooling，这里从同一份 seed-tooling.tar.gz 重新拷入，
       # 跑完清掉；输出落到 /tmp/auth-readiness.log，失败时由后面的注解步骤取回（远端 ::error:: 不生效）。
       - name: Verify login readiness on server
+        id: verify_login_readiness
         uses: appleboy/ssh-action@v0.1.10
         env:
           AUTH_BOOTSTRAP_ALLOWED: ${{ env.AUTH_BOOTSTRAP_ALLOWED }}
@@ -1112,12 +1113,16 @@ jobs:
       # /tmp/auth-readiness.log 的判定行抓回来（post-verify 失败时两条判据行都在：每轮的 `#N …` 快照
       # 与最终的 `POST-VERIFY FAILED: <原因>`；readiness 的判定行是 `AUTH-READINESS FAILED:` /
       # `AUTH-READINESS BOOTSTRAP-WARN:`）。
+      # **readiness 日志只在 `verify_login_readiness` 本次真的失败时取**（`steps.…outcome`）——
+      # 否则在 image verify / preflight / upload 等更早步骤失败时，会读到上一轮部署残留的
+      # /tmp/auth-readiness.log 并把旧的 AUTH-READINESS FAILED 标到本次 run 上。
       - name: Fetch failure verdict (annotation)
         if: failure()
         env:
           SSHPASS: ${{ secrets.PROD_SERVER_PASSWORD }}
           SUSER: ${{ secrets.PROD_SERVER_USERNAME }}
           SHOST: ${{ secrets.PROD_SERVER_HOST }}
+          READINESS_OUTCOME: ${{ steps.verify_login_readiness.outcome }}
         run: |
           set -uo pipefail
           sudo apt-get update -qq >/dev/null 2>&1 || true
@@ -1126,10 +1131,13 @@ jobs:
           out="$(sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 \
             "$SUSER@$SHOST" 'tail -40 /tmp/post-verify.log 2>/dev/null || echo "（服务器上没有 /tmp/post-verify.log）"' 2>&1 || true)"
           echo "$out"
-          # 登录 readiness 的判定（Deploy on server 开头已清掉旧文件；未跑到 / 失败才有内容）。
-          readiness="$(sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 \
-            "$SUSER@$SHOST" 'tail -80 /tmp/auth-readiness.log 2>/dev/null || true' 2>&1 || true)"
-          readiness="$(printf '%s\n' "$readiness" | grep -v 'Permanently added' | tail -60)"
+          # 登录 readiness 的判定：只有该步骤本次 outcome=failure 才取日志，避免读到上一轮的旧文件。
+          readiness=""
+          if [ "${READINESS_OUTCOME:-}" = "failure" ]; then
+            readiness="$(sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 \
+              "$SUSER@$SHOST" 'tail -80 /tmp/auth-readiness.log 2>/dev/null || true' 2>&1 || true)"
+            readiness="$(printf '%s\n' "$readiness" | grep -v 'Permanently added' | tail -60)"
+          fi
           if [ -n "$readiness" ]; then
             echo "---- 登录 readiness 日志尾部 ----"
             printf '%s\n' "$readiness"

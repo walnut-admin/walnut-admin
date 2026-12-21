@@ -1,3 +1,10 @@
+---
+docType: reference
+owner: monorepo
+stability: iterating
+stabilityReason: 术语随多端与认证演进，页内含轮次与日期注记，待收口后转稳定
+---
+
 # 术语表
 
 > **只回答「这个词在本仓指什么」。** 结构与「东西该放哪」见[架构地图](./architecture.md)，

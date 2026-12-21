@@ -61,7 +61,6 @@ const FAMILY_SAMPLES: Array<{ family: DeviceKeyFamily; key: string }> = [
     family: 'cache:auth:opaque-state',
     key: `WALNUT_CACHE_AUTH:OPAQUE_STATE:admin:${DID}:SERVER_STATE`,
   },
-  { family: 'cache:security:sign-ticket', key: `WALNUT_CACHE_SECURITY:SIGN:TICKET:${DID}` },
   { family: 'cache:security:sign-aes-key', key: `WALNUT_CACHE_SECURITY:SIGN:AES_KEY:${DID}` },
   { family: 'cache:security:cap-token', key: `WALNUT_CACHE_SECURITY:CAP_TOKEN:${DID}:fingerprint` },
   { family: 'cache:security:rsa-pub-key', key: `WALNUT_CACHE_SECURITY:RSA:PUB_KEY:${DID}` },
@@ -78,7 +77,6 @@ const FAMILY_SAMPLES: Array<{ family: DeviceKeyFamily; key: string }> = [
   { family: 'murlock:cap', key: `APP:MURLOCK:CAP:${DID}` },
   { family: 'murlock:device-ip-change', key: `APP:MURLOCK:DEVICE:IP_CHANGE:${DID}` },
   { family: 'murlock:lock-guard', key: `APP:MURLOCK:LOCK_GUARD:${USER}:${DID}` },
-  { family: 'murlock:sign', key: `APP:MURLOCK:SIGN:${DID}` },
   {
     family: 'murlock:risk-failed-login',
     key: `APP:MURLOCK:RISK:FAILED_LOGIN:${DID}:admin@example.com`,

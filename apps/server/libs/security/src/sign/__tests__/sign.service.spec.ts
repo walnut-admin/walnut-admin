@@ -9,11 +9,11 @@ import { SecuritySignService, SIGN_RESET_FRESH_LOGIN_WINDOW_MS } from '../sign.s
  * R2-B PoP 服务层单测（纯内存缓存，不依赖 Redis / PG）：新公钥 PoP + force 换钥旧公钥 proof：
  * - 首次登记必须 PoP（缺 challenge → 40099，不写缓存）；
  * - challenge 绑定 deviceId / 新公钥指纹 / force，一次性消费（fake 里原子 take）；
- * - force 覆盖旧公钥不同：必须同时证明新/旧私钥（缺或错旧 proof → 40099，缓存原样；成功清旧 aesKey/ticket）；
+ * - force 覆盖旧公钥不同：必须同时证明新/旧私钥（缺或错旧 proof → 40099，缓存原样；成功清旧 aesKey）；
  * - 旧公钥在 challenge 后被并发替换 → 后到者 40099（需要新 challenge）；旧公钥损坏 → 仅新钥 PoP；
  * - 同钥 force 幂等；!force 已登记回吐缓存；非法 deviceId → 40605；非法公钥 → 40099。
  * - R2-B reset：必须是已认证 actor + 高敏验证（授权 / 重新登录证明 / 内联 MFA）；无证明 → 40119；
- *   成功清 RSA + aesKey + ticket、审计、撤销授权、限流。
+ *   成功清 RSA + aesKey、审计、撤销授权、限流。
  */
 
 const DEVICE = `d1_${'a'.repeat(32)}`
@@ -72,9 +72,9 @@ class InMemoryRsaCache {
 class InMemorySignCache {
   challenges = new Map<string, ISignInitialChallengeRecord>()
   aesKeys = new Map<string, string>()
-  tickets = new Map<string, string>()
   issuedTtls: number[] = []
   resetAttempts = new Map<string, number>()
+  preAuthKeys = new Map<string, unknown>()
 
   async setSignInitialChallenge(
     challengeId: string,
@@ -101,7 +101,18 @@ class InMemorySignCache {
 
   async resetSignHandshakeState(deviceId: string) {
     this.aesKeys.delete(deviceId)
-    this.tickets.delete(deviceId)
+  }
+
+  async setPreAuthKeyCache(deviceId: string, payload: unknown) {
+    this.preAuthKeys.set(deviceId, payload)
+  }
+
+  async getPreAuthKeyCache(deviceId: string) {
+    return this.preAuthKeys.get(deviceId) ?? null
+  }
+
+  async delPreAuthKeyCache(deviceId: string) {
+    this.preAuthKeys.delete(deviceId)
   }
 
   async increaseSignResetAttempts(userId: string, deviceId: string) {
@@ -392,7 +403,6 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
     await proveAndInitial(service, DEVICE, oldKey)
     sign.aesKeys.set(DEVICE, 'old-aes-key')
-    sign.tickets.set(DEVICE, 'old-sign-ticket')
 
     // 攻击者持签名 cookie + 自己的 keypair，但没有**旧**私钥：能解新公钥密文，却解不开旧公钥密文。
     const attackChallenge = await service.challenge(DEVICE, {
@@ -417,7 +427,6 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
     )
     expect(rsa.keys.get(DEVICE)).toBe(oldKey.publicKeyPem)
     expect(sign.aesKeys.get(DEVICE)).toBe('old-aes-key')
-    expect(sign.tickets.get(DEVICE)).toBe('old-sign-ticket')
 
     // 旧 proof 错（新 challenge，因为上一个已 GETDEL 消费）→ 40099，缓存不动
     const attackChallenge2 = await service.challenge(DEVICE, {
@@ -436,7 +445,6 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
     )
     expect(rsa.keys.get(DEVICE)).toBe(oldKey.publicKeyPem)
     expect(sign.aesKeys.get(DEVICE)).toBe('old-aes-key')
-    expect(sign.tickets.get(DEVICE)).toBe('old-sign-ticket')
 
     // 直接不带 challenge 的 force 覆盖 → 40099
     await expectCode(
@@ -453,7 +461,6 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
     expect(rotated.initial).toBe(true)
     expect(rsa.keys.get(DEVICE)).toBe(newKey.publicKeyPem)
     expect(sign.aesKeys.has(DEVICE)).toBe(false)
-    expect(sign.tickets.has(DEVICE)).toBe(false)
 
     const aesKey = await service.getAesKey(DEVICE)
     expect(aesKey.aesKey).not.toBe('old-aes-key')
@@ -645,7 +652,6 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
     const newKey = makeKey()
     await proveAndInitial(service, DEVICE, oldKey)
     sign.aesKeys.set(DEVICE, 'old-aes-key')
-    sign.tickets.set(DEVICE, 'old-sign-ticket')
 
     // 模拟服务端旧公钥缓存损坏（不是合法 SPKI PEM）
     rsa.keys.set(DEVICE, '-----BEGIN PUBLIC KEY-----\ncorrupted\n-----END PUBLIC KEY-----')
@@ -660,7 +666,6 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
     expect(result.initial).toBe(true)
     expect(rsa.keys.get(DEVICE)).toBe(newKey.publicKeyPem)
     expect(sign.aesKeys.has(DEVICE)).toBe(false)
-    expect(sign.tickets.has(DEVICE)).toBe(false)
   })
 
   it('r2-B 并发：两份 force challenge 先后提交，第二份看到旧公钥已被换掉 → 40099，缓存保持第一个新钥', async () => {
@@ -810,7 +815,6 @@ async function seedRegisteredDevice() {
   const key = makeKey()
   await proveAndInitial(harness.service, RESET_DEVICE, key)
   harness.sign.aesKeys.set(RESET_DEVICE, 'reset-old-aes-key')
-  harness.sign.tickets.set(RESET_DEVICE, 'reset-old-ticket')
   return { ...harness, key }
 }
 
@@ -821,7 +825,6 @@ describe('r2-b sign/reset（已认证 + 高敏验证 / 重新登录证明）', (
     await expectCode(service.reset(resetActor(), {} as never), 40119)
     expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
     expect(sign.aesKeys.get(RESET_DEVICE)).toBe('reset-old-aes-key')
-    expect(sign.tickets.get(RESET_DEVICE)).toBe('reset-old-ticket')
 
     expect(auditEvents).toHaveLength(1)
     expect(auditEvents[0]).toMatchObject({
@@ -839,7 +842,7 @@ describe('r2-b sign/reset（已认证 + 高敏验证 / 重新登录证明）', (
     expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
   })
 
-  it('reset + 重新登录证明（会话 createdAt 在窗口内）→ 清 RSA / aesKey / ticket；随后首次登记只需新钥 PoP', async () => {
+  it('reset + 重新登录证明（会话 createdAt 在窗口内）→ 清 RSA / aesKey；随后首次登记只需新钥 PoP', async () => {
     const { rsa, sign, service, sessions, auditEvents } = await seedRegisteredDevice()
     sessions.set(`${RESET_USER}:${RESET_DEVICE}:${RESET_SESSION}`, {
       createdAt: Date.now() - 1000,
@@ -848,7 +851,6 @@ describe('r2-b sign/reset（已认证 + 高敏验证 / 重新登录证明）', (
     await expect(service.reset(resetActor(), {} as never)).resolves.toBe(true)
     expect(rsa.keys.has(RESET_DEVICE)).toBe(false)
     expect(sign.aesKeys.has(RESET_DEVICE)).toBe(false)
-    expect(sign.tickets.has(RESET_DEVICE)).toBe(false)
     expect(auditEvents.at(-1)).toMatchObject({
       type: 'sign_key_reset',
       outcome: 'success',

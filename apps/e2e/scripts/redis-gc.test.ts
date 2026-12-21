@@ -57,7 +57,6 @@ describe('parseDeviceKey', () => {
       `WALNUT_CACHE_AUTH:OPAQUE_STATE:admin:${did(1)}:SERVER_STATE`,
       'cache:auth:opaque-state',
     ],
-    ['签名 ticket', `WALNUT_CACHE_SECURITY:SIGN:TICKET:${did(1)}`, 'cache:security:sign-ticket'],
     ['签名 AES key', `WALNUT_CACHE_SECURITY:SIGN:AES_KEY:${did(1)}`, 'cache:security:sign-aes-key'],
     [
       'CAP token',
@@ -79,7 +78,6 @@ describe('parseDeviceKey', () => {
     ['murlock CAP', `APP:MURLOCK:CAP:${did(1)}`, 'murlock:cap'],
     ['murlock IP 变更', `APP:MURLOCK:DEVICE:IP_CHANGE:${did(1)}`, 'murlock:device-ip-change'],
     ['murlock 锁守卫', `APP:MURLOCK:LOCK_GUARD:${USER}:${did(1)}`, 'murlock:lock-guard'],
-    ['murlock 签名', `APP:MURLOCK:SIGN:${did(1)}`, 'murlock:sign'],
     [
       'murlock 失败登录',
       `APP:MURLOCK:RISK:FAILED_LOGIN:${did(1)}:admin@example.com`,

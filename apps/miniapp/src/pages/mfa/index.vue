@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import type { MfaMethod } from './mfa-flow'
 import type { WdInputEvent, WdSwitchEvent } from '@/types/wot-events'
+import { WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onLoad, onShow, onUnload, ref } from 'wevu'
 import { applyAuthTokenPayload, resolveUserNameFromAccessToken } from '@/api/app-session'
 import { clearAuthSession, clearPersistedAuthCredentials, getAuthSession } from '@/api/auth-token'
 import { mfaApi } from '@/api/mfa'
+import { ensureMiniAppSessionKeyAfterLogin } from '@/api/session-key'
 import PageShell from '@/components/PageShell/index.vue'
+import { MiniAppHttpError } from '@/http/http-client'
 import { t } from '@/i18n'
 import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
@@ -61,6 +64,16 @@ const controller = createMfaController({
       // MFA 轮换在服务端换锁旧 RT：响应必须回新 RT，缺 RT 时 fail-closed（与 mobile 对齐）。
       { requireRefreshToken: true },
     )
+    // MFA 通过 = 登录完成：会话 P-256 登记（fresh-login 窗口内；auto 选版）。失败按
+    // relogin-required（40127 / 非 fresh / required 下失败）已清会话 → 回登录页重登。
+    const outcome = await ensureMiniAppSessionKeyAfterLogin()
+    if (outcome.status === 'relogin-required') {
+      throw new MiniAppHttpError(
+        Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+        '会话密钥登记失败，请重新登录。',
+        { kind: 'session-key' },
+      )
+    }
     // MFA 通过后授权输入可能变化（管理员 MFA 已验证 / 角色权限），重拉导航投影。
     void refreshNavigation()
   },

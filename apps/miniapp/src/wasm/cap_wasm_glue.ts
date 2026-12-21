@@ -1,4 +1,4 @@
-import { utf8Bytes } from '@/utils/hmac-sha256'
+import { utf8Bytes } from '@walnut/crypto-sdk'
 
 /**
  * cap.js `cap_wasm_bg.wasm` 的最小 WXWebAssembly 适配 glue（36 KB wasm，@cap.js/wasm@0.0.6）。

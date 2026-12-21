@@ -1,6 +1,4 @@
-import type { MobileHttpClient } from '@/http/fetch-client'
 import { describe, expect, it, vi } from 'vitest'
-import { accessTokenFor } from '@/http/__tests__/test-utils'
 import {
   createSessionStore,
   getSessionRealm,
@@ -8,19 +6,10 @@ import {
   SESSION_STORAGE_KEYS,
 } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
+import { accessTokenFor, createFakeClient } from '@/test-support'
 import { createMfaApi, hasTotpChannel } from './mfa'
 
 const IDENTITY = { clientType: 'mobile-app' } as const
-
-function fakeClient() {
-  const get = vi.fn()
-  const post = vi.fn()
-  return {
-    get,
-    post,
-    client: { get, post } as unknown as Pick<MobileHttpClient, 'get' | 'post'>,
-  }
-}
 
 describe('hasTotpChannel', () => {
   it('只看已启用的 totp', () => {
@@ -33,7 +22,7 @@ describe('hasTotpChannel', () => {
 
 describe('mfa API（admin / app 双域会话）', () => {
   it('getStatus 对非数组响应回落 []', async () => {
-    const { client, get } = fakeClient()
+    const { client, get } = createFakeClient()
     get.mockResolvedValue({ nope: true })
     const api = createMfaApi({
       client,
@@ -57,7 +46,7 @@ describe('mfa API（admin / app 双域会话）', () => {
       realm: 'admin',
       userName: 'admin',
     })
-    const { client, post } = fakeClient()
+    const { client, post } = createFakeClient()
     post.mockResolvedValue({
       accessToken: nextAt,
       refreshToken: 'rt-2',
@@ -98,7 +87,7 @@ describe('mfa API（admin / app 双域会话）', () => {
       realm: 'admin',
       userName: 'admin',
     })
-    const { client, post } = fakeClient()
+    const { client, post } = createFakeClient()
     post.mockResolvedValue({
       accessToken: nextAt,
       refreshToken: 'rt-2',
@@ -141,7 +130,7 @@ describe('mfa API（admin / app 双域会话）', () => {
       realm: 'admin',
       userName: 'admin',
     })
-    const { client, post } = fakeClient()
+    const { client, post } = createFakeClient()
     post.mockResolvedValue({ accessToken: nextAt, clientType: 'mobile-app' })
 
     await expect(
@@ -169,7 +158,7 @@ describe('mfa API（admin / app 双域会话）', () => {
       realm: 'admin',
       userName: 'admin',
     })
-    const { client, post } = fakeClient()
+    const { client, post } = createFakeClient()
     post.mockResolvedValue({
       accessToken: nextAt,
       refreshToken: 'rt-2',
@@ -193,7 +182,7 @@ describe('mfa API（admin / app 双域会话）', () => {
       sessionKey: 'sk-1',
       userName: 'admin',
     })
-    const { client, post } = fakeClient()
+    const { client, post } = createFakeClient()
     post.mockRejectedValue(new Error('40115'))
 
     await expect(

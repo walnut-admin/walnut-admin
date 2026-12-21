@@ -111,7 +111,6 @@ describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（�
       WalnutAdminConstCookieKeys.RT_JTI,
       WalnutAdminConstCookieKeys.CAPJS_TOKEN,
       WalnutAdminConstCookieKeys.DEVICE_ID,
-      WalnutAdminConstCookieKeys.SIGN_TICKET,
     ]
     const snapshot = keys.map((key) => [key, client.getCookie(key)] as const)
     for (const key of keys) client.dropCookie(key)

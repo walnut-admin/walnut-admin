@@ -121,6 +121,25 @@ describe('createDeviceRsaKeyPairStore：CAS 写入 / 读取 / 过期 / 损坏', 
     expect(fake.values.has(DEVICE_RSA_KEYPAIR_STORAGE_KEY)).toBe(false)
   })
 
+  it('includeExpired: true 返回过期记录且不删槽位（设备身份 SDK 旧钥 proof 续期用）', async () => {
+    const fake = createFakeVault()
+    let now = 1_000
+    const store = createDeviceRsaKeyPairStore(fake.connect(), { now: () => now })
+    const record = await generateDeviceRsaKeyPairCandidate({ now: () => now, ttlMs: 100 })
+    await store.createIfAbsent(record)
+
+    now = 1_100
+    await expect(store.load({ includeExpired: true })).resolves.toMatchObject({
+      kid: record.kid,
+      publicKeyPem: record.publicKeyPem,
+    })
+    // 过期记录仍留在槽位：SDK 先用旧私钥做旧钥 proof（换钥），绝不先删旧钥。
+    expect(fake.values.has(DEVICE_RSA_KEYPAIR_STORAGE_KEY)).toBe(true)
+    // 默认 load 行为不变：仍返回 null 并清掉。
+    await expect(store.load()).resolves.toBeNull()
+    expect(fake.values.has(DEVICE_RSA_KEYPAIR_STORAGE_KEY)).toBe(false)
+  })
+
   it('损坏 / 可导出私钥记录被拒绝（不静默使用），remove 后可重建', async () => {
     const fake = createFakeVault({
       [DEVICE_RSA_KEYPAIR_STORAGE_KEY]: { v: 2, kid: 'rsa2-deadbeef', status: 'active' },

@@ -14,6 +14,8 @@ export type SessionEndReason =
   | 'unauthenticated'
   | 'duplicate-auth'
   | 'signature-invalid'
+  // Sign v3（40127）：会话 P-256 key 被撤销 / 登记状态不允许 → 必须重新登录（不能续用旧会话）
+  | 'session-key-revoked'
   // 端 / SDK 本地生命周期
   | 'logout'
   | 'expired'

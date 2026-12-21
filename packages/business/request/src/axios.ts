@@ -158,12 +158,17 @@ function replay(client: Axios, config: AxiosRequestConfig, kind: string): Promis
   return replayWithoutDedup(client, config)
 }
 
-/** 从 axios response/config 提取响应验签所需字段（原始文本 / 头 / 已发请求的 nonce+kid+v2）。 */
+/** 从 axios response/config 提取响应验签所需字段（原始文本 / 头 / 已发请求的 nonce+kid+v3 因子）。 */
 function readResponseSignTransport(
   res: AxiosResponse,
 ): Pick<
   TransportResponse,
-  'rawBody' | 'responseSignHeader' | 'requestNonce' | 'requestKid' | 'requestSignV2'
+  | 'rawBody'
+  | 'responseSignHeader'
+  | 'requestNonce'
+  | 'requestKid'
+  | 'requestSignV3'
+  | 'requestSignFactor'
 > {
   const config = res.config as unknown as Record<string, unknown> | undefined
   const sent = readSentResponseSignContext(config?.headers)
@@ -174,7 +179,8 @@ function readResponseSignTransport(
     ...(responseSignHeader === undefined ? {} : { responseSignHeader }),
     ...(sent.requestNonce === undefined ? {} : { requestNonce: sent.requestNonce }),
     ...(sent.requestKid === undefined ? {} : { requestKid: sent.requestKid }),
-    requestSignV2: sent.requestSignV2,
+    ...(sent.requestSignV3 ? { requestSignV3: true } : {}),
+    requestSignFactor: sent.requestSignFactor,
   }
 }
 

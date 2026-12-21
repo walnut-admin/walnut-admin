@@ -21,6 +21,7 @@ import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
 import { SingletonPromiseSign } from '../interceptors/response/sign'
 import { createAdminRefreshShare } from './refresh-share'
+import { clearAdminSessionKeyAfterSessionEnd, readCurrentSessionKeySid } from './session-key'
 
 /**
  * admin 的 `@walnut/auth-sdk` 组合根（端口实现 + 懒创建单例）：SDK 拥有会话记录 / 版本 / refresh 单飞 +
@@ -90,11 +91,14 @@ export function createAdminSessionPersistence(): SessionPersistencePort {
     },
 
     clearSession(): void {
+      // Sign v3：清会话同时清本地会话 P-256（句柄 / 状态）；AT 清掉前先记 sid。
+      const sessionKeySid = readCurrentSessionKeySid()
       // 只清凭据：AT、sessionKey、恢复标记（`clearTokens` 同时清桌面深链待处理票）。
       // 业务 store / 路由 / socket / 广播由 SessionPort.clearSession 的 `Signout(false)` 收尾。
       useAppStoreUserAuth().clearTokens()
       useAppStoreSecurity().clearSessionKey()
       useAppStoreSecurity().clearExportKey()
+      void clearAdminSessionKeyAfterSessionEnd(sessionKeySid)
     },
 
     getDeviceId(): string | null {

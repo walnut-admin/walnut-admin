@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # 代码文档（compodoc）
 
 > 后端代码的**结构视图**：模块图、provider 注入关系、类与方法清单、每个方法上挂了哪些装饰器。
@@ -26,7 +31,7 @@ cd apps/server && pnpm gen:doc:serve  # 生成后起本地静态服务（常驻�
 `apps/server/package.json`，`compodoc` 是包 `@compodoc/compodoc` 的 bin 名（包名不能当命令用）。
 
 生成完打开 `apps/server/node_modules/.compodoc/index.html`；用 `gen:doc:serve` 时直接访问它打印的地址。
-全量生成两三分钟、产物约 60 MB（2026-11-24 在本仓实测的口径，随代码规模增长）。
+全量生成两三分钟、产物约 60 MB（本仓实测口径，随代码规模增长）。
 产物落在 `node_modules` 下：天然不进版本库，也不在 turbo boundaries 的扫描面内
 （产物会复制 compodoc 自带的 Angular 模板源码，放在 `.tmp/` 下会被误判成包源码的边界违规），看完删掉即可。
 
@@ -47,8 +52,8 @@ cd apps/server && pnpm gen:doc:serve  # 生成后起本地静态服务（常驻�
    「后端结构的机器可读真源」来接工具。
 
 3. **覆盖率统计的是代码注释，不是站点文档**。compodoc 的 coverage 页算的是「有多少成员带
-   JSDoc」，而本仓的决策是**文档在文档站、代码里少写注释**，所以那个百分比（实测平均 26.2%，
-   2026-11-24）与文档质量无关，不能当门禁口径。
+   JSDoc」，而本仓的决策是**文档在文档站、代码里少写注释**，所以那个百分比（实测平均 26.2%）
+   与文档质量无关，不能当门禁口径。
 
 ## 为什么不接 CI、不做覆盖率门禁、产物不进文档站
 

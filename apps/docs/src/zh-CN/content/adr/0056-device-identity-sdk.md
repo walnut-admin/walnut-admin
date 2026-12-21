@@ -1,9 +1,11 @@
 # ADR-0056: 设备身份 SDK（`@walnut/device-identity-sdk`）
 
-> **设计提案（Proposed）**：尚未实施；按用户 Round11 提议把设备体系独立成 SDK。详细调研、三端差异矩阵与迁移步骤见 Round11 设备身份 SDK 设计报告。
+> **状态：Accepted（已实施）**。按用户 Round11 提议把设备体系独立成 SDK。**Round12 收尾完成三端收编**：admin / desktop、miniapp、mobile 已切换到 `@walnut/device-identity-sdk`，旧 PoP / v1 解包 / RSA 生命周期副本已删除或收缩为平台 adapter；核心包 **80 tests**。实现事实与偏差见下方 `Implementation Progress`；现行边界与协议看 [签名与加密体系](../shared/sign.md)。
+> **现行事实入口**：三端接线现状、测试读数与未验边界以 [签名与加密体系](../shared/sign.md)、[V3 / pre-auth 验证快照](../reports/round12-v3-validation.md) 与代码为准；本 ADR 的 `Status` 只表示决策生效。
+> **后续注记（2026-12-21）**：请求签 / 响应签均已 v3-only；`aesKey` 现在只服务响应签的 `kResp`（HKDF salt）与 `kRespDevice`，不再服务 v2 请求签；设备身份 / RSA / PoP 的边界不变。
 
 **Date:** 2026-12-20
-**Status:** Proposed
+**Status:** Accepted
 
 ## Context
 
@@ -32,10 +34,20 @@
 
 - 统一设备状态机、PoP / R2-B / 存储适配边界，减少四端漂移；不新增安全性质、不改 wire / server 校验、不防 XSS / root / 被控客户端，也不提升性能。
 - 三端切换和删旧是 8–12 人日的主要成本；与 R2-B native reset 有顺序依赖，不能同时改同一批 native 文件。
-- 需要新的端口 / adapter 设计与回归；`device-identity-sdk` 与 `session-key-sdk` 共享 `crypto-sdk` / `storage-sdk` 原语与平台适配模式，但各自独立生命周期。
+- 需要新的端口 / adapter 设计与回归；`device-identity-sdk` 与 `session-key-sdk` 共享 `crypto-sdk` 原语与平台适配模式，但**不 import `@walnut/storage-sdk`**（存储由 app adapter 端口注入；Round11 review P2-3 已统一口径），各自独立生命周期。
+
+## Implementation Progress
+
+**2026-12-20 收尾（已提交本分支；未发布）**：三端核心收编 + 删旧完成；单测 / 类型 / lint / 构建通过（详见 `verification-artifacts/2026-12-21-round12/reports/device-identity-sdk-integration-report.md`，gitignored）。
+
+- **三端切换**：admin / desktop 经 `device-identity.ts` + `device-pop-adapter.ts`；miniapp 经 `device-rsa.ts`（wx adapter）+ `sign-handshake.ts`；mobile 经 `device-rsa.ts`（Keystore adapter）+ `mobile-crypto-session.ts`。Device ID / 设备 RSA / PoP / R2-B / `aesKey` 解包统一经 SDK，不再有并行设备状态机。
+- **删旧**：admin `sign-initial-pop.ts`、`sign-aes-key-recovery.ts`；miniapp `v1-envelope.ts`；mobile `v1-response.ts`。保留的是 adapter / app 编排壳（pre-auth 登记、恢复闸门、错误映射）。
+- **前置上提**：`@walnut/contract` 新增 `device.ts`（`d1_` + 32hex 判据唯一真源）；`@walnut/crypto-sdk` 增 `RsaProvider` 句柄版 v1 入口（`decryptResponseFieldWithProvider` / `encryptRequestFieldWithProvider`）；`@walnut/device-identity-sdk` 依赖 `@walnut/contract` 并委托其判据。
+- **实现偏差 / 新增选项**：`ensureRegistered`、`useCurrentKeyAsPreviousProof`、`keepSigningMaterial`、`forgetCachedKey`、`DeviceV1AesGcmPort` 等（为保留旧时序与 onHide 内存语义）；核心包 **80 tests**。
+- **仍未做**：设备 key 绑定（每请求设备私钥签名 / 公钥指纹进会话）、设备证明（Play Integrity / App Attest / DeviceCheck）、mobile 真 Keystore RSA / kid 轮换；`apps/server` 仍保留一份 `d1_` 判据副本（建议后续 re-export contract）；真 DevTools / AVD smoke 与最终 E2E 由 Round12 收尾验证记录，见验证快照。
 
 ## Related
 
-- [签名与加密体系（唯一入口）](../shared/sign.md) §7.1 / §7.5 —— 目标 SDK 分层与设备身份域边界。
+- [签名与加密体系（唯一入口）](../shared/sign.md) —— 现行协议、密钥边界与 SDK 分层。
 - [ADR 0055](./0055-session-p256-v3-request-signing.md) —— 会话 P-256（独立、非本项 Phase 0）。
 - [ADR 0042](./0042-desktop-quick-login-fixed-port-device-key.md) —— 桌面快捷登录 Ed25519 批准钥（不同域）。

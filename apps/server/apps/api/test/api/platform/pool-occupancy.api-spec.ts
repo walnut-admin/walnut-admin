@@ -14,7 +14,7 @@ import {
   registerRootUserFixture,
 } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
-import { buildSignV2TestHeaders, WALNUT_TEST_USER_AGENT } from '../helpers/sign-handshake'
+import { buildSignV3TestHeaders, WALNUT_TEST_USER_AGENT } from '../helpers/sign-handshake'
 
 /**
  * L4：连接占用 spike 实测（apps/docs/src/zh-CN/content/plans/data-scope-remediation-plan.md §4.1/§4.2 前置项）。
@@ -99,7 +99,7 @@ describe('L4：连接占用 spike（注册实体 CRUD 的隐式事务 × 池排�
 
   const seed8 = randomUUID().slice(0, 8)
   let fixture: WalnutRootUserFixture | null = null
-  /** API 前缀 / 版本（v2 canonical 剥前缀需要） */
+  /** API 前缀 / 版本（v3 canonical 剥前缀需要） */
   let apiPrefix = ''
   let apiVersion: string | number = ''
   /** 本 spec 造的 demo 行（finally + afterAll 双清理，保证可重复跑） */
@@ -181,10 +181,12 @@ describe('L4：连接占用 spike（注册实体 CRUD 的隐式事务 × 池排�
    */
   async function helloOnce(): Promise<number> {
     const url = api.apiPath('/')
-    const signed = buildSignV2TestHeaders({
+    // v3-only：未登录 / JwtFree 路由走 v3-pre（设备 pk1，canonical 含 deviceId）。
+    const signed = buildSignV3TestHeaders({
       method: 'GET',
       url,
-      aesKey: api.handshakeAesKey,
+      key: api.getTestPreAuthKey(),
+      deviceId: api.deviceId,
       ua: WALNUT_TEST_USER_AGENT,
       apiPrefix,
       apiVersion,

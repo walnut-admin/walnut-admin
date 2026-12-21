@@ -2,7 +2,6 @@
 import type { App } from 'vue'
 import type { MobileProfile } from '@/api/profile'
 import type { StoredAuthSession } from '@/session/session'
-import { Buffer } from 'node:buffer'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 import { createMemoryHistory } from 'vue-router'
@@ -10,6 +9,7 @@ import { profileApi, sessionStore } from '@/api'
 import AppView from '@/App.vue'
 import { sessionStorageReady } from '@/http/http'
 import { MFA_STEP_UP_STORAGE_KEY, mfaStepUpTracker } from '@/session/mfa-step-up'
+import { flushPromises, makeAccessToken, waitFor } from '@/test-support'
 import { createMobileRouter } from './index'
 
 const PROFILE = {
@@ -30,22 +30,14 @@ function seedSession(): void {
   })
 }
 
-function makeAccessToken(payload: Record<string, unknown>): string {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
-  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-    userName: 'admin',
-    userId: 'u1',
-    realm: 'admin',
-    exp: Math.floor(Date.now() / 1000) + 3600,
-    ...payload,
-  })}.sig`
-}
-
 /** 已建立会话但 AT 仍声明需要 MFA（mfaSetup=true, mfaVerified=false）。 */
 function seedMfaPendingSession(options: { sid?: string; exp?: number } = {}): StoredAuthSession {
   const session = {
     accessToken: makeAccessToken({
       sid: options.sid ?? 'sid-mfa-1',
+      realm: 'admin',
+      userName: 'admin',
+      userId: 'u1',
       mfaSetup: true,
       mfaVerified: false,
       ...(options.exp !== undefined ? { exp: options.exp } : {}),
@@ -56,21 +48,6 @@ function seedMfaPendingSession(options: { sid?: string; exp?: number } = {}): St
   }
   sessionStore.setSession(session)
   return session
-}
-
-async function flushPromises(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  await Promise.resolve()
-}
-
-async function waitFor(check: () => boolean, timeoutMs = 2000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (!check()) {
-    if (Date.now() > deadline) {
-      throw new Error('waitFor timed out')
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
 }
 
 let mountedApp: App | null = null
@@ -123,6 +100,47 @@ describe('移动端路由守卫（/profile）', () => {
     expect(router.currentRoute.value.name).toBe('home')
   })
 
+  it('设备页（device-blocked / device-locked）无会话也可到达，不被守卫送回登录页（防循环）', async () => {
+    for (const path of ['/device-blocked', '/device-locked']) {
+      const router = createMobileRouter(createMemoryHistory())
+      await router.push(path)
+      await router.isReady()
+      expect(router.currentRoute.value.name, path).toBe(path.slice(1))
+      expect(router.currentRoute.value.path, path).toBe(path)
+    }
+  })
+
+  it('设备页已登录 / MFA pending 会话同样直达（不被登录页 ↔ 首页重定向干扰）', async () => {
+    seedMfaPendingSession()
+    const router = createMobileRouter(createMemoryHistory())
+    await router.push('/device-locked')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('device-locked')
+  })
+
+  it('40114/40115 落点 login?step=mfa：已登录会话放行登录页（不重定向首页）；普通 /login 仍回首页', async () => {
+    seedSession()
+    const mfaRouter = createMobileRouter(createMemoryHistory())
+    await mfaRouter.push({ name: 'login', query: { step: 'mfa' } })
+    await mfaRouter.isReady()
+    expect(mfaRouter.currentRoute.value.name).toBe('login')
+    expect(mfaRouter.currentRoute.value.query.step).toBe('mfa')
+
+    const plainRouter = createMobileRouter(createMemoryHistory())
+    await plainRouter.push('/login')
+    await plainRouter.isReady()
+    expect(plainRouter.currentRoute.value.name).toBe('home')
+  })
+
+  it('mfa pending 会话访问 /home → 重定向 login?step=mfa（登录页据此恢复 MFA 步骤）', async () => {
+    seedMfaPendingSession()
+    const router = createMobileRouter(createMemoryHistory())
+    await router.push('/home')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('login')
+    expect(router.currentRoute.value.query.step).toBe('mfa')
+  })
+
   it('未完成 MFA 的会话访问 /home 或 /profile：送回登录页（首页不得显示已登录）', async () => {
     seedMfaPendingSession()
     for (const path of ['/home', '/profile']) {
@@ -165,6 +183,9 @@ describe('移动端路由守卫（/profile）', () => {
       ...session,
       accessToken: makeAccessToken({
         sid: 'sid-stepup',
+        realm: 'admin',
+        userName: 'admin',
+        userId: 'u1',
         mfaSetup: true,
         mfaVerified: false,
         iat: Math.floor(Date.now() / 1000),

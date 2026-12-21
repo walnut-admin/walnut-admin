@@ -1,3 +1,10 @@
+---
+docType: reference
+owner: monorepo
+stability: iterating
+stabilityReason: 依赖安全治理随门禁调整，页内含轮次与日期注记，待收口后转稳定
+---
+
 # 依赖安全治理：三档处置、门禁与对账
 
 > **这一页回答什么**：拿到一条漏洞告警该走哪条路、门禁什么时候会红、红了怎么办、

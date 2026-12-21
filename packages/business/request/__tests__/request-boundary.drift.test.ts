@@ -1,39 +1,33 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import {
-  RESPONSE_SIGN_HKDF_INFO_PREFIX as CONTRACT_RESPONSE_SIGN_HKDF_INFO_PREFIX,
-  RESPONSE_SIGN_RAW_PREFIX as CONTRACT_RESPONSE_SIGN_RAW_PREFIX,
-} from '@walnut/contract/response-sign'
+import { RESPONSE_SIGN_HKDF_INFO_PREFIX as CONTRACT_RESPONSE_SIGN_HKDF_INFO_PREFIX } from '@walnut/contract/response-sign'
 import { SIGN_V2_EPOCH_MS } from '@walnut/utils/sign-raw'
 import { describe, expect, it } from 'vitest'
-import {
-  RESPONSE_SIGN_EPOCH_MS,
-  RESPONSE_SIGN_HKDF_INFO_PREFIX,
-  RESPONSE_SIGN_RAW_PREFIX,
-} from '../src/response-sign'
+import { RESPONSE_SIGN_EPOCH_MS, RESPONSE_SIGN_HKDF_INFO_PREFIX } from '../src/response-sign'
 
 /**
- * `@walnut/request` 边界红线（源码扫描，不含测试文件）：ADR 0052 的「request 零 import sign-sdk」
- * 有且只有一个例外 —— `src/response-sign.ts` 可消费 sign-sdk 的纯无状态 crypto 原语（sha256 /
- * hmac / hkdf / base64 / utf8），因为响应验签要在不引入 session/auth SDK、不依赖 WebCrypto/DOM
- * 的前提下自己算 HMAC。不得借这个口子带入 session / auth signer、transport 或状态；其它 request
- * 源码仍零 sign-sdk；`response-sign.ts` 不得 import axios / @walnut/http / auth SDK / node:*，不读
- * DOM 全局。新增消费点、把原语换成有状态 API 或偷读 window / axios 都会红，迫使 review 显式扩例外
- * 并同步 ADR 0052。
+ * `@walnut/request` 边界红线（源码扫描，不含测试文件）：C2 之后响应签纯协议（kResp / kRespDevice /
+ * resp-v2 raw / envelope / HMAC 比对）收敛到 `@walnut/sign-sdk/response`，`src/response-sign.ts`
+ * 是 request 内**唯一**可 import `@walnut/sign-sdk` 的文件，且只允许 `/response` 子路径（不再从根
+ * 取 5 个密码学原语，也不直接依赖 `@walnut/crypto-sdk`）。不得借这个口子带入 session / auth signer、
+ * transport 或状态；其它 request 源码零 sign-sdk / crypto-sdk；`response-sign.ts` 不得 import axios /
+ * `@walnut/http` / auth SDK / node:*，不读 DOM 全局。
  */
 
 const PACKAGE_ROOT = join(import.meta.dirname, '..')
 const SRC_DIR = join(PACKAGE_ROOT, 'src')
 
 const SIGN_SDK = '@walnut/sign-sdk'
+const SIGN_SDK_RESPONSE = '@walnut/sign-sdk/response'
+const CRYPTO_SDK = '@walnut/crypto-sdk'
 const SIGN_SDK_ALLOWED_FILE = 'response-sign.ts'
-/** `response-sign.ts` 可从 sign-sdk 取用的纯原语（新增一个都要改这里 + ADR 0052）。 */
-const SIGN_SDK_ALLOWED_PRIMITIVES = [
-  'base64ToBytes',
-  'hkdfSha256',
-  'hmacSha256Bytes',
-  'sha256Bytes',
-  'utf8Bytes',
+/** 旧的「仅 response-sign 可 import 5 个纯原语」例外已删除：只允许 `/response` 纯协议子路径。 */
+const RESPONSE_PROTOCOL_EXPORTS = [
+  'deriveResponseSignDeviceKey',
+  'deriveResponseSignKey',
+  'parseResponseSignHeader',
+  'responseSignHmacMatches',
+  'responseSignKidForTimestamp',
 ] as const
 
 /** 只允许出现在 transport 适配器（axios.ts）里的模块；helper / runtime 不得直接依赖。 */
@@ -249,7 +243,7 @@ describe('@walnut/request 边界红线：sign-sdk 唯一例外 + 无传输/会�
     expect(extractModuleImports("const z = 1 // import('@walnut/sign-sdk')")).toEqual([])
   })
 
-  it('sign-sdk 唯一允许的消费点是 response-sign.ts，且只取 5 个纯无状态 crypto 原语', () => {
+  it('sign-sdk 唯一允许的消费点是 response-sign.ts，且只走 /response 纯协议子路径', () => {
     const consumers = sourceFiles
       .filter((entry) => signSdkImports(entry).length > 0)
       .map((entry) => entry.file)
@@ -257,16 +251,36 @@ describe('@walnut/request 边界红线：sign-sdk 唯一例外 + 无传输/会�
 
     const allowed = byFile.get(SIGN_SDK_ALLOWED_FILE)!
     const refs = signSdkImports(allowed)
-    expect(refs.length).toBe(1)
-    expect(refs[0]!.specifier).toBe(SIGN_SDK)
-    expect([...refs[0]!.imported].sort()).toEqual([...SIGN_SDK_ALLOWED_PRIMITIVES].sort())
+    expect(refs.length).toBeGreaterThan(0)
+    expect(refs.every((ref) => ref.specifier === SIGN_SDK_RESPONSE)).toBe(true)
+    const imported = refs.flatMap((ref) => ref.imported)
+    for (const name of RESPONSE_PROTOCOL_EXPORTS) {
+      expect(imported, `response-sign.ts 应消费 ${name}`).toContain(name)
+    }
+    // 不再从 sign-sdk 根取密码学原语（已迁 `@walnut/crypto-sdk`，由 sign-sdk/response 封装）。
+    for (const primitive of [
+      'base64ToBytes',
+      'hkdfSha256',
+      'hmacSha256Bytes',
+      'sha256Bytes',
+      'utf8Bytes',
+    ]) {
+      expect(imported, `不应再直接从 sign-sdk 取 ${primitive}`).not.toContain(primitive)
+    }
   })
 
-  it('其它 request 源码零 sign-sdk（不得带入 session / auth signer 或 transport 状态）', () => {
+  it('其它 request 源码零 sign-sdk；全 request 源码零 @walnut/crypto-sdk（原语只经 /response 封装）', () => {
     const offenders = sourceFiles
       .filter((entry) => entry.file !== SIGN_SDK_ALLOWED_FILE)
       .flatMap((entry) => signSdkImports(entry).map((ref) => `${entry.file} -> ${ref.specifier}`))
     expect(offenders).toEqual([])
+
+    const cryptoOffenders = sourceFiles.flatMap((entry) =>
+      extractModuleImports(entry.text)
+        .filter((ref) => ref.specifier === CRYPTO_SDK || ref.specifier.startsWith(`${CRYPTO_SDK}/`))
+        .map((ref) => `${entry.file} -> ${ref.specifier}`),
+    )
+    expect(cryptoOffenders).toEqual([])
   })
 
   it('response-sign.ts 不 import axios / @walnut/http / auth SDK / node:* / UI，也不读 DOM 全局', () => {
@@ -300,7 +314,6 @@ describe('@walnut/request 边界红线：sign-sdk 唯一例外 + 无传输/会�
   })
 
   it('响应签名常量与共享契约 / canonical sign-v2 同源（副本不得漂移）', () => {
-    expect(RESPONSE_SIGN_RAW_PREFIX).toBe(CONTRACT_RESPONSE_SIGN_RAW_PREFIX)
     expect(RESPONSE_SIGN_HKDF_INFO_PREFIX).toBe(CONTRACT_RESPONSE_SIGN_HKDF_INFO_PREFIX)
     expect(RESPONSE_SIGN_EPOCH_MS).toBe(SIGN_V2_EPOCH_MS)
   })

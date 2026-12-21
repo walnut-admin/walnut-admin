@@ -1,5 +1,4 @@
-import { Buffer } from 'node:buffer'
-import { createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import {
   AuthRoutes,
   ClientType,
@@ -11,7 +10,6 @@ import {
   WalnutAdminConstAuthHeaderKeys,
 } from '@walnut/contract'
 import { Axios } from '@walnut/http/instance'
-import { buildSignV2Raw } from '@walnut/sign-sdk/sign-raw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearAuthSession,
@@ -801,59 +799,7 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
     vi.unstubAllGlobals()
   })
 
-  it('已登录业务请求自动握手并带 Sign v2 四头（X-Sign-Version: 2 + v2.<kid>.<hmac>），无旧头', async () => {
-    const handshakeCalls = installFakeHandshake()
-    const { client, captured } = createSigningClient(() => ({
-      status: 200,
-      data: envelope('ok'),
-    }))
-
-    await expect(
-      client.get({ url: AuthRoutes.WECHAT_STATUS, params: { a: 1, b: 'x y' } }),
-    ).resolves.toBe('ok')
-
-    expect(handshakeCalls.map((call) => call.url)).toEqual([
-      SecurityRoutes.SIGN_CHALLENGE,
-      SecurityRoutes.SIGN_INITIAL,
-      SecurityRoutes.SIGN_AES_KEY,
-    ])
-    expect(captured).toHaveLength(1)
-    const sent = captured[0]!
-    const headers = sent.headers
-    expect(headers['X-Sign']).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
-    expect(headers['X-Sign-Version']).toBe('2')
-    expect(headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
-    expect(headers['X-Timestamp']).toBe(String(Number(headers['X-Timestamp'])))
-    expect(headers).not.toHaveProperty('X-Sign-Mode')
-    expect(headers).not.toHaveProperty('X-Sign-Key-Id')
-    expect(headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID]).toBe('d1_sign_device')
-    expect(headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]).toBe(ClientType.MINIAPP)
-
-    // 与 server SignGuard v2 的 canonical / HKDF(epoch) / HMAC 同向量（UA 固定 MINIAPP_SIGN_UA，query 为 wire 序列化）。
-    const timestamp = Number(headers['X-Timestamp'])
-    const nonce = String(headers['X-Nonce'])
-    const epoch = Math.floor(timestamp / (12 * 60 * 60 * 1000))
-    const kid = `e${epoch}`
-    const raw = buildSignV2Raw({
-      method: 'GET',
-      path: AuthRoutes.WECHAT_STATUS,
-      query: 'a=1&b=x%20y',
-      bodySha256Hex: createHash('sha256').update('').digest('hex'),
-      timestamp,
-      nonce,
-      kid,
-      ua: 'walnut-miniapp',
-    })
-    expect(headers['X-Sign']).toBe(`v2.${kid}.${dualFactorSign(raw, SESSION_KEY, AES_KEY, epoch)}`)
-
-    // 第二次请求命中内存 aesKey / sessionKey 缓存：不再握手，只换 nonce / timestamp 重签。
-    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('ok')
-    expect(handshakeCalls).toHaveLength(3)
-    expect(captured).toHaveLength(2)
-    expect(captured[1]!.headers['X-Nonce']).not.toBe(headers['X-Nonce'])
-  })
-
-  it('sign-free 端点（设备登记等）不带 X-Sign，也不触发握手', async () => {
+  it('sign-free 端点（设备登记等）不带 X-Sign / X-Timestamp，也不触发握手；恒补 X-Nonce + accept 头（响应签 v3）', async () => {
     const handshakeCalls = installFakeHandshake()
     const { client, captured } = createSigningClient(() => ({
       status: 200,
@@ -865,32 +811,10 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
     expect(handshakeCalls).toHaveLength(0)
     expect(captured).toHaveLength(1)
     expect(captured[0]!.headers).not.toHaveProperty('X-Sign')
-    expect(captured[0]!.headers).not.toHaveProperty('X-Nonce')
     expect(captured[0]!.headers).not.toHaveProperty('X-Timestamp')
-  })
-
-  it('40112：失效内存 aesKey → 重新握手（challenge→initial→aes-key）→ 重放一次成功', async () => {
-    const handshakeCalls = installFakeHandshake()
-    let attempts = 0
-    const { client, captured } = createSigningClient(() => {
-      attempts += 1
-      if (attempts === 1) {
-        return {
-          status: 401,
-          data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE),
-        }
-      }
-      return { status: 200, data: envelope('recovered') }
-    })
-
-    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('recovered')
-    expect(attempts).toBe(2)
-    expect(captured).toHaveLength(2)
-    expect(captured[1]!.headers['X-Nonce']).not.toBe(captured[0]!.headers['X-Nonce'])
-    expect(handshakeCalls.filter((call) => call.url === SecurityRoutes.SIGN_AES_KEY)).toHaveLength(
-      2,
-    )
-    expect(getAccessToken()).toBe('at-sign')
+    // v3-only 响应签：即使 sign-free 请求也要带 X-Nonce（响应签绑定本次请求）与 accept 头。
+    expect(captured[0]!.headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
+    expect(captured[0]!.headers['X-Response-Sign-Version']).toBe('3')
   })
 
   it('40113：同样失效 aesKey 重取 → 重放一次成功（不无限重放）', async () => {
@@ -1037,98 +961,6 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
     expect(getAccessToken()).toBe('at-sign')
   })
 
-  it('r2-B 丢钥：old-key-proof-required → SIGN_RESET 走真实握手层且不自等待（reset 免签、不 step-up）', async () => {
-    // 握手 transport 真的走 business 层（同 layer.ts 的 getClient().post）；reset 若仍走签名
-    // 策略，prepare 会再 ensureSignMaterial → 等外层仍在飞的握手 → 自死锁（F2 前会超时）。
-    const captured: CapturedRequest[] = []
-    let challengeCount = 0
-    let resetCount = 0
-
-    const client = new Axios({
-      originalConfig: {
-        baseURL: 'http://miniapp.test',
-        validateStatus: () => true,
-        adapter: async (config) => {
-          captured.push({
-            url: config.url,
-            method: config.method,
-            headers: { ...(config.headers as unknown as Record<string, unknown>) },
-            data: config.data,
-          })
-          let data: string
-          if (config.url === SecurityRoutes.SIGN_CHALLENGE) {
-            challengeCount += 1
-            data = envelope({
-              challengeId: `ch_${challengeCount}`,
-              challenge: 'Y2hhbGxlbmdl',
-              expiresAt: Date.now() + 60_000,
-              // 首次 challenge：服务端仍登记旧公钥 → 要求旧私钥 proof；reset 后的登记不再带。
-              ...(challengeCount === 1 ? { previousChallenge: 'b2xkLWNoYWxsZW5nZQ==' } : {}),
-            })
-          } else if (config.url === SecurityRoutes.SIGN_RESET) {
-            resetCount += 1
-            data = envelope(true)
-          } else if (config.url === SecurityRoutes.SIGN_INITIAL) {
-            data = envelope(true)
-          } else if (config.url === SecurityRoutes.SIGN_AES_KEY) {
-            data = envelope({ aesKey: 'ZW5jcnlwdGVk', hkdfInfo: HKDF_INFO })
-          } else {
-            data = envelope('old-key-recovered')
-          }
-          return { status: 200, statusText: 'OK', headers: {}, config, data }
-        },
-      },
-      transformers: miniappAxiosConfig.transformers,
-    })
-
-    // 与 createSigningClient 相同的单例接线：layer 里的 getClient() 单例被指到本测试 client。
-    vi.spyOn(axiosInstance, 'request').mockImplementation(((config: { url?: string }) =>
-      client.request(config as never)) as never)
-    configureMiniAppSignHandshake({
-      post: (config) => axiosInstance.post(config as never),
-      devicePort: {
-        ensure: async () => ({
-          publicKeyPem: '-----BEGIN PUBLIC KEY-----\nFAKE\n-----END PUBLIC KEY-----',
-          decryptChallenge: async (challenge: string) => {
-            if (challenge === 'b2xkLWNoYWxsZW5nZQ==') throw new Error('old private key is gone')
-            return 'nonce-from-challenge'
-          },
-          decryptResponseField: async () => AES_KEY,
-        }),
-      },
-    })
-
-    // 回归（reset 走签名策略）时这里会自等待超时；给 15s 上限让根因可读。
-    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('old-key-recovered')
-
-    expect(resetCount).toBe(1) // old-key-proof-required → 只 reset 一次，不循环
-    expect(challengeCount).toBe(2) // 丢钥登记失败 + reset 后首次登记
-    const headerOf = (headers: Record<string, unknown>, name: string): unknown => {
-      const entry = Object.entries(headers).find(
-        ([key]) => key.toLowerCase() === name.toLowerCase(),
-      )
-      return entry?.[1]
-    }
-
-    const resets = captured.filter((request) => request.url === SecurityRoutes.SIGN_RESET)
-    expect(resets).toHaveLength(1)
-    // reset 必须免签：签名通道正坏着；但仍带当前 AT（服务端校验 AT + 设备绑定 + 高敏验证）。
-    expect(headerOf(resets[0]!.headers, 'x-sign')).toBeUndefined()
-    expect(headerOf(resets[0]!.headers, 'x-sign-version')).toBeUndefined()
-    expect(headerOf(resets[0]!.headers, 'authorization')).toBe('Bearer at-sign')
-    // 不能因为 reset 的 40119 走通用 step-up 页（无 challengeId）：reset 响应是 20000 成功；
-    // policy 断言在 miniapp-business.test / 此处的 stepUpRetry 由端点表直接覆盖。
-
-    const business = captured.filter((request) => request.url === AuthRoutes.WECHAT_STATUS)
-    expect(business).toHaveLength(1)
-    expect(headerOf(business[0]!.headers, 'x-sign-version')).toBe('2')
-    expect(headerOf(business[0]!.headers, 'x-sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
-    // reset 后重新拿 aesKey（只取一次）→ 业务请求签名成功。
-    expect(captured.filter((request) => request.url === SecurityRoutes.SIGN_AES_KEY)).toHaveLength(
-      1,
-    )
-  }, 15_000)
-
   it('r2-B reset 40119：真实握手层 → 恢复需求 + 导航恢复页；同一会话不再自动 reset；重新登录后自动 reset 成功', async () => {
     resetMiniAppSignRecoveryNavigationForTests()
     const navigateTo = vi.fn()
@@ -1251,21 +1083,135 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
       1,
     )
   }, 15_000)
-})
 
-function dualFactorSign(raw: string, sessionKey: string, aesKey: string, epoch: number): string {
-  const ikm = createHash('sha256').update(Buffer.from(sessionKey, 'base64')).digest()
-  const key = Buffer.from(
-    hkdfSync(
-      'sha256',
-      ikm,
-      Buffer.from(aesKey, 'utf8'),
-      Buffer.from(`walnut-reqsign-v2:req:${epoch}`, 'utf8'),
-      32,
-    ),
-  )
-  return createHmac('sha256', key).update(raw, 'utf8').digest('hex')
-}
+  it('暖会话 40113：响应路径重握手 → old-key → 自动 reset 40119 → 恢复页自动导航（同会话不重复）', async () => {
+    resetMiniAppSignRecoveryNavigationForTests()
+    const navigateTo = vi.fn()
+    stubWxForSigning(vi.fn(), { navigateTo })
+
+    const captured: CapturedRequest[] = []
+    let challengeCount = 0
+    let resetCount = 0
+    let statusAttempts = 0
+    let now = 6_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+    const client = new Axios({
+      originalConfig: {
+        baseURL: 'http://miniapp.test',
+        validateStatus: () => true,
+        adapter: async (config) => {
+          captured.push({
+            url: config.url,
+            method: config.method,
+            headers: { ...(config.headers as unknown as Record<string, unknown>) },
+            data: config.data,
+          })
+          const respond = (status: number, data: string) => ({
+            status,
+            statusText: 'OK',
+            headers: {},
+            config,
+            data,
+          })
+          if (config.url === SecurityRoutes.SIGN_CHALLENGE) {
+            challengeCount += 1
+            return respond(
+              200,
+              envelope({
+                challengeId: `ch_${challengeCount}`,
+                challenge: 'Y2hhbGxlbmdl',
+                expiresAt: now + 60_000,
+                // 第一次（首次业务请求 prepare）正常登记；40113 后的 force 重握手带 previousChallenge。
+                ...(challengeCount === 1 ? {} : { previousChallenge: 'b2xkLWNoYWxsZW5nZQ==' }),
+              }),
+            )
+          }
+          if (config.url === SecurityRoutes.SIGN_RESET) {
+            resetCount += 1
+            return respond(
+              401,
+              JSON.stringify({
+                code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+                msg: '敏感操作需要确认',
+                data: null,
+                meta: { availableMethods: ['mfa'], preferredMethod: 'mfa' },
+              }),
+            )
+          }
+          if (config.url === SecurityRoutes.SIGN_INITIAL) return respond(200, envelope(true))
+          if (config.url === SecurityRoutes.SIGN_AES_KEY) {
+            return respond(200, envelope({ aesKey: 'ZW5jcnlwdGVk', hkdfInfo: HKDF_INFO }))
+          }
+          if (config.url === AuthRoutes.WECHAT_STATUS) {
+            statusAttempts += 1
+            if (statusAttempts === 1) return respond(200, envelope('warm-ok'))
+            return respond(
+              401,
+              JSON.stringify({
+                code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
+                msg: 'signature expired',
+              }),
+            )
+          }
+          return respond(200, envelope('other'))
+        },
+      },
+      transformers: miniappAxiosConfig.transformers,
+    })
+
+    vi.spyOn(axiosInstance, 'request').mockImplementation(((config: { url?: string }) =>
+      client.request(config as never)) as never)
+    configureMiniAppSignHandshake({
+      post: (config) => axiosInstance.post(config as never),
+      devicePort: {
+        ensure: async () => ({
+          publicKeyPem: '-----BEGIN PUBLIC KEY-----\nFAKE\n-----END PUBLIC KEY-----',
+          decryptChallenge: async (challenge: string) => {
+            if (challenge === 'b2xkLWNoYWxsZW5nZQ==') throw new Error('old private key is gone')
+            return 'nonce-from-challenge'
+          },
+          decryptResponseField: async () => 'aes-key-from-server',
+        }),
+      },
+    })
+
+    // 1) 暖会话：第一次请求首次握手 + 签名成功（aesKey / sessionKey 已在内存，之后不经过 prepare catch）。
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('warm-ok')
+    expect(challengeCount).toBe(1)
+    expect(resetCount).toBe(0)
+    expect(navigateTo).not.toHaveBeenCalled()
+
+    // 2) 过 5s（超过去抖窗口）后服务端旧钥丢失：已签请求 40113 → sign 自愈 force 重握手 →
+    //    previousChallenge 解不开 → 自动 reset {} → 40119 → 响应路径统一触发点自动导航恢复页。
+    now += 5_000
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+      path: SecurityRoutes.SIGN_RESET,
+      meta: { availableMethods: ['mfa'] },
+    })
+    expect(statusAttempts).toBe(2)
+    expect(challengeCount).toBe(2)
+    expect(resetCount).toBe(1)
+    expect(getSignRecoveryRequirement()).toEqual({
+      reason: 'step-up-required',
+      availableMethods: ['mfa'],
+      code: 40119,
+    })
+    await vi.waitFor(() => expect(navigateTo).toHaveBeenCalledTimes(1))
+    expect(navigateTo).toHaveBeenCalledWith({ url: '/pages/sign-recovery/index' })
+
+    // 3) 同会话再发请求（仍丢钥）：闸门生效不再自动 reset；即使又超过去抖窗口也不再重复导航。
+    now += 5_000
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+      path: SecurityRoutes.SIGN_RESET,
+    })
+    expect(resetCount).toBe(1)
+    expect(statusAttempts).toBe(2) // 第二次请求在 prepare（重握手）阶段就失败，没有出网。
+    expect(navigateTo).toHaveBeenCalledTimes(1)
+  }, 15_000)
+})
 
 /** 新签名测试里 stub wx：只给 reLaunch + wx.getRandomValues（nonce 走 wx 随机池路径）。 */
 function stubWxForSigning(

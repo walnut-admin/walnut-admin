@@ -1,22 +1,23 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
-import type { SeedableRuntimeSession } from './runtime-session-seed'
-import path from 'node:path'
+import type { RuntimeSessionSeed } from './runtime-session-seed'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
-import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
 import {
-  createSignHandshakeHostMocks,
-  installRuntimeWxRandomValues,
-} from './sign-handshake-host-mocks'
+  bodyOf,
+  createRuntimeProject,
+  createRuntimeTestSession,
+  failure,
+  success,
+  waitFor,
+  withRuntimeSession,
+} from './harness'
+import { createSignHandshakeHostMocks } from './sign-handshake-host-mocks'
 
 /**
  * MFA 页 Wot 事件回归：wevu 把 Wot UI 自定义组件的 `event.detail` 直接作为 handler
  * 参数（`{ value }`），而旧事件对象是 `{ detail: { value } }`。两条路径都必须让输入 /
  * 信任开关更新状态，且提交载荷 `{ code, trusted }` 正确。
  */
-const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
-
 const ZH_MESSAGES = {
   'miniapp.mfa.title': '二次验证',
   'miniapp.mfa.subtitle': '当前账号需要完成第二因子验证',
@@ -25,162 +26,115 @@ const ZH_MESSAGES = {
   'miniapp.mfa.verify': '验证',
 }
 
-function success(data: unknown) {
-  return JSON.stringify({
-    code: WalnutAdminConstAppResponseCode.SUCCESS,
-    msg: 'ok',
-    data,
-  })
-}
-
 let project: MiniProgramTestProject | undefined
+let runtimeSeed: RuntimeSessionSeed | undefined
 let verifyBodies: unknown[] = []
 let verifyMode: 'success' | 'invalid' = 'success'
 
-interface SessionLike extends SeedableRuntimeSession {
-  callWxMethod: (name: string, ...args: unknown[]) => unknown
-}
-
 async function renderMfaPage() {
-  const probe = await project!.renderPage('/pages/about/index')
-  const session = (probe.page as unknown as { session: SessionLike }).session
-  const proto = Object.getPrototypeOf(session) as {
-    reLaunch: (this: SessionLike, route: string) => unknown
-  }
-  const original = proto.reLaunch
-  const runtimeSeed = await createRuntimeSessionSeed(
-    JSON.stringify({
-      accessToken: 'test-access-token',
-      sessionKey: 'test-session-key',
-      userName: 'admin',
-    }),
+  return await withRuntimeSession(
+    project!,
+    runtimeSeed!,
+    () => project!.renderPage('/pages/mfa/index'),
+    { installRandomValues: true },
   )
-  proto.reLaunch = function (this: SessionLike, route: string) {
-    seedRuntimeSession(this, runtimeSeed)
-    installRuntimeWxRandomValues(this)
-    return original.call(this, route)
-  }
-  await probe.close()
-  try {
-    return await project!.renderPage('/pages/mfa/index')
-  } finally {
-    proto.reLaunch = original
-  }
-}
-
-async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error('waitFor timed out')
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
 }
 
 beforeAll(async () => {
-  const artifact = await buildTestArtifact({
-    cwd: APP_ROOT,
-    configFile: 'weapp-vite.config.ts',
-  })
-
-  project = createTestProject({
-    artifact,
-    host: {
-      request: [
-        {
-          url: /\/system\/locale\/message\/zh_CN$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () => success(ZH_MESSAGES),
-        },
-        {
-          url: /\/auth\/capabilities$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () =>
-            success({
-              carrier: {
-                clientType: 'miniapp',
-                refreshToken: 'body',
-                capSolver: 'cap-wx',
-                sign: 'session',
-                mfaFactorUi: false,
-                qrConfirmUi: true,
-                opaqueClient: true,
-              },
-              channels: {
-                otp: {
-                  sms: { enabled: true, sendEnabled: true, configured: true },
-                  email: { enabled: true, sendEnabled: true, configured: true },
-                },
-                opaque: { enabled: true },
-                qr: { enabled: true },
-                oauth: { enabled: false, providers: {} },
-                wechat: { enabled: false, legacy: true },
-              },
-              registration: { allowed: false, targetRealm: null, allowedRealms: [] },
-            }),
-        },
-        {
-          url: /\/auth\/permissions$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () =>
-            success({ permissionMenuTree: [], permissionStrings: [], indexMenuName: null }),
-        },
-        {
-          url: /\/auth\/app\/capabilities$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () =>
-            success({
-              password: { enabled: false },
-              otp: {
-                sms: { enabled: false, sendEnabled: false, configured: false },
-                email: { enabled: false, sendEnabled: false, configured: false },
-              },
-              wechat: { enabled: false, legacy: true },
-            }),
-        },
-        {
-          url: /\/system\/device\/initial$/,
-          method: 'POST',
-          statusCode: 200,
-          response: () => success({ deviceId: `d1_${'a'.repeat(32)}` }),
-        },
-        // Round6 起登录后握手 = challenge → initial → aes-key（旧 signKey mock 已删）。
-        ...createSignHandshakeHostMocks(),
-        {
-          url: /\/auth\/mfa\/status$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () => success([{ type: 'totp', enabled: true }]),
-        },
-        {
-          url: /\/system\/user\/mfa\/totp\/verify$/,
-          method: 'POST',
-          statusCode: 200,
-          response: (options: { data?: unknown }) => {
-            const raw = options.data
-            const body = typeof raw === 'string' ? JSON.parse(raw) : raw
-            verifyBodies.push(body)
-            if (verifyMode === 'invalid') {
-              return JSON.stringify({
-                code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED,
-                msg: 'mfa failed',
-                data: null,
-              })
-            }
-            return success({
-              accessToken: 'rotated-access-token',
-              refreshToken: 'rotated-refresh-token',
-              sessionKey: 'rotated-session-key',
+  project = createRuntimeProject({
+    request: [
+      {
+        url: /\/system\/locale\/message\/zh_CN$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () => success(ZH_MESSAGES),
+      },
+      {
+        url: /\/auth\/capabilities$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () =>
+          success({
+            carrier: {
               clientType: 'miniapp',
-            })
-          },
+              refreshToken: 'body',
+              capSolver: 'cap-wx',
+              sign: 'session',
+              mfaFactorUi: false,
+              qrConfirmUi: true,
+              opaqueClient: true,
+            },
+            channels: {
+              otp: {
+                sms: { enabled: true, sendEnabled: true, configured: true },
+                email: { enabled: true, sendEnabled: true, configured: true },
+              },
+              opaque: { enabled: true },
+              qr: { enabled: true },
+              oauth: { enabled: false, providers: {} },
+              wechat: { enabled: false, legacy: true },
+            },
+            registration: { allowed: false, targetRealm: null, allowedRealms: [] },
+          }),
+      },
+      {
+        url: /\/auth\/permissions$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () =>
+          success({ permissionMenuTree: [], permissionStrings: [], indexMenuName: null }),
+      },
+      {
+        url: /\/auth\/app\/capabilities$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () =>
+          success({
+            password: { enabled: false },
+            otp: {
+              sms: { enabled: false, sendEnabled: false, configured: false },
+              email: { enabled: false, sendEnabled: false, configured: false },
+            },
+            wechat: { enabled: false, legacy: true },
+          }),
+      },
+      {
+        url: /\/system\/device\/initial$/,
+        method: 'POST',
+        statusCode: 200,
+        response: () => success({ deviceId: `d1_${'a'.repeat(32)}` }),
+      },
+      // Round6 起登录后握手 = challenge → initial → aes-key（旧 signKey mock 已删）。
+      ...createSignHandshakeHostMocks(),
+      {
+        url: /\/auth\/mfa\/status$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () => success([{ type: 'totp', enabled: true }]),
+      },
+      {
+        url: /\/system\/user\/mfa\/totp\/verify$/,
+        method: 'POST',
+        statusCode: 200,
+        response: (options: { data?: unknown }) => {
+          verifyBodies.push(bodyOf(options))
+          if (verifyMode === 'invalid') {
+            return failure(
+              WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED,
+              'mfa failed',
+            )
+          }
+          return success({
+            accessToken: 'rotated-access-token',
+            refreshToken: 'rotated-refresh-token',
+            sessionKey: 'rotated-session-key',
+            clientType: 'miniapp',
+          })
         },
-      ],
-    },
+      },
+    ],
   })
+  runtimeSeed = await createRuntimeTestSession({ userName: 'admin' })
 })
 
 beforeEach(() => {

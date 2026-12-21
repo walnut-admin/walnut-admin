@@ -3,13 +3,7 @@ import { AuthRoutes } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { createSessionStore } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
-import {
-  createRecordingFetch,
-  failure,
-  headerOf,
-  jsonResponse,
-  success,
-} from './__tests__/test-utils'
+import { createRecordingFetch, failure, headerOf, jsonResponse, success } from '@/test-support'
 import { createFetchHttpClient } from './fetch-client'
 
 const BASE_URL = 'https://api.example/w/v1'

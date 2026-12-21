@@ -1,39 +1,11 @@
 /**
- * @description 签名原文构造（双端共用的参数化纯函数）。
+ * @description 签名原文的纯函数真源（当前只有 v2 canonical）。
  *
- * 拼接规则：`METHOD|PATH(含 query)|扁平化 body 排序串|timestamp=xxx|nonce=xxx|ua=xxx`
- * —— 与**服务端验证侧现行规则逐字节一致**（`apps/server/libs/guards/src/guards/sign.guard.ts`
- * 的旧 `buildSignRaw`），管理端生产侧按同一规则组装。
- *
- * 各 part 的口径：
- * - `method`：HTTP 方法，内部统一 `toUpperCase()`；
+ * - v2（现行唯一回退版，Round7 起）：`buildSignV2Raw` 长度前缀 canonical + epoch / kid；
+ *   请求 / 匿名请求 / 响应 / ticket 四域共用。v2 已绑定 UA（`MINIAPP_SIGN_UA` 供 native 固定段）。
+ * - v1 的扁平化 `buildSignRaw` 已随 server legacy（Round12 C3）删除：`@walnut/utils/sign-raw`
+ *   不再导出它（生产 / 测试均无消费者）。历史决策见 ADR 0026 的追记，现行见 `shared/sign.md`。
  */
-import { objectToPaths } from './object-paths'
-
-export interface SignRawParts {
-  method: string
-  /**
-   * 已剥离 API 前缀、不含 query 的路径（含首 `/`）。调用方若拿到的 URL 自带
-   *  `?query`（如 axios config.url 上直接写了 query），先用 `splitPathAndQuery` 拆开
-   *  分别传入 `path` 与 `query`——否则会出现「path 含 ? 又拼 query」的双 ? 签名错位。
-   */
-  path: string
-  /** 已序列化的查询串，不含前导 `?`；`undefined` 表示无 query */
-  query?: string
-  /** 请求体（对象/数组/原始值） */
-  body?: unknown
-  timestamp: number
-  nonce: string
-  ua: string
-}
-
-/**
- * 原生载体（miniapp / mobile-app）签名通道的固定 UA 段。
- * 为什么不用网络 UA：实际 UA 与端侧可读值不保证一致（调研篇 §4.4），放进 raw 会让双端
- * 算不出同一份原文；密钥本身已绑定用户/设备/会话，UA 不构成额外安全边界。
- * K7c 起 admin 与 app 会话共用同一通道（UA / 算法 / Redis 前缀不变）。
- */
-export const MINIAPP_SIGN_UA = 'walnut-miniapp'
 
 /**
  * @description 拆分 `url` 为 path + query 原文（不做解码/重新编码）。
@@ -59,32 +31,13 @@ export function stripApiPrefix(
 }
 
 /**
- * @description 构造签名原文（纯函数，双端逐字节同源）。
+ * 原生载体（miniapp / mobile-app）签名通道的固定 UA 段。
+ * 为什么不用网络 UA：实际 UA 与端侧可读值不保证一致（调研篇 §4.4），放进 raw 会让双端
+ * 算不出同一份原文；密钥本身已绑定用户/设备/会话，UA 不构成额外安全边界。
+ * K7c 起 admin 与 app 会话共用同一通道（UA / 算法 / Redis 前缀不变）；v2 canonical 仍把
+ * `ua` 作为第 10 字段，native 固定用本常量。
  */
-export function buildSignRaw(parts: SignRawParts): string {
-  const { method, path, query, body, timestamp, nonce, ua } = parts
-
-  // 1. 扁平化 Request 体并排序
-  const flattenObj = objectToPaths(body ?? {})
-  const sortedParams = Object.keys(flattenObj)
-    .sort()
-    .map((k) => `${k}=${flattenObj[k]}`)
-    .join('&')
-
-  // 2. 规范化路由路径（query 原文直接拼接；空路径回落 `/`）
-  const normalizedPath = path || '/'
-  const routePath = query === undefined ? normalizedPath : `${normalizedPath}?${query}`
-
-  // 3. 组装签名原文（多因子）
-  return [
-    method.toUpperCase(), // HTTP 方法
-    routePath, // 路由路径（含 query）
-    sortedParams, // 请求参数（排序）
-    `timestamp=${timestamp}`, // 时间戳
-    `nonce=${nonce}`, // 随机数
-    `ua=${ua}`, // User-Agent
-  ].join('|')
-}
+export const MINIAPP_SIGN_UA = 'walnut-miniapp'
 
 /* -------------------------------------------------------------------------- */
 /* Sign v2：长度前缀 canonical + epoch/kid 协议常量。                           */

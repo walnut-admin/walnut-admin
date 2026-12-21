@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: frontend
+---
+
 # <WPageTitle></WPageTitle>
 
 项目组件按**分层**组织：四个可复用层住在 workspace 包 `packages/platform-web/ui/` 下，复杂编排与
@@ -25,9 +30,9 @@ admin 在 `apps/admin/src/App/src/bootstrap.ts` 统一 provide；逐座位契约
 **仍留 admin 的组件**：`Form` / `Table` / `Tree` / `CRUD` 编排壳，`RoleSelect` / `AvatarUpload`
 （绑定具体 API / store 的业务薄壳），`Dict` / `DictLabel`（只保留字典取数与缓存的宿主薄壳），
 `LocaleSelect`（locale store + router）。`IconPicker` 的组件本体已迁 composite，admin 只留注入
-`virtual:icon/*` 的薄适配器（`apps/admin/src/components/Extra/IconPicker/`，ADR 0037 追记）。
+`virtual:icon/*` 的薄适配器（`apps/admin/src/components/Extra/IconPicker/`，见 ADR 0037）。
 `Eyedropper` 已删除（能力内联进 base 的 `ColorPicker`）。触发条件与解冻条件见
-[架构待办：UI 分层遗留](/content/monorepo/architecture-todo#ui-分层遗留-2026-12-02)。
+[架构待办](/content/monorepo/architecture-todo) 的 P3 表「UI 分层遗留」。
 
 **`LocaleSelect` 与 `AppLocalePicker` 不是重复件**：`LocaleSelect` 是**表单内选择 locale 值的字段件**
 （`Extra:LocaleSelect`，生产消费方 `apps/admin/src/views/system/menu/useMenuFormSchema.tsx` 与
@@ -48,4 +53,4 @@ README 与源码。四包的导出说明符、peer 策略，以及 admin 侧 res
 - [UI 层级架构计划](/content/plans/ui-layer-architecture-plan)
 - [ADR 0034：`@walnut/ui` 分批重建](/content/adr/0034-ui-package-phased-rebuild)
 - [架构地图](/content/monorepo/architecture)
-- [架构待办：UI 分层遗留](/content/monorepo/architecture-todo#ui-分层遗留-2026-12-02)
+- [架构待办](/content/monorepo/architecture-todo)（P3 表「UI 分层遗留」）

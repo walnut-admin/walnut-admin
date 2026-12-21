@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { DataSource } from 'typeorm'
+import type { TestSessionKeyRegistration } from '../../helpers/sign-handshake'
 import { randomBytes } from 'node:crypto'
 import * as http from 'node:http'
 import * as process from 'node:process'
@@ -27,7 +28,7 @@ import { getWalnutPgAdminDataSource } from '../../../integration/helpers/create-
 import { bodyOf, WalnutApiClient } from '../../helpers/api-client'
 import { decodeJwtPayload } from '../../helpers/client-login'
 import { createApiApp } from '../../helpers/create-api-app'
-import { buildSignV2TestHeaders } from '../../helpers/sign-handshake'
+import { buildSignV3TestHeaders } from '../../helpers/sign-handshake'
 
 /**
  * 小程序微信 Auth（Batch A）定向集成测试：真实 PG/Redis + 本地微信 HTTP stub。
@@ -40,7 +41,7 @@ import { buildSignV2TestHeaders } from '../../helpers/sign-handshake'
 const APP_ID = 'wx-it-appid'
 const STUB_SECRET = 'fake-secret-for-tests'
 
-/** API 前缀 / 版本（beforeAll 从 ConfigService 读取；v2 canonical 剥前缀需要） */
+/** API 前缀 / 版本（beforeAll 从 ConfigService 读取；v3 canonical 剥前缀需要） */
 let apiPrefix = ''
 let apiVersion: string | number = ''
 
@@ -147,29 +148,29 @@ async function startWechatStub(): Promise<IWechatStub> {
 }
 
 /**
- * miniapp Sign v2 双因子签名头（Round8：默认 required 后 v1 已 sunset；旧 per-session signKey 已删除）：
- * `X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 的 UA 固定 MINIAPP_SIGN_UA，
- * 双因子 IKM 来自 sessionKey；无 X-Sign-Mode / X-Sign-Key-Id。
+ * miniapp Sign v3 请求头（v3-only）：
+ * - `reg` 为已登记 sk1 → `v3.<sk1>.<sig>`（canonical 含 AT 的 sid）；
+ * - `reg` 为 null（登记被拒 / 负路径）→ 设备 pk1 的 v3-pre（`v3.<pk1>.<sig>`，canonical 含 deviceId）。
+ * canonical 的 UA 固定 MINIAPP_SIGN_UA。
  */
-function browserSignHeaders(
-  sessionKey: string,
-  aesKey: string,
-  options: {
-    method?: 'GET' | 'POST'
-    path?: string
-    timestamp?: number
-    nonce?: string
-    body?: unknown
-  } = {},
-): Record<string, string> {
-  const method = options.method ?? 'GET'
+function miniAppV3Headers(options: {
+  client: WalnutApiClient
+  method: 'GET' | 'POST'
+  path?: string
+  body?: unknown
+  reg: TestSessionKeyRegistration | null
+  timestamp?: number
+  nonce?: string
+}): Record<string, string> {
+  const method = options.method
   const path = options.path ?? '/auth/wechat/status'
-  return buildSignV2TestHeaders({
+  return buildSignV3TestHeaders({
     method,
     url: `/${apiPrefix}/v${apiVersion}${path}`,
     ...(options.body === undefined ? {} : { body: options.body }),
-    sessionKey,
-    aesKey,
+    ...(options.reg === null
+      ? { key: options.client.getTestPreAuthKey(), deviceId: options.client.deviceId }
+      : { key: options.reg.key, sid: options.reg.sid }),
     ...(options.timestamp === undefined ? {} : { timestamp: options.timestamp }),
     ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
     ua: MINIAPP_SIGN_UA,
@@ -196,6 +197,16 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
   let userRepo: SysUserRepositoryService
   let identityRepo: SysUserIdentityRepositoryService
   let identityShared: SysUserIdentitySharedService
+
+  /** 每个 AT 的 sk1 登记结果（null = 登记被拒 → 退回 v3-pre 头）。 */
+  const sessionKeyRegs = new Map<string, TestSessionKeyRegistration | null>()
+
+  async function registrationFor(accessToken: string): Promise<TestSessionKeyRegistration | null> {
+    if (sessionKeyRegs.has(accessToken)) return sessionKeyRegs.get(accessToken) ?? null
+    const reg = await client.ensureTestSessionKey(accessToken)
+    sessionKeyRegs.set(accessToken, reg)
+    return reg
+  }
 
   // 纯数字 run 后缀：用例用 `1370000${runSuffix.slice(0, 4)}` 拼手机号，hex 后缀含字母
   // 会被登录标识规范化按 40099 拒绝（B2 起手机号必须形态合法）。
@@ -255,20 +266,24 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     sessionKey?: string
   }
 
-  /** 已登录的小程序请求：AT + browser-style 双因子签名（无 cookie / 无旧 signKey） */
+  /** 已登录的小程序请求：AT + Sign v3 签名（无 cookie / 无旧 signKey） */
   async function signedRequest<T>(
     method: 'GET' | 'POST',
     path: string,
     body: Record<string, unknown> | undefined,
     tokens: ISignedTokens,
   ): Promise<{ code: number; data: T }> {
+    const accessToken = tokens.accessToken as string
+    const reg = await registrationFor(accessToken)
     const res = await client.unsigned(method, client.apiPath(path), body, {
-      Authorization: `Bearer ${tokens.accessToken as string}`,
+      Authorization: `Bearer ${accessToken}`,
       ...miniClientHeaders(client),
-      ...browserSignHeaders(tokens.sessionKey as string, client.handshakeAesKey, {
+      ...miniAppV3Headers({
+        client,
         method,
         path,
         ...(body === undefined ? {} : { body }),
+        reg,
       }),
     })
     return bodyOf<T>(res)
@@ -673,7 +688,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     }
   })
 
-  it('miniapp 浏览器式签名：未签名 / 错误 key / 重放 nonce / 时间戳越窗全部拒绝；正确签名通过', async () => {
+  it('miniapp v3 签名：未签名 / 错用 pk1 / 重放 nonce / 时间戳越窗全部拒绝；正确 sk1 签名通过', async () => {
     const phone = `1300000${runSuffix.slice(0, 4)}`
     const phoneCode = `phone-${phone}`
     setPhone(phoneCode, phone)
@@ -683,8 +698,9 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     expect(bound.code).toBe(20000)
 
     const accessToken = bound.data.accessToken as string
-    const sessionKey = bound.data.sessionKey as string
     const statusUrl = client.apiPath('/auth/wechat/status')
+    const reg = await registrationFor(accessToken)
+    expect(reg, 'app 会话 sk1 必须登记成功').not.toBeNull()
 
     const unsigned = await client.unsigned('GET', statusUrl, undefined, {
       Authorization: `Bearer ${accessToken}`,
@@ -694,22 +710,21 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
     )
 
+    // 已认证请求拿设备 pk1（v3-pre 信封）冒充 sk1 → 40126（不降级为单因子）
     const wrongKey = await client.unsigned('GET', statusUrl, undefined, {
       Authorization: `Bearer ${accessToken}`,
       ...miniClientHeaders(client),
-      ...browserSignHeaders(sessionKey, 'wrong-aes-key-for-negative-test'),
+      ...miniAppV3Headers({ client, method: 'GET', path: '/auth/wechat/status', reg: null }),
     })
     expect(bodyOf(wrongKey).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_INVALID,
     )
 
     const nonce = randomBytes(16).toString('hex')
     const okHeaders = {
       Authorization: `Bearer ${accessToken}`,
       ...miniClientHeaders(client),
-      ...browserSignHeaders(sessionKey, client.handshakeAesKey, {
-        nonce,
-      }),
+      ...miniAppV3Headers({ client, method: 'GET', path: '/auth/wechat/status', reg, nonce }),
     }
     const ok = await client.unsigned('GET', statusUrl, undefined, okHeaders)
     const okBody = bodyOf<{
@@ -724,15 +739,21 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     expect(okBody.data.openidMasked).toContain('*')
     expect(okBody.data.phoneMasked).toContain('*')
 
-    // 重放同一 nonce（即使签名相同）→ 40112
+    // 重放同一 nonce（即使签名相同）→ 40126 nonce_replay
     const replay = await client.unsigned('GET', statusUrl, undefined, okHeaders)
-    expect(bodyOf(replay).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
+    expect(bodyOf(replay).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_INVALID,
+    )
 
-    // 时间戳越窗 → 40113（v2 窗口 past 120s / future 60s；v1 的 40112 语义已随 v1 sunset 退役）
+    // 时间戳越窗 → 40113（v3 时间窗，越窗只重签）
     const expired = await client.unsigned('GET', statusUrl, undefined, {
       Authorization: `Bearer ${accessToken}`,
       ...miniClientHeaders(client),
-      ...browserSignHeaders(sessionKey, client.handshakeAesKey, {
+      ...miniAppV3Headers({
+        client,
+        method: 'GET',
+        path: '/auth/wechat/status',
+        reg,
         timestamp: Date.now() - 6 * 60 * 1000,
       }),
     })

@@ -1,7 +1,6 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
-import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
+import { createRuntimeProject } from './harness'
 
 /**
  * 动态菜单的 headless 验收（真实编译产物 + `@mpcore/test` 模拟器）：
@@ -13,21 +12,11 @@ import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
  * 与 home.spec 同一套理由用 `renderComponent`：页面 onShow 的登录守卫在无 token 时
  * 会 reLaunch（模拟器里是 no-op），`renderPage` 会被重定向；组件渲染仍来自真实产物。
  */
-const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
-
 let project: MiniProgramTestProject | undefined
 
 beforeAll(async () => {
-  const artifact = await buildTestArtifact({
-    cwd: APP_ROOT,
-    configFile: 'weapp-vite.config.ts',
-  })
-
-  project = createTestProject({
-    artifact,
-    // 本组用例不触发网络请求；strictHostMocks 下空 mock 即可。
-    host: { request: [] },
-  })
+  // 本组用例不触发网络请求；strictHostMocks 下空 mock 即可。
+  project = createRuntimeProject({ request: [] })
 })
 
 afterAll(async () => {

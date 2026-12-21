@@ -1,0 +1,13 @@
+{
+  "extends": ["//"],
+  // packages/business：与 platform-any / platform-web 同级的业务封装目录组。
+  // 三轴 tags = kind-lib（只能依赖库）+ platform-any（跨端可消费；不在 platform-* 目录下）+ layer-infra（仅标记）。
+  // 本包只依赖 @walnut/contract（platform-any）→ boundaries 的 platform-any 规则通过。
+  "tags": ["kind-lib", "platform-any", "layer-infra"],
+  // 纯源码直消费、无产物：显式声明空 outputs 以免 turbo 刷 "no output files found"。
+  "tasks": {
+    "build": {
+      "outputs": []
+    }
+  }
+}

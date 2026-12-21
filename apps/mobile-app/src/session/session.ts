@@ -2,7 +2,7 @@ import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract
 import type { KeyValueStorage } from './storage'
 import { AuthSessionError } from '@walnut/auth-sdk'
 import { Realm } from '@walnut/contract'
-import { generateExportKey } from '@walnut/sign-sdk'
+import { generateExportKey } from '@walnut/crypto-sdk'
 import { getMobileAuthClientForStore } from './auth-client'
 import { MobileSessionError } from './errors'
 import { decodeAccessTokenPayload } from './jwt'
@@ -51,6 +51,13 @@ export const SESSION_STORAGE_KEYS = {
    */
   EXPORT_KEY: 'WALNUT_MOBILE_APP_EXPORT_KEY',
   FINGERPRINT: 'WALNUT_MOBILE_APP_FINGERPRINT',
+  /**
+   * Sign v3 会话 P-256 记录封存槽（ADR 0055）：pure-js 模式下整张 `sid → StoredSessionKey` 映射
+   * （含 JWK 封套 material）的 JSON。与设备 RSA 槽（`DEVICE_RSA_KEY`）**分键隔离**；
+   * 登录时新写、登出 / 清会话 / 换会话时清理。webcrypto 模式的 non-extractable 句柄走 IndexedDB，
+   * 不进本槽（见 `crypto/session-key/store.ts`）。
+   */
+  SESSION_KEYS: 'WALNUT_MOBILE_APP_SESSION_KEYS',
 } as const
 
 function isRecord(value: unknown): value is Record<string, unknown> {

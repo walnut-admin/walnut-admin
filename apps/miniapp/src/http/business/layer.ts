@@ -1,10 +1,12 @@
 import type { Axios } from '@walnut/http/instance'
 import type { AxiosTransformers } from '@walnut/http/types'
+import type { BusinessRequestError } from '@walnut/request/errors'
 import type { BusinessRuntime } from '@walnut/request/runtime'
 import type {
   RequestDraft,
   RequestPolicy,
   RequestState,
+  RetryKind,
   WalnutRequestOptions,
 } from '@walnut/request/types'
 import type { AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
@@ -19,12 +21,13 @@ import {
 } from '@walnut/request/response-sign'
 import { createBusinessRuntime, splitUrl } from '@walnut/request/runtime'
 import { getRefreshToken } from '@/api/auth-token'
+import { configureMiniAppSessionKeyHttp, healMiniAppSessionKey } from '@/api/session-key'
 import { configureMiniAppSignHandshake } from '@/api/sign-handshake'
-import { isMiniAppSignRecoveryRequired } from '@/api/sign-recovery'
 import { MiniAppHttpError } from '@/http/http-client'
 import { configureMiniAppAuthClient } from './auth-client'
 import { currentRequestContext, runWithRequestContext } from './context'
 import { createMiniAppCapPort, createMiniAppEffectPorts, createMiniAppStepUpPort } from './effects'
+import { applyMiniAppPresentation } from './error-presentation-handler'
 import { normalizeThrownError, toMiniAppHttpError } from './errors'
 import { MINIAPP_CODE_OVERRIDES, MINIAPP_ENDPOINTS } from './overrides'
 import {
@@ -37,7 +40,7 @@ import {
 import { createMiniAppEnvPort, createMiniAppSigner } from './request'
 import { createMiniAppResponseSign } from './response-sign'
 import { createMiniAppSessionPort } from './session'
-import { showMiniAppSignRecovery } from './sign-recovery'
+import { notifyMiniAppSignRecoveryRequired } from './sign-recovery'
 import { createMiniAppTransforms, createServerRsaPubKeyLoader } from './transforms'
 
 type MiniAppConfig = InternalAxiosRequestConfig & {
@@ -126,7 +129,7 @@ function readResponseState(config: MiniAppConfig): RequestState {
  */
 function buildReplayConfig(
   config: MiniAppConfig,
-  kind: 'refresh' | 'sign' | 'cap' | 'stepUp' | 'deviceReset' | 'crypto' | 'duplicateAuth',
+  kind: RetryKind,
   state: RequestState,
 ): AxiosRequestConfig {
   const policy = readMiniAppRequestPolicy(config)
@@ -184,6 +187,18 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
   configureMiniAppSignHandshake({
     post: (config) => getClient().post(config),
   })
+  // 会话 P-256（Sign v3）生命周期：challenge / register / status 走 SignFree，rotate / revoke 走
+  // 生命周期预签 + `sign:'none'`（解 rotate 死锁）；全部复用同一 axios 实例（runtime 负责
+  // 解包 / 刷新 / 40125–40128 策略；请求签 v3-only，无 v2 / 40129 回退）。
+  configureMiniAppSessionKeyHttp((config) =>
+    getClient().request({
+      method: config.method,
+      url: config.url,
+      ...(config.data === undefined ? {} : { data: config.data }),
+      ...(config.headers === undefined ? {} : { headers: config.headers }),
+      ...(config.policy === undefined ? {} : { _walnut: { policy: config.policy } }),
+    } as never),
+  )
 
   const session = createMiniAppSessionPort({
     getClient,
@@ -204,18 +219,33 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     stepUp: createMiniAppStepUpPort(),
     effects: createMiniAppEffectPorts(),
     revokeServerSession,
-    // 高价值响应签名校验（X-Response-Sign）：白名单 v2 dual-factor 成功响应缺头 / 验签失败 → fail-closed。
+    // 高价值响应签名校验（X-Response-Sign，v3-only）：v3 会话 + 共享白名单缺头 / 验签失败 → fail-closed。
+    // 没有 accept 模式 / 回滚开关：runtime 恒发 `X-Response-Sign-Version: 3`。
     responseSign: createMiniAppResponseSign(),
     codeOverrides: MINIAPP_CODE_OVERRIDES,
     endpoints: MINIAPP_ENDPOINTS,
+    // Sign v3 自愈端口（40125 ensure → 重放；40126 只重签 / 40127 终态 / 40128 business
+    // 由共享 runtime 直接处理）。请求签 v3-only：无 v2 / 40129 回退端口。
+    sessionKeyHeal: { ensure: () => healMiniAppSessionKey() },
   })
   const runtime = runtimeRef
 
-  const replay = (
-    config: MiniAppConfig,
-    kind: 'refresh' | 'sign' | 'cap' | 'stepUp' | 'deviceReset' | 'crypto' | 'duplicateAuth',
-    state: RequestState,
-  ): Promise<unknown> => getClient().request(buildReplayConfig(config, kind, state))
+  const replay = (config: MiniAppConfig, kind: RetryKind, state: RequestState): Promise<unknown> =>
+    getClient().request(buildReplayConfig(config, kind, state))
+
+  /**
+   * 响应 / 重放 / transport 出口统一收口：先转端侧错误，再走统一恢复触发点（暖会话 40113 经
+   * sign 自愈重握手 → old-key → reset 40119 落在 `runtime.interpret` 的 throw 分支，不经过
+   * prepare catch —— 之前因此不自动导航），最后原样抛出。
+   */
+  function rejectWithRecovery(error: BusinessRequestError): never {
+    const mapped = toMiniAppHttpError(error)
+    // resolver 表现收口：会话终态原因 → 登录页一次性 notice；40102+deviceBanned → 设备封禁页。
+    // 设备页 / MFA 落点分别在 onForbidden / onMfa* effects 里按 resolver page/tag 处理。
+    applyMiniAppPresentation(mapped)
+    notifyMiniAppSignRecoveryRequired(mapped)
+    throw mapped
+  }
 
   const requestInterceptors: AxiosTransformers['requestInterceptors'] = async (rawConfig) => {
     const config = rawConfig as MiniAppConfig
@@ -237,8 +267,9 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
       return config
     } catch (error) {
       const normalized = normalizeThrownError(error)
-      // R2-B：丢钥 + 自动 reset 被拒 → 打开恢复页（错误仍原样抛出；恢复页内不叠页）。
-      if (isMiniAppSignRecoveryRequired(normalized)) showMiniAppSignRecovery()
+      // 统一恢复触发点（prepare 侧）：冷启动 / 首次请求握手触发 old-key → reset 40119 → 恢复页。
+      // 错误仍原样抛出；导航去重 / 已在恢复页不叠页由 notify 内部负责。
+      notifyMiniAppSignRecoveryRequired(normalized)
       throw normalized
     }
   }
@@ -272,7 +303,11 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
           ...(responseSignHeader === undefined ? {} : { responseSignHeader }),
           ...(sent.requestNonce === undefined ? {} : { requestNonce: sent.requestNonce }),
           ...(sent.requestKid === undefined ? {} : { requestKid: sent.requestKid }),
-          requestSignV2: sent.requestSignV2,
+          // v3 请求（`v3.sk1-…`）的响应是 `v3.<e-epoch>.<hmac>`；共享 `readSentResponseSignContext`
+          // 已识别 v3 并推导期望响应 kid（按 X-Timestamp 的 `e<epoch>`）；这里透传给 runtime →
+          // response-sign 的共享白名单缺头 fail-closed。
+          ...(sent.requestSignV3 === true ? { requestSignV3: true } : {}),
+          requestSignFactor: sent.requestSignFactor,
         },
         { method, path, policy, state, source: config },
       ),
@@ -293,9 +328,7 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
           code: error.code,
           msg: error.msg,
         })
-        throw toMiniAppHttpError(
-          ended.ended ? patchBusinessError(error, { sessionEnded: true }) : error,
-        )
+        rejectWithRecovery(ended.ended ? patchBusinessError(error, { sessionEnded: true }) : error)
       }
       if (error.code === Code.UNAUTHORIZED_DUPLICATE_AUTH) {
         const ended = await runtime.endSession({
@@ -304,13 +337,11 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
           code: error.code,
           msg: error.msg,
         })
-        throw toMiniAppHttpError(
-          ended.ended ? patchBusinessError(error, { sessionEnded: true }) : error,
-        )
+        rejectWithRecovery(ended.ended ? patchBusinessError(error, { sessionEnded: true }) : error)
       }
     }
 
-    throw toMiniAppHttpError(error)
+    rejectWithRecovery(error)
   }
 
   const responseInterceptorsCatch: AxiosTransformers['responseInterceptorsCatch'] = async (
@@ -318,11 +349,18 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
   ) => {
     // cancel 原样透传（旧 axios CanceledError），不做任何 effect。
     if (isCanceledError(error)) throw error
-    // request 拦截器抛出的端侧错误 / 响应拦截器已归一的 MiniAppHttpError：直接透传。
-    if (error instanceof MiniAppHttpError) throw error
+    // request 拦截器抛出的端侧错误 / 响应拦截器已归一的 MiniAppHttpError：统一恢复判定后透传
+    // （嵌套请求的 prepare catch 已触发过时由同会话指纹去重）。
+    if (error instanceof MiniAppHttpError) {
+      applyMiniAppPresentation(error)
+      notifyMiniAppSignRecoveryRequired(error)
+      throw error
+    }
     if (isBusinessRequestError(error)) {
-      if (error.kind !== 'prepare') throw toMiniAppHttpError(error)
-      throw normalizeThrownError(error)
+      if (error.kind !== 'prepare') rejectWithRecovery(error)
+      const normalized = normalizeThrownError(error)
+      notifyMiniAppSignRecoveryRequired(normalized)
+      throw normalized
     }
 
     const config = (error as { config?: MiniAppConfig } | undefined)?.config
@@ -344,7 +382,7 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
       }
       return replay(config, out.kind, out.state)
     }
-    throw toMiniAppHttpError(out.error)
+    rejectWithRecovery(out.error)
   }
 
   return {

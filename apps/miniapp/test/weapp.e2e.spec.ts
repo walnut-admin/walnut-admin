@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { applyE2eGate } from './e2e-gate'
 
 /**
  * 微信开发者工具冒烟（automator 挂点）。
@@ -47,11 +48,16 @@ function skipReason(): string | null {
 }
 
 const reason = skipReason()
-if (reason) {
-  console.warn(`\n[miniapp:test:weapp] 跳过：${reason}\n`)
-}
+// strict（MINIAPP_E2E_REQUIRE=1）缺前置直接 fail，不再 describe.skip → exit 0；
+// 默认宽松模式保持 skip，但明确打印 SKIPPED ≠ PASS（判据与单测见 test/e2e-gate.ts）。
+const gate = applyE2eGate({
+  label: 'miniapp:test:weapp',
+  skipReason: reason,
+  strictHint:
+    '先 `pnpm --filter @walnut/miniapp build:weapp` 产出 dist/app.json；并装微信开发者工具、开启 CLI/服务器端口（或用 MINIAPP_DEVTOOLS_CLI）。',
+})
 
-const suite = reason ? describe.skip : describe
+const suite = gate === 'skip' ? describe.skip : describe
 let miniProgram: MiniProgram | undefined
 
 /** automator 的 Page.path 可能带前导 `/`，统一成 app.json 里的路由写法。 */

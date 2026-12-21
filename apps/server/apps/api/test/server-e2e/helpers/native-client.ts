@@ -1,8 +1,11 @@
+import type { TestSessionKeyRegistration } from '../../api/helpers/sign-handshake'
 import type { ServerE2eHttpResponse } from './client'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import {
-  buildSignV2TestHeaders,
+  buildSignV3TestHeaders,
+  decodeTestAccessToken,
+  registerTestSessionKey,
   solveCapChallenge,
   WALNUT_TEST_USER_AGENT,
 } from '../../api/helpers/sign-handshake'
@@ -50,7 +53,7 @@ interface NativeRequestOptions {
   headers?: Record<string, string>
   /** true = 带 Authorization（已登录） */
   auth?: boolean
-  /** true = 生成 browser-style 双因子 HMAC 头（登录并完成签名握手后的受保护端点） */
+  /** true = 生成 Sign v3 会话签名头（登录并完成签名握手 / sk1 登记后的受保护端点） */
   sign?: boolean
 }
 
@@ -66,6 +69,9 @@ export class ServerE2eNativeClient {
   private aesKey = ''
   private hkdfInfo = ''
   private capToken = ''
+  /** 已登记 sk1（按 sid 复用：刷新 AT 同 sid 不重登记）；失败按 AT 记一次，防 pending 重复打。 */
+  private readonly sessionKeysBySid = new Map<string, TestSessionKeyRegistration>()
+  private readonly sessionKeyFailedTokens = new Set<string>()
 
   private constructor(
     private readonly baseUrl: string,
@@ -199,25 +205,26 @@ export class ServerE2eNativeClient {
           throw new Error('[native-client] sign request 需要先登录并完成签名握手')
         }
 
-        // Round8：Sign v2 默认 required（v1 被拒）；原生载体 canonical UA 固定 MINIAPP_SIGN_UA
-        // （与真实请求头 user-agent 无关，服务端同样按 native 取该常量验签）。
+        // v3-only：已登记 sk1 → v3；原生载体无 pk1，登记被拒（MFA-pending / 无有效会话）时不发
+        // 签名头（受保护端点由 MFA/Sign guard 拒绝，SignFree 的 MFA 端点仍可完成）；UA 固定
+        // MINIAPP_SIGN_UA（与真实请求头 user-agent 无关）。
         const ticketId =
           options.headers?.['X-Sign-Ticket'] ?? options.headers?.['x-sign-ticket'] ?? undefined
-        const signed = buildSignV2TestHeaders({
-          method: options.method,
-          url: this.apiPath(options.path),
-          body: options.body,
-          sessionKey: this.session.sessionKey,
-          aesKey: this.aesKey,
-          ...(ticketId === undefined || ticketId === '' ? {} : { ticketId }),
-          ua: MINIAPP_SIGN_UA,
-          apiPrefix: this.options.apiPrefix,
-          apiVersion: this.options.apiVersion,
-        })
-        headers['x-sign-version'] = signed.headers['X-Sign-Version'] ?? '2'
-        headers['x-sign'] = signed.headers['X-Sign'] ?? ''
-        headers['x-timestamp'] = signed.headers['X-Timestamp'] ?? ''
-        headers['x-nonce'] = signed.headers['X-Nonce'] ?? ''
+        const registration = await this.ensureSessionKey()
+        if (registration !== null) {
+          const signed = buildSignV3TestHeaders({
+            method: options.method,
+            url: this.apiPath(options.path),
+            body: options.body,
+            key: registration.key,
+            sid: registration.sid,
+            ...(ticketId === undefined || ticketId === '' ? {} : { ticketId }),
+            ua: MINIAPP_SIGN_UA,
+            apiPrefix: this.options.apiPrefix,
+            apiVersion: this.options.apiVersion,
+          })
+          for (const [name, value] of Object.entries(signed.headers)) headers[name] = value
+        }
       }
 
       const response = await fetch(new URL(this.apiPath(options.path), this.baseUrl), {
@@ -268,7 +275,7 @@ export class ServerE2eNativeClient {
     return this.request({ method, path, body, headers, auth: true })
   }
 
-  /** 已登录 + browser-style 双因子签名（受保护端点） */
+  /** 已登录 + Sign v3 会话签名（受保护端点） */
   async signed(
     method: NativeRequestOptions['method'],
     path: string,
@@ -280,6 +287,32 @@ export class ServerE2eNativeClient {
 
   setSession(session: ServerE2eNativeSession | null): void {
     this.session = session
+  }
+
+  /**
+   * 懒登记当前会话 sk1（真实 challenge → PoP → register；两者 SignFree，走同一无 cookie 通道）。
+   * 返回 null：登记被拒（MFA-pending / 旧会话）→ 调用方不发签名头。
+   */
+  private async ensureSessionKey(): Promise<TestSessionKeyRegistration | null> {
+    if (this.session === null) return null
+    const token = this.session.accessToken
+    const claims = decodeTestAccessToken(token)
+    if (claims === null) return null
+    const cached = this.sessionKeysBySid.get(claims.sid)
+    if (cached !== undefined) return cached
+    if (this.sessionKeyFailedTokens.has(token)) return null
+
+    const registration = await registerTestSessionKey({
+      accessToken: token,
+      deviceId: this.deviceId,
+      call: async (method, path, body) => {
+        const res = await this.request({ method, path, body, auth: true })
+        return { status: res.status, body: res.body }
+      },
+    })
+    if (registration === null) this.sessionKeyFailedTokens.add(token)
+    else this.sessionKeysBySid.set(claims.sid, registration)
+    return registration
   }
 
   /** 真实 OPAQUE 登录（仅 app 账号的原生入口；admin 账号走 OTP + MFA） */

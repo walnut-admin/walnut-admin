@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { IOtpType } from '@walnut/contract'
+import type { ErrorSeverity, SessionEndNotice } from '@walnut/error-presentation'
 import type { LoginAgreementKind } from './otp-login'
 import type { LoginMode } from './password-login'
 import type { AppAuthCapabilities } from '@/api/app-capabilities'
 import type { AuthCapabilities } from '@/api/auth-capabilities'
 import type { WdInputEvent } from '@/types/wot-events'
-import { OtpType } from '@walnut/contract'
+import { WalnutAdminConstAppResponseCode as Code, OtpType } from '@walnut/contract'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onLoad, onUnload, ref } from 'wevu'
 import { loadAppAuthCapabilities, shouldShowWechatLogin } from '@/api/app-capabilities'
@@ -21,8 +22,20 @@ import {
   sendOtpCode,
   toMiniAppOtpError,
 } from '@/api/otp'
+import { ensureMiniAppSessionKeyAfterLogin } from '@/api/session-key'
 import { loginWithWechat, toMiniAppWechatError } from '@/api/wechat'
 import PageShell from '@/components/PageShell/index.vue'
+import {
+  clearMiniAppDeviceLoginNotice,
+  consumeMiniAppDeviceLoginNotice,
+} from '@/http/business/device-block'
+import { resolveMiniAppErrorPresentation } from '@/http/business/error-presentation'
+import {
+  clearMiniAppSessionEndNotice,
+  consumeMiniAppSessionEndNotice,
+  subscribeMiniAppSessionEndNotice,
+} from '@/http/business/session-end-notice'
+import { MiniAppHttpError } from '@/http/http-client'
 import { t } from '@/i18n'
 import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
@@ -84,6 +97,16 @@ const otpMessage = ref('')
 const otpError = ref('')
 const passwordError = ref('')
 const setupRequiredNotice = ref('')
+/**
+ * 登录页一次性原因（内存态，不写 URL / 不落盘）：
+ *   - `sessionEndNotice`：request 判定终态后由 `describeSessionEndNotice(meta, code)` 记录
+ *     （40102 + revokeReason / 40109 / 40121 / 40123 / 40124 / 40127）；
+ *   - `deviceLoginNotice`：设备页「退出登录」回登录页时记录（device-blocked / device-locked）。
+ * 两者互斥展示（设备原因优先）；`onLoad` 消费一次，登录成功 / 关闭即清。
+ */
+const sessionEndNotice = ref<SessionEndNotice | null>(null)
+const deviceLoginNotice = ref<'blocked' | 'locked' | null>(null)
+let unsubscribeSessionEndNotice: (() => void) | null = null
 
 // 基础 openid 登录：仅在 capabilities 开启 + 本地开关允许时渲染（默认不显示）。
 const wechatLoading = ref(false)
@@ -99,6 +122,68 @@ const channelUnavailable = computed(
 )
 const showWechat = computed(() => shouldShowWechatLogin(capabilities.value))
 const showPasswordMode = computed(() => isPasswordModeAvailable(authCapabilities.value))
+
+interface LoginPageNotice {
+  readonly source: 'session-end' | 'device-blocked' | 'device-locked'
+  readonly titleKey?: string
+  readonly messageKey?: string
+  readonly fallbackTitle: string
+  readonly fallbackMessage: string
+  readonly severity: ErrorSeverity
+}
+
+const loginNotice = computed<LoginPageNotice | null>(() => {
+  if (deviceLoginNotice.value !== null) {
+    const kind = deviceLoginNotice.value
+    const resolution = resolveMiniAppErrorPresentation(kind === 'blocked' ? 40607 : 40606)
+    const copy = resolution.copy
+    const defaults =
+      kind === 'blocked'
+        ? { title: '设备已被禁用', message: '此设备已被管理员停用，暂时无法访问或登录。' }
+        : { title: '设备已被锁定', message: '此设备已被管理员锁定，解锁后可重新检测并继续使用。' }
+    return {
+      source: kind === 'blocked' ? 'device-blocked' : 'device-locked',
+      ...(copy.titleKey === undefined ? {} : { titleKey: copy.titleKey }),
+      ...(copy.messageKey === undefined ? {} : { messageKey: copy.messageKey }),
+      fallbackTitle: copy.fallbackTitle ?? defaults.title,
+      fallbackMessage: copy.fallbackMessage ?? defaults.message,
+      severity: resolution.severity,
+    }
+  }
+  const notice = sessionEndNotice.value
+  if (notice === null) return null
+  return {
+    source: 'session-end',
+    titleKey: notice.titleKey,
+    messageKey: notice.messageKey,
+    fallbackTitle: notice.fallbackTitle,
+    fallbackMessage: notice.fallback,
+    severity: notice.severity,
+  }
+})
+
+const loginNoticeTitle = computed(() => {
+  const notice = loginNotice.value
+  if (notice === null) return ''
+  return notice.titleKey === undefined
+    ? notice.fallbackTitle
+    : t(notice.titleKey, notice.fallbackTitle)
+})
+
+const loginNoticeMessage = computed(() => {
+  const notice = loginNotice.value
+  if (notice === null) return ''
+  return notice.messageKey === undefined
+    ? notice.fallbackMessage
+    : t(notice.messageKey, notice.fallbackMessage)
+})
+
+function dismissLoginNotice(): void {
+  sessionEndNotice.value = null
+  deviceLoginNotice.value = null
+  clearMiniAppSessionEndNotice()
+  clearMiniAppDeviceLoginNotice()
+}
 
 const identifierValid = computed(() => isLoginIdentifierValid(channel.value, identifier.value))
 const codeValid = computed(() => verifyCode.value.trim().length > 0)
@@ -209,10 +294,24 @@ onLoad(() => {
     return
   }
 
+  // 一次性原因（内存态）：设备页退出的原因（同步可读）与会话终态原因（可能晚于登录页挂载才记录）。
+  const deviceNotice = consumeMiniAppDeviceLoginNotice()
+  if (deviceNotice !== null) deviceLoginNotice.value = deviceNotice
+  const sessionNotice = consumeMiniAppSessionEndNotice()
+  if (sessionNotice !== null) sessionEndNotice.value = sessionNotice
+  unsubscribeSessionEndNotice?.()
+  unsubscribeSessionEndNotice = subscribeMiniAppSessionEndNotice((notice) => {
+    sessionEndNotice.value = notice
+    // 已在页面展示 → 清 pending（只展示一次，不写 URL / 不落盘）。
+    clearMiniAppSessionEndNotice()
+  })
+
   void refreshCapabilities()
 })
 
 onUnload(() => {
+  unsubscribeSessionEndNotice?.()
+  unsubscribeSessionEndNotice = null
   stopCountdown()
 })
 
@@ -250,6 +349,8 @@ function stopCountdown() {
  * 否则回首页。
  */
 async function finishLogin(accessToken: string) {
+  // 登录成功：丢弃尚未关闭的登录页原因 banner（下一次会话结束再记录新的）。
+  dismissLoginNotice()
   const payload = decodeAccessTokenPayload(accessToken)
   setupRequiredNotice.value = ''
 
@@ -274,9 +375,22 @@ async function finishLogin(accessToken: string) {
     return
   }
 
+  const targetRoute = resolvePostLoginRoute(payload)
+  // 登录完成（非 MFA）→ 会话 P-256 登记（auto 选版）：recommended=3 时 ensureRegistered；
+  // off/observe 保持 v2；40127 / 非 fresh / required 下登记失败 → 已清会话，留在登录页重登。
+  if (targetRoute === HOME_ROUTE) {
+    const outcome = await ensureMiniAppSessionKeyAfterLogin()
+    if (outcome.status === 'relogin-required') {
+      throw new MiniAppHttpError(
+        Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+        '会话密钥登记失败，请重新登录。',
+        { kind: 'session-key' },
+      )
+    }
+  }
   // 登录换会话：立即重拉权限投影（失败自动回落 registry 默认，不阻塞跳转）。
   void refreshNavigation()
-  wx.reLaunch({ url: resolvePostLoginRoute(payload) })
+  wx.reLaunch({ url: targetRoute })
 }
 
 function startCountdown() {
@@ -494,6 +608,28 @@ async function handleWechatLogin() {
 <template>
   <PageShell :class="themeClass" :title="pageTitle" :subtitle="pageSubtitle" :show-scan="false">
     <view class="login">
+      <view
+        v-if="loginNotice"
+        class="login__session-notice"
+        :class="{
+          'login__session-notice--error': loginNotice.severity === 'error',
+          'login__session-notice--info': loginNotice.severity === 'info',
+        }"
+        role="alert"
+        data-testid="login-notice"
+      >
+        <view class="login__session-notice-body">
+          <text class="login__session-notice-title">{{ loginNoticeTitle }}</text>
+          <text class="login__session-notice-message">{{ loginNoticeMessage }}</text>
+        </view>
+        <text
+          class="login__session-notice-dismiss"
+          data-testid="login-notice-dismiss"
+          @tap="dismissLoginNotice"
+        >
+          知道了
+        </text>
+      </view>
       <view class="login__card">
         <text class="login__label">
           {{ loginMode === 'otp' ? otpTitle : passwordTitle }}
@@ -841,6 +977,54 @@ async function handleWechatLogin() {
   border: 1rpx dashed var(--app-border);
   border-radius: 16rpx;
   color: var(--app-text-muted);
+  font-size: 24rpx;
+  line-height: 1.6;
+}
+
+.login__session-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20rpx;
+  margin-bottom: 24rpx;
+  padding: 24rpx 28rpx;
+  border: 1rpx solid rgba(245, 158, 11, 0.45);
+  border-radius: 18rpx;
+  background-color: rgba(245, 158, 11, 0.12);
+}
+
+.login__session-notice--error {
+  border-color: rgba(239, 68, 68, 0.45);
+  background-color: rgba(239, 68, 68, 0.12);
+}
+
+.login__session-notice--info {
+  border-color: rgba(14, 165, 233, 0.4);
+  background-color: rgba(14, 165, 233, 0.1);
+}
+
+.login__session-notice-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.login__session-notice-title {
+  color: var(--app-text);
+  font-size: 28rpx;
+  font-weight: 700;
+}
+
+.login__session-notice-message {
+  color: var(--app-text-secondary);
+  font-size: 25rpx;
+  line-height: 1.6;
+}
+
+.login__session-notice-dismiss {
+  flex-shrink: 0;
+  color: var(--app-primary, #4f6ef7);
   font-size: 24rpx;
   line-height: 1.6;
 }

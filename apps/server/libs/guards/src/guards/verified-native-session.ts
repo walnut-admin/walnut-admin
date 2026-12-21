@@ -2,6 +2,8 @@ import type { IWalnutAdminClientType } from '@walnut/contract'
 import { isValidDeviceId } from '@walnut-server/const/app/device'
 import {
   getWalnutAdminDeviceIdWithSource,
+  getWalnutAdminHeaderDeviceId,
+  getWalnutAdminNativeRefreshTokenJti,
   getWalnutAdminRefreshTokenJtiWithSource,
 } from '@walnut-server/cookie'
 import { ClientType } from '@walnut/contract'
@@ -55,6 +57,43 @@ export async function isVerifiedNativeSessionRequest(
     const owner = await resolver.getRefreshSessionOwner(jti.jti)
 
     return owner.deviceId === device.deviceId && isNativeClientType(owner.clientType)
+  } catch {
+    return false
+  }
+}
+
+export interface INativeRefreshChannelResolver {
+  getRefreshSessionOwnerIncludingRevoked: (jti: string) => Promise<
+    | {
+        deviceId: string
+        clientType: IWalnutAdminClientType
+      }
+    | undefined
+  >
+}
+
+/**
+ * Origin/CSRF 的「原生刷新通道」证明：header/body RT + 合法 x-device-id + RT 行 native clientType，
+ * **允许已撤销 RT**（revoked 行的 40102+revokeReason 原因回显依赖 origin 放行；不签发 token，
+ * 随后 JwtRefreshGuard 仍按 40102 拒绝）。cookie 通道 / 未知 RT / 非 native / 缺或错设备 → false。
+ * 仅 AuthRequestOriginGuard 消费（不改变 CapGuard 的 `verifiedNative` 语义）。
+ */
+export async function isNativeRefreshChannelRequest(
+  request: IWalnutAdminExpressRequest,
+  resolver?: INativeRefreshChannelResolver,
+): Promise<boolean> {
+  if (resolver === undefined) return false
+
+  const jti = getWalnutAdminNativeRefreshTokenJti(request)
+  if (jti === undefined) return false
+
+  const deviceId = getWalnutAdminHeaderDeviceId(request)
+  if (deviceId === undefined || !isValidDeviceId(deviceId)) return false
+
+  try {
+    const owner = await resolver.getRefreshSessionOwnerIncludingRevoked(jti.jti)
+    if (owner === undefined) return false
+    return owner.deviceId === deviceId && isNativeClientType(owner.clientType)
   } catch {
     return false
   }

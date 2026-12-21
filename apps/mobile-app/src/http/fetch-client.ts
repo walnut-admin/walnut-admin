@@ -17,13 +17,17 @@ import type { CapTokenSolver } from './cap'
 import type { MobileSigningPort, MobileSignResetInput } from '@/crypto/mobile-crypto-session'
 import type { SignRecoveryRequirement } from '@/crypto/sign-recovery'
 import type { SessionStore } from '@/session/session'
+import type { KeyValueStorage } from '@/session/storage'
 import { Locale, RequestHeaders, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { createBusinessFetchClient } from '@walnut/request/fetch'
 import { createResponseSignVerifier } from '@walnut/request/response-sign'
 import { createMobileCryptoSession } from '@/crypto/mobile-crypto-session'
+import { createMobileSessionKeySession } from '@/crypto/session-key/session'
 import { readSignRecoveryRequirement } from '@/crypto/sign-recovery'
 import { createSessionStore, getSessionRealm } from '@/session/session'
 import { createBrowserStorage } from '@/session/storage'
+import { applyMobilePresentation } from './business/error-presentation-handler'
+import { handleMobileForbidden, showMobileMfaRequired } from './business/flows'
 import {
   isMobileCapBypassPath,
   isMobileRefreshTokenHeaderPath,
@@ -31,6 +35,7 @@ import {
   MOBILE_ENDPOINT_RULES,
 } from './business/policy'
 import { createMobileSessionBridge } from './business/session'
+import { rememberMobileSessionEndNoticeFromError } from './business/session-end-notice'
 import { assertRealmAllowsRequest, MOBILE_APP_CLIENT_TYPE } from './clientType'
 import { toMobileRequestError } from './errors'
 
@@ -90,13 +95,29 @@ export interface FetchHttpClientOptions {
   /** 单测强制 crypto 模式（缺省探测）；仅在使用默认 signing 时生效。 */
   cryptoMode?: 'webcrypto' | 'pure-js'
   /**
-   * 高价值响应签名校验端口；缺省 = 默认 `enforce`（凭据取 signing 缓存 + sessionStore.sessionKey）。
-   * 传 `null` 仅用于单测 / 回滚；回滚时必须同步关闭服务端 `RESPONSE_SIGN_ENABLED`。
+   * 高价值响应签名校验端口（v3-only，始终 enforce）；缺省按凭据（signing 缓存 + sessionStore.sessionKey）
+   * 创建。没有 off / 回滚开关：传 `null` 只用于单测隔离。
    */
   responseSign?: ResponseSignPort | null
+  /**
+   * Sign v3：会话 P-256 私钥记录的安全存储（pure-js 模式用 `WALNUT_MOBILE_APP_SESSION_KEYS` 槽）。
+   * 缺省 = 内存态（单测 / 不落盘）；app 组合根传 `secureSessionStorage`。
+   */
+  sessionKeyStorage?: KeyValueStorage
+  /** 单测注入 IndexedDB 工厂（webcrypto 句柄持久化）；缺省 `globalThis.indexedDB`。 */
+  sessionKeyIndexedDb?: IDBFactory | null
+  /** 单测强制 P-256 后端选择；缺省 `auto`（WebCrypto+IDB 优先，否则 pure-js）。 */
+  sessionKeyCryptoMode?: 'auto' | 'webcrypto' | 'pure-js'
+  /** 单测可注入签名端口（缺省 = 会话 P-256 v3 signer；生产不传）。 */
+  signer?: SignerPort
 }
 
 export interface MobileHttpClient extends BaseAPIHttpClient {
+  /** 业务请求入口（与 `BaseAPIHttpClient` 同形但保留 fetch adapter 的完整 config：params / signal 等）。 */
+  get: <T = unknown>(config: FetchRequestConfigWithoutMethod) => Promise<T>
+  post: <T = unknown>(config: FetchRequestConfigWithoutMethod) => Promise<T>
+  put: <T = unknown>(config: FetchRequestConfigWithoutMethod) => Promise<T>
+  delete: <T = unknown>(config: FetchRequestConfigWithoutMethod) => Promise<T>
   readonly sessionStore: SessionStore
   /** 刷新一次（并发单飞）。失败时按 clearOnFailure 决定是否清本地会话。 */
   refresh: (options?: { clearOnFailure?: boolean }) => Promise<void>
@@ -109,6 +130,29 @@ export interface MobileHttpClient extends BaseAPIHttpClient {
    * MFA 凭据）→ 首次登记 → 重取 aesKey。服务端仍强制 AT + 设备绑定 + 高敏验证，失败原样抛出。
    */
   resetSignKey: (input?: MobileSignResetInput) => Promise<unknown>
+  /**
+   * Sign v3：登录 / MFA 完成后登记当前会话的 P-256 key（fresh-login，幂等 / 单飞）。
+   * fresh 登记失败会清会话并抛出 → 登录页展示错误、要求重新登录（请求签 v3-only，无 v2 回退）。
+   */
+  ensureSessionKeyAfterLogin: () => Promise<void>
+  /**
+   * Sign v3：手动轮换当前会话 P-256 key（`manager.rotate`；暂未接 UI / 无自动轮换）。
+   * 宽限内再次轮换会抛 `rotation-in-progress`（不清会话、旧 active key 仍有效）；其它 40127 由请求层收口。
+   */
+  rotateSessionKey: () => Promise<{
+    sid: string
+    kid: string
+    previousKid: string
+    previousRetireAt: number
+  }>
+  /** Sign v3 无秘密诊断（模式 / 存储 / 当前 sid / activeKid / 回退态）。 */
+  sessionKeyDiagnose: () => Promise<{
+    mode: 'webcrypto' | 'pure-js' | null
+    storeKind: 'indexeddb' | 'secure-storage' | null
+    sid: string | null
+    activeKid: string | null
+    error: string | null
+  }>
 }
 
 function detectLanguage(): string {
@@ -140,6 +184,9 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
       return await client.request<T>(config)
     } catch (error) {
       const normalized = toMobileRequestError(error)
+      // resolver 表现收口：会话终态原因 → 登录页一次性 notice；40102+deviceBanned → 设备封禁页。
+      // 设备页 / MFA 落点分别在 onForbidden / onMfa* effects 里按 resolver page/tag 处理。
+      applyMobilePresentation(normalized, { deviceId: store.getDeviceId() })
       // R2-B：旧钥丢失且自动 reset 被拒 → 让 UI 打开可操作的恢复页（错误仍原样抛出）。
       const recovery = readSignRecoveryRequirement(normalized)
       if (recovery !== null) {
@@ -206,24 +253,59 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
       request: (config) => call(config),
       refreshSession: () => bridge!.refresh({ clearOnFailure: false }),
       now,
-      ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
       ...(options.cryptoMode === undefined ? {} : { mode: options.cryptoMode }),
     })
 
-  const signer: SignerPort = {
-    sign: (input) => signing.sign(input),
+  // Sign v3：每会话 P-256 key 编排（登录 / MFA 后登记；40125 heal；登出 revoke；v3-only 无 v2/40129）。
+  // 默认后端：WebCrypto P-256 + IndexedDB（non-extractable 句柄）；不可用则 pure-js + 安全存储。
+  const sessionKey = createMobileSessionKeySession({
+    store,
+    request: (config) => call(config),
+    now,
+    ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
+    backendOptions: {
+      ...(options.sessionKeyCryptoMode === undefined || options.sessionKeyCryptoMode === 'auto'
+        ? {}
+        : { mode: options.sessionKeyCryptoMode }),
+      ...(options.sessionKeyStorage === undefined ? {} : { storage: options.sessionKeyStorage }),
+      ...(options.sessionKeyIndexedDb === undefined
+        ? {}
+        : { idbFactory: options.sessionKeyIndexedDb }),
+    },
+    onTerminalFailure: async () => {
+      if (bridge !== undefined) {
+        // 走 auth-sdk 统一清理（version / step-up / 事件 → onCleared → 登录页）。
+        await bridge.port.clearSession('session-key-revoked')
+        return
+      }
+      store.clearSession()
+      await store.flush?.()
+    },
+  })
+
+  const signer: SignerPort = options.signer ?? {
+    sign: async (input) => {
+      // 已登记会话 key 的已登录请求走 v3；未登录 / 无 active key（MFA-pending 等）→ 空头。
+      // **请求签 v3-only**：无 v2 signer 回退；空头只应落在 sign-free / MFAFree 端点，其余由 40125 → heal 收口。
+      const v3Headers = await sessionKey.sign(input)
+      return v3Headers ?? {}
+    },
   }
 
-  // 高价值响应签名校验（X-Response-Sign）：白名单 v2 dual-factor 成功响应缺头 / 验签失败 → fail-closed。
+  // 高价值响应签名校验（X-Response-Sign，v3-only）：v3 会话 + 共享白名单缺头 / 验签失败 → fail-closed。
+  // 没有 accept 模式 / 回滚开关：runtime 恒发 `X-Response-Sign-Version: 3`。
   const responseSign: ResponseSignPort | null =
     options.responseSign === undefined
       ? createResponseSignVerifier({
-          mode: 'enforce',
           getCredentials: () => {
             const material = signing.peekSignMaterial?.() ?? null
-            const sessionKey = store.getSession()?.sessionKey ?? ''
-            if (material === null || material.aesKey === '' || sessionKey === '') return null
-            return { aesKey: material.aesKey, sessionKey }
+            const sessionRootKey = store.getSession()?.sessionKey ?? ''
+            if (material === null || material.aesKey === '' || sessionRootKey === '') return null
+            return { aesKey: material.aesKey, sessionKey: sessionRootKey }
+          },
+          getDeviceKey: () => {
+            const aesKey = signing.peekSignMaterial?.()?.aesKey ?? ''
+            return aesKey === '' ? null : aesKey
           },
           now,
         })
@@ -249,9 +331,30 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
       options.onNotify?.(input)
     },
     onAccountLocked: (input) => options.onAccountLocked?.(input),
-    // 会话被清后的 UI 回调（`onSessionCleared`）现在由 `@walnut/auth-sdk` 的 `session:cleared`
-    // 事件驱动（bridge 的 `onCleared`）：endSession / 刷新失败收口 / 直接 refresh 共用同一出口，
-    // 这里不再重复接 `onSessionExpired`（否则同一次清理会回调两次）。
+    // 40606/40607 全局处置：resolver page → device-locked / device-blocked（去抖导航见 flows）。
+    onForbidden: (input) => handleMobileForbidden(input, store.getDeviceId()),
+    // 40114/40115：native resolver 为 inline + MFA tag；非登录页统一回登录页 MFA 步骤（?step=mfa）。
+    onMfaRequired: (input) => {
+      showMobileMfaRequired({
+        code: input.code,
+        ...(input.meta === undefined ? {} : { meta: input.meta }),
+      })
+    },
+    onMfaVerifyFailed: (input) => {
+      showMobileMfaRequired({
+        code: input.code,
+        ...(input.meta === undefined ? {} : { meta: input.meta }),
+      })
+    },
+    // 会话终态（40102 + revokeReason 等）：request 判定终态并清态后回调；记录登录页一次性原因。
+    onSessionExpired: (input) => {
+      // 40102 的专属原因只能来自 wire meta.revokeReason；无 meta（非 wire 调用）时留给 call()
+      // 错误出口从抛出错误上的 meta 记录（避免先用 generic 覆盖真实原因）。
+      if (input.code === 40102 && input.meta === undefined) return
+      rememberMobileSessionEndNoticeFromError(input)
+    },
+    // 清态后的登录导航仍由 `@walnut/auth-sdk` 的 `session:cleared` 事件驱动（bridge 的 onCleared /
+    // `options.onSessionCleared`）；`onSessionExpired` 这里只记录一次性原因，不导航、不再清态。
   }
 
   bridge = createMobileSessionBridge({
@@ -259,6 +362,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     now,
     request: call,
     signing,
+    sessionKey,
     ...(options.onSessionCleared === undefined ? {} : { onCleared: options.onSessionCleared }),
   })
 
@@ -274,6 +378,8 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     },
     ...(capSolver === null ? {} : { cap }),
     ...(options.stepUp === undefined ? {} : { stepUp: options.stepUp }),
+    // Sign v3：40125 → ensure 后重放；40126 只重签 / 40127 终态 / 40128 business（无 v2 / 40129 回退）。
+    sessionKeyHeal: { ensure: () => sessionKey.heal() },
     effects,
     revokeServerSession: () => bridge!.revokeQuietly(),
     codeOverrides: MOBILE_CODE_OVERRIDES,
@@ -308,5 +414,8 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
       }
       return await signing.resetSigningKey(input)
     },
+    ensureSessionKeyAfterLogin: () => sessionKey.ensureAfterLogin(),
+    rotateSessionKey: () => sessionKey.rotate(),
+    sessionKeyDiagnose: () => sessionKey.diagnose(),
   }
 }

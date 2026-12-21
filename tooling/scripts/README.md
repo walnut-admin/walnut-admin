@@ -21,6 +21,7 @@
 | `walnut-db-seed-pg`          | `pnpm walnut db:seed:pg`                              | 仓内 seed **行数组** → PG（按主键 upsert，幂等可重放；CI/部署通道）                          |
 | `walnut-db-credential-check` | `pnpm walnut db:credential-check`                     | 只读探针：口令身份行密文可解 + valueHash 自洽（stale ⇒ 退出码 1）                            |
 | `walnut-db-auth-readiness`   | `pnpm walnut db:auth-readiness`                       | 只读登录 readiness 门禁（默认严格；`--allow-bootstrap` 仅放行干净空库首装）                  |
+| `walnut-db-bootstrap-auth`   | `pnpm walnut db:bootstrap-auth`                       | 新库首装收尾（幂等）：账号 / 角色 / root 联系身份 / OPAQUE 口令（写后自验）                  |
 | `walnut-db-export-pg`        | `pnpm walnut db:export:pg`                            | PG → **历史导出**形态 Extended JSON（uuid 本体；消费方是 reshape / 人工 review）             |
 | `walnut-db-seed-reshape`     | `pnpm walnut db:seed:reshape`                         | 历史导出 → **PG 行形态** seed 目录（`{ id, … }` + junction 独立文件）                        |
 | `walnut-db-verify-seed`      | `pnpm walnut db:seed:verify`                          | 双库对拍：旧 seed + 旧管线 与 新 seed 各灌一个空库，逐表逐列 + 导出文件比                    |
@@ -173,6 +174,7 @@
 | `uuid5.ts`                   | ObjectId hex → uuid v5 派生的**唯一真源**（namespace 常量也在这里，永不可改；运行时已不再派生——id 直接写在 seed 里）          |
 | `pg-conn.ts`                 | 连接解析（`DATABASE_PG_*`，与后端同一组 env 变量）                                                                            |
 | `auth-readiness.ts`          | `db:auth-readiness`：只读登录 readiness 门禁（deploy 在 seed 后严格执行；`--allow-bootstrap` 仅放行干净空库）                 |
+| `bootstrap-auth.ts`          | `db:bootstrap-auth`：新库首装收尾（幂等账号 / 角色 / root 联系身份 / 口令；写后自验 + 严格 readiness 通过才提交）             |
 | `safe-identities.ts`         | 内置 safe 角色 / 账号 UUID 的 tooling 镜像（与 server 对拍）                                                                  |
 
 **PG 导出口径（`db:export:pg`）**：主键是 uuid，**反解回 24 位 ObjectId hex 不可逆**。导出的

@@ -1,31 +1,30 @@
 import type { CodePolicyOverride, EndpointRule } from '@walnut/request/types'
-import { getTerminalAuthErrorMessage } from '@walnut/client/auth-error'
 import {
   AuthRoutes,
   WalnutAdminConstAppResponseCode as Code,
   SecurityRoutes,
+  SystemEndpointRoutes,
 } from '@walnut/contract'
+import {
+  ALL_ERROR_CODES,
+  getTerminalAuthErrorMessage,
+  resolveErrorPresentation,
+} from '@walnut/error-presentation'
 import { DUPLICATE_AUTH_HEALED_MESSAGE } from '../interceptors/response/duplicateAuth'
 
 /**
- * admin 旧 not-allowed 路由集合（与旧 `response/interceptor.ts` 的 `notAllowedErrorCodeMap` 同集合）。
- * 40605（设备不支持）只有**自愈失败回落**时才会走到 onForbidden；自愈成功会重放。
- * 42900 / 40111 / 40666 等不在 canonical 的 forbidden 默认动作里，靠 `ADMIN_CODE_OVERRIDES` 映射到这里。
+ * 走 `/not-allowed?type=…` 的码 —— **由 `@walnut/error-presentation` resolver 现算**（web surface），
+ * 不再维护手写 `ADMIN_NOT_ALLOWED_ROUTE_MAP`（旧 12 码 map 已删；`type` 取 resolver 的
+ * `notAllowedType`，见 `effects.ts#onForbidden`）。
+ *
+ * 与旧 map 的差异都是策略表定稿的结果：40606/40607 现在落 device-locked/device-blocked 专用页；
+ * 40666 是 log-only 死码（reserved，不建 UI）；40605 只在 deviceReset 自愈失败回落时走到这里。
+ * 这些码的 `request` 策略仍是 canonical forbidden（40111/42900 由下面的 `ADMIN_CODE_OVERRIDES` 改成
+ * forbidden），这里只补一条旧行为兼容文案 `Not Allowed`（runtime 的流程信号之一）。
  */
-export const ADMIN_NOT_ALLOWED_ROUTE_MAP: Readonly<Record<number, string>> = {
-  [Code.UNAUTHORIZED_BOT_VERIFY_FAILED]: 'capjsTokenInvalid',
-  [Code.NOT_ACCEPTABLE]: 'notAllowed',
-  [Code.NOT_ACCEPTABLE_OS_UNSUPPORTED]: 'os',
-  [Code.NOT_ACCEPTABLE_BROWSER_UNSUPPORTED]: 'browser',
-  [Code.NOT_ACCEPTABLE_IP_BLOCKED]: 'ip',
-  [Code.NOT_ACCEPTABLE_USER_AGENT_UNSUPPORTED]: 'userAgent',
-  [Code.NOT_ACCEPTABLE_DEVICE_UNSUPPORTED]: 'device',
-  [Code.NOT_ACCEPTABLE_DEVICE_LOCKED]: 'deviceLocked',
-  [Code.NOT_ACCEPTABLE_DEVICE_BANNED]: 'deviceBanned',
-  [Code.NOT_ACCEPTABLE_RISK_TOO_HIGH]: 'riskTooHigh',
-  [Code.TOO_MANY_REQUESTS]: 'tooManyRequests',
-  [Code.NOT_ACCEPTABLE_BOT_DETECTED]: 'notAllowed',
-}
+export const ADMIN_NOT_ALLOWED_PRESENTATION_CODES: readonly number[] = ALL_ERROR_CODES.filter(
+  (code) => resolveErrorPresentation({ code, surface: 'web' }).page === 'not-allowed',
+)
 
 /**
  * 错误由页面状态机内联承接的端点（四端错误码矩阵）：
@@ -93,13 +92,27 @@ export const ADMIN_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
     code: Code.UNAUTHORIZED_RT_REUSE_DETECTED,
     message: getTerminalAuthErrorMessage(Code.UNAUTHORIZED_RT_REUSE_DETECTED),
   },
+  // V3R-02：40127 仅在非 rotation_in_progress 时是终态（key_state_revoked / already_registered /
+  // register_not_fresh / 缺 reason 等）；`rotation_in_progress` 是 rotate 的可回滚 / 可重试拒绝，
+  // 由 @walnut/request 定型为 business（不清会话），这里只给专用文案、不套终态文案。
+  {
+    code: Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+    when: ({ meta }) => meta?.reason === 'rotation_in_progress',
+    message: 'Rotation In Progress',
+  },
+  {
+    code: Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+    when: ({ meta }) => meta?.reason !== 'rotation_in_progress',
+    message: getTerminalAuthErrorMessage(Code.UNAUTHORIZED_SESSION_KEY_REVOKED),
+  },
   { code: Code.UNAUTHORIZED_MFA_REQUIRED, message: 'MFA Required' },
   { code: Code.UNAUTHORIZED_MFA_VERIFY_FAILED, message: 'MFA Verified' },
   { code: Code.UNAUTHORIZED_ACCOUNT_LOCKED, message: 'User Locked' },
   // 路由集合统一文案：只有 `onForbidden` 返回 handled 的码才会走到这里（其余 forbidden 仍 toast）。
-  ...Object.keys(ADMIN_NOT_ALLOWED_ROUTE_MAP)
-    .map(Number)
-    .map((code): CodePolicyOverride => ({ code, message: 'Not Allowed' })),
+  ...ADMIN_NOT_ALLOWED_PRESENTATION_CODES.map((code): CodePolicyOverride => ({
+    code,
+    message: 'Not Allowed',
+  })),
 ]
 
 /**
@@ -107,13 +120,30 @@ export const ADMIN_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
  *
  * - refresh / signout：会话生命周期 —— 不自动 refresh/sign 重放/heal、静默（外层 `handleRefreshFailure`
  *   或 `Signout` 的 catch 负责收口；revoke 传输另带 `endSession:'none'` 防自等待）；
- * - aes-key（signKey）：保留旧语义 —— 可刷新（40101）、不自动 sign 重放（防死结）、正常签名、错误照旧提示。
+ * - SignFree 握手/引导族（device/initial、sign challenge/initial/aes-key/reset、rsa public-key）：
+ *   `sign:'none'`（冷启动无 aesKey，客户端不能签名；服务端 SignFree 放行）；
+ * - aes-key：可刷新（40101）、不自动 sign 重放（防死结）、非静默（错误照旧提示）；签名由上面默认
+ *   / SignFree 规则给定为 none（旧 `sign:'auto'` 已移除，默认表本来就是 none）。
  */
 export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
   // 登录意图（QR / device）页面自己的 inline 错误态：不重复全局 toast。
   ...ADMIN_PAGE_OWNED_ERROR_PATHS.map((path): EndpointRule => ({
     path,
     policy: { silent: true },
+  })),
+  // SignFree 握手/引导族（服务端 `@WalnutAdminGuardSignFree`）：冷启动无 aesKey，客户端不得签名
+  // （signAdminBrowserRequest 对空 aesKey fail-closed）→ sign:'none'。只列 SignFree 端点；
+  // 登录端点需 v3-pre 预签名，保持 sign:auto。
+  ...[
+    SystemEndpointRoutes.DEVICE_INITIAL,
+    SecurityRoutes.SIGN_CHALLENGE,
+    SecurityRoutes.SIGN_INITIAL,
+    SecurityRoutes.SIGN_AES_KEY,
+    SecurityRoutes.SIGN_RESET,
+    SecurityRoutes.RSA_PUBLIC_KEY,
+  ].map((path): EndpointRule => ({
+    path,
+    policy: { sign: 'none' },
   })),
   {
     path: AuthRoutes.REFRESH,
@@ -138,7 +168,7 @@ export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
   {
     path: SecurityRoutes.SIGN_AES_KEY,
     policy: {
-      sign: 'auto',
+      // sign 沿用默认表 / 上面 SignFree 规则的 none（曾误设 sign:'auto' → 冷启动空 aesKey fail-closed）。
       refresh: 'auto',
       signRetry: 'none',
       duplicateAuthHeal: 'none',
@@ -146,4 +176,25 @@ export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
       silent: false,
     },
   },
+  // Sign v3（ADR 0055）：`/auth/session-key/*` 不参与 40125/40126 自愈；challenge/register/status
+  // 服务端 SignFree → 显式 sign:'none'（防 ensure 递归）；rotate/DELETE 走签名请求。
+  ...[
+    AuthRoutes.SESSION_KEY_CHALLENGE,
+    AuthRoutes.SESSION_KEY_REGISTER,
+    AuthRoutes.SESSION_KEY_STATUS,
+  ].map((path): EndpointRule => ({
+    path,
+    policy: {
+      sign: 'none',
+      signRetry: 'none',
+      duplicateAuthHeal: 'none',
+    },
+  })),
+  ...[AuthRoutes.SESSION_KEY, AuthRoutes.SESSION_KEY_ROTATE].map((path): EndpointRule => ({
+    path,
+    policy: {
+      signRetry: 'none',
+      duplicateAuthHeal: 'none',
+    },
+  })),
 ]

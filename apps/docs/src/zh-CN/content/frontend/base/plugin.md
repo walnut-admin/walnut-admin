@@ -1,8 +1,13 @@
+---
+docType: reference
+owner: frontend
+---
+
 # <WPageTitle></WPageTitle>
 
 ## 一、插件概述
 
-项目基于<WBaseLink preset="vite">Vite</WBaseLink>生态，使用多种插件以实现功能开发、性能优化及开发体验提升（插件清单以 `tooling/vite-config/src/plugins/index.ts` 为准，本页只解释分类与判据）。插件配置入口已抽成共享包，位于 <WFrontLink path="/tooling/vite-config/src/plugins/index.ts">`tooling/vite-config/src/plugins/index.ts`</WFrontLink>（2026-11 从 admin 的 `build/vite/` 抽出，说明见 <WFrontLink path="/tooling/vite-config/README.md">`tooling/vite-config/README.md`</WFrontLink>）。
+项目基于<WBaseLink preset="vite">Vite</WBaseLink>生态，使用多种插件以实现功能开发、性能优化及开发体验提升（插件清单以 `tooling/vite-config/src/plugins/index.ts` 为准，本页只解释分类与判据）。插件配置入口在共享包 <WFrontLink path="/tooling/vite-config/src/plugins/index.ts">`tooling/vite-config/src/plugins/index.ts`</WFrontLink>（说明见 <WFrontLink path="/tooling/vite-config/README.md">`tooling/vite-config/README.md`</WFrontLink>）。
 
 ## 二、基础插件
 
@@ -20,11 +25,11 @@
 组件（组件库组件及项目内 `<W…>` 组件）在模板里可直接使用，无需手动 import：
 
 - 涉及插件：[unplugin-vue-components]。
-- 配置细节：扫哪些目录、`W` 前缀如何解析到 `@/components/**`，见 `component.ts`；admin glob 未命中时改查 `UI_PACKAGE_COMPONENTS` 静态表（2026-12 起，`@walnut/ui` 已建成），表在 `apps/admin/vite.config.ts`。
+- 配置细节：扫哪些目录、`W` 前缀如何解析到 `@/components/**`，见 `component.ts`；admin glob 未命中时改查 `UI_PACKAGE_COMPONENTS` 静态表（`@walnut/ui` 已建成），表在 `apps/admin/vite.config.ts`。
 - ⚠️ 这套注册**没有类型安全网**：`vueCompilerOptions.strictTemplates` 未开，组件名写错时 `vue-tsc`
   不报错，只有运行时才会发现。
-- **方法/函数的自动引入（`unplugin-auto-import`）已于 2026-09-29 移除** —— 隐式全局在大型项目里是
-  灾难（读代码看不出依赖、静态分析全瞎、`.d.ts` 里还会被 `skipLibCheck` 藏成静默 `any`）。现在
+- **方法/函数的自动引入（`unplugin-auto-import`）不启用** —— 隐式全局在大型项目里是
+  灾难（读代码看不出依赖、静态分析全瞎、`.d.ts` 里还会被 `skipLibCheck` 藏成静默 `any`）。
   vue / vue-router / `@vueuse/core` / store / hooks / const 一律显式 import。理由与迁移方法见
   [ADR 0020](/content/adr/0020-remove-unplugin-auto-import)。
 
@@ -82,7 +87,7 @@
    - 配置：丰富且复杂，具体细节需参考官方文档。
 
 2. [@vitejs/plugin-legacy]（官方legacy插件）：
-   - 功能：实现旧版浏览器兼容，解决现代浏览器API/JS API在旧版浏览器的适配问题。
+   - 功能：为老浏览器提供兼容构建，适配现代浏览器 API / JS API。
    - 配置：默认支持最新10个活跃浏览器版本，具体兼容范围及功能需参考官方文档。
    - 目前默认是注释掉的状态，需要做老浏览器兼容自行打开注释，但需注意，可能会与其他插件冲突，导致构建错误。请一定要自行尝试。
 
@@ -118,8 +123,8 @@
 
 ## 五、PWA 插件（已不在仓库中）
 
-项目当前**不再包含** `vite-plugin-pwa`：依赖与插件配置都已移除，`tooling/vite-config/src/plugins/index.ts`
-里没有对应的注册分支。本节保留标题只为指向历史（旧版本曾做过断网离线页试验，因与生产混淆插件冲突没有启用）。
+项目**不包含** `vite-plugin-pwa`：依赖与插件配置都不存在，`tooling/vite-config/src/plugins/index.ts`
+里没有对应的注册分支。断网离线页试验因与生产混淆插件冲突，没有启用。
 
 <!-- urls -->
 

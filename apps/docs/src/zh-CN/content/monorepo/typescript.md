@@ -1,3 +1,10 @@
+---
+docType: reference
+owner: monorepo
+stability: iterating
+stabilityReason: TypeScript 配置随工具链迁移演进，页内含轮次与日期注记，待收口后转稳定
+---
+
 # TypeScript 配置
 
 ## 概述

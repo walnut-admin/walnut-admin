@@ -132,7 +132,12 @@ export async function generateDeviceRsaKeyPairCandidate(
 }
 
 export interface DeviceRsaKeyPairStore {
-  load: () => Promise<DeviceRsaKeyPairRecord | null>
+  /**
+   * 读当前记录。缺省把过期记录视作缺失并删除（既有行为）。
+   * `includeExpired: true` 时保留过期记录返回（设备身份 SDK 的 TTL 续期需要旧私钥做旧钥 proof；
+   * 是否过期 / 续期 / 删除由调用方决定，本 store 不静默删）。
+   */
+  load: (options?: { includeExpired?: boolean }) => Promise<DeviceRsaKeyPairRecord | null>
   createIfAbsent: (candidate: DeviceRsaKeyPairRecord) => Promise<DeviceRsaKeyPairRecord>
   remove: (kid?: string) => Promise<boolean>
 }
@@ -152,11 +157,11 @@ export function createDeviceRsaKeyPairStore(
   }
 
   return {
-    async load() {
+    async load(options = {}) {
       const raw = await readRaw()
       if (raw === undefined || raw === null) return null
       const record = assertRecord(raw)
-      if (now() >= record.expiresAt) {
+      if (options.includeExpired !== true && now() >= record.expiresAt) {
         try {
           await db.delete(VAULT_STORE_NAME, DEVICE_RSA_KEYPAIR_STORAGE_KEY)
         } catch {

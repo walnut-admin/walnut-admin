@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
-import { isExportKey } from '@walnut/sign-sdk'
+import { isExportKey } from '@walnut/crypto-sdk'
 import { describe, expect, it, vi } from 'vitest'
-import { accessTokenFor, makeJwt, TEST_NOW } from '@/http/__tests__/test-utils'
+import { accessTokenFor, makeJwt, TEST_NOW } from '@/test-support'
 import {
   applyAuthResponse,
   canUseAdminCapabilities,

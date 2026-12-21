@@ -1,3 +1,8 @@
+---
+docType: plan
+owner: lead
+---
+
 # E2E 沙盒测试工程：分阶段实施计划
 
 > 状态：【进行中——Phase 1 已完成并通过 review 修复；Phase 2 收尾（CI 接线 / risk 矩阵 U11–U16 / review 暂缓项已落地，nightly 首跑待 GitHub runner）；Phase 3 进行中（R4 落地菜单 / 角色 / 设置模块 spec、auth 面矩阵与 1 个 mobile 设备 profile；E4 落地 pages 页面可达链；E5' 落地 journey J1–J10（锁屏 / socket 强踢 / WebAuthn / 权限 / 角色 / 回收站 / MFA 强制绑定 TOTP）；i18n / 操作日志模块 spec 与 worker 账号池未做；部署后 smoke 按所有者决定挂起）】2026-11-24 立项。前期设计与可行性结论记录在本文；**前期设计稿本身未入库**（对话产物），本文是它入库后的唯一真源。

@@ -1,7 +1,7 @@
 import type { MiniAppPageEntry } from '@/app-page-registry'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearAuthSession, setAuthSession, updateAccessToken } from '@/api/auth-token'
-import { APP_PAGE_REGISTRY, findPageByKey } from '@/app-page-registry'
+import { APP_PAGE_REGISTRY, findPageByKey, findPageByRoute } from '@/app-page-registry'
 import { clearKeepAlive, readKeepAlive, writeKeepAlive } from '@/composables/keep-alive'
 import { projectMenu } from '@/navigation/menu-projection'
 import { clearNavigationProjectionState, storeProjection } from '@/navigation/projection-store'
@@ -59,6 +59,15 @@ describe('登录路由守卫（纯逻辑）', () => {
     expect(shouldRedirectToLogin({ accessToken: '', route: '/pages/unknown/index' })).toBe(true)
     expect(shouldRedirectToLogin({ accessToken: '', route: '/pages/scan/index' })).toBe(true)
     expect(shouldRedirectToLogin({ accessToken: '', route: '/pages/about/index' })).toBe(true)
+  })
+
+  it('无 token 打开 40606/40607 设备页不弹回登录（避免设备页 ↔ 登录页循环）', () => {
+    for (const route of ['/pages/device-blocked/index', '/pages/device-locked/index']) {
+      const page = findPageByRoute(route)
+      expect(page?.requiresAuth, route).toBe(false)
+      expect(shouldRedirectToLogin({ accessToken: '', route }), route).toBe(false)
+      expect(shouldRedirectToLogin({ accessToken: 'jwt', route }), route).toBe(false)
+    }
   })
 
   it('已登录却在登录页 ⇒ 离开登录页', () => {

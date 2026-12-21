@@ -24,8 +24,14 @@ const SCOPES = [
   'auth-sdk',
   // 本地加密存储 SDK（packages/platform-any/sdk/storage → @walnut/storage-sdk）
   'storage-sdk',
+  // 会话 P-256 密钥生命周期 / v3 请求签名 SDK（packages/platform-any/sdk/session-key → @walnut/session-key-sdk）
+  'session-key-sdk',
+  // 设备身份核心 SDK（packages/platform-any/sdk/device → @walnut/device-identity-sdk）
+  'device-identity-sdk',
   // business（packages/business/request → @walnut/request；跨端业务请求编排层）
   'request',
+  // business（packages/business/error-presentation → @walnut/error-presentation；错误码表现策略表）
+  'error-presentation',
   // platform-web
   'client',
   'http',

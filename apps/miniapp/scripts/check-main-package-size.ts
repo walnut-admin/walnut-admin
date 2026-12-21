@@ -97,3 +97,57 @@ if (mainSize > MAIN_PACKAGE_LIMIT) {
   }
   process.exit(1)
 }
+
+/**
+ * 真 DevTools「增强编译」安全门禁（`mangle:false`）：`wv build --minify` 默认压短标识符，而
+ * DevTools 的 Babel es6→es5 把块级 let 升成函数级 var 且不重命名遮蔽闭包的绑定——weapp-vite 顶层
+ * helper（e/t）被覆盖会 boot 失败；request runtime 里被压短的块级 `let` 同样可能遮蔽闭包
+ * `codeOverrides`，让 40113 override 丢失、不重握手。故关闭标识符混淆（compress 保留，主包仍
+ * <2MB）；本检查校验顶层 helper 长名与关键标识符未被压短，防 mangle 被误开 / CLI 覆盖回归。
+ */
+const VENDOR_DIR = path.join(DIST_DIR, 'weapp-vendors')
+const TOP_LEVEL_HELPER_RE =
+  /(?:^|[;\n])var ([A-Za-z_$][\w$]*)=Object\.defineProperty,([A-Za-z_$][\w$]*)=\(/
+
+function assertDevToolsEnhanceSafe(): void {
+  if (!existsSync(VENDOR_DIR)) return
+  const violations: string[] = []
+  for (const entry of readdirSync(VENDOR_DIR)) {
+    if (!entry.endsWith('.js')) continue
+    const file = path.join(VENDOR_DIR, entry)
+    const head = readFileSync(file, 'utf8').slice(0, 4096)
+    const match = TOP_LEVEL_HELPER_RE.exec(head)
+    if (!match) continue
+    const definePropertyName = match[1] ?? ''
+    const exportAllName = match[2] ?? ''
+    if (definePropertyName.length <= 2 || exportAllName.length <= 2) {
+      violations.push(`${entry}: 顶层 helper 被压缩为 ${definePropertyName} / ${exportAllName}`)
+    }
+  }
+  // 标识符混淆关闭的机械证据：request runtime 的关键标识符必须保持原名（mangle:false 时存在）。
+  const commonFile = path.join(VENDOR_DIR, 'common.js')
+  if (existsSync(commonFile)) {
+    const common = readFileSync(commonFile, 'utf8')
+    // 选择 v3-only request runtime 仍然存在的绑定：`resolveCodePolicy`（导出函数）与
+    // `let recovered`（crypto retry 分支的块级局部）；mangle 开启后两者都会被压短。
+    // （旧断言 `let switched` 属于已删除的 signVersionFallback 分支，不能再作为证据。）
+    if (!common.includes('resolveCodePolicy') || !common.includes('let recovered')) {
+      violations.push(
+        'common.js: 标识符被混淆（mangle 未关闭）→ let→var 可能遮蔽闭包 codeOverrides，40113 override 丢失',
+      )
+    }
+  }
+  if (violations.length > 0) {
+    console.error(
+      '[miniapp:devtools] ❌ 产物不符合真 DevTools 增强编译安全约束（mangle 未关闭 / helper 被压短）：',
+    )
+    for (const line of violations) console.error(`  ${line}`)
+    console.error(
+      '  修复：保留 weapp-vite.config.ts 的 build.rolldownOptions.output.minify.mangle=false（详见该文件注释）。',
+    )
+    process.exit(1)
+  }
+  console.log('[miniapp:devtools] 标识符未混淆（mangle:false）+ 顶层 helper 长名 ✓ 增强编译安全')
+}
+
+assertDevToolsEnhanceSafe()

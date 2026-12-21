@@ -5,6 +5,7 @@ import AppMonitorServerCPU from './src/cpu.vue'
 import AppMonitorServerDisk from './src/disk.vue'
 import AppMonitorServerMem from './src/mem.vue'
 import AppMonitorServerNetwork from './src/network.vue'
+import OpsOverview from './src/OpsOverview'
 import AppMonitorServerOS from './src/os.vue'
 import AppMonitorServerSystem from './src/system.vue'
 import AppMonitorServerTime from './src/time.vue'
@@ -15,6 +16,23 @@ defineOptions({
 </script>
 
 <template>
+  <!--
+    Round12 只读运维总览：折进现有「服务监控」页顶部（零新路由 / 零 seed）。
+    权限复用 app:monitor:server:system；无权限时 WAppAuthorize 不渲染插槽（不会发起请求）。
+  -->
+  <div class="mb-1">
+    <WAppAuthorize
+      :value="AppPermissions.MONITOR.SERVER.SYSTEM"
+      preset="tip"
+      preset-width="100%"
+      preset-height="260px"
+    >
+      <WTransition transition-name="fade-down" appear>
+        <OpsOverview />
+      </WTransition>
+    </WAppAuthorize>
+  </div>
+
   <n-grid cols="1 s:1 m:1 l:2 xl:2 2xl:2" :x-gap="4" :y-gap="4" responsive="screen">
     <n-grid-item>
       <n-grid cols="1" :x-gap="4" :y-gap="4" responsive="screen">

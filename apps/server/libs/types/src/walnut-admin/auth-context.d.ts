@@ -109,7 +109,7 @@ declare global {
   type IWalnutAdminAuthObligation =
     | { type: 'device' }
     | { type: 'cap'; challenge: boolean }
-    | { type: 'sign'; mode: 'anonymous' | 'session' }
+    | { type: 'sign'; mode: 'anonymous' }
     | { type: 'mfa' }
     | { type: 'stepUp'; level: number; operationType: string }
 

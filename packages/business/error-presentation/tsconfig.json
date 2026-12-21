@@ -1,0 +1,10 @@
+{
+  // platform-any 纯逻辑：走 ts.json（ESNext lib，无 DOM；erasableSyntaxOnly）。
+  // 本包不读 DOM / 不发网络 / 不依赖 UI 框架 —— `lib` 保持基线 `["ESNext"]`，无 `types`。
+  "extends": "@walnut/tsconfig/ts.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": ["src/**/*.ts", "src/**/*.d.ts"],
+  "exclude": ["node_modules", "dist"]
+}

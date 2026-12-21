@@ -1,14 +1,17 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
-import type { SeedableRuntimeSession } from './runtime-session-seed'
-import path from 'node:path'
+import type { RuntimeSessionSeed } from './runtime-session-seed'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
-import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
 import {
-  createSignHandshakeHostMocks,
-  installRuntimeWxRandomValues,
-} from './sign-handshake-host-mocks'
+  bodyOf,
+  createRuntimeProject,
+  createRuntimeTestSession,
+  failure,
+  success,
+  waitFor,
+  withRuntimeSession,
+} from './harness'
+import { createSignHandshakeHostMocks } from './sign-handshake-host-mocks'
 
 /**
  * 「我的」页偏好设置回归：语言切换（运行期语言包）与亮/暗切换（wot-theme-* class）。
@@ -17,8 +20,6 @@ import {
  * 仍然消费真实产物 + 真实 i18n / theme 模块。语言包 mock 只覆盖本页用到的 key，缺 key
  * 走 `t()` 的 fallback 分支（与线上行为一致）。
  */
-const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
-
 const ZH_MESSAGES = {
   'sys.menu.account': '个人中心',
   'app.user.center.preference': '偏好设置',
@@ -35,77 +36,43 @@ const EN_MESSAGES = {
   'app.user.signout': 'Sign Out',
 }
 
-function localeResponse(data: Record<string, string>) {
-  return JSON.stringify({
-    code: WalnutAdminConstAppResponseCode.SUCCESS,
-    msg: 'ok',
-    data,
-  })
-}
-
-const AUTH_CAPABILITIES_RESPONSE = {
-  code: WalnutAdminConstAppResponseCode.SUCCESS,
-  msg: 'ok',
-  data: {
-    carrier: {
-      clientType: 'miniapp',
-      refreshToken: 'body',
-      capSolver: 'cap-wx',
-      sign: 'session',
-      mfaFactorUi: false,
-      qrConfirmUi: true,
-      opaqueClient: true,
-    },
-    channels: {
-      otp: {
-        sms: { enabled: true, sendEnabled: true, configured: true },
-        email: { enabled: true, sendEnabled: true, configured: true },
-      },
-      opaque: { enabled: true },
-      qr: { enabled: true },
-      oauth: { enabled: false, providers: {} },
-      wechat: { enabled: false, legacy: true },
-    },
-    registration: { allowed: false, targetRealm: null, allowedRealms: [] },
+const AUTH_CAPABILITIES_DATA = {
+  carrier: {
+    clientType: 'miniapp',
+    refreshToken: 'body',
+    capSolver: 'cap-wx',
+    sign: 'session',
+    mfaFactorUi: false,
+    qrConfirmUi: true,
+    opaqueClient: true,
   },
+  channels: {
+    otp: {
+      sms: { enabled: true, sendEnabled: true, configured: true },
+      email: { enabled: true, sendEnabled: true, configured: true },
+    },
+    opaque: { enabled: true },
+    qr: { enabled: true },
+    oauth: { enabled: false, providers: {} },
+    wechat: { enabled: false, legacy: true },
+  },
+  registration: { allowed: false, targetRealm: null, allowedRealms: [] },
 }
 
 let project: MiniProgramTestProject | undefined
-let artifact: Awaited<ReturnType<typeof buildTestArtifact>> | undefined
-
-interface SessionLike extends SeedableRuntimeSession {
-  callWxMethod: (name: string, ...args: unknown[]) => unknown
-}
+let runtimeSeed: RuntimeSessionSeed | undefined
 
 /**
  * 以真实页面（renderPage）渲染「我的」：先种一个已登录会话（与 home.spec 同口径覆盖
  * 会话原型 reLaunch），再切回原实现，避免守卫把页面重定向到登录页。
  */
 async function renderProfilePage(target: MiniProgramTestProject = project!) {
-  const probe = await target.renderPage('/pages/about/index')
-  const session = (probe.page as unknown as { session: SessionLike }).session
-  const proto = Object.getPrototypeOf(session) as {
-    reLaunch: (this: SessionLike, route: string) => unknown
-  }
-  const original = proto.reLaunch
-  const runtimeSeed = await createRuntimeSessionSeed(
-    JSON.stringify({
-      accessToken: 'test-access-token',
-      sessionKey: 'test-session-key',
-      userName: 'tester',
-    }),
+  return await withRuntimeSession(
+    target,
+    runtimeSeed!,
+    () => target.renderPage('/pages/profile/index'),
+    { installRandomValues: true },
   )
-  proto.reLaunch = function (this: SessionLike, route: string) {
-    seedRuntimeSession(this, runtimeSeed)
-    installRuntimeWxRandomValues(this)
-    return original.call(this, route)
-  }
-  await probe.close()
-  try {
-    return await target.renderPage('/pages/profile/index')
-  } finally {
-    proto.reLaunch = original
-  }
 }
 
 type ProfileGetMode = 'default' | 'age' | 'fail'
@@ -129,58 +96,38 @@ const AGE_PROFILE = {
   age: 28,
 }
 
-function profileSuccess(data: unknown) {
-  return JSON.stringify({
-    code: WalnutAdminConstAppResponseCode.SUCCESS,
-    msg: 'ok',
-    data,
-  })
-}
-
-async function waitFor(predicate: () => boolean, timeoutMs = 5000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error('waitFor timed out')
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-}
-
 function profileHostMocks(profileGetDelay = 0) {
   return [
     {
       url: /\/system\/locale\/message\/zh_CN$/,
       method: 'GET',
       statusCode: 200,
-      response: () => localeResponse(ZH_MESSAGES),
+      response: () => success(ZH_MESSAGES),
     },
     {
       url: /\/system\/locale\/message\/en_US$/,
       method: 'GET',
       statusCode: 200,
-      response: () => localeResponse(EN_MESSAGES),
+      response: () => success(EN_MESSAGES),
     },
     {
       url: /\/auth\/capabilities$/,
       method: 'GET',
       statusCode: 200,
-      response: () => JSON.stringify(AUTH_CAPABILITIES_RESPONSE),
+      response: () => success(AUTH_CAPABILITIES_DATA),
     },
     {
       url: /\/auth\/app\/capabilities$/,
       method: 'GET',
       statusCode: 200,
       response: () =>
-        JSON.stringify({
-          code: WalnutAdminConstAppResponseCode.SUCCESS,
-          msg: 'ok',
-          data: {
-            password: { enabled: false },
-            otp: {
-              sms: { enabled: false, sendEnabled: false, configured: false },
-              email: { enabled: false, sendEnabled: false, configured: false },
-            },
-            wechat: { enabled: false, legacy: true },
+        success({
+          password: { enabled: false },
+          otp: {
+            sms: { enabled: false, sendEnabled: false, configured: false },
+            email: { enabled: false, sendEnabled: false, configured: false },
           },
+          wechat: { enabled: false, legacy: true },
         }),
     },
     {
@@ -188,7 +135,7 @@ function profileHostMocks(profileGetDelay = 0) {
       method: 'GET',
       statusCode: 200,
       response: () =>
-        profileSuccess({
+        success({
           permissionMenuTree: [],
           permissionStrings: [],
           indexMenuName: null,
@@ -198,7 +145,7 @@ function profileHostMocks(profileGetDelay = 0) {
       url: /\/system\/device\/initial$/,
       method: 'POST',
       statusCode: 200,
-      response: () => profileSuccess({ deviceId: `d1_${'a'.repeat(32)}` }),
+      response: () => success({ deviceId: `d1_${'a'.repeat(32)}` }),
     },
     // Round6 起登录后握手 = challenge → initial → aes-key（旧 signKey mock 已删）。
     ...createSignHandshakeHostMocks(),
@@ -211,13 +158,9 @@ function profileHostMocks(profileGetDelay = 0) {
       response: () => {
         profileGetCalls += 1
         if (profileGetMode === 'fail') {
-          return JSON.stringify({
-            code: WalnutAdminConstAppResponseCode.INTERNAL_SERVER_ERROR,
-            msg: 'load failed',
-            data: null,
-          })
+          return failure(WalnutAdminConstAppResponseCode.INTERNAL_SERVER_ERROR, 'load failed')
         }
-        return profileSuccess(profileGetMode === 'age' ? AGE_PROFILE : BASE_PROFILE)
+        return success(profileGetMode === 'age' ? AGE_PROFILE : BASE_PROFILE)
       },
     },
     {
@@ -226,17 +169,18 @@ function profileHostMocks(profileGetDelay = 0) {
       statusCode: 200,
       response: (options: { data?: unknown }) => {
         // axios 的 transformRequest 已把 body 序列化成 JSON 文本，模拟器把原始 data 交回 mock。
-        const raw = options.data
-        const data = (typeof raw === 'string' ? JSON.parse(raw) : raw) as
-          | { nickName?: string | null; description?: string; age?: number | null }
-          | undefined
+        const data = bodyOf(options) as {
+          nickName?: string | null
+          description?: string
+          age?: number | null
+        }
         profilePutBodies.push(data)
-        return profileSuccess({
+        return success({
           id: 'user-1',
           userName: 'tester',
-          nickName: data?.nickName ?? null,
-          description: data?.description ?? '',
-          age: data?.age ?? null,
+          nickName: data.nickName ?? null,
+          description: data.description ?? '',
+          age: data.age ?? null,
         })
       },
     },
@@ -244,17 +188,8 @@ function profileHostMocks(profileGetDelay = 0) {
 }
 
 beforeAll(async () => {
-  artifact = await buildTestArtifact({
-    cwd: APP_ROOT,
-    configFile: 'weapp-vite.config.ts',
-  })
-
-  project = createTestProject({
-    artifact,
-    host: {
-      request: profileHostMocks(),
-    },
-  })
+  project = createRuntimeProject({ request: profileHostMocks() })
+  runtimeSeed = await createRuntimeTestSession()
 })
 
 beforeEach(() => {
@@ -439,10 +374,7 @@ describe('我的页偏好设置（weapp-vite/test）', () => {
 
   it('加载中禁用输入；在途响应不覆盖期间编辑的草稿', async () => {
     profileGetMode = 'age'
-    const delayedProject = createTestProject({
-      artifact: artifact!,
-      host: { request: profileHostMocks(400) },
-    })
+    const delayedProject = createRuntimeProject({ request: profileHostMocks(400) })
 
     try {
       const result = await renderProfilePage(delayedProject)

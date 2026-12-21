@@ -2,7 +2,7 @@
  * `@walnut/utils` 的包入口。
  * 准入判据是**平台无关的纯函数**（拍板），分两类：
  *   ① **双端同源** —— 两端对同一批字节 / 同一棵树负责，各算各的必然漂移：
- *      `sign-raw`（请求签名原文）、`sign-header`（native `X-Sign` wire 信封）、`object-paths`；
+ *      `sign-raw`（请求签名原文）、`object-paths`；
  *   ② **平台无关纯函数** —— 零平台专有 API，当前可能只有一端消费：
  *      `error-boundary`、`http-envelope`、`i18n-messages`、`list-filters`。
  */
@@ -37,27 +37,8 @@ export { objectToPaths, pathsToObject } from './object-paths'
 
 export type { ObjectToPathsOptions, PathRecord } from './object-paths'
 
-// native X-Sign 信封（新格式 `v1.<kid>.<hmac>` / 旧裸 hex 双解析，双端同源）
+// 签名原文构造（双端逐字节同源）：v2 长度前缀 canonical / epoch / kid（v1 扁平化 `buildSignRaw` 已删）
 export {
-  formatNativeSignHeaderValue,
-  isNativeSignV1Value,
-  NATIVE_SIGN_FORMAT_VERSION,
-  NATIVE_SIGN_HMAC_PATTERN,
-  NATIVE_SIGN_KID_PATTERN,
-  NATIVE_SIGN_V1_PREFIX,
-  parseNativeSignHeaderValue,
-} from './sign-header'
-export type {
-  NativeSignEnvelope,
-  NativeSignHeaderFormat,
-  NativeSignHeaderInvalidReason,
-  NativeSignHeaderParseResult,
-  NativeSignLegacyHeader,
-} from './sign-header'
-
-// 签名原文构造（双端逐字节同源）：v1 扁平化 + v2 长度前缀 canonical / epoch / kid
-export {
-  buildSignRaw,
   buildSignV2Info,
   buildSignV2Raw,
   formatSignV2Envelope,
@@ -86,7 +67,6 @@ export {
 } from './sign-raw'
 export type {
   ParsedSignV2Envelope,
-  SignRawParts,
   SignV2Purpose,
   SignV2RawParts,
   SignV2WireBody,

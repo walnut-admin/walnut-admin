@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto'
 
 /**
  * Cookie 头的值 = 's:' + val + '.' + HMAC-SHA256(val, secret).base64 去掉尾部 '='；`secret` 取 `app.cookie.secret`（`CookieParserMiddleware` 里 `cookieParser(secret)` 的入参，见 `apps/server/apps/api/src/middleware/src/cookieParser.middleware.ts:13`）。
- * 也就是说：想构造「**签名合法、内容非法**」的 cookie（B5 旧形态 64hex DEVICE_ID、与缓存不一致的 SIGN_TICKET、非 cap.js 形态的 CAPJS_TOKEN），只有把签名算对一条路；差一个字符就退回「缺失」路径，测的就不是原对象了（这正是本 helper 存在的理由）。
+ * 也就是说：想构造「**签名合法、内容非法**」的 cookie（B5 旧形态 64hex DEVICE_ID、非 cap.js 形态的 CAPJS_TOKEN），只有把签名算对一条路；差一个字符就退回「缺失」路径，测的就不是原对象了（这正是本 helper 存在的理由）。旧 `SIGN_TICKET` cookie 已随 server legacy 删除，本 helper 不再为它签发。
  */
 export function signCookieValue(secret: string, value: string): string {
   // cookie-signature 用标准 base64（含 +/），并去掉尾部填充 '='；分隔符是 '.'

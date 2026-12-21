@@ -1,14 +1,22 @@
-import type { RequestDraft, RequestEnvPort, SignerPort } from '@walnut/request/types'
+import type { RequestDraft, RequestEnvPort, SignerInput, SignerPort } from '@walnut/request/types'
 import type { MiniAppRequestFlags } from './policy'
 import {
   ClientType,
+  WalnutAdminConstAppResponseCode as Code,
   Locale,
   RequestHeaders,
   WalnutAdminConstAuthHeaderKeys,
 } from '@walnut/contract'
-import { getDeviceId, getRefreshToken } from '@/api/auth-token'
-import { buildMiniAppSignHeaders } from '@/api/browser-sign'
+import { isSessionKeyError } from '@walnut/session-key-sdk'
+import { getCurrentSessionSid, getDeviceId, getRefreshToken } from '@/api/auth-token'
 import { capTokenClient } from '@/api/cap'
+import {
+  awaitMiniAppSessionKeyLoginEnsure,
+  getMiniAppSessionKeyActiveKid,
+  signMiniAppV3Request,
+  terminateMiniAppSessionKeyForRelogin,
+} from '@/api/session-key'
+import { MiniAppHttpError } from '@/http/http-client'
 import { serializeMiniAppQuery } from '@/http/params'
 import { LOCALE_STORAGE_KEY } from '@/i18n/locale-key'
 import { wxStorage } from '@/utils/storage'
@@ -73,47 +81,87 @@ export function createMiniAppEnvPort(): RequestEnvPort {
 }
 
 /**
- * Sign v2 签名端口：material = `{ aesKey, hkdfInfo, sessionKey }`，交 `@/api/browser-sign`
- * 产 v2 四头（raw UA 固定 `MINIAPP_SIGN_UA`）。body hash 基于请求层归一的 `input.wireBody`；
- * `input.headers` 里的 content-type / X-Sign-Ticket 进 canonical。sign-free 端点由策略挡住；
- * 未登录（material 为 null）返回空头，不降级。
+ * 请求签名端口（**v3-only**：无 mode / 无 v2 / 无 40129 回退）：已登录 + active sk1 → v3 四头；
+ * sign-free / 未登录 / 尚无 active key（MFA-pending）→ 空头（服务端 NativePreAuth / SignFree /
+ * MFAFree 端点）；损坏 / 撤销 → 清 key + 清会话重登；绝不回 v2。
  */
 export function createMiniAppSigner(): SignerPort {
   return {
-    sign: async (input) => {
-      if (!input.material || SIGN_FREE_URLS.has(input.url)) return {}
-      const credentials = input.material as Partial<{
-        aesKey: string
-        hkdfInfo: string
-        sessionKey: string
-      }>
-      if (
-        typeof credentials.aesKey !== 'string' ||
-        credentials.aesKey === '' ||
-        typeof credentials.sessionKey !== 'string' ||
-        credentials.sessionKey === ''
-      ) {
-        return {}
-      }
+    sign: async (input): Promise<Record<string, string>> => {
+      if (SIGN_FREE_URLS.has(input.url)) return {}
+      const sid = getCurrentSessionSid()
+      if (sid === null) return {}
       // `params` 与 axios 真实 wire 必须同一份序列化（http/params.ts 同时挂在
       // miniappAxiosConfig.paramsSerializer 上）；url 自带 query 由 SDK 负责合并。
       const serializedParams = serializeMiniAppQuery(input.params)
-      return buildMiniAppSignHeaders({
-        method: input.method,
-        url: input.url,
-        ...(serializedParams === '' ? {} : { query: serializedParams }),
-        ...(input.wireBody === undefined
-          ? input.body === undefined
-            ? {}
-            : { data: input.body }
-          : { wireBody: input.wireBody }),
-        headers: input.headers,
-        aesKey: credentials.aesKey,
-        sessionKey: credentials.sessionKey,
-        ...(typeof credentials.hkdfInfo === 'string' && credentials.hkdfInfo !== ''
-          ? { hkdfInfo: credentials.hkdfInfo }
-          : {}),
-      })
+      const v3 = await signV3IfKeyAvailable(sid, input, serializedParams)
+      // 无 active key（MFA-pending / 登记未完成 / 竞态）：发空头，由服务端 40125 → heal 或 MFA 流程收口。
+      return v3 ?? {}
     },
+  }
+}
+
+function sessionKeyLostError(): MiniAppHttpError {
+  return new MiniAppHttpError(
+    Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+    '当前会话签名密钥不可用，请重新登录。',
+    { kind: 'session-key', sessionEnded: true },
+  )
+}
+
+/** 有 active 会话 P-256 key → 产 v3 头；无 key → null（调用方发空头，由服务端 40125 / MFA 收口）。 */
+async function signV3IfKeyAvailable(
+  sid: string,
+  input: SignerInput,
+  serializedParams: string,
+): Promise<Record<string, string> | null> {
+  let activeKid: string | null
+  try {
+    activeKid = await getMiniAppSessionKeyActiveKid(sid)
+    if (activeKid === null) {
+      // 登录完成 / MFA 的 ensure 可能仍在途（`session:login` 事件会先触发一次权限刷新）：
+      // 等它落定再决定 v3 / 空头，避免首个业务请求抢跑；无在途 ensure 时立即返回。
+      await awaitMiniAppSessionKeyLoginEnsure()
+      activeKid = await getMiniAppSessionKeyActiveKid(sid)
+    }
+  } catch (error) {
+    if (
+      isSessionKeyError(error) &&
+      (error.code === 'key-lost' || error.code === 'session-revoked')
+    ) {
+      await terminateMiniAppSessionKeyForRelogin(sid, error.reason ?? error.code)
+      throw sessionKeyLostError()
+    }
+    throw error
+  }
+  if (activeKid === null) return null
+
+  try {
+    const headers = await signMiniAppV3Request(sid, {
+      method: input.method,
+      // 与 v2 signer 完全同口径：path 可自带 `?query`（protocol 按 `&` 合并显式 query），
+      // body hash 取请求层归一的 `wireBody`（实际发送文本）。
+      path: input.url,
+      ...(serializedParams === '' ? {} : { query: serializedParams }),
+      ...(input.wireBody === undefined
+        ? input.body === undefined
+          ? {}
+          : { body: input.body }
+        : { wireBody: input.wireBody }),
+      headers: input.headers,
+      // 与请求层本次计算的时间一致（重放 / 40126 重签会重新进入 prepare → 新 timestamp + nonce）。
+      now: input.now,
+    })
+    return { ...headers }
+  } catch (error) {
+    if (isSessionKeyError(error)) {
+      if (error.code === 'key-lost' || error.code === 'session-revoked') {
+        await terminateMiniAppSessionKeyForRelogin(sid, error.reason ?? error.code)
+        throw sessionKeyLostError()
+      }
+      // 竞态：刚查到 activeKid 后记录消失（被清 / 换会话）→ 本次发空头；服务端会 40125。
+      if (error.code === 'no-key') return null
+    }
+    throw error
   }
 }

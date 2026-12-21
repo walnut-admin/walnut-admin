@@ -2,7 +2,6 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { ConfigService } from '@nestjs/config'
 import { AuthRefreshSharedService, AuthSessionService } from '@walnut-server/auth'
 import {
   AppTechCacheAuthzService,
@@ -22,7 +21,6 @@ import { SysRoleRepoService } from '@walnut-server/system'
 import { AppTokenService } from '@walnut-server/token'
 import { SystemRoutes } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { generate } from 'otplib'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { SocketService } from '../../../src/socket/socket.service'
@@ -35,7 +33,6 @@ import {
   registerRootUserFixture,
 } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
-import { buildSignV2TestHeaders } from '../helpers/sign-handshake'
 
 /**
  * 安全止血的**真实 HTTP 全链**回归。
@@ -50,40 +47,11 @@ import { buildSignV2TestHeaders } from '../helpers/sign-handshake'
 const OTP_EMAIL_SETTING_KEY = 'app.auth.email'
 const DEFAULT_VISITOR_ROLE_UUID = 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6'
 
-/** API 前缀 / 版本（beforeAll 从 ConfigService 读取；v2 canonical 剥前缀需要） */
-let apiPrefix = ''
-let apiVersion: string | number = ''
-
 function decodePayload(token: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as Record<
     string,
     unknown
   >
-}
-
-/**
- * Round8：miniapp 原生端与四端统一 Sign v2 双因子签名（默认 required 后 v1 已 sunset）。
- * 与 `api-client` 同一实现（`buildSignV2TestHeaders`：X-Sign-Version:2 + v2.<kid>.<hmac> +
- * X-Nonce/X-Timestamp；canonical 含固定 `MINIAPP_SIGN_UA` 与实际 body wire）。
- */
-function nativeBrowserSignHeaders(options: {
-  method: 'GET' | 'POST'
-  /** 完整 URL（含 API 前缀与版本） */
-  url: string
-  body?: unknown
-  sessionKey: string
-  aesKey: string
-}): Record<string, string> {
-  return buildSignV2TestHeaders({
-    method: options.method,
-    url: options.url,
-    ...(options.body === undefined ? {} : { body: options.body }),
-    sessionKey: options.sessionKey,
-    aesKey: options.aesKey,
-    ua: MINIAPP_SIGN_UA,
-    apiPrefix,
-    apiVersion,
-  }).headers
 }
 
 describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP）', () => {
@@ -109,9 +77,6 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
 
   beforeAll(async () => {
     app = await createApiApp()
-    const configService = app.get(ConfigService)
-    apiPrefix = configService.get<string>('app.api.prefix')!
-    apiVersion = configService.get<string>('app.api.version')!
     api = await WalnutApiClient.create(app)
     // 设备 initial 有 4/min 限流：全文件只用 3 个客户端（api / anon / B）
     anonClient = await WalnutApiClient.create(app)
@@ -280,9 +245,9 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
       { clientType: 'miniapp', realm: 'admin' },
     )
 
-    // Round8：miniapp 与四端统一 Sign v2 双因子签名（默认 required 后 v1 已 sunset）。
-    // 设备握手材料复用 api 客户端（同一 deviceId；handshakeAesKey 由 /aes-key 得来），
-    // 双因子 IKM 是刚创建的 native 会话 sessionKey（authSessionKey）。
+    // 设备握手材料复用 api 客户端（同一 deviceId）。v3-only 下请求签要求 sk1；本用例的
+    // native 会话尚未完成 MFA（且 native 无 pk1）→ 只调用 MFAFree+SignFree 的 MFA 端点与
+    // SignFree 的 refresh，无需签名头（与真实原生客户端一致，见 report §1.2）。
     const user = await userRepo.findUserByUserId(fixture.userId)
     if (user === null) throw new Error('fixture user must exist')
     const payload = await userShared.getAccessTokenPayloadWhenUserExisted(
@@ -327,13 +292,6 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
           'x-client-type': 'miniapp',
           'x-refresh-token': parentJti,
           'x-device-id': api.deviceId,
-          ...nativeBrowserSignHeaders({
-            method: 'POST',
-            url: api.apiPath('/auth/mfa/verify'),
-            body: { trusted: false },
-            sessionKey: authSessionKey.toString('base64'),
-            aesKey: api.handshakeAesKey,
-          }),
         },
       )
       expectOk(verify, 'native mfa verify with real miniapp session')
@@ -379,8 +337,10 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
       expect(sessionRecord?.clientType).toBe('miniapp')
 
       // 2. header / body 双通道刷新（每次都先清 cookie，避免 RT_JTI cookie 优先掩盖通道）
+      // `/auth/refresh` 是 SignFree 端点（v3-only 下不再需要自签）。
       api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
-      const headerRefresh = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
+      const headerRefresh = await api.unsigned('POST', api.apiPath('/auth/refresh'), undefined, {
+        Authorization: `Bearer ${nativeAccessToken}`,
         'x-client-type': 'miniapp',
         'x-refresh-token': firstBody.refreshToken!,
         'x-device-id': api.deviceId,
@@ -391,11 +351,15 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
       expect(secondBody.refreshToken).toBeTruthy()
 
       api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
-      const bodyRefresh = await api.root(
+      const bodyRefresh = await api.unsigned(
         'POST',
         api.apiPath('/auth/refresh'),
         { refreshToken: secondBody.refreshToken },
-        { 'x-client-type': 'miniapp', 'x-device-id': api.deviceId },
+        {
+          Authorization: `Bearer ${nativeAccessToken}`,
+          'x-client-type': 'miniapp',
+          'x-device-id': api.deviceId,
+        },
       )
       expectOk(bodyRefresh, 'native refresh via body')
       expect(bodyOf<{ clientType?: string }>(bodyRefresh).data.clientType).toBe('miniapp')

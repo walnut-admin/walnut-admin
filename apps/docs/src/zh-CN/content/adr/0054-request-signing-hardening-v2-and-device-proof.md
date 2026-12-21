@@ -1,18 +1,22 @@
 # ADR-0054: 请求签名 v2 与设备证明方向——分层加固、80% 简化目标与「不做白盒」
 
 > **历史决策记录**：本文只记录当时的决定与背景；当前签名 / 加密 / 密钥体系与 SDK 分层以 [签名与加密体系](../shared/sign.md) 为准。
+> **现行事实入口**：实现进度、开关默认值与验证边界以 [签名与加密体系](../shared/sign.md) 与 [V3 / pre-auth 验证快照](../reports/round12-v3-validation.md) 为准；本 ADR 的 `Status` 只表示决策生效。
+> **后续取代（2026-12-21，Round14 收口）**：本 ADR 的 **v2 请求签、v2 / v1 双读与回滚档位、响应签模式开关与 `resp-v2` 信封均已删除**。现行：请求签 v3-only（`X-Sign-Version` 只接受 `3`；已认证 `sk1-` / 未登录与 MFA-pending 的 admin·desktop `pk1-`；无 `SIGN_V3_MODE` 等模式 / 回退；40129 reserved、不 emit）；响应签 v3-only（`resp-v3`；无 `RESPONSE_SIGN_ENABLED` / 模式开关；`auth.response-sign.runtime` 1.5.0 只剩 `errorShell` / `anonymous` / `signFree` / `extraPaths`）。当前以 [签名与加密体系](../shared/sign.md) 与 [ADR 0055](./0055-session-p256-v3-request-signing.md) 顶部注记为准；下文 `SIGN_V2_MODE` / `SIGN_V3_MODE` / `resp-v2` / 开关默认值均为当时决策。
 
 **Date:** 2026-12-19
 **Status:** Accepted
 
 > **Round7 落地（2026-12-20）**：用户已拍板 **P0 全量 + R2-B**；Round7 代码已合入 main（收口 `b6c56772`），
 > 本 ADR 由 `Proposed` 改为 **`Accepted`**。实现摘要见 [Round7 实现摘要](/content/shared/sign)；
-> **P1/P2（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限）未实施、仍按决策 7/8 的文档口径**。
+> **P1/P2（DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限）未实施、仍按决策 7/8 的文档口径**；原本同列的 **per-session 非对称已由 Round12 的 [ADR 0055](./0055-session-p256-v3-request-signing.md) 实现**（`SIGN_V3_MODE` 默认 `off`；见下方 Round12 注）。
 > 落地的偏差（**保留 UA**、ticket 由 `POST /security/sensitive/verify` 签发而非 `/security/sign/ticket`、旧 15 分钟 grant 直接下线、
 > R2-B reset 不读旧授权只认 fresh-login / 内联凭据、响应签名不含 method/path 且不签 sign-free 等）见 Decision 1 与 Implementation Progress。
 > **Round8 收尾（2026-12-20）**：`SIGN_V2_MODE` 默认改为 **`required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试开关）、**SEC-5**（nonce 验签后记录 + `POST /security/sign/challenge` 20 次 / 60s / IP 限流）、**OTP-only 改密 reauth ticket 等价 proof**（仅 `change-password/finish`，且仅账号无任何可用 step-up 方式时）、**sign / 响应签名指标**；
 > **DPoP / RFC 9421 Round8 决策：A 暂不立项（保持 X-Sign v2）；B′ / RFC 9421 迁移保留条件触发、不排期**（见 Decision 7 与 [DPoP 计划](/content/shared/sign) §6 / [RFC 9421 迁移计划](/content/shared/sign) §8）；
 > P1 其余项仍未实施。实现摘要见 [Round7 实现摘要 §13](/content/shared/sign)。
+
+> **Round12 追记（2026-12-20，工作区 WIP，未提交 / 未发布）**：本 ADR 的范围（v2 / 响应签 / R2-B）保持不变；**per-session 非对称现已实现** —— 每会话 P-256 `sk1-`（v3）与设备级 `pk1-` / `v3-pre`（仅 admin/desktop 未登录；native sign-free）、`@walnut/session-key-sdk`、`crypto-sdk` P-256、server session-key / SignGuard v3。**`SIGN_V3_MODE` 默认 `off`**，v2 仍是生产默认；独立 review 的 7 项均已修并验证（跨层）；preauth 客户端（task-106）已交报告（无真实浏览器 E2E）；未切 `required`。DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限仍未做。详见 [ADR 0055](./0055-session-p256-v3-request-signing.md) 与 [Round12 验证快照](../reports/round12-v3-validation.md)。
 
 ## Context
 
@@ -233,7 +237,7 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
   - 门禁与报告：见 gitignored `verification-artifacts/2026-12-19-round6/reports/signing-plan.md`。
 - **2026-12-19 · Round6 文档收口追记（HEAD `fa6d86a3`；仅文档，不改业务代码）**：
   - `pnpm prepush` **40/40（202.9s）**；`pnpm test` **40/40**；`openapi:check` / `auth:manifest` / `format:check` / `lint` / `types:check` / `build` 通过（详见 prepush log 与 [Round6 实现摘要](/content/shared/sign)）。
-  - 最终文档对齐：`exportKey` 客户端口径（`sessionDataKey` / `sessionExportKey` 移除、`sessionKey` 签名根不变）已同步到本 ADR 与计划；`R1b`（`/auth/keys` 权限门 `app:shared:vendor:keys`、shared `RequireRealm(admin, app)`）、`R4`（锁屏 strict 信封）、`error P2`、native RSA / storage / auth P2 摘要见 [Round6 实现摘要](/content/shared/sign)。**0054 仍为 `Proposed`，v2 仍未实施。**
+  - 最终文档对齐：`exportKey` 客户端口径（`sessionDataKey` / `sessionExportKey` 移除、`sessionKey` 签名根不变）已同步到本 ADR 与计划；`R1b`（`/auth/keys` 权限门 `app:shared:vendor:keys`、shared `RequireRealm(admin, app)`）、`R4`（锁屏 strict 信封）、`error P2`、native RSA / storage / auth P2 摘要见 [Round6 实现摘要](/content/shared/sign)。该时点「仍为 Proposed」的表述已由头部 `Status: Accepted` 与下方 Round7 / Round12 追记取代。
 - **2026-12-20 · Round7 P1/P2 与标准路线文档（仅文档，不改业务代码）**：
   - 新增 [四端 SDK 架构与 Sign v2 数据流](/content/shared/sign)（Mermaid 架构 + 签名材料 + Sign v2 / ticket / 响应签时序）、
     [P1/P2 与长期路线](/content/shared/sign)、[DPoP 调研](/content/shared/sign) · [DPoP 计划](/content/shared/sign)（Round8 决策：A 暂不立项；B′ 条件触发）、
@@ -243,7 +247,7 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
     [架构待办](../monorepo/architecture-todo.md)、[四端 JSSDK 路线图](../roadmap/client-sdk.md)、[四端覆盖矩阵](/content/shared/sign)、
     [sign-sdk](/content/shared/sign)、[授权](../backend/permissions/authorization.md)、[共享模块](../backend/modules/app-shared.md)、错误码目录 / 矩阵、index / sidebar。
   - **Round7 P0（Sign v2 / 一次性 ticket / 响应签名 / R2-B）正由其它任务实施中；本文完成时 main 仍为 `4143628c`，未合并**；
-    本 ADR 仍为 `Proposed`，v2 未实施。最终字段 / 状态以 lead 收口后的 main 与 Round7 追记更新为准。
+    该时点的「仍为 Proposed / 未实施」已由头部 `Status: Accepted` 与 Round7 追记取代；当前实现进度见 [签名与加密体系](/content/shared/sign)。
   - 门禁与报告：`verification-artifacts/2026-12-20-round7/reports/p1p2-docs.md`（gitignored）。
 - **2026-12-20 · Round7 落地收口（ADR → `Accepted`；最终 HEAD / 门禁 / 读数以 lead `final-round7-summary.md` 为准）**：
   - **Sign v2**：`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 10 字段（含 **UA** 与 `ticketId`）；body = wire 原始字节 SHA-256（Nest `rawBody: true`）；
@@ -270,8 +274,11 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
   - **OTP-only 改密**：`POST /auth/opaque/user/change-password/finish` 声明 `reauthOperation: 'change-password'`；**仅当账号无任何可用 step-up 方式**（`getUserAvailableMethods(...).length === 0`）时，同一请求内有效一次性 reauth ticket（`assertReauthTicket`，只验不消费）才等价 `X-Sign-Ticket`；`consumeReauthTicket` 仍由 handler 唯一消费；**仅此端点**，其他高敏端点不默认放宽；有可用方式仍 40119；无效 / 缺失回退原 step-up。
   - **指标**：`walnut_auth_sign_requests_total{version,client_type,result,reason}` / `walnut_auth_sign_responses_total{result}`（受控标签；不记 path / raw / 签名 / 密钥）；见 [审计与指标 §4.3.2](../backend/permissions/audit-metrics.md#prometheus-metrics)。
   - **测试 / 迁移**：默认 required 后 API spec / server-e2e / E2E 协议客户端普通流程签 v2；v1 负路径在显式 `dual` / `off` 或断言 40112 下保留；新增 `sign-v2-required.api-spec.ts` / `sign-challenge-throttle.api-spec.ts` / `sensitive-step-up.spec.ts` / `sensitive.guard.spec.ts` 等；最终读数以 lead `final-round8-summary.md` 为准（不把未跑的 prepush 写成通过）。
-  - **决策**：DPoP / RFC 9421 **A 暂不立项、条件触发**（分别见 [DPoP 计划 §6](/content/shared/sign)、[RFC 9421 迁移计划 §8](/content/shared/sign)）；**其余 P1 残余仍未做**：设备 key 绑定 / `riskRef` / 错误壳响应签 / 批量 ticket / WebAuthn step-up / 请求幂等 / 完整风险阶梯 / SignGuard 拆分 / R2-B reset UI / 旧 APK 最终 HEAD / miniapp 自动 reset E2E。
-  - 文档 / 报告：`verification-artifacts/2026-12-20-round8/reports/final-round8-summary.md`（gitignored）；摘要追记 [Round7 实现摘要 §13](/content/shared/sign)。
+- **决策**：DPoP / RFC 9421 **A 暂不立项、条件触发**（分别见 [DPoP 计划 §6](/content/shared/sign)、[RFC 9421 迁移计划 §8](/content/shared/sign)）；**其余 P1 残余仍未做**：设备 key 绑定 / `riskRef` / 错误壳响应签 / 批量 ticket / WebAuthn step-up / 请求幂等 / 完整风险阶梯 / SignGuard 拆分 / R2-B reset UI / 旧 APK 最终 HEAD / miniapp 自动 reset E2E。
+
+> **Round12 第二批 ① 追记（2026-12-21，工作区 WIP，未提交 / 未发布）**：本 ADR 的 `resp-v2` / 白名单 / 40099 / `no-store` 决策**不变**；第二批①新增的 `resp-v3`（METHOD + 归一化 path）、4xxxx 安全错误壳签、匿名 / sign-free 设备绑定（`kRespDevice`）与 `auth.response-sign.runtime` Policy Center 族是**纯增量且默认关闭**（服务端 `v3:'off'`；四端 `*_RESPONSE_SIGN_V3_MODE='off'`）。`resp-v2` 一行未改；仍 HMAC，非对称响应签仍未做；不绑 query 残余、错误壳 best-effort、设备级非用户级、无真实四端 v3 响应签 E2E 均已在 [签名与加密体系 §10](/content/shared/sign) 登记。此前「错误壳响应签 / 响应签 Policy Center 配置面未做」的表述自本追记起被取代。
+
+- 文档 / 报告：`verification-artifacts/2026-12-20-round8/reports/final-round8-summary.md`（gitignored）；摘要追记 [Round7 实现摘要 §13](/content/shared/sign)。
 
 ## Related
 

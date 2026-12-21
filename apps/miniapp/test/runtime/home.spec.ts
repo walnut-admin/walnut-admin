@@ -1,10 +1,12 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
-import type { RuntimeSessionSeed, SeedableRuntimeSession } from './runtime-session-seed'
-import path from 'node:path'
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import type { RuntimeSessionSeed } from './runtime-session-seed'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
-import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
+import {
+  createRuntimeProject,
+  createRuntimeTestSession,
+  success,
+  withRuntimeSession,
+} from './harness'
 
 /**
  * 首页 headless 渲染（/ S9）：真实编译产物 + `@mpcore/test` 模拟器，网络走 `host.request` mock。
@@ -12,88 +14,52 @@ import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-
  * 会 `reLaunchToLogin()` → `clearKeepAlive()` 推进 keep-alive 会话代数，按 W-04 口径丢弃
  * 在途响应。因此 render 前模拟已登录会话（写入 AT）验证页面数据加载，不依赖过期会话写入。
  */
-const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
-
 const LOCALE_MESSAGES = {
   'menu.title': '首页',
   'menu.profile': '我的',
 }
 
-const LOCALE_RESPONSE = {
-  code: WalnutAdminConstAppResponseCode.SUCCESS,
-  msg: 'ok',
-  data: LOCALE_MESSAGES,
-}
-
-const TEST_SESSION = {
-  accessToken: 'test-access-token',
-  // Round6 浏览器式双因子签名需要 sessionKey（随 ACCESS 加密持久化）；空值会触发重新登录守卫。
-  sessionKey: 'test-session-key',
-  userName: 'tester',
-}
-
 let project: MiniProgramTestProject | undefined
-let restoreSessionSeed: (() => void) | undefined
 let runtimeSeed: RuntimeSessionSeed | undefined
 
-interface SessionLike extends SeedableRuntimeSession {
-  reLaunch: (route: string) => unknown
-  callWxMethod: (name: string, ...args: unknown[]) => unknown
-}
-
 beforeAll(async () => {
-  const artifact = await buildTestArtifact({
-    cwd: APP_ROOT,
-    configFile: 'weapp-vite.config.ts',
-  })
-
-  project = createTestProject({
-    artifact,
+  project = createRuntimeProject({
     // 未匹配的请求会被模拟器判错（strictHostMocks）—— 这里只放首页真正会发的契约路由。
-    host: {
-      request: [
-        {
-          url: /\/system\/locale\/message\/zh_CN$/,
-          method: 'GET',
-          statusCode: 200,
-          // 模拟器对 mock 响应体做一次 JSON 深拷贝（ArrayBuffer 会退化成 `{}`），所以这里
-          // 返回 JSON 文本；wevu 的 fetch shim 会把它包成 Response，再按 text 读取。
-          response: () => JSON.stringify(LOCALE_RESPONSE),
-        },
-      ],
-    },
+    request: [
+      {
+        url: /\/system\/locale\/message\/zh_CN$/,
+        method: 'GET',
+        statusCode: 200,
+        // 模拟器对 mock 响应体做一次 JSON 深拷贝（ArrayBuffer 会退化成 `{}`），所以这里
+        // 返回 JSON 文本；wevu 的 fetch shim 会把它包成 Response，再按 text 读取。
+        response: () => success(LOCALE_MESSAGES),
+      },
+    ],
   })
 
   // 会话种子 = storage-sdk v2 密文 + 固定 test-only keyring 文件（旧明文不再被读取路径长期返回）。
-  runtimeSeed = await createRuntimeSessionSeed(JSON.stringify(TEST_SESSION))
-
   // 模拟器每个 render 新建独立 session（含 storage），没有「渲染前写 storage」的公开选项。
-  // 通过 session 原型的 reLaunch（render 的入口）在首次导航前种下 AT，让页面守卫看到
-  // 已登录会话；用例结束/afterAll 恢复原型，避免影响同进程其他套件。
-  const probe = await project.renderComponent('/pages/about/index')
-  const probeSession = (probe.page as unknown as { session: SessionLike }).session
-  const prototype = Object.getPrototypeOf(probeSession) as {
-    reLaunch: (route: string) => unknown
-  }
-  const originalReLaunch = prototype.reLaunch
-  prototype.reLaunch = function (this: SessionLike, route: string) {
-    seedRuntimeSession(this, runtimeSeed!)
-    return originalReLaunch.call(this, route)
-  }
-  restoreSessionSeed = () => {
-    prototype.reLaunch = originalReLaunch
-  }
-  await probe.close()
+  // `withRuntimeSession` 通过 session 原型 reLaunch 在首次导航前种下会话，用完恢复原型。
+  runtimeSeed = await createRuntimeTestSession()
 })
 
 afterAll(async () => {
-  restoreSessionSeed?.()
   await project?.close()
 })
 
+/** 渲染已登录首页：与 home 旧实现同一口径（renderComponent + 会话种入钩子）。 */
+async function renderHome() {
+  return await withRuntimeSession(
+    project!,
+    runtimeSeed!,
+    () => project!.renderComponent('/pages/home/index'),
+    { probeKind: 'component' },
+  )
+}
+
 describe('首页 headless 渲染（weapp-vite/test）', () => {
   it('渲染页面壳、共享层探针与 mock 语言包结果', async () => {
-    const result = await project!.renderComponent('/pages/home/index')
+    const result = await renderHome()
 
     try {
       // PageShell 的标题 / 副标题来自本地组件 slot 投影（组件样式与 slot 元数据）。
@@ -121,7 +87,7 @@ describe('首页 headless 渲染（weapp-vite/test）', () => {
   })
 
   it('wd-button 等 Wot UI 组件进入编译产物并可渲染', async () => {
-    const result = await project!.renderComponent('/pages/home/index')
+    const result = await renderHome()
 
     try {
       // wd-button 由 weapp-vite 的 resolver 登记进页面 JSON；模拟器挂载后应能查到

@@ -1,3 +1,4 @@
+import { describeSessionEndNotice } from '@walnut/error-presentation'
 import { io } from 'socket.io-client'
 import { useAppEnvProxy } from '@/hooks/app/useAppEnv'
 import { AppSocketEvents } from '@/socket/event'
@@ -5,6 +6,8 @@ import { useAppStoreFingerprint } from '@/store/modules/app/app-fingerprint'
 import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { useStoreCompForceQuit } from '@/store/modules/component/comp-force-quit'
 import { getAccessTokenValue } from '@/store/modules/user/access-token'
+import { rememberLoginNotice } from '@/utils/http/business/error-flow-state'
+import { loginNoticeFromSessionEnd } from '@/utils/http/business/error-presentation'
 import { attachSocketConnectionLogging, buildAppSocketClientOptions } from './connection'
 import { createForceQuitHandler } from './force-quit'
 import { getSocketEventHandlers, getSocketInstance, setSocketInstance } from './instance'
@@ -55,6 +58,11 @@ export function setupSocket() {
   const handleForceQuit = createForceQuitHandler({
     log: (strategy) => console.log('[Socket] FORCE_QUIT received:', strategy),
     signoutLocally: async () => {
+      // socket 只带 strategy、不带 revokeReason：强制下线统一按 forceQuit 文案落登录页一次性 banner。
+      // F5：该提示是「通用原因」（低优先级）；同会话已记录的具体终态原因（40109/40121 等）不会被覆盖。
+      rememberLoginNotice(
+        loginNoticeFromSessionEnd(describeSessionEndNotice({ revokeReason: 'forceQuitOnline' })),
+      )
       // 只有这一路需要 user-auth store：在事件回调里动态取，模块求值图里不出现这条边
       const { useAppStoreUserAuth } = await import('@/store/modules/user/user-auth')
       await useAppStoreUserAuth().Signout(false)

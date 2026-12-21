@@ -293,7 +293,7 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
       expect(evidenceBefore.legacyGrant, '登录后不应已有旧敏感授权键').toBe(false)
 
       const envelopes = captureEnvelopes(page)
-      // 采集两次 unbind 的真实请求头：验证 Sign v2 已生效、且只有重放那一次带一次性 ticket。
+      // 采集两次 unbind 的真实请求头：验证 Sign v3 已生效、且只有重放那一次带一次性 ticket。
       const unbindRequests: Array<{ ticket?: string; version?: string; sign?: string }> = []
       const onRequest = (request: Request): void => {
         if (!request.url().endsWith(UNBIND_EMAIL_SECURITY)) return
@@ -377,14 +377,16 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
           WalnutAdminConstAppResponseCode.SUCCESS,
         ])
 
-        // ⑦ 真实 wire：两次 unbind 都是 Sign v2；首次（40119）不带 ticket，重放必须带 X-Sign-Ticket
+        // ⑦ 真实 wire：两次 unbind 都是 Sign v3（v3-only）；首次（40119）不带 ticket，重放必须带 X-Sign-Ticket
         expect(unbindRequests, '应采到 40119 与重放两次 unbind 请求').toHaveLength(2)
         expect(
           unbindRequests.map((entry) => entry.version),
-          '两次 unbind 都应为 Sign v2（X-Sign-Version: 2）',
-        ).toEqual(['2', '2'])
+          '两次 unbind 都应为 Sign v3（X-Sign-Version: 3）',
+        ).toEqual(['3', '3'])
         for (const entry of unbindRequests) {
-          expect(entry.sign, 'X-Sign 应为 v2.<kid>.<hmac> 信封').toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+          expect(entry.sign, 'X-Sign 应为 v3.<sk1-kid>.<sig> 信封').toMatch(
+            /^v3\.(?:sk1|pk1)-[\w-]{16}\.[\w-]{86}$/,
+          )
         }
         expect(unbindRequests[0]?.ticket, '首次 40119 请求不应带 X-Sign-Ticket').toBeUndefined()
         expect(unbindRequests[1]?.ticket, '验证后的重放必须带 X-Sign-Ticket').toMatch(/\S+/)

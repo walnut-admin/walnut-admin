@@ -1,3 +1,10 @@
+---
+docType: reference
+owner: auth
+stability: iterating
+stabilityReason: 登录与账号域随多端认证演进，页内含轮次与日期注记，待收口后转稳定
+---
+
 # 登录与账号域
 
 > **定位**：说明「一个主体如何证明自己是某个账号」的几条登录通道，以及账号、身份、OAuth 绑定在本地数据模型里的落点。

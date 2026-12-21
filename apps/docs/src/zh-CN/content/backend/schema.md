@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # 数据模型与表设计（PostgreSQL）
 
 这是站内的**持久化设计摘要**：表清单、关键约束、FK 政策与迁移纪律。逐列真源是
@@ -128,7 +133,7 @@ junction 表没有软删快照：主行硬删时由 FK CASCADE 清空，恢复�
 | `sys_locale`                                                             | 某语言下的 `key → value` 翻译                                                                                                                                                                                                                                                                          | FK `lang_id` → lang（CASCADE）；`value` 可空（NULL = 未翻译）；`uq_locale_lang_key(lang_id, key)`                                                       | `pk_sys_locale`；`fk_locale_lang`；`uq_locale_lang_key`；`idx_locale_key`；`idx_locale_key_trgm`（GIN `gin_trgm_ops`，全库唯一 trgm）                                                                                                                                                                               |
 | `sys_dict_type`                                                          | 字典类型                                                                                                                                                                                                                                                                                               | `type` 唯一；`name` 是 i18n key；`status`                                                                                                               | `pk_sys_dict_type`；`uq_dict_type`；`idx_dict_type_created_at`                                                                                                                                                                                                                                                      |
 | `sys_dict_data`                                                          | 字典数据                                                                                                                                                                                                                                                                                               | FK `type_id` → type（CASCADE）；`label` 是 i18n key；`sort_order`；`tag_type` CHECK（`primary` / `info` / `success` / `warning` / `error`）             | `pk_sys_dict_data`；`fk_dict_data_type`；`ck_dict_data_tag_type`；`idx_dict_data_type_order(type_id, sort_order)`                                                                                                                                                                                                   |
-| `app_setting`                                                            | 应用配置（seed 仅保留 `app.functional.front*` 5 个前端键；**2026-12-16 起 16 个 auth / global / role 安全策略键迁入 Policy Center `sys_policy_value`**；旧迁移键行**不再兼容回读**：`APP:SETTING` 投影只来自 Policy Center，旧行被忽略并在测试清理脚本里按需物理删除）                                 | `setting_key` 唯一；`setting_value` 是 **text**（JSON 文本，非 jsonb，Q4 定案）；`setting_type` CHECK；`created_by` 松引用                              | `pk_app_setting`；`ck_app_setting_type`；`uq_setting_key`。无 created_at 索引（表小）；`lint:seed` 禁止迁移键回流；通用写迁移 / 退役键 40000                                                                                                                                                                        |
+| `app_setting`                                                            | 应用配置（seed 仅保留 `app.functional.front*` 5 个前端键；16 个 auth / global / role 安全策略键由 Policy Center `sys_policy_value` 持有；**迁移键不参与回读**：`APP:SETTING` 投影只来自 Policy Center，迁移行被忽略并在测试清理脚本里按需物理删除）                                                    | `setting_key` 唯一；`setting_value` 是 **text**（JSON 文本，非 jsonb，Q4 定案）；`setting_type` CHECK；`created_by` 松引用                              | `pk_app_setting`；`ck_app_setting_type`；`uq_setting_key`。无 created_at 索引（表小）；`lint:seed` 禁止迁移键回流；通用写迁移 / 退役键 40000                                                                                                                                                                        |
 | `sys_policy_value` / `sys_policy_revision` / `sys_policy_mode`（179361） | Policy Center 权威策略存储：`policy_key` 唯一 + jsonb `value` + CAS `version`；revision append-only（before / after / actor / reason / mode）；mode observe / enforce + 到期；descriptor 声明 `observeStrategy`（`preview` = 仅五个运行期调参族；`enforce-only` = 安全族 / 不变量 / 例外 / bootstrap） | `policy_scope` / 唯一键 `(kind, policy_key, scope_key, version)`；`version` 乐观锁；不变量只读；`expires_at` 可空；安全族遗留 observe 行按 enforce 生效 | 179361 新建；**179363** 一次性回填旧库 16 个迁移键：合法旧值按 schema 归一后迁入，畸形 / 非法旧值持久化 `failClosedValue` 并告警，已有 `sys_policy_value` 行优先（`ON CONFLICT DO NOTHING`），不删旧 `app_setting` 行，UP 幂等 / DOWN no-op；测试若直接删 `sys_policy_value` 需同步清 revision / mode（见迁移计划） |
 
 ### 2.5 日志、审计与回收站
@@ -234,7 +239,7 @@ jsonb 列的共同判据是「整体读写、无字段级查询，或一列多�
 - 初始 migration 的实体侧对账注意：`@Index` 表达不了 `DESC` 排序方向与 trgm 操作符类，
   这两类只存在于 migration。generate 对账出现这类 diff 属预期，不要照 generate 删索引。
 
-## 5. entity ↔ migration ↔ phase2 三方核对（2026-10-28）
+## 5. entity ↔ migration ↔ phase2 三方核对
 
 抽样四张表逐项核对（列数 / 约束名 / 索引名），并核对总览计数：
 
@@ -251,7 +256,7 @@ jsonb 列的共同判据是「整体读写、无字段级查询，或一列多�
 
 1. **`sys_menu.cache_key_strategy` 的 CHECK 取值域**：phase2 §4.3 写 `('name','path')`，实体
    注释也写 `('name','path')`；migration 实际是 `('name','path','custom')`，并在原位注明
-   2026-10-27 由「枚举三方守卫」抓出补 `custom`。以 migration 为准，文档/注释待同步（P3-25）。
+   由「枚举三方守卫」抓出补 `custom`。以 migration 为准，文档/注释待同步（P3-25）。
 2. **`sys_log_operate.action_type` 的 CHECK**：phase2 §4.16 列 8 个值；migration 实际含
    `REFRESH` / `AUTH`（共 10 个），实体注释仍写 8 个值。P3-24 原判「const 里的 REFRESH/AUTH
    会撞 CHECK」在**当前 migration 上不成立**，需要按 migration 重审并修注释（P3-25）。

@@ -37,6 +37,11 @@ export const MOBILE_UNSIGNED_PATHS: ReadonlySet<string> = new Set([
   SecurityRoutes.SIGN_INITIAL,
   SecurityRoutes.SIGN_AES_KEY,
   SystemEndpointRoutes.DEVICE_INITIAL,
+  // Sign v3 会话 key 生命周期：challenge / register / status 是 SignFree（要登记 key 才能签、
+  // 要签才能登记 → 不能参与请求签）；rotate / revoke 是正常已签名请求，不在本表。
+  AuthRoutes.SESSION_KEY_CHALLENGE,
+  AuthRoutes.SESSION_KEY_REGISTER,
+  AuthRoutes.SESSION_KEY_STATUS,
 ])
 
 /**
@@ -101,6 +106,10 @@ const REFRESH_CAPABLE_UNSIGNED_PATHS: ReadonlySet<string> = new Set([
   SecurityRoutes.SIGN_CHALLENGE,
   SecurityRoutes.SIGN_INITIAL,
   SecurityRoutes.SIGN_AES_KEY,
+  // Sign v3：challenge / register / status 需要有效 AT（40101 走既有 refresh 后重放）。
+  AuthRoutes.SESSION_KEY_CHALLENGE,
+  AuthRoutes.SESSION_KEY_REGISTER,
+  AuthRoutes.SESSION_KEY_STATUS,
 ])
 
 /**
@@ -129,4 +138,17 @@ export const MOBILE_ENDPOINT_RULES: readonly EndpointRule[] = [
     path: SecurityRoutes.SIGN_RESET,
     policy: { sign: 'none', signRetry: 'none', stepUpRetry: 'none', silent: true },
   },
+  // Sign v3 生命周期端点（同 admin）：40125–40129 / 40112 不由请求层自愈重放，失败交回 SDK manager /
+  // 调用方收口（rotate 40127 rotation_in_progress 走 business；非 rotation 仍 terminal）。防 ensure /
+  // rotate / revoke 内部请求递归；rotate / revoke 的预签请求另由 transport 设 `sign:'none'`。
+  ...[
+    AuthRoutes.SESSION_KEY,
+    AuthRoutes.SESSION_KEY_CHALLENGE,
+    AuthRoutes.SESSION_KEY_REGISTER,
+    AuthRoutes.SESSION_KEY_ROTATE,
+    AuthRoutes.SESSION_KEY_STATUS,
+  ].map((path): EndpointRule => ({
+    path,
+    policy: { signRetry: 'none', duplicateAuthHeal: 'none' },
+  })),
 ]

@@ -1,13 +1,19 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
-import type { RuntimeSessionSeed, SeedableRuntimeSession } from './runtime-session-seed'
+import type { RuntimeSessionSeed } from './runtime-session-seed'
 import { Buffer } from 'node:buffer'
-import { constants, createCipheriv, publicEncrypt, randomBytes } from 'node:crypto'
-import path from 'node:path'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
-import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
-import { installRuntimeWxRandomValues } from './sign-handshake-host-mocks'
+import {
+  bodyOf,
+  createRuntimeProject,
+  createRuntimeTestSession,
+  encryptAesKeyEnvelope,
+  failure,
+  rsaOaepEncrypt,
+  success,
+  waitFor,
+  withRuntimeSession,
+} from './harness'
 
 /**
  * R2-B 旧签名密钥丢失恢复 · miniapp **真实编译 + headless 模拟器**（weapp-vite/test）：
@@ -18,10 +24,7 @@ import { installRuntimeWxRandomValues } from './sign-handshake-host-mocks'
  * server 语义按真实 sign reset 契约手写（40119 meta / reset 清旧公钥）。
  */
 
-const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
-
-interface SessionLike extends SeedableRuntimeSession {
-  reLaunch: (route: string) => unknown
+interface SessionLike {
   getCurrentPages?: () => Array<{ route?: string }>
   callWxMethod: (name: string, ...args: unknown[]) => unknown
 }
@@ -79,45 +82,6 @@ const PROFILE = {
   age: null,
 }
 
-function success(data: unknown): string {
-  return JSON.stringify({ code: WalnutAdminConstAppResponseCode.SUCCESS, msg: 'ok', data })
-}
-
-function bodyOf(options: { data?: unknown }): Record<string, unknown> {
-  const raw = options.data
-  if (raw === undefined || raw === null || raw === '') return {}
-  if (typeof raw === 'string') {
-    try {
-      return JSON.parse(raw) as Record<string, unknown>
-    } catch {
-      return {}
-    }
-  }
-  if (typeof raw === 'object') return raw as Record<string, unknown>
-  return {}
-}
-
-function rsaOaepEncrypt(publicKeyPem: string, plaintext: Buffer): string {
-  return publicEncrypt(
-    { key: publicKeyPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' },
-    plaintext,
-  ).toString('base64')
-}
-
-function encryptAesKeyEnvelope(publicKeyPem: string, plaintext: string): string {
-  const key = randomBytes(32)
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
-  const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
-  const tag = cipher.getAuthTag()
-  return Buffer.from(
-    JSON.stringify({
-      cipher: ct.toString('base64'),
-      key: rsaOaepEncrypt(publicKeyPem, Buffer.concat([key, iv, tag])),
-    }),
-  ).toString('base64')
-}
-
 /* ---------------- host mocks 可观测状态 ---------------- */
 let clientPublicKey = ''
 let challengeCount = 0
@@ -125,6 +89,8 @@ let initialCount = 0
 let aesKeyCount = 0
 let profileGetCount = 0
 let challengeCarriesPrevious = false
+/** 暖会话用例：下一次资料 GET 返回 40113（已握手成功后的旧 aesKey 失效），只生效一次。 */
+let profileRejectExpiredSignature = false
 /** 接下来多少次 /security/sign/reset 返回 40119（用尽后成功）。 */
 let resetDenyRemaining = 0
 const resetBodies: unknown[] = []
@@ -137,6 +103,7 @@ function resetHostMocks() {
   aesKeyCount = 0
   profileGetCount = 0
   challengeCarriesPrevious = false
+  profileRejectExpiredSignature = false
   resetDenyRemaining = 0
   resetBodies.length = 0
   requestLog.length = 0
@@ -215,18 +182,17 @@ function buildHostMocks() {
         resetBodies.push(bodyOf(options))
         if (resetDenyRemaining > 0) {
           resetDenyRemaining -= 1
-          return JSON.stringify({
-            code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
-            msg: '敏感操作需要确认',
-            data: null,
-            meta: {
+          return failure(
+            WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+            '敏感操作需要确认',
+            {
               needsVerification: true,
               level: 'account_critical',
               operationType: 'identity_manage',
               availableMethods: ['mfa'],
               preferredMethod: 'mfa',
             },
-          })
+          )
         }
         return success(true)
       },
@@ -261,18 +227,17 @@ function buildHostMocks() {
       statusCode: 200,
       response: () => {
         profileGetCount += 1
+        if (profileRejectExpiredSignature) {
+          profileRejectExpiredSignature = false
+          return failure(
+            WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
+            'signature expired',
+          )
+        }
         return success(PROFILE)
       },
     },
   ]
-}
-
-async function waitFor(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error('waitFor timed out')
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  }
 }
 
 /**
@@ -280,42 +245,21 @@ async function waitFor(predicate: () => boolean, timeoutMs = 15_000): Promise<vo
  * 导航前种会话 + 安装 wx.getRandomValues）。
  */
 async function renderWithSession(route: string) {
-  const probe = await project!.renderPage('/pages/about/index')
-  const session = (probe.page as unknown as { session: SessionLike }).session
-  const proto = Object.getPrototypeOf(session) as {
-    reLaunch: (this: SessionLike, route: string) => unknown
-  }
-  const original = proto.reLaunch
-  proto.reLaunch = function (this: SessionLike, target: string) {
-    seedRuntimeSession(this, runtimeSeed!)
-    installRuntimeWxRandomValues(this)
-    return original.call(this, target)
-  }
-  await probe.close()
-  try {
-    const result = await project!.renderPage(route)
-    return {
-      result,
-      session: (result.page as unknown as { session: SessionLike }).session,
-    }
-  } finally {
-    proto.reLaunch = original
+  const result = await withRuntimeSession(
+    project!,
+    runtimeSeed!,
+    () => project!.renderPage(route),
+    { installRandomValues: true },
+  )
+  return {
+    result,
+    session: (result.page as unknown as { session: SessionLike }).session,
   }
 }
 
 beforeAll(async () => {
-  const artifact = await buildTestArtifact({
-    cwd: APP_ROOT,
-    configFile: 'weapp-vite.config.ts',
-  })
-  project = createTestProject({ artifact, host: { request: buildHostMocks() } })
-  runtimeSeed = await createRuntimeSessionSeed(
-    JSON.stringify({
-      accessToken: 'test-access-token',
-      sessionKey: 'test-session-key',
-      userName: 'tester',
-    }),
-  )
+  project = createRuntimeProject({ request: buildHostMocks() })
+  runtimeSeed = await createRuntimeTestSession()
 }, 180_000)
 
 beforeEach(() => {
@@ -393,4 +337,41 @@ describe('r2-B 旧签名密钥丢失恢复（miniapp 真实产物 headless）', 
       await result.close()
     }
   }, 60_000)
+
+  it('暖会话 40113：已握手成功后旧钥丢失 → 响应路径重握手 old-key → reset 40119 → 自动导航恢复页（同会话不重复）', async () => {
+    challengeCarriesPrevious = false
+    resetDenyRemaining = 99
+
+    const { result, session } = await renderWithSession('/pages/profile/index')
+    try {
+      // 1) 暖会话起点：首请求正常握手（challenge 1 次）→ 资料 GET 成功 → 无恢复导航 / reset。
+      await result.page.waitForData('profileLoaded', true, { timeout: 20_000 })
+      expect(profileGetCount).toBe(1)
+      expect(challengeCount).toBe(1)
+      expect(resetBodies).toHaveLength(0)
+      expect(session.getCurrentPages?.().at(-1)?.route).toBe('pages/profile/index')
+
+      // 2) 旧钥丢失（已过 fresh-login 窗口）：下一次已签 GET 返回 40113 → sign 自愈 force 重握手 →
+      //    challenge 带 previousChallenge 解不开 → 自动 reset {} → 40119 → 统一触发点导航恢复页。
+      challengeCarriesPrevious = true
+      profileRejectExpiredSignature = true
+      await result.page.callMethod('loadProfile')
+
+      await waitFor(
+        () => session.getCurrentPages?.().at(-1)?.route === 'pages/sign-recovery/index',
+        20_000,
+      )
+      expect(resetBodies).toEqual([{}])
+      expect(challengeCount).toBe(2) // 初始握手 1 次 + 40113 后 force 重握手 1 次
+      expect(profileGetCount).toBe(2) // 40113 的那次 GET（失败）；没有重放成功
+      expect(requestLog.filter((url) => url === 'reset')).toHaveLength(1)
+
+      // 恢复页挂载后等一会：同会话不重复自动 reset（不烧 8 次/60s 限流）也不重复 push。
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      expect(resetBodies).toHaveLength(1)
+      expect(session.getCurrentPages?.().at(-1)?.route).toBe('pages/sign-recovery/index')
+    } finally {
+      await result.close()
+    }
+  }, 90_000)
 })

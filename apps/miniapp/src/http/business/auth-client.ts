@@ -22,10 +22,11 @@ import {
   authTokenStore,
   clearPersistedAuthCredentials,
   getAuthSession,
+  getCurrentSessionSid,
   getDeviceId,
   roleSignatureFromToken,
 } from '@/api/auth-token'
-import { emitAuthSessionChange } from '@/api/session-events'
+import { emitAuthSessionChange, emitAuthSessionClearing } from '@/api/session-events'
 import {
   clearSignHandshakeMemory,
   ensureSigningCredentials,
@@ -113,6 +114,8 @@ export function createMiniAppSessionPersistence(): SessionPersistencePort {
     clearSession(): void {
       // 只清凭据（AT 含 sessionKey + RT）；aesKey 由 SDK 的 signMaterial provider.clear() 清，
       // keep-alive / logout 事件 / 路由由 `session:cleared` 事件收尾（登录时 SDK 不走这里清旧会话）。
+      // 会话 P-256 封存槽同样按旧 sid 清（在清 AT 之前广播；换会话的 login 路径也会走到这里）。
+      emitAuthSessionClearing(getCurrentSessionSid())
       authTokenStore.clear()
       authCredentialStore.clearRefreshToken()
     },
@@ -144,7 +147,6 @@ export function createMiniAppSignMaterialProvider(): SignMaterialProvider<MiniAp
     isUsable(material) {
       return (
         material.aesKey !== '' &&
-        material.hkdfInfo !== '' &&
         material.sessionKey !== '' &&
         material.sessionKey === (getAuthSession()?.sessionKey ?? '')
       )

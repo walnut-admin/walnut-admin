@@ -1,8 +1,13 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # pnpm Catalog
 
 ## 概述
 
-Walnut Admin 使用 **pnpm catalog + `catalogMode: strict`** 集中管理所有外部依赖版本。**231** 条依赖的版本号在 `pnpm-workspace.yaml` 的 `catalog:` 段落中统一定义（判据：该段的键数；2026-11-28 迁移收尾清点 —— 删掉 `tsx` / `@oxlint/migrate` 等一次性条目后从 242 降到 231，增减明细见 [pnpm-workspace 配置](./pnpm-workspace-config.md)），所有 `package.json` 只能写 `"catalog:"` 引用，不允许直接写版本号。
+Walnut Admin 使用 **pnpm catalog + `catalogMode: strict`** 集中管理所有外部依赖版本。全部外部依赖的版本号在 `pnpm-workspace.yaml` 的 `catalog:` 段落中统一定义（判据：该段的键数；条目随增删变化，以该段为准），所有 `package.json` 只能写 `"catalog:"` 引用，不允许直接写版本号。
 
 ## 我们做了什么
 
@@ -61,7 +66,7 @@ catalog:
 
 ### 不用 Named Catalogs
 
-pnpm 的 named catalogs（`catalogs:` 而非 `catalog:`）支持分组管理——比如 `catalogs.legacy` 和 `catalogs.modern` 各自锁定不同版本。Walnut Admin 不需要——所有包的依赖版本完全统一，没有"部分包用旧版"的场景。
+pnpm 的 named catalogs（`catalogs:` 而非 `catalog:`）支持分组管理——比如 `catalogs.legacy` 和 `catalogs.modern` 各自锁定不同版本。Walnut Admin 不需要——所有包的依赖版本完全统一，没有"部分包锁定不同版本"的场景。
 
 ---
 

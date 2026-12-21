@@ -1,6 +1,4 @@
-import type { BusinessRuntimeOptions, SessionEndInput } from '@walnut/request/types'
-import type { AxiosRequestConfig } from 'axios'
-import { signoutAPI } from '@/api/auth'
+import type { BusinessRuntimeOptions } from '@walnut/request/types'
 import {
   createAdminCapPort,
   createAdminDeviceResetPort,
@@ -11,23 +9,8 @@ import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS } from './overrides'
 import { createAdminEnvPort, createAdminSigner, createAdminTransforms } from './request'
 import { createAdminResponseSign } from './response-sign'
 import { createAdminSessionPort } from './session'
-
-/**
- * 撤服务端会话（endSession revoke）：signoutAPI（cookie RT + 当前 AT，等价旧 Signout(true)）；
- * `_duplicateAuthRetried` 兼容；`endSession:'none'` 防 40102 重入等待自己（死锁）；
- * `notify:'none'` 撤会话失败不 toast（best-effort）。
- */
-async function revokeAdminServerSession(_input: SessionEndInput): Promise<void> {
-  await signoutAPI({
-    _duplicateAuthRetried: true,
-    _walnut: {
-      policy: {
-        endSession: 'none',
-        notify: 'none',
-      },
-    },
-  } as AxiosRequestConfig)
-}
+import { revokeAdminServerSession } from './session-end-revoke'
+import { createAdminSessionKeyPorts } from './session-key'
 
 /**
  * admin 组合根：把所有 typed ports 接到现有 store / helper / router / message。
@@ -39,7 +22,8 @@ export function createAdminBusinessOptions(): BusinessRuntimeOptions {
     session: createAdminSessionPort(),
     env: createAdminEnvPort(),
     signer: createAdminSigner(),
-    // 高价值响应签名校验（X-Response-Sign）：白名单 v2 dual-factor 成功响应缺头 / 验签失败 → fail-closed。
+    // 高价值响应签名校验（X-Response-Sign，v3-only）：v3 会话 + 共享白名单缺头 / 验签失败 → fail-closed。
+    // 没有 accept 模式 / 回滚开关：runtime 恒发 `X-Response-Sign-Version: 3`。
     responseSign: createAdminResponseSign(),
     transforms: createAdminTransforms(),
     cap: createAdminCapPort(),
@@ -49,6 +33,9 @@ export function createAdminBusinessOptions(): BusinessRuntimeOptions {
     revokeServerSession: revokeAdminServerSession,
     codeOverrides: ADMIN_CODE_OVERRIDES,
     endpoints: ADMIN_ENDPOINTS,
+    // 请求签 v3-only：40125 → ensure 会话 P-256 key 后重放；40126 只重签；40127 终态；
+    // 40128 business；40129 reserved 不再 emit（无 v2 回退）。
+    ...createAdminSessionKeyPorts(),
     // admin legacy：40112/40113 重放耗尽只提示 + 抛错，不主动清态（canonical 是终态清态）。
     signRetryExhausted: 'business',
   }

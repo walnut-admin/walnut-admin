@@ -1,3 +1,10 @@
+---
+docType: reference
+owner: monorepo
+stability: iterating
+stabilityReason: CI/CD 与容器构建仍在演进，页内含轮次与日期注记，待收口后转稳定
+---
+
 # CI/CD 与容器构建
 
 > 本文描述当前的 CI/CD 设计与容器构建方式：**commit 只跑质量门禁、tag 才构建镜像、部署不再构建**。

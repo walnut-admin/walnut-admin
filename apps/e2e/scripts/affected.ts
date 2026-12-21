@@ -11,13 +11,21 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import path from 'node:path'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import {
   affectedTargetProfiles,
   classifyAffectedPaths,
   describeAffectedPlan,
 } from './affected-plan.ts'
-import { E2E_ROOT, REPO_ROOT } from './env.ts'
 import { E2ePreconditionError, reportFailure } from './failure.ts'
+
+/**
+ * 这里**不**从 `./env.ts` 取根路径：`env.ts` 会 `require('@walnut/contract')` 的 CJS 产物，
+ * 而 `--json` 计划只需要 git + 纯映射规则。PR 的 `e2e-affected` 非阻塞 job 因此可以**不 install、
+ * 不 build** 直接跑（Node 24 原生剥离 TS）；`--base` 读取同样只依赖 git。
+ */
+const E2E_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const REPO_ROOT = path.resolve(E2E_ROOT, '../..')
 
 const DEFAULT_BASE = 'origin/main'
 

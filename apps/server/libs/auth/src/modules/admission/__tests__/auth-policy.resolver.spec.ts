@@ -13,7 +13,6 @@ import {
   resolveObligationDecision,
   resolveQrConfirmationDecision,
   resolveRegistration,
-  resolveSignChannelMode,
   toPolicySnapshot,
 } from '../auth-policy.resolver'
 
@@ -487,14 +486,6 @@ describe('resolver · MFA floor / visitor / require_mfa_setup / failure mode', (
 })
 
 describe('resolver · CAP / Sign / Device 义务与能力', () => {
-  it('签名通道四端统一 browser-style（匿名/已登录同一 browser 分支；旧 session 不再返回）', () => {
-    expect(resolveSignChannelMode(ClientType.ADMIN_WEB)).toBe('anonymous')
-    expect(resolveSignChannelMode(ClientType.ADMIN_DESKTOP)).toBe('anonymous')
-    expect(resolveSignChannelMode(ClientType.MINIAPP)).toBe('anonymous')
-    expect(resolveSignChannelMode(ClientType.MOBILE_APP)).toBe('anonymous')
-    expect(resolveSignChannelMode('bogus' as never)).toBe('anonymous')
-  })
-
   it('cAP 义务：admin-web 默认 requireCap=true；策略关闭时跳过；读失败 fail-closed', () => {
     const base = resolveObligationDecision({
       realm: Realm.ADMIN,

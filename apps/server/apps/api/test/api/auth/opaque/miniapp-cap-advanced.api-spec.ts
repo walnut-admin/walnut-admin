@@ -1,4 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
+import type { TestSessionKeyRegistration } from '../../helpers/sign-handshake'
 import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
@@ -36,7 +37,7 @@ import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 import { clearOtpSendQuota } from '../../helpers/otp-abuse'
 import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 import { issueSensitiveTicketFromChallenge } from '../../helpers/sensitive-ticket'
-import { buildSignV2TestHeaders, solveCapChallenge } from '../../helpers/sign-handshake'
+import { buildSignV3TestHeaders, solveCapChallenge } from '../../helpers/sign-handshake'
 
 /**
  * 小程序 WXWebAssembly（cap-wx + OPAQUE）边界增强（真实 HTTP + PG/Redis）：
@@ -110,7 +111,6 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       WalnutAdminConstCookieKeys.RT_JTI,
       WalnutAdminConstCookieKeys.CAPJS_TOKEN,
       WalnutAdminConstCookieKeys.DEVICE_ID,
-      WalnutAdminConstCookieKeys.SIGN_TICKET,
     ]
     const snapshot = keys.map((key) => [key, client.getCookie(key)] as const)
     for (const key of keys) client.dropCookie(key)
@@ -310,8 +310,9 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
   }
 
   /**
-   * Round8：统一走 Sign v2（默认 required 后 v1 已 40112）。请求体 / UA / 可选
-   * `X-Sign-Ticket` 都进 canonical；`X-Sign-Ticket` 既写 header 也计入签名原文。
+   * v3-only：先为当前 AT 登记 sk1（challenge → PoP → register，按设备+AT 缓存），再走
+   * Sign v3（canonical 含 sid）；请求体 / UA / 可选 `X-Sign-Ticket` 都进 canonical。
+   * 登记被拒（如旧会话已失活）→ 退回设备 pk1 的 v3-pre 头，让请求仍到达 guard 取真实错误码。
    */
   async function miniappSignedRequest(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
@@ -325,29 +326,47 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
     const ticketEntry = Object.entries(extraHeaders).find(
       ([name]) => name.toLowerCase() === 'x-sign-ticket',
     )
-    const signed = buildSignV2TestHeaders({
+    const registration = await registrationFor(client, auth.accessToken)
+    const signed = buildSignV3TestHeaders({
       method,
       url: path,
       body,
-      sessionKey: auth.sessionKey,
-      aesKey: client.handshakeAesKey,
+      ...(registration === null
+        ? { key: client.getTestPreAuthKey(), deviceId: client.deviceId }
+        : { key: registration.key, sid: registration.sid }),
       ...(ticketEntry === undefined ? {} : { ticketId: ticketEntry[1] }),
       ua: MINIAPP_SIGN_UA,
       apiPrefix: app.get(ConfigService).get<string>('app.api.prefix')!,
       apiVersion: app.get(ConfigService).get<string>('app.api.version')!,
     })
+    // 合并调用方额外头时按大小写不敏感去重（X-Sign-Ticket 已由签名头带出）。
+    const headers: Record<string, string> = { ...signed.headers }
+    for (const [name, value] of Object.entries(extraHeaders)) {
+      for (const existing of Object.keys(headers)) {
+        if (existing.toLowerCase() === name.toLowerCase()) delete headers[existing]
+      }
+      headers[name] = value
+    }
     return miniappRequest(method, path, body, {
       capToken,
       authToken: auth.accessToken,
       client,
-      headers: {
-        'x-sign-version': signed.headers['X-Sign-Version'] ?? '2',
-        'x-sign': signed.headers['X-Sign'] ?? '',
-        'x-nonce': signed.headers['X-Nonce'] ?? '',
-        'x-timestamp': signed.headers['X-Timestamp'] ?? '',
-        ...extraHeaders,
-      },
+      headers,
     })
+  }
+
+  /** 每个 (设备, AT) 的 sk1 登记结果（null = 登记被拒 → 退回 v3-pre 头）。 */
+  const sessionKeyRegs = new Map<string, TestSessionKeyRegistration | null>()
+
+  async function registrationFor(
+    client: WalnutApiClient,
+    accessToken: string,
+  ): Promise<TestSessionKeyRegistration | null> {
+    const cacheKey = `${client.deviceId}:${accessToken}`
+    if (sessionKeyRegs.has(cacheKey)) return sessionKeyRegs.get(cacheKey) ?? null
+    const reg = await client.ensureTestSessionKey(accessToken)
+    sessionKeyRegs.set(cacheKey, reg)
+    return reg
   }
 
   async function signedSessionFor(
@@ -1623,6 +1642,49 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       ]).toContain(bodyOf(stale).code)
       const after = await miniappRefresh(data2.refreshToken, { capToken: cap4 })
       expect(bodyOf(after).code).toBe(CODE.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED)
+    })
+
+    it('已撤销原生 RT + servicewechat Referer：header/body RT 走 origin 原生通道放行 → 40102 + meta.revokeReason（非 40000）', async () => {
+      const user = await createAppUser('mini-origin-revoked', PASSWORD)
+      const session = await signedSessionFor(user.userName, PASSWORD)
+      await pg().query(
+        `UPDATE auth_refresh_token SET revoked = true, revoke_reason = 'userKickOther' WHERE jti = $1`,
+        [session.refreshToken],
+      )
+      const cap = await mintRawCapToken()
+      const referer = 'https://servicewechat.com/wx9028775f9f42e6aa/devtools/page-frame.html'
+
+      // 真 miniapp 通道：RT 只走 x-refresh-token 头（body 为空）；servicewechat Referer 不再被 40000 拦截。
+      const headerChannel = await miniappRequest(
+        'POST',
+        '/auth/refresh',
+        {},
+        {
+          capToken: cap,
+          headers: {
+            [WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN]: session.refreshToken,
+            Referer: referer,
+            Origin: 'https://servicewechat.com',
+          },
+        },
+      )
+      expect(bodyOf(headerChannel).code).toBe(CODE.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED)
+      expect(bodyOf<{ meta?: { revokeReason?: string } }>(headerChannel).meta?.revokeReason).toBe(
+        'userKickOther',
+      )
+
+      // body RT 通道同构（mobile-app 即走此通道）；用同一 miniapp revoked 行验证 origin 豁免。
+      const cap2 = await mintRawCapToken()
+      const bodyChannel = await miniappRequest(
+        'POST',
+        '/auth/refresh',
+        { refreshToken: session.refreshToken },
+        { capToken: cap2, headers: { Referer: referer, Origin: 'https://servicewechat.com' } },
+      )
+      expect(bodyOf(bodyChannel).code).toBe(CODE.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED)
+      expect(bodyOf<{ meta?: { revokeReason?: string } }>(bodyChannel).meta?.revokeReason).toBe(
+        'userKickOther',
+      )
     })
   })
 

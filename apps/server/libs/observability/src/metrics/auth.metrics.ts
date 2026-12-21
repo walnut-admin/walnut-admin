@@ -6,6 +6,9 @@ import type {
   IAuthMetricSource,
   IAuthMfaVerifyFactor,
   IAuthPolicyCacheResult,
+  IAuthSessionKeyEventAction,
+  IAuthSessionKeyEventReason,
+  IAuthSessionKeyEventResult,
   IAuthSignReason,
   IAuthSignRequestResult,
   IAuthSignResponseResult,
@@ -46,6 +49,9 @@ import {
   AUTH_SIGN_VERSIONS,
   AUTH_SOCKET_RECONCILE_REASONS,
   AUTH_WORKER_ROLES,
+  SESSION_KEY_EVENT_ACTIONS,
+  SESSION_KEY_EVENT_REASONS,
+  SESSION_KEY_EVENT_RESULTS,
 } from './metrics.const'
 import { MetricsService } from './metrics.service'
 
@@ -169,6 +175,9 @@ const SIGN_VERSIONS = new Set<string>(AUTH_SIGN_VERSIONS)
 const SIGN_REQUEST_RESULTS = new Set<string>(AUTH_SIGN_REQUEST_RESULTS)
 const SIGN_REASONS = new Set<string>(AUTH_SIGN_REASONS)
 const SIGN_RESPONSE_RESULTS = new Set<string>(AUTH_SIGN_RESPONSE_RESULTS)
+const SESSION_KEY_ACTIONS = new Set<string>(SESSION_KEY_EVENT_ACTIONS)
+const SESSION_KEY_RESULTS = new Set<string>(SESSION_KEY_EVENT_RESULTS)
+const SESSION_KEY_REASONS = new Set<string>(SESSION_KEY_EVENT_REASONS)
 
 /** Sign 版本：只接受 1 / 2；缺省、未知版本归 unknown */
 export function normalizeSignVersion(value: string): IAuthSignVersion {
@@ -188,6 +197,21 @@ export function normalizeSignReason(value: string): IAuthSignReason {
 /** 响应签名结果：signed / skipped / error */
 export function normalizeSignResponseResult(value: string): IAuthSignResponseResult {
   return SIGN_RESPONSE_RESULTS.has(value) ? (value as IAuthSignResponseResult) : 'error'
+}
+
+/** 会话 P-256 生命周期 action：challenge / register / rotate / revoke；非法归 unknown */
+export function normalizeSessionKeyEventAction(value: string): IAuthSessionKeyEventAction {
+  return SESSION_KEY_ACTIONS.has(value) ? (value as IAuthSessionKeyEventAction) : UNKNOWN
+}
+
+/** 会话 P-256 生命周期 result：success / failure；其它值按 failure 归一 */
+export function normalizeSessionKeyEventResult(value: string): IAuthSessionKeyEventResult {
+  return SESSION_KEY_RESULTS.has(value) ? (value as IAuthSessionKeyEventResult) : 'failure'
+}
+
+/** 会话 P-256 生命周期原因：受控枚举；不记 sid / kid / SPKI */
+export function normalizeSessionKeyEventReason(value: string): IAuthSessionKeyEventReason {
+  return SESSION_KEY_REASONS.has(value) ? (value as IAuthSessionKeyEventReason) : UNKNOWN
 }
 
 /** worker 心跳 role：只接受固定枚举，非法值归一 unknown */
@@ -244,6 +268,7 @@ type SocketReconcileLabel = 'reason'
 type WorkerHeartbeatLabel = 'worker_instance' | 'role'
 type SignRequestLabel = 'version' | 'client_type' | 'result' | 'reason'
 type SignResponseLabel = 'result'
+type SessionKeyEventLabel = 'action' | 'result' | 'reason'
 
 /**
  * Auth 业务指标（R3-B0）。
@@ -257,6 +282,7 @@ type SignResponseLabel = 'result'
 export class AuthMetricsService {
   private readonly signRequests: Counter<SignRequestLabel>
   private readonly signResponses: Counter<SignResponseLabel>
+  private readonly sessionKeyEvents: Counter<SessionKeyEventLabel>
   private readonly loginAttempts: Counter<LoginLabel>
   private readonly mfaVerify: Counter<MfaVerifyLabel>
   private readonly securityErrors: Counter<SecurityErrorLabel>
@@ -294,6 +320,13 @@ export class AuthMetricsService {
       name: AUTH_METRIC_NAMES.signResponses,
       help: 'High-value response signing outcomes (signed / skipped / error)',
       labelNames: [...AUTH_METRIC_LABELS.signResponses] as SignResponseLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.sessionKeyEvents = new Counter({
+      name: AUTH_METRIC_NAMES.sessionKeyEvents,
+      help: 'Session P-256 key lifecycle events (challenge / register / rotate / revoke) by controlled result and reason',
+      labelNames: [...AUTH_METRIC_LABELS.sessionKeyEvents] as SessionKeyEventLabel[],
       registers: [this.metrics.getRegistry()],
     })
 
@@ -496,6 +529,15 @@ export class AuthMetricsService {
   /** 高价值响应签名结果（signed / skipped / error）；不记 path / body / 签名 */
   recordSignResponse(result: string): void {
     this.signResponses.inc({ result: normalizeSignResponseResult(result) })
+  }
+
+  /** 会话 P-256 生命周期终局：action / result / 受控 reason（不含 sid / kid / userId） */
+  recordSessionKeyEvent(input: { action: string; result: string; reason: string }): void {
+    this.sessionKeyEvents.inc({
+      action: normalizeSessionKeyEventAction(input.action),
+      result: normalizeSessionKeyEventResult(input.result),
+      reason: normalizeSessionKeyEventReason(input.reason),
+    })
   }
 
   /** 登录尝试：成功 / 失败都必计（`recordAuth` 是统一入口） */

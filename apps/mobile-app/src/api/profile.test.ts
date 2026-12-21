@@ -1,4 +1,3 @@
-import type { MobileHttpClient } from '@/http/fetch-client'
 import {
   SystemEndpointRoutes,
   USER_AGE_MAX,
@@ -7,8 +6,9 @@ import {
   USER_DESCRIPTION_MAX_LENGTH,
   USER_NICKNAME_MAX_LENGTH,
 } from '@walnut/contract'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { FetchHttpError } from '@/http/fetch-client'
+import { createFakeClient } from '@/test-support'
 import {
   createProfileApi,
   describeMobileProfileError,
@@ -18,16 +18,6 @@ import {
   toMobileProfileError,
   validateMobileProfileForm,
 } from './profile'
-
-function fakeClient() {
-  const get = vi.fn()
-  const put = vi.fn()
-  return {
-    get,
-    put,
-    client: { get, put } as unknown as Pick<MobileHttpClient, 'get' | 'put'>,
-  }
-}
 
 describe('profileToForm', () => {
   it('响应字段收敛为表单字符串；null / 缺字段回落空串', () => {
@@ -147,7 +137,7 @@ describe('validateMobileProfileForm', () => {
 
 describe('createProfileApi', () => {
   it('get / update 走 /system/user/me/profile 并透传载荷', async () => {
-    const { client, get, put } = fakeClient()
+    const { client, get, put } = createFakeClient()
     const profile = { userName: 'alice', nickName: 'Alice', description: '', age: 28, avatar: null }
     get.mockResolvedValue(profile)
     put.mockResolvedValue({ ...profile, nickName: 'Alicia' })
@@ -165,7 +155,7 @@ describe('createProfileApi', () => {
   })
 
   it('错误映射：40099 → VALIDATION，40122 → CLIENT_NOT_ALLOWED，未知保留 message', async () => {
-    const { client, put } = fakeClient()
+    const { client, put } = createFakeClient()
     put.mockRejectedValueOnce(new FetchHttpError(40099, 'bad profile'))
     await expect(
       createProfileApi({ client }).updateProfile({

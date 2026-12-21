@@ -1,6 +1,7 @@
 import type { CipherEnvelope, CipherResponseEnvelope } from '@walnut/contract/crypto-wire'
 import type { Bytes } from './encoding'
 import type { CryptoProviderInput } from './provider'
+import type { RsaPrivateKeyInput, RsaProvider } from './rsa-provider'
 import { AES_GCM_WIRE } from '@walnut/contract/crypto-wire'
 import { aesGcmDecrypt, aesGcmEncrypt, exportAesKeyToRaw, generateAes256Key } from './aes-gcm'
 import {
@@ -12,7 +13,7 @@ import {
   utf8ToBytes,
 } from './encoding'
 import { CryptoError } from './errors'
-import { resolveCryptoProvider } from './provider'
+import { randomBytes, resolveCryptoProvider } from './provider'
 import { rsaOaepDecrypt, rsaOaepEncrypt } from './rsa-oaep'
 
 /**
@@ -431,5 +432,226 @@ export async function decryptResponseField(
     tag: material.tag,
     crypto: options.crypto,
   })
+  return bytesToUtf8(plaintext)
+}
+
+/**
+ * AES-256-GCM 分段端口（无 WebCrypto 的宿主注入自己的纯 JS 实现；v1 固定无 AAD、12B IV、
+ * 16B tag）。`decrypt` 认证失败返回 `null`（由本模块归一成 `decrypt-failed` / `aes`）。
+ */
+export interface V1AesGcmPort {
+  encrypt: (input: {
+    key: Uint8Array
+    iv: Uint8Array
+    plaintext: Uint8Array
+  }) => { ct: Uint8Array; tag: Uint8Array } | Promise<{ ct: Uint8Array; tag: Uint8Array }>
+  decrypt: (input: {
+    key: Uint8Array
+    iv: Uint8Array
+    ct: Uint8Array
+    tag: Uint8Array
+  }) => Uint8Array | null | Promise<Uint8Array | null>
+}
+
+/**
+ * `RsaProvider` 句柄版 v1 封包 / 解包选项（miniapp / mobile 无 WebCrypto 或私钥为非导出句柄时）：
+ * RSA 段全部走 provider（`encryptOaep` / `decryptOaep`，句柄由 provider 解析）；AES 段缺省走
+ * WebCrypto `aesGcmEncrypt` / `aesGcmDecrypt`（需宿主提供 `crypto`），无 WebCrypto 时注入
+ * `aesGcm`（如端侧纯 JS AES-256-GCM）。`random` 只在封包时用于 fresh AES key / IV。
+ */
+export interface V1ProviderCryptoOptions {
+  rsaProvider: RsaProvider
+  /** 纯 JS AES-256-GCM 端口；缺省走 WebCrypto（`crypto` / globalThis.crypto）。 */
+  aesGcm?: V1AesGcmPort
+  /** 封包用 CSPRNG（如 miniapp wx 随机池）；缺省 `provider.randomBytes`（WebCrypto）。 */
+  random?: (length: number) => Uint8Array | Promise<Uint8Array>
+  /** 缺省 AES 段使用的 WebCrypto provider。 */
+  crypto?: CryptoProviderInput
+}
+
+function invalidProviderOptions(): CryptoError {
+  return new CryptoError('invalid-input', { stage: 'rsa' })
+}
+
+function assertProviderCryptoOptions(value: unknown): V1ProviderCryptoOptions {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw invalidProviderOptions()
+  }
+  const record = value as Partial<V1ProviderCryptoOptions>
+  const provider = record.rsaProvider
+  if (
+    provider === null ||
+    typeof provider !== 'object' ||
+    typeof provider.encryptOaep !== 'function' ||
+    typeof provider.decryptOaep !== 'function'
+  ) {
+    throw invalidProviderOptions()
+  }
+  if (record.random !== undefined && typeof record.random !== 'function') {
+    throw invalidProviderOptions()
+  }
+  const aesGcm = record.aesGcm
+  if (aesGcm !== undefined) {
+    if (
+      aesGcm === null ||
+      typeof aesGcm !== 'object' ||
+      typeof aesGcm.encrypt !== 'function' ||
+      typeof aesGcm.decrypt !== 'function'
+    ) {
+      throw new CryptoError('invalid-input', { stage: 'aes' })
+    }
+  }
+  return value as V1ProviderCryptoOptions
+}
+
+async function freshV1RandomBytes(
+  length: number,
+  options: V1ProviderCryptoOptions,
+): Promise<Bytes> {
+  if (options.random === undefined) {
+    return randomBytes(length, options.crypto === undefined ? {} : { crypto: options.crypto })
+  }
+  let bytes: unknown
+  try {
+    bytes = await options.random(length)
+  } catch {
+    throw new CryptoError('unsupported')
+  }
+  if (!isUint8Array(bytes) || bytes.length !== length) {
+    throw new CryptoError('unsupported')
+  }
+  return new Uint8Array(bytes)
+}
+
+/**
+ * Provider 版 v1 请求字段封包（`encryptRequestField` 的句柄 / 纯 JS 对应入口）。
+ * 输出与既有 v1 逐字节同形：`base64(JSON{enc:'AES_256_GCM',key,iv,ct,tag})`，`key` =
+ * RSA-OAEP-SHA256(serverPub, 32B fresh AES key)。失败均为 typed `CryptoError`。
+ */
+export async function encryptRequestFieldWithProvider(
+  plaintext: string,
+  serverPublicKeyPem: string,
+  options: V1ProviderCryptoOptions,
+): Promise<string> {
+  const opts = assertProviderCryptoOptions(options)
+  if (typeof plaintext !== 'string') throw invalid('aes')
+  if (typeof serverPublicKeyPem !== 'string' || serverPublicKeyPem.trim() === '') {
+    throw invalid('rsa')
+  }
+  const key = await freshV1RandomBytes(AES_GCM_WIRE.KEY_LENGTH, opts)
+  const iv = await freshV1RandomBytes(AES_GCM_WIRE.IV_LENGTH, opts)
+
+  try {
+    let ct: Bytes
+    let tag: Bytes
+    if (opts.aesGcm !== undefined) {
+      const sealed = await opts.aesGcm.encrypt({ key, iv, plaintext: utf8ToBytes(plaintext) })
+      if (
+        sealed === null ||
+        typeof sealed !== 'object' ||
+        !isUint8Array(sealed.ct) ||
+        !isUint8Array(sealed.tag) ||
+        sealed.tag.length !== AES_GCM_WIRE.TAG_LENGTH
+      ) {
+        throw new CryptoError('invalid-input', { stage: 'aes' })
+      }
+      ct = new Uint8Array(sealed.ct)
+      tag = new Uint8Array(sealed.tag)
+    } else {
+      const sealed = await aesGcmEncrypt({
+        key,
+        plaintext,
+        iv,
+        ...(opts.crypto === undefined ? {} : { crypto: opts.crypto }),
+      })
+      ct = sealed.ct
+      tag = sealed.tag
+    }
+
+    let wrapped: Bytes
+    try {
+      wrapped = await opts.rsaProvider.encryptOaep({
+        publicKey: serverPublicKeyPem,
+        plaintext: key,
+      })
+    } catch (error) {
+      if (error instanceof CryptoError) throw error
+      throw new CryptoError('decrypt-failed', { stage: 'rsa' })
+    }
+
+    return encodeV1RequestEnvelope({
+      enc: V1_REQUEST_ENC,
+      key: bytesToBase64(wrapped),
+      iv: bytesToBase64(iv),
+      ct: bytesToBase64(ct),
+      tag: bytesToBase64(tag),
+    })
+  } finally {
+    key.fill(0)
+  }
+}
+
+/**
+ * Provider 版 v1 响应字段解包（`decryptResponseField` 的 RsaProvider 句柄入口）：
+ * `base64(JSON{cipher,key})` → provider `decryptOaep(privateKey, key)` 得 60B `key32|iv12|tag16`
+ * → AES-256-GCM（缺省 WebCrypto；无 WebCrypto 注入 `aesGcm`）→ UTF-8 明文。
+ * 任何失败抛 typed `CryptoError`（`parse` → `rsa` → `aes`），不返回半成品。
+ */
+export async function decryptResponseFieldWithProvider(
+  encoded: string,
+  clientPrivateKey: RsaPrivateKeyInput,
+  options: V1ProviderCryptoOptions,
+): Promise<string> {
+  const opts = assertProviderCryptoOptions(options)
+  if (
+    clientPrivateKey === null ||
+    clientPrivateKey === undefined ||
+    (typeof clientPrivateKey === 'string' && clientPrivateKey.trim() === '')
+  ) {
+    throw new CryptoError('key-unavailable', { stage: 'rsa' })
+  }
+
+  const parsed = parseResponseEnvelopeObject(parseJsonObject(encoded))
+  let blob: Bytes
+  try {
+    blob = new Uint8Array(
+      await opts.rsaProvider.decryptOaep({
+        privateKey: clientPrivateKey,
+        ciphertext: parsed.wrappedKeyBytes,
+      }),
+    )
+  } catch (error) {
+    if (error instanceof CryptoError) throw error
+    throw new CryptoError('decrypt-failed', { stage: 'rsa' })
+  }
+  const material = splitKeyBlob(blob)
+
+  let plaintext: Bytes
+  if (opts.aesGcm !== undefined) {
+    let opened: Uint8Array | null
+    try {
+      opened = await opts.aesGcm.decrypt({
+        key: material.key,
+        iv: material.iv,
+        ct: parsed.cipherBytes,
+        tag: material.tag,
+      })
+    } catch (error) {
+      if (error instanceof CryptoError) throw error
+      throw new CryptoError('decrypt-failed', { stage: 'aes' })
+    }
+    if (!isUint8Array(opened)) {
+      throw new CryptoError('decrypt-failed', { stage: 'aes' })
+    }
+    plaintext = new Uint8Array(opened)
+  } else {
+    plaintext = await aesGcmDecrypt({
+      key: material.key,
+      iv: material.iv,
+      ct: parsed.cipherBytes,
+      tag: material.tag,
+      ...(opts.crypto === undefined ? {} : { crypto: opts.crypto }),
+    })
+  }
   return bytesToUtf8(plaintext)
 }

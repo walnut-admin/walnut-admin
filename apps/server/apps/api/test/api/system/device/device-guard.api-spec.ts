@@ -166,6 +166,13 @@ describe('B 路 · Device 家族：滑动续期 / 签名有效但无行 / active
   // ==========================================================================
   describe('P0-1：DEVICE_ID cookie 滑动续期（窗口闸）', () => {
     it('删掉续期标记 ⇒ 请求带 Set-Cookie DEVICE_ID（maxAge 拉满）；紧接着第二次不再带', async () => {
+      // 本 spec 之前还没有任何已认证请求：v3 首次 root() 会先内部「懒登记 sk1」
+      // （/auth/session-key/{challenge,register} 两次真实 HTTP，同样经过 DeviceGuard 并消耗
+      // 续期窗口）。按真实客户端顺序先把 sk1 登记好，再删续期标记，被测请求才是唯一消耗窗口的请求。
+      const tokens = api.getAuth()
+      expect(tokens, 'device-guard spec requires a logged-in client').not.toBeNull()
+      expect(await api.ensureTestSessionKey(tokens!.accessToken), 'sk1 warm-up').not.toBeNull()
+
       const renewKey = renewKeyOf(api.deviceId)
       await cache.del(renewKey)
       expect(await api.hasWalnutCacheKey(renewKey)).toBe(false)

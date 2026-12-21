@@ -18,6 +18,14 @@ export default defineConfig({
   build: {
     // 与 project.config.json 的 `miniprogramRoot` 保持一致；显式写出，不依赖 CLI 隐式推导。
     outDir: 'dist',
+    // 真 DevTools 增强编译（Babel es6→es5）把块级 let 升成函数级 var，且不重命名遮蔽闭包的绑定：
+    // 被压短的块级 let 可能遮蔽 request 的闭包 `codeOverrides` → 40113 override 丢失。
+    // 故关闭标识符混淆（mangle:false，compress 保留）；门禁见 scripts/check-main-package-size.ts。
+    rolldownOptions: {
+      output: {
+        minify: { mangle: false },
+      },
+    },
   },
   weapp: {
     srcRoot: 'src',

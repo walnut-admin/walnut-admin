@@ -1,9 +1,8 @@
-import type { MobileHttpClient } from '@/http/fetch-client'
 import type { StoredAuthSession } from '@/session/session'
-import { describe, expect, it, vi } from 'vitest'
-import { accessTokenFor, TEST_NOW } from '@/http/__tests__/test-utils'
+import { describe, expect, it } from 'vitest'
 import { createSessionStore } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
+import { accessTokenFor, createFakeClient, createFlushStore, TEST_NOW } from '@/test-support'
 import { createSessionApi } from './session'
 
 const IDENTITY = { clientType: 'mobile-app' } as const
@@ -30,24 +29,9 @@ function sessionAt(options: {
   }
 }
 
-function createFlushStore() {
-  const flush = vi.fn(async () => undefined)
-  return { store: createSessionStore({ ...createMemoryStorage(), flush }), flush }
-}
-
-function fakeClient() {
-  const refresh = vi.fn(async () => undefined)
-  const signout = vi.fn(async () => undefined)
-  return {
-    refresh,
-    signout,
-    client: { refresh, signout } as unknown as Pick<MobileHttpClient, 'refresh' | 'signout'>,
-  }
-}
-
 describe('sessionApi.restore', () => {
   it('无会话 → anonymous', async () => {
-    const { client, refresh } = fakeClient()
+    const { client, refresh } = createFakeClient()
     const api = createSessionApi({
       client,
       store: createSessionStore(createMemoryStorage()),
@@ -64,7 +48,7 @@ describe('sessionApi.restore', () => {
     async (realm) => {
       const store = createSessionStore(createMemoryStorage())
       store.setSession(sessionAt({ expired: false, realm }))
-      const { client, refresh } = fakeClient()
+      const { client, refresh } = createFakeClient()
 
       const api = createSessionApi({ client, store, identity: IDENTITY, now: () => TEST_NOW })
 
@@ -76,7 +60,7 @@ describe('sessionApi.restore', () => {
   it.each(['admin', 'app'] as const)('%s realm 的过期 AT → 用 RT 刷新一次', async (realm) => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession(sessionAt({ expired: true, realm }))
-    const { client, refresh } = fakeClient()
+    const { client, refresh } = createFakeClient()
 
     const api = createSessionApi({ client, store, identity: IDENTITY, now: () => TEST_NOW })
 
@@ -87,7 +71,7 @@ describe('sessionApi.restore', () => {
   it('刷新失败但网络问题保留会话 → restored，不清态', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession(sessionAt({ expired: true }))
-    const { client, refresh } = fakeClient()
+    const { client, refresh } = createFakeClient()
     refresh.mockRejectedValue(new Error('offline'))
 
     const api = createSessionApi({ client, store, identity: IDENTITY, now: () => TEST_NOW })
@@ -104,7 +88,7 @@ describe('sessionApi.restore', () => {
       sessionKey: 'sk-1',
       userName: 'legacy-admin',
     })
-    const { client } = fakeClient()
+    const { client } = createFakeClient()
 
     const api = createSessionApi({ client, store, identity: IDENTITY, now: () => TEST_NOW })
 
@@ -120,7 +104,7 @@ describe('sessionApi.restore', () => {
       sessionKey: 'sk-1',
       userName: 'app-user',
     })
-    const { client } = fakeClient()
+    const { client } = createFakeClient()
 
     const api = createSessionApi({ client, store, identity: IDENTITY, now: () => TEST_NOW })
 
@@ -132,7 +116,7 @@ describe('sessionApi.restore', () => {
   it('没有 RT 的过期会话 → expired', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({ ...sessionAt({ expired: true }), refreshToken: '' })
-    const { client, refresh } = fakeClient()
+    const { client, refresh } = createFakeClient()
 
     const api = createSessionApi({ client, store, identity: IDENTITY, now: () => TEST_NOW })
 
@@ -146,7 +130,7 @@ describe('sessionApi.signout', () => {
   it('委托客户端后本地清态', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession(sessionAt({ expired: false }))
-    const { client, signout } = fakeClient()
+    const { client, signout } = createFakeClient()
     signout.mockImplementation(async () => {
       store.clearAuthSession()
     })

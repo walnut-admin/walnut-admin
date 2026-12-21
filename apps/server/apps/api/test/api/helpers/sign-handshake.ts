@@ -1,30 +1,36 @@
+import type { KeyObject } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import {
   constants,
   createDecipheriv,
   createHash,
-  createHmac,
   generateKeyPairSync,
-  hkdfSync,
   privateDecrypt,
   randomBytes,
+  sign as signBytes,
 } from 'node:crypto'
+import {
+  buildPreAuthKeyPopRaw,
+  buildSessionKeyPopRaw,
+  buildSignV3PreRequestHeaders,
+  buildSignV3RequestHeaders,
+  preAuthKeyFingerprint,
+  preAuthKeyKidForSpki,
+  prepareSignV3PreRequest,
+  prepareSignV3Request,
+  sessionKeyFingerprint,
+  sessionKeyKidForSpki,
+} from '@walnut/sign-sdk/protocol'
 
 import type { CipherResponseEnvelope } from '@walnut/contract/crypto-wire'
-import { objectToPaths } from '@walnut-server/utils/general'
-import {
-  buildSignV2Raw,
-  SIGN_V2_EPOCH_MS,
-  splitPathAndQuery,
-  stripApiPrefix,
-} from '@walnut/utils/sign-raw'
+import { stripApiPrefix } from '@walnut/utils/sign-raw'
 
 /**
- * 签名握手与 HMAC 计算的**客户端侧复刻**（API 级测试助手）。
+ * 签名握手与 v3 / v3-pre 请求签的**客户端侧复刻**（API 级测试助手）。
  * 规则逐条对照服务端实现抄写，不 mock 服务端：
- * 签名原文：`apps/server/libs/guards/src/guards/sign.guard.ts` 的 `buildSignRaw` ——`METHOD|PATH(去API前缀)|扁平化body排序串|timestamp=xx|nonce=xx|ua=xx`；扁平化直接复用服务端同一纯函数 `objectToPaths`（@walnut-server/utils/general），保证双端对同一 body 产出逐字节一致的展开结果；
- * 单因子 HMAC（未登录）：`HMAC-SHA256(raw, aesKey)`，key 为握手 base64url 串的 UTF-8 字节；
- * 双因子 HMAC（已登录）：`sessionDerivedKey = HKDF-SHA256(ikm = SHA256(sessionKey 原始字节), salt = aesKey, info = hkdfInfo, len = 32)`，对照 `apps/server/libs/auth/src/modules/session/session.service.ts` 的 `deriveApiSignKey`（sessionKey 从 login/finish 响应来，base64 编码；服务端只存 SHA256 hash，客户端持有原值）；
+ * 请求签名 v3-only：已认证走 `v3.<sk1>.<sig>`（canonical 含 `sid`），未登录 / MFA-pending 走
+ * `v3.<pk1>.<sig>`（canonical 含 `deviceId`）；canonical / 头装配复用 `@walnut/sign-sdk/protocol`；
+ * 测试侧 sk1 登记走真实 `challenge → PoP → register`；v1 / v2 请求签与旧双因子派生已删除；
  * 握手第二步的 aesKey 信封解密：对照 `libs/rsa/src/rsa.service.ts` 的 `encryptResponseValueWithClientRsaPubKey` —— 服务端用客户端 RSA 公钥（握手 initial 提交的）包一层一次性 AES-256-GCM（key|iv|tag 60 字节 blob，RSA-OAEP-SHA256），客户端用配套私钥还原；
  * CAP PoW 求解：对照 `@cap.js/server` 的 `prng`（fnv1a + xorshift32 → hex 串）与 `redeemChallenge` 的校验式 `sha256(salt + n).startsWith(target)` —— challenge 响应只给 `{c,s,d}` 参数，salt/target 由 token 确定性推导，客户端自算解。
  */
@@ -52,193 +58,228 @@ export function generateNonce(): string {
   return randomBytes(16).toString('hex')
 }
 
-/**
- * 签名原文组装（对照 sign.guard buildSignRaw —— 顺序与拼接符逐字对齐）
- */
-export function buildSignRaw(params: {
-  method: string
-  /** 已去掉 `/{prefix}/v{version}` 前缀的路由路径（含 query 串，与 req.url 同形） */
-  routePath: string
-  body: unknown
-  timestamp: number
-  nonce: string
-  ua: string
-}): string {
-  const { method, routePath, body, timestamp, nonce, ua } = params
-
-  // 1. 扁平化 Request 体并排序（objectToPaths 是双端共用的纯函数）
-  const flattenObj = objectToPaths((body ?? {}) as never)
-  const sortedParams = Object.keys(flattenObj)
-    .sort()
-    .map((k) => `${k}=${flattenObj[k]}`)
-    .join('&')
-
-  // 2. 组装签名原文（多因子）
-  return [
-    method.toUpperCase(),
-    routePath === '' ? '/' : routePath,
-    sortedParams,
-    `timestamp=${timestamp}`,
-    `nonce=${nonce}`,
-    `ua=${ua}`,
-  ].join('|')
-}
-
-/** 单因子签名（未登录）：HMAC-SHA256(raw, aesKey)，key 为 base64url 串的 UTF-8 字节 */
-export function computeSingleFactorSign(raw: string, aesKey: string): string {
-  return createHmac('sha256', aesKey).update(raw, 'utf8').digest('hex')
-}
-
-/**
- * 双因子签名密钥派生（对照 session.service deriveApiSignKey）：
- * HKDF-SHA256(ikm = SHA256(sessionKey 原始字节), salt = aesKey, info = hkdfInfo, 32)
- */
-export function deriveApiSignKey(
-  sessionKeyBase64: string,
-  aesKey: string,
-  hkdfInfo: string,
-): Buffer {
-  const authSessionKey = Buffer.from(sessionKeyBase64, 'base64')
-  const authSessionKeyHash = createHash('sha256').update(authSessionKey).digest()
-
-  return Buffer.from(
-    hkdfSync(
-      'sha256',
-      authSessionKeyHash,
-      Buffer.from(aesKey, 'utf8'),
-      Buffer.from(hkdfInfo, 'utf8'),
-      32,
-    ),
-  )
-}
-
-/** 双因子签名（已登录）：HMAC-SHA256(raw, derivedKey) */
-export function computeDualFactorSign(raw: string, derivedKey: Buffer): string {
-  return createHmac('sha256', Buffer.from(new Uint8Array(derivedKey)))
-    .update(raw, 'utf8')
-    .digest('hex')
-}
-
 /* -------------------------------------------------------------------------- */
-/* Sign v2 测试侧复刻（与 `@walnut/utils/sign-raw` + 服务端 sign-v2.ts 同口径）    */
+/* Sign v3 / v3-pre 测试侧 P-256 key 与签名（API spec / WalnutApiClient 共用）      */
 /* -------------------------------------------------------------------------- */
 
-/** v2 的 body 文本（与 supertest / axios 的 JSON wire 一致：普通对象/数组 → JSON.stringify；字符串原样）。 */
-export function signV2BodyText(body: unknown): string | null {
-  if (body === undefined || body === null || body === '') return null
-  return typeof body === 'string' ? body : JSON.stringify(body)
-}
-
-export function signV2BodySha256Hex(body: unknown): string {
-  return createHash('sha256')
-    .update(signV2BodyText(body) ?? '', 'utf8')
-    .digest('hex')
+export interface WalnutTestP256Key {
+  kind: 'session' | 'preauth'
+  privateKey: KeyObject
+  spki: string
+  kid: string
+  fp: string
 }
 
 /**
- * v2 请求签名 key（Node crypto 独立实现，不与服务端代码共享）：
- * - 已登录：HKDF(ikm=sha256(sessionKeyBytes), salt=UTF8(aesKey), info="walnut-reqsign-v2:req:<epoch>")
- * - 未登录：HKDF(ikm=sha256(UTF8(aesKey)), salt=UTF8(aesKey), info="...anon:req:<epoch>")
+ * 生成测试侧 P-256 key（Node crypto）：`session` = `sk1-`（v3 已登录），`preauth` = `pk1-`（v3-pre）。
+ * kid / fp 走共享 `@walnut/sign-sdk/protocol`（与服务端重算一致）。
  */
-export function deriveSignV2TestKey(
-  sessionKeyBase64: string | null | undefined,
-  aesKey: string,
-  epoch: number,
-): Buffer {
-  const dual = typeof sessionKeyBase64 === 'string' && sessionKeyBase64 !== ''
-  const info = dual ? `walnut-reqsign-v2:req:${epoch}` : `walnut-reqsign-v2:anon:req:${epoch}`
-  if (dual) {
-    const sessionKeyHash = createHash('sha256')
-      .update(Buffer.from(sessionKeyBase64, 'base64'))
-      .digest()
-    return Buffer.from(
-      hkdfSync(
-        'sha256',
-        sessionKeyHash,
-        Buffer.from(aesKey, 'utf8'),
-        Buffer.from(info, 'utf8'),
-        32,
-      ),
-    )
+export function generateTestP256Key(kind: 'session' | 'preauth'): WalnutTestP256Key {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const spki = publicKey.export({ format: 'der', type: 'spki' }).toString('base64url')
+  return {
+    kind,
+    privateKey,
+    spki,
+    kid: kind === 'session' ? sessionKeyKidForSpki(spki) : preAuthKeyKidForSpki(spki),
+    fp: kind === 'session' ? sessionKeyFingerprint(spki) : preAuthKeyFingerprint(spki),
   }
-  const aesKeyBytes = Buffer.from(aesKey, 'utf8')
-  const ikm = createHash('sha256').update(aesKeyBytes).digest()
-  return Buffer.from(hkdfSync('sha256', ikm, aesKeyBytes, Buffer.from(info, 'utf8'), 32))
 }
 
-export function computeSignV2Sign(
-  raw: string,
-  sessionKeyBase64: string | null | undefined,
-  aesKey: string,
-  epoch: number,
-): string {
-  return createHmac('sha256', deriveSignV2TestKey(sessionKeyBase64, aesKey, epoch))
-    .update(raw, 'utf8')
-    .digest('hex')
+/** ES256（IEEE P1363 r||s → base64url 86 字符），与 shared protocol 的签名形态一致。 */
+export function signTestP256(key: Pick<WalnutTestP256Key, 'privateKey'>, raw: string): string {
+  return signBytes('sha256', Buffer.from(raw, 'utf8'), {
+    key: key.privateKey,
+    dsaEncoding: 'ieee-p1363',
+  }).toString('base64url')
 }
 
-export interface SignV2TestHeaders {
+/**
+ * 只读解码 AT payload 里的 `sid` / `userId`（测试侧不验签；服务端仍以 JWT 校验结果为准）。
+ * v3 请求签的 canonical 用 `sid`；登记 sk1 的 PoP 用 `sid` + `userId`。
+ */
+export function decodeTestAccessToken(accessToken: string): { sid: string; userId: string } | null {
+  try {
+    const payload = JSON.parse(
+      Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as { sid?: unknown; userId?: unknown }
+    const sid = typeof payload.sid === 'string' ? payload.sid.toLowerCase() : ''
+    if (!/^[0-9a-f]{32}$/.test(sid)) return null
+    return { sid, userId: typeof payload.userId === 'string' ? payload.userId : '' }
+  } catch {
+    return null
+  }
+}
+
+export interface SignV3TestHeaders {
   headers: Record<string, string>
   raw: string
-  epoch: number
-  kid: string
+  timestamp: number
+  nonce: string
+  key: WalnutTestP256Key
 }
 
 /**
- * 手工构造 v2 签名头（API spec 负路径 / 自定义 UA / 指定 timestamp 用）。
- * `url` 传完整 URL（含 API 前缀与 query）；`ua` 必须与真正发出的 User-Agent 一致。
+ * 手工构造 Sign v3 / v3-pre 请求头（API spec 负路径 / 自定义 UA / 指定 timestamp 用）。
+ * 传 `sid` → 已认证 v3（`sk1-`）；否则传 `deviceId` → 匿名 / MFA-pending v3-pre（`pk1-`）。
+ * `ua` 必须与服务端验签口径一致（native 固定 `MINIAPP_SIGN_UA`）；`nonce` 形态非法时仍按合法
+ * nonce 签、再把非法值写回 `X-Nonce`（负路径用）。`url` 传含 API 前缀与 query 的完整 URL。
  */
-export function buildSignV2TestHeaders(options: {
+export function buildSignV3TestHeaders(options: {
   method: string
   url: string
   body?: unknown
-  sessionKey?: string | null
-  aesKey: string
+  key: WalnutTestP256Key
+  sid?: string
+  deviceId?: string
   timestamp?: number
   nonce?: string
-  /**
-   * 覆盖 kid / key 派生用的 epoch（默认 = floor(timestamp / 12h)）。
-   * 只给「跨 epoch 白名单边界」用例：签名 key 与 canonical kid 都跟这个 epoch 走，
-   * 这样「kid 不在服务端白名单」才是唯一拒绝原因（签名本身对该 kid 合法）。
-   */
-  epochOverride?: number
   ticketId?: string
   ua: string
   apiPrefix: string
   apiVersion: string | number
-}): SignV2TestHeaders {
+}): SignV3TestHeaders {
   const timestamp = options.timestamp ?? Date.now()
-  const nonce = options.nonce ?? generateNonce()
+  const requestedNonce = options.nonce ?? generateNonce()
+  const nonce = /^[0-9a-f]{32}$/i.test(requestedNonce) ? requestedNonce : generateNonce()
   const routePath = stripApiPrefix(options.url, options.apiPrefix, options.apiVersion) || '/'
-  const { path, query } = splitPathAndQuery(routePath)
-  const epoch = options.epochOverride ?? Math.floor(timestamp / SIGN_V2_EPOCH_MS)
-  const kid = `e${epoch}`
-  const bodyText = signV2BodyText(options.body)
-  const raw = buildSignV2Raw({
+  const wireBody =
+    options.body === undefined || options.body === null || options.body === ''
+      ? undefined
+      : typeof options.body === 'string'
+        ? options.body
+        : JSON.stringify(options.body)
+  const request = {
     method: options.method,
-    path: path || '/',
-    ...(query === undefined ? {} : { query }),
-    ...(bodyText === null ? {} : { contentType: 'application/json' }),
-    bodySha256Hex: signV2BodySha256Hex(options.body),
-    timestamp,
-    nonce,
-    kid,
-    ...(options.ticketId === undefined ? {} : { ticketId: options.ticketId }),
-    ua: options.ua,
-  })
-  const signature = computeSignV2Sign(raw, options.sessionKey ?? null, options.aesKey, epoch)
+    path: routePath,
+    ...(wireBody === undefined ? {} : { wireBody }),
+    ...(options.ticketId === undefined || options.ticketId === ''
+      ? {}
+      : { headers: { 'X-Sign-Ticket': options.ticketId } }),
+  }
 
+  let preparedRaw: string
+  let headers: Record<string, string>
+  if (options.sid !== undefined && options.sid !== '') {
+    const prepared = prepareSignV3Request(
+      request,
+      { timestamp, nonce, kid: options.key.kid, sid: options.sid },
+      options.ua,
+    )
+    preparedRaw = prepared.raw
+    headers = { ...buildSignV3RequestHeaders(prepared, signTestP256(options.key, prepared.raw)) }
+  } else {
+    if (options.deviceId === undefined || options.deviceId === '') {
+      throw new Error('[sign-handshake] v3-pre headers require deviceId when sid is absent')
+    }
+    const prepared = prepareSignV3PreRequest(
+      request,
+      { timestamp, nonce, kid: options.key.kid, deviceId: options.deviceId },
+      options.ua,
+    )
+    preparedRaw = prepared.raw
+    headers = {
+      ...buildSignV3PreRequestHeaders(prepared, signTestP256(options.key, prepared.raw)),
+    }
+  }
+  if (options.ticketId !== undefined && options.ticketId !== '') {
+    headers['X-Sign-Ticket'] = options.ticketId
+  }
+  if (nonce !== requestedNonce) headers['X-Nonce'] = requestedNonce
+
+  return { headers, raw: preparedRaw, timestamp, nonce, key: options.key }
+}
+
+export interface TestSessionKeyRegistration {
+  key: WalnutTestP256Key
+  sid: string
+  userId: string
+}
+
+/**
+ * 走真实 `challenge → PoP → register` 登记一把会话 P-256（sk1），供 v3 自签 API spec 用。
+ * `call` 由调用方提供传输（supertest 客户端 / 真实 fetch / 原生无 cookie 通道）；
+ * 返回 null 表示登记被拒（例如 MFA-pending 会话），调用方可按 v3-pre 处理。
+ */
+export async function registerTestSessionKey(options: {
+  accessToken: string
+  deviceId: string
+  call: (method: 'POST', path: string, body?: unknown) => Promise<{ status: number; body: unknown }>
+}): Promise<TestSessionKeyRegistration | null> {
+  const claims = decodeTestAccessToken(options.accessToken)
+  if (claims === null) return null
+
+  const challengeRes = await options.call('POST', '/auth/session-key/challenge', {
+    purpose: 'register',
+  })
+  const challengeBody = challengeRes.body as {
+    code?: number
+    data?: { challengeId: string; challenge: string; issuedAt: number; expiresAt: number }
+  }
+  if (
+    challengeRes.status !== 200 ||
+    challengeBody?.code !== 20000 ||
+    challengeBody.data === undefined
+  ) {
+    return null
+  }
+  const { challengeId, challenge, issuedAt, expiresAt } = challengeBody.data
+  const key = generateTestP256Key('session')
+  const popRaw = buildSessionKeyPopRaw({
+    purpose: 'register',
+    sid: claims.sid,
+    userId: claims.userId,
+    deviceId: options.deviceId,
+    kid: key.kid,
+    alg: 'ES256',
+    spkiSha256Hex: key.fp,
+    previousKid: '',
+    challengeId,
+    challenge,
+    issuedAt,
+    expiresAt,
+  })
+  const registerRes = await options.call('POST', '/auth/session-key/register', {
+    challengeId,
+    kid: key.kid,
+    alg: 'ES256',
+    publicKey: key.spki,
+    signature: signTestP256(key, popRaw),
+  })
+  const registerBody = registerRes.body as { code?: number }
+  if (registerRes.status !== 200 || registerBody?.code !== 20000) return null
+
+  return { key, sid: claims.sid, userId: claims.userId }
+}
+
+/**
+ * 设备级 pre-auth P-256（pk1）登记 PoP 的 `initial.preAuthKey` 载荷（server-e2e 握手用）。
+ * 与 `api-client` 的 preAuthKey 登记同口径：challenge 带 `{kid,alg,publicKey}`，initial 带 signature。
+ */
+export function buildTestPreAuthKeyRegistration(options: {
+  key: WalnutTestP256Key
+  deviceId: string
+  challengeId: string
+  nonce: string
+  issuedAt: number
+  expiresAt: number
+}): { kid: string; alg: 'ES256'; publicKey: string; signature: string } {
+  const popRaw = buildPreAuthKeyPopRaw({
+    purpose: 'register',
+    deviceId: options.deviceId,
+    kid: options.key.kid,
+    alg: 'ES256',
+    spkiSha256Hex: options.key.fp,
+    challengeId: options.challengeId,
+    nonce: options.nonce,
+    issuedAt: options.issuedAt,
+    expiresAt: options.expiresAt,
+  })
   return {
-    raw,
-    epoch,
-    kid,
-    headers: {
-      'X-Sign-Version': '2',
-      'X-Sign': `v2.${kid}.${signature}`,
-      'X-Timestamp': String(timestamp),
-      'X-Nonce': nonce,
-      ...(options.ticketId === undefined ? {} : { 'X-Sign-Ticket': options.ticketId }),
-    },
+    kid: options.key.kid,
+    alg: 'ES256',
+    publicKey: options.key.spki,
+    signature: signTestP256(options.key, popRaw),
   }
 }
 

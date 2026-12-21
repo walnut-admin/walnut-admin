@@ -1,4 +1,4 @@
-import { utf8Bytes } from './hmac-sha256'
+import { utf8Bytes } from '@walnut/crypto-sdk'
 
 /**
  * 小程序 AppService 缺失 Web 文本 API 时的最小 polyfill（只在缺失时安装）。

@@ -28,6 +28,11 @@ export const AUTH_METRIC_NAMES = {
   signRequests: 'walnut_auth_sign_requests_total',
   /** 高价值响应签名结果（signed / skipped / error），用于确认白名单响应确实被签 */
   signResponses: 'walnut_auth_sign_responses_total',
+  /**
+   * Sign v3 会话 P-256 公钥生命周期事件（challenge / register / rotate / revoke）。
+   * 标签只有受控 action / result / reason；不含 sid / kid / userId / IP。
+   */
+  sessionKeyEvents: 'walnut_auth_session_key_events_total',
   /** 登录尝试（成功 / 失败统一入口：SysLogAuthSharedService.recordAuth） */
   loginAttempts: 'walnut_auth_login_attempts_total',
   /**
@@ -94,6 +99,7 @@ export const AUTH_METRIC_LABELS: Readonly<
   sessionsActive: ['realm', 'client_type'],
   signRequests: ['version', 'client_type', 'result', 'reason'],
   signResponses: ['result'],
+  sessionKeyEvents: ['action', 'result', 'reason'],
   loginAttempts: ['method', 'realm', 'client_type', 'result'],
   mfaVerify: ['realm', 'client_type', 'factor', 'result'],
   securityErrors: ['code', 'scope'],
@@ -139,6 +145,7 @@ export const ALLOWED_AUTH_LABEL_NAMES = [
   'policy_key',
   'version',
   'mode',
+  'action',
 ] as const
 
 /**
@@ -171,8 +178,8 @@ export type IAuthMetricSource = 'http' | 'ws'
 
 export type IAuthPolicyCacheResult = 'hit' | 'miss' | 'error'
 
-/** Sign 指标受控值：版本只接受 1 / 2；非法/未知拒绝归 unknown。 */
-export const AUTH_SIGN_VERSIONS = ['1', '2'] as const
+/** Sign 指标受控值：版本只接受 1 / 2 / 3；非法/未知拒绝归 unknown。 */
+export const AUTH_SIGN_VERSIONS = ['1', '2', '3'] as const
 export type IAuthSignVersion = (typeof AUTH_SIGN_VERSIONS)[number] | 'unknown'
 export const AUTH_SIGN_REQUEST_RESULTS = ['success', 'rejected'] as const
 export type IAuthSignRequestResult = (typeof AUTH_SIGN_REQUEST_RESULTS)[number]
@@ -181,14 +188,71 @@ export const AUTH_SIGN_REASONS = [
   'unsupported_version',
   'v2_disabled',
   'v1_rejected_required_v2_endpoint',
+  'v1_rejected_required_v3',
   'expired_or_time_window',
   'invalid_signature',
   'missing_signing_material',
+  // Sign v3（Round12）：40125–40129 的受控拒绝原因；不记 path / kid / sid / 签名。
+  'v3_required',
+  'v3_disabled',
+  'no_session_key',
+  'session_required',
+  'envelope_invalid',
+  'nonce_invalid',
+  'unknown_kid',
+  'kid_expired',
+  'key_invalid',
+  'signature_invalid',
+  'body_invalid',
+  'sid_mismatch',
+  'nonce_replay',
+  'timestamp_invalid',
+  'timestamp_out_of_window',
+  'key_state_revoked',
+  'session_missing',
+  'device_invalid',
+  // pre-auth B2（v3-pre）：未登录请求的受控拒绝原因（40125/40126/40113）。
+  'preauth_key_required',
+  'preauth_key_unknown',
+  'preauth_key_invalid',
+  'preauth_key_pop_invalid',
+  'preauth_signature_invalid',
+  'preauth_nonce_replay',
+  'preauth_device_missing',
+  'preauth_device_mismatch',
+  'preauth_envelope_invalid',
+  'preauth_body_invalid',
   'unknown',
 ] as const
 export type IAuthSignReason = (typeof AUTH_SIGN_REASONS)[number]
 export const AUTH_SIGN_RESPONSE_RESULTS = ['signed', 'skipped', 'error'] as const
 export type IAuthSignResponseResult = (typeof AUTH_SIGN_RESPONSE_RESULTS)[number]
+
+/** 会话 P-256 生命周期指标受控值（action / result / reason）。 */
+export const SESSION_KEY_EVENT_ACTIONS = ['challenge', 'register', 'rotate', 'revoke'] as const
+export type IAuthSessionKeyEventAction = (typeof SESSION_KEY_EVENT_ACTIONS)[number] | 'unknown'
+export const SESSION_KEY_EVENT_RESULTS = ['success', 'failure'] as const
+export type IAuthSessionKeyEventResult = (typeof SESSION_KEY_EVENT_RESULTS)[number]
+export const SESSION_KEY_EVENT_REASONS = [
+  'ok',
+  'already_registered',
+  'register_not_fresh',
+  'key_state_revoked',
+  'rotation_in_progress',
+  'rotation_old_key_mismatch',
+  'challenge_invalid',
+  'challenge_expired',
+  'challenge_binding_mismatch',
+  'kid_mismatch',
+  'alg_unsupported',
+  'pop_invalid',
+  'previous_proof_missing',
+  'previous_proof_invalid',
+  'v3_disabled',
+  'session_missing',
+  'unknown',
+] as const
+export type IAuthSessionKeyEventReason = (typeof SESSION_KEY_EVENT_REASONS)[number] | 'unknown'
 
 /** Policy Center 运行期决策的受控标签值（非法值归一 unknown） */
 export const AUTH_POLICY_RUNTIME_KEY_LABELS = AUTH_POLICY_RUNTIME_KEYS

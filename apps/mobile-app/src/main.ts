@@ -34,6 +34,24 @@ async function bootstrap(): Promise<void> {
       router.currentRoute.value.name === 'sign-recovery'
         ? undefined
         : router.push({ name: 'sign-recovery' }),
+    // 40606/40607 → 设备锁定 / 禁用页（replace，不可返回；允许无会话到达）。
+    toDeviceBlocked: () =>
+      router.currentRoute.value.name === 'device-blocked'
+        ? undefined
+        : router.replace({ name: 'device-blocked' }),
+    toDeviceLocked: () =>
+      router.currentRoute.value.name === 'device-locked'
+        ? undefined
+        : router.replace({ name: 'device-locked' }),
+    // 40114/40115 非登录页统一落点：登录页的 MFA 步骤（守卫放行 ?step=mfa）。
+    toMfaRequired: () =>
+      router.currentRoute.value.name === 'login'
+        ? undefined
+        : router.replace({ name: 'login', query: { step: 'mfa' } }),
+    currentRouteName: () =>
+      typeof router.currentRoute.value.name === 'string'
+        ? router.currentRoute.value.name
+        : undefined,
   })
 
   createApp(App).use(router).mount('#app')

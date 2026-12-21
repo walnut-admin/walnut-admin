@@ -1,9 +1,12 @@
 <script lang="ts" setup>
+import { describeSessionEndNotice } from '@walnut/error-presentation'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { ref } from 'vue'
 import { useCountdownStorage } from '@/hooks/component/useCountdown'
 import { useStoreCompForceQuit } from '@/store/modules/component/comp-force-quit'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
+import { rememberLoginNotice } from '@/utils/http/business/error-flow-state'
+import { loginNoticeFromSessionEnd } from '@/utils/http/business/error-presentation'
 
 defineOptions({
   name: 'WCompGlobalForceQuit',
@@ -33,6 +36,11 @@ async function onForceQuit() {
     clear()
     compStoreForceQuit.onCloseForceQuitModal()
     compStoreForceQuit.$reset()
+    // 倒计时结束 / 主动立即退出：与 socket 立即退出共用 forceQuit 原因文案（登录页一次性 banner）。
+    // 通用原因优先级低：同会话已有更具体的终态原因（如并发到达的 40102 revokeReason）时不覆盖。
+    rememberLoginNotice(
+      loginNoticeFromSessionEnd(describeSessionEndNotice({ revokeReason: 'forceQuitOnline' })),
+    )
     // 所有 FORCE_QUIT（含倒计时策略）都由服务端撤销会话后下发：只清本地，
     // 不再调 signout API（否则与用户主动登出并发 / 对已撤 RT 再撤 → 40102）。
     await userStoreAuth.Signout(false)

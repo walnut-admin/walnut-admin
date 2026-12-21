@@ -347,6 +347,48 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
       'self-scoped all-session signout; ownership is enforced against the authenticated user id',
     expiresAt: '2027-06-30',
   },
+  // Round12 Sign v3：会话 P-256 公钥自助登记 / 轮换 / 撤销 / 状态（全部 self-scoped，按 AT 的
+  // userId+sid+device 定位；不授予跨用户权限；所有写路径在 per-sid 锁内校验 PoP / 旧钥 proof）。
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthSessionKeyController.challenge',
+    owner: 'auth/session-key',
+    reason:
+      'self-scoped Sign v3 enrollment/rotation challenge for the authenticated session only; no permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthSessionKeyController.register',
+    owner: 'auth/session-key',
+    reason:
+      'self-scoped P-256 public-key enrollment for the authenticated session; fresh-login + PoP + state machine enforced in service',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthSessionKeyController.rotate',
+    owner: 'auth/session-key',
+    reason:
+      'self-scoped P-256 key rotation for the authenticated session; new-key PoP + old-key proof + 120s retiring grace',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthSessionKeyController.revoke',
+    owner: 'auth/session-key',
+    reason:
+      'self-scoped Sign v3 key revocation for the authenticated session only (same level as signout; no step-up)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthSessionKeyController.status',
+    owner: 'auth/session-key',
+    reason:
+      'self-scoped read of the authenticated session P-256 key state and server sign version capabilities',
+    expiresAt: '2027-06-30',
+  },
   {
     kind: 'permission-exemption',
     handler: 'AuthMfaController.getAvailableMethods',
@@ -597,6 +639,46 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
     owner: 'auth/sessions',
     reason:
       'cross-realm self-service: signs out all own sessions (keepCurrent keeps the current one); ownership enforced by user id',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'AuthSessionKeyController.challenge',
+    owner: 'auth/session-key',
+    reason:
+      'cross-realm self-service: issues a one-time PoP challenge bound to the authenticated session sid/user/device; no admin-only state',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'AuthSessionKeyController.register',
+    owner: 'auth/session-key',
+    reason:
+      'cross-realm self-service: enrolls the P-256 public key for the authenticated session only; fresh-login + PoP enforced',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'AuthSessionKeyController.rotate',
+    owner: 'auth/session-key',
+    reason:
+      'cross-realm self-service: rotates the P-256 key of the authenticated session only; old-key proof + new-key PoP enforced',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'AuthSessionKeyController.revoke',
+    owner: 'auth/session-key',
+    reason:
+      'cross-realm self-service: revokes the P-256 key of the authenticated session only; equivalent to signout, no permission point',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'AuthSessionKeyController.status',
+    owner: 'auth/session-key',
+    reason:
+      'cross-realm self-service read: current session key state + registration precheck + sign version capabilities',
     expiresAt: '2027-06-30',
   },
   {

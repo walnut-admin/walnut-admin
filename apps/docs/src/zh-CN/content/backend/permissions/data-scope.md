@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: auth
+---
+
 # 数据权限
 
 > **定位**：说明「同一个接口，不同用户能看到/改到哪些行」的六档语义、应用层谓词与 PostgreSQL RLS 的双保险。
@@ -130,4 +135,4 @@ flowchart TD
 - [ADR 0027：数据权限行级设计（六档 + PG RLS 双保险）](../../adr/0027-data-scope-row-level-six-tier-and-rls.md)。
 - [数据权限设计](../../plans/data-scope-design.md)、[Phase 2-3 计划](../../plans/data-scope-phase2-3-plan.md)、[整改计划](../../plans/data-scope-remediation-plan.md)。
 - [系统核心域](../modules/system-core.md) §2.4 —— 角色/菜单变更与权限缓存失效。
-- **realm 边界**：`sys_user` / `sys_role` / `sys_menu` 的 `realm` 列已落地，`DataScopeService` 已按用户 realm 过滤绑定角色（AUTHZ-03），跨域残留 junction 不再扩大可见行。app realm 账号（B2–B4）默认授予 `app-user`（SELF、零菜单）；K7c 已完成（`miniapp` / `mobile-app` 可承载 admin / app 两域，`admin-mobile` 已移除），但六档语义本身**不按 realm 分支**，realm 也不是 DataScope 谓词或 PG RLS 的策略维度；「app realm 是否需要独立数据面」仍未立项。不要假设 app 用户会自动获得与 admin 相同的可见面。
+- **realm 边界**：`sys_user` / `sys_role` / `sys_menu` 的 `realm` 列生效，`DataScopeService` 按用户 realm 过滤绑定角色（AUTHZ-03），跨域残留 junction 不再扩大可见行。app realm 账号（B2–B4）默认授予 `app-user`（SELF、零菜单）；`miniapp` / `mobile-app` 可承载 admin / app 两域（`admin-mobile` 已不存在），但六档语义本身**不按 realm 分支**，realm 也不是 DataScope 谓词或 PG RLS 的策略维度；「app realm 是否需要独立数据面」仍未立项。不要假设 app 用户会自动获得与 admin 相同的可见面。

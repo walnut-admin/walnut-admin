@@ -226,7 +226,6 @@ export const BACKEND_API_BASE = `${BACKEND_ORIGIN}/${API_PREFIX}/v${API_VERSION}
  */
 export const DEVICE_COOKIE_NAME = WalnutAdminConstCookieKeys.DEVICE_ID
 export const CAPJS_COOKIE_NAME = WalnutAdminConstCookieKeys.CAPJS_TOKEN
-export const SIGN_TICKET_COOKIE_NAME = WalnutAdminConstCookieKeys.SIGN_TICKET
 export const RT_JTI_COOKIE_NAME = WalnutAdminConstCookieKeys.RT_JTI
 
 /**

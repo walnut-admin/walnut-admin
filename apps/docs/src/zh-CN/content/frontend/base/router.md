@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: frontend
+---
+
 # <WPageTitle></WPageTitle>
 
 ## 1. 全局路由配置模块

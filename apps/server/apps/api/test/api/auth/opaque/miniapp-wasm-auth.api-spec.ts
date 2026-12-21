@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
+import type { TestSessionKeyRegistration } from '../../helpers/sign-handshake'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
@@ -18,7 +19,7 @@ import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
 import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
-import { buildSignV2TestHeaders, solveCapChallenge } from '../../helpers/sign-handshake'
+import { buildSignV3TestHeaders, solveCapChallenge } from '../../helpers/sign-handshake'
 
 /**
  * 小程序 WXWebAssembly 适配后的真实 HTTP 认证闭环（CAP cap-wx + OPAQUE password）：
@@ -66,7 +67,6 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
       WalnutAdminConstCookieKeys.RT_JTI,
       WalnutAdminConstCookieKeys.CAPJS_TOKEN,
       WalnutAdminConstCookieKeys.DEVICE_ID,
-      WalnutAdminConstCookieKeys.SIGN_TICKET,
     ]
     const snapshot = keys.map((key) => [key, api.getCookie(key)] as const)
     for (const key of keys) api.dropCookie(key)
@@ -204,7 +204,7 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
     capToken: string,
     body?: unknown,
   ) {
-    const headers = miniappSignHeaders(method, path, auth.sessionKey, body)
+    const headers = await miniappV3Headers(method, path, auth.accessToken, body)
     return miniappRequest(method, path, body, {
       capToken,
       headers: {
@@ -214,20 +214,35 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
     })
   }
 
-  /** Sign v2 双因子签名头（固定 MINIAPP_SIGN_UA；X-Sign-Version:2 + v2.<kid>.<hmac>） */
-  function miniappSignHeaders(
+  /** 每个 AT 的 sk1 登记结果（null = 登记被拒 → 退回设备 pk1 的 v3-pre 头）。 */
+  const sessionKeyRegs = new Map<string, TestSessionKeyRegistration | null>()
+
+  async function registrationFor(accessToken: string): Promise<TestSessionKeyRegistration | null> {
+    if (sessionKeyRegs.has(accessToken)) return sessionKeyRegs.get(accessToken) ?? null
+    const reg = await api.ensureTestSessionKey(accessToken)
+    sessionKeyRegs.set(accessToken, reg)
+    return reg
+  }
+
+  /**
+   * Sign v3 请求头（v3-only）：已登记 sk1 → v3（canonical 含 sid）；登记被拒 → 设备 pk1 的
+   * v3-pre（canonical 含 deviceId）。UA 固定 MINIAPP_SIGN_UA。
+   */
+  async function miniappV3Headers(
     method: 'GET' | 'POST',
     path: string,
-    sessionKey: string,
+    accessToken: string,
     body?: unknown,
     options: { timestamp?: number; nonce?: string } = {},
-  ): Record<string, string> {
-    return buildSignV2TestHeaders({
+  ): Promise<Record<string, string>> {
+    const reg = await registrationFor(accessToken)
+    return buildSignV3TestHeaders({
       method,
       url: api.apiPath(path),
       ...(body === undefined ? {} : { body }),
-      sessionKey,
-      aesKey: api.handshakeAesKey,
+      ...(reg === null
+        ? { key: api.getTestPreAuthKey(), deviceId: api.deviceId }
+        : { key: reg.key, sid: reg.sid }),
       ...(options.timestamp === undefined ? {} : { timestamp: options.timestamp }),
       ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
       ua: MINIAPP_SIGN_UA,
@@ -400,11 +415,12 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
     })
 
     // 去掉 CAP token：post-auth CAP 仍要求标准 CAP（40116/40117），不因 header fallback 放行
+    const noCapHeaders = await miniappV3Headers('GET', '/auth/permissions', login.accessToken)
     const noCap = await withoutCookies(async () =>
       api.unsigned('GET', api.apiPath('/auth/permissions'), undefined, {
         ...rawHeaders(),
         authorization: `Bearer ${login.accessToken}`,
-        ...miniappSignHeaders('GET', '/auth/permissions', login.sessionKey),
+        ...noCapHeaders,
       }),
     )
     expect([

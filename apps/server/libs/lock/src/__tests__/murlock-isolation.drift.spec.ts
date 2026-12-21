@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
  * 1. 全仓真正的 murlock import 只落在 `libs/lock/`；
  * 2. `libs/lock` 内部也只有两个触碰点（适配器 + 模块），防止第三个文件悄悄进来；
  * 3. 注入 Symbol token 的地方必须带 `@Inject(WALNUT_ADMIN_LOCK)` —— Symbol 不是类，漏了装饰器 Nest 解析不出 provider，运行时才炸（类型系统看不见）；
- * 4. 消费方清单就是的迁移面（11 处；新增合法消费方时同步本清单），漏改一处会以「还在用 vendor」的形式留着。
+ * 4. 消费方清单就是的迁移面（12 处；新增合法消费方时同步本清单），漏改一处会以「还在用 vendor」的形式留着。
  * 扫描范围与 cwd 的口径同 `lib-registration.drift.spec.ts`：`pnpm --filter @walnut/server test` 的 cwd 是 `apps/server`。
  */
 
@@ -94,7 +94,7 @@ describe('d11 锁端口化：murlock 被收在 libs/lock 内部', () => {
     expect(missingInject).toEqual([])
   })
 
-  it('消费方清单是 12 处（D11 的迁移面；Round7 R2-B 增加 sign.service 设备级换钥锁）', () => {
+  it('消费方清单是 12 处（D11 的迁移面；Round7 R2-B 增加 sign.service；Round12 增加 session-key.service 的会话密钥锁；C3 删除 sign.guard 的旧 ticket 锁）', () => {
     const consumers = allFiles
       .filter((file) => !isInsideLockLib(file))
       .filter((file) => /@Inject\(\s*WALNUT_ADMIN_LOCK\s*\)/.test(textOf(file)))
@@ -103,10 +103,10 @@ describe('d11 锁端口化：murlock 被收在 libs/lock 内部', () => {
 
     expect(consumers).toEqual([
       'libs/app-domain/src/shared/area/area.service.ts',
+      'libs/auth/src/modules/session-key/session-key.service.ts',
       'libs/guards/src/guards/cap.guard.ts',
       'libs/guards/src/guards/device.guard.ts',
       'libs/guards/src/guards/lock.guard.ts',
-      'libs/guards/src/guards/sign.guard.ts',
       'libs/ip/src/ip.service.ts',
       'libs/security/src/risk/modules/device.service.ts',
       'libs/security/src/risk/modules/failedLogin.service.ts',

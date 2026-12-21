@@ -10,8 +10,8 @@ import {
  * 登录后带 AT + `x-device-id` 走 `challenge`（一次性 RSA-OAEP 挑战）→ 私钥解 nonce →
  * `initial` 登记公钥 → `aes-key` 取被设备公钥加密的 aesKey 信封 → 解出 aesKey。
  *
- * 旧 per-session signKey（`/security/sign/miniapp/key`）已彻底删除；后续 `signed()` 用
- * Sign v2（epoch HKDF：`walnut-reqsign-v2:req:<epoch>`）做双因子 HMAC。
+ * 旧 per-session signKey（`/security/sign/miniapp/key`）已彻底删除；`signed()` 走 v3-only：
+ * 先经真实 `challenge → PoP → register` 登记会话 sk1，再签 `v3.<sk1>.<sig>`。
  */
 export interface ServerE2eNativeSignMaterial {
   aesKey: string

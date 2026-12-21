@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { applyE2eGate } from './e2e-gate'
 
 /**
  * 真链路 DevTools 闭环（需显式开启）：
@@ -30,11 +31,15 @@ const reason = !ENABLED
     : !distReady
       ? '缺少 dist（先 build:weapp）'
       : null
-if (reason !== null) {
-  console.warn(`\n[miniapp:real-auth-e2e] 跳过：${reason}\n`)
-}
+// strict 下「未开启真实链路」也算 skip → fail（10 passed / 1 skipped 不能被当成全链通过）。
+const gate = applyE2eGate({
+  label: 'miniapp:real-auth-e2e',
+  skipReason: reason,
+  strictHint:
+    '真实 DevTools 链路必须同时满足：MINIAPP_REAL_AUTH_E2E=1、dist 含本地后端地址、后端 :3300 + DB/Redis；只跑 mock 冒烟时不要设 MINIAPP_E2E_REQUIRE=1。',
+})
 
-const suite = reason === null ? describe : describe.skip
+const suite = gate === 'skip' ? describe.skip : describe
 const SUITE_START = new Date(Date.now() - 60_000).toISOString()
 const EMAIL = `miniapp-wasm-e2e-${Date.now()}@example.com`
 const PASSWORD_SET = 'Wasm-E2E-Pass-2026!'

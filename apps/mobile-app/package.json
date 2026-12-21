@@ -19,7 +19,8 @@
     "types:check": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e:android": "maestro test test/maestro/home.yaml"
+    "test:e2e:android": "maestro test test/maestro/home.yaml",
+    "test:e2e:android:flow": "node test/e2e/mobile-v3-flow.ts"
   },
   "dependencies": {
     "@capacitor/android": "catalog:",
@@ -31,7 +32,10 @@
     "@walnut/client": "workspace:*",
     "@walnut/contract": "workspace:*",
     "@walnut/crypto-sdk": "workspace:*",
+    "@walnut/device-identity-sdk": "workspace:*",
+    "@walnut/error-presentation": "workspace:*",
     "@walnut/request": "workspace:*",
+    "@walnut/session-key-sdk": "workspace:*",
     "@walnut/sign-sdk": "workspace:*",
     "@walnut/storage-sdk": "workspace:*",
     "@walnut/utils": "workspace:*",

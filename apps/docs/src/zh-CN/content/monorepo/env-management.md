@@ -1,3 +1,10 @@
+---
+docType: reference
+owner: monorepo
+stability: iterating
+stabilityReason: 环境治理随工具链调整，页内含轮次与日期注记，待收口后转稳定
+---
+
 # 环境变量加密管理
 
 ## 概述

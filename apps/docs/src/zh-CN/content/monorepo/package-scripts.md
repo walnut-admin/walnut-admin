@@ -1,3 +1,10 @@
+---
+docType: reference
+owner: monorepo
+stability: iterating
+stabilityReason: 脚本与命令表仍在演进，页内含轮次与日期注记，待收口后转稳定
+---
+
 # package.json & Scripts
 
 ## 概述

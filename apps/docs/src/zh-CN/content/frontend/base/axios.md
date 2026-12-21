@@ -1,15 +1,20 @@
+---
+docType: reference
+owner: frontend
+---
+
 # <WPageTitle></WPageTitle>
 
 ## 一、分层：机制在包，策略在 admin
 
 请求层不在一个地方，**按「是不是业务策略」切开**：
 
-| 层         | 位置                                                | 职责                                                                                                                                                                                                                                                                                                 |
-| ---------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 机制层     | `packages/platform-any/http/src/`（`@walnut/http`） | `Axios` 类（`axios.create` + 拦截器挂载点）、adapter 链（id / cancel / cache / throttle）、`AxiosRequestConfig` 的机制字段增强。**不认识业务码**，也不 import 任何 workspace 包。2026-12-10 从 platform-web 上收 platform-any（[ADR 0041](../../adr/0041-http-uplift-to-platform-any.md)），三端共用 |
-| 应用策略层 | `apps/admin/src/utils/http/`                        | 实例构造与注册、URL 加解密、签名、token / cap token 刷新、错误提示、自愈重放、业务成功判据                                                                                                                                                                                                           |
+| 层         | 位置                                                | 职责                                                                                                                                                                                                                                                                        |
+| ---------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 机制层     | `packages/platform-any/http/src/`（`@walnut/http`） | `Axios` 类（`axios.create` + 拦截器挂载点）、adapter 链（id / cancel / cache / throttle）、`AxiosRequestConfig` 的机制字段增强。**不认识业务码**，也不 import 任何 workspace 包；位于 `platform-any`（[ADR 0041](../../adr/0041-http-uplift-to-platform-any.md)），三端共用 |
+| 应用策略层 | `apps/admin/src/utils/http/`                        | 实例构造与注册、URL 加解密、签名、token / cap token 刷新、错误提示、自愈重放、业务成功判据                                                                                                                                                                                  |
 
-`@walnut/http` 的定位与导出面见 [`packages/platform-any/http/README.md`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/http/README.md)（机制包只提供「怎么发请求」，不提供「发之前签什么、失败后怎么自愈」）。
+`@walnut/http` 的定位与导出面见 [`packages/platform-any/http/README.md`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/http/README.md)（机制包只提供「怎么发请求」，不提供「发送前签什么、失败后怎么自愈」）。
 
 ## 二、实例构造与取用
 
@@ -56,7 +61,7 @@
 
 `code === SUCCESS` 时先按 `_autoDecryptResponseData` 解密指定字段，再把 `data` 解包返回（调用方拿到的是业务 `data`，不是 `AxiosResponse`）。
 
-### 自愈分支（每个请求最多一次，flag 挂在本次消费的 config 副本上）
+### 自愈分支（每个请求最多一次，flag 挂在当前请求消费的 config 副本上）
 
 | 场景                                  | 行为                                                                                |
 | ------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -87,7 +92,7 @@
 | `cache`    | `method === 'get' && _cache` | LRU 复用响应 promise；`_cache_force_update` 强制新请求             |
 | `throttle` | `_throttle`（毫秒）          | 窗口内同 URL GET 复用同一 promise                                  |
 
-`composeAdapters` 用 `reduceRight` 叠在 axios 的 `fetch` adapter 上，装配顺序是 id → cancel → cache → throttle。**没有 retry / merge adapter**：两者在 2026-11 的死能力审计中删除（业务零使用，且 merge 的响应分发是占位逻辑、retry 会对非幂等请求重放）。
+`composeAdapters` 用 `reduceRight` 叠在 axios 的 `fetch` adapter 上，装配顺序是 id → cancel → cache → throttle。**没有 retry / merge adapter**：两者业务零使用，且 merge 的响应分发是占位逻辑、retry 会对非幂等请求重放。
 
 ## 七、自定义配置字段
 
@@ -127,9 +132,9 @@ export function helloAPI() {
 
 ## 九、小程序端：经 `@walnut/http` 复用实例与拦截器接缝
 
-微信小程序（`apps/miniapp`）**复用 `@walnut/http`**。2026-12-10 本包从 `platform-web` 上收到
-`platform-any`（[ADR 0041](../../adr/0041-http-uplift-to-platform-any.md)），`platform-mini` 的
-allow 表（`platform-mini` / `platform-any`）因此放行，`pnpm walnut boundaries` 绿。
+微信小程序（`apps/miniapp`）**复用 `@walnut/http`**（位于 `platform-any`，
+[ADR 0041](../../adr/0041-http-uplift-to-platform-any.md)）；`platform-mini` 的 allow 表
+（`platform-mini` / `platform-any`）因此放行，`pnpm walnut boundaries` 绿。
 
 小程序端的接缝只剩两段：
 

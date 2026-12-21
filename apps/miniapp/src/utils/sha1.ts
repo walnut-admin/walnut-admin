@@ -1,4 +1,4 @@
-import { utf8Bytes } from './hmac-sha256'
+import { utf8Bytes } from '@walnut/crypto-sdk'
 
 /**
  * 纯 JS SHA-1（返回大写 40 位十六进制），用于口令泄露检查的 k-anonymity 前缀。

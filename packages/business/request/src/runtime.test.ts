@@ -403,6 +403,29 @@ describe('runtime：40101 / 40120 刷新重放与每类一次预算', () => {
     expect(h.effects.notify).not.toHaveBeenCalled()
   })
 
+  it('刷新失败 40102 + meta.revokeReason → onSessionExpired 原样透传 meta', async () => {
+    const h = createHarness()
+    vi.mocked(h.session.refresh).mockRejectedValueOnce(
+      new BusinessRequestError({
+        code: 40102,
+        msg: 'rt expired',
+        meta: { revokeReason: 'forceQuitOnline' },
+        kind: 'session-terminal',
+      }),
+    )
+    const error = await expectThrow(h.runtime.interpret(envelope(40101), context()))
+    expect(error.code).toBe(40102)
+    expect(error.sessionEnded).toBe(true)
+    expect(h.effects.onSessionExpired).toHaveBeenCalledTimes(1)
+    expect(h.effects.onSessionExpired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: 'refresh-expired',
+        code: 40102,
+        meta: { revokeReason: 'forceQuitOnline' },
+      }),
+    )
+  })
+
   it('刷新失败 40121 → 终态 + revoke（单飞，revoke once）', async () => {
     const h = createHarness()
     vi.mocked(h.session.refresh).mockRejectedValueOnce(
@@ -559,6 +582,137 @@ describe('runtime：40112 / 40113 签名重放与耗尽', () => {
     expect(error.kind).toBe('prepare')
     expect(error.message).toBe('signKey service down')
     expect(h.effects.notify).not.toHaveBeenCalled()
+  })
+})
+
+describe('runtime：Sign v3 40125–40129（sessionKey / resign / terminal / business / reserved 40129）', () => {
+  const V3 = {
+    required: Code.UNAUTHORIZED_SESSION_KEY_REQUIRED,
+    invalid: Code.UNAUTHORIZED_SESSION_KEY_INVALID,
+    revoked: Code.UNAUTHORIZED_SESSION_KEY_REVOKED,
+    challengeInvalid: Code.UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID,
+    unsupported: Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED,
+  } as const
+
+  it('40125 → sessionKeyHeal.ensure() 一次 → replay(sessionKey)；不失效 v2 材料、不 notify', async () => {
+    const ensure = vi.fn(async () => undefined)
+    const h = createHarness({ runtime: { sessionKeyHeal: { ensure } } })
+    const out = expectReplay(await h.runtime.interpret(envelope(V3.required), context()))
+    expect(out.kind).toBe('sessionKey')
+    expect(out.state.attempts.sessionKey).toBe(1)
+    expect(ensure).toHaveBeenCalledTimes(1)
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.effects.notify).not.toHaveBeenCalled()
+  })
+
+  it('持久 40125：ensure 只 1 次；耗尽不清态，notify 一次 + 抛错（kind=session-key）', async () => {
+    const ensure = vi.fn(async () => undefined)
+    const h = createHarness({ runtime: { sessionKeyHeal: { ensure } } })
+    const first = expectReplay(await h.runtime.interpret(envelope(V3.required), context()))
+    const error = await expectThrow(
+      h.runtime.interpret(envelope(V3.required), context({ state: first.state })),
+    )
+    expect(error.code).toBe(V3.required)
+    expect(error.kind).toBe('session-key')
+    expect(ensure).toHaveBeenCalledTimes(1)
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.onSessionExpired).not.toHaveBeenCalled()
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('40125 无 sessionKeyHeal 端口 → 不 ensure v2 材料、不重放、notify 一次', async () => {
+    const h = createHarness()
+    const error = await expectThrow(h.runtime.interpret(envelope(V3.required), context()))
+    expect(error.code).toBe(V3.required)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('40126 → 只重签一次（resign）；不 invalidate / 不 ensure 材料 / 不 notify；耗尽只 notify、不清态', async () => {
+    const h = createHarness()
+    const first = expectReplay(await h.runtime.interpret(envelope(V3.invalid), context()))
+    expect(first.kind).toBe('resign')
+    expect(first.state.attempts.resign).toBe(1)
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.effects.notify).not.toHaveBeenCalled()
+
+    const error = await expectThrow(
+      h.runtime.interpret(envelope(V3.invalid), context({ state: first.state })),
+    )
+    expect(error.code).toBe(V3.invalid)
+    expect(error.kind).toBe('signature')
+    expect(h.counters.invalidations).toBe(0)
+    expect(h.counters.ensures).toEqual([])
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.onSessionExpired).not.toHaveBeenCalled()
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('请求级 retry 可收窄 v3 自愈：retry.resign=0 时 40126 不重放', async () => {
+    const h = createHarness()
+    const error = await expectThrow(
+      h.runtime.interpret(envelope(V3.invalid), context({ policy: { retry: { resign: 0 } } })),
+    )
+    expect(error.code).toBe(V3.invalid)
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('40127 → 终态 endReason=session-key-revoked（revoke=false）清态一次；不 notify', async () => {
+    const h = createHarness()
+    const error = await expectThrow(h.runtime.interpret(envelope(V3.revoked), context()))
+    expect(error.code).toBe(V3.revoked)
+    expect(error.kind).toBe('session-terminal')
+    expect(h.counters.clears).toBe(1)
+    expect(h.revoke).not.toHaveBeenCalled()
+    expect(h.effects.onSessionExpired).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'session-key-revoked' }),
+    )
+    expect(h.effects.notify).not.toHaveBeenCalled()
+  })
+
+  it('40127 rotation_in_progress → business（V3R-02）：不清会话 / 不 revoke / 不触发终态；notify 一次 + 抛错', async () => {
+    const h = createHarness()
+    const error = await expectThrow(
+      h.runtime.interpret(
+        envelope(V3.revoked, { meta: { reason: 'rotation_in_progress' } }),
+        context({ state: sentState() }),
+      ),
+    )
+    expect(error.code).toBe(V3.revoked)
+    expect(error.meta).toEqual({ reason: 'rotation_in_progress' })
+    expect(error.kind).toBe('business')
+    expect(h.counters.clears).toBe(0)
+    expect(h.revoke).not.toHaveBeenCalled()
+    expect(h.effects.onSessionExpired).not.toHaveBeenCalled()
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('40127 key_state_revoked（显式 reason）/ 缺 reason → 仍 terminal 清态', async () => {
+    for (const meta of [{ reason: 'key_state_revoked' }, undefined]) {
+      const h = createHarness()
+      const error = await expectThrow(
+        h.runtime.interpret(envelope(V3.revoked, meta === undefined ? {} : { meta }), context()),
+      )
+      expect(error.kind).toBe('session-terminal')
+      expect(h.counters.clears).toBe(1)
+      expect(h.effects.onSessionExpired).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: 'session-key-revoked' }),
+      )
+    }
+  })
+
+  it('40128 → business：不重放 / 不清态，notify 一次 + 抛错', async () => {
+    const h = createHarness()
+    const error = await expectThrow(h.runtime.interpret(envelope(V3.challengeInvalid), context()))
+    expect(error.code).toBe(V3.challengeInvalid)
+    expect(error.kind).toBe('business')
+    expect(h.counters.clears).toBe(0)
+    expect(h.effects.notify).toHaveBeenCalledTimes(1)
   })
 })
 

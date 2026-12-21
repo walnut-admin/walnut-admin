@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { isExportKey } from '@walnut/sign-sdk'
+import { isExportKey } from '@walnut/crypto-sdk'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { commitAdminLoginExportKey, resolveLoginExportKey } from '../login-export-key'
 

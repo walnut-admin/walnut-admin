@@ -178,6 +178,11 @@ jobs:
       - name: Doc budget check
         run: pnpm walnut lint:doc-budget
 
+      # 文档规范（按 docType 判现行 / 冻结）：历史字眼 / 段落墙 / 巨表 / 页长 / 代码块 / 可达性。
+      # 存量在 baseline 里，只挡**新增**违规；收紧用 `pnpm walnut lint:doc-norm --write-baseline`。
+      - name: Doc norm check
+        run: pnpm walnut lint:doc-norm
+
       # 注释里的 emoji 在非 UTF-8 代码页下必然乱码，也会污染 diff 与日志。ESLint 那条规则够不着
       # workflow / .gitignore / .toml / nginx .conf 这些文件，所以另有一条跨文件类型的门禁；
       # 常驻上下文文档走更严的一档（任意位置，不只注释）。
@@ -284,6 +289,37 @@ jobs:
       # 才发现 fixed 组锁步失败（那时 tag 与镜像已经在路上）。
       - name: Workspace version lockstep (pnpm change check)
         run: pnpm change check
+
+  # ---------- miniapp 真实编译 headless runtime（PR 门禁）----------
+  # `test:runtime` = 真实 weapp-vite 编译产物 + @mpcore/test 模拟器（不需要 DevTools / DB / Redis /
+  # secrets，fork PR 也能跑）。vitest globalSetup 只编译一次产物（apps/miniapp/test/runtime/harness.ts），
+  # 覆盖登录握手、MFA、密码、资料、R2-B 恢复、Sign v3；失败即红，不 retry。
+  # 真 DevTools 的 `test:weapp` 需要本机工具链，仍走自托管 / pre-release，不在这个 job。
+  miniapp-runtime:
+    name: Miniapp runtime (real build + headless)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.24.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # fresh checkout 没有 workspace 包的 dist；runtime 编译要解析 @walnut/* 的构建产物。
+      # 只构建 miniapp 的上游依赖（不构建 miniapp 自身，test:runtime 会做真实构建）。
+      - name: Build miniapp dependencies
+        run: pnpm exec turbo run build --filter=@walnut/miniapp^...
+
+      - name: Miniapp runtime (weapp-vite build + headless)
+        working-directory: apps/miniapp
+        run: pnpm test:runtime
 
   build:
     name: Build (server + shared packages, admin if secrets available)
@@ -423,8 +459,8 @@ jobs:
       # openapi:export 运行时 require("@walnut/contract") 与（U3 起）"@walnut/utils/object-paths"
       # —— 两个 workspace 包的 dist 不进 git、install 也不生成，必须显式构建
       # （build job 由 turbo 的 dependsOn ^build 顺带做了，这里单独点名这两个）。
-      - name: Build workspace runtime deps (contract / utils)
-        run: pnpm exec turbo run build --filter=@walnut/contract --filter=@walnut/utils
+      - name: Build workspace runtime deps (contract / utils / sign-sdk / crypto-sdk)
+        run: pnpm exec turbo run build --filter=@walnut/contract --filter=@walnut/utils --filter=@walnut/sign-sdk --filter=@walnut/crypto-sdk
 
       # openapi:export 读 apps/server/env-local/.env.development（ConfigModule 定位），
       # 与 ci.yml 的 build job 同一条解密通道；fork PR 没有 secrets → 跳过整段。
@@ -706,3 +742,40 @@ jobs:
       - name: Note skipped server e2e
         if: env.DOTENVX_KEYS == ''
         run: echo "::notice::未配置 ENV_KEYS secret，跳过真实 server e2e（observe / entry / all / default-deny / admin-native，fork PR）；合并前请在受信环境跑 pnpm -C apps/server test:server:e2e 与各 test:server:e2e:<mode> 专用脚本"
+
+  # ---------- E2E affected 计划摘要（PR，非阻塞）----------
+  # `apps/e2e` 的 `e2e:affected --json` 只做 git diff + 纯映射规则（不抢锁 / 不跑 Playwright / 不碰 DB），
+  # 这里把「本次 PR 改动会影响哪些 E2E project」贴到 job summary，作为审阅提示。
+  # 非阻塞：`continue-on-error: true`；不改变 nightly 的 E2E 触发，也不替代它。
+  # `affected.ts` 的 --json 路径不 import env.ts（故无需 pnpm install / build），只需 Node 24 原生跑 TS。
+  e2e-affected:
+    name: E2E affected plan (advisory)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # base...HEAD 的 merge-base 需要完整历史
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.24.0
+
+      - name: Compute affected E2E plan (advisory)
+        working-directory: apps/e2e
+        run: |
+          set -euo pipefail
+          node scripts/affected.ts --base "${{ github.event.pull_request.base.sha }}" --json > affected-plan.json
+          {
+            echo '## E2E affected plan（非阻塞提示）'
+            echo ''
+            echo '仅提示本次 PR 改动按 apps/e2e/scripts/affected-plan.ts 会命中哪些 E2E project；'
+            echo '**不执行** E2E（全量仍由 nightly 负责），也不阻塞合并。'
+            echo ''
+            echo '```json'
+            cat affected-plan.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

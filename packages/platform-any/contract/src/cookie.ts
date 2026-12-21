@@ -12,8 +12,6 @@ export const WalnutAdminConstCookieKeys = {
   CAPJS_TOKEN: 'CAPJS_TOKEN',
   /** Refresh token JTI (JWT ID) */
   RT_JTI: 'RT_JTI',
-  /** Request signature ticket */
-  SIGN_TICKET: 'SIGN_TICKET',
 } as const
 
 /**

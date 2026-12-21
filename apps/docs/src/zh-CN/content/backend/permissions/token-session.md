@@ -1,3 +1,10 @@
+---
+docType: reference
+owner: auth
+stability: iterating
+stabilityReason: Token 与会话随 v3 会话密钥演进，页内含轮次与日期注记，待收口后转稳定
+---
+
 # Token 与会话
 
 > **定位**：解释 AT/RT 的职责边界、登录会话键、刷新轮换与登出/踢人时到底撤销了什么。

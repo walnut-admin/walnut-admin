@@ -38,7 +38,6 @@ import {
   resolveMfaDecision,
   resolveObligationDecision,
   resolveRegistration,
-  resolveSignChannelMode,
   toPolicySnapshot,
 } from './auth-policy.resolver'
 
@@ -222,12 +221,12 @@ export interface IWalnutAdminAuthCapDecision extends IWalnutAdminAuthObligationD
 }
 
 /**
- * Sign 义务决策。`mode='session'` 是已退役的 native per-session signKey 通道，仅保留类型
- * 兼容；`resolveSignChannelMode` 不再返回它（四端统一 `anonymous` = browser-style 分支）。
+ * Sign 义务决策。四端统一 browser-style 请求签名（`mode='anonymous'` 是历史命名，不再是
+ * 旧 native per-session signKey 通道；v1 / 旧头 / 旧通道已删除）。
  */
 export interface IWalnutAdminAuthSignDecision extends IWalnutAdminAuthObligationDecisionBase {
   requireSign: boolean
-  mode: 'anonymous' | 'session'
+  mode: 'anonymous'
   source: 'endpoint-free' | 'postman' | 'client-policy' | 'native-pre-auth'
 }
 
@@ -1015,7 +1014,6 @@ export class AuthPolicyService {
     const clientType = subject?.clientType ?? preAuthTarget?.clientType ?? DefaultClientType
     const realm = subject?.realm ?? preAuthTarget?.realm ?? Realm.ADMIN
     const meta = await this.readPolicyMeta(realm, clientType)
-    const signMode = resolveSignChannelMode(clientType)
     const obligation = resolveObligationDecision({
       realm,
       clientType,
@@ -1028,7 +1026,6 @@ export class AuthPolicyService {
         obligation.required,
         'client-policy',
         obligation.source === 'policy-failure' ? 'policy_read_failed' : 'allowed',
-        signMode,
         meta === null ? undefined : policyVersionOf(meta.meta),
       )
     }
@@ -1037,7 +1034,6 @@ export class AuthPolicyService {
       false,
       'client-policy',
       'client_policy',
-      signMode,
       meta === null ? undefined : policyVersionOf(meta.meta),
     )
   }
@@ -1198,9 +1194,9 @@ export class AuthPolicyService {
     requireSign: boolean,
     source: IWalnutAdminAuthSignDecision['source'],
     reason: WalnutAdminAuthObligationReason,
-    mode: 'anonymous' | 'session' = 'anonymous',
     policyVersion = 'n/a',
   ): IWalnutAdminAuthSignDecision {
+    const mode = 'anonymous' as const
     const obligations: IWalnutAdminAuthObligation[] = requireSign ? [{ type: 'sign', mode }] : []
 
     return {

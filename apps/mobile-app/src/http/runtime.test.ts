@@ -10,15 +10,14 @@ import {
   randomBytes,
 } from 'node:crypto'
 import { createServer } from 'node:http'
-import { buildSignV2Raw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createDeviceApi } from '@/api/device'
 import { createMfaApi } from '@/api/mfa'
 import { createOtpApi } from '@/api/otp'
 import { createSessionApi } from '@/api/session'
-import { accessTokenFor } from '@/http/__tests__/test-utils'
 import { createSessionStore } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
+import { makeAccessToken } from '@/test-support'
 import { resolveMfaVerifyTransition } from '@/views/login/login-flow'
 import { MobileRealmEndpointError } from './clientType'
 import { createFetchHttpClient } from './fetch-client'
@@ -74,12 +73,15 @@ function realmFromIdentifier(value: unknown): RuntimeRealm {
   return value === 'admin@example.com' ? 'admin' : 'app'
 }
 
+const TEST_SID = 'a'.repeat(32)
+
 function issueAccessToken(realm: RuntimeRealm, userName?: string): string {
-  return accessTokenFor({
-    clientType: 'mobile-app',
+  return makeAccessToken({
+    ct: 'mobile-app',
     realm,
     ...(userName === undefined ? {} : { userName }),
     expSeconds: RUNTIME_EXP_SECONDS,
+    sid: TEST_SID,
   })
 }
 
@@ -105,10 +107,12 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
   let failNextSignature = false
   let missingPubKeyOnce = false
   let missingAesKeyOnce = false
+  let registeredSessionKid: string | null = null
 
   /**
-   * 高价值响应签名（`X-Response-Sign`，v2 dual-factor）：与 `@walnut/request/response-sign` 同公式，
-   * 模拟真实服务端在成功响应上签发（客户端默认 enforce 会验签）。仅当本次请求是 v2 签名信封时签。
+   * 高价值响应签名（`X-Response-Sign`，**v3-only**）：与 `@walnut/request/response-sign` 同公式，
+   * 模拟真实服务端在成功响应上签发（客户端默认 enforce 会验签）。仅当本次请求是 v3 签名信封时签；
+   * 响应 kid = `e<floor(X-Timestamp / 12h)>`，raw 绑定 METHOD + 归一化业务 path + nonce + status + bodyHash。
    */
   function signResponseHeader(
     record: RuntimeRequest,
@@ -117,9 +121,11 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
   ): string | null {
     const sign = header(record.headers, 'x-sign')
     const nonce = header(record.headers, 'x-nonce')
-    const kid = /^v2\.(e\d+)\.[0-9a-f]{64}$/.exec(sign)?.[1]
-    if (kid === undefined || nonce === '' || currentAesKey === '') return null
-    const epoch = Number(kid.slice(1))
+    if (!/^v3\.(?:sk1|pk1)-[\w-]{16}\.[\w-]{86}$/.test(sign)) return null
+    const timestamp = Number(header(record.headers, 'x-timestamp'))
+    if (!Number.isFinite(timestamp) || nonce === '' || currentAesKey === '') return null
+    const epoch = Math.floor(timestamp / (12 * 60 * 60 * 1000))
+    const kid = `e${epoch}`
     const sessionKeyHash = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
     const key = Buffer.from(
       hkdfSync(
@@ -131,10 +137,15 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
       ),
     )
     const bodyHash = createHash('sha256').update(bodyText, 'utf8').digest('hex')
+    const method = record.method.toUpperCase()
+    const path = (record.url.split('?')[0] ?? '/').replace(/^\/w\/v1/, '').toLowerCase() || '/'
     const raw =
-      `resp-v2\n${Buffer.byteLength(nonce, 'utf8')}:${nonce}\n` +
-      `${Buffer.byteLength(String(status), 'utf8')}:${status}\n64:${bodyHash}\n`
-    return `v2.${kid}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
+      `resp-v3\n${Buffer.byteLength(method, 'utf8')}:${method}\n` +
+      `${Buffer.byteLength(path, 'utf8')}:${path}\n` +
+      `${Buffer.byteLength(nonce, 'utf8')}:${nonce}\n` +
+      `${Buffer.byteLength(String(status), 'utf8')}:${status}\n` +
+      `${Buffer.byteLength(bodyHash, 'utf8')}:${bodyHash}\n`
+    return `v3.${kid}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
   }
 
   /** 成功信封 + 带签响应（仅白名单端点用；错误壳仍走 `sendJson`，不签）。 */
@@ -154,6 +165,7 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
   }
 
   function resetServerState(): void {
+    registeredSessionKid = null
     requests.length = 0
     realmByRefreshToken.clear()
     currentRtByRealm.clear()
@@ -178,9 +190,11 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     )
   }
 
-  /** 与 server SignGuard v2 / `@walnut/utils/sign-raw` 同源的验签（v2 信封 + rawBody hash）。 */
+  /**
+   * 请求签 v3-only（fake server 只校验形态与窗口；真实 ECDSA 验签在 server / API spec）：
+   * X-Sign-Version 只收 3；sk1-/pk1- 信封；X-Timestamp 在窗内；X-Nonce 32 hex；旧头拒绝。
+   */
   function verifyBrowserSignature(record: RuntimeRequest): boolean {
-    // 旧 native signKey 头一律拒绝（不解析、不回落）。
     if (
       header(record.headers, 'x-sign-key-id') !== '' ||
       header(record.headers, 'x-sign-mode') !== ''
@@ -189,50 +203,14 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     }
     if (header(record.headers, 'x-device-id') !== DEVICE_ID) return false
     if (header(record.headers, 'cookie') !== '') return false
-    const sign = header(record.headers, 'x-sign')
-    if (header(record.headers, 'x-sign-version') !== '2') return false
-    const envelope = /^v2\.(e\d+)\.([0-9a-f]{64})$/.exec(sign)
-    if (envelope === null) return false
-    const kid = envelope[1]!
-    const hmacHex = envelope[2]!
+    if (header(record.headers, 'x-sign-version') !== '3') return false
+    if (!/^v3\.(?:sk1|pk1)-[\w-]{16}\.[\w-]{86}$/.test(header(record.headers, 'x-sign')))
+      return false
     const timestamp = Number(header(record.headers, 'x-timestamp'))
     const age = Date.now() - timestamp
     if (!Number.isFinite(timestamp) || age > 120_000 || age < -60_000) return false
     const nonce = header(record.headers, 'x-nonce')
-    if (!/^[0-9a-f]{32}$/i.test(nonce)) return false
-    const epoch = Math.floor(timestamp / (12 * 60 * 60 * 1000))
-    if (kid !== `e${epoch}`) return false
-
-    const pathWithQuery = record.url.replace('/w/v1', '')
-    const qIndex = pathWithQuery.indexOf('?')
-    const path = qIndex === -1 ? pathWithQuery : pathWithQuery.slice(0, qIndex)
-    const query = qIndex === -1 ? undefined : pathWithQuery.slice(qIndex + 1)
-    const wireBody = record.rawBody === '' ? null : record.rawBody
-    const raw = buildSignV2Raw({
-      method: record.method,
-      path,
-      ...(query === undefined ? {} : { query }),
-      ...(wireBody === null ? {} : { contentType: 'application/json' }),
-      bodySha256Hex: createHash('sha256')
-        .update(wireBody ?? '', 'utf8')
-        .digest('hex'),
-      timestamp,
-      nonce,
-      kid,
-      ua: MINIAPP_SIGN_UA,
-    })
-    const sessionKeyHash = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
-    const derived = Buffer.from(
-      hkdfSync(
-        'sha256',
-        sessionKeyHash,
-        Buffer.from(currentAesKey, 'utf8'),
-        Buffer.from(`walnut-reqsign-v2:req:${epoch}`, 'utf8'),
-        32,
-      ),
-    )
-    const expected = createHmac('sha256', derived).update(raw, 'utf8').digest('hex')
-    return hmacHex === expected
+    return /^[0-9a-f]{32}$/.test(nonce)
   }
 
   /** 用当前已登记的设备公钥封一个 v1 响应信封（`{cipher, key}` → base64(JSON)）。 */
@@ -404,6 +382,75 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
         return
       }
 
+      // ---- 会话 P-256（Sign v3）：真实客户端登录后 ensureSessionKeyAfterLogin 调此处 ----
+      if (
+        path === '/w/v1/auth/session-key/challenge' ||
+        path === '/w/v1/auth/session-key/register' ||
+        path === '/w/v1/auth/session-key/status'
+      ) {
+        if (header(record.headers, 'authorization') !== `Bearer ${currentAt}`) {
+          sendJson(res, { code: 40101, msg: 'access token expired', data: null }, 401)
+          return
+        }
+      }
+      if (record.method === 'POST' && path === '/w/v1/auth/session-key/challenge') {
+        const payload = body as { purpose?: string } | undefined
+        const issuedAt = Date.now()
+        sendJson(res, {
+          code: 20000,
+          msg: 'ok',
+          data: {
+            challengeId: `sc_${'a'.repeat(32)}`,
+            challenge: 'A'.repeat(43),
+            purpose: payload?.purpose ?? 'register',
+            sid: TEST_SID,
+            userId: 'user-1',
+            deviceId: DEVICE_ID,
+            issuedAt,
+            expiresAt: issuedAt + 120_000,
+          },
+        })
+        return
+      }
+      if (record.method === 'POST' && path === '/w/v1/auth/session-key/register') {
+        const payload = body as { kid?: string } | undefined
+        registeredSessionKid = typeof payload?.kid === 'string' ? payload.kid : null
+        sendJson(res, {
+          code: 20000,
+          msg: 'ok',
+          data: {
+            sid: TEST_SID,
+            kid: registeredSessionKid,
+            alg: 'ES256',
+            state: 'active',
+            registeredAt: Date.now(),
+          },
+        })
+        return
+      }
+      if (record.method === 'GET' && path === '/w/v1/auth/session-key/status') {
+        const active = registeredSessionKid !== null
+        sendJson(res, {
+          code: 20000,
+          msg: 'ok',
+          data: {
+            key: {
+              state: active ? 'active' : 'none',
+              activeKid: active ? registeredSessionKid : null,
+              alg: active ? 'ES256' : null,
+              registeredAt: active ? Date.now() : null,
+              previousKid: null,
+              previousRetireAt: null,
+            },
+            registration: active
+              ? { allowed: false, reason: 'already_registered' }
+              : { allowed: true, reason: 'fresh_login_ok' },
+            signVersions: { accepted: [3], recommended: 3, required: true },
+          },
+        })
+        return
+      }
+
       // ---- 已登录业务端点（四端统一 browser-style 双因子验签）----
       if (record.method === 'GET' && path === '/w/v1/system/user/me') {
         if (missingPubKeyOnce) {
@@ -534,9 +581,11 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     resetServerState()
     const storage = createMemoryStorage()
     const store = createSessionStore(storage)
+    const keyStorage = createMemoryStorage()
     const client = createFetchHttpClient({
       baseURL,
       sessionStore: store,
+      sessionKeyStorage: keyStorage,
       language: () => 'zh_CN',
     })
     const identity = { clientType: 'mobile-app' } as const
@@ -557,6 +606,7 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
       identifier: 'Admin@Example.com',
       verifyCode: '123456',
     })
+    await client.ensureSessionKeyAfterLogin()
     expect(session.userName).toBe('admin-user')
     expect(store.getSession()).toMatchObject({
       refreshToken: 'rt-login-admin',
@@ -573,6 +623,7 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     const coldClient = createFetchHttpClient({
       baseURL,
       sessionStore: coldStore,
+      sessionKeyStorage: keyStorage,
       language: () => 'zh_CN',
     })
 
@@ -596,8 +647,8 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     const meCall = requests.find((request) => request.url === '/w/v1/system/user/me')!
     expect(header(meCall.headers, 'x-sign-mode')).toBe('')
     expect(header(meCall.headers, 'x-sign-key-id')).toBe('')
-    expect(header(meCall.headers, 'x-sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
-    expect(header(meCall.headers, 'x-sign-version')).toBe('2')
+    expect(header(meCall.headers, 'x-sign')).toMatch(/^v3\.sk1-[\w-]{16}\.[\w-]{86}$/)
+    expect(header(meCall.headers, 'x-sign-version')).toBe('3')
     expect(header(meCall.headers, 'x-device-id')).toBe(DEVICE_ID)
     expect(header(meCall.headers, 'x-client-type')).toBe('mobile-app')
     expect(header(meCall.headers, 'cookie')).toBe('')
@@ -647,6 +698,7 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
 
     await otp.send({ type: 'sms', identifier: '13800138000' })
     await otp.login({ type: 'sms', identifier: '13800138000', verifyCode: '123456' })
+    await client.ensureSessionKeyAfterLogin()
 
     const verifyCall = requests.find((request) => request.url === '/w/v1/auth/otp/verify')!
     expect(header(verifyCall.headers, 'x-client-type')).toBe('mobile-app')
@@ -693,6 +745,7 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     const mfa = createMfaApi({ client, store, identity })
 
     await otp.login({ type: 'email', identifier: 'admin@example.com', verifyCode: '123456' })
+    await client.ensureSessionKeyAfterLogin()
     expect(store.getSession()?.refreshToken).toBe('rt-login-admin')
     const flushCallsAfterLogin = flush.mock.calls.length
 
@@ -709,8 +762,8 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     expect(header(verifyCall.headers, 'cookie')).toBe('')
     expect(header(verifyCall.headers, 'x-sign-mode')).toBe('')
     expect(header(verifyCall.headers, 'x-sign-key-id')).toBe('')
-    expect(header(verifyCall.headers, 'x-sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
-    expect(header(verifyCall.headers, 'x-sign-version')).toBe('2')
+    expect(header(verifyCall.headers, 'x-sign')).toMatch(/^v3\.sk1-[\w-]{16}\.[\w-]{86}$/)
+    expect(header(verifyCall.headers, 'x-sign-version')).toBe('3')
     expect(verifyCall.body).toEqual({ code: '123456', trusted: true })
 
     // 验证失败（40115）：保留会话，留在 MFA 步骤重试（此时握手材料 / aesKey 已验证可复用）。
@@ -747,14 +800,16 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     const device = createDeviceApi({ client, store })
     const otp = createOtpApi({ client, store, identity, device })
     await otp.login({ type: 'email', identifier: 'admin@example.com', verifyCode: '123456' })
+    await client.ensureSessionKeyAfterLogin()
 
     // 模拟服务端判定旧 AT 已过期：currentAt 指向另一个新 AT（旧 AT 的 40101 由业务入口返回，
     // 而 /sign/* 是 optional JWT，会把旧 AT 当匿名 → 40605，需要握手侧先 refresh）。
-    currentAt = accessTokenFor({
-      clientType: 'mobile-app',
+    currentAt = makeAccessToken({
+      ct: 'mobile-app',
       realm: 'admin',
       userName: 'admin-user',
       expSeconds: RUNTIME_EXP_SECONDS - 10,
+      sid: TEST_SID,
     })
 
     await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({
@@ -782,6 +837,7 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     const device = createDeviceApi({ client, store })
     const otp = createOtpApi({ client, store, identity, device })
     await otp.login({ type: 'email', identifier: 'admin@example.com', verifyCode: '123456' })
+    await client.ensureSessionKeyAfterLogin()
 
     failNextSignature = true
     await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({
@@ -806,6 +862,7 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     const device = createDeviceApi({ client, store })
     const otp = createOtpApi({ client, store, identity, device })
     await otp.login({ type: 'email', identifier: 'admin@example.com', verifyCode: '123456' })
+    await client.ensureSessionKeyAfterLogin()
 
     // 首次业务请求：握手先完成（challenge/initial/aes-key），随后服务端「刚好」丢了公钥 → 40012。
     missingPubKeyOnce = true
@@ -832,6 +889,7 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     const device = createDeviceApi({ client, store })
     const otp = createOtpApi({ client, store, identity, device })
     await otp.login({ type: 'email', identifier: 'admin@example.com', verifyCode: '123456' })
+    await client.ensureSessionKeyAfterLogin()
 
     missingAesKeyOnce = true
     await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({

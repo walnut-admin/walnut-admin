@@ -191,6 +191,13 @@ describe('authRequestOriginGuard', () => {
         deviceId: string
         clientType: string
       }>
+      getRefreshSessionOwnerIncludingRevoked?: (jti: string) => Promise<
+        | {
+            deviceId: string
+            clientType: string
+          }
+        | undefined
+      >
     },
   ) {
     return new AuthRequestOriginGuard(
@@ -210,6 +217,7 @@ describe('authRequestOriginGuard', () => {
     loopbackOrigin?: string
     deviceId?: string
     refreshToken?: string
+    bodyRefreshToken?: string
   }) {
     return {
       switchToHttp: () => ({
@@ -228,6 +236,9 @@ describe('authRequestOriginGuard', () => {
               : { 'x-walnut-loopback-origin': request.loopbackOrigin }),
           },
           protocol: request.protocol,
+          ...(request.bodyRefreshToken === undefined
+            ? {}
+            : { body: { refreshToken: request.bodyRefreshToken } }),
         }),
       }),
     } as never
@@ -354,5 +365,128 @@ describe('authRequestOriginGuard', () => {
         }),
       ),
     ).resolves.toBe(true)
+  })
+
+  it('已撤销原生 RT（x-refresh-token 头）+ 合法 x-device-id + miniapp 行 + servicewechat Referer → 放行（后续 refresh guard 回 40102+meta）', async () => {
+    const guard = createGuard(ALLOW_ORIGINS, {
+      getRefreshSessionOwner: async () => {
+        throw new Error('revoked')
+      },
+      getRefreshSessionOwnerIncludingRevoked: async () => ({
+        deviceId: VERIFIED_DEVICE_ID,
+        clientType: 'miniapp',
+      }),
+    })
+
+    await expect(
+      guard.canActivate(
+        contextOf({
+          deviceId: VERIFIED_DEVICE_ID,
+          refreshToken: 'revoked-rt-jti',
+          referer: 'https://servicewechat.com/wx9028775f9f42e6aa/devtools/page-frame.html',
+          origin: 'https://servicewechat.com',
+          host: 'api.example.com',
+          protocol: 'https',
+        }),
+      ),
+    ).resolves.toBe(true)
+  })
+
+  it('已撤销原生 RT（body RT）+ mobile-app 行 + servicewechat Referer → 放行（移动端回归）', async () => {
+    const guard = createGuard(ALLOW_ORIGINS, {
+      getRefreshSessionOwner: async () => {
+        throw new Error('revoked')
+      },
+      getRefreshSessionOwnerIncludingRevoked: async () => ({
+        deviceId: VERIFIED_DEVICE_ID,
+        clientType: 'mobile-app',
+      }),
+    })
+
+    await expect(
+      guard.canActivate(
+        contextOf({
+          deviceId: VERIFIED_DEVICE_ID,
+          bodyRefreshToken: 'revoked-mobile-rt-jti',
+          referer: 'https://servicewechat.com/wx9028775f9f42e6aa/devtools/page-frame.html',
+          host: 'api.example.com',
+          protocol: 'https',
+        }),
+      ),
+    ).resolves.toBe(true)
+  })
+
+  it('已撤销原生 RT：缺 header/body RT（仅 cookie 场景）→ 跨站仍 40000', async () => {
+    const guard = createGuard(ALLOW_ORIGINS, {
+      getRefreshSessionOwner: async () => {
+        throw new Error('revoked')
+      },
+      getRefreshSessionOwnerIncludingRevoked: async () => ({
+        deviceId: VERIFIED_DEVICE_ID,
+        clientType: 'miniapp',
+      }),
+    })
+
+    await expect(
+      guard.canActivate(
+        contextOf({
+          deviceId: VERIFIED_DEVICE_ID,
+          referer: 'https://servicewechat.com/wx9028775f9f42e6aa/page-frame.html',
+          host: 'api.example.com',
+          protocol: 'https',
+        }),
+      ),
+    ).rejects.toThrow(WalnutAdminExceptionBadRequest)
+  })
+
+  it('已撤销原生 RT：缺 / 错 x-device-id → 40000', async () => {
+    const guard = createGuard(ALLOW_ORIGINS, {
+      getRefreshSessionOwner: async () => {
+        throw new Error('revoked')
+      },
+      getRefreshSessionOwnerIncludingRevoked: async () => ({
+        deviceId: VERIFIED_DEVICE_ID,
+        clientType: 'miniapp',
+      }),
+    })
+    const base = {
+      refreshToken: 'revoked-rt-jti',
+      referer: 'https://servicewechat.com/wx9028775f9f42e6aa/page-frame.html',
+      host: 'api.example.com',
+      protocol: 'https',
+    }
+
+    await expect(guard.canActivate(contextOf(base))).rejects.toThrow(WalnutAdminExceptionBadRequest)
+    await expect(
+      guard.canActivate(contextOf({ ...base, deviceId: `d1_${'d'.repeat(32)}` })),
+    ).rejects.toThrow(WalnutAdminExceptionBadRequest)
+  })
+
+  it('已撤销原生 RT：RT 行 clientType 为 admin-web / RT 行不存在 → 40000', async () => {
+    const webGuard = createGuard(ALLOW_ORIGINS, {
+      getRefreshSessionOwner: async () => {
+        throw new Error('revoked')
+      },
+      getRefreshSessionOwnerIncludingRevoked: async () => ({
+        deviceId: VERIFIED_DEVICE_ID,
+        clientType: 'admin-web',
+      }),
+    })
+    const context = contextOf({
+      deviceId: VERIFIED_DEVICE_ID,
+      refreshToken: 'revoked-rt-jti',
+      referer: 'https://servicewechat.com/wx9028775f9f42e6aa/page-frame.html',
+      host: 'api.example.com',
+      protocol: 'https',
+    })
+    await expect(webGuard.canActivate(context)).rejects.toThrow(WalnutAdminExceptionBadRequest)
+
+    const unknownGuard = createGuard(ALLOW_ORIGINS, {
+      getRefreshSessionOwner: async () => {
+        throw new Error('not found')
+      },
+      getRefreshSessionOwnerIncludingRevoked: async () => undefined,
+    })
+    await expect(unknownGuard.canActivate(context)).rejects.toThrow(WalnutAdminExceptionBadRequest)
   })
 })

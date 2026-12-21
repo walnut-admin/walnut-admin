@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: monorepo
+---
+
 # Worktree 环境初始化
 
 > 一句话：`git worktree add` 出来的新目录不共享 `node_modules`，也不共享 gitignored 的
@@ -7,7 +12,7 @@
 ## 什么时候用 worktree
 
 - 发版夜在 `main` 上跑门禁，同时还要改文档 / 修 bug：两边各自一个工作区，不用来回切分支，
-  也不会把未提交的改动带进发版。
+  也不会把工作区里的本地改动带进发版。
 - 并行验证两条互斥的改动（例如两个都改 `apps/server/package.json` 的 PR）。
 - 让 agent 在隔离目录里干活，失败时整目录删掉即可。
 
@@ -81,7 +86,7 @@ worktree 行为一致。`openapi:check:export` 的 `git diff -- openapi.json` �
 [config] 缺少 DATABASE_PG_APP_USER / DATABASE_PG_APP_PASS ...
 ```
 
-所以 `worktree:init` 必须在任何需要 env 的门禁之前跑。它只建链接、不动主仓库，也不复制内容；
+所以 `worktree:init` 必须在任何需要 env 的门禁前跑。它只建链接、不动主仓库，也不复制内容；
 主仓库那份仍然是唯一真源。
 
 ## 验证清单（在 worktree 里）

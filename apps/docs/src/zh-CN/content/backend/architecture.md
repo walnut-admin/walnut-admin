@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: backend
+---
+
 # 后端架构与模块结构
 
 > 本文是后端常驻指引 `apps/server/AGENTS.md` 的**参考部分**。改后端代码前请先读那份 ——
@@ -13,7 +18,7 @@
 - `apps/cli/src/` —— 工具入口（TypeORM migration 数据源、离线 OpenAPI 导出）
 - `libs/*/src` —— 内部库（分六层；技术层在 `eslint.config.ts` 里拆 tech-base / tech-assemble 两条 `layer`，完整清单以目录为准），经 tsconfig `paths` 以 `@walnut-server/*` 解析，与 app 一起由 SWC 编译
 
-**源码不在** `src/walnut/admin/com/app/` —— 那是三仓合并前的路径，已废弃。
+**源码不在** `src/walnut/admin/com/app/` —— 该路径只属于三仓合并前的结构，不再使用。
 
 为什么这些 lib 不提升为 workspace 包（NestJS 装饰器元数据 + SWC 统一编译 + 没有自己的 `package.json` / `exports` 面）：
 见 [ADR 0007 后端内部库不参与 workspace](../adr/0007-backend-libs-not-workspace.md)。

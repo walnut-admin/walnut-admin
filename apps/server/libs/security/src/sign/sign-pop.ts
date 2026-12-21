@@ -52,6 +52,18 @@ export interface ISignInitialChallengeRecord {
   force: boolean
   nonce: string
   issuedAt: number
+  /** 本次 challenge 的过期时刻（ms）——与响应 `expiresAt` 同一值，供 pre-auth PoP 原文重建。 */
+  expiresAt?: number
+  /**
+   * pre-auth B2：challenge 绑定的设备级 P-256 公钥（只有请求带 `preAuthKey` 时出现）。
+   * 服务端在 initial 时核对提交的 P-256 材料与这里逐项一致，再验 P-256 PoP。
+   */
+  preAuth?: {
+    kid: string
+    alg: 'ES256'
+    spki: string
+    spkiSha256Hex: string
+  }
   /**
    * R2-B：仅当 `force && 已登记旧公钥 && 旧公钥指纹 != 新公钥指纹` 时出现。
    * 旧公钥加密的 `previousNonce` 与旧公钥指纹一起绑定在这份一次性记录里 ——

@@ -1,0 +1,11 @@
+{
+  "extends": ["//"],
+  "tags": ["kind-lib", "platform-any", "layer-infra"],
+  // 双模构建（ESM + CJS + d.ts，多子路径入口）与单文件 IIFE / 混淆产物都在 dist/；
+  // verify-bundle 依赖本次 build 的产物。
+  "tasks": {
+    "test": {
+      "dependsOn": ["^build", "build"]
+    }
+  }
+}

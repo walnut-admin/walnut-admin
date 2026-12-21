@@ -7,6 +7,9 @@ import { defineConfig } from 'tsdown'
  * `@walnut/contract/crypto-wire`，无外部包依赖；构建不要求先构建 contract（alias 直指源码）。
  * 纯 JS 兜底是独立子路径 `./rsa-purejs`：ESM/CJS/d.ts 落 `dist/rsa-purejs/`（`node-rsa` 为
  * 外部依赖），另产浏览器 IIFE 内联 node-rsa BigInt 入口；主入口 / 主 IIFE 绝不 import 它。
+ * P-256 两个子路径同形：`./p256`（WebCrypto，`@noble/hashes` 仅 SHA-256 外部依赖）与
+ * `./p256-purejs`（noble curves，ESM/CJS 外部依赖 / IIFE 内联），各自落 `dist/p256{,-purejs}/`；
+ * 主入口 / 主 IIFE 绝不 import 任一 P-256 子路径（主包体积与 v1 行为不变）。
  */
 const root = import.meta.dirname
 
@@ -97,6 +100,81 @@ export default defineConfig([
     // 浏览器 IIFE 是自包含的：内联 node-rsa 的 browser 入口（纯 BigInt + @noble/hashes）。
     deps: {
       alwaysBundle: [/^node-rsa(\/|$)/, /^@noble\/hashes(\/|$)/, /^@walnut\/contract(\/|$)/],
+      onlyBundle: false,
+    },
+  },
+  {
+    ...shared,
+    name: 'crypto-sdk-p256-esm-cjs',
+    cwd: root,
+    entry: { index: resolve(root, 'src/p256.ts') },
+    outDir: 'dist/p256',
+    format: ['esm', 'cjs'],
+    outExtensions: ({ format }) => ({ js: format === 'es' ? '.js' : '.cjs' }),
+    // 类型条件仍指 src；dist 的 .d.ts 给独立消费方（不暴露 noble 类型）。
+    dts: { tsc: { eager: true } },
+    minify: false,
+    clean: false,
+    // @noble/hashes（SHA-256 指纹规则）是本包 runtime dependency，保持 external。
+    outputOptions: {
+      exports: 'named',
+      esModule: true,
+      strict: true,
+    },
+  },
+  {
+    ...shared,
+    name: 'crypto-sdk-p256-iife',
+    cwd: root,
+    entry: { p256: resolve(root, 'src/p256.ts') },
+    outDir: 'dist/p256',
+    format: 'iife',
+    globalName: 'WalnutCryptoP256',
+    outExtensions: () => ({ js: '.js' }),
+    platform: 'browser',
+    dts: false,
+    minify: true,
+    clean: false,
+    // 浏览器 IIFE 自包含：内联 @noble/hashes 的 SHA-256（不含 @noble/curves）。
+    deps: {
+      alwaysBundle: [/^@noble\/hashes(\/|$)/, /^@walnut\/contract(\/|$)/],
+      onlyBundle: false,
+    },
+  },
+  {
+    ...shared,
+    name: 'crypto-sdk-p256-purejs-esm-cjs',
+    cwd: root,
+    entry: { index: resolve(root, 'src/p256-purejs.ts') },
+    outDir: 'dist/p256-purejs',
+    format: ['esm', 'cjs'],
+    outExtensions: ({ format }) => ({ js: format === 'es' ? '.js' : '.cjs' }),
+    dts: { tsc: { eager: true } },
+    minify: false,
+    clean: false,
+    // @noble/curves + @noble/hashes 是本包 runtime dependency，ESM/CJS 保持 external。
+    outputOptions: {
+      exports: 'named',
+      esModule: true,
+      strict: true,
+    },
+  },
+  {
+    ...shared,
+    name: 'crypto-sdk-p256-purejs-iife',
+    cwd: root,
+    entry: { 'p256-purejs': resolve(root, 'src/p256-purejs.ts') },
+    outDir: 'dist/p256-purejs',
+    format: 'iife',
+    globalName: 'WalnutCryptoP256PureJs',
+    outExtensions: () => ({ js: '.js' }),
+    platform: 'browser',
+    dts: false,
+    minify: true,
+    clean: false,
+    // 浏览器 / WebView IIFE 自包含：内联 P-256 的 @noble/curves + @noble/hashes。
+    deps: {
+      alwaysBundle: [/^@noble\/curves(\/|$)/, /^@noble\/hashes(\/|$)/, /^@walnut\/contract(\/|$)/],
       onlyBundle: false,
     },
   },

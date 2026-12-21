@@ -1,6 +1,7 @@
 import type { WalnutLockService } from '@walnut-server/lock'
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { IWalnutAdminConstVerifyMethod } from '../sensitive/sensitive.const'
+import type { IParsedPreAuthKeyMaterial, ISignPreAuthKeyRecord } from './preauth-key'
 import type { ISignInitialChallengeRecord } from './sign-pop'
 import { randomBytes } from 'node:crypto'
 import { HttpException, Inject, Injectable, Logger, Optional } from '@nestjs/common'
@@ -35,6 +36,11 @@ import {
   WalnutAdminConstSecuritySensitiveType,
 } from '../sensitive/sensitive.const'
 import { SecuritySensitiveService } from '../sensitive/sensitive.service'
+import {
+  parsePreAuthKeyMaterial,
+  SIGN_PREAUTH_KEY_TTL_SECONDS,
+  verifyPreAuthKeyPop,
+} from './preauth-key'
 import {
   encryptSignInitialChallenge,
   generateSignInitialChallengeId,
@@ -107,6 +113,9 @@ export class SecuritySignService {
       )
     }
 
+    // pre-auth B2：可选绑定设备级 P-256 公钥（`pk1-`）；非法 → 40099，不写 challenge / 状态。
+    const preAuth = this.parseChallengePreAuthKey(payload.preAuthKey)
+
     const force = payload.force === true
     const cached = await this.cacheRsaService.findRsaPubKeyCache(deviceId)
     const cachedFingerprint = signInitialKeyFingerprint(cached)
@@ -140,12 +149,16 @@ export class SecuritySignService {
       )
     }
 
+    const issuedAt = Date.now()
+    const expiresAt = issuedAt + SIGN_INITIAL_CHALLENGE_TTL_SECONDS * 1000
     const record: ISignInitialChallengeRecord = {
       deviceId,
       pubkeyFingerprint: parsed.fingerprint,
       force,
       nonce: generateSignInitialNonce(),
-      issuedAt: Date.now(),
+      issuedAt,
+      expiresAt,
+      ...(preAuth === null ? {} : { preAuth }),
       ...(previous === undefined ? {} : { previous }),
     }
 
@@ -168,13 +181,124 @@ export class SecuritySignService {
     return new SecuritySignChallengeResponseDTO({
       challengeId,
       challenge,
-      expiresAt: Date.now() + SIGN_INITIAL_CHALLENGE_TTL_SECONDS * 1000,
+      issuedAt,
+      expiresAt,
       ...(previousChallenge === undefined ? {} : { previousChallenge }),
     })
   }
 
+  /** 解析 challenge 请求里的可选 `preAuthKey`（只校验 kid/alg/SPKI/指纹；失败 40099）。 */
+  private parseChallengePreAuthKey(
+    input: SecuritySignChallengeRequestDTO['preAuthKey'],
+  ): NonNullable<ISignInitialChallengeRecord['preAuth']> | null {
+    if (input === undefined || input === null) return null
+
+    const material = parsePreAuthKeyMaterial(input)
+    if (material === null) {
+      throw new WalnutAdminExceptionRequestDataError(
+        'sign initial PoP: invalid preAuthKey (expect ES256 P-256 SPKI base64url with kid = pk1 fingerprint)',
+      )
+    }
+
+    return {
+      kid: material.kid,
+      alg: material.alg,
+      spki: material.spki,
+      spkiSha256Hex: material.spkiSha256Hex,
+    }
+  }
+
   /**
-   * R2 PoP 第二步：登记 / 覆盖公钥（`!force` 已登记 → 回吐缓存；覆盖成功清旧 aesKey + ticket；
+   * pre-auth B2：在锁内、写 `initial` 任何状态之前，校验本次 preAuthKey 登记：
+   * challenge 绑定一致 → 提交材料与绑定一致 → P-256 PoP（同一次 RSA challenge 的 nonce/deviceId）
+   * 通过。任何失败抛 40099，调用方尚未写 RSA / pre-auth key（先验后写）。
+   * 不带 `preAuthKey` 且 challenge 也未绑定 → `null`（旧客户端路径不变）。
+   */
+  private async validatePreAuthEnrollment(
+    deviceId: string,
+    challengeId: string,
+    record: ISignInitialChallengeRecord,
+    input: SecuritySignHandShakeRequestDTO['preAuthKey'],
+  ): Promise<IParsedPreAuthKeyMaterial | null> {
+    const hasInput = input !== undefined && input !== null
+    const hasBinding = record.preAuth !== undefined
+
+    if (!hasInput) {
+      if (hasBinding) {
+        throw new WalnutAdminExceptionRequestDataError(
+          'sign initial PoP: challenge was issued for a pre-auth key; submit preAuthKey with its proof of possession',
+        )
+      }
+      return null
+    }
+
+    if (!hasBinding) {
+      throw new WalnutAdminExceptionRequestDataError(
+        'sign initial PoP: challenge was not bound to a pre-auth key; request a new challenge with preAuthKey',
+      )
+    }
+
+    const material = parsePreAuthKeyMaterial(input)
+    if (material === null) {
+      throw new WalnutAdminExceptionRequestDataError(
+        'sign initial PoP: invalid preAuthKey (expect ES256 P-256 SPKI base64url with kid = pk1 fingerprint)',
+      )
+    }
+
+    const binding = record.preAuth!
+    if (
+      material.kid !== binding.kid ||
+      material.alg !== binding.alg ||
+      material.spki !== binding.spki ||
+      material.spkiSha256Hex !== binding.spkiSha256Hex
+    ) {
+      throw new WalnutAdminExceptionRequestDataError(
+        'sign initial PoP: preAuthKey does not match the challenge binding; request a new challenge',
+      )
+    }
+
+    const ok = await verifyPreAuthKeyPop({
+      material,
+      signature: input.signature,
+      deviceId,
+      challengeId,
+      nonce: record.nonce,
+      issuedAt: record.issuedAt,
+      expiresAt: record.expiresAt ?? record.issuedAt + SIGN_INITIAL_CHALLENGE_TTL_SECONDS * 1000,
+    })
+
+    if (!ok) {
+      throw new WalnutAdminExceptionRequestDataError(
+        'sign initial PoP: pre-auth key proof of possession is invalid or the challenge expired',
+      )
+    }
+    return material
+  }
+
+  /** 写设备级 pre-auth 公钥记录（30d；仅验签通过后调用）。 */
+  private async writePreAuthKey(
+    deviceId: string,
+    rsaFingerprint: string,
+    material: IParsedPreAuthKeyMaterial,
+  ): Promise<void> {
+    const now = Date.now()
+    const record: ISignPreAuthKeyRecord = {
+      v: 1,
+      state: 'active',
+      activeKid: material.kid,
+      alg: material.alg,
+      spki: material.spki,
+      spkiSha256Hex: material.spkiSha256Hex,
+      rsaFingerprint,
+      registeredAt: now,
+      expiresAt: now + SIGN_PREAUTH_KEY_TTL_SECONDS * 1000,
+    }
+    await this.cacheSignService.setPreAuthKeyCache(deviceId, record)
+    this.logger.log(`Device pre-auth P-256 key registered: kid=${material.kid} device=${deviceId}`)
+  }
+
+  /**
+   * R2 PoP 第二步：登记 / 覆盖公钥（`!force` 已登记 → 回吐缓存；覆盖成功清旧 aesKey；
    * 同钥 force 幂等）。R2-B：覆盖不同的已登记公钥还须证明旧私钥（`previousNonce`）；「核对旧公钥
    * → 消费挑战 → 校验双 proof → 写缓存 → 清握手态」全部在设备级分布式锁内完成（并发换钥只有
    * 先到者成功；后到者旧公钥指纹已变 → 40099 需重取挑战）。
@@ -195,18 +319,45 @@ export class SecuritySignService {
     try {
       return await this.lockService.runWithLock(lockKey, 5000, async () => {
         const cached = await this.cacheRsaService.findRsaPubKeyCache(deviceId)
-        if (!isNil(cached) && !force) return cached
+        if (!isNil(cached) && !force) {
+          if (payload.preAuthKey !== undefined && payload.preAuthKey !== null) {
+            throw new WalnutAdminExceptionRequestDataError(
+              'sign initial PoP: preAuthKey enrollment requires force=true when the RSA public key is already registered',
+            )
+          }
+          return cached
+        }
 
         const cachedFingerprint = signInitialKeyFingerprint(cached)
 
         // force + 同一把公钥：不改变任何状态（幂等），旧客户端不带挑战也保持可用。
         if (!isNil(cached) && cachedFingerprint === parsed.fingerprint) {
+          // pre-auth B2：同 RSA 的 force 幂等路径可补登记 / 替换设备 pre-auth P-256 公钥
+          // （challenge 已绑定 preAuthKey；仍须验 challenge + P-256 PoP，先验后写）。
+          if (payload.preAuthKey !== undefined && payload.preAuthKey !== null) {
+            const record = await this.consumeChallenge(deviceId, payload, parsed.fingerprint, force)
+            const material = await this.validatePreAuthEnrollment(
+              deviceId,
+              payload.challengeId!,
+              record,
+              payload.preAuthKey,
+            )
+            if (material !== null) {
+              await this.writePreAuthKey(deviceId, parsed.fingerprint, material)
+            }
+            return true
+          }
           if (
             payload.challengeId !== undefined ||
             payload.nonce !== undefined ||
             payload.previousNonce !== undefined
           ) {
-            await this.consumeChallenge(deviceId, payload, parsed.fingerprint, force)
+            const record = await this.consumeChallenge(deviceId, payload, parsed.fingerprint, force)
+            if (record.preAuth !== undefined) {
+              throw new WalnutAdminExceptionRequestDataError(
+                'sign initial PoP: challenge was issued for a pre-auth key; submit preAuthKey with its proof of possession',
+              )
+            }
           }
           return true
         }
@@ -234,11 +385,25 @@ export class SecuritySignService {
           )
         }
 
+        // pre-auth B2：先验 P-256 绑定 + PoP，再写任何状态（失败 40099 且 RSA / pre-auth 均不动）。
+        const preAuthMaterial = await this.validatePreAuthEnrollment(
+          deviceId,
+          payload.challengeId!,
+          record,
+          payload.preAuthKey,
+        )
+
         await this.cacheRsaService.setRsaPubKeyCache(deviceId, parsed.publicKeyPem)
 
-        // 覆盖换钥：旧 aesKey / sign ticket 立即失效（旧签名材料不能继续签「已换钥」的设备）。
+        // 覆盖换钥：旧 aesKey / 旧 pre-auth P-256 公钥立即失效。
         if (!isNil(cached)) {
           await this.cacheSignService.resetSignHandshakeState(deviceId)
+          await this.cacheSignService.delPreAuthKeyCache(deviceId)
+        }
+
+        // 新 pre-auth 公钥随同一次 RSA PoP 登记写入（30d；验签通过后才走到这里）。
+        if (preAuthMaterial !== null) {
+          await this.writePreAuthKey(deviceId, parsed.fingerprint, preAuthMaterial)
         }
 
         return true
@@ -306,7 +471,7 @@ export class SecuritySignService {
   }
 
   /**
-   * R2-B 丢钥安全重置：清设备 RSA 公钥 / aesKey / sign ticket。**已认证 + 设备绑定 + 高敏验证**才放行
+   * R2-B 丢钥安全重置：清设备 RSA 公钥 / aesKey。**已认证 + 设备绑定 + 高敏验证**才放行
    * （绝不匿名 / 只凭 cookie+AT）：三选一 —— 已有 ACCOUNT_CRITICAL + IDENTITY_MANAGE 授权；
    * **重新登录证明**（会话 createdAt 在窗口内）；内联 MFA/SMS/Email 凭据。都没有 → 40119。
    * 限流 8 次/60s；成功后撤销授权 + `sign_key_reset` 审计；旧 cookie 仍有效，重置后首次登记只需新钥 PoP。
@@ -376,9 +541,11 @@ export class SecuritySignService {
       })
     }
 
-    // 3) 清状态：RSA 公钥 + aesKey + sign ticket（先清公钥，后续 initial 即走首次登记）
+    // 3) 清状态：RSA 公钥 + aesKey（先清公钥，后续 initial 即走首次登记）
     const hadRsaKey = await this.cacheRsaService.delRsaPubKeyCache(actor.deviceId)
     await this.cacheSignService.resetSignHandshakeState(actor.deviceId)
+    // pre-auth B2：R2-B reset 同时作废设备 pre-auth P-256 公钥（旧 pk1 立即不能再签未登录请求）。
+    await this.cacheSignService.delPreAuthKeyCache(actor.deviceId)
 
     this.emitResetAudit(actor, 'success', stepUp ?? 'fresh-login', {
       stepUp,

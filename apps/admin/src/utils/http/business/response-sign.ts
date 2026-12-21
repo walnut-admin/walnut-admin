@@ -4,27 +4,25 @@ import { createResponseSignVerifier } from '@walnut/request/response-sign'
 import { useAppStoreSecurity } from '@/store/modules/app/app-security'
 
 /**
- * admin / desktop 的高价值响应签名校验端口（`X-Response-Sign`，Round7 task-54）。
+ * admin / desktop 的高价值响应签名校验端口（`X-Response-Sign`，**v3-only**）。
  *
  * - 凭据 = 当前内存 `aesKey` + sessionStorage `sessionKey`（与请求签名同一份材料，不落日志）；
- * - 白名单 / canonical / kResp 派生在 `@walnut/request/response-sign`（与服务端共用 contract 表）；
- * - 默认 `enforce`：白名单 + 本次为 v2 dual-factor 请求时缺头 / 验签失败 → fail-closed（40099，
- *   kind `response-signature`，不 refresh / 不重签 / 不清态 / 不自动重试）。
- * - 回滚：把 `ADMIN_RESPONSE_SIGN_MODE` 改 `'off'`，并同步关闭服务端 `RESPONSE_SIGN_ENABLED`。
- *   不允许只关服务端而客户端仍 enforce（会全量 fail-closed）；反之会静默不校验。
+ * - 白名单 / resp-v3 canonical / kResp 派生在 `@walnut/request/response-sign`（与服务端共用 contract 表）；
+ * - 永远按 v3 校验：runtime 恒发 `X-Response-Sign-Version: 3`；白名单 + v3 会话签名请求缺头 / 验签失败
+ *   → fail-closed（40099，kind `response-signature`，不 refresh / 不重签 / 不清态 / 不自动重试）；
+ * - 没有 `enforce/off`、`off/prefer/required` 模式常量：响应签不可关闭、不可降级（v2 验签已删除）。
  */
-export const ADMIN_RESPONSE_SIGN_MODE: 'enforce' | 'off' = 'enforce'
-
 export interface AdminResponseSignOptions {
   /** 单测注入；运行期缺省读 `useAppStoreSecurity()` 的当前 aesKey + sessionKey。 */
   getCredentials?: () => ResponseSignCredentials | null
+  /** R4：设备响应签 aesKey（kRespDevice）；缺省读 store 的握手 aesKey。 */
+  getDeviceKey?: () => string | null
   /** 单测注入时钟（epoch 窗口校验）；运行期缺省 `Date.now`。 */
   now?: () => number
 }
 
 export function createAdminResponseSign(options: AdminResponseSignOptions = {}): ResponseSignPort {
   return createResponseSignVerifier({
-    mode: ADMIN_RESPONSE_SIGN_MODE,
     getCredentials:
       options.getCredentials ??
       (() => {
@@ -33,6 +31,12 @@ export function createAdminResponseSign(options: AdminResponseSignOptions = {}):
         const sessionKey = security.getSessionKey ?? ''
         if (aesKey === '' || sessionKey === '') return null
         return { aesKey, sessionKey }
+      }),
+    getDeviceKey:
+      options.getDeviceKey ??
+      (() => {
+        const aesKey = useAppStoreSecurity().getSignAesSecretKey
+        return aesKey === '' ? null : aesKey
       }),
     ...(options.now === undefined ? {} : { now: options.now }),
   })

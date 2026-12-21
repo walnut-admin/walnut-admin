@@ -1,0 +1,10 @@
+{
+  "extends": ["//"],
+  "tags": ["kind-lib", "platform-any", "layer-infra"],
+  // 双模构建（ESM + CJS + d.ts）与单文件 IIFE / 混淆产物都在 dist/；verify 脚本依赖本次 build 的产物。
+  "tasks": {
+    "test": {
+      "dependsOn": ["^build", "build"]
+    }
+  }
+}

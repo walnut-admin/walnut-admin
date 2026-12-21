@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { isExportKey } from '@walnut/sign-sdk'
+import { isExportKey } from '@walnut/crypto-sdk'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   clearExportKey,

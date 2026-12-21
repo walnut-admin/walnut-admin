@@ -4,6 +4,7 @@ import { onShow, ref } from 'wevu'
 import { clearAuthSession } from '@/api/auth-token'
 import PageShell from '@/components/PageShell/index.vue'
 import {
+  getMiniAppAccountLockedActions,
   getMiniAppAccountLockedMessage,
   MINIAPP_ACCOUNT_LOCKED_TITLE,
 } from '@/http/business/account-lock'
@@ -15,7 +16,8 @@ import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
 /**
  * 40118（账号锁定）锁定页（miniapp）。
  *
- * - 由 `onAccountLocked` effect `reLaunch` 进入；只展示服务端 `msg`（缺省固定文案）；
+ * - 由 `onAccountLocked` effect `reLaunch` 进入；主文案在服务端 `msg` 已本地化为中文时展示它，
+ *   否则用 resolver 的中文兜底（`pickMiniAppAccountLockedMessage`；避免中文页混入 en_US `Account Locked`）；
  * - **不发起任何业务请求**（PageShell 关闭扫码入口的能力探测；无自动重试）→ 不会循环 40118；
  * - 唯一主操作「返回登录页」：auth-sdk `clearSession('unauthenticated')` 清 AT/RT/sessionKey +
  *   step-up 标记，经 `session:cleared` 回登录页；重新登录后由服务端重新判定锁定态；
@@ -33,6 +35,9 @@ usePageTitle('miniapp.accountLocked.title', '账号已锁定')
 
 const message = ref(getMiniAppAccountLockedMessage())
 const busy = ref(false)
+// resolver（native override）：40118 = route + logout（无 retry / 无 Web 解锁面板）→ 只渲染退出登录。
+const lockedActions = getMiniAppAccountLockedActions()
+const canLogout = lockedActions.includes('logout')
 
 onShow(() => {
   // 40118 不清会话（由本页主操作显式结束）；若外部已清态，守卫会 reLaunch 登录页。
@@ -78,7 +83,7 @@ async function backToLogin(): Promise<void> {
           为保护账号安全，锁定期间无法继续操作。请先在已解锁的设备上解除锁定，或联系管理员；随后返回登录页重新登录。
         </text>
         <view class="account-locked__actions">
-          <wd-button type="primary" block :disabled="busy" @click="backToLogin">
+          <wd-button v-if="canLogout" type="primary" block :disabled="busy" @click="backToLogin">
             {{ busy ? '正在返回登录页…' : '返回登录页' }}
           </wd-button>
         </view>

@@ -1,8 +1,11 @@
+import type { TestSessionKeyRegistration } from '../../api/helpers/sign-handshake'
 import type { ServerE2eHttpResponse } from './client'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import {
-  buildSignV2TestHeaders,
+  buildSignV3TestHeaders,
+  decodeTestAccessToken,
+  registerTestSessionKey,
   solveCapChallenge,
   WALNUT_TEST_USER_AGENT,
 } from '../../api/helpers/sign-handshake'
@@ -12,7 +15,7 @@ import { performNativeSignHandshake } from './native-sign-handshake'
  * 真实 server e2e 的 **miniapp 无 cookie 客户端**（B4）。
  *
  * 与 native-client（无 cookie 原生客户端）同形但独立：`x-client-type: miniapp`、
- * 登录后走设备 RSA 握手 + browser-style 双因子签名，签名 UA 用 `MINIAPP_SIGN_UA`。
+ * 登录后走设备 RSA 握手 + v3-only 请求签（sk1 → v3；登记被拒时不发签名头），签名 UA 用 `MINIAPP_SIGN_UA`。
  * miniapp 经 WXWebAssembly（cap-wx）走标准 CAP：CAP 错误时求解一次并以 X-Cap-Token 重试。
  * 刻意不共享 M0b helper，避免两个并行批次互相改同一个测试夹具。
  */
@@ -56,6 +59,9 @@ export class ServerE2eMiniAppClient {
   private aesKey = ''
   private hkdfInfo = ''
   private capToken = ''
+  /** 已登记 sk1（按 sid 复用：刷新 AT 同 sid 不重登记）；失败按 AT 记一次，防 pending 重复打。 */
+  private readonly sessionKeysBySid = new Map<string, TestSessionKeyRegistration>()
+  private readonly sessionKeyFailedTokens = new Set<string>()
 
   private constructor(
     private readonly baseUrl: string,
@@ -180,25 +186,26 @@ export class ServerE2eMiniAppClient {
           throw new Error('[miniapp-client] sign request 需要先登录并完成签名握手')
         }
 
-        // Round8：Sign v2 默认 required（v1 被拒）；native canonical UA 固定 MINIAPP_SIGN_UA
-        // （与真实请求头 user-agent 无关，服务端同样按 native 取该常量验签）。
+        // v3-only：已登记 sk1 → v3；原生载体无 pk1，登记被拒（MFA-pending / 无有效会话）时不发
+        // 签名头（受保护端点由 MFA/Sign guard 拒绝，SignFree 的 MFA 端点仍可完成）；UA 固定
+        // MINIAPP_SIGN_UA（与真实请求头 user-agent 无关）。
         const ticketId =
           options.headers?.['X-Sign-Ticket'] ?? options.headers?.['x-sign-ticket'] ?? undefined
-        const signed = buildSignV2TestHeaders({
-          method: options.method,
-          url: this.apiPath(options.path),
-          body: options.body,
-          sessionKey: this.session.sessionKey,
-          aesKey: this.aesKey,
-          ...(ticketId === undefined || ticketId === '' ? {} : { ticketId }),
-          ua: MINIAPP_SIGN_UA,
-          apiPrefix: this.options.apiPrefix,
-          apiVersion: this.options.apiVersion,
-        })
-        headers['x-sign-version'] = signed.headers['X-Sign-Version'] ?? '2'
-        headers['x-sign'] = signed.headers['X-Sign'] ?? ''
-        headers['x-timestamp'] = signed.headers['X-Timestamp'] ?? ''
-        headers['x-nonce'] = signed.headers['X-Nonce'] ?? ''
+        const registration = await this.ensureSessionKey()
+        if (registration !== null) {
+          const signed = buildSignV3TestHeaders({
+            method: options.method,
+            url: this.apiPath(options.path),
+            body: options.body,
+            key: registration.key,
+            sid: registration.sid,
+            ...(ticketId === undefined || ticketId === '' ? {} : { ticketId }),
+            ua: MINIAPP_SIGN_UA,
+            apiPrefix: this.options.apiPrefix,
+            apiVersion: this.options.apiVersion,
+          })
+          for (const [name, value] of Object.entries(signed.headers)) headers[name] = value
+        }
       }
 
       const response = await fetch(new URL(this.apiPath(options.path), this.baseUrl), {
@@ -258,6 +265,32 @@ export class ServerE2eMiniAppClient {
 
   setSession(session: ServerE2eMiniAppSession | null): void {
     this.session = session
+  }
+
+  /**
+   * 懒登记当前会话 sk1（真实 challenge → PoP → register；两者 SignFree，走同一无 cookie 通道）。
+   * 返回 null：登记被拒（MFA-pending / 旧会话）→ 调用方按 v3-pre 签。
+   */
+  private async ensureSessionKey(): Promise<TestSessionKeyRegistration | null> {
+    if (this.session === null) return null
+    const token = this.session.accessToken
+    const claims = decodeTestAccessToken(token)
+    if (claims === null) return null
+    const cached = this.sessionKeysBySid.get(claims.sid)
+    if (cached !== undefined) return cached
+    if (this.sessionKeyFailedTokens.has(token)) return null
+
+    const registration = await registerTestSessionKey({
+      accessToken: token,
+      deviceId: this.deviceId,
+      call: async (method, path, body) => {
+        const res = await this.request({ method, path, body, auth: true })
+        return { status: res.status, body: res.body }
+      },
+    })
+    if (registration === null) this.sessionKeyFailedTokens.add(token)
+    else this.sessionKeysBySid.set(claims.sid, registration)
+    return registration
   }
 
   /**

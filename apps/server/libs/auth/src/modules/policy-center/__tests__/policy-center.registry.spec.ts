@@ -55,6 +55,7 @@ describe('policy center registry / catalog', () => {
       'auth.risk.thresholds',
       'auth.session.runtime',
       'auth.event-bus.tunables',
+      'auth.response-sign.runtime',
       'auth.bootstrap.admission-mode',
     ]) {
       expect(POLICY_FAMILY_BY_KEY.has(required), required).toBe(true)
@@ -475,5 +476,109 @@ describe('policy center registry / catalog', () => {
     expect(POLICY_CATALOG_HASH).toMatch(/^[0-9a-f]{64}$/)
     expect(policyValueHash({ a: 1, b: 2 })).toBe(policyValueHash({ b: 2, a: 1 }))
     expect(policyValueHash({ a: 1 })).not.toBe(policyValueHash({ a: 2 }))
+  })
+})
+
+describe('auth.response-sign.runtime（响应签 v3-only 的非模式扩展策略族）', () => {
+  const family = POLICY_FAMILY_BY_KEY.get('auth.response-sign.runtime')!
+
+  it('基线可选扩展全关；无 v3 模式 / 关闭字段；editable / enforce-only / 安全分组', () => {
+    expect(family).toBeDefined()
+    expect(family.descriptor.group).toBe('security')
+    expect(family.descriptor.editable).toBe(true)
+    expect(family.descriptor.observeAllowed).toBe(false)
+    expect(family.descriptor.observeStrategy).toBe(PolicyCenterObserveStrategy.ENFORCE_ONLY)
+    expect(family.descriptor.defaultValue).toEqual({
+      errorShell: false,
+      anonymous: false,
+      signFree: false,
+      extraPaths: [],
+    })
+    expect(family.failClosedValue).toEqual(family.descriptor.defaultValue)
+    expect(family.descriptor.schema.kind).toBe('object')
+    if (family.descriptor.schema.kind === 'object') {
+      const fields = (family.descriptor.schema.fields ?? {}) as Record<string, unknown>
+      expect(Object.keys(fields)).toEqual(['errorShell', 'anonymous', 'signFree', 'extraPaths'])
+      expect((family.descriptor.schema as { required?: readonly string[] }).required).toEqual([
+        'errorShell',
+        'anonymous',
+        'signFree',
+        'extraPaths',
+      ])
+    }
+  })
+
+  it('合法值通过校验；旧 v3 字段被拒绝 / 忽略；extraPaths 只接受受控小写前缀路径', () => {
+    expect(
+      validatePolicyValue(family, {
+        errorShell: true,
+        anonymous: false,
+        signFree: true,
+        extraPaths: ['/system/user/list', '/system/dept'],
+      }),
+    ).toEqual([])
+    // v3 不再是已声明字段：validatePolicyValue 对未知字段报错（旧行经 normalizeFamilyValue 丢弃，不参与决策）。
+    expect(
+      validatePolicyValue(family, {
+        v3: 'prefer',
+        errorShell: false,
+        anonymous: false,
+        signFree: false,
+        extraPaths: [],
+      }).length,
+    ).toBeGreaterThan(0)
+    for (const badPath of [
+      '*',
+      '/system/user/../secret',
+      '/system//user',
+      '/System/User',
+      '/system/user/',
+      '/system/user?x=1',
+      'system/user',
+    ]) {
+      expect(
+        validatePolicyValue(family, {
+          errorShell: false,
+          anonymous: false,
+          signFree: false,
+          extraPaths: [badPath],
+        }),
+        badPath,
+      ).not.toEqual([])
+    }
+  })
+
+  it('extraPaths 数量上限 20；normalizeFamilyValue 拒绝未知字段 / 缺字段；缺字段走 required 失败', () => {
+    const many = Array.from({ length: 21 }, (_, i) => `/p${i}`)
+    expect(
+      validatePolicyValue(family, {
+        errorShell: false,
+        anonymous: false,
+        signFree: false,
+        extraPaths: many,
+      }).length,
+    ).toBeGreaterThan(0)
+    expect(normalizeFamilyValue(family, { errorShell: true }).ok).toBe(false)
+    // 未知字段被丢弃（既有 normalize 语义；旧行的 v3 因此不会进入生效值），已声明字段仍严格校验。
+    // 精确比对：旧行遗留的 v3 / 其它未知字段都不进入生效值。
+    expect(
+      normalizeFamilyValue(family, {
+        errorShell: true,
+        anonymous: true,
+        signFree: false,
+        extraPaths: ['/system/dept'],
+        v3: 'prefer',
+        unknown: true,
+      }),
+    ).toEqual({
+      ok: true,
+      issues: [],
+      value: {
+        errorShell: true,
+        anonymous: true,
+        signFree: false,
+        extraPaths: ['/system/dept'],
+      },
+    })
   })
 })

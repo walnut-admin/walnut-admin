@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { IOtpType } from '@walnut/contract'
+import type { ErrorSeverity, SessionEndNotice } from '@walnut/error-presentation'
 import type { LoginMethod, LoginStep, MfaStatusPhase, MfaStatusTransition } from './login-flow'
 import type { MobileAuthCapabilities } from '@/api/capabilities'
 import type { MobileOtpError } from '@/api/otp'
@@ -7,10 +8,11 @@ import type { SecureStorageMode, SecureStorageStatus } from '@/session/secure-st
 import type { StoredAuthSession } from '@/session/session'
 import { OtpType } from '@walnut/contract'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   authCapabilitiesApi,
   deviceApi,
+  http,
   mfaApi,
   opaqueApi,
   otpApi,
@@ -20,6 +22,13 @@ import {
 import { hasTotpChannel } from '@/api/mfa'
 import { isLoginIdentifierValid, OTP_RESEND_SECONDS, toMobileOtpError } from '@/api/otp'
 import { appLock } from '@/app-lock'
+import { resolveMobileErrorPresentation } from '@/http/business/error-presentation'
+import { clearMobileDeviceLoginNotice, consumeMobileDeviceLoginNotice } from '@/http/business/flows'
+import {
+  clearMobileSessionEndNotice,
+  consumeMobileSessionEndNotice,
+  subscribeMobileSessionEndNotice,
+} from '@/http/business/session-end-notice'
 import {
   getSessionStorageMode,
   getSessionStorageStatus,
@@ -50,6 +59,7 @@ import {
  */
 
 const router = useRouter()
+const route = useRoute()
 
 const method = ref<LoginMethod>('otp')
 const authCapabilities = ref<MobileAuthCapabilities | null>(null)
@@ -72,6 +82,56 @@ const storageStatus = ref<SecureStorageStatus | 'pending'>('pending')
 const storageMode = ref<SecureStorageMode>('memory')
 /** 指纹失效 / lockout 走「其他方式登录」时由 app-lock controller 写入的一次性说明。 */
 const lockNotice = computed(() => appLock.state.notice)
+/**
+ * 登录页一次性原因（内存态，不写 URL / 不落盘）：
+ *   - `sessionEndNotice`：request 判定终态后 `describeSessionEndNotice(meta, code)` 记录
+ *     （40102 + revokeReason / 40109 / 40121 / 40123 / 40124 / 40127）；
+ *   - `deviceLoginNotice`：设备页「退出登录」回登录页时记录（device-blocked / device-locked）。
+ * 两者互斥展示（设备原因优先）；`onMounted` 消费一次，登录成功 / 关闭即清。
+ */
+const sessionEndNotice = ref<SessionEndNotice | null>(null)
+const deviceLoginNotice = ref<'blocked' | 'locked' | null>(null)
+let unsubscribeSessionEndNotice: (() => void) | null = null
+
+interface LoginPageNotice {
+  readonly source: 'session-end' | 'device-blocked' | 'device-locked'
+  readonly title: string
+  readonly message: string
+  readonly severity: ErrorSeverity
+}
+
+const loginNotice = computed<LoginPageNotice | null>(() => {
+  if (deviceLoginNotice.value !== null) {
+    const kind = deviceLoginNotice.value
+    const resolution = resolveMobileErrorPresentation(kind === 'blocked' ? 40607 : 40606)
+    const copy = resolution.copy
+    const defaults =
+      kind === 'blocked'
+        ? { title: '设备已被禁用', message: '此设备已被管理员停用，暂时无法访问或登录。' }
+        : { title: '设备已被锁定', message: '此设备已被管理员锁定，解锁后可重新检测并继续使用。' }
+    return {
+      source: kind === 'blocked' ? 'device-blocked' : 'device-locked',
+      title: copy.fallbackTitle ?? defaults.title,
+      message: copy.fallbackMessage ?? defaults.message,
+      severity: resolution.severity,
+    }
+  }
+  const notice = sessionEndNotice.value
+  if (notice === null) return null
+  return {
+    source: 'session-end',
+    title: notice.fallbackTitle,
+    message: notice.fallback,
+    severity: notice.severity,
+  }
+})
+
+function dismissLoginNotice(): void {
+  sessionEndNotice.value = null
+  deviceLoginNotice.value = null
+  clearMobileSessionEndNotice()
+  clearMobileDeviceLoginNotice()
+}
 
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 let unsubscribeStorage: (() => void) | null = null
@@ -173,6 +233,17 @@ watch(passwordEnabled, (enabled) => {
 })
 
 onMounted(async () => {
+  // 一次性原因（内存态）：先订阅再消费，避免清态导航与记录时序竞争丢 banner。
+  unsubscribeSessionEndNotice = subscribeMobileSessionEndNotice((notice) => {
+    sessionEndNotice.value = notice
+    // 已在页面展示 → 清 pending（只展示一次，不写 URL / 不落盘）。
+    clearMobileSessionEndNotice()
+  })
+  const deviceNotice = consumeMobileDeviceLoginNotice()
+  if (deviceNotice !== null) deviceLoginNotice.value = deviceNotice
+  const pendingNotice = consumeMobileSessionEndNotice()
+  if (pendingNotice !== null) sessionEndNotice.value = pendingNotice
+
   await sessionStorageReady
   // 先订阅再读快照：避免两次读取之间漏掉状态变化。
   unsubscribeStorage = subscribeSessionStorageStatus(() => {
@@ -203,14 +274,17 @@ onMounted(async () => {
   const existing = sessionStore.getSession()
   if (
     existing !== null &&
-    resolvePostLoginMfaDecision(decodeAccessTokenPayload(existing.accessToken)) === 'verify' &&
-    !mfaStepUpTracker.isVerified(existing)
+    (route.query.step === 'mfa' ||
+      (resolvePostLoginMfaDecision(decodeAccessTokenPayload(existing.accessToken)) === 'verify' &&
+        !mfaStepUpTracker.isVerified(existing)))
   ) {
     await beginMfaVerification()
   }
 })
 
 onUnmounted(() => {
+  unsubscribeSessionEndNotice?.()
+  unsubscribeSessionEndNotice = null
   clearTimer()
   unsubscribeStorage?.()
 })
@@ -293,6 +367,25 @@ async function signOutToLoginForm(): Promise<void> {
   }
 }
 
+/**
+ * Sign v3：登录 / MFA 完成后的会话 P-256 登记（`ensureRegistered(sid)`，fresh-login 由服务端判定）。
+ * 成功 → 后续已登录请求走 v3；40129(auto) → 静默继续 v2；其余失败 → 组合根已清会话，停在登录
+ * 表单提示重新登录（「失败 / 非 fresh 重登」）。绝不把「登记失败」当成已登录放行。
+ */
+async function ensureSessionKeyForLogin(): Promise<boolean> {
+  try {
+    await http.ensureSessionKeyAfterLogin()
+    return true
+  } catch {
+    step.value = 'login'
+    mfaCode.value = ''
+    mfaStatusPhase.value = 'checking'
+    info.value = ''
+    error.value = '会话安全初始化失败，请重新登录后再试。'
+    return false
+  }
+}
+
 async function completeLogin(session: StoredAuthSession): Promise<void> {
   // 新的登录会话（新 sid）：先清旧会话的 step-up 标记，避免换会话后沿用旧标记
   mfaStepUpTracker.clear()
@@ -319,6 +412,9 @@ async function completeLogin(session: StoredAuthSession): Promise<void> {
     return
   }
 
+  // 登录完成（无 MFA）：先登记会话 P-256 key，成功后才允许进首页。
+  if (!(await ensureSessionKeyForLogin())) return
+  dismissLoginNotice()
   await router.replace({ name: 'home' })
 }
 
@@ -388,10 +484,13 @@ async function submitMfa(): Promise<void> {
       info.value = ''
       return
     }
+    // MFA 完成 = 登录完成：登记会话 P-256 key（fresh-login 窗口从首次登录起算）；失败回登录表单。
+    if (!(await ensureSessionKeyForLogin())) return
     const transition = resolveMfaVerifyTransition({ ok: true })
     error.value = transition.error
     info.value = transition.info
     if (transition.clearCode) mfaCode.value = ''
+    dismissLoginNotice()
     await router.replace({ name: 'home' })
   } catch (reason) {
     const transition = resolveMfaVerifyTransition({
@@ -418,6 +517,30 @@ async function submitMfa(): Promise<void> {
         使用手机号或邮箱验证码登录，也可切换账号密码登录；管理员账号登录后按需完成两步验证。
       </p>
     </header>
+
+    <section
+      v-if="loginNotice"
+      class="session-notice"
+      :class="{
+        'session-notice--error': loginNotice.severity === 'error',
+        'session-notice--info': loginNotice.severity === 'info',
+      }"
+      role="alert"
+      data-testid="login-notice"
+    >
+      <div class="session-notice__body">
+        <strong class="session-notice__title">{{ loginNotice.title }}</strong>
+        <span class="session-notice__message">{{ loginNotice.message }}</span>
+      </div>
+      <button
+        type="button"
+        class="session-notice__dismiss"
+        data-testid="login-notice-dismiss"
+        @click="dismissLoginNotice"
+      >
+        知道了
+      </button>
+    </section>
 
     <p v-if="lockNotice" class="warning lock-notice" role="status" data-testid="app-lock-notice">
       <span>{{ lockNotice }}</span>
@@ -827,6 +950,60 @@ async function submitMfa(): Promise<void> {
   border-radius: 7px;
   background: transparent;
   color: #fcd34d;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.session-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid #78350f;
+  border-radius: 10px;
+  background: #2f1a08;
+  color: #fcd34d;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.session-notice--error {
+  border-color: #7f1d1d;
+  background: #3b1116;
+  color: #fca5a5;
+}
+
+.session-notice--info {
+  border-color: #0c4a6e;
+  background: #0c2a38;
+  color: #7dd3fc;
+}
+
+.session-notice__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.session-notice__title {
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.session-notice__message {
+  word-break: break-word;
+}
+
+.session-notice__dismiss {
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid currentcolor;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
   font-size: 11px;
   cursor: pointer;
 }

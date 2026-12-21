@@ -1,11 +1,11 @@
 /**
  * 高价值响应签名（`X-Response-Sign`）共享契约：响应头名 + 服务端/客户端共用白名单。
  *
- * 协议：`v2.<kid>.<hmac>` = HMAC-SHA256(kResp, `resp-v2\n<len>:<nonce>\n<len>:<status>\n<len>:<bodySha256Hex>\n`)；
- * `kResp = HKDF-SHA256(SHA256(base64decode(sessionKey)), aesKey, "walnut-reqsign-v2:resp:"+epoch)`；只签 v2 dual-factor 成功 JSON。
+ * 协议（v3 唯一）：`v3.<e-epoch>.<hmac>`，raw = `resp-v3` + METHOD + 归一化业务 path + request nonce +
+ * status + bodySha256Hex；`kResp` / `kRespDevice` 只按 epoch 派生（`reqsign-v2` 是域名字，不是响应签版本）。
  * 白名单同时服务两端：服务端据此签发；客户端据此在缺头时 fail-closed（带头端点始终验签）。
- * 因此只收录必然走 v2 dual-factor 的受保护端点（不收录 sign-free 握手 / CAP / RSA 公钥 / 登录 / 刷新 / 偏好读）；
- * 服务端额外路径用 `RESPONSE_SIGN_EXTRA_PATHS` 追加，客户端对带头响应始终验签，无需同步扩展。
+ * 共享白名单只收录必然走 v3 会话签名（`sk1-`）的端点；匿名 / sign-free 设备绑定另用显式白名单
+ * （Policy Center 可开启）；额外路径只来自 Policy Center `extraPaths`。
  * LINK: apps/docs/src/zh-CN/content/plans/request-signing-hardening-plan.md
  */
 
@@ -13,14 +13,23 @@ export const ResponseHeaders = {
   RESPONSE_SIGN: 'X-Response-Sign',
 } as const
 
-/** 响应签名协议版本（信封前缀）。 */
-export const RESPONSE_SIGN_VERSION = 'v2'
-
-/** 响应签名 `raw` 的域分隔前缀（与 sign-v2 对齐）。 */
-export const RESPONSE_SIGN_RAW_PREFIX = 'resp-v2'
-
-/** 响应密钥 HKDF info 前缀：`walnut-reqsign-v2:resp:<epoch>`。 */
+/** 响应密钥 HKDF info 前缀：`walnut-reqsign-v2:resp:<epoch>`（域名字，非响应签版本）。 */
 export const RESPONSE_SIGN_HKDF_INFO_PREFIX = 'walnut-reqsign-v2:resp:'
+
+/**
+ * 响应签名协议第 3 版（`resp-v3`）：新信封 `v3.<e-epoch>.<hmac>`，raw 额外绑定
+ * METHOD + 归一化业务路径（不绑 query）。**唯一响应签协议**（v2 已删除）。
+ */
+export const RESPONSE_SIGN_V3_VERSION = 'v3'
+export const RESPONSE_SIGN_V3_RAW_PREFIX = 'resp-v3'
+/** 请求头 `X-Response-Sign-Version` 的协商值。 */
+export const RESPONSE_SIGN_ACCEPT_HEADER_VERSION = '3'
+
+/**
+ * 设备绑定响应签（匿名 single-factor / sign-free）的 kRespDevice HKDF info 前缀：
+ * `walnut-reqsign-v2:anon:resp:<epoch>`（与 anon kReq `walnut-reqsign-v2:anon:req:` 镜像）。
+ */
+export const RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX = 'walnut-reqsign-v2:anon:resp:'
 
 export interface ResponseSignWhitelistRule {
   /** 规则 id（日志 / 测试 / 评审用）。 */
@@ -132,6 +141,65 @@ export const RESPONSE_SIGN_WHITELIST: readonly ResponseSignWhitelistRule[] = [
 ]
 
 /**
+ * 匿名 single-factor（已验签、无 sessionKey）成功响应的设备绑定白名单（R4）：
+ * 服务端在 policy.anonymous 下用 `kRespDevice`（aesKey 域）签 v3 成功响应（v3-pre 请求）。
+ * 只收录「匿名且实际走 SignGuard 单因子签名」的登录入口；wechat login/phone 是 sign-free，
+ * logged-in/register 流已有 sessionKey → 不在此表。
+ */
+export const RESPONSE_SIGN_ANONYMOUS_WHITELIST: readonly ResponseSignWhitelistRule[] = [
+  {
+    id: 'anon-opaque-login',
+    pattern: /^\/auth\/opaque\/login\/(?:start|finish)$/,
+    methods: ['POST'],
+    note: '统一 OPAQUE 登录（匿名 single-factor 签名请求）',
+  },
+  {
+    id: 'anon-opaque-user-login',
+    pattern: /^\/auth\/opaque\/user\/login\/(?:start|finish)$/,
+    methods: ['POST'],
+    note: 'admin realm OPAQUE 登录兼容别名（匿名 single-factor）',
+  },
+  {
+    id: 'anon-otp-verify',
+    pattern: /^\/auth\/otp\/verify$/,
+    methods: ['POST'],
+    note: '邮箱 / 短信 OTP 登录（匿名 single-factor）',
+  },
+  {
+    id: 'anon-qr-exchange',
+    pattern: /^\/auth\/qr\/exchange$/,
+    methods: ['POST'],
+    note: '扫码登录兑换会话（匿名 single-factor）',
+  },
+  {
+    id: 'anon-password-forget',
+    pattern: /^\/auth\/opaque\/user\/password\/forget\/(?:start|finish)$/,
+    methods: ['POST'],
+    note: '匿名忘记口令（OPAQUE 两段式；single-factor）',
+  },
+]
+
+/**
+ * sign-free 高价值成功响应的设备绑定白名单（R4）：请求本身不签名（SignGuard 跳过），
+ * 服务端在 policy.signFree 下用 `kRespDevice` 签 v3 成功响应。
+ * 只收录 refresh / signout；`@FreeResponse` 永远不签；错误壳不签。
+ */
+export const RESPONSE_SIGN_SIGN_FREE_WHITELIST: readonly ResponseSignWhitelistRule[] = [
+  {
+    id: 'sign-free-refresh',
+    pattern: /^\/auth\/refresh$/,
+    methods: ['POST'],
+    note: '刷新令牌（sign-free；设备绑定响应签只保护登录态轮换结果）',
+  },
+  {
+    id: 'sign-free-signout',
+    pattern: /^\/auth\/signout$/,
+    methods: ['POST'],
+    note: '登出（sign-free；设备绑定响应签只保护登出结果）',
+  },
+]
+
+/**
  * 归一化业务路径：去 query、去尾斜杠（根路径保留 `/`）、转小写。
  * Express 路由默认大小写不敏感、忽略尾斜杠；不转小写会让 `/AUTH/KEYS` 等同一 handler
  * 绕过共享响应签名白名单（服务端不签/客户端不要求）。
@@ -142,6 +210,12 @@ export function normalizeResponseSignPath(path: string): string {
   return (trimmed === '' ? '/' : trimmed).toLowerCase()
 }
 
+/** HTTP 方法归一：大写；缺省 / 空串按 GET（与白名单匹配口径一致）。 */
+export function normalizeResponseSignMethod(method: string | undefined): string {
+  const normalized = (method ?? 'GET').trim().toUpperCase()
+  return normalized === '' ? 'GET' : normalized
+}
+
 /**
  * 该请求是否命中共享响应签名白名单。
  * @param method HTTP 方法（大小写不敏感；缺省按 GET）
@@ -149,7 +223,7 @@ export function normalizeResponseSignPath(path: string): string {
  */
 export function isResponseSignRequired(method: string | undefined, businessPath: string): boolean {
   const normalized = normalizeResponseSignPath(businessPath)
-  const verb = (method ?? 'GET').toUpperCase()
+  const verb = normalizeResponseSignMethod(method)
   return RESPONSE_SIGN_WHITELIST.some(
     (rule) =>
       rule.pattern.test(normalized) && (rule.methods === undefined || rule.methods.includes(verb)),
@@ -162,9 +236,115 @@ export function findResponseSignRule(
   businessPath: string,
 ): ResponseSignWhitelistRule | undefined {
   const normalized = normalizeResponseSignPath(businessPath)
-  const verb = (method ?? 'GET').toUpperCase()
+  const verb = normalizeResponseSignMethod(method)
   return RESPONSE_SIGN_WHITELIST.find(
     (rule) =>
       rule.pattern.test(normalized) && (rule.methods === undefined || rule.methods.includes(verb)),
+  )
+}
+
+function matchesRuleList(
+  rules: readonly ResponseSignWhitelistRule[],
+  method: string | undefined,
+  businessPath: string,
+): ResponseSignWhitelistRule | undefined {
+  const normalized = normalizeResponseSignPath(businessPath)
+  const verb = normalizeResponseSignMethod(method)
+  return rules.find(
+    (rule) =>
+      rule.pattern.test(normalized) && (rule.methods === undefined || rule.methods.includes(verb)),
+  )
+}
+
+/** 匿名 single-factor 响应签白名单命中（R4；与服务端 policy.anonymous 联合判定）。 */
+export function isResponseSignAnonymousRequired(
+  method: string | undefined,
+  businessPath: string,
+): boolean {
+  return matchesRuleList(RESPONSE_SIGN_ANONYMOUS_WHITELIST, method, businessPath) !== undefined
+}
+
+/** sign-free 响应签白名单命中（R4；与服务端 policy.signFree 联合判定）。 */
+export function isResponseSignSignFreeRequired(
+  method: string | undefined,
+  businessPath: string,
+): boolean {
+  return matchesRuleList(RESPONSE_SIGN_SIGN_FREE_WHITELIST, method, businessPath) !== undefined
+}
+
+/** 设备绑定响应签命中的规则（匿名 / sign-free；测试与日志用）。 */
+export function findResponseSignDeviceRule(
+  method: string | undefined,
+  businessPath: string,
+):
+  | { readonly kind: 'anonymous' | 'sign-free'; readonly rule: ResponseSignWhitelistRule }
+  | undefined {
+  const anonymous = matchesRuleList(RESPONSE_SIGN_ANONYMOUS_WHITELIST, method, businessPath)
+  if (anonymous !== undefined) return { kind: 'anonymous', rule: anonymous }
+  const signFree = matchesRuleList(RESPONSE_SIGN_SIGN_FREE_WHITELIST, method, businessPath)
+  if (signFree !== undefined) return { kind: 'sign-free', rule: signFree }
+  return undefined
+}
+
+export interface ResponseSignRawV3Input {
+  /** HTTP 方法（大小写不敏感；raw 内大写）。 */
+  method: string | undefined
+  /** 业务路径（剥 `/w/v1` 前缀、可带 query / 大小写混用；raw 内 `normalizeResponseSignPath`）。 */
+  path: string
+  /** 本次请求 `X-Nonce` 原值。 */
+  requestNonce: string
+  /** 发送点 HTTP status。 */
+  status: number | string
+  /** 最终 wire 文本的 SHA-256 小写 hex（与 v2 同口径）。 */
+  bodySha256Hex: string
+}
+
+/**
+ * UTF-8 字节长度（不依赖 TextEncoder；小程序 / 老 WebView 也可用）。
+ * 代理对按 4 字节计；孤立代理项按 UTF-8 替换字符 U+FFFD 的 3 字节计。
+ */
+function utf8ByteLengthOf(value: string): number {
+  let length = 0
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code < 0x80) {
+      length += 1
+    } else if (code < 0x800) {
+      length += 2
+    } else if (
+      code >= 0xd800 &&
+      code <= 0xdbff &&
+      index + 1 < value.length &&
+      value.charCodeAt(index + 1) >= 0xdc00 &&
+      value.charCodeAt(index + 1) <= 0xdfff
+    ) {
+      length += 4
+      index += 1
+    } else {
+      length += 3
+    }
+  }
+  return length
+}
+
+/**
+ * 响应签 v3 原文（服务端 / 客户端共用，逐字节一致）：`resp-v3` + 长度前缀
+ * METHOD / 归一化 path / nonce / status / bodyHash + 尾随换行；不绑 query。
+ * LINK: apps/docs/src/zh-CN/content/shared/sign.md §10
+ */
+export function buildResponseSignRawV3(input: ResponseSignRawV3Input): string {
+  const method = normalizeResponseSignMethod(input.method)
+  const path = normalizeResponseSignPath(input.path)
+  const nonce = String(input.requestNonce)
+  const status = String(input.status)
+  const bodyHash = String(input.bodySha256Hex)
+  const len = utf8ByteLengthOf
+  return (
+    `${RESPONSE_SIGN_V3_RAW_PREFIX}\n` +
+    `${len(method)}:${method}\n` +
+    `${len(path)}:${path}\n` +
+    `${len(nonce)}:${nonce}\n` +
+    `${len(status)}:${status}\n` +
+    `${len(bodyHash)}:${bodyHash}\n`
   )
 }

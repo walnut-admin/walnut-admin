@@ -149,6 +149,10 @@ const config: KnipConfig = {
     'packages/business/request': {
       project: ['src/**/*.ts'],
     },
+    // 错误表现策略（packages/business 目录组）：纯数据 + 纯函数；`exports` 的 `.` 与 `./*` 推导公共面。
+    'packages/business/error-presentation': {
+      project: ['src/**/*.ts'],
+    },
     // 签名 SDK：`src/iife.ts` 是 tsdown 的单文件 IIFE 入口（不挂 package exports），显式登记成 entry。
     // 位于 SDK 目录组容器 `packages/platform-any/sdk/` 下（容器无 manifest，规则见其 README）。
     'packages/platform-any/sdk/sign': {
@@ -168,6 +172,17 @@ const config: KnipConfig = {
     },
     // 本地加密存储 SDK：`src/iife.ts` 是 IIFE 入口；公共入口由 `exports` 推导。
     'packages/platform-any/sdk/storage': {
+      project: ['src/**/*.ts', 'scripts/**/*.ts'],
+      entry: ['src/iife.ts'],
+    },
+    // 会话 P-256 密钥生命周期 / v3 请求签名 SDK：`src/iife.ts` 是 IIFE 入口；公共入口由 `exports` 推导。
+    'packages/platform-any/sdk/session-key': {
+      project: ['src/**/*.ts', 'scripts/**/*.ts'],
+      entry: ['src/iife.ts'],
+    },
+    // 设备身份核心 SDK（Device ID / 设备 RSA / PoP / R2-B / aesKey 解包）：`src/iife.ts` 是 IIFE 入口；
+    // 公共入口（含 /id /key /pop /handshake /errors 子路径）由 `exports` 推导。
+    'packages/platform-any/sdk/device': {
       project: ['src/**/*.ts', 'scripts/**/*.ts'],
       entry: ['src/iife.ts'],
     },

@@ -22,6 +22,8 @@ import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { SharedIpService } from '@walnut-server/ip'
 import { SecurityRiskConfigService, WalnutAdminConstRiskLevel } from '@walnut-server/security'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
+import { buildSignV3PreRequestHeaders, prepareSignV3PreRequest } from '@walnut/sign-sdk/protocol'
+import { stripApiPrefix } from '@walnut/utils/sign-raw'
 import supertest from 'supertest'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../helpers/api-client'
@@ -35,7 +37,8 @@ import { decodeJwtPayload } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
 import { seedSensitiveEmailAnchor } from '../helpers/sensitive-availability'
 import {
-  buildSignV2TestHeaders,
+  generateNonce,
+  signTestP256,
   solveCapChallenge,
   WALNUT_TEST_USER_AGENT,
 } from '../helpers/sign-handshake'
@@ -193,17 +196,28 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
     timestamp?: number
     nonce?: string
   }): Record<string, string> {
-    return buildSignV2TestHeaders({
-      method: opts.method,
-      url: opts.url,
-      ...(opts.body === undefined ? {} : { body: opts.body }),
-      aesKey: api.handshakeAesKey,
-      ...(opts.timestamp === undefined ? {} : { timestamp: opts.timestamp }),
-      ...(opts.nonce === undefined ? {} : { nonce: opts.nonce }),
-      ua: WALNUT_TEST_USER_AGENT,
-      apiPrefix,
-      apiVersion,
-    }).headers
+    // v3-only：匿名 admin / desktop 走 v3-pre（pk1 + deviceId）；v2 请求签已删除。
+    const key = api.getTestPreAuthKey()
+    const requestedNonce = opts.nonce ?? generateNonce()
+    const nonceValid = /^[0-9a-f]{32}$/.test(requestedNonce)
+    const wireBody = opts.body === undefined ? undefined : JSON.stringify(opts.body)
+    const prepared = prepareSignV3PreRequest(
+      {
+        method: opts.method,
+        path: stripApiPrefix(opts.url, apiPrefix, apiVersion) || '/',
+        ...(wireBody === undefined ? {} : { wireBody }),
+      },
+      {
+        timestamp: opts.timestamp ?? Date.now(),
+        nonce: nonceValid ? requestedNonce : generateNonce(),
+        kid: key.kid,
+        deviceId: api.deviceId,
+      },
+      WALNUT_TEST_USER_AGENT,
+    )
+    const headers = { ...buildSignV3PreRequestHeaders(prepared, signTestP256(key, prepared.raw)) }
+    if (!nonceValid) headers['X-Nonce'] = requestedNonce
+    return headers
   }
 
   /**
@@ -304,21 +318,23 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
   })
 
   // ============================================================
-  // Sign guard 安全语义（未登录单因子 v2；时间窗 past 120s / future 60s / nonce 32hex 一次性）
+  // Sign guard 安全语义（未登录 v3-pre；时间窗 past 120s / future 60s / nonce 32hex 一次性）
   // ============================================================
-  describe('Sign guard 安全语义（未登录单因子 v2）', () => {
-    it('签名篡改：body 改一字节 → 重放原签名 → 40112 InvalidSignature（body hash 失配）', async () => {
-      // 服务端按实际 wire body 算 body hash，与「按空 body 算出的客户端签名」必然失配 → 40112
+  describe('Sign guard 安全语义（未登录 v3-pre）', () => {
+    it('签名篡改：body 改一字节 → 重放原签名 → 40126 preauth_signature_invalid（body hash 失配）', async () => {
+      // 服务端按实际 wire body 算 body hash，与「按空 body 算出的客户端签名」必然失配 → 40126
       const res = await api.unsigned(
         'GET',
         api.apiPath('/'),
         { matrixProbe: seed8 },
         singleFactorHeaders({ method: 'GET', url: api.apiPath('/'), body: {} }),
       )
-      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
+      expect(bodyOf(res).code).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_INVALID,
+      )
     })
 
-    it('X-Timestamp 漂移超窗（-6min 远超 v2 past 120s 窗口）→ 40113 ExpiredSignature', async () => {
+    it('X-Timestamp 漂移超窗（-6min 远超 v3 past 120s 窗口）→ 40113 ExpiredSignature', async () => {
       const drifted = Date.now() - 6 * 60 * 1000
       const res = await api.unsigned(
         'GET',
@@ -329,14 +345,14 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE)
     })
 
-    it('nonce 重放：同一 nonce 第二次请求 → 40112（一次性 nonce 存储真实生效）', async () => {
+    it('nonce 重放：同一 nonce 第二次请求 → 40126 preauth_nonce_replay（一次性 nonce 存储真实生效）', async () => {
       const headers = singleFactorHeaders({ method: 'GET', url: api.apiPath('/') })
       const first = await api.unsigned('GET', api.apiPath('/'), undefined, headers)
       expectOk(first, 'nonce first use')
 
       const replay = await api.unsigned('GET', api.apiPath('/'), undefined, headers)
       expect(bodyOf(replay).code).toBe(
-        WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_INVALID,
       )
     })
 
@@ -354,38 +370,21 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       )
       expect(
         codes.filter(
-          (code) => code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+          (code) => code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_INVALID,
         ),
       ).toHaveLength(1)
     })
 
-    it('X-Nonce 格式非法（非 32hex；签名按该非法 nonce 现算仍拒）→ 40112（格式校验先于签名比对）', async () => {
+    it('X-Nonce 格式非法（非 32hex）→ 40126 nonce_invalid（格式校验先于签名比对）', async () => {
       const res = await api.unsigned(
         'GET',
         api.apiPath('/'),
         undefined,
         singleFactorHeaders({ method: 'GET', url: api.apiPath('/'), nonce: 'matrix-bad-nonce' }),
       )
-      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
-    })
-
-    it('缺 SIGN_TICKET cookie + ticket 缓存清空 → guard 分布式锁路径自动签发放行（20000 + Set-Cookie）', async () => {
-      api.dropCookie(WalnutAdminConstCookieKeys.SIGN_TICKET)
-      await api.cleanupWalnutCacheKeys(
-        `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_TICKET}:${api.deviceId}`,
+      expect(bodyOf(res).code).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_INVALID,
       )
-
-      const res = await api.anon('GET', api.apiPath('/'))
-      expectOk(res, 'sign ticket auto issue')
-
-      const setCookies = res.headers['set-cookie'] as unknown as string[]
-      const ticketCookie = setCookies.find((raw) =>
-        raw.startsWith(`${WalnutAdminConstCookieKeys.SIGN_TICKET}=`),
-      )
-      expect(ticketCookie).toBeTruthy()
-      // 注意：不还原旧 ticket —— guard 已签发新 ticket（jar 自动捕获新值），把旧值种回去
-      // 会造成 cookie 与缓存失配，后续所有签名请求 40112（本次专项实测踩坑）。
-      expect(api.getCookie(WalnutAdminConstCookieKeys.SIGN_TICKET)).toBeTruthy()
     })
   })
 

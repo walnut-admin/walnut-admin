@@ -32,6 +32,7 @@ export * from './sensitive/sensitive.module'
 export * from './sensitive/sensitive.service'
 export * from './sensitive/sensitive.type'
 
+export * from './sign/preauth-key'
 export * from './sign/sign-pop'
 export * from './sign/sign-v2'
 export * from './sign/sign.dto'

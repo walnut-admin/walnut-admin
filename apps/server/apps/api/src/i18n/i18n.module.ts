@@ -11,6 +11,21 @@ import {
   I18nModule,
   QueryResolver,
 } from 'nestjs-i18n'
+import { WalnutAcceptLanguageResolver } from './accept-language.resolver'
+
+/**
+ * 请求语言解析链（顺序即优先级，单测复用同一份）：X-Language → ?xl= → Accept-Language 归一
+ * （BCP47 / 下划线 → 受支持目录名，保留 q 偏好）→ 内置 AcceptLanguageResolver 兜底
+ * （supported 改成 BCP47 码时仍可用；匹配不到返回 null → 中间件按 fallbackLanguage）。
+ */
+export function createAppI18nResolvers() {
+  return [
+    new HeaderResolver([RequestHeaders.LANGUAGE, RequestHeaders.LANGUAGE.toLowerCase()]),
+    new QueryResolver(['xl']),
+    new WalnutAcceptLanguageResolver(),
+    new AcceptLanguageResolver(),
+  ]
+}
 
 @Module({
   imports: [
@@ -28,11 +43,7 @@ import {
         logging: isDev,
       }),
 
-      resolvers: [
-        new HeaderResolver([RequestHeaders.LANGUAGE, RequestHeaders.LANGUAGE.toLowerCase()]),
-        new QueryResolver(['xl']),
-        new AcceptLanguageResolver(),
-      ],
+      resolvers: createAppI18nResolvers(),
       loader: I18nJsonLoader,
     }),
   ],

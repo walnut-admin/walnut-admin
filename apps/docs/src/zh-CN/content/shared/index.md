@@ -1,3 +1,8 @@
+---
+docType: guide
+owner: shared
+---
+
 # 共享能力总览
 
 > 这里的「共享」指**前端到后端一条链路**的功能，不是单纯的前端或后端模块。
@@ -5,19 +10,15 @@
 
 ## 页面索引
 
-| 页面                              | 主题                                                                     |
-| --------------------------------- | ------------------------------------------------------------------------ |
-| [介绍](./introduction.md)         | 共享能力的范围与阅读方式                                                 |
-| [设备追踪](./device.md)           | 设备指纹、设备 ID 与设备状态                                             |
-| [Cap.js 简易人机验证](./capjs.md) | Cap token 的签发、校验与 Guard 接入                                      |
-| [签名与加密体系](./sign.md)       | 密钥根、请求签 / 响应签、step-up ticket、字段信封、SDK 分层与 P-256 设计 |
-| [OPAQUE 认证](./opaque.md)        | OPAQUE 口令认证流程与跨端实现                                            |
-
-## 内部规范（非用户文档）
-
-- [Shared 文档编写规范](./WRITING_GUIDE.md) —— **内部规范，非用户文档**。只约束本目录技术文档的
-  章节结构与写法，不是产品功能说明。
+| 页面                                         | 主题                                                                                                |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [介绍](./introduction.md)                    | 共享能力的范围与阅读方式                                                                            |
+| [设备追踪](./device.md)                      | 设备指纹、设备 ID 与设备状态                                                                        |
+| [Cap.js 简易人机验证](./capjs.md)            | Cap token 的签发、校验与 Guard 接入                                                                 |
+| [签名与加密体系](./sign.md)                  | 密钥根、v3 / v3-pre 请求签、v3 响应签、MFA-pending、40125–40129、step-up ticket、字段信封、SDK 现状 |
+| [SDK 与业务包消费矩阵](./sdk-consumption.md) | 三套端分别真正消费了哪些包；storage 三种有效深度；不接的包与豁免；分层 / 纯度 / knip 口径           |
+| [OPAQUE 认证](./opaque.md)                   | OPAQUE 口令认证流程与跨端实现                                                                       |
 
 ## 相关
 
-- [内容总览](/content) ｜ [后端：Guard 链与安全](/content/backend/modules/security) ｜ [权限与安全](/content/backend/permissions/) ｜ [ADR 索引](/content/adr/)
+- [内容总览](/content) ｜ [后端：Guard 链与安全](/content/backend/modules/security) ｜ [权限与安全](/content/backend/permissions/) ｜ [ADR 索引](/content/adr/) ｜ [文档怎么更新](/content/start/contributing)

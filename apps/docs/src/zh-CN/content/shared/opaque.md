@@ -1,3 +1,8 @@
+---
+docType: reference
+owner: shared
+---
+
 # <WPageTitle></WPageTitle>
 
 :::warning
@@ -9,7 +14,7 @@
 在调研现代密码认证方案的过程中，我最初接触到的是 SRP（Secure Remote Password）协议。
 SRP 的核心思想是：密码始终只保存在客户端，登录过程中不会将明文密码发送至服务端，从而降低服务端因数据泄露导致密码被窃取的风险。
 
-基于这一特性，我曾尝试将 SRP 集成到现有系统中。但在 Node.js 生态中，能够实际使用且仍然维护的 SRP 实现非常有限，相关库大多处于不活跃状态，难以满足生产环境的需求。
+基于这一特性，SRP 是一个候选方案；但在 Node.js 生态中，能够实际使用且仍然维护的 SRP 实现非常有限，相关库大多处于不活跃状态，难以满足生产环境的需求。
 
 在进一步的调研中，我了解到 OPAQUE 协议。OPAQUE 可以视为在 SRP 思想基础上的一次重要演进：
 它在安全模型上进行了改进，解决了 SRP 已知的一些安全隐患，并采用了更现代的密码学设计，被认为是当前较为先进的 PAKE（Password-Authenticated Key Exchange）协议之一。
@@ -20,7 +25,7 @@ SRP 的核心思想是：密码始终只保存在客户端，登录过程中不�
 
 下文将提供相关参考链接，便于进一步了解 OPAQUE 协议的设计与原理。同时，也会给出当前系统中已实现部分的流程图，用以直观展示前后端在认证过程中的整体交互与数据流转。
 
-> **2026-12-16 统一 OPAQUE 现状（含 miniapp 全量上线与严格 `opaque-v1`）**：
+> **统一 OPAQUE 现状（含 miniapp 全量上线与严格 `opaque-v1`）**：
 >
 > - 登录端点为 `POST /auth/opaque/login/start` / `POST /auth/opaque/login/finish` /
 >   `POST /auth/opaque/login/client-error`；旧 `/auth/opaque/user/login/*` 仅保留为
@@ -34,9 +39,9 @@ SRP 的核心思想是：密码始终只保存在客户端，登录过程中不�
 >   `{ format: 'opaque-v1', algo: 'opaque', version: 1 }`；**只有 `metadata.format === 'opaque-v1'`
 >   可按 OPAQUE 读取**（`apps/server/libs/identity/src/user_identity/opaque-format.ts`）——缺失
 >   metadata、旧 `app-password-v1` 与任何未知显式格式一律不按 OPAQUE 读取，`GET /auth/opaque/user/status`
->   返回 `{ set, usable, resetRequired }`，需经 OTP 重置 / 首设覆盖为 `opaque-v1`（旧格式识别分支已
->   移除；历史 migration / audit 保留）。
-> - 旧 app 账号密码（`/auth/app/password/*`、旧模块 / 设置 / `@node-rs/argon2`）已移除；口令强度由
+>   返回 `{ set, usable, resetRequired }`，需经 OTP 重置 / 首设覆盖为 `opaque-v1`（旧格式不再
+>   识别；历史 migration / audit 保留）。
+> - 旧 app 账号密码通道（`/auth/app/password/*`、旧模块 / 设置 / `@node-rs/argon2`）已不存在；口令强度由
 >   `POST /auth/password/strength/check`（k-anonymity SHA-1 前缀；本地语料 + 可选远端 range、1.8s
 >   超时 / TTL 缓存 / fail-open）提供，客户端只发送前缀。
 > - 下方登录 / 注册流程保留协议交互示意，端点与「已登录补挂口令」语义以本段为准。
@@ -234,22 +239,18 @@ sequenceDiagram
 > `GET /auth/opaque/user/status` 可在客户端渲染「已设置 / 可用 / 需重置口令」；
 > 仅 `opaque-v1` 行可按 OPAQUE 使用；缺失 / 旧 `app-password-v1` / 未知格式行返回
 > `resetRequired=true`，经 OTP 证明后再走 register / forget 重置写入 `opaque-v1`，旧 Argon2
-> 口令不会被验证（旧格式识别与历史遗留兼容分支已移除，历史 migration / audit 行保留）。
+> 口令不会被验证（旧格式不再识别，历史 migration / audit 行保留）。
 :::
 
 ## 补充说明
 
-### ExportKey
+### exportKey
 
-在通过 OPAQUE 协议完成登录认证后，前端还会获得一个由协议导出的 **Export Key**。
+登录完成后，客户端持有一个 64B（base64url 86 字符）的 **exportKey**。它的定位是**客户端加密根**，与签名根 `sessionKey` 分离：
 
-根据 OPAQUE 协议的设计说明，该 `Export Key` 可作为后续安全能力的基础，例如：
+- **来源**：OPAQUE 用 `finishOpaqueLogin().exportKey`（客户端本地导出，账号 + 口令稳定）；其他认证方式（OTP / OAuth / 微信 / QR / device claim）成功后由客户端本地 CSPRNG 生成。
+- **服务端不参与**：登录响应 / SSE / OpenAPI 不含该字段；服务端不签发、不知道它。
+- **当前用途**：客户端内存态保留（refresh / rotate 保留、登出清除）。本地持久 vault 暂未按登录方式分叉、把 exportKey 接成 KEK 根（高价值 vault 走统一 app 级解锁或设备根），KEK 方案待后续拍板；`@walnut/crypto-sdk` 提供通用 `deriveExportKeySubkey`（HKDF，分域）供后续消费。
+- **不参与签名**：不得把它当签名 key，也不得派生 `sk1-` / `pk1-` 私钥；它也不是 E2E 密钥。
 
-- 用于 **端到端加密（End-to-End Encryption, E2EE）**
-- 派生会话级别的对称密钥
-- 用于客户端与客户端，或客户端与服务端之间的加密通信
-
-在当前项目中，该能力尚未实际启用，`Export Key` 仅作为登录流程中的一个可扩展产物保留，并未参与现有的业务逻辑。
-
-不过，从安全架构角度来看，`Export Key` 为系统提供了进一步增强安全性的可能性。
-对于对密码学或端到端加密感兴趣的读者，可以基于该 Key 深入探索 OPAQUE 在 **零知识认证 + E2EE** 场景下的应用，这也是该协议中一个非常有价值且具有扩展潜力的设计点。
+> 依据：[签名与加密体系](/content/shared/sign) 的材料表与 [ADR 0053](/content/adr/0053-client-sdk-four-packages-and-session-key-policies) §6；客户端状态见 `apps/admin/src/store/modules/user/login-export-key.ts`、`apps/miniapp/src/utils/export-key.ts`、`apps/mobile-app/src/session/session.ts`。

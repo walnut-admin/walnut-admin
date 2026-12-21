@@ -52,18 +52,4 @@ export default registerAs('app', () => ({
   session: {
     secret: process.env.APP_SESSION_SECRET,
   },
-
-  /**
-   * Sign v2 版本模式（Round7 灰度 → Round8 v1 sunset）：`SIGN_V2_MODE=off|observe|dual|required`
-   * ——**未配置默认 `required`（全量仅收 v2）**；`dual`（高敏清单强制 v2，其余双读）/ `observe` /
-   * `off` 仅作为显式回滚/兼容测试开关，不随默认值生效。
-   * `SIGN_V2_REQUIRED_PATHS`（逗号分隔，仅 `dual` 生效，覆盖默认高敏清单）、
-   * `SIGN_V2_SHADOW_SAMPLE_RATE`（0..1，仅 v1 放行后的影子采样）。
-   * 解析 / 默认值真源：`@walnut-server/security` 的 `resolveSignV2Config`。
-   */
-  signV2: {
-    mode: process.env.SIGN_V2_MODE,
-    requiredPaths: process.env.SIGN_V2_REQUIRED_PATHS,
-    shadowSampleRate: process.env.SIGN_V2_SHADOW_SAMPLE_RATE,
-  },
 }))

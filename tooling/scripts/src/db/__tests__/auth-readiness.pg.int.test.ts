@@ -85,6 +85,13 @@ CREATE TABLE sys_user_identity (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT uq_identity UNIQUE (user_id, type, purpose)
+);
+
+CREATE TABLE sys_policy_value (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  policy_key varchar(128) NOT NULL UNIQUE,
+  value jsonb NOT NULL,
+  version integer NOT NULL DEFAULT 1
 )`
 
 const OPAQUE_METADATA = { format: 'opaque-v1', algo: 'opaque', version: 1 }
@@ -119,7 +126,9 @@ describe.skipIf(!ENABLED)('auth readiness (isolated PG)', () => {
   })
 
   beforeEach(async () => {
-    await db.query('TRUNCATE sys_user_identity, sys_user_role, sys_role, sys_user CASCADE')
+    await db.query(
+      'TRUNCATE sys_user_identity, sys_user_role, sys_role, sys_user, sys_policy_value CASCADE',
+    )
   })
 
   afterAll(async () => {
@@ -150,6 +159,22 @@ describe.skipIf(!ENABLED)('auth readiness (isolated PG)', () => {
 
   async function bind(userId: string, roleId: string): Promise<void> {
     await db.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [userId, roleId])
+  }
+
+  async function setGlobalRolePolicy(globalValue: 'combinable' | 'switchable'): Promise<void> {
+    await db.query(
+      `INSERT INTO sys_policy_value (policy_key, value)
+       VALUES ('app.functional.role', $1::jsonb)
+       ON CONFLICT (policy_key) DO UPDATE SET value = EXCLUDED.value`,
+      [
+        JSON.stringify({
+          scope: 'global',
+          globalValue,
+          localKey: 'roleMode',
+          defaultRole: ADMIN_ROLE_ID,
+        }),
+      ],
+    )
   }
 
   async function insertPassword(
@@ -307,6 +332,69 @@ describe.skipIf(!ENABLED)('auth readiness (isolated PG)', () => {
     await insertContact(SAFE_ROOT_USER_ID, 'phoneNumber', 'security', ROOT_PHONE)
     evaluation = evaluateAuthReadiness(await readAuthReadinessSnapshot(db), keys)
     expect(evaluation.verdict).toBe('ok')
+  })
+
+  it('app.functional.role 真实行：无行默认 GLOBAL COMBINABLE 通过；改成 GLOBAL SWITCHABLE 后同数据失败', async () => {
+    await seedHealthy()
+    // root 绑 root+admin，current_role 指向 admin（旧实现会误红；默认 COMBINABLE 下应通过）
+    await bind(SAFE_ROOT_USER_ID, ADMIN_ROLE_ID)
+    await db.query(
+      `UPDATE sys_user SET role_mode = 'switchable', current_role_id = $1 WHERE id = $2`,
+      [ADMIN_ROLE_ID, SAFE_ROOT_USER_ID],
+    )
+
+    let evaluation = evaluateAuthReadiness(await readAuthReadinessSnapshot(db), keys)
+    expect(evaluation.functionalRolePolicy).toMatchObject({
+      scope: 'global',
+      globalValue: 'combinable',
+      source: 'default',
+    })
+    expect(evaluation.verdict).toBe('ok')
+
+    await setGlobalRolePolicy('switchable')
+    evaluation = evaluateAuthReadiness(await readAuthReadinessSnapshot(db), keys)
+    expect(evaluation.functionalRolePolicy).toMatchObject({
+      source: 'policy-center',
+      globalValue: 'switchable',
+    })
+    expect(evaluation.verdict).toBe('failed')
+    expect(evaluation.findings.find((item) => item.id === 'account:root')?.detail).toContain(
+      'effectiveRoleMode=switchable',
+    )
+
+    // 把 current_role 切回 root 即恢复通过（SWITCHABLE 只看 current）
+    await db.query('UPDATE sys_user SET current_role_id = $1 WHERE id = $2', [
+      SAFE_ROOT_ROLE_ID,
+      SAFE_ROOT_USER_ID,
+    ])
+    expect(evaluateAuthReadiness(await readAuthReadinessSnapshot(db), keys).verdict).toBe('ok')
+  })
+
+  it('读 sys_policy_value 失败（表缺失）→ fail-closed GLOBAL SWITCHABLE + policy warn（真实库）', async () => {
+    await seedHealthy()
+    await bind(SAFE_ROOT_USER_ID, ADMIN_ROLE_ID)
+    await db.query(
+      `UPDATE sys_user SET role_mode = 'combinable', current_role_id = $1 WHERE id = $2`,
+      [ADMIN_ROLE_ID, SAFE_ROOT_USER_ID],
+    )
+
+    await db.query('ALTER TABLE sys_policy_value RENAME TO sys_policy_value_tmp')
+    try {
+      const evaluation = evaluateAuthReadiness(await readAuthReadinessSnapshot(db), keys)
+      expect(evaluation.functionalRolePolicy).toMatchObject({
+        source: 'fail-closed',
+        globalValue: 'switchable',
+      })
+      expect(evaluation.verdict).toBe('failed')
+      expect(
+        evaluation.findings.find((item) => item.id === 'policy:functional-role')?.severity,
+      ).toBe('warn')
+      expect(evaluation.findings.find((item) => item.id === 'account:root')?.detail).toContain(
+        'effectiveRoleMode=switchable',
+      )
+    } finally {
+      await db.query('ALTER TABLE sys_policy_value_tmp RENAME TO sys_policy_value')
+    }
   })
 
   it('指纹来自 env 文件：三把密钥都在、sha256 前 10 位、不含原值', () => {

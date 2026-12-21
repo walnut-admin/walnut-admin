@@ -1,6 +1,10 @@
 # ADR-0026: 请求签名原文跨端统一
 
 > **历史决策记录**：本文只记录当时的决定与背景；当前签名 / 加密 / 密钥体系与 SDK 分层以 [签名与加密体系](../shared/sign.md) 为准。
+>
+> **后续（Round13，2026-12-21）**：本文的 v1 扁平化 `buildSignRaw` 已随 server legacy 删除；`@walnut/utils/sign-raw`
+> 现只保留 v2 canonical（`buildSignV2Raw` 等）与 `splitPathAndQuery` / `stripApiPrefix` / `MINIAPP_SIGN_UA`，
+> 不再导出 `buildSignRaw` / `SignRawParts`。当前规则见 [签名与加密体系](../shared/sign.md) 与 [ADR 0054](./0054-request-signing-hardening-v2-and-device-proof.md)。
 
 **Date:** 2026-11-02
 **Status:** Accepted

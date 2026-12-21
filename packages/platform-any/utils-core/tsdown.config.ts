@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'tsdown'
 
 /**
- * 构建**平台无关纯函数**的子路径 + 包入口（之后）：双端同源的 `sign-raw` / `sign-header` /
+ * 构建**平台无关纯函数**的子路径 + 包入口（之后）：双端同源的 `sign-raw` /
  * `object-paths`，加「纯但当前仅一端消费」的 `error-boundary` / `http-envelope` /
  * `i18n-messages` / `list-filters` / `nonce`。
  * 别的工具不要去 client 那边复制进来 —— 后端的 CJS 消费面仍只有 `dist/object-paths.cjs`
@@ -17,7 +17,6 @@ const entries = {
   'login-identifier': resolve(import.meta.dirname, 'src/login-identifier.ts'),
   nonce: resolve(import.meta.dirname, 'src/nonce.ts'),
   'object-paths': resolve(import.meta.dirname, 'src/object-paths.ts'),
-  'sign-header': resolve(import.meta.dirname, 'src/sign-header.ts'),
   'sign-raw': resolve(import.meta.dirname, 'src/sign-raw.ts'),
   'transition-names': resolve(import.meta.dirname, 'src/transition-names.ts'),
 }

@@ -13,6 +13,14 @@ export const AuthRoutes = {
   // 会话管理：当前用户自己的会话列表 / 按 sid 踢 / 全端登出
   SESSIONS: '/auth/sessions',
   SESSIONS_REVOKE_ALL: '/auth/sessions/revoke-all',
+  // 每会话 P-256 请求签名（v3）：challenge / register / status 为 SignFree（尚无 / 无法用
+  // v3 key），rotate / DELETE 走正常签名链；均为已认证 + 设备绑定，不是 MFAFree。
+  // LINK: apps/docs/src/zh-CN/content/adr/0055-session-p256-v3-request-signing.md §5.1
+  SESSION_KEY: '/auth/session-key',
+  SESSION_KEY_CHALLENGE: '/auth/session-key/challenge',
+  SESSION_KEY_REGISTER: '/auth/session-key/register',
+  SESSION_KEY_ROTATE: '/auth/session-key/rotate',
+  SESSION_KEY_STATUS: '/auth/session-key/status',
   MFA_STATUS: '/auth/mfa/status',
   MFA_VERIFY: '/auth/mfa/verify',
   OTP_SEND: '/auth/otp/send',
@@ -236,6 +244,9 @@ export const AppRoutes = {
   MONITOR_SERVER_BATTERY: '/app/monitor/server/battery',
   MONITOR_SERVER_TIME: '/app/monitor/server/time',
   MONITOR_SERVER_NETWORK: '/app/monitor/server/network',
+  // 最小只读运维总览（Round12）：进程内指标白名单 + PG/Redis 探活 + 10s 缓存/单飞。
+  // 复用 app:monitor:server:system 权限（零 seed）；只读、无查询参数。
+  MONITOR_OPS_OVERVIEW: '/app/monitor/ops/overview',
   // 在线用户监控：心跳上报（匿名可达，带 AT 时关联用户）与管理员强制下线
   MONITOR_USER_STATE: '/app/monitor/user/state',
   MONITOR_USER_FORCE_QUIT: '/app/monitor/user/force-quit',
@@ -251,6 +262,7 @@ export const AppRoutes = {
   MONITOR_SERVER: '/app/monitor/server',
   MONITOR_CACHE: '/app/monitor/cache',
   MONITOR_USER: '/app/monitor/user',
+  MONITOR_OPS: '/app/monitor/ops',
 } as const
 
 // ============ Security ============

@@ -15,6 +15,8 @@ export type RequestProfile = string
 export type RetryKind =
   | 'refresh'
   | 'sign'
+  | 'sessionKey'
+  | 'resign'
   | 'cap'
   | 'stepUp'
   | 'deviceReset'
@@ -73,7 +75,15 @@ export interface RequestPolicy {
   retry?: Partial<Record<RetryKind, 0 | 1>>
   heal?: Partial<
     Record<
-      'duplicateAuth' | 'deviceReset' | 'cap' | 'stepUp' | 'crypto' | 'refresh' | 'sign',
+      | 'duplicateAuth'
+      | 'deviceReset'
+      | 'cap'
+      | 'stepUp'
+      | 'crypto'
+      | 'refresh'
+      | 'sign'
+      | 'sessionKey'
+      | 'resign',
       boolean
     >
   >
@@ -181,6 +191,8 @@ export type CodeAction =
   | 'business'
   | 'refresh'
   | 'sign'
+  | 'sessionKey'
+  | 'resign'
   | 'refreshRace'
   | 'cap'
   | 'stepUp'
@@ -255,6 +267,8 @@ export type ErrorKind =
   | 'timeout'
   | 'refresh'
   | 'signature'
+  /** Sign v3 40125：会话 P-256 key 升级 / 登记后重签。 */
+  | 'session-key'
   /** 高价值响应签名缺失 / 畸形 / 验签失败（fail-closed；不是请求签名，也不触发重签 / 清态）。 */
   | 'response-signature'
   | 'refresh-race'
@@ -293,6 +307,11 @@ export interface SessionExpiredEvent {
   reason: SessionEndReason
   code?: number
   msg?: string
+  /**
+   * 终态响应 / 刷新失败的 wire `meta`（未信任输入；如 40102 的 `revokeReason`）。
+   * core 只透传不解释；端 adapter 用 `@walnut/error-presentation` 的 `describeSessionEndNotice` 映射文案。
+   */
+  meta?: Record<string, unknown>
 }
 
 export interface AuthFlowEvent {
@@ -352,6 +371,8 @@ export type BusinessEvent =
       phase: 'verified' | 'failed'
       /** 失败原因（不含 body / 密钥 / 签名）；verified 时缺省。 */
       reason?: string
+      /** R2：错误壳验签（verify-if-present）带 `error`；成功响应不带该字段（保持旧事件形状）。 */
+      scope?: 'error'
       method?: string
       path?: string
     }
@@ -461,6 +482,14 @@ export interface DeviceResetPort {
   reset: () => Promise<void>
 }
 
+/**
+ * Sign v3（40125）：`sessionKey.ensure()`（challenge + PoP 登记，已有 active 则幂等）后重放重签。
+ * 由组合根注入（`@walnut/session-key-sdk` 的 manager）；缺省 = 落错误。每次请求预算 1。
+ */
+export interface SessionKeyHealPort {
+  ensure: () => Promise<unknown> | unknown
+}
+
 export interface CryptoRecoveryInput {
   /** 可变 state（重放用的那一份）；恢复明文并置 `encrypted = false`。 */
   state: RequestState
@@ -492,6 +521,8 @@ export interface BusinessRuntimeOptions {
   cap?: CapPort
   stepUp?: StepUpPort
   deviceReset?: DeviceResetPort
+  /** Sign v3 40125 端口；缺省 → 不自动 ensure，按失败处理（notify + 抛错）。 */
+  sessionKeyHeal?: SessionKeyHealPort
   effects?: EffectPorts
   /**
    * best-effort 撤服务端会话（endSession 的 revoke 步骤）。实现必须用 bare / `sessionLifecycle`
@@ -522,9 +553,18 @@ export interface BusinessRuntimeOptions {
    * 高价值响应签名校验端口（`@walnut/request/response-sign`）：成功信封解包后、`afterSuccess`
    * 字段解密前调用；缺失 / 验签失败 → 40099 + kind `response-signature`（fail-closed，不重试 /
    * 不 refresh / 不清态）。缺省 = 不校验（旧测试 / 回滚端）；生产三端组合根默认接 `enforce`。
+   * 响应签只有 v3（runtime 恒发 `X-Response-Sign-Version: 3`）；没有模式 / 回滚开关。
    */
   responseSign?: ResponseSignPort
 }
+
+/**
+ * 本次已发请求的响应签「签名因子」：
+ * - `session-key`（v3 `sk1-`）→ 响应密钥域 kResp（sessionKey+aesKey）；
+ * - `single-factor`（v3-pre `pk1-`）→ 响应密钥域 kRespDevice（aesKey 域）；
+ * - `none`（sign-free / 未签）→ 若命中设备白名单用 kRespDevice，否则不要求。
+ */
+export type ResponseSignFactor = 'single-factor' | 'session-key' | 'none'
 
 export interface TransportResponse {
   status: number
@@ -539,10 +579,12 @@ export interface TransportResponse {
   responseSignHeader?: string
   /** 本次实际发出的 `X-Nonce`（响应签名绑定）。 */
   requestNonce?: string
-  /** 本次实际发出的 `X-Sign` 的 kid（v2 信封）；响应 kid 必须一致。 */
+  /** 期望的响应 kid `e<epoch>`（由本次请求 `X-Timestamp` 推导）；响应 kid 必须一致。 */
   requestKid?: string
-  /** 本次实际发出的请求是 v2 签名信封（`X-Sign: v2.…`）。 */
-  requestSignV2?: boolean
+  /** 本次实际发出的请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）。 */
+  requestSignV3?: boolean
+  /** 本次已发请求的签名因子（决定响应验签密钥域：kResp / kRespDevice）。 */
+  requestSignFactor?: ResponseSignFactor
 }
 
 /** 响应签名校验输入（runtime 在成功信封解包后、字段解密前调用端口）。 */
@@ -554,8 +596,13 @@ export interface ResponseSignCheck {
   responseSignHeader?: string
   requestNonce?: string
   requestKid?: string
-  /** 本次请求是 v2 签名信封；配合 `sessionKey` 非空即 dual-factor（服务端只给这类响应签）。 */
-  requestSignV2: boolean
+  /**
+   * 本次请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；共享白名单成功响应缺头 / kid 不匹配
+   * fail-closed（服务端按请求 `X-Timestamp` 推导响应 kid `e<epoch>`）。
+   */
+  requestSignV3?: boolean
+  /** 本次已发请求的签名因子（缺省：v3→session-key / v3-pre→single-factor / 其它 none）。 */
+  requestSignFactor?: ResponseSignFactor
 }
 
 /** 响应签名校验结果：`failure !== null` 必须 fail-closed；`verified` 仅表示实际验签通过。 */
@@ -596,6 +643,8 @@ export interface SessionEndInput {
   revoke: boolean
   code?: number
   msg?: string
+  /** 同 `SessionExpiredEvent.meta`：只在 `onSessionExpired` 回调整理透传给端，core 不读取其中字段。 */
+  meta?: Record<string, unknown>
   /** 请求已陈旧（sent token 与当前不一致）→ 不做任何副作用。 */
   stale?: boolean
 }

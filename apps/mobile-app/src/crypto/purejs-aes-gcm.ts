@@ -1,5 +1,5 @@
 import { AES_GCM_WIRE } from '@walnut/contract/crypto-wire'
-import { utf8Bytes } from '@walnut/sign-sdk/hmac'
+import { utf8Bytes } from '@walnut/crypto-sdk'
 
 /**
  * 纯 JS 的 AES-256-GCM（mobile WebCrypto 探测失败时的 fallback；从

@@ -91,6 +91,30 @@ export const DEFAULT_CODE_POLICY: Readonly<Record<number, PolicySeed>> = {
     notify: 'never',
   },
 
+  // ---- auth: Sign v3（每会话 P-256 / ES256，ADR 0055 §4.6）----
+  // 与 v2 的 40112/40113 行为分类不可合并：40125 升级 ensure 后重签；40126 只重签（不失效材料、
+  // 不换 key、不清态）；40127 终态；40128 由 ensure 内部重试、请求层按 business；40129 仅 auto 回退 v2。
+  [Code.UNAUTHORIZED_SESSION_KEY_REQUIRED]: {
+    class: 'auth-signature',
+    action: 'sessionKey',
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_SESSION_KEY_INVALID]: {
+    class: 'auth-signature',
+    action: 'resign',
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_SESSION_KEY_REVOKED]: {
+    class: 'auth-session-terminal',
+    action: 'terminal',
+    endReason: 'session-key-revoked',
+    revoke: false,
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID]: business(),
+  // 40129 reserved / deprecated（不再 emit）：无 v2 可回退 → 与 40128 同按 business 报错。
+  [Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED]: business(),
+
   // ---- auth: session terminal ----
   [Code.UNAUTHORIZED]: {
     class: 'auth-session-terminal',
@@ -268,6 +292,8 @@ export const DEFAULT_CODE_POLICY: Readonly<Record<number, PolicySeed>> = {
 const FALLBACK_NOTIFY_ACTIONS: ReadonlySet<CodeAction> = new Set([
   'refresh',
   'sign',
+  'sessionKey',
+  'resign',
   'cap',
   'stepUp',
   'deviceReset',
@@ -320,6 +346,21 @@ export function isRotateRaceError(error: unknown): boolean {
 }
 
 /**
+ * V3R-02：`40127 + meta.reason === 'rotation_in_progress'` —— 旧 key 仍在 120s retiring 宽限内，
+ * SDK 的 rotate 可回滚 / 宽限后再试；**不是**终态 `session-key-revoked`，不得清会话 / 登出。
+ * 其它 40127（`key_state_revoked` / `already_registered` / `register_not_fresh` / 缺 reason）保持
+ * canonical terminal。
+ */
+export function isSessionKeyRotationInProgressError(error: unknown): boolean {
+  if (error === null || typeof error !== 'object') return false
+  const candidate = error as { code?: unknown; meta?: { reason?: unknown } }
+  return (
+    candidate.code === Code.UNAUTHORIZED_SESSION_KEY_REVOKED &&
+    candidate.meta?.reason === 'rotation_in_progress'
+  )
+}
+
+/**
  * 解析「业务码 → 动作」：canonical 表 → 40102-rotate 例外 → 端 `codeOverrides`（第一条命中）。
  * `40102 && meta.revokeReason === 'rotate'` 是共享语义（多标签宽限期），放在 override 之前，
  * 端覆盖无法把它改回终态（防止某个端配置误清全部标签）。
@@ -365,6 +406,20 @@ export function resolveCodePolicy(
         ...(override.notify !== undefined ? { notify: override.notify } : {}),
         source: 'override',
       }
+    }
+  }
+
+  // V3R-02：40127 rotation_in_progress 是 rotate 的可回滚 / 可重试拒绝（SDK `rotation-in-progress`），
+  // 不是会话终态；在端覆盖之后定型为 business，任何端（含旧的无条件 `40127 → terminal` override）
+  // 都不能把它改回终态；仅保留覆盖的 message（admin 对 rotation 用专用文案）。
+  if (code === Code.UNAUTHORIZED_SESSION_KEY_REVOKED && meta?.reason === 'rotation_in_progress') {
+    resolved = {
+      code,
+      class: 'business',
+      action: 'business',
+      notify: 'auto',
+      source: resolved.source,
+      ...(resolved.message === undefined ? {} : { message: resolved.message }),
     }
   }
 
@@ -442,6 +497,10 @@ export function errorKindForPolicy(
     case 'refresh':
       return 'refresh'
     case 'sign':
+      return 'signature'
+    case 'sessionKey':
+      return 'session-key'
+    case 'resign':
       return 'signature'
     case 'refreshRace':
       return 'refresh-race'

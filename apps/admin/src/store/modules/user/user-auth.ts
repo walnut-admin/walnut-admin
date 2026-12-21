@@ -72,6 +72,16 @@ import {
   resetDesktopQrDeepLinkOnPrincipalChange,
   resetDesktopQrDeepLinkState,
 } from '@/utils/desktop/qr-deep-link-install'
+import {
+  clearErrorFlowSessionState,
+  clearLoginNotice,
+} from '@/utils/http/business/error-flow-state'
+import {
+  clearAdminSessionKeyAfterSessionEnd,
+  prepareAdminSessionKeyAfterAuth,
+  readCurrentSessionKeySid,
+  revokeAndClearAdminSessionKey,
+} from '@/utils/http/business/session-key'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
@@ -278,6 +288,10 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
      * 持久化端口把 AT 写回内存、sessionKey 写回 sessionStorage、置 `HAS_SESSION` 并广播。
      */
     async ExecuteCoreFnAfterAuth(at: string, sessionKey?: string, exportKey?: string) {
+      // 登录成功：清掉上一次会话遗留的设备页 / 账号锁定 transient 状态与未消费的登录页原因 banner
+      //（旧会话的结束原因不应在新会话里再出现；已展示的 banner 由登录页本地 ref 持有，不受影响）。
+      clearErrorFlowSessionState()
+      clearLoginNotice()
       const userStoreProfile = useAppStoreUserProfile()
       const appStoreMenu = useAppStoreMenu()
 
@@ -296,6 +310,12 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       // 登录时确定：OPAQUE 传 finishOpaqueLogin().exportKey；其余登录方式未传 → 本地 CSPRNG 生成
       // （同一状态/消费路径；不发送服务端）。rotate 不重新生成 → 保留当前值；登出清空。
       commitAdminLoginExportKey(sessionKeyIssued, exportKey)
+
+      // Round12 Sign v3（ADR 0055）：登录 / MFA 后都尝试登记每会话 P-256 key；不用 AT `mfaVerified`
+      // （设备信任）预判 MFA——由服务端 MFA guard 裁决；终态失败（non-fresh / 已登记 / 丢钥 / revoked）
+      // 清会话回登录；refresh / 同 sid 换 AT 复用同一把 key。MFA 未完成 → 40114/40115 → 本次 skipped。
+      const sessionKeyOutcome = await prepareAdminSessionKeyAfterAuth(at)
+      if (sessionKeyOutcome === 'relogin') return
 
       // 账号切换（旧会话主体存在且与新 AT 不同）：登录前的深链待处理票 / 去重表
       // 属于上一个账号边界，不能带入新主体；首次登录（无旧主体）保留待处理票供接续。
@@ -653,6 +673,8 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
      */
     async Signout(callApi = true, broadcast = true) {
       return runSignoutSingleFlight(async () => {
+        // Sign v3：在 AT 仍有效时记录 sid，登出前 best-effort revoke、之后本地清理都要用。
+        const sessionKeySid = readCurrentSessionKeySid()
         const userStoreProfile = useAppStoreUserProfile()
         const userStorePermission = useAppStoreUserPermission()
         const appStoreMenu = useAppStoreMenu()
@@ -669,6 +691,9 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
         if (broadcast) publishSignout()
 
         try {
+          // Sign v3：普通登出先 best-effort 撤销会话 key（DELETE /auth/session-key，失败忽略、
+          // 不阻断登出）；随后无论成败都清本地句柄。peer/终态登出（callApi=false）不发网络请求。
+          if (callApi) await revokeAndClearAdminSessionKey()
           // call signout to remove refresh_token
           if (callApi) {
             // 已是登出链，signout 自身返回 40109 时不得再触发 40109 自愈（防重复撤会话）
@@ -678,6 +703,9 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
           // 网络失败（离线 / 后端不可达 / 5xx）不能阻断本地登出：服务端 RT 可能仍现役，
           // 下次登录按 40109 处理即可；本地态必须清干净，否则界面停留在“已登录”假象。
         } finally {
+          // Sign v3：清本地会话 P-256（句柄 + 会话状态）；普通登出上面已 best-effort revoke。
+          await clearAdminSessionKeyAfterSessionEnd(sessionKeySid)
+
           // clear tokens
           this.clearTokens()
 
@@ -712,6 +740,9 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
 
           // clear lock
           appStoreLock.$reset()
+
+          // 清掉设备页 / 账号锁定的 transient 状态（登录页原因 banner 不在此清：它由登录页一次性消费）
+          clearErrorFlowSessionState()
 
           // disconnect socket
           destroySocket()

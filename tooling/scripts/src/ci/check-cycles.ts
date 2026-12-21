@@ -23,15 +23,18 @@ export const SCAN_ROOTS = [
   'packages/platform-web/client/src',
   'packages/platform-any/http/src',
   'packages/business/request/src',
+  // 错误表现策略（纯数据 + 纯函数，仅依赖 @walnut/contract；纳入循环门禁的扫描面）。
+  'packages/business/error-presentation/src',
 ] as const
 
 const ADMIN_DIR = 'apps/admin'
 
-/** `@walnut/<pkg>` → 包内 `src` 目录。只收扫描面里的两个包，其余 `@walnut/*` 一律当外部依赖。 */
+/** `@walnut/<pkg>` → 包内 `src` 目录。只收扫描面里的包，其余 `@walnut/*` 一律当外部依赖。 */
 const WORKSPACE_SOURCES: Readonly<Record<string, string>> = {
   '@walnut/client': 'packages/platform-web/client/src',
   '@walnut/http': 'packages/platform-any/http/src',
   '@walnut/request': 'packages/business/request/src',
+  '@walnut/error-presentation': 'packages/business/error-presentation/src',
 }
 
 /** 参与建图的源码扩展名 */

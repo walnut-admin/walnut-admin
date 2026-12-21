@@ -16,7 +16,7 @@ import { createRouterGuard } from '@/router/guard'
 import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { hydrateAppSecurityStorage, useAppStoreSecurity } from '@/store/modules/app/app-security'
-import { isOldKeyProofUnavailableError } from '@/store/modules/app/sign-initial-pop'
+import { isOldKeyProofUnavailableError } from '@/store/modules/app/device-pop-adapter'
 import {
   resetDeviceIdentityForSignRecovery,
   shouldRecoverBootstrapDeviceIdentity,

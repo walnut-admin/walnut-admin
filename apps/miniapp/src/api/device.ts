@@ -1,12 +1,17 @@
 import type { SystemDeviceInitialResponse } from '@walnut/api-types'
+import type { DeviceIdManager } from '@walnut/device-identity-sdk'
 import { SystemEndpointRoutes } from '@walnut/contract'
+import { createDeviceIdManager } from '@walnut/device-identity-sdk'
 import { httpClient } from '@/http/axios-client'
-import { getDeviceId, setDeviceId } from './auth-token'
+import { clearDeviceId, getDeviceId, setDeviceId } from './auth-token'
 
 /**
  * 设备登记（非浏览器端 deviceId 通道）：服务端只在 `POST /system/device/initial`
  * 签发 deviceId（匿名且 Sign/JWT/Device/CAP free）。小程序没有 cookie jar，必须把响应体
  * 的 deviceId 落 storage，之后所有业务请求通过 `x-device-id` 回传。
+ *
+ * Device ID 的状态机（形态判据 `d1_`+32hex / 并发单飞 / 非法旧值清除重注册 / 落盘）由
+ * `@walnut/device-identity-sdk` 的 `createDeviceIdManager` 拥有；本文件只做 storage + HTTP 端口。
  */
 
 /** 小程序的窗口尺寸；`wx.getWindowInfo` 不可用时回落 0（服务端只用于设备类型与记录）。 */
@@ -47,38 +52,47 @@ export interface DeviceRegistrationPort {
   initial: () => Promise<Pick<SystemDeviceInitialResponse, 'deviceId'>>
 }
 
-/** 模块级单飞：两个并发登录入口只发一次 `POST /system/device/initial`。 */
-let pendingRegistration: Promise<string> | null = null
+let activePort: DeviceRegistrationPort = { initial: initialDeviceAPI }
+let manager: DeviceIdManager | null = null
+
+function getManager(): DeviceIdManager {
+  manager ??= createDeviceIdManager({
+    deviceId: {
+      read: () => getDeviceId() || null,
+      write: (deviceId) => setDeviceId(deviceId),
+      clear: () => clearDeviceId(),
+      register: async () => {
+        const res = await activePort.initial()
+        return { deviceId: typeof res?.deviceId === 'string' ? res.deviceId : '' }
+      },
+    },
+  })
+  return manager
+}
 
 /**
- * 保证本机已登记：有 deviceId 直接复用（跨会话 / 冷启动都只登记一次），否则调用
- * `initial` 并把签发值落 storage。并发调用共享同一在途 Promise（失败后清空，下次可重试）。
- * 登录前调用，保证 AT/RT 签发时设备身份已就绪。
+ * 保证本机已登记：有合法 deviceId 直接复用（跨会话 / 冷启动都只登记一次），否则调用
+ * `initial` 并把签发值落 storage（SDK 校验 `d1_`+32hex；非法 / 缺失回值不落盘、不空转）。
+ * 并发调用共享同一在途 Promise（SDK 单飞；失败后可重试）。登录前调用，保证 AT/RT 签发时设备身份已就绪。
  */
 export async function ensureDeviceRegistered(
   port: DeviceRegistrationPort = { initial: initialDeviceAPI },
 ): Promise<string> {
-  const existing = getDeviceId()
-  if (existing) return existing
-
-  if (pendingRegistration !== null) return pendingRegistration
-
-  pendingRegistration = (async () => {
-    const res = await port.initial()
-    const deviceId = typeof res?.deviceId === 'string' ? res.deviceId : ''
-    if (!deviceId) {
-      throw new Error('[miniapp] device registration returned no deviceId')
+  activePort = port
+  try {
+    return await getManager().ensureDeviceId()
+  } catch (error) {
+    // 设备登记 HTTP 的业务错误（40135 / 42900 / 网络错误…）保持旧语义原样抛给调用方；
+    // SDK 只负责形态 / 单飞 / 落盘，不把业务码改写成通用 device-registration-failed。
+    if (error instanceof Error && 'cause' in error && error.cause !== undefined) {
+      throw error.cause
     }
+    throw error
+  }
+}
 
-    // 登记在途期间若已被其他路径写入（跨 chunk / 手动恢复），优先保留已落盘值
-    const raced = getDeviceId()
-    if (raced) return raced
-
-    setDeviceId(deviceId)
-    return deviceId
-  })().finally(() => {
-    pendingRegistration = null
-  })
-
-  return pendingRegistration
+/** 测试用：丢弃 manager（下次重建；不清 storage）。 */
+export function resetDeviceManagerForTests(): void {
+  manager = null
+  activePort = { initial: initialDeviceAPI }
 }

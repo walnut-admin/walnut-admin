@@ -1,0 +1,1236 @@
+{
+  "schema": "round14-v3-media-capture-v1",
+  "generatedAt": "2026-12-21T03:24:07.699Z",
+  "commit": "452f51b5a",
+  "events": [
+    {
+      "step": "40128-state-prepared",
+      "kind": "note",
+      "note": "受控服务端状态：删除本设备会话 sessionKeys（1 键）→ 40125；同时把 heal 发起的 register 请求 challengeId 改成形态合法但不存在的 sc_0…0 → 真实 40128 challenge_invalid。"
+    },
+    {
+      "step": "40128-real-challenge-invalid",
+      "kind": "ui-text",
+      "code": 40128,
+      "text": "签名登记校验失败，请重新获取挑战后重试",
+      "note": "真实触发：40125 heal 的 register challengeId 被改为不存在的 sc_0…0（2 次）→ 服务端 40128 challenge_invalid → UI toast（见 text）。"
+    }
+  ],
+  "network": [
+    {
+      "at": "2026-12-21T03:23:34.510Z",
+      "method": "POST",
+      "path": "/api/app/monitor/user/state",
+      "req": {},
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:34.704Z",
+      "method": "POST",
+      "path": "/api/system/device/initial",
+      "req": {
+        "nonce": "4350b014fe6fd02af57ad0c6c271b786",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:34.788Z",
+      "method": "POST",
+      "path": "/api/security/sign/challenge",
+      "req": {
+        "nonce": "7c1d4b825471103df19deb01cd3745c0",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:34.817Z",
+      "method": "POST",
+      "path": "/api/security/sign/initial",
+      "req": {
+        "nonce": "3c81a14f163bf34e19d3895f8c18e188",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:34.849Z",
+      "method": "POST",
+      "path": "/api/security/sign/aes-key",
+      "req": {
+        "nonce": "7bd314e16e4e7c534fcb1cddf7dd7ebd",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:34.905Z",
+      "method": "POST",
+      "path": "/api/security/sign/challenge",
+      "req": {
+        "nonce": "f420955618499834c1b84ef8aee9039d",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:34.960Z",
+      "method": "POST",
+      "path": "/api/security/sign/initial",
+      "req": {
+        "nonce": "fd1575b5e521548cb541677ae03cfe1c",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:35.141Z",
+      "method": "GET",
+      "path": "/api/system/locale/message/zh_CN",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.Zv4s1yM_0KeTxeKw6t-_i09hyv17XqnW5h2FCjfky3fh6-KBEcrZlJ6ugZdEBO9n5rBI85aNBUNpnnMeriphnw",
+        "nonce": "a2b3a72e83a54b07c4977eaa308f9d99",
+        "timestamp": "1797823414957",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:35.481Z",
+      "method": "GET",
+      "path": "/api/static/js/cap/widget@0.1.25.js",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:23:35.694Z",
+      "method": "GET",
+      "path": "/api/auth/capabilities",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.EAVBIREe6o868y2HgiDHhmQCmFo86JhrsozlNISsBk10-cqu59hY6txkGFz08ARSB1b151yUHVZeu6REr2ERDA",
+        "nonce": "1a9c62c5e26ec6540c66892a03e408bf",
+        "timestamp": "1797823415077",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:35.696Z",
+      "method": "GET",
+      "path": "/api/app/setting/public",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.gd31exYDFrbvwWdYF9h7BSinf0YLcrxzyTI18FW4ImxXAL6NbkWJHyflQqp2rai2k7nwdmRLTSPNLdkzIFJZuA",
+        "nonce": "1978c940d218597cfacb934a47bfa3f1",
+        "timestamp": "1797823415077",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:35.752Z",
+      "method": "GET",
+      "path": "/api/system/user/preference/read",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.kOZvSA3Mhk3uJpNUHctZgh22fW1fj4m1paJW7Ypc9zc-onrjJoCVSp1ZlUj-Kw56-tdN4Ph4pe8z4yeh9lsfLg",
+        "nonce": "70da220bb6ce7b24a08a3c89a8753107",
+        "timestamp": "1797823415355",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 40116,
+        "msg": "需要人机交互"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:35.838Z",
+      "method": "POST",
+      "path": "/api/app/monitor/user/state",
+      "req": {},
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:35.909Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:23:36.191Z",
+      "method": "GET",
+      "path": "/api/system/lang/list/public",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.2DfKPgQcBk1Tk-C4egVCI9ac1-QdeazdEnGqHnauU8k3EUJbkRNfpuICzpziwLOx-ehiJu5NHq5lukCQ2VxunA",
+        "nonce": "4bbba76c619b14abc935ad251eddaf56",
+        "timestamp": "1797823416000",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:36.859Z",
+      "method": "POST",
+      "path": "/api/security/cap/challenge",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:23:37.063Z",
+      "method": "POST",
+      "path": "/api/security/cap/redeem",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:23:37.161Z",
+      "method": "GET",
+      "path": "/api/system/user/preference/read",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.2kyanDXF3cCiZl2iIzaT2hyxnriwuAU9NfJDkScvid-Ieqgvi1MiXCIL-5kVKVAHpVX2iBy5-Mneed_Md-GUeg",
+        "nonce": "b73a1b74d4ee22d2b04aeb097ee6059b",
+        "timestamp": "1797823417061",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:39.800Z",
+      "method": "POST",
+      "path": "/api/security/sign/aes-key",
+      "req": {
+        "nonce": "4bc81552077293aaf0485c6a52eb42e4",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:39.908Z",
+      "method": "GET",
+      "path": "/api/system/locale/message/zh_CN",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.FBSuWxBN62H2z_pD-5VJXjUR48d_KobCbNIMya8mdduQ_S4nfAp8T_eUej4DqQ8knoneCbJFmJ68YuqqiQZ6xw",
+        "nonce": "7442f4de306fa148d70e3ccaa7874a2e",
+        "timestamp": "1797823419800",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:39.923Z",
+      "method": "POST",
+      "path": "/api/app/monitor/user/state",
+      "req": {},
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:40.101Z",
+      "method": "GET",
+      "path": "/api/static/js/cap/widget@0.1.25.js",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:23:40.207Z",
+      "method": "GET",
+      "path": "/api/app/setting/public",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.4m0YzmkrltAghNx5PPQvqETiaUlZwUt0CRQWZLLiJT59YZRRsw7kGJwOZQbm3KN-s3SYJ44dFmuIhXxSV8QZGA",
+        "nonce": "3ec534a8c6ad6a71b4adc4337c3dfc5e",
+        "timestamp": "1797823419870",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:40.208Z",
+      "method": "GET",
+      "path": "/api/auth/capabilities",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.VpU3AoZMMZ5ya1w0lsTD953APAa4zk5zfZxOeg-QWgYEY4TXlT-lRJ3boPLtvc90vrmJA31f_o2ASMA2JYvCnA",
+        "nonce": "f30878b12e85c072d952e4f1ca9b144e",
+        "timestamp": "1797823419870",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:40.269Z",
+      "method": "GET",
+      "path": "/api/system/user/preference/read",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.4oiCgKi1SCfPMrBEDcYtybeT7LcYajqbxeWL9bCeTqcNpBA1sL0SB93HNxhPzz1r6NP_q74WuitrwJ_oubqCGA",
+        "nonce": "a65836f7748b43bd9ba1f23a8082abb8",
+        "timestamp": "1797823420039",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:40.269Z",
+      "method": "POST",
+      "path": "/api/app/monitor/user/state",
+      "req": {},
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:40.319Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:23:40.593Z",
+      "method": "GET",
+      "path": "/api/system/lang/list/public",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.Zka53KqEHph3Fpj2fEX7LP7NnqfZLSCzKb0pnBIKDOyTRyFl65zgQzkcCQ--dVqmzGd3vDkzBTA9EKmY74BBfA",
+        "nonce": "feb2a3b12a57e1f650d6daefe7703254",
+        "timestamp": "1797823420495",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:46.389Z",
+      "method": "POST",
+      "path": "/api/auth/opaque/login/start",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.rkXOrn6ca3j7Hw3y2zrW1wi6z6Ei2xnLxRZF7E4p8oVilWODMBRW1Ew1BZRke3JRI5qeF_QawMAkLTNGj0xiEg",
+        "nonce": "2d236bb7f4e1b425f4821e696faeaec4",
+        "timestamp": "1797823426037",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:46.458Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:23:46.527Z",
+      "method": "POST",
+      "path": "/api/auth/opaque/login/finish",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.Zs4YNvFtuw0NBq7_Qa496jrqCxkilTFhSD-iSv43dPDn9DJJomGennAJHN01VZ53NjVMy20P2KPOVmcLhHY5KQ",
+        "nonce": "5b30cbfe0989da6b7297a5c4b505641c",
+        "timestamp": "1797823426362",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:46.597Z",
+      "method": "GET",
+      "path": "/api/auth/session-key/status",
+      "req": {
+        "nonce": "b18765d0b2d98eb79877bc6d278fb6a7",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:46.656Z",
+      "method": "GET",
+      "path": "/api/system/user/me/profile",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.i6EznJLJ0pbPJ0uxFAnm1PVOLNo6fPIJ2JLRq-YiHtDQ-LGENQufgZ7ZpTxN9ftzRpjmfysdvklvPckKBdwQBw",
+        "nonce": "07ce5405894943a78738b0e1590608bd",
+        "timestamp": "1797823426593",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 40115,
+        "msg": "MFA验证失败"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:46.776Z",
+      "method": "GET",
+      "path": "/api/system/user/preference/read",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.HPpLsaqVurlgpsnRFY1IwtPCyQWcXNdIeuog5KmUdrJorpvI0cehvXXE6wVdOcsxxykL4wnLcrUyxtk0AwosvQ",
+        "nonce": "2a9bb5414f5046792407e11d18b5712b",
+        "timestamp": "1797823426711",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:46.805Z",
+      "method": "GET",
+      "path": "/api/auth/mfa/status",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.fX1xiy-63H06zDMjGhjyIsOa-K6uHCzujdDicTfbaVAuuxOgoWYnU8VD6KEiKun_EGSTiX9RQllDrcSsXU8vYw",
+        "nonce": "3d43c127043e8c660b938e6a1336d319",
+        "timestamp": "1797823426711",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:46.833Z",
+      "method": "POST",
+      "path": "/api/app/monitor/user/state",
+      "req": {},
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:23:47.169Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:23:48.619Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:23:54.052Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:24:01.000Z",
+      "method": "POST",
+      "path": "/api/system/user/mfa/totp/verify",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.eo0BMFItlhKDuRH3IqaYNlpjVvxWdP7sTJNx1TFXd3fr991Nra2-XXUc8ODcbdh18OaY7qcwe4ECNkizA72qTg",
+        "nonce": "b3340d764f887ab9ec19b2c3dd8fa39a",
+        "timestamp": "1797823440861",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:01.061Z",
+      "method": "GET",
+      "path": "/api/auth/session-key/status",
+      "req": {
+        "nonce": "659442098e58880063e41024393fed10",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:01.129Z",
+      "method": "POST",
+      "path": "/api/auth/session-key/challenge",
+      "req": {
+        "nonce": "33da450a2b0093aea107c4da3cf1ce50",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:01.194Z",
+      "method": "POST",
+      "path": "/api/auth/session-key/register",
+      "req": {
+        "nonce": "a2bfacb27cffdb7270070f029d0a784c",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:01.299Z",
+      "method": "GET",
+      "path": "/api/system/user/me/profile",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.B_-O6DDXHYH66Tsy4If-G545NWLKtHuoFsiDWVSwBwQWAQf8z0n7e5bJwRp1hwCwg-bEElxmKHPVksYdBscrmQ",
+        "nonce": "3d17a90f4496c78e689f94d7b470e345",
+        "timestamp": "1797823441195",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:01.368Z",
+      "method": "GET",
+      "path": "/api/system/user/lock/read",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.CZHSi9A0t3srQqAJUT_317JcfP3k7R-hlkFvjEVH5dMZdaD5tzYWNV4lOGbHR8FCGGKgl3QEep9YXBoefeKiZA",
+        "nonce": "c4560acab5f7c7242888d8232b9836bc",
+        "timestamp": "1797823441292",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功",
+        "xResponseSign": "v3.e41616.c053f350d6554927d5e98cab9afc16b1901bdac538f2ec12035e41b1a428a51c"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:01.437Z",
+      "method": "GET",
+      "path": "/api/app/setting/private",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.mxLEmtz_RJ2CkKSu5CAFMvi9DCbq-ZakHOZ9x5sJqGXFMf6maboDNBiArU9osanlPcbZiYU4ucbb4k4sQ9tliA",
+        "nonce": "9d7bdabee5ecf9e45356d98fe1719ac3",
+        "timestamp": "1797823441363",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:01.593Z",
+      "method": "GET",
+      "path": "/api/auth/permissions",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.sovS0dNxet3t2Uz2k6aLHPushJgw60j4UR-E0z7Yh14JPzCpYyk8X9W5TGs_uxFl3pt7TAjjRF6mqiyKTOlGvA",
+        "nonce": "35e1c3b93f4e9fb7b5fc303a4decbc07",
+        "timestamp": "1797823441433",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:01.969Z",
+      "method": "POST",
+      "path": "/api/app/monitor/user/state",
+      "req": {},
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:01.981Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:24:01.983Z",
+      "method": "POST",
+      "path": "/api/app/monitor/user/state",
+      "req": {},
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:01.983Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:24:01.990Z",
+      "method": "GET",
+      "path": "/api/system/user/preference/read",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.G84S3gcBAjlwxAvJ7CnNXUGQTfE2YxBAw44w6bNfZ8zetwdfYaivtTsexSqjOElNp50CfTOeo3aafLVPDEpMag",
+        "nonce": "b2f57245277abef2bbb10d5543af5fa2",
+        "timestamp": "1797823441880",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:02.266Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:24:02.266Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:24:02.384Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:24:03.319Z",
+      "method": "POST",
+      "path": "/api/security/sign/aes-key",
+      "req": {
+        "nonce": "111c519f2a9d8c04044ca31793b72429",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:03.420Z",
+      "method": "GET",
+      "path": "/api/system/locale/message/zh_CN",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.kG8t9mCuRZCevPPT8CQUjLYxzC1lrTiWFiw8Xwn2pzz3SaXpQXdjPi8rug2n_mWuSzCL91Q_lm7xOBqmP4w9Cg",
+        "nonce": "7df6a117ccfd5203fd31e78baa9ca889",
+        "timestamp": "1797823443318",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:03.427Z",
+      "method": "POST",
+      "path": "/api/app/monitor/user/state",
+      "req": {},
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:03.499Z",
+      "method": "GET",
+      "path": "/api/static/js/cap/widget@0.1.25.js",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:24:03.510Z",
+      "method": "GET",
+      "path": "/api/auth/capabilities",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.9CPfoQI3N9Y7kn81syXLqx60OJmZ0s7FuYSobupL8YGFOOtyoQkwnz5_UoAH3hjd8DprUrjLKvMreqOj3gtzDw",
+        "nonce": "25994ea91d0bf6eeecd44c0e398f43d0",
+        "timestamp": "1797823443397",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:03.510Z",
+      "method": "GET",
+      "path": "/api/app/setting/public",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.W22-27ptX65OKc6_oR6sUCoRXHje0r0gaCHSVu0YfafsNwXnVy8fgMi567fZV5FaqFfpQMq0sLwROj2Wa_wDlg",
+        "nonce": "3e2a5e7921da1594961f0da95d4abe63",
+        "timestamp": "1797823443396",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:03.539Z",
+      "method": "POST",
+      "path": "/api/auth/refresh",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.fo5t98kZ7XNXcOFsNCfA0OLEPuBeloQlZG0uHLpY0qzRx160mEkEQgwV9h22KtR9OzPrT-7C2vgeLHykrSWMmw",
+        "nonce": "9b988c494dc1887bb4c224193a4bf467",
+        "timestamp": "1797823443416",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:03.608Z",
+      "method": "GET",
+      "path": "/api/system/user/me/profile",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.RwZtyEuqbZBXcJBaTN4yc9SkhwoKxrrfuOtWbuCj6DjIco67jv3IrVRjI1j91FAza2Qh7LZRtC93jMf5LBE1lw",
+        "nonce": "53f50b03c89e7a52c07ace473ef85d0a",
+        "timestamp": "1797823443538",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:03.657Z",
+      "method": "GET",
+      "path": "/api/system/user/lock/read",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.QHGXCRJOBj2O_95_sHzNTY8wzlA_FEPyEGyemUCAaw7bXs8Kjrjw8mGpIWHcurhFSqB0O7g26ZWQOjwbncBfRA",
+        "nonce": "c85c64f394735ba3d9696fcbe556bd68",
+        "timestamp": "1797823443606",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功",
+        "xResponseSign": "v3.e41616.e3d9cb532514b642d112eae5abf6de4e05432e0f70c8757af55872d4011de5b7"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:03.686Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:24:03.707Z",
+      "method": "GET",
+      "path": "/api/app/setting/private",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.2yJX9y_V3S-_y73HnLSwbXuK8df730R_li3Vn5P2uAeBdKRg2dCUHTo1_SGGosynbyAOCjWw6LXZHhqTukJu_w",
+        "nonce": "57983021666495b743601031c89e7468",
+        "timestamp": "1797823443654",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:03.831Z",
+      "method": "GET",
+      "path": "/api/auth/permissions",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.-3q2zsaqN82zmAAI3GIHhNUAdESBlYxEL_vpsXnNFZeeM5yj_q50KPEF1NxbsjfgKBkpO4D24v6j2qVjQ6bzug",
+        "nonce": "316d6fd62e56cc1b36e1933ec2477684",
+        "timestamp": "1797823443705",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:04.124Z",
+      "method": "POST",
+      "path": "/api/app/monitor/user/state",
+      "req": {},
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:04.124Z",
+      "method": "GET",
+      "path": "/api/system/user/preference/read",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.3CBzF3dQtCyQm1fbVoFj4mOVMdUIOMb3_cAj6OqRDmsqUbvpkx2OljtBAB25vCrhWYKB5KH8FBdsB0DPeslERQ",
+        "nonce": "a79fb6d7218376138eeb61a14758082b",
+        "timestamp": "1797823444055",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:04.175Z",
+      "method": "GET",
+      "path": "/api/system/dict/type/s",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.MvwpdVpW_Ai2VhHV1oqcYasHdm26CE25lLIvC5V_vDzgDsaG6L2lKmv64UWkeAp-BPJIiwBNtMRfX05RYMycnQ",
+        "nonce": "e5cffb075c502c0069918ea874c1b8db",
+        "timestamp": "1797823444055",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:04.178Z",
+      "method": "GET",
+      "path": "/api/system/dept/tree",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.ENiZBdvO2vCkWMEDl8S9wpwPliRrQ2x5NlSU6ikRlJeZYqgp6ZEcPd2k9jGx5mWlsXGdkVHNu59DmwnHwvr9ww",
+        "nonce": "834c1fcd0b3d6efb15c41145ea7d23d9",
+        "timestamp": "1797823444056",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:04.279Z",
+      "method": "POST",
+      "path": "/api/system/user/list",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.vtOoyE5Ryp9BGO9YqdP3b8R5En_fD1LcNVqsgH2oHFXIkOBZF7xLRSyjgeq9MXHmwuhm2L4oWyLHxfqtCVEGTg",
+        "nonce": "a6c6bc7635c491a9d6e0f5ae9f9f0613",
+        "timestamp": "1797823444056",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:04.377Z",
+      "method": "GET",
+      "path": "/api/system/lang/list/public",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.KCmcSK0fOK4y4DcoCWrPSAdF76PUnTbAHRNZ5CNCi9MZY8x74tM-hq-SF3UAqvU9sIB0D8Q1W0aJ2wF_MC2j1A",
+        "nonce": "c7b2344ca3ce87ca45e6914fb80a482f",
+        "timestamp": "1797823444336",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.191Z",
+      "method": "POST",
+      "path": "/api/security/sign/aes-key",
+      "req": {
+        "nonce": "cb00fe9e7ca812df8ed191ca211cdb1e",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.280Z",
+      "method": "GET",
+      "path": "/api/system/locale/message/zh_CN",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.vTenvpv_k4bzRU2_JWRwoBjCAoaoY0P8eeWB7stFJbBqkhyZQHZz7Ehg5VCgmKwZ9yjc6acO7CO18nAMAlqJhg",
+        "nonce": "c9ca9e770b6a27aad9b6164c1215ddbb",
+        "timestamp": "1797823445193",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.303Z",
+      "method": "POST",
+      "path": "/api/app/monitor/user/state",
+      "req": {},
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.377Z",
+      "method": "GET",
+      "path": "/api/static/js/cap/widget@0.1.25.js",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:24:05.387Z",
+      "method": "GET",
+      "path": "/api/app/setting/public",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.IoP6KHFHErybTBe7EEyuNR2wrw9PdnrQtAfgxKsmNtQaTRJiV_YBAUIIa1DglPgGxlyd5ER0VGxOQjbxjHZodA",
+        "nonce": "bc19a1017d2c71ef9f0995d422de9c8c",
+        "timestamp": "1797823445262",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.388Z",
+      "method": "GET",
+      "path": "/api/auth/capabilities",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.FbXF8ionIdy6PhF2WGtLVPYNAixNbWvyWIMGRMVk0NpFlrKSNZP8DVbWgkQMUj4TtHMZGf_HuLNRvYsD8kT8Dw",
+        "nonce": "8af7ae71afb7d415b8c509df2d8f9d39",
+        "timestamp": "1797823445262",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.412Z",
+      "method": "POST",
+      "path": "/api/auth/refresh",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.pk1-8Q72u3kUafhNc6cQ.YW4yJZH2gzb1wjK_pMtEzR8ktnIXSjyhvJY4y3FonNTd0bbnL_ikk4z09mwv_FvoMmVYKXcMd-Xi9NOUX2WMiQ",
+        "nonce": "fefdb222c71c7a70b9881c39546f4600",
+        "timestamp": "1797823445278",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.468Z",
+      "method": "GET",
+      "path": "/api/system/user/me/profile",
+      "req": {
+        "signVersion": "3",
+        "sign": "v3.sk1-p9PfgHv2JPswrHdP.tULRPWz4_YaPwBJ-9vbrpaUh6NMG-a4LqbAd-wKERcW2SZtaALGp9GTqr03RCi7iRtQ4LQCLu29KBz-nW972Nw",
+        "nonce": "e82467f5b1f6e86fe49ddde5d4f84802",
+        "timestamp": "1797823445411",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 40125,
+        "msg": "当前会话需要启用新的请求签名密钥，请重试或重新登录",
+        "reason": "no_session_key"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.511Z",
+      "method": "GET",
+      "path": "/api/auth/session-key/status",
+      "req": {
+        "nonce": "65c60e8e0fdd1efbb0fbd02fe61c9fda",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.557Z",
+      "method": "POST",
+      "path": "/api/auth/session-key/challenge",
+      "req": {
+        "nonce": "bb5d93499d8f937fd5365db7056b8505",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.559Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:24:05.617Z",
+      "method": "POST",
+      "path": "/api/auth/session-key/register",
+      "req": {
+        "nonce": "4384f341c9d3add9c043672ec0d44dfa",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 40128,
+        "msg": "签名登记校验失败，请重新获取挑战后重试",
+        "reason": "challenge_invalid"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.688Z",
+      "method": "POST",
+      "path": "/api/auth/session-key/challenge",
+      "req": {
+        "nonce": "3e413f8dfe8bf790b7b8036bc752ddef",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 20000,
+        "msg": "成功"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.738Z",
+      "method": "POST",
+      "path": "/api/auth/session-key/register",
+      "req": {
+        "nonce": "6e1874015e1407747326149a72b2dba8",
+        "acceptVersion": "3"
+      },
+      "status": 200,
+      "res": {
+        "code": 40128,
+        "msg": "签名登记校验失败，请重新获取挑战后重试",
+        "reason": "challenge_invalid"
+      }
+    },
+    {
+      "at": "2026-12-21T03:24:05.984Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    },
+    {
+      "at": "2026-12-21T03:24:05.985Z",
+      "method": "POST",
+      "path": "/api/4509993695117312/envelope/",
+      "req": {},
+      "status": 200,
+      "res": {}
+    }
+  ]
+}

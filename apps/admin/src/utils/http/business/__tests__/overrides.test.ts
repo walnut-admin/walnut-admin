@@ -1,17 +1,19 @@
-import { getTerminalAuthErrorMessage } from '@walnut/client/auth-error'
 import {
   AuthRoutes,
   WalnutAdminConstAppResponseCode as Code,
   SecurityRoutes,
+  SystemEndpointRoutes,
 } from '@walnut/contract'
+import { getTerminalAuthErrorMessage } from '@walnut/error-presentation'
 import { resolveCodePolicy } from '@walnut/request/code-policy'
 import { createEndpointResolver } from '@walnut/request/endpoints'
 import { describe, expect, it } from 'vitest'
 import { DUPLICATE_AUTH_HEALED_MESSAGE } from '../../interceptors/response/duplicateAuth'
+import { resolveAdminError, resolveForbiddenTarget } from '../error-presentation'
 import {
   ADMIN_CODE_OVERRIDES,
   ADMIN_ENDPOINTS,
-  ADMIN_NOT_ALLOWED_ROUTE_MAP,
+  ADMIN_NOT_ALLOWED_PRESENTATION_CODES,
   ADMIN_PAGE_OWNED_ERROR_PATHS,
 } from '../overrides'
 
@@ -34,7 +36,7 @@ describe('admin 兼容覆盖（ADMIN_CODE_OVERRIDES）与旧行为 parity', () =
     expect(policy.message).toBeUndefined()
     // 与不带 admin 覆盖的 canonical 解一致
     expect(policy).toEqual(resolveCodePolicy(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'admin-web'))
-    // 旧回滚管线与 @walnut/client 的 LEGACY 终态集合已删除（见 auth-error.test.ts）
+    // 旧回滚管线与 @walnut/client 的 auth-error 终态集合已删除（文案迁至 @walnut/error-presentation terminal-copy）
   })
 
   it('40100 legacy：business（toast + 抛错，不主动清态）; 40112/40113 重放耗尽由 signRetryExhausted=business 保 legacy', () => {
@@ -104,6 +106,57 @@ describe('admin 兼容覆盖（ADMIN_CODE_OVERRIDES）与旧行为 parity', () =
     expect(resolve(Code.UNAUTHORIZED_RT_REUSE_DETECTED).revoke).toBe(false)
   })
 
+  it('round12 Sign v3：40125–40129 走 canonical 策略；40127 终态 + Session Key Revoked 文案', () => {
+    expect(resolve(Code.UNAUTHORIZED_SESSION_KEY_REQUIRED)).toMatchObject({
+      class: 'auth-signature',
+      action: 'sessionKey',
+      // FALLBACK_NOTIFY_ACTIONS：自愈耗尽时兜底 notify（中间重试不提示）。
+      notify: 'auto',
+    })
+    expect(resolve(Code.UNAUTHORIZED_SESSION_KEY_INVALID)).toMatchObject({
+      action: 'resign',
+      notify: 'auto',
+    })
+    expect(resolve(Code.UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID)).toMatchObject({
+      action: 'business',
+      notify: 'auto',
+    })
+    // 40129 reserved / 不再 emit：无 v2 可回退 → 与 40128 同按 business 报错（不重放）。
+    expect(resolve(Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED)).toMatchObject({
+      class: 'business',
+      action: 'business',
+      notify: 'auto',
+    })
+    expect(resolve(Code.UNAUTHORIZED_SESSION_KEY_REVOKED)).toMatchObject({
+      class: 'auth-session-terminal',
+      action: 'terminal',
+      endReason: 'session-key-revoked',
+      revoke: false,
+      message: 'Session Key Revoked',
+    })
+    // V3R-02：40127 rotation_in_progress 是 rotate 的可回滚 / 可重试拒绝，不是终态；
+    // admin 专用文案，不套 Session Key Revoked，不清会话（endReason / revoke 不存在）。
+    const rotation = resolve(Code.UNAUTHORIZED_SESSION_KEY_REVOKED, {
+      reason: 'rotation_in_progress',
+    })
+    expect(rotation).toMatchObject({
+      class: 'business',
+      action: 'business',
+      notify: 'auto',
+      message: 'Rotation In Progress',
+    })
+    expect(rotation.endReason).toBeUndefined()
+    expect(rotation.revoke).toBeUndefined()
+    // 其它 reason 仍是终态（fail-closed：缺 reason 也 terminal）。
+    for (const meta of [{ reason: 'key_state_revoked' }, undefined]) {
+      expect(resolve(Code.UNAUTHORIZED_SESSION_KEY_REVOKED, meta)).toMatchObject({
+        action: 'terminal',
+        endReason: 'session-key-revoked',
+        message: 'Session Key Revoked',
+      })
+    }
+  })
+
   it('流程信号文案：MFA Required / MFA Verified / User Locked（main.ts / user-auth.ts / UnlockPanel 的字符串兼容面）', () => {
     expect(resolve(Code.UNAUTHORIZED_MFA_REQUIRED).message).toBe('MFA Required')
     expect(resolve(Code.UNAUTHORIZED_MFA_VERIFY_FAILED).message).toBe('MFA Verified')
@@ -118,7 +171,7 @@ describe('admin 兼容覆盖（ADMIN_CODE_OVERRIDES）与旧行为 parity', () =
     }
   })
 
-  it('旧 not-allowed 路由集合（12 个码）：全部 action=forbidden + Not Allowed 文案 + reason 与旧 map 值一致', () => {
+  it('旧 not-allowed 路由集合（12 码）：9 个仍走 not-allowed（type 来自 resolver）；40606/40607 改设备页；40666 死码 log-only', () => {
     const expected: Record<number, string> = {
       [Code.UNAUTHORIZED_BOT_VERIFY_FAILED]: 'capjsTokenInvalid',
       [Code.NOT_ACCEPTABLE]: 'notAllowed',
@@ -127,13 +180,14 @@ describe('admin 兼容覆盖（ADMIN_CODE_OVERRIDES）与旧行为 parity', () =
       [Code.NOT_ACCEPTABLE_IP_BLOCKED]: 'ip',
       [Code.NOT_ACCEPTABLE_USER_AGENT_UNSUPPORTED]: 'userAgent',
       [Code.NOT_ACCEPTABLE_DEVICE_UNSUPPORTED]: 'device',
-      [Code.NOT_ACCEPTABLE_DEVICE_LOCKED]: 'deviceLocked',
-      [Code.NOT_ACCEPTABLE_DEVICE_BANNED]: 'deviceBanned',
-      [Code.NOT_ACCEPTABLE_RISK_TOO_HIGH]: 'riskTooHigh',
       [Code.NOT_ACCEPTABLE_BOT_DETECTED]: 'notAllowed',
       [Code.TOO_MANY_REQUESTS]: 'tooManyRequests',
     }
-    expect(ADMIN_NOT_ALLOWED_ROUTE_MAP).toEqual(expected)
+    expect([...ADMIN_NOT_ALLOWED_PRESENTATION_CODES].sort((a, b) => a - b)).toEqual(
+      Object.keys(expected)
+        .map(Number)
+        .sort((a, b) => a - b),
+    )
     for (const [code, type] of Object.entries(expected)) {
       const policy = resolve(Number(code))
       // 40605 先走 deviceReset 自愈（成功后重放）；只有自愈失败回落才走 forbidden('device') 路由。
@@ -142,9 +196,36 @@ describe('admin 兼容覆盖（ADMIN_CODE_OVERRIDES）与旧行为 parity', () =
       )
       expect(policy.reason, `code ${code}`).toBe(type)
       expect(policy.message, `code ${code}`).toBe('Not Allowed')
+      // 表现层 type 必须来自 resolver 的 notAllowedType（不再有手写 map）。
+      const target = resolveForbiddenTarget(Number(code), undefined)
+      expect(target?.page, `code ${code}`).toBe('not-allowed')
+      expect(target?.notAllowedType, `code ${code}`).toBe(type)
     }
     // 40605：reason 仍为 device（自愈失败回落时 onForbidden 用 code 查 map → device）
     expect(resolve(Code.NOT_ACCEPTABLE_DEVICE_UNSUPPORTED).reason).toBe('device')
+
+    // 40606/40607：从旧 not-allowed 改为专用设备页（locked 语义；migration 兼容旧链接）。
+    expect(resolve(Code.NOT_ACCEPTABLE_DEVICE_LOCKED)).toMatchObject({
+      action: 'forbidden',
+      notify: 'auto',
+    })
+    expect(resolve(Code.NOT_ACCEPTABLE_DEVICE_LOCKED).message).toBeUndefined()
+    expect(resolveForbiddenTarget(Code.NOT_ACCEPTABLE_DEVICE_LOCKED)).toMatchObject({
+      page: 'device-locked',
+    })
+    expect(resolveForbiddenTarget(Code.NOT_ACCEPTABLE_DEVICE_BANNED)).toMatchObject({
+      page: 'device-blocked',
+    })
+
+    // 40666：死码保持 log-only + reserved（不建 UI、不路由、不改写文案）。
+    expect(resolve(Code.NOT_ACCEPTABLE_RISK_TOO_HIGH).message).toBeUndefined()
+    expect(resolveForbiddenTarget(Code.NOT_ACCEPTABLE_RISK_TOO_HIGH)).toBeNull()
+    expect(resolveAdminError(Code.NOT_ACCEPTABLE_RISK_TOO_HIGH)).toMatchObject({
+      ui: 'console',
+      locked: true,
+      evidence: 'drill-only',
+    })
+    expect(resolveAdminError(Code.NOT_ACCEPTABLE_RISK_TOO_HIGH).tags).toContain('reserved')
   })
 
   it('不在旧 not-allowed 集合的 forbidden 码保持 toast（无 Not Allowed 覆盖）：40105/40106/40300/40609/40610/40667', () => {
@@ -160,7 +241,8 @@ describe('admin 兼容覆盖（ADMIN_CODE_OVERRIDES）与旧行为 parity', () =
       expect(policy.action, String(code)).toBe('forbidden')
       expect(policy.message, String(code)).toBeUndefined()
       expect(policy.notify, String(code)).toBe('auto')
-      expect(ADMIN_NOT_ALLOWED_ROUTE_MAP[code], String(code)).toBeUndefined()
+      expect(ADMIN_NOT_ALLOWED_PRESENTATION_CODES, String(code)).not.toContain(code)
+      expect(resolveForbiddenTarget(code), String(code)).toBeNull()
     }
   })
 })
@@ -180,15 +262,42 @@ describe('admin 端点覆盖（ADMIN_ENDPOINTS）', () => {
     }
   })
 
-  it('aes-key：保留旧 admin 的「可刷新、正常签名、非静默」，但不自动 sign 重放（防死结）', () => {
+  it('aes-key：SignFree 不签名（空 aesKey 冷启动不再 fail-closed）；保留可刷新、非静默、不自动 sign 重放', () => {
     expect(resolver('POST', SecurityRoutes.SIGN_AES_KEY)).toMatchObject({
-      sign: 'auto',
+      sign: 'none',
       refresh: 'auto',
       signRetry: 'none',
       duplicateAuthHeal: 'none',
       sessionLifecycle: false,
       silent: false,
     })
+  })
+
+  it('signFree 握手/引导族：sign=none（冷启动无 aesKey 不得签名；服务端 SignFree 放行）', () => {
+    const signFreePaths = [
+      SystemEndpointRoutes.DEVICE_INITIAL,
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_INITIAL,
+      SecurityRoutes.SIGN_AES_KEY,
+      SecurityRoutes.SIGN_RESET,
+      SecurityRoutes.RSA_PUBLIC_KEY,
+      SecurityRoutes.CAP_CHALLENGE,
+      SecurityRoutes.CAP_REDEEM,
+    ]
+    for (const path of signFreePaths) {
+      expect(resolver('POST', path).sign, path).toBe('none')
+    }
+    // 登录端点需要 v3-pre 预签名（或 v2）—— 绝不能因为 SignFree 引导族而变成 sign:none。
+    for (const path of [
+      AuthRoutes.OPAQUE_LOGIN_START,
+      AuthRoutes.OPAQUE_LOGIN_FINISH,
+      AuthRoutes.OTP_SEND,
+      AuthRoutes.OTP_VERIFY,
+      AuthRoutes.QR_TICKET,
+      AuthRoutes.MFA_STATUS,
+    ]) {
+      expect(resolver('POST', path).sign, path).toBe('auto')
+    }
   })
 
   it('普通端点不受影响：refresh auto / sign auto / 非静默；CAP raw 仍生效（若走客户端）', () => {
@@ -203,6 +312,23 @@ describe('admin 端点覆盖（ADMIN_ENDPOINTS）', () => {
       auth: 'none',
       sign: 'none',
     })
+  })
+
+  it('sign v3 生命周期端点：signRetry=none（防 ensure 递归），40127 非 rotation 仍 terminal；不覆盖普通端点', () => {
+    for (const path of [
+      AuthRoutes.SESSION_KEY,
+      AuthRoutes.SESSION_KEY_CHALLENGE,
+      AuthRoutes.SESSION_KEY_REGISTER,
+      AuthRoutes.SESSION_KEY_ROTATE,
+      AuthRoutes.SESSION_KEY_STATUS,
+    ]) {
+      expect(resolver('GET', path), path).toMatchObject({
+        signRetry: 'none',
+        duplicateAuthHeal: 'none',
+        endSession: 'auto',
+      })
+    }
+    expect(resolver('GET', '/system/user/me/profile').signRetry).toBe('auto')
   })
 
   it('qr / device 页面自有错误态：端点 silent（不重复 toast），不影响普通端点', () => {

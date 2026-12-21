@@ -1,21 +1,18 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
-import type { SeedableRuntimeSession } from './runtime-session-seed'
-import path from 'node:path'
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import type { RuntimeSessionSeed } from './runtime-session-seed'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
-import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
 import {
-  createSignHandshakeHostMocks,
-  installRuntimeWxRandomValues,
-} from './sign-handshake-host-mocks'
+  createRuntimeProject,
+  createRuntimeTestSession,
+  success,
+  withRuntimeSession,
+} from './harness'
+import { createSignHandshakeHostMocks } from './sign-handshake-host-mocks'
 
 /**
  * 账号密码页 Wot 事件回归：输入事件既可能收到 wevu 直接传入的 `{ value }`，也可能
  * 是完整事件对象 `{ detail: { value } }`；密码 / 验证码状态与提交按钮可用性都要正确。
  */
-const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
-
 const ZH_MESSAGES = {
   'miniapp.password.title': '账号密码',
   'miniapp.password.changeTitle': '修改密码',
@@ -30,136 +27,100 @@ const ZH_MESSAGES = {
   'miniapp.password.setSubmit': '确认设置',
 }
 
-function success(data: unknown) {
-  return JSON.stringify({
-    code: WalnutAdminConstAppResponseCode.SUCCESS,
-    msg: 'ok',
-    data,
-  })
-}
-
 type PasswordStatusMode = 'change' | 'set'
 let statusMode: PasswordStatusMode = 'change'
 let project: MiniProgramTestProject | undefined
-
-interface SessionLike extends SeedableRuntimeSession {
-  callWxMethod: (name: string, ...args: unknown[]) => unknown
-}
+let runtimeSeed: RuntimeSessionSeed | undefined
 
 async function renderPasswordPage() {
-  const probe = await project!.renderPage('/pages/about/index')
-  const session = (probe.page as unknown as { session: SessionLike }).session
-  const proto = Object.getPrototypeOf(session) as {
-    reLaunch: (this: SessionLike, route: string) => unknown
-  }
-  const original = proto.reLaunch
-  const runtimeSeed = await createRuntimeSessionSeed(
-    JSON.stringify({
-      accessToken: 'test-access-token',
-      sessionKey: 'test-session-key',
-      userName: 'tester',
-    }),
+  return await withRuntimeSession(
+    project!,
+    runtimeSeed!,
+    () => project!.renderPage('/pages/password/index'),
+    { installRandomValues: true },
   )
-  proto.reLaunch = function (this: SessionLike, route: string) {
-    seedRuntimeSession(this, runtimeSeed)
-    installRuntimeWxRandomValues(this)
-    return original.call(this, route)
-  }
-  await probe.close()
-  try {
-    return await project!.renderPage('/pages/password/index')
-  } finally {
-    proto.reLaunch = original
-  }
 }
 
 beforeAll(async () => {
-  const artifact = await buildTestArtifact({
-    cwd: APP_ROOT,
-    configFile: 'weapp-vite.config.ts',
-  })
-
-  project = createTestProject({
-    artifact,
-    host: {
-      request: [
-        {
-          url: /\/system\/locale\/message\/zh_CN$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () => success(ZH_MESSAGES),
-        },
-        {
-          url: /\/auth\/capabilities$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () =>
-            success({
-              carrier: {
-                clientType: 'miniapp',
-                refreshToken: 'body',
-                capSolver: 'cap-wx',
-                sign: 'session',
-                mfaFactorUi: false,
-                qrConfirmUi: true,
-                opaqueClient: true,
-              },
-              channels: {
-                otp: {
-                  sms: { enabled: true, sendEnabled: true, configured: true },
-                  email: { enabled: true, sendEnabled: true, configured: true },
-                },
-                opaque: { enabled: true },
-                qr: { enabled: true },
-                oauth: { enabled: false, providers: {} },
-                wechat: { enabled: false, legacy: true },
-              },
-              registration: { allowed: false, targetRealm: null, allowedRealms: [] },
-            }),
-        },
-        {
-          url: /\/auth\/permissions$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () =>
-            success({ permissionMenuTree: [], permissionStrings: [], indexMenuName: null }),
-        },
-        {
-          url: /\/auth\/app\/capabilities$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () =>
-            success({
-              password: { enabled: false },
+  project = createRuntimeProject({
+    request: [
+      {
+        url: /\/system\/locale\/message\/zh_CN$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () => success(ZH_MESSAGES),
+      },
+      {
+        url: /\/auth\/capabilities$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () =>
+          success({
+            carrier: {
+              clientType: 'miniapp',
+              refreshToken: 'body',
+              capSolver: 'cap-wx',
+              sign: 'session',
+              mfaFactorUi: false,
+              qrConfirmUi: true,
+              opaqueClient: true,
+            },
+            channels: {
               otp: {
-                sms: { enabled: false, sendEnabled: false, configured: false },
-                email: { enabled: false, sendEnabled: false, configured: false },
+                sms: { enabled: true, sendEnabled: true, configured: true },
+                email: { enabled: true, sendEnabled: true, configured: true },
               },
+              opaque: { enabled: true },
+              qr: { enabled: true },
+              oauth: { enabled: false, providers: {} },
               wechat: { enabled: false, legacy: true },
-            }),
-        },
-        {
-          url: /\/system\/device\/initial$/,
-          method: 'POST',
-          statusCode: 200,
-          response: () => success({ deviceId: `d1_${'a'.repeat(32)}` }),
-        },
-        // Round6 起登录后握手 = challenge → initial → aes-key（旧 signKey mock 已删）。
-        ...createSignHandshakeHostMocks(),
-        {
-          url: /\/auth\/opaque\/user\/status$/,
-          method: 'GET',
-          statusCode: 200,
-          response: () =>
-            success(
-              statusMode === 'change'
-                ? { set: true, usable: true, resetRequired: false }
-                : { set: false, usable: false, resetRequired: false },
-            ),
-        },
-      ],
-    },
+            },
+            registration: { allowed: false, targetRealm: null, allowedRealms: [] },
+          }),
+      },
+      {
+        url: /\/auth\/permissions$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () =>
+          success({ permissionMenuTree: [], permissionStrings: [], indexMenuName: null }),
+      },
+      {
+        url: /\/auth\/app\/capabilities$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () =>
+          success({
+            password: { enabled: false },
+            otp: {
+              sms: { enabled: false, sendEnabled: false, configured: false },
+              email: { enabled: false, sendEnabled: false, configured: false },
+            },
+            wechat: { enabled: false, legacy: true },
+          }),
+      },
+      {
+        url: /\/system\/device\/initial$/,
+        method: 'POST',
+        statusCode: 200,
+        response: () => success({ deviceId: `d1_${'a'.repeat(32)}` }),
+      },
+      // Round6 起登录后握手 = challenge → initial → aes-key（旧 signKey mock 已删）。
+      ...createSignHandshakeHostMocks(),
+      {
+        url: /\/auth\/opaque\/user\/status$/,
+        method: 'GET',
+        statusCode: 200,
+        response: () =>
+          success(
+            statusMode === 'change'
+              ? { set: true, usable: true, resetRequired: false }
+              : { set: false, usable: false, resetRequired: false },
+          ),
+      },
+    ],
   })
+  runtimeSeed = await createRuntimeTestSession()
 })
 
 beforeEach(() => {

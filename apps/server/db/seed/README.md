@@ -8,11 +8,16 @@ pnpm walnut db:seed:pg --dry-run    # 只看会写什么，不落库
 pnpm walnut db:seed:pg --admin <userName> --password <口令>   # 现生成 admin 口令凭证（见下）
 pnpm walnut db:credential-check                    # 只读探针：库存口令行能否解密 + valueHash 自洽
 pnpm walnut db:auth-readiness                      # 生产登录 readiness 门禁：账号 / 角色 / 登录身份 / 口令凭证 + env 指纹
+pnpm walnut db:bootstrap-auth --dry-run --admin-password <口令> --root-email <邮箱> --root-phone <手机号>   # 新库首装收尾（先看计划；不加 --dry-run 才写库）
 ```
 
 生产 Deploy 会在 seed / 数据平面 / 健康之后自动跑 `db:auth-readiness`；它查的不是单个 password 行，
 而是“这套库里这些登录凭证 + 账号/角色 + root 联系身份在本环境是否能真的登录”。新库首装允许手动
-`workflow_dispatch` + `allow_auth_bootstrap=true` 临时降级为 warning（只限干净空库），补齐凭证后必须严格重跑。
+`workflow_dispatch` + `allow_auth_bootstrap=true` 临时降级为 warning（只限干净空库）；放行后在 backend 容器内跑
+`db:bootstrap-auth`（随 seed-tooling 下发，幂等：root/developer/admin + 角色绑定 + root email/phone login+security
+
+- 三个账号 OPAQUE 口令；单事务，写后 OPAQUE 握手自验 + 严格 readiness 通过才提交；不打印口令/邮箱/手机号），
+  再以默认 `allow_auth_bootstrap=false` 重跑。完整容器内命令见 deploy/README.md「新库首装凭证 bootstrap」。
 
 凭证探针（`db:credential-check`）读 `sys_user_identity` 的 `type='password'` 行，按当前 env 的
 `USER_ID_ENCRYPTION_KEY` / `USER_ID_HASH_SALT` 判定 `ok` / `stale-format` / `missing-identity`；

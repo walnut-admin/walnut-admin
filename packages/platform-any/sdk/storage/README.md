@@ -1,5 +1,7 @@
 # `@walnut/storage-sdk`
 
+> **当前状态（Round12 收尾）**：三端三种**有效消费**深度——miniapp 完整直接（记录 v2 / AAD / keyring / rotation / `.bak`）；admin / Web 经 `@walnut/client` 的 `persistent/storage-vault` 间接；mobile 只消费 record-v2 AAD（Android Keystore 保根）。**不是缺口，不应强推同一深度**；见文档站 [SDK 与业务包消费矩阵](../../../../apps/docs/src/zh-CN/content/shared/sdk-consumption.md)。
+
 本地加密存储 **核心机制**：**记录 v2 + AAD**、**keyring generation / `kid` 轮换与双读**、**命名空间加密 KV（SecureVault）**。
 平台 adapter 不在本包：**Web adapter**（localStorage 记录 + IndexedDB keyring + 旧 extractable 主密钥迁移）位于 `packages/platform-web/client/src/persistent/storage-vault/`；miniapp / mobile adapter 在各自 app（§7）。
 
@@ -116,7 +118,7 @@ Web adapter **不再从 SDK 导出**，完整实现与状态机在 `packages/pla
 ## 7. 边界 / 未做（如实）
 
 - **不是 XSS 边界**：non-extractable 只降低离线导出面；同源脚本 / XSS 仍可调用 `CryptoKey` 解密（CryptoKey handle 存 IDB 的可用性正是 XSS 模型）。真正边界是 CSP / 依赖治理 / 服务端撤销 / 短 TTL；Android Keystore 是 OS 级，Web 不是。
-- **Phase B 未做**：设备 RSA 私钥仍是 master key 加密的 PEM 两字段（`app-security` 形状保持），未迁到 non-extractable `CryptoKey` 新 IDB 槽位；因此也未做 RSA 双读 / `force` 重登记。原因：需改登记时序 / 多标签 / 回滚策略，风险与时间大；见计划 §6.1 方案 B（另立专项）。本轮完成的是 **A：master key + 旧数据可读迁移**。
+- **Phase B 已落地（Round5 起）**：设备 RSA 私钥走 non-extractable `CryptoKey` 新 IDB 槽位（`@walnut/client/persistent/rsa-keypair`），旧装迁移 / 旧 PEM 双读 / 迁移开关已删除；生成或落盘失败 fail-closed。当前「设备身份」生命周期归 `@walnut/device-identity-sdk`（三套端已收编），本包不再持有设备 RSA 生命周期。
 - **无 escrow / 备份**：根密钥丢失（IDB 清空）→ 旧 v2 记录不可读 → 重建设备密钥 / 重登；与既有约束一致（不做 key escrow）。
 - **无 BroadcastChannel 失效**：跨标签新鲜度由「读/写时刷新 keyring + Web Locks」保证；没有单独的失效广播。`navigator.locks` 缺失时只有进程内队列 + IDB CAS（跨标签写竞争最后写者胜；初始化 / 轮换 CAS 仍安全，迁移在无锁多标签同时首启下有竞争窗口，建议生产浏览器保持 Web Locks）。
 - **IDB `CryptoKey` 句柄**依赖浏览器 structured clone（Chromium / Firefox / Safari 现代版本支持）；老浏览器无能力探测降级（失败会抛 typed error / 不静默退回可导出 key）。

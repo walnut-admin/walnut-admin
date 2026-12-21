@@ -3,7 +3,10 @@ import { Injectable, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { AuthRefreshSharedService } from '@walnut-server/auth'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
-import { isVerifiedNativeSessionRequest } from '@walnut-server/guards'
+import {
+  isNativeRefreshChannelRequest,
+  isVerifiedNativeSessionRequest,
+} from '@walnut-server/guards'
 
 /**
  * refresh/signout 的 CSRF Origin/Referer 同源校验：Origin 优先、Referer 回落；
@@ -159,7 +162,12 @@ export class AuthRequestOriginGuard implements CanActivate {
         ? [configured]
         : []
 
-    const verifiedNative = await isVerifiedNativeSessionRequest(req, this.authRefreshSharedService)
+    // 原生豁免两路：① 活跃 RT 行（既有 verifiedNative）；② header/body RT + header 设备 + RT 行
+    // native clientType（含已撤销 RT —— revoked 40102 的 revokeReason 原因回显依赖 origin 放行；
+    // 本步不签发 token，JwtRefreshGuard 随后仍按 40102 拒绝）。cookie 通道 / 未知 RT 等仍拒绝。
+    const verifiedNative =
+      (await isVerifiedNativeSessionRequest(req, this.authRefreshSharedService)) ||
+      (await isNativeRefreshChannelRequest(req, this.authRefreshSharedService))
 
     const allowed = isAllowedAuthRequestOrigin({
       origin: readHeaderValue(req, 'origin'),

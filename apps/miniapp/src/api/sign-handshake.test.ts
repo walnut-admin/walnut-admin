@@ -1,7 +1,6 @@
 import { SecurityRoutes } from '@walnut/contract'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MiniAppHttpError } from '@/http/http-client'
-import { V1EnvelopeError } from '@/utils/v1-envelope'
 import { clearAuthSession, setAuthSession } from './auth-token'
 import {
   clearSignHandshakeMemory,
@@ -56,6 +55,8 @@ function installFakeServer(
     resetErrors?: unknown[]
     /** R2-B：每次 challenge 都带 previousChallenge，直到 reset 成功（模拟服务端旧公钥持续存在） */
     previousChallengeUntilReset?: boolean
+    /** R2-B：reset 成功后 challenge 仍带 previousChallenge（模拟异常服务端 / 并发） */
+    previousChallengeAlways?: boolean
   } = {},
 ) {
   const calls: HandshakeCall[] = []
@@ -73,7 +74,8 @@ function installFakeServer(
         const withPrevious =
           options.previousChallenge !== undefined &&
           (challengeCount === 1 ||
-            (options.previousChallengeUntilReset === true && !resetSucceeded))
+            (options.previousChallengeUntilReset === true && !resetSucceeded) ||
+            options.previousChallengeAlways === true)
         return {
           challengeId: 'challenge-id-1',
           challenge: 'Y2hhbGxlbmdl',
@@ -161,8 +163,8 @@ describe('ensureSigningCredentials：登录后 PoP 握手 + /aes-key 解密', ()
       nonce: 'nonce-from-challenge',
     })
     expect(calls[2]?.data).toBeUndefined()
-    // register 与 fetch 各取一次 device 端口（生产默认实现复用 ensureDeviceRsa 内存单例 → 只 keygen 一次）。
-    expect(deviceCalls).toMatchObject({ ensure: 2, decryptChallenge: 1, decryptResponse: 1 })
+    // SDK 设备身份：keygen、解 challenge、解 aesKey 信封各取一次假设备端口（生产复用同一 key 缓存）。
+    expect(deviceCalls).toMatchObject({ ensure: 3, decryptChallenge: 1, decryptResponse: 1 })
     expect(getCachedSigningCredentials()).toEqual(credentials)
     expect(getSignHandshakeStatus()).toBe('ready')
   })
@@ -172,7 +174,8 @@ describe('ensureSigningCredentials：登录后 PoP 握手 + /aes-key 解密', ()
     const { calls } = installFakeServer({ challengeDelay: gate.promise })
     const first = ensureSigningCredentials()
     const second = ensureSigningCredentials()
-    await Promise.resolve()
+    // SDK 的 ensure 链比旧实现多几层 await（key store / 单飞队列）——等到 challenge 真正发出再断言。
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(calls).toHaveLength(1)
     gate.resolve()
     const [a, b] = await Promise.all([first, second])
@@ -279,7 +282,7 @@ describe('ensureSigningCredentials：登录后 PoP 握手 + /aes-key 解密', ()
     expect(getCachedSigningCredentials()).toBeNull()
   })
 
-  it('首次 aes-key 信封解不开（V1EnvelopeError rsa）⇒ 重新登记（challenge→initial）后重取一次', async () => {
+  it('首次 aes-key 信封解不开（RSA 阶段）⇒ SDK 重新登记（challenge→initial）后重取一次', async () => {
     let aesKeyCalls = 0
     const calls: HandshakeCall[] = []
     configureMiniAppSignHandshake({
@@ -297,7 +300,7 @@ describe('ensureSigningCredentials：登录后 PoP 握手 + /aes-key 解密', ()
           publicKeyPem: PUBLIC_KEY,
           decryptChallenge: async () => 'nonce',
           decryptResponseField: async () => {
-            if (aesKeyCalls === 1) throw new V1EnvelopeError('rsa', 'wrong key')
+            if (aesKeyCalls === 1) throw new Error('wrong key')
             return 'recovered-aes-key-1234567890'
           },
         }),
@@ -586,5 +589,45 @@ describe('r2-b：旧私钥 proof / 丢钥自动 reset', () => {
       SecurityRoutes.SIGN_RESET,
       SecurityRoutes.SIGN_CHALLENGE,
     ])
+  })
+
+  it('reset 成功但重新 challenge 仍带 previousChallenge → 同会话落闸不再自动 reset；新登录后恢复', async () => {
+    const { calls } = installFakeServer({
+      previousChallenge: PREVIOUS_CHALLENGE,
+      previousChallengeAlways: true,
+    })
+    const resets = () => calls.filter((call) => call.url === SecurityRoutes.SIGN_RESET)
+
+    // 第一次：old-key → reset 成功 → 再次 challenge 仍带 previousChallenge → 仍抛 old-key-proof-required。
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({
+      name: 'SignHandshakeError',
+      code: 'old-key-proof-required',
+    })
+    expect(resets()).toHaveLength(1)
+    expect(getSignRecoveryRequirement()).toEqual({
+      reason: 'old-key-proof-required',
+      availableMethods: null,
+      code: null,
+    })
+
+    // 同会话第二次 ensure：只再取一次 challenge，绝不再打 SIGN_RESET（否则每请求烧 reset 限流）。
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({
+      code: 'old-key-proof-required',
+    })
+    expect(resets()).toHaveLength(1)
+    expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_CHALLENGE)).toHaveLength(3)
+
+    // 重新登录（新 sessionKey）→ 闸门解除，允许再次自动 reset（仍被异常服务端要求旧 proof）。
+    clearAuthSession()
+    setAuthSession({
+      accessToken: 'at-new-session',
+      sessionKey: 'sk-new-session',
+      userName: 'alice',
+    })
+    expect(getSignRecoveryRequirement()).toBeNull()
+    await expect(ensureSigningCredentials()).rejects.toMatchObject({
+      code: 'old-key-proof-required',
+    })
+    expect(resets()).toHaveLength(2)
   })
 })

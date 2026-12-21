@@ -310,7 +310,7 @@ describe('全局前缀归一化（URI versioning）', () => {
 })
 
 describe('敏感度解析', () => {
-  it('fail-close：登录 / 注册 / 重置口令 / OTP·MFA 校验 / 签发·刷新凭据 / sign 握手', () => {
+  it('fail-close：登录 / 注册 / 重置口令 / OTP·MFA 校验 / 签发·刷新凭据 / sign 握手 / session-key 登记·轮换', () => {
     const failClose = [
       ['POST', '/auth/refresh'],
       ['POST', '/auth/opaque/user/login/start'],
@@ -334,6 +334,9 @@ describe('敏感度解析', () => {
       ['POST', '/auth/wechat/phone/change'],
       ['GET', '/auth/oauth/github/callback'],
       ['GET', '/auth/oauth/gitee/callback'],
+      ['POST', '/auth/session-key/challenge'],
+      ['POST', '/auth/session-key/register'],
+      ['POST', '/auth/session-key/rotate'],
       ['POST', '/security/sign/challenge'],
       ['POST', '/security/sign/initial'],
       ['POST', '/security/sign/aes-key'],
@@ -349,13 +352,15 @@ describe('敏感度解析', () => {
     }
   })
 
-  it('fail-open：登出 / 读权限 / 语言包 / 心跳 / cap 解法入口', () => {
+  it('fail-open：登出 / 读权限 / 语言包 / 心跳 / cap 解法入口 / session-key 读状态·撤销', () => {
     const failOpen = [
       ['POST', '/auth/signout'],
       ['GET', '/auth/permissions'],
       ['POST', '/auth/otp/send'],
       ['POST', '/auth/password/strength/check'],
       ['GET', '/auth/wechat/status'],
+      ['GET', '/auth/session-key/status'],
+      ['DELETE', '/auth/session-key'],
       ['POST', '/security/cap/challenge'],
       ['GET', '/security/rsa/public-key'],
       ['GET', '/system/locale/message/zh_CN'],
@@ -403,6 +408,8 @@ describe('敏感端点清单 ↔ 真实路由对账（新增端点必须显式�
     expect(keys.has('POST /auth/opaque/user/login/start')).toBe(true)
     expect(keys.has('POST /security/sign/initial')).toBe(true)
     expect(keys.has('GET /auth/oauth/github/sse/:fp')).toBe(true)
+    expect(keys.has('POST /auth/session-key/register')).toBe(true)
+    expect(keys.has('DELETE /auth/session-key')).toBe(true)
   })
 
   it('a) /auth/** 与 /security/** 的每条真实路由都在清单里（显式归类）', () => {
@@ -468,6 +475,9 @@ describe('敏感端点清单 ↔ 真实路由对账（新增端点必须显式�
       'POST /auth/qr/scan',
       'POST /auth/qr/ticket',
       'POST /auth/refresh',
+      'POST /auth/session-key/challenge',
+      'POST /auth/session-key/register',
+      'POST /auth/session-key/rotate',
       'POST /auth/wechat/bind',
       'POST /auth/wechat/login',
       'POST /auth/wechat/phone',

@@ -1,3 +1,10 @@
+---
+docType: reference
+owner: monorepo
+stability: iterating
+stabilityReason: Knip 接入与基线随依赖治理调整，页内含轮次与日期注记，待收口后转稳定
+---
+
 # Knip：死代码与无用依赖检测
 
 ## 概述

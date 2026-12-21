@@ -3,10 +3,10 @@ import type { SignRecoveryRequirement } from '@/crypto/sign-recovery'
 import { SecurityRoutes } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { SignKeyResetRequiredError } from '@/crypto/sign-recovery'
+import { createRecordingFetch, createTestStore, jsonResponse, success } from '@/test-support'
 import { FetchHttpError } from '../errors'
 import { createFetchHttpClient } from '../fetch-client'
 import { createTestSigningPort } from './test-signing'
-import { createRecordingFetch, createTestStore, jsonResponse, success } from './test-utils'
 
 /**
  * R2-B 恢复出口接线（mobile-app）：真实 fetch-client 组合根 + 注入签名端口。
@@ -140,7 +140,6 @@ describe('r2-B 签名密钥恢复出口（mobile-app fetch-client）', () => {
     const portWithoutReset: MobileSigningPort = {
       ensureSignMaterial: async () => null,
       invalidateSignMaterial: async () => undefined,
-      sign: async () => ({}),
       recoverCrypto: async () => false,
     }
     const recording = createRecordingFetch(() => jsonResponse(success(null)))

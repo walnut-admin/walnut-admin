@@ -17,6 +17,20 @@
       "require": "./dist/index.cjs",
       "default": "./dist/index.cjs"
     },
+    "./p256": {
+      "source": "./src/p256.ts",
+      "types": "./src/p256.ts",
+      "import": "./dist/p256/index.js",
+      "require": "./dist/p256/index.cjs",
+      "default": "./dist/p256/index.cjs"
+    },
+    "./p256-purejs": {
+      "source": "./src/p256-purejs.ts",
+      "types": "./src/p256-purejs.ts",
+      "import": "./dist/p256-purejs/index.js",
+      "require": "./dist/p256-purejs/index.cjs",
+      "default": "./dist/p256-purejs/index.cjs"
+    },
     "./rsa-purejs": {
       "source": "./src/rsa-purejs.ts",
       "types": "./src/rsa-purejs.ts",
@@ -37,6 +51,8 @@
     "clean:all": "rimraf dist node_modules"
   },
   "dependencies": {
+    "@noble/curves": "catalog:",
+    "@noble/hashes": "catalog:",
     "@walnut/contract": "workspace:*",
     "node-rsa": "catalog:"
   },

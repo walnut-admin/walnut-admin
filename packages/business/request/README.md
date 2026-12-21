@@ -6,7 +6,8 @@
 >
 > **2026-12-19 Round4 状态**：**admin（`./axios`）、mobile-app（`./fetch`）、miniapp（`createBusinessRuntime` + axios 胶水）三端已默认接入**；
 > **Round7**：admin / miniapp 旧拦截器与 `USE_LEGACY_INTERCEPTORS` 回滚窗口已**删除**，本包是唯一管线。`@walnut/auth-sdk` 已落地并实现 `SessionPort`
-> （admin / miniapp / mobile adapter 注入），本包**不 import `@walnut/auth-sdk`**；**F1 修订（2026-12-20）**：`src/response-sign.ts` 可直接 import `@walnut/sign-sdk` 的**纯、无状态** crypto 原语（响应验签；仅此文件 / 仅纯原语；不 import 编排 / session / transport / 状态；见 ADR 0052 Decision 2 追记）。`40122` 已裁决为 capability 保留会话，同端新设备默认 `replace`。
+> （admin / miniapp / mobile adapter 注入），本包**不 import `@walnut/auth-sdk`**；**C2 收敛（2026-12-20）**：响应签纯协议（kResp / kRespDevice / resp-v3 raw / envelope / HMAC 比对）收归 `@walnut/sign-sdk/response`；`src/response-sign.ts` 是 request 内**唯一**可 import `@walnut/sign-sdk` 的文件，且只允许 `/response` 子路径（旧的「仅 response-sign 可 import 5 个 crypto 原语」例外已删除；本包不直接依赖 `@walnut/crypto-sdk`）；不 import 签名编排 / session / transport / 状态（边界测试守护）。`40122` 已裁决为 capability 保留会话，同端新设备默认 `replace`。
+> **响应签 v3-only**：runtime 恒发 `X-Response-Sign-Version: 3` 与 `X-Nonce`；验签只接受 `v3.<e-kid>.<64hex>`（`resp-v3` + METHOD + 归一化 path + nonce + status + body hash），v2 信封 / v2 raw 已删除；**没有**客户端响应签模式 / accept / `mode` 参数。共享白名单 + v3 会话请求缺头 / 验签失败 → 40099 `response-signature`（不 refresh / 不重签 / 不清态 / 不重试）；匿名 / sign-free 设备层与错误壳是可选层（带头必验、验不过 fail-closed；缺头走原流程）。
 > **Round7 功能**：`responseSign` 端口（响应验签 fail-closed `40099 / response-signature`）、`wireBody` 归一、`X-Sign-Ticket` 重放编排；miniapp / mobile 的 `POST /security/sign/reset` 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}`（mobile 另 `notify:'none'`；reset 40119 无 `challengeId`，不进通用 step-up）。
 > 决策见 [ADR 0052](../../../apps/docs/src/zh-CN/content/adr/0052-client-business-request-layer-and-business-group.md) / [ADR 0053](../../../apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
 >
@@ -39,8 +40,8 @@ apps/admin（UI：路由/通知/弹窗/store/i18n/登录协议/业务 API 函数
 ```
 
 - **依赖** `@walnut/contract`（码 / 路由常量 / ResponseBase）、`@walnut/utils`（`http-envelope` 纯函数）、
-  `@walnut/http`（仅 `./axios` 入口）、**`@walnut/sign-sdk`（仅 `src/response-sign.ts` 的纯、无状态 crypto 原语：`base64ToBytes` / `hkdfSha256` / `hmacSha256Bytes` / `sha256Bytes` / `utf8Bytes`；Round7 F1 修订，边界测试守护）**。**不依赖** Vue / Naive UI / vue-router / Pinia / vue-i18n / `@walnut/client` /
-  认证/会话 SDK（`@walnut/auth-sdk` 由端适配器注入，不在本包 import）/ 签名编排（`signBrowserSessionV2` 等）/ session / transport / 状态 / `apps/*`。
+  `@walnut/http`（仅 `./axios` 入口）、**`@walnut/sign-sdk/response`（仅 `src/response-sign.ts`：kResp / kRespDevice / resp-v3 raw / envelope / epoch / HMAC 比对纯函数；`@walnut/contract/response-sign` 仍拥有白名单与 resp-v3 raw；边界测试守护）**。**不依赖** Vue / Naive UI / vue-router / Pinia / vue-i18n / `@walnut/client` /
+  认证/会话 SDK（`@walnut/auth-sdk` 由端适配器注入，不在本包 import）/ 签名编排（v3 签名由 `SignerPort` 注入）/ session / transport / 状态 / `apps/*`。
 - **core 零 axios / 零 DOM**：`code-policy / endpoints / envelope / request-state / errors / end-session / runtime` 不 import axios、
   `@walnut/http` 或 DOM 全局；`src/axios.ts` 只接触 `@walnut/http` 与 axios 类型，`src/fetch.ts` 只用可注入的
   `FetchLike` / `AbortController`（缺省时读标准 `globalThis.fetch` / `AbortController`，不依赖 DOM 对象模型）。
@@ -101,29 +102,34 @@ getAppAxios().request({ url, _walnut: { policy: { response: 'raw', auth: 'none',
 （500xx / 50500）、`service-unavailable`（503xx）、`timeout`（40800 / 50400）；`errorKindForPolicy` 把这类
 `class` 直接映射成同名 `ErrorKind`，流程可按 `kind` 分流而不依赖 message。
 
-| 码                                                    | canonical 动作                                                                 | 自动行为                                                                                          |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `20000`                                               | `success`                                                                      | 解包（admin 再按 `_autoDecryptResponseData` 解密）                                                |
-| `40101 / 40120`                                       | `refresh`                                                                      | 端点允许时 `session.refresh()` → 重放 1 次；刷新失败按矩阵处理                                    |
-| `40112 / 40113`                                       | `sign`                                                                         | 40112 失效材料 + 重新确保材料 → 重放 1 次；40113 只重放（端可覆盖为 re-key）；耗尽 canonical 清态 |
-| `40102` 非 rotate                                     | `terminal(refresh-expired, no revoke)`                                         | 单飞清态 → 回调                                                                                   |
-| **`40102` + `meta.revokeReason='rotate'`**            | **`refreshRace`**                                                              | **不清、不 revoke、不 notify、不重放**（refresh 原语内部重试一次；仍抛出则原样抛）                |
-| `40121`                                               | `terminal(client-mismatch, revoke)`                                            | best-effort 撤 RT → 清 → 回调                                                                     |
-| `40122`                                               | **`capability`（保留会话）**                                                   | `onCapabilityDenied`；不重试不清态（D1；admin 首版 legacy override）                              |
-| `40123 / 40124 / 40100`                               | `terminal`（不 revoke）                                                        | 清 → 回调（`rt-reuse` / `session-absolute-expired` / `unauthenticated`）                          |
-| `40109`                                               | `duplicateAuth`                                                                | 单飞 `endSession(reason=duplicate-auth, revoke)`；端点 / 请求可 opt-out                           |
-| `40111 / 40116 / 40117`                               | `cap`                                                                          | `cap.solve()` 一次 → 重放（admin 40111 override 为 not-allowed）                                  |
-| `40119`                                               | `stepUp`                                                                       | `stepUp.verify(meta)` → 重放 1 次；失败/取消 → notify + 抛错                                      |
-| `40114 / 40115 / 40118`                               | `mfaRequired / mfaVerifyFailed / accountLocked`                                | 端口路由 + 固定文案 + 不 notify、不清态                                                           |
-| `40105 / 40106 / 40300 / 406xx / 429xx`               | `forbidden` / `rateLimited`                                                    | `onForbidden`；未处理 → notify（admin 路由集合见下）                                              |
-| `40605`                                               | `deviceReset`                                                                  | `deviceReset.reset()` 一次 → 重放；失败回落 `forbidden('device')`                                 |
-| `40011 / 40012`                                       | `crypto`                                                                       | `transforms.recoverCrypto` → 重放 1 次（**重放 state 恢复明文 + 重新加密**）                      |
-| `40000–40003 / 40099`                                 | `business` / `request-invalid`                                                 | 不重试、不清态；Web toast 服务端 msg；native 页面 inline                                          |
-| `40400–40402 / 40800 / 500xx / 503xx / 50400 / 50500` | `business`（`not-found` / `timeout` / `server-error` / `service-unavailable`） | 不重试、不清态；Web toast 服务端 msg；native 页面 inline                                          |
-| `40050–40066`                                         | `business` / `login-intent`（`notify: never`）                                 | 登录意图页状态机 inline（QR / device）；admin 这些端点再设 `silent:true` 防重复 toast             |
-| 无信封 / 非 2xx                                       | `classifyHttpStatus`                                                           | 401 → terminal(revoke)；403 → forbidden；429 → rate-limited；5xx → http/business                  |
-| 网络 / 超时                                           | `transport`                                                                    | 不重试、不清态；`onTransportError`；admin：network → `/500`，超时 → 502 通知                      |
-| cancel / abort                                        | `canceled`                                                                     | 原样透传 axios `CanceledError`；无任何 effect                                                     |
+| 码                                                    | canonical 动作                                                                 | 自动行为                                                                                                                  |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `20000`                                               | `success`                                                                      | 解包（admin 再按 `_autoDecryptResponseData` 解密）                                                                        |
+| `40101 / 40120`                                       | `refresh`                                                                      | 端点允许时 `session.refresh()` → 重放 1 次；刷新失败按矩阵处理                                                            |
+| `40112 / 40113`                                       | `sign`                                                                         | 40112 失效材料 + 重新确保材料 → 重放 1 次；40113 只重放（端可覆盖为 re-key）；耗尽 canonical 清态                         |
+| `40125`（Sign v3）                                    | `sessionKey`                                                                   | `sessionKeyHeal.ensure()`（challenge + PoP 登记，已 active 幂等）→ 重放重签 1 次；缺端口 / 耗尽 → notify + 抛错（不清态） |
+| `40126`（Sign v3）                                    | `resign`                                                                       | 只重签（新 ts + new nonce，重新走 prepare/sign）1 次；不失效 / 不重取材料、不换 key、不降级、不清态；耗尽只 notify + 抛错 |
+| `40127`（Sign v3）                                    | `terminal(session-key-revoked, no revoke)`                                     | 清 key + 清会话 → 登录页（不自动重试、不降级）                                                                            |
+| `40128`（Sign v3）                                    | `business`                                                                     | ensure 内部已重试一次；业务请求层只 notify + 抛错，不自动重试 / 不清态                                                    |
+| `40129`（Sign v3，reserved）                          | `business`                                                                     | 保留错误词表；服务端不 emit，无 v2 回退（不重放、不清态）                                                                 |
+| `40102` 非 rotate                                     | `terminal(refresh-expired, no revoke)`                                         | 单飞清态 → 回调                                                                                                           |
+| **`40102` + `meta.revokeReason='rotate'`**            | **`refreshRace`**                                                              | **不清、不 revoke、不 notify、不重放**（refresh 原语内部重试一次；仍抛出则原样抛）                                        |
+| `40121`                                               | `terminal(client-mismatch, revoke)`                                            | best-effort 撤 RT → 清 → 回调                                                                                             |
+| `40122`                                               | **`capability`（保留会话）**                                                   | `onCapabilityDenied`；不重试不清态（D1；admin 首版 legacy override）                                                      |
+| `40123 / 40124 / 40100`                               | `terminal`（不 revoke）                                                        | 清 → 回调（`rt-reuse` / `session-absolute-expired` / `unauthenticated`）                                                  |
+| `40109`                                               | `duplicateAuth`                                                                | 单飞 `endSession(reason=duplicate-auth, revoke)`；端点 / 请求可 opt-out                                                   |
+| `40111 / 40116 / 40117`                               | `cap`                                                                          | `cap.solve()` 一次 → 重放（admin 40111 override 为 not-allowed）                                                          |
+| `40119`                                               | `stepUp`                                                                       | `stepUp.verify(meta)` → 重放 1 次；失败/取消 → notify + 抛错                                                              |
+| `40114 / 40115 / 40118`                               | `mfaRequired / mfaVerifyFailed / accountLocked`                                | 端口路由 + 固定文案 + 不 notify、不清态                                                                                   |
+| `40105 / 40106 / 40300 / 406xx / 429xx`               | `forbidden` / `rateLimited`                                                    | `onForbidden`；未处理 → notify（admin 路由集合见下）                                                                      |
+| `40605`                                               | `deviceReset`                                                                  | `deviceReset.reset()` 一次 → 重放；失败回落 `forbidden('device')`                                                         |
+| `40011 / 40012`                                       | `crypto`                                                                       | `transforms.recoverCrypto` → 重放 1 次（**重放 state 恢复明文 + 重新加密**）                                              |
+| `40000–40003 / 40099`                                 | `business` / `request-invalid`                                                 | 不重试、不清态；Web toast 服务端 msg；native 页面 inline                                                                  |
+| `40400–40402 / 40800 / 500xx / 503xx / 50400 / 50500` | `business`（`not-found` / `timeout` / `server-error` / `service-unavailable`） | 不重试、不清态；Web toast 服务端 msg；native 页面 inline                                                                  |
+| `40050–40066`                                         | `business` / `login-intent`（`notify: never`）                                 | 登录意图页状态机 inline（QR / device）；admin 这些端点再设 `silent:true` 防重复 toast                                     |
+| 无信封 / 非 2xx                                       | `classifyHttpStatus`                                                           | 401 → terminal(revoke)；403 → forbidden；429 → rate-limited；5xx → http/business                                          |
+| 网络 / 超时                                           | `transport`                                                                    | 不重试、不清态；`onTransportError`；admin：network → `/500`，超时 → 502 通知                                              |
+| cancel / abort                                        | `canceled`                                                                     | 原样透传 axios `CanceledError`；无任何 effect                                                                             |
 
 **预算**：每请求每类自愈默认最多 1 次（`spendRetry` 返回新 state 或 `null`），所有类合计默认 5 次（`maxTotalRetries`）；
 `request.policy.retry.<kind> = 0` / `heal.<kind> = false` 可收窄；端点 `none` 不可被请求级放开。
@@ -158,6 +164,8 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
   `afterSuccess`（字段解密）、`recoverCrypto`（40011/40012：**改重放用的 state**，返回 true 才重放）。
 - `CapPort` / `StepUpPort` / `DeviceResetPort`：挑战求解 / 二次验证 / 设备重置（单飞在 admin 旧 helper）；40119 `meta` 的
   契约校验解析在 `sensitive-challenge.ts`（admin 另映射 VerifyAuth 组件词表；native 用来渲染 step-up 指引页）。
+- `SessionKeyHealPort`（`sessionKeyHeal.ensure()`，40125）：Sign v3 会话 key 升级端口，由组合根注入（`@walnut/session-key-sdk` manager）；40129 为 reserved，没有版本回退端口 / v2 回退；
+  缺省 = 不做对应动作（只 notify + 抛错）。40126 的 `resign` 不需要端口（runtime 直接用同一 signer 重新 prepare/sign）。
 - `EffectPorts`：`notify`、`onSessionExpired`、`onMfaRequired`、`onMfaVerifyFailed`、`onAccountLocked`、
   `onForbidden`（返回 true = 已处理，runtime 不再 toast）、`onCapabilityDenied`、`onTransportError`、`telemetry`。
 - `revokeServerSession`（`BusinessRuntimeOptions`）：endSession 的 best-effort 撤 RT 步骤；实现必须带 `endSession: 'none'`
@@ -253,9 +261,9 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
 ## 8. 测试与门禁
 
 ```bash
-pnpm --filter @walnut/request test        # 10 files / 196 tests（2026-12-19 Round6 口径；含 Round5 85 码 exhaustive、
+pnpm --filter @walnut/request test        # 13 files / 263 tests（Round12 口径；含 90 码 exhaustive、
                                           # 类型 / login-intent / rotate 匹配器、refresh-policy 9 条、notify-dedupe 6 条、
-                                          # sensitive-challenge 4 条、runtime 63 条等）
+                                          # sensitive-challenge 5 条、runtime 73 条等）
 pnpm --filter @walnut/request types:check
 pnpm --filter @walnut/mobile-app test     # 44 files / 447 tests（2026-12-19 Round6 最终口径）
 pnpm --filter @walnut/mobile-app types:check

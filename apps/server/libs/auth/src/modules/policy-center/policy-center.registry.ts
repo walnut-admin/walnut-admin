@@ -41,8 +41,12 @@ import {
 /**
  * 目录版本（描述符结构与元数据的版本；变更描述符必须 bump）。
  * 1.3.0：F-06 whitelist `minItems` 1 → 0（空数组 = 全部拒绝，与 failClosedValue 自洽）。
+ * 1.4.0：新增 `auth.response-sign.runtime`（响应签 v3 协商 / 错误壳 / 匿名 / sign-free / extraPaths）
+ * 1.5.0：响应签 v3-only —— `auth.response-sign.runtime` 去 `v3` 模式字段（无版本 / 关闭开关），
+ *        只保留非模式扩展：errorShell / anonymous / signFree / extraPaths
+ *        与数组字段 `itemPattern`（extraPaths 受控路径校验）。
  */
-export const POLICY_CENTER_CATALOG_VERSION = '1.3.0'
+export const POLICY_CENTER_CATALOG_VERSION = '1.5.0'
 
 export interface IPolicyFieldSpec {
   type: 'boolean' | 'number' | 'string' | 'enum' | 'array'
@@ -53,6 +57,8 @@ export interface IPolicyFieldSpec {
   items?: 'string'
   minItems?: number
   maxItems?: number
+  /** array 字段每个元素的额外正则（如 extraPaths 受控路径）；元素须为 string。 */
+  itemPattern?: RegExp
   pattern?: RegExp
   nullable?: boolean
 }
@@ -61,7 +67,13 @@ export type IPolicyValueSchema =
   | { kind: 'object'; fields: Record<string, IPolicyFieldSpec>; required?: readonly string[] }
   | { kind: 'number'; integer?: boolean; min?: number; max?: number }
   | { kind: 'boolean' }
-  | { kind: 'array'; items: 'string'; minItems?: number; maxItems?: number }
+  | {
+      kind: 'array'
+      items: 'string'
+      minItems?: number
+      maxItems?: number
+      itemPattern?: RegExp
+    }
   | { kind: 'string'; pattern?: RegExp }
   | { kind: 'matrix'; dimensions: readonly string[] }
   | { kind: 'client-policy'; fields?: readonly string[] }
@@ -399,11 +411,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     defaultValue: WalnutAdminConstCryptoHKDFInfo,
     priority: ['contract'],
     owner: 'security-owner',
-    consumers: [
-      'WalnutAdminConstCryptoHKDFInfo',
-      'SecuritySignService',
-      'AuthSessionService.deriveApiSignKey',
-    ],
+    consumers: ['WalnutAdminConstCryptoHKDFInfo', 'SecuritySignService'],
     editable: false,
     source: 'contract:HKDF invariant',
     observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
@@ -1068,6 +1076,63 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       '事件总线运行期调参：publish 超时（1..60000ms，默认 500）与 socket reconcile 周期（5000..3600000ms，默认 60000）',
   }),
 
+  // ── 响应签运行期策略（v3-only；安全族，恒 enforce，仅追加非模式扩展）──
+  defineFamily({
+    key: 'auth.response-sign.runtime',
+    group: 'security',
+    boundaryClass: PolicyCenterBoundaryClass.BOUNDED_TUNABLE,
+    scopeDimensions: ['global'],
+    valueType: 'object',
+    schema: {
+      kind: 'object',
+      fields: {
+        errorShell: { type: 'boolean' },
+        anonymous: { type: 'boolean' },
+        signFree: { type: 'boolean' },
+        extraPaths: {
+          type: 'array',
+          items: 'string',
+          minItems: 0,
+          maxItems: 20,
+          // 受控绝对路径：小写 / 无 .. / 无 // / 无 query / 无尾斜杠 / 无通配；≤100 字符。
+          itemPattern: /^(?!.*(?:\.\.|\/\/))\/[a-z0-9][a-z0-9._/-]{0,98}[a-z0-9_-]$|^\/[a-z0-9]$/,
+        },
+      },
+      required: ['errorShell', 'anonymous', 'signFree', 'extraPaths'],
+    },
+    // baseline = 可选扩展全关（会话 v3 共享白名单仍恒签；没有能关闭 / 降级 v3 的字段）。
+    // 读失败 / 非法值 → failClosedValue = baseline。
+    defaultValue: {
+      errorShell: false,
+      anonymous: false,
+      signFree: false,
+      extraPaths: [],
+    },
+    failClosedValue: {
+      errorShell: false,
+      anonymous: false,
+      signFree: false,
+      extraPaths: [],
+    },
+    constraints: {
+      floor:
+        '共享 RESPONSE_SIGN_WHITELIST 是编译期下界；策略只可追加 extraPaths，不可删除共享白名单',
+      killSwitch: '无：响应签始终 v3（会话共享白名单恒签）；不存在 env / 策略关闭或降级开关',
+      paths: 'extraPaths 仅匹配 /a 或 /a/... 前缀；只对 v3 会话（sk1-）成功响应生效',
+      scope:
+        'errorShell 仅签 4xxxx 安全壳（data===null、无 _devMsg/stack/trace）；anonymous / signFree 仅成功响应',
+      env: 'RESPONSE_SIGN_ENABLED / RESPONSE_SIGN_EXTRA_PATHS 已删除；匿名 / sign-free / 错误壳 / 追加路径只由本策略控制',
+    },
+    priority: ['policy-center', 'default'],
+    owner: 'security-owner',
+    consumers: ['ResponseSignPolicyService', 'WalnutAdminInterceptorResponseSign'],
+    editable: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
+    description:
+      '响应签 v3（唯一）的非模式扩展：错误壳 / 匿名与 sign-free 设备绑定 / 追加路径；不含版本 / 关闭开关，恒 enforce',
+  }),
+
   // ── 限时例外（只读登记）────────────────────────────────────────────────────
   defineFamily({
     key: 'auth.admission-overrides',
@@ -1255,6 +1320,11 @@ function validateField(
       }
       if (field.items === 'string' && value.some((item) => typeof item !== 'string')) {
         issues.push({ path, message: '数组元素必须是字符串' })
+      } else if (
+        field.itemPattern !== undefined &&
+        value.some((item) => typeof item === 'string' && !field.itemPattern!.test(item))
+      ) {
+        issues.push({ path, message: '数组元素格式非法' })
       }
   }
 }
@@ -1309,7 +1379,13 @@ export function validatePolicyValue(
   }
   if (schema.kind === 'array') {
     validateField(
-      { type: 'array', items: 'string', minItems: schema.minItems, maxItems: schema.maxItems },
+      {
+        type: 'array',
+        items: 'string',
+        minItems: schema.minItems,
+        maxItems: schema.maxItems,
+        ...(schema.itemPattern === undefined ? {} : { itemPattern: schema.itemPattern }),
+      },
       value,
       family.descriptor.key,
       issues,

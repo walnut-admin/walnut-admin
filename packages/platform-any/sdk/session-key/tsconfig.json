@@ -1,0 +1,9 @@
+{
+  "extends": "@walnut/tsconfig/ts.json",
+  "compilerOptions": {
+    // 构建脚本（Node 原生执行）需要 Node 类型；src 只用到全局 CSPRNG 类型（由 Node 类型覆盖）。
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "scripts/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

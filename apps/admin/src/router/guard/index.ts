@@ -1,6 +1,7 @@
 import type { Router } from 'vue-router'
 import { createAfterEachGuard } from './afterEach'
 import { createBeforeEachGuard } from './beforeEach'
+import { createDeviceBlockGuard } from './modules/device-block'
 import { createRouteParamEncryptGuard } from './modules/encrypt/params'
 import { createRouteQueryEncryptGuard } from './modules/encrypt/querys'
 import { createLeaveTipGuard } from './modules/leaveTip'
@@ -18,6 +19,7 @@ export function createRouterGuard(router: Router) {
   createLoadingbarGuard(router)
   createLeaveTipGuard(router)
   createLockGuard(router)
+  createDeviceBlockGuard(router)
   createBeforeEachGuard(router)
   createAfterEachGuard(router)
   createRouteParamEncryptGuard(router)

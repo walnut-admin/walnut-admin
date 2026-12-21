@@ -59,13 +59,22 @@ export const VAULT_KEY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 export const DEVICE_RSA_STORAGE_KEY = 'WALNUT_MINI_DEVICE_RSA_KEY'
 
 /**
- * 凭据存储中会被加密的键（`api/auth-token.ts` 的 ACCESS / REFRESH、设备 RSA 记录）。
+ * 会话 P-256 私钥封存槽（Sign v3，每 sid 一条；与设备 RSA / AT / RT 分键）。
+ * 记录整体（含封存的私钥 JWK）经本文件 AES-256-GCM + AAD 加密；**不是** OS Keystore，
+ * keyring 与密文同在小程序沙箱（best-effort，只防 storage 快照）。
+ */
+export const SESSION_KEY_STORAGE_KEY = 'WALNUT_MINI_SESSION_KEY_STORE'
+
+/**
+ * 凭据存储中会被加密的键（`api/auth-token.ts` 的 ACCESS / REFRESH、设备 RSA 记录、
+ * 会话 P-256 封存槽）。
  * 轮换重加密只碰这些键，不枚举 / 改写其它 storage 条目。
  */
 export const MINIAPP_CREDENTIAL_STORAGE_KEYS = [
   WalnutAdminConstAppTokenKey.ACCESS,
   WalnutAdminConstAppTokenKey.REFRESH,
   DEVICE_RSA_STORAGE_KEY,
+  SESSION_KEY_STORAGE_KEY,
 ] as const
 
 export interface KeyringRecoveryRecord {

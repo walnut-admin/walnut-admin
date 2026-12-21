@@ -73,9 +73,14 @@ describe('dist 产物形状（ESM）', () => {
     expect(indexKeys).toEqual([...union].sort())
   })
 
-  it('子路径 ESM 入口（dist/sign-raw.js）可直接 import 且具名导出可用', async () => {
+  it('子路径 ESM 入口（dist/sign-raw.js）可直接 import，且只保留 v2 canonical（v1 buildSignRaw 已删）', async () => {
     const module_ = await importDist('sign-raw.js')
-    expect(typeof module_.buildSignRaw).toBe('function')
+    expect(typeof module_.buildSignV2Raw).toBe('function')
     expect(typeof module_.splitPathAndQuery).toBe('function')
+    expect(Object.hasOwn(module_, 'buildSignRaw')).toBe(false)
+
+    const index = await importDist('index.js')
+    expect(Object.hasOwn(index, 'buildSignRaw')).toBe(false)
+    expect(Object.hasOwn(index, 'SignRawParts')).toBe(false)
   })
 })

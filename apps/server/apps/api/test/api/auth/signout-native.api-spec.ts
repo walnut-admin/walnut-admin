@@ -104,9 +104,6 @@ describe('无 cookie signout（policy 唯一形态）', () => {
         WalnutAdminConstCookieKeys.CAPJS_TOKEN,
       ),
       [WalnutAdminConstCookieKeys.DEVICE_ID]: api.getCookie(WalnutAdminConstCookieKeys.DEVICE_ID),
-      [WalnutAdminConstCookieKeys.SIGN_TICKET]: api.getCookie(
-        WalnutAdminConstCookieKeys.SIGN_TICKET,
-      ),
     }
 
     for (const key of Object.keys(snapshot)) {

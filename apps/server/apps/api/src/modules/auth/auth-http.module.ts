@@ -40,6 +40,7 @@ import { PasswordStrengthController } from './modules/password-strength/password
 import { QrModule } from './modules/qr/qr.module'
 import { AuthRefreshController } from './modules/refresh/refresh.controller'
 import { JwtRefreshGuard } from './modules/refresh/refresh.guard'
+import { AuthSessionKeyController } from './modules/session-key/session-key.controller'
 import { AuthSessionController } from './modules/session/session.controller'
 import { WechatController } from './modules/wechat/wechat.controller'
 
@@ -81,6 +82,7 @@ import { WechatController } from './modules/wechat/wechat.controller'
     AuthCapabilitiesController,
     AuthRefreshController,
     AuthSessionController,
+    AuthSessionKeyController,
     OtpController,
     AuthGoogleController,
     AuthOpaqueLoginController,

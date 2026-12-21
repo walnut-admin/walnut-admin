@@ -9,63 +9,88 @@ import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS } from '../overrides'
 import { createAdminResponseSign } from '../response-sign'
 
 /**
- * admin 响应签名 **transport 接线**（Round7 task-54）：真实 `createBusinessAxiosClient` + axios
- * 原始响应文本捕获 + `readSentResponseSignContext` + 真实 `createAdminResponseSign`（注入凭据 /
- * 时钟）。此前 admin 只有端口级 5 条用例（缺头 / 篡改 / 合法 / 非白名单 / 无凭据），
- * 没有一条走完整 axios 链路 —— 错 nonce / 错 status / kid / epoch / 错误壳 / 加密响应先后顺序
- * 都只有共享 verifier 单测，端接线是否传对字段无人验证。
- *
- * 隔离：自定义 axios adapter，无网络 / 无真实后端 / 无 store（凭据注入）。
+ * admin 响应签名 **transport 接线**（**v3-only**）：真实 `createBusinessAxiosClient` + axios
+ * 原始响应文本捕获 + `readSentResponseSignContext` + 真实 `createAdminResponseSign`（注入凭据 / 时钟）。
+ * v3 会话请求（`X-Sign: v3.sk1-…`）的响应签 `v3.<e-epoch>.<hmac>` 绑定 method + path + nonce +
+ * status + 原始响应文本；v2 头 → malformed 40099；缺头 / 篡改 / 错 kid / epoch 窗 → 40099，
+ * 不重试 / 不 refresh / 不解密（afterSuccess）。隔离：自定义 axios adapter，无网络 / 无真实后端 / 无 store。
  */
 
 const SESSION_KEY = Buffer.from('response-sign-session-root-32bytes!!', 'utf8').toString('base64')
 const AES_KEY = 'aes-key-for-response-sign-test'
 const EPOCH = 20452
-const NOW = EPOCH * 12 * 60 * 60 * 1000 + 60_000
+const EPOCH_MS = 12 * 60 * 60 * 1000
+const NOW = EPOCH * EPOCH_MS + 60_000
 const NONCE = '0123456789abcdef0123456789abcdef'
 const WHITELIST_PATH = '/security/sensitive/check'
 const PLAIN_PATH = '/system/user/list'
 const OK_BODY = '{"code":20000,"data":{"ok":true},"msg":"response.20000","requestId":"r1"}'
-
-function kidOf(epoch: number): string {
-  return `e${epoch}`
-}
+const CREDS = { sessionKey: SESSION_KEY, aesKey: AES_KEY }
 
 function signResponse(
   bodyText: string,
-  options: { nonce?: string; status?: number; epoch?: number } = {},
+  options: {
+    nonce?: string
+    status?: number
+    epoch?: number
+    method?: string
+    path?: string
+    keyKind?: 'session' | 'device'
+  } = {},
 ): string {
   const nonce = options.nonce ?? NONCE
   const status = options.status ?? 200
   const epoch = options.epoch ?? EPOCH
-  const ikm = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
-  const key = Buffer.from(
-    hkdfSync(
-      'sha256',
-      ikm,
-      Buffer.from(AES_KEY, 'utf8'),
-      Buffer.from(`walnut-reqsign-v2:resp:${epoch}`, 'utf8'),
-      32,
-    ),
-  )
+  const aesKeyBytes = Buffer.from(AES_KEY, 'utf8')
+  const key =
+    options.keyKind === 'device'
+      ? Buffer.from(
+          hkdfSync(
+            'sha256',
+            createHash('sha256').update(aesKeyBytes).digest(),
+            aesKeyBytes,
+            Buffer.from(`walnut-reqsign-v2:anon:resp:${epoch}`, 'utf8'),
+            32,
+          ),
+        )
+      : Buffer.from(
+          hkdfSync(
+            'sha256',
+            createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest(),
+            aesKeyBytes,
+            Buffer.from(`walnut-reqsign-v2:resp:${epoch}`, 'utf8'),
+            32,
+          ),
+        )
+  const method = (options.method ?? 'GET').toUpperCase()
+  const path = (options.path ?? WHITELIST_PATH).toLowerCase()
   const bodyHash = createHash('sha256').update(bodyText, 'utf8').digest('hex')
   const raw =
-    `resp-v2\n${Buffer.byteLength(nonce, 'utf8')}:${nonce}\n` +
-    `${Buffer.byteLength(String(status), 'utf8')}:${status}\n64:${bodyHash}\n`
-  return `v2.${kidOf(epoch)}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
+    `resp-v3\n${Buffer.byteLength(method)}:${method}\n${Buffer.byteLength(path)}:${path}\n` +
+    `${Buffer.byteLength(nonce)}:${nonce}\n${Buffer.byteLength(String(status))}:${status}\n` +
+    `64:${bodyHash}\n`
+  return `v3.e${epoch}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
 }
 
-/** v2 dual-factor 请求头：响应验签上下文（requestNonce / requestKid / requestSignV2）全部来自它。 */
-function sentV2Headers(epoch = EPOCH): Record<string, string> {
+/** v3 会话 key 请求头（`sk1-`）：响应 kid 由 X-Timestamp 推导 `e<epoch>`。 */
+function sentV3Headers(timestamp = NOW): Record<string, string> {
   return {
-    'X-Sign-Version': '2',
-    'X-Sign': `v2.${kidOf(epoch)}.${'a'.repeat(64)}`,
+    'X-Sign-Version': '3',
+    'X-Sign': `v3.sk1-${'A'.repeat(16)}.${'a'.repeat(86)}`,
     'X-Nonce': NONCE,
-    'X-Timestamp': String(NOW),
+    'X-Timestamp': String(timestamp),
   }
 }
 
-const CREDS = { sessionKey: SESSION_KEY, aesKey: AES_KEY }
+/** v3-pre 请求头（`pk1-`）：不算 v3 会话请求 → 共享白名单缺头不 fail-closed。 */
+function sentV3PreHeaders(timestamp = NOW): Record<string, string> {
+  return {
+    'X-Sign-Version': '3',
+    'X-Sign': `v3.pk1-${'B'.repeat(16)}.${'b'.repeat(86)}`,
+    'X-Nonce': NONCE,
+    'X-Timestamp': String(timestamp),
+  }
+}
 
 interface AdapterResult {
   status?: number
@@ -120,17 +145,18 @@ function okResponse(signHeader?: string, body = OK_BODY): AdapterResult {
   }
 }
 
-describe('admin 响应签名 transport：白名单 v2 成功响应', () => {
-  it('合法签名 → 验签通过 → 才调用 afterSuccess（解密）→ 返回解包 data', async () => {
+describe('admin 响应签名 transport：v3 会话成功响应', () => {
+  it('合法 v3 签名 → 验签通过 → 才调用 afterSuccess（解密）→ 返回解包 data', async () => {
     const { client, calls, notify, afterSuccess } = createAdminClient(() =>
       okResponse(signResponse(OK_BODY)),
     )
 
-    await expect(client.get({ url: WHITELIST_PATH, headers: sentV2Headers() })).resolves.toEqual({
+    await expect(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() })).resolves.toEqual({
       ok: true,
     })
 
     expect(calls).toHaveLength(1)
+    expect(calls[0]?.headers['X-Response-Sign-Version']).toBe('3')
     expect(afterSuccess).toHaveBeenCalledTimes(1)
     expect(notify).not.toHaveBeenCalled()
   })
@@ -138,7 +164,7 @@ describe('admin 响应签名 transport：白名单 v2 成功响应', () => {
   it('缺头 → 40099 kind=response-signature；不调用 afterSuccess（不解密） / 不重放 / 不 refresh', async () => {
     const { client, calls, afterSuccess } = createAdminClient(() => okResponse())
 
-    const error = await rejection(client.get({ url: WHITELIST_PATH, headers: sentV2Headers() }))
+    const error = await rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() }))
 
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
     expect(calls).toHaveLength(1) // 不自动重试 / 不重签
@@ -151,7 +177,7 @@ describe('admin 响应签名 transport：白名单 v2 成功响应', () => {
       okResponse(signResponse(OK_BODY), tampered),
     )
 
-    const error = await rejection(client.get({ url: WHITELIST_PATH, headers: sentV2Headers() }))
+    const error = await rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() }))
 
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
     expect(calls).toHaveLength(1)
@@ -163,43 +189,45 @@ describe('admin 响应签名 transport：白名单 v2 成功响应', () => {
       okResponse(signResponse(OK_BODY, { nonce: 'f'.repeat(32) })),
     )
     await expect(
-      rejection(client.get({ url: WHITELIST_PATH, headers: sentV2Headers() })),
+      rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() })),
     ).resolves.toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
   it('错 status（签名按 201 签、实际 200）→ 40099', async () => {
     const { client } = createAdminClient(() => okResponse(signResponse(OK_BODY, { status: 201 })))
     await expect(
-      rejection(client.get({ url: WHITELIST_PATH, headers: sentV2Headers() })),
+      rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() })),
     ).resolves.toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
-  it('kid 与本次请求不一致 → 40099（kid-mismatch）', async () => {
-    const otherEpoch = EPOCH + 2
+  it('响应 kid 与本次 X-Timestamp 推导的 e<epoch> 不一致 → 40099（kid-mismatch）', async () => {
     const { client } = createAdminClient(() =>
-      okResponse(signResponse(OK_BODY, { epoch: otherEpoch })),
+      okResponse(signResponse(OK_BODY, { epoch: EPOCH + 1 })),
     )
     await expect(
-      rejection(client.get({ url: WHITELIST_PATH, headers: sentV2Headers() })),
+      rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() })),
     ).resolves.toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
-  it('kid 合法但 epoch 超出窗口（±1）→ 40099（epoch-out-of-window）', async () => {
+  it('epoch 超出窗口（±1）→ 40099（epoch-out-of-window）', async () => {
     const staleEpoch = EPOCH + 5
+    const staleTimestamp = staleEpoch * EPOCH_MS + 60_000
     const { client } = createAdminClient(() =>
       okResponse(signResponse(OK_BODY, { epoch: staleEpoch })),
     )
     const error = await rejection(
-      client.get({ url: WHITELIST_PATH, headers: sentV2Headers(staleEpoch) }),
+      client.get({ url: WHITELIST_PATH, headers: sentV3Headers(staleTimestamp) }),
     )
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
-  it('畸形信封（非 v2.<kid>.<64hex>）→ 40099（malformed）', async () => {
-    const { client } = createAdminClient(() => okResponse('v2.deadbeef'))
-    await expect(
-      rejection(client.get({ url: WHITELIST_PATH, headers: sentV2Headers() })),
-    ).resolves.toMatchObject({ code: 40099, kind: 'response-signature' })
+  it('v2 信封 / 畸形信封 → 40099（malformed；v2 已删除，不再接受降级）', async () => {
+    for (const header of [`v2.e${EPOCH}.${'a'.repeat(64)}`, 'v2.deadbeef', 'v3.e20452.dead']) {
+      const { client } = createAdminClient(() => okResponse(header))
+      await expect(
+        rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() })),
+      ).resolves.toMatchObject({ code: 40099, kind: 'response-signature' })
+    }
   })
 
   it('transport 未交 rawBody（adapter 直接给对象）→ 40099（raw-body-missing，不拿 re-serialize 文本凑数）', async () => {
@@ -207,17 +235,17 @@ describe('admin 响应签名 transport：白名单 v2 成功响应', () => {
       data: JSON.parse(OK_BODY) as Record<string, unknown>,
       headers: { 'x-response-sign': signResponse(OK_BODY) },
     }))
-    const error = await rejection(client.get({ url: WHITELIST_PATH, headers: sentV2Headers() }))
+    const error = await rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() }))
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 })
 
-describe('admin 响应签名 transport：错误壳 / 非白名单 / 带头即验', () => {
+describe('admin 响应签名 transport：错误壳 / 非白名单 / 带头即验 / 非会话请求', () => {
   it('错误壳（HTTP 200 + code != 20000、无签名头）→ 保留原业务码，不误报 response-signature', async () => {
     const errorBody = JSON.stringify({ code: 40105, msg: 'response.40105', data: null })
     const { client, afterSuccess } = createAdminClient(() => ({ data: errorBody }))
 
-    const error = await rejection(client.get({ url: WHITELIST_PATH, headers: sentV2Headers() }))
+    const error = await rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() }))
 
     expect(error).toMatchObject({ code: 40105 })
     expect(error.kind).not.toBe('response-signature')
@@ -226,7 +254,7 @@ describe('admin 响应签名 transport：错误壳 / 非白名单 / 带头即验
 
   it('非白名单端点缺头 → 正常成功（不要求签）', async () => {
     const { client, calls } = createAdminClient(() => ({ data: OK_BODY }))
-    await expect(client.get({ url: PLAIN_PATH, headers: sentV2Headers() })).resolves.toEqual({
+    await expect(client.get({ url: PLAIN_PATH, headers: sentV3Headers() })).resolves.toEqual({
       ok: true,
     })
     expect(calls).toHaveLength(1)
@@ -236,14 +264,18 @@ describe('admin 响应签名 transport：错误壳 / 非白名单 / 带头即验
     const tampered = OK_BODY.replace('"ok":true', '"ok":false')
     const { client } = createAdminClient(() => ({
       data: tampered,
-      headers: { 'x-response-sign': signResponse(OK_BODY) },
+      headers: { 'x-response-sign': signResponse(OK_BODY, { path: PLAIN_PATH }) },
     }))
-    const error = await rejection(client.get({ url: PLAIN_PATH, headers: sentV2Headers() }))
+    const error = await rejection(client.get({ url: PLAIN_PATH, headers: sentV3Headers() }))
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
-  it('v1 请求（无 v2 上下文）：白名单端点缺头不要求（响应签只覆盖 v2 dual-factor）', async () => {
-    const { client } = createAdminClient(() => ({ data: OK_BODY }))
-    await expect(client.get({ url: WHITELIST_PATH })).resolves.toEqual({ ok: true })
+  it('未签名请求 / v3-pre 请求：白名单端点缺头不要求（响应签覆盖 v3 会话）', async () => {
+    const unsigned = createAdminClient(() => ({ data: OK_BODY }))
+    await expect(unsigned.client.get({ url: WHITELIST_PATH })).resolves.toEqual({ ok: true })
+    const pre = createAdminClient(() => ({ data: OK_BODY }))
+    await expect(
+      pre.client.get({ url: WHITELIST_PATH, headers: sentV3PreHeaders() }),
+    ).resolves.toEqual({ ok: true })
   })
 })
