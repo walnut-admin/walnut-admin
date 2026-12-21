@@ -44,7 +44,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Pull and push base image on server
-        uses: appleboy/ssh-action@v0.1.10
+        uses: appleboy/ssh-action@v1.2.5
         env:
           SOURCE_IMAGE: ${{ inputs.source_image }}
           TARGET_TAG: ${{ inputs.target_tag }}

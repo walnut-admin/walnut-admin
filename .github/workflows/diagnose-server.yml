@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Collect diagnostics on server
-        uses: appleboy/ssh-action@v0.1.10
+        uses: appleboy/ssh-action@v1.2.5
         env:
           TAIL_LINES: ${{ inputs.tail_lines }}
         with:

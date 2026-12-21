@@ -120,7 +120,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.1
           cache: pnpm
 
       - name: Install dependencies
@@ -271,7 +271,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.1
           cache: pnpm
 
       # install 不是可省项：e2e 自己的依赖（playwright / pg / redis / otplib）+ 后端运行时的
@@ -442,7 +442,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.1
           cache: pnpm
 
       - name: Install dependencies

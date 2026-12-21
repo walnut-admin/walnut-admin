@@ -93,7 +93,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.1
           cache: pnpm
 
       # pnpm install 只为 pnpm setup-env（@walnut/scripts 的 dotenvx bin）服务，约 30s（store 有缓存）
@@ -307,7 +307,7 @@ jobs:
           echo "deploy-files 生成完成（IMG_TAG=${TAG}）"
 
       - name: Upload env files to server
-        uses: appleboy/scp-action@v0.1.7
+        uses: appleboy/scp-action@v1.0.0
         with:
           host: ${{ secrets.PROD_SERVER_HOST }}
           username: ${{ secrets.PROD_SERVER_USERNAME }}
@@ -317,7 +317,7 @@ jobs:
 
       # 证据链：部署前后各打印一次容器→镜像映射，避免"4 秒就成功"这种无法自证的部署
       - name: Deploy on server
-        uses: appleboy/ssh-action@v0.1.10
+        uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.PROD_SERVER_HOST }}
           username: ${{ secrets.PROD_SERVER_USERNAME }}
@@ -672,7 +672,7 @@ jobs:
           done
 
       - name: Verify image digests on server
-        uses: appleboy/ssh-action@v0.1.10
+        uses: appleboy/ssh-action@v1.2.5
         env:
           DIGEST_NGINX: ${{ env.DIGEST_NGINX }}
           DIGEST_BACKEND: ${{ env.DIGEST_BACKEND }}
@@ -757,7 +757,7 @@ jobs:
           ls -l seed-asset
 
       - name: Upload seed asset to server
-        uses: appleboy/scp-action@v0.1.7
+        uses: appleboy/scp-action@v1.0.0
         with:
           host: ${{ secrets.PROD_SERVER_HOST }}
           username: ${{ secrets.PROD_SERVER_USERNAME }}
@@ -775,7 +775,7 @@ jobs:
       # 失败即阻断（set -e）；dry-run 失败不执行 --apply；apply 失败由 CLI 单事务回滚，现场（report/audit/backup）
       # 保留在服务器本地，便于排查。backup.json 含 Prod 行级敏感值：只留本地，绝不上传 artifact / GitHub / git。
       - name: Seed reference data on server
-        uses: appleboy/ssh-action@v0.1.10
+        uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.PROD_SERVER_HOST }}
           username: ${{ secrets.PROD_SERVER_USERNAME }}
@@ -948,7 +948,7 @@ jobs:
       # 没有可跳的情形 —— 它对**每一轮部署**都有意义：它是"部署完真的健康"的判据
       # （compose >= 2.17 支持 `--wait`；老版本退化成只确认容器在跑）。
       - name: Wait for health after seeding
-        uses: appleboy/ssh-action@v0.1.10
+        uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.PROD_SERVER_HOST }}
           username: ${{ secrets.PROD_SERVER_USERNAME }}
@@ -999,7 +999,7 @@ jobs:
       # 跑完清掉；输出落到 /tmp/auth-readiness.log，失败时由后面的注解步骤取回（远端 ::error:: 不生效）。
       - name: Verify login readiness on server
         id: verify_login_readiness
-        uses: appleboy/ssh-action@v0.1.10
+        uses: appleboy/ssh-action@v1.2.5
         env:
           AUTH_BOOTSTRAP_ALLOWED: ${{ env.AUTH_BOOTSTRAP_ALLOWED }}
         with:
@@ -1084,7 +1084,7 @@ jobs:
       # 远端的输出会经 ssh-action 落到同一个 stdout）。有它之后，任何一次失败的原因都能从
       # run 的注解里直接读到，不必再让人翻日志。
       - name: Post-deploy verification
-        uses: appleboy/ssh-action@v0.1.10
+        uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.PROD_SERVER_HOST }}
           username: ${{ secrets.PROD_SERVER_USERNAME }}
