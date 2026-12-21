@@ -1,7 +1,8 @@
 /**
  * v3-only 真端影像 + 真实错误码证据（capture-only；default 栈 3001/4173）。
- * 真实 backend / 真实 v3 签名 / 真实浏览器：登录 + MFA + 首页重采；40126/40113/40125/40101/40120 自愈；
- * 40099 response-signature（真实签名响应被篡改 / 缺头）、40128 登记失败、40127 真实撤销 banner。
+ * 真实 backend / 真实 v3 签名 / 真实浏览器：登录 + MFA + 首页重采；40126 / 40113 自愈；F-V3-1 修复后
+ * 40125 no_session_key 经 reconcile 重新登记 → 重放 20000；40128 真实 challenge_invalid → UI toast；
+ * 40099 response-signature（真实响应被篡改 / 缺头）、40127 真实撤销 banner、40125 preauth_key_required 自愈。
  * 运行：cd apps\e2e; $env:E2E_MEDIA_CAPTURE='1'; node scripts/run.ts --project=media tests/media/round14-media-v3.spec.ts
  * LINK: apps/docs/src/zh-CN/content/errors/evidence.md
  */
@@ -519,9 +520,8 @@ test.describe('Round14 media v3 · 真实 v3 登录 / 自愈 / 失败', { tag: '
         note: '40126/40113 真实自愈后页面仍正常（无弹窗/无登出）；40101 / 40120 由 probe-v3-errors.json 真触发并经 refresh 自愈',
       })
 
-      // F. 40125 no_session_key（服务端会话 key 丢失、客户端本地仍 active）：真实触发 → 观察是否自愈。
-      //    实测：sessionKeyHeal.ensure() 命中本地 active 记录 → 不发起 challenge/register → 重放仍 40125
-      //    → 预算耗尽 → 通知并抛错；未自动恢复（F-V3-1）。
+      // F. 40125 no_session_key（服务端会话 key 丢失、客户端本地仍 active）：真实触发 → F-V3-1 修复后
+      //    heal 先 reconcile（status）→ 本地旧记录丢弃 → 重新 challenge+register → 重放 20000（自愈）。
       const changed = await mutateSessionKeys(deviceId, (value) => {
         delete value.sessionKeys
       })
@@ -537,53 +537,68 @@ test.describe('Round14 media v3 · 真实 v3 登录 / 自愈 / 失败', { tag: '
         (entry) => entry.res.code === 40125 && entry.res.reason === 'no_session_key',
         35_000,
       )
-      await page.waitForTimeout(3000)
+      await waitForNet(
+        net.entries,
+        (entry) =>
+          entry.path.endsWith('/auth/session-key/status') &&
+          net.entries.indexOf(entry) > net.entries.indexOf(hit40125),
+        20_000,
+      )
+      await waitForNet(
+        net.entries,
+        (entry) =>
+          entry.path.endsWith('/auth/session-key/register') &&
+          entry.res.code === 20000 &&
+          net.entries.indexOf(entry) > net.entries.indexOf(hit40125),
+        25_000,
+      )
+      const healed40125 = await waitForNet(
+        net.entries,
+        (entry) =>
+          entry.path.endsWith('/system/user/list') &&
+          entry.res.code === 20000 &&
+          net.entries.indexOf(entry) > net.entries.indexOf(hit40125),
+        35_000,
+      )
+      await page.waitForTimeout(500)
       const after40125 = net.entries.slice(net.entries.indexOf(hit40125) + 1)
-      const registerAfter40125 = after40125.filter((entry) =>
-        entry.path.endsWith('/auth/session-key/register'),
+      const registerAfter40125 = after40125.filter(
+        (entry) => entry.path.endsWith('/auth/session-key/register') && entry.res.code === 20000,
       )
       const statusAfter40125 = after40125.filter((entry) =>
         entry.path.endsWith('/auth/session-key/status'),
       )
       const total40125 = net.entries.filter((entry) => entry.res.code === 40125).length
-      let toast40125 = ''
-      try {
-        const toast = page.locator('.w-message').first()
-        await toast.waitFor({ state: 'visible', timeout: 10_000 })
-        toast40125 = ((await toast.textContent()) ?? '').replace(/\s+/g, ' ').trim()
-        await page.screenshot({
-          path: path.join(RAW_WEB, 'errors/40125-no-session-key-not-healed.png'),
-        })
-        events.push({
-          step: '40125-no-session-key-divergence',
-          kind: 'ui-text',
-          code: 40125,
-          text: toast40125,
-          note: `真实触发 40125 no_session_key 共 ${total40125} 次 → 客户端 sessionKeyHeal 未发起 status/register（status=${statusAfter40125.length}，register=${registerAfter40125.length}）→ 未自动恢复（F-V3-1）。`,
-        })
-      } catch (error) {
-        events.push({
-          step: '40125-no-session-key-divergence',
-          kind: 'network',
-          code: 40125,
-          note: `真实触发 40125 no_session_key 共 ${total40125} 次；未捕获 .w-message：${error instanceof Error ? error.message.slice(0, 160) : String(error)}；statusAfter=${statusAfter40125.length} registerAfter=${registerAfter40125.length}`,
-        })
-      }
-      console.log(
-        `[round14-v3-heal] 40125 no_session_key divergence: total=${total40125} statusAfter=${statusAfter40125.length} registerAfter=${registerAfter40125.length} toast=${JSON.stringify(toast40125)}`,
-      )
+      const toastVisible = await page
+        .locator('.w-message')
+        .first()
+        .isVisible()
+        .catch(() => false)
+      await page.screenshot({ path: path.join(RAW_WEB, 'flows/login-v3/06-40125-self-healed.png') })
       events.push({
-        step: '40125-finding-F-V3-1',
-        kind: 'note',
-        note: 'F-V3-1（自愈缺口）：sessionKeyHeal.ensure() 直接复用本地 active key（manager.ensureRegistered 本地命中即返回、不查 status）→ 服务端 sessionKeys 缺失时 40125 不会触发重新登记，重放再次 40125 后耗尽；建议 ensure 前 reconcile/status（none → 丢弃本地 key 重新 register）。产品未改，已建 task。',
+        step: '40125-no-session-key-heal',
+        kind: 'network',
+        code: 40125,
+        note: `F-V3-1 修复复验：删 sessionKeys → 40125 no_session_key 共 ${total40125} 次 → heal 先 reconcile（status=${statusAfter40125.length}）→ 重新 challenge/register 20000（${registerAfter40125.length} 次）→ 重放 ${healed40125.path} 20000；无 toast（toastVisible=${String(toastVisible)}）/ 无登出。`,
       })
+      events.push({
+        step: '40125-self-healed-page',
+        kind: 'screenshot',
+        file: 'flows/login-v3/06-40125-self-healed.png',
+        note: 'F-V3-1 修复后 40125 自动自愈 → /system/user 正常（无 toast / 无登出）',
+      })
+      console.log(
+        `[round14-v3-heal] 40125 no_session_key heal: total=${total40125} statusAfter=${statusAfter40125.length} registerAfter=${registerAfter40125.length} toastVisible=${String(toastVisible)}`,
+      )
 
       writeCaptureLog('capture-log-v3-heal.json', events, net.entries)
       expect(hit40126.res.reason).toBe('signature_invalid')
       expect(
-        registerAfter40125,
-        '40125 no_session_key 分歧场景未触发重新登记（F-V3-1 证据；修好后此断言应改为有 register）',
-      ).toHaveLength(0)
+        registerAfter40125.length,
+        '40125 no_session_key 应经 reconcile 后重新登记',
+      ).toBeGreaterThan(0)
+      expect(healed40125.res.code).toBe(20000)
+      expect(toastVisible, 'F-V3-1 修复后 40125 自愈不应停在 toast').toBe(false)
     } finally {
       session.net.stop()
       await context.close()
@@ -689,16 +704,14 @@ test.describe('Round14 media v3 · 真实 v3 登录 / 自愈 / 失败', { tag: '
       tamperMode = null
       await context.unroute(lockMatch)
 
-      // C. 40128 浏览器侧真实触发不可达（F-V3-1）：40125 no_session_key 时 ensure 复用本地 active key、
-      //    不发起 challenge/register → 没有可篡改 PoP 的 register 请求。真实 40128 由 probe 的
-      //    pop_invalid / challenge_invalid 覆盖；既有 toast 图仍为 injected-response；不伪造。
+      // C. 40128 真实 UI 见独立用例「40128 真实 challenge_invalid…」——F-V3-1 修复后 40125 heal 会
+      //    真实发起 challenge/register；本用例不再尝试 40128，避免重复（旧 injected toast 图保留）。
       events.push({
-        step: '40128-real-register-not-reached',
+        step: '40128-moved-to-dedicated-test',
         kind: 'note',
         code: 40128,
-        note: '真实 UI 路径未触发 40128：40125 no_session_key 后客户端未发起 register（F-V3-1，见 capture-log-v3-heal.json）→ 无 register 请求可篡改；真实 40128 见 probe-v3-errors.json（pop_invalid / challenge_invalid），既有 toast 图仍为 injected-response。',
+        note: 'F-V3-1 修复后 40125 heal 会发起真实 challenge/register；40128 真实 UI 触发见独立用例 `40128 真实 challenge_invalid…`（capture-log-v3-40128.json）。',
       })
-      console.log('[round14-v3-fail] 40128 real UI path not reached (F-V3-1); probe covers 40128')
       await page.waitForTimeout(300)
 
       // D. 40127 真实撤销：把会话 sessionKeys.state 置 revoked → 下一次请求 → 40127 key_state_revoked → 终态 → /auth banner。
@@ -830,6 +843,95 @@ test.describe('Round14 media v3 · 真实 v3 登录 / 自愈 / 失败', { tag: '
       writeCaptureLog('capture-log-v3-preauth-heal.json', events, net.entries)
       expect(hit40125.res.reason).toBe('preauth_key_required')
       expect(mfaVisible, '自愈后应继续到 /mfa-verified').toBe(true)
+    } finally {
+      net.stop()
+      await context.close()
+    }
+  })
+
+  test('40128 真实 challenge_invalid：40125 heal 的 register challengeId 被改成不存在 → 40128 → UI 落点', async ({
+    browser,
+  }) => {
+    test.setTimeout(240_000)
+    const events: CaptureEvent[] = []
+    const session = await loginV3(browser)
+    const { page, context, deviceId, net } = session
+    try {
+      await page.goto('/system/user')
+      await page.waitForTimeout(1500)
+      const changed = await mutateSessionKeys(deviceId, (value) => {
+        delete value.sessionKeys
+      })
+      events.push({
+        step: '40128-state-prepared',
+        kind: 'note',
+        note: `受控服务端状态：删除本设备会话 sessionKeys（${changed} 键）→ 40125；同时把 heal 发起的 register 请求 challengeId 改成形态合法但不存在的 sc_0…0 → 真实 40128 challenge_invalid。`,
+      })
+      expect(changed, '应找到并修改本设备的当前会话记录').toBeGreaterThan(0)
+      const registerMatch = (url: URL) => url.pathname.endsWith('/api/auth/session-key/register')
+      let tampered = 0
+      await context.route(registerMatch, async (route) => {
+        const headers = { ...route.request().headers(), 'x-forwarded-for': session.realIp }
+        const raw = route.request().postData()
+        if (raw === null) {
+          await route.continue({ headers })
+          return
+        }
+        try {
+          const body = JSON.parse(raw) as { challengeId?: string }
+          body.challengeId = `sc_${'0'.repeat(32)}`
+          tampered += 1
+          await route.continue({ headers, postData: JSON.stringify(body) })
+        } catch {
+          await route.continue({ headers })
+        }
+      })
+      await page.goto('/system/user')
+      const hit40125 = await waitForNet(
+        net.entries,
+        (entry) => entry.res.code === 40125 && entry.res.reason === 'no_session_key',
+        35_000,
+      )
+      const hit40128 = await waitForNet(
+        net.entries,
+        (entry) =>
+          entry.path.endsWith('/auth/session-key/register') &&
+          entry.res.code === 40128 &&
+          net.entries.indexOf(entry) > net.entries.indexOf(hit40125),
+        30_000,
+      )
+      await page.waitForTimeout(1500)
+      let toast40128 = ''
+      try {
+        const toast = page.locator('.w-message').first()
+        await toast.waitFor({ state: 'visible', timeout: 12_000 })
+        toast40128 = ((await toast.textContent()) ?? '').replace(/\s+/g, ' ').trim()
+        await page.waitForTimeout(400)
+        await page.screenshot({
+          path: path.join(RAW_WEB, 'errors/40128-challenge-invalid-real.png'),
+        })
+        events.push({
+          step: '40128-real-challenge-invalid',
+          kind: 'ui-text',
+          code: 40128,
+          text: toast40128,
+          note: `真实触发：40125 heal 的 register challengeId 被改为不存在的 sc_0…0（${tampered} 次）→ 服务端 40128 ${hit40128.res.reason} → UI toast（见 text）。`,
+        })
+      } catch (error) {
+        events.push({
+          step: '40128-real-challenge-invalid',
+          kind: 'network',
+          code: 40128,
+          note: `真实 40128 ${hit40128.res.reason}（tampered=${tampered}）；未捕获 .w-message：${error instanceof Error ? error.message.slice(0, 160) : String(error)}`,
+        })
+      }
+      console.log(
+        `[round14-v3-40128] hit=${JSON.stringify(hit40128.res)} tampered=${tampered} toast=${JSON.stringify(toast40128)}`,
+      )
+      await context.unroute(registerMatch)
+      writeCaptureLog('capture-log-v3-40128.json', events, net.entries)
+      expect(hit40128.res.reason).toBe('challenge_invalid')
+      expect(tampered).toBeGreaterThan(0)
     } finally {
       net.stop()
       await context.close()

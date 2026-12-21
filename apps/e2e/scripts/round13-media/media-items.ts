@@ -1921,6 +1921,20 @@ const V3_ITEMS: MediaItem[] = [
     },
   ),
   flow(
+    'wd-v3-flow-40125-healed',
+    'web-desktop',
+    'login-v3',
+    '06-40125-self-healed',
+    ['web-desktop/flows/login-v3/06-40125-self-healed.png'],
+    'Web（v3-only）：F-V3-1 修复后 40125 no_session_key → reconcile → 重新登记 → 重放 20000（/system/user 正常）',
+    {
+      capturedAt: V3_AT,
+      sourceRun: V3_RUN,
+      behavior:
+        'real（F-V3-1 复验，ee441cac1）：删会话 sessionKeys → 40125 no_session_key → heal 先 reconcile（status）→ 重新 challenge + register 20000 → 重放 /system/user/list 20000；无 toast / 无登出（capture-log-v3-heal.json）',
+    },
+  ),
+  flow(
     'wd-v3-flow-preauth-heal',
     'web-desktop',
     'login-v3',
@@ -1985,19 +1999,35 @@ const V3_ITEMS: MediaItem[] = [
     },
   ),
   flow(
+    'wd-v3-40128-real',
+    'web-desktop',
+    'v3-register-40128',
+    '40128-real',
+    ['web-desktop/errors/40128-challenge-invalid-real.png'],
+    'Web：40128 challenge_invalid（真实）→ toast「签名登记校验失败，请重新获取挑战后重试」',
+    {
+      capturedAt: V3_AT,
+      sourceRun: V3_RUN,
+      kind: 'error',
+      code: 40128,
+      behavior:
+        'real（F-V3-1 修复后可达）：删 sessionKeys → 40125 → heal 发起真实 challenge/register；测试代理把 register.challengeId 改为不存在形态合法值 sc_0…0（2 次）→ 服务端 40128 challenge_invalid → UI toast「签名登记校验失败，请重新获取挑战后重试」；旧 injected-response toast 图保留',
+    },
+  ),
+  flow(
     'wd-v3-40125-divergence',
     'web-desktop',
     'v3-session-key-required',
     '40125-no-session-key-divergence',
     ['web-desktop/errors/40125-no-session-key-not-healed.png'],
-    'Web：40125 no_session_key 分歧场景 → toast「当前会话需要启用新的请求签名密钥，请重试或重新登录」（F-V3-1，未自愈）',
+    'Web（F-V3-1 修复前证据）：40125 no_session_key → 未自愈 toast「当前会话需要启用新的请求签名密钥，请重试或重新登录」',
     {
       capturedAt: V3_AT,
       sourceRun: V3_RUN,
       kind: 'error',
       code: 40125,
       behavior:
-        'real：删会话 sessionKeys 后 v3 请求 → 40125 no_session_key（2 次）→ sessionKeyHeal.ensure() 复用本地 active key（不查 status / 不发起 register）→ 重放仍 40125 → 耗尽 → toast（截图时正在淡出，页面未完成渲染）；F-V3-1（已建 task-161，产品未改）',
+        'real（F-V3-1 修复前，ee441cac1 已修）：删 sessionKeys → 40125 no_session_key（2 次）→ 当时 sessionKeyHeal 复用本地 active key（不查 status / 不重新登记）→ 重放仍 40125 → toast；修复后真验见 wd-v3-flow-40125-healed（06-40125-self-healed.png）+ capture-log-v3-heal.json',
     },
   ),
   v3Net(
@@ -2025,8 +2055,8 @@ const V3_ITEMS: MediaItem[] = [
       'web-desktop/captures/v3-preauth-heal-network.json',
       'web-desktop/captures/v3-probe-errors.json',
     ],
-    'Web 网络证据：40125 no_session_key（未自愈，F-V3-1）/ preauth_key_required（重新登记 pk1 自愈）',
-    'real：删会话 sessionKeys → 40125 no_session_key（重放仍 40125，未发起 register → F-V3-1）；删设备 pk1 后登录 → 40125 preauth_key_required → /security/sign/initial 20000 → 登录重放 20000 → 首页',
+    'Web 网络证据：40125 no_session_key（F-V3-1 已修：reconcile → 重新登记 → 20000）/ preauth_key_required（重登记 pk1 自愈）',
+    'real：F-V3-1 修复（ee441cac1）复验——删 sessionKeys → 40125 no_session_key → heal 先 reconcile（status）→ 重新 challenge + register 20000 → 重放 20000（无 toast/无登出）；另：删设备 pk1 后登录 → 40125 preauth_key_required → /security/sign/initial 20000 → 登录重放 20000 → 首页；probe 另含 40125 两 reason + 修复前对照记录',
   ),
   v3Net(
     'wd-v3-net-40126',
@@ -2048,9 +2078,9 @@ const V3_ITEMS: MediaItem[] = [
     'wd-v3-net-40128',
     40128,
     '40128',
-    ['web-desktop/captures/v3-probe-errors.json'],
-    'Web 网络证据：40128 pop_invalid / challenge_invalid（真实 API 探针）；浏览器侧因 F-V3-1 未触发',
-    'real（probe）：fresh 会话真实 challenge 后被篡改 PoP → 40128 pop_invalid；bogus challengeId 与已用 challenge 再提交 → 40128 challenge_invalid。浏览器 40128 toast 图仍为 injected-response',
+    ['web-desktop/captures/v3-40128-network.json', 'web-desktop/captures/v3-probe-errors.json'],
+    'Web 网络证据：40128 challenge_invalid（真实浏览器：40125 heal 的 register challengeId 被改）+ probe pop_invalid / challenge_invalid',
+    'real：F-V3-1 修复后 40125 heal 真实发起 challenge/register；测试代理把 register.challengeId 改为不存在的 sc_0…0（2 次）→ 40128 challenge_invalid → toast「签名登记校验失败，请重新获取挑战后重试」；probe 另覆盖 pop_invalid / challenge_invalid（已用 challenge）',
   ),
   v3Net(
     'wd-v3-net-40099',
@@ -2190,11 +2220,11 @@ export const NOT_CAPTURED: Array<{
   {
     id: 'nc-v3-residual',
     surface: 'web-desktop',
-    area: '40125 no_session_key 分歧自愈（F-V3-1）/ 40128 真实 UI / 40011·40012 换钥重签 / 40129 reserved',
+    area: '40011·40012 换钥重签 / 40101·40120 浏览器 UI 路径 / 40129 reserved',
     reason:
-      'v3-only 已真采 40112/40113/40125/40126/40127/40128(probe)/40099/40111/42900/40101/40120；其中 40125 no_session_key 时客户端 ensure 复用本地 active key 不重新登记（F-V3-1，未修），40128 浏览器路径因此未触发；40011/40012 换钥重签需构造 RSA 信封，未单独构造；40129 仅保留枚举、不产生（`X-Sign-Version: 2` → 40112）',
+      'v3-only 已真采 40112/40113/40125/40126/40127/40128/40099/40111/42900/40101/40120；F-V3-1 已修（ee441cac1）并真验：40125 no_session_key → reconcile → 重新登记 → 20000；40128 真实 challenge_invalid → toast 已真采。未采：40011/40012 换钥重签需构造 RSA 信封；40101/40120 由 probe 真实 API + refresh 自愈覆盖（浏览器侧 refresh 轮换竞态 40102 rotate，未纳入 UI 用例）；40129 仅保留枚举、不产生（`X-Sign-Version: 2` → 40112）',
     alternative:
-      '后续⑧ `probe-v3-errors.json`（35 场景全匹配）+ `capture-log-v3-*.json`；40128 既有 toast 图仍为 injected-response；40011/40012 由单测 / API spec 覆盖',
+      '后续⑧ `probe-v3-errors.json`（35 场景全匹配）+ `capture-log-v3-*.json` + `06-40125-self-healed.png` / `40128-challenge-invalid-real.png`；40011/40012 由单测 / API spec 覆盖',
   },
   {
     id: 'nc-v3-native',

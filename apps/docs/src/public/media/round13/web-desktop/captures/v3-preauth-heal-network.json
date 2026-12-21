@@ -1,6 +1,6 @@
 {
   "schema": "round14-v3-media-capture-v1",
-  "generatedAt": "2026-12-21T02:49:32.457Z",
+  "generatedAt": "2026-12-21T03:23:32.587Z",
   "commit": "452f51b5a",
   "events": [
     {
@@ -23,7 +23,7 @@
   ],
   "network": [
     {
-      "at": "2026-12-21T02:49:15.068Z",
+      "at": "2026-12-21T03:23:13.051Z",
       "method": "POST",
       "path": "/api/app/monitor/user/state",
       "req": {},
@@ -34,11 +34,11 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:15.243Z",
+      "at": "2026-12-21T03:23:13.204Z",
       "method": "POST",
       "path": "/api/system/device/initial",
       "req": {
-        "nonce": "acc0bbe35916d32dfab439af3fdeb4d3",
+        "nonce": "88c99d987042953b4e4500ffb719b52e",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -48,11 +48,11 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:15.385Z",
+      "at": "2026-12-21T03:23:13.502Z",
       "method": "POST",
       "path": "/api/security/sign/challenge",
       "req": {
-        "nonce": "478767594be011e9c4fbc35d52764784",
+        "nonce": "ce32bfd0e756aa23e0073148a1eb40b2",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -62,11 +62,11 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:15.411Z",
+      "at": "2026-12-21T03:23:13.540Z",
       "method": "POST",
       "path": "/api/security/sign/initial",
       "req": {
-        "nonce": "7860ce4db3c56a71fd2d2936ee790747",
+        "nonce": "f10dc59c900b737b3b54f693f644ef51",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -76,11 +76,11 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:15.436Z",
+      "at": "2026-12-21T03:23:13.572Z",
       "method": "POST",
       "path": "/api/security/sign/aes-key",
       "req": {
-        "nonce": "f58274c03f13e7e6260300f76d7bd658",
+        "nonce": "4d7a8a8b81f01c2a9b81b8664af8bb9d",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -90,11 +90,11 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:15.473Z",
+      "at": "2026-12-21T03:23:13.630Z",
       "method": "POST",
       "path": "/api/security/sign/challenge",
       "req": {
-        "nonce": "553e4692a1d8d3efde8de1a1243840db",
+        "nonce": "203f0c8dd50cf527ac46c0570c6f5ddb",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -104,11 +104,11 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:15.500Z",
+      "at": "2026-12-21T03:23:13.686Z",
       "method": "POST",
       "path": "/api/security/sign/initial",
       "req": {
-        "nonce": "37d46ee69f8620836ff975b666ad77f3",
+        "nonce": "048c022cad233514a11ece5479566926",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -118,14 +118,14 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:15.626Z",
+      "at": "2026-12-21T03:23:13.896Z",
       "method": "GET",
       "path": "/api/system/locale/message/zh_CN",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.BQpFb7TiaMXnq7sJHuQTNUeG_LjeZZ5jLDBYz4AIBfB580DpscENFg5-75dPtt1uFtSx7y2hNJ_CJ5J23vr9AQ",
-        "nonce": "e4e860756fe292054dfb4dfa51002af5",
-        "timestamp": "1797821355502",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn._4qk5TVsRgXvC__wDOclSwjn3xRR59nQw9rTJ7HG2KXgvIli-D-55YgDeKluZCo83elCPQ4MZuQTjX4jR5osTA",
+        "nonce": "2d2f5e6f34d20475626847628d2da5c6",
+        "timestamp": "1797823393684",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -135,7 +135,7 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:15.868Z",
+      "at": "2026-12-21T03:23:14.188Z",
       "method": "GET",
       "path": "/api/static/js/cap/widget@0.1.25.js",
       "req": {},
@@ -143,14 +143,14 @@
       "res": {}
     },
     {
-      "at": "2026-12-21T02:49:15.993Z",
+      "at": "2026-12-21T03:23:14.303Z",
       "method": "GET",
       "path": "/api/app/setting/public",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.chBLDnO95pLebYmsZqHQ96l_sHGRXBmCmjlUG1OT7HJ-5cMJF1mnJ3dG4yatumZ_WYLCgRs-N58uNNGYgR59cA",
-        "nonce": "77bdaf14973d82b161a8889ddd2c44fe",
-        "timestamp": "1797821355588",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn.vIg7X4jlHc_sgxWeEyv-rZfkOZzmN_V9lYZKsOtPy796m_kqe1-VHDoche5eknYlHMJWKqP-gNk0h362tKhNGQ",
+        "nonce": "373c4aef034121ffe3cbec9628cd728f",
+        "timestamp": "1797823393824",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -160,14 +160,14 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:15.993Z",
+      "at": "2026-12-21T03:23:14.303Z",
       "method": "GET",
       "path": "/api/auth/capabilities",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.TDuRcKf1chS0lJCYSomFn9hMgwEH0tEiQMEkFZgMNDDUSOdGjnrnFTQJwAmXZyJsj7iIJIFqyHYDm8i6oIsJpA",
-        "nonce": "e168bbed4e7f61ff7666312571941aa9",
-        "timestamp": "1797821355588",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn.YDuCaoSZ8p8s0wTdA4NpRmwAQA3XVgE-AEYCdiQpbv6HrcPVysfyJ6PpNz4FZGMq0JnY_F_ROgVzoGcuqR5a1A",
+        "nonce": "154c200f6f4f6edcf3c997e8e0f847c0",
+        "timestamp": "1797823393824",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -177,14 +177,14 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:16.165Z",
+      "at": "2026-12-21T03:23:14.388Z",
       "method": "GET",
       "path": "/api/system/user/preference/read",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.apjEIAcSHU63ZKrUXCa0c2GzwE27Tu5zfVgP3VNbIiw9yz9krozeDYJdRI4-GEk-aJmOd2ySRnrPRAS70VWCJg",
-        "nonce": "0be6c2386251385510cd7d3f82367b59",
-        "timestamp": "1797821355791",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn.rvvYwgrRgR4_hnQWkgSy5GL84qBnMyniKySBuAUt2MDXwg58puEgL0Uvi_aEPXlYGR3hyih9MJtzgXpKMkPxJQ",
+        "nonce": "08e869d803d380c7121f50f9b135cb95",
+        "timestamp": "1797823394133",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -194,7 +194,7 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:16.165Z",
+      "at": "2026-12-21T03:23:14.401Z",
       "method": "POST",
       "path": "/api/app/monitor/user/state",
       "req": {},
@@ -205,7 +205,7 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:16.343Z",
+      "at": "2026-12-21T03:23:14.622Z",
       "method": "POST",
       "path": "/api/4509993695117312/envelope/",
       "req": {},
@@ -213,14 +213,14 @@
       "res": {}
     },
     {
-      "at": "2026-12-21T02:49:16.646Z",
+      "at": "2026-12-21T03:23:14.739Z",
       "method": "GET",
       "path": "/api/system/lang/list/public",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.JiffNslw9jQL7HRDeQjf6jOXbfoaYaOyQGD2fNLXP6PNl7YiKxSzHPY3kqVJiuJUCztSCd_LIYEwEN2b2XB3fA",
-        "nonce": "330e7cb81fc451e11ef8d83c70c29c70",
-        "timestamp": "1797821356444",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn.0vla05W_W5NUDtsvgueyZk8Q3ynvmzIhIPAJiduSANDj7Jys3wBtFw_KQtkS2Ida-h27ZgRjy2XhRrtFhRVHsA",
+        "nonce": "c41f34a6ae98fc41d3e667eac4386332",
+        "timestamp": "1797823394639",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -230,7 +230,7 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:17.235Z",
+      "at": "2026-12-21T03:23:15.218Z",
       "method": "POST",
       "path": "/api/security/cap/challenge",
       "req": {},
@@ -238,7 +238,7 @@
       "res": {}
     },
     {
-      "at": "2026-12-21T02:49:17.493Z",
+      "at": "2026-12-21T03:23:15.402Z",
       "method": "POST",
       "path": "/api/security/cap/redeem",
       "req": {},
@@ -246,14 +246,14 @@
       "res": {}
     },
     {
-      "at": "2026-12-21T02:49:17.551Z",
+      "at": "2026-12-21T03:23:15.466Z",
       "method": "GET",
       "path": "/api/system/user/preference/read",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.fkHW-mn2WMNnIbhJRtBiy22HuGNnw0omBd_JEQqLUsHrscWnXiAAaflpPo_R8G-G4JlzAgBhGtTsidaIzwUYig",
-        "nonce": "cfa18965b4bb440af0cb2a2cc0c99c2f",
-        "timestamp": "1797821357484",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn.IG1TbpoUYlCieQt82-l2tnLcVA1SozYNBFVnjMG7nwetdu7qpcFmMJRR3kL8BIV4aZ_DZh0f2aVrknTntuTcIg",
+        "nonce": "378fb46cffc214f368ffea96634183da",
+        "timestamp": "1797823395400",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -263,14 +263,14 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:20.326Z",
+      "at": "2026-12-21T03:23:17.944Z",
       "method": "POST",
       "path": "/api/auth/opaque/login/start",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.wBKt5lR1pUebzhDAD7vx_5yzUJJCeFPpt-a9t_KiSgVmwj8CI94rCOvp0V29Gl_Kfvjzd6eFsmmZygNHG47Zag",
-        "nonce": "02f4a6e7c5a6f326a646a06c4c47f85c",
-        "timestamp": "1797821360202",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn.sK8E66bWrD6py8wluQOxpBo-1oNaaG1dtwOvP8Ey2tRkH6SOv-X2qsZflv2e3_aRf37JpJhcX6joX1-i-9s67A",
+        "nonce": "08182afe68b3ce9913d848898fa7e933",
+        "timestamp": "1797823397894",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -281,11 +281,11 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:20.484Z",
+      "at": "2026-12-21T03:23:18.016Z",
       "method": "POST",
       "path": "/api/security/sign/challenge",
       "req": {
-        "nonce": "c44dd79ec04329437ef754ebcca92a98",
+        "nonce": "aa0c199e9209266b2529a80bd47b522a",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -295,11 +295,11 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:20.605Z",
+      "at": "2026-12-21T03:23:18.060Z",
       "method": "POST",
       "path": "/api/security/sign/initial",
       "req": {
-        "nonce": "81b2ae994bda066cf114decefa59f4e6",
+        "nonce": "05d3fc6c7f2b2c33f9e15f64c231b6c4",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -309,14 +309,14 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:21.126Z",
+      "at": "2026-12-21T03:23:18.355Z",
       "method": "POST",
       "path": "/api/auth/opaque/login/start",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.DSwdWjlQXsgjcCfjPOYSfYiw62uqn_rz1KEqrT4cmtoBlnLkXvnOfY7GM2tGp2NHVtXE_QgKywI9HU9WGWJfdw",
-        "nonce": "d9cdce0294f4d8da6960ad8a9300e4db",
-        "timestamp": "1797821360604",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn.XAKFd0g2na6jrhT0qhCpy8tZ1uB6whtpmNhVpI6eqIpqpmZznotXhboyKnIDmWP0zBca5p1YZ3yfOkA7XMjEqA",
+        "nonce": "b6edff6cad2c7348869e637b4b2cdc9f",
+        "timestamp": "1797823398060",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -326,14 +326,14 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:21.327Z",
+      "at": "2026-12-21T03:23:18.477Z",
       "method": "POST",
       "path": "/api/auth/opaque/login/finish",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.RDlG2hB-M0gJzQk2lTqO7Xjtnc-1N5HdCEXJlfe8oXvMGzAmpbAnv9lWNSmXpQwpDK4XkazItQcEx1B5fzbgKQ",
-        "nonce": "9dc7196d266537b05c3635268c042d83",
-        "timestamp": "1797821361081",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn.yitoVbxHHeUR6EmouSZFx15QaX98mfodzoBvP1uAw-6YOApBigHlXvZQPp0x3sYxTvDhcvJOfNXrzN01uPIH8g",
+        "nonce": "e0dd6ef8e051438fcc6ac3c2c6d052af",
+        "timestamp": "1797823398318",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -343,11 +343,11 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:21.559Z",
+      "at": "2026-12-21T03:23:18.528Z",
       "method": "GET",
       "path": "/api/auth/session-key/status",
       "req": {
-        "nonce": "2b80e53d1acbe8a085e1ee2499851715",
+        "nonce": "4240bf370ec3c54352f904b26af22160",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -357,30 +357,14 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:21.774Z",
-      "method": "POST",
-      "path": "/api/4509993695117312/envelope/",
-      "req": {},
-      "status": 200,
-      "res": {}
-    },
-    {
-      "at": "2026-12-21T02:49:21.775Z",
-      "method": "POST",
-      "path": "/api/4509993695117312/envelope/",
-      "req": {},
-      "status": 200,
-      "res": {}
-    },
-    {
-      "at": "2026-12-21T02:49:21.795Z",
+      "at": "2026-12-21T03:23:18.630Z",
       "method": "GET",
       "path": "/api/system/user/me/profile",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.Nm5P-qdT43ZvraUT-lauIeQOWFDi8kNZAVoonGDbqrKWK4i9bYJmZoz24qRUf8LFDJrUQvcd2VEZfuRJ8-uR5w",
-        "nonce": "89b64e06e9a49c6d7c4acb3c88ccc478",
-        "timestamp": "1797821361557",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn.-EG5pzZnhc0jCbFNQNXQWkPiU86lxDqbkQ97uRBkRZVITHNGeAf134yuKI_-s46NroFlnw7csVxuXCXMUyTzpQ",
+        "nonce": "587ba6100f25cf3ae49e8c1ea8ed1038",
+        "timestamp": "1797823398525",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -390,22 +374,14 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:21.995Z",
-      "method": "POST",
-      "path": "/api/4509993695117312/envelope/",
-      "req": {},
-      "status": 200,
-      "res": {}
-    },
-    {
-      "at": "2026-12-21T02:49:22.018Z",
+      "at": "2026-12-21T03:23:18.767Z",
       "method": "GET",
       "path": "/api/system/user/preference/read",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.CCsBHRGg7i3r8OXfhAZbDOquTwg68dlW7DcdLfguYtuv_er_BrTVncAluJrzRxbNd_CALXr-JLURtnaA8gSRUg",
-        "nonce": "7dee47d5021068a8cfa37e4c39bc0be8",
-        "timestamp": "1797821361930",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn.SLMxmGC_u-I479H9Jryn3EN3mS_LqpWhabNUcFVbYdJ6v6iGyezyhxSFeQTaEjTRb6Aj2dFSF1tUr8j7SPhFuA",
+        "nonce": "d83b446c53a01077e14b02caa2a6ea54",
+        "timestamp": "1797823398706",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -415,14 +391,14 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:22.055Z",
+      "at": "2026-12-21T03:23:18.788Z",
       "method": "GET",
       "path": "/api/auth/mfa/status",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.oIg0EIbY5sgCQSwTX7ubHHHTAPUvgRu6-_OHw4szq4DIFpOfQyuRebX4iu8y8THDP0bRpPOiSdO1YWg8i3qPeQ",
-        "nonce": "d5bf21b3072a59b344d7f522c19a2cce",
-        "timestamp": "1797821361930",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn.K9DFMswWWYvluXKzn3tCNqRlSrLONYlhwCWyk4gQ-RjhaucPmA0_MBvX1BaKJ8e0gGE67ifrrCwxhVUoYYx0gg",
+        "nonce": "88fd4fbae495ded425df8fef589dc3fe",
+        "timestamp": "1797823398706",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -432,7 +408,7 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:22.092Z",
+      "at": "2026-12-21T03:23:18.822Z",
       "method": "POST",
       "path": "/api/app/monitor/user/state",
       "req": {},
@@ -443,7 +419,7 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:22.107Z",
+      "at": "2026-12-21T03:23:19.937Z",
       "method": "POST",
       "path": "/api/4509993695117312/envelope/",
       "req": {},
@@ -451,7 +427,7 @@
       "res": {}
     },
     {
-      "at": "2026-12-21T02:49:22.318Z",
+      "at": "2026-12-21T03:23:20.616Z",
       "method": "POST",
       "path": "/api/4509993695117312/envelope/",
       "req": {},
@@ -459,7 +435,7 @@
       "res": {}
     },
     {
-      "at": "2026-12-21T02:49:23.885Z",
+      "at": "2026-12-21T03:23:26.052Z",
       "method": "POST",
       "path": "/api/4509993695117312/envelope/",
       "req": {},
@@ -467,22 +443,14 @@
       "res": {}
     },
     {
-      "at": "2026-12-21T02:49:29.280Z",
-      "method": "POST",
-      "path": "/api/4509993695117312/envelope/",
-      "req": {},
-      "status": 200,
-      "res": {}
-    },
-    {
-      "at": "2026-12-21T02:49:30.880Z",
+      "at": "2026-12-21T03:23:30.940Z",
       "method": "POST",
       "path": "/api/system/user/mfa/totp/verify",
       "req": {
         "signVersion": "3",
-        "sign": "v3.pk1-3jaIAS1HLdkbO2KO.JwGLsReXoDV5ZzTxFxzgETPex81RawCnNHMQjBVz6m-Sc-cFkYdAr3DJIz1tLRYd1YmJki7LZNreTmnC2PNtzQ",
-        "nonce": "805f20a94d432c398adf14002b354fc9",
-        "timestamp": "1797821370797",
+        "sign": "v3.pk1-2bPUn3Fbo7PMsVOn.2X3k--j8KmFry5dTpRRGS7acVCJb4jUB_FFWOU61Rg8eOfv8mFK8VqrIUSrAqTGniSWRSTcAwBcuRCF3Q4HpAg",
+        "nonce": "dd26f4e3bb1424e0e7bcd8d8d6cb023f",
+        "timestamp": "1797823410796",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -492,11 +460,11 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:30.913Z",
+      "at": "2026-12-21T03:23:30.995Z",
       "method": "GET",
       "path": "/api/auth/session-key/status",
       "req": {
-        "nonce": "416b69c407b609a77be0b3cdb40b4aec",
+        "nonce": "29c8c1712526747ee9cfe5d37ca37c56",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -506,11 +474,11 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:30.954Z",
+      "at": "2026-12-21T03:23:31.047Z",
       "method": "POST",
       "path": "/api/auth/session-key/challenge",
       "req": {
-        "nonce": "df241c93564fcf12e0e3c80322492f55",
+        "nonce": "c90590ea43a3d0e1b1c3b966e5977a33",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -520,11 +488,11 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:30.995Z",
+      "at": "2026-12-21T03:23:31.090Z",
       "method": "POST",
       "path": "/api/auth/session-key/register",
       "req": {
-        "nonce": "e68d360a8337923f1b00a1529605604c",
+        "nonce": "7afdb6dbcac4b3a34ccf9fc634c6b0ed",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -534,14 +502,14 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:31.046Z",
+      "at": "2026-12-21T03:23:31.143Z",
       "method": "GET",
       "path": "/api/system/user/me/profile",
       "req": {
         "signVersion": "3",
-        "sign": "v3.sk1-LgsMF7N7tZb-GSMn.OynYmt_4ZsdvUT29jQ29GWQ2az4I9n9VFncXubcPyKO2n_Twa847UDa9ty6rH1WSt_ZqqJXkzzsHJ6xAtdgPZg",
-        "nonce": "594145918fa0e4201bbc26bd08a1911c",
-        "timestamp": "1797821370995",
+        "sign": "v3.sk1-ytZcJcH54S1DDmG7.MQw0qLSEWDUBFtuABhRcW5g2qEbUn0y_Tcc44dB4Ujk5EjNban0N-_GHZ_X7HwYkk8zlazYLdtzSQZHnGD7EWQ",
+        "nonce": "d691afe858221ee0c0ee2670a49749c8",
+        "timestamp": "1797823411091",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -551,32 +519,32 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:31.083Z",
+      "at": "2026-12-21T03:23:31.194Z",
       "method": "GET",
       "path": "/api/system/user/lock/read",
       "req": {
         "signVersion": "3",
-        "sign": "v3.sk1-LgsMF7N7tZb-GSMn.vfjGSUTULsgJEbFiG1aHsIDWZ5yZzh7W8e_1Kdxqi4QRvJWWV00BLF465UalILaPJwWjjZMn74m7vr7hF_0jxw",
-        "nonce": "b377135afebcfb65295c8e3521fe5ab6",
-        "timestamp": "1797821371044",
+        "sign": "v3.sk1-ytZcJcH54S1DDmG7.PZqIBWcS6mqzd4r6Y5k69Th8x7QIL14tD_h6eg2TOaC8QQYFv2W1yDDJ572Jl8wzeqc0Iz2X2pRyPQwwJQjHww",
+        "nonce": "e6496565676fae6196825346427d1a07",
+        "timestamp": "1797823411140",
         "acceptVersion": "3"
       },
       "status": 200,
       "res": {
         "code": 20000,
         "msg": "成功",
-        "xResponseSign": "v3.e41616.6460c9ea6b306c3ae810a7eb8a91112ebde5fd33633c43b16343bebe72ac446f"
+        "xResponseSign": "v3.e41616.6e8bd811a45f5f9178cdd7492268ec08a8bac0c786a1bb5ebab0a0ca29ee174a"
       }
     },
     {
-      "at": "2026-12-21T02:49:31.125Z",
+      "at": "2026-12-21T03:23:31.242Z",
       "method": "GET",
       "path": "/api/app/setting/private",
       "req": {
         "signVersion": "3",
-        "sign": "v3.sk1-LgsMF7N7tZb-GSMn.CeBYFG4LOGtR0ys_uajDYExqhZrNk9ymvaYQv0iZWHIbaWdhPyzly-0KeyDLKpwcTNr4crv2CJuuFQOhVvQZzw",
-        "nonce": "82ed2e15e80d7632bb57110799d21f5e",
-        "timestamp": "1797821371082",
+        "sign": "v3.sk1-ytZcJcH54S1DDmG7.MCD8TpVaLO0J01i9SombVtwj5kqhIkyJ4iCG91VmVQIE_LE73RQnHIIITR9Z4IfS6kZP_EP3vKA_zdZK8l-BNQ",
+        "nonce": "b6b519ef256f5885360891ca739aa63c",
+        "timestamp": "1797823411191",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -586,14 +554,14 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:31.262Z",
+      "at": "2026-12-21T03:23:31.361Z",
       "method": "GET",
       "path": "/api/auth/permissions",
       "req": {
         "signVersion": "3",
-        "sign": "v3.sk1-LgsMF7N7tZb-GSMn.vrXtA0lDH_bKKGvDWqrQxtuupEwV2Iw_hIx5bcAMSBc7jD8imYe9Pbf8qzsbilmCRyQHXhHbz9QoUMn2BaahPw",
-        "nonce": "07e7dd2ad61d74c02591d0b8ca63aaa6",
-        "timestamp": "1797821371122",
+        "sign": "v3.sk1-ytZcJcH54S1DDmG7.ctS8KmZLk-H-yWwoP3UJaqirrlNB-JtKGQAXd1wJr9eio7jCKRtMwOcQgE6eS02gP2iDkYI2DkHvZ6mDQ8N71A",
+        "nonce": "750b9cd332c9183fbf61503d35cf72a1",
+        "timestamp": "1797823411239",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -603,7 +571,7 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:31.648Z",
+      "at": "2026-12-21T03:23:31.780Z",
       "method": "POST",
       "path": "/api/app/monitor/user/state",
       "req": {},
@@ -614,7 +582,7 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:31.697Z",
+      "at": "2026-12-21T03:23:31.824Z",
       "method": "POST",
       "path": "/api/app/monitor/user/state",
       "req": {},
@@ -625,14 +593,14 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:31.698Z",
+      "at": "2026-12-21T03:23:31.825Z",
       "method": "GET",
       "path": "/api/system/user/preference/read",
       "req": {
         "signVersion": "3",
-        "sign": "v3.sk1-LgsMF7N7tZb-GSMn.nQ34V5K6j-XnG9FR4ufbIZxZXeTkpJBrq88dPTdH2d0gKtOnkQvYeRaLnr0uoIiMov-SFZ_5N9SGKisApEetNA",
-        "nonce": "6d06273d0f9d74d149e5fba49ff2f170",
-        "timestamp": "1797821371577",
+        "sign": "v3.sk1-ytZcJcH54S1DDmG7.4jUYa-sqfTRytz0xH0GjaUNKbcq-zKjZjxgCyoR6vKIbyEpHAmq08ci9MZXN0OCRCTV3eJXFp0ST8obtZgtQNg",
+        "nonce": "5c70ac67face1c487ba126e794a650f9",
+        "timestamp": "1797823411686",
         "acceptVersion": "3"
       },
       "status": 200,
@@ -642,7 +610,7 @@
       }
     },
     {
-      "at": "2026-12-21T02:49:32.035Z",
+      "at": "2026-12-21T03:23:32.144Z",
       "method": "POST",
       "path": "/api/4509993695117312/envelope/",
       "req": {},
@@ -650,7 +618,7 @@
       "res": {}
     },
     {
-      "at": "2026-12-21T02:49:32.040Z",
+      "at": "2026-12-21T03:23:32.144Z",
       "method": "POST",
       "path": "/api/4509993695117312/envelope/",
       "req": {},
@@ -658,7 +626,7 @@
       "res": {}
     },
     {
-      "at": "2026-12-21T02:49:32.380Z",
+      "at": "2026-12-21T03:23:32.512Z",
       "method": "POST",
       "path": "/api/4509993695117312/envelope/",
       "req": {},

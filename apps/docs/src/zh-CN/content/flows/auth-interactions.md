@@ -153,7 +153,8 @@ flowchart TD
 
 - **40127 真实撤销**：把本会话 `sessionKeys.state` 置 `revoked`（保留会话记录）→ 下一次请求由真实 SignGuard 返回 `40127 meta.reason=key_state_revoked` → 客户端终态清态 → `/auth` login-notice banner「会话已结束 / 会话签名密钥已失效，请重新登录。」；真图 `errors/40127-key-state-revoked-real.png`（`source: real`，区别于原有 canonical 注入图）。`already_registered` 由 probe 真触发。
 - **40099 response-signature**：真实 `/system/user/lock/read` v3 响应（带 `X-Response-Sign: v3.…`）被测试代理改 body（保留原签名）或去掉响应签头 → 客户端验签失败 → `40099 stage=response-signature` → Web toast「响应完整性校验失败，请重试」；2 张真图 `errors/40099-response-signature-{tampered,missing}.png`（`source: real-tampered`；`capture-log-v3-failures.json` 记录真实 20000 + 篡改方式 + toast 文案）。
-- **40125 / 40126 自愈**：40126 篡改签名 → 重签一次 20000；40113 越窗 → 重签 20000；40101 无效 AT / 40120 授权版本落后 → refresh → 重放 20000；40125 `preauth_key_required` → 重新登记 pk1 → 登录重放 20000 → 首页。**40125 `no_session_key` 未自愈（F-V3-1）**：客户端 `sessionKeyHeal.ensure()` 命中本地 active 记录即返回（不查 status、不重新登记）→ 重放仍 40125。逐条见 [影像归档 · 后续⑧](/content/errors/evidence#web-v3)。
+- **40125 / 40126 自愈**：40126 篡改签名 → 重签一次 20000；40113 越窗 → 重签 20000；40101 无效 AT / 40120 授权版本落后 → refresh → 重放 20000；40125 `preauth_key_required` → 重新登记 pk1 → 登录重放 20000 → 首页；**40125 `no_session_key`（F-V3-1，已修 `ee441cac1`）**：heal 先 `reconcile`（status）→ 本地旧记录丢弃 → 重新 challenge+register → 重放 20000（无 toast / 无登出；修复前停在 40125 toast）。真图 `flows/login-v3/06-40125-self-healed.png`。
+- **40128 真实 challenge_invalid**：F-V3-1 修复后 40125 heal 真实发起 challenge/register；把 register 的 `challengeId` 改为不存在的 `sc_0…0`（2 次）→ 服务端 40128 `challenge_invalid` → Web toast「签名登记校验失败，请重新获取挑战后重试」；真图 `errors/40128-challenge-invalid-real.png`（`source: real`；旧 injected toast 图保留）。逐条见 [影像归档 · 后续⑧](/content/errors/evidence#web-v3)。
 
 ## 相关
 

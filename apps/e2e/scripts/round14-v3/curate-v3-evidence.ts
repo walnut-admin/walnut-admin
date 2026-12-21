@@ -24,6 +24,14 @@ const FILES: Array<[string, string]> = [
   ],
   ['flows/login-v3/05-preauth-key-heal.png', 'web-desktop/flows/login-v3/05-preauth-key-heal.png'],
   [
+    'flows/login-v3/06-40125-self-healed.png',
+    'web-desktop/flows/login-v3/06-40125-self-healed.png',
+  ],
+  [
+    'errors/40128-challenge-invalid-real.png',
+    'web-desktop/errors/40128-challenge-invalid-real.png',
+  ],
+  [
     'errors/40099-response-signature-tampered.png',
     'web-desktop/errors/40099-response-signature-tampered.png',
   ],
@@ -46,6 +54,7 @@ const LOGS: Array<[string, string]> = [
   ['capture-log-v3-heal.json', 'v3-heal-network.json'],
   ['capture-log-v3-failures.json', 'v3-failure-network.json'],
   ['capture-log-v3-preauth-heal.json', 'v3-preauth-heal-network.json'],
+  ['capture-log-v3-40128.json', 'v3-40128-network.json'],
 ]
 
 let copied = 0

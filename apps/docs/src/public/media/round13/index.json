@@ -1,7 +1,7 @@
 {
   "schema": "round13-evidence-v1",
-  "generatedAt": "2026-12-21T02:58:47.342Z",
-  "commit": "f57b1e0b3",
+  "generatedAt": "2026-12-21T03:25:01.565Z",
+  "commit": "ee441cac1",
   "branch": "feat/round12-v3-full-flow",
   "environment": "e2e/default stage stack (3001/4173) · WeChat DevTools · Android AVD",
   "policy": {
@@ -4141,8 +4141,8 @@
       "capturedAt": "2026-12-21T10:55:00+08:00",
       "sourceRun": "round14-v3-web",
       "type": "image",
-      "sha256": ["afec8549b2f9240b52f4d75ee4ba714ff6a19818ddad9a20732a36a3079c9f54"],
-      "bytes": [239901]
+      "sha256": ["25d0c631dd9a23fe60e2d627b2ac8da56aaa2fbd924c06dcd139d342da201bef"],
+      "bytes": [239980]
     },
     {
       "id": "wd-v3-flow-mfa",
@@ -4197,8 +4197,8 @@
       "capturedAt": "2026-12-21T10:55:00+08:00",
       "sourceRun": "round14-v3-web",
       "type": "image",
-      "sha256": ["7f89add7551b289a8c4ecdafb4dc5a83c13f0ca4f4661fde3923625b9de6f0b2"],
-      "bytes": [121510]
+      "sha256": ["481d06aadb568de29b85a9da5303d795fdbff1ea754fe2a1a0b0b6ab7d245737"],
+      "bytes": [132247]
     },
     {
       "id": "wd-v3-flow-healed",
@@ -4225,8 +4225,36 @@
       "capturedAt": "2026-12-21T10:55:00+08:00",
       "sourceRun": "round14-v3-web",
       "type": "image",
-      "sha256": ["9942e45a071742df3bdd2b22031cf804a1acf701d842dd164c66646288e3607d"],
-      "bytes": [69540]
+      "sha256": ["55785d954ba037c5ca17064c2156959aa0779acc9fa00f16f26c01923cff42d9"],
+      "bytes": [69423]
+    },
+    {
+      "id": "wd-v3-flow-40125-healed",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "flow",
+      "code": null,
+      "flow": "login-v3",
+      "step": "06-40125-self-healed",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/flows/login-v3/06-40125-self-healed.png"],
+      "video": null,
+      "caption": "Web（v3-only）：F-V3-1 修复后 40125 no_session_key → reconcile → 重新登记 → 重放 20000（/system/user 正常）",
+      "behavior": "real（F-V3-1 复验，ee441cac1）：删会话 sessionKeys → 40125 no_session_key → heal 先 reconcile（status）→ 重新 challenge + register 20000 → 重放 /system/user/list 20000；无 toast / 无登出（capture-log-v3-heal.json）",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T10:55:00+08:00",
+      "sourceRun": "round14-v3-web",
+      "type": "image",
+      "sha256": ["2dcdf803b938e78167418d0e60b9b76c79a5cc1571dae6696e3c587471e1d0cd"],
+      "bytes": [69431]
     },
     {
       "id": "wd-v3-flow-preauth-heal",
@@ -4253,8 +4281,8 @@
       "capturedAt": "2026-12-21T10:55:00+08:00",
       "sourceRun": "round14-v3-web",
       "type": "image",
-      "sha256": ["d0bd2d154c683727149b021923b37d6d4dc0fbc77b540144c6a2f0c0891b7f61"],
-      "bytes": [119452]
+      "sha256": ["857793221d27c82302e9b132fe2075786417f3ac461bb7b2d54541f77532d214"],
+      "bytes": [121143]
     },
     {
       "id": "wd-v3-40099-response-signature-tampered",
@@ -4281,7 +4309,7 @@
       "capturedAt": "2026-12-21T10:55:00+08:00",
       "sourceRun": "round14-v3-web",
       "type": "image",
-      "sha256": ["6cf794a0f96105c21c97e5dfd0b3bf56d7ca7a3b00242567b9dfa023a63f8b8d"],
+      "sha256": ["e447d8c80ff966fc5a09c51d4217b1700cb58538e8a40e5264347c1b90c7e45d"],
       "bytes": [12025]
     },
     {
@@ -4309,7 +4337,7 @@
       "capturedAt": "2026-12-21T10:55:00+08:00",
       "sourceRun": "round14-v3-web",
       "type": "image",
-      "sha256": ["cfb8dbe16143ae6075f5542c0878fbd4acc7dd6849526a00f974c1437b497814"],
+      "sha256": ["0223d0014f9c24bef440cc1c2b57c784624d16989a88d666ebfe4e1cea82d74a"],
       "bytes": [12024]
     },
     {
@@ -4337,8 +4365,36 @@
       "capturedAt": "2026-12-21T10:55:00+08:00",
       "sourceRun": "round14-v3-web",
       "type": "image",
-      "sha256": ["d2652916f00a57dcb55a8bf5d99b212fd2799d90f4625f63cd94e08c6683532e"],
-      "bytes": [236213]
+      "sha256": ["0cf1ef9b5e4406b3d92fc596d8fab5394278cd9d53ce9aa8ae83d3b9c717495c"],
+      "bytes": [235885]
+    },
+    {
+      "id": "wd-v3-40128-real",
+      "surface": "web-desktop",
+      "coversSurfaces": ["admin", "desktop"],
+      "kind": "error",
+      "code": 40128,
+      "flow": "v3-register-40128",
+      "step": "40128-real",
+      "evidenceType": "screenshot",
+      "files": ["web-desktop/errors/40128-challenge-invalid-real.png"],
+      "video": null,
+      "caption": "Web：40128 challenge_invalid（真实）→ toast「签名登记校验失败，请重新获取挑战后重试」",
+      "behavior": "real（F-V3-1 修复后可达）：删 sessionKeys → 40125 → heal 发起真实 challenge/register；测试代理把 register.challengeId 改为不存在形态合法值 sc_0…0（2 次）→ 服务端 40128 challenge_invalid → UI toast「签名登记校验失败，请重新获取挑战后重试」；旧 injected-response toast 图保留",
+      "redaction": [
+        "无 token/密码/验证码",
+        "测试账号（root/admin）",
+        "无完整 deviceId",
+        "无真实邮箱手机"
+      ],
+      "requiresUI": true,
+      "status": "captured",
+      "source": "real",
+      "capturedAt": "2026-12-21T10:55:00+08:00",
+      "sourceRun": "round14-v3-web",
+      "type": "image",
+      "sha256": ["f01ab7b6b7733d58f2ffb5350588e0cd952af34849c9875b8d1dbd54363ee48e"],
+      "bytes": [13154]
     },
     {
       "id": "wd-v3-40125-divergence",
@@ -4351,8 +4407,8 @@
       "evidenceType": "screenshot",
       "files": ["web-desktop/errors/40125-no-session-key-not-healed.png"],
       "video": null,
-      "caption": "Web：40125 no_session_key 分歧场景 → toast「当前会话需要启用新的请求签名密钥，请重试或重新登录」（F-V3-1，未自愈）",
-      "behavior": "real：删会话 sessionKeys 后 v3 请求 → 40125 no_session_key（2 次）→ sessionKeyHeal.ensure() 复用本地 active key（不查 status / 不发起 register）→ 重放仍 40125 → 耗尽 → toast（截图时正在淡出，页面未完成渲染）；F-V3-1（已建 task-161，产品未改）",
+      "caption": "Web（F-V3-1 修复前证据）：40125 no_session_key → 未自愈 toast「当前会话需要启用新的请求签名密钥，请重试或重新登录」",
+      "behavior": "real（F-V3-1 修复前，ee441cac1 已修）：删 sessionKeys → 40125 no_session_key（2 次）→ 当时 sessionKeyHeal 复用本地 active key（不查 status / 不重新登记）→ 重放仍 40125 → toast；修复后真验见 wd-v3-flow-40125-healed（06-40125-self-healed.png）+ capture-log-v3-heal.json",
       "redaction": [
         "无 token/密码/验证码",
         "测试账号（root/admin）",
@@ -4419,8 +4475,8 @@
       "capturedAt": "2026-12-21T10:55:00+08:00",
       "sourceRun": "round14-v3-web",
       "type": "capture",
-      "sha256": ["1b69ed2a887d704713e68b365e8c97a8b1757fbeac31b2a9dc7ea006096b02d3"],
-      "bytes": [44103]
+      "sha256": ["f46a1a875ee4dfb5a0c70eeae82e6250ccdb2203e75031a2711e4edffeaeead7"],
+      "bytes": [52737]
     },
     {
       "id": "wd-v3-net-40125",
@@ -4437,8 +4493,8 @@
         "web-desktop/captures/v3-probe-errors.json"
       ],
       "video": null,
-      "caption": "Web 网络证据：40125 no_session_key（未自愈，F-V3-1）/ preauth_key_required（重新登记 pk1 自愈）",
-      "behavior": "real：删会话 sessionKeys → 40125 no_session_key（重放仍 40125，未发起 register → F-V3-1）；删设备 pk1 后登录 → 40125 preauth_key_required → /security/sign/initial 20000 → 登录重放 20000 → 首页",
+      "caption": "Web 网络证据：40125 no_session_key（F-V3-1 已修：reconcile → 重新登记 → 20000）/ preauth_key_required（重登记 pk1 自愈）",
+      "behavior": "real：F-V3-1 修复（ee441cac1）复验——删 sessionKeys → 40125 no_session_key → heal 先 reconcile（status）→ 重新 challenge + register 20000 → 重放 20000（无 toast/无登出）；另：删设备 pk1 后登录 → 40125 preauth_key_required → /security/sign/initial 20000 → 登录重放 20000 → 首页；probe 另含 40125 两 reason + 修复前对照记录",
       "redaction": [
         "请求头只记 X-Sign-Version/X-Sign/X-Nonce/X-Timestamp（无 token/cookie）",
         "响应只记 code/msg/meta.reason + X-Response-Sign",
@@ -4451,11 +4507,11 @@
       "sourceRun": "round14-v3-web",
       "type": "capture",
       "sha256": [
-        "1b69ed2a887d704713e68b365e8c97a8b1757fbeac31b2a9dc7ea006096b02d3",
-        "fd42b444a73aa39232afa5df4e1e986857364bec1d39aaa525353743bcd45f6c",
+        "f46a1a875ee4dfb5a0c70eeae82e6250ccdb2203e75031a2711e4edffeaeead7",
+        "9b965be118cfbd23547dc858bc34336b98f6e35b077bc8c04ad94f0e03e7905b",
         "08db7d5a7dbb970926c15c604b8ca9821ab15ef3ba6963dcb9cad262cbdcee30"
       ],
-      "bytes": [44103, 18063, 34477]
+      "bytes": [52737, 17343, 34477]
     },
     {
       "id": "wd-v3-net-40126",
@@ -4485,10 +4541,10 @@
       "sourceRun": "round14-v3-web",
       "type": "capture",
       "sha256": [
-        "1b69ed2a887d704713e68b365e8c97a8b1757fbeac31b2a9dc7ea006096b02d3",
+        "f46a1a875ee4dfb5a0c70eeae82e6250ccdb2203e75031a2711e4edffeaeead7",
         "08db7d5a7dbb970926c15c604b8ca9821ab15ef3ba6963dcb9cad262cbdcee30"
       ],
-      "bytes": [44103, 34477]
+      "bytes": [52737, 34477]
     },
     {
       "id": "wd-v3-net-40127",
@@ -4518,10 +4574,10 @@
       "sourceRun": "round14-v3-web",
       "type": "capture",
       "sha256": [
-        "26c0ad6c455ae8a2f0ebb8045e19cba3803c4abbe08008a0a830ce7c8f40316f",
+        "9437883977334380f687e52f5ed1bf13c657458f538bb277a13009f27d1a8d0e",
         "08db7d5a7dbb970926c15c604b8ca9821ab15ef3ba6963dcb9cad262cbdcee30"
       ],
-      "bytes": [47130, 34477]
+      "bytes": [47377, 34477]
     },
     {
       "id": "wd-v3-net-40128",
@@ -4532,10 +4588,13 @@
       "flow": "v3-error-network",
       "step": "40128",
       "evidenceType": "network",
-      "files": ["web-desktop/captures/v3-probe-errors.json"],
+      "files": [
+        "web-desktop/captures/v3-40128-network.json",
+        "web-desktop/captures/v3-probe-errors.json"
+      ],
       "video": null,
-      "caption": "Web 网络证据：40128 pop_invalid / challenge_invalid（真实 API 探针）；浏览器侧因 F-V3-1 未触发",
-      "behavior": "real（probe）：fresh 会话真实 challenge 后被篡改 PoP → 40128 pop_invalid；bogus challengeId 与已用 challenge 再提交 → 40128 challenge_invalid。浏览器 40128 toast 图仍为 injected-response",
+      "caption": "Web 网络证据：40128 challenge_invalid（真实浏览器：40125 heal 的 register challengeId 被改）+ probe pop_invalid / challenge_invalid",
+      "behavior": "real：F-V3-1 修复后 40125 heal 真实发起 challenge/register；测试代理把 register.challengeId 改为不存在的 sc_0…0（2 次）→ 40128 challenge_invalid → toast「签名登记校验失败，请重新获取挑战后重试」；probe 另覆盖 pop_invalid / challenge_invalid（已用 challenge）",
       "redaction": [
         "请求头只记 X-Sign-Version/X-Sign/X-Nonce/X-Timestamp（无 token/cookie）",
         "响应只记 code/msg/meta.reason + X-Response-Sign",
@@ -4547,8 +4606,11 @@
       "capturedAt": "2026-12-21T10:55:00+08:00",
       "sourceRun": "round14-v3-web",
       "type": "capture",
-      "sha256": ["08db7d5a7dbb970926c15c604b8ca9821ab15ef3ba6963dcb9cad262cbdcee30"],
-      "bytes": [34477]
+      "sha256": [
+        "1e986fcf9ed17b1da0aeb79eab7ca561ae824f44447798e4fbd6a1d69e7a72cf",
+        "08db7d5a7dbb970926c15c604b8ca9821ab15ef3ba6963dcb9cad262cbdcee30"
+      ],
+      "bytes": [33691, 34477]
     },
     {
       "id": "wd-v3-net-40099",
@@ -4574,8 +4636,8 @@
       "capturedAt": "2026-12-21T10:55:00+08:00",
       "sourceRun": "round14-v3-web",
       "type": "capture",
-      "sha256": ["26c0ad6c455ae8a2f0ebb8045e19cba3803c4abbe08008a0a830ce7c8f40316f"],
-      "bytes": [47130]
+      "sha256": ["9437883977334380f687e52f5ed1bf13c657458f538bb277a13009f27d1a8d0e"],
+      "bytes": [47377]
     },
     {
       "id": "wd-v3-net-40101",
@@ -4735,7 +4797,7 @@
     "uiRequiredNotCaptured": [],
     "bySurface": {
       "web-desktop": {
-        "items": 135,
+        "items": 137,
         "codes": [
           40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
           40061, 40062, 40063, 40064, 40065, 40066, 40099, 40101, 40102, 40103, 40104, 40105, 40106,
@@ -4795,9 +4857,9 @@
       {
         "id": "nc-v3-residual",
         "surface": "web-desktop",
-        "area": "40125 no_session_key 分歧自愈（F-V3-1）/ 40128 真实 UI / 40011·40012 换钥重签 / 40129 reserved",
-        "reason": "v3-only 已真采 40112/40113/40125/40126/40127/40128(probe)/40099/40111/42900/40101/40120；其中 40125 no_session_key 时客户端 ensure 复用本地 active key 不重新登记（F-V3-1，未修），40128 浏览器路径因此未触发；40011/40012 换钥重签需构造 RSA 信封，未单独构造；40129 仅保留枚举、不产生（`X-Sign-Version: 2` → 40112）",
-        "alternative": "后续⑧ `probe-v3-errors.json`（35 场景全匹配）+ `capture-log-v3-*.json`；40128 既有 toast 图仍为 injected-response；40011/40012 由单测 / API spec 覆盖"
+        "area": "40011·40012 换钥重签 / 40101·40120 浏览器 UI 路径 / 40129 reserved",
+        "reason": "v3-only 已真采 40112/40113/40125/40126/40127/40128/40099/40111/42900/40101/40120；F-V3-1 已修（ee441cac1）并真验：40125 no_session_key → reconcile → 重新登记 → 20000；40128 真实 challenge_invalid → toast 已真采。未采：40011/40012 换钥重签需构造 RSA 信封；40101/40120 由 probe 真实 API + refresh 自愈覆盖（浏览器侧 refresh 轮换竞态 40102 rotate，未纳入 UI 用例）；40129 仅保留枚举、不产生（`X-Sign-Version: 2` → 40112）",
+        "alternative": "后续⑧ `probe-v3-errors.json`（35 场景全匹配）+ `capture-log-v3-*.json` + `06-40125-self-healed.png` / `40128-challenge-invalid-real.png`；40011/40012 由单测 / API spec 覆盖"
       },
       {
         "id": "nc-v3-native",
@@ -4822,7 +4884,7 @@
       }
     ],
     "sources": {
-      "real": 98,
+      "real": 100,
       "injected-response": 62,
       "page-render": 4,
       "real-tampered": 3

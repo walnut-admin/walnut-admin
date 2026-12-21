@@ -1,6 +1,6 @@
 # Round13 影像归档 · `media/round13`
 
-本目录是 [错误码影像归档](/content/errors/evidence) 与 [认证流程](/content/flows/auth-login) / [设备禁用流程](/content/flows/device-banned) 引用的真实截图。入口索引：`index.json`（schema `round13-evidence-v1`；当前 **167 items / 76 码**；68 个有 UI 的生产码全部已采；`source`: `real` 98 / `injected-response` 62 / `page-render` 4 / `real-tampered` 3；item 带派生 `type: image | video | capture`，当前无 video item）。
+本目录是 [错误码影像归档](/content/errors/evidence) 与 [认证流程](/content/flows/auth-login) / [设备禁用流程](/content/flows/device-banned) 引用的真实截图。入口索引：`index.json`（schema `round13-evidence-v1`；当前 **169 items / 76 码**；68 个有 UI 的生产码全部已采；`source`: `real` 100 / `injected-response` 62 / `page-render` 4 / `real-tampered` 3；item 带派生 `type: image | video | capture`，当前无 video item）。
 
 ## 目录
 
@@ -31,7 +31,7 @@ round13/
 - **后续⑤ 剩余认证流程（14 个新 item，全部 `source: real`，`round13-media-auth-web`）**：WebAuthn 注册 → 验证登录 5 张、QR 跨端成功登录 6 张（发起端 Web 拿真票 + 第二设备上下文的已登录 Web 确认端点「确认登录」→ 发起端 `APPROVED` 态「已确认：{account}」+ 显式点「进入管理后台」→ exchange → 新设备真实 MFA `/mfa-verified` → TOTP → 首页）、邮箱 OTP 登录 3 张。验证码只从测试库 Redis 读入内存（不入日志/截图）；邮箱用 `example.test` 保留域且 `EMAIL_HOST` 指向本地不可达端口（不发真实邮件）；测试账号 finally 删除。**忘记密码 → OPAQUE 重置未采**（采集脚本在 OTP 登录后登出步骤受阻；入口弹窗图已采）。详见 [影像归档 · 后续⑤](/content/errors/evidence#web-auth)。
 - **后续⑦ 忘记密码完整重置 + F5 去 stub 重采（7 个新 item，全部 `source: real`，`round13-media-auth2-web`；会话终态 5 码刷新，`round13-media-final2-web`）**：忘记密码 7 张（匿名入口 → 填邮箱 → 真实 `forget/send` 20000 → 新口令 + Redis 真码 → `forget/start` + `finish` 20000 → 新口令登录 → `/mfa-verified` → TOTP → 首页；等待 60s 冷却未绕过限流，`EMAIL_HOST=127.0.0.1:1` 不发真实邮件，测试账号 finally 删除）；会话终态 5 码删掉 WebSocket stub / 阻断，在真实 socket.io 连接下 `40109` / `40121` 收到 `force:quit` 后 code-specific banner 不被覆盖（`40123/40124/40127` 复核不受影响）。详见 [影像归档 · 后续⑦](/content/errors/evidence#web-auth2)。
 
-- **后续⑧ v3-only 真端 + 缺失错误码证据（20 个新 item，`round14-v3-web`）**：`apps/e2e/tests/media/round14-media-v3.spec.ts`（真实 UI / v3 网络）+ `apps/e2e/scripts/round14-v3/probe-v3-errors.ts`（真实 backend + 真实 v3/v3-pre 签名，API 探针）。5 张 `real` 截图（v3 登录 / MFA / 首页 / 自愈后 / 40125 preauth 自愈后首页）+ 2 张 `40099` response-signature 真图（`real-tampered`）+ 真图 `40127-key-state-revoked-real.png`（`real`，真实 `state=revoked` → `/auth` banner）+ 12 条 `network` 证据（`web-desktop/captures/v3-*.json`：40112 / 40113 / 40125 / 40126 / 40127 / 40128 / 40099 / 40101 / 40120 / 40111 / 42900 + probe 全量）。新覆盖 40112 / 40113 / 40125 / 40126 / 40101 / 40120 6 码（→ 76 码）。**40129 reserved 不产生**（`X-Sign-Version: 2` → 40112），不建 captured item。**F-V3-1**：40125 `no_session_key` 时客户端 ensure 复用本地 active key、不重新登记 → 未自愈（已建 task，产品未改；详见 evidence 后续⑧）。详见 [影像归档 · 后续⑧](/content/errors/evidence#web-v3)。
+- **后续⑧ v3-only 真端 + 缺失错误码证据（23 个新 item，`round14-v3-web`）**：`apps/e2e/tests/media/round14-media-v3.spec.ts`（真实 UI / v3 网络，6 用例）+ `apps/e2e/scripts/round14-v3/probe-v3-errors.ts`（真实 backend + 真实 v3/v3-pre 签名，API 探针 35 场景）。6 张 `real` 流程/自愈图（v3 登录 / MFA / 首页 / 40126·40113 自愈后 / 40125 preauth 自愈后首页 / **F-V3-1 修复后 40125 自愈后**）+ 2 张 `40099` response-signature 真图（`real-tampered`）+ 真图 `40127-key-state-revoked-real.png`（真实 `state=revoked` → `/auth` banner）、`40128-challenge-invalid-real.png`（真实 `challenge_invalid` → toast）+ 修复前 `40125-no-session-key-not-healed.png`（保留作 F-V3-1 证据）+ 12 条 `network` 证据（`web-desktop/captures/v3-*.json`，含 `v3-40128-network.json`）。新覆盖 40112 / 40113 / 40125 / 40126 / 40101 / 40120 6 码（→ 76 码）。**40129 reserved 不产生**（`X-Sign-Version: 2` → 40112），不建 captured item。**F-V3-1 已修（ee441cac1）并真验**：40125 `no_session_key` → reconcile → 重新登记 → 重放 20000（无 toast）；40128 真实 `challenge_invalid` → toast 已真采。详见 [影像归档 · 后续⑧](/content/errors/evidence#web-v3)。
 
 ## 脱敏
 
@@ -66,7 +66,7 @@ node scripts/run.ts --project=media tests/media/round13-media-auth.spec.ts -g "�
 # 1d) 脱敏（登录页演示凭据弹层；新增 QR / 设备登录登录页图已列入 media/redact-web.py）
 python verification-artifacts\2026-12-22-round13\media\redact-web.py
 
-# 1f) 后续⑧ v3-only 真端（登录/MFA 重采 + 自愈 + 40099/40127；约 3 分钟）：
+# 1f) 后续⑧ v3-only 真端（登录/MFA 重采 + 自愈 + 40099/40127/40128 + F-V3-1 复验；约 3 分钟）：
 $env:E2E_MEDIA_CAPTURE='1'
 node scripts/run.ts --project=media tests/media/round14-media-v3.spec.ts
 # 1g) 后续⑧ v3 错误码 API 探针（从仓库根运行；需 3001 已起：先手动起带 e2e env 的 backend）：
@@ -98,5 +98,5 @@ node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/generate-error-matrix.
 
 - 视频 / GIF 未采（可选；`index.json` 的 item 已有派生 `type: image | video | capture`、`evidenceType` 与 `video` 字段但当前无 video item）。
 - OAuth 成功回调（Google/GitHub/Gitee）、OTP 自动注册（app realm 新用户）、Desktop loopback 真握手 / Electron 原生确认框、native `40114`、mobile `40119` 未采（原因与替代证据见 [未采集清单](/content/errors/evidence#gaps)）。
-- 后续⑧ 未采：`40125 no_session_key` 分歧自愈（F-V3-1）、`40128` 真实 UI、`40011` / `40012` 换钥重签、`40129` reserved（不产生）；miniapp DevTools / mobile AVD 的 v3 真端回归（9421 / emulator-5554 未启动）。**忘记密码 → OPAQUE 重置** 已由后续⑦真采，不在此列。
+- 后续⑧ 未采：`40011` / `40012` 换钥重签；`40101` / `40120` 仅 probe（浏览器 refresh 轮换竞态 40102 rotate）；`40129` reserved（不产生）；miniapp DevTools / mobile AVD 的 v3 真端回归（9421 / emulator-5554 未启动）。**忘记密码 → OPAQUE 重置** 已由后续⑦真采，不在此列。
 - 后续⑤ / ⑦ 采集注记：① `round13-media-auth-web` 在 2ad0d636 的 clean admin 构建上采（04:23 构建；P3-second `57c853cb` 的 F5/F6/i18n 未含）；后续⑦重建 admin 后补采忘记密码 7 张并去 stub 重采会话终态 5 码，**40109/40121 已不再是 stub WebSocket 图**（真实 socket 下验证）；② miniapp 重采需同时 **清 DevTools compile cache** 并用 `VITE_MINIAPP_API_BASE_URL=http://127.0.0.1:3001/w/v1` 重建 dist，否则会命中旧编译缓存 / 占位域名（实测踩坑，见报告）；③ 后续③ 的 `POST /auth/qr/ticket` 首访 40129 回退注记保持不变；QR 成功用例用 `waitStableEnvelope` 跳过 40129 取最终响应。

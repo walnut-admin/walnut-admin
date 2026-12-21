@@ -153,15 +153,17 @@ flowchart TD
 
 ### 后续⑧ v3-only 真端复验 + 缺失错误码证据 {#web-v3-flows}
 
-**真端复验**（HEAD `452f51b5a`，admin/server stage 重建）：`stack-setup` → `auth-setup`（真实 CAP + MFA UI）→ `smoke/home` 通过；auth-setup trace 41 个 `/api/*`：17 个 `X-Sign-Version: 3`（12 个 `v3.pk1-…` v3-pre + 5 个 `v3.sk1-…` 会话）、0 个非 3 / v2 信封，`/system/user/lock/read` 响应 `X-Response-Sign: v3.…`。`round14-v3-web` 重新采集 v3 登录 / MFA / 首页 3 张（`source: real`；`capture-log-v3-login.json` 逐请求记录）：登录 / MFA-pending 用 `pk1-` v3-pre，MFA 后 sk1 登记并切 `sk1-` v3，`X-Response-Sign-Version: 3` 随请求发送。`risk/cap` 40116 重武装、`risk/sensitive-verify` 40119（S1/S2）、`risk/auth-matrix` M1–M4/M6 同步通过。
+**真端复验**（HEAD `452f51b5a`，admin/server stage 重建）：`stack-setup` → `auth-setup`（真实 CAP + MFA UI）→ `smoke/home` 通过；auth-setup trace 41 个 `/api/*`：17 个 `X-Sign-Version: 3`（12 个 `v3.pk1-…` v3-pre + 5 个 `v3.sk1-…` 会话）、0 个非 3 / v2 信封，`/system/user/lock/read` 响应 `X-Response-Sign: v3.…`。`round14-v3-web` 重新采集 v3 登录 / MFA / 首页 3 张（`source: real`；`capture-log-v3-login.json` 逐请求记录）：登录 / MFA-pending 用 `pk1-` v3-pre，MFA 后 sk1 登记并切 `sk1-` v3，`X-Response-Sign-Version: 3` 随请求发送。`risk/cap` 40116 重武装、`risk/sensitive-verify` 40119（S1/S2）、`risk/auth-matrix` M1–M4/M6 同步通过。**F-V3-1 复验**（`ee441cac1`）：删 Redis `sessionKeys` → 40125 `no_session_key` → `reconcile`（status）→ 重新 challenge+register → 重放 20000（无 toast / 无登出）。
 
-| 步骤                              | 影像                                                                          |
-| --------------------------------- | ----------------------------------------------------------------------------- |
-| v3 登录页                         | ![v3 登录页](/media/round13/web-desktop/flows/login-v3/01-login-page.png)     |
-| v3 `/mfa-verified`（MFA-pending） | ![v3 MFA](/media/round13/web-desktop/flows/login-v3/02-mfa-verified.png)      |
-| v3 TOTP 后首页（sk1 已登记）      | ![v3 首页](/media/round13/web-desktop/flows/login-v3/03-home-after-login.png) |
+| 步骤                              | 影像                                                                                   |
+| --------------------------------- | -------------------------------------------------------------------------------------- |
+| v3 登录页                         | ![v3 登录页](/media/round13/web-desktop/flows/login-v3/01-login-page.png)              |
+| v3 `/mfa-verified`（MFA-pending） | ![v3 MFA](/media/round13/web-desktop/flows/login-v3/02-mfa-verified.png)               |
+| v3 TOTP 后首页（sk1 已登记）      | ![v3 首页](/media/round13/web-desktop/flows/login-v3/03-home-after-login.png)          |
+| v3 40125 自愈后（F-V3-1 已修）    | ![v3 40125 自愈后](/media/round13/web-desktop/flows/login-v3/06-40125-self-healed.png) |
+| 40128 真实 challenge_invalid      | ![40128 真实](/media/round13/web-desktop/errors/40128-challenge-invalid-real.png)      |
 
-**真实错误码**（API 级 `probe-v3-errors.ts` 35 场景全匹配 + 浏览器真实触发；逐条见 [影像归档 · 后续⑧](/content/errors/evidence#web-v3)）：`40112`（缺 / 2 / 未知版本头）、`40113`（越窗）、`40126`（签名 / 信封 / kid / nonce / 重放 / preauth）、`40127`（真实 `key_state_revoked` → `/auth` banner 真图）、`40128`（`pop_invalid` / `challenge_invalid`）、`40099`（真实 v3 响应篡改 / 缺头 → toast 真图）、`40111`（伪造 CAP cookie）、`42900`（第 5 次 device/initial）、`40101` / `40120`（refresh 自愈）、`40125`（`preauth_key_required` 可自愈；`no_session_key` 发现 F-V3-1 未自愈）；`40129` reserved 不产生（`X-Sign-Version: 2` → 40112）。
+**真实错误码**（API 级 `probe-v3-errors.ts` 35 场景全匹配 + 浏览器真实触发；逐条见 [影像归档 · 后续⑧](/content/errors/evidence#web-v3)）：`40112`（缺 / 2 / 未知版本头）、`40113`（越窗）、`40126`（签名 / 信封 / kid / nonce / 重放 / preauth）、`40127`（真实 `key_state_revoked` → `/auth` banner 真图）、`40128`（真实 `challenge_invalid` → toast 真图；probe 另有 `pop_invalid`）、`40099`（真实 v3 响应篡改 / 缺头 → toast 真图）、`40111`（伪造 CAP cookie）、`42900`（第 5 次 device/initial）、`40101` / `40120`（refresh 自愈）、`40125`（`preauth_key_required` 重登记 pk1 自愈；`no_session_key` 经 F-V3-1 修复（ee441cac1）reconcile → 重新登记 → 重放 20000，无 toast）；`40129` reserved 不产生（`X-Sign-Version: 2` → 40112）。
 
 ## miniapp {#miniapp}
 
