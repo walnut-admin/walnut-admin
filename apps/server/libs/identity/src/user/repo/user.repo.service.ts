@@ -103,23 +103,23 @@ export class SysUserRepositoryService {
 
   /**
    * @description find user by id and update（returnDocument: 'after' 语义：返回更新后行）
+   *
+   * 只 SET 传入字段（原子部分更新）。旧实现 `findOne → 改字段 → save` 会把读取时的整行
+   * 旧值写回：并发 `currentRole` 与 `roleMode` 切换时后写方覆盖先写方（lost update）。
    */
   async findUserByIdAndUpdate(id: string, update: Partial<SysUserEntity>, em?: EntityManager) {
     return this.withSystemManager(em, async (manager) => {
       const repository = manager.getRepository(SysUserEntity)
 
-      const target = await repository.findOne({ where: { id } })
-      if (!target) {
-        return null
+      const patch: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(update)) {
+        if (k !== 'id' && v !== undefined) patch[k] = v
       }
-
-      Object.entries(update).forEach(([k, v]) => {
-        if (k !== 'id') {
-          ;(target as unknown as Record<string, unknown>)[k] = v
-        }
-      })
-
-      return repository.save(target)
+      if (Object.keys(patch).length > 0) {
+        const result = await repository.update({ id }, patch as never)
+        if ((result.affected ?? 0) === 0) return null
+      }
+      return repository.findOne({ where: { id } })
     })
   }
 
