@@ -1,7 +1,5 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common'
 
-import { I18nMiddleware } from 'nestjs-i18n'
-
 import { AuthContextMiddleware } from './src/auth-context.middleware'
 import { BlacklistPathMiddleware } from './src/blacklist-path.middleware'
 import { CompressionMiddleware } from './src/compression.middleware'
@@ -28,7 +26,6 @@ export class AppMiddlewareModule implements NestModule {
     consumer
       .apply(
         FaviconMiddleware,
-        I18nMiddleware,
 
         IdMiddleware,
         VersionMiddleware,

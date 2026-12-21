@@ -249,10 +249,10 @@ overrides:
   '@xhmikosr/decompress': 11.1.4
   # axios：docs 站 vitepress 1.6.x → @vueuse/integrations（optional peer）的副本，锁文件里是 1.16.0
   # （20 条 GHSA：6 high + 14 moderate，GHSA-3pq3-5fj3-cg6v / GHSA-42h9-826w-cgv3 / GHSA-44g4-m2mj-wpvx 等）。
-  # catalog 的 axios 已是 1.21.1（server 生产同版本已验证），peer 范围 `^1` 容纳，override 把
+  # catalog 与 override 同步升级（当前 1.22.0；server 生产同版本验证），peer 范围 `^1` 容纳，override 把
   # docs 副本对齐到同版，admin/server 的解析面不变。
-  # 验收：pnpm -C apps/docs why axios = 1.21.1 + docs build + admin/server build（axios 直连面）。
-  axios: 1.21.1
+  # 验收：pnpm -C apps/docs why axios = 1.22.0 + docs build + admin/server build（axios 直连面）。
+  axios: 1.22.0
   # body-parser / path-to-regexp：这两个必须在 runtime 的 express 链上（platform-express 12.6.3 → express 5.3.0）。
   # pnpm 解析新 express 时复用了锁文件里旧的 2.3.0 / 8.3.0（都满足新范围，但都带通告），
   # 不 override 的话「升 platform-express」只升了外壳、没升到真正达的洞。
