@@ -2,6 +2,7 @@ import type { P256PrivateKeyInput } from '@walnut/crypto-sdk/p256'
 import type { SessionKeyHealPort } from '@walnut/request/types'
 import type {
   SessionKeyManager,
+  SessionKeyReconcileResult,
   SessionKeyStatus,
   SessionKeyTransportPort,
   StoredSessionKey,
@@ -13,7 +14,11 @@ import {
   SIGN_V3_SID_PATTERN,
 } from '@walnut/contract'
 import { createP256Provider } from '@walnut/crypto-sdk/p256'
-import { createSessionKeyManager, isSessionKeyError } from '@walnut/session-key-sdk'
+import {
+  createSessionKeyManager,
+  isSessionKeyError,
+  SessionKeyError,
+} from '@walnut/session-key-sdk'
 import {
   buildSignV3RequestHeaders,
   generateNonce,
@@ -356,8 +361,9 @@ export async function prepareAdminSessionKeyAfterAuth(
 /* -------------------------------------------------------------------------- */
 
 /**
- * 40125 `sessionKeyHeal` 端口：ensure 当前 sid 的会话 key（幂等复用；必要时重新登记），
- * 成功后请求层重放一次（新 ts/nonce 的 v3 重签）。终态错误 → 清会话回登录后原样抛出。
+ * 40125 `sessionKeyHeal` 端口（F-V3-1）：先 `reconcile` 对齐 server/local —— 服务端丢钥时清本地
+ * active 记录，allowed → 重新 challenge+register；needsRelogin → 清会话回登录；同 kid → 幂等复用。
+ * 仅 heal 做一次 status（不在每次请求上）；成功后请求层重放 v3。
  */
 export function createAdminSessionKeyHealPort(): SessionKeyHealPort {
   return {
@@ -380,6 +386,37 @@ export function createAdminSessionKeyHealPort(): SessionKeyHealPort {
         throw new Error('[admin] 当前环境无法访问会话密钥存储或 WebCrypto')
       }
       try {
+        let reconciled: SessionKeyReconcileResult | null = null
+        try {
+          reconciled = await manager.reconcile(sid)
+        } catch (error) {
+          // 终态 / 会话切换照旧抛出；status 暂时不可用（网络 / 5xx / 响应损坏）→ 退回
+          // ensureRegistered，保持旧行为（local active 复用后重放再 40125；pending / 无记录仍可登记）。
+          if (
+            isTerminalSessionKeyError(error) ||
+            (isSessionKeyError(error) && error.code === 'session-changed')
+          ) {
+            throw error
+          }
+        }
+        if (reconciled !== null && reconciled.needsRelogin) {
+          // server none 且 registration 不允许（非 fresh / mfa_pending）/ revoked / 服务端 active
+          // 是本地没有的 key：无法用当前会话恢复 sk1 → 终态（catch 里清会话回登录）。
+          throw new SessionKeyError(
+            reconciled.server.state === 'revoked' ? 'session-revoked' : 'key-lost',
+            '[admin] session key cannot be restored for this session; re-login required',
+            {
+              operation: 'ensure',
+              reason:
+                reconciled.server.state === 'revoked'
+                  ? 'key_state_revoked'
+                  : reconciled.keyLost
+                    ? 'server-key-diverged'
+                    : 'registration-not-allowed',
+              retryable: false,
+            },
+          )
+        }
         await manager.ensureRegistered(sid)
         pendingMfaSids.delete(sid)
       } catch (error) {

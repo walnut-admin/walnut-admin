@@ -1,4 +1,8 @@
-import type { SessionKeyManager, SessionKeyStatus } from '@walnut/session-key-sdk'
+import type {
+  SessionKeyManager,
+  SessionKeyReconcileResult,
+  SessionKeyStatus,
+} from '@walnut/session-key-sdk'
 import { Buffer } from 'node:buffer'
 import { SessionKeyError } from '@walnut/session-key-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +19,14 @@ import {
   revokeAndClearAdminSessionKey,
   setAdminSessionKeyManagerForTests,
 } from '../session-key'
+
+const authStoreMock = vi.hoisted(() => ({
+  signout: vi.fn(async () => undefined),
+}))
+
+vi.mock('@/store/modules/user/user-auth', () => ({
+  useAppStoreUserAuth: () => ({ Signout: authStoreMock.signout }),
+}))
 
 const preAuthSecurity = vi.hoisted(() => ({
   ensurePreAuthKeyRegistered: vi.fn(async () => undefined),
@@ -82,6 +94,29 @@ function pendingStatus(): SessionKeyStatus {
   return statusOf({ state: 'none', allowed: false, reason: 'mfa_pending' })
 }
 
+function reconcileResult(
+  overrides: Partial<SessionKeyReconcileResult> = {},
+): SessionKeyReconcileResult {
+  return {
+    sid: SID,
+    local: 'none',
+    server: {
+      state: 'none',
+      activeKid: null,
+      alg: null,
+      registeredAt: null,
+      previousKid: null,
+      previousRetireAt: null,
+    },
+    localKid: null,
+    activeKid: null,
+    changed: false,
+    keyLost: false,
+    needsRelogin: false,
+    ...overrides,
+  }
+}
+
 function createFakeManager(status: SessionKeyStatus | Error = statusOf()) {
   const ensureRegistered = vi.fn(async (sid: string) => ({
     sid,
@@ -99,21 +134,27 @@ function createFakeManager(status: SessionKeyStatus | Error = statusOf()) {
     alreadyRevoked: false,
     localCleared: true,
   }))
+  const reconcile = vi.fn(async (sid: string) => reconcileResult({ sid }))
   const clear = vi.fn(async () => undefined)
   const clearAll = vi.fn(async () => undefined)
   const manager = {
     status: statusFn,
     ensureRegistered,
+    reconcile,
     revoke,
     clear,
     clearAll,
   } as unknown as SessionKeyManager
-  return { manager, ensureRegistered, statusFn, revoke, clear, clearAll }
+  return { manager, ensureRegistered, statusFn, reconcile, revoke, clear, clearAll }
 }
 
 beforeEach(() => {
   getAccessTokenRef().value = ''
   resetAdminSessionKeyRuntimeForTests()
+  authStoreMock.signout.mockReset()
+  authStoreMock.signout.mockImplementation(async () => {
+    getAccessTokenRef().value = ''
+  })
 })
 
 afterEach(() => {
@@ -279,8 +320,103 @@ describe('40125 heal 端口（无 40129 / v2 fallback）', () => {
     fake.statusFn.mockResolvedValueOnce(statusOf())
     const heal = createAdminSessionKeyHealPort()
     await heal.ensure()
+    expect(fake.reconcile).toHaveBeenCalledExactlyOnceWith(SID)
     expect(fake.ensureRegistered).toHaveBeenLastCalledWith(SID)
     expect(isAdminMfaPending(SID)).toBe(false)
+  })
+
+  it('heal.ensure：先 reconcile；server none + allowed（本地 active 已被清）→ ensureRegistered 重新登记', async () => {
+    const fake = createFakeManager(statusOf())
+    getAccessTokenRef().value = TOKEN
+    setAdminSessionKeyManagerForTests(fake.manager)
+    fake.reconcile.mockResolvedValueOnce(
+      reconcileResult({
+        local: 'none',
+        localKid: KID,
+        changed: true,
+        keyLost: true,
+        needsRelogin: false,
+      }),
+    )
+
+    await expect(createAdminSessionKeyHealPort().ensure()).resolves.toBeUndefined()
+    expect(fake.reconcile).toHaveBeenCalledExactlyOnceWith(SID)
+    expect(fake.ensureRegistered).toHaveBeenCalledExactlyOnceWith(SID)
+    expect(fake.reconcile.mock.invocationCallOrder[0]!).toBeLessThan(
+      fake.ensureRegistered.mock.invocationCallOrder[0]!,
+    )
+    expect(authStoreMock.signout).not.toHaveBeenCalled()
+  })
+
+  it('heal.ensure：reconcile.needsRelogin（server none 且 registration 不允许）→ 清会话 + 抛 key-lost，不 ensureRegistered', async () => {
+    const fake = createFakeManager(statusOf({ state: 'none', allowed: false }))
+    getAccessTokenRef().value = TOKEN
+    setAdminSessionKeyManagerForTests(fake.manager)
+    fake.reconcile.mockResolvedValueOnce(
+      reconcileResult({
+        local: 'none',
+        localKid: KID,
+        changed: true,
+        keyLost: true,
+        needsRelogin: true,
+      }),
+    )
+
+    await expect(createAdminSessionKeyHealPort().ensure()).rejects.toMatchObject({
+      code: 'key-lost',
+      reason: 'server-key-diverged',
+      retryable: false,
+    })
+    expect(fake.ensureRegistered).not.toHaveBeenCalled()
+    expect(authStoreMock.signout).toHaveBeenCalledExactlyOnceWith(false)
+    expect(getAccessTokenRef().value).toBe('')
+  })
+
+  it('heal.ensure：reconcile.needsRelogin + server revoked → session-revoked 终态（清会话）', async () => {
+    const fake = createFakeManager(statusOf({ state: 'revoked', allowed: false }))
+    getAccessTokenRef().value = TOKEN
+    setAdminSessionKeyManagerForTests(fake.manager)
+    fake.reconcile.mockResolvedValueOnce(
+      reconcileResult({
+        local: 'none',
+        localKid: KID,
+        changed: true,
+        keyLost: true,
+        needsRelogin: true,
+        server: {
+          state: 'revoked',
+          activeKid: null,
+          alg: null,
+          registeredAt: null,
+          previousKid: null,
+          previousRetireAt: null,
+        },
+      }),
+    )
+
+    await expect(createAdminSessionKeyHealPort().ensure()).rejects.toMatchObject({
+      code: 'session-revoked',
+      reason: 'key_state_revoked',
+      retryable: false,
+    })
+    expect(fake.ensureRegistered).not.toHaveBeenCalled()
+    expect(authStoreMock.signout).toHaveBeenCalledExactlyOnceWith(false)
+  })
+
+  it('heal.ensure：reconcile（status）暂时失败（非终态）→ 退回 ensureRegistered，不误清会话', async () => {
+    const fake = createFakeManager(statusOf())
+    getAccessTokenRef().value = TOKEN
+    setAdminSessionKeyManagerForTests(fake.manager)
+    fake.reconcile.mockRejectedValueOnce(
+      new SessionKeyError('server-error', 'status unavailable', {
+        operation: 'reconcile',
+        retryable: true,
+      }),
+    )
+
+    await expect(createAdminSessionKeyHealPort().ensure()).resolves.toBeUndefined()
+    expect(fake.ensureRegistered).toHaveBeenCalledExactlyOnceWith(SID)
+    expect(authStoreMock.signout).not.toHaveBeenCalled()
   })
 
   it('heal.ensure：无会话（pre-auth 40125）→ ensurePreAuthKeyRegistered', async () => {

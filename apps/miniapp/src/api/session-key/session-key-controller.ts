@@ -2,6 +2,7 @@ import type {
   SessionKeyLoggerPort,
   SessionKeyManager,
   SessionKeyP256Provider,
+  SessionKeyReconcileResult,
   SessionKeyRevokeResult,
   SessionKeyRotateResult,
   SessionKeySignedHeaders,
@@ -79,7 +80,11 @@ export interface MiniAppSessionKeyController {
    * 登记结果再决定 v3 / 空头（避免 `session:login` 触发的首个业务请求抢跑）。
    */
   waitForPendingLoginEnsure: () => Promise<void>
-  /** 40125：幂等 ensure；成功后可重放 v3；失败抛 SessionKeyError（runtime 落 40125 错误）。 */
+  /**
+   * 40125：先 `reconcile` 对齐 server/local（服务端丢钥时清掉本地 active 记录），再 ensure
+   * （allowed 时重新 challenge+register；active 同 kid 幂等复用；needsRelogin → 清会话重登）。
+   * 成功后可重放 v3；失败抛 SessionKeyError（runtime 落 40125 错误）。
+   */
   heal: () => Promise<void>
   /** 本地 active kid（损坏 → key-lost；无 / pending → null）。 */
   getActiveKid: (sid: string) => Promise<string | null>
@@ -272,6 +277,36 @@ export function createMiniAppSessionKeyController(
       })
     }
     await flushPendingClear()
+    // F-V3-1：先 reconcile 对齐 server/local —— 服务端丢钥时清本地 active（allowed → 重新登记）；
+    // needsRelogin（非 fresh / revoked / 另一把 key）→ 清本地 key + 清会话重登。
+    // status 不可用（非终态）→ 退回 ensureRegistered。
+    let reconciled: SessionKeyReconcileResult | null = null
+    try {
+      reconciled = await manager.reconcile(sid)
+    } catch (error) {
+      if (isSessionKeyError(error) && error.code === 'session-changed') {
+        throw new SessionKeyError('session-changed', '[miniapp] session changed during heal', {
+          operation: 'ensure',
+          reason: 'session-changed',
+          retryable: true,
+        })
+      }
+      // status 暂时不可用（网络 / 5xx / 响应损坏）：退回 ensureRegistered，保持旧行为。
+    }
+    if (reconciled !== null && reconciled.needsRelogin) {
+      const revoked = reconciled.server.state === 'revoked'
+      const reason = revoked
+        ? 'key_state_revoked'
+        : reconciled.keyLost
+          ? 'server-key-diverged'
+          : 'registration-not-allowed'
+      await terminateForRelogin(sid, reason)
+      throw new SessionKeyError(
+        revoked ? 'session-revoked' : 'key-lost',
+        '[miniapp] session key cannot be restored for this session; re-login required',
+        { operation: 'ensure', reason, retryable: false },
+      )
+    }
     try {
       await manager.ensureRegistered(sid)
     } catch (error) {

@@ -162,6 +162,10 @@ export interface FakeSessionKeyServer extends SessionKeyTransportPort {
   readonly registered: () => { kid: string; spki: string; fp: string } | null
   readonly setFresh: (fresh: boolean) => void
   readonly setRegisterFailures: (count: number) => void
+  /** 模拟服务端 sessionKeys 丢失（会话 / AT 保留）：active / retiring / revoked 全部清空 → state=none。 */
+  readonly dropActive: () => void
+  /** 动态设置 / 清除 register 的 40127 拒绝（终态回归：如 register_not_fresh）。 */
+  readonly setRegisterReject: (next: { code: number; reason: string } | null) => void
   readonly revokeCalls: () => number
 }
 
@@ -182,6 +186,7 @@ export function createFakeSessionKeyServer(
   const mfaPending = options.mfaPending ?? false
   let fresh = options.fresh ?? true
   let registerFailures = options.registerFailures ?? 0
+  let registerReject = options.registerReject ?? null
   const userId = options.userId ?? TEST_USER_ID
   const deviceId = options.deviceId ?? TEST_DEVICE_ID
   let active: { kid: string; spki: string; fp: string } | null = null
@@ -204,6 +209,14 @@ export function createFakeSessionKeyServer(
     },
     setRegisterFailures: (count: number) => {
       registerFailures = count
+    },
+    dropActive: () => {
+      active = null
+      retiring = null
+      revoked = false
+    },
+    setRegisterReject: (next: { code: number; reason: string } | null) => {
+      registerReject = next
     },
     revokeCalls: () => revokeCount,
 
@@ -257,8 +270,8 @@ export function createFakeSessionKeyServer(
         registerFailures -= 1
         throw httpLikeError(40128, 'pop_invalid')
       }
-      if (options.registerReject !== undefined) {
-        throw httpLikeError(options.registerReject.code, options.registerReject.reason)
+      if (registerReject !== null) {
+        throw httpLikeError(registerReject.code, registerReject.reason)
       }
       if (active !== null) {
         if (active.kid === input.kid && active.spki === input.publicKey) {

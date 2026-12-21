@@ -26,6 +26,14 @@ import {
 } from '../session-key'
 import { createAdminHybridSigner } from '../session-key-signer'
 
+const authStoreMock = vi.hoisted(() => ({
+  signout: vi.fn(async () => undefined),
+}))
+
+vi.mock('@/store/modules/user/user-auth', () => ({
+  useAppStoreUserAuth: () => ({ Signout: authStoreMock.signout }),
+}))
+
 /**
  * admin 组合根 40125–40128 自愈接线（真实 `@walnut/request` runtime + 真实 WebCrypto P-256 +
  * 真实 session-key-sdk manager；axios adapter 模拟 server 的信号 / 验签，无网络）：
@@ -67,11 +75,31 @@ function envelope(code: number, data: unknown, msg = 'ok', meta?: Record<string,
   return JSON.stringify({ code, data, msg, ...(meta === undefined ? {} : { meta }) })
 }
 
-function statusResponse(): SessionKeyStatus {
+function statusResponse(
+  activeKid: string | null,
+  emptyRegistration: { allowed: boolean; reason: string } = {
+    allowed: true,
+    reason: 'fresh_login_ok',
+  },
+): SessionKeyStatus {
+  if (activeKid === null) {
+    return {
+      key: {
+        state: 'none',
+        activeKid: null,
+        alg: null,
+        registeredAt: null,
+        previousKid: null,
+        previousRetireAt: null,
+      },
+      registration: emptyRegistration,
+      signVersions: { accepted: [3], recommended: 3, required: true },
+    }
+  }
   return {
     key: {
       state: 'active',
-      activeKid: null,
+      activeKid,
       alg: 'ES256',
       registeredAt: NOW,
       previousKid: null,
@@ -106,6 +134,10 @@ function createHarness(options: HarnessOptions = {}) {
   let registerCalls = 0
   let registeredSpki = ''
   let registeredKid = ''
+  let emptyRegistration: { allowed: boolean; reason: string } = {
+    allowed: true,
+    reason: 'fresh_login_ok',
+  }
 
   const adapter: AxiosAdapter = async (config) => {
     const url = config.url ?? ''
@@ -173,7 +205,12 @@ function createHarness(options: HarnessOptions = {}) {
       )
     }
     if (url === '/auth/session-key/status') {
-      return respond(envelope(20000, statusResponse()))
+      return respond(
+        envelope(
+          20000,
+          statusResponse(registeredKid === '' ? null : registeredKid, emptyRegistration),
+        ),
+      )
     }
     if (url === '/system/user/me/profile') {
       businessCalls += 1
@@ -279,6 +316,17 @@ function createHarness(options: HarnessOptions = {}) {
     counts: () => ({ businessCalls, challengeCalls, registerCalls }),
     spki: () => registeredSpki,
     kid: () => registeredKid,
+    /** 模拟服务端会话 `sessionKeys` 丢失（保留会话 / AT）；可指定空状态下的 registration 判定。 */
+    forgetServerKey: (
+      registration: { allowed: boolean; reason: string } = {
+        allowed: true,
+        reason: 'fresh_login_ok',
+      },
+    ) => {
+      registeredKid = ''
+      registeredSpki = ''
+      emptyRegistration = registration
+    },
   }
 }
 
@@ -297,6 +345,10 @@ beforeAll(() => {
 
 beforeEach(() => {
   getAccessTokenRef().value = makeJwt({ sid: SID, userId: 'user-1' })
+  authStoreMock.signout.mockReset()
+  authStoreMock.signout.mockImplementation(async () => {
+    getAccessTokenRef().value = ''
+  })
 })
 
 afterEach(() => {
@@ -329,6 +381,74 @@ describe('admin 组合根：40125–40128 自愈（真实 runtime + WebCrypto + 
     expect(h.counts().registerCalls).toBe(before.registerCalls)
     expect(h.kid()).toMatch(/^sk1-/)
     expect(h.spki()).not.toBe('')
+  })
+
+  it('40125 + 本地 active 但服务端 key 丢失（fresh allowed）→ reconcile 删本地 → 重新 challenge/register → 重放 v3 真实验签通过', async () => {
+    const h = createHarness({
+      businessSignal: (call) => (call === 1 ? 40125 : null),
+    })
+    setAdminSessionKeyManagerForTests(h.manager)
+    const initial = await h.manager.ensureRegistered(SID)
+    const initialKid = initial.kid
+    const before = h.counts()
+    expect(await h.manager.getActiveKid(SID)).toBe(initialKid)
+
+    // 服务端 sessionKeys 丢失（会话 / AT 保留）；本地仍有 active k1。
+    h.forgetServerKey()
+
+    await expect(h.client.get({ url: '/system/user/me/profile' })).resolves.toEqual({ ok: true })
+
+    const business = h.calls.filter((call) => call.url === '/system/user/me/profile')
+    expect(business).toHaveLength(2)
+    expect(business[0]!.version).toBe('3')
+    expect(business[1]!.version).toBe('3')
+    expect(h.counts().challengeCalls).toBe(before.challengeCalls + 1)
+    expect(h.counts().registerCalls).toBe(before.registerCalls + 1)
+    const healedKid = await h.manager.getActiveKid(SID)
+    expect(healedKid).not.toBe(initialKid)
+    expect(h.kid()).toBe(healedKid)
+    // 重放用新 kid 签，服务端按新登记 SPKI 真实验签通过。
+    expect(business[1]!.sign).toContain(`v3.${healedKid}.`)
+    expect(business[1]!.nonce).not.toBe(business[0]!.nonce)
+  })
+
+  it('40125 + 本地无记录（fresh allowed）→ reconcile 后正常 challenge/register → 重放 v3 真实验签通过', async () => {
+    const h = createHarness({
+      businessSignal: (call) => (call === 1 ? 40125 : null),
+    })
+    setAdminSessionKeyManagerForTests(h.manager)
+    expect(await h.manager.getActiveKid(SID)).toBeNull()
+
+    await expect(h.client.get({ url: '/system/user/me/profile' })).resolves.toEqual({ ok: true })
+
+    expect(h.counts().challengeCalls).toBe(1)
+    expect(h.counts().registerCalls).toBe(1)
+    const business = h.calls.filter((call) => call.url === '/system/user/me/profile')
+    expect(business).toHaveLength(2)
+    const kid = await h.manager.getActiveKid(SID)
+    expect(kid).toMatch(/^sk1-/)
+    expect(business[1]!.sign).toContain(`v3.${kid}.`)
+  })
+
+  it('40125 + 本地 active 但服务端 key 丢失且 registration 不允许（非 fresh）→ reconcile 清本地 + 清会话重登，不重新登记 / 不重放', async () => {
+    const h = createHarness({
+      businessSignal: (call) => (call === 1 ? 40125 : null),
+    })
+    setAdminSessionKeyManagerForTests(h.manager)
+    await h.manager.ensureRegistered(SID)
+    const before = h.counts()
+    h.forgetServerKey({ allowed: false, reason: 'register_not_fresh' })
+
+    const error = await rejection(h.client.get({ url: '/system/user/me/profile' }))
+    expect(isBusinessRequestError(error)).toBe(true)
+    expect((error as { code?: number }).code).toBe(40125)
+    expect(authStoreMock.signout).toHaveBeenCalledExactlyOnceWith(false)
+    expect(getAccessTokenRef().value).toBe('')
+    expect(h.counts().challengeCalls).toBe(before.challengeCalls)
+    expect(h.counts().registerCalls).toBe(before.registerCalls)
+    const business = h.calls.filter((call) => call.url === '/system/user/me/profile')
+    expect(business).toHaveLength(1)
+    expect(await h.manager.getActiveKid(SID)).toBeNull()
   })
 
   it('40126 → 同 key 只重签一次（新 ts + nonce）；不重新 challenge/register；第二次验签通过', async () => {

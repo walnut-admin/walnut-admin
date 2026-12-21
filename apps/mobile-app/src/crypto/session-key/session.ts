@@ -2,6 +2,7 @@ import type { BusinessFetchRequestConfig } from '@walnut/request/fetch'
 import type { SignerInput } from '@walnut/request/types'
 import type {
   SessionKeyManager,
+  SessionKeyReconcileResult,
   SessionKeyRotateResult,
   SessionKeySigner,
   StoredSessionKey,
@@ -14,7 +15,7 @@ import type {
 } from './backend'
 import type { SessionStore } from '@/session/session'
 import { SIGN_V3_SID_PATTERN } from '@walnut/contract'
-import { isSessionKeyError } from '@walnut/session-key-sdk/errors'
+import { isSessionKeyError, SessionKeyError } from '@walnut/session-key-sdk/errors'
 import { MOBILE_APP_SIGN_UA } from '@/http/clientType'
 import { decodeAccessTokenPayload } from '@/session/jwt'
 import { createMobileSessionKeyBackend, mobileSecureRandomBytes } from './backend'
@@ -326,6 +327,37 @@ export function createMobileSessionKeySession(
     }
     const manager = await getManager()
     try {
+      // F-V3-1：先 reconcile 对齐 server/local —— 服务端丢钥时清本地 active（allowed → 重新登记）；
+      // needsRelogin（非 fresh / revoked / 另一把 key）→ 清会话重登；同 kid → 幂等复用。
+      // status 不可用（非终态）→ 退回 ensureRegistered。
+      let reconciled: SessionKeyReconcileResult | null = null
+      try {
+        reconciled = await manager.reconcile(sid)
+      } catch (error) {
+        if (
+          isTerminalKeyFailure(error) ||
+          (isSessionKeyError(error) && error.code === 'session-changed')
+        ) {
+          throw error
+        }
+        // status 暂时不可用（网络 / 5xx / 响应损坏）：退回 ensureRegistered，保持旧行为。
+      }
+      if (reconciled !== null && reconciled.needsRelogin) {
+        const revoked = reconciled.server.state === 'revoked'
+        throw new SessionKeyError(
+          revoked ? 'session-revoked' : 'key-lost',
+          '[mobile-app] session key cannot be restored for this session; please sign in again',
+          {
+            operation: 'ensure',
+            reason: revoked
+              ? 'key_state_revoked'
+              : reconciled.keyLost
+                ? 'server-key-diverged'
+                : 'registration-not-allowed',
+            retryable: false,
+          },
+        )
+      }
       await manager.ensureRegistered(sid)
     } catch (error) {
       if (isTerminalKeyFailure(error)) {
