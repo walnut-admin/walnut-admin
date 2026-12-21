@@ -45,7 +45,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.1
           cache: pnpm
 
       # actionlint **看不见** `run:` / `with.script:` 字符串里的 shell 语法 —— 两次实测

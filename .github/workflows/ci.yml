@@ -35,7 +35,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.1
           cache: pnpm
 
       - name: Install dependencies
@@ -306,7 +306,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.1
           cache: pnpm
 
       - name: Install dependencies
@@ -338,7 +338,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.1
           cache: pnpm
 
       - name: Install dependencies
@@ -450,7 +450,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.1
           cache: pnpm
 
       - name: Install dependencies
@@ -621,7 +621,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.1
           cache: pnpm
 
       - name: Install dependencies
@@ -689,7 +689,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.1
           cache: pnpm
 
       - name: Install dependencies
@@ -762,7 +762,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.1
 
       - name: Compute affected E2E plan (advisory)
         working-directory: apps/e2e
