@@ -6,7 +6,8 @@
 >
 > **2026-12-19 Round4 状态**：**admin（`./axios`）、mobile-app（`./fetch`）、miniapp（`createBusinessRuntime` + axios 胶水）三端已默认接入**；
 > **Round7**：admin / miniapp 旧拦截器与 `USE_LEGACY_INTERCEPTORS` 回滚窗口已**删除**，本包是唯一管线。`@walnut/auth-sdk` 已落地并实现 `SessionPort`
-> （admin / miniapp / mobile adapter 注入），本包**不 import `@walnut/auth-sdk`**；**C2 收敛（2026-12-20）**：响应签纯协议（kResp / kRespDevice / resp-v2 raw / envelope / HMAC 比对）收归 `@walnut/sign-sdk/response`；`src/response-sign.ts` 是 request 内**唯一**可 import `@walnut/sign-sdk` 的文件，且只允许 `/response` 子路径（旧的「仅 response-sign 可 import 5 个 crypto 原语」例外已删除；本包不直接依赖 `@walnut/crypto-sdk`）；不 import 签名编排 / session / transport / 状态（边界测试守护）。`40122` 已裁决为 capability 保留会话，同端新设备默认 `replace`。
+> （admin / miniapp / mobile adapter 注入），本包**不 import `@walnut/auth-sdk`**；**C2 收敛（2026-12-20）**：响应签纯协议（kResp / kRespDevice / resp-v3 raw / envelope / HMAC 比对）收归 `@walnut/sign-sdk/response`；`src/response-sign.ts` 是 request 内**唯一**可 import `@walnut/sign-sdk` 的文件，且只允许 `/response` 子路径（旧的「仅 response-sign 可 import 5 个 crypto 原语」例外已删除；本包不直接依赖 `@walnut/crypto-sdk`）；不 import 签名编排 / session / transport / 状态（边界测试守护）。`40122` 已裁决为 capability 保留会话，同端新设备默认 `replace`。
+> **响应签 v3-only（Round14 task-155）**：runtime 恒发 `X-Response-Sign-Version: 3` 与 `X-Nonce`；验签只接受 `v3.<e-kid>.<64hex>`（`resp-v3` + METHOD + 归一化 path + nonce + status + body hash），v2 信封 / v2 raw 已删除；**没有** `responseSignAccept` / `ResponseSignAcceptMode` / `mode` 参数。共享白名单 + v3 会话请求缺头 / 验签失败 → 40099 `response-signature`（不 refresh / 不重签 / 不清态 / 不重试）；匿名 / sign-free 设备层与错误壳是可选层（带头必验、验不过 fail-closed；缺头走原流程）。
 > **Round7 功能**：`responseSign` 端口（响应验签 fail-closed `40099 / response-signature`）、`wireBody` 归一、`X-Sign-Ticket` 重放编排；miniapp / mobile 的 `POST /security/sign/reset` 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}`（mobile 另 `notify:'none'`；reset 40119 无 `challengeId`，不进通用 step-up）。
 > 决策见 [ADR 0052](../../../apps/docs/src/zh-CN/content/adr/0052-client-business-request-layer-and-business-group.md) / [ADR 0053](../../../apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
 >
@@ -39,7 +40,7 @@ apps/admin（UI：路由/通知/弹窗/store/i18n/登录协议/业务 API 函数
 ```
 
 - **依赖** `@walnut/contract`（码 / 路由常量 / ResponseBase）、`@walnut/utils`（`http-envelope` 纯函数）、
-  `@walnut/http`（仅 `./axios` 入口）、**`@walnut/sign-sdk/response`（仅 `src/response-sign.ts`：kResp / kRespDevice / resp-v2 raw / envelope / epoch / HMAC 比对纯函数；`@walnut/contract/response-sign` 仍拥有白名单与 resp-v3 raw；边界测试守护）**。**不依赖** Vue / Naive UI / vue-router / Pinia / vue-i18n / `@walnut/client` /
+  `@walnut/http`（仅 `./axios` 入口）、**`@walnut/sign-sdk/response`（仅 `src/response-sign.ts`：kResp / kRespDevice / resp-v3 raw / envelope / epoch / HMAC 比对纯函数；`@walnut/contract/response-sign` 仍拥有白名单与 resp-v3 raw；边界测试守护）**。**不依赖** Vue / Naive UI / vue-router / Pinia / vue-i18n / `@walnut/client` /
   认证/会话 SDK（`@walnut/auth-sdk` 由端适配器注入，不在本包 import）/ 签名编排（`signBrowserSessionV2` 等）/ session / transport / 状态 / `apps/*`。
 - **core 零 axios / 零 DOM**：`code-policy / endpoints / envelope / request-state / errors / end-session / runtime` 不 import axios、
   `@walnut/http` 或 DOM 全局；`src/axios.ts` 只接触 `@walnut/http` 与 axios 类型，`src/fetch.ts` 只用可注入的

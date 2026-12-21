@@ -31,15 +31,20 @@ describe('authSessionKeyController throttle 元数据（V3R-07）', () => {
   })
 })
 
-describe('authSessionKeyController MFA 元数据（MFA-pending 登录死锁修复）', () => {
+describe('authSessionKeyController MFA 元数据（v3-only：首绑 MFA 前也可登记 sk1；pending 仍由 isFreshLogin 拒）', () => {
   const proto = AuthSessionKeyController.prototype as unknown as Record<string, object>
 
-  it('status 挂 MFAFree（只读；MFA-pending 可安全读取）', () => {
-    expect(Reflect.getMetadata(WalnutAdminConstDecoratorMFAKey, proto.status!)).toBe(true)
+  it('status / challenge / register 挂 MFAFree（只读 + fresh 会话登记；MFA-pending 由 isFreshLogin 拒）', () => {
+    for (const name of ['status', 'challenge', 'register']) {
+      expect(
+        Reflect.getMetadata(WalnutAdminConstDecoratorMFAKey, proto[name]!),
+        `${name} 应 MFAFree`,
+      ).toBe(true)
+    }
   })
 
-  it('challenge / register / rotate / revoke 不挂 MFAFree（MFA-pending 不能登记 / 轮换 / 撤销）', () => {
-    for (const name of ['challenge', 'register', 'rotate', 'revoke']) {
+  it('rotate / revoke 不挂 MFAFree（MFA-pending 不能轮换 / 撤销）', () => {
+    for (const name of ['rotate', 'revoke']) {
       expect(
         Reflect.getMetadata(WalnutAdminConstDecoratorMFAKey, proto[name]!),
         `${name} 不应 MFAFree`,

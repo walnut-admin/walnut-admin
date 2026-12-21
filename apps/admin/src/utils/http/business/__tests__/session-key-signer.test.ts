@@ -13,15 +13,15 @@ import { createP256Provider, verifyP256Sha256 } from '@walnut/crypto-sdk/p256'
 import { createMemorySessionKeyStore, createSessionKeyManager } from '@walnut/session-key-sdk'
 import { prepareSignV3Request } from '@walnut/sign-sdk/protocol'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { toAdminSignableRequest } from '../admin-browser-sign'
 import { createAdminHybridSigner, toAdminV3SignInput } from '../session-key-signer'
 
 /**
- * admin Sign v3 签名字段映射 + 混合选版（真实 WebCrypto / 真实 session-key-sdk manager）：
- * - `toAdminV3SignInput`：path / query / body / wireBody / headers / now 与 v2 adapter 同源；
- * - 混合 signer：有 active 会话 key → v3 四头（`v3.<kid>.<sig>`）；每次新 ts+nonce；用真实
- *   ECDSA 验签 `prepareSignV3Request` 重建的 canonical（与 server / protocol 同源）；
- * - 无 key / 已回退 / 无会话 → v2（不静默降级服务端拒绝）。
+ * admin Sign v3 签名字段映射 + 选版（真实 WebCrypto / 真实 session-key-sdk manager）：
+ * - `toAdminV3SignInput`：path / query / body / wireBody / headers / now 与 wire 同源；
+ * - **v3-only 选版**：已登录 → v3（sk1）；未登录 / MFA-pending → v3-pre（pk1）；无 v2 fallback；
+ * - 有 active 会话 key → v3 四头（`v3.<kid>.<sig>`）；每次新 ts+nonce；用真实 ECDSA 验签
+ *   `prepareSignV3Request` 重建的 canonical（与 server / protocol 同源）；
+ * - 无本地 active key → ensure 后重签一次；manager 不可用 / 无 pk1 → 抛错（不回 v2）。
  */
 
 const SID = '0123456789abcdef0123456789abcdef'
@@ -65,7 +65,7 @@ function createTransport(): SessionKeyTransportPort {
         previousRetireAt: null,
       },
       registration: { allowed: false, reason: 'already_registered' },
-      signVersions: { mode: 'prefer', accepted: [2, 3], recommended: 3, required: false },
+      signVersions: { accepted: [3], recommended: 3, required: true },
     }),
   }
 }
@@ -83,13 +83,15 @@ async function createRegisteredManager() {
   return { manager, ensured }
 }
 
-function v2Headers() {
-  return {
-    'X-Sign-Version': '2',
-    'X-Sign': `v2.e1.${'a'.repeat(64)}`,
-    'X-Timestamp': '1',
-    'X-Nonce': 'f'.repeat(32),
-  }
+function createUnregisteredManager() {
+  let tick = 0
+  return createSessionKeyManager({
+    provider: createP256Provider(),
+    store: createMemorySessionKeyStore(),
+    transport: createTransport(),
+    now: () => NOW,
+    nonce: () => (++tick).toString(16).padStart(32, '0'),
+  })
 }
 
 function sampleInput(overrides: Partial<SignerInput> = {}): SignerInput {
@@ -115,19 +117,11 @@ beforeAll(() => {
   vi.stubGlobal('crypto', webcrypto)
 })
 
-describe('toAdminV3SignInput：与 v2 adapter 同源的 wire 事实', () => {
+describe('toAdminV3SignInput：与 wire 同源的请求事实', () => {
   it('path / query（AxiosQsParamsSerializer）/ wireBody / headers / now 原样进入 v3 入参', () => {
     const input = sampleInput()
     const v3 = toAdminV3SignInput(input)
-    const v2 = toAdminSignableRequest({
-      method: input.method,
-      url: input.url,
-      params: input.params,
-      data: input.body,
-    })
 
-    expect(v2.path).toBe('/auth/example?x=1')
-    expect(v2.query).toBe('a=1&c=%E4%B8%AD')
     expect(v3).toMatchObject({
       method: 'POST',
       path: '/auth/example?x=1',
@@ -152,15 +146,14 @@ describe('toAdminV3SignInput：与 v2 adapter 同源的 wire 事实', () => {
   })
 })
 
-describe('createAdminHybridSigner：已登录 v3 签名与选版', () => {
+describe('createAdminHybridSigner：已登录 v3 签名（sk1）', () => {
   it('有 active 会话 key → v3 四头；canonical 与 prepareSignV3Request 同源，真实 ECDSA 验签通过', async () => {
     const { manager, ensured } = await createRegisteredManager()
-    const v2Sign = vi.fn(async () => v2Headers())
     const signer = createAdminHybridSigner({
-      v2Signer: { sign: v2Sign },
       getSid: () => SID,
       getManager: async () => manager,
       getUa: () => UA,
+      isMfaPending: () => false,
     })
 
     const input = sampleInput()
@@ -168,7 +161,6 @@ describe('createAdminHybridSigner：已登录 v3 签名与选版', () => {
     const sign = headers['X-Sign']!
     const nonce = headers['X-Nonce']!
 
-    expect(v2Sign).not.toHaveBeenCalled()
     expect(headers['X-Sign-Version']).toBe('3')
     expect(headers['X-Sign']).toMatch(/^v3\.sk1-[\w-]{16}\.[\w-]{86}$/)
     expect(headers['X-Timestamp']).toBe(String(NOW + 5_000))
@@ -198,14 +190,13 @@ describe('createAdminHybridSigner：已登录 v3 签名与选版', () => {
       },
       UA,
     )
-    // url 自带 query（x=1）与 params 序列化（a=1&c=…）按 `&` 合并 = axios 实际 wire。
     expect(expected.target).toEqual({ path: '/auth/example', query: 'x=1&a=1&c=%E4%B8%AD' })
     expect(expected.bodySha256Hex).toBe(
       createHash('sha256').update(Buffer.from('{"k":"值"}', 'utf8')).digest('hex'),
     )
     expect(expected.ticketId).toBe('ticket-1')
     expect(await verifyP256Sha256(active!.spki, expected.raw, parsed[2]!)).toBe(true)
-    // 改 UA / sid 的 canonical 不通过（防「签的不是实际 wire」）。
+    // 改 UA 的 canonical 不通过（防「签的不是实际 wire」）。
     const otherUa = prepareSignV3Request(
       {
         method: 'POST',
@@ -223,10 +214,10 @@ describe('createAdminHybridSigner：已登录 v3 签名与选版', () => {
   it('每次调用新 timestamp + nonce（40126 重签不复用旧签名）', async () => {
     const { manager } = await createRegisteredManager()
     const signer = createAdminHybridSigner({
-      v2Signer: { sign: async () => v2Headers() },
       getSid: () => SID,
       getManager: async () => manager,
       getUa: () => UA,
+      isMfaPending: () => false,
     })
 
     const first = await signer.sign(sampleInput({ now: NOW + 5_000 }))
@@ -237,60 +228,43 @@ describe('createAdminHybridSigner：已登录 v3 签名与选版', () => {
     expect(first['X-Sign']).not.toBe(second['X-Sign'])
   })
 
-  it('无本地 active key（登记前 / 丢钥）→ v2 发出，由服务端 40125/40127 决定自愈或终态', async () => {
-    const manager = createSessionKeyManager({
-      provider: createP256Provider(),
-      store: createMemorySessionKeyStore(),
-      transport: createTransport(),
-      now: () => NOW,
-    })
-    const v2Sign = vi.fn(async () => v2Headers())
+  it('无本地 active key（尚未登记）→ ensureRegistered 后重签 v3（不回 v2）', async () => {
+    const manager = createUnregisteredManager()
     const signer = createAdminHybridSigner({
-      v2Signer: { sign: v2Sign },
       getSid: () => SID,
       getManager: async () => manager,
       getUa: () => UA,
+      isMfaPending: () => false,
     })
 
-    await expect(signer.sign(sampleInput())).resolves.toEqual(v2Headers())
-    expect(v2Sign).toHaveBeenCalledTimes(1)
+    const headers = await signer.sign(sampleInput())
+    expect(headers['X-Sign-Version']).toBe('3')
+    expect(headers['X-Sign']).toMatch(/^v3\.sk1-/)
+    expect(await manager.getActiveKid(SID)).not.toBeNull()
   })
 
-  it('未登录 / 已回退 v2（40129）/ manager 不可用 → v2', async () => {
-    const { manager } = await createRegisteredManager()
-    const v2Sign = vi.fn(async () => v2Headers())
-
-    const noSession = createAdminHybridSigner({
-      v2Signer: { sign: v2Sign },
-      getSid: () => null,
-      getManager: async () => manager,
-      getUa: () => UA,
-    })
-    await expect(noSession.sign(sampleInput())).resolves.toEqual(v2Headers())
-
-    const suppressed = createAdminHybridSigner({
-      v2Signer: { sign: v2Sign },
-      getSid: () => SID,
-      getManager: async () => manager,
-      getUa: () => UA,
-      isV3Suppressed: () => true,
-    })
-    await expect(suppressed.sign(sampleInput())).resolves.toEqual(v2Headers())
-
+  it('manager 不可用 → 抛错（不回 v2）；未登录无 pk1 → 抛错', async () => {
     const unavailable = createAdminHybridSigner({
-      v2Signer: { sign: v2Sign },
       getSid: () => SID,
       getManager: async () => {
         throw new Error('idb unavailable')
       },
       getUa: () => UA,
+      isMfaPending: () => false,
     })
-    await expect(unavailable.sign(sampleInput())).resolves.toEqual(v2Headers())
-    expect(v2Sign).toHaveBeenCalledTimes(3)
+    await expect(unavailable.sign(sampleInput())).rejects.toThrow('session-key manager unavailable')
+
+    const noSession = createAdminHybridSigner({
+      getSid: () => null,
+      getManager: async () => null,
+      getUa: () => UA,
+      isMfaPending: () => false,
+    })
+    await expect(noSession.sign(sampleInput())).rejects.toThrow('pre-auth P-256 signer unavailable')
   })
 })
 
-describe('createAdminHybridSigner：未登录 v3-pre 选版（preauthSigner）', () => {
+describe('createAdminHybridSigner：未登录 / MFA-pending 的 v3-pre 选版（preauthSigner）', () => {
   const preAuthHeaders = {
     'X-Sign-Version': '3',
     'X-Sign': `v3.pk1-${'A'.repeat(16)}.${'a'.repeat(86)}`,
@@ -298,55 +272,56 @@ describe('createAdminHybridSigner：未登录 v3-pre 选版（preauthSigner）',
     'X-Nonce': 'a'.repeat(32),
   }
 
-  it('无 sid + 有 preauthSigner → 走 v3-pre（v2 不调用）', async () => {
-    const v2Sign = vi.fn(async () => v2Headers())
+  it('无 sid + 有 preauthSigner → 走 v3-pre', async () => {
     const preauthSign = vi.fn(async () => preAuthHeaders)
     const signer = createAdminHybridSigner({
-      v2Signer: { sign: v2Sign },
       getSid: () => null,
       getManager: async () => null,
       getUa: () => UA,
+      isMfaPending: () => false,
       preauthSigner: { sign: preauthSign },
     })
 
     await expect(signer.sign(sampleInput())).resolves.toEqual(preAuthHeaders)
     expect(preauthSign).toHaveBeenCalledTimes(1)
-    expect(v2Sign).not.toHaveBeenCalled()
   })
 
-  it('preauth 无 key（返回 null）/ 已 40129 粘性回退 → v2', async () => {
-    const v2Sign = vi.fn(async () => v2Headers())
+  it('mFA-pending（有 sid）→ pk1 / v3-pre，不调用会话 key manager', async () => {
+    const { manager } = await createRegisteredManager()
+    const getManager = vi.fn(async () => manager)
+    const preauthSign = vi.fn(async () => preAuthHeaders)
+    const signer = createAdminHybridSigner({
+      getSid: () => SID,
+      getManager,
+      getUa: () => UA,
+      isMfaPending: () => true,
+      preauthSigner: { sign: preauthSign },
+    })
+
+    await expect(signer.sign(sampleInput())).resolves.toEqual(preAuthHeaders)
+    expect(preauthSign).toHaveBeenCalledTimes(1)
+    expect(getManager).not.toHaveBeenCalled()
+  })
+
+  it('preauth 无 key（返回 null）→ 抛错（不回 v2）', async () => {
     const noKey = createAdminHybridSigner({
-      v2Signer: { sign: v2Sign },
       getSid: () => null,
       getManager: async () => null,
       getUa: () => UA,
+      isMfaPending: () => false,
       preauthSigner: { sign: async () => null },
     })
-    await expect(noKey.sign(sampleInput())).resolves.toEqual(v2Headers())
-
-    const suppressedSign = vi.fn(async () => preAuthHeaders)
-    const suppressed = createAdminHybridSigner({
-      v2Signer: { sign: v2Sign },
-      getSid: () => null,
-      getManager: async () => null,
-      getUa: () => UA,
-      preauthSigner: { sign: suppressedSign },
-      isPreAuthSuppressed: () => true,
-    })
-    await expect(suppressed.sign(sampleInput())).resolves.toEqual(v2Headers())
-    expect(suppressedSign).not.toHaveBeenCalled()
-    expect(v2Sign).toHaveBeenCalledTimes(2)
+    await expect(noKey.sign(sampleInput())).rejects.toThrow('v3-pre required')
   })
 
-  it('有 sid 时优先会话 v3 / v2，不调用 preauthSigner', async () => {
+  it('有 sid 且非 pending 时走会话 v3，不调用 preauthSigner', async () => {
     const { manager } = await createRegisteredManager()
     const preauthSign = vi.fn(async () => preAuthHeaders)
     const signer = createAdminHybridSigner({
-      v2Signer: { sign: async () => v2Headers() },
       getSid: () => SID,
       getManager: async () => manager,
       getUa: () => UA,
+      isMfaPending: () => false,
       preauthSigner: { sign: preauthSign },
     })
     const headers = await signer.sign(sampleInput())

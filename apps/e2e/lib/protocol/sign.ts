@@ -1,10 +1,10 @@
 /**
  * 签名握手 / CAP 求解的**客户端侧**（从 `apps/server/apps/api/test/api/helpers/sign-handshake.ts`
  * 移植；该文件的注释是逐条对照服务端实现的原始依据）。
- * 与那份 helper 的差异只有两处，都是为了不复制真源：
- * - 签名原文用 `@walnut/utils/sign-raw` 的 `buildSignV2Raw`（v2 是唯一回退版；v1 已随 server
- *   legacy 删除）—— 它是服务端 SignGuard 用的同一份纯函数（双端逐字节同源），不再手抄拼接规则；
- * - 本文件不依赖 Nest / supertest：cookie jar 与 HTTP 由 lib/protocol/client.ts 负责。
+ * 本文件只保留 RSA 握手（RSA 密钥对 / aesKey 信封 / initial 挑战解密）、请求字段信封与 CAP PoW；
+ * v3 / v3-pre 请求头的 canonical 与签名在 `sign-v3.ts`（复用 `@walnut/sign-sdk/protocol` 真源）。
+ * v2 请求签的 HKDF key 派生 / HMAC 已随 v3-only 删除（无调用方）；`sign-raw` 桥也已删除。
+ * 本文件不依赖 Nest / supertest：cookie jar 与 HTTP 由 lib/protocol/client.ts 负责。
  */
 import { Buffer } from 'node:buffer'
 import {
@@ -12,9 +12,7 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
-  createHmac,
   generateKeyPairSync,
-  hkdfSync,
   privateDecrypt,
   publicEncrypt,
   randomBytes,
@@ -41,63 +39,6 @@ export function generateClientRsaKeyPair(): ClientRsaKeyPair {
 /** 32 位十六进制 nonce（sign.guard 的 NONCE_REGEX） */
 export function generateNonce(): string {
   return randomBytes(16).toString('hex')
-}
-
-/* -------------------------------------------------------------------------- */
-/* Sign v2（默认 required）请求 key 派生与 HMAC：对照 `@walnut/utils/sign-raw` 的         */
-/* `buildSignV2Info` + 服务端 `deriveSignV2*RequestKey`（HKDF purpose + epoch）。       */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Sign v2 双因子请求 key（已登录）：
- * `HKDF-SHA256(ikm = SHA256(base64decode(sessionKey)), salt = UTF8(aesKey),
- * info = "walnut-reqsign-v2:req:<epoch>", 32)`。
- */
-export function deriveSignV2RequestKey(
-  sessionKeyBase64: string,
-  aesKey: string,
-  epoch: number,
-): Buffer {
-  const sessionKeyHash = createHash('sha256')
-    .update(Buffer.from(sessionKeyBase64, 'base64'))
-    .digest()
-
-  return Buffer.from(
-    hkdfSync(
-      'sha256',
-      sessionKeyHash,
-      Buffer.from(aesKey, 'utf8'),
-      Buffer.from(`walnut-reqsign-v2:req:${epoch}`, 'utf8'),
-      32,
-    ),
-  )
-}
-
-/**
- * Sign v2 匿名单因子请求 key（未登录）：
- * `HKDF-SHA256(ikm = SHA256(UTF8(aesKey)), salt = UTF8(aesKey),
- * info = "walnut-reqsign-v2:anon:req:<epoch>", 32)`。
- */
-export function deriveSignV2AnonymousRequestKey(aesKey: string, epoch: number): Buffer {
-  const aesKeyBytes = Buffer.from(aesKey, 'utf8')
-  const ikm = createHash('sha256').update(aesKeyBytes).digest()
-
-  return Buffer.from(
-    hkdfSync(
-      'sha256',
-      ikm,
-      aesKeyBytes,
-      Buffer.from(`walnut-reqsign-v2:anon:req:${epoch}`, 'utf8'),
-      32,
-    ),
-  )
-}
-
-/** Sign v2 请求签名：`HMAC-SHA256(raw, derivedKey)`（小写 hex，进 `v2.<kid>.<hmac>`）。 */
-export function computeSignV2Sign(raw: string, derivedKey: Buffer): string {
-  return createHmac('sha256', Buffer.from(new Uint8Array(derivedKey)))
-    .update(raw, 'utf8')
-    .digest('hex')
 }
 
 /**

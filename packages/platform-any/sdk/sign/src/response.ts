@@ -1,6 +1,7 @@
 /**
- * `@walnut/sign-sdk/response` — 响应签名（`X-Response-Sign`）纯协议层：kResp / kRespDevice 派生、
- * resp-v2 raw、resp-v3 raw（委托 contract）、`v2|v3.<e-kid>.<64hex>` envelope 解析、epoch、nonce、HMAC 比对。
+ * `@walnut/sign-sdk/response` — 响应签名（`X-Response-Sign`）纯协议层（**v3-only**）：kResp / kRespDevice 派生、
+ * resp-v3 raw（委托 contract）、`v3.<e-kid>.<64hex>` envelope 解析、epoch、nonce、HMAC 比对。
+ * v2 信封 / resp-v2 raw 已删除（不再解析、不再提供 builder）。
  * 不读存储 / 不发 HTTP / 不含白名单与失败策略：白名单在 `@walnut/contract/response-sign`，
  * 验签编排 / 失败原因 / 重试策略在 `@walnut/request`；原语来自 `@walnut/crypto-sdk`。
  * LINK: apps/docs/src/zh-CN/content/shared/sign.md
@@ -8,10 +9,8 @@
 import {
   RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX as CANONICAL_RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX,
   RESPONSE_SIGN_HKDF_INFO_PREFIX as CANONICAL_RESPONSE_SIGN_HKDF_INFO_PREFIX,
-  RESPONSE_SIGN_RAW_PREFIX as CANONICAL_RESPONSE_SIGN_RAW_PREFIX,
   RESPONSE_SIGN_V3_RAW_PREFIX as CANONICAL_RESPONSE_SIGN_V3_RAW_PREFIX,
   RESPONSE_SIGN_V3_VERSION as CANONICAL_RESPONSE_SIGN_V3_VERSION,
-  RESPONSE_SIGN_VERSION as CANONICAL_RESPONSE_SIGN_VERSION,
   buildResponseSignRawV3 as canonicalBuildResponseSignRawV3,
 } from '@walnut/contract/response-sign'
 import {
@@ -27,8 +26,6 @@ import { generateNonce, utf8ByteLength as protocolUtf8ByteLength } from './proto
  * 常量与 v3 raw 显式重声明 / 零逻辑委托：真源在 `@walnut/contract/response-sign`
  * （server / request 共用），这样 dist 的 `.d.ts` 自包含、不引用 workspace 包类型。
  */
-export const RESPONSE_SIGN_VERSION: 'v2' = CANONICAL_RESPONSE_SIGN_VERSION
-export const RESPONSE_SIGN_RAW_PREFIX: string = CANONICAL_RESPONSE_SIGN_RAW_PREFIX
 export const RESPONSE_SIGN_HKDF_INFO_PREFIX: string = CANONICAL_RESPONSE_SIGN_HKDF_INFO_PREFIX
 export const RESPONSE_SIGN_V3_VERSION: 'v3' = CANONICAL_RESPONSE_SIGN_V3_VERSION
 export const RESPONSE_SIGN_V3_RAW_PREFIX: string = CANONICAL_RESPONSE_SIGN_V3_RAW_PREFIX
@@ -61,7 +58,7 @@ export function utf8ByteLength(value: string): number {
 }
 
 const EPOCH_KID_PATTERN = /^e(\d+)$/
-const RESPONSE_SIGN_ENVELOPE_PATTERN = /^v(2|3)\.(e\d+)\.([0-9a-f]{64})$/
+const RESPONSE_SIGN_ENVELOPE_PATTERN = /^v3\.(e\d+)\.([0-9a-f]{64})$/
 
 /** 响应签协商用 `X-Nonce`（32 位小写 hex）；sign-free 请求没有签名器时由请求层补齐。 */
 export function generateResponseSignNonce(): string {
@@ -88,13 +85,13 @@ export function responseSignKidForTimestamp(timestampMs: number): string | null 
 }
 
 export interface ResponseSignEnvelope {
-  readonly version: 'v2' | 'v3'
+  readonly version: 'v3'
   readonly kid: string
   readonly epoch: number
   readonly hmac: string
 }
 
-/** 解析 `X-Response-Sign`：`v2|v3.<e-kid>.<64hex>`；非法返回 null。 */
+/** 解析 `X-Response-Sign`（v3-only）：`v3.<e-kid>.<64hex>`；v2 / 非法信封返回 null（调用方 fail-closed）。 */
 export function parseResponseSignHeader(
   value: string | undefined | null,
 ): ResponseSignEnvelope | null {
@@ -102,11 +99,10 @@ export function parseResponseSignHeader(
   const trimmed = value.trim()
   const matched = RESPONSE_SIGN_ENVELOPE_PATTERN.exec(trimmed)
   if (!matched) return null
-  const version = matched[1] === '3' ? 'v3' : 'v2'
-  const kid = matched[2]!
+  const kid = matched[1]!
   const epoch = responseSignEpochForKid(kid)
   if (epoch === null) return null
-  return { version, kid, epoch, hmac: matched[3]! }
+  return { version: 'v3', kid, epoch, hmac: matched[2]! }
 }
 
 function hexOf(bytes: Uint8Array): string {
@@ -123,28 +119,9 @@ export function sha256HexOfText(text: string): string {
 }
 
 /**
- * 响应签名原文（v2；与 server / 历史 sign-v2 逐字节一致）：
- * `resp-v2\n<len>:<nonce>\n<len>:<status>\n<len>:<bodySha256Hex>\n`。
- */
-export function buildResponseSignRaw(input: {
-  requestNonce: string
-  status: number | string
-  bodySha256Hex: string
-}): string {
-  const nonce = String(input.requestNonce)
-  const status = String(input.status)
-  const bodyHash = String(input.bodySha256Hex)
-  return (
-    `${RESPONSE_SIGN_RAW_PREFIX}\n` +
-    `${utf8ByteLength(nonce)}:${nonce}\n` +
-    `${utf8ByteLength(status)}:${status}\n` +
-    `${utf8ByteLength(bodyHash)}:${bodyHash}\n`
-  )
-}
-
-/**
  * 派生响应签名 key kResp（32 字节）：
  * `HKDF-SHA256(SHA256(base64decode(sessionKey)), UTF8(aesKey), "walnut-reqsign-v2:resp:"+epoch, 32)`。
+ * info 里的 `reqsign-v2` 是历史域名字，不是响应签版本。
  */
 export function deriveSignV2ResponseKey(
   sessionKey: string,

@@ -9,6 +9,8 @@
  * - user-crud 冒烟：root 造/改/查/删用户（断言业务码与列表）。
  */
 import type { DynamicEndpointData, HttpMethod } from './api-types.ts'
+import type { ProtocolP256Key } from './sign-v3.ts'
+import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import * as opaque from '@serenity-kit/opaque'
 import { BACKEND_API_BASE, BACKEND_ORIGIN, readServerStageEnv } from '../../scripts/env.ts'
@@ -22,7 +24,14 @@ import {
   SystemEndpointRoutes,
   WalnutAdminConstAppResponseCode,
 } from './contract.ts'
-import { buildSignV2RequestHeaders } from './sign-v2.ts'
+import {
+  buildPreAuthRegisterPop,
+  buildProtocolSignV3PreRequestHeaders,
+  buildProtocolSignV3RequestHeaders,
+  buildSessionRegisterPop,
+  createProtocolP256Key,
+  signProtocolP256,
+} from './sign-v3.ts'
 import {
   decryptAesKeyEnvelope,
   decryptSignInitialChallenge,
@@ -166,6 +175,27 @@ function readHeader(headers: Record<string, string> | undefined, name: string): 
   return undefined
 }
 
+/** 读 AT payload 的 `sid`（32 hex，v3 会话标识）/ `userId`；解不开 / 缺失返回 null（→ 退回 pk1）。 */
+function readAccessTokenClaims(
+  token: string,
+): { sid: string | null; userId: string | null } | null {
+  const part = token.split('.')[1]
+  if (part === undefined) return null
+  try {
+    const payload = JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as {
+      sid?: unknown
+      userId?: unknown
+    }
+    return {
+      sid:
+        typeof payload.sid === 'string' && /^[0-9a-f]{32}$/.test(payload.sid) ? payload.sid : null,
+      userId: typeof payload.userId === 'string' ? payload.userId : null,
+    }
+  } catch {
+    return null
+  }
+}
+
 export class WalnutProtocolClient {
   private readonly cookies = new Map<string, string>()
   private readonly rsa = generateClientRsaKeyPair()
@@ -174,6 +204,10 @@ export class WalnutProtocolClient {
   private aesKey = ''
   private auth: WalnutAuthTokens | null = null
   private _deviceId = ''
+  /** 设备级 pre-auth key（pk1）：bootstrap 的 challenge/initial 登记；未登录 / MFA-pending 签 v3-pre。 */
+  private preAuthKey: ProtocolP256Key | null = null
+  /** 当前会话级 key（sk1）：登录后首次业务请求前登记；已认证请求签 v3。 */
+  private sessionKeyRecord: { sid: string; key: ProtocolP256Key } | null = null
   /** R4 严格请求信封：服务端 RSA 公钥（`/security/rsa/public-key`）懒取缓存 */
   private serverRsaPubKeyPem: string | null = null
   /** 登录口令：MFA 首绑等敏感操作需要再用旧口令换一次性再认证 ticket */
@@ -233,6 +267,96 @@ export class WalnutProtocolClient {
    */
   clearAuth(): void {
     this.auth = null
+    this.sessionKeyRecord = null
+  }
+
+  /** 设备级 pre-auth key（pk1）：bootstrap 时懒生成；v3-pre 请求用。 */
+  private getPreAuthKey(): ProtocolP256Key {
+    this.preAuthKey ??= createProtocolP256Key('preauth')
+    return this.preAuthKey
+  }
+
+  /**
+   * v3-only 请求签名：已登录且可登记 / 已登记会话 key → v3（sk1）；未登录 / MFA-pending / 尚不可
+   * 登记（如首绑 MFA 前 `mfa_setup=false`，相关 MFA 端点已 SignFree）→ 设备 pk1 的 v3-pre。
+   * 会话 key 在登录后首个已签名请求前懒登记（status → challenge → register；三者 SignFree）。
+   */
+  private async signRequestHeaders(
+    method: HttpMethod,
+    path: string,
+    wireBody: string | null,
+    timestamp: number,
+    nonce: string,
+    ticketId: string | undefined,
+  ): Promise<Record<string, string>> {
+    const common = {
+      method,
+      routePath: path,
+      wireBody,
+      timestamp,
+      nonce,
+      ua: SIGN_USER_AGENT,
+      ...(ticketId === undefined || ticketId === '' ? {} : { ticketId }),
+    }
+    const claims = this.auth === null ? null : readAccessTokenClaims(this.auth.accessToken)
+    if (claims !== null && claims.sid !== null && claims.userId !== null) {
+      const key = await this.ensureSessionKey(claims.sid, claims.userId)
+      if (key !== null) {
+        return buildProtocolSignV3RequestHeaders({ ...common, key, sid: claims.sid })
+      }
+    }
+    return buildProtocolSignV3PreRequestHeaders({
+      ...common,
+      key: this.getPreAuthKey(),
+      deviceId: this._deviceId,
+    })
+  }
+
+  /** 懒登记会话 P-256 key（sk1）；返回 null = 当前不可登记（MFA-pending / 已有 active 等）。 */
+  private async ensureSessionKey(sid: string, userId: string): Promise<ProtocolP256Key | null> {
+    if (this.sessionKeyRecord?.sid === sid) return this.sessionKeyRecord.key
+    if (this.auth === null) return null
+    const authHeaders = { [RequestHeaders.AUTHORIZATION]: `Bearer ${this.auth.accessToken}` }
+    const status = await this.request<{
+      key: { state: string }
+      registration: { allowed: boolean; reason: string }
+    }>('GET', AuthRoutes.SESSION_KEY_STATUS, { sign: false, headers: authHeaders })
+    if (status.data.registration.allowed !== true) return null
+
+    const key = createProtocolP256Key('session')
+    const challenge = await this.request<{
+      challengeId: string
+      challenge: string
+      issuedAt: number
+      expiresAt: number
+    }>('POST', AuthRoutes.SESSION_KEY_CHALLENGE, {
+      sign: false,
+      headers: authHeaders,
+      body: { purpose: 'register' },
+    })
+    const raw = buildSessionRegisterPop({
+      sid,
+      userId,
+      deviceId: this._deviceId,
+      key,
+      challengeId: challenge.data.challengeId,
+      challenge: challenge.data.challenge,
+      issuedAt: challenge.data.issuedAt ?? challenge.data.expiresAt - 120_000,
+      expiresAt: challenge.data.expiresAt,
+    })
+    await this.request('POST', AuthRoutes.SESSION_KEY_REGISTER, {
+      sign: false,
+      headers: authHeaders,
+      body: {
+        challengeId: challenge.data.challengeId,
+        kid: key.kid,
+        alg: 'ES256',
+        publicKey: key.spki,
+        signature: signProtocolP256(key, raw),
+      },
+    })
+    this.sessionKeyRecord = { sid, key }
+    return key
   }
 
   /** 裸 fetch（不带签名头）。XFF / UA 等完全由调用方决定 */
@@ -339,28 +463,21 @@ export class WalnutProtocolClient {
     }
 
     if (options.sign !== false) {
-      if (this.aesKey === '') {
-        throw new Error('[e2e/protocol] 握手未完成：缺 aesKey（先调 bootstrap()）')
-      }
-
       const timestamp = Date.now()
       const nonce = generateNonce()
       const ticketId = readHeader(options.headers, RequestHeaders.SIGN_TICKET)
-      const signed = buildSignV2RequestHeaders({
+      const signed = await this.signRequestHeaders(
         method,
-        routePath: path,
+        path,
         wireBody,
         timestamp,
         nonce,
-        aesKey: this.aesKey,
-        sessionKey: this.auth?.sessionKey ?? null,
-        ...(ticketId === undefined || ticketId === '' ? {} : { ticketId }),
-        ua: SIGN_USER_AGENT,
-      })
-      headers[RequestHeaders.SIGN_VERSION] = signed.headers['X-Sign-Version']
-      headers[RequestHeaders.SIGN] = signed.headers['X-Sign']
-      headers[RequestHeaders.TIMESTAMP] = signed.headers['X-Timestamp']
-      headers[RequestHeaders.NONCE] = signed.headers['X-Nonce']
+        ticketId,
+      )
+      headers[RequestHeaders.SIGN_VERSION] = signed['X-Sign-Version']!
+      headers[RequestHeaders.SIGN] = signed['X-Sign']!
+      headers[RequestHeaders.TIMESTAMP] = signed['X-Timestamp']!
+      headers[RequestHeaders.NONCE] = signed['X-Nonce']!
     }
 
     if (this.cookies.size > 0) {
@@ -629,11 +746,25 @@ export class WalnutProtocolClient {
     // 2. CAP：challenge → 本地 PoW 求解 → redeem（服务端种 CAPJS_TOKEN cookie）
     await this.refreshCapToken()
 
-    // 3. 签名握手（R2 PoP）：challenge → 私钥解 nonce → initial 登记公钥 → aes-key 取信封
-    const signChallenge = await this.request<{ challengeId: string; challenge: string }>(
-      'POST',
-      SecurityRoutes.SIGN_CHALLENGE,
-      { sign: false, body: { rsaPubKey: this.rsa.publicKeyPem, force: false } },
+    // 3. 签名握手（R2 PoP）+ 设备级 P-256 pre-auth key（pk1）登记（Sign v3-pre 的 key）。
+    //    challenge 绑定 preAuthKey；initial 带 preAuthKey 的 P-256 PoP（canonical 用 sign-sdk 同源实现）。
+    const preAuthKey = this.getPreAuthKey()
+    const signChallenge = await this.request<{
+      challengeId: string
+      challenge: string
+      issuedAt: number
+      expiresAt: number
+    }>('POST', SecurityRoutes.SIGN_CHALLENGE, {
+      sign: false,
+      body: {
+        rsaPubKey: this.rsa.publicKeyPem,
+        force: false,
+        preAuthKey: { kid: preAuthKey.kid, alg: 'ES256', publicKey: preAuthKey.spki },
+      },
+    })
+    const signNonce = decryptSignInitialChallenge(
+      this.rsa.privateKeyPem,
+      signChallenge.data.challenge,
     )
     await this.request('POST', SecurityRoutes.SIGN_INITIAL, {
       sign: false,
@@ -641,7 +772,23 @@ export class WalnutProtocolClient {
         rsaPubKey: this.rsa.publicKeyPem,
         force: false,
         challengeId: signChallenge.data.challengeId,
-        nonce: decryptSignInitialChallenge(this.rsa.privateKeyPem, signChallenge.data.challenge),
+        nonce: signNonce,
+        preAuthKey: {
+          kid: preAuthKey.kid,
+          alg: 'ES256',
+          publicKey: preAuthKey.spki,
+          signature: signProtocolP256(
+            preAuthKey,
+            buildPreAuthRegisterPop({
+              deviceId: this._deviceId,
+              key: preAuthKey,
+              challengeId: signChallenge.data.challengeId,
+              nonce: signNonce,
+              issuedAt: signChallenge.data.issuedAt ?? signChallenge.data.expiresAt - 120_000,
+              expiresAt: signChallenge.data.expiresAt,
+            }),
+          ),
+        },
       },
     })
     const aesKeyBody = await this.request('POST', SecurityRoutes.SIGN_AES_KEY, { sign: false })
@@ -719,6 +866,7 @@ export class WalnutProtocolClient {
     )
 
     this.auth = { accessToken: finish.data.accessToken, sessionKey: finish.data.sessionKey }
+    this.sessionKeyRecord = null
     this.credential = { userName, password }
     return this.auth
   }

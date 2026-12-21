@@ -1,8 +1,7 @@
 import type { P256PrivateKeyInput } from '@walnut/crypto-sdk/p256'
-import type { SessionKeyHealPort, SignVersionFallbackPort } from '@walnut/request/types'
+import type { SessionKeyHealPort } from '@walnut/request/types'
 import type {
   SessionKeyManager,
-  SessionKeySignVersions,
   SessionKeyStatus,
   SessionKeyTransportPort,
   StoredSessionKey,
@@ -32,24 +31,18 @@ import { decodeAccessTokenPayload } from '@/utils/auth/session-realm'
 
 /**
  * admin / desktop Sign v3（每会话 P-256 / ES256）组合根（ADR 0055 / Round12）：
- * - manager（WebCrypto provider、IDB `session-key-v1:<sid>`、`/auth/session-key/*` transport、Web Locks）。
- * - 登录 / MFA 后 `prepareAdminSessionKeyAfterAuth()`：status → ensureRegistered；MFA 未完成由服务端
- *   MFA guard 拒绝（40114/40115）→ 跳过、MFA 后再试；终态清会话回登录；非终态继续 v2（40125 heal）。
- * - 40125/40129 端口；登出 best-effort revoke + 本地清；40127 仅非 rotation 终态清 key。
- * - 选版在 `session-key-signer.ts`（含 pre-auth `v3-pre`）；生命周期 rotate/challenge/revoke 由
- *   `signAdminSessionKeyLifecycleRequest` 预签（避免 rotate 持锁时 signer reconcile 死锁）。
+ * - manager（WebCrypto、IDB `session-key-v1:<sid>`、`/auth/session-key/*` transport、Web Locks）；
+ * - 登录 / MFA 后 status → ensureRegistered；MFA-pending（`mfa_pending`）→ 记 pending、MFA 后再试；
+ *   终态清会话回登录；40125 heal 端口；登出 best-effort revoke + 本地清；
+ * - **请求签 v3-only**：已登录恒 v3（sk1），未登录 / MFA-pending 用设备 `pk1-` 的 v3-pre。
+ * - rotate / challenge / revoke 由 `signAdminSessionKeyLifecycleRequest` 预签（防同锁死锁）。
  * LINK: apps/docs/src/zh-CN/content/adr/0055-session-p256-v3-request-signing.md
  */
 
 export type AdminSessionKeyLoginOutcome = 'active' | 'skipped' | 'relogin'
 
 /** 会话级状态（按 sid；换会话 / 清理即删）。 */
-const suppressedV2Sids = new Set<string>()
-const signVersionsBySid = new Map<string, SessionKeySignVersions>()
-/** 未登录 v3-pre 粘性回退 v2（`SIGN_V3_MODE=off` 的 40129；页面生命周期内记住）。 */
-let preAuthV3Suppressed = false
-/** 40112 回退的 status 探针计数：期间 status 请求用静默 policy（旧服务端 404 不弹 toast）。 */
-let quietStatusProbeCount = 0
+const pendingMfaSids = new Set<string>()
 
 /* -------------------------------------------------------------------------- */
 /* manager 单例                                                                */
@@ -163,7 +156,7 @@ export function createAdminSessionKeyTransport(
         (await (signed === null ? sessionKeyRevokeAPI() : sessionKeyRevokeAPI(signed))) === true
       )
     },
-    status: () => sessionKeyStatusAPI(quietStatusProbeCount > 0 ? { quiet: true } : {}),
+    status: () => sessionKeyStatusAPI(),
   }
 }
 
@@ -231,41 +224,16 @@ export function isMfaGateRejection(error: unknown): boolean {
   return code === Code.UNAUTHORIZED_MFA_REQUIRED || code === Code.UNAUTHORIZED_MFA_VERIFY_FAILED
 }
 
-/** 本会话是否已粘性回退 v2（40129 / status 明确不支持 v3）。 */
-export function isAdminV3Suppressed(sid: string): boolean {
-  return suppressedV2Sids.has(sid)
-}
-
-/** 未登录 v3-pre 是否已粘性回退 v2（40129；admin 固定 auto）。 */
-export function isAdminPreAuthV3Suppressed(): boolean {
-  return preAuthV3Suppressed
-}
-
-export function getAdminSignVersions(sid: string): SessionKeySignVersions | null {
-  return signVersionsBySid.get(sid) ?? null
-}
-
-function supportsV3(capabilities: SessionKeySignVersions): boolean {
-  return (
-    capabilities.mode !== 'off' &&
-    Array.isArray(capabilities.accepted) &&
-    capabilities.accepted.includes(3)
-  )
-}
-
-function applySignVersions(sid: string, capabilities: SessionKeySignVersions): void {
-  signVersionsBySid.set(sid, capabilities)
-  if (supportsV3(capabilities)) suppressedV2Sids.delete(sid)
-  else suppressedV2Sids.add(sid)
+/** 本会话是否处于 MFA-pending（AT 已发、MFA 未完成 / 未登记 sk1）：期间用 `pk1-` 走 v3-pre。 */
+export function isAdminMfaPending(sid: string): boolean {
+  return pendingMfaSids.has(sid)
 }
 
 function forgetSessionKeyState(sid: string | null): void {
   if (sid !== null) {
-    suppressedV2Sids.delete(sid)
-    signVersionsBySid.delete(sid)
+    pendingMfaSids.delete(sid)
   } else {
-    suppressedV2Sids.clear()
-    signVersionsBySid.clear()
+    pendingMfaSids.clear()
   }
 }
 
@@ -311,8 +279,8 @@ async function forceReloginAfterSessionKeyLoss(): Promise<void> {
 
 /**
  * 登录完成（含 MFA / 同 sid 换 AT）后登记会话 key：status 能力 → `ensureRegistered(sid)`。
- * 返回 `active`（v3 可用）/ `skipped`（MFA-pending、v3 off、非终态失败 → v2 继续）/
- * `relogin`（non-fresh / already_registered / key-lost / revoked → 已清会话回登录）。
+ * 返回 `active`（v3 可用）/ `skipped`（MFA-pending 或非终态失败；pending 期间客户端改用 v3-pre）/
+ * `relogin`（non-fresh / key-lost / revoked → 已清会话回登录）。
  */
 export async function prepareAdminSessionKeyAfterAuth(
   accessToken?: string | null,
@@ -329,22 +297,28 @@ export async function prepareAdminSessionKeyAfterAuth(
 
   const manager = await getAdminSessionKeyManagerOrNull()
   if (manager === null) {
-    console.warn('[session-key] manager unavailable; keep v2 for this login')
+    console.warn('[session-key] manager unavailable; v3 session key cannot be registered')
     return 'skipped'
   }
 
   try {
     const status: SessionKeyStatus = await manager.status(sid)
-    applySignVersions(sid, status.signVersions)
-    if (!supportsV3(status.signVersions)) return 'skipped'
-
-    // 不可登记会话（MFA-pending 等）：status 是 MFAFree 只读端点，预检 allowed=false（fresh + state
-    // none + verified cache 未命中）→ 不能继续 ensure：challenge/register 仍受 MFA guard，40115 会触发
-    // 全局 MFA 路由 + profile 40115 force replace 取消 mfa 页请求（登录死锁）；MFA 后再进即登记。
-    if (status.key.state === 'none' && status.registration?.allowed === false) return 'skipped'
+    // MFA-pending：status 是 MFAFree 只读端点，预检 `allowed=false` 且 `reason='mfa_pending'`
+    //（fresh + state none + verified cache 未命中）。此时不能 ensure（challenge/register 受 MFA guard），
+    // 记为 pending → 后续请求用设备级 pk1 的 v3-pre 完成 MFA 收尾；MFA 后再次进入本函数登记 sk1。
+    if (status.key.state === 'none' && status.registration?.allowed === false) {
+      if (status.registration.reason === 'mfa_pending') {
+        pendingMfaSids.add(sid)
+        return 'skipped'
+      }
+      // state none 且不可登记（非 fresh / 其它）→ 无法建立 sk1（v3-only 无 v2 回退）→ 清会话重登。
+      pendingMfaSids.delete(sid)
+      if (readCurrentSessionKeySid() === sid) await forceReloginAfterSessionKeyLoss()
+      return 'relogin'
+    }
 
     await manager.ensureRegistered(sid)
-    suppressedV2Sids.delete(sid)
+    pendingMfaSids.delete(sid)
     // 清掉旧会话 / 换号遗留的本地记录（只保留当前 sid；不误删其它标签页当前会话的 key）。
     try {
       await manager.clearAllExcept(sid)
@@ -354,7 +328,10 @@ export async function prepareAdminSessionKeyAfterAuth(
     return 'active'
   } catch (error) {
     // 服务端 MFA guard 拒绝（MFA 未完成 / 设备待验证）：不登记、不清会话；等 MFA 完成后再进入。
-    if (isMfaGateRejection(error)) return 'skipped'
+    if (isMfaGateRejection(error)) {
+      pendingMfaSids.add(sid)
+      return 'skipped'
+    }
     if (isTerminalSessionKeyError(error)) {
       console.warn('[session-key] registration rejected; re-login required', {
         ...(isSessionKeyError(error)
@@ -365,11 +342,7 @@ export async function prepareAdminSessionKeyAfterAuth(
       if (readCurrentSessionKeySid() === sid) await forceReloginAfterSessionKeyLoss()
       return 'relogin'
     }
-    if (isSessionKeyError(error) && error.code === 'sign-version-unsupported') {
-      suppressedV2Sids.add(sid)
-      return 'skipped'
-    }
-    console.warn('[session-key] registration failed (non-terminal); continue with v2', {
+    console.warn('[session-key] registration failed (non-terminal); v3-only (no v2 fallback)', {
       ...(isSessionKeyError(error)
         ? { code: error.code, reason: error.reason, serverCode: error.serverCode }
         : {}),
@@ -379,7 +352,7 @@ export async function prepareAdminSessionKeyAfterAuth(
 }
 
 /* -------------------------------------------------------------------------- */
-/* 40125 / 40129 端口                                                          */
+/* 40125 端口                                                                  */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -393,11 +366,10 @@ export function createAdminSessionKeyHealPort(): SessionKeyHealPort {
       if (sid === null) {
         // 未登录 40125（preauth_key_required / v3_required）：走设备级 `pk1-` 重登记
         //（RSA PoP `/sign/challenge` + `/initial` 的 preAuthKey；不需要 AT / fresh-login），
-        // 成功后解除 40129 粘性回退并让请求层重放（signer 重新签 v3-pre）。
+        // 成功后让请求层重放（signer 重新签 v3-pre）。
         try {
           const { useAppStoreSecurity } = await import('@/store/modules/app/app-security')
           await useAppStoreSecurity().ensurePreAuthKeyRegistered()
-          preAuthV3Suppressed = false
           return
         } catch (error) {
           throw error instanceof Error ? error : new Error('[admin] pre-auth P-256 key 登记失败')
@@ -409,7 +381,7 @@ export function createAdminSessionKeyHealPort(): SessionKeyHealPort {
       }
       try {
         await manager.ensureRegistered(sid)
-        suppressedV2Sids.delete(sid)
+        pendingMfaSids.delete(sid)
       } catch (error) {
         if (isTerminalSessionKeyError(error)) {
           if (readCurrentSessionKeySid() === sid) await forceReloginAfterSessionKeyLoss()
@@ -420,78 +392,11 @@ export function createAdminSessionKeyHealPort(): SessionKeyHealPort {
   }
 }
 
-/**
- * 40129 `signVersionFallback` 端口：仅 `auto`（admin 固定）且服务端 status 明确
- * 仍接受 v2、非 required 时，粘性切回 v2 并允许重放一次。40129 已由服务端明确告知 v3
- * 不可用，不会形成「v3 验签失败 → 静默降级」。
- */
-export async function fallbackAdminSignVersionToV2(
-  context: { code?: number; meta?: Record<string, unknown> } = {},
-): Promise<boolean> {
-  const sid = readCurrentSessionKeySid()
-  if (sid === null) {
-    // 未登录 40129 只来自 `SIGN_V3_MODE=off`（服务端明确 v3 不可用）；admin 固定 auto →
-    // 粘性切回匿名 v2 并允许重放一次；后续请求直接 v2（页面生命周期内不再发 v3-pre）。
-    preAuthV3Suppressed = true
-    return true
-  }
-  // V3R-06：v3/v3-pre 请求收到 40112 —— 旧服务端不识别 v3；auto 下切 v2。旧服务端可能没有
-  // `/auth/session-key/status`（404/网络/业务错误）→ status 查不到也允许回退；40129 仍要求
-  // status 明确 offline。
-  const unsupported40112 = context.code === Code.UNAUTHORIZED_INVALID_SIGNATURE
-  const manager = await getAdminSessionKeyManagerOrNull()
-  if (manager === null) {
-    if (unsupported40112) {
-      suppressedV2Sids.add(sid)
-      return true
-    }
-    return false
-  }
-  const wasSuppressed = suppressedV2Sids.has(sid)
-  // status 探针本身必须走 v2：旧服务端对任何 v3 请求（含 status）都回 40112；若探针仍用 v3
-  // → 再次进入 signVersionFallback → 又调 status → 递归。status 是 SignFree，v2 探测在新旧
-  // 服务端都成立；探测结束若未切换/未确认则恢复原抑制状态（不把 required 误记成已回退）。
-  suppressedV2Sids.add(sid)
-  if (unsupported40112) quietStatusProbeCount += 1
-  try {
-    try {
-      const status = await manager.status(sid)
-      const capabilities = status.signVersions
-      applySignVersions(sid, capabilities)
-      if (capabilities.required === true || capabilities.mode === 'required') {
-        if (!wasSuppressed) suppressedV2Sids.delete(sid)
-        return false
-      }
-      if (!Array.isArray(capabilities.accepted) || !capabilities.accepted.includes(2)) {
-        if (!wasSuppressed) suppressedV2Sids.delete(sid)
-        return false
-      }
-      // status=prefer 时 applySignVersions 会按「支持 v3」清掉抑制；回退决定是切 v2，重新置上。
-      suppressedV2Sids.add(sid)
-      return true
-    } catch {
-      if (unsupported40112) {
-        return true
-      }
-      if (!wasSuppressed) suppressedV2Sids.delete(sid)
-      return false
-    }
-  } finally {
-    if (unsupported40112) quietStatusProbeCount -= 1
-  }
-}
-
-export function createAdminSignVersionFallbackPort(): SignVersionFallbackPort {
-  return { fallbackToV2: (context) => fallbackAdminSignVersionToV2(context) }
-}
-
 export function createAdminSessionKeyPorts(): {
   sessionKeyHeal: SessionKeyHealPort
-  signVersionFallback: SignVersionFallbackPort
 } {
   return {
     sessionKeyHeal: createAdminSessionKeyHealPort(),
-    signVersionFallback: createAdminSignVersionFallbackPort(),
   }
 }
 
@@ -560,7 +465,11 @@ export function setAdminSessionKeyManagerForTests(
 export function resetAdminSessionKeyRuntimeForTests(): void {
   managerOverride = undefined
   managerPromise = null
-  suppressedV2Sids.clear()
-  signVersionsBySid.clear()
-  preAuthV3Suppressed = false
+  pendingMfaSids.clear()
+}
+
+/** 单测：设置 / 清除 MFA-pending sid（生产由 `prepareAdminSessionKeyAfterAuth` 维护）。 */
+export function setAdminMfaPendingForTests(sid: string, pending: boolean): void {
+  if (pending) pendingMfaSids.add(sid)
+  else pendingMfaSids.delete(sid)
 }

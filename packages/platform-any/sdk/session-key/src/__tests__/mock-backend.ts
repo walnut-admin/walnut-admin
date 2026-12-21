@@ -16,7 +16,6 @@ import type {
   SessionKeySignVersions,
   SessionKeyStatus,
   SessionKeyTransportPort,
-  SignV3Mode,
 } from '../types'
 import { verifyP256Sha256 } from '@walnut/crypto-sdk/p256'
 import {
@@ -62,7 +61,6 @@ export interface MockServerOptions {
   now?: () => number
   /** 默认 now + 5 分钟；传 0 可模拟非 fresh-login。 */
   freshLoginUntil?: number
-  mode?: SignV3Mode
   /** 已 revoked 时 revoke 是抛 40127（测试幂等分支）还是返回 true。 */
   revokedRevokeThrows?: boolean
 }
@@ -98,7 +96,6 @@ export function createMockSessionKeyServer(options: MockServerOptions): MockSess
   const deviceId = options.deviceId ?? 'device-1'
   const now = options.now ?? Date.now
   const freshLoginUntil = options.freshLoginUntil ?? now() + 300_000
-  const mode = options.mode ?? 'prefer'
 
   const server: MockServerState = {
     state: 'none',
@@ -140,13 +137,7 @@ export function createMockSessionKeyServer(options: MockServerOptions): MockSess
   }
 
   function signVersions(): SessionKeySignVersions {
-    const accepted: readonly (2 | 3)[] = mode === 'off' ? [2] : mode === 'required' ? [3] : [2, 3]
-    return {
-      mode,
-      accepted,
-      recommended: mode === 'prefer' || mode === 'required' ? 3 : 2,
-      required: mode === 'required',
-    }
+    return { accepted: [3], recommended: 3, required: true }
   }
 
   function registration(): SessionKeyStatus['registration'] {

@@ -1,6 +1,6 @@
 /**
  * `@walnut/sign-sdk` 根入口 — 公共协议类型 / 协议入口（= `./protocol` 的公开面）。
- * 请求签在 `./request`；响应签在 `./response`；协议在 `./protocol`（v2 canonical 委托
+ * 请求签 v3 / v3-pre 在 `./protocol`（`/request` 的 v2 请求签已删除）；响应签在 `./response`；协议在 `./protocol`（v2 canonical 委托
  * `@walnut/utils/sign-raw`，v3 / v3-pre / PoP / nonce / UA 在本包）；密码学原语在 `@walnut/crypto-sdk`。
  * 根 barrel 不导出 v1 / native / request-signer / browser-session / exportKey / HMAC / HKDF；
  * 子路径 `./browser` `./native` `./hmac` `./nonce` `./sign-raw` 已删除。

@@ -395,7 +395,10 @@ describe('mobile V3R-02 · rotate 跨层（真实 runtime + SDK manager + 真实
             previousKid: retiring?.kid ?? null,
             previousRetireAt: retiring?.retireAt ?? null,
           },
-          registration: { allowed: false, reason: 'already_registered' },
+          registration:
+            state.active === null
+              ? { allowed: true, reason: 'fresh_login_ok' }
+              : { allowed: false, reason: 'already_registered' },
           signVersions: capability(),
         })
         return
@@ -532,10 +535,6 @@ describe('mobile V3R-02 · rotate 跨层（真实 runtime + SDK manager + 真实
       },
       peekSignMaterial: () => material,
       invalidateSignMaterial: async () => undefined,
-      sign: async () => {
-        // 本测试只走 v3；若 v2 signer 被调用说明选路错了，直接抛错。
-        throw new Error('unexpected v2 signer call in rotate test')
-      },
       recoverCrypto: async () => false,
     }
     const cleared: string[] = []

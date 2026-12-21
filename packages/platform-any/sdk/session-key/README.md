@@ -31,7 +31,7 @@
 - 不拥有 auth 会话 / 登录 / OPAQUE / CAP / MFA / refresh 单飞 / 会话状态机（由 `@walnut/auth-sdk` 负责）。
 - 不发 HTTP、不重试业务请求、不做 `code-policy`（40125/40126/40127/40128/40129 的恢复动作归
   `@walnut/request` / 组合根；SDK 只在 40128 上换 challenge 重试一次）。
-- 不做响应签（仍是 HMAC `kResp` / v2 `X-Response-Sign`）、不做设备 RSA / R2-B、不做 UI。
+- 不做响应签（响应签在 `@walnut/request` + `@walnut/sign-sdk/response`，**v3-only**：`X-Response-Sign: v3.<e-kid>.<hmac>`，HMAC `kResp` / `kRespDevice`）、不做设备 RSA / R2-B、不做 UI。
 - 不读 AT / RT / `sessionKey` / `aesKey` / `exportKey`，不派生密钥；keypair 由注入 provider 的 CSPRNG 生成。
 - 不持久化私钥：`material` 是平台不透明句柄，SDK 不序列化、不打印、不检查其内部格式。
 

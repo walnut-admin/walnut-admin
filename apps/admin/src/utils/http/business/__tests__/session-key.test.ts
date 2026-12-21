@@ -6,10 +6,7 @@ import { getAccessTokenRef } from '@/store/modules/user/access-token'
 import {
   clearAdminSessionKeyAfterSessionEnd,
   createAdminSessionKeyHealPort,
-  fallbackAdminSignVersionToV2,
-  getAdminSignVersions,
-  isAdminPreAuthV3Suppressed,
-  isAdminV3Suppressed,
+  isAdminMfaPending,
   isMfaGateRejection,
   isTerminalSessionKeyError,
   prepareAdminSessionKeyAfterAuth,
@@ -31,10 +28,10 @@ vi.mock('@/store/modules/app/app-security', () => ({
 
 /**
  * admin 会话 P-256 生命周期组合根（manager 注入替身；不触网 / 无需真实 IDB）：
- * - sid 从 AT 解出；MFA 是否完成由服务端 MFA guard 裁决（不再用 AT `mfaVerified` 设备信任预判，V3R-01）；
- * - 登录后 status 能力判断 + ensureRegistered；off → 跳过并粘性 v2；
- * - fresh-login / 丢钥等终态 → relogin；非终态 → 跳过不阻断登录；
- * - 40125 heal 端口、40129 fallback（off→v2；required→拒绝）、登出 revoke+clear、clearAll。
+ * - sid 从 AT 解出；MFA 是否完成由服务端 MFA guard / status 裁决（不用 AT `mfaVerified` 预判）；
+ * - **请求签 v3-only**：登录后 status → ensureRegistered；MFA-pending（reason=mfa_pending）→ skipped
+ *   并标记 pending（期间用 pk1 / v3-pre）；非 fresh → relogin；无 40129 / v2 / fallback 端口；
+ * - 40125 heal 端口、登出 revoke+clear、clearAll、终态判定。
  */
 
 const SID = '0123456789abcdef0123456789abcdef'
@@ -49,48 +46,43 @@ function jwt(payload: Record<string, unknown>): string {
 const TOKEN = jwt({ sid: SID, userId: 'user-1', mfaSetup: false, mfaVerified: true })
 
 function statusOf(
-  mode: SessionKeyStatus['signVersions']['mode'],
-  overrides: Partial<SessionKeyStatus['signVersions']> = {},
+  overrides: {
+    state?: SessionKeyStatus['key']['state']
+    allowed?: boolean
+    reason?: string
+  } = {},
 ): SessionKeyStatus {
-  const accepted: SessionKeyStatus['signVersions']['accepted'] =
-    mode === 'off' ? [2] : mode === 'required' ? [3] : [2, 3]
+  const state = overrides.state ?? 'none'
+  const allowed = overrides.allowed ?? state === 'none'
+  const reason =
+    overrides.reason ??
+    (state === 'active'
+      ? 'already_registered'
+      : state === 'revoked'
+        ? 'key_state_revoked'
+        : allowed
+          ? 'fresh_login_ok'
+          : 'register_not_fresh')
   return {
     key: {
-      state: 'none',
-      activeKid: null,
-      alg: null,
-      registeredAt: null,
+      state,
+      activeKid: state === 'active' ? KID : null,
+      alg: state === 'active' ? 'ES256' : null,
+      registeredAt: state === 'active' ? Date.now() : null,
       previousKid: null,
       previousRetireAt: null,
     },
-    registration: {
-      allowed: mode !== 'off',
-      reason: mode === 'off' ? 'v3_disabled' : 'fresh_login_ok',
-    },
-    signVersions: {
-      mode,
-      accepted,
-      recommended: mode === 'off' ? 2 : 3,
-      required: mode === 'required',
-      ...overrides,
-    },
+    registration: { allowed, reason },
+    signVersions: { accepted: [3], recommended: 3, required: true },
   }
 }
 
-/** MFA-pending（或其它不可登记）会话的 status：只读可读，但 registration.allowed=false。 */
-function pendingStatusOf(
-  mode: Exclude<SessionKeyStatus['signVersions']['mode'], 'observe'>,
-): SessionKeyStatus {
-  return {
-    ...statusOf(mode),
-    registration: {
-      allowed: false,
-      reason: mode === 'off' ? 'v3_disabled' : 'register_not_fresh',
-    },
-  }
+/** MFA-pending 会话的 status：只读可读，但 registration.allowed=false 且 reason=mfa_pending。 */
+function pendingStatus(): SessionKeyStatus {
+  return statusOf({ state: 'none', allowed: false, reason: 'mfa_pending' })
 }
 
-function createFakeManager(status: SessionKeyStatus | Error = statusOf('prefer')) {
+function createFakeManager(status: SessionKeyStatus | Error = statusOf()) {
   const ensureRegistered = vi.fn(async (sid: string) => ({
     sid,
     kid: KID,
@@ -153,26 +145,24 @@ describe('sid / MFA gate 判定', () => {
   })
 })
 
-describe('prepareAdminSessionKeyAfterAuth：登录 / MFA 完成后登记', () => {
-  it('prefer：status → ensureRegistered → active（后续请求可走 v3）', async () => {
-    const fake = createFakeManager(statusOf('prefer'))
+describe('prepareAdminSessionKeyAfterAuth：登录 / MFA 完成后登记（v3-only）', () => {
+  it('fresh：status → ensureRegistered → active；不置 pending', async () => {
+    const fake = createFakeManager(statusOf())
     setAdminSessionKeyManagerForTests(fake.manager)
 
     await expect(prepareAdminSessionKeyAfterAuth(TOKEN)).resolves.toBe('active')
     expect(fake.statusFn).toHaveBeenCalledExactlyOnceWith(SID)
     expect(fake.ensureRegistered).toHaveBeenCalledExactlyOnceWith(SID)
-    expect(isAdminV3Suppressed(SID)).toBe(false)
-    expect(getAdminSignVersions(SID)?.mode).toBe('prefer')
+    expect(isAdminMfaPending(SID)).toBe(false)
   })
 
   it('服务端 MFA guard 拒绝 status（MFA 未完成 40115）→ skipped、不 ensure；MFA 完成后再次进入才登记', async () => {
-    const fake = createFakeManager(statusOf('prefer'))
+    const fake = createFakeManager(statusOf())
     setAdminSessionKeyManagerForTests(fake.manager)
     const pending = jwt({ sid: SID, mfaSetup: true, mfaVerified: false })
     fake.statusFn.mockRejectedValueOnce(Object.assign(new Error('MFA Verified'), { code: 40115 }))
 
     await expect(prepareAdminSessionKeyAfterAuth(pending)).resolves.toBe('skipped')
-    // 不再按 AT claims 预判：仍先问服务端 status，由 MFA guard 拒绝后放弃本次登记。
     expect(fake.statusFn).toHaveBeenCalledExactlyOnceWith(SID)
     expect(fake.ensureRegistered).not.toHaveBeenCalled()
 
@@ -182,77 +172,61 @@ describe('prepareAdminSessionKeyAfterAuth：登录 / MFA 完成后登记', () =>
   })
 
   it('post-MFA 不可信设备（mfaSetup=true, mfaVerified=false）→ 不跳过：status → ensure → active（V3R-01）', async () => {
-    const fake = createFakeManager(statusOf('required'))
+    const fake = createFakeManager(statusOf())
     setAdminSessionKeyManagerForTests(fake.manager)
-    // mfaVerified=false 在 AT 里实为 isTrusted=false（设备不受信）；MFA 已完成（服务端 cache 命中）。
     const untrustedAfterMfa = jwt({ sid: SID, mfaSetup: true, mfaVerified: false })
     await expect(prepareAdminSessionKeyAfterAuth(untrustedAfterMfa)).resolves.toBe('active')
     expect(fake.statusFn).toHaveBeenCalledExactlyOnceWith(SID)
     expect(fake.ensureRegistered).toHaveBeenCalledExactlyOnceWith(SID)
   })
 
-  it('mfa-pending：status=20000 且 registration.allowed=false → skipped、不 ensure（不发 challenge 40115 触发路由）；MFA 后 allowed=true → active', async () => {
-    for (const mode of ['prefer', 'required'] as const) {
-      resetAdminSessionKeyRuntimeForTests()
-      const fake = createFakeManager(pendingStatusOf(mode))
-      setAdminSessionKeyManagerForTests(fake.manager)
-      const pending = jwt({ sid: SID, mfaSetup: true, mfaVerified: false })
-
-      await expect(prepareAdminSessionKeyAfterAuth(pending)).resolves.toBe('skipped')
-      expect(fake.statusFn).toHaveBeenCalledExactlyOnceWith(SID)
-      expect(fake.ensureRegistered).not.toHaveBeenCalled()
-
-      // MFA 完成（verified cache 命中）：status registration.allowed=true → ensure → active。
-      fake.statusFn.mockResolvedValueOnce(statusOf(mode))
-      await expect(prepareAdminSessionKeyAfterAuth(pending)).resolves.toBe('active')
-      expect(fake.ensureRegistered).toHaveBeenCalledExactlyOnceWith(SID)
-    }
-  })
-
-  it('off + MFA-pending：status 可读（MFAFree）但 supportsV3=false → skipped、不 ensure', async () => {
-    const fake = createFakeManager(pendingStatusOf('off'))
+  it('mfa-pending：status 报 mfa_pending → skipped、不 ensure、标记 pending；MFA 后 allowed=true → active 并清除 pending', async () => {
+    const fake = createFakeManager(pendingStatus())
     setAdminSessionKeyManagerForTests(fake.manager)
     const pending = jwt({ sid: SID, mfaSetup: true, mfaVerified: false })
+
     await expect(prepareAdminSessionKeyAfterAuth(pending)).resolves.toBe('skipped')
     expect(fake.statusFn).toHaveBeenCalledExactlyOnceWith(SID)
     expect(fake.ensureRegistered).not.toHaveBeenCalled()
-    expect(isAdminV3Suppressed(SID)).toBe(true)
+    // pending 期间 signer 用 pk1 / v3-pre（不尝试登记 sk1）。
+    expect(isAdminMfaPending(SID)).toBe(true)
+
+    // MFA 完成（verified cache 命中）：status registration.allowed=true → ensure → active。
+    fake.statusFn.mockResolvedValueOnce(statusOf())
+    await expect(prepareAdminSessionKeyAfterAuth(pending)).resolves.toBe('active')
+    expect(fake.ensureRegistered).toHaveBeenCalledExactlyOnceWith(SID)
+    expect(isAdminMfaPending(SID)).toBe(false)
+  })
+
+  it('state none 且非 pending / 不可登记（register_not_fresh）→ relogin（v3-only 无 v2 回退）', async () => {
+    const fake = createFakeManager(statusOf({ state: 'none', allowed: false }))
+    setAdminSessionKeyManagerForTests(fake.manager)
+
+    await expect(prepareAdminSessionKeyAfterAuth(TOKEN)).resolves.toBe('relogin')
+    expect(fake.ensureRegistered).not.toHaveBeenCalled()
+    expect(isAdminMfaPending(SID)).toBe(false)
   })
 
   it('已登记 active（allowed=false already_registered）仍 ensure（不误跳过已有 key 的会话）', async () => {
-    const base = statusOf('prefer')
-    const activeStatus: SessionKeyStatus = {
-      ...base,
-      key: { ...base.key, state: 'active', activeKid: KID, alg: 'ES256' },
-      registration: { allowed: false, reason: 'already_registered' },
-    }
+    const activeStatus = statusOf({ state: 'active', allowed: false })
     const fake = createFakeManager(activeStatus)
     setAdminSessionKeyManagerForTests(fake.manager)
     await expect(prepareAdminSessionKeyAfterAuth(TOKEN)).resolves.toBe('active')
     expect(fake.ensureRegistered).toHaveBeenCalledExactlyOnceWith(SID)
   })
 
-  it('ensure 被 MFA guard 拒绝（40114）→ skipped、不 warn 终态清会话；不清本地状态', async () => {
-    const fake = createFakeManager(statusOf('prefer'))
+  it('ensure 被 MFA guard 拒绝（40114）→ skipped、标记 pending；不清本地状态', async () => {
+    const fake = createFakeManager(statusOf())
     fake.ensureRegistered.mockRejectedValueOnce(
       Object.assign(new Error('MFA Required'), { code: 40114 }),
     )
     setAdminSessionKeyManagerForTests(fake.manager)
     await expect(prepareAdminSessionKeyAfterAuth(TOKEN)).resolves.toBe('skipped')
-    expect(isAdminV3Suppressed(SID)).toBe(false)
-  })
-
-  it('status=off → 跳过并粘性 v2（不 ensure）；off 时 status.accepted 只有 2', async () => {
-    const fake = createFakeManager(statusOf('off'))
-    setAdminSessionKeyManagerForTests(fake.manager)
-
-    await expect(prepareAdminSessionKeyAfterAuth(TOKEN)).resolves.toBe('skipped')
-    expect(fake.ensureRegistered).not.toHaveBeenCalled()
-    expect(isAdminV3Suppressed(SID)).toBe(true)
+    expect(isAdminMfaPending(SID)).toBe(true)
   })
 
   it('ensure key-lost（终态）→ relogin（会话已不在时不再重复清理，也不抛）', async () => {
-    const fake = createFakeManager(statusOf('prefer'))
+    const fake = createFakeManager(statusOf())
     fake.ensureRegistered.mockRejectedValueOnce(
       new SessionKeyError('key-lost', 'local record invalid', { operation: 'ensure' }),
     )
@@ -263,7 +237,7 @@ describe('prepareAdminSessionKeyAfterAuth：登录 / MFA 完成后登记', () =>
   })
 
   it('non-fresh / register 40127（register-rejected）→ relogin', async () => {
-    const fake = createFakeManager(statusOf('prefer'))
+    const fake = createFakeManager(statusOf())
     fake.ensureRegistered.mockRejectedValueOnce(
       new SessionKeyError('register-rejected', 'register rejected', {
         operation: 'ensure',
@@ -277,7 +251,7 @@ describe('prepareAdminSessionKeyAfterAuth：登录 / MFA 完成后登记', () =>
   })
 
   it('非终态失败（server-error / challenge-rejected）→ skipped，不阻断登录', async () => {
-    const fake = createFakeManager(statusOf('prefer'))
+    const fake = createFakeManager(statusOf())
     fake.ensureRegistered.mockRejectedValueOnce(
       new SessionKeyError('server-error', 'server error', { operation: 'ensure', retryable: true }),
     )
@@ -294,99 +268,33 @@ describe('prepareAdminSessionKeyAfterAuth：登录 / MFA 完成后登记', () =>
   })
 })
 
-describe('40125 heal / 40129 fallback 端口', () => {
-  it('heal.ensure：ensureRegistered 当前 sid；成功后解除 v2 抑制', async () => {
-    const fake = createFakeManager(statusOf('prefer'))
+describe('40125 heal 端口（无 40129 / v2 fallback）', () => {
+  it('heal.ensure：ensureRegistered 当前 sid；成功后清除 pending 标记', async () => {
+    const fake = createFakeManager(pendingStatus())
     getAccessTokenRef().value = TOKEN
     setAdminSessionKeyManagerForTests(fake.manager)
-    // 先通过 off 状态置为抑制，再 heal 成功应解除。
-    await fallbackAdminSignVersionToV2()
-    expect(isAdminV3Suppressed(SID)).toBe(true)
+    await expect(prepareAdminSessionKeyAfterAuth(TOKEN)).resolves.toBe('skipped')
+    expect(isAdminMfaPending(SID)).toBe(true)
 
+    fake.statusFn.mockResolvedValueOnce(statusOf())
     const heal = createAdminSessionKeyHealPort()
     await heal.ensure()
     expect(fake.ensureRegistered).toHaveBeenLastCalledWith(SID)
-    expect(isAdminV3Suppressed(SID)).toBe(false)
+    expect(isAdminMfaPending(SID)).toBe(false)
   })
 
-  it('heal.ensure：无会话（pre-auth 40125）→ ensurePreAuthKeyRegistered；成功后解除 v2 抑制', async () => {
+  it('heal.ensure：无会话（pre-auth 40125）→ ensurePreAuthKeyRegistered', async () => {
     preAuthSecurity.ensurePreAuthKeyRegistered.mockClear()
     setAdminSessionKeyManagerForTests(createFakeManager().manager)
     getAccessTokenRef().value = ''
-    // 未登录：fallback（40129）不要求 sid，直接粘性回退 v2。
-    await expect(fallbackAdminSignVersionToV2()).resolves.toBe(true)
-    expect(isAdminPreAuthV3Suppressed()).toBe(true)
     await expect(createAdminSessionKeyHealPort().ensure()).resolves.toBeUndefined()
     expect(preAuthSecurity.ensurePreAuthKeyRegistered).toHaveBeenCalledTimes(1)
-    expect(isAdminPreAuthV3Suppressed()).toBe(false)
   })
 
   it('heal.ensure：pre-auth 登记失败 → 原样抛出（请求层预算 1，不无限重试）', async () => {
     preAuthSecurity.ensurePreAuthKeyRegistered.mockRejectedValueOnce(new Error('enroll failed'))
     getAccessTokenRef().value = ''
     await expect(createAdminSessionKeyHealPort().ensure()).rejects.toThrow('enroll failed')
-  })
-
-  it('fallback：auto + status off（accepted 含 2、非 required）→ 切 v2；随后粘性抑制', async () => {
-    getAccessTokenRef().value = TOKEN
-    const fake = createFakeManager(statusOf('off'))
-    setAdminSessionKeyManagerForTests(fake.manager)
-
-    await expect(fallbackAdminSignVersionToV2()).resolves.toBe(true)
-    expect(isAdminV3Suppressed(SID)).toBe(true)
-    expect(fake.statusFn).toHaveBeenCalledWith(SID)
-  })
-
-  it('fallback：required / accepted 不含 2 / status 失败 → false（不得自动降级）', async () => {
-    getAccessTokenRef().value = TOKEN
-
-    setAdminSessionKeyManagerForTests(createFakeManager(statusOf('required')).manager)
-    await expect(fallbackAdminSignVersionToV2()).resolves.toBe(false)
-    expect(isAdminV3Suppressed(SID)).toBe(false)
-
-    setAdminSessionKeyManagerForTests(
-      createFakeManager(statusOf('prefer', { accepted: [3], recommended: 3 })).manager,
-    )
-    await expect(fallbackAdminSignVersionToV2()).resolves.toBe(false)
-
-    setAdminSessionKeyManagerForTests(createFakeManager(new Error('network')).manager)
-    await expect(fallbackAdminSignVersionToV2()).resolves.toBe(false)
-
-    setAdminSessionKeyManagerForTests(null)
-    await expect(fallbackAdminSignVersionToV2()).resolves.toBe(false)
-  })
-
-  it('fallback：v3 40112（旧服务端）→ status 查不到也允许 auto 回退 v2；required 仍拒绝（V3R-06）', async () => {
-    getAccessTokenRef().value = TOKEN
-
-    // 旧服务端没有 /auth/session-key/status → status 请求失败；40112 明确是 v3 不被识别 → auto 回退。
-    // 关键：status 探针期间临时抑制 v3（用 v2 发 status），否则旧服务端对 status 的 v3 也回 40112 → 递归。
-    const oldServer = createFakeManager(new Error('status 404'))
-    oldServer.statusFn.mockImplementationOnce(async () => {
-      expect(isAdminV3Suppressed(SID)).toBe(true)
-      throw new Error('status 404')
-    })
-    setAdminSessionKeyManagerForTests(oldServer.manager)
-    await expect(fallbackAdminSignVersionToV2({ code: 40112 })).resolves.toBe(true)
-    expect(isAdminV3Suppressed(SID)).toBe(true)
-
-    resetAdminSessionKeyRuntimeForTests()
-    getAccessTokenRef().value = TOKEN
-    // 新服务端 required：明确拒绝自动降级（即使 40112 也不切 v2）。
-    // 探针期间临时抑制 v3，探测结束恢复（不把 required 误记成已回退）。
-    const required = createFakeManager(statusOf('required'))
-    required.statusFn.mockImplementationOnce(async () => {
-      expect(isAdminV3Suppressed(SID)).toBe(true)
-      return statusOf('required')
-    })
-    setAdminSessionKeyManagerForTests(required.manager)
-    await expect(fallbackAdminSignVersionToV2({ code: 40112 })).resolves.toBe(false)
-    expect(isAdminV3Suppressed(SID)).toBe(false)
-
-    // 新服务端 prefer：status 可读且 accepts 2 → 回退。
-    setAdminSessionKeyManagerForTests(createFakeManager(statusOf('prefer')).manager)
-    await expect(fallbackAdminSignVersionToV2({ code: 40112 })).resolves.toBe(true)
-    expect(isAdminV3Suppressed(SID)).toBe(true)
   })
 })
 

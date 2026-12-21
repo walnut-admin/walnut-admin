@@ -309,11 +309,9 @@ export {
   RESPONSE_SIGN_ANONYMOUS_WHITELIST,
   RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX,
   RESPONSE_SIGN_HKDF_INFO_PREFIX,
-  RESPONSE_SIGN_RAW_PREFIX,
   RESPONSE_SIGN_SIGN_FREE_WHITELIST,
   RESPONSE_SIGN_V3_RAW_PREFIX,
   RESPONSE_SIGN_V3_VERSION,
-  RESPONSE_SIGN_VERSION,
   RESPONSE_SIGN_WHITELIST,
   ResponseHeaders,
   type ResponseSignRawV3Input,
@@ -367,10 +365,7 @@ export {
 } from './setting'
 
 export {
-  isWalnutAdminSignV3Mode,
-  type IWalnutAdminConstSignV3Mode,
   type IWalnutAdminConstSignV3Reason,
-  type IWalnutAdminConstSignVersionPreference,
   type IWalnutAdminSessionKeyPopField,
   type IWalnutAdminSignV3Alg,
   type IWalnutAdminSignV3CanonicalField,
@@ -416,9 +411,7 @@ export {
   SIGN_V3_SIGNATURE_PATTERN,
   SIGN_V3_SIGNATURE_REGEX,
   SIGN_V3_VERSION,
-  WalnutAdminConstSignV3Mode,
   WalnutAdminConstSignV3Reason,
-  WalnutAdminConstSignVersionPreference,
 } from './sign-v3'
 export {
   type IWalnutAdminSocketEventDataMap,

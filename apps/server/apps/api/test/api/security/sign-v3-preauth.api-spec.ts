@@ -3,7 +3,6 @@ import type { KeyObject } from 'node:crypto'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { createPublicKey, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
-import { ConfigService } from '@nestjs/config'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import {
   buildPreAuthKeyPopRaw,
@@ -19,7 +18,6 @@ import {
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../helpers/auth-login'
-import { resignAccessToken } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
 import {
   decryptSignInitialChallenge,
@@ -38,6 +36,7 @@ const PREAUTH_KEY_CACHE = (deviceId: string) => `SECURITY:SIGN:PREAUTH_KEY:${dev
 const NONCE_KEY = (kid: string, nonce: string) => `SECURITY:SIGN:NONCE:V3P:${kid}:${nonce}`
 
 interface TestP256Key {
+  kind: 'preauth'
   privateKey: KeyObject
   spki: string
   kid: string
@@ -56,6 +55,7 @@ function makeP256Key(): TestP256Key {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   const spki = publicKey.export({ format: 'der', type: 'spki' }).toString('base64url')
   return {
+    kind: 'preauth',
     privateKey,
     spki,
     kid: preAuthKeyKidForSpki(spki),
@@ -105,12 +105,6 @@ describe('Round12 · pre-auth B2（pk1 登记 + v3-pre 验签 + required 匿名 
   const keyA = makeP256Key()
   const keyB = makeP256Key()
   const keyC = makeP256Key()
-
-  function setMode(mode: 'off' | 'observe' | 'prefer' | 'required'): void {
-    const raw = app.get(ConfigService).get<{ mode?: string }>('app.signV3')
-    if (raw === undefined) throw new Error('app.signV3 config missing')
-    raw.mode = mode
-  }
 
   async function challenge(input: {
     rsaPubKeyPem: string
@@ -221,11 +215,9 @@ describe('Round12 · pre-auth B2（pk1 登记 + v3-pre 验签 + required 匿名 
       .export({ type: 'spki', format: 'pem' })
       .toString()
     fixture = await registerRootUserFixture(app, api.pgDataSource, `preauth-${seed8}`)
-    setMode('observe')
   })
 
   afterAll(async () => {
-    setMode('off')
     if (api !== undefined) {
       const pg = api.pgDataSource
       if (fixture !== undefined) {
@@ -246,7 +238,7 @@ describe('Round12 · pre-auth B2（pk1 登记 + v3-pre 验签 + required 匿名 
     await app?.close()
   })
 
-  it('observe：challenge+initial 带 preAuthKey 登记成功（30d Redis），匿名 v3-pre 与匿名 v2 均可', async () => {
+  it('challenge+initial 带 preAuthKey 登记成功（30d Redis）；匿名 v3-pre 通过（无 v2）', async () => {
     const c = await challenge({ rsaPubKeyPem: rsaPublicKeyPem, force: true, preAuthKey: keyA })
     expect(typeof c.challengeId).toBe('string')
     expect(typeof c.issuedAt).toBe('number')
@@ -260,6 +252,8 @@ describe('Round12 · pre-auth B2（pk1 登记 + v3-pre 验签 + required 匿名 
       preAuthKey: keyA,
     })
     expectOk(res, 'initial with preAuthKey')
+    // 手工登记的 pk1 成为设备当前 pre-auth key：让 API 客户端用同一把签 v3-pre。
+    api.setTestPreAuthKey(keyA)
 
     expect(await api.hasWalnutCacheKey(PREAUTH_KEY_CACHE(api.deviceId))).toBe(true)
     const ttl = await api.getWalnutCacheTtl(PREAUTH_KEY_CACHE(api.deviceId))
@@ -269,8 +263,8 @@ describe('Round12 · pre-auth B2（pk1 登记 + v3-pre 验签 + required 匿名 
     const v3pre = await v3PreGetHome(keyA)
     expectOk(v3pre.res, 'anonymous v3-pre GET /')
 
-    // observe 下匿名 v2 仍可用
-    expectOk(await api.anon('GET', api.apiPath('/')), 'anonymous v2 under observe')
+    // 匿名请求（api.anon）同样走 v3-pre（pk1）：v3-only 下没有匿名 v2。
+    expectOk(await api.anon('GET', api.apiPath('/')), 'anonymous v3-pre via client')
   })
 
   it('登记负向：错 PoP / 换 key / 缺 preAuthKey / 未绑定 challenge 带 key / 错材料 → 40099 且旧 key 仍有效', async () => {
@@ -479,6 +473,7 @@ describe('Round12 · pre-auth B2（pk1 登记 + v3-pre 验签 + required 匿名 
       preAuthKey: keyB,
     })
     expectOk(first.res, 'RSA rotate with new preAuthKey')
+    api.setTestPreAuthKey(keyB)
 
     expectOk((await v3PreGetHome(keyB)).res, 'new pk1 unaffected by RSA change with keyB')
 
@@ -520,64 +515,36 @@ describe('Round12 · pre-auth B2（pk1 登记 + v3-pre 验签 + required 匿名 
       preAuthKey: keyC,
     })
     expectOk(third.res, 're-enroll preAuthKey C on same RSA')
+    api.setTestPreAuthKey(keyC)
     expectOk((await v3PreGetHome(keyC)).res, 'v3-pre with keyC')
   })
 
-  it('required：匿名 v2 → 40125 preauth_key_required；v3-pre 通过；已认证 pk1 → 40126；post-MFA 不享宽限；off → 40129', async () => {
-    setMode('required')
+  it('v3-only：匿名 v3-pre 通过；已认证请求使用 pk1 信封 → 40126 preauth_envelope_invalid；缺版本 40112', async () => {
+    // 匿名 v3-pre → 20000（未登录 admin / desktop 唯一请求签）
+    expectOk((await v3PreGetHome(keyC)).res, 'anonymous v3-pre GET /')
+    const savedAuthForAnon = api.getAuth()
+    api.setAuth(null)
+    try {
+      expectOk(await api.anon('GET', api.apiPath('/')), 'anonymous v3-pre via client')
+    } finally {
+      api.setAuth(savedAuthForAnon)
+    }
 
-    // 匿名 v2（独立 anonClient，aesKey 有效、单因子签名合法）→ 40125 preauth_key_required
-    // （off/observe/prefer 仍可用）；证明是 required 策略拒绝，而不是无效签名。
-    const anonV2 = await anonClient.anon('GET', anonClient.apiPath('/'))
-    expect(bodyOf(anonV2).code).toBe(40125)
-    expect(bodyOf(anonV2).meta?.reason).toBe('preauth_key_required')
-
-    // 匿名 v3-pre → 20000
-    expectOk((await v3PreGetHome(keyC)).res, 'v3-pre under required')
-
-    // 已认证请求使用 pk1 信封（前缀与主体不匹配）→ 40126 envelope_invalid
+    // 已认证请求使用 pk1 信封（前缀与主体不匹配 / 非 pending）→ 40126 preauth_envelope_invalid
+    // （用仍要求签名的 /auth/permissions 探针；/auth/mfa/status 已 SignFree，不会进入验签）
     api.setAuth(tokens)
-    const preAuthOnAuthed = preHeaders({ method: 'GET', path: '/auth/mfa/status', key: keyC })
-    const mismatched = await api.unsigned('GET', api.apiPath('/auth/mfa/status'), undefined, {
+    const preAuthOnAuthed = preHeaders({ method: 'GET', path: '/auth/permissions', key: keyC })
+    const mismatched = await api.unsigned('GET', api.apiPath('/auth/permissions'), undefined, {
       ...preAuthOnAuthed.headers,
       Authorization: `Bearer ${tokens.accessToken}`,
     })
     expect(bodyOf(mismatched).code).toBe(40126)
-    expect(bodyOf(mismatched).meta?.reason).toBe('envelope_invalid')
+    expect(bodyOf(mismatched).meta?.reason).toBe('preauth_envelope_invalid')
 
-    // V3R-01 修复后：本 spec 的登录会话已 seed MFA verified cache（= MFA 已完成），虽有
-    // `mfaVerified=false`（设备不信任 / AT 语义为 isTrusted），也不再享受 required v2 宽限 → 40125。
-    // 真正的 fresh MFA-pending 20000 宽限路径见 session-key-v3.api-spec（pendingClient）。
-    const pendingV2 = await api.root('GET', api.apiPath('/auth/mfa/status'))
-    expect(bodyOf(pendingV2).code).toBe(40125)
-    expect(bodyOf(pendingV2).meta?.reason).toBe('v3_required')
-
-    // 已满足 MFA 的 AT（重签 mfaVerified=true）→ v2 40125 v3_required
-    const verifiedToken = await resignAccessToken(app, tokens.accessToken, { mfaVerified: true })
-    const savedAuth = api.getAuth()
-    api.setAuth({ ...tokens, accessToken: verifiedToken })
-    let verifiedCode = 0
-    let verifiedReason: unknown
-    try {
-      const res = await api.root('GET', api.apiPath('/auth/permissions'))
-      verifiedCode = bodyOf(res).code
-      verifiedReason = bodyOf(res).meta?.reason
-    } finally {
-      api.setAuth(savedAuth)
-    }
-    expect(verifiedCode).toBe(40125)
-    expect(verifiedReason).toBe('v3_required')
-
-    // off 回滚：v3 请求 → 40129；匿名 v2 恢复
-    setMode('off')
-    const v3Off = await v3PreGetHome(keyC)
-    expect(bodyOf(v3Off.res).code).toBe(40129)
-    expect(bodyOf(v3Off.res).meta?.reason).toBe('v3_disabled')
-
-    expectOk(
-      await anonClient.anon('GET', anonClient.apiPath('/')),
-      'anonymous v2 after off rollback',
-    )
-    setMode('observe')
+    // 缺 X-Sign-Version → 40112（v1 / v2 请求签已删除）
+    const noVersion = await api.unsigned('GET', api.apiPath('/auth/permissions'), undefined, {
+      Authorization: `Bearer ${tokens.accessToken}`,
+    })
+    expect(bodyOf(noVersion).code).toBe(40112)
   })
 })

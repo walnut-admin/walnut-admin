@@ -28,9 +28,6 @@ declare global {
       METRICS_ENABLED?: string
       METRICS_TOKEN?: string
 
-      /* 可选：Sign v3（off / observe / prefer / required，默认 off）；v2 是唯一回退版本 */
-      SIGN_V3_MODE?: string
-
       APP_I18N_FALLBACK: string
 
       APP_NAME: string

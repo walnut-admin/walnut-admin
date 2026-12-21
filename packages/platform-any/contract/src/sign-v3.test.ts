@@ -11,7 +11,6 @@ import {
   WalnutAdminConstSessionKeyState,
 } from './session-key'
 import {
-  isWalnutAdminSignV3Mode,
   resolveSignV3Capabilities,
   SESSION_KEY_POP_DOMAIN,
   SESSION_KEY_POP_FIELDS,
@@ -43,9 +42,7 @@ import {
   SIGN_V3_SIGNATURE_BYTES,
   SIGN_V3_SIGNATURE_PATTERN,
   SIGN_V3_VERSION,
-  WalnutAdminConstSignV3Mode,
   WalnutAdminConstSignV3Reason,
-  WalnutAdminConstSignVersionPreference,
 } from './sign-v3'
 
 /**
@@ -190,57 +187,20 @@ describe('sign v3 contract', () => {
     expect(SIGN_V3_ROTATE_GRACE_MS).toBe(120_000)
   })
 
-  it('maps SIGN_V3_MODE → signVersions capability; unknown mode fails closed to off', () => {
-    expect(WalnutAdminConstSignV3Mode).toEqual({
-      OFF: 'off',
-      OBSERVE: 'observe',
-      PREFER: 'prefer',
-      REQUIRED: 'required',
-    })
-    expect(resolveSignV3Capabilities('off')).toEqual({
-      mode: 'off',
-      accepted: [2],
-      recommended: 2,
-      required: false,
-    })
-    expect(resolveSignV3Capabilities('observe')).toEqual({
-      mode: 'observe',
-      accepted: [2, 3],
-      recommended: 2,
-      required: false,
-    })
-    expect(resolveSignV3Capabilities('prefer')).toEqual({
-      mode: 'prefer',
-      accepted: [2, 3],
-      recommended: 3,
-      required: false,
-    })
-    expect(resolveSignV3Capabilities('required')).toEqual({
-      mode: 'required',
+  it('signVersions capability is frozen to v3-only (no mode / no v2)', () => {
+    expect(resolveSignV3Capabilities()).toEqual({
       accepted: [3],
       recommended: 3,
       required: true,
     })
-    // 拼写错误 / 缺失 / 旧值 → fail-closed 到 off（不会意外开启 v3）
-    expect(resolveSignV3Capabilities('requiredd')).toEqual(resolveSignV3Capabilities('off'))
-    expect(resolveSignV3Capabilities(undefined)).toEqual(resolveSignV3Capabilities('off'))
-    expect(resolveSignV3Capabilities(null)).toEqual(resolveSignV3Capabilities('off'))
-    expect(isWalnutAdminSignV3Mode('prefer')).toBe(true)
-    expect(isWalnutAdminSignV3Mode('2')).toBe(false)
+    // 能力对象不再有 mode 字段：没有 env 开关 / 灰度档位可读或可回退。
+    expect('mode' in resolveSignV3Capabilities()).toBe(false)
   })
 
   it('keeps capability arrays fresh (callers cannot mutate shared state)', () => {
-    const first = resolveSignV3Capabilities('prefer')
+    const first = resolveSignV3Capabilities()
     ;(first.accepted as number[]).push(99)
-    expect(resolveSignV3Capabilities('prefer').accepted).toEqual([2, 3])
-  })
-
-  it('pins the client sign-version preference vocabulary', () => {
-    expect(WalnutAdminConstSignVersionPreference).toEqual({
-      AUTO: 'auto',
-      V2: '2',
-      V3: '3',
-    })
+    expect(resolveSignV3Capabilities().accepted).toEqual([3])
   })
 
   it('covers the ADR §4.6 meta.reason vocabulary with unique values', () => {
@@ -279,8 +239,6 @@ describe('sign v3 contract', () => {
       'kid_mismatch',
       'alg_unsupported',
       'pop_invalid',
-      // 40129
-      'v3_disabled',
       // pre-auth（复用 40125/40126/40129；reason 独立受控）
       'preauth_key_required',
       'preauth_key_unknown',

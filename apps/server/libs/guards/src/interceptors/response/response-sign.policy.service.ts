@@ -1,10 +1,11 @@
 import type { ResponseSignRuntimePolicy } from './response-sign.policy'
 /**
- * 响应签运行期策略只读快照服务（`auth.response-sign.runtime`）。
+ * 响应签运行期策略只读快照服务（`auth.response-sign.runtime`，v3-only，无版本 / 模式开关）。
  *
- * - 只在请求带 `X-Response-Sign-Version: 3`（accept-v3）时才被 interceptor 查询 → 旧端零额外 DB 读；
+ * - 拦截器解析响应签计划时查询（15s TTL → 稳态每 15s 至多一次 DB 读）；
  * - 内存 TTL 缓存 15s + 单飞（同一时刻最多一次 Policy Center 读取）；
- * - 读取异常 / `readFailed` / `source=read-failed|invalid` / 缺 item / 非法值 → baseline（全关）；
+ * - 读取异常 / `readFailed` / `source=read-failed|invalid` / 缺 item / 非法值 → baseline（可选扩展全关，
+ *   会话 v3 共享白名单仍恒签）；
  * - 永不抛错、永不阻断响应；warn 只打一次（不落策略原值 / 密钥）。
  * - 不接 AUTH_POLICY_RUNTIME_KEYS preview 门面（安全族，恒 enforce，无 observe 语义）。
  */
@@ -28,7 +29,7 @@ export class ResponseSignPolicyService {
 
   constructor(@Optional() private readonly policyCenter?: PolicyCenterService) {}
 
-  /** 当前策略快照（baseline 全关）；永不抛错。 */
+  /** 当前策略快照（baseline = 可选扩展全关）；永不抛错。 */
   async getSnapshot(): Promise<ResponseSignRuntimePolicy> {
     const now = Date.now()
     if (this.cached !== null && now < this.cached.expiresAt) return this.cached.value
@@ -81,7 +82,7 @@ export class ResponseSignPolicyService {
     if (this.warned) return
     this.warned = true
     this.logger.warn(
-      `Response sign policy read failed; falling back to baseline (all v3 features off): ${
+      `Response sign policy read failed; falling back to baseline (optional extras off): ${
         error instanceof Error ? error.message : String(error)
       }`,
     )

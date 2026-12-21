@@ -54,17 +54,23 @@ export interface ISignV3PreAuthVerifyInput {
   profile: ISignRequestProfile
   /** 业务路径（已剥 `/{prefix}/v{version}`、无 query；与 canonical 同口径） */
   path: string
+  /**
+   * MFA-pending 已认证请求的唯一例外：guard 已按服务端状态确认「无 sk1 + fresh + MFA 未完成」，
+   * 才允许用设备级 `pk1-` 的 v3-pre 签 MFA 收尾端点。普通已认证请求不得带该字段。
+   */
+  authenticatedPending?: { userId: string; sid: string }
 }
 
 const R = WalnutAdminConstSignV3Reason
 
 /**
- * 未登录（`req.user == null`）`v3-pre` 验签器（pre-auth B2 设计 §5.5）：
+ * `v3-pre` 验签器（未登录 admin / desktop 的 pre-auth B2；以及 MFA-pending 已认证请求的受限例外）：
  * 信封（`v3.<pk1-…>`）→ 时间窗(40113) → nonce → `resolveSignDeviceSource` 取 deviceId →
  * 设备 pre-auth key（无 → 40125 `preauth_key_required`；kid 不匹配 → 40126 `preauth_key_unknown`；
  * SPKI 非法 / kid 不自洽 → 40126 `preauth_key_invalid`）→ `buildSignV3PreRaw`（deviceId 代 sid）→
  * ECDSA（只信记录里的 SPKI）→ 验签通过后 `SET NX EX` 写 `:V3P:` nonce → 挂 `walnutSignV3Pre`。
- * 已认证请求**不得**走本 verifier（dispatch 先看 `req.user`）；`sk1-` 信封在这里也一律 40126。
+ * 已认证请求默认**不得**走本 verifier；只有 guard 传入 `authenticatedPending`（服务端已确认
+ * MFA-pending：无 sk1 + fresh + MFA 未完成）才允许。`sk1-` 信封在这里也一律 40126。
  */
 export class SignV3PreAuthVerifier {
   constructor(
@@ -76,9 +82,17 @@ export class SignV3PreAuthVerifier {
     const { req, profile, path } = input
     const preReq = req as SignV3PreExpressRequest
 
-    // 防御：已认证请求只能走 session v3（sk1-）；pre-auth 路径不接受 req.user。
+    // 防御：已认证请求只能走 session v3（sk1-）；唯一例外是 guard 已判定并传入的 MFA-pending 通道。
     if (req.user !== undefined && req.user !== null) {
-      throw this.invalid(R.PREAUTH_ENVELOPE_INVALID)
+      const pending = input.authenticatedPending
+      if (
+        pending === undefined ||
+        req.user.userId !== pending.userId ||
+        typeof req.user.sid !== 'string' ||
+        req.user.sid.toLowerCase() !== pending.sid
+      ) {
+        throw this.invalid(R.PREAUTH_ENVELOPE_INVALID)
+      }
     }
 
     const sign = readSignGuardHeader(req, 'x-sign')

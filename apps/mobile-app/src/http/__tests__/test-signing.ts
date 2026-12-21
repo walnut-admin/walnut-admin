@@ -1,16 +1,15 @@
-import type { CryptoRecoveryInput, SignerInput } from '@walnut/request/types'
+import type { CryptoRecoveryInput } from '@walnut/request/types'
 import type {
   MobileSigningMaterial,
   MobileSigningPort,
   MobileSignResetInput,
 } from '@/crypto/mobile-crypto-session'
 import type { SessionStore } from '@/session/session'
-import { buildBrowserSignHeaders } from '@/crypto/sign-engine'
 
 /**
- * 单测用签名端口：固定 aesKey / hkdfInfo，不做真实 RSA 握手；签名算法仍走生产
- * `buildBrowserSignHeaders`（pure-js 模式，确定性）。真实握手的端到端路径见
- * `src/http/runtime.test.ts`（真实 WebCrypto + 本地 fake server）。
+ * 单测用签名材料端口：固定 aesKey / hkdfInfo，不做真实 RSA 握手。
+ * **请求签 v3-only**：v2 `sign` / sign-engine 已删除；本端口只提供签名材料 / 自愈 / reset 形状。
+ * 请求签名由真实 session-key manager（v3 / pk1 v3-pre）在组合根里完成。
  */
 
 export const TEST_AES_KEY = 'test-aes-key-0123456789abcdefghijklmnop'
@@ -36,7 +35,6 @@ export function createTestSigningPort(options: {
   nonce?: () => string
   material?: Partial<MobileSigningMaterial>
 }): TestSigningPort {
-  const now = options.now ?? (() => Date.now())
   const material: MobileSigningMaterial = {
     aesKey: options.material?.aesKey ?? TEST_AES_KEY,
     hkdfInfo: options.material?.hkdfInfo ?? TEST_HKDF_INFO,
@@ -64,22 +62,6 @@ export function createTestSigningPort(options: {
     },
     async invalidateSignMaterial() {
       calls.invalidate += 1
-    },
-    async sign(input: SignerInput) {
-      const session = options.store.getSession()
-      if (session === null || session.accessToken === '') return {}
-      const supplied = input.material as MobileSigningMaterial | null | undefined
-      return buildBrowserSignHeaders({
-        mode: 'pure-js',
-        method: input.method,
-        path: input.path,
-        ...(input.query === undefined ? {} : { query: input.query }),
-        ...(input.body === undefined ? {} : { body: input.body }),
-        sessionKey: session.sessionKey,
-        material: supplied ?? material,
-        timestamp: now(),
-        nonce: options.nonce === undefined ? 'n'.repeat(32) : options.nonce(),
-      })
     },
     async recoverCrypto(input: CryptoRecoveryInput) {
       calls.recover += 1

@@ -42,9 +42,11 @@ import {
  * 目录版本（描述符结构与元数据的版本；变更描述符必须 bump）。
  * 1.3.0：F-06 whitelist `minItems` 1 → 0（空数组 = 全部拒绝，与 failClosedValue 自洽）。
  * 1.4.0：新增 `auth.response-sign.runtime`（响应签 v3 协商 / 错误壳 / 匿名 / sign-free / extraPaths）
+ * 1.5.0：响应签 v3-only —— `auth.response-sign.runtime` 去 `v3` 模式字段（无版本 / 关闭开关），
+ *        只保留非模式扩展：errorShell / anonymous / signFree / extraPaths
  *        与数组字段 `itemPattern`（extraPaths 受控路径校验）。
  */
-export const POLICY_CENTER_CATALOG_VERSION = '1.4.0'
+export const POLICY_CENTER_CATALOG_VERSION = '1.5.0'
 
 export interface IPolicyFieldSpec {
   type: 'boolean' | 'number' | 'string' | 'enum' | 'array'
@@ -1074,7 +1076,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       '事件总线运行期调参：publish 超时（1..60000ms，默认 500）与 socket reconcile 周期（5000..3600000ms，默认 60000）',
   }),
 
-  // ── 响应签运行期策略（安全族，恒 enforce，仅追加）────────────────
+  // ── 响应签运行期策略（v3-only；安全族，恒 enforce，仅追加非模式扩展）──
   defineFamily({
     key: 'auth.response-sign.runtime',
     group: 'security',
@@ -1084,7 +1086,6 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     schema: {
       kind: 'object',
       fields: {
-        v3: { type: 'enum', enumValues: ['off', 'prefer'] },
         errorShell: { type: 'boolean' },
         anonymous: { type: 'boolean' },
         signFree: { type: 'boolean' },
@@ -1097,18 +1098,17 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
           itemPattern: /^(?!.*(?:\.\.|\/\/))\/[a-z0-9][a-z0-9._/-]{0,98}[a-z0-9_-]$|^\/[a-z0-9]$/,
         },
       },
-      required: ['v3', 'errorShell', 'anonymous', 'signFree', 'extraPaths'],
+      required: ['errorShell', 'anonymous', 'signFree', 'extraPaths'],
     },
-    // baseline = 当前 v2 行为（新能力全关）。读失败 / 非法值 → failClosedValue = baseline。
+    // baseline = 可选扩展全关（会话 v3 共享白名单仍恒签；没有能关闭 / 降级 v3 的字段）。
+    // 读失败 / 非法值 → failClosedValue = baseline。
     defaultValue: {
-      v3: 'off',
       errorShell: false,
       anonymous: false,
       signFree: false,
       extraPaths: [],
     },
     failClosedValue: {
-      v3: 'off',
       errorShell: false,
       anonymous: false,
       signFree: false,
@@ -1117,12 +1117,11 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     constraints: {
       floor:
         '共享 RESPONSE_SIGN_WHITELIST 是编译期下界；策略只可追加 extraPaths，不可删除共享白名单',
-      killSwitch: 'RESPONSE_SIGN_ENABLED=false（env，bootstrap；不依赖 DB/策略中心）仍为唯一总开关',
-      paths:
-        'extraPaths 仅匹配 /a 或 /a/... 前缀；只对 accept-v3（X-Response-Sign-Version: 3）的 dual-factor / session-key 成功响应生效',
+      killSwitch: '无：响应签始终 v3（会话共享白名单恒签）；不存在 env / 策略关闭或降级开关',
+      paths: 'extraPaths 仅匹配 /a 或 /a/... 前缀；只对 v3 会话（sk1-）成功响应生效',
       scope:
         'errorShell 仅签 4xxxx 安全壳（data===null、无 _devMsg/stack/trace）；anonymous / signFree 仅成功响应',
-      env: 'RESPONSE_SIGN_EXTRA_PATHS 保留一个版本（旧行为 / 回滚）；policy extraPaths 仅 accept-v3 生效',
+      env: 'RESPONSE_SIGN_ENABLED / RESPONSE_SIGN_EXTRA_PATHS 已删除；匿名 / sign-free / 错误壳 / 追加路径只由本策略控制',
     },
     priority: ['policy-center', 'default'],
     owner: 'security-owner',
@@ -1131,7 +1130,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     source: 'sys_policy_value (Policy Center sole authority)',
     observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description:
-      '响应签 v3 灰度与追加范围：v3 协商 / 错误壳 / 匿名与 sign-free 设备绑定 / 追加路径；恒 enforce，无 observe',
+      '响应签 v3（唯一）的非模式扩展：错误壳 / 匿名与 sign-free 设备绑定 / 追加路径；不含版本 / 关闭开关，恒 enforce',
   }),
 
   // ── 限时例外（只读登记）────────────────────────────────────────────────────

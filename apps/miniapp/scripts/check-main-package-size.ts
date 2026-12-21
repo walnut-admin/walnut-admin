@@ -101,8 +101,8 @@ if (mainSize > MAIN_PACKAGE_LIMIT) {
 /**
  * 真 DevTools「增强编译」安全门禁（`mangle:false`）：`wv build --minify` 默认压短标识符，而
  * DevTools 的 Babel es6→es5 把块级 let 升成函数级 var 且不重命名遮蔽闭包的绑定——weapp-vite 顶层
- * helper（e/t）被覆盖会 boot 失败，request `interpret()` 的 `let switched`→`na` 遮蔽闭包
- * `codeOverrides` 会让 40113 override 丢失、不重握手。故关闭标识符混淆（compress 保留，主包仍
+ * helper（e/t）被覆盖会 boot 失败；request runtime 里被压短的块级 `let` 同样可能遮蔽闭包
+ * `codeOverrides`，让 40113 override 丢失、不重握手。故关闭标识符混淆（compress 保留，主包仍
  * <2MB）；本检查校验顶层 helper 长名与关键标识符未被压短，防 mangle 被误开 / CLI 覆盖回归。
  */
 const VENDOR_DIR = path.join(DIST_DIR, 'weapp-vendors')
@@ -128,7 +128,10 @@ function assertDevToolsEnhanceSafe(): void {
   const commonFile = path.join(VENDOR_DIR, 'common.js')
   if (existsSync(commonFile)) {
     const common = readFileSync(commonFile, 'utf8')
-    if (!common.includes('resolveCodePolicy') || !common.includes('let switched')) {
+    // 选择 v3-only request runtime 仍然存在的绑定：`resolveCodePolicy`（导出函数）与
+    // `let recovered`（crypto retry 分支的块级局部）；mangle 开启后两者都会被压短。
+    // （旧断言 `let switched` 属于已删除的 signVersionFallback 分支，不能再作为证据。）
+    if (!common.includes('resolveCodePolicy') || !common.includes('let recovered')) {
       violations.push(
         'common.js: 标识符被混淆（mangle 未关闭）→ let→var 可能遮蔽闭包 codeOverrides，40113 override 丢失',
       )

@@ -17,7 +17,6 @@ export type RetryKind =
   | 'sign'
   | 'sessionKey'
   | 'resign'
-  | 'signVersionFallback'
   | 'cap'
   | 'stepUp'
   | 'deviceReset'
@@ -84,8 +83,7 @@ export interface RequestPolicy {
       | 'refresh'
       | 'sign'
       | 'sessionKey'
-      | 'resign'
-      | 'signVersionFallback',
+      | 'resign',
       boolean
     >
   >
@@ -104,12 +102,6 @@ export interface RequestState {
   /** 本次实际发出的 AT（每次 prepare 更新；stale 守卫比对用）。 */
   readonly sentAccessToken: string | null
   readonly sentSessionVersion: number | null
-  /**
-   * 本次实际发出的签名协议版本：`'3'` = v3（`sk1-`）或 v3-pre（`pk1-`）；`'2'` = v2；
-   * 缺省 = 未签名 / 无密钥空签。用于把「v3 请求收到 40112（旧服务端不识别 v3）」与
-   * 「v2 请求收到 40112（签名错误）」区分开（V3R-06）；每次 prepare 按本次 signer 返回重算。
-   */
-  readonly sentSignVersion?: '2' | '3'
   /**
    * 40119 step-up 成功后拿到的一次性票据（`X-Sign-Ticket`）。只存活于本次请求的重放：
    * 重放 prepare 把它写进请求头（在签名之前），目标高敏守卫消费即焚；不落持久存储、不写日志。
@@ -201,7 +193,6 @@ export type CodeAction =
   | 'sign'
   | 'sessionKey'
   | 'resign'
-  | 'signVersionFallback'
   | 'refreshRace'
   | 'cap'
   | 'stepUp'
@@ -278,8 +269,6 @@ export type ErrorKind =
   | 'signature'
   /** Sign v3 40125：会话 P-256 key 升级 / 登记后重签。 */
   | 'session-key'
-  /** Sign v3 40129：服务端明确 v3 不可用，auto 客户端切回 v2。 */
-  | 'sign-version'
   /** 高价值响应签名缺失 / 畸形 / 验签失败（fail-closed；不是请求签名，也不触发重签 / 清态）。 */
   | 'response-signature'
   | 'refresh-race'
@@ -501,22 +490,6 @@ export interface SessionKeyHealPort {
   ensure: () => Promise<unknown> | unknown
 }
 
-/**
- * Sign v3（40129）：仅 `SIGN_VERSION=auto` 时查 status 并切回 v2；返回 `true` 表示已切换可重放一次。
- * `force=2/3` 或 required 下必须返回 false（不得自动回退）。
- */
-export interface SignVersionFallbackPort {
-  /**
-   * 40129（服务端明确 v3 不可用）或 v3/v3-pre 请求收到 40112（旧服务端不识别 v3，V3R-06）时调用。
-   * 仅 auto 且确认非 required / accepts 2 时返回 true；force / required 返回 false。
-   * `context.code` 让端区分两种来源（40112 时旧服务端可能没有 `/auth/session-key/status`）。
-   */
-  fallbackToV2: (context?: {
-    code?: number
-    meta?: Record<string, unknown>
-  }) => Promise<boolean> | boolean
-}
-
 export interface CryptoRecoveryInput {
   /** 可变 state（重放用的那一份）；恢复明文并置 `encrypted = false`。 */
   state: RequestState
@@ -550,8 +523,6 @@ export interface BusinessRuntimeOptions {
   deviceReset?: DeviceResetPort
   /** Sign v3 40125 端口；缺省 → 不自动 ensure，按失败处理（notify + 抛错）。 */
   sessionKeyHeal?: SessionKeyHealPort
-  /** Sign v3 40129 端口（仅 auto）；缺省 → 不自动回退。 */
-  signVersionFallback?: SignVersionFallbackPort
   effects?: EffectPorts
   /**
    * best-effort 撤服务端会话（endSession 的 revoke 步骤）。实现必须用 bare / `sessionLifecycle`
@@ -582,29 +553,18 @@ export interface BusinessRuntimeOptions {
    * 高价值响应签名校验端口（`@walnut/request/response-sign`）：成功信封解包后、`afterSuccess`
    * 字段解密前调用；缺失 / 验签失败 → 40099 + kind `response-signature`（fail-closed，不重试 /
    * 不 refresh / 不清态）。缺省 = 不校验（旧测试 / 回滚端）；生产三端组合根默认接 `enforce`。
+   * 响应签只有 v3（runtime 恒发 `X-Response-Sign-Version: 3`）；没有模式 / 回滚开关。
    */
   responseSign?: ResponseSignPort
-  /**
-   * 响应签 v3 协商模式（配合 `responseSign` 端口；组合根须与 verifier 的 `accept` 用同一常量）：
-   * - `off`（默认）：不发 `X-Response-Sign-Version`，只按现状验 v2（旧端零变化）；
-   * - `prefer`：发 accept `3`；响应带 v3 头则验 v3，否则 v2 / 无头放行（白名单缺头仍 fail-closed）；
-   * - `required`：发 accept `3`；只接受 v3（v2 头 → `version-downgrade`）；匿名/sign-free 设备白名单
-   *   缺头也 fail-closed。
-   * 灰度顺序：先服务端 policy `v3:'prefer'`，再客户端 `prefer`，最后 `required`；回滚反向。
-   */
-  responseSignAccept?: ResponseSignAcceptMode
 }
-
-/** 响应签 v3 协商模式（客户端编译期常量 / 单测可注入）。 */
-export type ResponseSignAcceptMode = 'off' | 'prefer' | 'required'
 
 /**
  * 本次已发请求的响应签「签名因子」：
- * - `dual-factor` / `session-key` → 响应密钥域 kResp（sessionKey+aesKey）；
- * - `single-factor`（v2 anon / v3-pre pk1）→ kRespDevice（aesKey 域）；
+ * - `session-key`（v3 `sk1-`）→ 响应密钥域 kResp（sessionKey+aesKey）；
+ * - `single-factor`（v3-pre `pk1-`）→ 响应密钥域 kRespDevice（aesKey 域）；
  * - `none`（sign-free / 未签）→ 若命中设备白名单用 kRespDevice，否则不要求。
  */
-export type ResponseSignFactor = 'dual-factor' | 'single-factor' | 'session-key' | 'none'
+export type ResponseSignFactor = 'single-factor' | 'session-key' | 'none'
 
 export interface TransportResponse {
   status: number
@@ -619,16 +579,12 @@ export interface TransportResponse {
   responseSignHeader?: string
   /** 本次实际发出的 `X-Nonce`（响应签名绑定）。 */
   requestNonce?: string
-  /** 本次实际发出的 `X-Sign` 的 kid（v2 信封）；响应 kid 必须一致。 */
+  /** 期望的响应 kid `e<epoch>`（由本次请求 `X-Timestamp` 推导）；响应 kid 必须一致。 */
   requestKid?: string
-  /** 本次实际发出的请求是 v2 签名信封（`X-Sign: v2.…`）。 */
-  requestSignV2?: boolean
-  /** 本次实际发出的请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；响应仍 `v2.<e-epoch>`。 */
+  /** 本次实际发出的请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）。 */
   requestSignV3?: boolean
   /** 本次已发请求的签名因子（决定响应验签密钥域：kResp / kRespDevice）。 */
   requestSignFactor?: ResponseSignFactor
-  /** 已发请求带 `X-Response-Sign-Version: 3`（accept-v3）。 */
-  responseSignAcceptVersion?: '3'
 }
 
 /** 响应签名校验输入（runtime 在成功信封解包后、字段解密前调用端口）。 */
@@ -640,17 +596,13 @@ export interface ResponseSignCheck {
   responseSignHeader?: string
   requestNonce?: string
   requestKid?: string
-  /** 本次请求是 v2 签名信封；配合 `sessionKey` 非空即 dual-factor（服务端只给这类响应签）。 */
-  requestSignV2: boolean
   /**
-   * 本次请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；响应仍 HMAC v2，白名单成功响应
-   * 缺头 / kid 不匹配同样 fail-closed（服务端按请求 `X-Timestamp` 推导响应 kid `e<epoch>`）。
+   * 本次请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；共享白名单成功响应缺头 / kid 不匹配
+   * fail-closed（服务端按请求 `X-Timestamp` 推导响应 kid `e<epoch>`）。
    */
   requestSignV3?: boolean
-  /** 本次已发请求的签名因子（缺省：v3→session-key / v2→dual-factor / 其它 none）。 */
+  /** 本次已发请求的签名因子（缺省：v3→session-key / v3-pre→single-factor / 其它 none）。 */
   requestSignFactor?: ResponseSignFactor
-  /** 已发请求带 `X-Response-Sign-Version: 3`。 */
-  responseSignAcceptVersion?: '3'
 }
 
 /** 响应签名校验结果：`failure !== null` 必须 fail-closed；`verified` 仅表示实际验签通过。 */

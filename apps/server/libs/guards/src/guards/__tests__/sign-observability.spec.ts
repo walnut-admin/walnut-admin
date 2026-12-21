@@ -1,14 +1,13 @@
 import { Logger } from '@nestjs/common'
 import {
   WalnutAdminExceptionExpiredSignature,
-  WalnutAdminExceptionInvalidSignature,
   WalnutAdminExceptionSessionKeyInvalid,
 } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
-import { getSignFailureReason, SignGuardObserver, tagSignFailure } from '../sign-observability'
+import { SignGuardObserver } from '../sign-observability'
 
 /**
- * 观测面回归：拒绝日志字段 / kid 归类、sign 指标 reason 分类（异常类型 / HTTP 码不变）。
+ * 观测面回归（请求签 v3-only）：拒绝日志字段 / kid 归类、sign 指标 reason 分类。
  * 日志不写 raw / 签名 / 密钥 / query；只打 version / kid / 端 / endpoint。
  */
 
@@ -29,46 +28,36 @@ function request(headers: Record<string, string> = {}, method = 'GET'): IWalnutA
 }
 
 describe('signGuardObserver：指标与 reason 归类', () => {
-  it('tagSignFailure / getSignFailureReason 只认 Error 实例', () => {
-    const error = tagSignFailure(
-      new WalnutAdminExceptionExpiredSignature(),
-      'missing_signing_material',
-    )
-    expect(getSignFailureReason(error)).toBe('missing_signing_material')
-    expect(getSignFailureReason(new Error('plain'))).toBeUndefined()
-    expect(getSignFailureReason('not-an-error')).toBeUndefined()
-  })
-
   it('recordSuccess → success/ok 指标', () => {
     const { observer, recordSignRequest } = setup()
-    observer.recordSuccess('2', 'admin-web')
+    observer.recordSuccess('3', 'admin-web')
     expect(recordSignRequest).toHaveBeenCalledWith({
-      version: '2',
+      version: '3',
       clientType: 'admin-web',
       result: 'success',
       reason: 'ok',
     })
   })
 
-  it('reject：先写摘要日志（kid 从信封解析）再记 rejected 指标', () => {
+  it('reject：先写摘要日志（kid 从 v3 / v3-pre 信封解析）再记 rejected 指标', () => {
     const { observer, logger, recordSignRequest } = setup()
-    const kid = 'e41615'
+    const kid = 'sk1-AAAAAAAAAAAAAAAA'
     observer.reject(
-      request({ 'x-sign': `v2.${kid}.${'a'.repeat(64)}` }),
-      'v2_disabled',
+      request({ 'x-sign': `v3.${kid}.${'A'.repeat(86)}` }),
+      'unsupported_version',
       '2',
       'admin-web',
       '/auth/keys',
       false,
     )
     expect(logger.warn).toHaveBeenCalledWith(
-      `Sign guard reject: reason=v2_disabled version=2 kid=${kid} client=admin-web native=false endpoint=GET /auth/keys`,
+      `Sign guard reject: reason=unsupported_version version=2 kid=${kid} client=admin-web native=false endpoint=GET /auth/keys`,
     )
     expect(recordSignRequest).toHaveBeenCalledWith({
       version: '2',
       clientType: 'admin-web',
       result: 'rejected',
-      reason: 'v2_disabled',
+      reason: 'unsupported_version',
     })
   })
 
@@ -76,74 +65,34 @@ describe('signGuardObserver：指标与 reason 归类', () => {
     const { observer, logger } = setup()
     observer.reject(
       request({ 'x-sign': 'garbage' }, 'post'),
-      'invalid_signature',
-      '2',
+      'unsupported_version',
+      'missing',
       'admin-web',
       '',
       true,
     )
     expect(logger.warn).toHaveBeenCalledWith(
-      'Sign guard reject: reason=invalid_signature version=2 kid=- client=admin-web native=true endpoint=POST /',
+      'Sign guard reject: reason=unsupported_version version=missing kid=- client=admin-web native=true endpoint=POST /',
     )
   })
 
-  it('v2 失败：WeakMap 标记优先（缺 aesKey → missing_signing_material，日志仍 expired_or_time_window）', () => {
-    const { observer, logger, recordSignRequest } = setup()
-    const error = tagSignFailure(
-      new WalnutAdminExceptionExpiredSignature(),
-      'missing_signing_material',
+  it('v3-pre 信封也能解析 kid', () => {
+    const { observer, logger } = setup()
+    const kid = 'pk1-BBBBBBBBBBBBBBBB'
+    observer.reject(
+      request({ 'x-sign': `v3.${kid}.${'A'.repeat(86)}` }),
+      'preauth_envelope_invalid',
+      '3',
+      'admin-web',
+      '/auth/mfa/status',
+      false,
     )
-    observer.recordFailure(request(), error, '2', 'admin-web', '/auth/keys', false)
-    expect(recordSignRequest).toHaveBeenCalledWith({
-      version: '2',
-      clientType: 'admin-web',
-      result: 'rejected',
-      reason: 'missing_signing_material',
-    })
     expect(logger.warn).toHaveBeenCalledWith(
-      'Sign guard reject: reason=expired_or_time_window version=2 kid=- client=admin-web native=false endpoint=GET /auth/keys',
+      `Sign guard reject: reason=preauth_envelope_invalid version=3 kid=${kid} client=admin-web native=false endpoint=GET /auth/mfa/status`,
     )
   })
 
-  it('v2 失败：40112 → invalid_signature；未知异常 → unknown 且不写 reject 日志', () => {
-    const first = setup()
-    first.observer.recordFailure(
-      request(),
-      new WalnutAdminExceptionInvalidSignature(),
-      '2',
-      'admin-web',
-      '/auth/keys',
-      false,
-    )
-    expect(first.recordSignRequest).toHaveBeenCalledWith({
-      version: '2',
-      clientType: 'admin-web',
-      result: 'rejected',
-      reason: 'invalid_signature',
-    })
-    expect(first.logger.warn).toHaveBeenCalledWith(
-      'Sign guard reject: reason=invalid_signature version=2 kid=- client=admin-web native=false endpoint=GET /auth/keys',
-    )
-
-    const second = setup()
-    second.observer.recordFailure(
-      request(),
-      new Error('cache down'),
-      '2',
-      'admin-web',
-      '/auth/keys',
-      false,
-    )
-    expect(second.recordSignRequest).toHaveBeenCalledWith({
-      version: '2',
-      clientType: 'admin-web',
-      result: 'rejected',
-      reason: 'unknown',
-    })
-    expect(second.logger.warn).not.toHaveBeenCalled()
-  })
-
-  it('v3 失败：reason 取异常 meta.reason；越窗统一 timestamp_out_of_window', () => {
+  it('v3 失败：reason 取异常 meta.reason；越窗统一 timestamp_out_of_window；未知异常 → unknown', () => {
     const { observer, logger, recordSignRequest } = setup()
     observer.recordFailure(
       request({ 'x-sign': `v3.sk1-AAAAAAAAAAAAAAAA.${'A'.repeat(86)}` }),
@@ -174,6 +123,21 @@ describe('signGuardObserver：指标与 reason 归类', () => {
       clientType: 'admin-web',
       result: 'rejected',
       reason: 'timestamp_out_of_window',
+    })
+
+    observer.recordFailure(
+      request(),
+      new Error('cache down'),
+      '3',
+      'admin-web',
+      '/auth/keys',
+      false,
+    )
+    expect(recordSignRequest).toHaveBeenLastCalledWith({
+      version: '3',
+      clientType: 'admin-web',
+      result: 'rejected',
+      reason: 'unknown',
     })
   })
 })

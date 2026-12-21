@@ -112,11 +112,8 @@ export const DEFAULT_CODE_POLICY: Readonly<Record<number, PolicySeed>> = {
     notify: 'never',
   },
   [Code.UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID]: business(),
-  [Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED]: {
-    class: 'auth-signature',
-    action: 'signVersionFallback',
-    notify: 'never',
-  },
+  // 40129 reserved / deprecated（不再 emit）：无 v2 可回退 → 与 40128 同按 business 报错。
+  [Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED]: business(),
 
   // ---- auth: session terminal ----
   [Code.UNAUTHORIZED]: {
@@ -297,7 +294,6 @@ const FALLBACK_NOTIFY_ACTIONS: ReadonlySet<CodeAction> = new Set([
   'sign',
   'sessionKey',
   'resign',
-  'signVersionFallback',
   'cap',
   'stepUp',
   'deviceReset',
@@ -506,8 +502,6 @@ export function errorKindForPolicy(
       return 'session-key'
     case 'resign':
       return 'signature'
-    case 'signVersionFallback':
-      return 'sign-version'
     case 'refreshRace':
       return 'refresh-race'
     case 'cap':

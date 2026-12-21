@@ -1,7 +1,6 @@
 import type {
   IWalnutAdminConstSessionKeyPurpose,
   IWalnutAdminConstSessionKeyState,
-  IWalnutAdminConstSignV3Mode,
   IWalnutAdminSignVersion,
   IWalnutAdminSignVersionsCapability,
 } from '@walnut/contract'
@@ -212,7 +211,7 @@ export class SessionKeyStatusRegistrationDTO {
   @WalnutAdminDecoratorFieldBoolean({})
   allowed: boolean
 
-  /** 受控枚举：fresh_login_ok / already_registered / register_not_fresh / key_state_revoked / v3_disabled */
+  /** 受控枚举：fresh_login_ok / already_registered / register_not_fresh / key_state_revoked / mfa_pending */
   @WalnutAdminDecoratorFieldString({})
   reason: string
 }
@@ -221,9 +220,6 @@ export class SessionKeyStatusSignVersionsDTO {
   constructor(partial: Partial<SessionKeyStatusSignVersionsDTO>) {
     Object.assign(this, partial)
   }
-
-  @WalnutAdminDecoratorFieldString({})
-  mode: IWalnutAdminConstSignV3Mode
 
   @WalnutAdminDecoratorFieldNumber({ isArray: true })
   accepted: IWalnutAdminSignVersion[]

@@ -176,16 +176,21 @@ export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
       silent: false,
     },
   },
-  // Sign v3（ADR 0055）：`/auth/session-key/*` 自身不参与 40125/40126/40129 自愈重放
-  // （challenge/register 走 SignFree；rotate/revoke 是签名请求，失败由 manager / 调用方收口），
-  // 防 ensure 内部请求再触发 heal 递归；40127 非 rotation 仍走 terminal（清会话回登录）。
+  // Sign v3（ADR 0055）：`/auth/session-key/*` 不参与 40125/40126 自愈；challenge/register/status
+  // 服务端 SignFree → 显式 sign:'none'（防 ensure 递归）；rotate/DELETE 走签名请求。
   ...[
-    AuthRoutes.SESSION_KEY,
     AuthRoutes.SESSION_KEY_CHALLENGE,
     AuthRoutes.SESSION_KEY_REGISTER,
-    AuthRoutes.SESSION_KEY_ROTATE,
     AuthRoutes.SESSION_KEY_STATUS,
   ].map((path): EndpointRule => ({
+    path,
+    policy: {
+      sign: 'none',
+      signRetry: 'none',
+      duplicateAuthHeal: 'none',
+    },
+  })),
+  ...[AuthRoutes.SESSION_KEY, AuthRoutes.SESSION_KEY_ROTATE].map((path): EndpointRule => ({
     path,
     policy: {
       signRetry: 'none',

@@ -16,12 +16,10 @@ import { encryptRequestValue } from '../interceptors/request/crypto'
 import { decryptResponseValue } from '../interceptors/response/crypto'
 import { SingletonPromiseRsaPubKeyNotFound } from '../interceptors/response/rsaPubKeyNotFound'
 import { AxiosQsParamsSerializer } from '../params'
-import { signAdminBrowserRequest } from './admin-browser-sign'
 import { getAdminPreAuthSigner } from './preauth-key'
 import {
   getAdminSessionKeyManagerOrNull,
-  isAdminPreAuthV3Suppressed,
-  isAdminV3Suppressed,
+  isAdminMfaPending,
   readCurrentSessionKeySid,
 } from './session-key'
 import { createAdminHybridSigner } from './session-key-signer'
@@ -53,53 +51,21 @@ export function createAdminEnvPort(): RequestEnvPort {
 }
 
 /**
- * admin Sign v2 签名端口（旧协议 / 未登录 / 无 v3 key / 回退）：canonical / body hash /
- * epoch HKDF / HMAC / 信封由 `signAdminBrowserRequest` 产出；这里只注入 store 凭据 + 实际 UA +
- * 请求层归一的 wireBody / headers。query = url query + params（不含 afterSign 才补的 `t`）；
- * body 只以 wire 字节 SHA-256 出现。无 AES key（未握手）时 signer fail-closed 抛错，不发旧 3 头 wire。
- */
-export function createAdminV2Signer(): SignerPort {
-  return {
-    async sign(input) {
-      const security = useAppStoreSecurity()
-      const result = await signAdminBrowserRequest(
-        { method: input.method, url: input.url, params: input.params, data: input.body },
-        {
-          aesKey: security.getSignAesSecretKey,
-          sessionKey: security.getSessionKey,
-        },
-        {
-          ua: navigator.userAgent,
-          ...(input.wireBody === undefined ? {} : { wireBody: input.wireBody }),
-          headers: input.headers,
-        },
-      )
-
-      return {
-        [AppConstRequestHeaders.TIMESTAMP]: result.headers['X-Timestamp'],
-        [AppConstRequestHeaders.NONCE]: result.headers['X-Nonce'],
-        [AppConstRequestHeaders.SIGN]: result.headers['X-Sign'],
-        [AppConstRequestHeaders.SIGN_VERSION]: result.headers['X-Sign-Version'],
-      }
-    },
-  }
-}
-
-/**
- * admin / desktop 请求签名端口（Round12 Sign v3）：已登录且有会话 P-256 key 时走 v3
- * （`X-Sign-Version: 3`、`X-Sign: v3.<kid>.<sig>`、canonical 含 sid、UA 实际、path/query/body
- * 与真实 wire 同源）；未登录且有设备 `pk1-` pre-auth key 时走 v3-pre（`v3.<pk1-kid>.<sig>`）；
- * MFA-pending / 无 key / 服务端回退（40129）时保持 v2（旧行为不变）。
+ * admin / desktop 请求签名端口（**v3-only**；无 `SIGN_V3_MODE` / 无 v2 / 无 40129 回退）：
+ * 已登录且有会话 P-256 key → v3（`X-Sign-Version: 3` + `sk1-`）；未登录或 MFA-pending → v3-pre
+ * （设备 `pk1-`）；无 key 时 ensure / 重试，绝不回 v2。canonical 与真实 wire 同源。
  */
 export function createAdminSigner(): SignerPort {
   return createAdminHybridSigner({
-    v2Signer: createAdminV2Signer(),
     getSid: () => readCurrentSessionKeySid(),
     getManager: getAdminSessionKeyManagerOrNull,
     getUa: () => navigator.userAgent,
-    isV3Suppressed: isAdminV3Suppressed,
+    isMfaPending: isAdminMfaPending,
     preauthSigner: getAdminPreAuthSigner(),
-    isPreAuthSuppressed: isAdminPreAuthV3Suppressed,
+    ensurePreAuthKey: async () => {
+      const { useAppStoreSecurity } = await import('@/store/modules/app/app-security')
+      await useAppStoreSecurity().ensurePreAuthKeyRegistered()
+    },
   })
 }
 

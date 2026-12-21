@@ -6,7 +6,7 @@ import type {
   EnsureSigningMaterialOptions,
 } from '@walnut/device-identity-sdk'
 import type { BusinessFetchRequestConfig } from '@walnut/request/fetch'
-import type { CryptoRecoveryInput, SignerInput } from '@walnut/request/types'
+import type { CryptoRecoveryInput } from '@walnut/request/types'
 import type { MobileCryptoRuntime } from './runtime'
 import type { SignRecoveryRequirement } from './sign-recovery'
 import type { MobileCryptoMode } from './webcrypto'
@@ -17,12 +17,9 @@ import {
   SecurityRoutes,
 } from '@walnut/contract'
 import { createDeviceIdentity, isDeviceIdentityError } from '@walnut/device-identity-sdk'
-import { generateSignNonce } from '@walnut/sign-sdk/protocol'
-import { MOBILE_APP_SIGN_UA } from '@/http/clientType'
 import { isAccessTokenUsable } from '@/session/jwt'
 import { createMobileDeviceKeyAdapters } from './device-rsa'
 import { createMobileCryptoRuntime } from './runtime'
-import { buildBrowserSignHeaders } from './sign-engine'
 import { readSignRecoveryRequirement, SignKeyResetRequiredError } from './sign-recovery'
 
 /**
@@ -31,7 +28,7 @@ import { readSignRecoveryRequirement, SignKeyResetRequiredError } from './sign-r
  * （`ensureSigningMaterial` / `resetKey`）；本文件只保留 mobile 专属策略：
  * - 40099 / 40012 / 40605 各自「一次」重试；AT 过期先单飞 refresh；会话级自动 reset 闸门；
  * - 恢复页错误面（`SignKeyResetRequiredError` / `PreviousSigningKeyProofRequiredError`）；
- * - 双因子 HKDF / HMAC 浏览器式签名（`sign` / `sign-engine`）与 `SigningPort` 形状；
+ * - 请求签 v3-only（v2 请求签名已删除）；本文件只保留设备 RSA / 签名材料 / 自愈，不再产 v2 签名头；
  * - 材料内存缓存读取（`peekSignMaterial`）供响应验签；会话切换 / 登出清材料、设备 RSA 保留。
  */
 
@@ -50,7 +47,6 @@ export interface MobileSigningPort {
    */
   peekSignMaterial?: () => MobileSigningMaterial | null
   invalidateSignMaterial: () => Promise<void>
-  sign: (input: SignerInput) => Promise<Record<string, string>>
   recoverCrypto: (input: CryptoRecoveryInput) => Promise<boolean>
   reset?: () => void
   resetDeviceIdentity?: () => Promise<void>
@@ -81,8 +77,6 @@ export interface MobileCryptoSessionDeps {
   /** 单飞 refresh（AT 过期 / 40605 时）；失败按既有 refresh 失败矩阵收口并抛出。 */
   refreshSession: () => Promise<void>
   now?: () => number
-  /** 单测注入签名 nonce（32 hex）；缺省按时间戳生成 `generateSignNonce`。 */
-  nonce?: () => string
   /** 单测强制模式（默认按 WebCrypto 探测）。 */
   mode?: MobileCryptoMode
   /** 单测注入：替换真实 crypto runtime（RSA/AES/HKDF 原语）；缺省按 WebCrypto 探测创建。 */
@@ -436,43 +430,6 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
     clearSigningState()
   }
 
-  async function sign(input: SignerInput): Promise<Record<string, string>> {
-    const session = store.getSession()
-    if (session === null || session.accessToken === '') return {}
-    if (typeof session.sessionKey !== 'string' || session.sessionKey === '') {
-      throw handshakeError('sessionKey is missing; refusing to send an unsigned business request')
-    }
-    const signingMaterial = input.material as MobileSigningMaterial | null | undefined
-    if (
-      signingMaterial === null ||
-      signingMaterial === undefined ||
-      typeof signingMaterial.aesKey !== 'string' ||
-      signingMaterial.aesKey === ''
-    ) {
-      throw handshakeError('signing material is unavailable; refusing to downgrade')
-    }
-    const runtime = await getRuntime()
-    const timestamp = now()
-    const nonce = deps.nonce === undefined ? generateSignNonce(timestamp) : deps.nonce()
-    return buildBrowserSignHeaders({
-      mode: runtime.mode,
-      method: input.method,
-      path: input.path,
-      ...(input.query === undefined ? {} : { query: input.query }),
-      ...(input.wireBody === undefined
-        ? input.body === undefined
-          ? {}
-          : { body: input.body }
-        : { wireBody: input.wireBody }),
-      headers: input.headers,
-      sessionKey: session.sessionKey,
-      material: signingMaterial,
-      timestamp,
-      nonce,
-      ua: MOBILE_APP_SIGN_UA,
-    })
-  }
-
   async function recoverCrypto(input: CryptoRecoveryInput): Promise<boolean> {
     // 只认 40012（服务端无该设备 RSA 公钥）。40011 属请求字段解密（本轮未接字段加密），
     // 不在这里假装恢复。握手 / refresh 自身返回不进自愈，避免递归重放。
@@ -516,7 +473,6 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
     ensureSignMaterial,
     peekSignMaterial: () => identity?.readSigningMaterial() ?? null,
     invalidateSignMaterial,
-    sign,
     recoverCrypto,
     reset,
     resetDeviceIdentity,

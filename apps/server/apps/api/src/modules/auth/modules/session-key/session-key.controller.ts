@@ -35,12 +35,12 @@ import {
 import { AuthRoutes } from '@walnut/contract'
 
 /**
- * 会话 P-256（Sign v3）公钥生命周期（ADR 0055 §5.1）：
- * challenge / register / status 为 SignFree（尚无可用 v3 key / 只读）；rotate / revoke 走正常
- * 签名链。全部 `@AuthenticatedOnly()` + 设备绑定（`resolveSignDeviceSource`），不 DeviceFree /
- * RiskFree / CapFree / LockFree；realm 接受 admin / app，四端均可用。
- * status 额外 MFAFree（只读、不登记；MFA-pending 可安全读取，registration.allowed=false）；
- * challenge / register / rotate / revoke 仍受 MFA guard 保护（MFA-pending 不能登记 sk1）。
+ * 会话 P-256（Sign v3）公钥生命周期（ADR 0055 §5.1）：challenge / register / status SignFree；
+ * rotate / revoke 走签名链。全部 `@AuthenticatedOnly()` + 设备绑定（`resolveSignDeviceSource`），
+ * 不 DeviceFree / RiskFree / CapFree / LockFree；realm 接受 admin / app，四端均可用。
+ * status / challenge / register MFAFree：challenge/register 靠 isFreshLogin（5min + 已启用 MFA 时
+ * 要求本会话 verified cache）+ PoP + sid 自洽；首绑 MFA 前（`mfaSetup=false`）的 fresh 会话可登记
+ * sk1 走 v3 完成 reauth/绑定；已启用 MFA 的 pending 会话 isFreshLogin=false → 不能登记 sk1。
  * 身份取 AT、设备取 `resolveSignDeviceSource`；不信任 body/头里的 userId / sid / deviceId。
  * LINK: apps/docs/src/zh-CN/content/adr/0055-session-p256-v3-request-signing.md
  */
@@ -55,6 +55,7 @@ export class AuthSessionKeyController {
   @Post('challenge')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardSignFree()
+  @WalnutAdminGuardMFAFree()
   @ApiWalnutOkResponse({
     description:
       'Issue a one-time (120s) proof-of-possession challenge for session P-256 key registration or rotation',
@@ -77,6 +78,7 @@ export class AuthSessionKeyController {
   @Post('register')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardSignFree()
+  @WalnutAdminGuardMFAFree()
   @ApiWalnutOkResponse({
     description:
       'Register the per-session P-256 public key for this sid (fresh-login 5min, proof-of-possession, no previous key)',

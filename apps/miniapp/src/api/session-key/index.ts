@@ -5,11 +5,7 @@ import type {
   SessionKeySignedHeaders,
   SessionKeySignInput,
 } from '@walnut/session-key-sdk'
-import type {
-  MiniAppSessionKeyController,
-  MiniAppSignVersionFallbackContext,
-  SessionKeyLoginOutcome,
-} from './session-key-controller'
+import type { MiniAppSessionKeyController, SessionKeyLoginOutcome } from './session-key-controller'
 import type { MiniAppSessionKeyHttp } from './session-key-transport'
 import {
   createPureJsP256Provider,
@@ -34,8 +30,6 @@ import { createMiniAppSessionKeyTransport } from './session-key-transport'
 
 /** 签名前从共享池预留：16B nonce + 128B noble sign 余量（provider 自己还会 ensureCapacity(128)）。 */
 export const MINIAPP_SESSION_KEY_SIGN_RANDOM_BYTES = PURE_JS_P256_SIGN_RANDOM_BYTES + 32
-/** 客户端版本偏好：当前只有 auto（按服务端 `status.signVersions.recommended` 选；40129 仅 auto 可回退）。 */
-export const MINIAPP_SIGN_VERSION_PREFERENCE = 'auto' as const
 
 let configuredHttp: MiniAppSessionKeyHttp | null = null
 let overrideController: MiniAppSessionKeyController | null = null
@@ -129,7 +123,8 @@ export function resetMiniAppSessionKeyForTests(): void {
 
 /**
  * 登录 / MFA 完成后的会话密钥收口（永不抛；按 outcome 分流）。
- * 页面：`active` / `v2` 正常进首页；`relogin-required` 时 auth 会话已被清，留在 / 回到登录页。
+ * 页面：`active` 正常进首页；`skipped`（MFA-pending，尚无 sk1）留待 MFA 后再登记；
+ * `relogin-required` 时 auth 会话已被清，留在 / 回到登录页。请求签 v3-only：没有 `v2` 结果。
  */
 export function ensureMiniAppSessionKeyAfterLogin(): Promise<SessionKeyLoginOutcome> {
   return getMiniAppSessionKeyController().ensureAfterLogin()
@@ -137,7 +132,7 @@ export function ensureMiniAppSessionKeyAfterLogin(): Promise<SessionKeyLoginOutc
 
 /**
  * 等待在途的登录 ensure（无在途 → 立即返回）。请求 signer 在「刚登录、key 尚未落盘」的窗口
- * 用它避免把 `session:login` 触发的首个业务请求抢签成 v2。
+ * 用它避免 `session:login` 触发的首个业务请求在 key 落盘前发出空头。
  */
 export function awaitMiniAppSessionKeyLoginEnsure(): Promise<void> {
   return getMiniAppSessionKeyController().waitForPendingLoginEnsure()
@@ -148,21 +143,6 @@ export function healMiniAppSessionKey(): Promise<void> {
   return getMiniAppSessionKeyController().heal()
 }
 
-/**
- * `signVersionFallback.fallbackToV2(context)`：40129 需 status 确认 recommended=2 / mode=off；
- * v3 40112（旧服务端）在 status 探针失败时也粘性切 v2；required / 不接受 v2 → false。
- */
-export function fallbackMiniAppSignVersionToV2(
-  context?: MiniAppSignVersionFallbackContext,
-): Promise<boolean> {
-  return getMiniAppSessionKeyController().fallbackToV2(context)
-}
-
-/** 当前 sid 的版本选择（未记录 → undefined；调用方冷启动按「本地有 active key 即 v3」）。 */
-export function resolveMiniAppSignVersion(sid: string): 2 | 3 | undefined {
-  return getMiniAppSessionKeyController().resolveSignVersion(sid)
-}
-
 /** 本地 active kid（无 / pending → null；损坏 → 抛 `key-lost`）。 */
 export function getMiniAppSessionKeyActiveKid(sid: string): Promise<string | null> {
   return getMiniAppSessionKeyController().getActiveKid(sid)
@@ -171,7 +151,7 @@ export function getMiniAppSessionKeyActiveKid(sid: string): Promise<string | nul
 /**
  * 用本地 active P-256 key 生成 v3 请求头（`X-Sign-Version: 3` / `v3.<kid>.<sig>` /
  * `X-Timestamp` / `X-Nonce`，有 ticket 时带 `X-Sign-Ticket`）。签名前把共享随机池补到足够容量，
- * 池不可用 → `random-unavailable`（不落 v2、不静默降级）。
+ * 池不可用 → `random-unavailable`（不静默降级；请求签 v3-only 无 v2 回退）。
  */
 export async function signMiniAppV3Request(
   sid: string,
@@ -213,11 +193,7 @@ onAuthSessionClearing((previousSid) => {
   getMiniAppSessionKeyController().enqueueSessionCleared(previousSid)
 })
 
-export type {
-  MiniAppSessionKeyController,
-  MiniAppSignVersionFallbackContext,
-  SessionKeyLoginOutcome,
-}
+export type { MiniAppSessionKeyController, SessionKeyLoginOutcome }
 export { createMiniAppSessionKeyController } from './session-key-controller'
 export { createMiniAppSessionKeyStore } from './session-key-store'
 export { createMiniAppSessionKeyTransport } from './session-key-transport'

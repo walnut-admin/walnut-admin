@@ -53,8 +53,8 @@ const REVOKE_POLICY_BASE: RequestPolicy = {
   auth: 'auto',
   notify: 'none',
   endSession: 'none',
-  retry: { refresh: 0, sessionKey: 0, resign: 0, signVersionFallback: 0 },
-  heal: { refresh: false, sessionKey: false, resign: false, signVersionFallback: false },
+  retry: { refresh: 0, sessionKey: 0, resign: 0 },
+  heal: { refresh: false, sessionKey: false, resign: false },
 }
 const REVOKE_POLICY: RequestPolicy = { ...REVOKE_POLICY_BASE }
 const REVOKE_PRESIGNED_POLICY: RequestPolicy = { ...REVOKE_POLICY_BASE, sign: 'none' }

@@ -22,7 +22,7 @@ describe('canonical code policy', () => {
     [Code.UNAUTHORIZED_SESSION_KEY_INVALID, 'auth-signature', 'resign'],
     [Code.UNAUTHORIZED_SESSION_KEY_REVOKED, 'auth-session-terminal', 'terminal'],
     [Code.UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID, 'business', 'business'],
-    [Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED, 'auth-signature', 'signVersionFallback'],
+    [Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED, 'business', 'business'],
     [Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED, 'auth-session-terminal', 'terminal'],
     [Code.UNAUTHORIZED, 'auth-session-terminal', 'terminal'],
     [Code.UNAUTHORIZED_CLIENT_MISMATCH, 'auth-session-terminal', 'terminal'],
@@ -131,11 +131,11 @@ describe('canonical code policy', () => {
     // 40129：仅 auto 客户端经端口查 status 切 v2；耗尽 / force 下 notify + 抛错
     const unsupported = resolveCodePolicy(Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED, 'admin-web')
     expect(unsupported).toMatchObject({
-      class: 'auth-signature',
-      action: 'signVersionFallback',
+      class: 'business',
+      action: 'business',
       notify: 'auto',
     })
-    expect(errorKindForPolicy(unsupported)).toBe('sign-version')
+    expect(errorKindForPolicy(unsupported)).toBe('business')
 
     // v2 的 40112/40113 语义保持不变（回归）
     expect(

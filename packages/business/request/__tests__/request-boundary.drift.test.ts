@@ -1,16 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import {
-  RESPONSE_SIGN_HKDF_INFO_PREFIX as CONTRACT_RESPONSE_SIGN_HKDF_INFO_PREFIX,
-  RESPONSE_SIGN_RAW_PREFIX as CONTRACT_RESPONSE_SIGN_RAW_PREFIX,
-} from '@walnut/contract/response-sign'
+import { RESPONSE_SIGN_HKDF_INFO_PREFIX as CONTRACT_RESPONSE_SIGN_HKDF_INFO_PREFIX } from '@walnut/contract/response-sign'
 import { SIGN_V2_EPOCH_MS } from '@walnut/utils/sign-raw'
 import { describe, expect, it } from 'vitest'
-import {
-  RESPONSE_SIGN_EPOCH_MS,
-  RESPONSE_SIGN_HKDF_INFO_PREFIX,
-  RESPONSE_SIGN_RAW_PREFIX,
-} from '../src/response-sign'
+import { RESPONSE_SIGN_EPOCH_MS, RESPONSE_SIGN_HKDF_INFO_PREFIX } from '../src/response-sign'
 
 /**
  * `@walnut/request` 边界红线（源码扫描，不含测试文件）：C2 之后响应签纯协议（kResp / kRespDevice /
@@ -30,7 +23,6 @@ const CRYPTO_SDK = '@walnut/crypto-sdk'
 const SIGN_SDK_ALLOWED_FILE = 'response-sign.ts'
 /** 旧的「仅 response-sign 可 import 5 个纯原语」例外已删除：只允许 `/response` 纯协议子路径。 */
 const RESPONSE_PROTOCOL_EXPORTS = [
-  'buildResponseSignRaw',
   'deriveResponseSignDeviceKey',
   'deriveResponseSignKey',
   'parseResponseSignHeader',
@@ -322,7 +314,6 @@ describe('@walnut/request 边界红线：sign-sdk 唯一例外 + 无传输/会�
   })
 
   it('响应签名常量与共享契约 / canonical sign-v2 同源（副本不得漂移）', () => {
-    expect(RESPONSE_SIGN_RAW_PREFIX).toBe(CONTRACT_RESPONSE_SIGN_RAW_PREFIX)
     expect(RESPONSE_SIGN_HKDF_INFO_PREFIX).toBe(CONTRACT_RESPONSE_SIGN_HKDF_INFO_PREFIX)
     expect(RESPONSE_SIGN_EPOCH_MS).toBe(SIGN_V2_EPOCH_MS)
   })

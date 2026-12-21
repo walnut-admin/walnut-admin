@@ -9,8 +9,8 @@
 import type { ValueOf } from 'easy-fns-ts'
 
 /**
- * `X-Sign-Version` 的 v3 值（十进制字符串 `"3"`）；缺省仍 = v1（已 sunset），`"2"` = v2。
- * 版本按头显式分派，不做“v3 失败再试 v2”的嗅探。
+ * `X-Sign-Version` 的唯一合法值（十进制字符串 `"3"`）。v1 / v2 请求签已删除：
+ * 缺失 / `"2"` / 其它未知值 → 40112；不做「失败再试旧版」的嗅探。
  */
 export const SIGN_V3_VERSION = '3'
 
@@ -155,68 +155,30 @@ export const SIGN_V3_PREAUTH_POP_FIELDS = [
 ] as const
 export type IWalnutAdminSignV3PreAuthPopField = ValueOf<typeof SIGN_V3_PREAUTH_POP_FIELDS>
 
-/** 服务端 `SIGN_V3_MODE` 四态（灰度 / 回退顺序 off → observe → prefer → required）。 */
-export const WalnutAdminConstSignV3Mode = {
-  OFF: 'off',
-  OBSERVE: 'observe',
-  PREFER: 'prefer',
-  REQUIRED: 'required',
-} as const
-
-export type IWalnutAdminConstSignV3Mode = ValueOf<typeof WalnutAdminConstSignV3Mode>
-
-export type IWalnutAdminSignVersion = 2 | 3
-
-/** 客户端编译期版本偏好 `auto | 2 | 3`（`auto` 按 status 的 recommended 选；`force=2` 仅非 required）。 */
-export const WalnutAdminConstSignVersionPreference = {
-  AUTO: 'auto',
-  V2: '2',
-  V3: '3',
-} as const
-
-export type IWalnutAdminConstSignVersionPreference = ValueOf<
-  typeof WalnutAdminConstSignVersionPreference
->
-
-/** status `signVersions` 的形状（客户端 auto 选版 / 登记前预检的唯一真源）。 */
-export interface IWalnutAdminSignVersionsCapability {
-  readonly mode: IWalnutAdminConstSignV3Mode
-  /** 已认证请求可被接受的版本（required = 仅 [3]；off = 仅 [2]）。 */
-  readonly accepted: readonly IWalnutAdminSignVersion[]
-  /** 客户端 auto 应选择的版本。 */
-  readonly recommended: IWalnutAdminSignVersion
-  /** true = 已认证 v2 一律 40125（仅 v3）。 */
-  readonly required: boolean
-}
-
-export function isWalnutAdminSignV3Mode(value: unknown): value is IWalnutAdminConstSignV3Mode {
-  return (
-    value === WalnutAdminConstSignV3Mode.OFF ||
-    value === WalnutAdminConstSignV3Mode.OBSERVE ||
-    value === WalnutAdminConstSignV3Mode.PREFER ||
-    value === WalnutAdminConstSignV3Mode.REQUIRED
-  )
-}
-
-const SIGN_V3_CAPABILITIES: Readonly<
-  Record<IWalnutAdminConstSignV3Mode, IWalnutAdminSignVersionsCapability>
-> = {
-  off: { mode: 'off', accepted: [2], recommended: 2, required: false },
-  observe: { mode: 'observe', accepted: [2, 3], recommended: 2, required: false },
-  prefer: { mode: 'prefer', accepted: [2, 3], recommended: 3, required: false },
-  required: { mode: 'required', accepted: [3], recommended: 3, required: true },
-}
+/**
+ * 请求签协议唯一版本：v3（已登录 `sk1-`）/ v3-pre（admin / desktop 未登录 `pk1-`）。
+ * v2 请求签与 `SIGN_V3_MODE` 四态（off / observe / prefer / required）已彻底删除；
+ * 没有 env / 客户端偏好 / 回退路径可以关闭 v3 或另发 v2 请求。
+ */
+export type IWalnutAdminSignVersion = 3
 
 /**
- * `SIGN_V3_MODE` → `signVersions` 能力（status 响应 / 客户端选版同源）。
- * 非法 / 缺失值按 **off** 处理（fail-closed：拼写错误不意外开启 v3，也不锁死旧客户端）。
+ * status `signVersions` 的固定形状（客户端不再选版，仅描述当前唯一能力）。
+ * 仍保留该字段是为了让 DTO / SDK / 既有客户端消费方平滑读到「只接受 v3」；
+ * `mode` 字段与后端开关一并删除。
  */
-export function resolveSignV3Capabilities(
-  mode: string | null | undefined,
-): IWalnutAdminSignVersionsCapability {
-  const resolved = isWalnutAdminSignV3Mode(mode) ? mode : WalnutAdminConstSignV3Mode.OFF
-  const capability = SIGN_V3_CAPABILITIES[resolved]
-  return { ...capability, accepted: [...capability.accepted] }
+export interface IWalnutAdminSignVersionsCapability {
+  /** 已认证请求可被接受的版本：只有 [3]。 */
+  readonly accepted: readonly IWalnutAdminSignVersion[]
+  /** 客户端唯一可选版本：3。 */
+  readonly recommended: IWalnutAdminSignVersion
+  /** 恒为 true：不再有 off / observe / prefer 灰度档位。 */
+  readonly required: true
+}
+
+/** status `signVersions` 的固定真源（无入参、无开关；每次返回新数组防调用方改共享状态）。 */
+export function resolveSignV3Capabilities(): IWalnutAdminSignVersionsCapability {
+  return { accepted: [3], recommended: 3, required: true }
 }
 
 /**
@@ -259,8 +221,6 @@ export const WalnutAdminConstSignV3Reason = {
   KID_MISMATCH: 'kid_mismatch',
   ALG_UNSUPPORTED: 'alg_unsupported',
   POP_INVALID: 'pop_invalid',
-  // ---- 40129：服务端明确 v3 不可用（仅 auto 可回退 v2 一次） ----
-  V3_DISABLED: 'v3_disabled',
   // ---- pre-auth（未登录 · pk1- / v3-pre）：复用 40125/40126/40129，reason 单独受控 ----
   PREAUTH_KEY_REQUIRED: 'preauth_key_required',
   PREAUTH_KEY_UNKNOWN: 'preauth_key_unknown',

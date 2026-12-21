@@ -40,8 +40,6 @@ const REFRESH_TOKEN = 'rt-v3-runtime'
 const SESSION_KEY_STORE = 'WALNUT_MINI_SESSION_KEY_STORE'
 const ACCESS_KEY = WalnutAdminConstAppTokenKey.ACCESS
 
-type Mode = 'prefer' | 'required' | 'observe'
-
 interface RequestLog {
   url: string
   method: string
@@ -57,11 +55,10 @@ interface SessionLike {
 }
 
 let project: MiniProgramTestProject | undefined
-let mode: Mode = 'prefer'
 let permissionsPolicy: 'ok' | 'session-key-revoked' = 'ok'
 let challengeCalls = 0
 let registerCalls = 0
-let statusCalls = 0
+let _statusCalls = 0
 let permissionsCalls = 0
 let popVerified = false
 let registered: { kid: string; spki: string } | null = null
@@ -106,11 +103,10 @@ function fpForSpki(spkiBase64Url: string): string {
 }
 
 function resetServerState(): void {
-  mode = 'prefer'
   permissionsPolicy = 'ok'
   challengeCalls = 0
   registerCalls = 0
-  statusCalls = 0
+  _statusCalls = 0
   permissionsCalls = 0
   popVerified = false
   registered = null
@@ -151,14 +147,9 @@ const AUTH_CAPABILITIES_RESPONSE = {
   registration: { allowed: false, targetRealm: null, allowedRealms: [] },
 }
 
-function capabilityFor(current: Mode) {
-  if (current === 'observe') {
-    return { mode: 'observe', accepted: [2, 3], recommended: 2, required: false }
-  }
-  if (current === 'required') {
-    return { mode: 'required', accepted: [3], recommended: 3, required: true }
-  }
-  return { mode: 'prefer', accepted: [2, 3], recommended: 3, required: false }
+function capabilityFor() {
+  // Sign v3-only：无 mode 字段，固定能力。
+  return { accepted: [3], recommended: 3, required: true }
 }
 
 function requestMocks() {
@@ -230,8 +221,8 @@ function requestMocks() {
       method: 'GET',
       statusCode: 200,
       response: () => {
-        statusCalls += 1
-        const capability = capabilityFor(mode)
+        _statusCalls += 1
+        const capability = capabilityFor()
         const state = registered === null ? 'none' : 'active'
         return success({
           key: {
@@ -488,41 +479,6 @@ describe('登录后 Sign v3 真实编译产物（weapp-vite/test）', () => {
         const current = session.getCurrentPages?.().at(-1)?.route ?? ''
         return current.includes('home')
       }, 60_000)
-    } finally {
-      await close()
-    }
-  }, 120_000)
-
-  it('observe（recommended=2）→ 保持 v2：不登记；已登录请求仍带 X-Sign-Version: 2', async () => {
-    mode = 'observe'
-    const { session, close } = await submitOtpLogin(project!)
-    try {
-      await waitFor(
-        () =>
-          permissionsCalls > 0 &&
-          logsOf(session).some(
-            (log) =>
-              log.url.includes('/auth/permissions') && headerOf(log, 'x-sign-version') === '2',
-          ),
-        60_000,
-      )
-      const logs = logsOf(session)
-      expect(statusCalls).toBeGreaterThanOrEqual(1)
-      expect(challengeCalls).toBe(0)
-      expect(registerCalls).toBe(0)
-      expect(registered).toBeNull()
-      expect(logs.filter((log) => isSessionKeyLog(log, 'challenge')).length).toBe(0)
-      expect(logs.filter((log) => isSessionKeyLog(log, 'register')).length).toBe(0)
-
-      const v2Logs = logs.filter(
-        (log) => log.url.includes('/auth/permissions') && headerOf(log, 'x-sign-version') === '2',
-      )
-      expect(v2Logs.length).toBeGreaterThan(0)
-      expect(headerOf(v2Logs[v2Logs.length - 1]!, 'x-sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
-
-      // 未登记 → 不写会话密钥封存槽。
-      const sealed = String(session.callWxMethod('getStorageSync', SESSION_KEY_STORE) ?? '')
-      expect(sealed).toBe('')
     } finally {
       await close()
     }

@@ -3,7 +3,7 @@ import { defineConfig } from 'tsdown'
 
 /**
  * 构建分两层，全部由 tsdown（Rolldown）产出：
- * 1. ESM（`.js`）+ CJS（`.cjs`）+ `d.ts`（多入口：`.` / `./protocol` / `./request` / `./response`）；
+ * 1. ESM（`.js`）+ CJS（`.cjs`）+ `d.ts`（多入口：`.` / `./protocol` / `./response`；`./request` 已删）；
  * 2. IIFE → `dist/walnut-sign-sdk.iife.js`（单文件、压缩）；随后 obfuscate-iife 产单行混淆 `.min.js`，verify-bundle 在 Node VM 实测。
  * 产物内联 `@walnut/utils`（sign-raw / sign-basis 真源）、`@walnut/contract`（header / sign-v3 / response-sign 常量）
  * 与 `@walnut/crypto-sdk`（SHA/HMAC/HKDF/base64 原语，主入口无 noble / P-256）；ESM/CJS/IIFE 都无外部包依赖。
@@ -43,7 +43,6 @@ export default defineConfig([
     entry: {
       index: resolve(root, 'src/index.ts'),
       protocol: resolve(root, 'src/protocol.ts'),
-      request: resolve(root, 'src/request.ts'),
       response: resolve(root, 'src/response.ts'),
     },
     outDir: 'dist',

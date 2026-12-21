@@ -332,7 +332,6 @@ describe('miniapp V3R-02 跨层：真实 manager.rotate + 生命周期预签（�
     expect(backend.rotationSawOldKid()).toBe(k1)
     expect((await store.load(TEST_SID))?.kid).toBe(k2)
     expect((await store.load(TEST_SID))?.rotation).toBeUndefined()
-    expect(controller.resolveSignVersion(TEST_SID)).toBe(3)
 
     // 2) 宽限内再次 rotate → challenge(rotate) 40127 rotation_in_progress：不清会话、不重登、回滚候选。
     await expect(controller.rotate()).rejects.toMatchObject({ code: 'rotation-in-progress' })

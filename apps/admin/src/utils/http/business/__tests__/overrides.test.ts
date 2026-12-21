@@ -121,8 +121,10 @@ describe('admin 兼容覆盖（ADMIN_CODE_OVERRIDES）与旧行为 parity', () =
       action: 'business',
       notify: 'auto',
     })
+    // 40129 reserved / 不再 emit：无 v2 可回退 → 与 40128 同按 business 报错（不重放）。
     expect(resolve(Code.UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED)).toMatchObject({
-      action: 'signVersionFallback',
+      class: 'business',
+      action: 'business',
       notify: 'auto',
     })
     expect(resolve(Code.UNAUTHORIZED_SESSION_KEY_REVOKED)).toMatchObject({

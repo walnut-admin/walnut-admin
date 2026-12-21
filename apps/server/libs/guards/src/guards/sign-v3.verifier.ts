@@ -65,7 +65,7 @@ export interface IWalnutSignV3RequestSignContext {
 
 export type SignV3ExpressRequest = IWalnutAdminExpressRequest & {
   rawBody?: Buffer
-  walnutSignV2?: IWalnutSignV3RequestSignContext | { version: 2 }
+  walnutSignV2?: IWalnutSignV3RequestSignContext
 }
 
 export interface ISignV3VerifyInput {
@@ -98,7 +98,7 @@ export class SignV3Verifier {
     const v3Req = req as SignV3ExpressRequest
     const user = req.user
 
-    // 1. 必须已认证：v3 只用于已登录请求（匿名请求继续 v2 anon:req，无 v3 key）。
+    // 1. 必须已认证：v3 只用于已登录请求（未登录请求走 v3-pre / pk1-，没有 sk1）。
     const sid = typeof user?.sid === 'string' ? user.sid.toLowerCase() : ''
     if (
       user === undefined ||
@@ -190,7 +190,7 @@ export class SignV3Verifier {
       throw this.invalid(R.KEY_INVALID)
     }
 
-    // 7. canonical v3：复用共享 `buildSignV3Raw`；body 口径与 v2 同源（实际 wire 字节 rawBody）。
+    // 7. canonical v3：复用共享 `buildSignV3Raw`；body 口径 = 实际 wire 字节 rawBody。
     const body = resolveSignGuardBody(v3Req)
     if (!body.ok) {
       throw this.invalid(R.BODY_INVALID)

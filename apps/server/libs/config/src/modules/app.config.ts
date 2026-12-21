@@ -52,13 +52,4 @@ export default registerAs('app', () => ({
   session: {
     secret: process.env.APP_SESSION_SECRET,
   },
-
-  /**
-   * Sign v3（每会话 P-256）灰度模式：`SIGN_V3_MODE=off|observe|prefer|required`，**默认 off**。
-   * 缺省 / 非法值 → `off`（解析真源：`@walnut-server/const/app/sign-v3` 的 `resolveSignV3Mode`）。
-   * v2 始终是回退版本（`SIGN_V2_MODE` 已删除）；改开关 = 改 env + 滚动重启，不支持按请求 / 按端指定模式。
-   */
-  signV3: {
-    mode: process.env.SIGN_V3_MODE,
-  },
 }))

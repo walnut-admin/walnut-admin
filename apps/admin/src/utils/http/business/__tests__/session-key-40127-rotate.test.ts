@@ -19,7 +19,7 @@ import { getAccessTokenRef } from '@/store/modules/user/access-token'
 import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS } from '../overrides'
 import {
   createAdminSessionKeyHealPort,
-  createAdminSignVersionFallbackPort,
+  isAdminMfaPending,
   resetAdminSessionKeyRuntimeForTests,
   setAdminSessionKeyManagerForTests,
   signAdminSessionKeyLifecycleRequest,
@@ -223,7 +223,7 @@ function createHarness() {
           allowed: key === null,
           reason: key === null ? 'fresh_login_ok' : 'already_registered',
         },
-        signVersions: { mode: 'required', accepted: [3], recommended: 3, required: true },
+        signVersions: { accepted: [3], recommended: 3, required: true },
       }
       return respond(envelope(20000, status))
     }
@@ -297,22 +297,12 @@ function createHarness() {
     originalConfig: { baseURL: '', adapter },
     session,
     signer: createAdminHybridSigner({
-      v2Signer: {
-        // 登记前 / challenge 的 pending 阶段 hybrid 会回退 v2（服务端 SignFree）；业务请求必须仍走 v3。
-        sign: async () => ({
-          'X-Sign-Version': '2',
-          'X-Sign': `v2.e1.${'a'.repeat(64)}`,
-          'X-Timestamp': '1',
-          'X-Nonce': 'f'.repeat(32),
-        }),
-      },
       getSid: () => SID,
       getManager: async () => manager,
       getUa: () => UA,
-      isV3Suppressed: () => false,
+      isMfaPending: isAdminMfaPending,
     }),
     sessionKeyHeal: createAdminSessionKeyHealPort(),
-    signVersionFallback: createAdminSignVersionFallbackPort(),
     codeOverrides: ADMIN_CODE_OVERRIDES,
     endpoints: ADMIN_ENDPOINTS,
     effects: {

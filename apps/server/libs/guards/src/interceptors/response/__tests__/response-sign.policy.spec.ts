@@ -12,12 +12,12 @@ import {
 } from '../response-sign.policy.service'
 
 /**
- * 响应签 Policy Center 配置面（`auth.response-sign.runtime`）：
- * 纯归一 / extraPaths 受控校验 / 目标路径解析 / 快照服务 TTL + 单飞 + fail-closed baseline。
+ * 响应签 Policy Center 配置面（`auth.response-sign.runtime`，**v3-only / 无模式开关**）：
+ * 纯归一（无 v3 字段，旧行遗留 v3 安全忽略）/ extraPaths 受控校验 / 目标路径解析 /
+ * 快照服务 TTL + 单飞 + fail-closed baseline。
  */
 
 const VALID_POLICY = {
-  v3: 'prefer',
   errorShell: true,
   anonymous: true,
   signFree: true,
@@ -50,31 +50,30 @@ function fakeEffective(value: unknown, overrides: Record<string, unknown> = {}) 
   }
 }
 
-describe('response-sign runtime policy：纯归一 / fail-closed baseline', () => {
-  it('合法值完整归一（extraPaths 去重、保序）', () => {
-    expect(
-      normalizeResponseSignRuntimePolicy({
-        ...VALID_POLICY,
-        extraPaths: ['/system/user/list', '/system/dept', '/system/user/list'],
-      }),
-    ).toEqual({
-      v3: 'prefer',
+describe('response-sign runtime policy：纯归一 / fail-closed baseline / 无模式字段', () => {
+  it('合法值完整归一（extraPaths 去重、保序）；结果不含 v3 模式字段', () => {
+    const normalized = normalizeResponseSignRuntimePolicy({
+      ...VALID_POLICY,
+      extraPaths: ['/system/user/list', '/system/dept', '/system/user/list'],
+    })
+    expect(normalized).toEqual({
       errorShell: true,
       anonymous: true,
       signFree: true,
       extraPaths: ['/system/user/list', '/system/dept'],
     })
+    expect('v3' in normalized).toBe(false)
+    expect(normalized).not.toHaveProperty('mode')
   })
 
-  it('非法 / 缺字段 / 未知 v3 模式 / 非数组 extraPaths / 超上限 → baseline（全关）', () => {
+  it('非法 / 缺字段 / 非数组 extraPaths / 超上限 → baseline（可选扩展全关）', () => {
     for (const value of [
       null,
       undefined,
       'prefer',
       [],
       {},
-      { ...VALID_POLICY, v3: 'required' },
-      { ...VALID_POLICY, v3: 'on' },
+      { errorShell: true },
       { ...VALID_POLICY, errorShell: 'yes' },
       { ...VALID_POLICY, anonymous: 1 },
       { ...VALID_POLICY, signFree: null },
@@ -90,11 +89,29 @@ describe('response-sign runtime policy：纯归一 / fail-closed baseline', () =
         RESPONSE_SIGN_RUNTIME_POLICY_BASELINE,
       )
     }
+    expect(RESPONSE_SIGN_RUNTIME_POLICY_BASELINE).toEqual({
+      errorShell: false,
+      anonymous: false,
+      signFree: false,
+      extraPaths: [],
+    })
+    expect('v3' in RESPONSE_SIGN_RUNTIME_POLICY_BASELINE).toBe(false)
   })
 
-  it('未知字段忽略（前向兼容），不影响已声明字段严格校验', () => {
+  it('旧行遗留的 v3 字段（off/prefer）被安全忽略：不参与任何决策，其余字段照常', () => {
+    expect(normalizeResponseSignRuntimePolicy({ ...VALID_POLICY, v3: 'prefer' })).toEqual({
+      errorShell: true,
+      anonymous: true,
+      signFree: true,
+      extraPaths: ['/system/user/list', '/system/dept'],
+    })
+    // 只有 v3 字段、缺其余字段 → baseline（不因为 v3 值而改变）
+    expect(normalizeResponseSignRuntimePolicy({ v3: 'prefer' })).toBe(
+      RESPONSE_SIGN_RUNTIME_POLICY_BASELINE,
+    )
+    // 未知字段忽略（前向兼容），不影响已声明字段严格校验
     expect(normalizeResponseSignRuntimePolicy({ ...VALID_POLICY, futureFlag: true })).toMatchObject(
-      { v3: 'prefer', errorShell: true },
+      { errorShell: true },
     )
   })
 
@@ -130,26 +147,30 @@ describe('response-sign runtime policy：纯归一 / fail-closed baseline', () =
   })
 })
 
-describe('resolveResponseSignTarget：shared 下界 + env extra + policy extra', () => {
-  it('shared 白名单命中优先（ruleId=规则 id）；env extra 次之；policy extra 最后', () => {
-    expect(resolveResponseSignTarget('GET', '/auth/keys', [])).toMatchObject({
+describe('resolveResponseSignTarget：shared 下界 + policy extra（无 env extra）', () => {
+  it('shared 白名单命中优先（ruleId=规则 id）；policy extra 只追加', () => {
+    expect(resolveResponseSignTarget('GET', '/auth/keys')).toMatchObject({
       ruleId: 'auth-keys',
       source: 'shared',
     })
     expect(resolveResponseSignTarget('GET', '/system/user/list', ['/system/user/list'])).toEqual({
-      ruleId: 'extra:/system/user/list',
-      source: 'env-extra',
+      ruleId: 'policy-extra:/system/user/list',
+      source: 'policy-extra',
     })
-    expect(resolveResponseSignTarget('GET', '/system/user/list', [], ['/system/user'])).toEqual({
+    expect(resolveResponseSignTarget('GET', '/system/user/list', ['/system/user'])).toEqual({
       ruleId: 'policy-extra:/system/user',
       source: 'policy-extra',
     })
-    expect(resolveResponseSignTarget('GET', '/system/user/list', [])).toBeUndefined()
+    expect(resolveResponseSignTarget('GET', '/system/user/list')).toBeUndefined()
   })
 
-  it('policy extra 仅影响显式传入的解析（旧端不传 = 不生效）；方法规则仍适用', () => {
-    expect(resolveResponseSignTarget('GET', '/system/user', [], ['/system/user'])).toBeDefined()
-    expect(resolveResponseSignTarget('GET', '/auth/keys/?x=1', [])).toMatchObject({
+  it('方法规则仍适用；query / 尾斜杠归一后命中', () => {
+    expect(resolveResponseSignTarget('GET', '/system/user', ['/system/user'])).toBeDefined()
+    expect(resolveResponseSignTarget('POST', '/system/user', ['/system/user'])).toMatchObject({
+      ruleId: 'admin-user-write',
+      source: 'shared',
+    })
+    expect(resolveResponseSignTarget('GET', '/auth/keys/?x=1')).toMatchObject({
       ruleId: 'auth-keys',
     })
   })
@@ -172,7 +193,7 @@ describe('responseSignPolicyService：15s TTL / 单飞 / fail-closed baseline', 
     const getEffective = vi.fn(async () => fakeEffective(VALID_POLICY))
     const service = new ResponseSignPolicyService({ getEffective } as never)
 
-    await expect(service.getSnapshot()).resolves.toMatchObject({ v3: 'prefer', errorShell: true })
+    await expect(service.getSnapshot()).resolves.toMatchObject({ errorShell: true })
     await service.getSnapshot()
     await service.getSnapshot()
     expect(getEffective).toHaveBeenCalledTimes(1)
@@ -198,9 +219,9 @@ describe('responseSignPolicyService：15s TTL / 单飞 / fail-closed baseline', 
     const c = service.getSnapshot()
     release(fakeEffective(VALID_POLICY))
     await expect(Promise.all([a, b, c])).resolves.toEqual([
-      expect.objectContaining({ v3: 'prefer' }),
-      expect.objectContaining({ v3: 'prefer' }),
-      expect.objectContaining({ v3: 'prefer' }),
+      expect.objectContaining({ errorShell: true }),
+      expect.objectContaining({ errorShell: true }),
+      expect.objectContaining({ errorShell: true }),
     ])
     expect(getEffective).toHaveBeenCalledTimes(1)
   })

@@ -15,7 +15,7 @@ import { getAppAxios } from '@/utils/http/instance'
  * Sign v3 会话 P-256 密钥生命周期 API（ADR 0055 / server `AuthSessionKeyController`）。
  *
  * challenge / register / status 为 SignFree（仍需 AT + 设备绑定）；rotate / revoke 是正常签名请求
- *（端点 signRetry:'none' 防递归）。40125–40129 原样抛给 SDK / code-policy；本层不做重试 / 降级。
+ *（端点 signRetry:'none' 防递归）。40125–40128 原样抛给 SDK / code-policy；本层不做重试 / 降级。
  */
 
 /**
@@ -66,8 +66,8 @@ export function sessionKeyRevokeAPI(signedHeaders?: Record<string, string>) {
     _walnut: {
       policy: {
         ...(signedHeaders === undefined ? {} : { sign: 'none' as const }),
-        retry: { refresh: 0, sessionKey: 0, resign: 0, signVersionFallback: 0 },
-        heal: { refresh: false, sessionKey: false, resign: false, signVersionFallback: false },
+        retry: { refresh: 0, sessionKey: 0, resign: 0 },
+        heal: { refresh: false, sessionKey: false, resign: false },
         endSession: 'none',
         notify: 'none',
       },
@@ -75,10 +75,8 @@ export function sessionKeyRevokeAPI(signedHeaders?: Record<string, string>) {
   })
 }
 
-export function sessionKeyStatusAPI(options: { quiet?: boolean } = {}) {
+export function sessionKeyStatusAPI() {
   return getAppAxios().get<SessionKeyStatus>({
     url: AuthRoutes.SESSION_KEY_STATUS satisfies ApiPath,
-    // V3R-06：40112 回退前的 status 探针（旧服务端没有该路由 → 404）不应弹全局错误 toast。
-    ...(options.quiet === true ? { _walnut: { policy: { notify: 'none' as const } } } : {}),
   })
 }

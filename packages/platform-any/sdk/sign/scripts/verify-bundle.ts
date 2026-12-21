@@ -3,7 +3,7 @@
  * 1. 基线：ESM/CJS/d.ts/IIFE/min、单行、仅相对 chunk、无外部包、混淆与公开 API 保留。
  * 2. 子路径：`.` / `/protocol` / `/request` / `/response` 的 ESM + CJS 解析与 d.ts。
  * 3. VM：无 crypto 走纯 JS 回退；注入 crypto.subtle 走 WebCrypto；与 Node crypto 独立复算对拍。
- * 4. 向量：v2 请求 / kResp / resp-v2 / resp-v3 / v3 / v3-pre canonical / envelope / PoP / fingerprint。
+ * 4. 向量：v2 请求 / kResp / kRespDevice / resp-v3 / v3 / v3-pre canonical / envelope / PoP / fingerprint。
  * 5. 负向：v1/native/exportKey/HMAC 原语不再公开；产物不含 noble / P-256 / node-rsa。
  * 失败退出码非 0；读数写 `dist/sign-sdk-artifacts.json`。详见 package README。
  */
@@ -59,15 +59,7 @@ const PUBLIC_APIS = [
   'sessionKeyKidForSpki',
   'preAuthKeyFingerprint',
   'preAuthKeyKidForSpki',
-  // request
-  'prepareSignV2Request',
-  'signBrowserSessionV2',
-  'buildBrowserSignHeadersV2',
-  'deriveSignV2RequestKey',
-  'deriveSignV2AnonymousRequestKey',
-  'readSignV2Header',
   // response
-  'buildResponseSignRaw',
   'buildResponseSignRawV3',
   'deriveSignV2ResponseKey',
   'deriveResponseSignDeviceKey',
@@ -114,7 +106,7 @@ interface SignHeaders {
   'X-Nonce': string
 }
 
-interface SignResult {
+interface _SignResult {
   raw: string
   signature: string
   timestamp: number
@@ -131,23 +123,6 @@ interface SignResult {
 interface SignSdk {
   buildSignV2Raw: (parts: Record<string, unknown>) => string
   buildSignV2Info: (purpose: string, epoch: number) => string
-  deriveSignV2RequestKey: (sessionKey: string, aesKey: string, epoch: number) => Uint8Array
-  deriveSignV2AnonymousRequestKey: (aesKey: string, epoch: number) => Uint8Array
-  prepareSignV2Request: (
-    request: Record<string, unknown>,
-    context: { timestamp: number; nonce: string },
-    ua: string,
-  ) => { raw: string; kid: string; epoch: number; ticketId: string; bodySha256Hex: string }
-  signBrowserSessionV2: (
-    request: Record<string, unknown>,
-    credentials: { aesKey: string; sessionKey?: string },
-    options: { ua: string; timestamp: number; nonce: string },
-  ) => Promise<SignResult>
-  buildBrowserSignHeadersV2: (
-    request: Record<string, unknown>,
-    credentials: { aesKey: string; sessionKey?: string },
-    options: { ua: string; timestamp: number; nonce: string },
-  ) => Promise<SignHeaders>
   buildSignV3Raw: (parts: Record<string, unknown>) => string
   parseSignV3Envelope: (value: string) => { kid: string; signature: string } | null
   formatSignV3Envelope: (kid: string, signature: string) => string
@@ -165,7 +140,6 @@ interface SignSdk {
   sessionKeyFingerprint: (spki: string) => string
   sessionKeyKidForSpki: (spki: string) => string
   preAuthKeyKidForSpki: (spki: string) => string
-  buildResponseSignRaw: (input: Record<string, unknown>) => string
   buildResponseSignRawV3: (input: Record<string, unknown>) => string
   deriveSignV2ResponseKey: (sessionKey: string, aesKey: string, epoch: number) => Uint8Array
   deriveResponseSignDeviceKey: (aesKey: string, epoch: number) => Uint8Array
@@ -246,27 +220,27 @@ function hmacHex(raw: string, key: string | Uint8Array): string {
   return createHmac('sha256', key).update(raw, 'utf8').digest('hex')
 }
 
-const expectedV2SingleHeaders: SignHeaders = {
+const _expectedV2SingleHeaders: SignHeaders = {
   'X-Sign-Version': '2',
   'X-Sign': `v2.${V2_KID}.${hmacHex(v2Raw(UA), v2AnonKey())}`,
   'X-Nonce': NONCE,
   'X-Timestamp': String(TIMESTAMP),
 }
-const expectedV2DualHeaders: SignHeaders = {
+const _expectedV2DualHeaders: SignHeaders = {
   'X-Sign-Version': '2',
   'X-Sign': `v2.${V2_KID}.${hmacHex(v2Raw(UA), v2DualKey())}`,
   'X-Nonce': NONCE,
   'X-Timestamp': String(TIMESTAMP),
 }
 
-/* ---------- 响应签向量（kResp / kRespDevice / resp-v2 raw） ---------- */
+/* ---------- 响应签向量（v3-only：kResp / kRespDevice / resp-v3 raw） ---------- */
 const RESP_SESSION_KEY = 'cmVzcG9uc2Utc2lnbi1zZXNzaW9uLXJvb3QtMzJieXRlcyEh'
 const RESP_AES_KEY = 'aes-key-for-response-sign-test'
 const RESP_EPOCH = 20452
 const RESP_KID = `e${RESP_EPOCH}`
 const RESP_BODY_TEXT = '{"code":20000,"data":{"ok":true},"msg":"response.20000","requestId":"r1"}'
 const RESP_BODY_HASH = createHash('sha256').update(RESP_BODY_TEXT, 'utf8').digest('hex')
-const RESP_RAW = `resp-v2\n32:${NONCE}\n3:200\n64:${RESP_BODY_HASH}\n`
+const RESP_RAW = `resp-v3\n3:GET\n10:/auth/keys\n32:${NONCE}\n3:200\n64:${RESP_BODY_HASH}\n`
 const RESP_KRESP = Buffer.from(
   hkdfSync(
     'sha256',
@@ -330,7 +304,7 @@ const P256_SIGNATURE = Buffer.from(
   'hex',
 ).toString('base64url')
 
-function sameHeaders(
+function _sameHeaders(
   label: string,
   actual: SignHeaders | Record<string, string> | undefined,
   expected: SignHeaders | Record<string, string>,
@@ -355,13 +329,12 @@ async function main(): Promise<void> {
   })
 
   // ---------- 2. 子路径导出 / d.ts / 无 legacy / 无 noble ----------
-  const dtsFiles = ['index.d.ts', 'protocol.d.ts', 'request.d.ts', 'response.d.ts'] as const
+  const dtsFiles = ['index.d.ts', 'protocol.d.ts', 'response.d.ts'] as const
   for (const name of dtsFiles) {
     v.check(existsSync(path.join(v.distDir, name)), `dist/${name} 存在`)
   }
   const indexDts = v.read('index.d.ts')
   const protocolDts = v.read('protocol.d.ts')
-  const requestDts = v.read('request.d.ts')
   const responseDts = v.read('response.d.ts')
   v.check(
     protocolDts.includes('buildSignV3Raw') &&
@@ -371,18 +344,18 @@ async function main(): Promise<void> {
     'protocol.d.ts 含 v2 canonical / v3 / nonce / UA 导出',
   )
   v.check(
-    requestDts.includes('signBrowserSessionV2') &&
-      requestDts.includes('prepareSignV2Request') &&
-      requestDts.includes('deriveSignV2RequestKey') &&
-      requestDts.includes('buildBrowserSignHeadersV2'),
-    'request.d.ts 含 v2 请求签公开 API',
-  )
-  v.check(
     responseDts.includes('deriveSignV2ResponseKey') &&
       responseDts.includes('deriveResponseSignDeviceKey') &&
-      responseDts.includes('buildResponseSignRaw') &&
+      responseDts.includes('buildResponseSignRawV3') &&
       responseDts.includes('responseSignHmacMatches'),
-    'response.d.ts 含 kResp / kRespDevice / resp-v2 raw / HMAC 比对',
+    'response.d.ts 含 kResp / kRespDevice / resp-v3 raw / HMAC 比对',
+  )
+  v.check(
+    !responseDts.includes('buildResponseSignRaw(') &&
+      !responseDts.includes('buildResponseSignRaw:') &&
+      !responseDts.includes('RESPONSE_SIGN_VERSION') &&
+      !responseDts.includes('RESPONSE_SIGN_RAW_PREFIX'),
+    'response.d.ts 不再导出 v2 raw builder / v2 版本常量',
   )
   v.check(
     indexDts.includes('buildSignV3Raw') && indexDts.includes('buildSignV2Raw'),
@@ -391,7 +364,6 @@ async function main(): Promise<void> {
   for (const [label, dts] of [
     ['index.d.ts', indexDts],
     ['protocol.d.ts', protocolDts],
-    ['request.d.ts', requestDts],
     ['response.d.ts', responseDts],
   ] as const) {
     const leaked = LEGACY_APIS.filter((name) => new RegExp(`\\b${name}\\b`).test(dts))
@@ -434,26 +406,22 @@ async function main(): Promise<void> {
   // Node exports 解析：根 + 三个子路径，ESM import 与 CJS require 都可用。
   const require = createRequire(import.meta.url)
   const esmProtocol = (await import('@walnut/sign-sdk/protocol')) as unknown as SignSdk
-  const esmRequest = (await import('@walnut/sign-sdk/request')) as unknown as SignSdk
   const esmResponse = (await import('@walnut/sign-sdk/response')) as unknown as SignSdk
   const esmRoot = (await import('@walnut/sign-sdk')) as unknown as SignSdk
   const cjsProtocol = require('@walnut/sign-sdk/protocol') as SignSdk
-  const cjsRequest = require('@walnut/sign-sdk/request') as SignSdk
   const cjsResponse = require('@walnut/sign-sdk/response') as SignSdk
   const cjsRoot = require('@walnut/sign-sdk') as SignSdk
   v.check(
     typeof esmProtocol.buildSignV3Raw === 'function' &&
-      typeof esmRequest.signBrowserSessionV2 === 'function' &&
       typeof esmResponse.deriveSignV2ResponseKey === 'function' &&
       typeof esmRoot.buildSignV3Raw === 'function',
-    'Node exports 解析：ESM import 根 / protocol / request / response 可用',
+    'Node exports 解析：ESM import 根 / protocol / response 可用',
   )
   v.check(
     typeof cjsProtocol.buildSignV3Raw === 'function' &&
-      typeof cjsRequest.signBrowserSessionV2 === 'function' &&
       typeof cjsResponse.deriveSignV2ResponseKey === 'function' &&
       typeof cjsRoot.buildSignV3Raw === 'function',
-    'Node exports 解析：CJS require 根 / protocol / request / response 可用',
+    'Node exports 解析：CJS require 根 / protocol / response 可用',
   )
 
   // ---------- 3. VM：无 crypto 纯 JS 回退 + 注入 crypto.subtle 的 WebCrypto 路径 ----------
@@ -526,84 +494,7 @@ async function main(): Promise<void> {
       api: cryptoApi,
       toRealm: (value) => (cryptoContext === undefined ? value : vmToRealm(cryptoContext, value)),
     },
-    { label: 'ESM 子路径 dist', api: esmRequest, toRealm: (value) => value },
   ]
-
-  for (const { label, api: impl, toRealm } of implementations) {
-    if (impl === undefined) continue
-    const request = toRealm(REQUEST) as Record<string, unknown>
-    const dualCreds = toRealm({ aesKey: AES_KEY, sessionKey: SESSION_KEY }) as {
-      aesKey: string
-      sessionKey?: string
-    }
-    const singleCreds = toRealm({ aesKey: AES_KEY }) as { aesKey: string; sessionKey?: string }
-    const options = toRealm({ ua: UA, timestamp: TIMESTAMP, nonce: NONCE }) as {
-      ua: string
-      timestamp: number
-      nonce: string
-    }
-
-    sameHeaders(
-      `${label} v2 双因子`,
-      (await impl.signBrowserSessionV2(request, dualCreds, options)).headers,
-      expectedV2DualHeaders,
-    )
-    sameHeaders(
-      `${label} v2 匿名单因子`,
-      (await impl.signBrowserSessionV2(request, singleCreds, options)).headers,
-      expectedV2SingleHeaders,
-    )
-    sameHeaders(
-      `${label} v2 buildBrowserSignHeadersV2`,
-      await impl.buildBrowserSignHeadersV2(request, dualCreds, options),
-      expectedV2DualHeaders,
-    )
-    const result = await impl.signBrowserSessionV2(request, dualCreds, options)
-    v.check(
-      result.raw === v2Raw(UA) &&
-        result.kid === V2_KID &&
-        result.epoch === V2_EPOCH &&
-        result.factor === 'dual-factor' &&
-        result.bodySha256Hex === V2_BODY_HASH &&
-        result.ticketId === '',
-      `${label} signBrowserSessionV2 raw / kid / epoch / body hash 与参考一致`,
-    )
-    v.check(
-      JSON.stringify(Object.keys(result.headers).sort()) ===
-        JSON.stringify(['X-Nonce', 'X-Sign', 'X-Sign-Version', 'X-Timestamp']),
-      `${label} v2 只发 4 个头（无 X-Sign-Mode / X-Sign-Key-Id / v1 裸 hex）`,
-    )
-
-    // v2 四头 + ticketId 进 canonical（prepareSignV2Request）
-    const ticketRequest = toRealm({
-      ...REQUEST,
-      headers: { 'Content-Type': 'application/json', 'X-Sign-Ticket': 'st_abc' },
-    }) as Record<string, unknown>
-    const prepared = impl.prepareSignV2Request(
-      ticketRequest,
-      { timestamp: TIMESTAMP, nonce: NONCE },
-      UA,
-    )
-    v.check(
-      prepared.ticketId === 'st_abc' &&
-        prepared.raw === v2Raw(UA).replace('\n0:\n', '\n6:st_abc\n'),
-      `${label} prepareSignV2Request：X-Sign-Ticket 进 canonical`,
-    )
-  }
-
-  v.check(
-    subtleImportCalls > 0 && subtleSignCalls > 0,
-    `VM 注入 crypto.subtle 后实际走 WebCrypto（importKey=${subtleImportCalls}, sign=${subtleSignCalls}）`,
-  )
-  v.check(
-    Buffer.from(esmRequest.deriveSignV2RequestKey(SESSION_KEY, AES_KEY, V2_EPOCH)).equals(
-      v2DualKey(),
-    ) &&
-      Buffer.from(esmRequest.deriveSignV2AnonymousRequestKey(AES_KEY, V2_EPOCH)).equals(
-        v2AnonKey(),
-      ),
-    'ESM deriveSignV2{Request,AnonymousRequest}Key 与 Node hkdfSync 逐字节一致',
-  )
 
   // ---------- 4. v3 / v3-pre 协议向量（ESM + VM） ----------
   const protocolImplementations: Array<{
@@ -760,7 +651,7 @@ async function main(): Promise<void> {
     )
   }
 
-  // ---------- 5. 响应签向量（kResp / kRespDevice / resp-v2 raw / HMAC 比对） ----------
+  // ---------- 5. 响应签向量（v3-only：kResp / kRespDevice / resp-v3 raw / HMAC 比对） ----------
   for (const { label, api: impl } of [
     ...implementations.filter((entry) => entry.label.startsWith('IIFE')),
     { label: 'ESM response dist', api: esmResponse as SignSdk, toRealm: (value: unknown) => value },
@@ -772,12 +663,14 @@ async function main(): Promise<void> {
       Buffer.from(kresp).equals(RESP_KRESP) && Buffer.from(kdevice).equals(RESP_DEVICE_KEY),
       `${label} kResp / kRespDevice 与 Node hkdfSync 逐字节一致`,
     )
-    const raw = impl.buildResponseSignRaw({
+    const raw = impl.buildResponseSignRawV3({
+      method: 'get',
+      path: '/auth/keys',
       requestNonce: NONCE,
       status: 200,
       bodySha256Hex: RESP_BODY_HASH,
     })
-    v.check(raw === RESP_RAW, `${label} buildResponseSignRaw 与参考向量一致`)
+    v.check(raw === RESP_RAW, `${label} buildResponseSignRawV3 与参考向量一致`)
     v.check(
       impl.sha256HexOfText(RESP_BODY_TEXT) === RESP_BODY_HASH &&
         impl.responseSignHmacHex(raw, kresp) === RESP_HMAC &&
@@ -787,11 +680,11 @@ async function main(): Promise<void> {
       `${label} 响应签 HMAC 计算 / 常数时间比对（正确 true；篡改 / 大写 hex false）`,
     )
     v.check(
-      impl.parseResponseSignHeader(`v2.${RESP_KID}.${RESP_HMAC}`)?.version === 'v2' &&
-        impl.parseResponseSignHeader(`v3.${RESP_KID}.${RESP_HMAC}`)?.epoch === RESP_EPOCH &&
+      impl.parseResponseSignHeader(`v3.${RESP_KID}.${RESP_HMAC}`)?.epoch === RESP_EPOCH &&
         impl.responseSignEpochForKid(RESP_KID) === RESP_EPOCH &&
+        impl.parseResponseSignHeader(`v2.${RESP_KID}.${RESP_HMAC}`) === null &&
         impl.parseResponseSignHeader(`v1.${RESP_KID}.${RESP_HMAC}`) === null,
-      `${label} X-Response-Sign envelope 解析（v2 / v3；v1 拒绝）`,
+      `${label} X-Response-Sign envelope 解析（v3 接受；v2 / v1 拒绝）`,
     )
     const respV3 = impl.buildResponseSignRawV3({
       method: 'post',
@@ -813,7 +706,6 @@ async function main(): Promise<void> {
     ['IIFE', (fallback ?? {}) as unknown as Record<string, unknown>],
     ['ESM root', esmRoot as unknown as Record<string, unknown>],
     ['ESM protocol', esmProtocol as unknown as Record<string, unknown>],
-    ['ESM request', esmRequest as unknown as Record<string, unknown>],
     ['ESM response', esmResponse as unknown as Record<string, unknown>],
   ]
   for (const [label, api] of publicShapes) {
@@ -833,13 +725,13 @@ async function main(): Promise<void> {
   // ---------- 7. 读数 ----------
   v.finish({
     singleLine: !/[\r\n]/.test(v.min.replace(/\r?\n$/, '')),
-    vmLoadedWithoutNodeGlobals: typeof fallback?.signBrowserSessionV2 === 'function',
+    vmLoadedWithoutNodeGlobals: typeof fallback?.buildSignV3Raw === 'function',
     vmWebCrypto: {
       importKeyCalls: subtleImportCalls,
       signCalls: subtleSignCalls,
     },
-    v2RequestVectors: ['dual-factor', 'single-factor'],
-    v2ResponseVectors: ['kResp', 'kRespDevice', 'resp-v2', 'resp-v3'],
+    v2RequestVectors: [],
+    v2ResponseVectors: ['kResp', 'kRespDevice', 'resp-v3'],
     v3ProtocolVectors: [
       'canonical',
       'envelope',
@@ -848,7 +740,7 @@ async function main(): Promise<void> {
       'pre-auth PoP',
       'fingerprint',
     ],
-    subpaths: ['.', './protocol', './request', './response'],
+    subpaths: ['.', './protocol', './response'],
     legacyRemoved: true,
     obfuscated: /_0x[0-9a-f]+/i.test(v.min),
     walnutGlobalKept: v.min.includes(spec.globalName),

@@ -1,4 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
+import type { TestSessionKeyRegistration } from '../helpers/sign-handshake'
 import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
@@ -17,7 +18,7 @@ import { overrideAppSettings } from '../helpers/app-settings'
 import { createApiApp } from '../helpers/create-api-app'
 import { clearOtpSendQuota } from '../helpers/otp-abuse'
 import {
-  buildSignV2TestHeaders,
+  buildSignV3TestHeaders,
   decryptAesKeyEnvelope,
   decryptSignInitialChallenge,
   generateClientRsaKeyPair,
@@ -28,9 +29,9 @@ import {
  * Round6（A+B）：mobile-app 四端统一 browser-only 签名通道（真实 HTTP 全链）。
  * 覆盖：① @NativePreAuth 登录前免签 → 登录给 AT+sessionKey；② sign/RSA 端点四端开放，native 用
  * AT 绑定的 x-device-id（匿名/错配/无 AT 拒绝）；③ 旧 signKey 全部 40112、miniapp/key 退役 40122；
- * ④ native 同一 v2 通道：X-Sign-Version:2 + v2.<kid>.<hmac>、固定 MINIAPP_SIGN_UA、无旧 cookie、双因子；
- * ⑤ 登录后完整 PoP 握手 + /aes-key 响应信封（EncryptResponse 按 header deviceId 取公钥）；
- * ⑥ AT 错配 JWT / Lock 等既有 guard 不回归。
+ * ④ native 走 v3-only 请求签：X-Sign-Version:3 + v3.<sk1>.<sig>（challenge→PoP→register 登记 sk1）、
+ * 固定 MINIAPP_SIGN_UA、无旧 cookie；⑤ 登录后完整 PoP 握手 + /aes-key 响应信封（EncryptResponse 按
+ * header deviceId 取公钥）；⑥ AT 错配 JWT / Lock 等既有 guard 不回归。
  */
 
 describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', () => {
@@ -147,51 +148,56 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
     })
   }
 
+  /** 当前会话的 sk1 登记（一次）；null = 登记被拒 → 退回设备 pk1 的 v3-pre。 */
+  let sessionKeyReg: TestSessionKeyRegistration | null | undefined
+
+  async function ensureSessionRegistration(): Promise<TestSessionKeyRegistration | null> {
+    if (sessionKeyReg === undefined) {
+      sessionKeyReg = await client.ensureTestSessionKey(session!.accessToken)
+    }
+    return sessionKeyReg
+  }
+
   /**
-   * Sign v2 签名头（与 SignGuard 同 canonical / HKDF 口径；默认 required 后 v1 已 sunset）：
-   * `X-Sign-Version:2` + `X-Sign: v2.<kid>.<hmac>` + `X-Nonce`/`X-Timestamp`；canonical UA 固定
-   * `MINIAPP_SIGN_UA`；已登录取 sessionKey 双因子，未登录走匿名单因子。
+   * Sign v3 请求头（v3-only）：默认走已登记 sk1（canonical 含 AT 的 sid）；`usePreAuth: true`
+   * 时用设备 pk1 的 v3-pre（冒充单因子 / 负路径）。canonical UA 固定 `MINIAPP_SIGN_UA`。
    */
-  function signedHeaders(options: {
+  async function signedHeaders(options: {
     method: 'GET' | 'POST'
     path: string
     body?: unknown
-    sessionKey?: string
-    aesKey?: string
     ua?: string
     timestamp?: number
     nonce?: string
     deviceId?: string
     includeAuth?: boolean
+    usePreAuth?: boolean
     extra?: Record<string, string>
-  }): Record<string, string> {
-    const aesKey = options.aesKey ?? activeAesKey
-    const signed = buildSignV2TestHeaders({
+  }): Promise<Record<string, string>> {
+    const reg = options.usePreAuth === true ? null : await ensureSessionRegistration()
+    const signed = buildSignV3TestHeaders({
       method: options.method,
       url: client.apiPath(options.path),
       ...(options.body === undefined ? {} : { body: options.body }),
-      sessionKey: options.sessionKey ?? null,
-      aesKey,
+      ...(reg === null
+        ? { key: client.getTestPreAuthKey(), deviceId: client.deviceId }
+        : { key: reg.key, sid: reg.sid }),
       ua: options.ua ?? MINIAPP_SIGN_UA,
       ...(options.timestamp === undefined ? {} : { timestamp: options.timestamp }),
       ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
       apiPrefix,
       apiVersion,
     })
-    const signedHeaders = signed.headers
 
     return {
       ...(options.includeAuth === false ? {} : { authorization: `Bearer ${session!.accessToken}` }),
       'x-device-id': options.deviceId ?? client.deviceId,
-      'x-sign-version': signedHeaders['X-Sign-Version']!,
-      'x-sign': signedHeaders['X-Sign']!,
-      'x-timestamp': signedHeaders['X-Timestamp']!,
-      'x-nonce': signedHeaders['X-Nonce']!,
+      ...signed.headers,
       ...(options.extra ?? {}),
     }
   }
 
-  /** 已登录 mobile-app 的 browser-style 签名 GET /auth/permissions */
+  /** 已登录 mobile-app 的 Sign v3 签名 GET /auth/permissions */
   async function signedPermissions(
     options: Partial<Parameters<typeof signedHeaders>[0]> = {},
   ): ReturnType<WalnutApiClient['unsigned']> {
@@ -199,10 +205,9 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
       'GET',
       '/auth/permissions',
       undefined,
-      signedHeaders({
+      await signedHeaders({
         method: 'GET',
         path: '/auth/permissions',
-        sessionKey: session!.sessionKey,
         ...options,
       }),
     )
@@ -405,79 +410,73 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
     )
 
-    // 合法 v2 签名 + 已退役旧头：旧头已删除、不参与 canonical → 照常 20000（不再作为退役标记）
+    // 合法 v3 签名 + 已退役旧头：旧头已删除、不参与 canonical → 照常 20000（不再作为退役标记）
     const legacyMarkers: Array<Record<string, string>> = [
       { 'x-sign-key-id': 'old-key-id' },
       { 'x-sign-mode': 'native' },
     ]
     for (const extra of legacyMarkers) {
-      // 每轮重新签（同一 nonce 二次使用会 40112 重放；与旧头无关）。
-      const valid = signedHeaders({
+      // 每轮重新签（同一 nonce 二次使用会 40126 重放；与旧头无关）。
+      const valid = await signedHeaders({
         method: 'GET',
         path: '/auth/permissions',
-        sessionKey: session!.sessionKey,
+        extra,
       })
-      const mixed = await mobileRequest('GET', '/auth/permissions', undefined, {
-        ...valid,
-        ...extra,
-      })
-      expectOk(mixed, `valid v2 + retired header ${Object.keys(extra)[0]}`)
+      const mixed = await mobileRequest('GET', '/auth/permissions', undefined, valid)
+      expectOk(mixed, `valid v3 + retired header ${Object.keys(extra)[0]}`)
     }
   })
 
-  it('native browser-style 双因子签名成功；raw UA 固定 MINIAPP_SIGN_UA（请求 UA 不参与）；错签/缺头 → 40112', async () => {
+  it('native Sign v3 会话签名成功；raw UA 固定 MINIAPP_SIGN_UA（请求 UA 不参与）；错签/缺头 → 40126', async () => {
     expect(session, '登录用例必须先通过').not.toBeNull()
 
     // 正对照：请求 User-Agent 是真实浏览器 UA（supertest 默认），但签名 raw 用 MINIAPP_SIGN_UA →
     // 服务端按 clientType 固定 UA 验签，必须 20000（证明不依赖网络 UA 可读）。
     expectOk(await signedPermissions(), 'mobile-app browser-style signed GET /auth/permissions')
 
-    // 用请求 UA 当作 raw UA 签名 → 40112（服务端固定 MINIAPP_SIGN_UA）
+    // 用请求 UA 当作 raw UA 签名 → 40126 signature_invalid（服务端固定 MINIAPP_SIGN_UA）
     const wrongUa = await signedPermissions({ ua: WALNUT_TEST_USER_AGENT })
     expect(bodyOf(wrongUa).code, 'signed with network UA').toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_INVALID,
     )
 
-    // 篡改签名 → 40112
-    const tampered = signedHeaders({
+    // 篡改签名 → 40126 envelope_invalid
+    const tampered = await signedHeaders({
       method: 'GET',
       path: '/auth/permissions',
-      sessionKey: session!.sessionKey,
     })
-    tampered['x-sign'] = '0'.repeat(64)
+    tampered['X-Sign'] = '0'.repeat(64)
     const tamperedRes = await mobileRequest('GET', '/auth/permissions', undefined, tampered)
     expect(bodyOf(tamperedRes).code, 'tampered signature').toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_INVALID,
     )
 
-    // 缺 X-Sign（AT 有效 + header 正确）→ 40112
-    const noSign = signedHeaders({
+    // 缺 X-Sign（AT 有效 + header 正确）→ 40126 envelope_invalid
+    const noSign = await signedHeaders({
       method: 'GET',
       path: '/auth/permissions',
-      sessionKey: session!.sessionKey,
     })
-    delete noSign['x-sign']
+    delete noSign['X-Sign']
     const noSignRes = await mobileRequest('GET', '/auth/permissions', undefined, noSign)
     expect(bodyOf(noSignRes).code, 'missing X-Sign').toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_INVALID,
     )
 
-    // 登录后只给单因子（不用 sessionKey）→ 40112（不降级）
-    const singleFactor = signedHeaders({
+    // 登录后只给设备 pk1（v3-pre 信封，冒充单因子）→ 40126（不降级）
+    const singleFactor = await signedHeaders({
       method: 'GET',
       path: '/auth/permissions',
-      extra: {},
+      usePreAuth: true,
     })
     const singleRes = await mobileRequest('GET', '/auth/permissions', undefined, singleFactor)
     expect(bodyOf(singleRes).code, 'post-auth single-factor downgrade').toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_KEY_INVALID,
     )
 
     // 缺 x-device-id header：DeviceGuard（先于 JWT）找不到设备 → 40605
-    const noDevice = signedHeaders({
+    const noDevice = await signedHeaders({
       method: 'GET',
       path: '/auth/permissions',
-      sessionKey: session!.sessionKey,
     })
     delete noDevice['x-device-id']
     const noDeviceRes = await rawMobileRequest('GET', '/auth/permissions', undefined, {
@@ -512,7 +511,7 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
     )
   })
 
-  it('native 登录后 AT 绑定完整 PoP 握手：challenge → 解密 nonce → initial(force) → aes-key(解信封) → 新 aesKey 签名；旧 aesKey 立即失效', async () => {
+  it('native 登录后 AT 绑定完整 PoP 握手：challenge → 解密 nonce → initial(force) → aes-key(解信封) → 新 aesKey 下发；sk1 仍可用', async () => {
     expect(session, '登录用例必须先通过').not.toBeNull()
 
     const oldAesKey = activeAesKey
@@ -586,15 +585,10 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
     expect(typeof newAesKey).toBe('string')
     expect(newAesKey).not.toBe(oldAesKey)
 
-    // 换钥清旧握手态：旧 aesKey 立即失效 → 40112
-    const oldKeyRes = await signedPermissions({ aesKey: oldAesKey })
-    expect(bodyOf(oldKeyRes).code, 'old aesKey after force overwrite').toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
-    )
-
-    // 新 aesKey + 同一 sessionKey 的 browser-style 双因子签名 → 20000
+    // v3-only：请求签只认 P-256 会话密钥（sk1），不依赖 RSA 握手的 aesKey（aesKey 仅用于
+    // 响应签 kResp / 响应解密）。force 覆盖 RSA 公钥后已登记的 sk1 仍有效 → 20000。
     activeAesKey = newAesKey
-    expectOk(await signedPermissions(), 'new aesKey browser-style signature')
+    expectOk(await signedPermissions(), 'v3 signature after force RSA overwrite')
   })
 
   it('mobile-app 锁定设备：x-device-id 命中 Lock guard → 40118；解锁后恢复 20000', async () => {

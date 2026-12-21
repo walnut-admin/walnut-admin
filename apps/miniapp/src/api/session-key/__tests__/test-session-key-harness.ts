@@ -8,7 +8,6 @@ import type {
   SessionKeyRotateResponse,
   SessionKeyStatus,
   SessionKeyTransportPort,
-  SignV3Mode,
 } from '@walnut/session-key-sdk'
 import type { KeyValueStorage } from '@/utils/storage'
 import { createHash, randomBytes } from 'node:crypto'
@@ -134,7 +133,8 @@ export async function verifyV3Headers(input: {
 }
 
 export interface FakeSessionKeyServerOptions {
-  mode?: SignV3Mode
+  /** 本会话处于 MFA-pending（status 报 mfa_pending；不登记 sk1）。 */
+  mfaPending?: boolean
   /** fresh-login 窗口（register 前）；false → register 40127 register_not_fresh。 */
   fresh?: boolean
   userId?: string
@@ -160,7 +160,6 @@ export interface FakeSessionKeyServer extends SessionKeyTransportPort {
     status: number
   }
   readonly registered: () => { kid: string; spki: string; fp: string } | null
-  readonly setMode: (mode: SignV3Mode) => void
   readonly setFresh: (fresh: boolean) => void
   readonly setRegisterFailures: (count: number) => void
   readonly revokeCalls: () => number
@@ -180,7 +179,7 @@ export function createFakeSessionKeyServer(
   options: FakeSessionKeyServerOptions = {},
   sid: string = TEST_SID,
 ): FakeSessionKeyServer {
-  let mode: SignV3Mode = options.mode ?? 'prefer'
+  const mfaPending = options.mfaPending ?? false
   let fresh = options.fresh ?? true
   let registerFailures = options.registerFailures ?? 0
   const userId = options.userId ?? TEST_USER_ID
@@ -200,9 +199,6 @@ export function createFakeSessionKeyServer(
   return {
     calls,
     registered: () => active,
-    setMode: (next: SignV3Mode) => {
-      mode = next
-    },
     setFresh: (next: boolean) => {
       fresh = next
     },
@@ -213,7 +209,6 @@ export function createFakeSessionKeyServer(
 
     async challenge(input: SessionKeyChallengeRequest): Promise<SessionKeyChallengeResponse> {
       calls.challenge += 1
-      if (mode === 'off') throw httpLikeError(40129, 'v3_disabled')
       if (input.purpose === 'register' && active !== null) {
         throw httpLikeError(40127, 'already_registered')
       }
@@ -253,7 +248,6 @@ export function createFakeSessionKeyServer(
 
     async register(input: SessionKeyRegisterRequest): Promise<SessionKeyRegisterResponse> {
       calls.register += 1
-      if (mode === 'off') throw httpLikeError(40129, 'v3_disabled')
       const challenge = challenges.get(input.challengeId)
       challenges.delete(input.challengeId)
       if (challenge === undefined || challenge.purpose !== 'register') {
@@ -322,7 +316,6 @@ export function createFakeSessionKeyServer(
 
     async rotate(input: SessionKeyRotateRequest): Promise<SessionKeyRotateResponse> {
       calls.rotate += 1
-      if (mode === 'off') throw httpLikeError(40129, 'v3_disabled')
       const challenge = challenges.get(input.challengeId)
       challenges.delete(input.challengeId)
       if (challenge === undefined || challenge.purpose !== 'rotate') {
@@ -391,7 +384,7 @@ export function createFakeSessionKeyServer(
       if (options.statusError !== undefined) {
         throw httpLikeError(options.statusError.code, options.statusError.reason)
       }
-      const capabilities = resolveSignV3Capabilities(mode)
+      const capabilities = resolveSignV3Capabilities()
       const state = revoked ? 'revoked' : active !== null ? 'active' : 'none'
       let allowed = false
       let reason = 'fresh_login_ok'
@@ -401,9 +394,9 @@ export function createFakeSessionKeyServer(
       } else if (state === 'revoked') {
         allowed = false
         reason = 'key_state_revoked'
-      } else if (mode === 'off') {
+      } else if (mfaPending) {
         allowed = false
-        reason = 'v3_disabled'
+        reason = 'mfa_pending'
       } else if (!fresh) {
         allowed = false
         reason = 'register_not_fresh'
@@ -422,7 +415,6 @@ export function createFakeSessionKeyServer(
         },
         registration: { allowed, reason },
         signVersions: {
-          mode: capabilities.mode,
           accepted: [...capabilities.accepted],
           required: capabilities.required,
           recommended: capabilities.recommended,

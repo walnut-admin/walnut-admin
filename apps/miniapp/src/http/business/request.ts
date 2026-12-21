@@ -9,12 +9,10 @@ import {
 } from '@walnut/contract'
 import { isSessionKeyError } from '@walnut/session-key-sdk'
 import { getCurrentSessionSid, getDeviceId, getRefreshToken } from '@/api/auth-token'
-import { buildMiniAppSignHeaders } from '@/api/browser-sign'
 import { capTokenClient } from '@/api/cap'
 import {
   awaitMiniAppSessionKeyLoginEnsure,
   getMiniAppSessionKeyActiveKid,
-  resolveMiniAppSignVersion,
   signMiniAppV3Request,
   terminateMiniAppSessionKeyForRelogin,
 } from '@/api/session-key'
@@ -83,55 +81,22 @@ export function createMiniAppEnvPort(): RequestEnvPort {
 }
 
 /**
- * 请求签名端口（Sign v3 优先，v2 回退）：已登录 + active key → v3 四头（canonical 与 v2 同 wire，
- * UA 固定 MINIAPP_SIGN_UA）；未登录 / sign-free → 空头；无 key / 40129 回退 → v2 现状。
- * 有本地 key 时不因 v3 失败静默回落；记录损坏 / key 被撤销 → 清 key + 清会话 + 40127（重登）。
+ * 请求签名端口（**v3-only**：无 mode / 无 v2 / 无 40129 回退）：已登录 + active sk1 → v3 四头；
+ * sign-free / 未登录 / 尚无 active key（MFA-pending）→ 空头（服务端 NativePreAuth / SignFree /
+ * MFAFree 端点）；损坏 / 撤销 → 清 key + 清会话重登；绝不回 v2。
  */
 export function createMiniAppSigner(): SignerPort {
   return {
     sign: async (input): Promise<Record<string, string>> => {
-      if (!input.material || SIGN_FREE_URLS.has(input.url)) return {}
-      const credentials = input.material as Partial<{
-        aesKey: string
-        hkdfInfo: string
-        sessionKey: string
-      }>
-      if (
-        typeof credentials.aesKey !== 'string' ||
-        credentials.aesKey === '' ||
-        typeof credentials.sessionKey !== 'string' ||
-        credentials.sessionKey === ''
-      ) {
-        return {}
-      }
+      if (SIGN_FREE_URLS.has(input.url)) return {}
+      const sid = getCurrentSessionSid()
+      if (sid === null) return {}
       // `params` 与 axios 真实 wire 必须同一份序列化（http/params.ts 同时挂在
       // miniappAxiosConfig.paramsSerializer 上）；url 自带 query 由 SDK 负责合并。
       const serializedParams = serializeMiniAppQuery(input.params)
-
-      const sid = getCurrentSessionSid()
-      if (sid !== null && resolveMiniAppSignVersion(sid) !== 2) {
-        const v3 = await signV3IfKeyAvailable(sid, input, serializedParams)
-        if (v3 !== null) return v3
-      }
-
-      return {
-        ...(await buildMiniAppSignHeaders({
-          method: input.method,
-          url: input.url,
-          ...(serializedParams === '' ? {} : { query: serializedParams }),
-          ...(input.wireBody === undefined
-            ? input.body === undefined
-              ? {}
-              : { data: input.body }
-            : { wireBody: input.wireBody }),
-          headers: input.headers,
-          aesKey: credentials.aesKey,
-          sessionKey: credentials.sessionKey,
-          ...(typeof credentials.hkdfInfo === 'string' && credentials.hkdfInfo !== ''
-            ? { hkdfInfo: credentials.hkdfInfo }
-            : {}),
-        })),
-      }
+      const v3 = await signV3IfKeyAvailable(sid, input, serializedParams)
+      // 无 active key（MFA-pending / 登记未完成 / 竞态）：发空头，由服务端 40125 → heal 或 MFA 流程收口。
+      return v3 ?? {}
     },
   }
 }
@@ -144,7 +109,7 @@ function sessionKeyLostError(): MiniAppHttpError {
   )
 }
 
-/** 有 active 会话 P-256 key → 产 v3 头；无 key → null（调用方走 v2 现状）。 */
+/** 有 active 会话 P-256 key → 产 v3 头；无 key → null（调用方发空头，由服务端 40125 / MFA 收口）。 */
 async function signV3IfKeyAvailable(
   sid: string,
   input: SignerInput,
@@ -155,7 +120,7 @@ async function signV3IfKeyAvailable(
     activeKid = await getMiniAppSessionKeyActiveKid(sid)
     if (activeKid === null) {
       // 登录完成 / MFA 的 ensure 可能仍在途（`session:login` 事件会先触发一次权限刷新）：
-      // 等它落定再决定 v3 / v2，避免首个业务请求抢跑成 v2；无在途 ensure 时立即返回。
+      // 等它落定再决定 v3 / 空头，避免首个业务请求抢跑；无在途 ensure 时立即返回。
       await awaitMiniAppSessionKeyLoginEnsure()
       activeKid = await getMiniAppSessionKeyActiveKid(sid)
     }
@@ -194,7 +159,7 @@ async function signV3IfKeyAvailable(
         await terminateMiniAppSessionKeyForRelogin(sid, error.reason ?? error.code)
         throw sessionKeyLostError()
       }
-      // 竞态：刚查到 activeKid 后记录消失（被清 / 换会话）→ 本次走 v2；required 下服务端会 40125。
+      // 竞态：刚查到 activeKid 后记录消失（被清 / 换会话）→ 本次发空头；服务端会 40125。
       if (error.code === 'no-key') return null
     }
     throw error

@@ -1,11 +1,19 @@
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 
+import type {
+  TestSessionKeyRegistration,
+  WalnutTestP256Key,
+} from '../../api/helpers/sign-handshake'
 import {
-  buildSignV2TestHeaders,
+  buildSignV3TestHeaders,
+  buildTestPreAuthKeyRegistration,
+  decodeTestAccessToken,
   decryptAesKeyEnvelope,
   decryptSignInitialChallenge,
   generateClientRsaKeyPair,
+  generateTestP256Key,
+  registerTestSessionKey,
   solveCapChallenge,
   WALNUT_TEST_USER_AGENT,
 } from '../../api/helpers/sign-handshake'
@@ -97,6 +105,11 @@ export class ServerE2eApiClient {
   private readonly rsa = generateClientRsaKeyPair()
   private readonly fingerprint = randomUUID()
   private readonly userAgent: string
+  /** 设备级 pre-auth P-256（v3-pre `pk1-`）；handshake 时随 RSA PoP 一起登记。 */
+  private readonly preAuthKey: WalnutTestP256Key = generateTestP256Key('preauth')
+  /** 已登记 sk1（按 sid 复用：刷新 AT 同 sid 不重登记） / 登记失败缓存（按 AT，防 pending 重复打）。 */
+  private readonly sessionKeysBySid = new Map<string, TestSessionKeyRegistration>()
+  private readonly sessionKeysByToken = new Map<string, TestSessionKeyRegistration | null>()
   private auth: ServerE2eAuthTokens | null = null
   private aesKey = ''
   /** 服务端在 device/initial 响应里下发的 `d1_...` 设备 id（与签名 cookie 同源） */
@@ -144,6 +157,38 @@ export class ServerE2eApiClient {
     return `/${this.options.apiPrefix}/v${this.options.apiVersion}${path}`
   }
 
+  /**
+   * 懒登记当前会话 sk1（真实 `/auth/session-key/challenge` → PoP → `register`，两者 SignFree）。
+   * 返回 null：无有效 sid / MFA-pending / 其它登记失败 → 调用方按 v3-pre 签。
+   */
+  private async ensureSessionKey(accessToken: string): Promise<TestSessionKeyRegistration | null> {
+    const claims = decodeTestAccessToken(accessToken)
+    if (claims === null) return null
+    const bySid = this.sessionKeysBySid.get(claims.sid)
+    if (bySid !== undefined) return bySid
+    if (this.sessionKeysByToken.has(accessToken)) {
+      return this.sessionKeysByToken.get(accessToken) ?? null
+    }
+
+    const registration = await registerTestSessionKey({
+      accessToken,
+      deviceId: this.serverDeviceIdValue,
+      call: async (method, path, body) => {
+        const res = await this.request({
+          method,
+          path,
+          body,
+          headers: { authorization: `Bearer ${accessToken}` },
+          sign: false,
+        })
+        return { status: res.status, body: res.body }
+      },
+    })
+    this.sessionKeysByToken.set(accessToken, registration)
+    if (registration !== null) this.sessionKeysBySid.set(claims.sid, registration)
+    return registration
+  }
+
   /** 低层请求：供负路径 / 握手使用；默认按当前登录态决定签名因子 */
   async request(options: RequestOptions): Promise<ServerE2eHttpResponse> {
     const url = new URL(this.apiPath(options.path), this.baseUrl)
@@ -165,24 +210,24 @@ export class ServerE2eApiClient {
         throw new Error('[server-e2e-client] 签名握手未完成：aesKey 缺失')
       }
 
-      // Round7：四端统一 Sign v2（X-Sign-Version + v2.<kid>.<hmac>）；高敏端点 required v2。
+      // v3-only：已登录且有 sk1 → v3（canonical 含 sid）；否则（匿名 / MFA-pending / 无 sk1）→
+      // 设备 pk1 的 v3-pre（canonical 含 deviceId）。无 v2 回退。
       const ticketId =
         options.headers?.['X-Sign-Ticket'] ?? options.headers?.['x-sign-ticket'] ?? undefined
-      const signed = buildSignV2TestHeaders({
+      const accessToken = this.auth?.accessToken
+      const session = accessToken === undefined ? null : await this.ensureSessionKey(accessToken)
+      const signed = buildSignV3TestHeaders({
         method: options.method,
         url: `${url.pathname}${url.search}`,
         body: options.body,
-        sessionKey: this.auth?.sessionKey ?? null,
-        aesKey: this.aesKey,
+        key: session?.key ?? this.preAuthKey,
+        ...(session === null ? { deviceId: this.serverDeviceIdValue } : { sid: session.sid }),
         ...(ticketId === undefined || ticketId === '' ? {} : { ticketId }),
         ua: this.userAgent,
         apiPrefix: this.options.apiPrefix,
         apiVersion: this.options.apiVersion,
       })
-      headers['x-sign-version'] = signed.headers['X-Sign-Version'] ?? '2'
-      headers['x-sign'] = signed.headers['X-Sign'] ?? ''
-      headers['x-timestamp'] = signed.headers['X-Timestamp'] ?? ''
-      headers['x-nonce'] = signed.headers['X-Nonce'] ?? ''
+      for (const [name, value] of Object.entries(signed.headers)) headers[name] = value
     }
 
     if (options.sendCookies !== false && this.cookies.size > 0) {
@@ -229,7 +274,7 @@ export class ServerE2eApiClient {
     return this.request({ method, path, body, headers, sign: true })
   }
 
-  /** 已登录（双因子签名 + Authorization） */
+  /** 已登录（Sign v3 会话签名 + Authorization） */
   async root(
     method: RequestOptions['method'],
     path: string,
@@ -339,16 +384,28 @@ export class ServerE2eApiClient {
       )
     }
 
-    // R2 PoP：challenge → 私钥解出 nonce → initial 带证明
+    // R2 PoP：challenge → 私钥解出 nonce → initial 带证明；同时把设备级 pre-auth P-256
+    // （v3-pre `pk1-`）的登记 PoP 绑定进同一次握手（匿名 v3-pre 请求依赖它）。
     const signChallengeResponse = await client.request({
       method: 'POST',
       path: '/security/sign/challenge',
-      body: { rsaPubKey: client.rsa.publicKeyPem, force: false },
+      body: {
+        rsaPubKey: client.rsa.publicKeyPem,
+        force: false,
+        preAuthKey: {
+          kid: client.preAuthKey.kid,
+          alg: 'ES256',
+          publicKey: client.preAuthKey.spki,
+        },
+      },
       sign: false,
     })
-    const signChallengeBody = envelopeOf<{ challengeId: string; challenge: string }>(
-      signChallengeResponse.body,
-    )
+    const signChallengeBody = envelopeOf<{
+      challengeId: string
+      challenge: string
+      issuedAt?: number
+      expiresAt?: number
+    }>(signChallengeResponse.body)
     if (signChallengeBody.code !== 20000 || signChallengeBody.data === undefined) {
       throw new Error(
         `[server-e2e-client] sign challenge 失败：HTTP ${signChallengeResponse.status} ` +
@@ -356,6 +413,19 @@ export class ServerE2eApiClient {
       )
     }
 
+    const initialNonce = decryptSignInitialChallenge(
+      client.rsa.privateKeyPem,
+      signChallengeBody.data.challenge,
+    )
+    const expiresAt = signChallengeBody.data.expiresAt ?? Date.now() + 120_000
+    const preAuthRegistration = buildTestPreAuthKeyRegistration({
+      key: client.preAuthKey,
+      deviceId: client.serverDeviceIdValue,
+      challengeId: signChallengeBody.data.challengeId,
+      nonce: initialNonce,
+      issuedAt: signChallengeBody.data.issuedAt ?? expiresAt - 120_000,
+      expiresAt,
+    })
     const signInitialResponse = await client.request({
       method: 'POST',
       path: '/security/sign/initial',
@@ -363,10 +433,8 @@ export class ServerE2eApiClient {
         rsaPubKey: client.rsa.publicKeyPem,
         force: false,
         challengeId: signChallengeBody.data.challengeId,
-        nonce: decryptSignInitialChallenge(
-          client.rsa.privateKeyPem,
-          signChallengeBody.data.challenge,
-        ),
+        nonce: initialNonce,
+        preAuthKey: preAuthRegistration,
       },
       sign: false,
     })

@@ -3,11 +3,9 @@ import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract
 import type { AuthSession, IWalnutAuthSessionKeyRecord } from '../session/session.service'
 import { randomBytes } from 'node:crypto'
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
-import { ConfigService } from '@nestjs/config'
 import { AppTechCacheMfaService, AppTechCacheSignService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { isValidDeviceId } from '@walnut-server/const/app/device'
-import { resolveSignV3Mode } from '@walnut-server/const/app/sign-v3'
 import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptions/base/406'
 import {
   WalnutAdminExceptionAccessTokenExpired,
@@ -15,7 +13,6 @@ import {
   WalnutAdminExceptionSessionKeyInvalid,
   WalnutAdminExceptionSessionKeyRequired,
   WalnutAdminExceptionSessionKeyRevoked,
-  WalnutAdminExceptionSignVersionUnsupported,
 } from '@walnut-server/exceptions/business/auth'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AuthMetricsService } from '@walnut-server/observability'
@@ -31,7 +28,6 @@ import {
   WalnutAdminConstSessionKeyPurpose,
   WalnutAdminConstSessionKeyRecordState,
   WalnutAdminConstSessionKeyState,
-  WalnutAdminConstSignV3Mode,
   WalnutAdminConstSignV3Reason,
 } from '@walnut/contract'
 import { buildSessionKeyPopRaw } from '@walnut/sign-sdk/protocol'
@@ -49,7 +45,7 @@ import {
 } from './session-key.dto'
 
 export type SessionKeyAction = 'challenge' | 'register' | 'rotate' | 'revoke'
-type SessionKeyErrorKind = 'required' | 'invalid' | 'revoked' | 'challenge' | 'unsupported'
+type SessionKeyErrorKind = 'required' | 'invalid' | 'revoked' | 'challenge'
 
 /**
  * 会话 P-256 登记 / 轮换 / 撤销的认证主体：全部来自 AT / JWT 校验后的服务端事实，
@@ -128,7 +124,6 @@ export class AuthSessionKeyService {
   private readonly logger = new Logger(AuthSessionKeyService.name)
 
   constructor(
-    private readonly configService: ConfigService,
     private readonly authSessionService: AuthSessionService,
     private readonly cacheSignService: AppTechCacheSignService,
     private readonly authAuditService: AuthAuditService,
@@ -140,12 +135,6 @@ export class AuthSessionKeyService {
   /* ------------------------------------------------------------------ */
   /* 配置 / 观测 / 错误                                                   */
   /* ------------------------------------------------------------------ */
-
-  /** 当前生效的 v3 模式（缺省 / 非法 → off；v2 恒为回退版本，无 SIGN_V2_MODE 联动）。 */
-  getMode(): (typeof WalnutAdminConstSignV3Mode)[keyof typeof WalnutAdminConstSignV3Mode] {
-    const v3 = this.configService.get<{ mode?: unknown }>('app.signV3')
-    return resolveSignV3Mode(v3?.mode)
-  }
 
   private recordLifecycle(
     action: SessionKeyAction,
@@ -181,8 +170,6 @@ export class AuthSessionKeyService {
         return new WalnutAdminExceptionSessionKeyRevoked(payload)
       case 'challenge':
         return new WalnutAdminExceptionSessionKeyChallengeInvalid(payload)
-      case 'unsupported':
-        return new WalnutAdminExceptionSignVersionUnsupported(payload)
     }
   }
 
@@ -213,13 +200,6 @@ export class AuthSessionKeyService {
       throw new WalnutAdminExceptionDeviceNotAcceptable()
     }
     return { ...actor, sid }
-  }
-
-  /** challenge / register / rotate 在 v3 off 下统一 40129；revoke / status 不受限。 */
-  private requireV3Enabled(action: SessionKeyAction, actor: ISessionKeyActor): void {
-    if (this.getMode() === WalnutAdminConstSignV3Mode.OFF) {
-      this.reject(action, actor, 'unsupported', R.V3_DISABLED)
-    }
   }
 
   private lockKey(sid: string): string {
@@ -253,6 +233,36 @@ export class AuthSessionKeyService {
     return age >= 0 && age <= SIGN_V3_REGISTER_FRESH_MS
   }
 
+  /**
+   * 本会话是否处于 MFA-pending（AT 已发、MFA 未完成；此时不能登记 sk1）：
+   * `state=none` + fresh-login 窗口 + 已启用 MFA + AT `mfaVerified=false` + 本会话 verified cache
+   * 未命中。与 `isFreshLogin` 的 MFA 条件同源；只用于 status 给出受控 `mfa_pending` reason，
+   * 让客户端在 pending 期间走 `v3-pre`（pk1）而不是尝试登记 / 发 v3。失败一律按「非 pending」。
+   */
+  private async isMfaPending(
+    actor: ISessionKeyActor,
+    session: AuthSession,
+    now: number,
+  ): Promise<boolean> {
+    const state = session.sessionKeys?.state ?? NONE
+    if (state !== NONE) return false
+    if (typeof session.createdAt !== 'number') return false
+    const age = now - session.createdAt
+    if (!Number.isFinite(age) || age < 0 || age > SIGN_V3_REGISTER_FRESH_MS) return false
+    if (actor.mfaVerified !== false || actor.mfaSetup === false) return false
+    if (this.cacheMfaService === undefined) return false
+    try {
+      const verified = await this.cacheMfaService.getVerifiedCache(
+        actor.userId,
+        actor.deviceId,
+        actor.sid,
+      )
+      return verified !== true
+    } catch {
+      return false
+    }
+  }
+
   /* ------------------------------------------------------------------ */
   /* challenge                                                           */
   /* ------------------------------------------------------------------ */
@@ -262,7 +272,6 @@ export class AuthSessionKeyService {
     payload: { purpose: string; previousKid?: string },
   ): Promise<SessionKeyChallengeResponseDTO> {
     const actor = this.normalizeActor(rawActor, 'challenge')
-    this.requireV3Enabled('challenge', actor)
 
     const purpose = payload.purpose
     if (
@@ -403,7 +412,6 @@ export class AuthSessionKeyService {
     },
   ): Promise<SessionKeyRegisterResponseDTO> {
     const actor = this.normalizeActor(rawActor, 'register')
-    this.requireV3Enabled('register', actor)
 
     const record = await this.consumeChallenge('register', actor, payload.challengeId, 'register')
 
@@ -527,7 +535,6 @@ export class AuthSessionKeyService {
     },
   ): Promise<SessionKeyRotateResponseDTO> {
     const actor = this.normalizeActor(rawActor, 'rotate')
-    this.requireV3Enabled('rotate', actor)
 
     const record = await this.consumeChallenge('rotate', actor, payload.challengeId, 'rotate')
 
@@ -727,8 +734,7 @@ export class AuthSessionKeyService {
     const now = Date.now()
     const keys = session.sessionKeys
     const state = keys?.state ?? NONE
-    const mode = this.getMode()
-    const capabilities = resolveSignV3Capabilities(mode)
+    const capabilities = resolveSignV3Capabilities()
 
     const activeKey =
       state === ACTIVE ? (keys?.keys.find((key) => key.kid === keys.activeKid) ?? null) : null
@@ -739,8 +745,9 @@ export class AuthSessionKeyService {
       registration = { allowed: false, reason: R.ALREADY_REGISTERED }
     } else if (state === REVOKED) {
       registration = { allowed: false, reason: R.KEY_STATE_REVOKED }
-    } else if (mode === WalnutAdminConstSignV3Mode.OFF) {
-      registration = { allowed: false, reason: R.V3_DISABLED }
+    } else if (await this.isMfaPending(actor, session, now)) {
+      // MFA-pending：AT 已发但 MFA 未完成，不能登记 sk1；客户端在 pending 期间用 v3-pre（pk1）。
+      registration = { allowed: false, reason: 'mfa_pending' }
     } else if (await this.isFreshLogin(actor, session, now)) {
       registration = { allowed: true, reason: 'fresh_login_ok' }
     } else {
@@ -759,7 +766,6 @@ export class AuthSessionKeyService {
       }),
       registration: new SessionKeyStatusRegistrationDTO(registration),
       signVersions: new SessionKeyStatusSignVersionsDTO({
-        mode: capabilities.mode,
         accepted: [...capabilities.accepted],
         recommended: capabilities.recommended,
         required: capabilities.required,

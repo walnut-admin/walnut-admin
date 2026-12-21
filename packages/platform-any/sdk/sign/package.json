@@ -24,13 +24,6 @@
       "require": "./dist/protocol.cjs",
       "default": "./dist/protocol.cjs"
     },
-    "./request": {
-      "source": "./src/request.ts",
-      "types": "./src/request.ts",
-      "import": "./dist/request.js",
-      "require": "./dist/request.cjs",
-      "default": "./dist/request.cjs"
-    },
     "./response": {
       "source": "./src/response.ts",
       "types": "./src/response.ts",

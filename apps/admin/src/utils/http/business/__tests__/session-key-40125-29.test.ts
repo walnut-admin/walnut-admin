@@ -1,4 +1,3 @@
-import type { SignerInput } from '@walnut/request/types'
 import type {
   SessionKeyRegisterRequest,
   SessionKeyStatus,
@@ -10,27 +9,30 @@ import { webcrypto } from 'node:crypto'
 import { createP256Provider, verifyP256Sha256 } from '@walnut/crypto-sdk/p256'
 import { createBusinessAxiosClient } from '@walnut/request/axios'
 import { isBusinessRequestError } from '@walnut/request/errors'
-import { createMemorySessionKeyStore, createSessionKeyManager } from '@walnut/session-key-sdk'
+import {
+  createMemorySessionKeyStore,
+  createSessionKeyManager,
+  SessionKeyError,
+} from '@walnut/session-key-sdk'
 import { prepareSignV3Request } from '@walnut/sign-sdk/protocol'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAccessTokenRef } from '@/store/modules/user/access-token'
 import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS } from '../overrides'
 import {
   createAdminSessionKeyHealPort,
-  createAdminSignVersionFallbackPort,
-  isAdminV3Suppressed,
+  isAdminMfaPending,
   resetAdminSessionKeyRuntimeForTests,
   setAdminSessionKeyManagerForTests,
 } from '../session-key'
 import { createAdminHybridSigner } from '../session-key-signer'
 
 /**
- * admin 组合根 40125–40129 自愈接线（真实 `@walnut/request` runtime + 真实 WebCrypto P-256 +
+ * admin 组合根 40125–40128 自愈接线（真实 `@walnut/request` runtime + 真实 WebCrypto P-256 +
  * 真实 session-key-sdk manager；axios adapter 模拟 server 的信号 / 验签，无网络）：
  * - 40125 → `sessionKeyHeal.ensure` → challenge + register → 重放为 v3（真实 ECDSA 验签）；
  * - 40126 → 同 key 只重签（新 ts/nonce），不重新 challenge/register；
- * - 40129 → 仅 auto 查 status 切 v2 重放，且粘性回退 v2（之后请求不再发 v3）；
- * - 预算 1：登记失败不无限重试（register 40127 → heal 抛错 → 原请求失败一次）。
+ * - 40129 reserved：不再 emit / 不再回退 v2（仅当服务端意外返回时按 business 失败一次）；
+ * - 预算 1：登记失败不无限重试（heal 抛错 → 原请求失败一次）。
  */
 
 const SID = '0123456789abcdef0123456789abcdef'
@@ -65,7 +67,7 @@ function envelope(code: number, data: unknown, msg = 'ok', meta?: Record<string,
   return JSON.stringify({ code, data, msg, ...(meta === undefined ? {} : { meta }) })
 }
 
-function statusResponse(mode: 'off' | 'prefer' | 'required'): SessionKeyStatus {
+function statusResponse(): SessionKeyStatus {
   return {
     key: {
       state: 'active',
@@ -76,25 +78,20 @@ function statusResponse(mode: 'off' | 'prefer' | 'required'): SessionKeyStatus {
       previousRetireAt: null,
     },
     registration: { allowed: false, reason: 'already_registered' },
-    signVersions:
-      mode === 'off'
-        ? { mode: 'off', accepted: [2], recommended: 2, required: false }
-        : mode === 'required'
-          ? { mode: 'required', accepted: [3], recommended: 3, required: true }
-          : { mode: 'prefer', accepted: [2, 3], recommended: 3, required: false },
+    signVersions: { accepted: [3], recommended: 3, required: true },
   }
 }
 
 interface HarnessOptions {
-  mode?: 'off' | 'prefer' | 'required'
   /** 第 N 次业务请求（1-based）要返回的 401xx 码；缺省成功。 */
   businessSignal?: (call: number) => 40125 | 40126 | 40129 | null
-  /** register 是否被 40127 拒绝（non-fresh / already_registered）。 */
+  /** 模拟 register 被 40127 拒绝（non-fresh / already_registered）。 */
   rejectRegister?: boolean
+  /** 模拟 heal 端口失败（register 40127 等）→ 原请求失败一次、不无限重试。 */
+  healReject?: boolean
 }
 
 function createHarness(options: HarnessOptions = {}) {
-  const mode = options.mode ?? 'required'
   const calls: Array<{
     method: string
     url: string
@@ -109,7 +106,6 @@ function createHarness(options: HarnessOptions = {}) {
   let registerCalls = 0
   let registeredSpki = ''
   let registeredKid = ''
-  let v2SignCalls = 0
 
   const adapter: AxiosAdapter = async (config) => {
     const url = config.url ?? ''
@@ -177,7 +173,7 @@ function createHarness(options: HarnessOptions = {}) {
       )
     }
     if (url === '/auth/session-key/status') {
-      return respond(envelope(20000, statusResponse(mode)))
+      return respond(envelope(20000, statusResponse()))
     }
     if (url === '/system/user/me/profile') {
       businessCalls += 1
@@ -187,10 +183,10 @@ function createHarness(options: HarnessOptions = {}) {
           envelope(signal, null, `signal ${signal}`, {
             reason:
               signal === 40125
-                ? 'v3_required'
+                ? 'no_session_key'
                 : signal === 40126
                   ? 'signature_invalid'
-                  : 'v3_disabled',
+                  : 'v3_disabled_reserved',
           }),
         )
       }
@@ -227,7 +223,6 @@ function createHarness(options: HarnessOptions = {}) {
         }
         return respond(BODY_OK)
       }
-      if (headers.version === '2') return respond(BODY_OK)
       return respond(envelope(40126, null, 'missing version', { reason: 'envelope_invalid' }))
     }
     return respond(envelope(40400, null, 'not found'), 404)
@@ -251,30 +246,27 @@ function createHarness(options: HarnessOptions = {}) {
     now: () => NOW,
   })
 
-  const v2Signer = {
-    sign: async (_input: SignerInput): Promise<Record<string, string>> => {
-      v2SignCalls += 1
-      return {
-        'X-Sign-Version': '2',
-        'X-Sign': `v2.e${Math.floor(NOW / (12 * 60 * 60 * 1000))}.${'a'.repeat(64)}`,
-        'X-Timestamp': String(NOW),
-        'X-Nonce': 'f'.repeat(32),
-      }
-    },
-  }
-
   client = createBusinessAxiosClient({
     profile: 'admin-web',
     originalConfig: { baseURL: '', adapter },
     signer: createAdminHybridSigner({
-      v2Signer,
       getSid: () => ((getAccessTokenRef().value ?? '') === '' ? null : SID),
       getManager: async () => manager,
       getUa: () => UA,
-      isV3Suppressed: isAdminV3Suppressed,
+      isMfaPending: isAdminMfaPending,
     }),
-    sessionKeyHeal: createAdminSessionKeyHealPort(),
-    signVersionFallback: createAdminSignVersionFallbackPort(),
+    sessionKeyHeal:
+      options.healReject === true
+        ? {
+            ensure: async () => {
+              throw new SessionKeyError('register-rejected', 'register rejected', {
+                operation: 'ensure',
+                serverCode: 40127,
+                reason: 'register_not_fresh',
+              })
+            },
+          }
+        : createAdminSessionKeyHealPort(),
     codeOverrides: ADMIN_CODE_OVERRIDES,
     endpoints: ADMIN_ENDPOINTS,
     effects: { notify: vi.fn() },
@@ -284,7 +276,7 @@ function createHarness(options: HarnessOptions = {}) {
     client,
     manager,
     calls,
-    counts: () => ({ businessCalls, challengeCalls, registerCalls, v2SignCalls }),
+    counts: () => ({ businessCalls, challengeCalls, registerCalls }),
     spki: () => registeredSpki,
     kid: () => registeredKid,
   }
@@ -316,22 +308,25 @@ afterAll(() => {
   vi.unstubAllGlobals()
 })
 
-describe('admin 组合根：40125–40129 自愈（真实 runtime + WebCrypto + manager）', () => {
-  it('40125 → sessionKeyHeal.ensure（challenge + register）→ 重放 v3 + 真实验签通过；只登记一次', async () => {
+describe('admin 组合根：40125–40128 自愈（真实 runtime + WebCrypto + manager）', () => {
+  it('40125 → sessionKeyHeal.ensure（幂等）→ 重放 v3 + 真实验签通过；不重新 challenge/register', async () => {
     const h = createHarness({
       businessSignal: (call) => (call === 1 ? 40125 : null),
     })
     setAdminSessionKeyManagerForTests(h.manager)
+    await h.manager.ensureRegistered(SID)
+    const before = h.counts()
 
     await expect(h.client.get({ url: '/system/user/me/profile' })).resolves.toEqual({ ok: true })
 
     const business = h.calls.filter((call) => call.url === '/system/user/me/profile')
     expect(business).toHaveLength(2)
-    expect(business[0]!.version).toBe('2') // 登记前 v2 → 40125
+    expect(business[0]!.version).toBe('3') // v3 请求 → 40125（服务端无 key）
     expect(business[1]!.version).toBe('3') // heal 后重放 v3
     expect(business[1]!.sign).toMatch(/^v3\.sk1-[\w-]{16}\.[\w-]{86}$/)
     expect(business[1]!.nonce).not.toBe(business[0]!.nonce)
-    expect(h.counts()).toMatchObject({ challengeCalls: 1, registerCalls: 1 })
+    expect(h.counts().challengeCalls).toBe(before.challengeCalls)
+    expect(h.counts().registerCalls).toBe(before.registerCalls)
     expect(h.kid()).toMatch(/^sk1-/)
     expect(h.spki()).not.toBe('')
   })
@@ -355,39 +350,34 @@ describe('admin 组合根：40125–40129 自愈（真实 runtime + WebCrypto + 
     expect(h.counts().registerCalls).toBe(before.registerCalls)
   })
 
-  it('40129 → 查 status（off）→ 切 v2 重放一次；之后请求粘性 v2，不再发 v3', async () => {
+  it('40129 reserved：不再回退 v2 / 不重放；按 business 失败一次', async () => {
     const h = createHarness({
-      mode: 'off',
       businessSignal: (call) => (call === 1 ? 40129 : null),
     })
     await h.manager.ensureRegistered(SID)
     setAdminSessionKeyManagerForTests(h.manager)
 
-    await expect(h.client.get({ url: '/system/user/me/profile' })).resolves.toEqual({ ok: true })
+    const error = await rejection(h.client.get({ url: '/system/user/me/profile' }))
+    expect(isBusinessRequestError(error)).toBe(true)
+    expect((error as { code?: number }).code).toBe(40129)
 
     const business = h.calls.filter((call) => call.url === '/system/user/me/profile')
-    expect(business).toHaveLength(2)
-    expect(business[0]!.version).toBe('3') // 先发 v3 → 40129
-    expect(business[1]!.version).toBe('2') // auto 回退 v2 重放
-    expect(h.calls.some((call) => call.url === '/auth/session-key/status')).toBe(true)
-
-    // 粘性：后续请求直接 v2，不再先发 v3。
-    await expect(h.client.get({ url: '/system/user/me/profile' })).resolves.toEqual({ ok: true })
-    const after = h.calls.filter((call) => call.url === '/system/user/me/profile')
-    expect(after).toHaveLength(3)
-    expect(after[2]!.version).toBe('2')
+    expect(business).toHaveLength(1)
+    expect(business[0]!.version).toBe('3')
+    expect(h.calls.some((call) => call.version === '2')).toBe(false)
   })
 
   it('register 被 40127 拒绝（non-fresh）→ heal 失败、请求失败一次；不无限重试', async () => {
     const h = createHarness({
       businessSignal: (call) => (call === 1 ? 40125 : null),
-      rejectRegister: true,
+      healReject: true,
     })
     setAdminSessionKeyManagerForTests(h.manager)
+    await h.manager.ensureRegistered(SID)
 
     const error = await rejection(h.client.get({ url: '/system/user/me/profile' }))
     expect(isBusinessRequestError(error)).toBe(true)
     expect((error as { code?: number }).code).toBe(40125)
-    expect(h.counts()).toMatchObject({ businessCalls: 1, challengeCalls: 1, registerCalls: 1 })
+    expect(h.counts().businessCalls).toBe(1)
   })
 })

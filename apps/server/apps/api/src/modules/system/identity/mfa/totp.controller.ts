@@ -38,6 +38,7 @@ import {
   WalnutAdminGuardLockFree,
   WalnutAdminGuardMFAFree,
   WalnutAdminGuardRequireSensitive,
+  WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import {
   SysUserMfaBackupCodesSettingService,
@@ -90,6 +91,9 @@ function resolveMfaVerifyFactor(code: string | undefined): IWalnutAdminAuthAudit
 )
 @WalnutAdminGuardMFAFree()
 @WalnutAdminGuardLockFree()
+// SignFree（v3-only）：MFA-pending 会话尚未登记 sk1（native 无 pk1）时仍需完成 TOTP 绑定 / 验证；
+// 身份由 AT + MFA / Lock guard 强制，不因免签降低认证要求。
+@WalnutAdminGuardSignFree()
 export class SysUserMfaTotpController {
   constructor(
     private readonly userMfaTotpService: SysUserMfaTotpService,

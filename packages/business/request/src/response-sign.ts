@@ -1,15 +1,14 @@
 /**
- * 高价值响应签名（`X-Response-Sign`）客户端校验：协议原文、kResp 派生、验签与端适配 helper。
- * 头 `v2.<kid>.<hmac>`；raw = `resp-v2\n<len>:<nonce>\n<len>:<status>\n<len>:<bodySha256Hex>\n`；
+ * 高价值响应签名（`X-Response-Sign`）客户端校验（**v3-only**）：协议原文、kResp 派生、验签与端适配 helper。
+ * 头 `v3.<e-kid>.<hmac>`；raw = `resp-v3` + METHOD + 归一化业务 path + request nonce + status + body hash；
  * kResp = HKDF-SHA256(SHA256(base64decode(sessionKey)), UTF8(aesKey), "walnut-reqsign-v2:resp:"+epoch)。
- * 只验 v2 dual-factor 成功响应（错误壳不签），由 runtime 在成功信封解出后、`afterSuccess` 字段解密前调用。
- * 白名单端点（共享 `@walnut/contract/response-sign`）缺头 / 验签失败 → fail-closed；带头端点始终验签。
- * body hash 只用 transport 交出的**原始文本**（axios 捕获 transformResponse 入参；fetch 用 `response.text()`）。
- * 不自动重试、不 refresh / 清态：响应被篡改不会因重发变可信；错误 kind `response-signature` + 业务码 40099。
- * LINK: apps/docs/src/zh-CN/content/plans/request-signing-hardening-plan.md §3.3.5
+ * 客户端**始终**以 v3 校验（runtime 恒发 `X-Response-Sign-Version: 3` + nonce）；v2 信封 / v2 raw /
+ * 版本协商 / off|prefer|required 模式全部删除（v2 头 → `malformed` fail-closed）。
+ * 共享白名单 + v3 会话缺头 / 验签失败 → fail-closed；错误壳与设备层带头必验、缺头走原流程。
+ * body hash 只用 transport 交出的**原始文本**；不重试 / 不 refresh / 不清态；失败 = 40099 `response-signature`。
+ * LINK: apps/docs/src/zh-CN/content/shared/sign.md §1.3
  */
 import type {
-  ResponseSignAcceptMode,
   ResponseSignCheck,
   ResponseSignFactor,
   ResponseSignOutcome,
@@ -23,7 +22,6 @@ import {
   ResponseHeaders,
 } from '@walnut/contract/response-sign'
 import {
-  buildResponseSignRaw,
   buildResponseSignRawV3,
   deriveResponseSignDeviceKey,
   deriveResponseSignKey,
@@ -37,13 +35,12 @@ import {
 } from '@walnut/sign-sdk/response'
 
 /**
- * 响应签纯协议（kResp / kRespDevice 派生、resp-v2 raw、envelope、epoch、nonce、HMAC 比对）已收敛到
- * `@walnut/sign-sdk/response`；本文件保留 request 侧编排（白名单 / 版本协商 / 失败原因 / 验签端口）并
+ * 响应签纯协议已收敛到 `@walnut/sign-sdk/response`（v3-only：kResp / kRespDevice 派生、resp-v3 raw、
+ * envelope、epoch、nonce、HMAC 比对）；本文件保留 request 侧编排（白名单 / 失败原因 / 验签端口）并
  * 重导出这些纯函数给 runtime / 测试。**本文件是 request 内唯一允许 import `@walnut/sign-sdk` 的地方**
- * （仅 `/response` 子路径；不 import 根 / `/request` / `/protocol`，也不直接 import `@walnut/crypto-sdk`）。
+ * （仅 `/response` 子路径；不 import 根 / `/protocol`，也不直接 import `@walnut/crypto-sdk`）。
  */
 export {
-  buildResponseSignRaw,
   buildResponseSignRawV3,
   deriveResponseSignDeviceKey,
   deriveResponseSignKey,
@@ -53,10 +50,8 @@ export {
   RESPONSE_SIGN_EPOCH_MS,
   RESPONSE_SIGN_EPOCH_TOLERANCE,
   RESPONSE_SIGN_HKDF_INFO_PREFIX,
-  RESPONSE_SIGN_RAW_PREFIX,
   RESPONSE_SIGN_V3_RAW_PREFIX,
   RESPONSE_SIGN_V3_VERSION,
-  RESPONSE_SIGN_VERSION,
   responseSignEpoch,
   responseSignEpochForKid,
   responseSignKidForTimestamp,
@@ -76,10 +71,6 @@ export type ResponseSignFailureReason =
   | 'credentials-unavailable'
   | 'bad-signature'
   | 'verifier-error'
-  /** `required` 模式收到 v2 头（只能接受 v3）。 */
-  | 'version-downgrade'
-  /** accept 未开（off）却收到 v3 头。 */
-  | 'unexpected-version'
 
 export interface ResponseSignCredentials {
   /** 当前会话签名根（base64；登录响应 / auth-sdk 持有）。 */
@@ -100,17 +91,6 @@ export interface ResponseSignVerifierOptions {
    * （匿名 / sign-free 响应若带 v3 头会 credentials-unavailable → fail-closed）。
    */
   getDeviceKey?: () => string | null | Promise<string | null>
-  /**
-   * `enforce`（默认）= 白名单 v2 请求缺头即失败；`off` = 显式回滚开关（不验签，**不静默降级**：
-   * 需要与服务端响应签名开关同步关闭，文档 / 报告登记）。
-   */
-  mode?: 'enforce' | 'off'
-  /**
-   * 响应签 v3 协商模式（组合根与 runtime `responseSignAccept` 用同一常量）：
-   * `off`（默认）= 只按现状验 v2；`prefer` = 有 v3 验 v3、无则 v2；`required` = 只接受 v3
-   * （v2 头 → version-downgrade；匿名/sign-free 白名单缺头 fail-closed）。
-   */
-  accept?: ResponseSignAcceptMode
   /** 单测注入时钟；运行期 `Date.now`。 */
   now?: () => number
 }
@@ -121,17 +101,13 @@ export interface ResponseSignVerifyResult extends ResponseSignOutcome {
 
 export interface ResponseSignVerifyOptions {
   now?: () => number
-  /** 响应签 v3 协商模式；缺省 `off`（只接受 v2）。 */
-  accept?: ResponseSignAcceptMode
   /** R4 设备响应签密钥材料（aesKey → kRespDevice）；缺省不可用。 */
   deviceKey?: string | null
 }
 
 /**
- * v3 响应验签的候选密钥（按因子 / 设备白名单选择；kResp 与 kRespDevice 域分离）：
- * - `single-factor`（v2 anon 或 v3-pre pk1）→ 只用 kRespDevice；
- * - `dual-factor` / `session-key` → 只用 kResp；
- * - `none`（sign-free / 未签）→ 设备白名单路径优先 kRespDevice，否则 kResp；两者都可用时按序尝试。
+ * v3 响应验签候选密钥（kResp 与 kRespDevice 域分离）：session-key → kResp；single-factor → kRespDevice；
+ * none（sign-free / 未签）→ 设备白名单优先 kRespDevice，否则 kResp。
  */
 function resolveResponseSignV3Candidates(
   input: ResponseSignVerifyInput,
@@ -140,12 +116,7 @@ function resolveResponseSignV3Candidates(
   epoch: number,
 ): Uint8Array[] {
   const factor: ResponseSignFactor =
-    input.requestSignFactor ??
-    (input.requestSignV3 === true
-      ? 'session-key'
-      : input.requestSignV2 === true
-        ? 'dual-factor'
-        : 'none')
+    input.requestSignFactor ?? (input.requestSignV3 === true ? 'session-key' : 'none')
   const anonymousPath = isResponseSignAnonymousRequired(input.method, input.path)
   const signFreePath = isResponseSignSignFreeRequired(input.method, input.path)
   const sessionKey =
@@ -168,9 +139,9 @@ function resolveResponseSignV3Candidates(
     if (device !== null) keys.push(device)
     return keys
   }
-  // 匿名白名单：single-factor / none → kRespDevice；已登录 dual/session 若带签则服务端用 kResp。
+  // 匿名白名单：single-factor / none → kRespDevice；已登录会话（sk1）若带签则服务端用 kResp。
   if (anonymousPath) {
-    if (factor === 'dual-factor' || factor === 'session-key') {
+    if (factor === 'session-key') {
       const session = sessionCandidate()
       if (session !== null) keys.push(session)
       return keys
@@ -184,7 +155,7 @@ function resolveResponseSignV3Candidates(
     if (device !== null) keys.push(device)
     return keys
   }
-  if (factor === 'dual-factor' || factor === 'session-key') {
+  if (factor === 'session-key') {
     const session = sessionCandidate()
     if (session !== null) keys.push(session)
     return keys
@@ -197,28 +168,19 @@ function resolveResponseSignV3Candidates(
 }
 
 /**
- * 纯函数验签：header 缺失时按白名单 / `required` 判定 `missing`（否则跳过，错误壳缺头走此）；
- * header 存在则始终严格验签（v2→kResp / `resp-v2`；v3→`resp-v3` + method/path；版本不符
- * → `version-downgrade` / `unexpected-version`）。`failure !== null` 必须 fail-closed。
+ * 纯函数验签（v3-only）：仅「v3 会话签名请求 + 共享白名单」缺头 fail-closed（`missing`），
+ * 其余缺头返回 `failure:null`（可选设备层 / 错误壳走原流程）。header 存在则始终严格验 v3；
+ * v2 头 / 非法信封 → `malformed`；`failure !== null` 必须 fail-closed。
  */
 export function verifyResponseSignature(
   input: ResponseSignVerifyInput,
   credentials: ResponseSignCredentials | null,
   options: ResponseSignVerifyOptions = {},
 ): ResponseSignVerifyResult {
-  const accept = options.accept ?? 'off'
   const header = input.responseSignHeader
   if (header === undefined || header === null || header.trim() === '') {
-    const signedRequest = input.requestSignV2 === true || input.requestSignV3 === true
-    if (signedRequest && isResponseSignRequired(input.method, input.path)) {
-      return { verified: false, failure: 'missing', reason: 'missing' }
-    }
-    // R4：required 模式下匿名 / sign-free 设备白名单缺头也 fail-closed（prefer 只 verify-if-present）。
-    if (
-      accept === 'required' &&
-      (isResponseSignAnonymousRequired(input.method, input.path) ||
-        isResponseSignSignFreeRequired(input.method, input.path))
-    ) {
+    const sessionSigned = input.requestSignV3 === true || input.requestSignFactor === 'session-key'
+    if (sessionSigned && isResponseSignRequired(input.method, input.path)) {
       return { verified: false, failure: 'missing', reason: 'missing' }
     }
     return { verified: false, failure: null }
@@ -226,14 +188,6 @@ export function verifyResponseSignature(
 
   const envelope = parseResponseSignHeader(header)
   if (envelope === null) return { verified: false, failure: 'malformed', reason: 'malformed' }
-
-  // 版本协商：v3 头必须来自 accept 开启的客户端；required 客户端不接受 v2 头（防降级）。
-  if (envelope.version === 'v3' && accept === 'off') {
-    return { verified: false, failure: 'unexpected-version', reason: 'unexpected-version' }
-  }
-  if (envelope.version === 'v2' && accept === 'required') {
-    return { verified: false, failure: 'version-downgrade', reason: 'version-downgrade' }
-  }
 
   if (typeof input.rawBody !== 'string') {
     return { verified: false, failure: 'raw-body-missing', reason: 'raw-body-missing' }
@@ -266,36 +220,6 @@ export function verifyResponseSignature(
   }
 
   const bodySha256Hex = sha256HexOfText(input.rawBody)
-
-  if (envelope.version === 'v2') {
-    if (
-      credentials === null ||
-      typeof credentials.sessionKey !== 'string' ||
-      credentials.sessionKey === '' ||
-      typeof credentials.aesKey !== 'string' ||
-      credentials.aesKey === ''
-    ) {
-      return {
-        verified: false,
-        failure: 'credentials-unavailable',
-        reason: 'credentials-unavailable',
-      }
-    }
-    try {
-      const key = deriveResponseSignKey(credentials.sessionKey, credentials.aesKey, envelope.epoch)
-      const raw = buildResponseSignRaw({
-        requestNonce: nonce,
-        status: input.status,
-        bodySha256Hex,
-      })
-      if (!responseSignHmacMatches(raw, key, envelope.hmac)) {
-        return { verified: false, failure: 'bad-signature', reason: 'bad-signature' }
-      }
-    } catch {
-      return { verified: false, failure: 'verifier-error', reason: 'verifier-error' }
-    }
-    return { verified: true, failure: null }
-  }
 
   let candidates: Uint8Array[]
   try {
@@ -339,15 +263,15 @@ export function verifyResponseSignature(
 /**
  * 创建 runtime 的 `responseSign` 端口：从宿主取当前会话材料 + 时钟。
  * 宿主（admin / miniapp / mobile）只在组合根提供 `getCredentials`；白名单 / 协议在共享层。
+ * 没有模式参数：永远按 v3 校验；`failure !== null` 一律 fail-closed 40099。
  */
 export function createResponseSignVerifier(options: ResponseSignVerifierOptions): ResponseSignPort {
   return {
     async check(input: ResponseSignCheck): Promise<ResponseSignOutcome> {
-      if (options.mode === 'off') return { verified: false, failure: null }
       try {
         const credentials = await options.getCredentials()
-        // R4 设备 key provider 不可用（老测试 / 无 store 上下文）只影响设备绑定验签，
-        // 不得让 v2 / kResp 路径变成 verifier-error；后续缺密钥会按 credentials-unavailable fail-closed。
+        // 设备 key provider 不可用（老测试 / 无 store 上下文）只影响设备绑定验签，
+        // 不得让 kResp 路径变成 verifier-error；后续缺密钥会按 credentials-unavailable fail-closed。
         let deviceKey: string | null = null
         if (options.getDeviceKey !== undefined) {
           try {
@@ -358,7 +282,6 @@ export function createResponseSignVerifier(options: ResponseSignVerifierOptions)
         }
         const result = verifyResponseSignature(input, credentials, {
           ...(options.now === undefined ? {} : { now: options.now }),
-          accept: options.accept ?? 'off',
           deviceKey,
         })
         return result.failure === null
@@ -433,21 +356,17 @@ export function readHeaderValue(headers: unknown, name: string): string | undefi
 export interface SentResponseSignContext {
   readonly requestNonce?: string
   /**
-   * 期望的响应 kid（`e<epoch>`）：v2 来自 `X-Sign` 信封；v3（`sk1-`）由本次请求 `X-Timestamp`
-   * 按服务端同一公式推导（`sign-v3.verifier.ts` 的 `signV2EpochForTimestamp`）。**不是** sk1 kid。
+   * 期望的响应 kid（`e<epoch>`）：由本次请求 `X-Timestamp` 按服务端同一公式推导
+   * （`sign-v3.verifier.ts` 的 `signV2EpochForTimestamp`）。**不是** sk1 / pk1 kid。
    */
   readonly requestKid?: string
-  readonly requestSignV2: boolean
-  /** 已发请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；响应仍 HMAC v2，但同样需验签。 */
-  readonly requestSignV3?: boolean
-  /** 本次已发请求的签名因子（决定响应验签密钥域：kResp / kRespDevice）。 */
+  /** 已发请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；共享白名单缺头 fail-closed。 */
+  readonly requestSignV3: boolean
+  /** 本次已发请求的签名因子（决定响应验签密钥域：kResp / kRespDevice / 无）。 */
   readonly requestSignFactor: ResponseSignFactor
-  /** 已发请求带 `X-Response-Sign-Version: 3`（accept-v3）。 */
-  readonly responseSignAcceptVersion?: '3'
 }
 
 export const RESPONSE_SIGN_REQUEST_VERSION_HEADER = 'x-sign-version'
-export const RESPONSE_SIGN_ACCEPT_VERSION_HEADER = 'x-response-sign-version'
 export const REQUEST_SIGN_HEADER = 'x-sign'
 export const REQUEST_NONCE_HEADER = 'x-nonce'
 export const REQUEST_TIMESTAMP_HEADER = 'x-timestamp'
@@ -462,26 +381,18 @@ function parseRequestTimestamp(value: string | undefined): number | null {
 /** 服务端响应签上下文 `kid = e<floor(请求 X-Timestamp / 12h)>`（公式在 sign-sdk/response 单一实现）。 */
 
 /**
- * 从「实际发出的请求头」提取响应验签上下文：
- * - `requestSignV2` / `requestSignV3`：v2 / v3 `sk1-` 信封均属「已签名请求」（白名单缺头 fail-closed）；
- *   pre-auth `pk1-` / `v3-pre` 不要求响应签；
- * - `requestKid` / `requestNonce`：期望响应 kid `e<epoch>`（v2 取信封；v3 由 `X-Timestamp` 推导）/ 原始 nonce。
+ * 从「实际发出的请求头」提取响应验签上下文（v3-only）：
+ * `v3.<sk1-…>` → requestSignV3 + session-key；`v3.<pk1-…>` → single-factor；其它 → none。
+ * `requestKid` 由 `X-Timestamp` 推 `e<epoch>`；`requestNonce` 取 `X-Nonce` 原值。
  */
 export function readSentResponseSignContext(headers: unknown): SentResponseSignContext {
   const sign = readHeaderValue(headers, REQUEST_SIGN_HEADER)?.trim()
   const nonce = readHeaderValue(headers, REQUEST_NONCE_HEADER)
-  const version = readHeaderValue(headers, RESPONSE_SIGN_REQUEST_VERSION_HEADER)?.trim()
-  const authorization = readHeaderValue(headers, 'authorization')?.trim()
-  const acceptVersion = readHeaderValue(headers, RESPONSE_SIGN_ACCEPT_VERSION_HEADER)?.trim()
-
-  const v2Envelope = sign === undefined ? null : /^v2\.(e\d+)\.[0-9a-f]{64}$/.exec(sign)
-  const requestSignV2 =
-    v2Envelope !== null || (version === '2' && sign !== undefined && sign.startsWith('v2.'))
   const v3Envelope = sign === undefined ? null : SIGN_V3_ENVELOPE_PATTERN.exec(sign)
   const v3PreEnvelope = sign === undefined ? null : SIGN_V3_PREAUTH_ENVELOPE_PATTERN.exec(sign)
   const requestSignV3 = v3Envelope !== null
 
-  let requestKid: string | undefined = v2Envelope === null ? undefined : (v2Envelope[1] as string)
+  let requestKid: string | undefined
   if (v3Envelope !== null || v3PreEnvelope !== null) {
     const timestamp = parseRequestTimestamp(readHeaderValue(headers, REQUEST_TIMESTAMP_HEADER))
     if (timestamp !== null) {
@@ -494,18 +405,13 @@ export function readSentResponseSignContext(headers: unknown): SentResponseSignC
     requestSignFactor = 'session-key'
   } else if (v3PreEnvelope !== null) {
     requestSignFactor = 'single-factor'
-  } else if (requestSignV2) {
-    requestSignFactor =
-      authorization !== undefined && authorization !== '' ? 'dual-factor' : 'single-factor'
   }
 
   return {
     ...(nonce === undefined || nonce === '' ? {} : { requestNonce: nonce }),
     ...(requestKid === undefined ? {} : { requestKid }),
-    requestSignV2,
-    ...(requestSignV3 ? { requestSignV3: true } : {}),
+    requestSignV3,
     requestSignFactor,
-    ...(acceptVersion === '3' ? { responseSignAcceptVersion: '3' as const } : {}),
   }
 }
 

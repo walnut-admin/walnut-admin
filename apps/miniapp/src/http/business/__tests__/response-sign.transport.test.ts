@@ -13,13 +13,10 @@ import { miniappAxiosConfig } from '@/http/axios-client'
 import { MiniAppHttpError } from '@/http/http-client'
 
 /**
- * miniapp 响应签名 **transport 接线**（Round7 task-54）：真实 axios 拦截器组合根 + 真实握手缓存
+ * miniapp 响应签名 **transport 接线**（**v3-only**）：真实 axios 拦截器组合根 + 真实握手缓存
  * 的 `aesKey` + 真实 auth session 的 `sessionKey` + 真实 `createMiniAppResponseSign`。
- *
- * 之前 miniapp 只有 `createMiniAppResponseSign` 的端口级 5 条单测；`layer.ts` 里
- * `installAxiosRawBodyCapture` / `readSentResponseSignContext` / `readHeaderValue(response.headers)`
- * 这条真实接线（错 nonce / 错 status / 篡改 / 错误壳 / 缺凭据 / 非白名单）没有端到端单测。
- * 这里用 fake 握手 transport 喂出已知 aesKey，再用真实 `miniappAxiosConfig` 响应拦截器验签。
+ * 请求是 v3 会话签名（`X-Sign-Version: 3` + `v3.sk1-…`）→ 响应签 `v3.<e-epoch>.<hmac>`，绑定
+ * METHOD + 归一化 path + nonce + status + 原始响应文本；v2 头 / 缺头 / 篡改 → 40099。
  */
 
 const SESSION_KEY = Buffer.from('response-sign-session-root-32bytes!!', 'utf8').toString('base64')
@@ -36,11 +33,19 @@ function liveEpoch(): number {
 
 function signLive(
   bodyText: string,
-  options: { nonce?: string; status?: number; epoch?: number } = {},
+  options: {
+    nonce?: string
+    status?: number
+    epoch?: number
+    method?: string
+    path?: string
+  } = {},
 ): { header: string; epoch: number } {
   const epoch = options.epoch ?? liveEpoch()
   const nonce = options.nonce ?? NONCE
   const status = options.status ?? 200
+  const method = (options.method ?? 'GET').toUpperCase()
+  const path = (options.path ?? WHITELIST_PATH).toLowerCase()
   const ikm = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
   const key = Buffer.from(
     hkdfSync(
@@ -53,20 +58,22 @@ function signLive(
   )
   const bodyHash = createHash('sha256').update(bodyText, 'utf8').digest('hex')
   const raw =
-    `resp-v2\n${Buffer.byteLength(nonce, 'utf8')}:${nonce}\n` +
+    `resp-v3\n${Buffer.byteLength(method, 'utf8')}:${method}\n` +
+    `${Buffer.byteLength(path, 'utf8')}:${path}\n` +
+    `${Buffer.byteLength(nonce, 'utf8')}:${nonce}\n` +
     `${Buffer.byteLength(String(status), 'utf8')}:${status}\n64:${bodyHash}\n`
   return {
-    header: `v2.e${epoch}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`,
+    header: `v3.e${epoch}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`,
     epoch,
   }
 }
 
-function sentLiveHeaders(epoch = liveEpoch()): Record<string, string> {
+function sentLiveHeaders(timestamp = Date.now()): Record<string, string> {
   return {
-    'X-Sign-Version': '2',
-    'X-Sign': `v2.e${epoch}.${'a'.repeat(64)}`,
+    'X-Sign-Version': '3',
+    'X-Sign': `v3.sk1-${'A'.repeat(16)}.${'a'.repeat(86)}`,
     'X-Nonce': NONCE,
-    'X-Timestamp': String(Date.now()),
+    'X-Timestamp': String(timestamp),
     Authorization: 'Bearer at-current',
   }
 }
@@ -91,11 +98,11 @@ function throughInterceptor(
   } as unknown as Parameters<ResponseInterceptor>[0]) as Promise<unknown>
 }
 
-function configFor(path: string, epoch = liveEpoch()): Record<string, unknown> {
+function configFor(path: string, timestamp = Date.now()): Record<string, unknown> {
   return {
     url: path,
     method: 'get',
-    headers: sentLiveHeaders(epoch),
+    headers: sentLiveHeaders(timestamp),
     __walnutRawResponseBody: OK_BODY,
   }
 }
@@ -150,11 +157,12 @@ async function rejection(promise: Promise<unknown>): Promise<MiniAppHttpError> {
   throw new Error('expected promise to reject')
 }
 
-describe('miniapp 响应签名 transport：白名单 v2 成功响应', () => {
-  it('合法签名（live epoch）→ 验签通过并返回解包 data', async () => {
-    const { header, epoch } = signLive(OK_BODY)
+describe('miniapp 响应签名 transport：v3 会话成功响应', () => {
+  it('合法 v3 签名（live epoch）→ 验签通过并返回解包 data', async () => {
+    const timestamp = Date.now()
+    const { header } = signLive(OK_BODY, { epoch: liveEpoch() })
     await expect(
-      throughInterceptor(200, JSON.parse(OK_BODY), configFor(WHITELIST_PATH, epoch), {
+      throughInterceptor(200, JSON.parse(OK_BODY), configFor(WHITELIST_PATH, timestamp), {
         'x-response-sign': header,
       }),
     ).resolves.toEqual({ ok: true })
@@ -168,9 +176,9 @@ describe('miniapp 响应签名 transport：白名单 v2 成功响应', () => {
   })
 
   it('篡改 body（rawBody 与签名原文不一致）→ 40099', async () => {
-    const { header, epoch } = signLive(OK_BODY)
+    const { header } = signLive(OK_BODY)
     const config = {
-      ...configFor(WHITELIST_PATH, epoch),
+      ...configFor(WHITELIST_PATH),
       __walnutRawResponseBody: OK_BODY.replace('"ok":true', '"ok":false'),
     }
     const error = await rejection(
@@ -179,10 +187,20 @@ describe('miniapp 响应签名 transport：白名单 v2 成功响应', () => {
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
-  it('错 nonce（transport 传了本次 X-Nonce，签名用了旧 nonce）→ 40099', async () => {
-    const { header, epoch } = signLive(OK_BODY, { nonce: 'f'.repeat(32) })
+  it('换路径（v3 绑定 METHOD + path）→ 40099', async () => {
+    const { header } = signLive(OK_BODY, { path: '/auth/sessions' })
     const error = await rejection(
-      throughInterceptor(200, JSON.parse(OK_BODY), configFor(WHITELIST_PATH, epoch), {
+      throughInterceptor(200, JSON.parse(OK_BODY), configFor(WHITELIST_PATH), {
+        'x-response-sign': header,
+      }),
+    )
+    expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
+  })
+
+  it('错 nonce（transport 传了本次 X-Nonce，签名用了旧 nonce）→ 40099', async () => {
+    const { header } = signLive(OK_BODY, { nonce: 'f'.repeat(32) })
+    const error = await rejection(
+      throughInterceptor(200, JSON.parse(OK_BODY), configFor(WHITELIST_PATH), {
         'x-response-sign': header,
       }),
     )
@@ -190,36 +208,23 @@ describe('miniapp 响应签名 transport：白名单 v2 成功响应', () => {
   })
 
   it('错 status（按 201 签、实际 200）→ 40099', async () => {
-    const { header, epoch } = signLive(OK_BODY, { status: 201 })
+    const { header } = signLive(OK_BODY, { status: 201 })
     const error = await rejection(
-      throughInterceptor(200, JSON.parse(OK_BODY), configFor(WHITELIST_PATH, epoch), {
+      throughInterceptor(200, JSON.parse(OK_BODY), configFor(WHITELIST_PATH), {
         'x-response-sign': header,
       }),
     )
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
-  it('kid 与请求不一致 → 40099；epoch 超窗 → 40099', async () => {
-    const epoch = liveEpoch()
-    const otherKid = signLive(OK_BODY, { epoch: epoch + 2 })
-    const kidError = await rejection(
-      throughInterceptor(200, JSON.parse(OK_BODY), configFor(WHITELIST_PATH, epoch), {
-        'x-response-sign': otherKid.header,
+  it('v2 头 / 畸形信封 → 40099；缺 rawBody → 40099（缺省时不拿对象 re-serialize 凑数）', async () => {
+    const v2 = await rejection(
+      throughInterceptor(200, JSON.parse(OK_BODY), configFor(WHITELIST_PATH), {
+        'x-response-sign': `v2.e${liveEpoch()}.${'a'.repeat(64)}`,
       }),
     )
-    expect(kidError).toMatchObject({ code: 40099, kind: 'response-signature' })
+    expect(v2).toMatchObject({ code: 40099, kind: 'response-signature' })
 
-    const stale = signLive(OK_BODY, { epoch: epoch + 5 })
-    const staleConfig = configFor(WHITELIST_PATH, epoch + 5)
-    const epochError = await rejection(
-      throughInterceptor(200, JSON.parse(OK_BODY), staleConfig, {
-        'x-response-sign': stale.header,
-      }),
-    )
-    expect(epochError).toMatchObject({ code: 40099, kind: 'response-signature' })
-  })
-
-  it('畸形信封 → 40099；缺 rawBody → 40099（缺省时不拿对象 re-serialize 凑数）', async () => {
     const malformed = await rejection(
       throughInterceptor(200, JSON.parse(OK_BODY), configFor(WHITELIST_PATH), {
         'x-response-sign': 'v2.deadbeef',
@@ -227,8 +232,8 @@ describe('miniapp 响应签名 transport：白名单 v2 成功响应', () => {
     )
     expect(malformed).toMatchObject({ code: 40099, kind: 'response-signature' })
 
-    const { header, epoch } = signLive(OK_BODY)
-    const config = configFor(WHITELIST_PATH, epoch)
+    const { header } = signLive(OK_BODY)
+    const config = configFor(WHITELIST_PATH)
     delete config.__walnutRawResponseBody
     const missingRaw = await rejection(
       throughInterceptor(200, JSON.parse(OK_BODY), config, { 'x-response-sign': header }),
@@ -236,12 +241,12 @@ describe('miniapp 响应签名 transport：白名单 v2 成功响应', () => {
     expect(missingRaw).toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
-  it('握手材料被清（credentials 缺失）→ 白名单 v2 响应即便带头也 fail-closed 40099', async () => {
-    const { header, epoch } = signLive(OK_BODY)
+  it('握手材料被清（credentials 缺失）→ 白名单 v3 响应即便带头也 fail-closed 40099', async () => {
+    const { header } = signLive(OK_BODY)
     // 模拟 onHide / 清内存：只清 aesKey，sessionKey 仍在 → getCredentials 返回 null。
     resetMiniAppSignHandshakeForTests()
     const error = await rejection(
-      throughInterceptor(200, JSON.parse(OK_BODY), configFor(WHITELIST_PATH, epoch), {
+      throughInterceptor(200, JSON.parse(OK_BODY), configFor(WHITELIST_PATH), {
         'x-response-sign': header,
       }),
     )
@@ -253,7 +258,7 @@ describe('miniapp 响应签名 transport：白名单 v2 成功响应', () => {
   })
 })
 
-describe('miniapp 响应签名 transport：错误壳 / 非白名单', () => {
+describe('miniapp 响应签名 transport：错误壳 / 非白名单 / 非会话请求', () => {
   it('错误壳（HTTP 200 + code != 20000、无签名头）→ 保留原业务码，不误报 response-signature', async () => {
     const errorBody = JSON.stringify({ code: 40105, msg: 'response.40105', data: null })
     const config = { ...configFor(WHITELIST_PATH), __walnutRawResponseBody: errorBody }
@@ -269,9 +274,9 @@ describe('miniapp 响应签名 transport：错误壳 / 非白名单', () => {
   })
 
   it('非白名单端点带头但被篡改 → 仍 fail-closed 40099', async () => {
-    const { header, epoch } = signLive(OK_BODY)
+    const { header } = signLive(OK_BODY, { path: PLAIN_PATH })
     const config = {
-      ...configFor(PLAIN_PATH, epoch),
+      ...configFor(PLAIN_PATH),
       __walnutRawResponseBody: OK_BODY.replace('"ok":true', '"ok":false'),
     }
     const error = await rejection(
@@ -280,7 +285,7 @@ describe('miniapp 响应签名 transport：错误壳 / 非白名单', () => {
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
-  it('v1 请求（无 v2 上下文）：白名单端点缺头不要求', async () => {
+  it('未签名请求：白名单端点缺头不要求（响应签覆盖 v3 会话签名请求）', async () => {
     const config = {
       url: WHITELIST_PATH,
       method: 'get',
@@ -290,61 +295,5 @@ describe('miniapp 响应签名 transport：错误壳 / 非白名单', () => {
     await expect(throughInterceptor(200, JSON.parse(OK_BODY), config)).resolves.toEqual({
       ok: true,
     })
-  })
-})
-
-describe('miniapp 响应签名 transport：v3 请求上下文仍验 v2 响应签', () => {
-  function configForV3(path: string): Record<string, unknown> {
-    return {
-      url: path,
-      method: 'get',
-      headers: {
-        'X-Sign-Version': '3',
-        // v3 信封的 kid 是 sk1-…（不是响应 kid e<epoch>）；响应签仍是 v2 HMAC kResp。
-        'X-Sign': `v3.sk1-aaaaaaaaaaaaaaaa.${'b'.repeat(86)}`,
-        'X-Nonce': NONCE,
-        'X-Timestamp': String(Date.now()),
-        Authorization: 'Bearer at-current',
-      },
-      __walnutRawResponseBody: OK_BODY,
-    }
-  }
-
-  it('v3 请求 + 合法 v2 响应签（nonce 取本次 X-Nonce）→ 验签通过', async () => {
-    const { header } = signLive(OK_BODY)
-    await expect(
-      throughInterceptor(200, JSON.parse(OK_BODY), configForV3(WHITELIST_PATH), {
-        'x-response-sign': header,
-      }),
-    ).resolves.toEqual({ ok: true })
-  })
-
-  it('v3 请求 + 白名单缺头 → 40099 fail-closed（不再因 requestSignV2=false 而放过）', async () => {
-    const error = await rejection(
-      throughInterceptor(200, JSON.parse(OK_BODY), configForV3(WHITELIST_PATH)),
-    )
-    expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
-  })
-
-  it('v3 请求 + 篡改 body → 40099', async () => {
-    const { header } = signLive(OK_BODY)
-    const config = {
-      ...configForV3(WHITELIST_PATH),
-      __walnutRawResponseBody: OK_BODY.replace('"ok":true', '"ok":false'),
-    }
-    const error = await rejection(
-      throughInterceptor(200, JSON.parse(OK_BODY), config, { 'x-response-sign': header }),
-    )
-    expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
-  })
-
-  it('v3 请求 + 旧 nonce 签的响应 → 40099', async () => {
-    const { header } = signLive(OK_BODY, { nonce: 'f'.repeat(32) })
-    const error = await rejection(
-      throughInterceptor(200, JSON.parse(OK_BODY), configForV3(WHITELIST_PATH), {
-        'x-response-sign': header,
-      }),
-    )
-    expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 })

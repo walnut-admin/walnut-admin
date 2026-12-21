@@ -21,11 +21,7 @@ import {
 } from '@walnut/request/response-sign'
 import { createBusinessRuntime, splitUrl } from '@walnut/request/runtime'
 import { getRefreshToken } from '@/api/auth-token'
-import {
-  configureMiniAppSessionKeyHttp,
-  fallbackMiniAppSignVersionToV2,
-  healMiniAppSessionKey,
-} from '@/api/session-key'
+import { configureMiniAppSessionKeyHttp, healMiniAppSessionKey } from '@/api/session-key'
 import { configureMiniAppSignHandshake } from '@/api/sign-handshake'
 import { MiniAppHttpError } from '@/http/http-client'
 import { configureMiniAppAuthClient } from './auth-client'
@@ -42,7 +38,7 @@ import {
   readWalnutRequestOptions,
 } from './policy'
 import { createMiniAppEnvPort, createMiniAppSigner } from './request'
-import { createMiniAppResponseSign, MINIAPP_RESPONSE_SIGN_V3_MODE } from './response-sign'
+import { createMiniAppResponseSign } from './response-sign'
 import { createMiniAppSessionPort } from './session'
 import { notifyMiniAppSignRecoveryRequired } from './sign-recovery'
 import { createMiniAppTransforms, createServerRsaPubKeyLoader } from './transforms'
@@ -193,7 +189,7 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
   })
   // 会话 P-256（Sign v3）生命周期：challenge / register / status 走 SignFree，rotate / revoke 走
   // 生命周期预签 + `sign:'none'`（解 rotate 死锁）；全部复用同一 axios 实例（runtime 负责
-  // 解包 / 刷新 / 40125–40129 策略）。
+  // 解包 / 刷新 / 40125–40128 策略；请求签 v3-only，无 v2 / 40129 回退）。
   configureMiniAppSessionKeyHttp((config) =>
     getClient().request({
       method: config.method,
@@ -223,18 +219,14 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     stepUp: createMiniAppStepUpPort(),
     effects: createMiniAppEffectPorts(),
     revokeServerSession,
-    // 高价值响应签名校验（X-Response-Sign）：白名单 v2 dual-factor 成功响应缺头 / 验签失败 → fail-closed。
+    // 高价值响应签名校验（X-Response-Sign，v3-only）：v3 会话 + 共享白名单缺头 / 验签失败 → fail-closed。
+    // 没有 accept 模式 / 回滚开关：runtime 恒发 `X-Response-Sign-Version: 3`。
     responseSign: createMiniAppResponseSign(),
-    // 响应签 v3 协商（默认 off；灰度改常量）：accept 3 → 服务端按 policy 签 resp-v3。
-    responseSignAccept: MINIAPP_RESPONSE_SIGN_V3_MODE,
     codeOverrides: MINIAPP_CODE_OVERRIDES,
     endpoints: MINIAPP_ENDPOINTS,
-    // Sign v3 自愈端口（40125 ensure → 重放；40129 / v3 40112 旧服务端 → auto 回退 v2 重放；
-    // 40126 的 resign / 40127 的终态由共享 runtime 直接处理，无需端侧端口）。
+    // Sign v3 自愈端口（40125 ensure → 重放；40126 只重签 / 40127 终态 / 40128 business
+    // 由共享 runtime 直接处理）。请求签 v3-only：无 v2 / 40129 回退端口。
     sessionKeyHeal: { ensure: () => healMiniAppSessionKey() },
-    signVersionFallback: {
-      fallbackToV2: (context) => fallbackMiniAppSignVersionToV2(context),
-    },
   })
   const runtime = runtimeRef
 
@@ -311,15 +303,11 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
           ...(responseSignHeader === undefined ? {} : { responseSignHeader }),
           ...(sent.requestNonce === undefined ? {} : { requestNonce: sent.requestNonce }),
           ...(sent.requestKid === undefined ? {} : { requestKid: sent.requestKid }),
-          requestSignV2: sent.requestSignV2,
-          // v3 请求（`v3.sk1-…`）的响应仍是 v2 HMAC（`v2.<e-epoch>.<hmac>`）；共享
-          // `readSentResponseSignContext` 已识别 v3 并推导期望响应 kid（按 X-Timestamp 的
-          // `e<epoch>`）；这里透传给 runtime → response-sign 的白名单缺头 fail-closed。
+          // v3 请求（`v3.sk1-…`）的响应是 `v3.<e-epoch>.<hmac>`；共享 `readSentResponseSignContext`
+          // 已识别 v3 并推导期望响应 kid（按 X-Timestamp 的 `e<epoch>`）；这里透传给 runtime →
+          // response-sign 的共享白名单缺头 fail-closed。
           ...(sent.requestSignV3 === true ? { requestSignV3: true } : {}),
           requestSignFactor: sent.requestSignFactor,
-          ...(sent.responseSignAcceptVersion === undefined
-            ? {}
-            : { responseSignAcceptVersion: sent.responseSignAcceptVersion }),
         },
         { method, path, policy, state, source: config },
       ),

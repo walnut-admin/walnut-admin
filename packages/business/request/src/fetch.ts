@@ -423,12 +423,8 @@ export function createBusinessFetchClient(options: BusinessFetchOptions): Busine
           ...(responseSignHeader === undefined ? {} : { responseSignHeader }),
           ...(sent.requestNonce === undefined ? {} : { requestNonce: sent.requestNonce }),
           ...(sent.requestKid === undefined ? {} : { requestKid: sent.requestKid }),
-          requestSignV2: sent.requestSignV2,
-          ...(sent.requestSignV3 === undefined ? {} : { requestSignV3: sent.requestSignV3 }),
+          ...(sent.requestSignV3 ? { requestSignV3: true } : {}),
           requestSignFactor: sent.requestSignFactor,
-          ...(sent.responseSignAcceptVersion === undefined
-            ? {}
-            : { responseSignAcceptVersion: sent.responseSignAcceptVersion }),
         },
         {
           method: prepared.draft.method,

@@ -115,9 +115,7 @@ import {
   SIGN_V3_SIGNATURE_BYTES,
   SIGN_V3_SIGNATURE_PATTERN,
   SIGN_V3_VERSION,
-  WalnutAdminConstSignV3Mode,
   WalnutAdminConstSignV3Reason,
-  WalnutAdminConstSignVersionPreference,
 } from './sign-v3'
 import { WalnutAdminSocketEvents, WalnutAdminSocketRooms } from './socket'
 import { WalnutAdminSseEvents } from './sse'
@@ -308,8 +306,6 @@ describe('contract snapshots', () => {
           fields: SIGN_V3_PREAUTH_POP_FIELDS,
         },
       },
-      modes: WalnutAdminConstSignV3Mode,
-      preferences: WalnutAdminConstSignVersionPreference,
       reasons: WalnutAdminConstSignV3Reason,
       sessionKey: {
         purpose: WalnutAdminConstSessionKeyPurpose,

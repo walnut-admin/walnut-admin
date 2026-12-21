@@ -67,7 +67,6 @@ export type {
   SessionKeyTelemetryEvent,
   SessionKeyTelemetryPort,
   SessionKeyTransportPort,
-  SignV3Mode,
   SignVersion,
   StoredSessionKey,
 } from './types'

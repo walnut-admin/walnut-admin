@@ -232,7 +232,7 @@ export class WalnutAdminExceptionRefreshTokenReuseDetected extends WalnutAdminEx
 // 行为分类不可合并：40125（升级）≠ 40126（只重签）≠ 40127（重登）≠ 40128（换 challenge）
 // ≠ 40129（回退 v2）；`meta.reason` 只放受控枚举。
 
-/** 40125：需要会话签名 key（required 下已认证 v2 / v3 无 key / 无已认证 sid） */
+/** 40125：需要会话签名 key（v3 无 key / 无已认证 sid；MFA-pending 用 v3-pre，不触发本码） */
 export class WalnutAdminExceptionSessionKeyRequired extends WalnutAdminExceptionUnauthorized {
   constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
     super({
@@ -272,7 +272,7 @@ export class WalnutAdminExceptionSessionKeyChallengeInvalid extends WalnutAdminE
   }
 }
 
-/** 40129：服务端 `SIGN_V3_MODE=off`（含回滚后）；唯一允许 auto 客户端回退 v2 的信号 */
+/** 40129：reserved / deprecated（不再 emit）；v3-only 后无「服务端 off → 回退 v2」信号 */
 export class WalnutAdminExceptionSignVersionUnsupported extends WalnutAdminExceptionUnauthorized {
   constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
     super({

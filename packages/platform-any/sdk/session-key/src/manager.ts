@@ -159,14 +159,10 @@ function validateStatusResponse(raw: unknown, operation: SessionKeyOperation): S
   ) {
     throw invalidResponse(operation, 'invalid-status-response')
   }
-  const mode = raw.signVersions.mode
-  if (mode !== 'off' && mode !== 'observe' && mode !== 'prefer' && mode !== 'required') {
-    throw invalidResponse(operation, 'invalid-status-response')
-  }
   if (
     !Array.isArray(raw.signVersions.accepted) ||
-    raw.signVersions.accepted.some((value) => value !== 2 && value !== 3) ||
-    (raw.signVersions.recommended !== 2 && raw.signVersions.recommended !== 3) ||
+    raw.signVersions.accepted.some((value) => value !== 3) ||
+    raw.signVersions.recommended !== 3 ||
     typeof raw.signVersions.required !== 'boolean'
   ) {
     throw invalidResponse(operation, 'invalid-status-response')
@@ -175,9 +171,8 @@ function validateStatusResponse(raw: unknown, operation: SessionKeyOperation): S
     key,
     registration: { allowed: raw.registration.allowed, reason: raw.registration.reason },
     signVersions: {
-      mode,
-      accepted: [...raw.signVersions.accepted] as (2 | 3)[],
-      recommended: raw.signVersions.recommended,
+      accepted: [...raw.signVersions.accepted] as 3[],
+      recommended: 3,
       required: raw.signVersions.required,
     },
   }

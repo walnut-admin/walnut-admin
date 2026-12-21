@@ -9,14 +9,12 @@ import type {
   EffectPorts,
   NotifyInput,
   RequestEnvPort,
-  ResponseSignAcceptMode,
   ResponseSignPort,
   SignerPort,
   StepUpPort,
 } from '@walnut/request/types'
 import type { CapTokenSolver } from './cap'
 import type { MobileSigningPort, MobileSignResetInput } from '@/crypto/mobile-crypto-session'
-import type { MobileSignVersionPreference } from '@/crypto/session-key/session'
 import type { SignRecoveryRequirement } from '@/crypto/sign-recovery'
 import type { SessionStore } from '@/session/session'
 import type { KeyValueStorage } from '@/session/storage'
@@ -40,7 +38,6 @@ import { createMobileSessionBridge } from './business/session'
 import { rememberMobileSessionEndNoticeFromError } from './business/session-end-notice'
 import { assertRealmAllowsRequest, MOBILE_APP_CLIENT_TYPE } from './clientType'
 import { toMobileRequestError } from './errors'
-import { createV3AwareResponseSignPort, MOBILE_RESPONSE_SIGN_V3_MODE } from './response-sign-v3'
 
 /**
  * 移动壳的真实 HTTP 客户端（fetch，无 cookie jar）。
@@ -56,8 +53,6 @@ import { createV3AwareResponseSignPort, MOBILE_RESPONSE_SIGN_V3_MODE } from './r
 export { FetchHttpError } from './errors'
 
 export interface FetchHttpClientOptions {
-  /** 单测 / 灰度注入响应签 v3 协商模式；缺省 `MOBILE_RESPONSE_SIGN_V3_MODE`（off）。 */
-  responseSignAccept?: ResponseSignAcceptMode
   /** 空串 = 同源相对路径（浏览器开发经 Vite proxy）；绝对地址用于原生壳 / 生产。 */
   baseURL?: string
   /** 会话存储；缺省创建一个 localStorage 后端（app 内应注入共享单例）。 */
@@ -100,8 +95,8 @@ export interface FetchHttpClientOptions {
   /** 单测强制 crypto 模式（缺省探测）；仅在使用默认 signing 时生效。 */
   cryptoMode?: 'webcrypto' | 'pure-js'
   /**
-   * 高价值响应签名校验端口；缺省 = 默认 `enforce`（凭据取 signing 缓存 + sessionStore.sessionKey）。
-   * 传 `null` 仅用于单测 / 回滚；回滚时必须同步关闭服务端 `RESPONSE_SIGN_ENABLED`。
+   * 高价值响应签名校验端口（v3-only，始终 enforce）；缺省按凭据（signing 缓存 + sessionStore.sessionKey）
+   * 创建。没有 off / 回滚开关：传 `null` 只用于单测隔离。
    */
   responseSign?: ResponseSignPort | null
   /**
@@ -113,8 +108,8 @@ export interface FetchHttpClientOptions {
   sessionKeyIndexedDb?: IDBFactory | null
   /** 单测强制 P-256 后端选择；缺省 `auto`（WebCrypto+IDB 优先，否则 pure-js）。 */
   sessionKeyCryptoMode?: 'auto' | 'webcrypto' | 'pure-js'
-  /** Sign v3 版本偏好：`auto`（默认）| 2 | 3；`auto` 才允许 40129 回退 v2。 */
-  signVersionPreference?: MobileSignVersionPreference
+  /** 单测可注入签名端口（缺省 = 会话 P-256 v3 signer；生产不传）。 */
+  signer?: SignerPort
 }
 
 export interface MobileHttpClient extends BaseAPIHttpClient {
@@ -137,7 +132,7 @@ export interface MobileHttpClient extends BaseAPIHttpClient {
   resetSignKey: (input?: MobileSignResetInput) => Promise<unknown>
   /**
    * Sign v3：登录 / MFA 完成后登记当前会话的 P-256 key（fresh-login，幂等 / 单飞）。
-   * fresh 登记失败（非 auto 40129 之外）会清会话并抛出 → 登录页展示错误、要求重新登录。
+   * fresh 登记失败会清会话并抛出 → 登录页展示错误、要求重新登录（请求签 v3-only，无 v2 回退）。
    */
   ensureSessionKeyAfterLogin: () => Promise<void>
   /**
@@ -152,12 +147,10 @@ export interface MobileHttpClient extends BaseAPIHttpClient {
   }>
   /** Sign v3 无秘密诊断（模式 / 存储 / 当前 sid / activeKid / 回退态）。 */
   sessionKeyDiagnose: () => Promise<{
-    preference: MobileSignVersionPreference
     mode: 'webcrypto' | 'pure-js' | null
     storeKind: 'indexeddb' | 'secure-storage' | null
     sid: string | null
     activeKid: string | null
-    v2Fallback: boolean
     error: string | null
   }>
 }
@@ -260,20 +253,16 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
       request: (config) => call(config),
       refreshSession: () => bridge!.refresh({ clearOnFailure: false }),
       now,
-      ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
       ...(options.cryptoMode === undefined ? {} : { mode: options.cryptoMode }),
     })
 
-  // Sign v3：每会话 P-256 key 编排（登录 / MFA 后登记；40125–40129 端口；登出 revoke）。
+  // Sign v3：每会话 P-256 key 编排（登录 / MFA 后登记；40125 heal；登出 revoke；v3-only 无 v2/40129）。
   // 默认后端：WebCrypto P-256 + IndexedDB（non-extractable 句柄）；不可用则 pure-js + 安全存储。
   const sessionKey = createMobileSessionKeySession({
     store,
     request: (config) => call(config),
     now,
     ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
-    ...(options.signVersionPreference === undefined
-      ? {}
-      : { preference: options.signVersionPreference }),
     backendOptions: {
       ...(options.sessionKeyCryptoMode === undefined || options.sessionKeyCryptoMode === 'auto'
         ? {}
@@ -294,37 +283,32 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     },
   })
 
-  const signer: SignerPort = {
+  const signer: SignerPort = options.signer ?? {
     sign: async (input) => {
-      // 已登记会话 key 的已登录请求走 v3；未登录 / 未登记 / auto 回退 → 既有 v2 signer。
+      // 已登记会话 key 的已登录请求走 v3；未登录 / 无 active key（MFA-pending 等）→ 空头。
+      // **请求签 v3-only**：无 v2 signer 回退；空头只应落在 sign-free / MFAFree 端点，其余由 40125 → heal 收口。
       const v3Headers = await sessionKey.sign(input)
-      if (v3Headers !== null) return v3Headers
-      return signing.sign(input)
+      return v3Headers ?? {}
     },
   }
 
-  // 高价值响应签名校验（X-Response-Sign）：白名单 v2 dual-factor 成功响应缺头 / 验签失败 → fail-closed。
-  // v3 请求上下文（带 X-Nonce、非 v2 信封）的响应仍是 v2 信封，同样验签；缺头也 fail-closed。
-  const responseSignAccept = options.responseSignAccept ?? MOBILE_RESPONSE_SIGN_V3_MODE
+  // 高价值响应签名校验（X-Response-Sign，v3-only）：v3 会话 + 共享白名单缺头 / 验签失败 → fail-closed。
+  // 没有 accept 模式 / 回滚开关：runtime 恒发 `X-Response-Sign-Version: 3`。
   const responseSign: ResponseSignPort | null =
     options.responseSign === undefined
-      ? createV3AwareResponseSignPort(
-          createResponseSignVerifier({
-            mode: 'enforce',
-            accept: responseSignAccept,
-            getCredentials: () => {
-              const material = signing.peekSignMaterial?.() ?? null
-              const sessionRootKey = store.getSession()?.sessionKey ?? ''
-              if (material === null || material.aesKey === '' || sessionRootKey === '') return null
-              return { aesKey: material.aesKey, sessionKey: sessionRootKey }
-            },
-            getDeviceKey: () => {
-              const aesKey = signing.peekSignMaterial?.()?.aesKey ?? ''
-              return aesKey === '' ? null : aesKey
-            },
-            now,
-          }),
-        )
+      ? createResponseSignVerifier({
+          getCredentials: () => {
+            const material = signing.peekSignMaterial?.() ?? null
+            const sessionRootKey = store.getSession()?.sessionKey ?? ''
+            if (material === null || material.aesKey === '' || sessionRootKey === '') return null
+            return { aesKey: material.aesKey, sessionKey: sessionRootKey }
+          },
+          getDeviceKey: () => {
+            const aesKey = signing.peekSignMaterial?.()?.aesKey ?? ''
+            return aesKey === '' ? null : aesKey
+          },
+          now,
+        })
       : options.responseSign
 
   const cap: CapPort = {
@@ -388,17 +372,14 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     env,
     signer,
     ...(responseSign === null ? {} : { responseSign }),
-    // 响应签 v3 协商（默认 off；灰度改常量）：accept 3 → 服务端按 policy 签 resp-v3。
-    responseSignAccept,
     // 40012（服务端无该设备 RSA 公钥）→ 重新握手（force）后重放一次；字段加密未接，40011 不假恢复。
     transforms: {
       recoverCrypto: (input) => signing.recoverCrypto(input),
     },
     ...(capSolver === null ? {} : { cap }),
     ...(options.stepUp === undefined ? {} : { stepUp: options.stepUp }),
-    // Sign v3：40125 → ensure 后重放；40129 → 仅 auto 查 status 切 v2 重放。
+    // Sign v3：40125 → ensure 后重放；40126 只重签 / 40127 终态 / 40128 business（无 v2 / 40129 回退）。
     sessionKeyHeal: { ensure: () => sessionKey.heal() },
-    signVersionFallback: { fallbackToV2: (context) => sessionKey.fallbackToV2(context) },
     effects,
     revokeServerSession: () => bridge!.revokeQuietly(),
     codeOverrides: MOBILE_CODE_OVERRIDES,

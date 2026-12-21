@@ -341,7 +341,7 @@ describe('fetch-client × @walnut/request：端点策略 / wire 保真', () => {
     expect(calls.some((item) => item.url.startsWith('/w/v1/security/sign'))).toBe(false)
   })
 
-  it('40113（缺 aesKey）→ 失效本地材料 + 重新握手后重放一次（新 nonce，裸 hex 签名）', async () => {
+  it('40113（缺 aesKey）→ 失效本地材料 + 重新握手后重放一次（v3-only：不再发 v2 头）', async () => {
     const { store } = createTestStore({ realm: 'admin', withSession: true })
     let businessCalls = 0
     let nonceCounter = 0
@@ -362,11 +362,11 @@ describe('fetch-client × @walnut/request：端点策略 / wire 保真', () => {
     expect(signing.calls.ensure).toEqual([false, true, false])
     expect(signing.calls.invalidate).toBe(1)
     expect(calls).toHaveLength(2)
-    expect(headerOf(calls[0]!, 'X-Sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
-    expect(headerOf(calls[1]!, 'X-Sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+    // v3-only：该测试会话无 sk1（无 sid）→ 空头（不回落 v2）；真实 v3 签名由 runtime/session-key 流程覆盖。
+    expect(headerOf(calls[0]!, 'X-Sign-Version')).toBeUndefined()
+    expect(headerOf(calls[1]!, 'X-Sign-Version')).toBeUndefined()
     expect(headerOf(calls[0]!, 'X-Sign-Key-Id')).toBeUndefined()
     expect(headerOf(calls[0]!, 'X-Sign-Mode')).toBeUndefined()
-    expect(headerOf(calls[1]!, 'X-Nonce')).not.toBe(headerOf(calls[0]!, 'X-Nonce'))
     expect(store.getSession()).not.toBeNull()
   })
 

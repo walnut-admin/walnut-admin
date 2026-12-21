@@ -2,8 +2,6 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
-  isSignGuardNonce,
-  parseSignGuardTimestamp,
   readSignGuardHeader,
   resolveSignBusinessPath,
   resolveSignGuardBody,
@@ -11,8 +9,9 @@ import {
 } from '../sign-request-normalizer'
 
 /**
- * 请求归一回归：v1 / v2 / v3 / v3-pre 共用 header / 路径 / wire body 口径；
- * 失败只返回 reason，由 verifier 各自映射错误码（v2 → 40112，v3 → 40126 body_invalid）。
+ * 请求归一回归：v3 / v3-pre 共用 header / 路径 / wire body 口径；
+ * 失败只返回 reason，由 verifier 各自映射错误码（v3 → 40126 body_invalid，
+ * v3-pre → 40126 preauth_body_invalid）。
  */
 
 const configService = {
@@ -130,20 +129,5 @@ describe('sign-request-normalizer：wire body 归一（v2 / v3 共用）', () =>
       bodySha256Hex: EMPTY_SHA256,
       contentType: '',
     })
-  })
-})
-
-describe('sign-request-normalizer：timestamp / nonce 形态', () => {
-  it('parseSignGuardTimestamp：有限数字 → 毫秒；非法 → null', () => {
-    expect(parseSignGuardTimestamp('1800000000000')).toBe(1_800_000_000_000)
-    expect(parseSignGuardTimestamp('not-a-number')).toBeNull()
-    expect(parseSignGuardTimestamp('Infinity')).toBeNull()
-  })
-
-  it('isSignGuardNonce：32 位十六进制（大小写不敏感），其余拒绝', () => {
-    expect(isSignGuardNonce('a1b2c3d4e5f60718a1b2c3d4e5f60718')).toBe(true)
-    expect(isSignGuardNonce('A1B2C3D4E5F60718A1B2C3D4E5F60718')).toBe(true)
-    expect(isSignGuardNonce('a1b2c3d4e5f60718a1b2c3d4e5f6071')).toBe(false)
-    expect(isSignGuardNonce('z1b2c3d4e5f60718a1b2c3d4e5f60718')).toBe(false)
   })
 })

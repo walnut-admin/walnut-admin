@@ -11,7 +11,6 @@ import {
   randomUUID,
   sign,
 } from 'node:crypto'
-import { ConfigService } from '@nestjs/config'
 import { AppTechCacheService } from '@walnut-server/cache'
 import {
   WalnutAdminConstAppCacheKeys,
@@ -32,20 +31,24 @@ import {
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../helpers/auth-login'
-import { resignAccessToken } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
-import { generateNonce, WALNUT_TEST_USER_AGENT } from '../helpers/sign-handshake'
+import {
+  generateNonce,
+  generateTestP256Key,
+  signTestP256,
+  WALNUT_TEST_USER_AGENT,
+} from '../helpers/sign-handshake'
 
 /**
  * Round12 · Sign v3（每会话 P-256）+ `/auth/session-key/*` 生命周期真实 HTTP API spec
  * 覆盖：off/observe/prefer/required 与回滚；challenge 一次性；register 错 PoP/kid/sid/alg/过期；
- * v3 请求成功 + 响应签仍 HMAC v2（响应 kid=`e<epoch>`）；错 sid/未知 kid/重放/越窗/缺设备；
+ * v3 请求成功 + 响应签 v3-only（`v3.<e-epoch>`，绑定 METHOD + 归一化 path）；错 sid/未知 kid/重放/越窗/缺设备；
  * rotate 错旧 proof→成功→宽限→rotation_in_progress；required 防降级 + MFA-pending 宽限；revoke。
  * 测试侧用 Node crypto 生成 P-256 key + 共享 protocol 拼 canonical/PoP 原文，不复制服务端 canonical。
  * LINK: apps/docs/src/zh-CN/content/adr/0055-session-p256-v3-request-signing.md
  */
 const RESPONSE_SIGN_HEADER = 'x-response-sign'
-const RESPONSE_ENVELOPE_PATTERN = /^v2\.(e\d+)\.([0-9a-f]{64})$/
+const RESPONSE_ENVELOPE_PATTERN = /^v3\.(e\d+)\.([0-9a-f]{64})$/
 
 interface TestP256Key {
   privateKey: KeyObject
@@ -84,12 +87,14 @@ function sidOfAccessToken(accessToken: string): string {
   return payload.sid ?? ''
 }
 
-/** 客户端侧响应签验证（独立复刻 kResp / resp-v2 raw；不 import 服务端 helper）。 */
+/** 客户端侧响应签验证（独立复刻 kResp / resp-v3 raw；不 import 服务端 helper）。 */
 function verifyResponseSign(input: {
   header: string | undefined
   rawBody: string
   nonce: string
   status: number
+  method: string
+  path: string
   sessionKey: string
   aesKey: string
 }): boolean {
@@ -107,8 +112,12 @@ function verifyResponseSign(input: {
     ),
   )
   const bodyHash = createHash('sha256').update(input.rawBody, 'utf8').digest('hex')
+  const method = input.method.toUpperCase()
+  const path = input.path.toLowerCase()
   const raw =
-    `resp-v2\n${Buffer.byteLength(input.nonce, 'utf8')}:${input.nonce}\n` +
+    `resp-v3\n${Buffer.byteLength(method, 'utf8')}:${method}\n` +
+    `${Buffer.byteLength(path, 'utf8')}:${path}\n` +
+    `${Buffer.byteLength(input.nonce, 'utf8')}:${input.nonce}\n` +
     `${Buffer.byteLength(String(input.status), 'utf8')}:${input.status}\n` +
     `${Buffer.byteLength(bodyHash, 'utf8')}:${bodyHash}\n`
   return createHmac('sha256', key).update(raw, 'utf8').digest('hex') === matched[2]
@@ -129,12 +138,6 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
   const keyA = makeP256Key()
   const keyB = makeP256Key()
   const keyC = makeP256Key()
-
-  function setMode(mode: 'off' | 'observe' | 'prefer' | 'required'): void {
-    const raw = app.get(ConfigService).get<{ mode?: string }>('app.signV3')
-    if (raw === undefined) throw new Error('app.signV3 config missing')
-    raw.mode = mode
-  }
 
   function authHeader(): Record<string, string> {
     return { Authorization: `Bearer ${token}` }
@@ -258,7 +261,6 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
   })
 
   afterAll(async () => {
-    setMode('off')
     if (api !== undefined) {
       const pg = api.pgDataSource
       if (fixture !== undefined) {
@@ -287,70 +289,7 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
     await app?.close()
   })
 
-  it('off（默认）：challenge → 40129 v3_disabled；v3 请求 → 40129；status 可读且 accepted=[2]；v2 照旧', async () => {
-    setMode('off')
-
-    const challengeRes = await api.root('POST', api.apiPath('/auth/session-key/challenge'), {
-      purpose: 'register',
-    })
-    expect(bodyOf(challengeRes).code).toBe(40129)
-    expect(bodyOf(challengeRes).meta?.reason).toBe('v3_disabled')
-
-    const v3 = await v3Fetch({
-      method: 'GET',
-      path: '/auth/permissions',
-      key: keyA,
-    })
-    expect(bodyOf(v3.res).code).toBe(40129)
-    expect(bodyOf(v3.res).meta?.reason).toBe('v3_disabled')
-
-    const statusRes = await api.root('GET', api.apiPath('/auth/session-key/status'))
-    expectOk(statusRes, 'status under off')
-    const status = bodyOf<{
-      key: { state: string }
-      registration: { allowed: boolean; reason: string }
-      signVersions: { mode: string; accepted: number[]; recommended: number; required: boolean }
-    }>(statusRes).data
-    expect(status.key.state).toBe('none')
-    expect(status.registration).toEqual({ allowed: false, reason: 'v3_disabled' })
-    expect(status.signVersions).toEqual({
-      mode: 'off',
-      accepted: [2],
-      recommended: 2,
-      required: false,
-    })
-
-    // MFA-pending 登录死锁回归：status 为 MFAFree 只读端点 —— fresh MFA-pending 会话在
-    // off 下也能安全读取（20000，registration.allowed=false），不再 40115 触发全局 MFA effect。
-    const pendingStatusRes = await pendingClient.root(
-      'GET',
-      pendingClient.apiPath('/auth/session-key/status'),
-    )
-    expectOk(pendingStatusRes, 'MFA-pending status under off (MFAFree)')
-    const pendingStatus = bodyOf<{
-      key: { state: string }
-      registration: { allowed: boolean; reason: string }
-      signVersions: { mode: string }
-    }>(pendingStatusRes).data
-    expect(pendingStatus.key.state).toBe('none')
-    expect(pendingStatus.registration).toEqual({ allowed: false, reason: 'v3_disabled' })
-    expect(pendingStatus.signVersions.mode).toBe('off')
-
-    // status MFAFree 不泄漏登记能力：MFA-pending 的 challenge 仍被 MFA guard 拒绝（不能登记 sk1）。
-    const pendingChallenge = await pendingClient.root(
-      'POST',
-      pendingClient.apiPath('/auth/session-key/challenge'),
-      { purpose: 'register' },
-    )
-    expect([40114, 40115]).toContain(bodyOf(pendingChallenge).code)
-
-    // v2 回归：off 只拒 v3，v2 已认证请求仍通过
-    expectOk(await api.root('GET', api.apiPath('/auth/permissions')), 'v2 under v3 off')
-  })
-
-  it('observe：challenge 模板 / 错 PoP / 错 kid / 错 sid / 错 alg / 过期 challenge 全部 40128', async () => {
-    setMode('observe')
-
+  it('challenge 模板 / 错 PoP / 错 kid / 错 sid / 错 alg / 过期 challenge 全部 40128', async () => {
     // challenge 模板：绑定 sid / userId / deviceId / purpose，TTL 120s
     const challenge = await issueChallenge('register')
     expect(challenge.challengeId).toMatch(/^sc_[0-9a-f]{32}$/)
@@ -449,7 +388,7 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
         previousRetireAt: number | null
       }
       registration: { allowed: boolean; reason: string }
-      signVersions: { mode: string; accepted: number[]; recommended: number; required: boolean }
+      signVersions: { accepted: number[]; recommended: number; required: boolean }
     }>(statusRes).data
     expect(status.key).toMatchObject({
       state: 'active',
@@ -459,12 +398,7 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
       previousRetireAt: null,
     })
     expect(status.registration).toEqual({ allowed: false, reason: 'already_registered' })
-    expect(status.signVersions).toEqual({
-      mode: 'observe',
-      accepted: [2, 3],
-      recommended: 2,
-      required: false,
-    })
+    expect(status.signVersions).toEqual({ accepted: [3], recommended: 3, required: true })
 
     // 同一 challenge 再注册 → 已消费 40128（不因已有 active key 变成幂等）
     const reuse = await registerKey(keyA, challenge)
@@ -490,13 +424,13 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
     expect(rejectedCode).toBeGreaterThan(0)
   })
 
-  it('v3 签名请求成功；响应签仍 HMAC v2 且响应 kid = e<epoch>（不是 sk1-…）', async () => {
-    // 白名单端点 GET /auth/sessions → 成功响应带 v2 信封响应签
+  it('v3 签名请求成功；响应签为 v3 且响应 kid = e<epoch>（不是 sk1-…）', async () => {
+    // 白名单端点 GET /auth/sessions → 成功响应带 v3 信封响应签
     const sessions = await v3Fetch({ method: 'GET', path: '/auth/sessions', key: keyA })
     expectOk(sessions.res, 'v3 GET /auth/sessions')
 
     const header = sessions.res.headers[RESPONSE_SIGN_HEADER]
-    expect(header).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+    expect(header).toMatch(/^v3\.e\d+\.[0-9a-f]{64}$/)
     expect(header).not.toContain(keyA.kid)
     expect(sessions.res.headers['cache-control']).toBe('no-store')
 
@@ -508,6 +442,8 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
         rawBody: sessions.res.text,
         nonce: sessions.nonce,
         status: sessions.res.status,
+        method: 'GET',
+        path: '/auth/sessions',
         sessionKey: auth!.sessionKey,
         aesKey: api.handshakeAesKey,
       }),
@@ -517,9 +453,6 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
     const permissions = await v3Fetch({ method: 'GET', path: '/auth/permissions', key: keyA })
     expectOk(permissions.res, 'v3 GET /auth/permissions')
     expect(permissions.res.headers[RESPONSE_SIGN_HEADER]).toBeUndefined()
-
-    // v2 回归：observe 下已认证 v2 仍通过
-    expectOk(await api.root('GET', api.apiPath('/auth/permissions')), 'v2 under observe')
   })
 
   it('v3 负向：错 sid / 未知 kid / 重放 / 越窗 / 缺设备 → 40126 / 40113，且失败不写 nonce', async () => {
@@ -605,15 +538,23 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
     const badProofRaw = popRawFor('rotate', keyB, badProofChallenge, {
       previousKid: keyA.kid,
     })
-    const badProof = await api.root('POST', api.apiPath('/auth/session-key/rotate'), {
-      challengeId: badProofChallenge.challengeId,
-      kid: keyB.kid,
-      alg: 'ES256',
-      publicKey: keyB.spki,
-      signature: es256Sign(keyB, badProofRaw),
-      previousKid: keyA.kid,
-      previousSignature: es256Sign(keyC, badProofRaw),
-    })
+    // rotate 是**已认证签名请求**：用当前 active keyA 签 v3（v3-only 下无 v2 可签）。
+    const badProof = (
+      await v3Fetch({
+        method: 'POST',
+        path: '/auth/session-key/rotate',
+        body: {
+          challengeId: badProofChallenge.challengeId,
+          kid: keyB.kid,
+          alg: 'ES256',
+          publicKey: keyB.spki,
+          signature: es256Sign(keyB, badProofRaw),
+          previousKid: keyA.kid,
+          previousSignature: es256Sign(keyC, badProofRaw),
+        },
+        key: keyA,
+      })
+    ).res
     expect(bodyOf(badProof).code).toBe(40128)
     expect(bodyOf(badProof).meta?.reason).toBe('previous_proof_invalid')
 
@@ -730,135 +671,129 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
     expect(bodyOf(expired.res).meta?.reason).toBe('kid_expired')
   })
 
-  it('prefer / required：prefer recommended=3；required 下已认证 v2 → 40125（防降级），v3 通过，匿名 v2 → 40125 preauth_key_required', async () => {
-    setMode('prefer')
-    const preferStatus = await api.root('GET', api.apiPath('/auth/session-key/status'))
-    expectOk(preferStatus, 'status prefer')
+  it('v3-only：无 mode；status 固定 [3]/3/true；MFA-pending 用 v3-pre 收尾 MFA；缺版本 40112；匿名 v3-pre 通过', async () => {
+    // status 不再依赖任何 mode：固定 v3-only 能力（无 mode 字段）。
+    const statusRes = await api.root('GET', api.apiPath('/auth/session-key/status'))
+    expectOk(statusRes, 'status v3-only')
     expect(
-      bodyOf<{ signVersions: { mode: string; recommended: number; accepted: number[] } }>(
-        preferStatus,
+      bodyOf<{ signVersions: { accepted: number[]; recommended: number; required: boolean } }>(
+        statusRes,
       ).data.signVersions,
-    ).toEqual({ mode: 'prefer', accepted: [2, 3], recommended: 3, required: false })
-
-    setMode('required')
-    const requiredStatus = await api.root('GET', api.apiPath('/auth/session-key/status'))
-    expectOk(requiredStatus, 'status required')
-    expect(
-      bodyOf<{ signVersions: { mode: string; recommended: number; accepted: number[] } }>(
-        requiredStatus,
-      ).data.signVersions,
-    ).toEqual({ mode: 'required', accepted: [3], recommended: 3, required: true })
-
-    // V3R-01（服务端状态口径）：主会话 state=active（已登记 sk1）+ verified cache 命中，
-    // 即使 AT `mfaVerified=false`（设备不信任）也不再享受宽限 → 40125 v3_required。
-    const activeV2 = await api.root('GET', api.apiPath('/auth/mfa/status'))
-    expect(bodyOf(activeV2).code).toBe(40125)
-    expect(bodyOf(activeV2).meta?.reason).toBe('v3_required')
+    ).toEqual({ accepted: [3], recommended: 3, required: true })
 
     // 真正的 fresh pending 会话（pendingClient：同一账号另一设备，未 seed verified cache、
-    // state=none、createdAt 在 5min 内）→ 唯一宽限：v2 调 MFAFree `/auth/mfa/status` → 20000。
-    // status 为 MFAFree：MFA-pending 可安全读取（required 下 v2 fresh pending 宽限），不触发 40115。
+    // state=none、createdAt 在 5min 内）：status 是 MFAFree + SignFree → 可读，registration 报 mfa_pending。
     const pendingStatusRes = await pendingClient.root(
       'GET',
       pendingClient.apiPath('/auth/session-key/status'),
     )
-    expectOk(pendingStatusRes, 'MFA-pending status under required (MFAFree)')
+    expectOk(pendingStatusRes, 'MFA-pending status (MFAFree)')
     const pendingStatus = bodyOf<{
       key: { state: string }
       registration: { allowed: boolean; reason: string }
-      signVersions: { mode: string; accepted: number[]; required: boolean }
+      signVersions: { accepted: number[]; required: boolean }
     }>(pendingStatusRes).data
     expect(pendingStatus.key.state).toBe('none')
-    expect(pendingStatus.registration).toEqual({
-      allowed: false,
-      reason: 'register_not_fresh',
-    })
-    expect(pendingStatus.signVersions).toEqual({
-      mode: 'required',
-      accepted: [3],
-      recommended: 3,
-      required: true,
-    })
-    // MFA-pending 仍不能登记：challenge / register 仍受 MFA guard 保护（status MFAFree 不放行登记）。
+    expect(pendingStatus.registration).toEqual({ allowed: false, reason: 'mfa_pending' })
+    expect(pendingStatus.signVersions).toEqual({ accepted: [3], recommended: 3, required: true })
+
+    // MFA-pending 仍不能登记：challenge / register 已 MFAFree（首绑 MFA 前 mfaSetup=false 的 fresh
+    // 会话也可登记 sk1 完成 reauth），但 register 的 isFreshLogin 对「已启用 MFA + 本会话 cache
+    // 未命中」仍拒 → pending 即使拿到 challenge 也登记不了。
     const pendingChallenge = await pendingClient.root(
       'POST',
       pendingClient.apiPath('/auth/session-key/challenge'),
       { purpose: 'register' },
     )
-    expect([40114, 40115]).toContain(bodyOf(pendingChallenge).code)
+    expectOk(pendingChallenge, 'pending challenge issued (MFAFree)')
+    const pendingChallengeData = bodyOf<{
+      challengeId: string
+      challenge: string
+      issuedAt: number
+      expiresAt: number
+    }>(pendingChallenge).data
+    const pendingSessionKey = generateTestP256Key('session')
+    const pendingTokenPayload = JSON.parse(
+      Buffer.from(pendingClient.getAuth()!.accessToken.split('.')[1]!, 'base64url').toString(
+        'utf8',
+      ),
+    ) as { sid: string }
+    const pendingRegister = await pendingClient.root(
+      'POST',
+      pendingClient.apiPath('/auth/session-key/register'),
+      {
+        challengeId: pendingChallengeData.challengeId,
+        kid: pendingSessionKey.kid,
+        alg: 'ES256',
+        publicKey: pendingSessionKey.spki,
+        signature: signTestP256(
+          pendingSessionKey,
+          buildSessionKeyPopRaw({
+            purpose: 'register',
+            sid: pendingTokenPayload.sid,
+            userId: pendingFixture.userId,
+            deviceId: pendingClient.deviceId,
+            kid: pendingSessionKey.kid,
+            alg: 'ES256',
+            spkiSha256Hex: pendingSessionKey.fp,
+            previousKid: '',
+            challengeId: pendingChallengeData.challengeId,
+            challenge: pendingChallengeData.challenge,
+            issuedAt: pendingChallengeData.issuedAt,
+            expiresAt: pendingChallengeData.expiresAt,
+          }),
+        ),
+      },
+    )
+    expect(bodyOf(pendingRegister).code).not.toBe(20000)
 
+    // MFA-pending 已认证请求可用设备级 pk1 的 v3-pre 调 MFAFree 端点：/auth/mfa/status → 20000。
+    // （pendingClient 在 create() 时已带 preAuthKey 完成 pk1 登记；无 sk1 → 客户端选 v3-pre。）
     expectOk(
       await pendingClient.root('GET', pendingClient.apiPath('/auth/mfa/status')),
-      'fresh MFA-pending session may use v2 on /auth/mfa/status under required',
+      'MFA-pending v3-pre on /auth/mfa/status',
     )
-    // 该会话完成 MFA（verified cache 命中）后：AT 仍 mfaVerified=false（设备不信任）也必须拒 → 40125
+
+    // MFA 完成后（verified cache 命中）：客户端登记 sk1（seedMfaVerifiedCache 内懒登记）；
+    // status 预检 registration.allowed=true（fresh 窗口内可登记），后续已认证请求走 v3。
     await pendingClient.seedMfaVerifiedCache(pendingFixture.userId)
-    // MFA 完成后（verified cache 命中）：status 预检 registration.allowed=true（fresh 窗口内可登记）。
     const postMfaStatusRes = await pendingClient.root(
       'GET',
       pendingClient.apiPath('/auth/session-key/status'),
     )
-    expectOk(postMfaStatusRes, 'post-MFA untrusted status allowed')
+    expectOk(postMfaStatusRes, 'post-MFA status')
     expect(
       bodyOf<{ registration: { allowed: boolean } }>(postMfaStatusRes).data.registration.allowed,
     ).toBe(true)
-    const postMfaV2 = await pendingClient.root('GET', pendingClient.apiPath('/auth/mfa/status'))
-    expect(bodyOf(postMfaV2).code).toBe(40125)
-    expect(bodyOf(postMfaV2).meta?.reason).toBe('v3_required')
+    expectOk(
+      await pendingClient.root('GET', pendingClient.apiPath('/auth/mfa/status')),
+      'post-MFA v3 on /auth/mfa/status',
+    )
 
-    // 缺 X-Sign-Version（v1 缺省回退已删除）→ 40112；v1 验签路径不存在。
-    const noVersion = await api.unsigned('GET', api.apiPath('/auth/mfa/status'), undefined, {
+    // 缺 X-Sign-Version（v1/v2 请求签已删除）→ 40112；v1 验签路径不存在。
+    // （/auth/mfa/status 已 SignFree，故用仍要求签名的 /auth/permissions 探针。）
+    const noVersion = await api.unsigned('GET', api.apiPath('/auth/permissions'), undefined, {
       authorization: `Bearer ${authTokens.accessToken}`,
     })
     expect(bodyOf(noVersion).code).toBe(40112)
 
-    // 已满足 MFA 的会话（重签一枚 mfaVerified=true 的 AT；同一 sid / 会话）：v2 → 40125 v3_required
-    // （不验 v2、不回落）。不能拿 MFA-pending AT 做此断言 —— 那正是上面宽限覆盖的会话。
-    const verifiedToken = await resignAccessToken(app, token, { mfaVerified: true })
-    const savedAuth = api.getAuth()
-    api.setAuth({ ...authTokens, accessToken: verifiedToken })
-    let downgradeCode = 0
-    let downgradeReason: unknown
-    try {
-      const downgrade = await api.root('GET', api.apiPath('/auth/permissions'))
-      downgradeCode = bodyOf(downgrade).code
-      downgradeReason = bodyOf(downgrade).meta?.reason
-    } finally {
-      api.setAuth(savedAuth)
-    }
-    expect(downgradeCode).toBe(40125)
-    expect(downgradeReason).toBe('v3_required')
-
-    // v3 通过
+    // v3 通过（已登记 session key）。
     expectOk(
       (await v3Fetch({ method: 'GET', path: '/auth/permissions', key: keyB })).res,
-      'v3 under required',
+      'v3 under v3-only',
     )
 
-    // pre-auth B2 修订：required 下**匿名 v2** 也拒 → 40125 `preauth_key_required`（新客户端走 v3-pre）。
+    // 未登录 → admin / desktop 用 v3-pre（pk1）：匿名 GET / → 20000（不再是 v2 / 40125）。
     const savedAuth2 = api.getAuth()
     api.setAuth(null)
-    let anonCode = 0
-    let anonReason: unknown
     try {
-      const anon = await api.anon('GET', api.apiPath('/'))
-      anonCode = bodyOf(anon).code
-      anonReason = bodyOf(anon).meta?.reason
+      expectOk(await api.anon('GET', api.apiPath('/')), 'anonymous v3-pre GET /')
     } finally {
       api.setAuth(savedAuth2)
     }
-    expect(anonCode).toBe(40125)
-    expect(anonReason).toBe('preauth_key_required')
-
-    // 回滚到 off：v3 → 40129；已认证 v2 恢复可用
-    setMode('off')
-    const v3Off = await v3Fetch({ method: 'GET', path: '/auth/permissions', key: keyB })
-    expect(bodyOf(v3Off.res).code).toBe(40129)
-    expectOk(await api.root('GET', api.apiPath('/auth/permissions')), 'v2 after v3 off rollback')
-    setMode('observe')
   })
 
-  it('revoke：DELETE（v3 签名）→ 后续 v3 40127；status revoked；同 sid 不可再 register；v2 仍可用', async () => {
+  it('revoke：DELETE（v3 签名）→ 后续 v3 40127；status revoked；同 sid 不可再 register', async () => {
     // 先用有效 keyB 签 DELETE → true
     const revoked = await v3Fetch({ method: 'DELETE', path: '/auth/session-key', key: keyB })
     expectOk(revoked.res, 'v3 DELETE /auth/session-key')
@@ -886,12 +821,13 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
     expect(bodyOf(challengeRes).code).toBe(40127)
     expect(bodyOf(challengeRes).meta?.reason).toBe('key_state_revoked')
 
-    // DELETE 幂等：再次 DELETE（v3 已不可验，但用 v2 签名的 DELETE 仍可调用）→ true
-    const secondRevoke = await api.root('DELETE', api.apiPath('/auth/session-key'))
-    expectOk(secondRevoke, 'idempotent DELETE revoke')
-    expect(bodyOf<boolean>(secondRevoke).data).toBe(true)
+    // 再次 DELETE（v3 / keyB 已被撤销）→ 40127 key_state_revoked（revoke 只撤 key，状态仍 revoked）。
+    const secondRevoke = await v3Fetch({ method: 'DELETE', path: '/auth/session-key', key: keyB })
+    expect(bodyOf(secondRevoke.res).code).toBe(40127)
+    expect(bodyOf(secondRevoke.res).meta?.reason).toBe('key_state_revoked')
 
-    // 会话仍在：v2 已认证请求照常通过（revoke 只撤 key，不删会话）
-    expectOk(await api.root('GET', api.apiPath('/auth/permissions')), 'v2 after key revoke')
+    // 会话仍在但无有效 sk1：任意已认证 v3 都 40127（v3-only 无 v2 回退）。
+    const afterSecond = await v3Fetch({ method: 'GET', path: '/auth/permissions', key: keyB })
+    expect(bodyOf(afterSecond.res).code).toBe(40127)
   })
 })

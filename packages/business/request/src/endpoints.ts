@@ -164,7 +164,6 @@ export function isRetryAllowed(
     | 'sign'
     | 'sessionKey'
     | 'resign'
-    | 'signVersionFallback'
     | 'cap'
     | 'stepUp'
     | 'deviceReset'
@@ -183,10 +182,9 @@ export function isRetryAllowed(
     refresh: endpoint.refresh,
     sign: endpoint.signRetry,
     // Sign v3 的三种自愈与 v2 请求签共用端点 `signRetry` 闸：sessionLifecycle / signKey 端点
-    // 一律 none（防 `/auth/session-key/*` 自身 40125/40126/40129 递归重试）。
+    // 一律 none（防 `/auth/session-key/*` 自身 40125/40126 递归重试）。
     sessionKey: endpoint.signRetry,
     resign: endpoint.signRetry,
-    signVersionFallback: endpoint.signRetry,
     cap: endpoint.capRetry,
     stepUp: endpoint.stepUpRetry,
     deviceReset: endpoint.deviceResetRetry,

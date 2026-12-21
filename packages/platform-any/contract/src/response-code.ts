@@ -130,12 +130,12 @@ export const WalnutAdminConstAppResponseCode = {
   /** 旧 RT jti 在轮换后被重放：撤销该设备全部会话并告警 */
   UNAUTHORIZED_RT_REUSE_DETECTED: 40124,
   // ----- Sign v3（每会话 P-256 / ES256）-----
-  // 行为分类不可合并：40125（升级/登记后重试）≠ 40126（只重签）≠ 40127（重登）≠ 40128（换 challenge 重试）≠ 40129（回退 v2）；v2 的 40112/40113 语义不变。
+  // 请求签 v3-only：40125–40128 语义保留；40129 保留枚举位（reserved / 不再 emit，无 v2 可回退）。
   // LINK: apps/docs/src/zh-CN/content/adr/0055-session-p256-v3-request-signing.md §4.6
   /**
-   * 需要会话 P-256 签名 key（v3）：已认证 v2 但 `SIGN_V3_MODE=required`；v3 请求但会话
-   * `sessionKeys` 缺省 / `none`；或缺少已认证 `sid`。客户端：`ensure()` 登记后重签 v3 重放一次
-   * （不得降级 v2）；无法登记 / 仍失败则展示错误（required 下清会话重登）。
+   * 需要会话 P-256 签名 key（v3）：已认证 v3 请求但会话 `sessionKeys` 缺省 / `none`；
+   * 或缺少已认证 `sid`。客户端：`ensure()` 登记后重签 v3 重放一次（不得降级 v2）；
+   * 无法登记 / 仍失败则展示错误（清会话重登）。
    */
   UNAUTHORIZED_SESSION_KEY_REQUIRED: 40125,
   /**
@@ -156,9 +156,9 @@ export const WalnutAdminConstAppResponseCode = {
    */
   UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID: 40128,
   /**
-   * 客户端发 v3 但服务端 `SIGN_V3_MODE=off`（含回滚后）；未知版本仍沿用既有 40112。
-   * 仅 `SIGN_VERSION=auto` 时查 status 切 v2 重放一次（唯一 v3→v2 自动回退）；
-   * `force=3` / required 下报错。
+   * **reserved / deprecated（不再 emit）**：原「服务端 v3 off，客户端回退 v2」信号。
+   * 请求签已 v3-only（无 `SIGN_V3_MODE` / 无 v2）；`X-Sign-Version` 缺 / `2` / 未知一律 40112。
+   * 枚举位与错误呈现表暂留，避免跨端码表大面积迁移。
    */
   UNAUTHORIZED_SIGN_VERSION_UNSUPPORTED: 40129,
 

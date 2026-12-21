@@ -1,6 +1,6 @@
 import type { CallHandler, ExecutionContext, NestInterceptor } from '@nestjs/common'
 import type { Observable } from 'rxjs'
-import type { ResponseSignV2RequestContext } from './response-sign'
+import type { ResponseSignSessionRequestContext } from './response-sign'
 import type { ResponseSignRuntimePolicy } from './response-sign.policy'
 import { Buffer } from 'node:buffer'
 import { Injectable, Logger, Optional } from '@nestjs/common'
@@ -8,7 +8,6 @@ import { ConfigService } from '@nestjs/config'
 import { Reflector } from '@nestjs/core'
 import { PolicyCenterService } from '@walnut-server/auth'
 import { AppTechCacheSignService } from '@walnut-server/cache'
-import { getProcessEnv } from '@walnut-server/const/app/env'
 import { WalnutAdminConstDecoratorFreeResponseMetadataKey } from '@walnut-server/const/decorator/response'
 import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { AuthMetricsService } from '@walnut-server/observability'
@@ -24,26 +23,18 @@ import { resolveSignDeviceSource } from '../../guards/sign-device-source'
 import {
   deriveResponseSignDeviceKey,
   deriveResponseSignKey,
-  isResponseSignEnabled,
   isSignableErrorShell,
-  readResponseSignAcceptVersion,
-  readResponseSignDeviceContext,
-  readResponseSignExtraPrefixes,
   readResponseSignPreAuthDeviceContext,
-  readResponseSignV2Context,
-  signResponseBody,
+  readResponseSignSessionContext,
   signResponseBodyV3,
 } from './response-sign'
-import {
-  resolveResponseSignTarget,
-  RESPONSE_SIGN_RUNTIME_POLICY_BASELINE,
-} from './response-sign.policy'
+import { resolveResponseSignTarget } from './response-sign.policy'
 import { ResponseSignPolicyService } from './response-sign.policy.service'
 
 export { ResponseSignPolicyService } from './response-sign.policy.service'
 
-/** 挂在 express request 上的 sign 上下文（SignGuard v2 / v3 写入，见 response-sign.ts 的类型注解）。 */
-interface RequestWithSignV2 extends IWalnutAdminExpressRequest {
+/** 挂在 express request 上的 sign 上下文（SignGuard v3 / v3-pre 写入，见 response-sign.ts 的类型注解）。 */
+interface RequestWithSign extends IWalnutAdminExpressRequest {
   walnutSignV2?: unknown
   walnutSignV3Pre?: unknown
 }
@@ -66,13 +57,12 @@ function currentResponseSignEpoch(nowMs: number = Date.now()): number {
 }
 
 interface ResponseSignPlan {
-  readonly version: 'v2' | 'v3'
   readonly key: Buffer
   readonly kid: string
   readonly requestNonce: string
   readonly method: string
   readonly path: string
-  /** R2：允许 4xxxx 安全错误壳被签（仅 accept-v3 + 已验证 session 上下文 + policy.errorShell）。 */
+  /** R2：允许 4xxxx 安全错误壳被签（仅会话 v3 上下文 + policy.errorShell）。 */
   readonly allowErrorShell: boolean
   readonly ruleId: string | undefined
 }
@@ -87,11 +77,12 @@ function isSuccessResponseEnvelope(body: unknown): boolean {
 }
 
 /**
- * 高价值响应签名拦截器（`X-Response-Sign`）：发送点对最终 wire 文本签名。
- * 旧端 / 无 accept 完全沿用 v2；accept-v3 + policy `auth.response-sign.runtime.v3='prefer'` 时按
- * session / 设备（匿名 / sign-free）上下文签 `resp-v3`，并可按 policy.errorShell 签 4xxxx 安全错误壳。
+ * 高价值响应签名拦截器（`X-Response-Sign`，**v3-only**）：发送点对最终 wire 文本签
+ * `v3.<e-kid>.<hmac>`（raw 绑定 METHOD + 归一化业务 path + request nonce + status + bodyHash）。
+ * 没有版本协商 / 模式开关：会话 v3（`sk1-`）成功响应按共享白名单恒签，`policy.extraPaths` 只追加；
+ * 匿名 / sign-free / errorShell 是 Policy Center 的非模式扩展（显式白名单 + 安全闸），不能关闭 v3。
  * 发送点 patch `res.json`（字段加密之后），不落 body / key / 签名；签不上永不阻断业务。
- * LINK: apps/docs/src/zh-CN/content/shared/sign.md §10 · ADR 0055 §4.5
+ * LINK: apps/docs/src/zh-CN/content/shared/sign.md §1.3 · ADR 0055
  */
 @Injectable()
 export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
@@ -111,12 +102,8 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
     if (context.getType() !== 'http') return next.handle()
 
-    const env = getProcessEnv()
-    // 总 kill switch（env，bootstrap，不依赖 DB / 策略中心）。
-    if (!isResponseSignEnabled(env)) return next.handle()
-
     const http = context.switchToHttp()
-    const request = http.getRequest<RequestWithSignV2>()
+    const request = http.getRequest<RequestWithSign>()
     const response = http.getResponse<JsonResponseLike>()
 
     // @FreeResponse（CAP / OAuth 回调 / SSE 等）：显式不签，即使路径命中白名单 / extraPaths / sign-free 表。
@@ -134,7 +121,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
 
     let resolution: PlanResolution
     try {
-      resolution = await this.resolvePlan(request, method, businessPath, env)
+      resolution = await this.resolvePlan(request, method, businessPath)
     } catch (error) {
       // 策略读 / 设备解析 / 派生异常绝不阻断业务响应；失败即不签（客户端白名单会 fail-closed）。
       this.logger.error(
@@ -155,28 +142,22 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
   }
 
   /**
-   * 解析本次请求的签名计划（v3 / v2 / 不签）。
-   * 只有 accept-v3 才读策略快照（15s 内存 TTL）；旧端零额外读。
+   * 解析本次请求的签名计划（v3 / 不签）：
+   * - 会话 v3 上下文（`sk1-`）→ 共享白名单或 policy.extraPaths 命中即签 kResp；
+   * - 无会话上下文 → 仅 policy.anonymous / policy.signFree + 显式设备白名单 → kRespDevice（v3-pre）。
    */
   private async resolvePlan(
-    request: RequestWithSignV2,
+    request: RequestWithSign,
     method: string,
     businessPath: string,
-    env: Readonly<Record<string, string | undefined>>,
   ): Promise<PlanResolution> {
-    const acceptV3 = readResponseSignAcceptVersion(request) === '3'
-    let policy: ResponseSignRuntimePolicy = RESPONSE_SIGN_RUNTIME_POLICY_BASELINE
-    if (acceptV3) policy = await this.policy.getSnapshot()
+    const policy: ResponseSignRuntimePolicy = await this.policy.getSnapshot()
+    const sessionContext = readResponseSignSessionContext(request)
 
-    const v3Allowed = acceptV3 && policy.v3 === 'prefer'
-    const sessionContext = readResponseSignV2Context(request)
-    const envPrefixes = readResponseSignExtraPrefixes(env)
-
-    if (v3Allowed && sessionContext !== null) {
-      const target = resolveResponseSignTarget(method, businessPath, envPrefixes, policy.extraPaths)
+    if (sessionContext !== null) {
+      const target = resolveResponseSignTarget(method, businessPath, policy.extraPaths)
       if (target === undefined) return { plan: null }
       return this.buildSessionPlan({
-        version: 'v3',
         context: sessionContext,
         request,
         method,
@@ -186,64 +167,19 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
       })
     }
 
-    if (v3Allowed && sessionContext === null) {
-      return this.resolveDevicePlan(request, method, businessPath, policy)
-    }
-
-    // 旧端 / v3 policy off（或 accept 未开）：保持 v2 现状（旧服务端忽略 accept 头同语义）。
-    if (sessionContext !== null) {
-      const target = resolveResponseSignTarget(method, businessPath, envPrefixes)
-      if (target === undefined) return { plan: null }
-      return this.buildSessionPlan({
-        version: 'v2',
-        context: sessionContext,
-        request,
-        method,
-        businessPath,
-        allowErrorShell: false,
-        ruleId: target.ruleId,
-      })
-    }
-
-    return { plan: null }
+    return this.resolveDevicePlan(request, method, businessPath, policy)
   }
 
-  /** R4：匿名 single-factor / v3-pre 与 sign-free 的设备绑定响应签（仅成功响应；不签错误壳）。 */
+  /** R4：v3-pre（匿名 / MFA-pending）与 sign-free 的设备绑定响应签（仅成功响应；不签错误壳）。 */
   private async resolveDevicePlan(
-    request: RequestWithSignV2,
+    request: RequestWithSign,
     method: string,
     businessPath: string,
     policy: ResponseSignRuntimePolicy,
   ): Promise<PlanResolution> {
     if (policy.anonymous && isResponseSignAnonymousRequired(method, businessPath)) {
-      const deviceContext = readResponseSignDeviceContext(request)
-      if (deviceContext !== null) {
-        try {
-          const key = deriveResponseSignDeviceKey({
-            aesKey: deviceContext.aesKey,
-            epoch: deviceContext.epoch,
-          })
-          return {
-            plan: {
-              version: 'v3',
-              key,
-              kid: deviceContext.kid,
-              requestNonce: deviceContext.nonce,
-              method,
-              path: businessPath,
-              allowErrorShell: false,
-              ruleId: 'device:anonymous',
-            },
-          }
-        } catch {
-          this.logger.error(
-            `Response signing device key derivation failed (${method} ${digestLogIdentifier(businessPath)})`,
-          )
-          return { plan: null, error: true }
-        }
-      }
-
-      // 匿名 v3-pre（`v3.pk1-…`，已验签 context 只带 deviceId + nonce）：aesKey 取设备缓存。
+      // v3-pre（`v3.pk1-…`，已验签 context 只带 deviceId + nonce）：aesKey 取设备缓存。
+      // 已登录会话（sk1）走 buildSessionPlan（kResp）；这里只处理无 sessionKey 的 v3-pre 上下文。
       const preAuth = readResponseSignPreAuthDeviceContext(request)
       if (preAuth !== null) {
         try {
@@ -253,7 +189,6 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
             const key = deriveResponseSignDeviceKey({ aesKey, epoch })
             return {
               plan: {
-                version: 'v3',
                 key,
                 kid: `e${epoch}`,
                 requestNonce: preAuth.nonce,
@@ -279,7 +214,6 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
         const key = deriveResponseSignDeviceKey({ aesKey: material.aesKey, epoch })
         return {
           plan: {
-            version: 'v3',
             key,
             kid: `e${epoch}`,
             requestNonce: material.nonce,
@@ -307,7 +241,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
    * 浏览器只认签名 cookie、原生端 `x-device-id`）。只用来定位 aesKey 缓存，不新增身份信任。
    */
   private async resolveSignFreeDeviceMaterial(
-    request: RequestWithSignV2,
+    request: RequestWithSign,
   ): Promise<{ aesKey: string; nonce: string } | null> {
     const nonce = this.readNonceHeader(request)
     if (nonce === undefined || nonce === '') return null
@@ -331,18 +265,17 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
   }
 
   private buildSessionPlan(input: {
-    version: 'v2' | 'v3'
-    context: ResponseSignV2RequestContext
-    request: RequestWithSignV2
+    context: ResponseSignSessionRequestContext
+    request: RequestWithSign
     method: string
     businessPath: string
     allowErrorShell: boolean
     ruleId: string | undefined
   }): PlanResolution {
-    const { version, context, request, method, businessPath } = input
+    const { context, request, method, businessPath } = input
     const requestNonce = context.nonce ?? this.readNonceHeader(request)
     if (requestNonce === undefined || requestNonce === '') {
-      // v2 验签成功的请求必然带 X-Nonce；缺失说明上下文不完整 → 不签（客户端会 fail-closed）。
+      // v3 验签成功的请求必然带 X-Nonce；缺失说明上下文不完整 → 不签（客户端会 fail-closed）。
       this.logger.warn(
         `Response signing skipped: missing request nonce (${method} ${digestLogIdentifier(businessPath)})`,
       )
@@ -369,19 +302,18 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
 
     return {
       plan: {
-        version,
         key,
         kid: context.kid,
         requestNonce,
         method,
         path: businessPath,
-        allowErrorShell: version === 'v3' && input.allowErrorShell,
+        allowErrorShell: input.allowErrorShell,
         ruleId: input.ruleId,
       },
     }
   }
 
-  private readNonceHeader(request: RequestWithSignV2): string | undefined {
+  private readNonceHeader(request: RequestWithSign): string | undefined {
     const value = request.headers?.['x-nonce']
     if (typeof value === 'string' && value !== '') return value
     if (Array.isArray(value)) {
@@ -392,7 +324,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
   }
 
   /** 业务路径：剥 `/{APP_API_PREFIX}/v{APP_API_VERSION}` 前缀与 query。 */
-  private resolveBusinessPath(request: RequestWithSignV2): string {
+  private resolveBusinessPath(request: RequestWithSign): string {
     const rawPath = request.path ?? request.url ?? '/'
     const { path } = splitPathAndQuery(rawPath)
     const prefix = this.configService.get<string>('app.api.prefix') ?? ''
@@ -427,29 +359,20 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
         if (success || errorShell) {
           const bodyText = JSON.stringify(body)
           if (typeof bodyText === 'string') {
-            const header =
-              plan.version === 'v3'
-                ? signResponseBodyV3({
-                    key: plan.key,
-                    kid: plan.kid,
-                    method: plan.method,
-                    path: plan.path,
-                    requestNonce: plan.requestNonce,
-                    status: statusCode,
-                    bodyText,
-                  })
-                : signResponseBody({
-                    key: plan.key,
-                    kid: plan.kid,
-                    requestNonce: plan.requestNonce,
-                    status: statusCode,
-                    bodyText,
-                  })
+            const header = signResponseBodyV3({
+              key: plan.key,
+              kid: plan.kid,
+              method: plan.method,
+              path: plan.path,
+              requestNonce: plan.requestNonce,
+              status: statusCode,
+              bodyText,
+            })
             res.setHeader?.(ResponseHeaders.RESPONSE_SIGN, header)
             // 带签敏感响应不得被浏览器 / 代理缓存（缓存会重放旧 nonce / 旧字节，脱离本次请求绑定）。
             res.setHeader?.('Cache-Control', 'no-store')
             logger.debug(
-              `Response signed: ${plan.method} ${digestLogIdentifier(plan.path)} version=${plan.version} ` +
+              `Response signed: ${plan.method} ${digestLogIdentifier(plan.path)} version=v3 ` +
                 `kind=${errorShell ? 'error-shell' : 'success'} kid=${plan.kid} ` +
                 `rule=${plan.ruleId ?? 'unknown'} bytes=${Buffer.byteLength(bodyText, 'utf8')}`,
             )
@@ -465,7 +388,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
         // 发送点绝不因签名失败阻断业务响应；客户端会因缺头 / 错头 fail-closed。
         logger.error(
           `Response signing failed: ${plan.method} ${digestLogIdentifier(plan.path)} ` +
-            `version=${plan.version} kid=${plan.kid}`,
+            `version=v3 kid=${plan.kid}`,
           error instanceof Error ? error.message : undefined,
         )
         outcome = 'error'

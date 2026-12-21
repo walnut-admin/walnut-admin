@@ -140,7 +140,6 @@ describe('r2-B 签名密钥恢复出口（mobile-app fetch-client）', () => {
     const portWithoutReset: MobileSigningPort = {
       ensureSignMaterial: async () => null,
       invalidateSignMaterial: async () => undefined,
-      sign: async () => ({}),
       recoverCrypto: async () => false,
     }
     const recording = createRecordingFetch(() => jsonResponse(success(null)))

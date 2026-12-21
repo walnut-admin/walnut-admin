@@ -1498,6 +1498,9 @@ importers:
       '@walnut/eslint-config':
         specifier: workspace:*
         version: link:../../tooling/eslint-config
+      '@walnut/sign-sdk':
+        specifier: workspace:*
+        version: link:../../packages/platform-any/sdk/sign
       '@walnut/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/tsconfig

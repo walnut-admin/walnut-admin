@@ -8,22 +8,17 @@ import { prepareSignV3PreRequest } from '@walnut/sign-sdk/protocol'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS } from '../overrides'
 import { createPreAuthRequestSigner, generatePreAuthKeyRecord } from '../preauth-crypto'
-import {
-  createAdminSessionKeyHealPort,
-  createAdminSignVersionFallbackPort,
-  isAdminPreAuthV3Suppressed,
-  resetAdminSessionKeyRuntimeForTests,
-} from '../session-key'
+import { createAdminSessionKeyHealPort, resetAdminSessionKeyRuntimeForTests } from '../session-key'
 import { createAdminHybridSigner } from '../session-key-signer'
 
 /**
- * 未登录 pre-auth B2：40125 / 40126 / 40129 自愈接线（真实 @walnut/request runtime + 真实
+ * 未登录 pre-auth B2：40125 / 40126 自愈接线（真实 @walnut/request runtime + 真实
  * WebCrypto P-256 + 真实 admin preauth signer；axios adapter 模拟 server，含 v3-pre 真实验签）：
  * - 40125 `preauth_key_required` → sessionKeyHeal 动态调 app-security.ensurePreAuthKeyRegistered
  *   （此测试 mock 为「登记产生本地 pk1」）→ 重放 v3-pre 验签通过；
  * - 40126 → 只重签（新 ts/nonce，同 key；不调用 ensure）；
- * - 40129 `v3_disabled` → 无 sid 时粘性回退 v2 并重放；后续请求直接 v2；
- * - 40125 heal 持续失败 → 预算 1，不无限循环（第二次 40125 直接失败）。
+ * - 40129 reserved：不回退 v2 / 不重放，按 business 失败一次；
+ * - 请求签 v3-only：未登录永远 v3-pre（无 pk1 时先懒登记，再重签一次），无 v2 signer。
  */
 
 const DEVICE = 'd1_0123456789abcdef0123456789abcdef'
@@ -79,7 +74,6 @@ function createHarness(options: HarnessOptions = {}) {
     nonce?: string
   }> = []
   let businessCalls = 0
-  let v2Calls = 0
 
   const adapter: AxiosAdapter = async (config) => {
     const url = config.url ?? ''
@@ -118,7 +112,7 @@ function createHarness(options: HarnessOptions = {}) {
               ? 'preauth_key_required'
               : signal === 40126
                 ? 'preauth_signature_invalid'
-                : 'v3_disabled',
+                : 'v3_disabled_reserved',
         }),
       )
     }
@@ -154,27 +148,13 @@ function createHarness(options: HarnessOptions = {}) {
       }
       return respond(BODY_OK)
     }
-    if (headers.version === '2') return respond(BODY_OK)
     return respond(envelope(40126, null, 'missing version', { reason: 'preauth_envelope_invalid' }))
-  }
-
-  const v2Signer = {
-    sign: async (): Promise<Record<string, string>> => {
-      v2Calls += 1
-      return {
-        'X-Sign-Version': '2',
-        'X-Sign': `v2.e${Math.floor(NOW / (12 * 60 * 60 * 1000))}.${'a'.repeat(64)}`,
-        'X-Timestamp': String(NOW),
-        'X-Nonce': 'f'.repeat(32),
-      }
-    },
   }
 
   const client = createBusinessAxiosClient({
     profile: 'admin-web',
     originalConfig: { baseURL: '', adapter },
     signer: createAdminHybridSigner({
-      v2Signer,
       getSid: () => null,
       getManager: async () => null,
       getUa: () => UA,
@@ -184,10 +164,12 @@ function createHarness(options: HarnessOptions = {}) {
         getUa: () => UA,
         provider,
       }),
-      isPreAuthSuppressed: isAdminPreAuthV3Suppressed,
+      isMfaPending: () => false,
+      ensurePreAuthKey: async () => {
+        await preauthSecurity.ensurePreAuthKeyRegistered()
+      },
     }),
     sessionKeyHeal: createAdminSessionKeyHealPort(),
-    signVersionFallback: createAdminSignVersionFallbackPort(),
     codeOverrides: ADMIN_CODE_OVERRIDES,
     endpoints: ADMIN_ENDPOINTS,
     effects: { notify: vi.fn() },
@@ -197,7 +179,7 @@ function createHarness(options: HarnessOptions = {}) {
     client,
     state,
     calls,
-    counts: () => ({ businessCalls, v2Calls }),
+    counts: () => ({ businessCalls }),
   }
 }
 
@@ -226,10 +208,10 @@ afterAll(() => {
   vi.unstubAllGlobals()
 })
 
-describe('admin pre-auth：40125–40129 自愈（真实 runtime + WebCrypto + v3-pre signer）', () => {
+describe('admin pre-auth：40125–40128 自愈（真实 runtime + WebCrypto + v3-pre signer）', () => {
   it('40125 preauth_key_required → ensurePreAuthKeyRegistered → 重放 v3-pre 验签通过', async () => {
     const h = createHarness({ businessSignal: (call) => (call === 1 ? 40125 : null) })
-    h.state.key = null
+    h.state.key = await generatePreAuthKeyRecord(DEVICE, { provider, now: NOW })
     // 模拟 app-security 登记：为当前设备生成并「落盘」一把 pk1（真实登记会产生本地 pk1）。
     preauthSecurity.ensurePreAuthKeyRegistered.mockImplementation(async () => {
       h.state.key ??= await generatePreAuthKeyRecord(DEVICE, { provider, now: NOW })
@@ -239,12 +221,11 @@ describe('admin pre-auth：40125–40129 自愈（真实 runtime + WebCrypto + v
 
     const business = h.calls.filter((call) => call.url === '/')
     expect(business).toHaveLength(2)
-    expect(business[0]!.version).toBe('2') // 本地无 pk1 → v2 anon → 40125
+    expect(business[0]!.version).toBe('3') // 本地 pk1 → v3-pre → 40125（服务端无记录）
     expect(business[1]!.version).toBe('3') // heal 登记后重放 v3-pre
     expect(business[1]!.sign).toMatch(/^v3\.pk1-[\w-]{16}\.[\w-]{86}$/)
     expect(business[1]!.nonce).not.toBe(business[0]!.nonce)
     expect(preauthSecurity.ensurePreAuthKeyRegistered).toHaveBeenCalledTimes(1)
-    expect(isAdminPreAuthV3Suppressed()).toBe(false)
   })
 
   it('40126 → 同 key 只重签一次（新 ts+nonce）；不调用 ensure；第二次 v3-pre 验签通过', async () => {
@@ -262,21 +243,17 @@ describe('admin pre-auth：40125–40129 自愈（真实 runtime + WebCrypto + v
     expect(preauthSecurity.ensurePreAuthKeyRegistered).not.toHaveBeenCalled()
   })
 
-  it('40129 v3_disabled → 无 sid 粘性回退 v2 重放一次；后续请求直接 v2；不发 v3-pre', async () => {
+  it('40129 reserved：不回退 v2 / 不重放；按 business 失败一次', async () => {
     const h = createHarness({ businessSignal: (call) => (call === 1 ? 40129 : null) })
     h.state.key = await generatePreAuthKeyRecord(DEVICE, { provider, now: NOW })
 
-    await expect(h.client.get({ url: '/' })).resolves.toEqual({ ok: true })
-    let business = h.calls.filter((call) => call.url === '/')
-    expect(business).toHaveLength(2)
-    expect(business[0]!.version).toBe('3') // 先发 v3-pre → 40129
-    expect(business[1]!.version).toBe('2') // auto 回退 v2 重放
-    expect(isAdminPreAuthV3Suppressed()).toBe(true)
-
-    await expect(h.client.get({ url: '/' })).resolves.toEqual({ ok: true })
-    business = h.calls.filter((call) => call.url === '/')
-    expect(business).toHaveLength(3)
-    expect(business[2]!.version).toBe('2') // 粘性：直接 v2
+    const error = await rejection(h.client.get({ url: '/' }))
+    expect(isBusinessRequestError(error)).toBe(true)
+    expect((error as { code?: number }).code).toBe(40129)
+    const business = h.calls.filter((call) => call.url === '/')
+    expect(business).toHaveLength(1)
+    expect(business[0]!.version).toBe('3')
+    expect(h.calls.some((call) => call.version === '2')).toBe(false)
     expect(preauthSecurity.ensurePreAuthKeyRegistered).not.toHaveBeenCalled()
   })
 

@@ -29,6 +29,7 @@
     "@walnut/contract": "workspace:*",
     "@walnut/error-presentation": "workspace:*",
     "@walnut/eslint-config": "workspace:*",
+    "@walnut/sign-sdk": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "@walnut/utils": "workspace:*",
     "@walnut/vitest-config": "workspace:*",

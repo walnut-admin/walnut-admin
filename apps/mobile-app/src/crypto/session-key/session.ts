@@ -13,7 +13,7 @@ import type {
   MobileSessionKeyStoreKind,
 } from './backend'
 import type { SessionStore } from '@/session/session'
-import { WalnutAdminConstAppResponseCode as Code, SIGN_V3_SID_PATTERN } from '@walnut/contract'
+import { SIGN_V3_SID_PATTERN } from '@walnut/contract'
 import { isSessionKeyError } from '@walnut/session-key-sdk/errors'
 import { MOBILE_APP_SIGN_UA } from '@/http/clientType'
 import { decodeAccessTokenPayload } from '@/session/jwt'
@@ -22,15 +22,12 @@ import { createMobileSessionKeyTransport } from './transport'
 
 /**
  * mobile-app Sign v3 会话 P-256 编排（ADR 0055）：`ensureAfterLogin`（fresh 登记；失败 / 非 fresh 重登）、
- * `heal`（40125）、`fallbackToV2`（40129 / v3 40112 旧服务端）、`sign`（有 active key 产 v3 头，否则
- * null → 既有 v2 / sign-free）、`revokeForLogout`（登出 best-effort revoke + 清本地）、`rotate`。
- * 生命周期（rotate / revoke）用**基准 active key 预签 + `sign:'none'`**，不调 manager signer →
- * 避免 rotate 持 sid 锁时 reconcile 重入死锁。`store.subscribe` 按旧 sid 清理（不误清新登录 key）。
- * 真实 P-256 后端（WebCrypto+IDB / pure-js+Keystore）由 `backend.ts` 选择，本文件不触碰私钥材料。
+ * `heal`（40125）、`sign`（有 active key 产 v3 头，否则 null → 空头）、`revokeForLogout`、`rotate`。
+ * **请求签 v3-only**（无 mode / 无 v2 / 无 40129 回退）：MFA-pending 期间 sign 返回 null（仅 MFAFree /
+ * SignFree 端点可调），MFA 完成后登记 sk1。rotate / revoke 用基准 active key 预签 + `sign:'none'`。
+ * 真实 P-256 后端由 `backend.ts` 选择，本文件不触碰私钥材料。
  * LINK: apps/docs/src/zh-CN/content/adr/0055-session-p256-v3-request-signing.md
  */
-
-export type MobileSignVersionPreference = 'auto' | 2 | 3
 
 export interface MobileSessionKeySessionOptions {
   store: SessionStore
@@ -39,8 +36,6 @@ export interface MobileSessionKeySessionOptions {
   now?: () => number
   /** 测试注入 v3 nonce（32 hex）；缺省 CSPRNG 16B。 */
   nonce?: () => string
-  /** 默认 auto；2 = 强制 v2（不登记 / 不签 v3）；3 = 强制 v3（不自动回退）。 */
-  preference?: MobileSignVersionPreference
   /** 单测注入已创建的后端（含真实 P-256 provider + store）。 */
   backend?: MobileSessionKeyBackend
   backendOptions?: MobileSessionKeyBackendOptions
@@ -49,12 +44,10 @@ export interface MobileSessionKeySessionOptions {
 }
 
 export interface MobileSessionKeyDiagnose {
-  preference: MobileSignVersionPreference
   mode: MobileSessionKeyCryptoMode | null
   storeKind: MobileSessionKeyStoreKind | null
   sid: string | null
   activeKid: string | null
-  v2Fallback: boolean
   error: string | null
 }
 
@@ -63,9 +56,7 @@ export interface MobileSessionKeySession {
   ensureAfterLogin: () => Promise<void>
   /** 请求层 40125 `sessionKeyHeal.ensure()`。 */
   heal: () => Promise<void>
-  /** 请求层 40129 / v3 40112 `signVersionFallback.fallbackToV2(context)`。 */
-  fallbackToV2: (context?: { code?: number; meta?: Record<string, unknown> }) => Promise<boolean>
-  /** 已登录签名请求：v3 头；无 active key / auto 回退 / 未登录 → null（走既有 v2 signer）。 */
+  /** 已登录签名请求：v3 头；无 active key（MFA-pending / 登记中）/ 未登录 → null（发空头，不回 v2）。 */
   sign: (input: SignerInput) => Promise<Record<string, string> | null>
   /** 登出：best-effort 服务端 revoke 当前 key + 本地清空（永不抛出）。 */
   revokeForLogout: () => Promise<void>
@@ -113,14 +104,12 @@ export function createMobileSessionKeySession(
   options: MobileSessionKeySessionOptions,
 ): MobileSessionKeySession {
   const { store, request } = options
-  const preference = options.preference ?? 'auto'
   const now = options.now
 
   let backendPromise: Promise<MobileSessionKeyBackend> | null = null
   let managerPromise: Promise<SessionKeyManager> | null = null
   let signer: SessionKeySigner | null = null
   let loginEnsureInFlight: Promise<void> | null = null
-  let v2FallbackSid: string | null = null
   let disposed = false
   let observedSid: string | null = readSid(store)
 
@@ -266,7 +255,6 @@ export function createMobileSessionKeySession(
     if (sid === observedSid) return
     const previous = observedSid
     observedSid = sid
-    v2FallbackSid = null
     if (previous !== null) {
       // 迟到清理按「旧 sid」精确匹配，绝不误清刚刚登录的新会话 key（manager.clear 按 sid）。
       void clearLocalQuietly(previous)
@@ -277,8 +265,7 @@ export function createMobileSessionKeySession(
 
   async function runEnsureAfterLogin(): Promise<void> {
     const sid = readSid(store)
-    if (sid === null || preference === 2) return
-    if (v2FallbackSid === sid) return
+    if (sid === null) return
 
     let manager: SessionKeyManager
     try {
@@ -290,22 +277,32 @@ export function createMobileSessionKeySession(
     }
 
     try {
+      // MFA-pending：AT 已发但 MFA 未完成，不能登记 sk1（challenge/register 受 MFA guard 保护）。
+      // status 是 SignFree 只读 → 直接返回；MFA 完成后页面再次调用会登记。非 pending 不可登记
+      //（非 fresh 等）→ v3-only 无 v2 可退 → 清会话重登。
+      let pendingMfa = false
+      let staleReason: string | null = null
+      try {
+        const status = await manager.status(sid)
+        if (status.key.state === 'none' && status.registration.allowed === false) {
+          if (status.registration.reason === 'mfa_pending') pendingMfa = true
+          else staleReason = status.registration.reason
+        }
+      } catch {
+        // status 读失败：继续走 ensure（失败会落到终态处理）。
+      }
+      if (pendingMfa) return
+      if (staleReason !== null) {
+        await handleTerminalFailure()
+        throw new Error(`[mobile-app] session key cannot be registered: ${staleReason}`)
+      }
+
       // 换会话清理：只保留本次登录 sid 的 key，旧账号 / 旧会话记录全部清掉。
       await manager.clearAllExcept(sid)
       await manager.ensureRegistered(sid)
     } catch (error) {
-      if (isSessionKeyError(error) && error.code === 'sign-version-unsupported') {
-        if (preference === 'auto') {
-          // 服务端 SIGN_V3_MODE=off：不登记，继续用 v2 完成登录（pending 候选清掉）。
-          v2FallbackSid = sid
-          await clearLocalQuietly(sid)
-          return
-        }
-        await handleTerminalFailure()
-        throw error
-      }
       // fresh-login 登记失败（register_not_fresh / already_registered / challenge 重试耗尽 /
-      // 网络 / store）：这次登录无法建立 v3 会话 → 清掉 fresh 会话要求重新登录。
+      // 网络 / store）：v3-only 下这次登录无法建立 v3 会话 → 清掉 fresh 会话要求重新登录。
       await handleTerminalFailure()
       throw error
     }
@@ -320,76 +317,21 @@ export function createMobileSessionKeySession(
     return run
   }
 
-  /* ----------------------------- 40125 / 40129 ---------------------------- */
+  /* -------------------------------- 40125 --------------------------------- */
 
   async function heal(): Promise<void> {
     const sid = readSid(store)
     if (sid === null) {
       throw new Error('[mobile-app] session is unavailable for session-key registration')
     }
-    if (preference === 2) {
-      throw new Error('[mobile-app] sign v3 heal is disabled by preference=2')
-    }
     const manager = await getManager()
     try {
       await manager.ensureRegistered(sid)
-      // 40125 说明服务端此刻要求 / 接受 v3：解除之前的 auto 回退标记，重放才会重新签 v3。
-      if (v2FallbackSid === sid) v2FallbackSid = null
     } catch (error) {
-      if (isSessionKeyError(error) && error.code === 'sign-version-unsupported') {
-        if (preference === 'auto') {
-          // 40125 后服务端又报 v3 不可用：标 v2 回退并清 pending；请求层重放会走 v2。
-          v2FallbackSid = sid
-          await clearLocalQuietly(sid)
-          return
-        }
-        await handleTerminalFailure()
-        throw error
-      }
       if (isTerminalKeyFailure(error)) {
         await handleTerminalFailure()
       }
       throw error
-    }
-  }
-
-  /**
-   * 40129 / v3 40112 的 `signVersionFallback` 端口（仅 auto）：40129 要求 status 明确非 required /
-   * 接受 2 / off / recommended=2（probe 失败 → false）；40112（V3R-06 旧服务端）先试 status，
-   * **探针失败（无 status 路由 404 / 40112 / 网络）也允许粘性切 v2**，required / 不接受 2 → false。
-   * status 是 SignFree，不递归；不失效 / 不清任何材料。
-   */
-  async function fallbackToV2(
-    context: { code?: number; meta?: Record<string, unknown> } = {},
-  ): Promise<boolean> {
-    if (preference !== 'auto') return false
-    const sid = readSid(store)
-    if (sid === null) return false
-    const unsupported40112 = context.code === Code.UNAUTHORIZED_INVALID_SIGNATURE
-    try {
-      const manager = await getManager()
-      const status = await manager.status(sid)
-      const versions = status.signVersions
-      if (versions.required || versions.mode === 'required') return false
-      if (!Array.isArray(versions.accepted) || !versions.accepted.includes(2)) return false
-      if (unsupported40112) {
-        // 新服务端也会 40112（签名错 / 时钟等）：只要仍接受 v2 且非 required，auto 允许切一次。
-        v2FallbackSid = sid
-        return true
-      }
-      const acceptsV3 = versions.accepted.includes(3)
-      if (versions.mode === 'off' || versions.recommended === 2 || !acceptsV3) {
-        v2FallbackSid = sid
-        return true
-      }
-      return false
-    } catch {
-      if (unsupported40112) {
-        // 旧服务端（无 `/auth/session-key/status`）：40112 来源直接粘性切 v2；40129 仍要求确认。
-        v2FallbackSid = sid
-        return true
-      }
-      return false
     }
   }
 
@@ -410,15 +352,14 @@ export function createMobileSessionKeySession(
   }
 
   async function sign(input: SignerInput): Promise<Record<string, string> | null> {
-    if (preference === 2) return null
     const sid = readSid(store)
-    if (sid === null || v2FallbackSid === sid) return null
+    if (sid === null) return null
 
     let manager: SessionKeyManager
     try {
       manager = await getManager()
     } catch {
-      // 后端不可用：不假装 v3 已就绪，退回 v2（required 下服务端 40125 → heal 报错）。
+      // 后端不可用：不假装 v3 已就绪，发空头（服务端 40125 → heal；无 v2 回退）。
       return null
     }
 
@@ -433,9 +374,7 @@ export function createMobileSessionKeySession(
       return null
     }
     if (activeKid === null) {
-      if (preference === 3) {
-        throw new Error('[mobile-app] sign v3 is required but no active session key is registered')
-      }
+      // 无 active key（MFA-pending / 登记中 / 无本地 key）：发空头 → 服务端 40125 → heal 或 MFA 流程。
       return null
     }
 
@@ -458,7 +397,7 @@ export function createMobileSessionKeySession(
           error.code === 'random-unavailable' ||
           error.code === 'store-unavailable'
         ) {
-          // 不静默假装签成功：退回既有 v2 signer，由服务端 40125 / 40129 决定重登记或回退。
+          // 不静默假装签成功、也不回 v2：发空头，由服务端 40125 → heal / MFA 流程收口。
           return null
         }
       }
@@ -471,7 +410,7 @@ export function createMobileSessionKeySession(
   async function revokeForLogout(): Promise<void> {
     const sid = readSid(store)
     try {
-      if (sid !== null && preference !== 2) {
+      if (sid !== null) {
         const manager = await getManager()
         let active = false
         try {
@@ -497,7 +436,6 @@ export function createMobileSessionKeySession(
     } catch {
       // ignore
     }
-    v2FallbackSid = null
   }
 
   async function clearCurrent(): Promise<void> {
@@ -508,7 +446,6 @@ export function createMobileSessionKeySession(
     } catch {
       // ignore
     }
-    v2FallbackSid = null
   }
 
   /**
@@ -521,13 +458,9 @@ export function createMobileSessionKeySession(
     if (sid === null) {
       throw new Error('[mobile-app] session is unavailable for session-key rotation')
     }
-    if (preference === 2) {
-      throw new Error('[mobile-app] sign v3 rotation is disabled by preference=2')
-    }
     const manager = await getManager()
     try {
       const result = await manager.rotate(sid)
-      if (v2FallbackSid === sid) v2FallbackSid = null
       return result
     } catch (error) {
       if (isSessionKeyError(error) && error.code === 'key-lost') {
@@ -540,12 +473,10 @@ export function createMobileSessionKeySession(
   async function diagnose(): Promise<MobileSessionKeyDiagnose> {
     const sid = readSid(store)
     const base: MobileSessionKeyDiagnose = {
-      preference,
       mode: null,
       storeKind: null,
       sid,
       activeKid: null,
-      v2Fallback: sid !== null && v2FallbackSid === sid,
       error: null,
     }
     try {
@@ -564,7 +495,6 @@ export function createMobileSessionKeySession(
   return {
     ensureAfterLogin,
     heal,
-    fallbackToV2,
     sign,
     revokeForLogout,
     rotate,

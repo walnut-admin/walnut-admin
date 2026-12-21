@@ -192,7 +192,7 @@ function createDistServer(sid: string) {
           allowed: state.state === 'none',
           reason: state.state === 'active' ? 'already_registered' : 'fresh_login_ok',
         },
-        signVersions: { mode: 'prefer', accepted: [2, 3], recommended: 3, required: false },
+        signVersions: { accepted: [3], recommended: 3, required: true },
       }
     },
   }

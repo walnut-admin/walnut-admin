@@ -5465,7 +5465,6 @@ export interface components {
             reason: string;
         };
         SessionKeyStatusSignVersionsDTO: {
-            mode: string;
             accepted: number[];
             recommended: number;
             required: boolean;

@@ -32,6 +32,7 @@ import {
   WalnutAdminDecoratorUser,
   WalnutAdminGuardLockFree,
   WalnutAdminGuardMFAFree,
+  WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { AuthMetricsService } from '@walnut-server/observability'
 import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
@@ -49,6 +50,9 @@ import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
 )
 @WalnutAdminGuardMFAFree()
 @WalnutAdminGuardLockFree()
+// SignFree（v3-only）：原生端 / 未登记 sk1 的 MFA-pending 会话没有可用的 v3 key（native 无 pk1），
+// MFA 收尾端点必须可调；身份仍由 AT + MFA / Lock guard 强制，MFA 通过后才登记 sk1。
+@WalnutAdminGuardSignFree()
 export class AuthMfaController {
   constructor(
     private readonly authMfaService: AuthMfaService,

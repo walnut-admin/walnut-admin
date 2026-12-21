@@ -601,17 +601,6 @@ export const ENV_REGISTRY: readonly IEnvRegistryEntry[] = Object.freeze([
     'metrics Bearer 抓取凭据（启用时必填且 >=32 字符）',
     { secret: true, consumers: ['metrics', 'validation'] },
   ),
-  optionalEnv(
-    'SIGN_V3_MODE',
-    'crypto',
-    'enum',
-    'Sign v3（每会话 P-256）灰度模式：off（默认，拒 v3 40129）/ observe（接受 v3，recommended=2）/ prefer（recommended=3，v2 仍接受）/ required（已认证只收 v3，v2→40125）',
-    {
-      default: 'off',
-      consumers: ['app.config', 'const/app/sign-v3', 'guards/sign.guard', 'session-key'],
-    },
-  ),
-
   // ── A/B. 进程环境 / 内部运行时变量（不在公开 validation / 模板） ──────────────
   defineEnv({
     name: 'NODE_ENV',

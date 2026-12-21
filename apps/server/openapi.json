@@ -13994,7 +13994,7 @@
         "x-walnut-guards": {
           "jwt": "required",
           "device": "required",
-          "sign": "required",
+          "sign": "free",
           "cap": "required",
           "mfa": "free",
           "lock": "free"
@@ -14249,7 +14249,7 @@
         "x-walnut-guards": {
           "jwt": "required",
           "device": "required",
-          "sign": "required",
+          "sign": "free",
           "cap": "required",
           "mfa": "free",
           "lock": "free"
@@ -61793,7 +61793,7 @@
         "x-walnut-guards": {
           "jwt": "required",
           "device": "required",
-          "sign": "required",
+          "sign": "free",
           "cap": "required",
           "mfa": "free",
           "lock": "free"
@@ -62048,7 +62048,7 @@
         "x-walnut-guards": {
           "jwt": "required",
           "device": "required",
-          "sign": "required",
+          "sign": "free",
           "cap": "required",
           "mfa": "free",
           "lock": "free"
@@ -62293,7 +62293,7 @@
         "x-walnut-guards": {
           "jwt": "required",
           "device": "required",
-          "sign": "required",
+          "sign": "free",
           "cap": "required",
           "mfa": "free",
           "lock": "free"
@@ -62548,7 +62548,7 @@
         "x-walnut-guards": {
           "jwt": "required",
           "device": "required",
-          "sign": "required",
+          "sign": "free",
           "cap": "required",
           "mfa": "free",
           "lock": "free"
@@ -62803,7 +62803,7 @@
         "x-walnut-guards": {
           "jwt": "required",
           "device": "required",
-          "sign": "required",
+          "sign": "free",
           "cap": "required",
           "mfa": "free",
           "lock": "free"
@@ -63058,7 +63058,7 @@
         "x-walnut-guards": {
           "jwt": "required",
           "device": "required",
-          "sign": "required",
+          "sign": "free",
           "cap": "required",
           "mfa": "free",
           "lock": "free"
@@ -69058,9 +69058,6 @@
       "SessionKeyStatusSignVersionsDTO": {
         "type": "object",
         "properties": {
-          "mode": {
-            "type": "string"
-          },
           "accepted": {
             "type": "array",
             "items": {
@@ -69075,7 +69072,6 @@
           }
         },
         "required": [
-          "mode",
           "accepted",
           "recommended",
           "required"

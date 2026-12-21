@@ -18,7 +18,7 @@ import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/a
 import { OPAQUE_SETTING_KEY, opaqueSetting } from '../../helpers/auth-policy-fixtures'
 import { createApiApp } from '../../helpers/create-api-app'
 import { clearOtpSendQuota } from '../../helpers/otp-abuse'
-import { buildSignV2TestHeaders } from '../../helpers/sign-handshake'
+import { buildSignV3TestHeaders } from '../../helpers/sign-handshake'
 
 /**
  * B2 · app realm OTP（手机 / 邮箱）真实 HTTP 全链（计划 auth-app-realm-otp-plan §10.2）。
@@ -201,9 +201,9 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
   }
 
   /**
-   * 登录后无 cookie 的 miniapp Sign v2 双因子签名请求（Round8：默认 required 后 v1 已 sunset）：
-   * `X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`（canonical 含固定 MINIAPP_SIGN_UA）+ Bearer AT +
-   * `x-device-id`；设备 aesKey 来自 `native` 客户端的设备握手，sessionKey 来自登录响应。
+   * 登录后无 cookie 的 miniapp Sign v3 请求：先走真实 challenge → PoP → register 登记 sk1，
+   * 再签 `X-Sign-Version: 3` + `X-Sign: v3.<sk1>.<sig>`（canonical 含 AT 的 sid、固定
+   * MINIAPP_SIGN_UA）+ Bearer AT + `x-device-id`。
    */
   async function nativeSignedRequest(
     method: 'GET' | 'POST',
@@ -211,12 +211,14 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     auth: { accessToken: string; sessionKey: string },
     body?: unknown,
   ): ReturnType<WalnutApiClient['unsigned']> {
-    const signed = buildSignV2TestHeaders({
+    const registration = await native.ensureTestSessionKey(auth.accessToken)
+    if (registration === null) throw new Error('[otp-app-realm] 会话 sk1 登记失败')
+    const signed = buildSignV3TestHeaders({
       method,
       url: native.apiPath(path),
       ...(body === undefined ? {} : { body }),
-      sessionKey: auth.sessionKey,
-      aesKey: native.handshakeAesKey,
+      key: registration.key,
+      sid: registration.sid,
       ua: MINIAPP_SIGN_UA,
       apiPrefix,
       apiVersion,

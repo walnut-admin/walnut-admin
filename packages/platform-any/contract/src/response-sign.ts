@@ -1,11 +1,11 @@
 /**
  * 高价值响应签名（`X-Response-Sign`）共享契约：响应头名 + 服务端/客户端共用白名单。
  *
- * 协议：`v2.<kid>.<hmac>` = HMAC-SHA256(kResp, `resp-v2\n<len>:<nonce>\n<len>:<status>\n<len>:<bodySha256Hex>\n`)；
- * `kResp = HKDF-SHA256(SHA256(base64decode(sessionKey)), aesKey, "walnut-reqsign-v2:resp:"+epoch)`；只签 v2 dual-factor 成功 JSON。
+ * 协议（v3 唯一）：`v3.<e-epoch>.<hmac>`，raw = `resp-v3` + METHOD + 归一化业务 path + request nonce +
+ * status + bodySha256Hex；`kResp` / `kRespDevice` 只按 epoch 派生（`reqsign-v2` 是域名字，不是响应签版本）。
  * 白名单同时服务两端：服务端据此签发；客户端据此在缺头时 fail-closed（带头端点始终验签）。
- * 因此只收录必然走 v2 dual-factor 的受保护端点（不收录 sign-free 握手 / CAP / RSA 公钥 / 登录 / 刷新 / 偏好读）；
- * 服务端额外路径用 `RESPONSE_SIGN_EXTRA_PATHS` 追加，客户端对带头响应始终验签，无需同步扩展。
+ * 共享白名单只收录必然走 v3 会话签名（`sk1-`）的端点；匿名 / sign-free 设备绑定另用显式白名单
+ * （Policy Center 可开启）；额外路径只来自 Policy Center `extraPaths`。
  * LINK: apps/docs/src/zh-CN/content/plans/request-signing-hardening-plan.md
  */
 
@@ -13,18 +13,12 @@ export const ResponseHeaders = {
   RESPONSE_SIGN: 'X-Response-Sign',
 } as const
 
-/** 响应签名协议版本（信封前缀）。 */
-export const RESPONSE_SIGN_VERSION = 'v2'
-
-/** 响应签名 `raw` 的域分隔前缀（与 sign-v2 对齐）。 */
-export const RESPONSE_SIGN_RAW_PREFIX = 'resp-v2'
-
-/** 响应密钥 HKDF info 前缀：`walnut-reqsign-v2:resp:<epoch>`。 */
+/** 响应密钥 HKDF info 前缀：`walnut-reqsign-v2:resp:<epoch>`（域名字，非响应签版本）。 */
 export const RESPONSE_SIGN_HKDF_INFO_PREFIX = 'walnut-reqsign-v2:resp:'
 
 /**
  * 响应签名协议第 3 版（`resp-v3`）：新信封 `v3.<e-epoch>.<hmac>`，raw 额外绑定
- * METHOD + 归一化业务路径（不绑 query）。与请求签 v3 无关；v2 完全不动。
+ * METHOD + 归一化业务路径（不绑 query）。**唯一响应签协议**（v2 已删除）。
  */
 export const RESPONSE_SIGN_V3_VERSION = 'v3'
 export const RESPONSE_SIGN_V3_RAW_PREFIX = 'resp-v3'
@@ -148,7 +142,7 @@ export const RESPONSE_SIGN_WHITELIST: readonly ResponseSignWhitelistRule[] = [
 
 /**
  * 匿名 single-factor（已验签、无 sessionKey）成功响应的设备绑定白名单（R4）：
- * 服务端在 accept-v3 + policy.anonymous 下用 `kRespDevice`（aesKey 域）签 v3 成功响应。
+ * 服务端在 policy.anonymous 下用 `kRespDevice`（aesKey 域）签 v3 成功响应（v3-pre 请求）。
  * 只收录「匿名且实际走 SignGuard 单因子签名」的登录入口；wechat login/phone 是 sign-free，
  * logged-in/register 流已有 sessionKey → 不在此表。
  */
@@ -187,7 +181,7 @@ export const RESPONSE_SIGN_ANONYMOUS_WHITELIST: readonly ResponseSignWhitelistRu
 
 /**
  * sign-free 高价值成功响应的设备绑定白名单（R4）：请求本身不签名（SignGuard 跳过），
- * 服务端在 accept-v3 + policy.signFree 下用 `kRespDevice` 签 v3 成功响应。
+ * 服务端在 policy.signFree 下用 `kRespDevice` 签 v3 成功响应。
  * 只收录 refresh / signout；`@FreeResponse` 永远不签；错误壳不签。
  */
 export const RESPONSE_SIGN_SIGN_FREE_WHITELIST: readonly ResponseSignWhitelistRule[] = [
@@ -335,7 +329,7 @@ function utf8ByteLengthOf(value: string): number {
 
 /**
  * 响应签 v3 原文（服务端 / 客户端共用，逐字节一致）：`resp-v3` + 长度前缀
- * METHOD / 归一化 path / nonce / status / bodyHash + 尾随换行；不绑 query，不改 v2 raw。
+ * METHOD / 归一化 path / nonce / status / bodyHash + 尾随换行；不绑 query。
  * LINK: apps/docs/src/zh-CN/content/shared/sign.md §10
  */
 export function buildResponseSignRawV3(input: ResponseSignRawV3Input): string {

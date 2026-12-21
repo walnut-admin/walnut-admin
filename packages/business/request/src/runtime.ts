@@ -20,11 +20,7 @@ import type {
   SessionEndResult,
   TransportResponse,
 } from './types'
-import {
-  AuthRoutes,
-  WalnutAdminConstAppResponseCode as Code,
-  RequestHeaders,
-} from '@walnut/contract'
+import { RequestHeaders } from '@walnut/contract'
 import { RESPONSE_SIGN_ACCEPT_HEADER_VERSION } from '@walnut/contract/response-sign'
 import { resolveSignV2WireBody } from '@walnut/utils/sign-raw'
 import { classifyHttpStatus, errorKindForPolicy, resolveCodePolicy } from './code-policy'
@@ -44,7 +40,6 @@ import {
   isStaleAttempt,
   spendRetry,
   withSentSession,
-  withSentSignVersion,
 } from './request-state'
 import { generateResponseSignNonce } from './response-sign'
 
@@ -109,22 +104,6 @@ function setHeaderIgnoreCase(headers: Record<string, string>, name: string, valu
     }
   }
   headers[name] = value
-}
-
-/**
- * 本次 signer 返回的签名协议版本：`'3'` = v3（`sk1-`）或 v3-pre（`pk1-`，同样
- * `X-Sign-Version: 3` + `X-Sign: v3.…`）；`'2'` = v2。优先读版本头，缺省按信封前缀判定；
- * 未签名 / 无密钥空签（无版本头且空 X-Sign）→ `undefined`。只读**本次返回**的 headers
- * （不读重放前的旧头，避免降级回 v2 后仍被误判为 v3）。
- */
-function sentSignVersionOf(headers: Record<string, string>): '2' | '3' | undefined {
-  const version = readHeaderIgnoreCase(headers, 'x-sign-version')?.trim()
-  if (version === '3') return '3'
-  if (version === '2') return '2'
-  const sign = readHeaderIgnoreCase(headers, 'x-sign')?.trim() ?? ''
-  if (sign.startsWith('v3.')) return '3'
-  if (sign.startsWith('v2.')) return '2'
-  return undefined
 }
 
 function sessionIsStale(state: RequestState, session: BusinessRuntimeOptions['session']): boolean {
@@ -361,17 +340,12 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
           }
         }
 
-        // 响应签 v3 协商（R1/R4）：开启 accept 的请求总是带 X-Nonce（sign-free 无签名器可产 nonce；
-        // 已签名请求的 signer 会用签名 nonce 覆盖它）。必须在 signer 之前补，且不覆盖调用方给定值。
-        const responseSignAccept = options.responseSignAccept ?? 'off'
-        if (
-          responseSignAccept !== 'off' &&
-          readHeaderIgnoreCase(nextDraft.headers, RequestHeaders.NONCE) === undefined
-        ) {
+        // 响应签 v3-only：每个请求恒带 X-Nonce（sign-free 无签名器可产 nonce；已签名请求的 signer
+        // 会用签名 nonce 覆盖它）。必须在 signer 之前补，且不覆盖调用方给定值。
+        if (readHeaderIgnoreCase(nextDraft.headers, RequestHeaders.NONCE) === undefined) {
           nextDraft.headers[RequestHeaders.NONCE] = generateResponseSignNonce()
         }
 
-        let sentSignVersion: '2' | '3' | undefined
         if (signAllowed && options.signer) {
           // Sign v2：签名前把 body 归一到实际 wire 文本（axios/fetch 都读 draft.wireBody），
           // 只有拿到签名材料的请求才归一；FormData / 二进制 / 非 JSON → 明确 prepare 失败。
@@ -398,7 +372,6 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
             now: Date.now(),
           })
           if (headers) {
-            sentSignVersion = sentSignVersionOf(headers)
             for (const [name, value] of Object.entries(headers)) {
               const headerValue = toHeaderString(value)
               if (headerValue !== undefined) nextDraft.headers[name] = headerValue
@@ -406,12 +379,9 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
           }
         }
 
-        // accept 头在签名之后补（不在任何请求 canonical 内；v2/v3 raw 都不含它）。
-        // 与 `responseSignAccept` 同一开关：off 时绝不发送（旧端零变化）。
-        if (responseSignAccept !== 'off') {
-          nextDraft.headers[RequestHeaders.RESPONSE_SIGN_VERSION] =
-            RESPONSE_SIGN_ACCEPT_HEADER_VERSION
-        }
+        // 响应签 accept 头在签名之后补（不在任何请求 canonical 内）：恒发 `X-Response-Sign-Version: 3`。
+        nextDraft.headers[RequestHeaders.RESPONSE_SIGN_VERSION] =
+          RESPONSE_SIGN_ACCEPT_HEADER_VERSION
 
         // 3) 签名之后的遗留后处理：admin `_timestamp` 的 `t` 必须在这里补（不能进签名原文）
         if (transforms?.afterSign) await transforms.afterSign(nextDraft, state)
@@ -419,13 +389,10 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
         const sentAccessToken =
           credentials && credentials.accessToken !== '' ? credentials.accessToken : null
         const sentSessionVersion = credentials?.version ?? snapshotVersion ?? null
-        const nextState = withSentSignVersion(
-          withSentSession(state, {
-            accessToken: sentAccessToken,
-            sessionVersion: sentSessionVersion,
-          }),
-          sentSignVersion,
-        )
+        const nextState = withSentSession(state, {
+          accessToken: sentAccessToken,
+          sessionVersion: sentSessionVersion,
+        })
 
         const tags: string[] = []
         for (const tag of [...(env?.tags ?? []), ...(requestPolicy.tags ?? [])]) {
@@ -490,14 +457,10 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
               : { responseSignHeader: response.responseSignHeader }),
             ...(response.requestNonce === undefined ? {} : { requestNonce: response.requestNonce }),
             ...(response.requestKid === undefined ? {} : { requestKid: response.requestKid }),
-            requestSignV2: response.requestSignV2 === true,
             requestSignV3: response.requestSignV3 === true,
             ...(response.requestSignFactor === undefined
               ? {}
               : { requestSignFactor: response.requestSignFactor }),
-            ...(response.responseSignAcceptVersion === undefined
-              ? {}
-              : { responseSignAcceptVersion: response.responseSignAcceptVersion }),
           })
         } catch {
           outcome = { verified: false, failure: 'verifier-error' }
@@ -622,23 +585,6 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
         policy = decoded.hasEnvelope
           ? resolveCodePolicy(decoded.code, options.profile, overrides, decoded.meta)
           : classifyHttpStatus(response.status)
-
-        // V3R-06：v3 请求 40112 = 旧服务端不认 v3 → signVersionFallback（不先走 v2 invalidate/重发材料）。
-        // status 端点除外：各端 fallbackToV2 用它做探针，旧服务端对 v3 status 也回 40112 → 防递归。
-        if (
-          decoded.hasEnvelope &&
-          decoded.code === Code.UNAUTHORIZED_INVALID_SIGNATURE &&
-          state.sentSignVersion === '3' &&
-          path !== AuthRoutes.SESSION_KEY_STATUS
-        ) {
-          policy = {
-            code: decoded.code,
-            class: 'auth-signature',
-            action: 'signVersionFallback',
-            notify: 'auto',
-            source: 'builtin',
-          }
-        }
 
         error = buildError(
           {
@@ -842,26 +788,6 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
           const next = spend('resign')
           if (!next) break
           return replayResult('resign', next)
-        }
-
-        case 'signVersionFallback': {
-          // 40129（服务端明确 v3 不可用）或 v3/v3-pre 40112（旧服务端，V3R-06）。仅 auto 时由端口
-          // 确认后切回 v2 并重放一次；force=3 / required 下端口应返回 false（不自动回退）。
-          if (!options.signVersionFallback || !allowed('signVersionFallback')) break
-          const next = spend('signVersionFallback')
-          if (!next) break
-          let switched = false
-          try {
-            switched =
-              (await options.signVersionFallback.fallbackToV2({
-                code: error.code,
-                ...(error.meta === undefined ? {} : { meta: error.meta }),
-              })) === true
-          } catch {
-            switched = false
-          }
-          if (switched) return replayResult('signVersionFallback', next)
-          break
         }
 
         case 'refreshRace':

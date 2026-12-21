@@ -233,11 +233,13 @@ export interface SessionKeyStatusRegistration {
   reason: string
 }
 
-export type SignV3Mode = 'off' | 'observe' | 'prefer' | 'required'
-export type SignVersion = 2 | 3
+/**
+ * 请求签 v3-only（`SIGN_V3_MODE` / v2 已删除）：status `signVersions` 是固定能力形状，
+ * 不再有 `mode` 字段，也没有客户端选版 / 回退。
+ */
+export type SignVersion = 3
 
 export interface SessionKeySignVersions {
-  mode: SignV3Mode
   accepted: readonly SignVersion[]
   recommended: SignVersion
   required: boolean

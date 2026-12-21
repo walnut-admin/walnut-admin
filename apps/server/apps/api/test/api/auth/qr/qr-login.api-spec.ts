@@ -26,7 +26,7 @@ import { overrideAppSettings } from '../../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
 import { decodeJwtPayload, performHttpOpaqueLoginWithClient } from '../../helpers/client-login'
 import { createApiApp } from '../../helpers/create-api-app'
-import { buildSignV2TestHeaders } from '../../helpers/sign-handshake'
+import { buildSignV3TestHeaders } from '../../helpers/sign-handshake'
 
 /**
  * Q1 · QR 登录真实 HTTP 全链（计划 self-built-qr-device-login-plan §3.1 / §3.2 / §7.3）。
@@ -481,14 +481,18 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
       },
     )
 
-    // 用真实 app 会话的 sessionKey + 设备握手 aesKey 做 Sign v2 双因子签名（默认 required 后 v1 已 sunset）
+    // v3-only：先为真实 app 会话登记 sk1（challenge → PoP → register），再用 v3 签（canonical 含 sid）
+    const appRegistration = await appClient.ensureTestSessionKey(appTokens.accessToken)
+    if (appRegistration === null) throw new Error('qr-login: app 会话 sk1 登记失败')
+    const appKey = appRegistration.key
+    const appSid = appRegistration.sid
     async function miniappSignedPost(path: string, body: unknown) {
-      const signed = buildSignV2TestHeaders({
+      const signed = buildSignV3TestHeaders({
         method: 'POST',
         url: appClient.apiPath(path),
         body,
-        sessionKey: appTokens.authSessionKey,
-        aesKey: appClient.handshakeAesKey,
+        key: appKey,
+        sid: appSid,
         ua: MINIAPP_SIGN_UA,
         apiPrefix,
         apiVersion,
