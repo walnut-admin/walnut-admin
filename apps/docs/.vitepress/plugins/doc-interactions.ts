@@ -200,8 +200,7 @@ type ClusterPart = { kind: 'text'; value: string } | { kind: 'ref'; code: string
 function buildAdrClusters(text: string, adrMap: ReadonlyMap<string, AdrRefInfo>): HtmlMatch[] {
   const out: HtmlMatch[] = []
   const primary = /(?<![A-Za-z0-9])ADR[ -]?(\d{4})(?!\d)/g
-  let match: RegExpExecArray | null
-  while ((match = primary.exec(text)) !== null) {
+  for (let match = primary.exec(text); match !== null; match = primary.exec(text)) {
     const start = match.index
     const code = match[1] ?? ''
     const info = adrMap.get(code)
