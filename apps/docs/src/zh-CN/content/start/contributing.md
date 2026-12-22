@@ -131,6 +131,7 @@ owner: docs
 | 三套端错误行为               | [错误码总览](/content/errors/)                                                         | 客户端策略表为代码真源                           |
 | 认证 / 设备禁用流程          | [流程总览](/content/flows/)                                                            | 登录全流程、设备禁用                             |
 | 测试策略 / 一推一测试 / 真机 | [测试总览](/content/testing/)                                                          | 门禁表本体在 `tooling/scripts/src/ci/prepush.ts` |
+| 文档之家 / Markdown 唯一真源 | [Markdown 单一真源](/content/monorepo/markdown-source-of-truth)                        | 豁免类别、待迁移清单与 `lint:docs-home`          |
 | 当前方向 / 阶段              | [路线图总览](/content/roadmap/)                                                        | 不是批次流水                                     |
 | 架构债                       | [架构待办](/content/monorepo/architecture-todo)                                        | 只留未关闭                                       |
 | 决策理由                     | [ADR](/content/adr/)                                                                   | 不是现状                                         |
@@ -151,6 +152,7 @@ owner: docs
 | `pnpm walnut lint:doc-ts`     | 标 `ts` 的围栏块可解析                                                                     |
 | `pnpm walnut lint:doc-budget` | 常驻上下文文件防膨胀（双向）                                                               |
 | `pnpm walnut lint:doc-norm`   | docType / 历史词（稳定页 N10 硬门禁）/ 段落墙 / 巨表 / 页长 / 代码块 / 可达性 / plans 回潮 |
+| `pnpm walnut lint:docs-home`  | docs 站外 Markdown 白名单：豁免类别 / 待迁移清单 / 违规；docs 站外新文档写这里会被拦       |
 
 `lint:doc-norm` 对非稳定页采用 **baseline 棘轮**：存量违规记在 `tooling/scripts/src/ci/doc-norm-baseline.json`，`实际 > 基线` 才判红（新增违规）；改好存量后跑 `--write-baseline` 收紧。新页没有基线条目，从 0 起算。基线只许降，不允许为新违规加条目。**稳定页历史词（N10）不参与 baseline**：出现即红，没有豁免。只读读数是 `pnpm walnut lint:doc-norm --report`。
 

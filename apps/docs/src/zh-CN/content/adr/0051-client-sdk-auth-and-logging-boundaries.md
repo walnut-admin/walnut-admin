@@ -15,6 +15,14 @@
 > 其后又新增 `@walnut/session-key-sdk` / `@walnut/device-identity-sdk`（ADR 0055 / 0056）。
 > 现行协议与 SDK 分层以 [签名与加密体系](../shared/sign.md) 为准。
 
+> **2026-12-22 追记（Sentry 移除，Decision 4 的 L1 关闭）**：用户裁决不采用云端 Sentry，也不自部署（2C4G 资源带不动）；
+> 仓库内 Sentry 集成已整体移除（`@sentry/vue` / `@sentry/replay` / `@sentry/vite-plugin`、运行时初始化、`VITE_BUILD_SENTRY*`
+> env schema、构建插件、相关测试与文档页；`pnpm-workspace` 的 catalog / override / allowBuilds 与 lockfile 同步清掉）。
+> Decision 4 的 **L1「现有 Sentry 隐私收紧」随之关闭**，错误上报改用 [轻量错误监控路线图](../roadmap/error-monitoring.md)
+> 的自建方案（错误捕获 + 自建 ingest / 聚合 / 告警，不接第三方后端）；「不把第三方当唯一日志体系」与日志可观测 L2+ 的方向
+> 不变，**日志 SDK 仍未开工**。`Status` 仍为 `Proposed`。下文 Decision 4 / Alternatives / Consequences 的 Sentry 原句保留为
+> 决策时点记录，以本追记与路线图为准。
+
 > **2026-12-19 Round5 追记**：`Status` 仍为 `Proposed`（日志 L1+ 未开工；通用认证框架 / 风控 SDK 不做）。Decision 2 的 `auth-flow` 单包路径已被 ADR 0052 / 0053 取代；四个 SDK 已落地，Round5 完成独立审计与加固（见 [Round5 四 SDK 独立审计](/content/shared/sign)）。本文 Round3 / Round4 的「未落地 / 未接入 / 当前仅 admin」是当时快照，现行状态以 Round4 / Round5 追记与 ADR 0053 为准。
 >
 > **2026-12-19 Round6 追记**：`exportKey` 最终统一为**客户端加密根**（所有认证方式在客户端获得，服务端不签发；旧 `sessionDataKey` / `sessionExportKey` 已移除）；native 四端统一 browser-only（设备 RSA + PoP + `/aes-key`）；auth-sdk 的 A7 跨实例 refresh 去重 / `restore()` 移除 / `SessionEndReason` 统一到 contract 已落地；sign-sdk 增 `exportKey` 通用 helper、crypto-sdk 增 `RsaProvider` + 纯 JS fallback、storage-sdk 增 `.bak` 自动恢复 / `.anchor` / 同步记录层。摘要见 [Round6 实现摘要](/content/shared/sign) 与 [台账 §15](../plans/auth-module-audit-2026-12-15-ledger.md)。
@@ -95,6 +103,8 @@
   headers / bodies / query，按最小需要开）、`beforeSend` / `beforeBreadcrumb` 脱敏、`VITE_BUILD_SENTRY === 'true'`
   开关统一、复核 Replay / Tracing 采样与敏感区域 mask / block；补客户端凭证日志门禁（参考服务端
   `log-redaction.drift.spec.ts` 与 e2e 的 `redact` 规则）。**不把 Sentry 当唯一日志体系**，也不重造异常 SDK。
+  （**2026-12-22 追记：Sentry 已移除，本项关闭**；错误监控改走 [轻量错误监控路线图](../roadmap/error-monitoring.md)，
+  L1 目标收敛为凭证日志门禁 + 脱敏基线。）
 - **核心**：在 `platform-any` 新增候选包 `logging`（未创建；完整 scope 包名落地时登记）：事件 schema、
   脱敏、采样 / 去重、批量 / 队列 / 重试、`beforeSend`、ports（clock / buffer / transport / consent）；纯 TS，
   不依赖 DOM / Vue / Node / wx / 第三方 SDK / auth-flow。**本地缓冲 + 批处理 + 有界队列**；本地写缓冲前
@@ -135,6 +145,7 @@
 - **继续只靠现有 Sentry，不建统一日志 SDK**：能覆盖 Web 异常，但 miniapp / mobile / desktop main 近乎空白，
   业务 / 认证 / 网络上下文四端不统一，Sentry 也无自动的客户端日志脱敏配置；无法回答「谁、在哪端、哪个
   requestId 下、做了什么失败」。拒绝（但 Sentry 保留为异常 / 性能 / 可选 replay 后端）。
+  （**2026-12-22 追记：Sentry 已移除**，错误监控改走自建路线；本备选不再成立。）
 - **先买一套第三方日志 / RUM 平台或自建全量日志平台**：四端适配与隐私边界仍需自研；成本与绑定风险在
   需求未证明前过高。选择「薄核心 + 端适配 + 可插拔 transport + 服务端薄 ingest」，保留后续 OTel / 云 RUM
   的替换空间。
@@ -149,7 +160,8 @@
 
 - 三端共享一份错误语义 / 重试规划 / 守卫决策真源，减少漂移；`40122` 在首次共享前被显式裁决。
 - 先做 L1 隐私止血，能在不新建 SDK 的前提下降低现有 Sentry 的凭据 / PII 风险；日志线有明确的分层与
-  阶段，不再把 dev 插件 / 验收脚本 / 第三方上报误当既有能力。
+  阶段，不再把 dev 插件 / 验收脚本 / 第三方上报误当既有能力。（**2026-12-22 追记：Sentry 已移除，L1 关闭**；
+  脱敏基线 / 凭证日志门禁保留，错误监控见 [轻量错误监控路线图](../roadmap/error-monitoring.md)。）
 - 每批可独立回滚；不改变传输、存储、路由、UI；不引入不能替换的第三方绑定。
 - 不造签名 / 风控 SDK，守住安全边界与「服务端判定」原则。
 
@@ -160,7 +172,7 @@
 - A2 可能永远只做纯函数 / 部分端接入（admin 的刷新后权限重拉、广播、跨标签页恢复耦合较深）；接受
   「不追求三端全接」。
 - L1 收紧 Sentry 后，可观测上下文会变少；需要以 `requestId` / 白名单事件逐步补，而不是重新放开 raw
-  header / body。
+  header / body。（**2026-12-22 追记：Sentry 已移除**；该条由自建错误监控的「最小上下文 + 白名单」边界取代。）
 - 日志 SDK 的隐私 / 合规边界（采集字段、保留期、同意）需要所有者 / 法务持续参与，不是纯工程决策。
 
 **中性 / 进行中**
@@ -271,6 +283,19 @@
 - **证据**：gitignored `verification-artifacts/2026-12-19-round6/reports/`（`auth-p2-refresh.md`、`export-key-unified.md`、`rsa-provider-impl.md`、`native-miniapp-rsa.md`、`native-mobile-rsa.md`、`native-server-browser.md`、`storage-hardening.md`、`storage-upgrade-e2e.md`、`final-round6-summary.md`）· [台账 §15](../plans/auth-module-audit-2026-12-15-ledger.md) · [Round6 实现摘要](/content/shared/sign)。
 - **2026-12-20 · Round7 追记（Sign v2 / ticket / 响应签名 / R2-B；`Status` 仍为 `Proposed`）**：四 SDK 边界继续成立 —— v2 只新增 canonical / 信封 / **HKDF purpose + epoch** 派生（`sign-sdk`），响应验签与 ticket 编排在 `@walnut/request`（business），设备 RSA / `aesKey` 信封复用 crypto-sdk，`sessionKey`（签名根）/ `exportKey`（客户端加密根）分离不变；**未新增 SDK 包、未改分层**。旧 native `signKey` 由 Round7 彻底删除（`/security/sign/miniapp/key` 40400；旧拦截器 / `USE_LEGACY_INTERCEPTORS` / `LEGACY_TERMINAL_*` / `SIGN_CREDENTIALS` 移除）。日志 L1+ 仍未开工。详见 [Round7 实现摘要](/content/shared/sign)。
 
+### 2026-12-22 · Sentry 移除与自建错误监控路线（`Status` 仍为 `Proposed`）
+
+- **用户裁决**：不使用云端 Sentry，也不自部署（2C4G 资源带不动）；错误监控改为自建轻量方案。仓库内 Sentry 集成已彻底移除：
+  `@sentry/vue` / `@sentry/replay` / `@sentry/vite-plugin` 依赖，`apps/admin/src/App/src/scripts/sentry.ts` 与 bootstrap 步骤，
+  `useAppEnvSentry`，`VITE_BUILD_SENTRY*` env schema，vite-config 的 Sentry 插件与 `vendor-replay` 分包，admin 构建的
+  sourcemap 开关，相关测试 / 旧文档页 / pnpm catalog 与 lockfile；admin 构建固定 `sourcemap: false`，公开产物 0 `.map`。
+  `apps/admin/env-encrypted/.env.production`、`.env.stage` 的 Sentry 键已移除（保留原有密钥，可用既有 `.env.keys` 解密验证）。
+- **路线**：新页 [轻量错误监控路线图](../roadmap/error-monitoring.md) 承接 Sentry 的异常 / 告警诉求（自建捕获、ingest、
+  聚合、脱敏、采样、webhook、保留、2C4G 预算与 E0–E4 分期）；不做 Replay / Tracing / RUM，这些仍在日志 SDK 的登记项。
+  [日志与可观测 SDK 路线图](../roadmap/logging-sdk.md) 的 L1 收敛为「凭证日志门禁 + 脱敏基线」，不再包含 Sentry 隐私收紧；
+  日志 SDK 仍未开工，`logging` 候选包未创建。
+- **证据**：`verification-artifacts/round17/sentry-removal/report.md`（gitignored；含移除清单、grep 残留、types / test / build / format 读数）。
+
 ## Related
 
 - [ADR 0001 包命名](./0001-package-naming.md) — 候选包名不使用 `core` / `shared`
@@ -280,6 +305,7 @@
 - [ADR 0039 多端客户端选型](./0039-multi-end-client-selection.md) — 四端形态与 desktop 复用 admin 渲染层
 - [四端客户端 JSSDK 路线图](../roadmap/client-sdk.md) — A / L / S 三条线的阶段与不做清单
 - [日志与可观测 SDK 路线图](../roadmap/logging-sdk.md) — 现状、行业参考、L0–L6 与隐私基线
+- [轻量错误监控路线图](../roadmap/error-monitoring.md) — Sentry 移除后的自建错误监控方向（E0–E4）
 - [权限与认证（Auth）路线图](../roadmap/auth.md) — §2.8 客户端认证编排 SDK（C0–C4）
 - [ADR 0052 客户端业务请求层与 business 目录组](./0052-client-business-request-layer-and-business-group.md) — 部分取代本 ADR Decision 1 / 2 的落地路径
 - [ADR 0053 客户端 SDK 四包落地](./0053-client-sdk-four-packages-and-session-key-policies.md) — 四包落地、40122 / 同端替换与密钥迁移的现行策略

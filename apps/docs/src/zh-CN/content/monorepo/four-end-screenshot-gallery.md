@@ -306,7 +306,7 @@ Round4 跨端一键登录（`desktop-crossend-cua.md`、`device-intent-audit.md`
 
 ## 相关页面
 
-- [三端闭环验证手册（Web / Desktop / 小程序）](./three-end-closed-loop-verification.md)：怎么起隔离栈、怎么操作、日志与截图三件套、证据对账。
+- [真机与真实运行时验证](/content/testing/real-device)：手工隔离栈、三件套证据与按端入口；[验证证据地图与复现手册](/content/testing/verification-evidence)：四端证据地图与复现入口。
 - [四端演示视频（Web / Desktop / 小程序 / Mobile）](./four-end-video-demos.md)：同一批真实回归的录屏与流程短片（含能力评估与替代方式标注）。
 - [ADR 0053：四包客户端 SDK 与会话 / 密钥策略](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)：40122 保留会话、同端 replace、密钥迁移等背景。
 - [后端：错误码](../backend/permissions/error-codes.md)、[Cap.js 简易人机验证](../shared/capjs.md)

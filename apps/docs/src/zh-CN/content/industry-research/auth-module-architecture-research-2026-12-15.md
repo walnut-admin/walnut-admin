@@ -147,7 +147,7 @@ Walnut 的 Auth 权限底座已经具备与业界主流方向一致的核心结�
 - **审计与脱敏**：`apps/server/libs/auth/src/modules/audit/auth-audit.service.ts`、`sys_log_auth`、`sys_log_operate` 等审计面，配合日志脱敏 drift spec（`apps/server/apps/api/test/architecture/log-redaction.drift.spec.ts`）、共享掩码工具与日志 URL 只记 path 的规则；历史批次已把敏感键清单做成只增不减门禁（见 [夜间任务留痕](../plans/overnight-worklog.md)）。
 - **滥用防线**：OTP 日预算/冷却/失败计数、OPAQUE/CAP/Risk/Sign/Device guard 链、限流模块 `apps/server/libs/throttle/src/**`、设备/IP 维度与 `auth-admission-overrides` 到期检查；运行说明见 [认证运维 Runbook](../backend/permissions/runbook.md)。
 - **多实例清理与收敛**：R3 跨实例事件总线、reconcile、清理任务（RT 保留窗口、过期撤销、孤儿/legacy 收敛）与指标；采用“事件广播 + 定期对账”而非只靠一次性广播，符合大规模撤销的常见折中。
-- **测试与工具**：日志脱敏/权限覆盖/guard 顺序等 drift spec 与真实 HTTP 矩阵；测试隔离 PG/Redis 的约束见 [测试与故障排查](../backend/permissions/testing-troubleshooting.md) 与 [后端测试](../backend/testing.md)。
+- **测试与工具**：日志脱敏/权限覆盖/guard 顺序等 drift spec 与真实 HTTP 矩阵；测试隔离 PG/Redis 的约束见 [测试与故障排查](../backend/permissions/testing-troubleshooting.md) 与 [集成测试与夹具](../testing/integration-testing.md)。
 
 ### 5.3 本轮审计暴露的差距
 
@@ -176,7 +176,7 @@ Walnut 的 Auth 权限底座已经具备与业界主流方向一致的核心结�
 - **分层与组合根**：NestJS 内部 monorepo 六层 libs + `apps/server/apps/{api,worker,cli}` 组合根（ADR 0022）；`@Global()` 主要限定在端口绑定/基础设施（如 `apps/server/apps/api/src/app/core.module.ts` 的授权/数据权限/踢下线/风险评估端口绑定），业务模块显式 import，并有 `core-module-scope.drift.spec.ts` 等守卫。
 - **Guard 链与架构 drift spec**：`apps/server/apps/api/test/architecture/` 下有 `guard-order.drift.spec.ts`、`auth-metadata-coverage.drift.spec.ts`、`realm-authority.drift.spec.ts`、`authorization-port.drift.spec.ts`、`permission-coverage` 相关 spec、`auth-entry.drift.spec.ts`、`core-module-scope.drift.spec.ts`、`log-redaction.drift.spec.ts` 等，把“顺序/覆盖/权威/边界/脱敏”变成机械门禁；这是本仓相较一般 Nest 项目的重要优势。
 - **认证上下文与策略**：`AuthContext` 中间件 + `AuthContextFinalize`、`RealmGuard`、`AuthPolicyService`、全局 Enforce/默认拒绝、元数据清单与覆盖报告已落地（见 [Auth 内核重构计划](../plans/auth-kernel-refactor-plan.md) 与 [后端架构与模块结构](../backend/architecture.md)）。
-- **真实测试基建**：集成测试按轮隔离 PG 库与 Redis 逻辑库/键前缀，`apps/server/apps/api/test/server-e2e/` 提供真实子进程 + 真实 HTTP + 隔离 PG/Redis；`apps/server/AGENTS.md` 与 [后端测试](../backend/testing.md) 明确“不用 mock 代替认证链”；e2e 在 `apps/e2e/`。
+- **真实测试基建**：集成测试按轮隔离 PG 库与 Redis 逻辑库/键前缀，`apps/server/apps/api/test/server-e2e/` 提供真实子进程 + 真实 HTTP + 隔离 PG/Redis；`apps/server/AGENTS.md` 与 [集成测试与夹具](../testing/integration-testing.md) 明确“不用 mock 代替认证链”；e2e 在 `apps/e2e/`。
 - **契约与生成物**：OpenAPI → `packages/generated/api-types` 生成链、contract 快照/权限/路由门禁、`openapi:check` 与 `contract:diff` 已接入门禁；见 [前后端契约收口计划](../plans/contract-completion-plan.md) 与 [前后端契约方案评估](../industry-research/frontend-backend-contract-assessment.md)。
 - **多实例与事务基础设施**：R3 事件总线/reconcile；`@WalnutTx`/`em` 与 after-commit 缓存失效已有约定（[PostgreSQL 事务](../backend/transactions.md)）。
 

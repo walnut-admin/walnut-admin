@@ -138,7 +138,7 @@ const nav: DefaultTheme.NavItem[] = [
   {
     text: '测试',
     activeMatch:
-      '^/content/testing/|^/content/(monorepo/(three-end-closed-loop-verification|four-end-)|backend/(testing|permissions/testing-troubleshooting))',
+      '^/content/testing/|^/content/(monorepo/four-end-|backend/permissions/testing-troubleshooting)',
     items: [
       { text: '测试总览', link: '/content/testing/' },
       { text: '三套端测试架构与边界', link: '/content/testing/architecture' },
@@ -240,6 +240,8 @@ const monorepoSidebar: SidebarItem[] = [
       { text: 'Turbo', link: '/content/monorepo/turbo' },
       { text: 'Turborepo 缓存边界（实测判据表）', link: '/content/monorepo/turbo-cache-boundary' },
       { text: 'Syncpack 依赖版本一致性', link: '/content/monorepo/syncpack' },
+      { text: '包入口与子路径规范', link: '/content/monorepo/package-entrypoints' },
+      { text: 'Markdown 单一真源（文档之家）', link: '/content/monorepo/markdown-source-of-truth' },
     ],
   },
   {
@@ -294,7 +296,6 @@ const backendSidebar: SidebarItem[] = [
       { text: '代码文档（compodoc）', link: '/content/backend/code-doc' },
       { text: '跨域', link: '/content/backend/cors' },
       { text: '数据库与初始化数据', link: '/content/backend/postgresql' },
-      { text: '测试与夹具（集成库 / Redis / 账号矩阵）', link: '/content/backend/testing' },
       { text: '数据模型与表设计（PostgreSQL）', link: '/content/backend/schema' },
     ],
   },
@@ -448,12 +449,7 @@ const testingSidebar: SidebarItem[] = [
     text: '关联入口',
     collapsed: true,
     items: [
-      { text: '后端测试与夹具', link: '/content/backend/testing' },
       { text: '测试与故障排查', link: '/content/backend/permissions/testing-troubleshooting' },
-      {
-        text: '三端闭环验证手册（Web / Desktop / 小程序）',
-        link: '/content/monorepo/three-end-closed-loop-verification',
-      },
       {
         text: '四端基线截图与关键节点图库',
         link: '/content/monorepo/four-end-screenshot-gallery',
@@ -461,6 +457,10 @@ const testingSidebar: SidebarItem[] = [
       {
         text: '四端演示视频（Web / Desktop / 小程序 / Mobile）',
         link: '/content/monorepo/four-end-video-demos',
+      },
+      {
+        text: '跨端 / 跨账号分栏录屏手册',
+        link: '/content/monorepo/cross-end-video-playbook',
       },
     ],
   },
@@ -478,6 +478,7 @@ const roadmapSidebar: SidebarItem[] = [
       { text: '小程序（miniapp）路线图', link: '/content/roadmap/miniapp' },
       { text: '四端客户端 JSSDK 路线图', link: '/content/roadmap/client-sdk' },
       { text: '日志与可观测 SDK 路线图', link: '/content/roadmap/logging-sdk' },
+      { text: '轻量错误监控（Sentry 替代）路线图', link: '/content/roadmap/error-monitoring' },
     ],
   },
 ]
@@ -666,6 +667,10 @@ const industryResearchSidebar: SidebarItem[] = [
           {
             text: '移动端一号码与指纹调研（2026-12-19）',
             link: '/content/industry-research/mobile-number-auth-and-biometric-research-2026-12-19',
+          },
+          {
+            text: '权限目录与导航菜单：业界做法与本仓取舍（2026-12）',
+            link: '/content/industry-research/permission-vs-menu',
           },
         ],
       },

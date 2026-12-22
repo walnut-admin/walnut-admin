@@ -207,7 +207,7 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 3. **catalog 统一版本**：依赖版本只写在 `pnpm-workspace.yaml` 的 `catalog:` 段，`catalogMode: strict` 阻止包内直接写版本号。
 4. **`hoist: false`**：严格依赖隔离 —— 每个包只能解析自己 `package.json` 中声明的依赖。仅有少数**精确包名**的 `publicHoistPattern` 例外被提升到根 `node_modules/`。
 5. **供应链防护**：`minimumReleaseAge`（发布冷却期）、`trustPolicy: no-downgrade`（拒绝可信度下降的版本）、`blockExoticSubdeps`（传递依赖禁止异源）三项由 pnpm 在安装时校验 lockfile。
-6. **依赖构建脚本白名单只放行少数几条**：`@sentry/cli`、`electron`（postinstall 下载 Electron 二进制）与 `lefthook`（postinstall 就是 `lefthook install`，不放行则 git 钩子静默消失，见 ADR 0018）；其余原生模块通过 `optionalDependencies` 分发预编译产物，不需要构建脚本。完整清单以 `pnpm-workspace.yaml` 的 `allowBuilds` 为准。
+6. **依赖构建脚本白名单只放行少数几条**：`electron`（postinstall 下载 Electron 二进制）与 `lefthook`（postinstall 就是 `lefthook install`，不放行则 git 钩子静默消失，见 ADR 0018）；其余原生模块通过 `optionalDependencies` 分发预编译产物，不需要构建脚本。完整清单以 `pnpm-workspace.yaml` 的 `allowBuilds` 为准。
 
 ## 共享包体系
 

@@ -130,4 +130,4 @@ owner: monorepo
 ## 八、相关页面
 
 - [四端基线截图与关键节点图库](./four-end-screenshot-gallery.md)：同一批真实回归的关键界面截图（Web / Desktop / 小程序 / Mobile / Passkey / 跨端）。
-- [三端闭环验证手册（Web / Desktop / 小程序）](./three-end-closed-loop-verification.md)：手工闭环的三件套证据、隔离 PG / Redis 与端口约定。
+- [真机与真实运行时验证](/content/testing/real-device)：手工闭环的三件套证据、隔离 PG / Redis 与端口约定；[验证证据地图与复现手册](/content/testing/verification-evidence)：四端证据索引。

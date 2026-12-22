@@ -11,19 +11,19 @@ owner: backend
 
 ## 从这里开始
 
-| 文档                                                    | 主题                             |
-| ------------------------------------------------------- | -------------------------------- |
-| [介绍](./introduction.md)                               | 后端模块与背景                   |
-| [后端架构与模块结构](./architecture.md)                 | 目录结构、模块骨架与 Entity 注册 |
-| [DTO 与装饰器](./dto.md)                                | DTO 两条硬规矩与装饰器约定       |
-| [PostgreSQL 事务](./transactions.md)                    | 事务边界与 `em` 透传             |
-| [环境配置](./configuration.md)                          | 环境变量加载与配置项             |
-| [代码风格](./code-style.md)                             | 后端编码约定                     |
-| [代码文档（compodoc）](./code-doc.md)                   | 本地生成的代码结构视图           |
-| [跨域](./cors.md)                                       | CORS 配置与白名单                |
-| [数据库与初始化数据](./postgresql.md)                   | PostgreSQL 连接与 seed           |
-| [测试与夹具（集成库 / Redis / 账号矩阵）](./testing.md) | 测试基建、夹具与账号矩阵         |
-| [数据模型与表设计（PostgreSQL）](./schema.md)           | 表结构与关系总览                 |
+| 文档                                                                            | 主题                             |
+| ------------------------------------------------------------------------------- | -------------------------------- |
+| [介绍](./introduction.md)                                                       | 后端模块与背景                   |
+| [后端架构与模块结构](./architecture.md)                                         | 目录结构、模块骨架与 Entity 注册 |
+| [DTO 与装饰器](./dto.md)                                                        | DTO 两条硬规矩与装饰器约定       |
+| [PostgreSQL 事务](./transactions.md)                                            | 事务边界与 `em` 透传             |
+| [环境配置](./configuration.md)                                                  | 环境变量加载与配置项             |
+| [代码风格](./code-style.md)                                                     | 后端编码约定                     |
+| [代码文档（compodoc）](./code-doc.md)                                           | 本地生成的代码结构视图           |
+| [跨域](./cors.md)                                                               | CORS 配置与白名单                |
+| [数据库与初始化数据](./postgresql.md)                                           | PostgreSQL 连接与 seed           |
+| [测试与夹具（集成库 / Redis / 账号矩阵）](/content/testing/integration-testing) | 测试基建、夹具与账号矩阵         |
+| [数据模型与表设计（PostgreSQL）](./schema.md)                                   | 表结构与关系总览                 |
 
 ## 模块与专题
 

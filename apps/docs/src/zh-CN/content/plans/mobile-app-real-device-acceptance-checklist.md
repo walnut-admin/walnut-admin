@@ -34,7 +34,7 @@ owner: lead
 > 下列条目标注「当前可验」或「已实现，待真机验收」；自动化 / 构建通过不等于真机
 > 人工验收通过。三端最终闭环证据（2026-12-17 Web / Desktop 最新 0.2.8 安装态 / Miniapp DevTools，证据在
 > gitignored `verification-artifacts/2026-12-17-auth-closure/`，为复审修复波次前基线）见
-> [三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md) §8，但**不替代本清单真机 / OS 项**。
+> [验证证据地图与复现手册](../testing/verification-evidence.md) 与 [真机与真实运行时验证](../testing/real-device.md)，但**不替代本清单真机 / OS 项**。
 
 ## 0. 范围与前置 {#scope}
 

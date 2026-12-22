@@ -23,8 +23,8 @@ owner: frontend
 
 ### <WFrontLink path="/apps/admin/src/hooks/app/useAppEnv.ts">`useAppEnv.ts`</WFrontLink>
 
-- **功能**：提供 `useAppEnvTitle` / `useAppEnvProxy` / `useAppEnvSeconds` / `useAppEnvSentry` 等环境配置读取。
-- **使用场景**：按构建期 env 决定标题、代理、超时与 Sentry 配置。
+- **功能**：提供 `useAppEnvTitle` / `useAppEnvProxy` / `useAppEnvSeconds` 等环境配置读取。
+- **使用场景**：按构建期 env 决定标题、代理与超时配置。
 
 ### <WFrontLink path="/apps/admin/src/hooks/app/useAppHijackF5.ts">`useAppHijackF5.ts`</WFrontLink>
 

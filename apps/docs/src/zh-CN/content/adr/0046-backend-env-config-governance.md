@@ -139,7 +139,7 @@ Policy Center 演进见 [ADR 0045](./0045-internal-typed-policy-center-evolution
     [app_setting ↔ Policy Center 配置迁移计划](../plans/auth-config-policy-center-migration-plan.md)；
     registry 生成文档表为可选后续。**2026-12-17 收口追记**：env 治理无未关闭工程台账项；
     可选键补密文属于密钥所有者 / 部署运维待办；`APP_CORS_ALLOW_ORIGINS` 等手工验证环境覆盖口径
-    已补入 [三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md)。
+    已补入 [真机与真实运行时验证](../testing/real-device.md) 的「手工隔离栈」。
 
 ## Related
 

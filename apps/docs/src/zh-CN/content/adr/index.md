@@ -112,7 +112,9 @@
 | [0054](./0054-request-signing-hardening-v2-and-device-proof.md)        | 请求签名 v2 与设备证明方向——v2 已被 0055 的 v3-only 取代；设备证明 / 不做白盒边界仍有效                                         | Superseded by ADR-0055 |
 | [0055](./0055-session-p256-v3-request-signing.md)                      | 每会话 P-256 请求签名与 v3 / v3-pre 协议——v3-only：`sk1-` / `pk1-`、MFA-pending 走 `pk1-` v3-pre、40125–40129（40129 reserved） | Accepted               |
 | [0056](./0056-device-identity-sdk.md)                                  | 设备身份 SDK——`@walnut/device-identity-sdk`、Device ID / 设备 RSA / PoP / R2-B 收编（三端收编；现行见顶部注记）                 | Accepted               |
-| [0057](./0057-realm-permission-convergence.md)                         | Realm × 权限体系收敛——保留账号域、clientType 管端、RBAC 管功能；shared / STS 开放边界（设计提案）                               | Proposed               |
+| [0057](./0057-realm-permission-convergence.md)                         | Realm × 权限体系收敛——保留账号域、clientType 管端、RBAC 管功能；shared / STS 开放边界（由 ADR-0059 取代）                       | Superseded by ADR-0059 |
+| [0058](./0058-package-entrypoints-and-barrel-boundaries.md)            | 包入口与子路径边界——barrel 由消费面与可摇性决定；`@walnut/api-types` 根入口、contract 暂不迁移                                  | Accepted               |
+| [0059](./0059-realm-exit-authorization-and-staged-removal.md)          | Realm 分阶段退出授权并最终删除——不限端、角色决定功能；root/访客改权限属性；菜单先不拆表                                         | Accepted               |
 
 ## 部分取代 / 推进关系
 

@@ -132,7 +132,7 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 
 ### 3.1 40105 与 40106 {#no-permission-vs-no-role}
 
-- **40105 = 权限面**：`PermissionGuard` 的权限串不匹配、visitor 写动作或 `VisitorDeny`、数据权限天花板、目标高角色保护。**Round6 R1b**：`/auth/keys` 去掉 `@HasRole(root, developer)` 角色门，改权限 `app:shared:vendor:keys` → 无权限现在报 **40105**（不再是 40106）；`/shared/ali/sts`、`/shared/area/*` 同 controller 跨 realm + 既有权限点，app realm 默认无授权 → 40105。**Round7 仅文档复核**：上述 40105 / 40122 归因不变；app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`（F-12、旧库 `db:seed:pg`、native 加密响应消费）**待用户拍板，本轮未改权限 / seed / DB**，建议继续默认拒绝 → [长期路线 §5](/content/shared/sign)。
+- **40105 = 权限面**：`PermissionGuard` 的权限串不匹配、visitor 写动作或 `VisitorDeny`、数据权限天花板、目标高角色保护。**Round6 R1b**：`/auth/keys` 去掉 `@HasRole(root, developer)` 角色门，改权限 `app:shared:vendor:keys` → 无权限现在报 **40105**（不再是 40106）；`/shared/ali/sts`、`/shared/area/*` 同 controller 跨 realm + 既有权限点，app realm 默认无授权 → 40105。**Round7 仅文档复核**：上述 40105 / 40122 归因不变；app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`（F-12、旧库 `db:seed:pg`、native 加密响应消费）**待用户拍板，本轮未改权限 / seed / DB**，建议继续默认拒绝 → [长期路线 §5](/content/shared/sign)。**Round17（已变更）**：app realm 的 `app-user` 默认授予 area children/feedback + vendor keys + STS（STS policy 收窄到 `u/<userId>/`）；未授权 app / admin 角色访问 shared 仍 **40105**，40105 / 40122 归因不变（见 [授权文档](./authorization.md)）。
 - **40106 = 角色面**：`@HasRole` 的角色集合不满足，含 SWITCH 下「数组 + AND」的误配组合；`/auth/keys` 已不再走此门。
 - 两者都是 401 HTTP 语义；**不要改成 403**。40105 先看菜单/装饰器需求串与 effective 角色集合，40106 只看角色集合。已认证端点的 `@RequireRealm` 不含当前账号域是 **40122**（`realm_not_allowed`，capability 保留会话），不要记成 40106。
 
