@@ -1,0 +1,39 @@
+{
+  "out": "apps/docs/src/public/media/round17/cross-end/composite-layout-demo.mp4",
+  "poster": "apps/docs/src/public/media/round17/cross-end/composite-layout-demo-poster.png",
+  "poster_at": 26.5,
+  "duration": 43.0,
+  "crf": 20,
+  "eyebrow": "WALNUT · CROSS-END VERIFICATION",
+  "title": "跨端同屏：Web 策略中心 × 移动端会话",
+  "subtitle": "Web 策略中心真实录屏 × Android 登录态与密钥重置真实录屏",
+  "badge": "版式样片 · LAYOUT SAMPLE",
+  "badge_tone": "amber",
+  "note": "两段独立真实录屏 · 非同一次联动 · 仅验证同屏版式",
+  "left": {
+    "badge": "WEB 管理端",
+    "detail": "横屏 · Chrome · 1440×900",
+    "scene": "策略中心 · 目录 / 模式 / 仿真干跑",
+    "src": "apps/docs/src/public/media/round16/policy-center/policy-center-walkthrough.mp4",
+    "start": 0,
+    "duration": 43.0
+  },
+  "right": {
+    "badge": "MOBILE APP",
+    "detail": "竖屏 · AVD · 1080×2400",
+    "src": "verification-artifacts/round17/native-v3/recordings/round17-mobile-v3.mp4",
+    "start": 31.0,
+    "duration": 32.0,
+    "stretch": 1.34375
+  },
+  "steps": [
+    { "at": 0, "title": "双端就位", "detail": "Web 策略目录 · Mobile 已登录首页" },
+    { "at": 5, "title": "查看策略", "detail": "Web 策略族 / 目录 · Mobile 个人资料" },
+    {
+      "at": 15,
+      "title": "策略模式 / 密钥重置",
+      "detail": "Web 模式切换 · Mobile 安全重置本设备密钥"
+    },
+    { "at": 29, "title": "仿真干跑 / 恢复", "detail": "Web 仿真结果 · Mobile 重置成功 → 个人资料" }
+  ]
+}

@@ -37,13 +37,13 @@ owner: lead
 | 存储         | `@walnut/storage-sdk`                    | 记录 v2 / AAD / keyring / rotation 核心；**三端有效消费**：miniapp 完整直接、admin 经 `@walnut/client` vault 间接、mobile 只消费 record-v2 AAD（Keystore 保根） |
 | 业务请求层   | `@walnut/request`（business，不是 SDK）  | 响应码策略、重试 / 重放预算、陈旧守卫、step-up、响应验签编排、40125–40128 动作（40129 reserved）；三套端接入                                                    |
 | 错误表现策略 | `@walnut/error-presentation`（business） | 90 码 BASE + 三套端 override + 变体 + 会话终态 + 纯函数 resolver；**三端已接入**（adapter 机械翻译）；包内 `test` 全绿；影像见 [错误码总览](/content/errors/)   |
-| 日志与可观测 | 未建包（候选目录 `logging`）             | 另线；见 [日志与可观测 SDK 路线图](./logging-sdk)                                                                                                               |
+| 日志与可观测 | 未建包（候选目录 `logging`）             | 另线；错误监控见 [轻量错误监控路线图](./error-monitoring)，统一日志 SDK 见 [日志与可观测 SDK 路线图](./logging-sdk)                                             |
 
 **共享层收敛方向**：核心五件套（request / sign / crypto / auth / session-key）三端生产已覆盖；device SDK 已收编；错误表现层已收敛到 `@walnut/error-presentation`（三端 adapter 只做机械翻译）；storage 保持三种正确深度，不强迫所有端同一实现。**不做**大而全 `auth-core`、风控 SDK、通用事件总线；`knip:packages` 仍是非阻塞的定期复审项（既有 unused exports 在 tooling/db 等，不能写「已清零」）。
 
 ## 3. 端级路线图导航
 
-[admin-web](./admin-web) ｜ [desktop](./desktop) ｜ [miniapp](./miniapp) ｜ [mobile-app](./mobile-app) ｜ [Auth 路线图](./auth) ｜ [客户端 JSSDK 路线图](./client-sdk) ｜ [日志与可观测 SDK](./logging-sdk)
+[admin-web](./admin-web) ｜ [desktop](./desktop) ｜ [miniapp](./miniapp) ｜ [mobile-app](./mobile-app) ｜ [Auth 路线图](./auth) ｜ [客户端 JSSDK 路线图](./client-sdk) ｜ [日志与可观测 SDK](./logging-sdk) ｜ [轻量错误监控](./error-monitoring)
 
 ## 4. 状态口径
 
@@ -56,6 +56,7 @@ owner: lead
 | ----------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------- |
 | DPoP / RFC 9421 / mTLS / 非对称响应签                       | 暂不立项（保持 X-Sign v3 + HMAC `resp-v3` 响应签） | 跨域重放、第三方 API 或合规要求             |
 | 日志与可观测 SDK                                            | 另线                                               | 见 [日志与可观测 SDK 路线图](./logging-sdk) |
+| 轻量错误监控（自建，不采用 Sentry）                         | 另线；错误捕获先行                                 | 见 [轻量错误监控路线图](./error-monitoring) |
 | 通用 `auth-flow` / `auth-core` 框架                         | 不做；机制由 `auth-sdk` + `request` 承担           | 出现真实第二消费者                          |
 | `session-key-runtime（候选）` / `auth-capabilities（候选）` | P2/P3 候选，未建包（C 审计；不强行抽取）           | 三端组合重复达到抽取阈值 / 真实第二消费者   |
 | 设备 key 绑定 / 设备证明（Play Integrity / App Attest）     | P2 暂缓                                            | 真实对抗数据 / 合规要求                     |
@@ -63,4 +64,4 @@ owner: lead
 
 ## 6. 相关
 
-[Auth 路线图](./auth) ｜ [客户端 JSSDK 路线图](./client-sdk) ｜ [签名与加密体系](/content/shared/sign) ｜ [架构待办](/content/monorepo/architecture-todo) ｜ [ADR 索引](/content/adr/) ｜ [测试总览](/content/testing/) ｜ [错误码总览](/content/errors/)
+[Auth 路线图](./auth) ｜ [客户端 JSSDK 路线图](./client-sdk) ｜ [日志与可观测 SDK](./logging-sdk) ｜ [轻量错误监控](./error-monitoring) ｜ [签名与加密体系](/content/shared/sign) ｜ [架构待办](/content/monorepo/architecture-todo) ｜ [ADR 索引](/content/adr/) ｜ [测试总览](/content/testing/) ｜ [错误码总览](/content/errors/)

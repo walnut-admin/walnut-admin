@@ -19,7 +19,7 @@ stabilityReason: auth 模块随 v3 会话签名与策略中心演进，页内含
 > **响应签 v3-only**：唯一 `resp-v3`；客户端恒发 `X-Response-Sign-Version: 3` + `X-Nonce`；`auth.response-sign.runtime`（catalog 1.5.0）只保留 `errorShell` / `anonymous` / `signFree` / `extraPaths` 四个非模式扩展；v3 会话共享白名单缺头 fail-closed 40099。
 > `@walnut/sign-sdk` 只暴露 `/protocol` / `/response`；原语与 `exportKey` 归 `@walnut/crypto-sdk`；`@walnut/device-identity-sdk` 已三端收编。
 > **客户端错误码表现**：`@walnut/error-presentation` 已三端接入（40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页）；用户侧行为以 [错误码总览](/content/errors/) 与 [流程总览](/content/flows/) 为准；影像覆盖与未采项见 [影像归档](/content/errors/evidence#gaps)。
-> **语言协商**：`WalnutAcceptLanguageResolver` 已实现——`Accept-Language` 的 BCP47 / 下划线归一到 `zh_CN` / `en_US`，保 q 偏好；`X-Language` / `?xl=` 仍优先。`LanguageMiddleware`（OTP / 欢迎邮件 `req.language`）仍读原始头，`zh-CN` 邮件仍会回退 en_US，属残余。
+> **语言协商**：`WalnutAcceptLanguageResolver` 与 `LanguageMiddleware` 共用 `resolveAcceptLanguage`——`Accept-Language` 的 BCP47 / 下划线 / q 权重归一到 `zh_CN` / `en_US`；`X-Language` / `?xl=` 仍优先（`X-Language` 为 contract 枚举值 `zh_CN` / `en_US` 的显式覆盖）。`LanguageMiddleware` 写出的 `req.language`（OTP / 欢迎邮件 / OAuth 回跳等）因此是 loader 支持的目录名，中文浏览器不再被 `zh-CN` 原始头带到英文邮件。
 >
 > **2026-12-16 注**：2026-12-15 夜间全量审计的变更已同步到本页对应小节（生产准入
 > fail-closed、OAuth / Google 服务自管事务、OTP `adminSignup` 与失败补偿、seed 最小权限矩阵、

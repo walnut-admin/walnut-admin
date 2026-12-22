@@ -28,5 +28,5 @@ owner: frontend
 - 🤩 libphonenumber-js 实现的国际化手机号表单项（`PhoneNumberInput`，文档页尚未编写）
 - 😊 untyper 打字机？star虽少，功能够用，[查看这里](./features/untyper.md)
 - 😇 21st 太酷了！这才是真正的前端，[查看这里](./features/21st.md)
-- 👍 sentry 接入，对于非大型项目来说绝对够用了，[查看这里](./features/sentry.md)
+- 🛠️ 错误监控采用自建轻量方案（规划中），[查看路线图](../roadmap/error-monitoring.md)
 - 😘 animate.css + vue的 transition 封装的组件，见[组件文档](/component/)（`@walnut/ui-motion` 的 Transition 等）

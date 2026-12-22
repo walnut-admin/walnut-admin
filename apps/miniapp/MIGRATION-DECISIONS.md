@@ -11,7 +11,7 @@
 
 ## 迁移完成状态（2026-12-10）
 
-- **批次**：Batch 0–6 已全部提交。D1–D23 全部闭环（D12 按 `MIGRATION-PLAN.md` 的决策摘要
+- **批次**：Batch 0–6 已全部提交。D1–D23 全部闭环（D12 按迁移大纲的决策摘要
   补录在下方）；D24–D28 为后续调研 / 修复 / R1 落地记录 —— D24 待用户拍板，D25–D28 已落地。
 - **L0（无 DevTools，已全绿）**：`wv prepare` / `wv build` / `wv analyze --budget-check`、
   两段 `vue-tsc`、ESLint、纯逻辑 vitest、`test:runtime` headless、主包体积门禁、`pnpm prepush`。
@@ -23,7 +23,7 @@
   `v-bind` 视觉降级（D20，2.5.1 未修，等上游）；headless 是否纳入 `pnpm test`（当前独立
   `test:runtime`）；`@weapp-vite/oxlint` / `@weapp-vite/oxfmt` 的 P2 试点；`wv dev` watch 链路
   尚未纳入 L0/L1 清单。`@walnut/http` 已上收 `platform-any`（ADR 0041），不再是开放项。
-- **验收口径**：实现已完成，验收分层如上；批次判据保留在 `MIGRATION-PLAN.md`，不事后改写。
+- **验收口径**：实现已完成，验收分层如上；批次判据保留在已删除的迁移大纲中（git 历史可查），不事后改写。
 - **L1 回归步骤（本机已配好 DevTools）**：① 微信开发者工具扫码登录，设置 → 安全设置 →
   开启服务端口；② 起后端 `APP_PORT=3300 pnpm dev`（或构建时覆盖基址）；③
   `pnpm --filter @walnut/miniapp test:weapp`（无 DevTools 时整组优雅 skip）；④ DevTools 打开

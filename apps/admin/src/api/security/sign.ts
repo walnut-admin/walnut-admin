@@ -90,14 +90,13 @@ export async function signResetAPI(input: SignResetAPIInput = {}) {
 }
 
 /**
- * sign aes key（v1 响应信封由 device-identity-sdk 用设备私钥解包 + 校验明文）。
- * F6：关闭请求层 40012 自愈（`heal.crypto:false`）——通用恢复的 sendRsaPubKeyToServer → registerKey
- * 会排在当前 ensureSigningMaterial 任务之后（`/aes-key` 在该任务内发出）→ 自等待 20s 超时；
- * 40012 改由 `app-security.getSignAesKey()` 在 SDK 队列外做一次「重登记当前公钥 → 重取」。
+ * sign aes key（v1 信封由 device-identity-sdk 用设备私钥解包 + 校验明文）。
+ * F6：`heal.crypto:false` 防请求层 registerKey 排队自等待；40012 归 `getSignAesKey` 队列外重登记后重取。
+ * 本请求静默（`notify:'none'`）：40012 是自愈前的一次失败，避免自愈成功后残留 toast；错误仍原样抛给上层。
  */
 export async function signAesKeyAPI() {
   return await getAppAxios().post<SecuritySignAesKey>({
     url: SecurityRoutes.SIGN_AES_KEY satisfies ApiPath,
-    _walnut: { policy: { heal: { crypto: false } } },
+    _walnut: { policy: { heal: { crypto: false }, notify: 'none' } },
   })
 }

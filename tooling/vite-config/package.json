@@ -22,7 +22,6 @@
     "@iconify/types": "catalog:",
     "@iconify/utils": "catalog:",
     "@julr/vite-plugin-validate-env": "catalog:",
-    "@sentry/vite-plugin": "catalog:",
     "@standard-schema/spec": "catalog:",
     "@vitejs/plugin-legacy": "catalog:",
     "@vitejs/plugin-vue": "catalog:",

@@ -1,4 +1,10 @@
-import type { CapPort, DeviceResetPort, EffectPorts, StepUpPort } from '@walnut/request/types'
+import type {
+  CapPort,
+  DeviceResetPort,
+  EffectPorts,
+  SessionExpiredEvent,
+  StepUpPort,
+} from '@walnut/request/types'
 import { removeCurrentPageRequests } from '@walnut/http/adapters/cancel'
 import { useAppMsgError } from '@/hooks/component/useMessage'
 import { useAppNotiError } from '@/hooks/component/useNoti'
@@ -101,6 +107,38 @@ export function createAdminDeviceResetPort(): DeviceResetPort {
 }
 
 /**
+ * 终态表现落点（`onSessionExpired` 与迟到的 `onStaleSessionEnd` 共用）：
+ * 40102 + revokeReason:'deviceBanned' → 设备封禁页；其余登录页 once 终态 → 一次性原因 banner。
+ * 不 toast、不调 signout API（是否清态由调用路径决定）。
+ */
+async function applySessionEndPresentation(
+  { code, meta }: SessionExpiredEvent,
+  options: { stale?: boolean } = {},
+): Promise<void> {
+  const presentation = resolveSessionEndPresentation(code, meta)
+  if (presentation.kind === 'none') return
+
+  if (presentation.kind === 'device') {
+    // 40102 + revokeReason:'deviceBanned'（refresh 先于 DeviceGuard 命中）→ 设备封禁页。
+    await showDevicePage({
+      page: presentation.page,
+      code: presentation.code,
+      deviceIdMasked: maskDeviceId(useAppStoreGeoIP().getDeviceId),
+    })
+    return
+  }
+
+  // 迟到路径只保留「具体原因」：40102 无 revokeReason（手动登出 / 自然过期）映射 generic，
+  // 不能在登录页凭空多出「会话已结束」，更不能把 FORCE_QUIT 的通用强制下线提示换成 generic。
+  // 具体原因（userKickOther / credentialChanged / duplicateAuth…）仍覆盖通用 forceQuit 提示。
+  if (options.stale === true && presentation.notice.reason === 'generic') return
+
+  // 登录页一次性原因 banner：40102 各 revokeReason / 40109 / 40121 / 40123 / 40124 / 40127。
+  // 旧 duplicate-auth / session-key-revoked warning toast 由 banner 取代（不重复提示）。
+  rememberLoginNotice(loginNoticeFromSessionEnd(presentation.notice))
+}
+
+/**
  * admin typed effects：表现策略不写在 admin —— `onForbidden` / `onSessionExpired` /
  * `onAccountLocked` / CAP 回退都经 `./error-presentation.ts` 消费集中表（actions/page/
  * notAllowedType/tags/copy/severity/once）；文案与路由名仍留在 admin。
@@ -119,24 +157,11 @@ export function createAdminEffectPorts(): EffectPorts {
       useAppMsgError(text)
     },
 
-    onSessionExpired: async ({ code, meta }) => {
-      const presentation = resolveSessionEndPresentation(code, meta)
-      if (presentation.kind === 'none') return
+    onSessionExpired: applySessionEndPresentation,
 
-      if (presentation.kind === 'device') {
-        // 40102 + revokeReason:'deviceBanned'（refresh 先于 DeviceGuard 命中）→ 设备封禁页。
-        await showDevicePage({
-          page: presentation.page,
-          code: presentation.code,
-          deviceIdMasked: maskDeviceId(useAppStoreGeoIP().getDeviceId),
-        })
-        return
-      }
-
-      // 登录页一次性原因 banner：40102 各 revokeReason / 40109 / 40121 / 40123 / 40124 / 40127。
-      // 旧 duplicate-auth / session-key-revoked warning toast 由 banner 取代（不重复提示）。
-      rememberLoginNotice(loginNoticeFromSessionEnd(presentation.notice))
-    },
+    // F5：迟到的终态响应（40102 + revokeReason 在 FORCE_QUIT 清 AT 之后才到 → stale 守卫跳过
+    // endSession/onSessionExpired）。只保留具体原因（或设备页），不再清态/不 toast。
+    onStaleSessionEnd: (input) => applySessionEndPresentation(input, { stale: true }),
 
     onMfaRequired: async () => {
       useAppStoreRoute().addDynamicAuthRoute(mainoutMfaRequiredRoute)

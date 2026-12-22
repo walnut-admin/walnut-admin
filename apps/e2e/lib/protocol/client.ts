@@ -268,6 +268,19 @@ export class WalnutProtocolClient {
     this.sessionKeyRecord = null
   }
 
+  /**
+   * 立即登记当前会话的 sk1（幂等）：对齐真实客户端登录 / MFA 后 `prepareAdminSessionKeyAfterAuth` 的时机。
+   * 协议客户端是懒登记；若首个请求在「已锁屏」后才发，`GET /auth/session-key/status` 会被 LockGuard
+   * 40118 拒 → ensure 失败回退 v3-pre → 已认证非 pending 请求 40126（J1 otherDevice 退避期 unlock）。
+   */
+  async ensureSessionKeyRegistered(): Promise<boolean> {
+    const token = this.auth?.accessToken
+    if (token === undefined || token === '') return false
+    const claims = readAccessTokenClaims(token)
+    if (claims === null || claims.sid === null || claims.userId === null) return false
+    return (await this.ensureSessionKey(claims.sid, claims.userId)) !== null
+  }
+
   /** 设备级 pre-auth key（pk1）：bootstrap 时懒生成；v3-pre 请求用。 */
   private getPreAuthKey(): ProtocolP256Key {
     this.preAuthKey ??= createProtocolP256Key('preauth')

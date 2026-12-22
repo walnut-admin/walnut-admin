@@ -116,11 +116,6 @@ owner: frontend
    - 功能：在生产环境下禁用浏览器的开发者工具，增加应用安全性。
    - 配置：通过环境变量 `VITE_BUILD_DISABLE_BROWSER_DEVTOOL` 控制是否启用（设为true即禁用）。
 
-9. [sentry]（错误上报插件）：
-   - 功能：将项目运行时的错误上报到Sentry平台，帮助开发者及时发现并定位问题。
-   - 配置：需在Sentry平台创建项目并获取一系列配置项，例如dsn/org/project/authToken
-   - 注意：authToken是涉密的配置，这种东西就不要随便上传到公开的仓库中了。
-
 ## 五、PWA 插件（已不在仓库中）
 
 项目**不包含** `vite-plugin-pwa`：依赖与插件配置都不存在，`tooling/vite-config/src/plugins/index.ts`
@@ -152,7 +147,6 @@ owner: frontend
 [vite-plugin-banner]: https://github.com/chengpeiquan/vite-plugin-banner
 [vite-bundle-analyzer]: https://github.com/nonzzz/vite-bundle-analyzer
 [disable-devtool]: https://github.com/theajack/disable-devtool
-[sentry]: https://sentry.io
 [vite-plugin-pwa]: https://github.com/vite-pwa/vite-plugin-pwa
 [YouTube]: https://www.youtube.com/
 [PWA]: https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps

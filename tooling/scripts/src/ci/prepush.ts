@@ -193,6 +193,12 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: '活文档正文里引用的包名与仓库路径必须真实存在。VitePress 内置只查 markdown 链接语法，反引号里的引用它看不见。',
   },
   {
+    id: 'docs-home',
+    label: '文档之家校验（站外 Markdown 只能豁免或登记待迁移）',
+    argv: ['lint:docs-home'],
+    why: '文档站是唯一产品文档真源。站外只允许工具必需的豁免文件与有明确去向的待迁移清单；新散落的产品 / 测试 / 迁移 Markdown 会在这里被拦下，避免再出现两套互相漂移的手册。',
+  },
+  {
     id: 'adr',
     label: 'ADR 形态校验（编号 / 状态 / 小节）',
     argv: ['lint:adr'],
@@ -221,6 +227,18 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     label: '注释与常驻文档里不许有 emoji（跨所有被跟踪文本文件）',
     argv: ['lint:emoji'],
     why: 'emoji 在非 UTF-8 代码页的终端里**必然**显示成乱码（中文有稳定双字节表示、emoji 没有：`⚠️` 是基础字符 + 变体选择符，`🚀` 之类更是代理对），也会污染 diff 与日志。ESLint 那条本地规则只覆盖 ESLint 能 lint 的文件，`.github/workflows/*.yml` / `.gitignore` / `cliff.toml` / `deploy/nginx/*.conf` / `lefthook.yml` 全在覆盖面之外（实测漏掉过 20 处），所以用一段跨文件类型的门禁兜住；常驻上下文文档走更严的一档（任意位置，不只注释）。',
+  },
+  {
+    id: 'encoding',
+    label: '文本编码完整性（非法 UTF-8 / BOM / U+FFFD / mojibake）',
+    argv: ['lint:encoding'],
+    why: 'PowerShell 管道 / 重定向会把 UTF-8 中文写成 GBK / Latin-1 乱码或 UTF-16，提交后 diff、检索与终端显示都会坏。这类损坏不报错，也不会被 lint / 测试发现；按字节扫 tracked ∪ untracked 文本文件，push 之前就能拦住（未跟踪的新文件也扫）。',
+  },
+  {
+    id: 'evidence',
+    label: '验证证据覆盖（错误码矩阵 / 媒体引用与孤儿 / 策略键 / Guard）',
+    argv: ['lint:evidence'],
+    why: '验证证据矩阵与 docs 实际引用会随迭代漂移：新增错误码 / 策略族 / guard 文件不更新 TSV 与矩阵、截图没链进 docs、补链后状态仍写 index-only，lint 与测试全都发现不了。push 前机械对账，防止「文档说有证据」与仓库实际不一致。',
   },
   {
     id: 'no-npx',

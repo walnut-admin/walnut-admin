@@ -91,9 +91,9 @@ describe('本地 CI 步骤表（LOCAL_CI_STEPS）—— 表本身', () => {
     expect(step && 'argv' in step ? step.argv : []).toContain('--force')
   })
 
-  it('build-admin 注入 VITE_BUILD_SENTRY=false：本地不向 Sentry 上传 sourcemap', () => {
+  it('build-admin 不注入额外 env：本地与 CI 构建环境同源', () => {
     const step = LOCAL_CI_STEPS.find((item) => item.id === 'build-admin')
-    expect(step?.env?.VITE_BUILD_SENTRY).toBe('false')
+    expect(step?.env, 'build-admin 不应再有本地专属环境变量').toBeUndefined()
   })
 
   it('worker-smoke 是**自定义**步骤（它不是任何 pnpm 脚本，别改成 argv 蒙过去）', () => {
@@ -126,11 +126,9 @@ describe('步骤环境变量：叠加在 process.env 上，不是替换（替换
   })
 
   it('声明了 env 时保留 base 的键，且 extra 覆盖同名键', () => {
-    expect(
-      stepEnv({ VITE_BUILD_SENTRY: 'false' }, { PATH: '/usr/bin', VITE_BUILD_SENTRY: 'true' }),
-    ).toEqual({
+    expect(stepEnv({ DEMO_FLAG: 'false' }, { PATH: '/usr/bin', DEMO_FLAG: 'true' })).toEqual({
       PATH: '/usr/bin',
-      VITE_BUILD_SENTRY: 'false',
+      DEMO_FLAG: 'false',
     })
   })
 })

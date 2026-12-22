@@ -1,0 +1,727 @@
+{
+  "generatedAt": "2026-12-22T17:00:00+08:00",
+  "note": "8–15 个最高 ROI 录屏建议。P0=本轮应做（现有 harness 可复用、直接补最大缺口）；P1=次优先；P2=有余力再做。end 表示主拍端。",
+  "summary": {
+    "total": 15,
+    "byPriority": {
+      "P0": 7,
+      "P1": 5,
+      "P2": 3
+    },
+    "byEnd": {
+      "web": 8,
+      "desktop": 1,
+      "web + miniapp": 1,
+      "web + API probe": 2,
+      "web(+mobile/miniapp 扫码)": 1,
+      "miniapp": 1,
+      "mobile": 1
+    }
+  },
+  "videos": [
+    {
+      "id": "V-01",
+      "priority": "P0",
+      "title": "Policy Center 5 tab 写→生效→回滚（catalog / revisions / modes / exceptions / simulate）",
+      "end": "web",
+      "recorder": "Playwright recordVideo（新建 context，1440×900）+ 现有 media spec 模板；ffmpeg 转 H.264",
+      "durationSec": "75–110",
+      "whyVideo": "5 个 tab 的状态机、revision diff、observe 生效窗口、simulate before/after、rollback 后有效值恢复——静态图无法证明因果与顺序；40003 乐观锁冲突需要双标签竞态。",
+      "policies": [
+        "auth.cleanup.retention",
+        "auth.observation.thresholds",
+        "auth.risk.thresholds",
+        "auth.session.runtime",
+        "auth.event-bus.tunables",
+        "auth.admission-overrides",
+        "auth.client-policy",
+        "auth.response-sign.runtime（catalog 行）"
+      ],
+      "guards": [
+        "WalnutAdminGuardAuthorization (permission/role)",
+        "WalnutAdminGuardSensitive (40119)",
+        "PolicyCenterService revision/rollback/simulate",
+        "AuthClientPolicyAdminService（client-policy 写路径）"
+      ],
+      "codes": [40003, 40119, 40105, 40106, 40099],
+      "preconditions": [
+        "root 账号 + TOTP（策略写/回滚需权限）",
+        "隔离栈 + 记录 5 个 preview family 原值/hash，finally 回滚",
+        "可写测试值：如 auth.risk.thresholds.failedLoginThreshold 调 1 档",
+        "前置：当前 catalog 1.5.0 / 37 descriptors / 44 rows（用 API 校验）"
+      ],
+      "steps": [
+        "进入 /system/policy-center → 策略目录：展示 37 descriptors / 44 rows（含 8 个 auth.client-policy 行）→ 按 boundary/source 分组",
+        "打开可写 preview family 的编辑器 → 保存 → toast 成功 → 目录/有效值变化",
+        "切到「历史」看 revision diff（before/after/changedFields）",
+        "切到「模式」：把该 family 设 observe + 到期时间 → 观察 observe 不生效（would_apply）→ 再改回 enforce",
+        "切到「仿真」运行 simulate → summary total/changed/allowedBefore/After + samples",
+        "切到「例外」查看 auth.admission-overrides 到期；切回「历史」执行 rollback → 验证 effective 值/模式恢复原值（记录 hashes）",
+        "（可选）双标签同时编辑同 family → 第二个保存 40003 toast"
+      ],
+      "redaction": [
+        "TOTP/口令不入帧",
+        "隐藏「演示凭据」弹层；账号邮箱打码",
+        "不录 cookie/token；operatorId/name 用测试账号或遮挡",
+        "revision reason 不写真实 PII"
+      ],
+      "harness": [
+        "新 spec：apps/e2e/tests/media/round16-policy-center.spec.ts（借用 round13-media-final.spec.ts 的 PATCH app-settings root 协议客户端模式）",
+        "API 对照：apps/server/apps/api/test/api/system/policy-center/policy-center-api.api-spec.ts（revision/rollback/simulate 已验证）",
+        "admin 单测：apps/admin/src/views/system/policy-center/__tests__/policy-center.test.ts（配合定位）"
+      ],
+      "evidenceBefore": "round5 W4/W5/D4/D5（v1.3.0、43 行/36 descriptors，stale）+ round5 3 视频片段 + round3/round7 archive；v3-only 后无画面",
+      "fills": [
+        "37 个策略族的当前有效值/编辑/模式/例外/回滚/仿真画面",
+        "5 个 preview 模式行 + revisions/rollback 首次 docs 证据",
+        "response-sign.runtime 首个视觉证据",
+        "40003 双标签冲突真实路径"
+      ],
+      "feasibility": "高（UI/API 均就绪；只差隔离栈与 root）",
+      "risks": ["策略写操作必须 finally 回滚并核对 hash", "TOTP 不可露帧"]
+    },
+    {
+      "id": "V-02",
+      "priority": "P0",
+      "title": "v3 自愈与失败面：40125 no_session_key → heal → 40128 → 40126 → 40113 → 40099 篡改/缺响应签 → 40127 终态",
+      "end": "web",
+      "recorder": "Playwright recordVideo（沿用 round14-media-v3.spec.ts 断言点）",
+      "durationSec": "60–90",
+      "whyVideo": "自愈链是「失败 → 客户端重签/重登记 → 重放 20000」的时序；单张终态截图不能证明中间没有 toast/登出；40099 是传输中被篡改的真实验签失败。",
+      "policies": [
+        "auth.response-sign.runtime",
+        "auth.session.runtime",
+        "auth.client-policy（admin-web v3 会话）"
+      ],
+      "guards": [
+        "WalnutAdminGuardSign（版本门 + v3/v3-pre 分派）",
+        "sign-v3.verifier / sign-v3-preauth.verifier",
+        "ResponseSignInterceptor（40099）",
+        "JwtAccessGuard（40101/40120）"
+      ],
+      "codes": [40099, 40112, 40113, 40120, 40125, 40126, 40127, 40128, 40129],
+      "preconditions": [
+        "当前 HEAD v3-only 构建的 admin + server（stage stack 3001/4173）",
+        "admin 账号 + TOTP；测试 Redis 可删 sessionKeys/重置 sk1",
+        "probe-v3-errors.ts 35 场景可作对照"
+      ],
+      "steps": [
+        "登录（v3 / sk1）→ MFA → 首页",
+        "删 sessionKeys → 触发 40125 no_session_key → heal/reconcile/register → 重放 20000（toast 不出现/不登出）",
+        "登记 challenge 注入不存在 id → 40128 challenge_invalid → 真实 toast 图",
+        "再次删 pk1 → v3-pre 40125 → 重登记 → 登录 20000",
+        "篡改 X-Sign → 40126 → 自动重签 → 20000；时间戳越窗 → 40113 → 重签",
+        "代理篡改 /system/user/lock/read 响应 body 与去掉 X-Response-Sign → 客户端 40099 响应完整性 toast",
+        "sessionKeys.state=revoked → 40127 → 登录页一次性 banner"
+      ],
+      "redaction": [
+        "不录 token/完整 deviceId/私钥",
+        "kid 仅前 8 位；X-Sign 值不可读",
+        "sessionKeys 仅公开密钥材料；不展示 sessionKey 私有值"
+      ],
+      "harness": [
+        "apps/e2e/tests/media/round14-media-v3.spec.ts（6 tests）",
+        "apps/e2e/scripts/round14-v3/probe-v3-errors.ts（35/35）",
+        "apps/e2e/scripts/round14-v3/curate-v3-evidence.ts（策展/哈希）",
+        "round12 e2e/v3-full/harness/v3-refresh.spec.ts（refresh 轮换）"
+      ],
+      "evidenceBefore": "round14 v3 真图 6 张已嵌 + 5 个 capture JSON（其中 4 个未嵌 docs）+ probe；40112/40113/40120/40125/40126 无 docs 嵌入证据",
+      "fills": [
+        "v3 自愈全链路视频（当前 0 条 v3 视频）",
+        "index-only 的 40099/40112/40113/40120/40125/40126 证据上 docs"
+      ],
+      "feasibility": "高（spec 已存在）",
+      "risks": ["Redis 删除操作仅测试栈；注意 F-V3-1 已修复行为，不要用旧断言"]
+    },
+    {
+      "id": "V-03",
+      "priority": "P0",
+      "title": "Desktop（Electron 当前构建）全链路 + 本机桌面端一键登录 / loopback / 原生确认",
+      "end": "desktop",
+      "recorder": "ffmpeg gdigrab 区域录制（SetForegroundWindow + 固定 offset/size）；或 CDP + 截图序列；沿用 round5 desktop-record.mjs",
+      "durationSec": "60–90",
+      "whyVideo": "Desktop 逐码直采 = 0；现有 docs 只有 2 张 Electron flow 图（round12）；「Web+Desktop 共用构建」是假设不是实测；loopback 跨端确认/一键登录是原生窗口流程。",
+      "policies": [
+        "app.auth.deviceLogin",
+        "auth.client-policy（admin-desktop 行）",
+        "auth.login-channel-policy",
+        "auth.response-sign.runtime"
+      ],
+      "guards": [
+        "WalnutAdminGuardSecurity（@walnut/desktop UA 分支）",
+        "WalnutAdminGuardDevice",
+        "WalnutAdminGuardRealm（admin-desktop ct）",
+        "WalnutAdminGuardSign（sk1）",
+        "WalnutAdminGuardMfa",
+        "WalnutAdminGuardLock"
+      ],
+      "codes": [
+        40060, 40061, 40062, 40063, 40064, 40065, 40066, 40109, 40605, 40606, 40607, 40099, 40127
+      ],
+      "preconditions": [
+        "用 HEAD 重建 desktop win-unpacked（当前 release 0.2.8 / 2026-12-20，与 HEAD 不一致；或明确标注使用旧构建）",
+        "隔离 user-data-dir / APPDATA / LOCALAPPDATA；CDP 9345；loopback 端口",
+        "root 开启 app.auth.deviceLogin 并采后恢复"
+      ],
+      "steps": [
+        "启动 win-unpacked（或安装版）→ 登录页 UA 走第一方桌面分支（不 40602）→ OPAQUE 登录 → MFA TOTP → 首页",
+        "进入策略中心（可选：与 V-01 合拍）",
+        "Web 发起「使用本机桌面端登录」→ Electron 原生确认框 → 确认 → Web 获取真票 → 首页（QR/device-login 跨端成功）",
+        "device intent 错误态注入/真实触发 40060–40066、40109（或复用 Web 发起端 + 桌面确认）",
+        "（可选）注销重登 + 40607 设备封禁/40127 终态『desktop direct』画面"
+      ],
+      "redaction": [
+        "TOTP 掩码；「演示凭据」弹层遮挡",
+        "无 token/cookie/完整 deviceId",
+        "录屏只含目标窗口区域（逐帧核对，防其他窗口入镜）"
+      ],
+      "harness": [
+        "verification-artifacts/2026-12-19-round5/video/scripts/desktop-record.mjs + launch-desktop.ps1（gdigrab 区域 + SetForegroundWindow）",
+        "verification-artifacts/2026-12-21-round12/e2e/v3-full/tools/desktop-v3-e2e.mjs（真 Electron + 真实 v3 登录，6 张截图/摘要）",
+        "apps/e2e/tests/journey/device-login.spec.ts（Web 发起 + 桌面确认/拒绝 40062）"
+      ],
+      "evidenceBefore": "docs：2 张 desktop-shell flow 图（round12）+ round5 D1–D5（NSIS 安装版，旧）；archive：round12 desktop 6 张 + round3/7 policy 图；逐码直采 0",
+      "fills": [
+        "Desktop 逐码直采缺口",
+        "Desktop UA 分支、loopback 原生确认、device-login 40060–40066/40109 的视频",
+        "Desktop 当前构建（HEAD）证据"
+      ],
+      "feasibility": "中（需重建 desktop / 录制窗口；gdigrab 要核对区域）",
+      "risks": [
+        "desktop release 构建旧，必须重建或明确 as-of",
+        "gdigrab 不可按窗口标题，只能坐标区域"
+      ]
+    },
+    {
+      "id": "V-04",
+      "priority": "P0",
+      "title": "CAP 真链路：40116 交互弹窗 → 求解重放 → 40117 刷新失败回退 → 40111 形态非法",
+      "end": "web",
+      "recorder": "Playwright recordVideo（1280×800）；CAP widget 交互放慢节奏",
+      "durationSec": "45–75",
+      "whyVideo": "CAP widget 求解 + shouldChallenge/refresh 分流 + 同请求重放是一个连续交互；40116/40117 截图是静态弹窗，不能证明「求解后带新 token 重放 20000」。",
+      "policies": [
+        "app.global.capjs.config",
+        "auth.client-policy（requireCap / 端级档位）",
+        "app.global.browserWhiteList（基础放行）"
+      ],
+      "guards": [
+        "WalnutAdminGuardCap（token 缺失/畸形/无效/缓存/hdr 回落）",
+        "WalnutAdminGuardRisk（recommendation → shouldChallenge）"
+      ],
+      "codes": [40116, 40117, 40111, 40667],
+      "preconditions": [
+        "default 栈可清 CAP 凭据/风险缓存",
+        "首次登录新设备（DEVICE_NEW）触发 CAP 强制态",
+        "风险/设备缓存可控（复用 risk/cap.spec 的清理 helper）"
+      ],
+      "steps": [
+        "清 CAP 凭据（保留已处理风险标记）→ 导航 → 40116 → cap-widget 弹出 → 点击/求解 → 同请求重放 20000",
+        "低风险设备清 CAP 凭据 → 40117（shouldChallenge=false）→ 无感刷新失败 → 回退交互 cap-widget → 求解 → 20000",
+        "伪造合法签名但非 cap.js 形态 token → 40111 → 换真 token 20000",
+        "（可选）无 deviceId 命中敏感端点 → 40667 真降级（API 侧构造）"
+      ],
+      "redaction": ["CAP token / cookie 不入帧", "TOTP/口令掩码", "不显示完整请求头与设备号"],
+      "harness": [
+        "apps/e2e/tests/risk/cap.spec.ts（U13/U13b，post-auth 40116/40111 真触发）",
+        "apps/e2e/tests/media/round13-media-expansion.spec.ts / round13-media-final.spec.ts（清 CAP 凭据 + 40117 回退注入）",
+        "guard-matrix.api-spec.ts（CAP 强制态 40116/40117/40111 服务端断言）"
+      ],
+      "evidenceBefore": "docs：40116/40117 真采弹窗图、40111 页面渲染 + probe；无视频",
+      "fills": ["CAP 求解→重放闭环录屏", "40111/40117 真链路"],
+      "feasibility": "高（spec/helper 都齐）",
+      "risks": ["CAP 求解时间/抖动，录屏节奏要放慢；token 不入帧"]
+    },
+    {
+      "id": "V-05",
+      "priority": "P1",
+      "title": "40119 step-up 双端：Web 解绑安全邮箱 VerifyAuth + miniapp 改密 step-up（一次性 ticket 重放）",
+      "end": "web + miniapp",
+      "recorder": "Web：Playwright recordVideo；miniapp：ffmpeg gdigrab 窗口区域 / 截图序列",
+      "durationSec": "45–70",
+      "whyVideo": "弹窗/页面 → TOTP → 带 X-Sign-Ticket 自动重放 → 原操作成功，是一次性票据的时序证明；静态图只看到弹窗。",
+      "policies": [
+        "auth.client-policy（requireMfa / step-up）",
+        "app.auth.mfa",
+        "auth.risk.thresholds（step-up level）"
+      ],
+      "guards": [
+        "WalnutAdminGuardSensitive / assertSensitiveTicket",
+        "WalnutAdminGuardSensitiveTarget（对照：root 受保护目标）",
+        "WalnutAdminGuardMfa"
+      ],
+      "codes": [40119, 40000, 40115],
+      "preconditions": [
+        "admin root 已绑安全邮箱 + TOTP；测试邮箱可收码",
+        "miniapp：已登录会话，进入改密页 → 40119 → pages/step-up"
+      ],
+      "steps": [
+        "Web：安全设置 → 解绑安全邮箱 → 40119 → VerifyAuth 弹窗 → TOTP → 自动重放原请求 → 解绑成功",
+        "Web 负对照：验证码错 → 弹窗不关、请求不放行 → 改对后恢复",
+        "miniapp：改密提交 → 40119 → step-up 页 → 验证 → 重放完成（截图后取消也可）",
+        "（可选）OTP-only 无可用方式 + 无效 reauth → 40000"
+      ],
+      "redaction": [
+        "邮箱/手机打码；邮件验证码不入帧、不留日志",
+        "TOTP 圆点/掩码；X-Sign-Ticket 不展示",
+        "账号名遮挡"
+      ],
+      "harness": [
+        "apps/e2e/tests/risk/sensitive-verify.spec.ts（S1/S2 真实 40119 弹窗 + 重放 + 负对照）",
+        "apps/e2e/tests/media/round13-media.spec.ts（40119 VerifyAuth 真采）",
+        "apps/e2e/scripts/round13-media/capture-miniapp.ts（40119 pages/step-up）"
+      ],
+      "evidenceBefore": "docs：Web 40119 弹窗图 + miniapp 40119 step-up 图（均真采）；无视频；mobile 40119 无 UI 入口",
+      "fills": ["40119 视频首次", "step-up 一次性/负对照语义"],
+      "feasibility": "高（Web）；中（miniapp）",
+      "risks": ["改密/解绑会改测试数据，需隔离账号 finally 复原"]
+    },
+    {
+      "id": "V-06",
+      "priority": "P1",
+      "title": "root 操作受保护目标 → sensitive-target step-up（40119）→ ticket 重放成功",
+      "end": "web",
+      "recorder": "Playwright recordVideo + API/DB 断言",
+      "durationSec": "40–60",
+      "whyVideo": "sensitive-target guard 目前只有 15 个单测；无 API/E2E/文档证据。静态图无法证明「仅 root + 受保护目标 + 禁用操作」触发，以及审计字段。",
+      "policies": ["app.functional.role（root）", "auth.client-policy", "auth.risk.thresholds"],
+      "guards": [
+        "WalnutAdminGuardSensitiveTarget（onlyWhenDisabling / 自操作放行 / 非 root 放行 / 非受保护目标放行）",
+        "DataScopeService.isRootActor / isProtectedTargetUser"
+      ],
+      "codes": [40119, 40105],
+      "preconditions": [
+        "root 账号 + TOTP；受保护目标用户（确认 seed：root/受保护 admin 账号）",
+        "普通 admin 账号作负对照（40105 或放行）",
+        "隔离栈 + 还原启用状态"
+      ],
+      "steps": [
+        "root 在用户管理禁用受保护目标 → 40119（meta: challengeId/operationType/availableMethods）",
+        "VerifyAuth/TOTP → ticket → 重放 PUT → 成功禁用 + 审计 admin_sensitive 行",
+        "负对照 1：self 操作 → 直接放行；负对照 2：非 root → 不触发 step-up",
+        "负对照 3：普通目标 → 不触发；onlyWhenDisabling：status=true 更新 → 不触发"
+      ],
+      "redaction": ["用户标识/邮箱打码；不展示 ticket/审计原文中的敏感信息", "TOTP 掩码"],
+      "harness": [
+        "apps/server/libs/guards/src/guards/__tests__/sensitive-target.guard.spec.ts（15 单测作为断言蓝本）",
+        "新 spec：apps/e2e/tests/risk/sensitive-target.spec.ts（参考 sensitive-verify.spec.ts）",
+        "API：sensitive-ticket helper（apps/server/apps/api/test/api/helpers/sensitive-ticket.ts）"
+      ],
+      "evidenceBefore": "仅 15 个单测；无 docs/API/E2E 证据（完全未覆盖）",
+      "fills": ["sensitive-target 全分支：从 unit-only 到 docs+E2E", "40119 第三类真实入口"],
+      "feasibility": "中（需确认受保护目标 seed 与路由）",
+      "risks": ["需先找到受保护目标用户；写操作要还原"]
+    },
+    {
+      "id": "V-07",
+      "priority": "P1",
+      "title": "多标签 40102 轮换 + 终态 5 码 banner（真实 socket force:quit：40109/40121/40123/40124/40127）",
+      "end": "web",
+      "recorder": "Playwright recordVideo（双 context/双 tab 合成或同屏并排）",
+      "durationSec": "60–90",
+      "whyVideo": "多标签同时请求的 refresh 轮换竞态（40102 rotate）和 socket force:quit 与 banner 的竞态只在时间序列里出现；5 张 banner 图是注入响应，不能证明真实 socket 下不被覆盖。",
+      "policies": [
+        "app.global.forceQuit.config（12 个 reason 策略）",
+        "auth.session.runtime",
+        "auth.client-policy（allowConcurrent/maxSessions/onNewLogin/replaceScope）"
+      ],
+      "guards": [
+        "JwtAccessGuard（40101/40123/40124）",
+        "AuthRefreshEntryGuard",
+        "AuthRequestOriginGuard",
+        "Socket force-quit（服务端）"
+      ],
+      "codes": [40102, 40109, 40121, 40123, 40124, 40127],
+      "preconditions": [
+        "真实 socket.io 连接（不 stub）",
+        "两个标签页 / 两个设备上下文；受控 DB 状态（rt 轮换/revoked）",
+        "可触发 force:quit（管理员踢人/重置口令）"
+      ],
+      "steps": [
+        "双标签同时发 refresh → 观察 40102 rotate 竞态与处理（不误登出/按策略）",
+        "已登录 → 管理员踢另一台设备 → 被踢端收到 force:quit → 登录页一次性 banner（40109/40121 任一）",
+        "构造 session 绝对过期（40123）/旧 RT 重放（40124）/key revoked（40127）→ 真实终态 banner",
+        "验证 40102 + deviceBanned → 设备页；以及 40102 forceQuitOnline 服务端主动 banner"
+      ],
+      "redaction": ["不录 token/socket 认证载荷/refresh jti", "deviceId 打码", "TOTP 掩码"],
+      "harness": [
+        "apps/e2e/tests/media/round13-media-final.spec.ts（真实 socket 重采 5 码）",
+        "apps/e2e/tests/media/round13-media.spec.ts（40102 原因 banner；多标签）",
+        "apps/e2e/tests/journey/force-quit.spec.ts（J5 管理员重置口令 → FORCE_QUIT）",
+        "round12 e2e/v3-full/harness/v3-refresh.spec.ts（refresh 轮换）"
+      ],
+      "evidenceBefore": "docs：5 张 banner 图（injected 响应 + 真实 socket 日志）+ 40102 原因图；无视频；40102 rotate 真竞态未纳入 UI 用例",
+      "fills": ["多标签/socket 真实竞态录屏", "40102 forceQuitOnline 服务端主动 banner"],
+      "feasibility": "中（双标签 + 真实 socket 时序控制）",
+      "risks": ["flake：需等待 socket 连接与明确时钟；旧轮次已遇 F5 问题"]
+    },
+    {
+      "id": "V-08",
+      "priority": "P1",
+      "title": "MFA 首次绑定 → 40114 /mfa-required → TOTP + 备用码 → 40115 → 首页",
+      "end": "web",
+      "recorder": "Playwright recordVideo",
+      "durationSec": "45–70",
+      "whyVideo": "首次绑定含二维码/TOTP/10 个备用码展示；40114 的落点与 40115 的再验证是两阶段；静态图无法证明「绑定后已验证缓存写入」。",
+      "policies": [
+        "app.auth.mfa",
+        "auth.client-policy（requireMfa / requireMfaSetup）",
+        "auth.realm-policy"
+      ],
+      "guards": [
+        "WalnutAdminGuardMFA（setup 闸门 P5 先于 payload P6；设备+sid 缓存）",
+        "AuthPolicyService.evaluateMfa"
+      ],
+      "codes": [40114, 40115],
+      "preconditions": [
+        "新建无 MFA 账号（admin 或 app realm）",
+        "隔离 DB；finally 删除该用户/TOTP 行",
+        "测试 TOTP secret 仅内存"
+      ],
+      "steps": [
+        "新用户登录 → 40114 → /mfa-required → 显示 QR/密钥 → 输入 TOTP → 备用码页 → 完成",
+        "清 AUTH:MFA:VERIFIED 缓存 → 下一次受保护请求 40115 → /mfa-verified → TOTP → 首页",
+        "（可选）另一设备使用备用码 → 一次性消费"
+      ],
+      "redaction": ["TOTP secret/二维码不入帧（打码）；备用码遮挡", "账号邮箱打码；不显示密码"],
+      "harness": [
+        "apps/e2e/tests/journey/mfa-totp-bind.spec.ts（J10 新用户强制绑定）",
+        "apps/e2e/tests/risk/auth-matrix.spec.ts（M1–M4 40114/40115/备用码/解绑）",
+        "apps/e2e/tests/media/round13-media-expansion.spec.ts（40114/40115 真采）"
+      ],
+      "evidenceBefore": "docs：Web 40114 /mfa-required、40115 /mfa-verified 图；miniapp/mobile 40115 图；40114 native 未采",
+      "fills": ["MFA 绑定全流程视频", "40114→40115 双阶段"],
+      "feasibility": "高",
+      "risks": ["首次绑定 QR/secret 敏感需遮挡"]
+    },
+    {
+      "id": "V-09",
+      "priority": "P0",
+      "title": "多端登录入口能力策略：app.auth.{opaque,email,phone,qrcode,deviceLogin} 开关 → 登录页能力变化 + 40122 真实拒绝",
+      "end": "web + API probe",
+      "recorder": "Playwright recordVideo + 同一路真实 HTTP 探针结果字幕/画中画（或 API 响应截图）",
+      "durationSec": "60–90",
+      "whyVideo": "登录入口能力是「策略中心开关 → /auth/capabilities → 登录页 tab 集合」的动态因果；40122 真实拒绝当前无浏览器证据（gallery 自述）；静态图无法证明开关切换。",
+      "policies": [
+        "app.auth.opaque",
+        "app.auth.email",
+        "app.auth.phone",
+        "app.auth.qrcode",
+        "app.auth.deviceLogin",
+        "auth.login-channel-policy",
+        "auth.registration-policy",
+        "auth.carrier-realm-ceiling",
+        "auth.client-policy"
+      ],
+      "guards": [
+        "WalnutAdminGuardRealm（entry/access 40122、40099 malformed）",
+        "AuthOpaqueClientTypeGuard（40122）",
+        "WalnutAdminGuardFunctional（50301）"
+      ],
+      "codes": [40122, 40099, 40137, 50301, 40108],
+      "preconditions": [
+        "root + TOTP（PATCH app-settings / modes 需权限）",
+        "记录并恢复 app.auth.* 原值；隔离栈",
+        "真实 HTTP 探针（v3 签名客户端，参考 round14-v3 probe）"
+      ],
+      "steps": [
+        "基线：/auth/capabilities 与登录页 tab（opaque/email/phone；qrcode/deviceLogin 关闭）",
+        "Policy Center PATCH app.auth.qrcode=1 → 刷新 → 出现扫码 tab；再关闭 → 消失；deviceLogin 同法",
+        "PATCH app.auth.opaque 或 email 关闭 → 登录页能力消失 / 对应入口 50301",
+        "真实 40122：用 miniapp 声明打 admin-only 登录入口（或 admin-web 打 app-only）→ 40122 受控响应；再用非法 x-client-type → 40099",
+        "finally 恢复全部开关；记录恢复后的 capabilities hash"
+      ],
+      "redaction": ["不展示完整响应头/签名；token 不入帧", "TOTP/口令掩码；策略值可展示（非密）"],
+      "harness": [
+        "apps/e2e/tests/media/round13-media-final.spec.ts（PATCH app-settings 临时开启 QR/deviceLogin 的模式）",
+        "apps/e2e/tests/media/round13-media-expansion.spec.ts（capabilities/login tabs）",
+        "apps/e2e/scripts/round14-v3/probe-v3-errors.ts（真实 v3 签名探针模板）",
+        "apps/server/apps/api/test/api/system/policy-center/policy-center-api.api-spec.ts（入口策略）"
+      ],
+      "evidenceBefore": "docs：QR/deviceLogin 入口图（旧）；40122 仅 round5 injected toast（gallery 明说真实浏览器路径未触发）；无视频",
+      "fills": ["登录入口策略动态开关视频", "40122 真实拒绝首次证据", "40099 malformed 声明"],
+      "feasibility": "中（需 PATCH + 恢复；40122 真路径需构造合法声明）",
+      "risks": ["策略写须回滚；40122 UI 路径要避免与注入混淆（标注真实）"]
+    },
+    {
+      "id": "V-10",
+      "priority": "P1",
+      "title": "扫码登录跨端成功 + QR 确认 40050–40057 + 桌面一键登录 40060–40066/40109",
+      "end": "web(+mobile/miniapp 扫码)",
+      "recorder": "Playwright recordVideo（Web 发起端 + 确认端两 context）；mobile/miniapp 可选实拍扫码",
+      "durationSec": "60–90",
+      "whyVideo": "QR 票据状态机（create→scan→confirm→exchange）与跨设备匹配码是典型的时序交互；静态图无法证明真票流转与「发起端不拿确认端 token」。",
+      "policies": [
+        "app.auth.qrcode",
+        "app.auth.deviceLogin",
+        "auth.qr-confirm-matrix",
+        "auth.carrier-realm-ceiling",
+        "auth.client-policy"
+      ],
+      "guards": [
+        "WalnutAdminGuardRealm（clientType 绑定）",
+        "DeviceGuard",
+        "AuthRequestOriginGuard（exchange/refresh origin）",
+        "QR controller 状态机"
+      ],
+      "codes": [
+        40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060, 40061, 40062, 40063, 40064,
+        40065, 40066, 40109
+      ],
+      "preconditions": [
+        "root 临时开启 app.auth.qrcode / deviceLogin；采后恢复",
+        "第二已登录上下文（确认端）；QR 一次性 ticket 不入日志",
+        "device intent 需桌面确认端（可与 V-03 同拍）"
+      ],
+      "steps": [
+        "Web 开启扫码 tab → 真票二维码/匹配码 → 第二设备已登录上下文扫描 → 确认页 → 确认 → 发起端 exchange → 首页",
+        "确认页注入/真实触发 40050–40057（8 码 alert）",
+        "桌面一键登录：Web 点「使用本机桌面端登录」→ 等待确认/深链 → 桌面确认 → 轮询 claim → 首页",
+        "claim 错误态 40060–40063、create 40064–40066（标注自然产生方在桌面主进程）、40109 重复认证"
+      ],
+      "redaction": [
+        "二维码/ticket 一次性且不落日志；录屏中可打码或使用短时真票",
+        "TOTP/口令掩码；匹配码可展示（短时）"
+      ],
+      "harness": [
+        "apps/e2e/tests/media/round13-media-final.spec.ts（QR 确认页 8 码 + device-login 15 码）",
+        "apps/e2e/tests/media/round13-media-auth.spec.ts（QR 跨端成功真票）",
+        "apps/e2e/tests/journey/device-login.spec.ts（Web 发起 + 桌面确认/拒绝 40062）",
+        "round5 crossend X1–X4（旧但完整）"
+      ],
+      "evidenceBefore": "docs：QR 登录 tab/40050–40057 图、device-login 入口/40060–40066/40109 图、QR 跨端成功图；无视频",
+      "fills": ["QR/device-login 完整状态机视频", "40109 真实重复认证"],
+      "feasibility": "中（双端协同；ticket 时效）",
+      "risks": ["ticket 时效短，录制节奏；脱敏"]
+    },
+    {
+      "id": "V-11",
+      "priority": "P2",
+      "title": "40105 / 40106 真实拒绝 + visitor 菜单树 40105 + 角色切换（permission/roles/visitor 守卫）",
+      "end": "web",
+      "recorder": "Playwright recordVideo",
+      "durationSec": "45–70",
+      "whyVideo": "「按钮隐藏 ≠ 接口拒绝」：需要真实越权请求验证后端 40105/40106；visitor 的 effectiveRoleMode 语义（SWITCH/COMBINE）只靠静态图看不出。",
+      "policies": ["app.functional.role", "auth.client-policy", "auth.realm-policy"],
+      "guards": [
+        "WalnutAdminGuardAuthorization",
+        "WalnutAdminGuardPermission",
+        "WalnutAdminGuardRole",
+        "WalnutAdminGuardVisitorDeny"
+      ],
+      "codes": [40105, 40106, 40122],
+      "preconditions": [
+        "admin 受限角色（无某权限）+ root；visitor 角色用户；隔离库",
+        "可切换角色（switchable）或 COMBINE 用户"
+      ],
+      "steps": [
+        "admin 受限角色：菜单隐藏/按钮不可见 → 直接 URL/接口请求 → 40105 toast（真实）",
+        "对 @HasRole(root) 端点用 admin 角色请求 → 40106",
+        "visitor：菜单树接口 GET /system/menu/tree → 40105（visitor-only）",
+        "root 切换角色 → 权限串翻转 → 菜单/按钮变化 → 接口仍按 effective 判定（J8）"
+      ],
+      "redaction": ["账号名/邮箱打码；不展示权限串中的内部路径（可打码）", "token 不入帧"],
+      "harness": [
+        "apps/e2e/tests/journey/permission-visibility.spec.ts（J7/J7b 真实权限）",
+        "apps/e2e/tests/journey/role-switch.spec.ts（J8）",
+        "visitor.guard.spec.ts（单测蓝本）；menu api spec"
+      ],
+      "evidenceBefore": "docs：40105/40106 仅 injected toast；40122 legacy 注入；无真实守卫拒绝画面",
+      "fills": ["40105/40106 真实拒绝证据", "visitor 分支首次视觉"],
+      "feasibility": "中（需受限角色/visitor seed）",
+      "risks": ["种子账号可能不存在，需要 SQL/API 准备"]
+    },
+    {
+      "id": "V-12",
+      "priority": "P2",
+      "title": "风控降级 40667 + 限流 42900/42901 真实触发（risk/throttler/opaque-login-throttle）",
+      "end": "web + API probe",
+      "recorder": "Playwright recordVideo + API 探针；429 可用页面/接口回放展示",
+      "durationSec": "45–75",
+      "whyVideo": "降级分级（敏感 fail-close / 非敏感 fail-open + meta.riskDegraded）与 42900/42901 的区分只能靠请求序列证明；目前 40667/42901 只有 injected toast，42900 仅页面渲染。",
+      "policies": [
+        "auth.risk.thresholds",
+        "app.global.capjs.config",
+        "auth.client-policy",
+        "auth.session.runtime"
+      ],
+      "guards": [
+        "WalnutAdminGuardRisk（degradeOrReject）",
+        "WalnutAdminGuardCap（Risk 无 decision 分级）",
+        "WalnutAdminGuardThrottler（42900）",
+        "AuthOpaqueLoginThrottleGuard（42901，identifier+IP）"
+      ],
+      "codes": [40667, 42900, 42901, 40609],
+      "preconditions": [
+        "真实请求无 deviceId 命中敏感端点（guard-matrix B2 helper）",
+        "重复 device/initial 第 5 次 → 42900；连续错误口令/start → 42901",
+        "隔离栈；注意限流 TTL 恢复"
+      ],
+      "steps": [
+        "敏感端点无 deviceId → 40667（真实响应/页面 toast）",
+        "非敏感端点无 deviceId → 20000 + meta.riskDegraded=no-device-id（展示响应 JSON）",
+        "同 IP 第 5 次 /system/device/initial → 42900 真实（/not-allowed?type=tooManyRequests 或 toast）",
+        "连续 OPAQUE 登录超限 → 42901 真实（inline toast）；等待 TTL 恢复",
+        "（可选）缺 UA / bot → 40604/40608 真实拒绝"
+      ],
+      "redaction": ["不展示 XFF 真值/真实 IP；用 127.0.0.1/脱敏 IP", "账号名打码；不展示 token"],
+      "harness": [
+        "apps/server/apps/api/test/api/platform/guard-matrix.api-spec.ts（B2 + 429 相关断言蓝本）",
+        "apps/e2e/scripts/round14-v3/probe-v3-errors.ts（42900 已真实验证）",
+        "apps/e2e/tests/risk/ip.spec.ts（限流/IP 流程模板）"
+      ],
+      "evidenceBefore": "docs：40667/42901 toast（injected，index-only）；42900 页面渲染 + probe；无真实触发截图/视频",
+      "fills": ["40667/42900/42901 真实拒绝证据", "riskDegraded meta 可见证据"],
+      "feasibility": "中（限流等待 + 真实触发）",
+      "risks": ["限流窗口等待；IP 维度共享；避免打挂栈"]
+    },
+    {
+      "id": "V-13",
+      "priority": "P0",
+      "title": "miniapp（微信 DevTools）v3-only 真端回归：登录→MFA→首页→v3 自愈→40119→40102→设备页 + 40116/40117 静默网络",
+      "end": "miniapp",
+      "recorder": "微信 DevTools automator（WS 9421）+ ffmpeg gdigrab 窗口区域录制；或逐步骤截图序列（无直接录屏 API）",
+      "durationSec": "60–90",
+      "whyVideo": "native v3-only 尚未真端验证；round12 native 是 v3-prefer（miniapp 还失败在 auto reset）；devtools 无录屏 API，需窗口录制；CAP 静默求解无弹层，需要网络序列视频。",
+      "policies": [
+        "auth.response-sign.runtime",
+        "auth.client-policy（miniapp 行）",
+        "app.global.capjs.config",
+        "app.auth.mfa",
+        "app.auth.wechat（app realm）"
+      ],
+      "guards": [
+        "WalnutAdminGuardSign（v3 native）",
+        "WalnutAdminGuardCap（静默自动求解、header 回落）",
+        "WalnutAdminGuardDevice",
+        "WalnutAdminGuardLock",
+        "WalnutAdminGuardMfa",
+        "WalnutAdminGuardSensitive"
+      ],
+      "codes": [40102, 40115, 40118, 40119, 40606, 40607, 40116, 40117, 40125, 40126, 40127, 40128],
+      "preconditions": [
+        "启动微信开发者工具（已装：C:\\Program Files (x86)\\Tencent\\微信web开发者工具）+ 导入项目 apps/miniapp/dist（dist 就绪 12-21 18:44）",
+        "automator ws 9421；当前 HEAD 构建的 stage 栈",
+        "v3-only 签名；清缓存；测试号"
+      ],
+      "steps": [
+        "DevTools 启动 → 小程序登录（密码/验证码 + TOTP）→ 首页",
+        "v3 会话：验证请求 X-Sign-Version:3 / sk1 / 40125 自愈（如可复现）→ 网络日志",
+        "40119：改密页提交 → pages/step-up → 验证 → 返回",
+        "40102 banner（revoke）/ 40118 / 40606 / 40607 设备页（已有图，视频补流程）",
+        "CAP 静默自动求解：40116/40117 网络序列（无弹层）"
+      ],
+      "redaction": [
+        "TOTP/验证码掩码；账号/手机号打码",
+        "不展示 wx code / token / 完整 deviceId",
+        "录屏只含 DevTools 目标窗口；避免桌面其他内容入镜"
+      ],
+      "harness": [
+        "round12 e2e/v3-full/tools/miniapp-v3-e2e.mjs（真 DevTools + 真后端，v3-prefer；需按 v3-only 调整）",
+        "apps/e2e/scripts/round13-media/capture-miniapp.ts / capture-miniapp-expansion.ts（截图采集）",
+        "round5 video/scripts/desktop-record.mjs 的 ffmpeg gdigrab 区域模式（DevTools 窗口）",
+        "apps/miniapp dist 已构建（12-21）；`pnpm --filter @walnut/miniapp test:runtime` 可做无头回归"
+      ],
+      "evidenceBefore": "docs：6 码 miniapp 图（40102/40115/40118/40119/40606/40607）；无 miniapp 视频；v3-only 未跑；round12 v3-prefer 失败（auto reset 未跳转）",
+      "fills": ["miniapp v3-only 真端", "miniapp 首条视频", "native CAP 静默网络序列"],
+      "feasibility": "中（需启 DevTools + automator；v3-only 可能暴露真问题）",
+      "risks": ["DevTools 稳定性/编译缓存；automator 断连；需清缓存重建"]
+    },
+    {
+      "id": "V-14",
+      "priority": "P0",
+      "title": "mobile（Android AVD walnut-pixel）v3-only 真端：登录→MFA→40103 错口令→设备页→40118→40102→CAP 静默网络 + v3 自愈",
+      "end": "mobile",
+      "recorder": "adb shell screenrecord（H.264，≤70s/段，2M）+ adb input tap；`adb pull`；可复用 round5 mobile-record.mjs",
+      "durationSec": "60–90（可拆 2 段）",
+      "whyVideo": "同 miniapp：native v3-only 未验（round12 prefer，mobile v3SignedRequests=0）；40103 错口令 inline、40116/40117 静默、40118/40102 流程无视频；AVD 可 screenrecord 是最成熟 native 录屏路径。",
+      "policies": [
+        "auth.response-sign.runtime",
+        "auth.client-policy（mobile-app 行）",
+        "app.global.capjs.config",
+        "app.auth.mfa",
+        "auth.session.runtime"
+      ],
+      "guards": [
+        "WalnutAdminGuardSign（v3 native）",
+        "WalnutAdminGuardCap（静默/header 回落）",
+        "WalnutAdminGuardDevice",
+        "WalnutAdminGuardLock",
+        "WalnutAdminGuardMfa",
+        "JwtAccessGuard/refresh"
+      ],
+      "codes": [40102, 40103, 40115, 40118, 40606, 40607, 40116, 40117, 40125, 40126, 40127, 40128],
+      "preconditions": [
+        "启动 AVD walnut-pixel（Android 15，x86_64，WHPX 可用，当前未运行/无设备连接）",
+        "APK：infra/native/android/app/build/outputs/apk/debug/app-debug.apk（9.7MB，12-21 03:43）需确认 API base 指向 stage 栈，否则重建 APK",
+        "真实 stage 后端 + v3-only；adb 已安装"
+      ],
+      "steps": [
+        "emulator 启动 → adb install APK → 冷启动 → 登录页",
+        "错口令 → 40103 inline（真实）→ 正确登录 + TOTP → 首页",
+        "设备封禁/锁定：40607/40606 页面 + 恢复；40118 账号锁页",
+        "40102 reason banner；清 MFA verified → 40115 → login?step=mfa",
+        "CAP：40116/40117 静默求解网络序列（网络日志 + 画面无弹层）；v3 自愈 40125/40128 若可复现"
+      ],
+      "redaction": [
+        "TOTP/口令掩码；手机号遮盖（round13 mobile 已遮盖占位号）",
+        "不展示 token/deviceId；AVD 通知栏清理",
+        "screenrecord 不含通知/系统弹窗（hide_error_dialogs=1）"
+      ],
+      "harness": [
+        "round12 e2e/v3-full/tools/mobile-v3-e2e.mjs（真 AVD + Capacitor APK + 真后端；v3-prefer）",
+        "round5 video/scripts/mobile-record.mjs + mobile-record.ps1（screenrecord + adb input tap + 转码/脱敏）",
+        "round7 e2e/mobile-miniapp/mobile-e2e（mobile r2b 脚本）",
+        "apps/e2e/scripts/round13-media/capture-mobile*.ts（截图采集）"
+      ],
+      "evidenceBefore": "docs：5 码 mobile 图（40102/40115/40118/40606/40607）；无 mobile 视频；v3-only 未跑",
+      "fills": [
+        "mobile v3-only 真端",
+        "native 40103 首图",
+        "mobile 首条 round16 视频",
+        "native CAP 静默网络"
+      ],
+      "feasibility": "中（AVD 启动 + APK API base 校验）",
+      "risks": ["AVD 冷启慢/系统弹窗；APK 需重建确认 base；screenrecord 70s 上限"]
+    },
+    {
+      "id": "V-15",
+      "priority": "P2",
+      "title": "v3 残余：换钥重签 40011/40012 + 40101/40120 浏览器 UI 路径（含 40125/40126 自愈对照）",
+      "end": "web",
+      "recorder": "Playwright recordVideo（复用现有 v3 harness 改造）",
+      "durationSec": "45–70",
+      "whyVideo": "docs 自述「40011/40012 需构造 RSA 信封；40101/40120 只 probe 无浏览器 UI 路径」；这正是 v3 残余的最大空白。",
+      "policies": ["auth.response-sign.runtime", "auth.session.runtime", "app.crypto.hkdfInfo"],
+      "guards": [
+        "WalnutAdminGuardSign",
+        "JwtAccessGuard（40101/40120）",
+        "aes-key / rsa 重签流程",
+        "ResponseSignInterceptor"
+      ],
+      "codes": [40011, 40012, 40101, 40120, 40125, 40126],
+      "preconditions": [
+        "admin 已登录会话 + 可注入 RSA 信封（测试代理）",
+        "可清会话 aesKey / 删 authzVersion / 将 AT 置过期",
+        "现有 v3 自愈 spec 与 probe"
+      ],
+      "steps": [
+        "浏览器侧构造「aes-key 40012」→ 重新取公钥 → 重试成功（40012 自愈）",
+        "构造 40011 解密失败（坏信封）→ 重取公钥 → 重试成功；标注可达性",
+        "删 AT/过期 → 40101 → 自动 refresh → 20000",
+        "INCR authzVersion → 40120 → refresh 新 AT（av=1）→ 20000",
+        "（对照）40125/40126 自愈仍正常；记录最终成功截图"
+      ],
+      "redaction": ["RSA 公钥可展示；私钥/信封不展示", "token/cookie 不入帧；账号打码"],
+      "harness": [
+        "apps/e2e/scripts/round14-v3/probe-v3-errors.ts（40101/40120 已用 API 验证）",
+        "apps/e2e/tests/media/round14-media-v3.spec.ts（v3 自愈断言模板）",
+        "round12 v3-full/harness/v3-refresh.spec.ts"
+      ],
+      "evidenceBefore": "docs：无图无视频；probe 覆盖 40101/40120；40011/40012 仅 round5 W8（旧）+ 单测/API",
+      "fills": ["docs 自列「未采集」的 40011/40012/40101/40120 浏览器 UI 路径", "v3 残余闭环"],
+      "feasibility": "中偏低（RSA 信封构造 + 浏览器侧注入）",
+      "risks": ["构造失败会误判；必须标注真实/注入边界"]
+    }
+  ]
+}

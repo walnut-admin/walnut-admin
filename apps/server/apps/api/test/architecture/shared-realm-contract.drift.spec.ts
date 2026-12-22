@@ -98,7 +98,7 @@ describe('/auth/keys：跨 realm + 独立权限点 + 默认拒绝（不再是 ro
   })
 })
 
-describe('shared / vendor-keys 权限种子：admin 可授权，app realm 可授予但默认不授', () => {
+describe('shared / vendor-keys 权限种子：app-user 默认授予（Round17），其他 app 角色仍默认拒绝', () => {
   const seedDir = join(process.cwd(), 'db/seed')
   const menus = JSON.parse(readFileSync(join(seedDir, 'sys_menu.json'), 'utf8')) as Array<{
     id: string
@@ -139,7 +139,7 @@ describe('shared / vendor-keys 权限种子：admin 可授权，app realm 可授
     }
   })
 
-  it('app realm 没有任何角色被默认授予 shared / vendor-keys 权限（默认拒绝）', () => {
+  it('app-user 默认拿到 4 个 shared 权限；其余 app 角色仍然零默认授权（默认拒绝）', () => {
     const appRoleIds = new Set(roles.filter((role) => role.realm === 'app').map((role) => role.id))
     const appSharedMenuIds = new Set(
       menus
@@ -151,11 +151,55 @@ describe('shared / vendor-keys 权限种子：admin 可授权，app realm 可授
         )
         .map((menu) => menu.id),
     )
-    const defaultGrants = roleMenus.filter(
+    const appGrants = roleMenus.filter(
       (row) => appRoleIds.has(row.role_id) && appSharedMenuIds.has(row.menu_id),
     )
+    const appUser = roles.find((role) => role.realm === 'app' && role.role_name === 'app-user')
+    expect(appUser, 'sys_role.json 缺少 app realm 的 app-user 角色').toBeDefined()
 
-    expect(defaultGrants, 'app realm 默认不应持有 shared 权限；授予必须显式配置').toEqual([])
+    const grantedMenuIds = new Set(
+      appGrants.filter((row) => row.role_id === appUser!.id).map((row) => row.menu_id),
+    )
+    expect(grantedMenuIds.size, 'app-user 应默认持有全部 4 个 shared 权限点').toBe(4)
+    expect(
+      [...grantedMenuIds]
+        .map((menuId) => menus.find((menu) => menu.id === menuId)?.permission)
+        .sort(),
+      'app-user 的 shared 授权应精确覆盖 area children/feedback + vendor keys + STS',
+    ).toEqual([...sharedPermissions].sort())
+
+    // app-user 是唯一默认持有 shared 权限的 app 角色；新建 / 其他 app 角色仍从零开始（40105）。
+    // 注意：STS 对 app realm 会自动收窄到 u/<userId>/（见 ali.policy.ts / ali.service.ts），
+    // 并不是把 bucket 级凭证直接交给应用端。
+    const otherAppRoleGrants = appGrants.filter((row) => row.role_id !== appUser!.id)
+    expect(
+      otherAppRoleGrants,
+      'app-user 以外的 app 角色不应默认持有 shared 权限；授予必须显式配置',
+    ).toEqual([])
+  })
+
+  it('app-user 的 4 个授权菜单都在 app realm，且不含跨 realm 的 admin 菜单', () => {
+    const appUser = roles.find((role) => role.realm === 'app' && role.role_name === 'app-user')!
+    const appUserMenuIds = new Set(
+      roleMenus.filter((row) => row.role_id === appUser.id).map((row) => row.menu_id),
+    )
+    const sharedMenuIds = new Set(
+      menus
+        .filter(
+          (menu) =>
+            menu.realm === 'app' &&
+            menu.permission !== null &&
+            sharedPermissions.includes(menu.permission),
+        )
+        .map((menu) => menu.id),
+    )
+
+    for (const menuId of sharedMenuIds) {
+      expect(appUserMenuIds.has(menuId), `app-user 缺少 shared 授权 ${menuId}`).toBe(true)
+    }
+    expect(
+      menus.filter((menu) => sharedMenuIds.has(menu.id)).every((menu) => menu.realm === 'app'),
+    ).toBe(true)
   })
 
   it('admin realm：developer 持有 vendor-keys 权限（现有 developer 访问保持）；admin 角色不持有（仍拒绝）', () => {

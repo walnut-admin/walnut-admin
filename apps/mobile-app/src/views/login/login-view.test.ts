@@ -429,3 +429,33 @@ describe('登录页一次性原因 banner（40102 + revokeReason / 设备页退�
     expect(peekMobileSessionEndNotice()).toBeNull()
   })
 })
+
+describe('登录页占位符口径（P2-2：不展示示例手机号 / 邮箱）', () => {
+  it('手机号输入框用「请输入手机号」、邮箱用「请输入邮箱」；40102 banner 同屏也不再出现 13800138000', async () => {
+    rememberMobileSessionEndNotice({
+      code: 40102,
+      meta: { revokeReason: 'userKickOther' },
+    })
+    const { container } = await mountLogin()
+    await waitFor(() => container.querySelector('[data-testid="login-notice"]') !== null)
+
+    const identifier = container.querySelector<HTMLInputElement>('input[autocomplete="username"]')!
+    expect(identifier.placeholder).toBe('请输入手机号')
+    expect(identifier.placeholder).not.toMatch(/\d{11}/)
+    // 与 miniapp 同口径：占位只描述字段，不预填/示例任何号码或邮箱。
+    expect(container.innerHTML).not.toContain('13800138000')
+    expect(container.innerHTML).not.toContain('name@example.com')
+
+    const emailTab = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
+      (button) => button.textContent?.includes('邮箱验证码') === true,
+    )
+    expect(emailTab).toBeDefined()
+    emailTab!.click()
+    await nextTick()
+    await flushPromises()
+
+    const emailInput = container.querySelector<HTMLInputElement>('input[autocomplete="username"]')!
+    expect(emailInput.placeholder).toBe('请输入邮箱')
+    expect(emailInput.placeholder).not.toContain('@')
+  })
+})

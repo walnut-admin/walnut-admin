@@ -1,0 +1,1432 @@
+{
+  "generatedAt": "2026-12-22T08:56:54.512Z",
+  "catalogVersion": "1.5.0",
+  "catalogHash": "0d46e7e2c5ab9dc549838425ef44380aec97bf6e37fe142e04c66df978430d93",
+  "descriptors": 37,
+  "expectedRows": 44,
+  "clientPolicyPairs": [
+    {
+      "realm": "admin",
+      "clientType": "admin-web"
+    },
+    {
+      "realm": "admin",
+      "clientType": "admin-desktop"
+    },
+    {
+      "realm": "admin",
+      "clientType": "miniapp"
+    },
+    {
+      "realm": "admin",
+      "clientType": "mobile-app"
+    },
+    {
+      "realm": "app",
+      "clientType": "admin-web"
+    },
+    {
+      "realm": "app",
+      "clientType": "admin-desktop"
+    },
+    {
+      "realm": "app",
+      "clientType": "miniapp"
+    },
+    {
+      "realm": "app",
+      "clientType": "mobile-app"
+    }
+  ],
+  "rows": [
+    {
+      "key": "auth.realm-policy",
+      "group": "admission",
+      "boundaryClass": "invariant",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "realm",
+      "valueType": "matrix",
+      "source": "contract:auth-policy.REALM_POLICY",
+      "owner": "auth-backend-owner",
+      "consumers": ["AuthPolicyService", "RealmGuard", "AuthClientPolicyService"],
+      "description": "账号域静态下限 / 默认（安全 floor、失败语义、默认 TTL）；DB / env 不可放宽",
+      "mappedGuards": ["RealmGuard", "AuthPolicyService"],
+      "mappedErrors": ["40122", "40121", "40137"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.realm-security-floor",
+      "group": "admission",
+      "boundaryClass": "invariant",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "realm",
+      "valueType": "matrix",
+      "source": "contract:client.REALM_SECURITY_FLOOR",
+      "owner": "auth-backend-owner",
+      "consumers": ["AuthClientPolicyService", "AuthPolicyService"],
+      "description": "各 realm 的 requireDevice/requireSign/requireMfa 安全下限（只读投影）",
+      "mappedGuards": ["AuthPolicyService", "RealmGuard"],
+      "mappedErrors": ["40122", "40105", "40106"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.client-capabilities",
+      "group": "carrier",
+      "boundaryClass": "invariant",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "clientType",
+      "valueType": "matrix",
+      "source": "contract:auth-policy.CLIENT_CAPABILITIES",
+      "owner": "auth-backend-owner",
+      "consumers": ["AuthPolicyService", "resolveAuthCapabilities", "AppAuthCapabilitiesService"],
+      "description": "四端载体能力声明（RT 通道 / CAP / sign / MFA UI / QR UI / OPAQUE 客户端）",
+      "mappedGuards": ["CapGuard", "SignGuard", "DeviceGuard", "MfaGuard"],
+      "mappedErrors": ["40122", "40116", "40117", "40112", "40605", "40114"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.carrier-realm-ceiling",
+      "group": "carrier",
+      "boundaryClass": "invariant",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "clientType",
+      "valueType": "matrix",
+      "source": "contract:auth-policy.CARRIER_REALM_CEILING",
+      "owner": "auth-backend-owner",
+      "consumers": ["AuthPolicyService", "RealmGuard", "resolveLoginEntry"],
+      "description": "载体允许承载的账号域静态上限（策略行只能收窄）",
+      "mappedGuards": ["RealmGuard", "AuthPolicyService"],
+      "mappedErrors": ["40122", "40137"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.login-channel-policy",
+      "group": "channel",
+      "boundaryClass": "invariant",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "channel",
+      "valueType": "matrix",
+      "source": "contract:auth-policy.LOGIN_CHANNEL_POLICY",
+      "owner": "auth-backend-owner",
+      "consumers": ["resolveLoginEntry", "resolveChannelRegistration", "resolveAuthCapabilities"],
+      "description": "登录通道静态矩阵（允许域 / 载体 / 能力 / 注册目标）",
+      "mappedGuards": ["RealmGuard", "AuthPolicyService"],
+      "mappedErrors": ["40122", "40108"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.registration-policy",
+      "group": "channel",
+      "boundaryClass": "invariant",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "contract:auth-policy.REGISTRATION_POLICY",
+      "owner": "auth-backend-owner",
+      "consumers": ["resolveRegistration", "resolveAuthCapabilities", "AuthPolicyService"],
+      "description": "公共自助注册只落 app 域；admin 不因共享登录自动建号",
+      "mappedGuards": ["RealmGuard", "AuthPolicyService"],
+      "mappedErrors": ["40108", "40122"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.qr-confirm-matrix",
+      "group": "channel",
+      "boundaryClass": "invariant",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "targetRealm+confirmerRealm",
+      "valueType": "matrix",
+      "source": "contract:auth-policy.QR_CONFIRM_MATRIX",
+      "owner": "auth-backend-owner",
+      "consumers": ["resolveQrConfirmationDecision", "QrService"],
+      "description": "QR 确认矩阵（目标域 × 确认端账号域严格同域 / neutral 票）",
+      "mappedGuards": ["AuthPolicyService"],
+      "mappedErrors": ["40050", "40054", "40122"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.kernel-error-ownership",
+      "group": "admission",
+      "boundaryClass": "invariant",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "errorCode",
+      "valueType": "object",
+      "source": "server:auth-policy-invariants",
+      "owner": "auth-backend-owner",
+      "consumers": ["RealmGuard", "AuthorizationGuard", "JwtAccessGuard"],
+      "description": "错误码 owner 汇总（只读，不随策略配置变化）",
+      "mappedGuards": ["—(元数据)"],
+      "mappedErrors": ["40122", "40137", "40105", "40106", "40121", "40099", "40003"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.guard-order",
+      "group": "admission",
+      "boundaryClass": "invariant",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "global",
+      "valueType": "array",
+      "source": "server:APP_GUARD order",
+      "owner": "auth-backend-owner",
+      "consumers": ["AppModule", "guard-order.drift.spec"],
+      "description": "全局 guard 执行顺序（14 条；只读投影，改动必须同步 guard-order drift spec）",
+      "mappedGuards": ["APP_GUARD 顺序"],
+      "mappedErrors": ["—"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.crypto.hkdfInfo",
+      "group": "crypto",
+      "boundaryClass": "invariant",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "contract:HKDF invariant",
+      "owner": "security-owner",
+      "consumers": ["WalnutAdminConstCryptoHKDFInfo", "SecuritySignService"],
+      "description": "HKDF info 参数属于签名 / 加密不变量，只读展示，不可由 DB/env 修改",
+      "mappedGuards": ["—(不变量)"],
+      "mappedErrors": ["—"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.client-policy",
+      "group": "admission",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": false,
+      "scopeFacts": "realm+clientType",
+      "valueType": "object",
+      "source": "auth_client_policy",
+      "owner": "auth-backend-owner",
+      "consumers": [
+        "AuthClientPolicyService",
+        "AuthPolicyService",
+        "RealmGuard",
+        "SignGuard",
+        "CapGuard",
+        "MfaGuard",
+        "DeviceGuard"
+      ],
+      "description": "按 (realm, clientType) 的登录 / 会话 / 义务策略行；写路径走既有管理面并经策略中心记录 revision",
+      "mappedGuards": ["RealmGuard", "SignGuard", "CapGuard", "MfaGuard", "DeviceGuard"],
+      "mappedErrors": ["40122", "40112", "40116", "40117", "40114", "40115", "40605"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": true,
+      "notes": "写路径走 /system/auth/policy（AuthClientPolicyAdminService），本轮未发现该页截图；policy-center 中只读。"
+    },
+    {
+      "key": "app.auth.opaque",
+      "group": "auth-channel",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "auth-backend-owner",
+      "consumers": [
+        "AppTechCacheAppSettingsService.getAuthOpaqueConfig",
+        "Opaque login/register/forget"
+      ],
+      "description": "OPAQUE 口令认证通道开关（登录 / 注册 / 忘记 / 改密）",
+      "mappedGuards": ["FunctionalGuard"],
+      "mappedErrors": ["50301", "40099", "40103"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": true,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.auth.email",
+      "group": "auth-channel",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "auth-backend-owner",
+      "consumers": [
+        "OtpSettingService",
+        "AppAuthCapabilitiesService",
+        "AppSettingService.getAuthSettings"
+      ],
+      "description": "邮箱 OTP 通道开关 / 验证码长度与 TTL / 发送限流 / 注册开关（adminSignup 已废弃）",
+      "mappedGuards": ["FunctionalGuard"],
+      "mappedErrors": ["50301"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.auth.phone",
+      "group": "auth-channel",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "auth-backend-owner",
+      "consumers": [
+        "OtpSettingService",
+        "AppAuthCapabilitiesService",
+        "AppSettingService.getAuthSettings"
+      ],
+      "description": "短信 OTP 通道开关 / 验证码长度与 TTL / 发送限流 / 注册开关（adminSignup 已废弃）",
+      "mappedGuards": ["FunctionalGuard"],
+      "mappedErrors": ["50301"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.auth.wechat",
+      "group": "auth-channel",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "auth-backend-owner",
+      "consumers": ["WechatSettingService", "AppAuthCapabilitiesService"],
+      "description": "小程序微信登录开关 / 建号开关 / 登录限流",
+      "mappedGuards": ["FunctionalGuard"],
+      "mappedErrors": ["50301", "40131", "40132", "40133", "40134", "40135", "40136"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.auth.qrcode",
+      "group": "auth-channel",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "number",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "auth-backend-owner",
+      "consumers": ["LoginIntentSettingService.isQrEnabled", "AppSettingService.getAuthSettings"],
+      "description": "扫码登录入口开关（0 关闭 / 1 开启；未配置 = 关闭 fail-closed）",
+      "mappedGuards": ["AuthPolicyService", "QR controller"],
+      "mappedErrors": ["40050", "40051", "40052"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": true,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.auth.deviceLogin",
+      "group": "auth-channel",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "number",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "auth-backend-owner",
+      "consumers": [
+        "LoginIntentSettingService.isDeviceLoginEnabled",
+        "AppSettingService.getAuthSettings"
+      ],
+      "description": "本机桌面端一键登录入口开关（0 关闭 / 1 开启；未配置 = 关闭 fail-closed）",
+      "mappedGuards": ["AuthPolicyService", "device-intent controller"],
+      "mappedErrors": ["40060", "40061", "40062", "40063", "40064", "40065", "40066"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": true,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.auth.mfa",
+      "group": "auth-channel",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "auth-backend-owner",
+      "consumers": ["UserMfaSharedService"],
+      "description": "MFA 必需因子数量（1..3）",
+      "mappedGuards": ["MfaGuard", "AuthPolicyService"],
+      "mappedErrors": ["40114", "40115"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": true,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.auth.github",
+      "group": "auth-channel",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "auth-backend-owner",
+      "consumers": ["OAuth service/capabilities", "AppSettingService.getAuthSettings"],
+      "description": "GitHub OAuth 通道开关 / 新用户注册开关",
+      "mappedGuards": ["FunctionalGuard"],
+      "mappedErrors": ["50301", "40107"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.auth.gitee",
+      "group": "auth-channel",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "auth-backend-owner",
+      "consumers": ["OAuth service/capabilities", "AppSettingService.getAuthSettings"],
+      "description": "Gitee OAuth 通道开关 / 新用户注册开关",
+      "mappedGuards": ["FunctionalGuard"],
+      "mappedErrors": ["50301", "40107"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.auth.google",
+      "group": "auth-channel",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "auth-backend-owner",
+      "consumers": ["OAuth service/capabilities", "AppSettingService.getAuthSettings"],
+      "description": "Google OAuth 通道开关 / 新用户注册开关",
+      "mappedGuards": ["FunctionalGuard"],
+      "mappedErrors": ["50301", "40107"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.global.capjs.config",
+      "group": "security",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "security-owner",
+      "consumers": [
+        "AppTechCacheAppSettingsService.getCapJSConfig",
+        "CapService",
+        "CapCacheService"
+      ],
+      "description": "cap.js 挑战 / 限流配置（ttl 单位为秒，禁止毫秒混用）",
+      "mappedGuards": ["CapGuard"],
+      "mappedErrors": ["40111", "40116", "40117", "40667"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": true,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.global.forceQuit.config",
+      "group": "security",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "security-owner",
+      "consumers": [
+        "AppTechCacheAppSettingsService.getForceQuitConfig",
+        "SocketGateway",
+        "MonitorUserSharedService"
+      ],
+      "description": "会话强制退出交互策略映射（按 revokeReason）",
+      "mappedGuards": ["SessionForceQuit"],
+      "mappedErrors": ["40102", "40109", "40121", "40123", "40124", "40127"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": true,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.global.ipBlackList",
+      "group": "security",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "array",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "security-owner",
+      "consumers": ["SharedIpService", "SecurityGuard", "IpGuard"],
+      "description": "永久 IP 黑名单（字符串数组；写路径经策略中心 / 既有 IP 服务；failClosedValue=['*'] 为 deny-all 哨兵）",
+      "mappedGuards": ["IPGuard"],
+      "mappedErrors": ["40603"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.global.osWhiteList",
+      "group": "security",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "array",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "security-owner",
+      "consumers": ["WalnutAdminGuardSecurity"],
+      "description": "User-Agent OS 白名单（空数组 = 全拒绝 fail-closed）",
+      "mappedGuards": ["SecurityGuard"],
+      "mappedErrors": ["40601"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.global.browserWhiteList",
+      "group": "security",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "array",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "security-owner",
+      "consumers": ["WalnutAdminGuardSecurity"],
+      "description": "User-Agent 浏览器白名单（空数组 = 全拒绝 fail-closed）",
+      "mappedGuards": ["SecurityGuard"],
+      "mappedErrors": ["40602", "40608", "40609", "40604"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "app.functional.role",
+      "group": "role",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value (Policy Center sole authority; app.default.role deduped)",
+      "owner": "system-owner",
+      "consumers": [
+        "DataScopeService",
+        "RbacAuthorizationProvider",
+        "SysRoleSharedService",
+        "SysUserCrudService"
+      ],
+      "description": "有效角色模式（GLOBAL/SWITCH 或 LOCAL 按用户行）/ 默认角色（并入 app.default.role）",
+      "mappedGuards": ["RoleGuard", "PermissionGuard", "FunctionalGuard"],
+      "mappedErrors": ["40105", "40106"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.cleanup.retention",
+      "group": "thresholds",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "preview",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value",
+      "owner": "auth-backend-owner",
+      "consumers": [
+        "AuthRefreshTokenPgPurgeService",
+        "AuthRefreshLegacyReportService",
+        "AuthOrphanSessionPurgeService",
+        "AuthClientPolicyAuditService",
+        "SysLogAuthPurgeService"
+      ],
+      "description": "清理保留期 / dry-run（RT 7d、sys_log_auth 180d 默认；observe 仅观测候选值不生效）",
+      "mappedGuards": ["—(cleanup cron)"],
+      "mappedErrors": ["—"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": "monorepo/four-end-screenshot-gallery.md W5/D5 (5 rows)",
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog+modes"
+      },
+      "videoNeeded": true,
+      "notes": "5 个可 observe 策略之一；模式页截图为 v1.3.0 旧值，当前 5 模式仍成立但需重采。"
+    },
+    {
+      "key": "auth.observation.thresholds",
+      "group": "thresholds",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "preview",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value",
+      "owner": "auth-backend-owner",
+      "consumers": [
+        "PolicyCenterObservationService",
+        "PolicyCenterRuntimeService",
+        "policy center expiry warnings / runbook"
+      ],
+      "description": "30 天观察窗口 / 到期前提醒窗口 / 观察晋升 enforce 的最小样本与拒绝率阈值",
+      "mappedGuards": ["—(observation)"],
+      "mappedErrors": ["—"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": "monorepo/four-end-screenshot-gallery.md W5/D5 (5 rows)",
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog+modes"
+      },
+      "videoNeeded": true,
+      "notes": "5 个可 observe 策略之一；模式页截图为 v1.3.0 旧值，当前 5 模式仍成立但需重采。"
+    },
+    {
+      "key": "auth.risk.thresholds",
+      "group": "thresholds",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "preview",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value / security/risk.config.service.ts defaults",
+      "owner": "security-owner",
+      "consumers": [
+        "SecurityRiskConfigService",
+        "SecurityRiskService",
+        "SecurityRiskFailedLoginService",
+        "SecurityRiskRateService",
+        "SecurityRiskDeviceService",
+        "SecurityRiskUserDeviceService"
+      ],
+      "description": "失败登录 / 限流 / 风险等级 / 设备新鲜度阈值（observe 仅记录 would_apply / would_deny，安全基准值不变）",
+      "mappedGuards": ["RiskGuard"],
+      "mappedErrors": ["40667", "40116", "40117", "40609"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": "monorepo/four-end-screenshot-gallery.md W5/D5 (5 rows)",
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog+modes"
+      },
+      "videoNeeded": true,
+      "notes": "5 个可 observe 策略之一；模式页截图为 v1.3.0 旧值，当前 5 模式仍成立但需重采。"
+    },
+    {
+      "key": "auth.session.runtime",
+      "group": "session",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "preview",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value",
+      "owner": "auth-backend-owner",
+      "consumers": [
+        "AuthRefreshSharedService",
+        "AuthClientPolicyService",
+        "SysUserDeviceRepositoryService",
+        "SysUserDeviceSharedService"
+      ],
+      "description": "会话运行期调参：旧 jti 重放宽限（0..300s，默认 10）与设备信任期（1..365 天，默认 30）",
+      "mappedGuards": ["JWT guard", "Refresh service"],
+      "mappedErrors": ["40101", "40102", "40121", "40123", "40124"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": "monorepo/four-end-screenshot-gallery.md W5/D5 (5 rows)",
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog+modes"
+      },
+      "videoNeeded": true,
+      "notes": "5 个可 observe 策略之一；模式页截图为 v1.3.0 旧值，当前 5 模式仍成立但需重采。"
+    },
+    {
+      "key": "auth.event-bus.tunables",
+      "group": "observability",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "preview",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value",
+      "owner": "observability-owner",
+      "consumers": ["AuthEventBusService", "SocketReconcileService"],
+      "description": "事件总线运行期调参：publish 超时（1..60000ms，默认 500）与 socket reconcile 周期（5000..3600000ms，默认 60000）",
+      "mappedGuards": ["—(event bus)"],
+      "mappedErrors": ["—"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": "monorepo/four-end-screenshot-gallery.md W5/D5 (5 rows)",
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog+modes"
+      },
+      "videoNeeded": true,
+      "notes": "5 个可 observe 策略之一；模式页截图为 v1.3.0 旧值，当前 5 模式仍成立但需重采。"
+    },
+    {
+      "key": "auth.response-sign.runtime",
+      "group": "security",
+      "boundaryClass": "bounded-tunable",
+      "observeStrategy": "enforce-only",
+      "editable": true,
+      "valueEditable": true,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "sys_policy_value (Policy Center sole authority)",
+      "owner": "security-owner",
+      "consumers": ["ResponseSignPolicyService", "WalnutAdminInterceptorResponseSign"],
+      "description": "响应签 v3（唯一）的非模式扩展：错误壳 / 匿名与 sign-free 设备绑定 / 追加路径；不含版本 / 关闭开关，恒 enforce",
+      "mappedGuards": ["ResponseSignInterceptor"],
+      "mappedErrors": ["40099"],
+      "evidence": {
+        "docsScreenshotCatalog": "absent (1.4.0 新增)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "no-docs-visual"
+      },
+      "videoNeeded": true,
+      "notes": "1.4.0 新增；1.5.0 去 v3 模式字段；无任何 docs 截图/录屏，仅 API/单测。"
+    },
+    {
+      "key": "auth.admission-overrides",
+      "group": "exceptions",
+      "boundaryClass": "time-bound-exception",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "method+path+clientType",
+      "valueType": "array",
+      "source": "const/app/auth-admission-overrides.ts",
+      "owner": "auth-backend-owner",
+      "consumers": ["AuthPolicyService.evaluateCap", "auth-admission-overrides.spec"],
+      "description": "静态准入 override 登记（owner/reason/expiresAt；到期即失败，不得静默续期）",
+      "mappedGuards": ["AuthPolicyService.evaluateCap", "RealmGuard"],
+      "mappedErrors": ["40122", "40116"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": true,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.bootstrap.admission-mode",
+      "group": "bootstrap",
+      "boundaryClass": "bootstrap-kill-switch",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "global",
+      "valueType": "enum",
+      "source": "env AUTH_ADMISSION_MODE",
+      "owner": "auth-backend-owner",
+      "consumers": ["RealmGuard", "AuthPolicyService.getAdmissionMode", "startup gate"],
+      "description": "全局路由准入 kill switch / 应急兜底（env 唯一真源；生产禁止默认 observe）",
+      "mappedGuards": ["RealmGuard", "AuthPolicyService"],
+      "mappedErrors": ["40122", "40099"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.bootstrap.allow-observe-in-prod",
+      "group": "bootstrap",
+      "boundaryClass": "bootstrap-kill-switch",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "global",
+      "valueType": "boolean",
+      "source": "env AUTH_ALLOW_OBSERVE_IN_PROD",
+      "owner": "auth-backend-owner",
+      "consumers": ["assertAuthObserveAllowedInProd", "startup gate"],
+      "description": "生产 observe 临时豁免（仅显式 1/true；不得长期使用）",
+      "mappedGuards": ["startup gate"],
+      "mappedErrors": ["—"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    },
+    {
+      "key": "auth.bootstrap.env-presence",
+      "group": "bootstrap",
+      "boundaryClass": "bootstrap-kill-switch",
+      "observeStrategy": "enforce-only",
+      "editable": false,
+      "valueEditable": false,
+      "scopeFacts": "global",
+      "valueType": "object",
+      "source": "env presence only (never exposes values)",
+      "owner": "security-owner",
+      "consumers": ["deployment / startup diagnostics"],
+      "description": "密钥 / 供应商 env 存在性（只回布尔，不暴露任何秘密值）",
+      "mappedGuards": ["startup diagnostics"],
+      "mappedErrors": ["—"],
+      "evidence": {
+        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotModes": null,
+        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
+        "docsDedicatedPage": null,
+        "archive": [
+          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
+          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
+          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
+        ],
+        "tests": {
+          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
+          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
+          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
+          "e2e": null
+        },
+        "status": "legacy-catalog-only"
+      },
+      "videoNeeded": false,
+      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+    }
+  ]
+}

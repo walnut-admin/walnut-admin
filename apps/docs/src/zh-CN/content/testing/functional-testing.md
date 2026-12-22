@@ -40,7 +40,7 @@ owner: testing
 - **策略**：`@walnut/error-presentation` 是纯数据 + 纯函数包（BASE 码表 + 变体 + 三套 surface override + resolver + 会话终态说明），单元测试在包内；不得把 UI / 路由 / 文案塞回 SDK。
 - **三套端**：Web+Desktop 共用一套 admin UI；miniapp / mobile 各自消费 resolver 并落到自己的路由 / 弹层 / 文案。测试分别断言：CAP 重弹、设备禁用 / 锁定页、`40102` 会话终止原因、`40119` step-up、`40114/40115` 回登录 / MFA、`40125–40128`、`40129` reserved 与未知码兜底。
 - **真实触发优先**：能用服务端真实守卫触发（设备禁用、CAP、40119）的，不用仅 mock 一个错误对象代替；无法真实触发的 reserved / dead 码按 `content/errors/` 标注，不为「全部有 UI」伪造触发。
-- **影像证据**：错误码与流程的截图索引在 [错误码总览](/content/errors/) 与 [流程总览](/content/flows/)；68 个有 UI 的生产码已全部有截图，覆盖、来源与未采集清单（视频、OAuth 成功回调、OTP 自动注册、native `40114`、mobile `40119` 等，以清单为准）见 [影像归档](/content/errors/evidence#gaps)；未采集的项明确标「未验」。
+- **影像证据**：错误码与流程的截图索引在 [错误码总览](/content/errors/) 与 [流程总览](/content/flows/)；**Web 68/68 个 UI 生产码 docs 内嵌**，Desktop 逐码直采 0，miniapp 真采 6 码、mobile 5 码（UI 各缺 61；as-of `2026-12-22` / `eaf043240`），见 [四端证据缺口](/content/errors/evidence-native)。覆盖、来源与未采集清单（视频、OAuth 成功回调、OTP 自动注册、native `40114`、mobile `40119` 等，以清单为准）见 [影像归档](/content/errors/evidence#gaps)；未采集的项明确标「未验」。
 
 ## 新增一个功能的测试清单
 

@@ -7947,31 +7947,31 @@ export interface components {
              */
             matrix?: boolean;
             /** draft client policy patches: { realm, clientType, patch }[] */
-            clientPolicies: (unknown[] & (string | number | boolean | unknown[] | {
+            clientPolicies?: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
             })) | null;
             /** draft app setting / family values: { key, value }[] */
-            appSettings: (unknown[] & (string | number | boolean | unknown[] | {
+            appSettings?: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
             })) | null;
             /** login entry samples */
-            loginEntries: (unknown[] & (string | number | boolean | unknown[] | {
+            loginEntries?: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
             })) | null;
             /** registration samples */
-            registrations: (unknown[] & (string | number | boolean | unknown[] | {
+            registrations?: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
             })) | null;
             /** obligation samples */
-            obligations: (unknown[] & (string | number | boolean | unknown[] | {
+            obligations?: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
             })) | null;
             /** MFA samples */
-            mfa: (unknown[] & (string | number | boolean | unknown[] | {
+            mfa?: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
             })) | null;
             /** QR confirmation samples */
-            qrConfirmations: (unknown[] & (string | number | boolean | unknown[] | {
+            qrConfirmations?: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
             })) | null;
             /**
@@ -7980,7 +7980,7 @@ export interface components {
              */
             capabilities?: boolean;
             /** observation window facts (read-only evaluation) */
-            observation: (string | number | boolean | unknown[] | {
+            observation?: (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
             }) | null;
         };
@@ -7989,12 +7989,12 @@ export interface components {
             revision: (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
             }) | null;
-            /** effective item */
-            effective: (string | number | boolean | unknown[] | {
+            /** effective item (present on family update / rollback) */
+            effective?: (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
             }) | null;
-            /** mode view */
-            mode: (string | number | boolean | unknown[] | {
+            /** mode view (present on mode update) */
+            mode?: (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
             }) | null;
         };

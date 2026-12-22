@@ -1456,3 +1456,13 @@ PUT /system/user/{id} added the new `40126.00` enum value to the `allOf[subschem
 PUT /system/user/{id} added the new `40127.00` enum value to the `allOf[subschema #1]/code/allOf[subschema #1]` response property for the response status `200`
 PUT /system/user/{id} added the new `40128.00` enum value to the `allOf[subschema #1]/code/allOf[subschema #1]` response property for the response status `200`
 PUT /system/user/{id} added the new `40129.00` enum value to the `allOf[subschema #1]/code/allOf[subschema #1]` response property for the response status `200`
+
+# ─── G1（Round16：policy-center mutation 响应 required 修正 —— effective / mode 二选一）───
+# 3 个 mutation 端点共用的 PolicyCenterDTORevisionMutationResponse：实际每次只回 effective 或 mode
+# （service IPolicyCenterRevisionViewResult / admin 复合类型都是 optional）；此前 OpenAPI 误标 required。
+PATCH /system/policy-center/app-settings the response property `allOf[subschema #1]/data/effective` became optional for the status `200`
+PATCH /system/policy-center/app-settings the response property `allOf[subschema #1]/data/mode` became optional for the status `200`
+PATCH /system/policy-center/modes the response property `allOf[subschema #1]/data/effective` became optional for the status `200`
+PATCH /system/policy-center/modes the response property `allOf[subschema #1]/data/mode` became optional for the status `200`
+POST /system/policy-center/rollback the response property `allOf[subschema #1]/data/effective` became optional for the status `200`
+POST /system/policy-center/rollback the response property `allOf[subschema #1]/data/mode` became optional for the status `200`

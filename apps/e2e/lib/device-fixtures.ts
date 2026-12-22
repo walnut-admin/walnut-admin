@@ -79,7 +79,14 @@ export async function installRealIpRoute(
 
 export async function newBrowserContext(
   browser: Browser,
-  options: { realIp?: string; origin?: string } = {},
+  options: {
+    realIp?: string
+    origin?: string
+    /** 视口；默认 1600×900（既有调用依赖）。录屏类 spec 可传 1440×900。 */
+    viewport?: { width: number; height: number }
+    /** Playwright `recordVideo` 参数（Round16 录屏用）；不传 = 不录屏（既有行为不变）。 */
+    video?: { dir: string; size?: { width: number; height: number } }
+  } = {},
 ): Promise<BrowserContext> {
   const realIp = options.realIp ?? uniqueLocalIp()
   const origin = options.origin ?? WEB_ORIGIN
@@ -90,7 +97,8 @@ export async function newBrowserContext(
     userAgent: SIGN_USER_AGENT,
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
-    viewport: { width: 1600, height: 900 },
+    viewport: options.viewport ?? { width: 1600, height: 900 },
+    ...(options.video ? { recordVideo: options.video } : {}),
   })
   await installRealIpRoute(context, realIp, origin)
   await seedFingerprint(context)

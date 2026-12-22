@@ -97,7 +97,7 @@ runner（pnpm store 命中，install ≈30s）
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `pnpm install`（store 命中）                                    | 4–8s 本地 / ≈30s CI                                                                                         |
 | `pnpm deploy --legacy --prod`                                   | 19–31s（产物 **268.6 MB / 41561 文件**，其中 node_modules 255 MB）                                          |
-| admin 生产构建（Vite + brotli/gzip + Sentry）                   | **178.9s**，dist **12.68 MB**（489 `.br` + 489 `.gz`）                                                      |
+| admin 生产构建（Vite + brotli/gzip）                            | **178.9s**，dist **12.68 MB**（489 `.br` + 489 `.gz`）                                                      |
 | `turbo run types:check`（无 packages 构建产物，模拟全新 clone） | 全仓通过（**2026-11-27 实测**：当时 12 个包跑该任务、41.4s；包数随增包而变，这里看「全绿 + 量级」不看分母） |
 
 ## 两条必须记住的硬约束
@@ -229,8 +229,7 @@ verify job 跑。
    （`apps/admin/vite.config.ts` 的 `LAZY_VENDOR_GROUPS`），且不许出现在入口闭包里。登录页自己的
    依赖（untyper / parse5 / entities）允许在登录闭包、但不许在入口闭包。专属 chunk 不见了也红 ——
    那意味着组被删了（包已回流 vendor）或包已不再使用，两种都要显式处理。
-4. **sourcemap 残留**：产物里残留 `.map` 也红 —— sourcemap 应在 Sentry 上传后被
-   `filesToDeleteAfterUpload` 删光。
+4. **sourcemap 残留**：产物里残留 `.map` 也红 —— 公开构建固定 `sourcemap: false`，不生成也不上传 sourcemap。
 
 输出 top 5 最大 chunk，便于定位是谁进了首屏；`--report` 打印两个闭包的 chunk × gz 明细与黑名单状态
 （日常看数用，不判红）。`dist` 不存在、或登录 chunk 标记表过期时按「前置条件未满足」退出 2；

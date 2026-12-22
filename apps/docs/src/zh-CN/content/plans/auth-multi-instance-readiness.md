@@ -692,7 +692,7 @@ git grep -n "synchronize\\|migrationsRun" -- apps/server/libs/db/src/pg.service.
       `auth:observation:report` 评估，晋升 enforce 必须显式 mode 变更（reason + expectedVersion + 审计）；不接受自动晋升。
 - [ ] **清理与保留期**：确认 `auth.cleanup.retention` 策略值（默认 RT 7 天 / 审计 180 天 / dry-run false）、首周 dry-run 与
       worker 清理锁；旧 `app_setting` 迁移键物理清理、`app-password-v1` 旧行宽限期清理按运维窗口执行。
-- [ ] **结果回填**：把演练与环境结果写入本页 / [三端手册](../monorepo/three-end-closed-loop-verification.md) /
+- [ ] **结果回填**：把演练与环境结果写入本页 / [真机与真实运行时验证](../testing/real-device.md) /
       [最终收口计划](./auth-permission-audit-final-closure-plan.md)；未执行项保持「待执行」。
 
 ### 13.4 已知单实例运维 caveat

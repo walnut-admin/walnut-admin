@@ -26,11 +26,9 @@ import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
-  DynamicAuthorization,
   RequireClientType,
   RequireRealm,
   WalnutAdminDecoratorDeviceId,
-  WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorThrottle,
   WalnutAdminDecoratorUser,
@@ -57,14 +55,7 @@ import {
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
 } from '@walnut-server/security'
-import {
-  ClientType,
-  Realm,
-  SystemPermissions,
-  SystemRoutes,
-  VERIFY_CODE_LENGTH,
-} from '@walnut/contract'
-import { SysUserMfaTotpStatusGuard } from './totp-status.guard'
+import { ClientType, Realm, SystemRoutes, VERIFY_CODE_LENGTH } from '@walnut/contract'
 
 /** TOTP 是 6 位纯数字，其余长度/字符按备用码尝试计（与服务内先 TOTP 后备用码回落同口径） */
 function resolveMfaVerifyFactor(code: string | undefined): IWalnutAdminAuthAuditFactor {
@@ -74,13 +65,13 @@ function resolveMfaVerifyFactor(code: string | undefined): IWalnutAdminAuthAudit
   return code.length === VERIFY_CODE_LENGTH && /^\d+$/.test(code) ? 'totp' : 'backup_code'
 }
 
-// updateStatus 在 admin realm 受权限门禁（app realm 是本人自助，见 SysUserMfaTotpStatusGuard）；
-// 其余（generate/bind/verify/unbind/备用码重生成）是登录态自助流程（MFAFree / LockFree），
+// generate/bind/verify/unbind/status/备用码重生成全部是登录态本人自助流程
+// （MFAFree / LockFree）：只按 token userId 限定自己，不挂管理权限点、不按 realm 分叉。
 // 旧 secret/二维码永不重显（历史权限常量已随 C3 删除）。写操作统一 VisitorDeny（visitor 只读）。
 @Controller(SystemRoutes.USER_MFA_TOTP)
 @ApiTags('system/user/mfa/totp')
-// 双域自助：admin / app 账号均可管理自己的 TOTP 因子（app MFA 策略行开启时使用）；
-// 端点只按 token userId 限定自身，不承载管理面操作。
+// 双域可登（只表达「哪些账号域可访问」）：admin / app 账号均可管理自己的 TOTP 因子；
+// 端点只按 token userId 限定自身，不承载管理面操作，也不再按 realm 选择授权模型。
 @RequireRealm(Realm.ADMIN, Realm.APP)
 // K7c：miniapp / mobile-app 会话走同一条 TOTP 第二因子通道（显式收窄）。
 @RequireClientType(
@@ -327,29 +318,22 @@ export class SysUserMfaTotpController {
     return new SysUserMfaRegenerateBackupCodesResponseDTO(res)
   }
 
-  // 双域分权：app realm 是本人自助（放行到服务层的因子证明判据），admin realm 仍走
-  // 权限点 `system:user:mfa:totp:updateStatus`（root 短路 / visitor 40105）。
+  // 双域统一本人自助：已登录 + VisitorDeny + account_critical 敏感二次验证 +
+  // 服务层因子变更策略（assertCanManageFactors）；不再挂管理权限点、不再按 realm 分叉
+  // （旧 SysUserMfaTotpStatusGuard 已随 Round17 退役）。
   @Put('status')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.MFA_TOTP.UPDATE_STATUS)
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'update TOTP device status',
     primitive: 'boolean',
   })
-  @UseGuards(SysUserMfaTotpStatusGuard)
   @WalnutAdminGuardRequireSensitive({
     level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
     type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
     allowChoose: true,
   })
   @WalnutAdminDecoratorVisitorDeny()
-  @DynamicAuthorization({
-    owner: 'identity/mfa/totp',
-    reason:
-      'PUT /system/user/mfa/totp/status is self-service for app realm accounts (no admin permission point), while admin realm keeps the static updateStatus permission gate via SysUserMfaTotpStatusGuard',
-    expiresAt: '2027-06-30',
-  })
   async updateStatus(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,

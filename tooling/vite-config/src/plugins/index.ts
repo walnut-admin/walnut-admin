@@ -22,7 +22,6 @@ import { createInfoPlugin } from './info.ts'
 import { createLegacyPlugin } from './legacy.ts'
 import { createObfuscatorPlugin } from './obfuscator.ts'
 import { createRestartPlugin } from './restart.ts'
-import { createSentryPlugin } from './sentry.ts'
 import { createTurboConsolePlugin } from './turbo-console.ts'
 import { createUnoCSSPlugin } from './unocss.ts'
 import { createValidateEnvPlugin } from './validate-env.ts'
@@ -121,11 +120,6 @@ export function createVitePlugins(mode: string, env: IViteEnv, options: ViteConf
 
     // https://github.com/theajack/disable-devtool
     env.build.disableBrowserDevtool && vitePlugins.push(createDisableDevtoolPlugin())
-
-    // https://sentry.io
-    // 读的是 enabled：sentry 是个对象，以前写 `env.build.sentry &&` 对对象恒为真 —— Sentry 插件每次
-    // 生产构建都会挂上，VITE_BUILD_SENTRY 实际只控制了 sourcemap（修正）。
-    env.build.sentry.enabled && vitePlugins.push(createSentryPlugin(env))
   }
 
   return vitePlugins

@@ -135,6 +135,11 @@ const RELEASE_BATTERY: BatteryStep[] = [
     argv: ['lint:dynamic-imports'],
   },
   { id: 'docs-refs', label: '文档引用校验（包名 / 仓库路径）', argv: ['lint:docs-refs'] },
+  {
+    id: 'docs-home',
+    label: '文档之家校验（站外 Markdown 只能豁免或登记待迁移）',
+    argv: ['lint:docs-home'],
+  },
   // 同上：@walnut/scripts 的 bin。ADR 的形态（编号连续 / Status 在枚举内 / 四个必需小节 /
   // index.md 双向对齐）没有任何现成工具管，见待办 F6。
   { id: 'adr', label: 'ADR 形态校验（编号 / 状态 / 小节）', argv: ['lint:adr'] },
@@ -154,6 +159,20 @@ const RELEASE_BATTERY: BatteryStep[] = [
     id: 'emoji',
     label: '注释与常驻文档里不许有 emoji（跨所有被跟踪文本文件）',
     argv: ['lint:emoji'],
+  },
+  // 同上。PowerShell 管道 / 重定向会把 UTF-8 中文写成 GBK / Latin-1 乱码或 UTF-16；发版面
+  // 一旦带上编码损坏的提交，changelog / 文档 / 注释会整段不可读，而 lint 与测试都不会报错。
+  {
+    id: 'encoding',
+    label: '文本编码完整性（非法 UTF-8 / BOM / U+FFFD / mojibake）',
+    argv: ['lint:encoding'],
+  },
+  // 同上。验证证据矩阵、docs 媒体引用、策略 key 与 guard 文件是四份会各自漂移的真源；
+  // 新增错误码/策略/guard 却没补矩阵或 docs 链接时，lint 与测试都不会报错。
+  {
+    id: 'evidence',
+    label: '验证证据覆盖（错误码矩阵 / 媒体引用与孤儿 / 策略键 / Guard）',
+    argv: ['lint:evidence'],
   },
   // 同上。npx 是 npm 的 CLI、pnpm 不接管：npm 11 在 pnpm 的符号链接布局下会把路径解析错
   // （pagefind 实测解析成 apps/pagefind/lib/runner/bin.cjs）。发版面要跑构建 / 冒烟，

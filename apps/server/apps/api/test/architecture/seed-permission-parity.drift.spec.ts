@@ -72,7 +72,6 @@ const BUILT_IN_ROLES = {
  */
 const SELF_SERVICE_ADMIN_PERMISSIONS = [
   SystemPermissions.USER.UPDATE_PROFILE,
-  SystemPermissions.USER.MFA_TOTP.UPDATE_STATUS,
   SystemPermissions.USER.DEVICE.LIST,
   SystemPermissions.USER.DEVICE.UPDATE_NAME,
   SystemPermissions.USER.DEVICE.LOCK,
@@ -335,7 +334,7 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
     expect(disabledMenuGrants, 'sys_role_menu 不应授权停用菜单').toEqual([])
   })
 
-  it('自助权限：admin / developer 具备 profile / MFA / 本人设备；app-user app realm 最小自助', () => {
+  it('自助权限：admin / developer 具备 profile / MFA / 本人设备；app-user 具备最小自助 + shared 能力', () => {
     for (const roleName of [BUILT_IN_ROLES.admin, BUILT_IN_ROLES.developer] as const) {
       const granted = grantedPermissionsByRole(roleName)
       const missing = SELF_SERVICE_ADMIN_PERMISSIONS.filter(
@@ -347,11 +346,19 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
     const appUserRole = roles.find((role) => role.role_name === BUILT_IN_ROLES.appUser)
     expect(appUserRole?.realm).toBe('app')
     const appUserGrants = roleMenuIdsByRoleName(BUILT_IN_ROLES.appUser)
-    // 最小自助集合：默认自助页菜单 + updateProfile 权限 element（app-user 仅能进入自助页并更新本人资料）
-    expect(appUserGrants.size, 'app-user 只应拿最小自助集合（自助页菜单 + updateProfile）').toBe(2)
+    // Round17 应用端开放：最小自助（默认自助页菜单 + updateProfile）之外，app-user 还默认持有
+    // 共享能力（area children/feedback、vendor keys、STS；STS 对 app realm 自动收窄到 u/<userId>/）。
+    // 新增 app-user 授权必须同步改这里 + shared-realm-contract.drift.spec.ts。
+    expect(
+      appUserGrants.size,
+      'app-user 应拿最小自助集合 + 4 个 shared 权限（共 6 条 junction）',
+    ).toBe(6)
 
     const appUserGrantedMenu = [...appUserGrants].map((menuId) => menuById.get(menuId))
-    expect(appUserGrantedMenu.map((menu) => menu?.realm)).toEqual(['app', 'app'])
+    expect(
+      new Set(appUserGrantedMenu.map((menu) => menu?.realm)),
+      'app-user 的授权必须全在 app realm',
+    ).toEqual(new Set(['app']))
     expect(
       appUserGrantedMenu.filter((menu) => menu?.type === 'menu').map((menu) => menu?.name),
       'app-user 必须有权进入 app realm 默认自助页',
@@ -359,9 +366,18 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
     expect(
       appUserGrantedMenu
         .map((menu) => menu?.permission)
-        .filter((permission) => permission !== null),
-      'app-user 仍需 profile 更新权限点',
-    ).toEqual([SystemPermissions.USER.UPDATE_PROFILE])
+        .filter((permission): permission is string => typeof permission === 'string')
+        .sort(),
+      'app-user 的权限点 = profile 更新 + shared（area children/feedback、vendor keys、STS）',
+    ).toEqual(
+      [
+        SystemPermissions.USER.UPDATE_PROFILE,
+        AppPermissions.SHARED.ALI.STS,
+        AppPermissions.SHARED.AREA.CHILDREN_LIST,
+        AppPermissions.SHARED.AREA.FEEDBACK_LIST,
+        AppPermissions.SHARED.VENDOR.KEYS,
+      ].sort(),
+    )
   })
 
   it('visitor 显式授权（若有）只能是只读白名单；root 不写 junction（守卫短路）', () => {

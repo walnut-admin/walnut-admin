@@ -50,6 +50,10 @@ async function onBeforeClose() {
 }
 
 async function onYes() {
+  // detail 是只读模式（descriptionProps 渲染 WDescriptions，没有 n-form）：不要校验、
+  // 不要触发提交。容器层兜底，避免调用方漏配 `defaultButton: false` 时出现可点 Yes。
+  if (unref(formProps.value?.dialogProps?.actionType) === 'detail') return
+
   try {
     await formRef.value!.validate()
 

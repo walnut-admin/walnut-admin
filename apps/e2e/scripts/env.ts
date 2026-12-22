@@ -57,6 +57,16 @@ export const CONTRACT_DIST_FILE = path.join(
   REPO_ROOT,
   'packages/platform-any/contract/dist/index.cjs',
 )
+/** `@walnut/sign-sdk/protocol` 的 ESM 产物：server runtime（session-key / sign guard）直接 import */
+export const SIGN_SDK_PROTOCOL_DIST_FILE = path.join(
+  REPO_ROOT,
+  'packages/platform-any/sdk/sign/dist/protocol.js',
+)
+/** `@walnut/crypto-sdk/p256` 的 ESM 产物：server runtime（session-key / preauth-key）直接 import */
+export const CRYPTO_SDK_P256_DIST_FILE = path.join(
+  REPO_ROOT,
+  'packages/platform-any/sdk/crypto/dist/p256/index.js',
+)
 
 /** 运行态目录：凭据（gitignored）与栈信息；命名 profile 各用子目录（default 保持 `.e2e` / `.auth`） */
 export const AUTH_DIR = path.join(E2E_ROOT, STACK_PROFILE.authDir)

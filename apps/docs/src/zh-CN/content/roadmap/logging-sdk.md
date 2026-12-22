@@ -3,19 +3,20 @@ docType: roadmap
 owner: lead
 ---
 
-# 日志与可观测 SDK 路线图（四端统一日志 / 错误上报）
+# 日志与可观测 SDK 路线图（四端统一日志 / 可观测）
 
-> **定位**：四端（Web / Desktop / Miniapp / Mobile-App）客户端日志与错误上报的中长期路线图。
+> **定位**：四端（Web / Desktop / Miniapp / Mobile-App）客户端日志与可观测的中长期路线图；异常 / 错误监控另见
+> [轻量错误监控路线图](./error-monitoring.md)。
 > 回答「现在有什么、缺什么、行业怎么做、我们做哪几层、先做什么」。覆盖**采集 → 整理 → 脱敏 → 缓冲 → 上传 → 服务端采集与运营**；
 > 并给出请求签名 / 风控模块的边界（签名 SDK 已试点落地、风控不另造 SDK）。总体 SDK 边界见 [四端客户端 JSSDK 路线图](./client-sdk.md)。
 >
-> **状态**：**调研完成（2026-12-18），未开工**。L0 已完成；L1 起均为「计划 / 登记」，没有改业务源码。
+> **状态**：**调研完成，未开工**。L0 已完成；L1 起均为「计划 / 登记」，没有改业务源码。
 > 行业依据与来源见 §10；本页只保留长期有用的结论，不写会腐烂的计数。
 >
-> **2026-12-19 Round2 更新**：日志 / 可观测 SDK **仍按方向、未开工**（L1 起的 Sentry 隐私收紧、日志核心 / Web 采集、
-> 服务端 ingest 未做）。Round2 修掉了 mobile debug logcat 的凭据泄露（F4：`loggingBehavior:'none'`，属既有日志
-> 通道止血，**不是**日志 SDK 落地）；签名 SDK 试点已实现（见 [client-sdk](./client-sdk.md) §3.3），日志 SDK 与
-> 它独立。CORS 契约头 / mobile step-up 等 Round2 发现见 [client-sdk](./client-sdk.md) 顶部。
+> **错误监控另立路线**：错误捕获 / ingest / 聚合 / 告警 / sourcemap 由 [轻量错误监控路线图](./error-monitoring.md)
+> 承接（自建、不采用云端或自部署 Sentry）。本页负责更宽的四端统一日志与可观测 SDK；两线共用事件 schema、脱敏、
+> 采样 / fingerprint 与 transport 方向，不建两套 ingest。mobile debug logcat 的凭据止血（F4）见 §0.2；签名 SDK
+> 试点见 [client-sdk](./client-sdk.md) §3.3，日志 SDK 与它独立。
 >
 > **与其他章节的分工**：本页 = 日志可观测的路线图；[行业调研（外部来源与逐条证据）] 不入库；
 > [Auth 路线图](./auth.md) 管认证语义；[路线图总览](./index.md) 管跨载体依赖。
@@ -24,14 +25,14 @@ owner: lead
 
 > 计数与文件行为当次快照；结论以代码 / 配置证据为准。
 
-| 端                                  | 采集 / 日志现状                                                                                                                                                                                                                                                | 落盘 / 缓冲                                                      | 错误上报                                                                                                                                                                        | 主要缺口                                                                                                             |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| **admin-web**（`apps/admin`）       | 源码有大量散落 `console.*`（含 demo / AI 页），无统一 logger / 分级 / 上下文；`withErrorBoundary`、`reportRuntimeFatal` 只 `console.error`                                                                                                                     | **无**产品化落盘；浏览器 console 仅在用户本机                    | 可选 **Sentry**（`@sentry/vue` + `@sentry/replay` + `@sentry/vite-plugin`）；stage/prod env 已开启；Tracing / Replay 采样硬编码；`sendUserMonitorBeacon` 只是在线心跳，不是日志 | 无客户端日志采集端点；无统一事件 / 关联 id；**Sentry v11 的 `dataCollection` / `beforeSend` 未配置**（隐私面待审查） |
-| **admin-desktop**（`apps/desktop`） | 渲染层同 admin（同一份构建产物）；**主进程**（`src/main/**`）只有 `console.log/warn/error`，无 `electron-log` 等持久化依赖                                                                                                                                     | 产品不落盘；验收 / 冒烟脚本把 stdout 重定向为 `desktop-main.log` | 渲染层同 admin（取决于 DSN）；主进程无                                                                                                                                          | 主进程日志不可查、无轮转；renderer ↔ main 无 `requestId` 关联；GUI 启动拿不到 stdout                                 |
-| **miniapp**（`apps/miniapp`）       | 源码几乎无日志（仅少量 `console.*` 在 navigation / session-events）；**未使用** `wx.getRealtimeLogManager` / `wx.getLogManager`；**未注册** `wx.onError` / `wx.onUnhandledRejection` / `wx.onLazyLoadError`                                                    | 无                                                               | 无                                                                                                                                                                              | 平台实时日志能力未接；无全局错误捕获；无结构化事件；包体积门禁下需控制 SDK 体积                                      |
-| **mobile-app**（`apps/mobile-app`） | 源码 `console.*` 为 0；无 logger / 崩溃上报依赖；Capacitor WebView 的 console 只能靠 adb / logcat / 调试；**Round2 发现 debug 构建的 Capacitor 桥 `methodData` 会把 session JWT / RT / signKey 打进 logcat**，F4 已以 `loggingBehavior:'none'` 关闭（见 §0.2） | 无产品落盘；debug logcat 通道已关（原生诊断改 CDP）              | 无                                                                                                                                                                              | 四端缺口最大；无全局错误捕获；无原生日志桥；F4 仅关 logcat，**不是**日志 SDK                                         |
-| **server**（`apps/server`）         | NestJS + **winston**：dailyRotate 到 `logs/application`、`logs/error`，控制台 transport，请求日志中间件；`/app/logger/:logType/:fileName` + admin `views/app/logger/log.vue` 只读展示**服务端文件日志**；Auth 日志脱敏静态门禁                                 | 有（服务端文件 + 轮转）                                          | 无客户端上报入口                                                                                                                                                                | **没有客户端日志 ingest**；无 requestId / client event 关联；无客户端日志保留 / 分级策略                             |
-| **e2e / 验收**                      | `apps/e2e/lib/redact.ts`（`redactText` / `redactDeep`、幂等、按敏感 key 丢弃）+ e2e 的 `redact-log` 脚本；`verification-artifacts/**/web/scripts/web-driver.ts` 用 Playwright `page.on('console'                                                               | 'pageerror'                                                      | ...)`写`web-console.log`                                                                                                                                                        | 仅人工验收产物                                                                                                       | 仅验收脚本 | 是验收手段，**不是产品遥测**；脱敏规则可复用为 `log-core` 种子 |
+| 端                                  | 采集 / 日志现状                                                                                                                                                                                                                                                | 落盘 / 缓冲                                                      | 错误上报                                                                                                                                                                  | 主要缺口                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **admin-web**（`apps/admin`）       | 源码有大量散落 `console.*`（含 demo / AI 页），无统一 logger / 分级 / 上下文；`withErrorBoundary`、`reportRuntimeFatal` 只 `console.error`                                                                                                                     | **无**产品化落盘；浏览器 console 仅在用户本机                    | **无**第三方错误监控（仓库不包含 Sentry 等 SDK / DSN / 上传插件）；`sendUserMonitorBeacon` 只是在线心跳，不是日志；自建错误监控见 [错误监控路线图](./error-monitoring.md) | 无客户端日志采集端点；无统一事件 / 关联 id；**无错误监控 ingest**（自建路线 E2）         |
+| **admin-desktop**（`apps/desktop`） | 渲染层同 admin（同一份构建产物）；**主进程**（`src/main/**`）只有 `console.log/warn/error`，无 `electron-log` 等持久化依赖                                                                                                                                     | 产品不落盘；验收 / 冒烟脚本把 stdout 重定向为 `desktop-main.log` | 渲染层同 admin（错误监控未开工）；主进程无                                                                                                                                | 主进程日志不可查、无轮转；renderer ↔ main 无 `requestId` 关联；GUI 启动拿不到 stdout     |
+| **miniapp**（`apps/miniapp`）       | 源码几乎无日志（仅少量 `console.*` 在 navigation / session-events）；**未使用** `wx.getRealtimeLogManager` / `wx.getLogManager`；**未注册** `wx.onError` / `wx.onUnhandledRejection` / `wx.onLazyLoadError`                                                    | 无                                                               | 无                                                                                                                                                                        | 平台实时日志能力未接；无全局错误捕获；无结构化事件；包体积门禁下需控制 SDK 体积          |
+| **mobile-app**（`apps/mobile-app`） | 源码 `console.*` 为 0；无 logger / 崩溃上报依赖；Capacitor WebView 的 console 只能靠 adb / logcat / 调试；**Round2 发现 debug 构建的 Capacitor 桥 `methodData` 会把 session JWT / RT / signKey 打进 logcat**，F4 已以 `loggingBehavior:'none'` 关闭（见 §0.2） | 无产品落盘；debug logcat 通道已关（原生诊断改 CDP）              | 无                                                                                                                                                                        | 四端缺口最大；无全局错误捕获；无原生日志桥；F4 仅关 logcat，**不是**日志 SDK             |
+| **server**（`apps/server`）         | NestJS + **winston**：dailyRotate 到 `logs/application`、`logs/error`，控制台 transport，请求日志中间件；`/app/logger/:logType/:fileName` + admin `views/app/logger/log.vue` 只读展示**服务端文件日志**；Auth 日志脱敏静态门禁                                 | 有（服务端文件 + 轮转）                                          | 无客户端上报入口                                                                                                                                                          | **没有客户端日志 ingest**；无 requestId / client event 关联；无客户端日志保留 / 分级策略 |
+| **e2e / 验收**                      | `apps/e2e/lib/redact.ts`（`redactText` / `redactDeep`、幂等、按敏感 key 丢弃）+ e2e 的 `redact-log` 脚本；`verification-artifacts/**/web/scripts/web-driver.ts` 用 Playwright `page.on('console'                                                               | 'pageerror'                                                      | ...)`写`web-console.log`                                                                                                                                                  | 仅人工验收产物                                                                           | 仅验收脚本 | 是验收手段，**不是产品遥测**；脱敏规则可复用为 `log-core` 种子 |
 
 ### 0.1 「Web 已有浏览器插件控制台日志落盘」核对
 
@@ -42,26 +43,21 @@ owner: lead
   **不落盘**，生产构建不加载。
 - **Playwright `web-console.log`**：验收 / 排障脚本在人工运行时的采集（`web-driver.ts` 监听 `console` / `pageerror` /
   `requestfailed` / `response`），只写 `verification-artifacts/`；**不是运行时能力**。
-- **Sentry**：第三方上报（可选、stage/prod 启用），不是本地落盘；数据去向取决于 Sentry 项目。
+- **第三方错误监控**：仓库不集成 Sentry 或其他云端 / 自部署错误平台，也没有第三方 SDK / DSN；错误只留在浏览器 console / 验收日志。自建方案见 [轻量错误监控路线图](./error-monitoring.md)。
 - 仓库内**没有**浏览器扩展 / content script / 扩展 manifest。
 - 因此 roadmap 把「Web 日志采集」列为**待建**；如果本机另有非仓库的浏览器扩展，也不应作为产品遥测依据
   （用户环境 / 隐私 / 跨端一致性都不可控）。
 
 ### 0.2 已发现的风险（先行处理）
 
-1. **Sentry v11 默认采集面**：`apps/admin/src/App/src/scripts/sentry.ts` 的 `Sentry.init` 未配置 `dataCollection`、
-   `beforeSend`、`beforeBreadcrumb`。按 Sentry v11 文档，未设置 `dataCollection` 时默认采集较丰富上下文
-   （userInfo、cookies、HTTP headers、HTTP bodies、URL query 等；内置 denylist 只按 key 替换，不能覆盖全部 PII / 凭据）。
-   本仓请求头里有 `Authorization`、`x-refresh-token`、cookie、CAP token 等，**存在把凭据 / PII 发给第三方的风险**。
-2. **配置开关语义**：`useAppEnvSentry()` 返回 `import.meta.env.VITE_BUILD_SENTRY`（字符串），`setupSentry` 用真值判断；
-   Vite 的 `"false"` 字符串是真值；构建插件却是 `=== 'true'`。需统一（见 L1）。
-3. **Tracing / Replay 采样硬编码**：`tracesSampleRate: 1.0`、`replaysSessionSampleRate: 0.1`、`replaysOnErrorSampleRate: 1.0`。
-   Replay 默认 `maskAllText` / `maskAllInputs` / `blockAllMedia` 为 true（据 Sentry 文档），但仍需复核 TOTP 码、备用码、
-   个人资料、Policy Center、密钥字段等区域；生产全量 tracing 的成本与合规需 owner 评估。
-4. **`console.*` 可能带凭据**：错误对象 / axios error 的 config 可能含 headers / body；目前客户端没有脱敏门禁
-   （服务端有 `log-redaction.drift.spec.ts`，e2e 有 `redact.ts`）。
-5. **没有 `requestId` 贯穿**：前端错误、Sentry、服务端 winston、验收日志之间无法对账。
-6. **mobile debug logcat 凭据泄露（Round2 F4，已止血）**：`apps/mobile-app` 的 Capacitor 桥在 debug 构建下会把插件入参
+1. **没有统一错误上报**：`main.ts` 已有 `window` error / `unhandledrejection` / Vue `errorHandler` / `router.onError`
+   收口到 `reportRuntimeFatal`，但只 `console.error`；没有 `release` / 路由 / `requestId` 上下文，也没有服务端可见性。
+   自建捕获与上报见 [轻量错误监控路线图](./error-monitoring.md)。
+2. **错误对象可能带凭据**：错误对象 / axios error 的 config 可能含 headers / body；客户端没有统一脱敏门禁
+   （服务端有 `log-redaction.drift.spec.ts`，e2e 有 `redact.ts`）。自建采集必须先做白名单 + 客户端 / 服务端双层脱敏。
+3. **`console.*` 与凭据日志门禁**：直接插值敏感字段 / 整包输出错误对象目前没有机械拦截；L1 保留「凭证日志门禁 + 脱敏基线」。
+4. **没有 `requestId` 贯穿**：前端错误、服务端 winston、验收日志之间无法对账；自建错误监控 / 日志 SDK 共用 `requestId`。
+5. **mobile debug logcat 凭据泄露（Round2 F4，已止血）**：`apps/mobile-app` 的 Capacitor 桥在 debug 构建下会把插件入参
    `methodData`（含 session JWT / RT / signKey）写入 logcat；加密存储本身不打印，泄露来自桥的通用入参日志。已把
    `capacitor.config.ts` 的 `loggingBehavior` 显式设为 `'none'`（Android `loggingEnabled=false`，Bridge / WebView
    console 原生日志恒关），真机 raw logcat 复核 0 敏感命中；代价是 debug 构建也看不到 Capacitor / WebView console
@@ -73,7 +69,7 @@ owner: lead
 
 | 方向        | 代表做法                                                                                                                                                                                                                                                                                                                          | 对本方案的启示                                                                                                                                                                                                                   |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 错误 / 异常 | **Sentry JS**：DSN 门控；v11 `dataCollection` 分项 + 默认采集面；`beforeSend*` / `beforeBreadcrumb`；`makeBrowserOfflineTransport`（IndexedDB，`maxQueueSize` 默认 30）；Replay 默认 mask 文本 / 输入 / 媒体                                                                                                                      | 已有 Sentry 不重造；先收紧 `dataCollection` 与 `beforeSend`；把 Sentry 当异常 / 性能 / 可选 replay 后端                                                                                                                          |
+| 错误 / 异常 | **Sentry JS**：DSN 门控；v11 `dataCollection` 分项 + 默认采集面；`beforeSend*` / `beforeBreadcrumb`；`makeBrowserOfflineTransport`（IndexedDB，`maxQueueSize` 默认 30）；Replay 默认 mask 文本 / 输入 / 媒体                                                                                                                      | 错误监控另立 [轻量错误监控路线图](./error-monitoring.md)；日志线只复用其 schema / 脱敏 / fingerprint，不接第三方错误后端                                                                                                         |
 | 日志 / RUM  | **Datadog Browser Logs**：浏览器只能用 client token（不能用 API key）；自动 bulk；`beforeSend` 可脱敏 / 丢弃；`trackingConsent`；`batchSize` / `flushInterval` / `proxy`；上下文 API                                                                                                                                              | 客户端凭据都不是秘密；必须有脱敏钩子、同意开关、同源代理 / 批量 / flush；API 形状参考 logger + context                                                                                                                           |
 | 国内云 RUM  | **阿里云 ARMS** `@arms/js-sdk`：`singleton` + `prePipe` 预初始化队列；`sample` 1/N；`release` / `environment` / `uid` / `behavior`；**腾讯云 Aegis**：`info` 白名单 / 错误才报、`reportEvent` / `reportTime`、`setConfig` 后补用户；**火山引擎 APMPlus**：`sendLog(level, content, extra, where)`，平台可能截断过长日志           | 事件 schema 要有一等的 `release / environment / sample`；初始化前的错误要能排队；业务日志默认不全量（白名单 / 采样 / 错误触发）；客户端必须有长度 / 条数预算                                                                     |
 | 本地优先    | **美团 Logan**：日志落本地 → 用户反馈 / 异常触发上报；Web 用 IndexedDB + `idb-managed`（TTL / 原子操作 / 容量）；AES-CTR + RSA 混合加密；跨端 JS Bridge 串联 H5 与客户端日志                                                                                                                                                      | 本地环形缓冲 + 触发式上报比「全量实时」更适合四端；Web 持久缓冲要 TTL / 配额；用户反馈附带日志包是有价值场景（先登记）                                                                                                           |
@@ -101,19 +97,19 @@ owner: lead
         ▼
   服务端 client-logs ingest（schema 校验 / 大小 / 限流 / 来源校验 / 二次脱敏）
         ├── 现有 winston 日志 / 文件 / 表（按量评估）
-        ├── Sentry（错误 / 性能 / Replay，可选并行）
+        ├── 告警 / 错误聚合（错误监控路线；见 error-monitoring.md）
         └── 看板 / 告警 / 用户反馈附件（后续）
 ```
 
-| 层           | 位置（候选）                                                                                        | 内容                                                                                                                                         | 约束                                                                                                 |
-| ------------ | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| 核心         | platform-any 候选目录 `logging`（候选包名 `logging`，未创建）                                       | 事件 schema、脱敏（复用 e2e 规则）、采样 / 去重、批量 / 队列 / 重试、`beforeSend`、ports（clock / buffer / transport / consent）             | 纯 TS；无 DOM / Vue / Node / wx；不依赖 `@walnut/http` / `@walnut/client` / Sentry；不依赖 auth-flow |
-| Web 适配     | platform-web 候选目录 `logging`（候选包名 `logging-web`，未创建）；MVP 可先放 `apps/admin` 内薄适配 | 全局错误 / `unhandledrejection` / 生命周期 flush / fetch / beacon / IndexedDB 缓冲 / 可选 Web Vitals                                         | 等 Web 稳定 + 第二个消费者再升包；不进 `@walnut/client` 主包                                         |
-| Miniapp 适配 | miniapp 端内 `logging` 目录（候选）                                                                 | `wx.onError` / `wx.onUnhandledRejection`、独立 `wx.request` 通道（**绕开业务拦截器，避免刷新循环**）、wx storage 缓冲、平台实时日志补充 sink | 仅依赖 platform-any；包体门禁；不把凭据写日志缓冲                                                    |
-| Mobile 适配  | mobile-app 端内 `logging` 目录（候选）                                                              | 全局错误 / 关键事件、fetch transport、本地队列（不以安全存储承载大量日志）；原生日志桥登记                                                   | 真机验收；WebView 与原生边界                                                                         |
-| Desktop main | `apps/desktop/src/main/**`                                                                          | Node 结构化日志 + 文件轮转 / 主进程异常；与 renderer 的 `requestId`                                                                          | 可评估复用 `logging` 纯核心；先不引新依赖                                                            |
-| 服务端       | `apps/server` 新 module/controller                                                                  | `POST` 客户端日志 ingest：DTO 校验、大小 / 条数 / 频率限制、来源与鉴权、二次脱敏、保留 / 清理、查询；接入 winston                            | 不建第二套日志平台；匿名登录前日志单独评估；DB 迁移如涉及另批                                        |
-| 可选 sink    | Sentry / 后续 OTel / 云 RUM                                                                         | 通过 transport / sink 端口接入                                                                                                               | 不在 core 硬编码第三方；不替换 Sentry 的异常 / replay                                                |
+| 层           | 位置（候选）                                                                                        | 内容                                                                                                                                         | 约束                                                                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 核心         | platform-any 候选目录 `logging`（候选包名 `logging`，未创建）                                       | 事件 schema、脱敏（复用 e2e 规则）、采样 / 去重、批量 / 队列 / 重试、`beforeSend`、ports（clock / buffer / transport / consent）             | 纯 TS；无 DOM / Vue / Node / wx；不依赖 `@walnut/http` / `@walnut/client` / 第三方 SDK；不依赖 auth-flow                                    |
+| Web 适配     | platform-web 候选目录 `logging`（候选包名 `logging-web`，未创建）；MVP 可先放 `apps/admin` 内薄适配 | 全局错误 / `unhandledrejection` / 生命周期 flush / fetch / beacon / IndexedDB 缓冲 / 可选 Web Vitals                                         | 等 Web 稳定 + 第二个消费者再升包；不进 `@walnut/client` 主包                                                                                |
+| Miniapp 适配 | miniapp 端内 `logging` 目录（候选）                                                                 | `wx.onError` / `wx.onUnhandledRejection`、独立 `wx.request` 通道（**绕开业务拦截器，避免刷新循环**）、wx storage 缓冲、平台实时日志补充 sink | 仅依赖 platform-any；包体门禁；不把凭据写日志缓冲                                                                                           |
+| Mobile 适配  | mobile-app 端内 `logging` 目录（候选）                                                              | 全局错误 / 关键事件、fetch transport、本地队列（不以安全存储承载大量日志）；原生日志桥登记                                                   | 真机验收；WebView 与原生边界                                                                                                                |
+| Desktop main | `apps/desktop/src/main/**`                                                                          | Node 结构化日志 + 文件轮转 / 主进程异常；与 renderer 的 `requestId`                                                                          | 可评估复用 `logging` 纯核心；先不引新依赖                                                                                                   |
+| 服务端       | `apps/server` 新 module/controller                                                                  | `POST` 客户端日志 ingest：DTO 校验、大小 / 条数 / 频率限制、来源与鉴权、二次脱敏、保留 / 清理、查询；接入 winston                            | 不建第二套日志平台；错误监控与日志共用 ingest 管道（见 [错误监控路线图](./error-monitoring.md)）；匿名登录前日志单独评估；DB 迁移如涉及另批 |
+| 可选 sink    | 后续 OTel / 云 RUM                                                                                  | 通过 transport / sink 端口接入                                                                                                               | 不在 core 硬编码第三方；错误监控由 [轻量错误监控路线图](./error-monitoring.md) 承接                                                         |
 
 > 签名的边界：**请求签名 SDK 已以 `@walnut/sign-sdk` 试点落地**（v3 / v3-pre canonical + ES256 验签 / PoP + `resp-v3` 协议头；见
 > [四端客户端 JSSDK 路线图](./client-sdk.md) §3.3）；**风控模块 SDK 仍不建**。日志 SDK 与签名 SDK 独立。
@@ -202,8 +198,9 @@ export interface CreateLoggerOptions {
 2. **双层脱敏**：本地写缓冲前脱敏一次（`redact` + `beforeSend`），服务端入库前再脱敏一次（防客户端绕过）；
    脱敏规则以 `apps/e2e/lib/redact.ts` 为种子，服务端现有 `log-redaction.drift.spec.ts` 门禁继续保留。
 3. **防注入**：message / attrs 清 CR / LF / 控制字符；结构化存储，不拼原始日志行；不 `eval` / 不解析导入日志。
-4. **凭据不进日志**：前端 `*_API_KEY` 硬编码禁令（`apps/admin/AGENTS.md`）同样适用于日志；Sentry DSN / ingest token
-   按「客户端可见、非秘密」设计（Datadog 文档明确浏览器不能用 API key，只能用 client token）；服务端校验来源 / 配额 / 大小。
+4. **凭据不进日志**：前端 `*_API_KEY` 硬编码禁令（`apps/admin/AGENTS.md`）同样适用于日志；错误监控的 ingest token /
+   第三方 DSN（若未来存在）按「客户端可见、非秘密」设计（Datadog 文档明确浏览器不能用 API key，只能用 client token）；
+   服务端校验来源 / 配额 / 大小；自建错误监控不依赖第三方 DSN。
 5. **最小化与假名化**：用户 / 设备 / 会话只放可轮换 HMAC 的假名 hash；不存邮箱 / 手机号 / userName；`deviceId`
    原始值不进日志（服务端已有 `d1_...` 脱敏规则）；`route` 不带 query / hash。
 6. **同意与可撤回**：参考 Datadog `trackingConsent`；提供运行时开关（用户 / 环境 / 灰度）；隐私声明覆盖采集目的、字段、保留期。
@@ -214,9 +211,8 @@ export interface CreateLoggerOptions {
 10. **测试要求**：对敏感字段 / 凭据 / PII 用例做正向 + 负向测试（确认被脱敏 / 丢弃）；检查实际导出的 payload 与 replay
     payload，而不只信 SDK 默认值（OWASP Logging / Sentry 建议）；每阶段做隐私复核。
 11. **合规**：涉及个人信息处理按《个人信息保护法》最小必要 / 告知 / 保存期限；日志设计需法务 / 所有者确认。
-12. **现有 Sentry 的专项审计**（L1）：`dataCollection` 显式配置（默认关 headers / bodies / query / userInfo，按最小需要开）；
-    `beforeSend` / `beforeBreadcrumb` 兜底；Replay 敏感区域 `blockSelector` / 采样调整；`VITE_BUILD_SENTRY === 'true'`
-    字符串开关；确认 `@sentry/replay` 懒加载 / sourcemap 上传路径。
+12. **错误监控的隐私基线**：见 [轻量错误监控路线图](./error-monitoring.md) —— 白名单字段、客户端 / 服务端双层脱敏、
+    不采凭据 / PII、大小上限、保留期与 kill switch；仓库不集成 Sentry 等第三方遥测，无第三方遥测采集面可审计。
 
 ## 5. 阶段计划
 
@@ -224,29 +220,27 @@ export interface CreateLoggerOptions {
 
 ### L0 · 盘点、边界与行业调研（**已完成**，2026-12-18）
 
-- 产出：四端现状与缺口、Sentry 配置审计清单、脱敏资产、行业参考与来源、方案与阶段计划；
+- 产出：四端现状与缺口、错误上报现状审计、脱敏资产、行业参考与来源、方案与阶段计划；
   tracked roadmap（本页 / [client-sdk](./client-sdk.md) / [index](./index.md) / 四端）。
 - 验收：来源有链接与日期；现状有文件证据；未把开发插件 / 验收脚本 / 第三方上报写成「已有落盘」；无业务改动。
 
-### L1 · 隐私与凭证日志快速修复（**计划**，P0；量级 1–2 天，独立小 PR）
+### L1 · 隐私与凭证日志门禁（**计划**，P0；量级 1–2 天，独立小 PR）
 
-- **目标**：先堵住现有 Sentry 遥测的凭据 / PII 风险，建立客户端日志门禁；不新建 SDK。
+- **目标**：建立客户端凭证日志门禁与脱敏基线，为错误监控 E0/E1 与日志 SDK L2 提供隐私前置；不新建 SDK。
 - **范围**：
-  - `apps/admin` Sentry：显式 `dataCollection`（最小化默认值）+ `beforeSend` / `beforeBreadcrumb` 脱敏 +
-    `VITE_BUILD_SENTRY === 'true'` 开关统一；评估 `tracesSampleRate` / Replay 采样与敏感区域 mask / block；
-    确认 sourcemap 上传不会泄漏（`@sentry/vite-plugin` 已删 sourcemap）。
   - 客户端凭证日志静态门禁（参考 `log-redaction.drift.spec.ts`）：禁止 `console.*` / 未来 logger 直接插值敏感字段；
     `withErrorBoundary` / `reportRuntimeFatal` 的 error 输出脱敏；脱敏规则与 `apps/e2e/lib/redact.ts` 对齐。
-  - 文档：把「console 插件 / 验收脚本不是产品落盘」写清（本页 §0.1）。
-- **依赖**：无。**验收**：配置 diff + 脱敏单测 + grep 门禁 + 构建 / 类型检查；不改变业务行为；Sentry 实际 payload 检查。
+  - 文档：把「console 插件 / 验收脚本不是产品落盘」写清（本页 §0.1）；错误捕获 / 上报的隐私要求以
+    [轻量错误监控路线图](./error-monitoring.md) 为准。
+- **依赖**：无。**验收**：脱敏单测 + grep 门禁 + 构建 / 类型检查；不改变业务行为；敏感语料 0 命中。
 - **风险**：收紧后排障上下文变少 → 用 `requestId` / 白名单事件逐步补，不启用 raw header / body。
 
 ### L2 · 日志核心 `logging`（候选包名）+ Web 采集（**计划**，P0；量级 1–2 周）
 
-- **目标**：纯核心 SDK 可单测；admin 接全局错误、认证关键事件、关键网络失败；本地 ring buffer + 批量 / flush；
-  先接调试 sink 或 Sentry；`beforeSend` + 脱敏可用。
+- **目标**：纯核心 SDK 可单测；admin 接认证关键事件、关键网络失败（全局错误捕获复用错误监控 E1 的适配）；本地 ring buffer +
+  批量 / flush；先接调试 sink 或错误监控 ingest；`beforeSend` + 脱敏可用。
 - **范围**：事件 schema、redaction、sampling、dedupe、fingerprint、batcher、queue、重试 / 丢弃策略、ports、`flush` / `setContext`；
-  Web 适配（Vue errorHandler / window error / unhandledrejection / pagehide / transport）；admin 接线；单测（Node 优先，不依赖 jsdom）。
+  Web 适配（pagehide / transport；全局错误适配复用错误监控 E1）；admin 接线；单测（Node 优先，不依赖 jsdom）。
 - **依赖**：L1 脱敏规则定稿；`@walnut/utils` 已有；`requestId` 透传方案（可与 L3 一起）。
 - **验收**：纯核心 Node 单测；admin 关键错误 / 认证事件在生产开关下按采样可见；敏感字段 100% 脱敏；队列有界；
   无页面错误 / 无性能回退；包体 / 构建预算；`boundaries` 绿。
@@ -254,7 +248,7 @@ export interface CreateLoggerOptions {
 
 ### L3 · 服务端采集、存储与查询（**计划**，P0；量级 1–2 周）
 
-- **目标**：`client-logs` ingest 端点 + DTO 校验 + 大小 / 频率限制 + 二次脱敏 + 保留 / 清理；与现有 winston、
+- **目标**：`client-logs` ingest 端点 + DTO 校验 + 大小 / 频率限制 + 二次脱敏 + 保留 / 清理（与错误监控共用 ingest 管道，不建第二套）；与现有 winston、
   `requestId` / Auth 日志关联；最小查询 / 排障入口（先文件 / CLI / 现有日志页，后 UI）。
 - **范围**：server module / controller / DTO；限流（复用 device / IP / 会话键）；存储（winston / 文件，按量再评估表）；
   retention / 清理；`requestId` 生成 / 回传 / 透传；最小指标（错误率、4012x、上报量）；集成测试。
@@ -265,16 +259,16 @@ export interface CreateLoggerOptions {
 
 ### L4 · 四端补齐（**计划**，P1）
 
-- **Miniapp**：`wx.onError` / `onUnhandledRejection` / 关键认证事件；独立 `wx.request` 通道；wx storage 缓冲；
+- **Miniapp**：全局错误适配复用错误监控 E3；补关键认证事件 / 独立 `wx.request` 通道；wx storage 缓冲；
   `wx.getRealtimeLogManager` 作为补充 sink；**包体预算**与 DevTools / runtime 验证；真机兼容性按既有门禁。
-- **Mobile**：全局错误 / 关键事件 / fetch 通道 / 本地缓冲（安全存储只放最小元信息）；原生崩溃 / 日志桥（登记）；真机验收。
+- **Mobile**：全局错误适配复用错误监控 E3；补关键事件 / fetch 通道 / 本地缓冲（安全存储只放最小元信息）；原生崩溃 / 日志桥（登记）；真机验收。
 - **Desktop main**：结构化文件日志 + 轮转 + 主进程异常；与 renderer `requestId` / 版本关联；验收脚本产物可追溯。
 - **验收**：各端单测 / 构建 / 现有门禁；miniapp 主包体积不超预算；DevTools / 真机证据；四端字段一致；跨端脱敏用例通过。
 
 ### L5 · 运营闭环（**计划**，P1/P2）
 
 - 看板（错误率、crash-free、登录失败、4012x、版本回归）、告警、采样 / 保留期 / 成本调优、隐私复核（含 PIPL 影响评估）、
-  Sentry 与自建事件对齐、sourcemap CI、用户反馈附带脱敏日志包（可选）。
+  错误监控 issue / 告警与日志事件对齐（sourcemap 归 [错误监控路线图](./error-monitoring.md) E4）、用户反馈附带脱敏日志包（可选）。
 - **验收**：值班可查、告警可行动、无敏感字段；季度隐私 / 保留复核。
 
 ### L6 · 扩展（**登记**，触发再做）
@@ -285,45 +279,48 @@ export interface CreateLoggerOptions {
 
 ## 6. ROI 排序
 
-| 排名 | 项                                      | 收益                                         | 成本 | 风险 | 结论                      |
-| ---- | --------------------------------------- | -------------------------------------------- | ---- | ---- | ------------------------- |
-| 1    | L1 Sentry 隐私收紧 + 凭证日志门禁       | 高（现有遥测已在生产启用，v11 默认采集面大） | 低   | 低   | **先做，小 PR**           |
-| 2    | L2 日志核心 + Web 采集                  | 高（Web 无统一日志；Desktop renderer 共用）  | 中   | 中   | P0                        |
-| 3    | L3 服务端 ingest + 关联 / 保留          | 高（闭环才能排障 / 审计）                    | 中高 | 中   | P0，与 L2 连续            |
-| 4    | L4 miniapp / mobile / desktop main 适配 | 高（缺口语义最大）                           | 中高 | 中   | P1，先全局错误 + 关键事件 |
-| 5    | L5 运营闭环                             | 中高                                         | 中   | 低   | P1/P2，有数据后再投       |
-| 6    | L6 RUM / Replay / 原生崩溃 / 风控信号   | 中                                           | 高   | 中高 | 登记                      |
-| —    | 风控模块 SDK（签名 SDK 已试点落地）     | 低                                           | 高   | 高   | **风控不做**；签名见 §3.3 |
+| 排名 | 项                                      | 收益                                                          | 成本 | 风险 | 结论                      |
+| ---- | --------------------------------------- | ------------------------------------------------------------- | ---- | ---- | ------------------------- |
+| 1    | L1 凭证日志门禁 + 脱敏基线              | 高（错误对象 / console 可能带凭据；错误监控与日志的隐私前置） | 低   | 低   | **先做，小 PR**           |
+| 2    | L2 日志核心 + Web 采集                  | 高（Web 无统一日志；Desktop renderer 共用）                   | 中   | 中   | P0                        |
+| 3    | L3 服务端 ingest + 关联 / 保留          | 高（闭环才能排障 / 审计）                                     | 中高 | 中   | P0，与 L2 连续            |
+| 4    | L4 miniapp / mobile / desktop main 适配 | 高（缺口语义最大）                                            | 中高 | 中   | P1，先全局错误 + 关键事件 |
+| 5    | L5 运营闭环                             | 中高                                                          | 中   | 低   | P1/P2，有数据后再投       |
+| 6    | L6 RUM / Replay / 原生崩溃 / 风控信号   | 中                                                            | 高   | 中高 | 登记                      |
+| —    | 风控模块 SDK（签名 SDK 已试点落地）     | 低                                                            | 高   | 高   | **风控不做**；签名见 §3.3 |
+
+> 错误监控（自建）是并行线，ROI / 分期以 [轻量错误监控路线图](./error-monitoring.md) 为准；本表只排日志 SDK 内部顺序。
 
 ## 7. 暂缓与触发条件
 
 | 项                                  | 处置                                             | 触发条件 / 说明                                                                                                        |
 | ----------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | 全量实时日志 / 全量行为埋点         | **暂缓**                                         | 先本地缓冲 + 采样 + 白名单；Logan 式「本地上报」更适合四端；全量成本高且噪声大                                         |
-| Session Replay 扩大 / 全量 DOM 录制 | **暂缓**                                         | 先完成 L1 隐私审计（现有 Sentry Replay 的 mask / 采样）；无明确排障需求不做                                            |
+| Session Replay 扩大 / 全量 DOM 录制 | **暂缓**                                         | 错误监控与日志 SDK 都不做 Replay / DOM 录制；无明确排障需求、隐私评审与预算证明不做                                    |
 | 产品分析 / 埋点平台                 | **不做**                                         | 不是日志 SDK 的目标；转化 / 实验另立项                                                                                 |
 | 移动端原生崩溃 / 日志桥             | **登记**                                         | 有真机排障需求、Capacitor 原生插件评审通过；先做 WebView 侧全局错误                                                    |
 | 用户反馈附带本地日志包              | **登记**                                         | 有用户反馈渠道与隐私同意 / 删除流程后；参考 Logan 触发式                                                               |
 | OpenTelemetry 格式桥接              | **登记**                                         | 后端 tracing 体系明确采用 OTel，或需要对接云观测；MVP 不预埋复杂抽象                                                   |
-| 独立日志平台 / 看板采购             | **暂缓**                                         | 先自建薄 ingest + 现有 Sentry；数据量或运营需求证明不足时再评估                                                        |
+| 独立日志平台 / 看板采购             | **暂缓**                                         | 先自建薄 ingest + 轻量错误监控（见 [错误监控路线图](./error-monitoring.md)）；数据量或运营需求证明不足时再评估         |
 | 请求签名 SDK / 风控模块 SDK         | 签名 SDK 已试点落地；风控 SDK **登记（不立项）** | 签名只收口 canonical 组装 / ES256 签名 / PoP / 协议头（`@walnut/sign-sdk`）；风控见 [client-sdk](./client-sdk.md) §3.3 |
 | 浏览器扩展 / dev-only 本地落盘工具  | **不做（产品遥测）/ 可作开发诊断**               | 仅 dev、显式开关、脱敏、短期；不作为生产遥测依据                                                                       |
 
 ## 8. 未决决策（需 lead / 所有者拍板）
 
-1. **Sentry 隐私收紧是否立即做**（L1）：建议是，P0 小 PR；先只读审计现有环境配置，不改变业务行为。
+1. **错误监控与日志 SDK 的先后 / 共用管道**：错误监控 E0–E4 先行（见 [错误监控路线图](./error-monitoring.md)），
+   L1 凭证日志门禁作为其隐私前置；是否同意由 lead 拍板。
 2. **日志 SDK 建包与顺序**：建议候选包名 `logging`（platform-any 纯核心）+ 先 Web 适配 + 服务端薄 ingest；
    miniapp 先接平台实时日志兜底；mobile 后置；与认证 A1 并行但独立 owner。
-3. **自建 ingest vs 第三方 / OTel**：建议 MVP 自建薄 ingest + 现有 Sentry 做异常 / 性能 / 可选 replay，transport 可替换；
+3. **自建 ingest vs 第三方 / OTel**：建议 MVP 自建薄 ingest（错误监控与日志共用同一管道），transport 可替换；
    不先买整套平台。
 4. **采集边界与保留期**：是否允许假名 `userHash` / `sessionHash` / `deviceHash`、是否收匿名登录前事件、保留期与删除、
    隐私声明 / 同意 / 法务确认。默认最小化，不采 PII。
-5. **Sentry Replay / Tracing 的保留与采样**：现有 `tracesSampleRate: 1.0`、Replay 10% / 错误 100%；需 owner 复核成本与合规；
-   不能证明安全则关闭或大幅采样。
+5. **错误监控的采样 / 保留 / 告警阈值**：以 [错误监控路线图](./error-monitoring.md) 的未决决策为准（重复采样 / 配额 /
+   冷却 / 保留期）；日志 SDK 的 debug / info 生产默认不上报。
 6. **服务端存储 / 查询与 owner**：日志放 winston 文件还是表 / 对象存储；谁看、谁清理、保留多久；与现有 `/app/logger` 的关系。
-7. **`requestId` 的生成 / 透传 / 回传**：由网关、前端还是后端生成；响应头 / 日志字段如何与 Sentry 关联；与 auth 侧协同。
+7. **`requestId` 的生成 / 透传 / 回传**：由网关、前端还是后端生成；响应头 / 日志字段如何与错误监控 issue 关联；与 auth 侧协同。
 8. **ADR 0051**：已以 [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（`Proposed`）与认证共用一篇登记；
-   覆盖 SDK 分层、日志核心 / 采集 / 上传、隐私基线、不做什么；L1 起未开工。
+   覆盖 SDK 分层、日志核心 / 采集 / 上传、隐私基线、不做什么；错误监控另立路线；Sentry L1 已关闭，日志 L2+ 未开工。
 9. **签名 / 风控 SDK 是否不立项**：请求签名 SDK 已于 2026-12-19 以 `@walnut/sign-sdk` 试点落地（只收口签名原语；
    ADR 0051 仍 `Proposed`，是否升格待评审）；风控 SDK 仍建议不立项；日志 SDK 独立，不依赖签名 SDK
    （与 [Auth 路线图](./auth.md) 同步）。
@@ -333,8 +330,9 @@ export interface CreateLoggerOptions {
 - **共享大纲**：[路线图总览](./index.md)。
 - **客户端 SDK 总路线**：[四端客户端 JSSDK 路线图](./client-sdk.md)（认证编排 / 签名与风控边界）。
 - **Auth**：[权限与认证（Auth）路线图](./auth.md)（认证事件、4012x、刷新失败率是日志首批用例）。
+- **错误监控**：[轻量错误监控路线图](./error-monitoring.md)（Sentry 移除后的自建方案；与日志 SDK 共用 schema / 脱敏 / ingest）。
 - **各端**：[浏览器端](./admin-web.md) ｜ [桌面端](./desktop.md) ｜ [移动端](./mobile-app.md) ｜ [小程序](./miniapp.md)。
-- **验收 / 排障**：[三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md)（浏览器 console / 验收日志采集的现有做法与脱敏要求）。
+- **验收 / 排障**：[真机与真实运行时验证](../testing/real-device.md)（浏览器 console / 验收日志采集的现有做法与脱敏要求）。
 - **安全 / 合规**：[认证与权限复审](../reports/review/backend/auth-audit-2026-12-11.md)、`backend/permissions/audit-metrics.md`（服务端可观测口径）。
 - **ADR**：[ADR 0001](../adr/0001-package-naming.md) ｜ [ADR 0035](../adr/0035-platform-any-purity-admission.md) ｜
   [ADR 0037](../adr/0037-component-sinking-criteria.md) ｜ [ADR 0041](../adr/0041-http-uplift-to-platform-any.md) ｜

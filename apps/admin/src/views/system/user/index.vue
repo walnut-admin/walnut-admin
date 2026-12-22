@@ -7,7 +7,7 @@ import {
   LOGIN_MIN_LENGTH,
   SystemPermissions,
 } from '@walnut/contract'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { clearPasswordAPI, userAPI } from '@/api/system/user'
 import { resetUserLockAPI } from '@/api/system/user_lock'
 import { useCRUD } from '@/components/Advanced/CRUD'
@@ -25,8 +25,11 @@ import { useDeptTree } from '@/hooks/core/useDeptTree'
 import { useVisitorReadonly } from '@/hooks/useVisitorReadonly'
 import { useAppI18n } from '@/locales/index'
 
+import type { UserDetailModel } from './user-detail'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import { resolveAdminPasswordErrorMessage } from '@/utils/auth/password'
+import { buildUserDetailFields } from './user-detail'
+import UserDetailDrawer from './UserDetailDrawer'
 
 defineOptions({
   name: 'User',
@@ -38,6 +41,49 @@ const { visitorOnly } = useVisitorReadonly()
 
 // 数据权限二期批 2：用户所属部门（sys_user.dept_id）
 const { getDeptTree } = useDeptTree()
+
+// 只读查看抽屉（独立于 CRUD 的 create/update 表单；只读字段列表 + 不可提交）
+const userDetailVisible = ref(false)
+const userDetailLoading = ref(false)
+const userDetail = ref<UserDetailModel | null>(null)
+let userDetailRequestSeq = 0
+
+const userDetailFields = computed(() =>
+  userDetail.value
+    ? buildUserDetailFields(userDetail.value, {
+        t: (key) => t(key),
+        deptTree: getDeptTree.value,
+      })
+    : [],
+)
+
+const userDetailTitle = computed(() => `${t('app.base.detail')} · ${t('table.user.advancedTitle')}`)
+
+/**
+ * 打开只读查看抽屉：只调 `userAPI.read`（GET /system/user/:id），**不调用 update**。
+ * 先开抽屉显示 loading，再填数据；请求失败由请求层统一提示并收起抽屉，不把空数据当用户资料。
+ */
+async function onOpenUserDetail(id: string) {
+  const seq = ++userDetailRequestSeq
+  userDetail.value = null
+  userDetailLoading.value = true
+  userDetailVisible.value = true
+
+  try {
+    const res = await userAPI.read(id)
+    if (seq !== userDetailRequestSeq) return
+    if (res) {
+      userDetail.value = res
+    } else {
+      userDetailVisible.value = false
+    }
+  } catch {
+    // 错误提示由请求层拦截器统一展示；这里只收起抽屉，避免停在 loading 或展示空资料
+    if (seq === userDetailRequestSeq) userDetailVisible.value = false
+  } finally {
+    if (seq === userDetailRequestSeq) userDetailLoading.value = false
+  }
+}
 
 // locale unique key
 const key = 'user'
@@ -230,13 +276,27 @@ const [
 
       {
         key: 'action',
-        width: 140,
+        // 详情 + 编辑 + 重置锁屏 + 「更多」下拉（删除/改密/清密）；列宽给足避免挤压换行
+        width: 260,
         extendType: 'action',
         fixed: 'right',
         columnBuiltInActions: [
           {
+            _builtInType: 'detail',
+            // 只读查看入口（详情）；仅要求 read 权限，不进入 CRUD 的可编辑表单
+            testId: 'user-detail-btn',
+            _show: (row) =>
+              !row.roles_list?.map((i) => i.roleName).includes(AppConstRoles.ROOT) &&
+              !row.roles_list?.map((i) => i.roleName).includes(AppConstRoles.DEVELOPER),
+            async onPresetClick(rowData) {
+              await onOpenUserDetail(rowData[keyField]!)
+            },
+          },
+          {
             _builtInType: 'read',
-            // E2E：编辑抽屉触发器（权限可见性用例同时验证行内按钮随 read 权限显隐）
+            // E2E：编辑抽屉触发器（权限可见性用例同时验证行内按钮显隐）。
+            // read 这个字面量是历史命名；默认文案/图标都是「编辑」⇒ 通用表格层已改为按
+            // `auths.update`（system:user:update）把关，只读权限不会再看到可提交的编辑入口。
             testId: 'user-edit-btn',
             _show: (row) =>
               !row.roles_list?.map((i) => i.roleName).includes(AppConstRoles.ROOT) &&
@@ -438,6 +498,13 @@ async function onYes(_: any, done: (opts?: { closeModal?: boolean }) => void) {
       <WCRUD @hook="register" />
 
       <WForm :model="updatePasswordFormData" @hook="registerUpdatePassword" />
+
+      <UserDetailDrawer
+        v-model:show="userDetailVisible"
+        :title="userDetailTitle"
+        :fields="userDetailFields"
+        :loading="userDetailLoading"
+      />
     </template>
   </div>
 </template>

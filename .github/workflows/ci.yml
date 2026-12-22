@@ -163,6 +163,11 @@ jobs:
       - name: Doc reference check
         run: pnpm walnut lint:docs-refs
 
+      # 文档站是唯一产品文档真源：站外只允许豁免文件与登记待迁移的清单，
+      # 新散落的产品 / 测试 / 迁移 Markdown 在这里拦下（避免再出现两套互相漂移的手册）。
+      - name: Docs home / stray markdown check
+        run: pnpm walnut lint:docs-home
+
       # ADR 的形态（编号连续 / Status 在枚举内 / 四个必需小节 / index.md 双向对齐）没有任何
       # 现成工具管 —— 19 篇 ADR 曾有三种互不兼容的 Status 取值。见待办 F6。
       - name: ADR shape check
@@ -188,6 +193,17 @@ jobs:
       # 常驻上下文文档走更严的一档（任意位置，不只注释）。
       - name: Emoji-in-comments check
         run: pnpm walnut lint:emoji
+
+      # PowerShell 管道 / 重定向会把 UTF-8 中文写成 GBK / Latin-1 乱码或 UTF-16，提交后 diff、
+      # 检索与终端显示都会坏 —— 这类损坏不报错，只能按字节扫。eslint 的注释规则看不见它；
+      # 本步骤扫 tracked ∪ untracked 文本文件：非法 UTF-8 / BOM / NUL / U+FFFD / 典型 mojibake。
+      - name: Text encoding integrity check
+        run: pnpm walnut lint:encoding
+
+      # 验证证据矩阵 / docs 媒体引用 / 策略 key / guard 文件会随迭代漂移：新增错误码、策略族、
+      # guard 文件不更新 TSV 与矩阵，或新截图没链进 docs 时，lint 与测试都发现不了。
+      - name: Verification evidence coverage check
+        run: pnpm walnut lint:evidence
 
       # npx 是 npm 的 CLI，pnpm 不会接管它；npm 11 在 pnpm 的符号链接布局下会把路径解析错
       # （实测 pagefind 被解析成 apps/pagefind/lib/runner/bin.cjs，而 pnpm install 已 up to date）。

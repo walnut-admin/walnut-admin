@@ -22,7 +22,6 @@ function makeEnv(proxy: IViteEnv['proxy']): IViteEnv {
       disableBrowserDevtool: false,
       csp: false,
       legacy: false,
-      sentry: { enabled: false, dsn: '', org: '', project: '', authToken: '' },
     },
   }
 }

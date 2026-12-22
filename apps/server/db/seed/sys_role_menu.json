@@ -173,10 +173,6 @@
   },
   {
     "role_id": "09240451-323b-5349-9d58-7635f638a24d",
-    "menu_id": "4a7dff98-8233-5f4e-863b-3b5d7f51bd4a"
-  },
-  {
-    "role_id": "09240451-323b-5349-9d58-7635f638a24d",
     "menu_id": "4b5914ed-53e2-5450-abd3-7e94a86a755b"
   },
   {
@@ -625,10 +621,6 @@
   },
   {
     "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
-    "menu_id": "4a7dff98-8233-5f4e-863b-3b5d7f51bd4a"
-  },
-  {
-    "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
     "menu_id": "4b5914ed-53e2-5450-abd3-7e94a86a755b"
   },
   {
@@ -886,6 +878,22 @@
   {
     "role_id": "929c8e52-b0f6-5971-ad1b-39b3ff548d50",
     "menu_id": "2748aa73-db6f-454e-a527-b0fd7d6f70dc"
+  },
+  {
+    "role_id": "929c8e52-b0f6-5971-ad1b-39b3ff548d50",
+    "menu_id": "a03ce6b3-bb0b-4094-8e62-2087ade8f762"
+  },
+  {
+    "role_id": "929c8e52-b0f6-5971-ad1b-39b3ff548d50",
+    "menu_id": "80573cb5-59a4-4b2c-a943-1315760aeae8"
+  },
+  {
+    "role_id": "929c8e52-b0f6-5971-ad1b-39b3ff548d50",
+    "menu_id": "a5d737fa-0c22-4761-8759-5516dd9d9cb0"
+  },
+  {
+    "role_id": "929c8e52-b0f6-5971-ad1b-39b3ff548d50",
+    "menu_id": "25ec309a-fd2a-440a-85db-2695dc644f34"
   },
   {
     "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",

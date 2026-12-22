@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common'
 
 import { ConfigService } from '@nestjs/config'
 import { cjsDefault } from '@walnut-server/utils/cjs-interop'
-import { buildAliOSSStsPolicy } from './ali.policy'
+import { buildAliOSSStsPolicy, resolveAliOSSObjectKeyPrefix } from './ali.policy'
 
 /**
  * 同一个 CJS 默认导出互操作问题：Node ESM 拿到的是 module.exports，类在 `.default` 上；
@@ -57,12 +57,16 @@ export class SharedAliService {
 
     /*
      * F-12：**所有用户都必须带 policy**。以前非 visitor 传 undefined → STS 继承 roleArn（默认 OSS FullAccess 角色）的全部权限，任何登录用户都能读写/删整个 bucket；visitor 虽然带 policy，但 Resource 是 *。现在 visitor 只读、非 visitor 加上传动作，资源一律收窄到本 bucket（构造与三态说明见 ali.policy.ts 头注释）。
-     * objectKeyPrefix 传 null 的原因：admin 前端对象键是 `${folder}/${fileName}`（folder 是调用方 prop，默认 'example'），**不含 userId 前缀**，硬收窄会把上传打坏 —— 因此退化为 bucket 级 Action 白名单。等对象键带上用户前缀后改这里传前缀即可自动收窄。
+     * Round17 应用端开放：对象键前缀按账号域解析（`resolveAliOSSObjectKeyPrefix`）——
+     * app realm 一律锁到 `u/<userId>/`（对象资源 + ListObjects 的 oss:Prefix 条件），admin realm
+     * 仍传 null：admin 前端对象键是 `${folder}/${fileName}`（folder 是调用方 prop，默认 'example'），
+     * 不含 userId 前缀，硬收窄会把现有 admin 上传打坏。app 客户端须把对象键放在 `u/<userId>/` 下。
+     * 同一份 AT 的 userId 也决定用户身份，因此不存在「换个参数越到别人前缀」的入口。
      */
     const policy = buildAliOSSStsPolicy({
       currentRoleName: user.currentRoleName,
       bucket,
-      objectKeyPrefix: null,
+      objectKeyPrefix: resolveAliOSSObjectKeyPrefix(user),
     })
 
     const res = await generateSTSToken(id, secret, endPoint, roleArn, roleSessionName, policy)

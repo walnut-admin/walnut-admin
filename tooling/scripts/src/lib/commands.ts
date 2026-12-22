@@ -518,6 +518,13 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-check-doc-refs'],
   },
   {
+    id: 'lint:docs-home',
+    group: '门禁',
+    label: '文档单一真源（docs 站外 Markdown 白名单）',
+    why: '旧 testing / 迁移 / 组件文档散落在 docs 站外会持续漂移；这条只挡「白名单外的新 Markdown 家」，待迁移清单只减不增。',
+    argv: ['exec', 'walnut-check-docs-home'],
+  },
+  {
     id: 'lint:adr',
     group: '门禁',
     label: 'ADR 形态校验（编号 / 状态 / 小节）',
@@ -675,6 +682,20 @@ export const COMMANDS: readonly Command[] = [
     label: '注释与常驻文档里不许有 emoji',
     why: 'emoji 在非 UTF-8 代码页的终端里必然显示成乱码，也会污染 diff 与日志。',
     argv: ['exec', 'walnut-lint-emoji'],
+  },
+  {
+    id: 'lint:encoding',
+    group: '门禁',
+    label: '文本编码完整性（非法 UTF-8 / BOM / U+FFFD / mojibake）',
+    why: 'PowerShell 管道 / 重定向会把 UTF-8 中文写成 GBK / Latin-1 乱码或 UTF-16；这类损坏不报错，diff / 检索 / 终端显示却会坏掉。字节级扫描 tracked ∪ untracked 文本文件：非法 UTF-8、BOM、NUL、U+FFFD、典型 mojibake，发现即红。',
+    argv: ['exec', 'walnut-check-encoding'],
+  },
+  {
+    id: 'lint:evidence',
+    group: '门禁',
+    label: '验证证据覆盖（错误码矩阵 / 媒体引用与孤儿 / 策略键 / Guard）',
+    why: '验证证据矩阵会随迭代漂移：新增错误码 / 策略族 / guard 文件不更新 TSV 与矩阵、截图没链进 docs、补链后状态仍写 index-only，lint 与测试都发现不了。这一条机械对账 TSV ↔ errors/matrix.md 的码集合、UI 可见码必须有 docs 内嵌证据、/media 引用无死链无孤儿、registry family key 与 guard 文件都在矩阵里。',
+    argv: ['exec', 'walnut-check-evidence'],
   },
   {
     id: 'lint:no-npx',

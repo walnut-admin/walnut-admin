@@ -12,7 +12,8 @@ import { SharedAreaDTO } from './dto/area.dto'
 @Controller(SharedRoutes.AREA)
 @ApiTags('shared/area')
 // 行政区划是纯只读 shared 数据能力：admin / app 两个账号域共用同一 controller（不按端复制）。
-// 访问仍受 @HasPermission 约束；app realm 默认无权限点 → 40105，需显式授予才可用。
+// 访问仍受 @HasPermission 约束；Round17 起 app realm 内置 app-user 默认持有两权限，
+// 其他 app 角色（无授权）仍 → 40105，需显式授予才可用。
 @RequireRealm(Realm.ADMIN, Realm.APP)
 export class SharedAreaController {
   constructor(private readonly areaService: SharedAreaService) {}

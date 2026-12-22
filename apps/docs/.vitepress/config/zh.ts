@@ -130,12 +130,15 @@ const nav: DefaultTheme.NavItem[] = [
       { text: '错误码总览', link: '/content/errors/' },
       { text: '90 码 × 三套端行为矩阵', link: '/content/errors/matrix' },
       { text: '错误码影像归档', link: '/content/errors/evidence' },
+      { text: '证据 · Web toast 全量', link: '/content/errors/evidence-web-toasts' },
+      { text: '证据 · v3 自愈与失败面', link: '/content/errors/evidence-v3' },
+      { text: '证据 · 四端缺口', link: '/content/errors/evidence-native' },
     ],
   },
   {
     text: '测试',
     activeMatch:
-      '^/content/testing/|^/content/(monorepo/(three-end-closed-loop-verification|four-end-)|backend/(testing|permissions/testing-troubleshooting))',
+      '^/content/testing/|^/content/(monorepo/four-end-|backend/permissions/testing-troubleshooting)',
     items: [
       { text: '测试总览', link: '/content/testing/' },
       { text: '三套端测试架构与边界', link: '/content/testing/architecture' },
@@ -144,6 +147,7 @@ const nav: DefaultTheme.NavItem[] = [
       { text: 'E2E 测试（Web / Desktop 共用）', link: '/content/testing/e2e-testing' },
       { text: '一推一测试（推送 / PR 门禁）', link: '/content/testing/one-push-one-test' },
       { text: '证据与视频归档', link: '/content/testing/evidence' },
+      { text: '验证证据地图与复现手册', link: '/content/testing/verification-evidence' },
     ],
   },
   {
@@ -236,6 +240,8 @@ const monorepoSidebar: SidebarItem[] = [
       { text: 'Turbo', link: '/content/monorepo/turbo' },
       { text: 'Turborepo 缓存边界（实测判据表）', link: '/content/monorepo/turbo-cache-boundary' },
       { text: 'Syncpack 依赖版本一致性', link: '/content/monorepo/syncpack' },
+      { text: '包入口与子路径规范', link: '/content/monorepo/package-entrypoints' },
+      { text: 'Markdown 单一真源（文档之家）', link: '/content/monorepo/markdown-source-of-truth' },
     ],
   },
   {
@@ -290,7 +296,6 @@ const backendSidebar: SidebarItem[] = [
       { text: '代码文档（compodoc）', link: '/content/backend/code-doc' },
       { text: '跨域', link: '/content/backend/cors' },
       { text: '数据库与初始化数据', link: '/content/backend/postgresql' },
-      { text: '测试与夹具（集成库 / Redis / 账号矩阵）', link: '/content/backend/testing' },
       { text: '数据模型与表设计（PostgreSQL）', link: '/content/backend/schema' },
     ],
   },
@@ -410,6 +415,9 @@ const errorsSidebar: SidebarItem[] = [
       { text: '错误码总览', link: '/content/errors/' },
       { text: '90 码 × 三套端行为矩阵', link: '/content/errors/matrix' },
       { text: '错误码影像归档', link: '/content/errors/evidence' },
+      { text: '证据 · Web toast 全量', link: '/content/errors/evidence-web-toasts' },
+      { text: '证据 · v3 自愈与失败面', link: '/content/errors/evidence-v3' },
+      { text: '证据 · 四端缺口', link: '/content/errors/evidence-native' },
     ],
   },
   {
@@ -433,6 +441,7 @@ const testingSidebar: SidebarItem[] = [
       { text: '一推一测试（推送 / PR 门禁）', link: '/content/testing/one-push-one-test' },
       { text: '真机与真实运行时验证', link: '/content/testing/real-device' },
       { text: '证据与视频归档', link: '/content/testing/evidence' },
+      { text: '验证证据地图与复现手册', link: '/content/testing/verification-evidence' },
       { text: '如何新增 / 维护测试', link: '/content/testing/how-to-add' },
     ],
   },
@@ -440,12 +449,7 @@ const testingSidebar: SidebarItem[] = [
     text: '关联入口',
     collapsed: true,
     items: [
-      { text: '后端测试与夹具', link: '/content/backend/testing' },
       { text: '测试与故障排查', link: '/content/backend/permissions/testing-troubleshooting' },
-      {
-        text: '三端闭环验证手册（Web / Desktop / 小程序）',
-        link: '/content/monorepo/three-end-closed-loop-verification',
-      },
       {
         text: '四端基线截图与关键节点图库',
         link: '/content/monorepo/four-end-screenshot-gallery',
@@ -453,6 +457,10 @@ const testingSidebar: SidebarItem[] = [
       {
         text: '四端演示视频（Web / Desktop / 小程序 / Mobile）',
         link: '/content/monorepo/four-end-video-demos',
+      },
+      {
+        text: '跨端 / 跨账号分栏录屏手册',
+        link: '/content/monorepo/cross-end-video-playbook',
       },
     ],
   },
@@ -470,6 +478,7 @@ const roadmapSidebar: SidebarItem[] = [
       { text: '小程序（miniapp）路线图', link: '/content/roadmap/miniapp' },
       { text: '四端客户端 JSSDK 路线图', link: '/content/roadmap/client-sdk' },
       { text: '日志与可观测 SDK 路线图', link: '/content/roadmap/logging-sdk' },
+      { text: '轻量错误监控（Sentry 替代）路线图', link: '/content/roadmap/error-monitoring' },
     ],
   },
 ]
@@ -658,6 +667,10 @@ const industryResearchSidebar: SidebarItem[] = [
           {
             text: '移动端一号码与指纹调研（2026-12-19）',
             link: '/content/industry-research/mobile-number-auth-and-biometric-research-2026-12-19',
+          },
+          {
+            text: '权限目录与导航菜单：业界做法与本仓取舍（2026-12）',
+            link: '/content/industry-research/permission-vs-menu',
           },
         ],
       },

@@ -143,10 +143,24 @@ export class PolicyCenterDTORevisionMutationResponse {
   @WalnutAdminDecoratorFieldAny({ swaggerOptions: { title: 'new revision' } })
   revision: unknown
 
-  @WalnutAdminDecoratorFieldAny({ swaggerOptions: { title: 'effective item' } })
+  /**
+   * 值更新 / 回滚只回 `effective`，模式更新只回 `mode` —— 二选一，不是两个都必返
+   * （service `IPolicyCenterRevisionViewResult`：`revision` 恒有，`effective?`/`mode?` 按操作
+   * 类型出现）。`WalnutAdminDecoratorFieldAny` 没有 `validateOptions.optional` 分支（响应 DTO
+   * 不跑 class-validator），可选性只能在 swagger 侧标 `required: false`，与 admin 复合类型
+   * `PolicyCenterRevisionMutationResponse` 的 `effective?`/`mode?` 对齐。
+   */
+  @WalnutAdminDecoratorFieldAny({
+    swaggerOptions: {
+      title: 'effective item (present on family update / rollback)',
+      required: false,
+    },
+  })
   effective: unknown
 
-  @WalnutAdminDecoratorFieldAny({ swaggerOptions: { title: 'mode view' } })
+  @WalnutAdminDecoratorFieldAny({
+    swaggerOptions: { title: 'mode view (present on mode update)', required: false },
+  })
   mode: unknown
 }
 
@@ -271,7 +285,14 @@ export class PolicyCenterDTORollbackRequest {
   reason: string
 }
 
-/** simulate / dry-run：草稿策略 + 事实样本 / 矩阵（不写库、不改缓存） */
+/**
+ * simulate / dry-run：草稿策略 + 事实样本 / 矩阵（不写库、不改缓存）。
+ *
+ * 全部字段可选：`matrix` 缺省 true；各样本数组缺省 = 不评估该段；`observation` 缺省 = 无窗口事实。
+ * 数组 / `observation` 走 `FieldAny`（没有 `validateOptions.optional` 分支、运行时不校验），
+ * 可选性只能在 swagger 侧以 `required: false` 表达 —— 否则 schema 说 8 个必填、admin 与
+ * controller 实际都可省略（G3 漂移）。
+ */
 export class PolicyCenterDTOSimulateRequest {
   @WalnutAdminDecoratorFieldBoolean({
     validateOptions: { optional: true },
@@ -284,6 +305,7 @@ export class PolicyCenterDTOSimulateRequest {
       title: 'draft client policy patches: { realm, clientType, patch }[]',
       type: 'array',
       items: {},
+      required: false,
     },
   })
   clientPolicies: unknown[]
@@ -293,32 +315,33 @@ export class PolicyCenterDTOSimulateRequest {
       title: 'draft app setting / family values: { key, value }[]',
       type: 'array',
       items: {},
+      required: false,
     },
   })
   appSettings: unknown[]
 
   @WalnutAdminDecoratorFieldAny({
-    swaggerOptions: { title: 'login entry samples', type: 'array', items: {} },
+    swaggerOptions: { title: 'login entry samples', type: 'array', items: {}, required: false },
   })
   loginEntries: unknown[]
 
   @WalnutAdminDecoratorFieldAny({
-    swaggerOptions: { title: 'registration samples', type: 'array', items: {} },
+    swaggerOptions: { title: 'registration samples', type: 'array', items: {}, required: false },
   })
   registrations: unknown[]
 
   @WalnutAdminDecoratorFieldAny({
-    swaggerOptions: { title: 'obligation samples', type: 'array', items: {} },
+    swaggerOptions: { title: 'obligation samples', type: 'array', items: {}, required: false },
   })
   obligations: unknown[]
 
   @WalnutAdminDecoratorFieldAny({
-    swaggerOptions: { title: 'MFA samples', type: 'array', items: {} },
+    swaggerOptions: { title: 'MFA samples', type: 'array', items: {}, required: false },
   })
   mfa: unknown[]
 
   @WalnutAdminDecoratorFieldAny({
-    swaggerOptions: { title: 'QR confirmation samples', type: 'array', items: {} },
+    swaggerOptions: { title: 'QR confirmation samples', type: 'array', items: {}, required: false },
   })
   qrConfirmations: unknown[]
 
@@ -330,7 +353,10 @@ export class PolicyCenterDTOSimulateRequest {
 
   @WalnutAdminDecoratorFieldAny({
     validateOptions: { optional: true },
-    swaggerOptions: { title: 'observation window facts (read-only evaluation)' },
+    swaggerOptions: {
+      title: 'observation window facts (read-only evaluation)',
+      required: false,
+    },
   })
   observation: unknown
 }

@@ -293,14 +293,6 @@ const LAZY_VENDOR_GROUPS = [
     test: /node_modules[\\/]@tinymce[\\/]tinymce-vue[\\/]/,
     includeDependenciesRecursively: false,
   },
-  {
-    // Session Replay（本地化：`@sentry/replay` 由首屏空闲后的动态 import 拉取，不再走
-    // browser.sentry-cdn.com）。必须单独成组：否则会被兜底 vendor 组收走，而 vendor 是入口
-    // chunk 的静态依赖 —— 动态 import 救不回来，整个 replay 实现会继续算进首屏闭包
-    name: 'vendor-replay',
-    test: /node_modules[\\/]@sentry[\\/]replay[\\/]/,
-    includeDependenciesRecursively: false,
-  },
 ]
 
 // https://vitejs.dev/config/
@@ -381,7 +373,9 @@ export default ({ mode }: ConfigEnv): UserConfig => {
       // code split would caused build css not work
       cssCodeSplit: false,
       target: 'esnext',
-      sourcemap: processedEnv.build.sentry.enabled,
+      // 公开产物不生成 sourcemap：`.map` 会把源码随静态文件一起发布。错误监控如需
+      // 还原堆栈，走单独的私有 sourcemap 产物（不进入公开 dist），由服务端 / 离线映射。
+      sourcemap: false,
 
       // Vite 8: rollupOptions 已更名为 rolldownOptions
       // 兼容层会自动转换，但建议显式迁移

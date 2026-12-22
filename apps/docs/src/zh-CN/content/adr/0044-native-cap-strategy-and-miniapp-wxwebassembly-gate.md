@@ -158,7 +158,7 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
     （`pnpm --filter @walnut/miniapp test` 530 用例、最终构建主包 1.67 MB，含 `pages/legal` 与资料年龄；
     真后端 auth-wasm e2e 1/1 41.46s、0 console errors、9 截图；证据在 gitignored
     `verification-artifacts/2026-12-17-auth-closure/miniapp/`，逐项见
-    [三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md) §8）；仍未完成 miniapp
+    [真机与真实运行时验证](../testing/real-device.md)）；仍未完成 miniapp
     iOS / Android 真机兼容性 / 低版本基础库 / 性能内存与真实设备 mobile CAP 验收（AU-22 人工发布门禁）。
   - 其余多实例 / 发布边界以 [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md)
     与 [Auth 多实例就绪评估](../plans/auth-multi-instance-readiness.md) 为准。

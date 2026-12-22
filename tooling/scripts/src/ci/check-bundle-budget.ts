@@ -86,7 +86,6 @@ export const HEAVY_LAZY_PACKAGES: readonly HeavyLazyPackage[] = [
   { pkg: 'codemirror + @codemirror/* + @lezer/*', chunk: 'vendor-codemirror.js' },
   { pkg: 'highlight.js（语言包）', chunk: 'vendor-hljs-languages.js' },
   { pkg: '@serenity-kit/opaque（含内联 WASM）', chunk: 'vendor-opaque.js' },
-  { pkg: '@sentry/replay（会话回放）', chunk: 'vendor-replay.js' },
   { pkg: 'libphonenumber-js', chunk: 'vendor-phone.js' },
   { pkg: '@zxcvbn-ts/core', chunk: 'vendor-zxcvbn.js' },
   { pkg: 'markdown-it', chunk: 'vendor-markdown.js' },
@@ -515,7 +514,7 @@ export function collectBundleResult(distDir: string, options: CollectOptions = {
     const shown = sourceMaps.slice(0, 10).join('、')
     findings.push({
       rule: 'sourcemap',
-      detail: `产物里残留 ${sourceMaps.length} 个 .map 文件：${shown}${sourceMaps.length > 10 ? ' …' : ''}。sourcemap 应在 Sentry 上传后被 \`filesToDeleteAfterUpload\` 删光 —— 残留等于把源码随公开产物一起发布。`,
+      detail: `产物里残留 ${sourceMaps.length} 个 .map 文件：${shown}${sourceMaps.length > 10 ? ' …' : ''}。公开产物不应包含 sourcemap（构建应保持 \`sourcemap: false\`）；残留等于把源码随公开产物一起发布。`,
     })
   }
 

@@ -7,7 +7,7 @@ owner: monorepo
 
 > **定位**：把 Round2 / Round3 / Round4 真实回归里拍下的关键画面挑出来，按端整理成一页可浏览的「实际页面效果」图库：每端都有登录、MFA / 身份验证、首页、资料或设置等**基线**，以及 CAP、策略中心、40011 / 40122 / 40102 边界提示、多标签、跨端确认、相册扫码、指纹锁屏等**关键节点**。
 > **读者**：想直接看「这些页面到底长什么样、报错/交互怎么呈现」的开发、测试与评审；不想先翻 gitignored 的原始证据目录。
-> **权威边界**：本页只做**截图导航与画面说明**。通过/失败读数、注入方式、失败尝试与未做项，以各次验证报告原文为准（报告在 gitignored 的 `verification-artifacts/.../reports/` 与 `e2e/...`，**不入库、不可从部署后的文档站访问**）；截图不能单独当「通过」结论。环境边界见下一节，**不要把它读成真机 / 安装版 / 真实硬件**。
+> **权威边界**：本页只做**截图导航与画面说明**。通过/失败读数、注入方式、失败尝试与未做项，以各次验证报告原文为准（报告在 gitignored 的 `verification-artifacts/.../reports/` 与 `e2e/...`，**不入库、不可从部署后的文档站访问**）；截图不能单独当「通过」结论。环境边界见下一节，**不要把它读成真机 / 安装版 / 真实硬件**。**错误码的按端证据与缺口**另见 [错误码影像归档](/content/errors/evidence) 与 [四端证据缺口](/content/errors/evidence-native)。
 
 本页收录 **35 张**（2026-12-19 整理）截图。图片已复制进 tracked 目录 `apps/docs/src/public/media/round5/{web,desktop,miniapp,mobile,passkey,crossend}/`（VitePress 的 `srcDir: 'src'`，实际 public 根是 `src/public`），并镜像一份到仓库既有的 `apps/docs/public/media/round5/`；文件名 → 原图映射与脱敏说明见同目录 `README.md`（原图 / 输出的 SHA-256 在 ignored 的 `manifest.json`）。正文用图号索引（`W` = Web、`D` = Desktop、`MP` = 小程序、`M` = Mobile、`PK` = Passkey、`X` = 跨端）。
 
@@ -56,13 +56,13 @@ Round3 最终 Web 回归（`e2e-round3-web.md` @ `8e368ca9`）在真实 Chromium
 </figure>
 
 <figure style="margin: 24px 0">
-  <img src="/media/round5/web/web-policy-catalog.png" alt="Web 策略中心策略目录：43 行策略与只读标记" loading="lazy" style="width: 100%; height: auto">
-  <figcaption style="font-size: 13px; color: var(--vp-c-text-2)"><strong>图 W4 · 策略中心 → 策略目录（只读）</strong>：<code>/system/policy-center</code> 读到策略目录（43 行策略、只读标记）；本轮 <code>admin</code> 只读——43 个编辑按钮全部 disabled，同一轮 <code>developer</code> 可写、<code>root</code> 全量可写。<br>来源：<code>e2e-round3-web.md</code> @ <code>8e368ca9</code>；原图 <code>reg-admin-05-policy-catalog.png</code>。</figcaption>
+  <img src="/media/round5/web/web-policy-catalog.png" alt="Web 策略中心策略目录（as-of v1.3.0）：43 行策略与只读标记" loading="lazy" style="width: 100%; height: auto">
+  <figcaption style="font-size: 13px; color: var(--vp-c-text-2)"><strong>图 W4 · 策略中心 → 策略目录（只读，as-of catalog 1.3.0）</strong>：<code>/system/policy-center</code> 读到策略目录（当时 43 行策略、只读标记）；本轮 <code>admin</code> 只读——43 个编辑按钮全部 disabled，同一轮 <code>developer</code> 可写、<code>root</code> 全量可写。<strong>当前目录</strong>是 registry <code>1.5.0</code>：37 descriptors / 44 预期行（36 + 8 个 <code>auth.client-policy</code> 对；as-of <code>2026-12-22</code> / <code>eaf043240</code>），此图仅作交互参考，不是当前目录快照。<br>来源：<code>e2e-round3-web.md</code> @ <code>8e368ca9</code>；原图 <code>reg-admin-05-policy-catalog.png</code>。</figcaption>
 </figure>
 
 <figure style="margin: 24px 0">
-  <img src="/media/round5/web/web-policy-modes.png" alt="Web 策略中心策略模式页：5 行模式与调整模式按钮" loading="lazy" style="width: 100%; height: auto">
-  <figcaption style="font-size: 13px; color: var(--vp-c-text-2)"><strong>图 W5 · 策略中心 → 策略模式</strong>：策略模式 tab 的 5 行（如 <code>auth.cleanup.retention</code>、<code>auth.event-bus.fanout</code> 等）；admin 只读态下「调整模式」按钮不可用（developer / root 可写，见报告）。<br>来源：<code>e2e-round3-web.md</code> @ <code>8e368ca9</code>；原图 <code>reg-admin-06-policy-modes.png</code>。</figcaption>
+  <img src="/media/round5/web/web-policy-modes.png" alt="Web 策略中心策略模式页（as-of catalog 1.3.0）：5 行模式与调整模式按钮" loading="lazy" style="width: 100%; height: auto">
+  <figcaption style="font-size: 13px; color: var(--vp-c-text-2)"><strong>图 W5 · 策略中心 → 策略模式（as-of catalog 1.3.0）</strong>：策略模式 tab 的 5 行（如 <code>auth.cleanup.retention</code>、<code>auth.event-bus.fanout</code> 等）；admin 只读态下「调整模式」按钮不可用（developer / root 可写，见报告）。当前 registry <code>1.5.0</code> 仍是 5 个 preview 族，但行内值与说明以当前策略中心为准。<br>来源：<code>e2e-round3-web.md</code> @ <code>8e368ca9</code>；原图 <code>reg-admin-06-policy-modes.png</code>。</figcaption>
 </figure>
 
 ### 1.2 关键节点：CAP、40122、40011、多标签 40102
@@ -122,13 +122,13 @@ Round3 最终 Desktop 回归（`e2e-round3-desktop.md` @ `8e368ca9` + 同一 adm
 </figure>
 
 <figure style="margin: 24px 0">
-  <img src="/media/round5/desktop/desktop-policy-catalog.png" alt="Desktop 策略中心策略目录：43 行、36 descriptors、只读标记" loading="lazy" style="width: 100%; height: auto">
-  <figcaption style="font-size: 13px; color: var(--vp-c-text-2)"><strong>图 D4 · 桌面端 Policy Center → 策略目录</strong>：catalog GET 20000：version <code>1.3.0</code>、36 descriptors、表格 43 行、29 处只读标记（只读 tag=true）；developer 可写，但目录本身只读。<br>来源：<code>e2e-round3-desktop.md</code> @ <code>8e368ca9</code>；原图 <code>05-policy-center-catalog.png</code>。</figcaption>
+  <img src="/media/round5/desktop/desktop-policy-catalog.png" alt="Desktop 策略中心策略目录（as-of catalog 1.3.0）：43 行、36 descriptors、只读标记" loading="lazy" style="width: 100%; height: auto">
+  <figcaption style="font-size: 13px; color: var(--vp-c-text-2)"><strong>图 D4 · 桌面端 Policy Center → 策略目录（as-of catalog 1.3.0）</strong>：catalog GET 20000：version <code>1.3.0</code>、36 descriptors、表格 43 行、29 处只读标记（只读 tag=true）；developer 可写，但目录本身只读。<strong>当前目录</strong>为 registry <code>1.5.0</code>：37 descriptors / 44 预期行（as-of <code>2026-12-22</code> / <code>eaf043240</code>；<code>auth.response-sign.runtime</code> 在 1.4.0 加入）；此图不是当前目录快照。<br>来源：<code>e2e-round3-desktop.md</code> @ <code>8e368ca9</code>；原图 <code>05-policy-center-catalog.png</code>。</figcaption>
 </figure>
 
 <figure style="margin: 24px 0">
-  <img src="/media/round5/desktop/desktop-policy-modes.png" alt="Desktop 策略中心策略模式：5 行模式与可用的调整模式按钮" loading="lazy" style="width: 100%; height: auto">
-  <figcaption style="font-size: 13px; color: var(--vp-c-text-2)"><strong>图 D5 · 桌面端 Policy Center → 策略模式（可写）</strong>：effective 20000，43 items、readFailed=false；模式 tab 5 行、5 个「调整模式」按钮全部可点（developer）。随后在 <code>07</code> 模态框选 <code>auth.cleanup.retention</code> 并填原因 → <code>PATCH /system/policy-center/modes</code> 200/20000 → <code>08</code> toast「策略模式已更新」。<br>来源：<code>e2e-round3-desktop.md</code> @ <code>8e368ca9</code>；原图 <code>06-policy-center-modes.png</code>。</figcaption>
+  <img src="/media/round5/desktop/desktop-policy-modes.png" alt="Desktop 策略中心策略模式（as-of catalog 1.3.0）：5 行模式与可用的调整模式按钮" loading="lazy" style="width: 100%; height: auto">
+  <figcaption style="font-size: 13px; color: var(--vp-c-text-2)"><strong>图 D5 · 桌面端 Policy Center → 策略模式（可写，as-of catalog 1.3.0）</strong>：effective 20000，当时 43 items、readFailed=false；模式 tab 5 行、5 个「调整模式」按钮全部可点（developer）。随后在 <code>07</code> 模态框选 <code>auth.cleanup.retention</code> 并填原因 → <code>PATCH /system/policy-center/modes</code> 200/20000 → <code>08</code> toast「策略模式已更新」。当前 44 预期行下以当前策略中心为准。<br>来源：<code>e2e-round3-desktop.md</code> @ <code>8e368ca9</code>；原图 <code>06-policy-center-modes.png</code>。</figcaption>
 </figure>
 
 ---
@@ -306,7 +306,7 @@ Round4 跨端一键登录（`desktop-crossend-cua.md`、`device-intent-audit.md`
 
 ## 相关页面
 
-- [三端闭环验证手册（Web / Desktop / 小程序）](./three-end-closed-loop-verification.md)：怎么起隔离栈、怎么操作、日志与截图三件套、证据对账。
+- [真机与真实运行时验证](/content/testing/real-device)：手工隔离栈、三件套证据与按端入口；[验证证据地图与复现手册](/content/testing/verification-evidence)：四端证据地图与复现入口。
 - [四端演示视频（Web / Desktop / 小程序 / Mobile）](./four-end-video-demos.md)：同一批真实回归的录屏与流程短片（含能力评估与替代方式标注）。
 - [ADR 0053：四包客户端 SDK 与会话 / 密钥策略](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)：40122 保留会话、同端 replace、密钥迁移等背景。
 - [后端：错误码](../backend/permissions/error-codes.md)、[Cap.js 简易人机验证](../shared/capjs.md)

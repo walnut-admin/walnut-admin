@@ -9,7 +9,7 @@ Vue 3（Composition API + `<script setup>`）· Vite 8 · Naive UI（自动注�
 Tailwind v3 兼容）· Pinia · Vue Router（web history）· Vue I18n
 
 - 开发端口 **3100**，`/api` 代理到 `http://127.0.0.1:3000/w/v1`
-- 构建：`pnpm build`（Vite 8；可选混淆 / CDN / Sentry / CSP）。PWA 已于 2026-08-08 移除
+- 构建：`pnpm build`（Vite 8；可选混淆 / CDN / CSP）。PWA 已于 2026-08-08 移除
 
 ## 别名与导入
 
@@ -59,5 +59,4 @@ Tailwind v3 兼容）· Pinia · Vue Router（web history）· Vue I18n
 ## 安全相关
 
 OPAQUE 口令 / WebAuthn(FIDO2) / MFA·OTP / RSA 加密 / 设备指纹。**不要**在前端硬编码任何
-`*_API_KEY`（历史上有一版 `deepseek.ts` 硬编码过 key —— 该文件已删除，见
-[`src/components/Global/AI/docs/REVIEW.md`](./src/components/Global/AI/docs/REVIEW.md) 的 A1）。
+`*_API_KEY`（历史上有一版 `deepseek.ts` 硬编码过 key —— 该文件与对应评审已删除）。

@@ -27,7 +27,6 @@ vi.mock('@iconify/tools', () => {
 vi.mock('@iconify/utils', () => ({ getIcons: () => ({}) }))
 
 const CSP_PLUGIN = 'vite-plugin-csp-guard'
-const SENTRY_PLUGIN = 'sentry-vite-plugin'
 // @vitejs/plugin-legacy 一个工厂返回三支插件
 const LEGACY_PLUGINS = [
   'vite:legacy-config',
@@ -57,11 +56,6 @@ const BASE_ENV: Record<string, string> = {
   VITE_BUILD_DISABLE_BROWSER_DEVTOOL: 'false',
   VITE_BUILD_CSP: 'false',
   VITE_BUILD_LEGACY: 'false',
-  VITE_BUILD_SENTRY: 'false',
-  VITE_BUILD_SENTRY_DSN: '',
-  VITE_BUILD_SENTRY_ORG: '',
-  VITE_BUILD_SENTRY_PROJECT: '',
-  VITE_BUILD_SENTRY_AUTH_TOKEN: '',
 }
 
 /** 与 `apps/admin/vite.config.ts` 同形，只把包名换成测试用的假名 */
@@ -91,7 +85,7 @@ function makeOptions(): ViteConfigPluginsOptions {
   }
 }
 
-/** 插件表里可能嵌数组（legacy / sentry 的工厂返回数组），展平成 name 列表 */
+/** 插件表里可能嵌数组（legacy 的工厂返回数组），展平成 name 列表 */
 function pluginNames(option: unknown): string[] {
   if (!option) {
     return []
@@ -114,24 +108,11 @@ function legacyNames(names: string[]): string[] {
 }
 
 describe('createVitePlugins 的开关型插件', () => {
-  it('生产构建、开关全关时没有 CSP / legacy / Sentry', () => {
+  it('生产构建、开关全关时没有 CSP / legacy', () => {
     const names = namesFor('production')
 
     expect(names).not.toContain(CSP_PLUGIN)
-    expect(names).not.toContain(SENTRY_PLUGIN)
     expect(legacyNames(names)).toEqual([])
-  })
-
-  it('开关 VITE_BUILD_SENTRY=true 才挂 Sentry（回归锚：以前对对象求真、恒为真）', () => {
-    const names = namesFor('production', {
-      VITE_BUILD_SENTRY: 'true',
-      VITE_BUILD_SENTRY_DSN: 'https://key@sentry.example/1',
-      VITE_BUILD_SENTRY_ORG: 'walnut',
-      VITE_BUILD_SENTRY_PROJECT: 'admin',
-      VITE_BUILD_SENTRY_AUTH_TOKEN: 'token',
-    })
-
-    expect(names).toContain(SENTRY_PLUGIN)
   })
 
   it('开关 VITE_BUILD_CSP=true 才在生产构建里挂 CSP', () => {

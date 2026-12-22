@@ -106,9 +106,6 @@
       "tableRow": 17,
       "pageSize": 1
     },
-    "content/backend/testing.md": {
-      "history": 17
-    },
     "content/frontend/component/index.md": {
       "tableCell": 1,
       "tableRow": 9
@@ -152,12 +149,6 @@
     "content/monorepo/release.md": {
       "history": 14,
       "tableCell": 3
-    },
-    "content/monorepo/three-end-closed-loop-verification.md": {
-      "history": 49,
-      "tableCell": 11,
-      "tableRow": 29,
-      "pageSize": 1
     },
     "content/monorepo/turbo-cache-boundary.md": {
       "history": 40,

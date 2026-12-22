@@ -9,7 +9,7 @@ import process from 'node:process'
  * 本套跑的是 `dist/apps/api/src/main.js`；只检查「文件存在」会让源码改了却没重建的 run
  * 对着旧产物跑出假绿。启动前比较产物入口与源码树的最新 mtime，过期直接 fail 并提示构建。
  * 只影响测试入口：生产 `start:prod` 不做任何 mtime 检查。
- * LINK: apps/docs/src/zh-CN/content/backend/testing.md
+ * LINK: apps/docs/src/zh-CN/content/testing/integration-testing.md
  */
 
 /** 仅诊断用：设为 `1` 跳过新鲜度检查（会打印明确的跳过提示，不允许静默） */

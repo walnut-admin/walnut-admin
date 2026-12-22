@@ -20,13 +20,15 @@ owner: auth
 | 维度                            | 读数                                                                                     |
 | ------------------------------- | ---------------------------------------------------------------------------------------- |
 | 总码 / BASE                     | 90 / 90（含 20000 SUCCESS）                                                              |
-| evidence                        | production 80 · drill-only 10                                                            |
+| evidence                        | production 79（含 `20000` 成功）· drill-only 10 · reserved 1（`40129`）                  |
 | 语义锁定（10）                  | `40100`、`40109`、`40121`、`40122`、`40123`、`40124`、`40127`、`40606`、`40607`、`40666` |
 | 三端 override                   | 109 条                                                                                   |
 | Web ui 分布                     | none 12 · toast 41 · inline 15 · page 20 · modal 1 · console 1                           |
 | native（miniapp=mobile）ui 分布 | none 14 · inline 66 · page 9 · console 1                                                 |
 
 > `40116`（CAP 弹窗）在 Web 是 modal、native 是 silent（自动求解）；`40119` 默认 silent，带 `challengeId` 时 Web=modal / native=page；`40117` 默认 silent，Web `cap-refresh-failed` 变体=modal。
+>
+> **口径**：`90 = 1 success + 78 production + 10 drill-only + 1 reserved`。`40129` 行内为 `reserved`，不计入 `production`；`error-matrix.json` artifact 若仍把 `40129` 记作 `production`（合计 80），以 resolver `stats.evidence` 与本表行内为准。
 
 ## 全量矩阵（90 码）
 

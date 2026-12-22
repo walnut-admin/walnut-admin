@@ -204,7 +204,7 @@
   9 截图 + 530 单测（MFA trusted-switch 边界如实记录、未伪造）。证据在 gitignored
   `verification-artifacts/2026-12-17-auth-closure/`（三端 `final-evidence.md` + README 索引 +
   `round1/20261216-evidence/` 历史证据），逐项见
-  [三端闭环手册](../../../monorepo/three-end-closed-loop-verification.md) §8。**未执行**：真机 / OS 深链 /
+  [真机与真实运行时验证](../../../testing/real-device.md)。**未执行**：真机 / OS 深链 /
   Chromium LNA 权限弹窗 / SmartScreen / 微信真机、多副本部署拓扑与 staging 演练、30 天生产观察、旧身份行 /
   旧配置清理、`prepush` / push（本地 commit 已完成 26 个，未 push）。这些属外部发布运维 / 人工门禁，不以自动化结果冒充。
   三端手工证据为修复波次前基线；修复后由完整自动化 + desktop loopback Playwright 复核（见 §10），未重拍手工三端。

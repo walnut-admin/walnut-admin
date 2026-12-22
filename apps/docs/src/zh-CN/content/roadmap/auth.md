@@ -30,7 +30,6 @@ owner: lead
 | P0     | **外部发布门禁**：真机验收（mobile CAP / OPAQUE、miniapp iOS / Android）、Chromium LNA / SmartScreen / OS 深链                                                                       | 真机 / 签名 / 发布流程 | 清单逐项勾选，见 [移动端真机验收清单](/content/plans/mobile-app-real-device-acceptance-checklist)             |
 | P0     | **多副本部署与 staging 演练**、30 天生产观察                                                                                                                                         | 部署拓扑 / LB / 观测   | 见 [Auth 多实例就绪评估](/content/plans/auth-multi-instance-readiness)                                        |
 | P1     | **v3-only 真端回归**：响应签 v3-only 后的真浏览器全链、miniapp 真 DevTools、mobile 真 AVD / 真机；`anonymous` / `signFree` / `errorShell` 开启后的设备绑定与 `extraPaths` 管理端编辑 | 真运行端 E2E           | 见 [签名与加密体系](/content/shared/sign) 与 [V3 / pre-auth 验证快照](/content/reports/round12-v3-validation) |
-| P2     | **v3-only 收敛**：`signVersions` 固定 `{accepted:[3],recommended:3,required:true}`；无版本模式可灰度；评估 `req.walnutSignV2` 字段名与 `kResp` 域名字的兼容面                        | 兼容面复核             | 协议 / 契约测试                                                                                               |
 | 已完成 | **错误码三套端统一处置 + 设备禁用 / 被锁流程**：`@walnut/error-presentation` 三端已接入；40117 CAP 回退、40118 锁屏、40102 原因、40119 step-up、40114/15 落点、40606/40607 设备页    | 错误码策略表与 UI      | 单测 + 真运行端影像；未采项见 [影像归档](/content/errors/evidence#gaps)                                       |
 | P2     | **C 审计 P2 候选**：`auth-error` 文案层已迁入 `@walnut/error-presentation`；`session-key-runtime（候选）` / `auth-capabilities（候选）` 保留 P2（不强行抽取）                        | 真实重复 / 维护成本    | 见 [SDK 消费矩阵](/content/shared/sdk-consumption)                                                            |
 | 已完成 | 多端 SDK 消费与分层收口：device SDK 三端收编、sign-sdk `/protocol` `/response`、原语 / `exportKey` 归 crypto-sdk、v2 请求签与版本模式开关删除                                        | —                      | 见 [客户端 JSSDK 路线图](/content/roadmap/client-sdk)、[测试总览](/content/testing/)                          |
@@ -59,7 +58,6 @@ owner: lead
 
 - 外部发布门禁（真机 / OS 级 / 多副本 / 30 天观察）未执行；工程关闭不等于发布通过。
 - v3-only 真运行端证据：真 Web `auth-setup` / `smoke/home` 已跑（MFA-pending 走 pk1 v3-pre → MFA 完成后登记 sk1 走 v3）；响应签 v3-only 后的真浏览器全链、miniapp 真 DevTools、mobile 真 AVD / 真机仍未验，单测与 API spec 不替代真机证据；见 [测试总览](/content/testing/)。
-- 语言协商：`WalnutAcceptLanguageResolver` 已实现（`Accept-Language` 的 BCP47 / 下划线归一到 `zh_CN` / `en_US`，保 q 偏好；`X-Language` / `?xl=` 仍优先）；`LanguageMiddleware`（OTP / 欢迎邮件 `req.language`）仍读原始头，`zh-CN` 邮件仍会回退 en_US，属残余。
 
 ## 相关
 

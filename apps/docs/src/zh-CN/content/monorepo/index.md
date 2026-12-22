@@ -30,10 +30,13 @@ owner: monorepo
 | [package.json & Scripts](./package-scripts.md) · [pnpm Catalog](./pnpm-catalog.md) | 包与依赖 |
 | [pnpm-workspace.yaml](./pnpm-workspace-config.md) · [Turbo](./turbo.md) · [缓存边界](./turbo-cache-boundary.md) | workspace 与任务 |
 | [Syncpack](./syncpack.md) · [依赖安全治理](./dependency-security.md) | 依赖一致性 / 安全 |
+| [包入口与子路径规范](./package-entrypoints.md) | root barrel / subpath / 纯类型入口的取舍 |
 | [发布指南](./release.md) · [CI/CD 与容器](./ci-cd.md) | 发布与流水线 |
 | [Knip：死代码](./knip.md) · [环境变量加密](./env-management.md) · [Worktree](./worktree.md) | 工具与实践 |
 | [参考仓 Z 对比](./reference-repo-comparison.md) · [架构待办事项](./architecture-todo.md) | 对比与待办 |
-| [三端闭环验证](/content/testing/) · [四端截图图库](./four-end-screenshot-gallery.md) · [四端演示视频](./four-end-video-demos.md) | 测试与证据 |
+| [测试总览](/content/testing/) · [四端截图图库](./four-end-screenshot-gallery.md) · [四端演示视频](./four-end-video-demos.md) | 测试与证据 |
+| [跨端 / 跨账号分栏录屏手册](./cross-end-video-playbook.md) | 同屏录制与同步规范 |
+| [Markdown 单一真源](./markdown-source-of-truth.md) | 文档之家：豁免类别、待迁移清单与 `lint:docs-home` |
 | [V3 / pre-auth 交付与验证快照](/content/reports/round12-v3-validation) | 时点报告（非现行） |
 
 ## 相关

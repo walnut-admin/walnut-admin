@@ -3,7 +3,6 @@ import { z } from 'zod/v4'
 import {
   VITE_OPTIONAL_BUILD_PLUGIN_FLAGS,
   VITE_PROXY_VALIDATE,
-  VITE_SENTRY_CONFIG,
   VITE_SHARED_CONFIG,
 } from './shared.ts'
 
@@ -24,5 +23,4 @@ export default defineConfig({
   VITE_BUILD_DISABLE_BROWSER_DEVTOOL: z.coerce.boolean(),
 
   ...VITE_OPTIONAL_BUILD_PLUGIN_FLAGS(),
-  ...VITE_SENTRY_CONFIG(),
 })

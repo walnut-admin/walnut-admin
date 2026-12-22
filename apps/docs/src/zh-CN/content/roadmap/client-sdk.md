@@ -22,7 +22,7 @@ owner: lead
 | ------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | 契约         | `@walnut/contract`                                                               | header 名、版本、canonical 常量、响应白名单、错误码                                         | 已落地；签名头与错误码唯一真源                                                                            |
 | 原语         | `@walnut/crypto-sdk`                                                             | AES-GCM、RSA-OAEP、P-256、HMAC、HKDF、编码、KAT                                             | 已落地；WebCrypto + 纯 JS 兜底                                                                            |
-| 签名协议     | `@walnut/sign-sdk`                                                               | `/protocol`、`/request`、`/response`：信封、canonical、派生、验签                           | 已落地；v2 / v3 / v3-pre / `resp-v3`                                                                      |
+| 签名协议     | `@walnut/sign-sdk`                                                               | `/protocol`、`/response`：信封、canonical、派生、验签                                       | 已落地；v3 / v3-pre / `resp-v3`（v3-only，无 v2 / `/request`）                                            |
 | 会话密钥     | `@walnut/session-key-sdk`                                                        | 每会话 P-256 生命周期、登记 / PoP / rotate / revoke                                         | 已落地并被三套端消费                                                                                      |
 | 设备身份     | `@walnut/device-identity-sdk`                                                    | Device ID、设备 RSA、PoP、R2-B                                                              | **已三端收编**（admin / desktop、miniapp、mobile）；旧 PoP / v1 解包 / RSA 生命周期副本已删或降为 adapter |
 | 存储         | `@walnut/storage-sdk`                                                            | 加密记录 v2、AAD、keyring / rotation、SecureVault 核心                                      | 已落地；Web / admin / miniapp / mobile 的深度不同（见下）                                                 |
@@ -40,7 +40,7 @@ owner: lead
 | 优先级 | 项                                                                                                                                                                           | 依赖                 | 验收                                                                              |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------- |
 | 已完成 | **设备身份 SDK 三端收编**：admin / miniapp / mobile 切换到 `@walnut/device-identity-sdk`，删旧副本                                                                           | —                    | 三端测试全绿；旧路径无残留；R2-B / 暖会话恢复回归                                 |
-| 已完成 | **签名层收口**：v2 / v3 / v3-pre / 响应签按 `/protocol` / `/request` / `/response` 分工；原语与 `exportKey` 归 `crypto-sdk`；server legacy 已删                              | —                    | 无第二份 canonical；三套端消费同一协议                                            |
+| 已完成 | **签名层收口**：v3 / v3-pre / 响应签按 `/protocol` / `/response` 分工；v2 / v1 与 `/request` 已删；原语与 `exportKey` 归 `crypto-sdk`；server legacy 已删                    | —                    | 无第二份 canonical；三套端消费同一协议                                            |
 | 已完成 | **错误码三套端策略统一**：`@walnut/error-presentation` 三端已接入；设备禁用页、会话终态原因、40117 CAP 回退、40118 锁屏、40119 step-up                                       | 错误码盘点与 UI 补齐 | 见 [错误码总览](/content/errors/)、[流程总览](/content/flows/)；未采项见 evidence |
 | 已完成 | **SDK 消费矩阵与复核**：哪些包在哪端用、为什么不用、能否等价替代；storage 三端三种深度；`knip:packages` 非阻塞定期复审                                                       | 各端依赖清单         | 见 [SDK 消费矩阵](/content/shared/sdk-consumption)；不把「用上」当目标            |
 | P2     | **C 审计 P2 候选**：`auth-error` 文案层已迁入 `@walnut/error-presentation`；`session-key-runtime（候选）`、`auth-capabilities（候选）` 仍保留 P2（只读审计评估，不强行建包） | 真实重复 / 维护成本  | 见 [SDK 消费矩阵](/content/shared/sdk-consumption)                                |
@@ -50,12 +50,12 @@ owner: lead
 
 ## 暂缓与触发条件
 
-| 项                                    | 处置                                          | 触发条件                                              |
-| ------------------------------------- | --------------------------------------------- | ----------------------------------------------------- |
-| DPoP / RFC 9421 / mTLS / 非对称响应签 | 暂不立项（保持 X-Sign v2 / v3 + HMAC 响应签） | 跨域重放、第三方 API 或合规要求                       |
-| 通用认证编排框架 / `auth-flow` 包     | 不做；机制由 `auth-sdk` + `request` 分工承担  | 出现真实第二消费者                                    |
-| 日志 L1+                              | 另线；先收紧现有 Sentry 采集面                | [日志路线图](/content/roadmap/logging-sdk) 的触发条件 |
-| 新 `business` 包                      | 按真实重复与维护成本评估；不为「统一」而统一  | 有可验证的跨端重复与明确 owner                        |
+| 项                                    | 处置                                                                                                                            | 触发条件                        |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| DPoP / RFC 9421 / mTLS / 非对称响应签 | 暂不立项（保持 X-Sign v3 + `resp-v3` 响应签）                                                                                   | 跨域重放、第三方 API 或合规要求 |
+| 通用认证编排框架 / `auth-flow` 包     | 不做；机制由 `auth-sdk` + `request` 分工承担                                                                                    | 出现真实第二消费者              |
+| 日志与错误监控                        | 另线；错误监控见 [轻量错误监控路线图](/content/roadmap/error-monitoring)，统一日志见 [日志路线图](/content/roadmap/logging-sdk) | 见两份路线图的阶段与触发条件    |
+| 新 `business` 包                      | 按真实重复与维护成本评估；不为「统一」而统一                                                                                    | 有可验证的跨端重复与明确 owner  |
 
 ## 相关
 

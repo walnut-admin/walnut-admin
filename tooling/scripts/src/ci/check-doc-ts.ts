@@ -61,9 +61,14 @@ export interface DocTsFinding {
 
 /** 扫描面：文档站里的活文档（排除冻结语料） */
 export function docFiles(): string[] {
-  return lsFilesWithUntracked('*.md')
-    .filter((f) => f.startsWith(DOCS_TREE) && !FROZEN.test(f))
-    .sort()
+  return (
+    lsFilesWithUntracked('*.md')
+      .filter((f) => f.startsWith(DOCS_TREE) && !FROZEN.test(f))
+      // 与 check-doc-refs 的 liveDocs 同口径：批量删改进行中（文件已从工作区删除、还没 git add -A / commit）
+      // 时索引里仍有旧路径，不过滤会把门禁自己打成 ENOENT。
+      .filter((f) => fs.existsSync(path.join(REPO_ROOT, f)))
+      .sort()
+  )
 }
 
 /**

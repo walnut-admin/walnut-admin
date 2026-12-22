@@ -166,13 +166,13 @@ describe('已批准的 breaking 账本（ERR + WARN 两份）', () => {
     }
   })
 
-  it('warn 账本当前入账 1404 条（C0 3 / C2 20 / C6 57 / R1-K7 13 / realm-floor 44 / BE-07 1 / Round7 1 / Round12 v3 error-code enum 1265）—— 删行即红，证明档位确实在判 WARN', () => {
+  it('warn 账本当前入账 1410 条（C0 3 / C2 20 / C6 57 / R1-K7 13 / realm-floor 44 / BE-07 1 / Round7 1 / Round12 v3 error-code enum 1265 / G1 6）—— 删行即红，证明档位确实在判 WARN', () => {
     // 这是一次性账本（合并后清空），数量在这里只是「C12 收敛 + round2 收口时的快照」；清空后本用例
     // 会随账本一起删（见文件头生命周期）。分组数比总数更重要：漏一组说明来源没对齐。
     const lines = ledgerLines(WARN_IGNORE_FILE)
-    expect(lines).toHaveLength(1404)
+    expect(lines).toHaveLength(1410)
     const addedEnumValues = lines.filter((line) => line.includes('added the new'))
-    expect(addedEnumValues).toHaveLength(1321) // 原 56 + Round12 v3 error-code enum 1265
+    expect(addedEnumValues).toHaveLength(1321) // 原 56 + Round12 v3 error-code enum 1265（G1 是 became optional，不计入）
     // Round12：全局响应壳 code 枚举新增 40125–40129；每个端点 5 行（含 GET /），共 253 × 5。
     expect(addedEnumValues.filter((line) => /`4012[5-9]\.00`/.test(line))).toHaveLength(1265)
     // 原有 auth-log 枚举 9 条；Round12 的 5 个全局错误码另计（见上），不混入本组。
@@ -198,5 +198,17 @@ describe('已批准的 breaking 账本（ERR + WARN 两份）', () => {
     expect(lines.filter((line) => line.includes('/data/sessionKey'))).toHaveLength(4)
     // C6 57 条 + BE-07 userName request-property-removed 1 条
     expect(lines.filter((line) => line.includes('request property'))).toHaveLength(58)
+    // G1：3 个 policy-center mutation 端点 × effective / mode 两个响应字段 became optional
+    const becameOptional = lines.filter((line) => line.includes('became optional'))
+    expect(becameOptional).toHaveLength(6)
+    expect(becameOptional.filter((line) => line.includes('/data/effective'))).toHaveLength(3)
+    expect(becameOptional.filter((line) => line.includes('/data/mode'))).toHaveLength(3)
+    expect(new Set(becameOptional.map((line) => line.split(' ').slice(0, 2).join(' ')))).toEqual(
+      new Set([
+        'PATCH /system/policy-center/app-settings',
+        'PATCH /system/policy-center/modes',
+        'POST /system/policy-center/rollback',
+      ]),
+    )
   })
 })

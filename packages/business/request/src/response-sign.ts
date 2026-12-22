@@ -132,8 +132,8 @@ function resolveResponseSignV3Candidates(
     hasDevice ? deriveResponseSignDeviceKey(deviceKey, epoch) : null
 
   const keys: Uint8Array[] = []
-  // sign-free（refresh / signout）：SignGuard 未运行、服务端无 kResp 上下文 → 总是 kRespDevice，
-  // 即使客户端仍给该请求带了 X-Sign（admin 的 refresh/signout 会签；服务端不读它）。
+  // sign-free（refresh / signout）：SignGuard 未运行、服务端无 kResp 上下文 → 总是 kRespDevice；
+  // 客户端若带 X-Sign 照验（admin 的 refresh 仍会签；signout 端点策略 sign:'none'，不带签名）。
   if (signFreePath) {
     const device = deviceCandidate()
     if (device !== null) keys.push(device)

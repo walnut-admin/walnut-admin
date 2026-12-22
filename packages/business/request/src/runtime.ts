@@ -121,6 +121,19 @@ function sessionIsStale(state: RequestState, session: BusinessRuntimeOptions['se
 }
 
 /**
+ * 当前会话是否已匿名（旧会话被本地清掉，如 socket FORCE_QUIT 的 `Signout(false)`）。
+ * 与 `sessionIsStale` 联用：迟到终态原因只在「旧会话确实已结束、没有新会话」时保留。
+ */
+function sessionIsAnonymous(session: BusinessRuntimeOptions['session']): boolean {
+  if (!session) return false
+  try {
+    return (session.getCredentials().accessToken ?? '') === ''
+  } catch {
+    return false
+  }
+}
+
+/**
  * 传输无关的业务编排器：axios / fetch 适配器共用；不 import axios / DOM / UI。
  *
  * 它拥有：请求组装顺序、响应码 → 动作、每类一次重试预算、单飞 endSession、陈旧会话守卫、
@@ -656,6 +669,28 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
           code: error.code,
           kind: 'stale-session',
         })
+        // F5：迟到终态（40102 + revokeReason）在 FORCE_QUIT 清 AT 后才到 → stale 守卫跳过 endSession，
+        // 具体原因会丢成通用 forceQuitOnline；这里只把 code/meta 交给「保留原因」端口（不清态 / 不 notify）。
+        // 仅当当前会话已匿名（没有新会话）时回调，避免迟到响应污染新登录。
+        const sessionEndAllowed =
+          requestPolicy.endSession !== 'none' && endpoint.endSession !== 'none'
+        const staleEndsSession =
+          sessionEndAllowed && (policy.action === 'terminal' || policy.action === 'duplicateAuth')
+        if (staleEndsSession && effects.onStaleSessionEnd && sessionIsAnonymous(session)) {
+          const endReason =
+            policy.endReason ??
+            (policy.action === 'duplicateAuth' ? 'duplicate-auth' : 'unauthenticated')
+          try {
+            await effects.onStaleSessionEnd({
+              reason: endReason,
+              code: error.code,
+              msg: error.msg,
+              ...(error.meta === undefined ? {} : { meta: error.meta }),
+            })
+          } catch {
+            // 原因记录是 best-effort：端口抛错不改变 stale 结论，也不得升级为清态 / notify。
+          }
+        }
         return { type: 'throw', error: staleError }
       }
 

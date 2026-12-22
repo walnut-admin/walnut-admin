@@ -1,0 +1,203 @@
+{
+  "schema": "round16-native-gaps-v1",
+  "asOf": "2026-12-22T17:00:00+08:00",
+  "head": "eaf043240",
+  "docsAsOfHead": "32112f3e7",
+  "indexCommit": "ee441cac1",
+  "sources": {
+    "auditReport": "verification-artifacts/round16/evidence-audit/report.md",
+    "coverage": "verification-artifacts/round16/evidence-audit/coverage.json",
+    "errorCodeMatrix": "verification-artifacts/round16/evidence-audit/error-code-matrix.tsv",
+    "mediaIndex": "apps/docs/src/public/media/round13/index.json",
+    "docsScan": "verification-artifacts/round16/evidence-docs/scan.json"
+  },
+  "errorCodes": {
+    "total": 90,
+    "success": 1,
+    "productionNonSuccess": 78,
+    "productionIncludingSuccess": 79,
+    "drillOnly": 10,
+    "reserved": 1,
+    "drillOnlyCodes": [40100, 40110, 40402, 40600, 40666, 40800, 50003, 50303, 50400, 50500],
+    "reservedCodes": [40129],
+    "uiVisibleProduction": {
+      "web": 68,
+      "miniapp": 66,
+      "mobile": 66
+    }
+  },
+  "web": {
+    "uiVisibleProduction": 68,
+    "uiVisibleWithDocsScreenshot": 68,
+    "docsScreenshotCodesAll": 72,
+    "nonDefaultUiScreenshotCodes": [40011, 40117, 40119, 40125],
+    "docsNetworkOnlyCodes": [40101, 40112, 40113, 40120, 40126],
+    "indexOnlyCodes": [],
+    "noEvidenceCodes": [40012],
+    "silentProductionCodes": [40011, 40012, 40101, 40112, 40113, 40117, 40119, 40120, 40125, 40126]
+  },
+  "desktop": {
+    "directPerCode": 0,
+    "sharedBuildDocsScreenshotCodesAll": 72,
+    "sharedBuildUiVisibleScreenshots": 68,
+    "sharedBuildNetworkOnlyCodes": [40101, 40112, 40113, 40120, 40126],
+    "sharedBuildIndexOnlyCodes": [],
+    "directFlowEvidence": [
+      "web-desktop/flows/login/desktop-shell-home.png",
+      "web-desktop/flows/login/desktop-shell-data.png",
+      "verification-artifacts/2026-12-21-round12/e2e/final/desktop/screenshots/* (6 张归档)",
+      "round5 D1–D5：NSIS 安装版（归档 / 图库）"
+    ],
+    "note": "逐码直采为 0；Web/Desktop 共用同一 admin 构建，docs 的 web-desktop 截图只能算 shared-build 推断。"
+  },
+  "miniapp": {
+    "uiVisibleProduction": 66,
+    "capturedCodes": [40102, 40115, 40118, 40119, 40606, 40607],
+    "capturedUiCodes": [40102, 40115, 40118, 40606, 40607],
+    "variantOnly": [40119],
+    "uiMissingCount": 61,
+    "uiMissing": [
+      40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
+      40061, 40062, 40063, 40064, 40065, 40066, 40099, 40103, 40104, 40105, 40106, 40107, 40108,
+      40109, 40114, 40121, 40122, 40123, 40124, 40127, 40128, 40131, 40132, 40133, 40134, 40135,
+      40136, 40137, 40300, 40400, 40401, 40601, 40602, 40603, 40604, 40605, 40608, 40609, 40610,
+      40667, 42900, 42901, 50000, 50001, 50002, 50300, 50301, 50302
+    ],
+    "silentProductionCodes": [
+      40011, 40012, 40101, 40111, 40112, 40113, 40116, 40117, 40120, 40125, 40126
+    ]
+  },
+  "mobile": {
+    "uiVisibleProduction": 66,
+    "capturedCodes": [40102, 40115, 40118, 40606, 40607],
+    "capturedUiCodes": [40102, 40115, 40118, 40606, 40607],
+    "variantOnly": [],
+    "uiMissingCount": 61,
+    "uiMissing": [
+      40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
+      40061, 40062, 40063, 40064, 40065, 40066, 40099, 40103, 40104, 40105, 40106, 40107, 40108,
+      40109, 40114, 40121, 40122, 40123, 40124, 40127, 40128, 40131, 40132, 40133, 40134, 40135,
+      40136, 40137, 40300, 40400, 40401, 40601, 40602, 40603, 40604, 40605, 40608, 40609, 40610,
+      40667, 42900, 42901, 50000, 50001, 50002, 50300, 50301, 50302
+    ],
+    "silentProductionCodes": [
+      40011, 40012, 40101, 40111, 40112, 40113, 40116, 40117, 40120, 40125, 40126, 40119
+    ],
+    "notApplicable": {
+      "40119": "mobile 无调用 sensitive 守卫的真实 UI 入口（无改密 / 安全身份操作），不伪造。"
+    }
+  },
+  "nativeGap": {
+    "uiMissing": {
+      "miniapp": [
+        40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
+        40061, 40062, 40063, 40064, 40065, 40066, 40099, 40103, 40104, 40105, 40106, 40107, 40108,
+        40109, 40114, 40121, 40122, 40123, 40124, 40127, 40128, 40131, 40132, 40133, 40134, 40135,
+        40136, 40137, 40300, 40400, 40401, 40601, 40602, 40603, 40604, 40605, 40608, 40609, 40610,
+        40667, 42900, 42901, 50000, 50001, 50002, 50300, 50301, 50302
+      ],
+      "mobile": [
+        40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
+        40061, 40062, 40063, 40064, 40065, 40066, 40099, 40103, 40104, 40105, 40106, 40107, 40108,
+        40109, 40114, 40121, 40122, 40123, 40124, 40127, 40128, 40131, 40132, 40133, 40134, 40135,
+        40136, 40137, 40300, 40400, 40401, 40601, 40602, 40603, 40604, 40605, 40608, 40609, 40610,
+        40667, 42900, 42901, 50000, 50001, 50002, 50300, 50301, 50302
+      ]
+    },
+    "byGroup": {
+      "request-invalid": {
+        "count": 5,
+        "codes": [40000, 40001, 40002, 40003, 40099]
+      },
+      "login-intent-qr": {
+        "count": 8,
+        "codes": [40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057]
+      },
+      "login-intent-device": {
+        "count": 7,
+        "codes": [40060, 40061, 40062, 40063, 40064, 40065, 40066]
+      },
+      "auth-credential": {
+        "count": 5,
+        "codes": [40103, 40104, 40107, 40108, 40137]
+      },
+      "forbidden": {
+        "count": 11,
+        "codes": [40105, 40106, 40300, 40601, 40602, 40603, 40604, 40608, 40609, 40610, 40667]
+      },
+      "auth-session": {
+        "count": 5,
+        "codes": [40109, 40121, 40123, 40124, 40127]
+      },
+      "mfa": {
+        "count": 1,
+        "codes": [40114]
+      },
+      "capability": {
+        "count": 1,
+        "codes": [40122]
+      },
+      "auth-signature": {
+        "count": 1,
+        "codes": [40128]
+      },
+      "auth-wechat": {
+        "count": 6,
+        "codes": [40131, 40132, 40133, 40134, 40135, 40136]
+      },
+      "not-found": {
+        "count": 2,
+        "codes": [40400, 40401]
+      },
+      "device": {
+        "count": 1,
+        "codes": [40605]
+      },
+      "rate-limit": {
+        "count": 2,
+        "codes": [42900, 42901]
+      },
+      "server-error": {
+        "count": 3,
+        "codes": [50000, 50001, 50002]
+      },
+      "service-unavailable": {
+        "count": 3,
+        "codes": [50300, 50301, 50302]
+      }
+    },
+    "priority": {
+      "note": "可达性分层来自 evidence-audit report §2.6；P0 含 5 个静默网络码（不在 61 个 UI 缺口中）。",
+      "p0Ui": [40103, 40099, 40128, 40122, 40127, 40109, 40121, 40123, 40124],
+      "p0SilentNetwork": [40116, 40117, 40125, 40126, 40113],
+      "p1": [
+        40105, 40106, 40667, 42900, 42901, 50301, 50000, 50300, 50302, 40114, 40601, 40602, 40604,
+        40608, 40609, 40610
+      ],
+      "p2": [
+        40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
+        40061, 40062, 40063, 40064, 40065, 40066, 40104, 40107, 40108, 40131, 40132, 40133, 40134,
+        40135, 40136, 40137, 40300, 40400, 40401, 40603, 40605, 50001, 50002
+      ]
+    },
+    "captured": {
+      "miniapp": {
+        "codes": [40102, 40115, 40118, 40119, 40606, 40607],
+        "uiCodes": [40102, 40115, 40118, 40606, 40607],
+        "variantOnly": [40119]
+      },
+      "mobile": {
+        "codes": [40102, 40115, 40118, 40606, 40607],
+        "uiCodes": [40102, 40115, 40118, 40606, 40607],
+        "variantOnly": []
+      }
+    }
+  },
+  "notes": [
+    "Web 68 个 UI-visible 生产码全部有索引证据且现已全部 docs 内嵌截图（68/68）。",
+    "Desktop 逐码直采 0；44→72 个 docs 截图均为 Web/Desktop 共享构建，不是 Desktop 直采。",
+    "miniapp 真采 6 码（5 个 UI 码 + 40119 变体），mobile 真采 5 码；两端各缺 61 个 UI 码。",
+    "61 个缺口码两端相同；40119 在 miniapp 为已采变体、mobile 无 UI 入口。",
+    "10 个 drill-only 码不伪造 UI；40129 reserved 不产生；静默码以网络/探针为证，不做 UI 截图。"
+  ]
+}

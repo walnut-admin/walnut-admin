@@ -289,7 +289,8 @@ describe('collectBundleResult —— 登录页闭包与三条判据', () => {
     const finding = result.findings.find((item) => item.rule === 'sourcemap')
     expect(finding).toBeDefined()
     expect(finding?.detail).toContain('2 个 .map 文件')
-    expect(finding?.detail).toContain('filesToDeleteAfterUpload')
+    expect(finding?.detail).toContain('sourcemap')
+    expect(finding?.detail).toContain('公开产物')
     expect(result.stats.sourceMaps).toEqual(['static/js/app.js.map', 'static/js/shared.js.map'])
   })
 

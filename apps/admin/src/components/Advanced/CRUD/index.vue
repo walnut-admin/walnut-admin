@@ -13,6 +13,7 @@ import { extractDefaultFormDataFromSchemas } from '@/components/UI/Form/src/util
 import { useTable } from '@/components/UI/Table'
 import { useAppStoreSettingDev } from '@/store/modules/setting/setting-dev'
 import { useSafeForm } from './useSafeForm'
+import { isCrudSubmittableAction, resolveCrudDefaultButton } from './utils'
 
 const props = withDefaults(defineProps<WCrud.Props<T>>(), {
   strictFormData: false,
@@ -103,10 +104,21 @@ const getFormProps = computed((): WForm.Props<T> => ({
     ...getProps.value.formProps?.dialogProps,
     width: getProps.value.formProps?.dialogProps?.width ?? '500px',
     actionType: actionType.value,
+    // detail 模式强制隐藏默认 Yes/No：descriptionProps 只读视图不可能提交
+    defaultButton: resolveCrudDefaultButton(
+      actionType.value,
+      getProps.value.formProps?.dialogProps?.defaultButton,
+    ),
     closeConfirm: getIsFormModified.value,
 
     // create/update confirm
     onYes: async (apiHandler, done) => {
+      // 兜底：detail 永远不触发接口（只有 create/update 有对应 baseAPI 方法）
+      if (!isCrudSubmittableAction(actionType.value)) {
+        done()
+        return
+      }
+
       // 提交前钩子（如角色表单的 CUSTOM 非叶子部门确认）：返回 false 中止本次提交，
       // 只复位 loading、不关抽屉 —— 用户取消确认后仍可继续修改表单。
       const beforeSubmit = getProps.value.onBeforeFormSubmit

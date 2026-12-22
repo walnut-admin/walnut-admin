@@ -90,14 +90,14 @@
   `apps/desktop/src/main/{loopback-status.test.ts,security.test.ts}`、
   `apps/desktop/src/renderer/status-view.test.ts`、`apps/admin/src/utils/desktop/__tests__/{loopback-probe,desktop-diagnostics,device-login-flow,device-login}.test.ts`。
 - 人工发布门禁与实测记录：[移动端真机验收清单](../plans/mobile-app-real-device-acceptance-checklist.md)、
-  [三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md)（桌面 NSIS 安装 / loopback 记录、
+  [真机与真实运行时验证](../testing/real-device.md)（桌面 NSIS 安装 / loopback 记录、
   Chromium LNA 人工项仍待补）。
 
 ## Related
 
 - [桌面前端壳实施计划](../plans/desktop-app-plan.md)
 - [自建扫码 + 本机桌面端一键登录计划](../plans/self-built-qr-device-login-plan.md)
-- [三端闭环人工验证手册](../monorepo/three-end-closed-loop-verification.md)
+- [真机与真实运行时验证](../testing/real-device.md)
 - [ADR 0040 桌面壳 loopback 集成](./0040-desktop-shell-loopback-integration.md)
 - [ADR 0042 桌面快捷登录——固定端口与设备密钥](./0042-desktop-quick-login-fixed-port-device-key.md)
 - [ADR 0043 Auth realm 隔离与能力矩阵统一](./0043-auth-realm-capability-unification-and-unified-opaque.md)

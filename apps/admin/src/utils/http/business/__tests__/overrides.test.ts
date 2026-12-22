@@ -262,6 +262,15 @@ describe('admin 端点覆盖（ADMIN_ENDPOINTS）', () => {
     }
   })
 
+  it('signout：SignFree 端点上不签名（已先 revoke/清本地 sk1；否则 no-key → ensure → 40127 死锁）', () => {
+    // 服务端 `/auth/signout` 是 @WalnutAdminGuardSignFree（@Public + JwtRefreshGuard，身份来自 RT）；
+    // `Signout()` 已先 revoke + 清本地 sk1：还 auto 签名 → no-key → ensure → 40127 → terminal →
+    // `Signout(false)` 撞 Signout 单飞 → `/auth/signout` 永不发出（J6）。故 sign:none。
+    expect(resolver('POST', AuthRoutes.SIGNOUT).sign).toBe('none')
+    // refresh 仍走 v3 签名（本次不改 refresh；只收窄 signout 这条 SignFree 端点）。
+    expect(resolver('POST', AuthRoutes.REFRESH).sign).toBe('auto')
+  })
+
   it('aes-key：SignFree 不签名（空 aesKey 冷启动不再 fail-closed）；保留可刷新、非静默、不自动 sign 重放', () => {
     expect(resolver('POST', SecurityRoutes.SIGN_AES_KEY)).toMatchObject({
       sign: 'none',

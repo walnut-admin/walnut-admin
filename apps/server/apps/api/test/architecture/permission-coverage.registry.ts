@@ -543,6 +543,14 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
   },
   {
     kind: 'permission-exemption',
+    handler: 'SysUserMfaTotpController.updateStatus',
+    owner: 'identity/mfa/totp',
+    reason:
+      'dual-realm self-service (Round17 unified): only toggles the caller own TOTP row (user.userId), no admin permission point and no realm branch; still requires login, VisitorDeny, account_critical sensitive step-up and the service-layer assertCanManageFactors proof',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
     handler: 'SysUserMfaWebauthnController.listCredentials',
     owner: 'identity/mfa/webauthn',
     reason:
@@ -789,15 +797,6 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
       'GET /app/key/current/:type is decided by AppKeyCurrentGuard from the :type path param: RSA_PAIR requires static app:key:read, AES_KEY_URL stays login-only; the global Authorization (K5) must not apply the static PERMISSION metadata to AES_KEY_URL',
     expiresAt: '2027-06-30',
   },
-  {
-    kind: 'dynamic-authorization',
-    handler: 'SysUserMfaTotpController.updateStatus',
-    owner: 'identity/mfa/totp',
-    reason:
-      'PUT /system/user/mfa/totp/status is realm-decided by SysUserMfaTotpStatusGuard: app realm accounts toggle their own TOTP as self-service, admin realm keeps the static system:user:mfa:totp:updateStatus permission gate; the global Authorization (K5) must not apply the static PERMISSION metadata to app realm self-service',
-    expiresAt: '2027-06-30',
-  },
-
   // ── Round7 R2-B：丢钥安全重置（有效 AT + 设备绑定 + 高敏验证；两端自助） ──
   {
     kind: 'authenticated-only',

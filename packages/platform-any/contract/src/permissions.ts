@@ -38,9 +38,6 @@ export const SystemPermissions = {
       UPDATE: 'system:user:pass:update',
       CLEAR: 'system:user:pass:clear',
     },
-    MFA_TOTP: {
-      UPDATE_STATUS: 'system:user:mfa:totp:updateStatus',
-    },
   },
 
   ROLE: {

@@ -119,7 +119,15 @@ owner: monorepo
 - 为了让演示连贯，登录后自动跳过了首启引导 tour / GitHub star 提示（写的是 UI 自己「不再显示」的 cookie），策略中心只展示读取与干跑，不做真实策略修改。
 - 演示节奏放慢、时长取舍与转码（裁剪 / 缩放 / fps / CRF）只影响观感，不改变操作真实性。
 
-## 七、相关页面
+## 七、Round16：Policy Center 五页签录屏（V-01）
+
+- **成片**：[`policy-center-walkthrough.mp4`](/media/round16/policy-center/policy-center-walkthrough.mp4)（43.08s / 1440×900 / H.264 High yuv420p / 25 fps / 1.51 MB；[poster](/media/round16/policy-center/policy-center-walkthrough-poster.png)）。采集 as-of `dcc8f0e15`；raw webm 88.44s，裁掉登录段 20.57s。
+- **采集口径**：真实 admin UI + 真实后端，新浏览器设备走真实 UI 登录（CAP + MFA TOTP，登录段不进成片）→ `/system/policy-center`：策略目录（折叠只读组 → 筛选 `auth.risk.thresholds` → FamilyEditor「编辑策略族值」后取消；再筛 `auth.client-policy` 8 个端策略行）→ 历史与回滚（空态 + 筛选区）→ 模式（5 行 → 打开「调整模式」选观察 → 取消）→ 限时例外（空态）→ 仿真干跑（appSettings / loginEntries 草稿 + capabilities → 82 个样本 / 1 个变化）。**全程只读 / 取消，无策略写入**；仿真为服务端只读干跑。
+- **截图（10 张，`/media/round16/policy-center/`）**：[01 目录总览](/media/round16/policy-center/01-catalog-overview.png) ｜ [02 筛选 auth.risk.thresholds](/media/round16/policy-center/02-catalog-filter-risk-thresholds.png) ｜ [03 FamilyEditor（取消）](/media/round16/policy-center/03-family-editor-risk-thresholds.png) ｜ [04 client-policy 8 端](/media/round16/policy-center/04-catalog-client-policy.png) ｜ [05 历史与回滚空态](/media/round16/policy-center/05-revisions-empty.png) ｜ [06 模式 5 行](/media/round16/policy-center/06-modes.png) ｜ [07 调整模式弹窗](/media/round16/policy-center/07-mode-dialog-observe.png) ｜ [08 限时例外空态](/media/round16/policy-center/08-exceptions-empty.png) ｜ [09 仿真表单](/media/round16/policy-center/09-simulate-form.png) ｜ [10 仿真结果](/media/round16/policy-center/10-simulate-result.png)
+- **复跑**：`E2E_MEDIA_CAPTURE=1 node apps/e2e/scripts/run.ts --project=media tests/media/round16-policy-center.spec.ts`。逐文件说明 / 脱敏 / 前置 / 原始日志见 `public/media/round16/README.md` 与 `verification-artifacts/round16/media-policy/`；ffmpeg 默认取 round5 tools，可用 `ROUND16_FFMPEG` 覆盖。
+- **边界**：录屏只证明当前构建下这些页面可到达、可读、可仿真；不证明策略写入 / 回滚的因果与 observe 窗口，也不替代 Guard 的真实触发证据。历史与例外为空是该基线真实状态，未造写操作；`auth.response-sign.runtime` 等逐策略视觉仍在缺口。目录事实是 registry `1.5.0` / 37 descriptors / 44 预期行（as-of `dcc8f0e15`）；缺口与后续采集项见 [验证证据地图](/content/testing/verification-evidence) 与 [四端证据缺口](/content/errors/evidence-native)。
+
+## 八、相关页面
 
 - [四端基线截图与关键节点图库](./four-end-screenshot-gallery.md)：同一批真实回归的关键界面截图（Web / Desktop / 小程序 / Mobile / Passkey / 跨端）。
-- [三端闭环验证手册（Web / Desktop / 小程序）](./three-end-closed-loop-verification.md)：手工闭环的三件套证据、隔离 PG / Redis 与端口约定。
+- [真机与真实运行时验证](/content/testing/real-device)：手工闭环的三件套证据、隔离 PG / Redis 与端口约定；[验证证据地图与复现手册](/content/testing/verification-evidence)：四端证据索引。

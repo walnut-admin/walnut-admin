@@ -771,3 +771,103 @@ describe('sign guard：MFA-pending 受限 v3-pre（认证态、服务端状态�
     )
   })
 })
+
+/**
+ * 回归：SignFree 端点（`/auth/mfa/*`、`/system/user/mfa/totp/*` 类级 SignFree）不强制签名；
+ * 但 admin / desktop 的 v3 客户端仍会给已认证请求带 `sk1-` 签名。响应签共享白名单包含
+ * `/system/user/mfa/*`，kResp 上下文（`walnutSignV2`）只在 v3 验签成功时挂 → 之前 SignFree
+ * 直接跳过 → 响应不签 → 客户端 40099（J10 TOTP 绑定弹窗打不开 / J2 /mfa-verified 不跳转）。
+ * 修复：SignFree 上的已认证 sk1 请求 best-effort 验签并挂响应签上下文，失败**不拒绝**。
+ */
+describe('sign guard：SignFree 端点的已签名请求（顺带挂响应签上下文）', () => {
+  const requireSignFalse = vi.fn(async () => ({
+    requireSign: false,
+    mode: 'anonymous' as const,
+    source: 'endpoint-free' as const,
+    reason: 'endpoint_free' as const,
+  }))
+
+  it('已认证 + sk1 v3 签名：放行并挂 walnutSignV2（响应签可签 kResp）；nonce 验签后才写', async () => {
+    const now = Date.now()
+    const { guard, mocks } = createGuard({
+      session: activeSession(now),
+      authPolicyService: { evaluateSign: requireSignFalse },
+    })
+    const { context, request, kid, nonce, timestamp } = buildSignedContext({
+      user: { userId: USER_ID, sid: SID },
+      method: 'POST',
+      path: '/system/user/mfa/totp/generate',
+      body: { reauthToken: 'rt_unit' },
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+
+    expect(mocks.getAuthSessionRecord).toHaveBeenCalledWith(USER_ID, DEVICE_ID, SID)
+    expect(mocks.setNonceCacheV3).toHaveBeenCalledWith(kid, nonce)
+    expect(request.walnutSignV2).toMatchObject({
+      version: 3,
+      factor: 'session-key',
+      requestKid: kid,
+      sid: SID,
+      nonce,
+      aesKey: AES_KEY,
+      epoch: Math.floor(timestamp / EPOCH_MS),
+      kid: `e${Math.floor(timestamp / EPOCH_MS)}`,
+    })
+  })
+
+  it('未带签名（native / 无 X-Sign）：照常放行，不查会话、不写 nonce、不挂上下文', async () => {
+    const { guard, mocks } = createGuard({
+      session: activeSession(),
+      authPolicyService: { evaluateSign: requireSignFalse },
+    })
+    const { context, request } = buildSignedContext({
+      user: { userId: USER_ID, sid: SID },
+      method: 'POST',
+      path: '/system/user/mfa/totp/generate',
+      omitSign: true,
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(mocks.getAuthSessionRecord).not.toHaveBeenCalled()
+    expect(mocks.setNonceCacheV3).not.toHaveBeenCalled()
+    expect(request.walnutSignV2).toBeUndefined()
+  })
+
+  it('签名无效：不拒绝（SignFree 语义不变），但不挂上下文、不写 nonce', async () => {
+    const { guard, mocks } = createGuard({
+      session: activeSession(),
+      authPolicyService: { evaluateSign: requireSignFalse },
+    })
+    const tampered = buildSignedContext({
+      user: { userId: USER_ID, sid: SID },
+      method: 'POST',
+      path: '/system/user/mfa/totp/generate',
+      body: { reauthToken: 'rt_unit' },
+      tamperSignature: true,
+    })
+
+    await expect(guard.canActivate(tampered.context)).resolves.toBe(true)
+    expect(tampered.request.walnutSignV2).toBeUndefined()
+    expect(mocks.setNonceCacheV3).not.toHaveBeenCalled()
+  })
+
+  it('已认证 MFA-pending 的 pk1 v3-pre 签名：不误当 sk1 验签，放行但无响应签上下文', async () => {
+    const { guard, mocks } = createGuard({
+      session: activeSession(),
+      authPolicyService: { evaluateSign: requireSignFalse },
+    })
+    const { context, request } = buildSignedContext({
+      user: { userId: USER_ID, sid: SID, mfaSetup: true, mfaVerified: false },
+      preauth: true,
+      method: 'POST',
+      path: '/system/user/mfa/totp/verify',
+      body: { code: '123456' },
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(request.walnutSignV2).toBeUndefined()
+    expect(mocks.setNonceCacheV3).not.toHaveBeenCalled()
+    expect(mocks.setNonceCacheV3Pre).not.toHaveBeenCalled()
+  })
+})

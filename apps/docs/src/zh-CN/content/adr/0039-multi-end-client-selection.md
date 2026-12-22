@@ -5,7 +5,7 @@
 
 > **状态追记（2026-12-10）**：小程序端已于 2026-12-09–10 从 Taro 4.3 迁移到
 > weapp-vite 7 + wevu（Vue SFC 模式；分支 `feat/weapp-vite-migration`，批次与验收见
-> `apps/miniapp/MIGRATION-PLAN.md` 与 `apps/miniapp/MIGRATION-DECISIONS.md`）。本文件中
+> `apps/miniapp/MIGRATION-DECISIONS.md`；迁移大纲已随收口删除，git 历史可查）。本文件中
 > Decision 3 的 Taro + Webpack5 构建链、Decision 4 的「小程序 = Taro Vue 3」、Decision 5
 > 的 `Taro.request` 传输实现，以及 Consequences 的「Vite 8 + Taro Webpack5 两套构建链」均为
 > **迁移前的历史决策记录**；现行实现以本追记与 `mobile-miniapp-plan` 的现状口径为准。

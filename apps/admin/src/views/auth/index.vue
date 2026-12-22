@@ -1,10 +1,14 @@
 <script lang="ts" setup>
 import type { LoginNotice } from '@/utils/http/business/error-flow-state'
 import { UnTyper } from 'untyper'
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAppEnvTitle } from '@/hooks/app/useAppEnv'
 import { useAppI18n } from '@/locales/index'
-import { consumeLoginNotice } from '@/utils/http/business/error-flow-state'
+import {
+  consumeLoginNotice,
+  shouldUpgradeLoginNotice,
+  subscribeLoginNotice,
+} from '@/utils/http/business/error-flow-state'
 import { openExternalLink } from '@/utils/window/open'
 import St21HoverGlareCard from './src/21st/hover-glare-card.vue'
 import St21LetterGlitch from './src/21st/letter-glitch.vue'
@@ -26,12 +30,27 @@ const { signInRef } = useDemonstrate()
  * 登录页一次性原因 banner（`once` 语义，内存态，不写 URL / 不落盘）：
  * - 40102 + `meta.revokeReason` / 40109 / 40121 / 40123 / 40124 / 40127 → `describeSessionEndNotice`；
  * - 设备页「退出登录」/ socket 强制下线 → 对应 notice。
- * `consumeLoginNotice()` 只在挂载时读一次并清空；同一登录页生命周期内由本地 ref 保持展示。
+ * 挂载时 `consumeLoginNotice()` 取一次并清空全局态，本地 ref 持有展示；同时订阅后续 notice，
+ * 迟到且更具体的原因（如 refresh 晚于 FORCE_QUIT 返回的 40102.revokeReason）可升级已展示的
+ * 通用 forceQuitOnline，普通/降级 notice 不覆盖当前 banner。卸载时取消订阅。
  */
 const loginNotice = ref<LoginNotice | null>(null)
+let unsubscribeLoginNotice: (() => void) | null = null
+
+function syncLoginNotice(next: LoginNotice | null): void {
+  if (!shouldUpgradeLoginNotice(loginNotice.value, next)) return
+  // 升级后仍按 once 语义：立即从全局态消费，只留本页 ref 展示。
+  const consumed = consumeLoginNotice()
+  if (consumed !== null) loginNotice.value = consumed
+}
 
 onMounted(() => {
   loginNotice.value = consumeLoginNotice()
+  unsubscribeLoginNotice = subscribeLoginNotice(syncLoginNotice)
+})
+onBeforeUnmount(() => {
+  unsubscribeLoginNotice?.()
+  unsubscribeLoginNotice = null
 })
 
 function onClickBeian() {

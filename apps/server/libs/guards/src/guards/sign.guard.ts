@@ -20,7 +20,7 @@ import {
 import { AuthMetricsService } from '@walnut-server/observability'
 import { digestLogIdentifier } from '@walnut-server/utils'
 import { Realm, WalnutAdminConstSignV3Reason } from '@walnut/contract'
-import { parseSignV3PreEnvelope } from '@walnut/sign-sdk/protocol'
+import { parseSignV3Envelope, parseSignV3PreEnvelope } from '@walnut/sign-sdk/protocol'
 import { resolveGuardRequestClientType } from './client-profile'
 import { resolvePendingV3PreAllowance } from './mfa-pending'
 import { resolveSignRequestProfile } from './sign-device-source'
@@ -122,6 +122,10 @@ export class WalnutAdminGuardSign implements CanActivate {
 
     if (!decision.requireSign) {
       this.logger.debug(`Sign guard: skipped (${decision.source}: ${decision.reason})`)
+      // SignFree 端点不强制签名，但 admin 仍会给已认证请求带 sk1 签名；共享响应签白名单
+      // （/system/user/mfa/*）的 kResp 上下文只在 v3 验签成功时挂 → 这里对带 sk1 信封的请求
+      // best-effort 验签挂上下文（失败不拒绝，不改变 SignFree 语义；见 attachResponseSignContext…）。
+      await this.attachResponseSignContextForSignedFreeEndpoint(req, clientType)
       return true
     }
 
@@ -207,6 +211,38 @@ export class WalnutAdminGuardSign implements CanActivate {
     } catch (error) {
       this.observer.recordFailure(req, error, '3', clientType, path, native)
       throw error
+    }
+  }
+
+  /**
+   * SignFree 端点上的已签名请求 best-effort 验签：只为挂响应签上下文（`walnutSignV2`），不产生拒绝；
+   * 仅「已认证 + X-Sign-Version:3 + sk1 信封」尝试，其余 / 失败静默（原 SignFree 行为不变）。
+   * 共享响应签白名单含 `/system/user/mfa/*`，kResp 材料来自 v3 验签上下文 → 不验就签不出响应（40099）。
+   */
+  private async attachResponseSignContextForSignedFreeEndpoint(
+    req: IWalnutAdminExpressRequest,
+    clientType: IWalnutAdminClientType,
+  ): Promise<void> {
+    // 未登录（v3-pre）或 MFA-pending pk1 信封没有 sessionKey → 本来也无法签 kResp，直接跳过。
+    if (req.user === undefined || req.user === null) return
+    if (readSignGuardHeader(req, 'x-sign-version') !== '3') return
+    const sign = readSignGuardHeader(req, 'x-sign')
+    if (sign === undefined || parseSignV3Envelope(sign) === null) return
+
+    try {
+      await this.signV3Verifier.verify({
+        req,
+        clientType,
+        profile: resolveSignRequestProfile(req),
+        path: resolveSignBusinessPath(req, this.configService),
+      })
+    } catch (error) {
+      // SignFree：签名无效 / 过期 / 重放都不得拒绝；未挂上下文 → 响应不签（若客户端签了名，
+      // 它自己会按白名单 fail-closed 40099，安全语义不被放宽）。
+      this.logger.debug(
+        `Sign guard: SignFree endpoint signed request not attached ` +
+          `(${error instanceof Error ? error.name : 'error'})`,
+      )
     }
   }
 }

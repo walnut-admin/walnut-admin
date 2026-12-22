@@ -127,12 +127,12 @@ dotenvx 密文、`setup-env` / `encrypt-env`、加载哪几个 env 文件、CI �
 Vitest，命令与三份配置以 `apps/server/package.json` 为准；新增纯函数 / 工具必须补测试。目录判据是
 **被测对象**：单测同目录 `__tests__/`、架构 drift spec 在 `test/architecture/`、接口
 `test/api/<模块>/`、集成 `test/integration/<领域>/`、e2e `test/e2e/`（完整约定见
-`apps/docs/src/zh-CN/content/backend/testing.md`）。
+文档站 `testing/integration-testing.md`）。
 
 集成 / e2e **每轮隔离**：独立 PG 库 + 租用 Redis 逻辑库/前缀，清理只用 `SCAN`/`UNLINK`，
 **禁止 `FLUSHDB`**，不要引入共享测试库或全程排他锁。run 身份、夹具矩阵与排障见同一篇
-`backend/testing.md`。
+`testing/integration-testing.md`。
 
 **真实 server e2e**（dist 子进程 + 真实 HTTP）：`pnpm exec turbo run build --filter=@walnut/server...`
 后跑 `pnpm --filter @walnut/server test:server:e2e`；spec 在 `test/server-e2e/**`，**不许 import
-AppModule / supertest**。隔离与禁止事项见 `backend/testing.md` 的「真实 server e2e」。
+AppModule / supertest**。隔离与禁止事项见 `testing/integration-testing.md` 的「真实 server e2e」。

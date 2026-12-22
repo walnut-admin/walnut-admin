@@ -36,7 +36,6 @@ import { getBootstrapFailureCopy } from './bootstrap-failure-copy'
 import { reportRuntimeFatal } from './runtime-error'
 import { setupAnalytics, setupDeviceId, setupFingerprint, setupSign } from './scripts'
 import { setupGoogleSignIn } from './scripts/google-signin'
-import { setupSentry } from './scripts/sentry'
 
 /**
  * 组合根（composition root）：把「进页面之前要做的那些事」从 `main.ts` 里收进来，并且**逐步隔离**。
@@ -300,7 +299,6 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
         installDesktopQrDeepLink()
       },
     },
-    { name: 'sentry', level: 'optional', run: () => setupSentry(app, router!) },
   ]
 
   for (const step of steps) {

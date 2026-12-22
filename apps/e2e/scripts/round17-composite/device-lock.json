@@ -1,0 +1,35 @@
+{
+  "out": "apps/docs/src/public/media/round17/cross-end/composite-device-lock-demo.mp4",
+  "poster": "apps/docs/src/public/media/round17/cross-end/composite-device-lock-demo-poster.png",
+  "poster_at": 24.5,
+  "duration": 40.0,
+  "crf": 20,
+  "eyebrow": "WALNUT · CROSS-END VERIFICATION",
+  "title": "跨端同屏：设备锁定与解锁",
+  "subtitle": "Web 管理端真实 UI × Android AVD 已登录会话 · 同一设备同一次联动",
+  "badge": "真实联动 · LIVE LINKED RUN",
+  "badge_tone": "green",
+  "note": "Web 锁定 → 手机 40606 → Web 解锁 → 手机重新检测恢复",
+  "left": {
+    "badge": "WEB 管理端",
+    "detail": "横屏 · Chrome · 1440×900",
+    "scene": "设备管理 · 搜索 / 详情 / 锁定 / 解锁",
+    "src": "verification-artifacts/round17/composite-video/real-linkage/web-raw/web-1440x900.webm",
+    "start": 28.0,
+    "duration": 40.0
+  },
+  "right": {
+    "badge": "MOBILE APP",
+    "detail": "竖屏 · Android AVD",
+    "src": "verification-artifacts/round17/composite-video/real-linkage/mobile-raw/screenrecord.mp4",
+    "start": 29.4667,
+    "duration": 40.0,
+    "accurate": true
+  },
+  "steps": [
+    { "at": 0, "title": "定位设备", "detail": "Web 设备管理 · 搜索 AVD → 打开详情" },
+    { "at": 5.0, "title": "Web 锁定 → 手机锁定页", "detail": "锁定 20000 → 手机 40606 设备锁定页" },
+    { "at": 16.2, "title": "Web 解锁设备", "detail": "重新打开详情 → 40119 TOTP → 20000" },
+    { "at": 30.6, "title": "手机重新检测恢复", "detail": "重新检测 → 返回首页 → 个人资料恢复" }
+  ]
+}

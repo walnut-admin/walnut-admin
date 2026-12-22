@@ -313,8 +313,8 @@ pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 aut
 ## 迁移状态
 
 - 分支：`feat/weapp-vite-migration`；Batch 0–6 已全部提交。
-- 大纲与批次判据：[`MIGRATION-PLAN.md`](./MIGRATION-PLAN.md)；逐条决策与实测约束：
-  [`MIGRATION-DECISIONS.md`](./MIGRATION-DECISIONS.md)。
+- 逐条决策与实测约束：[`MIGRATION-DECISIONS.md`](./MIGRATION-DECISIONS.md)；迁移大纲与批次判据
+  已随迁移收口删除（git 历史可查）。
 - 当前口径：**L0 / L1 均已验证**（见文首）；动态菜单已接真实 `GET /auth/permissions`
   （未登录 / 失败回落 registry 默认；fixture 仅留作投影形状测试），隐藏 tab / 菜单隐藏页
   由页面级访问守卫拦截；管理员 MFA / 扫码确认已落地（客户端 UI + 服务端 K7c 允许集）；

@@ -2,7 +2,7 @@
  * `pnpm deploy` 产物的部署面断言：真正进镜像的 stage 目录，而不是工作区 dist。
  * pnpm deploy 是另一套拷贝规则（workspace 包 package.json + dist 随镜像走，第三方依赖在
  * 目标目录重装）；漏带 package.json#type / ESM dist / 解析回 TS 源码都只在容器启动时爆炸。
- * 五条断言：package.json type=module；contract 与 utils 的 dist 存在；stage 内
+ * 五条断言：package.json type=module；server 运行时依赖的 workspace dist 存在；stage 内
  * import.meta.resolve('@walnut/contract') 以 /dist/index.js 结尾；入口 node --check 通过；
  * 入口无未改写别名（与 verify-build-assets 同口径，故意复制字面量）。用法：
  * `node infra/scripts/verify-deploy-stage.ts [stageDir]`（省略时 build/image/server）。
@@ -13,10 +13,12 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import process from 'node:process'
 
-/** 随部署产物必须存在的 workspace 包产物（判据：server 的 `dependencies` 里只有这两个 workspace 包）。 */
+/** 随部署产物必须存在的 workspace 包产物（判据：server runtime 依赖这 4 个 workspace 包的 ESM 入口）。 */
 export const REQUIRED_STAGE_ARTIFACTS = [
   'node_modules/@walnut/contract/dist/index.js',
   'node_modules/@walnut/utils/dist/sign-raw.js',
+  'node_modules/@walnut/sign-sdk/dist/protocol.js',
+  'node_modules/@walnut/crypto-sdk/dist/p256/index.js',
 ] as const
 
 /** 镜像 CMD 的入口（与 `apps/server/Dockerfile` 的 `CMD` 同一路径）。 */

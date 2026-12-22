@@ -2,7 +2,6 @@
 import type { AuthMfaWebauthnCredential, MeMfaStatus } from '@walnut/api-types'
 import type { DropdownOption } from 'naive-ui'
 import type { IMfaActionContext } from './mfa-actions'
-import { SystemPermissions } from '@walnut/contract'
 import WIcon from '@walnut/ui/components/Icon/index'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { computed, onBeforeMount, ref, useTemplateRef } from 'vue'
@@ -65,9 +64,6 @@ const visitorOnly = computed(() =>
 const actionContext = computed<IMfaActionContext>(() => ({
   status: status.value,
   visitorOnly: visitorOnly.value,
-  canUpdateTotpStatus: userStorePermission.hasPermission(
-    SystemPermissions.USER.MFA_TOTP.UPDATE_STATUS,
-  ),
 }))
 
 const totpActions = computed(() => getTotpActions(actionContext.value))

@@ -106,7 +106,7 @@ interface CdpMessage {
       headers?: Record<string, string>
       postData?: string
     }
-    response?: { status?: number; mimeType?: string }
+    response?: { status?: number; mimeType?: string; headers?: Record<string, string> }
   }
 }
 
@@ -152,6 +152,8 @@ interface RequestEntry {
   status: number | null
   envelopeCode?: number
   envelopeMsg?: string
+  /** 响应签（`X-Response-Sign`）观测：默认策略下 native 主链命中 0 次；策略 extraPaths 加 profile 后为 v3。 */
+  responseSign?: { shape: string; version: string | null }
 }
 
 interface StepSummary {
@@ -563,6 +565,7 @@ async function main(): Promise<void> {
             }
           }
           if (lower === 'x-sign-version') headers.signVersion = String(value)
+          if (lower === 'x-response-sign-version') headers.responseSignAccept = String(value)
           if (lower === 'x-client-type') headers.clientType = String(value)
           if (lower === 'x-nonce') headers.hasNonce = String(value).length > 0
           if (lower === 'x-sign-ticket') headers.hasTicket = String(value).length > 0
@@ -604,6 +607,26 @@ async function main(): Promise<void> {
         const status = message.params?.response?.status
         if (entry !== undefined && typeof status === 'number') {
           entry.status = status
+          const responseHeaders = message.params?.response?.headers
+          if (responseHeaders !== undefined && responseHeaders !== null) {
+            let shape: string | null = null
+            let responseVersion: string | null = null
+            for (const [key, value] of Object.entries(responseHeaders)) {
+              const lower = key.toLowerCase()
+              if (lower === 'x-response-sign') {
+                const signValue = String(value)
+                shape = /^v3\.[0-9a-z-]+\.[0-9a-f]{64}$/i.test(signValue)
+                  ? 'v3'
+                  : /^v2\./.test(signValue)
+                    ? 'v2'
+                    : signValue.length > 0
+                      ? 'other'
+                      : 'empty'
+              }
+              if (lower === 'x-response-sign-version') responseVersion = String(value)
+            }
+            if (shape !== null) entry.responseSign = { shape, version: responseVersion }
+          }
           const contentType = String(message.params?.response?.mimeType ?? '')
           if (
             requestId !== undefined &&
@@ -740,8 +763,12 @@ async function main(): Promise<void> {
       const signed = all.filter(
         (entry) => entry.headers.xSignShape !== undefined && entry.headers.xSignShape !== 'empty',
       )
-      if (signed.length < 1) throw new Error('no signed requests observed')
       const shapes = [...new Set(signed.map((entry) => entry.headers.xSignShape))]
+      // v3-only：native 登录阶段全 SignFree（首个签名请求是登录后业务请求），本步允许 signedCount=0；
+      // 但一旦出现签名请求必须是 v3.sk1-*；「必须出现 v3 请求」的硬断言在资料页 GET。
+      if (shapes.some((shape) => shape !== 'v3')) {
+        throw new Error(`v3-only: unexpected sign shapes during login: ${JSON.stringify(shapes)}`)
+      }
       const preAuthKeyPresent = all.some((entry) => entry.body?.preAuthKeyPresent === true)
       const v3Pre = all.filter((entry) => entry.headers.xSignShape === 'v3-pre')
       const v3 = {
@@ -822,6 +849,7 @@ async function main(): Promise<void> {
         lastProfileVersion: lastProfile?.headers.signVersion ?? null,
         lastProfileKid: lastProfile?.headers.signKid ?? null,
         lastProfileCode: lastProfile?.envelopeCode ?? null,
+        profileResponseSign: lastProfile?.responseSign ?? null,
         v3SignedRequests: v3Now.length,
         v3Sample: v3Now.slice(0, 6).map((entry) => `${entry.method} ${entry.url}`),
         allShapes: [
@@ -1008,6 +1036,19 @@ async function main(): Promise<void> {
       reset: requests
         .filter((entry) => entry.url === '/security/sign/reset')
         .map((entry) => ({ body: entry.body, envelopeCode: entry.envelopeCode ?? null })),
+      responseSigns: requests
+        .filter((entry) => entry.responseSign !== undefined)
+        .map((entry) => ({
+          method: entry.method,
+          url: entry.url,
+          shape: entry.responseSign?.shape ?? null,
+          version: entry.responseSign?.version ?? null,
+          status: entry.status,
+          envelopeCode: entry.envelopeCode ?? null,
+        })),
+      responseSignAcceptHeaderSeen: requests.some(
+        (entry) => entry.headers.responseSignAccept === '3',
+      ),
       envelopeCodes: requests
         .filter((entry) => typeof entry.envelopeCode === 'number')
         .map((entry) => entry.envelopeCode),

@@ -39,6 +39,28 @@ export interface AccountLockState {
 let loginNotice: LoginNotice | null = null
 let deviceBlockState: DeviceBlockState | null = null
 let accountLockState: AccountLockState | null = null
+const loginNoticeListeners = new Set<(notice: LoginNotice | null) => void>()
+const accountLockListeners = new Set<(state: AccountLockState | null) => void>()
+
+function notifyLoginNoticeChanged(): void {
+  for (const listener of [...loginNoticeListeners]) {
+    try {
+      listener(loginNotice)
+    } catch {
+      // 订阅只是 UI 响应式通知：单个监听器抛错不得影响登录页 notice 的写入 / 消费。
+    }
+  }
+}
+
+function notifyAccountLockState(): void {
+  for (const listener of [...accountLockListeners]) {
+    try {
+      listener(accountLockState === null ? null : { ...accountLockState })
+    } catch {
+      // 状态订阅只是 UI 响应式通知：单个监听器抛错不得影响 40118 状态写入 / 跳转。
+    }
+  }
+}
 
 /**
  * 设备编号脱敏：只保留 `d1_` 前缀 + 末 4 位，中间统一圆点（如 `d1_••••••a1b2`）。
@@ -76,6 +98,7 @@ export function rememberLoginNotice(
 ): void {
   if (notice === null) {
     loginNotice = null
+    notifyLoginNoticeChanged()
     return
   }
   const existing = loginNotice
@@ -87,21 +110,48 @@ export function rememberLoginNotice(
     return
   }
   loginNotice = notice
+  notifyLoginNoticeChanged()
 }
 
 export function peekLoginNotice(): LoginNotice | null {
   return loginNotice
 }
 
-/** 读取并清除（一次性）：登录页 onMounted 调一次，同一页面生命周期内由组件 ref 持有。 */
+/** 读取并清除（一次性）：登录页 onMounted 首次读取 / 迟到原因升级时调用，由本页 ref 持有展示。 */
 export function consumeLoginNotice(): LoginNotice | null {
   const notice = loginNotice
   loginNotice = null
+  if (notice !== null) notifyLoginNoticeChanged()
   return notice
 }
 
 export function clearLoginNotice(): void {
   loginNotice = null
+  notifyLoginNoticeChanged()
+}
+
+/**
+ * 已挂载登录页的 banner 是否应被「迟到 notice」升级：只允许 null→任意 / 通用→具体，
+ * 不允许同级或降级覆盖（例如已展示具体 40102 原因后迟到的 forceQuitOnline 不得把 banner 变回通用）。
+ */
+export function shouldUpgradeLoginNotice(
+  displayed: LoginNotice | null,
+  incoming: LoginNotice | null,
+): boolean {
+  if (incoming === null) return false
+  if (displayed === null) return true
+  return loginNoticePriority(incoming) > loginNoticePriority(displayed)
+}
+
+/**
+ * 订阅 login notice 变化（登录页已挂载时，迟到的具体原因仍能升级 banner；见 shouldUpgradeLoginNotice）。
+ * 回调拿到当前全局 notice（consume / clear / reset 时为 null）；不立即回调当前值。
+ */
+export function subscribeLoginNotice(listener: (notice: LoginNotice | null) => void): () => void {
+  loginNoticeListeners.add(listener)
+  return () => {
+    loginNoticeListeners.delete(listener)
+  }
 }
 
 export function rememberDeviceBlockState(state: DeviceBlockState): void {
@@ -117,7 +167,8 @@ export function clearDeviceBlockState(): void {
 }
 
 export function rememberAccountLockState(state: AccountLockState): void {
-  accountLockState = state
+  accountLockState = { ...state }
+  notifyAccountLockState()
 }
 
 export function readAccountLockState(): AccountLockState | null {
@@ -126,6 +177,21 @@ export function readAccountLockState(): AccountLockState | null {
 
 export function clearAccountLockState(): void {
   accountLockState = null
+  notifyAccountLockState()
+}
+
+/**
+ * 订阅 `AccountLockState` 变化（40118 复用 `/lock` 时的响应式来源）：已挂载的锁屏页在收到
+ * 40118（如解锁链里的请求返回 40118）后也能立即显示账号锁定 banner / 退出入口；解锁清态时收起。
+ * 不立即回调当前值（调用方用 `readAccountLockState()` 取初值）；返回取消订阅函数。
+ */
+export function subscribeAccountLockState(
+  listener: (state: AccountLockState | null) => void,
+): () => void {
+  accountLockListeners.add(listener)
+  return () => {
+    accountLockListeners.delete(listener)
+  }
 }
 
 /**
@@ -143,4 +209,6 @@ export function resetErrorFlowState(): void {
   loginNotice = null
   deviceBlockState = null
   accountLockState = null
+  notifyLoginNoticeChanged()
+  notifyAccountLockState()
 }

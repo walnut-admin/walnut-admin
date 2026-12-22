@@ -134,7 +134,6 @@ pnpm 10+ 默认禁止依赖执行 `postinstall` 等构建脚本（供应链防�
 ```yaml
 strictDepBuilds: false
 allowBuilds:
-  '@sentry/cli': true
   electron: true # 桌面壳：postinstall 下载 Electron 二进制
   lefthook: true # 它的 postinstall 就是 `lefthook install`（装 git 钩子）
   # 其余全部显式 false（完整清单见 pnpm-workspace.yaml）
@@ -148,14 +147,12 @@ allowBuilds:
   esbuild: false
 ```
 
-**为什么放行项只有三条**：原配置放行 16 条，逐条实测后确认绝大多数不需要构建脚本：
+**为什么放行项只有两条**：原配置放行 16 条，逐条实测后确认绝大多数不需要构建脚本：
 
 - `@swc/core`、`esbuild`、`sharp`、`@parcel/watcher`、`msgpackr-extract`、`rs-module-lexer` 等原生模块都通过 `optionalDependencies` 分发**预编译产物**（如 `@swc/core-win32-x64-msvc`），不需要编译；`git-cliff` 同理（平台二进制同样走 `optionalDependencies`，所以它**没有** `allowBuilds` 条目）；
 - `@nestjs/core`、`core-js`、`@scarf/scarf` 的脚本只是 funding / 遥测提示。
 
 验证方式：在构建脚本全部禁止的状态下跑通 `types:check`、`lint`、`test`、`boundaries`、server 构建（SWC 编译 711 文件）与 admin 完整生产构建（含依赖 `sharp` 的 image-optimizer）。
-
-**`@sentry/cli` 为何保留**：其二进制实际由 `@sentry/cli-<platform>` 提供，实测同样不需要 postinstall；但 Sentry 上传路径本地无法验证（缺真实 DSN / org / project / token），保留其构建脚本作为低成本保险。
 
 **`lefthook` 为何必须放行**：它的 postinstall **就是装 git 钩子那一步**（`lefthook install`）。不放行时本仓 `strictDepBuilds: false` 只会**告警**、不阻断安装 ⇒ pre-commit / commit-msg / pre-push 门禁全部静默消失。装没装上用 `pnpm walnut hooks:check` 机械核对（见 [ADR 0018](/content/adr/0018-git-hooks-lefthook)）。
 
