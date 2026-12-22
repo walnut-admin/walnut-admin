@@ -17,6 +17,11 @@
 > 小程序在 WXWebAssembly 真机验证前维持 OTP-only 与 CAP 等价门禁（owner / expiry
 > 2027-12-31）。本文关于端选型、Electron / Capacitor / weapp-vite 形态与共享层的结论继续
 > 有效；原「原生载体无 CAP / 仅 admin 域」的过渡假设以 0043 / 0044 为准。
+>
+> **2026-12-16 最终实现更新**：miniapp 已全量接入标准 CAP 与统一 OPAQUE（`capSolver:'cap-wx'` /
+> `opaqueClient:true`）；上段「WXWebAssembly 真机验证前维持 OTP-only 与 CAP 等价门禁（owner /
+> expiry 2027-12-31）」已被 [ADR 0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)
+> 顶部追记取代——例外登记表为空、到期门禁已删除。真机 iOS / Android 兼容性仍未验证。
 
 ## Context
 

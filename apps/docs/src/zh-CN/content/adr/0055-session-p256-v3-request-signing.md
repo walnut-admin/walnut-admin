@@ -4,6 +4,8 @@
 >
 > **后续取代（2026-12-21，Round14 收口）**：**请求签 v3-only 已落地** —— `SIGN_V3_MODE` 四态（off / observe / prefer / required）与 v2 / v1 请求验签已删除；`X-Sign-Version` 只接受 `3`；已认证走 v3（`sk1-`），未登录 admin / desktop 走 v3-pre（`pk1-`）；**MFA-pending 改为服务端状态判定 + `pk1-` v3-pre**（不再允许已认证 v2）；`/auth/mfa/*` 与 `/system/user/mfa/totp/*` 为 SignFree，session-key 的 challenge / register / status 为 SignFree + MFAFree；`signVersions` 固定 `{ accepted: [3], recommended: 3, required: true }`（无 `mode`）；`registration.reason` 新增 `mfa_pending`；**40129 保留为 reserved、不 emit**；响应签 v3-only（`resp-v3`）；`@walnut/sign-sdk` 只暴露 `/protocol` `/response`（`/request` 删除）；`auth.response-sign.runtime` catalog 1.5.0 只有 `errorShell` / `anonymous` / `signFree` / `extraPaths`。下文 `SIGN_V3_MODE` / `off` / `required` / v2 宽限等均为时点决策；当前以 [签名与加密体系](../shared/sign.md) 为准。
 >
+> **现行口径（2026-12-22 审计复核；v3-only 已随 v0.4.0 发布）**：本页正文是 **Round12（2026-12-20）时点快照**，只保留决策取舍；其中 `SIGN_V3_MODE` 四态、v2 / v1 验签、`required` 下 MFA-pending 的 v2 宽限、40129 回退、`resp-v3` 默认 `off` / `RESPONSE_SIGN_ENABLED` 开关、sign-sdk `/request` 子路径均已删除。现行请求签只认 `X-Sign-Version: 3`：已认证走 `sk1-` v3；未登录与 MFA-pending 的 admin / desktop 走 `pk1-` v3-pre（native 未登录 sign-free）；响应签唯一 `resp-v3`；`signVersions` 恒 `{ accepted: [3], recommended: 3, required: true }`。**现行唯一入口：[签名与加密体系](../shared/sign.md)**；下文凡与本节冲突处以本节为准。
+>
 > **时点**：2026-12-20 21:20（Asia/Shanghai）快照。核心协议 / 原语 / SDK / 服务端 / 已登录四端客户端 / preauth 客户端 / mobile-miniapp 客户端同步 / miniapp 真 DevTools 修复均已交付报告并各自通过定向测试。**独立 review 的 7 项发现已全部修复并验证（跨层）**：V3R-01 服务端 + admin 客户端、V3R-02 SDK + request/admin + mobile/miniapp、V3R-03/04 SDK、V3R-05/07 server、V3R-06 request + admin + mobile/miniapp。**仍无真实浏览器 / 桌面壳 / 真机 v3 E2E，无 v3-server 真 DevTools 联调**；`SIGN_V3_MODE` 默认 `off`、未合并 / 未发布。详细读数与未验边界见 [Round12 交付与验证快照](../reports/round12-v3-validation.md)。不要把未验项当成已验收 / 已上线。
 >
 > 威胁模型、现行密钥关系与流程图以 [签名与加密体系](../shared/sign.md) 为唯一现行总览；本 ADR 保留决策与取舍。
@@ -37,12 +39,16 @@ Round11 用户与 lead 追加确认：
 
 ### 4.2 v3 请求签名（已登录，`sk1-`）
 
+> **现行口径**：v3 canonical 独立于 v2；响应签为 `resp-v3`（仍 HMAC `kResp`，`kid` 仍 `e<epoch>`、不是 `sk1-`）。段内「响应签继续 HMAC `kResp`（v2 协议）」的 `v2` 仅指遗留的 HKDF 域名 / wire-body 归一 helper，不代表协议版本。
+
 复用现有 `X-Timestamp` / `X-Nonce` / `X-Sign-Version` / `X-Sign` 四个头：`X-Sign-Version: 3`、`X-Sign: v3.<sk1-kid>.<签名>`；canonical = v2 的 10 字段 + `sid`（共 11 字段）；时间窗 past 120s / future 60s、一次性 nonce（`SECURITY:SIGN:NONCE:V3:<kid>:<nonce>`，240s）、`X-Sign-Ticket` 语义与 v2 对齐。字段信封、设备 RSA、ticket、CAP / Risk / RBAC 不变。
 
 - 响应签继续 **HMAC `kResp`（v2 协议）**，不改非对称响应签。v3 请求上下文以 `factor='session-key'` 进入既有响应签拦截器，响应 `kid` 用请求 `X-Timestamp` 推导的 `e<epoch>`（**不是 `sk1-`**）；真实 HTTP 已用客户端独立 `kResp` 验签通过。
 - 验签失败 / 状态错误映射为 §4.6 的 40125–40129；`off` 时 v3 请求 → 40129。
 
 ### 4.3 未登录 pre-auth B2（`pk1-` / `v3-pre`）
+
+> **已被 Round14 取代的时点内容**：段内 `off` → 40129、`observe` / `prefer` 接受 v3-pre 且「匿名 v2 仍可用」、`required` 下匿名 v2 → 40125 `preauth_key_required` 等模式描述均已删除。现行：`v3-pre` 只用于未登录与 MFA-pending 的 admin / desktop（`pk1-`），native 未登录保持 sign-free；具体错误码触发以 [签名与加密体系](../shared/sign.md) §1.2 / §4 为准。
 
 - **范围**：只给 **admin-web / admin-desktop 未登录**、且原本就需要签名的请求使用 `v3-pre`；miniapp / mobile 未登录保持 sign-free；`refresh`、Google / OAuth / SSE、微信登录、CAP、设备引导、能力查询等 sign-free 端点不新增签名。
 - **设备级 `pk1-`**：客户端生成独立 P-256 keypair（与 `sk1` 槽分离、Web 侧 WebCrypto non-extractable + IDB）；服务端记录 `SECURITY:SIGN:PREAUTH_KEY:<deviceId>`，TTL 30 天（与设备 RSA 对齐，不滑动）。
@@ -59,11 +65,15 @@ Round11 用户与 lead 追加确认：
 
 ### 4.5 会话密钥生命周期（已落盘）
 
+> **现行口径**：`revoke` 后后续 v3 → 40127（需重新登记 / 重登）；段内「`v2` 会话仍可用」已不成立（v2 已删）。
+
 - 登记：仅 fresh-login（`session.createdAt` ≤ 5 分钟，refresh 不续期）且当前无旧 key；challenge 120s 一次性 `GETDEL` + PoP（用会话私钥签名）；成功后 `state=active`；AT-only 不能登记；丢钥走重新登录。
 - 轮换：`rotate` 需要新钥 PoP + 旧钥 proof；旧 kid 在 **120s** 宽限内仍可验签（`retiring` + `retireAt`），新钥随后 active；同一 sid 的 challenge / register / rotate 有 per-sid 锁；`revoke` 后 `state=revoked`、后续 v3 → 40127、v2 会话仍可用（幂等）。
 - 清理：登出 / 撤销 / 踢出时清本地私钥与服务器 `sessionKeys`；refresh 同 sid 不换 key；客户端登出 best-effort `DELETE /auth/session-key`。
 
 ### 4.6 错误码（新增 40125–40129；行为分类不可合并）
+
+> **现行错误码（Round14 收口后；下表 `off` / `observe` / `prefer` / `required` 语境已删）**：版本缺失或非 `3` → 40112；时间窗越界 → 40113；无可用 key → 40125（`no_session_key` / `preauth_key_required`）；签名 / 信封 / 版本头 / kid / nonce / body / deviceId 或 MFA-pending 状态不满足 → 40126；key 终止 / 登记冲突 → 40127；challenge / PoP 错 → 40128；**40129 reserved、无 emit 路径**。客户端分类以 [错误码总览](/content/errors/) 与 [签名与加密体系](../shared/sign.md) §1.2 / §4 为准。
 
 - **40125 `UNAUTHORIZED_SESSION_KEY_REQUIRED`**：`required` 下已认证 v2（非宽限）→ `v3_required`；`required` 下匿名 v2 / 缺 pre-auth key → `preauth_key_required`；v3 请求但会话无 key → `no_session_key`。客户端 ensure / 登记后**重签一次**；不降级 v2。
 - **40126 `UNAUTHORIZED_SESSION_KEY_INVALID`**：v3 / v3-pre 信封、版本头、kid、nonce、签名、body、deviceId 等无效。客户端用同一 key 新 timestamp + 新 nonce **只重签一次**；不换 key、不失效设备材料、不降级、不清会话。
@@ -74,6 +84,11 @@ Round11 用户与 lead 追加确认：
 - **review 修复状态（21:20 最终）**：**7 项均已修并验证（跨层）** —— V3R-01 服务端（task-107：MFA-pending 改服务端状态；单测 6 + sign.guard 57 + 真实 HTTP 8/8）与 admin 客户端（task-110：删除 `mfaVerified` 预判，status → ensure；post-MFA untrusted 可登记；MFA gate 40114/40115 才 skipped）；V3R-02 SDK 侧（task-108）+ request/admin（task-110：`40127 + rotation_in_progress` → business 不终态；同时修复 admin rotate 同源 signer 死锁）+ mobile（task-111）+ miniapp（task-112）；V3R-03（rotate 歧义保留候选 + `rotate-ambiguous`；dist 14/14）；V3R-04（pending + active 自动对齐；dist 14/14）；V3R-05（required 下 v1 封堵 + mode 归一）；V3R-06 request + admin（task-110：`sentSignVersion`，40112-on-v3 → fallback，不失效材料）+ mobile/miniapp（task-111/112：旧服务端探针失败粘性切 v2；required 不降级）；V3R-07（throttle 仅 challenge / register / rotate）。**仍无真实浏览器 / 桌面壳 / 真机 v3 E2E。** 详见 [Round12 验证快照](../reports/round12-v3-validation.md)。
 
 ### 4.7 MFA-pending 宽限、灰度开关与回滚
+
+> **已作废（Round14 收口；现行口径见 [签名与加密体系](../shared/sign.md) §1.2 / §4）**：`SIGN_V3_MODE` 四态与回滚矩阵已删除 —— **没有** v2 / v1 请求验签、模式开关、`observe` / `prefer` 灰度、`off` 回退或 40129 回退路径；请求签只接受 `X-Sign-Version: 3`。
+>
+> - **MFA-pending**：不再走「已认证 v2 宽限」，改为**服务端状态判定 + `pk1-` v3-pre**：`sessionKeys.state === 'none'` + 会话 `createdAt` 起 ≤5 分钟 + 已启用 MFA 且本会话 verified cache 未命中 + 非 native 载体；`active` / `revoked` / 超窗 / 缺会话 / cache 命中 / cache 读失败 → 40126（`meta.pending` 给受控原因）。**不看 AT `mfaVerified`**。`signVersions` 恒 `{ accepted: [3], recommended: 3, required: true }`，无 `mode`；`registration.reason` 可含 `mfa_pending`。MFA 收尾端点（`/auth/mfa/*`、`/system/user/mfa/totp/*`）为 SignFree；`challenge` / `register` / `status` 为 SignFree + MFAFree。
+> - 下表（`off` / `observe` / `prefer` / `required` 矩阵）、「灰度 / 开关与回滚」与「四端交付顺序」均为 Round12 时点设计，不是现行行为。
 
 **MFA-pending 宽限（`required` 下唯一允许已认证 v2 的例外；最终目标语义）**
 
@@ -109,6 +124,8 @@ Round11 用户与 lead 追加确认：
 
 ## Implementation Progress（Round12 快照）
 
+> **时点**：以下为 Round12 收尾读数（2026-12-20/21），非现行状态；v3-only 收口后的现状与未验边界见 [签名与加密体系](../shared/sign.md) 与 [架构待办](../monorepo/architecture-todo.md)。
+
 > 状态口径：**已实现** = 代码已落盘且有报告中的定向测试；**未验证** = 没有真实运行端 / 真机证据。所有代码在工作区，**未提交、未发布**；默认 `off`。时点 2026-12-20 21:20；review 7 项均已修并验证。
 
 | 范围                                         | 状态                                   | 关键落盘 / 读数（2026-12-20 各报告）                                                                                                                                                                                                      |
@@ -125,6 +142,8 @@ Round11 用户与 lead 追加确认：
 | 只读运维总览（第二轮，独立于 v3）            | 已实现                                 | `GET /app/monitor/ops/overview` + 服务监控页顶部区域；server 21 unit + 3 API、admin 13、授权 12/12；**真实登录后页面 / 真实轮询未验**；复用 `app:monitor:server:system`，零 seed                                                          |
 
 ## Verification readings 与未验边界
+
+> **时点读数**：本节的「未合并 / 默认 off / 无 v3 真端 E2E / `required` 不可上线」等为 Round12 时点判断，已被 Round14 收口与 v0.4.0 发布更新；现行未验边界以 [签名与加密体系 §7](../shared/sign.md) 与 [架构待办](../monorepo/architecture-todo.md) 为准。
 
 **读数（各报告时点，不能替代 lead 合并后的全量复跑）**：
 
@@ -143,6 +162,8 @@ Round11 用户与 lead 追加确认：
 
 ## Workload / 成本
 
+> 时点估算（Round12）；`@walnut/sign-sdk` 子路径现只有 `/protocol` `/response`，其余只作历史成本记录。
+
 | 工作包                                                              | 估算                           | 说明                                                                                                                                                        |
 | ------------------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 已登录 per-session P-256 v3（四端 + server + 新 SDK + 测试 / 集成） | **23–38 人日（预期约 30–32）** | Round11 P-256 WBS；`shared/sign.md` 旧「20–40」已作废，统一引用本行                                                                                         |
@@ -154,6 +175,8 @@ Round11 用户与 lead 追加确认：
 | 安全边界 / 仍需排除                                                 | —                              | 不解决 XSS / 被控端 / 服务端被完全攻陷、RT 盗用、传输层、权限 / 风控 / 限流；不构成不可否认签名；`required` 防降级只在服务端显式模式 + 客户端不静默回落成立 |
 
 ## Consequences
+
+> **后续（Round14 收口 / v0.4.0）**：v3-only 已合并并随 v0.4.0 发布；以下「尚未合并 / 发布」「`SIGN_V3_MODE=off`」「`required` 尚不可宣称可上线」均为 Round12 时点，已不成立。现行请求签 v3-only（仅 `sk1-` / `pk1-`），响应签唯一 `resp-v3`；未验边界与线下证据状态见 [签名与加密体系 §7](../shared/sign.md)。
 
 - 四端 + 服务端 + 新 SDK 的完整改造已从设计进入实现；但**尚未合并 / 发布**，`SIGN_V3_MODE=off` 下行为不变；`required` 尚不可宣称可上线 —— review 7 项均已修并验证，但仍缺真实浏览器 / 桌面壳 / 真机 v3 E2E、旧服务端回滚联调与 `observe` / `prefer` 灰度观察。
 - 收益只在 `required` 稳态、已登录与（admin/desktop）未登录 v2 都被拒后完整成立：降低「服务端静态材料可伪造请求」的面；**不解决** XSS / 被控端 / 服务端被完全攻陷、RT 盗用、响应签、传输层、权限 / 风控 / 限流；不构成不可否认签名。
@@ -175,14 +198,16 @@ Round11 用户与 lead 追加确认：
 
 ## Related
 
-- [签名与加密体系（唯一现行总览）](../shared/sign.md) —— 密钥关系、v2 / v3 / v3-pre 数据流、SDK 现状与剩余目标。
-- [Round12 交付与验证快照](../reports/round12-v3-validation.md) —— 时点、测试读数、真机基线、review 修复状态与未验清单。
+- [签名与加密体系（唯一现行总览）](../shared/sign.md) —— 密钥关系、v3 / v3-pre 数据流与现行边界。
+- [Round12 交付与验证快照](../reports/round12-v3-validation.md) —— Round12 时点快照（已被 v3-only 取代）：测试读数、真机基线、review 修复状态与未验清单。
 - [ADR 0054](./0054-request-signing-hardening-v2-and-device-proof.md) —— v2 与设备证明方向（本文继承其边界，不回溯修改）。
 - [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) —— 现有客户端 SDK 与会话 / 密钥边界。
 - [ADR 0056](./0056-device-identity-sdk.md) —— 设备身份 SDK（已建包；三端收编以当前代码为准）。
 - [设备与请求安全](../backend/permissions/request-security.md) / [认证与权限错误码目录](../backend/permissions/error-codes.md) / [四端错误码决策矩阵](../backend/permissions/error-code-matrix.md)。
 
 ## Round12 第二批 ① 追记（响应签增强；2026-12-21，工作区 WIP）
+
+> **已被 Round14 收口取代**：`resp-v3` 已为唯一响应信封，客户端恒发 `X-Response-Sign-Version: 3` + `X-Nonce`（缺则由 runtime 补发）；`RESPONSE_SIGN_ENABLED`、响应签模式开关、`prefer`→`required` 灰度、Policy Center `v3:'off'` 默认均已删除；`auth.response-sign.runtime` catalog 1.5.0 仅保留 `errorShell` / `anonymous` / `signFree` / `extraPaths` 四个非模式扩展，任何字段都不能关闭或降级会话 v3 响应签。以下为 Round12 第二批时点记录；现行见 [签名与加密体系](../shared/sign.md) §1.3。
 
 > 本 ADR 的 v3 / v3-pre 决策不变。**响应签增强已实现但默认关闭**（服务端 `auth.response-sign.runtime.v3='off'`；四端 `*_RESPONSE_SIGN_V3_MODE='off'`）；**不是非对称响应签**，仍 HMAC。
 

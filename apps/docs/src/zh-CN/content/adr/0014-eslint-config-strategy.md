@@ -3,6 +3,11 @@
 **Date:** 2026-07-29
 **Status:** Accepted
 
+> **Partially superseded by:** [ADR 0031](./0031-rust-toolchain-migration.md)（2026-11-28）—— Decision 2
+> 「不引入 oxlint」与 Decision 3「格式化由 ESLint stylistic 规则承担」已被取代：现为 oxlint 做
+> correctness 兜底、oxfmt 是唯一格式真源、ESLint 保留独有规则面（见 ADR 0031 Decision 1 / 2）。
+> Decision 1 的共享配置包 + 三预设结构决定继续有效；原文不回溯修改。
+
 ## Context
 
 The monorepo needs consistent code quality enforcement across frontend (Vue3 + Vite), backend (NestJS + SWC), and shared packages. ESLint v9+ mandates flat config format. The project had already migrated to flat config and extracted a shared config package (`@walnut/eslint-config`) without a formal architectural decision.

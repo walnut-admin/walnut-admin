@@ -81,7 +81,6 @@ const ADR_ENTRIES: ReadonlyArray<readonly [string, string]> = [
   ['0055-session-p256-v3-request-signing', '0055 每会话 P-256 请求签名与 v3'],
   ['0056-device-identity-sdk', '0056 设备身份 SDK'],
   ['0057-realm-permission-convergence', '0057 Realm × 权限体系收敛'],
-  ['zod-evaluation', 'Zod vs class-validator 评估'],
 ]
 
 const adrNo = (text: string): number => {

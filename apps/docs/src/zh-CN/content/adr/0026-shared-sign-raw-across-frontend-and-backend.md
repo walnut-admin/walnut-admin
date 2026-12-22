@@ -2,9 +2,12 @@
 
 > **历史决策记录**：本文只记录当时的决定与背景；当前签名 / 加密 / 密钥体系与 SDK 分层以 [签名与加密体系](../shared/sign.md) 为准。
 >
-> **后续（Round13，2026-12-21）**：本文的 v1 扁平化 `buildSignRaw` 已随 server legacy 删除；`@walnut/utils/sign-raw`
-> 现只保留 v2 canonical（`buildSignV2Raw` 等）与 `splitPathAndQuery` / `stripApiPrefix` / `MINIAPP_SIGN_UA`，
-> 不再导出 `buildSignRaw` / `SignRawParts`。当前规则见 [签名与加密体系](../shared/sign.md) 与 [ADR 0054](./0054-request-signing-hardening-v2-and-device-proof.md)。
+> **后续（Round13–14）**：本文的 v1 扁平化 `buildSignRaw` 已随 server legacy 删除，不再导出
+> `buildSignRaw` / `SignRawParts`；`@walnut/utils/sign-raw` 保留 `splitPathAndQuery` / `stripApiPrefix` /
+> `MINIAPP_SIGN_UA` 与 `buildSignV2Raw`（仅作 v2 wire body 归一 helper）。Round14 起请求签 **v3-only**：
+> v3 / v3-pre canonical 的唯一真源是 `@walnut/sign-sdk/protocol`，v2 请求验签与 v2 协议已删除
+> （ADR 0054 已被 ADR 0055 取代）。本文「请求签名原文跨端统一」的原则继续有效，具体 canonical
+> 形态以 [签名与加密体系](../shared/sign.md) 与 [ADR 0055](./0055-session-p256-v3-request-signing.md) 为准。
 
 **Date:** 2026-11-02
 **Status:** Accepted
@@ -52,5 +55,6 @@ AES Key、会话绑定）与运行时环境强相关，不适合下沉。
 
 ## Related
 
-- [ADR 0054 请求签名 v2 与设备证明方向](./0054-request-signing-hardening-v2-and-device-proof.md)（Proposed，仅方案）——
-  v2 用长度前缀 canonical + raw body hash 解决 `P2-5` 并新增版本 / 响应签名 / ticket；**不改变本文 v1 共享 canonical 的结论**。
+- [ADR 0054 请求签名 v2 与设备证明方向](./0054-request-signing-hardening-v2-and-device-proof.md)（已被
+  [ADR 0055](./0055-session-p256-v3-request-signing.md) 取代）—— v2 用长度前缀 canonical + raw body hash
+  解决 `P2-5`；v1 / v2 两代 canonical 现均已删除，见顶部注记与 [签名与加密体系](../shared/sign.md)。

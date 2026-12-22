@@ -5,6 +5,16 @@
 **Date:** 2026-12-18
 **Status:** Proposed
 
+> **2026-12-22 审计复核（`Status` 仍为 `Proposed`）**：本条是边界提案，**未整体实施**；落地方案被
+> [ADR 0052](./0052-client-business-request-layer-and-business-group.md)（请求层）与
+> [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md)（四包）部分取代 ——
+> `auth-flow` 单包路径被替换为 `@walnut/request` + `@walnut/auth-sdk`；**Decision 4 的日志可观测
+> L1+ 仍未开工**（无 logging SDK）。Decision 1「只下沉纯编排 / 端口，UI / 路由 / 传输 / 存储实现
+> 留端」与「不建通用风控 SDK」继续有效。Decision 5 中「不建独立请求签名 SDK」已被现实修订：
+> 既有 `@walnut/sign-sdk` 继续作为签名协议真源（Round12–14 收窄为 `/protocol` `/response`），
+> 其后又新增 `@walnut/session-key-sdk` / `@walnut/device-identity-sdk`（ADR 0055 / 0056）。
+> 现行协议与 SDK 分层以 [签名与加密体系](../shared/sign.md) 为准。
+
 > **2026-12-19 Round5 追记**：`Status` 仍为 `Proposed`（日志 L1+ 未开工；通用认证框架 / 风控 SDK 不做）。Decision 2 的 `auth-flow` 单包路径已被 ADR 0052 / 0053 取代；四个 SDK 已落地，Round5 完成独立审计与加固（见 [Round5 四 SDK 独立审计](/content/shared/sign)）。本文 Round3 / Round4 的「未落地 / 未接入 / 当前仅 admin」是当时快照，现行状态以 Round4 / Round5 追记与 ADR 0053 为准。
 >
 > **2026-12-19 Round6 追记**：`exportKey` 最终统一为**客户端加密根**（所有认证方式在客户端获得，服务端不签发；旧 `sessionDataKey` / `sessionExportKey` 已移除）；native 四端统一 browser-only（设备 RSA + PoP + `/aes-key`）；auth-sdk 的 A7 跨实例 refresh 去重 / `restore()` 移除 / `SessionEndReason` 统一到 contract 已落地；sign-sdk 增 `exportKey` 通用 helper、crypto-sdk 增 `RsaProvider` + 纯 JS fallback、storage-sdk 增 `.bak` 自动恢复 / `.anchor` / 同步记录层。摘要见 [Round6 实现摘要](/content/shared/sign) 与 [台账 §15](../plans/auth-module-audit-2026-12-15-ledger.md)。

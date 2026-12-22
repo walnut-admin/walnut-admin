@@ -3,6 +3,7 @@
 > **状态：Accepted（已实施）**。按用户 Round11 提议把设备体系独立成 SDK。**Round12 收尾完成三端收编**：admin / desktop、miniapp、mobile 已切换到 `@walnut/device-identity-sdk`，旧 PoP / v1 解包 / RSA 生命周期副本已删除或收缩为平台 adapter；核心包 **80 tests**。实现事实与偏差见下方 `Implementation Progress`；现行边界与协议看 [签名与加密体系](../shared/sign.md)。
 > **现行事实入口**：三端接线现状、测试读数与未验边界以 [签名与加密体系](../shared/sign.md)、[V3 / pre-auth 验证快照](../reports/round12-v3-validation.md) 与代码为准；本 ADR 的 `Status` 只表示决策生效。
 > **后续注记（2026-12-21）**：请求签 / 响应签均已 v3-only；`aesKey` 现在只服务响应签的 `kResp`（HKDF salt）与 `kRespDevice`，不再服务 v2 请求签；设备身份 / RSA / PoP 的边界不变。
+> **2026-12-22 审计复核**：v3-only 已随 v0.4.0 发布；本文 Implementation Progress 的「未发布」与「Round12 时点」读数不再代表现行，现行接线与未验边界以 [签名与加密体系](../shared/sign.md) 为准。
 
 **Date:** 2026-12-20
 **Status:** Accepted
