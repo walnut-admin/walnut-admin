@@ -379,7 +379,7 @@ pnpm release
   只读入口没有 token 时降级为 commit 链接 + 主题
 - 要「缺 token 就硬失败」：`--require-github-meta`（兼容旧用法；正式发版本就要求 token）
 - token **不落盘**（没有 `~/.config` 凭证文件），且**不进任何子进程**（`git push` 会触发本仓脚本）
-- 「从环境变量读 GitHub token」的口径在 `tooling/scripts/src/lib/github.ts` 的 `tokenFromEnv`，发版编排与 `pnpm walnut docs:version` 共用；git credential 回退在 `tooling/release/src/release/credentials.ts`
+- 「从环境变量读 GitHub token」的口径在 `tooling/scripts/src/lib/github.ts` 的 `tokenFromEnv`，发版编排使用；git credential 回退在 `tooling/release/src/release/credentials.ts`
 
 ### 想确认 Release 建好了
 

@@ -48,7 +48,7 @@ src/
 
 ### 主题与组件
 
-`.vitepress/theme/index.ts`：注册 `<WPageTitle>` / `<WFrontLink>` / `<WBaseLink>` 与
+`.vitepress/theme/index.ts`：注册 `<WFrontLink>` / `<WBaseLink>` 与
 `<WErrorCode>` / `<WHeader>` / `<WTerm>` / `<WAdrRef>`；集成截图 lightbox、
 Mermaid 交互（缩放 / 全屏、亮暗主题）与 tabs。数据在 `.vitepress/data/`。
 
@@ -69,7 +69,7 @@ Mermaid 交互（缩放 / 全屏、亮暗主题）与 tabs。数据在 `.vitepre
 
 ### 版本管理
 
-`version.json` 是导航栏显示的版本号；`pnpm walnut docs:version` 查**本仓**最新 GitHub 发版后写回它。
+导航栏版本号直接读 `apps/docs/package.json` 的 `version`（随 fixed 组发版自动 bump），「更新日志」链到本仓 `changelog-latest.md`；不要再加 `version.json`。
 
 ## Code Style
 

@@ -1,8 +1,8 @@
 /**
  * GitHub 的**纯判定面**：remote 解析、token 掩码、API 地址、网页 Release 链接、凭据读取口径。
  *
- * 为什么下沉到这里：这五个东西被两个包同时需要 —— 发版编排（`@walnut/release` 的 Release 查询）
- * 与文档站版本刷新（`@walnut/scripts` 的 `docs:version`）。各写一份正则与掩码，迟早会漂。
+ * 为什么下沉到这里：这五个东西被发版编排（`@walnut/release` 的 Release 查询）与脚本侧共用。
+ * 各写一份正则与掩码，迟早会漂。
  * 本模块不做任何 I/O（`apiBase` 读 `GITHUB_API_URL` 是唯一的进程环境接触点，与迁移前一致），
  * 不认识「发版」「文档站」这些业务概念。
  *

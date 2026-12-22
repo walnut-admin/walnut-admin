@@ -11,21 +11,20 @@
 根 `package.json` 只留外部契约与日常主干的那几条；其余仓库级命令住**命令表**
 （`src/lib/commands.ts`），经 `pnpm walnut <id>` 执行。
 
-| bin                          | 入口                                                  | 作用                                                                                         |
-| ---------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `walnut-lint-workflows`      | `pnpm walnut lint:workflows`                          | actionlint 校验 workflow（未安装时跳过，CI 强制）                                            |
-| `walnut-check-doc-refs`      | `pnpm walnut lint:docs-refs`                          | 校验**活文档正文**里引用的 workspace 包名与仓库路径是否真实存在                              |
-| `walnut-setup-env`           | `pnpm setup-env`（根脚本）/ `pnpm walnut encrypt-env` | dotenvx 加解密 `env-encrypted/` ↔ `env-local/`                                               |
-| `walnut-check-git-hooks`     | `pnpm walnut hooks:check`                             | 断言 git 钩子由 lefthook 托管（防门禁静默消失）                                              |
-| `walnut-ci-local`            | `pnpm walnut ci:local`                                | 本地复刻 CI 的构建类步骤（顺序执行，四态退出码）                                             |
-| `walnut-db-seed-pg`          | `pnpm walnut db:seed:pg`                              | 仓内 seed **行数组** → PG（按主键 upsert，幂等可重放；CI/部署通道）                          |
-| `walnut-db-credential-check` | `pnpm walnut db:credential-check`                     | 只读探针：口令身份行密文可解 + valueHash 自洽（stale ⇒ 退出码 1）                            |
-| `walnut-db-auth-readiness`   | `pnpm walnut db:auth-readiness`                       | 只读登录 readiness 门禁（默认严格；`--allow-bootstrap` 仅放行干净空库首装）                  |
-| `walnut-db-bootstrap-auth`   | `pnpm walnut db:bootstrap-auth`                       | 新库首装收尾（幂等）：账号 / 角色 / root 联系身份 / OPAQUE 口令（写后自验）                  |
-| `walnut-db-export-pg`        | `pnpm walnut db:export:pg`                            | PG → **历史导出**形态 Extended JSON（uuid 本体；消费方是 reshape / 人工 review）             |
-| `walnut-db-seed-reshape`     | `pnpm walnut db:seed:reshape`                         | 历史导出 → **PG 行形态** seed 目录（`{ id, … }` + junction 独立文件）                        |
-| `walnut-db-verify-seed`      | `pnpm walnut db:seed:verify`                          | 双库对拍：旧 seed + 旧管线 与 新 seed 各灌一个空库，逐表逐列 + 导出文件比                    |
-| `walnut-docs-version`        | `pnpm walnut docs:version`                            | 查**本仓** GitHub 最新发版，写回 `apps/docs/version.json`（没有 Release 时回退本机最新 tag） |
+| bin                          | 入口                                                  | 作用                                                                             |
+| ---------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `walnut-lint-workflows`      | `pnpm walnut lint:workflows`                          | actionlint 校验 workflow（未安装时跳过，CI 强制）                                |
+| `walnut-check-doc-refs`      | `pnpm walnut lint:docs-refs`                          | 校验**活文档正文**里引用的 workspace 包名与仓库路径是否真实存在                  |
+| `walnut-setup-env`           | `pnpm setup-env`（根脚本）/ `pnpm walnut encrypt-env` | dotenvx 加解密 `env-encrypted/` ↔ `env-local/`                                   |
+| `walnut-check-git-hooks`     | `pnpm walnut hooks:check`                             | 断言 git 钩子由 lefthook 托管（防门禁静默消失）                                  |
+| `walnut-ci-local`            | `pnpm walnut ci:local`                                | 本地复刻 CI 的构建类步骤（顺序执行，四态退出码）                                 |
+| `walnut-db-seed-pg`          | `pnpm walnut db:seed:pg`                              | 仓内 seed **行数组** → PG（按主键 upsert，幂等可重放；CI/部署通道）              |
+| `walnut-db-credential-check` | `pnpm walnut db:credential-check`                     | 只读探针：口令身份行密文可解 + valueHash 自洽（stale ⇒ 退出码 1）                |
+| `walnut-db-auth-readiness`   | `pnpm walnut db:auth-readiness`                       | 只读登录 readiness 门禁（默认严格；`--allow-bootstrap` 仅放行干净空库首装）      |
+| `walnut-db-bootstrap-auth`   | `pnpm walnut db:bootstrap-auth`                       | 新库首装收尾（幂等）：账号 / 角色 / root 联系身份 / OPAQUE 口令（写后自验）      |
+| `walnut-db-export-pg`        | `pnpm walnut db:export:pg`                            | PG → **历史导出**形态 Extended JSON（uuid 本体；消费方是 reshape / 人工 review） |
+| `walnut-db-seed-reshape`     | `pnpm walnut db:seed:reshape`                         | 历史导出 → **PG 行形态** seed 目录（`{ id, … }` + junction 独立文件）            |
+| `walnut-db-verify-seed`      | `pnpm walnut db:seed:verify`                          | 双库对拍：旧 seed + 旧管线 与 新 seed 各灌一个空库，逐表逐列 + 导出文件比        |
 
 （其余门禁 bin 见本包 `package.json` 的 `bin` 字段；本表只列与数据 / 环境 / 本地 CI 相关的那批，
 完整体由 `gate-wiring.test.ts` 的「没有孤儿 bin」核对。）
@@ -108,7 +107,7 @@
 | `errors.ts`                    | `PreconditionError`（退出码 2 语义）                                                                                                                                                                      |
 | `ref-guard.ts`                 | ref 白名单：挡住选项形态（`-` 开头）与穿越形态（`..`）的注入                                                                                                                                              |
 | `json-file.ts`                 | 读写 JSON（读不到返回 null，不抛）                                                                                                                                                                        |
-| `github.ts`                    | GitHub 纯判定面：remote 解析 / token 掩码 / API 地址 / 网页 Release 链接 / 凭据读取口径（`GITHUB_TOKEN` > `GH_TOKEN`）。发版编排与 `docs:version` 共用                                                    |
+| `github.ts`                    | GitHub 纯判定面：remote 解析 / token 掩码 / API 地址 / 网页 Release 链接 / 凭据读取口径（`GITHUB_TOKEN` > `GH_TOKEN`）。发版编排使用                                                                      |
 | `commands.ts`                  | **命令表**：仓库级命令的唯一真源（id / 分组 / 说明 / 凭什么 / argv 或自定义执行 / 预算 / 位置参数）。`resolveCommandArgv` 把表里的名字解析成真正要跑的 argv，推送前门禁表、本地 CI 步骤表、发版电池都靠它 |
 | `workspace.ts`                 | workspace 包的枚举，与「包目录形态」判据（`apps/<x>` / `tooling/<x>` / `packages/<组>/<x>`）。形态与 `pnpm-workspace.yaml` 的 glob 逐条对应，由用例核对                                                   |
 | `clean-all.ts`                 | `clean:all` 的纯逻辑：列出要删的 `node_modules`（各包的在前、根的在后）并删除，返回删掉的与删不掉的                                                                                                       |
@@ -153,12 +152,6 @@
 | 模块           | 职责                                                                                      |
 | -------------- | ----------------------------------------------------------------------------------------- |
 | `setup-env.ts` | dotenvx 加解密；纯变换（`rebuildKeysFile` / `stripPublicKeyHeaderContent`）已导出以便单测 |
-
-### `src/docs/` —— 文档站维护
-
-| 模块              | 职责                                                                                                                                                                                |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docs-version.ts` | `docs:version`：`origin` → GitHub `releases/latest` → 写 `apps/docs/version.json`。判定（404 回退本机 tag、空 `tag_name` 不算有效版本、错误体截断）是纯函数，网络与文件 IO 在薄边缘 |
 
 ### `src/db/` —— 数据通道（seed / 导出 / ETL / 对账）
 

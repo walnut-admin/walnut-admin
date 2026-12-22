@@ -1,7 +1,7 @@
 /**
  * GitHub 纯判定面：remote 解析、token 掩码、API base、网页链接、凭据读取口径。
  *
- * 这些函数此前住在 `@walnut/release` 的 `github.ts` 里，随 `docs:version` 的出现下沉到本包
+ * 这些函数此前住在 `@walnut/release` 的 `github.ts` 里，下沉到本包供发版编排共用
  * （两个消费者共用一份正则与掩码）。Release 查询（`findRelease`）的用例留在原处。
  */
 
