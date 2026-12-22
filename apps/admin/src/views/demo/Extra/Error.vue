@@ -9,28 +9,28 @@ defineOptions({
 const triggerRenderError = ref(false)
 
 function throwJsError() {
-  throw new Error('Sentry Test: Regular JS Runtime Error')
+  throw new Error('Error Demo: Regular JS Runtime Error')
 }
 
 function throwDomEventError() {
-  throw new Error('Sentry Test: DOM Event Error')
+  throw new Error('Error Demo: DOM Event Error')
 }
 
 function throwTimeoutError() {
   setTimeout(() => {
-    throw new Error('Sentry Test: setTimeout Error')
+    throw new Error('Error Demo: setTimeout Error')
   }, 0)
 }
 
 function throwIntervalError() {
   const id = setInterval(() => {
     clearInterval(id)
-    throw new Error('Sentry Test: setInterval Error')
+    throw new Error('Error Demo: setInterval Error')
   }, 1000)
 }
 
 function throwUnhandledPromise() {
-  Promise.reject(new Error('Sentry Test: Unhandled Promise Rejection'))
+  Promise.reject(new Error('Error Demo: Unhandled Promise Rejection'))
 }
 
 async function request404() {

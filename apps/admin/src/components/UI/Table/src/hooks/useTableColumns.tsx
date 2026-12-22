@@ -18,7 +18,7 @@ import WDictLabel from '@/components/Business/DictLabel'
 import { getDictDataFromMap, initDict } from '@/hooks/core/useDict'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
-import { getTableTranslated } from '../utils'
+import { getBuiltInActionAuth, getTableTranslated } from '../utils'
 
 // naive-ui 根入口不导出 FilterOption（只在 data-table/src/interface 私有路径），从公开列类型派生。
 type FilterOption = NonNullable<DataTableBaseColumn['filterOptions']>[number]
@@ -163,7 +163,8 @@ export function useTableColumns<T>(
             {
               _builtInType: 'read',
               buttonProps: {
-                auth: props.value.auths?.read,
+                // 内置 `read` 的文案/图标都是「编辑」⇒ 以 update 权限把关（无 update 配置时回退 read）
+                auth: getBuiltInActionAuth('read', props.value.auths),
                 type: 'info',
                 size: 'small',
                 text: true,
@@ -190,7 +191,8 @@ export function useTableColumns<T>(
             {
               _builtInType: 'detail',
               buttonProps: {
-                auth: props.value.auths?.read,
+                // 只读查看只要求 read 权限
+                auth: getBuiltInActionAuth('detail', props.value.auths),
                 type: 'success',
                 size: 'small',
                 text: true,

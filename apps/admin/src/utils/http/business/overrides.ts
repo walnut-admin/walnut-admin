@@ -117,13 +117,11 @@ export const ADMIN_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
 
 /**
  * admin 端点策略覆盖（合并默认表）：
- *
- * - refresh / signout：会话生命周期 —— 不自动 refresh/sign 重放/heal、静默（外层 `handleRefreshFailure`
- *   或 `Signout` 的 catch 负责收口；revoke 传输另带 `endSession:'none'` 防自等待）；
- * - SignFree 握手/引导族（device/initial、sign challenge/initial/aes-key/reset、rsa public-key）：
- *   `sign:'none'`（冷启动无 aesKey，客户端不能签名；服务端 SignFree 放行）；
- * - aes-key：可刷新（40101）、不自动 sign 重放（防死结）、非静默（错误照旧提示）；签名由上面默认
- *   / SignFree 规则给定为 none（旧 `sign:'auto'` 已移除，默认表本来就是 none）。
+ * - refresh / signout：会话生命周期；不自动 refresh/sign 重放/heal、静默（外层 catch 收口；revoke 传输带 endSession:'none'）。
+ *   signout 另加 `sign:'none'`（服务端 SignFree + 登出前已 revoke/清 sk1；原因见 SIGNOUT 规则 / J6）。
+ * - SignFree 握手/引导族（device/initial、sign challenge/initial/aes-key/reset、rsa public-key）：`sign:'none'`。
+ * - aes-key：可刷新（40101）、不自动 sign 重放；端点非静默，但 `signAesKeyAPI` 请求级 `heal.crypto:false + notify:'none'`
+ *   （F6：40012 归 `getSignAesKey` 重登记后重取，自愈成功不残留 toast）；签名由 SignFree 规则给定 none。
  */
 export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
   // 登录意图（QR / device）页面自己的 inline 错误态：不重复全局 toast。
@@ -158,6 +156,10 @@ export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
   {
     path: AuthRoutes.SIGNOUT,
     policy: {
+      // SignFree（@Public + RT cookie）+ Signout 已先 revoke/清本地 sk1：还 auto 签名会 no-key → ensure
+      // → challenge 40127 → terminal clearSession → Signout(false) 撞 Signout 单飞死锁，`/auth/signout`
+      // 永不发出（J6）。故 sign:'none'。
+      sign: 'none',
       refresh: 'none',
       signRetry: 'none',
       duplicateAuthHeal: 'none',
@@ -173,6 +175,7 @@ export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
       signRetry: 'none',
       duplicateAuthHeal: 'none',
       sessionLifecycle: false,
+      // 端点保持非静默；`signAesKeyAPI` 请求级 `notify:'none'`（F6：40012 自愈不残留 toast）。
       silent: false,
     },
   },

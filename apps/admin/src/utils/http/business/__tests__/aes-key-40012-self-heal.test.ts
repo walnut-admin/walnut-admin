@@ -75,6 +75,36 @@ describe('/aes-key 的 40012 不再进入请求层 crypto 自愈（F6：避免 S
     expect(calls[0]?._walnut?.policy?.heal?.crypto).toBe(false)
   })
 
+  it('残余④：/aes-key 40012（自愈前的一次失败）不自动 toast；错误原样抛出由 getSignAesKey 自愈 / 上层承接', async () => {
+    const { calls } = createAdminClient(() => rsaPubKeyNotFound())
+
+    const error = await signAesKeyAPI().then(
+      () => null,
+      (caught: unknown) => caught,
+    )
+
+    expect(error).toMatchObject({ code: 40012 })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?._walnut?.policy?.notify).toBe('none')
+    // 旧行为：crypto 动作 fallthrough 会 notify → 自愈成功后仍残留一次 toast（挂载后）。
+    expect(mocks.notify).not.toHaveBeenCalled()
+  })
+
+  it('对照：普通端点业务错误仍会 notify（静默只在 /aes-key 请求级收窄，未动全局 notify）', async () => {
+    const { client } = createAdminClient(() => ({
+      status: 200,
+      data: { code: 40000, msg: 'Bad Request' },
+    }))
+
+    const error = await client.get({ url: '/system/user/me/profile' }).then(
+      () => null,
+      (caught: unknown) => caught,
+    )
+
+    expect(error).toMatchObject({ code: 40000, kind: 'request-invalid' })
+    expect(mocks.notify).toHaveBeenCalledTimes(1)
+  })
+
   it('对照组：普通端点 40012 仍走 recoverCrypto → 只重放一次（自愈预算未被收窄）', async () => {
     const { client, calls } = createAdminClient(() => rsaPubKeyNotFound())
 

@@ -1,12 +1,18 @@
 import { describeSessionEndNotice } from '@walnut/error-presentation'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  clearAccountLockState,
   clearLoginNotice,
   consumeLoginNotice,
   loginNoticePriority,
   peekLoginNotice,
+  readAccountLockState,
+  rememberAccountLockState,
   rememberLoginNotice,
   resetErrorFlowState,
+  shouldUpgradeLoginNotice,
+  subscribeAccountLockState,
+  subscribeLoginNotice,
 } from '../error-flow-state'
 import { loginNoticeFromSessionEnd } from '../error-presentation'
 
@@ -180,5 +186,125 @@ describe('once / 清态 / 幂等', () => {
     rememberLoginNotice(sessionNotice(undefined, 40109))
     expect(peekLoginNotice()).toEqual(first)
     expect(peekLoginNotice()?.reason).toBe('duplicateAuth')
+  })
+})
+
+describe('accountLockState 订阅（/lock 40118 banner 响应式）', () => {
+  it('remember / clear / reset 通知订阅者最新状态；取消订阅后不再收到', () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeAccountLockState(listener)
+
+    rememberAccountLockState({ code: 40118 })
+    expect(readAccountLockState()).toEqual({ code: 40118 })
+    expect(listener).toHaveBeenLastCalledWith({ code: 40118 })
+
+    clearAccountLockState()
+    expect(readAccountLockState()).toBeNull()
+    expect(listener).toHaveBeenLastCalledWith(null)
+
+    rememberAccountLockState({ code: 40118 })
+    resetErrorFlowState()
+    expect(readAccountLockState()).toBeNull()
+    expect(listener).toHaveBeenLastCalledWith(null)
+    expect(listener).toHaveBeenCalledTimes(4)
+
+    unsubscribe()
+    rememberAccountLockState({ code: 40118 })
+    expect(listener).toHaveBeenCalledTimes(4)
+    expect(readAccountLockState()).toEqual({ code: 40118 })
+  })
+
+  it('订阅回调抛错不影响状态写入 / 其它订阅者（banner 订阅失败不阻断 40118 流程）', () => {
+    const bad = vi.fn(() => {
+      throw new Error('listener failed')
+    })
+    const good = vi.fn()
+    const unsubscribeBad = subscribeAccountLockState(bad)
+    const unsubscribeGood = subscribeAccountLockState(good)
+
+    expect(() => rememberAccountLockState({ code: 40118 })).not.toThrow()
+    expect(readAccountLockState()).toEqual({ code: 40118 })
+    expect(good).toHaveBeenCalledWith({ code: 40118 })
+
+    unsubscribeBad()
+    unsubscribeGood()
+  })
+
+  it('listener 拿到副本：外部改返回值不会污染内存状态', () => {
+    let received: { code: number } | null = null
+    const unsubscribe = subscribeAccountLockState((state) => {
+      received = state as { code: number } | null
+    })
+    rememberAccountLockState({ code: 40118 })
+    received!.code = 40000
+    expect(readAccountLockState()).toEqual({ code: 40118 })
+    unsubscribe()
+  })
+})
+
+describe('loginNotice 订阅 / 迟到原因升级（登录页已挂载）', () => {
+  it('shouldUpgradeLoginNotice：null→任意；通用→具体升级；具体→通用 / 同级不降级', () => {
+    const genericForce = forceQuitNotice()
+    const generic = sessionNotice(undefined, 40102)
+    const specific = sessionNotice({ revokeReason: 'userKickOther' }, 40102)
+
+    expect(shouldUpgradeLoginNotice(null, genericForce)).toBe(true)
+    expect(shouldUpgradeLoginNotice(null, null)).toBe(false)
+    expect(shouldUpgradeLoginNotice(genericForce, specific)).toBe(true)
+    expect(shouldUpgradeLoginNotice(specific, genericForce)).toBe(false)
+    expect(shouldUpgradeLoginNotice(specific, generic)).toBe(false)
+    expect(shouldUpgradeLoginNotice(specific, specific)).toBe(false)
+    // 同级具体原因也不互相覆盖（先展示的原因保持稳定）。
+    expect(
+      shouldUpgradeLoginNotice(sessionNotice(undefined, 40109), sessionNotice(undefined, 40121)),
+    ).toBe(false)
+  })
+
+  it('remember 通知；低优先级被拒不通知；consume / clear / reset 通知 null；取消订阅后停止', () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeLoginNotice(listener)
+    const specific = sessionNotice(undefined, 40109)
+
+    rememberLoginNotice(specific)
+    expect(listener).toHaveBeenLastCalledWith(specific)
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    // 低优先级 forceQuit 被全局优先级拒绝 → 不通知（已展示的具体原因不被降级）。
+    rememberLoginNotice(forceQuitNotice())
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    expect(consumeLoginNotice()).toBe(specific)
+    expect(listener).toHaveBeenLastCalledWith(null)
+    expect(listener).toHaveBeenCalledTimes(2)
+
+    rememberLoginNotice(forceQuitNotice())
+    expect(listener).toHaveBeenCalledTimes(3)
+    clearLoginNotice()
+    expect(listener).toHaveBeenLastCalledWith(null)
+    expect(listener).toHaveBeenCalledTimes(4)
+
+    rememberLoginNotice(specific)
+    resetErrorFlowState()
+    expect(listener).toHaveBeenLastCalledWith(null)
+    expect(listener).toHaveBeenCalledTimes(6)
+
+    unsubscribe()
+    rememberLoginNotice(specific)
+    expect(listener).toHaveBeenCalledTimes(6)
+  })
+
+  it('订阅回调抛错不影响 notice 写入 / 其它订阅者', () => {
+    const bad = subscribeLoginNotice(() => {
+      throw new Error('listener failed')
+    })
+    const good = vi.fn()
+    const unsubscribeGood = subscribeLoginNotice(good)
+
+    expect(() => rememberLoginNotice(sessionNotice(undefined, 40109))).not.toThrow()
+    expect(peekLoginNotice()?.reason).toBe('duplicateAuth')
+    expect(good).toHaveBeenCalledTimes(1)
+
+    bad()
+    unsubscribeGood()
   })
 })

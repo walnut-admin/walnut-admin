@@ -26,7 +26,6 @@ function ctx(overrides: Partial<Parameters<typeof getTotpActions>[0]> = {}) {
   return {
     status: status(),
     visitorOnly: false,
-    canUpdateTotpStatus: true,
     ...overrides,
   }
 }
@@ -105,15 +104,10 @@ describe('mfa 动作可用性', () => {
     expect(getTotpActions(ctx())).toEqual(['bind'])
   })
 
-  it('已绑定 TOTP + 有 updateStatus 权限：toggle/regenerateBackupCodes/rebind/unbind；无权限时隐藏 toggle', () => {
+  it('已绑定 TOTP（本人自助，无管理权限点）：toggle/regenerateBackupCodes/rebind/unbind', () => {
     const context = ctx({ status: status({ totp: { status: true, verified: true } }) })
 
     expect(getTotpActions(context)).toEqual(['toggle', 'regenerateBackupCodes', 'rebind', 'unbind'])
-    expect(getTotpActions({ ...context, canUpdateTotpStatus: false })).toEqual([
-      'regenerateBackupCodes',
-      'rebind',
-      'unbind',
-    ])
   })
 
   it('停用的 TOTP 行不能完成因子证明：隐藏 regenerateBackupCodes，保留 rebind/unbind', () => {

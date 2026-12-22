@@ -51,8 +51,6 @@
     "@codemirror/view": "catalog:",
     "@fingerprintjs/fingerprintjs": "catalog:",
     "@fontsource/dm-mono": "catalog:",
-    "@sentry/replay": "catalog:",
-    "@sentry/vue": "catalog:",
     "@simplewebauthn/browser": "catalog:",
     "@tanstack/vue-virtual": "catalog:",
     "@tinymce/tinymce-vue": "catalog:",

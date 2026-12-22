@@ -39,7 +39,8 @@ export async function loadMfaTabData(deps: IMfaTabLoadDeps): Promise<IMfaTabLoad
 /**
  * TOTP 自助动作键。服务端能力：
  * - generate/bind：首绑/换绑（需 MFA_ENROLL 再认证 ticket；已有启用 TOTP 行时 generate 40001）
- * - PUT status：启用/停用（挂权限点 `system:user:mfa:totp:updateStatus`）
+ * - PUT status：启用/停用（双域统一本人自助：不挂管理权限点；仍需敏感二次验证，
+ *   已配置账号需既有因子证明）
  * - DELETE unbind：解绑（策略要求已有因子证明 40115 或 trusted）
  * - POST backup-codes/regenerate：重新生成备用码（MFA_ENROLL 再认证 + 当前因子证明；
  *   新码只展示一次、旧码立即失效、no-store）
@@ -51,8 +52,6 @@ export interface IMfaActionContext {
   status: MeMfaStatus
   /** visitor-only 只读访客：隐藏所有写动作 */
   visitorOnly: boolean
-  /** `SystemPermissions.USER.MFA_TOTP.UPDATE_STATUS` */
-  canUpdateTotpStatus: boolean
 }
 
 export function isReadOnlyMfaUser(visitorOnly: boolean): boolean {
@@ -67,7 +66,9 @@ export function getTotpActions(ctx: IMfaActionContext): TotpActionKey[] {
 
   const actions: TotpActionKey[] = []
 
-  if (ctx.canUpdateTotpStatus) actions.push('toggle')
+  // 启停只改当前登录账号自己的 TOTP 行（双域统一本人自助），不再要求管理权限点；
+  // visitor 只读在上方已拦截，敏感二次验证 / 因子证明由服务端把关。
+  actions.push('toggle')
   // 停用的 TOTP 行无法完成因子证明：不提供不可用的「重新生成备用码」入口
   if (ctx.status.totp.status) actions.push('regenerateBackupCodes')
   actions.push('rebind', 'unbind')

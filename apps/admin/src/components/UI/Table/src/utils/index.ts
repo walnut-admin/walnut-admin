@@ -21,6 +21,8 @@ export const extendedTablePropKeys: (keyof WTable.Props)[] = [
   'columnSetting',
 ]
 
+export { getBuiltInActionAuth } from './action-auth'
+
 export function generateDefaultSortParams<T>(columns: WTable.Column<T>[]) {
   return columns
     ?.map((i) => {
