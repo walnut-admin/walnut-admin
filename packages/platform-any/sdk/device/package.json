@@ -3,7 +3,7 @@
   "version": "0.4.0",
   "private": true,
   "description": "设备身份核心 SDK：Device ID 客户端状态机、设备 RSA-OAEP 密钥生命周期（TTL / 旧钥 proof / 换钥 / 重置）、R2-B PoP challenge→initial 与 aesKey 解包 / 设备签名材料。存储 / 传输 / RSA provider / RNG / 时钟全部端口注入；无 HTTP 直连、不导出私钥。",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.cjs",

@@ -964,7 +964,7 @@ export const zh = defineConfig({
     },
 
     footer: {
-      message: '基于 MIT 许可发布',
+      message: '基于 MITNC（MIT + NO CLAUDE）许可发布',
       copyright: `版权所有 © 2019-${new Date().getFullYear()} 赵成林`,
     },
 

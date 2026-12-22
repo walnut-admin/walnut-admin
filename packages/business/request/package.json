@@ -3,7 +3,7 @@
   "version": "0.4.0",
   "private": true,
   "description": "Business request layer — platform-any: transport-agnostic request/response orchestration (code policy, retry budgets, single-flight session end, stale-session guard, typed ports) on top of @walnut/http. No Vue / UI / router / store dependencies.",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
