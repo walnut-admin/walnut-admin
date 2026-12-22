@@ -26,14 +26,18 @@ name: E2E (nightly)
 # - 现在只有 **prepare** 一个 job 构建，产物经 artifact（`e2e-stage-bundle`，保留 1 天）广播给矩阵；
 #   matrix job 只做 install → download → playwright install → 测试。墙钟 ≈ prepare + 最慢 profile
 #   的用例时间 + 每个 job 的 install / download 固定开销；机器时间 ≈ 1× 构建 + 6× 测试（含 mobile）。
-# - bundle 清单（四个目录，缺任何一个是**运行时必炸**的硬前置，不是「顺手带上」）：
+# - bundle 清单（六个目录，缺任何一个是**运行时必炸**的硬前置，不是「顺手带上」）：
 #   · `apps/admin/dist-staging/` —— 静态代理伺服的根（apps/e2e/scripts/env.ts 的 ADMIN_DIST_DIR）；
 #   · `apps/server/dist-stage/` —— webServer 的 `start:stage` 入口（SERVER_DIST_DIR / SERVER_MAIN_FILE）；
 #   · `packages/platform-any/utils-core/dist/` —— lib/protocol/sign-raw.ts 的
 #     `require('@walnut/utils/sign-raw')` 消费它（exports.require → dist/*.cjs）；
 #   · `packages/platform-any/contract/dist/` —— lib/protocol/contract.ts 的
 #     `require('@walnut/contract')` 消费它；data-key.ts 也经 env.ts 依赖它。
-#   matrix 里有一道「Verify stage bundle layout」把这四个路径的存在性提前成明确失败 ——
+#   · `packages/platform-any/sdk/sign/dist/` —— server runtime 直接 import `@walnut/sign-sdk/protocol`
+#     （session-key / sign guard；ESM dist 由 pnpm build 产出）。
+#   · `packages/platform-any/sdk/crypto/dist/` —— server runtime 直接 import `@walnut/crypto-sdk/p256`
+#     （session-key / preauth-key；ESM dist 由 pnpm build 产出）。
+#   matrix 里有一道「Verify stage bundle layout」把这六个路径的存在性提前成明确失败 ——
 #   否则症状是 webServer 起不来、Playwright 报 180s 超时（看不出根因）。
 # - **secret 不进 artifact**：`ENV_KEYS` 只在本 job 内解出 `env-local/`；`env-local/` 不在 bundle
 #   清单里。matrix job 必须**自己解密**（运行时后端要 `apps/server/env-local/.env.stage` 的
@@ -169,7 +173,7 @@ jobs:
           fi
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
-      # 四个目录都要在（理由与消费方见文件头「产物共享」一节）。多路径上传时 artifact 内的路径
+      # 六个目录都要在（理由与消费方见文件头「产物共享」一节）。多路径上传时 artifact 内的路径
       # 是相对**这些路径的最近公共祖先**（= 仓库根）保留的 —— 所以 matrix 侧直接解到 workspace
       # 根就能落回原位；`Verify stage bundle layout` 会机械核对这件事，别只靠这段注释。
       - name: Upload stage bundle
@@ -187,6 +191,8 @@ jobs:
             apps/server/dist-stage/**
             packages/platform-any/utils-core/dist/**
             packages/platform-any/contract/dist/**
+            packages/platform-any/sdk/sign/dist/**
+            packages/platform-any/sdk/crypto/dist/**
 
   e2e:
     name: e2e (${{ matrix.profile }})
@@ -303,8 +309,9 @@ jobs:
           name: e2e-stage-bundle
           path: .
 
-      # 四个路径就是 `apps/e2e/scripts/env.ts` 的 ADMIN_INDEX_FILE / SERVER_MAIN_FILE /
-      # UTILS_SIGN_RAW_DIST_FILE / CONTRACT_DIST_FILE（preflight 也用同一组常量做更深的检查）。
+      # 六个路径就是 `apps/e2e/scripts/env.ts` 的 ADMIN_INDEX_FILE / SERVER_MAIN_FILE /
+      # UTILS_SIGN_RAW_DIST_FILE / CONTRACT_DIST_FILE / SIGN_SDK_PROTOCOL_DIST_FILE /
+      # CRYPTO_SDK_P256_DIST_FILE（preflight 也用同一组常量做更深的检查）。
       # 这一步只负责把「bundle 解错位置 / 上传漏目录」和「构建本身坏了」区分开：前者报路径，
       # 后者早在 prepare 就红了。
       - name: Verify stage bundle layout
@@ -315,7 +322,9 @@ jobs:
             apps/admin/dist-staging/index.html \
             apps/server/dist-stage/apps/api/src/main.js \
             packages/platform-any/utils-core/dist/sign-raw.cjs \
-            packages/platform-any/contract/dist/index.cjs
+            packages/platform-any/contract/dist/index.cjs \
+            packages/platform-any/sdk/sign/dist/protocol.js \
+            packages/platform-any/sdk/crypto/dist/p256/index.js
           do
             if [ ! -f "$f" ]; then
               echo "::error::stage bundle 缺 $f —— 检查 prepare 的 upload path 与这里的 download path 是否错位"

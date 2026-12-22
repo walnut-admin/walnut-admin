@@ -77,6 +77,8 @@ beforeEach(() => {
   )
   writeStage('node_modules/@walnut/utils/dist/sign-raw.js', 'export const signRaw = 1\n')
   writeStage('node_modules/@walnut/utils/dist/sign-raw.cjs', 'module.exports = { signRaw: 1 }\n')
+  writeStage('node_modules/@walnut/sign-sdk/dist/protocol.js', 'export const protocol = 1\n')
+  writeStage('node_modules/@walnut/crypto-sdk/dist/p256/index.js', 'export const p256 = 1\n')
 
   // 镜像入口（ESM）
   writeStage(STAGE_ENTRY, "import { x } from './app.module.js'\nexport const main = x\n")
