@@ -46,6 +46,11 @@ Forcing the server to extend a shared preset would require `compilerOptions` ove
 > lib 别名」三组，每一条都必须在组合根上显式可见（`rootDir` 与 assets 的 strip root 是联动
 > 约定，见 ADR 0032 / `infra/README.md`）；把它们藏进一层预设，等于把一个要对着产物断言读的
 > 配置块挪到看不见的地方。**自包含 + 产物断言**是这套形态的验收面，不是历史遗留。
+>
+> **2026-12-22 审计复核**：上文 Decision 1 里「`@walnut/utils` 按 Vite CJS build 模式」的举例已过时 ——
+> 共享包构建已由 [ADR 0031](./0031-rust-toolchain-migration.md) 换成 tsdown 双格式（ESM + CJS），
+> `@walnut/axios` 也已更名 `@walnut/http` 并上收 platform-any（[ADR 0041](./0041-http-uplift-to-platform-any.md)）；
+> 「server tsconfig 自包含、不 extends 共享预设」的结论继续有效。
 
 ### Non-decision: No shared backend tsconfig base
 

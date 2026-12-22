@@ -127,7 +127,7 @@ server DTO（class-validator + @ApiProperty / 自定义 field 装饰器）
 1. **Zod 4 stable** 且实现了 Standard Schema 规范（Zod / Valibot / ArkType 的公共接口）。
 2. **NestJS 12 官方支持 Standard Schema 进 OpenAPI**：route 参数装饰器接受 `schema` 选项，实现了 Standard JSON Schema 的库（Zod 4.2+）**零配置**被 `@nestjs/swagger` 拾取并转成 OpenAPI 的 request body / parameters（文档明示目标 openapi-3.0；不兼容的库走 `standardSchemaConverter` 兜底）。
 
-也就是说，[ADR 0016](/content/adr/0016-validation-strategy) 当年「Zod 要多一层胶水」的成本理由已消失（这一点 [Zod 评估订正记录](/content/adr/zod-evaluation)已在 2026-11-04 确认）。但其余不迁移理由逐条仍成立：本仓的 `WalnutAdminDecoratorField*` 已把 validation + transformation + swagger 文档三合一（体验上就是「单一声明」），存量 DTO 迁移成本高、双范式并存成本高、前端表单复用（VeeValidate + Zod）未启动。触发条件表无一满足。**结论：维持 ADR 0016；本篇新增事实只有一条 —— 重新评估时，成本项只剩「存量迁移」本身。**
+也就是说，[ADR 0016](/content/adr/0016-validation-strategy) 当年「Zod 要多一层胶水」的成本理由已消失（这一点已在 2026-11-04 确认，订正已并入 [ADR 0016](/content/adr/0016-validation-strategy)）。但其余不迁移理由逐条仍成立：本仓的 `WalnutAdminDecoratorField*` 已把 validation + transformation + swagger 文档三合一（体验上就是「单一声明」），存量 DTO 迁移成本高、双范式并存成本高、前端表单复用（VeeValidate + Zod）未启动。触发条件表无一满足。**结论：维持 ADR 0016；本篇新增事实只有一条 —— 重新评估时，成本项只剩「存量迁移」本身。**
 
 ### 4.4 路线 D：GraphQL
 
@@ -287,5 +287,5 @@ server DTO（class-validator + @ApiProperty / 自定义 field 装饰器）
 **仓库侧真源**
 
 - 契约分工与门禁：[ADR 0023](/content/adr/0023-contract-uplift-and-route-parity-gates)、[ADR 0004](/content/adr/0004-direct-contract-consumption)、[ADR 0013](/content/adr/0013-barrel-exports-policy)
-- 验证策略：[ADR 0016](/content/adr/0016-validation-strategy) 与 [Zod 评估订正](/content/adr/zod-evaluation)
+- 验证策略：[ADR 0016](/content/adr/0016-validation-strategy)（Zod 评估订正已并入）
 - 分层与 wire 面：[ADR 0022](/content/adr/0022-backend-lib-layering-and-composition-roots)、[DTO 与装饰器](/content/backend/dto)、[数据模型与表设计](/content/backend/schema)

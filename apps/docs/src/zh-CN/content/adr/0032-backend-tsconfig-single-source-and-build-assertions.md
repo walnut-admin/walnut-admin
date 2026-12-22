@@ -3,6 +3,10 @@
 **Date:** 2026-11-29
 **Status:** Accepted
 
+> **后续（ADR 0033）**：Decision 5 的 `nodenext` 评估已结案 —— [ADR 0033](./0033-server-esm-migration.md)
+> Decision 2 否决 `nodenext`，最终形态为 `type: module` + `esnext` / `bundler` + SWC `resolveFully`
+> （「方向不变、落地形态不同」）。本篇其余 tsconfig 单真源 / 产物断言结论继续有效。
+
 ## Context
 
 `apps/server` 是 Nest CLI 内部 monorepo（[ADR 0007](./0007-backend-libs-not-workspace.md)），

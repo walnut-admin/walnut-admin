@@ -3,7 +3,7 @@ const props = defineProps<{
   path: string
 }>()
 
-const baseUrl = 'https://github.com/walnut-admin/walnut-admin-client/blob/main'
+const baseUrl = 'https://github.com/walnut-admin/walnut-admin/blob/main'
 const fullUrl = `${baseUrl}${props.path}`
 </script>
 

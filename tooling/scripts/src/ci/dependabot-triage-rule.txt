@@ -10,6 +10,12 @@
 # 粘贴：下面每行一个 `ghsa_id:`，重复键 = OR 语义；整段填进规则的 GHSA ID 清单。
 # 维护：编辑规则不重评 —— 登记增减后要删掉重建，再跑 security:reconcile 核对漂移桶。
 #
+# 排除（快照内真实欠账，必须保持 open，绝不进本规则）：
+#   - http-cache-semantics / GHSA-f27v-pv5m-c5g6
+#   - cron-parser / GHSA-r9w7-75q6-r884
+#   - plist / GHSA-rwwr-mcmf-whxp
+#   - parse5 / GHSA-wp8c-jm64-5g84
+#
 # 清单（4 条，来源 dependency-exceptions.yaml）：
 ghsa_id: GHSA-238p-pmpm-9mq7
 ghsa_id: GHSA-c6wh-w8c3-cv3g

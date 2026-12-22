@@ -58,3 +58,12 @@ groups:
     advisories:
       - GHSA-g3hv-75wg-m249
       - GHSA-c859-jr93-m5j4
+
+# ── audit-baseline 残余：npm audit 当前命中、尚未处置的存量 ──
+# 以下四条由 npm audit 数据源新命中；主干锁文件同样命中，不是文档站改动引入的依赖。
+# 本批不贸然 major override（bull / electron-builder / untyper 链路），先由
+# audit-baseline.json 快照承载，待依赖安全专项逐条升级或 override：
+#   GHSA-f27v-pv5m-c5g6  http-cache-semantics <4.3.0   → 修 >=4.3.0
+#   GHSA-r9w7-75q6-r884  cron-parser <=5.10.0          → 修 >=5.10.1
+#   GHSA-rwwr-mcmf-whxp  plist <5.0.1                  → 修 >=5.0.1
+#   GHSA-wp8c-jm64-5g84  parse5 >=7.0.0 <8.1.1         → 修 >=8.1.1

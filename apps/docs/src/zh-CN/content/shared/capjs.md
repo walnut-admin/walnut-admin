@@ -3,7 +3,7 @@ docType: reference
 owner: shared
 ---
 
-# <WPageTitle></WPageTitle>
+# Cap.js 简易人机验证
 
 :::warning
 - 由claude生成

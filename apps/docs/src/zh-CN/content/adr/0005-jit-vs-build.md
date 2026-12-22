@@ -3,6 +3,12 @@
 **Date:** 2026-07-28
 **Status:** Accepted
 
+> **Partially superseded by:** [ADR 0031](./0031-rust-toolchain-migration.md) 与 [ADR 0033](./0033-server-esm-migration.md)
+> ——「共享包 `vite build`（CJS）」已是历史形态：共享包现由 `tsdown` 同批产出 ESM + CJS 双格式
+> （`dist/*.js` / `*.cjs`），server 全面 ESM 后 `"import"` 也指向 dist 产物；`@walnut/axios` 已更名
+> `@walnut/http` 并上收 platform-any（ADR 0041）。**「前端 only 包 JIT（源码直消费）、共享包必须
+> 产出 dist」的分工仍有效**；exports 与构建细节以 ADR 0002 / 0031 / 0033 为准。
+
 ## Context
 
 The monorepo has two categories of packages:

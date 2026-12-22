@@ -4,7 +4,12 @@
 **Status:** Accepted
 **Last revised:** 2026-09-23 — the tag pipeline no longer stops at the GitHub Release: `release.yml` now builds the
 images itself and chains `deploy.yml` via `workflow_call`; `deploy.yml` takes an `environment` input (`prod` only).
-Version identity is a **single** pnpm `versioning.fixed` group covering all 12 workspace packages (ADR 0011).
+Version identity is a **single** pnpm `versioning.fixed` group covering every workspace package (ADR 0011;
+组长必须等于「有 version 的包数」，由 `versioning-config.test.ts` 机械核对）。
+
+> **2026-12-22 审计复核**：本页的 `12 workspace packages`、`3 deployable apps`、`9 internal packages` 等
+> 是 2026-07-28 的时点口径，**不要当现行包数**；现行成员以 `pnpm-workspace.yaml` 与
+> `versioning-config.test.ts` 为准。版本 / 标签 / 部署分离的决策本身继续有效。
 
 ## Context
 
@@ -18,7 +23,7 @@ The question: when a tag is pushed, should everything deploy together or indepen
 
 | Aspect          | Approach                                                                                                                                                                                          |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Version         | All 12 workspace packages share one version number — a single pnpm `versioning.fixed` group in `pnpm-workspace.yaml` (see ADR 0011)                                                               |
+| Version         | All workspace packages share one version number — a single pnpm `versioning.fixed` group in `pnpm-workspace.yaml` (see ADR 0011)                                                                  |
 | Tag             | Single git tag `vX.Y.Z` triggers `release.yml`: `verify` ∥ `images` → GitHub Release → chained deploy                                                                                             |
 | Deploy trigger  | `deploy.yml` — reusable `workflow_call` (invoked by `release.yml` once the tag's images and Release exist) **plus** manual `workflow_dispatch` for rollback / re-deploy (no `dorny/paths-filter`) |
 | Deploy inputs   | `image_tag` (required, the release tag to deploy) and `environment` (defaults to `prod`; `prod` is the only option)                                                                               |

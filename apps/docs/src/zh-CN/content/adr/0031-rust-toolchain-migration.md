@@ -7,7 +7,8 @@
 > Decision 3 中「格式化由 ESLint 的 stylistic 规则承担、没有 `eslint-config-prettier`、没有
 > `format` / `format:check` 脚本」的口径，以及 Decision 2 中「暂不引入 oxlint」的口径。
 > ADR 0014 原文按 ADR 不回溯的惯例**不改**；它关于「共享配置包 + 三预设 + ESLint 负责非格式规则」
-> 的结构决定继续有效。本篇只在本文件声明取代关系，不改 0014 的 `**Status:**`。
+> 的结构决定继续有效。ADR 0014 的 `**Status:**` 保持 `Accepted`，其头部已同步加
+> `Partially superseded by` 注记、索引「部分取代 / 推进关系」已登记；Decision / Alternatives 原文不改。
 
 ## Context
 

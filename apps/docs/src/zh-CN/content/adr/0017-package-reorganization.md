@@ -3,6 +3,18 @@
 **Date:** 2026-07-31
 **Status:** Accepted
 
+> **时点说明（2026-12-22 审计复核）**：本页的包清单、目录分组、标签表与计数是 2026-07-31 及文末两次
+> 追记（2026-12-01 / 12-02）的时点记录，**不是现行包结构**。此后 [ADR 0028](./0028-top-level-tooling-directory.md)
+> （tooling 顶层）、[ADR 0031](./0031-rust-toolchain-migration.md)（tsdown / 工具链）、[ADR 0033](./0033-server-esm-migration.md)
+> （server ESM）、[ADR 0034](./0034-ui-package-phased-rebuild.md)（`@walnut/ui` 重建）、[ADR 0035](./0035-platform-any-purity-admission.md) /
+> [ADR 0036](./0036-contract-uplift-cipher-uuid-separator.md)（platform-any 准入 / 契约上收）与
+> [ADR 0052](./0052-client-business-request-layer-and-business-group.md) /
+> [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) /
+> [ADR 0055](./0055-session-p256-v3-request-signing.md) / [ADR 0056](./0056-device-identity-sdk.md)
+> （`business` 层、客户端 SDK、会话密钥、设备身份 SDK）已改变包结构。现行目录与包清单以
+> `pnpm-workspace.yaml` 与 [Monorepo 架构地图](/content/monorepo/architecture) 为唯一入口；「多维标签 +
+> 目录分组」的方向仍有效。
+
 ## Context
 
 现有 `packages/` 目录有 5 个平铺的包，ADR-0006 定义了按运行时 API 依赖分层的体系（Pure → Browser → Node → Framework）。经过实际使用和全面审计，暴露出以下问题：

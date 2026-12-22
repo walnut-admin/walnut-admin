@@ -61,6 +61,9 @@
     // `apps/admin/build/generate` 在每次 types:check / build 时重写它（内容由 zod schema 推导）。
     // 格式化它同样会让 format:check 在构建后变红；生成器的输出就是这份文件的唯一真源。
     ".vscode/settings-dev.schema.json",
+    // 文档站错误码 popover 数据：`sync-error-catalog.ts` 从 error-presentation 现算的确定性紧凑输出；
+    // 格式化会与生成器重跑 diff 打架，与 openapi / schema.d.ts 同一类机器写的文件。
+    "apps/docs/.vitepress/data/error-codes.ts",
     // ── markdown（纳入格式化面）────────────────────────────────────
     // 全仓 `.md` 默认进格式化；下面四组是**按判据**的保护，不是「看起来风险高」。
     //

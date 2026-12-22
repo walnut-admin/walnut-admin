@@ -48,8 +48,9 @@ src/
 
 ### 主题与组件
 
-`.vitepress/theme/index.ts`：扩展默认主题，注册全局组件 `<WPageTitle>` / `<WFrontLink>` /
-`<WBaseLink>`，集成 mermaid（亮/暗主题切换 'dark' / 'forest'）与 tabs。
+`.vitepress/theme/index.ts`：注册 `<WFrontLink>` / `<WBaseLink>` 与
+`<WErrorCode>` / `<WHeader>` / `<WTerm>` / `<WAdrRef>`；集成截图 lightbox、
+Mermaid 交互（缩放 / 全屏、亮暗主题）与 tabs。数据在 `.vitepress/data/`。
 
 ### Markdown 扩展
 
@@ -62,12 +63,13 @@ src/
    内容 2
    :::
    ````
-2. **Mermaid**（`vitepress-mermaid-renderer`）：安全类文档（如 `src/zh-CN/content/shared/sign.md`）大量使用
-3. 图片默认懒加载
+2. **Mermaid**（`vitepress-mermaid-renderer`）：自动带缩放 / 全屏工具栏；安全类文档大量使用。
+3. 图片默认懒加载 + 点击放大 / 全屏；`DocImageLightbox` 自动接管，`data-no-zoom` 退出。
+4. 现行文档自动增强错误码 / 请求头 / 术语 popover 与 ADR 引用链接；规则见 [文档怎么更新](/content/start/contributing)「文档站交互增强」。
 
 ### 版本管理
 
-`version.json` 是导航栏显示的版本号；`pnpm walnut docs:version` 查**本仓**最新 GitHub 发版后写回它。
+导航栏版本号直接读 `apps/docs/package.json` 的 `version`（随 fixed 组发版自动 bump），「更新日志」链到本仓 `changelog-latest.md`；不要再加 `version.json`。
 
 ## Code Style
 
@@ -80,7 +82,7 @@ src/
 1. **语言**：以中文（`zh-CN`）为主，编辑时保持既有中文风格一致。
 2. **Mermaid**：改动图表（尤其 `shared/sign.md`）要确认亮/暗两种主题下都能正确渲染。
 3. **导航 / 侧边栏与索引页**：新增页面必须在 `.vitepress/config/zh.ts` 的 sidebar 数组里登记，并在所在章节的 `index.md` 补一行入口，否则页面不可达或难以发现（占位页按 `frontend/features/index.md` 的约定只登记在索引表）。
-4. **自定义组件**：`WPageTitle` / `WFrontLink` / `WBaseLink` 全局注册，任意 markdown 可直接用。
+4. **自定义组件**：`W*` 组件全局注册（清单见上），任意 markdown 可直接用。
 5. **死链校验就是构建本身**：`ignoreDeadLinks` 已从 `true` 收窄成**白名单**，2026-09-23 起白名单
    **只剩「冻结语料」一条**（`archive/` + `industry-research/`），全站其余链接一律受查；
    `vitepress build` 遇到真死链直接失败；CI 里有 `Docs build (dead-link check)` 一步。

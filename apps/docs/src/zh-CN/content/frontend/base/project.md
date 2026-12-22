@@ -3,7 +3,7 @@ docType: reference
 owner: frontend
 ---
 
-# <WPageTitle></WPageTitle>
+# 简化的项目配置
 
 ## 一、配置方案的演变
 

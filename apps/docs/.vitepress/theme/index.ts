@@ -1,12 +1,16 @@
 import type { Theme } from 'vitepress'
 import { useData } from 'vitepress'
-import { createMermaidRenderer } from 'vitepress-mermaid-renderer'
 import { enhanceAppWithTabs } from 'vitepress-plugin-tabs/client'
 import DefaultTheme from 'vitepress/theme'
 import { h, nextTick, watch } from 'vue'
 import BaseLink from '../components/BaseLink.vue'
+import DocImageLightbox from '../components/DocImageLightbox.vue'
 import FrontLink from '../components/FrontLink.vue'
-import PageTitle from '../components/PageTitle.vue'
+import { registerDocInteractions } from '../components/index'
+import { initDocMermaid } from './mermaid'
+import './layout.css'
+import './media.css'
+import './popovers.css'
 
 export default {
   extends: DefaultTheme,
@@ -14,19 +18,14 @@ export default {
     // tabs plugin
     enhanceAppWithTabs(app)
     // register your custom global components
-    app.component('WPageTitle', PageTitle)
     app.component('WFrontLink', FrontLink)
     app.component('WBaseLink', BaseLink)
+    registerDocInteractions(app)
   },
   Layout: () => {
     const { isDark } = useData()
 
-    const initMermaid = () => {
-      createMermaidRenderer({
-        theme: isDark.value ? 'dark' : 'forest',
-        static: true,
-      })
-    }
+    const initMermaid = () => initDocMermaid(isDark.value)
 
     // initial mermaid setup
     nextTick(() => initMermaid())
@@ -39,6 +38,8 @@ export default {
       },
     )
 
-    return h(DefaultTheme.Layout)
+    return h(DefaultTheme.Layout, null, {
+      'layout-bottom': () => h(DocImageLightbox),
+    })
   },
 } satisfies Theme

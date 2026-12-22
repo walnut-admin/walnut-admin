@@ -1,11 +1,13 @@
 # ADR-0054: 请求签名 v2 与设备证明方向——分层加固、80% 简化目标与「不做白盒」
 
-> **历史决策记录**：本文只记录当时的决定与背景；当前签名 / 加密 / 密钥体系与 SDK 分层以 [签名与加密体系](../shared/sign.md) 为准。
-> **现行事实入口**：实现进度、开关默认值与验证边界以 [签名与加密体系](../shared/sign.md) 与 [V3 / pre-auth 验证快照](../reports/round12-v3-validation.md) 为准；本 ADR 的 `Status` 只表示决策生效。
+> **历史决策记录（已被取代）**：本文只记录当时的决定与背景；当前签名 / 加密 / 密钥体系与 SDK 分层以 [签名与加密体系](../shared/sign.md) 为准。
+> **完全取代（2026-12-22 审计复核；v3-only 已随 v0.4.0 发布）**：本 ADR 的 `Status` 为 `Superseded by ADR-0055` —— **v2 请求签协议、v2 / v1 双读与 `SIGN_V2_MODE` 回滚档位、响应签模式开关与 `resp-v2` 信封**均已由 [ADR 0055](./0055-session-p256-v3-request-signing.md) 的 v3-only 取代（请求签只认 `X-Sign-Version: 3` + `sk1-` / `pk1-`；响应签唯一 `resp-v3`；无版本模式 / 回退；40129 reserved、不 emit）。下文 Decision 1 / 4 / 7 的 v2 协议与开关、Implementation Progress 的 Round7/8 读数均为**当时决策 / 时点记录**，不再代表现行。
+> **不因 Superseded 失效的边界**：Decision 2「不做白盒 / 不夸大防逆向」、Decision 3 的 PoP / R2-B 设备证明分层（设备身份 SDK 见 [ADR 0056](./0056-device-identity-sdk.md)；`aesKey` 现只服务响应签 `kResp` / `kRespDevice`）、Decision 5 的安全边界与不承诺、Decision 8 的开源自托管 / R1b 边界继续有效；响应签现为 `resp-v3` 但仍 HMAC（`kResp`）。
+> **现行事实入口**：实现进度与验证边界以 [签名与加密体系](../shared/sign.md) 为准；[V3 / pre-auth 验证快照](../reports/round12-v3-validation.md) 是已被 v3-only 取代的时点读数。
 > **后续取代（2026-12-21，Round14 收口）**：本 ADR 的 **v2 请求签、v2 / v1 双读与回滚档位、响应签模式开关与 `resp-v2` 信封均已删除**。现行：请求签 v3-only（`X-Sign-Version` 只接受 `3`；已认证 `sk1-` / 未登录与 MFA-pending 的 admin·desktop `pk1-`；无 `SIGN_V3_MODE` 等模式 / 回退；40129 reserved、不 emit）；响应签 v3-only（`resp-v3`；无 `RESPONSE_SIGN_ENABLED` / 模式开关；`auth.response-sign.runtime` 1.5.0 只剩 `errorShell` / `anonymous` / `signFree` / `extraPaths`）。当前以 [签名与加密体系](../shared/sign.md) 与 [ADR 0055](./0055-session-p256-v3-request-signing.md) 顶部注记为准；下文 `SIGN_V2_MODE` / `SIGN_V3_MODE` / `resp-v2` / 开关默认值均为当时决策。
 
 **Date:** 2026-12-19
-**Status:** Accepted
+**Status:** Superseded by ADR-0055
 
 > **Round7 落地（2026-12-20）**：用户已拍板 **P0 全量 + R2-B**；Round7 代码已合入 main（收口 `b6c56772`），
 > 本 ADR 由 `Proposed` 改为 **`Accepted`**。实现摘要见 [Round7 实现摘要](/content/shared/sign)；
@@ -48,6 +50,8 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 本 ADR 转 `Accepted`（逐项落地 / 偏差 / 读数见 [Round7 实现摘要](/content/shared/sign) 与 Implementation Progress）。
 
 ## Decision 1: 采用「Sign v2 · 80% 简化目标」作为下一阶段方案（Accepted；P0 + R2-B 已落地）
+
+> **已被 ADR 0055 取代**：本决策的 v2 canonical / 信封 / 版本分派 / 双读与回滚开关 / v2 响应信封均为当时协议；现行请求签 v3-only、响应签 `resp-v3`（仍 HMAC `kResp`）。一次性 step-up ticket、R2-B、响应签名（含 `no-store` / fail-closed）等机制继续存在，细节以 [签名与加密体系](../shared/sign.md) 为准。
 
 采纳分层加固方向，但**不追求 1:1 复刻**。80% 简化目标（详见[计划](/content/shared/sign) §3）；
 **Round7 落地口径**（与设计稿不同的以实现为准）：
@@ -106,6 +110,8 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 
 ## Decision 4: 兼容、迁移与回滚——v2 双读、可回退、无静默降级（Round7 默认 `dual`；Round8 默认 `required` = v1 sunset）
 
+> **已被 ADR 0055 取代**：`SIGN_V2_MODE` 的 `dual` / `observe` / `off` 回滚档位、v1 双读、客户端版本选择 / 回退与 `RESPONSE_SIGN_ENABLED` / `*_RESPONSE_SIGN_MODE` 开关均已删除；现行无版本模式、无回退，`X-Sign-Version` 非 `3` → 40112。
+
 - 设计稿原写「v1 是默认」；**Round7 落地为 `SIGN_V2_MODE=dual` 默认**（v1 / v2 双读，高敏清单 required v2）；**Round8 起默认改为 `required`**（全量已签名端点只收 v2，v1 → 40112 = v1 sunset）；`dual`（高敏清单强制 v2）/ `observe`（双读不强制）/ `off`（仅 v1）仅显式回滚 / 兼容测试开关，必须显式设置；非法值仍 fail-closed `required`。
   v1 的共享 canonical / 双因子 / browser-style 通道在观察期内**不改、不删**；旧 native `signKey` 已退役（Round6 40112 → Round7 彻底删除，旧路径 40400）。
   不属于保留范围；v2 是新增 canonical 与 verifier，
@@ -143,6 +149,8 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
   v2 的配置先走轻量开关，nonce / ticket / challenge 必须走共享 Redis，保持多实例正确性。
 
 ## Decision 7: 长期标准路线（per-session 非对称 / DPoP / RFC 9421 / mTLS）按条件触发，不是必选
+
+> **后续（ADR 0055）**：per-session 非对称（每会话 `sk1-` + 设备级 `pk1-` / v3-pre）已落地并随 v3-only 收口；DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 仍未立项或未定，仍按条件触发。
 
 > 来源：[P1/P2 与长期路线计划](/content/shared/sign) ·
 > [DPoP 调研](/content/shared/sign) · [DPoP 计划](/content/shared/sign) ·
@@ -200,6 +208,8 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 
 ## Consequences
 
+> **时点说明**：本节的「v2 双读 / 回滚 / 灰度」正面与代价均以当时 v2 为前提；v2 已删除，v3-only 已随 v0.4.0 发布。现行见 [签名与加密体系](../shared/sign.md)。
+
 **正面**
 
 - 给出可执行的 80% 路线：小投入先解决 canonical 歧义、版本治理、密钥分域、高风险 challenge + CAP/Risk 绑定、响应完整性与端点保护清单，再按拍板扩展。
@@ -224,6 +234,8 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 - **Round8 收尾（2026-12-20）**：`SIGN_V2_MODE` 默认改 **`required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试），v1 解析保留用于回滚；**SEC-5**：nonce 改为验签通过后才 `SET NX EX` 记录（无效签名不写 nonce；并发同 nonce 仍一过）、`POST /security/sign/challenge` 20 次 / 60s / IP 限流（42900）；**OTP-only 改密**：仅 `change-password/finish` 声明 `reauthOperation`，且**仅当账号无任何可用 step-up 方式（`getUserAvailableMethods(...).length === 0`）时**有效一次性 reauth ticket 才等价 `X-Sign-Ticket`（有 email / phone / TOTP 仍 40119）；**sign / 响应签名指标**。仍余：设备 key 绑定、`riskRef`、错误壳响应签、批量 ticket、WebAuthn step-up、请求幂等、完整风险阶梯、SignGuard 拆分、R2-B reset UI、旧 APK 最终 HEAD、miniapp 自动 reset E2E、响应签名 Policy Center 配置面。DPoP / RFC 9421 **A 暂不立项、条件触发**。
 
 ## Implementation Progress
+
+> **时点记录**：以下为 Round6–Round12 的过程读数；现行架构与 v3-only 事实只以 [签名与加密体系](../shared/sign.md) 为准。
 
 - **2026-12-19 · Round6 调研 / 计划（仅文档，未改业务代码）**：
   - 新增[请求签名加固与 Sign v2 简化目标计划](/content/shared/sign) 与
@@ -282,6 +294,8 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 
 ## Related
 
+- [ADR 0055 每会话 P-256 请求签名](./0055-session-p256-v3-request-signing.md) —— v3-only 取代本文的 v2 请求签 / 双读回滚 / 响应签模式；本文仍有效的边界见顶部。
+- [ADR 0056 设备身份 SDK](./0056-device-identity-sdk.md) —— 设备 RSA / PoP / R2-B 收编；`aesKey` 现只服务响应签。
 - [请求签名加固与 Sign v2 简化目标计划](/content/shared/sign) — 现状基线、候选矩阵、80% 目标、阶段 / 验收 / 估算 / 拍板项
 - [请求签名与反爬行业调研（2026-12-19）](/content/shared/sign) — TikTok / 淘宝 / 京东 / 小红书 / 海外大厂 / 设备证明
 - [ADR 0026 请求签名原文跨端统一](./0026-shared-sign-raw-across-frontend-and-backend.md) — v1 canonical；本条不改其结论

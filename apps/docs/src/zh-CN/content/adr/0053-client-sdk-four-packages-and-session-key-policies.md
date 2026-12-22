@@ -5,6 +5,21 @@
 **Date:** 2026-12-19
 **Status:** Accepted
 
+> **后续（Round12–14；ADR 0055 / 0056）**：请求签 / 响应签已 v3-only，对本篇的修订：
+>
+> - `@walnut/sign-sdk` 现只暴露 `/protocol` 与 `/response`（`/request` 已删）；`sessionKey` / `aesKey`
+>   不再是请求签名根（`sessionKey` 仅响应签 `kResp` HKDF ikm，`aesKey` 仅 `kResp` salt / `kRespDevice`
+>   根）。请求签名根是每 `sid` 一把的 `sk1-`（v3）与设备级 `pk1-`（v3-pre），见 [ADR 0055](./0055-session-p256-v3-request-signing.md)；
+>   设备身份归 `@walnut/device-identity-sdk`（[ADR 0056](./0056-device-identity-sdk.md)）。
+> - Decision 1 表中「`@walnut/request` 零 import 认证 / 签名 SDK」已由 ADR 0052 Decision 2（Round7 F1
+>   修订）放宽为仅 `response-sign.ts` 可 import `@walnut/sign-sdk` 纯原语；仍不 import 认证 / 会话 SDK。
+> - 旧 admin / miniapp 拦截器与 `USE_LEGACY_INTERCEPTORS` 已删（Round7 起唯一管线是 `@walnut/request`）。
+>   `@walnut/session-key-sdk`、`@walnut/device-identity-sdk`、`@walnut/error-presentation` 是四包之后新增的包。
+> - 四包分层、`40122` capability-denied、同端 `replace` 默认、会话 / 密钥迁移的结论继续有效。
+>
+> 下文 Round4–Round7 的 v1 / v2、`signKey`、`USE_LEGACY_INTERCEPTORS` 等为时点记录；现行以
+> [签名与加密体系](../shared/sign.md) 为准。
+
 > **2026-12-19 Round6 追记**：四包继续沿用；Round6 新增 native 四端 browser-only（设备 RSA + PoP + `/aes-key` + 浏览器式 HMAC）、`exportKey` 统一为**客户端加密根**（服务端不签发；旧 `sessionDataKey` / `sessionExportKey` 已移除，`sessionKey` 仍为签名根）、crypto-sdk `RsaProvider` + 纯 JS fallback、storage-sdk `.bak` / `.anchor` / 同步记录层、auth-sdk `restore()` 移除 / A7 跨实例刷新共享 / `SessionEndReason` 统一。§8 的「native 无设备 RSA / 走 `signKey`」、Decision 5 的「R2–R4 / R1b 未做」等为 Round5 时点，现行见文末 [Round6 追记](#round6) 与 [Round6 实现摘要](/content/shared/sign)。
 
 ## Context

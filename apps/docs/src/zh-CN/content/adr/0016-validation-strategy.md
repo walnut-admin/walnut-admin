@@ -18,6 +18,12 @@ Two paths exist:
 
 **Chosen:** Stay with `class-validator` + custom decorator system. Do not introduce Zod at this time.
 
+> **2026-11-04 订正**：当时依据的两条成本事实已变化 —— NestJS 12 原生支持 Standard Schema
+> validation（`@Body({ schema })` + `StandardSchemaValidationPipe`），接 Zod 不再需要自写 Pipe；
+> admin 的构建期 env 校验已用 zod 4。因此「Zod 要多一层胶水」的成本项消失；**结论（暂不迁移）
+> 与下方触发条件不变**，剩余不迁移理由只有存量 DTO 迁移与双范式并存。原《Zod vs class-validator
+> 评估》是非 ADR 的一次性评估稿，已从 `adr/` 移除（结论与订正已收进本条；Git 历史可查）。
+
 ## Rationale
 
 1. **The existing decorator system already provides "single declaration" semantics.**
@@ -61,7 +67,6 @@ Revisit this decision when any of these conditions are met:
 
 ## Related
 
-- [Zod vs class-validator 评估](./zod-evaluation.md) — detailed Zod vs class-validator comparison
 - [行业调研：Vue3 + NestJS 全栈架构](../industry-research/07-fullstack-architecture.md) — industry recommendation for Zod in fullstack monorepos
 - `apps/server/libs/decorators/` — current class-validator decorator system
 - `apps/server/AGENTS.md` — DTO design rules (RealPickType, field decorator usage)

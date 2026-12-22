@@ -3,7 +3,12 @@ import type { SearchConfig } from 'vitepress-plugin-pagefind'
 import { defineConfig } from 'vitepress'
 import { chineseSearchOptimize } from 'vitepress-plugin-pagefind'
 
-import versionInfo from '../../version.json'
+import docsPackage from '../../package.json'
+
+// 版本号直接取 docs 包版本（fixed 组随 release 自动 bump），不再维护单独的 version.json。
+const DOCS_VERSION = `v${docsPackage.version}`
+const GITHUB_CHANGELOG_URL =
+  'https://github.com/walnut-admin/walnut-admin/blob/main/changelog-latest.md'
 
 /**
  * 导航 / 侧栏布局（Round14 重构）：
@@ -81,7 +86,6 @@ const ADR_ENTRIES: ReadonlyArray<readonly [string, string]> = [
   ['0055-session-p256-v3-request-signing', '0055 每会话 P-256 请求签名与 v3'],
   ['0056-device-identity-sdk', '0056 设备身份 SDK'],
   ['0057-realm-permission-convergence', '0057 Realm × 权限体系收敛'],
-  ['zod-evaluation', 'Zod vs class-validator 评估'],
 ]
 
 const adrNo = (text: string): number => {
@@ -177,11 +181,11 @@ const nav: DefaultTheme.NavItem[] = [
     link: '/support',
   },
   {
-    text: versionInfo.version,
+    text: DOCS_VERSION,
     items: [
       {
         text: '更新日志',
-        link: 'https://github.com/walnut-admin/walnut-admin-client/blob/main/changelog-latest.md',
+        link: GITHUB_CHANGELOG_URL,
       },
       { text: '参与贡献', link: 'https://github.com/walnut-admin' },
       { text: 'B站账号', link: 'https://space.bilibili.com/3546944343378671' },

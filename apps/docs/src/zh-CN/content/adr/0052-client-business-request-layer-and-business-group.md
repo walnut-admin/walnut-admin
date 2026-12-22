@@ -5,6 +5,14 @@
 **Date:** 2026-12-19
 **Status:** Accepted
 
+> **后续（Round12–14；ADR 0055）**：请求签 / 响应签均已 v3-only（`sk1-` / `pk1-`；响应签唯一
+> `resp-v3`），Round7 追记里的 v2 `kReq` / v2 canonical / 响应签 v2 细节与时点开关均已由
+> [ADR 0055](./0055-session-p256-v3-request-signing.md) 取代。本条 Decision 1–2 的三层结构、端口归属、
+> `response-sign.ts` 可 import `@walnut/sign-sdk` 纯原语（F1 修订）与 `40122` canonical 继续有效；
+> Decision 3 的旧拦截器 / `USE_LEGACY_INTERCEPTORS` 回滚已删（Round7 起唯一管线是本层），
+> Decision 4 的三端范围与四包策略以 [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) 为准。
+> 现行协议见 [签名与加密体系](../shared/sign.md)。
+
 ## Context
 
 [ADR 0051](./0051-client-sdk-auth-and-logging-boundaries.md) 把「可下沉的客户端逻辑」限定为纯决策与端口编排，传输、拦截器挂载、存储、加密、路由、UI 留端；并计划先做 `auth-flow` 的 `errors` + `retry`。2026-12-19 的调研（`business-layer-design.md`、`session-sdk-design.md`）发现，三端真正重复且已经造成线上缺陷的，不是一份错误码常量，而是**整条请求生命周期**：

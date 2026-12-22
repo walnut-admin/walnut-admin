@@ -3,7 +3,7 @@ docType: reference
 owner: frontend
 ---
 
-# <WPageTitle></WPageTitle>
+# 第三方插件
 
 > **Vendor 封装归属**：admin 的 `components/Vendor` 目录为空。第三方库的 Vue 封装
 > （Mindmap / CodeMirror / CodeMirrorMerge / ECharts / Tinymce / Cropper / JSONEditor /

@@ -1135,13 +1135,6 @@ export const COMMANDS: readonly Command[] = [
     positionalArgs: '<name>',
   },
   {
-    id: 'docs:version',
-    group: '工具',
-    label: '刷新文档站的版本号（查 GitHub 最新发版）',
-    why: '文档站导航栏显示的版本号来自 apps/docs/version.json，它是手工刷新的；旧的 apps/docs/scripts/fetch-version.js 已删除，改由本命令查**本仓**的 releases/latest（没有 Release 时回退本机最新 tag）。',
-    argv: ['exec', 'walnut-docs-version'],
-  },
-  {
     id: 'gen:doc',
     group: '工具',
     label: '生成后端代码文档（compodoc，产物在 apps/server/node_modules/.compodoc）',
