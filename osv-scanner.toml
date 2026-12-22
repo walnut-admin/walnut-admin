@@ -1,7 +1,8 @@
 # osv-scanner 配置（第二审计源的投影，不是真源）
 # 由 `pnpm walnut security:reconcile --emit-osv-config` 机械生成：
 #   - dependency-exceptions.yaml（4 条例外登记）
-# 合计 4 条 [[IgnoredVulns]]；生成日 2026-12-19，effectiveUntil 逐条标注（例外登记取 review-by，已知残余取生成日 + 90 天）。
+#   - tooling/scripts/src/ci/audit-baseline.json（4 条已知残余）
+# 合计 8 条 [[IgnoredVulns]]；生成日 2026-12-22，effectiveUntil 逐条标注（例外登记取 review-by，已知残余取生成日 + 90 天）。
 # 另 1 条 [[PackageOverrides]]：OSV 数据质量例外，不是接受登记，作用域精确到包版本。
 # 到期后扫描复红，触发季度复核；续期须先复核该条仍成立，再重跑生成器。
 # 不要手改本文件：改真源（dependency-exceptions.yaml / 快照）后重跑生成器。
@@ -24,14 +25,34 @@ reason = "已按 dependency-exceptions.yaml 登记接受（build-only / not-load
 effectiveUntil = 2027-03-14
 
 [[IgnoredVulns]]
+id = "GHSA-f27v-pv5m-c5g6"
+reason = "已知残余，见 pnpm-workspace.yaml 文件尾「残余」注释与 tooling/scripts/src/ci/audit-baseline.json（http-cache-semantics）。真实可达、上游无补丁，不属于接受登记；到期后扫描复红，触发季度复核。"
+effectiveUntil = 2027-03-22
+
+[[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
 reason = "已按 dependency-exceptions.yaml 登记接受（build-only / not-loaded；构建 / 不加载残余副本：minimatch 9.0.9 · 10.2.6）。到期后扫描复红，触发季度复核；续期前先复核该条仍成立。"
 effectiveUntil = 2027-03-14
+
+[[IgnoredVulns]]
+id = "GHSA-r9w7-75q6-r884"
+reason = "已知残余，见 pnpm-workspace.yaml 文件尾「残余」注释与 tooling/scripts/src/ci/audit-baseline.json（cron-parser）。真实可达、上游无补丁，不属于接受登记；到期后扫描复红，触发季度复核。"
+effectiveUntil = 2027-03-22
+
+[[IgnoredVulns]]
+id = "GHSA-rwwr-mcmf-whxp"
+reason = "已知残余，见 pnpm-workspace.yaml 文件尾「残余」注释与 tooling/scripts/src/ci/audit-baseline.json（plist）。真实可达、上游无补丁，不属于接受登记；到期后扫描复红，触发季度复核。"
+effectiveUntil = 2027-03-22
+
+[[IgnoredVulns]]
+id = "GHSA-wp8c-jm64-5g84"
+reason = "已知残余，见 pnpm-workspace.yaml 文件尾「残余」注释与 tooling/scripts/src/ci/audit-baseline.json（parse5）。真实可达、上游无补丁，不属于接受登记；到期后扫描复红，触发季度复核。"
+effectiveUntil = 2027-03-22
 
 [[PackageOverrides]]
 name = "vue-i18n"
 version = "11.4.24"
 ecosystem = "npm"
 vulnerability.ignore = true
-effectiveUntil = 2027-03-19
+effectiveUntil = 2027-03-22
 reason = "OSV 数据建模 artifact（GHSA-mp7h-j8pr-w35w）：<9.0.0 段只有 introduced、没有 fixed，OSV 会把它读成所有 >=7 版本都受影响；GitHub advisory 的 last_known_affected_version_range 是 < 9.0.0，且 9.x 线已在 11.4.14 修复，本仓解析到 11.4.24。作用域限定精确版本，升级或到期后重新评估；上游修正数据后删除。"
