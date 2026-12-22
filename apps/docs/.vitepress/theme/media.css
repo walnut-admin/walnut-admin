@@ -1,0 +1,192 @@
+/**
+ * 文档站媒体增强：Mermaid 交互式图表的容器 / 工具栏 / 全屏覆盖样式。
+ *
+ * 背景：`vitepress-mermaid-renderer@1.2.3` 默认（非 static）模式把 `.mermaid-container` 锁在
+ * `min-height: 20rem; max-height: 50vh`，长 sequence 图 fit 进 50vh 后只有几十～一百多像素宽；
+ * 工具栏默认是 hover 才明显、且 fullscreen 按钮必须显式 enabled。
+ *
+ * 配套 `theme/mermaid.ts` 会按 SVG viewBox 宽高比给每个容器写入 `--doc-mermaid-w/-h`；
+ * 这里负责：
+ *   1. 取消 50vh 压缩，按计算出的比例给容器明确宽高；
+ *   2. 底部留出固定的「工具栏操作带」，图表 fit 区域不压住按钮；
+ *   3. 工具栏常显、加边框/毛玻璃底、按钮紧凑；桌面 768px 上下分别用桌面/移动两套；
+ *   4. 全屏（插件的 dialog 模式）铺满 100vw×100vh，四周留出工具栏安全区。
+ *
+ * 选择器都带 `.vp-doc` 前缀 + !important，确保压过插件运行时注入的 `<style>`（与本文件加载顺序无关）。
+ */
+
+/* ── 1. 正文内容器：取消 20rem / 50vh 限制，按比例自适应 ─────────────────── */
+
+.vp-doc .mermaid-wrapper {
+  margin: 1.75rem 0;
+}
+
+/*
+ * VitePress 在 <640px 给 `.vp-doc div[class*='language-']` 加 `margin: 16px -24px`（代码块全出血）。
+ * Mermaid 替换后的 `.language-mermaid` 外壳还在，会把图表撑到视口边缘（390px 屏上 0..390）；
+ * 图表容器自带边框/圆角，这里把外壳边距收回，与正文同宽对齐。
+ */
+.vp-doc div.language-mermaid:has(.mermaid-wrapper) {
+  margin-right: 0;
+  margin-left: 0;
+}
+
+.vp-doc .mermaid-container:not(.dialog-fullscreen-active) {
+  --doc-mermaid-reserve: 54px; /* 底部工具栏操作带 */
+
+  position: relative;
+  display: block;
+  width: var(--doc-mermaid-w, 100%) !important;
+  max-width: 100% !important;
+  height: calc(var(--doc-mermaid-h, 24rem) + var(--doc-mermaid-reserve)) !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin: 0 auto !important;
+  overflow: hidden !important;
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+}
+
+/* 绘制区让出底部操作带（插件用绝对定位铺满容器；只收 bottom，其余边保持 inset:0） */
+.vp-doc .mermaid-container:not(.dialog-fullscreen-active) .diagram-wrapper {
+  bottom: var(--doc-mermaid-reserve) !important;
+}
+
+/* ── 2. 工具栏：常显 + 更易发现 ─────────────────────────────────────────── */
+
+.vp-doc .mermaid-container .controls {
+  gap: 3px !important;
+  max-width: calc(100% - 16px) !important;
+  padding: 4px !important;
+  color: var(--vp-c-text-1);
+  background: color-mix(in srgb, var(--vp-c-bg) 94%, transparent) !important;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px !important;
+  box-shadow: var(--vp-shadow-2) !important;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.vp-doc .mermaid-container .controls .toolbar-items {
+  gap: 3px !important;
+}
+
+.vp-doc .mermaid-container .controls button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 6px;
+  color: var(--vp-c-text-1);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+}
+
+.vp-doc .mermaid-container .controls button:hover {
+  color: var(--vp-c-brand-1);
+  background: var(--vp-c-default-soft);
+  transform: none;
+}
+
+.vp-doc .mermaid-container .controls button:focus-visible {
+  outline: 2px solid var(--vp-c-brand-2);
+  outline-offset: 1px;
+}
+
+.vp-doc .mermaid-container .controls button svg {
+  width: 17px;
+  height: 17px;
+}
+
+.vp-doc .mermaid-container .controls .zoom-level {
+  min-width: 46px;
+  padding: 4px 6px;
+  color: var(--vp-c-text-2);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+}
+
+/* ── 3. 全屏（dialog 模式）：铺满视口，四周留安全区 ─────────────────────── */
+
+.vp-doc .mermaid-container.dialog-fullscreen-active {
+  position: fixed !important;
+  inset: 0 !important;
+  top: 0 !important;
+  left: 0 !important;
+  z-index: 1002;
+  width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  max-height: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: var(--vp-c-bg) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+/* 顶部 64px 给全屏工具栏（右上角），其余方向留 28px 呼吸区；fit 以这个区域为准 */
+.vp-doc .mermaid-container.dialog-fullscreen-active .diagram-wrapper {
+  top: 64px !important;
+  right: 28px !important;
+  bottom: 28px !important;
+  left: 28px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+.vp-doc .mermaid-container.dialog-fullscreen-active .controls {
+  background: color-mix(in srgb, var(--vp-c-bg-elv) 96%, transparent) !important;
+  box-shadow: var(--vp-shadow-3) !important;
+}
+
+/* ── 4. 窄屏 / 移动端 ───────────────────────────────────────────────────── */
+
+@media (max-width: 768px) {
+  .vp-doc .mermaid-wrapper {
+    margin: 1.25rem 0;
+  }
+
+  .vp-doc .mermaid-container:not(.dialog-fullscreen-active) {
+    --doc-mermaid-reserve: 56px;
+  }
+
+  .vp-doc .mermaid-container .controls {
+    gap: 2px !important;
+    padding: 3px !important;
+  }
+
+  .vp-doc .mermaid-container .controls button {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 6px;
+  }
+
+  .vp-doc .mermaid-container .controls button svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .vp-doc .mermaid-container .controls .zoom-level {
+    min-width: 42px;
+    padding: 4px;
+  }
+
+  .vp-doc .mermaid-container.dialog-fullscreen-active .diagram-wrapper {
+    top: 60px !important;
+    right: 8px !important;
+    bottom: 8px !important;
+    left: 8px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vp-doc .mermaid-container .controls,
+  .vp-doc .mermaid-container .controls button,
+  .vp-doc .mermaid-container .controls button svg {
+    transition: none !important;
+  }
+}

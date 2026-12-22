@@ -1,0 +1,473 @@
+/*
+ * Walnut docs · popovers（WPopover / WErrorCode / WHeader / WTerm / WAdrRef）。
+ * 深浅色全部走 VitePress CSS 变量；无 UI 库、无新依赖；移动端点按可开可关。
+ * 由 theme/index.ts `import './popovers.css'` 引入（与 media/layout 的 CSS 互不覆盖）。
+ */
+
+:root {
+  --w-pop-bg: var(--vp-c-bg-elv);
+  --w-pop-border: var(--vp-c-divider);
+  --w-pop-shadow: 0 10px 30px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.08);
+  --w-pop-brand: var(--vp-c-brand-1);
+  --w-pop-brand-soft: var(--vp-c-brand-soft);
+  --w-pop-z: 1500;
+}
+
+.dark {
+  --w-pop-bg: var(--vp-c-bg-elv);
+  --w-pop-border: var(--vp-c-border);
+  --w-pop-shadow: 0 14px 40px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+/* ---------- trigger（低调：虚线 + 悬停浅底；错误码 / 头保留代码观感） ---------- */
+.w-pop {
+  display: inline;
+}
+
+.w-pop-trigger {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  cursor: help;
+  border-radius: 4px;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--w-pop-brand);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.w-pop-trigger:hover,
+.w-pop-trigger:focus-visible,
+.w-pop.is-open > .w-pop-trigger {
+  background-color: var(--w-pop-brand-soft);
+  color: var(--w-pop-brand);
+}
+
+.w-pop-trigger:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
+.w-error-trigger {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.86em;
+  font-weight: 500;
+  padding: 0.08em 0.34em;
+  background-color: var(--vp-code-bg);
+  color: var(--vp-c-text-1);
+  white-space: nowrap;
+  text-underline-offset: 2px;
+}
+
+.w-header-trigger {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.88em;
+  padding: 0.08em 0.3em;
+  background-color: var(--vp-code-bg);
+  color: var(--vp-c-text-1);
+  text-underline-offset: 2px;
+}
+
+.w-term-trigger--code {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.9em;
+  padding: 0.08em 0.3em;
+  background-color: var(--vp-code-bg);
+  color: var(--vp-c-text-1);
+  text-underline-offset: 2px;
+}
+
+.w-term-trigger--code:hover,
+.w-term-trigger--code:focus-visible,
+.w-pop.is-open > .w-term-trigger--code {
+  color: var(--w-pop-brand);
+}
+
+/* 混合内容的 inline code 由插件重建成 `<code class="w-pop-code">…组件…</code>`：避免双层 chip */
+.w-pop-code .w-pop-trigger {
+  padding: 0;
+  background: transparent;
+  font-size: inherit;
+  border-radius: 0;
+  text-underline-offset: 2px;
+}
+
+.w-pop-code .w-pop-trigger:hover,
+.w-pop-code .w-pop-trigger:focus-visible,
+.w-pop-code .w-pop.is-open > .w-pop-trigger {
+  background: transparent;
+}
+
+/* ---------- panel（Teleport 到 body；fixed 定位由 WPopover 计算 + 钳制） ---------- */
+.w-pop-panel {
+  position: fixed;
+  z-index: var(--w-pop-z);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 0;
+  color: var(--vp-c-text-1);
+  font-family: var(--vp-font-family-base);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.55;
+  letter-spacing: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  background-color: var(--w-pop-bg);
+  border: 1px solid var(--w-pop-border);
+  border-radius: 12px;
+  box-shadow: var(--w-pop-shadow);
+  animation: w-pop-in 0.12s ease-out;
+}
+
+.w-pop-panel:focus {
+  outline: none;
+}
+
+.w-pop-panel:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
+.w-pop-scroll {
+  max-height: min(70vh, 500px);
+  padding: 12px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.w-pop-arrow {
+  position: absolute;
+  z-index: 1;
+  width: 10px;
+  height: 10px;
+  background-color: var(--w-pop-bg);
+  border: 1px solid var(--w-pop-border);
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
+}
+
+.w-pop-panel.is-bottom .w-pop-arrow {
+  top: -6px;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.w-pop-panel.is-top .w-pop-arrow {
+  bottom: -6px;
+  border-top: 0;
+  border-left: 0;
+}
+
+@keyframes w-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- card 内容 ---------- */
+.w-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.w-card__head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 7px;
+}
+
+.w-card__kicker {
+  color: var(--vp-c-brand-1);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.w-card__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  color: var(--vp-c-text-1);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.w-card__code {
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--vp-c-text-1);
+}
+
+.w-card__code--name {
+  font-weight: 600;
+}
+
+.w-card__alias {
+  padding: 1px 5px;
+  color: var(--vp-c-text-2);
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--vp-code-bg);
+  border-radius: 4px;
+}
+
+.w-card__message {
+  margin: 0 0 8px;
+  color: var(--vp-c-text-1);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.w-card__note {
+  margin: -2px 0 8px;
+  padding: 6px 8px;
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  text-wrap: pretty;
+  background: var(--vp-c-bg-soft);
+  border-left: 2px solid var(--vp-c-brand-1);
+  border-radius: 0 6px 6px 0;
+}
+
+.w-card__meta {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 8px;
+}
+
+.w-card__row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.w-card__row dt {
+  color: var(--vp-c-text-3);
+  font-size: 11.5px;
+  line-height: 1.65;
+  white-space: nowrap;
+}
+
+.w-card__row dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--vp-c-text-1);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.w-card__flow {
+  color: var(--vp-c-brand-1);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px dashed currentColor;
+}
+
+.w-card__flow:hover {
+  color: var(--vp-c-brand-2);
+}
+
+.w-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 2px 0 8px;
+}
+
+.w-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 7px;
+  color: var(--vp-c-text-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  background: var(--vp-c-default-soft);
+  border-radius: 999px;
+}
+
+.w-badge.is-production,
+.w-badge.is-request {
+  color: var(--vp-c-green-1, var(--vp-c-brand-1));
+  background: var(--vp-c-green-soft, var(--vp-c-brand-soft));
+}
+
+.w-badge.is-drill-only,
+.w-badge.is-locked {
+  color: var(--vp-c-yellow-1, var(--vp-c-text-1));
+  background: var(--vp-c-yellow-soft, var(--vp-c-default-soft));
+}
+
+.w-badge.is-reserved,
+.w-badge.is-both {
+  color: var(--vp-c-text-2);
+  background: var(--vp-c-default-soft);
+}
+
+.w-badge.is-deprecated {
+  color: var(--vp-c-red-1, var(--vp-c-text-1));
+  background: var(--vp-c-red-soft, var(--vp-c-default-soft));
+}
+
+.w-badge.is-response {
+  color: var(--vp-c-purple-1, var(--vp-c-brand-1));
+  background: var(--vp-c-purple-soft, var(--vp-c-brand-soft));
+}
+
+.w-card__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--vp-c-divider);
+}
+
+.w-card__links a {
+  color: var(--vp-c-brand-1);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.6;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+
+.w-card__links a:hover,
+.w-card__links a:focus-visible {
+  color: var(--vp-c-brand-2);
+  border-bottom-color: currentColor;
+}
+
+.w-card__links a:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.w-rich {
+  display: inline;
+}
+
+.w-rich__code,
+.w-card code {
+  padding: 0.1em 0.32em;
+  color: var(--vp-c-text-1);
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.9em;
+  background: var(--vp-code-bg);
+  border-radius: 4px;
+}
+
+.w-pop-unknown {
+  font-family: var(--vp-font-family-mono);
+}
+
+/* ---------- ADR 跳转链接（真实 <a>，不是 popover） ---------- */
+.vp-doc a.w-adr-ref {
+  color: var(--vp-c-brand-1);
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 1px dashed color-mix(in srgb, var(--vp-c-brand-1) 65%, transparent);
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.vp-doc a.w-adr-ref:hover,
+.vp-doc a.w-adr-ref:focus-visible {
+  color: var(--vp-c-brand-2);
+  border-bottom-style: solid;
+  border-bottom-color: currentColor;
+}
+
+.vp-doc a.w-adr-ref[data-status*='Superseded'] {
+  color: var(--vp-c-text-2);
+  border-bottom-style: dotted;
+}
+
+.vp-doc a.w-adr-ref[data-status*='Proposed'] {
+  border-bottom-style: dotted;
+}
+
+.w-adr-ref.is-unresolved {
+  color: inherit;
+}
+
+/* ---------- 移动端 / 触屏：点按可开、可关闭；面板不超出视口 ---------- */
+@media (max-width: 640px) {
+  .w-pop-panel {
+    max-width: calc(100vw - 12px);
+    font-size: 13px;
+  }
+
+  .w-pop-scroll {
+    max-height: min(62vh, 440px);
+    padding: 11px 12px;
+  }
+
+  .w-error-trigger,
+  .w-header-trigger,
+  .w-term-trigger--code {
+    padding-top: 0.16em;
+    padding-bottom: 0.16em;
+  }
+
+  .w-card__row {
+    grid-template-columns: 58px minmax(0, 1fr);
+    gap: 6px;
+  }
+}
+
+/* ---------- 减少动效 / 打印 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .w-pop-panel {
+    animation: none;
+  }
+
+  .w-pop-trigger,
+  .vp-doc a.w-adr-ref {
+    transition: none;
+  }
+}
+
+@media print {
+  .w-pop-panel {
+    display: none !important;
+  }
+
+  .w-pop-trigger {
+    padding: 0;
+    color: inherit;
+    background: transparent;
+    text-decoration: none;
+  }
+}

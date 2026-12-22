@@ -3,6 +3,7 @@ import { defineConfig } from 'vitepress'
 import { pagefindPlugin } from 'vitepress-plugin-pagefind'
 import { tabsMarkdownPlugin } from 'vitepress-plugin-tabs'
 
+import { docInteractionsMarkdownPlugin } from '../plugins/doc-interactions'
 import { shared } from './shared'
 import { zh, search as zhSearch } from './zh'
 
@@ -34,6 +35,7 @@ export default defineConfig({
     },
     config: (md) => {
       md.use(tabsMarkdownPlugin)
+      md.use(docInteractionsMarkdownPlugin)
     },
   },
   vite: {

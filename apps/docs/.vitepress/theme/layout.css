@@ -1,0 +1,53 @@
+/**
+ * 宽屏正文加宽（≥1600px 起；<1600 完全保持 VitePress 默认）。
+ *
+ * VitePress 1.6.4 默认 `--vp-layout-max-width: 1440px`，且 `VPDoc.vue` 的 scoped 样式把
+ * `.VPDoc.has-aside .content-container` 锁在 688px —— 2K / 4K 屏上正文只占中间一条。
+ *
+ * 做法：
+ *   - ≥1600px 把 `--vp-layout-max-width` 抬到 `min(100vw, 1880px)`（跟随视口增长，避免在
+ *     1600–1880 之间出现负数 padding；VitePress 的 Nav / Sidebar / Content 全用这个变量
+ *     算对齐，所以它们自动一起加宽、保持对齐）；
+ *   - 同时放宽 `.VPDoc.has-aside .content-container` 的 max-width：1600px 起 960px、1900px 起
+ *     1040px；`.aside`（右侧 outline）仍是 flex 兄弟 + 256px，不会被压到或重叠；
+ *   - 顺带放宽「无侧边栏」文档页（如 support）的容器，保持视觉一致；
+ *   - 所有选择器带 `html` 前缀并重复类名：VitePress 默认样式是 scoped（带 `[data-v-xxx]`，
+ *     优先级 0,4,0），必须用 (0,4,1) 才稳定压过，不依赖 CSS 加载顺序。
+ */
+
+@media (min-width: 1600px) {
+  /*
+   * 只给「带侧边栏的文档页」放宽整体布局；首页（layout: home）保持 VitePress 默认 1440 布局，
+   * 避免 VPHero/VPFeatures（默认 max-width 1280）与 nav 的视觉宽度差被放大。
+   * 用 :has() 让变量只在这种页面生效；老浏览器不支持 :has 时退化为仅内容加宽（仍比 688 宽）。
+   */
+  html:root:has(.VPContent.has-sidebar) {
+    --vp-layout-max-width: min(100vw, 1880px);
+  }
+
+  html .VPDoc.has-aside .content-container.content-container {
+    max-width: 960px;
+  }
+
+  html .VPDoc:not(.has-sidebar) .container.container {
+    max-width: 1200px;
+  }
+
+  html .VPDoc:not(.has-sidebar) .content.content {
+    max-width: 960px;
+  }
+}
+
+@media (min-width: 1900px) {
+  html .VPDoc.has-aside .content-container.content-container {
+    max-width: 1040px;
+  }
+
+  html .VPDoc:not(.has-sidebar) .container.container {
+    max-width: 1320px;
+  }
+
+  html .VPDoc:not(.has-sidebar) .content.content {
+    max-width: 1040px;
+  }
+}

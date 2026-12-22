@@ -103,6 +103,22 @@ owner: docs
 - 状态要带「验证到哪」：`代码已落地，真机证据待补`，不要把「代码在」写成「已验证」。
 - 不要用 `::: details` 藏 2,000 字段落：折叠不改变信息结构；该拆就拆、该迁就迁。
 
+### 文档站交互增强（渲染层自动生效）
+
+`.vitepress/plugins/doc-interactions.ts` 在渲染层把现行文档里的错误码、请求头、术语和 ADR 引用自动变成 SFC 组件（源 markdown 不用逐处改写）；截图与 Mermaid 由主题统一增强。
+
+| 对象        | 自动行为                                                                                          | 手动写法 / 边界                                                              |
+| ----------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 截图        | `.vp-doc` 内的 `![]()` 与 `<img>` 点击放大，可缩放 / 拖拽 / 全屏；Esc 或遮罩关闭                  | 小图标、badge 自动跳过；链接内图片保留跳转；`data-no-zoom` / `.no-zoom` 退出 |
+| Mermaid     | 所有 `mermaid` 代码围栏自动带缩放 / 重置 / 复制 / 全屏工具栏；深浅主题切换重绘                    | 无需额外写法；复杂流程图优先用 Mermaid 并检查暗色主题                        |
+| 错误码      | 现行稳定内容中已登记的五位业务码：hover / focus / click 显示流程、名称、用户侧表现与矩阵链接      | 只认错误码目录已登记的码；豁免区或特例写 `<WErrorCode code="40117" />`       |
+| 请求头/术语 | 现行稳定内容中匹配到的请求头 / 响应头 / 术语自动 popover（方向、说明、相关链接）                  | 手动 `<WHeader name="X-Sign-Version" />`、`<WTerm id="aes-key" />`           |
+| ADR 引用    | 全站未链接的 `ADR 0055` / `ADR-0055` 自动变成跳转链接（title 带标题与状态）；范围链两端、并列逐项 | 已有 markdown 链接保持原样；手写 `<WAdrRef code="0055" />` 走兜底映射        |
+
+自动增强只在现行内容（`backend/`、`frontend/`、`shared/`、`flows/`、`errors/`、`testing/`、`monorepo/`、`start/`）生效；`archive/`、`plans/`、`reports/`、`industry-research/`、`roadmap/`、`adr/` 正文不自动包错误码 / 术语 / 头，但 ADR 引用链接全站生效。代码块、已有链接、标题、原始 HTML 与 URL 不处理；要停用一段自动增强，在正文独立一行写 `<!-- doc-interactions: off -->`（恢复用 `on`）；单个词原样显示可用 `<span v-pre>…</span>` 包住。
+
+错误码字典由 `@walnut/error-presentation` 现算：改码表后运行 `node_modules/.bin/jiti.cmd apps/docs/.vitepress/data/sync-error-catalog.ts` 并提交 `.vitepress/data/error-codes.ts`；流程映射在 `flows.ts`，术语 / 请求头字典在 `terms.ts` / `headers.ts`。改组件或样式后跑 `pnpm -C apps/docs types:check`、`pnpm -C apps/docs build`，并在浅色 / 深色下各点一遍。
+
 ## 七、唯一现行入口表 {#canonical-homes}
 
 同一个事实 / 规则 / 状态，只允许一个「家」；其它页只能一句结论 + 链接。
