@@ -96,7 +96,7 @@ flowchart TB
 - **CI 诊断**：E2E 只上传 5 样（junit / results.json / 脱敏 backend.log / stack.json / baseline.manifest.json）；trace、截图、HTML 报告留本机。
 - **验收 / 文档媒体**：截图、录屏、summary、脱敏日志；规范、命名、脱敏与保留期见 [证据与视频归档](/content/testing/evidence)。
 - **公开媒体索引**：[错误码总览](/content/errors/)、[流程总览](/content/flows/)、[四端基线截图图库](/content/monorepo/four-end-screenshot-gallery)、[四端演示视频](/content/monorepo/four-end-video-demos)。
-- **错误码行为与 UI 证据**：策略与三套端行为见 [错误码总览](/content/errors/)（`@walnut/error-presentation` 90 码策略表已接入三套端）；影像覆盖（68 个有 UI 生产码全部有截图）与未采集清单见 [影像归档](/content/errors/evidence)，未验项不写成已通过。
+- **错误码行为与 UI 证据**：策略与三套端行为见 [错误码总览](/content/errors/)（`@walnut/error-presentation` 90 码策略表已接入三套端）；影像覆盖与未采集清单见 [影像归档](/content/errors/evidence)：**Web 68/68 个 UI 生产码 docs 内嵌**；Desktop 逐码直采 0、miniapp 真采 6 码、mobile 5 码（UI 各缺 61，as-of `2026-12-22` / `eaf043240`），见 [四端证据缺口](/content/errors/evidence-native)；未验项不写成已通过。
 
 ## 当前边界与未验（诚实口径）
 

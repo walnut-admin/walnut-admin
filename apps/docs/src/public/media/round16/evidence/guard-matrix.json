@@ -1,0 +1,1458 @@
+{
+  "generatedAt": "2026-12-22T08:58:08.527Z",
+  "summary": {
+    "coreGuardFiles": 19,
+    "totalGuardFilesInServer": 34,
+    "extraGuardModulesListed": 12,
+    "branchesEnumerated": 120,
+    "branchesWithDocsVisual": 59,
+    "branchesMarkedGap": 98,
+    "branchesOnlyUnitOrApiNoDocs": 55,
+    "testAssets": {
+      "guardUnitSpecs": 39,
+      "guardMatrixApiSpec": {
+        "file": "apps/server/apps/api/test/api/platform/guard-matrix.api-spec.ts",
+        "tests": 47
+      },
+      "e2eGuardRelated": [
+        "risk/cap.spec.ts",
+        "risk/ip.spec.ts",
+        "risk/device.spec.ts",
+        "risk/auth-matrix.spec.ts",
+        "risk/sensitive-verify.spec.ts",
+        "risk/trust.spec.ts",
+        "risk/device-admin.spec.ts",
+        "journey/device-login.spec.ts",
+        "journey/force-quit.spec.ts",
+        "journey/lock.spec.ts",
+        "journey/mfa-totp-bind.spec.ts",
+        "journey/permission-visibility.spec.ts",
+        "journey/role-switch.spec.ts",
+        "journey/webauthn.spec.ts",
+        "journey/deleted-recover.spec.ts"
+      ]
+    }
+  },
+  "rows": [
+    {
+      "id": "ip",
+      "class": "WalnutAdminGuardIP",
+      "file": "apps/server/libs/guards/src/guards/ip.guard.ts",
+      "order": "1 (全局链首)",
+      "obligation": "IP 黑名单",
+      "tests": {
+        "unit": "ip.guard.spec.ts (12)",
+        "api": "guard-matrix.api-spec.ts: 临时/永久 40603 + G14 无 IpFree",
+        "e2e": "risk/ip.spec.ts U11/U12 (真实写策略 → 40603)"
+      },
+      "branches": [
+        {
+          "id": "ip.free",
+          "cond": "@IpFree",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit + api(G14)",
+          "docs": null,
+          "gap": false
+        },
+        {
+          "id": "ip.permanent",
+          "cond": "永久名单命中",
+          "result": "40603",
+          "code": 40603,
+          "evidence": "unit + api(guard-matrix) + e2e U11",
+          "docs": "docs: not-allowed-chain-ip / not-allowed?type=ip（injected 40603）；e2e 无截图",
+          "gap": "缺真实 Security/Policy 触发的 40603 截图/录屏"
+        },
+        {
+          "id": "ip.temp",
+          "cond": "Redis 临时名单命中（TTL）",
+          "result": "40603",
+          "code": 40603,
+          "evidence": "unit + api + e2e U12",
+          "docs": "同 40603；无独立证据",
+          "gap": true
+        },
+        {
+          "id": "ip.ttl-expiry",
+          "cond": "临时名单到期",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit only",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "ip.read-failed",
+          "cond": "永久名单缓存坏 JSON / 读失败",
+          "result": "50301 fail-closed",
+          "code": 50301,
+          "evidence": "unit only",
+          "docs": "50301 toast 注入图（非本分支）",
+          "gap": true
+        }
+      ]
+    },
+    {
+      "id": "security",
+      "class": "WalnutAdminGuardSecurity",
+      "file": "apps/server/libs/guards/src/guards/security.guard.ts",
+      "order": "2",
+      "obligation": "UA/名单/黑名单路径/第一方桌面 UA",
+      "tests": {
+        "unit": "security.guard.spec.ts (29)",
+        "api": "guard-matrix: 40604/40608/40609/40601/40602/40610 + 自动永久拉黑",
+        "e2e": "无独立 spec（真实 UA 路径仅 api 层）"
+      },
+      "branches": [
+        {
+          "id": "sec.postman",
+          "cond": "isPostman（dev-only 旁路）",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "sec.no-ua",
+          "cond": "无 User-Agent",
+          "result": "40604",
+          "code": 40604,
+          "evidence": "unit + api",
+          "docs": "not-allowed-chain-userAgent + not-allowed-userAgent 渲染（injected）",
+          "gap": "缺真实 40604 截图"
+        },
+        {
+          "id": "sec.blacklist-path",
+          "cond": "黑名单扫描路径",
+          "result": "40610 + 永久拉黑 realIp",
+          "code": 40610,
+          "evidence": "unit + api",
+          "docs": "toast-40610（index-only，未嵌 docs）+ not-allowed?type=path？（黑名单路径 → 40610 toast）",
+          "gap": true
+        },
+        {
+          "id": "sec.bot",
+          "cond": "isBot",
+          "result": "40608",
+          "code": 40608,
+          "evidence": "unit + api",
+          "docs": "not-allowed-chain-notAllowed（40608 注入）",
+          "gap": "非真实 UA 触发截图"
+        },
+        {
+          "id": "sec.desktop-ua",
+          "cond": "第一方桌面 UA @walnut/desktop/<semver>",
+          "result": "跳过 OS/浏览器白名单，放行",
+          "code": null,
+          "evidence": "unit (7) + 真实 Electron 登录 flow（round12 desktop / round5 D1–D5）",
+          "docs": "四端图库 D1–D5 / evidence desktop-shell；无独立标注此分支",
+          "gap": "无该分支的文档说明+证据"
+        },
+        {
+          "id": "sec.suspicious",
+          "cond": "isSuspicious（无 os/browser 可解析）",
+          "result": "40609",
+          "code": 40609,
+          "evidence": "unit + api",
+          "docs": "toast-40609（index-only）",
+          "gap": true
+        },
+        {
+          "id": "sec.os",
+          "cond": "OS 白名单不命中（含空名单/缺 os）",
+          "result": "40601",
+          "code": 40601,
+          "evidence": "unit + api",
+          "docs": "not-allowed-chain-os（injected）",
+          "gap": "缺真实 40601 触发截图"
+        },
+        {
+          "id": "sec.browser",
+          "cond": "浏览器白名单不命中（含裸 Electron/伪造 token）",
+          "result": "40602",
+          "code": 40602,
+          "evidence": "unit + api",
+          "docs": "not-allowed-chain-browser（injected）",
+          "gap": "缺真实 40602 截图"
+        },
+        {
+          "id": "sec.pass",
+          "cond": "全部通过",
+          "result": "放行",
+          "code": null,
+          "evidence": "api + e2e 全流程",
+          "docs": "四端登录 flow 图",
+          "gap": false
+        }
+      ]
+    },
+    {
+      "id": "device",
+      "class": "WalnutAdminGuardDevice",
+      "file": "apps/server/libs/guards/src/guards/device.guard.ts",
+      "order": "3",
+      "obligation": "设备身份（cookie 优先 / native header 受控回落）",
+      "tests": {
+        "unit": "device.guard.spec.ts (22) + device-id.spec.ts (12) + client-security-profile.spec.ts (9)",
+        "api": "guard-matrix: 缺/篡改 cookie 40605、封禁 40607、IP 变更 G8",
+        "e2e": "risk/device.spec.ts U1/U8/U8b；journey/device-login; 三端 flows"
+      },
+      "branches": [
+        {
+          "id": "dev.free",
+          "cond": "@DeviceFree",
+          "result": "放行（不写 device facts）",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "dev.not-required",
+          "cond": "端策略 require_device=false",
+          "result": "放行（已提供合法设备仍完整校验）",
+          "code": null,
+          "evidence": "unit (client-security-profile p1-7)",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "dev.missing",
+          "cond": "缺失/畸形 deviceId（非 d1_+32hex）",
+          "result": "40605",
+          "code": 40605,
+          "evidence": "unit + api + e2e U8",
+          "docs": "errors/evidence 40605 自愈失败图 + flows；三端 40605/40606/40607 图",
+          "gap": false
+        },
+        {
+          "id": "dev.postman",
+          "cond": "isPostman（dev-only）",
+          "result": "放行，verified=false",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "dev.db-miss",
+          "cond": "缓存 miss → DB 无行（90 天 purge）",
+          "result": "40605",
+          "code": 40605,
+          "evidence": "unit + api",
+          "docs": "40605 图（同）+ capture-log",
+          "gap": false
+        },
+        {
+          "id": "dev.banned",
+          "cond": "device.banned=true",
+          "result": "40607",
+          "code": 40607,
+          "evidence": "unit + api + 三端真采",
+          "docs": "flows/device-banned 三端 4 步（docs 已嵌）",
+          "gap": false
+        },
+        {
+          "id": "dev.locked",
+          "cond": "device.locked=true",
+          "result": "40606",
+          "code": 40606,
+          "evidence": "unit + api + 三端真采",
+          "docs": "flows/device-locked 三端 3 步（docs 已嵌）",
+          "gap": false
+        },
+        {
+          "id": "dev.ip-change",
+          "cond": "currentIp 变化",
+          "result": "回写 IP 后继续判定",
+          "code": null,
+          "evidence": "unit + api G8",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "dev.cookie-renew",
+          "cond": "滑动续期窗口空",
+          "result": "重发 DEVICE_ID cookie（仅校验通过）",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        }
+      ]
+    },
+    {
+      "id": "risk",
+      "class": "WalnutAdminGuardRisk",
+      "file": "apps/server/libs/guards/src/guards/risk.guard.ts",
+      "order": "4 (pre-auth) / 8 (post-auth)",
+      "obligation": "风控评分（只评估，不拦截；CAP 消费）",
+      "tests": {
+        "unit": "risk.guard.spec.ts (8) + risk.guard.device-source (3) + risk.guard.identifier (8) + risk.sensitivity (13)",
+        "api": "guard-matrix B2 降级分级",
+        "e2e": "risk/cap.spec.ts U13/U13b（真实 40116/40111）；risk/auth-matrix"
+      },
+      "branches": [
+        {
+          "id": "risk.pre",
+          "cond": "pre-auth 有 deviceId 评估",
+          "result": "写 request.risk → 交 CAP",
+          "code": null,
+          "evidence": "unit + e2e",
+          "docs": "40116/40117 截图（CAP 消费端）",
+          "gap": false
+        },
+        {
+          "id": "risk.post",
+          "cond": "post-auth 合并 pre+post",
+          "result": "写 request.risk",
+          "code": null,
+          "evidence": "unit + e2e",
+          "docs": "四端登录 flow",
+          "gap": false
+        },
+        {
+          "id": "risk.no-device-sensitive",
+          "cond": "无 deviceId + 敏感端点",
+          "result": "40667",
+          "code": 40667,
+          "evidence": "unit + api B2",
+          "docs": "toast-40667（index-only，未嵌 docs）",
+          "gap": true
+        },
+        {
+          "id": "risk.no-device-open",
+          "cond": "无 deviceId + 非敏感端点",
+          "result": "放行 + meta.riskDegraded=no-device-id",
+          "code": null,
+          "evidence": "unit + api B2",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "risk.error-sensitive",
+          "cond": "评估异常 + 敏感端点",
+          "result": "40667",
+          "code": 40667,
+          "evidence": "unit",
+          "docs": "同 40667",
+          "gap": true
+        },
+        {
+          "id": "risk.error-open",
+          "cond": "评估异常 + 非敏感端点",
+          "result": "放行 + riskDegraded=risk-evaluation-failed",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "risk.http-exception",
+          "cond": "受控 HttpException（如 40666）",
+          "result": "原样抛出（不吞）",
+          "code": 40666,
+          "evidence": "unit only",
+          "docs": "40666 仅 console / drill-only",
+          "gap": "40666 无生产 throw（不需要 UI 证据）"
+        },
+        {
+          "id": "risk.high",
+          "cond": "高风险 → recommendation.shouldChallenge",
+          "result": "由 CAP 抛 40116/40117",
+          "code": "40116/40117",
+          "evidence": "unit + e2e",
+          "docs": "40116/40117 截图",
+          "gap": false
+        }
+      ]
+    },
+    {
+      "id": "cap",
+      "class": "WalnutAdminGuardCap",
+      "file": "apps/server/libs/guards/src/guards/cap.guard.ts",
+      "order": "5 (pre-auth) / 9 (post-auth)",
+      "obligation": "CAP 人机验证（cookie → X-Cap-Token 回落；ACE）",
+      "tests": {
+        "unit": "cap.guard.spec.ts (35) + cap.guard.k3.spec.ts (18)",
+        "api": "guard-matrix: 40116/40117/40111/40116 伪造 cookie",
+        "e2e": "risk/cap.spec.ts U13/U13b; journey; 四端登录"
+      },
+      "branches": [
+        {
+          "id": "cap.free",
+          "cond": "@CapFree / native 已核实会话",
+          "result": "跳过",
+          "code": null,
+          "evidence": "unit k3",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "cap.optional",
+          "cond": "策略 require_cap=false",
+          "result": "跳过",
+          "code": null,
+          "evidence": "unit (client-security-profile p1-7)",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "cap.risk-missing-sensitive",
+          "cond": "Risk 无 decision + 敏感端点",
+          "result": "40667",
+          "code": 40667,
+          "evidence": "unit",
+          "docs": "toast-40667（index-only）",
+          "gap": true
+        },
+        {
+          "id": "cap.risk-missing-open",
+          "cond": "Risk 无 decision + 非敏感",
+          "result": "放行 + riskDegraded",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "cap.no-token-challenge",
+          "cond": "无/坏签名 CAP token + shouldChallenge=true",
+          "result": "40116",
+          "code": 40116,
+          "evidence": "unit + api + e2e U13",
+          "docs": "40116 CAP 弹窗截图（真采 real）",
+          "gap": false
+        },
+        {
+          "id": "cap.no-token-refresh",
+          "cond": "无/坏签名 CAP token + shouldChallenge=false",
+          "result": "40117",
+          "code": 40117,
+          "evidence": "unit + api + e2e",
+          "docs": "40117 回退弹窗截图（real 触发）",
+          "gap": false
+        },
+        {
+          "id": "cap.malformed",
+          "cond": "token 形态非 cap.js",
+          "result": "40111",
+          "code": 40111,
+          "evidence": "unit + api + e2e U13b",
+          "docs": "40111 /not-allowed 渲染 + probe 真实验签",
+          "gap": "40111 真实 40111 无独立截图（仅页面渲染/probe）"
+        },
+        {
+          "id": "cap.invalid",
+          "cond": "真验失败 / 设施故障 + shouldChallenge",
+          "result": "40116 / 40117",
+          "code": "40116/40117",
+          "evidence": "unit + api",
+          "docs": "同上",
+          "gap": false
+        },
+        {
+          "id": "cap.header-fallback",
+          "cond": "X-Cap-Token header 回落（ADR 0044，能力+设备可信）",
+          "result": "接受并真验",
+          "code": null,
+          "evidence": "unit (many) + native round12 e2e",
+          "docs": null,
+          "gap": "native CAP header 通道无 docs 证据"
+        },
+        {
+          "id": "cap.native-silent",
+          "cond": "native 40116/40117 自动求解（无可见弹层）",
+          "result": "静默",
+          "code": "40116/40117",
+          "evidence": "unit + e2e round12 (v3 prefer)",
+          "docs": "未采集清单已声明",
+          "gap": "缺 native 网络序列（可录屏/网络证据）"
+        }
+      ]
+    },
+    {
+      "id": "realm",
+      "class": "WalnutAdminGuardRealm",
+      "file": "apps/server/libs/guards/src/guards/realm.guard.ts",
+      "order": "7",
+      "obligation": "realm/clientType 准入 + 入口白名单",
+      "tests": {
+        "unit": "realm.guard.spec.ts (38) + realm.guard.entry.http.spec.ts (13)",
+        "api": "guard-matrix 部分（40122）+ miniapp-policy-center.server-e2e",
+        "e2e": "无独立 realm spec（真实 40122 浏览器路径未触发：gallery 注记）"
+      },
+      "branches": [
+        {
+          "id": "realm.non-http",
+          "cond": "非 HTTP 上下文",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "realm.no-context",
+          "cond": "无 auth context（observe）",
+          "result": "放行 + would_deny(40101)",
+          "code": 40101,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "realm.malformed",
+          "cond": "非法 clientType 声明",
+          "result": "40099",
+          "code": 40099,
+          "evidence": "unit + api",
+          "docs": "toast-40099 / v3 40099 真图（不同分支）",
+          "gap": true
+        },
+        {
+          "id": "realm.entry-deny",
+          "cond": "匿名 @AuthFlow(login) 入口不允许该端 / 端策略停用",
+          "result": "40122",
+          "code": 40122,
+          "evidence": "unit + api + server-e2e",
+          "docs": "round5 web-40122-toast（injected，legacy）；docs 注记真实浏览器路径未触发",
+          "gap": "缺真实 40122 拒绝链截图/录屏"
+        },
+        {
+          "id": "realm.access-deny",
+          "cond": "已认证跨 realm / 跨 clientType / default-deny 缺元数据",
+          "result": "40122",
+          "code": 40122,
+          "evidence": "unit",
+          "docs": "同 40122",
+          "gap": true
+        },
+        {
+          "id": "realm.mismatch",
+          "cond": "身份不一致（AT ct / realm 与 session）",
+          "result": "40121",
+          "code": 40121,
+          "evidence": "unit + jwt-guard?",
+          "docs": "40121 login-notice（injected + 真 socket）",
+          "gap": "缺真实 40121 触发截图（已有 banner 真图）"
+        },
+        {
+          "id": "realm.observe",
+          "cond": "observe 模式只记录 would_deny",
+          "result": "放行 + metrics",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "realm.default-deny",
+          "cond": "default-deny 模式缺元数据已认证",
+          "result": "40122",
+          "code": 40122,
+          "evidence": "unit + server-e2e 5 模式",
+          "docs": null,
+          "gap": true
+        }
+      ]
+    },
+    {
+      "id": "jwt",
+      "class": "JwtAccessGuard",
+      "file": "apps/server/libs/auth/src/modules/jwt/jwt-access.guard.ts",
+      "order": "6 (由 AuthGuard 顺序，JWT 层)",
+      "obligation": "AT 验签 + 会话键校验 + 40120/40121/40123 语义保留",
+      "tests": {
+        "unit": "auth 模块测试（jwt 相关）",
+        "api": "guard-matrix: AT 过期/篡改/alg=none/ghost AT/跨设备重放/吊销；jwt-guard.api-spec",
+        "e2e": "round12 v3-full；round13 auth-setup"
+      },
+      "branches": [
+        {
+          "id": "jwt.public",
+          "cond": "@JwtFree/@Public",
+          "result": "跳过",
+          "code": null,
+          "evidence": "api",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "jwt.optional",
+          "cond": "@JwtOptional 无 token",
+          "result": "返回 null（匿名）",
+          "code": null,
+          "evidence": "api",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "jwt.expired-or-invalid",
+          "cond": "AT 过期 / 签名错 / alg=none / 会话键缺失",
+          "result": "40101",
+          "code": 40101,
+          "evidence": "api guard-matrix",
+          "docs": "index-only probe（40101 无 docs 图）；网络证据",
+          "gap": "无 docs 嵌入（仅 index/probe）"
+        },
+        {
+          "id": "jwt.stale",
+          "cond": "authzVersion 落后",
+          "result": "40120",
+          "code": 40120,
+          "evidence": "api/probe v3",
+          "docs": "probe（index-only）",
+          "gap": true
+        },
+        {
+          "id": "jwt.mismatch",
+          "cond": "ct/realm 与会话不一致",
+          "result": "40121",
+          "code": 40121,
+          "evidence": "api",
+          "docs": "40121 banner（injected）",
+          "gap": true
+        },
+        {
+          "id": "jwt.not-allowed",
+          "cond": "入口不允许该 clientType",
+          "result": "40122",
+          "code": 40122,
+          "evidence": "api",
+          "docs": "同 40122",
+          "gap": true
+        },
+        {
+          "id": "jwt.absolute-expired",
+          "cond": "会话绝对过期",
+          "result": "40123",
+          "code": 40123,
+          "evidence": "api",
+          "docs": "40123 banner（injected）",
+          "gap": true
+        }
+      ]
+    },
+    {
+      "id": "mfa",
+      "class": "WalnutAdminGuardMFA",
+      "file": "apps/server/libs/guards/src/guards/mfa.guard.ts",
+      "order": "10",
+      "obligation": "MFA 已绑定/已验证（setup 闸门 + payload 信任位 + 设备/sid 缓存）",
+      "tests": {
+        "unit": "mfa.guard.spec.ts (30)",
+        "api": "guard-matrix: 40114/40115/payload 短路/设备缓存",
+        "e2e": "risk/auth-matrix M1–M6; journey/mfa-totp-bind"
+      },
+      "branches": [
+        {
+          "id": "mfa.free",
+          "cond": "@MFAFree",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "mfa.anon",
+          "cond": "未登录",
+          "result": "放行（交 JWT）",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "mfa.visitor",
+          "cond": "visitor 豁免（effective 角色）",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "mfa.policy-fail",
+          "cond": "策略读失败 / 端口缺失",
+          "result": "fail-closed → 40114/40115",
+          "code": "40114/40115",
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "mfa.not-setup",
+          "cond": "mfa_setup=false",
+          "result": "40114",
+          "code": 40114,
+          "evidence": "unit + api + e2e M1",
+          "docs": "Web 40114 /mfa-required 截图；native 40114 未采",
+          "gap": "native 40114 未采（docs 已声明）"
+        },
+        {
+          "id": "mfa.unverified",
+          "cond": "已 setup 未验证（payload/cache 均无）",
+          "result": "40115",
+          "code": 40115,
+          "evidence": "unit + api + e2e M2",
+          "docs": "三端 40115 截图（Web / miniapp / mobile）",
+          "gap": false
+        },
+        {
+          "id": "mfa.payload-trust",
+          "cond": "payload.mfaVerified=true",
+          "result": "放行（不查缓存）",
+          "code": null,
+          "evidence": "unit + api G12",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "mfa.cache",
+          "cond": "设备+sid 级 verified 缓存命中",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit + api",
+          "docs": null,
+          "gap": true
+        }
+      ]
+    },
+    {
+      "id": "sign",
+      "class": "WalnutAdminGuardSign",
+      "file": "apps/server/libs/guards/src/guards/sign.guard.ts",
+      "order": "11",
+      "obligation": "请求签 v3-only（版本门 → v3/v3-pre 分派 → 重签/自愈语义）",
+      "tests": {
+        "unit": "sign.guard.spec.ts (17) + sign-v3*.verifier 等",
+        "api": "guard-matrix: 40112/40113/40126; probe-v3-errors 35 场景; round14-v3 e2e",
+        "e2e": "journey + media/round14-media-v3.spec.ts（真实 v3 自愈/失败面）"
+      },
+      "branches": [
+        {
+          "id": "sign.free",
+          "cond": "@SignFree / 策略 require_sign=false / @NativePreAuth 登录入口免签",
+          "result": "跳过",
+          "code": null,
+          "evidence": "unit + server-e2e",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "sign.bad-version",
+          "cond": "X-Sign-Version 缺/2/未知",
+          "result": "40112",
+          "code": 40112,
+          "evidence": "unit + api + probe",
+          "docs": "probe 链接（index-only；无 docs 嵌入）",
+          "gap": "文档未内嵌 40112 证据"
+        },
+        {
+          "id": "sign.v3-ok",
+          "cond": "已认证 v3 sk1 验签通过",
+          "result": "放行 + 挂 request.sign",
+          "code": null,
+          "evidence": "unit + e2e round14-v3",
+          "docs": "v3 login flow 图",
+          "gap": false
+        },
+        {
+          "id": "sign.v3-missing-key",
+          "cond": "会话无 sk1 / 请求缺 sk1",
+          "result": "40125 no_session_key",
+          "code": 40125,
+          "evidence": "unit + probe + e2e F-V3-1",
+          "docs": "v3-heal-network（index-only）+ 旧图（index-only）",
+          "gap": "文档未内嵌 40125 证据"
+        },
+        {
+          "id": "sign.v3-invalid",
+          "cond": "签名/信封/nonce/kid 无效",
+          "result": "40126",
+          "code": 40126,
+          "evidence": "unit + probe + e2e",
+          "docs": "v3-heal-network（index-only）",
+          "gap": "文档未内嵌 40126 证据"
+        },
+        {
+          "id": "sign.v3-revoked",
+          "cond": "key_state_revoked / 登记冲突",
+          "result": "40127",
+          "code": 40127,
+          "evidence": "unit + probe + e2e",
+          "docs": "40127-key-state-revoked-real.png 已嵌 + banner",
+          "gap": false
+        },
+        {
+          "id": "sign.v3-time",
+          "cond": "时间戳越窗",
+          "result": "40113",
+          "code": 40113,
+          "evidence": "unit + api + probe",
+          "docs": "v3-heal-network（index-only）",
+          "gap": "文档未内嵌 40113 证据"
+        },
+        {
+          "id": "sign.v3-challenge",
+          "cond": "注册 challenge 无效",
+          "result": "40128",
+          "code": 40128,
+          "evidence": "unit + probe + e2e",
+          "docs": "40128-challenge-invalid-real.png 已嵌",
+          "gap": false
+        },
+        {
+          "id": "sign.preauth",
+          "cond": "未登录 v3-pre（pk1）",
+          "result": "40125 preauth_key_required / 40126 preauth_* / 40113",
+          "code": "40125/40126/40113",
+          "evidence": "unit + probe",
+          "docs": "preauth-heal-network（index-only）",
+          "gap": "文档未内嵌"
+        },
+        {
+          "id": "sign.mfa-pending",
+          "cond": "MFA-pending 已认证允许 v3-pre（服务端状态）",
+          "result": "通过 / 40126",
+          "code": 40126,
+          "evidence": "unit (mfa-pending 10) + sign.guard",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "sign.native-v3",
+          "cond": "native v3-only 真端",
+          "result": "—",
+          "code": null,
+          "evidence": "round12 v3 prefer 部分（miniapp 1 v3 req / mobile 0 v3 req）；v3-only 未跑",
+          "docs": "未采集清单已声明",
+          "gap": "native v3-only 证据缺失（可录屏）"
+        }
+      ]
+    },
+    {
+      "id": "lock",
+      "class": "WalnutAdminGuardLock",
+      "file": "apps/server/libs/guards/src/guards/lock.guard.ts",
+      "order": "12",
+      "obligation": "用户-设备锁 40118",
+      "tests": {
+        "unit": "lock.guard.spec.ts (13)",
+        "api": "guard-matrix: lock→40118→unlock; G5 冷缓存/跨设备",
+        "e2e": "journey/lock.spec.ts (J1–J4)"
+      },
+      "branches": [
+        {
+          "id": "lock.free",
+          "cond": "@LockFree",
+          "result": "跳过",
+          "code": null,
+          "evidence": "unit + api",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "lock.no-user",
+          "cond": "未登录 / 无 user",
+          "result": "跳过",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "lock.no-device",
+          "cond": "无 deviceId（isNil）",
+          "result": "跳过",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "lock.hit-locked",
+          "cond": "缓存命中 locked=true",
+          "result": "40118",
+          "code": 40118,
+          "evidence": "unit + api + e2e J1",
+          "docs": "三端 40118 截图（Web /lock；miniapp/mobile account-locked）",
+          "gap": false
+        },
+        {
+          "id": "lock.miss-db-locked",
+          "cond": "缓存 miss → DB locked=true（含双检）",
+          "result": "40118",
+          "code": 40118,
+          "evidence": "unit + api G5",
+          "docs": "同 40118 图（真实 LockGuard 触发）",
+          "gap": false
+        },
+        {
+          "id": "lock.unlocked",
+          "cond": "未锁",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit + api",
+          "docs": "三端登录 flow",
+          "gap": false
+        }
+      ]
+    },
+    {
+      "id": "throttler",
+      "class": "WalnutAdminGuardThrottler",
+      "file": "apps/server/libs/guards/src/guards/throttler.guard.ts",
+      "order": "13",
+      "obligation": "全局限流（42900）",
+      "tests": {
+        "unit": "throttler.guard.spec.ts (7)",
+        "api": "guard-matrix? 42900 由 probe device/initial 第5次",
+        "e2e": "无独立 429 截图"
+      },
+      "branches": [
+        {
+          "id": "throttle.limit",
+          "cond": "超限",
+          "result": "42900（ThrottlerException 映射）",
+          "code": 42900,
+          "evidence": "api/probe（42900 真实 device/initial 第5次）+ unit",
+          "docs": "not-allowed-tooManyRequests 页面渲染 + v3 probe 文本",
+          "gap": "缺真实 42900 触发截图"
+        },
+        {
+          "id": "throttle.dynamic",
+          "cond": "动态 limit/ttl 覆盖",
+          "result": "按 service 值",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "throttle.pass",
+          "cond": "未超限",
+          "result": "放行",
+          "code": null,
+          "evidence": "e2e 全流程",
+          "docs": "全流程",
+          "gap": false
+        }
+      ]
+    },
+    {
+      "id": "authorization",
+      "class": "WalnutAdminGuardAuthorization",
+      "file": "apps/server/libs/guards/src/guards/authorization.guard.ts",
+      "order": "14 (末位)",
+      "obligation": "@HasRole / @HasPermission / @VisitorDeny 唯一执行点",
+      "tests": {
+        "unit": "authorization.guard.spec.ts (11)",
+        "api": "多 API spec; guard-matrix",
+        "e2e": "journey/permission-visibility (J7/J7b); role-switch (J8)"
+      },
+      "branches": [
+        {
+          "id": "authz.public",
+          "cond": "@Public",
+          "result": "跳过资源授权",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "authz.no-metadata",
+          "cond": "无 @HasRole/@HasPermission",
+          "result": "放行（default-deny 归 RealmGuard）",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "authz.visitor-only",
+          "cond": "@VisitorDeny + visitor-only",
+          "result": "40105",
+          "code": 40105,
+          "evidence": "unit",
+          "docs": "toast-40105（injected）",
+          "gap": true
+        },
+        {
+          "id": "authz.role",
+          "cond": "角色门失败",
+          "result": "40106",
+          "code": 40106,
+          "evidence": "unit + e2e J8",
+          "docs": "toast-40106（injected）",
+          "gap": "缺真实 40106 截图"
+        },
+        {
+          "id": "authz.permission",
+          "cond": "权限门失败",
+          "result": "40105",
+          "code": 40105,
+          "evidence": "unit + e2e J7",
+          "docs": "toast-40105（injected）",
+          "gap": "缺真实 40105 截图"
+        },
+        {
+          "id": "authz.dynamic-skip",
+          "cond": "@DynamicAuthorization 跳过静态 PERMISSION",
+          "result": "放行给动态 guard",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        }
+      ]
+    },
+    {
+      "id": "permission",
+      "class": "WalnutAdminGuardPermission",
+      "file": "apps/server/libs/guards/src/guards/permission.guard.ts",
+      "order": "资源门内（Permission）",
+      "obligation": "权限串 AND/OR/通配符/*/visitor 只读白名单",
+      "tests": {
+        "unit": "permission.guard.spec.ts (9)",
+        "api": "多个 API spec",
+        "e2e": "journey/permission-visibility (J7/J7b)"
+      },
+      "branches": [
+        {
+          "id": "perm.no-metadata",
+          "cond": "direct UseGuards 无元数据",
+          "result": "40105 fail-closed",
+          "code": 40105,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "perm.root",
+          "cond": "effective root（COMBINE/SWITCH）",
+          "result": "短路放行",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "perm.visitor",
+          "cond": "effective SWITCH + visitor（非只读后缀/无授予）",
+          "result": "40105",
+          "code": 40105,
+          "evidence": "unit + e2e J7",
+          "docs": "toast-40105（injected）",
+          "gap": "缺真实截图"
+        },
+        {
+          "id": "perm.match",
+          "cond": "精确/通配符/AND/OR 不匹配",
+          "result": "40105",
+          "code": 40105,
+          "evidence": "unit + e2e J7b",
+          "docs": "toast-40105（injected）",
+          "gap": true
+        },
+        {
+          "id": "perm.fail-closed",
+          "cond": "memo 失败 / 端口异常",
+          "result": "40105",
+          "code": 40105,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        }
+      ]
+    },
+    {
+      "id": "roles",
+      "class": "WalnutAdminGuardRole",
+      "file": "apps/server/libs/guards/src/guards/roles.guard.ts",
+      "order": "资源门内（Role）",
+      "obligation": "角色 AND/OR + SWITCH/COMBINE + root + visitor",
+      "tests": {
+        "unit": "roles.guard.spec.ts (14)",
+        "api": "多个 API spec",
+        "e2e": "journey/role-switch (J8)"
+      },
+      "branches": [
+        {
+          "id": "role.no-metadata",
+          "cond": "无元数据 / 空数组 / 缺省 mode",
+          "result": "40106 fail-closed",
+          "code": 40106,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "role.root",
+          "cond": "effective root",
+          "result": "短路放行",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "role.switch-visitor",
+          "cond": "SWITCH + visitor",
+          "result": "40106",
+          "code": 40106,
+          "evidence": "unit",
+          "docs": "toast-40106（injected）",
+          "gap": true
+        },
+        {
+          "id": "role.and-switch",
+          "cond": "AND + SWITCH / 缺角色",
+          "result": "40106",
+          "code": 40106,
+          "evidence": "unit + e2e",
+          "docs": "toast-40106",
+          "gap": true
+        },
+        {
+          "id": "role.fail-closed",
+          "cond": "memo 失败 / 端口异常",
+          "result": "40106",
+          "code": 40106,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        }
+      ]
+    },
+    {
+      "id": "visitor",
+      "class": "WalnutAdminGuardVisitorDeny",
+      "file": "apps/server/libs/guards/src/guards/visitor.guard.ts",
+      "order": "资源门前（legacy 方法级）",
+      "obligation": "菜单树等 @VisitorDeny 拒绝",
+      "tests": {
+        "unit": "visitor.guard.spec.ts (7)",
+        "api": "menu api specs",
+        "e2e": "无专门 visitor E2E"
+      },
+      "branches": [
+        {
+          "id": "visitor.anon",
+          "cond": "未登录",
+          "result": "放行（交 JWT）",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "visitor.only",
+          "cond": "effective visitor-only（SWITCH visitor / COMBINE 仅 visitor）",
+          "result": "40105",
+          "code": 40105,
+          "evidence": "unit",
+          "docs": "toast-40105（injected）",
+          "gap": "缺真实 visitor 菜单树 40105 截图"
+        },
+        {
+          "id": "visitor.fail-closed",
+          "cond": "端口异常 / memo 失败",
+          "result": "40105",
+          "code": 40105,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        }
+      ]
+    },
+    {
+      "id": "sensitive",
+      "class": "WalnutAdminGuardSensitive",
+      "file": "apps/server/libs/guards/src/guards/sensitive.guard.ts",
+      "order": "方法级（40119）",
+      "obligation": "高敏操作 step-up（一次性 X-Sign-Ticket / reauthOperation 等值）",
+      "tests": {
+        "unit": "sensitive.guard.spec.ts (10) + sensitive-step-up.spec.ts (10)",
+        "api": "sensitive API specs; guard-matrix?",
+        "e2e": "risk/sensitive-verify.spec.ts S1/S2（真实 40119 弹窗重放）"
+      },
+      "branches": [
+        {
+          "id": "sens.no-meta",
+          "cond": "无 @RequireSensitive 元数据",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "sens.anon",
+          "cond": "未登录",
+          "result": "40101",
+          "code": 40101,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "sens.no-ticket",
+          "cond": "缺/过期/重放/绑定不符 ticket",
+          "result": "40119 + challenge meta",
+          "code": 40119,
+          "evidence": "unit + e2e S1/S2",
+          "docs": "Web VerifyAuth 弹窗 + miniapp step-up 截图（真采）",
+          "gap": "mobile 40119 未采（无 UI 入口，docs 已声明）"
+        },
+        {
+          "id": "sens.reauth-op",
+          "cond": "reauthOperation + 无可用 step-up 方式 + 有效 reauth ticket",
+          "result": "放行（不消费 ticket）",
+          "code": null,
+          "evidence": "unit + api",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "sens.reauth-invalid",
+          "cond": "reauth 无效 + 无可用方式",
+          "result": "40000 noVerifyMethodAvailable",
+          "code": 40000,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "sens.reauth-invalid2",
+          "cond": "reauth 无效 + 有可用方式",
+          "result": "回落 40119",
+          "code": 40119,
+          "evidence": "unit",
+          "docs": "Web 40119 图",
+          "gap": false
+        }
+      ]
+    },
+    {
+      "id": "sensitive-target",
+      "class": "WalnutAdminGuardSensitiveTarget",
+      "file": "apps/server/libs/guards/src/guards/sensitive-target.guard.ts",
+      "order": "方法级（root 操作受保护目标）",
+      "obligation": "root 对受保护目标（非本人）禁用/重置等强制 step-up",
+      "tests": {
+        "unit": "sensitive-target.guard.spec.ts (15)",
+        "api": "无专门 api？",
+        "e2e": "无 E2E"
+      },
+      "branches": [
+        {
+          "id": "st.no-meta",
+          "cond": "无元数据",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "st.anon",
+          "cond": "无登录用户",
+          "result": "40101",
+          "code": 40101,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "st.only-disabling",
+          "cond": "onlyWhenDisabling 且 status != false",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "st.self-or-nonroot-or-normal",
+          "cond": "无目标 / 自操作 / 非 root / 非受保护目标",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "st.root-protected",
+          "cond": "root + 受保护目标 + 无/坏 ticket",
+          "result": "40119 + meta challenge",
+          "code": 40119,
+          "evidence": "unit only",
+          "docs": "无（docs 无此分支）",
+          "gap": "完全无 docs/API/E2E 证据（仅单测 15）"
+        },
+        {
+          "id": "st.pass",
+          "cond": "有效 X-Sign-Ticket 消费成功",
+          "result": "放行 + 审计",
+          "code": null,
+          "evidence": "unit only",
+          "docs": null,
+          "gap": true
+        }
+      ]
+    },
+    {
+      "id": "functional",
+      "class": "WalnutAdminGuardFunctional",
+      "file": "apps/server/libs/guards/src/guards/functional.guard.ts",
+      "order": "端点级（功能开关）",
+      "obligation": "功能开关（app.auth.* 迁移键 fail-closed）",
+      "tests": {
+        "unit": "functional.guard.spec.ts (18)",
+        "api": "guard-matrix: 50301 (opaque/google 部分对象/子开关)",
+        "e2e": "无独立 50301 截图"
+      },
+      "branches": [
+        {
+          "id": "func.off",
+          "cond": "开关=0 / 缺失 / 坏形状（迁移键）",
+          "result": "50301",
+          "code": 50301,
+          "evidence": "unit + api",
+          "docs": "toast-50301（index-only）+ 40605 图内噪声",
+          "gap": "缺真实 50301 截图"
+        },
+        {
+          "id": "func.generic",
+          "cond": "通用前端键缺省/坏 JSON",
+          "result": "放行（历史口径）",
+          "code": null,
+          "evidence": "unit",
+          "docs": null,
+          "gap": true
+        },
+        {
+          "id": "func.on",
+          "cond": "开关=1 且形状合法",
+          "result": "放行",
+          "code": null,
+          "evidence": "unit + api + e2e 登录",
+          "docs": "登录 flow",
+          "gap": false
+        }
+      ]
+    },
+    {
+      "id": "env",
+      "class": "WalnutAdminGuardDevOnly",
+      "file": "apps/server/libs/guards/src/guards/env.guard.ts",
+      "order": "端点级（@WalnutAdminDecoratorDevOnly）",
+      "obligation": "仅 dev 暴露",
+      "tests": {
+        "unit": "无独立 spec",
+        "api": "—",
+        "e2e": "—"
+      },
+      "branches": [
+        {
+          "id": "env.prod",
+          "cond": "非 dev",
+          "result": "返回 false（403 由框架）",
+          "code": null,
+          "evidence": "none",
+          "docs": null,
+          "gap": "无测试/无文档（dev-only 非用户面）"
+        },
+        {
+          "id": "env.dev",
+          "cond": "dev",
+          "result": "放行",
+          "code": null,
+          "evidence": "none",
+          "docs": null,
+          "gap": true
+        }
+      ]
+    }
+  ],
+  "extraGuards": [
+    {
+      "class": "AuthRequestOriginGuard",
+      "file": "apps/server/apps/api/src/modules/auth/auth-request-origin.guard.ts",
+      "codes": ["40000"],
+      "note": "refresh/signout CSRF Origin 校验；verified native 豁免、loopback 反代信号、allowOrigins；无 docs 视觉证据；单测 auth-request-origin.guard.spec"
+    },
+    {
+      "class": "AuthOpaqueClientTypeGuard",
+      "file": "apps/server/apps/api/src/modules/auth/modules/opaque/opaque.client-type.guard.ts",
+      "codes": ["40122"],
+      "note": "OPAQUE 载体能力闸；无独立视觉证据"
+    },
+    {
+      "class": "AuthOpaqueLoginThrottleGuard",
+      "file": "apps/server/apps/api/src/modules/auth/modules/opaque/user/opaque.user.login-throttle.guard.ts",
+      "codes": ["42901"],
+      "note": "OPAQUE 登录 identifier+IP 专用限流 → 42901（区别于全局 42900）；无 docs 截图；单测?"
+    },
+    {
+      "class": "JwtAccessGuard",
+      "file": "apps/server/libs/auth/src/modules/jwt/jwt-access.guard.ts",
+      "codes": ["40101", "40120", "40121", "40122", "40123"],
+      "note": "已并入 core guards jwt 行"
+    },
+    {
+      "class": "JwtRefreshGuard",
+      "file": "apps/server/apps/api/src/modules/auth/modules/refresh/refresh.guard.ts",
+      "codes": ["40102"],
+      "note": "RT 三通道（cookie/header/body）；40102；e2e round12/13"
+    },
+    {
+      "class": "AuthRefreshEntryGuard",
+      "file": "apps/server/libs/auth/src/modules/refresh/refresh-entry.guard.ts",
+      "codes": ["40102", "40123", "40124"],
+      "note": "MFA verify 端点事务外 RT 入口闸；40124 reuse / 40123 absolute；单测+API"
+    },
+    {
+      "class": "OtpThrottleGuard",
+      "file": "apps/server/libs/auth/src/modules/otp/guard/otp-throttle.guard.ts",
+      "codes": ["40099"],
+      "note": "OTP 发送限流；单测"
+    },
+    {
+      "class": "OtpFunctionalGuard / OtpSendFunctionalGuard",
+      "file": "apps/server/libs/auth/src/modules/otp/guard/otp-functional.guard.ts",
+      "codes": ["50301"],
+      "note": "OTP 开关 → 50301；无 docs 视觉"
+    },
+    {
+      "class": "SysUserMfaTotpStatusGuard",
+      "file": "apps/server/apps/api/src/modules/system/identity/mfa/totp-status.guard.ts",
+      "codes": ["40105", "40115"],
+      "note": "app realm 自助 vs admin realm 权限；单测"
+    },
+    {
+      "class": "AppKeyCurrentGuard",
+      "file": "apps/server/libs/app-domain/src/key/key.current.guard.ts",
+      "codes": ["40105"],
+      "note": "AppKey 动态授权（RSA_PAIR）；无 docs 视觉"
+    },
+    {
+      "class": "OAuth 守卫（github/gitee/google）",
+      "file": "apps/server/apps/api/src/modules/auth/modules/oauth/{github,gitee}/…; google/google.guard.ts",
+      "codes": ["40000", "40122", "40107"],
+      "note": "OAuth 回调守卫；docs 未采 OAuth 成功回调"
+    },
+    {
+      "class": "AuthOpaqueUserGuard / OtpGuard / opacity user guard",
+      "file": "apps/server/apps/api/src/modules/auth/modules/opaque/user/opaque.user.guard.ts; otp/otp.guard.ts",
+      "codes": [],
+      "note": "passport strategy 包装（13L）"
+    }
+  ]
+}

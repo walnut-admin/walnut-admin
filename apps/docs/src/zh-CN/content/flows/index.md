@@ -96,7 +96,8 @@ flowchart TD
 
 ## 证据覆盖与未采集（如实口径）
 
-- **已采影像**：共 **169 项 / 76 个码**（Web+Desktop 137 / miniapp 16 / mobile 16；`source`: `real` 100 / `injected-response` 62 / `page-render` 4 / `real-tampered` 3，含后续⑧ network capture）。68 个有 UI 的生产码**全部已采**；P3 修后的 32 张 toast 与 native `40118` 已重采；F5 会话终态 5 码已去 WebSocket stub 在真实 socket 下重采；后续⑧ 在 v3-only 下重采登录 / MFA / 首页 + 40099 / 40127 / 40128 真实失败图（含 F-V3-1 修复后 40125 自愈真图），并为 40112 / 40113 / 40125 / 40126 / 40101 / 40120 补真实网络证据。
+- **已采影像**：共 **169 项 / 76 个码**（Web+Desktop 137 / miniapp 16 / mobile 16；`source`: `real` 100 / `injected-response` 62 / `page-render` 4 / `real-tampered` 3，含后续⑧ network capture）。**Web 68/68 个 UI 生产码 docs 内嵌**；P3 修后的 32 张 toast 与 native `40118` 已重采；F5 会话终态 5 码已去 WebSocket stub 在真实 socket 下重采；后续⑧ 在 v3-only 下重采登录 / MFA / 首页 + 40099 / 40127 / 40128 真实失败图（含 F-V3-1 修复后 40125 自愈真图），并为 40112 / 40113 / 40125 / 40126 / 40101 / 40120 补真实网络证据。
+- **四端口径（as-of `2026-12-22` / `eaf043240`）**：Web 68/68 个 UI 生产码 docs 内嵌（32 张 toast 见 [Web toast 证据](/content/errors/evidence-web-toasts)，v3 见 [v3 证据](/content/errors/evidence-v3)）；Desktop 逐码直采 0；miniapp 真采 6 码、mobile 5 码（UI 各缺 61），见 [四端证据缺口](/content/errors/evidence-native)。
 - **覆盖明细**：三套端登录 / MFA / 首页与设备页；Web 32 个 toast 注入码、5 条 not-allowed 触发链、`40114` / `40115` / `40116` / `40117` / `40118` / `40119` / `40605`；QR 登录 + 设备一键登录 15 码；会话终态 5 码 banner（真实 socket 重采）；WebAuthn、QR 跨端成功、邮箱 OTP、忘记密码完整重置 7 张；后续⑧ v3 真端（40112 / 40113 / 40125 / 40126 / 40127 / 40128 / 40099 / 40101 / 40120 / 40111 / 42900，40129 reserved 不产生；F-V3-1 已修 `ee441cac1` 并真验）。逐图 / 来源 / 未采项见 [影像归档](/content/errors/evidence#coverage)。
 - **未采集 + 原因**：`40011` / `40012` 换钥重签、`40101` / `40120` 浏览器 UI 路径（仅 probe + refresh 自愈）、OAuth 成功回调 / OTP 自动注册（app realm）/ Desktop loopback 真握手 / Electron 原生确认框、native `40114`、mobile `40119`、miniapp/mobile v3 真端回归（DevTools / AVD 未启动）、视频。详见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，均标注原因与可替代证据，**不用 mock 截图冒充真实 UI**。
 

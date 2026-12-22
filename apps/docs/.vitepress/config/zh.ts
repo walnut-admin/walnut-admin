@@ -130,6 +130,9 @@ const nav: DefaultTheme.NavItem[] = [
       { text: '错误码总览', link: '/content/errors/' },
       { text: '90 码 × 三套端行为矩阵', link: '/content/errors/matrix' },
       { text: '错误码影像归档', link: '/content/errors/evidence' },
+      { text: '证据 · Web toast 全量', link: '/content/errors/evidence-web-toasts' },
+      { text: '证据 · v3 自愈与失败面', link: '/content/errors/evidence-v3' },
+      { text: '证据 · 四端缺口', link: '/content/errors/evidence-native' },
     ],
   },
   {
@@ -144,6 +147,7 @@ const nav: DefaultTheme.NavItem[] = [
       { text: 'E2E 测试（Web / Desktop 共用）', link: '/content/testing/e2e-testing' },
       { text: '一推一测试（推送 / PR 门禁）', link: '/content/testing/one-push-one-test' },
       { text: '证据与视频归档', link: '/content/testing/evidence' },
+      { text: '验证证据地图与复现手册', link: '/content/testing/verification-evidence' },
     ],
   },
   {
@@ -410,6 +414,9 @@ const errorsSidebar: SidebarItem[] = [
       { text: '错误码总览', link: '/content/errors/' },
       { text: '90 码 × 三套端行为矩阵', link: '/content/errors/matrix' },
       { text: '错误码影像归档', link: '/content/errors/evidence' },
+      { text: '证据 · Web toast 全量', link: '/content/errors/evidence-web-toasts' },
+      { text: '证据 · v3 自愈与失败面', link: '/content/errors/evidence-v3' },
+      { text: '证据 · 四端缺口', link: '/content/errors/evidence-native' },
     ],
   },
   {
@@ -433,6 +440,7 @@ const testingSidebar: SidebarItem[] = [
       { text: '一推一测试（推送 / PR 门禁）', link: '/content/testing/one-push-one-test' },
       { text: '真机与真实运行时验证', link: '/content/testing/real-device' },
       { text: '证据与视频归档', link: '/content/testing/evidence' },
+      { text: '验证证据地图与复现手册', link: '/content/testing/verification-evidence' },
       { text: '如何新增 / 维护测试', link: '/content/testing/how-to-add' },
     ],
   },

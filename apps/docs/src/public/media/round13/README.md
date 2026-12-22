@@ -1,6 +1,12 @@
 # Round13 影像归档 · `media/round13`
 
-本目录是 [错误码影像归档](/content/errors/evidence) 与 [认证流程](/content/flows/auth-login) / [设备禁用流程](/content/flows/device-banned) 引用的真实截图。入口索引：`index.json`（schema `round13-evidence-v1`；当前 **169 items / 76 码**；68 个有 UI 的生产码全部已采；`source`: `real` 100 / `injected-response` 62 / `page-render` 4 / `real-tampered` 3；item 带派生 `type: image | video | capture`，当前无 video item）。
+本目录是 [错误码影像归档](/content/errors/evidence) 与 [认证流程](/content/flows/auth-login) / [设备禁用流程](/content/flows/device-banned) 引用的真实截图。入口索引：`index.json`（schema `round13-evidence-v1`；**169 items / 76 码**；`source`: `real` 100 / `injected-response` 62 / `page-render` 4 / `real-tampered` 3；item 带派生 `type: image | video | capture`，当前无 video item）。
+
+**采集时点与口径（as-of `ee441cac1`）**：`index.json` 的 `commit` 为 `ee441cac1`、`generatedAt` 为 `2026-12-21T03:25:01Z`，早于审计时点 HEAD `eaf043240`（文档落盘时 HEAD `32112f3e7`）—— 它是媒体采集时点的快照，不代表当前 HEAD 的复测；Round16 审计只核对文件存在与 docs 引用，未重算 hash。**「68 个有 UI 生产码全部已采」只对 Web 成立**：Web 68 个 UI 生产码全部有索引证据，且已全部 docs 内嵌（32 个 toast 码见 [Web toast 证据](/content/errors/evidence-web-toasts)；`40099` / 40127 / 40128 与 v3 自愈见 [v3-only 错误码证据](/content/errors/evidence-v3)）。Desktop 逐码直采 **0**（docs 的 `web-desktop` 图为共享构建推断）；miniapp 真采 6 码（5 个 UI 码 + `40119` 变体）、mobile 真采 5 码，UI 各缺 **61** —— 见 [四端证据缺口](/content/errors/evidence-native) 与 `/media/round16/native-gaps.{json,tsv}`。
+
+**孤儿媒体归零（Round16 审计）**：审计时本目录有 38 个文件未被任何 docs 页面引用（29 张 toast + 4 个 v3 `captures/*.json` + 2 张 40099 真图 + 1 张 40125 修复前图 + 2 张 `login-v3` 自愈图）；补链后 0 个未引用，36 个未嵌 item + 4 个部分未嵌 item 均归零（`0` 为扫描口径：所有 `/media/round13/**` 文件均有 docs 引用）。`v3-login-network.json` 不在 `index.json` 内，但被 [影像归档](/content/errors/evidence#web-v3) 引用。
+
+**40129 与统计口径**：`40129` 是 reserved（contract 保留枚举与异常类、server 无 emit 路径；`X-Sign-Version: 2` 实测 `40112`），不是 production。权威口径为 `90 = 1 success + 78 production + 10 drill-only + 1 reserved`（`production` 79 含 `20000` 成功）；`error-matrix.json` artifact 若把 `40129` 记作 production（合计 80），以 resolver `stats.evidence` 与矩阵行内 `reserved` 为准。
 
 ## 目录
 
@@ -96,6 +102,7 @@ node_modules\.bin\jiti.cmd apps/e2e/scripts/round13-media/generate-error-matrix.
 
 ## 未采（如实）
 
+- 四端逐码缺口：Desktop 逐码直采 0（仅共享构建推断）；miniapp / mobile 各缺 61 个 UI 生产码；native v3-only 真端回归未验。清单、分组与 P0–P2 分层见 [四端证据缺口](/content/errors/evidence-native) 与 `/media/round16/native-gaps.json`。
 - 视频 / GIF 未采（可选；`index.json` 的 item 已有派生 `type: image | video | capture`、`evidenceType` 与 `video` 字段但当前无 video item）。
 - OAuth 成功回调（Google/GitHub/Gitee）、OTP 自动注册（app realm 新用户）、Desktop loopback 真握手 / Electron 原生确认框、native `40114`、mobile `40119` 未采（原因与替代证据见 [未采集清单](/content/errors/evidence#gaps)）。
 - 后续⑧ 未采：`40011` / `40012` 换钥重签；`40101` / `40120` 仅 probe（浏览器 refresh 轮换竞态 40102 rotate）；`40129` reserved（不产生）；miniapp DevTools / mobile AVD 的 v3 真端回归（9421 / emulator-5554 未启动）。**忘记密码 → OPAQUE 重置** 已由后续⑦真采，不在此列。

@@ -48,7 +48,7 @@ E2E 的 `Upload diagnostics` 只匹配上面 5 个路径（`e2e-diagnostics-<pro
 - 建议命名：`<end>/<flow>-<step>-<yyyyMMdd>-<shortcommit>.<png|mp4|webm>`，例如 `miniapp/device-banned-verify-20261221-6e9e1c1f.png`；每一步配一行 caption。
 - 目录建议：验收证据 `verification-artifacts/<date>-roundN/e2e/<end>/`；公开媒体 `apps/docs/src/public/media/<round>/<end>/`（以实际索引页链接为准）。
 - 索引维护：错误码 → [错误码总览](/content/errors/)；认证 / 设备流程 → [流程总览](/content/flows/)；四端基线 / 视频 → [四端基线截图图库](/content/monorepo/four-end-screenshot-gallery)、[四端演示视频](/content/monorepo/four-end-video-demos)。新章节只**链接**索引，不复制媒体清单。
-- 错误码 / 流程影像已归档（机器索引 `apps/docs/src/public/media/round13/index.json`）；覆盖、来源、脱敏口径与未采集清单见 [错误码影像归档](/content/errors/evidence)，未采集的 code × 端保持「未验」。
+- 错误码 / 流程影像已归档（机器索引 `apps/docs/src/public/media/round13/index.json`，采集时点 commit `ee441cac1`）；覆盖、来源、脱敏口径与未采集清单见 [错误码影像归档](/content/errors/evidence)，未采集的 code × 端保持「未验」。分页：[Web toast 全量](/content/errors/evidence-web-toasts)、[v3-only 错误码证据](/content/errors/evidence-v3)、[四端证据缺口](/content/errors/evidence-native)（机器清单 `/media/round16/native-gaps.json`）。
 
 ## 保留期与清理
 
@@ -60,4 +60,4 @@ E2E 的 `Upload diagnostics` 只匹配上面 5 个路径（`e2e-diagnostics-<pro
 
 ## 相关
 
-[测试总览](/content/testing/) ｜ [E2E 测试](/content/testing/e2e-testing) ｜ [真机与真实运行时验证](/content/testing/real-device) ｜ [错误码总览](/content/errors/) ｜ [流程总览](/content/flows/) ｜ [报告与证据](/content/reports/)
+[测试总览](/content/testing/) ｜ [验证证据地图与复现手册](/content/testing/verification-evidence) ｜ [E2E 测试](/content/testing/e2e-testing) ｜ [真机与真实运行时验证](/content/testing/real-device) ｜ [错误码总览](/content/errors/) ｜ [Web toast 证据](/content/errors/evidence-web-toasts) ｜ [v3-only 错误码证据](/content/errors/evidence-v3) ｜ [四端证据缺口](/content/errors/evidence-native) ｜ [流程总览](/content/flows/) ｜ [报告与证据](/content/reports/)
