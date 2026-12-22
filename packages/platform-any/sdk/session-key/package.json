@@ -1,6 +1,6 @@
 {
   "name": "@walnut/session-key-sdk",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "会话 P-256（ES256）密钥生命周期与 Sign v3 请求签名核心 SDK：challenge/PoP 登记、轮换、撤销、状态对齐、v3 头签名；P256 provider / 存储 / 传输 / 时钟 / RNG / 锁全部端口注入，无 HTTP 依赖、不导出私钥。",
   "license": "LicenseRef-MITNC-1.0",

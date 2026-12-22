@@ -1,5 +1,11 @@
 # @walnut/vite-config
 
+## 0.4.1
+
+### 新功能
+
+- [`c675f67`](https://github.com/walnut-admin/walnut-admin/commit/c675f67c6e97d5b3d7ef809d4494f8a6387f5138) by @Zhaocl1997 **tooling** add docs-home gate and Sentry-free build configuration
+
 ## 0.4.0
 
 ## 0.3.2

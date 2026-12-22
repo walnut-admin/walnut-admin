@@ -313,6 +313,11 @@
     - silly-geckos-reflect
     - wicked-trains-tap
     - young-birds-work
+"@walnut/admin@0.4.1":
+  dir: apps/admin
+  intents:
+    - ancient-deers-swim
+    - weak-bees-invent
 "@walnut/api-types@0.2.0":
   dir: packages/generated/api-types
   intents:
@@ -382,6 +387,10 @@
   intents:
     - eager-buses-tease
     - heavy-mangos-raise
+"@walnut/api-types@0.4.1":
+  dir: packages/generated/api-types
+  intents:
+    - ancient-deers-swim
 "@walnut/auth-sdk@0.3.0":
   dir: packages/platform-any/sdk/auth
   intents:
@@ -392,6 +401,10 @@
     - sour-cats-act
     - tall-falcons-camp
     - wild-trains-beam
+"@walnut/auth-sdk@0.4.1":
+  dir: packages/platform-any/sdk/auth
+  intents:
+    - thin-owls-shout
 "@walnut/client@0.1.0":
   dir: packages/platform-web/client
   intents:
@@ -607,6 +620,11 @@
     - eager-buses-tease
     - heavy-mangos-raise
     - silly-geckos-reflect
+"@walnut/contract@0.4.1":
+  dir: packages/platform-any/contract
+  intents:
+    - ancient-deers-swim
+    - sweet-poets-raise
 "@walnut/crypto-sdk@0.3.0":
   dir: packages/platform-any/sdk/crypto
   intents:
@@ -896,6 +914,17 @@
     - silly-geckos-reflect
     - small-jokes-enjoy
     - tough-bottles-play
+"@walnut/docs@0.4.1":
+  dir: apps/docs
+  intents:
+    - giant-hounds-give
+    - silly-teeth-love
+    - slow-turkeys-beam
+    - thin-owls-shout
+    - tidy-queens-remember
+    - tiny-cups-perform
+    - weak-sheep-sin
+    - wet-rabbits-give
 "@walnut/e2e@0.2.0":
   dir: apps/e2e
   intents:
@@ -970,6 +999,12 @@
     - spicy-flowers-grin
     - tough-bottles-play
     - wicked-spiders-fix
+"@walnut/e2e@0.4.1":
+  dir: apps/e2e
+  intents:
+    - big-flowers-bet
+    - sweet-pandas-tell
+    - sweet-poets-raise
 "@walnut/error-presentation@0.4.0":
   dir: packages/business/error-presentation
   intents:
@@ -1146,6 +1181,10 @@
     - silly-geckos-reflect
     - wise-queens-smell
     - young-birds-work
+"@walnut/miniapp@0.4.1":
+  dir: apps/miniapp
+  intents:
+    - sweet-poets-raise
 "@walnut/mobile-app@0.2.0":
   dir: apps/mobile-app
   intents:
@@ -1215,6 +1254,10 @@
     - silly-geckos-reflect
     - silly-mails-flow
     - young-birds-work
+"@walnut/mobile-app@0.4.1":
+  dir: apps/mobile-app
+  intents:
+    - sweet-poets-raise
 "@walnut/release@0.1.0":
   dir: packages/tooling/release
   intents:
@@ -1298,6 +1341,12 @@
     - dry-geese-fly
     - heavy-mangos-raise
     - silly-geckos-reflect
+"@walnut/release@0.4.1":
+  dir: tooling/release
+  intents:
+    - short-pears-clap
+    - thin-owls-shout
+    - weak-sheep-sin
 "@walnut/request@0.3.0":
   dir: packages/business/request
   intents:
@@ -1326,6 +1375,10 @@
     - fast-swans-grow
     - heavy-mangos-raise
     - purple-icons-perform
+"@walnut/request@0.4.1":
+  dir: packages/business/request
+  intents:
+    - sweet-poets-raise
 "@walnut/scripts@0.1.0":
   dir: packages/tooling/scripts
   intents:
@@ -1664,6 +1717,15 @@
     - silly-geckos-reflect
     - wet-wolves-judge
     - wicked-spiders-fix
+"@walnut/scripts@0.4.1":
+  dir: tooling/scripts
+  intents:
+    - ancient-deers-swim
+    - giant-hounds-give
+    - short-geese-pump
+    - short-pears-clap
+    - thin-owls-shout
+    - weak-sheep-sin
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
@@ -2091,6 +2153,13 @@
     - wicked-trains-tap
     - wise-queens-smell
     - young-birds-work
+"@walnut/server@0.4.1":
+  dir: apps/server
+  intents:
+    - ancient-deers-swim
+    - big-flowers-bet
+    - sweet-poets-raise
+    - tough-turtles-kneel
 "@walnut/session-key-sdk@0.4.0":
   dir: packages/platform-any/sdk/session-key
   intents:
@@ -2370,6 +2439,10 @@
   dir: tooling/vite-config
   intents:
     - wicked-rocks-wink
+"@walnut/vite-config@0.4.1":
+  dir: tooling/vite-config
+  intents:
+    - short-pears-clap
 "@walnut/vitest-config@0.1.0":
   dir: packages/tooling/vitest-config
   intents:

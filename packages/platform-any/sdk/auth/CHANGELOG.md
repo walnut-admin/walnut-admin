@@ -1,5 +1,11 @@
 # @walnut/auth-sdk
 
+## 0.4.1
+
+### 新功能
+
+- [`dcc8f0e`](https://github.com/walnut-admin/walnut-admin/commit/dcc8f0e151ce4808ccccae3932bd0def67a25cda) by @Zhaocl1997 **tooling** add text encoding integrity gate
+
 ## 0.3.0
 
 ### 新功能

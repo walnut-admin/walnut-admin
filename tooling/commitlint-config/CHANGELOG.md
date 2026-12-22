@@ -1,5 +1,7 @@
 # @walnut/commitlint-config
 
+## 0.4.1
+
 ## 0.4.0
 
 ### 新功能
