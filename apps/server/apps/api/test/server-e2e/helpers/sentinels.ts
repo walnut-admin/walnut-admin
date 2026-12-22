@@ -8,7 +8,7 @@ import { resolveServerE2eAuthAdmissionMode } from './const'
  * `test:server:e2e:<mode>` 共用同一份 vitest 配置：脚本漏注入模式时，专用 spec 的
  * `describe.skipIf` 会整组跳过、vitest 仍报绿。本文件让脚本的 EXPECT_MODE /
  * EXPECT_SUITE 与实际环境对齐，缺配套开关直接抛错。
- * 用法与口径见 `apps/docs/src/zh-CN/content/backend/testing.md`。
+ * 用法与口径见 `apps/docs/src/zh-CN/content/testing/integration-testing.md`。
  */
 
 /** 专用脚本注入：本轮期望的准入模式 */

@@ -34,7 +34,10 @@ describe('授权矩阵扫描器：模块族 + 公开/流式标记', () => {
 
     // 显式 @Get/@Post
     expect(handlers).toContain('AuthOpaqueAdminController.changePasswordStart')
-    expect(handlers).toContain('SysUserMfaTotpController.updateStatus')
+    expect(handlers).toContain('SysUserLockController.resetUserLock')
+    // Round17：TOTP 状态已统一为本人自助（无管理权限点）→ 不再进入按权限点驱动的授权矩阵，
+    // 由 permission-coverage 的 permission-exemption 账本 + 因子证明 / 敏感守卫覆盖。
+    expect(handlers).not.toContain('SysUserMfaTotpController.updateStatus')
     // CRUD 复合装饰器：@WalnutAdminDecoratorList() 等不写 @Post，漏认会整片逃逸
     expect(handlers).toContain('SysUserController.list')
     expect(handlers).toContain('SysRoleController.update')

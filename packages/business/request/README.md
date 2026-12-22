@@ -141,6 +141,9 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
 不抑制；只作用于最终失败 notify。去重表是单 runtime 内存级（单标签 / 单端实例），不跨标签 / 跨端；40122 走 `onCapabilityDenied` 直接提示。
 **陈旧守卫**：`sentAccessToken`（与 `sentSessionVersion`）≠ 当前会话 → 迟到响应不做任何副作用（refresh / 重放 / 清态 / toast），
 以 `kind: 'stale-session'` 抛原 code/meta。匿名发出、当前仍匿名不 stale（40109 登录自愈 / 恢复期 40102 仍处理）。
+**迟到终态原因（F5 残余①，2026-12-22）**：终态 / duplicateAuth 响应命中 stale、且当前会话已匿名（旧会话被 FORCE_QUIT 等本地清掉）时，
+额外回调可选的 `EffectPorts.onStaleSessionEnd({ reason, code, msg, meta })`；端据此保留 `40102 + meta.revokeReason` 的具体原因
+（admin 复用同一 `resolveSessionEndPresentation` → 登录 banner / 设备页）。仍然不清态 / 不 onSessionExpired / 不 notify；新会话已建立时不回调。
 
 ### 4.1 刷新重试 / 失败清态外壳（`@walnut/request/refresh-policy`）
 
@@ -166,7 +169,8 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
   契约校验解析在 `sensitive-challenge.ts`（admin 另映射 VerifyAuth 组件词表；native 用来渲染 step-up 指引页）。
 - `SessionKeyHealPort`（`sessionKeyHeal.ensure()`，40125）：Sign v3 会话 key 升级端口，由组合根注入（`@walnut/session-key-sdk` manager）；40129 为 reserved，没有版本回退端口 / v2 回退；
   缺省 = 不做对应动作（只 notify + 抛错）。40126 的 `resign` 不需要端口（runtime 直接用同一 signer 重新 prepare/sign）。
-- `EffectPorts`：`notify`、`onSessionExpired`、`onMfaRequired`、`onMfaVerifyFailed`、`onAccountLocked`、
+- `EffectPorts`：`notify`、`onSessionExpired`、`onStaleSessionEnd`（迟到终态只保留原因；见陈旧守卫）、
+  `onMfaRequired`、`onMfaVerifyFailed`、`onAccountLocked`、
   `onForbidden`（返回 true = 已处理，runtime 不再 toast）、`onCapabilityDenied`、`onTransportError`、`telemetry`。
 - `revokeServerSession`（`BusinessRuntimeOptions`）：endSession 的 best-effort 撤 RT 步骤；实现必须带 `endSession: 'none'`
   （admin 的 `signoutAPI` 已带），否则 signout 自身返回 40102 会重入 endSession 等待自己（死锁）。

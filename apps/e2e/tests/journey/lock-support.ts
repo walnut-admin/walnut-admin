@@ -138,5 +138,15 @@ export async function loginVerifiedDevice(
   }
 
   await client.verifyTotpForDevice(totpSecret)
+
+  // v3-only：对齐真实 admin-desktop —— MFA 后立刻登记 sk1（真实客户端走 prepareAdminSessionKeyAfterAuth）。
+  // 协议客户端懒登记；若等「用户已锁屏」后才发首个请求，status 预检被 LockGuard 40118 拒 → 回退
+  // v3-pre → 已认证非 pending 请求 40126（J1 otherDevice）。
+  const sessionKeyRegistered = await client.ensureSessionKeyRegistered()
+  if (!sessionKeyRegistered) {
+    throw new Error(
+      '[e2e/journey] loginVerifiedDevice：MFA 后登记会话 sk1 失败（无法以 v3 会话签名，后续请求会 40126）',
+    )
+  }
   return client
 }

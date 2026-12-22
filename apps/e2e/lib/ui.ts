@@ -137,7 +137,7 @@ export function snapshotRecentEnvelopes(limit = 20): CapturedEnvelope[] {
 /**
  * 采集当前 page 的**业务响应**（同源 `/api/` 的 JSON 响应），返回一个可读数组与停止函数。
  *
- * 只收同源 `/api/`：Sentry / iconify / 字体这类第三方 JSON 也是 `application/json`，
+ * 只收同源 `/api/`：第三方遥测 / iconify / 字体这类 JSON 也是 `application/json`，
  * 混进来会把「最近 12 条」挤成它们的请求序列 —— 失败上下文对排查毫无用处。判据与
  */
 export function captureEnvelopes(

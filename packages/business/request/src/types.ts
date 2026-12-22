@@ -381,6 +381,13 @@ export type BusinessEvent =
 export interface EffectPorts {
   notify?: (input: NotifyInput) => void | Promise<void>
   onSessionExpired?: (input: SessionExpiredEvent) => void | Promise<void>
+  /**
+   * 迟到的会话终态响应（陈旧守卫命中）专用的「只保留原因」端口：端可据此记录 code/meta 对应的
+   * 具体结束原因（如 `40102 + meta.revokeReason`），但 **不得** 清态 / 导航 / notify。
+   * 仅在「终态/重复认证码 + endSession 未禁用 + 当前会话已匿名（旧会话已被 FORCE_QUIT 等本地
+   * 清掉）」时回调；若已有新会话（迟到响应不得污染新登录）或普通业务错误，不回调。
+   */
+  onStaleSessionEnd?: (input: SessionExpiredEvent) => void | Promise<void>
   onMfaRequired?: (input: AuthFlowEvent) => void | Promise<void>
   onMfaVerifyFailed?: (input: AuthFlowEvent) => void | Promise<void>
   onAccountLocked?: (input: AuthFlowEvent) => void | Promise<void>

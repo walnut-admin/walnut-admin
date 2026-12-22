@@ -610,7 +610,7 @@ async function submitMfa(): Promise<void> {
           <input
             v-model="identifier"
             :type="isSms ? 'tel' : 'email'"
-            :placeholder="isSms ? '13800138000' : 'name@example.com'"
+            :placeholder="isSms ? '请输入手机号' : '请输入邮箱'"
             autocomplete="username"
             :disabled="submitting"
           />

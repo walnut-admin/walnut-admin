@@ -64,14 +64,14 @@ node apps/mobile-app/test/e2e/mobile-v3-flow.ts --help
 
 ## 步骤与断言（6 步）
 
-| 步骤                                  | 断言                                                                                                                                                                          |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `start-app`                           | `pm clear` → 启动 `MainActivity` → `adb forward` 到 WebView DevTools → 等到 page target                                                                                       |
-| `login-password-and-totp`             | 登录页 → 密码 tab → OPAQUE + CAP → TOTP MFA → 首页（真实输入 + 真实点击）                                                                                                     |
-| `login-handshake-and-signed-requests` | 登录握手（challenge / initial / aes-key）齐全；存在已签名请求；`/auth/session-key/register` 发生且 body 含 `kid` / `publicKey` / `signature`；native 不走 v3-pre / preAuthKey |
-| `profile-and-reset-entry`             | 资料页 GET 必为 `v3.sk1-*` + `X-Sign-Version: 3` + `20000`；设备签名密钥卡片存在；进入 recovery 页                                                                            |
-| `reset-sign-key-and-done`             | 点「安全检查并重置」→ 恰 1 次 `/security/sign/reset` → recovery done → 之后重新完成握手（challenge / initial / aes-key）                                                      |
-| `post-reset-profile-and-no-loop`      | 返回首页 → 再进资料页成功；期间 reset 次数 = 0（无重置循环）                                                                                                                  |
+| 步骤                                  | 断言                                                                                                                                                                                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start-app`                           | `pm clear` → 启动 `MainActivity` → `adb forward` 到 WebView DevTools → 等到 page target                                                                                                                                                                                   |
+| `login-password-and-totp`             | 登录页 → 密码 tab → OPAQUE + CAP → TOTP MFA → 首页（真实输入 + 真实点击）                                                                                                                                                                                                 |
+| `login-handshake-and-signed-requests` | 登录握手（challenge / initial / aes-key）齐全；`/auth/session-key/register` 发生且 body 含 `kid` / `publicKey` / `signature`；native 登录阶段全 SignFree（允许 0 个已签名请求，首个 v3 签名见资料页 GET；若出现签名则必须是 `v3.sk1-*`）；native 不走 v3-pre / preAuthKey |
+| `profile-and-reset-entry`             | 资料页 GET 必为 `v3.sk1-*` + `X-Sign-Version: 3` + `20000`；设备签名密钥卡片存在；进入 recovery 页                                                                                                                                                                        |
+| `reset-sign-key-and-done`             | 点「安全检查并重置」→ 恰 1 次 `/security/sign/reset` → recovery done → 之后重新完成握手（challenge / initial / aes-key）                                                                                                                                                  |
+| `post-reset-profile-and-no-loop`      | 返回首页 → 再进资料页成功；期间 reset 次数 = 0（无重置循环）                                                                                                                                                                                                              |
 
 ## 输出（全部在 `MOBILE_E2E_OUT`，gitignored）
 
@@ -103,3 +103,12 @@ node apps/mobile-app/test/e2e/mobile-v3-flow.ts --help
   6/6 steps passed、exit 0、墙钟 61s；证据在
   `verification-artifacts/2026-12-22-round13/firstrun/mobile/`（脱敏日志 / summary / 8 张截图，原始抓包未复制）。
   旧记录：tracked 化落库时未在 AVD 实跑，仅做过 `--help` / TOTP 单测 / lint / format / 类型静态检查。
+- **v3-only 复跑已通过**（2026-12-22 22:50–22:52 Asia/Shanghai，HEAD `60940396d`，无 `SIGN_V3_MODE`；新构建
+  APK `versionCode 4000` / `0.4.0`）：6/6 steps passed、37 requests / 2 signed（均为 `v3.sk1-*`）、
+  profile GET `v3`+`X-Sign-Version: 3`+`20000`、reset 恰 1 次 `20000`（fresh-login）、重置后
+  `resetCount=0` 无循环；证据在 `verification-artifacts/round17/native-v3/mobile/`。
+  **v3-only 适配修正**：旧断言要求登录步骤「存在已签名请求」——v3-only 后 native 登录阶段（OPAQUE /
+  CAP / MFA / 握手 / register）全部 SignFree，首个签名请求是资料页 GET，该断言必假；已改为「若出现签名
+  必须是 v3；首个 v3 请求的硬断言仍留在资料页 GET」，并加 `requests.responseSigns` 观测（默认策略 0 次；
+  临时把 `/system/user/me/profile` 加进 `auth.response-sign.runtime.extraPaths` 时可见 `v3` 响应签且
+  客户端验签通过，见 round17 报告）。

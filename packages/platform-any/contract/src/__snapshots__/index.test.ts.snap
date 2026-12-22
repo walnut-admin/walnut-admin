@@ -738,9 +738,6 @@ exports[`contract snapshots > permission codes never change silently 1`] = `
       "LOCK": {
         "RESET": "system:user:lock:reset",
       },
-      "MFA_TOTP": {
-        "UPDATE_STATUS": "system:user:mfa:totp:updateStatus",
-      },
       "PASS": {
         "CLEAR": "system:user:pass:clear",
         "UPDATE": "system:user:pass:update",

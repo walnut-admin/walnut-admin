@@ -63062,8 +63062,7 @@
           "cap": "required",
           "mfa": "free",
           "lock": "free"
-        },
-        "x-walnut-permission": "system:user:mfa:totp:updateStatus"
+        }
       }
     },
     "/system/user/mfa/webauthn/list": {

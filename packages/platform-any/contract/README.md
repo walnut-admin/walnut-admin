@@ -141,26 +141,27 @@ export const defaultOrder: SortOrder = 'descend'
 
 **结论（as of 2026-12-22，commit `32112f3e7`）：保留单包 + `./*` 子路径，不拆子包。** 依据：
 
+- **跨包入口规范**：[包入口与子路径规范](../../../apps/docs/src/zh-CN/content/monorepo/package-entrypoints.md) 与 [ADR 0058](../../../apps/docs/src/zh-CN/content/adr/0058-package-entrypoints-and-barrel-boundaries.md) 给出 root barrel / subpath-only 的决策矩阵、`sideEffects` 与可摇性前提、反例、迁移手册与 lint 建议。`@walnut/contract` 属其中的「领域契约 / 纯函数」混合形态：**保留 `"."` barrel，新代码 / 热点路径优先子路径**；subpath-only 迁移的成本已量化，当前不做（触发条件见规范页）。
 - 现有 `exports['./*']` + `tsdown` 40 个 entry 已经提供按模块隔离：`@walnut/contract/<module>` 今天就能用，不需要新包（[ADR 0013](../../../apps/docs/src/zh-CN/content/adr/0013-barrel-exports-policy.md)）。
 - 根 barrel 是真实的公共 API 面：按当日实测，约 69% 的 contract import 语句仍走根 barrel；ADR 0013 的判据是「有真实消费者 → 保留桶」。拆子包若保留 facade，桶与加载面原样保留、只多一层包依赖；不保留则要改 1,178 条 import / 895 个文件 / 17 个消费包，并重做 entries / barrel / exports / turbo / knip 一整套门禁。
 - 单一 fixed 版本组下所有 workspace 包恒同版本，「独立发版 / 独立版本」收益为 0；跨域依赖只有 2 条 type-only 边（`policy-center → auth-policy`、`socket → setting`），没有需要靠包边界才能切断的耦合（[ADR 0035](../../../apps/docs/src/zh-CN/content/adr/0035-platform-any-purity-admission.md)）。
 - `@walnut/contract` 只上收跨端语义值；HTTP wire 形状走 OpenAPI → `@walnut/api-types`（[ADR 0023](../../../apps/docs/src/zh-CN/content/adr/0023-contract-uplift-and-route-parity-gates.md) 的双轨口径），不要为了「分层」把 DTO 镜像进 contract。
 - **重新评估拆包的触发条件**（任一成立再开）：需要独立版本 / 独立发布节奏；需要独立 owner / 发布单；根 barrel 的加载成本被实测证明影响 server 启动 / 内存（先量化，通常改子路径更便宜）；需要机械阻断某个跨模块依赖方向（先用轻门禁）。
 
-| 层 / 域                   | 模块（`@walnut/contract/<name>`）                                                                                                                                            | 消费指引                                                                           |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| 响应壳 / 错误码 / HTTP 头 | `response`、`response-code`、`http`                                                                                                                                          | 全端判成功 / 错误、信封与请求头常量                                                |
-| 路由                      | `routes`                                                                                                                                                                     | server controller 前缀 + 各端 API 路径的唯一真源；新路由先加常量                   |
-| 认证 / realm / 策略值     | `auth-policy`、`app-auth`、`client`、`identity`、`cookie`、`token`、`token-key`、`session-end`、`session-key`、`role`、`permissions`、`permission-match`、`mfa`、`user-lock` | 登录 / 会话 / 权限 / 准入策略判定；SDK 与热点路径优先子路径                        |
-| 请求签名 / wire crypto    | `sign-v3`、`response-sign`、`crypto-wire`、`device`                                                                                                                          | `sign-sdk` / `crypto-sdk` / `device-identity-sdk` 与 server 签名中间件；优先子路径 |
-| 业务域枚举与共享原语      | `audit`、`cache`、`data-scope`、`domain`、`dict`、`i18n`、`id`、`menu`、`pagination`、`preference`、`security`、`setting`、`validation`                                      | 跨端枚举、长度 / 范围、分页、表单元数据                                            |
-| Policy Center             | `policy-center`                                                                                                                                                              | 策略中心 wire 词汇（admin / server）                                               |
-| 桌面 loopback 协议        | `desktop`                                                                                                                                                                    | admin / desktop / server 的 loopback 契约                                          |
-| 实时事件                  | `socket`、`sse`                                                                                                                                                              | 事件名与 payload 的跨端真源                                                        |
+| 层 / 域                   | 模块（`@walnut/contract/<name>`）                                                                                                                                            | 消费指引                                                                             |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 响应壳 / 错误码 / HTTP 头 | `response`、`response-code`、`http`                                                                                                                                          | 全端判成功 / 错误、信封与请求头常量                                                  |
+| 路由                      | `routes`                                                                                                                                                                     | server controller 前缀 + 各端 API 路径的唯一真源；新路由先加常量                     |
+| 认证 / realm / 策略值     | `auth-policy`、`app-auth`、`client`、`identity`、`cookie`、`token`、`token-key`、`session-end`、`session-key`、`role`、`permissions`、`permission-match`、`mfa`、`user-lock` | 登录 / 会话 / 权限 / 准入策略判定；按公开入口契约使用                                |
+| 请求签名 / wire crypto    | `sign-v3`、`response-sign`、`crypto-wire`、`device`                                                                                                                          | `sign-sdk` / `crypto-sdk` / `device-identity-sdk` 与 server 签名中间件；独立公开入口 |
+| 业务域枚举与共享原语      | `audit`、`cache`、`data-scope`、`domain`、`dict`、`i18n`、`id`、`menu`、`pagination`、`preference`、`security`、`setting`、`validation`                                      | 跨端枚举、长度 / 范围、分页、表单元数据                                              |
+| Policy Center             | `policy-center`                                                                                                                                                              | 策略中心 wire 词汇（admin / server）                                                 |
+| 桌面 loopback 协议        | `desktop`                                                                                                                                                                    | admin / desktop / server 的 loopback 契约                                            |
+| 实时事件                  | `socket`、`sse`                                                                                                                                                              | 事件名与 payload 的跨端真源                                                          |
 
 使用约定：
 
-- **新代码 / SDK / 热点路径优先 `@walnut/contract/<module>`**（按需加载，别把没用到的模块拖进加载面）；跨端通用值（`ResponseBase`、`Role`、`WalnutAdminConstAppResponseCode` 等）走 `@walnut/contract` barrel。
+- **root 是默认公共入口**；`@walnut/contract/<module>` 仅用于 README 中声明为独立公开入口的模块（独立协议 / 运行时隔离需要）；入口选择由包类型与公开契约决定，**不按代码新旧决定**。跨端通用值（`ResponseBase`、`Role`、`WalnutAdminConstAppResponseCode` 等）走 `@walnut/contract` barrel。
 - **不新增 `export *`**；新模块必须归入一个域，并同步 `src/index.ts` 选择性 barrel + `exports` / `tsdown` entry（`entries.drift.test.ts` 保持四处全等）。
 - 改值 = 契约变更：`src/index.test.ts` 快照、`pnpm walnut contract:routes` / `contract:coverage` / `contract:lint`、`openapi:export` 零 diff 一起过。
 

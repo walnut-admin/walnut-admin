@@ -311,7 +311,7 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     expect(typeof claims.userId).toBe('string')
     createdUserIds.push(claims.userId!)
 
-    // 用户行 realm = app；默认角色 app-user（SELF、最小自助：仅 system:user:updateProfile）
+    // 用户行 realm = app；默认角色 app-user（SELF：最小自助 updateProfile + Round17 的 4 个 shared 权限）
     expect(await userRow(claims.userId!)).toEqual({ realm: 'app' })
     expect(await roleNamesOf(claims.userId!)).toEqual([WalnutAdminConstAppRealmDefaultRole.NAME])
 
