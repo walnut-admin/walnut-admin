@@ -677,6 +677,13 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-lint-emoji'],
   },
   {
+    id: 'lint:encoding',
+    group: '门禁',
+    label: '文本编码完整性（非法 UTF-8 / BOM / U+FFFD / mojibake）',
+    why: 'PowerShell 管道 / 重定向会把 UTF-8 中文写成 GBK / Latin-1 乱码或 UTF-16；这类损坏不报错，diff / 检索 / 终端显示却会坏掉。字节级扫描 tracked ∪ untracked 文本文件：非法 UTF-8、BOM、NUL、U+FFFD、典型 mojibake，发现即红。',
+    argv: ['exec', 'walnut-check-encoding'],
+  },
+  {
     id: 'lint:no-npx',
     group: '门禁',
     label: '脚本里禁止 npx / npm（只许 pnpm exec / pnpm dlx / node）',

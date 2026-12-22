@@ -20,6 +20,7 @@
     "walnut-check-doc-ts": "./bin/check-doc-ts.ts",
     "walnut-check-dts": "./bin/check-dts.ts",
     "walnut-check-dynamic-imports": "./bin/check-dynamic-imports.ts",
+    "walnut-check-encoding": "./bin/check-encoding.ts",
     "walnut-check-git-hooks": "./bin/check-git-hooks.ts",
     "walnut-check-nginx-headers": "./bin/check-nginx-headers.ts",
     "walnut-check-no-npx": "./bin/check-no-npx.ts",

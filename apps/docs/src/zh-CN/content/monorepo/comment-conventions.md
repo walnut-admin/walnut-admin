@@ -101,6 +101,10 @@ pnpm exec eslint path/to/changed-file.ts --format json
 pnpm exec eslint path/to/changed-file.ts --max-warnings 0
 ```
 
+注释与文档的**编码完整性**另由 `pnpm walnut lint:encoding` 守（三条注释规则都不查字节）：
+它扫 tracked ∪ untracked 的文本文件，拦非法 UTF-8、BOM、NUL、`U+FFFD` 与典型 mojibake；
+PowerShell 重定向 / 管道写中文造成的编码事故在这里红。判据与修法见命令表 `lint:encoding` 与报错输出。
+
 oxlint **不实现**这几条规则：它们需要 `sourceCode.getAllComments()` 与 AST 邻接判断，
 留在 ESLint 侧，与 `local/*`、`walnut-script/*` 的归属一致。
 

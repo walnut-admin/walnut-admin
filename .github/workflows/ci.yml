@@ -189,6 +189,12 @@ jobs:
       - name: Emoji-in-comments check
         run: pnpm walnut lint:emoji
 
+      # PowerShell 管道 / 重定向会把 UTF-8 中文写成 GBK / Latin-1 乱码或 UTF-16，提交后 diff、
+      # 检索与终端显示都会坏 —— 这类损坏不报错，只能按字节扫。eslint 的注释规则看不见它；
+      # 本步骤扫 tracked ∪ untracked 文本文件：非法 UTF-8 / BOM / NUL / U+FFFD / 典型 mojibake。
+      - name: Text encoding integrity check
+        run: pnpm walnut lint:encoding
+
       # npx 是 npm 的 CLI，pnpm 不会接管它；npm 11 在 pnpm 的符号链接布局下会把路径解析错
       # （实测 pagefind 被解析成 apps/pagefind/lib/runner/bin.cjs，而 pnpm install 已 up to date）。
       # 仓库自己的可执行面只许 `pnpm exec` / `pnpm dlx` / `node <abs path>`；判据覆盖

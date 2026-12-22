@@ -155,6 +155,13 @@ const RELEASE_BATTERY: BatteryStep[] = [
     label: '注释与常驻文档里不许有 emoji（跨所有被跟踪文本文件）',
     argv: ['lint:emoji'],
   },
+  // 同上。PowerShell 管道 / 重定向会把 UTF-8 中文写成 GBK / Latin-1 乱码或 UTF-16；发版面
+  // 一旦带上编码损坏的提交，changelog / 文档 / 注释会整段不可读，而 lint 与测试都不会报错。
+  {
+    id: 'encoding',
+    label: '文本编码完整性（非法 UTF-8 / BOM / U+FFFD / mojibake）',
+    argv: ['lint:encoding'],
+  },
   // 同上。npx 是 npm 的 CLI、pnpm 不接管：npm 11 在 pnpm 的符号链接布局下会把路径解析错
   // （pagefind 实测解析成 apps/pagefind/lib/runner/bin.cjs）。发版面要跑构建 / 冒烟，
   // 脚本里留一条 npx 就可能在打 tag 之后才炸。

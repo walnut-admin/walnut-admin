@@ -15,7 +15,7 @@ describe('createStepUpTracker', () => {
     return { tracker, data, events }
   }
 
-  it('markVerified 闇€瑕?sid + exp锛涜褰?sid + exp*1000锛屽苟涓斾笉瀛?accessToken', () => {
+  it('markVerified 需要 sid + exp；记录 sid + exp*1000，并且不存 accessToken', () => {
     const { tracker, data, events } = setup()
     expect(tracker.markVerified(null)).toBe(false)
     expect(tracker.markVerified({ accessToken: makeJwt({ userName: 'a' }) })).toBe(false)
@@ -28,7 +28,7 @@ describe('createStepUpTracker', () => {
     expect(data.get('STEP_UP')).not.toContain(token)
   })
 
-  it('isVerified锛歴id 鍖归厤涓旀湭杩囨湡鎵?true锛涜繃鏈?/ sid 涓嶅尮閰?/ 鎹㈠彿 鈫?false', () => {
+  it('isVerified：sid 匹配且未过期才 true；过期 / sid 不匹配 / 换号 → false', () => {
     const { tracker } = setup()
     const token = makeJwt({ sid: 'sid-1', exp: 2_000 })
     tracker.markVerified({ accessToken: token })
@@ -42,7 +42,7 @@ describe('createStepUpTracker', () => {
     expect(tracker.isVerified(null)).toBe(false)
   })
 
-  it('鍧忚褰曟寜鏈獙璇佸鐞嗭紱clear 鍒犻櫎璁板綍骞跺彧鍦ㄦ湁璁板綍鏃跺彂浜嬩欢', () => {
+  it('坏记录按未验证处理；clear 删除记录并只在有记录时发事件', () => {
     const { tracker, data, events } = setup()
     data.set('STEP_UP', '{bad')
     expect(tracker.read()).toBeNull()

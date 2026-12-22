@@ -223,6 +223,12 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: 'emoji 在非 UTF-8 代码页的终端里**必然**显示成乱码（中文有稳定双字节表示、emoji 没有：`⚠️` 是基础字符 + 变体选择符，`🚀` 之类更是代理对），也会污染 diff 与日志。ESLint 那条本地规则只覆盖 ESLint 能 lint 的文件，`.github/workflows/*.yml` / `.gitignore` / `cliff.toml` / `deploy/nginx/*.conf` / `lefthook.yml` 全在覆盖面之外（实测漏掉过 20 处），所以用一段跨文件类型的门禁兜住；常驻上下文文档走更严的一档（任意位置，不只注释）。',
   },
   {
+    id: 'encoding',
+    label: '文本编码完整性（非法 UTF-8 / BOM / U+FFFD / mojibake）',
+    argv: ['lint:encoding'],
+    why: 'PowerShell 管道 / 重定向会把 UTF-8 中文写成 GBK / Latin-1 乱码或 UTF-16，提交后 diff、检索与终端显示都会坏。这类损坏不报错，也不会被 lint / 测试发现；按字节扫 tracked ∪ untracked 文本文件，push 之前就能拦住（未跟踪的新文件也扫）。',
+  },
+  {
     id: 'no-npx',
     label: '脚本里禁止 npx / npm（只许 pnpm exec / pnpm dlx / node）',
     argv: ['lint:no-npx'],
