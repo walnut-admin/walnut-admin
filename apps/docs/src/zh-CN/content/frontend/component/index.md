@@ -3,7 +3,7 @@ docType: reference
 owner: frontend
 ---
 
-# <WPageTitle></WPageTitle>
+# 组件
 
 项目组件按**分层**组织：四个可复用层住在 workspace 包 `packages/platform-web/ui/` 下，复杂编排与
 业务组件留在 `apps/admin/src/components/`。**准入判据与依赖方向以

@@ -7,7 +7,6 @@ import BaseLink from '../components/BaseLink.vue'
 import DocImageLightbox from '../components/DocImageLightbox.vue'
 import FrontLink from '../components/FrontLink.vue'
 import { registerDocInteractions } from '../components/index'
-import PageTitle from '../components/PageTitle.vue'
 import { initDocMermaid } from './mermaid'
 import './layout.css'
 import './media.css'
@@ -19,7 +18,6 @@ export default {
     // tabs plugin
     enhanceAppWithTabs(app)
     // register your custom global components
-    app.component('WPageTitle', PageTitle)
     app.component('WFrontLink', FrontLink)
     app.component('WBaseLink', BaseLink)
     registerDocInteractions(app)
