@@ -15,6 +15,7 @@
 | ---------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `walnut-lint-workflows`      | `pnpm walnut lint:workflows`                          | actionlint 校验 workflow（未安装时跳过，CI 强制）                                |
 | `walnut-check-doc-refs`      | `pnpm walnut lint:docs-refs`                          | 校验**活文档正文**里引用的 workspace 包名与仓库路径是否真实存在                  |
+| `walnut-check-docs-home`     | `pnpm walnut lint:docs-home`                          | docs 站外 Markdown 单一真源：白名单外报错，待迁移清单只减不增（政策见文档站）    |
 | `walnut-setup-env`           | `pnpm setup-env`（根脚本）/ `pnpm walnut encrypt-env` | dotenvx 加解密 `env-encrypted/` ↔ `env-local/`                                   |
 | `walnut-check-git-hooks`     | `pnpm walnut hooks:check`                             | 断言 git 钩子由 lefthook 托管（防门禁静默消失）                                  |
 | `walnut-ci-local`            | `pnpm walnut ci:local`                                | 本地复刻 CI 的构建类步骤（顺序执行，四态退出码）                                 |

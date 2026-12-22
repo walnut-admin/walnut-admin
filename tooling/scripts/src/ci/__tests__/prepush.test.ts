@@ -179,6 +179,7 @@ describe('pREPUSH_GATES —— 表本身', () => {
       'workflows-shell',
       'dynamic-imports',
       'docs-refs',
+      'docs-home',
       'adr',
       'doc-ts',
       'doc-budget',

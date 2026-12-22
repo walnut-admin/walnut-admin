@@ -91,7 +91,6 @@ BuildUtilsLog('Generating JSON schemas')
 | `VITE_DEV_CSP`      | 仅 dev          | 开发时给 dev server 注入 Content-Security-Policy 的 meta（插件自带的 dev 模式），用来在浏览器控制台里直接看违规，不必构建 |
 | `VITE_BUILD_CSP`    | 生产 / 预发构建 | 构建时把 CSP 写进 `index.html`；**可选键，不配就是关**                                                                    |
 | `VITE_BUILD_LEGACY` | 生产 / 预发构建 | 生成旧浏览器兼容包与 SystemJS 加载器；**可选键，不配就是关**，体积明显变大                                                |
-| `VITE_BUILD_SENTRY` | 生产 / 预发构建 | 是否挂上 Sentry 插件（上传 sourcemap）；`VITE_BUILD_SENTRY_*` 是一组必填配套键                                            |
 
 dev 与 build 两侧**各看各的开关**：开 `VITE_DEV_CSP` 不会让生产构建带上 CSP，反之亦然。
 `VITE_BUILD_CSP` / `VITE_BUILD_LEGACY` 在 schema 里是 `optional()`，因为密文 env 模板没有这两个键，

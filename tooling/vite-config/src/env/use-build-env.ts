@@ -33,13 +33,6 @@ export function useBuildEnv(env: Record<string, string>): IViteEnv {
       // 可选键：不配时是 undefined ⇒ 关
       csp: env.VITE_BUILD_CSP === 'true',
       legacy: env.VITE_BUILD_LEGACY === 'true',
-      sentry: {
-        enabled: env.VITE_BUILD_SENTRY === 'true',
-        dsn: env.VITE_BUILD_SENTRY_DSN ?? '',
-        org: env.VITE_BUILD_SENTRY_ORG ?? '',
-        project: env.VITE_BUILD_SENTRY_PROJECT ?? '',
-        authToken: env.VITE_BUILD_SENTRY_AUTH_TOKEN ?? '',
-      },
     },
   }
 }

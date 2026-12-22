@@ -60,6 +60,7 @@ describe('releaseBatteryArgvs —— 会跑的那几行', () => {
       ['lint:workflows-shell'],
       ['lint:dynamic-imports'],
       ['lint:docs-refs'],
+      ['lint:docs-home'],
       ['lint:adr'],
       ['lint:doc-ts'],
       ['lint:doc-budget'],

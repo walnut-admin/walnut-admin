@@ -473,7 +473,7 @@ overrides:
   # 验收：pnpm -C apps/docs build 成功。
   vue-command-palette>nanoid: 5.1.16
   # webpack：当前锁内无解析副本（webpack 仅以 optional peer 上下文存在，如 @nestjs/cli /
-  # @sentry/bundler-plugins / unplugin-* / weapp-style-injector）；保留本 override 作未来
+  # unplugin-* / weapp-style-injector）；保留本 override 作未来
   # 可选 peer 链的安全下限（5.105.4 覆盖 GHSA-4vvj-4cpr-p986 / GHSA-8fgc-7cc6-rx7x /
   # GHSA-38r7-794h-5758）。验收：server build（nest CLI） + admin build（unplugin 链）。
   webpack: 5.105.4
@@ -520,14 +520,10 @@ allowBuilds:
   '@nestjs/core': false
   '@parcel/watcher': false
   '@scarf/scarf': false
-  # 三个放行项（`@sentry/cli`、`lefthook` 与 `electron`），其余全部拒绝。
-  #
-  # 放行项 ①：Sentry 上传路径本地无法验证（缺真实 DSN/org/project/token），
-  # 保留其构建脚本作为低成本保险。
-  '@sentry/cli': true
+  # 两个放行项（`lefthook` 与 `electron`），其余全部拒绝。
   '@swc/core': false
   core-js: false
-  # 放行项 ③（桌面壳）：**electron 的 postinstall 就是下载 Electron 二进制**
+  # 放行项（桌面壳）：**electron 的 postinstall 就是下载 Electron 二进制**
   # （install.js）。不放行 ⇒ 本地 / CI 都没有 `electron` 可执行文件，`electron --version`
   # 与启动冒烟直接失败。这是一次**有意的供应链批准动作**（逐条评审后登记），
   # 不是顺手 install；二进制下载走 Electron 官方源，镜像只允许在命令环境变量里临时设置。
@@ -537,7 +533,7 @@ allowBuilds:
   electron-winstaller: false
   esbuild: false
   json-editor-vue: false
-  # 放行项 ②：**lefthook 的 postinstall 就是「装 git 钩子」那一步**（`lefthook install`）。
+  # 放行项（lefthook）：**lefthook 的 postinstall 就是「装 git 钩子」那一步**（`lefthook install`）。
   # 不放行 ⇒ 钩子不会装，而本仓 `strictDepBuilds: false` 只会**告警**、不阻断安装 ——
   # 那正是「pre-commit / commit-msg / pre-push 门禁全部静默失效」的形态
   # （pnpm 12 迁移时踩过这条）。装没装上用 `pnpm hooks:check` 机械核对。
@@ -639,9 +635,6 @@ catalog:
   # 原 prom-client 的官方续作（prom-client 已被 npm 标记 deprecated）。
   '@prometheus-io/client': 0.16.1
   '@scalar/nestjs-api-reference': 1.2.51
-  '@sentry/replay': 11.28.0
-  '@sentry/vite-plugin': 11.28.0
-  '@sentry/vue': 11.28.0
   '@serenity-kit/opaque': 1.1.0
   '@simplewebauthn/browser': 14.2.0
   # 14.2.1：与 @simplewebauthn/browser 14 对齐；v14 最低 Node 22、transports 类型放宽为 string[]，

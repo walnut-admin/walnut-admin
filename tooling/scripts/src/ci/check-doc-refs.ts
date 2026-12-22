@@ -67,7 +67,7 @@ const PATH_EXT = /\.(?:ts|tsx|vue|js|mjs|cjs|json|jsonc|yaml|yml|toml|sh|hcl|css
  */
 export const ALLOWED_MISSING_PATHS: Record<string, string> = {
   // 已从本清单删除（落地/到期）：data-scope 批 5、App realm 登录 B2/B3/B4、@walnut/http（ADR 0041）；
-  // 小程序迁移的 Taro 壳见 MIGRATION-PLAN / dependency-security 计划
+  // 小程序迁移的 Taro 壳见 MIGRATION-DECISIONS / dependency-security 计划
   'apps/miniapp/config/': '已删除（Batch 1：配置迁到 weapp-vite.config.ts）',
   'apps/miniapp/config/index.ts': '已删除（Batch 1：配置迁到 weapp-vite.config.ts）',
   'apps/miniapp/babel.config.json': '已删除（Batch 1：weapp-vite 不走 Taro 的 Babel 预设）',
@@ -80,6 +80,12 @@ export const ALLOWED_MISSING_PATHS: Record<string, string> = {
     '有意删除（迁到 pnpm-workspace.yaml 的 versioning 段），引用处都在说「已删除」',
   'apps/server/changelog-latest.md':
     '已删除的历史产物；引用处的原话就是「已删除两个陈旧 changelog」',
+  'apps/miniapp/MIGRATION-PLAN.md':
+    '已删除（Taro 迁移完成、批次纲要被取代；决策与实测约束在 MIGRATION-DECISIONS，纲要 git 历史可查）',
+  'apps/admin/src/components/Global/AI/docs/REVIEW.md':
+    '已删除（过期评审；硬编码 *_API_KEY 规则已内联到 apps/admin/AGENTS.md）',
+  'apps/admin/src/components/Global/AI/docs/TODO.md': '已删除（过期清单）',
+  'apps/admin/src/components/Business/README.md': '已删除（两行占位、无独有内容）',
   'deploy/env/.env.production': '部署机上的运行时文件（gitignored）',
   'deploy/nginx/certs/': '证书目录，只在服务器上存在（gitignored）',
   // 「提及某路径**正是因为**它不存在」是合法写法，机械检查分辨不了，只能豁免：

@@ -135,6 +135,11 @@ const RELEASE_BATTERY: BatteryStep[] = [
     argv: ['lint:dynamic-imports'],
   },
   { id: 'docs-refs', label: '文档引用校验（包名 / 仓库路径）', argv: ['lint:docs-refs'] },
+  {
+    id: 'docs-home',
+    label: '文档之家校验（站外 Markdown 只能豁免或登记待迁移）',
+    argv: ['lint:docs-home'],
+  },
   // 同上：@walnut/scripts 的 bin。ADR 的形态（编号连续 / Status 在枚举内 / 四个必需小节 /
   // index.md 双向对齐）没有任何现成工具管，见待办 F6。
   { id: 'adr', label: 'ADR 形态校验（编号 / 状态 / 小节）', argv: ['lint:adr'] },

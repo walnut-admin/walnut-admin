@@ -22,16 +22,6 @@ export function VITE_PROXY_VALIDATE() {
   )
 }
 
-export function VITE_SENTRY_CONFIG() {
-  return {
-    VITE_BUILD_SENTRY: z.coerce.boolean(),
-    VITE_BUILD_SENTRY_DSN: z.string(),
-    VITE_BUILD_SENTRY_ORG: z.string(),
-    VITE_BUILD_SENTRY_PROJECT: z.string(),
-    VITE_BUILD_SENTRY_AUTH_TOKEN: z.string(),
-  }
-}
-
 /**
  * 可选的构建类插件开关：**不配就是关**。
  *

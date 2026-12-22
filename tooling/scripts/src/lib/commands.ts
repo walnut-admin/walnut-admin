@@ -518,6 +518,13 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-check-doc-refs'],
   },
   {
+    id: 'lint:docs-home',
+    group: '门禁',
+    label: '文档单一真源（docs 站外 Markdown 白名单）',
+    why: '旧 testing / 迁移 / 组件文档散落在 docs 站外会持续漂移；这条只挡「白名单外的新 Markdown 家」，待迁移清单只减不增。',
+    argv: ['exec', 'walnut-check-docs-home'],
+  },
+  {
     id: 'lint:adr',
     group: '门禁',
     label: 'ADR 形态校验（编号 / 状态 / 小节）',

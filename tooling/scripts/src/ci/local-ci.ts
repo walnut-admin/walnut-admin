@@ -99,10 +99,6 @@ export const LOCAL_CI_STEPS: readonly LocalCiStep[] = [
     id: 'build-admin',
     label: '构建 admin（turbo build --filter=@walnut/admin --force，不吃缓存）',
     argv: ['exec', 'turbo', 'run', 'build', '--filter=@walnut/admin', '--force'],
-    // 本地路径刻意关 Sentry 上传（实测会传 ~720 个文件）；CI 路径不受影响。
-    // 链条：build.sourcemap = env.build.sentry.enabled ⇒ 关掉它就不生成 sourcemap，
-    // Sentry 插件（同样读 enabled）也不会挂上，上传自然消失。Vite 的 loadEnv 里进程 env
-    env: { VITE_BUILD_SENTRY: 'false' },
     budgetMs: 20 * MINUTE,
     why:
       '**--force 是刻意的，别去掉**：忽略 turbo 缓存、真的跑一次构建。因为「CI 的绿有可能是缓存给的」，' +
@@ -110,8 +106,7 @@ export const LOCAL_CI_STEPS: readonly LocalCiStep[] = [
       '同一个提交的 CI 却是绿的）。代价是这一步 2~5 分钟，换来的是本地与 CI / 发版在「构建」这件事上同源。' +
       '注意这里**不**像根脚本 build:admin 那样设 NODE_OPTIONS=--max-old-space-size：' +
       'CI 用的是裸 pnpm exec turbo，要与它同源就不能在这里偷偷加内存上限。' +
-      '**VITE_BUILD_SENTRY=false 是本地路径唯一刻意的差异**：关掉 sourcemap 与 Sentry 插件挂载，' +
-      '本地构建不再向 Sentry 上传 sourcemap（2026-11-24 实测约 720 个文件）；CI 的 Build admin 仍按 env 上传。' +
+      '本地与 CI 的 admin 构建环境因此完全同源：不注入本地专属开关。' +
       ' // LINK .github/workflows/ci.yml 的「Build admin」一步',
   },
   {

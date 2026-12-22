@@ -26,11 +26,6 @@ function fullEnv(overrides: Record<string, string> = {}) {
     VITE_BUILD_DISABLE_BROWSER_DEVTOOL: 'true',
     VITE_BUILD_CSP: 'true',
     VITE_BUILD_LEGACY: 'true',
-    VITE_BUILD_SENTRY: 'true',
-    VITE_BUILD_SENTRY_DSN: 'https://key@sentry.example/1',
-    VITE_BUILD_SENTRY_ORG: 'walnut',
-    VITE_BUILD_SENTRY_PROJECT: 'admin',
-    VITE_BUILD_SENTRY_AUTH_TOKEN: 'token',
     ...overrides,
   }
 }
@@ -59,13 +54,6 @@ describe('useBuildEnv', () => {
         disableBrowserDevtool: true,
         csp: true,
         legacy: true,
-        sentry: {
-          enabled: true,
-          dsn: 'https://key@sentry.example/1',
-          org: 'walnut',
-          project: 'admin',
-          authToken: 'token',
-        },
       },
     })
   })
@@ -105,7 +93,6 @@ describe('useBuildEnv', () => {
           VITE_BUILD_DISABLE_BROWSER_DEVTOOL: value,
           VITE_BUILD_CSP: value,
           VITE_BUILD_LEGACY: value,
-          VITE_BUILD_SENTRY: value,
         }),
       )
 
@@ -119,7 +106,6 @@ describe('useBuildEnv', () => {
       expect(env.build.disableBrowserDevtool).toBe(false)
       expect(env.build.csp).toBe(false)
       expect(env.build.legacy).toBe(false)
-      expect(env.build.sentry.enabled).toBe(false)
     }
   })
 
@@ -135,12 +121,9 @@ describe('useBuildEnv', () => {
   })
 
   it('字符串字段不做默认值填充（空串就透出空串）', () => {
-    const env = useBuildEnv(
-      fullEnv({ VITE_GA_ID: '', VITE_APP_TITLE: '', VITE_BUILD_SENTRY_DSN: '' }),
-    )
+    const env = useBuildEnv(fullEnv({ VITE_GA_ID: '', VITE_APP_TITLE: '' }))
 
     expect(env.gaId).toBe('')
     expect(env.title).toBe('')
-    expect(env.build.sentry.dsn).toBe('')
   })
 })

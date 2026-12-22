@@ -30,12 +30,5 @@ export interface IViteEnv {
     csp: boolean
     /** 构建时是否产出旧浏览器兼容包（`VITE_BUILD_LEGACY`，可选、默认关） */
     legacy: boolean
-    sentry: {
-      enabled: boolean
-      dsn: string
-      org: string
-      project: string
-      authToken: string
-    }
   }
 }

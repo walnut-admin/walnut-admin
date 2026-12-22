@@ -193,6 +193,12 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: '活文档正文里引用的包名与仓库路径必须真实存在。VitePress 内置只查 markdown 链接语法，反引号里的引用它看不见。',
   },
   {
+    id: 'docs-home',
+    label: '文档之家校验（站外 Markdown 只能豁免或登记待迁移）',
+    argv: ['lint:docs-home'],
+    why: '文档站是唯一产品文档真源。站外只允许工具必需的豁免文件与有明确去向的待迁移清单；新散落的产品 / 测试 / 迁移 Markdown 会在这里被拦下，避免再出现两套互相漂移的手册。',
+  },
+  {
     id: 'adr',
     label: 'ADR 形态校验（编号 / 状态 / 小节）',
     argv: ['lint:adr'],

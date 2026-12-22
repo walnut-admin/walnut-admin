@@ -18,6 +18,7 @@
     "walnut-check-doc-norm": "./bin/check-doc-norm.ts",
     "walnut-check-doc-refs": "./bin/check-doc-refs.ts",
     "walnut-check-doc-ts": "./bin/check-doc-ts.ts",
+    "walnut-check-docs-home": "./bin/check-docs-home.ts",
     "walnut-check-dts": "./bin/check-dts.ts",
     "walnut-check-dynamic-imports": "./bin/check-dynamic-imports.ts",
     "walnut-check-encoding": "./bin/check-encoding.ts",
