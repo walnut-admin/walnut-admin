@@ -6,14 +6,12 @@
  */
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-// eslint-disable-next-line no-restricted-imports -- 仅离线同步脚本：docs 包不能声明对 business 包的依赖，运行时读生成物
+import { WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
 import {
   ALL_ERROR_CODES,
   ERROR_PRESENTATION_BASE,
   resolveErrorPresentation,
-} from '../../../../packages/business/error-presentation/src/index.ts'
-// eslint-disable-next-line no-restricted-imports -- 同上：仅取 contract 枚举名做「错误码名」，不进入 docs 运行时
-import { WalnutAdminConstAppResponseCode as Code } from '../../../../packages/platform-any/contract/src/response-code.ts'
+} from '@walnut/error-presentation'
 import { CODE_FLOW, ERROR_FLOWS, ERROR_GROUP_LABELS } from './flows'
 
 type Evidence = 'production' | 'drill-only' | 'reserved' | 'deprecated'

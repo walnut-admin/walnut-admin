@@ -30,6 +30,8 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@walnut/contract": "workspace:*",
+    "@walnut/error-presentation": "workspace:*",
     "@walnut/eslint-config": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "eslint": "catalog:",
