@@ -63,6 +63,8 @@ pnpm --filter @walnut/server build:stage        # server → dist-stage
 pnpm walnut e2e:stack:status                    # PG 5433 / Redis 6380 / 基线 / 端口
 pnpm walnut e2e:stack:up                        # 未起时启动 WSL 数据栈
 pnpm --filter @walnut/e2e exec playwright install chromium
+pnpm walnut lint:evidence                       # 证据覆盖门禁（矩阵 / media 死链与孤儿 / 策略键 / Guard）
+pnpm walnut lint:encoding                       # 文本编码完整性（tracked ∪ untracked）
 ```
 
 - 账号来自 `apps/e2e/.auth/credentials.json`（由 `stack-setup` 写入，含 root 账号 + TOTP secret）；**不要**提交该文件，不要用个人账号。
@@ -113,6 +115,8 @@ pnpm --filter @walnut/e2e exec playwright install chromium
 3. **记录字段**（写入对应 evidence 页或 README）：证据编号、关联 error code / policy key / guard 分支 / 流程、端、as-of commit、来源 `real|injected-response|page-render|real-tampered`、前置数据与策略改动（必须恢复）、步骤、期望 vs 实际、证据文件、脱敏说明、复现命令。
 4. **落文档**：错误码进 `errors/evidence*.md`；策略/Guard 更新矩阵与对应 chapter；复杂流程录屏进 `monorepo/four-end-video-demos.md` 与本节录屏入口；新页面登记 sidebar（`.vitepress/config/zh.ts`）与会话入口。
 5. **更新矩阵**：重新跑证据审计（本机 tools 在 `verification-artifacts/round16/evidence-audit/tools/`），更新 `/media/round16/evidence/{error-code-matrix.tsv,policy-matrix.json,guard-matrix.json,video-plan.json}` 与本页 as-of commit；新增错误码 / policy descriptor / guard 文件必须先补缺口标注再算完成。
-6. **复核**：`pnpm -C apps/docs build`（死链）、`lint:doc-norm`、`lint:docs-refs`、`lint:encoding`、`format:check`；截图/视频抽帧检查无敏感信息。
+6. **复核**：`pnpm walnut lint:evidence`、`pnpm -C apps/docs build`（死链）、`lint:doc-norm`、`lint:docs-refs`、`lint:encoding`、`format:check`；截图/视频抽帧检查无敏感信息。
+
+`lint:evidence` 的联动规则：新增错误码时，`errors/matrix.md` 与 `/media/round16/evidence/error-code-matrix.tsv` 必须同步，且 Web 可见生产码要有 docs 直接引用、真实存在的 `/media/round13/` 证据；新增策略族时更新 `policy-matrix.json`；`apps/server/libs/guards` 新增 guard 文件时登记 `guard-matrix.json`；否则门禁会指出缺码 / 缺证据 / 孤儿媒体 / 策略漂移。新增媒体不得只落盘不引用；`/media/round13/`、`/media/round16/` 的媒体要么被 docs 直接引用，要么进入明确的元数据 allowlist。
 
 > 缺口不是耻辱，假绿才是。当前最需要补的是 native 逐码证据、Desktop 直采、策略中心回滚/仿真/编辑页与 Guard 真实触发；在补齐前，任何「四端全量已验证」的说法都不成立。
