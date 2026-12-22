@@ -3,7 +3,7 @@
   "version": "0.4.0",
   "private": true,
   "description": "无状态密码学机制 SDK：AES-256-GCM、RSA-OAEP-SHA256（WebCrypto 优先 RsaProvider）、纯 JS RSA 兜底子路径、编码、v1 字段信封编解码与混合信封 seal/open、typed errors。不读存储、不发 HTTP、不含业务码 / 重试策略。",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.cjs",
