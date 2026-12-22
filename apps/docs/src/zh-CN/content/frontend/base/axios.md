@@ -18,7 +18,7 @@ owner: frontend
 
 ## 二、实例构造与取用
 
-<WFrontLink path="/src/utils/http">`src/utils/http/`</WFrontLink> 目录：
+<WFrontLink path="/apps/admin/src/utils/http">`src/utils/http/`</WFrontLink> 目录：
 
 | 文件             | 作用                                                                                                                                     |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
