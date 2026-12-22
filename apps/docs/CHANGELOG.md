@@ -1,5 +1,24 @@
 # @walnut/docs
 
+## 0.4.1
+
+### 新功能
+
+- [`f2d0c1f`](https://github.com/walnut-admin/walnut-admin/commit/f2d0c1f1931c8c6d4f8a759e35c8aeefe637f837) by @Zhaocl1997 **docs** add interactive media, popovers and wide layout
+- [`dcc8f0e`](https://github.com/walnut-admin/walnut-admin/commit/dcc8f0e151ce4808ccccae3932bd0def67a25cda) by @Zhaocl1997 **tooling** add text encoding integrity gate
+- [`e4d5968`](https://github.com/walnut-admin/walnut-admin/commit/e4d59686b7ec6f10ff2605ebeae694ee3b43060c) by @Zhaocl1997 **tooling** add verification evidence coverage gate
+
+### 修复
+
+- [`a6c061e`](https://github.com/walnut-admin/walnut-admin/commit/a6c061effe795c6ef1282a9265ece03bdcc6a28e) by @Zhaocl1997 **docs** keep error catalog generator inside package boundaries
+- [`fc98f6d`](https://github.com/walnut-admin/walnut-admin/commit/fc98f6d643e209a54f7f3e3d0d8440924289ec77) by @Zhaocl1997 **docs** satisfy oxlint no-cond-assign in ADR reference parser
+- [`e413d74`](https://github.com/walnut-admin/walnut-admin/commit/e413d74d5797680494127ac8a19d03502427829c) by @Zhaocl1997 **docs** replace WPageTitle with native markdown headings
+- [`20b417d`](https://github.com/walnut-admin/walnut-admin/commit/20b417da9ce102d444734c59d344600a5e1fbd55) by @Zhaocl1997 **docs** point WFrontLink at current repo paths
+
+### 重构
+
+- [`0a80e15`](https://github.com/walnut-admin/walnut-admin/commit/0a80e151b3c160baf7c7289b5420dd6c0a50b277) by @Zhaocl1997 **tooling** derive docs version from package metadata
+
 ## 0.4.0
 
 ### 新功能

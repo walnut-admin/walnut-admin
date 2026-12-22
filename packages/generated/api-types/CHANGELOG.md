@@ -1,5 +1,11 @@
 # @walnut/api-types
 
+## 0.4.1
+
+### 修复
+
+- [`66bba44`](https://github.com/walnut-admin/walnut-admin/commit/66bba440525eac9a53efeff98d1cfb16e3d05a71) by @Zhaocl1997 **contract** align policy-center mutation wire schema and add parity drift gate
+
 ## 0.4.0
 
 ### 新功能

@@ -1,5 +1,11 @@
 # @walnut/request
 
+## 0.4.1
+
+### 新功能
+
+- [`389afcc`](https://github.com/walnut-admin/walnut-admin/commit/389afccef25183f51b01c9f154137654203eafe7) by @Zhaocl1997 **server** unify TOTP self-service, open shared capabilities and repair journey auth
+
 ## 0.4.0
 
 ### 新功能

@@ -1,5 +1,21 @@
 # @walnut/admin
 
+## 0.4.1
+
+### 新功能
+
+- [`dcc8f0e`](https://github.com/walnut-admin/walnut-admin/commit/dcc8f0e151ce4808ccccae3932bd0def67a25cda) by @Zhaocl1997 **tooling** add text encoding integrity gate
+- [`e4d5968`](https://github.com/walnut-admin/walnut-admin/commit/e4d59686b7ec6f10ff2605ebeae694ee3b43060c) by @Zhaocl1997 **tooling** add verification evidence coverage gate
+- [`c675f67`](https://github.com/walnut-admin/walnut-admin/commit/c675f67c6e97d5b3d7ef809d4494f8a6387f5138) by @Zhaocl1997 **tooling** add docs-home gate and Sentry-free build configuration
+
+### 修复
+
+- [`a6c061e`](https://github.com/walnut-admin/walnut-admin/commit/a6c061effe795c6ef1282a9265ece03bdcc6a28e) by @Zhaocl1997 **docs** keep error catalog generator inside package boundaries
+- [`c77b550`](https://github.com/walnut-admin/walnut-admin/commit/c77b550a7a4401de02bf5142ef4a70eee977a3cd) by @Zhaocl1997 **tooling** keep dependency residual note comment-lint clean
+- [`a799a0e`](https://github.com/walnut-admin/walnut-admin/commit/a799a0e8e25651042334fbc724477980237546ea) by @Zhaocl1997 **e2e** include sign/crypto SDK dists in nightly stage bundle
+- [`66bba44`](https://github.com/walnut-admin/walnut-admin/commit/66bba440525eac9a53efeff98d1cfb16e3d05a71) by @Zhaocl1997 **contract** align policy-center mutation wire schema and add parity drift gate
+- [`beff80a`](https://github.com/walnut-admin/walnut-admin/commit/beff80aa1ba8e0d78cffed3059a58c1645394377) by @Zhaocl1997 **admin** remove Sentry and finish session-end, lock and user-detail UX
+
 ## 0.4.0
 
 ### 新功能

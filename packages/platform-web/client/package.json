@@ -1,6 +1,6 @@
 {
   "name": "@walnut/client",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Vue 3 composables and browser utilities for Walnut Admin frontend",
   "license": "LicenseRef-MITNC-1.0",

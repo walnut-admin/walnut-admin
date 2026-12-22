@@ -1,5 +1,16 @@
 # @walnut/e2e
 
+## 0.4.1
+
+### 新功能
+
+- [`0568506`](https://github.com/walnut-admin/walnut-admin/commit/0568506ba6a34dba3c251ba3940b4be940b5afb5) by @Zhaocl1997 **e2e** capture policy center five-tab walkthrough
+- [`389afcc`](https://github.com/walnut-admin/walnut-admin/commit/389afccef25183f51b01c9f154137654203eafe7) by @Zhaocl1997 **server** unify TOTP self-service, open shared capabilities and repair journey auth
+
+### 修复
+
+- [`a799a0e`](https://github.com/walnut-admin/walnut-admin/commit/a799a0e8e25651042334fbc724477980237546ea) by @Zhaocl1997 **e2e** include sign/crypto SDK dists in nightly stage bundle
+
 ## 0.4.0
 
 ### 新功能

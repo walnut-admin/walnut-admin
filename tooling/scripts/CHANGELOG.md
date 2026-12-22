@@ -1,5 +1,21 @@
 # @walnut/scripts
 
+## 0.4.1
+
+### 新功能
+
+- [`dcc8f0e`](https://github.com/walnut-admin/walnut-admin/commit/dcc8f0e151ce4808ccccae3932bd0def67a25cda) by @Zhaocl1997 **tooling** add text encoding integrity gate
+- [`e4d5968`](https://github.com/walnut-admin/walnut-admin/commit/e4d59686b7ec6f10ff2605ebeae694ee3b43060c) by @Zhaocl1997 **tooling** add verification evidence coverage gate
+- [`c675f67`](https://github.com/walnut-admin/walnut-admin/commit/c675f67c6e97d5b3d7ef809d4494f8a6387f5138) by @Zhaocl1997 **tooling** add docs-home gate and Sentry-free build configuration
+
+### 修复
+
+- [`66bba44`](https://github.com/walnut-admin/walnut-admin/commit/66bba440525eac9a53efeff98d1cfb16e3d05a71) by @Zhaocl1997 **contract** align policy-center mutation wire schema and add parity drift gate
+
+### 重构
+
+- [`0a80e15`](https://github.com/walnut-admin/walnut-admin/commit/0a80e151b3c160baf7c7289b5420dd6c0a50b277) by @Zhaocl1997 **tooling** derive docs version from package metadata
+
 ## 0.4.0
 
 ### 新功能

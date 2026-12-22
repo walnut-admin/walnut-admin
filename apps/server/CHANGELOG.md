@@ -1,5 +1,17 @@
 # @walnut/server
 
+## 0.4.1
+
+### 新功能
+
+- [`389afcc`](https://github.com/walnut-admin/walnut-admin/commit/389afccef25183f51b01c9f154137654203eafe7) by @Zhaocl1997 **server** unify TOTP self-service, open shared capabilities and repair journey auth
+
+### 修复
+
+- [`a799a0e`](https://github.com/walnut-admin/walnut-admin/commit/a799a0e8e25651042334fbc724477980237546ea) by @Zhaocl1997 **e2e** include sign/crypto SDK dists in nightly stage bundle
+- [`66bba44`](https://github.com/walnut-admin/walnut-admin/commit/66bba440525eac9a53efeff98d1cfb16e3d05a71) by @Zhaocl1997 **contract** align policy-center mutation wire schema and add parity drift gate
+- [`86bdea1`](https://github.com/walnut-admin/walnut-admin/commit/86bdea1a2a73708fef4ae55a6198ae5e47b1ce07) by @Zhaocl1997 **server** satisfy lint rules in shared-access tests and ali policy
+
 ## 0.4.0
 
 ### 新功能
