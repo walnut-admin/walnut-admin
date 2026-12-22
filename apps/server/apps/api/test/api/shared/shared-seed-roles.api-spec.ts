@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { DataSource } from 'typeorm'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
+import { stdout } from 'node:process'
 import { AppPermissions, ClientType, SystemPermissions } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -12,19 +13,11 @@ import { createApiApp } from '../helpers/create-api-app'
 import { decryptAesKeyEnvelope } from '../helpers/sign-handshake'
 
 /**
- * Round17 任务 186：**seed 内置角色的共享能力默认授权**行为验证（真实 HTTP，隔离 integration 栈）。
- *
- * 覆盖用户裁决「共享能力向应用端开放」后的五行矩阵：
- * - admin（admin realm）：area children/feedback + STS 可访问；vendor keys 仍 40105（admin 角色没授）；
- * - developer：四个 shared 端点全可访问（`/auth/keys` RSA 信封可解）；
- * - app-user（app realm，seed 默认授权）：area children/feedback + vendor keys + STS 全部 20000
- *   （STS 外部依赖两态 20000 / 50000；其 policy 收窄到 `u/<userId>/` 由 ali service 单测断言）；
- * - visitor（admin realm）：只读派生 → area children/feedback + STS；vendor keys 不在只读白名单 → 40105；
- * - 无权限（app / admin 各自的自定义零授权角色）：四个端点全部 40105（权限点默认拒绝不回归）。
- *
- * 本 spec 必须跑 `vitest.config.integration.ts`（隔离 PG 库 + Redis 逻辑库租约，不碰 default 栈）。
- * 只建 **1 个** `WalnutApiClient`（一次 device initial）并在各角色之间重新登录 —— device/initial
- * 有 IP 级 4 次/60s 限流，多客户端夹具会撞 42900（尤其与其他 run 并发时）。
+ * seed 内置角色的共享能力默认授权（真实 HTTP，隔离 integration 栈）。
+ * admin：area/feedback/STS 可，vendor keys 40105；developer：四个端点全可；
+ * app-user：四个端点全可（STS 限 u/<userId>/）；visitor：area/feedback/STS，keys 40105；
+ * 无权限角色：全部 40105。必须跑 vitest.config.integration.ts；只建 1 个 WalnutApiClient
+ * 后按角色重登（device/initial 有 IP 限流，多客户端会 42900）。
  */
 
 const SHARED_PERMISSIONS = [
@@ -234,7 +227,7 @@ describe('Round17 shared 能力：seed 内置角色默认授权矩阵（admin / 
   })
 
   afterAll(async () => {
-    process.stdout.write(`[shared-seed-roles] readings=${JSON.stringify(readings)}\n`)
+    stdout.write(`[shared-seed-roles] readings=${JSON.stringify(readings)}\n`)
     if (client !== undefined) {
       const ds = client.pgDataSource
       for (const fixture of rootFixtures) {

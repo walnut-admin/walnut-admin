@@ -6,21 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SharedAliService } from '../ali.service'
 
 /**
- * Round17：STS 签发链路的对象键前缀（F-12 应用端开放）。
- *
- * `ali.policy.spec.ts` 覆盖纯函数；这里补「service 真的把解析出的前缀传进 AssumeRole policy」
- * 的接线断言，防止有人只改 policy 忘了接 user.realm：
- * - app realm（含 app-user / visitor）→ policy 只允许 `u/<userId>/*` 与本人前缀 ListObjects；
- * - admin realm（admin / developer）→ 维持 bucket 级 Action 白名单（现有 OSSUpload 对象键
- *   `${folder}/${fileName}` 不含 userId，硬收窄会把 admin 上传打坏）。
- *
- * 阿里云 SDK 是外部依赖，单测只在 `assumeRole` 方法边界做 spy，不发真实网络请求。
- *
- * 为什么用 `vi.spyOn(Client.prototype, 'assumeRole')` 而不是 `vi.mock('@alicloud/sts20150401')`：
- * 仓内 Vitest 预设是 `isolate: false`（同一 worker 复用模块图）；其它单测会先 import
- * `@walnut-server/app-domain` 桶（转出 ali.service → 真实 SDK），到本文件时真实模块已被求值，
- * `vi.mock` 不会再生效 → 真实打出阿里云 STS（`InvalidAccessKeyId.NotFound`）。spy 原型方法对
- * 模块加载顺序不敏感；`restoreMocks: true` 会在每个用例前还原。
+ * STS 签发链路的对象键前缀接线（F-12）：app realm（含 visitor）仅 u/<userId>/* 与本人 ListObjects；
+ * admin realm 维持 bucket 级 Action 白名单（OSSUpload 对象键无 userId，硬收窄会打坏上传）。
+ * 单测只在 assumeRole 方法边界 spy；用 `vi.spyOn(Client.prototype, 'assumeRole')` 而非 vi.mock：
+ * Vitest `isolate:false` 下真实 SDK 已被其它单测求值，vi.mock 失效会真打阿里云。
  */
 
 interface IAssumeRoleRequestLike {
@@ -42,7 +31,7 @@ const FAKE_CREDENTIALS = {
 
 function installAssumeRoleSpy(): void {
   vi.spyOn(StsClient.prototype, 'assumeRole').mockImplementation(async (request) => {
-    stsCalls.push(request as unknown as IAssumeRoleRequestLike)
+    stsCalls.push(request)
     return { body: { credentials: FAKE_CREDENTIALS } } as unknown as Awaited<
       ReturnType<typeof StsClient.prototype.assumeRole>
     >
@@ -109,7 +98,7 @@ function resourcesOf(policy: IPolicy): string[] {
   return policy.Statement.flatMap((statement) => statement.Resource)
 }
 
-describe('SharedAliService.getSTSToken：app realm 用户前缀收窄（Round17）', () => {
+describe('sharedAliService.getSTSToken：app realm 用户前缀收窄（Round17）', () => {
   const bucket = OSS_CONFIG.bucket
 
   beforeEach(() => {

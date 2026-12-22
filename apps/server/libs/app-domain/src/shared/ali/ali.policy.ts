@@ -2,20 +2,11 @@ import type { IWalnutAdminRealm } from '@walnut/contract'
 import { Realm, Role } from '@walnut/contract'
 
 /**
- * 阿里云 OSS STS 最小权限 policy 构造（F-12 纯函数，单测见 ali.policy.spec.ts）
- * 为什么必须始终带 policy：STS AssumeRole 不带 policy 时，临时凭证**继承 roleArn 的全部权限**（本项目的 roleArn 是默认 OSS FullAccess 角色，见 review 的 R3 核实结论）。改造前只有 visitor 带 policy（且 Resource 是 *），非 visitor 一律 undefined —— 任何登录用户拿到的 STS 都能读写/删除整个 bucket。
- * 现在三态：
- * 1. visitor：只读（oss:GetObject + oss:ListObjects，后者是桶级动作，单独一条 statement），与改造前语义一致但资源收窄到本 bucket；
- * 2. 非 visitor：只读 + 上传动作（oss:PutObject / oss:AbortMultipartUpload / oss:ListParts，后两个是 ali-oss 分片上传的续传与中止腿 —— apps/admin 的 OSSUpload 客户端会调 multipartUpload（带 checkpoint 续传，内部 ListParts）与 abortMultipartUpload）；
- * 3. 显式给出 objectKeyPrefix：对象资源进一步收窄到该前缀，并给 ListObjects 加 oss:Prefix 条件，避免「列整个 bucket」。
- * **决定是否收窄的是账号域（Round17 应用端开放）**：
- * - `realm = app`：一律用 token 里的 `userId` 收窄到 `u/<userId>/`（`resolveAliOSSObjectKeyPrefix`），
- *   即使 app realm 出现 `visitor` 角色也只读 + 同前缀；userId 缺失 / 含通配符时 fail-closed 抛错，
- *   绝不退回 bucket 级。app 客户端上传的对象键必须落在 `u/<userId>/` 下（小程序 / App 端约定）。
- * - `realm = admin`：调用方继续传 null —— apps/admin 的对象键是 `${folder}/${fileName}`
- *   （OSSUpload 组件的 folder prop，默认 'example'），**没有任何 userId 前缀**，硬收窄会把现有
- *   admin 上传打坏。等 admin 侧对象键也带用户前缀后再改传前缀，本函数无需再改。
- * 故意**不给** oss:DeleteObject：admin 侧 OSSUpload 客户端只有 put / multipartUpload / abortMultipartUpload / getFullUrl，没有任何删除调用。真需要删除时显式加进 UploadActions，不要整段放开。
+ * 阿里云 OSS STS 最小权限 policy（F-12 纯函数）。必须始终带 policy：AssumeRole 不带时继承 roleArn 全权限。
+ * visitor 只读 + ListObjects；非 visitor 叠加 Put/Abort/ListParts；显式 objectKeyPrefix 时对象与
+ * ListObjects 的 oss:Prefix 一并收窄。app realm 一律按 userId 收窄到 u/<userId>/（缺失/非法 fail-closed）；
+ * admin realm 传 null 保持 bucket 级（OSSUpload 对象键无 userId 前缀）。故意不给 DeleteObject。
+ * LINK: apps/docs/src/zh-CN/content/backend/modules/app-shared.md
  */
 
 /** 对象级只读动作：visitor 的上限，也是所有用户的下限（ListObjects 是桶级动作，单列一条） */
@@ -58,7 +49,7 @@ const APP_USER_OBJECT_KEY_ROOT = 'u'
  * 不允许 `/`、`*`、`?`（它们会破坏前缀边界 / 在 oss:Prefix 通配条件里放大可列范围），
  * 空值同样拒绝 —— 宁可让 STS 签发失败，也不退回 bucket 级。
  */
-const APP_USER_ID_SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+const APP_USER_ID_SEGMENT_RE = /^[a-z0-9][\w.-]{0,127}$/i
 
 /**
  * 构造 app realm 用户的 OSS 对象键前缀：`u/<userId>/`。
@@ -126,10 +117,8 @@ export function buildAliOSSStsPolicy(input: IWalnutAdminAliOSSStsPolicyInput): s
       Resource: [`acs:oss:*:*:${bucket}/${objectScope}`],
     },
     {
-      // ListObjects 是 **bucket 级** 动作（资源必须是 acs:oss:*:*:<bucket>，不能带 /*），
-      // 所以它单独一条；有用户前缀时用 oss:Prefix 条件把「能列出哪些」也收窄。
-      // 同时列 `${prefix}/` 与 `${prefix}/*`：前者让客户端用 `prefix=u/<userId>/` 直接列本人目录
-      // （不依赖 `*` 匹配空串的实现细节），两者都严格落在用户前缀之内。
+      // ListObjects 是 bucket 级动作，单独一条；有前缀时用 oss:Prefix 收窄。
+      // 同时列 prefix/ 与 prefix/*，可直列本人目录且都落在前缀内。
       Effect: 'Allow',
       Action: ['oss:ListObjects'],
       Resource: [`acs:oss:*:*:${bucket}`],

@@ -170,9 +170,7 @@ describe('buildAliOSSUserObjectKeyPrefix：app realm 用户前缀（Round17）',
     ['以 . 开头', '..'],
     ['含空格', 'user 1'],
   ])('非法 userId（%s）→ 抛错（fail-closed，绝不退回 null / bucket 级）', (_label, userId) => {
-    expect(() => buildAliOSSUserObjectKeyPrefix(userId as string | null | undefined)).toThrow(
-      /app realm STS 需要合法的 userId/,
-    )
+    expect(() => buildAliOSSUserObjectKeyPrefix(userId)).toThrow(/app realm STS 需要合法的 userId/)
   })
 })
 
@@ -187,7 +185,7 @@ describe('resolveAliOSSObjectKeyPrefix：按账号域决定是否收窄（Round1
     currentRoleName,
   })
 
-  it('admin realm（admin / developer / visitor）→ null：保持现有对象键 `${folder}/${fileName}` 语义', () => {
+  it('admin realm（admin / developer / visitor）→ null：保持现有对象键 folder/fileName 语义', () => {
     for (const currentRoleName of [Role.ADMIN, Role.DEVELOPER, Role.VISITOR, Role.ROOT]) {
       expect(
         resolveAliOSSObjectKeyPrefix(principal(Realm.ADMIN, 'user-1', currentRoleName)),
