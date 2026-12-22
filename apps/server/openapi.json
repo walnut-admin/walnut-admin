@@ -74811,17 +74811,7 @@
             ],
             "nullable": true
           }
-        },
-        "required": [
-          "clientPolicies",
-          "appSettings",
-          "loginEntries",
-          "registrations",
-          "obligations",
-          "mfa",
-          "qrConfirmations",
-          "observation"
-        ]
+        }
       },
       "PolicyCenterDTORevisionMutationResponse": {
         "type": "object",
@@ -74850,7 +74840,7 @@
             "nullable": true
           },
           "effective": {
-            "title": "effective item",
+            "title": "effective item (present on family update / rollback)",
             "oneOf": [
               {
                 "type": "string"
@@ -74873,7 +74863,7 @@
             "nullable": true
           },
           "mode": {
-            "title": "mode view",
+            "title": "mode view (present on mode update)",
             "oneOf": [
               {
                 "type": "string"
@@ -74897,9 +74887,7 @@
           }
         },
         "required": [
-          "revision",
-          "effective",
-          "mode"
+          "revision"
         ]
       },
       "PolicyCenterDTOFamilyUpdateRequest": {

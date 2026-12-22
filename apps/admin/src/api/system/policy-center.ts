@@ -1,4 +1,4 @@
-import type { ApiPath, components } from '@walnut/api-types'
+import type { ApiPath, components, EndpointQuery } from '@walnut/api-types'
 import type {
   IWalnutAdminPolicyCenterBoundaryClass,
   IWalnutAdminPolicyCenterCatalog,
@@ -25,13 +25,10 @@ import { fillRoute } from '../path'
 
 /**
  * 内部有类型策略中心（Policy Center v1）的 admin API 客户端。
- *
- * 响应面直接用 `@walnut/contract` 的跨端 wire 类型：server 的 OpenAPI DTO 对
- * `@WalnutAdminDecoratorFieldAny` 字段生成的是松散 `unknown`，而 contract 已把这些
- * 嵌套结构（descriptor / effective / revision / simulate）收敛成精确类型；请求 DTO
- * 则复用生成类型（`@walnut/api-types`），避免手写镜像。simulate 的事实样本结构是
- * server 服务输入面，这里给出与 `PolicyCenterDTOSimulateRequest` / `IPolicyCenterSimulateInput`
- * 对齐的显式类型（生成侧同样是 `unknown[]`）。
+ * 响应面直接用 `@walnut/contract` 跨端 wire 类型（server DTO 对 FieldAny 生成 unknown；contract 收敛精确结构）；
+ * 请求 DTO 复用生成类型避免手写镜像。simulate 字段集 / 可选性以 `PolicyCenterDTOSimulateRequest`
+ * 为准（全部可选，含 `observation`），数组元素类型保留更精确的本地面向 UI 结构；query 由
+ * `EndpointQuery` 从 OpenAPI 生成物推导，字段缺失 / 改名编译期即红。
  */
 
 export type PolicyCenterCatalog = IWalnutAdminPolicyCenterCatalog
@@ -119,7 +116,7 @@ export type PolicyCenterSimulateSection =
   | 'mfa'
   | 'qrConfirmations'
 
-/** POST /system/policy-center/simulate 请求体（全部可选；matrix 缺省 true） */
+/** POST /system/policy-center/simulate 请求体（全部可选；matrix 缺省 true；字段集与 `PolicyCenterDTOSimulateRequest` 对齐） */
 export interface PolicyCenterSimulateRequest {
   matrix?: boolean
   capabilities?: boolean
@@ -130,21 +127,25 @@ export interface PolicyCenterSimulateRequest {
   obligations?: PolicyCenterSimulateObligationSample[]
   mfa?: PolicyCenterSimulateMfaSample[]
   qrConfirmations?: PolicyCenterSimulateQrSample[]
+  /** 只读评估窗口事实（server `IPolicyCenterSimulateInput['observation']`）；缺省 = 无窗口事实 */
+  observation?: unknown
 }
 
-export interface PolicyCenterEffectiveQuery {
-  key?: string
-  realm?: string
-  clientType?: string
-}
+/** GET /system/policy-center/effective 的 query（字段由 OpenAPI 生成物推导） */
+export type PolicyCenterEffectiveQuery = EndpointQuery<
+  typeof SystemEndpointRoutes.POLICY_CENTER_EFFECTIVE,
+  'GET'
+>
 
-export interface PolicyCenterRevisionQuery {
-  policyKey?: string
-  scopeKey?: string
-  kind?: string
-  actorId?: string
-  from?: string
-  to?: string
+/**
+ * GET /system/policy-center/revisions 的 query：除分页外的过滤字段由 `EndpointQuery` 推导；
+ * `page` / `pageSize` 在 OpenAPI query 里是 string（HTTP query 原样），admin 侧以 number 构造
+ * 并交由 axios 序列化，故覆盖为 number。
+ */
+export type PolicyCenterRevisionQuery = Omit<
+  EndpointQuery<typeof SystemEndpointRoutes.POLICY_CENTER_REVISIONS, 'GET'>,
+  'page' | 'pageSize'
+> & {
   page?: number
   pageSize?: number
 }
