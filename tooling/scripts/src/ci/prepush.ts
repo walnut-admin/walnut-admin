@@ -229,6 +229,12 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: 'PowerShell 管道 / 重定向会把 UTF-8 中文写成 GBK / Latin-1 乱码或 UTF-16，提交后 diff、检索与终端显示都会坏。这类损坏不报错，也不会被 lint / 测试发现；按字节扫 tracked ∪ untracked 文本文件，push 之前就能拦住（未跟踪的新文件也扫）。',
   },
   {
+    id: 'evidence',
+    label: '验证证据覆盖（错误码矩阵 / 媒体引用与孤儿 / 策略键 / Guard）',
+    argv: ['lint:evidence'],
+    why: '验证证据矩阵与 docs 实际引用会随迭代漂移：新增错误码 / 策略族 / guard 文件不更新 TSV 与矩阵、截图没链进 docs、补链后状态仍写 index-only，lint 与测试全都发现不了。push 前机械对账，防止「文档说有证据」与仓库实际不一致。',
+  },
+  {
     id: 'no-npx',
     label: '脚本里禁止 npx / npm（只许 pnpm exec / pnpm dlx / node）',
     argv: ['lint:no-npx'],

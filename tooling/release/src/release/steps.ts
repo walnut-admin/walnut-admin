@@ -162,6 +162,13 @@ const RELEASE_BATTERY: BatteryStep[] = [
     label: '文本编码完整性（非法 UTF-8 / BOM / U+FFFD / mojibake）',
     argv: ['lint:encoding'],
   },
+  // 同上。验证证据矩阵、docs 媒体引用、策略 key 与 guard 文件是四份会各自漂移的真源；
+  // 新增错误码/策略/guard 却没补矩阵或 docs 链接时，lint 与测试都不会报错。
+  {
+    id: 'evidence',
+    label: '验证证据覆盖（错误码矩阵 / 媒体引用与孤儿 / 策略键 / Guard）',
+    argv: ['lint:evidence'],
+  },
   // 同上。npx 是 npm 的 CLI、pnpm 不接管：npm 11 在 pnpm 的符号链接布局下会把路径解析错
   // （pagefind 实测解析成 apps/pagefind/lib/runner/bin.cjs）。发版面要跑构建 / 冒烟，
   // 脚本里留一条 npx 就可能在打 tag 之后才炸。

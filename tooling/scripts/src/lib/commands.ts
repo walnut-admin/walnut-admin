@@ -684,6 +684,13 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-check-encoding'],
   },
   {
+    id: 'lint:evidence',
+    group: '门禁',
+    label: '验证证据覆盖（错误码矩阵 / 媒体引用与孤儿 / 策略键 / Guard）',
+    why: '验证证据矩阵会随迭代漂移：新增错误码 / 策略族 / guard 文件不更新 TSV 与矩阵、截图没链进 docs、补链后状态仍写 index-only，lint 与测试都发现不了。这一条机械对账 TSV ↔ errors/matrix.md 的码集合、UI 可见码必须有 docs 内嵌证据、/media 引用无死链无孤儿、registry family key 与 guard 文件都在矩阵里。',
+    argv: ['exec', 'walnut-check-evidence'],
+  },
+  {
     id: 'lint:no-npx',
     group: '门禁',
     label: '脚本里禁止 npx / npm（只许 pnpm exec / pnpm dlx / node）',

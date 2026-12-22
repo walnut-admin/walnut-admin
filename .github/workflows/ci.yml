@@ -195,6 +195,11 @@ jobs:
       - name: Text encoding integrity check
         run: pnpm walnut lint:encoding
 
+      # 验证证据矩阵 / docs 媒体引用 / 策略 key / guard 文件会随迭代漂移：新增错误码、策略族、
+      # guard 文件不更新 TSV 与矩阵，或新截图没链进 docs 时，lint 与测试都发现不了。
+      - name: Verification evidence coverage check
+        run: pnpm walnut lint:evidence
+
       # npx 是 npm 的 CLI，pnpm 不会接管它；npm 11 在 pnpm 的符号链接布局下会把路径解析错
       # （实测 pagefind 被解析成 apps/pagefind/lib/runner/bin.cjs，而 pnpm install 已 up to date）。
       # 仓库自己的可执行面只许 `pnpm exec` / `pnpm dlx` / `node <abs path>`；判据覆盖

@@ -185,6 +185,7 @@ describe('pREPUSH_GATES —— 表本身', () => {
       'doc-norm',
       'emoji',
       'encoding',
+      'evidence',
       'no-npx',
       'seed',
       'openapi',
