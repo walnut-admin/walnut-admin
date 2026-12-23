@@ -72,8 +72,8 @@ export class SysDictDataController {
   @WalnutAdminDecoratorHasPermission(SystemPermissions.DICT.DATA.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
-    @Body() payload: SysDictDataDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
+    @Body() payload: SysDictDataDTOUpdateRequest,
   ) {
     return plainToInstance(
       SysDictDataDTOUpdateResponse,

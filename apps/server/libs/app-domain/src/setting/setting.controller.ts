@@ -118,8 +118,8 @@ export class AppSettingController {
   @WalnutAdminDecoratorUpdate()
   @RequireRealm(Realm.ADMIN)
   async update(
-    @Body() payload: AppSettingDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
+    @Body() payload: AppSettingDTOUpdateRequest,
   ) {
     return plainToInstance(
       AppSettingDTOUpdateResponse,

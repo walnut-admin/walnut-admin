@@ -66,8 +66,8 @@ export class SysEmployeeController {
   })
   async bindUser(
     @WalnutTxSession() ctx: WalnutTxContext,
-    @Body() payload: SysEmployeeDTOBindUserRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
+    @Body() payload: SysEmployeeDTOBindUserRequest,
   ) {
     return plainToInstance(
       SysEmployeeDTOUpdateResponse,
@@ -109,8 +109,8 @@ export class SysEmployeeController {
   @WalnutAdminDecoratorHasPermission(SystemPermissions.EMPLOYEE.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
-    @Body() payload: SysEmployeeDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
+    @Body() payload: SysEmployeeDTOUpdateRequest,
   ) {
     return plainToInstance(
       SysEmployeeDTOUpdateResponse,

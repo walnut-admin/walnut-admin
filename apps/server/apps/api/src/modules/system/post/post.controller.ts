@@ -62,8 +62,8 @@ export class SysPostController {
   @WalnutAdminDecoratorHasPermission(SystemPermissions.POST.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
-    @Body() payload: SysPostDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
+    @Body() payload: SysPostDTOUpdateRequest,
   ) {
     return plainToInstance(SysPostDTOUpdateResponse, await this.postService.update(id, payload))
   }
