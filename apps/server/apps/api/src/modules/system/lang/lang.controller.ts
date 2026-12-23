@@ -78,8 +78,8 @@ export class SysLangController {
   @WalnutAdminDecoratorUpdate()
   @RequireRealm(Realm.ADMIN)
   async update(
-    @Body() payload: SysLangDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
+    @Body() payload: SysLangDTOUpdateRequest,
   ) {
     return plainToInstance(SysLangDTOUpdateResponse, await this.langService.update(id, payload))
   }

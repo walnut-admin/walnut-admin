@@ -130,8 +130,8 @@ export class SysDeptController {
   @WalnutTx()
   async update(
     @WalnutTxSession() ctx: WalnutTxContext,
-    @Body() payload: SysDeptDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
+    @Body() payload: SysDeptDTOUpdateRequest,
   ) {
     return plainToInstance(
       SysDeptDTOUpdateResponse,

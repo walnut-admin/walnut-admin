@@ -77,7 +77,7 @@ pnpm install
 
 ## 判断依赖类型
 
-- `dependencies` — 运行时需要的包（vue、axios、mongoose 等）
+- `dependencies` — 运行时需要的包（vue、axios、typeorm 等）
 - `devDependencies` — 仅开发时需要（eslint、typescript、vite 插件等）
 - 不确定时，看已有的同类包放在哪里，保持一致
 

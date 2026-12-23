@@ -104,8 +104,8 @@ export class SysMenuController {
   @WalnutAdminDecoratorUpdate()
   async update(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
-    @Body() payload: SysMenuDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
+    @Body() payload: SysMenuDTOUpdateRequest,
   ) {
     return plainToInstance(
       SysMenuDTOUpdateResponse,

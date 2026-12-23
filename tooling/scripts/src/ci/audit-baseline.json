@@ -1,8 +1,48 @@
 [
   {
+    "ghsa": "GHSA-42h4-gpjh-8xhf",
+    "pkg": "domutils",
+    "reason": "dependency-exceptions.yaml — audit-baseline 残余（2026-12-23：npm audit 新披露/主干同命中，待依赖安全专项升级或 override）"
+  },
+  {
+    "ghsa": "GHSA-5pwf-qwq7-cwxj",
+    "pkg": "domutils",
+    "reason": "dependency-exceptions.yaml — audit-baseline 残余（2026-12-23：npm audit 新披露/主干同命中，待依赖安全专项升级或 override）"
+  },
+  {
+    "ghsa": "GHSA-67qx-9g9r-35qr",
+    "pkg": "domutils",
+    "reason": "dependency-exceptions.yaml — audit-baseline 残余（2026-12-23：npm audit 新披露/主干同命中，待依赖安全专项升级或 override）"
+  },
+  {
+    "ghsa": "GHSA-67xj-gfww-g738",
+    "pkg": "postcss-selector-parser",
+    "reason": "dependency-exceptions.yaml — audit-baseline 残余（2026-12-23：npm audit 新披露/主干同命中，待依赖安全专项升级或 override）"
+  },
+  {
     "ghsa": "GHSA-f27v-pv5m-c5g6",
     "pkg": "http-cache-semantics",
     "reason": "dependency-exceptions.yaml — audit-baseline 残余（2026-12-22：npm audit 新披露/主干同命中，待依赖安全专项升级或 override）"
+  },
+  {
+    "ghsa": "GHSA-f3vc-4w2g-4762",
+    "pkg": "domutils",
+    "reason": "dependency-exceptions.yaml — audit-baseline 残余（2026-12-23：npm audit 新披露/主干同命中，待依赖安全专项升级或 override）"
+  },
+  {
+    "ghsa": "GHSA-fchq-xxfc-3c5m",
+    "pkg": "hono",
+    "reason": "dependency-exceptions.yaml — audit-baseline 残余（2026-12-23：npm audit 新披露/主干同命中，待依赖安全专项升级或 override）"
+  },
+  {
+    "ghsa": "GHSA-pvqx-4ghw-x6gp",
+    "pkg": "domutils",
+    "reason": "dependency-exceptions.yaml — audit-baseline 残余（2026-12-23：npm audit 新披露/主干同命中，待依赖安全专项升级或 override）"
+  },
+  {
+    "ghsa": "GHSA-qx47-vpjg-465w",
+    "pkg": "domutils",
+    "reason": "dependency-exceptions.yaml — audit-baseline 残余（2026-12-23：npm audit 新披露/主干同命中，待依赖安全专项升级或 override）"
   },
   {
     "ghsa": "GHSA-r9w7-75q6-r884",

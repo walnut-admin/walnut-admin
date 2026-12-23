@@ -229,3 +229,62 @@ describe('sort-nestjs-decorators —— 方法装饰器顺序表（含 4A 新收
     expect(runSort(['Sse', 'ApiOperation']).length).toBe(1)
   })
 })
+
+describe('sort-nestjs-decorators —— 参数装饰器顺序表（ParamUuid / ParamUuids）', () => {
+  const sortRule = localRules.rules['sort-nestjs-decorators']!
+
+  /** 造一个「方法 + 参数装饰器列表」的假节点（行号恒为 1，不触碰 sourceCode） */
+  function paramNode(names: readonly string[]) {
+    const params = names.map((name, idx) => ({
+      decorators: [
+        {
+          expression: { type: 'CallExpression', callee: { type: 'Identifier', name } },
+          range: [idx * 100, idx * 100 + 60],
+          loc: { start: { line: 1 } },
+        },
+      ],
+      range: [idx * 100 + 60, idx * 100 + 90],
+      loc: { start: { line: 1 } },
+    }))
+    return {
+      decorators: [],
+      range: [0, names.length * 100],
+      loc: { start: { line: 1 } },
+      value: { params },
+    }
+  }
+
+  function runParamSort(names: readonly string[]): string[] {
+    const reported: string[] = []
+    const context = {
+      options: [{}],
+      sourceCode: {
+        getIndexFromLoc: () => 0,
+        getText: () => '',
+        text: '',
+      },
+      report: (descriptor: { message?: string }) => {
+        reported.push(descriptor.message ?? '')
+      },
+    }
+    const listeners = sortRule.create(context as never) as unknown as {
+      MethodDefinition: (node: unknown) => void
+    }
+    listeners.MethodDefinition(paramNode(names))
+    return reported
+  }
+
+  it('txSession → paramUuid → body 合法（dto.md 参数表第 3 / 5 / 6 档）', () => {
+    expect(runParamSort(['WalnutTxSession', 'WalnutAdminDecoratorParamUuid', 'Body'])).toEqual([])
+  })
+
+  it('body 在 paramUuid 前要报（旧 Mongo 顺序表把 paramUuid 当未知项时会放过）', () => {
+    const reported = runParamSort(['WalnutTxSession', 'Body', 'WalnutAdminDecoratorParamUuid'])
+    expect(reported.length).toBe(1)
+    expect(reported[0]).toContain('Parameters should be ordered')
+  })
+
+  it('paramUuids 与 paramUuid 同档', () => {
+    expect(runParamSort(['WalnutTxSession', 'WalnutAdminDecoratorParamUuids', 'Body'])).toEqual([])
+  })
+})

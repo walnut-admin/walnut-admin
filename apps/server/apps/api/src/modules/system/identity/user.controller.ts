@@ -109,8 +109,8 @@ export class SysUserController {
   async update(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
-    @Body() payload: SysUserDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
+    @Body() payload: SysUserDTOUpdateRequest,
   ) {
     const result = await this.userCrudService.update(id, payload, user.userId, ctx.em)
 

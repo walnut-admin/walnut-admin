@@ -79,8 +79,8 @@ export class AppDemoController {
   @WalnutAdminDecoratorHasPermission(Permissions.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
-    @Body() payload: AppDemoDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
+    @Body() payload: AppDemoDTOUpdateRequest,
   ) {
     return plainToInstance(AppDemoDTOUpdateResponse, await this.demoService.update(id, payload))
   }
