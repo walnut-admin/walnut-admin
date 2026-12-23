@@ -67,3 +67,16 @@ groups:
 #   GHSA-r9w7-75q6-r884  cron-parser <=5.10.0          → 修 >=5.10.1
 #   GHSA-rwwr-mcmf-whxp  plist <5.0.1                  → 修 >=5.0.1
 #   GHSA-wp8c-jm64-5g84  parse5 >=7.0.0 <8.1.1         → 修 >=8.1.1
+
+# ── audit-baseline 残余（本轮新披露）：npm audit 当前命中、尚未处置的存量 ──
+# 以下八条为 npm audit 新披露；主干锁文件同样命中（本分支未改依赖），不是本 PR 引入。
+# 链路集中在 miniapp / weapp-vite 构建链与 docs tooling 的 domutils / hono，
+# 先由 audit-baseline.json 快照承载，待依赖安全专项逐条升级或 override：
+#   GHSA-42h4-gpjh-8xhf  domutils <=4.0.2                → 修 >=4.1.0
+#   GHSA-5pwf-qwq7-cwxj  domutils <=4.0.2                → 修 >=4.1.0
+#   GHSA-67qx-9g9r-35qr  domutils <=4.0.2                → 修 >=4.1.0
+#   GHSA-f3vc-4w2g-4762  domutils <=4.0.2                → 修 >=4.1.0
+#   GHSA-pvqx-4ghw-x6gp  domutils <=4.0.2                → 修 >=4.1.0
+#   GHSA-qx47-vpjg-465w  domutils <=4.0.2                → 修 >=4.1.0
+#   GHSA-67xj-gfww-g738  postcss-selector-parser <7.1.8  → 修 >=7.1.8
+#   GHSA-fchq-xxfc-3c5m  hono <4.13.26                   → 修 >=4.13.26

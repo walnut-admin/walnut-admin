@@ -11,7 +11,15 @@
 # 维护：编辑规则不重评 —— 登记增减后要删掉重建，再跑 security:reconcile 核对漂移桶。
 #
 # 排除（快照内真实欠账，必须保持 open，绝不进本规则）：
+#   - domutils / GHSA-42h4-gpjh-8xhf
+#   - domutils / GHSA-5pwf-qwq7-cwxj
+#   - domutils / GHSA-67qx-9g9r-35qr
+#   - postcss-selector-parser / GHSA-67xj-gfww-g738
 #   - http-cache-semantics / GHSA-f27v-pv5m-c5g6
+#   - domutils / GHSA-f3vc-4w2g-4762
+#   - hono / GHSA-fchq-xxfc-3c5m
+#   - domutils / GHSA-pvqx-4ghw-x6gp
+#   - domutils / GHSA-qx47-vpjg-465w
 #   - cron-parser / GHSA-r9w7-75q6-r884
 #   - plist / GHSA-rwwr-mcmf-whxp
 #   - parse5 / GHSA-wp8c-jm64-5g84
