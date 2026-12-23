@@ -20,8 +20,7 @@ description: >
 当你完成一个子任务（比如"添加一个函数"、"修改一个组件"、"重构一个模块"）后，立即执行：
 
 1. **`pnpm lint`** — ESLint 检查
-   - 利用 Turbo 缓存，只检查变更的文件，速度快
-   - 不需要手动指定文件，直接跑全量命令即可
+   - Turbo 会缓存未变化的包；不需要手动指定文件，直接跑全量命令即可
 
 2. **`pnpm types:check`** — TypeScript 类型检查
    - 注意：命令是 `types:check`（冒号分隔），不是 `type-check`（连字符）
@@ -36,23 +35,23 @@ description: >
 
 目的：确保所有变更合在一起也能通过检查，避免碎片化修改之间的冲突。
 
-## Lint 报错处理
+## 报错处理
 
-如果 `pnpm lint` 报错，按以下逻辑处理：
+### 1. ESLint 可自动修复的问题
 
-### 1. 可通过 --fix 自动修复的错误
+- 全仓：`pnpm lint:fix`
+- 单文件：`pnpm exec eslint <报错的文件路径> --fix`
 
-这类错误包括：分号、缩进、引号风格、逗号、空格等格式化问题。
+修复后重跑 `pnpm lint` 确认通过。**不要**用 `npx` 或全局 eslint（本仓只用 pnpm / Node 脚本）。
 
-对于这些错误，直接对报错的文件执行 `eslint --fix`：
+### 2. 格式化问题（不是 ESLint 的事）
 
-```bash
-npx eslint <报错的文件路径> --fix
-```
+格式唯一真源是 oxfmt（ESLint 已 `stylistic: false`），不要用 `eslint --fix` 改分号 / 缩进 / 引号：
 
-修复后不需要重新跑全量 `pnpm lint`，因为 Turbo 会因为文件变更自动让下次 lint 失效。
+- 写：`pnpm exec oxfmt --write <文件路径>`（全仓 `pnpm walnut format:fix`）
+- 查：`pnpm walnut format:check`
 
-### 2. 无法通过 --fix 修复的错误
+### 3. 无法自动修复的问题
 
 这类错误包括：`no-unused-vars`、`no-console`、类型相关的 lint 规则、逻辑问题等。
 
@@ -67,7 +66,8 @@ npx eslint <报错的文件路径> --fix
 - **`pnpm lint`** vs **`pnpm lint:fix`**：
   - `pnpm lint` 是只读检查，Turbo 开启了缓存（`cache: true`），优先使用
   - `pnpm lint:fix` 会修改源文件，Turbo **没有**开启缓存（`cache: false`），因为源文件修改是副作用，Turbo 无法正确追踪。仅在确定需要自动修复时才调用
-  - 所以流程是：先 `pnpm lint`（快），报错了再按需 `eslint --fix`（精确），而不是每次都跑 `pnpm lint:fix`
+  - 所以流程是：先 `pnpm lint`（快），报错了再按需 `pnpm lint:fix` 或 `pnpm exec eslint <file> --fix`（精确）；
+    格式问题用 oxfmt，而不是每次都跑 `pnpm lint:fix`
 
 - **`pnpm types:check` 命令拼写**：是 `types:check`（带冒号），不要写成 `type-check` 或 `types-check`
 
