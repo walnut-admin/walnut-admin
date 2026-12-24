@@ -22,6 +22,7 @@ owner: docs
 | 知道测试怎么分层、怎么跑、什么算通过   | [测试总览](/content/testing/)                       |
 | 知道某个设计为什么这样定               | [ADR 索引](/content/adr/)                           |
 | 知道现在做到哪、下一步是什么           | [路线图总览](/content/roadmap/)                     |
+| 要新增 / 升级依赖，或收到依赖漏洞告警  | [依赖安全](/content/dependencies/security/)         |
 | 知道一篇文档算不算现行有效             | [文档类型与稳定性](/content/start/doc-types)        |
 | 想写或改文档                           | [文档怎么更新](/content/start/contributing)         |
 

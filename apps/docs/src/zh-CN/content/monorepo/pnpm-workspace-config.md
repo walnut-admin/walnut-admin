@@ -160,6 +160,8 @@ allowBuilds:
 
 **`strictDepBuilds: false` 的作用**：pnpm 12 默认在存在被忽略的构建脚本时以 `ERR_PNPM_IGNORED_BUILDS` **阻断安装**。设为 `false` 后只告警，便于逐步确认。新增依赖若确实需要构建脚本，pnpm 会列出包名，照此加入 `allowBuilds` 并置 `true`。
 
+这些供应链配置由 `pnpm walnut deps:policy` 做静态防退化校验；处置判据与字段约定见 [依赖安全：三档处置、账本与门禁](/content/dependencies/security/policy)。
+
 **每条都显式写 `true`/`false`**：若留空或缺失，pnpm 会向本文件写入 `set this to true or false` 占位模板。
 
 ### 供应链防护
@@ -199,4 +201,5 @@ blockExoticSubdeps: true
 - [ADR-0012: Toolchain Divergence](../adr/0012-toolchain-divergence.md) — hoisting 和 public-hoist-pattern 的决策背景
 - [ADR-0011: Dependency Governance](../adr/0011-dependency-governance-release.md) — catalogMode strict 的决策背景
 - [ADR-0019: 共享 tsconfig 预设包与「无 `.mjs`」约束](../adr/0019-tsconfig-presets-and-no-mjs.md) — `versioning.fixed` 12 → 14、catalog 增删的决策背景
+- [依赖安全总览](/content/dependencies/security/) — 三档处置、账本与门禁、`deps` 操作入口与可选 GitHub 适配
 - [供应链安全（pnpm 官方）](https://pnpm.io/supply-chain-security)

@@ -24,7 +24,7 @@ owner: monorepo
 | ------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | 声明与版本   | `pnpm-workspace.yaml` 的 `catalog:`               | [pnpm Catalog](/content/monorepo/pnpm-catalog)、[pnpm-workspace.yaml 配置详解](/content/monorepo/pnpm-workspace-config) |
 | 解析与安装   | `pnpm-lock.yaml`                                  | `catalogMode: strict`、`hoist: false`、`pnpm install --frozen-lockfile`                                                 |
-| 供应链与审计 | `dependency-exceptions.yaml`、lockfile 与策略配置 | [依赖安全治理](/content/monorepo/dependency-security)、[Syncpack](/content/monorepo/syncpack)                           |
+| 供应链与审计 | `dependency-exceptions.yaml`、lockfile 与策略配置 | [依赖安全](/content/dependencies/security/)、[Syncpack](/content/monorepo/syncpack)                                     |
 | 工具链与升级 | `catalog:` 中直接控制的包 + 传递依赖              | [Oxc 与 Rolldown 工具链](./oxc-rolldown)、[依赖升级与验证](./upgrade)                                                   |
 
 依赖一致性靠 `pnpm` 的 strict catalog、syncpack、lockfile 门禁与 `audit:check` 形成闭环；清理死依赖看 [Knip](/content/monorepo/knip)，脚本入口与 `catalog:` 的引用规则看 [package.json & Scripts](/content/monorepo/package-scripts)。
@@ -34,7 +34,7 @@ owner: monorepo
 1. **版本写 catalog，不写进各包**：外部依赖在 `pnpm-workspace.yaml` 精确锁版；workspace 内部引用用 `workspace:*`。升级优先改 catalog，让所有消费者一起动。
 2. **不把「最新」当成「该升」**：先看上游 release notes、依赖范围与本地仓库是否真的消费了变化；不是 major 的发布也可能是 breaking，major 也可能与本仓无关。
 3. **耦合包同批升级，跨不过去的范围不硬 override**：同批成组的依据见 [Oxc 与 Rolldown 工具链](./oxc-rolldown)。上游仍精确钉住较早版本时，记录残余副本，不为了版本号整齐去强行覆盖内部 API。
-4. **供应链闸不绕过**：24 小时发布冷却期、`trustPolicy: no-downgrade`、`blockExoticSubdeps` 都是安装门禁。少数版本要用精确豁免时，必须写明原因和 `review-by`，满龄后复核删除。详见 [依赖安全治理](/content/monorepo/dependency-security)。
+4. **供应链闸不绕过**：24 小时发布冷却期、`trustPolicy: no-downgrade`、`blockExoticSubdeps` 都是安装门禁。少数版本要用精确豁免时，必须写明原因和 `review-by`，满龄后复核删除。详见 [依赖安全](/content/dependencies/security/policy)。
 5. **先验证，后写结论**：`pnpm prepush`、全量构建、文档构建/门禁与性能对比完成前，不把「升级完成」写成现状。工具链换的是构建和门禁本身，测试通过还不够，构建产物与消费者也要过一遍。
 
 ## 章节导航
@@ -45,7 +45,7 @@ owner: monorepo
 | 从头做一次全仓依赖升级与性能验证           | [依赖升级与验证](./upgrade)                                             |
 | 查 catalog 的规则和添加依赖的流程          | [pnpm Catalog](/content/monorepo/pnpm-catalog)                          |
 | 查 pnpm 的版本解析、hoist 与安装期安全设置 | [pnpm-workspace.yaml 配置详解](/content/monorepo/pnpm-workspace-config) |
-| 处理漏洞告警与例外登记                     | [依赖安全治理](/content/monorepo/dependency-security)                   |
+| 处理漏洞告警与例外登记                     | [依赖安全](/content/dependencies/security/)                             |
 | 检查各包之间的版本一致性                   | [Syncpack](/content/monorepo/syncpack)                                  |
 | 找没用到的依赖与 catalog 条目              | [Knip](/content/monorepo/knip)                                          |
 | 查脚本与 `catalog:` 引用规范               | [package.json & Scripts](/content/monorepo/package-scripts)             |

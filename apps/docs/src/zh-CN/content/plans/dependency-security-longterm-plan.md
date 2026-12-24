@@ -46,7 +46,7 @@ owner: lead
 
 ### 0.3 与其它文档的边界
 
-- 判据与门禁的现行真源是 [dependency-security.md](../monorepo/dependency-security.md)
+- 判据与门禁的现行真源是 [依赖安全规则](../dependencies/security/policy.md)
   （三档处置 / G1-G4 / 对账 SOP）——本计划不重写判据，只加批次。
 - 机制与业界对照在调研篇；本计划只引用结论，不复制论证。
 - 上一轮整改篇是历史基线（已实施），其读数只作对照，不再维护。
@@ -360,7 +360,7 @@ reason 非空、packages 非空字符串数组），并提供 `readDependencyExc
   `pnpm audit` 全量（不再依赖 pnpm ignore），扣除例外登记覆盖的 GHSA 后再与快照比较（只减不增语义不变）。
 - 同步更新 `osv-scan.ts`、`commands.ts`、`prepush.ts`、`dependency-review.yml`（保留
   `GHSA-587h-7wmj-h5pm` 豁免，指针改指 `dependency-exceptions.yaml` 的 `docs-vitepress-vite` 分组）、
-  `comment-rules.ts` 与文档页 `monorepo/dependency-security.md`。
+  `comment-rules.ts` 与文档页 `dependencies/security/policy.md`。
 
 **可修条目清理**：catalog 的 `sharp` 从 0.35.5 统一到 0.35.6（`pnpm why sharp -r` 收敛为单副本，
 admin 构建的 image optimizer 链通过），原 3 条 sharp GHSA 不再需要例外；新增 scoped override

@@ -6,26 +6,17 @@
 #
 # 规则名：dependency exceptions accepted (see dependency-exceptions.yaml)
 # 动作：Dismiss alerts → indefinitely
-# 理由：dependency exceptions（判据 ①②③，口径见文档站 dependency-security 页）
+# 理由：dependency exceptions（判据 ①②③，口径见文档站「依赖安全」章节）
 # 粘贴：下面每行一个 `ghsa_id:`，重复键 = OR 语义；整段填进规则的 GHSA ID 清单。
 # 维护：编辑规则不重评 —— 登记增减后要删掉重建，再跑 security:reconcile 核对漂移桶。
 #
-# 排除（快照内真实欠账，必须保持 open，绝不进本规则）：
-#   - domutils / GHSA-42h4-gpjh-8xhf
-#   - domutils / GHSA-5pwf-qwq7-cwxj
-#   - domutils / GHSA-67qx-9g9r-35qr
-#   - postcss-selector-parser / GHSA-67xj-gfww-g738
-#   - http-cache-semantics / GHSA-f27v-pv5m-c5g6
-#   - domutils / GHSA-f3vc-4w2g-4762
-#   - hono / GHSA-fchq-xxfc-3c5m
-#   - domutils / GHSA-pvqx-4ghw-x6gp
-#   - domutils / GHSA-qx47-vpjg-465w
-#   - cron-parser / GHSA-r9w7-75q6-r884
-#   - plist / GHSA-rwwr-mcmf-whxp
-#   - parse5 / GHSA-wp8c-jm64-5g84
-#
-# 清单（4 条，来源 dependency-exceptions.yaml）：
+# 清单（9 条，来源 dependency-exceptions.yaml）：
 ghsa_id: GHSA-238p-pmpm-9mq7
-ghsa_id: GHSA-c6wh-w8c3-cv3g
+ghsa_id: GHSA-42h4-gpjh-8xhf
+ghsa_id: GHSA-5pwf-qwq7-cwxj
+ghsa_id: GHSA-67qx-9g9r-35qr
 ghsa_id: GHSA-c859-jr93-m5j4
+ghsa_id: GHSA-f3vc-4w2g-4762
 ghsa_id: GHSA-g3hv-75wg-m249
+ghsa_id: GHSA-pvqx-4ghw-x6gp
+ghsa_id: GHSA-qx47-vpjg-465w

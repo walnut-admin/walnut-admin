@@ -9,6 +9,9 @@
  * （它只说 lockfile 不是最新的）。
  */
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import process from 'node:process'
 
 import { PreconditionError, ViolationError } from '../lib/errors.ts'
 import { err, line, lineErr } from '../lib/log.ts'
@@ -530,6 +533,15 @@ export function readHeadBlob(relPath: string, cwd = REPO_ROOT): string | null {
   }
 }
 
+/** 读**工作区**（未提交的当前文件）里的一个文件；`deps verify` 用它，而不是 HEAD。 */
+export function readWorktreeBlob(relPath: string, cwd = REPO_ROOT): string | null {
+  try {
+    return readFileSync(join(cwd, relPath), 'utf8')
+  } catch {
+    return null
+  }
+}
+
 /**
  * 比对的是 **HEAD 里那一对**（见文件头「为什么必须比 HEAD」）。
  * 工作区那份只用于「HEAD 读不到」时的兜底诊断，**不作为判据**。
@@ -549,20 +561,47 @@ export function collectFindings(cwd = REPO_ROOT): Finding[] {
   return compareCatalogs(ws, lock)
 }
 
-export function main(): void {
-  const findings = collectFindings()
+/**
+ * 比对**当前工作区**那一对（`deps` 入口在改完 catalog 还没 commit 时用）。
+ *
+ * 为什么单独一个函数：`collectFindings` 比 HEAD，改完工作区但没 install 时它会绿；
+ * 入口必须能看见「改了声明、lock 还没跟上」的半成品状态。
+ */
+export function collectWorktreeFindings(cwd = REPO_ROOT): Finding[] {
+  const ws = readWorktreeBlob('pnpm-workspace.yaml', cwd)
+  const lock = readWorktreeBlob('pnpm-lock.yaml', cwd)
+  if (ws === null || lock === null) {
+    return [
+      {
+        rule: 'precondition',
+        detail: `读不到工作区的 ${ws === null ? 'pnpm-workspace.yaml' : 'pnpm-lock.yaml'} —— 先确认在仓库根运行。`,
+      },
+    ]
+  }
+  return compareCatalogs(ws, lock)
+}
+
+export function main(argv: readonly string[] = process.argv.slice(2), cwd = REPO_ROOT): void {
+  const unknown = argv.filter((arg) => arg !== '--worktree')
+  if (unknown.length > 0)
+    throw new PreconditionError(
+      `check-catalog-lockstep 只接受 --worktree（默认比 HEAD）；未知参数：${unknown.join(' ')}`,
+    )
+  const worktree = argv.includes('--worktree')
+  const findings = worktree ? collectWorktreeFindings(cwd) : collectFindings(cwd)
+  const scope = worktree ? '工作区' : 'HEAD 里那一对'
   const precondition = findings.filter((f) => f.rule === 'precondition')
 
   if (precondition.length > 0) {
     throw new PreconditionError(`${precondition.map((f) => `  ${f.detail}`).join('\n')}`)
   }
   if (findings.length === 0) {
-    line('ok', 'catalog ↔ 锁文件（HEAD 里那一对）：全部锁步')
+    line('ok', `catalog ↔ 锁文件（${scope}）：全部锁步`)
     return
   }
   lineErr(
     'violation',
-    `HEAD 里的 catalog 与锁文件有 ${findings.length} 处不一致 —— CI 会在 \`pnpm install --frozen-lockfile\` 阶段失败（它的报错不会说清是哪一条）：\n`,
+    `${worktree ? '工作区的' : 'HEAD 里的'} catalog 与锁文件有 ${findings.length} 处不一致 —— CI 会在 \`pnpm install --frozen-lockfile\` 阶段失败（它的报错不会说清是哪一条）：\n`,
   )
   for (const f of findings) err(`  [${f.rule}] ${f.detail}`)
   err('\n修法：在工作区跑一次 `pnpm install`，把 `pnpm-lock.yaml` 一起提交。')

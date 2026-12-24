@@ -3,7 +3,7 @@
  *
  * `pnpm audit` 查 npm registry（只有 GHSA），`osv-scanner` 查 OSV.dev（CVE / GHSA 别名与
  * 跨生态数据）。两者独立、互相校验；OSV 没有「只减不增」快照棘轮，接受项靠根目录
- * `osv-scanner.toml` 的 `[[IgnoredVulns]]`（由 `--emit-osv-config` 从
+ * `osv-scanner.toml` 的 `[[IgnoredVulns]]`（由 `security:sync` 从
  * `dependency-exceptions.yaml` 例外登记 + 快照投影生成）。
  */
 
@@ -14,9 +14,9 @@ import process from 'node:process'
 import { PreconditionError, SkippedError, ViolationError } from '../lib/errors.ts'
 import { err, line, out } from '../lib/log.ts'
 import { REPO_ROOT } from '../lib/repo-root.ts'
+import { OSV_CONFIG_FILE } from './security-policy.ts'
 
-/** 配置投影文件（根目录；由 `security:reconcile --emit-osv-config` 生成） */
-export const OSV_CONFIG_FILE = 'osv-scanner.toml'
+export { OSV_CONFIG_FILE }
 
 /** 被扫描的锁文件（根目录； 之前只有这一本锁） */
 export const OSV_LOCKFILE = 'pnpm-lock.yaml'
@@ -47,7 +47,7 @@ export function osvInstallHint(): string {
     `  · go install github.com/google/osv-scanner/v2/cmd/osv-scanner@${OSV_SCANNER_VERSION}` +
       '（需要 Go 1.26.2+）。',
     '  · 社区 npm 包装不用：非 Google 发布，多一层供应链面。',
-    'CI 的 .github/workflows/osv-scanner.yml 用官方 action（钉同版本），是权威闸门。',
+    '本地/任意 CI 可直接用同一命令；GitHub 的 osv-scanner.yml 是可选的定时触发器。',
   ].join('\n')
 }
 
@@ -75,14 +75,14 @@ export function hasOsvScanner(command = 'osv-scanner'): boolean {
 export function main(): void {
   if (!fs.existsSync(path.join(REPO_ROOT, OSV_CONFIG_FILE))) {
     throw new PreconditionError(
-      `${OSV_CONFIG_FILE} 不存在：先跑 \`pnpm walnut security:reconcile --emit-osv-config\` ` +
+      `${OSV_CONFIG_FILE} 不存在：先跑 \`pnpm walnut security:sync\` ` +
         '生成投影并提交（真源是 dependency-exceptions.yaml + audit 快照）。',
     )
   }
   if (!hasOsvScanner()) {
     const hint = osvInstallHint()
     if (isCi()) throw new PreconditionError(`${hint}\nCI 必须可用（GITHUB_ACTIONS=true）。`)
-    throw new SkippedError(`${hint}\n（本地按可用性跳过；CI 的 osv-scanner workflow 是权威闸门）`)
+    throw new SkippedError(`${hint}\n（本地按可用性跳过；CI 应安装同一版本后运行 osv:scan）`)
   }
 
   const result = spawnSync('osv-scanner', osvScanArgs(), {
@@ -107,8 +107,8 @@ export function main(): void {
   if (result.status === 1) {
     throw new ViolationError(
       'osv-scanner 报告了 osv-scanner.toml 未覆盖的漏洞（退出码 1）：' +
-        '按治理页三档处置；确认不可达才登记进 dependency-exceptions.yaml（并重跑 --emit-osv-config），' +
-        '真实可达走残余注释 + 快照，不许为看板干净而例外。',
+        '按依赖安全三档处置；确认不可达才登记进 dependency-exceptions.yaml（再跑 security:sync），' +
+        '真实可达走 audit-baseline 快照，不许为看板干净而例外。',
     )
   }
   throw new PreconditionError(

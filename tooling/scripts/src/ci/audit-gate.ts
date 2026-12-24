@@ -32,7 +32,7 @@ export interface AuditHit {
   paths: string[]
 }
 
-/** 快照条目：reason 必须是指针（dependency-exceptions.yaml 例外登记 / 残余注释 / 处置决定） */
+/** 快照条目：reason 必须是指针（dependency-exceptions.yaml 例外登记 / 处置记录） */
 export interface AuditBaselineEntry {
   ghsa: string
   pkg: string
@@ -275,14 +275,14 @@ async function askReason(count: number): Promise<string> {
   if (!process.stdin.isTTY) {
     throw new PreconditionError(
       `快照有 ${count} 条新条目缺少 reason，而当前不是交互终端：` +
-        '用 `pnpm walnut audit:baseline --reason "<指向 dependency-exceptions.yaml / 残余注释的指针>"` 重跑，' +
+        '用 `pnpm walnut audit:baseline --reason "<指向 dependency-exceptions.yaml / 处置记录的指针>"` 重跑，' +
         '生成后再手工校正逐条 reason。',
     )
   }
   const prompt = createInterface({ input: process.stdin, output: process.stdout })
   try {
     const answer = await prompt.question(
-      `为 ${count} 条新快照条目填写 reason（指向 dependency-exceptions.yaml 例外登记 / 残余注释 / 处置决定；之后可逐条手改）：`,
+      `为 ${count} 条新快照条目填写 reason（指向 dependency-exceptions.yaml 例外登记 / 处置记录；之后可逐条手改）：`,
     )
     const reason = answer.trim()
     if (reason === '') throw new PreconditionError('reason 不能为空：它必须说明为什么这条可以存留')
@@ -322,7 +322,7 @@ export async function mainBaseline(argv: readonly string[]): Promise<void> {
   )
   line(
     'ok',
-    '下一步：逐条把 reason 改成 dependency-exceptions.yaml 例外登记 / 残余注释 / 处置决定的指针，再提交。',
+    '下一步：逐条把 reason 改成 dependency-exceptions.yaml 例外登记 / 处置记录的指针，再提交。',
   )
 }
 

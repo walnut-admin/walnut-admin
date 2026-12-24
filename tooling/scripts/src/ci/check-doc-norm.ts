@@ -193,6 +193,7 @@ const SECTION_TYPE: Record<string, DocType> = {
   frontend: 'reference',
   backend: 'reference',
   monorepo: 'reference',
+  dependencies: 'reference',
   shared: 'reference',
 }
 

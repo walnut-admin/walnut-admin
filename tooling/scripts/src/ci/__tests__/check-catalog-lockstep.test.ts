@@ -1,18 +1,21 @@
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import {
   collectFindings,
+  collectWorktreeFindings,
   compareCatalogs,
   isExactVersion,
+  main,
   parseDeclaredCatalog,
   parseDeclaredOverrides,
   parseLockedCatalog,
   parseLockedOverrides,
   parseOverrideSelector,
   readHeadBlob,
+  readWorktreeBlob,
   satisfiesRange,
   topLevelSection,
 } from '../check-catalog-lockstep.ts'
@@ -467,5 +470,65 @@ describe('collectFindings（比对 HEAD 里那一对）', () => {
     // 必须用**仓库之外**的目录：`git show` 会向上找仓库根，传仓内子目录照样读得到
     // （那是好行为 —— 门禁对 cwd 不敏感）。第一次拿 `apps/docs` 当反例，测试就假失败了。
     expect(collectFindings(tmpdir()).map((f) => f.rule)).toContain('precondition')
+  })
+})
+
+describe('collectWorktreeFindings（deps verify 用的工作区那一对）', () => {
+  const WORKSPACE = 'catalog:\n  foo: 1.0.0\n'
+  const LOCK = [
+    "lockfileVersion: '9.0'",
+    'catalogs:',
+    '  default:',
+    '    foo:',
+    '      specifier: 1.0.0',
+    '      version: 1.0.0',
+    'packages:',
+    '  foo@1.0.0:',
+    '    resolution: {integrity: sha512-x}',
+    '',
+  ].join('\n')
+
+  function withFixture(run: (dir: string) => void): void {
+    const dir = mkdtempSync(path.join(tmpdir(), 'walnut-catalog-lockstep-'))
+    try {
+      writeFileSync(path.join(dir, 'pnpm-workspace.yaml'), WORKSPACE, 'utf8')
+      writeFileSync(path.join(dir, 'pnpm-lock.yaml'), LOCK, 'utf8')
+      run(dir)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  it('工作区一致 → 零发现；读工作区字节的函数与直接文件一致', () => {
+    withFixture((dir) => {
+      expect(readWorktreeBlob('pnpm-workspace.yaml', dir)).toBe(WORKSPACE)
+      expect(collectWorktreeFindings(dir)).toEqual([])
+    })
+  })
+
+  it('只改工作区 catalog、lock 未跟 → 红（即使 HEAD 对不上也无关：这个目录不是 git 仓库）', () => {
+    withFixture((dir) => {
+      writeFileSync(path.join(dir, 'pnpm-workspace.yaml'), 'catalog:\n  foo: 1.0.1\n', 'utf8')
+      const ruleSet = new Set(collectWorktreeFindings(dir).map((finding) => finding.rule))
+      expect(ruleSet).toEqual(new Set(['catalog-lockstep']))
+    })
+  })
+
+  it('缺工作区文件 → precondition（不是静默通过）', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'walnut-catalog-lockstep-'))
+    try {
+      expect(collectWorktreeFindings(dir).map((finding) => finding.rule)).toEqual(['precondition'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('`main(["--worktree"])` 走工作区模式；未知参数按前置条件拒绝', () => {
+    withFixture((dir) => {
+      expect(() => main(['--worktree'], dir)).not.toThrow()
+      writeFileSync(path.join(dir, 'pnpm-workspace.yaml'), 'catalog:\n  foo: 1.0.1\n', 'utf8')
+      expect(() => main(['--worktree'], dir)).toThrow()
+      expect(() => main(['--nope'], dir)).toThrow()
+    })
   })
 })
