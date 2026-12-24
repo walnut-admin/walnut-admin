@@ -78,7 +78,7 @@ ESLint 的类型感知规则（`ts/no-unsafe-*`）在 NestJS 中做了降级处�
 
 ### 4. 格式化由 oxfmt 承担（ESLint 退出格式职责）
 
-**格式的唯一真源是 oxfmt**（catalog 精确锁 `0.80.0`），ESLint 只留非格式规则：
+**格式的唯一真源是 oxfmt**（catalog 精确锁；当前版本与联动关系见 [Oxc 与 Rolldown 工具链](/content/dependencies/oxc-rolldown)），ESLint 只留非格式规则：
 
 - 三个预设（`base` / `vue` / `nest`）的 `@antfu/eslint-config` 选项都是 `stylistic: false`，末尾再接 `eslint-config-prettier`（`eslint-config-prettier/flat`）兜底 —— 防止任何残留的格式类规则与 oxfmt 打架。决定沿革见 [ADR 0031](/content/adr/0031-rust-toolchain-migration)（取代 [ADR 0014](/content/adr/0014-eslint-config-strategy) 的格式条款）。
 - oxfmt 配置在根 [`.oxfmtrc.json`](https://github.com/walnut-admin/walnut-admin/blob/main/.oxfmtrc.json)：`semi: false` / `singleQuote: true` / `tabWidth: 2` / `printWidth: 100` / `trailingComma: 'all'`。**排序也在这里**（2026-11-28 最终决策）：`sortPackageJson: true`、`sortImports` 全量开启（groups 复刻 antfu 的 perfectionist 配置 + `newlinesBetween: false` + `partitionByNewline: true`）。ESLint 侧因此只关 `perfectionist/sort-imports`，并保留 oxfmt 做不到的三样（`sort-named-imports` / `sort-named-exports` / `sort-exports`）与 `package.json` 的**窄版** `jsonc/sort-keys`（`exports` 条件序 + `resolutions` / `pnpm.overrides` asc；根键序归 oxfmt）。回滚必须成对（`.oxfmtrc.json` 与 `tooling/eslint-config/sort-ownership.ts`）。`*.md` / `*.hbs` 与生成物（`openapi.json` / `packages/generated/api-types/src/schema.d.ts` / `.changeset/ledger.yaml` 等）在 `ignorePatterns` 里不碰。
