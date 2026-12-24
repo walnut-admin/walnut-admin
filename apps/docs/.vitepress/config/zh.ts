@@ -508,6 +508,10 @@ const reportsSidebar: SidebarItem[] = [
     text: '报告与证据',
     items: [
       { text: '报告与证据', link: '/content/reports/' },
+      {
+        text: 'GitHub 安全基线首轮启用报告（2026-12-24）',
+        link: '/content/reports/github-security-baseline-2026-12-24',
+      },
       { text: 'Auth 审计收口报告', link: '/content/reports/auth-audit-2026-12' },
       { text: 'V3 / pre-auth 验证快照', link: '/content/reports/round12-v3-validation' },
       { text: '需要拍板的（历史报告）', link: '/content/reports/decisions' },
