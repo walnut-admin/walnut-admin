@@ -47,7 +47,7 @@ paths:
 
 - [ ] `@Entity({ name: '...' })` 的 POJO，**不**继承 `WalnutAdminCommonBasicModel`；类名 `XxxEntity`
 - [ ] 每列 `@Column` 显式 `type` + `name`；可空列类型 `T | null`；主键 `uuid` 默认 `gen_random_uuid()`（追加型大表按既有约定用 `uuidv7()`，不要批量改）
-- [ ] Enum 列用 `smallint` / `varchar` + migration `CHECK`（不是 `@Prop` / `Object.values()`）；DTO 枚举、源常量、CHECK 三处同步
+- [ ] Enum 列统一用 `smallint` / `varchar` + migration `CHECK`（**禁止 PG 原生 enum**；不是 `@Prop` / `Object.values()`）；DTO 枚举标记、源常量、CHECK 三处同步；带属性 / 可维护的值走字典表（见数据库文档 §3.9）
 - [ ] 新表 / 新字段 / 索引 / 约束都有日期命名 migration（`YYYYMMDD-Name.ts`，类名后缀 13 位）且历史冻结；migration 只做结构、没有 DML；`lint:db-migrations` 过
 - [ ] 新模型已在 `WalnutModelName` 登记；`@Index` / 可空 / 默认值与 migration 同形
 

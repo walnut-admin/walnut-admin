@@ -87,9 +87,9 @@ apps/server/apps/api/migrations/YYYYMMDD-<Name>.ts
 
 - **Entity**：`@Entity({ name: 'sys_xxx' })` 的 POJO（不继承 `WalnutAdminCommonBasicModel`），类名
   `XxxEntity`；`@PrimaryColumn({ type: 'uuid', name: 'id', default: () => 'gen_random_uuid()' })`；
-  每列显式 `type` + `name`（camelCase 属性 ↔ snake_case 列）；时间列 `timestamptz`；枚举列用
-  `smallint` / `varchar` + migration `CHECK`（本仓不用 PG `CREATE TYPE`）。写法抄 `dept.entity.ts` /
-  `demo.entity.ts`。
+  每列显式 `type` + `name`（camelCase 属性 ↔ snake_case 列）；时间列 `timestamptz`；枚举列按
+  `apps/docs/src/zh-CN/content/backend/schema.md` §3.9：**禁止 PG 原生 enum**，统一用 `smallint` / `varchar` +
+  migration `CHECK`；带属性 / 可维护的值走字典表。CHECK 写法抄 `dept.entity.ts` / `demo.entity.ts`。
 - **Repository**：类名 `XxxBasicRepository`；方法最后一个可选参数 `em?: EntityManager`，内部用
   `this.getManager(em)`；新模型必须登记 `WalnutModelName` 与 recoverable（参考 dept）。
 - **Service**：与 controller 1:1；不写显式返回类型；不写无意义的 try-catch（除翻译外部错误）；不直接

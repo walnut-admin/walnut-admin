@@ -44,6 +44,9 @@ paths:
 - **分页**：后台列表契约是 `page` / `pageSize` offset + `total`
   （`apps/server/libs/list/src/list.dto.ts` 与 `@walnut/contract`）；不要按上游的 keyset 建议改现有
   列表端点。只对**新**的大表 / 流式 / 导出端点考虑 keyset，并走契约评审。
+- **枚举列**：本仓**禁止 PG 原生 enum**，统一 `smallint` / `varchar` + migration `CHECK`，DTO 用
+  `WalnutAdminDecoratorFieldEnum`（见 `apps/docs/src/zh-CN/content/backend/schema.md` §3.9）；上游
+  `schema-design.md` 的 “CHECK or ENUM” 中 ENUM 选项不适用于本仓。
 - **范围**：本 skill 只做应用开发 / 评审参考，不替代运维 runbook。未收录的运维类（主备、逻辑复制、
   大版本升级、备份恢复、批量导入）不在本 skill 里；不要据此发起 `pg_upgrade` / `pg_dump` /
   `ALTER SYSTEM` / `pg_hba.conf` 改动。任何破坏性 SQL（`DROP` / `TRUNCATE` / 批量 `DELETE`）先说明影响、
