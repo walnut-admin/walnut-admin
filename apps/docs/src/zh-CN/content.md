@@ -38,6 +38,7 @@ owner: docs
 | 章节                                      | 内容                                                                               |
 | ----------------------------------------- | ---------------------------------------------------------------------------------- |
 | [Monorepo 架构与设计](/content/monorepo/) | 仓库全景、工具链、CI/CD、依赖安全、架构待办、文档规范入口                          |
+| [依赖](/content/dependencies/)            | 全仓依赖基座、Oxc / Rolldown 工具链联动、升级验证与版本快照                        |
 | [后端](/content/backend/)                 | 架构、DTO、事务、配置、测试、模块设计、[权限与安全](/content/backend/permissions/) |
 | [前端](/content/frontend/introduction)    | 基础配置、功能集成、组件索引                                                       |
 | [共享能力](/content/shared/)              | 设备追踪、Cap.js、请求签名与加密体系、OPAQUE                                       |

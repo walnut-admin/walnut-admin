@@ -15,6 +15,14 @@ minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
   - cache-manager@7.2.12
   - '@cacheable/utils@2.5.2'
+  # Oxc/Rolldown 升级：以下版本写入时尚未满 24h，只按精确版本在冷却窗口内豁免。
+  # Rolldown 的平台二进制是同一次发布、随后端一起下载的可选依赖族，用版本化名称通配覆盖。
+  # 满龄后复核并删除本块（最晚等 vite 与 tsdown 满 24h）；策略本身不关。
+  # review-by: 2026-12-25
+  - rolldown@1.6.0
+  - '@rolldown/binding-*@1.6.0'
+  - tsdown@0.23.12
+  - vite@8.4.6
 # 拒绝"可信度下降"的版本：某包此前由可信发布者发布，现在只剩 provenance 或无可信证据时不安装。
 trustPolicy: no-downgrade
 # 例外：以下均为 年间发布的历史版本，发布时 provenance 机制尚未普及，
@@ -745,7 +753,7 @@ catalog:
   eslint-config-prettier: 10.2.0
   # 把 .oxlintrc.json 翻译成「关掉 oxlint 已覆盖规则」的 ESLint flat config 段（双轨去重）。
   # **必须与 oxlint 同版**（插件按 oxlint 的规则表生成 key）；升级两者要一起动。
-  eslint-plugin-oxlint: 1.98.0
+  eslint-plugin-oxlint: 1.99.0
   eslint-plugin-turbo: 2.11.17
   express-csp-header: 6.4.0
   express-xss-sanitizer: 2.0.2
@@ -824,13 +832,13 @@ catalog:
   openapi-typescript: 7.13.0
   otplib: 13.6.0
   # 格式化器（Rust / Oxc）—— 格式的唯一真源；ESLint 已退出格式职责（stylistic: false）。
-  # 精确锁 0.80.0：0.x 的配置 key 会跨版本改名，抄旧配置会静默失效；升级单独成批、逐 key
+  # 精确锁：0.x 的配置 key 会跨版本改名，抄旧配置会静默失效；升级单独成批、逐 key
   # 对照当版文档（口径见 plans/rust-toolchain-migration-execution.md §6.1）。
-  oxfmt: 0.83.0
+  oxfmt: 0.84.0
   # 快速检查器（Rust / Oxc）—— 双轨期与 ESLint 并行：correctness 兜底在这里跑，
   # Vue 模板 / 本地规则 / 类型感知分层仍归 ESLint（口径见 plans/rust-toolchain-migration-execution.md §7）。
   # 精确锁：与 eslint-plugin-oxlint **锁步**，两者版本必须一致。
-  oxlint: 1.98.0
+  oxlint: 1.99.0
   pagefind: 1.6.0
   passport: 0.7.0
   passport-jwt: 4.0.1
@@ -876,7 +884,7 @@ catalog:
   tinymce: 8.12.0
   # 共享包（platform-any/{utils-core,contract}）的 lib 打包器，替代 Vite lib 模式 + vite-plugin-dts。
   # 0.x 版本，**精确锁**：0.23 是 breaking 版本，升级要单独成批并跑完全套验收（执行计划 §8.1）。
-  tsdown: 0.23.11
+  tsdown: 0.23.12
   # 检查侧快查（tsc 的 Rust 移植）。**精确锁、禁用范围**：`tsrsN` 的版本文本排序最多到 tsrs9，
   # registry 也没有 `next` tag（只有 `latest`），写范围会在跨 N 时排序错乱。
   # 已转正：`types:check` 主脚本就是 tsrs，不再有 report-only 影子脚本。
@@ -899,7 +907,7 @@ catalog:
   unplugin-turbo-console: 3.0.0
   unplugin-vue-components: 32.1.0
   untyper: 2.0.0
-  vite: 8.4.4
+  vite: 8.4.6
   vite-bundle-analyzer: 1.3.9
   vite-plugin-banner: 0.8.1
   vite-plugin-bundle-obfuscator: 1.14.0

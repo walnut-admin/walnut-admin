@@ -136,6 +136,17 @@ const nav: DefaultTheme.NavItem[] = [
     ],
   },
   {
+    text: '依赖',
+    activeMatch: '^/content/dependencies/',
+    items: [
+      { text: '依赖总览', link: '/content/dependencies/' },
+      { text: 'Oxc 与 Rolldown 工具链', link: '/content/dependencies/oxc-rolldown' },
+      { text: '依赖升级与验证', link: '/content/dependencies/upgrade' },
+      { text: 'pnpm Catalog', link: '/content/monorepo/pnpm-catalog' },
+      { text: '依赖安全治理', link: '/content/monorepo/dependency-security' },
+    ],
+  },
+  {
     text: '测试',
     activeMatch:
       '^/content/testing/|^/content/(monorepo/four-end-|backend/permissions/testing-troubleshooting)',
@@ -512,6 +523,7 @@ const reportsSidebar: SidebarItem[] = [
         text: 'GitHub 安全基线首轮启用报告（2026-12-24）',
         link: '/content/reports/github-security-baseline-2026-12-24',
       },
+      { text: 'Oxc / Rolldown 升级验证', link: '/content/reports/oxc-rolldown-upgrade-2026-12-24' },
       { text: 'Auth 审计收口报告', link: '/content/reports/auth-audit-2026-12' },
       { text: 'V3 / pre-auth 验证快照', link: '/content/reports/round12-v3-validation' },
       { text: '需要拍板的（历史报告）', link: '/content/reports/decisions' },
@@ -774,6 +786,7 @@ const contentRootSidebar: SidebarItem[] = [
       { text: '共享能力', link: '/content/shared/' },
       { text: '流程与错误码', link: '/content/flows/' },
       { text: '错误码', link: '/content/errors/' },
+      { text: '依赖', link: '/content/dependencies/' },
       { text: '测试', link: '/content/testing/' },
       { text: '多端与路线图', link: '/content/roadmap/' },
       { text: '计划', link: '/content/plans/' },
@@ -781,6 +794,42 @@ const contentRootSidebar: SidebarItem[] = [
       { text: 'ADR', link: '/content/adr/' },
       { text: '行业调研', link: '/content/industry-research/' },
       { text: '归档', link: '/content/archive/' },
+    ],
+  },
+]
+
+const dependenciesSidebar: SidebarItem[] = [
+  {
+    text: '依赖基座',
+    items: [
+      { text: '依赖总览', link: '/content/dependencies/' },
+      { text: 'Oxc 与 Rolldown 工具链', link: '/content/dependencies/oxc-rolldown' },
+      { text: '依赖升级与验证', link: '/content/dependencies/upgrade' },
+    ],
+  },
+  {
+    text: '版本与一致性',
+    items: [
+      { text: 'pnpm Catalog', link: '/content/monorepo/pnpm-catalog' },
+      { text: 'pnpm-workspace.yaml 配置详解', link: '/content/monorepo/pnpm-workspace-config' },
+      { text: 'Syncpack 依赖版本一致性', link: '/content/monorepo/syncpack' },
+    ],
+  },
+  {
+    text: '安全与治理',
+    collapsed: true,
+    items: [
+      { text: '依赖安全治理', link: '/content/monorepo/dependency-security' },
+      { text: 'Knip：死代码与无用依赖检测', link: '/content/monorepo/knip' },
+    ],
+  },
+  {
+    text: '相关',
+    collapsed: true,
+    items: [
+      { text: 'package.json & Scripts', link: '/content/monorepo/package-scripts' },
+      { text: '发布 & 发版指南', link: '/content/monorepo/release' },
+      { text: 'ADR 0031：工具链 Rust 化', link: '/content/adr/0031-rust-toolchain-migration' },
     ],
   },
 ]
@@ -890,6 +939,7 @@ const sidebar: DefaultTheme.Sidebar = {
   // 多 sidebar：每个章节只挂自己的导航；VitePress 按最长前缀匹配。
   '/content/start/': startSidebar,
   '/content/monorepo/': monorepoSidebar,
+  '/content/dependencies/': dependenciesSidebar,
   '/content/backend/': backendSidebar,
   '/content/frontend/': frontendSidebar,
   '/content/shared/': sharedSidebar,
