@@ -215,6 +215,24 @@ jsonb 列的共同判据是「整体读写、无字段级查询，或一列多�
 `combinable`（P2-9）。前者是 AT payload / 守卫短路读的行值，后者是菜单与权限串合并的判据；
 两层在默认部署下可以不一致（P2-19）。读代码时不要把它们当成同一个值。
 
+### 3.9 枚举列：统一走 CHECK 体系，禁止 PG 原生 enum
+
+**统一口径：本仓禁止 PostgreSQL 原生 enum（`CREATE TYPE ... AS ENUM`），静态表、基建表、业务表一视同仁。**
+枚举列一律走现有封装：
+
+- **值定义**：用 `as const` 对象或 `*.const.ts` 常量作为值集真源。
+- **落库**：`smallint` / `varchar` + migration `CHECK (col IN (...))`；如 `demo_enum`、`sys_role.data_scope`
+  （后者注释写明「值集变更不走 ALTER TYPE」）。不建 enum 类型，也不使用 `@Column({ type: 'enum' })`。
+- **DTO**：用 `@walnut-server/decorators/field` 的 `WalnutAdminDecoratorFieldEnum(() => StatusEnum, …)`，绑定
+  同一份值常量；不要裸写 class-validator，也不要写 `@Prop({ enum: ... })` / `Object.values()` 那一套。
+- **改值**：走 migration 改 CHECK；DTO 枚举标记、源常量、CHECK 三处同步，枚举三方守卫按登记项对账
+  （新增枚举要登记并补测试）。
+- **需要显示名 / i18n / 颜色 / 排序 / 启停，或由配置、管理员维护的可增删字典项**：走字典表 / lookup 表 + FK
+  （`sys_dict_type` / `sys_dict_data` 或业务自有表），同样不使用 PG 原生 enum。
+
+禁用的原因：PG enum 的值集住在类型定义里，加值 / 改名要走 `ALTER TYPE`，又不能删值或调整已有值顺序；把它放进
+来，会与「源常量 + DTO 枚举标记 + CHECK」这套既有封装并行成第二套真源。静态值集也不为此开例外。
+
 ## 4. migration 纪律
 
 - **`synchronize: false` 从第一天锁死**：运行时连接（`apps/server/libs/db/src/pg.service.ts`）与

@@ -69,9 +69,10 @@ code: string
 
 - 值用 `as const` 对象（或模块 `*.const.ts`）定义；DTO 写
   `@WalnutAdminDecoratorFieldEnum(() => StatusEnum, { default: StatusEnum.ACTIVE })`。
-- Entity 按现有列型：本仓枚举列用 `smallint` / `varchar` + migration `CHECK`（**没有**用 PG
-  `CREATE TYPE` / enum type）。示例见 `apps/server/libs/app-domain/src/demo/entity/demo.entity.ts`
-  的 `demo_enum` + `InitSchema` 的 CHECK，以及 `dept.entity.ts` 的 `status`。
+- **禁止 PG 原生 enum（`CREATE TYPE ... AS ENUM`）**；枚举列统一用 `smallint` / `varchar` + migration `CHECK`
+  （见 `apps/docs/src/zh-CN/content/backend/schema.md` §3.9）。示例见
+  `apps/server/libs/app-domain/src/demo/entity/demo.entity.ts` 的 `demo_enum` + `InitSchema` 的 CHECK，
+  以及 `dept.entity.ts` 的 `status`。需要显示名 / i18n / 颜色 / 启停等属性或由配置维护的字典项，走字典表 / lookup 表 + FK。
 - 改枚举值要三处同步：DTO 枚举标记 ↔ 源常量 ↔ migration `CHECK`。枚举三方守卫在
   `apps/server/apps/api/src/common/dto/__tests__/dto-entity.drift.spec.ts`，但它**只解析
   `InitSchema.ts` 里的 CHECK（`ENUM_SOURCE_CASES` 登记项）**；新 migration / 新表枚举不在扫描面，
