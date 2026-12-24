@@ -100,7 +100,7 @@ gh secure --yes --repo walnut-admin/walnut-admin
 
 ## 与现行依赖安全策略的冲突
 
-[依赖安全治理调研（2026-12）](/content/industry-research/dependency-security-governance-research.md) §5.3 明确写着：**不开 Dependabot version updates / security updates**，理由是 pnpm catalog 的锁文件破坏 bug 未关，overrides 有被改写 / 丢弃的实证；仓库采用的是以 [Renovate `vulnerabilityAlerts`](/content/monorepo/dependency-security.md) 接安全 PR 的路径，并冻结 `pnpm-workspace.overrides`。
+[依赖安全治理调研（2026-12）](/content/industry-research/dependency-security-governance-research.md) §5.3 明确写着：**不开 Dependabot version updates / security updates**，理由是 pnpm catalog 的锁文件破坏 bug 未关，overrides 有被改写 / 丢弃的实证；仓库采用的是以 [Renovate `vulnerabilityAlerts`](/content/dependencies/security/github-adapters.md) 接安全 PR 的路径，并冻结 `pnpm-workspace.overrides`。
 
 `gh secure --yes` 不读取仓库自身策略，无差别开启了 `Dependabot security updates`，随即触发 Dependabot Updates 并创建 PR #60、#61。**这是现行配置与既有策略的直接冲突。** 本报告不改 GitHub 上的开关、不合并这两条 PR；需要单独决定是回退开关并关闭 / 保留待审 PR，还是先按 [依赖安全长期治理计划](/content/plans/dependency-security-longterm-plan.md) 评估并修订策略，不能在“全绿”状态下默认接受。
 
@@ -122,7 +122,7 @@ gh secure --yes --repo walnut-admin/walnut-admin
 
 ## 相关
 
-- 现行依赖安全：[依赖安全治理：三档处置、门禁与对账](/content/monorepo/dependency-security.md)
+- 现行依赖安全：[依赖安全治理：三档处置、门禁与对账](/content/dependencies/security/policy.md)
 - 历史调研：[依赖安全治理调研（2026-12）](/content/industry-research/dependency-security-governance-research.md)
 - 治理计划：[依赖安全长期治理计划（D1–D8）](/content/plans/dependency-security-longterm-plan.md)
 - 外部资料：[gh-secure](https://github.com/GitHubSecurityLab/gh-secure) ｜ [官方博客](https://github.blog/security/secure-your-repository-in-two-minutes-gh-secure/) ｜ [GitHub secret scanning 设置说明](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-security-and-analysis-settings-for-your-repository)

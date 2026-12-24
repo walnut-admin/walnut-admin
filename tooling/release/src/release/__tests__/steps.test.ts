@@ -55,6 +55,7 @@ describe('releaseBatteryArgvs —— 会跑的那几行', () => {
       ['syncpack:lint'],
       ['dedupe:check'],
       ['audit:check'],
+      ['deps:policy'],
       ['change', 'check'],
       ['lint:workflows'],
       ['lint:workflows-shell'],

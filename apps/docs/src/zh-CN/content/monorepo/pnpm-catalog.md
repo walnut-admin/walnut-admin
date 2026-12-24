@@ -56,7 +56,7 @@ catalog:
 
 将 `pnpm-workspace.yaml` 加入 Dependabot 的监控范围后，catalog 依赖更新可以**一键提 PR**——改一行 catalog，所有包同步到位。不再需要跑 N 个 package.json 逐个改版本号。
 
-> 注：当前尚未配置 bot，catalog 升级靠 `syncpack update` / `taze` 手工完成，以上是接入 bot 后的预期形态。
+> 注：版本升级仍以 catalog 变更与人工批次为主；`deps` 操作入口、校验命令与可选 Renovate 的边界见 [依赖安全](/content/dependencies/security/) 章节。
 
 ## 没做什么 / 为什么
 
@@ -114,3 +114,4 @@ pnpm install
 
 - [ADR-0011: Dependency Governance & Release Pipeline](/content/adr/0011-dependency-governance-release.md)
 - [ADR-0012: Frontend-Backend Toolchain Divergence](/content/adr/0012-toolchain-divergence.md)（Decision 5: Strict Hoisting）
+- [依赖安全：三档处置、账本与门禁](/content/dependencies/security/policy) — 升级、override 与例外登记的处置判据

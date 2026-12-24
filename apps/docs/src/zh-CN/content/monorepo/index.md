@@ -29,7 +29,7 @@ owner: monorepo
 | [注释规范](./comment-conventions.md) · [文档规范](/content/start/contributing) | 写法约定 |
 | [package.json & Scripts](./package-scripts.md) · [pnpm Catalog](./pnpm-catalog.md) | 包与依赖 |
 | [pnpm-workspace.yaml](./pnpm-workspace-config.md) · [Turbo](./turbo.md) · [缓存边界](./turbo-cache-boundary.md) | workspace 与任务 |
-| [Syncpack](./syncpack.md) · [依赖安全治理](./dependency-security.md) | 依赖一致性 / 安全 |
+| [Syncpack](./syncpack.md) | 依赖一致性 |
 | [包入口与子路径规范](./package-entrypoints.md) | root barrel / subpath / 纯类型入口的取舍 |
 | [发布指南](./release.md) · [CI/CD 与容器](./ci-cd.md) | 发布与流水线 |
 | [Knip：死代码](./knip.md) · [环境变量加密](./env-management.md) · [Worktree](./worktree.md) | 工具与实践 |
@@ -42,3 +42,4 @@ owner: monorepo
 ## 相关
 
 - [ADR 索引](../adr/index.md) ｜ [归档：设计 / 计划 / 评审](../archive/index.md) ｜ [行业调研](../industry-research/) ｜ [文档怎么读](/content/start/)
+- 依赖安全独立成章：[依赖安全总览](/content/dependencies/security/)

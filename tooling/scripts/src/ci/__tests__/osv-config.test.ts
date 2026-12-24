@@ -2,7 +2,7 @@
  * 仓库里的 `osv-scanner.toml` 与真源锁步的机械对账。
  *
  * 读出真实例外登记（`dependency-exceptions.yaml`）与 audit 快照，和根目录
- * `osv-scanner.toml` 逐 ID 比对；真源改了没重跑 `--emit-osv-config` 时本用例红。
+ * `osv-scanner.toml` 逐 ID 比对；真源改了没重跑 `security:sync`（兼容别名 `--emit-osv-config`）时本用例红。
  * 日期口径：例外条目 `effectiveUntil` = 分组 `review-by`；已知残余 / PackageOverrides
  * 取「生成日 + 90 天」。到期复红是设计好的季度复核信号，不是用例失败。
  */
@@ -77,8 +77,10 @@ describe('osv-scanner.toml ↔ 真源', () => {
       expect(entry.reason.length).toBeGreaterThan(20)
       expect(
         entry.reason.includes('已按 dependency-exceptions.yaml 登记接受') ||
-          entry.reason.includes('文件尾「残余」注释'),
+          entry.reason.includes(AUDIT_BASELINE_FILE),
       ).toBe(true)
+      expect(entry.reason).not.toContain('上游无补丁')
+      expect(entry.reason).not.toContain('文件尾「残余」注释')
     }
   })
 

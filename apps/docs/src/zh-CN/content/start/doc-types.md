@@ -19,15 +19,15 @@ owner: docs
 
 ## 二、现行类（7 类）
 
-| docType        | 回答什么                                   | 默认位置                                                             | 更新时机                   | 谁维护                | 过期 / 删除                            |
-| -------------- | ------------------------------------------ | -------------------------------------------------------------------- | -------------------------- | --------------------- | -------------------------------------- |
-| `architecture` | 系统边界、不变量、数据流、为什么不能这样改 | `monorepo/architecture`、`backend/architecture`、`shared/*` 的架构节 | 结构或不变量变化时（低频） | 区域架构 owner / lead | 被取代 → 新 ADR + 改本页；不静默删     |
-| `reference`    | 当前是什么、怎么配、字段 / 接口 / 表在哪   | `monorepo/`、`backend/`、`frontend/`、`shared/` 的参考页             | 与代码同一 PR              | 模块 / 包 owner       | 对象消失 → 同步改或删                  |
-| `flow`         | 一次跨端流程怎么走、失败落哪个码           | `content/flows/`                                                     | 流程或客户端策略变化时     | auth + client owner   | 流程废弃 → 删除或 archive 并留归宿     |
-| `error-code`   | 码的语义、`meta`、可重试性、三套端表现     | `content/errors/`                                                    | 错误码或客户端策略变化时   | error-code owner      | 删码 → 同 PR 删条目与证据              |
-| `testing`      | 测什么、怎么跑、什么算通过                 | `content/testing/`                                                   | 测试或门禁变化时           | testing owner         | 过时测试文档删除，证据索引保留         |
-| `guide`        | 怎么读、怎么更新、怎么做                   | `content/start/`                                                     | 低–中                      | docs owner            | 入口走查时更新                         |
-| `roadmap`      | 现在在哪、下一步、依赖、触发条件           | `content/roadmap/`                                                   | 阶段切换 / 月度            | lead                  | 完成阶段从当前页移除（→ report / Git） |
+| docType        | 回答什么                                   | 默认位置                                                                         | 更新时机                   | 谁维护                | 过期 / 删除                            |
+| -------------- | ------------------------------------------ | -------------------------------------------------------------------------------- | -------------------------- | --------------------- | -------------------------------------- |
+| `architecture` | 系统边界、不变量、数据流、为什么不能这样改 | `monorepo/architecture`、`backend/architecture`、`shared/*` 的架构节             | 结构或不变量变化时（低频） | 区域架构 owner / lead | 被取代 → 新 ADR + 改本页；不静默删     |
+| `reference`    | 当前是什么、怎么配、字段 / 接口 / 表在哪   | `monorepo/`、`backend/`、`frontend/`、`shared/`、`dependency-security/` 的参考页 | 与代码同一 PR              | 模块 / 包 owner       | 对象消失 → 同步改或删                  |
+| `flow`         | 一次跨端流程怎么走、失败落哪个码           | `content/flows/`                                                                 | 流程或客户端策略变化时     | auth + client owner   | 流程废弃 → 删除或 archive 并留归宿     |
+| `error-code`   | 码的语义、`meta`、可重试性、三套端表现     | `content/errors/`                                                                | 错误码或客户端策略变化时   | error-code owner      | 删码 → 同 PR 删条目与证据              |
+| `testing`      | 测什么、怎么跑、什么算通过                 | `content/testing/`                                                               | 测试或门禁变化时           | testing owner         | 过时测试文档删除，证据索引保留         |
+| `guide`        | 怎么读、怎么更新、怎么做                   | `content/start/`，或专题章内显式标 `guide` 的 how-to 页                          | 低–中                      | docs owner            | 入口走查时更新                         |
+| `roadmap`      | 现在在哪、下一步、依赖、触发条件           | `content/roadmap/`                                                               | 阶段切换 / 月度            | lead                  | 完成阶段从当前页移除（→ report / Git） |
 
 现行类的 `stability` 默认：`architecture` = `stable`；其余 6 类 = `iterating`。现行页不写日期、`Round N`、`追记` 这类历史叙述。
 
@@ -40,6 +40,8 @@ owner: docs
 - 唯一出口：页面确属高频演进 / 仍带过程记录 → frontmatter 写 `stability: iterating` + `stabilityReason`。该页退出硬门禁，历史词回到 baseline 棘轮（只减不增）。**不要为绕门禁滥用**：能改写成现行事实的就改写；决策理由进 ADR，读数进 report，过程进 archive。
 - 稳定章节之外的现行页（`flow` / `error-code` / `testing` / `guide` / `roadmap`）仍按原规则：历史词由 baseline 棘轮约束，确需引用原文可写 `history-ok`（带 reason）。
 - 冻结 / 过程类（`adr` / `archive` / `research` / `report` / `review` / `plan`）不受影响，可照常写 as-of 与历史叙述。
+
+`content/dependencies/` 是**非稳定专题章节**：路径默认 `reference`，不进入 N10；章节 `index.md` 与 `security/runbook.md` 用 frontmatter 覆盖为 `guide`。
 
 改法：只写现行事实；「以前 X、现在 Y」只保留 Y。像 `monorepo/pnpm-workspace-config` 这样的配置页要写当前规则与归属，不抄迁移批次记录。
 
@@ -84,25 +86,26 @@ lastVerified: 2026-12-20
 
 ## 五、路径默认
 
-| 路径                                                             | 默认 docType | 备注                                                |
-| ---------------------------------------------------------------- | ------------ | --------------------------------------------------- |
-| `content/start/**`                                               | `guide`      | 怎么读 / 怎么更新 / 模板                            |
-| `content/flows/**`                                               | `flow`       | 跨端流程                                            |
-| `content/errors/**`                                              | `error-code` | 错误码目录 / 行为 / 证据                            |
-| `content/testing/**`                                             | `testing`    | 测试策略 / 门禁 / 真机 / 证据                       |
-| `content/roadmap/**`                                             | `roadmap`    | 当前方向                                            |
-| `content/frontend/**`                                            | `reference`  | 稳定章节；`reference` / `architecture` 默认 stable  |
-| `content/backend/**`、`content/monorepo/**`、`content/shared/**` | `reference`  | 稳定章节；逐页 frontmatter 可覆盖 `architecture` 等 |
-| `content/adr/**`                                                 | `adr`        | 决策记录                                            |
-| `content/archive/**`                                             | `archive`    | 冻结归档                                            |
-| `content/industry-research/**`                                   | `research`   | 冻结调研                                            |
-| `content/reports/**`                                             | `report`     | 报告与评审快照                                      |
-| `content/plans/**`                                               | `plan`       | 活跃计划                                            |
-| `component/**`、`guide/**`、`record/**`                          | `archive`    | legacy 快照 / 旧指南 / 个人笔记                     |
-| `content/introduction.md`、`content.md`、各章 `index.md`         | `guide`      | 入口与索引                                          |
-| `index.md`、`support.md`、`announcement/**`                      | 无           | 站点壳页，不参与                                    |
+| 路径                                                             | 默认 docType | 备注                                                            |
+| ---------------------------------------------------------------- | ------------ | --------------------------------------------------------------- |
+| `content/start/**`                                               | `guide`      | 怎么读 / 怎么更新 / 模板                                        |
+| `content/flows/**`                                               | `flow`       | 跨端流程                                                        |
+| `content/errors/**`                                              | `error-code` | 错误码目录 / 行为 / 证据                                        |
+| `content/testing/**`                                             | `testing`    | 测试策略 / 门禁 / 真机 / 证据                                   |
+| `content/roadmap/**`                                             | `roadmap`    | 当前方向                                                        |
+| `content/frontend/**`                                            | `reference`  | 稳定章节；`reference` / `architecture` 默认 stable              |
+| `content/backend/**`、`content/monorepo/**`、`content/shared/**` | `reference`  | 稳定章节；逐页 frontmatter 可覆盖 `architecture` 等             |
+| `content/dependencies/**`                                        | `reference`  | 非稳定章节；默认 `iterating`；章节 index / runbook 显式 `guide` |
+| `content/adr/**`                                                 | `adr`        | 决策记录                                                        |
+| `content/archive/**`                                             | `archive`    | 冻结归档                                                        |
+| `content/industry-research/**`                                   | `research`   | 冻结调研                                                        |
+| `content/reports/**`                                             | `report`     | 报告与评审快照                                                  |
+| `content/plans/**`                                               | `plan`       | 活跃计划                                                        |
+| `component/**`、`guide/**`、`record/**`                          | `archive`    | legacy 快照 / 旧指南 / 个人笔记                                 |
+| `content/introduction.md`、`content.md`、各章 `index.md`         | `guide`      | 入口与索引                                                      |
+| `index.md`、`support.md`、`announcement/**`                      | 无           | 站点壳页，不参与                                                |
 
-解析顺序：先看 frontmatter 的 `docType`，没有再看路径默认。`content/backend` 等混合区的新页必须显式写 frontmatter（存量页由 baseline 承接）。
+解析顺序：先看 frontmatter 的 `docType`，没有再看路径默认。`content/backend`、`content/dependencies` 等混合区的新页必须显式写 frontmatter（存量页由 baseline 承接）。
 
 ## 六、新建、合并、删除、归档
 

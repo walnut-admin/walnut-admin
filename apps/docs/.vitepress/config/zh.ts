@@ -143,7 +143,7 @@ const nav: DefaultTheme.NavItem[] = [
       { text: 'Oxc 与 Rolldown 工具链', link: '/content/dependencies/oxc-rolldown' },
       { text: '依赖升级与验证', link: '/content/dependencies/upgrade' },
       { text: 'pnpm Catalog', link: '/content/monorepo/pnpm-catalog' },
-      { text: '依赖安全治理', link: '/content/monorepo/dependency-security' },
+      { text: '依赖安全', link: '/content/dependencies/security/' },
     ],
   },
   {
@@ -259,10 +259,6 @@ const monorepoSidebar: SidebarItem[] = [
     text: '交付与治理',
     collapsed: true,
     items: [
-      {
-        text: '依赖安全治理：三档处置、门禁与对账',
-        link: '/content/monorepo/dependency-security',
-      },
       { text: '发布 & 发版指南', link: '/content/monorepo/release' },
       { text: 'CI/CD 与容器构建', link: '/content/monorepo/ci-cd' },
       { text: 'Knip：死代码与无用依赖检测', link: '/content/monorepo/knip' },
@@ -819,7 +815,14 @@ const dependenciesSidebar: SidebarItem[] = [
     text: '安全与治理',
     collapsed: true,
     items: [
-      { text: '依赖安全治理', link: '/content/monorepo/dependency-security' },
+      { text: '依赖安全总览', link: '/content/dependencies/security/' },
+      { text: '规则：三档处置、账本与门禁', link: '/content/dependencies/security/policy' },
+      {
+        text: '操作手册：新增 / 升级依赖与告警处置',
+        link: '/content/dependencies/security/runbook',
+      },
+      { text: '工具与命令参考', link: '/content/dependencies/security/commands' },
+      { text: '可选适配器：GitHub', link: '/content/dependencies/security/github-adapters' },
       { text: 'Knip：死代码与无用依赖检测', link: '/content/monorepo/knip' },
     ],
   },

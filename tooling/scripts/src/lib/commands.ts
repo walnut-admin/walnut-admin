@@ -768,6 +768,30 @@ export const COMMANDS: readonly Command[] = [
 
   // ── 依赖 ──
   {
+    id: 'deps',
+    group: '依赖',
+    label: '依赖变更单一入口（add / upgrade / verify）',
+    why:
+      '新增或升级一个外部依赖要同时改 strict catalog、目标 manifest、lockfile 并走供应链策略与依赖验证；' +
+      '散在各文档里会漏步。入口自动快照并在年龄 / 信任失败时回滚，绝不自动加例外 / override / baseline，绝不自动取 latest。',
+    // 经 bin 而不是自定义函数：这样它和 ci:local 一样有可测的 argv（exec walnut-deps），
+    // 也能在 `pnpm walnut --dry-run deps` 里看见真实要跑的命令。
+    argv: ['exec', 'walnut-deps'],
+    positionalArgs:
+      'add <pkg>@<exact> --to <workspace-package|root> [--dev] | upgrade <pkg>@<exact> | verify',
+    budgetMs: 0, // 内含安装 + 五段依赖验证，耗时不可按命令表缺省 15 分钟收口
+  },
+  {
+    id: 'deps:policy',
+    group: '依赖',
+    label:
+      '依赖供应链策略防退化（strictDepBuilds / 冷却期 / trustPolicy / 例外精确 / allowBuilds 逐版本）',
+    why:
+      '安全设置和例外格式能被无声改松：strictDepBuilds false、minimumReleaseAge 0、宽泛 exclude、裸名 allowBuilds true、' +
+      '陈旧豁免、packageManager 与 lock 脱节。纯本地只读，prepush / CI / deps verify 共用同一入口。',
+    argv: ['exec', 'walnut-deps-policy'],
+  },
+  {
     id: 'syncpack:lint',
     group: '依赖',
     label: '依赖一致性（syncpack）',
@@ -800,23 +824,31 @@ export const COMMANDS: readonly Command[] = [
     id: 'audit:baseline',
     group: '依赖',
     label: '生成依赖审计快照（pnpm audit --json → audit-baseline.json）',
-    why: 'audit:check 的真源：快照只记录「预期存留」的 (GHSA, pkg)，每条 reason 指向 dependency-exceptions.yaml 例外登记 / 残余注释 / 处置决定。重跑前先扣除例外登记覆盖的 GHSA，保留已有 reason，并移除已无命中的旧条目。',
+    why: 'audit:check 的真源：快照只记录「预期存留」的 (GHSA, pkg)，每条 reason 指向 dependency-exceptions.yaml 例外登记 / 处置记录。重跑前先扣除例外登记覆盖的 GHSA，保留已有 reason，并移除已无命中的旧条目。',
     argv: ['exec', 'walnut-audit-baseline'],
     budgetMs: 5 * MINUTE,
   },
   {
     id: 'security:reconcile',
     group: '依赖',
-    label: 'GitHub Dependabot 告警三向对账（open + auto_dismissed，只读四张清单）',
-    why: 'pnpm 的例外登记（dependency-exceptions.yaml）、GitHub 告警看板与 auto-triage 规则是三本账：不按季度对账，「已接受」会一直开着、真欠账被淹没，规则还可能压着已删除的登记（规则漂移）。本命令只读输出可 dismiss / 应关注 / 新增欠账 / 规则漂移与集合差不变量，不执行 dismiss；`--emit-triage-rule` 另生成可粘贴进 GitHub 网页的规则内容（快照内欠账自动排除），`--emit-osv-config` 从例外登记 + 快照生成根目录 `osv-scanner.toml` 投影。',
+    label: '（可选 GitHub 适配器）Dependabot 告警只读对账',
+    why: '本地优先路线不依赖本命令；它只是 GitHub 看板的可选只读交叉验证。对账例外登记（dependency-exceptions.yaml）、audit 快照与 Dependabot 告警，输出可 dismiss / 应关注 / 新增欠账 / 规则漂移与集合差不变量，不执行 dismiss。`--emit-triage-rule` 生成仅供可选 GitHub 网页规则的文本；核心 OSV 投影统一走 `security:sync`，旧 `--emit-osv-config` 仅保留兼容。',
     argv: ['exec', 'walnut-security-reconcile'],
     budgetMs: 5 * MINUTE,
+  },
+  {
+    id: 'security:sync',
+    group: '依赖',
+    label: '重建核心 OSV 安全投影（离线，不读 token / 不触网）',
+    why: 'dependency-exceptions.yaml 与 audit-baseline.json 是本地真源，根 osv-scanner.toml 必须由它机械生成。本命令是核心投影的唯一写入口：改完账本跑一次再提交，锁步测试拦漂移；旧 security:reconcile --emit-osv-config 兼容委托到这里。',
+    argv: ['exec', 'walnut-security-sync'],
+    budgetMs: MINUTE,
   },
   {
     id: 'osv:scan',
     group: '依赖',
     label: '第二审计源 osv-scanner（扫根锁，配置 = osv-scanner.toml 投影）',
-    why: '`pnpm audit` 查 npm registry（只有 GHSA），osv-scanner 查 OSV.dev（带 CVE / GHSA 别名与跨生态数据）—— 两个独立数据源互相校验，OSV 多出的 CVE 别名是 `audit:check` 看不见的一面。它不是替代品：OSV 没有快照棘轮，接受项靠 `security:reconcile --emit-osv-config` 生成的投影（到期复红）。例外登记在 dependency-exceptions.yaml，`security:reconcile --emit-osv-config` 生成的投影到期复红。本机没装 osv-scanner 时按契约先例 SKIP（退出码 3、打印安装指引），CI 的 weekly workflow 是权威闸门。',
+    why: '`pnpm audit` 查 npm registry（只有 GHSA），osv-scanner 查 OSV.dev（带 CVE / GHSA 别名与跨生态数据）—— 两个独立数据源互相校验，OSV 多出的 CVE 别名是 `audit:check` 看不见的一面。它不是替代品：OSV 没有快照棘轮，接受项靠 `security:sync` 生成的投影（到期复红）。本机没装 osv-scanner 时按契约先例 SKIP（退出码 3、打印安装指引）；GitHub weekly 只是可选定时触发器，本地/任意 CI 可用同一命令执行。',
     argv: ['exec', 'walnut-osv-scan'],
     budgetMs: 5 * MINUTE,
   },

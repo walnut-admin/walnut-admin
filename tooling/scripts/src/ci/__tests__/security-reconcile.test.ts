@@ -402,9 +402,10 @@ describe('buildOsvConfig —— osv-scanner 投影', () => {
     const hbs = config.entries.find((item) => item.id === 'GHSA-7f5c-rpf4-86p8')
     expect(hbs).toBeDefined()
     expect(hbs?.effectiveUntil).toBe('2027-03-08')
-    expect(hbs?.reason).toContain('文件尾「残余」注释')
     expect(hbs?.reason).toContain('audit-baseline.json')
     expect(hbs?.reason).toContain('不属于接受登记')
+    expect(hbs?.reason).not.toContain('文件尾「残余」注释')
+    expect(hbs?.reason).not.toContain('上游无补丁')
 
     const sample = config.entries.find((item) => item.id === 'GHSA-0000-bbbb-cccc')
     expect(sample?.effectiveUntil).toBe('2027-03-10')

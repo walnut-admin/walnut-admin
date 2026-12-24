@@ -1,21 +1,21 @@
-# 依赖安全例外登记 —— 唯一真源（single source of truth）。
+# 依赖安全例外登记 —— 不可达接受判定的唯一真源。
 #
 # 这里记录「已判不可达、按判据接受」的 GHSA；pnpm-workspace.yaml 不再保留审计忽略（ignore）块。
 # 判据（criteria，每条必须满足其一，可多选）：
 #   · docs-only   ① 只存在于 docs 站（不随 admin / server 产物出包）
 #   · build-only  ② 只在构建期工具链执行（不进 dist、不进运行时）
 #   · not-loaded  ③ 服务端装了但运行期不加载的链
-# **真实可达且确实处置不了的项不登记**（走 audit 快照 + 残余注释，宁可留在 audit 可见面）。
+# **真实可达且确实处置不了的项不登记**（走 audit-baseline.json 快照，宁可留在 audit 可见面）。
 #
 # 消费方（改完本文件后重跑生成器并提交投影；务必保持投影与真源锁步）：
 #   · pnpm walnut audit:check / audit:baseline —— 扣除此处覆盖的 GHSA 后再与快照比较
-#   · pnpm walnut security:reconcile --emit-osv-config  → 根 osv-scanner.toml
+#   · pnpm walnut security:sync                       → 根 osv-scanner.toml（核心投影）
 #   · pnpm walnut security:reconcile --emit-triage-rule → dependabot-triage-rule.txt
-#   · pnpm walnut security:reconcile —— 在线对账与 owner / review-by 到期校验
+#   · pnpm walnut security:reconcile —— 可选 GitHub 适配器的在线对账与 owner / review-by 到期校验
 #
 # 复核节拍：review-by 与 osv-scanner.toml 的 effectiveUntil 对齐（季度复核）；到期后扫描复红，
 # 续期前先按判据复核该条仍成立，不许只为消警改日期。owner 为责任人 @handle。
-# 设计说明与判据全文见 apps/docs/src/zh-CN/content/monorepo/dependency-security.md。
+# 设计说明与判据全文见 apps/docs/src/zh-CN/content/dependencies/security/policy.md。
 version: 1
 groups:
   - id: docs-katex
@@ -29,20 +29,26 @@ groups:
       复评触发：上游发补丁 / 不再被渲染链使用 / 季度复核。
     advisories:
       - GHSA-238p-pmpm-9mq7
-  - id: build-glob
-    title: 构建期：glob <=14.0.5
+  - id: build-domutils
+    title: 构建期：domutils 3.2.2
     criteria: [build-only]
-    packages: [glob]
+    packages: [domutils]
     owner: '@Zhaocl1997'
     review-by: 2027-03-14
     reason: |
-      当前命中 glob@7.2.3 的副本来自 electron-builder 链（@electron/asar / @electron/universal /
-      app-builder-lib）、spectral 的 @rollup/plugin-commonjs 链与 server(dev) 的 del-cli；
-      全部在构建 / CLI 期，修复版 14.0.6 在父包声明范围之外，跨 major 强升会破坏其导入解析面。
-      glob/brace-expansion 家族的历史条目已随 overrides 收敛。
-      复评触发：glob 父包升级批次 / 季度复核。
+      当前仅剩 domutils@3.2.2，来自 server(dev) 的 compodoc→cheerio，以及 admin(dev) 的
+      @walnut/vite-config→vite-plugin-csp-guard→cheerio、@iconify/tools 与
+      vite-plugin-image-optimizer→svgo→css-select 链；全部在构建 / CLI 期，不进发布产物。
+      4.0.2 的运行期与 miniapp 链已由 selective override 钉到 4.1.2；全局钉 4.1.2 会打断仍用
+      3.x API 的 cheerio / css-select（实测），等上游升级副本来清。
+      复评触发：compodoc / cheerio / svgo / Vite 配置链升级批次 / 季度复核。
     advisories:
-      - GHSA-c6wh-w8c3-cv3g
+      - GHSA-42h4-gpjh-8xhf
+      - GHSA-5pwf-qwq7-cwxj
+      - GHSA-67qx-9g9r-35qr
+      - GHSA-f3vc-4w2g-4762
+      - GHSA-pvqx-4ghw-x6gp
+      - GHSA-qx47-vpjg-465w
   - id: build-minimatch
     title: 构建 / 不加载残余副本：minimatch 9.0.9 · 10.2.6
     criteria: [build-only, not-loaded]
@@ -58,25 +64,3 @@ groups:
     advisories:
       - GHSA-g3hv-75wg-m249
       - GHSA-c859-jr93-m5j4
-
-# ── audit-baseline 残余：npm audit 当前命中、尚未处置的存量 ──
-# 以下四条由 npm audit 数据源新命中；主干锁文件同样命中，不是文档站改动引入的依赖。
-# 本批不贸然 major override（bull / electron-builder / untyper 链路），先由
-# audit-baseline.json 快照承载，待依赖安全专项逐条升级或 override：
-#   GHSA-f27v-pv5m-c5g6  http-cache-semantics <4.3.0   → 修 >=4.3.0
-#   GHSA-r9w7-75q6-r884  cron-parser <=5.10.0          → 修 >=5.10.1
-#   GHSA-rwwr-mcmf-whxp  plist <5.0.1                  → 修 >=5.0.1
-#   GHSA-wp8c-jm64-5g84  parse5 >=7.0.0 <8.1.1         → 修 >=8.1.1
-
-# ── audit-baseline 残余（本轮新披露）：npm audit 当前命中、尚未处置的存量 ──
-# 以下八条为 npm audit 新披露；主干锁文件同样命中（本分支未改依赖），不是本 PR 引入。
-# 链路集中在 miniapp / weapp-vite 构建链与 docs tooling 的 domutils / hono，
-# 先由 audit-baseline.json 快照承载，待依赖安全专项逐条升级或 override：
-#   GHSA-42h4-gpjh-8xhf  domutils <=4.0.2                → 修 >=4.1.0
-#   GHSA-5pwf-qwq7-cwxj  domutils <=4.0.2                → 修 >=4.1.0
-#   GHSA-67qx-9g9r-35qr  domutils <=4.0.2                → 修 >=4.1.0
-#   GHSA-f3vc-4w2g-4762  domutils <=4.0.2                → 修 >=4.1.0
-#   GHSA-pvqx-4ghw-x6gp  domutils <=4.0.2                → 修 >=4.1.0
-#   GHSA-qx47-vpjg-465w  domutils <=4.0.2                → 修 >=4.1.0
-#   GHSA-67xj-gfww-g738  postcss-selector-parser <7.1.8  → 修 >=7.1.8
-#   GHSA-fchq-xxfc-3c5m  hono <4.13.26                   → 修 >=4.13.26

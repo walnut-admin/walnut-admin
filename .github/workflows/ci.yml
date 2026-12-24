@@ -240,6 +240,12 @@ jobs:
       - name: Catalog / lockfile lockstep check
         run: pnpm walnut lint:lockfile
 
+      # 依赖供应链策略的静态防退化（离线、只读）：strictDepBuilds / 冷却期 / trustPolicy /
+      # blockExoticSubdeps / 例外必须精确且仍解析 / allowBuilds 的 true 必须逐版本 / packageManager 锁步。
+      # 与 prepush 的 deps-policy 段、`pnpm walnut deps verify` 是同一条命令。
+      - name: Dependency supply-chain policy check
+        run: pnpm walnut deps:policy
+
       # nginx 的 add_header 是「整段替换」：location 自己写一条就吃掉 server 级的 4 个安全头，
       # 并列的 server 块之间也不互相继承。本机没 Docker ⇒ 推送前只有这一段能看见它
       # （「头真的发出去了」由 deploy/post-verify.sh 在部署后核实）。

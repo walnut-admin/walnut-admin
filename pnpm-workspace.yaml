@@ -6,19 +6,11 @@ blockExoticSubdeps: true
 # --- 供应链防护（pnpm 12）---
 # 新发布的版本需存放满 1440 分钟（1 天）才允许解析安装。显式写出以免默认值变化时无声失效。
 minimumReleaseAge: 1440
-# 为 cache-manager@7.2.12 修复版（Keyv 6 store 的 wrap()/ttl()）提前解锁：
-# 只精确豁免本次升级实际解析的两个未满龄版本；@keyv/redis@6.2.0 与 keyv@6.2.0 已满龄。
-# review-by: 2026-12-20
-# @cacheable/utils@2.5.2 于 12-20 05:21 +08、cache-manager@7.2.12 于 12-20 08:39 +08 满 24h。
-# 监控至 12-20 08:45 +08：确认两包已满龄且未被 yank 后删除本节并重跑 pnpm install 更新 lock。
-# 注意：7.2.12 仍声明 keyv ^5.6.0，过渡组合会保留嵌套 keyv 5.6.0（与 peer keyv 6.2.0 并存）。
+# Oxc/Rolldown 升级：以下版本写入时尚未满 24h，只按精确版本在冷却窗口内豁免。
+# Rolldown 的平台二进制是同一次发布、随后端一起下载的可选依赖族，用版本化名称通配覆盖。
+# 满龄后复核并删除本块（最晚等 vite 与 tsdown 满 24h）；策略本身不关。
+# review-by: 2026-12-25
 minimumReleaseAgeExclude:
-  - cache-manager@7.2.12
-  - '@cacheable/utils@2.5.2'
-  # Oxc/Rolldown 升级：以下版本写入时尚未满 24h，只按精确版本在冷却窗口内豁免。
-  # Rolldown 的平台二进制是同一次发布、随后端一起下载的可选依赖族，用版本化名称通配覆盖。
-  # 满龄后复核并删除本块（最晚等 vite 与 tsdown 满 24h）；策略本身不关。
-  # review-by: 2026-12-25
   - rolldown@1.6.0
   - '@rolldown/binding-*@1.6.0'
   - tsdown@0.23.12
@@ -28,21 +20,11 @@ trustPolicy: no-downgrade
 # 例外：以下均为 年间发布的历史版本，发布时 provenance 机制尚未普及，
 # 因而被判为"可信度下降"。这些版本已冻结、被广泛使用，逐条豁免而非整体关闭策略。
 trustPolicyExclude:
-  - chokidar@4.0.3
-  - langium@3.3.1
-  - semver@5.7.2
-  - semver@6.3.1
-  # tsrs 是 oxc-project 发布的那个包（0.0.0 的 description 与 repository 就
-  # 指向 oxc-project/tsrs，名字历来属于本项目），但后续版本改用 GitHub Actions OIDC
-  # 发布（`_npmUser` = GitHub Actions，带 SLSA provenance + registry 签名，7.1.0-beta.tsrs5 实测）；
-  # pnpm 的 no-downgrade 把「发布者从个人账号换成 OIDC」判成 `possible package takeover`，
-  # 整包所有版本都被拒。**只豁免要装的那一个精确版本**，策略本身不关（执行计划 §9.1、§11 第 7 行）。
-  - tsrs@7.1.0-beta.tsrs5
   # @vercel/detect-agent 1.2.7：weapp-vite@7.13.0 的传递依赖（`^1.2.7` 只能落到
   # 当前 latest）。1.2.3 及更早由 vercel-release-bot 发布且 registry 元数据带 npm provenance；
   # 1.2.4 起改由 GitHub Actions OIDC 发布（`_npmUser` = GitHub Actions、两枚 registry 签名），
-  # 但**没有** attestations，pnpm 的 no-downgrade 因此判成 possible package takeover —— 与上面
-  # tsrs 同型的「发布者身份切换」误判。**只豁免这一个精确版本**，策略本身不关；它只在
+  # 但**没有** attestations，pnpm 的 no-downgrade 因此判成 possible package takeover —— 同型的
+  # 「发布者身份切换」误判。**只豁免这一个精确版本**，策略本身不关；它只在
   # weapp-vite CLI 构建期做运行环境探测，不进入小程序产物。
   - '@vercel/detect-agent@1.2.7'
   - undici-types@6.21.0
@@ -134,14 +116,16 @@ publicHoistPattern:
 
 # 依赖构建脚本：pnpm 10+ 默认全部不执行（供应链防护）。
 #
-# 为什么必须逐条列出 false：pnpm 要求 allowBuilds 覆盖所有含构建脚本的依赖，
+# 为什么必须逐条列出：pnpm 要求 allowBuilds 覆盖所有含构建脚本的依赖，
 # 缺项时它会自行往本文件写入 "set this to true or false" 占位符（每次 install 都写）。
-# 显式 false 是确定性的写法，也让"哪些包被拒绝"一目了然。
+# 显式 false 是确定性的写法，也让"哪些包被拒绝"一目了然；true 只按精确版本放行
+# （`pkg@x.y.z`，升级后自动失效，需重新评审）。
 #
-# strictDepBuilds: false —— 存在被忽略的构建脚本时只告警，不阻断安装。
-strictDepBuilds: false
+# strictDepBuilds: true —— 存在未评审的构建脚本即让 install 失败（fail-closed）。
+strictDepBuilds: true
 engineStrict: true
-# 依赖安全例外登记已迁至根 dependency-exceptions.yaml（判据与门禁见文档站 dependency-security 页）。
+# 依赖安全：不可达接受登记见根 dependency-exceptions.yaml，可达欠账见 audit-baseline.json；
+# 判据、门禁与操作见文档站「依赖安全」章节。
 
 # --- 发版（pnpm 原生 release management，v11.13+）---
 # 本段是版本策略的**唯一真源**（取代原来的 `.changeset/config.json`）。
@@ -274,6 +258,12 @@ overrides:
   # 验收：miniapp / server / docs build 通过，锁内 1.1.16、2.1.2 消失，5.1.0 仍在。
   brace-expansion@^1: 1.1.21
   brace-expansion@^2: 2.1.8
+  # cron-parser@4.9.0：server runtime bull@4.16.5（api/worker 队列模块）；GHSA-r9w7-75q6-r884
+  # （moderate，单字段通配列表展开堆耗尽，patched >=5.10.1）。Bull 4.16.5 声明 ^4.9.0 且仍调
+  # 5.x 已移除的 parseExpression；通过 patches/bull@4.16.5.patch 只改 Bull 两处 API 调用
+  # （require + CronExpressionParser.parse），故可跨 major 钉到 5.10.1（该线最低修复版）。
+  # 验收：pnpm why cron-parser -r = 5.10.1 + Bull repeatable 参数行为对照 + server build/test。
+  cron-parser@4.9.0: 5.10.1
   # cross-spawn：广谱 dev 面（cross-env / electron-builder / eslint / execa 系 / wds →
   # default-gateway / MCP SDK）。锁内 7.0.6 命中 GHSA-ghv9-86vm-4v8m
   # （critical，Windows 批处理命令注入）与 GHSA-m6qr-m48x-3xhh（high，反斜杠参数注入），
@@ -299,6 +289,14 @@ overrides:
   # 不跨 6.x 是刻意的，6.0 会超出 svelte 声明的 API 面（本 override 只改 svelte 内部副本的解析）。
   # 验收：admin build + e2e smoke + JSON 编辑器页面（系统工具 → JSON 编辑器）实际打开核验。
   devalue: 5.9.4
+  # domutils@4.0.2：server 运行期 express-xss-sanitizer → sanitize-html → htmlparser2@12 →
+  # domutils@4.0.2（xss() 全局中间件，真实可达）；另有 miniapp 生产/构建链与 weapp 构建链。
+  # 命中 GHSA-qx47-vpjg-465w（medium，patched >=4.1.0），以及同 patched 的 GHSA-42h4-gpjh-8xhf /
+  # GHSA-f3vc-4w2g-4762 / GHSA-5pwf-qwq7-cwxj / GHSA-pvqx-4ghw-x6gp / GHSA-67qx-9g9r-35qr。
+  # 只钉 4.x 副本：全局 4.1.2 会打断 cheerio@1.2.0 / css-select@5.2.2（v4 移除 isTag 等再导出，
+  # 实测 adapter.isTag is not a function）；3.2.2 只剩构建期（另行登记）。
+  # 验收：pnpm why domutils -r（无 4.0.2）+ server build/test + admin build + miniapp build:weapp/test:runtime。
+  domutils@4.0.2: 4.1.2
   # engine.io：socket.io 4.8.4 的 ~6.6.0 允许 6.6.13；锁文件里仍是 6.6.9
   # （Engine.IO 协议修订号不匹配 DoS，patched >=6.6.10），用 override 强制重解析。
   engine.io: 6.6.13
@@ -324,6 +322,18 @@ overrides:
   # glob 14 自带 minimatch 11.0.9（干净副本），顺带闭环 minimatch@10.2.6 运行期残余。
   # 验收：server build + 单测 + compodoc 文档生成 + 邮件模板渲染路径（glob.sync 调用面跨 13→14）。
   glob@13.0.6: 14.0.7
+  # hono@4.13.24：miniapp devDependencies → weapp-vite@7.14.0 → @weapp-vite/mcp@2.2.10 →
+  # @modelcontextprotocol/node@2.1.2 → hono（^4.11.4，仅 MCP 开发工具，不进产物）。
+  # 命中 GHSA-fchq-xxfc-3c5m（low，AWS Lambda ALB Host 混淆，patched >=4.13.26）；
+  # 取 4.x 最新 4.13.28（同时含 4.13.27/4.13.28 的额外安全修复）；peers `hono ^4` 与 engines 均满足。
+  # 验收：pnpm why hono -r = 4.13.28 + miniapp build:weapp/test:runtime + pnpm audit。
+  hono@4.13.24: 4.13.28
+  # http-cache-semantics@4.2.0：server(dev) @swc/cli → @xhmikosr/* → got@14 → cacheable-request@13，
+  # 以及 desktop(dev) electron-builder → app-builder-lib → @electron/get → got@11 → cacheable-request@7；
+  # 纯 dev/build 链。命中 GHSA-f27v-pv5m-c5g6（high，Vary 通配符缓存校验，patched >=4.3.0）。
+  # 两处父包声明 ^4.2.0 / ^4.0.0 均接受 4.3.0。
+  # 验收：pnpm why http-cache-semantics -r = 4.3.0 + server build + desktop electron-vite build。
+  http-cache-semantics@4.2.0: 4.3.0
   # i18next：server(dev) → @compodoc/compodoc@2.0.0 的**精确钉 26.3.3**（再往上是
   # @compodoc/ngd-transformer 等，不影响）。锁内该副本命中 GHSA-6jcc-5g8w-32mx（moderate，
   # deepExtend 递归继承内建原型、可污染共享内建对象的 DoS，patched >=26.3.4）。
@@ -371,12 +381,29 @@ overrides:
   # 用 override 显式钉到补丁版本：nodemailer 10.6.1 是 10.x 最新；preview-email 3.4.2 自带
   # mailparser 3.14.2 + nodemailer ^10.3.1，原 mailparser→nodemailer 8.0.5 子树随之消失。
   nodemailer: 10.6.1
+  # parse5 8.1.1 的配套适配器（与 parse5 8.1.1 同日发布、声明 parse5 ^8.1.1；详见下方 parse5@7.3.0）。
+  parse5-htmlparser2-tree-adapter@7.1.0: 8.0.2
+  parse5-parser-stream@7.1.2: 8.1.1
+  # parse5@7.3.0：admin 运行期 untyper@2.0.0（登录页 UnTyper.type，输入为 locale 文案）+
+  # server(dev) compodoc / admin build 的 cheerio@1.2.0 链（含 parse5-htmlparser2-tree-adapter@7.1.0、
+  # parse5-parser-stream@7.1.2）。命中 GHSA-wp8c-jm64-5g84（high，低代理对崩溃，patched >=8.1.1）。
+  # 8.1.1 同时带 19 项安全修复；配套适配器 8.0.2 / 8.1.1 随其发布并声明 parse5 ^8.1.1。
+  # 上游 cheerio 1.2.0 / untyper 2.0.0 仍是 latest（声明 ^7），只能 override；8.1.1 树内已有副本。
+  # 验收：pnpm why parse5 -r 仅 8.1.1 + admin build/test + server gen:doc + docs build + types:check。
+  parse5@7.3.0: 8.1.1
   path-to-regexp: 8.4.2
   # piscina：server(dev) → @swc/cli → piscina（Nest CLI swc 编译 worker）。锁内 4.9.3 命中
   # GHSA-67c8-pqhq-4rmx（critical，ThreadPool.options 原型污染 gadget 可经
   # execArgv/loadBalancer/env 走到 RCE，patched >=4.9.4）。@swc/cli 声明 ^4.3.1 容纳。
   # 验收：Nest CLI swc 构建 + server 单测。
   piscina: 4.9.4
+  # postcss-selector-parser@7.1.7：miniapp dev/build → weapp-vite@7.14.0 → weapp-tailwindcss@5.8.0 →
+  # @weapp-tailwindcss/postcss@4.1.0 / css-compat@0.1.5 / postcss-calc@1.0.16（三者精确声明 7.1.7）。
+  # 命中 GHSA-67xj-gfww-g738（medium，选择器解析二次复杂度，patched >=7.1.8；构建期可信 CSS）。
+  # 钉 7.2.1（与树内已有安全副本统一；上游 weapp-tailwindcss 5.8.1/5.8.2 也已切到 7.2.1；
+  # 7.2.0 的 class/id 转义回归已由 7.2.1 修复，不选 7.2.0）。
+  # 验收：pnpm why postcss-selector-parser -r 仅 7.2.1 + miniapp build:weapp/test:runtime/lint + pnpm lint。
+  postcss-selector-parser@7.1.7: 7.2.1
   preview-email: 3.4.2
   # sanitize-html：express-xss-sanitizer@2.0.2 钉 ~2.13.0，只能 override 到 2.18.2。
   # xss() 中间件挂在每个请求上，2.13 存在 javascript: URI 与 </textarea> 两条校验绕过（存储型 XSS 面）。
@@ -518,6 +545,16 @@ packageExtensions:
   electron-vite:
     peerDependencies:
       electron: '*'
+# 已知可达欠账只记在 tooling/scripts/src/ci/audit-baseline.json，不在此处另抄一份。
+
+# --- Bull cron-parser 兼容补丁（配合 overrides 的 cron-parser@4.9.0）---
+# bull@4.16.5 仍声明 cron-parser ^4.9.0 并调用 5.x 已移除的 parseExpression；只改两处 API 调用：
+#   repeatable.js:4  require('cron-parser') → 解构 CronExpressionParser
+#   repeatable.js:214 parser.parseExpression(...) → CronExpressionParser.parse(...)
+# 不能直接 override 5.x（否则 TypeError）；补丁只覆盖 Bull 的 cron 排程计算，不改变其它行为。
+# 验收：pnpm why cron-parser -r = 5.10.1 + Bull repeatable 参数行为对照 + server build/test。
+patchedDependencies:
+  bull@4.16.5: patches/bull@4.16.5.patch
 allowBuilds:
   # 以下全部拒绝。原生模块（@swc/core、esbuild、sharp、@parcel/watcher、
   # msgpackr-extract、rs-module-lexer）经 optionalDependencies 分发预编译产物，
@@ -531,21 +568,23 @@ allowBuilds:
   # 两个放行项（`lefthook` 与 `electron`），其余全部拒绝。
   '@swc/core': false
   core-js: false
+  # electron-builder 的传递依赖，只在 Squirrel.Windows 安装器路径上跑构建脚本；
+  # 本仓第一版用 NSIS，不需要它 —— 按供应链纪律显式拒绝，而不是留成 pnpm 的占位符。
+  electron-winstaller: false
   # 放行项（桌面壳）：**electron 的 postinstall 就是下载 Electron 二进制**
   # （install.js）。不放行 ⇒ 本地 / CI 都没有 `electron` 可执行文件，`electron --version`
   # 与启动冒烟直接失败。这是一次**有意的供应链批准动作**（逐条评审后登记），
   # 不是顺手 install；二进制下载走 Electron 官方源，镜像只允许在命令环境变量里临时设置。
-  electron: true
-  # electron-builder 的传递依赖，只在 Squirrel.Windows 安装器路径上跑构建脚本；
-  # 本仓第一版用 NSIS，不需要它 —— 按供应链纪律显式拒绝，而不是留成 pnpm 的占位符。
-  electron-winstaller: false
+  # true 精确到解析版本：升级 electron 后本项失效，须重新评审（防自动放行新版本的构建脚本）。
+  electron@45.8.2: true
   esbuild: false
   json-editor-vue: false
   # 放行项（lefthook）：**lefthook 的 postinstall 就是「装 git 钩子」那一步**（`lefthook install`）。
-  # 不放行 ⇒ 钩子不会装，而本仓 `strictDepBuilds: false` 只会**告警**、不阻断安装 ——
+  # 不放行 ⇒ 钩子不会装；`strictDepBuilds: true` 下 install 会直接失败，而不会静默跳过 ——
   # 那正是「pre-commit / commit-msg / pre-push 门禁全部静默失效」的形态
   # （pnpm 12 迁移时踩过这条）。装没装上用 `pnpm hooks:check` 机械核对。
-  lefthook: true
+  # true 精确到解析版本：升级 lefthook 后本项失效，须重新评审。
+  lefthook@2.3.3: true
   msgpackr-extract: false
   rs-module-lexer: false
   sharp: false
@@ -922,7 +961,7 @@ catalog:
   vite-plugin-vue-devtools: 8.2.1
   vite-tsconfig-paths: 6.1.1
   # 1.6.4 是稳定线最新（2.x 只有 alpha，稳定升级尚无门）；其声明的 `vite: ^5.4.14` 副本由 overrides 的
-  # `vitepress>vite: 6.4.6` 跨 major 抬到 patched 版本（见 overrides 与 dependency-security 页）。
+  # `vitepress>vite: 6.4.6` 跨 major 抬到 patched 版本（见 overrides 与「依赖安全」章节）。
   # 升 vitepress 2 stable（Vite 8）仍是独立批次，届时删除该 override。
   vitepress: 1.6.4
   # 1.2.3：peer 新增 ^12、新增 12+ 的懒渲染/自动 fit；docs 侧用 `static: true` 规避 50vh 容器压缩长图
@@ -950,11 +989,3 @@ catalog:
   winston-daily-rotate-file: 5.0.0
   yaml: 2.9.1
   zod: 4.6.7
-
-# 残余（**不登记进 dependency-exceptions.yaml**，让它们继续出现在 audit 里）：
-# - glob@13.0.6 / GHSA-3g3m-2fjr-6pw4 与 minimatch@10.2.6 / GHSA-g3hv-75wg-m249：
-#   glob 14.0.7 已发布，经上方 selective override 落地（自带 minimatch 11.0.9），两条
-#   运行期残余已闭环；构建/不加载面的旧副本已按判据②③登记在 dependency-exceptions.yaml。
-# - hbs@4.4.0 / GHSA-7f5c-rpf4-86p8：邮件实际走 HandlebarsAdapter，hbs 仅 OAuth 静态页
-#   使用；已改为静态 HTML 并移除视图引擎与依赖，audit / 快照 / OSV 三处清零。
-#   （当前无残余条目。）

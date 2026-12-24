@@ -25,6 +25,7 @@ export const STABLE_CONTENT_DIRS = [
   'errors',
   'testing',
   'monorepo',
+  'dependencies',
   'start',
 ] as const
 

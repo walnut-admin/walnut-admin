@@ -13,21 +13,21 @@ owner: docs
 
 类型由**生命周期**决定，不由主题决定。`docType` 写在 frontmatter，冻结区可按路径推导。
 
-| 你要写的是                         | docType        | 放哪                                                                                         |
-| ---------------------------------- | -------------- | -------------------------------------------------------------------------------------------- |
-| 稳定结构 / 边界 / 不变量           | `architecture` | `content/monorepo/architecture`、`content/backend/architecture`、`content/shared/*` 的架构节 |
-| 当前配置 / 接口 / 清单 / 模块参考  | `reference`    | `monorepo/`、`backend/`、`frontend/`、`shared/` 的参考页                                     |
-| 跨端流程（登录、设备禁用、CAP 等） | `flow`         | `content/flows/`                                                                             |
-| 错误码目录 / 三套端行为 / 证据     | `error-code`   | `content/errors/`                                                                            |
-| 测试策略 / 门禁 / 真机 / 证据      | `testing`      | `content/testing/`                                                                           |
-| 怎么读 / 怎么更新 / 怎么做         | `guide`        | `content/start/`                                                                             |
-| 方向 / 阶段 / 触发条件             | `roadmap`      | `content/roadmap/`                                                                           |
-| 一次性执行计划                     | `plan`         | `content/plans/`（≤ 8 篇）                                                                   |
-| 时点交付 / 验证 / 审计结论         | `report`       | `content/reports/`                                                                           |
-| 评审快照                           | `review`       | `content/reports/review/`                                                                    |
-| 决策记录（为什么）                 | `adr`          | `content/adr/NNNN-*.md`                                                                      |
-| 外部调研 as-of                     | `research`     | `content/industry-research/`                                                                 |
-| 冻结的过程文档                     | `archive`      | `content/archive/`（legacy：`component/`、`guide/`、`record/`）                              |
+| 你要写的是                         | docType        | 放哪                                                                                          |
+| ---------------------------------- | -------------- | --------------------------------------------------------------------------------------------- |
+| 稳定结构 / 边界 / 不变量           | `architecture` | `content/monorepo/architecture`、`content/backend/architecture`、`content/shared/*` 的架构节  |
+| 当前配置 / 接口 / 清单 / 模块参考  | `reference`    | `monorepo/`、`backend/`、`frontend/`、`shared/` 的参考页                                      |
+| 跨端流程（登录、设备禁用、CAP 等） | `flow`         | `content/flows/`                                                                              |
+| 错误码目录 / 三套端行为 / 证据     | `error-code`   | `content/errors/`                                                                             |
+| 测试策略 / 门禁 / 真机 / 证据      | `testing`      | `content/testing/`                                                                            |
+| 怎么读 / 怎么更新 / 怎么做         | `guide`        | `content/start/`，或专题章内显式标 `guide` 的 how-to 页（如 `dependencies/security/runbook`） |
+| 方向 / 阶段 / 触发条件             | `roadmap`      | `content/roadmap/`                                                                            |
+| 一次性执行计划                     | `plan`         | `content/plans/`（≤ 8 篇）                                                                    |
+| 时点交付 / 验证 / 审计结论         | `report`       | `content/reports/`                                                                            |
+| 评审快照                           | `review`       | `content/reports/review/`                                                                     |
+| 决策记录（为什么）                 | `adr`          | `content/adr/NNNN-*.md`                                                                       |
+| 外部调研 as-of                     | `research`     | `content/industry-research/`                                                                  |
+| 冻结的过程文档                     | `archive`      | `content/archive/`（legacy：`component/`、`guide/`、`record/`）                               |
 
 完整定义（读者 / 更新频率 / 稳定性 / 过期责任 / 字段）见 [文档类型与稳定性](/content/start/doc-types)。
 
@@ -123,22 +123,23 @@ owner: docs
 
 同一个事实 / 规则 / 状态，只允许一个「家」；其它页只能一句结论 + 链接。
 
-| 事实                         | 唯一现行入口                                                                           | 备注                                             |
-| ---------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| 仓库全景 / 新东西放哪        | [Monorepo 架构地图](/content/monorepo/architecture)                                    | 新东西放哪的判据表                               |
-| 后端分层 / Guard 链          | [后端架构](/content/backend/architecture)、[权限与安全](/content/backend/permissions/) |                                                  |
-| 错误码语义                   | [错误码目录](/content/errors/)                                                         | 过渡期入口见该页                                 |
-| 三套端错误行为               | [错误码总览](/content/errors/)                                                         | 客户端策略表为代码真源                           |
-| 认证 / 设备禁用流程          | [流程总览](/content/flows/)                                                            | 登录全流程、设备禁用                             |
-| 测试策略 / 一推一测试 / 真机 | [测试总览](/content/testing/)                                                          | 门禁表本体在 `tooling/scripts/src/ci/prepush.ts` |
-| 文档之家 / Markdown 唯一真源 | [Markdown 单一真源](/content/monorepo/markdown-source-of-truth)                        | 豁免类别、待迁移清单与 `lint:docs-home`          |
-| 当前方向 / 阶段              | [路线图总览](/content/roadmap/)                                                        | 不是批次流水                                     |
-| 架构债                       | [架构待办](/content/monorepo/architecture-todo)                                        | 只留未关闭                                       |
-| 决策理由                     | [ADR](/content/adr/)                                                                   | 不是现状                                         |
-| 时点结论 / 证据              | [报告](/content/reports/)                                                              | 写 as-of + 未验                                  |
-| 外部调研                     | [行业调研](/content/industry-research/)                                                | 冻结                                             |
-| 历史过程                     | [归档](/content/archive/) 或 Git 历史                                                  | 归档要看归宿                                     |
-| 截图 / 视频                  | `apps/docs/src/public/media/` + manifest                                               | 命名与脱敏见错误码 / 流程章                      |
+| 事实                               | 唯一现行入口                                                                           | 备注                                             |
+| ---------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| 仓库全景 / 新东西放哪              | [Monorepo 架构地图](/content/monorepo/architecture)                                    | 新东西放哪的判据表                               |
+| 后端分层 / Guard 链                | [后端架构](/content/backend/architecture)、[权限与安全](/content/backend/permissions/) |                                                  |
+| 错误码语义                         | [错误码目录](/content/errors/)                                                         | 过渡期入口见该页                                 |
+| 三套端错误行为                     | [错误码总览](/content/errors/)                                                         | 客户端策略表为代码真源                           |
+| 认证 / 设备禁用流程                | [流程总览](/content/flows/)                                                            | 登录全流程、设备禁用                             |
+| 测试策略 / 一推一测试 / 真机       | [测试总览](/content/testing/)                                                          | 门禁表本体在 `tooling/scripts/src/ci/prepush.ts` |
+| 文档之家 / Markdown 唯一真源       | [Markdown 单一真源](/content/monorepo/markdown-source-of-truth)                        | 豁免类别、待迁移清单与 `lint:docs-home`          |
+| 依赖安全治理（三档 / 门禁 / 操作） | [依赖安全总览](/content/dependencies/security/)                                        | 规则、操作手册、命令与可选 GitHub 适配分页       |
+| 当前方向 / 阶段                    | [路线图总览](/content/roadmap/)                                                        | 不是批次流水                                     |
+| 架构债                             | [架构待办](/content/monorepo/architecture-todo)                                        | 只留未关闭                                       |
+| 决策理由                           | [ADR](/content/adr/)                                                                   | 不是现状                                         |
+| 时点结论 / 证据                    | [报告](/content/reports/)                                                              | 写 as-of + 未验                                  |
+| 外部调研                           | [行业调研](/content/industry-research/)                                                | 冻结                                             |
+| 历史过程                           | [归档](/content/archive/) 或 Git 历史                                                  | 归档要看归宿                                     |
+| 截图 / 视频                        | `apps/docs/src/public/media/` + manifest                                               | 命名与脱敏见错误码 / 流程章                      |
 
 索引页不是第二份正文：`content.md`、各章 `index.md`、`plans/index.md` 只做导航 + 一句分工，不要再抄一遍状态表。
 

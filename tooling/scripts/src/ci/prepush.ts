@@ -349,6 +349,13 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: '「升级依赖」在本仓 = 改 catalog 一行，而改了声明忘了 `pnpm install` 时**本地必然全绿**（所有门禁都用既有 node_modules）、**CI 必然红**（`--frozen-lockfile`），连打 tag 的发版面一起炸。这是唯一看得见它的地方。',
   },
   {
+    id: 'deps-policy',
+    label:
+      '依赖供应链策略防退化（strictDepBuilds / 冷却期 / trustPolicy / 例外精确 / allowBuilds 逐版本）',
+    argv: ['deps:policy'],
+    why: '安全设置与例外登记都是文本：`strictDepBuilds: false`、`minimumReleaseAge: 0`、宽泛 exclude、裸名 `allowBuilds: true`、陈旧豁免或 packageManager 与 lock 脱节都能把防护无声放松，而 audit:check 只管装完后的漏洞，看不见策略退化。',
+  },
+  {
     id: 'dedupe',
     label: '锁文件去重（pnpm dedupe --check + 重复统计）',
     // `pnpm dedupe --check` 不写锁文件、有可去重项即非零退出；信息性统计由
