@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { extname, join, normalize, resolve } from 'node:path'
+import { extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { PreconditionError, ViolationError } from '../lib/errors.ts'
 import { line, out } from '../lib/log.ts'
@@ -102,6 +102,17 @@ export interface StaticServerOptions {
 }
 
 /**
+ * `candidate` 是否位于 `base` 内（`base` 自身算在内）。
+ * 不能用 `startsWith(base)`：前缀相同的兄弟目录（如 `dist` / `dist-evil`）也能通过，
+ * Windows 下 `//../dist-evil/secret.txt` 会把 `join` 解析到兄弟目录。这里用
+ * `relative` 的 `..` 段判断边界，避免跨盘符和路径分隔符两类误判。
+ */
+export function isPathInside(base: string, candidate: string): boolean {
+  const rel = relative(base, candidate)
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+}
+
+/**
  * 起一个只伺服 `dist` 的静态服务器（history 模式回退到 index.html）。
  *
  * **带扩展名的路径不许回退 index.html**：那样会把一个缺失的 `.js` 变成一坨 HTML，
@@ -130,7 +141,7 @@ export async function createStaticServer(
 
     const requested = normalize(decodeURIComponent(raw))
     let file = join(base, requested)
-    if (!file.startsWith(base)) file = join(base, 'index.html')
+    if (!isPathInside(base, file)) file = join(base, 'index.html')
 
     if (!existsSync(file) || statSync(file).isDirectory()) {
       const looksLikeAsset = extname(requested) !== ''
