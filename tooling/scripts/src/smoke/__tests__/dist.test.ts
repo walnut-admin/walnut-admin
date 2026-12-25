@@ -16,6 +16,7 @@ import {
   createStaticServer,
   DEFAULT_DIST,
   findChrome,
+  isPathInside,
   MOUNT_TIMEOUT_MS,
   SPLASH_SELECTOR,
 } from '../dist.ts'
@@ -100,6 +101,33 @@ describe('静态服务器', () => {
       expect(res.status).toBe(404)
       // 记的是**请求路径原文**（正斜杠），上层靠它区分"产物缺文件"与"后端资源"
       expect(server.missing).toEqual(['/static/js/missing.js'])
+    } finally {
+      await server.close()
+    }
+  })
+
+  it('目录边界按路径段判断：前缀相同的兄弟目录不算内部', () => {
+    const base = join(tmpdir(), 'walnut-dist-boundary', 'dist')
+    expect(isPathInside(base, base)).toBe(true)
+    expect(isPathInside(base, join(base, 'index.html'))).toBe(true)
+    expect(isPathInside(base, join(base, '..', 'dist-evil', 'secret.txt'))).toBe(false)
+    expect(isPathInside(base, join(base, '..', 'dist-other'))).toBe(false)
+  })
+
+  it('编码后的 ../ 与 Windows 分隔符不能读到前缀相同的兄弟目录', async () => {
+    const parent = makeDist({
+      'dist/index.html': '<div id="app"></div>',
+      'dist-evil/secret.txt': 'TOP-SECRET-SIBLING-FILE',
+    })
+    const server = await createStaticServer(join(parent, 'dist'))
+    try {
+      for (const traversal of [
+        '%2f..%2fdist-evil%2fsecret.txt',
+        '%5c..%5cdist-evil%5csecret.txt',
+      ]) {
+        const res = await fetch(`${server.url}${traversal}`)
+        expect(await res.text()).not.toContain('TOP-SECRET-SIBLING-FILE')
+      }
     } finally {
       await server.close()
     }
