@@ -143,6 +143,13 @@ export async function createStaticServer(
     let file = join(base, requested)
     if (!isPathInside(base, file)) file = join(base, 'index.html')
 
+    // CodeQL 的 js/path-injection 不跟踪自定义 helper 里的屏障；在 fs sink 前内联等价边界判断，
+    // 让 main 重扫能把 #26–#28 标为 fixed。isPathInside 已先保证安全，这里也是防御纵深。
+    const relativeFile = relative(base, file)
+    if (relativeFile === '..' || relativeFile.startsWith(`..${sep}`) || isAbsolute(relativeFile)) {
+      file = join(base, 'index.html')
+    }
+
     if (!existsSync(file) || statSync(file).isDirectory()) {
       const looksLikeAsset = extname(requested) !== ''
       if (looksLikeAsset) {
