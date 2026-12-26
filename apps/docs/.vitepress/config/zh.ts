@@ -162,6 +162,16 @@ const nav: DefaultTheme.NavItem[] = [
     ],
   },
   {
+    text: '基础设施',
+    activeMatch: '^/content/infrastructure/',
+    items: [
+      { text: '基础设施总览', link: '/content/infrastructure/' },
+      { text: 'CI 流程总览', link: '/content/infrastructure/ci/' },
+      { text: '发布（release.yml）', link: '/content/infrastructure/ci/release' },
+      { text: '部署（deploy.yml）', link: '/content/infrastructure/ci/deploy' },
+    ],
+  },
+  {
     text: '交付与记录',
     activeMatch:
       '^/content/(reports|roadmap|adr|plans|industry-research|archive)/|^/(component|guide)/',
@@ -784,12 +794,66 @@ const contentRootSidebar: SidebarItem[] = [
       { text: '错误码', link: '/content/errors/' },
       { text: '依赖', link: '/content/dependencies/' },
       { text: '测试', link: '/content/testing/' },
+      { text: '基础设施', link: '/content/infrastructure/' },
       { text: '多端与路线图', link: '/content/roadmap/' },
       { text: '计划', link: '/content/plans/' },
       { text: '报告与证据', link: '/content/reports/' },
       { text: 'ADR', link: '/content/adr/' },
       { text: '行业调研', link: '/content/industry-research/' },
       { text: '归档', link: '/content/archive/' },
+    ],
+  },
+]
+
+const infrastructureSidebar: SidebarItem[] = [
+  {
+    text: '基础设施',
+    items: [
+      { text: '基础设施总览', link: '/content/infrastructure/' },
+      { text: 'CI 流程总览', link: '/content/infrastructure/ci/' },
+    ],
+  },
+  {
+    text: '合并前门禁与周期任务',
+    collapsed: true,
+    items: [
+      { text: 'ci.yml：质量、构建、契约与 DB 测试', link: '/content/infrastructure/ci/ci' },
+      {
+        text: 'workflow-lint.yml：workflow 与 shell 校验',
+        link: '/content/infrastructure/ci/workflow-lint',
+      },
+      {
+        text: 'dependency-review.yml：PR 依赖增量',
+        link: '/content/infrastructure/ci/dependency-review',
+      },
+      { text: 'osv-scanner.yml：每周跨源扫描', link: '/content/infrastructure/ci/osv-scanner' },
+      { text: 'e2e.yml：nightly 全链路与 integration', link: '/content/infrastructure/ci/e2e' },
+    ],
+  },
+  {
+    text: '发布与交付',
+    collapsed: true,
+    items: [
+      {
+        text: 'release.yml：质量门、镜像与 Release 资产',
+        link: '/content/infrastructure/ci/release',
+      },
+      { text: 'deploy.yml：纯部署、校验与回滚', link: '/content/infrastructure/ci/deploy' },
+      {
+        text: 'warm-registry-base.yml：预暖基础镜像',
+        link: '/content/infrastructure/ci/warm-registry-base',
+      },
+    ],
+  },
+  {
+    text: '运维与数据',
+    collapsed: true,
+    items: [
+      { text: 'db-export.yml：生产库导出与回灌', link: '/content/infrastructure/ci/db-export' },
+      {
+        text: 'diagnose-server.yml：只读线上诊断',
+        link: '/content/infrastructure/ci/diagnose-server',
+      },
     ],
   },
 ]
@@ -942,6 +1006,7 @@ const sidebar: DefaultTheme.Sidebar = {
   // 多 sidebar：每个章节只挂自己的导航；VitePress 按最长前缀匹配。
   '/content/start/': startSidebar,
   '/content/monorepo/': monorepoSidebar,
+  '/content/infrastructure/': infrastructureSidebar,
   '/content/dependencies/': dependenciesSidebar,
   '/content/backend/': backendSidebar,
   '/content/frontend/': frontendSidebar,

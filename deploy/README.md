@@ -49,12 +49,21 @@ mkdir -p /home/ubuntu/walnut-admin/deploy
 ```bash
 cd /home/ubuntu/walnut-admin/deploy
 docker compose up -d
-docker compose ps   # 全部 healthy/running
+docker compose ps   # 数据层应为 healthy；空库首装时 backend 可能尚未 healthy
 ```
 
 后端容器的 healthcheck 探的是 `/health/ready`（W2-B 起）：PG `SELECT 1` 与 Redis `PING`
-都真实可用才判 healthy，`depends_on` 也要求 postgres / redis 先 healthy（redis 自带带密码
-PING 的 healthcheck）。探针只挂在编排网络内 —— nginx 对公网 `/health/` 返回 404，
+都真实可用才判 healthy；backend / worker 仍依赖 postgres / redis `service_healthy`（redis
+自带带密码 PING 的 healthcheck），**nginx 对 backend 只等 `service_started`** —— 否则空库首装
+会在迁移 / seed 之前卡在 backend healthy 上。`docker compose up -d` 返回只表示容器已创建，
+**不代表全部 healthy**：空库首装时 backend 在首次部署工作流完成 migration / seed 之前可能
+不 healthy（甚至重启）；健康以 `/health/ready` 与部署工作流的显式等待（`Wait for health after
+seeding`）及 post-verify 为准。
+
+手动操作注意：空库首次启动用不带 `--wait` 的 `docker compose up -d` 先创建容器，再触发
+**Actions → Deploy** 完成迁移 / seed / readiness；`docker compose up -d --wait` 会等 backend
+healthy，只适合数据库已迁移 / 已 seed 的升级或部署完成后的复核，**不能作为空库首装的唯一方式**。
+探针只挂在编排网络内 —— nginx 对公网 `/health/` 返回 404，
 语义见 [`backend/modules/system-data.md`](../apps/docs/src/zh-CN/content/backend/modules/system-data.md) 的「探针端点」小节。
 
 7. **下线旧体系**（确认新栈健康后）：
@@ -67,19 +76,28 @@ systemctl stop nginx && systemctl disable nginx   # 停宿主机 nginx
 ## 日常更新（tag 发布自动执行）
 
 发布流程：`pnpm release` → changeset 版本号 + changelog → commit → 打 tag `vX.Y.Z` → push。
-推 tag 会触发 `.github/workflows/release.yml`：
+推 tag（或手动 `workflow_dispatch`，`skip_deploy` 可跳过部署）会触发 `.github/workflows/release.yml`：
 
 ```
-verify（全量质量门禁）  ┐
-├─→ images（构建推送三镜像）→ GitHub Release → deploy（拉镜像 + 滚动重启 + 迁移 + seed + Demo 数据平面 + 健康检查 + 登录 readiness）
-images（构建推送镜像）  ┘
+guard（ref_type=tag、vX.Y.Z、tag == apps/admin 版本）
+  ├─ verify（发版质量复核，不等于全量 CI）┐
+  └─ images（构建推送三镜像）              ┴→ GitHub Release → deploy（拉镜像 + 分批强制重建 + 迁移 + seed + Demo 数据平面 + 健康检查 + 登录 readiness + post-verify）
 ```
 
-服务器侧由 CI 自动完成，等价于手动执行：
+`verify` 与 `images` 在 `guard` 之后并行：`release` 要两者都成功，`deploy` 还要 `release` 成功。
+并行意味着 `verify` 失败时三镜像（及 `nginx:brotli`）可能已推到 registry，但不会创建 Release 或部署。
+
+服务器侧由 CI 自动完成。下面这条手动命令**只相当于编排层的 `pull` + `up`**，不是真实部署的等价替代：
 
 ```bash
 cd /home/ubuntu/walnut-admin/deploy && docker compose pull && docker compose up -d --wait
 ```
+
+真实自动部署还包含：动服务器前校验目标 tag 的 Release 资产（`digests.json`、seed 资产）与镜像
+digest；同步 `docker-compose.yml` 与 nginx 配置（带校验 / 回滚）、`--remove-orphans` 清理孤儿
+容器；分批强制重建 backend/worker 与 frontend/nginx；跑 migration；上传并注入 seed 资产
+（含 Demo 数据平面）；等待健康（`Wait for health after seeding`）、登录 readiness 与 post-verify；
+部署后按发布记录核对线上镜像 digest。
 
 - 服务器上的 `docker-compose.yml` 每次部署由 CI 从仓库同步（覆盖前备份到 `compose-backup/<时间戳>/`；
   `docker compose config` 校验失败会自动回滚并中止部署）。`up -d --remove-orphans` 会移除服务集合里
@@ -97,9 +115,12 @@ cd /home/ubuntu/walnut-admin/deploy && docker compose pull && docker compose up 
 
 - 在生产服务器上拉取 `source_image`，retag 成 `ccr.ccs.tencentyun.com/tron1997/backend:<target_tag>`
   并推送 —— 借服务器到 Docker Hub / CCR 的同区网络，把基础层 blob 预置进 `backend` 仓库；
+  **只预暖 backend 仓库的 node base**，不覆盖 nginx（alpine base）或 frontend（基于 nginx 镜像）；
+- `target_tag` 必须属于 `base-` 专用命名空间（如 `base-node-24.24.0`），显式拒绝 `vX.Y.Z`
+  发布 tag 与 `latest` / `stable` 共享别名；`source_image` 仍按字符白名单校验并禁止 `-` 开头；
+  预暖 tag 只作占位，不参与部署；
 - 之后正常发版的 `docker push backend:vX.Y.Z` 会命中 `Layer already exists`，只传应用层与清单；
-- 预暖 tag 只作占位，不参与部署。输入会做字符白名单校验，默认值分别是
-  `node:24.24.0-bookworm-slim` 与 `base-node-24.24.0`。
+- 默认值分别是 `node:24.24.0-bookworm-slim` 与 `base-node-24.24.0`。
 
 ### 参考数据注入（每次部署自动跑）
 
@@ -357,11 +378,18 @@ Deploy on server:
 带回仓库，否则下次部署的 seed 会把它冲掉（收敛语义见上一节）。工具化入口：
 **Actions → DB Export → Run workflow**（`.github/workflows/db-export.yml`，仅手动触发）。
 
-- `anonymize`（默认 `true`）：脱敏导出，给开发/排查用；设 `false` 会**原样导出生产数据**，
-  workflow 会打醒目 WARN 并写进 summary。
+- `anonymize`（默认 `true`）：脱敏导出，给开发/排查用。设 `false` 只是**未脱敏**：仍先套用
+  seed 裁剪策略（`sys_user` 仅保留 `visitor` / `admin` 等演示账号，其余集合按 seed 清单原样），
+  **不是整库 dump**；其余表仍可能含个人数据，必须按真实生产数据对待。workflow 会打醒目 WARN
+  并写进 summary。
 - `only`（可选）：逗号分隔的集合名（如 `sys_menu,sys_role`），留空 = 仓内 seed 目录的全部集合。
-- 产物是 **workflow artifact，保留 7 天，绝不挂 GitHub Release**（未脱敏时就是真实数据；
-  脱敏也是有损的，不是发行物）。服务器上的临时产物在取回后立即删除。
+- 产物是 **workflow artifact，保留 7 天，绝不挂 GitHub Release**（未脱敏产物仍可能含个人数据；
+  脱敏也是有损的，不是发行物）。
+- 服务器临时产物（宿主 `db-export/out` / `seed-tooling` / `export-files` 及 backend 容器内
+  `/app/seed-tooling`、`/app/db-export`）由 artifact 上传之后的独立 `if: always()` Cleanup
+  步骤清理：成功或失败都会尝试；清理失败会报错并在 summary 标记，按提示手工删除残留。
+- 已知残余风险：取回仍用 `scp` 搭配 `StrictHostKeyChecking=no` / `UserKnownHostsFile=/dev/null`，
+  未固定主机指纹（没有 known_hosts 校验），不要把它当成已收敛的通道。
 
 导出在服务器 **backend 容器**里执行，连接参数用容器内已挂载的 `/app/env-local/.env.production`
 （不上传、不落盘任何 env）。取回后重生成仓内真源并 review：
@@ -465,16 +493,16 @@ docker cp "$BID":"$PLANE" "db-data-plane-runs/prod-to-demo-$TS"
 `docker compose up -d --wait` 只证明"容器起来了 + healthcheck 过"，不证明服务真的在工作。
 所以 deploy 的最后一步会在服务器上跑 `post-verify.sh`（默认 **24 次 × 5s = 2 分钟**轮询）：
 
-| 检查项                      | 判定                                                                                                                                                                                                                                                                                                                                                                                         |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 容器状态与重启次数          | 三个容器必须 `running` 且 `RestartCount=0`（`restart: always` 会把崩溃重启伪装成"一直 running"）                                                                                                                                                                                                                                                                                             |
-| 运行中的镜像 tag            | `Config.Image` 必须以本次 `.env` 的 `IMG_TAG` 结尾（防"部署成功但没换镜像"）                                                                                                                                                                                                                                                                                                                 |
-| 后端日志                    | 不得出现 `Nest can't resolve` / `MODULE_NOT_FOUND` / `EADDRINUSE` / `ECONNREFUSED` 等；必须出现启动标记 `APP is running in`（来自 `apps/server/apps/api/src/main.ts`）                                                                                                                                                                                                                       |
-| 前端 / 入口 nginx 日志      | 不得出现**本应用**的 5xx：先按 quoted referer 只认 `-` 或自家域名，再按 User-Agent 字段排除已知外部爬虫/扫描器；真实浏览器 / 未识别 UA / `curl` 探测的 5xx 仍判失败（`BOT_UA_RE` 与取舍见下文「5xx 判据与外部爬虫噪声」；UA 可伪造，此过滤仅降噪、不是健康证明）                                                                                                                             |
-| 健康探针挡板                | 经入口 nginx 访问 `/health/ready` 必须 404——探针只给编排层，公网可达 = PG/Redis 可用性侦察面泄露（W2-B 起）                                                                                                                                                                                                                                                                                  |
-| 端到端                      | 经公网域名 `--resolve` 指回本机：前端 `/` = 200，API `/w/v1/static/images/demo.png` = 200                                                                                                                                                                                                                                                                                                    |
-| 安全响应头                  | **两个域名各取一次响应头**，`Strict-Transport-Security` / `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` 必须都在（只比头名、不比取值）。它们写死在 `nginx/conf.d/` 里，而本机没有 Docker ⇒ 这是唯一验得到「头真的发出去了」的地方                                                                                                                                         |
-| 行为测试本身（推送前 / CI） | `post-verify.test.sh` 用假 `docker` / `curl` 覆盖上表每条失败分支（含「只有 API 域名缺头」与安全头取值不同仍通过）；由 `pnpm walnut lint:post-verify` 在 prepush 与 CI 的 quality job 跑。本机没有 bash 时报「跳过、未验证」（退出码 3），以 ubuntu runner 为权威。本地只在相对上游改了 `post-verify.sh`、它的行为测试或入口 nginx 配置时才真跑，否则打一行「不适用」直接过；CI 上每次都真跑 |
+| 检查项                      | 判定                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 容器状态与重启次数          | 默认检查四个容器 `walnut-backend` / `walnut-frontend` / `walnut-nginx` / `walnut-worker` 必须 `running` 且 `RestartCount=0`（`RUN_WORKER=0` 才显式跳过 worker；`restart: always` 会把崩溃重启伪装成"一直 running"）                                                                                                                                                                                                            |
+| 运行中的镜像 tag            | 被检查容器的 `Config.Image` 必须以 `.env` 的 `IMG_TAG` 结尾（防"部署成功但没换镜像"）                                                                                                                                                                                                                                                                                                                                          |
+| 后端日志                    | 不得出现致命错误（`Nest can't resolve` / `MODULE_NOT_FOUND` / `Cannot find module` / `EADDRINUSE` / `UnhandledPromiseRejection` / `ECONNREFUSED` / `FATAL` / `SyntaxError` / `ReferenceError` 等；空库 `app_setting` 的已知良性 `SyntaxError` 行豁免）；就绪优先取容器 `healthy`（compose healthcheck 探 `/health/ready`），无 healthcheck 时才回退日志启动标记 `APP is running in`（来自 `apps/server/apps/api/src/main.ts`） |
+| 前端 / 入口 nginx 日志      | 不得出现**本应用**的 5xx：先按 quoted referer 只认 `-` 或自家域名，再排除已知外部爬虫/扫描器的 User-Agent 与明确扫描器路径（`SCAN_PATH_TOKENS`，如 `boaform` / `wp-admin` / `phpmyadmin`）；过滤失败回退未过滤 5xx（fail-closed）；真实浏览器 / 未识别 UA / `curl` 探测的 5xx 仍判失败（`BOT_UA_RE` 与取舍见下文「5xx 判据与外部爬虫噪声」；UA 可伪造，此过滤仅降噪、不是健康证明）                                            |
+| 健康 / 指标探针挡板         | 经入口 nginx 访问 `/health/ready` 与 `/internal/metrics` 都必须 404——探针与指标只给编排层，公网可达 = PG/Redis 可用性侦察面泄露（W2-B 起）                                                                                                                                                                                                                                                                                     |
+| 端到端                      | 经公网域名 `--resolve` 指回本机：前端 `/` = 200，API `/w/v1/static/images/demo.png` = 200                                                                                                                                                                                                                                                                                                                                      |
+| 安全响应头                  | **两个域名各取一次响应头**，`Strict-Transport-Security` / `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` 必须都在（只比头名、不比取值）。它们写死在 `nginx/conf.d/` 里，而本机没有 Docker ⇒ 这是唯一验得到「头真的发出去了」的地方                                                                                                                                                                           |
+| 行为测试本身（推送前 / CI） | `post-verify.test.sh` 用假 `docker` / `curl` 覆盖上表每条失败分支（含「只有 API 域名缺头」与安全头取值不同仍通过）；由 `pnpm walnut lint:post-verify` 在 prepush 与 CI 的 quality job 跑。本机没有 bash 时报「跳过、未验证」（退出码 3），以 ubuntu runner 为权威。本地只在相对上游改了 `post-verify.sh`、它的行为测试或入口 nginx 配置时才真跑，否则打一行「不适用」直接过；CI 上每次都真跑                                   |
 
 任一硬条件在超时前不满足 → 该步骤失败（**部署不判成功**），并打印后端 / nginx 日志尾部便于定位。
 在 Actions 里看 `deploy` job 的 **Post-deploy verification** 步骤。
@@ -551,7 +579,19 @@ bash deploy/post-verify.test.sh   # 覆盖各条失败分支：容器/tag/后端
 ## 回滚
 
 **推荐：Actions → Deploy → Run workflow**，`image_tag` 填上一个发布 tag（如 `v0.9.0`），
-workflow 会先校验三个镜像都存在、再部署，并在日志里打印部署前后的容器→镜像映射。
+workflow 会在改动生产之前校验三个镜像都存在，并核对目标 tag 的 Release 资产：
+
+- Release 必须含 `digests.json`，且 `nginx` / `backend` / `frontend` 三项都是有效的 `sha256`
+  digest，并与 registry 当前 manifest digest 一致；
+- Release 必须含 `walnut-admin-seed-*.tar.gz`，且**恰好一个**；
+- 缺失、空文件、`n/a`、非法 JSON、registry 不匹配或多资产，都会在生成 / 上传部署文件与动服务器
+  之前失败，**生产保持原样**；
+- 校验通过后，自动 Deploy 会先清掉服务器 `/home/ubuntu/walnut-admin/deploy/seed-asset/` 里的
+  旧归档，再上传新 seed 资产（防止按版本命名后累积多个 tar，导致通配符解包错资产）；部署后
+  还会按发布记录核对线上 `nginx` / `backend` / `frontend` 容器镜像的 `RepoDigests`。
+
+旧 tag 的 Release 若缺 `digests.json` 或 seed 资产，**不能走自动回滚**（会在动生产前失败）；
+先用 `gh release view <tag> --json assets` 核对，确认资产齐全后再重试，或走下面的手动兜底。
 
 手动兜底（服务器上直接改 tag）：
 
@@ -561,8 +601,9 @@ sed -i "s/^IMG_TAG=.*/IMG_TAG=v0.9.0/" .env
 docker compose pull && docker compose up -d --wait
 ```
 
-> 手动兜底只换镜像，**不经过** workflow 的 preflight、migration / seed / Demo 数据平面与登录 readiness；
-> 应急回退后请尽快用 Actions → Deploy 正常发一次，让 env preflight、数据收敛与登录 readiness 重新生效。
+> 手动兜底只换镜像，**不经过** workflow 的镜像 / Release 资产 / digest 校验、preflight、compose / nginx
+> 同步、migration / seed / Demo 数据平面、登录 readiness 与 post-verify；上面自动 Deploy 的 Release
+> 资产前提（`digests.json`、唯一 seed 资产）也不适用于它。应急回退后请尽快用 Actions → Deploy 正常发一次，让 env preflight、数据收敛与登录 readiness 重新生效。
 
 ### 生产 env preflight 与受控临时回滚豁免（AUTH）
 

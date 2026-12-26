@@ -7,48 +7,17 @@ stabilityReason: CI/CD 与容器构建仍在演进，页内含轮次与日期注
 
 # CI/CD 与容器构建
 
-> 本文描述当前的 CI/CD 设计与容器构建方式：**commit 只跑质量门禁、tag 才构建镜像、部署不再构建**。
-> 运维操作（服务器初始化、回滚、证书更换）见仓库 `deploy/README.md`。
-> 历史设计与实施记录见 [归档文档](/content/archive/2026-09-21-ci-cd-pipeline-plan)。
+> **定位**：本页是基础设施分区的机制深潜，保留「薄镜像怎么构建、镜像仓库怎么管、部署后如何判成功、产物与源码安全门禁为什么这样设计」的取舍与判据。
+> **先看 workflow 事实**：workflow 分类、触发矩阵、总览流程图、权限 / 并发 / 密钥 / 产物约定，以及每个 workflow 的单篇，都在 [CI 流程总览](/content/infrastructure/ci/) 与 [基础设施分区首页](/content/infrastructure/)；本页不再维护第二份触发矩阵与单 workflow 步骤。
+> **运维操作**：服务器初始化、回滚、证书更换见 `deploy/README.md`；历史设计与实施记录见 [归档文档](/content/archive/2026-09-21-ci-cd-pipeline-plan)。
 
-## 触发矩阵
+## 这条流水线的三个锚点
 
-| Workflow                 | 触发                                                                | 内容                                                                                                                                                                                                                                                                                                                                            | 是否会构建容器 |
-| ------------------------ | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| `ci.yml`                 | push `main`、PR                                                     | 门禁步骤一律调入口（`pnpm walnut <id>`）：boundaries → affected lint/types:check/test → 根级配置 lint（`pnpm walnut lint:root`，不进 affected 图）→ affected 自检 → syncpack → `pnpm change check` → server 构建（+ 有 secret 时 admin 构建）；openapi job 末尾跑契约工具链（`pnpm walnut contract:lint` + 对 main 的 `contract:diff`，见下文） | ❌             |
-| `workflow-lint.yml`      | `.github/**` 变更                                                   | actionlint 校验所有 workflow 与本地 composite action                                                                                                                                                                                                                                                                                            | ❌             |
-| `e2e.yml`                | `schedule`（每日 UTC 19:00 ≈ 北京 03:00）、`workflow_dispatch`      | 全链路 E2E：**prepare job** 解密 env → 全量构建 + 两处 stage 产物 → 上传 `e2e-stage-bundle`；**matrix 五 job**（`smoke` / `risk` / `network` / `pages` / `journey`）各自 install / 解密 / 下载产物，跑 `pnpm walnut e2e --project=<profile>`。**不进 PR**                                                                                       | ❌             |
-| `release.yml`            | tag `v*.*.*`，或 `workflow_dispatch`（**ref 选那个 tag**）          | verify ∥ images → GitHub Release → 自动部署；手动补跑时可勾 `skip_deploy` —— **只验证镜像构建、不碰生产**                                                                                                                                                                                                                                       | ✅ 仅此一处    |
-| `deploy.yml`             | `workflow_call`（被 release 复用）/ `workflow_dispatch`（回滚重发） | 纯部署：校验镜像存在 → 生成 env → scp → `compose pull && up -d --wait` → 健康检查 → **部署后验证（post-verify）**。入参 `image_tag`（必填）+ `environment`（默认 `prod`，目前只有 `prod`）                                                                                                                                                      | ❌             |
-| `warm-registry-base.yml` | `workflow_dispatch`                                                 | 基础镜像预暖（仅升级 `FROM` 时手动用）：在生产服务器拉取 `source_image` 并 retag/push 到 `backend:<target_tag>`，把新 base layer blob 预置进 CCR，避免 GitHub runner 跨境上传大层超时。日常发版不需要                                                                                                                                           | ❌             |
+- **commit 与 PR 做质量门与测试**：合并前检查在 [ci.yml](/content/infrastructure/ci/ci) 与 [workflow-lint.yml](/content/infrastructure/ci/workflow-lint) 等单篇里。
+- **tag 才构建镜像并发行**：`v*.*.*` 触发 [release.yml](/content/infrastructure/ci/release)，先经 `guard` 校验 ref 类型、tag 形态与 fixed 版本；`images` 与 `verify` 并行，两者都成功后才创建 GitHub Release 并进入部署。
+- **部署不再构建**：[deploy.yml](/content/infrastructure/ci/deploy) 只消费已发布镜像并做校验、迁移、seed、readiness 与 post-verify；手动回滚与输入边界见该单篇。
 
-发布流仍是 `pnpm release`（pnpm 原生版本管理：`pnpm change` 写意图 → `pnpm version -r` 消费 → git-cliff 逐包渲染 changelog → commit → tag `vX.Y.Z` → push 分支与 tag，见 [发布 & 发版指南](./release.md)）。
-**tag 因此成为"只构建一次"的锚点**：失败后在该 run 上点 _Re-run all jobs_ 即可，缓存命中后通常个位数分钟。
-
-> **`ci.yml` 的 quality job 现在有 turbo 缓存**（2026-09-23 加）：恢复整个 `.turbo/cache`，
-> 于是这条 job 里跑过的 turbo 任务（lint / types:check / test）都能跨 run 命中 ——
-> 这三类任务的 `outputs` 是空的，条目只是"这个 hash 跑过且通过了"的元数据（归档几十 KB 那一档）。
-> **刻意不把 admin / server 的 build 搬进来**：那两份产物才是本地那份 385 MB 的主体，搬运费吃掉收益。
-> key 用 rolling（带本次 `sha` + `restore-keys` 前缀），否则缓存会**冻在第一次写入那一版**。
-> ⚠️ 范围的口径是「**这条 job 里 turbo 跑过什么**」而不是「哪几类任务」：`Docs build (dead-link check)`
-> 也是 turbo 任务，第一版就把 4.6 MB 的 VitePress 产物一起传了上去（实测归档 4.7 MB → 9.8 MB）；
-> 现在用 `--cache-dir` 把它挡在外面（它因此每次真跑、不回放），缓存 key 同步升到 `…-v2-`。
-> **实测命中**：run #17 三个质量门步骤全 **0s**（无缓存基线 69 / 41 / 10s）。
-> 完整取舍与实测数字见 [Turbo 缓存边界](./turbo-cache-boundary) 第七节。
-
-GitHub Release 的**正文不是 CI 生成的**：`pnpm release` 在打 tag 前把本次发版的整仓段落写进根 `changelog-latest.md`，并**随 release commit 一起提交**；`release.yml` 的 release job checkout 到该 tag 后直接 `body_path: changelog-latest.md`（所以发版机不需要任何能改远端内容的凭据，旧 tag 重跑也能复现同一份正文）。
-
-### E2E 不进 PR：nightly + 手动 dispatch
-
-全链路 E2E（`apps/e2e`）**刻意不进 PR 门禁**：PR 的 quality 已约半小时，再叠 install / 两次 stage 构建 / 浏览器安装会把反馈时间推得不可接受；fork PR 没有 `ENV_KEYS` secret，也构建不出 admin 产物。它承担的是「周期性证据 + 真实链路」：`.github/workflows/e2e.yml` 每天 UTC 19:00（北京 03:00）跑一次，也可以在 Actions 页手动 dispatch；`concurrency` 固定 group、不取消在途（与本地「一台机器一个全量 run」同义）。**2026-11-26 起是 prepare job + matrix 五 job 并行**（`smoke` / `risk` / `network` / `pages` / `journey`，`fail-fast: false`）：prepare 只做一次 install / 解密 / 全量构建 / 两处 stage，产物经 `e2e-stage-bundle` 广播；每个 job 独立 checkout + services，`E2E_STACK_PROFILE` 决定库 / 端口 / 基线目录，`--project=<profile>` 与 profile 同名 1:1。前三个 job 覆盖改造前的 default 面，`pages` / `journey` 是扩面批次（E4 / E5'）—— 两边的 spec 均已落地（页面可达链、锁屏 / WebAuthn / 权限 / 角色 / 回收站 / MFA 强制绑定旅程），不再有「No tests found」空跑项。机器时间约 1× 构建 + 5× 测试，墙钟取 prepare + 最慢 profile + 固定开销。
-
-两个实施口径值得记住：**CI 走基线路径、按 profile 分开缓存** —— 封板三件套由 `actions/cache` 缓存，key = `e2e-baseline-<profile>-v<清单版本>-<dataKey>`（执行层 P1-1 已可移植，`E2E_SKIP_BASELINE` 已从 workflow 删除，不要再加回来）；缓存未命中（含首跑）走全量 prepare + seal 兜底。**artifact 严格模式** —— 诊断只上传 junit / results.json / 脱敏后的后端日志 / `stack.json` / 基线清单（名字带 profile），上传步骤要求脱敏成功（`steps.redact.outcome == 'success'`，失败宁可不传）；trace、截图、HTML 报告含 token 与 cookie，一律不上传（`apps/e2e/AGENTS.md` 不变量 8）。另有非诊断的 `e2e-stage-bundle`（prepare 的构建产物中转，保留 1 天，不含 `env-local` / 密钥）。细节与首跑前的已知风险见 [E2E 改造优化方案](../plans/e2e-optimization-plan.md) 的 P0-1 / P1-6 落地记录。
-
-### 为什么拆成两个 workflow 文件
-
-非法 workflow 文件**自己不会运行**：GitHub 判定 `Invalid workflow file` 后启动即失败、0 个 job，在 Actions 列表里只留一个看起来"跑失败了"的红叉。
-
-本仓在 2026-08-13 → 09-21 真实发生过这件事：`ci.yml` 的 step 级 `if` 里写了 `secrets` 上下文（该位置不允许），质量门禁**五周没跑过一次**，而没有人察觉。所以校验必须由**另一个文件**承担 —— `workflow-lint.yml` 坏了，别的工作流还能报出来。
+下面从镜像构建开始，进入机制层。
 
 ## 容器构建：薄镜像
 
@@ -119,13 +88,13 @@ jobs:
           keys: ${{ env.DOTENVX_KEYS }}
 ```
 
-解密逻辑抽在 `.github/actions/decrypt-env`（ci / release / deploy 三处共用），密钥用完立即 `rm .env.keys`。
+解密逻辑集中在 `.github/actions/decrypt-env`（`ci.yml`、`release.yml`、`deploy.yml` 与 `e2e.yml` 的 integration job 共用）；`e2e.yml` 的 prepare 与 matrix 仍在 job 内用同一 `pnpm setup-env` 流程解密。密钥用完立即 `rm .env.keys`。
 
 ### 2. `pnpm deploy --prod` 必须是 job 里最后一个 pnpm 命令
 
 它会把工作区 `node_modules/.modules.yaml` 标成 `devDependencies: false`，此后**任何** pnpm 命令都会自动按 prod 重装 —— `vite`、`cross-env` 等开发依赖当场被删掉（本地实测：deploy 之后跑 `pnpm exec` 立即触发 prune）。这与 staging 目录位置无关。
 
-配套地，staging 落在**工作区之外**（`IMAGE_STAGE=../walnut-image-staging`），避免 268 MB / 4 万文件污染工作树。
+配套地，staging 落在**工作区内**的 `build/image`（`IMAGE_STAGE`，已在 `.gitignore` 中）：`docker/bake-action` 用本地 Path context 才能读到它，落在工作区之外会让 bake 找不到 Dockerfile。
 
 ## 安全：镜像里不再有明文密钥
 
@@ -140,27 +109,11 @@ compose 以 bind mount 注入 `./env/.env.production`，镜像里不需要也不
 
 ## 部署后验证（post-verify）
 
-部署不是"容器起来就算成功"。`deploy.yml` 的最后一步会在服务器上跑 `deploy/post-verify.sh`：**每 5 秒轮询一次、默认 2 分钟**，检查
+部署不是“容器起来就算成功”。`deploy.yml` 最后在服务器上执行 `deploy/post-verify.sh 24 5`（默认最多 2 分钟轮询）。完整判据（含 worker 默认纳入、后端就绪与日志、5xx 降噪、健康与指标挡板、双域名安全头、端到端）以 [deploy.yml 单篇](/content/infrastructure/ci/deploy) 与 `deploy/post-verify.sh` 为准；本页只保留三个实现要点：
 
-| 检查项                      | 为什么                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 容器状态 + **重启次数**     | `restart: always` 会把"崩溃 → 重启"伪装成"一直 running"，只看状态会被骗                                                                                                                                                                                                                                                                                                                                                       |
-| 运行中的镜像 tag            | 防"部署日志说成功、容器其实还是旧镜像"（比对 `.env` 的 `IMG_TAG`）                                                                                                                                                                                                                                                                                                                                                            |
-| 后端日志                    | 无 `Nest can't resolve` / `MODULE_NOT_FOUND` / `EADDRINUSE` / `MongoServerError` / `ECONNREFUSED` 等；且必须出现启动标记 `APP is running in`                                                                                                                                                                                                                                                                                  |
-| 前端 / 入口 nginx 日志      | 无**本应用** 5xx（先按 quoted referer 只认 `-` 或自家域名，再按 User-Agent 排除已知外部爬虫 / 扫描器；真实浏览器 / 未识别 UA / curl 的 5xx 仍判失败；规则与取舍见 `deploy/README.md`「5xx 判据与外部爬虫噪声」）                                                                                                                                                                                                              |
-| 端到端                      | 经公网域名（`--resolve` 指回本机）前端 `/` = 200、API 静态路由 = 200                                                                                                                                                                                                                                                                                                                                                          |
-| 安全响应头                  | **两个域名各取一次响应头**：`Strict-Transport-Security` / `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` 必须都在（只比头名、不比取值 —— 取值会随运维调整，逐字比对是误报源）                                                                                                                                                                                                                               |
-| 行为测试本身（推送前 / CI） | `deploy/post-verify.test.sh` 用假 `docker` / `curl` 覆盖上面每条失败分支（含「只有 API 域名缺头」）；由 `pnpm walnut lint:post-verify` 在 prepush 与 CI 的 quality job 跑。本机没有 bash 时报「跳过、未验证」（退出码 3），以 ubuntu runner 为权威。**它有适用范围**：本地只在相对上游改了 `post-verify.sh`、它的行为测试或入口 nginx 配置时才真跑（Windows 上一次约一到三分钟），否则打一行「不适用」直接过；CI 上每次都真跑 |
-
-任一硬条件在超时前不满足 → 该步骤失败，**部署不判成功**，并打印后端 / nginx 日志尾部。在 Actions 里看 `deploy` job 的 **Post-deploy verification** 步骤。
-
-> **Round8（2026-12-20）**：v0.3.0 首次 Deploy 的 post-verify 曾因外部 `OAI-SearchBot` 请求 `/robots.txt` 的 5xx 被计入失败（当时前台 `/`、API probe 均 200）；Round8 按上述 UA 规则排除外部爬虫 / 扫描器噪声，并补 `apps/admin/public/robots.txt` + frontend nginx `location = /robots.txt { try_files $uri =404; }`（不回退 SPA）；文档站补 `robots.txt`。**500 根因未定位**（现场无 nginx error log；实测缺文件本身不会 500），不宣称已定位根因；**未在 Round8 重新发版验证**。详见 `deploy/README.md` 与 [Round7 实现摘要 §13](/content/shared/sign)。
-
-三个实现细节值得记住：
-
-1. **nginx 日志能进 `docker logs` 是特意做的**：alpine 的 nginx 包默认把 access/error log 写进 `/var/log/nginx/*.log`，容器里 `docker logs` 是空的。`deploy/nginx/Dockerfile` 用两个软链接到 stdout/stderr（官方 nginx 镜像的做法），入口 nginx 与 frontend 共用同一基础镜像，因此都生效。
-2. **失败模式写成了可执行测试，并已接成自动门禁**：`deploy/post-verify.test.sh` 用假的 `docker`/`curl` 逐条覆盖上面每一个失败分支（含「只有 API 域名缺头」这一种），不需要 Docker。入口是 `pnpm walnut lint:post-verify`：**CI 的 quality job 每次都跑；推送前（prepush）只在改了相关文件时才真跑**（这一段有适用范围，与之无关的推送不付那一两分钟），本机没有 bash 时报「跳过、未验证」（退出码 3）；也可以手工 `bash deploy/post-verify.test.sh`。
-3. **安全头这条判据有两个面，缺一不可**：推送前 `pnpm walnut lint:nginx-headers` 静态查 `deploy/nginx/conf.d/` 里的配置有没有写全（毫秒级），部署后这一段查「头真的发出去了没有」。**为什么两边都要**：nginx 的 `add_header` 是**整段替换而不是合并** —— 某个 `location` 自己写一条就把 server 级的全吃掉；两个并列的 `server` 块之间也不互相继承（2026-09-23 交叉对比时实测：`api.conf` 当时一个安全头都没有）。配置写错要在推送上就拦住，环境/drift（比如 conf 改了没 `nginx -s reload`）只能部署后看得见。
+1. **nginx 日志能进 `docker logs` 是特意做的**：alpine 的 nginx 包默认把日志写进 `/var/log/nginx/*.log`，容器里 `docker logs` 是空的。`deploy/nginx/Dockerfile` 用软链接把 access / error log 接到 stdout / stderr，入口 nginx 与 frontend 共用同一基础镜像，因此都生效。
+2. **安全头有两道面，缺一不可**：推送前 `pnpm walnut lint:nginx-headers` 静态查 `deploy/nginx/conf.d/` 的配置有没有写全；`add_header` 是整段替换而不是合并，某个 `location` 自己写一条就会吃掉 server 级的安全头，并列的 `server` 块之间也不互相继承。部署后 post-verify 再查“头真的发出去了没有”。
+3. **失败模式写成了可执行测试**：`deploy/post-verify.test.sh` 用假 `docker` / `curl` 逐条覆盖 post-verify 的失败分支（含「只有 API 域名缺头」与安全头取值不同仍通过），不需要 Docker。入口 `pnpm walnut lint:post-verify` 在 prepush 与 CI 的 quality job 跑；本机没有 bash 时报「跳过、未验证」（退出码 3），以 ubuntu runner 为权威，CI 上每次都真跑。
 
 ## 源码密钥形态（`pnpm walnut lint:secrets`）
 
@@ -188,7 +141,7 @@ remote:       —— Tencent Cloud Secret ID ——
 
 前端产物是**公开文件**（DevTools 里能看到全部字节），而"把后端 env 泄进前端"在本仓有一条现成的、静默的路径：`apps/server/env-local/` 与 `apps/admin/env-local/` 是**两套** env（都由 `pnpm setup-env` 解密），搬错一行、或被某个 import 间接读到，值就会被打包进去 —— 而构建、类型检查、lint、测试**全都不会响**。之前产物侧是**零门禁**。
 
-`ci.yml` 的 build job 里它紧跟 `Build admin`（扫的就是 `dist`，没有构建就没有体检对象），CI 之外也可以在本地对着已有的 `dist` 直接跑。
+`ci.yml` 的 build job 里它排在 `Build admin` 与产物冒烟之后（仅当密钥存在才执行；扫的就是 `dist`，没有构建就没有体检对象），CI 之外也可以在本地对着已有的 `dist` 直接跑。
 
 体检对象是**两份产物**：`apps/admin/dist`（`build`）与 `apps/admin/dist-staging`（`build:stage`，E2E static-server 伺服的目录）。两者都是交付给浏览器的公开文件 —— 2026-11 F2 起 `dist-staging` 也纳入（F3 的 bundle 正是它）。缺哪份会显式打印「该形态没验过」（不是通过），**两份都缺**才报「前置条件未满足」（退出码 2）。也可以显式传目录：`walnut-check-dist-secrets <dir>...`（bin 已转发 argv）。
 
@@ -211,7 +164,7 @@ baseUrl）、不认 `.vue` 的 `<script>` 块、也不展开 `import.meta.glob`�
 `import.meta.glob` 展开的边都算（Vite 把 eager glob 编成模块顶部的静态 import）；`import type` 与
 动态 `import()` / 非 eager `import.meta.glob` 只进输出、不参与判定。glob 数组里的否定模式
 （如 `'!./index.vue'`）按 Vite 语义做减法。已知架构债钉在 `tooling/scripts/src/ci/check-cycles.ts`
-的基线常量里：新增 SCC 或互引对即红；减少时提示更新基线。它在 prepush 与 `release.yml` 的
+的基线常量里：新增 SCC 或互引对即红；减少时提示更新基线。它在 prepush、`ci.yml` 的 quality job 与 `release.yml` 的
 verify job 跑。
 
 ## 首屏载荷预算（`pnpm walnut check:bundle-budget`）
@@ -253,12 +206,12 @@ pnpm walnut images:build      # 本地构建 backend + frontend（先按 deploy/
 
 `pnpm prepush` 与 `pnpm walnut ci:local` 是**两件事，谁也替代不了谁**：
 
-| 命令                   | 覆盖什么                                                                                                                                                                            | 什么时候跑                                         |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `pnpm prepush`         | CI `quality` job 的**全部静态门禁**（lint / 类型 / 测试 / boundaries / 文档与密钥形态……），并行、吃 turbo 缓存                                                                      | **每次 push 都跑**（pre-push 钩子已经这么做了）    |
-| `pnpm walnut ci:local` | CI 的**构建类**步骤：server 构建 → admin 构建（`--force`，不吃缓存）→ 产物冒烟 → 产物去密 → 文档构建（死链）→ 迁移 → worker 冒烟 → actionlint。**顺序执行**（后一步读前一步的产物） | **推之前跑一次**（分钟级；改动波及构建时尤其要跑） |
+| 命令                   | 覆盖什么                                                                                                                                                                                                                  | 什么时候跑                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `pnpm prepush`         | 本地静态门禁（boundaries / lint / 类型 / 测试 / 文档与密钥形态 / 依赖与契约等），并行、吃 turbo 缓存；它不等于 CI `quality` 的逐项镜像（如 `auth:manifest` 与文档站构建只在 CI 跑，差异以 `prepush.ts` 与 `ci.yml` 为准） | **每次 push 都跑**（pre-push 钩子已经这么做了）    |
+| `pnpm walnut ci:local` | CI 的**构建类**步骤：server 构建 → admin 构建（`--force`，不吃缓存）→ 产物冒烟 → 产物去密 → 文档构建（死链）→ 迁移 → worker 冒烟 → actionlint。**顺序执行**（后一步读前一步的产物）                                       | **推之前跑一次**（分钟级；改动波及构建时尤其要跑） |
 
-两者**没有重叠**：prepush 一条构建都不跑，ci:local 一条静态门禁都不跑。只跑前者的后果是实打实的 —— 见 `ci.yml` 里 `Build admin` 那段 `--force` 注释：v0.1.4 的发版死在 admin 构建上，而**同一个提交的 CI 是绿的**（CI 命中了 turbo 缓存、压根没真构建）。
+两者**没有重叠**：prepush 一条构建都不跑，ci:local 一条静态门禁都不跑。只跑前者的后果是实打实的 —— 见 `ci.yml` 里 `Build admin` 那段 `--force` 注释：v0.1.4 的发版死在 admin 构建上，而**同一个提交的 CI 是绿的**（CI 命中了 turbo 缓存、压根没真构建）。另外，`prepush`、`ci.yml` 的 `quality` 与 `release.yml` 的 `verify` 三张表覆盖面不同，不互为超集；各自以源文件为准。
 
 步骤表是**唯一真源**：`tooling/scripts/src/ci/local-ci.ts` 的 `LOCAL_CI_STEPS`（增删步骤改那一处，入口侧只有命令表的 `ci:local` 一项）。调试单步用 `--only=<id,...>` / `--skip=<id,...>`（如 `pnpm walnut ci:local --only=worker-smoke`）；**未知 id 直接报错**，不会静默忽略。
 
@@ -361,6 +314,8 @@ main 后整表失效，届时整表清空（文件缺失或为空都合法）—
 
 ## 相关
 
+- 新分区：[基础设施首页](/content/infrastructure/) · [CI 流程总览](/content/infrastructure/ci/)
+- 单篇：[ci.yml](/content/infrastructure/ci/ci) · [release.yml](/content/infrastructure/ci/release) · [deploy.yml](/content/infrastructure/ci/deploy)
 - [发布 & 发版指南](./release.md) — tag 是怎么打出来的
 - [环境变量加密管理](./env-management.md) — `env-encrypted/` 与 `ENV_KEYS` secret
 - [Turbo](./turbo.md) — affected 的基准为什么必须显式指定

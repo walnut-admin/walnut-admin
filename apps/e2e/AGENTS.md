@@ -23,8 +23,9 @@ WebAuthn / 权限可见性 / 角色切换 / 回收站 / **MFA 强制绑定 TOTP*
 `E2E_STACK_PROFILE` **只选 profile 名**，不开放端口 / 库名覆盖（任意覆盖会让安全闸失去意义）；
 未知值 fail-fast（退出码 2）。**stack profile** 与同名 Playwright project 1:1：命名 profile 跑别的
 project 会被 `run.ts` 拒绝。注意 `mobile` 是 **device profile**（Pixel 7 视口 / UA，`tests/mobile/`），
-不是 stack profile —— 它共用 default 栈、不参与 `E2E_STACK_PROFILE` 与 nightly matrix。本地多
-profile 仍串行（全局锁），CI 每个 job 独立 runner / checkout。
+不是 stack profile —— 它共用 default 栈、不是 `E2E_STACK_PROFILE` 可选值；nightly matrix 以
+`stack_profile: default` 单独跑 `mobile` job。本地多 profile 仍串行（全局锁），CI 每个 job 独立
+runner / checkout。
 
 编排入口只有一个：`scripts/run.ts`（包脚本 `e2e` / `e2e:default` / `e2e:smoke` / `e2e:risk` /
 `e2e:network` 都走它）。顺序是**硬约束**：抢 run 级锁 → `scripts/preflight.ts` → 基线决策
@@ -94,8 +95,9 @@ pnpm --filter @walnut/e2e lint && pnpm --filter @walnut/e2e types:check
 - **漂移判据是 dataKey + 工作区脏**：只改文档 / 前端 / 后端源码**不**触发；改了迁移 / seed
   （无论提交与否）都会退出 2。提交后仍需 `--rebuild-baseline`（旧快照的数据不等于新源码的数据）。
   别把「基线有效」读成「数据一定是最新的」；
-- **`E2E_SKIP_BASELINE=1` 是逃生口**（排查基线本身的问题用）：忽略基线、全量 prepare、不封板。
-  别把它当日常入口 —— 那样又回到每轮全量重建，并失去「迁移 / seed 变了」的漂移判定。
+- **`E2E_SKIP_BASELINE=1` 是本地逃生口**（排查基线本身的问题用）：`run.ts` 读取，忽略基线、全量
+  prepare、不封板。workflow 不再设置它，也不要写进 workflow；别把它当日常入口 —— 那样又回到
+  每轮全量重建，并失去「迁移 / seed 变了」的漂移判定。
 
 ## 端口与安全闸
 

@@ -75,3 +75,4 @@ is the correct chain per industry standard (see [行业调研：测试体系](..
   **2026-11-27 追记（形态已演进）**：上面「跑全量 `pnpm walnut e2e`」是当时的单 job 形态；现在
   是 **prepare job 构建一次 + matrix 五 job**（`smoke` / `risk` / `network` / `pages` / `journey`，
   各跑 `--project=<profile>`），artifact 上传另加「脱敏成功才传」的闸门。分层结论不变。
+- **后续修订（2026-12-26）**：上文的「发版电池是 prepush 超集」与「matrix 五 job」口径已被取代：发版电池、`release.yml` 的 `verify` 与 `ci.yml` 的 `quality` 并不互为超集，nightly E2E matrix 与各 workflow 的现行事实见 [基础设施 · CI 流程总览](/content/infrastructure/ci/)。以现状代码与新文档为准，原文保留作决策记录。

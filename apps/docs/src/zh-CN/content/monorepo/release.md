@@ -96,17 +96,14 @@ feat(deploy): 部署后验证           ← 基础设施 scope
    这类）—— 意图挂到 `@walnut/scripts`（拥有 CI / 门禁 / 构建脚本的那个包），**按 type 正常参与版本升级**
    （`fix` → patch），于是它会进 changelog 并带动发版。
 
-> 第 3 条在 2026-09-30 改过一次（原口径是"基础设施改动不带动产品版本号"）。改的原因是一次实测：
-> 一个 `fix(release)` 只改了 `.github/workflows/release.yml` + `docker-bake.hcl` + `deploy/README.md`
-> （修的正是**发版构建失败**本身），按旧口径它既不进 changelog 也不升级版本 ⇒ **修复合不进去**，
-> "下次发版自动带上"成了死循环。基建也是交付物，静默丢弃比"多一个 patch"贵得多。
+> 第 3 条在 2026-09-30 改过一次（原口径是"基础设施改动不带动产品版本号"）：`fix(release)` 只改
+> CI / bake 配置时，既不进 changelog 也不升级版本 ⇒ 修复合不进去。基建也是交付物，不能静默丢弃。
 >
-> 载体包是**必须**的：意图文件由 `pnpm change` 写成 changesets 格式，包名只能是本 workspace 的真实包 ——
-> 自造一个 `infra` 会被直接拒（`ERR_PNPM_VERSIONING_UNKNOWN_PACKAGE`，实测踩到过）。本仓是单一 fixed 组，
-> 挂给谁不影响版本号，只决定这条意图记在哪个包的账上。
+> 载体包是**必须**的：意图文件包名只能是本 workspace 的真实包 —— 自造 `infra` 会被拒
+> （`ERR_PNPM_VERSIONING_UNKNOWN_PACKAGE`）。本仓是单一 fixed 组，挂给谁不影响版本号，只决定意图记在哪个包账上。
 >
 > 真正不产生意图的只剩两种：**一个文件都没改**（空提交），以及 **type 本身是 skip**
-> （`docs` / `chore` / `style` / `test` / `build` / `ci`）—— 后者在 `commit-intent.ts` 的 `BUMP_MAP` 里。
+> （`docs` / `chore` / `style` / `test` / `build` / `ci`，见 `commit-intent.ts` 的 `BUMP_MAP`）。
 
 ### bump 映射
 
@@ -144,7 +141,7 @@ pnpm release
 4   总览确认  包归属 / bump / 版本 / 条目 / 将提交文件数 / release PR 流程 / 无关改动 → Y/n
 5   提交发布  提交前重导 openapi.json（info.version 从 server package.json 反射，否则 openapi 门禁必红）
               → git add -A → git commit -m "chore(release): vX.Y.Z"
-              → 发版前全量电池（在任何远端写入之前）
+              → 发版前电池（在任何远端写入之前）
               → 推送 release/vX.Y.Z 临时分支 → 创建/复用 release PR（head release/vX.Y.Z → base main）
               → 轮询必需检查与 mergeable_state=clean（失败即停；默认 30 分钟超时）
               → API 合并（merge_method=merge，保留 release 提交）
@@ -163,7 +160,7 @@ pnpm release
 
 ## 为什么「门禁在打 tag 之前」
 
-`pnpm release` 在**任何远端写入之前**（推 release 分支 / 建 PR / 合并 / 打 tag / 推 tag）跑一遍发版前全量电池（`release/steps.ts` 的 `RELEASE_BATTERY`）：
+`pnpm release` 在**任何远端写入之前**（推 release 分支 / 建 PR / 合并 / 打 tag / 推 tag）跑一遍发版前电池（`release/steps.ts` 的 `RELEASE_BATTERY`）：
 
 | id                     | 内容                                                                                                                                                                                                                                                                                                                                                                      |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -226,25 +223,16 @@ pnpm release
 >   `PREPUSH_STRICT=1` 时才把「跳过」判红，默认只让它可见、不挡推送。
 > - **本页的电池**：子进程以 3 收场时该条记进 `unverifiedIds`、打一行「跳过（未验证）」，
 >   并**计入收尾汇总**（`releaseBatterySummary()`：有未验证项时分开报数并附警告，**不再说全绿**）。
->   所以没装 actionlint / bash 的发版机既不会因「跳过」而发版失败，也不会把「没跑过」说成「验过了」。
 >
 > **权威校验仍在 CI**：`.github/workflows/workflow-lint.yml` 强制装 actionlint 并直接跑二进制。
 
-> ⚠️ `types-root` 必须是**独立一行**、且经入口跑（`pnpm walnut types:check:root`）—— 它只是命令表
-> 里的一项、**没有**对应的 turbo 任务，`turbo run types:check:root` 会直接以
-> `Could not find task 'types:check:root' in project` 非 0 退出。
->
-> **`lint-root` 曾经也是这个形态，2026-09-23 起不是了**：根 `turbo.json` 新增了 `//#lint:root`
-> 根任务（带精确 inputs —— 就是命令表里那三个 glob），于是它改成走 `turbo run lint:root` 从而
-> 可缓存（实测冷跑 3.8s → 热跑 0.11s）。**别按旧结论把它改回直接调 `eslint`
-> （`pnpm walnut lint:root` 就是那个形态）** —— 那样会丢掉
-> 缓存；也**别**把 `types-root` 改成 turbo，它到今天仍没有任务定义。判据：`turbo run lint:root`
-> 与 `turbo run types:check:root` 各跑一次，前者 1 个任务、后者报 `Could not find task`。
+> **三张质量网不是超集**：发版电池不含 `lint:cycles`；`release.yml` 的 `verify`（发版质量复核，不等于全 CI）只跑 `boundaries` / `lint:cycles` / `lint` / `lint:oxlint` / `format` / `types` / `test` / `syncpack`，电池里的 `audit` / `dedupe` / `docs-*` / `contract-*` / `seed` 等不在其中；`ci.yml` 的 `quality` 另含 affected、`auth:manifest`、文档站构建。一张绿不能替代另一张。
 
-**为什么是刻意的**：不跑门禁时，release 完全依赖 `git push` 顺带触发的 pre-push 钩子 ——
-而 push 发生在打 tag **之后**。于是「本地全绿、发版成功、CI 的 verify 却红」是可达的，
-那时远端已经有一个指向坏提交的 tag。放在所有远端写入之前 ⇒ 失败**不留本地 tag、不产生
-远端 release 分支/PR**，改完直接重跑。
+> ⚠️ `types-root` 必须独立一行、经 `pnpm walnut types:check:root` 跑（没有对应 turbo 任务）；
+> `lint-root` 走 `turbo run lint:root`（`//#lint:root` 可缓存），别改回直接调 `eslint`。
+
+**为什么是刻意的**：不跑门禁就只能依赖 push 时的 pre-push 钩子，而 push 在打 tag **之后** ——
+坏提交的 tag 已到远端。放在所有远端写入之前，失败**不留本地 tag、不产生远端 release 分支/PR**，改完重跑即可。
 
 PR 合并前还会在 GitHub 上再跑一遍必需检查（分支保护的 required status checks），只有它们
 全部 `completed/success` 且 `mergeable_state=clean` 时才会调用 API 合并。**tag 打在合并提交上**
@@ -331,17 +319,17 @@ changelog 落盘）**不演练** —— 它们要么改工作区要么打远端�
 `main` 有分支保护（required status checks + enforce_admins），直接 `git push origin main vX.Y.Z`
 会被 GH006 拒绝。因此 `pnpm release` 的发布通道是 **release PR**：
 
-1. 本地 release 提交（`chore(release): vX.Y.Z`）先跑完发版前全量电池，再推到临时分支
+1. 本地 release 提交（`chore(release): vX.Y.Z`）先跑完发版前电池，再推到临时分支
    `release/vX.Y.Z`（不推 main）。
 2. 通过 GitHub REST API 创建（或复用已有 open）PR：head `release/vX.Y.Z` → base `main`，
    title `chore(release): vX.Y.Z`，正文说明版本跃迁 / release commit / CI 验证后合并。
-3. 轮询 PR 的必需检查（名字 = `.github/workflows/ci.yml` 的 job name）：
+3. 轮询 PR 的必需检查（workflow job 的 `name`；前 5 个来自 `.github/workflows/ci.yml`，最后 1 个来自 `.github/workflows/dependency-review.yml`）：
    `Lint / Types / Test / Boundaries`、
    `Build (server + shared packages, admin if secrets available)`、
    `OpenAPI drift (export + generate)`、
    `Auth authorization matrix (DB-backed)`、
    `Real server process e2e (dist + HTTP)`、
-   `Dependency review (fail on high)`。
+   `Dependency review (advisory)`。
    全部 `completed/success` 且 `mergeable_state=clean` 才继续；检查失败立即中止并列出
    名字/结论；默认 30 分钟超时（`RELEASE_PR_WAIT_TIMEOUT_MS` 可调），每 15s 轮询并打心跳日志。
 4. 调 merge API（`merge_method=merge`，保留 release 提交在历史里）；校验 `merged=true` 与
@@ -359,6 +347,11 @@ changelog 落盘）**不演练** —— 它们要么改工作区要么打远端�
 
 创建 Release 前，release job 会把正文里形如 `@xxx` 的文本插入零宽空格以打断 GitHub 提及解析
 （显示不变、避免 Contributors 面板误挂陌生用户）；changelog 里没有 `@` 时转义计数为 0 也照常通过。
+
+### `release.yml` 的触发守卫与发布资产
+
+- **守卫**：`guard` 要求 `github.ref_type == tag`、tag 为纯 `vX.Y.Z`，且等于 `v` + `apps/admin/package.json` 的 `version`；失败则构建 / 推送 / Release / 部署都不运行。
+- **资产**：seed 资产 `walnut-admin-seed-<版本>.tar.gz` 的版本取 `apps/admin/package.json`（与 tag 同版本）；`digests.json` 记录三镜像 digest，成功路径由 `Verify image digests` 要求三项均为 `sha256:<64 hex>`，否则 `images` 失败、不建 Release 也不部署。
 
 ### GitHub token 是正式发版的必需项
 
