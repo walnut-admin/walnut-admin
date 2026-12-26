@@ -1,5 +1,11 @@
 # @walnut/docs
 
+## 0.4.2
+
+### 新功能
+
+- [`f3029bc`](https://github.com/walnut-admin/walnut-admin/commit/f3029bc680d16ae33e0ed098422fb197f74f1bb9) by @Zhaocl1997 **tooling** consolidate dependency security governance
+
 ## 0.4.1
 
 ### 新功能

@@ -1,5 +1,18 @@
 # @walnut/scripts
 
+## 0.4.2
+
+### 新功能
+
+- [`f3029bc`](https://github.com/walnut-admin/walnut-admin/commit/f3029bc680d16ae33e0ed098422fb197f74f1bb9) by @Zhaocl1997 **tooling** consolidate dependency security governance
+
+### 修复
+
+- [`61a4712`](https://github.com/walnut-admin/walnut-admin/commit/61a4712e575e8a37278d629e33ec8ac02cc607a0) by @Zhaocl1997 **tooling** bound smoke static server paths to dist root
+- [`6268253`](https://github.com/walnut-admin/walnut-admin/commit/6268253e7b3651479d37f6bc559c5079b8f628ad) by @Zhaocl1997 **tooling** inline smoke path boundary guard for CodeQL
+- [`469d918`](https://github.com/walnut-admin/walnut-admin/commit/469d9181217e7b7341af06b59bfff18950d28472) by @Zhaocl1997 **deploy** harden release and deployment failure paths
+- [`2a408bc`](https://github.com/walnut-admin/walnut-admin/commit/2a408bc8ccee51cc8917efe761cb927495d09033) by @Zhaocl1997 **tooling** harden CI gates and operational workflows
+
 ## 0.4.1
 
 ### 新功能

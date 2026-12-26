@@ -1,5 +1,15 @@
 # @walnut/release
 
+## 0.4.2
+
+### 新功能
+
+- [`f3029bc`](https://github.com/walnut-admin/walnut-admin/commit/f3029bc680d16ae33e0ed098422fb197f74f1bb9) by @Zhaocl1997 **tooling** consolidate dependency security governance
+
+### 修复
+
+- [`147d422`](https://github.com/walnut-admin/walnut-admin/commit/147d422e9cccc2c159eeb3d045c11dfed23a174d) by @Zhaocl1997 **tooling** align release required checks with workflows
+
 ## 0.4.1
 
 ### 新功能

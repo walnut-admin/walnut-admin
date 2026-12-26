@@ -1,5 +1,16 @@
 # @walnut/admin
 
+## 0.4.2
+
+### 新功能
+
+- [`f3029bc`](https://github.com/walnut-admin/walnut-admin/commit/f3029bc680d16ae33e0ed098422fb197f74f1bb9) by @Zhaocl1997 **tooling** consolidate dependency security governance
+
+### 修复
+
+- [`469d918`](https://github.com/walnut-admin/walnut-admin/commit/469d9181217e7b7341af06b59bfff18950d28472) by @Zhaocl1997 **deploy** harden release and deployment failure paths
+- [`2a408bc`](https://github.com/walnut-admin/walnut-admin/commit/2a408bc8ccee51cc8917efe761cb927495d09033) by @Zhaocl1997 **tooling** harden CI gates and operational workflows
+
 ## 0.4.1
 
 ### 新功能

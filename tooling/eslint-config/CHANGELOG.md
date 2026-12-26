@@ -1,5 +1,11 @@
 # @walnut/eslint-config
 
+## 0.4.2
+
+### 修复
+
+- [`9151c24`](https://github.com/walnut-admin/walnut-admin/commit/9151c24c0963a8a521d2cdb1a89d110b695b5f1a) by @Zhaocl1997 **tooling** sync param decorator order to ParamUuid
+
 ## 0.4.1
 
 ## 0.4.0

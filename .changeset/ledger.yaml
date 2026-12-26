@@ -925,6 +925,10 @@
     - tiny-cups-perform
     - weak-sheep-sin
     - wet-rabbits-give
+"@walnut/docs@0.4.2":
+  dir: apps/docs
+  intents:
+    - smart-cups-rush
 "@walnut/e2e@0.2.0":
   dir: apps/e2e
   intents:
@@ -1047,6 +1051,10 @@
     - thin-rats-trade
     - warm-boxes-vanish
     - wide-jobs-study
+"@walnut/eslint-config@0.4.2":
+  dir: tooling/eslint-config
+  intents:
+    - tough-foxes-sin
 "@walnut/hoc@0.2.0":
   dir: packages/platform-web/hoc
   intents:
@@ -1347,6 +1355,11 @@
     - short-pears-clap
     - thin-owls-shout
     - weak-sheep-sin
+"@walnut/release@0.4.2":
+  dir: tooling/release
+  intents:
+    - ancient-turtles-sort
+    - smart-cups-rush
 "@walnut/request@0.3.0":
   dir: packages/business/request
   intents:
@@ -1726,6 +1739,14 @@
     - short-pears-clap
     - thin-owls-shout
     - weak-sheep-sin
+"@walnut/scripts@0.4.2":
+  dir: tooling/scripts
+  intents:
+    - fluffy-jars-sneeze
+    - friendly-jokes-warn
+    - funny-rocks-pump
+    - light-insects-beg
+    - smart-cups-rush
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
@@ -2160,6 +2181,10 @@
     - big-flowers-bet
     - sweet-poets-raise
     - tough-turtles-kneel
+"@walnut/server@0.4.2":
+  dir: apps/server
+  intents:
+    - tough-foxes-sin
 "@walnut/session-key-sdk@0.4.0":
   dir: packages/platform-any/sdk/session-key
   intents:
