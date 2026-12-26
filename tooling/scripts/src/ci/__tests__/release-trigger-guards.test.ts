@@ -268,6 +268,19 @@ describe('warm-registry-base.yml —— target_tag 限定 base- 专用命名空�
     expect(warmScript).toContain('*[!A-Za-z0-9._-]*)')
     expect(warmScript.indexOf('base-[A-Za-z0-9]*)')).toBeLessThan(warmScript.indexOf('docker pull'))
   })
+
+  it('source_image 用纯 bash case 负向字符类校验，不依赖 pipefail 敏感的 printf | grep -q', () => {
+    expect(warmScript).toContain('case "$SOURCE_IMAGE" in')
+    expect(warmScript).toContain('*[!A-Za-z0-9._:/@-]*)')
+    expect(warmScript).toContain('source_image 含非法字符')
+    // grep -q / -Eq 提前退出会让 printf 收到 SIGPIPE；pipefail 把成功的校验变成 exit 141。
+    expect(warmScript).not.toMatch(/\|\s*grep\b/)
+    expect(warmScript).not.toContain("grep -Eq '^[A-Za-z0-9._:/@-]+$'")
+    // 字符校验必须在任何 docker 调用之前
+    expect(warmScript.indexOf('*[!A-Za-z0-9._:/@-]*)')).toBeLessThan(
+      warmScript.indexOf('docker pull'),
+    )
+  })
 })
 
 function runWarm(targetTag: string, sourceImage = 'node:24.24.0-bookworm-slim') {
@@ -360,6 +373,77 @@ describe('warm-registry-base.yml —— 远程脚本行为', () => {
     expect(result.status).not.toBe(0)
     expect(result.output).toContain('source_image 含非法字符')
     expect(result.calls).toEqual([])
+  })
+
+  run('source_image 白名单内的默认镜像、带 registry/摘要的引用仍正常预暖', () => {
+    const images = [
+      'node:24.24.0-bookworm-slim',
+      'ghcr.io/Acme_Org/base@sha256:ABC123def',
+      'registry.example.com:5000/ns/image.name:tag-1',
+    ]
+    for (const image of images) {
+      const result = runWarm('base-node-24.24.0', image)
+      expect(result.status, `${image}: ${result.output}`).toBe(0)
+      expect(result.calls).toContain(`DOCKER_CALL: pull ${image}`)
+      expect(result.calls).toContain(
+        `DOCKER_CALL: tag ${image} ccr.ccs.tencentyun.com/tron1997/backend:base-node-24.24.0`,
+      )
+      expect(result.calls).toContain(
+        'DOCKER_CALL: push ccr.ccs.tencentyun.com/tron1997/backend:base-node-24.24.0',
+      )
+    }
+  })
+
+  run('source_image 为空、含换行/空白/非法字符时一律拒绝并提示“source_image 含非法字符”', () => {
+    const invalid = [
+      '',
+      '\n',
+      'node:24.24.0\n',
+      'node:24.24.0\nv0.4.1',
+      'node:24.24.0 bookworm',
+      'node:24.24.0;rm -rf /',
+      'node$',
+      'node:24.24.0?x=1',
+    ]
+    for (const image of invalid) {
+      const result = runWarm('base-node-24.24.0', image)
+      expect(result.status, `${JSON.stringify(image)} 应被拒绝`).not.toBe(0)
+      expect(result.output, `${JSON.stringify(image)} 的错误文案`).toContain(
+        'source_image 含非法字符',
+      )
+      expect(result.calls, `${JSON.stringify(image)} 不应触达 docker`).toEqual([])
+    }
+  })
+
+  run('source_image 以 - 开头仍被拒绝（保留原有防选项注入守卫）', () => {
+    const result = runWarm('base-node-24.24.0', '-node:24.24.0')
+    expect(result.status).not.toBe(0)
+    expect(result.output).toContain('source_image 不能以 - 开头')
+    expect(result.calls).toEqual([])
+  })
+})
+
+describe('workflow 脚本：pipefail 下不使用 printf/echo | grep -q 做校验', () => {
+  it('所有 .github/workflows 中不存在会提前关闭管道的 grep -q 校验（含 deploy origin 诊断）', () => {
+    const hits: string[] = []
+    const files = readdirSync(workflowDir).filter(
+      (name) => name.endsWith('.yml') || name.endsWith('.yaml'),
+    )
+    for (const name of files) {
+      const lines = readFileSync(join(workflowDir, name), 'utf8').split(/\r?\n/)
+      for (const [index, line] of lines.entries()) {
+        if (line.trimStart().startsWith('#')) continue
+        if (
+          /\b(?:printf|echo)\b[^|\n]*\|\s*grep\b[^\n]*(?:\s-[A-Za-z]*q\b|\s--quiet\b)/.test(line)
+        ) {
+          hits.push(`${name}:${index + 1}: ${line.trim()}`)
+        }
+      }
+    }
+    expect(
+      hits,
+      'printf/echo 接 grep -q 时 grep 会提前退出，pipefail 下上游收到 SIGPIPE（exit 141）；改用 case / here-string',
+    ).toEqual([])
   })
 })
 

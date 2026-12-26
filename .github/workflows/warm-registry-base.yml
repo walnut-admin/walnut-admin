@@ -66,10 +66,18 @@ jobs:
             IMAGE=backend
 
             # workflow_dispatch 的输入不可信：拼进 docker 命令之前先按白名单字符校验。
-            if ! printf '%s' "$SOURCE_IMAGE" | grep -Eq '^[A-Za-z0-9._:/@-]+$'; then
-              echo "ERROR: source_image 含非法字符（只允许 [A-Za-z0-9._:/@-]）"
-              exit 1
-            fi
+            # 用 case 负向字符类而不是 grep 管道校验：后者在 `set -o pipefail` 下会因 grep
+            # 提前退出、printf 收到 SIGPIPE 而被误判为非法（exit 141）；负向字符类也会匹配换行。
+            case "$SOURCE_IMAGE" in
+              '')
+                echo "ERROR: source_image 含非法字符（不能为空；只允许 [A-Za-z0-9._:/@-]）"
+                exit 1
+                ;;
+              *[!A-Za-z0-9._:/@-]*)
+                echo "ERROR: source_image 含非法字符（只允许 [A-Za-z0-9._:/@-]）"
+                exit 1
+                ;;
+            esac
             case "$SOURCE_IMAGE" in
               -*) echo "ERROR: source_image 不能以 - 开头（防被 docker 当成选项）"; exit 1 ;;
             esac
