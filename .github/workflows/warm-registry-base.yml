@@ -114,8 +114,10 @@ jobs:
             docker pull "$SOURCE_IMAGE"
 
             echo "==> docker login ${REGISTRY}"
-            # 密码只经 stdin 传给 docker login，不落到命令行参数或日志
-            printf '%s\n' "$TCR_PASSWORD" | docker login "$REGISTRY" -u "$TCR_USERNAME" --password-stdin
+            # 密码只经 stdin（here-string）传给 docker login，不落到命令行参数或日志。
+            # 不用 printf 管道喂 docker login：docker 不读 stdin 时（异常实现/测试桩）printf 会收到 SIGPIPE，
+            # pipefail 会把已成功的登录误判成 exit 141；here-string 不是管道，不受 pipefail 影响。
+            docker login "$REGISTRY" -u "$TCR_USERNAME" --password-stdin <<< "$TCR_PASSWORD"
 
             echo "==> docker tag ${SOURCE_IMAGE} -> ${TARGET_IMAGE}"
             docker tag "$SOURCE_IMAGE" "$TARGET_IMAGE"

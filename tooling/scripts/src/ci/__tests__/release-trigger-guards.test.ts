@@ -281,6 +281,20 @@ describe('warm-registry-base.yml —— target_tag 限定 base- 专用命名空�
       warmScript.indexOf('docker pull'),
     )
   })
+
+  it('docker login 用 here-string 喂 stdin，不回到 printf 管道（docker 不读 stdin 时 pipefail 会 141）', () => {
+    const loginLine = warmScript
+      .split(/\r?\n/)
+      .find((line) => line.trimStart().startsWith('docker login '))
+    expect(loginLine).toBe(
+      'docker login "$REGISTRY" -u "$TCR_USERNAME" --password-stdin <<< "$TCR_PASSWORD"',
+    )
+    // printf/echo 管道喂 docker login：docker 不读 stdin（测试桩/异常实现）时上游收到 SIGPIPE，
+    // pipefail 会把成功的登录误判为 exit 141。密码仍走 stdin，不进命令行参数。
+    expect(warmScript).not.toMatch(/\|\s*docker\s+login\b/)
+    expect(warmScript).not.toMatch(/printf[^\n]*\|\s*docker\b/)
+    expect(loginLine).not.toMatch(/--password\s/)
+  })
 })
 
 function runWarm(targetTag: string, sourceImage = 'node:24.24.0-bookworm-slim') {
@@ -420,6 +434,18 @@ describe('warm-registry-base.yml —— 远程脚本行为', () => {
     expect(result.status).not.toBe(0)
     expect(result.output).toContain('source_image 不能以 - 开头')
     expect(result.calls).toEqual([])
+  })
+
+  run('docker login 走 here-string：docker 桩不读 stdin 也不触发 141；密码不进 argv', () => {
+    // base-pnpm-10.1 是 CI 上暴露 141 的输入；同一路径重复验证，钉住 SIGPIPE 竞态不再回归。
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const result = runWarm('base-pnpm-10.1')
+      expect(result.status, `attempt ${attempt}: ${result.output}`).toBe(0)
+      expect(result.calls).toContain(
+        'DOCKER_CALL: login ccr.ccs.tencentyun.com -u test-user --password-stdin',
+      )
+      expect(result.calls.join('\n')).not.toContain('test-password')
+    }
   })
 })
 
