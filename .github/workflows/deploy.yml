@@ -424,6 +424,148 @@ jobs:
           source: deploy-files/
           target: /home/ubuntu/walnut-admin/deploy/
 
+      # ===========================================================================
+      # Deploy on server 步骤说明（详细注释原先内联在 ssh script 中）
+      #
+      # GitHub Actions 对含表达式的单个 YAML 值有 21,000 字符上限（Exceeded max
+      # expression length 21000）；本步骤的 with.script 含 secrets/env 表达式，
+      # 整段脚本按一个表达式计长。为留出余量，把详细注释移到步骤外，命令、
+      # 探测与回滚逻辑均未改动；步骤内只保留简短提示与 nginx-config-sync 起止标记。
+      # ---------------------------------------------------------------------------
+      # 清掉上一轮可能残留的 post-verify 日志：本次流程若在前面失败，
+      # Fetch post-verify verdict 不应把旧 deploy 的判定当成本次结果抓走。
+      # 登录 readiness 日志同理（同一个失败注解步骤会取回它；旧文件不能被当成本次判定）。
+      # ---- 写入 CI 生成的环境文件 ----
+      # 验证脚本与 seed 通道运行体留在部署目录，供后续步骤调用（deploy-files 其余内容清掉）
+      # ---- 同步入口 nginx 配置（仓库是唯一真源）----
+      #
+      # 为什么必须同步：`nginx/conf.d/*.conf`（安全响应头、location 规则）在服务器上是**手工
+      # 拷贝**的，而部署流程原先只同步 env 与 seed 资产 ⇒ 仓库里后来加/改的配置**永远到不了
+      # 线上**。历史事故：post-verify 要求两个域名都有 4 个安全响应头，仓库里齐全
+      # （`pnpm lint:nginx-headers` 逐块核对），而线上一直不 PASS ⇒ 就是这份拷贝陈旧。
+      #
+      # 三道护栏（这是**线上配置**，不能裸奔）：
+      #   1) 覆盖前把现有 conf **备份**到 nginx-backup/<时间戳>/；
+      #   2) 覆盖后先 `nginx -t` 校验，**只有通过才 reload**；
+      #   3) 校验不通过 ⇒ 从备份**自动回滚**并 reload 旧配置（结果是"维持原样 + 一条 WARN"，
+      #      不会把入口 nginx 弄挂）。
+      # 备份布局必须和恢复路径一一对应：
+      #   <backup>/conf.d/               = 旧 nginx/conf.d 的全部内容
+      #   <backup>/frontend-server.conf  = 旧 nginx/frontend-server.conf（仅存在时）
+      #   <backup>/.snapshot             = 同步前两个位置的存在性清单
+      # 旧布局把 conf.d 文件与 frontend-server.conf 平铺在同一层，回滚时整体复制进
+      # conf.d 会让根文件被 `include /etc/nginx/conf.d/*.conf` 误加载，且根文件本身
+      # 从未被恢复。这里按来源分目录存，回滚时只按清单恢复对应位置。
+      # 判据不只看 `nginx -t`（**语法**），还要看入口 nginx **是否真的应答**：
+      # `nginx -t` 对"证书文件不存在/路径不对"这类问题是**通过**的，而线上表现就是
+      # 443 完全没响应（历史事故实测 000 / Cloudflare 522）。所以这里补一条本机探测。
+      # 准确恢复 sync 前的两个位置：
+      #   1) conf.d 原地清空再拷回 —— 不删除目录本身：它被 bind mount 进 nginx 容器，
+      #      删掉重建会换 inode，容器内仍挂着旧目录，reload 看不到恢复内容；
+      #   2) frontend-server.conf 只恢复到根位置；旧文件不存在时删掉本次新增的根文件，
+      #      不能因为备份里没有它就把旧状态里的"不存在"留成坏配置。
+      # 只从 backup/conf.d 恢复 conf.d，绝不把 backup 根下的 frontend-server.conf 混进去。
+      # 备份缺失/不完整时不能按"旧文件不存在"处理：那会误删当前配置。
+      # 保持现状只告警，备份目录现场留给人工处置。
+      # ---- 同步 docker-compose.yml（仓库是唯一真源）----
+      #
+      # 为什么必须同步：服务器上那份 compose 是**首次初始化时手工拷贝**的（deploy/README.md），
+      # 之后仓库对 compose 的任何改动（healthcheck / 服务集合 / 卷 / 启动参数）都到不了线上。
+      # 历史事故实测：服务器上还是 mongo 时代的旧 compose（`docker compose config --services`
+      # 能列出 prod-mongodb-*），新 .env 已不含 MONGODB_* ⇒ 旧 mongo 服务读空变量 crash-loop；
+      # 同时旧 compose 的 postgres 定义也与仓库不一致。
+      #
+      # 三道护栏（与 nginx 同步同形）：
+      #   1) 覆盖前把现有 compose 备份到 compose-backup/<时间戳>/；
+      #   2) 覆盖后用 `docker compose config -q` 校验（YAML 结构 + 变量插值）；
+      #   3) 校验不通过 ⇒ 从备份自动回滚，并**让部署失败**（compose 是部署骨架，不能像 nginx
+      #      那样"维持原样"继续跑 —— 否则会在旧拓扑上静默部署新镜像）。
+      # orphan 处理（所有者已拍板：mongo 相关全部移除）：
+      # 同步后的 compose 已无 mongo 服务 ⇒ 旧 compose 创建的 prod-mongodb-* 是本项目的
+      # orphan，随下面 `docker compose up -d --remove-orphans` 自动移除（**只删容器**，
+      # 不动任何数据卷）。这里先打印将移除的孤儿容器，以及不属于本项目、不会被误删的
+      # 独立 mongo compose 项目（docker compose ls 对照）。
+      # 独立 compose 项目里的 mongo **不归本项目管**：只检测 + 提示，绝不执行 down/rm。
+      # 跨项目的 mongo 容器也点出来：若不属于本项目，--remove-orphans 不会碰它们。
+      # ---- 同步数据库应用角色（幂等；必须在 compose up 之前）----
+      #
+      # 背景：compose 的 POSTGRES_PASSWORD 只在数据卷**首次初始化**时生效，之后改 .env
+      # **不会**改卷内角色口令。历史事故：v0.2.1 换了新的随机口令，卷内还是 v0.2.0
+      # 初始化时的旧口令 ⇒ backend 认证失败 ⇒ unhealthy ⇒ `compose up --wait` 中止。
+      # 这里每次部署都把 role 显式对齐到本次 env，幂等可重放。
+      #
+      # 角色不存在时自动 CREATE（全新数据卷的首次部署自愈；v0.2.2 实测新卷只有
+      # POSTGRES_USER 角色，RLS 运行时角色 walnut_app 缺失会让 backend 无法就绪）。
+      # 实现用 psql 的 \gexec + format(%I/%L)：不存在则 CREATE，随后总是对齐口令。
+      #
+      # 口令不进日志、不进 argv：
+      #   - 值不放在 psql 的 `-v` 参数里（那会出现在 docker exec 的 argv / ps 里），而是用
+      #     `docker exec -e APP_PASS`（只传变量名，值由 docker CLI 从自身环境继承）带进容器；
+      #   - SQL 用 psql 的 `\getenv` 从环境取变量、`:'app_pass'` 做 SQL 字面量绑定
+      #     （引号/反斜杠由 psql 负责转义）—— SQL 文本里也没有明文；
+      #   - psql 带 ON_ERROR_STOP=1，stdout/stderr 全部丢弃，失败只报退出码。
+      # 容器不存在（首部署）时跳过：此时 compose 会用 POSTGRES_PASSWORD 初始化卷与角色。
+      # 先确认 `docker exec -e APP_PASS`（只传变量名）确实把值继承进了容器。
+      # 万一没继承，psql 的 :'app_pass' 会变成空串、悄悄把口令置空 —— 宁可在这里红。
+      # 只替换 IMG_TAG 行，保留服务器上的人工配置（如有）
+      # 服务器端登录 TCR：runner 上的 docker login 不作用于服务器
+      # 只拉**应用镜像**（都是 TCR 上的本次 tag）：backend / frontend / nginx / worker。
+      # 基础镜像（postgres / redis）本来就在服务器常驻运行，每次部署重拉它们没有意义，
+      # 而且会被 Docker Hub 的镜像源拖死 —— 历史事故实测 daocloud 的 OCI referrers
+      # 接口持续 502/504（`docker compose pull` 全量拉时 manifest 拉到了、referrers 查询
+      # 必然红），三次部署全部卡在 `up` 之前。Docker Hub 源故障不该拦住一次应用发布。
+      # **先起容器、不等健康**：空库环境下后端会在启动期读不到 app_setting 而报错
+      # （历史事故实测：AppTechTasksService 在 onModuleInit 里 getSetting → JSON.parse('undefined')
+      # 抛异常 ⇒ 容器起不来）。所以顺序必须是：up -d（不等）→ 注入参考数据 → 再等健康
+      # （见后面 "Wait for health after seeding" 一步）。这里**不能**用 --wait，
+      # 否则首次部署到空库时会在数据注入之前就超时失败。
+      # 对应地，deploy/docker-compose.yml 里 nginx 的 depends_on.backend 是
+      # `condition: service_started`（不是 service_healthy）：首条 up 仍会等 postgres/redis
+      # healthy，但只等 backend 容器启动，不会在迁移/seed 之前卡在 backend healthy 上
+      # （空库首装时它在 seed 前不可能 healthy）。真正的健康等待在 seed 之后的
+      # `Wait for health after seeding`（--wait + 显式 inspect 轮询）与 post-verify。
+      #
+      # --remove-orphans（所有者已拍板）：同步后的 compose 已无 mongo 服务，
+      # 旧 compose 留下的 prod-mongodb-* 在这里被清掉。它**只删除服务集合里不存在的容器**，
+      # 不碰任何数据卷 —— mongo 数据卷仍保留在服务器上，由所有者确认后手工处理。
+      # 应用容器每次部署**强制重建**（不碰 postgres/redis）：
+      #   · post-verify 判的是 `docker inspect` 的 RestartCount（自容器创建以来的累计值）
+      #     必须为 0 —— 不重建，历史崩溃计数会一直挂着（v0.2.5 空库崩溃期留下 2 次）；
+      #   · `Wait for health` 用 `docker compose logs --tail=40 backend | grep ERROR`
+      #     扫**累计日志** —— 不重建，上一轮 post-verify 探测 `/` 打的 `Cannot GET /`
+      #     会留在尾部，把一次正常的重复部署判红。
+      # 这些都是「本次部署的容器/日志」语义，重建才是对的；应用容器重建只有几秒空窗。
+      #
+      # 重建顺序必须分两批：先 backend/worker（--no-deps 不碰 postgres/redis），等 backend
+      # 健康后再重建 frontend/nginx。四条服务同时 --force-recreate 时 nginx 会在后端重启
+      # 窗口往日志里写 5xx，post-verify 的「nginx 日志无 5xx」判据会误报部署失败（实测踩到）。
+      # 空库首部署时 backend 在迁移/seed 前本来就不健康（见上面 up -d 注释），所以等待
+      # 必须有界：超时只告警继续，由后面的 migration/seed 与 Wait for health after seeding
+      # 做最终健康判据。
+      # ---- 数据库结构迁移（migration:run）----
+      #
+      # 为什么必须在 seed 之前：应用启动**不**自动跑迁移（backend/postgresql.md 明文口径），
+      # 全新数据卷里没有表 —— seed 的前置检查会因缺 app_setting 表拒绝执行（v0.2.0/v0.2.1/
+      # v0.2.2 三连失败的根因）。跑完迁移建好表结构，seed 才能注入参考数据，backend 才能就绪。
+      # 幂等：migration:run 记录已执行迁移，重复部署只跑未执行的增量。
+      #
+      # v0.2.4 教训：守卫曾把两个文件的存在性合并成一条 `test -f A && test -f B`，失败时
+      # 只报「缺 typeorm CLI 或 data-source 编译产物」——**看不出到底缺哪个**，部署直接中止，
+      # 连 seed / post-verify 都没跑，远程排障没有第一现场。所以现在：
+      #   1) 两个文件**分别探测、各自回显**（这两行原样进 deploy 日志，就是诊断证据）；
+      #   2) data-source 编译产物在、只有 typeorm CLI 入口缺失时，走编程式迁移兜底
+      #      （DataSource.runMigrations），不再因为一个 CLI 文件缺席把整次发版拦死；
+      #   3) 两者都不在才判镜像构建链有问题并中止。
+      # typeorm 两个世代的 CLI 入口不同：1.x 是 `cli.js`，0.x 是 `typeorm.js`。
+      # 只探 typeorm.js 会把 typeorm 1.1.2 的镜像误判成「缺 typeorm」而中止部署
+      # （v0.2.2–v0.2.5 全部卡在这里，线上库因此一直没有表、worker 因 relation
+      # "app_setting" does not exist 持续重启）。
+      # data-source.cli.js 自己从挂载的 /app/env-local/.env.production 读 DATABASE_PG_*；
+      # import 走容器内 node_modules 解析，无需额外传参。MIGRATION_ENV 只作运行标记。
+      # 记录迁移完成时刻（UTC）：Wait for health after seeding 只扫此后的后端日志，
+      # 避免 schema 变更版本首次启动时「迁移前缺表」的启动 ERROR 把正常部署判红。
+      # ---- 健康检查：经 nginx 容器访问前端（--resolve 指到本机，绕过公网/CDN）----
+
       # 证据链：部署前后各打印一次容器→镜像映射，避免"4 秒就成功"这种无法自证的部署
       - name: Deploy on server
         uses: appleboy/ssh-action@v1.2.5
@@ -434,43 +576,20 @@ jobs:
           script: |
             set -e
             cd /home/ubuntu/walnut-admin/deploy
-            # 清掉上一轮可能残留的 post-verify 日志：本次流程若在前面失败，
-            # Fetch post-verify verdict 不应把旧 deploy 的判定当成本次结果抓走。
+            # 清掉上一轮残留判定日志，避免旧 deploy/readiness 结论被当成本次结果（详情见步骤上方说明）。
             rm -f /tmp/post-verify.log
-            # 登录 readiness 日志同理（同一个失败注解步骤会取回它；旧文件不能被当成本次判定）。
             rm -f /tmp/auth-readiness.log
-
             # ---- 写入 CI 生成的环境文件 ----
             mv -f deploy-files/.env .env
             mv -f deploy-files/.env.production env/.env.production
-            # 验证脚本与 seed 通道运行体留在部署目录，供后续步骤调用（deploy-files 其余内容清掉）
             mv -f deploy-files/post-verify.sh post-verify.sh
             mv -f deploy-files/seed-tooling.tar.gz seed-tooling.tar.gz
-
-            # ---- 同步入口 nginx 配置（仓库是唯一真源）----
-            #
-            # 为什么必须同步：`nginx/conf.d/*.conf`（安全响应头、location 规则）在服务器上是**手工
-            # 拷贝**的，而部署流程原先只同步 env 与 seed 资产 ⇒ 仓库里后来加/改的配置**永远到不了
-            # 线上**。2026-09-30 实测：post-verify 要求两个域名都有 4 个安全响应头，仓库里齐全
-            # （`pnpm lint:nginx-headers` 逐块核对），而线上一直不 PASS ⇒ 就是这份拷贝陈旧。
-            #
-            # 三道护栏（这是**线上配置**，不能裸奔）：
-            #   1) 覆盖前把现有 conf **备份**到 nginx-backup/<时间戳>/；
-            #   2) 覆盖后先 `nginx -t` 校验，**只有通过才 reload**；
-            #   3) 校验不通过 ⇒ 从备份**自动回滚**并 reload 旧配置（结果是"维持原样 + 一条 WARN"，
-            #      不会把入口 nginx 弄挂）。
             # >>> nginx-config-sync:begin >>>
+            # 覆盖前备份 → nginx -t + 入口探测 → 失败按 .snapshot 精确回滚（详见步骤上方）。
             if [ -d deploy-files/nginx ]; then
               echo "--- phase: 同步 nginx 配置"
               ts="$(date +%Y%m%d%H%M%S)"
               backup="nginx-backup/$ts"
-              # 备份布局必须和恢复路径一一对应：
-              #   <backup>/conf.d/               = 旧 nginx/conf.d 的全部内容
-              #   <backup>/frontend-server.conf  = 旧 nginx/frontend-server.conf（仅存在时）
-              #   <backup>/.snapshot             = 同步前两个位置的存在性清单
-              # 旧布局把 conf.d 文件与 frontend-server.conf 平铺在同一层，回滚时整体复制进
-              # conf.d 会让根文件被 `include /etc/nginx/conf.d/*.conf` 误加载，且根文件本身
-              # 从未被恢复。这里按来源分目录存，回滚时只按清单恢复对应位置。
               mkdir -p "$backup"
               conf_state=absent
               if [ -d nginx/conf.d ]; then
@@ -487,9 +606,6 @@ jobs:
               mkdir -p nginx/conf.d
               cp -a deploy-files/nginx/conf.d/. nginx/conf.d/
               cp -a deploy-files/nginx/frontend-server.conf nginx/frontend-server.conf 2>/dev/null || true
-              # 判据不只看 `nginx -t`（**语法**），还要看入口 nginx **是否真的应答**：
-              # `nginx -t` 对"证书文件不存在/路径不对"这类问题是**通过**的，而线上表现就是
-              # 443 完全没响应（外网实测 000 / Cloudflare 522，2026-09-30）。所以这里补一条本机探测。
               ok=1
               docker compose exec -T nginx nginx -t >/dev/null 2>&1 || ok=0
               if [ "$ok" = "1" ]; then
@@ -505,12 +621,6 @@ jobs:
               fi
               if [ "$ok" != "1" ]; then
                 if [ -f "$backup/.snapshot" ]; then
-                  # 准确恢复 sync 前的两个位置：
-                  #   1) conf.d 原地清空再拷回 —— 不删除目录本身：它被 bind mount 进 nginx 容器，
-                  #      删掉重建会换 inode，容器内仍挂着旧目录，reload 看不到恢复内容；
-                  #   2) frontend-server.conf 只恢复到根位置；旧文件不存在时删掉本次新增的根文件，
-                  #      不能因为备份里没有它就把旧状态里的"不存在"留成坏配置。
-                  # 只从 backup/conf.d 恢复 conf.d，绝不把 backup 根下的 frontend-server.conf 混进去。
                   mkdir -p nginx/conf.d
                   find nginx/conf.d -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
                   if grep -qx 'conf.d=present' "$backup/.snapshot"; then
@@ -523,8 +633,6 @@ jobs:
                   fi
                   echo "  已从备份回滚 nginx 配置（备份保留在 $backup）"
                 else
-                  # 备份缺失/不完整时不能按"旧文件不存在"处理：那会误删当前配置。
-                  # 保持现状只告警，备份目录现场留给人工处置。
                   echo "  WARN nginx 备份不完整或缺失（$backup/.snapshot 不存在），跳过文件回滚，保留当前配置"
                 fi
                 docker compose exec -T nginx nginx -s reload >/dev/null 2>&1 || true
@@ -536,20 +644,7 @@ jobs:
               fi
             fi
             # <<< nginx-config-sync:end <<<
-
-            # ---- 同步 docker-compose.yml（仓库是唯一真源）----
-            #
-            # 为什么必须同步：服务器上那份 compose 是**首次初始化时手工拷贝**的（deploy/README.md），
-            # 之后仓库对 compose 的任何改动（healthcheck / 服务集合 / 卷 / 启动参数）都到不了线上。
-            # 2026-12 事故实测：服务器上还是 mongo 时代的旧 compose（`docker compose config --services`
-            # 能列出 prod-mongodb-*），新 .env 已不含 MONGODB_* ⇒ 旧 mongo 服务读空变量 crash-loop；
-            # 同时旧 compose 的 postgres 定义也与仓库不一致。
-            #
-            # 三道护栏（与 nginx 同步同形）：
-            #   1) 覆盖前把现有 compose 备份到 compose-backup/<时间戳>/；
-            #   2) 覆盖后用 `docker compose config -q` 校验（YAML 结构 + 变量插值）；
-            #   3) 校验不通过 ⇒ 从备份自动回滚，并**让部署失败**（compose 是部署骨架，不能像 nginx
-            #      那样"维持原样"继续跑 —— 否则会在旧拓扑上静默部署新镜像）。
+            # compose 同步：校验失败会回滚并 exit 1（不能带着坏骨架继续部署）。
             if [ -f deploy-files/docker-compose.yml ]; then
               echo "--- phase: 同步 docker-compose.yml"
               ts="$(date +%Y%m%d%H%M%S)"
@@ -568,11 +663,6 @@ jobs:
                 fi
                 exit 1
               fi
-              # orphan 处理（所有者 2026-12 拍板：mongo 相关全部移除）：
-              # 同步后的 compose 已无 mongo 服务 ⇒ 旧 compose 创建的 prod-mongodb-* 是本项目的
-              # orphan，随下面 `docker compose up -d --remove-orphans` 自动移除（**只删容器**，
-              # 不动任何数据卷）。这里先打印将移除的孤儿容器，以及不属于本项目、不会被误删的
-              # 独立 mongo compose 项目（docker compose ls 对照）。
               project="$(basename "$PWD")"
               declared=" $(docker compose config --services | tr '\n' ' ') "
               orphans=""
@@ -587,14 +677,12 @@ jobs:
                 echo "  WARN 检测到本项目 orphan 容器：$orphans（PG 迁移遗留的 mongo）"
                 echo "       将随本次 compose up --remove-orphans 移除（只删容器，数据卷保留）"
               fi
-              # 独立 compose 项目里的 mongo **不归本项目管**：只检测 + 提示，绝不执行 down/rm。
               mongo_projects="$(docker compose ls --all 2>/dev/null | grep -i mongo || true)"
               if [ -n "$mongo_projects" ]; then
                 echo "  WARN 检测到独立的 mongo compose 项目（本流程不会删除）："
                 printf '%s\n' "$mongo_projects" | sed 's/^/       /'
                 echo "       处置：所有者确认后手工 docker compose -p <项目名> down（数据卷另行确认）"
               fi
-              # 跨项目的 mongo 容器也点出来：若不属于本项目，--remove-orphans 不会碰它们。
               mongo_containers="$(docker ps -a --filter 'name=prod-mongodb-' --format '{{.Names}}' || true)"
               if [ -n "$mongo_containers" ]; then
                 echo "  WARN 检测到 mongo 容器（按 compose 项目区分归属）："
@@ -605,27 +693,9 @@ jobs:
                 echo "       属于本项目（$project）的将随 --remove-orphans 移除；属于独立项目的请按上面的提示手工处理"
               fi
             fi
-
+            # deploy-files 其余内容清理（post-verify.sh / seed-tooling 已在上方搬到部署目录）。
             rm -rf deploy-files
-
-            # ---- 同步数据库应用角色（幂等；必须在 compose up 之前）----
-            #
-            # 背景：compose 的 POSTGRES_PASSWORD 只在数据卷**首次初始化**时生效，之后改 .env
-            # **不会**改卷内角色口令。2026-12 事故：v0.2.1 换了新的随机口令，卷内还是 v0.2.0
-            # 初始化时的旧口令 ⇒ backend 认证失败 ⇒ unhealthy ⇒ `compose up --wait` 中止。
-            # 这里每次部署都把 role 显式对齐到本次 env，幂等可重放。
-            #
-            # 角色不存在时自动 CREATE（全新数据卷的首次部署自愈；v0.2.2 实测新卷只有
-            # POSTGRES_USER 角色，RLS 运行时角色 walnut_app 缺失会让 backend 无法就绪）。
-            # 实现用 psql 的 \gexec + format(%I/%L)：不存在则 CREATE，随后总是对齐口令。
-            #
-            # 口令不进日志、不进 argv：
-            #   - 值不放在 psql 的 `-v` 参数里（那会出现在 docker exec 的 argv / ps 里），而是用
-            #     `docker exec -e APP_PASS`（只传变量名，值由 docker CLI 从自身环境继承）带进容器；
-            #   - SQL 用 psql 的 `\getenv` 从环境取变量、`:'app_pass'` 做 SQL 字面量绑定
-            #     （引号/反斜杠由 psql 负责转义）—— SQL 文本里也没有明文；
-            #   - psql 带 ON_ERROR_STOP=1，stdout/stderr 全部丢弃，失败只报退出码。
-            # 容器不存在（首部署）时跳过：此时 compose 会用 POSTGRES_PASSWORD 初始化卷与角色。
+            # 数据库应用角色对齐（幂等，必须在 compose up 之前；口令不进日志/argv）。
             if docker inspect prod-postgres >/dev/null 2>&1; then
               echo "--- phase: 同步数据库角色口令"
               APP_USER="$(grep -m1 '^DATABASE_PG_APP_USER=' env/.env.production | cut -d= -f2- | tr -d '"')"
@@ -647,8 +717,6 @@ jobs:
                 fi
                 sleep 1
               done
-              # 先确认 `docker exec -e APP_PASS`（只传变量名）确实把值继承进了容器。
-              # 万一没继承，psql 的 :'app_pass' 会变成空串、悄悄把口令置空 —— 宁可在这里红。
               if ! APP_PASS="$APP_PASS" docker exec -e APP_PASS prod-postgres sh -c 'test -n "$APP_PASS"' >/dev/null 2>&1; then
                 echo "ERROR: docker exec 未能把 APP_PASS 传入容器（口令未打印）"
                 exit 1
@@ -670,56 +738,21 @@ jobs:
             else
               echo "--- phase: 同步数据库角色口令：跳过（prod-postgres 不存在，首部署由 POSTGRES_PASSWORD 初始化）"
             fi
-
-            # 只替换 IMG_TAG 行，保留服务器上的人工配置（如有）
+            # 只替换 IMG_TAG 行，保留服务器上的人工配置（如有）。
             if grep -q '^IMG_TAG=' .env; then
               sed -i "s/^IMG_TAG=.*/IMG_TAG=${{ env.TAG }}/" .env
             else
               echo "IMG_TAG=${{ env.TAG }}" >> .env
             fi
-
+            # 服务器端登录 TCR（runner 上的登录不作用于服务器）；只拉应用镜像，基础镜像常驻。
             echo "=== 部署前 ==="
             docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}' || true
-
-            # 服务器端登录 TCR：runner 上的 docker login 不作用于服务器
             echo "${{ secrets.TCR_PASSWORD }}" | docker login ccr.ccs.tencentyun.com -u "${{ secrets.TCR_USERNAME }}" --password-stdin
-
-            # 只拉**应用镜像**（都是 TCR 上的本次 tag）：backend / frontend / nginx / worker。
-            # 基础镜像（postgres / redis）本来就在服务器常驻运行，每次部署重拉它们没有意义，
-            # 而且会被 Docker Hub 的镜像源拖死 —— 2026-12-08 实测 daocloud 的 OCI referrers
-            # 接口持续 502/504（`docker compose pull` 全量拉时 manifest 拉到了、referrers 查询
-            # 必然红），三次部署全部卡在 `up` 之前。Docker Hub 源故障不该拦住一次应用发布。
             docker compose pull backend frontend nginx worker
-
-            # **先起容器、不等健康**：空库环境下后端会在启动期读不到 app_setting 而报错
-            # （2026-09-30 实测：AppTechTasksService 在 onModuleInit 里 getSetting → JSON.parse('undefined')
-            # 抛异常 ⇒ 容器起不来）。所以顺序必须是：up -d（不等）→ 注入参考数据 → 再等健康
-            # （见后面 "Wait for health after seeding" 一步）。这里**不能**用 --wait，
-            # 否则首次部署到空库时会在数据注入之前就超时失败。
-            # 对应地，deploy/docker-compose.yml 里 nginx 的 depends_on.backend 是
-            # `condition: service_started`（不是 service_healthy）：首条 up 仍会等 postgres/redis
-            # healthy，但只等 backend 容器启动，不会在迁移/seed 之前卡在 backend healthy 上
-            # （空库首装时它在 seed 前不可能 healthy）。真正的健康等待在 seed 之后的
-            # `Wait for health after seeding`（--wait + 显式 inspect 轮询）与 post-verify。
-            #
-            # --remove-orphans（所有者 2026-12 拍板）：同步后的 compose 已无 mongo 服务，
-            # 旧 compose 留下的 prod-mongodb-* 在这里被清掉。它**只删除服务集合里不存在的容器**，
-            # 不碰任何数据卷 —— mongo 数据卷仍保留在服务器上，由所有者确认后手工处理。
+            # 先起容器、不等健康：空库首建在 seed 前不可能 healthy，这里不能加 --wait。
             docker compose up -d --remove-orphans
-            # 应用容器每次部署**强制重建**（不碰 postgres/redis）：
-            #   · post-verify 判的是 `docker inspect` 的 RestartCount（自容器创建以来的累计值）
-            #     必须为 0 —— 不重建，历史崩溃计数会一直挂着（v0.2.5 空库崩溃期留下 2 次）；
-            #   · `Wait for health` 用 `docker compose logs --tail=40 backend | grep ERROR`
-            #     扫**累计日志** —— 不重建，上一轮 post-verify 探测 `/` 打的 `Cannot GET /`
-            #     会留在尾部，把一次正常的重复部署判红。
-            # 这些都是「本次部署的容器/日志」语义，重建才是对的；应用容器重建只有几秒空窗。
-            #
-            # 重建顺序必须分两批：先 backend/worker（--no-deps 不碰 postgres/redis），等 backend
-            # 健康后再重建 frontend/nginx。四条服务同时 --force-recreate 时 nginx 会在后端重启
-            # 窗口往日志里写 5xx，post-verify 的「nginx 日志无 5xx」判据会误报部署失败（实测踩到）。
-            # 空库首部署时 backend 在迁移/seed 前本来就不健康（见上面 up -d 注释），所以等待
-            # 必须有界：超时只告警继续，由后面的 migration/seed 与 Wait for health after seeding
-            # 做最终健康判据。
+            # 应用容器强制重建（保留 postgres/redis）：先 backend/worker，有界等 healthy 后再
+            # frontend/nginx，避免 nginx 5xx 误判。
             docker compose up -d --no-deps --force-recreate backend worker
             health_wait=0
             until [ "$(docker inspect -f '{{.State.Health.Status}}' walnut-backend 2>/dev/null || true)" = "healthy" ]; do
@@ -734,26 +767,8 @@ jobs:
             echo "mongo 容器已按 orphan 移除（若原先存在）；数据卷保留在服务器上，如确认永不再用可手动 docker volume rm"
             echo "仍保留的 mongo 相关卷（若有）："
             docker volume ls --format '{{.Name}}' 2>/dev/null | grep -i mongo || echo "  （无）"
-
-            # ---- 数据库结构迁移（migration:run）----
-            #
-            # 为什么必须在 seed 之前：应用启动**不**自动跑迁移（backend/postgresql.md 明文口径），
-            # 全新数据卷里没有表 —— seed 的前置检查会因缺 app_setting 表拒绝执行（v0.2.0/v0.2.1/
-            # v0.2.2 三连失败的根因）。跑完迁移建好表结构，seed 才能注入参考数据，backend 才能就绪。
-            # 幂等：migration:run 记录已执行迁移，重复部署只跑未执行的增量。
-            #
-            # v0.2.4 教训：守卫曾把两个文件的存在性合并成一条 `test -f A && test -f B`，失败时
-            # 只报「缺 typeorm CLI 或 data-source 编译产物」——**看不出到底缺哪个**，部署直接中止，
-            # 连 seed / post-verify 都没跑，远程排障没有第一现场。所以现在：
-            #   1) 两个文件**分别探测、各自回显**（这两行原样进 deploy 日志，就是诊断证据）；
-            #   2) data-source 编译产物在、只有 typeorm CLI 入口缺失时，走编程式迁移兜底
-            #      （DataSource.runMigrations），不再因为一个 CLI 文件缺席把整次发版拦死；
-            #   3) 两者都不在才判镜像构建链有问题并中止。
+            # 数据库迁移：必须在 seed 前（迁移幂等）；分别探测两代 typeorm CLI 与 data-source 产物。
             echo "--- phase: 数据库结构迁移（migration:run）"
-            # typeorm 两个世代的 CLI 入口不同：1.x 是 `cli.js`，0.x 是 `typeorm.js`。
-            # 只探 typeorm.js 会把 typeorm 1.1.2 的镜像误判成「缺 typeorm」而中止部署
-            # （v0.2.2–v0.2.5 全部卡在这里，线上库因此一直没有表、worker 因 relation
-            # "app_setting" does not exist 持续重启）。
             cli_path=""
             docker compose exec -T backend test -f node_modules/typeorm/cli.js \
               && cli_path="node_modules/typeorm/cli.js" || true
@@ -770,8 +785,6 @@ jobs:
                 node "$cli_path" migration:run -d dist/apps/cli/src/data-source.cli.js
             elif [ "$ds_state" = "存在" ]; then
               echo "  typeorm CLI 缺失，走编程式迁移（DataSource.runMigrations）"
-              # data-source.cli.js 自己从挂载的 /app/env-local/.env.production 读 DATABASE_PG_*；
-              # import 走容器内 node_modules 解析，无需额外传参。MIGRATION_ENV 只作运行标记。
               docker compose exec -T -e MIGRATION_ENV=1 backend node -e "
                 import('./dist/apps/cli/src/data-source.cli.js').then(async (m) => {
                   const ds = m.default;
@@ -785,18 +798,13 @@ jobs:
               echo "ERROR: backend 镜像缺 dist/apps/cli/src/data-source.cli.js（apps/cli 编译产物）—— images 构建链没跑 build:cli"
               exit 1
             fi
-
-            # 记录迁移完成时刻（UTC）：Wait for health after seeding 只扫此后的后端日志，
-            # 避免 schema 变更版本首次启动时「迁移前缺表」的启动 ERROR 把正常部署判红。
+            # 记录迁移完成时刻（UTC），供后续健康等待只扫此后的日志。
             date -u +%Y-%m-%dT%H:%M:%SZ > .health-check-since
-
             echo "=== 部署后 ==="
             docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
             docker inspect --format '{{.Name}} → {{.Config.Image}}' walnut-nginx walnut-frontend walnut-backend
-
             docker image prune -f --filter "until=72h"
-
-            # ---- 健康检查：经 nginx 容器访问前端（--resolve 指到本机，绕过公网/CDN）----
+            # 健康检查：经 nginx 容器访问前端（--resolve 指到本机，绕过公网/CDN）。
             command -v curl >/dev/null || { echo "ERROR: 服务器缺少 curl，无法健康检查"; exit 1; }
             code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve www.walnut-admin.com:443:127.0.0.1 https://www.walnut-admin.com/ -m 10 || true)
             test "$code" = "200" -o "$code" = "301" -o "$code" = "302" || { echo "ERROR: 部署后健康检查失败（HTTP $code）"; exit 1; }
@@ -1192,8 +1200,8 @@ jobs:
           AH="$(curl -sk -D - -o /dev/null --resolve "$API:443:$SERVER_HOST" "https://$API/" -m 12 || true)"
           miss=''
           for n in Strict-Transport-Security X-Content-Type-Options X-Frame-Options Referrer-Policy; do
-            printf '%s\n' "$FH" | grep -qi "^$n:" || miss="$miss front:$n"
-            printf '%s\n' "$AH" | grep -qi "^$n:" || miss="$miss api:$n"
+            grep -qi "^$n:" <<< "$FH" || miss="$miss front:$n"
+            grep -qi "^$n:" <<< "$AH" || miss="$miss api:$n"
           done
           echo "origin 诊断（--resolve …:$SERVER_HOST）"
           echo "  front /  -> $FC"

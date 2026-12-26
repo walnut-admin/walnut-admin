@@ -66,10 +66,18 @@ jobs:
             IMAGE=backend
 
             # workflow_dispatch 的输入不可信：拼进 docker 命令之前先按白名单字符校验。
-            if ! printf '%s' "$SOURCE_IMAGE" | grep -Eq '^[A-Za-z0-9._:/@-]+$'; then
-              echo "ERROR: source_image 含非法字符（只允许 [A-Za-z0-9._:/@-]）"
-              exit 1
-            fi
+            # 用 case 负向字符类而不是 grep 管道校验：后者在 `set -o pipefail` 下会因 grep
+            # 提前退出、printf 收到 SIGPIPE 而被误判为非法（exit 141）；负向字符类也会匹配换行。
+            case "$SOURCE_IMAGE" in
+              '')
+                echo "ERROR: source_image 含非法字符（不能为空；只允许 [A-Za-z0-9._:/@-]）"
+                exit 1
+                ;;
+              *[!A-Za-z0-9._:/@-]*)
+                echo "ERROR: source_image 含非法字符（只允许 [A-Za-z0-9._:/@-]）"
+                exit 1
+                ;;
+            esac
             case "$SOURCE_IMAGE" in
               -*) echo "ERROR: source_image 不能以 - 开头（防被 docker 当成选项）"; exit 1 ;;
             esac
@@ -106,8 +114,10 @@ jobs:
             docker pull "$SOURCE_IMAGE"
 
             echo "==> docker login ${REGISTRY}"
-            # 密码只经 stdin 传给 docker login，不落到命令行参数或日志
-            printf '%s\n' "$TCR_PASSWORD" | docker login "$REGISTRY" -u "$TCR_USERNAME" --password-stdin
+            # 密码只经 stdin（here-string）传给 docker login，不落到命令行参数或日志。
+            # 不用 printf 管道喂 docker login：docker 不读 stdin 时（异常实现/测试桩）printf 会收到 SIGPIPE，
+            # pipefail 会把已成功的登录误判成 exit 141；here-string 不是管道，不受 pipefail 影响。
+            docker login "$REGISTRY" -u "$TCR_USERNAME" --password-stdin <<< "$TCR_PASSWORD"
 
             echo "==> docker tag ${SOURCE_IMAGE} -> ${TARGET_IMAGE}"
             docker tag "$SOURCE_IMAGE" "$TARGET_IMAGE"
