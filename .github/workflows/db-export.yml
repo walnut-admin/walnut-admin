@@ -6,21 +6,28 @@ name: DB Export
 # 把库里的现状导出来 → `db:seed:reshape` 拍平成仓内 seed 形态 → diff → PR。否则下次部署
 # 的 seed 会把线上改动冲掉（收敛语义见 deploy/README.md 的「参考数据注入」）。
 #
-# 产物只作为 **workflow artifact 保留 7 天，绝不挂 GitHub Release**：anonymize=false 时它就是
-# 真实生产数据；脱敏也是有损的，不是发行物。
+# 产物只作为 **workflow artifact 保留 7 天，绝不挂 GitHub Release**。anonymize=false 只是
+# 未脱敏：仍先套 applyPolicy 的 seed 裁剪策略（sys_user 仅保留 visitor/admin 等，其余集合按
+# seed 清单原样），不含整库全部数据；但仍可能含个人数据，按真实生产数据对待。脱敏也是有损的，
+# 不是发行物。
 #
 # 数据通道：在服务器上的 **backend 容器**里执行（与部署时的 seed 通道同一运行体）。连接参数
 # 用容器内已挂载的 /app/env-local/.env.production，**不上传、不落盘任何 env 文件**。
 #
+# 失败清理：开始前清掉服务器宿主旧 out / 工具目录与容器内旧导出目录；Export 的 EXIT trap
+# 无论成败都清容器内临时目录且保留原始退出码；末尾 `if: always()` 的 Cleanup 步骤在 scp 取回
+# 与 artifact 上传之后清理服务器宿主 out 与容器内导出目录（上传完成前不能删 out）。
+#
 # 用法：Actions → DB Export → Run workflow
-#   anonymize（默认 true）：脱敏导出；false = 原样导出生产数据（workflow 会打醒目 WARN）
+#   anonymize（默认 true）：脱敏导出；false = 未脱敏（仍套 seed 裁剪策略，仍可能含个人数据，
+#                          按真实生产数据对待；workflow 会打醒目 WARN）
 #   only：逗号分隔的集合名（如 sys_menu,sys_role），留空 = 仓内 seed 目录的全部集合
 
 on:
   workflow_dispatch:
     inputs:
       anonymize:
-        description: 脱敏导出（false 时产物含真实生产数据）
+        description: 脱敏导出（false 时未脱敏但仍套 seed 裁剪，可能含个人数据，按真实生产数据对待）
         required: false
         type: boolean
         default: true
@@ -45,15 +52,21 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Package export tooling
+        id: package
         env:
           ONLY: ${{ inputs.only }}
         run: |
           set -euo pipefail
           # 输入经 env 传入、不拼进脚本（防注入）；这里只允许表名与逗号，连空格都不放行
           # （appleboy/ssh-action 的 envs 在远端拼 export 语句，带空格/引号的值可能被拆开）
-          if [ -n "$ONLY" ] && ! printf '%s' "$ONLY" | grep -Eq '^[A-Za-z0-9_,]+$'; then
-            echo "::error::only 只允许表名与逗号（例：sys_menu,sys_role），不要空格或引号"
-            exit 1
+          # 用 case 做全串字符检查：grep 按行匹配，含换行的值只要有一行合法就会被放行。
+          if [ -n "$ONLY" ]; then
+            case "$ONLY" in
+              *[!A-Za-z0-9_,]*)
+                echo "::error::only 只允许表名与逗号（例：sys_menu,sys_role），不要空格或引号"
+                exit 1
+                ;;
+            esac
           fi
           mkdir -p export-files/seed-tooling
           cp -r tooling/scripts/bin tooling/scripts/src export-files/seed-tooling/
@@ -63,6 +76,8 @@ jobs:
           printf '{"type":"module"}\n' > export-files/seed-tooling/package.json
           tar -czf export-files/seed-tooling.tar.gz -C export-files/seed-tooling .
           rm -rf export-files/seed-tooling
+          # 只有校验通过的值才写入 step output，供 Summary 展示；不要在别处回显原始 inputs.only。
+          printf 'only=%s\n' "$ONLY" >> "$GITHUB_OUTPUT"
           ls -l export-files
 
       - name: Prepare export directory on server
@@ -73,8 +88,15 @@ jobs:
           password: ${{ secrets.PROD_SERVER_PASSWORD }}
           script: |
             set -e
-            rm -rf /home/ubuntu/walnut-admin/db-export/export-files
-            mkdir -p /home/ubuntu/walnut-admin/db-export
+            HOST_ROOT=/home/ubuntu/walnut-admin/db-export
+            DEPLOY_DIR=/home/ubuntu/walnut-admin/deploy
+            # 开始前先清掉上一次的宿主残留（含 out）与容器内导出目录，避免旧数据被误当本次产物。
+            # 本次失败/取消由末尾 `if: always()` 的 Cleanup 再兜底。
+            rm -rf "$HOST_ROOT/export-files" "$HOST_ROOT/seed-tooling" "$HOST_ROOT/out"
+            mkdir -p "$HOST_ROOT"
+            BID=$(cd "$DEPLOY_DIR" && docker compose ps -q backend)
+            test -n "$BID" || { echo "ERROR: 找不到运行中的 backend 容器，无法清理容器内旧残留"; exit 1; }
+            docker exec -T "$BID" rm -rf /app/seed-tooling /app/db-export
 
       - name: Upload export tooling to server
         uses: appleboy/scp-action@v1.0.0
@@ -90,10 +112,10 @@ jobs:
       - name: Warn when export is not anonymized
         if: inputs.anonymize == false
         run: |
-          echo "::warning::anonymize=false —— 本次导出包含真实生产数据（未脱敏），artifact 仅保留 7 天；下载后请立即处理并按需删除"
+          echo "::warning::anonymize=false —— 本次导出未脱敏，但仍套 seed 裁剪策略（sys_user 仅保留 visitor/admin 等，其余集合按 seed 清单原样），不含整库全部数据；仍可能含个人数据，请按真实生产数据对待。artifact 仅保留 7 天，下载后请立即处理并按需删除"
           {
             echo ""
-            echo "> **WARN**：本次导出**未脱敏**，artifact 含真实生产数据，仅保留 7 天。"
+            echo "> **WARN**：本次导出**未脱敏**，但仍套用 seed 裁剪策略（\`sys_user\` 仅保留 \`visitor\`/\`admin\` 等，其余集合按 seed 清单原样），**不含整库全部数据**；仍可能含个人数据，请按真实生产数据对待。artifact 仅保留 7 天。"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Export on server
@@ -109,7 +131,9 @@ jobs:
           envs: ANONYMIZE,ONLY
           script: |
             set -e
-            cd /home/ubuntu/walnut-admin/db-export
+            HOST_ROOT=/home/ubuntu/walnut-admin/db-export
+            DEPLOY_DIR=/home/ubuntu/walnut-admin/deploy
+            cd "$HOST_ROOT"
 
             # 每次从干净目录开始，避免上一次 --only 的残留文件混进本次产物
             rm -rf seed-tooling out
@@ -119,13 +143,31 @@ jobs:
             test -d seed-tooling/seed-ref || { echo "ERROR: 工具包里没有 seed-ref/"; exit 1; }
 
             # 在部署目录里用 compose 找 backend（与 seed 步骤同一口径）
-            cd /home/ubuntu/walnut-admin/deploy
+            cd "$DEPLOY_DIR"
             BID=$(docker compose ps -q backend)
             test -n "$BID" || { echo "ERROR: 找不到 backend 容器（服务没起来？）"; exit 1; }
 
+            # 容器内临时目录必须跟随本次步骤退出清理（成功或失败）：导出中途失败时
+            # /app/db-export 可能已有部分真实数据，/app/seed-tooling 也是本次拷入的。
+            # trap 只清容器内目录，绝不动宿主 out（后面 scp / artifact 上传还要用）；
+            # 宿主 out 的失败兜底由末尾 `if: always()` 的 Cleanup 完成。
+            # trap 保留原始退出码，清理重试失败也只告警，不掩盖导出/拷贝的原始失败。
+            cleanup_container() {
+              docker exec -T "$BID" rm -rf /app/seed-tooling /app/db-export
+            }
+            cleanup_on_exit() {
+              rc=$?
+              trap - EXIT
+              if ! cleanup_container; then
+                echo "WARN: 清理容器内导出目录失败，请手工删除 backend 容器内 /app/seed-tooling 与 /app/db-export"
+              fi
+              exit "$rc"
+            }
+            trap cleanup_on_exit EXIT
+
             # 工具链拷进 /app（Node 按导入文件位置向上找 node_modules，放 /tmp 会找不到 pg）
             docker exec -T "$BID" rm -rf /app/seed-tooling /app/db-export
-            docker cp /home/ubuntu/walnut-admin/db-export/seed-tooling/. "$BID":/app/seed-tooling/
+            docker cp "$HOST_ROOT/seed-tooling/." "$BID":/app/seed-tooling/
 
             set -- node /app/seed-tooling/bin/db-export-pg.ts \
               --seed-dir /app/seed-tooling/seed-ref \
@@ -134,7 +176,7 @@ jobs:
             if [ "$ANONYMIZE" = "true" ]; then
               set -- "$@" --anonymize
             else
-              echo "WARN anonymize=false：本次导出的是真实生产数据（未脱敏）"
+              echo "WARN anonymize=false：未脱敏但仍套 seed 裁剪策略（sys_user 仅保留 visitor/admin 等，其余集合按 seed 清单原样），不含整库全部数据；仍可能含个人数据，按真实生产数据对待"
             fi
             if [ -n "$ONLY" ]; then set -- "$@" --only "$ONLY"; fi
 
@@ -142,15 +184,16 @@ jobs:
             docker exec -T "$BID" "$@"
 
             # 产物先落到服务器目录，随后由 runner 用 scp 取回；容器内临时目录立即清理
-            OUT=/home/ubuntu/walnut-admin/db-export/out
+            OUT="$HOST_ROOT/out"
             rm -rf "$OUT"
             mkdir -p "$OUT"
             docker cp "$BID":/app/db-export/. "$OUT/"
-            docker exec -T "$BID" rm -rf /app/seed-tooling /app/db-export
+            cleanup_container
             echo "导出文件："
             ls -l "$OUT"
 
       - name: Download export from server
+        id: download
         env:
           SSHPASS: ${{ secrets.PROD_SERVER_PASSWORD }}
           SUSER: ${{ secrets.PROD_SERVER_USERNAME }}
@@ -165,13 +208,12 @@ jobs:
             "$SUSER@$SHOST:/home/ubuntu/walnut-admin/db-export/out" db-export/
           test -n "$(ls -A db-export/out)" || { echo "::error::取回的导出目录为空"; exit 1; }
           ls -l db-export/out
-          # 产物已到 runner，服务器上不再保留（真实数据少留一份）。清理失败只告警，
-          # 不能让它把后面的 artifact 上传挡掉。
-          sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-            "$SUSER@$SHOST" 'rm -rf /home/ubuntu/walnut-admin/db-export/out' \
-            || echo "::warning::服务器上的导出目录清理失败（不影响已取回的产物，请手工删除 /home/ubuntu/walnut-admin/db-export/out）"
+          # 不在这一步删除服务器 out：取回后还要上传 artifact；服务器清理统一由后面的
+          # `Cleanup server export data`（if: always()）在 artifact 上传之后执行。
+          # 该步骤失败时，后面的 always Cleanup 仍会删除服务器残留。
 
       - name: Upload artifact (never a release asset)
+        id: upload
         uses: actions/upload-artifact@v7
         with:
           name: db-export-${{ github.run_id }}
@@ -179,23 +221,125 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # 必须排在 scp 取回与 artifact 上传之后：到这时才允许删除服务器宿主 out。
+      # 独立步骤 + always()：Download/Export 中途失败时也会执行；没有 continue-on-error，
+      # 清理失败会明确报错并显示在 Summary，不会静默成功，也不会替换前面失败步骤的结论。
+      - name: Cleanup server export data
+        id: cleanup
+        if: always()
+        uses: appleboy/ssh-action@v1.2.5
+        with:
+          host: ${{ secrets.PROD_SERVER_HOST }}
+          username: ${{ secrets.PROD_SERVER_USERNAME }}
+          password: ${{ secrets.PROD_SERVER_PASSWORD }}
+          script: |
+            HOST_ROOT=/home/ubuntu/walnut-admin/db-export
+            DEPLOY_DIR=/home/ubuntu/walnut-admin/deploy
+            status=0
+            # 清理宿主上的导出产物与临时工具/seed 清单；rm 失败也继续尝试清理容器。
+            rm -rf "$HOST_ROOT/out" "$HOST_ROOT/seed-tooling" "$HOST_ROOT/export-files" || {
+              echo "WARN: 清理宿主导出目录失败：$HOST_ROOT"
+              status=1
+            }
+            if [ -d "$DEPLOY_DIR" ]; then
+              if BID=$(cd "$DEPLOY_DIR" && docker compose ps -q backend); then :; else
+                echo "WARN: docker compose ps 失败，无法清理 backend 容器内导出目录"
+                status=1
+                BID=""
+              fi
+              if [ -n "$BID" ]; then
+                docker exec -T "$BID" rm -rf /app/seed-tooling /app/db-export || {
+                  echo "WARN: 清理 backend 容器内导出目录失败：$BID"
+                  status=1
+                }
+              else
+                echo "WARN: 找不到运行中的 backend 容器，无法清理容器内导出目录"
+                status=1
+              fi
+            else
+              echo "WARN: 找不到 $DEPLOY_DIR，无法清理 backend 容器内导出目录"
+              status=1
+            fi
+            if [ "$status" -ne 0 ]; then
+              echo "ERROR: 服务器清理不完整，请手工删除 $HOST_ROOT/out 及 backend 容器内 /app/seed-tooling、/app/db-export"
+            fi
+            exit "$status"
+
       - name: Summary
         if: always()
         env:
           ANONYMIZE: ${{ inputs.anonymize }}
-          ONLY: ${{ inputs.only }}
+          PACKAGE_OUTCOME: ${{ steps.package.outcome }}
+          VALIDATED_ONLY: ${{ steps.package.outputs.only }}
+          DOWNLOAD_OUTCOME: ${{ steps.download.outcome }}
+          UPLOAD_OUTCOME: ${{ steps.upload.outcome }}
+          CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
         run: |
+          set -u
+          # only 只回显 Package 步骤校验成功后输出的值，绝不读取原始 inputs.only；
+          # 这里再按同一字符集校验一次，异常值只显示占位，不进入 Markdown。
+          only_display=''
+          only_safe=false
+          if [ "$PACKAGE_OUTCOME" = "success" ]; then
+            if [ -z "$VALIDATED_ONLY" ]; then
+              only_display='（全部）'
+              only_safe=true
+            else
+              case "$VALIDATED_ONLY" in
+                *[!A-Za-z0-9_,]*) : ;;
+                *)
+                  only_display="$VALIDATED_ONLY"
+                  only_safe=true
+                  ;;
+              esac
+            fi
+          fi
+
+          case "$ANONYMIZE" in
+            true) anonymize_display=true ;;
+            *) anonymize_display=false ;;
+          esac
+
+          normalize_outcome() {
+            case "$1" in
+              success|failure|cancelled|skipped) printf '%s' "$1" ;;
+              *) printf 'unknown' ;;
+            esac
+          }
+          download_outcome=$(normalize_outcome "${DOWNLOAD_OUTCOME:-}")
+          upload_outcome=$(normalize_outcome "${UPLOAD_OUTCOME:-}")
+          cleanup_outcome=$(normalize_outcome "${CLEANUP_OUTCOME:-}")
+
           {
             echo "## 线上数据库导出"
             echo ""
             echo "| 项 | 值 |"
             echo "| --- | --- |"
-            echo "| 脱敏 | \`${ANONYMIZE}\` |"
-            echo "| only | \`${ONLY:-（全部）}\` |"
-            echo "| 产物 | workflow artifact \`db-export-${{ github.run_id }}\`，保留 7 天 |"
+            echo "| 脱敏 | \`${anonymize_display}\` |"
+            if [ "$only_safe" = true ]; then
+              echo "| only | \`${only_display}\` |"
+            else
+              echo "| only | （未展示：输入未通过校验或打包未成功） |"
+            fi
+            if [ "$upload_outcome" = "success" ]; then
+              echo "| 产物 | **可用**：workflow artifact \`db-export-${{ github.run_id }}\` 已上传，保留 7 天 |"
+            else
+              echo "| 产物 | **不可用**：没有已上传的 artifact（下载步骤：\`${download_outcome}\`；上传步骤：\`${upload_outcome}\`） |"
+            fi
+            case "$cleanup_outcome" in
+              success)
+                echo "| 服务器清理 | 已清理宿主 \`out\` / \`seed-tooling\` / \`export-files\` 与 backend 容器内 \`/app/seed-tooling\`、\`/app/db-export\` |"
+                ;;
+              skipped)
+                echo "| 服务器清理 | **未执行**：请手工删除宿主 \`/home/ubuntu/walnut-admin/db-export/out\` 与 backend 容器内 \`/app/seed-tooling\`、\`/app/db-export\` |"
+                ;;
+              *)
+                echo "| 服务器清理 | **失败**（\`${cleanup_outcome}\`）：服务器可能仍残留导出数据，请手工删除宿主 \`/home/ubuntu/walnut-admin/db-export/out\` 与 backend 容器内 \`/app/seed-tooling\`、\`/app/db-export\` |"
+                ;;
+            esac
             echo "| Release | **未挂载**（数据类产物不进 GitHub Release） |"
             echo ""
-            if [ "$ANONYMIZE" != "true" ]; then
-              echo "> **WARN**：未脱敏产物含真实生产数据，下载后请立即妥善处理并按需删除。"
+            if [ "$anonymize_display" != "true" ]; then
+              echo "> **WARN**：本次导出**未脱敏**，但仍套用 seed 裁剪策略（\`sys_user\` 仅保留 \`visitor\`/\`admin\` 等，其余集合按 seed 清单原样），**不含整库全部数据**；仍可能含个人数据，请按真实生产数据对待。artifact 仅保留 7 天，下载后请立即妥善处理并按需删除。"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

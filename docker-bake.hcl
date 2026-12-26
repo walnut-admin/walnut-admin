@@ -18,9 +18,10 @@
 #   REGISTRY=... NS=... TAG=v1.2.3 pnpm walnut images:push # 构建并推送（CI 用法）
 #   pnpm walnut images:print                              # 只打印解析结果，不构建
 #
-# nginx 单独用 docker build 处理（见 release.yml）：frontend 的 FROM 依赖 nginx:${TAG}
-# 已存在于 registry（或本地镜像），所以先构建/推送 nginx，再用 bake 构建 backend+frontend ——
-# 顺序确定，不依赖 bake 的 target 间隐式依赖。
+# nginx 也走同一个 bake 文件里的独立 `nginx` target：release.yml 用 docker/bake-action
+# （targets=nginx + load）构建并载入本地，再由带超时重试的 docker push 推送两个 tag；
+# frontend 的 FROM 依赖 nginx:${TAG} 已存在于 registry，所以先推送 nginx，再用 bake 构建
+# backend+frontend —— 顺序确定，不依赖 bake 的 target 间隐式依赖。
 
 variable "REGISTRY" {
   default = "ccr.ccs.tencentyun.com"
@@ -59,7 +60,8 @@ variable "FRONTEND_DOCKERFILE" {
   default = "Dockerfile"
 }
 
-# CI 里的默认组：nginx 已由前一步构建推送，这里只并行构建两个应用镜像
+# CI 里的默认组：nginx 已由前面的 bake target（targets=nginx + load）与带超时重试的
+# docker push 构建推送（见 release.yml），这里只并行构建两个应用镜像
 group "default" {
   targets = ["backend", "frontend"]
 }

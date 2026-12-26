@@ -11,6 +11,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { parse as parseYaml } from 'yaml'
 
 import { COMMANDS, KEPT_ROOT_SCRIPTS, resolveCommandArgv } from '../../lib/commands.ts'
 import { PREPUSH_GATES } from '../prepush.ts'
@@ -267,7 +268,32 @@ function batteryArgvHeads(): string[] {
   )
 }
 
-const ciText = workflows.map((f) => read(path.join(WORKFLOW_DIR, f))).join('\n')
+interface WorkflowDoc {
+  on?: unknown
+  jobs?: Record<string, { steps?: { name?: string; run?: string }[] }>
+}
+
+function workflowDoc(file: string): WorkflowDoc {
+  return (parseYaml(read(path.join(WORKFLOW_DIR, file))) ?? {}) as WorkflowDoc
+}
+
+/**
+ * 只看顶层 `on` 里真正声明的触发事件（用仓库已有的 yaml 解析器，不搜正文）：
+ * 注释里提到 pull_request、或 tag-only workflow 里的同一条命令，都不算 PR 触发面。
+ */
+function isTriggeredByPullRequest(file: string): boolean {
+  const on = workflowDoc(file).on
+  if (typeof on === 'string') return on === 'pull_request'
+  if (Array.isArray(on)) return on.includes('pull_request')
+  return typeof on === 'object' && on !== null && 'pull_request' in on
+}
+
+const pullRequestWorkflows = workflows.filter(isTriggeredByPullRequest)
+/**
+ * 只看 PR 触发的 workflow：`release.yml` 是 tag-only，它里面的 `pnpm walnut lint:cycles`
+ * 曾让「cycles 有 CI 覆盖」的断言假通过（I-07）。别再把全部 workflow 拼成一份文本。
+ */
+const prCiText = pullRequestWorkflows.map((f) => read(path.join(WORKFLOW_DIR, f))).join('\n')
 const batteryText = read(path.join('tooling/release/src/release/steps.ts'))
 
 describe('workflow 的 run: 不得引用不存在的可执行名字', () => {
@@ -342,10 +368,10 @@ const CI_EXEMPT: Record<string, string> = {
 
 const BATTERY_EXEMPT: Record<string, string> = {
   // 发版电池在 `tooling/release/src/release/steps.ts`（@walnut/release 维护，不在本仓门禁脚本的
-  // 改动面内）。cycles 的触发面仍有两处：prepush 每次推送前跑，release.yml 的 verify job 在打
-  // tag 后、镜像构建前再跑一次（比本地电池更不依赖人）。
+  // 改动面内）。cycles 的触发面有三处：prepush、PR 的 ci.yml quality，以及 release.yml 的 verify
+  // job（tag 后、镜像构建前）；本表判的是发版电池，仍豁免。
   cycles:
-    '发版电池由 @walnut/release 维护；cycles 在 prepush 与 release.yml 的 verify job 都有触发面',
+    '发版电池由 @walnut/release 维护；cycles 在 prepush、PR 的 ci.yml quality 与 release.yml verify 都有触发面',
   // contract:diff 依赖外部 oasdiff 二进制（或 docker daemon），发版机不保证可用；而 CI 的
   // openapi job 每次装 oasdiff 后跑同一条命令 —— 权威触发面在 CI（那里必跑、缺失即红）。
   // 本地 prepush 仍按可用性跑（无工具时退 3 显示「跳过未验证」）。
@@ -353,12 +379,15 @@ const BATTERY_EXEMPT: Record<string, string> = {
     'CI 的 openapi job 装 oasdiff 后跑同一条命令（权威触发面）；发版机不保证有 oasdiff / docker',
 }
 
-/** 某段门禁在 CI 文本里有没有触发面：`pnpm <name>`、`pnpm run <name>` 或 `pnpm walnut <name>` */
+/**
+ * 某段门禁在 **PR 触发的 workflow** 里有没有触发面：`pnpm <name>`、`pnpm run <name>` 或
+ * `pnpm walnut <name>`。只看 `pull_request` 触发的文件 —— tag-only 的 release.yml 不能充数。
+ */
 function coveredInCi(name: string): boolean {
   return (
-    ciText.includes(`pnpm ${name}`) ||
-    ciText.includes(`pnpm run ${name}`) ||
-    ciText.includes(`pnpm walnut ${name}`)
+    prCiText.includes(`pnpm ${name}`) ||
+    prCiText.includes(`pnpm run ${name}`) ||
+    prCiText.includes(`pnpm walnut ${name}`)
   )
 }
 
@@ -370,7 +399,9 @@ describe('每一段 prepush 门禁都必须有 CI 与发版电池的触发面', 
       const script = g.argv[0] === 'exec' ? g.argv[3] : g.argv[0]
       if (script === undefined || g.id in CI_EXEMPT) continue
       if (!coveredInCi(script))
-        missing.push(`${g.id}（可执行名字 \`${script}\`）不在任何 workflow 里 —— 它现在只有本地守`)
+        missing.push(
+          `${g.id}（可执行名字 \`${script}\`）不在任何 PR 触发的 workflow 里 —— 它现在只有本地守`,
+        )
     }
     expect(missing).toEqual([])
   })
@@ -379,7 +410,9 @@ describe('每一段 prepush 门禁都必须有 CI 与发版电池的触发面', 
     expect(coveredInCi('definitely-not-a-gate')).toBe(false)
   })
 
-  it('发版电池是 prepush 的超集（发版面比 CI 面更宽是本仓刻意的口径）', () => {
+  it('发版电池覆盖 prepush 门禁（豁免项除外；两者各自覆盖，并非互为超集）', () => {
+    // 单向检查：除 BATTERY_EXEMPT 外，每段 prepush 门禁的可执行名字都出现在发版电池里；
+    // 这不代表 prepush 与发版电池互为超集——两边各有独立编排与豁免项。
     const missing: string[] = []
     for (const g of PREPUSH_GATES) {
       const script = g.argv[0] === 'exec' ? g.argv[3] : g.argv[0]
@@ -404,6 +437,31 @@ describe('每一段 prepush 门禁都必须有 CI 与发版电池的触发面', 
       const script = g.argv[0] === 'exec' ? g.argv[3] : g.argv[0]
       expect(script, `${g.id} 的 argv 解析不出可执行名字：${g.argv.join(' ')}`).toBeTruthy()
     }
+  })
+})
+
+describe('前端循环依赖（cycles）必须由 PR 触发的 ci.yml quality 覆盖', () => {
+  it('ci.yml 由 pull_request 触发（tag-only / 手动 workflow 不算）', () => {
+    expect(isTriggeredByPullRequest('ci.yml')).toBe(true)
+    expect(pullRequestWorkflows).toContain('ci.yml')
+  })
+
+  it('quality job 里有独立的 `pnpm walnut lint:cycles` step，不靠注释或别的 workflow', () => {
+    const steps = workflowDoc('ci.yml').jobs?.quality?.steps
+    expect(steps, 'ci.yml 的 quality job 应当有 steps').toBeDefined()
+    const cyclesSteps = (steps ?? []).filter(
+      (step) => typeof step.run === 'string' && step.run.trim() === 'pnpm walnut lint:cycles',
+    )
+    expect(
+      cyclesSteps,
+      'quality 里应当有且只有一条独立执行 `pnpm walnut lint:cycles` 的 step',
+    ).toHaveLength(1)
+    expect(cyclesSteps[0]?.name, 'cycles step 应当有清晰的名字（不是内联脚本）').toBeTruthy()
+  })
+
+  it('负对照：tag-only 的 release.yml 不算 PR 覆盖', () => {
+    expect(isTriggeredByPullRequest('release.yml')).toBe(false)
+    expect(pullRequestWorkflows).not.toContain('release.yml')
   })
 })
 

@@ -35,7 +35,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -76,6 +76,13 @@ jobs:
       # 成本实测不是瓶颈：与同 job 的其它段并行，耗时远低于 job 超时。
       - name: Circular dependency check (madge)
         run: pnpm walnut madge:check
+
+      # 前端是另一张图：madge 不认无 baseUrl 的 paths、不认 `.vue` 的 script 块、也不展开
+      # `import.meta.glob`（已实证）⇒ 后端 madge 绿不代表前端无环。check-cycles 用 TS 解析器
+      # 单独建图，只对运行时 value 静态边判红（type-only / lazy 不判红）。
+      # 此前只有 prepush 与 tag 后的 release verify 看得见，PR 的 quality 漏了这道闸（I-07）。
+      - name: Circular dependency check (frontend, check-cycles)
+        run: pnpm walnut lint:cycles
 
       # ── turbo 本地缓存（跨 run 持久化）──────────────────────────────────────────
       # 缓存路径是**整个 `.turbo/cache`** ⇒ 缓存的是「**这条 job 里 turbo 跑过的一切**」，
@@ -328,7 +335,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -360,7 +367,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -472,7 +479,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -643,7 +650,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -711,7 +718,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -784,7 +791,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
 
       - name: Compute affected E2E plan (advisory)
         working-directory: apps/e2e

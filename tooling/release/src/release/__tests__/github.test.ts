@@ -357,7 +357,7 @@ describe('listCheckRunsForRef —— 分页', () => {
           total_count: 3,
           check_runs: [
             {
-              name: 'Dependency review (fail on high)',
+              name: 'Dependency review (advisory)',
               status: 'completed',
               conclusion: 'success',
             },
@@ -380,7 +380,7 @@ describe('listCheckRunsForRef —— 分页', () => {
           conclusion: null,
         },
         {
-          name: 'Dependency review (fail on high)',
+          name: 'Dependency review (advisory)',
           status: 'completed',
           conclusion: 'success',
         },
@@ -401,7 +401,7 @@ describe('listCheckRunsForRef —— 分页', () => {
           total_count: 1,
           check_runs: [
             {
-              name: 'Dependency review (fail on high)',
+              name: 'Dependency review (advisory)',
               status: 'completed',
               conclusion: 'success',
             },

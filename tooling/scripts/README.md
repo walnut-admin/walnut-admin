@@ -70,7 +70,7 @@
 | 门禁本体 + bin 登记 | `src/ci/check-*.ts` + `bin/*.ts` + 本包 `package.json` 的 `bin` 映射             | `pnpm walnut <id>` 报 command not found                             |
 | **命令表**          | `src/lib/commands.ts` 的一项（id / 分组 / label / why / `['exec', 'walnut-*']`） | `pnpm walnut <id>` 不存在；`gate-wiring.test.ts` 会把它报成孤儿 bin |
 | 推送前门禁表        | `src/ci/prepush.ts` 的段（首词写命令表 id）                                      | `prepush.test.ts` 的整表断言红                                      |
-| 发版电池            | `tooling/release/src/release/steps.ts`                                           | `gate-wiring.test.ts`「发版电池是 prepush 的超集」红                |
+| 发版电池            | `tooling/release/src/release/steps.ts`                                           | `gate-wiring.test.ts` 的 prepush 门禁触发面断言红（显式豁免除外）   |
 | CI 触发面           | `.github/workflows/*.yml` 里真跑一步（**入口形态**：`run: pnpm walnut <id>`）    | `gate-wiring.test.ts`「没有『只有本地守』的门禁」红                 |
 | 文档                | `apps/docs/.../monorepo/release.md` 的电池表                                     | `steps.test.ts`「电池表与 RELEASE_BATTERY 逐字对账」红              |
 

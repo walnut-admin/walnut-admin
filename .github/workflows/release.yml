@@ -52,9 +52,52 @@ env:
   IMAGE_STAGE: build/image
 
 jobs:
+  # ---------- 0. 触发守卫（唯一没有 needs 的作业）----------
+  # 手动补跑时 GitHub 只要求选 ref，不会替你确认它是不是发布 tag。误选分支时
+  # github.ref_name 是分支名，TAG 会被一路带进镜像构建 / 推送 / Release / 部署。
+  # 因此用独立 guard 作业把关：它失败后，所有依赖它的作业（以及 needs 链上的下游）
+  # 都会被 GitHub 跳过，不会进入任何构建、发布或部署。tag 推送同样过这道格式校验。
+  # 发布 tag 口径与 tooling/release 一致：v${version}，version 为纯 X.Y.Z
+  # （nextVersion 对带 prerelease / build 元数据的版本显式返回 null，工具不会生成那种 tag）。
+  # 除了 ref 类型与 tag 形态，还要核对 tag 等于 fixed 组真源 apps/admin/package.json 的版本：
+  # 手动 / 错推的合法形态 tag 若与当前版本不一致，同样不应进入构建、Release 或部署。
+  guard:
+    name: Release tag guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Require vX.Y.Z release tag and matching version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ]; then
+            printf '::error::Release 只能由发布 tag 触发：当前 ref_type=%s，ref=%s。请重新运行 workflow_dispatch，并在 "Use workflow from" 选择 vX.Y.Z 发布 tag（不是分支）。\n' "$REF_TYPE" "$RELEASE_TAG"
+            exit 1
+          fi
+          # 整个字符串匹配（[[ =~ ]] 的 $ 只认字符串末尾）：不能按行 grep，否则多行输入
+          # 只要有一行是 vX.Y.Z 就能混过去。tag 名本身不允许换行，这里只是不依赖上游保证。
+          tag_regex='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ ! "$RELEASE_TAG" =~ $tag_regex ]]; then
+            printf '::error::Release tag %s 不是合法发布版本（只接受 vX.Y.Z，如 v0.4.1；不接受分支名或 prerelease/build 后缀）。请对正确的发布 tag 重新运行。\n' "$RELEASE_TAG"
+            exit 1
+          fi
+          # 版本真源与 tooling/release 一致：apps/admin/package.json（fixed 组版本）。
+          # 根 package.json 的 0.0.1 不是发布版本，不能拿来做 tag / 资产名口径。
+          version=$(node -p "require('./apps/admin/package.json').version")
+          if [ "v${version}" != "${RELEASE_TAG}" ]; then
+            printf '::error::Release tag %s 与 apps/admin/package.json 的版本 v%s 不一致：发布 tag 必须等于 v%s（fixed 组真源）。请选择正确的发布 tag 重新运行。\n' "$RELEASE_TAG" "$version" "$version"
+            exit 1
+          fi
+          printf 'Release tag 校验通过：%s（apps/admin/package.json v%s）\n' "$RELEASE_TAG" "$version"
+
   # ---------- 1. 质量门禁（发布是低频动作，跑全量而不是 affected，用时间换"不漏跑"）----------
   verify:
     name: Quality gates
+    needs: guard
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -66,7 +109,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -103,6 +146,7 @@ jobs:
   # ---------- 2. 构建并推送镜像（与 verify 并行；部署必须等两者都成功）----------
   images:
     name: Build & push images
+    needs: guard
     runs-on: ubuntu-latest
     # 60 分钟上限：镜像推送已改为本地构建 + 每镜像 2 次 × 15 分钟超时重试（见下面的 push 步骤），
     # 单次 push 卡住最多占用 30 分钟而不是以前的一小时。上游构建/安装/裁剪本身是分钟级；
@@ -117,6 +161,10 @@ jobs:
       # 跨境仍传不动新 base layer 时，先用 warm-registry-base.yml 在服务器侧预暖（见 deploy/README.md）。
       PUSH_TIMEOUT: 15m
       PUSH_ATTEMPTS: 2
+      # digest 采集在 push 后最多重试 3 次（每次间隔 5s）：registry 偶发延迟时自愈；仍拿不到
+      # 合法 sha256 就记为 n/a，由后续 Verify image digests 在成功路径 fail-closed。
+      DIGEST_ATTEMPTS: 3
+      DIGEST_RETRY_SECONDS: 5
     steps:
       - uses: actions/checkout@v7
 
@@ -124,7 +172,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -399,6 +447,34 @@ jobs:
         if: always()
         run: |
           set -uo pipefail
+          ATTEMPTS="${DIGEST_ATTEMPTS:-3}"
+          RETRY_SECONDS="${DIGEST_RETRY_SECONDS:-5}"
+          digest_regex='^sha256:[0-9a-f]{64}$'
+
+          # 每个镜像最多尝试 ATTEMPTS 次；只有完整匹配 sha256:<64 hex> 才算取得，其余一律回到
+          # n/a。这里只负责诊断采集，不因拿不到 digest 而退出：失败路径不能让本步骤覆盖原始错误。
+          fetch_digest() {
+            local ref="$1"
+            local attempt=1
+            local candidate=''
+            while [ "$attempt" -le "$ATTEMPTS" ]; do
+              candidate=$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}' 2>/dev/null || true)
+              candidate=$(printf '%s' "$candidate" | tr -d '[:space:]')
+              if [[ "$candidate" =~ $digest_regex ]]; then
+                printf '%s\n' "$candidate"
+                return 0
+              fi
+              if [ "$attempt" -lt "$ATTEMPTS" ]; then
+                printf '::warning::%s 的 digest 尚未就绪（attempt %s/%s，got=%q），%s 后重试\n' "$ref" "$attempt" "$ATTEMPTS" "$candidate" "$RETRY_SECONDS" >&2
+                sleep "$RETRY_SECONDS"
+              else
+                printf '::warning::%s 的 digest 在 %s 次尝试后仍不可用（got=%q），记为 n/a\n' "$ref" "$ATTEMPTS" "$candidate" >&2
+              fi
+              attempt=$((attempt + 1))
+            done
+            printf 'n/a\n'
+          }
+
           {
             echo "## 时序（tag: \`${TAG}\`）"
             echo ""
@@ -421,10 +497,6 @@ jobs:
             echo "| 镜像 | digest |"
             echo "| --- | --- |"
           } >> "$GITHUB_STEP_SUMMARY"
-          for img in nginx backend frontend; do
-            d=$(docker buildx imagetools inspect "$REGISTRY/$IMAGE_NS/$img:$TAG" --format '{{.Manifest.Digest}}' 2>/dev/null || echo 'n/a')
-            echo "| ${img} | \`${d}\` |" >> "$GITHUB_STEP_SUMMARY"
-          done
 
           # digests.json：把三个镜像**当时**的 digest 落成文件，随 Release 一起发布。
           #
@@ -432,14 +504,17 @@ jobs:
           # 那个 tag 当时指向什么 —— tag 被重打、镜像被重建，线上就换了东西，而日志里看不出来。
           # 有了这份清单，部署侧就能**按 digest 核对**（下一轮接的就是这一步），回滚也有了精确目标。
           #
-          # 注意 `n/a`：拿不到 digest 时不写假值 —— 部署侧看到 n/a 会明确报"该镜像没有 digest 记录"。
+          # 失败路径（bake / push 等前序步骤失败）仍把 n/a 写进摘要与 digests.json 作为诊断，后续
+          # Verify 步骤用默认 success() 跳过、不覆盖原始错误；成功路径由 Verify 严格校验三个值必须
+          # 是真实 sha256 digest，任一 n/a / 空 / 缺失都会让 images job 失败，release / deploy 不会继续。
           {
             echo "{"
             echo "  \"tag\": \"${TAG}\","
             echo "  \"registry\": \"${REGISTRY}/${IMAGE_NS}\","
             first=1
             for img in nginx backend frontend; do
-              d=$(docker buildx imagetools inspect "$REGISTRY/$IMAGE_NS/$img:$TAG" --format '{{.Manifest.Digest}}' 2>/dev/null || echo 'n/a')
+              d=$(fetch_digest "$REGISTRY/$IMAGE_NS/$img:$TAG")
+              echo "| ${img} | \`${d}\` |" >> "$GITHUB_STEP_SUMMARY"
               [ "$first" -eq 1 ] || echo ","
               first=0
               printf '  "%s": "%s"' "$img" "$d"
@@ -459,6 +534,31 @@ jobs:
           name: digests
           path: digests.json
           if-no-files-found: error
+
+      # 成功路径的 fail-closed 闸：不带 if ⇒ GitHub 默认 success()，只有 bake / 三镜像 push /
+      # Image digests / Upload digests 全部成功后才运行。失败路径这里被跳过，原始错误不被覆盖。
+      # 只读 digests.json 校验（不再查询 registry），严格拒绝 n/a、空串、缺失或非 sha256:<64 hex>。
+      - name: Verify image digests
+        run: |
+          set -euo pipefail
+          node --input-type=commonjs - <<'NODE'
+          const fs = require('node:fs')
+          const images = ['nginx', 'backend', 'frontend']
+          let doc
+          try {
+            doc = JSON.parse(fs.readFileSync('digests.json', 'utf8'))
+          } catch (error) {
+            console.log(`::error::无法读取 digests.json（${error.message}）：成功路径必须取得三个镜像的真实 digest`)
+            process.exit(1)
+          }
+          const invalid = images.filter((image) => !/^sha256:[0-9a-f]{64}$/.test(String(doc?.[image] ?? '')))
+          if (invalid.length > 0) {
+            const detail = invalid.map((image) => `${image}=${JSON.stringify(doc?.[image] ?? null)}`).join('，')
+            console.log(`::error::成功路径缺少有效镜像 digest（要求 sha256:<64 hex>）：${detail}；拒绝创建 Release 或部署`)
+            process.exit(1)
+          }
+          console.log('三个镜像 digest 校验通过：nginx / backend / frontend')
+          NODE
 
       - name: Build context sizes
         if: always()
@@ -505,14 +605,21 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Pack seed asset
         run: |
           set -euo pipefail
           pnpm install --frozen-lockfile --ignore-scripts
-          VERSION=$(node -p "require('./package.json').version")
+          # seed 资产名必须与发布 tag 同版本：根 package.json.version 恒为 0.0.1（不是 fixed 组
+          # 真源），真源是 apps/admin/package.json —— 与 tooling/release 的 tag 口径一致。
+          # 这里再显式核对一次 tag，防止 guard 被改坏后静默打出错误版本名的资产。
+          VERSION=$(node -p "require('./apps/admin/package.json').version")
+          if [ "v${VERSION}" != "$TAG" ]; then
+            echo "::error::seed 资产版本 v${VERSION} 与发布 tag ${TAG} 不一致：fixed 组真源 apps/admin/package.json 必须与发布 tag 同版本，拒绝打包"
+            exit 1
+          fi
           PACK_DIR=apps/server/db/.pack
           STAGING="$PACK_DIR/staging"
           ASSET="$PACK_DIR/walnut-admin-seed-${VERSION}.tar.gz"
@@ -605,7 +712,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -700,7 +807,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       # Capacitor 9 的 Android 模板按 source/target 21 编译，JDK 17 直接失败

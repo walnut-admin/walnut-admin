@@ -37,13 +37,14 @@ owner: docs
 
 | 章节                                      | 内容                                                                               |
 | ----------------------------------------- | ---------------------------------------------------------------------------------- |
-| [Monorepo 架构与设计](/content/monorepo/) | 仓库全景、工具链、CI/CD、架构待办、文档规范入口                                    |
+| [Monorepo 架构与设计](/content/monorepo/) | 仓库全景、工具链、容器构建深潜、架构待办、文档规范入口                             |
 | [依赖](/content/dependencies/)            | 全仓依赖基座、Oxc / Rolldown 工具链联动、升级验证、依赖安全与版本快照              |
 | [后端](/content/backend/)                 | 架构、DTO、事务、配置、测试、模块设计、[权限与安全](/content/backend/permissions/) |
 | [前端](/content/frontend/introduction)    | 基础配置、功能集成、组件索引                                                       |
 | [共享能力](/content/shared/)              | 设备追踪、Cap.js、请求签名与加密体系、OPAQUE                                       |
 | [流程与错误码](/content/flows/)           | 三套端认证 / 设备流程、错误码目录、行为矩阵、证据                                  |
 | [测试与验证](/content/testing/)           | 测试金字塔、三套端分工、一推一测试、真机验证                                       |
+| [基础设施](/content/infrastructure/)      | CI 门禁与总览、供应链扫描、nightly E2E、发布与部署、运维数据通道                   |
 | [路线图](/content/roadmap/)               | Auth、admin-web、desktop、mobile-app、miniapp、client SDK 的当前方向               |
 | [ADR](/content/adr/)                      | 已生效 / 已否决的关键决策                                                          |
 | [报告与证据](/content/reports/)           | 交付 / 验证 / 审计报告、评审快照                                                   |

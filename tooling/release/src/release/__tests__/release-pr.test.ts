@@ -93,7 +93,7 @@ describe('必需检查列表 —— 与 main 分支保护一致', () => {
       'OpenAPI drift (export + generate)',
       'Auth authorization matrix (DB-backed)',
       'Real server process e2e (dist + HTTP)',
-      'Dependency review (fail on high)',
+      'Dependency review (advisory)',
     ])
   })
 })

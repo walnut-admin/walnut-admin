@@ -61,7 +61,7 @@ pnpm walnut e2e:affected -- --json   # 只打印受影响 project 计划（PR �
 - 清单记录 `profile` / `database` / `dataKey`（数据路径树哈希）/ dump 与 credentials 的 sha；restore 前逐个校验，profile 不匹配、dataKey 变了或数据路径有未提交改动 → 退出码 2，要求 `--rebuild-baseline`。
 - 快照 = 迁移 + seed + 提升 root + CAP 放宽后的**库内数据**；运行时重置（`walnut_app` 口令、Redis 设置缓存、`.auth/credentials.json`）每轮重做，不写入快照。
 - 缓存按 `(profile, dataKey)` 分离：nightly 首跑 miss 时自动全量 prepare + seal，成功后缓存；迁移 / seed 改动后 dataKey 变化必然 miss。
-- 改迁移或 seed 后必须 `pnpm --filter @walnut/e2e e2e -- --rebuild-baseline`；`E2E_SKIP_BASELINE` 已删，不要加回。
+- 改迁移或 seed 后必须 `pnpm --filter @walnut/e2e e2e -- --rebuild-baseline`；`E2E_SKIP_BASELINE=1` 只是本地排查基线用的逃生口（`run.ts` 读取：忽略基线、全量 prepare、不封板），workflow 不再设置它，也不要写进 workflow。
 
 ## 真实协议与 helper
 
@@ -85,6 +85,7 @@ pnpm walnut e2e:affected -- --json   # 只打印受影响 project 计划（PR �
 - 矩阵：`smoke` / `risk` / `network` / `pages` / `journey` + `mobile`；`fail-fast: false`，一个 profile 红不影响其余；`concurrency` 排队不取消在途。
 - 诊断 artifact 严格 5 样（`junit.xml`、`results.json`、脱敏 `backend.log`、`stack.json`、`baseline.manifest.json`）；`redact` 步骤失败则不上传；trace / 截图 / HTML 报告留本机。
 - `e2e:affected` 计划已作为 PR 非阻塞 `e2e-affected` job 写进 job summary（不执行 E2E）；`--json` 路径不 import `env.ts`，CI 里无需 install / build。nightly 另加 `integration` job 跑全量 `test:integration`（本地已首跑 165/165 files、1445 passed / 1 skipped、约 18m21s）。
+- `integration` 缺 `ENV_KEYS` 已 **fail-closed**：`Require ENV_KEYS secret (fail closed)` 步骤输出 `::error::` 并 `exit 1`，`schedule` 与 `workflow_dispatch` 同口径（不会 notice 后仍绿）。
 - 触发状态：`e2e.yml` 的 **GitHub-hosted 定时 / 手动 run 尚未真实触发**；本地已分别跑过 Web E2E 各 project 与全量 `test:integration`（读数见 [集成测试](/content/testing/integration-testing)），不能把本地读数当成夜间 job 首跑。
 
 ## 怎么加一条 E2E

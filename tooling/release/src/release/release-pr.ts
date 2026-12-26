@@ -9,14 +9,18 @@
 import type { GithubCheckRun, GithubCheckRuns, GithubPullRequest } from './github.ts'
 import process from 'node:process'
 
-/** branch protection 在 main 上要求的 6 个 status check（名字 = workflow job 的 name） */
+/**
+ * branch protection 在 main 上要求的 6 个 status check（名字 = workflow job 的 name）。
+ * 改 workflow job name 或这份清单时，__tests__/required-check-names.test.ts 会解析真实
+ * `.github/workflows/*.yml` 校验两边一致——不要只改一边，也不要只改测试期望。
+ */
 export const RELEASE_PR_REQUIRED_CHECKS: readonly string[] = [
   'Lint / Types / Test / Boundaries',
   'Build (server + shared packages, admin if secrets available)',
   'OpenAPI drift (export + generate)',
   'Auth authorization matrix (DB-backed)',
   'Real server process e2e (dist + HTTP)',
-  'Dependency review (fail on high)',
+  'Dependency review (advisory)',
 ]
 
 /** PR 等待默认上限 30 分钟；可用环境变量 `RELEASE_PR_WAIT_TIMEOUT_MS` 覆盖 */
