@@ -2,7 +2,8 @@ name: Warm registry base image
 
 # 基础镜像层预暖（仅手动触发，不随 push / PR / tag 自动跑）。
 #
-# 什么时候用：apps/server/Dockerfile 的 FROM（或其它被 FROM 的基础镜像）换到新镜像时。
+# 什么时候用：apps/server/Dockerfile 的 FROM 换到新镜像时。本 workflow 只把层预置进
+# backend 仓库；其它镜像仓库、其它 Dockerfile 的 FROM 不会被预暖。
 # GitHub hosted runner 跨境向 ccr.ccs.tencentyun.com 上传单个大 blob 实测只有 12-30KB/s
 # （Node 24.24.0 的 51.31MB base layer 15 分钟传不完、重试还会从头来）；而基础层 blob 一旦
 # 已存在于 backend 仓库，后续 release.yml 的 `docker push backend:vX.Y.Z` 就会显示
@@ -14,7 +15,8 @@ name: Warm registry base image
 #
 # 用法：Actions → Warm registry base image → Run workflow
 #   source_image（默认 node:24.24.0-bookworm-slim）：要预暖的基础镜像
-#   target_tag（默认 base-node-24.24.0）：backend 仓库里的预暖 tag（勿与 vX.Y.Z 发布 tag 冲突）
+#   target_tag（默认 base-node-24.24.0）：backend 仓库里的预暖占位 tag，必须以 base- 开头
+#   （专用预暖命名空间）；禁止复用 vX.Y.Z 发布 tag 或 latest / stable 等共享别名
 
 on:
   workflow_dispatch:
@@ -25,7 +27,7 @@ on:
         type: string
         default: node:24.24.0-bookworm-slim
       target_tag:
-        description: backend 仓库里的预暖 tag（如 base-node-24.24.0；勿用发布 tag）
+        description: backend 仓库里的预暖占位 tag：必须以 base- 开头（专用预暖命名空间，如 base-node-24.24.0）；禁止填写 vX.Y.Z 发布 tag 或 latest/stable 等共享别名
         required: true
         type: string
         default: base-node-24.24.0
@@ -71,10 +73,29 @@ jobs:
             case "$SOURCE_IMAGE" in
               -*) echo "ERROR: source_image 不能以 - 开头（防被 docker 当成选项）"; exit 1 ;;
             esac
-            if ! printf '%s' "$TARGET_TAG" | grep -Eq '^[A-Za-z0-9._-]+$'; then
-              echo "ERROR: target_tag 含非法字符（只允许 [A-Za-z0-9._-]）"
-              exit 1
-            fi
+            # target_tag 会被 retag 到 backend 发布镜像仓库，必须限制在专用预暖命名空间，
+            # 不能覆盖 backend:vX.Y.Z 发布 / 回滚镜像或 latest 等共享别名。
+            case "$TARGET_TAG" in
+              v[0-9]*.[0-9]*.[0-9]*|latest|stable)
+                echo "ERROR: target_tag 不得使用发布 tag（vX.Y.Z）或共享别名（latest/stable）：${TARGET_TAG}；请改用 base- 前缀的专用预暖 tag，如 base-node-24.24.0"
+                exit 1
+                ;;
+            esac
+            # 白名单：只接受专用预暖命名空间 base-<name>；base- 后必须以字母或数字开头。
+            # 用 case 模式而不是逐行 grep：负向字符类也会匹配换行，避免多行输入绕过校验。
+            case "$TARGET_TAG" in
+              base-[A-Za-z0-9]*) ;;
+              *)
+                echo "ERROR: target_tag 必须以 base- 开头并带至少一个名称字符（专用预暖命名空间，如 base-node-24.24.0）；不接受发布 tag"
+                exit 1
+                ;;
+            esac
+            case "$TARGET_TAG" in
+              *[!A-Za-z0-9._-]*)
+                echo "ERROR: target_tag 含非法字符（只允许 [A-Za-z0-9._-]）"
+                exit 1
+                ;;
+            esac
             test -n "${TCR_USERNAME:-}" || { echo "ERROR: 缺少 TCR_USERNAME secret"; exit 1; }
             test -n "${TCR_PASSWORD:-}" || { echo "ERROR: 缺少 TCR_PASSWORD secret"; exit 1; }
 

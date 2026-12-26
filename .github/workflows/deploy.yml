@@ -32,7 +32,7 @@ on:
       # 空凭证库）时，才把登录 readiness 门禁从 fail 降级为 warning。正常发版保持 false；
       # 自动 release（workflow_call）不传 → false，永不自动放行。
       allow_auth_bootstrap:
-        description: '仅新库首装/重建：手动确认允许干净空凭证库把登录 readiness 降级为 warning；部署后必须立即补齐凭证并重跑严格 readiness；正常发版保持 false'
+        description: 仅新库首装/重建：手动确认允许干净空凭证库把登录 readiness 降级为 warning；部署后必须立即补齐凭证并重跑严格 readiness；正常发版保持 false
         required: false
         type: boolean
         default: false
@@ -60,7 +60,7 @@ on:
       # `Verify login readiness on server` 降级为 warning；任何有身份 / 有账号的中间态仍严格失败。
       # 部署成功后必须立即补齐 root/developer/admin 凭证与 root 联系身份并以默认 false 重跑。
       allow_auth_bootstrap:
-        description: '仅新库首装/重建：显式允许干净空凭证库把登录 readiness 降级为 warning（部署后必须立即补齐凭证并重跑严格 readiness；正常部署勿勾）'
+        description: 仅新库首装/重建：显式允许干净空凭证库把登录 readiness 降级为 warning（部署后必须立即补齐凭证并重跑严格 readiness；正常部署勿勾）
         required: false
         type: boolean
         default: false
@@ -93,7 +93,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       # pnpm install 只为 pnpm setup-env（@walnut/scripts 的 dotenvx bin）服务，约 30s（store 有缓存）
@@ -117,6 +117,115 @@ jobs:
             fi
           done
           echo "三个镜像均存在：$TAG"
+
+      # ---- 发布资产与 digest 预检（必须在任何会改生产状态的步骤之前）----
+      # 目标 tag 的 Release 必须同时带 digests.json 与 seed 资产；digest 必须非空/n/a 且与
+      # registry 当前 manifest 一致。任一项不满足都在这里失败：还没 Generate/Upload 部署文件，
+      # 更没碰服务器容器与数据库（旧 tag 缺资产时生产保持原样；回滚前提见 deploy/README.md）。
+      - name: Read digests from the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -f digests.json
+          if ! gh release download "$TAG" --pattern digests.json --dir . --clobber; then
+            echo "::error::发布 $TAG 的 Release 缺少 digests.json 资产（旧 tag 或无 digest 记录的 Release 不能在动生产前完成校验）；已中止，生产未改动。请先确认 Release 资产，或按 deploy/README.md 走服务器侧应急兜底"
+            exit 1
+          fi
+          if [ ! -s digests.json ]; then
+            echo "::error::发布 $TAG 的 digests.json 为空；已中止，生产未改动"
+            exit 1
+          fi
+          if ! jq -e 'type == "object"' digests.json >/dev/null 2>&1; then
+            echo "::error::发布 $TAG 的 digests.json 不是合法 JSON 对象；已中止，生产未改动"
+            exit 1
+          fi
+          cat digests.json
+          for img in nginx backend frontend; do
+            value=$(jq -r --arg k "$img" '.[$k] // "n/a"' digests.json)
+            echo "DIGEST_$(echo "$img" | tr '[:lower:]' '[:upper:]')=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Verify registry image digests
+        env:
+          DIGEST_NGINX: ${{ env.DIGEST_NGINX }}
+          DIGEST_BACKEND: ${{ env.DIGEST_BACKEND }}
+          DIGEST_FRONTEND: ${{ env.DIGEST_FRONTEND }}
+        run: |
+          set -euo pipefail
+          fail=0
+          check() {
+            name="$1"; expected="${2:-}"
+            case "$expected" in
+              sha256:*) ;;
+              *)
+                echo "::error::发布 $TAG 的 digests.json 缺少 $name 的有效 digest（当前值 '${expected:-空}'，不接受空/n/a）：拒绝继续部署，生产未改动"
+                fail=1
+                return 0
+                ;;
+            esac
+            actual=$(docker buildx imagetools inspect "$REGISTRY/$IMAGE_NS/$name:$TAG" --format '{{.Manifest.Digest}}' 2>/dev/null | tr -d '\r\n' || true)
+            if [ -z "$actual" ]; then
+              echo "::error::registry 当前取不到 $name:$TAG 的 manifest digest（imagetools inspect 失败）：拒绝继续部署，生产未改动"
+              fail=1
+              return 0
+            fi
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::$name:$TAG 的 registry digest 与发布记录不一致：发布记录 $expected，registry 当前 $actual（tag 被重打/镜像被覆盖）；拒绝继续部署，生产未改动"
+              fail=1
+              return 0
+            fi
+            echo "  ok     $name  $actual"
+          }
+          check nginx "$DIGEST_NGINX"
+          check backend "$DIGEST_BACKEND"
+          check frontend "$DIGEST_FRONTEND"
+          if [ "$fail" -ne 0 ]; then
+            echo "ERROR: 上线前 registry digest 校验失败（生产尚未改动）；修复发布产物后重新触发 Deploy"
+            exit 1
+          fi
+          echo "上线前 registry digest 与发布记录一致（nginx/backend/frontend）"
+
+      # seed 资产也先确认并上传到服务器固定路径（deploy/seed-asset/），后续 Seed 步骤直接读取；
+      # 上传发生在 Generate / Upload env / Deploy on server 之前，此时容器与数据库都未改动。
+      - name: Download seed asset from the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -rf seed-asset
+          mkdir -p seed-asset
+          if ! gh release download "$TAG" --pattern 'walnut-admin-seed-*.tar.gz' --dir seed-asset; then
+            echo "::error::发布 $TAG 的 Release 缺少 seed 资产（walnut-admin-seed-*.tar.gz）；已中止，生产未改动。回滚旧 tag 需先确认 Release 带该资产，或按 deploy/README.md 走服务器侧应急兜底"
+            exit 1
+          fi
+          count="$(find seed-asset -maxdepth 1 -type f -name 'walnut-admin-seed-*.tar.gz' | wc -l | tr -d '[:space:]')"
+          if [ "$count" -ne 1 ]; then
+            echo "::error::发布 $TAG 的 seed 资产数量为 $count（期望恰好 1 个 walnut-admin-seed-*.tar.gz）；已中止，生产未改动"
+            exit 1
+          fi
+          ls -l seed-asset
+
+      # seed 资产按发布版本命名（release.yml 的 Pack seed asset）：先清掉服务器上的旧归档，避免跨版本累积后
+      # Seed 步骤的 `seed-asset/walnut-admin-seed-*.tar.gz` 通配符展开成多个文件、解包错资产。
+      # 这一步紧跟在校验/下载成功之后：资产缺失时更早失败，不会先清掉服务器现场。
+      - name: Clear previous seed asset on server
+        uses: appleboy/ssh-action@v1.2.5
+        with:
+          host: ${{ secrets.PROD_SERVER_HOST }}
+          username: ${{ secrets.PROD_SERVER_USERNAME }}
+          password: ${{ secrets.PROD_SERVER_PASSWORD }}
+          script: |
+            rm -rf /home/ubuntu/walnut-admin/deploy/seed-asset
+
+      - name: Upload seed asset to server
+        uses: appleboy/scp-action@v1.0.0
+        with:
+          host: ${{ secrets.PROD_SERVER_HOST }}
+          username: ${{ secrets.PROD_SERVER_USERNAME }}
+          password: ${{ secrets.PROD_SERVER_PASSWORD }}
+          source: seed-asset/
+          target: /home/ubuntu/walnut-admin/deploy/
 
       # 生成服务器 env 文件：连接参数改 compose 服务名 + 从解密产物提取数据层凭据拼装 .env
       - name: Generate server env files
@@ -350,12 +459,31 @@ jobs:
             #   2) 覆盖后先 `nginx -t` 校验，**只有通过才 reload**；
             #   3) 校验不通过 ⇒ 从备份**自动回滚**并 reload 旧配置（结果是"维持原样 + 一条 WARN"，
             #      不会把入口 nginx 弄挂）。
+            # >>> nginx-config-sync:begin >>>
             if [ -d deploy-files/nginx ]; then
               echo "--- phase: 同步 nginx 配置"
               ts="$(date +%Y%m%d%H%M%S)"
-              mkdir -p "nginx-backup/$ts"
-              cp -a nginx/conf.d/. "nginx-backup/$ts/" 2>/dev/null || true
-              cp -a nginx/frontend-server.conf "nginx-backup/$ts/frontend-server.conf" 2>/dev/null || true
+              backup="nginx-backup/$ts"
+              # 备份布局必须和恢复路径一一对应：
+              #   <backup>/conf.d/               = 旧 nginx/conf.d 的全部内容
+              #   <backup>/frontend-server.conf  = 旧 nginx/frontend-server.conf（仅存在时）
+              #   <backup>/.snapshot             = 同步前两个位置的存在性清单
+              # 旧布局把 conf.d 文件与 frontend-server.conf 平铺在同一层，回滚时整体复制进
+              # conf.d 会让根文件被 `include /etc/nginx/conf.d/*.conf` 误加载，且根文件本身
+              # 从未被恢复。这里按来源分目录存，回滚时只按清单恢复对应位置。
+              mkdir -p "$backup"
+              conf_state=absent
+              if [ -d nginx/conf.d ]; then
+                mkdir -p "$backup/conf.d"
+                cp -a nginx/conf.d/. "$backup/conf.d/"
+                conf_state=present
+              fi
+              front_state=absent
+              if [ -f nginx/frontend-server.conf ]; then
+                cp -a nginx/frontend-server.conf "$backup/frontend-server.conf"
+                front_state=present
+              fi
+              printf 'conf.d=%s\nfrontend-server.conf=%s\n' "$conf_state" "$front_state" > "$backup/.snapshot"
               mkdir -p nginx/conf.d
               cp -a deploy-files/nginx/conf.d/. nginx/conf.d/
               cp -a deploy-files/nginx/frontend-server.conf nginx/frontend-server.conf 2>/dev/null || true
@@ -376,7 +504,29 @@ jobs:
                 echo "  WARN 新配置未通过 nginx -t，回滚配置"
               fi
               if [ "$ok" != "1" ]; then
-                cp -a "nginx-backup/$ts/." nginx/conf.d/ 2>/dev/null || true
+                if [ -f "$backup/.snapshot" ]; then
+                  # 准确恢复 sync 前的两个位置：
+                  #   1) conf.d 原地清空再拷回 —— 不删除目录本身：它被 bind mount 进 nginx 容器，
+                  #      删掉重建会换 inode，容器内仍挂着旧目录，reload 看不到恢复内容；
+                  #   2) frontend-server.conf 只恢复到根位置；旧文件不存在时删掉本次新增的根文件，
+                  #      不能因为备份里没有它就把旧状态里的"不存在"留成坏配置。
+                  # 只从 backup/conf.d 恢复 conf.d，绝不把 backup 根下的 frontend-server.conf 混进去。
+                  mkdir -p nginx/conf.d
+                  find nginx/conf.d -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+                  if grep -qx 'conf.d=present' "$backup/.snapshot"; then
+                    cp -a "$backup/conf.d/." nginx/conf.d/
+                  fi
+                  if grep -qx 'frontend-server.conf=present' "$backup/.snapshot"; then
+                    cp -a "$backup/frontend-server.conf" nginx/frontend-server.conf
+                  else
+                    rm -f nginx/frontend-server.conf
+                  fi
+                  echo "  已从备份回滚 nginx 配置（备份保留在 $backup）"
+                else
+                  # 备份缺失/不完整时不能按"旧文件不存在"处理：那会误删当前配置。
+                  # 保持现状只告警，备份目录现场留给人工处置。
+                  echo "  WARN nginx 备份不完整或缺失（$backup/.snapshot 不存在），跳过文件回滚，保留当前配置"
+                fi
                 docker compose exec -T nginx nginx -s reload >/dev/null 2>&1 || true
                 sleep 2
                 code2="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "www.walnut-admin.com:443:127.0.0.1" https://www.walnut-admin.com/ -m 8 || true)"
@@ -385,6 +535,7 @@ jobs:
                 echo "  ok   nginx 配置已同步、探测通过（备份：nginx-backup/$ts）"
               fi
             fi
+            # <<< nginx-config-sync:end <<<
 
             # ---- 同步 docker-compose.yml（仓库是唯一真源）----
             #
@@ -545,6 +696,11 @@ jobs:
             # 抛异常 ⇒ 容器起不来）。所以顺序必须是：up -d（不等）→ 注入参考数据 → 再等健康
             # （见后面 "Wait for health after seeding" 一步）。这里**不能**用 --wait，
             # 否则首次部署到空库时会在数据注入之前就超时失败。
+            # 对应地，deploy/docker-compose.yml 里 nginx 的 depends_on.backend 是
+            # `condition: service_started`（不是 service_healthy）：首条 up 仍会等 postgres/redis
+            # healthy，但只等 backend 容器启动，不会在迁移/seed 之前卡在 backend healthy 上
+            # （空库首装时它在 seed 前不可能 healthy）。真正的健康等待在 seed 之后的
+            # `Wait for health after seeding`（--wait + 显式 inspect 轮询）与 post-verify。
             #
             # --remove-orphans（所有者 2026-12 拍板）：同步后的 compose 已无 mongo 服务，
             # 旧 compose 留下的 prod-mongodb-* 在这里被清掉。它**只删除服务集合里不存在的容器**，
@@ -646,30 +802,11 @@ jobs:
             test "$code" = "200" -o "$code" = "301" -o "$code" = "302" || { echo "ERROR: 部署后健康检查失败（HTTP $code）"; exit 1; }
             echo "应用容器已更新：IMG_TAG=${{ env.TAG }}，健康检查 HTTP $code（后续还有 seed / 登录 readiness / post-verify 门禁，全部通过才算部署成功）"
 
-      # 部署后验证（post-verify）：上一步只保证"容器起来了 + healthcheck 过"，
-      # 这一步持续观察 2 分钟，证明服务真的在工作：镜像 tag 正确、后端出现启动标记、
-      # 后端日志无致命错误、前端/入口 nginx 无 5xx、公网域名端到端 200、探针路由
-      # /health/* 经 nginx 必须 404（挡板生效，见 W2-B）。详见 deploy/post-verify.sh
-      # 按 Release 记录的 digest **核对**线上实际产物。
-      #
-      # 为什么"核对"而不是"改成按 digest 拉取"：digest 在镜像构建完成后才产生，仓库内 compose
-      # 只能写 tag；要按 digest 拉取得在部署时动态改写 compose，多一层改写/校验就多一个静默
-      # 退回按 tag 拉取的面。核对方案完全不碰 compose：拉取照旧走 `:vX.Y.Z`，事后逐镜像比对
-      # RepoDigests。
-      #
-      # 它抓的是什么：tag 被重打、镜像被重建、或 registry 上被别人覆盖 —— 那时线上跑的已经不是
-      # 发布时那份产物，而**只看 tag 永远看不出来**。比对不上就红，并把两边都打出来。
-      - name: Read digests from the release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          gh release download "${{ env.TAG }}" --pattern digests.json --dir . --clobber
-          cat digests.json
-          for img in nginx backend frontend; do
-            value=$(jq -r --arg k "$img" '.[$k] // "n/a"' digests.json)
-            echo "DIGEST_$(echo "$img" | tr '[:lower:]' '[:upper:]')=$value" >> "$GITHUB_ENV"
-          done
+      # ---- 部署后复核（纵深）：上线前的 `Verify registry image digests` 已拦住缺 digest 或不
+      # 匹配的发布产物；这里在容器切换后再按发布记录核对实际运行的镜像 RepoDigests，防止
+      # pull/运行到别的产物。不改成"按 digest 拉取"的理由：digest 在镜像构建后才有，仓库内
+      # compose 只能写 tag；动态改写 compose 会多出静默退回按 tag 拉取的面。拉取仍走 `:vX.Y.Z`，
+      # 这里逐镜像核对；任何 expected 空/n/a、容器镜像 ID/RepoDigests 取不到或对不上都算失败。
 
       - name: Verify image digests on server
         uses: appleboy/ssh-action@v1.2.5
@@ -687,29 +824,31 @@ jobs:
             cd /home/ubuntu/walnut-admin/deploy
             echo "--- phase: 核对镜像 digest"
             fail=0
-            # 一次核对一个镜像。**两道防假红的门**（2026-09-30 实测被这道闸拦红过一次发版）：
-            #
-            # ① 取 digest 要**先拿容器的镜像 ID、再 inspect 那个 ID**：
-            #    `docker image inspect` 只认镜像引用/ID，**不认容器名** —— 原来直接拿容器名去 inspect，
-            #    必然取不到 ⇒ 被当成 MISMATCH ⇒ 整步红（本地没有 Docker，我上轮只重放了"比对逻辑"、
-            #    没重放真实命令，所以没抓到）。
-            # ② **取不到就不判**：拿不到 actual 时打 warn 并跳过 —— 与"发版时没记录 digest"同档。
-            #    这道闸该红的只有一种情形：**两边都拿得到、且真的不一致**（那时才是"线上产物被换过"）。
-            #    宁可说"核对不了"，也不能因为命令写错而拦红一次发版（代价是整轮 + 后面的步骤全 skip）。
+            # 一次核对一个镜像：取 digest 要先拿容器的镜像 ID、再 inspect 那个 ID
+            # （`docker image inspect` 只认镜像引用/ID，不认容器名）。
+            # fail-closed：expected 空/n/a/非法、容器镜像 ID 或 RepoDigests 取不到、或两边
+            # 不一致，全部 fail=1 —— 不再 warn+skip；上线前 registry 校验已通过，这里取不到
+            # 或对不上都不能当绿，也不会在一轮有跳过时打印"三个镜像 digest 一致"。
             check() {
-              name="$1"; expected="$2"; container="$3"
-              if [ -z "$expected" ] || [ "$expected" = "n/a" ]; then
-                echo "  skip   $name（发版时没记录 digest，无法核对）"
-                return 0
-              fi
+              name="$1"; expected="${2:-}"; container="$3"
+              case "$expected" in
+                sha256:*) ;;
+                *)
+                  echo "  ERROR  $name（发布记录里的 digest 为空/n/a/非法：'${expected:-空}'；按失败处理）"
+                  fail=1
+                  return 0
+                  ;;
+              esac
               image_id=$(docker inspect "$container" --format '{{.Image}}' 2>/dev/null || true)
               if [ -z "$image_id" ]; then
-                echo "  warn   $name（拿不到容器 $container 的镜像 ID，跳过核对）"
+                echo "  ERROR  $name（拿不到容器 $container 的镜像 ID，无法核对；按失败处理）"
+                fail=1
                 return 0
               fi
               actual=$(docker image inspect "$image_id" --format '{{range .RepoDigests}}{{println .}}{{end}}' 2>/dev/null | head -1)
               if [ -z "$actual" ]; then
-                echo "  warn   $name（镜像 $image_id 没有 RepoDigests，跳过核对）"
+                echo "  ERROR  $name（镜像 $image_id 没有 RepoDigests，无法核对；按失败处理）"
+                fail=1
                 return 0
               fi
               case "$actual" in
@@ -721,10 +860,10 @@ jobs:
             check backend "$DIGEST_BACKEND" walnut-backend
             check frontend "$DIGEST_FRONTEND" walnut-frontend
             if [ "$fail" -ne 0 ]; then
-              echo "ERROR: 线上产物与发布时记录的 digest 不一致 —— 该 tag 的镜像被重建/覆盖过"
+              echo "ERROR: 线上产物核对失败（digest 缺失/不一致，或取不到容器镜像信息）—— 该 tag 的镜像可能被重建/覆盖，或容器状态异常"
               exit 1
             fi
-            echo "三个镜像的 digest 与发布记录一致"
+            echo "三个镜像的 digest 与发布记录一致（均已实际核对）"
 
       # ---- 参考数据注入（PG seed 通道）----
       #
@@ -747,24 +886,6 @@ jobs:
       #
       # 复核（psql 行数）跑在 **postgres 容器**里：官方镜像自带 psql，凭据用容器自己的
       # POSTGRES_* 环境变量，不落到命令行上。
-      - name: Download seed asset from the release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          mkdir -p seed-asset
-          gh release download "${{ env.TAG }}" --pattern 'walnut-admin-seed-*.tar.gz' --dir seed-asset
-          ls -l seed-asset
-
-      - name: Upload seed asset to server
-        uses: appleboy/scp-action@v1.0.0
-        with:
-          host: ${{ secrets.PROD_SERVER_HOST }}
-          username: ${{ secrets.PROD_SERVER_USERNAME }}
-          password: ${{ secrets.PROD_SERVER_PASSWORD }}
-          source: seed-asset/
-          target: /home/ubuntu/walnut-admin/deploy/
-
       # 时间预算：db:seed:pg（dry-run + apply）+ 数据平面 demo-to-prod（dry-run + apply）+ report/backup
       # 回拷都在这一步。原 command_timeout=10m 对两阶段偏紧，上调到 15m（job timeout-minutes 20→25）。
       # 当前 Demo bundle 556 行两阶段为秒级；若未来数据集大幅增长需同步评估上调。
@@ -962,6 +1083,18 @@ jobs:
             else
               docker compose up -d --remove-orphans
             fi
+            # 显式等 backend healthy：不依赖 compose 版本的 --wait 行为，也不依赖 nginx 的
+            # depends_on（那条已改为 service_started，避免首装迁移前死锁）。>=2.17 时上面
+            # 的 --wait 已等到 healthy，本循环首轮即通过；老版本走不带 --wait 的 up 时由这里补上。
+            health_wait=0
+            until [ "$(docker inspect -f '{{.State.Health.Status}}' walnut-backend 2>/dev/null || true)" = "healthy" ]; do
+              health_wait=$((health_wait + 1))
+              if [ "$health_wait" -ge 180 ]; then
+                echo "ERROR: seed 后等待 backend healthy 超时（180s），部署失败"
+                exit 1
+              fi
+              sleep 1
+            done
             echo "=== 健康检查后 ==="
             docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
             # 后端有没有在启动期报错（空库那条 JSON.parse 就是在这里暴露的）。
@@ -980,7 +1113,7 @@ jobs:
 
       # ---- 登录可用性 readiness（seed / 数据平面 / 健康之后，部署成功之前）----
       #
-      # 2026-12-20 v0.3.1 事故：部署成功、容器 healthy，但 production walnut_pg 的
+      # 既往生产事故：部署成功、容器 healthy，但 production walnut_pg 的
       # sys_user_identity 是 0 行、root/developer 不存在 ⇒ visitor 登录 40103 credential-missing。
       # 这是那条教训的固化门禁：用 backend 容器内**同一份** env 读生产库（只读，不写库、不产生
       # 登录失败计数），检查（详见 tooling/scripts/src/db/auth-readiness.ts 与 deploy/README.md）：
@@ -1084,6 +1217,7 @@ jobs:
       # 远端的输出会经 ssh-action 落到同一个 stdout）。有它之后，任何一次失败的原因都能从
       # run 的注解里直接读到，不必再让人翻日志。
       - name: Post-deploy verification
+        id: post_verify
         uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.PROD_SERVER_HOST }}
@@ -1113,9 +1247,9 @@ jobs:
       # /tmp/auth-readiness.log 的判定行抓回来（post-verify 失败时两条判据行都在：每轮的 `#N …` 快照
       # 与最终的 `POST-VERIFY FAILED: <原因>`；readiness 的判定行是 `AUTH-READINESS FAILED:` /
       # `AUTH-READINESS BOOTSTRAP-WARN:`）。
-      # **readiness 日志只在 `verify_login_readiness` 本次真的失败时取**（`steps.…outcome`）——
+      # **post-verify 与 readiness 日志都只在本步骤本次真的失败时取**（`steps.…outcome`）——
       # 否则在 image verify / preflight / upload 等更早步骤失败时，会读到上一轮部署残留的
-      # /tmp/auth-readiness.log 并把旧的 AUTH-READINESS FAILED 标到本次 run 上。
+      # /tmp/post-verify.log、/tmp/auth-readiness.log 并把旧判定标到本次 run 上。
       - name: Fetch failure verdict (annotation)
         if: failure()
         env:
@@ -1123,14 +1257,20 @@ jobs:
           SUSER: ${{ secrets.PROD_SERVER_USERNAME }}
           SHOST: ${{ secrets.PROD_SERVER_HOST }}
           READINESS_OUTCOME: ${{ steps.verify_login_readiness.outcome }}
+          POST_VERIFY_OUTCOME: ${{ steps.post_verify.outcome }}
         run: |
           set -uo pipefail
           sudo apt-get update -qq >/dev/null 2>&1 || true
           sudo apt-get install -y -qq sshpass >/dev/null 2>&1 || true
           command -v sshpass >/dev/null 2>&1 || { echo "::warning::没装上 sshpass，取不到 post-verify / readiness 判定"; exit 0; }
-          out="$(sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 \
-            "$SUSER@$SHOST" 'tail -40 /tmp/post-verify.log 2>/dev/null || echo "（服务器上没有 /tmp/post-verify.log）"' 2>&1 || true)"
-          echo "$out"
+          # post-verify 的判定原文：只有本次 post-verify 步骤 outcome=failure 才抓取/解析；更早
+          # 步骤失败时远端还没执行到清理旧日志，无守卫会把上一轮的 POST-VERIFY FAILED 当成本次判定。
+          out=""
+          if [ "${POST_VERIFY_OUTCOME:-}" = "failure" ]; then
+            out="$(sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 \
+              "$SUSER@$SHOST" 'tail -40 /tmp/post-verify.log 2>/dev/null || echo "（服务器上没有 /tmp/post-verify.log）"' 2>&1 || true)"
+            echo "$out"
+          fi
           # 登录 readiness 的判定：只有该步骤本次 outcome=failure 才取日志，避免读到上一轮的旧文件。
           readiness=""
           if [ "${READINESS_OUTCOME:-}" = "failure" ]; then

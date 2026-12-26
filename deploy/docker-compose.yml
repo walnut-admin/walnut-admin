@@ -14,7 +14,13 @@ services:
       frontend:
         condition: service_started
       backend:
-        condition: service_healthy
+        # 只等容器启动，**不等** /health/ready：空库首装时 backend 在迁移/seed 前不可能
+        # healthy；若这里写 service_healthy，首条 `docker compose up -d --remove-orphans`
+        # 会卡在依赖条件上，永远到不了后面的迁移/seed（部署死锁）。
+        # 真正的健康判据在部署流程里：seed 之后 `Wait for health after seeding` 显式等
+        # backend healthy（compose >= 2.17 的 `up --wait` + inspect 轮询兜底），随后还有
+        # post-verify。手工 `docker compose up -d --wait` 仍会等待 backend healthy。
+        condition: service_started
 
   # ---------- 应用 ----------
   frontend:
