@@ -10,10 +10,17 @@ name: Diagnose server
 #   ④ PG 表清单（\dt）与角色清单（\du）—— 空库无表就是迁移没跑的直接证据
 #   ⑤ 根分区磁盘（镜像/日志堆积会先在这里露头）
 #
-# 触发方式：Actions → Diagnose server → Run workflow（tail_lines 默认 40）
+# 触发方式：Actions → Diagnose server → Run workflow（tail_lines 默认 40，有效范围 1..500）
 #
-# 为什么每段都以 `|| true` 收尾：这是**采集器**，不是门禁 —— 单段失败（容器不存在 / 库连不上 /
-# 表为空）本身就是证据，诊断不能因为第一段红掉而截断后面的段。段与段用 `=== 段名 ===` 分隔。
+# 采集器语义（不是门禁）：单段失败（容器不存在 / 库连不上 / 表为空）本身就是证据，诊断不能因为
+# 第一段失败而截断后面的段。每段仍由一个捕获退出码与输出的函数执行：失败/空结果不中断后续段，
+# 也不把 job 变红，而是打 `::warning::` 并写进末尾的「采集摘要」。
+# **job 绿 ≠ 采集成功 / 数据齐全** —— 必须读摘要和各段输出。
+#
+# 已知边界（残余风险，未关闭）：docker logs 的生产原文会经 ssh-action 流进 Actions job 日志，
+# 这里**没有脱敏**。ssh-action 是边收边打印远端 stdout 的（drone-ssh Stream → 逐行写 runner
+# 日志），runner 侧无法在打印前拦截；也不要在远端用 sed 拼一套半成品规则。分享/粘贴日志前必须
+# 人工脱敏，只给有权限的人看；后续专项再评估「远端落盘 → 取回 → 统一规则脱敏 → 再打印」。
 #
 # 只读口径：不改服务器状态；不打印任何口令。PG 连接的用户名与库名从服务器 deploy/.env 读
 # （与 deploy.yml 同步角色 / seed 复核的读取形态一致），psql 走容器内本地 socket，不传密码。
@@ -22,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       tail_lines:
-        description: 日志尾部行数（docker logs --tail）
+        description: 日志尾部行数（docker logs --tail；有效 1..500，越界钳制，非纯数字回落 40）
         required: false
         type: number
         default: 40
@@ -48,35 +55,98 @@ jobs:
           envs: TAIL_LINES
           script: |
             set -u
-            cd /home/ubuntu/walnut-admin/deploy || true
 
-            # workflow_dispatch 已声明 number，这里再兜一层：远端只接受正整数，避免空值
-            # 把 `--tail` 的参数位吃掉（输入永远不可信）
+            # 采集异常统一走 record_issue：① 输出 GitHub workflow command（::warning::），
+            # ② 记进临时报告，结尾的「采集摘要」再列一遍 —— 就算注解被截断/不解析，日志里也看得见。
+            SEG_TMP="$(mktemp -d)"
+            trap 'rm -rf "$SEG_TMP"' EXIT
+            : > "$SEG_TMP/report"
+            record_issue() {
+              printf '::warning::%s\n' "$1"
+              printf '%s\n' "- $1" >> "$SEG_TMP/report"
+            }
+
+            # tail_lines 边界：workflow_dispatch 的 number 输入不可信，在远端统一归一化到 1..500。
+            #   - 空 / 非纯数字（负数、小数、注入串等）→ 回落默认 40 并告警；
+            #   - 0 → 钳到下限 1；> 500 → 钳到上限 500（先按位数判，避免超大整数在 [ ] 里溢出）。
+            # 不把原始输入写进告警文本，避免不可信内容进入 workflow command / 刷屏。
             case "${TAIL_LINES:-}" in
-              ''|*[!0-9]*) TAIL_LINES=40 ;;
+              ''|*[!0-9]*)
+                TAIL_LINES=40
+                record_issue "tail_lines 为空或非纯数字，已回落默认值 40（有效范围 1..500）"
+                ;;
+              *)
+                # 去掉前导 0，避免 "0000000040" 被位数判断当成超大值
+                while [ "${#TAIL_LINES}" -gt 1 ] && [ "${TAIL_LINES#0}" != "$TAIL_LINES" ]; do
+                  TAIL_LINES="${TAIL_LINES#0}"
+                done
+                if [ "${#TAIL_LINES}" -gt 3 ] || [ "$TAIL_LINES" -gt 500 ]; then
+                  TAIL_LINES=500
+                  record_issue "tail_lines 超过上限 500，已钳到 500"
+                elif [ "$TAIL_LINES" -lt 1 ]; then
+                  TAIL_LINES=1
+                  record_issue "tail_lines 小于下限 1，已钳到 1"
+                fi
+                ;;
             esac
 
+            # 每段都经这里执行：捕获退出码与合并后的 stdout/stderr，再把输出原样打印。
+            # 失败或空结果只记录告警、仍返回 0，后续段继续采集 —— 保留原 `|| true` 的采集器语义，
+            # 但不再静默吞掉「没采到」。
+            run_segment() {
+              seg_name="$1"
+              shift
+              seg_out="$SEG_TMP/segment.out"
+              "$@" > "$seg_out" 2>&1
+              seg_status=$?
+              cat "$seg_out"
+              if [ "$seg_status" -ne 0 ]; then
+                record_issue "采集段「${seg_name}」失败（exit ${seg_status}）：该段数据可能不完整；job 绿≠采集成功"
+              elif [ ! -s "$seg_out" ]; then
+                record_issue "采集段「${seg_name}」空结果（exit 0 但无输出）：该段数据可能缺失；job 绿≠数据齐全"
+              fi
+              return 0
+            }
+
+            if ! cd /home/ubuntu/walnut-admin/deploy; then
+              record_issue "无法进入部署目录 /home/ubuntu/walnut-admin/deploy：后续 .env 读取将回落默认值，其余段继续采集"
+            fi
+
             echo "=== 容器列表（docker ps -a）==="
-            docker ps -a --format '{{.Names}}|{{.Image}}|{{.Status}}' || true
+            run_segment "容器列表（docker ps -a）" docker ps -a --format '{{.Names}}|{{.Image}}|{{.Status}}'
 
             echo "=== backend 日志（tail ${TAIL_LINES}）==="
-            docker logs walnut-backend --tail "$TAIL_LINES" 2>&1 || true
+            run_segment "backend 日志" docker logs walnut-backend --tail "$TAIL_LINES"
 
             echo "=== worker 日志（tail ${TAIL_LINES}）==="
-            docker logs walnut-worker --tail "$TAIL_LINES" 2>&1 || true
+            run_segment "worker 日志" docker logs walnut-worker --tail "$TAIL_LINES"
 
             echo "=== backend 镜像内容核查（migration 依赖）==="
             # 三个路径都列：typeorm.js 是 deploy.yml 守卫用的历史 CLI 入口，cli.js 是 typeorm
             # 1.x 的真实 bin 入口，data-source.cli.js 是 apps/cli 的编译产物。缺哪个一眼可见。
-            docker exec walnut-backend sh -c 'ls node_modules/typeorm/typeorm.js 2>&1; ls node_modules/typeorm/cli.js 2>&1; ls dist/apps/cli/src/data-source.cli.js 2>&1' || true
+            run_segment "backend 镜像内容核查" docker exec walnut-backend sh -c 'ls node_modules/typeorm/typeorm.js 2>&1; ls node_modules/typeorm/cli.js 2>&1; ls dist/apps/cli/src/data-source.cli.js 2>&1'
 
             echo "=== PostgreSQL 表清单（\dt）==="
+            if [ ! -r .env ]; then
+              record_issue "部署目录的 .env 不可读（或未进入部署目录）：PostgreSQL 段的用户名/库名使用回落值，结果可能不可信"
+            fi
             PG_USER="$(grep -m1 '^POSTGRES_USER=' .env 2>/dev/null | cut -d= -f2- | tr -d '"')"
             PG_DB="$(grep -m1 '^POSTGRES_DB=' .env 2>/dev/null | cut -d= -f2- | tr -d '"')"
-            docker exec prod-postgres psql -U "${PG_USER:-postgres}" -d "${PG_DB:-postgres}" -c '\dt' || true
+            run_segment 'PostgreSQL 表清单（\dt）' docker exec prod-postgres psql -U "${PG_USER:-postgres}" -d "${PG_DB:-postgres}" -c '\dt'
 
             echo "=== PostgreSQL 角色清单（\du）==="
-            docker exec prod-postgres psql -U "${PG_USER:-postgres}" -d "${PG_DB:-postgres}" -c '\du' || true
+            run_segment 'PostgreSQL 角色清单（\du）' docker exec prod-postgres psql -U "${PG_USER:-postgres}" -d "${PG_DB:-postgres}" -c '\du'
 
-            echo "=== 根分区磁盘（df -h /）==="
-            df -h / | tail -1 || true
+            echo "=== 根分区磁盘（df -hP /）==="
+            # 不再接 `| tail -1`：管道退出码取 tail 的 0，会掩盖 df 失败；完整输出（表头 + 数据行）
+            # 交给 run_segment 判定。
+            run_segment "根分区磁盘" df -hP /
+
+            echo "=== 采集摘要（job 绿≠采集成功）==="
+            if [ -s "$SEG_TMP/report" ]; then
+              echo "本次采集有以下异常/校正，请结合上方 ::warning:: 与各段输出判断数据是否完整："
+              cat "$SEG_TMP/report"
+            else
+              echo "所有采集段均有输出（exit 0）；仍需逐段阅读内容判断证据是否齐全。"
+            fi
+            echo "提示：docker logs 为生产原文、未脱敏，可能含敏感数据；分享/粘贴前请人工脱敏。"

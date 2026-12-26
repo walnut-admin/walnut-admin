@@ -81,7 +81,9 @@ name: E2E (nightly)
 # 并行 job 不会互相覆盖；本地同 checkout 同时起两个 profile 的 run 是**不允许**的（由 run.ts
 # 的全局 advisory lock 串行化，第二个 run 在第一步等锁）。
 #
-# `E2E_SKIP_BASELINE` 已删：CI 走基线路径（缓存 + 全量 prepare 兜底）。不要再把它加回来。
+# `E2E_SKIP_BASELINE`：**workflow 不再设置它**（CI 只走基线路径：缓存 + 全量 prepare 兜底）。
+# 它只是**本地排查逃生口**：`run.ts` 读这个环境变量（忽略基线、全量 prepare、不封板），实现
+# 仍存在。不要把它写进 workflow，也不要按旧口径把它从本地入口删掉。
 
 on:
   schedule:
@@ -124,7 +126,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -257,10 +259,14 @@ jobs:
         image: redis:8-alpine
         ports:
           - '6380:6379'
-        # 口令由下面的 "Set redis password" 一步经 `CONFIG SET` 设上：**services 不支持
-        # `command:`**（GitHub 只认 image / env / ports / volumes / options，actionlint 会直接判
-        # 非法），而官方 redis 镜像没有「用环境变量设密码」的入口。健康检查写成 `|| redis-cli ping`
-        # 兜底：设密码之前第一条因 AUTH 报错、第二条证明可达；设完之后第一条（带正确口令）通过。
+        # 官方 redis 镜像没有「用环境变量设密码」的入口。**services 已支持 `command:`**（GitHub
+        # Actions 已支持的 service 键；ci.yml 的三处 redis 都用
+        # `command: redis-server --requirepass …`），所以口令由下面的 "Set redis password" 一步经
+        # `CONFIG SET` 设上**不是能力限制、是刻意保留既有实现**：actionlint 1.7.12 的内置 schema
+        # 还没跟上 `command:`，仓库只在 `.github/actionlint.yaml` 给 ci.yml 开了窄豁免；改用
+        # `command:` 要同步扩豁免，属于独立清理，不在本轮改动里（两种方式都可用，行为等价）。
+        # 健康检查写成 `|| redis-cli ping` 兜底：设密码之前第一条因 AUTH 报错、第二条证明可达；
+        # 设完之后第一条（带正确口令）通过。
         options: >-
           --health-cmd "redis-cli -a e2e_redis_only ping || redis-cli ping"
           --health-interval 5s
@@ -277,7 +283,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       # install 不是可省项：e2e 自己的依赖（playwright / pg / redis / otplib）+ 后端运行时的
@@ -339,8 +345,9 @@ jobs:
       - name: Install Playwright chromium
         run: pnpm --filter @walnut/e2e exec playwright install --with-deps chromium
 
-      # services 不支持 `command:`（见上面 redis 服务里的注释），所以口令在容器起来之后用
-      # `CONFIG SET` 设上 —— 值必须与 `apps/e2e/scripts/env.ts` 的 `E2E_REDIS_PASS` 逐字一致。
+      # 口令在容器起来之后用 `CONFIG SET` 设上 —— 保留既有实现（services 的 `command:` 已被
+      # GitHub 支持、ci.yml 在用，但 actionlint 的窄豁免目前只覆盖 ci.yml；原因见上面 redis
+      # 服务里的注释）。值必须与 `apps/e2e/scripts/env.ts` 的 `E2E_REDIS_PASS` 逐字一致。
       # 容器名由 runner 生成、不可预知：按镜像名找它（本 job 里只有这一个 redis:8-alpine）。
       - name: Set redis password
         run: |
@@ -436,8 +443,10 @@ jobs:
         image: redis:8-alpine
         ports:
           - 6379:6379
-        # 同 e2e matrix：services 不支持 `command:`（actionlint 会判非法），口令在容器起来后
-        # 用 `CONFIG SET` 设上；健康检查写成 `|| redis-cli ping` 兜底（设密码前第一条 AUTH 报错）。
+        # 同 e2e matrix：services 已支持 `command:`（ci.yml 在用；actionlint schema 滞后由
+        # `.github/actionlint.yaml` 对 ci.yml 窄豁免），这里仍保留「容器起来后由 Set redis
+        # password 用 `CONFIG SET` 设上」的既有实现（原因见 e2e matrix 的 redis 服务注释）。
+        # 健康检查写成 `|| redis-cli ping` 兜底（设密码前第一条 AUTH 报错）。
         options: >-
           --health-cmd "redis-cli -a 123456 ping || redis-cli ping"
           --health-interval 5s
@@ -451,12 +460,29 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # **缺 ENV_KEYS 的语义（fail-closed）**：不再只打 notice 保持绿色。
+      # e2e.yml 只有 schedule 与 workflow_dispatch 两个触发入口，二者都是「受信仓库上的全量运行」，
+      # 没有 PR / fork PR 场景（fork 的 dispatch 也过不了 prepare 的缺 key 硬失败）；缺 secret 时
+      # 解密与全量 suite 虽被 `if` 跳过，这一步必须明确 `exit 1` 让 job 变红，避免 nightly 全量
+      # API / 集成回归静默停跑却被读成绿灯。manual dispatch 与 schedule 同等处理：少了 secret 时
+      # 它本来就跑不了 DB-backed 全量 suite，明确失败比绿色跳过更诚实。
+      # 判据先绑定 job 级 env（`DOTENVX_KEYS` 来自 `secrets.ENV_KEYS`），**secrets 不写进 `if`**
+      # （硬约束 1：否则整个 workflow 启动即非法、0 个 job）。
+      - name: Require ENV_KEYS secret (fail closed)
+        if: env.DOTENVX_KEYS == ''
+        run: |
+          echo "::error::缺少 ENV_KEYS secret —— nightly / workflow_dispatch 的全量 integration 不会静默跳过：请配置仓库 Secret ENV_KEYS 后重跑"
+          exit 1
+
+      # 解密走 composite action（不是 prepare / matrix 的内联脚本）：composite 在 keys 为空时只
+      # warning + exit 0，缺 key 的硬失败由上面的守卫与下面的 `if` 承担。两处内联解密在缺 key 时
+      # 直接 error + exit 1，与本 job 的守卫语义相同但实现分叉；收拢属独立重构，本轮只记录。
       - name: Decrypt environment files
         if: env.DOTENVX_KEYS != ''
         uses: ./.github/actions/decrypt-env
@@ -477,11 +503,8 @@ jobs:
 
       # 与 ci.yml 的 auth-api job 同一环境契约（test:security 是 test:integration 的子集）；
       # 这里跑**全量**，把剩余 API / 集成文件纳入常态回归。
+      # 缺 ENV_KEYS 时 job 已由上面的 fail-closed 守卫判红，不再有「notice + success」分支。
       - name: Full integration suite (DB-backed)
         if: env.DOTENVX_KEYS != ''
         working-directory: apps/server
         run: pnpm test:integration
-
-      - name: Note skipped integration suite
-        if: env.DOTENVX_KEYS == ''
-        run: echo "::notice::未配置 ENV_KEYS secret，跳过 nightly 全量 integration；需受信环境（有 secrets）才能跑"

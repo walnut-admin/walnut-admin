@@ -6,16 +6,38 @@ name: Workflow lint
 # 本仓 CI 曾正是这样静默失效（ci.yml 的 steps.if 里用了 secrets 上下文），
 # 五周无人察觉。所以校验必须由另一个文件承担：它坏了，别人还能报出来。
 #
-# 触发条件限定在 .github/** 变更时，避免每次提交都多跑一个 job。
+# 触发条件限定在 workflow 本身与校验器相关变更时（.github/**、校验器实现/测试/入口/依赖清单），
+# 避免每次业务提交都多跑一个 job；改校验器而它自己不跑，等于校验结果没人复核。
 
 on:
   pull_request:
     paths:
       - '.github/**'
+      # workflow-lint 自己执行的校验器：实现、测试、命令入口、共享辅助与依赖清单。
+      # 改这些会改变校验逻辑或结果（含 pnpm walnut lint:workflows-shell 的调用链）。
+      - tooling/scripts/src/ci/lint-workflows.ts
+      - tooling/scripts/src/ci/check-workflow-shell.ts
+      - tooling/scripts/src/ci/__tests__/check-workflow-shell.test.ts
+      - 'tooling/scripts/src/lib/**'
+      - 'tooling/scripts/src/run/**'
+      - 'tooling/scripts/bin/**'
+      - tooling/scripts/package.json
+      # 实际安装的依赖与 pnpm 版本来源（corepack 从根 package.json 的 packageManager 取版本）。
+      - package.json
+      - pnpm-lock.yaml
   push:
     branches: [main]
     paths:
       - '.github/**'
+      - tooling/scripts/src/ci/lint-workflows.ts
+      - tooling/scripts/src/ci/check-workflow-shell.ts
+      - tooling/scripts/src/ci/__tests__/check-workflow-shell.test.ts
+      - 'tooling/scripts/src/lib/**'
+      - 'tooling/scripts/src/run/**'
+      - 'tooling/scripts/bin/**'
+      - tooling/scripts/package.json
+      - package.json
+      - pnpm-lock.yaml
   workflow_dispatch:
 
 permissions:
@@ -29,23 +51,40 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Download actionlint
-        run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+      # 固定到 release tag 的官方资产并校验 SHA-256；不下载 main 分支上的安装脚本（脚本自身
+      # 未钉版会让行为随上游漂移）。升级时同时改 version 与下面这行官方 checksums.txt 中的摘要。
+      - name: Download actionlint (pinned + checksum)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=1.7.12
+          archive="actionlint_${version}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            "https://github.com/rhysd/actionlint/releases/download/v${version}/${archive}" \
+            -o "${archive}"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  ${archive}" \
+            | sha256sum -c -
+          tar -xzf "${archive}" actionlint
+          ./actionlint --version
 
       # actionlint 会同时校验 .github/workflows/*.yml 与本地 composite action
       # （context 可用性、表达式、shell 引用等）
       - name: Lint workflows and local actions
         run: ./actionlint -color
 
-      # setup-node 必须先于 corepack enable：runner 默认 Node 可能低于根 engines 的
-      # >=24.24.0，engineStrict 会直接拒绝 pnpm install（本文件是仓内唯一 setup-node
-      # 前置 corepack 的写法，与新 workflow 对齐请照 ci.yml 的顺序）。
+      # 顺序不能反：setup-node 的 `cache: pnpm` 在 setup-node 自己的步骤里就要解析 pnpm，
+      # 而 setup-node 不安装包管理器（其文档要求 package manager 已预装）。这里先用 runner
+      # 预装、自带 corepack 的 Node 执行 `corepack enable`，按根 package.json 的
+      # packageManager 生成 pnpm shim；随后 setup-node 安装钉定的 Node 版本并启用 pnpm store
+      # 缓存。其它需要 pnpm 的 workflow 用 pnpm/action-setup@v6 做同一件事，也排在 setup-node 之前。
+      # 不要再把 setup-node 挪到前面：那会让 cache: pnpm 找不到 pnpm。本文件是仓内唯一
+      # 走 corepack 而不是 pnpm/action-setup 的写法；仅调整顺序时保持「先有包管理器、再 setup-node」。
       - name: Enable corepack
         run: corepack enable
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.15.1
+          node-version: 24.24.0
           cache: pnpm
 
       # actionlint **看不见** `run:` / `with.script:` 字符串里的 shell 语法 —— 两次实测
