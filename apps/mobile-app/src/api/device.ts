@@ -13,7 +13,7 @@ import { createDeviceIdManager } from '@walnut/device-identity-sdk'
  * 由 `@walnut/device-identity-sdk` 的 `createDeviceIdManager` 拥有；本文件只做 store + HTTP 端口。
  *
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.2
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §5.1
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-app-otp-login-plan.md §5.1
  */
 
 type DeviceInitialRequest = components['schemas']['SysDeviceDTOInitialRequest']

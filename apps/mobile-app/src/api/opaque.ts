@@ -26,7 +26,7 @@ import {
 } from '@/session/session'
 
 /**
- * 统一 OPAQUE 密码登录（mobile-app 载体；realm 由账号决定）。
+ * 统一 OPAQUE 密码登录（mobile-app 载体）。
  *
  * `POST /auth/opaque/login/start` 接收 identifier（userName / 已验证邮箱 / 已验证手机号）
  * 并返回 canonical userName + start；客户端 finish 的 identifiers.client 与 finish 请求的
@@ -45,7 +45,6 @@ export type MobileOpaqueErrorCode =
   | 'INVALID_IDENTIFIER'
   | 'PASSWORD_REQUIRED'
   | 'INVALID_CREDENTIALS'
-  | 'REALM_CONFLICT'
   | 'RATE_LIMITED'
   | 'CHANNEL_DISABLED'
   | 'CHANNEL_UNAVAILABLE'
@@ -73,7 +72,6 @@ export class MobileOpaqueError extends Error {
 
 const OPAQUE_HTTP_ERROR_MAP: Readonly<Record<number, MobileOpaqueErrorCode>> = {
   [ResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS]: 'INVALID_CREDENTIALS',
-  [ResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT]: 'REALM_CONFLICT',
   [ResponseCode.TOO_MANY_REQUESTS]: 'RATE_LIMITED',
   [ResponseCode.TOO_MANY_REQUESTS_RATE_LIMITED]: 'RATE_LIMITED',
   [ResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN]: 'CHANNEL_DISABLED',

@@ -24,7 +24,6 @@ export function makeJwt(payload: Record<string, unknown>): string {
 
 export function accessTokenFor(options: {
   clientType: 'admin-mobile' | 'mobile-app' | 'miniapp'
-  realm: 'admin' | 'app'
   userName?: string
   expSeconds?: number
 }): string {
@@ -36,7 +35,6 @@ export function accessTokenFor(options: {
     currentRole: null,
     roleMode: 'manual',
     currentRoleName: 'admin',
-    realm: options.realm,
     ct: options.clientType,
     mfaSetup: false,
     mfaVerified: false,
@@ -53,7 +51,6 @@ export interface MakeAccessTokenOptions {
   expSeconds?: number
   userId?: string
   userName?: string
-  realm?: 'admin' | 'app'
   ct?: 'mobile-app' | 'admin-mobile' | 'miniapp'
   mfaSetup?: boolean
   mfaVerified?: boolean
@@ -61,8 +58,8 @@ export interface MakeAccessTokenOptions {
 }
 
 /**
- * 会话 AT 工厂（v3 / MFA 用例）：缺省 app realm + mobile-app + tester + 1h 过期；
- * 需要 admin realm / sid / MFA 标记时按字段覆写，避免每个测试再抄一份 base64url 逻辑。
+ * 会话 AT 工厂（v3 / MFA 用例）：缺省 mobile-app + tester + 1h 过期；
+ * 需要 sid / MFA 标记时按字段覆写，避免每个测试再抄一份 base64url 逻辑。
  */
 export function makeAccessToken(options: MakeAccessTokenOptions = {}): string {
   const {
@@ -71,7 +68,6 @@ export function makeAccessToken(options: MakeAccessTokenOptions = {}): string {
     expSeconds = 3600,
     userId = 'user-1',
     userName = 'tester',
-    realm = 'app',
     ct = 'mobile-app',
     mfaSetup = false,
     mfaVerified = false,
@@ -81,7 +77,6 @@ export function makeAccessToken(options: MakeAccessTokenOptions = {}): string {
     userId,
     userName,
     ...(sid === undefined ? {} : { sid }),
-    realm,
     ct,
     mfaSetup,
     mfaVerified,
@@ -152,7 +147,6 @@ export function bodyOf<T = unknown>(call: RecordedCall): T | undefined {
 }
 
 export function createTestStore(options: {
-  realm: 'admin' | 'app'
   withSession?: boolean
   refreshToken?: string
   sessionKey?: string
@@ -162,7 +156,6 @@ export function createTestStore(options: {
 
   const accessToken = accessTokenFor({
     clientType: 'mobile-app',
-    realm: options.realm,
   })
 
   if (options.withSession === true) {
@@ -228,7 +221,6 @@ export function createFakeClient(): FakeMobileClient {
 }
 
 export interface FlushStoreOptions {
-  realm?: 'admin' | 'app'
   /** 预置已登录会话（accessToken + refreshToken + sessionKey）。 */
   withSession?: boolean
   /** 预置设备身份与设备 RSA 记录（签 v2 请求的必需材料）。 */
@@ -243,7 +235,7 @@ export function createFlushStore(options: FlushStoreOptions = {}): {
   store: ReturnType<typeof createSessionStore>
   flush: ReturnType<typeof vi.fn>
 } {
-  const { realm = 'admin', withSession = false, withDevice = false } = options
+  const { withSession = false, withDevice = false } = options
   const flush = vi.fn(async () => undefined)
   const store = createSessionStore({ ...createMemoryStorage(), flush })
 
@@ -254,7 +246,7 @@ export function createFlushStore(options: FlushStoreOptions = {}): {
 
   if (withSession) {
     store.setSession({
-      accessToken: accessTokenFor({ clientType: 'mobile-app', realm, userName: 'tester' }),
+      accessToken: accessTokenFor({ clientType: 'mobile-app', userName: 'tester' }),
       refreshToken: 'rt-1',
       sessionKey: 'session-key-1',
       userName: 'tester',

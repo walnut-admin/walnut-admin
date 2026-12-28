@@ -22,7 +22,7 @@ function setup(options: {
   ensureError?: unknown
   onSignRecoveryRequired?: (input: SignRecoveryRequirement) => void
 }) {
-  const { store } = createTestStore({ realm: 'admin', withSession: true })
+  const { store } = createTestStore({ withSession: true })
   const base = createTestSigningPort({
     store,
     now: () => 1_760_000_000_000,
@@ -136,7 +136,7 @@ describe('r2-B 签名密钥恢复出口（mobile-app fetch-client）', () => {
     await client.resetSignKey()
     expect(resetInputs).toEqual([{ method: 'mfa', credential: '123456' }, {}])
 
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const portWithoutReset: MobileSigningPort = {
       ensureSignMaterial: async () => null,
       invalidateSignMaterial: async () => undefined,

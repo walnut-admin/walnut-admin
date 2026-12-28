@@ -1,6 +1,5 @@
 import { AuthRoutes, SystemEndpointRoutes, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
-import { getSessionRealm } from '@/session/session'
 import {
   accessTokenFor,
   authSuccess,
@@ -15,7 +14,7 @@ import {
   TEST_NOW,
 } from '@/test-support'
 import { createTestSigningPort } from './__tests__/test-signing'
-import { MobileRealmEndpointError } from './clientType'
+import { MobileEndpointAccessError } from './clientType'
 import { createFetchHttpClient, FetchHttpError } from './fetch-client'
 
 const BASE_URL = 'https://api.example/w/v1'
@@ -47,7 +46,7 @@ function createClient(
 
 describe('fetch-client：单载体固定头与无 cookie', () => {
   it('每笔请求固定 x-client-type=mobile-app / x-device-id / x-fingerprint，credentials=omit', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const { client, calls } = createClient(store, () => jsonResponse(success(true)))
 
     await client.post({
@@ -69,8 +68,8 @@ describe('fetch-client：单载体固定头与无 cookie', () => {
     expect(headerOf(call, 'X-Sign')).toBeUndefined()
   })
 
-  it('绝对 URL 与跨 realm 端点直接拒绝（fetch 不会被调用）', async () => {
-    const { store } = createTestStore({ realm: 'app', withSession: true })
+  it('绝对 URL 与载体不支持端点直接拒绝（fetch 不会被调用）', async () => {
+    const { store } = createTestStore({ withSession: true })
     const fetchMock = vi.fn()
     const client = createFetchHttpClient({
       baseURL: BASE_URL,
@@ -79,114 +78,47 @@ describe('fetch-client：单载体固定头与无 cookie', () => {
     })
 
     await expect(client.post({ url: '/auth/google/start', data: {} })).rejects.toBeInstanceOf(
-      MobileRealmEndpointError,
+      MobileEndpointAccessError,
     )
-    await expect(
-      client.post({ url: '/auth/opaque/admin/password/update/start', data: {} }),
-    ).rejects.toBeInstanceOf(MobileRealmEndpointError)
+    await expect(client.post({ url: '/auth/wechat/login', data: {} })).rejects.toBeInstanceOf(
+      MobileEndpointAccessError,
+    )
     await expect(client.get({ url: 'https://evil.example/steal' })).rejects.toBeInstanceOf(
-      MobileRealmEndpointError,
+      MobileEndpointAccessError,
     )
     expect(fetchMock).not.toHaveBeenCalled()
     expect(store.getSession()).not.toBeNull()
   })
 })
 
-describe('fetch-client：会话 realm 驱动端点准入', () => {
-  it('admin / app 双域都可用扫码与 MFA（策略决定是否要求 MFA），管理员口令仍 admin-only', async () => {
-    const admin = createTestStore({ realm: 'admin', withSession: true })
-    const adminRecording = createRecordingFetch(() => jsonResponse(success([])))
-    const adminClient = createFetchHttpClient({
+describe('fetch-client：载体 + 登录态驱动端点准入', () => {
+  it('已认证会话可用扫码 / MFA / 管理员口令 / 统一 OPAQUE / app 能力端点，不按账号类别拦截', async () => {
+    const { store } = createTestStore({ withSession: true })
+    const recording = createRecordingFetch(() => jsonResponse(success({ ok: true })))
+    const client = createFetchHttpClient({
       baseURL: BASE_URL,
-      sessionStore: admin.store,
-      fetch: adminRecording.fetch,
+      sessionStore: store,
+      fetch: recording.fetch,
       now: () => TEST_NOW,
       nonce: () => FIXED_NONCE,
-      signing: createTestSigningPort({ store: admin.store, now: () => TEST_NOW }),
+      signing: createTestSigningPort({ store, now: () => TEST_NOW }),
       language: () => 'zh_CN',
     })
 
-    await expect(adminClient.get({ url: AuthRoutes.MFA_STATUS })).resolves.toEqual([])
-    await expect(
-      adminClient.post({ url: AuthRoutes.QR_SCAN, data: { ticket: 't'.repeat(43) } }),
-    ).resolves.toEqual([])
-    expect(
-      adminRecording.calls.filter(
-        (call) => call.url.endsWith(AuthRoutes.MFA_STATUS) || call.url.endsWith(AuthRoutes.QR_SCAN),
-      ),
-    ).toHaveLength(2)
-
-    const app = createTestStore({ realm: 'app', withSession: true })
-    const appRecording = createRecordingFetch(() => jsonResponse(success([])))
-    const appClient = createFetchHttpClient({
-      baseURL: BASE_URL,
-      sessionStore: app.store,
-      fetch: appRecording.fetch,
-      now: () => TEST_NOW,
-      nonce: () => FIXED_NONCE,
-      signing: createTestSigningPort({ store: app.store, now: () => TEST_NOW }),
-      language: () => 'zh_CN',
-    })
-
-    await expect(
-      appClient.post({ url: AuthRoutes.QR_SCAN, data: { ticket: 't'.repeat(43) } }),
-    ).resolves.toEqual([])
-    await expect(appClient.get({ url: AuthRoutes.MFA_STATUS })).resolves.toEqual([])
-    expect(
-      appRecording.calls.filter(
-        (call) => call.url.endsWith(AuthRoutes.MFA_STATUS) || call.url.endsWith(AuthRoutes.QR_SCAN),
-      ),
-    ).toHaveLength(2)
-    expect(app.store.getSession()).not.toBeNull()
-
-    // 管理员口令管理面仍是 admin-only：app realm 客户端在本地拒绝，不发网络请求
-    const adminOnlyRecording = createRecordingFetch(() => jsonResponse(success([])))
-    const strictAppClient = createFetchHttpClient({
-      baseURL: BASE_URL,
-      sessionStore: app.store,
-      fetch: adminOnlyRecording.fetch,
-      language: () => 'zh_CN',
-    })
-    await expect(
-      strictAppClient.post({
-        url: '/auth/opaque/admin/password/update/start',
-        data: {},
-      }),
-    ).rejects.toBeInstanceOf(MobileRealmEndpointError)
-    expect(adminOnlyRecording.calls).toHaveLength(0)
+    for (const url of [
+      AuthRoutes.MFA_STATUS,
+      AuthRoutes.QR_SCAN,
+      '/auth/opaque/admin/password/update/start',
+      AuthRoutes.APP_CAPABILITIES,
+    ]) {
+      await expect(client.get({ url }), url).resolves.toEqual({ ok: true })
+    }
+    expect(recording.calls).toHaveLength(4)
+    expect(store.getSession()).not.toBeNull()
   })
 
-  it('app realm 可用 app 自助端点，admin realm 不能被 app 端点串用', async () => {
-    const app = createTestStore({ realm: 'app', withSession: true })
-    const appRecording = createRecordingFetch(() => jsonResponse(success({ otp: true })))
-    const appClient = createFetchHttpClient({
-      baseURL: BASE_URL,
-      sessionStore: app.store,
-      fetch: appRecording.fetch,
-      language: () => 'zh_CN',
-    })
-
-    await expect(appClient.get({ url: AuthRoutes.APP_CAPABILITIES })).resolves.toEqual({
-      otp: true,
-    })
-    expect(appRecording.calls).toHaveLength(1)
-
-    const admin = createTestStore({ realm: 'admin', withSession: true })
-    const adminFetch = vi.fn()
-    const adminClient = createFetchHttpClient({
-      baseURL: BASE_URL,
-      sessionStore: admin.store,
-      fetch: adminFetch,
-    })
-
-    await expect(adminClient.get({ url: AuthRoutes.APP_CAPABILITIES })).rejects.toBeInstanceOf(
-      MobileRealmEndpointError,
-    )
-    expect(adminFetch).not.toHaveBeenCalled()
-  })
-
-  it('登录前（无会话）不猜 realm：admin 能力端点被客户端拒绝', async () => {
-    const { store } = createTestStore({ realm: 'app' })
+  it('匿名只放公共引导端点，登录后端点被客户端拒绝', async () => {
+    const { store } = createTestStore({})
     const fetchMock = vi.fn()
     const client = createFetchHttpClient({
       baseURL: BASE_URL,
@@ -195,21 +127,37 @@ describe('fetch-client：会话 realm 驱动端点准入', () => {
     })
 
     await expect(client.post({ url: AuthRoutes.QR_SCAN, data: {} })).rejects.toBeInstanceOf(
-      MobileRealmEndpointError,
+      MobileEndpointAccessError,
     )
     await expect(client.get({ url: '/system/user/mfa/totp/status' })).rejects.toBeInstanceOf(
-      MobileRealmEndpointError,
+      MobileEndpointAccessError,
     )
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('小程序专属 / 浏览器 OAuth 端点对 mobile 载体恒拒绝', async () => {
+    const { store } = createTestStore({ withSession: true })
+    const fetchMock = vi.fn()
+    const client = createFetchHttpClient({
+      baseURL: BASE_URL,
+      sessionStore: store,
+      fetch: fetchMock,
+    })
+
+    for (const url of ['/auth/wechat/login', '/auth/oauth/github/url']) {
+      await expect(client.post({ url, data: {} }), url).rejects.toBeInstanceOf(
+        MobileEndpointAccessError,
+      )
+    }
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 
 describe('fetch-client：body RT 与刷新', () => {
-  it.each(['admin', 'app'] as const)('%s realm 的刷新都能接受（不写死 realm）', async (realm) => {
-    const { store } = createTestStore({ realm, withSession: true })
+  it('刷新响应只按载体接受并更新会话', async () => {
+    const { store } = createTestStore({ withSession: true })
     const nextAt = accessTokenFor({
       clientType: 'mobile-app',
-      realm,
       userName: 'tester',
     })
 
@@ -231,14 +179,12 @@ describe('fetch-client：body RT 与刷新', () => {
       refreshToken: 'rt-2',
       sessionKey: 'session-key-1',
     })
-    expect(getSessionRealm(store.getSession())).toBe(realm)
   })
 
   it('refresh 成功后 await 会话存储 flush（新 RT 先落盘）', async () => {
     const { store, flush } = createFlushStore({ withSession: true, withDevice: true })
     const nextAt = accessTokenFor({
       clientType: 'mobile-app',
-      realm: 'admin',
       userName: 'tester',
     })
     const { client } = createClient(store, ({ url }) =>
@@ -254,10 +200,9 @@ describe('fetch-client：body RT 与刷新', () => {
   })
 
   it.each([40101, 40120])('%s 自动刷新一次并重放（新 AT 生效）', async (code) => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const nextAt = accessTokenFor({
       clientType: 'mobile-app',
-      realm: 'admin',
       userName: 'tester',
     })
     let businessCalls = 0
@@ -282,12 +227,12 @@ describe('fetch-client：body RT 与刷新', () => {
   })
 
   it('刷新响应缺 refreshToken / 串端时清态并拒绝', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
 
     const { client } = createClient(store, () =>
       jsonResponse(
         success({
-          accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+          accessToken: accessTokenFor({ clientType: 'admin-mobile' }),
           clientType: 'mobile-app',
         }),
       ),
@@ -298,7 +243,7 @@ describe('fetch-client：body RT 与刷新', () => {
   })
 
   it('40122 即使发生在 refresh 也不清会话（能力拒绝不是会话终态）', async () => {
-    const { store } = createTestStore({ realm: 'app', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const { client } = createClient(store, () =>
       jsonResponse(failure(40122, 'client not allowed'), 401),
     )
@@ -308,7 +253,7 @@ describe('fetch-client：body RT 与刷新', () => {
   })
 
   it('没有 RT 时 refresh 直接清态', async () => {
-    const { store } = createTestStore({ realm: 'admin' })
+    const { store } = createTestStore({})
     const { client } = createClient(store, () => jsonResponse(success(true)))
 
     await expect(client.refresh()).rejects.toMatchObject({ code: 'MISSING_REFRESH_TOKEN' })
@@ -319,7 +264,6 @@ describe('fetch-client：body RT 与刷新', () => {
 describe('fetch-client：x-refresh-token（仅 MFA verify / AuthRefreshEntryGuard 入口闸）', () => {
   it('第二因子验证三端点带 RT jti（header）；refresh/signout 只走 body；普通请求与状态查询不带', async () => {
     const { store } = createTestStore({
-      realm: 'admin',
       withSession: true,
       refreshToken: 'rt-jti-1',
     })
@@ -367,7 +311,7 @@ describe('fetch-client：x-refresh-token（仅 MFA verify / AuthRefreshEntryGuar
   })
 
   it('会话没有 RT 时不发送空的 x-refresh-token', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true, refreshToken: '' })
+    const { store } = createTestStore({ withSession: true, refreshToken: '' })
     const { client, calls } = createClient(store, () => jsonResponse(success(true)))
 
     await client.post({ url: SystemEndpointRoutes.USER_MFA_TOTP_VERIFY, data: { code: '123456' } })
@@ -379,7 +323,7 @@ describe('fetch-client：x-refresh-token（仅 MFA verify / AuthRefreshEntryGuar
 
 describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
   it('40109 先 best-effort signout（body RT）再清本地', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const cleared = vi.fn()
 
     const { client, calls } = createClient(
@@ -404,7 +348,7 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
   })
 
   it('40121 撤服务端会话后清态，回调 client-mismatch', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const cleared = vi.fn()
 
     const { client, calls } = createClient(
@@ -426,7 +370,7 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
   })
 
   it('40122 不清会话，也不触发 onSessionCleared', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const cleared = vi.fn()
 
     const { client } = createClient(
@@ -469,7 +413,6 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
 
   it('mfa verify 返回 40102：清会话并 await flush（登录页据此退回登录步骤）', async () => {
     const { store, flush } = createFlushStore({
-      realm: 'admin',
       withSession: true,
       withDevice: true,
     })
@@ -493,7 +436,7 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
   })
 
   it('失败响应包成 FetchHttpError（带业务码与文案）', async () => {
-    const { store } = createTestStore({ realm: 'admin' })
+    const { store } = createTestStore({})
     const { client } = createClient(store, () => jsonResponse(failure(40000, 'bad'), 400))
 
     await expect(client.post({ url: '/auth/otp/send', data: {} })).rejects.toEqual(

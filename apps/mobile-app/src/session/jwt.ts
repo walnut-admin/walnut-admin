@@ -3,7 +3,7 @@ import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
 /**
  * 解出 JWT payload（只做 base64url 解码，不验签 —— 验签在服务端）。
  *
- * 用途仅限本地展示 / 端一致性校验：`ct` / `realm` 是服务端签发值，客户端拿它
+ * 用途仅限本地展示 / 端一致性校验：`ct` 是服务端签发值，客户端拿它
  * 交叉验证「登录响应对不对端」，解析失败返回 null（绝不抛）。
  */
 export function decodeAccessTokenPayload(token: string): IWalnutAdminAccessTokenPayload | null {

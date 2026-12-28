@@ -50,12 +50,12 @@ import {
 } from './login-flow'
 
 /**
- * 登录页：OTP（短信 / 邮箱）+ 统一 OPAQUE 密码登录（能力驱动显隐）；登录后按 AT realm 分流 MFA。
+ * 登录页：OTP（短信 / 邮箱）+ 统一 OPAQUE 密码登录（能力驱动显隐）；登录后按策略字段分流 MFA。
  * 密码 tab 由 `/auth/capabilities` 的 `opaque.enabled` 控制，探测失败 fail-closed 隐藏；
  * CAP 仍由 fetch-client 统一求解并在 40111/40116/40117 重放。
  *
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.3 M1
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §3.1/§4.2
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-app-otp-login-plan.md §3.1/§4.2
  */
 
 const router = useRouter()
@@ -180,7 +180,6 @@ function describeOtpError(reason: unknown): string {
   const messages: Record<MobileOtpError['code'], string> = {
     INVALID_IDENTIFIER: '请输入有效的手机号或邮箱',
     INVALID_VERIFY_CODE: '验证码错误或已过期',
-    REALM_CONFLICT: '该账号无法通过当前方式登录，请联系管理员或稍后再试',
     RATE_LIMITED: '请求过于频繁，请稍后再试',
     CHANNEL_DISABLED: '该登录方式已关闭',
     CHANNEL_UNAVAILABLE: '登录服务暂不可用，请稍后再试',
@@ -389,7 +388,7 @@ async function ensureSessionKeyForLogin(): Promise<boolean> {
 async function completeLogin(session: StoredAuthSession): Promise<void> {
   // 新的登录会话（新 sid）：先清旧会话的 step-up 标记，避免换会话后沿用旧标记
   mfaStepUpTracker.clear()
-  // 不按 realm 硬编码：服务端登录签发时把 `mfaSetupRequired`（策略要求）写入 AT，
+  // 服务端登录签发时把 `mfaSetupRequired`（策略要求）写入 AT，
   // 客户端按 payload 的 mfaSetup / mfaVerified / mfaSetupRequired 分流。
   const payload = decodeAccessTokenPayload(session.accessToken)
   const decision = resolvePostLoginMfaDecision(payload)

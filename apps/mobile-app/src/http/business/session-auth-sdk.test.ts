@@ -33,7 +33,6 @@ function sessionToken(overrides: Record<string, unknown> = {}): string {
   return makeJwt({
     userName: 'admin',
     userId: 'u1',
-    realm: 'admin',
     ct: 'mobile-app',
     sid: 'sid-1',
     mfaSetup: true,
@@ -107,7 +106,7 @@ describe('mobile auth-sdk 会话接入', () => {
     expect(bridge.authClient.getSnapshot()).toMatchObject({
       status: 'authenticated',
       version: 1,
-      session: { userName: 'admin', realm: 'admin', sid: 'sid-1', clientType: 'mobile-app' },
+      session: { userName: 'admin', sid: 'sid-1', clientType: 'mobile-app' },
     })
     expect(JSON.stringify(bridge.authClient.getSnapshot())).not.toContain(at)
   })
@@ -343,7 +342,7 @@ describe('mobile auth-sdk 会话接入', () => {
     await expect(
       applyAuthResponse(
         store,
-        { accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }) },
+        { accessToken: accessTokenFor({ clientType: 'admin-mobile' }) },
         IDENTITY,
       ),
     ).rejects.toMatchObject({ code: 'CLIENT_MISMATCH' })

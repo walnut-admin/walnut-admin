@@ -38,7 +38,7 @@ export function createSessionApi(deps: {
         return 'anonymous'
       }
 
-      // 载体不一致的 AT（不是 mobile-app 签发）不继续用；realm 不参与校验。
+      // 载体不一致的 AT（不是 mobile-app 签发）不继续用；只校验 clientType。
       if (!isStoredSessionForIdentity(session, deps.identity)) {
         deps.store.clearAuthSession()
         mfaStepUpTracker.clear()

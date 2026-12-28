@@ -13,7 +13,7 @@ import { http } from '@/http/http'
 /**
  * Round7：一次性高风险 step-up ticket（mobile-app）。
  *
- * 40119 的 `meta.challengeId` 由守卫在拒绝目标请求时签发（绑定 user/device/sid/realm/
+ * 40119 的 `meta.challengeId` 由守卫在拒绝目标请求时签发（绑定 user/device/sid/
  * action/resource/bodyHash）。凭证通过 `POST /security/sensitive/verify` 换取一次性
  * ticket（`{ ticket, expiresAt }`，TTL 45s）→ runtime 自动带 `X-Sign-Ticket` 重放目标请求一次。
  * 不再有 15 分钟设备级授权，也就不存在「只确认一下」的无凭据放行。

@@ -85,7 +85,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
   })
 
   it('40118：走 onAccountLocked 出口；错误以 account-locked 抛出，保留会话、不 notify、不重试', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const onAccountLocked = vi.fn()
     const notify = vi.fn()
     const businessCalls: number[] = []
@@ -154,7 +154,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
   })
 
   it('40119：StepUpPort 返回 true → 重放原请求一次成功；不 notify', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const notify = vi.fn()
     const verify = vi.fn(async () => true)
     let businessCalls = 0
@@ -181,7 +181,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
   })
 
   it('40119：StepUpPort 返回一次性 ticket → 重放请求带 X-Sign-Ticket（一次重放后随 state 消失）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const verify = vi.fn(async () => ({
       ticket: 'st_mobile_ticket',
       expiresAt: Date.now() + 45_000,
@@ -211,7 +211,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
   })
 
   it('40119：StepUpPort 返回 false → 不重放、notify 一次、错误为 step-up', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const notify = vi.fn()
     const verify = vi.fn(async () => false)
     let businessCalls = 0
@@ -237,7 +237,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
   })
 
   it('40119 与 40115 不共用流程：40115 不触发 stepUp 端口', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const verify = vi.fn(async () => true)
     const { client } = createClient(
       store,

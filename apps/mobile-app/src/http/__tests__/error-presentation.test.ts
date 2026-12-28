@@ -324,7 +324,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
   })
 
   it('40607 → onForbidden → replace device-blocked；记录脱敏设备号；不清会话 / 不 notify / 不重试', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const flows = configureFlows()
     const notify = vi.fn()
     let calls = 0
@@ -363,7 +363,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
   })
 
   it('40606 → onForbidden → replace device-locked；保留会话；动作含手动「重新检测」', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const flows = configureFlows()
     const { client } = createClient(store, () => jsonResponse(failure(40606, '设备已被锁定'), 406))
 
@@ -381,7 +381,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
   })
 
   it('40607 并发 / 重复（onForbidden + call() 收口）只 replace 一次（不循环跳转）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const flows = configureFlows()
     const { client } = createClient(store, () => jsonResponse(failure(40607, '设备已被禁用'), 406))
 
@@ -395,7 +395,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
   })
 
   it('40102 + forceQuitOnline → 清态 + 回调 expired + 一次性原因；不落设备页；consume 一次', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const flows = configureFlows()
     const cleared = vi.fn()
     const notify = vi.fn()
@@ -428,7 +428,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
   })
 
   it('40102 + rotate：mobile 保持 silent（保留会话、不回调、不记录原因）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const flows = configureFlows()
     const cleared = vi.fn()
     const { client } = createClient(
@@ -449,7 +449,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
   })
 
   it('40101 → refresh 返回 40102 + revokeReason：onSessionExpired 消费透传 meta → 原因 notice', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const flows = configureFlows()
     const cleared = vi.fn()
     const { client } = createClient(
@@ -479,7 +479,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
   })
 
   it('40102 + deviceBanned → 清态 + resolver variant 落 device-blocked（非登录页）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const flows = configureFlows()
     const cleared = vi.fn()
     const { client } = createClient(
@@ -501,7 +501,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
   })
 
   it('40109 duplicateAuth → 一次性 duplicateAuth 原因；40127 rotation 不记录', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     configureFlows()
     const { client } = createClient(store, () => jsonResponse(failure(40109, '重复登录'), 401))
     await expect(client.get({ url: '/system/user/me' })).rejects.toMatchObject({ code: 40109 })
@@ -511,7 +511,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
     })
 
     resetMobileSessionEndNoticeForTests()
-    const rotated = createTestStore({ realm: 'admin', withSession: true })
+    const rotated = createTestStore({ withSession: true })
     configureFlows()
     const { client: rotationClient } = createClient(rotated.store, () =>
       jsonResponse(withMeta(40127, '会话密钥轮换中', { reason: 'rotation_in_progress' }), 401),
@@ -524,7 +524,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
   })
 
   it('40114 / 40115 非登录页 → 统一落登录页 MFA 步骤；已在 login / sign-recovery 不切页', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     let flows = configureFlows('home')
     let { client } = createClient(store, () => jsonResponse(failure(40114, '需要 MFA 验证'), 401))
     await expect(client.get({ url: '/system/user/me' })).rejects.toMatchObject({ code: 40114 })
@@ -534,7 +534,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
 
     resetMobileMfaLandingForTests()
     flows = configureFlows('profile')
-    const second = createTestStore({ realm: 'admin', withSession: true })
+    const second = createTestStore({ withSession: true })
     ;({ client } = createClient(second.store, () =>
       jsonResponse(failure(40115, 'MFA 验证失败'), 401),
     ))
@@ -544,7 +544,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
     for (const route of ['login', 'sign-recovery']) {
       resetMobileMfaLandingForTests()
       flows = configureFlows(route)
-      const inline = createTestStore({ realm: 'admin', withSession: true })
+      const inline = createTestStore({ withSession: true })
       const inlineClient = createClient(inline.store, () =>
         jsonResponse(failure(40115, 'MFA 验证失败'), 401),
       ).client
@@ -556,7 +556,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
   })
 
   it('40122 能力拒绝：保留会话、不导航、不记录原因（resolver inline + locked）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const flows = configureFlows()
     const notify = vi.fn()
     const { client } = createClient(store, () => jsonResponse(failure(40122, 'not allowed'), 401), {
@@ -574,7 +574,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
   })
 
   it('40118：走既有 onAccountLocked 出口（resolver 文案 / 仅 logout 动作）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     configureFlows()
     const onAccountLocked = vi.fn()
     const { client } = createClient(
@@ -595,7 +595,7 @@ describe('mobile 全局表现收口（fetch-client → resolver → flows / noti
   })
 
   it('40099（普通 / response-signature）无全局导航与 notice；不误当设备页 / 登录页', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const flows = configureFlows()
     const { client } = createClient(store, () => jsonResponse(failure(40099, '参数错误'), 401))
     await expect(client.get({ url: '/system/user/me' })).rejects.toMatchObject({ code: 40099 })

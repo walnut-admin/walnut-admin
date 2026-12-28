@@ -15,6 +15,7 @@ import {
   isTerminalMobileRefreshError,
   registerMobileAuthClient,
 } from '@/session/auth-client'
+import { rememberMobileSessionEndNoticeFromError } from './session-end-notice'
 
 export type SessionClearedReason = MobileSessionClearedReason
 
@@ -97,8 +98,14 @@ export function createMobileSessionBridge(deps: MobileSessionBridgeDeps): Mobile
     try {
       await authClient.refresh({ clearOnFailure })
     } catch (error) {
-      if (store.getSession() !== null && isTerminalMobileRefreshError(error)) {
-        await authClient.clearSession('expired')
+      if (isTerminalMobileRefreshError(error)) {
+        if (store.getSession() !== null) {
+          await authClient.clearSession('expired')
+        }
+        // 直接刷新（RSA 握手 40605 / 首页手动刷新）的终态不经 request 的 endSession：
+        // 清态后补记登录页一次性原因（meta.revokeReason 透传），否则 40102 updatePass
+        // 回登录页会丢失凭据变更提示。请求层 40101 触发的刷新仍走 onSessionExpired。
+        rememberMobileSessionEndNoticeFromError(error)
       }
       throw error
     }

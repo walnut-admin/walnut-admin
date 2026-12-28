@@ -3,7 +3,6 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import { sessionStore } from '@/api'
 import { decodeAccessTokenPayload } from '@/session/jwt'
 import { mfaStepUpTracker } from '@/session/mfa-step-up'
-import { canUseQrConfirm, getSessionRealm } from '@/session/session'
 import HomeView from '@/views/home/index.vue'
 import LoginView from '@/views/login/index.vue'
 import { resolvePostLoginMfaDecision } from '@/views/login/login-flow'
@@ -11,8 +10,8 @@ import { resolvePostLoginMfaDecision } from '@/views/login/login-flow'
 /**
  * 最小路由表：登录 / 首页 / 个人资料 / 扫码确认。
  *
- * hash history 是 Capacitor 的稳妥默认。单载体：`/profile` 与 `/scan` 始终注册，登录后的
- * admin / app 会话都可进入（同域确认由服务端按票校验；未登录 / 非法 realm 重定向）。
+ * hash history 是 Capacitor 的稳妥默认。单载体：`/profile` 与 `/scan` 始终注册，任何已登录
+ * 会话都可进入（扫码确认能力与最终资格由服务端校验；未登录重定向）。
  */
 export const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/login' },
@@ -63,6 +62,12 @@ export const routes: RouteRecordRaw[] = [
     // 懒加载：相机 / 解码代码只在真正进入扫码页时才加载。
     component: () => import('@/views/scan/index.vue'),
   },
+  {
+    path: '/shared',
+    name: 'shared',
+    // 懒加载：共享能力（区划 / vendor keys / Ali STS）消费页。
+    component: () => import('@/views/shared/index.vue'),
+  },
   { path: '/:pathMatch(.*)*', redirect: '/login' },
 ]
 
@@ -94,10 +99,6 @@ export function createMobileRouter(history: RouterHistory = createWebHashHistory
     }
 
     if (session !== null && to.name === 'login' && !mfaStepRequested) {
-      return { name: 'home' }
-    }
-
-    if (to.name === 'scan' && !canUseQrConfirm(getSessionRealm(session))) {
       return { name: 'home' }
     }
 

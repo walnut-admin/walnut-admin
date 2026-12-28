@@ -17,13 +17,13 @@ import {
 } from '@/session/session'
 
 /**
- * OTP 登录（同一 mobile-app 载体；realm 由账号决定）。
+ * OTP 登录（同一 mobile-app 载体）。
  *
- * /auth/otp/send|verify 两端共用，服务端按 x-client-type 选择载体通道、按账号签发 realm；
+ * /auth/otp/send|verify 两端共用，服务端按 x-client-type 选择载体通道；
  * 发送端恒 200 true。登录成功立即落 AT/RT/sessionKey（RT 只在响应体），用户名从 AT 解出。
- * MFA 不在本模块处理（登录页按登录后 AT 的 realm 决定是否进入 TOTP）。
+ * MFA 不在本模块处理（登录页按登录后 AT 的策略字段决定是否进入 TOTP）。
  *
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §4.2/§5.1
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-app-otp-login-plan.md §4.2/§5.1
  */
 
 export type OtpSendRequest = components['schemas']['OtpSendDTO']
@@ -36,7 +36,6 @@ export const OTP_RESEND_SECONDS = 60
 export type MobileOtpErrorCode =
   | 'INVALID_IDENTIFIER'
   | 'INVALID_VERIFY_CODE'
-  | 'REALM_CONFLICT'
   | 'RATE_LIMITED'
   | 'CHANNEL_DISABLED'
   | 'CHANNEL_UNAVAILABLE'
@@ -61,7 +60,6 @@ export class MobileOtpError extends Error {
 }
 
 const OTP_HTTP_ERROR_MAP: Readonly<Record<number, MobileOtpErrorCode>> = {
-  [ResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT]: 'REALM_CONFLICT',
   [ResponseCode.TOO_MANY_REQUESTS]: 'RATE_LIMITED',
   [ResponseCode.TOO_MANY_REQUESTS_RATE_LIMITED]: 'RATE_LIMITED',
   [ResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN]: 'CHANNEL_DISABLED',

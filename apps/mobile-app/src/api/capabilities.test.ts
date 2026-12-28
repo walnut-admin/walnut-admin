@@ -4,6 +4,7 @@ import { AuthRoutes } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { FetchHttpError } from '@/http/fetch-client'
 import {
+  isMobileQrConfirmEnabled,
   isOpaqueLoginEnabled,
   loadMobileAuthCapabilities,
   normalizeMobileAuthCapabilities,
@@ -34,8 +35,7 @@ const VALID: MobileAuthCapabilities = {
   },
   registration: {
     allowed: false,
-    targetRealm: null,
-    allowedRealms: ['app'],
+    defaultRoleKey: null,
   },
 }
 
@@ -116,5 +116,30 @@ describe('loadMobileAuthCapabilities', () => {
     ).toBe(false)
     expect(isOpaqueLoginEnabled(null)).toBe(false)
     expect(isOpaqueLoginEnabled(undefined)).toBe(false)
+  })
+
+  it('注册默认角色只接受服务端公开的最低权限角色 key；非法值回落 null', () => {
+    const withRole = normalizeMobileAuthCapabilities({
+      ...VALID,
+      registration: { allowed: true, defaultRoleKey: 'app-user' },
+    })
+    expect(withRole?.registration).toEqual({ allowed: true, defaultRoleKey: 'app-user' })
+    const bogus = normalizeMobileAuthCapabilities({
+      ...VALID,
+      registration: { allowed: true, defaultRoleKey: 'root' },
+    })
+    expect(bogus?.registration).toEqual({ allowed: true, defaultRoleKey: null })
+  })
+
+  it('扫码确认入口只看服务端载体能力 qrConfirmUi；缺失 / 失败按不可用', () => {
+    expect(isMobileQrConfirmEnabled(VALID)).toBe(true)
+    expect(
+      isMobileQrConfirmEnabled({
+        ...VALID,
+        carrier: { ...VALID.carrier, qrConfirmUi: false },
+      }),
+    ).toBe(false)
+    expect(isMobileQrConfirmEnabled(null)).toBe(false)
+    expect(isMobileQrConfirmEnabled(undefined)).toBe(false)
   })
 })

@@ -1,19 +1,10 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
-import {
-  AuthRoutes,
-  ClientType,
-  Realm,
-  SecurityRoutes,
-  SystemEndpointRoutes,
-  SystemRoutes,
-} from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
+import { AuthRoutes, ClientType, SecurityRoutes, SystemEndpointRoutes } from '@walnut/contract'
 import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 
 /**
  * 手机 APP 是单载体客户端：clientType 固定 mobile-app，不再按构建期 target 出双包。
- * realm 由登录账号决定（AT claim）；端点准入只按当前会话 realm，没有 header 逃生口。
- *
- * LINK: apps/docs/src/zh-CN/content/plans/auth-realm-from-account-plan.md §2/§4
+ * 请求准入只由载体能力、当前登录态与服务端权限/策略决定，没有 header 或构建期逃生口。
  */
 
 /** 固定 clientType：服务端据此选择载体的 RT 通道 / 签名通道 / 审计标签。 */
@@ -25,38 +16,30 @@ export const MOBILE_APP_CLIENT_TYPE: IWalnutAdminClientType = ClientType.MOBILE_
  */
 export const MOBILE_APP_SIGN_UA: string = MINIAPP_SIGN_UA
 
-/** 只有 admin realm 会话允许的管理员能力端点。 */
-const ADMIN_REALM_ONLY_PREFIXES: readonly string[] = Object.freeze([
-  // 管理员口令（OPAQUE）管理面
-  AuthRoutes.OPAQUE_ADMIN,
-  // 浏览器 OAuth 只对 admin-web / admin-desktop 开放
-  AuthRoutes.GOOGLE,
-  '/auth/oauth',
-])
+/** 浏览器 OAuth 仅 Web / Desktop 承载；mobile-app 调用的任何账号都不应发起这条流程。 */
+const BROWSER_OAUTH_PREFIXES: readonly string[] = Object.freeze([AuthRoutes.GOOGLE, '/auth/oauth'])
 
 /**
- * 登录后才允许的双域端点（admin / app 会话都可用；匿名拒绝）。
- * - 扫码确认由服务端按票 targetRealm / 确认端 realm 严格校验（同域矩阵）；
- * - 统一 OPAQUE 自助入口（register / change-password / reauth / status / forget）对
- *   admin / app 双域会话开放（服务端 `@RequireRealm(Realm.ADMIN, Realm.APP)`）；
- * - MFA 状态 / 第二因子验证 / WebAuthn / 身份绑定与敏感校验都是双域自助，是否要求
- *   MFA 由 `(realm, clientType)` 客户端策略驱动（AU-19），不再按 realm 在客户端拦截。
+ * 匿名登录前可访问的公共/引导端点。除此之外的端点在本地先拒绝；
+ * 已认证后的业务权限、角色要求、MFA/CAP 与审计均由服务端判定。
  */
-const AUTHENTICATED_DUAL_REALM_PREFIXES: readonly string[] = Object.freeze([
-  AuthRoutes.QR,
-  AuthRoutes.OPAQUE_USER,
-  AuthRoutes.MFA,
-  SystemRoutes.USER_MFA_TOTP,
-  SystemRoutes.USER_MFA_WEBAUTHN,
-  SystemEndpointRoutes.USER_ME_MFA_STATUS,
-  SystemRoutes.USER_IDENTITY,
-  SecurityRoutes.SENSITIVE,
-])
-
-/** 只有 app realm 会话（或登录前的 app 入口）允许的 app 自助端点。 */
-const APP_REALM_ONLY_PREFIXES: readonly string[] = Object.freeze([
-  // 旧 app 能力探测 / app 兼容端点
-  AuthRoutes.APP,
+const PUBLIC_BOOTSTRAP_PREFIXES: readonly string[] = Object.freeze([
+  AuthRoutes.OTP,
+  AuthRoutes.OPAQUE_LOGIN,
+  AuthRoutes.OPAQUE_USER_PASSWORD_FORGET_SEND,
+  AuthRoutes.OPAQUE_USER_PASSWORD_FORGET_START,
+  AuthRoutes.OPAQUE_USER_PASSWORD_FORGET_FINISH,
+  AuthRoutes.CAPABILITIES,
+  AuthRoutes.APP_CAPABILITIES,
+  AuthRoutes.PASSWORD,
+  AuthRoutes.REFRESH,
+  AuthRoutes.SIGNOUT,
+  SecurityRoutes.CAP_CHALLENGE,
+  SecurityRoutes.CAP_REDEEM,
+  SecurityRoutes.SIGN_CHALLENGE,
+  SecurityRoutes.SIGN_INITIAL,
+  SecurityRoutes.SIGN_AES_KEY,
+  SystemEndpointRoutes.DEVICE_INITIAL,
 ])
 
 /** 只属于小程序的入口：mobile-app 载体永远不调用。 */
@@ -66,50 +49,42 @@ function matchesPathPrefix(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`)
 }
 
-export class MobileRealmEndpointError extends Error {
+export class MobileEndpointAccessError extends Error {
   readonly path: string
-  readonly realm: IWalnutAdminRealm | null
+  readonly authenticated: boolean
 
-  constructor(realm: IWalnutAdminRealm | null, path: string) {
+  constructor(path: string, authenticated: boolean) {
     super(
-      `[mobile-app] ${realm ?? 'anonymous'} session must not call ${path}: ` +
-        'endpoints are gated by the session realm, not a client header',
+      `[mobile-app] ${authenticated ? 'authenticated' : 'anonymous'} session must not call ${path}: ` +
+        'not allowed for this carrier or login state',
     )
-    this.name = 'MobileRealmEndpointError'
-    this.realm = realm
+    this.name = 'MobileEndpointAccessError'
+    this.authenticated = authenticated
     this.path = path
   }
 }
 
 /**
- * 会话 realm × 端点静态约束：管理员口令 / 浏览器 OAuth 仅 admin；app 兼容端点仅 app；
- * 扫码确认、统一 OPAQUE 自助、MFA / WebAuthn、身份绑定与敏感校验是登录后双域端点
- * （匿名拒绝）；统一 OPAQUE 登录 / 能力探测对匿名与双域会话放行；小程序入口恒拒绝。
+ * mobile-app 载体准入：
+ * - 非相对路径直接拒绝；
+ * - 小程序专属入口、浏览器 OAuth 恒拒绝（载体差异）；
+ * - 匿名只允许公共登录/引导端点；已认证后不按账号类别拦截，服务端按角色/权限/策略裁决。
  */
-export function assertRealmAllowsRequest(realm: IWalnutAdminRealm | null, path: string): void {
+export function assertMobileEndpointAllowed(path: string, authenticated: boolean): void {
   if (!path.startsWith('/')) {
-    throw new MobileRealmEndpointError(realm, path)
-  }
-
-  if (MINIAPP_ONLY_PREFIXES.some((prefix) => matchesPathPrefix(path, prefix))) {
-    throw new MobileRealmEndpointError(realm, path)
-  }
-
-  if (realm === Realm.ADMIN) {
-    if (APP_REALM_ONLY_PREFIXES.some((prefix) => matchesPathPrefix(path, prefix))) {
-      throw new MobileRealmEndpointError(realm, path)
-    }
-    return
+    throw new MobileEndpointAccessError(path, authenticated)
   }
 
   if (
-    realm === null &&
-    AUTHENTICATED_DUAL_REALM_PREFIXES.some((prefix) => matchesPathPrefix(path, prefix))
+    MINIAPP_ONLY_PREFIXES.some((prefix) => matchesPathPrefix(path, prefix)) ||
+    BROWSER_OAUTH_PREFIXES.some((prefix) => matchesPathPrefix(path, prefix))
   ) {
-    throw new MobileRealmEndpointError(realm, path)
+    throw new MobileEndpointAccessError(path, authenticated)
   }
 
-  if (ADMIN_REALM_ONLY_PREFIXES.some((prefix) => matchesPathPrefix(path, prefix))) {
-    throw new MobileRealmEndpointError(realm, path)
+  if (!authenticated) {
+    if (!PUBLIC_BOOTSTRAP_PREFIXES.some((prefix) => matchesPathPrefix(path, prefix))) {
+      throw new MobileEndpointAccessError(path, authenticated)
+    }
   }
 }
