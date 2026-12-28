@@ -7,7 +7,7 @@ export function isPlainRecord(value: unknown): value is Record<string, unknown> 
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** Cross-realm-safe Uint8Array 判定（VM / iframe / worker 数组也通过）。 */
+/** Cross-context-safe Uint8Array 判定（VM / iframe / worker 数组也通过）。 */
 export function isBytes(value: unknown): value is Uint8Array {
   if (value instanceof Uint8Array) return true
   return (
