@@ -29,6 +29,7 @@ owner: auth
 | [数据库与接口变更](./database-and-api-changes) | 多端认证改造改了哪些表、接口与开关？迁移索引与真源矩阵在哪？                              |
 | [MFA](./mfa)                                   | TOTP / WebAuthn 怎么绑定与验证？ticket 是什么？                                           |
 | [设备与请求安全](./request-security)           | 全局 Guard 顺序？设备、风控、CAP、签名、敏感操作各自失败成什么码？                        |
+| [公共接口与 Guard 边界](./public-endpoints)    | 哪些接口匿名可达？实际生效哪些 Guard / 拦截器？登录页 CAP 触发与新增公共接口判据是什么？  |
 | [授权](./authorization)                        | 角色、菜单、权限串怎么变成一次放行？`effectiveRoleMode` 与 `authzVersion` 如何生效？      |
 | [数据权限](./data-scope)                       | 六档数据权限如何解析？应用层谓词与 PG RLS 如何互为保险？                                  |
 | [审计与指标](./audit-metrics)                  | 登录失败、权限变更、敏感操作留痕在哪？有哪些观测面？                                      |

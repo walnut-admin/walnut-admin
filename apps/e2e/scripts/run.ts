@@ -107,6 +107,6 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error) => {
+main().catch((error: unknown) => {
   process.exitCode = reportFailure('e2e/run', error)
 })

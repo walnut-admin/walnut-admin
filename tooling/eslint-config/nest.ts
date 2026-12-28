@@ -29,18 +29,17 @@ export const DATA_SCOPE_DIRECT_REPOSITORY_MESSAGE =
 
 /**
  * NestJS 后端预设：apps/server。
- *
- * 生效方式：`apps/server/eslint.config.ts` → `export default nestConfig()`。
- * 注意 `typescript.tsconfigPath` 是**相对被 lint 的包根**解析的，所以这里写 `./tsconfig.json`。
+ * 类型感知（19 条规则 + `tsconfigPath`）已移交 Oxlint + tsrs，搬到根 `oxlint.config.ts` 的
+ * `apps/server/**` override；这里保留语法级 `typescript: true`，不再设置 `tsconfigPath`
+ *（设置会重新打开整套类型感知规则并启动 project service）。详见 ADR 0031 Decision 2。
  */
 export default function nestConfig(options: OptionsConfig = {}): WalnutEslintConfig {
   // `ignores` 单独拆出来合并（oxlint 的全局 ignore 面与调用方的 ignores 并列，不能互相覆盖）
   const { ignores: userIgnores, ...restOptions } = options
   return antfu(
     {
-      typescript: {
-        tsconfigPath: './tsconfig.json',
-      },
+      // 只保留语法级 TypeScript 规则；类型感知归 Oxlint（见文件头）。
+      typescript: true,
       jsonc: false,
       yaml: false,
       markdown: false,
@@ -49,7 +48,7 @@ export default function nestConfig(options: OptionsConfig = {}): WalnutEslintCon
         '**/dist/**',
         '**/public/js/**',
         // `.d.ts` 豁免分层规则：只有类型声明、没有运行时 import，不产生依赖边。已知盲区：
-        // type-only 跨层依赖不在机器守卫内，靠评审把关。根 `.oxlintrc.json` 的 ignorePatterns
+        // type-only 跨层依赖不在机器守卫内，靠评审把关。根 `oxlint.config.ts` 的 ignorePatterns
         // 也带 `**/*.d.ts`，两边同一口径。
         '**/*.d.ts',
         // 曾有一条 `**/*/strategy.ts`（本意豁免 passport 的 strategy 文件），但实际只命中
@@ -61,13 +60,14 @@ export default function nestConfig(options: OptionsConfig = {}): WalnutEslintCon
         'no-console': 'off',
         'ts/no-this-alias': 'off',
         'no-empty-pattern': 'off',
-        // Relax type-aware rules that produce false positives with pnpm workspace cross-package `as const` imports.
-        // TypeScript's own tsc --noEmit has 0 errors; these rules cannot resolve literal types through workspace symlinks.
-        'ts/no-unsafe-assignment': 'warn',
-        'ts/no-unsafe-member-access': 'warn',
-        'ts/no-unsafe-argument': 'warn',
-        'ts/no-unsafe-return': 'warn',
-        'ts/no-unsafe-call': 'warn',
+        // antfu 的 type-aware 段原本关掉 core 变体、只留 `ts/*`（Oxlint 的 typescript/* 接管）；
+        // 去掉 tsconfigPath 后这两条 core 规则会回落到 antfu 默认开启，必须显式关掉，
+        // 否则同一规则又在 ESLint 跑一遍（判定面还不同）。
+        'dot-notation': 'off',
+        'no-implied-eval': 'off',
+        // 类型感知规则（含 `ts/no-unsafe-*` 的 warn 降级）已搬到 `oxlint.config.ts` 的
+        // `apps/server/**` override；ESLint 侧不再配置，避免没有 project service 时误报
+        // 「rule requires type information」。
         'no-restricted-imports': [
           'error',
           {
@@ -105,6 +105,17 @@ export default function nestConfig(options: OptionsConfig = {}): WalnutEslintCon
         // DI 会到启动时才炸（Twenty 记录 3,814 处后禁用；复盘见 ADR 0007）。
         'ts/consistent-type-imports': 'off',
         'local/sort-nestjs-decorators': 'error',
+      },
+    },
+    {
+      // DTO 只用 `@walnut-server/utils/dto` 的 `RealPickType` / `RealPartialType`，禁原生
+      // `@nestjs/swagger` 的 `PickType` / `PartialType`（不补 @Expose()，字段会被静默过滤）。
+      // 独立本地规则：no-restricted-imports 会被 libs 分层配置整体覆盖；范围 `*.dto.ts`，wrapper 豁免。
+      name: 'walnut/nest/dto-native-swagger-types',
+      files: ['**/*.dto.ts'],
+      ignores: ['libs/utils/src/dto.ts'],
+      rules: {
+        'local/no-native-swagger-dto-types': 'error',
       },
     },
     // 三个预设共用的一段 —— 为什么单独成文件见 turbo-env-vars.ts 顶部。

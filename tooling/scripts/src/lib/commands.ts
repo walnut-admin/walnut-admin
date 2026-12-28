@@ -275,11 +275,12 @@ export const COMMANDS: readonly Command[] = [
   {
     id: 'lint:oxlint',
     group: '门禁',
-    label: 'oxlint 快速检查（categories.correctness 兜底）',
-    why: '通用正确性规则的第一道快速通道；Vue 模板、本地规则、类型感知分层仍归 ESLint。',
-    // 在仓库根跑一次，不经 turbo（执行计划 §7.6 方案 R）：改 `.oxlintrc.json` 立刻生效，
-    // 没有「缓存回放旧规则」的问题。`--fix` 的退出码不可信，判红只认这一条（不带 fix）。
-    argv: ['exec', 'oxlint', '--quiet'],
+    label: 'oxlint 快速检查（correctness 兜底 + server 类型感知）',
+    why: '通用正确性规则的第一道快速通道；server 的 typescript-eslint 类型感知规则已整体移到根 `oxlint.config.ts` 的 `apps/server/**` override（tsrs 后端，自动探测）；该配置 extends `@cloudflare/oxlint-config`，采纳规则见文件内白名单。Vue 模板、本地规则、nest 的分层禁令仍归 ESLint。',
+    // 在仓库根跑一次，不经 turbo（执行计划 §7.6 方案 R）：改 `oxlint.config.ts` 立刻生效，
+    // 没有「缓存回放旧规则」的问题。不带 `--quiet` 保持 no-unsafe-* 警告可见（不判红）；
+    // 细节见 ADR 0031 Decision 2。
+    argv: ['exec', 'oxlint'],
   },
   {
     id: 'lint:oxlint:fix',
@@ -305,16 +306,16 @@ export const COMMANDS: readonly Command[] = [
   {
     id: 'types:check',
     group: '门禁',
-    label: '全仓类型检查（admin 用 vue-tsc，其余 tsrs）',
-    why: '类型错误只有这一步看得见；排包会漏检「被改动包所依赖的包」，所以整仓跑。',
+    label: '全仓类型检查（Vue 用 vue-tsc；server 用 Oxlint typeCheck；其余 tsrs）',
+    why: '类型错误只有这一步看得见；排包会漏检「被改动包所依赖的包」，所以整仓跑。server 的类型感知 lint 与 typeCheck 合并为一次 Oxlint/tsrs 分析（apps/server 的 types:check），Vue 包因 tsrs 不解析 .vue 仍用 vue-tsc。',
     argv: ['run', 'types:check'],
   },
   {
     id: 'types:check:root',
     group: '门禁',
-    label: '根级配置类型检查（tsc -p tsconfig.json）',
+    label: '根级配置类型检查（tsrs -p tsconfig.json）',
     why: '根 tsconfig 覆盖的那几个配置不入 turbo 的图，没有这一步就没人检查它们的类型。',
-    argv: ['exec', 'tsc', '-p', 'tsconfig.json'],
+    argv: ['exec', 'tsrs', '-p', 'tsconfig.json'],
   },
   {
     id: 'test',

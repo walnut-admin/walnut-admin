@@ -22,7 +22,10 @@ const mocks = vi.hoisted(() => ({
 }))
 
 function createAdminClient(
-  handler: (config: InternalAxiosRequestConfig, call: number) => { status: number; data: unknown },
+  handler: (
+    config: InternalAxiosRequestConfig,
+    call: number,
+  ) => { status: number; data: unknown } | Promise<{ status: number; data: unknown }>,
 ) {
   const calls: InternalAxiosRequestConfig[] = []
   const adapter: AxiosAdapter = async (config) => {

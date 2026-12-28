@@ -8,8 +8,8 @@
 
 `apps/worker/src/main.ts` 用 `NestFactory.createApplicationContext(WorkerModule)` 起一个**没有 HTTP
 监听**的应用上下文（不占端口、不接流量），`WorkerModule` 复用 `apps/api` 的 **`AppCoreModule`**
-（不是全量 `AppModule` —— 全量图里有 Express 中间件、12 条 `APP_GUARD`、5 个 HTTP 包装模块与
-`DiscoveryModule`，见 `apps/api/src/app/core.module.ts`），并显式注册 `ScheduleModule`。职责（`WORKER_STANDALONE=true` 时还包括执行 bootstrap 预热与维护任务，见下文部署契约）：
+（不是全量 `AppModule` —— 全量图里有 Express 中间件、完整 `APP_GUARD` 链、HTTP 包装模块与
+`DiscoveryModule`，均以 `apps/api/src/app/app.module.ts` 为准，见 `apps/api/src/app/core.module.ts`），并显式注册 `ScheduleModule`。职责（`WORKER_STANDALONE=true` 时还包括执行 bootstrap 预热与维护任务，见下文部署契约）：
 
 - 跑 `@Cron`（task 域的定时任务、refresh token purge 等）；
 - 消费 Bull 队列（多进程竞争消费是安全的：同一 job 只会被一个 consumer 取走）。
@@ -180,14 +180,14 @@ apps/worker/
 
 worker 用的入口模块都在 `apps/api/src/` 下（同一份源码、同一份编译产物）：
 
-| 文件                                     | 给谁       | 说明                                                                                 |
-| ---------------------------------------- | ---------- | ------------------------------------------------------------------------------------ |
-| `app/app.module.ts`（`AppModule`）       | api + cli  | **全量图**，一行不动。`apps/cli/src/export-openapi.ts` 依赖它，削薄 = openapi 丢路径 |
-| `app/core.module.ts`（`AppCoreModule`）  | **worker** | 只含两进程都要的业务/基础设施；无 APP_GUARD / 中间件 / gateway                       |
-| `modules/techniques/tech.module.ts`      | api        | 技术面全集（含 health + throttler + 第 12 条 APP_GUARD）                             |
-| `modules/techniques/tech-core.module.ts` | **worker** | 上面的子集，恰好少 health + throttler                                                |
-| `socket/socket.module.ts`                | api        | gateway + auth middleware + monitor-user 的 HTTP 组合                                |
-| `socket/socket-core.module.ts`           | **worker** | 只 `SocketService`（@Global；两个端口实现要注入它）                                  |
+| 文件                                     | 给谁       | 说明                                                                                  |
+| ---------------------------------------- | ---------- | ------------------------------------------------------------------------------------- |
+| `app/app.module.ts`（`AppModule`）       | api + cli  | **全量图**，一行不动。`apps/cli/src/export-openapi.ts` 依赖它，削薄 = openapi 丢路径  |
+| `app/core.module.ts`（`AppCoreModule`）  | **worker** | 只含两进程都要的业务/基础设施；无 APP_GUARD / 中间件 / gateway                        |
+| `modules/techniques/tech.module.ts`      | api        | 技术面全集（含 health + throttler 配置；Throttler 的 APP_GUARD 注册在 app.module.ts） |
+| `modules/techniques/tech-core.module.ts` | **worker** | 上面的子集，恰好少 health + throttler                                                 |
+| `socket/socket.module.ts`                | api        | gateway + auth middleware + monitor-user 的 HTTP 组合                                 |
+| `socket/socket-core.module.ts`           | **worker** | 只 `SocketService`（@Global；两个端口实现要注入它）                                   |
 
 守卫：`apps/api/test/architecture/` 下三个零基础设施 drift spec
 （`worker-import-closure` / `guard-order` / `core-module-scope`），跑 `pnpm test` 即校验。

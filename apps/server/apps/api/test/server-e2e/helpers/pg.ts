@@ -248,7 +248,8 @@ export async function assertAppRoleConnection(
 
   await client.connect()
   try {
-    const rows: Array<{ ok: number }> = (await client.query('SELECT 1 AS ok')).rows
+    // 显式给 pg 的 QueryResult 泛型：默认 `any` 行会让 no-unsafe-assignment 误以为是 any 泄漏。
+    const rows = (await client.query<{ ok: number }>('SELECT 1 AS ok')).rows
     if (rows[0]?.ok !== 1) {
       throw new Error('[server-e2e] 运行时角色连通性预检返回了非预期结果')
     }

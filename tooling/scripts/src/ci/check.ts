@@ -46,7 +46,7 @@ export const CHECK_STEPS: readonly CheckStep[] = [
   },
   {
     id: 'oxlint',
-    label: 'oxlint 快速通道（categories.correctness 兜底）',
+    label: 'oxlint 快速通道（correctness 兜底 + server 类型感知）',
     argv: ['lint:oxlint'],
   },
   {

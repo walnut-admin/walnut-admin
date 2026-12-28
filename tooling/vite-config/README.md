@@ -6,15 +6,16 @@
 
 ## 它提供什么
 
-| 能力            | 入口                                                                        | 说明                                                                                             |
-| --------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 插件表          | `createVitePlugins(mode, env, options)`                                     | 开发 / 生产分组的完整插件数组；开关型插件由 `env` 决定                                           |
-| 开发代理        | `createViteProxy(env)`                                                      | `/api` 与 websocket 两条代理，开关来自 `VITE_PROXY` 的 JSON                                      |
-| 环境变量 schema | `devEnvSchema` / `stageEnvSchema` / `prodEnvSchema`                         | zod schema，交给 `@julr/vite-plugin-validate-env` 做启动校验                                     |
-| env 映射        | `useBuildEnv(env)`                                                          | `loadEnv()` 的字符串表 → `IViteEnv`（插件表与代理的输入）                                        |
-| 环境变量类型    | `ViteImportMetaEnv` / `IViteEnv`                                            | 前者供 app 接到全局 `ImportMetaEnv`，后者是映射结果的形状                                        |
-| 构建期读写      | `@walnut/vite-config/utils` 的 `BuildUtilsReadFile` / `BuildUtilsWriteFile` | `fs.readFile` / `fs.writeFile` 加一行日志，末尾补 EOL                                            |
-| 构建期日志      | `@walnut/vite-config/utils` 的 `BuildUtilsLog` / `configureBuildLogger`     | 带包名前缀的一行日志；前缀由 `configureBuildLogger` 设一次（`createVitePlugins` 会替插件链路设） |
+| 能力            | 入口                                                                        | 说明                                                                                                |
+| --------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 插件表          | `createVitePlugins(mode, env, options)`                                     | 开发 / 生产分组的完整插件数组；开关型插件由 `env` 决定                                              |
+| 开发代理        | `createViteProxy(env)`                                                      | `/api` 与 websocket 两条代理，开关来自 `VITE_PROXY` 的 JSON                                         |
+| 环境变量 schema | `devEnvSchema` / `stageEnvSchema` / `prodEnvSchema`                         | zod schema，交给 `@julr/vite-plugin-validate-env` 做启动校验                                        |
+| env 映射        | `useBuildEnv(env)`                                                          | `loadEnv()` 的字符串表 → `IViteEnv`（插件表与代理的输入）                                           |
+| 环境变量类型    | `ViteImportMetaEnv` / `IViteEnv`                                            | 前者供 app 接到全局 `ImportMetaEnv`，后者是映射结果的形状                                           |
+| 构建兼容判据    | `resolveChunkImportMap(legacy)`                                             | legacy 模式必须关闭 `build.chunkImportMap`，返回 `false`；普通构建返回 `true`（原因见「已知限制」） |
+| 构建期读写      | `@walnut/vite-config/utils` 的 `BuildUtilsReadFile` / `BuildUtilsWriteFile` | `fs.readFile` / `fs.writeFile` 加一行日志，末尾补 EOL                                               |
+| 构建期日志      | `@walnut/vite-config/utils` 的 `BuildUtilsLog` / `configureBuildLogger`     | 带包名前缀的一行日志；前缀由 `configureBuildLogger` 设一次（`createVitePlugins` 会替插件链路设）    |
 
 ## 怎么消费
 
@@ -157,3 +158,14 @@ dev 与 build 两侧**各看各的开关**：开 `VITE_DEV_CSP` 不会让生产�
   只是不再落到 `es2020`。2026-11-24 实测：打开 `VITE_BUILD_LEGACY=true` 的 admin 生产构建成功，
   产物含 `polyfills-legacy-*` / `vendor-legacy-*` 与 `<script nomodule>`。legacy 产物仍由 `targets`
   覆盖老浏览器；若将来调高 `modernTargets`，要同步说明「支持 ESM 但不满足新目标」那一档的空档。
+  `modernTargets` 只是 legacy 插件的现代产物筛选口径，**不是**产品支持基线。
+- **`chunkImportMap` 的浏览器前提与 legacy 互斥**：admin 开启的 `build.chunkImportMap` 依赖原生
+  import maps 与 `import.meta.resolve`（Vite 同时要求），合并后的浏览器前提是
+  Chrome/Edge 105+、Firefox 108+、Safari 16.4+；仓库没有 `browserslist`，
+  也没有把 Firefox 106/107 列为产品支持基线。`@vitejs/plugin-legacy` 的现代产物探测只检查
+  `import.meta.resolve`，而 Firefox 106/107 已有它却没有 import maps ⇒ **legacy 模式必须关掉
+  `chunkImportMap`**（`resolveChunkImportMap(true) === false`，admin 在 `build.chunkImportMap` 处
+  调用它），否则这两个版本会通过现代探测、加载依赖 import map 的现代 chunk 而失败；
+  `codeSplitting.inlineChunks` 与本项无关，不受影响。普通构建保持开启。`VITE_BUILD_CSP` 是可选开关：
+  当前策略的 `script-src` 含 `'unsafe-inline'`，内联 import map 可通过（将来收紧为 nonce/hash 时
+  要同步处理）；`experimental.renderBuiltUrl` 与 `chunkImportMap` 互斥（Vite 会告警），本仓未启用。

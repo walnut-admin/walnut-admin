@@ -9,8 +9,10 @@ export function downloadByUrl(
   target: '_self' | '_blank' = '_blank',
 ) {
   return new Promise<boolean>((resolve, reject) => {
-    if (/(iP)/.test(window.navigator.userAgent))
+    if (/(iP)/.test(window.navigator.userAgent)) {
       reject(new Error('Your browser does not support download!'))
+      return
+    }
 
     try {
       const a = document.createElement('a')

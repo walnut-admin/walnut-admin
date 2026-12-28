@@ -14,6 +14,7 @@ owner: testing
 - **Desktop 不建业务 E2E**：只保留壳层单测 + 最小 Electron smoke（`test:loopback` / `test:smoke`）。
 - **共享底座不是第 4 套端**：server / packages / tooling / `apps/e2e` harness 单测提供底座能力。
 - **门禁分层**：pre-push 保证可推送（纯单测 + 静态）；PR CI 保证可合并（含 miniapp 真实编译 runtime）；需要真实后端 / 测试数据库 / 浏览器 / 独立进程的集成与 E2E 套件在**本地按需**运行（GitHub Actions 不跑重链路）；真机 / 安装版走发版前 checklist。
+- **性能观测不是门禁**：页面结果用 Lighthouse 本地基线，构建 / 首屏原因用 Perf Kit；同环境、多次中位数，当前不阻塞 CI，见 [性能测试（Lighthouse / Perf Kit）](/content/testing/performance-testing)。
 - **未验 ≠ 通过**：跳过必须可见、可解释；`MINIAPP_E2E_REQUIRE=1` 下任何 skip 都变失败；不把 DevTools / AVD 说成「真机」。
 
 三套端边界与目录归属见 [三套端测试架构与边界](/content/testing/architecture)；每次 push 到底跑什么见 [一推一测试](/content/testing/one-push-one-test)。
@@ -69,6 +70,14 @@ flowchart TB
 
 更多命令与参数以各包 `package.json`、`apps/e2e/README.md` 与 `pnpm walnut --list` 为准。
 
+> admin 的 `policy-catalog-groups.test.ts` 由独立的 Vitest Browser Mode project 在真实 Chromium 中运行（其余 admin 测试仍在 jsdom）；首次运行前执行 `pnpm --filter @walnut/admin exec playwright install chromium`。CI 的 `quality` job 按 Playwright 版本缓存 `~/.cache/ms-playwright`，在 `Tests (affected)` 前执行 `pnpm --filter @walnut/admin exec playwright install --with-deps chromium`（见 `.github/workflows/ci.yml`）。
+
+## Agent 快反馈
+
+- **迭代跑相关测试**：按 `--filter` 选包或直接给测试文件；`--last-failed` 只用于重试已知失败，不能当作新一轮改动的选测依据，选不准或没有选中就退回全量。
+- **短输出是自动的**：Vitest 5 检测到 agent 环境时会自动改用 `minimal` 短 reporter，别显式设 `reporters` / `--reporter` 把它覆盖掉；Oxlint 需要短格式时用 `--format=agent`（`pnpm walnut lint:oxlint --format=agent`）。
+- **收尾与退出码**：完成前跑 `pnpm check`（本地完整检查），推送前跑 `pnpm prepush`。失败一律非零退出；仓库门禁退出码 3 = 未验证（本机环境缺失、该步没跑），不算通过。
+
 ## 门禁触发（速览）
 
 | 触发                       | 内容                                                                                                                                                                                                | 细节                                                                                                            |
@@ -102,6 +111,7 @@ flowchart TB
 
 - **已进 PR**：各端单测 / 组件（affected）、miniapp `test:runtime`、OpenAPI / 契约与构建（受 secret 保护的 admin 段除外）。
 - **只在本地按需 / 手工**：server `test:security`、`test:integration`、`test:server:e2e*`；Web E2E（含 `mobile` project）；miniapp `test:weapp`（需 DevTools）；mobile AVD tracked runner（`test:e2e:android:flow`）；Desktop Electron smoke。
+- **性能观测（本地按需）**：Lighthouse 本地 `/auth` 移动档与 Perf Kit 生产 field 各一次观测，口径、读数与限制见 [性能测试（Lighthouse / Perf Kit）](/content/testing/performance-testing)；未固化为仓库命令，未进入 CI。
 - **本地读数（证据在 gitignored `verification-artifacts/` 与 PR 说明）**：`test:security` 固定清单 132/132 files、1210 passed，约 14m52s；全量 `test:integration` 166/166 files、1420 passed / 1 skipped，约 19m31s；mobile AVD tracked runner 6/6（真 AVD + 3002 APK）。DB-backed 套件在本地完整跑通，合并前按改动面补跑并在 PR 说明附命令与结果。
 - **尚未纳入常规门禁**：`test:weapp` 全量成功路径在当前提交上仍未见新读数（当前只见 strict 负对照）；miniapp DevTools 自托管 job 未落地。
 - **未验**：真微信客户端、Android 真机、iOS、Windows 安装版的实际发版验证；低版本基础库。
@@ -109,4 +119,4 @@ flowchart TB
 
 ## 相关
 
-[三套端测试架构与边界](/content/testing/architecture) ｜ [功能测试](/content/testing/functional-testing) ｜ [集成测试](/content/testing/integration-testing) ｜ [E2E 测试](/content/testing/e2e-testing) ｜ [一推一测试](/content/testing/one-push-one-test) ｜ [真机与真实运行时验证](/content/testing/real-device) ｜ [证据与视频归档](/content/testing/evidence) ｜ [如何新增 / 维护测试](/content/testing/how-to-add)
+[三套端测试架构与边界](/content/testing/architecture) ｜ [功能测试](/content/testing/functional-testing) ｜ [集成测试](/content/testing/integration-testing) ｜ [E2E 测试](/content/testing/e2e-testing) ｜ [一推一测试](/content/testing/one-push-one-test) ｜ [真机与真实运行时验证](/content/testing/real-device) ｜ [证据与视频归档](/content/testing/evidence) ｜ [性能测试（Lighthouse / Perf Kit）](/content/testing/performance-testing) ｜ [如何新增 / 维护测试](/content/testing/how-to-add)

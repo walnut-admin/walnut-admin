@@ -17,13 +17,6 @@ import AuthPage from '../index.vue'
  * error-flow-state / LoginNoticeBanner / error-presentation（只 mock 页面周边依赖）。
  */
 
-vi.mock('untyper', () => ({
-  UnTyper: class {
-    type() {
-      return { go: () => undefined }
-    }
-  },
-}))
 vi.mock('@/hooks/app/useAppEnv', () => ({ useAppEnvTitle: () => ({ title: 'Walnut' }) }))
 vi.mock('@/locales/index', async () => {
   const { ref } = await import('vue')

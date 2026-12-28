@@ -24,7 +24,7 @@ describe('check 步骤表（CHECK_STEPS）', () => {
     for (const step of CHECK_STEPS) {
       const argv = resolveCommandArgv(step.argv)
       expect(argv.length, `${step.id}: 解析后 argv 为空`).toBeGreaterThan(0)
-      // 单段 argv 必须被展开成至少两段（`lint:oxlint` → `exec oxlint --quiet`）。没展开说明
+      // 单段 argv 必须被展开成至少两段（`lint:oxlint` → `exec oxlint`）。没展开说明
       // 它既不是命令表 id 也不是 pnpm 子命令前缀 —— runArgs 会把它当可执行名字，于是拼错一个
       // id 的症状是「pnpm 跑了不存在的脚本」，而不是「这条门禁没跑」。
       if (step.argv.length === 1)

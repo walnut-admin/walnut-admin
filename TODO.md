@@ -180,7 +180,7 @@
   核实：**没做**。`frontend/base/vendor.md` 把它们列在「后续插件集成计划」里；依赖与用法都没有。
 
 - [x] error monitor (sentry?)
-- [x] untyper
+- [x] 标题打字动画（auth 自研 title-typing 替代 untyper；见 [说明](apps/docs/src/zh-CN/content/frontend/features/title-typing.md)）
 - [ ] ~~cdn 也是配合其他插件貌似会有问题~~
 
   核实：**这不是待办，是个已写下的决定**。插件在但空转（`cdn({ modules: [] })`，且由

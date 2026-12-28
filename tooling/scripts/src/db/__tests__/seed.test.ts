@@ -11,8 +11,8 @@
 import { Buffer } from 'node:buffer'
 import { readFileSync } from 'node:fs'
 import path, { join, resolve } from 'node:path'
-import { server } from '@serenity-kit/opaque'
-import { describe, expect, it } from 'vitest'
+import { ready, server } from '@serenity-kit/opaque'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { isForbiddenAppSettingKey } from '../../ci/check-seed.ts'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import { buildPasswordIdentity, verifyPasswordIdentity } from '../admin-credential.ts'
@@ -167,7 +167,14 @@ describe('裁剪策略（两个方向共用一份，两种形态都认）', () =
 describe('口令凭证（OPAQUE 注册 + 登录验证）', () => {
   // 用**真实**的 OPAQUE 协议在进程内跑：注册 → 入库形状 → 用同一套 serverSetup 验证登录握手。
   // 这条用例是"播种后能登录"的最小判据（不需要起后端与 HTTP）。
-  const serverSetup = server.createSetup()
+  // OPAQUE 的内联 WASM 异步初始化：必须等 ready 后再 createSetup，否则收集阶段会摸到未就绪的 wasm。
+  let serverSetup = ''
+
+  beforeAll(async () => {
+    await ready
+    serverSetup = server.createSetup()
+  })
+
   // ①：入库 value/valueHash 走 AES + 盐化 HMAC（与后端 USER_ID_* 同源）
   const encKey = Buffer.alloc(32, 9).toString('base64')
   const hashSalt = 'seed-spec-identity-salt'

@@ -903,3 +903,128 @@ describe('cap guard：cookie-first + X-Cap-Token header 回落（ADR 0044）', (
     expect(mocks.setCapTokenCache).toHaveBeenCalledWith(HEADER_DEVICE, WELL_FORMED_TOKEN)
   })
 })
+
+describe('cap guard：Public optional + 非 CapFree 的登录页触发组合（preference/read 现状）', () => {
+  const PREFERENCE_PATH = '/w/v1/system/user/preference/read'
+
+  /**
+   * 锁住 `GET /system/user/preference/read` 的现有组合语义（不重新实现）：
+   * `@Public({ auth: 'optional' })` + 无 `@CapFree`，使用真实 `AuthPolicyService`；
+   * `shouldChallenge` 决定 40116/40117；无 recommendation 且非敏感 → fail-open + `riskDegraded`。
+   */
+  function createPreferenceGuard() {
+    const resolveByClientType = vi.fn(async (clientType: string) => ({
+      clientType,
+      allowConcurrent: true,
+      shareToken: false,
+      maxSessions: 5,
+      onNewLogin: 'reject',
+      replaceScope: 'same_client',
+      absoluteTtlSeconds: null,
+      requireDevice: true,
+      requireSign: true,
+      requireCap: true,
+      requireMfa: false,
+      status: true,
+    }))
+    const resolveWithMeta = vi.fn(async (clientType: string) => ({
+      policy: await resolveByClientType(clientType),
+      readFailed: false,
+      source: 'default',
+      version: 0,
+    }))
+    const policy = new AuthPolicyService(undefined, {
+      resolveByClientType,
+      resolveWithMeta,
+    } as never)
+    const metadata = new Map<symbol, unknown>([
+      [WalnutAdminConstDecoratorCapFreeKey, false],
+      [
+        WalnutAdminConstDecoratorAuthMetadataKey.PUBLIC,
+        { reason: 'cap.guard.spec: public optional endpoint', auth: 'optional' },
+      ],
+    ])
+    const guard = new WalnutAdminGuardCap(
+      { getAllAndOverride: (key: symbol) => metadata.get(key) ?? false } as never,
+      {
+        runWithLock: vi.fn(async (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
+      } as never,
+      {
+        getCapTokenCache: vi.fn(async () => null),
+        setCapTokenCache: vi.fn(async () => undefined),
+      } as never,
+      { markChallengeHandled: vi.fn(async () => undefined) } as never,
+      policy,
+      { validateToken: validateTokenMock } as never,
+    )
+
+    return { guard, resolveWithMeta }
+  }
+
+  function preferenceContext(recommendation: 'challenge' | 'refresh' | 'none'): {
+    context: ExecutionContext
+    request: Record<string, unknown>
+  } {
+    const request: Record<string, unknown> = {
+      isPostman: false,
+      method: 'GET',
+      path: PREFERENCE_PATH,
+      headers: {},
+      signedCookies: {
+        [WalnutAdminConstCookieKeys.DEVICE_ID]: COOKIE_DEVICE,
+      },
+    }
+
+    if (recommendation !== 'none') {
+      request.risk = {
+        comprehensive: {
+          recommendation: {
+            shouldChallenge: recommendation === 'challenge',
+            criticalFactors: [],
+          },
+        },
+      }
+    }
+
+    const context = {
+      switchToHttp: () => ({
+        getRequest: () => request,
+      }),
+      getHandler: () => function capGuardSpecHandler() {},
+      getClass: () => class CapGuardSpecController {},
+    } as unknown as ExecutionContext
+
+    return { context, request }
+  }
+
+  it('shouldChallenge=true 且缺 CAP token ⇒ 40116（登录页弹 CAP 的现状出口）', async () => {
+    const { guard, resolveWithMeta } = createPreferenceGuard()
+
+    const error = await caught(guard.canActivate(preferenceContext('challenge').context))
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionCapInteractionRequired)
+    expect((error as { getResponse: () => { errCode?: number } }).getResponse().errCode).toBe(40116)
+    expect(validateTokenMock).not.toHaveBeenCalled()
+    // Public optional 不改变匿名请求的档位判定：仍按默认 admin-web 读策略
+    expect(resolveWithMeta).toHaveBeenCalledWith(ClientType.ADMIN_WEB)
+  })
+
+  it('shouldChallenge=false 且缺 CAP token ⇒ 40117（仍是 CAP 要求，不是放行）', async () => {
+    const { guard } = createPreferenceGuard()
+
+    const error = await caught(guard.canActivate(preferenceContext('refresh').context))
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionCapRefreshRequired)
+    expect((error as { getResponse: () => { errCode?: number } }).getResponse().errCode).toBe(40117)
+    expect(validateTokenMock).not.toHaveBeenCalled()
+  })
+
+  it('无 recommendation（Risk 未评估）且端点非敏感 ⇒ fail-open + riskDegraded，不要求 CAP', async () => {
+    const { guard } = createPreferenceGuard()
+    const { context, request } = preferenceContext('none')
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(request).toMatchObject({ riskDegraded: 'risk-recommendation-missing' })
+    expect(validateTokenMock).not.toHaveBeenCalled()
+  })
+})

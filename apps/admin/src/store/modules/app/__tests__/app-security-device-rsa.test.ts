@@ -592,8 +592,12 @@ describe('exportKey（客户端加密根：只内存态，与签名 sessionKey �
     const store = useAppStoreSecurity()
     store.setExportKey(EXPORT_KEY)
 
-    expect(JSON.stringify({ ...sessionStorage })).not.toContain(EXPORT_KEY)
-    expect(JSON.stringify({ ...localStorage })).not.toContain(EXPORT_KEY)
+    expect(JSON.stringify(Object.fromEntries(Object.entries(sessionStorage)))).not.toContain(
+      EXPORT_KEY,
+    )
+    expect(JSON.stringify(Object.fromEntries(Object.entries(localStorage)))).not.toContain(
+      EXPORT_KEY,
+    )
     expect(store.getExportKey).toBe(EXPORT_KEY)
   })
 })

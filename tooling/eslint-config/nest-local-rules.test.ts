@@ -11,7 +11,7 @@
 import { resolve } from 'node:path'
 import { RuleTester } from 'eslint'
 import { describe, expect, it } from 'vitest'
-import localRules, { resolveLibRoot } from './nest-local-rules.ts'
+import localRules, { isDtoSourceFile, resolveLibRoot } from './nest-local-rules.ts'
 
 const tester = new RuleTester({
   languageOptions: { ecmaVersion: 2022, sourceType: 'module' },
@@ -105,6 +105,112 @@ describe('no-cross-lib-relative-import —— lib 内相对路径禁止跨 lib �
         },
       ],
     })
+  })
+})
+
+/**
+ * `no-native-swagger-dto-types` —— DTO 文件禁用 `@nestjs/swagger` 原生
+ * `PickType` / `PartialType`，改用 `@walnut-server/utils/dto` 的
+ * `RealPickType` / `RealPartialType`。范围按 `*.dto.ts` 命名收口：
+ * 非 DTO 文件、wrapper 自身（`libs/utils/src/dto.ts`）与 `ApiProperty` /
+ * `OmitType` / `IntersectionType` 等其它 swagger 导入都必须放行。
+ */
+describe('no-native-swagger-dto-types —— DTO 只许用项目 wrapper 的 RealPickType / RealPartialType', () => {
+  const nativeDtoTypeRule = localRules.rules['no-native-swagger-dto-types']
+  if (!nativeDtoTypeRule) throw new Error('nest-local-rules 应导出 no-native-swagger-dto-types')
+
+  const DTO_FILE = 'libs/system/src/role/dto/role.dto.ts'
+  const NON_DTO_FILE = 'libs/system/src/role/role.service.ts'
+  const WRAPPER_FILE = 'libs/utils/src/dto.ts'
+
+  it('正反语料（导入来源 / 符号 / 文件范围）', () => {
+    tester.run('no-native-swagger-dto-types', nativeDtoTypeRule, {
+      valid: [
+        // 推荐写法：DTO 从项目 wrapper 入口导入
+        {
+          code: "import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'",
+          filename: DTO_FILE,
+        },
+        // DTO 内其它 swagger 导入照常允许（ApiProperty / OmitType / IntersectionType）
+        {
+          code: "import { ApiProperty, IntersectionType, OmitType } from '@nestjs/swagger'",
+          filename: DTO_FILE,
+        },
+        // 同名符号来自其它模块不归本规则
+        {
+          code: "import { PartialType, PickType } from 'class-transformer'",
+          filename: DTO_FILE,
+        },
+        // 非 DTO 文件不适用
+        {
+          code: "import { PickType, PartialType } from '@nestjs/swagger'",
+          filename: NON_DTO_FILE,
+        },
+        // wrapper 自身豁免：它正是原生 PickType / PartialType 的封装处
+        {
+          code: "import { ApiProperty, PartialType, PickType } from '@nestjs/swagger'",
+          filename: WRAPPER_FILE,
+        },
+        // 只在 *.dto.ts 生效；其它 dto.ts 不在范围内
+        {
+          code: "import { PickType } from '@nestjs/swagger'",
+          filename: 'libs/system/src/role/dto.ts',
+        },
+      ],
+      invalid: [
+        {
+          code: "import { PickType } from '@nestjs/swagger'",
+          filename: DTO_FILE,
+          errors: [{ messageId: 'nativeDtoType', data: { name: 'PickType' } }],
+        },
+        {
+          code: "import { PartialType } from '@nestjs/swagger'",
+          filename: DTO_FILE,
+          errors: [{ messageId: 'nativeDtoType', data: { name: 'PartialType' } }],
+        },
+        {
+          code: "import { ApiProperty, PartialType, PickType } from '@nestjs/swagger'",
+          filename: DTO_FILE,
+          errors: [
+            { messageId: 'nativeDtoType', data: { name: 'PartialType' } },
+            { messageId: 'nativeDtoType', data: { name: 'PickType' } },
+          ],
+        },
+        // 别名导入按 imported 名判定
+        {
+          code: "import { PickType as SwaggerPickType } from '@nestjs/swagger'",
+          filename: DTO_FILE,
+          errors: [{ messageId: 'nativeDtoType', data: { name: 'PickType' } }],
+        },
+        // Windows 反斜杠 filename 同样命中
+        {
+          code: "import { PartialType } from '@nestjs/swagger'",
+          filename: 'libs\\system\\src\\role\\dto\\role.dto.ts',
+          errors: [{ messageId: 'nativeDtoType', data: { name: 'PartialType' } }],
+        },
+        // 实际使用形态（extends 原生 mixin）同样命中
+        {
+          code: [
+            "import { PickType, PartialType } from '@nestjs/swagger'",
+            'class BaseDTO {}',
+            'export class PickProbeDTO extends PickType(BaseDTO, ["name"]) {}',
+            'export class PartialProbeDTO extends PartialType(BaseDTO) {}',
+          ].join('\n'),
+          filename: 'apps/api/src/modules/system/user/dto/probe.dto.ts',
+          errors: [
+            { messageId: 'nativeDtoType', data: { name: 'PickType' } },
+            { messageId: 'nativeDtoType', data: { name: 'PartialType' } },
+          ],
+        },
+      ],
+    })
+  })
+
+  it('isDtoSourceFile：仅 *.dto.ts 在范围内，wrapper dto.ts 豁免', () => {
+    expect(isDtoSourceFile(DTO_FILE)).toBe(true)
+    expect(isDtoSourceFile('apps\\api\\src\\modules\\system\\user\\dto\\user.dto.ts')).toBe(true)
+    expect(isDtoSourceFile(WRAPPER_FILE)).toBe(false)
+    expect(isDtoSourceFile(NON_DTO_FILE)).toBe(false)
   })
 })
 

@@ -24,10 +24,9 @@ export const DEFAULT_DIST_DIR = 'apps/admin/dist'
 /**
  * 入口闭包 JS 的 gzip 总量预算（字节）。
  *
- * C13 修源后实测 **815,704 B**（19 个 `LAZY_VENDOR_GROUPS` 把 lazy-only 包全部搬出
- * vendor；同一份产物在修前是 1,361,676 B —— 差 546 KB 全是从 vendor 里拆出去的懒加载包）。
- * 预算取整到 **983,040 B（960 KiB）**，约 **+20.5% 余量**：余量要盖住依赖补丁版本的体积漂移，
- * 但不能大到让一个新的大件（几百 KB）白混进来。
+ * 预算取整到 **983,040 B（960 KiB）**：用于挡住静态 import / 依赖漂移带来的首屏回归，
+ * 但不能大到让一个新的大件（几百 KB）白混进来。余量会随依赖与构建变化，不写死在注释里；
+ * 实际读数（入口值 / chunk 数 / 余量）以最新 `--report` 与常量为准，不能当成长期承诺。
  * 超出时先查 top 5 与 `--report`；确实要放宽时**连同实测数字一起改**，别只改数字。
  */
 export const INITIAL_JS_GZIP_BUDGET_BYTES = 983_040
@@ -35,11 +34,10 @@ export const INITIAL_JS_GZIP_BUDGET_BYTES = 983_040
 /**
  * 登录页闭包 JS 的 gzip 总量预算（字节）。
  *
- * 口径 = 入口闭包 ∪ 登录视图 chunk 的静态闭包。修源后实测 **900,764 B**：登录页只比入口多
- * 24 个 chunk（表单 / 二维码 / 短信 / 邮箱 / OPAQUE / 备案号外链 / untyper+parse5 那一条链，
- * 后者在修源前躺在 vendor 里，等于所有页面都替登录页付 45 KB）。
- * 预算 **1,048,576 B（1 MiB）**，约 **+16.4% 余量**（登录页的增量都是小 chunk，漂移小，
- * 余量比入口收得更紧）。
+ * 口径 = 入口闭包 ∪ 登录视图 chunk 的静态闭包。预算是 **1,048,576 B（1 MiB）**；入口与
+ * 登录闭包的字节数、chunk 数和登录新增量会随依赖与路由变化，不写死在注释里。实际读数以
+ * 最新 `--report` 的入口 / 登录两项输出为准；超出时先看「登录新增」chunk，确认是哪个静态
+ * import 把包带进了登录闭包。
  */
 export const LOGIN_JS_GZIP_BUDGET_BYTES = 1_048_576
 
@@ -77,8 +75,8 @@ export interface HeavyLazyPackage {
  * 这些包在入口静态集里 0 个模块）。检出即说明有人把懒加载改成了静态 import，
  * 或者把它们的组从 vite.config 删了 —— 两种都要回到「显式讨论」这一步。
  *
- * 带 `loginOnly` 的两项（untyper / parse5 / entities）是登录页自己的依赖：它们从入口闭包搬到了
- * 登录闭包（实测省下约 45 KB），登录页仍然要加载 —— 所以只检查「不在入口闭包」。
+ * 带 `loginOnly` 的项是登录页自己的依赖（允许在登录闭包、不许在入口闭包）；当前生产清单里
+ * 没有这种项：标题打字动画已改为自研（untyper / parse5 已移除），entities 也不再由登录页加载。
  */
 export const HEAVY_LAZY_PACKAGES: readonly HeavyLazyPackage[] = [
   { pkg: 'ali-oss', chunk: 'vendor-ali-oss.js' },
@@ -89,8 +87,7 @@ export const HEAVY_LAZY_PACKAGES: readonly HeavyLazyPackage[] = [
   { pkg: 'libphonenumber-js', chunk: 'vendor-phone.js' },
   { pkg: '@zxcvbn-ts/core', chunk: 'vendor-zxcvbn.js' },
   { pkg: 'markdown-it', chunk: 'vendor-markdown.js' },
-  { pkg: 'entities', chunk: 'vendor-entities.js', loginOnly: true },
-  { pkg: 'untyper + parse5', chunk: 'vendor-untyper.js', loginOnly: true },
+  { pkg: 'entities', chunk: 'vendor-entities.js' },
   { pkg: 'mind-elixir', chunk: 'vendor-mindmap.js' },
   { pkg: 'sortablejs', chunk: 'vendor-sortable.js' },
   { pkg: 'fuse.js', chunk: 'vendor-fuse.js' },

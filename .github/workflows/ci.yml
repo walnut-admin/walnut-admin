@@ -128,10 +128,10 @@ jobs:
       - name: Lint root configs
         run: pnpm walnut lint:root
 
-      # 双轨期的快速正确性检查（oxlint）。不经 turbo（执行计划 §7.6 方案 R）。
-      # 已进 prepush 的 lint:oxlint 段；CI 这里仍独立跑一遍并附 PR 注解。
-      # `--format=github` 只影响输出形态（PR 注解），判据仍是退出码。
-      - name: Oxlint (correctness)
+      # 双轨期的快速正确性检查（oxlint）+ server 的类型感知 lint（tsrs 后端）。
+      # 不经 turbo（执行计划 §7.6 方案 R）。已进 prepush 的 lint:oxlint 段；CI 这里仍独立跑一遍并附 PR 注解。
+      # `--format=github` 只影响输出形态（PR 注解），判据仍是退出码；警告不判红。
+      - name: Oxlint (correctness + server type-aware)
         run: pnpm walnut lint:oxlint --format=github
 
       # 格式的唯一真源是 oxfmt（ESLint 已退出格式职责：三个预设 `stylistic: false`）。
@@ -145,8 +145,30 @@ jobs:
       - name: Type check root configs
         run: pnpm walnut types:check:root
 
+      # server 的 types:check 已换成 `oxlint --type-check`（类型感知 lint + 类型检查合跑，tsrs 后端）；
+      # Vue 包仍 vue-tsc、其余 TS 包仍 tsrs —— 为什么不能全仓用 typeCheck 见 ADR 0031。
       - name: Type check (affected)
         run: pnpm exec turbo run types:check --affected
+
+      # Vitest Browser Mode（仅 @walnut/admin 的一个组件测试使用）需要真实 Chromium。
+      # 缓存按已安装的 Playwright 版本键控（浏览器修订号由它决定）；`--with-deps` 补齐
+      # ubuntu-latest 可能缺的系统库。本地已有缓存时 `playwright install` 约 1s。
+      - name: Resolve Playwright version
+        id: playwright_version
+        run: |
+          version="$(node -p "require('./apps/admin/node_modules/playwright/package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Playwright Chromium cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}-chromium-v1
+          restore-keys: |
+            ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}-chromium-
+
+      - name: Install Chromium (Vitest Browser Mode)
+        run: pnpm --filter @walnut/admin exec playwright install --with-deps chromium
 
       - name: Tests (affected)
         run: pnpm exec turbo run test --affected

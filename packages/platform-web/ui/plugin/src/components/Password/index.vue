@@ -6,9 +6,9 @@ import { useDebounceFn } from '@vueuse/core'
 import { LOGIN_MAX_LENGTH, LOGIN_MIN_LENGTH } from '@walnut/contract'
 import WCapsLockTooltip from '@walnut/ui-composite/components/CapsLockTooltip/index'
 import { useUiT } from '@walnut/ui/i18n'
-import { ZxcvbnFactory } from '@zxcvbn-ts/core'
 import { NInput, NProgress } from 'naive-ui'
 import { effectScope, onUnmounted, ref, watch } from 'vue'
+import { evaluatePasswordStrength } from './strength'
 import { statusTable } from './utils'
 
 defineOptions({
@@ -31,9 +31,8 @@ const t = useUiT()
 
 const value = defineModel<string | null | undefined>('value', { required: true })
 
-// zxcvbn-ts 4 移除了模块级 `zxcvbnAsync`，改成工厂实例：`new ZxcvbnFactory(options).checkAsync()`。
-// 本仓从未安装语言包（@zxcvbn-ts/language-*），v3 也是无字典模式（只按猜测复杂度打分）。
-const zxcvbn = new ZxcvbnFactory()
+// zxcvbn-ts 4 用工厂实例而非模块级 `zxcvbnAsync`（本仓未装语言包，无字典模式）；
+// 实例延迟到真正需要强度评估时再动态加载（见 ./strength.ts），未传 progress 的登录页不加载。
 
 const percentage = ref(0)
 const status = ref<ProgressStatus>('success')
@@ -46,7 +45,7 @@ async function calculatePasswordStrength(password: string | null | undefined) {
   }
 
   try {
-    const result = await zxcvbn.checkAsync(password)
+    const result = await evaluatePasswordStrength(password)
     const score = result?.score ?? 0
 
     status.value = statusTable[score] ?? 'success'

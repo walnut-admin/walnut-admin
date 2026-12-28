@@ -8,19 +8,23 @@ owner: monorepo
 > **定位**：全仓 Oxc / Rolldown 的使用地图与版本联动规则。版本真相仍以 `pnpm-workspace.yaml` 与 `pnpm-lock.yaml` 为准；本页的「当前快照」只用于解释耦合与残余副本，下一次升级时同步更新。
 >
 > **快照口径**：基于 `origin/main` 的 `170c1262b`（完整验收读数见 [升级报告](/content/reports/oxc-rolldown-upgrade-2026-12-24)）；维护方法是 [依赖升级与验证](./upgrade)，下一次升级时同步更新本页。
+>
+> **角色更新**：本页版本快照仍对应上述升级批；Oxlint 的类型感知与 typeCheck 分工按 [ADR 0031](/content/adr/0031-rust-toolchain-migration) 与当前根 `oxlint.config.ts` 更新（Oxlint 启用了 `options.typeAware`，`typeCheck` 只在 `apps/server` 的 `types:check` 打开；类型感知 / typeCheck 使用 `tsrs-lint` 后端）。
 
 ## 工具链地图
 
-| 直接入口               | 在哪消费                                                                                            | 它带进来的核心                                     | 同批/同版规则                                                                  |
-| ---------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `oxlint`               | 根 `devDependencies`；`@walnut/eslint-config`；通过 `eslint-plugin-oxlint` 与 `vite-plugin-checker` | Oxc linter（correctness 快速通道）                 | 与 `eslint-plugin-oxlint` **同版**：插件按 oxlint 的规则表生成 ESLint 配置 key |
-| `eslint-plugin-oxlint` | `@walnut/eslint-config`                                                                             | oxlint → ESLint 的规则去重段                       | 与 `oxlint` 同版                                                               |
-| `oxfmt`                | 根 `devDependencies`；pre-commit 的 lint-staged 与 `format:check`                                   | Oxc formatter（唯一格式真源）                      | 独立精确锁；配置 key 跨版本可能改名，升级时逐 key 核对 `.oxfmtrc.json`         |
-| `vite`                 | admin / desktop / miniapp / mobile-app / `@walnut/vite-config` / Vitest                             | Vite 8 的 Rolldown 打包器 + Oxc transform / minify | Vite 的版本决定它声明的 Rolldown 范围；不要直接写另一份 Rolldown               |
-| `tsdown`               | `@walnut/contract`、`@walnut/utils` 与 SDK 构建                                                     | Rolldown + `rolldown-plugin-dts`                   | 与 Vite 一起升到同一个 Rolldown 范围，避免共享包与前端构建分叉                 |
-| `tsrs`                 | 全仓类型检查（admin / docs 另走 vue-tsc）                                                           | Oxc 团队维护的 TypeScript 移植                     | 独立精确锁，当前快照仍为 `7.1.0`（registry 无更新）                            |
+| 直接入口               | 在哪消费                                                                                                                     | 它带进来的核心                                                                                                                          | 同批/同版规则                                                                                  |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `oxlint`               | 根 `devDependencies`；`pnpm walnut lint:oxlint` 直接根跑；`@walnut/eslint-config` 经 `eslint-plugin-oxlint` 读取同一配置去重 | Oxc linter：`correctness` 兜底 + 根级 / `apps/server` 类型感知规则；`apps/server` 的 `types:check` 合跑 `typeCheck`（`tsrs-lint` 后端） | 与 `eslint-plugin-oxlint` **同版**；规则以根 `oxlint.config.ts` 为唯一真源（ADR 0031）         |
+| `eslint-plugin-oxlint` | `@walnut/eslint-config`                                                                                                      | oxlint → ESLint 的规则去重段                                                                                                            | 与 `oxlint` 同版                                                                               |
+| `oxfmt`                | 根 `devDependencies`；pre-commit 的 lint-staged 与 `format:check`                                                            | Oxc formatter（唯一格式真源）                                                                                                           | 独立精确锁；配置 key 跨版本可能改名，升级时逐 key 核对 `.oxfmtrc.json`                         |
+| `vite`                 | admin / desktop / miniapp / mobile-app / `@walnut/vite-config` / Vitest                                                      | Vite 8 的 Rolldown 打包器 + Oxc transform / minify                                                                                      | Vite 的版本决定它声明的 Rolldown 范围；不要直接写另一份 Rolldown                               |
+| `tsdown`               | `@walnut/contract`、`@walnut/utils` 与 SDK 构建                                                                              | Rolldown + `rolldown-plugin-dts`                                                                                                        | 与 Vite 一起升到同一个 Rolldown 范围，避免共享包与前端构建分叉                                 |
+| `tsrs`                 | 非 Vue TS 包的 `types:check` 与根 `types:check:root`；Oxlint 的 `tsrs-lint` 后端（类型感知 / typeCheck）                     | Rust 版 TypeScript 诊断 CLI（`tsc` 的 Rust 移植；自带编译器，不读 `typescript` 包）                                                     | 独立精确锁，当前快照仍为 `7.1.0`（registry 无更新）；与 TNB / `typescript` 包面分工见 ADR 0031 |
 
 `rolldown` 本身不在 catalog：没有任何 workspace 包直接 import 它，它是 Vite 与 tsdown 的传递依赖。因此「升级 Rolldown」的直接控制面是**升级声明它的入口包**（Vite、tsdown），而不是单写一行 `rolldown`。
+
+> **类型检查分工**：`pnpm types:check` 中，Vue 包走 `vue-tsc`；`apps/server` 走 `oxlint --type-check --quiet`（与类型感知 lint 同一次 tsrs 分析）；其余 TS 包走 `tsrs --noEmit --pretty`。根 `oxlint.config.ts` 的 `options.typeCheck` 为 `false`，`pnpm walnut lint:oxlint` 不能替代全仓类型检查（ADR 0031 Decision 2.1）。
 
 ## 当前版本快照
 

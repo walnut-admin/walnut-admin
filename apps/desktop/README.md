@@ -208,12 +208,14 @@ Smart App Control（SAC）开启时，未签名且无信誉的应用会被**直�
 
 本端已被仓库「三件套」实际扫到（2026-12-04 R3 用临时违规探针逐项实测，探针已删除）：
 
-| 面               | 命令（本仓入口）                                         | 本端覆盖                                                                                                                                                     | 实测                                                                    |
-| ---------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| 格式             | `pnpm walnut format:check`（oxfmt，唯一真源）            | `src/**`、`test/**`、`build/**`、`scripts/**`、`*.config.ts`、README                                                                                         | 故意写坏 `src/__coverage_probe.ts` 的行距 / 引号 → `oxfmt --check` 报红 |
-| Lint             | `pnpm lint`（`turbo lint` → 本包 `eslint .`，base 预设） | 同上 + `package.json`（catalog 例外在 `eslint.config.ts`）                                                                                                   | 未用变量在 `src/` 与 `electron.vite.config.ts` 均被 ESLint 抓住         |
-| Lint（快速通道） | `pnpm walnut lint:oxlint`（根 `.oxlintrc.json`）         | 与 ESLint 同一 ignore 面；只跑 correctness 兜底                                                                                                              | 重复对象键只被 oxlint 抓住（ESLint 侧该规则由双轨去重段关闭）           |
-| 类型             | `pnpm types:check` → 本包 `tsrs --noEmit`（tsgo 引擎）   | `src/**/*.ts`、`test/**/*.ts`、`build/**/*.ts`、`scripts/**/*.ts`、`electron.vite.config.ts`、`eslint.config.ts`、`playwright.config.ts`、`vitest.config.ts` | 类型错误在 `src/` 与 `electron.vite.config.ts` 都报红                   |
+| 面               | 命令（本仓入口）                                                         | 本端覆盖                                                                                                                                                     | 实测                                                                    |
+| ---------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| 格式             | `pnpm walnut format:check`（oxfmt，唯一真源）                            | `src/**`、`test/**`、`build/**`、`scripts/**`、`*.config.ts`、README                                                                                         | 故意写坏 `src/__coverage_probe.ts` 的行距 / 引号 → `oxfmt --check` 报红 |
+| Lint             | `pnpm lint`（`turbo lint` → 本包 `eslint .`，base 预设）                 | 同上 + `package.json`（catalog 例外在 `eslint.config.ts`）                                                                                                   | 未用变量在 `src/` 与 `electron.vite.config.ts` 均被 ESLint 抓住         |
+| Lint（快速通道） | `pnpm walnut lint:oxlint`（根 `oxlint.config.ts`）                       | 与 ESLint 同一 ignore 面；correctness 兜底 + 根级采纳的类型感知规则（`options.typeAware: true`）；不跑 `typeCheck`                                           | 重复对象键只被 oxlint 抓住（ESLint 侧该规则由双轨去重段关闭）           |
+| 类型             | `pnpm types:check` → 本包 `tsrs --noEmit --pretty`（独立 Rust 检查 CLI） | `src/**/*.ts`、`test/**/*.ts`、`build/**/*.ts`、`scripts/**/*.ts`、`electron.vite.config.ts`、`eslint.config.ts`、`playwright.config.ts`、`vitest.config.ts` | 类型错误在 `src/` 与 `electron.vite.config.ts` 都报红                   |
+
+> **Oxlint 与类型检查的分工（ADR 0031）**：根 `oxlint.config.ts` 开启 `options.typeAware: true` 与 `correctness: error`，运行 correctness 兜底及根级采纳的类型感知规则，`options.typeCheck` 保持 `false`。`typeCheck` 只在 `apps/server` 的 `types:check` 以 `oxlint --type-check --quiet` 启用（tsrs 后端，与类型感知 lint 合跑）；本端仍由 `tsrs --noEmit --pretty` 做完整类型检查，Vue 包仍用 `vue-tsc`。ESLint 继续负责 Vue 模板、本地规则与分层禁令；`lint:oxlint` 不能替代本包的 `pnpm types:check`。
 
 有意排除 / 不适用：
 

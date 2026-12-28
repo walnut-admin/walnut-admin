@@ -3,7 +3,12 @@ import type { ComponentResolver } from 'unplugin-vue-components/types'
 import type { ConfigEnv, UserConfig } from 'vite'
 import { resolve } from 'node:path'
 import { cwd } from 'node:process'
-import { createVitePlugins, createViteProxy, useBuildEnv } from '@walnut/vite-config'
+import {
+  createVitePlugins,
+  createViteProxy,
+  resolveChunkImportMap,
+  useBuildEnv,
+} from '@walnut/vite-config'
 import { globSync } from 'tinyglobby'
 import { NaiveUiResolver } from 'unplugin-vue-components/resolvers'
 import { loadEnv } from 'vite'
@@ -158,8 +163,6 @@ const pluginOptions: ViteConfigPluginsOptions = {
  * 判据（C13 审计后按模块级机械复核，不再靠「看着像懒加载」）：从入口模块沿**静态**
  * `importedIds` 做 BFS 得到「首屏静态集」；组内每个包在该集合里 0 个模块才算合格 ——
  * 因为只要入口链上有任何一条静态边伸进包内，拆出去的 chunk 就会重新被拉回首屏闭包。
- * 登录页额外把 `views/auth/index.vue` 当成第二个根：它静态 import 的包（untyper → parse5 →
- * entities）必须留在登录闭包里，而不是首屏里。
  */
 const LAZY_VENDOR_GROUPS = [
   {
@@ -211,23 +214,16 @@ const LAZY_VENDOR_GROUPS = [
   },
   {
     // markdown 渲染链（AI 面板的格式化输出）：markdown-it + 解析期依赖。
-    // entities 不在这里 —— 它同时被 parse5（登录页）需要，单独成组。
+    // entities 不在这里 —— 它被 HTML 解析链共用，单独成组（见下）。
     name: 'vendor-markdown',
     test: /node_modules[\\/](?:markdown-it|linkify-it|mdurl|uc\.micro|punycode\.js)[\\/]/,
     includeDependenciesRecursively: false,
   },
   {
-    // HTML 实体解码表：markdown 链与 parse5 共用的纯数据包。拆成自己的 chunk 是为了让
-    // 首屏（两处都不需要它）拿不到它，同时登录页 / markdown 页各自静态 import 同一个 chunk。
+    // HTML 实体解码表的纯数据包：拆成自己的 chunk，避免被 vendor 首屏静态收走。
+    // 登录页已改用自研打字动画，不再依赖 parse5 / entities。
     name: 'vendor-entities',
     test: /node_modules[\\/]entities[\\/]/,
-    includeDependenciesRecursively: false,
-  },
-  {
-    // 登录页的打字动画库与它拖进来的 HTML 解析器：**只**在 views/auth 静态引用，
-    // 拆出去后它们从入口闭包挪到登录闭包（登录页仍然要，首屏不再要）。
-    name: 'vendor-untyper',
-    test: /node_modules[\\/](?:untyper|parse5)[\\/]/,
     includeDependenciesRecursively: false,
   },
   {
@@ -370,9 +366,15 @@ export default ({ mode }: ConfigEnv): UserConfig => {
       // turbo 缓存命中不走 Vite，由 turbo.json 的 clean:build（prod 的 dist）/ clean:stage
       emptyOutDir: true,
       reportCompressedSize: false,
-      // code split would caused build css not work
-      cssCodeSplit: false,
+      // 路由级 CSS 拆分：仅入口/首屏 chunk 的样式阻塞渲染，懒路由样式随其 JS chunk 按需加载。
+      // 历史上 `false` 的「code split would caused build css not work」来自旧构建链；Vite 8 下
+      // 已在本仓生产构建 + 真实浏览器回归（/auth、公共协议页、/self-service、/system/policy-center）。
+      cssCodeSplit: true,
       target: 'esnext',
+      // 实验特性：共享 chunk 改动不再级联重哈希（实测 JS 重哈希 88→1、回访传输 1.59MB→80KB）。
+      // 需原生 import map 与 import.meta.resolve（Chrome/Edge 105+、Firefox 108+、Safari 16.4+）。
+      // VITE_BUILD_CSP/VITE_BUILD_LEGACY 可选，legacy 下本项关闭、renderBuiltUrl 互斥（详见 tooling/vite-config/README.md「已知限制」）。LINK https://vite.dev/guide/features#chunk-import-map-optimization
+      chunkImportMap: resolveChunkImportMap(processedEnv.build.legacy),
       // 公开产物不生成 sourcemap：`.map` 会把源码随静态文件一起发布。错误监控如需
       // 还原堆栈，走单独的私有 sourcemap 产物（不进入公开 dist），由服务端 / 离线映射。
       sourcemap: false,
@@ -397,6 +399,16 @@ export default ({ mode }: ConfigEnv): UserConfig => {
           // Vite 8: Rolldown 默认使用 onlyExplicitManualChunks 行为
           // manualChunks 在 Rolldown 中通过 codeSplitting 配置
           codeSplitting: {
+            // 小公共 chunk 内联进入口/路由，减少首屏小请求；maxDuplicatedSize 默认 50KiB 限制复制。
+            // 含样式模块的公共 chunk 不内联：cssCodeSplit 下内联会复制 CSS 且跨路由顺序不稳定；
+            // 仅例外放行 @walnut/hoc 的 hoc.css（原先就随入口内联，拆出会新增阻塞 CSS 拖慢 LCP）。
+
+            // LINK https://rolldown.rs/in-depth/inline-chunks
+            inlineChunks: {
+              maxSize: Number.POSITIVE_INFINITY,
+              exclude:
+                /^(?!.*[\\/]packages[\\/]platform-web[\\/]hoc[\\/]src[\\/]hoc\.css(?:\?|$)).*\.(css|scss|sass|less|styl|stylus|pcss|postcss|sss)(\?|$)/,
+            },
             groups: [
               // 高优先级先匹配：这些组从 vendor 组手里接管自己的包与专属传递闭包
               ...LAZY_VENDOR_GROUPS.map((group) => ({ ...group, priority: 10 })),

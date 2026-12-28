@@ -59,7 +59,21 @@ export class SysRoleService {
       throw new WalnutAdminExceptionBadRequest()
     }
 
-    return this.roleBasicRepo.create({ ...dto }, em)
+    // 显式列字段（而不是 `{ ...dto }`）：DTO 是类实例，spread 会丢掉原型；这里本来就只需要
+    // create 白名单的 8 个数据字段，逐字段映射让「哪些能落库」在调用点一眼可见。
+    return this.roleBasicRepo.create(
+      {
+        roleName: dto.roleName,
+        description: dto.description,
+        order: dto.order,
+        status: dto.status,
+        menus: dto.menus,
+        requireMfa: dto.requireMfa,
+        dataScope: dto.dataScope,
+        deptIds: dto.deptIds,
+      },
+      em,
+    )
   }
 
   /**

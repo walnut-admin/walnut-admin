@@ -347,7 +347,7 @@ const invokedDirectly =
   process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 
 if (invokedDirectly) {
-  prepareDatabase().catch((error) => {
+  prepareDatabase().catch((error: unknown) => {
     process.exitCode = reportFailure('e2e/prepare-db', error)
   })
 }

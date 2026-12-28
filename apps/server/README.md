@@ -72,7 +72,7 @@ pnpm build          # 生产构建（末尾校验资产 + 别名改写 + ESM 产
 pnpm build:stage    # stage 构建（同上，dist-stage）
 pnpm start:prod     # 直接跑产物（node dist/apps/api/src/main.js，ESM）
 pnpm lint           # ESLint（fix: pnpm lint:fix）
-pnpm types:check    # tsrs --noEmit --pretty
+pnpm types:check    # oxlint --type-check --quiet（类型感知 lint + 类型检查合跑，tsrs 后端）
 pnpm test           # vitest
 pnpm test:cov       # 覆盖率
 ```

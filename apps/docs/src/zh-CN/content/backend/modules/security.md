@@ -48,8 +48,10 @@ IP -> Security -> Device -> Risk(前) -> CAP(前) -> JWT -> Admission -> Risk(�
 
 顺序的隐含约束（改装配顺序前必须逐条核对）：
 
-- **CAP 依赖 Risk**：CAP 只在 `request.risk` 已被前置 Risk 写入时工作；Risk 未运行或评估
-  异常时 CAP 直接放行。因此把 CAP 提到 Risk 前面等于关掉 CAP。
+- **CAP 依赖 Risk**：CAP 只在 `request.risk` 已写出 `comprehensive.recommendation` 时执行
+  token 校验；Risk 未运行或评估异常时，`risk.sensitivity.ts` 登记的敏感端点（如 `/auth/**`
+  凭据面、`/security/sign/*`）返回 40667，其余端点 fail-open 并写 `meta.riskDegraded`。
+  因此把 CAP 提到 Risk 前面等于让敏感端点也无法执行 CAP 校验。
 - **Sign 依赖 JWT**：已登录请求的双因子密钥需要 `req.user.userId/sid`；Sign 必须在 JWT 之后。
 - **MFA 依赖 JWT**：`mfaSetup/mfaVerified` 来自 AT payload，JWT 之后才有 `req.user`。
 - **Lock 依赖 JWT**：锁定判定按 `userId + deviceId`。
@@ -65,6 +67,8 @@ IP -> Security -> Device -> Risk(前) -> CAP(前) -> JWT -> Admission -> Risk(�
 Free 装饰器的实现都是 `SetMetadata(Symbol(...), true)`，Guard 用
 `reflector.getAllAndOverride([handler, class])` 读取，**handler 优先于 controller 类**。
 一个端点可以同时挂多个 Free（如 `security/sign/*` 五连 Free），但每个 Guard 只认自己的键。
+`@CapFree('native')`（如 signout）不是全端豁免：只对服务端核实 RT 行与设备匹配的原生会话生效，
+浏览器仍按 CAP 要求处理。
 
 `req.isPostman` 是开发态旁路：`UserAgentMiddleware` 只在 `isDev` 且 UA 含 `PostmanRuntime`
 时置 true；Security / Device / CAP / Sign 四家会跳过。IP / Risk / MFA / Lock 不跳过。

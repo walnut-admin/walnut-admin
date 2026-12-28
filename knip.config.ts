@@ -275,6 +275,7 @@ const config: KnipConfig = {
     // --- 命令表间接调用（pnpm walnut <id> 的 argv 在运行时拼出） ---
     'syncpack',
     'taze',
+    'tsrs',
 
     // --- pnpm packageExtensions 的 peer（knip 的 pnpm 插件把它当根配置依赖） ---
     'rxjs',

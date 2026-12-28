@@ -8,7 +8,14 @@ import {
   isAuthAdmissionContractPath,
   listAuthAdmissionSourceFiles,
 } from '@walnut-server/config/utils/auth-admission-source-digest'
-import { AppRoutes, AuthRoutes, ClientType, SecurityRoutes, SystemRoutes } from '@walnut/contract'
+import {
+  AppRoutes,
+  AuthRoutes,
+  ClientType,
+  SecurityRoutes,
+  SystemEndpointRoutes,
+  SystemRoutes,
+} from '@walnut/contract'
 
 /**
  * K2 · 准入元数据的源码扫描器（纯源码 + TypeScript 解析，不 import 应用代码）。
@@ -24,6 +31,46 @@ import { AppRoutes, AuthRoutes, ClientType, SecurityRoutes, SystemRoutes } from 
 export type IAuthMetadataFlow = 'login' | 'refresh'
 
 export type IAuthMetadataEntryKind = 'http' | 'sse' | 'ws'
+
+/** `@Public({ auth })` 的匿名语义：none = JWT Free；optional = JwtOptional（坏 AT 降级匿名） */
+export type IAuthMetadataPublicAuth = 'none' | 'optional'
+
+/** `@CapFree()` 的源码级豁免范围；与运行时 `WalnutAdminCapFreeScope` 同值 */
+export type IAuthMetadataCapFreeScope = false | true | 'native'
+
+/**
+ * 源码里**显式**挂上的 Guard Free 装饰器（方法级或类级）。
+ *
+ * 注意：`@Public` 会在运行时自动施加 JwtFree/JwtOptional，但源码里看不到；
+ * 这里的 jwtFree / jwtOptional 只记录源码显式写法。匿名端点的有效 JWT 模式以
+ * `publicAuth` 为准（与运行时 `@Public` 的 auth option 同源）。
+ */
+export interface IAuthMetadataGuardWaivers {
+  jwtFree: boolean
+  jwtOptional: boolean
+  ipFree: boolean
+  deviceFree: boolean
+  capFree: IAuthMetadataCapFreeScope
+  signFree: boolean
+  mfaFree: boolean
+  lockFree: boolean
+}
+
+/**
+ * 公共接口文档/门禁关心的其余声明面：响应通道例外、额外 Guard、限流覆盖、
+ * 登录前/后的方法级拦截器与数据权限系统通道。
+ */
+export interface IAuthMetadataExtras {
+  freeResponse: boolean
+  responseSignBootstrap: boolean
+  nativePreAuth: boolean
+  throttle: boolean
+  extraGuards: readonly string[]
+  tx: boolean
+  authLog: boolean
+  encryptResponse: boolean
+  dataScopeSystemChannel: boolean
+}
 
 export interface IAuthMetadataHandler {
   /** repo 相对路径（posix） */
@@ -44,6 +91,10 @@ export interface IAuthMetadataHandler {
   clientTypes: readonly string[]
   authenticatedOnly: boolean
   authFlow: IAuthMetadataFlow | null
+  /** `@Public({ auth })` 声明；null = 源码没有 `@Public`（仅显式 JwtFree/JwtOptional 也算匿名） */
+  publicAuth: IAuthMetadataPublicAuth | null
+  guardWaivers: IAuthMetadataGuardWaivers
+  extras: IAuthMetadataExtras
 }
 
 /** `@WebSocketGateway` 类：消息 handler 逐个进入覆盖报告，生命周期钩子不算入口 */
@@ -99,6 +150,7 @@ const ROUTE_NAMESPACES: Record<string, Record<string, string>> = {
   AuthRoutes,
   SecurityRoutes,
   SystemRoutes,
+  SystemEndpointRoutes,
 }
 
 /** 扫描面与清单 digest 用同一个文件清单（`auth-admission-source-digest.ts`） */
@@ -178,6 +230,55 @@ function readPublicReason(decorator: ts.Decorator): string | null {
   }
 
   return null
+}
+
+function readPublicAuth(decorator: ts.Decorator): IAuthMetadataPublicAuth {
+  const [arg] = decoratorArgs(decorator)
+  if (arg === undefined || !ts.isObjectLiteralExpression(arg)) return 'none'
+
+  for (const property of arg.properties) {
+    if (!ts.isPropertyAssignment(property)) continue
+    if (property.name.getText() !== 'auth') continue
+    return resolveConstantText(property.initializer.getText()) === 'optional' ? 'optional' : 'none'
+  }
+
+  return 'none'
+}
+
+function hasDecorator(
+  methodDecorators: readonly ts.Decorator[],
+  classDecorators: readonly ts.Decorator[],
+  name: string,
+): boolean {
+  return [...methodDecorators, ...classDecorators].some(
+    (decorator) => decoratorName(decorator) === name,
+  )
+}
+
+/** `@CapFree` 方法级覆盖类级；无参数 = true；`'native'` 保留原生限定语义 */
+function readCapFreeScope(
+  methodDecorators: readonly ts.Decorator[],
+  classDecorators: readonly ts.Decorator[],
+): IAuthMetadataCapFreeScope {
+  const decorator =
+    methodDecorators.find((item) => decoratorName(item) === 'WalnutAdminGuardCapFree') ??
+    classDecorators.find((item) => decoratorName(item) === 'WalnutAdminGuardCapFree')
+
+  if (decorator === undefined) return false
+
+  const [arg] = decoratorArgs(decorator)
+  if (arg === undefined) return true
+
+  return resolveConstantText(arg.getText()) === 'native' ? 'native' : true
+}
+
+function readUseGuards(
+  methodDecorators: readonly ts.Decorator[],
+  classDecorators: readonly ts.Decorator[],
+): readonly string[] {
+  return [...classDecorators, ...methodDecorators]
+    .filter((decorator) => decoratorName(decorator) === 'UseGuards')
+    .flatMap((decorator) => decoratorArgs(decorator).map((arg) => arg.getText()))
 }
 
 function findMethodRoute(
@@ -300,6 +401,11 @@ function collectFromSource(
     const classAuthenticatedOnly = classDecorators.some(
       (decorator) => decoratorName(decorator) === 'AuthenticatedOnly',
     )
+    const classPublicDecorator = classDecorators.find(
+      (decorator) => decoratorName(decorator) === 'Public',
+    )
+    const classPublicAuth =
+      classPublicDecorator === undefined ? null : readPublicAuth(classPublicDecorator)
 
     const classHandlers: IAuthMetadataHandler[] = []
 
@@ -353,12 +459,15 @@ function collectFromSource(
         classAuthenticatedOnly ||
         decorators.some((decorator) => decoratorName(decorator) === 'AuthenticatedOnly')
 
-      const methodHasPublicDecorator = decorators.some(
+      const methodPublicDecorator = decorators.find(
         (decorator) => decoratorName(decorator) === 'Public',
       )
-      const classHasPublicDecorator = classDecorators.some(
-        (decorator) => decoratorName(decorator) === 'Public',
-      )
+      const methodHasPublicDecorator = methodPublicDecorator !== undefined
+      const classHasPublicDecorator = classPublicDecorator !== undefined
+      const publicAuth =
+        methodPublicDecorator === undefined
+          ? classPublicAuth
+          : readPublicAuth(methodPublicDecorator)
 
       classHandlers.push({
         file,
@@ -378,6 +487,48 @@ function collectFromSource(
         clientTypes,
         authenticatedOnly,
         authFlow,
+        publicAuth,
+        guardWaivers: {
+          jwtFree: hasDecorator(decorators, classDecorators, 'WalnutAdminGuardJwtFree'),
+          jwtOptional: hasDecorator(decorators, classDecorators, 'WalnutAdminGuardJwtOptional'),
+          ipFree: hasDecorator(decorators, classDecorators, 'WalnutAdminGuardIpFree'),
+          deviceFree: hasDecorator(decorators, classDecorators, 'WalnutAdminGuardDeviceFree'),
+          capFree: readCapFreeScope(decorators, classDecorators),
+          signFree: hasDecorator(decorators, classDecorators, 'WalnutAdminGuardSignFree'),
+          mfaFree: hasDecorator(decorators, classDecorators, 'WalnutAdminGuardMFAFree'),
+          lockFree: hasDecorator(decorators, classDecorators, 'WalnutAdminGuardLockFree'),
+        },
+        extras: {
+          freeResponse: hasDecorator(
+            decorators,
+            classDecorators,
+            'WalnutAdminDecoratorFreeResponse',
+          ),
+          responseSignBootstrap: hasDecorator(
+            decorators,
+            classDecorators,
+            'WalnutAdminDecoratorResponseSignBootstrap',
+          ),
+          nativePreAuth: hasDecorator(
+            decorators,
+            classDecorators,
+            'WalnutAdminDecoratorNativePreAuth',
+          ),
+          throttle: hasDecorator(decorators, classDecorators, 'WalnutAdminDecoratorThrottle'),
+          extraGuards: readUseGuards(decorators, classDecorators),
+          tx: hasDecorator(decorators, classDecorators, 'WalnutTx'),
+          authLog: hasDecorator(decorators, classDecorators, 'WalnutAdminDecoratorAuthLog'),
+          encryptResponse: hasDecorator(
+            decorators,
+            classDecorators,
+            'WalnutAdminDecoratorEncryptResponse',
+          ),
+          dataScopeSystemChannel: hasDecorator(
+            decorators,
+            classDecorators,
+            'WalnutAdminDecoratorDataScopeSystemChannel',
+          ),
+        },
       })
     }
 
