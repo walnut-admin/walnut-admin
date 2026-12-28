@@ -29,7 +29,21 @@ const EXCLUDED_PATH: readonly { pattern: RegExp; why: string }[] = [
 ]
 
 /** 豁免：仓库相对路径 → 理由（空表 = 更严） */
-export const ALLOWED: Record<string, string> = {}
+export const ALLOWED: Record<string, string> = {
+  // Round19 录制脚本（gitignored 产物链路的运行时导入）：s04 的页面 chunk 路径只有运行期
+  // 才能从构建产物推出；其余 4 处是 `@weapp-vite/miniprogram-automator` 的入口
+  // （node_modules 内的包路径），只能运行时经 `pathToFileURL` 解析 —— 均不进构建图。
+  'apps/e2e/scripts/round19-recording/record-s04-qr-deny.ts':
+    '录制脚本运行时从 stage 产物目录解析页面 chunk（pathToFileURL）',
+  'apps/e2e/scripts/round19-recording/record-s06-miniapp-password.ts':
+    '录制脚本运行时解析 @weapp-vite/miniprogram-automator 入口（node_modules 包路径）',
+  'apps/e2e/scripts/round19-recording/record-s10-miniapp-channel.ts':
+    '同上：automator 入口运行时解析',
+  'apps/e2e/scripts/round19-recording/record-s13-four-end-concurrency.ts':
+    '同上：automator 入口运行时解析',
+  'apps/e2e/scripts/round19-recording/record-s19-miniapp-dynamic-menu.ts':
+    '同上：automator 入口运行时解析',
+}
 
 export type FindingKind = 'template' | 'non-literal'
 
