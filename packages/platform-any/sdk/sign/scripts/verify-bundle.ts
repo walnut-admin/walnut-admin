@@ -22,7 +22,7 @@ import {
   verifyObfuscatedConstants,
   verifyRuntimeApis,
   verifyVmGlobalKeys,
-  vmToRealm,
+  vmToContext,
 } from '@walnut/scripts/lib/sdk-bundle'
 
 const root = path.resolve(import.meta.dirname, '..')
@@ -481,18 +481,19 @@ async function main(): Promise<void> {
   const implementations: Array<{
     label: string
     api: SignSdk | undefined
-    toRealm: (value: unknown) => unknown
+    toContext: (value: unknown) => unknown
   }> = [
     {
       label: 'IIFE/VM(纯 JS 回退)',
       api: fallback,
-      toRealm: (value) =>
-        fallbackContext === undefined ? value : vmToRealm(fallbackContext, value),
+      toContext: (value) =>
+        fallbackContext === undefined ? value : vmToContext(fallbackContext, value),
     },
     {
       label: 'IIFE/VM(WebCrypto)',
       api: cryptoApi,
-      toRealm: (value) => (cryptoContext === undefined ? value : vmToRealm(cryptoContext, value)),
+      toContext: (value) =>
+        cryptoContext === undefined ? value : vmToContext(cryptoContext, value),
     },
   ]
 
@@ -500,14 +501,14 @@ async function main(): Promise<void> {
   const protocolImplementations: Array<{
     label: string
     api: SignSdk | undefined
-    toRealm: (value: unknown) => unknown
+    toContext: (value: unknown) => unknown
   }> = [
     ...implementations.filter((entry) => entry.label.startsWith('IIFE')),
-    { label: 'ESM protocol dist', api: esmProtocol, toRealm: (value) => value },
+    { label: 'ESM protocol dist', api: esmProtocol, toContext: (value) => value },
   ]
-  for (const { label, api: impl, toRealm } of protocolImplementations) {
+  for (const { label, api: impl, toContext } of protocolImplementations) {
     if (impl === undefined) continue
-    const v3Parts = toRealm({
+    const v3Parts = toContext({
       method: 'POST',
       path: '/system/demo',
       query: 'a=1',
@@ -526,14 +527,14 @@ async function main(): Promise<void> {
     )
 
     const preparedV3 = impl.prepareSignV3Request(
-      toRealm({
+      toContext({
         method: 'POST',
         path: '/system/demo',
         query: 'a=1',
         wireBody: '{"x":1}',
         headers: { 'Content-Type': 'application/json', 'X-Sign-Ticket': 'st_unit' },
       }) as Record<string, unknown>,
-      toRealm({
+      toContext({
         timestamp: TIMESTAMP,
         nonce: NONCE,
         kid: V3_KID,
@@ -571,7 +572,7 @@ async function main(): Promise<void> {
       `${label} v3 envelope format / parse（v2 前缀拒绝）`,
     )
 
-    const preParts = toRealm({
+    const preParts = toContext({
       method: 'POST',
       path: '/system/demo',
       query: 'a=1',
@@ -608,7 +609,7 @@ async function main(): Promise<void> {
       issuedAt: TIMESTAMP,
       expiresAt: TIMESTAMP + 120_000,
     }
-    const pop = impl.buildSessionKeyPopRaw(toRealm(popParts) as Record<string, unknown>)
+    const pop = impl.buildSessionKeyPopRaw(toContext(popParts) as Record<string, unknown>)
     const parsedPop = impl.parseSessionKeyPopRaw(pop)
     v.check(
       pop.startsWith('walnut-session-key-pop-v1\n') &&
@@ -631,7 +632,7 @@ async function main(): Promise<void> {
       expiresAt: TIMESTAMP + 120_000,
     }
     const preauthPop = impl.buildPreAuthKeyPopRaw(
-      toRealm(preauthPopParts) as Record<string, unknown>,
+      toContext(preauthPopParts) as Record<string, unknown>,
     )
     const parsedPreauthPop = impl.parsePreAuthKeyPopRaw(preauthPop)
     v.check(
@@ -654,7 +655,11 @@ async function main(): Promise<void> {
   // ---------- 5. 响应签向量（v3-only：kResp / kRespDevice / resp-v3 raw / HMAC 比对） ----------
   for (const { label, api: impl } of [
     ...implementations.filter((entry) => entry.label.startsWith('IIFE')),
-    { label: 'ESM response dist', api: esmResponse as SignSdk, toRealm: (value: unknown) => value },
+    {
+      label: 'ESM response dist',
+      api: esmResponse as SignSdk,
+      toContext: (value: unknown) => value,
+    },
   ]) {
     if (impl === undefined) continue
     const kresp = impl.deriveSignV2ResponseKey(RESP_SESSION_KEY, RESP_AES_KEY, RESP_EPOCH)
