@@ -73,13 +73,11 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
   }
 
   function decodeAccessToken(token: string): {
-    realm?: string
     ct?: string
     userId?: string
     sid?: string
   } {
     return JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
-      realm?: string
       ct?: string
       userId?: string
       sid?: string
@@ -272,7 +270,7 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
     }
   })
 
-  it('无 cookie OTP 登录（@NativePreAuth 免签）：AT 的 ct/realm 是 mobile-app/app，响应给 sessionKey + refreshToken', async () => {
+  it('无 cookie OTP 登录（@NativePreAuth 免签）：AT 的 ct 是 mobile-app，响应给 sessionKey + refreshToken', async () => {
     const send = await mobileRequest('POST', '/auth/otp/send', {
       type: 'email',
       identifier: email,
@@ -301,7 +299,6 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
     expect(typeof data.refreshToken).toBe('string')
 
     const claims = decodeAccessToken(data.accessToken)
-    expect(claims.realm).toBe('app')
     expect(claims.ct).toBe(ClientType.MOBILE_APP)
     expect(typeof claims.userId).toBe('string')
     expect(typeof claims.sid).toBe('string')

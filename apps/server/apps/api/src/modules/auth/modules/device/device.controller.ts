@@ -14,14 +14,14 @@ import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.
 import {
   AuthFlow,
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AuthRoutes, ClientType, DefaultClientType, DefaultRealm, Realm } from '@walnut/contract'
+import { AuthRoutes, ClientType, DefaultClientType } from '@walnut/contract'
 import { AuthRequestOriginGuard } from '../../auth-request-origin.guard'
 import {
   DeviceIntentAttachRequestDTO,
@@ -45,7 +45,7 @@ import {
  *
  * controller 前缀 = contract `AuthRoutes.DEVICE_INTENT`（`/auth/device/intent`），
  * 方法级相对段与 `AuthRoutes.DEVICE_INTENT_*` 逐字对应。身份语义只由内核 metadata
- * 表达（不手写 realm / clientType 比较）：create / status / claim 是匿名 Web；
+ * 表达（不手写 clientType 比较）：create / status / claim 是匿名 Web；
  * summary 是匿名主进程直连（只回签名摘要）；detail / attach / approve / deny 是已登录
  * admin-desktop。开关关闭或摘要私钥缺失由 service 在每个操作入口统一 50301。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
@@ -70,7 +70,7 @@ export class DeviceController {
       'Device login: web creates a pending intent; no session or token is issued by this endpoint',
   })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async create(
     @Req() req: IWalnutAdminExpressRequest,
@@ -95,7 +95,7 @@ export class DeviceController {
     reason: 'Device login: web device polls its own intent; state/version/times only, no token',
   })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async getStatus(
     @Req() req: IWalnutAdminExpressRequest,
@@ -132,7 +132,7 @@ export class DeviceController {
       'Device login summary: desktop main process fetches the server-signed display payload without cookie/AT; response contains no credentials',
   })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_DESKTOP)
   async summary(@Body() payload: DeviceIntentSummaryRequestDTO) {
     const result = await this.deviceService.summary({
@@ -149,7 +149,7 @@ export class DeviceController {
     description: 'Confirmer-side intent detail (web display facts + own masked account; no token)',
     DTO: DeviceIntentDetailResponseDTO,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_DESKTOP)
   async detail(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -170,7 +170,7 @@ export class DeviceController {
     description: 'Bind the desktop session to the intent (challenge required; no token)',
     DTO: DeviceIntentAttachResponseDTO,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_DESKTOP)
   async attach(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -192,7 +192,7 @@ export class DeviceController {
     description: 'Approve the attached intent with an active device key signature (no token)',
     DTO: DeviceIntentDecisionResponseDTO,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_DESKTOP)
   async approve(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -218,7 +218,7 @@ export class DeviceController {
     description: 'Deny the attached intent with a device key signature (no token)',
     DTO: DeviceIntentDecisionResponseDTO,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_DESKTOP)
   async deny(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -255,7 +255,7 @@ export class DeviceController {
       'Device login claim: approved intent + verifier + bound web device prove the flow; CAP intent is endpoint-free here',
   })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async claim(
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -318,7 +318,7 @@ export class DeviceController {
     }
   }
 
-  /** 确认端绑定：realm / clientType / sid 优先取内核写入的会话事实，AT payload 只做兜底 */
+  /** 确认端绑定：clientType / sid 优先取内核写入的会话事实，AT payload 只做兜底 */
   private resolveConfirmer(
     req: IWalnutAdminExpressRequest,
     user: IWalnutAdminAccessTokenPayload,
@@ -328,7 +328,6 @@ export class DeviceController {
 
     return {
       userId: subject?.userId ?? user.userId,
-      realm: subject?.realm ?? user.realm ?? DefaultRealm,
       deviceId: this.webDeviceId(req),
       clientType: subject?.clientType ?? user.ct ?? facts.clientType ?? DefaultClientType,
       sid: subject?.sessionId ?? user.sid ?? '',

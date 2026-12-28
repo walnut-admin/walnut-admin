@@ -20,7 +20,6 @@ export interface TestSensitiveChallengeRecord {
   userId: string
   deviceId: string
   sid: string
-  realm: string
   action: string
   resourceHash: string
   bodyHash: string
@@ -59,7 +58,6 @@ export async function issueSensitiveTicketFromChallenge(
     userId: challenge.userId,
     deviceId: challenge.deviceId,
     sid: challenge.sid,
-    realm: challenge.realm,
     action: challenge.action,
     resourceHash: challenge.resourceHash,
     bodyHash: challenge.bodyHash,

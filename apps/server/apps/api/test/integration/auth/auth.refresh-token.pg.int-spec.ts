@@ -53,7 +53,6 @@ describe('B7b auth_refresh_token (on real PG)', () => {
       key,
       {
         authSessionKeyHash: Buffer.alloc(32, 7),
-        realm: 'admin',
         clientType,
       },
       { t: WalnutAdminConstAppCacheType.AUTH, ttl: 3600 },

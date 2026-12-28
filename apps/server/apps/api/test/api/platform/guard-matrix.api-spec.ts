@@ -95,9 +95,9 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
     // （设备封禁闭环），需要同端多设备并存 → 显式 allow；afterAll 恢复基线。
     await api.pgDataSource.query(
       `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
-        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+        WHERE client_type = 'admin-web'`,
     )
-    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+    app.get(AuthClientPolicyService).invalidate('admin-web')
     const configService = app.get(ConfigService)
     apiPrefix = configService.get<string>('app.api.prefix')!
     apiVersion = configService.get<string>('app.api.version')!
@@ -138,7 +138,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       await clearLocationRiskCache(ALLOWED_PROBE_IP)
       await pg.query(
         `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
-          WHERE realm = 'admin' AND client_type = 'admin-web'`,
+          WHERE client_type = 'admin-web'`,
       )
     }
     await app?.close()

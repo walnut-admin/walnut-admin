@@ -20,7 +20,6 @@ interface ISeedMenuRow {
   component: string | null
   title: string | null
   is_show: boolean
-  realm: string
   status: boolean
   permission: string | null
 }
@@ -67,16 +66,15 @@ describe('policy_center 权限 seed：元素与角色授权', () => {
     (row) => row.permission !== null && POLICY_PERMISSIONS.includes(row.permission as never),
   )
 
-  it('5 个权限点各有一根 element 行，挂在 admin System catalog 下', () => {
+  it('5 个权限点各有一根 element 行，挂在 System catalog 下', () => {
     expect(policyMenus.map((row) => row.permission).sort()).toEqual([...POLICY_PERMISSIONS].sort())
     for (const menu of policyMenus) {
       expect(menu.type).toBe('element')
-      expect(menu.realm).toBe('admin')
       expect(menu.status).toBe(true)
       expect(menu.path).toBeNull()
       expect(menu.component).toBeNull()
       const parent = menus.find((row) => row.id === menu.pid)
-      expect(parent).toMatchObject({ type: 'catalog', name: 'System', realm: 'admin' })
+      expect(parent).toMatchObject({ type: 'catalog', name: 'System' })
     }
   })
 

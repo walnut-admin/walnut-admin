@@ -26,7 +26,6 @@ import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-run
 import { AuthEventBusService, createAuthBusEnvelope } from '@walnut-server/observability'
 import { CapRedisStorage, SecurityCapService } from '@walnut-server/security'
 import { AppTechSseService, hashSseClientId } from '@walnut-server/sse'
-import { getRealmByClientType } from '@walnut/contract'
 import { WalnutAdminConstAppSettingForceQuitStrategy } from '@walnut/contract/setting'
 import { createClient } from 'redis'
 import supertest from 'supertest'
@@ -57,7 +56,6 @@ interface FakeSocket {
     fingerprint: string
     sid: string
     av: number
-    realm: string
     ct: string
   }
   emit: ReturnType<typeof vi.fn>
@@ -73,7 +71,6 @@ function fakeSocket(userId: string, overrides: Partial<FakeSocket['data']> = {})
       fingerprint: 'it-fingerprint',
       sid: 'a'.repeat(32),
       av: 0,
-      realm: 'admin',
       ct: 'admin-web',
       ...overrides,
     },
@@ -262,7 +259,6 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
     const userId = `it-revoke-${randomUUID()}`
     const deviceId = `device-${userId}`
     const { sessionId } = await sessionA.createAuthSession(userId, deviceId, undefined, {
-      realm: 'admin',
       clientType: 'admin-web',
     })
 
@@ -322,14 +318,13 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
     const admin = getWalnutPgAdminDataSource(appA)
     const policyA = appA.get(AuthClientPolicyService)
     const policyB = appB.get(AuthClientPolicyService)
-    const realm = getRealmByClientType(policyClientType)
 
     // 先把 B 的缓存温到 7，再把 DB 改成 9 并由 A 广播失效
     await admin.query(
       'UPDATE auth_client_policy SET max_sessions = 7, updated_at = now() WHERE client_type = $1',
       [policyClientType],
     )
-    await expect(policyB.resolve(realm, policyClientType)).resolves.toMatchObject({
+    await expect(policyB.resolve(policyClientType)).resolves.toMatchObject({
       maxSessions: 7,
     })
 
@@ -337,11 +332,11 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
       'UPDATE auth_client_policy SET max_sessions = 9, updated_at = now() WHERE client_type = $1',
       [policyClientType],
     )
-    policyA.invalidateAndPublish(undefined, policyClientType)
+    policyA.invalidateAndPublish(policyClientType)
 
     await vi.waitFor(
       async () => {
-        const resolved = await policyB.resolve(realm, policyClientType)
+        const resolved = await policyB.resolve(policyClientType)
         expect(resolved.maxSessions).toBe(9)
       },
       { timeout: 5_000 },
@@ -544,7 +539,6 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
     const userId = `it-reconcile-${randomUUID()}`
     const deviceId = `device-${userId}`
     const { sessionId } = await sessionA.createAuthSession(userId, deviceId, undefined, {
-      realm: 'admin',
       clientType: 'admin-web',
     })
 
@@ -560,7 +554,6 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
 
     // 2) 会话在场但 av 落后
     const { sessionId: liveSid } = await sessionA.createAuthSession(userId, deviceId, undefined, {
-      realm: 'admin',
       clientType: 'admin-web',
     })
     await authzA.bumpVersion(userId)
@@ -692,7 +685,6 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
         actor: {
           userId: '00000000-0000-4000-8000-000000000099',
           userName: 'multi-instance-it',
-          realm: 'admin',
         },
       })
 
@@ -736,7 +728,7 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
     try {
       const baseline = await settingsB.getFunctionalRole()
       const nextMode = baseline.globalValue === 'combinable' ? 'switchable' : 'combinable'
-      // seeded admin role（非 safe / active / admin realm）验证 defaultRole 变更也随事件传播
+      // seeded admin role（非 safe / active）验证 defaultRole 变更也随事件传播
       const nextDefaultRole = '09240451-323b-5349-9d58-7635f638a24d'
       const userId = `it-role-${randomUUID()}`
       const generationBefore = await authzB.getGeneration()
@@ -856,7 +848,6 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
     const userId = `it-local-${randomUUID()}`
     const deviceId = `device-${userId}`
     const { sessionId } = await sessionA.createAuthSession(userId, deviceId, undefined, {
-      realm: 'admin',
       clientType: 'admin-web',
     })
 

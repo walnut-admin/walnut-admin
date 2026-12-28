@@ -180,7 +180,6 @@ describe('Policy Center v1 (on real PG)', () => {
     const actor = {
       userId: '00000000-0000-4000-8000-000000000099',
       userName: 'int',
-      realm: 'admin',
     }
     const updated = await service.updateFamilyValue({
       key: KEY,

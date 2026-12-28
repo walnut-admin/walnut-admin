@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm, RoleModeType } from '@walnut/contract'
+import type { IWalnutAdminClientType, RoleModeType } from '@walnut/contract'
 import type { Client } from 'pg'
 import type { RedisClientType } from 'redis'
 import type { ServerE2eHttpResponse } from './client'
@@ -156,7 +156,6 @@ export interface ScenarioAccount {
   password: string
   /** 仅 OTP-only 账号（如 policyUser）携带；密码账号为 undefined */
   email?: string
-  realm: IWalnutAdminRealm
   roleIds: string[]
   roleNames: string[]
   roleMode: RoleModeType
@@ -170,14 +169,12 @@ export interface ScenarioOtpAccount {
   userId: string
   userName: string
   email: string
-  realm: IWalnutAdminRealm
   roleIds: string[]
   roleNames: string[]
   mfaSetup: boolean
 }
 
 export interface ScenarioPolicyBaselineRow {
-  realm: IWalnutAdminRealm
   clientType: IWalnutAdminClientType
   allowConcurrent: boolean | null
   shareToken: boolean | null
@@ -242,23 +239,18 @@ export interface AuthScenarioMatrix {
   rootDeviceId: string
   nextForwardedFor: () => string
   trustDevice: (userId: string, deviceId: string) => Promise<void>
-  readPolicy: (
-    realm: IWalnutAdminRealm,
-    clientType: IWalnutAdminClientType,
-  ) => Promise<ScenarioPolicyView>
+  readPolicy: (clientType: IWalnutAdminClientType) => Promise<ScenarioPolicyView>
   patchPolicy: (
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     patch: Record<string, unknown>,
     options?: { reason?: string; expectedVersion?: number },
   ) => Promise<ServerE2eHttpResponse>
   setPolicyStatus: (
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     status: boolean,
     options?: { reason?: string; expectedVersion?: number },
   ) => Promise<ServerE2eHttpResponse>
-  resetPolicy: (realm: IWalnutAdminRealm, clientType: IWalnutAdminClientType) => Promise<void>
+  resetPolicy: (clientType: IWalnutAdminClientType) => Promise<void>
   restorePolicies: () => Promise<void>
   setFunctionalRoleScope: (
     scope: 'scope' | 'global',
@@ -315,8 +307,8 @@ export function userIdsOf(ids: readonly string[]): string[] {
   return [...ids]
 }
 
-export function buildPolicyKey(realm: string, clientType: string): string {
-  return `${realm}:${clientType}`
+export function buildPolicyKey(clientType: string): string {
+  return clientType
 }
 
 export async function bumpAuthzVersion(
@@ -373,7 +365,6 @@ export function buildScenarioEmailSettingValue(): string {
 
 export function buildPolicyBaselineMap(
   rows: Array<{
-    realm: string
     clientType: string
     allowConcurrent: boolean | null
     shareToken: boolean | null
@@ -390,9 +381,8 @@ export function buildPolicyBaselineMap(
 ): Record<string, ScenarioPolicyBaselineRow> {
   return Object.fromEntries(
     rows.map((row) => [
-      buildPolicyKey(row.realm, row.clientType),
+      buildPolicyKey(row.clientType),
       {
-        realm: row.realm as IWalnutAdminRealm,
         clientType: row.clientType as IWalnutAdminClientType,
         allowConcurrent: row.allowConcurrent,
         shareToken: row.shareToken,

@@ -40,8 +40,6 @@ interface ISocketData {
    * `AUTH:USER:VERSION:<userId>` 比较，不需要重新解析 AT；旧 AT 缺省为 0。
    */
   av: number
-  /** R3-B1：reconcile 判定口径的一部分（旧 AT / 旧会话按 admin 兼容） */
-  realm: string
   /** R3-B1：客户端类型（旧 AT / 旧会话按 admin-web 兼容） */
   ct: string
 }

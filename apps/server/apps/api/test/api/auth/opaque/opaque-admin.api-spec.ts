@@ -142,14 +142,14 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     // 设备同时登录（全设备 RT 吊销标本）→ 显式 allow 让同端多设备并存；afterAll 恢复基线。
     await api.pgDataSource.query(
       `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
-        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+        WHERE client_type = 'admin-web'`,
     )
-    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+    app.get(AuthClientPolicyService).invalidate('admin-web')
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `opaque-admin-${seed8}`)
     fixtureTarget = await seedPermissionChainUser(app, api.pgDataSource, {
       userNamePrefix: `opaque-target-${seed8}`,
-      // me 通道改密是双 realm 认证自助、不挂权限点；管理端两个端点由 root 短路，不由目标权限决定
+      // me 通道改密是认证自助、不挂权限点；管理端两个端点由 is_super 放行，不由目标权限决定
       grantedPermissions: [],
       deniedPermissions: [],
     })
@@ -193,7 +193,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     if (api !== undefined && fixture !== null && fixtureTarget !== null) {
       await api.pgDataSource.query(
         `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
-          WHERE realm = 'admin' AND client_type = 'admin-web'`,
+          WHERE client_type = 'admin-web'`,
       )
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
       await cleanupRootUserFixture(api.pgDataSource, fixture)

@@ -114,7 +114,20 @@ export async function seedPermissionChainUser(
   const rootMenuId = rootMenuRows[0]?.id
   if (rootMenuId === undefined) throw new Error('sys_menu 的 CATALOG 根应已插入并返回 id')
 
-  async function seedElementMenu(permission: string, order: number): Promise<string> {
+  async function seedElementMenu(
+    permission: string,
+    order: number,
+  ): Promise<{ id: string; owned: boolean }> {
+    // Round18 起 sys_menu.permission 全局唯一（不再按旧账号维度分组）：集成库带完整 seed
+    // 菜单时，权限串已存在就复用该行，不重复造 element；新建行才由本 fixture 拥有并在
+    // cleanup 时删除（复用行绝不能被 fixture 清理误删）。
+    const existing: Array<{ id: string }> = await pgDataSource.query(
+      'SELECT id FROM sys_menu WHERE permission = $1 LIMIT 1',
+      [permission],
+    )
+    const existingId = existing[0]?.id
+    if (existingId !== undefined) return { id: existingId, owned: false }
+
     const rows: Array<{ id: string }> = await pgDataSource.query(
       `INSERT INTO sys_menu (pid, type, name, title, sort_order, permission)
        VALUES ($1, 'element', $2, $3, $4, $5) RETURNING id`,
@@ -128,18 +141,24 @@ export async function seedPermissionChainUser(
     )
     const row = rows[0]
     if (!row) throw new Error('sys_menu element 行应已插入并返回 id')
-    return row.id
+    return { id: row.id, owned: true }
   }
 
-  const grantedMenuIds: string[] = []
+  const grantedRoleMenuIds: string[] = []
+  const ownedMenuIds: string[] = []
   for (const [i, permission] of options.grantedPermissions.entries()) {
-    grantedMenuIds.push(await seedElementMenu(permission, i + 1))
+    const menu = await seedElementMenu(permission, i + 1)
+    grantedRoleMenuIds.push(menu.id)
+    if (menu.owned) ownedMenuIds.push(menu.id)
   }
 
-  const secondMenuIds: string[] = []
+  const secondRoleMenuIds: string[] = []
+  const ownedSecondMenuIds: string[] = []
   const secondPermissions = options.secondRolePermissions ?? []
   for (const [i, permission] of secondPermissions.entries()) {
-    secondMenuIds.push(await seedElementMenu(permission, options.grantedPermissions.length + i + 1))
+    const menu = await seedElementMenu(permission, options.grantedPermissions.length + i + 1)
+    secondRoleMenuIds.push(menu.id)
+    if (menu.owned) ownedSecondMenuIds.push(menu.id)
   }
 
   // —— 种子角色 + junction（role_name 全库唯一；status 默认 true —— populate 过滤条件）——
@@ -153,7 +172,7 @@ export async function seedPermissionChainUser(
   )
   const mainRoleId = mainRoleRows[0]?.id
   if (mainRoleId === undefined) throw new Error('sys_role 主角色应已插入并返回 id')
-  for (const menuId of grantedMenuIds) {
+  for (const menuId of grantedRoleMenuIds) {
     await pgDataSource.query('INSERT INTO sys_role_menu (role_id, menu_id) VALUES ($1, $2)', [
       mainRoleId,
       menuId,
@@ -161,14 +180,14 @@ export async function seedPermissionChainUser(
   }
 
   let secondRoleId: string | null = null
-  if (secondMenuIds.length > 0) {
+  if (secondRoleMenuIds.length > 0) {
     const secondRoleRows: Array<{ id: string }> = await pgDataSource.query(
       'INSERT INTO sys_role (role_name, description) VALUES ($1, $2) RETURNING id',
       [`${options.userNamePrefix}-second-${seedMark}`, `seed second role ${seedMark}`],
     )
     secondRoleId = secondRoleRows[0]?.id ?? null
     if (secondRoleId === null) throw new Error('sys_role 第二角色应已插入并返回 id')
-    for (const menuId of secondMenuIds) {
+    for (const menuId of secondRoleMenuIds) {
       await pgDataSource.query('INSERT INTO sys_role_menu (role_id, menu_id) VALUES ($1, $2)', [
         secondRoleId,
         menuId,
@@ -205,7 +224,7 @@ export async function seedPermissionChainUser(
     password,
     mainRoleId,
     secondRoleId,
-    menuIds: [...grantedMenuIds, ...secondMenuIds, rootMenuId],
+    menuIds: [...ownedMenuIds, ...ownedSecondMenuIds, rootMenuId],
     grantedPermissions: [...options.grantedPermissions],
     deniedPermissions: [...(options.deniedPermissions ?? [])],
     secondRolePermissions: [...secondPermissions],
@@ -232,12 +251,18 @@ export async function cleanupPermissionChainSeed(
         ? [fixture.mainRoleId]
         : [fixture.mainRoleId, fixture.secondRoleId]
     await api.pgDataSource.query('DELETE FROM sys_role WHERE id = ANY($1::uuid[])', [roleIds])
-    // pid FK RESTRICT：element 子行（pid = 根 id）先删，CATALOG 根后删
-    const rootId = fixture.menuIds[fixture.menuIds.length - 1]
-    await api.pgDataSource.query('DELETE FROM sys_menu WHERE pid = $1', [rootId])
-    await api.pgDataSource.query('DELETE FROM sys_menu WHERE id = $1', [rootId])
     fragments.add(fixture.seedMark)
     fragments.add(fixture.userId)
+  }
+
+  // 先删完所有 fixture 角色的 junction，再删菜单：多个 fixture 可能复用了同一权限行，
+  // 先删角色可避免清理顺序触发 sys_role_menu 的 FK。
+  for (const fixture of fixtures) {
+    // pid FK RESTRICT：element 子行（pid = 根 id）先删，CATALOG 根后删
+    const rootId = fixture.menuIds[fixture.menuIds.length - 1]
+    if (rootId === undefined) continue
+    await api.pgDataSource.query('DELETE FROM sys_menu WHERE pid = $1', [rootId])
+    await api.pgDataSource.query('DELETE FROM sys_menu WHERE id = $1', [rootId])
   }
 
   if (deviceIds.length > 0) {

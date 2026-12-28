@@ -1,10 +1,9 @@
 {
-  "generatedAt": "2026-12-23T03:17:09.879Z",
-  "sourceDigest": "sha256:583f632526da1c5f5c5a8e6ec575c80b869ca9a8fff4c3f9c7f37f9611f892a1",
+  "generatedAt": "2026-12-27T12:33:17.104Z",
+  "sourceDigest": "sha256:6e0014e10deb37847350197ccfbdaddd3c937aeedc25ba7d26f67853b9b2a1b8",
   "totals": {
     "handlers": 265,
     "controllers": 59,
-    "missingRealm": 0,
     "missingCategory": 0,
     "missingPublicReason": 0,
     "classPublicUnscoped": 0,

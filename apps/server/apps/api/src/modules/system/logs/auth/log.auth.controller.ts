@@ -13,7 +13,7 @@ import {
   WalnutAdminDecoratorParamUuids,
 } from '@walnut-server/decorators/params'
 import {
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminDecoratorVisitorDeny,
@@ -25,7 +25,7 @@ import {
   SysLogAuthDTOResponse,
   SysLogAuthService,
 } from '@walnut-server/system'
-import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const { WalnutAdminDecoratorDelete, WalnutAdminDecoratorDeleteMany, WalnutAdminDecoratorList } =
@@ -45,7 +45,7 @@ const { WalnutAdminDecoratorDelete, WalnutAdminDecoratorDeleteMany, WalnutAdminD
 @Controller(SystemRoutes.LOG_AUTH)
 @ApiTags('system/log/auth')
 @UseGuards(JwtAccessGuard)
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 export class SysLogAuthController {
   constructor(private readonly logAuthService: SysLogAuthService) {}
 

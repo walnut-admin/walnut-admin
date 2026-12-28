@@ -8,12 +8,12 @@ import {
   ALSRequestInterceptor,
   AuthContextFinalizeInterceptor,
   WalnutAdminAuthorizationModule,
+  WalnutAdminGuardAdmission,
   WalnutAdminGuardAuthorization,
   WalnutAdminGuardDevice,
   WalnutAdminGuardIP,
   WalnutAdminGuardLock,
   WalnutAdminGuardMFA,
-  WalnutAdminGuardRealm,
   WalnutAdminGuardRisk,
   WalnutAdminGuardSecurity,
   WalnutAdminGuardSign,
@@ -131,11 +131,11 @@ import { AppScheduleModule, isWorkerStandalone } from './schedule.composition'
       provide: APP_GUARD,
       useClass: JwtAccessGuard,
     },
-    // realm guard（K1 observe）：必须紧跟 JWT 之后、post-auth Risk/CAP 之前。
-    // K1 任何分支都放行，只写 would_deny/observe 指标；删除本注册即完全回滚。
+    // admission guard：必须紧跟 JWT 之后、post-auth Risk/CAP 之前。
+    // 按 clientType / 声明 / 端策略执行准入，并写 observe / deny 指标。
     {
       provide: APP_GUARD,
-      useClass: WalnutAdminGuardRealm,
+      useClass: WalnutAdminGuardAdmission,
     },
     // risk guard (post-auth)
     {
@@ -179,9 +179,9 @@ import { AppScheduleModule, isWorkerStandalone } from './schedule.composition'
       useClass: WalnutAdminGuardAuthorization,
     },
 
-    // 高价值响应签名（Round7 task-54）：注册在拦截器列表**最前** → 响应 map 链最后，看到的是
-    // success 壳 + @EncryptResponse 字段加密之后的最终 body；发送点 patch res.json 对实际 wire
-    // 文本取 hash。白名单 / v2 dual-factor / 成功信封 / 2xx 才签；错误壳与 @FreeResponse 不签。
+    // 响应签名（端无关默认覆盖）：注册在拦截器列表**最前** → 响应 map 链最后，看到的是 success
+    // 壳 + 字段加密后的最终 body；发送点 patch res.json 对实际 wire 文本取 hash。已验签会话的
+    // 成功壳全路径恒签 kResp，安全 4xxxx 错误壳默认签；设备材料可用时用 kRespDevice；其余为客观例外。
     {
       provide: APP_INTERCEPTOR,
       useClass: WalnutAdminInterceptorResponseSign,

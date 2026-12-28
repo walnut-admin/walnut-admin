@@ -75,8 +75,8 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
 
   async function setAdminWebPolicy(patch: { status?: boolean }): Promise<void> {
     await api.pgDataSource.query(
-      'UPDATE auth_client_policy SET status = COALESCE($2, status) WHERE realm = $3 AND client_type = $1',
-      ['admin-web', patch.status ?? null, 'admin'],
+      'UPDATE auth_client_policy SET status = COALESCE($2, status) WHERE client_type = $1',
+      ['admin-web', patch.status ?? null],
     )
     policy().invalidate()
   }
@@ -226,13 +226,11 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
       .get(AuthSessionService)
       .createAuthSession(fixture.userId, api.deviceId, undefined, {
         clientType: 'miniapp',
-        realm: 'app',
       })
     const nativeJti = await app
       .get(AuthRefreshSharedService)
       .generateRefreshToken(fixture.userId, api.deviceId, miniappSid, undefined, {
         clientType: 'miniapp',
-        realm: 'app',
       })
 
     const rtCookie = api.getCookie(WalnutAdminConstCookieKeys.RT_JTI)
@@ -338,13 +336,11 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
       .get(AuthSessionService)
       .createAuthSession(fixture.userId, api.deviceId, undefined, {
         clientType: 'miniapp',
-        realm: 'app',
       })
     const nativeJti = await app
       .get(AuthRefreshSharedService)
       .generateRefreshToken(fixture.userId, api.deviceId, nativeSid, undefined, {
         clientType: 'miniapp',
-        realm: 'app',
       })
 
     const rowsBeforeAll: Array<{ c: number }> = await api.pgDataSource.query(

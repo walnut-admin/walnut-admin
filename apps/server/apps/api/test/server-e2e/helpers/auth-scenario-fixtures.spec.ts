@@ -21,12 +21,11 @@ describe('auth-scenario fixtures：稳定基线 helper', () => {
     vi.restoreAllMocks()
   })
 
-  it('策略键与基线映射按 realm:clientType 归一，保留所有可空字段', () => {
-    expect(buildPolicyKey('admin', 'admin-web')).toBe('admin:admin-web')
+  it('策略键与基线映射按 clientType 单维归一，保留所有可空字段', () => {
+    expect(buildPolicyKey('admin-web')).toBe('admin-web')
 
     const map = buildPolicyBaselineMap([
       {
-        realm: 'admin',
         clientType: 'admin-web',
         allowConcurrent: true,
         shareToken: null,
@@ -42,9 +41,8 @@ describe('auth-scenario fixtures：稳定基线 helper', () => {
       },
     ])
 
-    expect(Object.keys(map)).toEqual(['admin:admin-web'])
-    expect(map['admin:admin-web']).toEqual({
-      realm: 'admin',
+    expect(Object.keys(map)).toEqual(['admin-web'])
+    expect(map['admin-web']).toEqual({
       clientType: 'admin-web',
       allowConcurrent: true,
       shareToken: null,

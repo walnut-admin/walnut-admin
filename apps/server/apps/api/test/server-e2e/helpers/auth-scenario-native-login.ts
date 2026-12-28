@@ -9,8 +9,7 @@ import { nativeCodeOf, ServerE2eNativeClient } from './native-client'
 
 /**
  * 原生载体真实 OTP 登录（miniapp / mobile-app 共用）：send → 本轮 Redis 读码 →
- * verify → setSession。admin / app 两个账号域共用同一条端点；身份是否允许该载体
- * 由服务端入口策略决定。
+ * verify → setSession。各端共用同一条端点；身份是否允许该载体由服务端入口策略决定。
  */
 export async function loginNativeWithOtp(options: {
   identity: ServerE2EIdentity

@@ -23,7 +23,6 @@ interface AuditRow {
   identifier: string | null
   device_id: string | null
   msg: string | null
-  realm: string
   client_type: string
   user_id: string | null
   user_name: string | null
@@ -35,7 +34,7 @@ describe('Round12.2 controller positive：OPAQUE client-error 上报（40103 契
 
   async function auditRows(identifier: string): Promise<AuditRow[]> {
     return api.pgDataSource.query(
-      `SELECT type, success, identifier, device_id, msg, realm, client_type, user_id, user_name
+      `SELECT type, success, identifier, device_id, msg, client_type, user_id, user_name
          FROM sys_log_auth
         WHERE device_id = $1 AND identifier = $2
         ORDER BY authenticated_at ASC, id ASC`,
@@ -74,7 +73,6 @@ describe('Round12.2 controller positive：OPAQUE client-error 上报（40103 契
       success: false,
       identifier: UNIFIED_USER,
       device_id: api.deviceId,
-      realm: 'admin',
       client_type: 'admin-web',
       user_id: null,
       user_name: null,
@@ -119,7 +117,6 @@ describe('Round12.2 controller positive：OPAQUE client-error 上报（40103 契
       success: false,
       identifier: LEGACY_USER,
       device_id: api.deviceId,
-      realm: 'admin',
       client_type: 'admin-web',
       user_id: null,
       user_name: null,

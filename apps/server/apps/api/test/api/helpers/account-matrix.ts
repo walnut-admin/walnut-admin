@@ -350,13 +350,13 @@ export async function seedAccountMatrix(app: NestExpressApplication): Promise<Ac
   const runIdSuffix = runIdSuffixOf()
 
   /**
-   * 按角色名取 admin realm 的角色；不存在就重建。
-   * 为什么不能只 SELECT：`registerRootUserFixture` 的 afterAll 会删它复用的 root 角色（id 来自 `SELECT ... WHERE role_name = 'root'`），同轮稍后的 spec 就可能看不到 seed root。这里按名幂等兜底（realm 内唯一索引保证并发/重复调用收敛）。
+   * 按角色名取全局唯一的角色；不存在就重建。
+   * 为什么不能只 SELECT：`registerRootUserFixture` 的 afterAll 会删它复用的 root 角色（id 来自 `SELECT ... WHERE role_name = 'root'`），同轮稍后的 spec 就可能看不到 seed root。这里按名幂等兜底（全局唯一索引 `uq_role_name` 保证并发/重复调用收敛）。
    */
   async function ensureSeededRole(roleName: string): Promise<string> {
     const existing: Array<{ id: string }> = await ds.query(
       `SELECT id FROM sys_role
-        WHERE role_name = $1 AND realm = 'admin'
+        WHERE role_name = $1
         ORDER BY created_at
         LIMIT 1`,
       [roleName],
@@ -366,8 +366,8 @@ export async function seedAccountMatrix(app: NestExpressApplication): Promise<Ac
     }
 
     const created: Array<{ id: string }> = await ds.query(
-      `INSERT INTO sys_role (role_name, realm) VALUES ($1, 'admin')
-       ON CONFLICT (realm, role_name) DO UPDATE SET role_name = EXCLUDED.role_name
+      `INSERT INTO sys_role (role_name) VALUES ($1)
+       ON CONFLICT (role_name) DO UPDATE SET role_name = EXCLUDED.role_name
        RETURNING id`,
       [roleName],
     )
@@ -403,7 +403,22 @@ export async function seedAccountMatrix(app: NestExpressApplication): Promise<Ac
     { id: MATRIX_MENU_IDS.settingRead, permission: AppPermissions.SETTING.READ },
     { id: MATRIX_MENU_IDS.loggerList, permission: AppPermissions.LOGGER.LIST },
   ]
-  for (const menu of permissionMenus) {
+  // Round18 起 sys_menu.permission 全局唯一：隔离库已带完整 seed 菜单时，直接复用既有权限行，
+  // 不再造重复 element（也避免清理误删 seed 菜单）；只有全新权限串才挂到本 matrix 的根下。
+  const existingPermissionRows: Array<{ id: string; permission: string }> = await ds.query(
+    'SELECT id, permission FROM sys_menu WHERE permission = ANY($1::text[])',
+    [permissionMenus.map((menu) => menu.permission)],
+  )
+  const existingMenuIdByPermission = new Map(
+    existingPermissionRows.map((row) => [row.permission, row.id]),
+  )
+  const effectivePermissionMenus = permissionMenus.map((menu) =>
+    Object.assign({}, menu, {
+      id: existingMenuIdByPermission.get(menu.permission) ?? menu.id,
+    }),
+  )
+  for (const menu of effectivePermissionMenus) {
+    if (existingMenuIdByPermission.has(menu.permission)) continue
     await upsertMenu(ds, {
       id: menu.id,
       pid: MATRIX_MENU_IDS.root,
@@ -454,7 +469,7 @@ export async function seedAccountMatrix(app: NestExpressApplication): Promise<Ac
     SystemPermissions.ROLE.READ,
     AppPermissions.SETTING.READ,
   ] as const
-  const menuIdOf = new Map(permissionMenus.map((menu) => [menu.permission, menu.id]))
+  const menuIdOf = new Map(effectivePermissionMenus.map((menu) => [menu.permission, menu.id]))
 
   async function menusFor(permissions: readonly string[]): Promise<string[]> {
     return permissions.map((permission) => {

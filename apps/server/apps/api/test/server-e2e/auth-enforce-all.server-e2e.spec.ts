@@ -8,8 +8,8 @@ import { createHarnessPgClient } from './helpers/setup'
 /**
  * K4 · `AUTH_ADMISSION_MODE=all` 真实 e2e（真实子进程 + 真实 TCP/HTTP）。
  * 覆盖 root admin-web / admin-desktop 登录后的受保护端点 20000、无 token 40101，
- * 以及 app-only 端点对 admin AT 的 40122。app realm token 的真实登录链待 B2，
- * 本套不手搓 JWT；app realm 准入矩阵留 T2/B2 用真实登录补齐。
+ * 以及仅小程序载体端点对 admin-desktop AT 的 40122。所有账号都走真实登录链，
+ * 本套不手搓 JWT。
  */
 
 const identity = serverE2eIdentity()
@@ -73,7 +73,7 @@ describe.skipIf(!IS_ALL)('server-e2e all（AUTH_ADMISSION_MODE=all）', () => {
     // 先把 seed admin 临时改成 root（junction + current_role）+ 开启 MFA 基线，
     // 登录后把设备标可信（refresh 派生 mfaVerified=true）。
     const rootRole = await pg.query<{ id: string }>(
-      `SELECT id FROM sys_role WHERE role_name = 'root' AND realm = 'admin' LIMIT 1`,
+      `SELECT id FROM sys_role WHERE role_name = 'root' LIMIT 1`,
     )
     const rootRoleId = rootRole.rows[0]?.id
     expect(rootRoleId).toBeTruthy()
@@ -163,7 +163,7 @@ describe.skipIf(!IS_ALL)('server-e2e all（AUTH_ADMISSION_MODE=all）', () => {
     expect(codeOf(permissions)).toBe(20000)
   })
 
-  it('admin-desktop 登录 -> 受保护 admin 端点 20000（admin realm 双端不被误拒）', async () => {
+  it('admin-desktop 登录 -> 受保护端点 20000（Web / Desktop 双载体不被误拒）', async () => {
     const tokens = await desktop.loginWithOpaque({
       userName: identity.adminUserName,
       password: identity.adminPassword,
@@ -201,10 +201,10 @@ describe.skipIf(!IS_ALL)('server-e2e all（AUTH_ADMISSION_MODE=all）', () => {
     expect([40101, 40102]).toContain(codeOf(response))
   })
 
-  it('admin-desktop AT 打 app-only 受保护端点 -> 40122（端点 realm metadata 生效）', async () => {
-    // 说明：现有受保护端点里没有「只允许 admin-web」的 metadata（admin 端点只声明
-    // @RequireRealm(admin)，双浏览器端都允许），所以用 app-only 端点反证 access enforce：
-    // `/auth/wechat/status` 是类级 @RequireRealm(app) + @RequireClientType(miniapp)。
+  it('admin-desktop AT 打仅小程序载体端点 -> 40122（端点 clientType metadata 生效）', async () => {
+    // 说明：现有受保护端点里没有「只允许 admin-web」的 metadata（双浏览器端都允许），
+    // 所以用仅小程序载体端点反证 access enforce：
+    // `/auth/wechat/status` 是类级 @RequireAccess() + @RequireClientType(miniapp)。
     const response = await desktop.root('GET', '/auth/wechat/status')
     observed['admin-desktop.wechat.status'] = codeOf(response)
 

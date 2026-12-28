@@ -165,12 +165,12 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
       identifiers: { client: userName, server: appName },
     })
 
-    const user = await userShared.createForAuthUser({ userName }, pg().manager, 'admin')
+    const user = await userShared.createForAuthUser({ userName }, pg().manager)
     createdUserIds.push(user.id)
     await opaqueCore.finishRegister(user.id, registrationRecord, pg().manager)
 
     const roleRows = await pg().query<Array<{ id: string }>>(
-      `SELECT id FROM sys_role WHERE realm = 'admin' AND role_name = $1 LIMIT 1`,
+      `SELECT id FROM sys_role WHERE role_name = $1 LIMIT 1`,
       [roleName],
     )
     const roleId = roleRows[0]?.id
@@ -525,7 +525,7 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
         'app.auth.mfa',
         'app.auth.opaque',
         'app.functional.role',
-        'auth.realm-policy',
+        'auth.registration-policy',
         'auth.admission-overrides',
         'auth.bootstrap.admission-mode',
       ]) {
@@ -561,7 +561,7 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
         observeAllowed: true,
         boundaryClass: 'bounded-tunable',
       })
-      const invariant = catalog.descriptors.find((item) => item.key === 'auth.realm-policy')
+      const invariant = catalog.descriptors.find((item) => item.key === 'auth.registration-policy')
       expect(invariant).toMatchObject({
         editable: false,
         observeAllowed: false,
@@ -584,7 +584,7 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
       expect(secondBody.descriptors.length).toBe(catalog.descriptors.length)
     })
 
-    it('effective：过滤器组合（key / realm / clientType / 空白 / 未知）与条目形状', async () => {
+    it('effective：过滤器组合（key / clientType / 空白 / 未知）与条目形状', async () => {
       const dev = as(developerTokens!)
       const all = await dev.root('GET', api.apiPath('/system/policy-center/effective'))
       expectOk(all, 'effective all')
@@ -607,30 +607,14 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
       }
 
       const clientPolicies = data.items.filter((item) => item.key === 'auth.client-policy')
-      expect(clientPolicies).toHaveLength(8)
-      expect(
-        new Set(
-          clientPolicies.map(
-            (item) => `${String(item.scope.realm)}:${String(item.scope.clientType)}`,
-          ),
-        ),
-      ).toEqual(
-        new Set([
-          'admin:admin-web',
-          'admin:admin-desktop',
-          'admin:miniapp',
-          'admin:mobile-app',
-          'app:admin-web',
-          'app:admin-desktop',
-          'app:miniapp',
-          'app:mobile-app',
-        ]),
+      expect(clientPolicies).toHaveLength(4)
+      expect(new Set(clientPolicies.map((item) => String(item.scope.clientType)))).toEqual(
+        new Set(['admin-web', 'admin-desktop', 'miniapp', 'mobile-app']),
       )
       for (const item of clientPolicies) {
         expect(item.source).toBe('client-policy')
         expect(item.readFailed).toBe(false)
         expect(item.scope).toMatchObject({
-          realm: expect.any(String),
           clientType: expect.any(String),
         })
       }
@@ -660,43 +644,39 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
 
       const oneClient = await dev.root(
         'GET',
-        api.apiPath(
-          '/system/policy-center/effective?key=auth.client-policy&realm=app&clientType=miniapp',
-        ),
+        api.apiPath('/system/policy-center/effective?key=auth.client-policy&clientType=miniapp'),
       )
       expectOk(oneClient, 'effective client policy filter')
       const oneItems = bodyOf<EffectiveResponse>(oneClient).data.items
       expect(oneItems).toHaveLength(1)
       expect(oneItems[0]).toMatchObject({
         key: 'auth.client-policy',
-        scope: { realm: 'app', clientType: 'miniapp' },
+        scope: { clientType: 'miniapp' },
         source: 'client-policy',
       })
 
-      const invalidRealm = await dev.root(
+      const invalidClientType = await dev.root(
         'GET',
-        api.apiPath(
-          '/system/policy-center/effective?key=auth.client-policy&realm=nope&clientType=miniapp',
-        ),
+        api.apiPath('/system/policy-center/effective?key=auth.client-policy&clientType=nope'),
       )
-      expectOk(invalidRealm, 'effective invalid realm filter')
-      expect(bodyOf<EffectiveResponse>(invalidRealm).data.items).toEqual([])
+      expectOk(invalidClientType, 'effective invalid clientType filter')
+      expect(bodyOf<EffectiveResponse>(invalidClientType).data.items).toEqual([])
 
       const noKeyFiltered = await dev.root(
         'GET',
-        api.apiPath('/system/policy-center/effective?realm=app&clientType=miniapp'),
+        api.apiPath('/system/policy-center/effective?clientType=miniapp'),
       )
       expectOk(noKeyFiltered, 'effective partial filter without key')
       const noKeyItems = bodyOf<EffectiveResponse>(noKeyFiltered).data.items
       const filteredClientPolicies = noKeyItems.filter((item) => item.key === 'auth.client-policy')
       expect(filteredClientPolicies).toHaveLength(1)
-      expect(filteredClientPolicies[0]?.scope).toEqual({ realm: 'app', clientType: 'miniapp' })
+      expect(filteredClientPolicies[0]?.scope).toEqual({ clientType: 'miniapp' })
       // 非 client-policy 族仍全部出现（fitler 只作用于客户端策略矩阵）
       expect(noKeyItems.some((item) => item.key === KEY)).toBe(true)
 
       const blankFilters = await dev.root(
         'GET',
-        api.apiPath('/system/policy-center/effective?key=&realm=&clientType='),
+        api.apiPath('/system/policy-center/effective?key=&clientType='),
       )
       expectOk(blankFilters, 'effective blank filters')
       expect(bodyOf<EffectiveResponse>(blankFilters).data.items.length).toBe(data.items.length)
@@ -753,7 +733,7 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
 
       const invalidBodies: Array<{ label: string; body: Record<string, unknown> }> = [
         { label: 'unknown key', body: { ...validBody, key: 'app.unknown.key' } },
-        { label: 'read-only invariant', body: { ...validBody, key: 'auth.realm-policy' } },
+        { label: 'read-only invariant', body: { ...validBody, key: 'auth.registration-policy' } },
         { label: 'dedicated client-policy', body: { ...validBody, key: 'auth.client-policy' } },
         { label: 'value below min', body: { ...validBody, value: { methodsRequiredCount: 0 } } },
         { label: 'value above max', body: { ...validBody, value: { methodsRequiredCount: 4 } } },
@@ -973,7 +953,7 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
         {
           label: 'observe not allowed family',
           body: {
-            policyKey: 'auth.realm-policy',
+            policyKey: 'auth.registration-policy',
             mode: 'observe',
             expiresAt: new Date(Date.now() + 3600_000).toISOString(),
             expectedVersion: 0,
@@ -984,7 +964,7 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
           label: 'global family non-empty scope',
           body: {
             policyKey: MODE_KEY,
-            scope: { realm: 'admin' },
+            scope: { clientType: 'admin-web' },
             mode: 'enforce',
             expectedVersion: 0,
             reason: REASON,
@@ -1003,7 +983,7 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
           label: 'client-policy partial scope',
           body: {
             policyKey: 'auth.client-policy',
-            scope: { realm: 'admin' },
+            scope: { unexpected: 'x' },
             mode: 'observe',
             expiresAt: new Date(Date.now() + 3600_000).toISOString(),
             expectedVersion: 0,
@@ -1427,23 +1407,18 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
 
       const full = await simulate({
         matrix: false,
-        clientPolicies: [
-          { realm: 'admin', clientType: 'admin-web', patch: { maxSessions: 7, requireMfa: true } },
-        ],
+        clientPolicies: [{ clientType: 'admin-web', patch: { maxSessions: 7, requireMfa: true } }],
         appSettings: [{ key: KEY, value: { methodsRequiredCount: 2 } }],
-        loginEntries: [{ realm: 'admin', clientType: 'admin-web', channel: 'opaque' }],
+        loginEntries: [{ clientType: 'admin-web', channel: 'opaque' }],
         registrations: [{ channel: 'otp', clientType: 'miniapp', newUserSignup: true }],
         obligations: [
-          { realm: 'app', clientType: 'miniapp', occurrence: 'cap' },
-          { realm: 'admin', clientType: 'admin-web', occurrence: 'sign' },
-          { realm: 'admin', clientType: 'admin-web', occurrence: 'device' },
+          { clientType: 'miniapp', occurrence: 'cap' },
+          { clientType: 'admin-web', occurrence: 'sign' },
+          { clientType: 'admin-web', occurrence: 'device' },
         ],
-        mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: ['admin'] }],
+        mfa: [{ clientType: 'admin-web', roleRequiresMfa: true }],
         qrConfirmations: [
           {
-            targetRealm: 'admin',
-            allowedRealms: ['admin'],
-            confirmerRealm: 'admin',
             confirmerClientType: 'admin-web',
           },
         ],
@@ -1486,7 +1461,6 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
 
       // 大输入 & 非法样本：边界有界，不写库
       const largeEntries = Array.from({ length: 50 }, () => ({
-        realm: 'app',
         clientType: 'miniapp',
         channel: 'otp',
       }))
@@ -1498,7 +1472,7 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
 
       const invalidSample = await simulate({
         matrix: false,
-        loginEntries: [{ realm: 'bad', clientType: 'miniapp', channel: 'otp' }],
+        loginEntries: [{ clientType: 'bad', channel: 'otp' }],
       })
       expectOk(invalidSample, 'simulate invalid login sample')
       expect(
@@ -1524,7 +1498,7 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
         },
         {
           label: 'read-only appSettings key',
-          body: { matrix: false, appSettings: [{ key: 'auth.realm-policy', value: {} }] },
+          body: { matrix: false, appSettings: [{ key: 'auth.registration-policy', value: {} }] },
         },
         {
           label: 'invalid appSettings value',
@@ -1534,25 +1508,21 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
           label: 'invalid clientPolicies scope',
           body: {
             matrix: false,
-            clientPolicies: [{ realm: 'nope', clientType: 'admin-web', patch: { maxSessions: 7 } }],
+            clientPolicies: [{ clientType: 'nope', patch: { maxSessions: 7 } }],
           },
         },
         {
           label: 'unknown clientPolicy patch field',
           body: {
             matrix: false,
-            clientPolicies: [
-              { realm: 'admin', clientType: 'admin-web', patch: { unknownField: true } },
-            ],
+            clientPolicies: [{ clientType: 'admin-web', patch: { unknownField: true } }],
           },
         },
         {
           label: 'invalid clientPolicy patch value',
           body: {
             matrix: false,
-            clientPolicies: [
-              { realm: 'admin', clientType: 'admin-web', patch: { maxSessions: 0 } },
-            ],
+            clientPolicies: [{ clientType: 'admin-web', patch: { maxSessions: 0 } }],
           },
         },
         {
@@ -1561,7 +1531,6 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
             matrix: false,
             clientPolicies: [
               {
-                realm: 'admin',
                 clientType: 'admin-web',
                 patch: { onNewLogin: 'allow', maxSessions: 1 },
               },
@@ -1607,33 +1576,31 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
 
       const nestedMalformed: Array<{ label: string; body: Record<string, unknown> }> = [
         {
-          label: 'mfa effectiveRoleNames string',
+          label: 'mfa roleRequiresMfa string',
           body: {
             matrix: false,
-            mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: 'admin' }],
+            mfa: [{ clientType: 'admin-web', roleRequiresMfa: 'true' }],
           },
         },
         {
-          label: 'mfa effectiveRoleNames object',
+          label: 'mfa roleRequiresMfa object',
           body: {
             matrix: false,
-            mfa: [
-              { realm: 'admin', clientType: 'admin-web', effectiveRoleNames: { role: 'admin' } },
-            ],
+            mfa: [{ clientType: 'admin-web', roleRequiresMfa: { role: 'admin' } }],
           },
         },
         {
-          label: 'mfa effectiveRoleNames number',
+          label: 'mfa roleRequiresMfa number',
           body: {
             matrix: false,
-            mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: 42 }],
+            mfa: [{ clientType: 'admin-web', roleRequiresMfa: 42 }],
           },
         },
         {
-          label: 'mfa effectiveRoleNames non-string item',
+          label: 'mfa roleRequiresMfa array',
           body: {
             matrix: false,
-            mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: [1, 'admin'] }],
+            mfa: [{ clientType: 'admin-web', roleRequiresMfa: [true] }],
           },
         },
         {
@@ -1644,31 +1611,24 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
           },
         },
         {
-          label: 'qrConfirmations allowedRealms string',
+          label: 'qrConfirmations confirmerClientType number',
           body: {
             matrix: false,
-            qrConfirmations: [
-              {
-                targetRealm: null,
-                allowedRealms: 'admin',
-                confirmerRealm: 'admin',
-                confirmerClientType: 'admin-web',
-              },
-            ],
+            qrConfirmations: [{ confirmerClientType: 123 }],
           },
         },
         {
           label: 'obligations occurrence invalid enum',
           body: {
             matrix: false,
-            obligations: [{ realm: 'admin', clientType: 'admin-web', occurrence: 'nope' }],
+            obligations: [{ clientType: 'admin-web', occurrence: 'nope' }],
           },
         },
         {
-          label: 'loginEntries realm number',
+          label: 'loginEntries clientType number',
           body: {
             matrix: false,
-            loginEntries: [{ realm: 123, clientType: 'admin-web', channel: 'opaque' }],
+            loginEntries: [{ clientType: 123, channel: 'opaque' }],
           },
         },
       ]
@@ -1679,12 +1639,10 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
       expect(await stateSnapshot()).toEqual(before)
     })
 
-    it('合法相似输入：mfa effectiveRoleNames 字符串数组正常返回样本', async () => {
+    it('合法相似输入：mfa roleRequiresMfa 布尔值正常返回样本', async () => {
       const res = await simulate({
         matrix: false,
-        mfa: [
-          { realm: 'admin', clientType: 'admin-web', effectiveRoleNames: ['admin', 'visitor'] },
-        ],
+        mfa: [{ clientType: 'admin-web', roleRequiresMfa: true }],
       })
       expectOk(res, 'simulate valid mfa role names')
       const data = bodyOf<{
@@ -1693,7 +1651,7 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
       expect(data.samples).toHaveLength(1)
       expect(data.samples[0]).toMatchObject({
         kind: 'mfa',
-        id: 'mfa:admin:admin-web:admin,visitor',
+        id: 'mfa:admin-web:true',
       })
     })
   })

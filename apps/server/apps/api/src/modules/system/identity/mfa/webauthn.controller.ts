@@ -25,8 +25,8 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  AuthenticatedOnly,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorUser,
@@ -50,13 +50,13 @@ import {
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
 } from '@walnut-server/security'
-import { ClientType, Realm, SystemRoutes } from '@walnut/contract'
+import { ClientType, SystemRoutes } from '@walnut/contract'
 
 @Controller(SystemRoutes.USER_MFA_WEBAUTHN)
 @ApiTags('system/user/mfa/webauthn')
-// 双域自助：admin / app 账号均可管理自己的 WebAuthn 凭据（app MFA 策略行开启时使用）；
+// 本人自助：任何已认证账号均可管理自己的 WebAuthn 凭据；
 // 端点只按 token userId 限定自身，不承载管理面操作。
-@RequireRealm(Realm.ADMIN, Realm.APP)
+@AuthenticatedOnly()
 @RequireClientType(
   ClientType.ADMIN_WEB,
   ClientType.ADMIN_DESKTOP,
@@ -189,7 +189,6 @@ export class SysUserMfaWebauthnController {
       type: WalnutAdminAuthAuditEvent.MFA_CREDENTIAL_BIND,
       outcome: 'success',
       userId: user.userId,
-      realm: user.realm ?? null,
       clientType: user.ct ?? null,
       deviceId: deviceId === '' ? null : deviceId,
       sessionId: user.sid ?? null,
@@ -234,12 +233,11 @@ export class SysUserMfaWebauthnController {
     @Req() req: IWalnutAdminExpressRequest,
     @Body() dto: SysUserMfaWebauthnAuthenticateVerifyDTO,
   ) {
-    // 端上下文由 RealmGuard 判定；是否回 jti 只看 RT 行 client_type。
+    // 端上下文由 AdmissionGuard 判定；是否回 jti 只看 RT 行 client_type。
 
     // B7b 归一：mfa 表写腿迁 PG —— 双句柄收成单 em
     // revoke-and-insert：verify 轮换 RT —— 新 jti 回种 cookie，
     // 否则客户端旧 jti 已撤销、下次 refresh 必 40102
-    const metricRealm = req.auth?.subject?.realm ?? user.realm ?? 'unknown'
     const metricClientType = req.auth?.subject?.clientType ?? user.ct ?? 'unknown'
 
     let verification: Awaited<ReturnType<SysUserMfaWebauthnService['verifyAuthentication']>>
@@ -253,7 +251,6 @@ export class SysUserMfaWebauthnController {
       )
     } catch (error) {
       this.authMetrics?.recordMfaVerify({
-        realm: metricRealm,
         clientType: metricClientType,
         factor: 'webauthn',
         success: false,
@@ -263,7 +260,6 @@ export class SysUserMfaWebauthnController {
         type: WalnutAdminAuthAuditEvent.MFA_VERIFY,
         outcome: 'failure',
         userId: user.userId,
-        realm: user.realm ?? null,
         clientType: user.ct ?? null,
         deviceId: deviceId === '' ? null : deviceId,
         sessionId: user.sid ?? null,
@@ -275,7 +271,6 @@ export class SysUserMfaWebauthnController {
     }
 
     this.authMetrics?.recordMfaVerify({
-      realm: metricRealm,
       clientType: metricClientType,
       factor: 'webauthn',
       success: true,

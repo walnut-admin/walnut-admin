@@ -126,33 +126,27 @@ describe('179349 微信小程序基座迁移（真实 PG，事务回滚）', () 
 
       const roleRows = await queryRows<{
         role_name: string
-        realm: string
         data_scope: number
         status: boolean
       }>(
-        `SELECT role_name, realm, data_scope, status FROM sys_role
+        `SELECT role_name, data_scope, status FROM sys_role
           WHERE id = '929c8e52-b0f6-5971-ad1b-39b3ff548d50'`,
       )
-      expect(roleRows).toEqual([
-        { role_name: 'app-user', realm: 'app', data_scope: 5, status: true },
-      ])
+      expect(roleRows).toEqual([{ role_name: 'app-user', data_scope: 5, status: true }])
 
       const policyRows = await queryRows<{
-        realm: string
+        client_type: string
         on_new_login: string | null
         replace_scope: string | null
       }>(
-        `SELECT realm, on_new_login, replace_scope FROM auth_client_policy
-          WHERE client_type = 'miniapp' ORDER BY realm`,
+        `SELECT client_type, on_new_login, replace_scope FROM auth_client_policy
+          WHERE client_type = 'miniapp'`,
       )
-      const appMini = policyRows.find((row) => row.realm === 'app')
-      // 179349 写入 replace/same_client 后，179350 归一化把 replace_scope 清成 NULL
-      expect(appMini).toMatchObject({ on_new_login: 'replace', replace_scope: null })
-      expect(policyRows.find((row) => row.realm === 'admin')).toEqual({
-        realm: 'admin',
-        on_new_login: null,
-        replace_scope: null,
-      })
+      // 全局模型只剩一条 miniapp 策略行：179349 写入 replace/same_client，
+      // 179350 归一化把 replace_scope 清成 NULL、on_new_login='replace' 保留。
+      expect(policyRows).toEqual([
+        { client_type: 'miniapp', on_new_login: 'replace', replace_scope: null },
+      ])
 
       const [seedUser] = await queryRows<{ id: string }>(
         'SELECT id FROM sys_user ORDER BY id LIMIT 1',
@@ -180,36 +174,35 @@ describe('179349 微信小程序基座迁移（真实 PG，事务回滚）', () 
     })
   })
 
-  it('最终态重放 UP：只作用于 app:miniapp，admin:miniapp 与已归一 replace_scope 不变', async () => {
+  it('最终态重放 UP：miniapp 行保持 replace，已归一的 replace_scope 保持 NULL', async () => {
     await withTransaction(async () => {
       const before = await queryRows<{
-        realm: string
+        client_type: string
         on_new_login: string | null
         replace_scope: string | null
       }>(
-        `SELECT realm, on_new_login, replace_scope FROM auth_client_policy
-          WHERE client_type = 'miniapp' ORDER BY realm`,
+        `SELECT client_type, on_new_login, replace_scope FROM auth_client_policy
+          WHERE client_type = 'miniapp'`,
       )
       expect(before).toEqual([
-        { realm: 'admin', on_new_login: null, replace_scope: null },
-        { realm: 'app', on_new_login: 'replace', replace_scope: null },
+        { client_type: 'miniapp', on_new_login: 'replace', replace_scope: null },
       ])
 
       await new AuthWechatMiniapp1793490000000().up(runner)
 
       const after = await queryRows<{
-        realm: string
+        client_type: string
         on_new_login: string | null
         replace_scope: string | null
       }>(
-        `SELECT realm, on_new_login, replace_scope FROM auth_client_policy
-          WHERE client_type = 'miniapp' ORDER BY realm`,
+        `SELECT client_type, on_new_login, replace_scope FROM auth_client_policy
+          WHERE client_type = 'miniapp'`,
       )
       expect(after).toEqual(before)
     })
   })
 
-  it('down → up → up：可逆、幂等（旧 CHECK 往返；角色/表/策略恢复，仅 app:miniapp）', async () => {
+  it('down → up → up：可逆、幂等（旧 CHECK 往返；角色/表/策略恢复，仅 miniapp 行）', async () => {
     await withTransaction(async () => {
       // 先清掉测试事务内可能存在的 wechat 审计行（共享库其它 spec 可能写过）
       await runner.query("DELETE FROM sys_log_auth WHERE type = 'wechat'")
@@ -231,16 +224,15 @@ describe('179349 微信小程序基座迁移（真实 PG，事务回滚）', () 
       )
       expect(roleAfterDown).toEqual([])
       const downPolicies = await queryRows<{
-        realm: string
+        client_type: string
         on_new_login: string | null
         replace_scope: string | null
       }>(
-        `SELECT realm, on_new_login, replace_scope FROM auth_client_policy
-          WHERE client_type = 'miniapp' ORDER BY realm`,
+        `SELECT client_type, on_new_login, replace_scope FROM auth_client_policy
+          WHERE client_type = 'miniapp'`,
       )
       expect(downPolicies).toEqual([
-        { realm: 'admin', on_new_login: null, replace_scope: null },
-        { realm: 'app', on_new_login: 'reject', replace_scope: 'same_client' },
+        { client_type: 'miniapp', on_new_login: 'reject', replace_scope: 'same_client' },
       ])
 
       await new AuthWechatMiniapp1793490000000().up(runner)
@@ -252,21 +244,25 @@ describe('179349 微信小程序基座迁移（真实 PG，事务回滚）', () 
       const afterUpCheck = await constraintDef('ck_log_auth_type')
       expect(afterUpCheck).toContain('wechat')
       expect(afterUpCheck).toContain('opaque')
-      const roleAfterUp = await queryRows<{ role_name: string; realm: string }>(
-        `SELECT role_name, realm FROM sys_role WHERE id = '929c8e52-b0f6-5971-ad1b-39b3ff548d50'`,
+      const roleAfterUp = await queryRows<{
+        role_name: string
+        data_scope: number
+        status: boolean
+      }>(
+        `SELECT role_name, data_scope, status FROM sys_role
+          WHERE id = '929c8e52-b0f6-5971-ad1b-39b3ff548d50'`,
       )
-      expect(roleAfterUp).toEqual([{ role_name: 'app-user', realm: 'app' }])
+      expect(roleAfterUp).toEqual([{ role_name: 'app-user', data_scope: 5, status: true }])
       const upPolicies = await queryRows<{
-        realm: string
+        client_type: string
         on_new_login: string | null
         replace_scope: string | null
       }>(
-        `SELECT realm, on_new_login, replace_scope FROM auth_client_policy
-          WHERE client_type = 'miniapp' ORDER BY realm`,
+        `SELECT client_type, on_new_login, replace_scope FROM auth_client_policy
+          WHERE client_type = 'miniapp'`,
       )
       expect(upPolicies).toEqual([
-        { realm: 'admin', on_new_login: null, replace_scope: null },
-        { realm: 'app', on_new_login: 'replace', replace_scope: 'same_client' },
+        { client_type: 'miniapp', on_new_login: 'replace', replace_scope: 'same_client' },
       ])
       const indexes = await indexNames('sys_user_wechat')
       expect(indexes).toEqual(
@@ -279,8 +275,8 @@ describe('179349 微信小程序基座迁移（真实 PG，事务回滚）', () 
     await withTransaction(async () => {
       const [user] = await queryRows<{ id: string }>('SELECT id FROM sys_user ORDER BY id LIMIT 1')
       await runner.query(
-        `INSERT INTO sys_log_auth (user_id, user_name, type, success, identifier, realm, client_type)
-         VALUES ($1, 'wave', 'wechat', true, 'wave', 'app', 'miniapp')`,
+        `INSERT INTO sys_log_auth (user_id, user_name, type, success, identifier, client_type)
+         VALUES ($1, 'wave', 'wechat', true, 'wave', 'miniapp')`,
         [user!.id],
       )
       await expect(new AuthWechatMiniapp1793490000000().down(runner)).rejects.toThrow()

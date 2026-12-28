@@ -24,7 +24,7 @@ import { createHarnessPgClient, createHarnessRedisClient } from './helpers/setup
 /**
  * K7c · miniapp / mobile-app 的 **admin 账号**真实全链（子进程 + HTTP + PG/Redis）。
  *
- * 覆盖管理员 OTP→MFA 会话、app 账号仍 app realm、QR 权限只随账号 realm、body RT 刷新。
+ * 覆盖 OTP→MFA 会话、公共注册默认账号不要求 MFA、任意账号可确认 QR、body RT 刷新。
  * 本套件会预热 OTP / QR settings（进程内 memo 不可回退），因此**只在 admin-native
  * 专用 run 执行**：observe / entry / all / default-deny 全量 run 一律 skip，避免
  * 污染同进程后续 spec。
@@ -51,7 +51,6 @@ const AUTH_SETTING_KEYS = [EMAIL_SETTING_KEY, QRCODE_SETTING_KEY] as const
 
 interface AtPayload {
   ct?: string
-  realm?: string
   sid?: string
   userId?: string
   mfaSetup?: boolean
@@ -68,7 +67,6 @@ interface OtpSessionData {
 interface QrTicketData {
   ticket: string | null
   matchCode?: string
-  targetRealm?: string | null
 }
 
 interface QrScanData {
@@ -267,7 +265,7 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
 
   /**
    * 每个管理员用例各自建一个真实 admin 账号：
-   * OTP 自动注册 app 账号 → 提升 realm / mfa_setup → 绑 TOTP → 新设备 OTP 登录。
+   * OTP 自动注册默认账号 → 换挂要求 MFA 的 visitor 角色 / mfa_setup → 绑 TOTP → 新设备 OTP 登录。
    * 不复用 seed admin，也不碰它的 root junction。
    */
   async function createAdminNativeAccount(
@@ -285,19 +283,18 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     const identifier = nextIdentifier('admin')
     const bootstrap = await createNative(clientType)
     const signup = await otpLogin(bootstrap, identifier)
-    expect(signup.payload.realm).toBe('app')
     const userId = signup.payload.userId ?? ''
     if (userId === '') throw new Error('[k7c-e2e] 自动注册账号缺 userId')
 
-    // 只改 realm 会留下 app 角色 junction：admin realm 查不到角色 → OTP verify 40104。
-    // 换成 seed 的 admin visitor 角色（登录只要求「有启用角色」，QR/自助不要求权限点）。
+    // OTP 自动注册默认授 app-user（不要求 MFA）；换成 seed visitor 角色（require_mfa=true），
+    // 让 MFA 义务来自角色属性（登录只要求「有启用角色」，QR/自助不要求权限点）。
     const visitorRole = await pg.query<{ id: string }>(
-      `SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin' LIMIT 1`,
+      `SELECT id FROM sys_role WHERE role_name = $1 LIMIT 1`,
       [Role.VISITOR],
     )
     const visitorRoleId = visitorRole.rows[0]?.id
     if (visitorRoleId === undefined) {
-      throw new Error('[k7c-e2e] seed 里找不到 admin visitor 角色')
+      throw new Error('[k7c-e2e] seed 里找不到 visitor 角色')
     }
     await pg.query('DELETE FROM sys_user_role WHERE user_id = $1', [userId])
     await pg.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
@@ -306,8 +303,7 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     ])
     await pg.query(
       `UPDATE sys_user
-          SET realm = 'admin',
-              mfa_setup = true,
+          SET mfa_setup = true,
               role_mode = 'switchable',
               current_role_id = $2,
               updated_at = now()
@@ -385,15 +381,9 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     }
   }
 
-  async function createQrTicket(
-    web: ServerE2eApiClient,
-    targetRealm?: 'admin' | 'app',
-  ): Promise<QrTicketData> {
+  async function createQrTicket(web: ServerE2eApiClient): Promise<QrTicketData> {
     await clearQrRateKeys()
-    const response = await web.anon('POST', AuthRoutes.QR_TICKET, {
-      replace: true,
-      ...(targetRealm === undefined ? {} : { targetRealm }),
-    })
+    const response = await web.anon('POST', AuthRoutes.QR_TICKET, { replace: true })
     const body = response.body as Envelope<QrTicketData>
     expect(body.code, 'qr ticket').toBe(WalnutAdminConstAppResponseCode.SUCCESS)
     if (typeof body.data.ticket !== 'string' || body.data.ticket === '') {
@@ -460,7 +450,7 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     }>(
       `SELECT mfa_setup, role_mode, current_role_id
          FROM sys_user
-        WHERE user_name = $1 AND realm = 'admin'
+        WHERE user_name = $1
         LIMIT 1`,
       [identity.adminUserName],
     )
@@ -505,7 +495,7 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
         await pg.query(
           `UPDATE sys_user
               SET mfa_setup = $2, role_mode = $3, current_role_id = $4, updated_at = now()
-            WHERE user_name = $1 AND realm = 'admin'`,
+            WHERE user_name = $1`,
           [
             identity.adminUserName,
             seedAdminSnapshot.mfa_setup,
@@ -530,14 +520,13 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
 
   describe('管理员 OTP 第一因子 + MFA 第二因子', () => {
     it.each(APP_CARRIERS)(
-      '%s：OTP → admin realm；未完成 MFA 进不了业务端点；MFA verify 后签发 mfaVerified 会话',
+      '%s：OTP → 角色要求 MFA；未完成 MFA 进不了业务端点；MFA verify 后签发 mfaVerified 会话',
       async (clientType) => {
         const { client } = await createAdminNativeAccount(clientType)
         const session = client.currentSession
         if (session === null) throw new Error('[k7c-e2e] admin 登录缺会话')
         const payload = decodeAt(session.accessToken)
 
-        expect(payload.realm).toBe('admin')
         expect(payload.ct).toBe(clientType)
         expect(payload.mfaSetup).toBe(true)
         expect(typeof payload.sid).toBe('string')
@@ -566,7 +555,6 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
 
         const nextToken = verifiedBody.data.accessToken ?? ''
         const nextPayload = decodeAt(nextToken)
-        expect(nextPayload.realm).toBe('admin')
         expect(nextPayload.ct).toBe(clientType)
         // `mfaVerified` 不是 AT claim（由缓存 / 会话事实派生）；下面 signed 请求 20000
         // 才是「第二因子已通过 guard」的判据。
@@ -580,10 +568,9 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
         const allowed = await client.signed('GET', '/auth/permissions')
         expect(nativeCodeOf(allowed)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
 
-        // body RT 刷新仍保持 admin / ct
+        // body RT 刷新仍保持 ct
         const rotated = await client.refresh()
         const rotatedPayload = decodeAt(rotated.accessToken)
-        expect(rotatedPayload.realm).toBe('admin')
         expect(rotatedPayload.ct).toBe(clientType)
       },
     )
@@ -602,7 +589,6 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
         const sid = payload.sid ?? ''
         if (sid === '') throw new Error('[k7c-e2e] 真实 TOTP 用例的 AT 缺 sid')
 
-        expect(payload.realm).toBe('admin')
         expect(payload.ct).toBe(clientType)
         expect(payload.mfaSetup).toBe(true)
 
@@ -642,7 +628,6 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
 
         const nextToken = verifiedBody.data.accessToken ?? ''
         const nextPayload = decodeAt(nextToken)
-        expect(nextPayload.realm).toBe('admin')
         expect(nextPayload.ct).toBe(clientType)
 
         client.setSession({
@@ -658,14 +643,13 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     )
   })
 
-  describe('app 账号：仍 app realm / 不要求 MFA', () => {
-    it.each(APP_CARRIERS)('%s：OTP → app realm；签名访问零 MFA', async (clientType) => {
+  describe('公共注册默认账号（app-user）：不要求 MFA', () => {
+    it.each(APP_CARRIERS)('%s：OTP → 默认账号；签名访问零 MFA', async (clientType) => {
       const { client } = await createAppNativeAccount(clientType)
       const session = client.currentSession
       if (session === null) throw new Error('[k7c-e2e] app 登录缺会话')
       const payload = decodeAt(session.accessToken)
 
-      expect(payload.realm).toBe('app')
       expect(payload.ct).toBe(clientType)
       expect(payload.mfaSetup).toBe(false)
 
@@ -675,9 +659,9 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     })
   })
 
-  describe('app 会话访问 MFA 自助端点：双 realm 放开（不再 40122）', () => {
+  describe('默认账号会话访问 MFA 自助端点：@AuthenticatedOnly 放开（不再 40122）', () => {
     it.each(APP_CARRIERS)(
-      '%s：mfa status 20000（app 自助）；totp verify 不因 realm 被 40122 拦',
+      '%s：mfa status 20000（本人自助）；totp verify 不因账号类别被 40122 拦',
       async (clientType) => {
         const { client } = await createAppNativeAccount(clientType)
         await client.ensureSignHandshake()
@@ -687,19 +671,19 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
           WalnutAdminConstAppResponseCode.SUCCESS,
         )
 
-        // app 会话已可进入 MFA 自助流程；未绑定 TOTP 时校验失败的业务码不再被 realm 误拦。
+        // 默认账号会话已可进入 MFA 自助流程；未绑定 TOTP 时校验失败的业务码不再被准入误拦。
         const verify = await client.signed('POST', '/system/user/mfa/totp/verify', {
           code: '000000',
           trusted: true,
         })
-        expect(codeOf(verify), 'app 会话 totp verify 不因 realm 被 40122 拦').not.toBe(
+        expect(codeOf(verify), '默认账号 totp verify 不因账号类别被 40122 拦').not.toBe(
           WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
         )
       },
     )
   })
 
-  describe('qr scan / confirm：权限只随账号 realm', () => {
+  describe('qr scan / confirm：任意已认证账号按本人确认（不按账号类别拒绝）', () => {
     let web: ServerE2eApiClient
 
     beforeAll(async () => {
@@ -734,27 +718,33 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     )
 
     it.each(APP_CARRIERS)(
-      '%s：app 会话 scan / confirm admin 目标票 → 40054（票保持 PENDING）',
+      '%s：默认账号会话也可 scan / confirm（票进入 APPROVED，无会话材料）',
       async (clientType) => {
         const { client } = await createAppNativeAccount(clientType)
         await client.ensureSignHandshake()
 
-        const scanTicket = await createQrTicket(web, 'admin')
-        expect(scanTicket.targetRealm).toBe('admin')
+        const scanTicket = await createQrTicket(web)
         const scan = await client.signed('POST', AuthRoutes.QR_SCAN, {
           ticket: scanTicket.ticket,
         })
-        expect(codeOf(scan)).toBe(WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH)
-        // 拒绝只是 realm 矩阵门禁：票的真状态仍由 QR 状态机决定，必须仍是 PENDING
-        expect((await fetchQrTicketState(web, scanTicket.ticket!)).state).toBe('PENDING')
+        const scanBody = scan.body as Envelope<QrScanData>
+        expect(scanBody.code, 'default account qr scan').toBe(
+          WalnutAdminConstAppResponseCode.SUCCESS,
+        )
+        expect(scanBody.data.state).toBe('ATTACHED')
+        expectNoSessionMaterial(scanBody.data, 'default account qr scan')
 
-        const confirmTicket = await createQrTicket(web, 'admin')
         const confirm = await client.signed('POST', AuthRoutes.QR_CONFIRM, {
-          ticket: confirmTicket.ticket,
+          ticket: scanTicket.ticket,
           decision: 'approve',
         })
-        expect(codeOf(confirm)).toBe(WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH)
-        expect((await fetchQrTicketState(web, confirmTicket.ticket!)).state).toBe('PENDING')
+        const confirmBody = confirm.body as Envelope<{ state?: string }>
+        expect(confirmBody.code, 'default account qr confirm').toBe(
+          WalnutAdminConstAppResponseCode.SUCCESS,
+        )
+        expect(confirmBody.data.state).toBe('APPROVED')
+        expectNoSessionMaterial(confirmBody.data, 'default account qr confirm')
+        expect((await fetchQrTicketState(web, scanTicket.ticket!)).state).toBe('APPROVED')
       },
     )
   })

@@ -92,7 +92,7 @@ describe('过期边界与并发竞态（真实 HTTP 全链）', () => {
 
   /** 默认 on_new_login=replace 下同端新设备会替换旧设备；并发竞态用例需要两台设备并存。 */
   async function allowMultiDeviceAdminWeb(): Promise<void> {
-    await policyFixture.setColumns('admin', 'admin-web', { on_new_login: 'allow' })
+    await policyFixture.setColumns('admin-web', { on_new_login: 'allow' })
   }
 
   async function logout(client: WalnutApiClient): Promise<void> {
@@ -145,6 +145,14 @@ describe('过期边界与并发竞态（真实 HTTP 全链）', () => {
   }
 
   async function insertElementMenu(permission: string, suffix: string): Promise<string> {
+    // sys_menu.permission 全局唯一（Round18）：集成库已带 seed 菜单时复用该权限行，
+    // 只有不存在的权限才在本用例的 catalog 下新建；复用的 seed 行不进入 customMenuIds（不清理）。
+    const existing: Array<{ id: string }> = await pg().query(
+      'SELECT id FROM sys_menu WHERE permission = $1 LIMIT 1',
+      [permission],
+    )
+    if (existing[0]?.id !== undefined) return existing[0].id
+
     const catalogId = customMenuIds[0]!
     const id = randomUUID()
     await pg().query(
@@ -276,8 +284,7 @@ describe('过期边界与并发竞态（真实 HTTP 全链）', () => {
     })
     policyFixture = await createAuthPolicyFixture({
       pg: pg(),
-      invalidate: (realm, clientType) =>
-        app.get(AuthClientPolicyService).invalidate(realm, clientType),
+      invalidate: (clientType) => app.get(AuthClientPolicyService).invalidate(clientType),
     })
     await resetPolicies()
   })
@@ -740,7 +747,7 @@ describe('过期边界与并发竞态（真实 HTTP 全链）', () => {
 
     const readPolicy = await rootClient.root(
       'GET',
-      rootClient.apiPath('/system/auth/policy/admin/admin-desktop'),
+      rootClient.apiPath('/system/auth/policy/admin-desktop'),
     )
     expectOk(readPolicy, 'read admin-desktop policy')
     const version = bodyOf<{ version: number }>(readPolicy).data.version
@@ -749,15 +756,11 @@ describe('过期边界与并发竞态（真实 HTTP 全链）', () => {
       apiA.root('POST', apiA.apiPath('/auth/refresh'), undefined, {
         'x-client-type': 'admin-desktop',
       }),
-      rootClient.root(
-        'PATCH',
-        rootClient.apiPath('/system/auth/policy/admin/admin-desktop/status'),
-        {
-          status: false,
-          expectedVersion: version,
-          reason: `race disable ${seed8}`,
-        },
-      ),
+      rootClient.root('PATCH', rootClient.apiPath('/system/auth/policy/admin-desktop/status'), {
+        status: false,
+        expectedVersion: version,
+        reason: `race disable ${seed8}`,
+      }),
     ])
     const refreshCode = bodyOf(refreshRes).code
     expect(disableRes.status).toBe(200)
@@ -784,7 +787,7 @@ describe('过期边界与并发竞态（真实 HTTP 全链）', () => {
     expectOk(
       await rootClient.root(
         'PATCH',
-        rootClient.apiPath('/system/auth/policy/admin/admin-desktop/status'),
+        rootClient.apiPath('/system/auth/policy/admin-desktop/status'),
         {
           status: true,
           expectedVersion: disabledVersion,

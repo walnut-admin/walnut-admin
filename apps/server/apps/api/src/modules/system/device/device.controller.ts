@@ -10,7 +10,6 @@ import {
   WalnutAdminConstDecoratorLogOperateTitle,
   WalnutAdminConstDecoratorLogOperateType,
 } from '@walnut-server/const/decorator/logOperate'
-import { WalnutAdminConstDecoratorRoleMode } from '@walnut-server/const/decorator/role'
 import { AppTechCookieService } from '@walnut-server/cookie'
 import { WalnutCrudDecorators } from '@walnut-server/crud'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
@@ -19,10 +18,10 @@ import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorHasPermission,
-  WalnutAdminDecoratorHasRole,
+  WalnutAdminDecoratorResponseSignBootstrap,
   WalnutAdminDecoratorThrottle,
   WalnutAdminDecoratorUser,
   WalnutAdminDecoratorVisitorDeny,
@@ -46,7 +45,7 @@ import {
   SysDeviceService,
   SysDeviceSettingService,
 } from '@walnut-server/system'
-import { ClientType, Realm, Role, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { ClientType, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import { SysUserDTOReadResponse } from '@/modules/system/user/dto/user.dto'
@@ -86,6 +85,7 @@ export class SysDeviceController {
     DTO: SysDeviceDTOInitialResponse,
   })
   @WalnutAdminDecoratorThrottle(SysDeviceSettingService)
+  @WalnutAdminDecoratorResponseSignBootstrap()
   @Public({ reason: 'device bootstrap: anonymous clients register a server-signed device cookie' })
   @RequireClientType(
     ClientType.ADMIN_WEB,
@@ -133,10 +133,6 @@ export class SysDeviceController {
     [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.GET_CURRENT_USER],
     'and',
   )
-  @WalnutAdminDecoratorHasRole(
-    [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
-    WalnutAdminConstDecoratorRoleMode.OR,
-  )
   @ApiParam({
     name: 'id',
     type: String,
@@ -148,7 +144,7 @@ export class SysDeviceController {
     DTO: SysUserDTOReadResponse,
   })
   @WalnutAdminDecoratorVisitorDeny()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async getCurrentUser(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorParamUuid() id: string,
@@ -165,10 +161,6 @@ export class SysDeviceController {
     [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.GET_HISTORY_USERS],
     'and',
   )
-  @WalnutAdminDecoratorHasRole(
-    [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
-    WalnutAdminConstDecoratorRoleMode.OR,
-  )
   @ApiParam({
     name: 'id',
     type: String,
@@ -183,7 +175,7 @@ export class SysDeviceController {
     isArray: true,
   })
   @WalnutAdminDecoratorVisitorDeny()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async getHistoryUsers(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorParamUuid() id: string,
@@ -200,12 +192,8 @@ export class SysDeviceController {
     [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.LOCK],
     'and',
   )
-  // 破坏性 by-id 写与 list 同口径：设备行没有 user_id 列，数据权限只能按在线用户判定；
-  // 角色门是「谁有资格管理设备」的第一道边界（自定义角色即便持有权限点也不放行）。
-  @WalnutAdminDecoratorHasRole(
-    [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
-    WalnutAdminConstDecoratorRoleMode.OR,
-  )
+  // 破坏性 by-id 写：显式权限点（READ+LOCK）+ 敏感 step-up + 数据权限判定；
+  // 不再设 root/developer/admin 角色名门（自定义角色凭显式权限可管理设备，S18）。
   @WalnutTx()
   @ApiParam({
     name: 'id',
@@ -222,7 +210,7 @@ export class SysDeviceController {
     action: WalnutAdminConstDecoratorLogOperateAction.UPDATE,
     operateType: WalnutAdminConstDecoratorLogOperateType.DEVICE_LOCK,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @WalnutAdminGuardRequireSensitive({
     level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
     type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
@@ -242,10 +230,6 @@ export class SysDeviceController {
     [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.UNLOCK],
     'and',
   )
-  @WalnutAdminDecoratorHasRole(
-    [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
-    WalnutAdminConstDecoratorRoleMode.OR,
-  )
   @WalnutTx()
   @ApiParam({
     name: 'id',
@@ -262,7 +246,7 @@ export class SysDeviceController {
     action: WalnutAdminConstDecoratorLogOperateAction.UPDATE,
     operateType: WalnutAdminConstDecoratorLogOperateType.DEVICE_UNLOCK,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @WalnutAdminGuardRequireSensitive({
     level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
     type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
@@ -282,10 +266,6 @@ export class SysDeviceController {
     [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.BAN],
     'and',
   )
-  @WalnutAdminDecoratorHasRole(
-    [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
-    WalnutAdminConstDecoratorRoleMode.OR,
-  )
   @WalnutTx()
   @ApiParam({
     name: 'id',
@@ -302,7 +282,7 @@ export class SysDeviceController {
     action: WalnutAdminConstDecoratorLogOperateAction.UPDATE,
     operateType: WalnutAdminConstDecoratorLogOperateType.DEVICE_BAN,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @WalnutAdminGuardRequireSensitive({
     level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
     type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
@@ -322,10 +302,6 @@ export class SysDeviceController {
     [SystemPermissions.DEVICE.READ, SystemPermissions.DEVICE.UNBAN],
     'and',
   )
-  @WalnutAdminDecoratorHasRole(
-    [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
-    WalnutAdminConstDecoratorRoleMode.OR,
-  )
   @WalnutTx()
   @ApiParam({
     name: 'id',
@@ -342,7 +318,7 @@ export class SysDeviceController {
     action: WalnutAdminConstDecoratorLogOperateAction.UPDATE,
     operateType: WalnutAdminConstDecoratorLogOperateType.DEVICE_UNBAN,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @WalnutAdminGuardRequireSensitive({
     level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
     type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
@@ -359,14 +335,10 @@ export class SysDeviceController {
   @WalnutAdminDecoratorHasPermission(SystemPermissions.DEVICE.READ)
   // 单台设备响应含 IP / 定位 / 硬件 PII，与 list / current-active-user / history-users 同口径：
   // visitor-only 一律 40105（visitor 白名单只放行 `:read` 权限串，permission guard 挡不住）；
-  // 非 root/developer/admin 的自定义角色即便持有 read 权限也 40106。
-  @WalnutAdminDecoratorHasRole(
-    [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
-    WalnutAdminConstDecoratorRoleMode.OR,
-  )
+  // 自定义角色凭显式权限（+ 数据范围）访问，不再设角色名门。
   @WalnutAdminDecoratorRead()
   @WalnutAdminDecoratorVisitorDeny()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(
       SysDeviceDTOReadResponse,
@@ -375,13 +347,9 @@ export class SysDeviceController {
   }
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.DEVICE.LIST)
-  @WalnutAdminDecoratorHasRole(
-    [Role.ROOT, Role.DEVELOPER, Role.ADMIN],
-    WalnutAdminConstDecoratorRoleMode.OR,
-  )
   @WalnutAdminDecoratorList()
   @WalnutAdminDecoratorVisitorDeny()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async list(@Body() payload: SysDeviceDTOListRequest) {
     const result = await this.deviceService.list(payload)
 

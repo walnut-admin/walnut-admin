@@ -91,8 +91,8 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
   }): Promise<void> {
     await pg().query(
       `INSERT INTO sys_menu
-         (id, pid, type, path, name, title, realm, sort_order, is_show, status, cache)
-       VALUES ($1, $2, $3, $4, $5, $6, 'admin', 0, $7, $8, false)`,
+         (id, pid, type, path, name, title, sort_order, is_show, status, cache)
+       VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, false)`,
       [
         input.id,
         input.pid,
@@ -109,7 +109,7 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
 
   async function roleIdByName(roleName: string): Promise<string> {
     const rows: Array<{ id: string }> = await pg().query(
-      "SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin' LIMIT 1",
+      'SELECT id FROM sys_role WHERE role_name = $1 LIMIT 1',
       [roleName],
     )
     const id = rows[0]?.id
@@ -196,7 +196,7 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
     // visitor 应因「全可见」派生看到可见页、过滤隐藏/停用页；SWITCH 当前 developer 不应看到。
     const rootRows: Array<{ id: string }> = await pg().query(
       `SELECT id FROM sys_menu
-        WHERE realm = 'admin' AND pid IS NULL AND name IS NULL
+        WHERE pid IS NULL AND name IS NULL
         LIMIT 1`,
     )
     const rootMenuId = rootRows[0]?.id

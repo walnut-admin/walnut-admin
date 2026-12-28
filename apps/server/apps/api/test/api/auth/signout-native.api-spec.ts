@@ -58,7 +58,7 @@ describe('无 cookie signout（policy 唯一形态）', () => {
       deviceId,
       sid,
       undefined,
-      { clientType: clientType as never, realm: 'admin' },
+      { clientType: clientType as never },
     )
     createdJtis.push(jti)
     return jti

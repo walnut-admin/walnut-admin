@@ -12,8 +12,6 @@ export interface IAuthEntryRegistryItem {
   method: 'GET' | 'POST'
   route: string
   flow: 'login' | 'refresh'
-  /** 端点声明的 `@RequireRealm`（匿名入口由声明的 clientType 推导 realm） */
-  realms: readonly string[]
   /** 端点声明的 `@RequireClientType`（refresh 是全端，RT 行才是权威绑定） */
   clientTypes: readonly string[]
   /** owner（模块 / 维护面），K3.5 覆盖门禁复用 */
@@ -26,8 +24,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/opaque/login/start',
     flow: 'login',
-    // 统一 OPAQUE 登录（admin + app 双域）：四端均具备 OPAQUE 客户端能力（miniapp 经 WXWebAssembly 适配）。
-    realms: ['admin', 'app'],
+    // 统一 OPAQUE 登录：四端均具备 OPAQUE 客户端能力（miniapp 经 WXWebAssembly 适配）。
     clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
@@ -36,7 +33,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/opaque/login/finish',
     flow: 'login',
-    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
@@ -45,7 +41,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/opaque/login/client-error',
     flow: 'login',
-    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
@@ -54,7 +49,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/google',
     flow: 'login',
-    realms: ['admin'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/google',
   },
@@ -63,7 +57,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/opaque/user/login/finish',
     flow: 'login',
-    realms: ['admin'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/opaque',
   },
@@ -74,7 +67,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/opaque/user/login/client-error',
     flow: 'login',
-    realms: ['admin'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/opaque',
   },
@@ -84,7 +76,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/opaque/user/password/forget/send',
     flow: 'login',
-    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
@@ -93,7 +84,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/opaque/user/password/forget/start',
     flow: 'login',
-    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
@@ -102,7 +92,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/opaque/user/password/forget/finish',
     flow: 'login',
-    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
@@ -111,7 +100,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/opaque/user/login/start',
     flow: 'login',
-    realms: ['admin'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/opaque',
   },
@@ -120,7 +108,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/refresh',
     flow: 'refresh',
-    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/refresh',
   },
@@ -129,7 +116,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'GET',
     route: '/auth/oauth/gitee/url',
     flow: 'login',
-    realms: ['admin'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/oauth/gitee',
   },
@@ -138,7 +124,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'GET',
     route: '/auth/oauth/github/url',
     flow: 'login',
-    realms: ['admin'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/oauth/github',
   },
@@ -147,9 +132,8 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/otp/verify',
     flow: 'login',
-    // B2：同一端点承载 admin 与 app 两个账号域；原生端 pre-auth 免签
+    // B2：同一端点承载各端账号（全局账号模型）；原生端 pre-auth 免签
     // K7c：miniapp / mobile-app 的 admin 账号经 OTP 登录（再走 MFA）
-    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/otp',
   },
@@ -158,7 +142,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/otp/send',
     flow: 'login',
-    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/otp',
   },
@@ -168,7 +151,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/qr/ticket',
     flow: 'login',
     // 匿名入口：Web 载体双域（admin / app）；具体目标域由票快照 / 策略裁决。
-    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/qr',
   },
@@ -177,7 +159,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/qr/status',
     flow: 'login',
-    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/qr',
   },
@@ -186,7 +167,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/qr/cancel',
     flow: 'login',
-    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/qr',
   },
@@ -195,7 +175,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/qr/exchange',
     flow: 'login',
-    realms: ['admin', 'app'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/qr',
   },
@@ -204,8 +183,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/device/intent',
     flow: 'login',
-    // 匿名入口：realm 由声明的 clientType 推导（admin-web / admin-desktop）。
-    realms: ['admin'],
+    // 匿名入口：仅 admin-web / admin-desktop 载体。
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/device',
   },
@@ -214,7 +192,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/device/intent/status',
     flow: 'login',
-    realms: ['admin'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/device',
   },
@@ -225,7 +202,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/device/intent/summary',
     flow: 'login',
-    realms: ['admin'],
     clientTypes: ['admin-desktop'],
     owner: 'auth/device',
   },
@@ -234,7 +210,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/device/intent/claim',
     flow: 'login',
-    realms: ['admin'],
     clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/device',
   },
@@ -243,7 +218,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/wechat/login',
     flow: 'login',
-    realms: ['app'],
     clientTypes: ['miniapp'],
     owner: 'auth/wechat',
   },
@@ -252,7 +226,6 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/wechat/phone',
     flow: 'login',
-    realms: ['app'],
     clientTypes: ['miniapp'],
     owner: 'auth/wechat',
   },
@@ -261,7 +234,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
 /**
  * `@Public` + `@RequireClientType` 但**不是**登录入口的端点（K3.5 补充门禁）。
  *
- * RealmGuard entry 只对 `@AuthFlow('login')` 生效；没有 AuthFlow 时 `@RequireClientType`
+ * AdmissionGuard entry 只对 `@AuthFlow('login')` 生效；没有 AuthFlow 时 `@RequireClientType`
  * 不参与运行期准入。新增这类端点必须二选一：补 `@AuthFlow('login')`（进 entry 账本），
  * 或逐条登记在这里（owner/reason），否则覆盖门禁硬失败。
  * 下面都是登录前基础设施：设备引导 / CAP / 签名握手 / RSA 公钥 / 公共配置 / 语言包 /
@@ -291,7 +264,7 @@ export const AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS: readonly IAuthPublicClientTypeE
   },
   {
     handler: 'AuthController.signout',
-    reason: 'refresh-token 登出，身份来自 RT 行（每 realm 通用）',
+    reason: 'refresh-token 登出，身份来自 RT 行（全端通用）',
     owner: 'auth-kernel/refresh',
     expiresAt: '2027-12-31',
   },
@@ -379,7 +352,7 @@ export const AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS: readonly IAuthPublicClientTypeE
   {
     handler: 'AuthRefreshController.refreshAccessTokenByRefreshToken',
     reason:
-      "刷新入口：@AuthFlow('refresh') 的消费者是刷新 policy / RT 行（全端权威绑定），RealmGuard entry 只认 login",
+      "刷新入口：@AuthFlow('refresh') 的消费者是刷新 policy / RT 行（全端权威绑定），AdmissionGuard entry 只认 login",
     owner: 'auth-kernel/refresh',
     expiresAt: '2027-12-31',
   },

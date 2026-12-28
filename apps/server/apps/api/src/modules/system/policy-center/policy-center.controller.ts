@@ -9,7 +9,7 @@ import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import {
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminDecoratorVisitorDeny,
@@ -19,7 +19,7 @@ import {
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
 } from '@walnut-server/security'
-import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import {
   PolicyCenterDTOCatalogResponse,
@@ -39,7 +39,6 @@ function actorOf(user: IWalnutAdminAccessTokenPayload): IPolicyCenterActor {
   return {
     userId: user.userId,
     userName: user.userName,
-    realm: user.realm,
   }
 }
 
@@ -64,14 +63,14 @@ function optionalQueryInteger(value: unknown, field: string): number | undefined
  * 内部有类型策略中心 admin API（ADR 0045 Phase 0）。
  *
  * - 权限独立：`system:policy-center:{list,read,update,simulate,rollback}`；
- * - 全部端点 `@RequireRealm(admin)` + `VisitorDeny`（visitor 的只读后缀白名单会放行 :list/:read）；
+ * - 全部端点 `@RequireAccess()` + `VisitorDeny`（visitor 的只读后缀白名单会放行 :list/:read）；
  * - 写端点带 `@WalnutTx()`：service 使用 `ctx.em` 写权威值 / revision / mode，
  *   缓存投影刷新 / 审计走 after-commit；
  * - simulate 只读、不写库、不改缓存，复用 `auth-policy.resolver` 纯函数。
  */
 @Controller(SystemRoutes.POLICY_CENTER)
 @ApiTags('system/policy-center')
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 export class PolicyCenterController {
   constructor(private readonly policyCenterService: PolicyCenterService) {}
 
@@ -91,7 +90,6 @@ export class PolicyCenterController {
   @HttpCode(HttpStatus.OK)
   @WalnutAdminDecoratorHasPermission(SystemPermissions.POLICY_CENTER.LIST)
   @ApiQuery({ name: 'key', required: false, description: 'filter by policy key' })
-  @ApiQuery({ name: 'realm', required: false, description: 'filter client-policy by realm' })
   @ApiQuery({
     name: 'clientType',
     required: false,
@@ -105,13 +103,11 @@ export class PolicyCenterController {
   async effective(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Query('key') key?: string,
-    @Query('realm') realm?: string,
     @Query('clientType') clientType?: string,
   ) {
     const result = await this.policyCenterService.getEffective(
       {
         ...(optionalQueryString(key) === undefined ? {} : { key: optionalQueryString(key)! }),
-        ...(optionalQueryString(realm) === undefined ? {} : { realm: optionalQueryString(realm)! }),
         ...(optionalQueryString(clientType) === undefined
           ? {}
           : { clientType: optionalQueryString(clientType)! }),

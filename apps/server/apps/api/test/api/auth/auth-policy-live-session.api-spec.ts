@@ -30,7 +30,7 @@ import { createApiApp } from '../helpers/create-api-app'
 /**
  * R2-C · 端策略运行时矩阵（真实 HTTP + PG + Redis）。
  * 补管理面 CRUD 之外的行为：登录/刷新/旧 AT 的 on_new_login/max_sessions/
- * allow_concurrent/absolute_ttl 中途变更、share_token 跨端声明、跨 realm/跨端 40121、
+ * allow_concurrent/absolute_ttl 中途变更、share_token 跨端声明、跨端 40121、
  * 声明优先级 header > body > query、端停用 old-AT 40122、app 原生 require_cap。
  */
 
@@ -53,7 +53,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
 
   const seed8 = randomUUID().slice(0, 8)
   const deviceIds: string[] = []
-  const adminRealmUserIds: string[] = []
+  const adminUserIds: string[] = []
   const appUserIds = new Set<string>()
   const appUserEmails = new Set<string>()
   let defaultReplaceFixture: WalnutRootUserFixture
@@ -80,11 +80,10 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
   }
 
   async function setPolicyColumns(
-    realm: Parameters<typeof policyFixture.setColumns>[0],
-    clientType: Parameters<typeof policyFixture.setColumns>[1],
+    clientType: Parameters<typeof policyFixture.setColumns>[0],
     columns: Record<string, boolean | number | string | null>,
   ): Promise<void> {
-    await policyFixture.setColumns(realm, clientType, columns)
+    await policyFixture.setColumns(clientType, columns)
   }
 
   async function logout(client: WalnutApiClient): Promise<void> {
@@ -133,12 +132,11 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
         jti: string
         device_id: string
         client_type: string
-        realm: string
         revoked: boolean
         absolute_expires_at: Date | null
       }>
     >(
-      `SELECT jti, device_id, client_type, realm, revoked, absolute_expires_at
+      `SELECT jti, device_id, client_type, revoked, absolute_expires_at
          FROM auth_refresh_token
         WHERE user_id = $1 AND device_id = $2
           AND ($3::text IS NULL OR client_type = $3)
@@ -260,7 +258,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     shareFixture = await registerRootUserFixture(app, pg(), `policy-share-${seed8}`)
     statusFixture = await registerRootUserFixture(app, pg(), `policy-status-${seed8}`)
     rootFixture = await registerRootUserFixture(app, pg(), `policy-root-${seed8}`)
-    adminRealmUserIds.push(
+    adminUserIds.push(
       defaultReplaceFixture.userId,
       webPolicyFixture.userId,
       webAllowFixture.userId,
@@ -277,8 +275,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     restoreSettings = await overrideAppSettings(app, { [EMAIL_SETTING_KEY]: emailSetting() })
     policyFixture = await createAuthPolicyFixture({
       pg: pg(),
-      invalidate: (realm, clientType) =>
-        app.get(AuthClientPolicyService).invalidate(realm, clientType),
+      invalidate: (clientType) => app.get(AuthClientPolicyService).invalidate(clientType),
     })
     await resetPolicies()
   })
@@ -299,14 +296,14 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     if (app !== undefined) {
       await resetPolicies()
       await pg().query('DELETE FROM auth_refresh_token WHERE user_id = ANY($1::uuid[])', [
-        [...appUserIds, ...adminRealmUserIds],
+        [...appUserIds, ...adminUserIds],
       ])
       for (const userId of appUserIds) {
         await pg().query('DELETE FROM sys_user_identity WHERE user_id = $1', [userId])
         await pg().query('DELETE FROM sys_user_role WHERE user_id = $1', [userId])
         await pg().query('DELETE FROM sys_user WHERE id = $1', [userId])
       }
-      for (const userId of adminRealmUserIds) {
+      for (const userId of adminUserIds) {
         await pg().query('DELETE FROM sys_user WHERE id = $1', [userId])
       }
       for (const fixture of [
@@ -325,7 +322,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
       await clientA.cleanupWalnutCacheKeys(
         seed8,
         ...deviceIds,
-        ...adminRealmUserIds,
+        ...adminUserIds,
         ...appUserIds,
         ...appUserEmails,
       )
@@ -337,7 +334,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     const fixture = webPolicyFixture
     // 显式 reject 基线（默认已改为 replace）：两台设备可并存
     // （onNewLogin=reject 且 allowConcurrent=true / maxSessions=5）
-    await setPolicyColumns('admin', 'admin-web', {
+    await setPolicyColumns('admin-web', {
       on_new_login: 'reject',
       allow_concurrent: true,
       max_sessions: 5,
@@ -353,7 +350,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
 
     // 只保留 A 现役，设 max_sessions=1（reject）→ B 新登录 40109
     await logout(clientB)
-    await setPolicyColumns('admin', 'admin-web', {
+    await setPolicyColumns('admin-web', {
       on_new_login: 'reject',
       max_sessions: 1,
       allow_concurrent: true,
@@ -362,7 +359,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     expect(overLimit.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH)
 
     // allow_concurrent=false（max_sessions=5）→ 其他设备现役时 B 仍 40109
-    await setPolicyColumns('admin', 'admin-web', {
+    await setPolicyColumns('admin-web', {
       allow_concurrent: false,
       max_sessions: 5,
     })
@@ -440,7 +437,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
 
   it('admin-web：on_new_login=allow 多设备并存，replace(same_client) 重登撤销旧会话', async () => {
     const fixture = webAllowFixture
-    await setPolicyColumns('admin', 'admin-web', {
+    await setPolicyColumns('admin-web', {
       on_new_login: 'allow',
       allow_concurrent: true,
       max_sessions: 2,
@@ -455,7 +452,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     ).toHaveLength(1)
 
     // replace(same_client)：B 在已有现役行时重登，A 旧会话被撤销，全端仅剩 B 新行
-    await setPolicyColumns('admin', 'admin-web', {
+    await setPolicyColumns('admin-web', {
       on_new_login: 'replace',
       replace_scope: 'same_client',
     })
@@ -484,7 +481,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
   it('admin-desktop：多设备策略 + cookie 刷新通道 + 响应体不含 refreshToken', async () => {
     const fixture = desktopFixture
     // 显式 reject 基线（默认已改为 replace）：先让 A / B 两台设备并存。
-    await setPolicyColumns('admin', 'admin-desktop', {
+    await setPolicyColumns('admin-desktop', {
       on_new_login: 'reject',
       allow_concurrent: true,
       max_sessions: 5,
@@ -494,7 +491,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
 
     // 重置到基线并设 max_sessions=1；只保留 A，B 新登录 40109
     await logout(clientB)
-    await setPolicyColumns('admin', 'admin-desktop', {
+    await setPolicyColumns('admin-desktop', {
       on_new_login: 'reject',
       max_sessions: 1,
       allow_concurrent: true,
@@ -502,7 +499,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     const denied = await attemptAdminLogin(clientB, fixture, ClientType.ADMIN_DESKTOP)
     expect(denied.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH)
 
-    await setPolicyColumns('admin', 'admin-desktop', {
+    await setPolicyColumns('admin-desktop', {
       on_new_login: 'allow',
       allow_concurrent: true,
       max_sessions: 2,
@@ -528,13 +525,13 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     ).toHaveLength(1)
   })
 
-  it('app realm miniapp/mobile：OTP 新登录策略与 body RT 通道（on_new_login/max_sessions/allow_concurrent）', async () => {
+  it('miniapp / mobile-app 载体：OTP 新登录策略与 body RT 通道（on_new_login/max_sessions/allow_concurrent）', async () => {
     const email = `policy-app-${seed8}-m1@example.com`
     const first = await loginAppViaOtp(clientA, 'miniapp', email)
     expect(first).not.toBeNull()
 
     // app:miniapp 基线显式整理为 reject / maxSessions=1；同用户另一设备新登录 40109
-    await setPolicyColumns('app', 'miniapp', {
+    await setPolicyColumns('miniapp', {
       on_new_login: 'reject',
       max_sessions: 1,
       allow_concurrent: true,
@@ -548,7 +545,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     expect(overLimit).toBeNull()
 
     // allow + max_sessions=2 + allowConcurrent=true → 第二设备成功，两行并立
-    await setPolicyColumns('app', 'miniapp', {
+    await setPolicyColumns('miniapp', {
       on_new_login: 'allow',
       allow_concurrent: true,
       max_sessions: 2,
@@ -563,7 +560,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     ).toHaveLength(1)
 
     // replace(same_client) → 同端旧行全撤、新登录只留当前设备一行
-    await setPolicyColumns('app', 'miniapp', {
+    await setPolicyColumns('miniapp', {
       on_new_login: 'replace',
       replace_scope: 'same_client',
       max_sessions: 2,
@@ -612,7 +609,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     const fixture = ttlFixture
     const TOLERANCE_MS = 15_000
 
-    await setPolicyColumns('admin', 'admin-web', { absolute_ttl_seconds: 300 })
+    await setPolicyColumns('admin-web', { absolute_ttl_seconds: 300 })
     const before = Date.now()
     await loginAdmin(clientA, fixture, ClientType.ADMIN_WEB)
     const firstRows = await activeRows(fixture.userId, clientA.deviceId, 'admin-web')
@@ -625,7 +622,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     expect(firstDiff).toBeLessThan(300_000 + TOLERANCE_MS)
 
     // 中途把策略改为 60s，refresh 轮换不重置绝对上限（仍保持原 ~300s 上限）
-    await setPolicyColumns('admin', 'admin-web', { absolute_ttl_seconds: 60 })
+    await setPolicyColumns('admin-web', { absolute_ttl_seconds: 60 })
     const refreshed = await clientA.root('POST', clientA.apiPath('/auth/refresh'))
     expectOk(refreshed, 'refresh under changed absolute ttl')
     const afterRefresh = (await activeRows(fixture.userId, clientA.deviceId, 'admin-web')).find(
@@ -652,7 +649,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     expect(reloginDiff).toBeLessThan(60_000 + TOLERANCE_MS)
   })
 
-  it('share_token 与声明来源优先级：跨端声明 40121；header > body > query；跨 realm AT 40121', async () => {
+  it('share_token 与声明来源优先级：跨端声明 40121；header > body > query；跨端 AT 40121', async () => {
     const fixture = shareFixture
 
     // admin-desktop 会话：刷新声明 admin-web 无 share → 40121 且行不动
@@ -673,7 +670,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     expect(rowsAfterDenied.map((r) => r.jti)).toEqual([desktopBefore!.jti])
 
     // 开启 admin-desktop share_token 后同一声明放行，响应 clientType 仍取 RT 行
-    await setPolicyColumns('admin', 'admin-desktop', { share_token: true })
+    await setPolicyColumns('admin-desktop', { share_token: true })
     const shared = await clientA.root('POST', clientA.apiPath('/auth/refresh'), undefined, {
       'x-client-type': ClientType.ADMIN_WEB,
     })
@@ -718,10 +715,12 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     )
     expectOk(headerWins, 'header declaration wins over body')
 
-    // 跨 realm AT：claims.realm 被改为 app（session 仍是 admin）→ 40121
+    // 跨端 AT：claims.ct 被改为 miniapp（session 仍是 admin-web）→ 40121
     const tokens = clientA.getAuth()!
-    const forgedRealm = await resignAccessToken(app, tokens.accessToken, { realm: 'app' })
-    clientA.setAuth({ ...tokens, accessToken: forgedRealm })
+    const forgedClientType = await resignAccessToken(app, tokens.accessToken, {
+      ct: ClientType.MINIAPP,
+    })
+    clientA.setAuth({ ...tokens, accessToken: forgedClientType })
     const forgedRes = await clientA.root('GET', clientA.apiPath('/auth/permissions'))
     expect(bodyOf(forgedRes).code).toBe(
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH,
@@ -730,7 +729,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     expectOk(await clientA.root('GET', clientA.apiPath('/auth/permissions')), 'restored legit AT')
   })
 
-  it('app realm share_token：miniapp ↔ mobile-app 声明 40121 → 共享放行（行 client_type 不变）', async () => {
+  it('原生端 share_token：miniapp ↔ mobile-app 声明 40121 → 共享放行（行 client_type 不变）', async () => {
     const email = `policy-app-${seed8}-share@example.com`
     const session = await loginAppViaOtp(clientA, 'miniapp', email)
     expect(session).not.toBeNull()
@@ -743,7 +742,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
       session!.refreshToken,
     ])
 
-    await setPolicyColumns('app', 'miniapp', { share_token: true })
+    await setPolicyColumns('miniapp', { share_token: true })
     const shared = await refreshNative(clientA, 'mobile-app', session!.refreshToken)
     expect(shared.code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
     expect(shared.data?.clientType).toBe('miniapp')
@@ -761,14 +760,14 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     const baseline = await loginAppViaOtp(clientA, 'miniapp', email)
     expect(baseline).not.toBeNull()
 
-    await setPolicyColumns('app', 'miniapp', { require_cap: true })
+    await setPolicyColumns('miniapp', { require_cap: true })
     const allowed = await loginAppViaOtp(clientB, 'miniapp', email)
     expect(allowed).not.toBeNull()
     expect(
       (await activeRows(baseline!.userId, clientB.deviceId, 'miniapp')).filter((r) => !r.revoked),
     ).toHaveLength(1)
 
-    await setPolicyColumns('app', 'miniapp', { require_cap: false })
+    await setPolicyColumns('miniapp', { require_cap: false })
   })
 
   it('端停用 mid-session：API 停用 admin-desktop 旧 AT 40122；重启后同 AT 20000（版本 +1）', async () => {
@@ -777,7 +776,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
 
     const readRes = await rootClient.root(
       'GET',
-      rootClient.apiPath('/system/auth/policy/admin/admin-desktop'),
+      rootClient.apiPath('/system/auth/policy/admin-desktop'),
     )
     expectOk(readRes, 'read desktop policy')
     const before = bodyOf<{ version: number; status: boolean }>(readRes).data
@@ -786,7 +785,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     const reason = `runtime disable ${seed8}`
     const disableRes = await rootClient.root(
       'PATCH',
-      rootClient.apiPath('/system/auth/policy/admin/admin-desktop/status'),
+      rootClient.apiPath('/system/auth/policy/admin-desktop/status'),
       { status: false, expectedVersion: before.version, reason },
     )
     expectOk(disableRes, 'disable admin-desktop via api')
@@ -801,7 +800,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
 
     const enableRes = await rootClient.root(
       'PATCH',
-      rootClient.apiPath('/system/auth/policy/admin/admin-desktop/status'),
+      rootClient.apiPath('/system/auth/policy/admin-desktop/status'),
       { status: true, expectedVersion: disabled.version, reason: `${reason} restore` },
     )
     expectOk(enableRes, 're-enable admin-desktop via api')
@@ -822,7 +821,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     const activeBefore = beforeRows.find((r) => !r.revoked)
     expect(activeBefore).toBeDefined()
 
-    await setPolicyColumns('app', 'miniapp', { status: false })
+    await setPolicyColumns('miniapp', { status: false })
     const denied = await refreshNative(clientA, 'miniapp', session!.refreshToken)
     expect(denied.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
     // 失败无副作用：同一 RT 行仍现役
@@ -830,7 +829,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
       (await activeRows(session!.userId, clientA.deviceId, 'miniapp')).filter((r) => !r.revoked),
     ).toEqual([activeBefore])
 
-    await setPolicyColumns('app', 'miniapp', { status: true })
+    await setPolicyColumns('miniapp', { status: true })
     const allowed = await refreshNative(clientA, 'miniapp', session!.refreshToken)
     expect(allowed.code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
     expect(typeof allowed.data?.refreshToken).toBe('string')

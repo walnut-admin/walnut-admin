@@ -3,20 +3,19 @@ import { scanAuthMetadataHandlers } from './auth-metadata.scan'
 import { AUTHENTICATED_ONLY_LEDGER } from './permission-coverage.registry'
 
 /**
- * B2 / K3.5 修正 · app realm 自助入口防回归。
+ * 本人自助入口防回归（四端一致）：
  *
- * miniapp / mobile-app 登录后必须能拿 `/auth/permissions` 与 `/system/user/me/*`；
- * 这些入口一旦回退成 `@RequireRealm(Realm.ADMIN)`，app realm 会在准入层被 40122 拒绝。
- * 判据：扫描结果必须是 authenticated-only（非 Public、无 realm），且逐 handler 有账本登记；
- * `/auth/keys` 仍不是自助入口：Round6 起它跨 admin / app 两域、由独立权限点
- * `app:shared:vendor:keys` 默认拒绝（不再用 admin-only realm + root/developer 角色门）。
+ * 任意账号在四端登录后都必须能拿 `/auth/permissions` 与 `/system/user/me/*` 等本人自助入口；
+ * 这些入口一旦回退成需要静态权限点或仅某些载体可用，非管理账号会在准入 / 授权层被拒绝。
+ * 判据：扫描结果必须是 authenticated-only（非 Public、非 RequireAccess），且逐 handler 有账本登记；
+ * `/auth/keys` 不是自助入口：它由独立权限点 `app:shared:vendor:keys` 默认拒绝。
  */
 
 const handlers = scanAuthMetadataHandlers()
 const byHandler = new Map(handlers.map((handler) => [handler.handler, handler]))
 const ledgerByHandler = new Map(AUTHENTICATED_ONLY_LEDGER.map((item) => [item.handler, item]))
 
-const APP_REALM_SELF_SERVICE_HANDLERS: readonly string[] = [
+const SELF_SERVICE_HANDLERS: readonly string[] = [
   'AuthController.getPermission',
   'SysUserMeController.updateProfile',
   'SysUserMeController.getMfaStatus',
@@ -29,16 +28,16 @@ const APP_REALM_SELF_SERVICE_HANDLERS: readonly string[] = [
   'SysUserPreferenceController.layout',
 ]
 
-describe('b2 · app realm 自助入口（K3.5 修正防回归）', () => {
-  for (const key of APP_REALM_SELF_SERVICE_HANDLERS) {
-    it(`${key} 是 authenticated-only，不挂 admin realm`, () => {
+describe('本人自助入口：AuthenticatedOnly + 账本登记（四端一致）', () => {
+  for (const key of SELF_SERVICE_HANDLERS) {
+    it(`${key} 是 authenticated-only，不要求静态权限点`, () => {
       const handler = byHandler.get(key)
 
       expect(handler, `${key} 未进入准入元数据扫描`).toBeDefined()
       expect(handler, `${key} 不能是 Public（匿名可达）`).toMatchObject({
         isPublic: false,
         authenticatedOnly: true,
-        realms: [],
+        access: false,
       })
     })
 
@@ -55,11 +54,12 @@ describe('b2 · app realm 自助入口（K3.5 修正防回归）', () => {
     })
   }
 
-  it('/auth/keys 不是自助入口，但跨 admin / app 两域且不再 admin-only', () => {
+  it('/auth/keys 不是自助入口：RequireAccess + 独立权限点，默认拒绝', () => {
     expect(byHandler.get('AuthController.getSecretKeys')).toMatchObject({
       isPublic: false,
       authenticatedOnly: false,
-      realms: ['admin', 'app'],
+      access: true,
+      clientTypes: [],
     })
   })
 })

@@ -263,7 +263,6 @@ describe('oAuth github sse channel', () => {
       {
         labels: {
           method: 'github',
-          realm: 'admin',
           client_type: 'admin-web',
           result: 'failure',
         },

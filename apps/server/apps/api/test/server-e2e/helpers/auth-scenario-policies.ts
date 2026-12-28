@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { Client } from 'pg'
 import type { ScenarioBaseline, ScenarioPolicyView } from './auth-scenario-fixtures'
 import type { ServerE2eApiClient, ServerE2eHttpResponse } from './client'
@@ -7,25 +7,21 @@ import { buildPolicyKey, codeOf, dataOf } from './auth-scenario-fixtures'
 /**
  * 场景 auth_client_policy 的 API 包装（AU-04 拆分关注点）：
  * 乐观锁安全（自动读取当前 version）、status 独立端点、按基线幂等恢复。
+ * 端策略以 `clientType` 单维唯一（路由 `/system/auth/policy/:clientType`）。
  */
 export interface ScenarioPolicyManager {
-  readPolicy: (
-    realm: IWalnutAdminRealm,
-    clientType: IWalnutAdminClientType,
-  ) => Promise<ScenarioPolicyView>
+  readPolicy: (clientType: IWalnutAdminClientType) => Promise<ScenarioPolicyView>
   patchPolicy: (
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     patch: Record<string, unknown>,
     options?: { reason?: string; expectedVersion?: number },
   ) => Promise<ServerE2eHttpResponse>
   setPolicyStatus: (
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     status: boolean,
     options?: { reason?: string; expectedVersion?: number },
   ) => Promise<ServerE2eHttpResponse>
-  resetPolicy: (realm: IWalnutAdminRealm, clientType: IWalnutAdminClientType) => Promise<void>
+  resetPolicy: (clientType: IWalnutAdminClientType) => Promise<void>
   restorePolicies: () => Promise<void>
 }
 
@@ -36,49 +32,39 @@ export function createScenarioPolicyManager(ctx: {
 }): ScenarioPolicyManager {
   const { pg, baseline } = ctx
 
-  const readPolicy = async (
-    realm: IWalnutAdminRealm,
-    clientType: IWalnutAdminClientType,
-  ): Promise<ScenarioPolicyView> => {
-    const response = await ctx
-      .getRootClient()
-      .root('GET', `/system/auth/policy/${realm}/${clientType}`)
-    return dataOf<ScenarioPolicyView>(response, `read policy ${realm}:${clientType}`)
+  const readPolicy = async (clientType: IWalnutAdminClientType): Promise<ScenarioPolicyView> => {
+    const response = await ctx.getRootClient().root('GET', `/system/auth/policy/${clientType}`)
+    return dataOf<ScenarioPolicyView>(response, `read policy ${clientType}`)
   }
 
   const patchPolicy = async (
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     patch: Record<string, unknown>,
     patchOptions: { reason?: string; expectedVersion?: number } = {},
   ): Promise<ServerE2eHttpResponse> => {
-    const current = await readPolicy(realm, clientType)
-    return ctx.getRootClient().root('PATCH', `/system/auth/policy/${realm}/${clientType}`, {
+    const current = await readPolicy(clientType)
+    return ctx.getRootClient().root('PATCH', `/system/auth/policy/${clientType}`, {
       ...patch,
       expectedVersion: patchOptions.expectedVersion ?? current.version,
-      reason: patchOptions.reason ?? `server-e2e scenario patch ${realm}:${clientType}`,
+      reason: patchOptions.reason ?? `server-e2e scenario patch ${clientType}`,
     })
   }
 
   const setPolicyStatus = async (
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     status: boolean,
     statusOptions: { reason?: string; expectedVersion?: number } = {},
   ): Promise<ServerE2eHttpResponse> => {
-    const current = await readPolicy(realm, clientType)
-    return ctx.getRootClient().root('PATCH', `/system/auth/policy/${realm}/${clientType}/status`, {
+    const current = await readPolicy(clientType)
+    return ctx.getRootClient().root('PATCH', `/system/auth/policy/${clientType}/status`, {
       status,
       expectedVersion: statusOptions.expectedVersion ?? current.version,
-      reason: statusOptions.reason ?? `server-e2e scenario status ${realm}:${clientType}`,
+      reason: statusOptions.reason ?? `server-e2e scenario status ${clientType}`,
     })
   }
 
-  const resetPolicy = async (
-    realm: IWalnutAdminRealm,
-    clientType: IWalnutAdminClientType,
-  ): Promise<void> => {
-    const key = buildPolicyKey(realm, clientType)
+  const resetPolicy = async (clientType: IWalnutAdminClientType): Promise<void> => {
+    const key = buildPolicyKey(clientType)
     const base = baseline.policies[key]
     if (base === undefined) {
       return
@@ -100,8 +86,8 @@ export function createScenarioPolicyManager(ctx: {
       `SELECT allow_concurrent, share_token, max_sessions, on_new_login, replace_scope,
             absolute_ttl_seconds, require_device, require_sign, require_cap, require_mfa, status
        FROM auth_client_policy
-      WHERE realm = $1 AND client_type = $2`,
-      [realm, clientType],
+      WHERE client_type = $1`,
+      [clientType],
     )
     const raw = rawRows.rows[0]
     if (
@@ -120,7 +106,7 @@ export function createScenarioPolicyManager(ctx: {
     ) {
       return
     }
-    const current = await readPolicy(realm, clientType)
+    const current = await readPolicy(clientType)
     const patch = {
       allowConcurrent: base.allowConcurrent,
       shareToken: base.shareToken,
@@ -133,18 +119,18 @@ export function createScenarioPolicyManager(ctx: {
       requireCap: base.requireCap,
       requireMfa: base.requireMfa,
     }
-    const updatedResponse = await patchPolicy(realm, clientType, patch, {
+    const updatedResponse = await patchPolicy(clientType, patch, {
       expectedVersion: current.version,
-      reason: `restore policy baseline ${realm}:${clientType}`,
+      reason: `restore policy baseline ${clientType}`,
     })
     if (codeOf(updatedResponse) !== 20000) {
       throw new Error(`[auth-scenario] restore policy ${key} 失败：code=${codeOf(updatedResponse)}`)
     }
     const updated = dataOf<ScenarioPolicyView>(updatedResponse, `restore policy ${key}`)
     if (updated.status !== base.status) {
-      const statusResponse = await setPolicyStatus(realm, clientType, base.status, {
+      const statusResponse = await setPolicyStatus(clientType, base.status, {
         expectedVersion: updated.version,
-        reason: `restore policy status ${realm}:${clientType}`,
+        reason: `restore policy status ${clientType}`,
       })
       if (codeOf(statusResponse) !== 20000) {
         throw new Error(
@@ -156,7 +142,7 @@ export function createScenarioPolicyManager(ctx: {
 
   const restorePolicies = async (): Promise<void> => {
     for (const base of Object.values(baseline.policies)) {
-      await resetPolicy(base.realm, base.clientType)
+      await resetPolicy(base.clientType)
     }
   }
 

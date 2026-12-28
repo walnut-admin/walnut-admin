@@ -6,7 +6,7 @@ import type {
   SeedAdminSnapshot,
   SeedAuthScenarioOptions,
 } from './auth-scenario-fixtures'
-import { Realm, Role, RoleMode } from '@walnut/contract'
+import { Role, RoleMode } from '@walnut/contract'
 import { clearOtpAbuseKeys } from './app-users'
 import { seedScenarioAccounts } from './auth-scenario-accounts'
 import {
@@ -66,7 +66,7 @@ export async function seedAuthScenario(
   }>(
     `SELECT id, role_mode AS "roleMode", current_role_id AS "currentRoleId", mfa_setup AS "mfaSetup"
        FROM sys_user
-      WHERE user_name = $1 AND realm = 'admin'
+      WHERE user_name = $1
       LIMIT 1`,
     [identity.adminUserName],
   )
@@ -89,13 +89,13 @@ export async function seedAuthScenario(
   const seedRoleRows = await pg.query<{ id: string; roleName: string }>(
     `SELECT id, role_name AS "roleName"
        FROM sys_role
-      WHERE realm = 'admin' AND role_name = ANY($1::text[])`,
+      WHERE role_name = ANY($1::text[])`,
     [[Role.ROOT, Role.DEVELOPER, Role.ADMIN, Role.VISITOR]],
   )
   const seedRoles = new Map(seedRoleRows.rows.map((row) => [row.roleName, row.id]))
   for (const name of [Role.ROOT, Role.DEVELOPER, Role.ADMIN, Role.VISITOR]) {
     if (!seedRoles.has(name)) {
-      throw new Error(`[auth-scenario][seed] seed 里找不到 admin realm 角色 "${name}"`)
+      throw new Error(`[auth-scenario][seed] seed 里找不到角色 "${name}"`)
     }
   }
   const rootRoleId = seedRoles.get(Role.ROOT)!
@@ -104,11 +104,11 @@ export async function seedAuthScenario(
   const visitorRoleId = seedRoles.get(Role.VISITOR)!
 
   const appUserRoleRows = await pg.query<{ id: string }>(
-    `SELECT id FROM sys_role WHERE realm = 'app' AND role_name = 'app-user' LIMIT 1`,
+    `SELECT id FROM sys_role WHERE role_name = 'app-user' LIMIT 1`,
   )
   const appUserRoleId = appUserRoleRows.rows[0]?.id
   if (appUserRoleId === undefined) {
-    throw new Error('[auth-scenario][seed] seed 里找不到 app realm 角色 "app-user"')
+    throw new Error('[auth-scenario][seed] seed 里找不到角色 "app-user"')
   }
 
   let bootstrapDeviceId: string | null = null
@@ -222,7 +222,6 @@ export async function seedAuthScenario(
           userId: spec.userId,
           userName: userNameOf(spec.key),
           password: accountSeed.passwords[spec.key],
-          realm: Realm.ADMIN,
           roleIds: spec.roleIds,
           roleNames: spec.roleNames,
           roleMode: spec.roleMode,
@@ -327,7 +326,6 @@ export async function seedAuthScenario(
         userId: accountSeed.appUser.userId,
         userName: accountSeed.appUser.userName,
         email: accountSeed.appUser.email,
-        realm: Realm.APP,
         roleIds: [appUserRoleId],
         roleNames: ['app-user'],
         mfaSetup: false,
@@ -336,7 +334,6 @@ export async function seedAuthScenario(
         userId: accountSeed.adminNative.userId,
         userName: accountSeed.adminNative.userName,
         email: accountSeed.adminNative.email,
-        realm: Realm.ADMIN,
         roleIds: [adminRoleId],
         roleNames: [Role.ADMIN],
         mfaSetup: true,

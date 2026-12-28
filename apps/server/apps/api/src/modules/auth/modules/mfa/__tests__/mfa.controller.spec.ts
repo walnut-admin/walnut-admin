@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthMfaController } from '../mfa.controller'
 
 /**
- * `/auth/mfa/verify` 的端上下文 / 声明合法性由 RealmGuard 统一判定（K4 删除 controller
+ * `/auth/mfa/verify` 的端上下文 / 声明合法性由 AdmissionGuard 统一判定（K4 删除 controller
  * 手写 40099）；controller 只负责 RT 轮换与 cookie 回种。这里钉 sid 缺失的拒绝顺序
  * （HTTP 全链证据见 authz-p0.api-spec）。
  */
@@ -113,7 +113,7 @@ describe('authMfaController.verify：轮换写腿与 sid 门控', () => {
 })
 
 describe('authMfaController.verify：MFA verify 指标', () => {
-  it('成功路径记一条 success（realm / clientType 来自认证主体，factor=unknown）', async () => {
+  it('成功路径记一条 success（clientType 来自认证主体，factor=unknown）', async () => {
     const metrics = { recordMfaVerify: vi.fn() }
     const { controller } = makeController(
       { accessToken: 'at-new', jti: 'jti-new', clientType: 'miniapp' },
@@ -122,7 +122,7 @@ describe('authMfaController.verify：MFA verify 指标', () => {
 
     await controller.verify(
       'jti-old',
-      { ...USER, realm: 'admin', ct: 'miniapp' },
+      { ...USER, ct: 'miniapp' },
       'dev-1',
       { em: EM } as unknown as WalnutTxContext,
       requestWith('miniapp'),
@@ -130,21 +130,20 @@ describe('authMfaController.verify：MFA verify 指标', () => {
     )
 
     expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
-      realm: 'admin',
       clientType: 'miniapp',
       factor: 'unknown',
       success: true,
     })
   })
 
-  it('失败路径记一条 failure 并原样抛回异常；AT 缺少 realm/ct 时回落请求 AuthContext', async () => {
+  it('失败路径记一条 failure 并原样抛回异常；AT 缺少 ct 时回落请求 AuthContext', async () => {
     const metrics = { recordMfaVerify: vi.fn() }
     const { controller, authMfaService, authCookieService } = makeController(undefined, metrics)
     const boom = new Error('mfa ticket expired')
     authMfaService.verifyMfaStatus.mockRejectedValueOnce(boom)
     const req = {
       ...requestWith('admin-web'),
-      auth: { subject: { realm: 'admin', clientType: 'admin-web' } },
+      auth: { subject: { clientType: 'admin-web' } },
     } as unknown as IWalnutAdminExpressRequest
 
     await expect(
@@ -154,7 +153,6 @@ describe('authMfaController.verify：MFA verify 指标', () => {
     ).rejects.toBe(boom)
 
     expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
-      realm: 'admin',
       clientType: 'admin-web',
       factor: 'unknown',
       success: false,

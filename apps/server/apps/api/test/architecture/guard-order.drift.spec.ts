@@ -8,7 +8,7 @@ import { walkModuleGraph } from './module-graph'
  * 顺序真源是「模块扫描顺序 × 模块内 providers 数组序」（前序 DFS，根模块先于 imports）；
  * 本 spec 用模块图走查复算，因此拦得住「搬了但搬错位置」。静态解析而非 import AppModule
  * 的理由见 module-graph.ts 头注释（求值期副作用）。
- * phase 断言：RealmGuard 在 authentication 之后、post-auth 第一个 Risk/CAP 之前（admission）。
+ * phase 断言：Admission 在 authentication 之后、post-auth 第一个 Risk/CAP 之前（admission）。
  */
 
 const APP_MODULE_ENTRY = 'apps/api/src/app/app.module.ts'
@@ -70,7 +70,7 @@ describe('g2 · APP_GUARD 黄金序列（拍板 D1）', () => {
   })
 })
 
-describe('g2 · K1 认证管线阶段（RealmGuard observe）', () => {
+describe('g2 · K1 认证管线阶段（Admission observe）', () => {
   it('每条 guard 的 phase 逐位等于阶段登记表', () => {
     expect(
       flattenedGuards.map((guard, index) => ({
@@ -87,23 +87,23 @@ describe('g2 · K1 认证管线阶段（RealmGuard observe）', () => {
 
   it('准入守卫在 JWT 之后、post-auth Risk/CAP 之前，且是唯一的 admission 阶段 guard', () => {
     const jwtIndex = indexesOf('JwtAccessGuard')[0]
-    const realmIndex = indexesOf('WalnutAdminGuardRealm')[0]
+    const admissionIndex = indexesOf('WalnutAdminGuardAdmission')[0]
     const riskIndexes = indexesOf('WalnutAdminGuardRisk')
     const capIndexes = indexesOf('WalnutAdminGuardCap')
 
     expect(jwtIndex).toBeDefined()
-    expect(realmIndex).toBeDefined()
-    expect(realmIndex).toBe((jwtIndex ?? -1) + 1)
+    expect(admissionIndex).toBeDefined()
+    expect(admissionIndex).toBe((jwtIndex ?? -1) + 1)
 
     expect(riskIndexes).toHaveLength(2)
     expect(capIndexes).toHaveLength(2)
-    expect(realmIndex).toBeLessThan(riskIndexes[1] ?? -1)
-    expect(realmIndex).toBeLessThan(capIndexes[1] ?? -1)
+    expect(admissionIndex).toBeLessThan(riskIndexes[1] ?? -1)
+    expect(admissionIndex).toBeLessThan(capIndexes[1] ?? -1)
 
     const admissionEntries = AUTH_PIPELINE_GUARD_SEQUENCE.filter(
       (entry) => entry.phase === 'admission',
     )
-    expect(admissionEntries.map((entry) => entry.className)).toEqual(['WalnutAdminGuardRealm'])
+    expect(admissionEntries.map((entry) => entry.className)).toEqual(['WalnutAdminGuardAdmission'])
   })
 
   it('风险 / CAP 各两次且分属 pre-auth / post-auth（不许去重）', () => {
@@ -118,17 +118,12 @@ describe('g2 · K1 认证管线阶段（RealmGuard observe）', () => {
     expect(capPhases).toEqual(['pre-auth', 'post-auth'])
   })
 
-  it('准入守卫只允许读 subject / session / realmFacts / declaration', () => {
-    const realmEntry = AUTH_PIPELINE_GUARD_SEQUENCE.find(
-      (entry) => entry.className === 'WalnutAdminGuardRealm',
+  it('准入守卫只允许读 subject / declaration', () => {
+    const admissionEntry = AUTH_PIPELINE_GUARD_SEQUENCE.find(
+      (entry) => entry.className === 'WalnutAdminGuardAdmission',
     )
 
-    expect(realmEntry?.allowedAuthContextReads).toEqual([
-      'subject',
-      'session',
-      'realmFacts',
-      'declaration',
-    ])
+    expect(admissionEntry?.allowedAuthContextReads).toEqual(['subject', 'declaration'])
   })
 
   it('授权守卫是最后一个（资源授权在 throttling 之后）', () => {

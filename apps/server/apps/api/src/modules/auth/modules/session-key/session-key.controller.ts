@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import {
   Body,
   Controller,
@@ -37,7 +37,7 @@ import { AuthRoutes } from '@walnut/contract'
 /**
  * 会话 P-256（Sign v3）公钥生命周期（ADR 0055 §5.1）：challenge / register / status SignFree；
  * rotate / revoke 走签名链。全部 `@AuthenticatedOnly()` + 设备绑定（`resolveSignDeviceSource`），
- * 不 DeviceFree / RiskFree / CapFree / LockFree；realm 接受 admin / app，四端均可用。
+ * 不 DeviceFree / RiskFree / CapFree / LockFree；四端均可用。
  * status / challenge / register MFAFree：challenge/register 靠 isFreshLogin（5min + 已启用 MFA 时
  * 要求本会话 verified cache）+ PoP + sid 自洽；首绑 MFA 前（`mfaSetup=false`）的 fresh 会话可登记
  * sk1 走 v3 完成 reauth/绑定；已启用 MFA 的 pending 会话 isFreshLogin=false → 不能登记 sk1。
@@ -178,7 +178,6 @@ export class AuthSessionKeyController {
     userId: string
     sid: string
     deviceId: string
-    realm?: IWalnutAdminRealm | null
     clientType?: IWalnutAdminClientType | null
     mfaVerified?: boolean
     mfaSetup?: boolean
@@ -189,7 +188,6 @@ export class AuthSessionKeyController {
       userId: user.userId,
       sid: user.sid ?? subject?.sessionId ?? '',
       deviceId: this.requireDeviceId(req),
-      realm: subject?.realm ?? user.realm ?? null,
       clientType: subject?.clientType ?? user.ct ?? null,
       mfaVerified: user.mfaVerified,
       mfaSetup: user.mfaSetup,

@@ -82,11 +82,11 @@ describe('F 段：Google 同邮箱复用与注册门槛（真实 HTTP + PG）', 
     )
   }
 
-  /** 直接种一个 app realm 用户（realm 拒绝发生在角色/状态校验之前，无需 junction） */
-  async function createAppRealmUser(label: string): Promise<string> {
+  /** 直接种一个普通账号（不含 oauth 绑定） */
+  async function createPlainUser(label: string): Promise<string> {
     const rows: Array<{ id: string }> = await client.pgDataSource.query(
-      `INSERT INTO sys_user (user_name, realm) VALUES ($1, 'app') RETURNING id`,
-      [`google-app-${label}-${seed8}`],
+      `INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id`,
+      [`google-plain-${label}-${seed8}`],
     )
     const userId = rows[0]!.id
     createdUserIds.push(userId)
@@ -327,29 +327,38 @@ describe('F 段：Google 同邮箱复用与注册门槛（真实 HTTP + PG）', 
     }
   })
 
-  it('app realm 同邮箱（verified）：realm 判定先于补绑 → 40137 且不写 oauth 绑定', async () => {
-    const userId = await createAppRealmUser('reuse')
-    const email = `google-app-reuse-${seed8}@example.com`
-    const sub = `google-sub-app-reuse-${seed8}`
+  it('任意账号同邮箱（verified）：复用该账号并补写 oauth 绑定（不再按账号类别拒绝）', async () => {
+    const userId = await createPlainUser('reuse')
+    const email = `google-plain-reuse-${seed8}@example.com`
+    const sub = `google-sub-plain-reuse-${seed8}`
     await createVerifiedEmailIdentity(userId, email)
 
     const res = await googleLogin(email, sub)
-    expect(bodyOf(res).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
-    )
+    expectOk(res, 'google reuse verified email for any account')
+    const data = bodyOf<{ accessToken: string; sessionKey: string }>(res).data
+    expect(String(decodeJwtPayload(data.accessToken).userId)).toBe(userId)
 
     expect(
       await countRows('sys_user_oauth', 'provider = $1 AND provider_id = $2', [
         GOOGLE_PROVIDER,
         sub,
       ]),
-    ).toBe(0)
-    expect(await countRows('sys_user_oauth', 'user_id = $1', [userId])).toBe(0)
+    ).toBe(1)
+    expect(await countRows('sys_user_oauth', 'user_id = $1', [userId])).toBe(1)
+
+    client.setAuth({
+      userId,
+      userName: email,
+      accessToken: data.accessToken,
+      sessionKey: data.sessionKey,
+    })
+    await signOutLoggedIn()
   })
 
-  it('app realm 已绑定 Google：登录先判 realm → 40137 且不签发会话 / 令牌', async () => {
-    const userId = await createAppRealmUser('bound')
-    const sub = `google-sub-app-bound-${seed8}`
+  it('任意账号已绑定 Google：同 sub 登录复用账号并签发会话（不再按账号类别拒绝）', async () => {
+    const userId = await createPlainUser('bound')
+    const email = `google-plain-bound-${seed8}@example.com`
+    const sub = `google-sub-plain-bound-${seed8}`
     await client.pgDataSource.query(
       `INSERT INTO sys_user_oauth (user_id, provider, provider_id) VALUES ($1, $2, $3)`,
       [userId, GOOGLE_PROVIDER, sub],
@@ -357,11 +366,19 @@ describe('F 段：Google 同邮箱复用与注册门槛（真实 HTTP + PG）', 
     const createSpy = vi.spyOn(AuthSessionService.prototype, 'createAuthSession')
 
     try {
-      const res = await googleLogin(`google-app-bound-${seed8}@example.com`, sub)
-      expect(bodyOf(res).code).toBe(
-        WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
-      )
-      expect(createSpy).not.toHaveBeenCalled()
+      const res = await googleLogin(email, sub)
+      expectOk(res, 'google bound account login for any account')
+      const data = bodyOf<{ accessToken: string; sessionKey: string }>(res).data
+      expect(String(decodeJwtPayload(data.accessToken).userId)).toBe(userId)
+      expect(createSpy).toHaveBeenCalled()
+
+      client.setAuth({
+        userId,
+        userName: email,
+        accessToken: data.accessToken,
+        sessionKey: data.sessionKey,
+      })
+      await signOutLoggedIn()
     } finally {
       createSpy.mockRestore()
     }

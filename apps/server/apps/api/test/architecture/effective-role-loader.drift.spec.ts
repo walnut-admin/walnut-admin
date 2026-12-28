@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
  * AU-03 / REV-ARCH-07 架构锁：
  * - 有效角色解析统一经 `EffectiveRoleLoaderService`（authorization provider /
  *   data-scope / target protection / role shared 不再各自读 `app.functional.role` 或
- *   复制 junction+realm+status 过滤）；
+ *   复制 junction+status 过滤）；
  * - 请求级 memo 由 `AuthContextMemo` 统一承载：VisitorDeny 与 ALS 拦截器也走同一
  *   memo（不再绕过 memo 直调 provider 造成同请求重复计算）。
  */

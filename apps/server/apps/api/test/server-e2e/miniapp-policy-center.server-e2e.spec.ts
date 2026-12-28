@@ -171,20 +171,20 @@ describe('server-e2e：miniapp auth / Policy Center API / origin guard（真实�
       expectCode(res, CODE.SUCCESS, `enable ${item.key}`)
     }
 
-    // 2) 创建一个 app realm 用户并通过真实管理员改密面设口令
+    // 2) 创建一个普通用户并通过真实管理员改密面设口令
     const suffix = identity.runId.slice(-8)
     const userName = `se2e-mini-pc-${suffix}`
     const password = `Se2e-Mini-${randomBytes(9).toString('hex')}`
     const inserted = await pg.query<{ id: string }>(
-      `INSERT INTO sys_user (user_name, nick_name, status, role_mode, current_role_id, mfa_setup, realm)
-       VALUES ($1, $1, true, 'combinable', NULL, false, 'app')
+      `INSERT INTO sys_user (user_name, nick_name, status, role_mode, current_role_id, mfa_setup)
+       VALUES ($1, $1, true, 'combinable', NULL, false)
        RETURNING id`,
       [userName],
     )
     const userId = inserted.rows[0]?.id
-    if (userId === undefined) throw new Error('[miniapp-pc-e2e] app user insert failed')
+    if (userId === undefined) throw new Error('[miniapp-pc-e2e] user insert failed')
     const appRole = await pg.query<{ id: string }>(
-      `SELECT id FROM sys_role WHERE realm = 'app' AND role_name = 'app-user' LIMIT 1`,
+      `SELECT id FROM sys_role WHERE role_name = 'app-user' LIMIT 1`,
     )
     const appRoleId = appRole.rows[0]?.id
     if (appRoleId === undefined) throw new Error('[miniapp-pc-e2e] app-user role missing')
@@ -352,7 +352,7 @@ describe('server-e2e：miniapp auth / Policy Center API / origin guard（真实�
       }>(
         await actor.rootClient.root(
           'GET',
-          '/system/policy-center/effective?key=auth.client-policy&realm=app&clientType=miniapp',
+          '/system/policy-center/effective?key=auth.client-policy&clientType=miniapp',
         ),
         'effective miniapp policy',
       )
@@ -360,7 +360,7 @@ describe('server-e2e：miniapp auth / Policy Center API / origin guard（真实�
       expect(effective.items).toHaveLength(1)
       expect(effective.items[0]).toMatchObject({
         key: 'auth.client-policy',
-        scope: { realm: 'app', clientType: 'miniapp' },
+        scope: { clientType: 'miniapp' },
         source: 'client-policy',
       })
       expect(effective.items[0]?.value).toMatchObject({
@@ -540,7 +540,7 @@ describe('server-e2e：miniapp auth / Policy Center API / origin guard（真实�
       const caps = dataOf<{
         carrier: Record<string, unknown>
         channels: { opaque: { enabled: boolean }; qr: { enabled: boolean } }
-        registration: { allowed: boolean; targetRealm: string }
+        registration: { allowed: boolean; defaultRoleKey: string | null }
       }>(capsRes, 'miniapp capabilities data')
       expect(caps.carrier).toMatchObject({
         clientType: 'miniapp',
@@ -551,7 +551,7 @@ describe('server-e2e：miniapp auth / Policy Center API / origin guard（真实�
       })
       expect(caps.channels.opaque.enabled).toBe(true)
       expect(caps.channels.qr.enabled).toBe(true)
-      expect(caps.registration).toMatchObject({ allowed: true, targetRealm: 'app' })
+      expect(caps.registration).toMatchObject({ allowed: true, defaultRoleKey: 'app-user' })
 
       const session = await loginMiniWithOpaque(mini, appUser!.userName, appUser!.password)
       mini.setSession(session)
@@ -566,7 +566,6 @@ describe('server-e2e：miniapp auth / Policy Center API / origin guard（真实�
       expect(statusData).toEqual({ set: true, usable: true, resetRequired: false })
 
       const claims = ServerE2eApiClient.decodeAccessToken(session.accessToken)
-      expect(claims.realm).toBe('app')
       expect(claims.ct).toBe('miniapp')
     })
 

@@ -16,7 +16,7 @@ import { createMatrixUsers } from './helpers/users'
  * - root（seed admin 临时提升）同一端点 20000（Permission/Role 由全局 Authorization 执行）；
  * - `@AuthenticatedOnly` / `@Public` 不被 default-deny 误杀；
  * - `AppKeyCurrent` 两条分支：AES_KEY_URL 登录即可读、RSA_PAIR 判 `app:key:read`；
- * - 跨 realm 端点对 admin AT → 40122（RealmGuard access enforce）。
+ * - 仅小程序载体端点对 admin-desktop AT → 40122（AdmissionGuard access enforce）。
  */
 
 const identity = serverE2eIdentity()
@@ -76,7 +76,7 @@ describe.skipIf(!IS_DEFAULT_DENY)(
       pg = await createHarnessPgClient()
       redis = await createHarnessRedisClient()
       // 低权限断言使用独立 fixture 的零权限角色用户（无 system:user:list）；
-      // 同时把 seed admin 临时提升为 root，提供 root 短路与跨 realm 对照。
+      // 同时把 seed admin 临时提升为 root，提供 is_super 全量权限对照。
       users = await createMatrixUsers({ identity, pg, redis })
 
       desktop = await ServerE2eApiClient.create(identity.baseUrl, {
@@ -155,7 +155,7 @@ describe.skipIf(!IS_DEFAULT_DENY)(
       expect(codeOf(userList)).toBe(20000)
     })
 
-    it('跨 realm：admin-desktop AT 打 app-only 端点 → 40122', async () => {
+    it('载体限制：admin-desktop AT 打仅小程序载体端点 → 40122', async () => {
       const tokens = await desktop.loginWithOpaque({
         userName: identity.adminUserName,
         password: identity.adminPassword,

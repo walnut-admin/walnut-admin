@@ -4,6 +4,7 @@ import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.
 import {
   Public,
   RequireClientType,
+  WalnutAdminDecoratorResponseSignBootstrap,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardMFAFree,
   WalnutAdminGuardSignFree,
@@ -26,6 +27,7 @@ export class SecurityRsaController {
     description: 'get the current RSA public key (PEM) used by clients to encrypt request payloads',
     primitive: 'string',
   })
+  @WalnutAdminDecoratorResponseSignBootstrap()
   @Public({ reason: 'RSA public key: public encryption material used before login' })
   @RequireClientType(
     ClientType.ADMIN_WEB,

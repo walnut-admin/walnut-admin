@@ -435,11 +435,11 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
   })
 
   /**
-   * 运行时越权边界：设备 PII（IP / 定位 / 硬件）不再只由 `system:device:read`
-   * 决定 —— 与 list 同口径要求 effective 角色 ∈ {root, developer, admin}。
-   * 自定义角色即使拿到 read 权限也必须 40106（角色门），不是 20000。
+   * 设备 PII（IP / 定位 / 硬件）读边界：S18 起移除 root/developer/admin 角色名门，
+   * 显式持有 `system:device:read` 的自定义角色可读单台设备（20000）；visitor-only 仍由
+   * VisitorDeny 拦为 40105（visitor-semantics 覆盖）。
    */
-  it('自定义角色（有 system:device:read、非 root/developer/admin）读设备 → 40106', async () => {
+  it('自定义角色（有 system:device:read）读设备 → 20000（角色门已移除）', async () => {
     const fixture = await seedPermissionChainUser(app, api.pgDataSource, {
       userNamePrefix: `dev-custom-read-${seed8}`,
       grantedPermissions: ['system:device:read'],
@@ -453,15 +453,17 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
     await api.seedMfaVerifiedCache(fixture.userId)
 
     const res = await api.root('GET', api.apiPath(`/system/device/${bootstrapDeviceRowId}`))
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION)
+    expectOk(res, 'custom role device read')
   })
 
   /**
-   * 破坏性 by-id 写（lock/unlock/ban/unban）同样收口到 root/developer/admin：
-   * 自定义 DEPT 角色拿到全部 device 权限也不能动「空闲设备」（无在线用户时旧实现
-   * 会直接放行）。控制器角色门返回 40106；service 层另有空设备保守判定（单测覆盖）。
+   * 破坏性 by-id 写（lock/unlock/ban/unban）：S18 移除角色名门后，持显式权限的自定义角色
+   * 进入同一敏感 step-up 守卫；本夹具账号未绑定任何 step-up 方式 → 40000
+   * `business.auth.noVerifyMethodAvailable`，DB 不变（不再 40106）。绑定 TOTP 的自定义角色
+   * 完整 40119 → TOTP → 20000 链路由 S18 录制 / e2e 证据覆盖；step-up 通过后的数据范围判定
+   * 由 device.service 单测覆盖。
    */
-  it('自定义 DEPT 角色（有 lock/ban 权限）对空闲设备 lock/unlock/ban/unban → 40106', async () => {
+  it('自定义 DEPT 角色（有 lock/ban 权限）对空闲设备写 → 40000 无验证方式（不再 40106）', async () => {
     const fixture = await seedPermissionChainUser(app, api.pgDataSource, {
       userNamePrefix: `dev-custom-write-${seed8}`,
       grantedPermissions: [
@@ -497,9 +499,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
         'PATCH',
         api.apiPath(`/system/device/${idleDeviceRowId}/${action}`),
       )
-      expect(bodyOf(res).code, action).toBe(
-        WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION,
-      )
+      expect(bodyOf(res).code, action).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
     }
 
     const rows: Array<{ locked: boolean; banned: boolean }> = await api.pgDataSource.query(

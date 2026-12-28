@@ -753,7 +753,7 @@ describe('数据权限二期批 2：app_demo M1-M10 矩阵（六档 / 越权 404
         value: rolePolicyValue(roleMode),
         expectedVersion: item?.version ?? 0,
         reason: 'data-scope matrix switch role mode',
-        actor: { userId: rootFixture.userId, userName: 'root', realm: 'admin' },
+        actor: { userId: rootFixture.userId, userName: 'root' },
       })
     }
 

@@ -26,8 +26,8 @@ import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/
 
 import {
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardCapFree,
@@ -50,7 +50,7 @@ import {
   SysLocaleService,
 } from '@walnut-server/system'
 import { getAllConstraints } from '@walnut-server/utils/response'
-import { ClientType, Locale, Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { ClientType, Locale, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { ValidationError } from 'class-validator'
 
@@ -212,7 +212,7 @@ export class SysLocaleController {
       'locale translation mapping: fixed key (+ optional oldKey) plus one property per language id (uuid) holding the translated value. The server converts it to SysLocaleDTOCreateRequest[] and validates every entry with that DTO.',
     schema: LOCALE_MAPPING_BODY_SCHEMA,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async create(
     @WalnutTxSession() ctx: WalnutTxContext,
     @TransformedLocaleBody() payload: SysLocaleDTOCreateRequest[],
@@ -240,7 +240,7 @@ export class SysLocaleController {
   @ApiOperation({
     summary: '根据 key 查询 国际化',
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async read(@Param('key') key: string) {
     return this.localeService.read(key)
   }
@@ -253,7 +253,7 @@ export class SysLocaleController {
       'locale translation mapping (same wire shape as create; key = the current key, oldKey = the key before renaming). The server converts it to SysLocaleDTOCreateRequest[] and validates every entry with that DTO.',
     schema: LOCALE_MAPPING_BODY_SCHEMA,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async update(
     @WalnutTxSession() ctx: WalnutTxContext,
     @TransformedLocaleBody() payload: SysLocaleDTOUpdateRequest[],
@@ -265,7 +265,7 @@ export class SysLocaleController {
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.DELETE)
   @WalnutAdminDecoratorDelete('key')
   @WalnutTx()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async delete(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -278,7 +278,7 @@ export class SysLocaleController {
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.DELETE_MANY)
   @WalnutAdminDecoratorDeleteMany('keys')
   @WalnutTx()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async deleteMany(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -290,7 +290,7 @@ export class SysLocaleController {
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.LIST)
   @WalnutAdminDecoratorList()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async list(@Body() params: SysLocaleDTOListRequest) {
     return plainToInstance(SysLocaleDTOListResponse, await this.localeService.list(params))
   }

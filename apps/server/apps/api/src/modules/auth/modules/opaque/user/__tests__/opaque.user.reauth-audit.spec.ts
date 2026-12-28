@@ -13,14 +13,13 @@ import { AuthOpaqueUserController } from '../opaque.user.controller'
 
 /**
  * 再认证审计（round3）：旧口令 / OTP 再认证成功与失败都发 `reauth_verify`，
- * 字段含 userId/realm/clientType/deviceId/sessionId/reason/factor；不含口令、验证码、
+ * 字段含 userId/clientType/deviceId/sessionId/reason/factor；不含口令、验证码、
  * 票据原文或错误详情。此前错误密码只留异常日志，没有 AuthAudit。
  */
 
 const USER = {
   userId: '00000000-0000-4000-8000-000000000001',
   userName: 'spec-user',
-  realm: 'admin',
   ct: 'admin-web',
   sid: 'sid-1',
 } as IWalnutAdminAccessTokenPayload
@@ -62,7 +61,6 @@ describe('reauth_verify 审计：旧口令 / OTP 再认证', () => {
       type: WalnutAdminAuthAuditEvent.REAUTH_VERIFY,
       outcome: 'success',
       userId: USER.userId,
-      realm: 'admin',
       clientType: 'admin-web',
       deviceId: DEVICE_ID,
       sessionId: 'sid-1',

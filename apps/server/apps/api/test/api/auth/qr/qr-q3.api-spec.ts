@@ -18,7 +18,7 @@ import {
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { MetricsService } from '@walnut-server/observability'
-import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
+import { AuthRoutes, ClientType } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient, walnutCachePrefix } from '../../helpers/api-client'
@@ -62,14 +62,13 @@ interface IAuthLogRow {
   identifier: string
   success: boolean
   client_type: string
-  realm: string
   device_id: string
   user_id: string | null
   user_name: string | null
   msg: string | null
 }
 
-const APP_REALM_USER_PREFIX = 'qr-q3'
+const QR_CONFIRMER_USER_PREFIX = 'qr-q3'
 
 function stateKeyOf(ticket: string): string {
   return getWalnutAdminCacheKey(
@@ -170,7 +169,7 @@ describe('Q3 · auth/qr 审计 / 限流 / 40109 / 指标 / canary（真实 HTTP 
         [web.deviceId, confirmer.deviceId],
       ])
 
-      await web.cleanupWalnutCacheKeys('AUTH:INTENT', seed8, APP_REALM_USER_PREFIX)
+      await web.cleanupWalnutCacheKeys('AUTH:INTENT', seed8, QR_CONFIRMER_USER_PREFIX)
       await app.close()
     }
 
@@ -275,7 +274,7 @@ describe('Q3 · auth/qr 审计 / 限流 / 40109 / 指标 / canary（真实 HTTP 
           SET on_new_login = $2,
               max_sessions = COALESCE($3, max_sessions),
               status = true
-        WHERE realm = 'admin' AND client_type = $1`,
+        WHERE client_type = $1`,
       ['admin-web', patch.onNewLogin, patch.maxSessions ?? null],
     )
     app.get(AuthClientPolicyService).invalidate()
@@ -287,14 +286,14 @@ describe('Q3 · auth/qr 审计 / 限流 / 40109 / 指标 / canary（真实 HTTP 
     await web.pgDataSource.query(
       `UPDATE auth_client_policy
           SET on_new_login = NULL, max_sessions = NULL, status = true
-        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+        WHERE client_type = 'admin-web'`,
     )
     app.get(AuthClientPolicyService).invalidate()
   }
 
   async function authLogsFor(intentRef: string): Promise<IAuthLogRow[]> {
     return web.pgDataSource.query<IAuthLogRow[]>(
-      `SELECT type, identifier, success, client_type, realm, device_id, user_id, user_name, msg
+      `SELECT type, identifier, success, client_type, device_id, user_id, user_name, msg
          FROM sys_log_auth
         WHERE type = 'qrcode' AND identifier = $1
         ORDER BY authenticated_at ASC`,
@@ -421,7 +420,6 @@ describe('Q3 · auth/qr 审计 / 限流 / 40109 / 指标 / canary（真实 HTTP 
       identifier: `qr:${intentRef}`,
       success: true,
       client_type: ClientType.ADMIN_WEB,
-      realm: Realm.ADMIN,
       device_id: web.deviceId,
       user_id: fixture.userId,
       user_name: null,
@@ -471,7 +469,6 @@ describe('Q3 · auth/qr 审计 / 限流 / 40109 / 指标 / canary（真实 HTTP 
     expect(failureRows[0]).toMatchObject({
       success: false,
       client_type: ClientType.ADMIN_WEB,
-      realm: Realm.ADMIN,
       device_id: web.deviceId,
     })
 

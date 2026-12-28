@@ -12,8 +12,8 @@ import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger'
 import {
   AuthFlow,
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorAuthLog,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
@@ -22,7 +22,7 @@ import {
   WalnutAdminGuardCapFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
+import { AuthRoutes, ClientType } from '@walnut/contract'
 import {
   AuthWechatBindDTO,
   AuthWechatLoginDTO,
@@ -34,7 +34,7 @@ import {
 } from './dto/wechat.dto'
 
 /**
- * 小程序微信登录 / 绑定（app realm）。
+ * 小程序微信登录 / 绑定。
  *
  * Guard 边界（计划 §3.1）：
  * - `/login`、`/phone`：JwtFree + SignFree + CapFree（登录前没有 AT / cookie / CAP）；
@@ -46,8 +46,8 @@ import {
 @Controller(AuthRoutes.WECHAT)
 @ApiTags('auth/wechat')
 @WalnutAdminDecoratorDataScopeSystemChannel()
-// K3.5：整个 controller 只服务 app realm 的小程序端（登录链与自助绑定同一条白名单）。
-@RequireRealm(Realm.APP)
+// K3.5：整个 controller 只服务小程序端（登录链与自助绑定同一条白名单）。
+@RequireAccess()
 @RequireClientType(ClientType.MINIAPP)
 export class WechatController {
   constructor(private readonly wechatAuthService: WechatAuthService) {}
@@ -64,10 +64,10 @@ export class WechatController {
   })
   @WalnutAdminDecoratorAuthLog(WalnutAdminConstDecoratorLogAuthType.WECHAT)
   @WalnutAdminDecoratorThrottle(WechatSettingService)
-  // K2 登录入口元数据：微信通道只服务 app realm 的小程序端。
-  @Public({ reason: 'WeChat miniapp login: anonymous app-realm entry (openid code exchange)' })
+  // K2 登录入口元数据：微信通道只服务小程序端。
+  @Public({ reason: 'WeChat miniapp login: anonymous miniapp entry (openid code exchange)' })
   @AuthFlow('login')
-  @RequireRealm('app')
+  @RequireAccess()
   @RequireClientType(ClientType.MINIAPP)
   async login(
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -96,9 +96,9 @@ export class WechatController {
   @WalnutAdminDecoratorAuthLog(WalnutAdminConstDecoratorLogAuthType.WECHAT)
   @WalnutAdminDecoratorThrottle(WechatSettingService)
   // K2 登录入口元数据（与 /login 同一条白名单）：手机号 quick-verify 也是 app 登录入口。
-  @Public({ reason: 'WeChat phone login: anonymous app-realm entry (phone quick-verify)' })
+  @Public({ reason: 'WeChat phone login: anonymous miniapp entry (phone quick-verify)' })
   @AuthFlow('login')
-  @RequireRealm('app')
+  @RequireAccess()
   @RequireClientType(ClientType.MINIAPP)
   async phone(
     @WalnutAdminDecoratorDeviceId() deviceId: string,

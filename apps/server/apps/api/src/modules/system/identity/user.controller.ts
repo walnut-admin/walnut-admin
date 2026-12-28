@@ -10,7 +10,7 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 
 import {
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminDecoratorVisitorDeny,
@@ -18,7 +18,6 @@ import {
 } from '@walnut-server/guards'
 import { SysUserCrudService } from '@walnut-server/identity'
 import {
-  Realm,
   SystemPermissions,
   SystemRoutes,
   WalnutAdminConstSecurityLevel,
@@ -76,7 +75,7 @@ const ADMIN_SENSITIVE_TARGET_OPTIONS = {
 
 @Controller(SystemRoutes.USER)
 @ApiTags('system/user')
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 export class SysUserController {
   constructor(
     private readonly userCrudService: SysUserCrudService,

@@ -164,7 +164,6 @@ describe('/internal/metrics 挂载契约', () => {
     const metrics = new MetricsService()
     new AuthMetricsService(metrics).recordLoginAttempt({
       method: 'opaque',
-      realm: 'admin',
       clientType: 'admin-web',
       success: true,
     })

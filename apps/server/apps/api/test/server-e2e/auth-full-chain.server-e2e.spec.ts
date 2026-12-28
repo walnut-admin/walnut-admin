@@ -12,7 +12,6 @@ import {
   DESKTOP_APPROVE_SIGN_CONTEXT,
   DESKTOP_SUMMARY_SIGN_CONTEXT,
   DESKTOP_SUMMARY_VERSION,
-  Realm,
   SystemEndpointRoutes,
 } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
@@ -28,13 +27,12 @@ import { createHarnessPgClient, createHarnessRedisClient } from './helpers/setup
 
 /**
  * 真实全链路矩阵（真实子进程 + 真实 TCP/HTTP + 真实 PG/Redis）：QR / 桌面设备密钥 /
- * 本机一键登录 / app realm OTP 与旧 app 口令通道移除断言。全部走真实 OPAQUE / OTP 登录与
+ * 本机一键登录 / 四端 OTP 与旧 app 口令通道移除断言。全部走真实 OPAQUE / OTP 登录与
  * 真实设备密钥签名，不手搓 JWT、不 mock 认证链；断言 HTTP status + body.code。
  *
  * 端点准入 40122 只在 `AUTH_ADMISSION_MODE=all` 下 enforce；其余链路在 observe 下同样
  * 可跑。设置项经 Policy Center API 切换并恢复快照（缓存经投影刷新），不污染同 run 其它 spec。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md
  */
 
 const identity = serverE2eIdentity()
@@ -351,7 +349,7 @@ async function acquireFreshCapCookie(): Promise<string> {
   return capPair
 }
 
-describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
+describe('auth 真实全链路矩阵（QR / device / 四端账号）', () => {
   let pg: Client
   let redis: RedisClientType
   let actor: FullChainActor
@@ -607,7 +605,7 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
     await trustDevice(desktop, actor.confirmerUserId)
     await desktop.refresh()
 
-    // app realm 用户：真实 OTP send → Redis 验证码 → verify（miniapp，无 cookie）
+    // 公共注册默认账号：真实 OTP send → Redis 验证码 → verify（miniapp，无 cookie）
     appSession = await loginAppUserWithOtp({
       identity,
       redis,
@@ -680,7 +678,6 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       expect(qrWeb.hasCookie(WalnutAdminConstCookieKeys.RT_JTI)).toBe(true)
 
       const claims = ServerE2eApiClient.decodeAccessToken(exchanged.accessToken ?? '')
-      expect(claims.realm).toBe('admin')
       expect(claims.ct).toBe(ClientType.ADMIN_WEB)
       expect(typeof claims.sid).toBe('string')
 
@@ -730,33 +727,23 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
     })
 
     it.skipIf(!IS_ALL)(
-      'app realm token 打 admin 目标票 scan / confirm → 40054（同域矩阵，票保持 PENDING）',
+      '任意账号（miniapp 会话）可 scan 中立票 → ATTACHED（不再按账号类别拒绝）',
       async () => {
         await clearIntentRateKeys()
         const created = expectOk(
           await qrWeb.anon('POST', AuthRoutes.QR_TICKET, {
             replace: true,
-            targetRealm: Realm.ADMIN,
           }),
-          'qr admin-target ticket',
+          'qr ticket',
         ).data as IQrTicketData
 
-        expectCode(
-          await appSession.client.signed('POST', AuthRoutes.QR_SCAN, { ticket: created.ticket }),
-          WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH,
-          'app realm scan',
-        )
-        expectCode(
-          await appSession.client.signed('POST', AuthRoutes.QR_CONFIRM, {
-            ticket: created.ticket,
-            decision: 'approve',
-          }),
-          WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH,
-          'app realm confirm',
-        )
+        const scanned = await appSession.client.signed('POST', AuthRoutes.QR_SCAN, {
+          ticket: created.ticket,
+        })
+        expect(miniAppCodeOf(scanned), 'miniapp session qr scan').toBe(20000)
 
         const current = await qrStatus(qrWeb, created.ticket!)
-        expect((current.body as Envelope<IQrStatusData>).data?.state).toBe('PENDING')
+        expect((current.body as Envelope<IQrStatusData>).data?.state).toBe('ATTACHED')
 
         expectOk(
           await qrWeb.anon('POST', AuthRoutes.QR_CANCEL, { ticket: created.ticket! }),
@@ -1048,7 +1035,6 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       expect(intentWeb.hasCookie(WalnutAdminConstCookieKeys.RT_JTI)).toBe(true)
 
       const claims = ServerE2eApiClient.decodeAccessToken(claimed.accessToken ?? '')
-      expect(claims.realm).toBe('admin')
       expect(claims.ct).toBe(ClientType.ADMIN_WEB)
 
       // 重复 claim：票已 CONSUMED → 40062
@@ -1203,10 +1189,10 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
   })
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // app realm（miniapp OTP）+ 密码交叉断言
+  // 默认账号（miniapp OTP）+ 密码交叉断言
   // ═══════════════════════════════════════════════════════════════════════════
 
-  describe('app realm（真实 OTP 登录 / 跨 realm / refresh 一致性）', () => {
+  describe('默认账号（真实 OTP 登录 / 跨端一致性 / refresh 一致性）', () => {
     it('miniapp OTP 登录：/auth/permissions、/system/user/me/profile → 20000', async () => {
       const permissions = await appSession.client.signed('GET', '/auth/permissions')
       expect(miniAppCodeOf(permissions)).toBe(20000)
@@ -1217,11 +1203,11 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
     })
 
     it.skipIf(!IS_ALL)(
-      'app AT 打 admin 端点 /system/user/list → 40122（端点 realm metadata）',
+      '默认账号 AT 无权限打管理端点 /system/user/list → 40105（权限点默认拒绝）',
       async () => {
         expectCode(
           await appSession.client.signed('POST', '/system/user/list', {}),
-          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
           'app AT user list',
         )
       },
@@ -1244,8 +1230,8 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       )
     })
 
-    it('app 用户标识走 admin-web OTP → 20000（app 会话；不新建用户）', async () => {
-      // app×admin-web 策略行启用：app 账号可在 Web 载体完成 OTP 登录。
+    it('普通用户标识走 admin-web OTP → 20000（任意账号可登录 Web 载体；不新建用户）', async () => {
+      // admin-web 策略行启用 OTP：同一账号可在 Web 载体完成 OTP 登录。
       const usersBefore = (await pg.query<{ c: number }>('SELECT count(*)::int AS c FROM sys_user'))
         .rows
 

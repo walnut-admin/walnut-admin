@@ -114,11 +114,11 @@ export async function registerRootUserFixture(
 
   const userId = newUser.id
 
-  // root 角色（COMBINE 首角色短路）+ MFA setup（mfa.guard 看登录时固化的 AT payload）。
+  // root 角色（is_super 全量权限 + 越过显式角色名门）+ MFA setup（mfa.guard 看登录时固化的 AT payload）。
   // seed 已有 root 行时**复用但不拥有**（rootRoleCreated=false）：只清理本 fixture 自建行。
   const insertedRoleRows: Array<{ id: string }> = await pgDataSource.query(
-    `INSERT INTO sys_role (role_name, realm) VALUES ($1, 'admin')
-     ON CONFLICT (realm, role_name) DO NOTHING
+    `INSERT INTO sys_role (role_name, is_super, is_protected, require_mfa) VALUES ($1, true, true, true)
+     ON CONFLICT (role_name) DO NOTHING
      RETURNING id`,
     [Role.ROOT],
   )
@@ -126,7 +126,7 @@ export async function registerRootUserFixture(
   const rootRoleCreated = roleId !== undefined
   if (roleId === undefined) {
     const roleRows: Array<{ id: string }> = await pgDataSource.query(
-      `SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin' LIMIT 1`,
+      `SELECT id FROM sys_role WHERE role_name = $1 LIMIT 1`,
       [Role.ROOT],
     )
     roleId = roleRows[0]?.id
@@ -138,9 +138,9 @@ export async function registerRootUserFixture(
     userId,
     roleId,
   ])
-  // 短路判据是 roleNames[0] === 'root'（COMBINE 模式取 roles_list 首位）——
-  // finishRegister 已经挂了 visitor 兜底 junction 且排在前，只留 root 并把 current_role_id
-  // 一并对齐，AT payload 才是 { roleMode: 'combinable', roleNames: ['root'] }
+  // 只保留 root junction（finishRegister 会挂 visitor 兜底 junction 且排在前）并把
+  // current_role_id 一并对齐，AT payload 才是 { roleMode: 'combinable', roleNames: ['root'] }，
+  // 实时鉴权由 root 的 is_super 属性放行。
   await pgDataSource.query('DELETE FROM sys_user_role WHERE user_id = $1 AND role_id <> $2', [
     userId,
     roleId,

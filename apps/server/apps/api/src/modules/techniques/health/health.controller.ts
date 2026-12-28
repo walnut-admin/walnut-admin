@@ -9,11 +9,11 @@ import {
 } from '@nestjs/terminus'
 import { WalnutAdminConstDecoratorRoleMode } from '@walnut-server/const/decorator/role'
 import {
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorHasRole,
 } from '@walnut-server/guards'
-import { AppPermissions, AppRoutes, Realm, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
 import { AppTechHealthProbeService } from './health.probe.service'
 import { AppTechHealthCheckOkResponse } from './health.swagger'
 
@@ -28,7 +28,7 @@ export function getDiskHealthCheckPath(platform: NodeJS.Platform = process.platf
 
 @Controller(AppRoutes.HEALTH)
 @ApiTags('app/health')
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 @WalnutAdminDecoratorHasRole([Role.ROOT, Role.DEVELOPER], WalnutAdminConstDecoratorRoleMode.OR)
 export class AppTechHealthController {
   constructor(

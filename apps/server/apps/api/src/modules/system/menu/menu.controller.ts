@@ -8,10 +8,11 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { WalnutAdminDecoratorQueryDeleteCascade } from '@walnut-server/decorators/query'
 
+import { WalnutAdminConstDecoratorPermissionMode } from '@walnut-server/const/decorator/permissions'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 
 import {
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminDecoratorVisitorDeny,
@@ -32,7 +33,7 @@ import {
   SysMenuDTOUpdateResponse,
   SysMenuService,
 } from '@walnut-server/system'
-import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const {
@@ -58,13 +59,22 @@ const {
  */
 @Controller(SystemRoutes.MENU)
 @ApiTags('system/menu')
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 export class SysMenuController {
   constructor(private readonly menuService: SysMenuService) {}
 
   // need to put this in front
   @Get('tree')
   @HttpCode(HttpStatus.OK)
+  @WalnutAdminDecoratorHasPermission(
+    [
+      SystemPermissions.MENU.LIST,
+      SystemPermissions.MENU.UPDATE,
+      SystemPermissions.ROLE.LIST,
+      SystemPermissions.ROLE.UPDATE,
+    ],
+    WalnutAdminConstDecoratorPermissionMode.OR,
+  )
   @ApiWalnutOkResponse({
     description: 'return full menu tree and tree without type element',
     // 响应真身是 SysMenuDTOTreeResponse（fullTree / treeWithoutTypeElement /
@@ -72,9 +82,6 @@ export class SysMenuController {
     // codegen 一期修正（响应 DTO 三字段补齐 ApiProperty 后可完整反射）
     DTO: SysMenuDTOTreeResponse,
   })
-  // 菜单树含全量菜单行与 permission 权限串 —— visitor 显式拒绝。不挂 system:menu:* 的原因：tree 是菜单管理/角色授权视图的数据源（useMenuTree），
-  // 普通非 root 用户可能被授予菜单管理权；permission guard 的 visitor 白名单又恰好
-  // 放行 :list/:read，挡不住 visitor。导航数据走 /auth/permissions，不受本守卫影响。
   @WalnutAdminDecoratorVisitorDeny()
   async getTree() {
     const res = await this.menuService.getMenuTreeAndTreeWithoutTypeElement()
@@ -84,13 +91,10 @@ export class SysMenuController {
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.CREATE)
   @WalnutAdminDecoratorCreate()
-  async create(
-    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
-    @Body() payload: SysMenuDTOCreateRequest,
-  ) {
+  async create(@Body() payload: SysMenuDTOCreateRequest) {
     return plainToInstance(
       SysMenuDTOCreateResponse,
-      assembleSysMenu(await this.menuService.create(payload, user)),
+      assembleSysMenu(await this.menuService.create(payload)),
     )
   }
 
@@ -103,13 +107,12 @@ export class SysMenuController {
   @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
-    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorParamUuid() id: string,
     @Body() payload: SysMenuDTOUpdateRequest,
   ) {
     return plainToInstance(
       SysMenuDTOUpdateResponse,
-      assembleSysMenu(await this.menuService.update(id, payload, user)),
+      assembleSysMenu(await this.menuService.update(id, payload)),
     )
   }
 
@@ -135,7 +138,7 @@ export class SysMenuController {
   ) {
     return plainToInstance(
       SysMenuDTODeleteResponse,
-      assembleSysMenu(await this.menuService.delete(id, user.userId, cascade, ctx.em, user)),
+      assembleSysMenu(await this.menuService.delete(id, user.userId, cascade, ctx.em)),
     )
   }
 

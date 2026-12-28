@@ -11,8 +11,8 @@ import { scanAuthorizationMatrix } from '../api/auth/authorization-matrix.scan'
  *
  * 判据：每个 contract / controller 权限点有 `sys_menu` 行或显式豁免；`sys_menu` 权限
  * 有内置角色授权或 root-only / visitor-derived 登记；角色/菜单/junction 无重复、悬空、
- * 跨 realm；自助权限授予内置非 visitor 角色（app-user 最小 app realm 自助）；visitor
- * 显式授权仅只读；root 不写 junction。细则见各 `it` 失败信息。
+ * 悬空；全局唯一（角色名 / 菜单名 / 权限码）；自助权限授予内置非 visitor 角色（app-user
+ * 最小自助）；visitor 显式授权仅只读；root 不写 junction。细则见各 `it` 失败信息。
  */
 
 interface ISeedMenuRow {
@@ -23,7 +23,6 @@ interface ISeedMenuRow {
   path: string | null
   component: string | null
   title: string | null
-  realm: string
   status: boolean
   permission: string | null
 }
@@ -31,8 +30,12 @@ interface ISeedMenuRow {
 interface ISeedRoleRow {
   id: string
   role_name: string
-  realm: string
   status: boolean
+  data_scope: number
+  is_super: boolean
+  is_read_only: boolean
+  require_mfa: boolean
+  is_protected: boolean
 }
 
 interface ISeedRoleMenuRow {
@@ -67,7 +70,7 @@ const BUILT_IN_ROLES = {
 } as const
 
 /**
- * admin / developer 的内置自助权限点；偏好写入与 OPAQUE 改密是双 realm 认证自助，
+ * admin / developer 的内置自助权限点；偏好写入与 OPAQUE 改密是认证自助，
  * 不挂权限点，不在菜单 / 角色授权内。
  */
 const SELF_SERVICE_ADMIN_PERMISSIONS = [
@@ -162,7 +165,6 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
     expect(menus.length).toBeGreaterThan(100)
     expect(roles.length).toBeGreaterThan(0)
     expect(roleMenus.length).toBeGreaterThan(0)
-    expect(new Set(menus.map((menu) => menu.realm))).toEqual(new Set(['admin', 'app']))
   })
 
   it('每个 contract 权限点都有 sys_menu 行，或显式登记了豁免', () => {
@@ -216,7 +218,7 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
     ).toEqual([])
   })
 
-  it('sys_menu.permission ⊆ contract 全集，且同一 realm 不重复登记同一权限串', () => {
+  it('sys_menu.permission ⊆ contract 全集，且权限串 / 菜单名全局唯一', () => {
     const contractSet = new Set(CONTRACT_PERMISSIONS)
     const dead = menus
       .filter(
@@ -225,25 +227,25 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
           menu.permission !== '' &&
           !contractSet.has(menu.permission),
       )
-      .map((menu) => `${menu.realm}:${menu.permission}（${menu.id}）`)
+      .map((menu) => `${menu.permission}（${menu.id}）`)
     expect(dead, 'seed 出现 contract 之外的死权限').toEqual([])
 
-    for (const realm of ['admin', 'app'] as const) {
-      const seen = new Map<string, string[]>()
-      for (const menu of menus.filter(
-        (row) => row.realm === realm && typeof row.permission === 'string' && row.permission !== '',
-      )) {
-        const ids = seen.get(menu.permission!) ?? []
-        ids.push(menu.id)
-        seen.set(menu.permission!, ids)
-      }
-      const duplicated = [...seen.entries()]
-        .filter(([, ids]) => ids.length > 1)
-        .map(([permission, ids]) => `${realm}:${permission} -> ${ids.join(',')}`)
-      expect(duplicated, `同一 realm 内同一权限串只能有一根菜单行（跨 realm 可各有一根）`).toEqual(
-        [],
-      )
-    }
+    const permissionDuplicates = menus
+      .filter((row) => typeof row.permission === 'string' && row.permission !== '')
+      .map((row) => row.permission!)
+      .filter((value, index, all) => all.indexOf(value) !== index)
+      .sort()
+    expect(
+      permissionDuplicates,
+      '同一权限串只能有一根菜单行（全局唯一索引 uq_menu_permission）',
+    ).toEqual([])
+
+    const nameDuplicates = menus
+      .filter((row) => typeof row.name === 'string' && row.name !== '')
+      .map((row) => row.name!)
+      .filter((value, index, all) => all.indexOf(value) !== index)
+      .sort()
+    expect(nameDuplicates, '同一菜单名只能有一行（全局唯一索引 uq_menu_name）').toEqual([])
   })
 
   it('每个 sys_menu 权限点都被内置角色授权覆盖，或显式登记为 root-only / visitor-derived', () => {
@@ -283,7 +285,7 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
     }
   })
 
-  it('引用完整：无重复 id / 无重复授权行 / 无悬空引用 / 无跨 realm 授权', () => {
+  it('引用完整：无重复 id / 无重复授权行 / 无悬空引用 / 角色名全局唯一', () => {
     const menuIds = menus.map((menu) => menu.id)
     expect(new Set(menuIds).size, 'sys_menu.id 重复').toBe(menuIds.length)
     expect(
@@ -297,6 +299,10 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
       roleIds.every((id) => UUID_RE.test(id)),
       'sys_role.id 必须是 uuid',
     ).toBe(true)
+    const roleNames = roles.map((role) => role.role_name)
+    expect(new Set(roleNames).size, 'sys_role.role_name 重复（uq_role_name）').toBe(
+      roleNames.length,
+    )
 
     const builtIn = Object.values(BUILT_IN_ROLES)
     for (const roleName of builtIn) {
@@ -307,7 +313,6 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
 
     const seen = new Set<string>()
     const dangling: string[] = []
-    const crossRealm: string[] = []
     const disabledMenuGrants: string[] = []
     for (const row of roleMenus) {
       const key = `${row.role_id}:${row.menu_id}`
@@ -319,19 +324,39 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
       if (role === undefined) dangling.push(`role_id=${row.role_id}`)
       if (menu === undefined) dangling.push(`menu_id=${row.menu_id}`)
       if (role !== undefined && menu !== undefined) {
-        if ((role.realm ?? 'admin') !== (menu.realm ?? 'admin')) {
-          crossRealm.push(
-            `${role.role_name}(${role.realm}) -> ${menu.permission ?? menu.name ?? menu.id}(${menu.realm})`,
-          )
-        }
         if (!menu.status) {
           disabledMenuGrants.push(`${role.role_name} -> ${menu.permission ?? menu.name ?? menu.id}`)
         }
       }
     }
     expect(dangling, 'sys_role_menu 指向不存在的角色 / 菜单').toEqual([])
-    expect(crossRealm, 'sys_role_menu 出现跨 realm 授权').toEqual([])
     expect(disabledMenuGrants, 'sys_role_menu 不应授权停用菜单').toEqual([])
+  })
+
+  it('内置角色显式安全属性（is_super / is_read_only / require_mfa / is_protected）', () => {
+    const expected: Record<
+      string,
+      Pick<ISeedRoleRow, 'is_super' | 'is_read_only' | 'require_mfa' | 'is_protected'>
+    > = {
+      root: { is_super: true, is_read_only: false, require_mfa: true, is_protected: true },
+      developer: { is_super: false, is_read_only: false, require_mfa: true, is_protected: true },
+      admin: { is_super: false, is_read_only: false, require_mfa: true, is_protected: false },
+      visitor: { is_super: false, is_read_only: true, require_mfa: true, is_protected: false },
+      'test-home': { is_super: false, is_read_only: false, require_mfa: true, is_protected: false },
+      'test-dashboard': {
+        is_super: false,
+        is_read_only: false,
+        require_mfa: true,
+        is_protected: false,
+      },
+      'app-user': { is_super: false, is_read_only: false, require_mfa: false, is_protected: false },
+    }
+
+    for (const [roleName, flags] of Object.entries(expected)) {
+      const role = roles.find((row) => row.role_name === roleName)
+      expect(role, `缺少内置角色 ${roleName}`).toBeDefined()
+      expect(role, roleName).toMatchObject(flags)
+    }
   })
 
   it('自助权限：admin / developer 具备 profile / MFA / 本人设备；app-user 具备最小自助 + shared 能力', () => {
@@ -343,12 +368,10 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
       expect(missing, `${roleName} 缺自助权限`).toEqual([])
     }
 
-    const appUserRole = roles.find((role) => role.role_name === BUILT_IN_ROLES.appUser)
-    expect(appUserRole?.realm).toBe('app')
     const appUserGrants = roleMenuIdsByRoleName(BUILT_IN_ROLES.appUser)
-    // Round17 应用端开放：最小自助（默认自助页菜单 + updateProfile）之外，app-user 还默认持有
-    // 共享能力（area children/feedback、vendor keys、STS；STS 对 app realm 自动收窄到 u/<userId>/）。
-    // 新增 app-user 授权必须同步改这里 + shared-realm-contract.drift.spec.ts。
+    // 公共自助注册默认角色：最小自助（默认自助页菜单 + updateProfile）之外，app-user 还默认
+    // 持有共享能力（area children/feedback、vendor keys、STS；STS 自动收窄到本人前缀 u/<userId>/）。
+    // 新增 app-user 授权必须同步改这里 + shared-capability-contract.drift.spec.ts。
     expect(
       appUserGrants.size,
       'app-user 应拿最小自助集合 + 4 个 shared 权限（共 6 条 junction）',
@@ -356,12 +379,8 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
 
     const appUserGrantedMenu = [...appUserGrants].map((menuId) => menuById.get(menuId))
     expect(
-      new Set(appUserGrantedMenu.map((menu) => menu?.realm)),
-      'app-user 的授权必须全在 app realm',
-    ).toEqual(new Set(['app']))
-    expect(
       appUserGrantedMenu.filter((menu) => menu?.type === 'menu').map((menu) => menu?.name),
-      'app-user 必须有权进入 app realm 默认自助页',
+      'app-user 必须有权进入默认自助页',
     ).toEqual(['AppSelfService'])
     expect(
       appUserGrantedMenu
@@ -380,7 +399,7 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
     )
   })
 
-  it('visitor 显式授权（若有）只能是只读白名单；root 不写 junction（守卫短路）', () => {
+  it('visitor 显式授权（若有）只能是只读白名单；root 不写 junction（is_super 短路）', () => {
     const visitorGrants = [...grantedPermissionsByRole(BUILT_IN_ROLES.visitor)]
     const writeLike = visitorGrants.filter(
       (permission) => !isWalnutAdminVisitorReadOnlyPermission(permission),
@@ -389,7 +408,7 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
 
     expect(
       roleMenuIdsByRoleName(BUILT_IN_ROLES.root).size,
-      'root 依赖 permission guard / 全量菜单短路，不应写 sys_role_menu（挂了反而和 findAllRootMenus 重复）',
+      'root 依赖 is_super 全量权限短路，不应写 sys_role_menu',
     ).toBe(0)
   })
 })

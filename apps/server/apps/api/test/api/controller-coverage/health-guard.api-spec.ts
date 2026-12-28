@@ -66,12 +66,12 @@ describe('Round12 controller coverage：app/health 守卫/权限拒绝（真实 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `health-guard-${seed8}`)
 
     const roles: Array<{ id: string; role_name: string }> = await api.pgDataSource.query(
-      "SELECT id, role_name FROM sys_role WHERE realm = 'admin' AND role_name IN ('root', 'admin')",
+      "SELECT id, role_name FROM sys_role WHERE role_name IN ('root', 'admin')",
     )
     rootRoleId = roles.find((row) => row.role_name === 'root')?.id ?? ''
     adminRoleId = roles.find((row) => row.role_name === 'admin')?.id ?? ''
-    expect(rootRoleId, 'seed must provide admin-realm root role').not.toBe('')
-    expect(adminRoleId, 'seed must provide admin-realm admin role').not.toBe('')
+    expect(rootRoleId, 'seed must provide root role').not.toBe('')
+    expect(adminRoleId, 'seed must provide admin role').not.toBe('')
 
     // 降到种子 admin 角色（无 root/developer）后重新走真实 OPAQUE 登录。
     await setRolesWhileLoggedOut(adminRoleId)

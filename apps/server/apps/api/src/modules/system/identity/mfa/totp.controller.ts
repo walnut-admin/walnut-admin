@@ -26,8 +26,8 @@ import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  AuthenticatedOnly,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorThrottle,
@@ -55,7 +55,7 @@ import {
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
 } from '@walnut-server/security'
-import { ClientType, Realm, SystemRoutes, VERIFY_CODE_LENGTH } from '@walnut/contract'
+import { ClientType, SystemRoutes, VERIFY_CODE_LENGTH } from '@walnut/contract'
 
 /** TOTP 是 6 位纯数字，其余长度/字符按备用码尝试计（与服务内先 TOTP 后备用码回落同口径） */
 function resolveMfaVerifyFactor(code: string | undefined): IWalnutAdminAuthAuditFactor {
@@ -66,13 +66,13 @@ function resolveMfaVerifyFactor(code: string | undefined): IWalnutAdminAuthAudit
 }
 
 // generate/bind/verify/unbind/status/备用码重生成全部是登录态本人自助流程
-// （MFAFree / LockFree）：只按 token userId 限定自己，不挂管理权限点、不按 realm 分叉。
+// （MFAFree / LockFree）：只按 token userId 限定自己，不挂管理权限点、不按载体分叉。
 // 旧 secret/二维码永不重显（历史权限常量已随 C3 删除）。写操作统一 VisitorDeny（visitor 只读）。
 @Controller(SystemRoutes.USER_MFA_TOTP)
 @ApiTags('system/user/mfa/totp')
-// 双域可登（只表达「哪些账号域可访问」）：admin / app 账号均可管理自己的 TOTP 因子；
-// 端点只按 token userId 限定自身，不承载管理面操作，也不再按 realm 选择授权模型。
-@RequireRealm(Realm.ADMIN, Realm.APP)
+// 本人自助：任何已认证账号均可管理自己的 TOTP 因子；
+// 端点只按 token userId 限定自身，不承载管理面操作，也不再按载体选择授权模型。
+@AuthenticatedOnly()
 // K7c：miniapp / mobile-app 会话走同一条 TOTP 第二因子通道（显式收窄）。
 @RequireClientType(
   ClientType.ADMIN_WEB,
@@ -151,7 +151,6 @@ export class SysUserMfaTotpController {
       type: WalnutAdminAuthAuditEvent.MFA_CREDENTIAL_BIND,
       outcome: 'success',
       userId: user.userId,
-      realm: user.realm ?? null,
       clientType: user.ct ?? null,
       deviceId: deviceId === '' ? null : deviceId,
       sessionId: user.sid ?? null,
@@ -192,7 +191,6 @@ export class SysUserMfaTotpController {
       type: WalnutAdminAuthAuditEvent.MFA_CREDENTIAL_UNBIND,
       outcome: 'success',
       userId: user.userId,
-      realm: user.realm ?? null,
       clientType: user.ct ?? null,
       deviceId: deviceId === '' ? null : deviceId,
       sessionId: user.sid ?? null,
@@ -220,12 +218,11 @@ export class SysUserMfaTotpController {
     @Req() req: IWalnutAdminExpressRequest,
     @Body() dto: SysUserMfaDeviceVerifyTotpDTO,
   ) {
-    // 端上下文由 RealmGuard 判定；是否回 jti 只看 RT 行 client_type。
+    // 端上下文由 AdmissionGuard 判定；是否回 jti 只看 RT 行 client_type。
 
     // B7b 归一：mfa 表写腿迁 PG —— 双句柄收成单 em
     // revoke-and-insert：verify 轮换 RT —— 新 jti 回种 cookie，
     // 否则客户端旧 jti 已撤销、下次 refresh 必 40102
-    const metricRealm = req.auth?.subject?.realm ?? user.realm ?? 'unknown'
     const metricClientType = req.auth?.subject?.clientType ?? user.ct ?? 'unknown'
     const factor = resolveMfaVerifyFactor(dto?.code)
 
@@ -234,7 +231,6 @@ export class SysUserMfaTotpController {
       verification = await this.userMfaTotpService.verifyTotp(jti, deviceId, user, dto, ctx.em)
     } catch (error) {
       this.authMetrics?.recordMfaVerify({
-        realm: metricRealm,
         clientType: metricClientType,
         factor,
         success: false,
@@ -244,7 +240,6 @@ export class SysUserMfaTotpController {
         type: WalnutAdminAuthAuditEvent.MFA_VERIFY,
         outcome: 'failure',
         userId: user.userId,
-        realm: user.realm ?? null,
         clientType: user.ct ?? null,
         deviceId: deviceId === '' ? null : deviceId,
         sessionId: user.sid ?? null,
@@ -256,7 +251,6 @@ export class SysUserMfaTotpController {
     }
 
     this.authMetrics?.recordMfaVerify({
-      realm: metricRealm,
       clientType: metricClientType,
       factor,
       success: true,
@@ -307,7 +301,6 @@ export class SysUserMfaTotpController {
       type: WalnutAdminAuthAuditEvent.MFA_BACKUP_CODES_REGENERATE,
       outcome: 'success',
       userId: user.userId,
-      realm: user.realm ?? null,
       clientType: user.ct ?? null,
       deviceId: deviceId === '' ? null : deviceId,
       sessionId: user.sid ?? null,
@@ -319,7 +312,7 @@ export class SysUserMfaTotpController {
   }
 
   // 双域统一本人自助：已登录 + VisitorDeny + account_critical 敏感二次验证 +
-  // 服务层因子变更策略（assertCanManageFactors）；不再挂管理权限点、不再按 realm 分叉
+  // 服务层因子变更策略（assertCanManageFactors）；不再挂管理权限点、不再按载体分叉
   // （旧 SysUserMfaTotpStatusGuard 已随 Round17 退役）。
   @Put('status')
   @HttpCode(HttpStatus.OK)

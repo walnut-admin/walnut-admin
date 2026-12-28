@@ -26,7 +26,7 @@ import {
 @Controller(SystemRoutes.USER_ME)
 @ApiTags('system/user/me')
 // B2：profile / mfa-status / role switch / roleMode switch 都是当前 userId 自助；
-// app realm（miniapp / mobile-app）登录后必须可用，服务层一律按 user.userId 限定。
+// miniapp / mobile-app 登录后必须可用，服务层一律按 user.userId 限定。
 @AuthenticatedOnly()
 export class SysUserMeController {
   constructor(
@@ -173,7 +173,6 @@ export class SysUserMeController {
       outcome: input.outcome,
       userId: input.user.userId,
       actorId: input.user.userId,
-      realm: input.user.realm ?? null,
       clientType: input.user.ct ?? null,
       sessionId: input.user.sid ?? null,
       reason: input.type,

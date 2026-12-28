@@ -11,8 +11,8 @@ import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.
 
 import {
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorCache,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminGuardCapFree,
@@ -33,7 +33,7 @@ import {
   SysLangDTOUpdateResponse,
   SysLangService,
 } from '@walnut-server/system'
-import { ClientType, Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { ClientType, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const {
@@ -62,21 +62,21 @@ export class SysLangController {
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LANG.CREATE)
   @WalnutAdminDecoratorCreate()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async create(@Body() payload: SysLangDTOCreateRequest) {
     return plainToInstance(SysLangDTOCreateResponse, await this.langService.create(payload))
   }
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LANG.READ)
   @WalnutAdminDecoratorRead()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(SysLangDTOReadResponse, await this.langService.read(id))
   }
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LANG.UPDATE)
   @WalnutAdminDecoratorUpdate()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async update(
     @WalnutAdminDecoratorParamUuid() id: string,
     @Body() payload: SysLangDTOUpdateRequest,
@@ -86,7 +86,7 @@ export class SysLangController {
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LANG.LIST)
   @WalnutAdminDecoratorList()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async list(@Body() payload: SysLangDTOListRequest) {
     return plainToInstance(SysLangDTOListResponse, await this.langService.list(payload))
   }

@@ -228,21 +228,21 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
     const userShared = app.get(SysUserSharedService)
     const tokenService = app.get(AppTokenService)
 
-    // 1. 造**真实** miniapp 会话 + RT 行（admin realm 合法原生端；登录链目前
+    // 1. 造**真实** miniapp 会话 + RT 行（合法原生端；登录链目前
     // 只有 admin-web HTTP 入口，此前用 service 层接缝生成；不再用「admin-web 行 +
     // 自报 miniapp」的观察模式）。
     const { sessionId: nativeSid, authSessionKey } = await authSessionService.createAuthSession(
       fixture.userId,
       api.deviceId,
       undefined,
-      { realm: 'admin', clientType: 'miniapp' },
+      { clientType: 'miniapp' },
     )
     const parentJti = await refreshShared.generateRefreshToken(
       fixture.userId,
       api.deviceId,
       nativeSid,
       undefined,
-      { clientType: 'miniapp', realm: 'admin' },
+      { clientType: 'miniapp' },
     )
 
     // 设备握手材料复用 api 客户端（同一 deviceId）。v3-only 下请求签要求 sk1；本用例的
@@ -700,7 +700,7 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
       }),
     })
 
-    // 共享 OTP 入口不再自动建 admin 账号；这里预置一个 admin realm 的 visitor 用户，
+    // 共享 OTP 入口不再按旧账号类别自动区分；这里预置一个普通 visitor 用户，
     // 保留「同一码第二次使用 → 40000 / visitor 访问 /auth/keys → 40105」的回归断言。
     const identityShared = app.get(SysUserIdentitySharedService)
     const userShared = app.get(SysUserSharedService)
@@ -766,7 +766,7 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
   })
 
   it('B2 otp-app-entry-before-consume：miniapp OTP verify（无码）→ 40000，且不建 user/identity', async () => {
-    // B2 起 /auth/otp/{send,verify} 对 miniapp / mobile-app 放行（app realm 入口）；
+    // B2 起 /auth/otp/{send,verify} 对四端放行（统一登录入口）；
     // 入口仍先于 OtpStrategy 的验码 / validateIdentity —— 无码请求不会建号。
     const identifier = `p1-otp-gate-${seed8}@example.com`
 

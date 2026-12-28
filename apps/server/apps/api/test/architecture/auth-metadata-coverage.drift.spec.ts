@@ -17,7 +17,7 @@ import {
 /**
  * K3.5 准入元数据覆盖门禁（硬失败）：扫描 apps/api/src + libs 的 @Controller / @WebSocketGateway；
  * CRUD / 类级 Public / @Sse / socket 消息 handler 都进清单；每个 handler 恰好一个类别
- * （Public / AuthenticatedOnly / RequireRealm），Public 必须有 reason；entry 账本 diff=0；
+ * （Public / AuthenticatedOnly / RequireAccess），Public 必须有 reason；entry 账本 diff=0；
  * 豁免表悬空 / 重复 / 过期 / 冗余即红。判据见 auth-kernel-refactor-plan K3.5。
  */
 
@@ -50,11 +50,11 @@ function hasMetadataException(handler: string): boolean {
   return entry !== undefined && isValidEntry(entry)
 }
 
-/** 非 Public handler 的类别数量（realm / AuthenticatedOnly 只能二选一） */
+/** 非 Public handler 的类别数量（RequireAccess / AuthenticatedOnly 只能二选一） */
 function admissionCategories(handler: (typeof handlers)[number]): string[] {
   if (handler.isPublic) return ['public']
   const categories: string[] = []
-  if (handler.realms.length > 0) categories.push('realm')
+  if (handler.access) categories.push('access')
   if (handler.authenticatedOnly) categories.push('authenticated-only')
   return categories
 }
@@ -86,7 +86,7 @@ const authenticatedOnlyStale = AUTHENTICATED_ONLY_LEDGER.filter(
   (item) => byHandler.get(item.handler)?.authenticatedOnly !== true,
 )
 
-// 管理面（system / app-domain / app 组合根）不得用 AuthenticatedOnly 绕过 realm 声明。
+// 管理面（system / app-domain / app 组合根）不得用 AuthenticatedOnly 绕过准入声明。
 const MANAGEMENT_PATH_PREFIXES = [
   'apps/api/src/modules/system/',
   'apps/api/src/app/',
@@ -95,12 +95,17 @@ const MANAGEMENT_PATH_PREFIXES = [
 /**
  * 管理面路径下允许 `@AuthenticatedOnly` 的**自助 controller 白名单**（逐类登记，不是路径豁免）。
  * `SysUserMeController` 的 profile / mfa-status / role switch / roleMode switch 都是当前
- * userId 自助操作，app realm（miniapp / mobile-app）登录后必须可用（B2）；每个 handler 仍必须
+ * userId 自助操作，四端登录后都必须可用；每个 handler 仍必须
  * 在 authenticated-only 账本登记。新增自助类必须同时改这里 + 账本，不允许放宽整段路径。
  */
 const MANAGEMENT_SELF_SERVICE_CONTROLLERS = new Set([
   'SysUserMeController',
   'SysUserPreferenceController',
+  'SysUserIdentityController',
+  'SysUserMfaTotpController',
+  'SysUserMfaWebauthnController',
+  'SysUserLockController',
+  'AppSettingController',
 ])
 const authenticatedOnlyOnManagement = authenticatedOnlyHandlers.filter(
   (handler) =>
@@ -133,7 +138,7 @@ const staleMetadataExceptions = AUTH_METADATA_EXCEPTIONS.filter((entry) => {
 
 const socketsWithoutAdmission = gateways.filter(
   (gateway) =>
-    gateway.realms.length === 0 &&
+    !gateway.access &&
     gateway.clientTypes.length === 0 &&
     !gateway.authenticatedOnly &&
     gateway.messageHandlers.some((handler) => admissionCategories(handler).length !== 1),
@@ -142,7 +147,7 @@ const socketsWithoutAdmission = gateways.filter(
 const wsHandlers = handlers.filter((handler) => handler.entryKind === 'ws')
 
 /**
- * Public + @RequireClientType 但**不是 login entry** 的端点：RealmGuard entry 只认
+ * Public + @RequireClientType 但**不是 login entry** 的端点：AdmissionGuard entry 只认
  * `@AuthFlow('login')`，没有它（或只有 `@AuthFlow('refresh')`）时 clientType 白名单
  * 不参与运行期准入，等于纸面声明。必须逐条登记为非入口
  * （`AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS`）或补 `@AuthFlow('login')`。
@@ -195,7 +200,7 @@ describe('k3.5 · 准入元数据覆盖（硬失败）', () => {
     expect(new Set(handlers.map((handler) => handler.controller)).size).toBeGreaterThan(45)
     expect(handlers.some((handler) => handler.isPublic)).toBe(true)
     expect(handlers.some((handler) => !handler.isPublic)).toBe(true)
-    expect(handlers.some((handler) => handler.realms.length > 0)).toBe(true)
+    expect(handlers.some((handler) => handler.access)).toBe(true)
     expect(handlers.some((handler) => handler.authenticatedOnly)).toBe(true)
     expect(handlers.some((handler) => handler.entryKind === 'sse')).toBe(true)
     expect(gateways.length).toBeGreaterThan(0)
@@ -205,9 +210,11 @@ describe('k3.5 · 准入元数据覆盖（硬失败）', () => {
 import { Controller, WebSocketGateway } from '@nestjs/common'
 import { SubscribeMessage } from '@nestjs/websockets'
 import { WalnutAdminDecoratorList } from '@walnut-server/crud'
+import { RequireAccess } from '@walnut-server/guards'
 
 @Controller('fixture')
 export class FixtureController {
+  @RequireAccess()
   @WalnutAdminDecoratorList()
   list() {}
 }
@@ -225,6 +232,7 @@ export class FixtureGateway {
     ).toMatchObject({
       method: 'POST',
       route: '/fixture/list',
+      access: true,
     })
     expect(fixture.gateways).toHaveLength(1)
     expect(fixture.gateways[0]?.messageHandlers.map((handler) => handler.handler)).toEqual([
@@ -246,8 +254,11 @@ export class FixtureGateway {
     expect(byHandler.get('OAuthGiteeController.sse')).toMatchObject({ entryKind: 'sse' })
   })
 
-  it('每个非 Public handler 恰好一个准入类别（realm / AuthenticatedOnly）', () => {
-    expectNoIssues(missingCategory, '以下 handler 缺准入类别（@RequireRealm / @AuthenticatedOnly）')
+  it('每个非 Public handler 恰好一个准入类别（RequireAccess / AuthenticatedOnly）', () => {
+    expectNoIssues(
+      missingCategory,
+      '以下 handler 缺准入类别（@RequireAccess / @AuthenticatedOnly）',
+    )
     expectNoIssues(doubleCategory, '以下 handler 同时声明了多个准入类别')
   })
 
@@ -275,7 +286,6 @@ export class FixtureGateway {
         method: handler.method,
         route: handler.route,
         flow: handler.authFlow,
-        realms: [...handler.realms],
         clientTypes: [...handler.clientTypes],
       }))
       .sort((a, b) => a.handler.localeCompare(b.handler))
@@ -285,7 +295,6 @@ export class FixtureGateway {
       method: entry.method,
       route: entry.route,
       flow: entry.flow,
-      realms: [...entry.realms],
       clientTypes: [...entry.clientTypes],
     })).sort((a, b) => a.handler.localeCompare(b.handler))
 
@@ -321,7 +330,7 @@ export class FixtureGateway {
     expect(duplicates, `非入口登记重复：\n${duplicates.join('\n')}`).toEqual([])
   })
 
-  it('@AuthenticatedOnly 全部登记，且没有管理面端点借它绕过 realm', () => {
+  it('@AuthenticatedOnly 全部登记，且没有管理面端点借它绕过准入声明', () => {
     expectNoIssues(
       authenticatedOnlyUnregistered,
       '以下 @AuthenticatedOnly handler 未在 registry 登记 owner/reason/expiresAt',
@@ -332,7 +341,7 @@ export class FixtureGateway {
     ).toEqual([])
     expectNoIssues(
       authenticatedOnlyOnManagement,
-      '管理面端点不得使用 @AuthenticatedOnly（必须声明 @RequireRealm）',
+      '管理面端点不得使用 @AuthenticatedOnly（必须声明 @RequireAccess）',
     )
     expect(
       staleManagementSelfService,

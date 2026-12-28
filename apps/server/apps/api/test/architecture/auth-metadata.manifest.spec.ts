@@ -34,7 +34,6 @@ function reportWith(
     totals: {
       handlers: 243,
       controllers: 55,
-      missingRealm: 0,
       missingClient: 0,
       missingCategory: 0,
       classLevelPublicNotNarrowed: 0,
@@ -92,7 +91,6 @@ describe('清单 JSON：形状与 allZero', () => {
       totals: {
         handlers: 243,
         controllers: 55,
-        missingRealm: 0,
         missingCategory: 0,
         missingPublicReason: 0,
         classPublicUnscoped: 0,
@@ -103,7 +101,6 @@ describe('清单 JSON：形状与 allZero', () => {
   })
 
   it.each([
-    ['missingRealm', 'missingRealm'],
     ['missingCategory', 'missingCategory'],
     ['missingPublicReason', 'publicMissingReason'],
     ['classPublicUnscoped', 'classLevelPublicNotNarrowed'],
@@ -226,7 +223,7 @@ describe('源码 digest：扫描面与稳定性', () => {
     makeSourceTree(dir)
     const contractDir = join(dir, 'packages', 'platform-any', 'contract', 'src')
     mkdirSync(contractDir, { recursive: true })
-    writeFileSync(join(contractDir, 'client.ts'), 'export const Realm = {}\n')
+    writeFileSync(join(contractDir, 'client.ts'), 'export const ClientType = {}\n')
 
     expect(listAuthAdmissionSourceFiles(dir)).toEqual([
       'apps/api/src/a.ts',
@@ -242,7 +239,7 @@ describe('源码 digest：扫描面与稳定性', () => {
     const contractDir = join(dir, 'packages', 'platform-any', 'contract', 'src')
     mkdirSync(contractDir, { recursive: true })
     const clientFile = join(contractDir, 'client.ts')
-    writeFileSync(clientFile, 'export const Realm = { ADMIN: "admin" } as const\n')
+    writeFileSync(clientFile, 'export const ClientType = { ADMIN_WEB: "admin-web" } as const\n')
     // 排除规则对 contract 扫描根同样生效
     writeFileSync(join(contractDir, 'client.spec.ts'), 'x')
 
@@ -255,7 +252,10 @@ describe('源码 digest：扫描面与稳定性', () => {
     ])
 
     const before = computeAuthAdmissionSourceDigest(dir)
-    writeFileSync(clientFile, 'export const Realm = { ADMIN: "admin", APP: "app" } as const\n')
+    writeFileSync(
+      clientFile,
+      'export const ClientType = { ADMIN_WEB: "admin-web", MINIAPP: "miniapp" } as const\n',
+    )
 
     expect(computeAuthAdmissionSourceDigest(dir)).not.toBe(before)
   })
@@ -269,7 +269,7 @@ describe('源码 digest：扫描面与稳定性', () => {
     expect(manifest.totals.controllers).toBeGreaterThan(0)
   })
 
-  it('真实仓库：contract 源码进入扫描面（ClientType / Realm 直接决定准入语义）', () => {
+  it('真实仓库：contract 源码进入扫描面（ClientType 等声明直接决定准入语义）', () => {
     const files = listAuthAdmissionSourceFiles()
 
     expect(files).toContain('apps/api/src/main.ts')

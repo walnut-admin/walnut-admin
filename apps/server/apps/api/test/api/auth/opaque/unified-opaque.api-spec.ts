@@ -28,8 +28,8 @@ import { clearOtpSendQuota } from '../../helpers/otp-abuse'
  * - admin-web / admin-desktop / miniapp / mobile-app 四端（miniapp 经 WXWebAssembly 适配）；
  * - 非 opaque-v1（未知格式）行不按 OPAQUE 读取（40103）+ 状态 resetRequired + OTP 重置覆盖为 opaque-v1；
  * - 双域 OTP reauth → register / change-password（写 opaque-v1 + 全端下线）；
- * - 口令强度 k-anonymity API；旧 /auth/app/password/* 路由移除；审计 realm/脱敏；
- * - 旧 /auth/opaque/user/login/* 保持 admin 回归且不接受 app realm。
+ * - 口令强度 k-anonymity API；旧 /auth/app/password/* 路由移除；审计 clientType/脱敏；
+ * - 旧 /auth/opaque/user/login/* 仅 admin-web / admin-desktop 载体，不按账号类别拒绝。
  */
 
 interface IAppUserFixture {
@@ -149,7 +149,7 @@ describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（�
     password: string,
     nonOpaquePassword: string | null = null,
   ): Promise<{ userId: string; userName: string }> {
-    const user = await userShared.createForAuthUser({ userName }, pg().manager, 'app')
+    const user = await userShared.createForAuthUser({ userName }, pg().manager)
     createdUserIds.push(user.id)
 
     await identityShared.createIdentity(user.id, 'emailAddress', 'login', email)
@@ -423,7 +423,7 @@ describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（�
     expect(bodyOf(removed).code).toBe(WalnutAdminConstAppResponseCode.NOT_FOUND)
   })
 
-  it('admin 统一 OPAQUE 登录（userName / admin-web）成功且审计写实际 realm=admin', async () => {
+  it('admin 统一 OPAQUE 登录（userName / admin-web）成功且审计写实际 client_type=admin-web', async () => {
     const attempt = await opaqueLogin(browserTransport(adminWebClient), '/auth/opaque/login', {
       identifier: adminFixture!.userName,
       password: adminFixture!.password,
@@ -432,31 +432,32 @@ describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（�
     expect(attempt.code).toBe(20000)
     const accessToken = String(attempt.finishBody.data?.accessToken)
     const claims = decodeJwt(accessToken)
-    expect(claims.realm).toBe('admin')
     expect(claims.ct).toBe('admin-web')
     expect(attempt.finishBody.data?.refreshToken).toBeUndefined()
     expect(adminWebClient.getCookie(WalnutAdminConstCookieKeys.RT_JTI)).toBeDefined()
 
-    const rows: Array<{ realm: string; identifier: string; success: boolean }> = await pg().query(
-      `SELECT realm, identifier, success FROM sys_log_auth
+    const rows: Array<{ client_type: string; identifier: string; success: boolean }> =
+      await pg().query(
+        `SELECT client_type, identifier, success FROM sys_log_auth
         WHERE user_id = $1 AND device_id = $2 AND type = 'opaque'
         ORDER BY authenticated_at DESC LIMIT 1`,
-      [adminFixture!.userId, adminWebClient.deviceId],
-    )
+        [adminFixture!.userId, adminWebClient.deviceId],
+      )
     expect(rows[0]).toMatchObject({
-      realm: 'admin',
+      client_type: 'admin-web',
       identifier: adminFixture!.userName,
       success: true,
     })
   })
 
-  it('旧 /auth/opaque/user/login/start 兼容别名拒绝 app realm（等时假路径 40103）', async () => {
+  it('旧 /auth/opaque/user/login/start 兼容别名：任意账号在 admin-web 均可登录（不按账号类别拒绝）', async () => {
     const { startLoginRequest } = opaque.client.startLogin({ password: PASSWORD })
     const res = await anonClient.anon('POST', anonClient.apiPath('/auth/opaque/user/login/start'), {
       userName: appUser!.userName,
       start: startLoginRequest,
     })
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS)
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    expect(typeof bodyOf<string>(res).data).toBe('string')
   })
 
   it('app OPAQUE 登录：邮箱在 admin-web（自动识别）、userName 在 admin-desktop、手机号在 mobile-app', async () => {
@@ -468,20 +469,19 @@ describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（�
     expect(webAttempt.code).toBe(20000)
     expect(webAttempt.startData?.identifier).toBe(appUser!.userName)
     const webClaims = decodeJwt(String(webAttempt.finishBody.data?.accessToken))
-    expect(webClaims.realm).toBe('app')
     expect(webClaims.ct).toBe('admin-web')
     expect(webAttempt.finishBody.data?.refreshToken).toBeUndefined()
     expect(appWebClient.getCookie(WalnutAdminConstCookieKeys.RT_JTI)).toBeDefined()
 
-    // 审计：app realm 标识摘要，不落邮箱原文
-    const auditRows: Array<{ realm: string; identifier: string; success: boolean }> =
+    // 审计：标识摘要，不落邮箱原文
+    const auditRows: Array<{ client_type: string; identifier: string; success: boolean }> =
       await pg().query(
-        `SELECT realm, identifier, success FROM sys_log_auth
+        `SELECT client_type, identifier, success FROM sys_log_auth
           WHERE user_id = $1 AND device_id = $2 AND type = 'opaque'
           ORDER BY authenticated_at DESC LIMIT 1`,
         [appUser!.userId, appWebClient.deviceId],
       )
-    expect(auditRows[0]?.realm).toBe('app')
+    expect(auditRows[0]?.client_type).toBe('admin-web')
     expect(auditRows[0]?.success).toBe(true)
     expect(auditRows[0]?.identifier).not.toBe(appUser!.email)
     expect(auditRows[0]?.identifier).not.toBe(appUser!.userName)
@@ -495,7 +495,6 @@ describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（�
     expect(desktopAttempt.code).toBe(20000)
     expect(desktopAttempt.startData?.identifier).toBe(appUser!.userName)
     const desktopClaims = decodeJwt(String(desktopAttempt.finishBody.data?.accessToken))
-    expect(desktopClaims.realm).toBe('app')
     expect(desktopClaims.ct).toBe('admin-desktop')
     expect(desktopAttempt.finishBody.data?.refreshToken).toBeUndefined()
 
@@ -508,7 +507,6 @@ describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（�
     expect(mobileAttempt.code).toBe(20000)
     expect(mobileAttempt.startData?.identifier).toBe(appUser!.userName)
     const mobileClaims = decodeJwt(String(mobileAttempt.finishBody.data?.accessToken))
-    expect(mobileClaims.realm).toBe('app')
     expect(mobileClaims.ct).toBe('mobile-app')
     expect(typeof mobileAttempt.finishBody.data?.refreshToken).toBe('string')
   })
@@ -535,15 +533,15 @@ describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（�
     })
     expect(rejected.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS)
 
-    // 失败审计：实际账号 realm=app + 摘要标识（不落邮箱原文、不降级成 admin）
-    const failedAudit: Array<{ realm: string; identifier: string; success: boolean }> =
+    // 失败审计：实际声明端 client_type + 摘要标识（不落邮箱原文）
+    const failedAudit: Array<{ client_type: string; identifier: string; success: boolean }> =
       await pg().query(
-        `SELECT realm, identifier, success FROM sys_log_auth
+        `SELECT client_type, identifier, success FROM sys_log_auth
           WHERE device_id = $1 AND type = 'opaque'
           ORDER BY authenticated_at DESC LIMIT 1`,
         [nonOpaqueWebClient.deviceId],
       )
-    expect(failedAudit[0]?.realm).toBe('app')
+    expect(failedAudit[0]?.client_type).toBe('admin-web')
     expect(failedAudit[0]?.success).toBe(false)
     expect(failedAudit[0]?.identifier).not.toContain(nonOpaqueUser!.email)
 
@@ -639,7 +637,7 @@ describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（�
       password: NEW_PASSWORD,
     })
     expect(relogin.code).toBe(20000)
-    expect(decodeJwt(String(relogin.finishBody.data?.accessToken)).realm).toBe('app')
+    expect(decodeJwt(String(relogin.finishBody.data?.accessToken)).ct).toBe('admin-web')
 
     // 新会话状态 usable=true / resetRequired=false
     nonOpaqueWebClient.setAuth({

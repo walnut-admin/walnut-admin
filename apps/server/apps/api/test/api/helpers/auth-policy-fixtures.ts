@@ -1,15 +1,12 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { DataSource } from 'typeorm'
 
 /**
  * 认证策略/设置 API spec 共用夹具（原样收编三个 R2-C spec 里重复的
- * `BASELINE_POLICY_ROWS` / `emailSetting` / `opaqueSetting`）。
- *
- * 关键修正：
- * - email 设置补全当前契约键（含 `adminSignup`），避免场景设置缺键回落默认值；
- * - 策略基线不再 `DELETE FROM auth_client_policy` 后硬编码 6 行 NULL 行，而是
- *   **快照本轮库里 migration 播种的真实基线行**，reset 时逐行对比、只恢复被改动的行
- *   （必要时补回被删的基线行 / 删除测试新增的行），避免破坏其他 spec 依赖的种子状态。
+ * `BASELINE_POLICY_ROWS` / `emailSetting` / `opaqueSetting`）。关键修正：email 设置补全
+ * 当前契约键（含 `adminSignup`）；策略基线不硬编码 NULL 行，而是快照本轮库里 migration
+ * 播种的真实基线行（按 clientType 单维唯一），reset 时逐行对比、只恢复被改动的行
+ * （必要时补回被删的基线行 / 删除测试新增的行），避免破坏其他 spec 依赖的种子状态。
  */
 
 export const EMAIL_SETTING_KEY = 'app.auth.email'
@@ -38,7 +35,6 @@ export function opaqueSetting(patch: Record<string, unknown> = {}): string {
 
 export interface ClientPolicyBaselineRow {
   id: string
-  realm: IWalnutAdminRealm
   clientType: IWalnutAdminClientType
   allowConcurrent: boolean | null
   shareToken: boolean | null
@@ -59,7 +55,7 @@ export interface ClientPolicyBaselineRow {
 export interface AuthPolicyFixtureOptions {
   pg: Pick<DataSource, 'query'>
   /** 策略行被重置/改写后失效进程内策略缓存（与生产管理面写路径同口径） */
-  invalidate?: (realm?: IWalnutAdminRealm, clientType?: IWalnutAdminClientType) => void
+  invalidate?: (clientType?: IWalnutAdminClientType) => void
 }
 
 export interface AuthPolicyFixture {
@@ -69,14 +65,13 @@ export interface AuthPolicyFixture {
   reset: () => Promise<void>
   /** 直接改指定策略行（列名 → 值），version + 1 并失效缓存 */
   setColumns: (
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     columns: Record<string, boolean | number | string | null | string[]>,
   ) => Promise<void>
 }
 
-function policyKeyOf(realm: string, clientType: string): string {
-  return `${realm}:${clientType}`
+function policyKeyOf(clientType: string): string {
+  return clientType
 }
 
 function samePolicyRow(a: ClientPolicyBaselineRow, b: ClientPolicyBaselineRow): boolean {
@@ -102,7 +97,6 @@ async function capturePolicyRows(
 ): Promise<ClientPolicyBaselineRow[]> {
   return pg.query<ClientPolicyBaselineRow[]>(
     `SELECT id,
-            realm,
             client_type AS "clientType",
             allow_concurrent AS "allowConcurrent",
             share_token AS "shareToken",
@@ -119,7 +113,7 @@ async function capturePolicyRows(
             status,
             version
        FROM auth_client_policy
-      ORDER BY realm, client_type`,
+      ORDER BY client_type`,
   )
 }
 
@@ -133,19 +127,15 @@ export async function createAuthPolicyFixture(
       '[auth-policy-fixtures] auth_client_policy 基线为空：集成库 migration 未播种策略行',
     )
   }
-  const baselineByKey = new Map(
-    baseline.map((row) => [policyKeyOf(row.realm, row.clientType), row] as const),
-  )
+  const baselineByKey = new Map(baseline.map((row) => [policyKeyOf(row.clientType), row] as const))
 
   async function reset(): Promise<void> {
     const current = await capturePolicyRows(pg)
-    const currentByKey = new Map(
-      current.map((row) => [policyKeyOf(row.realm, row.clientType), row] as const),
-    )
+    const currentByKey = new Map(current.map((row) => [policyKeyOf(row.clientType), row] as const))
     let changed = false
 
     for (const base of baseline) {
-      const key = policyKeyOf(base.realm, base.clientType)
+      const key = policyKeyOf(base.clientType)
       const cur = currentByKey.get(key)
       if (cur !== undefined && samePolicyRow(cur, base)) {
         continue
@@ -154,14 +144,13 @@ export async function createAuthPolicyFixture(
       if (cur === undefined) {
         await pg.query(
           `INSERT INTO auth_client_policy
-             (id, realm, client_type, allow_concurrent, share_token, max_sessions,
+             (id, client_type, allow_concurrent, share_token, max_sessions,
               on_new_login, replace_scope, absolute_ttl_seconds, require_device,
               require_sign, require_cap, require_mfa, allowed_login_channels,
               require_mfa_setup, status, version)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
           [
             base.id,
-            base.realm,
             base.clientType,
             base.allowConcurrent,
             base.shareToken,
@@ -182,24 +171,23 @@ export async function createAuthPolicyFixture(
       } else {
         await pg.query(
           `UPDATE auth_client_policy
-              SET allow_concurrent = $3,
-                  share_token = $4,
-                  max_sessions = $5,
-                  on_new_login = $6,
-                  replace_scope = $7,
-                  absolute_ttl_seconds = $8,
-                  require_device = $9,
-                  require_sign = $10,
-                  require_cap = $11,
-                  require_mfa = $12,
-                  allowed_login_channels = $13,
-                  require_mfa_setup = $14,
-                  status = $15,
-                  version = $16,
+              SET allow_concurrent = $2,
+                  share_token = $3,
+                  max_sessions = $4,
+                  on_new_login = $5,
+                  replace_scope = $6,
+                  absolute_ttl_seconds = $7,
+                  require_device = $8,
+                  require_sign = $9,
+                  require_cap = $10,
+                  require_mfa = $11,
+                  allowed_login_channels = $12,
+                  require_mfa_setup = $13,
+                  status = $14,
+                  version = $15,
                   updated_at = now()
-            WHERE realm = $1 AND client_type = $2`,
+            WHERE client_type = $1`,
           [
-            base.realm,
             base.clientType,
             base.allowConcurrent,
             base.shareToken,
@@ -220,14 +208,11 @@ export async function createAuthPolicyFixture(
       }
     }
 
-    // 测试自建的行（不在基线快照里）按 (realm, client_type) 精确删除，不做全表 DELETE
+    // 测试自建的行（不在基线快照里）按 client_type 精确删除，不做全表 DELETE
     for (const [key, row] of currentByKey) {
       if (!baselineByKey.has(key)) {
         changed = true
-        await pg.query('DELETE FROM auth_client_policy WHERE realm = $1 AND client_type = $2', [
-          row.realm,
-          row.clientType,
-        ])
+        await pg.query('DELETE FROM auth_client_policy WHERE client_type = $1', [row.clientType])
       }
     }
 
@@ -237,24 +222,22 @@ export async function createAuthPolicyFixture(
   }
 
   async function setColumns(
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     columns: Record<string, boolean | number | string | null | string[]>,
   ): Promise<void> {
     const entries = Object.entries(columns)
     if (entries.length === 0) return
-    const setSql = entries.map(([column], index) => `${column} = $${index + 3}`).join(', ')
+    const setSql = entries.map(([column], index) => `${column} = $${index + 2}`).join(', ')
     await pg.query(
       `UPDATE auth_client_policy
           SET ${setSql}, version = version + 1, updated_at = now()
-        WHERE realm = $1 AND client_type = $2`,
+        WHERE client_type = $1`,
       [
-        realm,
         clientType,
         ...entries.map(([, value]) => (Array.isArray(value) ? JSON.stringify(value) : value)),
       ],
     )
-    invalidate?.(realm, clientType)
+    invalidate?.(clientType)
   }
 
   return { baseline, reset, setColumns }

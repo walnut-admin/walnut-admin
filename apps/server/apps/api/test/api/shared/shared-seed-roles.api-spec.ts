@@ -73,42 +73,30 @@ describe('Round17 shared 能力：seed 内置角色默认授权矩阵（admin / 
     })
   }
 
-  async function seededRoleId(
-    ds: DataSource,
-    roleName: string,
-    realm: 'admin' | 'app',
-  ): Promise<string> {
+  async function seededRoleId(ds: DataSource, roleName: string): Promise<string> {
     const rows: Array<{ id: string }> = await ds.query(
-      'SELECT id FROM sys_role WHERE role_name = $1 AND realm = $2 LIMIT 1',
-      [roleName, realm],
+      'SELECT id FROM sys_role WHERE role_name = $1 LIMIT 1',
+      [roleName],
     )
     if (rows[0] === undefined) {
-      throw new Error(`[shared-seed-roles] seed 缺少 ${realm} realm 角色 ${roleName}`)
+      throw new Error(`[shared-seed-roles] seed 缺少角色 ${roleName}`)
     }
     return rows[0].id
   }
 
-  async function createZeroRole(
-    ds: DataSource,
-    roleName: string,
-    realm: 'admin' | 'app',
-  ): Promise<string> {
+  async function createZeroRole(ds: DataSource, roleName: string): Promise<string> {
     const id = randomUUID()
     createdRoleIds.push(id)
     await ds.query(
-      `INSERT INTO sys_role (id, role_name, realm, status, data_scope)
-       VALUES ($1, $2, $3, true, 5)`,
-      [id, roleName, realm],
+      `INSERT INTO sys_role (id, role_name, status, data_scope)
+       VALUES ($1, $2, true, 5)`,
+      [id, roleName],
     )
     return id
   }
 
-  /** 注册 fixture 并把 root 绑定换成目标角色（app realm 同时改用户行 realm）；登录留到各用例内按需做 */
-  async function actorOf(
-    label: string,
-    roleId: string,
-    realm: 'admin' | 'app',
-  ): Promise<ISeedRoleActor> {
+  /** 注册 fixture 并把 root 绑定换成目标角色；登录留到各用例内按需做 */
+  async function actorOf(label: string, roleId: string): Promise<ISeedRoleActor> {
     const ds = client.pgDataSource
     const fixture = await registerRootUserFixture(app, ds, `shared-seed-${label}-${seed8}`)
     rootFixtures.push(fixture)
@@ -121,9 +109,9 @@ describe('Round17 shared 能力：seed 内置角色默认授权矩阵（admin / 
     ])
     await ds.query(
       `UPDATE sys_user
-          SET realm = $2, role_mode = 'combinable', current_role_id = $3, mfa_setup = true
+          SET role_mode = 'combinable', current_role_id = $2, mfa_setup = true
         WHERE id = $1`,
-      [fixture.userId, realm, roleId],
+      [fixture.userId, roleId],
     )
 
     return { fixture }
@@ -209,21 +197,13 @@ describe('Round17 shared 能力：seed 内置角色默认授权矩阵（admin / 
     client = await WalnutApiClient.create(app)
     const ds = client.pgDataSource
 
-    admin = await actorOf('admin', await seededRoleId(ds, 'admin', 'admin'), 'admin')
-    developer = await actorOf('developer', await seededRoleId(ds, 'developer', 'admin'), 'admin')
-    visitor = await actorOf('visitor', await seededRoleId(ds, 'visitor', 'admin'), 'admin')
-    appUser = await actorOf('app-user', await seededRoleId(ds, 'app-user', 'app'), 'app')
+    admin = await actorOf('admin', await seededRoleId(ds, 'admin'))
+    developer = await actorOf('developer', await seededRoleId(ds, 'developer'))
+    visitor = await actorOf('visitor', await seededRoleId(ds, 'visitor'))
+    appUser = await actorOf('app-user', await seededRoleId(ds, 'app-user'))
 
-    appZero = await actorOf(
-      'app-zero',
-      await createZeroRole(ds, `shared-zero-app-${seed8}`, 'app'),
-      'app',
-    )
-    adminZero = await actorOf(
-      'admin-zero',
-      await createZeroRole(ds, `shared-zero-admin-${seed8}`, 'admin'),
-      'admin',
-    )
+    appZero = await actorOf('zero-a', await createZeroRole(ds, `shared-zero-a-${seed8}`))
+    adminZero = await actorOf('zero-b', await createZeroRole(ds, `shared-zero-b-${seed8}`))
   })
 
   afterAll(async () => {
@@ -245,7 +225,7 @@ describe('Round17 shared 能力：seed 内置角色默认授权矩阵（admin / 
     await app?.close()
   })
 
-  it('admin（admin realm）：area + STS 可访问；vendor keys 未授予 → 40105', async () => {
+  it('admin：area + STS 可访问；vendor keys 未授予 → 40105', async () => {
     const permissions = await loginAs(admin)
 
     expect(permissions).toEqual(
@@ -263,7 +243,7 @@ describe('Round17 shared 能力：seed 内置角色默认授权矩阵（admin / 
     record('admin', permissions.length, area, vendorKeys, sts)
   })
 
-  it('developer（admin realm）：四个 shared 端点全部可访问（keys 信封可解）', async () => {
+  it('developer：四个 shared 端点全部可访问（keys 信封可解）', async () => {
     const permissions = await loginAs(developer)
 
     for (const permission of SHARED_PERMISSIONS) {
@@ -276,10 +256,10 @@ describe('Round17 shared 能力：seed 内置角色默认授权矩阵（admin / 
     record('developer', permissions.length, area, vendorKeys, sts)
   })
 
-  it('app-user（app realm，seed 默认授权）：area / keys / STS 全部可访问，且只拿到 app realm 权限', async () => {
+  it('app-user（公共注册默认角色）：area / keys / STS 全部可访问，且只拿到最小自助 + shared 权限', async () => {
     const permissions = await loginAs(appUser)
 
-    // app-user 的默认授权 = 自助 updateProfile + 4 个 shared 权限（不夹带任何 admin realm 管理权限）
+    // app-user 的默认授权 = 自助 updateProfile + 4 个 shared 权限（不夹带任何管理权限）
     expect([...permissions].sort()).toEqual(
       [
         SystemPermissions.USER.UPDATE_PROFILE,
@@ -296,7 +276,7 @@ describe('Round17 shared 能力：seed 内置角色默认授权矩阵（admin / 
     record('app-user', permissions.length, area, vendorKeys, sts)
   })
 
-  it('visitor（admin realm）：只读派生 → area + STS；vendor keys 不在只读白名单 → 40105', async () => {
+  it('visitor（只读角色）：只读派生 → area + STS；vendor keys 不在只读白名单 → 40105', async () => {
     const permissions = await loginAs(visitor)
 
     expect(permissions).toEqual(
@@ -314,7 +294,7 @@ describe('Round17 shared 能力：seed 内置角色默认授权矩阵（admin / 
     record('visitor', permissions.length, area, vendorKeys, sts)
   })
 
-  it('无权限 app 角色：四个 shared 端点全部 40105（默认拒绝不回归）', async () => {
+  it('无权限普通角色 A：四个 shared 端点全部 40105（默认拒绝不回归）', async () => {
     const permissions = await loginAs(appZero)
     for (const permission of SHARED_PERMISSIONS) {
       expect(permissions).not.toContain(permission)
@@ -325,10 +305,10 @@ describe('Round17 shared 能力：seed 内置角色默认授权矩阵（admin / 
     }
     const vendorKeys = await expectDenied('/auth/keys')
     const sts = await expectDenied('/shared/ali/sts')
-    record('app-zero', permissions.length, area, vendorKeys, sts)
+    record('zero-a', permissions.length, area, vendorKeys, sts)
   })
 
-  it('无权限 admin 角色：四个 shared 端点全部 40105（admin realm 也不是一律放开）', async () => {
+  it('无权限普通角色 B：四个 shared 端点全部 40105（有管理端能力的账号也不是一律放开）', async () => {
     const permissions = await loginAs(adminZero)
     for (const permission of SHARED_PERMISSIONS) {
       expect(permissions).not.toContain(permission)
@@ -339,6 +319,6 @@ describe('Round17 shared 能力：seed 内置角色默认授权矩阵（admin / 
     }
     const vendorKeys = await expectDenied('/auth/keys')
     const sts = await expectDenied('/shared/ali/sts')
-    record('admin-zero', permissions.length, area, vendorKeys, sts)
+    record('zero-b', permissions.length, area, vendorKeys, sts)
   })
 })

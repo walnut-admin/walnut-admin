@@ -18,7 +18,7 @@ import type { IWalnutAdminAuthAuditEventType } from '@walnut-server/auth'
 import { AuthAuditService, OtpSettingService, WalnutAdminAuthAuditEvent } from '@walnut-server/auth'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
-  RequireRealm,
+  AuthenticatedOnly,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorUser,
   WalnutAdminDecoratorVisitorDeny,
@@ -52,7 +52,7 @@ import {
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
 } from '@walnut-server/security'
-import { Realm, SystemRoutes } from '@walnut/contract'
+import { SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 import {
@@ -62,10 +62,10 @@ import {
 
 @Controller(SystemRoutes.USER_IDENTITY)
 @ApiTags('system/user/identity')
-// 双域自助（AU-19）：app / admin 账号都可绑定 / 解绑 / 改绑自己的已验证身份；
+// 本人自助（AU-19）：任何已认证账号都可绑定 / 解绑 / 改绑自己的已验证身份；
 // 所有方法只消费 AT 的 userId（不接受目标用户参数），管理面仍由各管理 controller 的
-// @RequireRealm(Realm.ADMIN) 单独把关。
-@RequireRealm(Realm.ADMIN, Realm.APP)
+// @RequireAccess() 单独把关。
+@AuthenticatedOnly()
 export class SysUserIdentityController {
   constructor(
     private readonly userIdentityService: SysUserIdentityService,
@@ -84,7 +84,6 @@ export class SysUserIdentityController {
       type,
       outcome: 'success',
       userId: user.userId,
-      realm: user.realm ?? null,
       clientType: user.ct ?? null,
       deviceId: deviceId === '' ? null : deviceId,
       sessionId: user.sid ?? null,
@@ -155,7 +154,6 @@ export class SysUserIdentityController {
     await this.userIdentityService.check(user.userId, type, purpose, dto, req.language, {
       ip: req.realIp,
       deviceId,
-      realm: user.realm ?? 'admin',
     })
     return true
   }
@@ -282,7 +280,6 @@ export class SysUserIdentityController {
     await this.userIdentityService.sendCode(user.userId, type, purpose, req.language, {
       ip: req.realIp,
       deviceId,
-      realm: user.realm ?? 'admin',
     })
     return true
   }

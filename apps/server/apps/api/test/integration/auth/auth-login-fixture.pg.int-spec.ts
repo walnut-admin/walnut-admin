@@ -22,12 +22,11 @@ import { createApiApp, getWalnutPgAdminDataSource } from '../../api/helpers/crea
  *   把规范行（固定 UUID）补回，否则「root 缺失」会污染后续 spec 的 beforeAll；已存在时 no-op。
  */
 
-const ROOT_ROLE_WHERE = "role_name = 'root' AND realm = 'admin'"
+const ROOT_ROLE_WHERE = "role_name = 'root'"
 
 interface SeedRoleRow {
   id: string
   role_name: string
-  realm?: string
   description: string | null
   sort_order: number | null
   status: boolean
@@ -70,24 +69,23 @@ describe('auth-login fixture isolation (on real PG)', () => {
 
   /**
    * 把 seed 的规范 root 行（含固定 UUID）补回 sys_role。root 已存在时 no-op。
-   * `(realm, role_name)` 唯一约束：正常调用点都发生在 root 行已被清空之后，
+   * `role_name` 全局唯一：正常调用点都发生在 root 行已被清空之后，
    * INSERT 仍带 ON CONFLICT DO NOTHING 兜底重入。
    */
   async function restoreSeedRootRole(): Promise<void> {
     if ((await rootRoleRows()).length > 0) return
 
-    const seed = readSeedRoles().find((role) => role.role_name === 'root' && role.realm === 'admin')
-    if (seed === undefined) throw new Error('db/seed/sys_role.json 应包含 root/admin 角色')
+    const seed = readSeedRoles().find((role) => role.role_name === 'root')
+    if (seed === undefined) throw new Error('db/seed/sys_role.json 应包含 root 角色')
 
     await pgDataSource.query(
       `INSERT INTO sys_role
-         (id, role_name, realm, description, sort_order, status, data_scope, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       ON CONFLICT (realm, role_name) DO NOTHING`,
+         (id, role_name, description, sort_order, status, data_scope, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (role_name) DO NOTHING`,
       [
         seed.id,
         seed.role_name,
-        seed.realm ?? 'admin',
         seed.description,
         seed.sort_order,
         seed.status,

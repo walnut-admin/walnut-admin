@@ -2,8 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
-import { AppPermissions, ClientType } from '@walnut/contract'
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
+import { AppPermissions, ClientType, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { registerRootUserFixture } from '../helpers/auth-login'
@@ -12,9 +11,10 @@ import { createApiApp } from '../helpers/create-api-app'
 import { decryptAesKeyEnvelope } from '../helpers/sign-handshake'
 
 /**
- * Round6 方案 A · 同一 controller 多端复用 + realm 内权限默认拒绝（真实 HTTP 全链）。
- * 无权限 app 用户：keys / STS / area → 40105（不再是 admin-only 的 40122）；显式授予 app realm
- * 菜单/角色后（admin-web RSA 客户端）：keys 20000 可解密、area 20000、STS 受控两态。
+ * Round6 方案 A · 同一 controller 多端复用 + 共享能力权限默认拒绝（真实 HTTP 全链）。
+ * 无权限普通账号：keys / STS / area → 40105（不再是 admin-only 的 40122）；显式授予
+ * shared 菜单/角色后（admin-web RSA 客户端）：keys 20000 可解密、area 20000、STS 受控两态。
+ * 任意账号都可在 admin-web 载体登录（账号能力由全局角色与权限决定，不由账号类别限制）。
  * native 无客户端 RSA，即使有权限也在 EncryptResponse 撞 40012（能力未就绪），本 spec 不覆盖。
  */
 
@@ -25,7 +25,7 @@ const SHARED_PERMISSIONS = [
   AppPermissions.SHARED.VENDOR.KEYS,
 ] as const
 
-describe('Round6 方案 A：shared / vendor-keys 跨 realm 授权（默认拒绝 → 显式授予）', () => {
+describe('shared / vendor-keys 能力授权（默认拒绝 → 显式授予）', () => {
   let app: NestExpressApplication
   let clientAllowed: WalnutApiClient
   let clientDenied: WalnutApiClient
@@ -37,30 +37,27 @@ describe('Round6 方案 A：shared / vendor-keys 跨 realm 授权（默认拒绝
   let allowedUser: WalnutRootUserFixture
   let deniedUser: WalnutRootUserFixture
 
-  async function createAppRealmUser(
-    fixture: WalnutRootUserFixture,
-    granted: boolean,
-  ): Promise<void> {
+  async function assignSharedRole(fixture: WalnutRootUserFixture, granted: boolean): Promise<void> {
     const ds = clientAllowed.pgDataSource
     const roleId = randomUUID()
     createdRoleIds.push(roleId)
 
     await ds.query(
-      `INSERT INTO sys_role (id, role_name, realm, status, data_scope)
-       VALUES ($1, $2, 'app', true, 5)`,
-      [roleId, `shared-realm-${granted ? 'granted' : 'denied'}-${seed8}`],
+      `INSERT INTO sys_role (id, role_name, status, data_scope)
+       VALUES ($1, $2, true, 5)`,
+      [roleId, `shared-capability-${granted ? 'granted' : 'denied'}-${seed8}`],
     )
 
     if (granted) {
       const menuRows: Array<{ id: string }> = await ds.query(
         `SELECT id FROM sys_menu
-          WHERE realm = 'app' AND permission = ANY($1::text[])`,
+          WHERE permission = ANY($1::text[])`,
         [[...SHARED_PERMISSIONS]],
       )
 
       expect(
         menuRows.map((row) => row.id).length,
-        'app realm 应预置 shared / vendor-keys 可授予菜单（is_show=false，不自动授）',
+        '应预置 shared / vendor-keys 可授予菜单（4 个权限点各一行，显式授予才生效）',
       ).toBe(SHARED_PERMISSIONS.length)
 
       for (const menu of menuRows) {
@@ -71,7 +68,6 @@ describe('Round6 方案 A：shared / vendor-keys 跨 realm 授权（默认拒绝
       }
     }
 
-    // app realm 用户：角色轴也必须落在 app realm（同 client-account.api-spec 夹具口径）。
     await ds.query('DELETE FROM sys_user_role WHERE user_id = $1', [fixture.userId])
     await ds.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
       fixture.userId,
@@ -79,13 +75,13 @@ describe('Round6 方案 A：shared / vendor-keys 跨 realm 授权（默认拒绝
     ])
     await ds.query(
       `UPDATE sys_user
-          SET realm = 'app', role_mode = 'combinable', current_role_id = $2, mfa_setup = true
+          SET role_mode = 'combinable', current_role_id = $2, mfa_setup = true
         WHERE id = $1`,
       [fixture.userId, roleId],
     )
   }
 
-  async function loginWebAppUser(
+  async function loginWebUser(
     client: WalnutApiClient,
     fixture: WalnutRootUserFixture,
   ): Promise<void> {
@@ -109,20 +105,20 @@ describe('Round6 方案 A：shared / vendor-keys 跨 realm 授权（默认拒绝
     allowedUser = await registerRootUserFixture(
       app,
       clientAllowed.pgDataSource,
-      `shared-realm-ok-${seed8}`,
+      `shared-cap-ok-${seed8}`,
     )
     deniedUser = await registerRootUserFixture(
       app,
       clientAllowed.pgDataSource,
-      `shared-realm-deny-${seed8}`,
+      `shared-cap-deny-${seed8}`,
     )
     createdUserIds.push(allowedUser.userId, deniedUser.userId)
 
-    await createAppRealmUser(allowedUser, true)
-    await createAppRealmUser(deniedUser, false)
+    await assignSharedRole(allowedUser, true)
+    await assignSharedRole(deniedUser, false)
 
-    await loginWebAppUser(clientAllowed, allowedUser)
-    await loginWebAppUser(clientDenied, deniedUser)
+    await loginWebUser(clientAllowed, allowedUser)
+    await loginWebUser(clientDenied, deniedUser)
   })
 
   afterAll(async () => {
@@ -147,7 +143,7 @@ describe('Round6 方案 A：shared / vendor-keys 跨 realm 授权（默认拒绝
     await app?.close()
   })
 
-  it('app realm 无权限用户：keys / STS / area 均为 40105（不再是 admin-only 的 40122）', async () => {
+  it('无权限普通账号：keys / STS / area 均为 40105（不再是 admin-only 的 40122）', async () => {
     for (const path of [
       '/auth/keys',
       '/shared/ali/sts',
@@ -155,15 +151,15 @@ describe('Round6 方案 A：shared / vendor-keys 跨 realm 授权（默认拒绝
       '/shared/area/feedback?codes=110000',
     ]) {
       const res = await clientDenied.root('GET', clientDenied.apiPath(path))
-      expect(bodyOf(res).code, `${path} 应对无权限 app 用户 40105`).toBe(
+      expect(bodyOf(res).code, `${path} 应对无权限账号返回 40105`).toBe(
         WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
       )
     }
   })
 
-  it('app realm 获得 app realm 菜单/角色授权后：keys 20000（RSA 信封可解）、area 20000', async () => {
+  it('显式授予 shared 权限后：keys 20000（RSA 信封可解）、area 20000', async () => {
     const keysRes = await clientAllowed.root('GET', clientAllowed.apiPath('/auth/keys'))
-    expectOk(keysRes, 'app realm granted /auth/keys')
+    expectOk(keysRes, 'granted /auth/keys')
 
     const keysData = bodyOf<{ B: string }>(keysRes).data
     expect(typeof keysData.B).toBe('string')
@@ -174,15 +170,15 @@ describe('Round6 方案 A：shared / vendor-keys 跨 realm 授权（默认拒绝
       )
     }
 
-    // area：app realm 授权后通过准入 + 权限守卫（共享区划表为空时返回空数组仍是 20000）。
+    // area：授权后通过准入 + 权限守卫（共享区划表为空时返回空数组仍是 20000）。
     const areaRes = await clientAllowed.root(
       'GET',
       clientAllowed.apiPath('/shared/area/children?pcode=0'),
     )
-    expectOk(areaRes, 'app realm granted /shared/area/children')
+    expectOk(areaRes, 'granted /shared/area/children')
   })
 
-  it('app realm 获得 app realm 菜单/角色授权后：STS 通过准入 + 权限门（外部依赖两态 20000 / 50000）', async () => {
+  it('显式授予 shared 权限后：STS 通过准入 + 权限门（外部依赖两态 20000 / 50000）', async () => {
     const stsRes = await clientAllowed.root('GET', clientAllowed.apiPath('/shared/ali/sts'))
     const code = bodyOf(stsRes).code
 

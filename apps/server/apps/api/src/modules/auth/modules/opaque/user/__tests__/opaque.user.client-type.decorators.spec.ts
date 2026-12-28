@@ -31,7 +31,7 @@ function clientTypesOf(name: keyof typeof proto): readonly string[] {
 }
 
 const LEGACY_ADMIN_CLIENT_TYPES = [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const
-const DUAL_REALM_CLIENT_TYPES = [
+const ALL_CLIENT_TYPES = [
   ClientType.ADMIN_WEB,
   ClientType.ADMIN_DESKTOP,
   ClientType.MINIAPP,
@@ -59,11 +59,11 @@ describe('opaque login chain：端白名单与链路可达性一致', () => {
     'reauthOtpSend',
     'reauthOtpVerify',
     'getPasswordStatus',
-  ] as const)('%s 双域自助白名单 = admin-web / admin-desktop / miniapp / mobile-app', (name) => {
-    expect(clientTypesOf(name)).toEqual([...DUAL_REALM_CLIENT_TYPES])
+  ] as const)('%s 全端自助白名单 = admin-web / admin-desktop / miniapp / mobile-app', (name) => {
+    expect(clientTypesOf(name)).toEqual([...ALL_CLIENT_TYPES])
   })
 
-  it('自服务端点全部开放 miniapp；旧登录兼容别名仍保持 admin-only', () => {
+  it('自服务端点全部开放 miniapp；旧登录兼容别名仍保持 browser/desktop-only', () => {
     for (const name of [
       'passwordForgetSend',
       'passwordForgetStart',

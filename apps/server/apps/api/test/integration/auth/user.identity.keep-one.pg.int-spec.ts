@@ -53,7 +53,7 @@ describe('identity keep-one（真实 PG + advisory lock）', () => {
   async function createUser(): Promise<string> {
     const userName = `keep-one-${randomUUID().slice(0, 12)}`
     const rows: Array<{ id: string }> = await pg.query(
-      `INSERT INTO sys_user (user_name, realm) VALUES ($1, 'app') RETURNING id`,
+      `INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id`,
       [userName],
     )
     const id = rows[0]!.id

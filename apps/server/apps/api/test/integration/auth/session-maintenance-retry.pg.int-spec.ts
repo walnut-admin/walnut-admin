@@ -37,7 +37,7 @@ describe('session maintenance：待清理标记收敛（真实 PG + Redis）', (
   async function seedLegacyWriterMeta() {
     userId = randomUUID()
     deviceId = `d1_${randomUUID().replaceAll('-', '')}`
-    await pg.query(`INSERT INTO sys_user (id, user_name, realm) VALUES ($1, $2, 'admin')`, [
+    await pg.query(`INSERT INTO sys_user (id, user_name) VALUES ($1, $2)`, [
       userId,
       `sm-retry-${runSeed}-user`,
     ])
@@ -53,15 +53,14 @@ describe('session maintenance：待清理标记收敛（真实 PG + Redis）', (
     sessionId: string
     createdAt: string
     pending: boolean
-    realm?: string
     revokeReason?: string
   }) {
     const id = randomUUID()
     await pg.query(
       `INSERT INTO auth_refresh_token
          (id, jti, user_id, device_id, encrypted_token, expired_at, revoked, revoke_reason,
-          session_id, realm, client_type, legacy_session_cleanup_pending, created_at)
-       VALUES ($1, $2, $3, $4, $5, now() + interval '1 hour', true, $6, $7, $8, 'admin-web', $9, $10)`,
+          session_id, client_type, legacy_session_cleanup_pending, created_at)
+       VALUES ($1, $2, $3, $4, $5, now() + interval '1 hour', true, $6, $7, 'admin-web', $8, $9)`,
       [
         id,
         input.jti,
@@ -70,7 +69,6 @@ describe('session maintenance：待清理标记收敛（真实 PG + Redis）', (
         `enc-${input.jti}`,
         input.revokeReason ?? 'forceQuitOnline',
         input.sessionId,
-        input.realm ?? 'app',
         input.pending,
         input.createdAt,
       ],
@@ -129,15 +127,14 @@ describe('session maintenance：待清理标记收敛（真实 PG + Redis）', (
       sessionId: normalSessionId,
       createdAt: '2025-12-01T00:00:00.000Z',
       pending: false,
-      realm: 'admin',
     })
     // 1004 条更晚的历史待清理行（总计 1006 > 1000）
     await pg.query(
       `INSERT INTO auth_refresh_token
          (jti, user_id, device_id, encrypted_token, expired_at, revoked, revoke_reason,
-          session_id, realm, client_type, legacy_session_cleanup_pending, created_at)
+          session_id, client_type, legacy_session_cleanup_pending, created_at)
        SELECT $1 || '-bulk-' || g, $2, $3, 'enc-bulk', now() + interval '1 hour', true,
-              'forceQuitOnline', gen_random_uuid(), 'app', 'admin-web', true,
+              'forceQuitOnline', gen_random_uuid(), 'admin-web', true,
               '2026-02-01T00:00:00.000Z'::timestamptz
          FROM generate_series(1, 1004) g`,
       [prefix, userId, deviceId],
@@ -203,34 +200,46 @@ describe('session maintenance：待清理标记收敛（真实 PG + Redis）', (
   it('新撤销 legacy 行：会话键失败保留 pending 标记，下次 apply 自动重试并清标记', async () => {
     const sessionId = randomUUID()
     const id = randomUUID()
-    await pg.query(
-      `INSERT INTO auth_refresh_token
-         (id, jti, user_id, device_id, encrypted_token, expired_at, revoked, session_id, realm, client_type)
-       VALUES ($1, $2, $3, $4, $5, now() + interval '1 hour', false, $6, 'app', 'admin-web')`,
-      [id, `sm-retry-${runSeed}-new-legacy`, userId, deviceId, `enc-${sessionId}`, sessionId],
-    )
+    // 维护任务只识别四端之外的存量 client_type；正常写入受 CHECK 约束，
+    // 这里临时摘除 CHECK 造一条 legacy 行，finally 恢复（测试库隔离、串行执行）。
+    await pg.query('ALTER TABLE auth_refresh_token DROP CONSTRAINT IF EXISTS ck_rt_client_type')
+    try {
+      await pg.query(
+        `INSERT INTO auth_refresh_token
+           (id, jti, user_id, device_id, encrypted_token, expired_at, revoked, session_id, client_type)
+         VALUES ($1, $2, $3, $4, $5, now() + interval '1 hour', false, $6, 'admin-mobile')`,
+        [id, `sm-retry-${runSeed}-new-legacy`, userId, deviceId, `enc-${sessionId}`, sessionId],
+      )
 
-    let fail = true
-    const calls: string[] = []
-    vi.spyOn(sessionService, 'revokeSession').mockImplementation(
-      async (_targetUserId, _targetDeviceId, targetSessionId) => {
-        calls.push(targetSessionId ?? '')
-        if (fail) throw new Error('simulated redis outage on first apply')
-      },
-    )
+      let fail = true
+      const calls: string[] = []
+      vi.spyOn(sessionService, 'revokeSession').mockImplementation(
+        async (_targetUserId, _targetDeviceId, targetSessionId) => {
+          calls.push(targetSessionId ?? '')
+          if (fail) throw new Error('simulated redis outage on first apply')
+        },
+      )
 
-    const first = await service.apply({})
-    expect(first.revoked).toBe(1)
-    expect(first.sessionKeysRevoked).toBe(0)
-    expect(first.sessionKeyDeleteFailures).toBe(1)
-    expect(await pendingOf(id)).toBe(true)
+      const first = await service.apply({})
+      expect(first.revoked).toBe(1)
+      expect(first.sessionKeysRevoked).toBe(0)
+      expect(first.sessionKeyDeleteFailures).toBe(1)
+      expect(await pendingOf(id)).toBe(true)
 
-    fail = false
-    const second = await service.apply({})
-    expect(second.revoked).toBe(0)
-    expect(second.sessionKeysRetried).toBe(1)
-    expect(second.sessionKeyDeleteFailures).toBe(0)
-    expect(await pendingOf(id)).toBe(false)
-    expect(calls).toContain(sessionId)
+      fail = false
+      const second = await service.apply({})
+      expect(second.revoked).toBe(0)
+      expect(second.sessionKeysRetried).toBe(1)
+      expect(second.sessionKeyDeleteFailures).toBe(0)
+      expect(await pendingOf(id)).toBe(false)
+      expect(calls).toContain(sessionId)
+    } finally {
+      await pg.query('DELETE FROM auth_refresh_token WHERE id = $1', [id])
+      await pg.query(
+        `ALTER TABLE auth_refresh_token
+           ADD CONSTRAINT ck_rt_client_type
+           CHECK (client_type IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app'))`,
+      )
+    }
   })
 })

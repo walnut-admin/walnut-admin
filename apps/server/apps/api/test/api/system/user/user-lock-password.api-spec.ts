@@ -196,9 +196,9 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     // 主设备 A 与新建的 B/C 设备会话并存（登录即解锁 / 各设备独立），显式设为 allow。
     await api.pgDataSource.query(
       `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
-        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+        WHERE client_type = 'admin-web'`,
     )
-    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+    app.get(AuthClientPolicyService).invalidate('admin-web')
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
@@ -241,7 +241,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     // 恢复策略基线（NULL 继承默认 replace）
     await api.pgDataSource.query(
       `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
-        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+        WHERE client_type = 'admin-web'`,
     )
 
     if (permissionFixture !== null) {

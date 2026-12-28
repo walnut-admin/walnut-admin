@@ -21,7 +21,7 @@ import type {
   IWalnutAdminConstSecuritySensitiveType,
 } from '@walnut-server/security'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
-import { RequireRealm, WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import { RequireAccess, WalnutAdminDecoratorUser } from '@walnut-server/guards'
 import { resolveGuardDeviceId } from '@walnut-server/guards/guards/device-id'
 import { AuthMetricsService } from '@walnut-server/observability'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
@@ -35,7 +35,7 @@ import {
   WalnutAdminConstSecuritySensitiveType,
   WalnutAdminConstVerifyMethod,
 } from '@walnut-server/security'
-import { Realm, SecurityRoutes, VERIFY_CODE_LENGTH } from '@walnut/contract'
+import { SecurityRoutes, VERIFY_CODE_LENGTH } from '@walnut/contract'
 
 /** TOTP 是 6 位纯数字，其余长度/字符按备用码尝试计（与服务内先 TOTP 后备用码回落同口径） */
 function resolveMfaVerifyFactor(code: string | undefined): string {
@@ -47,9 +47,9 @@ function resolveMfaVerifyFactor(code: string | undefined): string {
 
 @Controller(SecurityRoutes.SENSITIVE)
 @ApiTags('security/sensitive')
-// 双域自助：app 用户的身份解绑 / 改绑同样走 account_critical step-up；敏感授权键按
-// userId + deviceId 隔离，不能因 realm 不同而失去二次验证保护。
-@RequireRealm(Realm.ADMIN, Realm.APP)
+// 全端自助：身份解绑 / 改绑同样走 account_critical step-up；敏感授权键按
+// userId + deviceId 隔离。
+@RequireAccess()
 export class SecuritySensitiveController {
   constructor(
     private readonly sensitiveService: SecuritySensitiveService,
@@ -144,7 +144,6 @@ export class SecuritySensitiveController {
 
     const strategy = getOperationStrategy(dto.level, operationType)
     const isMfaVerify = dto.method === WalnutAdminConstVerifyMethod.MFA
-    const metricRealm = req.auth?.subject?.realm ?? user.realm ?? 'unknown'
     const metricClientType = req.auth?.subject?.clientType ?? user.ct ?? 'unknown'
     const metricFactor = resolveMfaVerifyFactor(dto.credential)
 
@@ -154,7 +153,6 @@ export class SecuritySensitiveController {
         userId: user.userId,
         deviceId,
         sid: user.sid ?? '',
-        realm: user.realm ?? req.auth?.subject?.realm ?? 'admin',
         level: dto.level,
         operationType,
         challengeId: dto.challengeId,
@@ -168,7 +166,6 @@ export class SecuritySensitiveController {
     } catch (error) {
       if (isMfaVerify) {
         this.authMetrics?.recordMfaVerify({
-          realm: metricRealm,
           clientType: metricClientType,
           factor: metricFactor,
           success: false,
@@ -179,7 +176,6 @@ export class SecuritySensitiveController {
 
     if (isMfaVerify) {
       this.authMetrics?.recordMfaVerify({
-        realm: metricRealm,
         clientType: metricClientType,
         factor: metricFactor,
         success: true,

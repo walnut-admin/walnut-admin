@@ -21,7 +21,6 @@ interface ISeedMenuRow {
   component: string | null
   title: string | null
   is_show: boolean
-  realm: string
   status: boolean
   permission: string | null
 }
@@ -72,7 +71,6 @@ describe('auth_client_policy 权限 seed：菜单与角色授权', () => {
 
     for (const menu of policyMenus) {
       expect(menu.type).toBe('element')
-      expect(menu.realm).toBe('admin')
       expect(menu.status).toBe(true)
       expect(menu.title).toBeNull()
       expect(menu.path).toBeNull()
@@ -85,14 +83,12 @@ describe('auth_client_policy 权限 seed：菜单与角色授权', () => {
         component: 'system/auth-policy/index',
         is_show: true,
         permission: null,
-        realm: 'admin',
         status: true,
       })
       const systemCatalog = menus.find((row) => row.id === parent?.pid)
       expect(systemCatalog, 'AuthPolicy 菜单必须挂在 System catalog 下').toMatchObject({
         type: 'catalog',
         name: 'System',
-        realm: 'admin',
         status: true,
       })
     }

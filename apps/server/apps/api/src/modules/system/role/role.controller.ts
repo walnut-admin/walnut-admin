@@ -6,11 +6,7 @@ import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutCrudDecorators } from '@walnut-server/crud'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
-import {
-  RequireRealm,
-  WalnutAdminDecoratorHasPermission,
-  WalnutAdminDecoratorUser,
-} from '@walnut-server/guards'
+import { RequireAccess, WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
 
 import {
   SysRoleDTOCreateRequest,
@@ -24,8 +20,7 @@ import {
   SysRoleService,
 } from '@walnut-server/system'
 
-import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
-import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const {
@@ -52,22 +47,15 @@ const {
  */
 @Controller(SystemRoutes.ROLE)
 @ApiTags('system/role')
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 export class SysRoleController {
   constructor(private readonly roleService: SysRoleService) {}
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.CREATE)
   @WalnutAdminDecoratorCreate()
   @WalnutTx()
-  async create(
-    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
-    @WalnutTxSession() ctx: WalnutTxContext,
-    @Body() payload: SysRoleDTOCreateRequest,
-  ) {
-    return plainToInstance(
-      SysRoleDTOCreateResponse,
-      await this.roleService.create(payload, ctx.em, user),
-    )
+  async create(@WalnutTxSession() ctx: WalnutTxContext, @Body() payload: SysRoleDTOCreateRequest) {
+    return plainToInstance(SysRoleDTOCreateResponse, await this.roleService.create(payload, ctx.em))
   }
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.READ)
@@ -80,14 +68,13 @@ export class SysRoleController {
   @WalnutAdminDecoratorUpdate()
   @WalnutTx()
   async update(
-    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
     @WalnutAdminDecoratorParamUuid() id: string,
     @Body() payload: SysRoleDTOUpdateRequest,
   ) {
     return plainToInstance(
       SysRoleDTOUpdateResponse,
-      await this.roleService.update(id, payload, ctx.em, user),
+      await this.roleService.update(id, payload, ctx.em),
     )
   }
 

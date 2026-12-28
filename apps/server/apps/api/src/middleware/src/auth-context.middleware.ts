@@ -10,7 +10,7 @@ import { ClientTypeBodyField, ClientTypeHeader, isWalnutAdminClientType } from '
 
 /**
  * 请求级 `AuthContext` 的创建点（K0）：只填请求事实（transport / declaration），
- * 不查 Redis/PG、不抛错（非法声明只记 valid=false，40099 留给 K1 的 RealmGuard）。
+ * 不查 Redis/PG、不抛错（非法声明只记 valid=false，40099 留给 AdmissionGuard）。
  * 必须是 middleware —— interceptor 在 guard 之后，拿不到匿名入口的声明时机。
  * 注册在 CookieParser / Fingerprint 之后：req.id / realIp / isPostman 已就绪。
  */
@@ -59,7 +59,7 @@ function readObjectField(value: unknown, field: string): string | undefined {
 }
 
 /**
- * 声明解析（**不抛错**版本，与 RealmGuard 对消费入口的 40099 判定分工）：
+ * 声明解析（**不抛错**版本，与 AdmissionGuard 对消费入口的 40099 判定分工）：
  * 优先级 header `x-client-type` → body `clientType` → query `clientType`；非法值保留
  * 原始串并置 valid=false；未声明 source=none。这是请求事实（审计/策略输入），
  * 不是身份或通道证明；设备通道门控（见 guards/device-id.ts）不得据此信原生 header。

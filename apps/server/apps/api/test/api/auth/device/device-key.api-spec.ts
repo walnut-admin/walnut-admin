@@ -228,7 +228,7 @@ describe('device key · 真实 HTTP + PG + Redis', () => {
       userFixture.userId,
       client.deviceId,
       undefined,
-      { realm: 'admin', clientType: clientType as never },
+      { clientType: clientType as never },
     )
     const user = await userRepo.findUserByUserId(userFixture.userId)
     if (user === null) throw new Error('[device-key] fixture user must exist')

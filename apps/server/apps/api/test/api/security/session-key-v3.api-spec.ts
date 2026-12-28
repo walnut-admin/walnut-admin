@@ -425,7 +425,7 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
   })
 
   it('v3 签名请求成功；响应签为 v3 且响应 kid = e<epoch>（不是 sk1-…）', async () => {
-    // 白名单端点 GET /auth/sessions → 成功响应带 v3 信封响应签
+    // 已验签会话成功路径 GET /auth/sessions → 响应带 v3 信封响应签
     const sessions = await v3Fetch({ method: 'GET', path: '/auth/sessions', key: keyA })
     expectOk(sessions.res, 'v3 GET /auth/sessions')
 
@@ -449,10 +449,24 @@ describe('Round12 · Sign v3 会话 P-256 生命周期与验签（真实 HTTP / 
       }),
     ).toBe(true)
 
-    // 非白名单端点：v3 仍通过，但不签响应
+    // 任意成功路径都签（v3-only 无白名单）：GET /auth/permissions 同样带可验 v3 响应签
     const permissions = await v3Fetch({ method: 'GET', path: '/auth/permissions', key: keyA })
     expectOk(permissions.res, 'v3 GET /auth/permissions')
-    expect(permissions.res.headers[RESPONSE_SIGN_HEADER]).toBeUndefined()
+    const permissionsHeader = permissions.res.headers[RESPONSE_SIGN_HEADER]
+    expect(permissionsHeader).toMatch(/^v3\.e\d+\.[0-9a-f]{64}$/)
+    expect(permissions.res.headers['cache-control']).toBe('no-store')
+    expect(
+      verifyResponseSign({
+        header: permissionsHeader,
+        rawBody: permissions.res.text,
+        nonce: permissions.nonce,
+        status: permissions.res.status,
+        method: 'GET',
+        path: '/auth/permissions',
+        sessionKey: auth!.sessionKey,
+        aesKey: api.handshakeAesKey,
+      }),
+    ).toBe(true)
   })
 
   it('v3 负向：错 sid / 未知 kid / 重放 / 越窗 / 缺设备 → 40126 / 40113，且失败不写 nonce', async () => {

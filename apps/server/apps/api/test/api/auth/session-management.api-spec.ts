@@ -13,7 +13,7 @@ import { createApiApp } from '../helpers/create-api-app'
 /**
  * F 段：会话管理边界（真实 HTTP + PG/Redis）。
  * 在 `auth-p1.api-spec.ts` 的基线（list / current / clientType 过滤 / 按 sid 踢 / revoke-all 两态）之上补：
- * realm / deviceId 过滤；
+ * deviceId 过滤；
  * legacy 行（`session_id = NULL`）在列表里的形态（sid=null、current=false）与被踢的边界（无法按 sid 定位 → 40401；`revoke-all keepCurrent=true` 对当前设备的 legacy 行保守保留）；
  * 按 sid 踢只撤该端：同设备另一端的 RT 行仍现役，被踢端的旧 AT 下一次请求 40101；
  * `revoke-all keepCurrent=false`：当前设备全部会话（含 legacy）撤销，旧 AT 40101。
@@ -25,7 +25,6 @@ interface SessionItem {
   deviceId: string
   deviceName: string | null
   clientType: string
-  realm: string
   lastActiveAt: string | null
   current: boolean
 }
@@ -54,8 +53,8 @@ describe('F 段：会话管理边界（list 过滤 / 按 sid 踢 / legacy NULL /
   async function insertLegacyRow(deviceId: string, clientType: string, jti: string): Promise<void> {
     await api.pgDataSource.query(
       `INSERT INTO auth_refresh_token
-         (jti, user_id, device_id, encrypted_token, expired_at, session_id, client_type, realm, absolute_expires_at)
-       VALUES ($1, $2, $3, 'legacy-encrypted', now() + interval '1 hour', NULL, $4, 'admin', now() + interval '7 days')`,
+         (jti, user_id, device_id, encrypted_token, expired_at, session_id, client_type, absolute_expires_at)
+       VALUES ($1, $2, $3, 'legacy-encrypted', now() + interval '1 hour', NULL, $4, now() + interval '7 days')`,
       [jti, fixture.userId, deviceId, clientType],
     )
   }
@@ -65,7 +64,7 @@ describe('F 段：会话管理边界（list 过滤 / 按 sid 踢 / legacy NULL /
       // 恢复策略基线（NULL 继承 contract 默认）：本 spec 为「两台设备并存」临时设为 allow。
       await api.pgDataSource.query(
         `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
-          WHERE realm = 'admin' AND client_type = 'admin-web'`,
+          WHERE client_type = 'admin-web'`,
       )
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
@@ -88,9 +87,9 @@ describe('F 段：会话管理边界（list 过滤 / 按 sid 踢 / legacy NULL /
     // 同一 admin-web 的两台设备并存来覆盖会话管理，因此显式使用 allow（旧选项仍保留）。
     await api.pgDataSource.query(
       `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
-        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+        WHERE client_type = 'admin-web'`,
     )
-    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+    app.get(AuthClientPolicyService).invalidate('admin-web')
 
     api.setAuth(await performHttpOpaqueLogin(api, app, fixture))
     await api.seedMfaVerifiedCache(fixture.userId)
@@ -111,7 +110,7 @@ describe('F 段：会话管理边界（list 过滤 / 按 sid 踢 / legacy NULL /
     await insertLegacyRow(other.deviceId, 'mobile-app', legacyOnDevice2Jti)
   })
 
-  it('list：当前设备/当前端 current=true；realm / clientType / deviceId 过滤生效', async () => {
+  it('list：当前设备/当前端 current=true；clientType / deviceId 过滤生效', async () => {
     const all = await listSessions()
     expect(all).toHaveLength(4)
 
@@ -121,7 +120,6 @@ describe('F 段：会话管理边界（list 过滤 / 按 sid 踢 / legacy NULL /
       deviceId: api.deviceId,
       deviceName: device1Name,
       clientType: 'admin-web',
-      realm: 'admin',
       lastActiveAt: AppDayjs(device1LastActiveAt).format('YYYY-MM-DD HH:mm:ss'),
     })
 
@@ -139,8 +137,8 @@ describe('F 段：会话管理边界（list 过滤 / 按 sid 踢 / legacy NULL /
       new Set(['admin-web', 'mobile-app']),
     )
 
-    expect(await listSessions('?realm=admin')).toHaveLength(4)
-    expect(await listSessions('?realm=app')).toEqual([])
+    // 旧的账号维度过滤参数已退役：未知 query 参数不改变结果集
+    expect(await listSessions('?accountKind=other')).toHaveLength(4)
 
     // 枚举外过滤值 → 40099（ParamEnum），不静默忽略
     const invalid = await api.root('GET', api.apiPath('/auth/sessions?clientType=smart-fridge'))

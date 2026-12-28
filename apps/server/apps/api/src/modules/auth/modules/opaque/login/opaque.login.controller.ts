@@ -34,8 +34,8 @@ import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions
 import {
   AuthFlow,
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorFunctionalGuard,
@@ -43,7 +43,7 @@ import {
 } from '@walnut-server/guards'
 import { SysLogAuthSharedService } from '@walnut-server/system'
 import { digestLogIdentifier } from '@walnut-server/utils/mask'
-import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
+import { AuthRoutes, ClientType } from '@walnut/contract'
 import { OpaqueClientError } from '@walnut/contract/identity'
 import {
   AuthOpaqueClientErrorDTO,
@@ -104,7 +104,7 @@ export class AuthOpaqueLoginController {
   @WalnutAdminDecoratorDataScopeSystemChannel()
   @Public({ reason: 'Unified OPAQUE login start: anonymous password handshake entry' })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN, Realm.APP)
+  @RequireAccess()
   @RequireClientType(
     ClientType.ADMIN_WEB,
     ClientType.ADMIN_DESKTOP,
@@ -131,11 +131,10 @@ export class AuthOpaqueLoginController {
       return new AuthOpaqueUnifiedStartLoginResultDTO(result)
     } catch (error) {
       const meta = readOpaqueAuditMeta(error)
-      if (meta?.realm !== undefined) {
+      if (meta !== undefined) {
         req.user = {
           userId: meta.userId ?? '',
           userName: meta.userName ?? dto.identifier,
-          realm: meta.realm,
         } as IWalnutAdminAccessTokenPayload
       }
 
@@ -169,7 +168,7 @@ export class AuthOpaqueLoginController {
   @WalnutAdminDecoratorDataScopeSystemChannel()
   @Public({ reason: 'Unified OPAQUE login finish: anonymous login entry (issues AT/RT)' })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN, Realm.APP)
+  @RequireAccess()
   @RequireClientType(
     ClientType.ADMIN_WEB,
     ClientType.ADMIN_DESKTOP,
@@ -197,12 +196,12 @@ export class AuthOpaqueLoginController {
 
       this.authCookieService.setRTJtiCookie(req, tokens.refreshTokenJti)
 
-      // 审计实际账号 realm / userId / userName（app realm 标识摘要）
+      // 审计实际账号 userId / userName（标识一律摘要）
       req.user = payload
       await this.logAuthSharedService.recordAuth({
         request: req,
         authType: WalnutAdminConstDecoratorLogAuthType.OPAQUE,
-        identifier: opaqueAuditIdentifier(payload.userName ?? dto.userName, payload.realm),
+        identifier: opaqueAuditIdentifier(payload.userName ?? dto.userName),
         deviceId,
         success: true,
       })
@@ -217,11 +216,10 @@ export class AuthOpaqueLoginController {
       })
     } catch (error) {
       const meta = readOpaqueAuditMeta(error)
-      if (meta?.realm !== undefined) {
+      if (meta !== undefined) {
         req.user = {
           userId: meta.userId ?? '',
           userName: meta.userName ?? dto.userName,
-          realm: meta.realm,
         } as IWalnutAdminAccessTokenPayload
       }
 
@@ -253,7 +251,7 @@ export class AuthOpaqueLoginController {
   @ApiOperation({ summary: 'Report a client-side OPAQUE failure (always answers 40103)' })
   @Public({ reason: 'Unified OPAQUE client-error report: anonymous diagnostic logging only' })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN, Realm.APP)
+  @RequireAccess()
   @RequireClientType(
     ClientType.ADMIN_WEB,
     ClientType.ADMIN_DESKTOP,

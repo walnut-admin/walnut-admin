@@ -32,8 +32,8 @@ import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptio
 import {
   AuthFlow,
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorAuthLog,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
@@ -135,16 +135,16 @@ export class OAuthGiteeController {
   })
   // K2 登录入口元数据：start/url 是登录入口；callback **不标**（顶层跳转无 header，
   // 端由已验签的 state.clientType 绑定，标 @AuthFlow/@RequireClientType 会误拒）。
-  @Public({ reason: 'OAuth Gitee start: anonymous admin-realm authorize-URL entry' })
+  @Public({ reason: 'OAuth Gitee start: anonymous browser/desktop authorize-URL entry' })
   @AuthFlow('login')
-  @RequireRealm('admin')
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async OAuth(
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Req() req: IWalnutAdminExpressRequest,
   ) {
-    // OAuth 只服务 admin realm 的浏览器/桌面壳；入口白名单由 RealmGuard 按
-    // `@RequireRealm` / `@RequireClientType` 执行。state 绑定的端取请求声明
+    // OAuth 只服务浏览器/桌面壳；入口白名单由 AdmissionGuard 按
+    // `@RequireAccess` / `@RequireClientType` 执行。state 绑定的端取请求声明
     // （未声明时默认 admin-web），不再手写准入比较。
     const declaredClientType = req.auth?.declaration.clientType ?? DefaultClientType
     return this.getOAuthURL(req.language, deviceId, declaredClientType)
@@ -173,7 +173,7 @@ export class OAuthGiteeController {
   // K3.5 显式例外：顶层跳转无 header，端由已验签 state.clientType 绑定；
   // 声明 @Public 但**不补** @RequireClientType（registry kind=metadata-exception）。
   @Public({
-    reason: 'OAuth Gitee callback: browser top-level redirect, realm/client bound in signed state',
+    reason: 'OAuth Gitee callback: browser top-level redirect, client bound in signed state',
   })
   // try/catch 在 handler 内部完成：事务边界在 OAuthGiteeService.loginWithOAuth，
   // 失败时事务已回滚，handler 在事务**外**投递失败 SSE / 返回结果页
@@ -188,7 +188,7 @@ export class OAuthGiteeController {
     // 这里不再读取请求声明做第二套准入。
     const boundClientType = req.oauthState?.clientType ?? DefaultClientType
 
-    // OAuth 只服务 admin realm（K7a 通道矩阵）：会话 realm 取账号 user.realm
+    // OAuth 只服务浏览器/桌面壳（通道矩阵）：会话 clientType 取签发入口
     // （OAuth 建号默认 admin），不再从 bound clientType 推导；载体是否允许
     // admin 由 generateAuthTokens 的纵深断言兜底。
     const tokenClientContext = {
@@ -216,7 +216,7 @@ export class OAuthGiteeController {
           clientContext: tokenClientContext,
         })
 
-      // AuthLog 审计从 req.user 读 userId / userName / realm：回填解析后的账号 payload
+      // AuthLog 审计从 req.user 读 userId / userName / clientType：回填解析后的账号 payload
       // （旧策略在 guard 阶段返回 payload 的等价物，不改变审计口径）
       if (accessPayload !== undefined) {
         req.user = accessPayload

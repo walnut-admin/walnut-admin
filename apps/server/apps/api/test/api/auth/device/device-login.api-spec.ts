@@ -22,7 +22,6 @@ import {
   ClientType,
   DESKTOP_SUMMARY_SIGN_CONTEXT,
   DESKTOP_SUMMARY_VERSION,
-  Realm,
   WalnutAdminConstAppResponseCode,
 } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -118,7 +117,6 @@ interface IAuthLogRow {
   identifier: string
   success: boolean
   client_type: string
-  realm: string
   device_id: string
   user_id: string | null
   user_name: string | null
@@ -574,7 +572,6 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
     expect(web.getCookie(WalnutAdminConstCookieKeys.RT_JTI)).toBeDefined()
 
     const claims = decodeJwtPayload(claimed.accessToken!)
-    expect(claims.realm).toBe(Realm.ADMIN)
     expect(claims.ct).toBe(ClientType.ADMIN_WEB)
 
     // 重复 claim：票已 CONSUMED → 40062
@@ -649,7 +646,6 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
       intentRef,
       clientType: ClientType.ADMIN_WEB,
       deviceId: web.deviceId,
-      realm: Realm.ADMIN,
       reason: 'created',
     })
     expect(
@@ -682,12 +678,11 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
       clientType: ClientType.ADMIN_WEB,
       deviceId: web.deviceId,
       userId: fixture.userId,
-      realm: Realm.ADMIN,
       reason: 'issued',
     })
 
     const rows = await web.pgDataSource.query<IAuthLogRow[]>(
-      `SELECT type, identifier, success, client_type, realm, device_id, user_id, user_name, msg
+      `SELECT type, identifier, success, client_type, device_id, user_id, user_name, msg
          FROM sys_log_auth
         WHERE type = 'device' AND identifier = $1
         ORDER BY authenticated_at ASC`,
@@ -700,7 +695,6 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
       identifier: `device:${intentRef}`,
       success: true,
       client_type: ClientType.ADMIN_WEB,
-      realm: Realm.ADMIN,
       device_id: web.deviceId,
       user_id: fixture.userId,
       user_name: null,
@@ -710,7 +704,6 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
       identifier: `device:${intentRef}`,
       success: false,
       client_type: ClientType.ADMIN_WEB,
-      realm: Realm.ADMIN,
       device_id: web.deviceId,
       user_id: fixture.userId,
       user_name: null,
@@ -841,7 +834,6 @@ describe('device intent · 真实 HTTP + PG + Redis', () => {
     await patchIntentState(created.intentId!, {
       attach: {
         userId: fixture.userId,
-        realm: Realm.ADMIN,
         deviceId: 'd1_other_desktop',
         clientType: ClientType.ADMIN_DESKTOP,
         sid: 'other-sid',

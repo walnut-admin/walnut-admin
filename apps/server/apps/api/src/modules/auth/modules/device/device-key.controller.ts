@@ -4,12 +4,12 @@ import { LoginIntentDeviceKeyService } from '@walnut-server/auth'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
 import {
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
-import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
+import { AuthRoutes, ClientType } from '@walnut/contract'
 import {
   DeviceKeyListResponseDTO,
   DeviceKeyMetadataDTO,
@@ -25,14 +25,14 @@ import {
  *
  * controller 前缀 = contract `AuthRoutes.DEVICE_KEY`（`/auth/device/key`），方法级相对段
  * 与 `AuthRoutes.DEVICE_KEY_ROTATE / REVOKE / LIST` 逐字对应。身份要求只由内核 metadata
- * 表达：`@RequireRealm(admin)` + `@RequireClientType(admin-desktop)` —— 设备密钥只给桌面壳，
+ * 表达：`@RequireAccess()` + `@RequireClientType(admin-desktop)` —— 设备密钥只给桌面壳，
  * admin-web / miniapp / mobile-app 一律 40122。`deviceId` 只从 AT 会话事实取（不读 body）；
  * 开关 `app.auth.deviceLogin=0` 时四个端点统一 50301（ADR 0042 Decision 6）。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
  */
 @Controller(AuthRoutes.DEVICE_KEY)
 @ApiTags('auth/device')
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 @RequireClientType(ClientType.ADMIN_DESKTOP)
 export class DeviceKeyController {
   constructor(private readonly deviceKeyService: LoginIntentDeviceKeyService) {}

@@ -15,8 +15,8 @@ import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.
 import {
   AuthFlow,
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
@@ -69,7 +69,7 @@ export class AuthRefreshController {
     description: 'Client type declaration (admin-web / admin-desktop / miniapp / mobile-app)',
   })
   // K2：刷新入口只声明 `@AuthFlow('refresh')` 元数据；消费者是
-  // AuthRefreshEntryGuard / AuthPolicyService.evaluateRefresh（K3+），RealmGuard entry
+  // AuthRefreshEntryGuard / AuthPolicyService.evaluateRefresh（K3+），AdmissionGuard entry
   // **不**据此 enforce。允许集是全端（RT 行是权威绑定，不按请求声明收窄）。
   @Public({ reason: 'Token refresh: anonymous RT rotation entry (RT row is authoritative)' })
   @AuthFlow('refresh')
@@ -77,7 +77,7 @@ export class AuthRefreshController {
   // mobile-app 刷新请求上按 `@NativePreAuth` + DeviceGuard verified header 解析
   // `x-device-id`，从而接受 `X-Cap-Token` 回落（ADR 0044）。SignGuard 本就 SignFree。
   @WalnutAdminDecoratorNativePreAuth()
-  @RequireRealm('admin', 'app')
+  @RequireAccess()
   @RequireClientType(
     ClientType.ADMIN_WEB,
     ClientType.ADMIN_DESKTOP,

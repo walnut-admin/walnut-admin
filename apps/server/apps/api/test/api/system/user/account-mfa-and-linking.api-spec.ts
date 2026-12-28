@@ -12,7 +12,7 @@ import {
 } from '@walnut-server/cache'
 import { SysUserIdentitySharedService, SysUserSharedService } from '@walnut-server/identity'
 import { AliyunSmsService } from '@walnut-server/sms'
-import { ClientType, Realm, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { ClientType, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
@@ -30,11 +30,11 @@ import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 import { clearOtpSendQuota } from '../../helpers/otp-abuse'
 
 /**
- * AU-19：app realm 账号互联（身份绑定 / 解绑 / 验证 + OAuth 列表解绑）、
+ * AU-19：账号互联（身份绑定 / 解绑 / 验证 + OAuth 列表解绑）、
  * app 资料扩展（age + 展示字段极端输入）与 app MFA（策略 / guard / 双域自助端点）。
  *
- * 全链真实 HTTP + PG + Redis：app 用户用真实 OTP 登录（覆盖 app realm 会话与
- * `(realm, clientType)` 策略解析），敏感操作预置真实 Redis 授权键，策略变更通过
+ * 全链真实 HTTP + PG + Redis：普通用户用真实 OTP 登录（覆盖默认账号会话与
+ * `clientType` 单维策略解析），敏感操作预置真实 Redis 授权键，策略变更通过
  * auth_client_policy 基线夹具（afterEach 自动恢复）。
  */
 
@@ -57,7 +57,7 @@ function decodeAccessToken(token: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>
 }
 
-describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis）', () => {
+describe('账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis）', () => {
   let app: NestExpressApplication
   let anonApi: WalnutApiClient
   let userShared: SysUserSharedService
@@ -138,7 +138,7 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
   ): Promise<AppUserFixture> {
     const userName = `${prefix}-${seed8}-${randomUUID().slice(0, 6)}`
     const email = makeEmail(prefix)
-    const user = await userShared.createForAuthUser({ userName }, pg().manager, 'app')
+    const user = await userShared.createForAuthUser({ userName }, pg().manager)
     createdUserIds.push(user.id)
 
     await identityShared.createIdentity(user.id, 'emailAddress', 'login', email)
@@ -156,7 +156,7 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
     return { userId: user.id, userName, email }
   }
 
-  /** 真实 app 用户 OTP 登录（admin-web 载体；app realm 账号由账号 realm 决定，不由载体推导） */
+  /** 真实普通用户 OTP 登录（admin-web 载体；账号能力由全局角色与权限决定，不由载体推导） */
   async function loginAppUser(
     fixture: AppUserFixture,
     clientType: IWalnutAdminClientType = ClientType.ADMIN_WEB,
@@ -258,8 +258,7 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
 
     policyFixture = await createAuthPolicyFixture({
       pg: pg(),
-      invalidate: (realm, clientType) =>
-        app.get(AuthClientPolicyService).invalidate(realm, clientType),
+      invalidate: (clientType) => app.get(AuthClientPolicyService).invalidate(clientType),
     })
 
     appUserA = await createAppUser('au19-a')
@@ -330,7 +329,6 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
     expect(bodyOf(anonRes).code).toBe(CODE.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED)
 
     const session = await loginAppUser(appUserA)
-    expect(session.payload.realm).toBe(Realm.APP)
     expect(session.payload.ct).toBe(ClientType.ADMIN_WEB)
     expect(session.payload.mfaSetupRequired).toBe(false)
 
@@ -345,10 +343,10 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
     )
     expectOk(profileRes, 'app me profile')
 
-    // 管理面端点对 app realm 关闭（权限 / realm 任一闸拒绝，绝不 20000）
+    // 管理面端点需要权限点（默认账号无权限，绝不 20000）
     const adminOnly = await session.client.root(
       'GET',
-      session.client.apiPath('/system/auth/policy/admin/admin-web'),
+      session.client.apiPath('/system/auth/policy/admin-web'),
     )
     expect([CODE.UNAUTHORIZED_CLIENT_NOT_ALLOWED, CODE.UNAUTHORIZED_NO_PERMISSION]).toContain(
       bodyOf(adminOnly).code,
@@ -420,7 +418,6 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
     expect(linkEvent).toMatchObject({
       outcome: 'success',
       userId: appUserA.userId,
-      realm: Realm.APP,
       clientType: ClientType.ADMIN_WEB,
       reason: 'identity-bind',
       meta: { identityType: 'phoneNumber', purpose: 'login', setAsSecurity: true },
@@ -429,7 +426,7 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
     expect(JSON.stringify(linkEvent)).not.toContain(phone)
   })
 
-  it('跨用户 / 跨 realm 标识冲突：check 同形接受（防枚举），bind 原子拒绝 40000 不落行；password → 40099', async () => {
+  it('跨用户标识冲突：check 同形接受（防枚举），bind 原子拒绝 40000 不落行；password → 40099', async () => {
     // 管理域用户持有该手机号；app 用户 check 不再泄露占用，带正确短信码 bind 仍被原子拒绝
     const adminPhone = makePhone('admin')
     await identityShared.createIdentity(adminFixture.userId, 'phoneNumber', 'login', adminPhone)
@@ -479,7 +476,7 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
     expect(bodyOf(passwordCheck).code).toBe(CODE.BAD_REQUEST_DATA_ERROR)
   })
 
-  it('app realm 身份 check：同样受通道开关 / 滥用冷却闸门约束（双域同口径）', async () => {
+  it('身份 check：同样受通道开关 / 滥用冷却闸门约束（统一口径）', async () => {
     const session = await loginAppUser(appUserB)
     const email = makeEmail('app-gate')
 
@@ -883,7 +880,6 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
     expect(auditEvents[0]).toMatchObject({
       outcome: 'success',
       userId: appUserOAuth.userId,
-      realm: Realm.APP,
       meta: { provider: 'github' },
     })
     expect(JSON.stringify(auditEvents[0])).not.toContain(providerId)
@@ -912,7 +908,7 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
 
   it('visitor 只读：读身份状态 20000，写身份 / 写资料 / 注册 WebAuthn → 40105', async () => {
     const visitorRoles: Array<{ id: string }> = await pg().query(
-      `SELECT id FROM sys_role WHERE role_name = 'visitor' AND realm = 'admin' LIMIT 1`,
+      `SELECT id FROM sys_role WHERE role_name = 'visitor' LIMIT 1`,
     )
     const visitorRoleId = visitorRoles[0]?.id
     expect(visitorRoleId).toBeDefined()
@@ -1128,7 +1124,7 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
 
   it('app 策略 require_mfa_setup / require_mfa：claim + guard 40114/40115 + verified 缓存放行', async () => {
     // 1) require_mfa_setup=true（require_mfa=false）：未绑定 MFA → 40114，MFAFree 端点仍可用
-    await policyFixture.setColumns(Realm.APP, ClientType.ADMIN_WEB, {
+    await policyFixture.setColumns(ClientType.ADMIN_WEB, {
       require_mfa: false,
       require_mfa_setup: true,
     })
@@ -1147,7 +1143,7 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
     expectOk(freeStatus, 'MFAFree status while setup required')
 
     // 2) 用户已设 mfa_setup=true + require_mfa=true：登录后未验证 → 40115；写 verified 缓存后 20000
-    await policyFixture.setColumns(Realm.APP, ClientType.ADMIN_WEB, {
+    await policyFixture.setColumns(ClientType.ADMIN_WEB, {
       require_mfa: true,
       require_mfa_setup: false,
     })
@@ -1171,20 +1167,18 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
     )
     expectOk(verifiedRes, 'app profile after verified cache')
 
-    // 策略行按 (realm, clientType) 隔离：另一 app 载体不受 admin-web 行影响
-    await policyFixture.setColumns(Realm.APP, ClientType.MINIAPP, {
+    // 策略行按 clientType 隔离：另一载体不受 admin-web 行影响
+    await policyFixture.setColumns(ClientType.MINIAPP, {
       require_mfa: false,
       require_mfa_setup: false,
     })
-    const miniappPolicy = await app
-      .get(AuthClientPolicyService)
-      .resolve(Realm.APP, ClientType.MINIAPP)
+    const miniappPolicy = await app.get(AuthClientPolicyService).resolve(ClientType.MINIAPP)
     expect(miniappPolicy.requireMfa).toBe(false)
     expect(miniappPolicy.requireMfaSetup).toBe(false)
   })
 
   it('app MFA verify ticket 一次性：有效 ticket 成功并轮换；重放同 ticket 40115；MFA 状态反映已绑定因子', async () => {
-    await policyFixture.setColumns(Realm.APP, ClientType.ADMIN_WEB, {
+    await policyFixture.setColumns(ClientType.ADMIN_WEB, {
       require_mfa: true,
       require_mfa_setup: false,
     })
@@ -1232,7 +1226,7 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
     expect(bodyOf(replay).code).toBe(CODE.UNAUTHORIZED_MFA_VERIFY_FAILED)
   })
 
-  it('app realm 自助启停 TOTP：无管理面权限点也可用，停用仍需既有因子证明', async () => {
+  it('本人自助启停 TOTP：无管理面权限点也可用，停用仍需既有因子证明', async () => {
     await pg().query('UPDATE sys_user SET mfa_setup = true WHERE id = $1', [
       appUserMfaStatus.userId,
     ])
@@ -1258,21 +1252,21 @@ describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis�
     await session.client.seedMfaVerifiedCache(appUserMfaStatus.userId)
 
     const disable = await session.client.root('PUT', statusUrl, { status: false })
-    expectOk(disable, 'app realm self-service totp disable')
+    expectOk(disable, 'self-service totp disable')
     expect(bodyOf(disable).data).toBe(true)
 
     const afterDisable = await session.client.root('GET', meStatusUrl)
-    expectOk(afterDisable, 'app realm me mfa status after disable')
+    expectOk(afterDisable, 'me mfa status after disable')
     expect(
       bodyOf<{ totp: { status: boolean; verified: boolean } }>(afterDisable).data.totp,
     ).toEqual({ status: false, verified: true })
 
     const enable = await session.client.root('PUT', statusUrl, { status: true })
-    expectOk(enable, 'app realm self-service totp enable')
+    expectOk(enable, 'self-service totp enable')
     expect(bodyOf(enable).data).toBe(true)
 
     const afterEnable = await session.client.root('GET', meStatusUrl)
-    expectOk(afterEnable, 'app realm me mfa status after enable')
+    expectOk(afterEnable, 'me mfa status after enable')
     expect(bodyOf<{ totp: { status: boolean; verified: boolean } }>(afterEnable).data.totp).toEqual(
       { status: true, verified: true },
     )

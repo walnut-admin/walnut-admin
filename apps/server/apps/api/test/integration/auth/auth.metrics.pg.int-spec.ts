@@ -96,7 +96,7 @@ describe('r3-b0：/internal/metrics 与 Auth 指标（真实 HTTP + PG + Redis�
     const text = response.text
     expect(text).toContain('# TYPE walnut_auth_login_attempts_total counter')
     expect(text).toMatch(
-      /walnut_auth_login_attempts_total\{method="opaque",realm="admin",client_type="admin-web",result="success"\} 1/,
+      /walnut_auth_login_attempts_total\{method="opaque",client_type="admin-web",result="success"\} 1/,
     )
     expect(text).toContain('# TYPE walnut_process_cpu_user_seconds_total counter')
     expect(text).not.toContain(METRICS_TOKEN)
@@ -142,21 +142,20 @@ describe('r3-b0：/internal/metrics 与 Auth 指标（真实 HTTP + PG + Redis�
   })
 
   it('sessions_active Gauge 由 PG 现役会话 scrape-time 聚合（多副本同值）', async () => {
-    const rows: Array<{ realm: string; clientType: string; count: number }> =
-      await api.pgDataSource.query(
-        `SELECT client_type AS "clientType", realm, count(*)::int AS count
+    const rows: Array<{ clientType: string; count: number }> = await api.pgDataSource.query(
+      `SELECT client_type AS "clientType", count(*)::int AS count
            FROM auth_refresh_token
           WHERE revoked = false AND expired_at > now()
-          GROUP BY client_type, realm`,
-      )
-    const adminWeb = rows.find((row) => row.realm === 'admin' && row.clientType === 'admin-web')
+          GROUP BY client_type`,
+    )
+    const adminWeb = rows.find((row) => row.clientType === 'admin-web')
     expect(adminWeb?.count ?? 0).toBeGreaterThanOrEqual(1)
 
     const response = await scrape(`Bearer ${METRICS_TOKEN}`)
     expect(response.text).toContain('# TYPE walnut_auth_sessions_active gauge')
     expect(response.text).toMatch(
       new RegExp(
-        `walnut_auth_sessions_active\\{realm="admin",client_type="admin-web"\\} ${adminWeb!.count}(\\s|$)`,
+        `walnut_auth_sessions_active\\{client_type="admin-web"\\} ${adminWeb!.count}(\\s|$)`,
       ),
     )
   })

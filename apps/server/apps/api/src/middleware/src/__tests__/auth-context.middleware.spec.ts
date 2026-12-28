@@ -7,7 +7,7 @@ import { AuthContextMiddleware } from '../auth-context.middleware'
  *
  * 只钉**请求事实**：transport 从 id / realIp / isPostman / isDev 填充；declaration 按
  * header → body → query 解析，非法值 `valid=false` 且**不抛错**（40099 留给 K1 的
- * RealmGuard）。不查 Redis/PG、不改任何判定。
+ * AdmissionGuard）。不查 Redis/PG、不改任何判定。
  */
 
 function createRequest(overrides: Record<string, unknown> = {}): IWalnutAdminExpressRequest {
@@ -70,7 +70,7 @@ describe('authContextMiddleware：transport', () => {
 })
 
 describe('authContextMiddleware：declaration 解析', () => {
-  it('header 声明优先：x-client-type=miniapp → clientType（不再推导 realm）', () => {
+  it('header 声明优先：x-client-type=miniapp → clientType', () => {
     const request = createRequest({
       headers: { 'x-client-type': 'miniapp' },
       body: { clientType: 'admin-desktop' },
@@ -127,7 +127,7 @@ describe('authContextMiddleware：declaration 解析', () => {
     })
   })
 
-  it('未声明：source=none、valid=true、clientType=null（无 realm 推导）', () => {
+  it('未声明：source=none、valid=true、clientType=null', () => {
     const { auth } = run(createRequest())
 
     expect(auth.declaration).toEqual({

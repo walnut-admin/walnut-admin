@@ -10,8 +10,8 @@ import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger'
 import {
   AuthenticatedOnly,
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorEncryptResponse,
   WalnutAdminDecoratorHasPermission,
@@ -21,7 +21,7 @@ import {
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AppPermissions, AuthRoutes, ClientType, Realm } from '@walnut/contract'
+import { AppPermissions, AuthRoutes, ClientType } from '@walnut/contract'
 import { AuthRequestOriginGuard } from './auth-request-origin.guard'
 import { JwtRefreshGuard } from './modules/refresh/refresh.guard'
 
@@ -39,7 +39,7 @@ export class AuthController {
     description: 'Get current user permission menus',
     DTO: AuthCorePermissionsDTO,
   })
-  // B2：miniapp / mobile-app 登录后也要拿权限菜单；服务只读当前 user.userId，跨 realm 自助。
+  // B2：miniapp / mobile-app 登录后也要拿权限菜单；服务只读当前 user.userId，全端自助。
   @AuthenticatedOnly()
   async getPermission(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -62,7 +62,7 @@ export class AuthController {
   })
   @UseGuards(AuthRequestOriginGuard, JwtRefreshGuard)
   @Public({
-    reason: 'refresh-token signout: identity comes from the RT row, works for every realm',
+    reason: 'refresh-token signout: identity comes from the RT row, works for every client type',
   })
   @RequireClientType(
     ClientType.ADMIN_WEB,
@@ -86,9 +86,9 @@ export class AuthController {
     return true
   }
 
-  // vendor key 不是「登录即可见」也不是管理面专属：独立权限点 `app:shared:vendor:keys` + 双账号域，
-  // 默认拒绝（app realm 无权限点 → 40105），由 realm 内菜单/角色显式授予；不再用 root/developer
-  // 角色门（app realm 无这两个角色），不按端复制 controller；native 无 RSA 时加密响应 40012。
+  // vendor key 不是「登录即可见」也不是管理面专属：独立权限点 `app:shared:vendor:keys`，
+  // 默认拒绝（无权限点 → 40105），由全局菜单/角色显式授予；不按端复制 controller；
+  // native 无 RSA 时加密响应 40012。
   @Get('keys')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminDecoratorHasPermission(AppPermissions.SHARED.VENDOR.KEYS)
@@ -96,7 +96,7 @@ export class AuthController {
     description: 'get secret keys (B is an RSA envelope payload string)',
     DTO: AuthSecretKeysResponseDTO,
   })
-  @RequireRealm(Realm.ADMIN, Realm.APP)
+  @RequireAccess()
   @WalnutAdminDecoratorEncryptResponse('B')
   async getSecretKeys() {
     return this.authService.getSecretKeys()

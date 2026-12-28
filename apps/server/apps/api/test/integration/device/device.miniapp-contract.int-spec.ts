@@ -24,7 +24,7 @@ import { WALNUT_TEST_USER_AGENT } from '../../api/helpers/sign-handshake'
  * miniapp 客户端管道 × 后端契约（真实 HTTP / PG / Redis）。
  * 锁：device initial 的 header 通道（受控复用 / 不覆盖 / 最小体 40099）、OPAQUE finish
  * 的 RT 交付判据（浏览器不回 jti、miniapp 入口 40122）、**OTP send/verify 放行 miniapp
- * （B2：app realm 登录入口）**，以及上述端点使用的 contract header 常量。
+ * （四端统一登录入口）**，以及上述端点使用的 contract header 常量。
  * Throttle：device/initial 4 次/60s —— 引导 1 次 + 3 条用例，压线不超。
  */
 
@@ -248,7 +248,7 @@ describe('miniapp 客户端管道 × 后端契约（真实 HTTP/PG/Redis）', ()
     expect(body.data).toBeNull()
   })
 
-  // ─── 3. OTP 端白名单（B2：app realm 入口放行 miniapp） ────────────────────
+  // ─── 3. OTP 端白名单（四端统一入口放行 miniapp） ──────────────────────────
 
   const unregisteredIdentifier = `mi-otp-${seed8}@example.invalid`
 

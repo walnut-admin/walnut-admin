@@ -15,12 +15,12 @@ import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.
 import {
   AuthFlow,
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardCapFree,
 } from '@walnut-server/guards'
-import { AuthRoutes, ClientType, DefaultClientType, DefaultRealm, Realm } from '@walnut/contract'
+import { AuthRoutes, ClientType, DefaultClientType } from '@walnut/contract'
 import { AuthRequestOriginGuard } from '../../auth-request-origin.guard'
 import {
   QrCancelResponseDTO,
@@ -40,8 +40,8 @@ import {
  * 自建扫码登录 · 服务端端点（计划 §3.1 / §7.3 Q1）。
  *
  * 路由 = contract `AuthRoutes.QR` 前缀 + 相对段；身份语义只由内核 metadata 表达
- * （ticket/status/cancel/exchange 匿名 + Web 双域；scan/confirm 双域 + 四端；目标域 /
- * 同域矩阵由 LoginIntentQrService 按票快照裁决）。controller 不手写 realm/clientType
+ * （ticket/status/cancel/exchange 匿名 + Web 载体；scan/confirm 四端已认证；确认绑定
+ * 由 LoginIntentQrService 按票快照裁决）。controller 不手写 clientType
  * 比较，只把传输事实交给 LoginIntentQrService；step-up 装饰器仓内暂无。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
  */
@@ -65,13 +65,12 @@ export class QrController {
       'QR login: web creates a pending ticket; no session or token is issued by this endpoint',
   })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN, Realm.APP)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async createTicket(@Req() req: IWalnutAdminExpressRequest, @Body() payload: QrTicketRequestDTO) {
     const result = await this.qrService.create({
       web: this.resolveWebFacts(req),
       replace: payload.replace === true,
-      targetRealm: payload.targetRealm ?? null,
     })
 
     return new QrTicketResponseDTO(result)
@@ -89,7 +88,7 @@ export class QrController {
       'QR login: web device polls its own ticket; state/version/masked account only, no token',
   })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN, Realm.APP)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async getStatus(@Req() req: IWalnutAdminExpressRequest, @Body() payload: QrTicketRefRequestDTO) {
     const result = await this.qrService.getStatus({
@@ -100,7 +99,6 @@ export class QrController {
     return new QrStatusResponseDTO({
       state: result.state,
       version: result.version,
-      targetRealm: result.targetRealm,
       approved: result.approved === null ? null : new QrStatusApprovedDTO(result.approved),
     })
   }
@@ -111,10 +109,9 @@ export class QrController {
     description: 'Bind the QR ticket to the confirming app account (scan step; no token)',
     DTO: QrScanResponseDTO,
   })
-  @RequireRealm(Realm.ADMIN, Realm.APP)
-  // Q2 admin-web 确认页 + miniapp / mobile-app（admin / app 双域会话均可确认）；
-  // 具体目标域 / 同域矩阵由 LoginIntentQrService 按票快照裁决（跨域 40054）。
-  // ticket / status / cancel / exchange 仍只允许 Web 载体。
+  @RequireAccess()
+  // Q2 确认页（admin-web / admin-desktop）与 miniapp / mobile-app：任何已认证账号均可确认；
+  // 确认绑定由 LoginIntentQrService 按票快照裁决。ticket / status / cancel / exchange 仍只允许 Web 载体。
   @RequireClientType(
     ClientType.ADMIN_WEB,
     ClientType.ADMIN_DESKTOP,
@@ -141,8 +138,8 @@ export class QrController {
     DTO: QrConfirmResponseDTO,
   })
   // Q3：按策略追加 step-up（40119）；仓内暂无 @RequireStepUp，本轮不手写第二套判定。
-  @RequireRealm(Realm.ADMIN, Realm.APP)
-  // Q2 确认页（admin-web）与 scan 同一静态允许集；同域矩阵由 QR service 裁决。
+  @RequireAccess()
+  // Q2 确认页与 scan 同一静态允许集。
   @RequireClientType(
     ClientType.ADMIN_WEB,
     ClientType.ADMIN_DESKTOP,
@@ -172,7 +169,7 @@ export class QrController {
   @UseGuards(AuthRequestOriginGuard)
   @Public({ reason: 'QR login: web cancels its own ticket; only the bound web device can cancel' })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN, Realm.APP)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async cancel(@Req() req: IWalnutAdminExpressRequest, @Body() payload: QrTicketRefRequestDTO) {
     const result = await this.qrService.cancel({
@@ -197,10 +194,10 @@ export class QrController {
   @UseGuards(AuthRequestOriginGuard)
   @Public({
     reason:
-      'QR login exchange: approved ticket + bound web device + confirming admin account prove the flow; CAP intent is endpoint-free here',
+      'QR login exchange: approved ticket + bound web device + confirming account prove the flow; CAP intent is endpoint-free here',
   })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN, Realm.APP)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async exchange(
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -253,7 +250,7 @@ export class QrController {
     }
   }
 
-  /** 确认端绑定：realm / clientType / sid 优先取内核写入的会话事实，AT payload 只做兜底 */
+  /** 确认端绑定：clientType / sid 优先取内核写入的会话事实，AT payload 只做兜底 */
   private resolveConfirmer(
     req: IWalnutAdminExpressRequest,
     user: IWalnutAdminAccessTokenPayload,
@@ -263,7 +260,6 @@ export class QrController {
 
     return {
       userId: subject?.userId ?? user.userId,
-      realm: subject?.realm ?? user.realm ?? DefaultRealm,
       deviceId: this.webDeviceId(req),
       clientType: subject?.clientType ?? user.ct ?? facts.clientType ?? DefaultClientType,
       sid: subject?.sessionId ?? user.sid ?? '',

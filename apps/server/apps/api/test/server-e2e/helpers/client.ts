@@ -466,7 +466,7 @@ export class ServerE2eApiClient {
 
   /**
    * 真实 OPAQUE 登录（不抛业务错误版）：login/start → 客户端 finishLogin → login/finish。
-   * `clientTypeHeader` 用于负路径（非法端 / 跨 realm）；成功路径不传（服务端默认 admin-web）。
+   * `clientTypeHeader` 用于负路径（非法端）；成功路径不传（服务端默认 admin-web）。
    */
   async attemptOpaqueLogin(input: {
     userName: string

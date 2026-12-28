@@ -12,7 +12,7 @@ import {
   PolicyCenterService,
 } from '@walnut-server/auth'
 import { AppTechRedisService } from '@walnut-server/cache'
-import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
+import { WalnutAdminConstAppDefaultRole } from '@walnut-server/const/role'
 import {
   SysUserIdentityRepositoryService,
   SysUserIdentitySharedService,
@@ -20,7 +20,7 @@ import {
   WalnutAdminConstSysUserIdentityPurpose,
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
-import { ClientType, Realm, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { ClientType, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { AuthWechatMiniapp1793490000000 } from '../../../../migrations/1793490000000-AuthWechatMiniapp'
@@ -310,9 +310,8 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
   async function createAppUserWithPhone(userName: string, phone: string) {
     const user = await userRepo.createUser({
       userName: `${userName}-${runSuffix}`,
-      realm: Realm.APP,
-      roles: [WalnutAdminConstAppRealmDefaultRole.ID],
-      currentRole: WalnutAdminConstAppRealmDefaultRole.ID,
+      roles: [WalnutAdminConstAppDefaultRole.ID],
+      currentRole: WalnutAdminConstAppDefaultRole.ID,
       roleMode: 'switchable',
     })
     const prepared = identityShared.prepareIdentityValue(
@@ -439,19 +438,16 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     expect(bound.data.sessionKey).toBeTruthy()
 
     const payload = decodeJwtPayload(bound.data.accessToken as string)
-    expect(payload.realm).toBe(Realm.APP)
     expect(payload.ct).toBe(ClientType.MINIAPP)
 
     const userId = String(payload.userId)
-    const userRows = await dataSource.query(`SELECT realm FROM sys_user WHERE id = $1`, [userId])
-    expect(userRows[0].realm).toBe(Realm.APP)
 
     const roleRows = await dataSource.query(
       `SELECT role_id FROM sys_user_role WHERE user_id = $1`,
       [userId],
     )
     expect(roleRows.map((row: { role_id: string }) => row.role_id)).toContain(
-      WalnutAdminConstAppRealmDefaultRole.ID,
+      WalnutAdminConstAppDefaultRole.ID,
     )
 
     const identityRows = await dataSource.query(
@@ -512,27 +508,10 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     expect(bindingCount[0].n).toBe(2)
   })
 
-  it('手机号属于 admin 用户 → 40136（不建号、不绑定）', async () => {
+  it('手机号属于已存在账号（普通账号）→ 复用该账号并绑定 openid（不新建账号）', async () => {
     const adminPhone = `1340000${runSuffix.slice(0, 4)}`
-    const admin = await userRepo.createUser({
-      userName: `it-wechat-admin-${runSuffix}`,
-      realm: Realm.ADMIN,
-    })
-    const prepared = identityShared.prepareIdentityValue(
-      WalnutAdminConstSysUserIdentityType.PHONE_NUMBER,
-      adminPhone,
-    )
-    await identityRepo.createIdentity({
-      userId: admin.id,
-      type: WalnutAdminConstSysUserIdentityType.PHONE_NUMBER,
-      purpose: WalnutAdminConstSysUserIdentityPurpose.LOGIN,
-      value: prepared.value,
-      valueHash: prepared.valueHash,
-      maskedValue: prepared.maskedValue,
-      verified: true,
-      verifiedAt: new Date(),
-      status: true,
-    })
+    // 普通账号必须有可用角色（app-user），否则 checkUserAndRoleStatus 会按无角色 40104 拒绝。
+    const admin = await createAppUserWithPhone('it-wechat-admin', adminPhone)
 
     const phoneCode = `phone-${adminPhone}`
     setPhone(phoneCode, adminPhone)
@@ -540,12 +519,14 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     const ticket = await login(client, `admin-conflict-${runSuffix}`)
     const result = await phoneLogin(client, { phoneCode, bindTicket: ticket.bindTicket })
 
-    expect(result.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_REALM_CONFLICT)
+    expect(result.code).toBe(20000)
+    const reused = decodeJwtPayload(result.data.accessToken as string)
+    expect(String(reused.userId)).toBe(admin.id)
     expect(
       await dataSource.query(`SELECT count(*)::int AS n FROM sys_user_wechat WHERE openid = $1`, [
         `openid-admin-conflict-${runSuffix}`,
       ]),
-    ).toEqual([{ n: 0 }])
+    ).toEqual([{ n: 1 }])
   })
 
   it('openid 已绑定用户 A + 手机号属于用户 B → 40133（不自动合并）', async () => {
@@ -682,7 +663,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
       await dataSource.query(
         `UPDATE auth_client_policy
             SET on_new_login = 'replace', replace_scope = NULL, updated_at = now()
-          WHERE realm = 'app' AND client_type = 'miniapp'`,
+          WHERE client_type = 'miniapp'`,
       )
       app.get(AuthClientPolicyService).invalidate()
     }

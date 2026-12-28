@@ -172,7 +172,6 @@ describe('auth-context-write drift：subject 只含原始事实', () => {
         'deviceId',
         'mfaSetup',
         'mfaVerified',
-        'realm',
         'roleIds',
         'roleMode',
         'roleNames',
@@ -221,7 +220,7 @@ describe('auth-context-write drift：K0 零行为变化的注册顺序与门控'
     expect(code.indexOf('setAuthContextSubject')).toBeLessThan(
       code.indexOf("setAuthContextStage(context, 'post-auth')"),
     )
-    expect(code.indexOf('setAuthContextRealmFacts')).toBeLessThan(
+    expect(code.indexOf('setAuthContextSession')).toBeLessThan(
       code.indexOf("setAuthContextStage(context, 'post-auth')"),
     )
   })

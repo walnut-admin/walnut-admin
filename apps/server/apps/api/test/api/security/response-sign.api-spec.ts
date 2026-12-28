@@ -3,6 +3,9 @@ import type { WalnutApiClient } from '../helpers/api-client'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync, randomUUID } from 'node:crypto'
+import { Controller, Get, Module, Res } from '@nestjs/common'
+import { AuthenticatedOnly, WalnutAdminDecoratorFreeResponse } from '@walnut-server/guards'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient as WalnutApiClientClass } from '../helpers/api-client'
 import {
@@ -10,23 +13,55 @@ import {
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../helpers/auth-login'
-import { createApiApp, getWalnutPgAdminDataSource } from '../helpers/create-api-app'
+import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * 高价值响应签名（X-Response-Sign）真实 HTTP 全链（隔离 PG + Redis，**v3-only**）：
- * 已登录 root 走 v3 会话签名（`X-Sign-Version: 3` + `X-Sign: v3.<sk1-…>`）→ 白名单端点
- * （`/auth/sessions`、`/auth/keys` 字段加密响应）响应带 `X-Response-Sign: v3.<e-epoch>.<hmac>`，
- * HMAC 覆盖「METHOD + 归一化业务 path + 请求 nonce + status + 实际响应文本」；
- * 客户端侧 helper 用同一公式验签通过；篡改 body / nonce / status / method / path → 验签失败；
- * 非白名单端点 / 不安全错误壳不签；带签响应 `Cache-Control: no-store`。
- * 测试侧用 Node crypto 独立实现校验（不 import 客户端 helper），与 `@walnut/request` 的
- * response-sign 单测共享同一协议与固定向量 —— 证明真实服务端 wire 与客户端约定逐字节一致。
+ * 响应签名（X-Response-Sign）真实 HTTP 全链（隔离 PG + Redis，**v3-only / 无白名单**）：
+ * 已登录 root 走 v3 会话签名 → **任意路径**成功壳（含字段加密后的 `/auth/keys`）都带
+ * `X-Response-Sign: v3.<e-epoch>.<hmac>`，HMAC 覆盖「METHOD + 归一化业务 path + 请求 nonce +
+ * status + 实际响应文本」；已验签会话默认签安全错误壳（4xxxx / data=null / 无诊断字段）；
+ * 开发态错误壳带 `_devMsg` → 不签；`@FreeResponse` 最先短路不签；设备材料（sign-free refresh）
+ * 成功壳用 kRespDevice 签；带签响应 `Cache-Control: no-store`。客户端缺头 / 验签失败 fail-closed
+ * 由 `@walnut/request` response-sign 单测覆盖（本 spec 守服务端 wire）。测试侧用 Node crypto
+ * 独立实现校验，与客户端单测共享同一协议与固定向量 —— 证明真实 wire 与客户端约定逐字节一致。
  */
 
 const RESPONSE_SIGN_HEADER = 'x-response-sign'
 const EPOCH_MS = 12 * 60 * 60 * 1000
 const V3_ENVELOPE_PATTERN = /^v3\.(e\d+)\.([0-9a-f]{64})$/
-const RESPONSE_SIGN_POLICY_KEY = 'auth.response-sign.runtime'
+const FIXTURE_SAFE_ERROR_PATH = '/__response_sign_fixture/safe-error'
+const FIXTURE_FREE_PATH = '/__response_sign_fixture/free'
+
+/** fixture 只需要的最小 Response 面（@Res() 注入的 express response 结构兼容） */
+interface FixtureResponse {
+  status: (code: number) => FixtureResponse
+  json: (body: unknown) => unknown
+}
+
+@Controller('__response_sign_fixture')
+@AuthenticatedOnly()
+class ResponseSignFixtureController {
+  /** 手工写出安全错误壳：4xxxx + data=null + msg，且无 `_devMsg`（不走 dev 异常处理器） */
+  @Get('safe-error')
+  safeError(@Res() res: FixtureResponse): void {
+    res.status(200).json({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
+      data: null,
+      msg: 'response.40105',
+      requestId: 'response-sign-fixture',
+    })
+  }
+
+  /** `@FreeResponse`：显式不签，即使请求带完整 v3 会话上下文 */
+  @Get('free')
+  @WalnutAdminDecoratorFreeResponse()
+  free(@Res() res: FixtureResponse): void {
+    res.status(200).json({ ok: true })
+  }
+}
+
+@Module({ controllers: [ResponseSignFixtureController] })
+class ResponseSignFixtureModule {}
 
 /** 测试侧独立 v3 验签（resp-v3：METHOD + 归一化 path + nonce + status + bodyHash）。 */
 function verifyResponseSignV3(input: {
@@ -83,30 +118,14 @@ function verifyResponseSignV3(input: {
   return expected === hmac ? { ok: true } : { ok: false, reason: 'bad-signature' }
 }
 
-describe('高价值响应签名 X-Response-Sign v3-only（真实 HTTP / 隔离 PG+Redis）', () => {
+describe('响应签名 X-Response-Sign v3-only（真实 HTTP / 隔离 PG+Redis）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
   let fixture: WalnutRootUserFixture
   const seed8 = randomUUID().slice(0, 8)
 
   beforeAll(async () => {
-    app = await createApiApp()
-    // 响应签 v3-only 后的 Policy Center 非模式扩展：errorShell + anonymous + signFree
-    // （策略里不再有 v3 字段）。**必须在第一个 HTTP 请求之前写入**：拦截器策略快照有 15s TTL，
-    // 若在登录 / 握手之后才插行，首轮请求会把 baseline 缓存住（旧 spec 的 2 条失败根因即此）。
-    await getWalnutPgAdminDataSource(app).query(
-      `INSERT INTO sys_policy_value (policy_key, value, version) VALUES ($1, $2::jsonb, 1)
-       ON CONFLICT (policy_key) DO UPDATE SET value = EXCLUDED.value, version = sys_policy_value.version + 1`,
-      [
-        RESPONSE_SIGN_POLICY_KEY,
-        JSON.stringify({
-          errorShell: true,
-          anonymous: true,
-          signFree: true,
-          extraPaths: [],
-        }),
-      ],
-    )
+    app = await createApiApp([], [ResponseSignFixtureModule])
     api = await WalnutApiClientClass.create(app)
     fixture = await registerRootUserFixture(app, api.pgDataSource, `resp-sign-${seed8}`)
     api.setAuth(await performHttpOpaqueLogin(api, app, fixture))
@@ -116,9 +135,6 @@ describe('高价值响应签名 X-Response-Sign v3-only（真实 HTTP / 隔离 P
   afterAll(async () => {
     if (api !== undefined) {
       const pg = api.pgDataSource
-      await pg.query('DELETE FROM sys_policy_value WHERE policy_key = $1', [
-        RESPONSE_SIGN_POLICY_KEY,
-      ])
       await pg.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
       await pg.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await cleanupRootUserFixture(pg, fixture)
@@ -127,7 +143,7 @@ describe('高价值响应签名 X-Response-Sign v3-only（真实 HTTP / 隔离 P
     await app?.close()
   })
 
-  it('GET /auth/sessions（白名单）→ v3 会话请求 + v3 响应签可验 + Cache-Control: no-store', async () => {
+  it('GET /auth/sessions → v3 会话请求 + v3 响应签可验 + Cache-Control: no-store', async () => {
     const res = await api.root('GET', api.apiPath('/auth/sessions'))
     expectOk(res, 'list sessions')
 
@@ -161,7 +177,7 @@ describe('高价值响应签名 X-Response-Sign v3-only（真实 HTTP / 隔离 P
     expect(res.headers['cache-control']).toBe('no-store')
   })
 
-  it('GET /auth/keys（白名单 + 字段 RSA 信封加密）→ 签名覆盖加密后的最终 wire 文本', async () => {
+  it('GET /auth/keys（字段 RSA 信封加密）→ 签名覆盖加密后的最终 wire 文本', async () => {
     const res = await api.root('GET', api.apiPath('/auth/keys'))
     expectOk(res, 'get vendor keys')
 
@@ -237,24 +253,31 @@ describe('高价值响应签名 X-Response-Sign v3-only（真实 HTTP / 隔离 P
     ).toBe(false)
   })
 
-  it('非白名单端点（GET /auth/permissions）→ 无 X-Response-Sign，无 no-store', async () => {
+  it('任意成功路径（GET /auth/permissions）→ 已验签会话恒签 v3 且可验，无 no-store 不再成立', async () => {
     const res = await api.root('GET', api.apiPath('/auth/permissions'))
     expectOk(res, 'permissions')
-    expect(res.headers[RESPONSE_SIGN_HEADER]).toBeUndefined()
-    expect(res.headers['cache-control']).not.toBe('no-store')
+    const sign = api.lastSignHeaders
+    const auth = api.getAuth()
+    const header = res.headers[RESPONSE_SIGN_HEADER]
+    expect(header).toMatch(/^v3\.e\d+\.[0-9a-f]{64}$/)
+    expect(
+      verifyResponseSignV3({
+        header,
+        rawBody: res.text,
+        nonce: sign['X-Nonce']!,
+        status: res.status,
+        method: 'GET',
+        path: '/auth/permissions',
+        sessionKey: auth!.sessionKey,
+        aesKey: api.handshakeAesKey,
+      }),
+    ).toEqual({ ok: true })
+    expect(res.headers['cache-control']).toBe('no-store')
   })
 
-  it('白名单路径的错误壳（HTTP 200 + code != 20000）→ 不签（错误响应不签）', async () => {
-    const res = await api.root('PATCH', api.apiPath(`/system/user/me/role/switch/${randomUUID()}`))
-    const body = bodyOf<{ code?: number }>(res)
-    expect(body.code).not.toBe(20000)
-    expect(res.headers[RESPONSE_SIGN_HEADER]).toBeUndefined()
-    expect(res.headers['cache-control']).not.toBe('no-store')
-  })
-
-  it('policy.errorShell：开发态错误壳带 _devMsg → 安全闸不签；body/status 原样', async () => {
+  it('开发态错误壳带 _devMsg → 安全闸不签；body/status 原样', async () => {
     // 集成测试 NODE_ENV=development：统一异常壳恒带 `_devMsg`（内部诊断）。R2 的安全闸必须跳过它；
-    // 生产态（无 `_devMsg`）的 4xxxx 安全壳签 v3 由 server interceptor 单测 + request transport 测试覆盖。
+    // 安全的 4xxxx 壳（无 `_devMsg`）默认签 v3 由下一条 fixture 用例覆盖。
     const roleId = randomUUID()
     const res = await api.root('PATCH', api.apiPath(`/system/user/me/role/switch/${roleId}`))
     const body = bodyOf<{ code?: number; data?: unknown }>(res)
@@ -269,6 +292,39 @@ describe('高价值响应签名 X-Response-Sign v3-only（真实 HTTP / 隔离 P
     expect(typeof (body as { _devMsg?: unknown })._devMsg).toBe('string')
     const header = res.headers[RESPONSE_SIGN_HEADER]
     expect(header).toBeUndefined()
+    expect(res.headers['cache-control']).not.toBe('no-store')
+  })
+
+  it('安全错误壳（4xxxx + data=null + msg，无 _devMsg）→ 已验签会话默认签 v3 且可验', async () => {
+    const res = await api.root('GET', api.apiPath(FIXTURE_SAFE_ERROR_PATH))
+    const body = bodyOf<{ code?: number; data?: unknown; msg?: unknown }>(res)
+    expect(body.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+    expect(body.data).toBeNull()
+    expect(typeof body.msg).toBe('string')
+
+    const sign = api.lastSignHeaders
+    const auth = api.getAuth()
+    const header = res.headers[RESPONSE_SIGN_HEADER]
+    expect(header).toMatch(/^v3\.e\d+\.[0-9a-f]{64}$/)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(
+      verifyResponseSignV3({
+        header,
+        rawBody: res.text,
+        nonce: sign['X-Nonce']!,
+        status: res.status,
+        method: 'GET',
+        path: FIXTURE_SAFE_ERROR_PATH,
+        sessionKey: auth!.sessionKey,
+        aesKey: api.handshakeAesKey,
+      }),
+    ).toEqual({ ok: true })
+  })
+
+  it('@FreeResponse 最先短路 → 即使带完整会话上下文也不签、不包成功壳、无 no-store', async () => {
+    const res = await api.root('GET', api.apiPath(FIXTURE_FREE_PATH))
+    expect(res.body).toEqual({ ok: true })
+    expect(res.headers[RESPONSE_SIGN_HEADER]).toBeUndefined()
     expect(res.headers['cache-control']).not.toBe('no-store')
   })
 
