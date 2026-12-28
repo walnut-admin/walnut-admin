@@ -189,7 +189,7 @@ async function startStubBackend(): Promise<StubBackend> {
             },
             wechat: { enabled: false, legacy: true },
           },
-          registration: { allowed: false, targetRealm: null, allowedRealms: ['app'] },
+          registration: { allowed: false, defaultRoleKey: null },
         })
         return
       }
