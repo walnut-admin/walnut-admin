@@ -323,12 +323,10 @@ changelog 落盘）**不演练** —— 它们要么改工作区要么打远端�
    `release/vX.Y.Z`（不推 main）。
 2. 通过 GitHub REST API 创建（或复用已有 open）PR：head `release/vX.Y.Z` → base `main`，
    title `chore(release): vX.Y.Z`，正文说明版本跃迁 / release commit / CI 验证后合并。
-3. 轮询 PR 的必需检查（workflow job 的 `name`；前 5 个来自 `.github/workflows/ci.yml`，最后 1 个来自 `.github/workflows/dependency-review.yml`）：
+3. 轮询 PR 的必需检查（workflow job 的 `name`；前 3 个来自 `.github/workflows/ci.yml`，最后 1 个来自 `.github/workflows/dependency-review.yml`）：
    `Lint / Types / Test / Boundaries`、
    `Build (server + shared packages, admin if secrets available)`、
    `OpenAPI drift (export + generate)`、
-   `Auth authorization matrix (DB-backed)`、
-   `Real server process e2e (dist + HTTP)`、
    `Dependency review (advisory)`。
    全部 `completed/success` 且 `mergeable_state=clean` 才继续；检查失败立即中止并列出
    名字/结论；默认 30 分钟超时（`RELEASE_PR_WAIT_TIMEOUT_MS` 可调），每 15s 轮询并打心跳日志。

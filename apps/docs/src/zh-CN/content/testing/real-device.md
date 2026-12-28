@@ -24,7 +24,7 @@ owner: testing
 
 | 端                 | 入口                                                          | 环境 / 前置                                                              | 结果口径                                                                | 证据                                                                    |
 | ------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Web                | `pnpm walnut e2e:smoke` / `e2e:default` / 各 project          | 独立 PG/Redis、stage 产物、Chromium                                      | nightly / 本地真实浏览器                                                | `verification-artifacts/<date>-roundN/e2e/`（ignored）；公开媒体在 docs |
+| Web                | `pnpm walnut e2e:smoke` / `e2e:default` / 各 project          | 独立 PG/Redis、stage 产物、Chromium                                      | 本地真实浏览器（按需；不进 GitHub CI）                                  | `verification-artifacts/<date>-roundN/e2e/`（ignored）；公开媒体在 docs |
 | Desktop            | `pnpm --filter @walnut/desktop test:loopback`、`test:smoke`   | Windows + Electron + 显示环境；smoke 需真后端                            | 壳层 / 接线 smoke；不进 CI                                              | 本地证据；不把业务 E2E 搬进 Desktop                                     |
 | miniapp · headless | `pnpm --filter @walnut/miniapp test:runtime`                  | 仅 Node（真实 weapp-vite 编译 + 模拟器；无需 DevTools/DB）               | PR `miniapp-runtime` job                                                | CI 日志 / 本地日志                                                      |
 | miniapp · DevTools | `pnpm --filter @walnut/miniapp test:weapp`                    | 先 `build:weapp` 出 `dist/app.json`；本机微信开发者工具 + CLI / 服务端口 | mock 冒烟 + gated 真实链路；strict 才可作证据                           | 本地 / 自托管日志 + 截图                                                |
@@ -35,7 +35,7 @@ owner: testing
 | mobile · native    | `./gradlew connectedDebugAndroidTest`（`SecureStoreTest.kt`） | Android 设备 / AVD                                                       | Keystore 安全存储仪器测试                                               | 本地日志；不进 CI                                                       |
 | Desktop 安装版     | 手工 checklist                                                | Windows 安装包 / `win-unpacked`                                          | 安装 / 升级 / 单实例 / 托盘 / 深链 / loopback 回退 / updater            | 发版前证据                                                              |
 
-> nightly 的 `mobile` project 是 Web admin 在 Pixel 7 视口下的布局回归，**不是** mobile-app 客户端 E2E。
+> `mobile` project 是 Web admin 在 Pixel 7 视口下的布局回归，**不是** mobile-app 客户端 E2E。
 
 ## 手工隔离栈（真实后端 + 独立 PG / Redis）
 
@@ -284,7 +284,7 @@ try { await c.query(`DROP DATABASE IF EXISTS "${name.replaceAll("\"", "\"\"")}" 
 ## Desktop 与 Web
 
 - Desktop：`test`（壳层单测）随 turbo test；`test:loopback` 无后端，验证端口回退 / 诊断 / 深链 / clipboard 等；`test:smoke` 需真后端 + 真窗口。二者需要 Windows + 显示环境，不进 GitHub-hosted CI；发版前在 Windows 真壳 / 安装版走 checklist。
-- Web：Playwright 真 Chromium；nightly 矩阵覆盖 smoke / risk / network / pages / journey / mobile（Pixel 7 布局）。本地命令与排障见 [E2E 测试](/content/testing/e2e-testing)。
+- Web：Playwright 真 Chromium；本地按需运行覆盖 smoke / risk / network / pages / journey / mobile（Pixel 7 布局）。GitHub Actions 不再运行全链路 E2E（重链路本地跑）。命令与排障见 [E2E 测试](/content/testing/e2e-testing)。
 - 真机 / 安装版验收：安装、升级、单实例、托盘、深链、loopback 回退、updater 等；不复制 Web 业务 E2E。
 
 ## 发版前真机 checklist
@@ -294,14 +294,14 @@ try { await c.query(`DROP DATABASE IF EXISTS "${name.replaceAll("\"", "\"\"")}" 
 | miniapp | 真微信登录（OTP / 密码按配置）、扫码 / 深链、设备绑定、设备被禁用 / 锁定页面、退出重登、`test:weapp` strict 证据     | 微信版本 / 基础库 / 设备、dist SHA / 大小、后端 commit、结果、截图 / 录屏 |
 | mobile  | 安装最新 APK、登录（OTP / OPAQUE / MFA）、会话密钥登记、资料 / 恢复页、设备禁用 / 锁定、退出重登、native SecureStore | 设备 / Android / API、APK SHA、后端地址 / commit、结果、证据              |
 | Desktop | 安装 / 启动、登录 / 退出、loopback、深链、托盘、单实例、updater                                                      | 安装包版本 / commit、机器 / 系统、结果、证据                              |
-| Web     | 最近一轮 nightly 全绿或本地 smoke / 关键 project 复跑                                                                | run 链接 / 日志、profile、commit                                          |
+| Web     | 最近一轮本地 smoke / 关键 project 复跑记录（重链路不进 GitHub CI）                                                   | 命令与结果摘要、日志、profile、commit                                     |
 
 ## 未验清单（当前边界）
 
 - **真微信客户端**、**Android 真机**、**iOS**（如可用）、**Windows 安装版**的实际发版验收：未验。
 - `test:weapp` 在当前提交上的**全量** DevTools 读数未复核；已做的是 strict 负对照（缺 dist / 缺真实链路开关时非零退出）。
-- **mobile AVD runner**：已首跑 6/6（AVD，非真机）；GitHub-hosted nightly 未触发，runner 仍依赖本机 / 自托管环境；**miniapp DevTools 的 nightly 自托管 job** 未落地。
-- **GitHub-hosted nightly**：`e2e.yml` 的定时 / 手动触发尚未在 GitHub 上实跑；本地已首跑 `integration` 全量（165/165 files、1445 passed / 1 skipped、约 18m21s；60min job 余量约 3.2×），Web E2E 按各 project 单独跑。首次真实夜间 run 的时长 / artifact 仍待观测。
+- **mobile AVD runner**：已首跑 6/6（AVD，非真机）；依赖本机 / 自托管环境；**miniapp DevTools 自托管 job** 未落地。
+- **GitHub-hosted 重链路不在 CI**：nightly `e2e.yml` 与 PR CI 的 DB-backed job 不在仓库 workflow 中；全量 `test:integration`、`test:security`、`test:server:e2e*` 与 Web E2E 均在本地按需运行（历史本地读数见 [集成测试](/content/testing/integration-testing) 与 [E2E 测试](/content/testing/e2e-testing)）。
 - 错误码 / 流程影像：已归档三套端真实运行时影像；**Web 66/66 个 UI 生产码 docs 内嵌**，Desktop 逐码直采 0，miniapp 真采 6 码、mobile 5 码（UI 各缺 59；as-of `2026-12-27`），见 [四端证据缺口](/content/errors/evidence-native)。覆盖、来源与未采集条目（视频、OAuth 成功回调、OTP 自动注册、Desktop loopback 真握手 / Electron 原生确认框、native `40114`、mobile `40119` 等，以清单为准）见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，保持「未验」。
 - 低版本基础库 / 旧 Android WebView 兼容性：未系统验证。
 

@@ -89,19 +89,11 @@ CI（`.github/workflows/ci.yml`）复用同一套加解密流程：
 
 `.env.keys` 本身仍 gitignore、经 1Password 团队共享——secret 与本地文件是同一份内容，轮换密钥后需同步更新。
 
-### 6. E2E（nightly）的 env 绑定
+### 6. E2E 与全量集成的 env 绑定（本地运行，不进 GitHub Actions）
 
-`.github/workflows/e2e.yml` 不进 PR，但同样要 `ENV_KEYS`：admin 的 stage 构建要 `VITE_*`（zod
-fail-fast），后端 stage 要根密钥（OPAQUE / cookie / JWT）。写法与 ci.yml 同源 —— secret 绑到
-**job 级 `env`**，step 里 `printf` 写 `.env.keys` → `pnpm setup-env` → 立即 `rm`（见工作流的
-`Decrypt environment files` 一步，理由与硬约束见上面 §5.2）。
+GitHub Actions 不再运行全链路 E2E 与全量 `test:integration`（nightly workflow 与 `ci.yml` 的 DB-backed job 不在 CI 中），因此没有 workflow 侧的 env 绑定。本地按需跑 E2E 前先 `pnpm setup-env` 得到 `env-local`：admin 的 stage 构建要 `VITE_*`（zod fail-fast），后端 stage 要根密钥（OPAQUE / cookie / JWT）；硬约束与写法见上面 §5.2（`secrets` 不写进 `if`、解密后立即 `rm .env.keys`）。
 
-它另有一套**不是 secret** 的固定明文：独立数据栈的端口 / 库名 / 凭据（5433 / 6380；库名默认
-`walnut_e2e`，`E2E_STACK_PROFILE=<profile>`（`smoke` / `risk` / `network` / `pages` / `journey`）
-时为 `walnut_e2e_<profile>`），真源是
-`apps/e2e/scripts/stack-profiles.ts`（profile 表）与 `apps/e2e/scripts/env.ts`（派生常量），
-workflow 的 `services` 与两份 compose 都照它对齐。基线缓存（key 带 profile）/ 切回口径见
-[E2E 优化计划](../plans/e2e-optimization-plan.md) 的 P1-1 / P1-6。
+它另有一套**不是 secret** 的固定明文：独立数据栈的端口 / 库名 / 凭据（5433 / 6380；库名默认 `walnut_e2e`，`E2E_STACK_PROFILE=<profile>`（`smoke` / `risk` / `network` / `pages` / `journey`）时为 `walnut_e2e_<profile>`），真源是 `apps/e2e/scripts/stack-profiles.ts`（profile 表）与 `apps/e2e/scripts/env.ts`（派生常量），本地 compose 照它对齐。基线 sealed once / restore 口径与切回见 [E2E 优化计划](../plans/e2e-optimization-plan.md) 的 P1-1 / P1-6 与 [E2E 测试](/content/testing/e2e-testing)。
 
 ## 没做什么 / 为什么
 

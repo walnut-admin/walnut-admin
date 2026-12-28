@@ -79,7 +79,7 @@ flowchart LR
 
 - 单一 UA 真源；XFF 只加在同源 `/api/` 请求；Redis 只按 deviceId 精确删，绝不 FLUSH；一台机器同一时间一个全量 run。
 - `workers: 1` / `retries: 0` / `fullyParallel: false`；不用 retry 洗绿，flake 走 `quarantine.json`。
-- 不在 `storageState` 存会话；trace / 截图 / HTML 报告留本机；CI 只上传 5 样脱敏诊断。
+- 不在 `storageState` 存会话；trace / 截图 / HTML 报告留本机；诊断文件（junit / results.json / 脱敏 backend.log / stack.json / 基线清单）只在本机使用，不上传 GitHub artifact（重链路不进 GitHub CI）。
 - 设备清理归 fixture（`trackDevice`）；非 root 账号只经 `lib/account-fixtures.ts` 走真实协议创建；不伪造 token 绕过守卫。
 - 封板 `seal once / restore every run`：`dataKey` 变化或迁移 / seed 改动后必须 `--rebuild-baseline`。
 

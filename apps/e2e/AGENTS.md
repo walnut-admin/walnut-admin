@@ -23,9 +23,8 @@ WebAuthn / 权限可见性 / 角色切换 / 回收站 / **MFA 强制绑定 TOTP*
 `E2E_STACK_PROFILE` **只选 profile 名**，不开放端口 / 库名覆盖（任意覆盖会让安全闸失去意义）；
 未知值 fail-fast（退出码 2）。**stack profile** 与同名 Playwright project 1:1：命名 profile 跑别的
 project 会被 `run.ts` 拒绝。注意 `mobile` 是 **device profile**（Pixel 7 视口 / UA，`tests/mobile/`），
-不是 stack profile —— 它共用 default 栈、不是 `E2E_STACK_PROFILE` 可选值；nightly matrix 以
-`stack_profile: default` 单独跑 `mobile` job。本地多 profile 仍串行（全局锁），CI 每个 job 独立
-runner / checkout。
+不是 stack profile —— 它共用 default 栈、不是 `E2E_STACK_PROFILE` 可选值；本地以 `--project=mobile`
+运行并保持 default 栈。本地多 profile 仍串行（全局锁）；GitHub Actions 不再跑全链路 E2E（重链路本地按需运行）。
 
 编排入口只有一个：`scripts/run.ts`（包脚本 `e2e` / `e2e:default` / `e2e:smoke` / `e2e:risk` /
 `e2e:network` 都走它）。顺序是**硬约束**：抢 run 级锁 → `scripts/preflight.ts` → 基线决策
@@ -145,12 +144,12 @@ pnpm --filter @walnut/e2e lint && pnpm --filter @walnut/e2e types:check
    `DEVICE_KEY_FAMILIES`；`lib/redis.test.ts` 会拿 GC 表逐族交叉校验，漏一族即红。
    **profile 化不加 Redis 前缀、也不换逻辑库**（P1-6 设计结论，理由见 `stack-profiles.ts` 头注释）：
    键形由 server 拥有；deviceId 每轮随机、跨 profile 撞不上；全局键由同一份基线数据派生，本地
-   串行 / CI 独立 Redis。将来要本地并发 profile，先加**每 profile 一个 Redis 实例**，不是键前缀。
+   串行运行。将来要本地并发 profile，先加**每 profile 一个 Redis 实例**，不是键前缀。
 6. **一台机器同一时间一个全量 run**：锁在 `scripts/pg-lock.ts`，由 `run.ts` 整轮持有。两个
    worktree 并发时第二个等全局锁，120s 内抢不到就报持锁者并退出（不排队、不静默）。
    **两把锁嵌套**：先全局锁（`2026112401`，不变量 6 的本体），再 profile 锁（基 key + profile
    序号，default 与全局同 key 不重复抢）。profile 锁不是并发通行证 —— 本地多 profile 仍在
-   全局锁上串行；CI 每个 job 独立 PG 实例，profile 锁只提供日志归属与同 profile 重入保护。
+   全局锁上串行（重链路只在本地运行，GitHub Actions 不再跑 E2E）；profile 锁只提供日志归属与同 profile 重入保护。
 7. **storageState 不可复用**（IndexedDB 里的 AES `CryptoKey` 恢复不了，Phase 0 gate 已判死）：
    别再加 `auth.setup` 的写盘、别在 project 上挂 `storageState` —— 坏状态会把应用卡在 splash。
 8. **trace / 截图 / HTML 报告含请求头与响应体**（token、cookie）：只留本机，**不许上传任何

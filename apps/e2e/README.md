@@ -46,10 +46,9 @@ fail-fast（退出码 2）。`default` 的值与改造前逐字相同。
   **不隔离** —— 所以本地多 profile 仍必须串行；将来要并发，先加**每 profile 一个 Redis 实例**，
   不是键前缀。
 - `.env.e2e` 固定路径约束：`apps/server/env-local/.env.e2e` 是 typeorm CLI 的固定通道，同一个
-  checkout 上不能并发两个 profile 的 prepare —— 本地靠全局锁串行，CI 每个 job 独立 checkout。
+  checkout 上不能并发两个 profile 的 prepare —— 本地靠全局锁串行（重链路只在本地运行）。
 - **`mobile` 不是 stack profile**：它是 Playwright 的 device profile（Pixel 7 视口 / UA），
-  共用 default 栈，**不**接受 `E2E_STACK_PROFILE=mobile`；nightly matrix 以 `stack_profile: default`
-  单独跑 `mobile` job，默认全量也会跑到它（`tests/mobile/`）。业务链路换浏览器不产生新信息，只为响应式几何量留了用例。
+  共用 default 栈，**不**接受 `E2E_STACK_PROFILE=mobile`；用 `--project=mobile` 单独跑它，默认全量也会跑到它（`tests/mobile/`）。业务链路换浏览器不产生新信息，只为响应式几何量留了用例。
 
 ## 退出码（先记住这三档）
 
@@ -269,10 +268,10 @@ pnpm --filter @walnut/e2e e2e -- --ui      # 等价的包内写法（经 pnpm �
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `E2E_STACK_PROFILE=<p>`    | 选择 stack profile：`default`（不设）/ `smoke` / `risk` / `network` / `pages` / `journey`；决定库名、三个端口、基线目录、IP 段                    | **只接受 profile 名**，不开放端口 / 库名覆盖；命名 profile 只能跑同名 project（`run.ts` 拒绝别的）。本地多 profile 仍串行（全局锁）                             |
 | `E2E_REUSE_SERVER=1`       | 复用当前 profile 的后端 / socket / 静态代理端口上已在监听的服务；preflight 改成「可达 + 身份」检查（后端 `/health/ready`、静态代理的 index.html） | 后端缓存着**上一个库**的应用设置 memo、静态服务可能伺服旧产物 —— 只有确认「跑的就是本轮产物」时才用；仅本地调试。它不会替你启动服务（见「复用已在监听的进程」） |
-| `E2E_SKIP_BASELINE=1`      | 本地逃生口：忽略基线、全量 prepare（不封板）；CI workflow 不设置它                                                                                | 失去了「迁移 / seed 变了」的漂移判定，每轮退回全量重建；只用于排查基线本身的问题，不是日常入口                                                                  |
+| `E2E_SKIP_BASELINE=1`      | 本地逃生口：忽略基线、全量 prepare（不封板）；不写进任何 workflow                                                                                 | 失去了「迁移 / seed 变了」的漂移判定，每轮退回全量重建；只用于排查基线本身的问题，不是日常入口                                                                  |
 | `E2E_REBUILD_BASELINE=1`   | 等价于 `--rebuild-baseline`：强制全量 prepare + 重新封板                                                                                          | 会用当前数据替换旧快照；确认迁移 / seed 已提交、数据路径干净再跑。与 `E2E_SKIP_BASELINE=1` 互斥（同时给按退出码 2 拒绝）                                        |
 | `E2E_REDIS_GC=0`           | 关掉 run 流程里的 Redis 设备键对账（默认开）                                                                                                      | 关掉后崩溃 run 的设备键会跨轮存活（RSA 公钥 30 天、challenge 24h）；只在排查 GC 本身时短暂使用                                                                  |
-| `E2E_INCLUDE_QUARANTINE=1` | 忽略 `quarantine.json`：名单里的隔离用例也纳入执行（`playwright.config.ts` 的 `grepInvert` 不再挂名单）                                           | 隔离用例本来就可能是红的；只在人工复查 / 验证名单条目时用，不要放进 nightly 主路径（理由见「标签与选择性执行」）                                                |
+| `E2E_INCLUDE_QUARANTINE=1` | 忽略 `quarantine.json`：名单里的隔离用例也纳入执行（`playwright.config.ts` 的 `grepInvert` 不再挂名单）                                           | 隔离用例本来就可能是红的；只在人工复查 / 验证名单条目时用，不要放进默认全量路径（理由见「标签与选择性执行」）                                                   |
 
 ## 标签与选择性执行
 
@@ -300,8 +299,7 @@ pnpm --filter @walnut/e2e e2e -- --ui      # 等价的包内写法（经 pnpm �
 
 为什么不写成 `run.ts` 的 `--grep-invert`：CLI 参数会覆盖 config 里 risk project 的
 `/@network/` 排除（CLI 优先），等于把外网用例带进离线 run；config 级 `grepInvert` 可以是
-数组，两条排除并存。本仓只有 nightly、没有 PR 门禁，所以「nightly 跑但不作为门禁」没有
-第二道可挂 —— 取舍是**默认（含 nightly）不跑名单条目**，`E2E_INCLUDE_QUARANTINE=1` 是
+数组，两条排除并存。E2E 不进 PR 门禁、本地按需运行 —— 取舍是**默认不跑名单条目**，`E2E_INCLUDE_QUARANTINE=1` 是
 人工复查入口；`owner` + `reviewAt` 是防止条目被遗忘的唯一机制。`@network` 由 network
 project 的 `grep` 选中、risk 的 `grepInvert` 排除。
 
@@ -483,34 +481,14 @@ node scripts/static-server.ts     # 静态代理（dist-staging + /api /socket �
 E2E_REUSE_SERVER=1 pnpm walnut e2e:smoke
 ```
 
-## CI 形态（nightly）
+## CI 与运行边界
 
-`.github/workflows/e2e.yml`：每天 UTC 19:00（北京 03:00）+ 手动 dispatch，**不进 PR**。
-**prepare job 构建一次 + nightly matrix 并行**（`smoke` / `risk` / `network` / `pages` / `journey` +
-`mobile`；`mobile` 是共用 `default` 栈的 device profile，`fail-fast: false`）：每个 job 独立 checkout +
-独立 services（PG 19 / Redis 8，端口与凭据同 `scripts/stack-profiles.ts`），`E2E_STACK_PROFILE`
-决定库 / 端口 / 基线目录，`--project=<profile>` 与 profile 同名 1:1。一个 job 红不影响其余 job。
-**`journey` 与 `pages` 的 spec 都已落地**（锁屏 / socket / WebAuthn / 权限 / 角色 / 回收站 /
-MFA TOTP 旅程、全站页面可达链），空 project 不再存在。`smoke` / `risk` / `network` 覆盖改造前的 default 面，
-pages / journey 是扩面批次，mobile 追加在 default 栈上；机器时间约 1× 构建 + matrix 各项的测试，墙钟取
-prepare + 最慢 profile + 固定开销。
+GitHub Actions 不运行全链路 E2E，也不运行全量 `test:integration`（nightly E2E 工作流不在仓库中）；重链路在本地按需运行：
 
-CI 走**基线路径**：每个 profile 的封板三件套由 `actions/cache` 跨 run 缓存，key =
-`e2e-baseline-<profile>-v<清单格式版本>-<dataKey>`（`node apps/e2e/scripts/data-key.ts --cache-key`
-的输出）—— profile 维度防止基线串用，数据路径变了 key 必变。缓存命中 ⇒ restore；未命中（含首跑）
-⇒ 全量 prepare + seal，job 成功后缓存自动保存。**`.env.e2e` 固定路径在 CI 无影响**（每个 job 独立
-checkout）；同一 job 内不会并发两个 profile 的 prepare。
-
-**`integration` job** 跑全量 `test:integration`（同一 workflow 的 `schedule` / `workflow_dispatch`）。
-缺 `ENV_KEYS` 时 **fail-closed**：`Require ENV_KEYS secret (fail closed)` 步骤输出 `::error::` 并
-`exit 1`，两种触发同口径；不会只打 notice 还保持绿色。
-
-**诊断 artifact 只保留 allow-list 内的文件**：junit / `results.json` / 脱敏后的 `backend.log` / `stack.json` /
-基线清单，名字带 profile（`e2e-diagnostics-<profile>`）—— trace、截图、HTML 报告不上传
-（不变量 8）。上传步骤带 `steps.redact.outcome == 'success'` 闸门：脱敏失败宁可不传（宁可少
-artifact，不可泄露）。另有一个**非诊断** artifact：prepare 的 `e2e-stage-bundle`（前端
-`dist-staging` + 后端 `dist-stage` + workspace 包的 `dist` —— 都是双格式产物），只做跨 job 构建产物中转、
-保留 1 天、不含 `env-local` 与密钥。细节看 workflow 文件头与优化文档 P1-6 的落地记录。
+- 本地按需：`pnpm walnut e2e`（全量）或 `pnpm walnut e2e --project=<profile>`（`smoke` / `risk` / `network` / `pages` / `journey` / `mobile`）；命名 stack profile 用 `E2E_STACK_PROFILE=<profile>`。同一台机器同一时间只允许一轮全量 run（全局锁）。
+- 基线路径不变：每个 profile 的封板三件套在 `apps/e2e/.e2e/<profile>/`（default 在 `.e2e/` 根）；`run.ts` 先 restore（校验 manifest 的 profile / database / dataKey / sha），miss 就全量 prepare + seal。`.env.e2e` 固定路径只在同一个 checkout 并发两个 profile 的 prepare 时冲突，本地串行不受影响。
+- 诊断文件只留本机：junit / `results.json` / 脱敏后的 `backend.log` / `stack.json` / 基线清单留在 `apps/e2e/test-results/` 与 `.e2e/<profile>/`；trace、截图、HTML 报告不上传任何公开位置（不变量 8）。GitHub Actions 不上传 `e2e-diagnostics-<profile>` / `e2e-stage-bundle` artifact。
+- PR CI 里与 E2E 相关的只有非阻塞的 `e2e-affected` 提示 job（只做 git diff + 映射写 summary，不执行用例）；服务器端 `test:security` / `test:integration` / `test:server:e2e*` 同样在本地按需运行。
 
 ## 排障
 
@@ -518,7 +496,7 @@ artifact，不可泄露）。另有一个**非诊断** artifact：prepare 的 `e
 - **退出码 2 提示「数据路径相对封板时已变化」**：`dataKey` 或工作区脏状态与封板时不符 ——
   改了迁移 / seed 就 `pnpm --filter @walnut/e2e e2e -- --rebuild-baseline` 重新封板；
   只是有未提交改动的话，先提交 / 还原（`git status --porcelain -- apps/server/db/seed …`）。
-  `E2E_SKIP_BASELINE=1` 只在本地排查基线本身的问题时用，不是日常入口；workflow 不再设置它。
+  `E2E_SKIP_BASELINE=1` 只在本地排查基线本身的问题时用，不是日常入口；不要写进任何 workflow。
 - **退出码 2 提示「旧格式」/「封板清单缺失但残留 …」**：旧版清单（v1）不做迁移；后者是上一次
   封板中断的半成品 —— 都按提示 `--rebuild-baseline`。
 - **`docker inspect` 失败 / 容器不可读**：确认容器名（默认 `e2e-wsl-postgres`，通用 compose 是

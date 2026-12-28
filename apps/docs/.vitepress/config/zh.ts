@@ -834,7 +834,7 @@ const infrastructureSidebar: SidebarItem[] = [
         link: '/content/infrastructure/ci/dependency-review',
       },
       { text: 'osv-scanner.yml：每周跨源扫描', link: '/content/infrastructure/ci/osv-scanner' },
-      { text: 'e2e.yml：nightly 全链路与 integration', link: '/content/infrastructure/ci/e2e' },
+      { text: 'E2E 与全量集成测试（本地运行）', link: '/content/infrastructure/ci/e2e' },
     ],
   },
   {

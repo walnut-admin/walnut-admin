@@ -5,7 +5,7 @@ owner: testing
 
 # E2E 测试（Web / Desktop 共用）
 
-> **读这一页能回答**：`apps/e2e` 一轮 run 的顺序；stack profile 与 Playwright project 的关系；封板、隔离、安全闸怎么工作；nightly 跑什么；怎么加一条 E2E。
+> **读这一页能回答**：`apps/e2e` 一轮 run 的顺序；stack profile 与 Playwright project 的关系；封板、隔离、安全闸怎么工作；本地怎么按 profile 跑；怎么加一条 E2E。
 > **权威边界**：操作手册是 `apps/e2e/README.md`，改代码必须守的规则是 `apps/e2e/AGENTS.md`；本页只写体系、入口与缺口，不复制全文。
 
 ## 全景：一轮 run 的固定顺序
@@ -38,20 +38,20 @@ pnpm walnut e2e:affected -- --json   # 只打印受影响 project 计划（PR �
 | `smoke` / `risk` / `network`          | `walnut_e2e_<p>` | 3101–3103 / 3011–3013 / 4181–4183 | 各自槽位        | `.e2e/<p>/` |
 | `pages` / `journey`                   | `walnut_e2e_<p>` | 3104–3105 / 3014–3015 / 4184–4185 | 各自槽位        | `.e2e/<p>/` |
 
-`mobile` **不是 stack profile**：它是 device profile（Pixel 7 视口 / UA），共用 `default` 栈、不占独立库 / 端口；`e2e:default` 把它和 smoke / risk / network 一起跑。nightly 矩阵在五个 stack profile 之外追加 `mobile` job（`stack_profile: default`）。
+`mobile` **不是 stack profile**：它是 device profile（Pixel 7 视口 / UA），共用 `default` 栈、不占独立库 / 端口；`e2e:default` 把它和 smoke / risk / network 一起跑。E2E 只在本地按需运行（GitHub Actions 不再跑全链路 E2E）；按 profile 跑用 `pnpm walnut e2e --project=<profile>`。
 
 ## project 表（结构，不以本表计数）
 
-| project       | spec 位置                                      | 依赖        | 触发                    | 说明                                                                                     |
-| ------------- | ---------------------------------------------- | ----------- | ----------------------- | ---------------------------------------------------------------------------------------- |
-| `stack-setup` | `tests/setup/stack.setup.ts`                   | —           | 所有 project 前置       | 后端就绪 + admin 绑定 TOTP + root 权限                                                   |
-| `auth-setup`  | `tests/setup/auth.setup.ts`                    | stack-setup | smoke / pages / journey | 真实 UI 登录（CAP + MFA）；不落 storageState                                             |
-| `smoke`       | `tests/smoke`、`tests/system`                  | auth-setup  | nightly / `e2e:smoke`   | 首页、缓存清理、菜单、角色、设置、用户 CRUD                                              |
-| `risk`        | `tests/risk`                                   | stack-setup | nightly                 | 设备生命周期、CAP、认证矩阵、敏感操作、信任、IP、设备管理（排除 `@network`）             |
-| `network`     | `tests/risk/device.spec.ts` 的 `@network` 子集 | stack-setup | nightly                 | 真实外网 `api.ip.sb`                                                                     |
-| `mobile`      | `tests/mobile/layout.spec.ts`                  | stack-setup | nightly / `e2e:default` | Pixel 7 响应式布局回归；共用 default 栈                                                  |
-| `pages`       | `tests/pages`                                  | auth-setup  | nightly                 | 全站页面可达链                                                                           |
-| `journey`     | `tests/journey`                                | auth-setup  | nightly                 | 锁屏、强踢、WebAuthn、权限可见性、角色切换、回收站、MFA 强制绑定、桌面一键登录等跨端旅程 |
+| project       | spec 位置                                      | 依赖        | 本地运行方式                                      | 说明                                                                                     |
+| ------------- | ---------------------------------------------- | ----------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `stack-setup` | `tests/setup/stack.setup.ts`                   | —           | 所有 project 前置                                 | 后端就绪 + admin 绑定 TOTP + root 权限                                                   |
+| `auth-setup`  | `tests/setup/auth.setup.ts`                    | stack-setup | smoke / pages / journey                           | 真实 UI 登录（CAP + MFA）；不落 storageState                                             |
+| `smoke`       | `tests/smoke`、`tests/system`                  | auth-setup  | `e2e:smoke` / `e2e:default`                       | 首页、缓存清理、菜单、角色、设置、用户 CRUD                                              |
+| `risk`        | `tests/risk`                                   | stack-setup | `e2e:default` / `--project=risk`                  | 设备生命周期、CAP、认证矩阵、敏感操作、信任、IP、设备管理（排除 `@network`）             |
+| `network`     | `tests/risk/device.spec.ts` 的 `@network` 子集 | stack-setup | `e2e:network` / `--project=network`               | 真实外网 `api.ip.sb`                                                                     |
+| `mobile`      | `tests/mobile/layout.spec.ts`                  | stack-setup | `e2e:default` / `--project=mobile`                | Pixel 7 响应式布局回归；共用 default 栈                                                  |
+| `pages`       | `tests/pages`                                  | auth-setup  | `--project=pages` / `E2E_STACK_PROFILE=pages`     | 全站页面可达链                                                                           |
+| `journey`     | `tests/journey`                                | auth-setup  | `--project=journey` / `E2E_STACK_PROFILE=journey` | 锁屏、强踢、WebAuthn、权限可见性、角色切换、回收站、MFA 强制绑定、桌面一键登录等跨端旅程 |
 
 精确用例数 / 标题以 `node node_modules/@playwright/test/cli.js test --list`（cwd `apps/e2e`）为准；文档不写易腐计数。
 
@@ -60,8 +60,8 @@ pnpm walnut e2e:affected -- --json   # 只打印受影响 project 计划（PR �
 - 封板三件套：`baseline.dump` + `baseline.manifest.json` + `baseline.credentials.json`，位于 `apps/e2e/.e2e/<profile>/`（default 在 `.e2e/` 根），gitignored。
 - 清单记录 `profile` / `database` / `dataKey`（数据路径树哈希）/ dump 与 credentials 的 sha；restore 前逐个校验，profile 不匹配、dataKey 变了或数据路径有未提交改动 → 退出码 2，要求 `--rebuild-baseline`。
 - 快照 = 迁移 + seed + 提升 root + CAP 放宽后的**库内数据**；运行时重置（`walnut_app` 口令、Redis 设置缓存、`.auth/credentials.json`）每轮重做，不写入快照。
-- 缓存按 `(profile, dataKey)` 分离：nightly 首跑 miss 时自动全量 prepare + seal，成功后缓存；迁移 / seed 改动后 dataKey 变化必然 miss。
-- 改迁移或 seed 后必须 `pnpm --filter @walnut/e2e e2e -- --rebuild-baseline`；`E2E_SKIP_BASELINE=1` 只是本地排查基线用的逃生口（`run.ts` 读取：忽略基线、全量 prepare、不封板），workflow 不再设置它，也不要写进 workflow。
+- 基线按 `(profile, dataKey)` 分离：首次 miss 时自动全量 prepare + seal，之后 restore；迁移 / seed 改动后 dataKey 变化必然 miss。
+- 改迁移或 seed 后必须 `pnpm --filter @walnut/e2e e2e -- --rebuild-baseline`；`E2E_SKIP_BASELINE=1` 只是本地排查基线用的逃生口（`run.ts` 读取：忽略基线、全量 prepare、不封板），不要写进任何 workflow。
 
 ## 真实协议与 helper
 
@@ -78,15 +78,14 @@ pnpm walnut e2e:affected -- --json   # 只打印受影响 project 计划（PR �
 - **不用 `retries` 洗绿**：`workers: 1` / `retries: 0` / `fullyParallel: false` 是「看真话」的设计；flaky 先查隔离 / 时序 / 协议，再考虑 quarantine。
 - 新 flake 先看当次运行的诊断 artifact（junit / results.json / 脱敏 backend.log / stack.json / baseline.manifest.json）。
 
-## nightly 矩阵与触发
+## 运行方式（本地按需，不进 GitHub CI）
 
-- `e2e.yml`：`schedule`（UTC 19:00，约北京 03:00）+ `workflow_dispatch`；**不进 PR**。
-- `prepare` job 构建一次 stage 产物（admin `dist-staging` + server `dist-stage` + 契约 / utils 的 CJS dist）并经 artifact 广播；matrix job 各自 install / decrypt / download / Playwright install / 测试。
-- 矩阵：`smoke` / `risk` / `network` / `pages` / `journey` + `mobile`；`fail-fast: false`，一个 profile 红不影响其余；`concurrency` 排队不取消在途。
-- 诊断 artifact 严格 5 样（`junit.xml`、`results.json`、脱敏 `backend.log`、`stack.json`、`baseline.manifest.json`）；`redact` 步骤失败则不上传；trace / 截图 / HTML 报告留本机。
-- `e2e:affected` 计划已作为 PR 非阻塞 `e2e-affected` job 写进 job summary（不执行 E2E）；`--json` 路径不 import `env.ts`，CI 里无需 install / build。nightly 另加 `integration` job 跑全量 `test:integration`（本地已首跑 165/165 files、1445 passed / 1 skipped、约 18m21s）。
-- `integration` 缺 `ENV_KEYS` 已 **fail-closed**：`Require ENV_KEYS secret (fail closed)` 步骤输出 `::error::` 并 `exit 1`，`schedule` 与 `workflow_dispatch` 同口径（不会 notice 后仍绿）。
-- 触发状态：`e2e.yml` 的 **GitHub-hosted 定时 / 手动 run 尚未真实触发**；本地已分别跑过 Web E2E 各 project 与全量 `test:integration`（读数见 [集成测试](/content/testing/integration-testing)），不能把本地读数当成夜间 job 首跑。
+- GitHub Actions 不再运行全链路 E2E 与全量 `test:integration`：原 `e2e.yml`（`prepare` + 按 profile 的 matrix + `integration` job）不在仓库 workflow 中，PR CI 也不跑。运行边界与入口见 [E2E 与全量集成测试（本地运行）](/content/infrastructure/ci/e2e)。
+- 本地按 profile 运行：`pnpm walnut e2e --project=<smoke|risk|network|pages|journey|mobile>`，或 `pnpm walnut e2e`（全量）/ `pnpm walnut e2e:default`（default 面）。命名 profile 用 `E2E_STACK_PROFILE=<profile>`，库 / 端口 / 基线目录互不重叠；同一台机器同一时间只允许一轮全量 run（全局锁）。
+- profile 的矩阵口径不变：`smoke` / `risk` / `network` / `pages` / `journey` 是 stack profile，`mobile` 是 device profile（共用 `default` 栈）；一个 project 红不影响其余（本地逐个跑时自行排序）。
+- 本地诊断文件：`junit.xml`、`results.json`、脱敏 `backend.log`、`stack.json`、`baseline.manifest.json` 留在 `apps/e2e/test-results/` 与 `.e2e/<profile>/`（gitignored）；trace / 截图 / HTML 报告留本机、不上传（GitHub artifact 上传已随 workflow 移除）。
+- `e2e:affected` 计划仍作为 PR 非阻塞 `e2e-affected` job 写进 job summary（只做 git diff + 映射，不执行 E2E、不碰 DB）；`--json` 路径不 import `env.ts`，CI 里无需 install / build。
+- 全量 `test:integration` 与 `test:security` / `test:server:e2e*` 同样在本地运行：`pnpm -C apps/server test:integration` / `test:security` / `test:server:e2e*`（隔离库 / Redis 逻辑库与 teardown 见 [集成测试](/content/testing/integration-testing)）。
 
 ## 怎么加一条 E2E
 

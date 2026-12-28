@@ -57,7 +57,7 @@ owner: testing
 
 ```bash
 pnpm setup-env                                  # 解密 env-local（需要 .env.keys）
-pnpm build                                      # workspace 包 dist（nightly 已含 sign/crypto SDK）
+pnpm build                                      # workspace 包 dist（含 sign/crypto SDK）
 pnpm walnut build:stage                         # admin → dist-staging
 pnpm --filter @walnut/server build:stage        # server → dist-stage
 pnpm walnut e2e:stack:status                    # PG 5433 / Redis 6380 / 基线 / 端口
