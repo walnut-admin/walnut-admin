@@ -179,8 +179,8 @@ verify job 跑。
    完全看不出来。
 3. **重依赖黑名单**：只被懒加载页面用到的包（highlight.js 语言包 / libphonenumber-js / markdown-it /
    @zxcvbn-ts / cropperjs / vanilla-jsoneditor 及其专属依赖……）各自必须有专属 chunk
-   （`apps/admin/vite.config.ts` 的 `LAZY_VENDOR_GROUPS`），且不许出现在入口闭包里。登录页自己的
-   依赖（untyper / parse5 / entities）允许在登录闭包、但不许在入口闭包。专属 chunk 不见了也红 ——
+   （`apps/admin/vite.config.ts` 的 `LAZY_VENDOR_GROUPS`），且不许出现在入口闭包与登录页闭包里
+   （`loginOnly` 仅用于确属登录页自身依赖的包，当前生产清单没有）。专属 chunk 不见了也红 ——
    那意味着组被删了（包已回流 vendor）或包已不再使用，两种都要显式处理。
 4. **sourcemap 残留**：产物里残留 `.map` 也红 —— 公开构建固定 `sourcemap: false`，不生成也不上传 sourcemap。
 

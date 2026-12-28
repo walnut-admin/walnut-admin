@@ -858,9 +858,6 @@ catalogs:
     unplugin-vue-components:
       specifier: 32.1.0
       version: 32.1.0
-    untyper:
-      specifier: 2.0.0
-      version: 2.0.0
     vite:
       specifier: 8.4.6
       version: 8.4.6
@@ -1269,9 +1266,6 @@ importers:
       sortablejs:
         specifier: 'catalog:'
         version: 1.15.7
-      untyper:
-        specifier: 'catalog:'
-        version: 2.0.0
       vue:
         specifier: 'catalog:'
         version: 3.5.48(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)
@@ -17433,9 +17427,6 @@ packages:
     resolution: {integrity: sha512-KK8xQ1mkzZeg9inewmFVDNkg3l5LUhoq9kN6iWYB/CC9YMG8HA+c1Q8HwDe6dEX7kErrEVNVBO3fWsVq5iDgtw==}
     engines: {node: '>=8'}
 
-  untyper@2.0.0:
-    resolution: {integrity: sha512-iooFFvv8I/XZaA/tOC6vzNAhOg3lE7HWK3AHfeYwVxnS/Kd5wT2LRW+05fEKXlTKs7oe+a9wUfuO3AC7adKS1A==}
-
   unzipper@0.12.5:
     resolution: {integrity: sha512-tXYOi9R57Uj/2Z25SOs5RRSzq886MBQj2gY8dPL+xl/kv6s6SvByoKfAtvfVeEuhntWDgjd2o9p2lb4TVPAz0A==}
 
@@ -33571,10 +33562,6 @@ snapshots:
       ioredis: 5.11.1(supports-color@10.2.2)
 
   untildify@4.0.0: {}
-
-  untyper@2.0.0:
-    dependencies:
-      parse5: 8.1.1
 
   unzipper@0.12.5:
     dependencies:

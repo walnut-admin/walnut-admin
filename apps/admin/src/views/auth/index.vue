@@ -1,7 +1,6 @@
 <script lang="ts" setup>
 import type { LoginNotice } from '@/utils/http/business/error-flow-state'
-import { UnTyper } from 'untyper'
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAppEnvTitle } from '@/hooks/app/useAppEnv'
 import { useAppI18n } from '@/locales/index'
 import {
@@ -14,6 +13,7 @@ import St21HoverGlareCard from './src/21st/hover-glare-card.vue'
 import St21LetterGlitch from './src/21st/letter-glitch.vue'
 import LoginNoticeBanner from './src/common/LoginNoticeBanner.vue'
 import AuthFormTab from './src/index.vue'
+import { createTitleTyping } from './src/title-typing'
 import { useDemonstrate } from './useDemonstrate'
 
 defineOptions({
@@ -44,6 +44,20 @@ function syncLoginNotice(next: LoginNotice | null): void {
   if (consumed !== null) loginNotice.value = consumed
 }
 
+// 标题打字机自研替代 untyper（原依赖拖入 parse5 + entities）：逐字更新响应式文本，
+// 减少动画偏好下直接显示完整文案（见 title-typing.ts）；两行都用相同 startDelay
+// （旧 untyper 的 delay 是打完后延迟，不是首字启动延迟）。
+const {
+  text: title1Text,
+  play: playTitle1,
+  cancel: cancelTitle1,
+} = createTitleTyping(() => t('app.auth.h1'), { startDelay: 100 })
+const {
+  text: title2Text,
+  play: playTitle2,
+  cancel: cancelTitle2,
+} = createTitleTyping(() => t('app.auth.h2'), { startDelay: 100 })
+
 onMounted(() => {
   loginNotice.value = consumeLoginNotice()
   unsubscribeLoginNotice = subscribeLoginNotice(syncLoginNotice)
@@ -51,6 +65,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   unsubscribeLoginNotice?.()
   unsubscribeLoginNotice = null
+  cancelTitle1()
+  cancelTitle2()
 })
 
 function onClickBeian() {
@@ -60,17 +76,8 @@ function onClickBeian() {
 watch(
   locale,
   () => {
-    nextTick(() => {
-      const title1 = document.getElementById('untyper1')!
-      title1.innerHTML = ''
-      const unTyper1 = new UnTyper(title1, { speed: 40, startDelay: 100 })
-      unTyper1.type(t('app.auth.h1'), { delay: 200 }).go()
-
-      const title2 = document.getElementById('untyper2')!
-      title2.innerHTML = ''
-      const unTyper2 = new UnTyper(title2, { speed: 40, startDelay: 100 })
-      unTyper2.type(t('app.auth.h2')).go()
-    })
+    playTitle1()
+    playTitle2()
   },
   { immediate: true },
 )
@@ -81,8 +88,14 @@ watch(
   <section class="min-h-screen min-w-screen flex items-stretch">
     <div class="relative hidden w-1/2 items-center bg-cover bg-no-repeat lg:flex">
       <div class="abs-center z-10 w-full px-24">
-        <h1 id="untyper1" class="text-left text-5xl text-gray-50 font-bold tracking-wide" />
-        <p id="untyper2" class="my-4 text-3xl text-gray-50" />
+        <h1 id="untyper1" class="text-left text-5xl text-gray-50 font-bold tracking-wide">
+          <span class="sr-only">{{ t('app.auth.h1') }}</span>
+          <span aria-hidden="true"> {{ title1Text }}<span class="auth-title-cursor">|</span> </span>
+        </h1>
+        <p id="untyper2" class="my-4 text-3xl text-gray-50">
+          <span class="sr-only">{{ t('app.auth.h2') }}</span>
+          <span aria-hidden="true"> {{ title2Text }}<span class="auth-title-cursor">|</span> </span>
+        </p>
       </div>
       <St21LetterGlitch />
     </div>
@@ -126,3 +139,29 @@ watch(
     </div>
   </section>
 </template>
+
+<style scoped>
+.auth-title-cursor {
+  display: inline-block;
+  margin-left: 2px;
+  animation: auth-title-cursor-blink 1s ease-in-out infinite;
+}
+
+@keyframes auth-title-cursor-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-title-cursor {
+    opacity: 0.7;
+    animation: none;
+  }
+}
+</style>

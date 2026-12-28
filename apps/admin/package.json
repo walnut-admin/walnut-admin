@@ -100,7 +100,6 @@
     "signature_pad": "catalog:",
     "socket.io-client": "catalog:",
     "sortablejs": "catalog:",
-    "untyper": "catalog:",
     "vue": "catalog:",
     "vue-codemirror": "catalog:",
     "vue-i18n": "catalog:",
