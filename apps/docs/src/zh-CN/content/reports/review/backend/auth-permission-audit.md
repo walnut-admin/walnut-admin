@@ -1,8 +1,8 @@
 # 认证与权限专项审查（AUTHZ）— 2026-12-10 快照
 
 > **后续进展（2026-12-14）**：本文是历史快照，文中多数 P0/P1 已由 R1 / R2 / R3 与 K0–K6 收口；
-> K7a（账号定 realm）已完成，K7b（策略 / 守卫 / 义务）已完成，K7c（放开 admin realm / 移除 admin-mobile）已完成（自动化）。
-> 2026-12-14 后续：K7a/b/c 已完成（自动化），K7c 复审修复见 [账号定 realm（K7）计划](../../../plans/auth-realm-from-account-plan.md)。具体缺陷状态以代码、
+> K7a（账号定 旧账号隔离维度）已完成，K7b（策略 / 守卫 / 义务）已完成，K7c（放开 admin 旧账号隔离维度 / 移除 admin-mobile）已完成（自动化）。
+> 2026-12-14 后续：K7a/b/c 已完成（自动化），K7c 复审修复见 [账号定权限模型（K7）计划](../../../plans/auth-account-authority-plan.md)。具体缺陷状态以代码、
 > [Auth 路线图](../../../roadmap/auth.md) 与 [夜间任务留痕](../../../plans/overnight-worklog.md) 为准，
 > 不要直接按本文的「未修」清单排期。
 
@@ -47,7 +47,7 @@ AT 快照（`roleNames/currentRole/mfaSetup`）、Redis 权限缓存（由菜单
 
 | 优先级 | 条数 | 编号                    | 主题分布                                                                                                                            |
 | ------ | ---- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| P0     | 6    | AUTHZ-01 ~ 05、AUTHZ-07 | MFA 1 · 多端/令牌维度 2 · 账号域 1 · 撤销与提权 2                                                                                   |
+| P0     | 6    | AUTHZ-01 ~ 05、AUTHZ-07 | MFA 1 · 多端/令牌维度 2 · 账号 1 · 撤销与提权 2                                                                                     |
 | P1     | 17   | AUTHZ-06、08 ~ 23       | OTP 1 · OPAQUE/Google 2 · 密钥与权限入口 2 · JWT/声明 2 · 会话 4 · 越权收口 1 · 端策略/CSRF/存储 3 · 设备语义 1 · visitor/COMBINE 1 |
 | P2     | 9    | AUTHZ-24 ~ AUTHZ-32     | 契约 1 · 缓存 1 · 审计/文档 1 · 会话 API 2 · 配置 1 · 守卫语义 1 · 心跳 1 · 半成品 1                                                |
 | 合计   | 32   | —                       | 27 条已知线索全部复核（24 确认、3 部分确认、0 整条证伪、1 个子项证伪）；AUTHZ-06/07/29/30/31/32 为本次新增                          |
@@ -181,7 +181,7 @@ RT 通道的选择必须与 clientType 绑定（cookie 只给 Web/桌面，heade
 
 ---
 
-### AUTHZ-04【P0·安全】账号域混用：OTP/OAuth 自动注册落进后台 `sys_user` 与 visitor 角色轴
+### AUTHZ-04【P0·安全】账号混用：OTP/OAuth 自动注册落进后台 `sys_user` 与 visitor 角色轴
 
 **证据**
 
@@ -191,8 +191,8 @@ RT 通道的选择必须与 clientType 绑定（cookie 只给 Web/桌面，heade
 - `apps/server/db/seed/sys_role.json:43-51`：visitor 的 `data_scope` 是 5（SELF）；
 - `apps/server/db/seed/app_setting.json:72`：邮件 OTP 的 `authEnable` 与 `newUserSignup` 都是 `"1"`（默认开启）；
 - `apps/server/libs/auth/src/modules/otp/otp.service.ts:93-115`：新身份先判 `newUserSignup`，然后直接 `createForAuthUser` +
-  `createIdentity`，没有 realm/租户/审批；
-- `apps/server/libs/identity/src/user/entity/user.entity.ts:19-77`：`sys_user` 没有 `realm` 列；
+  `createIdentity`，没有 租户/审批；
+- `apps/server/libs/identity/src/user/entity/user.entity.ts:19-77`：`sys_user` 没有 `旧账号隔离维度` 列；
 - `apps/server/libs/guards/src/guards/permission.guard.ts:26-31`：visitor 白名单是「任意以 `:list` / `:read` 结尾的权限串」。
 
 **问题描述**
@@ -210,7 +210,7 @@ visitor 的「只读」不是用独立权限集实现的，而是权限守卫里
 - 部门/数据权限对 C 端用户没有业务意义，却在 RLS 与 resolver 里被当成员工语义计算，长期会污染权限模型；
 - 后台管理员与 C 端用户共用唯一约束、软删、回收站、审计等机制，运营上难以分治。
 
-**修复方向**：按计划 P1-1 引入 `realm`（或独立 C 端用户表/账号体系），登录入口绑定 realm；visitor 不再作为「C 端默认角色」，
+**修复方向**：按计划 P1-1 引入 `旧账号隔离维度`（或独立 C 端用户表/账号体系），登录入口绑定 旧账号隔离维度；visitor 不再作为「C 端默认角色」，
 而是后台内的只读演示角色；C 端权限集与后台权限集分开计算。
 
 **置信度**：高。**已复核**：是。
@@ -634,7 +634,7 @@ OTP 是登录链里唯一「无密码」的凭据面，但它的消费语义没�
 
 **影响**：多端接入成本极高；为接入而加 `SignFree` 会连带削弱 Web 的安全面（同一端点无法按端区分）。
 
-**修复方向**：按计划 P1-3/P1-7 建 client policy（realm × clientType），声明每端需要的 Device/Sign/CAP/MFA 档位；
+**修复方向**：按计划 P1-3/P1-7 建 client policy（旧账号隔离维度 × clientType），声明每端需要的 Device/Sign/CAP/MFA 档位；
 首方原生端用设备证明 + 简化签名，不降级为无签名。
 
 **置信度**：高。**已复核**：是。
@@ -925,7 +925,7 @@ OTP 仍被视为开启；关闭注册/发送不生效。当前 seed 的 `"1"` �
 | 1   | `/auth/mfa/verify` 只校验已启用类型数，DTO 只有 `trusted`                                   | 确认                       | 五处证据闭环，见 AUTHZ-01；文档也把它描述为「设备可信声明」                                                                                                                                        |
 | 2   | 无 `clientType`/`aud`，四端不区分；`linkType` 未写入                                        | 确认                       | token/RT/device 实体与全仓 grep 均无端维度，见 AUTHZ-02                                                                                                                                            |
 | 3   | 非浏览器端无 RT 交付/刷新通道                                                               | 确认                       | 只有 `RT_JTI` cookie；登录响应无 RT，见 AUTHZ-03                                                                                                                                                   |
-| 4   | 账号域混用：OTP/Google 自动注册用 defaultRole + SWITCH                                      | 确认                       | `createForAuthUser` + seed defaultRole=visitor；补充「visitor 白名单可读全局表」，见 AUTHZ-04                                                                                                      |
+| 4   | 账号混用：OTP/Google 自动注册用 defaultRole + SWITCH                                        | 确认                       | `createForAuthUser` + seed defaultRole=visitor；补充「visitor 白名单可读全局表」，见 AUTHZ-04                                                                                                      |
 | 5   | 撤销依赖 AT 快照；root/visitor 短路读快照；`findByIds` 无排序                               | 确认                       | guard/strategy/menu/role repo 四处一致，见 AUTHZ-05                                                                                                                                                |
 | 6   | OTP 七项缺口（日志/限次/原子/删除/purpose/先发后校验/欢迎 stub）                            | 确认                       | 全部可定位；补充 cache debug 日志、身份 check 无 throttle、SMS bizId 一次性，见 AUTHZ-08                                                                                                           |
 | 7   | OPAQUE register 是登录态补挂；忘记密码缺失；routes 缺常量                                   | 确认                       | `opaque.module.ts:6` TODO；controller 无 JwtFree；contract 无 register，见 AUTHZ-09                                                                                                                |
@@ -982,7 +982,7 @@ OPAQUE 有完整的登录与改密握手，但匿名注册、忘记密码、`reg
 
 `clientType` 需要同时进：① 登录入参与 token claims（`aud`/自定义 claim）；② RT 行与设备行（可查询、可撤销）；
 ③ 审计与权限计算（端级权限集/策略）。只做 ① 会让 RT 无法按端撤销；只做 ② 会让 token 仍可跨端复用；
-只做 ③ 会让审计与真实会话对不上。计划 P1-2/P1-3 的顺序（先 realm，再 clientType，再 policy）是对的，不能跳步。
+只做 ③ 会让审计与真实会话对不上。计划 P1-2/P1-3 的顺序（先 旧账号隔离维度，再 clientType，再 policy）是对的，不能跳步。
 
 ### 5.5 撤销一致性：三个真源、三个生效点、三个 TTL
 
@@ -1016,7 +1016,7 @@ P2-1 的 AuthorizationProvider + P2-5 的独立权限表是把「资源/动作�
 | P0-5  | 角色顺序与 live 判定     | AUTHZ-05                     | `findByIds` 显式排序 + root 短路改 live                      |
 | P0-6  | 回归与监控               | 全部 P0                      | 建议新增：visitor-only/多角色用例、update 写 root 用例       |
 | P0-7  | OTP 验证码安全闭环       | AUTHZ-08                     | 补 cache debug 日志、身份 check 限流、SMS/邮件语义对齐       |
-| P1-1  | realm 落地               | AUTHZ-04                     | C 端与后台分域是 visitor 提权的根修                          |
+| P1-1  | 旧账号隔离维度 落地      | AUTHZ-04                     | C 端与后台按端是 visitor 提权的根修                          |
 | P1-2  | clientType 落地          | AUTHZ-02                     | claims + RT 行 + 审计三处同改                                |
 | P1-3  | client policy            | AUTHZ-15、AUTHZ-18、AUTHZ-22 | 拒绝/替换/共享、最大会话/设备数                              |
 | P1-4  | RT 交付通道              | AUTHZ-03、AUTHZ-15           | 非浏览器端的唯一出路；与端绑定同做                           |
@@ -1091,7 +1091,7 @@ P2-1 的 AuthorizationProvider + P2-5 的独立权限表是把「资源/动作�
 
 | 术语               | 含义（本仓口径）                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| realm              | 账号域/租户域。计划 P1-1 引入，用于把后台管理员与 C 端用户分到不同用户/角色/权限空间；当前**不存在**                 |
+| 旧账号隔离维度     | 账号/租户域。计划 P1-1 引入，用于把后台管理员与 C 端用户分到不同用户/角色/权限空间；当前**不存在**                   |
 | clientType         | 客户端类型（admin-web / admin-desktop / miniapp / mobile-app）。用于 token claims、RT 行、策略与审计；当前**不存在** |
 | deviceId           | 服务端签发的设备业务键（`d1_` 前缀 + 随机段），存在 `DEVICE_ID` 签名 cookie 与 `sys_device.device_id`；不是指纹      |
 | RBAC               | 基于角色的访问控制。本仓是「用户 → 角色 → 菜单 → 权限串」的变体，没有独立 permission 表                              |

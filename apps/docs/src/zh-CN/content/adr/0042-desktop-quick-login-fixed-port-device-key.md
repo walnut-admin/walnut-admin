@@ -8,7 +8,7 @@
 > 其余结论——本地 dist 托管、`/api` / `/socket` 反代、Host / cookie / 转发头适配、安全基线、
 > 生命周期与壳内回退——**继续有效**。
 >
-> **2026-12-16 追记**：所有者批准 [ADR 0043](./0043-auth-realm-capability-unification-and-unified-opaque.md)
+> **2026-12-16 追记**：所有者批准 [ADR 0043](./0043-auth-capability-matrix-and-unified-opaque.md)
 > 与 [ADR 0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)：`admin-desktop`
 > 允许域扩为 `admin + app` 并接入标准 cap.js；扫码深链 `auth/qr` / `qr/confirm` 的原始
 > ticket 仅经内存交给 admin renderer 显式确认（不落盘 / 不进日志 / 不经 URL），本地分支
@@ -140,7 +140,7 @@ Web 侧探测纪律：
 
 - 部分唯一索引保证「同设备只有一个 active key」；`revoked` 不可复活。表属于 auth 基础设施，
   **不进数据权限 RLS 覆盖**（与 `auth_refresh_token` 同口径），只由 auth 模块以系统通道读写。
-- 注册 / 轮换 / 吊销 / 列表的身份要求由内核元数据声明（`@RequireRealm(admin)` +
+- 注册 / 轮换 / 吊销 / 列表的身份要求由内核元数据声明（`@RequireAccess()` +
   `@RequireClientType([admin-desktop])`）；轮换要求旧 key 签名或重新登录。
 - 批准 / 拒绝的签名载荷固定为换行分隔的 UTF-8 文本：
 
@@ -153,7 +153,7 @@ walnut-device-approve-v1
 ```
 
 服务端校验顺序：`keyId` 属于 `AT.deviceId` 且 `status='active'` → 票 `state=ATTACHED` 且
-`attach` 的 user / device / realm 与 AT 一致 → `challenge` 与票内一致、`issuedAt` 在 ±60s 内、
+`attach` 的 user / device / 旧账号隔离维度 与 AT 一致 → `challenge` 与票内一致、`issuedAt` 在 ±60s 内、
 `now <= attachDeadline` → Ed25519 验签通过 → 状态机迁移。任何一步失败都 fail-closed。
 
 - 密钥是**设备**身份；账号由确认时渲染层的 AT 决定（主进程没有会话，也不接收账号）；

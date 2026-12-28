@@ -10,12 +10,12 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 > **定位**：把认证、会话、授权与小程序登录链上的响应码收成一张可对账的目录：每个码的语义、主要触发点、`meta`、客户端动作、可重试性与日志红线。**逐码的「类型 → 自动动作 → Web / Desktop / 小程序 / 手机 APP 用户侧表现」决策见 [四端错误码决策矩阵](./error-code-matrix.md)**（覆盖 contract 全部码；本页只展开认证 / 权限专项码）。
 > **读者**：排查 40099 / 401xx 的前后端开发者、接入新登录通道的端侧开发者、以及新增或调整错误码的实施者。
 > **权威边界**：数值与常量名以 `packages/platform-any/contract/src/response-code.ts` 为准；异常类以 `apps/server/libs/exceptions/src/business/auth.ts` 与 `business/login-intent.ts` 为准；i18n 以 `apps/server/apps/api/src/i18n/zh_CN/response.json` 与 `en_US/response.json` 为准；演练映射以 `apps/server/libs/app-domain/src/error/error.controller.ts` 的 `ErrorMap` 为准。本页只做目录与客户端动作，各专题页的失败模式仍是深潜真源。
-> **基线**：2026-12-12（2026-12-16 同步登录 / QR / CAP 语义；2026-12-19 Round5 补齐四端决策矩阵；**Round6（最终 main `fa6d86a3`）**：native 40118 / 40119 接线、40100 三端对齐、notify 短窗口去重；R1b `/auth/keys` 权限门 `app:shared:vendor:keys` → 40105、共享端点 `RequireRealm` 拒绝 → 40122 `realm_not_allowed`；**Round12**：Sign v3 / pre-auth B2 新增 **40125–40129**；现行 v3-only 状态见顶部）。本页目录覆盖 `40050-40066`（扫码登录 / 本机桌面端一键登录；`40058` / `40059` 预留不用）、`40099`、`40100-40129`、`40131-40137` 与微信上游限流 `42901`；`40130` 仍未定义，不虚构；预留段（`40091-40099`、`40191-40199` 等）不展开。**其余通用码**（`40000-40003`、`40011` / `40012`、`40300`、`404xx`、`406xx`、`40800`、`42900`、`5xx`）的类型、自动动作与四端表现见 [决策矩阵](./error-code-matrix.md#matrix)。`40131-40136` 属于 legacy 微信小程序登录（历史 Batch A），不是当前登录方式，见 §3.8；`40137` 是登录身份跨 realm 冲突码，见 §3.11。
+> **基线**：2026-12-12；后续多端、签名、策略中心与统一账号权限模型变更已并入本页。本页目录覆盖 `40050-40066`（`40058` / `40059` 预留不用）、`40099`、`40100-40129`、`40131-40135` 与微信上游限流 `42901`；`40130` 仍未定义，`40136` / `40137` 已退役保留不复用；预留段不展开。通用码的类型、自动动作与端表现见 [决策矩阵](./error-code-matrix.md#matrix)。
 >
-> **方向（2026-12-16 最终，含 miniapp 全量上线）**：不再依赖微信外部登录。微信登录代码与 `/auth/wechat/*` 端点保留，但标记 legacy、默认关闭（`app.auth.wechat.authEnable=0`），当前支持的登录方式不含微信；app realm 为手机/邮箱 OTP + 统一 OPAQUE（四端：`admin-web` / `admin-desktop` / `mobile-app` / `miniapp`；miniapp 经 WXWebAssembly 具备 `opaqueClient:true`，密码登录 / 设置 / 修改 UI 已落地），旧 app 账号密码与 `/auth/app/password/*` 已移除，**仅 `opaque-v1` 可按 OPAQUE 读取**（缺失 metadata / 旧 `app-password-v1` / 未知格式行不再按 OPAQUE 读取，`resetRequired`；旧格式识别分支已删除，历史迁移 / 审计保留）。
+> **方向（2026-12-16 最终，含 miniapp 全量上线）**：不再依赖微信外部登录。微信登录代码与 `/auth/wechat/*` 端点保留，但标记 legacy、默认关闭（`app.auth.wechat.authEnable=0`），当前支持的登录方式不含微信；普通账号登录方式为手机/邮箱 OTP + 统一 OPAQUE（四端：`admin-web` / `admin-desktop` / `mobile-app` / `miniapp`；miniapp 经 WXWebAssembly 具备 `opaqueClient:true`，密码登录 / 设置 / 修改 UI 已落地），旧应用端账号密码与 `/auth/app/password/*` 已移除，**仅 `opaque-v1` 可按 OPAQUE 读取**（缺失 metadata / 旧 `app-password-v1` / 未知格式行不再按 OPAQUE 读取，`resetRequired`；旧格式识别分支已删除，历史迁移 / 审计保留）。
 
-> **当前事实**：请求签 v3-only —— `X-Sign-Version` 只接受 `3`，缺失 / 非 `3` → **40112**；已认证走 v3（`sk1-`），未登录 admin / desktop 与 MFA-pending 已认证会话走 v3-pre（`pk1-`）；**40125–40128 语义保留，40129 保留为 reserved、不再 emit**；没有 v2 / v1 请求验签、版本模式 env 或 v2 回退。响应签 v3-only（`resp-v3`）；`auth.response-sign.runtime`（catalog 1.5.0）只有 `errorShell` / `anonymous` / `signFree` / `extraPaths`。`/auth/mfa/*`、`/system/user/mfa/totp/*` 与 session-key 的 `challenge` / `register` / `status` 为 SignFree（后三者另 MFAFree）。
-> **错误码 UI 已三端接入**：`@walnut/error-presentation`（90 码 BASE + 三端 override + 变体 + 会话终态 + 纯函数 resolver；只依赖 contract，包内 `test` 全绿）由 Web+Desktop / miniapp / mobile adapter 消费；40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页已落盘。**逐码用户侧表现以 [错误码总览](/content/errors/) 与 [90 码 × 三套端矩阵](/content/errors/matrix) 为准**；本页的「客户端动作」是 request 层事实；影像覆盖与未采项见 [影像归档](/content/errors/evidence)。
+> **当前事实**：请求签 v3-only —— `X-Sign-Version` 只接受 `3`，缺失 / 非 `3` → **40112**；已认证走 v3（`sk1-`），未登录 admin / desktop 与 MFA-pending 已认证会话走 v3-pre（`pk1-`）；**40125–40128 语义保留，40129 保留为 reserved、不再 emit**；没有 v2 / v1 请求验签、版本模式 env 或 v2 回退。响应签 v3-only（`resp-v3`），按默认签名计划覆盖有签名材料的成功信封响应与安全 4xxxx 错误壳（`@FreeResponse` / raw / 非信封 / 无签名材料除外，详见 [ADR 0061](/content/adr/0061-response-signing-default-coverage)）。`/auth/mfa/*`、`/system/user/mfa/totp/*` 与 session-key 的 `challenge` / `register` / `status` 为 SignFree（后三者另 MFAFree）。
+> **错误码 UI 已三端接入**：`@walnut/error-presentation`（全量错误码 BASE + 三端 override + 变体 + 会话终态 + 纯函数 resolver；只依赖 contract，包内 `test` 全绿）由 Web+Desktop / miniapp / mobile adapter 消费；40117 CAP 回退、40118 锁屏 / AccountLockBanner、40102 原因 banner、40119 step-up、40114/40115 落点、40606/40607 设备页已落盘。**逐码用户侧表现以 [错误码总览](/content/errors/) 与 [全量错误码矩阵](/content/errors/matrix) 为准**；本页的「客户端动作」是 request 层事实；影像覆盖与未采项见 [影像归档](/content/errors/evidence)。
 
 ## 1. 读法与口径 {#conventions}
 
@@ -54,7 +54,7 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 | 40105 | `UNAUTHORIZED_NO_PERMISSION` / `WalnutAdminExceptionNoAccessPermission` | 权限串不匹配（含 `/auth/keys` 缺 `app:shared:vendor:keys`）、visitor 写动作 / `VisitorDeny`、数据权限天花板、目标高角色保护、无角色/权限的受控拒绝 | 无 | 不刷新 / 不重试；提示无权限或联系管理员 | 否 | 不产生额外审计；`VisitorDeny` / 数据权限 / 目标保护的日志各有独立来源 |
 | 40106 | `UNAUTHORIZED_NO_ROLE_PERMISSION` / `WalnutAdminExceptionNoAccessRolePermission` | `@HasRole` 角色集合不满足（含 SWITCH 下数组 + AND 的误配组合）；`/auth/keys` 已不再走此门 | 无 | 不刷新 / 不重试；提示角色不足，切换角色或申请授权 | 否 | 与权限面 40105 分开观测 |
 | 40107 | `UNAUTHORIZED_OAUTH_FAILED` / `WalnutAdminExceptionOAuthFailed` | Google id_token 校验失败（签名、issuer、audience、`email_verified`）；当前生产抛出点只有 Google strategy。Google 是 `POST /auth/google` 的 FedCM credential，没有 callback/state | 无 | 重新发起 OAuth；不要刷新 AT | 重新发起后可 | 应用日志只记 `sub` 摘要；id_token 校验通过后 `sys_log_auth.identifier` 记录 email（登录审计标识）；不记 id_token/name/picture |
-| 40108 | `UNAUTHORIZED_SIGNUP_BANNED` / `WalnutAdminExceptionSignupBanned` | 注册关闭的**新用户建号分支**：对应通道 `newUserSignup=0`（OTP / Google / Gitee / GitHub / 微信 legacy）。另有非开关分支：身份/绑定行存在但用户不存在（OTP identity-user-missing、Google 绑定行或同邮箱身份指向用户不存在）、Google 同邮箱身份未验证/停用。**不要写成「只有 `newUserSignup=0` 才 40108」**；app realm 在开关打开时正常建号并授予 `app-user` | 无 | 提示未开放注册或联系管理员；不重试 | 否 | 拒绝发生在写库前；不产生用户行；miniapp 映射为 `WECHAT_SIGNUP_BANNED`（legacy） |
+| 40108 | `UNAUTHORIZED_SIGNUP_BANNED` / `WalnutAdminExceptionSignupBanned` | 注册关闭的**新用户建号分支**：对应通道 `newUserSignup=0`（OTP / Google / Gitee / GitHub / 微信 legacy）。另有非开关分支：身份/绑定行存在但用户不存在（OTP identity-user-missing、Google 绑定行或同邮箱身份指向用户不存在）、Google 同邮箱身份未验证/停用。**不要写成「只有 `newUserSignup=0` 才 40108」**；公共自助入口在开关打开时正常建号并授予 `app-user` | 无 | 提示未开放注册或联系管理员；不重试 | 否 | 拒绝发生在写库前；不产生用户行；miniapp 映射为 `WECHAT_SIGNUP_BANNED`（legacy） |
 | 40109 | `UNAUTHORIZED_DUPLICATE_AUTH` / `WalnutAdminExceptionDuplicateSignIn` | 显式 `on_new_login=reject` 时：同 `(user, device, clientType)` 已有现役 RT；`allowConcurrent=false` 且其他设备有会话；达到 `max_sessions`。**2026-12-19 起默认 `on_new_login=replace`（同端新设备替换旧会话）** | 无 | 先登出或换设备/端；按端策略提示 | 否（先撤旧会话） | 替换/顶号侧由 `[AuthAudit]` 的 `session_replace` / `user_kick` 记录；本码本身可能无事件 |
 | 40110 | `UNAUTHORIZED_SIGNOUT_FAILED` / `WalnutAdminExceptionSignoutFailed` | 登出失败；**当前无生产抛出点**，仅保留码与演练映射 | 无 | 可重试登出；仍失败则清本地会话并联系管理员 | 是 | 正常登出由 `[AuthAudit]` 的 `signout` 记录；本码无独立事件 |
 | 40111 | `UNAUTHORIZED_BOT_VERIFY_FAILED` / `WalnutAdminExceptionYouAreBot` | CAP 判定机器人：token 无效或评分不通过 | 无 | 重新完成人机验证；不要原样重放 | 完成 CAP 后 | `cap.guard` 只记录判定结果；不记录 CAP token 原文 |
@@ -67,9 +67,9 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 | 40118 | `UNAUTHORIZED_ACCOUNT_LOCKED` / `WalnutAdminExceptionUserLocked` | 账号或设备被锁：`LockGuard` 命中缓存或 DB 锁定记录 | 无 | 提示锁定与解锁方式；Web 复用 `/lock` + `AccountLockBanner`，miniapp / mobile 独立锁定页（仅返回登录，不自动重试） | 解锁后 | `lock.guard` 记录 userId/deviceId/crossDevice；不记录锁定凭据 |
 | 40119 | `UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED` / `WalnutAdminExceptionSensitiveVerificationFailed` | 敏感操作未通过二次验证：`WalnutAdminGuardRequireSensitive` 或高角色目标保护 `sensitive-target.guard` | `{ needsVerification, level, operationType, availableMethods, preferredMethod?, remainingSeconds? }`（挑战分支 `needsVerification=true`） | 弹 step-up；成功重放原请求 1 次（Web VerifyAuth 弹窗；miniapp / mobile `StepUpPort` 页采集 method + code 调 `/security/sensitive/verify` 换 ticket 重放；无 challengeId → silent + sign-recovery；取消不重放） | 完成 step-up 后 | `[AuthAudit]` 的 `admin_sensitive` 记录通过/拒绝；不记录验证码、口令或目标敏感字段 |
 | 40120 | `UNAUTHORIZED_AUTHZ_VERSION_STALE` / `WalnutAdminExceptionAuthzVersionStale` | AT 的 `av` 落后于 Redis 当前授权版本：角色变更、禁用、软删、改密、全端登出之后 | 无 | 强制刷新（与 40101 同路径）；刷新失败再重新登录 | 刷新后 | 保留独立语义便于按码观测；授权变更侧另有快照/缓存失效日志；不写 token |
-| 40121 | `UNAUTHORIZED_CLIENT_MISMATCH` / `WalnutAdminExceptionClientMismatch` | token 的 `realm`/`ct`（刷新侧为请求声明）与会话记录、RT 行、入口声明不一致；K6 起**无条件拒绝**（owner = JWT 内核 / admission policy / refresh policy） | 无 | 换正确的端重新登录；不要刷新；前端先调 signout 撤服务端 RT | 否（换端重登） | 拒绝并记 warn；不再有 `[AuthClientObserve]` / `[AuthRealmObserve]` 观察分支 |
+| 40121 | `UNAUTHORIZED_CLIENT_MISMATCH` / `WalnutAdminExceptionClientMismatch` | token 的 `ct`（刷新侧为请求声明）与会话记录、RT 行、入口声明不一致；K6 起**无条件拒绝**（owner = JWT 内核 / admission policy / refresh policy） | 无 | 换正确的端重新登录；不要刷新；前端先调 signout 撤服务端 RT | 否（换端重登） | 拒绝并记 warn；不再有旧观察分支 |
 
-| 40122 | `UNAUTHORIZED_CLIENT_NOT_ALLOWED` / `WalnutAdminExceptionClientNotAllowed` | 已认证端点 `@RequireRealm` 不含当前账号域（`realm_not_allowed`）；登录入口 / 端白名单不允许该 `clientType`；端策略 `status=false` / `allowed_login_channels` 收窄；策略读失败 fail-closed | 无固定 `meta`（日志 / 指标 reason：`realm_not_allowed` / `policy_disabled` 等） | **capability-denied**：保留会话、只拒本次请求；不 refresh / 不重试 / 不 revoke / 不清态 / 不跳登录 | 否 | 与 40121 的 token / 会话不一致区分；不要记成 40106 |
+| 40122 | `UNAUTHORIZED_CLIENT_NOT_ALLOWED` / `WalnutAdminExceptionClientNotAllowed` | 已认证端点的访问声明 / `@RequireClientType` 不满足；登录入口 / 端白名单不允许该 `clientType`；端策略 `status=false` / `allowedLoginChannels` 收窄；策略读失败 fail-closed | 无固定 `meta`（受控 reason，如 `policy_disabled` 等） | **capability-denied**：保留会话、只拒本次请求；不 refresh / 不重试 / 不 revoke / 不清态 / 不跳登录 | 否 | 与 40121 的 token / 会话不一致区分；不要记成 40106 |
 | 40123 | `UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED` / `WalnutAdminExceptionSessionAbsoluteExpired` | 会话达到绝对期限；滑动 TTL 仍有效也不能续 | 无 | 重新登录；不要刷新 | 否 | 无独立事件；排障看会话键 `absoluteExpiresAt` 与撤销日志 |
 | 40124 | `UNAUTHORIZED_RT_REUSE_DETECTED` / `WalnutAdminExceptionRefreshTokenReuseDetected` | 旧 RT jti 在轮换宽限期外被重放；服务端只撤销该用户该设备该端该会话（`clientType` + `sessionId`）范围，同设备另一端不误踢；宽限期默认 10 秒，由 Policy Center `auth.session.runtime.reuseGraceSeconds`（observe 仅预览、enforce 应用，代码常量兜底）控制 | 无（审计 `meta` 里只有 jti 摘要） | 重新登录；提示疑似令牌泄露 | 否 | `[AuthMetrics] rt_reuse_detected` + `[AuthAudit] rt_reuse_detected`；jti 只写摘要 |
 | 40125 | `UNAUTHORIZED_SESSION_KEY_REQUIRED` / `WalnutAdminExceptionSessionKeyRequired` | **Sign v3**：v3 请求但会话 `sessionKeys` 缺省 / `none` → `no_session_key`；**pre-auth**：v3-pre 但无 `pk1-` 记录 → `preauth_key_required`；缺已认证 `sid` | 受控 `{ reason }`（`no_session_key` / `preauth_key_required` 等） | ensure 会话 key（或 pre-auth key）→ 重签一次；不降级、无 v2 回退 | 登记 / 重签后一次 | guard 只记 reason / kid 摘要；不记私钥、SPKI 原文、签名或 cookie |
@@ -82,8 +82,6 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 | 40133 | `UNAUTHORIZED_WECHAT_BINDING_CONFLICT` / `WalnutAdminExceptionWechatBindingConflict` | openid / 手机号绑定冲突，不自动合并或换绑 | `{ reason }`（枚举：`openid-bound-to-other-user`、`openid-bound-phone-new`、`unionid-ambiguous`、`unionid-user-has-phone`、`login-code-not-bound-to-user`、`phone-bound-to-other-user`、`ticket-login-code-openid-mismatch`） | 按提示换绑或联系客服；不要重复登录 | 否 | 只记录 `reason` 枚举；不记录 openid / 手机号原文 |
 | 40134 | `UNAUTHORIZED_WECHAT_PHONE_REQUIRED` / `WalnutAdminExceptionWechatPhoneRequired` | 手机号换绑/绑定缺少 step-up：既没有 `loginCode` 也没有 `oldPhoneCode`；或旧手机号 code 不属于当前用户 | 无 | 先完成当前手机号 step-up 或提供 loginCode；不要直接换绑 | 完成验证后 | 绑定成功由 `[AuthAudit]` 的 `wechat_bind` / `wechat_phone_change` 记录 |
 | 40135 | `UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID` / `WalnutAdminExceptionWechatBindTicketInvalid` | `bindTicket` 过期、已用或设备/端不符（legacy 微信链） | 无 | 重新走 `/auth/wechat/login` 取新票据 | 重取票据后 | Redis 键是 `SHA-256(bindTicket)`，值内含 openid/unionid/deviceId，但不落日志；票据原文只在响应回一次 |
-| 40136 | `UNAUTHORIZED_WECHAT_REALM_CONFLICT` / `WalnutAdminExceptionWechatRealmConflict` | 手机号或 openid 属于 admin realm 用户；不做跨 realm 自动桥接（legacy 微信链） | 无 | 使用管理端或联系管理员 | 否 | 只记 userId；不记录手机号 / openid |
-| 40137 | `UNAUTHORIZED_IDENTITY_REALM_CONFLICT` / `WalnutAdminExceptionIdentityRealmConflict` | 账号 `realm` 不被当前载体 / 登录通道的静态允许域允许：登录在身份解析点（自动注册之前）比较「账号 `realm` × 载体 / 通道允许域」；四端静态上限均为 `[admin, app]` 且 OPAQUE / OTP 双域后主要用于通道 / 载体不匹配，策略行收窄走 40122 | 无（不携带标识原文） | 按错误提示检查入口 / 账号域或联系管理员；策略停用走 40122 | 否 | 发送端恒 200 true（不泄露）；只有验证码 / 口令正确才会看到本码；审计只记 userId 与受控 reason，不记手机号 / 邮箱原文 |
 | 42901 | `TOO_MANY_REQUESTS_RATE_LIMITED` / `WalnutAdminExceptionTooManyRequestsRateLimited` | 请求频率超限（接口限流，与 `42900` 的配额/限流策略命中分开）：OPAQUE 登录账号维度动态限流（`AuthOpaqueLoginThrottleGuard`）、OPAQUE 前置失败计数闸（`failedLogin.assertIdentifierNotLocked`）、OTP 冷却 / 标识 / IP / 设备 / 日预算与验证失败锁、微信上游 errcode 45011（legacy 微信链） | `{ retryAfterSec, dimension? }`（OTP；dimension 是受控枚举 `cooldown` / `identifier-hour` / `identifier-day` / `ip` / `device` / `daily-budget` / `verify-fail-lock`）；`{ retryAfterSec? }`（OPAQUE）；`{ retryAfter? }`（微信链） | 等待后重试；不要立即循环 | 退避后 | OTP 维度只记通道 / 维度 / 计数，不记标识 / IP / 设备原文 |
 
 > **40124 i18n 文案（P2/P3，本批未改代码目录）**：`apps/server/apps/api/src/i18n/zh_CN/response.json`
@@ -91,13 +89,8 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 > `(clientType, sessionId)` 撤销范围不一致；服务端语义以本目录与代码为准，文案应为「该端该会话」。
 > 若目标基线仍是旧文案，按代码修正另派（`apps/server/**` 不在本批改动面）。
 >
-> **legacy 口径**：`40131-40136` 与 `40108` 的微信分支来自历史 Batch A 的小程序微信登录（迁移 179349），
+> **legacy 口径**：`40131-40135` 与 `40108` 的微信分支来自历史 Batch A 的小程序微信登录（迁移 179349），
 > 端点仍在但 `app.auth.wechat.authEnable=0` 默认关闭。当前登录方式不含微信；不要按「微信登录是当前能力」写客户端分支。
->
-> **app realm 口径（2026-12-16 最终）**：`40137` 已进入 contract / ErrorMap / i18n / 文档，
-> 由统一 OTP / OPAQUE 入口在**身份解析点**按静态允许域抛出；策略行 `status` / `allowed_login_channels` /
-> 读失败 fail-closed 走 40122（2026-12-19 起 AT 校验 / refresh 轮换读失败同）；`40121` 仍是 token / 会话 / 端点一致性码，
-> 两者不要互换（见 §3.11）。
 
 ## 2.1 签名相关码的现行语义（不新增 contract 码）
 
@@ -116,7 +109,7 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 | 旧 15 分钟 `sensitive_op:*` 遗留键                                                               | 无影响                                                      | 不读不放行；仍 40119 `ticket_missing`                                                                                                                                                                                 |
 | 旧 `/security/sign/miniapp/key`                                                                  | **40400 NOT_FOUND**                                         | 全局异常壳：HTTP 200 + `code: NOT_FOUND`（不再是 40122）                                                                                                                                                              |
 
-> **响应签白名单收紧**：`admin-user-write` / `admin-role-write` 排除 `list|export|import|template`（POST `/system/user/list`、`/system/role/list`、`/system/user/export` 不签）。
+> **响应签覆盖口径**：已删除路径白名单；除 `@FreeResponse`、raw / 非信封与无签名材料外，按默认签名计划签发（ADR 0061）。
 
 ## 2.2 Sign v3 / pre-auth / MFA-pending（40125–40128；40129 reserved）
 
@@ -132,14 +125,14 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 
 ### 3.1 40105 与 40106 {#no-permission-vs-no-role}
 
-- **40105 = 权限面**：`PermissionGuard` 的权限串不匹配、visitor 写动作或 `VisitorDeny`、数据权限天花板、目标高角色保护。**Round6 R1b**：`/auth/keys` 去掉 `@HasRole(root, developer)` 角色门，改权限 `app:shared:vendor:keys` → 无权限现在报 **40105**（不再是 40106）；`/shared/ali/sts`、`/shared/area/*` 同 controller 跨 realm + 既有权限点，app realm 默认无授权 → 40105。**Round7 仅文档复核**：上述 40105 / 40122 归因不变；app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`（F-12、旧库 `db:seed:pg`、native 加密响应消费）**待用户拍板，本轮未改权限 / seed / DB**，建议继续默认拒绝 → [长期路线 §5](/content/shared/sign)。**Round17（已变更）**：app realm 的 `app-user` 默认授予 area children/feedback + vendor keys + STS（STS policy 收窄到 `u/<userId>/`）；未授权 app / admin 角色访问 shared 仍 **40105**，40105 / 40122 归因不变（见 [授权文档](./authorization.md)）。
+- **40105 = 权限面**：`PermissionGuard` 的权限串不匹配、只读角色写动作或 `VisitorDeny`、数据权限天花板、目标高角色保护、角色保护属性拒绝。`/auth/keys`、`/shared/ali/sts`、`/shared/area/*` 的权限码统一由全局角色显式授予，未授权一律 40105；内置 `app-user` 的默认授权以最终 seed 为准。
 - **40106 = 角色面**：`@HasRole` 的角色集合不满足，含 SWITCH 下「数组 + AND」的误配组合；`/auth/keys` 已不再走此门。
-- 两者都是 401 HTTP 语义；**不要改成 403**。40105 先看菜单/装饰器需求串与 effective 角色集合，40106 只看角色集合。已认证端点的 `@RequireRealm` 不含当前账号域是 **40122**（`realm_not_allowed`，capability 保留会话），不要记成 40106。
+- 两者都是 401 HTTP 语义；**不要改成 403**。40105 先看菜单/装饰器需求串与 effective 角色集合，40106 只看角色集合。已认证端点的访问声明 / `clientType` 声明不满足是 **40122**（capability 保留会话），不要记成 40106。
 
 ### 3.2 40108 与 40104 {#signup-banned-vs-account-banned}
 
 - **40108 = 还没建号**：新用户建号分支被关闭（对应通道 `newUserSignup=0`），或身份/绑定数据异常（OTP identity 存在但用户不存在、Google 绑定行存在但用户不存在、同邮箱身份未验证/停用、身份存在但用户不存在）。请求不会产生 `sys_user` 行。
-- **app realm 不是「一律禁止」**：开关打开时，OTP 共享自助注册的新用户会正常建号并授予 `app-user`（SELF、零菜单）；开关关闭只影响**新用户建号分支**，身份/绑定行指向的用户不存在等异常另有 40108 分支。OTP 入口放行四端（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`）；统一 OPAQUE 双域覆盖四端（`admin-web` / `admin-desktop` / `mobile-app` / `miniapp`）；旧 app 密码（B4）已移除。
+- **公共自助注册的开关语义**：开关打开时，OTP / OAuth 等公共自助入口的新用户正常建号并授予最低权限角色 `app-user`（SELF、零菜单）；开关关闭只影响**新用户建号分支**，身份/绑定行指向的用户不存在等异常另有 40108 分支。OTP 与统一 OPAQUE 均覆盖四端（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`）；旧应用端密码（B4）已移除。
 - **40104 = 已有账号被停用**：用户停用、无角色、全角色停用、当前角色停用，或微信绑定的手机身份停用（legacy 微信链）。
 - 排查时先确认用户行是否存在，再区分「不能注册」与「不能登录」。
 
@@ -165,8 +158,8 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 
 ### 3.6 40121 与 40122 {#client-mismatch-vs-not-allowed}
 
-- **40121 = 令牌与会话/入口不一致**：AT 的 `realm`/`ct`、刷新请求的端声明、RT 行、Redis 会话记录四方不一致；K6 起**始终 enforce**（owner = JWT 内核 / admission policy / refresh policy）。
-- **40122 = 这个端 / 域根本不被允许**：登录入口/端点白名单不含该 `clientType`；已认证端点的 `@RequireRealm` 不含该账号域（`realm_not_allowed`，先于 clientType 判定）；端策略 `status=false` / `allowed_login_channels` 收窄，或 `default-deny` 下缺准入元数据（owner = RealmGuard / admission policy）；**2026-12-19 起还包括 AT 校验与 refresh 轮换时端策略读失败（F-04）**——`readFailed=true` 不再回落默认放行，先于 shareToken / 身份一致性判断，且发生在任何轮换写腿之前（不撤销旧 RT、不建新行）。
+- **40121 = 令牌与会话/入口不一致**：AT 的 `ct`、刷新请求的端声明、RT 行、Redis 会话记录四方不一致；K6 起**始终 enforce**（owner = JWT 内核 / admission policy / refresh policy）。
+- **40122 = 端 / 访问声明或策略不允许**：登录入口 / 端白名单不含该 `clientType`；已认证端点的访问声明 / `@RequireClientType` 不满足；端策略 `status=false` / `allowedLoginChannels` 收窄，或 `default-deny` 下缺准入元数据（owner = AdmissionGuard / admission policy）。**2026-12-19 起还包括 AT 校验与 refresh 轮换时端策略读失败（F-04）**——`readFailed=true` 不再回落默认放行，先于 shareToken / 身份一致性判断，且发生在任何轮换写腿之前（不撤销旧 RT、不建新行）。
 - **40121 是终态**（换端重登）：服务端 RT 可能仍现役，客户端应先调 signout 撤 RT，避免同设备重登撞 40109。
 - **40122 不是终态**（2026-12-19 裁决）：canonical 为 **capability-denied** —— 只拒绝本次请求、保留会话（不 refresh / 不重试 / 不 revoke / 不清态 / 不跳登录页），与 miniapp / mobile-app 一致；错误提示保留服务端文案。admin 已删除 legacy override；仅 `USE_LEGACY_INTERCEPTORS=true` 的旧回滚拦截器仍保留 40122 终态 + 撤 RT（回滚窗口，不是默认行为）。
 
@@ -177,10 +170,10 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 - **40124 = 宽限期外重放旧 jti**：属于 reuse detection，服务端会撤销该用户该设备该端该会话（`clientType` + `sessionId`）范围的会话，同设备另一端不误踢。
 - 40102 与 40124 都可能出现在刷新链，但 40124 带撤销副作用与更高告警级别；排障时先看是否超过宽限（Policy Center `auth.session.runtime.reuseGraceSeconds`，默认 10 秒；observe 期间仍用代码基准 10 秒，enforce 才应用候选值）。
 
-### 3.8 40131–40136：小程序微信登录（legacy） {#wechat-codes}
+### 3.8 40131–40135：小程序微信登录（legacy） {#wechat-codes}
 
 > 这一组码属于历史 Batch A 的微信小程序登录 / 绑定（迁移 179349），端点仍在但 `app.auth.wechat.authEnable=0` 默认关闭；
-> 2026-12-12 方向变更后，微信不是当前支持的登录方式。app realm 为手机/邮箱 OTP + 统一 OPAQUE（2026-12-16 落地；旧 app 账号密码与 `/auth/app/password/*` 已移除）。
+> 2026-12-12 方向变更后，微信不是当前支持的登录方式。普通账号登录方式为手机/邮箱 OTP + 统一 OPAQUE（2026-12-16 落地；旧应用端账号密码与 `/auth/app/password/*` 已移除）。
 
 | 码    | 一句话判据                                                      | 客户端下一步                                |
 | ----- | --------------------------------------------------------------- | ------------------------------------------- |
@@ -189,7 +182,6 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 | 40133 | openid / 手机号绑定冲突                                         | 按 `meta.reason` 换绑或联系客服；不自动合并 |
 | 40134 | 换绑/绑定缺 step-up（无 loginCode/oldPhoneCode 或旧号不属本人） | 完成当前手机号验证或提供 loginCode          |
 | 40135 | bindTicket 过期/已用/设备不符                                   | 重新走 `/auth/wechat/login`                 |
-| 40136 | 手机号属于 admin realm 用户                                     | 使用管理端或联系管理员；不做跨 realm 桥接   |
 
 补充：40108 与 40104 也会出现在微信链，但语义仍是「注册关闭」与「账号停用」；miniapp 分别映射为 `WECHAT_SIGNUP_BANNED` 与 `WECHAT_ACCOUNT_BANNED`。
 
@@ -209,23 +201,23 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 > 异常类在 `apps/server/libs/exceptions/src/business/login-intent.ts`，全部继承
 > `WalnutAdminExceptionBadRequest`。
 
-| 码    | 常量 / 异常类                                                                        | 触发                                                                                                                                                 | 客户端动作               |
-| ----- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| 40050 | `QR_TICKET_INVALID` / `WalnutAdminExceptionQrTicketInvalid`                          | 票据不存在 / 格式错 / 未知（不区分原因）                                                                                                             | 刷新二维码               |
-| 40051 | `QR_TICKET_EXPIRED` / `WalnutAdminExceptionQrTicketExpired`                          | 明确过期（仅绑定设备可见）                                                                                                                           | 刷新二维码               |
-| 40052 | `QR_TICKET_STATE_CONFLICT` / `WalnutAdminExceptionQrTicketStateConflict`             | 状态不允许（已消费 / 已拒绝 / 已取消 / 并发兑换输家）                                                                                                | 重新发起                 |
-| 40053 | `QR_TICKET_ALREADY_SCANNED` / `WalnutAdminExceptionQrTicketAlreadyScanned`           | 已被其它确认端绑定                                                                                                                                   | 取消后重来               |
-| 40054 | `QR_TICKET_SCANNER_MISMATCH` / `WalnutAdminExceptionQrTicketScannerMismatch`         | 确认端用户 / 设备 / 会话与绑定不一致，或确认端 realm 与票快照 / `QR_CONFIRM_MATRIX` 不同域（含跨 realm、旧 v1 票非 admin、票目标不在 allowedRealms） | 重新扫码                 |
-| 40055 | `QR_EXCHANGE_INVALID` / `WalnutAdminExceptionQrExchangeInvalid`                      | 兑换凭据无效 / 已用（独立 exchange code 场景）                                                                                                       | 重新扫码                 |
-| 40056 | `QR_EXCHANGE_DEVICE_MISMATCH` / `WalnutAdminExceptionQrExchangeDeviceMismatch`       | 兑换设备不是创建票据的 Web                                                                                                                           | 回到发起登录的设备完成   |
-| 40057 | `QR_TICKET_LIMIT` / `WalnutAdminExceptionQrTicketLimit`                              | 活跃票或尝试次数超限                                                                                                                                 | 稍后重试 / 取消旧票      |
-| 40060 | `DEVICE_INTENT_INVALID` / `WalnutAdminExceptionDeviceIntentInvalid`                  | intent 不存在 / verifier 不匹配（统一，不区分原因）                                                                                                  | 重新发起                 |
-| 40061 | `DEVICE_INTENT_EXPIRED` / `WalnutAdminExceptionDeviceIntentExpired`                  | 明确过期（仅持有 verifier 的发起端可见）                                                                                                             | 重新发起                 |
-| 40062 | `DEVICE_INTENT_STATE_CONFLICT` / `WalnutAdminExceptionDeviceIntentStateConflict`     | 状态不允许 / 已被领取（重复 claim）                                                                                                                  | 重新发起                 |
-| 40063 | `DEVICE_INTENT_ALREADY_ATTACHED` / `WalnutAdminExceptionDeviceIntentAlreadyAttached` | 已被其它桌面端绑定                                                                                                                                   | 换一台设备或在原设备完成 |
-| 40064 | `DEVICE_SIGNATURE_INVALID` / `WalnutAdminExceptionDeviceSignatureInvalid`            | 签名缺失 / 不匹配 / `issuedAt` 越窗                                                                                                                  | 重新确认                 |
-| 40065 | `DEVICE_KEY_INVALID` / `WalnutAdminExceptionDeviceKeyInvalid`                        | 公钥未注册 / 已吊销 / 算法不支持                                                                                                                     | 重新注册设备密钥         |
-| 40066 | `DEVICE_KEY_CONFLICT` / `WalnutAdminExceptionDeviceKeyConflict`                      | 同设备已有 active key                                                                                                                                | 走轮换                   |
+| 码    | 常量 / 异常类                                                                        | 触发                                                                                                               | 客户端动作               |
+| ----- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| 40050 | `QR_TICKET_INVALID` / `WalnutAdminExceptionQrTicketInvalid`                          | 票据不存在 / 格式错 / 未知（不区分原因）                                                                           | 刷新二维码               |
+| 40051 | `QR_TICKET_EXPIRED` / `WalnutAdminExceptionQrTicketExpired`                          | 明确过期（仅绑定设备可见）                                                                                         | 刷新二维码               |
+| 40052 | `QR_TICKET_STATE_CONFLICT` / `WalnutAdminExceptionQrTicketStateConflict`             | 状态不允许（已消费 / 已拒绝 / 已取消 / 并发兑换输家）                                                              | 重新发起                 |
+| 40053 | `QR_TICKET_ALREADY_SCANNED` / `WalnutAdminExceptionQrTicketAlreadyScanned`           | 已被其它确认端绑定                                                                                                 | 取消后重来               |
+| 40054 | `QR_TICKET_SCANNER_MISMATCH` / `WalnutAdminExceptionQrTicketScannerMismatch`         | 确认端用户 / 设备 / 会话与绑定不一致，或旧票 / 状态不匹配（按最终确认规则判定，不再按账号分类设置目标 / 允许矩阵） | 重新扫码                 |
+| 40055 | `QR_EXCHANGE_INVALID` / `WalnutAdminExceptionQrExchangeInvalid`                      | 兑换凭据无效 / 已用（独立 exchange code 场景）                                                                     | 重新扫码                 |
+| 40056 | `QR_EXCHANGE_DEVICE_MISMATCH` / `WalnutAdminExceptionQrExchangeDeviceMismatch`       | 兑换设备不是创建票据的 Web                                                                                         | 回到发起登录的设备完成   |
+| 40057 | `QR_TICKET_LIMIT` / `WalnutAdminExceptionQrTicketLimit`                              | 活跃票或尝试次数超限                                                                                               | 稍后重试 / 取消旧票      |
+| 40060 | `DEVICE_INTENT_INVALID` / `WalnutAdminExceptionDeviceIntentInvalid`                  | intent 不存在 / verifier 不匹配（统一，不区分原因）                                                                | 重新发起                 |
+| 40061 | `DEVICE_INTENT_EXPIRED` / `WalnutAdminExceptionDeviceIntentExpired`                  | 明确过期（仅持有 verifier 的发起端可见）                                                                           | 重新发起                 |
+| 40062 | `DEVICE_INTENT_STATE_CONFLICT` / `WalnutAdminExceptionDeviceIntentStateConflict`     | 状态不允许 / 已被领取（重复 claim）                                                                                | 重新发起                 |
+| 40063 | `DEVICE_INTENT_ALREADY_ATTACHED` / `WalnutAdminExceptionDeviceIntentAlreadyAttached` | 已被其它桌面端绑定                                                                                                 | 换一台设备或在原设备完成 |
+| 40064 | `DEVICE_SIGNATURE_INVALID` / `WalnutAdminExceptionDeviceSignatureInvalid`            | 签名缺失 / 不匹配 / `issuedAt` 越窗                                                                                | 重新确认                 |
+| 40065 | `DEVICE_KEY_INVALID` / `WalnutAdminExceptionDeviceKeyInvalid`                        | 公钥未注册 / 已吊销 / 算法不支持                                                                                   | 重新注册设备密钥         |
+| 40066 | `DEVICE_KEY_CONFLICT` / `WalnutAdminExceptionDeviceKeyConflict`                      | 同设备已有 active key                                                                                              | 走轮换                   |
 
 **不泄露原则（枚举防护）**：
 
@@ -235,28 +227,14 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
   exchange / claim 是唯一签发点。
 - 票据、verifier、challenge、matchCode 与 token 不写日志 / 埋点 / URL；审计只记 `intentRef`（idHash 前 12 位）
   与枚举。`matchCode` 只是人眼比对，不是密码学因子。
-- 复用码：40109（已有现役会话）、40119（step-up）、40121 / 40122（realm / 端不一致）、42901（限流）、
-  50301（开关关闭）。40137 归身份解析点，本链路不抛，也不拿它当确认端错误的兜底码。
+- 复用码：40109（已有现役会话）、40119（step-up）、40121 / 40122（端 / 访问声明或策略不一致）、42901（限流）、
+  50301（开关关闭）。
 
-### 3.11 40137：跨 realm 身份冲突（OTP / OPAQUE）{#identity-realm-conflict}
+### 3.11 已退役码说明
 
-- **40137 = 账号域与入口静态允许域冲突**：统一 OTP / OPAQUE 登录在**身份解析点**
-  （自动注册之前）比较「账号 `user.realm`」与「当前载体 / 登录通道允许的账号域」，不一致即拒绝
-  （K7a：realm 由账号决定，不再由入口 `clientType` 推导）。四端静态上限均为 `[admin, app]` 且
-  OPAQUE / OTP 已双域四端可用（miniapp 经 WXWebAssembly 具备 `opaqueClient:true`），常见触发是
-  通道 / 载体能力不匹配；策略行 `status` / `allowed_login_channels` 收窄或读失败返回 40122（2026-12-19 起 AT 校验 / refresh 轮换时策略读失败同）。
-- **不是 40121**：40121 的语义是「token / 会话 / RT 行 / 端点声明不一致」，客户端动作是换正确的端
-  重新登录或刷新；40137 是「身份归属另一个账号域」，换端也解决不了，只能去对应客户端或联系管理员。
-- **不是 40122**：40122 是「入口白名单不允许该 clientType」；同一 `miniapp` 端可以合法访问 OTP，
-  只是这个标识归属 admin，两者不要混用。
-- **不泄露账号存在性**：发送端恒 `200 true`（跨 realm 标识与未知标识响应形状一致，是否真发码不暴露）；
-  验证端只有**验证码正确**（口令端只有**口令正确**）才会看到 40137 —— 攻击者不控制手机号 / 邮箱就过不了验证。
-- **`meta`**：无（不携带标识原文、userId 或 realm 的比较细节 —— 响应会进客户端日志与截图）。
-- **客户端动作**：提示「该手机号或邮箱属于另一账号域，请在对应客户端登录，或联系管理员」；
-  不要自动刷新、不要换端重试、不要引导重新注册。
-- **日志红线**：审计只记 `userId`（若已解析）与受控 reason；`sys_log_auth.identifier` 对 app realm
-  只写 `app-otp:<channel>:<sha256 前 12 位>` 等摘要（统一 OPAQUE 使用摘要标识），不写手机号 / 邮箱原文；
-  限流 / 失败锁的 Redis 键同样只用摘要。
+`40136`（微信身份冲突）与 `40137`（身份跨账号冲突）已随统一账号模型退役并保留不复用；当前树中不再有抛出点、映射与错误表现。未知 / 非法声明仍按受控错误 fail-closed。
+
+> `40136`、`40137` 已退役并保留不复用，不再属于当前码表。
 
 ### 3.12 Policy Center 管理面错误码（2026-12-16 运行期 / 集成测试收口） {#policy-center-codes}
 
@@ -266,7 +244,7 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 - **40002**：UUID 语法非法——`GET /system/policy-center/revisions/:id` 非 UUID、revisions 列表 `actorId` 非 UUID
   （`WalnutAdminExceptionInvalidID`）；避免把非法文本送进 PG uuid 比较触发 50000。
 - **40003**：CAS 乐观锁冲突（`expectedVersion` 过期）；策略页刷新后重试。
-- **40000**：`app.functional.role.defaultRole` 语义校验失败（safe / 不存在 / 停用 / 跨 realm，update / rollback /
+- **40000**：`app.functional.role.defaultRole` 语义校验失败（safe / 不存在 / 停用 / 受保护或超级角色，update / rollback /
   setting 委托共享同一 `assertDefaultRoleAssignable` 判据）；通用 `/app/setting` 写迁移 / 退役键；migration 179349
   重放不再触碰 `admin:miniapp`。
 - **40401**：revision 不存在（合法 UUID 查无此条）。
@@ -307,16 +285,16 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 
 ### 4.2 实现在哪（2026-12-19 新管线默认启用） {#implementation}
 
-| 位置                                                                                                                                         | 覆盖的码                                                                                                           | 行为                                                                                                                                                                                                                           |
-| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `packages/business/request/src/{code-policy,runtime,endpoints,request-state,notify-dedupe,sensitive-challenge}.ts`                           | contract 全部码 + 未知码默认（含 40125–40129）                                                                     | canonical 表 / 重试预算 1·类·总 5 / 陈旧守卫 / 单飞 endSession / 端点策略 / notify 决策 + 短窗口去重 / 类型 + kind / 40119 挑战描述符校验 / v3 自愈动作（`sessionKey` / `resign` / `terminal` / `business`）                   |
-| `apps/admin/src/utils/http/business/`（默认）                                                                                                | 全部码（canonical + `ADMIN_CODE_OVERRIDES`）                                                                       | toast（服务端 msg）/ not-allowed / MFA / lock / step-up / CAP / deviceReset / crypto / 终态 / QR·device 页面内联；旧拦截器仅在 `USE_LEGACY_INTERCEPTORS=true` 回滚时使用                                                       |
-| `apps/admin/src/views/auth/src/common/qr-login.ts`、`apps/admin/src/utils/desktop/device-login*.ts`、`apps/admin/src/views/qr/qr-confirm.ts` | 40050–40066、40109、42901、50301                                                                                   | 二维码 / 扫码确认 / 本机一键登录页按 code 映射为页面态或内联文案；端点 `silent` 防重复 toast                                                                                                                                   |
-| `apps/miniapp/src/http/business/` + `apps/miniapp/src/pages/{account-locked,step-up}/index.vue`                                              | 全部码（canonical + 40100 / rotate override）                                                                      | 无全局 toast；`notify` no-op；`MiniAppHttpError` 抛给页面；40102-rotate terminal；refresh 端点自身 40101 / 40120 清态；`session:cleared` → reLaunch 登录；40118 → 锁定页（`reLaunch`）；40119 → step-up 指引页（`navigateTo`） |
-| `apps/miniapp/src/api/{otp,opaque,wechat,mfa,qr}.ts`                                                                                         | 40137 / 42901 / 50301 / 40099 / 40000 / 40103 / 40104 / 40108 / 40109 / 40121–40124 / 40131–40136 / 40050–40057 等 | 映射为 `MiniAppOtpError` / `MiniAppQrError` / `WechatAuthError` 的页面错误码；登录 / 扫码 / MFA 页按 code 呈现                                                                                                                 |
-| `apps/mobile-app/src/http/` + `apps/mobile-app/src/session/auth-client.ts` + `apps/mobile-app/src/views/{account-locked,step-up}/index.vue`  | 全部码（canonical + 40100 override）                                                                               | fetch 适配器；`FetchHttpError` 保留 `code/kind/meta`；无全局 toast（`onNotify` 可选）；`onSessionCleared` → 登录页；OTP / OPAQUE / QR 页按 code 映射；40118 → 锁定页（`replace`）；40119 → step-up 指引页（`push`）            |
-| `packages/business/error-presentation/src/terminal-copy.ts`                                                                                  | 终态固定文案：40124 / 40127 专用，其余 Session Ended（原 `@walnut/client/auth-error.ts` 已删）                     | 只提供 `ADMIN_CODE_OVERRIDES.message` 的文案；终态判定 / revoke 仍在 `@walnut/request`（回滚管线已删除）                                                                                                                       |
-| `apps/miniapp/src/api/wechat.ts`                                                                                                             | 40131–40136、40108、40104、42901（legacy 微信链）                                                                  | 映射为 `WECHAT_*` 业务错误码；微信默认关闭（`app.auth.wechat.authEnable=0`）                                                                                                                                                   |
+| 位置                                                                                                                                         | 覆盖的码                                                                                                   | 行为                                                                                                                                                                                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/business/request/src/{code-policy,runtime,endpoints,request-state,notify-dedupe,sensitive-challenge}.ts`                           | contract 全部码 + 未知码默认（含 40125–40129）                                                             | canonical 表 / 重试预算 1·类·总 5 / 陈旧守卫 / 单飞 endSession / 端点策略 / notify 决策 + 短窗口去重 / 类型 + kind / 40119 挑战描述符校验 / v3 自愈动作（`sessionKey` / `resign` / `terminal` / `business`）                   |
+| `apps/admin/src/utils/http/business/`（默认）                                                                                                | 全部码（canonical + `ADMIN_CODE_OVERRIDES`）                                                               | toast（服务端 msg）/ not-allowed / MFA / lock / step-up / CAP / deviceReset / crypto / 终态 / QR·device 页面内联；旧拦截器仅在 `USE_LEGACY_INTERCEPTORS=true` 回滚时使用                                                       |
+| `apps/admin/src/views/auth/src/common/qr-login.ts`、`apps/admin/src/utils/desktop/device-login*.ts`、`apps/admin/src/views/qr/qr-confirm.ts` | 40050–40066、40109、42901、50301                                                                           | 二维码 / 扫码确认 / 本机一键登录页按 code 映射为页面态或内联文案；端点 `silent` 防重复 toast                                                                                                                                   |
+| `apps/miniapp/src/http/business/` + `apps/miniapp/src/pages/{account-locked,step-up}/index.vue`                                              | 全部码（canonical + 40100 / rotate override）                                                              | 无全局 toast；`notify` no-op；`MiniAppHttpError` 抛给页面；40102-rotate terminal；refresh 端点自身 40101 / 40120 清态；`session:cleared` → reLaunch 登录；40118 → 锁定页（`reLaunch`）；40119 → step-up 指引页（`navigateTo`） |
+| `apps/miniapp/src/api/{otp,opaque,wechat,mfa,qr}.ts`                                                                                         | 42901 / 50301 / 40099 / 40000 / 40103 / 40104 / 40108 / 40109 / 40121–40124 / 40131–40135 / 40050–40057 等 | 映射为 `MiniAppOtpError` / `MiniAppQrError` / `WechatAuthError` 的页面错误码；登录 / 扫码 / MFA 页按 code 呈现                                                                                                                 |
+| `apps/mobile-app/src/http/` + `apps/mobile-app/src/session/auth-client.ts` + `apps/mobile-app/src/views/{account-locked,step-up}/index.vue`  | 全部码（canonical + 40100 override）                                                                       | fetch 适配器；`FetchHttpError` 保留 `code/kind/meta`；无全局 toast（`onNotify` 可选）；`onSessionCleared` → 登录页；OTP / OPAQUE / QR 页按 code 映射；40118 → 锁定页（`replace`）；40119 → step-up 指引页（`push`）            |
+| `packages/business/error-presentation/src/terminal-copy.ts`                                                                                  | 终态固定文案：40124 / 40127 专用，其余 Session Ended（原 `@walnut/client/auth-error.ts` 已删）             | 只提供 `ADMIN_CODE_OVERRIDES.message` 的文案；终态判定 / revoke 仍在 `@walnut/request`（回滚管线已删除）                                                                                                                       |
+| `apps/miniapp/src/api/wechat.ts`                                                                                                             | 40131–40135、40108、40104、42901（legacy 微信链）                                                          | 映射为 `WECHAT_*` 业务错误码；微信默认关闭（`app.auth.wechat.authEnable=0`）                                                                                                                                                   |
 
 > 端侧新增映射时，先确认「客户端动作是否真的不同」。如果只是文案不同，复用现有码 + i18n；不要新增只改提示的错误码。新增码必须在 `DEFAULT_CODE_POLICY` 显式登记、在 [决策矩阵](./error-code-matrix.md) 加行，并补 exhaustive / 端测试。
 
@@ -338,7 +316,7 @@ stabilityReason: 认证与权限错误码目录随改造演进，页内含轮次
 
 - [权限与安全总览](./index.md) —— 阅读顺序与模块地图。
 - [四端错误码决策矩阵](./error-code-matrix.md) —— 每个码的类型 / 自动动作 / 四端 UI / notify / 文案来源。
-- [登录与账号域](./login-account.md#errors) —— OPAQUE / OTP / Google / Gitee / GitHub 的失败模式。
+- [登录与账号](./login-account.md#errors) —— OPAQUE / OTP / Google / Gitee / GitHub 的失败模式。
 - [Token 与会话](./token-session.md#refresh-rotation) —— 刷新轮换、reuse 宽限与撤销矩阵。
 - [MFA](./mfa.md#first-setup-vs-rebind) —— ticket 生命周期与 40114/40115 的完整判定。
 - [设备与请求安全](./request-security.md#guard-chain) —— 40111/40112/40113/40116/40117/40118 在 Guard 链中的位置。

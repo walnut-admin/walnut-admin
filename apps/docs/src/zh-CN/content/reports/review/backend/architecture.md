@@ -174,7 +174,7 @@ app 侧 23 个 Nest module（22 组合根/装配 + worker 1 个 = 全仓 133，�
 | guards                         | 31 个 export *（52 行）                                       | decorator/guard/interceptor 全量     |
 | security                       | 25 个 export *（41 行）                                       | cap/risk/sensitive/sign 全量         |
 | identity / system / exceptions | 13 / 15 / 12 个 export *                                      | 按子域目录全量                       |
-| app-domain                     | 7 个 export *（demo/error/key/logger/monitor/setting/shared） | 按域聚合                             |
+| app-domain                     | 7 个 export *（demo/error/key/logger/monitor/setting/shared） | 按领域聚合                           |
 | 其余 26 个 lib                 | 2-23 个具名 export，无 export *                               | 收敛                                 |
 
 ADR 0022:183-185 明确 lib barrel 的 `export *` 是内部消费口径、不受 ADR 0013 约束 —— 形态本身合规（ARCH-08 讨论代价）。

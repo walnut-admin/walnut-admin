@@ -244,7 +244,7 @@ IP → Security → Device → Risk(前) → CAP(前) → **JWT** → Risk(后) 
 | POST .../login/finish           | finishLogin          | 匿名 + `AuthOpaqueUserGuard`             | body `AuthOpaqueFinishSignInDTO`         | `AuthSuccessDTO`                       | ✅                                                         |
 | POST .../register/start         | startRegister        | **登录态**（P1-3 修复，无 Free）         | body `AuthOpaqueStartSignUpDTO`          | string                                 | ✅                                                         |
 | POST .../register/finish        | finishRegister       | 登录态                                   | body `AuthOpaqueFinishSignUpDTO`         | boolean                                | ✅                                                         |
-| POST .../change-password/start  | changePasswordStart  | 登录态（双域自助；无权限点）+ Functional | body `AuthOpaqueStartChangePasswordDTO`  | string                                 | ✅                                                         |
+| POST .../change-password/start  | changePasswordStart  | 登录态（四端自助；无权限点）+ Functional | body `AuthOpaqueStartChangePasswordDTO`  | string                                 | ✅                                                         |
 | POST .../change-password/finish | changePasswordFinish | 同上                                     | body `AuthOpaqueFinishChangePasswordDTO` | boolean                                | ✅                                                         |
 
 ---
@@ -428,7 +428,7 @@ IP → Security → Device → Risk(前) → CAP(前) → **JWT** → Risk(后) 
 | 方法 路径                        | handler       | 认证                                       | 入参 / 出参                                          | Swagger |
 | -------------------------------- | ------------- | ------------------------------------------ | ---------------------------------------------------- | ------- |
 | GET /system/user/preference/read | get           | JwtOptional + Lock/Sign/MFA/Device/Ip Free | — → `SysUserPreferenceResponseDTO`                   | ✅      |
-| PATCH .../basic                  | basic         | 登录态（双域自助；无权限点）               | body `SysUserPreferenceDTOBasicRequest` → boolean    | ✅      |
+| PATCH .../basic                  | basic         | 登录态（四端自助；无权限点）               | body `SysUserPreferenceDTOBasicRequest` → boolean    | ✅      |
 | PATCH .../accessibility          | accessibility | 同上                                       | `SysUserPreferenceDTOAccessibilityRequest` → boolean | ✅      |
 | PATCH .../theme                  | theme         | 同上                                       | `SysUserPreferenceDTOThemeRequest` → boolean         | ✅      |
 | PATCH .../layout                 | layout        | 同上                                       | `SysUserPreferenceDTOLayoutRequest` → boolean        | ✅      |

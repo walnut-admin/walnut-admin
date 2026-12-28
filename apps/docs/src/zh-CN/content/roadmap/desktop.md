@@ -5,21 +5,21 @@ owner: lead
 
 # 桌面端（desktop）路线图
 
-> **当前事实**：desktop 共用 admin 构建，因此继承请求签 v3-only（已认证 `sk1-` / 未登录与 MFA-pending `pk1-` 的 v3-pre；无版本模式、无 v2 回退，40129 reserved）与响应签 v3-only（`resp-v3`；`auth.response-sign.runtime` 1.5.0 只有 `errorShell` / `anonymous` / `signFree` / `extraPaths`）、设备身份 SDK 三端收编与错误码表现层（三端已接；设备页 / 40102 / 40117 / 40118 / 40119）。真 Electron 壳登录 / 数据页 E2E 已跑；安装包 / 自动更新 / LNA / SmartScreen 仍是人工门禁。详见 [签名与加密体系](/content/shared/sign)、[SDK 消费矩阵](/content/shared/sdk-consumption) 与 [路线图总览](./index)。
+> **当前事实**：desktop 共用 admin 构建，因此继承请求签 v3-only（已认证 `sk1-` / 未登录与 MFA-pending `pk1-` 的 v3-pre；无版本模式、无 v2 回退，40129 reserved）与响应签 v3-only 默认全覆盖（`resp-v3`；无路径白名单 / 策略族，ADR 0061）、设备身份 SDK 三端收编与错误码表现层（三端已接；设备页 / 40102 / 40117 / 40118 / 40119）。真 Electron 壳登录 / 数据页 E2E 已跑；安装包 / 自动更新 / LNA / SmartScreen 仍是人工门禁。详见 [签名与加密体系](/content/shared/sign)、[SDK 消费矩阵](/content/shared/sdk-consumption) 与 [路线图总览](./index)。
 
 > **定位**：`apps/desktop` Electron 薄壳的载体路线图。壳加载 admin 构建产物，承载既有登录协议；
 > 它不复制业务面。**2026-12-16 实现（ADR 0043）**：`admin-desktop` 允许域已扩为
-> `admin + app`（与 admin-web 同样双域），并接入标准 cap.js。
-> 共享前置与 realm / clientType 口径见 [路线图总览](./index.md)。
+> `admin + app`（与 admin-web 同样多端），并接入标准 cap.js。
+> 共享前置与 clientType 口径见 [路线图总览](./index.md)。
 >
 > **状态**：进行中（2026-12-17 最终同步）。壳、固定端口 loopback、深链、设备密钥、服务端签名摘要与
 > 原生确认链路已落地；Round 2 本地提交已实现 QR 深链支持（`qr/confirm#t=` 内存槽、去重、bootstrap
-> 前排队、登录后接续确认页，`6d9525b7` / `65936b1d`，未 push）；双 realm、统一 OPAQUE 与标准 CAP
+> 前排队、登录后接续确认页，`6d9525b7` / `65936b1d`，未 push）；四端统一账号模型、统一 OPAQUE 与标准 CAP
 > 已实现（`6c75064b` / `179358` / `179359`，未 push）；**D4b loopback 探测 UI / 只读诊断面 / 兜底页修复
 > 已实现**（2026-12-17，ADR 0049）；真实 Chromium / Windows LNA 权限弹窗、OS 深链 / 托盘 / SmartScreen
 > 及真实自动更新首 tag 验证仍是外部人工门禁。K7a / K7b / K7c 已完成；K7c 不改变桌面壳协议。
 >
-> **一句话判断**：桌面端的「深链一键登录 + D4b 渐进增强 + 双域 + 标准 CAP」工程已闭环（含 2026-12-17 最新
+> **一句话判断**：桌面端的「深链一键登录 + D4b 渐进增强 + 多端 + 标准 CAP」工程已闭环（含 2026-12-17 最新
 > NSIS 0.2.8 实际安装到 `D:\walnut-verify\installed-final`、loopback `47822` 与诊断页实测）；剩下的是真实更新首 tag、OS / LNA /
 > SmartScreen 人工验收与分发收口；壳保持薄，不要重写登录协议，也不要在壳里新造会话或权限判定。
 >
@@ -27,7 +27,7 @@ owner: lead
 >
 > **2026-12-19 Round5 追记**：**RSA 四端复核确认只有 Web / Desktop 走设备 RSA + 浏览器签名 + 字段级信封**，miniapp / mobile 走 TLS + per-session `signKey`；desktop 复用 admin 产物，无第二套 RSA 代码（[四端覆盖矩阵](/content/shared/sign)）。admin 侧已**删除旧装 RSA 迁移 / 开关 / 旧 PEM 双读**，只保留新装 non-extractable 唯一路径（`479026ec`）；**R1 已落地**（`2d0f8b16`：`/security/sign/initial`、`/security/sign/aes-key`、`/security/rsa/public-key` 收窄 `admin-web` / `admin-desktop` + 非 AuthFlow Public 声明端 enforce；desktop 的 loopback `x-client-type: admin-desktop` 在允许集内）；**R1b 候选** `/auth/keys`、`/shared/ali/sts`；锁屏 `@DecryptRequest` 不盲目收窄；`x-client-type` 仍是自报、R2 匿名公钥覆盖不变；R2–R4 保留，**未单独跑真实 desktop E2E**。Round5 三段录屏包含 desktop（24.93s，[视频页](../monorepo/four-end-video-demos.md)）；**真实多标签 / 真实后端新装唯一路径 E2E、真实安装版完整登录回归、自动更新 / SmartScreen 仍为未做 / 人工门禁**（win-unpacked ≠ 安装版）。
 >
-> **2026-12-19 Round6 追记**：**「只有 Web / Desktop 有设备 RSA」已被 Round6 取代** —— native 四端统一 browser-only（设备 RSA + PoP + `/aes-key` + 浏览器式 HMAC，旧 `signKey` 退役）；R1 的收窄已放开为四端开放；R2 PoP（`challenge` + `initial`）、R1b 同 controller 跨 realm（`/auth/keys` → `app:shared:vendor:keys`，默认拒绝）、R4 锁屏 strict 信封已落地；`exportKey` 统一为客户端加密根（服务端不签发；`sessionKey` 仍为签名根）；desktop 复用 admin 产物，无第二套 RSA 代码。**未做**：真实 desktop E2E / 安装版完整登录回归仍为人工门禁；native 字段加密 / 加密响应消费未接。详见 [Round6 实现摘要](/content/shared/sign)。
+> **2026-12-19 Round6 追记**：**「只有 Web / Desktop 有设备 RSA」已被 Round6 取代** —— native 四端统一 browser-only（设备 RSA + PoP + `/aes-key` + 浏览器式 HMAC，旧 `signKey` 退役）；R1 的收窄已放开为四端开放；R2 PoP（`challenge` + `initial`）、R1b 同一 controller 共享能力（`/auth/keys` → `app:shared:vendor:keys`，默认拒绝）、R4 锁屏 strict 信封已落地；`exportKey` 统一为客户端加密根（服务端不签发；`sessionKey` 仍为签名根）；desktop 复用 admin 产物，无第二套 RSA 代码。**未做**：真实 desktop E2E / 安装版完整登录回归仍为人工门禁；native 字段加密 / 加密响应消费未接。详见 [Round6 实现摘要](/content/shared/sign)。
 >
 > **2026-12-20 Round7 追记（历史快照；Sign v2 已由 v3-only 取代，现行见页首）**：desktop 与 Web 同源走 **Sign v2**（`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`；canonical 10 字段含 UA / `ticketId`；wire body SHA-256；40113 越窗）；`X-Sign-Ticket` 一次性 step-up（admin VerifyAuth 采验证码换 ticket）；`X-Response-Sign` 白名单响应验签（fail-closed 40099）；R2-B 旧钥 proof + 丢钥 `resetSignKey()`（`sign-recovery.ts` 恢复区，不再「删本机密钥重试」）；旧 admin 拦截器 / `USE_LEGACY_INTERCEPTORS` 已删。**真实 E2E**：最终 `b6c56772` Desktop **41/41**（Web 回归 54/54 + 新增特性 66/66；`e2e-web-desktop.md` 更新中、以报告为准）；`8e887ca5` v1 基线 39/39；证据 `e2e-web-desktop.md`。安装版完整登录回归 / 自动更新 / SmartScreen 仍为人工门禁。详见 [Round7 实现摘要](/content/shared/sign)。
 >
@@ -61,9 +61,9 @@ owner: lead
   本机设备确认；不在壳内实现第二套登录 UI 或权限判定。
 - **固定端口不是新服务**：同一 loopback 服务上增加最小本地发现面（`/v1/desktop/**`），
   不另起一套本地 HTTP 服务（[ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)）。
-- **账号域（双域已实现）**：`admin-desktop` 同时承载 `admin` + `app`（`CARRIER_REALM_CEILING` 与
+- **账号（多端已实现）**：`admin-desktop` 同时承载 `admin` + `app`（`旧载体允许上限` 与
   179358 策略行启用）；管理面 API 仍 admin-only；桌面快捷登录（设备密钥 / 原生确认）保持既有
-  admin 语义，不因双域自动扩权（[ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)）。
+  admin 语义，不因多端自动扩权（[ADR 0043](../adr/0043-auth-capability-matrix-and-unified-opaque.md)）。
   标准 cap.js 接入已实现（[ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)）；
   桌面壳通过 loopback 使用 admin dist 的 cap.js 与 cookie，不新造求解器。
 - **只绑 `127.0.0.1`**：本地发现端点不判身份、不读 / 不设 cookie、不转发上游；同机其它进程
@@ -81,7 +81,7 @@ owner: lead
 | 设备密钥   | Ed25519 生成 / 签名 / 验签；私钥经 `safeStorage` 加密落盘；Linux `basic_text` 后端禁用设备登录；服务端 `auth_device_key` 存储与轮换 / 吊销端点                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `apps/desktop/src/main/device-key.ts`、`packages/platform-any/contract/src/desktop.ts`                                                  |
 | 摘要与确认 | 主进程直连 `POST /auth/device/intent/summary`，用 env 提供的 Ed25519 公钥验签后才展示；验签失败 fail-closed；原生确认只展示服务端签名摘要，不把 token 交给 renderer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `apps/desktop/src/main/device-summary.ts`、`apps/desktop/src/main/device-confirm.ts`                                                    |
 | 发布       | tag 触发的 Windows 安装器 job；NSIS 未签名；`latest.yml` / blockmap 挂 GitHub Release；electron-updater 已接线                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `.github/workflows/release.yml`、`apps/desktop/src/main/updater.ts`                                                                     |
-| 登录与 CAP | 双域（admin / app）统一 OPAQUE + OTP + QR 同域确认；标准 cap.js（`capSolver='cap-js'`）经 admin dist / loopback cookie；策略行 `require_cap` 继承默认 true（迁移 179359）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `packages/platform-any/contract/src/auth-policy.ts`、`apps/server/libs/guards/src/guards/cap.guard.ts`、`apps/admin/public/vendor/cap/` |
+| 登录与 CAP | 四端统一 OPAQUE + OTP + QR 任意已认证账号确认；标准 cap.js（`capSolver='cap-js'`）经 admin dist / loopback cookie；策略行 `require_cap` 继承默认 true（迁移 179359）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `packages/platform-any/contract/src/auth-policy.ts`、`apps/server/libs/guards/src/guards/cap.guard.ts`、`apps/admin/public/vendor/cap/` |
 | 真实证据   | D4a Web 侧真实 e2e 已补（`device-login.spec.ts`，2026-12-14 快照 4 passed）；**2026-12-17 最新 `dist:pack` NSIS 0.2.8（132,139,766B、fuses 校验）安装到 `D:\walnut-verify\installed-final`、实际 loopback `47822`（47821 被占用跳过）、诊断页 `/desktop/diagnostics` 与真实后端 3301 / Redis DB7 走通登录 + MFA + Policy Center 筛选 1/1 + 备用码 UI + 登出**（12 截图，证据在 gitignored `verification-artifacts/2026-12-17-auth-closure/desktop/`，为修复波次前手工基线，见 [真机与真实运行时验证](../testing/real-device.md)）；复审修复后 `test:loopback` 9 / desktop 15 文件 209 用例（修复前基线 4/4、desktop 198），修复后以完整自动化 + loopback Playwright 复核、未重拍安装态手工截图；**OS 协议唤起 / 原生确认框 / 托盘 / DPAPI·Keystore 跨重启、Chromium LNA 弹窗 / SmartScreen、真实更新首 tag 仍待人工** | [全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)、[真机与真实运行时验证](../testing/real-device.md)                     |
 
 ## 2. 阶段
@@ -118,11 +118,11 @@ owner: lead
   仍需人工按清单执行；见 [真机与真实运行时验证](../testing/real-device.md) 与
   [最终收口计划](../plans/auth-permission-audit-final-closure-plan.md)。
 
-### R2.5 · 双域与标准 CAP（已实现，自动化 / 定向规格通过）
+### R2.5 · 多端与标准 CAP（已实现，自动化 / 定向规格通过）
 
-- **范围**：`admin-desktop` 双 realm 策略行启用（179358）；统一 OPAQUE（旧 `/auth/opaque/user/login/*`
+- **范围**：`admin-desktop` 端策略行启用（179358）；统一 OPAQUE（旧 `/auth/opaque/user/login/*`
   兼容别名）；标准 cap.js（`capSolver='cap-js'`、CAP token cookie 经 loopback、迁移 179359 归一
-  `require_cap=NULL`）；QR 中立票同域确认（admin 会话确认 admin 票 / 中立票，app 会话确认 app 票）。
+  `require_cap=NULL`）；QR 中立票统一确认（任何已认证且具备 QR 确认端能力的账号均可确认；最终以确认者账号签发会话）。
 - **验证边界**：自动化 / 定向规格通过；真实安装包 / OS 深链 / 原生确认 / 托盘 / 真机人工证据仍待补，
   不写成「真机已验收」。
 - **状态**：已实现（本地分支已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log）。

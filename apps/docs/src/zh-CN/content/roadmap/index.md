@@ -9,9 +9,9 @@ owner: lead
 > **读者**：lead、贡献者、评审。
 > **权威边界**：现行实现看各专题页与代码；历史过程看 [报告与证据](/content/reports/) 与 [ADR](/content/adr/)；某个载体的细节看对应路线图。
 
-## 0. 先读：realm 与 clientType 是两个维度
+## 0. 先读：账号—角色—权限与 clientType
 
-- **realm** = 账号域 / 权限域（`admin` / `app`），由账号决定；**clientType** = 客户端形态（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`），登录声明，由服务端签发值作准。
+- **账号、角色、菜单与权限** 全局唯一，功能权限由角色与权限点决定；**clientType** = 客户端形态（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`），只表达载体能力与端策略。任何账号均可在任一端按角色权限工作，端差异由通道能力、角色安全属性与端策略表达。
 - **三套端** = Web+Desktop 共用一套 admin 构建、miniapp、mobile-app；Desktop 只多壳层（loopback、设备密钥、深链），不复制一套业务代码。
 - 三个口径不要混：**四端**（4 个 `clientType`）/ **三套端**（3 套测试与 UI 面）/ **三套测试面**（同上）。见 [文档怎么更新](/content/start/contributing)。
 
@@ -54,7 +54,7 @@ owner: lead
 
 | 项                                                          | 处置                                               | 触发条件                                    |
 | ----------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------- |
-| DPoP / RFC 9421 / mTLS / 非对称响应签                       | 暂不立项（保持 X-Sign v3 + HMAC `resp-v3` 响应签） | 跨域重放、第三方 API 或合规要求             |
+| DPoP / RFC 9421 / mTLS / 非对称响应签                       | 暂不立项（保持 X-Sign v3 + HMAC `resp-v3` 响应签） | 跨端重放、第三方 API 或合规要求             |
 | 日志与可观测 SDK                                            | 另线                                               | 见 [日志与可观测 SDK 路线图](./logging-sdk) |
 | 轻量错误监控（自建，不采用 Sentry）                         | 另线；错误捕获先行                                 | 见 [轻量错误监控路线图](./error-monitoring) |
 | 通用 `auth-flow` / `auth-core` 框架                         | 不做；机制由 `auth-sdk` + `request` 承担           | 出现真实第二消费者                          |

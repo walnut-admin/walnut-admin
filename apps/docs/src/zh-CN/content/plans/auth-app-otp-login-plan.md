@@ -3,7 +3,7 @@ docType: archive
 owner: docs
 ---
 
-# 账号定 realm（K7）：realm 权威、载体中立与 admin-mobile 收敛（已退役计划）
+# App 登录：账号密码 + 手机/邮箱验证码（2026-12）（已退役计划）
 
 > 本页只保留旧 URL 指针。该计划已完成或被取代，正文已从文档站移除（Git 历史可查）。
 

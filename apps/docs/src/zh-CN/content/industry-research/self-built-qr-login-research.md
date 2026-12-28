@@ -17,10 +17,10 @@
 >
 > **读者**：评审自建扫码登录范围的所有者、后端 / 前端 / 桌面 / 小程序 / 移动端 agent。
 >
-> **一句话结论**：推荐「Web 创建一次性 ticket + 扫码端用**自己的 admin realm 会话**确认 + Web 用
+> **一句话结论**：推荐「Web 创建一次性 ticket + 扫码端用**自己的 admin 旧账号隔离维度 会话**确认 + Web 用
 > ticket + `DEVICE_ID` cookie 兑换 admin-web 的 AT/RT」；ticket 只证明「哪台浏览器在请求登录」，
 > 不携带任何 Web 令牌；扫码端永远拿不到 Web 的 RT。首期只服务 admin-web，**小程序 app-user 不能
-> 确认 admin-web**，这是 realm 硬约束，不是 UI 限制。契约以
+> 确认 admin-web**，这是 旧账号隔离维度 硬约束，不是 UI 限制。契约以
 > [实施计划](../plans/self-built-qr-device-login-plan.md) 为准（含 `admin-mobile`、状态机、错误码）。
 
 ## 0. 结论先行
@@ -29,10 +29,10 @@
 
 以下五条是**范围前提与契约口径**，后文所有设计都服从它们；与实施计划冲突时以实施计划为准：
 
-1. **自建扫码先服务 `admin-web`。** 扫码端必须是 **admin realm** 的已登录客户端；手机 APP 扫码
+1. **自建扫码先服务 `admin-web`。** 扫码端必须是 **admin 旧账号隔离维度** 的已登录客户端；手机 APP 扫码
    新增 **`admin-mobile`** 已拍板，**不复用** `admin-desktop` / `mobile-app` 作为手机端类型
    （`admin-desktop` 仍可在桌面壳上作 P1 确认端）；小程序 `app-user` **不扫** `admin-web`，
-   跨 realm 绑定是后续独立议题。
+   跨 旧账号隔离维度 绑定是后续独立议题。
 2. **设备发现只做 Web/浏览器发现本机桌面端**；不做 LAN 其他设备（详见
    [NEARBY 篇](./nearby-device-one-click-login-research.md)）。
 3. **小程序登录 = 账号密码（手机/邮箱标识）+ 手机/邮箱 OTP**；微信 legacy 默认关闭（另计划）。
@@ -40,7 +40,7 @@
    loopback 只是通道，身份 = 设备密钥 + 原生确认 + 后端 intent + Web verifier（详见 NEARBY 篇）。
 5. **QR 契约以实施计划为准**：路由 `/auth/qr/ticket|status|scan|confirm|cancel|exchange`；状态
    `PENDING/ATTACHED/APPROVED/CONSUMING/CONSUMED/DENIED/CANCELLED/EXPIRED`；错误码用
-   `40050–40066` 段，**40137 保留给跨 realm 身份冲突**（App realm 登录计划）；exchange 的
+   `40050–40066` 段，**40137 保留给跨 旧账号隔离维度 身份冲突**（App 登录计划）；exchange 的
    clientType 用 ticket 内服务端写入的 `web.clientType`，不固定 `admin-web`；ticket 不进
    URL/query，示例只用 `#t=` 或 ticket 原文。
 
@@ -76,7 +76,7 @@
 ```text
 浏览器 A（admin-web，未登录）
   └─ 创建 ticket，显示二维码
-        └─ 已登录的 admin realm 确认端 B（admin-mobile；e2e 用 admin-web 第二会话）扫码
+        └─ 已登录的 admin 旧账号隔离维度 确认端 B（admin-mobile；e2e 用 admin-web 第二会话）扫码
               └─ B 在自己的确认页看到「A 的浏览器 / 设备 / 地点 / 时间 / 短码」
                     └─ B 点「确认登录」（可按策略要求 step-up）
                           └─ 服务端把 ticket 标为 APPROVED
@@ -84,45 +84,45 @@
                                       └─ RT 进 HttpOnly cookie，AT 进内存，进入后台
 ```
 
-关键点：**A 和 B 是两个独立的 admin realm 会话**。B 的确认不是把 B 的令牌复制给 A，而是 B 以
+关键点：**A 和 B 是两个独立的 admin 旧账号隔离维度 会话**。B 的确认不是把 B 的令牌复制给 A，而是 B 以
 自己的身份对「A 这台浏览器」做一次授权；A 最终拿到的是**新签发的 A 会话**。P0 不引入独立
 exchange code：ticket + `DEVICE_ID` cookie + Origin 就是兑换凭据；独立 code 是 P1 开放决策。
 
-### 1.2 admin realm 的扫码端矩阵
+### 1.2 admin 旧账号隔离维度 的扫码端矩阵
 
-| 形态                                              | 现状                                                                      | realm       | 能否确认 admin-web | 需要的工作                                                                                                                                | 结论                                    |
-| ------------------------------------------------- | ------------------------------------------------------------------------- | ----------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `admin-desktop`（Electron 桌面壳）                | 已有 admin 会话；loopback 把 `/api` 的 `admin-web` 纠正为 `admin-desktop` | admin       | 可以               | 摄像头权限 + QR 解码；或同机复制/粘贴 ticket、深链确认；`apps/desktop/src/main/security.ts` 当前只放行 `notifications`，要加 `media` 权限 | P1 可选（无摄像头时粘贴 ticket）        |
-| 第二个 `admin-web` 会话（手机浏览器或另一台电脑） | 已有 admin 会话；浏览器可直接用摄像头                                     | admin       | 可以               | 浏览器 `getUserMedia` + QR 解码（`BarcodeDetector` 或 JS 库）；或同机复制/粘贴 ticket                                                     | 仅 e2e / 内部 PoC（env 门住，生产恒关） |
-| 手机 APP 的**管理员会话**                         | 当前 `mobile-app` 映射 app realm，且没有 admin 登录入口                   | app（现状） | 不能直接           | 新增 `admin-mobile` clientType（admin realm）+ admin 登录入口 + 策略/CHECK/种子/测试；**所有者已拍板**                                    | P0 正式确认端（实施计划 M 系列）        |
-| 未来 admin 小程序                                 | 当前 `miniapp` 微信登录只产 app-user                                      | app（现状） | 不能直接           | 独立 admin 小程序或管理端登录 + 新 clientType + 账号体系                                                                                  | 不做（本方向不投入）                    |
-| 当前 `miniapp`（app-user）                        | 已登录的 C 端用户                                                         | app         | **明确不支持**     | 无；除非未来做跨 realm 绑定                                                                                                               | 不做                                    |
+| 形态                                              | 现状                                                                      | 旧账号隔离维度 | 能否确认 admin-web | 需要的工作                                                                                                                                | 结论                                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------- | -------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `admin-desktop`（Electron 桌面壳）                | 已有 admin 会话；loopback 把 `/api` 的 `admin-web` 纠正为 `admin-desktop` | admin          | 可以               | 摄像头权限 + QR 解码；或同机复制/粘贴 ticket、深链确认；`apps/desktop/src/main/security.ts` 当前只放行 `notifications`，要加 `media` 权限 | P1 可选（无摄像头时粘贴 ticket）        |
+| 第二个 `admin-web` 会话（手机浏览器或另一台电脑） | 已有 admin 会话；浏览器可直接用摄像头                                     | admin          | 可以               | 浏览器 `getUserMedia` + QR 解码（`BarcodeDetector` 或 JS 库）；或同机复制/粘贴 ticket                                                     | 仅 e2e / 内部 PoC（env 门住，生产恒关） |
+| 手机 APP 的**管理员会话**                         | 当前 `mobile-app` 映射 app 旧账号隔离维度，且没有 admin 登录入口          | app（现状）    | 不能直接           | 新增 `admin-mobile` clientType（admin 旧账号隔离维度）+ admin 登录入口 + 策略/CHECK/种子/测试；**所有者已拍板**                           | P0 正式确认端（实施计划 M 系列）        |
+| 未来 admin 小程序                                 | 当前 `miniapp` 微信登录只产 app-user                                      | app（现状）    | 不能直接           | 独立 admin 小程序或管理端登录 + 新 clientType + 账号体系                                                                                  | 不做（本方向不投入）                    |
+| 当前 `miniapp`（app-user）                        | 已登录的 C 端用户                                                         | app            | **明确不支持**     | 无；除非未来做跨 旧账号隔离维度 绑定                                                                                                      | 不做                                    |
 
 **结论**：手机扫码的**正式**确认端是新增的 `admin-mobile`（已拍板，不是待定项）；在此之前扫码
 链路只能在 e2e / 内部环境用 `admin-web` 第二会话验证，生产不暴露。`admin-desktop` 允许出现在
 确认端集合里，但桌面端通常没有摄像头，只能粘贴 ticket / 深链确认，作为 P1 可选路径。当前
-`mobile-app`（app realm）不能承担这个角色；小程序 app-user 明确不参与。
+`mobile-app`（app 旧账号隔离维度）不能承担这个角色；小程序 app-user 明确不参与。
 
 ### 1.3 为什么小程序 app-user 不能扫 admin-web
 
 这不是产品偏好，是三条硬约束叠加：
 
-1. **clientType → realm 是固定映射。** `packages/platform-any/contract/src/client.ts` 中
+1. **clientType → 旧账号隔离维度 是固定映射。** `packages/platform-any/contract/src/client.ts` 中
    `miniapp` / `mobile-app` → `app`，`admin-web` / `admin-desktop` → `admin`；没有「同一个
-   clientType 按用户切 realm」的分支。
-2. **`generateAuthTokens` 会拒绝跨 realm。** `apps/server/libs/auth/src/modules/shared/shared.service.ts`
-   在签发前比较「入口 realm」与「用户实体 realm」；不一致时强制模式抛 `40121`（观察模式只告警）。
-   admin-web 入口的入口 realm 是 `admin`；app 用户的 `sys_user.realm` 是 `app`，走不到签发。
+   clientType 按用户切 旧账号隔离维度」的分支。
+2. **`generateAuthTokens` 会拒绝跨 旧账号隔离维度。** `apps/server/libs/auth/src/modules/shared/shared.service.ts`
+   在签发前比较「入口 旧账号隔离维度」与「用户实体 旧账号隔离维度」；不一致时强制模式抛 `40121`（观察模式只告警）。
+   admin-web 入口的入口 旧账号隔离维度 是 `admin`；app 用户的 `旧账号隔离列` 是 `app`，走不到签发。
 3. **小程序微信入口只允许 `miniapp`。** `apps/server/apps/api/src/modules/auth/modules/wechat/wechat.controller.ts`
    （工作区并行批次，未提交）对 `/auth/wechat/*` 逐端点
-   `assertEndpointClientAllowed(..., [ClientType.MINIAPP])`；它产出的是 app realm 的 `app-user`。
-   现有 `40136` 也明确拒绝「手机号属于 admin realm 用户」的跨 realm 桥接。
+   `assertEndpointClientAllowed(..., [ClientType.MINIAPP])`；它产出的是 app 旧账号隔离维度 的 `app-user`。
+   现有 `40136` 也明确拒绝「手机号属于 admin 旧账号隔离维度 用户」的跨 旧账号隔离维度 桥接。
 
-所以，即使扫码端点「允许 miniapp 调用」，确认后的 exchange 仍会在 `generateAuthTokens` 的 realm
-闸上失败。**不要用 UI 提示掩盖这个失败**；正确做法是：admin-web 的二维码只接受 admin realm 的
+所以，即使扫码端点「允许 miniapp 调用」，确认后的 exchange 仍会在 `generateAuthTokens` 的 旧账号隔离维度
+闸上失败。**不要用 UI 提示掩盖这个失败**；正确做法是：admin-web 的二维码只接受 admin 旧账号隔离维度 的
 确认端，小程序入口明确提示「当前账号不能确认管理端登录」。
 
-### 1.4 只有 app realm 小程序在线时怎么降级
+### 1.4 只有 app 旧账号隔离维度 小程序在线时怎么降级
 
 | 场景                                                 | 处理                                                                                                                                            |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -132,8 +132,8 @@ exchange code：ticket + `DEVICE_ID` cookie + Origin 就是兑换凭据；独立
 | 用户希望「手机就是登录器」且不想每次输密码           | P2 评估 passkey / WebAuthn hybrid（手机持有 passkey，浏览器用 QR + 就近验证）；这是比「自建扫码」更强的方向，但需要平台支持，不能由小程序替代。 |
 | 二维码过期 / 没有可用确认端                          | Web 显示「刷新二维码」与「改用密码 / 验证码」；不要无限轮询。                                                                                   |
 
-**不要**把「小程序在线」误判为「可以确认 admin-web」；也不要为了让流程走通而放宽 realm 闸。
-跨 realm 绑定如果是未来需求，必须是显式的账号绑定功能（证明两端归属、明确角色映射、审计、可解绑），
+**不要**把「小程序在线」误判为「可以确认 admin-web」；也不要为了让流程走通而放宽 旧账号隔离维度 闸。
+跨 旧账号隔离维度 绑定如果是未来需求，必须是显式的账号绑定功能（证明两端归属、明确角色映射、审计、可解绑），
 不是扫码登录的附属品。
 
 ### 1.5 术语
@@ -141,7 +141,7 @@ exchange code：ticket + `DEVICE_ID` cookie + Origin 就是兑换凭据；独立
 | 术语            | 含义                                                                                               |
 | --------------- | -------------------------------------------------------------------------------------------------- |
 | 发起端 / Web    | 显示二维码、最终要登录的那台浏览器或桌面壳；本文默认 `admin-web`，桌面为 `admin-desktop`。         |
-| 确认端 / 扫码端 | 已登录的 admin realm 客户端；用自己的 AT 调用 scan/confirm。正式端是 `admin-mobile`。              |
+| 确认端 / 扫码端 | 已登录的 admin 旧账号隔离维度 客户端；用自己的 AT 调用 scan/confirm。正式端是 `admin-mobile`。     |
 | ticket          | 二维码里携带的一次性票据；只用于「找到这次登录请求」，不是 Web 会话令牌。                          |
 | exchange code   | P1 可选的一次性兑换码；**P0 不做**，P0 用 ticket + `DEVICE_ID` cookie 兑换。                       |
 | matchCode       | 服务端生成的短码，同时展示在发起端与确认端，仅供人眼比对，不是密码学因子。                         |
@@ -360,16 +360,16 @@ QR 发起事务、BLE 就近、隧道、一次性认证器断言。Passkey 是 R
 > 状态名以实施计划为准：`scan` / `confirm` 是**端点名**，票据里的值是 `ATTACHED` / `APPROVED`；
 > 字段名是 `attach` / `approve`，不要写成 `scan` / `confirm`。
 
-| 状态        | 含义                                | 谁可以进入                               | 是否终态 |
-| ----------- | ----------------------------------- | ---------------------------------------- | -------- |
-| `PENDING`   | Web 已创建 ticket，等待扫码         | Web 创建                                 | 否       |
-| `ATTACHED`  | 某个 admin realm 确认端已扫码并绑定 | 已登录确认端 `scan`                      | 否       |
-| `APPROVED`  | 确认端已批准，等待 Web 兑换         | 绑定的确认端 `confirm(decision=approve)` | 否       |
-| `CONSUMING` | Web 已抢占兑换（租约内）            | 绑定的 Web `exchange`                    | 否       |
-| `CONSUMED`  | Web 已成功兑换，ticket 作废         | `CONSUMING` 签发成功                     | 是       |
-| `DENIED`    | 确认端拒绝                          | 绑定的确认端 `confirm(decision=deny)`    | 是       |
-| `CANCELLED` | Web 主动取消/刷新                   | 绑定的 Web `cancel`                      | 是       |
-| `EXPIRED`   | 超过对应 deadline / 键 TTL          | 系统（TTL/惰性判断）                     | 是       |
+| 状态        | 含义                                         | 谁可以进入                               | 是否终态 |
+| ----------- | -------------------------------------------- | ---------------------------------------- | -------- |
+| `PENDING`   | Web 已创建 ticket，等待扫码                  | Web 创建                                 | 否       |
+| `ATTACHED`  | 某个 admin 旧账号隔离维度 确认端已扫码并绑定 | 已登录确认端 `scan`                      | 否       |
+| `APPROVED`  | 确认端已批准，等待 Web 兑换                  | 绑定的确认端 `confirm(decision=approve)` | 否       |
+| `CONSUMING` | Web 已抢占兑换（租约内）                     | 绑定的 Web `exchange`                    | 否       |
+| `CONSUMED`  | Web 已成功兑换，ticket 作废                  | `CONSUMING` 签发成功                     | 是       |
+| `DENIED`    | 确认端拒绝                                   | 绑定的确认端 `confirm(decision=deny)`    | 是       |
+| `CANCELLED` | Web 主动取消/刷新                            | 绑定的 Web `cancel`                      | 是       |
+| `EXPIRED`   | 超过对应 deadline / 键 TTL                   | 系统（TTL/惰性判断）                     | 是       |
 
 ### 3.2 迁移与不变量
 
@@ -394,9 +394,9 @@ CONSUMED / DENIED / CANCELLED / EXPIRED → 终态，不再迁移
    换设备、会话被撤销都返回 `QR_TICKET_SCANNER_MISMATCH`（40054），要求重新扫码。
 4. **exchange 只能由绑定的 Web 设备做。** 必须匹配 `web.deviceId`；ticket 泄露给第三方不足以换令牌
    （40056）。
-5. **realm 闸必须显式断言，不能只靠全局开关。** 即便 `AUTH_REALM_ENFORCE=false`，`scan` /
-   `confirm` / `exchange` 也必须显式断言「确认端用户 `realm === 'admin'` 且 clientType 在管理端
-   允许集合内」；跨 realm 返回 40121（语义等价），**40137 留给 App realm 登录计划的跨 realm
+5. **旧账号隔离维度 闸必须显式断言，不能只靠全局开关。** 即便 `旧准入强制开关=false`，`scan` /
+   `confirm` / `exchange` 也必须显式断言「确认端用户 `旧账号隔离维度 === 'admin'` 且 clientType 在管理端
+   允许集合内」；跨 旧账号隔离维度 返回 40121（语义等价），**40137 留给 App 登录计划的跨 旧账号隔离维度
    身份冲突**，不要拿来表达 ticket 无效。
 6. **每个迁移都是原子的。** 用 Redis Lua / `EVAL` 在单键上完成「读状态 → 校验过期 → 比对期望状态
    → 写新状态 → 版本 +1」，不能「GET 后 SET」两步；`CONSUMING` 用 owner 租约防双发。
@@ -442,7 +442,7 @@ CONSUMED / DENIED / CANCELLED / EXPIRED → 终态，不再迁移
 | 确认端 `userId`              | 第一次 scan | confirm / deny             | 不一致 → 40054 `QR_TICKET_SCANNER_MISMATCH`       |
 | 确认端 `deviceId`            | 第一次 scan | confirm / deny             | 换设备 → 重新扫码                                 |
 | 确认端 `sid`（AT 的会话 id） | 第一次 scan | confirm / deny             | 会话轮换/重新登录 → 重新扫码                      |
-| 确认端 `clientType`          | 第一次 scan | confirm / deny             | 只允许 admin realm 端；用于审计与展示             |
+| 确认端 `clientType`          | 第一次 scan | confirm / deny             | 只允许 admin 旧账号隔离维度 端；用于审计与展示    |
 | `matchCode`                  | 创建 ticket | 确认页展示、人眼比对       | 不匹配只提示重新核对，不作为密码学因子            |
 
 **P0 的浏览器绑定就是 `DEVICE_ID` cookie。** 该 cookie 由服务端签发（`d1_` + 随机串）、带签名、
@@ -660,12 +660,12 @@ sequenceDiagram
 | Web 的 AT / RT / sessionKey | 最高价值；拿到即可访问管理后台。                                                             |
 | 确认端的 AT / RT            | 高价值；但它只用于「授权别人登录」，不应被复制给 Web。                                       |
 | ticket / exchange code      | 中价值；ticket 可触发确认，只有叠加 Web `DEVICE_ID` + Origin 才能换令牌；code 是 P1 可选项。 |
-| 用户身份 / 角色 / 审计      | 高价值；不能因扫码被绕过 realm、MFA、CAP、设备策略。                                         |
+| 用户身份 / 角色 / 审计      | 高价值；不能因扫码被绕过 旧账号隔离维度、MFA、CAP、设备策略。                                |
 
 角色：
 
 - **Web 发起者**：未登录或已登录的 admin-web/admin-desktop 浏览器。
-- **确认端用户**：已登录的 admin realm 用户；可能是同一个人，也可能是被社交工程的人。
+- **确认端用户**：已登录的 admin 旧账号隔离维度 用户；可能是同一个人，也可能是被社交工程的人。
 - **远程攻击者**：能建自己的 ticket、发钓鱼链接/二维码、猜/枚举 ticket。
 - **本地攻击者**：能看屏幕、拍照、装扩展/恶意软件、控制确认端。
 - **内部/基础设施攻击者**：能读 Redis/PG/日志（现有信任边界内）。
@@ -676,7 +676,7 @@ sequenceDiagram
 - 二维码是**不可信传输通道**：任何人可以拍照、转发、替换。
 - 确认端的「已登录」只证明账号会话，不自动证明「用户本人在场」；在场证明要靠显式操作 +
   step-up +（可选）就近。
-- **admin realm 与 app realm 是硬边界**；扫码不能成为跨 realm 的旁路。
+- **admin 旧账号隔离维度 与 app 旧账号隔离维度 是硬边界**；扫码不能成为跨 旧账号隔离维度 的旁路。
 
 ### 5.2 威胁表
 
@@ -739,7 +739,7 @@ sequenceDiagram
    「进入管理后台」才 exchange。这样即使受害者误确认，受害者的 Web 也会看到「登录为攻击者账号」
    的提示（如果受害者的 Web 参与了）；对「受害者只是被钓鱼去确认」的场景，至少留下审计。
 3. **短 TTL + 一次性**：二维码 120 秒、确认后 60 秒内兑换；截图/转发的价值随时间快速下降。
-4. **step-up**：admin realm 高风险登录（异地、新设备、策略要求）在确认端要求 TOTP/passkey/口令；
+4. **step-up**：admin 旧账号隔离维度 高风险登录（异地、新设备、策略要求）在确认端要求 TOTP/passkey/口令；
    攻击者要骗受害者完成一次「为攻击者浏览器的登录」的 step-up，难度显著提高。
 5. **通知与审计**：登录成功给用户发安全通知（新设备/地点）；`sys_log_auth` 记录 `qrcode` 类型、
    Web 设备、确认端类型、时间；异常可追溯。
@@ -897,27 +897,27 @@ sequenceDiagram
 
 ### 7.1 可复用原语
 
-| 原语                  | 位置                                                                                 | 复用方式                                                                                                                                                                                   | 注意                                                                                            |
-| --------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| 端上下文解析 / 白名单 | `apps/server/libs/auth/src/modules/client/client-context.ts`                         | `resolveClientContext`、`assertEndpointClientAllowed`                                                                                                                                      | Web 端点只允许 `admin-web`/`admin-desktop`；确认端点同样只允许 admin realm 端                   |
-| 令牌签发              | `apps/server/libs/auth/src/modules/shared/shared.service.ts` 的 `generateAuthTokens` | exchange 成功后调用；传入 Web 的 `deviceId`、`em`、`clientContext`                                                                                                                         | 它会做 realm 闸、端策略、maxSessions、RT 行、设备绑定、审计；不要绕过                           |
-| RT cookie             | `apps/server/libs/auth/src/modules/cookie/cookie.service.ts` 的 `setRTJtiCookie`     | exchange 响应写 HttpOnly cookie                                                                                                                                                            | 浏览器不返回 jti；`shouldExposeRefreshTokenInBody` 已按 RT 行 clientType 判定                   |
-| 会话存储              | `apps/server/libs/auth/src/modules/session/session.service.ts`                       | 复用 `AUTH:SESSIONS`、绝对 TTL、撤销                                                                                                                                                       | 不要为扫码另建会话表                                                                            |
-| Redis 缓存            | `apps/server/libs/cache/src/cache.service.ts`                                        | `setIfAbsent`（SET NX）、`take`（GETDEL）、`deleteIfValue`（Lua CAS）、`incr`、`redis.eval`                                                                                                | QR 建议用独立 key + 原生 JSON，避免通用缓存信封双层编码；至少复用其连接/前缀                    |
-| 分布式锁              | `apps/server/libs/lock/src/lock.port.ts`                                             | 需要跨请求临界区时用 `runWithLock`                                                                                                                                                         | QR 状态迁移优先用 Redis Lua 单键原子，不要用锁包住多步                                          |
-| 认证审计              | `apps/server/libs/auth/src/modules/audit/auth-audit.service.ts`                      | 新增 QR 事件类型并 `emit`                                                                                                                                                                  | 只记 id/枚举，不记 token/ticket 原文                                                            |
-| 登录日志              | `apps/server/libs/system/src/logs/auth/entity/log-auth.entity.ts`                    | exchange 成功/失败写 `sys_log_auth`，`type='qrcode'`                                                                                                                                       | CHECK 已含 `qrcode`；`clientType` 用票内 `web.clientType`、`realm=admin`、`deviceId=Web device` |
-| Origin/CSRF           | `apps/server/apps/api/src/modules/auth/auth-request-origin.guard.ts`                 | exchange / ticket 挂 `AuthRequestOriginGuard`                                                                                                                                              | 桌面 loopback 的 `x-walnut-loopback-origin` 已兼容                                              |
-| SSE                   | `apps/server/libs/sse/src/sse.service.ts`                                            | P0 不用；P1 只复用 R3 事件总线推送 state/version/intentRef                                                                                                                                 | 进程内 `Map` 不能跨实例；不要自建第二套总线（见 9）                                             |
-| 设备守卫              | `apps/server/libs/guards/src/guards/device.guard.ts`                                 | ticket/status/exchange 要求 `DEVICE_ID`                                                                                                                                                    | 设备 cookie 是 `d1_` 签名 HttpOnly 值；原生端 `x-device-id`                                     |
-| 签名守卫 / signKey    | `旧 MiniAppSignService（Round7 已删除）`（工作区）                                   | 确认端按 `auth_client_policy.require_sign` 走现有 SignGuard；`signKey` 是 per-session HMAC 密钥，扫码端沿用自己会话的 key；exchange 是登录端点，按 OAuth/OTP 边界 SignFree，不新发 signKey | 不要为 QR 单独放宽签名策略；不要把 Web 的 sessionKey/signKey 传给扫码端                         |
-| 端策略                | `apps/server/libs/auth/src/modules/client/client-policy.service.ts`                  | `maxSessions`、`onNewLogin`、`requireMfa/Cap/Sign` 照常生效                                                                                                                                | 扫码不是绕过 MFA/CAP 的旁路                                                                     |
-| 管理端 QR 开关        | `apps/server/libs/const/src/app/cache.ts` 的 `APP_AUTH_QR`（`app.auth.qrcode`）      | 控制登录页 tab 显隐                                                                                                                                                                        | 默认 0；打开前必须替换占位 `QR.vue`                                                             |
-| 管理端 QR 占位        | `apps/admin/src/views/auth/src/common/QR.vue`                                        | 直接替换                                                                                                                                                                                   | 当前 `getUrl()` 指向百度，不可上线                                                              |
-| 管理端登录页          | `apps/admin/src/views/auth/src/index.vue`                                            | QR tab 已存在（`getQrcodeEnabled`）                                                                                                                                                        | 新组件接入 `ExecuteCoreFnAfterAuth`                                                             |
-| 桌面 loopback         | `apps/desktop/src/main/loopback.ts`                                                  | 静态 dist + `/api` 反代 + 剥 Domain + 注入 `admin-desktop`                                                                                                                                 | 二维码内容不要用 loopback URL                                                                   |
-| 微信 API 客户端       | `apps/server/libs/auth/src/modules/wechat/wechat-api.service.ts`（工作区）           | P1 若做小程序码，可扩 `getUnlimitedQRCode`                                                                                                                                                 | 当前只有 `code2Session` / `stable_token` / `getPhoneNumber`；没有 `getUnlimitedQRCode`          |
-| 日志脱敏              | `apps/server/libs/utils/src/mask.ts` 的 `digestLogIdentifier`                        | ticket/exchange code 只打长度 + sha256 前缀                                                                                                                                                | 不要打印原文                                                                                    |
+| 原语                  | 位置                                                                                 | 复用方式                                                                                                                                                                                   | 注意                                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| 端上下文解析 / 白名单 | `apps/server/libs/auth/src/modules/client/client-context.ts`                         | `resolveClientContext`、`assertEndpointClientAllowed`                                                                                                                                      | Web 端点只允许 `admin-web`/`admin-desktop`；确认端点同样只允许 admin 旧账号隔离维度 端                   |
+| 令牌签发              | `apps/server/libs/auth/src/modules/shared/shared.service.ts` 的 `generateAuthTokens` | exchange 成功后调用；传入 Web 的 `deviceId`、`em`、`clientContext`                                                                                                                         | 它会做 旧账号隔离维度 闸、端策略、maxSessions、RT 行、设备绑定、审计；不要绕过                           |
+| RT cookie             | `apps/server/libs/auth/src/modules/cookie/cookie.service.ts` 的 `setRTJtiCookie`     | exchange 响应写 HttpOnly cookie                                                                                                                                                            | 浏览器不返回 jti；`shouldExposeRefreshTokenInBody` 已按 RT 行 clientType 判定                            |
+| 会话存储              | `apps/server/libs/auth/src/modules/session/session.service.ts`                       | 复用 `AUTH:SESSIONS`、绝对 TTL、撤销                                                                                                                                                       | 不要为扫码另建会话表                                                                                     |
+| Redis 缓存            | `apps/server/libs/cache/src/cache.service.ts`                                        | `setIfAbsent`（SET NX）、`take`（GETDEL）、`deleteIfValue`（Lua CAS）、`incr`、`redis.eval`                                                                                                | QR 建议用独立 key + 原生 JSON，避免通用缓存信封双层编码；至少复用其连接/前缀                             |
+| 分布式锁              | `apps/server/libs/lock/src/lock.port.ts`                                             | 需要跨请求临界区时用 `runWithLock`                                                                                                                                                         | QR 状态迁移优先用 Redis Lua 单键原子，不要用锁包住多步                                                   |
+| 认证审计              | `apps/server/libs/auth/src/modules/audit/auth-audit.service.ts`                      | 新增 QR 事件类型并 `emit`                                                                                                                                                                  | 只记 id/枚举，不记 token/ticket 原文                                                                     |
+| 登录日志              | `apps/server/libs/system/src/logs/auth/entity/log-auth.entity.ts`                    | exchange 成功/失败写 `sys_log_auth`，`type='qrcode'`                                                                                                                                       | CHECK 已含 `qrcode`；`clientType` 用票内 `web.clientType`、`旧账号隔离维度=admin`、`deviceId=Web device` |
+| Origin/CSRF           | `apps/server/apps/api/src/modules/auth/auth-request-origin.guard.ts`                 | exchange / ticket 挂 `AuthRequestOriginGuard`                                                                                                                                              | 桌面 loopback 的 `x-walnut-loopback-origin` 已兼容                                                       |
+| SSE                   | `apps/server/libs/sse/src/sse.service.ts`                                            | P0 不用；P1 只复用 R3 事件总线推送 state/version/intentRef                                                                                                                                 | 进程内 `Map` 不能跨实例；不要自建第二套总线（见 9）                                                      |
+| 设备守卫              | `apps/server/libs/guards/src/guards/device.guard.ts`                                 | ticket/status/exchange 要求 `DEVICE_ID`                                                                                                                                                    | 设备 cookie 是 `d1_` 签名 HttpOnly 值；原生端 `x-device-id`                                              |
+| 签名守卫 / signKey    | `旧 MiniAppSignService（Round7 已删除）`（工作区）                                   | 确认端按 `auth_client_policy.require_sign` 走现有 SignGuard；`signKey` 是 per-session HMAC 密钥，扫码端沿用自己会话的 key；exchange 是登录端点，按 OAuth/OTP 边界 SignFree，不新发 signKey | 不要为 QR 单独放宽签名策略；不要把 Web 的 sessionKey/signKey 传给扫码端                                  |
+| 端策略                | `apps/server/libs/auth/src/modules/client/client-policy.service.ts`                  | `maxSessions`、`onNewLogin`、`requireMfa/Cap/Sign` 照常生效                                                                                                                                | 扫码不是绕过 MFA/CAP 的旁路                                                                              |
+| 管理端 QR 开关        | `apps/server/libs/const/src/app/cache.ts` 的 `APP_AUTH_QR`（`app.auth.qrcode`）      | 控制登录页 tab 显隐                                                                                                                                                                        | 默认 0；打开前必须替换占位 `QR.vue`                                                                      |
+| 管理端 QR 占位        | `apps/admin/src/views/auth/src/common/QR.vue`                                        | 直接替换                                                                                                                                                                                   | 当前 `getUrl()` 指向百度，不可上线                                                                       |
+| 管理端登录页          | `apps/admin/src/views/auth/src/index.vue`                                            | QR tab 已存在（`getQrcodeEnabled`）                                                                                                                                                        | 新组件接入 `ExecuteCoreFnAfterAuth`                                                                      |
+| 桌面 loopback         | `apps/desktop/src/main/loopback.ts`                                                  | 静态 dist + `/api` 反代 + 剥 Domain + 注入 `admin-desktop`                                                                                                                                 | 二维码内容不要用 loopback URL                                                                            |
+| 微信 API 客户端       | `apps/server/libs/auth/src/modules/wechat/wechat-api.service.ts`（工作区）           | P1 若做小程序码，可扩 `getUnlimitedQRCode`                                                                                                                                                 | 当前只有 `code2Session` / `stable_token` / `getPhoneNumber`；没有 `getUnlimitedQRCode`                   |
+| 日志脱敏              | `apps/server/libs/utils/src/mask.ts` 的 `digestLogIdentifier`                        | ticket/exchange code 只打长度 + sha256 前缀                                                                                                                                                | 不要打印原文                                                                                             |
 
 ### 7.2 需要新增
 
@@ -931,34 +931,34 @@ sequenceDiagram
 | 服务端 | `AuthAuditService` 新事件类型                                                      | `login_intent_create/attach/approve/deny/consume/cancel/expire/reuse`                             |
 | 管理端 | `api/auth/qr.ts`、重写 `QR.vue`、确认页/扫码页、状态轮询/SSE、i18n                 | 复用 `WQRCode`；登录成功后 `ExecuteCoreFnAfterAuth`                                               |
 | 桌面端 | 确认页/扫码页、摄像头权限、粘贴 ticket/深链                                        | 需改 `apps/desktop/src/main/security.ts` 的权限白名单；P1 可先同机粘贴 ticket                     |
-| 移动端 | **`admin-mobile` 已拍板**：clientType + 登录入口 + native 签名 + 相机/扫码插件     | 当前 `apps/mobile-app` 只有骨架；不能复用 `mobile-app` 的 app realm                               |
+| 移动端 | **`admin-mobile` 已拍板**：clientType + 登录入口 + native 签名 + 相机/扫码插件     | 当前 `apps/mobile-app` 只有骨架；不能复用 `mobile-app` 的 app 旧账号隔离维度                      |
 | 小程序 | **本期不做**                                                                       | 当前 `miniapp` 只服务 app-user；不扫 admin-web                                                    |
 | 数据   | P0 不建表；P1 可选 `auth_qr_ticket` 审计表                                         | `sys_log_auth` 已够登录审计；建表要有明确合规/排障理由                                            |
-| 测试   | 状态机单测、Lua 并发测试、HTTP API 测试、E2E 扫码闭环、realm 拒绝测试              | 至少覆盖：跨 realm、跨设备、重放、并发、过期、确认端换号                                          |
+| 测试   | 状态机单测、Lua 并发测试、HTTP API 测试、E2E 扫码闭环、旧账号隔离维度 拒绝测试     | 至少覆盖：跨 旧账号隔离维度、跨设备、重放、并发、过期、确认端换号                                 |
 
-### 7.3 realm / clientType / `generateAuthTokens` 的硬约束
+### 7.3 旧账号隔离维度 / clientType / `generateAuthTokens` 的硬约束
 
 - **不要新增 `clientType` 来表示「扫码登录」**。登录方式是 `sys_log_auth.type='qrcode'`，不是端。
-  新增 clientType 会牵动 `ClientType` 契约、realm 映射、`auth_client_policy` 种子、
+  新增 clientType 会牵动 `ClientType` 契约、旧账号隔离维度 映射、`auth_client_policy` 种子、
   `auth_refresh_token` / `sys_log_auth` 的 CHECK、会话唯一索引与大量测试。
 - **不要复用 `admin-desktop` 给手机 APP**。桌面与手机的操作系统、权限、CAP/Sign 策略可能不同；
   如果 product 需要手机管理员，新增 `admin-mobile` 并在策略/审计上区分，而不是借一个桌面端类型。
 - **Web 端点只允许 `admin-web` / `admin-desktop`**。ticket/status/exchange 用
   `resolveClientContext` + `assertEndpointClientAllowed`；桌面 loopback 已把 `admin-web` 纠正为
   `admin-desktop`，所以桌面端自然会走对分支。
-- **确认端点只允许 admin realm 的端**：正式集合是 `[admin-mobile, admin-desktop]`；`admin-web`
+- **确认端点只允许 admin 旧账号隔离维度 的端**：正式集合是 `[admin-mobile, admin-desktop]`；`admin-web`
   只在 e2e/本地由 `AUTH_QR_ALLOW_WEB_CONFIRMER` 临时加入，生产恒关。不要允许
   `miniapp` / `mobile-app`。
-- **realm 闸必须显式断言，不能只靠 `AUTH_REALM_ENFORCE`**。即使 `AUTH_REALM_ENFORCE=false`，
-  scan/confirm 也必须显式检查 `user.realm === 'admin'` 且确认端 clientType 在集合内；跨 realm
-  返回 40121（语义等价）。不要用 40137 表达 ticket 无效；40137 留给 App realm 登录计划的
-  跨 realm 身份冲突。
+- **旧账号隔离维度 闸必须显式断言，不能只靠 `旧准入强制开关`**。即使 `旧准入强制开关=false`，
+  scan/confirm 也必须显式检查 `用户旧隔离列 === 'admin'` 且确认端 clientType 在集合内；跨 旧账号隔离维度
+  返回 40121（语义等价）。不要用 40137 表达 ticket 无效；40137 留给 App 登录计划的
+  跨 旧账号隔离维度 身份冲突。
 - **exchange 的 `clientType` 以 ticket 里服务端写入的 `web.clientType` 为准。** 创建时
   `resolveClientContext` 解析并存进 ticket；exchange 时再解析一次请求声明只做一致性校验，不一致
-  返回 40121/40056。`generateAuthTokens` 用 ticket 里的值写 `ct`、realm、RT 行与策略——否则客户端
+  返回 40121/40056。`generateAuthTokens` 用 ticket 里的值写 `ct`、旧账号隔离维度、RT 行与策略——否则客户端
   改一个 `x-client-type` 就能把 admin-web 会话伪装成 admin-desktop（或反之）。不要固定写
   `admin-web`，否则桌面端会 40121。
-- **realm 闸不可绕过**。如果确认端用户是 app realm，`generateAuthTokens` 会 40121；这是设计，
+- **旧账号隔离维度 闸不可绕过**。如果确认端用户是 app 旧账号隔离维度，`generateAuthTokens` 会 40121；这是设计，
   不是 bug。错误响应要提示「当前账号不能登录管理后台」，不要提示「请重试」。
 - **`shouldExposeRefreshTokenInBody` 对浏览器返回 false**；exchange 响应不要手写 `refreshToken`
   字段，避免绕过该判定。
@@ -995,7 +995,7 @@ sequenceDiagram
 
 | 方式                                        | 体验                               | 依赖                                              | 当时的适用判断                    |
 | ------------------------------------------- | ---------------------------------- | ------------------------------------------------- | --------------------------------- |
-| 普通二维码 + App 内 `wx.scanCode`           | 用户先打开小程序，再点扫一扫       | 无微信 API；小程序需有扫码入口                    | 不采用（app realm）               |
+| 普通二维码 + App 内 `wx.scanCode`           | 用户先打开小程序，再点扫一扫       | 无微信 API；小程序需有扫码入口                    | 不采用（app 旧账号隔离维度）      |
 | 小程序码 `getUnlimitedQRCode(scene=ticket)` | 微信「扫一扫」直接打开小程序确认页 | 微信 `access_token`、已发布 page、scene ≤ 32 字符 | 不采用（需 admin 小程序账号体系） |
 | URL Link / URL Scheme                       | 扫码打开小程序/网页                | 微信申请与限额；可能被拦截                        | 不作为主路径                      |
 
@@ -1006,7 +1006,7 @@ sequenceDiagram
 本仓现状（工作区并行批次）：`wechat-api.service.ts` 已有 `code2Session` / `stable_token` /
 `getPhoneNumber`，**没有** `getUnlimitedQRCode`；`apps/miniapp` 里也没有 `wx.scanCode` 的业务调用
 （只有类型定义）。如果未来方向变化（当前已否定），才需要：扩 WeChat API 客户端、小程序确认页、
-admin realm 的 clientType 与登录入口，且不能复用当前 app-user 的微信登录链路。
+admin 旧账号隔离维度 的 clientType 与登录入口，且不能复用当前 app-user 的微信登录链路。
 
 **结论**：不做。不要把范围拖进微信开放平台配置、审核、token 缓存与 admin 小程序账号体系；
 当前正式确认端是 `admin-mobile`（原生 App），不是小程序。
@@ -1018,12 +1018,12 @@ admin realm 的 clientType 与登录入口，且不能复用当前 app-user 的�
 - `packages/platform-any/contract/src/sse.ts`：P1 才新增 QR 事件常量；payload 类型单独定义，不要复用
   `IWalnutAdminSseOAuthPayload`（那个含 `accessToken`）。
 - `packages/platform-any/contract/src/response-code.ts`：新增 `40050–40066`（编号需 contract 评审）；
-  复用 40109（现役会话）、40119（step-up）、40121（realm）、40122（clientType）、42901（限流）、
-  50301（开关关闭）。**40137 保留给跨 realm 身份冲突**。
+  复用 40109（现役会话）、40119（step-up）、40121（旧账号隔离维度）、40122（clientType）、42901（限流）、
+  50301（开关关闭）。**40137 保留给跨 旧账号隔离维度 身份冲突**。
 - `packages/platform-any/contract/src/audit.ts`：`QR: 'qrcode'` 已存在，直接用；不要新增
   `wechatQr` 之类的类型。
 - `sys_log_auth`：exchange 成功/失败各写一条，`type='qrcode'`，`success`、`msg`、`ip`、
-  `location`、`os`、`browser`、`device_id`、`client_type`、`realm` 按 Web 请求填；确认端信息放
+  `location`、`os`、`browser`、`device_id`、`client_type`、`旧账号隔离维度` 按 Web 请求填；确认端信息放
   `msg`/`AuthAudit` meta，不要塞进 `identifier`（那是登录标识，不是设备）。
 - `AuthAuditService`：新增 `login_intent_*` 事件；事件只带 id/枚举/摘要，不带 ticket/code 原文。
 
@@ -1031,16 +1031,16 @@ admin realm 的 clientType 与登录入口，且不能复用当前 app-user 的�
 
 `admin-mobile` 不是一个 `ClientType` 常量就能上线；以下每一处缺一不可：
 
-| 面          | 成本 / 落点                                                                                                                                                                                                                              | 漏了会怎样                                             |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| contract    | `ClientType.ADMIN_MOBILE = 'admin-mobile'`、`ClientTypeList`、`CLIENT_TYPE_REALM_MAP` 映射 admin；`BROWSER_CLIENT_TYPES` **不**含它（原生端 RT 走 body）                                                                                 | 端不被识别；RT body/cookie 判定错                      |
-| realm       | `getRealmByClientType` 返回 admin；`createDefaultClientPolicy` 给新端合理默认，不能落到 `?? DefaultRealm`                                                                                                                                | 新端被当 app realm 或策略为空                          |
-| DB CHECK    | `auth_refresh_token.ck_rt_client_type`、`sys_log_auth.ck_log_auth_client_type`、`auth_client_policy.ck_client_policy_client_type` + 初始策略行                                                                                           | 登录/刷新/审计写库直接 CHECK 失败                      |
-| maintenance | 迁移按 `DROP CONSTRAINT` + `ADD CONSTRAINT`（大表低峰，必要时 `NOT VALID` + `VALIDATE`）；seed / openapi / api-types 同步                                                                                                                | 迁移锁表或生成物漂移                                   |
-| parity      | refresh / mfa / socket 的端一致性校验与白名单；`requireDevice=true`、`requireSign=true`、`requireCap=false`、`maxSessions=3`、`onNewLogin=replace`（`same_client`）                                                                      | 刷新被拒、MFA 登不上、Socket 握手失败                  |
-| sign guard  | `sign.guard.ts` 的 native 分支当前把 `x-sign-mode` 硬编码为 `miniapp`、签名原文固定 `MINIAPP_SIGN_UA`、依赖 `MiniAppSignService`；要参数化为 `x-sign-mode: native`（`miniapp` 作别名）、按 clientType 选 UA、抽通用 per-session 签名服务 | App 全站 40112/40113；或为省事开 `SignFree` 把防线拆掉 |
-| 登录入口    | OTP / OPAQUE / MFA 三处端允许集加 `admin-mobile`（登录端点是 `@Public`）；三处共享同一份常量                                                                                                                                             | App 登不上；或入口散落成第三处白名单                   |
-| 发布        | 相机/相册扫码插件、Android 签名、深链 intent-filter、隐私合规、真机矩阵                                                                                                                                                                  | 无法上架 / 扫码不可用                                  |
+| 面             | 成本 / 落点                                                                                                                                                                                                                              | 漏了会怎样                                             |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| contract       | `ClientType.ADMIN_MOBILE = 'admin-mobile'`、`ClientTypeList`、`CLIENT_TYPE_旧隔离_MAP` 映射 admin；`BROWSER_CLIENT_TYPES` **不**含它（原生端 RT 走 body）                                                                                | 端不被识别；RT body/cookie 判定错                      |
+| 旧账号隔离维度 | `按端反推旧隔离维度的函数` 返回 admin；`createDefaultClientPolicy` 给新端合理默认，不能落到 `?? Default旧账号隔离体系`                                                                                                                   | 新端被当 app 旧账号隔离维度 或策略为空                 |
+| DB CHECK       | `auth_refresh_token.ck_rt_client_type`、`sys_log_auth.ck_log_auth_client_type`、`auth_client_policy.ck_client_policy_client_type` + 初始策略行                                                                                           | 登录/刷新/审计写库直接 CHECK 失败                      |
+| maintenance    | 迁移按 `DROP CONSTRAINT` + `ADD CONSTRAINT`（大表低峰，必要时 `NOT VALID` + `VALIDATE`）；seed / openapi / api-types 同步                                                                                                                | 迁移锁表或生成物漂移                                   |
+| parity         | refresh / mfa / socket 的端一致性校验与白名单；`requireDevice=true`、`requireSign=true`、`requireCap=false`、`maxSessions=3`、`onNewLogin=replace`（`same_client`）                                                                      | 刷新被拒、MFA 登不上、Socket 握手失败                  |
+| sign guard     | `sign.guard.ts` 的 native 分支当前把 `x-sign-mode` 硬编码为 `miniapp`、签名原文固定 `MINIAPP_SIGN_UA`、依赖 `MiniAppSignService`；要参数化为 `x-sign-mode: native`（`miniapp` 作别名）、按 clientType 选 UA、抽通用 per-session 签名服务 | App 全站 40112/40113；或为省事开 `SignFree` 把防线拆掉 |
+| 登录入口       | OTP / OPAQUE / MFA 三处端允许集加 `admin-mobile`（登录端点是 `@Public`）；三处共享同一份常量                                                                                                                                             | App 登不上；或入口散落成第三处白名单                   |
+| 发布           | 相机/相册扫码插件、Android 签名、深链 intent-filter、隐私合规、真机矩阵                                                                                                                                                                  | 无法上架 / 扫码不可用                                  |
 
 成本判断：M0a（数据面）/ M0b（登录入口 + native 签名）相对低；M1（登录）/ M2（扫码确认）/
 M3（摄像头与发布）是主要工作量。**在这些完成前，`app.auth.qrcode` 保持 0，不对生产用户暴露。**
@@ -1218,7 +1218,7 @@ exchange:
 
 **P0 建议不建表**。理由：
 
-- `sys_log_auth` 已经能记录登录成功/失败（`type='qrcode'`、Web device、clientType、realm、ip、
+- `sys_log_auth` 已经能记录登录成功/失败（`type='qrcode'`、Web device、clientType、旧账号隔离维度、ip、
   browser/os、msg），足够排障与合规基线。
 - `AuthAuditService` 的结构化日志能记录中间事件。
 - ticket 是短命状态，Redis TTL 是权威；把每次扫码写 PG 会增加写放大与清理负担。
@@ -1247,22 +1247,22 @@ job（按 `expires_at` 或保留期清理）。
 > **ticket 不进 URL**：所有带 ticket 的接口用 POST body。status 虽然是读操作，也用 POST，
 > 避免 ticket 出现在访问日志/Referer/浏览器历史。SSE 用 GET，但只按设备订阅，URL 不带 ticket。
 
-| Method | Route               | 身份语义 / 目标声明（Auth 内核元数据）                                       | 说明                                                                     |
-| ------ | ------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `POST` | `/auth/qr/ticket`   | `@Public` + `@RequireClientType([admin-web, admin-desktop])` + 设备维度      | 创建 ticket；body 可空；返回 ticket/expiresAt/matchCode/qrPayload        |
-| `POST` | `/auth/qr/status`   | `@Public` + 同上                                                             | body `{ ticket }`；只允许同一 deviceId；返回 state/version/掩码账号      |
-| `POST` | `/auth/qr/scan`     | `@RequireRealm(admin)` + `@RequireClientType([admin-desktop, admin-mobile])` | body `{ ticket }`；确认端 AT 必须是 admin realm；首次 scan 绑定          |
-| `POST` | `/auth/qr/confirm`  | 同上 + step-up 元数据（按策略）                                              | body `{ ticket, decision, matchCode?, stepUpTicket? }`；只允许绑定确认端 |
-| `POST` | `/auth/qr/cancel`   | `@Public` + `@RequireClientType([admin-web, admin-desktop])`                 | body `{ ticket }`；只允许 Web 设备；PENDING/ATTACHED/APPROVED 可取消     |
-| `POST` | `/auth/qr/exchange` | `@Public` + 同上；会话按票内 `web.clientType` 签发                           | body `{ ticket }`；原子消费；写 RT cookie；返回 AT+sessionKey            |
-| `GET`  | `/auth/qr/events`   | `@Public` + 设备维度（P1）                                                   | SSE；按 deviceId 订阅当前活跃 ticket；事件只含 state/version/intentRef   |
+| Method | Route               | 身份语义 / 目标声明（Auth 内核元数据）                                   | 说明                                                                     |
+| ------ | ------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `POST` | `/auth/qr/ticket`   | `@Public` + `@RequireClientType([admin-web, admin-desktop])` + 设备维度  | 创建 ticket；body 可空；返回 ticket/expiresAt/matchCode/qrPayload        |
+| `POST` | `/auth/qr/status`   | `@Public` + 同上                                                         | body `{ ticket }`；只允许同一 deviceId；返回 state/version/掩码账号      |
+| `POST` | `/auth/qr/scan`     | `@RequireAccess()` + `@RequireClientType([admin-desktop, admin-mobile])` | body `{ ticket }`；确认端 AT 必须是 admin 旧账号隔离维度；首次 scan 绑定 |
+| `POST` | `/auth/qr/confirm`  | 同上 + step-up 元数据（按策略）                                          | body `{ ticket, decision, matchCode?, stepUpTicket? }`；只允许绑定确认端 |
+| `POST` | `/auth/qr/cancel`   | `@Public` + `@RequireClientType([admin-web, admin-desktop])`             | body `{ ticket }`；只允许 Web 设备；PENDING/ATTACHED/APPROVED 可取消     |
+| `POST` | `/auth/qr/exchange` | `@Public` + 同上；会话按票内 `web.clientType` 签发                       | body `{ ticket }`；原子消费；写 RT cookie；返回 AT+sessionKey            |
+| `GET`  | `/auth/qr/events`   | `@Public` + 设备维度（P1）                                               | SSE；按 deviceId 订阅当前活跃 ticket；事件只含 state/version/intentRef   |
 
 - `AUTH_QR_ALLOW_WEB_CONFIRMER` 只允许把 `admin-web` 加进 scan/confirm 的 `@RequireClientType`
-  允许集（e2e / 本地），不改变 realm；生产恒关。
-- **判定只来自内核**：端点不调用 `resolveClientContext`、不手写 realm / clientType 比较、
+  允许集（e2e / 本地），不改变 旧账号隔离维度；生产恒关。
+- **判定只来自内核**：端点不调用 `resolveClientContext`、不手写 旧账号隔离维度 / clientType 比较、
   不挂 `VisitorDeny` 一类散 Guard；允许集就是上表的值。
 - **exchange 不固定 `admin-web`**：`clientContext` 用票据里服务端写入的 `web.clientType` 重建
-  （`realm` 由 `getRealmByClientType` 推导）；请求自报值只做一致性校验，不一致 40121。
+  （`旧账号隔离维度` 由 `按端反推旧隔离维度的函数` 推导）；请求自报值只做一致性校验，不一致 40121。
 - **CAP 矩阵**见 8.12；`exchange` 的 P0 取舍（CapFree）是开放决策，不要散挂 `CapFree`。
 
 **为什么 status 用 POST**：GET 把 ticket 放 query 会进访问日志、浏览器历史、Referer；放 header 又
@@ -1369,7 +1369,7 @@ SSE 事件不含 AT/RT/sessionKey，也不含 ticket / exchange code；P0 没有
 ### 8.8 错误码
 
 > 编号以实施计划 §2.10 为准：`40050–40066`。新增前仍需全局 grep + contract 评审，不要与既有
-> 码冲突。**40137 保留给跨 realm 身份冲突**（App realm 登录计划），不要拿来表达 ticket 无效。
+> 码冲突。**40137 保留给跨 旧账号隔离维度 身份冲突**（App 登录计划），不要拿来表达 ticket 无效。
 
 | 码    | 名称                                           | 语义                                                | 客户端动作                    |
 | ----- | ---------------------------------------------- | --------------------------------------------------- | ----------------------------- |
@@ -1390,9 +1390,9 @@ SSE 事件不含 AT/RT/sessionKey，也不含 ticket / exchange code；P0 没有
 | 40066 | `DEVICE_KEY_CONFLICT`                          | 同设备已有 active key                               | 走轮换                        |
 | 40109 | `UNAUTHORIZED_DUPLICATE_AUTH`                  | 已有现役会话（默认 `onNewLogin=reject`）            | 先退出 / 换账号；不要静默顶号 |
 | 40119 | `UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED` | 现有 step-up 语义                                   | 走 MFA                        |
-| 40121 | `UNAUTHORIZED_CLIENT_MISMATCH`                 | realm / 端不一致                                    | 换 admin 账号                 |
+| 40121 | `UNAUTHORIZED_CLIENT_MISMATCH`                 | 旧账号隔离维度 / 端不一致                           | 换 admin 账号                 |
 | 40122 | `UNAUTHORIZED_CLIENT_NOT_ALLOWED`              | 该端不允许此端点                                    | 换正确端                      |
-| 40137 | 新增（App realm 登录计划）                     | 标识属于另一 realm；**不用于 ticket 无效**          | 换正确 realm 的账号           |
+| 40137 | 新增（App 登录计划）                           | 标识属于另一 旧账号隔离维度；**不用于 ticket 无效** | 换正确 旧账号隔离维度 的账号  |
 | 42901 | `TOO_MANY_REQUESTS_RATE_LIMITED`               | 限流                                                | 按 `Retry-After` 退避         |
 | 50301 | `SERVICE_UNAVAILABLE_ENDPOINT_DOWN`            | 开关关闭 / 依赖未部署                               | 改用密码 / OTP                |
 
@@ -1425,7 +1425,7 @@ SSE 事件不含 AT/RT/sessionKey，也不含 ticket / exchange code；P0 没有
   create → attach → consume 串起来；不要写 ticket / verifier / code 原文。
 - `AuthAuditService.emit` 打结构化日志 `[AuthAudit]`；`meta` 里只放 digest / 枚举 / id。
 - `sys_log_auth` 只在 exchange 成功/失败写，`type='qrcode'`；成功时 `userId` 是 Web 最终登录用户，
-  `device_id` 是 Web 设备，`client_type` 是票内 `web.clientType`，`realm='admin'`，
+  `device_id` 是 Web 设备，`client_type` 是票内 `web.clientType`，`旧账号隔离维度='admin'`，
   `identifier='qr:<intentRef>'`；`msg` 只放 i18n 文案 / 枚举。
 - 安全通知（P1）：exchange 成功后给用户发「新设备登录」通知，含时间、Web 设备、地点、确认端类型；
   提供「不是我」入口。
@@ -1518,7 +1518,7 @@ flowchart LR
   subgraph Clients["不可信客户端"]
     W["Web / Desktop SPA<br/>admin-web / admin-desktop"]
     S["确认端<br/>admin-mobile（正式）<br/>admin-web（仅 e2e）"]
-    M["小程序 app-user<br/>app realm"]
+    M["小程序 app-user<br/>app 旧账号隔离维度"]
   end
 
   subgraph Edge["API 实例 A..N（可信）"]
@@ -1534,7 +1534,7 @@ flowchart LR
 
   W -->|"HTTPS + DEVICE_ID cookie"| API
   S -->|"HTTPS + Bearer AT"| API
-  M -.->|"明确不支持：realm 不一致"| API
+  M -.->|"明确不支持：旧账号隔离维度 不一致"| API
   API --> REDIS
   API --> PG
   API --> LOCAL
@@ -1596,9 +1596,9 @@ flowchart LR
 3. Lua 原子消费 ticket：校验 `webDeviceId`、`state=APPROVED`、`claimDeadline`、未消费，
    并校验请求声明的 `clientType` 与 ticket 里的 `web.clientType` 一致；返回 `userId` 与
    `web.clientType`；抢占用 `CONSUMING` + owner 租约。
-4. 组装 `IWalnutAdminAccessTokenPayload`（用户、角色、`av`、`realm`）。
+4. 组装 `IWalnutAdminAccessTokenPayload`（用户、角色、`av`、`旧账号隔离维度`）。
 5. `generateAuthTokens(payload, deviceId, em, sessionKey?, clientContext)`；`clientContext` 用
-   ticket 里的 `web.clientType` 重建（`realm` 由 `getRealmByClientType` 推导，`isBrowser` 按端
+   ticket 里的 `web.clientType` 重建（`旧账号隔离维度` 由 `按端反推旧隔离维度的函数` 推导，`isBrowser` 按端
    判定），不用请求自报值。
 6. `setRTJtiCookie(req, refreshTokenJti)`；返回 `AuthSuccessDTO`（AT + sessionKey），不返回 jti。
 7. `AuthAuditService` + `sys_log_auth`；失败按错误码映射，不泄露内部状态。
@@ -1608,16 +1608,16 @@ flowchart LR
 
 ### 10.3 扫码端：自己的 AT + step-up
 
-- scan/confirm 是普通已登录端点：`JwtAccessGuard` 验 AT（签名、过期、会话、`av`、realm/ct），
+- scan/confirm 是普通已登录端点：`JwtAccessGuard` 验 AT（签名、过期、会话、`av`、ct），
   `DeviceGuard` 验设备，`SignGuard` 按策略验签名。
-- 确认端的 AT `ct` 必须是 admin realm 的端；`resolveClientContext` 解析后
-  `assertEndpointClientAllowed([admin-mobile, admin-desktop])`，并**显式断言** `user.realm === 'admin'`
-  （不依赖 `AUTH_REALM_ENFORCE`）。`admin-web` 仅 e2e/本地由 env 加入。
+- 确认端的 AT `ct` 必须是 admin 旧账号隔离维度 的端；`resolveClientContext` 解析后
+  `assertEndpointClientAllowed([admin-mobile, admin-desktop])`，并**显式断言** `用户旧隔离列 === 'admin'`
+  （不依赖 `旧准入强制开关`）。`admin-web` 仅 e2e/本地由 env 加入。
 - step-up：复用现有 MFA/reauth 体系（`AUTH_MFA_TICKET` / `AUTH_MFA_VERIFIED` / TOTP / passkey）。
   要求时，confirm 必须带有效的 step-up 凭证；凭证绑定确认端的 `userId`/`sid`，不能拿 Web
   的凭证。
 - 确认端**不接收** Web 的 AT/RT/sessionKey；confirm 响应只有状态。
-- 确认端的 RT 仍是它自己的（admin realm），与 Web 会话无关；不要因为「确认了别人登录」而轮换
+- 确认端的 RT 仍是它自己的（admin 旧账号隔离维度），与 Web 会话无关；不要因为「确认了别人登录」而轮换
   确认端自己的 RT。
 
 ### 10.4 如何避免把 Web 的 RT 暴露给扫码端
@@ -1659,8 +1659,8 @@ flowchart LR
   「改用密码/OTP」降级。
 - **确认端**：`admin-mobile` 的 M0a/M0b/M1/M2（数据面 → 登录入口 → 登录 → 扫码确认）；完成前
   `app.auth.qrcode` 保持 0。
-- **不做**：小程序 app-user 确认、跨 realm 绑定、SSE、多实例自建总线、小程序码、passkey。
-- **验收**：admin-web 创建 → admin 会话确认 → admin-web 登录成功；跨 realm 确认被显式 realm 闸
+- **不做**：小程序 app-user 确认、跨 旧账号隔离维度 绑定、SSE、多实例自建总线、小程序码、passkey。
+- **验收**：admin-web 创建 → admin 会话确认 → admin-web 登录成功；跨 旧账号隔离维度 确认被显式 旧账号隔离维度 闸
   拒绝（40121 语义）；ticket 重放/并发/过期/换设备全部有测试；40109 预检不消费票据。
 
 ### P1：安全加固与体验
@@ -1668,7 +1668,7 @@ flowchart LR
 - **SSE**：只复用 **R3 事件总线**（`auth-r3-multi-instance-observability-plan.md` 的 B1）；
   连接时 status 对齐、版本去重、心跳、断线重连；**永远保留轮询**。不自建 Redis pub/sub。
 - **桌面确认端**：`admin-desktop` 粘贴 ticket / 深链确认；摄像头扫码属于可选增强，不作为 P0。
-- **step-up**：admin realm 高风险（异地/新设备/策略）要求 TOTP/passkey；确认页显示风险提示。
+- **step-up**：admin 旧账号隔离维度 高风险（异地/新设备/策略）要求 TOTP/passkey；确认页显示风险提示。
 - **防钓鱼 UX**：matchCode（P0 已有）、确认账号二次点击、登录通知、异常地点告警、
   `Referrer-Policy: no-referrer`、`Cache-Control: no-store`、CSP（至少登录路由）。
 - **多实例**：R3 总线 + 轮询兜底；跨实例测试；SSE 连接上限。
@@ -1682,7 +1682,7 @@ flowchart LR
 - **passkey / WebAuthn hybrid**：作为「手机登录 admin」的长期方案评估；它比自建扫码更强，
   但需要平台/端支持；与扫码不是互斥，可以作为并行登录方式。
 - **无摄像头兜底**：短 user_code（RFC 8628 风格）+ 严格限流；或深链打开确认页。
-- **跨 realm 账号绑定**：如果业务确实需要 app-user 确认 admin-web，另立项目：证明两端归属、
+- **跨 旧账号隔离维度 账号绑定**：如果业务确实需要 app-user 确认 admin-web，另立项目：证明两端归属、
   角色映射、审计、可解绑、策略；不要把它塞进扫码 P2。
 - **未来 admin 小程序**：不在本方向；当前 `miniapp` 仍只服务 app-user。
 
@@ -1699,9 +1699,9 @@ flowchart LR
 
 **已拍板（不再论证）**：
 
-1. **手机确认端形态**：新增 `admin-mobile` clientType（admin realm），不复用 `admin-desktop` /
+1. **手机确认端形态**：新增 `admin-mobile` clientType（admin 旧账号隔离维度），不复用 `admin-desktop` /
    `mobile-app`；前置成本见 7.8。
-2. **跨 realm**：永久保持「小程序 app-user 不能确认 admin-web」；跨 realm 账号绑定是独立议题，
+2. **跨 旧账号隔离维度**：永久保持「小程序 app-user 不能确认 admin-web」；跨 旧账号隔离维度 账号绑定是独立议题，
    不进入扫码链路。
 3. **多实例与推送**：P0 轮询；P1 只复用 R3 事件总线，不自建 Redis pub/sub。
 4. **票据表**：P0 不建表（Redis TTL + `sys_log_auth` + `AuthAudit`）。
@@ -1721,7 +1721,7 @@ flowchart LR
 
 自建扫码登录的难点不在二维码，而在**把「哪台浏览器在请求登录」和「谁在用哪台已登录设备批准」**
 这两件事用一次性、可审计、跨实例一致的状态机绑起来；首期只服务 admin-web，扫码端必须是 admin
-realm 的已登录客户端，小程序 app-user 明确不参与；令牌只从 exchange 端点签发给发起端，扫码端
+旧账号隔离维度 的已登录客户端，小程序 app-user 明确不参与；令牌只从 exchange 端点签发给发起端，扫码端
 永远拿不到 Web 的 RT。
 
 ## Sources

@@ -17,7 +17,7 @@
 > [小程序账号登录方案调研](./miniapp-login-research.md)（WXWebAssembly 承载 OPAQUE 的实测与
 > 工作量排序）、[微信小程序快捷登录最新调研](./wechat-miniapp-login-latest-research.md)
 > （已作废的微信链路，仅作历史参照）、
-> [App realm 登录计划](../plans/auth-app-realm-otp-plan.md)（B2–B4 的批次与接口草案）。
+> [App 登录计划](../plans/auth-app-otp-login-plan.md)（B2–B4 的批次与接口草案）。
 >
 > **与计划的关系**：计划 §9 已经给出「传统口令 + Argon2id」的方向与 B4 接口草案；本篇不替代
 > 计划，只补三样计划里没有展开的东西：微信运行期的**官方事实与边界**、四条路线的**证据化对比**
@@ -27,25 +27,25 @@
 > 库事实来自本仓 `node_modules` 与 npm registry / GitHub 源码；仓库接缝来自本仓实际代码。
 > 官方文档更新频繁，落地前请按 Sources 重核。
 >
-> **一句话结论**：**推荐方案 C —— app realm 使用「传统口令 over TLS + 服务端 Argon2id +
+> **一句话结论**：**推荐方案 C —— app 旧账号隔离维度 使用「传统口令 over TLS + 服务端 Argon2id +
 > 严格限流 + 设备绑定 + 敏感操作 OTP step-up」；不为小程序做纯 JS OPAQUE，也不引入 SRP。**
-> admin realm 继续用现有 OPAQUE，两个 realm 的账号与口令**不是同一套**（当前设计也不允许
-> 跨 realm 登录），因此不存在「两套密码真源」；若未来要同一人跨端，那是独立的身份互联项目，
+> admin 旧账号隔离维度 继续用现有 OPAQUE，两个 旧账号隔离维度 的账号与口令**不是同一套**（当前设计也不允许
+> 跨 旧账号隔离维度 登录），因此不存在「两套密码真源」；若未来要同一人跨端，那是独立的身份互联项目，
 > 不能靠在同一行同时写 OPAQUE 与 Argon2 verifier 来解决。
 
 ## 所有者裁决与实施口径（2026-12-12）
 
 以下口径与[实施计划](../plans/self-built-qr-device-login-plan.md)及
-[App realm 登录计划](../plans/auth-app-realm-otp-plan.md)一致；与后文冲突时以计划为准：
+[App 登录计划](../plans/auth-app-otp-login-plan.md)一致；与后文冲突时以计划为准：
 
 1. **小程序登录 = 账号密码（手机/邮箱标识）+ 手机/邮箱 OTP**；微信 legacy 默认关闭、只保留不扩展。
-2. **小程序是 app realm（`app-user`），不扫 admin-web**；扫码登录由
+2. **小程序是 app 旧账号隔离维度（`app-user`），不扫 admin-web**；扫码登录由
    [QR 调研](./self-built-qr-login-research.md)与实施计划接管，确认端当时记为 `admin-mobile`
    （历史值：K7c 已完全删除；现为 `miniapp` / `mobile-app` 的 admin 会话）。
 3. **路由以 B4 的 `/auth/app/password/*` 为基线**：`login` / `set` / `change` /
    `reauth/otp/send` / `reauth/otp/verify`。**forget / reset 不在 B4**，列为 P1（需要时另立批次）；
    本篇不再把 `/auth/password/*` 当现行契约。
-4. **实施批次与顺序以 `auth-app-realm-otp-plan.md` 的 B2/B3/B4 为准**；本篇只给成本拆分与验收，
+4. **实施批次与顺序以 `auth-app-otp-login-plan.md` 的 B2/B3/B4 为准**；本篇只给成本拆分与验收，
    **不承诺「1–2 周」总工期**。
 5. **安全项独立验收**：Argon2 原生依赖、HIBP、pepper、新设备 step-up、渗透测试各自有单独判据，
    不合并进「P0 完成」。
@@ -57,7 +57,7 @@
 | A. 纯 JS OPAQUE（无 WASM），与服务端 `@serenity-kit/opaque` 互通 | **不采用**   | 没有找到可用的纯 JS RFC 9807/opaque-ke 实现；自研等于重写 OPRF + 3DH + envelope + opaque-ke 序列化；客户端 Argon2id 在 iOS 无 JIT 的 JSC 上慢到不可接受 |
 | A2. `WXWebAssembly` 承载 OPAQUE（仍是 WASM，只是换加载方式）     | **暂不采用** | 本仓已有 Node 模拟通过，但真机 `Table.set/grow`、path-only 加载、iOS 差异未验；工作量 8–12 人日起且失败即止损                                           |
 | B. SRP / PAKE 纯 JS                                              | **不采用**   | RFC 5054 是 2007 年 Informational、SHA-1 与 1024/1536 位群；verifier 泄漏可冒充服务端并离线猜；维护中的 JS 库几乎没有                                   |
-| C. 传统口令 over TLS + 服务端 Argon2id + 限流/设备/step-up       | **主方案**   | 小程序零密码学依赖；与 app realm 现状（用户没有 OPAQUE 记录）吻合；工程与运维成熟；风险可被限流、pepper、HIBP、设备绑定与 OTP step-up 压住              |
+| C. 传统口令 over TLS + 服务端 Argon2id + 限流/设备/step-up       | **主方案**   | 小程序零密码学依赖；与 app 旧账号隔离维度 现状（用户没有 OPAQUE 记录）吻合；工程与运维成熟；风险可被限流、pepper、HIBP、设备绑定与 OTP step-up 压住     |
 | D. 小程序不输密码，OTP 为主，密码只在 admin Web                  | **降级方案** | 安全性最好、实现最省，但不满足「账号密码登录」的产品要求；作为 owner 不接受 C 时的兜底                                                                  |
 
 **三个必须先记住的结论：**
@@ -374,7 +374,7 @@ server static public key 对齐。
 | 客户端恶意/被 root | storage 可读、RT 可偷                  | 不存口令；RT 短 TTL + reuse detection；敏感操作 step-up           |
 | 钓鱼               | 小程序内难以仿冒，但可诱导用户         | 官方入口、OTP step-up、用户教育                                   |
 
-**优点**：零客户端密码学依赖；与 app realm 现状吻合（app 用户没有 OPAQUE 记录）；工程/运维
+**优点**：零客户端密码学依赖；与 app 旧账号隔离维度 现状吻合（app 用户没有 OPAQUE 记录）；工程/运维
 成熟；Argon2id 参数可版本化、可渐进升级；与 OTP 登录共用设备/限流/审计/令牌链路。
 
 **缺点**：服务端在 TLS 终止点与每次小程序登录都能看到明文；口令复用/撞库风险真实存在；
@@ -398,7 +398,7 @@ Argon2 内存成本需要容量规划；需要补一套传统口令的安全运�
 | 小程序运行期         | 纯 JS 可跑但慢       | 需真机 spike     | 纯 JS 可跑            | 原生 HTTPS              | 原生 HTTPS |
 | 客户端密码学         | 自研整套             | WASM + shim      | 自研 SRP              | 无                      | 无         |
 | 服务端改动           | 与现有记录互通或迁移 | 基本不动         | 新协议/新 verifier    | 新 KDF/校验/限流        | 小         |
-| 与 admin OPAQUE 关系 | 同一记录             | 同一记录         | 无关                  | **不同账号域**          | 不同账号域 |
+| 与 admin OPAQUE 关系 | 同一记录             | 同一记录         | 无关                  | **不同账号**            | 不同账号   |
 | 安全增益             | 服务器不见口令       | 同左             | 比明文好，弱于 OPAQUE | 服务器可见口令，但可控  | 无口令面   |
 | 主要风险             | 自研密码学/性能/包体 | 真机兼容/维护    | 群参数/库腐烂         | 撞库/KDF DoS/日志       | 不满足需求 |
 | 工作量               | 数周–数月 + 审计     | 8–12 人日 + 真机 | 2–4 周                | 按 B2/B3/B4 拆（中-高） | 低         |
@@ -415,13 +415,13 @@ Argon2 内存成本需要容量规划；需要补一套传统口令的安全运�
 3. **包体与运行期限制**：主包 2MB；`WXWebAssembly` 只吃代码包路径；Worker 只能一个且不能调
    `wx.*`；随机数 API 是异步的，而 OPAQUE 客户端 API 是同步的。
 4. **收益被高估**：OPAQUE 不防在线猜测；小程序侧仍然要限流/设备/审计。它真正防的是
-   「服务端拖库后的预计算」，而 app realm 的用户本来就没有 OPAQUE 记录，没有存量收益。
+   「服务端拖库后的预计算」，而 app 旧账号隔离维度 的用户本来就没有 OPAQUE 记录，没有存量收益。
 
 **重新评估的触发条件**（满足任一才开 P2）：
 
 - 出现**维护中、经过审计、与 opaque-ke 4 互通**的纯 JS RFC 9807 实现，且带官方测试向量；
 - 或微信小程序提供标准 `WebAssembly` + `crypto.subtle`（此时 A2 的 shim 成本大幅下降）；
-- 或产品决定把 admin 与 app 合并为同一账号域，且愿意为此重构口令真源（见 §6.2）。
+- 或产品决定把 admin 与 app 合并为同一账号，且愿意为此重构口令真源（见 §6.2）。
 
 ## 4. 安全设计（方案 C）
 
@@ -498,7 +498,7 @@ sequenceDiagram
 
   MP->>GW: POST /auth/app/password/login（identifier, password）over HTTPS
   GW->>API: 明文口令（仅内存）
-  API->>ID: 按 phone/email 的 valueHash 找身份，读 user.realm/status
+  API->>ID: 按 phone/email 的 valueHash 找身份，读 用户旧隔离列/status
   alt 账号不存在 / 无口令行 / 格式不符
     API->>API: 固定参数 dummy Argon2id（等时）
     API->>PG: 写 sys_log_auth（失败，identifier 摘要）
@@ -626,7 +626,7 @@ NIST SP 800-63B-4（2025-08 页面）的关键要求：
   - 口令用户：旧口令（Argon2 verify）或 OTP；
   - 无口令/忘记：OTP；
   - 票据消费成功才允许写敏感数据；失败统一 40103/40119。
-- MFA：app realm P0 不强制；P1 可让高风险用户开 TOTP/WebAuthn（`sys_user_mfa` 已有），
+- MFA：app 旧账号隔离维度 P0 不强制；P1 可让高风险用户开 TOTP/WebAuthn（`sys_user_mfa` 已有），
   不作为登录默认门槛。
 - 风控信号（只做风险打分，不做身份）：IP/ASN/地理位置、UA、设备型号与系统版本、登录时间段、
   近期失败次数、是否新设备、是否刚改密。高分时要求 OTP step-up 或人工审核；不要仅凭指纹
@@ -638,7 +638,7 @@ NIST SP 800-63B-4（2025-08 页面）的关键要求：
 | ------------------------------------- | --------------------- | --------------------------------------- |
 | 未知账号 / 口令错 / 无口令行 / 格式坏 | **40103**             | 统一文案；都跑一次 dummy Argon2         |
 | 端不允许（如 miniapp 调 OPAQUE）      | 40122                 | 现有语义                                |
-| 跨 realm                              | **40137**（计划新增） | 验证码/口令已验证后才返回，发送端不泄露 |
+| 跨 旧账号隔离维度                     | **40137**（计划新增） | 验证码/口令已验证后才返回，发送端不泄露 |
 | 账号被封禁                            | 40104                 | **口令验证通过后**才返回                |
 | 账号锁定                              | 40118 / 42901         | 同上；优先 42901 表达「稍后再试」       |
 | 注册关闭                              | 40108                 | 仅 OTP 建号路径                         |
@@ -710,26 +710,26 @@ stateDiagram-v2
 
 ## 5. 与 Walnut 现状的接缝
 
-### 5.1 账号模型：两个 realm，不是同一套账号
+### 5.1 账号模型：两个 旧账号隔离维度，不是同一套账号
 
 `packages/platform-any/contract/src/client.ts` 与 `apps/server/libs/identity/src/user/entity/user.entity.ts`：
 
-- `realm` 是账号域 / 权限域：`admin`（后台）/ `app`（C 端）；
+- `旧账号隔离维度` 是账号 / 权限域：`admin`（后台）/ `app`（C 端）；
 - `clientType` 是客户端形态：`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`；
-- `getRealmByClientType(miniapp) = app`；
-- `generateAuthTokens` 在 `AUTH_REALM_ENFORCE` 开启时对 realm 不一致抛 40121；计划再在身份
+- `按端反推旧隔离维度的函数(miniapp) = app`；
+- `generateAuthTokens` 在 `旧准入强制开关` 开启时对 旧账号隔离维度 不一致抛 40121；计划再在身份
   解析点加 40137，早于 token 签发；
 - app 用户由 OTP 自动建号时 `userName` 是 `user_<随机>`（`user.shared.service.ts`），
   **不适合作为用户输入的账号**；手机号/邮箱才是自然标识。
 
-| 维度         | admin realm                                      | app realm                                                    |
-| ------------ | ------------------------------------------------ | ------------------------------------------------------------ |
-| 账号         | `sys_user.user_name`（唯一；admin 账号用它登录） | 手机号 / 邮箱（`sys_user_identity` 的 login 身份，全局唯一） |
-| 口令协议     | OPAQUE RFC 9807（现网）                          | 传统口令 + Argon2id（本方案）                                |
-| 口令存储     | OPAQUE registration record                       | Argon2id verifier JSON                                       |
-| 登录入口     | admin-web / admin-desktop                        | miniapp / mobile-app                                         |
-| 跨 realm     | 拒绝（40121/40137）                              | 拒绝（40121/40137）                                          |
-| 是否同一口令 | **否**（账号不同）                               | **否**                                                       |
+| 维度              | admin 旧账号隔离维度                             | app 旧账号隔离维度                                           |
+| ----------------- | ------------------------------------------------ | ------------------------------------------------------------ |
+| 账号              | `sys_user.user_name`（唯一；admin 账号用它登录） | 手机号 / 邮箱（`sys_user_identity` 的 login 身份，全局唯一） |
+| 口令协议          | OPAQUE RFC 9807（现网）                          | 传统口令 + Argon2id（本方案）                                |
+| 口令存储          | OPAQUE registration record                       | Argon2id verifier JSON                                       |
+| 登录入口          | admin-web / admin-desktop                        | miniapp / mobile-app                                         |
+| 跨 旧账号隔离维度 | 拒绝（40121/40137）                              | 拒绝（40121/40137）                                          |
+| 是否同一口令      | **否**（账号不同）                               | **否**                                                       |
 
 **结论：在当前设计下，admin 与 app 是两套账号；小程序账号密码不是「admin OPAQUE 口令的另一种
 登录方式」，而是 app 用户的新凭据。因此不存在两套密码真源，也不需要把 OPAQUE record 与
@@ -739,7 +739,7 @@ Argon2 verifier 写在同一行。**
 
 | 对象                                                                                      | 复用 / 新增          | 说明                                                                                                                                                                                                                                 |
 | ----------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sys_user`                                                                                | 复用                 | `realm` / `status` / `user_name`；app 用户 `user_name` 自动生成                                                                                                                                                                      |
+| `sys_user`                                                                                | 复用                 | `旧账号隔离维度` / `status` / `user_name`；app 用户 `user_name` 自动生成                                                                                                                                                             |
 | `sys_user_identity`                                                                       | **复用行，新增格式** | `type='password'`、`purpose='login'`；admin 行是 OPAQUE record，app 行是 Argon2 verifier JSON，靠 `metadata.format` 区分                                                                                                             |
 | `sys_user_identity` 手机/邮箱行                                                           | 复用                 | 标识解析 + OTP 验证；`uq_identity_login_hash` 保证 login 手机/邮箱全局唯一                                                                                                                                                           |
 | `sys_device` / `sys_user_device`                                                          | 复用                 | 设备签发、信任、踢下线                                                                                                                                                                                                               |
@@ -747,7 +747,7 @@ Argon2 verifier 写在同一行。**
 | `sys_log_auth`                                                                            | 复用 + 新枚举        | 新增 `authType=password`；同步 `sys_auth_type` 字典/CHECK                                                                                                                                                                            |
 | `sys_user_mfa`                                                                            | 复用（P1）           | 高风险用户可选 TOTP/WebAuthn；不作为 P0 门槛                                                                                                                                                                                         |
 | `AuthSharedService.generateAuthTokens`                                                    | 复用                 | 传 `clientContext=miniapp`；`sessionKey` 省略时自动随机                                                                                                                                                                              |
-| `AuthSessionService.createAuthSession`                                                    | 复用                 | 写 realm/clientType/绝对上限；sessionKey 只回一次                                                                                                                                                                                    |
+| `AuthSessionService.createAuthSession`                                                    | 复用                 | 写 clientType/绝对上限；sessionKey 只回一次                                                                                                                                                                                          |
 | `AuthRefreshSharedService` / refresh 轮换                                                 | 复用                 | RT 行 `client_type=miniapp`；body 回 jti                                                                                                                                                                                             |
 | `AuthSignoutService`                                                                      | 复用                 | 改密/重置/清密全端下线                                                                                                                                                                                                               |
 | `AuthPasswordService` 的 reauth ticket                                                    | **复用 + 扩操作**    | `issueReauthTicket` / `assertReauthTicket` / `consumeReauthTicket`；新增 `SET_PASSWORD` / `RESET_PASSWORD` / `SENSITIVE_OP`                                                                                                          |
@@ -790,20 +790,20 @@ Argon2 verifier 写在同一行。**
 - `/auth/opaque/user/*` 继续只允许 admin-web/admin-desktop；小程序调用继续 40122；
 - admin 的 OPAQUE 注册/改密/忘记口令链路不动；
 - **正常链路下 app 用户没有 OPAQUE record**：OTP/微信建号不会写 password 身份；管理端
-  OPAQUE 改密虽然按 `userId` 操作（`AuthOpaqueAdminService` 当前没有 realm 断言），但不应
-  给 app 用户写 OPAQUE 行 —— 落地时必须补「目标用户 `realm='admin'`」的断言，或明确
+  OPAQUE 改密虽然按 `userId` 操作（`AuthOpaqueAdminService` 当前没有 旧账号隔离维度 断言），但不应
+  给 app 用户写 OPAQUE 行 —— 落地时必须补「目标用户 `旧账号隔离维度='admin'`」的断言，或明确
   app 用户的 OPAQUE 行一律不读、不迁移；
 - **不要**把 app 的 Argon2 verifier 写进 OPAQUE 的 `value`，也不要把 OPAQUE record 当 Argon2
   哈希校验；两种格式靠 `metadata.format` 硬隔离；
-- 如果未来某用户 realm 从 app 改成 admin（或反向），必须**强制重置口令**，不能自动转换。
+- 如果未来某用户 旧账号隔离维度 从 app 改成 admin（或反向），必须**强制重置口令**，不能自动转换。
 
 ### 5.5 OTP 通道
 
 - 扩展现有 `/auth/otp/send`、`/auth/otp/verify` 的 `assertEndpointClientAllowed`，加
-  `ClientType.MINIAPP`；同时补 `40137` 的 realm 检查（在验证码/口令已验证之后）；
+  `ClientType.MINIAPP`；同时补 `40137` 的 旧账号隔离维度 检查（在验证码/口令已验证之后）；
 - 发送端：`OtpDecoratorSendFunctionalGuard` + `OtpDecoratorThrottle`，并加「标识 + IP + 设备 +
   全标识 + 通道日预算」多层限流与 60s 冷却；
-- 验证端：5 次失败锁码；app realm 额外做每标识小时级失败锁；`purpose` 绑定
+- 验证端：5 次失败锁码；app 旧账号隔离维度 额外做每标识小时级失败锁；`purpose` 绑定
   （`AUTH_OTP_PURPOSE.LOGIN` / `REAUTH` / `PASSWORD_RESET`）防跨用途重放；
 - OTP 登录成功后自动建 app 用户（若允许），授予 `app-user` 默认角色；不写微信 openid；
 - 邮箱/短信 provider 沿用现有配置（`app.auth.email` / `app.auth.phone`），不新增供应商；
@@ -815,7 +815,7 @@ Argon2 verifier 写在同一行。**
 `createDefaultClientPolicy('miniapp')` 当前默认：
 
 - `allowConcurrent: true`、`maxSessions: 5`、`onNewLogin: 'reject'`、`replaceScope: 'same_client'`；
-- `absoluteTtlSeconds: null` → 按 realm 默认 30 天；
+- `absoluteTtlSeconds: null` → 按 旧账号隔离维度 默认 30 天；
 - `requireDevice: true`、`requireSign: true`、`requireCap: false`、`requireMfa: false`。
 
 落地时要确认：
@@ -850,11 +850,11 @@ Argon2 verifier 写在同一行。**
 ### 5.8 AT / RT / signKey 签发
 
 - 登录成功调用 `generateAuthTokens(payload, deviceId, em, undefined, clientContext)`：
-  - `payload.realm` 必须是 `app`；`clientContext.clientType=miniapp`；
+  - `旧令牌隔离字段` 必须是 `app`；`clientContext.clientType=miniapp`；
   - `sessionKey` 省略 → `createAuthSession` 用 `randomBytes(32)` 生成；
   - AT claim `ct=miniapp`、`sid`、`av`；RT 行 `client_type=miniapp`；
   - `shouldExposeRefreshTokenInBody(miniapp)=true` → 响应体带 `refreshToken`（jti）；
-  - 绝对 TTL 30 天（app realm 默认）；`onNewLogin` / `maxSessions` 按 policy；
+  - 绝对 TTL 30 天（app 旧账号隔离维度 默认）；`onNewLogin` / `maxSessions` 按 policy；
 - signKey：登录后客户端调 `POST /security/sign/miniapp/key`（带 AT），服务端签发 per-session
   signKey（TTL = min(refresh TTL, 会话绝对上限)）；业务请求带 `X-Sign-*`；40112 时重签一次；
 - RT 存 `wx.setStorage`（非加密）：按 bearer 对待，短 TTL + 轮换 + reuse detection；不要存
@@ -872,17 +872,17 @@ Argon2 verifier 写在同一行。**
 | GET  | `/auth/app/capabilities`               | JwtFree（公开，fail-open）                          | 暴露 password/email/sms 是否可用；UI 隐藏/禁用                            |
 
 > **forget / reset 不在 B4**：如需「忘记口令」，另立 P1 批次并重新设计 reset token 的 TTL、限流、
-> 全端下线与通知；不要把 OPAQUE 的 `password/forget/*` 直接平移到 app realm。
-> 路由命名与守卫接线以 `auth-app-realm-otp-plan.md` 的 B4 为准；本篇只给语义边界。
+> 全端下线与通知；不要把 OPAQUE 的 `password/forget/*` 直接平移到 app 旧账号隔离维度。
+> 路由命名与守卫接线以 `auth-app-otp-login-plan.md` 的 B4 为准；本篇只给语义边界。
 > 若沿用 `AuthRoutes` 常量，需同步 `packages/generated/api-types` 与 contract 快照。
 
 ## 6. 推荐
 
-### 6.1 主方案：C（app realm 传统口令 + Argon2id）
+### 6.1 主方案：C（app 旧账号隔离维度 传统口令 + Argon2id）
 
 **推荐理由**（按权重）：
 
-1. **与现状匹配**：app realm 用户由 OTP/微信建号，没有 OPAQUE record；小程序密码是新凭据，
+1. **与现状匹配**：app 旧账号隔离维度 用户由 OTP/微信建号，没有 OPAQUE record；小程序密码是新凭据，
    不需要与 admin 的 OPAQUE 记录互操作。
 2. **运行期可行**：小程序零密码学依赖，HTTPS + JSON 即可；不碰 `WXWebAssembly`、不碰
    `crypto.subtle`、不碰 2MB 包体红线。
@@ -904,8 +904,8 @@ Argon2 verifier 写在同一行。**
 
 **不是同一套，也不应该是。** 分三层回答：
 
-1. **账号层**：`sys_user.realm` 把 admin 与 app 分开；`clientType=miniapp` 映射到 app realm；
-   跨 realm 登录被 40121/40137 拒绝。admin 用户与 app 用户是不同账号。
+1. **账号层**：`旧账号隔离列` 把 admin 与 app 分开；`clientType=miniapp` 映射到 app 旧账号隔离维度；
+   跨 旧账号隔离维度 登录被 40121/40137 拒绝。admin 用户与 app 用户是不同账号。
 2. **口令层**：admin 的 `password` 身份存 OPAQUE record；app 的 `password` 身份存 Argon2
    verifier。两者都叫 `type='password'`，但 `metadata.format` 不同、协议不同、入口不同。
 3. **真源层**：每个账号只有**一个**口令值、**一个** verifier。不存在「同一账号两套哈希」；
@@ -913,7 +913,7 @@ Argon2 verifier 写在同一行。**
 
 **如果未来产品要求「同一个人用同一口令登录 admin 与小程序」**：
 
-- 这是**身份互联/账号域合并**项目，不是本方案的延伸；
+- 这是**身份互联/账号合并**项目，不是本方案的延伸；
 - 不能靠「在 admin OPAQUE 改密时顺手写一份 Argon2」实现：OPAQUE 的 registration record 不含
   明文，服务端无法从中算出 Argon2 verifier；
 - 可行但代价高的做法只有：所有口令**写入**都走「服务端可见明文」的路径（admin 改密 UI 也改成
@@ -945,24 +945,24 @@ Argon2 verifier 写在同一行。**
 ## 7. 分阶段建议
 
 > 只给阶段目标与验收判据，不写详细实施计划；实施批次由 Plan Agent 在
-> [auth-app-realm-otp-plan.md](../plans/auth-app-realm-otp-plan.md) 的 B2–B4 展开。
+> [auth-app-otp-login-plan.md](../plans/auth-app-otp-login-plan.md) 的 B2–B4 展开。
 
 ### 成本拆分（按 B2 / B3 / B4，不承诺总工期）
 
 > 估算只给相对成本与依赖，不给「几周」承诺；实际排期由
-> [auth-app-realm-otp-plan.md](../plans/auth-app-realm-otp-plan.md) 的批次与验收决定。
+> [auth-app-otp-login-plan.md](../plans/auth-app-otp-login-plan.md) 的批次与验收决定。
 
-| 批次   | 内容                                                                                                                                     | 相对成本 | 主要风险                                                |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------- |
-| **B2** | 后端 OTP app realm：`/auth/otp/*` 白名单、原生预认证通道（Risk/CAP/Sign）、realm 隔离（40137）、标识规范化、限流、审计脱敏、capabilities | 中-高    | admin OTP 回归；无 cookie 原生通道；40137 五层同步      |
-| **B3** | 小程序 OTP UI + legacy 微信默认关闭：登录页重写、密码 tab 占位、capabilities 降级、`SIGN_FREE_URLS`/`Accept-Language`/设备登记           | 中       | 主包 2MB；登录前签名/设备握手顺序；i18n 走 `sys_locale` |
-| **B4** | app 账号密码：`/auth/app/password/*`、Argon2id + pepper、reauth ticket、identity JSON、迁移/种子/生成物                                  | 高       | KDF 原生依赖与构建；账密枚举/时序；reauth 并发          |
+| 批次   | 内容                                                                                                                                                       | 相对成本 | 主要风险                                                |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------- |
+| **B2** | 后端 OTP app 旧账号隔离维度：`/auth/otp/*` 白名单、原生预认证通道（Risk/CAP/Sign）、旧账号隔离维度 隔离（40137）、标识规范化、限流、审计脱敏、capabilities | 中-高    | admin OTP 回归；无 cookie 原生通道；40137 五层同步      |
+| **B3** | 小程序 OTP UI + legacy 微信默认关闭：登录页重写、密码 tab 占位、capabilities 降级、`SIGN_FREE_URLS`/`Accept-Language`/设备登记                             | 中       | 主包 2MB；登录前签名/设备握手顺序；i18n 走 `sys_locale` |
+| **B4** | app 账号密码：`/auth/app/password/*`、Argon2id + pepper、reauth ticket、identity JSON、迁移/种子/生成物                                                    | 高       | KDF 原生依赖与构建；账密枚举/时序；reauth 并发          |
 
 **与 Auth 内核重构（§3.13）的衔接**：B2/B4 里的 `SignFreeNative` / `CapFreeNative` / Risk 条目 /
-`validateIdentity` 的 realm 比较，都是
-[`auth-app-realm-otp-plan.md` §3.13](../plans/auth-app-realm-otp-plan.md) 定义的**过渡形态**。
-若 `AuthContext` + `@Auth` + `RealmGuard` 先落地，必须先 rebase：入口白名单、签名/CAP 豁免、
-realm 判定统一收口，**不得在旧接缝上新增第三处 realm 比较**；40137 的产生点上移到 `RealmGuard`，
+`validateIdentity` 的 旧账号隔离维度 比较，都是
+[`auth-app-otp-login-plan.md` §3.13](../plans/auth-app-otp-login-plan.md) 定义的**过渡形态**。
+若 `AuthContext` + `@Auth` + `AdmissionGuard` 先落地，必须先 rebase：入口白名单、签名/CAP 豁免、
+旧账号隔离维度 判定统一收口，**不得在旧接缝上新增第三处 旧账号隔离维度 比较**；40137 的产生点上移到 `AdmissionGuard`，
 `generateAuthTokens` 的 40121 仍作第二道防线。
 
 ### 独立验收项（不与 B4「完成」捆绑）
@@ -978,7 +978,7 @@ realm 判定统一收口，**不得在旧接缝上新增第三处 realm 比较**
 **B2 / B3 / B4 的功能验收**：
 
 - B2：无 cookie 原生客户端只用 `x-client-type: miniapp` + `x-device-id` 全链通过；admin OTP
-  回归全绿；40137 在跨 realm 场景可复现；`openapi:check` 零 diff。
+  回归全绿；40137 在跨 旧账号隔离维度 场景可复现；`openapi:check` 零 diff。
 - B3：登录页无微信入口、无 OPAQUE 表单；OTP 闭环；主包 ≤ 2MB；admin 端不受影响。
 - B4：OTP 建号 → 设置口令 → 退出 → 口令登录成功；错误口令统一 40103；未知/已知账号响应时间
   同量级；日志 grep 不到口令/哈希；`/auth/app/password/*` 守卫矩阵与 §3.13 过渡形态一致。
@@ -1006,7 +1006,7 @@ realm 判定统一收口，**不得在旧接缝上新增第三处 realm 比较**
 
 | #   | 决策                                                                        | 建议                                                  | 备选/代价                                                           |
 | --- | --------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------- |
-| Q1  | admin 与 app 是否保持两个账号域（小程序口令是 app 新凭据）                  | **保持**（现状）；小程序账号=手机/邮箱                | 若要求同一人跨端：独立身份互联项目，需重构口令真源，不能 dual-write |
+| Q1  | admin 与 app 是否保持两个账号（小程序口令是 app 新凭据）                    | **保持**（现状）；小程序账号=手机/邮箱                | 若要求同一人跨端：独立身份互联项目，需重构口令真源，不能 dual-write |
 | Q2  | KDF：Argon2id 46MiB/t=1 还是 64MiB/t=3；是否接受 `@node-rs/argon2` 原生依赖 | **46MiB/t=1 或 64MiB/t=3 按 bench 定；优先 Argon2id** | 不接受新依赖 → `node:crypto.scrypt`（N=2^17 或 2^15）               |
 | Q3  | 口令最短长度：NIST 15 字符 vs 计划 8 字符                                   | **12–15**；若坚持 8，则新设备 OTP step-up 必须默认    | 8 字符 + 无限流 = 撞库高危                                          |
 | Q4  | HIBP 外部查询 vs 纯本地 blocklist                                           | **HIBP + 本地表**；HIBP 故障 fail-open + 告警         | 纯本地：隐私更好，但覆盖不足；纯 HIBP：外网依赖                     |
@@ -1081,10 +1081,10 @@ realm 判定统一收口，**不得在旧接缝上新增第三处 realm 比较**
 - `apps/server/libs/auth/src/modules/password/reauth.setting.service.ts`（reauth 限流 4/60s）
 - `apps/server/libs/auth/src/modules/client/client-context.ts`（端上下文、入口白名单、RT body）
 - `apps/server/libs/auth/src/modules/client/client-policy.env.ts`（`AUTH_CLIENT_*` 兜底）
-- `packages/platform-any/contract/src/client.ts`（realm/clientType/默认策略）
+- `packages/platform-any/contract/src/client.ts`（clientType/默认策略）
 - `packages/platform-any/contract/src/identity.ts`（身份类型/OTP 通道/OPAQUE 客户端错误）
 - `apps/server/libs/identity/src/user_identity/entity/user-identity.entity.ts`（password 身份行）
-- `apps/server/libs/identity/src/user/entity/user.entity.ts`（`realm` / `user_name`）
+- `apps/server/libs/identity/src/user/entity/user.entity.ts`（`旧账号隔离维度` / `user_name`）
 - `apps/server/libs/identity/src/user/shared/user.shared.service.ts`（app 用户 `user_<随机>`）
 - `apps/server/apps/api/migrations/1793490000000-AuthWechatMiniapp.ts`（`uq_identity_login_hash`）
 - `apps/server/libs/auth/src/modules/shared/shared.service.ts`（`generateAuthTokens`）
@@ -1098,4 +1098,4 @@ realm 判定统一收口，**不得在旧接缝上新增第三处 realm 比较**
 - `旧 wechat-sign 兼容模块（Round7 已删除）`（per-session signKey）
 - `apps/miniapp/scripts/check-main-package-size.ts`（主包 2MB 门禁）
 - `apps/docs/src/zh-CN/content/industry-research/miniapp-login-research.md`（WXWebAssembly 实测与工作量）
-- `apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md`（B2–B4 计划、§9 密码方案）
+- `apps/docs/src/zh-CN/content/plans/auth-app-otp-login-plan.md`（B2–B4 计划、§9 密码方案）

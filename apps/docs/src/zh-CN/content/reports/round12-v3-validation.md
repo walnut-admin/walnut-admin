@@ -11,7 +11,7 @@
 > **最终收尾补记（本页是 21:20 时点快照，以下事项随后已变，以 [签名与加密体系](../shared/sign.md)、[ADR 0056](../adr/0056-device-identity-sdk.md) 与代码为准）**：
 >
 > - server legacy 已删除：v1 验签、`SIGN_V2_MODE` 双读 / 回滚档位、旧 `SIGN_TICKET` cookie、旧头 `X-Sign-Mode` / `X-Sign-Key-Id`、`deriveApiSignKey`；`X-Sign-Version` 缺失 / 未知 → 40112；v2 是唯一回退版本。
-> - 响应签 v3（`resp-v3`）/ 错误壳 / 匿名与 sign-free 设备绑定 / Policy Center `auth.response-sign.runtime` 已落盘，默认 `off`；SignGuard 已拆分为 v2 / v3 / v3-pre。
+> - 响应签 v3（`resp-v3`）/ 错误壳 / 匿名与 sign-free 设备绑定已落盘，当时默认 `off`（时点口径；响应签路径白名单与策略族后由 [ADR 0061](../adr/0061-response-signing-default-coverage.md) 取代为默认全覆盖）；SignGuard 当时拆分为 v2 / v3 / v3-pre。
 > - `@walnut/device-identity-sdk` 已三端收编（admin / desktop、miniapp、mobile），旧 PoP / v1 解包 / RSA 生命周期副本已删除或降为 adapter；核心包 80 tests。
 > - `@walnut/sign-sdk` 已拆为 `/protocol` / `/request` / `/response`；原语（SHA / HMAC / HKDF / base64 / `exportKey`）归 `@walnut/crypto-sdk`。
 > - 真实运行端 v3 E2E 的最终证据见 `round12-final-report.md`（gitignored）；本页是 21:20 时点快照，未回填最终 E2E 读数。
@@ -127,7 +127,7 @@ review 已核对 OK 的主路径：canonical / 域分隔（`sk1-` / `pk1-` / `v3
 ## 8. 只读运维总览（第二轮 MVP A）
 
 - 路由：`GET /app/monitor/ops/overview`（唯一只读端点）；admin 页面在既有服务监控页顶部「运维总览」区，**不新增菜单 / 路由 / seed / 权限**；复用 `app:monitor:server:system`。
-- 权限 / 顺序：`@RequireRealm(admin)` + `@HasRole([root, developer], OR)` + `@VisitorDeny` + `app:monitor:server:system`；实测 root / developer 20000、admin 40106、visitor 40105、匿名 40101；POST/PUT/PATCH/DELETE → 40400（无写路由）。
+- 权限 / 顺序：`@RequireAccess()` + `@HasRole([root, developer], OR)` + `@VisitorDeny` + `app:monitor:server:system`；实测 root / developer 20000、admin 40106、visitor 40105、匿名 40101；POST/PUT/PATCH/DELETE → 40400（无写路由）。
 - 响应：固定 10 个指标信号（`signRequests` / `signResponses` / `sessionKeyEvents` / `loginAttempts` / `mfaVerify` / `securityErrors` / `sessionsActive` / `eventBusUp` / `cleanupConsecutiveFailures` / `workerHeartbeat`），每项 ≤50 行，`workerHeartbeat` 只露 `role`（不露 hostname）；PG `SELECT 1` / Redis `PING` 探活；10s 内存缓存 + 单飞；`Cache-Control: no-store`；**不签响应签名**；无 PII / 密钥 / 日志原文 / 任意 SQL。
 - 页面：20s 轮询、隐藏停表、卸载清理、错误 / 空 / 降级 / 重试；**只读**无写按钮；文案走 fallback（不写 `sys_locale`）。
 - 验证：server 21 unit + 真实 HTTP 3/3、授权矩阵 12/12、monitor 回归 9/9、admin 组件 13/13、contract 234/234、`contract:routes` / `contract:permissions` 通过；**截图是组件夹具**（loaded / empty+degraded / error），**不是登录后的真实 admin 页面**；真实轮询 / 真实 kill 依赖 / 多副本聚合未验。

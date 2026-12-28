@@ -36,7 +36,7 @@ export const ERROR_GROUP_LABELS: Readonly<Record<string, string>> = {
   mfa: 'MFA 多因素认证',
   'account-lock': '账号锁定',
   'step-up': '敏感操作二次验证',
-  capability: '端能力 / 账号域准入',
+  capability: '端能力 / 访问准入',
   'auth-wechat': '微信小程序登录（legacy）',
   'not-found': '资源 / 路由未找到',
   timeout: '超时',
@@ -93,7 +93,7 @@ export const ERROR_FLOWS: Readonly<Record<string, ErrorFlow>> = {
     id: 'login',
     name: '登录与账号准入',
     href: '/content/flows/auth-login',
-    links: [{ label: '登录与账号域', href: '/content/backend/permissions/login-account' }],
+    links: [{ label: '登录与账号', href: '/content/backend/permissions/login-account' }],
   },
   session: {
     id: 'session',
@@ -151,7 +151,7 @@ export const ERROR_FLOWS: Readonly<Record<string, ErrorFlow>> = {
   },
   admission: {
     id: 'admission',
-    name: '账号域与端准入',
+    name: '账号与端准入',
     href: '/content/backend/permissions/error-codes#disambiguation',
     links: [
       {
@@ -181,7 +181,7 @@ export const ERROR_FLOWS: Readonly<Record<string, ErrorFlow>> = {
     id: 'account-lock',
     name: '账号锁定',
     href: '/content/flows/auth-interactions#account-lock',
-    links: [{ label: '登录与账号域', href: '/content/backend/permissions/login-account' }],
+    links: [{ label: '登录与账号', href: '/content/backend/permissions/login-account' }],
   },
   wechat: {
     id: 'wechat',
@@ -225,7 +225,7 @@ const FLOW_CODES: Readonly<Record<string, readonly string[]>> = {
   'step-up': ['40119'],
   sign: ['40112', '40113', '40125', '40126', '40127', '40128', '40129'],
   permissions: ['40105', '40106', '40300'],
-  admission: ['40122', '40137'],
+  admission: ['40122'],
   access: [
     '40600',
     '40601',
@@ -240,7 +240,7 @@ const FLOW_CODES: Readonly<Record<string, readonly string[]>> = {
   ],
   device: ['40605', '40606', '40607'],
   'account-lock': ['40118'],
-  wechat: ['40131', '40132', '40133', '40134', '40135', '40136'],
+  wechat: ['40131', '40132', '40133', '40134', '40135'],
   'rate-limit': ['42900', '42901'],
   server: [
     '40800',

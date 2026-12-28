@@ -192,7 +192,7 @@ export const HEADERS: readonly HeaderEntry[] = [
     name: 'Authorization',
     direction: 'request',
     summary:
-      '访问令牌：`Authorization: Bearer <AT>`。AT 是携带 sid / realm / ct / av 的短时 JWT，每请求查 `AUTH:SESSIONS` 会话键。',
+      '访问令牌：`Authorization: Bearer <AT>`。AT 是携带 sid / ct / av 的短时 JWT，每请求查 `AUTH:SESSIONS` 会话键。',
     detail: '查无会话 / 过期 → 40101；av 落后 → 40120；三端与端点声明不一致 → 40121。',
     links: [
       { label: 'Token 与会话', href: '/content/backend/permissions/token-session' },

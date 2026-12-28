@@ -561,7 +561,7 @@ WECHAT_MINIAPP_SECRET=
   已把 `wechat` 加进 CHECK，并新增 `WalnutAdminConstDecoratorLogAuthType.WECHAT`。Web 网站应用登录
   直接用 `WECHAT` 类型即可，不需要再改 CHECK；不要复用 `qrcode` 把两种微信入口混在一起。
 - 会话：微信登录与口令登录共用同一套 `auth_refresh_token` / `auth_session`；不要为微信另建会话表。
-  `generateAuthTokens` 会把 `client_type` / `realm` 写进 RT 行与会话，`auth_client_policy` 的
+  `generateAuthTokens` 会把 `client_type` / `旧账号隔离维度` 写进 RT 行与会话，`auth_client_policy` 的
   `onNewLogin` / `maxSessions` / `absoluteTtl` 照常生效。
 
 ### 4.6 合规
@@ -689,14 +689,14 @@ apps/server/apps/api/src/modules/auth/modules/wechat/
 
 `clientType` 的语义是**客户端形态**（浏览器 / 桌面壳 / 小程序 / 原生 App），不是登录方式。
 `packages/platform-any/contract/src/client.ts` 已经把 `admin-web` 设为默认端，`admin-desktop`
-共享 `admin` realm；`apps/server/libs/auth/src/modules/client/client-context.ts` 的
+共享 `admin` 旧账号隔离维度；`apps/server/libs/auth/src/modules/client/client-context.ts` 的
 `resolveClientContext` 会从 header / body / query 解析并校验，非法值 40099。
 
 **建议**：
 
 - Web 微信登录：`clientType = admin-web`（默认，不声明也是它）。
 - 桌面微信登录：`clientType = admin-desktop`（loopback 反代会补 `x-client-type`）。
-- **不要**新增 `wechat` / `wechat-web` clientType：那会要求新增 realm 映射、`auth_client_policy`
+- **不要**新增 `wechat` / `wechat-web` clientType：那会要求新增 旧账号隔离维度 映射、`auth_client_policy`
   种子行、AT/RT 校验分支、会话唯一索引维度，还会把同一浏览器的微信登录与口令登录拆成两个会话，
   收益为零。若要区分登录方式，用 `sys_log_auth.type` 或审计字段，不要动 clientType。
 
@@ -734,12 +734,12 @@ CREATE INDEX idx_user_wechat_unionid ON sys_user_wechat (unionid) WHERE unionid 
 
 - 网站应用的 `app_id` 与小程序 `app_id` 不同，但可以同表：一行 `(website_appid, openid)`，
   另一行 `(miniapp_appid, openid)`；同一开放平台账号下 unionid 相同，可据此做跨端提示。
-- **注意语义**：当前实体注释写的是「小程序微信绑定（app realm）」；Web 管理端登录要复用它，需要把
-  这张表泛化为「微信绑定」（`app_id` 已能区分来源），并在所有查询里按 `app_id` + `sys_user.realm`
+- **注意语义**：当前实体注释写的是「小程序微信绑定（app 旧账号隔离维度）」；Web 管理端登录要复用它，需要把
+  这张表泛化为「微信绑定」（`app_id` 已能区分来源），并在所有查询里按 `app_id` + `旧账号隔离列`
   过滤，避免小程序的 unionid 归并逻辑把 admin 用户卷进来。具体地说：现有
   `SysUserWechatRepositoryService.findByUnionId` 返回**所有**持有该 unionid 的绑定行；如果 Web 也往
-  这张表写 admin 用户，同一自然人在 admin/app 两个 realm 都有绑定时，小程序侧会把「两行不同 userId」
-  误判成歧义。Web 批次必须同时给 `findByUnionId` 加 realm/app_id 过滤，或改成按 realm 分表。
+  这张表写 admin 用户，同一自然人在 admin/app 两个 旧账号隔离维度 都有绑定时，小程序侧会把「两行不同 userId」
+  误判成歧义。Web 批次必须同时给 `findByUnionId` 加 app_id 过滤，或改成按 旧账号隔离维度 分表。
 - 管理端登录只查 `(website_appid, openid)` 或 `unionid` → `user_id`；**未绑定不建号**。
 - 绑定入口放在「个人中心 → 安全设置 → 第三方账号绑定」；绑定/解绑都要再认证。
 - `sys_user_oauth` 的 CHECK 只有 `google/gitee/github`，不适合塞微信；不要复用。

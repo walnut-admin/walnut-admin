@@ -50,7 +50,7 @@ owner: auth
 - **SWITCH**：只看 currentRole；失效时回退 junction 首角色，与权限计算同口径。
 - **root** 恒 ALL；**visitor** 固定 SELF（否则游客会按角色行的默认 ALL 读全量业务表）。COMBINE 下 `visitor + 业务角色` 时 visitor 只贡献 SELF 腿，业务角色的部门/全量档位照常合并；SWITCH 当前业务角色时 visitor 不参与。
 - 无启用角色 / 非法档位 → 恒假谓词，默认拒绝。
-- **AUTHZ-03**：绑定角色按 `user.realm` 过滤，跨 realm 的残留 junction 不参与数据权限（连 root 语义也不会被带进来）。
+- **AUTHZ-03**：角色绑定按全局唯一的用户—角色关系解析；悬空、重复或未启用的绑定不参与数据权限（由数据库约束与 drift 测试约束）。
 
 ## 4. 接口清单 {#endpoints}
 
@@ -135,4 +135,4 @@ flowchart TD
 - [ADR 0027：数据权限行级设计（六档 + PG RLS 双保险）](../../adr/0027-data-scope-row-level-six-tier-and-rls.md)。
 - [数据权限设计](../../plans/data-scope-design.md)、[Phase 2-3 计划](../../plans/data-scope-phase2-3-plan.md)、[整改计划](../../plans/data-scope-remediation-plan.md)。
 - [系统核心域](../modules/system-core.md) §2.4 —— 角色/菜单变更与权限缓存失效。
-- **realm 边界**：`sys_user` / `sys_role` / `sys_menu` 的 `realm` 列生效，`DataScopeService` 按用户 realm 过滤绑定角色（AUTHZ-03），跨域残留 junction 不再扩大可见行。app realm 账号（B2–B4）默认授予 `app-user`（SELF、零菜单）；`miniapp` / `mobile-app` 可承载 admin / app 两域（`admin-mobile` 已不存在），但六档语义本身**不按 realm 分支**，realm 也不是 DataScope 谓词或 PG RLS 的策略维度；「app realm 是否需要独立数据面」仍未立项。不要假设 app 用户会自动获得与 admin 相同的可见面。
+- **账号与数据面**：用户、角色、菜单与数据权限是全局模型，不再按账号分类过滤，也不存在按账号分类划分的独立数据面。数据范围由有效角色及其 `data_scope` 解析，六档语义不按账号来源或 `clientType` 分支；`is_read_only` 只约束写动作，是否可见业务行仍由数据范围与授权决定。公共自助注册默认角色 `app-user` 具有 `data_scope=SELF` 且默认零菜单，实际权限以角色绑定与权限点为准。

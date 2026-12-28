@@ -4,11 +4,11 @@
 >
 > **定位**：回答用户提出的两个问题——「权限目录与导航菜单，业界真的会拆两张表吗？」以及
 > 「本仓 `sys_menu` 既当菜单又当权限目录，要不要拆？」。本文只给外部事实、判据与建议，
-> 不是实施计划；realm 存废的完整决策备选见同轮 `verification-artifacts/round17/realm-research/report.md`，
-> 既有收敛提案见 [ADR 0057](../adr/0057-realm-permission-convergence.md)。
+> 不是实施计划；旧账号隔离维度 存废的完整决策备选见同轮 `round17 非跟踪调研记录 report.md`，
+> 既有收敛提案见 [ADR 0057](../adr/0057-permission-convergence.md)。
 >
 > **证据口径**：外部来源为 2026-12-22 检索的官方文档 / 官方仓库（URL 见 §6）；本仓数据为
-> `2026-12-22`、HEAD `60940396d` 的工作区只读扫描（`verification-artifacts/round17/realm-research/`：
+> `2026-12-22`、HEAD `60940396d` 的工作区只读扫描（`round17 非跟踪调研记录 `：
 > `seed-analysis-baseline.json`、`metrics.json`、`handler-matrix.json`），以及与 `sys_menu` /
 > `sys_role_menu` 相关的 seed、契约权限常量、架构 drift spec。当日有其他任务在改
 > `sys_role_menu.json`（共享能力开放）与 `/system/user/mfa/totp/status`，seed 的「当前工作树」
@@ -19,9 +19,9 @@
 > **一句话结论**：业界没有「权限目录必须与导航菜单分表」的共识——RuoYi / ruoyi-vue-pro 是
 > 「一张菜单表兼权限表」的典型，ABP / Keycloak / AWS IAM / sa-token 则把权限定义与导航彻底
 > 分开或根本不内置菜单。**该不该拆取决于「权限点是否独立于导航被消费」**；本仓当前真正的
-> 重复不是「合表」本身，而是 **realm 域隔离复制了 5 个权限码**，以及「用隐藏菜单行承载
+> 重复不是「合表」本身，而是 **旧账号隔离维度复制了 5 个权限码**，以及「用隐藏菜单行承载
 > 无页面权限点」。建议：**先做权限码唯一目录与唯一性/稳定性校验 + 角色授权按「导航 / 权限」
-> 分组展示（同一 `sys_role_menu` 不动表），暂不拆两张表；若 realm 从授权链退出，5 个重复码
+> 分组展示（同一 `sys_role_menu` 不动表），暂不拆两张表；若 旧账号隔离维度 从授权链退出，5 个重复码
 > 自然消失，拆表的必要性进一步下降。**
 
 ## 0. 结论先行
@@ -41,16 +41,16 @@
    四个里中两个以上 → 值得拆；只有一个后台、权限点全是页面按钮 → 合表更省。
 4. **本仓 `sys_menu` 已经是一棵「导航 + 权限点」混合树**：as-of HEAD 种子 195 行 = 187 admin +
    8 app；其中 125 行带 `permission`（全部是 `type=element`，125 行去重后 120 个权限码），
-   70 行是目录/菜单（无 `permission`）；5 个权限码在两个 realm 各有一行（4 个 shared 权限 +
-   `system:user:updateProfile`），`Shared` 目录也各有一份。**这 6 处重复是 realm 授权域隔离的
+   70 行是目录/菜单（无 `permission`）；5 个权限码在两个 旧账号隔离维度 各有一行（4 个 shared 权限 +
+   `system:user:updateProfile`），`Shared` 目录也各有一份。**这 6 处重复是 旧账号隔离维度授权隔离的
    副产品，不是「权限目录 vs 菜单」必然导致的。**
 5. **本仓已有行业里很值得保留的「唯一目录」治理**：`seed-permission-parity.drift.spec.ts` 把
    contract 权限常量 ↔ controller 装饰器 ↔ `sys_menu` 行 ↔ `sys_role_menu` 内置授权四处对账，
-   要求「每个 contract 权限点都有菜单行」「每个菜单权限都在 contract 全集」「同 realm 不重复」
-   「无跨 realm 授权」。这比很多只用 `perms` 字符串、不做对账的项目更稳；缺的是
+   要求「每个 contract 权限点都有菜单行」「每个菜单权限都在 contract 全集」「同 旧账号隔离维度 不重复」
+   「无跨 旧账号隔离维度 授权」。这比很多只用 `perms` 字符串、不做对账的项目更稳；缺的是
    **global 唯一约束/视图** 与 **按权限码而非菜单节点授权** 的语义。
 6. **建议的过渡顺序**（低风险、可回滚）：
-   - ① 把「权限码」当第一等标识：全局唯一（realm 合并后）/ 禁止改写，补唯一索引或 drift 断言；
+   - ① 把「权限码」当第一等标识：全局唯一（旧账号隔离维度 合并后）/ 禁止改写，补唯一索引或 drift 断言；
      给隐藏的「无页面权限点」（`Shared` 下的 4 个 element、`updateProfile`）建一张**只读权限目录视图**
      （或由 contract + seed 生成的 `permission-catalog.json`），让「目录」可被审计与选择；
    - ② 角色编辑 UI 分「导航授权 / 权限授权」两栏展示（导航节点与 element 权限点分组），**仍写
@@ -106,7 +106,7 @@
 - 「能看见菜单」与「能执行操作」共用一个授予动作：如果某权限点没有菜单入口（例如共享能力
   `app:shared:ali:sts` 被隐藏、给 API 客户端/小程序用），只能造 `is_show=false` 的隐藏行或
   「无页面权限点」；本仓正是这样（`Shared` 目录 hidden + 4 个 hidden element）。
-- 同一个能力需要在不同门户/端出现时，容易复制菜单行。本仓因 realm 隔离，4 个 shared 权限
+- 同一个能力需要在不同门户/端出现时，容易复制菜单行。本仓因 旧账号隔离维度 隔离，4 个 shared 权限
   - `system:user:updateProfile` 各复制两行；`Shared` 目录也复制两份。
 - 权限码的「身份」容易被菜单字段污染的诱惑：以 `path`/`name`/`title` 当权限键、重命名菜单
   导致授权失效；正确做法仍是把 `permission` 串当稳定标识（本仓已经如此）。
@@ -165,12 +165,12 @@
 - **用 `path` / 菜单名 / 自增 id 当权限键**：改路由/改标题即断授权。权限码应是稳定的
   `domain:resource:action`（本仓 `system:user:list` 这类就符合）。
 - **权限码重复不唯一**：同一字符串在多行/多域存在，各自授予不同角色，导致「谁有 X」无法
-  直接回答；本仓有 5 个这样的码（全部来自跨 realm 复制）。
+  直接回答；本仓有 5 个这样的码（全部来自跨 旧账号隔离维度 复制）。
 - **一个权限点对应每个按钮的每个路由**：权限粒度爆炸、与 API 不同步、审计困难；应按「能力」
   而不是「控件」建权限点（例如「导出用户」而不是「导出按钮 show 状态」）。
 - **role name 硬编码**：`if role === 'root'` / `'visitor'` 之类的短路散落多处（本仓现状：
   23 个生产源码文件、52 处 `Role.ROOT/VISITOR` 判定）；角色一改名或产品一换术语就出事。
-  应转为权限/属性（这是 realm 路线之外的另一条独立债务）。
+  应转为权限/属性（这是 旧账号隔离维度 路线之外的另一条独立债务）。
 - **两套真源无对账**：菜单一张表、权限一张表，各自手填权限串，最后靠人肉对；本仓已有
   `seed-permission-parity.drift.spec.ts` 四处对账，应保留并扩展。
 - **把「授权」做进 UI 路由守卫**：动态路由只决定可见页面；API 必须独立鉴权；本仓
@@ -182,19 +182,19 @@
 
 ### 3.1 数据形态
 
-| 维度                     |                 计数（HEAD 种子基线） | 说明                                                                                                                                          |
-| ------------------------ | ------------------------------------: | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sys_menu` 总行          |                                   195 | 187 admin + 8 app                                                                                                                             |
-| 其中带 `permission`      |                                   125 | 全部是 `type=element`（目录/菜单行均无权限串）                                                                                                |
-| 去重权限码               |                                   120 | 说明 5 个权限码各出现两次                                                                                                                     |
-| 无 `permission` 的导航行 |                                    70 | 53 menu + 14 catalog（admin） + 1 menu + 2 catalog（app）                                                                                     |
-| `type=element`           |                                   125 | 63% 的行是权限/按钮点；导航树渲染时被过滤掉                                                                                                   |
-| `is_show=false`          |                                    13 | 3 admin catalog + 3 admin menu + 1 admin element + 2 app catalog + 4 app element                                                              |
-| `sys_role`               |                                     7 | admin 6（admin/developer/root/visitor/test-home/test-dashboard） + app 1（app-user）                                                          |
-| `sys_role_menu`          |                                   232 | admin 121、developer 107、app-user 2、test-home 1、test-dashboard 1；root/visitor 0                                                           |
-| 跨 realm 重复权限码      |                                     5 | `app:shared:ali:sts`、`app:shared:area:children:list`、`app:shared:area:feedback:list`、`app:shared:vendor:keys`、`system:user:updateProfile` |
-| 跨 realm 重复节点名      |                                     1 | `Shared` 目录各一份（admin hidden / app hidden）；app 另有 `AppSelfService` 与 `menu:catalog:AppSelfService:app`                              |
-| 菜单名重复（同域）       | 0（除 126 个 `null` name 的 element） | `uq_menu_realm_name` 按 `(realm, name)` 唯一                                                                                                  |
+| 维度                         |                 计数（HEAD 种子基线） | 说明                                                                                                                                          |
+| ---------------------------- | ------------------------------------: | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sys_menu` 总行              |                                   195 | 187 admin + 8 app                                                                                                                             |
+| 其中带 `permission`          |                                   125 | 全部是 `type=element`（目录/菜单行均无权限串）                                                                                                |
+| 去重权限码                   |                                   120 | 说明 5 个权限码各出现两次                                                                                                                     |
+| 无 `permission` 的导航行     |                                    70 | 53 menu + 14 catalog（admin） + 1 menu + 2 catalog（app）                                                                                     |
+| `type=element`               |                                   125 | 63% 的行是权限/按钮点；导航树渲染时被过滤掉                                                                                                   |
+| `is_show=false`              |                                    13 | 3 admin catalog + 3 admin menu + 1 admin element + 2 app catalog + 4 app element                                                              |
+| `sys_role`                   |                                     7 | admin 6（admin/developer/root/visitor/test-home/test-dashboard） + app 1（app-user）                                                          |
+| `sys_role_menu`              |                                   232 | admin 121、developer 107、app-user 2、test-home 1、test-dashboard 1；root/visitor 0                                                           |
+| 跨 旧账号隔离维度 重复权限码 |                                     5 | `app:shared:ali:sts`、`app:shared:area:children:list`、`app:shared:area:feedback:list`、`app:shared:vendor:keys`、`system:user:updateProfile` |
+| 跨 旧账号隔离维度 重复节点名 |                                     1 | `Shared` 目录各一份（admin hidden / app hidden）；app 另有 `AppSelfService` 与 `menu:catalog:AppSelfService:app`                              |
+| 菜单名重复（同域）           | 0（除 126 个 `null` name 的 element） | `旧菜单唯一索引` 按 `(旧账号隔离维度, name)` 唯一                                                                                             |
 
 ### 3.2 权限点全部挂在 element 上
 
@@ -205,7 +205,7 @@
   catalog/menu（导航）；developer 107 条里 78 条 element、29 条导航；app-user 2 条（1 条
   `AppSelfService` 菜单 + 1 条 `updateProfile` element）。
 - 因此「一个 element 行 = 一个权限点」在本仓基本成立；「合表」的代价主要不在行类型混乱，而在
-  **隐藏行 / 跨域复制 / 缺唯一约束**。
+  **隐藏行 / 跨端复制 / 缺唯一约束**。
 
 ### 3.3 本仓已经有的「权限目录」约束（不要低估）
 
@@ -214,15 +214,15 @@
 
 - contract 权限常量（`SystemPermissions` / `AppPermissions`）每个都有 `sys_menu` 行，或有显式豁免；
 - controller 装饰器里可解析的权限点都有 `sys_menu` 行；
-- `sys_menu.permission` ⊆ contract 全集，且**同一 realm 内**不重复同一权限串；
+- `sys_menu.permission` ⊆ contract 全集，且**同一 旧账号隔离维度 内**不重复同一权限串；
 - 每个 `sys_menu` 权限点都被内置角色授权覆盖，或显式登记为 root-only / visitor-derived；
-- 引用完整：无重复 id / 无重复授权 / 无悬空引用 / **无跨 realm 授权**；
-- `app-user` 的授权必须全在 app realm；visitor 显式授权只能是只读白名单；root 不写 junction。
+- 引用完整：无重复 id / 无重复授权 / 无悬空引用 / **无跨 旧账号隔离维度 授权**；
+- `app-user` 的授权必须全在 app 旧账号隔离维度；visitor 显式授权只能是只读白名单；root 不写 junction。
 
 这说明本仓的「权限目录真源」其实是 **contract 常量 + seed 行 + drift 对账**，不是光靠菜单表。
 这也是为什么「拆两张表」不能只搬数据、还要重做 parity 对账的原因。
 
-### 3.4 realm 复制带来的真实重复
+### 3.4 旧账号隔离维度 复制带来的真实重复
 
 | 权限码                          | admin 行        | app 行          | 说明                             |
 | ------------------------------- | --------------- | --------------- | -------------------------------- |
@@ -230,17 +230,17 @@
 | `app:shared:area:children:list` | visible element | hidden element  | 同上                             |
 | `app:shared:area:feedback:list` | visible element | hidden element  | 同上                             |
 | `app:shared:vendor:keys`        | visible element | hidden element  | 同上                             |
-| `system:user:updateProfile`     | visible element | visible element | 本人资料更新，双域自助；每域一份 |
+| `system:user:updateProfile`     | visible element | visible element | 本人资料更新，多端自助；每域一份 |
 
 `app` 的 8 行 = `AppSelfService` 菜单 + `updateProfile` element + `Shared` 隐藏 catalog +
 4 个隐藏 shared element + `menu:catalog:AppSelfService:app` 隐藏 catalog。`sys_role_menu` 基线中
 app-user 只拿到 2 条（自助页 + updateProfile），**没有 shared 授权**（共享能力给 app 的授权
 是本轮另一项工作，见 §3.6）。
 
-**结论**：菜单「双份」不是行业习惯，是本仓「角色/菜单按 realm 过滤」的直接结果。如果按
-realm 路线二合并菜单/角色：5 个重复权限码各自只剩一行，`Shared` 目录只剩一份，195 行 →
+**结论**：菜单「双份」不是行业习惯，是本仓「角色/菜单按 旧账号隔离维度 过滤」的直接结果。如果按
+旧账号隔离维度 路线二合并菜单/角色：5 个重复权限码各自只剩一行，`Shared` 目录只剩一份，195 行 →
 约 189 行；120 个唯一码保持不变（`system:user:updateProfile` 与 4 个 shared 从 2 行变 1 行）。
-这是「先移除授权层 realm」能顺手拿到的收益。
+这是「先移除授权层 旧账号隔离维度」能顺手拿到的收益。
 
 ### 3.5 旧库现实（这不是理论风险）
 
@@ -252,7 +252,7 @@ realm 路线二合并菜单/角色：5 个重复权限码各自只剩一行，`S
 - 35 条 migration 记录（migration 文件 36 个），说明该库停在较早状态；`auth_client_policy`
   8 行却已存在（migrations 179358–179360 跑过）。
 
-这印证了 Round11 的发现：**app realm 菜单、shared 隐藏元素只在 seed，不在 migration**。
+这印证了 Round11 的发现：**app 旧账号隔离维度 菜单、shared 隐藏元素只在 seed，不在 migration**。
 任何「把 shared 开放给 app」「合并菜单」的改动如果只依赖 seed，旧库必须先
 `pnpm walnut db:seed:pg`（幂等 upsert）或写一次性回填 migration，否则运营在角色授权界面
 根本看不到可授的菜单。**拆表方案必须在旧库/新库两条路径都验证**，不能只看新 seed。
@@ -260,10 +260,10 @@ realm 路线二合并菜单/角色：5 个重复权限码各自只剩一行，`S
 ### 3.6 工作树漂移（同日并行任务）
 
 - `sys_role_menu.json`：HEAD 232 行（app-user 2 条）→ 约 22:39 的共享能力任务给 app-user 补了
-  shared 授权；约 22:46 又撤了 admin/developer 各 1 条跨域 shared 授权；22:55 观测为 234 行
+  shared 授权；约 22:46 又撤了 admin/developer 各 1 条跨端 shared 授权；22:55 观测为 234 行
   （admin 120、developer 106、app-user 6、test 各 1）。同一工作树还有 `ali.service.ts` /
   `ali.policy.ts` 的 app 用户前缀收窄、相关 drift spec 改动。
-- `/system/user/mfa/totp/status` 的 realm 分支（`totp-status.guard.ts`）在本轮 22:50 左右被
+- `/system/user/mfa/totp/status` 的 旧账号隔离维度 分支（`totp-status.guard.ts`）在本轮 22:50 左右被
   另一任务删除，`totp.controller.ts` 正在统一为本人自助。
 - 因此本文的 seed 统计以 `git show HEAD:...` 为准；handler 矩阵扫描为 22:34 快照（265 handlers /
   59 controllers，与 18:04 提交的 `auth-admission-coverage.json` totals 对齐）。工作树继续漂移
@@ -285,7 +285,7 @@ sys_role_menu       (role_id, menu_id)               ← 只授权「导航可�
 - 授权读路径拆两段：`/auth/permissions` 的**权限码**来自 `role_permission`；**菜单树**来自
   `role_menu`；两者不再互为推导。服务端 API guard 永远只认 `code`。
 - visitor 只读、root 全量等产品语义用「权限集合 / 角色属性」显式表达，不再按角色名派生。
-- 这是长期形态；与 realm 存废正交：realm 合并后，权限目录自然变成单一全局命名空间。
+- 这是长期形态；与 旧账号隔离维度 存废正交：旧账号隔离维度 合并后，权限目录自然变成单一全局命名空间。
 
 ### 4.2 迁移步骤（additive，可回滚）
 
@@ -306,20 +306,20 @@ sys_role_menu       (role_id, menu_id)               ← 只授权「导航可�
 
 ### 4.3 不拆表时的低风险增强（推荐先做）
 
-1. **全局唯一 / 稳定权限码**：在 realm 合并后加 `UNIQUE (permission)`（当前仅「同 realm 唯一」）；
+1. **全局唯一 / 稳定权限码**：在 旧账号隔离维度 合并后加 `UNIQUE (permission)`（当前仅「同 旧账号隔离维度 唯一」）；
    或至少在 `seed-permission-parity` 增加全局唯一断言。权限码创建后不允许改（改名走新增+迁移+
    清理授权）；禁止把 `path`、`name`、菜单 id 当权限键。
-2. **只读权限目录视图/快照**：新增 `v_permission_catalog`（`permission`、所属 realm、类型、
+2. **只读权限目录视图/快照**：新增 `v_permission_catalog`（`permission`、所属 旧账号隔离维度、类型、
    是否隐藏、被哪些角色授权）或构建期生成 `permission-catalog.json`，让「权限目录」从菜单树
    中独立可查；`/system/menu/permission-catalog` 之类只读端点可选（若加要按现有权限/审计规则）。
 3. **角色编辑 UI 分组**：左/两个 tab 分别列「导航（catalog/menu）」与「操作权限（element）」，
-   仍写同一 `sys_role_menu`；同时在角色列表显示 realm（若保留 realm）并过滤跨域菜单，
-   避免授错域。当前 admin 角色页没有 realm 列、菜单树不按 realm 过滤（Round11 L-07），
+   仍写同一 `sys_role_menu`；同时在角色列表显示 旧账号隔离维度（若保留 旧账号隔离维度）并过滤跨端菜单，
+   避免授错域。当前 admin 角色页没有 旧账号隔离维度 列、菜单树不按 旧账号隔离维度 过滤（Round11 L-07），
    这是「菜单双份」最直接的运营痛点。
 4. **隐藏 element 显式标注**：给 4 个 `app:shared:*` 与 `updateProfile` 这类「无页面权限点」
    加 `permissionKind`/注释/目录视图标记；长期如果这类权限变多，再触发拆表。
-5. **补权限缺口**：21 个 admin-only 无静态权限点（其中 2 个只有 root 角色门）不能只靠 realm；
-   在移除 realm 授权前，要么给权限点，要么登记所有权/动态 guard 的明确理由（§3.4 / 路线二）。
+5. **补权限缺口**：21 个 admin-only 无静态权限点（其中 2 个只有 root 角色门）不能只靠 旧账号隔离维度；
+   在移除 旧账号隔离维度 授权前，要么给权限点，要么登记所有权/动态 guard 的明确理由（§3.4 / 路线二）。
 
 ## 5. 对用户问题的直接回答
 
@@ -330,21 +330,21 @@ sys_role_menu       (role_id, menu_id)               ← 只授权「导航可�
 则在「权限/策略」与「导航」之间明确分层（ABP 的菜单要 `.RequirePermissions(...)`；Keycloak/IAM
 根本不管菜单）；sa-token 只提供权限码；Casbin 的菜单只是把菜单当资源的一个示例。
 **判断标准不是「谁多」，而是权限点是否独立于导航被消费。** 本仓当前有「无页面权限点」
-（4 个 shared element + updateProfile）和「双域复制」两个弱信号，但还没有多棵导航/多消费面
+（4 个 shared element + updateProfile）和「多端复制」两个弱信号，但还没有多棵导航/多消费面
 复用同一权限点的强需求，所以**尚不到必须拆表的阶段**。
 
 **Q2：菜单双份合理吗？**
 
-不合理，但它是 realm 隔离的必然结果：`getRolePermissions` 只取 `menu.realm === role.realm`
-的菜单，所以同一 shared 权限要在两个 realm 各建一行（app 侧 hidden），角色授权 UI 里也会
-出现两个 `Shared`。这不是「菜单/权限应该两张表」的证据，而是「realm 还是授权维度」的证据。
-把 realm 从授权链移除并合并菜单/角色后，这 5 个重复码与重复 `Shared` 目录自然消失。
+不合理，但它是 旧账号隔离维度 隔离的必然结果：`getRolePermissions` 只取 `菜单旧隔离列 === 角色旧隔离列`
+的菜单，所以同一 shared 权限要在两个 旧账号隔离维度 各建一行（app 侧 hidden），角色授权 UI 里也会
+出现两个 `Shared`。这不是「菜单/权限应该两张表」的证据，而是「旧账号隔离维度 还是授权维度」的证据。
+把 旧账号隔离维度 从授权链移除并合并菜单/角色后，这 5 个重复码与重复 `Shared` 目录自然消失。
 
 **Q3：那要不要拆 `sys_permission`？**
 
 **建议先不拆，先做「唯一权限目录 + 唯一性/稳定性 + 授权 UI 分组」**（§4.3）。理由：120 个
 权限码几乎与 120 个 element 行一一对应；拆表不改变任何授权结果，却要改 RBAC provider、缓存、
-visitor/root 派生、seed/parity、角色 UI；当前最痛的是跨 realm 重复与隐藏行，不是合表本身。
+visitor/root 派生、seed/parity、角色 UI；当前最痛的是跨 旧账号隔离维度 重复与隐藏行，不是合表本身。
 如果后续出现「多导航复用权限」「只授权不出现在菜单」「权限需要独立生命周期」中的两个，再按
 §4.1/4.2 拆。
 
@@ -391,5 +391,5 @@ Permission/Policy 也是授权域与 UI 解耦。它们成立的前提是权限�
   <https://cloud.tencent.com/developer/article/2629971>
 
 > 注：外部链接与页面内容可能随版本变化；官方框架建议以对应版本的文档为准。本仓表格里的
-> 项数为 2026-12-22 HEAD 种子基线口径，复核请用 `verification-artifacts/round17/realm-research/`
+> 项数为 2026-12-22 HEAD 种子基线口径，复核请用 `round17 非跟踪调研记录 `
 > 中的脚本与 JSON。

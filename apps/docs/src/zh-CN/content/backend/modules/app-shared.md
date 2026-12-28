@@ -264,8 +264,8 @@ force-quit 撤该 `(userId, deviceId)` 的全部 RT（P1-9 已修为全量撤销
 
 > Round12（已提交本分支；PR #49 待合并；未发布）；实现报告见 `verification-artifacts/2026-12-21-round12/reports/ops-page-report.md`（ignored）；设计见 second-batch-blueprint §2。**这是独立于 v3 / 签名体系的第二轮交付。**
 
-- **端点**：`GET /app/monitor/ops/overview`（`AppMonitorOpsController`；唯一只读路由；无 query / body / 写方法）。不挂 `@FreeResponse` / `@EncryptResponse`；普通成功壳；**不在响应签白名单 → 不签 `X-Response-Sign`**；响应头 `Cache-Control: no-store`。
-- **权限 / 顺序**：类级 `@RequireRealm(admin)` + `@HasRole([root, developer], OR)` + `@VisitorDeny`；方法级复用 **`app:monitor:server:system`**（**不新增权限 / 菜单 / seed / locale**）。实测：root / developer 20000；admin **40106**（角色门先于权限）；visitor **40105**；匿名 **40101**；POST/PUT/PATCH/DELETE → 40400。
+- **端点**：`GET /app/monitor/ops/overview`（`AppMonitorOpsController`；唯一只读路由；无 query / body / 写方法）。不挂 `@FreeResponse` / `@EncryptResponse`；普通成功壳；按默认签名计划随响应签发 `X-Response-Sign`（无路径白名单，ADR 0061）；响应头 `Cache-Control: no-store`。
+- **权限 / 顺序**：类级 `@RequireAccess()` + `@HasRole([root, developer], OR)` + `@VisitorDeny`；方法级复用 **`app:monitor:server:system`**（**不新增权限 / 菜单 / seed / locale**）。实测：root / developer 20000；admin **40106**（角色门先于权限）；visitor **40105**；匿名 **40101**；POST/PUT/PATCH/DELETE → 40400。
 - **响应**（固定 key）：`generatedAt` / `cachedUntil` / `cached`；`instance`（env / node / uptimeSec，无 hostname / IP / pid）；`health`（pg / redis 二值 + latencyMs，任一 down → degraded）；`process`（rss / heap / loadAvg1m）；`signals` 固定 10 项：`signRequests` / `signResponses` / `sessionKeyEvents` / `loginAttempts` / `mfaVerify` / `securityErrors` / `sessionsActive` / `eventBusUp` / `cleanupConsecutiveFailures` / `workerHeartbeat`。每项 ≤50 行（超出记 `truncatedSignals`），`{ labels, value }`，`workerHeartbeat` 只露 `role` 并取 max（**不露 hostname 的 `worker_instance`**）；受控标签白名单，集合外标签整行丢弃。**不含** PII / 密钥 / token / 连接串 / 报错 message / 日志原文 / 任意 SQL / Docker 状态。
 - **缓存 / 探活**：10s 内存缓存 + 单飞；PG `SELECT 1` 与 Redis `PING` 各 1.2s 超时；降级快照同样缓存 10s；顶层 catch 返回最小 degraded 快照，不泄异常；`metrics registry` 读失败只留空 signals。**不代理 `/internal/metrics`、不执行 docker / shell / 任意 SQL**。
 - **页面**：折进既有「服务监控」页 `apps/admin/src/views/app/monitor/server/index.vue` 顶部「运维总览」区（`WAppAuthorize(MONITOR.SERVER.SYSTEM)` 门控 → 无权限不发请求），**无新路由 / 侧栏 / 菜单**；20s 轮询、页面隐藏停表、卸载清理、错误 / 空 / 降级 stale 提示 + 重试；只读（唯一「刷新」按钮），无写 / 清理 / 踢人按钮；文案走本地 fallback（不写 `sys_locale`）；快捷入口只导航既有页面（日志 / 审计 / 缓存 / 在线用户）。
@@ -305,8 +305,8 @@ list 行与 read 响应都没有 `id` 字段（P3-14），前端以 `filePath` �
 | `GET /shared/area/children?pcode=` | `app:shared:area:children:list` | 查一层子节点（`pcode` 必填，`WalnutAdminPipeAreaPcode` 只收 1–12 位数字）      |
 | `GET /shared/area/feedback?codes=` | `app:shared:area:feedback:list` | 按一个或多个 code 回显「祖先链 + 同级兄弟」组成的树，节点带 `depth` / `isLeaf` |
 
-两个端点同属 `SharedAreaController`（`@RequireRealm(admin, app)`，不按端复制），访问由权限点默认拒绝：
-app realm 当前没有对应菜单 / 授权 → 40105，需显式授予才可用；无响应加密，也不依赖 `@RequireClientType`。
+两个端点同属 `SharedAreaController`（`@RequireAccess()`，不按端复制），访问由权限点默认拒绝：
+权限点由全局角色显式授予，未授权 → 40105；任何账号有权限即可访问，无响应加密，也不依赖 `@RequireClientType`。
 
 **日常路径是单层查询 + 层级缓存**，不是每请求建整树：
 
@@ -349,28 +349,25 @@ app realm 当前没有对应菜单 / 授权 → 40105，需显式授予才可用
 **加密信封不属于这个模块**：`@WalnutAdminDecoratorEncryptResponse` 是
 `decorators/walnut/crypto.decorator.ts` 的响应拦截器，用「一次性 AES-256-GCM 密钥 + IV + tag
 拼 60 字节 blob，再用**客户端**在上报的 RSA 公钥加密该 blob」；`/security/sign/aes-key`、
-`/auth/keys`、`/shared/ali/sts` 都用同一格式（`/auth/keys` 的 vendor keys 用独立权限 `app:shared:vendor:keys`，`@RequireRealm(admin, app)`；app realm 默认无权限；加密响应能力仍由客户端 RSA 公钥决定）。请求方向的对应物是
+`/auth/keys`、`/shared/ali/sts` 都用同一格式（`/auth/keys` 的 vendor keys 用独立权限 `app:shared:vendor:keys`，`@RequireAccess()`；权限点默认拒绝、由全局角色显式授予；加密响应能力仍由客户端 RSA 公钥决定）。请求方向的对应物是
 `@WalnutAdminDecoratorDecryptRequest`，用**服务端**当前 RSA 私钥解密（与 key 轮转的兼容性
 问题见 §1.3 / P2-30）。
 
 ### 2.3 ali：外部依赖边界
 
-`GET /shared/ali/sts`（`@RequireRealm(admin, app)` + 权限 `app:shared:ali:sts`，全链，同一个 `SharedAliController`）向阿里云 STS 发 `AssumeRole`：
+`GET /shared/ali/sts`（`@RequireAccess()` + 权限 `app:shared:ali:sts`，全链，同一个 `SharedAliController`）向阿里云 STS 发 `AssumeRole`：
 
 - 凭证与目标来自 env `vendor.ali.OSS`（`id` / `secret` / `endPoint` / `roleArn` /
   `roleSessionName` / `region` / `bucket`）；`@alicloud/sts20150401` + `@alicloud/openapi-client`；
-- **最小权限 policy（F-12）**：所有签发都带 policy，资源一律收窄到本 bucket。`visitor` 只读（`oss:GetObject` + `oss:ListObjects`）；**其余任何角色**（含 app realm 角色）为只读 + 上传（`oss:GetObject` / `oss:PutObject` / `oss:AbortMultipartUpload` / `oss:ListParts`）；当前 `objectKeyPrefix` 传 `null`（bucket 级、无用户前缀），且不含 `oss:DeleteObject`。**因此 app realm 要被授予 STS 前，需另行决定其角色应只读还是上传、是否加用户前缀**，不能只加权限点；
+- **最小权限 policy（F-12）**：所有签发都带 policy，资源收窄到本 bucket，对象默认限定在本人前缀 `u/<userId>/`（缺失 / 非法 userId fail-closed）。动作集由角色 `is_read_only` 控制：只读角色只有 `oss:GetObject` + `oss:ListObjects`；其他角色为只读 + 上传（`oss:GetObject` / `oss:PutObject` / `oss:AbortMultipartUpload` / `oss:ListParts`），不含 `oss:DeleteObject`。不再存在按账号分类自动获得桶级权限的路径。
 - 响应只保留 `accessKeyId` / `accessKeySecret` / `stsToken` / `region` / `bucket`，前三个经
   `@WalnutAdminDecoratorEncryptResponse` 用客户端 RSA 信封加密；加密依赖客户端 RSA 公钥（当前仅 Web / Desktop 具备，native 调会 40012，能力未就绪不代表可用）；
-- 默认拒绝：app realm 默认没有 `app:shared:ali:sts`（app realm 菜单目前只有自助页 3 行）；要授予须在 **app realm** 建同权限菜单行并授给 app realm 角色（`sys_menu.realm` / `sys_role.realm` 同域，不能复用 admin 菜单），并同步 `seed-permission-parity` 的内置角色覆盖治理；
+- 默认拒绝：`app:shared:ali:sts` 由全局角色显式授予，未授权角色 40105；权限码、菜单与角色全局唯一，不存在按账号分类复制的菜单行或跨账号限制。内置角色默认授权以 `apps/server/db/seed/` 为准，并同步 `seed-permission-parity` 的内置角色覆盖治理；
 - **外部依赖边界**：env 配了 key 就会发真实外网请求，结果取决于阿里云凭证有效性与网络；
   SDK 异常没有映射成受控业务码，未命中时由全局兜底成 50000（P3-6）。API 回归只断言
   「20000 信封形状 XOR 50000 兜底」两态。
 
-> **R1b 权限范围：待用户拍板（2026-12-20 Round7 仅文档复核；本轮不改权限 / seed / DB）**：Round6 已落地「同一 controller 跨 realm + app realm 默认拒绝 + 可显式授予」；
-> app realm 是否显式授予 `app:shared:ali:sts` / `app:shared:vendor:keys`、Ali STS 的 app 权限范围（F-12：只读 vs 只读 + 上传、是否加用户前缀）、
-> 旧库重播 `db:seed:pg`、native 加密响应消费，**均留待用户拍板**；**建议继续默认拒绝**，有明确用例再按 F-12 最小化 + 加密响应能力 + 审计 / 限流开放。
-> 详见 [P1/P2 与长期路线 §5](/content/shared/sign) 与 [授权文档](../permissions/authorization.md)。
+> **R1b 权限口径（最终模型）**：共享 handler 不再按账号分类设门，统一由显式权限点与全局角色授权；Ali STS 所有用户统一只授予本人前缀 `u/<userId>/`，动作集由 `is_read_only` 控制；vendor keys 仍要求独立权限点与客户端加密响应能力。未授权角色默认拒绝 → 40105；专门审计与限流按既有安全面继续补齐，不把响应签或 `@EncryptResponse` 当授权边界。详见 [授权文档](../permissions/authorization.md) 与 [ADR 0059](../../adr/0059-unified-account-role-permission-and-multiclient-access.md)。
 
 ## 3. 根端点
 
@@ -450,7 +447,7 @@ indicator 自身抛异常（如 `disk` 路径不存在）才走全局兜底 5000
 | GET `/app/monitor/server/battery`         | 同左                                                                                             | `app:monitor:server:battery` | — → 电池指标（无电池可空）                                                                                                                                                                                                        |
 | GET `/app/monitor/server/time`            | 同左                                                                                             | `app:monitor:server:time`    | — → 时间指标                                                                                                                                                                                                                      |
 | GET `/app/monitor/server/network`         | 同左                                                                                             | `app:monitor:server:network` | — → 默认网卡指标                                                                                                                                                                                                                  |
-| GET `/app/monitor/ops/overview`           | admin + root/developer（OR）+ VisitorDeny；复用 `app:monitor:server:system`；只读（**Round12**） | `app:monitor:server:system`  | — → 固定 10 信号 + 依赖探活 + 进程自检（10s 缓存、`no-store`、无响应签、无 PII）；详见 §1.5.4                                                                                                                                     |
+| GET `/app/monitor/ops/overview`           | admin + root/developer（OR）+ VisitorDeny；复用 `app:monitor:server:system`；只读（**Round12**） | `app:monitor:server:system`  | — → 固定 10 信号 + 依赖探活 + 进程自检（10s 缓存、`no-store`、无 PII；已认证签名会话按默认覆盖签发 `X-Response-Sign`）；详见 §1.5.4                                                                                               |
 | POST `/app/monitor/user/list`             | 全链                                                                                             | `app:monitor:user:list`      | list DTO → 行 + total                                                                                                                                                                                                             |
 | GET `/app/monitor/user/:id`               | 全链                                                                                             | `app:monitor:user:read`      | uuid → 行 + device/user                                                                                                                                                                                                           |
 | POST `/app/monitor/user/state`            | Sign/JWT/CAP/Device 全 Free                                                                      | 无                           | `{ visitorId?, userId?, auth, focus, left, currentRouter? }` → `true/false`；body 带 `deviceId` ⇒ 40099（行键取 cookie，`userId` 取验签 AT，body 里那两个字段不作数）；`visitorId` 缺失 / 被占用 / 漂移均不拒绝心跳（占位值见上） |
@@ -460,9 +457,9 @@ indicator 自身抛异常（如 `disk` 路径不存在）才走全局兜底 5000
 
 | 方法 / 路径                   | 守卫链                              | 权限点                          | 请求 → 响应                             |
 | ----------------------------- | ----------------------------------- | ------------------------------- | --------------------------------------- |
-| GET `/shared/area/children`   | 全链 + realm(admin, app)            | `app:shared:area:children:list` | `?pcode=` → 子节点行数组                |
-| GET `/shared/area/feedback`   | 全链 + realm(admin, app)            | `app:shared:area:feedback:list` | `?codes=a,b` → 树（`depth` / `isLeaf`） |
-| GET `/shared/ali/sts`         | 全链 + realm(admin, app)            | `app:shared:ali:sts`            | — → STS 凭证（三敏感字段加密）          |
+| GET `/shared/area/children`   | 全链 + `@RequireAccess()`           | `app:shared:area:children:list` | `?pcode=` → 子节点行数组                |
+| GET `/shared/area/feedback`   | 全链 + `@RequireAccess()`           | `app:shared:area:feedback:list` | `?codes=a,b` → 树（`depth` / `isLeaf`） |
+| GET `/shared/ali/sts`         | 全链 + `@RequireAccess()`           | `app:shared:ali:sts`            | — → STS 凭证（三敏感字段加密）          |
 | GET `/`                       | DeviceFree + JwtFree（Sign 仍生效） | 无                              | — → i18n hello                          |
 | GET `/auth`                   | 类级 DeviceFree                     | 无                              | — → i18n hello.user（JWT 必填）         |
 | GET `/deps`                   | 类级 DeviceFree                     | 无                              | — → package.json 依赖清单（JWT 必填）   |

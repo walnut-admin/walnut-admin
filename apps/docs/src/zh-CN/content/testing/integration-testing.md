@@ -33,7 +33,7 @@ owner: testing
 
 ## `test:security`、`test:integration` 与真实进程 e2e
 
-- `test:security` 是 `apps/server/package.json` 里声明的 **DB-backed 子集**，PR 的 `auth-api` job 在 `ENV_KEYS` 存在时执行；覆盖授权矩阵、visitor 语义、强制开关、key ring、refresh-session、QR / device / OTP app realm / mobile-app 签名 / 多实例 / 清理任务等。
+- `test:security` 是 `apps/server/package.json` 里声明的 **DB-backed 子集**，PR 的 `auth-api` job 在 `ENV_KEYS` 存在时执行；覆盖授权矩阵、visitor 语义、强制开关、key ring、refresh-session、QR / device / OTP / mobile-app 签名 / 多实例 / 清理任务等。
 - `test:integration` 是**全量** API + 集成 spec（`vitest.config.integration.ts`），范围比 `test:security` 大；两者之间仍有未纳入 PR 的模块（如部分 system / app / shared 模块与若干 integration 文件）。差额与清单以 `apps/server/package.json` 及盘点脚本对账为准，不在文档里写易腐计数。
 - `test:server:e2e` 是真实子进程 e2e，五种脚本：`test:server:e2e`（observe，通用 spec）、`:entry`、`:all`、`:default-deny`（三个准入模式）与 `:admin-native`（`all` 模式下的专用 suite）。PR 的 `server-e2e` job 在 `ENV_KEYS` 存在时逐模式执行；fork PR 无 secret 会打印显式 notice 跳过，不伪造绿灯。
 - 新增 / 修改端点时：先补真实 HTTP `*.api-spec.ts`（含越权与参数校验），再按需补 `*.int-spec.ts` 与 controller coverage；`sign*` 端点还要与 SignGuard / 准入模式测试对齐。

@@ -8,7 +8,7 @@
 后端环境变量持续膨胀：部署连接、密钥 / 凭据、OAuth / 微信 / WebAuthn、邮件、OSS、Socket、JWT /
 加密根、指标与准入 kill switch 之外，还混入了运行期可调策略、历史开关与兼容兜底：
 
-- `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 等旧开关在代码与模板中
+- `旧准入强制开关` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 等旧开关在代码与模板中
   留下多份历史口径；
 - `AUTH_CLIENT_*`（并发 / 顶号 / 替换范围 / require_*）与 `AUTH_DEFAULT_ABSOLUTE_TTL_*` 与
   `auth_client_policy` 行及 contract 默认重复，存在 env 兜底层与策略行双真源；
@@ -77,10 +77,10 @@ Policy Center 演进见 [ADR 0045](./0045-internal-typed-policy-center-evolution
   读失败回落代码默认（fail-closed / 不静默放宽）。
 - **嵌入代码 / 契约常量（B 类）**：移除 `AUTH_CLIENT_*` 与 `AUTH_DEFAULT_ABSOLUTE_TTL_*` 的公开 env
   兜底层，client policy 优先级为「策略行 > contract / Policy Center 默认」；绝对 TTL 默认从
-  `@walnut/contract` 的 `REALM_POLICY` / 默认值派生；`AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10`、
+  `@walnut/contract` 的 `旧账号策略声明` / 默认值派生；`AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10`、
   `AUTH_DEVICE_TRUST_DAYS_DEFAULT = 30`、cleanup 默认值（RT 7 天 / 日志 180 天 / dry-run false）落
   `libs/const` 常量作为 fail-closed 基准。
-- **移除（D 类）**：`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 已从
+- **移除（D 类）**：`旧准入强制开关` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 已从
   代码 / schema / 模板 / 测试彻底移除（`main.ts` 不再输出遗留 warn）；`AUTH_CLIENT_*` / 默认 TTL env
   与 `client-policy.env.ts` 已删除；cleanup 三过渡 env、event-bus 两调参 env 与 `AUTH_EVENT_BUS_CHANNEL` /
   `INSTANCE_ID` / `APP_INSTANCE_ROLE` 已在 Phase 1–2 退役并进入 `RETIRED_ENV_REGISTRY`。
@@ -121,7 +121,7 @@ Policy Center 演进见 [ADR 0045](./0045-internal-typed-policy-center-evolution
   是否加密，不读取或输出 `env-local/` 与 `.env.keys` 内容。
 - 实施状态（2026-12-16 运行期 / 配置波次；已随 2026-12-17 收口 26 个本地提交提交，未 push）：
   - **Phase 0**：新增 `env-registry.ts` 与 `env-registry.spec.ts` / `env-access.drift.spec.ts`；删除旧
-    `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 与模板 key / 注释；删除
+    `旧准入强制开关` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 与模板 key / 注释；删除
     `client-policy.env.ts` 及 `AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` env 兜底，内嵌 reuse grace /
     device trust 默认值；运行时裸读迁到 `getProcessEnv()`；三份模板仅删除废弃 key 行，密文不变。
   - **Phase 1（已交付）**：cleanup 三内部过渡 env（`AUTH_RT_RETENTION_DAYS` / `AUTH_LOG_RETENTION_DAYS` /
@@ -149,7 +149,7 @@ Policy Center 演进见 [ADR 0045](./0045-internal-typed-policy-center-evolution
   — 配置键迁移、缓存投影与清理交接
 - [ADR 0045 内部有类型策略 / 能力中心演进](./0045-internal-typed-policy-center-evolution.md) — C 类
   策略族的目录 / 版本 / 审计 / 模式边界；外部 PDP 后置
-- [ADR 0043 Auth realm 隔离与能力矩阵统一](./0043-auth-realm-capability-unification-and-unified-opaque.md)
+- [ADR 0043 Auth 能力矩阵与统一 OPAQUE](./0043-auth-capability-matrix-and-unified-opaque.md)
 - [ADR 0003 共享包不做环境变量默认值](./0003-no-env-defaults.md)
 - [ADR 0012 前后端工具链分歧](./0012-toolchain-divergence.md)（env 加载与校验）
 - [环境变量加密管理](../monorepo/env-management.md) ｜ [环境配置](../backend/configuration.md) ｜

@@ -9,7 +9,7 @@
 > 唤醒端点。ADR 0040 的其余结论（本地 dist、`/api` / `/socket` 反代、Host / cookie / 转发头适配、
 > 安全基线、生命周期与壳内回退）**继续有效**。
 >
-> **2026-12-16 追记**：所有者批准 [ADR 0043](./0043-auth-realm-capability-unification-and-unified-opaque.md)
+> **2026-12-16 追记**：所有者批准 [ADR 0043](./0043-auth-capability-matrix-and-unified-opaque.md)
 > 后，`admin-desktop` 允许域扩为 `admin + app`，并接入标准 cap.js（
 > [ADR 0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)）；桌面壳本身仍只做
 > 本地 dist 托管与 `/api` / `/socket` 反代，不新造登录协议或权限判定，所以本文的 loopback

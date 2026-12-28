@@ -31,7 +31,7 @@ libs 边界 lint，批 1-9 依次下沉基建、技术设施、共享能力、�
 | ------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | 基建（8）                 | `config` `const` `db` `decorators` `exceptions` `pipes` `types` `utils`                            | 不依赖任何领域概念                                                                                                              |
 | 技术 · tech-base（13）    | `als` `blpath` `cookie` `crypto` `lock` `queue` `sse` `cache` `throttle` `mailer` `sms` `rsa` `ip` | 纯技术设施（缓存 / 队列 / 加密 / 邮件短信 / IP），不感知域与数据面                                                              |
-| 技术 · tech-assemble（5） | `repository` `list` `crud` `scope-resolver` `token`                                                | 跨域装配内核（仓储基座、列表、CRUD、数据范围、token）                                                                           |
+| 技术 · tech-assemble（5） | `repository` `list` `crud` `scope-resolver` `token`                                                | 跨模块装配内核（仓储基座、列表、CRUD、数据范围、token）                                                                         |
 | identity 内核（1）        | `identity`                                                                                         | 用户身份栈（用户 / 设备 / MFA / OAuth / 偏好），被 system / auth / security 共同消费                                            |
 | 领域域（3）               | `system` `auth` `security`                                                                         | 各自的 service / repository / entity 与 shared 能力                                                                             |
 | 装配（1）                 | `guards`                                                                                           | guard / decorator / interceptor 装配层 —— import identity / system / auth / security 来装配安全链；`app-domain` 再依赖 `guards` |
@@ -254,7 +254,7 @@ db / cron / 各域 HTTP 组合根 / guard 与 interceptor。`apps/worker` 与 `a
   system 四层实体（另含 `libs/repository` 的 `SysDeletedEntity`；无 security —— 其表均不入回收站与
   行级清单）的行级数据权限唯一真源；放进任何一个域都会造成域间反向依赖。
 - **`common/recoverable/app-recoverables.ts`**：app / auth / shared 三域恢复器的登记汇总，
-  只服务 `dto-entity.drift.spec` 的对账（运行期各域 module 调各自的登记 factory），属于跨域对账面。
+  只服务 `dto-entity.drift.spec` 的对账（运行期各模块调各自的登记 factory），属于跨模块对账面。
 - **`i18n/` · `socket/` · `middleware/` · `public/` · `views/`**：进程级入口能力 —— i18n 是
   全局语言解析、socket 是 WebSocket 网关装配、middleware 是 HTTP 管道工序，`public/` /
   `views/` 是静态资产与模板。

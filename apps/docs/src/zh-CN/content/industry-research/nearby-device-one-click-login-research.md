@@ -5,7 +5,7 @@
 > **后续事实（2026-12-14）**：K7c 已完全移除 `admin-mobile`（无兼容层，不再签发）；
 > 现役扫码确认端是 `admin-web` / `admin-desktop` / `miniapp` / `mobile-app` 的 admin 会话。
 > 下文中的 `admin-mobile` 都是当时的设计 / 裁决记录，以
-> [账号定 realm（K7）计划](../plans/auth-realm-from-account-plan.md) 为准。
+> [账号定权限模型（K7）计划](../plans/auth-account-authority-plan.md) 为准。
 >
 > **范围**：只讨论「浏览器里的 Walnut Admin 登录页发现**同一台机器上正在运行的 Walnut Desktop**，
 > 并让用户一键登录 Web」。**不讨论**「桌面端扫描同局域网其他设备」，也不把 mDNS/BLE 作为 P0。
@@ -35,7 +35,7 @@
    类型（`admin-desktop` 仍是本机一键登录的桌面确认端）；小程序 app-user 不扫 admin-web
    （与本篇的「本机发现」无直接关系，但同属一条登录路线）。
 4. **小程序登录 = 账号密码 + 手机/邮箱 OTP**；微信 legacy 默认关闭（另计划）。
-5. **QR 契约以实施计划为准**：错误码 `40050–40066`，40137 保留给跨 realm 身份冲突；
+5. **QR 契约以实施计划为准**：错误码 `40050–40066`，40137 保留给跨 旧账号隔离维度 身份冲突；
    exchange 的 clientType 用 ticket 内 `web.clientType`，不固定 admin-web。
 
 ### 0.2 推荐路线（按实施计划重排）
@@ -150,8 +150,8 @@
 | `apps/admin/src/views/auth/src/index.vue`                                       | 登录 tabs：OPAQUE / 短信 / 邮箱 / QR；`QR.vue` 目前是占位实现（指向示例 URL）                                                                                                                                          | 可加「桌面端」tab/按钮；QR 兜底需要另做，不能把占位当已完成                                                                      |
 | `apps/admin/src/store/modules/user/user-auth.ts`                                | `ExecuteCoreFnAfterAuth(accessToken, sessionKey)` 统一收尾                                                                                                                                                             | 领取成功后直接复用，不新造登录态                                                                                                 |
 | `旧 admin 请求拦截器（Round7 已删除）`                                          | 请求固定声明 `admin-web`                                                                                                                                                                                               | Web 会话的 clientType 语义已存在；桌面端主进程直连后端时要显式声明 `admin-desktop`                                               |
-| `apps/server/libs/auth/.../shared.service.ts`                                   | `generateAuthTokens` 统一签发 AT/RT/session，处理 realm/clientType/策略                                                                                                                                                | **核心复用点**：claim 成功后调用它，不要另写 token 逻辑                                                                          |
-| `apps/server/libs/auth/.../session.service.ts`                                  | Redis 会话，存 session key 哈希、realm/clientType/绝对过期                                                                                                                                                             | 直接复用                                                                                                                         |
+| `apps/server/libs/auth/.../shared.service.ts`                                   | `generateAuthTokens` 统一签发 AT/RT/session，处理 clientType/策略                                                                                                                                                      | **核心复用点**：claim 成功后调用它，不要另写 token 逻辑                                                                          |
+| `apps/server/libs/auth/.../session.service.ts`                                  | Redis 会话，存 session key 哈希、clientType/绝对过期                                                                                                                                                                   | 直接复用                                                                                                                         |
 | `apps/server/libs/auth/.../cookie.service.ts`                                   | `setRTJtiCookie`                                                                                                                                                                                                       | claim 响应里设置 RT cookie，复用                                                                                                 |
 | `apps/server/libs/auth/src/modules/audit/auth-audit.service.ts`                 | 结构化 `[AuthAudit]` 日志 + 进程内计数，不新增表                                                                                                                                                                       | 增加 `login_intent_*` / `device_key_*` 事件；不要记录 token/verifier                                                             |
 | `apps/server/libs/cache/src/cache.service.ts`                                   | `take()` 使用 Redis `GETDEL` 原子消费                                                                                                                                                                                  | ticket/verifier 一次性消费直接复用                                                                                               |
@@ -837,7 +837,7 @@ walnut-device-approve-v1
   回滚；verifier 用 `timingSafeEqual`，不匹配统一 40060（不区分原因）。
 - **不把 verifier 放进深链**：深链会经过 OS 日志、浏览器历史、第三方应用；只放 intentId/challenge。
 - claim 成功：`generateAuthTokens(user, webDeviceId, em, sessionKey?, clientContext)`，
-  `clientContext.clientType` 取票内 `web.clientType`（K7a 起 realm 取账号 `user.realm`，不再由映射推导）；
+  `clientContext.clientType` 取票内 `web.clientType`（K7a 起 旧账号隔离维度 取账号 `用户旧隔离列`，不再由映射推导）；
   `setRTJtiCookie` 写 RT；返回 AT + sessionKey；前端 `ExecuteCoreFnAfterAuth`。
 
 ### 7.7 桌面端确认页展示什么
@@ -926,27 +926,27 @@ walnut-device-approve-v1
 
 ### 8.3 后端
 
-| 模块                                                         | 复用                                                                                                                                                                        | 需要新增/调整                                                                   | 注意                                                                                          |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `apps/server/libs/auth`                                      | `AuthSharedService.generateAuthTokens`、`AuthSessionService`、`AuthRefreshSharedService`、`AuthCookieService.setRTJtiCookie`、`AuthAuditService`、`AuthClientPolicyService` | 新增 `device` 模块：intent service、claim controller、approve/deny、key service | 不要复制 token 逻辑；claim 必须走 `generateAuthTokens`，否则 realm/clientType/策略/审计会分叉 |
-| `apps/server/apps/api/src/modules/auth`                      | controller/module 组织方式、`AuthRequestOriginGuard` 判定函数                                                                                                               | 新增 device controller；更严格的浏览器 Origin guard（缺失拒绝）；throttle       | 现有 guard 对缺失 Origin 放行（CLI），设备端点不能照搬                                        |
-| `apps/server/libs/cache`                                     | `take()`（Redis GETDEL）、`set` TTL                                                                                                                                         | 新增 cache key；Lua/CAS 状态迁移                                                | verifier 比较用 `timingSafeEqual`；错误不区分原因                                             |
-| `apps/server/libs/const`                                     | cache key 常量                                                                                                                                                              | `AUTH:INTENT:*`（与 QR 共用）                                                   | 不新增基础设施                                                                                |
-| `apps/server/libs/identity`                                  | `sys_user_device` 列表/踢设备                                                                                                                                               | 设备密钥状态展示/吊销；新表或 `sys_device` 扩展                                 | 密钥是设备维度；用户维度仍走 `sys_user_device`                                                |
-| `apps/server/libs/sse`                                       | OAuth SSE 的频道键经验                                                                                                                                                      | P0 不用；P1 若用 SSE 只复用 R3 事件总线，不自建 Redis pub/sub                   | 进程内 Map 不能跨实例；不要把 token 投递到可猜频道                                            |
-| `apps/server/apps/api/src/middleware/src/cors.middleware.ts` | 生产单源/开发白名单                                                                                                                                                         | 确保 admin 生产源精确；loopback CORS 是桌面端自己的事                           | 不要用 `*`；不要开 credentials 给 loopback                                                    |
-| `apps/server/apps/api/src/middleware/src/csp.middleware.ts`  | API 响应 CSP                                                                                                                                                                | 若前台加 CSP，单独评估 `connect-src`                                            | API CSP 不影响静态页；别误以为已经保护了登录页                                                |
+| 模块                                                         | 复用                                                                                                                                                                        | 需要新增/调整                                                                   | 注意                                                                                    |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `apps/server/libs/auth`                                      | `AuthSharedService.generateAuthTokens`、`AuthSessionService`、`AuthRefreshSharedService`、`AuthCookieService.setRTJtiCookie`、`AuthAuditService`、`AuthClientPolicyService` | 新增 `device` 模块：intent service、claim controller、approve/deny、key service | 不要复制 token 逻辑；claim 必须走 `generateAuthTokens`，否则 clientType/策略/审计会分叉 |
+| `apps/server/apps/api/src/modules/auth`                      | controller/module 组织方式、`AuthRequestOriginGuard` 判定函数                                                                                                               | 新增 device controller；更严格的浏览器 Origin guard（缺失拒绝）；throttle       | 现有 guard 对缺失 Origin 放行（CLI），设备端点不能照搬                                  |
+| `apps/server/libs/cache`                                     | `take()`（Redis GETDEL）、`set` TTL                                                                                                                                         | 新增 cache key；Lua/CAS 状态迁移                                                | verifier 比较用 `timingSafeEqual`；错误不区分原因                                       |
+| `apps/server/libs/const`                                     | cache key 常量                                                                                                                                                              | `AUTH:INTENT:*`（与 QR 共用）                                                   | 不新增基础设施                                                                          |
+| `apps/server/libs/identity`                                  | `sys_user_device` 列表/踢设备                                                                                                                                               | 设备密钥状态展示/吊销；新表或 `sys_device` 扩展                                 | 密钥是设备维度；用户维度仍走 `sys_user_device`                                          |
+| `apps/server/libs/sse`                                       | OAuth SSE 的频道键经验                                                                                                                                                      | P0 不用；P1 若用 SSE 只复用 R3 事件总线，不自建 Redis pub/sub                   | 进程内 Map 不能跨实例；不要把 token 投递到可猜频道                                      |
+| `apps/server/apps/api/src/middleware/src/cors.middleware.ts` | 生产单源/开发白名单                                                                                                                                                         | 确保 admin 生产源精确；loopback CORS 是桌面端自己的事                           | 不要用 `*`；不要开 credentials 给 loopback                                              |
+| `apps/server/apps/api/src/middleware/src/csp.middleware.ts`  | API 响应 CSP                                                                                                                                                                | 若前台加 CSP，单独评估 `connect-src`                                            | API CSP 不影响静态页；别误以为已经保护了登录页                                          |
 
 ### 8.4 契约与测试
 
-| 位置                                                  | 复用                     | 需要新增/调整                                                                                                                                                                                   |
-| ----------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/platform-any/contract/src/routes.ts`        | `AuthRoutes`             | `AuthRoutes` 追加：`DEVICE_INTENT`、`DEVICE_INTENT_STATUS`、`DEVICE_INTENT_DETAIL`、`DEVICE_INTENT_ATTACH`、`DEVICE_INTENT_APPROVE`、`DEVICE_INTENT_DENY`、`DEVICE_INTENT_CLAIM`、`DEVICE_KEY*` |
-| `packages/platform-any/contract/src/client.ts`        | `ClientType`、realm 映射 | 设备登录错误码、状态枚举、超时/端口常量（如需跨端共享）                                                                                                                                         |
-| `packages/platform-any/contract/src/response-code.ts` | 现有认证错误码           | 新增 `DEVICE_INTENT_INVALID`、`DEVICE_INTENT_EXPIRED`、`DEVICE_INTENT_ALREADY_ATTACHED`、`DEVICE_KEY_INVALID` 等                                                                                |
-| 快照测试                                              | `contract` 快照机制      | 新增类型/常量会触发快照 diff；按流程更新                                                                                                                                                        |
-| `apps/desktop/src/main/loopback.test.ts`              | Host/clientType 测试     | 新增 Origin/CORS/端口/限流测试                                                                                                                                                                  |
-| `apps/desktop/src/main/deeplink`                      | `findDeepLink` 测试      | 新增 URL 解析/非法输入/脱敏日志测试                                                                                                                                                             |
+| 位置                                                  | 复用                              | 需要新增/调整                                                                                                                                                                                   |
+| ----------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/platform-any/contract/src/routes.ts`        | `AuthRoutes`                      | `AuthRoutes` 追加：`DEVICE_INTENT`、`DEVICE_INTENT_STATUS`、`DEVICE_INTENT_DETAIL`、`DEVICE_INTENT_ATTACH`、`DEVICE_INTENT_APPROVE`、`DEVICE_INTENT_DENY`、`DEVICE_INTENT_CLAIM`、`DEVICE_KEY*` |
+| `packages/platform-any/contract/src/client.ts`        | `ClientType`、旧账号隔离维度 映射 | 设备登录错误码、状态枚举、超时/端口常量（如需跨端共享）                                                                                                                                         |
+| `packages/platform-any/contract/src/response-code.ts` | 现有认证错误码                    | 新增 `DEVICE_INTENT_INVALID`、`DEVICE_INTENT_EXPIRED`、`DEVICE_INTENT_ALREADY_ATTACHED`、`DEVICE_KEY_INVALID` 等                                                                                |
+| 快照测试                                              | `contract` 快照机制               | 新增类型/常量会触发快照 diff；按流程更新                                                                                                                                                        |
+| `apps/desktop/src/main/loopback.test.ts`              | Host/clientType 测试              | 新增 Origin/CORS/端口/限流测试                                                                                                                                                                  |
+| `apps/desktop/src/main/deeplink`                      | `findDeepLink` 测试               | 新增 URL 解析/非法输入/脱敏日志测试                                                                                                                                                             |
 
 ## 9. 产品语义：到底是谁发现谁
 
@@ -1137,7 +1137,7 @@ approve → Web claim 成功；不依赖 loopback / LNA / 固定端口。
 - `apps/server/libs/const/src/app/device.ts` — `d1_` 设备 id 判据
 - `apps/server/apps/api/src/modules/system/device/device.controller.ts` — `POST /system/device/initial`
 - `apps/server/apps/api/src/modules/auth/modules/oauth/github/github.controller.ts` — SSE 频道键按 `deviceId` 绑定（可借鉴）
-- `packages/platform-any/contract/src/client.ts`、`packages/platform-any/contract/src/routes.ts` — clientType/realm、路由常量
+- `packages/platform-any/contract/src/client.ts`、`packages/platform-any/contract/src/routes.ts` — clientType、路由常量
 - `apps/desktop/build/electron-builder.yml` — Windows 打包/协议注册现状
 
 ---

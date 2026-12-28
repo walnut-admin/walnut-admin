@@ -123,7 +123,7 @@ Round3 最终 Desktop 回归（`e2e-round3-desktop.md` @ `8e368ca9` + 同一 adm
 
 <figure style="margin: 24px 0">
   <img src="/media/round5/desktop/desktop-policy-catalog.png" alt="Desktop 策略中心策略目录（as-of catalog 1.3.0）：43 行、36 descriptors、只读标记" loading="lazy" style="width: 100%; height: auto">
-  <figcaption style="font-size: 13px; color: var(--vp-c-text-2)"><strong>图 D4 · 桌面端 Policy Center → 策略目录（as-of catalog 1.3.0）</strong>：catalog GET 20000：version <code>1.3.0</code>、36 descriptors、表格 43 行、29 处只读标记（只读 tag=true）；developer 可写，但目录本身只读。<strong>当前目录</strong>为 registry <code>1.5.0</code>：37 descriptors / 44 预期行（as-of <code>2026-12-22</code> / <code>eaf043240</code>；<code>auth.response-sign.runtime</code> 在 1.4.0 加入）；此图不是当前目录快照。<br>来源：<code>e2e-round3-desktop.md</code> @ <code>8e368ca9</code>；原图 <code>05-policy-center-catalog.png</code>。</figcaption>
+  <figcaption style="font-size: 13px; color: var(--vp-c-text-2)"><strong>图 D4 · 桌面端 Policy Center → 策略目录（as-of catalog 1.3.0）</strong>：catalog GET 20000：version <code>1.3.0</code>、36 descriptors、表格 43 行、29 处只读标记（只读 tag=true）；developer 可写，但目录本身只读。<strong>当时目录</strong>为 registry <code>1.5.0</code>：37 descriptors / 44 预期行（as-of <code>2026-12-22</code> / <code>eaf043240</code>）；其后统一账号模型删除了旧策略族，当前目录以 registry 源码为准，此图不是当前目录快照。<br>来源：<code>e2e-round3-desktop.md</code> @ <code>8e368ca9</code>；原图 <code>05-policy-center-catalog.png</code>。</figcaption>
 </figure>
 
 <figure style="margin: 24px 0">

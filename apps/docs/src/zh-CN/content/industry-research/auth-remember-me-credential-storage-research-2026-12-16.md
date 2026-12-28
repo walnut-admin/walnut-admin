@@ -10,7 +10,7 @@
 >
 > **读者**：仓库所有者、Auth / 安全 / 客户端架构负责人、后续排期与评审 Agent。
 >
-> **前情与避免重复**：Token / RT 轮换、设备绑定与撤销矩阵以 [Token 与会话](../backend/permissions/token-session.md) 为准；OPAQUE / OTP / 账号域入口以 [登录与账号域](../backend/permissions/login-account.md) 与 [认证全链](../backend/modules/auth.md) 为准；WebAuthn / TOTP 的 MFA 边界见 [MFA](../backend/permissions/mfa.md)；CAP / Sign / Device 义务见 [设备与请求安全](../backend/permissions/request-security.md)。「记住我」原先在 [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md) 与 [realm 能力统一计划](../plans/auth-realm-capability-unification-plan.md) §9 Q11 中列为**调研中、不定案**；2026-12-16 所有者决定（[决策记录](../plans/auth-module-audit-2026-12-15-decisions.md) O-10，见本文 §5.4）改为保留既有加密保存口令、所有用户一致并接受残余风险。本文不重开这些已定架构，只补客户端口令留存这一专题。OPAQUE / passkey / 会话基础的行业对比已见 [Auth 权限模块架构与加固行业调研（2026-12-15）](./auth-module-architecture-research-2026-12-15.md)。
+> **前情与避免重复**：Token / RT 轮换、设备绑定与撤销矩阵以 [Token 与会话](../backend/permissions/token-session.md) 为准；OPAQUE / OTP / 账号入口以 [登录与账号](../backend/permissions/login-account.md) 与 [认证全链](../backend/modules/auth.md) 为准；WebAuthn / TOTP 的 MFA 边界见 [MFA](../backend/permissions/mfa.md)；CAP / Sign / Device 义务见 [设备与请求安全](../backend/permissions/request-security.md)。「记住我」原先在 [ADR 0043](../adr/0043-auth-capability-matrix-and-unified-opaque.md) 与 [旧账号隔离维度 能力统一计划](../plans/auth-capability-unification-plan.md) §9 Q11 中列为**调研中、不定案**；2026-12-16 所有者决定（[决策记录](../plans/auth-module-audit-2026-12-15-decisions.md) O-10，见本文 §5.4）改为保留既有加密保存口令、所有用户一致并接受残余风险。本文不重开这些已定架构，只补客户端口令留存这一专题。OPAQUE / passkey / 会话基础的行业对比已见 [Auth 权限模块架构与加固行业调研（2026-12-15）](./auth-module-architecture-research-2026-12-15.md)。
 
 ## 0. 结论先行
 
@@ -79,8 +79,8 @@
 | 加密             | AES-256-GCM；密钥 `aes-gcm-master` 存在 IndexedDB `vault/keyStore`；`generateAes256Key()` 以 `extractable = true` 生成；`app-security` 的 RSA 公私钥也使用同一 `enhancedAesGcmLocalStorage(true)` 与同一主密钥                                                                                                                                                                                                                                                                                                                   | `packages/platform-web/client/src/persistent/idb/index.ts`、`packages/platform-web/client/src/persistent/enhance/index.ts`、`packages/platform-web/client/src/browser/crypto/shared.ts`                                                                                                  |
 | 生命周期         | 登出 `Signout` 只清 AT / sessionKey / store 状态等，**不清** remembered；改密、重置、管理员清密也不更新 / 清除 remembered                                                                                                                                                                                                                                                                                                                                                                                                        | `user-auth.ts` `Signout` / `changePasswordWithOpaque` / `ForgetPasswordWithOtp` / `updatePasswordWithOpaqueForAdmin`                                                                                                                                                                     |
 | 会话恢复         | AT 只在内存；RT 走 HttpOnly `RT_JTI` cookie（默认 `HttpOnly + Secure + SameSite=Lax`，`maxAge` 跟随 RT 过期）；`sessionKey` 只在 `sessionStorage`（24h 滑动）；新标签页靠 `BroadcastChannel` 向其他标签页索取 `sessionKey`；没有 `sessionKey` 就不刷新，回登录页                                                                                                                                                                                                                                                                 | `access-token.ts`、`app-security.ts`、`session-key-sync.ts`、`restore-auth.ts`；[Token 与会话](../backend/permissions/token-session.md)                                                                                                                                                  |
-| RT / 会话安全    | RT 每次刷新 revoke-and-insert、旧 jti 重用检测、按 `(user, device, client_type)` 唯一现役行、绝对会话上限（admin realm 默认 7 天，可被 client policy 覆盖）、设备签名 cookie 绑定                                                                                                                                                                                                                                                                                                                                                | `apps/server/libs/auth`、[Token 与会话](../backend/permissions/token-session.md)、`config/modules/auth.config.ts`                                                                                                                                                                        |
-| OPAQUE           | 客户端本地执行 `startLogin` / `finishLogin`（内联 WASM 惰性加载）；服务端看不到明文口令；server state 缓存 30s；客户端校验固定的 server static public key；无持久化 OPAQUE client state                                                                                                                                                                                                                                                                                                                                          | `user-auth.ts`、`apps/server/libs/auth/src/modules/opaque`、[登录与账号域](../backend/permissions/login-account.md)                                                                                                                                                                      |
+| RT / 会话安全    | RT 每次刷新 revoke-and-insert、旧 jti 重用检测、按 `(user, device, client_type)` 唯一现役行、绝对会话上限（admin 旧账号隔离维度 默认 7 天，可被 client policy 覆盖）、设备签名 cookie 绑定                                                                                                                                                                                                                                                                                                                                       | `apps/server/libs/auth`、[Token 与会话](../backend/permissions/token-session.md)、`config/modules/auth.config.ts`                                                                                                                                                                        |
+| OPAQUE           | 客户端本地执行 `startLogin` / `finishLogin`（内联 WASM 惰性加载）；服务端看不到明文口令；server state 缓存 30s；客户端校验固定的 server static public key；无持久化 OPAQUE client state                                                                                                                                                                                                                                                                                                                                          | `user-auth.ts`、`apps/server/libs/auth/src/modules/opaque`、[登录与账号](../backend/permissions/login-account.md)                                                                                                                                                                        |
 | CAP / MFA / 设备 | 登录入口受 `AuthPolicyService` 的 CAP / Sign / Device / MFA 义务约束；非 visitor 默认要求完成 MFA 设置与验证；敏感操作走 OPAQUE / OTP 再认证 ticket（300s）；设备信任与 MFA verified 缓存均按 sid / device 绑定                                                                                                                                                                                                                                                                                                                  | [MFA](../backend/permissions/mfa.md)、[设备与请求安全](../backend/permissions/request-security.md)                                                                                                                                                                                       |
 | 其他端           | miniapp 原在 WXWebAssembly 验证前保持 OTP-only，**2026-12-16 新波次已全量接入统一 OPAQUE（`opaqueClient:true`）与标准 CAP（`cap-wx`）**，旧 app 密码入口已移除（仅 `opaque-v1` 可读），「记住我」仍只存用户名、不保存密码；其 AT / RT / signKey 用 AES-GCM 加密存储，主密钥在独立文件但同属小程序沙箱（代码注释明确是纵深防御、不是 OS Keystore）；mobile-app 已接入统一 OPAQUE 密码登录（capabilities 门控），会话 / 签名凭据走 Android Keystore（`WalnutSecureStorage`）；desktop 的 `safeStorage` 目前只用于 Ed25519 设备私钥 | `apps/miniapp/src/utils/storage-crypto.ts`、`apps/miniapp/src/api/auth-token.ts`、`apps/mobile-app/src/api/opaque.ts`、`apps/mobile-app/src/session/secure-storage.ts`、`infra/native/android/app/src/main/java/com/walnut/mobile/SecureStore.kt`、`apps/desktop/src/main/device-key.ts` |
 | 桌面壳           | admin dist 由 loopback `http://127.0.0.1:<port>` 提供，运行在独立持久 Electron 分区；若在桌面壳内使用 admin 登录页，remember-me 仍落在 loopback origin 的 localStorage / IndexedDB，并不走 `safeStorage`                                                                                                                                                                                                                                                                                                                         | `apps/desktop/src/main/loopback.ts` / `window.ts` / `index.ts`                                                                                                                                                                                                                           |
@@ -276,10 +276,10 @@
    - 决定同步 passkey 策略（是否允许 iCloud Keychain / Google Password Manager 同步）；NIST 800-63B-4 禁止可同步认证器用于 AAL3；若管理后台有高保障要求，应支持并引导设备绑定 / 安全密钥或额外因子。
    - 迁移期不要在登录页自动把密码「升级」成 passkey 而不告知用户；需要明确的创建提示与恢复码 / 备用方式。
 4. **各端分工保持现状方向：**
-   - miniapp：只记用户名；app realm 密码登录按 capabilities / 账号域策略开放，但不要引入密码保存；其加密 storage 只是纵深防御。
+   - miniapp：只记用户名；app 旧账号隔离维度 密码登录按 capabilities / 账号策略开放，但不要引入密码保存；其加密 storage 只是纵深防御。
    - mobile-app：继续 Android Keystore 存会话 / 签名凭据，不保存密码；若未来开放密码登录（B4 / 共享 OPAQUE 客户端），也不要提供密码留存（当前密码登录 tab 为占位 / 未开放）。
    - desktop：目前 `safeStorage` 只用于设备密钥；若未来桌面端需要「记住密码」，必须在主进程做 safeStorage + 窄 IPC + 用户确认 / 原生确认，且 fail-closed 处理 Linux `basic_text`；不能直接复用 Web 的 localStorage / IndexedDB 保存密码。注意 Electron 45 → 46 的 safeStorage async API 迁移。
-   - 管理员 / 普通用户（admin realm / app realm）：建议都不扩展应用内保存密码，并进一步收回 admin 现有保存密码（此为调研推荐，不是最终决定；所有者 2026-12-16 决定保留现状并接受残余风险，见 §5.4 / O-10）。
+   - 管理员 / 普通用户（admin 旧账号隔离维度 / app 旧账号隔离维度）：建议都不扩展应用内保存密码，并进一步收回 admin 现有保存密码（此为调研推荐，不是最终决定；所有者 2026-12-16 决定保留现状并接受残余风险，见 §5.4 / O-10）。
 
 ### 5.2 若所有者坚持「必须保存密码」
 
@@ -300,7 +300,7 @@
 ### 5.3 待所有者拍板的问题
 
 1. **「记住我」的语义**：立即改为仅「记住账号」？默认是否勾选？（推荐：仅用户名，默认关闭或至少不默认保存口令；所有 Web 用户统一口径。）
-2. **admin 现有保存密码**：是否立即在下一版本移除并迁移旧值？（推荐：是；含 admin、桌面壳内的 admin 页面、未来 app realm 普通用户。）
+2. **admin 现有保存密码**：是否立即在下一版本移除并迁移旧值？（推荐：是；含 admin、桌面壳内的 admin 页面、未来 app 旧账号隔离维度 普通用户。）
 3. **「保持登录」**：是否需要跨浏览器重启的持久会话？若是，目标时长 / 空闲超时 / 共享设备策略 / 是否要求 MFA step-up；接受哪条客户端恢复路径（启动时 refresh 换 sessionKey，还是持久化 sessionKey）？（推荐：先支持，默认关闭；优先不落盘 sessionKey。）
 4. **Passkey**：定位为 MFA 第二因子增强，还是密码less 主登录？允许同步 passkey（iCloud Keychain / 密码管理器）还是要求设备绑定 / 安全密钥？恢复与管理员重置由谁负责？
 5. **桌面 / 移动**：桌面端是否需要记住密码？若需要，是否接受主进程 safeStorage + native confirm 的工程成本；mobile-app 是否暂不引入密码登录。
@@ -310,9 +310,9 @@
 
 > 本节记录最终决定；与 §5.1 / §5.2 的推荐冲突时以本节与 [决策记录 O-10](../plans/auth-module-audit-2026-12-15-decisions.md) 为准；§5 的调研发现与推荐保留为推荐记录。
 
-- **决定**：保留现有「记住我」加密保存口令行为（`userName + password` 经 AES-GCM 保存并在登录页回填），**对所有用户一致**：admin realm 用户，以及后续在 admin-web / admin-desktop 登录的 app realm 普通用户。本轮**不**改为「仅记用户名」，也不对普通用户禁用；miniapp 保持只记用户名、不保存密码。
+- **决定**：保留现有「记住我」加密保存口令行为（`userName + password` 经 AES-GCM 保存并在登录页回填），**对所有用户一致**：admin 旧账号隔离维度 用户，以及后续在 admin-web / admin-desktop 登录的 app 旧账号隔离维度 普通用户。本轮**不**改为「仅记用户名」，也不对普通用户禁用；miniapp 保持只记用户名、不保存密码。
 - **理由**：所有者权衡安全与登录体验后，选择保留自动回填的便利，**接受**调研列出的残余风险（见 §2.2 / §3.2 / §5.2）：同源 XSS / 恶意脚本 / 本地已解锁用户 / 共享设备可读取或解密保存口令；OPAQUE 不阻止被偷明文口令重放；保存口令无服务端撤销（只能改密）。
-- **现状与影响**：既有 admin 行为已保存 `userName + password` 加密，本决定无需代码改动；双域 / 统一 OPAQUE 落地后，app 用户使用 admin web / 桌面时沿用同一行为，保持「所有用户」一致。文档统一改为「已决定（风险接受）」，不再称「调研中 / 不定案 / 不扩展到普通用户」。
+- **现状与影响**：既有 admin 行为已保存 `userName + password` 加密，本决定无需代码改动；多端 / 统一 OPAQUE 落地后，app 用户使用 admin web / 桌面时沿用同一行为，保持「所有用户」一致。文档统一改为「已决定（风险接受）」，不再称「调研中 / 不定案 / 不扩展到普通用户」。
 - **非阻塞后续评估（未实现，不声称已做）**：若未来再评估加固，可考虑保存项 TTL、登出 / 改密 / 重置时清理、non-extractable key 或主进程 safeStorage 等；这些只是可选方向，当前不承诺实施，也不改变「保留现状」的决定。
 - **§5.3 问题状态**：第 1 / 2 / 6 项按本节决定（接受残余风险；未另行指定 owner / 复核日期）；第 3–5 项（「保持登录」持久会话、passkey 升级、桌面 / 移动端后续方案）仍为后续研究 / 排期建议，不随本决定生效。
 
@@ -360,12 +360,12 @@
 **本仓相关文档**
 
 - [Token 与会话](../backend/permissions/token-session.md)
-- [登录与账号域](../backend/permissions/login-account.md)
+- [登录与账号](../backend/permissions/login-account.md)
 - [认证全链](../backend/modules/auth.md)
 - [MFA](../backend/permissions/mfa.md)
 - [设备与请求安全](../backend/permissions/request-security.md)
-- [ADR 0043 — Auth realm capability unification and unified OPAQUE](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)
-- [Auth realm 能力统一计划](../plans/auth-realm-capability-unification-plan.md)（§9 Q11「记住我」）
+- [ADR 0043 — Auth 旧账号隔离维度 capability unification and unified OPAQUE](../adr/0043-auth-capability-matrix-and-unified-opaque.md)
+- [Auth 旧账号隔离维度 能力统一计划](../plans/auth-capability-unification-plan.md)（§9 Q11「记住我」）
 - [Auth 权限模块审计决策记录（2026-12-15）](../plans/auth-module-audit-2026-12-15-decisions.md)
 - [Auth 权限模块架构与加固行业调研（2026-12-15）](./auth-module-architecture-research-2026-12-15.md)
 - [小程序无 WASM 密码登录调研](./miniapp-password-login-without-wasm-research.md)

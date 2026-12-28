@@ -205,7 +205,7 @@ dictData 快照）；junction（`sys_user_role` / `sys_role_menu`）与设备行
   `SECURITY:LOCK:<userId>:global|deviceId`（常量 `SECURITY_LOCK`）**没有 TTL**，
   只能被业务写路径覆盖/删除；`cache.clear()` 也不会清它们（`built-in` / `auth` / `system`
   三类受保护）。
-- 授权缓存现役形态是用户级快照 `AUTH:USER:AUTHZ:<userId>:<av>` + 角色 / realm 派生缓存
+- 授权缓存现役形态是用户级快照 `AUTH:USER:AUTHZ:<userId>:<av>` + 角色派生缓存
   （TTL 与 AT 同寿命；旧的设备维度 `AUTH:PERMISSIONS` 已无读写方，见
   [权限与安全](../permissions/index.md) §5）；`AUTH:MFA:VERIFIED` 用 RT 秒数，单位正确。
 - appSettings 的 memo 是**进程内**的：多实例部署下，其他实例写 setting 不会失效本进程 memo，

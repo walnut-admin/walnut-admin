@@ -5,7 +5,7 @@ owner: auth
 
 # 错误码总览
 
-> **定位**：错误码的入口——**90 个码 × 三套端**分别「用户看到什么 / 走哪个页面 / 静默还是纯逻辑 / 证据在哪」。
+> **定位**：错误码的入口——**88 个码 × 三套端**分别「用户看到什么 / 走哪个页面 / 静默还是纯逻辑 / 证据在哪」。
 > **读者**：前端、后端、测试、评审。
 > **权威边界**：码值与类型以 `@walnut/contract` 为真源；请求层动作 / 重试 / 预算以 `@walnut/request` 为准；**用户侧表现唯一真源是 `@walnut/error-presentation`**（90 条 BASE + 三端 override + meta/stage 变体 + resolver；只依赖 contract，包内 `test` 全绿）；三端 adapter 只做机械落地。三端已接线；影像归档见 [错误码影像归档](/content/errors/evidence)（169 项影像 / 网络证据、76 个码，未采集项如实列在页内）；分端缺口见 [四端证据缺口](/content/errors/evidence-native)。
 
@@ -13,23 +13,23 @@ owner: auth
 
 | 项                    | 当前事实                                                                                                                                                                                                                                                                                                                  |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 码表                  | contract 90 个码（`20000 SUCCESS` + 89 个错误）；`DEFAULT_CODE_POLICY` 与 server `ErrorMap` 逐码对齐                                                                                                                                                                                                                      |
+| 码表                  | contract 88 个码（`20000 SUCCESS` + 87 个错误）；`DEFAULT_CODE_POLICY` 与 server `ErrorMap` 逐码对齐                                                                                                                                                                                                                      |
 | 错误壳                | 业务错误**一律 HTTP 200** + `{ data:null, code, msg, meta?, requestId }`；非 2xx 只来自网关 / 代理 / 无信封                                                                                                                                                                                                               |
-| 证据级别              | `90 = 1 success + 78 production + 10 drill-only + 1 reserved`（`40129`，保留枚举、无生产 emit）；`production` 79 含 `20000` 成功；drill-only 无生产 throw，只能 `GET /app/error/:code` 演练                                                                                                                               |
+| 证据级别              | `88 = 1 success + 76 production + 10 drill-only + 1 reserved`（`40129`，保留枚举、无生产 emit）；`production` 77 含 `20000` 成功；drill-only 无生产 throw，只能 `GET /app/error/:code` 演练                                                                                                                               |
 | Web+Desktop 分布      | toast 41 · page 20 · inline 15 · none 12 · modal 1 · console 1（Web 与 Desktop 共用同一构建）                                                                                                                                                                                                                             |
 | miniapp / mobile 分布 | inline 66 · none 14 · page 9 · console 1 · **toast 0**                                                                                                                                                                                                                                                                    |
 | 三端 override         | 109 条（web 8 / miniapp 51 / mobile 50），只在端行为与 BASE 不同时写、必带 `reason`                                                                                                                                                                                                                                       |
 | 语义锁定（locked）    | 10 码：`40100 40109 40121 40122 40123 40124 40127 40606 40607 40666`（端 override 不得改 page/tags/once/语义动作）                                                                                                                                                                                                        |
-| 完整矩阵              | [90 码 × 三套端行为矩阵](/content/errors/matrix)（由 resolver 现算生成；包 README §11 另有同源全表）                                                                                                                                                                                                                      |
-| 影像覆盖              | **169 项 / 76 个码**（含 network capture）；**Web 68/68 个 UI 生产码 docs 内嵌**；来源 `real` 100 / `injected-response` 62 / `page-render` 4 / `real-tampered` 3；`40129` reserved；`drill-only` 10 码不伪造；索引采集时点 `ee441cac1`（早于审计时点 HEAD `eaf043240`）；见 [影像归档](/content/errors/evidence#coverage) |
-| 四端覆盖              | **仅 Web 68/68 成立**；Desktop 逐码直采 0（共享构建推断）；miniapp 真采 6 码、mobile 5 码（UI 各缺 61，见 [四端证据缺口](/content/errors/evidence-native)）                                                                                                                                                               |
+| 完整矩阵              | [全量错误码 × 三套端行为矩阵](/content/errors/matrix)（由 resolver 现算生成；包 README §11 另有同源全表）                                                                                                                                                                                                                 |
+| 影像覆盖              | **167 项 / 74 个码**（含 network capture）；**Web 66/66 个 UI 生产码 docs 内嵌**；来源 `real` 100 / `injected-response` 60 / `page-render` 4 / `real-tampered` 3；`40129` reserved；`drill-only` 10 码不伪造；索引采集时点 `ee441cac1`（早于审计时点 HEAD `eaf043240`）；见 [影像归档](/content/errors/evidence#coverage) |
+| 四端覆盖              | **仅 Web 66/66 成立**；Desktop 逐码直采 0（共享构建推断）；miniapp 真采 6 码、mobile 5 码（UI 各缺 59，见 [四端证据缺口](/content/errors/evidence-native)）                                                                                                                                                               |
 
-**证据分页**：[Web toast 全量（32 码，`injected-response`）](/content/errors/evidence-web-toasts) ｜ [v3-only 自愈与失败面](/content/errors/evidence-v3) ｜ [四端证据缺口（Desktop / native / 61×2 清单）](/content/errors/evidence-native)。
+**证据分页**：[Web toast 全量（30 码，`injected-response`）](/content/errors/evidence-web-toasts) ｜ [v3-only 自愈与失败面](/content/errors/evidence-v3) ｜ [四端证据缺口（Desktop / native / 59×2 清单）](/content/errors/evidence-native)。
 
 ## 分层：谁决定「看到什么」
 
 ```text
-L0 @walnut/contract               码值 + 类型（90 码唯一真源）
+L0 @walnut/contract               码值 + 类型（全量错误码唯一真源）
 L1 @walnut/request                动作 / 重试 / 预算 / notify / 会话终态判定（不做 UI）
 L2 @walnut/error-presentation     用户侧表现唯一真源：ui / page / tags / copyKey / severity / 端 override
 L3 apps/{admin,miniapp,mobile}    唯一 adapter + effects：翻成 toast / 弹层 / 路由 / i18n 文案
@@ -78,10 +78,10 @@ L4 SDK                            零业务：不 import 以上任何错误表�
 
 - **影像**：[错误码影像归档](/content/errors/evidence) — 截图 / 网络序列 / 行为说明；未采集清单与原因同页列出。
 - **机器索引**：`apps/docs/src/public/media/round13/index.json`（schema `round13-evidence-v1`）；生成 / 校验脚本在 `apps/e2e/scripts/round13-media/`。
-- **全表来源**：`packages/business/error-presentation/README.md` §11（90 码 × 三端解析矩阵）与本源表包；本页矩阵页由 `apps/e2e/scripts/round13-media/generate-error-matrix.ts` 现算生成，不手抄。
+- **全表来源**：`packages/business/error-presentation/README.md` §11（全码 × 三端解析矩阵）与本源表包；本页矩阵页由 `apps/e2e/scripts/round13-media/generate-error-matrix.ts` 现算生成，不手抄。
 - **新增 / 修改一个码**：改 contract + `@walnut/error-presentation` BASE/override + 测试；重跑矩阵生成器并同步本页分组与影像索引（步骤见包 README §7）。
 - **证据矩阵与未覆盖项**：见 [影像归档 · 覆盖矩阵](/content/errors/evidence#coverage)。
 
 ## 相关
 
-[90 码 × 三套端矩阵](/content/errors/matrix) ｜ [错误码影像归档](/content/errors/evidence) ｜ [Web toast 全量](/content/errors/evidence-web-toasts) ｜ [v3-only 错误码证据](/content/errors/evidence-v3) ｜ [四端证据缺口](/content/errors/evidence-native) ｜ [流程总览](/content/flows/) ｜ [登录认证全流程](/content/flows/auth-login) ｜ [设备禁用 / 锁定流程](/content/flows/device-banned) ｜ [40102 / 40117 / 40119 关键交互](/content/flows/auth-interactions) ｜ [认证与权限错误码目录（语义 / 触发场景）](/content/backend/permissions/error-codes) ｜ [测试总览](/content/testing/)
+[全量错误码矩阵](/content/errors/matrix) ｜ [错误码影像归档](/content/errors/evidence) ｜ [Web toast 全量](/content/errors/evidence-web-toasts) ｜ [v3-only 错误码证据](/content/errors/evidence-v3) ｜ [四端证据缺口](/content/errors/evidence-native) ｜ [流程总览](/content/flows/) ｜ [登录认证全流程](/content/flows/auth-login) ｜ [设备禁用 / 锁定流程](/content/flows/device-banned) ｜ [40102 / 40117 / 40119 关键交互](/content/flows/auth-interactions) ｜ [认证与权限错误码目录（语义 / 触发场景）](/content/backend/permissions/error-codes) ｜ [测试总览](/content/testing/)

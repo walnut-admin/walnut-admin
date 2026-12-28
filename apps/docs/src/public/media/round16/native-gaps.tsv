@@ -38,8 +38,6 @@ code	meaning	group	ui_miniapp	ui_mobile	priority	miniapp_status	mobile_status
 40133	微信或手机号绑定冲突，请按提示换绑或联系客服	auth-wechat	inline	inline	P2	none	none
 40134	需要先完成手机号验证	auth-wechat	inline	inline	P2	none	none
 40135	登录票据已失效，请重新发起微信登录	auth-wechat	inline	inline	P2	none	none
-40136	该手机号已用于管理端账号，请使用管理端或联系管理员	auth-wechat	inline	inline	P2	none	none
-40137	该手机号或邮箱属于另一账号域，请在对应客户端登录，或联系管理员。	auth-credential	inline	inline	P2	none	none
 40300	禁止访问	forbidden	inline	inline	P2	none	none
 40400	资源未找到	not-found	inline	inline	P2	none	none
 40401	数据未找到	not-found	inline	inline	P2	none	none

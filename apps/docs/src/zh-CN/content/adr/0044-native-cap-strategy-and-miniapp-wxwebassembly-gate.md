@@ -36,7 +36,7 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
 
 - `mobile-app` 与 `admin-desktop` 的载体能力声明为标准 cap.js 求解器（`capSolver: 'cap-js'`），
   按与 `admin-web` 相同的挑战 / 求解 / 校验流程完成 CAP；不再长期依赖 native CAP 例外。
-- 策略层面由 `capSolver` 能力与 `(realm, clientType)` 策略共同决定 `requireCap`：载体具备
+- 策略层面由 `capSolver` 能力与 `(clientType)` 策略共同决定 `requireCap`：载体具备
   cap.js 能力且策略要求时，登录 / 刷新必须完成 CAP；若策略 `requireCap=true` 而载体不具备
   CAP 能力，服务端按 fail-closed 拒绝签发（40122），不发放无法履行义务的会话。
 - 标准 CAP 在 `mobile-app` / `admin-desktop` 稳定后，删除对应端在静态 override 表中的
@@ -160,16 +160,16 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
     `verification-artifacts/2026-12-17-auth-closure/miniapp/`，逐项见
     [真机与真实运行时验证](../testing/real-device.md)）；仍未完成 miniapp
     iOS / Android 真机兼容性 / 低版本基础库 / 性能内存与真实设备 mobile CAP 验收（AU-22 人工发布门禁）。
-  - 其余多实例 / 发布边界以 [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md)
+  - 其余多实例 / 发布边界以 [Auth 能力矩阵统一设计](../plans/auth-capability-unification-plan.md)
     与 [Auth 多实例就绪评估](../plans/auth-multi-instance-readiness.md) 为准。
 
 ## Related
 
 - [小程序 WXWebAssembly 承载标准 CAP / OPAQUE 的可行性 spike](../plans/miniapp-wxwebassembly-cap-opaque-spike.md)
   — DevTools / Node 证据、适配清单与真机待验证项
-- [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md) — 能力矩阵与
+- [Auth 能力矩阵统一设计](../plans/auth-capability-unification-plan.md) — 能力矩阵与
   原生 CAP 接入计划
-- [ADR 0043 Auth realm 隔离与能力矩阵统一](./0043-auth-realm-capability-unification-and-unified-opaque.md)
+- [ADR 0043 Auth 能力矩阵与统一 OPAQUE](./0043-auth-capability-matrix-and-unified-opaque.md)
 - [ADR 0045 内部有类型策略 / 能力中心演进](./0045-internal-typed-policy-center-evolution.md)
 - [设备与请求安全](../backend/permissions/request-security.md) — CAP Guard、token、风险与失败码
 - [认证运维 Runbook](../backend/permissions/runbook.md) — 观察与回滚流程

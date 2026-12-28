@@ -474,19 +474,19 @@
       ]
     },
     {
-      "id": "realm",
-      "class": "WalnutAdminGuardRealm",
-      "file": "apps/server/libs/guards/src/guards/realm.guard.ts",
+      "id": "admission",
+      "class": "WalnutAdminGuardAdmission",
+      "file": "apps/server/libs/guards/src/guards/admission.guard.ts",
       "order": "7",
-      "obligation": "realm/clientType 准入 + 入口白名单",
+      "obligation": "clientType / 声明合法性 / 入口白名单与访问声明准入（全局账号模型）",
       "tests": {
-        "unit": "realm.guard.spec.ts (38) + realm.guard.entry.http.spec.ts (13)",
-        "api": "guard-matrix 部分（40122）+ miniapp-policy-center.server-e2e",
-        "e2e": "无独立 realm spec（真实 40122 浏览器路径未触发：gallery 注记）"
+        "unit": "admission.guard.spec.ts + admission.guard.entry.http.spec.ts",
+        "api": "guard-matrix 部分（40099 / 40122）",
+        "e2e": "无独立 admission spec（真实 40122 浏览器路径未触发：gallery 注记）"
       },
       "branches": [
         {
-          "id": "realm.non-http",
+          "id": "admission.non-http",
           "cond": "非 HTTP 上下文",
           "result": "放行",
           "code": null,
@@ -495,17 +495,17 @@
           "gap": true
         },
         {
-          "id": "realm.no-context",
-          "cond": "无 auth context（observe）",
-          "result": "放行 + would_deny(40101)",
+          "id": "admission.no-context",
+          "cond": "无 auth context",
+          "result": "放行 + 记 context_missing（40101；不接管 JWT）",
           "code": 40101,
           "evidence": "unit",
           "docs": null,
           "gap": true
         },
         {
-          "id": "realm.malformed",
-          "cond": "非法 clientType 声明",
+          "id": "admission.malformed",
+          "cond": "非法 clientType 声明（任何模式 / 是否已登录）",
           "result": "40099",
           "code": 40099,
           "evidence": "unit + api",
@@ -513,7 +513,7 @@
           "gap": true
         },
         {
-          "id": "realm.entry-deny",
+          "id": "admission.entry-deny",
           "cond": "匿名 @AuthFlow(login) 入口不允许该端 / 端策略停用",
           "result": "40122",
           "code": 40122,
@@ -522,8 +522,8 @@
           "gap": "缺真实 40122 拒绝链截图/录屏"
         },
         {
-          "id": "realm.access-deny",
-          "cond": "已认证跨 realm / 跨 clientType / default-deny 缺元数据",
+          "id": "admission.access-deny",
+          "cond": "已认证声明不允许（all / default-deny）/ default-deny 缺元数据",
           "result": "40122",
           "code": 40122,
           "evidence": "unit",
@@ -531,16 +531,16 @@
           "gap": true
         },
         {
-          "id": "realm.mismatch",
-          "cond": "身份不一致（AT ct / realm 与 session）",
+          "id": "admission.mismatch",
+          "cond": "身份不一致（AT ct 与会话 / RT 行；JWT 层始终 enforce，AdmissionGuard 不产出）",
           "result": "40121",
           "code": 40121,
-          "evidence": "unit + jwt-guard?",
+          "evidence": "unit + jwt-guard",
           "docs": "40121 login-notice（injected + 真 socket）",
           "gap": "缺真实 40121 触发截图（已有 banner 真图）"
         },
         {
-          "id": "realm.observe",
+          "id": "admission.observe",
           "cond": "observe 模式只记录 would_deny",
           "result": "放行 + metrics",
           "code": null,
@@ -549,7 +549,7 @@
           "gap": true
         },
         {
-          "id": "realm.default-deny",
+          "id": "admission.default-deny",
           "cond": "default-deny 模式缺元数据已认证",
           "result": "40122",
           "code": 40122,
@@ -609,7 +609,7 @@
         },
         {
           "id": "jwt.mismatch",
-          "cond": "ct/realm 与会话不一致",
+          "cond": "ct 与会话 / RT 行不一致",
           "result": "40121",
           "code": 40121,
           "evidence": "api",
@@ -667,9 +667,9 @@
           "gap": true
         },
         {
-          "id": "mfa.visitor",
-          "cond": "visitor 豁免（effective 角色）",
-          "result": "放行",
+          "id": "mfa.role-or-policy",
+          "cond": "角色 require_mfa 与端策略 requireMfa 均为 false",
+          "result": "放行（不要求 MFA）",
           "code": null,
           "evidence": "unit",
           "docs": null,
@@ -686,7 +686,7 @@
         },
         {
           "id": "mfa.not-setup",
-          "cond": "mfa_setup=false",
+          "cond": "mfa_setup=false 且 requireMfaSetup=true（角色 require_mfa 或端策略）",
           "result": "40114",
           "code": 40114,
           "evidence": "unit + api + e2e M1",
@@ -695,7 +695,7 @@
         },
         {
           "id": "mfa.unverified",
-          "cond": "已 setup 未验证（payload/cache 均无）",
+          "cond": "已 setup 未验证（requireMfa=true；payload/cache 均无）",
           "result": "40115",
           "code": 40115,
           "evidence": "unit + api + e2e M2",
@@ -968,7 +968,7 @@
         {
           "id": "authz.no-metadata",
           "cond": "无 @HasRole/@HasPermission",
-          "result": "放行（default-deny 归 RealmGuard）",
+          "result": "放行（default-deny 归 AdmissionGuard）",
           "code": null,
           "evidence": "unit",
           "docs": null,
@@ -1434,7 +1434,7 @@
       "class": "SysUserMfaTotpStatusGuard",
       "file": "apps/server/apps/api/src/modules/system/identity/mfa/totp-status.guard.ts",
       "codes": ["40105", "40115"],
-      "note": "app realm 自助 vs admin realm 权限；单测"
+      "note": "只读角色 vs 可写角色权限；单测"
     },
     {
       "class": "AppKeyCurrentGuard",

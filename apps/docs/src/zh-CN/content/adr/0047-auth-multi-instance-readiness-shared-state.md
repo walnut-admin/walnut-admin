@@ -42,7 +42,7 @@ staging 演练与 30 天生产观察）明确为**发布运维动作**，不在�
 - `PolicyCenterRuntimeCache` 监听 `auth.policy.changed` 按 key / 整表失效，重连清空，2s TTL
   兜底；`AuthClientPolicyService` 监听 `auth.client_policy.changed` 与 `auth.policy.changed`
   （`auth.client-policy` 或整表）并挂重连清空；`client_policy` 失效载荷与本地粒度一致
-  （只传 realm 时远端也只清该 realm）。
+  （只传 旧账号隔离维度 时远端也只清该 旧账号隔离维度）。
 - OPAQUE server state 改为 `GETDEL` 原子消费（`takeOpaqueServerStateCache`），同一
   `(userName, deviceId, scope)` 并发 finish 只有一路拿到 state，其余按受控 40103。
 - 事件总线仍是 at-most-once 提示，**不是状态真源**；会话 / 授权版本 / 策略行仍以 Redis / PG
@@ -59,7 +59,7 @@ staging 演练与 30 天生产观察）明确为**发布运维动作**，不在�
   `deploy/nginx/conf.d/upstreams.conf` 的 API / socket 两组 upstream，API 与前端域名都补 OAuth
   SSE 的 `proxy_buffering off` / 长超时 / 安全头配置；多副本日志目录、worker 单副本与 CAP 模式
   写进 compose 注释和运维清单。
-- 活跃会话指标 `walnut_auth_sessions_active` 在 scrape 前由 PG 现役行按 `(realm, client_type)`
+- 活跃会话指标 `walnut_auth_sessions_active` 在 scrape 前由 PG 现役行按 `(client_type)`
   聚合（所有实例值一致，多副本聚合取 `max by (job)`）；仓库内提供
   `deploy/monitoring/` 的 Prometheus 抓取 / 告警规则与 Grafana 看板 JSON。观察评估 CLI 只读，
   不自动晋升 enforce（见 [ADR 0045](./0045-internal-typed-policy-center-evolution.md) 与决策 doc）。

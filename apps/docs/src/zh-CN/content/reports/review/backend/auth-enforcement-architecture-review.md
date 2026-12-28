@@ -1,4 +1,4 @@
-# 认证 / 权限 / Realm / 端 / 会话 / 数据权限：判定点架构测绘
+# 认证 / 权限 / 旧账号隔离体系 / 端 / 会话 / 数据权限：判定点架构测绘
 
 > **状态**：只读架构测绘 · 2026-12-12 · 基线 `HEAD fcbf6e3b` + 工作区未提交改动（行号按工作区文件）。
 > **方法**：只读源码，不启动服务、不连 PG/Redis、不跑集成测试；逐个 guard / strategy / controller / service 追判定点。
@@ -7,12 +7,12 @@
 > **敏感信息**：本文不记录任何 secret / token / sessionKey / jti / openid / 手机号原文，只引用字段名与文件行号。
 >
 > **后续进展（2026-12-13）**：本文提出的判定点收口已由 **K0–K6 落地**（`AuthContext` /
-> `RealmGuard` / `AuthPolicyService` / 声明式元数据 / `EnforceAll` / default-deny）；
-> **K7a（账号定 realm）已完成**，K7b（策略 / 守卫 / 义务）已完成，K7c（放开 admin realm / 移除 admin-mobile）已完成（自动化；真机 / DevTools 证据待补）。文中「realm 由 `clientType`
-> 推导」「`AUTH_REALM_ENFORCE` 观察模式」等描述是**测绘时基线**，已被 K6 / K7a 取代；
+> `AdmissionGuard` / `AuthPolicyService` / 声明式元数据 / `EnforceAll` / default-deny）；
+> **K7a（账号定 旧账号隔离维度）已完成**，K7b（策略 / 守卫 / 义务）已完成，K7c（放开 admin 旧账号隔离维度 / 移除 admin-mobile）已完成（自动化；真机 / DevTools 证据待补）。文中「旧账号隔离维度 由 `clientType`
+> 推导」「`旧准入强制开关` 观察模式」等描述是**测绘时基线**，已被 K6 / K7a 取代；
 > 现状见 [Auth 路线图](../../../roadmap/auth.md)。本文保留原始判定点清单作为重构输入证据。
 >
-> **2026-12-16 追记**：自服务权限 `MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD` 与 `USER.PREFERENCE.*`（偏好 PATCH 4 项）已在 auth 收口清理中移除；相应端点现为无权限点双域自助。下表中对应行已就地标注，原文保留为测绘时快照。
+> **2026-12-16 追记**：自服务权限 `MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD` 与 `USER.PREFERENCE.*`（偏好 PATCH 4 项）已在 auth 收口清理中移除；相应端点现为无权限点多端自助。下表中对应行已就地标注，原文保留为测绘时快照。
 
 ---
 
@@ -20,7 +20,7 @@
 
 **判定点不缺，缺的是「判定点归属的唯一性」。**
 
-同一语义（realm、clientType、session、device、root、visitor、permission、data scope）在 4–10 个位置各自实现，
+同一语义（旧账号隔离维度、clientType、session、device、root、visitor、permission、data scope）在 4–10 个位置各自实现，
 每处的**输入来源、默认值、失败模式、开关**都不同；新增端点只要「不挂装饰器」就能合法地少走若干判定。
 所以 review 每一轮都能找到「这一层与那一层没对齐」——不是某个人漏看，而是**没有一个地方能回答「这个请求的主体事实是什么」**。
 
@@ -75,7 +75,7 @@ flowchart TD
 
   subgraph SIDE["Handler / Service 内的补丁式判定"]
     X1["resolveClientContext + assertEndpointClientAllowed"]
-    X2["wechat-auth / opaque / otp 服务层 realm 复核"]
+    X2["wechat-auth / opaque / otp 服务层 旧账号隔离维度 复核"]
     X3["MiniAppSignController: user.ct 白名单"]
     X4["DataScopeService.assertUserInScope / isUserInScope"]
     X5["assertTargetUserProtected / assertNoSafeRoleAssignment"]
@@ -102,7 +102,7 @@ flowchart TD
 1. **判定发生在 Controller 之前的部分只覆盖「全局 × 路由级」**。
    `Device / Risk(pre) / CAP(pre) / JWT / Risk(post) / CAP(post) / MFA / Sign / Lock` 都在 handler 之前
    （`app.module.ts:100-156`）。但 **`resolveClientContext` + `assertEndpointClientAllowed` 在 handler 里**，
-   `wechat-auth` 的 realm 复核在 service 里（`wechat-auth.service.ts:742-754`），
+   `wechat-auth` 的 旧账号隔离维度 复核在 service 里（`wechat-auth.service.ts:742-754`），
    `DataScopeService.assertUserInScope` 在 service 里（`opaque.admin.service.ts:46/63/95`、`user_lock.controller.ts:275`），
    `assertNoSafeRoleAssignment` 在身份写路径里（`user.repo.service.ts:182`、`user.shared.service.ts:64`）。
    ⇒ **「Controller 之前」不是完整的判定边界**。
@@ -169,8 +169,8 @@ flowchart TD
 | G23 | `access-payload.validator.ts:131-137` | 浏览器 AT 只接受签名 DEVICE_ID cookie，拒绝 `x-device-id`                         | AT `ct` + 设备来源                                                         | fail-closed（40101）                             | 是              |
 | G24 | `access-payload.validator.ts:141-148` | Redis 会话记录必须存在（`sid` 归一）                                              | `AUTH:SESSIONS:<userId>:<deviceId>:<sid>`                                  | fail-closed（40101）                             | 是              |
 | G25 | `access-payload.validator.ts:151-155` | 会话绝对上限                                                                      | `session.absoluteExpiresAt`                                                | fail-closed（40123，并撤销）                     | 是              |
-| G26 | `access-payload.validator.ts:157-182` | AT `realm/ct` × 会话记录一致；不一致按 `share_token` / `AUTH_CLIENT_ENFORCE`      | AT claims + session record + policy                                        | **observe-only（默认）/ fail-closed（enforce）** | 是              |
-| G27 | `access-payload.validator.ts:184-200` | `clientType → realm` 推导必须等于会话 realm（`AUTH_REALM_ENFORCE`）               | `getRealmByClientType` + session.realm                                     | **observe-only（默认）/ fail-closed**            | 是              |
+| G26 | `access-payload.validator.ts:157-182` | AT `ct` × 会话记录一致；不一致按 `share_token` / `AUTH_CLIENT_ENFORCE`            | AT claims + session record + policy                                        | **observe-only（默认）/ fail-closed（enforce）** | 是              |
+| G27 | `access-payload.validator.ts:184-200` | `clientType → 旧账号隔离维度` 推导必须等于会话 旧账号隔离维度（`旧准入强制开关`） | `按端反推旧隔离维度的函数` + 旧会话隔离字段                                | **observe-only（默认）/ fail-closed**            | 是              |
 | G28 | `access-payload.validator.ts:202-212` | 端被停用（`policy.status=false`）作用于已签发 AT                                  | policy（session 的 clientType）                                            | fail-closed（40122）                             | 是              |
 | G29 | `access-payload.validator.ts:214-219` | `av`（授权版本）与会话版本一致                                                    | `AUTH:USER:VERSION:<userId>`                                               | fail-closed（40120）                             | 是              |
 | G30 | `access-payload.validator.ts:221-230` | 实时授权快照覆盖 AT 快照（角色/MFA 标志）                                         | `AUTH:USER:AUTHZ:<userId>:<av>`                                            | 快照缺失 → 回退 payload（fail-open 到旧快照）    | 是              |
@@ -215,50 +215,50 @@ flowchart TD
 | R15 | `key.current.guard.ts:28-36`                                    | 只有 `type=RSA_PAIR` 才进入 `app:key:read` 判定；其余直接 `true`             | `request.params.type`                    | fail-open（条件权限）                  | 是              |
 | R16 | `env.guard.ts`（`WalnutAdminDecoratorDevOnly`）                 | 仅 dev 可访问                                                                | `isDev`                                  | fail-closed（生产）                    | 是              |
 | R17 | `auth.guard.ts:24-62`                                           | passport mixin 失败路径：记录失败审计 + 失败登录风控；成功路径不记录         | strategy 结果                            | fail-closed（抛原错误）                | 是              |
-| R18 | `refresh.strategy.ts:29-38`                                     | RT JWT 只取 `sid/jti`，显式丢弃 payload 里的 realm/ct                        | JWT payload                              | 以行为权威                             | 是              |
+| R18 | `refresh.strategy.ts:29-38`                                     | RT JWT 只取 `sid/jti`，显式丢弃 payload 里的 ct                              | JWT payload                              | 以行为权威                             | 是              |
 | R19 | `otp-throttle.guard.ts` / `opaque.user.login-throttle.guard.ts` | 账号维度动态限流                                                             | 目标 service                             | fail-closed（42901）                   | 是              |
 
 ### 2.4 Interceptor
 
-| #   | 文件:line                               | 判定内容                                                         | 元数据来源                                 | 失败模式                             | Controller 之前        |
-| --- | --------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------ | ------------------------------------ | ---------------------- |
-| I1  | `als.interceptor.ts:32-61`              | 有 user 才解析 data scope；provider 抛错 → `undefined`           | provider `getDataScope(userId, realm, ct)` | fail-closed（undefined → anonymous） | 是                     |
-| I2  | `als.interceptor.ts:65-77`              | `@DataScopeSystemChannel` 只对**匿名**请求生效；已登录仍按描述符 | 反射元数据 + `hasUser`                     | fail-closed（已登录不降级）          | 是                     |
-| I3  | `als.interceptor.ts:83-98`              | 描述符 + userId 种入 ALS；RLS settings 挂 `request.dataScopeRls` | 描述符 + `resolveUserDeptId`               | 混合                                 | 是                     |
-| I4  | `libs/db/src/tx.interceptor.ts:50` 附近 | 事务开始后写 RLS 会话变量（`all/scoped/system/anonymous`）       | `request.dataScopeRls` / ALS               | DB 层 fail-closed                    | 是（handler 前后之间） |
-| I5  | `response` 成功拦截器                   | 透出 `meta.riskDegraded`                                         | `request.riskDegraded`                     | observe-only                         | 否（响应期）           |
+| #   | 文件:line                               | 判定内容                                                         | 元数据来源                                          | 失败模式                             | Controller 之前        |
+| --- | --------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------ | ---------------------- |
+| I1  | `als.interceptor.ts:32-61`              | 有 user 才解析 data scope；provider 抛错 → `undefined`           | provider `getDataScope(userId, 旧账号隔离维度, ct)` | fail-closed（undefined → anonymous） | 是                     |
+| I2  | `als.interceptor.ts:65-77`              | `@DataScopeSystemChannel` 只对**匿名**请求生效；已登录仍按描述符 | 反射元数据 + `hasUser`                              | fail-closed（已登录不降级）          | 是                     |
+| I3  | `als.interceptor.ts:83-98`              | 描述符 + userId 种入 ALS；RLS settings 挂 `request.dataScopeRls` | 描述符 + `resolveUserDeptId`                        | 混合                                 | 是                     |
+| I4  | `libs/db/src/tx.interceptor.ts:50` 附近 | 事务开始后写 RLS 会话变量（`all/scoped/system/anonymous`）       | `request.dataScopeRls` / ALS                        | DB 层 fail-closed                    | 是（handler 前后之间） |
+| I5  | `response` 成功拦截器                   | 透出 `meta.riskDegraded`                                         | `request.riskDegraded`                              | observe-only                         | 否（响应期）           |
 
 ### 2.5 Handler / Service（补丁式判定）
 
-| #   | 文件:line                                                          | 判定内容                                                        | 元数据来源                              | 失败模式                           | Controller 之前             |
-| --- | ------------------------------------------------------------------ | --------------------------------------------------------------- | --------------------------------------- | ---------------------------------- | --------------------------- |
-| H1  | `otp.controller.ts:61-62` / `:84-88`                               | OTP 入口只允许 admin-web / admin-desktop                        | `resolveClientContext(req)`（自报）     | fail-closed（40122）               | **否**（handler 内）        |
-| H2  | `otp.strategy.ts:35-36`                                            | 同上，在验码/自动注册**之前**                                   | 同上                                    | fail-closed                        | 是（strategy 属 guard 期）  |
-| H3  | `opaque.user.strategy.ts:103-106`                                  | OPAQUE 登录入口白名单                                           | 同上                                    | fail-closed                        | 是（strategy）              |
-| H4  | `opaque.user.controller.ts:195-196`                                | finishLogin 再次白名单                                          | 同上                                    | fail-closed                        | 否（handler）               |
-| H5  | `google.controller.ts:67-68`                                       | Google 登录入口白名单                                           | 同上                                    | fail-closed                        | 否（handler）               |
-| H6  | `github.controller.ts:133-136` / `:170-180`                        | OAuth url/callback 白名单 + state 绑定 clientType 一致性        | 自报 + `req.oauthState`                 | fail-closed                        | 部分（callback 在 handler） |
-| H7  | `gitee.controller.ts:133-136` / `:170-180`                         | 同上                                                            | 同上                                    | fail-closed                        | 同上                        |
-| H8  | `wechat.controller.ts:71-72` / `:98-99` / `:133` / `:162` / `:186` | 微信入口只允许 miniapp                                          | 自报                                    | fail-closed                        | 部分                        |
-| H9  | `wechat-auth.service.ts:139/222/281/753-754`                       | 服务层再验「用户必须 app realm」                                | `sys_user.realm`                        | fail-closed                        | 否（service）               |
-| H10 | `refresh.controller.ts:77` / `:85-87`                              | 解析自报端并**传入轮换**（`options.clientType`）                | 自报                                    | 轮换内只 observe（默认）           | 否（handler）               |
-| H11 | `shared.service.ts:62-72`                                          | 登录签发：入口 realm × 用户 realm                               | `context.realm` + `payload.realm`       | **observe-only（默认）**           | 否（service）               |
-| H12 | `shared.service.ts:104-119`                                        | 签 AT 前后复读 `av`（防角色/版本竞态）                          | `AUTH:USER:VERSION`                     | fail-closed（40120）               | 否（service）               |
-| H13 | `refresh.shared.service.ts:944-966`                                | 刷新：请求端 × RT 行 `client_type`                              | `options.clientType` + 行               | **observe-only（默认）**           | 否（service）               |
-| H14 | `refresh.shared.service.ts:968-990`                                | 刷新：行 realm × clientType 推导 realm；端停用                  | 行 + `getRealmByClientType`             | observe / fail-closed              | 否（service）               |
-| H15 | `client-policy.service.ts:115-153`                                 | 读策略：realm 由 clientType 推导，传入 realm 只 debug           | 行 > env > 默认                         | **读表失败回落默认（不阻断登录）** | 否（service）               |
-| H16 | `mfa.service.ts:48-52`                                             | MFA verify 必须消费一次性 ticket（120s，GETDEL）                | `AUTH:MFA:TICKET:<user>:<device>:<sid>` | fail-closed（40115）               | 否（service）               |
-| H17 | `mfa.post.service.ts:35-49`                                        | 通过后写设备信任 + verified 缓存 + 轮换 RT                      | `trusted` 入参                          | 写失败 → 事务回滚                  | 否（service）               |
-| H18 | `user.shared.service.ts:52-83`                                     | 自动注册的默认角色（admin=defaultRole；app=app-user）           | `app.functional.role`                   | fail-closed（safe role 拦截）      | 否（service）               |
-| H19 | `user.shared.service.ts:193-221`                                   | 登录 payload：realm 取用户行、ct 取入口、`mfaVerified=设备受信` | user 行 + 入口 clientType               | 无 realm 校验                      | 否（service）               |
-| H20 | `miniapp-sign.controller.ts:56-58`                                 | 只有 miniapp AT 能领 signKey                                    | `user.ct`                               | fail-closed（40122）               | 否（handler）               |
-| H21 | `session.controller.ts:56-114`                                     | 自助会话操作只按 `user.userId` 过滤                             | AT userId                               | fail-closed（服务层所有权）        | 否（handler/service）       |
-| H22 | `data-scope.service.ts:280-345`                                    | 管理面「按 id 操作用户」的部门天花板 + 高角色目标保护           | 实时角色 + 部门树                       | fail-closed（40105）               | 否（service）               |
-| H23 | `data-scope.service.ts:352-439`                                    | `isUserInScope` / `isRootActor` / `isRootOrDeveloperActor`      | 实时角色 + realm                        | 布尔返回（调用方决定）             | 否（service）               |
-| H24 | `rbac-authorization.provider.ts:297-325`                           | data scope 的 realm/clientType 一致性门（不一致 → CUSTOM 空集） | 用户行 + 入参                           | fail-closed                        | 是（interceptor 调用）      |
-| H25 | `rbac-authorization.provider.ts:51-118` / `:231-290`               | 角色/权限实时快照，含 effectiveRoleMode 收窄                    | `sys_user_role` / `sys_role_menu`       | 无角色 → 空（拒绝）                | 是（guard 调用）            |
-| H26 | `key.controller.ts:40-52`                                          | `AppKeyCurrentGuard` + 直写 `PERMISSION` 元数据                 | 反射 + 条件                             | 见 R15                             | 是                          |
-| H27 | `deleted.service.ts:145`                                           | 回收站恢复仅 root/developer                                     | `isRootOrDeveloperActor`                | fail-closed                        | 否（service）               |
+| #   | 文件:line                                                          | 判定内容                                                                 | 元数据来源                              | 失败模式                           | Controller 之前             |
+| --- | ------------------------------------------------------------------ | ------------------------------------------------------------------------ | --------------------------------------- | ---------------------------------- | --------------------------- |
+| H1  | `otp.controller.ts:61-62` / `:84-88`                               | OTP 入口只允许 admin-web / admin-desktop                                 | `resolveClientContext(req)`（自报）     | fail-closed（40122）               | **否**（handler 内）        |
+| H2  | `otp.strategy.ts:35-36`                                            | 同上，在验码/自动注册**之前**                                            | 同上                                    | fail-closed                        | 是（strategy 属 guard 期）  |
+| H3  | `opaque.user.strategy.ts:103-106`                                  | OPAQUE 登录入口白名单                                                    | 同上                                    | fail-closed                        | 是（strategy）              |
+| H4  | `opaque.user.controller.ts:195-196`                                | finishLogin 再次白名单                                                   | 同上                                    | fail-closed                        | 否（handler）               |
+| H5  | `google.controller.ts:67-68`                                       | Google 登录入口白名单                                                    | 同上                                    | fail-closed                        | 否（handler）               |
+| H6  | `github.controller.ts:133-136` / `:170-180`                        | OAuth url/callback 白名单 + state 绑定 clientType 一致性                 | 自报 + `req.oauthState`                 | fail-closed                        | 部分（callback 在 handler） |
+| H7  | `gitee.controller.ts:133-136` / `:170-180`                         | 同上                                                                     | 同上                                    | fail-closed                        | 同上                        |
+| H8  | `wechat.controller.ts:71-72` / `:98-99` / `:133` / `:162` / `:186` | 微信入口只允许 miniapp                                                   | 自报                                    | fail-closed                        | 部分                        |
+| H9  | `wechat-auth.service.ts:139/222/281/753-754`                       | 服务层再验「用户必须 app 旧账号隔离维度」                                | `旧账号隔离列`                          | fail-closed                        | 否（service）               |
+| H10 | `refresh.controller.ts:77` / `:85-87`                              | 解析自报端并**传入轮换**（`options.clientType`）                         | 自报                                    | 轮换内只 observe（默认）           | 否（handler）               |
+| H11 | `shared.service.ts:62-72`                                          | 登录签发：入口 旧账号隔离维度 × 用户 旧账号隔离维度                      | `旧上下文隔离字段` + `旧令牌隔离字段`   | **observe-only（默认）**           | 否（service）               |
+| H12 | `shared.service.ts:104-119`                                        | 签 AT 前后复读 `av`（防角色/版本竞态）                                   | `AUTH:USER:VERSION`                     | fail-closed（40120）               | 否（service）               |
+| H13 | `refresh.shared.service.ts:944-966`                                | 刷新：请求端 × RT 行 `client_type`                                       | `options.clientType` + 行               | **observe-only（默认）**           | 否（service）               |
+| H14 | `refresh.shared.service.ts:968-990`                                | 刷新：行 旧账号隔离维度 × clientType 推导 旧账号隔离维度；端停用         | 行 + `按端反推旧隔离维度的函数`         | observe / fail-closed              | 否（service）               |
+| H15 | `client-policy.service.ts:115-153`                                 | 读策略：旧账号隔离维度 由 clientType 推导，传入 旧账号隔离维度 只 debug  | 行 > env > 默认                         | **读表失败回落默认（不阻断登录）** | 否（service）               |
+| H16 | `mfa.service.ts:48-52`                                             | MFA verify 必须消费一次性 ticket（120s，GETDEL）                         | `AUTH:MFA:TICKET:<user>:<device>:<sid>` | fail-closed（40115）               | 否（service）               |
+| H17 | `mfa.post.service.ts:35-49`                                        | 通过后写设备信任 + verified 缓存 + 轮换 RT                               | `trusted` 入参                          | 写失败 → 事务回滚                  | 否（service）               |
+| H18 | `user.shared.service.ts:52-83`                                     | 自动注册的默认角色（admin=defaultRole；app=app-user）                    | `app.functional.role`                   | fail-closed（safe role 拦截）      | 否（service）               |
+| H19 | `user.shared.service.ts:193-221`                                   | 登录 payload：旧账号隔离维度 取用户行、ct 取入口、`mfaVerified=设备受信` | user 行 + 入口 clientType               | 无 旧账号隔离维度 校验             | 否（service）               |
+| H20 | `miniapp-sign.controller.ts:56-58`                                 | 只有 miniapp AT 能领 signKey                                             | `user.ct`                               | fail-closed（40122）               | 否（handler）               |
+| H21 | `session.controller.ts:56-114`                                     | 自助会话操作只按 `user.userId` 过滤                                      | AT userId                               | fail-closed（服务层所有权）        | 否（handler/service）       |
+| H22 | `data-scope.service.ts:280-345`                                    | 管理面「按 id 操作用户」的部门天花板 + 高角色目标保护                    | 实时角色 + 部门树                       | fail-closed（40105）               | 否（service）               |
+| H23 | `data-scope.service.ts:352-439`                                    | `isUserInScope` / `isRootActor` / `isRootOrDeveloperActor`               | 实时角色 + 旧账号隔离维度               | 布尔返回（调用方决定）             | 否（service）               |
+| H24 | `rbac-authorization.provider.ts:297-325`                           | data scope 的 clientType 一致性门（不一致 → CUSTOM 空集）                | 用户行 + 入参                           | fail-closed                        | 是（interceptor 调用）      |
+| H25 | `rbac-authorization.provider.ts:51-118` / `:231-290`               | 角色/权限实时快照，含 effectiveRoleMode 收窄                             | `sys_user_role` / `sys_role_menu`       | 无角色 → 空（拒绝）                | 是（guard 调用）            |
+| H26 | `key.controller.ts:40-52`                                          | `AppKeyCurrentGuard` + 直写 `PERMISSION` 元数据                          | 反射 + 条件                             | 见 R15                             | 是                          |
+| H27 | `deleted.service.ts:145`                                           | 回收站恢复仅 root/developer                                              | `isRootOrDeveloperActor`                | fail-closed                        | 否（service）               |
 
 ---
 
@@ -266,26 +266,26 @@ flowchart TD
 
 > 这一节回答「同一语义到底有几份实现」。**同一行就是一组必须收敛的重复**。
 
-### 3.1 realm（账号域）
+### 3.1 旧账号隔离维度（账号）
 
-| 位置                                                         | 输入                                                 | 默认值 / 兼容分支                                                       | 行为                    |
-| ------------------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------- |
-| `client-context.ts:63-85`                                    | header/body/query 自报 clientType                    | 未声明 → `admin-web` → realm `admin`                                    | 非法值 40099            |
-| `assertEndpointClientAllowed`（`client-context.ts:102-109`） | 上面的 context                                       | 各入口白名单不同（OTP/OPAQUE/Google/OAuth 只 admin；WeChat 只 miniapp） | 40122                   |
-| `shared.service.ts:62-72`                                    | `context.realm` × `payload.realm`                    | 不一致：`AUTH_REALM_ENFORCE` 关闭 → **只 warn**                         | 默认放行                |
-| `access-payload.validator.ts:157-200`                        | AT `realm` × session.realm × clientType 推导 realm   | 旧会话缺字段 → `admin` / `admin-web`；enforce 关闭 → 只 warn            | 默认放行                |
-| `refresh.shared.service.ts:968-990`                          | RT 行 `realm` × clientType 推导 realm                | 同上                                                                    | 默认放行                |
-| `client-policy.service.ts:115-126`                           | 传入 realm vs clientType 推导                        | **传入 realm 被忽略**（只 debug）                                       | 策略永远按推导 realm 读 |
-| `rbac-authorization.provider.ts:373-378`                     | 请求 realm × 用户行 realm                            | 不一致 → 空快照（不写缓存）                                             | fail-closed             |
-| `rbac-authorization.provider.ts:308-322`                     | 请求 realm/clientType × 用户行 realm                 | 不一致 → `WALNUT_DATA_SCOPE_DENY`                                       | fail-closed             |
-| `wechat-auth.service.ts:139/222/281/753`                     | 用户行 realm                                         | 非 app → 拒                                                             | fail-closed             |
-| `user.shared.service.ts:228-236`                             | 自动注册 realm = clientType 推导（或 payload.realm） | 无 clientType → `admin`                                                 | 建号域                  |
-| `menu.shared.service.ts:128-131`                             | `user.realm ?? 'admin'`                              | 旧 AT 无 realm → admin                                                  | 菜单/权限串域           |
+| 位置                                                         | 输入                                                                  | 默认值 / 兼容分支                                                       | 行为                             |
+| ------------------------------------------------------------ | --------------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------- |
+| `client-context.ts:63-85`                                    | header/body/query 自报 clientType                                     | 未声明 → `admin-web` → 旧账号隔离维度 `admin`                           | 非法值 40099                     |
+| `assertEndpointClientAllowed`（`client-context.ts:102-109`） | 上面的 context                                                        | 各入口白名单不同（OTP/OPAQUE/Google/OAuth 只 admin；WeChat 只 miniapp） | 40122                            |
+| `shared.service.ts:62-72`                                    | `旧上下文隔离字段` × `旧令牌隔离字段`                                 | 不一致：`旧准入强制开关` 关闭 → **只 warn**                             | 默认放行                         |
+| `access-payload.validator.ts:157-200`                        | AT `旧账号隔离维度` × 旧会话隔离字段 × clientType 推导 旧账号隔离维度 | 旧会话缺字段 → `admin` / `admin-web`；enforce 关闭 → 只 warn            | 默认放行                         |
+| `refresh.shared.service.ts:968-990`                          | RT 行 `旧账号隔离维度` × clientType 推导 旧账号隔离维度               | 同上                                                                    | 默认放行                         |
+| `client-policy.service.ts:115-126`                           | 传入 旧账号隔离维度 vs clientType 推导                                | **传入 旧账号隔离维度 被忽略**（只 debug）                              | 策略永远按推导 旧账号隔离维度 读 |
+| `rbac-authorization.provider.ts:373-378`                     | 请求 旧账号隔离维度 × 用户行 旧账号隔离维度                           | 不一致 → 空快照（不写缓存）                                             | fail-closed                      |
+| `rbac-authorization.provider.ts:308-322`                     | 请求 clientType × 用户行 旧账号隔离维度                               | 不一致 → `WALNUT_DATA_SCOPE_DENY`                                       | fail-closed                      |
+| `wechat-auth.service.ts:139/222/281/753`                     | 用户行 旧账号隔离维度                                                 | 非 app → 拒                                                             | fail-closed                      |
+| `user.shared.service.ts:228-236`                             | 自动注册 旧账号隔离维度 = clientType 推导（或 旧令牌隔离字段）        | 无 clientType → `admin`                                                 | 建号域                           |
+| `menu.shared.service.ts:128-131`                             | `用户旧隔离列 ?? 'admin'`                                             | 旧 AT 无 旧账号隔离维度 → admin                                         | 菜单/权限串域                    |
 
 **冲突点**：
 
-- 登录入口（`assertEndpointClientAllowed`）用**自报** clientType 决定 realm；签发（`generateAuthTokens`）用**用户行** realm 决定会话 realm；校验（validator）用**会话 clientType 推导**的 realm 再比一次。三处默认值相同（admin），所以「admin 用户走 admin 入口」永远看不出问题；一旦出现 app 用户走 admin 入口（OTP/Google 同邮箱复用、历史绑定），三处会给出三种结论，而默认开关让它们全部只 warn（`auth-enforce.ts:19-43` 的未设置 = observe）。
-- `ClientPolicyService.resolve` 明确忽略 realm 入参（`:121-126`），意味着**策略读取不受 realm 约束**——这与「realm 是权限域」的契约（`contract/client.ts:7-12`）相反。
+- 登录入口（`assertEndpointClientAllowed`）用**自报** clientType 决定 旧账号隔离维度；签发（`generateAuthTokens`）用**用户行** 旧账号隔离维度 决定会话 旧账号隔离维度；校验（validator）用**会话 clientType 推导**的 旧账号隔离维度 再比一次。三处默认值相同（admin），所以「admin 用户走 admin 入口」永远看不出问题；一旦出现 app 用户走 admin 入口（OTP/Google 同邮箱复用、历史绑定），三处会给出三种结论，而默认开关让它们全部只 warn（`auth-enforce.ts:19-43` 的未设置 = observe）。
+- `ClientPolicyService.resolve` 明确忽略 旧账号隔离维度 入参（`:121-126`），意味着**策略读取不受 旧账号隔离维度 约束**——这与「旧账号隔离维度 是权限域」的契约（`contract/client.ts:7-12`）相反。
 
 ### 3.2 clientType（端）
 
@@ -299,7 +299,7 @@ flowchart TD
 | `client-context.ts:93-95` + `otp.controller.ts:113` / `refresh.controller.ts:95` / `mfa.controller.ts:105` / `opaque.user.controller.ts:216` | RT 行 clientType             | —                                   | 决定 body 是否回 jti（这处是权威的） |
 | `sign.guard.ts:140` / `access-payload.validator.ts:132` / `refresh.shared.service.ts:235` / `mfa.guard.ts:143`                               | `isBrowserClientType`        | 两值集合（admin-web/admin-desktop） | 通道/豁免分叉                        |
 | `miniapp-sign.controller.ts:56`                                                                                                              | `user.ct`                    | —                                   | 只 miniapp                           |
-| `client-policy.service.ts:540-627`                                                                                                           | 同 realm 地板                | 未配置端才应用                      | 收紧档位                             |
+| `client-policy.service.ts:540-627`                                                                                                           | 同 旧账号隔离维度 地板       | 未配置端才应用                      | 收紧档位                             |
 
 **冲突点**：
 
@@ -352,7 +352,7 @@ flowchart TD
 | `permission.guard.ts:83-89` + `contract/permission-match.ts:158-168` | `effectiveRoleMode`：COMBINE 看集合含 root；SWITCH 看 currentRoleName |
 | `roles.guard.ts:93-97`                                               | 同上，但自己写了一遍（未复用纯函数）                                  |
 | `rbac-authorization.provider.ts:432-435`                             | `roleNames.includes(Role.ROOT)`                                       |
-| `data-scope.service.ts:229` / `:433-438`                             | 角色行 `status && roleName===ROOT`（且 realm 匹配）                   |
+| `data-scope.service.ts:229` / `:433-438`                             | 角色行 `status && roleName===ROOT`（且 旧账号隔离维度 匹配）          |
 | `menu.shared.service.ts:128`                                         | `roleNames.includes(Role.ROOT)`                                       |
 | `data-scope.service.ts:389-404`                                      | root **或** developer                                                 |
 | `data-scope.service.ts:411-418`                                      | 目标保护：root/developer/safe user                                    |
@@ -380,7 +380,7 @@ flowchart TD
 
 **冲突点**：
 
-- 同一请求里 `permission.guard` 读 provider（快照/角色），`ALSRequestInterceptor` 读 `provider.getDataScope`，但管理面 service 又**直接**调 `DataScopeService.resolveForUser`（`data-scope.service.ts:291`、`:361`、`user_lock.controller.ts:275`），**绕过了 provider 的 realm/clientType 门**（`:297-325`）。也就是说：请求级 RLS 走「带 realm 门」的路径，service 内「按 id 操作」走「不带 realm 门」的路径。
+- 同一请求里 `permission.guard` 读 provider（快照/角色），`ALSRequestInterceptor` 读 `provider.getDataScope`，但管理面 service 又**直接**调 `DataScopeService.resolveForUser`（`data-scope.service.ts:291`、`:361`、`user_lock.controller.ts:275`），**绕过了 provider 的 clientType 门**（`:297-325`）。也就是说：请求级 RLS 走「带 旧账号隔离维度 门」的路径，service 内「按 id 操作」走「不带 旧账号隔离维度 门」的路径。
 - `permission` 的可见性由菜单决定；`data scope` 的可见性由角色 `data_scope` 决定。两者没有一致性校验：一个角色可以「有 `system:user:list` 权限」但 `data_scope=SELF`，也可以「有 ALL 数据权限」但没有任何权限点——review 里的「ALL 放行」类问题就来自后者。
 
 ### 3.7 登录入口的「同一白名单」重复清单
@@ -410,44 +410,44 @@ flowchart TD
 
 ### 4.1 Auth 域
 
-| Controller.handler                                       | JWT                          | Authz                                                                                    | Visitor | 其他                                                                                                                   | 豁免 / 备注                                  |
-| -------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `AuthController.getPermission`                           | —                            | —                                                                                        | —       | —                                                                                                                      | 豁免（self-scoped）                          |
-| `AuthController.signout`                                 | JwtFree                      | —                                                                                        | —       | SignFree + DeviceFree + Tx + `UseGuards(Origin, Refresh)`                                                              | 凭 RT 认人                                   |
-| `AuthController.getSecretKeys`                           | —                            | `@HasRole(root, developer, OR)`                                                          | —       | EncryptResponse                                                                                                        | —                                            |
-| `AuthSessionController.list`                             | —                            | —                                                                                        | —       | —                                                                                                                      | 豁免（self-scoped）                          |
-| `AuthSessionController.revoke`                           | —                            | —                                                                                        | —       | Tx                                                                                                                     | 豁免                                         |
-| `AuthSessionController.revokeAll`                        | —                            | —                                                                                        | —       | Tx                                                                                                                     | 豁免                                         |
-| `AuthMfaController.getAvailableMethods`                  | —                            | —                                                                                        | —       | 类级 MFAFree + LockFree                                                                                                | 豁免                                         |
-| `AuthMfaController.verify`                               | —                            | —                                                                                        | —       | `AuthRefreshEntryGuard` + Tx                                                                                           | 豁免                                         |
-| `AuthRefreshController.refreshAccessTokenByRefreshToken` | JwtFree                      | —                                                                                        | —       | LockFree + SignFree + MFAFree + Tx + `UseGuards(Origin, Refresh)` + 类级 DataScopeSystemChannel                        | —                                            |
-| `OtpController.sendOtp`                                  | 类级 JwtFree                 | —                                                                                        | —       | Functional + SendFunctional + Throttle + 类级 DataScopeSystemChannel                                                   | handler 内白名单                             |
-| `OtpController.authWithOtp`                              | 类级 JwtFree                 | —                                                                                        | —       | `OtpGuard` + Tx + AuthLog                                                                                              | handler 内白名单（重复）                     |
-| `AuthOpaqueUserController.startLogin`                    | JwtFree                      | —                                                                                        | —       | Functional + Throttle + `AuthOpaqueLoginThrottleGuard` + Tx + DataScopeSystemChannel                                   | —                                            |
-| `AuthOpaqueUserController.reportClientError`             | JwtFree                      | —                                                                                        | —       | —                                                                                                                      | 恒抛 40103                                   |
-| `AuthOpaqueUserController.finishLogin`                   | JwtFree                      | —                                                                                        | —       | Functional + Throttle + `AuthOpaqueLoginThrottleGuard` + `AuthOpaqueUserGuard` + Tx + AuthLog + DataScopeSystemChannel | handler 内白名单                             |
-| `AuthOpaqueUserController.startRegister`                 | —                            | —                                                                                        | —       | Functional                                                                                                             | 豁免（reauth ticket 在 handler）             |
-| `AuthOpaqueUserController.finishRegister`                | —                            | —                                                                                        | —       | Functional + Tx                                                                                                        | 豁免                                         |
-| `AuthOpaqueUserController.changePasswordStart`           | —                            | ~~`MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD`~~（2026-12-16 已移除，现无权限点双域自助） | —       | Functional                                                                                                             | —                                            |
-| `AuthOpaqueUserController.changePasswordFinish`          | —                            | 同上                                                                                     | —       | Functional + Tx + OperateLog                                                                                           | —                                            |
-| `AuthOpaqueUserController.reauthStart`                   | —                            | —                                                                                        | —       | Functional + Tx + Throttle                                                                                             | 豁免                                         |
-| `AuthOpaqueUserController.reauthFinish`                  | —                            | —                                                                                        | —       | Functional + Tx + Throttle                                                                                             | 豁免                                         |
-| `AuthOpaqueUserController.reauthOtpSend`                 | —                            | —                                                                                        | —       | Functional + SendFunctional + Throttle                                                                                 | 豁免                                         |
-| `AuthOpaqueUserController.reauthOtpVerify`               | —                            | —                                                                                        | —       | Functional + Throttle                                                                                                  | 豁免                                         |
-| `AuthOpaqueUserController.passwordForgetSend`            | JwtFree                      | —                                                                                        | —       | Functional + SendFunctional + Throttle + DataScopeSystemChannel                                                        | 匿名重置链                                   |
-| `AuthOpaqueUserController.passwordForgetStart`           | JwtFree                      | —                                                                                        | —       | Functional + DataScopeSystemChannel                                                                                    | 同上                                         |
-| `AuthOpaqueUserController.passwordForgetFinish`          | JwtFree                      | —                                                                                        | —       | Functional + Tx + DataScopeSystemChannel                                                                               | 同上                                         |
-| `AuthOpaqueAdminController.changePasswordStart`          | —                            | `USER.PASS.UPDATE`                                                                       | —       | SensitiveForTarget                                                                                                     | —                                            |
-| `AuthOpaqueAdminController.changePasswordFinish`         | —                            | `USER.PASS.UPDATE`                                                                       | —       | SensitiveForTarget + Tx + OperateLog                                                                                   | —                                            |
-| `AuthOpaqueAdminController.clearPasswordFinish`          | —                            | `USER.PASS.CLEAR`                                                                        | —       | SensitiveForTarget + Tx + OperateLog                                                                                   | —                                            |
-| `AuthGoogleController.login`                             | 类级 JwtFree + SignFree      | —                                                                                        | —       | Functional + `AuthGoogleGuard` + Tx + AuthLog + 类级 DataScopeSystemChannel                                            | handler 内白名单                             |
-| `OAuthGithubController.OAuth`                            | 类级 JwtFree                 | —                                                                                        | —       | Functional + DataScopeSystemChannel                                                                                    | handler 内白名单                             |
-| `OAuthGithubController.callback`                         | 类级 JwtFree                 | —                                                                                        | —       | SignFree + `OAuthGitHubGuard` + Tx + FreeResponse + AuthLog                                                            | handler 内 state 绑定校验                    |
-| `OAuthGithubController.sse`                              | 类级 JwtFree                 | —                                                                                        | —       | SignFree                                                                                                               | 无额外校验（频道由 device cookie 派生）      |
-| `OAuthGiteeController.*`                                 | 同 GitHub                    | —                                                                                        | —       | 同 GitHub                                                                                                              | 同 GitHub                                    |
-| `WechatController.login` / `phone`                       | JwtFree + SignFree + CapFree | —                                                                                        | —       | Throttle + AuthLog + Tx + 类级 DataScopeSystemChannel                                                                  | handler 内白名单                             |
-| `WechatController.bind` / `unbind` / `changePhone`       | —                            | —                                                                                        | —       | Throttle + AuthLog + Tx + 类级 DataScopeSystemChannel                                                                  | 豁免 + handler 内白名单 + service realm 复核 |
-| `WechatController.status`                                | —                            | —                                                                                        | —       | Throttle + 类级 DataScopeSystemChannel                                                                                 | 豁免                                         |
+| Controller.handler                                       | JWT                          | Authz                                                                                    | Visitor | 其他                                                                                                                   | 豁免 / 备注                                           |
+| -------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `AuthController.getPermission`                           | —                            | —                                                                                        | —       | —                                                                                                                      | 豁免（self-scoped）                                   |
+| `AuthController.signout`                                 | JwtFree                      | —                                                                                        | —       | SignFree + DeviceFree + Tx + `UseGuards(Origin, Refresh)`                                                              | 凭 RT 认人                                            |
+| `AuthController.getSecretKeys`                           | —                            | `@HasRole(root, developer, OR)`                                                          | —       | EncryptResponse                                                                                                        | —                                                     |
+| `AuthSessionController.list`                             | —                            | —                                                                                        | —       | —                                                                                                                      | 豁免（self-scoped）                                   |
+| `AuthSessionController.revoke`                           | —                            | —                                                                                        | —       | Tx                                                                                                                     | 豁免                                                  |
+| `AuthSessionController.revokeAll`                        | —                            | —                                                                                        | —       | Tx                                                                                                                     | 豁免                                                  |
+| `AuthMfaController.getAvailableMethods`                  | —                            | —                                                                                        | —       | 类级 MFAFree + LockFree                                                                                                | 豁免                                                  |
+| `AuthMfaController.verify`                               | —                            | —                                                                                        | —       | `AuthRefreshEntryGuard` + Tx                                                                                           | 豁免                                                  |
+| `AuthRefreshController.refreshAccessTokenByRefreshToken` | JwtFree                      | —                                                                                        | —       | LockFree + SignFree + MFAFree + Tx + `UseGuards(Origin, Refresh)` + 类级 DataScopeSystemChannel                        | —                                                     |
+| `OtpController.sendOtp`                                  | 类级 JwtFree                 | —                                                                                        | —       | Functional + SendFunctional + Throttle + 类级 DataScopeSystemChannel                                                   | handler 内白名单                                      |
+| `OtpController.authWithOtp`                              | 类级 JwtFree                 | —                                                                                        | —       | `OtpGuard` + Tx + AuthLog                                                                                              | handler 内白名单（重复）                              |
+| `AuthOpaqueUserController.startLogin`                    | JwtFree                      | —                                                                                        | —       | Functional + Throttle + `AuthOpaqueLoginThrottleGuard` + Tx + DataScopeSystemChannel                                   | —                                                     |
+| `AuthOpaqueUserController.reportClientError`             | JwtFree                      | —                                                                                        | —       | —                                                                                                                      | 恒抛 40103                                            |
+| `AuthOpaqueUserController.finishLogin`                   | JwtFree                      | —                                                                                        | —       | Functional + Throttle + `AuthOpaqueLoginThrottleGuard` + `AuthOpaqueUserGuard` + Tx + AuthLog + DataScopeSystemChannel | handler 内白名单                                      |
+| `AuthOpaqueUserController.startRegister`                 | —                            | —                                                                                        | —       | Functional                                                                                                             | 豁免（reauth ticket 在 handler）                      |
+| `AuthOpaqueUserController.finishRegister`                | —                            | —                                                                                        | —       | Functional + Tx                                                                                                        | 豁免                                                  |
+| `AuthOpaqueUserController.changePasswordStart`           | —                            | ~~`MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD`~~（2026-12-16 已移除，现无权限点多端自助） | —       | Functional                                                                                                             | —                                                     |
+| `AuthOpaqueUserController.changePasswordFinish`          | —                            | 同上                                                                                     | —       | Functional + Tx + OperateLog                                                                                           | —                                                     |
+| `AuthOpaqueUserController.reauthStart`                   | —                            | —                                                                                        | —       | Functional + Tx + Throttle                                                                                             | 豁免                                                  |
+| `AuthOpaqueUserController.reauthFinish`                  | —                            | —                                                                                        | —       | Functional + Tx + Throttle                                                                                             | 豁免                                                  |
+| `AuthOpaqueUserController.reauthOtpSend`                 | —                            | —                                                                                        | —       | Functional + SendFunctional + Throttle                                                                                 | 豁免                                                  |
+| `AuthOpaqueUserController.reauthOtpVerify`               | —                            | —                                                                                        | —       | Functional + Throttle                                                                                                  | 豁免                                                  |
+| `AuthOpaqueUserController.passwordForgetSend`            | JwtFree                      | —                                                                                        | —       | Functional + SendFunctional + Throttle + DataScopeSystemChannel                                                        | 匿名重置链                                            |
+| `AuthOpaqueUserController.passwordForgetStart`           | JwtFree                      | —                                                                                        | —       | Functional + DataScopeSystemChannel                                                                                    | 同上                                                  |
+| `AuthOpaqueUserController.passwordForgetFinish`          | JwtFree                      | —                                                                                        | —       | Functional + Tx + DataScopeSystemChannel                                                                               | 同上                                                  |
+| `AuthOpaqueAdminController.changePasswordStart`          | —                            | `USER.PASS.UPDATE`                                                                       | —       | SensitiveForTarget                                                                                                     | —                                                     |
+| `AuthOpaqueAdminController.changePasswordFinish`         | —                            | `USER.PASS.UPDATE`                                                                       | —       | SensitiveForTarget + Tx + OperateLog                                                                                   | —                                                     |
+| `AuthOpaqueAdminController.clearPasswordFinish`          | —                            | `USER.PASS.CLEAR`                                                                        | —       | SensitiveForTarget + Tx + OperateLog                                                                                   | —                                                     |
+| `AuthGoogleController.login`                             | 类级 JwtFree + SignFree      | —                                                                                        | —       | Functional + `AuthGoogleGuard` + Tx + AuthLog + 类级 DataScopeSystemChannel                                            | handler 内白名单                                      |
+| `OAuthGithubController.OAuth`                            | 类级 JwtFree                 | —                                                                                        | —       | Functional + DataScopeSystemChannel                                                                                    | handler 内白名单                                      |
+| `OAuthGithubController.callback`                         | 类级 JwtFree                 | —                                                                                        | —       | SignFree + `OAuthGitHubGuard` + Tx + FreeResponse + AuthLog                                                            | handler 内 state 绑定校验                             |
+| `OAuthGithubController.sse`                              | 类级 JwtFree                 | —                                                                                        | —       | SignFree                                                                                                               | 无额外校验（频道由 device cookie 派生）               |
+| `OAuthGiteeController.*`                                 | 同 GitHub                    | —                                                                                        | —       | 同 GitHub                                                                                                              | 同 GitHub                                             |
+| `WechatController.login` / `phone`                       | JwtFree + SignFree + CapFree | —                                                                                        | —       | Throttle + AuthLog + Tx + 类级 DataScopeSystemChannel                                                                  | handler 内白名单                                      |
+| `WechatController.bind` / `unbind` / `changePhone`       | —                            | —                                                                                        | —       | Throttle + AuthLog + Tx + 类级 DataScopeSystemChannel                                                                  | 豁免 + handler 内白名单 + service 旧账号隔离维度 复核 |
+| `WechatController.status`                                | —                            | —                                                                                        | —       | Throttle + 类级 DataScopeSystemChannel                                                                                 | 豁免                                                  |
 
 ### 4.2 security / system 域
 
@@ -469,7 +469,7 @@ flowchart TD
 | `SysUserLockController.get/updatePreference/lock/unlock/verifyStart/verifyFinish`               | —                                 | —                                                                | —                       | LockFree（多数）                                                    | 全部豁免                        |
 | `SysUserLockController.resetUserLock`                                                           | —                                 | `USER.LOCK.RESET`                                                | —                       | SensitiveForTarget + Tx + OperateLog                                | —                               |
 | `SysUserPreferenceController.get`                                                               | JwtOptional                       | —                                                                | —                       | LockFree + SignFree + MFAFree + DeviceFree                          | 匿名可读默认偏好                |
-| `SysUserPreferenceController.basic/accessibility/theme/layout`                                  | —                                 | ~~`USER.PREFERENCE.*`~~（2026-12-16 已移除，现无权限点双域自助） | —                       | —                                                                   | —                               |
+| `SysUserPreferenceController.basic/accessibility/theme/layout`                                  | —                                 | ~~`USER.PREFERENCE.*`~~（2026-12-16 已移除，现无权限点多端自助） | —                       | —                                                                   | —                               |
 | `SysUserMfaTotpController.generate/bind/unbind/verifyTotp`                                      | —                                 | —                                                                | —                       | 类级 MFAFree + LockFree + Tx +（verify 加 `AuthRefreshEntryGuard`） | 全部豁免                        |
 | `SysUserMfaTotpController.updateStatus`                                                         | —                                 | `USER.MFA_TOTP.UPDATE_STATUS`                                    | —                       | Tx                                                                  | —                               |
 | `SysUserMfaWebauthnController.*`                                                                | —                                 | —                                                                | —                       | 类级 MFAFree + LockFree +（verify 加 `AuthRefreshEntryGuard`）      | 全部豁免                        |
@@ -504,8 +504,8 @@ flowchart TD
 
 ### 4.3 覆盖结论
 
-1. **「有元数据」≠「有正确的判定」**：`@HasPermission` 只证明权限串存在，不证明 realm/client 被约束；`@HasRole(root, developer, OR)` 在 COMBINE 下等价于「集合含其一」，不证明当前角色生效。
-2. **靠豁免表的端点集中在三类**：self-scoped（会话、身份、MFA、锁屏、微信绑定、sessions、permission 菜单）、登录链前置（OTP/OPAQUE/refresh/OAuth）、引导端点（sign/rsa/cap/device initial）。这三类都没有**显式的 realm/client 声明**，只能靠 handler 内 `assertEndpointClientAllowed` 或服务层复查。
+1. **「有元数据」≠「有正确的判定」**：`@HasPermission` 只证明权限串存在，不证明 clientType 被约束；`@HasRole(root, developer, OR)` 在 COMBINE 下等价于「集合含其一」，不证明当前角色生效。
+2. **靠豁免表的端点集中在三类**：self-scoped（会话、身份、MFA、锁屏、微信绑定、sessions、permission 菜单）、登录链前置（OTP/OPAQUE/refresh/OAuth）、引导端点（sign/rsa/cap/device initial）。这三类都没有**显式的 clientType 声明**，只能靠 handler 内 `assertEndpointClientAllowed` 或服务层复查。
 3. **豁免表的 `reason` 是自然语言**，`permission-coverage.drift.spec.ts` 只校验非空 + 未过期 + handler 存在（`:118-` 之后的收集逻辑 + registry 字段校验），不校验「该端点是否真的 self-scoped」。例如 `SysUserIdentityController.*` 全部登记为 self-scoped，但它的 `list` 接受 `purpose` 参数（`:55`）——作用域正确性由 service 保证，没有机械证据。
 4. **`@JwtFree` 是唯一的「公开」标记**（`permission-coverage.drift.spec.ts:22`），它同时被用于「完全匿名」「登录链前置」「引导端点」三种语义；`@JwtOptional` 只用于 `user_preference.get` 和 monitor 心跳，但 OpenAPI 声明与运行时语义靠人工同步（`jwt-access.guard.ts:260-270` 的注释就是为此写的）。
 
@@ -533,7 +533,7 @@ flowchart LR
   subgraph L3["L3 Auth Guard"]
     C1["JWT 验签 (1)"]
     C2["session 记录 (1)"]
-    C3["realm × ct (2-3 处)"]
+    C3["旧账号隔离维度 × ct (2-3 处)"]
     C4["av / live snapshot (1)"]
     C5["policy.status (1)"]
   end
@@ -555,7 +555,7 @@ flowchart LR
 
   subgraph L6["L6 Handler / Service"]
     F1["endpoint client 白名单 (10+ 处)"]
-    F2["realm 复核 (wechat 4 处)"]
+    F2["旧账号隔离维度 复核 (wechat 4 处)"]
     F3["ct 白名单 (miniapp 1 处)"]
     F4["部门天花板 / 目标保护 (2 套)"]
   end
@@ -566,7 +566,7 @@ flowchart LR
 
   L1 --> L2 --> L3 --> L4 --> L5 --> L6 --> L7
   C3 -.->|"默认 observe"| E1
-  E4 -.->|"realm 门只在 provider"| G1
+  E4 -.->|"旧账号隔离维度 门只在 provider"| G1
   F1 -.->|"重复 C3 的结论"| C3
 ```
 
@@ -583,8 +583,8 @@ flowchart TD
   RC7["RC7 Guard 顺序固定但语义分叉<br/>同类双实例 + 装饰器反序"]
   RC8["RC8 测试客户端与真实端不一致<br/>矩阵只执行部分 scope"]
 
-  RC1 --> S1["同一请求不同层得出不同 realm / ct / device"]
-  RC1 --> S2["跨域登录只在日志里出现"]
+  RC1 --> S1["同一请求不同层得出不同 旧账号隔离维度 / ct / device"]
+  RC1 --> S2["跨端登录只在日志里出现"]
   RC2 --> S2
   RC2 --> S3["生产靠启动闸兜底；dev/stage 默认不安全"]
   RC3 --> S4["新增端点可合法地少走判定"]
@@ -617,7 +617,7 @@ flowchart TD
 
 - `access-payload.validator.ts:169-182` / `:184-200`：enforce 关闭 → warn。
 - `refresh.shared.service.ts:947-966` / `:976-985`：同上。
-- `shared.service.ts:63-72`：登录 realm 不一致 → warn。
+- `shared.service.ts:63-72`：登录 旧账号隔离维度 不一致 → warn。
 - `client-policy.service.ts:99-106`：两个开关默认 `false`（`auth-enforce.ts:19-27` 未设置 = observe；`:56-79` 只在 `NODE_ENV=production` 强制显式）。
 - `risk.guard.ts:119-121` / `:178`：风险只观察，不阻塞。
 - `cap.guard.ts:109-121`：无决策时非敏感端点放行。
@@ -626,7 +626,7 @@ flowchart TD
 - `roles.guard.ts:28-30`（`@Optional` provider）与 `:75-84`：端口缺失回落 AT 快照。
 - `client-policy.service.ts:281-303`：读表失败按「无行」处理（默认策略）。
 
-**后果**：这些分支单独看都有合理理由（滚动升级、零回归、可用性），合起来构成「默认不安全」的开关面；只有生产启动闸（`auth-enforce.ts:56-79`）兜底两个 realm/client 开关，其余（risk/CAP/MFA/device/optional provider）没有等价闸。
+**后果**：这些分支单独看都有合理理由（滚动升级、零回归、可用性），合起来构成「默认不安全」的开关面；只有生产启动闸（`auth-enforce.ts:56-79`）兜底两个 clientType 开关，其余（risk/CAP/MFA/device/optional provider）没有等价闸。
 
 #### RC3 — 元数据覆盖靠豁免表，扫描器只检查「装饰器存在」
 
@@ -638,7 +638,7 @@ flowchart TD
 - `guard-order.drift.spec.ts:20-33`：只比类名序列，不比「phase 参数」。
 - `data-scope-system-channel.registry.ts:21-146`：按**文件**登记，文件内新 handler 自动获得豁免（decorator 是 controller 级时更明显，例如 `WechatController` 整个 controller、`AuthRefreshController` 整个 controller）。
 
-**后果**：门禁保证「每个 handler 有某个装饰器或登记」，不保证「该 handler 真的 require 正确的 realm/client/permission」。新增端点最容易在这里合法逃逸。
+**后果**：门禁保证「每个 handler 有某个装饰器或登记」，不保证「该 handler 真的 require 正确的 clientType/permission」。新增端点最容易在这里合法逃逸。
 
 #### RC4 — 多份 session 表示，撤销路径不唯一
 
@@ -707,7 +707,7 @@ flowchart TD
 
   CTX --> G1["PreAuthGuard: IP / Security / Device / Risk / CAP"]
   CTX --> G2["AuthnGuard: AT/RT 验签 + session + av"]
-  CTX --> G3["AuthzGuard: Realm / Client / Permission / Role / Visitor / MFA / Sign / Lock"]
+  CTX --> G3["AuthzGuard: 旧账号隔离体系 / Client / Permission / Role / Visitor / MFA / Sign / Lock"]
   CTX --> G4["DataScopeResolver + RLS"]
 
   G3 --> DEC["AuthorizationDecisionService (唯一 root/visitor/permission 判定)"]
@@ -727,7 +727,7 @@ flowchart TD
 ### 6.2 七个抽象
 
 1. **`AuthContext`（唯一的请求主体事实）**
-   内容：`principal { userId, realm, clientType, sid, deviceId, deviceSource, av, roles, effectiveRoleMode, mfa }`、
+   内容：`principal { userId, 旧账号隔离维度, clientType, sid, deviceId, deviceSource, av, roles, effectiveRoleMode, mfa }`、
    `transport { jtiSource, deviceSource, isBrowser }`、`policy { requireDevice, requireSign, requireCap, requireMfa, shareToken, status }`、
    `dataScope`、`decisionTrace`。
    由 `PrincipalResolver` 在 **JWT 之后、所有 post-auth guard 之前**一次性构造并冻结（`Object.freeze`），
@@ -735,12 +735,12 @@ flowchart TD
    复用：`access-payload.validator.ts` 已经是 80% 的内核（session/av/policy/snapshot 都在里面），把它从「返回 payload」改成「返回 AuthContext」即可。
    废弃：`resolveGuardRequestClientType` 的「未登录默认 admin-web」语义（改为 `AuthContext` 不存在 → 需要端的 guard 直接拒绝或读显式 Public 策略）。
 
-2. **`RealmGuard` / `ClientBindingGuard`（显式 realm×client 绑定）**
-   端点声明 `@Authz({ realm: 'admin', clients: ['admin-web','admin-desktop'] })`；
-   guard 在 JWT 之后比较 `AuthContext.realm/clientType` 与声明；
+2. **`AdmissionGuard` / `ClientBindingGuard`（显式 旧账号隔离维度×client 绑定）**
+   端点声明 `@Authz({ 旧账号隔离维度: 'admin', clients: ['admin-web','admin-desktop'] })`；
+   guard 在 JWT 之后比较 `AuthContext.clientType` 与声明；
    不声明 = 拒绝（默认拒绝），不再有「未声明就 admin」。
    复用：`client-context.ts` 的 `assertEndpointClientAllowed` 改成策略表查询（`auth_client_policy.allowed_entry` 或 contract 常量表）。
-   废弃：10+ 处 handler 内 `assertEndpointClientAllowed`（§3.7）与 `wechat-auth.service` 的 4 处 realm 复核。
+   废弃：10+ 处 handler 内 `assertEndpointClientAllowed`（§3.7）与 `wechat-auth.service` 的 4 处 旧账号隔离维度 复核。
 
 3. **`AuthPolicyService`（每请求一份策略快照）**
    现在 `Device / CAP / Sign / MFA` 每个 guard 各调一次 `resolveByClientType`，JWT validator 还会再读一次 policy（有 60s 进程内缓存，但仍是 5 次解析 + 5 份默认值分支）。
@@ -756,10 +756,10 @@ flowchart TD
    废弃：`roles.guard.ts` 里重复的 root 短路、`menu.shared.service.ts` 的第三份 visitor 派生（改为调用同一 service）、`WalnutAdminGuardVisitorDeny`（折叠为 `@Authz({ visitor: 'deny' })`）。
 
 5. **声明式元数据（一个 `@Authz` 取代散装装饰器）**
-   `@Authz({ public?: boolean, realm?, clients?, permission?, role?, visitor?, mfa?, sign?, device?, cap?, dataScope?, lock? })`
+   `@Authz({ public?: boolean, 旧账号隔离维度?, clients?, permission?, role?, visitor?, mfa?, sign?, device?, cap?, dataScope?, lock? })`
    由一个 `AuthzGuard` 编排，或保留多个 guard 但**全部读同一个 metadata**。
    门禁侧：扫描器要求每个 handler 必须有一个 `@Authz`（或显式 `@Public(reason)`），
-   并校验 `realm`/`clients` 与 permission 前缀的一致性（例如 `system:*` 只能 admin realm）。
+   并校验 `旧账号隔离维度`/`clients` 与 permission 前缀的一致性（例如 `system:*` 只能 admin 旧账号隔离维度）。
    复用：现有 `@HasPermission` / `@HasRole` 的语义可以直接映射；`permission-coverage.registry.ts` 降级为「历史豁免账本」，新端点不再允许登记。
 
 6. **Guard 顺序：显式 phase，而不是「同类注册两次」**
@@ -784,27 +784,27 @@ flowchart TD
 | `data-scope.service.ts` + `data-scope.rls.ts`                     | 解析/谓词/RLS 形状正确；需要收口调用面                                        |
 | `guard-order.drift.spec.ts` / `permission-coverage.drift.spec.ts` | 门禁形态正确；需要升级判据（phase、Authz 元数据、语义一致性）                 |
 
-| 废弃 / 合并                                                  | 理由                                                                             |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `resolveGuardRequestClientType` 的默认值                     | 与 `resolveClientContext` 语义相反，是 RC1 的直接来源                            |
-| handler 内 `assertEndpointClientAllowed`（10+ 处）           | 重复、易漏；移入 `RealmGuard`                                                    |
-| `wechat-auth.service` 的 4 处 realm 复核                     | 同上（保留 1 处作为纵深即可）                                                    |
-| `WalnutAdminGuardVisitorDeny`                                | 折叠为 `@Authz({ visitor: 'deny' })`                                             |
-| `AuthRefreshEntryGuard`                                      | 合并进 RT 入口策略（`getTokenByJti` 的 caller 绑定已经是同一语义）               |
-| `roles.guard.ts` 内重复的 root 短路                          | 调用 `AuthorizationDecisionService`                                              |
-| `menu.shared.service.ts` 的 visitor 派生                     | 调用 `RbacAuthorizationProvider` / 同一纯函数                                    |
-| 同名 guard 的两次 `APP_GUARD` 注册                           | 改为显式 phase 或拆类                                                            |
-| 安全 guard 的 `@Optional` provider                           | 改为必填（启动期失败）                                                           |
-| `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 的 observe 分支 | 迁移完成后删除开关，保留「显式允许的跨端共享」策略字段                           |
-| `req.isPostman` 在多个 guard 各自判断                        | 收敛到 middleware 的单一 `request.isDevNoise` 标记（仍是噪声过滤，不是安全边界） |
+| 废弃 / 合并                                              | 理由                                                                             |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `resolveGuardRequestClientType` 的默认值                 | 与 `resolveClientContext` 语义相反，是 RC1 的直接来源                            |
+| handler 内 `assertEndpointClientAllowed`（10+ 处）       | 重复、易漏；移入 `AdmissionGuard`                                                |
+| `wechat-auth.service` 的 4 处 旧账号隔离维度 复核        | 同上（保留 1 处作为纵深即可）                                                    |
+| `WalnutAdminGuardVisitorDeny`                            | 折叠为 `@Authz({ visitor: 'deny' })`                                             |
+| `AuthRefreshEntryGuard`                                  | 合并进 RT 入口策略（`getTokenByJti` 的 caller 绑定已经是同一语义）               |
+| `roles.guard.ts` 内重复的 root 短路                      | 调用 `AuthorizationDecisionService`                                              |
+| `menu.shared.service.ts` 的 visitor 派生                 | 调用 `RbacAuthorizationProvider` / 同一纯函数                                    |
+| 同名 guard 的两次 `APP_GUARD` 注册                       | 改为显式 phase 或拆类                                                            |
+| 安全 guard 的 `@Optional` provider                       | 改为必填（启动期失败）                                                           |
+| `旧准入强制开关` / `AUTH_CLIENT_ENFORCE` 的 observe 分支 | 迁移完成后删除开关，保留「显式允许的跨端共享」策略字段                           |
+| `req.isPostman` 在多个 guard 各自判断                    | 收敛到 middleware 的单一 `request.isDevNoise` 标记（仍是噪声过滤，不是安全边界） |
 
 ### 6.4 建议的抽象边界（一句话版）
 
 - `libs/auth`：**拥有** AT/RT 的验签、session、token 签发与 `AuthContext` 构造；**不**知道 permission / role。
-- `libs/guards`：**只做执行**（读 `AuthContext` + 声明式 metadata），**不**读 DB、不解析 header、不推导 realm。
+- `libs/guards`：**只做执行**（读 `AuthContext` + 声明式 metadata），**不**读 DB、不解析 header、不推导 旧账号隔离维度。
 - `libs/identity`：**拥有** membership（user/role/dept）与写路径的 safe-role / 目标保护。
 - `libs/system/data-scope`：**拥有** data scope 解析与 RLS 设置；其他层只能经 provider 或该 service 的单一入口访问。
-- `apps/api`：**拥有**组合根与声明式元数据；controller 里不再出现 `resolveClientContext` / `assertEndpointClientAllowed` / realm 判断。
+- `apps/api`：**拥有**组合根与声明式元数据；controller 里不再出现 `resolveClientContext` / `assertEndpointClientAllowed` / 旧账号隔离维度 判断。
 
 ---
 
@@ -813,7 +813,7 @@ flowchart TD
 | 门禁                                      | 实际判据                                               | 拦不住什么                                                                          |
 | ----------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
 | `guard-order.drift.spec.ts`               | 类名序列（`GOLDEN_APP_GUARD_SEQUENCE`）                | 同类双实例的 phase；顺序调整后的语义反转；装饰器反序                                |
-| `permission-coverage.drift.spec.ts`       | 每个 handler 有 `HasPermission` / `HasRole` 或登记豁免 | 权限点是否与 realm/client 匹配；豁免理由是否成立；`@JwtFree` 是否被滥用             |
+| `permission-coverage.drift.spec.ts`       | 每个 handler 有 `HasPermission` / `HasRole` 或登记豁免 | 权限点是否与 clientType 匹配；豁免理由是否成立；`@JwtFree` 是否被滥用               |
 | `authorization-matrix.scan.drift.spec.ts` | 扫描面 + DEFERRED 登记                                 | 只执行的 scope 之外的运行时行为                                                     |
 | `authorization-matrix.api-spec.ts`        | auth-system + app-domain 的真实 HTTP                   | 其他 scope；测试里 MFA 恒已证明；测试客户端与真实端差异                             |
 | `data-scope-system-channel.drift.spec.ts` | 文件级登记                                             | 文件内新增 handler 自动获得豁免；已登录路径是否真的降级                             |
@@ -831,20 +831,20 @@ flowchart TD
 
 ### 最严重的 3 个架构根因
 
-1. **RC1 无单一 AuthContext**：realm / clientType / session / device 在 middleware、pre-auth guard、JWT validator、post-auth guard、handler、service 六层各自解析，默认值与失败模式不同。
-2. **RC2 默认值与兼容分支构成「默认不安全」开关面**：`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 默认 observe（仅生产启动闸兜底）、risk 只观察、CAP 无决策放行、MFA 三种跳过、device 策略跳过、`@Optional` provider 回落 AT 快照。
+1. **RC1 无单一 AuthContext**：旧账号隔离维度 / clientType / session / device 在 middleware、pre-auth guard、JWT validator、post-auth guard、handler、service 六层各自解析，默认值与失败模式不同。
+2. **RC2 默认值与兼容分支构成「默认不安全」开关面**：`旧准入强制开关` / `AUTH_CLIENT_ENFORCE` 默认 observe（仅生产启动闸兜底）、risk 只观察、CAP 无决策放行、MFA 三种跳过、device 策略跳过、`@Optional` provider 回落 AT 快照。
 3. **RC3 元数据覆盖靠豁免表 + 形态扫描**：`permission-coverage.registry.ts` 与 `data-scope-system-channel.registry.ts` 用自然语言理由换机械放行；扫描器只验证「有装饰器」，不验证「判定语义正确」。
 
 ### 最该先收口的 3 个判定点
 
 1. **`apps/server/libs/auth/src/modules/jwt/access-payload.validator.ts`**（`:120-243`）
-   —— 把它从「校验并返回 payload」升级为「构造唯一 `AuthContext`」；同时把 `AUTH_CLIENT_ENFORCE` / `AUTH_REALM_ENFORCE` 的默认值改为拒绝（保留显式 `shareToken` 作为唯一放宽通道）。
+   —— 把它从「校验并返回 payload」升级为「构造唯一 `AuthContext`」；同时把 `AUTH_CLIENT_ENFORCE` / `旧准入强制开关` 的默认值改为拒绝（保留显式 `shareToken` 作为唯一放宽通道）。
    这是所有 post-auth guard 的共同输入，收口收益最大。
 
-2. **`apps/server/libs/auth/src/modules/shared/shared.service.ts:46-119` + `apps/server/libs/auth/src/modules/client/client-context.ts:63-109`**（登录签发的 realm×client 绑定）
+2. **`apps/server/libs/auth/src/modules/shared/shared.service.ts:46-119` + `apps/server/libs/auth/src/modules/client/client-context.ts:63-109`**（登录签发的 旧账号隔离维度×client 绑定）
    —— 把「入口白名单」从 10+ 处 `assertEndpointClientAllowed` 移入策略表，在 `generateAuthTokens` 一次判定；
    删除 `observe` 分支与「未声明 → admin-web」的默认；`clientType` 一旦签发即权威，后续不得再用自报值覆盖。
-   这是「跨域登录只在日志里出现」的唯一修复点。
+   这是「跨端登录只在日志里出现」的唯一修复点。
 
 3. **`apps/server/libs/guards/src/guards/permission.guard.ts` + `roles.guard.ts` + `visitor.guard.ts` + `libs/system/src/menu/shared/menu.shared.service.ts`**（授权语义）
    —— 四类 root 判据（7 个落点）/ 七处 visitor / 两份 permission 派生合并为一个 `AuthorizationDecisionService`；
@@ -854,4 +854,4 @@ flowchart TD
 ### 建议的抽象边界（一句话）
 
 **`libs/auth` 产事实（AuthContext），`libs/guards` 只执行（声明式 metadata），`libs/identity` 产 membership，`libs/system/data-scope` 产数据权限，`apps/api` 只做组合与声明。**
-Controller 里不再出现任何 realm / client / permission 判断；guard 里不再出现任何 DB 读与 header 解析。
+Controller 里不再出现任何 旧账号隔离维度 / client / permission 判断；guard 里不再出现任何 DB 读与 header 解析。

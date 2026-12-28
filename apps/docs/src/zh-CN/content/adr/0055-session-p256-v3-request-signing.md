@@ -2,7 +2,7 @@
 
 > **状态：Accepted（Implementation Progress）**。用户已批准「四端整条签名流程（含未登录）」，并拍板 **B2**（设备级 `pk1-` + `v3-pre`，仅 admin / desktop 未登录签名；native 未登录保持 sign-free）、**MFA-pending 宽限必修**。Round12 实现在分支 `feat/round12-v3-full-flow` 已提交（`f73cfe67` 等；**未合并 / 未发布**）；**当时 `SIGN_V3_MODE` 默认 `off`、v2 仍是生产协议**——该状态已被下方 v3-only 注记取代。
 >
-> **后续取代（2026-12-21，Round14 收口）**：**请求签 v3-only 已落地** —— `SIGN_V3_MODE` 四态（off / observe / prefer / required）与 v2 / v1 请求验签已删除；`X-Sign-Version` 只接受 `3`；已认证走 v3（`sk1-`），未登录 admin / desktop 走 v3-pre（`pk1-`）；**MFA-pending 改为服务端状态判定 + `pk1-` v3-pre**（不再允许已认证 v2）；`/auth/mfa/*` 与 `/system/user/mfa/totp/*` 为 SignFree，session-key 的 challenge / register / status 为 SignFree + MFAFree；`signVersions` 固定 `{ accepted: [3], recommended: 3, required: true }`（无 `mode`）；`registration.reason` 新增 `mfa_pending`；**40129 保留为 reserved、不 emit**；响应签 v3-only（`resp-v3`）；`@walnut/sign-sdk` 只暴露 `/protocol` `/response`（`/request` 删除）；`auth.response-sign.runtime` catalog 1.5.0 只有 `errorShell` / `anonymous` / `signFree` / `extraPaths`。下文 `SIGN_V3_MODE` / `off` / `required` / v2 宽限等均为时点决策；当前以 [签名与加密体系](../shared/sign.md) 为准。
+> **后续取代（2026-12-21，Round14 收口）**：**请求签 v3-only 已落地** —— `SIGN_V3_MODE` 四态（off / observe / prefer / required）与 v2 / v1 请求验签已删除；`X-Sign-Version` 只接受 `3`；已认证走 v3（`sk1-`），未登录 admin / desktop 走 v3-pre（`pk1-`）；**MFA-pending 改为服务端状态判定 + `pk1-` v3-pre**（不再允许已认证 v2）；`/auth/mfa/*` 与 `/system/user/mfa/totp/*` 为 SignFree，session-key 的 challenge / register / status 为 SignFree + MFAFree；`signVersions` 固定 `{ accepted: [3], recommended: 3, required: true }`（无 `mode`）；`registration.reason` 新增 `mfa_pending`；**40129 保留为 reserved、不 emit**；响应签 v3-only（`resp-v3`）；`@walnut/sign-sdk` 只暴露 `/protocol` `/response`（`/request` 删除）；响应签的早期路径 / 策略扩展已由 [ADR-0061](./0061-response-signing-default-coverage.md) 取代。下文 `SIGN_V3_MODE` / `off` / `required` / v2 宽限等均为时点决策；当前以 [签名与加密体系](../shared/sign.md) 为准。
 >
 > **现行口径（2026-12-22 审计复核；v3-only 已随 v0.4.0 发布）**：本页正文是 **Round12（2026-12-20）时点快照**，只保留决策取舍；其中 `SIGN_V3_MODE` 四态、v2 / v1 验签、`required` 下 MFA-pending 的 v2 宽限、40129 回退、`resp-v3` 默认 `off` / `RESPONSE_SIGN_ENABLED` 开关、sign-sdk `/request` 子路径均已删除。现行请求签只认 `X-Sign-Version: 3`：已认证走 `sk1-` v3；未登录与 MFA-pending 的 admin / desktop 走 `pk1-` v3-pre（native 未登录 sign-free）；响应签唯一 `resp-v3`；`signVersions` 恒 `{ accepted: [3], recommended: 3, required: true }`。**现行唯一入口：[签名与加密体系](../shared/sign.md)**；下文凡与本节冲突处以本节为准。
 >
@@ -14,6 +14,7 @@
 
 **Date:** 2026-12-20
 **Status:** Accepted
+**Partially superseded by:** ADR-0061
 **Implementation Progress:** v3-only 已收口（无版本模式、无 v2 回退；40129 reserved；响应签 v3-only；MFA-pending 走 pk1 v3-pre）；Round12 的 review 7/7 修复、设备 SDK 三端收编与 sign-sdk `/protocol` `/response` 拆分仍有效；时点详情见顶部注记。
 
 ## Context
@@ -59,7 +60,7 @@ Round11 用户与 lead 追加确认：
 
 ### 4.4 接口（已落盘，不新增 DB 迁移）
 
-- **会话 key**：`POST /auth/session-key/{challenge,register,rotate}`、`DELETE /auth/session-key`、`GET /auth/session-key/status`。均为 `@AuthenticatedOnly` + 设备绑定（`resolveSignDeviceSource`），realm 接受 admin / app、四端可用；身份取 AT，设备取服务器解析（不信任 body / 头里的 userId / sid / deviceId）。`challenge` / `register` / `status` 为 SignFree（仍要求 AT + 设备绑定）；`rotate` / `revoke` 走正常签名链。`challenge` / `register` / `rotate` 挂每 handler 20 次 / 60s / IP 的限流桶。
+- **会话 key**：`POST /auth/session-key/{challenge,register,rotate}`、`DELETE /auth/session-key`、`GET /auth/session-key/status`。均为 `@AuthenticatedOnly` + 设备绑定（`resolveSignDeviceSource`），旧账号隔离维度 接受 admin / app、四端可用；身份取 AT，设备取服务器解析（不信任 body / 头里的 userId / sid / deviceId）。`challenge` / `register` / `status` 为 SignFree（仍要求 AT + 设备绑定）；`rotate` / `revoke` 走正常签名链。`challenge` / `register` / `rotate` 挂每 handler 20 次 / 60s / IP 的限流桶。
 - **pre-auth**：复用 `POST /security/sign/challenge` 与 `POST /security/sign/initial` 的可选 `preAuthKey` 字段（`kid` / `alg` / `publicKey` / `signature`），challenge 响应追加 `issuedAt`；不新增端点 / 头 / 表。
 - **状态**：会话记录增加 `sessionKeys`（`state` / `activeKid` / keys / retiring 等）；pre-auth 记录在 `SECURITY:SIGN:PREAUTH_KEY:<deviceId>`（30d）。当前没有独立 `pk1-` rotate 端点。
 
@@ -187,7 +188,7 @@ Round11 用户与 lead 追加确认：
 
 ## Alternatives considered
 
-- **继续加固 HMAC v2**：换算法 / 加盐 / 更多 HKDF 分域仍是双方共享，服务端静态材料仍可离线签；拒绝。
+- **继续加固 HMAC v2**：换算法 / 加盐 / 更多 HKDF 按端仍是双方共享，服务端静态材料仍可离线签；拒绝。
 - **用设备 RSA 直接签请求**：设备 RSA 是 RSA-OAEP 解密 / 包裹用途，不能签名；且它是约 30 天设备级密钥，不是每会话、不能随登出 / 撤销失效；拒绝。
 - **从 OPAQUE `exportKey` 派生会话密钥**：`exportKey` 在 OPAQUE 下跨登录稳定（其他登录方式每次随机），会得到长期 / 生命周期不一致的密钥，并把加密根与签名根耦合；拒绝，改为客户端独立生成每会话密钥。
 - **先做单端生产试点 / 只做 Web+Desktop**：用户已明确要求不做单端试点，按四端完整交付；拒绝。
@@ -207,13 +208,4 @@ Round11 用户与 lead 追加确认：
 
 ## Round12 第二批 ① 追记（响应签增强；2026-12-21，工作区 WIP）
 
-> **已被 Round14 收口取代**：`resp-v3` 已为唯一响应信封，客户端恒发 `X-Response-Sign-Version: 3` + `X-Nonce`（缺则由 runtime 补发）；`RESPONSE_SIGN_ENABLED`、响应签模式开关、`prefer`→`required` 灰度、Policy Center `v3:'off'` 默认均已删除；`auth.response-sign.runtime` catalog 1.5.0 仅保留 `errorShell` / `anonymous` / `signFree` / `extraPaths` 四个非模式扩展，任何字段都不能关闭或降级会话 v3 响应签。以下为 Round12 第二批时点记录；现行见 [签名与加密体系](../shared/sign.md) §1.3。
-
-> 本 ADR 的 v3 / v3-pre 决策不变。**响应签增强已实现但默认关闭**（服务端 `auth.response-sign.runtime.v3='off'`；四端 `*_RESPONSE_SIGN_V3_MODE='off'`）；**不是非对称响应签**，仍 HMAC。
-
-- **`resp-v3`**：`X-Response-Sign-Version: 3`（accept 请求头）协商；`X-Response-Sign: v3.<e-epoch>.<hmac>`；raw 在既有 `resp-v2` 字段（request nonce / status / bodyHash）之外**新增 METHOD + 归一化业务 path**（仍不绑 query；不 URL 解码；`kid` 仍 `e<epoch>` 不是 `sk1-` / `pk1-`）；`kResp` 公式与 `v2` 完全不动，旧端零变化。
-- **错误壳**：仅 accept-v3 + 已验证上下文（Sign 守卫通过后写入 `walnutSignV2`）+ `policy.errorShell` + **4xxxx 安全壳**（`data===null` / 整数 4xxxx / `msg` string / 无 `_devMsg`·stack·trace）；5xxxx / 不安全壳 / 非 2xx / 匿名 / sign-free 错误壳不签。客户端错误壳 verify-if-present（缺头走原流程；带头验不过 40099 且先于 `resolveCodePolicy` / replay）。
-- **设备绑定（R4）**：`kRespDevice`（`walnut-reqsign-v2:anon:resp:<epoch>`，aesKey 域）+ 匿名 single-factor / v3-pre 匿名白名单 + sign-free（refresh / signout）白名单；仅成功响应；`prefer` 有头才验、`required` 缺头 fail-closed。**设备级、非用户级、不是加密、不替代请求签**（sign-free 请求仍无认证）。
-- **Policy Center**：新增安全族 `auth.response-sign.runtime`（enforce-only、可编辑、只追加 `extraPaths`、不删共享白名单；目录 `1.4.0` + 数组 `itemPattern`）；15s 内存 TTL + 单飞 + 读失败 baseline；仅 accept-v3 才读；`RESPONSE_SIGN_ENABLED` 仍为唯一 env kill switch；`RESPONSE_SIGN_EXTRA_PATHS` 保留一个版本。
-- **默认 / 灰度**：服务端 policy `off`、四端模式 `off`；灰度顺序 policy `prefer` → 端 `prefer` → 端 `required`；回滚反向。`prefer` 不防 accept 头被剥离（退回 v2 现状）；`required` 才关闭降级。
-- **边界 / 未验**：不以「有错误壳签 / 设备签」宣称响应能防主动中间人（错误壳 best-effort；匿名 / sign-free 仅设备级）；无真实四端 v3 响应签 E2E；R4 匿名仅单测、R4 无 v3-pre 真实 HTTP 成功用例；错误壳安全壳签 v3 无 production/stage 真实 HTTP（集成环境为 development，只验 `_devMsg` 安全闸）；Policy Center 变更传播 / 回滚演练仅单测。完整细节见 [签名与加密体系 §10](../shared/sign.md) 与 `response-sign-v3-report.md`。
+> **时点内容已由 [ADR-0061](./0061-response-signing-default-coverage.md) 取代**：早期响应签增强的路径 / 策略规则已删除；现行默认覆盖规则见 [签名与加密体系](../shared/sign.md) §1.3 与 ADR-0061。本 ADR 的 v3 / v3-pre 请求签决策不变；响应签不是加密或授权边界。

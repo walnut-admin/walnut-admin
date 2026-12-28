@@ -7,7 +7,7 @@ owner: auth
 
 > **定位**：一次完整登录从打开应用到首页的真实步骤、三套端各自的页面与分支、以及每一步的真实影像。
 > **读者**：前端 / 测试 / 评审。
-> **权威边界**：本页是流程与证据索引；协议细节看 [签名与加密体系](/content/shared/sign)、[OPAQUE 认证](/content/shared/opaque)、[登录与账号域](/content/backend/permissions/login-account)。影像来自真实栈（Playwright / Electron / WeChat DevTools / Android AVD），来源与时间见每张图下的说明。
+> **权威边界**：本页是流程与证据索引；协议细节看 [签名与加密体系](/content/shared/sign)、[OPAQUE 认证](/content/shared/opaque)、[登录与账号](/content/backend/permissions/login-account)。影像来自真实栈（Playwright / Electron / WeChat DevTools / Android AVD），来源与时间见每张图下的说明。
 
 ## 主流程一图
 
@@ -37,16 +37,16 @@ flowchart TD
 
 ## 端到端步骤（共用语义）
 
-| #   | 步骤                                                       | 成功态                                                                 | 关键失败分支                                                                                             |
-| --- | ---------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| 1   | 设备 bootstrap：`device/initial` + 签名握手 + capabilities | 设备 ID 落 cookie / storage，能力探测完成                              | `40667` 风控 fail-close；`40011/40012` 换钥重签；`42900` 限流                                            |
-| 2   | 打开登录页                                                 | 登录表单可见；若带一次性原因（40102 等）显示 banner                    | `40102` → banner（见 [关键交互](/content/flows/auth-interactions#session-end)）                          |
-| 3   | 选择登录方式                                               | OPAQUE 密码 / 邮箱·手机 OTP / OAuth / QR 跨端 / Desktop loopback       | `40103` 口令错、`40104` 账号禁用、`40107` OAuth 失败、`40108` 注册关闭、`40137` realm 冲突、`42901` 频控 |
-| 4   | CAP（风控要求时）                                          | Web：交互 `cap-widget`；native：静默自动求解后重放                     | `40116` 弹窗；`40111` → `/not-allowed?type=capjsTokenInvalid`；`40117` 刷新失败（Web 回退交互 CAP）      |
-| 5   | MFA                                                        | Web `/mfa-verified` 选方式并验证；native MFA 页 / 步骤；通过后进入应用 | `40114` 未完成 → MFA 页；`40115` 验证失败页内可重试；`40118` 账号锁定 → `/lock` / 锁定页                 |
-| 6   | 会话建立 + 首页                                            | AT / RT + 设备信任；首页 + 侧边栏（菜单来自真实 `/auth/permissions`）  | `40109`（重复认证）→ 登录页原因；`40102 + deviceBanned` → 设备页                                         |
-| 7   | 后续请求 / 续期                                            | `40101` / `40120` → **silent refresh** → 重放原请求，用户无感          | `40102 + revokeReason` → 登录页原因 banner / 设备页；`40122` 保留会话 inline                             |
-| 8   | 登出 / 重登                                                | 清态 → 登录页；重登成功回首页                                          | `40110` 无生产 throw；signout 失败静默                                                                   |
+| #   | 步骤                                                       | 成功态                                                                 | 关键失败分支                                                                                        |
+| --- | ---------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 1   | 设备 bootstrap：`device/initial` + 签名握手 + capabilities | 设备 ID 落 cookie / storage，能力探测完成                              | `40667` 风控 fail-close；`40011/40012` 换钥重签；`42900` 限流                                       |
+| 2   | 打开登录页                                                 | 登录表单可见；若带一次性原因（40102 等）显示 banner                    | `40102` → banner（见 [关键交互](/content/flows/auth-interactions#session-end)）                     |
+| 3   | 选择登录方式                                               | OPAQUE 密码 / 邮箱·手机 OTP / OAuth / QR 跨端 / Desktop loopback       | `40103` 口令错、`40104` 账号禁用、`40107` OAuth 失败、`40108` 注册关闭、`42901` 频控                |
+| 4   | CAP（风控要求时）                                          | Web：交互 `cap-widget`；native：静默自动求解后重放                     | `40116` 弹窗；`40111` → `/not-allowed?type=capjsTokenInvalid`；`40117` 刷新失败（Web 回退交互 CAP） |
+| 5   | MFA                                                        | Web `/mfa-verified` 选方式并验证；native MFA 页 / 步骤；通过后进入应用 | `40114` 未完成 → MFA 页；`40115` 验证失败页内可重试；`40118` 账号锁定 → `/lock` / 锁定页            |
+| 6   | 会话建立 + 首页                                            | AT / RT + 设备信任；首页 + 侧边栏（菜单来自真实 `/auth/permissions`）  | `40109`（重复认证）→ 登录页原因；`40102 + deviceBanned` → 设备页                                    |
+| 7   | 后续请求 / 续期                                            | `40101` / `40120` → **silent refresh** → 重放原请求，用户无感          | `40102 + revokeReason` → 登录页原因 banner / 设备页；`40122` 保留会话 inline                        |
+| 8   | 登出 / 重登                                                | 清态 → 登录页；重登成功回首页                                          | `40110` 无生产 throw；signout 失败静默                                                              |
 
 > **MFA 首次绑定**：登录后引导绑定 TOTP（`journey/mfa-totp-bind.spec.ts` J5–J10 有真 Web E2E）；登录影像使用已绑 TOTP 的测试账号，登录时走真实 `/mfa-verified` 步骤。
 > **v3-only 真端**：请求签只认 v3（`sk1-` 会话）/ v3-pre（`pk1-` 未登录与 MFA-pending），响应签只认 `X-Response-Sign: v3.…`；无 `SIGN_V3_MODE`、无 v2 回退，`40129` 仅保留枚举、不产生。登录 + MFA 的 v3 真端复验与 `40125` / `40126` / `40113` / `40112` 自愈网络证据见 [影像归档 · 后续⑧](/content/errors/evidence#web-v3)。
@@ -68,7 +68,7 @@ flowchart TD
 | 本机桌面端登录入口 | ![Web 桌面端登录入口](/media/round13/web-desktop/flows/desktop-login/01-entry.png)     | 后续③：真实开启 `app.auth.deviceLogin=1` → 「使用本机桌面端登录」按钮           |
 | 本机桌面端等待确认 | ![Web 桌面端登录等待态](/media/round13/web-desktop/flows/desktop-login/02-waiting.png) | 后续③：真实 create intent → 深链唤起 + matchCode / 倒计时等待                   |
 
-> **登录入口说明**：前 3 张是后续① 的真实 `/auth` 入口截图（`source: real`，`round13-media-expansion-web`；QR 能力未启用，只有 账号 / 短信 / 邮箱 3 tab，`capture-log` 记 `qr-tab-absent`）。后续③ 用真实 Policy Center 开关临时启用 `app.auth.qrcode` / `app.auth.deviceLogin`，补齐扫码 tab、二维码、桌面端一键登录入口与等待态（`round13-media-final-web`，采后恢复原值），并采齐 `40050–40066` inline 错误态（见 [影像归档 · 后续③](/content/errors/evidence#web-final)）。OAuth 第三方登录按钮仅见入口，未采成功回调。`40104/40105/40106/40107/40108/40122/40128/40131–40137/40300/40400/40401/40609/40610/40667/42901/50000–50302/40000–40003/40099` 共 32 个 Web toast 码的**注入响应**代表截图见 [影像归档 · Web 扩覆盖](/content/errors/evidence#web-expansion)。
+> **登录入口说明**：前 3 张是后续① 的真实 `/auth` 入口截图（`source: real`，`round13-media-expansion-web`；QR 能力未启用，只有 账号 / 短信 / 邮箱 3 tab，`capture-log` 记 `qr-tab-absent`）。后续③ 用真实 Policy Center 开关临时启用 `app.auth.qrcode` / `app.auth.deviceLogin`，补齐扫码 tab、二维码、桌面端一键登录入口与等待态（`round13-media-final-web`，采后恢复原值），并采齐 `40050–40066` inline 错误态（见 [影像归档 · 后续③](/content/errors/evidence#web-final)）。OAuth 第三方登录按钮仅见入口，未采成功回调。`40104/40105/40106/40107/40108/40122/40128/40131–40135/40300/40400/40401/40609/40610/40667/42901/50000–50302/40000–40003/40099` 共 30 个 Web toast 码的**注入响应**代表截图见 [影像归档 · Web 扩覆盖](/content/errors/evidence#web-expansion)。
 
 **QR / 设备一键登录错误态（后续③）**：
 
@@ -127,7 +127,7 @@ flowchart TD
 | 登录后首页                  | [03-home-after-otp-login](/media/round13/web-desktop/flows/otp-login/03-home-after-otp-login.png) |
 
 - 采集口径：WebAuthn 的 options/verify 与 PG 落库真实，认证器为 Chrome CDP 虚拟认证器；OTP 验证码从测试库 Redis 读入内存，截图与 capture-log 不含码；`app.auth.qrcode` 真实 PATCH 开启并在 finally 恢复（确认端登录可能使根协议客户端会话失效，实测用新 root 会话兜底恢复成功）。
-- 未采（如实）：OAuth 成功回调（需真实外部 provider 账号与可达回调）、OTP 自动注册（app realm 新用户，需 `newUserSignup=1` 的 miniapp/mobile 入口）、Desktop loopback 真握手 / Electron 原生确认框 —— 见 [未采集清单](/content/errors/evidence#gaps)。**忘记密码 → OPAQUE 重置**已由后续⑦补齐（见下）。
+- 未采（如实）：OAuth 成功回调（需真实外部 provider 账号与可达回调）、OTP 自动注册（新用户，需 `newUserSignup=1` 的 miniapp/mobile 入口）、Desktop loopback 真握手 / Electron 原生确认框 —— 见 [未采集清单](/content/errors/evidence#gaps)。**忘记密码 → OPAQUE 重置**已由后续⑦补齐（见下）。
 
 ### 后续⑦ 忘记密码完整重置 + F5 去 stub 真实 socket 重采 {#web-auth2-flows}
 
@@ -201,19 +201,19 @@ flowchart TD
 
 ## 分支 → 错误码对照
 
-| 分支                             | 错误码                                                    | 三套端表现（默认）                                                               |
-| -------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| 口令错误                         | `40103`                                                   | Web toast（[截图](/content/errors/evidence#web)）；native 登录页 inline          |
-| 账号禁用 / 注册关闭 / realm 冲突 | `40104` / `40108` / `40137`                               | Web toast；native inline                                                         |
-| OAuth 失败                       | `40107`                                                   | 仅 Web 登录页提示                                                                |
-| CAP 触发 / 失效                  | `40116` / `40111` / `40117`                               | Web 弹窗 / `/not-allowed?type=capjsTokenInvalid` / 回退 CAP；native 静默自动求解 |
-| MFA                              | `40114` / `40115` / `40118`                               | MFA 页 / 页内重试 / 锁定页                                                       |
-| 登录意图（QR / 设备）            | `40050–40066`                                             | QR 发起端 / 确认页、设备一键登录页内 inline；`40109` 另有退出会话出口            |
-| 会话终态                         | `40102` + `revokeReason`；`40109/40121/40123/40124/40127` | 登录页 banner；`deviceBanned` → 设备页；`rotate` / `rotation_in_progress` 不展示 |
-| 设备封禁 / 锁定                  | `40607` / `40606`                                         | 设备页（见 [设备禁用流程](/content/flows/device-banned)）                        |
-| 请求参数 / 服务端                | `40000–40003` / `5xx`                                     | Web toast；native inline                                                         |
+| 分支                  | 错误码                                                    | 三套端表现（默认）                                                               |
+| --------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| 口令错误              | `40103`                                                   | Web toast（[截图](/content/errors/evidence#web)）；native 登录页 inline          |
+| 账号禁用 / 注册关闭   | `40104` / `40108`                                         | Web toast；native inline                                                         |
+| OAuth 失败            | `40107`                                                   | 仅 Web 登录页提示                                                                |
+| CAP 触发 / 失效       | `40116` / `40111` / `40117`                               | Web 弹窗 / `/not-allowed?type=capjsTokenInvalid` / 回退 CAP；native 静默自动求解 |
+| MFA                   | `40114` / `40115` / `40118`                               | MFA 页 / 页内重试 / 锁定页                                                       |
+| 登录意图（QR / 设备） | `40050–40066`                                             | QR 发起端 / 确认页、设备一键登录页内 inline；`40109` 另有退出会话出口            |
+| 会话终态              | `40102` + `revokeReason`；`40109/40121/40123/40124/40127` | 登录页 banner；`deviceBanned` → 设备页；`rotate` / `rotation_in_progress` 不展示 |
+| 设备封禁 / 锁定       | `40607` / `40606`                                         | 设备页（见 [设备禁用流程](/content/flows/device-banned)）                        |
+| 请求参数 / 服务端     | `40000–40003` / `5xx`                                     | Web toast；native inline                                                         |
 
-完整 90 码见 [错误码 × 三套端矩阵](/content/errors/matrix)；证据与未采集见 [错误码影像归档](/content/errors/evidence)。
+完整码表见 [错误码 × 三套端矩阵](/content/errors/matrix)；证据与未采集见 [错误码影像归档](/content/errors/evidence)。
 
 ## 相关
 

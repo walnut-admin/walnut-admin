@@ -36,7 +36,7 @@ ADR-0013 已定下「桶是否有必要由有没有真实消费者决定；`expo
 
 - **立即把 `@walnut/contract` 改成 subpath-only，删 root barrel 与 `exports["."]`。** 否。实测 Vite 产物不变、server 常驻加载只差 2 个模块、类型图与安全边界不变；换来 678 个文件与 +386 条 import 的 diff 及全仓回归。收益不足，保留为有触发条件的后续选项。
 - **全仓禁止 root barrel（所有包只留子路径）。** 否。纯类型包（`api-types`）与 SDK 公共 API 的根入口是真实消费面（`api-types` 122 文件、SDK root 数十条）；tree-shaking 前提满足时 root 没有生产产物的代价；一刀切只会制造 811 条 contract 加数十条 SDK 的机械改动。
-- **把 `@walnut/api-types` 拆成按域子路径。** 否。它是零运行时；schema 单文件、别名共享 `components`，拆入口不缩小类型图，只增加生成物与入口同步成本；且 123 条 type-only 静态引用已被 `verbatimModuleSyntax` 守住。
+- **把 `@walnut/api-types` 拆成按领域子路径。** 否。它是零运行时；schema 单文件、别名共享 `components`，拆入口不缩小类型图，只增加生成物与入口同步成本；且 123 条 type-only 静态引用已被 `verbatimModuleSyntax` 守住。
 - **把 subpath-only 当安全措施。** 否。exports 通配与同进程第一方代码让「导入面」不构成隔离；真正可控的是 API 鉴权与边界校验。按安全收益论证迁移会误导成本判断。
 - **SDK 也只允许子路径。** 否。root 是 SDK 的公开 API 面（`sign-sdk` / `crypto-sdk` / `auth-sdk` 等），导入量集中在 root；平台实现走子路径即可。若未来 root 混入 Node-only / 平台专属实现再收紧。
 - **保持 ADR-0013 原文不动、不单独立规范。** 否。0013 的「真实消费者」判据仍成立，但无法回答 tree-shaking、Node 加载、类型图、安全边界四个不同问题，也没有给出「必须 subpath」的类别与迁移成本；本 ADR 承接 0013 并补齐这些判据。

@@ -34,35 +34,18 @@ PostgreSQL 与 Redis 7+。**单节点 PG 即完整 ACID**，事务不再对部�
 pnpm migration:run     # 结构演进只经显式命令；回滚对应 migration:revert
 ```
 
-### 回滚（`migration:revert`）不会清 Redis 会话键 —— 必须手工收口
+### 回滚边界（`migration:revert`）——旧结构不可恢复
 
-PG 与 Redis 没有跨存储事务，**迁移 DOWN 只动 PG**。典型面：`1793450000000-MultiClientRtUnique`
-的 DOWN 会把同设备多端现役 RT 行收敛成一行（其余置 `revoked=true`、reason=`versionUpgrade`）
-并重建 `(user_id, device_id)` 两列唯一索引；但 `AUTH:SESSIONS:<userId>:<deviceId>:<sid>` 会话键
-仍在 Redis 里，直到各自的 RT TTL 到期。
+最终迁移链只描述最终结构，不再包含恢复旧账号隔离结构或旧策略列的 DOWN 路径。已部署旧库不能通过
+`migration:revert` 回到旧结构，必须按 [ADR 0060](../adr/0060-unified-permission-model-migration-boundaries.md)
+备份后重建导入；`migration:revert` 只用于最终链内已声明可逆的结构变更。
 
-后果与处置：
-
-- 被 DOWN 撤销的 RT 行：下次 refresh 立即 40102（行级撤销），**刷新链不会复活**；
-- 同一批用户的旧 AT：`JwtAccessTokenStrategy` 只查会话键是否存在 —— **键还在就继续有效**，
-  最长到会话 TTL。这就是回滚后必须补的那一刀。
-- 补刀方式（任选，**不要 `FLUSHDB` / `FLUSHALL`**）：对受影响用户在管理端执行「全端登出」/
-  按会话踢下线（走 `revokeSession`，同时删键并发 `AUTH_SESSION_REVOKED` 断开 socket）；
-  或按 `AUTH:SESSIONS:<userId>:*` 前缀 `SCAN` + `UNLINK`（与集成测试清理同口径）。
-- 回滚窗口内避免并发登录：DOWN 的收敛 UPDATE 会与「登录 INSERT 新现役行」在行上竞争；即使撞上，
-  落库层仍有 `(user_id, device_id) WHERE revoked=false` 唯一索引兜底（23505 → 受控 40109），
-  不会出现两列维度的双现役行。
-
-`1793460000000-AuthSchemaDedup` 的 DOWN 只动结构，不改会话数据：恢复 `auth_client_policy.realm`
-（按 `client_type` 回填：`admin-web` / `admin-desktop` → `admin`，其余 → `app`）与
-`idx_sys_user_realm` / `idx_sys_role_realm` / `idx_rt_session` 三个索引，并删除 7 个
-`realm` / `client_type` CHECK。**RT JWT 的 `realm` / `ct` 收敛是纯代码变更**，不在迁移里：
-DOWN 后新签发的 RT 会重新带多 claim，而校验方（`refresh.strategy`）始终只取 `sid` / `jti`，
-旧 RT 与新 RT 双向可验签，无需清 Redis 会话键、也无需重新登录。
-
-回滚这一条前先确认没有脏值依赖：`179346` 的 UP 会把五张表里不在值域内的 `realm` /
-`client_type` 归一为 `admin` / `admin-web`（当前设计应无脏值）。归一后的值不会被 DOWN 还原 ——
-回滚只恢复结构，不恢复被清理的脏字符串。
+迁移 **DOWN 只动 PG、不会清 Redis 会话键**：PG 与 Redis 没有跨存储事务。若回退了影响会话行的结构变更，
+旧会话键 `AUTH:SESSIONS:<userId>:<deviceId>:<sid>` 仍可能在 Redis 中，直到 RT TTL 到期；同一批用户的
+旧 AT 也可能在最长会话 TTL 内继续有效。处置方式（任选，**禁止 `FLUSHDB` / `FLUSHALL`**）：在管理端对
+受影响用户执行「全端登出」/ 按会话踢下线（`revokeSession`，同时删键并 `AUTH_SESSION_REVOKED` 断开
+socket），或按 `AUTH:SESSIONS:<userId>:*` 前缀 `SCAN` + `UNLINK`。回滚前先备份；回滚不恢复已删除的
+旧结构、迁移历史或业务数据，也不承诺恢复旧口令格式。
 
 ## 初始化数据（seed）
 

@@ -115,7 +115,7 @@ SEED_ADMIN_PASSWORD="$VERIFY_ADMIN_PASSWORD" pnpm walnut db:seed:pg \
 
 - seed 提供 `admin` / `visitor` 两个演示账号**档案**（无口令凭证）与内置角色（`root` / `developer` / `admin` / `visitor` 等）；`--admin <userName> --password`（或 `SEED_ADMIN_PASSWORD`）会对已存在账号跑真实 OPAQUE 注册并自验。
 - 需要 `developer` 账号时：先以 `admin` 登录管理端，在用户管理里创建 `developer` 并分配内置 `developer` 角色，再跑 `db:seed:pg --admin developer` 给它建口令身份（CLI 只给已存在账号建凭证，不创建用户）。
-- 需要 app realm 普通账号时：用小程序的 OTP 注册流程新建（从隔离 Redis 读码），或管理端创建后走 OTP 登录。权限矩阵以 `apps/server/db/seed/README.md` 为准。
+- 需要普通账号时：用小程序的 OTP 注册流程新建（从隔离 Redis 读码），或管理端创建后走 OTP 登录。权限矩阵以 `apps/server/db/seed/README.md` 为准。
 
 ### 4. 启动隔离后端
 
@@ -302,7 +302,7 @@ try { await c.query(`DROP DATABASE IF EXISTS "${name.replaceAll("\"", "\"\"")}" 
 - `test:weapp` 在当前提交上的**全量** DevTools 读数未复核；已做的是 strict 负对照（缺 dist / 缺真实链路开关时非零退出）。
 - **mobile AVD runner**：已首跑 6/6（AVD，非真机）；GitHub-hosted nightly 未触发，runner 仍依赖本机 / 自托管环境；**miniapp DevTools 的 nightly 自托管 job** 未落地。
 - **GitHub-hosted nightly**：`e2e.yml` 的定时 / 手动触发尚未在 GitHub 上实跑；本地已首跑 `integration` 全量（165/165 files、1445 passed / 1 skipped、约 18m21s；60min job 余量约 3.2×），Web E2E 按各 project 单独跑。首次真实夜间 run 的时长 / artifact 仍待观测。
-- 错误码 / 流程影像：已归档三套端真实运行时影像；**Web 68/68 个 UI 生产码 docs 内嵌**，Desktop 逐码直采 0，miniapp 真采 6 码、mobile 5 码（UI 各缺 61；as-of `2026-12-22` / `eaf043240`），见 [四端证据缺口](/content/errors/evidence-native)。覆盖、来源与未采集条目（视频、OAuth 成功回调、OTP 自动注册、Desktop loopback 真握手 / Electron 原生确认框、native `40114`、mobile `40119` 等，以清单为准）见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，保持「未验」。
+- 错误码 / 流程影像：已归档三套端真实运行时影像；**Web 66/66 个 UI 生产码 docs 内嵌**，Desktop 逐码直采 0，miniapp 真采 6 码、mobile 5 码（UI 各缺 59；as-of `2026-12-27`），见 [四端证据缺口](/content/errors/evidence-native)。覆盖、来源与未采集条目（视频、OAuth 成功回调、OTP 自动注册、Desktop loopback 真握手 / Electron 原生确认框、native `40114`、mobile `40119` 等，以清单为准）见 [影像归档 · 未采集清单](/content/errors/evidence#gaps)，保持「未验」。
 - 低版本基础库 / 旧 Android WebView 兼容性：未系统验证。
 
 ## 相关
