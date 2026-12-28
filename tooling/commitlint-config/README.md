@@ -48,6 +48,6 @@ export default {
 - **`git revert` 自动生成的信息不满足格式**（`Revert "…"` 没有 `type(scope):`）。按 `index.ts` 的
   注释处理：用 `--no-verify` 放行，或把它改写成 `revert(<scope>): …` 再提交。
 - 本包由 **commitlint 自己的 TS loader 加载**（不是 Node 原生类型剥离），所以 tsconfig 用
-  `base.json` 预设，`types:check` 是真正的 `tsc --noEmit`。
+  `base.json` 预设，`types:check` 是真正的 `tsrs --noEmit --pretty`。
 - 本包没有测试：规则是声明式的，唯一的行为判据就是 `pnpm exec commitlint --edit <文件>`
   （lefthook 的 `commit-msg` 与每次真实提交都在跑它）。

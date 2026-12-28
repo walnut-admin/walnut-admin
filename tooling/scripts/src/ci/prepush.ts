@@ -127,11 +127,12 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
   },
   {
     id: 'lint:oxlint',
-    label: 'oxlint 快速检查（correctness 兜底）',
-    // 不经 turbo：oxlint 在根跑一次（命令表 `exec oxlint --quiet`），改 `.oxlintrc.json` 立刻生效。
-    // 实测2164 文件 / 111ms，整段含 pnpm 启动 0.3s —— 全表最便宜的一段。
+    label: 'oxlint 快速检查（correctness 兜底 + server 类型感知）',
+    // 不经 turbo：oxlint 在根跑一次（命令表 `exec oxlint`），改 `oxlint.config.ts` 立刻生效。
+    // 类型感知走 tsrs 后端（server 的 19 条规则从 ESLint 移入）；不带 `--quiet` 保留
+    // no-unsafe-* 警告的可见性且不判红。口径与实测见 ADR 0031 Decision 2。
     argv: ['lint:oxlint'],
-    why: 'oxlint 双轨期的 correctness 兜底（约 0.1s）：Vue 模板、本地规则、类型感知分层仍归 ESLint，但「明显写错」的第一道快速通道不能只在 CI 里跑 —— 推送前 0.3s 就能拿到结论，没必要等 CI 的 `Lint (affected)`。',
+    why: 'oxlint 双轨期的 correctness 兜底 + server 类型感知（约 3.4s）：Vue 模板、本地规则、nest 分层禁令仍归 ESLint，但「明显写错」与 server 的类型感知 lint 不能只在 CI 里跑 —— 推送前几秒就能拿到结论，没必要等 CI 的 `Lint (affected)`。',
   },
   {
     id: 'format',
@@ -144,7 +145,7 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     label: '类型检查（不排任何包）',
     argv: ['exec', 'turbo', 'run', 'types:check'],
     lane: TURBO_LANE,
-    why: '最重的一段。它必须**不排包**地跑 —— 排包会让「被改动的包依赖的包」漏检。',
+    why: '最重的一段。它必须**不排包**地跑 —— 排包会让「被改动的包依赖的包」漏检。server 的 types:check 自 2026-12-28 起是 `oxlint --type-check`（同时跑类型感知 lint，tsrs 后端）；Vue 包仍 vue-tsc，其余 tsrs。',
   },
   {
     id: 'types-root',
