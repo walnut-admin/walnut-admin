@@ -11,7 +11,12 @@ import {
   WalnutAdminExceptionSessionAbsoluteExpired,
 } from '@walnut-server/exceptions/business/auth'
 import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
-import { createDefaultClientPolicy, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { WALNUT_ADMIN_AT_ROLE_FLAGS } from '@walnut-server/token'
+import {
+  ClientType,
+  createDefaultClientPolicy,
+  WalnutAdminConstAppResponseCode,
+} from '@walnut/contract'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthPolicyService } from '../../../admission/auth-policy.service'
 import { digestLogIdentifier } from '../../../shared/log-privacy'
@@ -51,7 +56,6 @@ function row(patch: Partial<AuthRefreshTokenEntity> = {}): AuthRefreshTokenEntit
     revokeReason: null,
     sessionId: SESSION_UUID,
     clientType: 'admin-web',
-    realm: 'admin',
     absoluteExpiresAt: null,
     createdAt: new Date(),
     ...patch,
@@ -67,10 +71,14 @@ function makeService(
     policyStatus?: boolean
     policyReadFailed?: boolean
     policyRequireCap?: boolean
+    policyRequireMfa?: boolean
+    policyRequireMfaSetup?: boolean
+    /** token payload 携带的角色 require_mfa 事实（缺省 false） */
+    roleRequiresMfa?: boolean
     activeRows?: AuthRefreshTokenEntity[]
     metrics?: AuthMetricsService
-    /** undefined = 默认与 record 的 realm/clientType 匹配；null = 会话键缺失 */
-    sessionRecord?: { realm?: string; clientType?: string } | null
+    /** undefined = 默认与 record 的 clientType 匹配；null = 会话键缺失 */
+    sessionRecord?: { clientType?: string } | null
     /** Redis 读失败（探测三态里的 error） */
     sessionReadError?: boolean
   } = {},
@@ -135,7 +143,6 @@ function makeService(
         return options.sessionRecord
       }
       return {
-        realm: options.record?.realm ?? 'admin',
         clientType: options.record?.clientType ?? 'admin-web',
         authSessionKeyHash: Buffer.alloc(0),
       }
@@ -148,7 +155,6 @@ function makeService(
         return options.sessionRecord
       }
       return {
-        realm: options.record?.realm ?? 'admin',
         clientType: options.record?.clientType ?? 'admin-web',
         authSessionKeyHash: Buffer.alloc(0),
       }
@@ -162,8 +168,11 @@ function makeService(
     },
     resolveWithMeta: async () => ({
       policy: {
+        ...createDefaultClientPolicy(options.record?.clientType ?? ClientType.ADMIN_WEB),
         status: options.policyStatus ?? true,
         requireCap: options.policyRequireCap ?? false,
+        requireMfa: options.policyRequireMfa ?? false,
+        requireMfaSetup: options.policyRequireMfaSetup ?? false,
       },
       readFailed: options.policyReadFailed ?? false,
       source: 'default' as const,
@@ -171,20 +180,31 @@ function makeService(
     }),
     resolveAbsoluteTtlSeconds: async () => 3600,
   }
+  const accessTokenPayloads: Array<Record<string, unknown>> = []
   const tokenService = {
     generateJTI: async () => 'jti-new',
     generateJwtRefreshToken: async () => 'rt',
     getRefreshTokenExpireSeconds: () => 3600,
-    getJwtAccessTokenPayload: async () => ({
-      roleIds: [],
-      roleNames: [],
-      roleMode: 'single',
-      currentRole: 'root',
-      currentRoleName: 'root',
-      mfaSetup: false,
-      realm: options.record?.realm ?? 'admin',
-    }),
-    generateJwtAccessToken: async () => 'new-at',
+    getJwtAccessTokenPayload: async () => {
+      const payload = {
+        roleIds: [],
+        roleNames: [],
+        roleMode: 'single' as const,
+        currentRole: 'root',
+        currentRoleName: 'root',
+        mfaSetup: false,
+      }
+      Object.defineProperty(payload, WALNUT_ADMIN_AT_ROLE_FLAGS, {
+        value: { requiresMfa: options.roleRequiresMfa === true, hasSuper: false },
+        enumerable: true,
+        configurable: true,
+      })
+      return payload
+    },
+    generateJwtAccessToken: async (payload: Record<string, unknown>) => {
+      accessTokenPayloads.push(payload)
+      return 'new-at'
+    },
   }
   const sysUserSharedService = {
     getUserWithPopulatedRoles: async (user: unknown) => user,
@@ -204,7 +224,7 @@ function makeService(
     { getVersion: async () => 0, setLiveSnapshot: async () => undefined } as never,
     clientPolicyService as never,
     { emit: (...args: unknown[]) => emits.push(args) } as never,
-    new AuthPolicyService(),
+    new AuthPolicyService(undefined, clientPolicyService as never),
     options.metrics,
   )
 
@@ -217,6 +237,7 @@ function makeService(
     creates,
     emits,
     calls,
+    accessTokenPayloads,
   }
 }
 
@@ -410,36 +431,41 @@ describe('authRefreshSharedService.getNewAccessToken：跨端混用 / 绝对上�
   })
 })
 
-/**
- * K7a：realm 权威是账号，但载体矩阵仍要成立（`CLIENT_PROFILES[ct].allowedRealms`）。
- * 不再有 derivedRealm 推导；非法组合一律 40121 且不轮换。
- */
-describe('authRefreshSharedService.getNewAccessToken：行 (realm, clientType) 载体矩阵', () => {
-  it('未知 clientType（旧 admin-mobile）行 → 40121，不轮换', async () => {
-    const { service, saves, creates } = makeService({
-      record: row({ realm: 'app', clientType: 'admin-mobile' as never }),
+describe('authRefreshSharedService.getNewAccessToken：mfaSetupRequired 与角色 require_mfa 同口径', () => {
+  it('角色 require_mfa=true、端策略 false → 刷新后的 AT 仍 mfaSetupRequired=true', async () => {
+    const { service, accessTokenPayloads } = makeService({
+      record: row(),
+      roleRequiresMfa: true,
+      policyRequireMfa: false,
+      policyRequireMfaSetup: false,
     })
 
-    try {
-      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
-      throw new Error('expected throw')
-    } catch (error) {
-      expect(error).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
-      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
-    }
+    await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
 
-    expect(saves).toEqual([])
-    expect(creates).toEqual([])
+    expect(accessTokenPayloads.at(-1)?.mfaSetupRequired).toBe(true)
   })
 
-  it('合法组合：admin-web + admin / miniapp + app / admin + miniapp / admin + mobile-app → 轮换成功', async () => {
-    for (const record of [
-      row({ realm: 'admin', clientType: 'admin-web' }),
-      row({ realm: 'app', clientType: 'miniapp' }),
-      row({ realm: 'admin', clientType: 'miniapp' }),
-      row({ realm: 'admin', clientType: 'mobile-app' }),
-    ]) {
-      const { service, saves, creates } = makeService({ record })
+  it('角色与端策略均不要求 MFA → 刷新后的 AT mfaSetupRequired=false', async () => {
+    const { service, accessTokenPayloads } = makeService({
+      record: row(),
+      roleRequiresMfa: false,
+      policyRequireMfa: false,
+      policyRequireMfaSetup: false,
+    })
+
+    await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
+
+    expect(accessTokenPayloads.at(-1)?.mfaSetupRequired).toBe(false)
+  })
+})
+
+/**
+ * 行 clientType 合法性：非法 / 未知载体一律 40121 且不轮换。
+ */
+describe('authRefreshSharedService.getNewAccessToken：行 clientType 合法性', () => {
+  it('四端合法 clientType → 轮换成功', async () => {
+    for (const clientType of ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'] as const) {
+      const { service, saves, creates } = makeService({ record: row({ clientType }) })
 
       const result = await service.getNewAccessToken(
         'jti-old',
@@ -448,13 +474,10 @@ describe('authRefreshSharedService.getNewAccessToken：行 (realm, clientType) �
         {} as EntityManager,
       )
 
-      expect(result).toMatchObject({ jti: 'jti-new', clientType: record.clientType })
+      expect(result).toMatchObject({ jti: 'jti-new', clientType })
       expect(saves).toHaveLength(1)
       expect(creates).toHaveLength(1)
-      expect(creates[0]?.[0]).toMatchObject({
-        clientType: record.clientType,
-        realm: record.realm,
-      })
+      expect(creates[0]?.[0]).toMatchObject({ clientType })
     }
   })
 })
@@ -560,7 +583,7 @@ describe('authRefreshSharedService.getNewAccessToken：RT-01 MFA 调用者绑定
 describe('authRefreshSharedService.getNewAccessToken：端策略停用', () => {
   it('policy.status=false → 40122（旧 RT 不能刷到绝对上限）', async () => {
     const { service } = makeService({
-      record: row({ realm: 'app', clientType: 'miniapp' }),
+      record: row({ clientType: 'miniapp' }),
       policyStatus: false,
     })
 
@@ -575,7 +598,7 @@ describe('authRefreshSharedService.getNewAccessToken：端策略停用', () => {
 
   it('miniapp 行 require_cap=true（cap-wx 标准 CAP）→ 继续轮换', async () => {
     const { service, saves, creates } = makeService({
-      record: row({ realm: 'admin', clientType: 'miniapp' }),
+      record: row({ clientType: 'miniapp' }),
       policyRequireCap: true,
     })
 
@@ -591,7 +614,7 @@ describe('authRefreshSharedService.getNewAccessToken：端策略停用', () => {
     '%s 行 require_cap=true（标准 cap.js）→ 继续轮换',
     async (clientType) => {
       const { service, saves, creates } = makeService({
-        record: row({ realm: clientType === 'mobile-app' ? 'app' : 'admin', clientType }),
+        record: row({ clientType }),
         policyRequireCap: true,
       })
 
@@ -606,7 +629,7 @@ describe('authRefreshSharedService.getNewAccessToken：端策略停用', () => {
 
   it('admin-web 行 require_cap=true → 继续轮换（浏览器有 CAP 通道）', async () => {
     const { service, saves, creates } = makeService({
-      record: row({ realm: 'admin', clientType: 'admin-web' }),
+      record: row({ clientType: 'admin-web' }),
       policyRequireCap: true,
     })
 
@@ -1037,7 +1060,7 @@ describe('authRefreshSharedService：legacy 会话清理日志不含 deviceId �
     const debugSpy = vi.spyOn(Logger.prototype, 'debug')
     const { service } = makeService({ activeRows: [row({ sessionId: null })] })
     const policy = {
-      ...createDefaultClientPolicy('admin', 'admin-web'),
+      ...createDefaultClientPolicy(ClientType.ADMIN_WEB),
       onNewLogin: 'allow' as const,
     }
 
@@ -1131,10 +1154,10 @@ describe('authRefreshSharedService.getNewAccessToken：Redis 会话必须存在�
     expect(creates).toEqual([])
   })
 
-  it('会话 realm/clientType 与 RT 行不一致：40121 拒绝且不轮换、不撤销行', async () => {
+  it('会话 clientType 与 RT 行不一致：40121 拒绝且不轮换、不撤销行', async () => {
     const { service, updates, revocations, saves, creates } = makeService({
-      record: row({ realm: 'admin', clientType: 'admin-web' }),
-      sessionRecord: { realm: 'app', clientType: 'miniapp' },
+      record: row({ clientType: 'admin-web' }),
+      sessionRecord: { clientType: 'miniapp' },
     })
 
     await expect(

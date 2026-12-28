@@ -273,7 +273,6 @@ describe('cap guard：Risk 没留下 decision 时按端点分级（批次 8 / B2
 describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安全复审）', () => {
   function createGuardWithPolicy() {
     const resolveByClientType = vi.fn(async (clientType: string) => ({
-      realm: 'admin',
       clientType,
       allowConcurrent: true,
       shareToken: false,
@@ -289,7 +288,7 @@ describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安
       status: true,
     }))
 
-    const resolveWithMeta = vi.fn(async (_realm: string, clientType: string) => ({
+    const resolveWithMeta = vi.fn(async (clientType: string) => ({
       policy: await resolveByClientType(clientType),
       readFailed: false,
       source: 'default',
@@ -348,7 +347,7 @@ describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安
     )
 
     // 档位解析必须用默认端，而不是攻击者自报的 admin-desktop
-    expect(resolveWithMeta).toHaveBeenCalledExactlyOnceWith('admin', ClientType.ADMIN_WEB)
+    expect(resolveWithMeta).toHaveBeenCalledExactlyOnceWith(ClientType.ADMIN_WEB)
   })
 })
 

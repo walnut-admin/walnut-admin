@@ -20,7 +20,6 @@ import { WalnutAdminConstRoleMode, WalnutAdminConstSafeUserId } from '@walnut-se
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { SysUserRepositoryService } from '@walnut-server/identity'
 import { AppTokenService } from '@walnut-server/token'
-import { isWalnutAdminRootActor, Role } from '@walnut/contract'
 import { SysDeptBasicRepository } from '../dept/dept.basic.repository'
 import { SysRoleRepoService } from '../role/repo/role.repo.service'
 import { resolveWalnutDataScopeDescriptor } from './data-scope.resolver'
@@ -202,10 +201,8 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
       return { mode: WalnutAdminConstDataScopeMode.CUSTOM, deptIds: [] }
     }
 
-    // 数据权限只认用户所在账号域的角色 —— 跨 realm 的历史绑定（例如 app 角色误挂到 admin 用户）不能把 root / 全量部门语义带进来。
-    // orderedRoleIds 同步收窄：resolver 的 SWITCH 判定按「绑定序首个有效角色」回退，
-    // 把域外角色留在序列里会让 currentRole 指向一个不在 roleSnapshots 里的 id。
-    const roles = context.realmRoles
+    // 全局角色模型：全部绑定角色都参与数据权限解析（停用角色由 resolver 过滤）。
+    const roles = context.boundRoles
     const orderedRoleIds = roles.map((role) => role.id)
 
     const roleSnapshots: IWalnutAdminDataScopeRoleSnapshot[] = roles.map((role) => ({
@@ -213,16 +210,18 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
       roleName: role.roleName,
       status: role.status,
       dataScope: role.dataScope,
+      isSuper: role.isSuper === true,
+      isReadOnly: role.isReadOnly === true,
     }))
 
     const roleModeResolution = await this.effectiveRoleLoader.resolveEffectiveRoleMode(user)
     const effectiveRoleMode = roleModeResolution.mode
 
-    // root 恒 ALL：无需再查 CUSTOM 部门清单 / 部门子树
-    const hasRoot = roleSnapshots.some((role) => role.status && role.roleName === Role.ROOT)
+    // super 恒 ALL：无需再查 CUSTOM 部门清单 / 部门子树
+    const hasSuper = roleSnapshots.some((role) => role.status && role.isSuper === true)
 
     const activeDeptRoles = roleSnapshots.filter(
-      (role) => role.status && role.roleName !== Role.ROOT && role.roleName !== Role.VISITOR,
+      (role) => role.status && role.isSuper !== true && role.isReadOnly !== true,
     )
 
     const userDeptId = user.deptId ?? null
@@ -230,7 +229,7 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
     // 子树只在 DEPT_AND_CHILD / DEPT_OR_SELF 出现且用户有部门时查询（一次 CTE 覆盖全部角色）
     const needsSubtree =
       userDeptId !== null &&
-      !hasRoot &&
+      !hasSuper &&
       activeDeptRoles.some(
         (role) =>
           role.dataScope === WalnutAdminConstDataScope.DEPT_AND_CHILD ||
@@ -242,7 +241,7 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
       : []
 
     const customDeptIds: Record<string, string[]> = {}
-    if (!hasRoot) {
+    if (!hasSuper) {
       for (const role of activeDeptRoles) {
         if (role.dataScope === WalnutAdminConstDataScope.CUSTOM) {
           customDeptIds[role.id] = await this.roleRepoService.findDeptIdsByRoleId(role.id, em)
@@ -312,9 +311,9 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
   }
 
   /**
-   * 非本人操作 root/developer/safe user 目标时，仅当前 realm 内启用 root 角色的操作者可通过；
-   * 目标保护看绑定角色（realm + status=true，不看 effectiveRoleMode/currentRole），
-   * 操作者权限看有效 root（isRootActor）。actor === target 的自操作返回，不受此限。
+   * 非本人操作受保护用户（super / protected 角色成员 / safe user UUID）目标时，仅有效角色中
+   * 具备 super 的操作者可通过；目标保护看绑定角色（status=true，不看 effectiveRoleMode/currentRole），
+   * 操作者权限看有效 super（isRootActor）。actor === target 的自操作返回，不受此限。
    * 本方法是 assertUserInScope 与 identity 写路径（经端口）的唯一判定点。
    */
   async assertTargetUserProtected(
@@ -376,29 +375,46 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
   }
 
   /**
-   * 操作者是否当前 realm 内启用的 root / developer（R2 批次 B3）。
-   * `SYS_USER` 快照恢复没有 role junction，无法做目标角色判定 —— 只能收紧到高角色操作者。
-   * 与 `isRootActor` 同口径（只认同 realm + status=true），额外接受 developer。
+   * 操作者是否高权限受保护角色（有效集合含 super 或 protected 角色；R2 批次 B3）。
+   * `SYS_USER` 快照恢复没有 role junction，无法做目标角色判定 —— 只能收紧到高权限操作者。
    */
-  async isRootOrDeveloperActor(actorUserId: string, em?: EntityManager): Promise<boolean> {
-    return this.isActorWithAnyRole(actorUserId, [Role.ROOT, Role.DEVELOPER], em)
+  async isProtectedActor(actorUserId: string, em?: EntityManager): Promise<boolean> {
+    const effectiveRoles = await this.resolveEffectiveRolesForUser(actorUserId, em, {
+      requireEnabledUser: true,
+    })
+
+    if (effectiveRoles === null) {
+      return false
+    }
+
+    return effectiveRoles.selection.roles.some(
+      (role) => role.isSuper === true || role.isProtected === true,
+    )
   }
 
   /**
-   * 操作者是否当前 realm 内启用的 root / developer / admin（内置三角色）。
+   * 操作者是否管理型操作者：有效集合非空且至少有一个非只读角色（`is_read_only=false`）。
    * 设备 by-id 写（lock/unlock/ban/unban）在**无在线用户**时不再无条件放行 ——
    * controller 的角色门是最外层边界，这里给「绕过 HTTP 直达 service」的调用方留同一道
-   * 保守判据；空闲设备对 root / developer / admin 保持可操作。
+   * 保守判据；只读角色不可操作空闲设备。
    */
-  async isRootOrDeveloperOrAdminActor(actorUserId: string, em?: EntityManager): Promise<boolean> {
-    return this.isActorWithAnyRole(actorUserId, [Role.ROOT, Role.DEVELOPER, Role.ADMIN], em)
+  async isManagerActor(actorUserId: string, em?: EntityManager): Promise<boolean> {
+    const effectiveRoles = await this.resolveEffectiveRolesForUser(actorUserId, em, {
+      requireEnabledUser: true,
+    })
+
+    if (effectiveRoles === null) {
+      return false
+    }
+
+    return effectiveRoles.selection.roles.some((role) => role.isReadOnly !== true)
   }
 
   /**
-   * 解析用户的**有效角色**（realm + status 过滤 + effectiveRoleMode + currentRole），
+   * 解析用户的**有效角色**（status 过滤 + effectiveRoleMode + currentRole），
    * 统一委托 `EffectiveRoleLoaderService`（与 `RbacAuthorizationProvider` / `RolesGuard`
-   * 同口径）—— 只给操作者权限判定（isRootActor / isActorWithAnyRole）使用；目标保护不读
-   * effectiveRoleMode/currentRole。
+   * 同口径）—— 只给操作者属性判定（isRootActor / isProtectedActor / isManagerActor）使用；
+   * 目标保护不读 effectiveRoleMode/currentRole。
    */
   private async resolveEffectiveRolesForUser(
     userId: string,
@@ -413,9 +429,9 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
   }
 
   /**
-   * 目标保护专用：按**绑定角色**（realm + status=true，忽略 effectiveRoleMode / currentRole）
-   * 解析目标角色集合 —— 绑定 root/developer 的用户即使当前切到低权角色，仍是受保护目标；
-   * 不能用有效角色口径（否则降权后的目标会被低权管理员改密/禁用）。
+   * 目标保护专用：按**绑定角色**（status=true，忽略 effectiveRoleMode / currentRole）
+   * 解析目标角色集合 —— 绑定 super/protected 角色的用户即使当前切到低权角色，仍是
+   * 受保护目标；不能用有效角色口径（否则降权后的目标会被低权管理员改密/禁用）。
    */
   private async resolveBoundRolesForUser(userId: string, em: EntityManager | undefined) {
     // 固定 COMBINE = 取全部启用绑定角色；user 行缺失时按 admin 域保守判定存量绑定。
@@ -432,29 +448,11 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
     return resolution
   }
 
-  private async isActorWithAnyRole(
-    actorUserId: string,
-    roleNames: readonly string[],
-    em?: EntityManager,
-  ): Promise<boolean> {
-    const effectiveRoles = await this.resolveEffectiveRolesForUser(actorUserId, em, {
-      requireEnabledUser: true,
-    })
-
-    if (effectiveRoles === null) {
-      return false
-    }
-
-    // 有效集合已按 effectiveRoleMode / currentRole / realm / status 收窄：
-    // COMBINE 看全部绑定角色，SWITCH 只看当前（失效回退首角色）角色。
-    return effectiveRoles.selection.roleNames.some((roleName) => roleNames.includes(roleName))
-  }
-
   /**
-   * 目标是否是受保护用户（safe user / root / developer 角色成员）。
+   * 目标是否是受保护用户（safe user / 绑定 super 或 protected 角色成员）。
    * 2B 起 public：条件 step-up 守卫在服务层硬闸之外先判断是否需要二次认证。
-   * 目标判定必须按**绑定角色**（realm + status=true，忽略 effectiveRoleMode / currentRole）：
-   * 绑定 root/developer 的目标切到低权角色后仍受保护；actor === target 的放行仍由调用方处理。
+   * 目标判定必须按**绑定角色**（status=true，忽略 effectiveRoleMode / currentRole）：
+   * 绑定 super/protected 的目标切到低权角色后仍受保护；actor === target 的放行仍由调用方处理。
    */
   async isProtectedTargetUser(targetUserId: string, em?: EntityManager): Promise<boolean> {
     if (SAFE_USER_UUID_SET.has(normalizeUuid(targetUserId))) {
@@ -463,14 +461,14 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
 
     const boundRoles = await this.resolveBoundRolesForUser(targetUserId, em)
 
-    return boundRoles.selection.roleNames.some(
-      (roleName) => roleName === Role.ROOT || roleName === Role.DEVELOPER,
+    return boundRoles.selection.roles.some(
+      (role) => role.isSuper === true || role.isProtected === true,
     )
   }
 
   /**
-   * 操作者是否 root：只认**有效**角色集合里的 root（realm + status + effectiveRoleMode +
-   * currentRole 与 RBAC 同口径）。2B 起 public：条件 step-up 守卫用；非 root 操作者继续走 40105 硬闸。
+   * 操作者是否 super：只认**有效**角色集合里的 `is_super` 角色（status + effectiveRoleMode +
+   * currentRole 与 RBAC 同口径）。2B 起 public：条件 step-up 守卫用；非 super 操作者继续走 40105 硬闸。
    */
   async isRootActor(actorUserId: string, em?: EntityManager): Promise<boolean> {
     const effectiveRoles = await this.resolveEffectiveRolesForUser(actorUserId, em, {
@@ -481,11 +479,7 @@ export class DataScopeService implements IIdentityDataScopeInvalidator {
       return false
     }
 
-    return isWalnutAdminRootActor(
-      effectiveRoles.effectiveRoleMode,
-      effectiveRoles.selection.roleNames,
-      effectiveRoles.selection.currentRoleName,
-    )
+    return effectiveRoles.selection.hasSuper
   }
 
   /**

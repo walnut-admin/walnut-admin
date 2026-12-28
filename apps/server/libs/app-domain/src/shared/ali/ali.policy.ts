@@ -1,37 +1,31 @@
-import type { IWalnutAdminRealm } from '@walnut/contract'
-import { Realm, Role } from '@walnut/contract'
-
 /**
  * 阿里云 OSS STS 最小权限 policy（F-12 纯函数）。必须始终带 policy：AssumeRole 不带时继承 roleArn 全权限。
- * visitor 只读 + ListObjects；非 visitor 叠加 Put/Abort/ListParts；显式 objectKeyPrefix 时对象与
- * ListObjects 的 oss:Prefix 一并收窄。app realm 一律按 userId 收窄到 u/<userId>/（缺失/非法 fail-closed）；
- * admin realm 传 null 保持 bucket 级（OSSUpload 对象键无 userId 前缀）。故意不给 DeleteObject。
+ * 动作集由显式角色属性 `readOnly`（is_read_only）决定：只读角色只给只读动作（GetObject +
+ * ListObjects）；可写角色再叠加 Put/Abort/ListParts。所有用户一律按 userId 收窄到
+ * `u/<userId>/`（缺失/非法 fail-closed，不再有 bucket 级自动权限）；显式 objectKeyPrefix 时
+ * 对象与 ListObjects 的 oss:Prefix 一并收窄。故意不给 DeleteObject。
  * LINK: apps/docs/src/zh-CN/content/backend/modules/app-shared.md
  */
 
-/** 对象级只读动作：visitor 的上限，也是所有用户的下限（ListObjects 是桶级动作，单列一条） */
+/** 对象级只读动作：只读角色的上限，也是所有用户的下限（ListObjects 是桶级动作，单列一条） */
 const ReadOnlyActions = ['oss:GetObject'] as const
 
-/** 上传动作：只有非 visitor 才叠加（PutObject 覆盖简单上传与分片上传的各段） */
+/** 上传动作：只有可写角色才叠加（PutObject 覆盖简单上传与分片上传的各段） */
 const UploadActions = ['oss:PutObject', 'oss:AbortMultipartUpload', 'oss:ListParts'] as const
 
 export interface IWalnutAdminAliOSSStsPolicyInput {
-  /** 当前登录角色名：Role.VISITOR → 只读 */
-  currentRoleName: string
+  /** 只读角色属性（`is_read_only`）：true → 只给只读动作 */
+  readOnly: boolean
   /** OSS bucket 名（VENDOR_KEYS_ALI_OSS_BUCKET） */
   bucket: string
-  /** 用户维度对象键前缀（如 u/<userId>）。为空 = 不做用户维度收窄（当前口径） */
+  /** 用户维度对象键前缀（u/<userId>）。为空 = 不做用户维度收窄（仅纯函数测试/异常输入） */
   objectKeyPrefix?: string | null
 }
 
 /** STS 调用方身份的最小投影（来自已验证的 AT payload） */
 export interface IWalnutAdminAliOSSStsPrincipalScope {
-  /** token 的 `userId`（`sys_user.id`，JWT 已验证）；app realm 用它拼用户对象前缀 */
+  /** token 的 `userId`（`sys_user.id`，JWT 已验证）；用它拼本人对象前缀 */
   userId?: string | null
-  /** 账号域；旧 AT 缺省按 admin（与 token 契约一致） */
-  realm?: IWalnutAdminRealm | null
-  /** 当前角色名：只决定**动作集**（visitor 只读），不参与前缀计算 */
-  currentRoleName?: string | null
 }
 
 interface AliOSSStsPolicyStatement {
@@ -41,7 +35,7 @@ interface AliOSSStsPolicyStatement {
   Condition?: { StringLike: Record<string, string[]> }
 }
 
-/** app realm 用户对象键的固定根段：`u/<userId>/...` */
+/** 用户对象键的固定根段：`u/<userId>/...` */
 const APP_USER_OBJECT_KEY_ROOT = 'u'
 
 /**
@@ -52,7 +46,7 @@ const APP_USER_OBJECT_KEY_ROOT = 'u'
 const APP_USER_ID_SEGMENT_RE = /^[a-z0-9][\w.-]{0,127}$/i
 
 /**
- * 构造 app realm 用户的 OSS 对象键前缀：`u/<userId>/`。
+ * 构造用户的 OSS 对象键前缀：`u/<userId>/`。
  * 非法 / 缺失 userId 直接抛错（fail-closed），调用方不得静默退回 null。
  */
 export function buildAliOSSUserObjectKeyPrefix(userId: string | null | undefined): string {
@@ -60,8 +54,7 @@ export function buildAliOSSUserObjectKeyPrefix(userId: string | null | undefined
 
   if (normalized === '' || !APP_USER_ID_SEGMENT_RE.test(normalized)) {
     throw new Error(
-      '[ali-oss] app realm STS 需要合法的 userId 才能收窄到 u/<userId>/ 前缀；' +
-        '拒绝退化成 bucket 级授权',
+      '[ali-oss] STS 需要合法的 userId 才能收窄到 u/<userId>/ 前缀；' + '拒绝退化成 bucket 级授权',
     )
   }
 
@@ -69,18 +62,13 @@ export function buildAliOSSUserObjectKeyPrefix(userId: string | null | undefined
 }
 
 /**
- * 按账号域解析 STS 的对象键前缀（F-12 应用端开放的唯一判据）：
- * - admin realm（含旧 AT 缺省）：返回 null，保持现有 admin / developer / visitor 语义；
- * - app realm：返回 `u/<userId>/`，把临时凭证锁在本人前缀内。
- * 角色不改变前缀范围（visitor 在 app realm 也只能读自己的前缀）；角色只决定 policy 的动作集。
+ * 解析 STS 的对象键前缀（全局唯一口径）：所有用户默认只用本人前缀 `u/<userId>/`，
+ * 把临时凭证锁在本人前缀内；不再有按账号维度放开 bucket 级的特例。
+ * 角色属性（`readOnly`）只决定 policy 的动作集，不改变前缀范围。
  */
 export function resolveAliOSSObjectKeyPrefix(
   principal: IWalnutAdminAliOSSStsPrincipalScope,
-): string | null {
-  const realm = principal.realm ?? Realm.ADMIN
-
-  if (realm !== Realm.APP) return null
-
+): string {
   return buildAliOSSUserObjectKeyPrefix(principal.userId)
 }
 
@@ -103,9 +91,7 @@ export function buildAliOSSStsPolicy(input: IWalnutAdminAliOSSStsPolicyInput): s
   }
 
   const prefix = normalizeObjectKeyPrefix(input.objectKeyPrefix)
-  const isVisitor = input.currentRoleName === Role.VISITOR
-
-  const actions = isVisitor ? [...ReadOnlyActions] : [...ReadOnlyActions, ...UploadActions]
+  const actions = input.readOnly ? [...ReadOnlyActions] : [...ReadOnlyActions, ...UploadActions]
 
   // 对象级资源：有前缀时只给它下面的对象，否则给本 bucket 下所有对象（仍限定在单 bucket）
   const objectScope = prefix ? `${prefix}/*` : '*'

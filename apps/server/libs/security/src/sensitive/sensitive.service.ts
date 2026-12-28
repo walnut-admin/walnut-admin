@@ -56,7 +56,6 @@ export interface IVerifyAndIssueTicketInput {
   userId: string
   deviceId: string
   sid: string
-  realm: string
   level: IWalnutAdminConstSecurityLevel
   operationType: IWalnutAdminConstSecuritySensitiveType
   challengeId: string
@@ -109,7 +108,6 @@ export class SecuritySensitiveService {
       verifyMethod?: string
     },
   ): void {
-    const realm = input.binding?.realm === 'app' ? 'app' : 'admin'
     try {
       this.authAudit?.emit({
         type: WalnutAdminAuthAuditEvent.SENSITIVE_TICKET,
@@ -117,7 +115,6 @@ export class SecuritySensitiveService {
         userId: input.binding?.userId ?? null,
         deviceId: input.binding?.deviceId ?? null,
         sessionId: input.binding?.sid ?? null,
-        realm,
         reason: input.reason,
         meta: {
           stage: input.stage,
@@ -137,7 +134,7 @@ export class SecuritySensitiveService {
   }
 
   /**
-   * 签发 40119 challenge：绑定本次目标请求的 user/device/sid/realm/action/resource/body。
+   * 签发 40119 challenge：绑定本次目标请求的 user/device/sid/action/resource/body。
    * 只有 challengeId 回给客户端（meta）；绑定事实留在服务端 Redis（TTL 120s），
    * 客户端无法在 verify 时改写 action / resource / body。
    */
@@ -255,7 +252,6 @@ export class SecuritySensitiveService {
       record.userId !== binding.userId ||
       record.deviceId !== binding.deviceId ||
       record.sid !== binding.sid ||
-      record.realm !== binding.realm ||
       record.action !== binding.action ||
       record.resourceHash !== binding.resourceHash ||
       record.bodyHash !== binding.bodyHash ||
@@ -284,12 +280,11 @@ export class SecuritySensitiveService {
    * 但成功只能成功一次（并发 verify 只有一个 getDel 命中）。
    */
   async verifyAndIssueTicket(input: IVerifyAndIssueTicketInput): Promise<ISensitiveTicketResult> {
-    const { userId, deviceId, sid, realm, level, operationType, challengeId } = input
+    const { userId, deviceId, sid, level, operationType, challengeId } = input
     const binding: ISensitiveRequestBinding = {
       userId,
       deviceId,
       sid,
-      realm,
       action: '',
       resourceHash: '',
       bodyHash: '',
@@ -324,7 +319,6 @@ export class SecuritySensitiveService {
       activeChallenge.userId !== userId ||
       activeChallenge.deviceId !== deviceId ||
       activeChallenge.sid !== sid ||
-      activeChallenge.realm !== realm ||
       activeChallenge.level !== level ||
       activeChallenge.operationType !== operationType
     ) {
@@ -333,7 +327,7 @@ export class SecuritySensitiveService {
         reason: 'challenge_mismatch',
         level,
         operationType,
-        binding: { ...binding, userId, deviceId, sid, realm },
+        binding: { ...binding, userId, deviceId, sid },
         challengeRef: challengeId.slice(0, 16),
       })
       throw new WalnutAdminExceptionBadRequest({
@@ -398,7 +392,6 @@ export class SecuritySensitiveService {
       userId: activeChallenge.userId,
       deviceId: activeChallenge.deviceId,
       sid: activeChallenge.sid,
-      realm: activeChallenge.realm,
       action: activeChallenge.action,
       resourceHash: activeChallenge.resourceHash,
       bodyHash: activeChallenge.bodyHash,

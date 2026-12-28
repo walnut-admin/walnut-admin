@@ -344,7 +344,6 @@ export class FakeLoginIntentRedis {
     }
     rec.attach = {
       userId: confirmer.userId,
-      realm: confirmer.realm,
       deviceId: confirmer.deviceId,
       clientType: confirmer.clientType,
       sid: confirmer.sid,
@@ -394,7 +393,6 @@ export class FakeLoginIntentRedis {
       rec.state = 'APPROVED'
       rec.approve = {
         userId: confirmer.userId,
-        realm: confirmer.realm,
         method: args[1] ?? 'confirm',
         at: now,
       }
@@ -582,24 +580,11 @@ export class FakeLoginIntentRedis {
       rec.approve === null ||
       rec.approve === undefined
     ) {
-      return `REALM_MISMATCH:${rec.state}`
+      return `ATTACH_MISMATCH:${rec.state}`
     }
-    // 镜像 Lua CONSUME：legacy 缺字段按 admin-only；目标 / 允许域与 attach / approve 严格校验
-    const legacy =
-      rec.targetRealm === undefined &&
-      (rec.allowedRealms === undefined || rec.allowedRealms === null)
-    const targetRealm = legacy ? 'admin' : rec.targetRealm
-    const allowedRealms = legacy ? ['admin'] : rec.allowedRealms
-    if (!Array.isArray(allowedRealms) || allowedRealms.length === 0) {
-      return `REALM_MISMATCH:${rec.state}`
-    }
-    if (
-      typeof rec.attach.realm !== 'string' ||
-      rec.attach.realm !== rec.approve.realm ||
-      (targetRealm !== null && rec.attach.realm !== targetRealm) ||
-      !allowedRealms.includes(rec.attach.realm)
-    ) {
-      return `REALM_MISMATCH:${rec.state}`
+    // 镜像 Lua CONSUME：attach / approve 必须同属一个账号
+    if (rec.attach.userId !== rec.approve.userId) {
+      return `ATTACH_MISMATCH:${rec.state}`
     }
     rec.state = 'CONSUMING'
     rec.consumingOwner = args[5] ?? null

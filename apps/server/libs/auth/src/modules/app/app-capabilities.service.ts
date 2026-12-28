@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type {
   IWalnutAdminAuthCapabilitiesSettings,
   IWalnutAdminAuthResolverPolicyInput,
@@ -8,7 +8,7 @@ import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { toSettingBoolean } from '@walnut-server/const/app/setting'
-import { DefaultClientType, isWalnutAdminClientType, Realm } from '@walnut/contract'
+import { DefaultClientType, isWalnutAdminClientType } from '@walnut/contract'
 import { resolveAuthCapabilities, toPolicySnapshot } from '../admission/auth-policy.resolver'
 import { AuthClientPolicyService } from '../client/client-policy.service'
 import { LoginIntentSettingService } from '../login-intent/login-intent.setting.service'
@@ -31,11 +31,11 @@ import {
 } from './app-capabilities.dto'
 
 /**
- * app realm 登录能力探测（计划 §3.6 / §4.3）：通道开关来自 `app.auth.*`，
+ * 登录能力探测（计划 §3.6 / §4.3）：通道开关来自 `app.auth.*`，
  * 供应商凭据只判存在性（`vendor.ali.OSS.id/secret`、`EMAIL_*`），**只回布尔**。
  * 旧 `password` 字段（app Argon2id）已硬切：仅保留兼容形状并恒返回 false；
  * 统一口令能力以 `/auth/capabilities` 的 OPAQUE（`app.auth.opaque`）为准。
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-app-otp-login-plan.md
  */
 @Injectable()
 export class AppAuthCapabilitiesService implements OnApplicationBootstrap {
@@ -142,15 +142,12 @@ export class AppAuthCapabilitiesService implements OnApplicationBootstrap {
       : DefaultClientType
 
     const settings = await this.readCapabilitiesSettings()
-    const [adminPolicy, appPolicy] = await Promise.all([
-      this.readCapabilitiesPolicy(Realm.ADMIN, clientType),
-      this.readCapabilitiesPolicy(Realm.APP, clientType),
-    ])
+    const policy = await this.readCapabilitiesPolicy(clientType)
 
     const unified = resolveAuthCapabilities({
       clientType,
       settings,
-      policies: { admin: adminPolicy, app: appPolicy },
+      policy,
     })
 
     return new AuthCapabilitiesDTO({
@@ -264,17 +261,16 @@ export class AppAuthCapabilitiesService implements OnApplicationBootstrap {
     }
   }
 
-  /** 读 `(realm, clientType)` 策略行；未装配 / 抛错按 readFailed=true（fail-closed） */
+  /** 读 clientType 策略行；未装配 / 抛错按 readFailed=true（fail-closed） */
   private async readCapabilitiesPolicy(
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
   ): Promise<IWalnutAdminAuthResolverPolicyInput> {
     try {
-      const meta = await this.clientPolicyService.resolveWithMeta(realm, clientType)
+      const meta = await this.clientPolicyService.resolveWithMeta(clientType)
       return { policy: toPolicySnapshot(meta.policy), readFailed: meta.readFailed }
     } catch (error) {
       this.logger.warn(
-        `[AppAuthCapabilities] client policy read failed for ${realm}:${clientType}: ${
+        `[AppAuthCapabilities] client policy read failed for ${clientType}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       )

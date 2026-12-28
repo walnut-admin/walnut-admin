@@ -3,7 +3,7 @@ import type {
   IWalnutAdminAuthCapabilities,
   IWalnutAdminCarrierCapabilities,
   IWalnutAdminClientType,
-  IWalnutAdminRealm,
+  IWalnutAdminSignupDefaultRoleKey,
 } from '@walnut/contract'
 import {
   WalnutAdminDecoratorFieldBoolean,
@@ -11,7 +11,7 @@ import {
   WalnutAdminDecoratorFieldObject,
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
-import { ClientType, Realm } from '@walnut/contract'
+import { ClientType, PUBLIC_SIGNUP_DEFAULT_ROLE_KEY } from '@walnut/contract'
 
 /**
  * `GET /auth/app/capabilities` 的 wire DTO（B2，B3 登录页消费）。
@@ -197,14 +197,11 @@ export class AuthCapabilitiesRegistrationDTO {
   @WalnutAdminDecoratorFieldBoolean({})
   allowed: boolean
 
-  @WalnutAdminDecoratorFieldEnum(() => Realm, {
+  @WalnutAdminDecoratorFieldEnum(() => ({ APP_USER: PUBLIC_SIGNUP_DEFAULT_ROLE_KEY }), {
     validateOptions: { optional: true },
     swaggerOptions: { nullable: true },
   })
-  targetRealm: IWalnutAdminRealm | null
-
-  @WalnutAdminDecoratorFieldEnum(() => Realm, { isArray: true })
-  allowedRealms: readonly IWalnutAdminRealm[]
+  defaultRoleKey: IWalnutAdminSignupDefaultRoleKey | null
 }
 
 /** `GET /auth/capabilities` 响应 DTO：载体能力 + 通道可用性 + 注册摘要（纯布尔 / 枚举） */

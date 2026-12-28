@@ -53,7 +53,6 @@ async function readRecordedClientType(request: IWalnutAdminExpressRequest) {
 
   return create.mock.calls[0]?.[0] as {
     clientType: string
-    realm: string
   }
 }
 
@@ -71,11 +70,11 @@ describe('sysLogAuthSharedService.recordAuth：审计 clientType 取 AT ct', () 
       makeRequest({
         headers: { [ClientTypeHeader]: 'admin-desktop' },
         body: { clientType: 'admin-desktop' },
-        user: { userId: 'u1', ct: 'admin-web', realm: 'admin' },
+        user: { userId: 'u1', ct: 'admin-web' },
       }),
     )
 
-    expect(record).toMatchObject({ clientType: 'admin-web', realm: 'admin' })
+    expect(record).toMatchObject({ clientType: 'admin-web' })
   })
 
   it('匿名 / 登录失败（无 request.user）→ 回落声明端', async () => {
@@ -85,7 +84,7 @@ describe('sysLogAuthSharedService.recordAuth：审计 clientType 取 AT ct', () 
       }),
     )
 
-    expect(record).toMatchObject({ clientType: 'admin-desktop', realm: 'admin' })
+    expect(record).toMatchObject({ clientType: 'admin-desktop' })
   })
 
   it('passport 失败把 request.user 置 false → 仍按声明端，不抛错', async () => {
@@ -103,7 +102,7 @@ describe('sysLogAuthSharedService.recordAuth：审计 clientType 取 AT ct', () 
     const record = await readRecordedClientType(
       makeRequest({
         headers: { [ClientTypeHeader]: 'admin-desktop' },
-        user: { userId: 'u1', realm: 'admin' },
+        user: { userId: 'u1' },
       }),
     )
 
@@ -141,13 +140,13 @@ describe('sysLogAuthSharedService.recordAuth：R3-B0 登录尝试指标', () => 
     return data.values
   }
 
-  it('成功登录：method + realm + client_type + result 来自服务端权威值', async () => {
+  it('成功登录：method + client_type + result 来自服务端权威值', async () => {
     const { service, metricsService } = createMetricService()
 
     await service.recordAuth({
       request: makeRequest({
         headers: { [ClientTypeHeader]: 'admin-desktop' },
-        user: { userId: 'u1', ct: 'admin-web', realm: 'admin' },
+        user: { userId: 'u1', ct: 'admin-web' },
       }),
       authType: WalnutAdminConstDecoratorLogAuthType.OPAQUE,
       identifier: 'alice@example.com',
@@ -159,7 +158,6 @@ describe('sysLogAuthSharedService.recordAuth：R3-B0 登录尝试指标', () => 
       {
         labels: {
           method: 'opaque',
-          realm: 'admin',
           client_type: 'admin-web',
           result: 'success',
         },
@@ -171,7 +169,7 @@ describe('sysLogAuthSharedService.recordAuth：R3-B0 登录尝试指标', () => 
   it('同一请求被 guard + interceptor 各记一次失败 → 指标只计一次（不双计）', async () => {
     const { service, metricsService } = createMetricService()
     const request = makeRequest({
-      user: { userId: 'u1', realm: 'admin' },
+      user: { userId: 'u1' },
     })
 
     await service.recordAuth({
@@ -193,7 +191,6 @@ describe('sysLogAuthSharedService.recordAuth：R3-B0 登录尝试指标', () => 
       {
         labels: {
           method: 'opaque',
-          realm: 'admin',
           client_type: 'admin-web',
           result: 'failure',
         },
@@ -224,7 +221,7 @@ describe('sysLogAuthSharedService.recordAuth：R3-B0 登录尝试指标', () => 
    */
   it('请求级失败标记：OAuth handler 内 catch 后的 success 记录按 failure 计', async () => {
     const { service, metricsService, create, collect } = createMetricService()
-    const request = makeRequest({ user: { userId: 'u1', realm: 'admin' } })
+    const request = makeRequest({ user: { userId: 'u1' } })
 
     service.markAuthLogFailure(request, 'business.auth.authFailed')
     await service.recordAuth({
@@ -239,7 +236,6 @@ describe('sysLogAuthSharedService.recordAuth：R3-B0 登录尝试指标', () => 
       {
         labels: {
           method: 'github',
-          realm: 'admin',
           client_type: 'admin-web',
           result: 'failure',
         },
@@ -285,7 +281,6 @@ describe('sysLogAuthSharedService.recordAuth：R3-B0 登录尝试指标', () => 
       {
         labels: {
           method: 'opaque',
-          realm: 'admin',
           client_type: 'admin-web',
           result: 'success',
         },
@@ -323,7 +318,6 @@ describe('sysLogAuthSharedService.recordAuth：R3-B0 登录尝试指标', () => 
       {
         labels: {
           method: 'opaque',
-          realm: 'admin',
           client_type: 'admin-web',
           result: 'failure',
         },

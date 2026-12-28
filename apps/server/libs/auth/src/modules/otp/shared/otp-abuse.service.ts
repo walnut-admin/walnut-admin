@@ -1,4 +1,3 @@
-import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { IOtpType } from '../const/otp.const'
 import { createHash } from 'node:crypto'
 import { Injectable, Logger } from '@nestjs/common'
@@ -11,11 +10,9 @@ import { OtpSettingService } from '../otp.setting.service'
  * OTP 防滥用 / 成本控制（计划 §7）：冷却（60s）+ 标识小时 / 天 + IP + 设备 +
  * 全站通道日预算 + 验证端每标识失败锁。只复用 Redis 缓存层（`SET NX EX` /
  * `INCR`+`EXPIRE` 的原子实现），不新建存储、不做 `GET → +1 → SET`。
- * **限流对所有 realm 统一生效**：`clientType` 是客户端自报值，若按载体推导的 realm
- * 跳过限制，攻击者只需声明 `admin-web` 即可绕开冷却 / 标识 / IP / 设备配额与失败锁
- * （BE-02）；`realm` 字段仅保留作审计元数据，不参与「是否执行」判定。
+ * 限流统一生效：`clientType` 是客户端自报值，不能作为跳过配额与失败锁的依据。
  * 所有键用标识**摘要**，错误 meta 只回 `{ dimension, retryAfterSec }`。
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-app-otp-login-plan.md
  */
 
 /** 受控限流维度（42901 的 `meta.dimension`，也是告警日志标签） */
@@ -57,7 +54,6 @@ export interface IWalnutAdminOtpAbuseSendInput {
   type: IOtpType
   /** 规范化后的标识（只用来算摘要） */
   canonicalIdentifier: string
-  realm: IWalnutAdminRealm
   ip?: string
   deviceId?: string
 }
@@ -65,7 +61,6 @@ export interface IWalnutAdminOtpAbuseSendInput {
 export interface IWalnutAdminOtpAbuseVerifyInput {
   type: IOtpType
   canonicalIdentifier: string
-  realm: IWalnutAdminRealm
 }
 
 const DAY_SECONDS = 86_400
@@ -85,8 +80,7 @@ export class OtpAbuseService {
   ) {}
 
   /**
-   * 发送端多维限流（冷却 / 标识 / IP / 设备）。**不按 realm 跳过**：自报端类型
-   * 不可信，否则声明 `admin-web` 即可绕开全部配额（BE-02）。静默 no-op 也必须先过
+   * 发送端多维限流（冷却 / 标识 / IP / 设备）。静默 no-op 也必须先过
    * 这里（计划 §7.1）。
    */
   async assertSendAllowed(input: IWalnutAdminOtpAbuseSendInput): Promise<void> {
@@ -174,7 +168,7 @@ export class OtpAbuseService {
     }
   }
 
-  /** 验证端：每标识小时级失败锁（重发 → 再猜也绕不过；所有 realm 统一） */
+  /** 验证端：每标识小时级失败锁（重发 → 再猜也绕不过） */
   async assertVerifyAllowed(input: IWalnutAdminOtpAbuseVerifyInput): Promise<void> {
     const digest = digestOf(input.canonicalIdentifier)
     const key = `AUTH:OTP:VERIFY_FAIL:${input.type}:${digest}`
@@ -196,7 +190,7 @@ export class OtpAbuseService {
     }
   }
 
-  /** 验证失败计数（所有 realm 统一；达到上限后由 assertVerifyAllowed 拒绝） */
+  /** 验证失败计数（达到上限后由 assertVerifyAllowed 拒绝） */
   async recordVerifyFailure(input: IWalnutAdminOtpAbuseVerifyInput): Promise<void> {
     const digest = digestOf(input.canonicalIdentifier)
     await this.cacheService.incr(
@@ -205,7 +199,7 @@ export class OtpAbuseService {
     )
   }
 
-  /** 验证成功：清掉该标识的失败锁（所有 realm 统一） */
+  /** 验证成功：清掉该标识的失败锁 */
   async clearVerifyFailures(input: IWalnutAdminOtpAbuseVerifyInput): Promise<void> {
     const digest = digestOf(input.canonicalIdentifier)
     await this.cacheService.del(`AUTH:OTP:VERIFY_FAIL:${input.type}:${digest}`)

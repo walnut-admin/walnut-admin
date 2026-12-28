@@ -7,7 +7,6 @@ import {
   WalnutAdminConstAppPermissionType,
 } from '@walnut-server/const/app/permission'
 import { filterTree } from '@walnut-server/utils'
-import { AppPermissions, Role } from '@walnut/contract'
 import { MenuTernal, MenuType } from '@walnut/contract/menu'
 import { arrToTree, formatTree, orderTree, TreeNodeItem } from 'easy-fns-ts'
 import isNil from 'lodash/isNil.js'
@@ -121,50 +120,56 @@ export class SysMenuSharedService {
     user: IWalnutAdminAccessTokenPayload,
     permissionType: IWalnutAdminConstAppPermissionType = WalnutAdminConstAppPermissionType.ALL,
   ) {
-    const { menus, roleNames } = await this.roleSharedService.getCoreMenus(user)
+    const { roles } = await this.roleSharedService.getCoreMenus(user)
 
-    // （复审）：root 短路改用 `includes` —— 与 permission.guard / roles.guard
-    // 的 live membership 判据一致，不再因 junction 顺序把 root 排在后面而漏掉全量。
-    const hasRoot = roleNames.includes(Role.ROOT)
-    // 权限计算按账号域隔离 —— root 的全量短路只覆盖本 realm，非 root 的根
-    // 节点与角色菜单也按 realm 过滤（app 用户不会因为残留跨域绑定看到后台菜单）。
-    const realm = user.realm ?? 'admin'
-    const realmMenus = menus.filter((menu) => (menu.realm ?? 'admin') === realm)
+    // 授权语义只看显式角色属性（全局模型，不按角色名 / 账号维度短路）：super 全量全局菜单
+    // 与全量权限串；只读角色页面可见性按全局可见菜单（status=true && show=true），权限串只取
+    // 只读后缀（由可见菜单/显式授权决定，不按账号维度自动补）；普通角色只取自身菜单。
+    const hasSuper = roles.some((role) => role.isSuper)
+    const hasReadOnly = roles.some((role) => role.isReadOnly)
+    const readOnlyOnly = roles.length > 0 && roles.every((role) => role.isReadOnly)
+    const writableRoleMenus: ISysMenuAssembled[] = roles
+      .filter((role) => !role.isReadOnly)
+      .flatMap((role) => role.menus)
 
-    // visitor 产品语义：**所有可见页面 + 只读权限**。- `roleNames` 来自 getCoreMenus 的 effective 集合（COMBINE = 全部绑定；
-    // SWITCH = 当前角色）⇒ SWITCH 当前业务角色不会因为 junction 含 visitor 命中；- 页面可见性：整域 `status=true && show=true` 的菜单（不塞 role_menu）；
-    // - 权限串：业务角色权限（可写）+ visitor 只读后缀（从可见菜单派生，绝不并入写权限）+ ALI STS 白名单。 不回退：visitor 全菜单 ≠ 全权限串。
-    const isVisitor = roleNames.includes(Role.VISITOR)
-
-    // 非 root 路径也取**全部根**（此前 findRootMenu 只取一根，多根部署下
-    // 其他根下的授权菜单在 arrToTree 里成为孤儿子树被丢弃）
-    const menuArr: (SysMenuEntity | null | ISysMenuAssembled)[] = hasRoot
-      ? await this.sysMenuRepoService.findAllMenusByRealm(realm)
-      : isVisitor
-        ? await this.sysMenuRepoService.findVisibleMenusByRealm(realm)
-        : [...(await this.sysMenuRepoService.findAllRootMenusByRealm(realm)), ...realmMenus]
+    // 非 super 路径也取**全部根**（多根部署下其他根下的授权菜单不能成为孤儿子树）；
+    // 纯只读集合只需全局可见菜单（隐藏根不应额外露出）。
+    const allRoots =
+      hasSuper || readOnlyOnly ? [] : await this.sysMenuRepoService.findAllRootMenus()
+    const visibleMenus = hasReadOnly ? await this.sysMenuRepoService.findVisibleMenus() : []
+    const fullMenus = hasSuper ? await this.sysMenuRepoService.findAllMenus() : []
 
     // B5：实体（拍平列）→ meta 组装回对象的 POJO（assembleSysMenu 幂等，role populate
-    // 侧已组装的行重复调用结果不变）；PG 实体即 POJO，无需 toObject
-    const processedMenuArr: ISysMenuAssembled[] = menuArr
-      .filter((i): i is SysMenuEntity | ISysMenuAssembled => i !== null)
-      .map((i) => assembleSysMenu(i))
+    // 侧已组装的行重复调用结果不变）；PG 实体即 POJO，无需 toObject。
+    const assemble = (rows: (SysMenuEntity | null | ISysMenuAssembled)[]) =>
+      rows
+        .filter((i): i is SysMenuEntity | ISysMenuAssembled => i !== null)
+        .map((i) => assembleSysMenu(i))
+    const dedupeById = (rows: ISysMenuAssembled[]) => [
+      ...new Map(rows.map((row) => [row.id, row])).values(),
+    ]
 
-    // 权限串出口与菜单树出口分开：visitor 的树是全可见菜单，串只取只读后缀。
-    const permissionStrings =
-      !hasRoot && isVisitor
-        ? [
-            ...new Set([
-              // 业务角色自己的权限（COMBINE 下保留其写权限；SWITCH 业务角色不在此分支）
-              ...this.getStrings(realmMenus),
-              // visitor 只读：从**全部可见菜单**的权限串里按后缀过滤
-              ...this.getStrings(processedMenuArr).filter((permission) =>
-                isWalnutAdminVisitorReadOnlyPermission(permission),
-              ),
-              AppPermissions.SHARED.ALI.STS,
-            ]),
-          ]
-        : this.getStrings(processedMenuArr)
+    const assembledVisible = assemble(visibleMenus)
+    const writeAndRootMenus = assemble([...allRoots, ...writableRoleMenus])
+    const processedMenuArr: ISysMenuAssembled[] = hasSuper
+      ? dedupeById(assemble(fullMenus))
+      : dedupeById([...writeAndRootMenus, ...(hasReadOnly ? assembledVisible : [])])
+
+    // 权限串出口与菜单树出口分开：只读角色的权限串只取只读后缀。
+    const permissionStrings = hasSuper
+      ? this.getStrings(processedMenuArr)
+      : [
+          ...new Set([
+            // 可写角色权限（COMBINE 下保留写权限）；纯只读集合不并入自身授权表写权限
+            ...(readOnlyOnly ? [] : this.getStrings(writeAndRootMenus)),
+            // 只读角色：从**全局可见菜单**的权限串里按后缀过滤
+            ...(hasReadOnly
+              ? this.getStrings(assembledVisible).filter((permission) =>
+                  isWalnutAdminVisitorReadOnlyPermission(permission),
+                )
+              : []),
+          ]),
+        ]
 
     const processors = {
       [WalnutAdminConstAppPermissionType.STRINGS]: () => ({

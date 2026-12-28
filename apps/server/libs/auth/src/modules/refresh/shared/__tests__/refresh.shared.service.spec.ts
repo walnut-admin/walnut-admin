@@ -48,7 +48,6 @@ function activeToken(patch: Partial<AuthRefreshTokenEntity> = {}): AuthRefreshTo
     revokeReason: null,
     sessionId: SESSION_ID,
     clientType: 'admin-web',
-    realm: 'admin',
     absoluteExpiresAt: null,
     createdAt: new Date(),
     ...patch,

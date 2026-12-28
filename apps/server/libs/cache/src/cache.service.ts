@@ -529,7 +529,7 @@ return value`,
   /**
    * 单条删除入口的防呆 —— 监控 API 的 `monitor cache delete` 专用。
    * 拒绝：缓存信封 `t` 属受保护类型（built-in / auth / system），或逻辑键落在受保护前缀
-   * （`AUTH:INTENT:*` 是流程中的一次性票据，运维清缓存不得误删）。`clear()` 共用同一集合。
+   * （`AUTH:*` 是认证/授权运行态，含版本号、世代与流程票据，运维清缓存不得误删）；`clear()` 共用同一集合。
    * 为什么不塞进 `del()`：`del()` 是内部服务的合法删除通道，登录状态机也要删这些键。
    */
   public async assertDeletable(key: string): Promise<void> {
@@ -753,7 +753,7 @@ return value`,
     this.logger.log(`[CacheClear] | Starting cache clear operation`)
 
     // 获取所有需要删除的 key（保护集与单条删除共用：cache-protected.ts）。
-    // 前缀保护对完整 Redis 键生效：先剥 `WALNUT_CACHE_` 前缀再判 `AUTH:INTENT:*`。
+    // 前缀保护对完整 Redis 键生效：先剥 `WALNUT_CACHE_` 前缀再判 `AUTH:*`。
     const keysToDelete = Object.entries(allCachedData)
       .filter(
         ([k, v]) =>

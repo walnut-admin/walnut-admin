@@ -4,20 +4,20 @@ import { ApiTags } from '@nestjs/swagger'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 
 import {
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorEncryptResponse,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
-import { AppPermissions, Realm, SharedRoutes } from '@walnut/contract'
+import { AppPermissions, SharedRoutes } from '@walnut/contract'
 import { SharedAliOSSDTO } from './ali.dto'
 import { SharedAliService } from './ali.service'
 
 @Controller(SharedRoutes.ALI)
 @ApiTags('shared/ali')
 // LINK: apps/docs/src/zh-CN/content/backend/modules/app-shared.md
-// realm 是账号域不是端：两域共用不按 clientType 复制；app STS 前缀收窄见 ali.policy.ts。
-@RequireRealm(Realm.ADMIN, Realm.APP)
+// 全局账号/权限模型：所有用户默认只用本人前缀 u/<userId>/；动作集由 is_read_only 属性决定（见 ali.policy.ts）。
+@RequireAccess()
 export class SharedAliController {
   constructor(private readonly sharedAliService: SharedAliService) {}
 

@@ -305,7 +305,6 @@ describe('otpSharedService.assertIdentitySendAllowed：身份自助发码闸门'
       mocks.service.assertIdentitySendAllowed('email', IDENTIFIER, {
         ip: '203.0.113.9',
         deviceId: 'd1_dev',
-        realm: 'admin',
       }),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionEndPointUnavailable)
 
@@ -319,13 +318,11 @@ describe('otpSharedService.assertIdentitySendAllowed：身份自助发码闸门'
     await mocks.service.assertIdentitySendAllowed('email', '  ALICE@Example.com  ', {
       ip: '203.0.113.9',
       deviceId: 'd1_dev',
-      realm: 'app',
     })
 
     expect(mocks.assertSendAllowed).toHaveBeenCalledExactlyOnceWith({
       type: 'email',
       canonicalIdentifier: IDENTIFIER,
-      realm: 'app',
       ip: '203.0.113.9',
       deviceId: 'd1_dev',
     })

@@ -6,20 +6,17 @@ import type {
   IWalnutAdminClientPolicyReplaceScope,
   IWalnutAdminClientType,
   IWalnutAdminLoginChannel,
-  IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IWalnutAdminClientPolicyResolved } from './client-policy.service'
-import { Injectable, Logger, Optional } from '@nestjs/common'
+import { Injectable, Optional } from '@nestjs/common'
 import { runAfterCommit } from '@walnut-server/db'
 import {
   WalnutAdminExceptionDataStale,
   WalnutAdminExceptionRequestDataError,
 } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
-import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import {
-  CARRIER_REALM_CEILING,
   CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS,
   CLIENT_POLICY_MAX_SESSIONS_MAX,
   CLIENT_POLICY_MAX_SESSIONS_MIN,
@@ -32,7 +29,6 @@ import {
   DefaultClientType,
   isValidAllowedLoginChannels,
   isWalnutAdminClientType,
-  isWalnutAdminRealm,
 } from '@walnut/contract'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { canonicalScopeKey } from '../policy-center/policy-center.registry'
@@ -42,11 +38,9 @@ import { validateClientPolicyCandidate } from './client-policy.validation'
 import { AuthClientPolicyEntity } from './entity/client-policy.entity'
 import { AuthClientPolicyRepositoryService } from './repo/client-policy.repo.service'
 
-type IWalnutAdminClientPolicyRealm = IWalnutAdminRealm
-
-/** 读/写 actor 的最小结构（只需 realm；完整 AT payload 与 Policy Center actor 都兼容） */
-interface IClientPolicyRealmActor {
-  realm?: string | null
+/** 读/写 actor 的最小结构（只需当前端；完整 AT payload 与 Policy Center actor 都兼容） */
+interface IClientPolicyActor {
+  ct?: string | null
 }
 
 /** PATCH 可写的配置字段（`status` 走独立启停端点） */
@@ -85,7 +79,6 @@ export interface IAuthClientPolicyUpdatePayload {
 
 interface IClientPolicyAuditInput {
   actor: IWalnutAdminAccessTokenPayload
-  realm: IWalnutAdminRealm
   clientType: IWalnutAdminClientType
   reason: string
   fields: readonly string[]
@@ -101,14 +94,12 @@ interface IClientPolicyAuditInput {
  *   读失败时管理面返回 50301，不把默认策略当成可编辑的当前值）；
  * - 写：乐观锁（`expectedVersion`）+ reason + after-commit 缓存失效 + 审计；
  * - 缺行 upsert：`expectedVersion` 必须为 0，插入时**所有配置列显式为 NULL**（继承），
- *   不能依赖 DDL 默认值（否则未传字段会被固化成默认值，env 又永远不生效）；
+ *   不能依赖 DDL 默认值（否则未传字段会被固化成默认值）；
  * - 安全：`status=false` 时允许降档 device/sign；在线端必须保持 device+sign；
- *   自锁保护（当前请求端 / 最后一个 admin 端不许停用）。
+ *   自锁保护（不能停当前请求端 / 最后一个全局可用端）。
  */
 @Injectable()
 export class AuthClientPolicyAdminService {
-  private readonly logger = new Logger(AuthClientPolicyAdminService.name)
-
   constructor(
     private readonly policyService: AuthClientPolicyService,
     private readonly repo: AuthClientPolicyRepositoryService,
@@ -116,9 +107,8 @@ export class AuthClientPolicyAdminService {
     @Optional() private readonly policyCenterRepo?: PolicyCenterRepositoryService,
   ) {}
 
-  /** 读双腿同样在 service 层做 admin realm 校验（controller 已有 @RequireRealm，纵深防御） */
-  async list(actor: IClientPolicyRealmActor): Promise<IWalnutAdminClientPolicyAdminView[]> {
-    this.assertAdminRealmActor(actor)
+  /** 读全部端策略（访问控制由 controller / guard / 权限点负责） */
+  async list(): Promise<IWalnutAdminClientPolicyAdminView[]> {
     const resolved = await this.policyService.listEffectivePoliciesMeta()
     if (resolved.some((entry) => entry.readFailed)) {
       throw new WalnutAdminExceptionServiceUnavailableDependencyDown()
@@ -126,20 +116,13 @@ export class AuthClientPolicyAdminService {
     return resolved.map((entry) => this.toAdminView(entry.resolved))
   }
 
-  async read(
-    realm: IWalnutAdminRealm,
-    clientType: IWalnutAdminClientType,
-    actor: IClientPolicyRealmActor,
-  ): Promise<IWalnutAdminClientPolicyAdminView> {
-    this.assertAdminRealmActor(actor)
-    this.assertRealm(realm)
+  async read(clientType: IWalnutAdminClientType): Promise<IWalnutAdminClientPolicyAdminView> {
     this.assertClientType(clientType)
-    return this.toAdminView(await this.resolveOrThrow(realm, clientType))
+    return this.toAdminView(await this.resolveOrThrow(clientType))
   }
 
   /** 部分更新（缺行 upsert）：expectedVersion 行存在时等于当前 version，缺行时必须为 0 */
   async update(
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     payload: IAuthClientPolicyUpdatePayload,
     expectedVersion: number,
@@ -147,9 +130,7 @@ export class AuthClientPolicyAdminService {
     actor: IWalnutAdminAccessTokenPayload,
     em?: EntityManager,
   ): Promise<IWalnutAdminClientPolicyAdminView> {
-    this.assertRealm(realm)
     this.assertClientType(clientType)
-    this.assertAdminRealmActor(actor)
     this.assertReason(reason)
 
     const explicitFields = CLIENT_POLICY_CONFIG_FIELDS.filter(
@@ -160,10 +141,10 @@ export class AuthClientPolicyAdminService {
       throw new WalnutAdminExceptionRequestDataError('至少需要一个配置字段（`null` = 恢复继承）')
     }
 
-    const resolved = await this.resolveOrThrow(realm, clientType, em)
+    const resolved = await this.resolveOrThrow(clientType, em)
     this.assertExpectedVersion(resolved, expectedVersion)
 
-    const inherited = this.policyService.resolveInheritedPolicy(realm, clientType)
+    const inherited = this.policyService.resolveInheritedPolicy(clientType)
     const candidate = this.buildCandidate(resolved.policy, inherited, payload, explicitFields)
     const dbPatch: Record<string, unknown> = {}
 
@@ -177,9 +158,8 @@ export class AuthClientPolicyAdminService {
 
     const beforeVersion = resolved.version
     const afterVersion = await this.persist(resolved, dbPatch, expectedVersion, em)
-    const afterResolved = await this.policyService.resolveWithSources(realm, clientType, em)
+    const afterResolved = await this.policyService.resolveWithSources(clientType, em)
     const revisionId = await this.recordRevision({
-      realm,
       clientType,
       before: resolved,
       after: afterResolved,
@@ -192,10 +172,9 @@ export class AuthClientPolicyAdminService {
 
     await runAfterCommit(async () => {
       // R3-B1：本进程清缓存 + 广播其他实例（无总线时退化为各实例 60s TTL）
-      this.policyService.invalidateAndPublish(realm, clientType)
+      this.policyService.invalidateAndPublish(clientType)
       this.emitPolicyAudit({
         actor,
-        realm,
         clientType,
         reason,
         fields: explicitFields,
@@ -210,7 +189,6 @@ export class AuthClientPolicyAdminService {
 
   /** 启停（与 update 同一套版本检查 / 审计；额外做自锁保护） */
   async updateStatus(
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     status: boolean,
     expectedVersion: number,
@@ -218,20 +196,18 @@ export class AuthClientPolicyAdminService {
     actor: IWalnutAdminAccessTokenPayload,
     em?: EntityManager,
   ): Promise<IWalnutAdminClientPolicyAdminView> {
-    this.assertRealm(realm)
     this.assertClientType(clientType)
-    this.assertAdminRealmActor(actor)
     this.assertReason(reason)
 
     if (typeof status !== 'boolean') {
       throw new WalnutAdminExceptionRequestDataError('status 必须是布尔值')
     }
 
-    const resolved = await this.resolveOrThrow(realm, clientType, em)
+    const resolved = await this.resolveOrThrow(clientType, em)
     this.assertExpectedVersion(resolved, expectedVersion)
 
     if (status === false) {
-      await this.assertDisableAllowed(realm, clientType, actor, em)
+      await this.assertDisableAllowed(clientType, actor, em)
     }
 
     const candidate: IWalnutAdminClientPolicy = { ...resolved.policy, status }
@@ -239,9 +215,8 @@ export class AuthClientPolicyAdminService {
 
     const beforeVersion = resolved.version
     const afterVersion = await this.persist(resolved, { status }, expectedVersion, em, status)
-    const afterResolved = await this.policyService.resolveWithSources(realm, clientType, em)
+    const afterResolved = await this.policyService.resolveWithSources(clientType, em)
     const revisionId = await this.recordRevision({
-      realm,
       clientType,
       before: resolved,
       after: afterResolved,
@@ -254,10 +229,9 @@ export class AuthClientPolicyAdminService {
 
     await runAfterCommit(async () => {
       // R3-B1：本进程清缓存 + 广播其他实例（无总线时退化为各实例 60s TTL）
-      this.policyService.invalidateAndPublish(realm, clientType)
+      this.policyService.invalidateAndPublish(clientType)
       this.emitPolicyAudit({
         actor,
-        realm,
         clientType,
         reason,
         fields: ['status'],
@@ -272,15 +246,10 @@ export class AuthClientPolicyAdminService {
   }
 
   private async resolveOrThrow(
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     em?: EntityManager,
   ): Promise<IWalnutAdminClientPolicyResolved> {
-    const { resolved, readFailed } = await this.policyService.resolveWithSourcesMeta(
-      realm,
-      clientType,
-      em,
-    )
+    const { resolved, readFailed } = await this.policyService.resolveWithSourcesMeta(clientType, em)
     if (readFailed) {
       // 管理面不能把读失败时的默认策略当成可编辑的当前值（写入会基于错误 before）。
       throw new WalnutAdminExceptionServiceUnavailableDependencyDown()
@@ -288,22 +257,9 @@ export class AuthClientPolicyAdminService {
     return resolved
   }
 
-  private assertRealm(realm: string): asserts realm is IWalnutAdminRealm {
-    if (!isWalnutAdminRealm(realm)) {
-      throw new WalnutAdminExceptionRequestDataError(`未知的 realm: ${realm}`)
-    }
-  }
-
   private assertClientType(clientType: string): asserts clientType is IWalnutAdminClientType {
     if (!isWalnutAdminClientType(clientType)) {
       throw new WalnutAdminExceptionRequestDataError(`未知的 clientType: ${clientType}`)
-    }
-  }
-
-  private assertAdminRealmActor(actor: IClientPolicyRealmActor) {
-    // F-08：缺 realm / null 不得默认成 admin（默认拒绝）。
-    if (actor.realm !== 'admin') {
-      throw new WalnutAdminExceptionNoAccessPermission()
     }
   }
 
@@ -331,7 +287,7 @@ export class AuthClientPolicyAdminService {
     }
   }
 
-  /** 候选值 = 当前生效值 + 显式字段（`null` 解析成 env / 默认，跨字段校验看真实值） */
+  /** 候选值 = 当前生效值 + 显式字段（`null` 解析成默认，跨字段校验看真实值） */
   private buildCandidate(
     current: IWalnutAdminClientPolicy,
     inherited: IWalnutAdminClientPolicy,
@@ -417,15 +373,14 @@ export class AuthClientPolicyAdminService {
     }
   }
 
-  /** 自锁保护：不许停用当前请求端；admin realm 必须至少保留一个可用端（含未配置行默认启用） */
+  /** 自锁保护：不许停用当前请求端；全局必须至少保留一个可用端（含未配置行默认启用） */
   private async assertDisableAllowed(
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
-    actor: IWalnutAdminAccessTokenPayload,
+    actor: IClientPolicyActor,
     em?: EntityManager,
   ) {
     const currentClientType = actor.ct ?? DefaultClientType
-    if (realm === actor.realm && clientType === currentClientType) {
+    if (clientType === currentClientType) {
       throw new WalnutAdminExceptionRequestDataError('不能停用当前请求端')
     }
 
@@ -435,34 +390,21 @@ export class AuthClientPolicyAdminService {
 
     // BE-15：判定必须覆盖**生效端全集**（已配置行状态 + 缺行默认启用）——
     // 缺行端 status 默认为 true，不能只数显式行，否则「只剩未配置端」会被误判成最后
-    // 一个 admin 端而拒绝停用，或反过来漏掉真实启用的默认端。
+    // 一个可用端而拒绝停用，或反过来漏掉真实启用的默认端。
     const explicitStatus = new Map<IWalnutAdminClientType, boolean>()
     for (const row of rows) {
-      if (row.realm !== realm || !isWalnutAdminClientType(row.clientType)) continue
+      if (!isWalnutAdminClientType(row.clientType)) continue
       explicitStatus.set(row.clientType, row.status !== false)
     }
 
-    // REV-ARCH-08：候选端必须是能承载该 realm 的端（allowedRealms）；不能承载
-    // app realm 的 admin-web/admin-desktop 缺行默认启用不能算成 app 可用端，否则
-    // 最后一个 app 端被停用会被掩盖。
     const hasOtherEnabled = ClientTypeList.some((candidate) => {
       if (candidate === clientType) return false
-      if (!CARRIER_REALM_CEILING[candidate]?.includes(realm)) return false
       return explicitStatus.get(candidate) ?? true
     })
 
     if (hasOtherEnabled) return
 
-    if (realm === 'admin') {
-      throw new WalnutAdminExceptionRequestDataError(
-        '至少保留一个 admin realm 的端可用（拒绝停用最后一个 admin 端）',
-      )
-    }
-
-    // app realm 只 warn：admin 管理面不会因为 app 端全停而自锁
-    this.logger.warn(
-      `[AuthClientPolicy] disabling the last app-realm endpoint '${clientType}' (allowed)`,
-    )
+    throw new WalnutAdminExceptionRequestDataError('至少保留一个可用的端（拒绝停用最后一个启用端）')
   }
 
   /**
@@ -476,11 +418,10 @@ export class AuthClientPolicyAdminService {
     em?: EntityManager,
     status?: boolean,
   ): Promise<number> {
-    const { realm, clientType } = resolved.policy
+    const { clientType } = resolved.policy
 
     if (resolved.raw !== null) {
-      const updated = await this.repo.updateByRealmAndClientTypeWithVersion(
-        realm,
+      const updated = await this.repo.updateByClientTypeWithVersion(
         clientType,
         dbPatch,
         expectedVersion,
@@ -488,7 +429,7 @@ export class AuthClientPolicyAdminService {
       )
       if (updated === null) {
         throw new WalnutAdminExceptionDataStale(
-          `concurrent update on ${realm}:${clientType} (expectedVersion=${expectedVersion})`,
+          `concurrent update on ${clientType} (expectedVersion=${expectedVersion})`,
         )
       }
       return updated.version
@@ -496,10 +437,8 @@ export class AuthClientPolicyAdminService {
 
     // 缺行 upsert：未显式配置的列全部写 NULL（继承），不能依赖 DDL 默认值。
     const insertRow: Partial<AuthClientPolicyEntity> & {
-      realm: IWalnutAdminRealm
       clientType: IWalnutAdminClientType
     } = {
-      realm,
       clientType,
       status: status ?? true,
     }
@@ -526,7 +465,6 @@ export class AuthClientPolicyAdminService {
 
   /** 追加 policy center revision（同一事务 em；未装配 repository 的纯单测跳过） */
   private async recordRevision(input: {
-    realm: IWalnutAdminClientPolicyRealm
     clientType: IWalnutAdminClientType
     before: IWalnutAdminClientPolicyResolved
     after: IWalnutAdminClientPolicyResolved
@@ -537,8 +475,8 @@ export class AuthClientPolicyAdminService {
     em?: EntityManager
   }): Promise<string | undefined> {
     if (this.policyCenterRepo === undefined) return undefined
-    const { realm, clientType } = input
-    const scope = { realm, clientType }
+    const { clientType } = input
+    const scope = { clientType }
     const scopeKey = canonicalScopeKey(scope)
     let mode: 'enforce' | 'observe' = 'enforce'
     try {
@@ -606,7 +544,6 @@ export class AuthClientPolicyAdminService {
       outcome: 'success',
       actorId: input.actor.userId,
       clientType: input.clientType,
-      realm: input.realm,
       reason: input.reason,
       meta: {
         fields: [...input.fields],

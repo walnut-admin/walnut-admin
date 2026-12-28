@@ -176,8 +176,6 @@ function serializeRows(rows: ISessionMaintenanceRow[]): ISessionMaintenanceRow[]
     userId: row.userId,
     deviceId: row.deviceId,
     clientType: row.clientType,
-    realm: row.realm,
-    userRealm: row.userRealm,
     sessionId: row.sessionId,
     expiredAt: row.expiredAt,
     createdAt: row.createdAt,
@@ -192,7 +190,6 @@ export function serializeSessionMaintenanceReport(
   return {
     total: report.total,
     byClientType: { ...report.byClientType },
-    byRealm: { ...report.byRealm },
     byReason: { ...report.byReason },
     userIds: [...report.userIds],
     deviceIds: [...report.deviceIds],
@@ -257,13 +254,12 @@ export function formatSessionMaintenancePreview(report: ISessionMaintenanceRepor
     `[SessionMaintenance] dry-run total=${report.total} ` +
     `users=${report.userIds.length} devices=${report.deviceIds.length}\n` +
     `  byClientType=${formatCounts(report.byClientType)}\n` +
-    `  byRealm=${formatCounts(report.byRealm)}\n` +
     `  byReason=${formatCounts(report.byReason)}`
   const rows = report.rows
     .map(
       (row) =>
         `  - id=${row.id} user=${row.userId} device=${row.deviceId} ` +
-        `clientType=${row.clientType} realm=${row.realm} userRealm=${row.userRealm} ` +
+        `clientType=${row.clientType} ` +
         `sessionId=${row.sessionId ?? 'null'} reasons=${row.reasons.join(',') || 'none'}`,
     )
     .join('\n')
@@ -287,9 +283,8 @@ export function formatSessionMaintenanceApply(result: ISessionMaintenanceApplyRe
     `sessionKeysRetried=${result.sessionKeysRetried} ` +
     `sessionKeyDeleteFailures=${result.sessionKeyDeleteFailures}\n` +
     `  byClientType=${formatCounts(result.byClientType)}\n` +
-    `  byRealm=${formatCounts(result.byRealm)}\n` +
     `  byReason=${formatCounts(result.byReason)}${failed}\n` +
-    '[SessionMaintenance] 撤销不可逆；审计事件见 [AuthAudit] security_policy / legacy-cross-realm-cleanup。'
+    '[SessionMaintenance] 撤销不可逆；审计事件见 [AuthAudit] security_policy / legacy-session-cleanup。'
   )
 }
 
@@ -297,7 +292,6 @@ export function formatSessionMaintenanceApply(result: ISessionMaintenanceApplyRe
 export function formatSessionMaintenanceStats(stats: ISessionMaintenanceStats): string {
   return (
     `[AuthMetrics] active_sessions total=${stats.total} ` +
-    `byClientType=${formatCounts(stats.byClientType)} ` +
-    `byRealm=${formatCounts(stats.byRealm)}`
+    `byClientType=${formatCounts(stats.byClientType)}`
   )
 }

@@ -10,7 +10,7 @@ import {
  * （dto 只给一半数组）三种形态，以及 junction 读出顺序不稳定时的排序归一。
  * 档位值消费契约常量（收口），不写字面量。
  */
-const roleRow = { dataScope: WalnutAdminConstDataScope.ALL, status: true }
+const roleRow = { dataScope: WalnutAdminConstDataScope.ALL, status: true, requireMfa: true }
 
 describe('批 7 / L7：role 授权敏感面审计快照组装', () => {
   it('无变更：dto 未给数组 → after 与 before 完全一致', () => {
@@ -23,12 +23,13 @@ describe('批 7 / L7：role 授权敏感面审计快照组装', () => {
     expect(before).toEqual({
       dataScope: WalnutAdminConstDataScope.ALL,
       status: true,
+      requireMfa: true,
       deptIds: ['dept-a', 'dept-b'],
       menus: ['menu-a', 'menu-b'],
     })
 
     const after = buildRoleAuthorizationAuditAfter(
-      { dataScope: WalnutAdminConstDataScope.CUSTOM, status: true },
+      { dataScope: WalnutAdminConstDataScope.CUSTOM, status: true, requireMfa: true },
       before,
       {},
     )
@@ -37,6 +38,7 @@ describe('批 7 / L7：role 授权敏感面审计快照组装', () => {
     expect(after).toEqual({
       dataScope: WalnutAdminConstDataScope.CUSTOM,
       status: true,
+      requireMfa: true,
       deptIds: ['dept-a', 'dept-b'],
       menus: ['menu-a', 'menu-b'],
     })
@@ -46,7 +48,7 @@ describe('批 7 / L7：role 授权敏感面审计快照组装', () => {
     const before = buildRoleAuthorizationAuditSnapshot(roleRow, ['dept-a'], ['menu-a'])
 
     const after = buildRoleAuthorizationAuditAfter(
-      { dataScope: WalnutAdminConstDataScope.DEPT, status: false },
+      { dataScope: WalnutAdminConstDataScope.DEPT, status: false, requireMfa: false },
       before,
       { deptIds: ['dept-c', 'dept-b'], menus: ['menu-c'] },
     )
@@ -54,6 +56,7 @@ describe('批 7 / L7：role 授权敏感面审计快照组装', () => {
     expect(after).toEqual({
       dataScope: WalnutAdminConstDataScope.DEPT,
       status: false,
+      requireMfa: false,
       deptIds: ['dept-b', 'dept-c'],
       menus: ['menu-c'],
     })

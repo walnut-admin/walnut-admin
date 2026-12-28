@@ -121,7 +121,6 @@ export async function assertSensitiveTicket(input: ISensitiveStepUpInput): Promi
     userId: user.userId,
     deviceId: deviceId ?? '',
     sid: user.sid ?? '',
-    realm: user.realm ?? request.auth?.subject?.realm ?? 'admin',
     action: resolveSensitiveAction(
       {
         ...(request.method === undefined ? {} : { method: request.method }),

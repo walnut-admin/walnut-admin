@@ -161,7 +161,7 @@ describe('appTokenService.generateJwtAccessToken：新 AT 必须带 sid', () => 
 })
 
 describe('appTokenService.generateJwtRefreshToken（179346 去重）', () => {
-  it('签发的 RT JWT 只含 jti / sid，不再携带 realm / ct', async () => {
+  it('签发的 RT JWT 只含 jti / sid，不再携带 ct', async () => {
     const { service } = createService()
     const token = await service.generateJwtRefreshToken('spec-jti', 'spec-sid')
 
@@ -170,7 +170,6 @@ describe('appTokenService.generateJwtRefreshToken（179346 去重）', () => {
     })
 
     expect(payload).toMatchObject({ jti: 'spec-jti', sid: 'spec-sid' })
-    expect(payload).not.toHaveProperty('realm')
     expect(payload).not.toHaveProperty('ct')
   })
 })

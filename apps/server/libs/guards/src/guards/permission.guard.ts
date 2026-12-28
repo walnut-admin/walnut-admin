@@ -8,16 +8,11 @@ import {
   WalnutAdminConstDecoratorPermissionMetadataKey,
   WalnutAdminConstDecoratorPermissionMode,
 } from '@walnut-server/const/decorator/permissions'
-import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
-import { Role } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
-import {
-  isWalnutAdminRootActor,
-  matchesWalnutAdminPermissionList,
-} from '../authorization/permission-matcher'
+import { matchesWalnutAdminPermissionList } from '../authorization/permission-matcher'
 import { getWalnutAdminAuthContextMemo } from '../context/auth-context.memo'
 
 @Injectable()
@@ -112,25 +107,16 @@ export class WalnutAdminGuardPermission implements CanActivate {
       throw new WalnutAdminExceptionNoAccessPermission()
     }
 
-    // root 短路：**effectiveRoleMode**—— 行值 SWITCH 在 GLOBAL=COMBINE
-    // 下应合并全部角色，反过来 GLOBAL=SWITCH 下即使行值 COMBINE 也只认当前角色。
-    // COMBINE 看 roleNames 集合（不依赖首位），SWITCH 只看当前角色（`includes` 语义由 确立）。
-    const isRoot = isWalnutAdminRootActor(
-      snapshot.effectiveRoleMode,
-      snapshot.roleNames,
-      snapshot.currentRoleName,
-    )
-    if (isRoot) {
+    // super 短路：只认显式 `is_super` 属性（effective 选择口径，由 provider 计算），
+    // 不再按角色名短路。
+    if (snapshot.hasSuper) {
       return true
     }
 
-    // 仅 effective SWITCH + 当前 visitor 生效。后缀白名单只是**上限**，仍须由
+    // 只读角色（有效选择非空且全为 `is_read_only`）：后缀白名单只是**上限**，仍须由
     // effective 权限集实际授予（否则等于绕过授权表）；判定复用普通分支 matcher
-    //（AND/OR 一致，`*` 仍只属于 root）。
-    if (
-      snapshot.effectiveRoleMode === WalnutAdminConstRoleMode.SWITCH &&
-      snapshot.currentRoleName === Role.VISITOR
-    ) {
+    //（AND/OR 一致，`*` 仍只属于 super）。
+    if (snapshot.readOnlyOnly) {
       const permissions = Array.isArray(payloadPermission) ? payloadPermission : [payloadPermission]
       const withinWhiteList = permissions.every((perm) => this.getVisitorWhiteListPermissions(perm))
 
@@ -152,14 +138,14 @@ export class WalnutAdminGuardPermission implements CanActivate {
       return true
     }
 
-    // 精确 + 授予侧通配符（`art.*`）+ AND/OR + `*` 仅 root。
+    // 精确 + 授予侧通配符（`art.*`）+ AND/OR + `*` 仅 super。
     // 数组未显式 mode 时按 and（fail-closed）—— 旧实现该分支 canNext 保持 true，
     // 漏配 mode 会静默放行。
     const canNext = matchesWalnutAdminPermissionList(
       await this.readPermissions(memo),
       payloadPermission,
       payloadPermissionMode === WalnutAdminConstDecoratorPermissionMode.OR ? 'or' : 'and',
-      { isRoot },
+      { isRoot: false },
     )
 
     // can not go ahead, throw custom permission error

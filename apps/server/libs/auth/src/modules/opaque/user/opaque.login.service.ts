@@ -9,7 +9,6 @@ import * as opaque from '@serenity-kit/opaque'
 import { AppTechCacheOpaqueService } from '@walnut-server/cache'
 import {
   WalnutAdminExceptionClientNotAllowed,
-  WalnutAdminExceptionIdentityRealmConflict,
   WalnutAdminExceptionInvalidCredential,
 } from '@walnut-server/exceptions/business/auth'
 import {
@@ -22,12 +21,7 @@ import {
   SysUserSharedService,
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
-import {
-  DefaultClientType,
-  DefaultRealm,
-  LoginChannel,
-  OpaqueIdentifierType,
-} from '@walnut/contract'
+import { DefaultClientType, LoginChannel, OpaqueIdentifierType } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 import { WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD } from '../../../auth.ports'
 import { AuthPolicyService } from '../../admission/auth-policy.service'
@@ -193,9 +187,8 @@ export class AuthOpaqueLoginService {
     let user: SysUserEntity | null = null
 
     const auditOf = (countTowardsIdentifierLock = false) => {
-      const auditIdentifier = opaqueAuditIdentifier(user?.userName ?? userName, user?.realm)
+      const auditIdentifier = opaqueAuditIdentifier(user?.userName ?? userName)
       return {
-        realm: user?.realm,
         userId: user?.id,
         userName: user?.userName ?? undefined,
         identifier: auditIdentifier,
@@ -259,7 +252,6 @@ export class AuthOpaqueLoginService {
       // 口令已证明后才做登录入口判定：静态载体/通道 → 40137；策略行 status /
       // allowed_login_channels / 读取失败 → 40122 fail-closed（在签发 token 之前）。
       await this.authPolicyService.assertLoginEntryAllowed({
-        userRealm: user.realm ?? DefaultRealm,
         clientType: effectiveClientType,
         channel: LoginChannel.OPAQUE,
         userId: user.id,
@@ -288,10 +280,7 @@ export class AuthOpaqueLoginService {
 
       return { tokens, payload }
     } catch (error: any) {
-      if (
-        error instanceof WalnutAdminExceptionClientNotAllowed ||
-        error instanceof WalnutAdminExceptionIdentityRealmConflict
-      ) {
+      if (error instanceof WalnutAdminExceptionClientNotAllowed) {
         attachOpaqueAuditMeta(error, auditOf())
         throw error
       }

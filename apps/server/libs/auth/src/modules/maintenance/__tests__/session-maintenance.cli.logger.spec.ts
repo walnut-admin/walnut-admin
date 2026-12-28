@@ -57,23 +57,23 @@ describe('createSessionMaintenanceCliLogger', () => {
         type: WalnutAdminAuthAuditEvent.SECURITY_POLICY,
         outcome: 'success',
         userId: 'u1',
-        reason: 'legacy-cross-realm-cleanup',
+        reason: 'legacy-session-cleanup',
       })
     } finally {
       Logger.overrideLogger(new ConsoleLogger())
     }
 
     expect(error).toHaveBeenCalledWith(expect.stringContaining('[AuthAudit]'))
-    expect(error).toHaveBeenCalledWith(expect.stringContaining('legacy-cross-realm-cleanup'))
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('legacy-session-cleanup'))
   })
 
   it('对象消息序列化为 JSON（与 [AuthAudit] 的结构化行同形）', () => {
     const logger = createSessionMaintenanceCliLogger()
 
-    logger.log({ type: 'security_policy', reason: 'legacy-cross-realm-cleanup' }, 'AuthAudit')
+    logger.log({ type: 'security_policy', reason: 'legacy-session-cleanup' }, 'AuthAudit')
 
     expect(error).toHaveBeenCalledWith(
-      expect.stringContaining('{"type":"security_policy","reason":"legacy-cross-realm-cleanup"}'),
+      expect.stringContaining('{"type":"security_policy","reason":"legacy-session-cleanup"}'),
     )
   })
 })

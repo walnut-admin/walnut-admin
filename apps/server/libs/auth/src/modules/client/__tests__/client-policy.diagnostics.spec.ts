@@ -28,7 +28,7 @@ describe('formatClientPolicyDiagnostics：一行结构化 JSON', () => {
   it('包含每端每个字段的生效值与 source，不含换行', () => {
     const line = formatClientPolicyDiagnostics([
       {
-        policy: createDefaultClientPolicy('admin', ClientType.ADMIN_WEB),
+        policy: createDefaultClientPolicy(ClientType.ADMIN_WEB),
         sources: sources(),
         version: 1,
         updatedAt: new Date('2026-12-12T00:00:00.000Z'),
@@ -61,7 +61,7 @@ describe('formatClientPolicyDiagnostics：一行结构化 JSON', () => {
   it('缺行端（version=0 / updatedAt=null）与 invalid 来源可表达', () => {
     const line = formatClientPolicyDiagnostics([
       {
-        policy: createDefaultClientPolicy('app', ClientType.MINIAPP),
+        policy: createDefaultClientPolicy(ClientType.MINIAPP),
         sources: sources({ maxSessions: 'invalid', onNewLogin: 'env' }),
         version: 0,
         updatedAt: null,
@@ -85,7 +85,7 @@ describe('formatClientPolicyDiagnostics：一行结构化 JSON', () => {
   it('不输出 token / secret 形态字段（只保留白名单字段）', () => {
     const line = formatClientPolicyDiagnostics([
       {
-        policy: createDefaultClientPolicy('admin', ClientType.ADMIN_WEB),
+        policy: createDefaultClientPolicy(ClientType.ADMIN_WEB),
         sources: sources(),
         version: 1,
         updatedAt: null,

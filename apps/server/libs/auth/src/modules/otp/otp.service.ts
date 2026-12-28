@@ -23,13 +23,7 @@ import {
   SysUserSharedService,
 } from '@walnut-server/identity'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
-import {
-  DefaultClientType,
-  DefaultRealm,
-  LoginChannel,
-  Realm,
-  REGISTRATION_POLICY,
-} from '@walnut/contract'
+import { DefaultClientType, LoginChannel } from '@walnut/contract'
 import { DataSource } from 'typeorm'
 import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthSharedService } from '../shared/shared.service'
@@ -75,7 +69,7 @@ export class OtpService {
     private readonly settingService: OtpSettingService,
     private readonly authSharedService: AuthSharedService,
     private readonly otpSharedService: OtpSharedService,
-    // 登录身份解析点：用户行 realm × 入口 realm（40137 owner）
+    // 登录身份解析点：入口 clientType / 策略
     private readonly authPolicyService: AuthPolicyService,
     // OTP 防滥用 / 成本控制（冷却 / 多维限流 / 日预算）
     private readonly otpAbuseService: OtpAbuseService,
@@ -87,7 +81,7 @@ export class OtpService {
   }
 
   /**
-   * 注册决策：共享 OTP 登录入口只注册 app 账号（REGISTRATION_POLICY），
+   * 注册决策：公共自助注册统一授予最低权限角色（app-user）；
    * adminSignup 不再创建 admin；端策略只能收窄（读取失败 fail-closed 40122）。
    */
   private async resolveRegistrationDecision(type: IOtpType, clientType: IWalnutAdminClientType) {
@@ -101,10 +95,10 @@ export class OtpService {
   }
 
   /**
-   * 登录身份解析（guard 阶段，自管 system 事务）：realm 判定 / 自动注册 / 并发收口。
+   * 登录身份解析（guard 阶段，自管 system 事务）：入口策略 / 自动注册 / 并发收口。
    * 同一标识首登取 advisory xact lock 串行化；identity 用 `ON CONFLICT DO NOTHING`，
    * 自动注册分支 0 行 = 并发抢先 → 回滚（不留孤儿 user）后新事务重试一次。
-   * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §3.3
+   * LINK: apps/docs/src/zh-CN/content/plans/auth-app-otp-login-plan.md §3.3
    */
   async validateIdentity(
     type: IOtpType,
@@ -152,7 +146,6 @@ export class OtpService {
       WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
       async (manager) => {
         const identityType = OtpIdentityTypeMap[type]
-        // 已有账号的 realm 权威是 user.realm；新账号注册域统一由 REGISTRATION_POLICY 决定（app）。
         const carrierClientType = clientType ?? DefaultClientType
         const { canonicalHash } = this.userIdentitySharedService.generateLoginValueHashes(
           identityType,
@@ -196,11 +189,10 @@ export class OtpService {
             throw new WalnutAdminExceptionDatabaseError()
           }
 
-          // 身份解析点主判定（自动注册之前）：载体允许该账号域 且 OTP 通道服务该域
-          // → 否则 40137；端策略 status / allowed_login_channels 拒绝 → 40122（fail-closed）。
+          // 身份解析点主判定（自动注册之前）：OTP 通道服务该端；
+          // 端策略 status / allowed_login_channels 拒绝 → 40122（fail-closed）。
           // 无条件执行；generateAuthTokens 里的 40121 只是纵深。
           await this.authPolicyService.assertLoginEntryAllowed({
-            userRealm: user.realm ?? DefaultRealm,
             clientType: carrierClientType,
             channel: LoginChannel.OTP,
             userId: user.id,
@@ -214,31 +206,27 @@ export class OtpService {
           )
         }
 
-        // New user：先确认允许自动注册（目标域恒 app；adminSignup 不参与建 admin），
+        // New user：先确认允许自动注册（公共自助注册一律 app-user；adminSignup 不参与建 admin），
         // 再落 user + identity（同一事务）。发送端 / 验证端共用同一决策函数。
         const registration = await this.resolveRegistrationDecision(type, carrierClientType)
 
-        if (!registration.allow || registration.targetRealm === null) {
+        if (!registration.allow || registration.defaultRoleKey === null) {
           if (registration.code === 40122) {
             throw new WalnutAdminExceptionClientNotAllowed()
           }
           throw new WalnutAdminExceptionSignupBanned()
         }
 
-        const registrationRealm = registration.targetRealm
-
-        // 显式传注册目标域，避免依赖 user.shared 再按自报 clientType 二次推导。
         const result =
           await this.sysUserSharedService.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
-            { realm: registrationRealm },
+            {},
             deviceId,
             manager,
             clientType,
           )
 
-        // 自动注册后同样校验：新账号按载体注册域建号，载体 / 通道 / 策略行都必须允许它。
+        // 自动注册后同样校验：载体 / 通道 / 策略行都必须允许它。
         await this.authPolicyService.assertLoginEntryAllowed({
-          userRealm: result.realm ?? registrationRealm,
           clientType: carrierClientType,
           channel: LoginChannel.OTP,
           userId: result.userId,
@@ -250,9 +238,7 @@ export class OtpService {
           result.userId,
           identityType,
           normalized,
-          registrationRealm === Realm.APP
-            ? { source: 'app-otp', channel: type === 'sms' ? 'sms' : 'email' }
-            : undefined,
+          { source: 'otp', channel: type === 'sms' ? 'sms' : 'email' },
           manager,
         )
 
@@ -276,9 +262,9 @@ export class OtpService {
   }
 
   /**
-   * 发送前注册校验：未知标识且不允许注册 → 静默 true 不发码（防枚举）；限流全 realm
-   * 统一生效（静默 no-op 也计入，BE-02）；真正发码前扣日预算。
-   * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §7
+   * 发送前注册校验：未知标识且不允许注册 → 静默 true 不发码（防枚举）；限流统一生效
+   * （静默 no-op 也计入，BE-02）；真正发码前扣日预算。
+   * LINK: apps/docs/src/zh-CN/content/plans/auth-app-otp-login-plan.md §7
    */
   async sendVerifyCode(
     type: IOtpType,
@@ -291,13 +277,9 @@ export class OtpService {
     },
   ) {
     const normalized = this.normalizeIdentifier(type, identifier)
-    // 仅用于限流输入元数据 / 审计，不再作为「是否限流」的门控。
-    const realm = REGISTRATION_POLICY.defaultRealm
-
     await this.otpAbuseService.assertSendAllowed({
       type,
       canonicalIdentifier: normalized,
-      realm,
       ip: context?.ip,
       deviceId: context?.deviceId,
     })

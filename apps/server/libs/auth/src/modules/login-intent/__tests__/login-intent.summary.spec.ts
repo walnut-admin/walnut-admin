@@ -1,5 +1,5 @@
 import type { ILoginIntentView } from '../login-intent.types'
-import { ClientType, DESKTOP_SUMMARY_VERSION, Realm } from '@walnut/contract'
+import { ClientType, DESKTOP_SUMMARY_VERSION } from '@walnut/contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LoginIntentDeviceService } from '../login-intent.device.service'
 import { buildDesktopSummaryPayload } from '../login-intent.summary.service'
@@ -19,7 +19,6 @@ const CHALLENGE = 'challenge_summary_unit-789'
 
 const ATTACH = {
   userId: 'u_summary_1',
-  realm: Realm.ADMIN,
   deviceId: 'd1_summary_attach',
   clientType: ClientType.ADMIN_DESKTOP,
   sid: 'sid_summary_1',
@@ -36,8 +35,6 @@ const VIEW: ILoginIntentView = {
   expiresAt: NOW + 120_000,
   matchCode: '123456',
   challenge: CHALLENGE,
-  targetRealm: Realm.ADMIN,
-  allowedRealms: [Realm.ADMIN],
   web: {
     deviceId: 'd1_summary_web',
     clientType: ClientType.ADMIN_WEB,

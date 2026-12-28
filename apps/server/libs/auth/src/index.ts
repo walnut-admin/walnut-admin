@@ -142,5 +142,5 @@ export * from './modules/shared/welcome/welcome.service'
 export * from './modules/signout/signout.module'
 export * from './modules/signout/signout.service'
 
-// 小程序微信（app realm）：登录 / 手机号 quick-verify / 绑定
+// 小程序微信：登录 / 手机号 quick-verify / 绑定
 export * from './modules/wechat/index'

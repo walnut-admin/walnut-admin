@@ -46,7 +46,6 @@ export function formatClientPolicyDiagnostics(
 
       return {
         clientType: entry.policy.clientType,
-        realm: entry.policy.realm,
         version: entry.version,
         updatedAt: entry.updatedAt?.toISOString() ?? null,
         fields,

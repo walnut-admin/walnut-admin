@@ -84,7 +84,6 @@ function copySubject(subject: IWalnutAdminAuthSubjectFacts): IWalnutAdminAuthSub
     userId: subject.userId,
     sessionId: subject.sessionId,
     deviceId: subject.deviceId,
-    realm: subject.realm,
     clientType: subject.clientType,
     authzVersion: subject.authzVersion,
     roleIds: [...subject.roleIds],
@@ -98,7 +97,6 @@ function copySubject(subject: IWalnutAdminAuthSubjectFacts): IWalnutAdminAuthSub
 
 function copySession(session: IWalnutAdminAuthSessionFacts): IWalnutAdminAuthSessionFacts {
   const copy: IWalnutAdminAuthSessionFacts = {
-    realm: session.realm,
     clientType: session.clientType,
   }
 
@@ -107,16 +105,6 @@ function copySession(session: IWalnutAdminAuthSessionFacts): IWalnutAdminAuthSes
   }
 
   return copy
-}
-
-function copyRealmFacts(facts: IWalnutAdminAuthRealmFacts): IWalnutAdminAuthRealmFacts {
-  return {
-    tokenRealm: facts.tokenRealm,
-    tokenClientType: facts.tokenClientType,
-    sessionRealm: facts.sessionRealm,
-    sessionClientType: facts.sessionClientType,
-    consistent: facts.consistent,
-  }
 }
 
 function copyPolicy(policy: IWalnutAdminAuthPolicyFacts): IWalnutAdminAuthPolicyFacts {
@@ -151,7 +139,6 @@ export function createAuthContext(seed: IWalnutAdminAuthContextSeed): IWalnutAdm
     device: null,
     subject: null,
     session: null,
-    realmFacts: null,
     policy: null,
     obligations: [],
     decisions: [],
@@ -197,14 +184,6 @@ export function setAuthContextSession(
 ): void {
   assertMutable(context)
   context.session = copySession(session)
-}
-
-export function setAuthContextRealmFacts(
-  context: IWalnutAdminAuthContext,
-  facts: IWalnutAdminAuthRealmFacts,
-): void {
-  assertMutable(context)
-  context.realmFacts = copyRealmFacts(facts)
 }
 
 export function setAuthContextPolicy(
@@ -257,9 +236,6 @@ export function freezeAuthContext(context: IWalnutAdminAuthContext): IWalnutAdmi
   }
   if (context.session !== null) {
     Object.freeze(context.session)
-  }
-  if (context.realmFacts !== null) {
-    Object.freeze(context.realmFacts)
   }
   if (context.policy !== null) {
     if (context.policy.entry !== null) {

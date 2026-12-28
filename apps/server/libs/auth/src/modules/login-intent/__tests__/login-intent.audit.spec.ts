@@ -1,6 +1,5 @@
 import type { SysLogAuthRepoService } from '@walnut-server/system'
 import type { AuthAuditService, IWalnutAdminAuthAuditEvent } from '../../audit/auth-audit.service'
-import { Realm } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminAuthAuditEvent } from '../../audit/auth-audit.service'
 import { LoginIntentAuditService } from '../login-intent.audit'
@@ -40,7 +39,6 @@ describe('login intent audit：AuthAuditService 事件', () => {
       intentRef: INTENT_REF,
       webDeviceId: 'web-device-1',
       clientType: 'admin-web',
-      realm: Realm.APP,
     })
     service.attach({
       outcome: 'success',
@@ -49,7 +47,6 @@ describe('login intent audit：AuthAuditService 事件', () => {
       userId: 'user-1',
       deviceId: 'phone-device-1',
       clientType: 'mobile-app',
-      realm: Realm.APP,
     })
     service.approve({
       outcome: 'success',
@@ -59,7 +56,6 @@ describe('login intent audit：AuthAuditService 事件', () => {
       deviceId: 'phone-device-1',
       clientType: 'mobile-app',
       method: 'confirm',
-      realm: Realm.APP,
     })
     service.deny({
       outcome: 'success',
@@ -68,7 +64,6 @@ describe('login intent audit：AuthAuditService 事件', () => {
       userId: 'user-1',
       deviceId: 'phone-device-1',
       clientType: 'mobile-app',
-      realm: Realm.APP,
     })
     service.consume({
       outcome: 'success',
@@ -77,13 +72,11 @@ describe('login intent audit：AuthAuditService 事件', () => {
       webDeviceId: 'web-device-1',
       clientType: 'admin-web',
       userId: 'user-1',
-      realm: Realm.APP,
     })
     service.cancel({
       intentRef: INTENT_REF,
       webDeviceId: 'web-device-1',
       clientType: 'admin-web',
-      realm: null,
     })
     service.expire({
       intentRef: INTENT_REF,
@@ -91,14 +84,12 @@ describe('login intent audit：AuthAuditService 事件', () => {
       state: 'EXPIRED',
       deviceId: 'web-device-1',
       clientType: 'admin-web',
-      realm: Realm.APP,
     })
     service.reuse({
       intentRef: INTENT_REF,
       webDeviceId: 'web-device-1',
       clientType: 'admin-web',
       reason: 'consumed',
-      realm: Realm.APP,
     })
 
     expect(events.map((event) => event.type)).toEqual([
@@ -115,16 +106,12 @@ describe('login intent audit：AuthAuditService 事件', () => {
     for (const event of events) {
       expect(event.kind).toBe('qr')
       expect(event.intentRef).toBe(INTENT_REF)
-      expect(event.realm).not.toBe(Realm.ADMIN)
     }
-    expect(events[0]?.realm).toBe(Realm.APP)
-    expect(events[5]?.realm).toBeNull()
     expect(events[1]).toMatchObject({
       outcome: 'success',
       userId: 'user-1',
       deviceId: 'phone-device-1',
       clientType: 'mobile-app',
-      realm: Realm.APP,
     })
     expect(events[2]?.meta).toEqual({ method: 'confirm' })
     expect(events[3]).toMatchObject({ outcome: 'success', reason: 'user_denied' })
@@ -148,7 +135,6 @@ describe('login intent audit：sys_log_auth（仅 exchange）', () => {
       clientType: 'admin-desktop',
       webDeviceId: 'web-device-1',
       userId: 'user-1',
-      realm: Realm.APP,
       ip: '127.0.0.1',
       os: 'macOS',
       browser: 'Chrome',
@@ -160,7 +146,6 @@ describe('login intent audit：sys_log_auth（仅 exchange）', () => {
       identifier: `qr:${INTENT_REF}`,
       success: true,
       clientType: 'admin-desktop',
-      realm: 'app',
       deviceId: 'web-device-1',
       userId: 'user-1',
       userName: null,
@@ -171,7 +156,7 @@ describe('login intent audit：sys_log_auth（仅 exchange）', () => {
     expect(JSON.stringify(created[0])).not.toContain('verifier')
   })
 
-  it('失败行：msg 用业务码 key，realm 按调用方实际值（不硬编码 admin）', async () => {
+  it('失败行：msg 用业务码 key', async () => {
     const { created, service } = makeService()
 
     await service.recordQrExchange({
@@ -180,7 +165,6 @@ describe('login intent audit：sys_log_auth（仅 exchange）', () => {
       intentRef: null,
       clientType: 'admin-web',
       webDeviceId: 'web-device-1',
-      realm: Realm.APP,
     })
 
     expect(created[0]).toMatchObject({
@@ -188,7 +172,6 @@ describe('login intent audit：sys_log_auth（仅 exchange）', () => {
       identifier: 'qr:unknown',
       success: false,
       clientType: 'admin-web',
-      realm: 'app',
     })
     expect(created[0]!.msg).toContain('40109')
   })
@@ -204,7 +187,6 @@ describe('login intent audit：device kind 与 device exchange 行', () => {
       intentRef: INTENT_REF,
       webDeviceId: 'web-device-1',
       clientType: 'admin-web',
-      realm: Realm.ADMIN,
       kind: 'device',
     })
     service.attach({
@@ -214,7 +196,6 @@ describe('login intent audit：device kind 与 device exchange 行', () => {
       userId: 'user-1',
       deviceId: 'desktop-device-1',
       clientType: 'admin-desktop',
-      realm: Realm.ADMIN,
       kind: 'device',
     })
     service.approve({
@@ -225,7 +206,6 @@ describe('login intent audit：device kind 与 device exchange 行', () => {
       deviceId: 'desktop-device-1',
       clientType: 'admin-desktop',
       method: 'signature',
-      realm: Realm.ADMIN,
       kind: 'device',
     })
     service.deny({
@@ -235,7 +215,6 @@ describe('login intent audit：device kind 与 device exchange 行', () => {
       userId: 'user-1',
       deviceId: 'desktop-device-1',
       clientType: 'admin-desktop',
-      realm: Realm.ADMIN,
       kind: 'device',
     })
     service.consume({
@@ -245,7 +224,6 @@ describe('login intent audit：device kind 与 device exchange 行', () => {
       webDeviceId: 'web-device-1',
       clientType: 'admin-web',
       userId: 'user-1',
-      realm: Realm.ADMIN,
       kind: 'device',
     })
     service.expire({
@@ -254,14 +232,12 @@ describe('login intent audit：device kind 与 device exchange 行', () => {
       state: 'EXPIRED',
       deviceId: 'web-device-1',
       clientType: 'admin-web',
-      realm: Realm.ADMIN,
     })
     service.reuse({
       intentRef: INTENT_REF,
       webDeviceId: 'web-device-1',
       clientType: 'admin-web',
       reason: 'consumed',
-      realm: Realm.ADMIN,
       kind: 'device',
     })
 
@@ -288,7 +264,6 @@ describe('login intent audit：device kind 与 device exchange 行', () => {
       clientType: 'admin-web',
       webDeviceId: 'web-device-1',
       userId: 'user-1',
-      realm: Realm.ADMIN,
       ip: '127.0.0.1',
       os: 'Windows 11',
       browser: 'Chrome',
@@ -300,7 +275,6 @@ describe('login intent audit：device kind 与 device exchange 行', () => {
       identifier: `device:${INTENT_REF}`,
       success: true,
       clientType: 'admin-web',
-      realm: 'admin',
       deviceId: 'web-device-1',
       userId: 'user-1',
       userName: null,
@@ -321,7 +295,6 @@ describe('login intent audit：device kind 与 device exchange 行', () => {
       intentRef: null,
       clientType: 'admin-web',
       webDeviceId: 'web-device-1',
-      realm: Realm.ADMIN,
     })
 
     expect(created[0]).toMatchObject({
@@ -329,7 +302,6 @@ describe('login intent audit：device kind 与 device exchange 行', () => {
       identifier: 'device:unknown',
       success: false,
       clientType: 'admin-web',
-      realm: 'admin',
       deviceId: 'web-device-1',
     })
     expect(created[0]!.msg).toContain('40061')
@@ -352,7 +324,6 @@ describe('login intent audit：device kind 与 device exchange 行', () => {
         intentRef: INTENT_REF,
         clientType: 'admin-web',
         webDeviceId: 'web-device-1',
-        realm: Realm.ADMIN,
       }),
     ).resolves.toBeUndefined()
   })

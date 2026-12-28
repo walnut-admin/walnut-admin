@@ -4,7 +4,7 @@ import type {
 } from '../shared/oauth-login.service'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import {
-  WalnutAdminExceptionIdentityRealmConflict,
+  WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionSignupBanned,
 } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
@@ -59,14 +59,14 @@ function createHarness(
     provider?: 'gitee' | 'github' | 'google'
     identity?: IIdentityRow | null
     existingBinding?: { userId: string } | null
-    boundUser?: { id: string; userName: string; status: boolean; realm: string } | null
+    boundUser?: { id: string; userName: string; status: boolean } | null
     newUserSignup?: number
     commitError?: Error
     assertEntryError?: Error
   } = {},
 ) {
   const provider = options.provider ?? 'gitee'
-  const payload = { userId: USER_ID, userName: 'spec-user', realm: 'admin' }
+  const payload = { userId: USER_ID, userName: 'spec-user' }
   const fake = createFakeDataSource({ commitError: options.commitError })
 
   const userRepo = {
@@ -76,7 +76,6 @@ function createHarness(
             id: USER_ID,
             userName: 'spec-user',
             status: true,
-            realm: 'admin',
           }
         : options.boundUser,
     ),
@@ -240,11 +239,7 @@ describe('oAuthLoginService：provider 规则与统一流程', () => {
     })
     expect(
       h.userShared.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser,
-    ).toHaveBeenCalledWith(
-      { realm: 'admin', userName: 'alice', avatar: '' },
-      DEVICE_ID,
-      h.fake.manager,
-    )
+    ).toHaveBeenCalledWith({ userName: 'alice', avatar: '' }, DEVICE_ID, h.fake.manager)
     expect(h.identityShared.createIdentity).toHaveBeenCalledWith(
       USER_ID,
       'emailAddress',
@@ -265,7 +260,6 @@ describe('oAuthLoginService：provider 规则与统一流程', () => {
       h.fake.manager,
     )
     expect(h.authPolicyService.assertLoginEntryAllowed).toHaveBeenCalledWith({
-      userRealm: 'admin',
       clientType: 'admin-web',
       channel: 'oauth',
       userId: USER_ID,
@@ -327,15 +321,15 @@ describe('oAuthLoginService：provider 规则与统一流程', () => {
     expect(h.welcomeService.sendWelcomeByType).not.toHaveBeenCalled()
   })
 
-  it('入口 realm 断言失败：不绑定/不签发/不投递欢迎信（含新账号先建号但整体回滚）', async () => {
+  it('入口策略断言失败：不绑定/不签发/不投递欢迎信（含新账号先建号但整体回滚）', async () => {
     const h = createHarness({
       provider: 'gitee',
-      assertEntryError: new WalnutAdminExceptionIdentityRealmConflict(),
+      assertEntryError: new WalnutAdminExceptionClientNotAllowed(),
     })
 
     await expect(
       h.oauthLoginService.loginWithOAuth(OAuthGiteeProvider, input()),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionIdentityRealmConflict)
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
 
     expect(h.oauthRepo.bindOAuthForUser).not.toHaveBeenCalled()
     expect(h.authShared.generateAuthTokens).not.toHaveBeenCalled()

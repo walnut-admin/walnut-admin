@@ -21,7 +21,7 @@ export class OtpSendDTO extends RealPickType(IdentityVerifyDTO, ['identifier'] a
 /**
  * DTO for verifying OTP code and authenticating
  * `clientType` 允许从登录入参声明（默认 admin-web；也可放 `x-client-type`
- * header）。服务端据此绑定 realm、选择端策略与 RT 交付通道。
+ * header）。服务端据此选择端策略与 RT 交付通道。
  */
 export class OtpVerifyDTO extends IntersectionType(OtpSendDTO, IdentityVerifyDTO) {
   /**

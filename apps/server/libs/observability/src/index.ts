@@ -59,7 +59,6 @@ export {
   normalizePolicyRuntimeMode,
   normalizePolicyRuntimeReason,
   normalizePolicyRuntimeVersion,
-  normalizeRealm,
   normalizeSecurityErrorCode,
   normalizeSignReason,
   normalizeSignRequestResult,

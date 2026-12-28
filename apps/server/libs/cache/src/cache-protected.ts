@@ -21,13 +21,14 @@ export const WALNUT_ADMIN_CACHE_PROTECTED_TYPES: ReadonlySet<IWalnutAdminConstAp
 /**
  * 监控 API 不得清理的**逻辑键前缀**（不含 `WALNUT_CACHE_` 前缀）。
  *
- * 判据与上面的类型保护不同：`AUTH:INTENT:*` 是**流程中的一次性票据**（登录二维码 /
- * 本机设备登录），监控页的「清缓存」不能把它们删掉 —— 否则用户正在扫的码 / 正在确认的
- * 登录会突然变成「未知票据」，且状态机里的 owner 租约与 tombstone 一起消失。
- * 缓存信封的 `t` 未必是 `auth`（状态机可写普通类型），所以必须按**键前缀**再挡一道；
+ * 判据与上面的类型保护不同：认证/授权运行态既有 JSON 信封，也有 **raw 整数键**（例如
+ * `AUTH:USER:VERSION:*`、`AUTH:USER:AUTHZ_GEN`、`AUTH:MFA:TOTP_STEP:*`、`AUTH:INTENT:*`
+ * 流程票据与限流计数）。raw 键没有 `t` 字段，单靠信封类型会漏过；`clear()` 删除版本号会让
+ * 携带 `av` 的现有会话全部 40120。故 AUTH:* 整个逻辑命名空间按前缀保护。
  * 单条删除（`assertDeletable`）与 `clear()` 共用本集合。
  */
 export const WALNUT_ADMIN_CACHE_PROTECTED_KEY_PREFIXES: ReadonlySet<string> = new Set([
+  'AUTH:',
   `${WalnutAdminConstAppCacheKeys.AUTH_INTENT}:`,
 ])
 

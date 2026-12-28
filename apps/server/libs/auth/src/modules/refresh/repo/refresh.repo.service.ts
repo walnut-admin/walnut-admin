@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
@@ -321,7 +321,6 @@ export class AuthRefreshRepositoryService {
       sessionId?: string
       // 端类型与绝对上限（登录/轮换写入）
       clientType?: IWalnutAdminClientType
-      realm?: IWalnutAdminRealm
       absoluteExpiresAt?: Date
     },
     em?: EntityManager,
@@ -343,9 +342,6 @@ export class AuthRefreshRepositoryService {
     }
     if (data.clientType !== undefined) {
       document.clientType = data.clientType
-    }
-    if (data.realm !== undefined) {
-      document.realm = data.realm
     }
     if (data.absoluteExpiresAt !== undefined) {
       document.absoluteExpiresAt = data.absoluteExpiresAt
@@ -369,7 +365,6 @@ export class AuthRefreshRepositoryService {
       sessionId: string
       // 登录跳板写入端类型与绝对上限
       clientType?: IWalnutAdminClientType
-      realm?: IWalnutAdminRealm
       absoluteExpiresAt?: Date
     },
     em?: EntityManager,

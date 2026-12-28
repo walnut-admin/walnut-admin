@@ -45,9 +45,7 @@ function makeCache() {
   }
 }
 
-function makeService(
-  options: { userStatus?: boolean; passwordOk?: boolean; userRealm?: 'admin' | 'app' } = {},
-) {
+function makeService(options: { userStatus?: boolean; passwordOk?: boolean } = {}) {
   const cache = makeCache()
 
   const opaqueCore = {
@@ -64,7 +62,6 @@ function makeService(
       id: USER_ID,
       userName: 'spec',
       status: options.userStatus ?? true,
-      realm: options.userRealm ?? 'admin',
     })),
   }
 
@@ -638,11 +635,11 @@ describe('authPasswordService：忘记口令', () => {
     expect(disabled.otpShared.sendVerifyCode).not.toHaveBeenCalled()
   })
 
-  it('app realm 账号：send 正常发码，start 正常返回 registrationResponse + resetToken', async () => {
-    const appRealm = makeService({ userRealm: 'app' })
+  it('账号不区分端：send 正常发码，start 正常返回 registrationResponse + resetToken', async () => {
+    const account = makeService()
 
-    await expect(appRealm.service.sendResetCode('email', 'a@b.c', 'zh_CN')).resolves.toBe(true)
-    expect(appRealm.otpShared.sendVerifyCode).toHaveBeenCalledWith(
+    await expect(account.service.sendResetCode('email', 'a@b.c', 'zh_CN')).resolves.toBe(true)
+    expect(account.otpShared.sendVerifyCode).toHaveBeenCalledWith(
       'email',
       'a@b.c',
       'zh_CN',
@@ -650,17 +647,17 @@ describe('authPasswordService：忘记口令', () => {
       'password-reset',
     )
 
-    const result = await appRealm.service.startReset(
+    const result = await account.service.startReset(
       'email',
       'a@b.c',
       '123456',
       'registration-request',
     )
     expect(result.userName).toBe('spec')
-    expect(appRealm.opaqueCore.startRegister).toHaveBeenCalledWith('spec', 'registration-request')
+    expect(account.opaqueCore.startRegister).toHaveBeenCalledWith('spec', 'registration-request')
   })
 
-  it('finish：票对应账号是 app realm → 同样完成重置（写 opaque-v1 / 全端下线）', async () => {
+  it('finish：票有效 → 完成重置（写 opaque-v1 / 全端下线）', async () => {
     const mocks = makeService()
     const { resetToken } = await mocks.service.startReset(
       'email',
@@ -669,12 +666,10 @@ describe('authPasswordService：忘记口令', () => {
       'registration-request',
     )
 
-    // 签发后账号域为 app（与 admin 同一 finish 路径）
     mocks.userRepo.findUserByUserId.mockResolvedValueOnce({
       id: USER_ID,
       userName: 'spec',
       status: true,
-      realm: 'app',
     })
 
     await expect(mocks.service.finishReset(resetToken, 'registration-record', EM)).resolves.toBe(
@@ -824,7 +819,6 @@ describe('authPasswordService：忘记口令', () => {
       id: USER_ID,
       userName: 'spec',
       status: false,
-      realm: 'admin',
     })
 
     await expect(mocks.service.finishReset(resetToken, 'registration-record', EM)).rejects.toThrow(

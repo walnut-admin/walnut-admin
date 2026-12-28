@@ -12,16 +12,17 @@ import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 
 import {
+  AuthenticatedOnly,
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardLockFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AppPermissions, AppRoutes, ClientType, Realm } from '@walnut/contract'
+import { AppPermissions, AppRoutes, ClientType } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import {
   AppSettingDTOCreateRequest,
@@ -95,28 +96,28 @@ export class AppSettingController {
       'Get private (authenticated) functional switches: maskUrl / hijackRefresh / watermark / transition',
     DTO: AppSettingDTOPrivateResponse,
   })
-  @RequireRealm(Realm.ADMIN)
+  @AuthenticatedOnly()
   async getPrivateSettings() {
     return this.settingService.getPrivateSettings()
   }
 
   @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.CREATE)
   @WalnutAdminDecoratorCreate()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async create(@Body() payload: AppSettingDTOCreateRequest) {
     return plainToInstance(AppSettingDTOCreateResponse, await this.settingService.create(payload))
   }
 
   @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.READ)
   @WalnutAdminDecoratorRead()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(AppSettingDTOReadResponse, await this.settingService.read(id))
   }
 
   @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.UPDATE)
   @WalnutAdminDecoratorUpdate()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async update(
     @WalnutAdminDecoratorParamUuid() id: string,
     @Body() payload: AppSettingDTOUpdateRequest,
@@ -129,7 +130,7 @@ export class AppSettingController {
 
   @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.LIST)
   @WalnutAdminDecoratorList()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async list(@Body() payload: AppSettingDTOListRequest) {
     return plainToInstance(AppSettingDTOListResponse, await this.settingService.list(payload))
   }
@@ -146,7 +147,7 @@ export class AppSettingController {
     action: WalnutAdminConstDecoratorLogOperateAction.REFRESH,
     operateType: WalnutAdminConstDecoratorLogOperateType.APP_SETTING_REFRESH_CACHE,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async refreshCache() {
     await this.settingRepo.extractAppSettingIntoCache()
     return true

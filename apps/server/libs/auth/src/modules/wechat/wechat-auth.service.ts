@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IWalnutAdminClientContext } from '../client/client-context'
 import { Injectable, Logger } from '@nestjs/common'
@@ -8,12 +8,10 @@ import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { WalnutAdminExceptionServiceUnavailable } from '@walnut-server/exceptions/base/503'
 import {
-  WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionSignupBanned,
   WalnutAdminExceptionUserBannedToSignin,
   WalnutAdminExceptionWechatBindingConflict,
   WalnutAdminExceptionWechatPhoneRequired,
-  WalnutAdminExceptionWechatRealmConflict,
 } from '@walnut-server/exceptions/business/auth'
 import {
   isLoginIdentityUsable,
@@ -25,7 +23,7 @@ import {
   WalnutAdminConstSysUserIdentityPurpose,
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
-import { ClientType, LoginChannel, Realm, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { ClientType, LoginChannel, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthSharedService } from '../shared/shared.service'
@@ -36,7 +34,6 @@ import { WECHAT_BIND_TICKET_TTL_SECONDS, WechatTicketService } from './wechat-ti
 import { WechatSettingService } from './wechat.setting.service'
 
 const MINIAPP_CLIENT_TYPE: IWalnutAdminClientType = ClientType.MINIAPP
-const APP_REALM: IWalnutAdminRealm = Realm.APP
 
 /** 已绑定 openid 的登录 / 建号成功结果（AT/RT/sessionKey） */
 export interface IWechatAuthBoundResult {
@@ -73,10 +70,10 @@ interface IWechatIdentityContext {
 }
 
 /**
- * 小程序微信登录 / 绑定领域服务（app realm）。
+ * 小程序微信登录 / 绑定领域服务。
  *
  * 账号规则（计划 §2.6）：手机号是唯一建号依据（openid 只绑定、未绑定不建号）；
- * 自动合并只按手机号，openid/unionid 冲突一律 40133/40136 拒绝；新账号授予
+ * 自动合并只按手机号，openid/unionid 冲突一律 40133 拒绝；新账号授予
  * `app-user`（SELF、零菜单）且需 `newUserSignup=1`。
  *
  * 事务：DB 写腿走 controller 的 `@WalnutTx()`（`em` 透传），手机号「查 → 建/绑」窗口
@@ -99,7 +96,7 @@ export class WechatAuthService {
     // 账号安全撤销统一入口（revoke RT + av bump + 提交后清缓存；BE-05）
     private readonly authSignoutService: AuthSignoutService,
     private readonly authAudit: AuthAuditService,
-    // 登录身份解析点：用户行 realm × 入口 realm（B2 前 40121，40137 落地后换码）
+    // 登录身份解析点：入口 clientType / 策略
     private readonly authPolicyService: AuthPolicyService,
   ) {}
 
@@ -130,16 +127,6 @@ export class WechatAuthService {
         throw new WalnutAdminExceptionInternalServerError({
           errCode: WalnutAdminConstAppResponseCode.INTERNAL_SERVER_ERROR_DATABASE,
         })
-      }
-
-      if (user.realm !== APP_REALM) {
-        // 绑定指向非 app realm（如 admin）用户：按账号域冲突拒绝（40136）。
-        // 这里**不能**先走 `assertEntryIdentity` —— 它会按入口 realm 不一致抛
-        // 40121，遮蔽 40136。日志只打 userId / realm，不落 openid 原文。
-        this.logger.warn(
-          `wechat binding points to non-app realm user: userId=${user.id}, realm=${user.realm}`,
-        )
-        throw new WalnutAdminExceptionWechatRealmConflict()
       }
 
       return this.buildLoginResult(user.id, deviceId, clientContext, em, async () => {
@@ -219,16 +206,6 @@ export class WechatAuthService {
         })
       }
 
-      if (user.realm !== APP_REALM) {
-        // 手机号属于非 app realm（如 admin）用户：按账号域冲突拒绝（40136），
-        // 不建号、不绑定。这里**不能**先走 `assertEntryIdentity` —— 它按
-        // 「用户 realm × 入口 realm」不一致抛 40121，会让 40136 永远不可达。
-        this.logger.warn(
-          `wechat phone belongs to non-app realm user: userId=${user.id}, realm=${user.realm}`,
-        )
-        throw new WalnutAdminExceptionWechatRealmConflict()
-      }
-
       if (!isLoginIdentityUsable(phoneIdentity, { requireVerified: true })) {
         throw new WalnutAdminExceptionUserBannedToSignin()
       }
@@ -264,7 +241,7 @@ export class WechatAuthService {
       })
     }
 
-    // ── unionid 唯一指向一个 app 用户：把手机号绑到该用户（无歧义二次归并）──
+    // ── unionid 唯一指向一个用户：把手机号绑到该用户（无歧义二次归并）──
     if (identity.unionid !== null) {
       const unionRows = await this.wechatRepo.findByUnionId(identity.unionid, em)
       const userIds = [...new Set(unionRows.map((row) => row.userId))]
@@ -284,16 +261,6 @@ export class WechatAuthService {
             errCode: WalnutAdminConstAppResponseCode.INTERNAL_SERVER_ERROR_DATABASE,
           })
         }
-        if (user.realm !== APP_REALM) {
-          // unionid 归并命中非 app realm（如 admin）用户：同样按 40136 拒绝。
-          // 不能先走 `assertEntryIdentity`（40121 会遮蔽 40136）；日志只打
-          // userId / realm，不落 openid / unionid 原文。
-          this.logger.warn(
-            `wechat unionid points to non-app realm user: userId=${user.id}, realm=${user.realm}`,
-          )
-          throw new WalnutAdminExceptionWechatRealmConflict()
-        }
-
         // `uq_identity (user_id, type, purpose)` 只允许一个 login 手机号：
         // 该用户已有手机号时，unionid 归并等于「静默换绑」，与 §2.6「不自动换绑」冲突。
         // 换绑必须走 `/phone/change` 的 step-up，这里按冲突拒绝。
@@ -326,7 +293,7 @@ export class WechatAuthService {
       }
     }
 
-    // ── 新账号（仅 app realm；手机号已由微信验证）───────────────────────────
+    // ── 新账号（手机号已由微信验证）─────────────────────────────────────────
     if (!(await this.setting.isNewUserSignupEnabled())) {
       throw new WalnutAdminExceptionSignupBanned()
     }
@@ -339,11 +306,7 @@ export class WechatAuthService {
         MINIAPP_CLIENT_TYPE,
       )
 
-    await this.assertEntryIdentity(
-      newUserPayload.userId,
-      newUserPayload.realm ?? APP_REALM,
-      clientContext,
-    )
+    await this.assertEntryIdentity(newUserPayload.userId, clientContext)
 
     await this.createPhoneIdentity(newUserPayload.userId, normalized, identity.appId, em)
     await this.wechatRepo.bind(
@@ -378,8 +341,6 @@ export class WechatAuthService {
     em: EntityManager,
   ): Promise<IWechatBindStatusResult> {
     await this.assertEnabled()
-    await this.assertAppRealmUser(userId, em)
-
     const session = await this.wechatApi.code2Session(payload.loginCode)
     const appId = this.wechatApi.getAppId()
 
@@ -420,7 +381,6 @@ export class WechatAuthService {
     em: EntityManager,
   ): Promise<boolean> {
     await this.assertEnabled()
-    await this.assertAppRealmUser(userId, em)
     await this.assertStepUpByCurrentPhone(userId, phoneCode, undefined, em)
 
     const bindings = await this.wechatRepo.findByUserId(userId, em)
@@ -457,8 +417,6 @@ export class WechatAuthService {
     em: EntityManager,
   ): Promise<IWechatAuthBoundResult> {
     await this.assertEnabled()
-    await this.assertAppRealmUser(userId, em)
-
     const appId = this.wechatApi.getAppId()
     let openid: string | undefined
 
@@ -732,7 +690,7 @@ export class WechatAuthService {
 
     // 登录入口的策略行收窄（status / allowed_login_channels）在签发前统一执行；
     // 已绑定 / 手机号归属 / unionid 归并 / 换绑重签都经此路径。
-    await this.assertEntryIdentity(userId, user.realm ?? APP_REALM, clientContext)
+    await this.assertEntryIdentity(userId, clientContext)
 
     const payload = await this.userShared.getAccessTokenPayloadWhenUserExisted(
       user,
@@ -772,39 +730,19 @@ export class WechatAuthService {
   }
 
   /**
-   * 登录入口的通道矩阵：WECHAT 只服务 app，且载体必须允许 app。
-   * 新账号按 miniapp 的注册域建号（app），正常路径恒通过；策略行 status /
+   * 登录入口的通道矩阵：WECHAT 只服务小程序。
+   * 新账号按 miniapp 建号；策略行 status /
    * allowed_login_channels 拒绝或读失败按 40122 fail-closed。
    */
   private async assertEntryIdentity(
     userId: string,
-    userRealm: IWalnutAdminRealm,
     clientContext: IWalnutAdminClientContext,
   ): Promise<void> {
     await this.authPolicyService.assertLoginEntryAllowed({
-      userRealm,
       clientType: clientContext.clientType,
       channel: LoginChannel.WECHAT,
       userId,
     })
-  }
-
-  /**
-   * 绑定 / 解绑 / 换绑只服务 app realm 用户：这些端点只要求 JWT，入口声明不是权威值；
-   * admin-web AT 走到这里会把 `sys_user_wechat` 挂到管理员账号上（该 openid 之后固定
-   * 40136/40133，`/unbind` 还会撤销管理员全部会话）。按账号域拒绝（40122）。
-   */
-  private async assertAppRealmUser(userId: string, em?: EntityManager): Promise<void> {
-    const user = await this.userRepo.findUserByUserId(userId, em)
-
-    if (user === null) {
-      throw new WalnutAdminExceptionDataNotFound()
-    }
-
-    if (user.realm !== APP_REALM) {
-      this.logger.warn(`wechat endpoint denied for non-app realm user: userId=${userId}`)
-      throw new WalnutAdminExceptionClientNotAllowed()
-    }
   }
 
   private emitAudit(
@@ -819,7 +757,6 @@ export class WechatAuthService {
       type,
       outcome: 'success',
       userId,
-      realm: APP_REALM,
       clientType: MINIAPP_CLIENT_TYPE,
       deviceId,
       reason: type,

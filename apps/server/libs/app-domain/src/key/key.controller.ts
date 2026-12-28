@@ -16,11 +16,11 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
   DynamicAuthorization,
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorHasRole,
 } from '@walnut-server/guards'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
-import { AppPermissions, AppRoutes, Realm, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
 
 import type { AppKeyTypeConstType } from './key.const'
 import { plainToInstance } from 'class-transformer'
@@ -35,7 +35,7 @@ import { AppKeyService } from './key.service'
  */
 @Controller(AppRoutes.KEY)
 @ApiTags('app/key')
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 export class AppKeyController {
   constructor(private readonly appKeyService: AppKeyService) {}
 

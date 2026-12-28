@@ -62,7 +62,6 @@ import {
   WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionDuplicateSignIn,
   WalnutAdminExceptionExpiredSignature,
-  WalnutAdminExceptionIdentityRealmConflict,
   WalnutAdminExceptionInvalidCredential,
   WalnutAdminExceptionInvalidSignature,
   WalnutAdminExceptionMfaRequired,
@@ -87,7 +86,6 @@ import {
   WalnutAdminExceptionWechatBindTicketInvalid,
   WalnutAdminExceptionWechatCodeInvalid,
   WalnutAdminExceptionWechatPhoneRequired,
-  WalnutAdminExceptionWechatRealmConflict,
   WalnutAdminExceptionWechatUpstreamRejected,
   WalnutAdminExceptionYouAreBot,
 } from '@walnut-server/exceptions/business/auth'
@@ -115,7 +113,7 @@ import {
   WalnutAdminExceptionRsaPubKeyNotFound,
 } from '@walnut-server/exceptions/business/rsa'
 import {
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorDevOnly,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorHasRole,
@@ -123,7 +121,7 @@ import {
 
 import type { IWalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
-import { AppRoutes, Realm, Role, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { AppRoutes, Role, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 
 const Permissions = {
   TEST: 'app:error:test',
@@ -131,7 +129,7 @@ const Permissions = {
 
 @Controller(AppRoutes.ERROR)
 @ApiTags('app/error')
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 @WalnutAdminDecoratorHasRole([Role.ROOT, Role.DEVELOPER], WalnutAdminConstDecoratorRoleMode.OR)
 @WalnutAdminDecoratorHasPermission(Permissions.TEST)
 export class AppErrorController {
@@ -224,8 +222,6 @@ export class AppErrorController {
       40133: WalnutAdminExceptionWechatBindingConflict,
       40134: WalnutAdminExceptionWechatPhoneRequired,
       40135: WalnutAdminExceptionWechatBindTicketInvalid,
-      40136: WalnutAdminExceptionWechatRealmConflict,
-      40137: WalnutAdminExceptionIdentityRealmConflict,
       40300: WalnutAdminExceptionForbidden,
       40400: WalnutAdminExceptionNotFound,
       40401: WalnutAdminExceptionDataNotFound,

@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm, LocaleType } from '@walnut/contract'
+import type { IWalnutAdminClientType, LocaleType } from '@walnut/contract'
 import type { IOtpType } from '@walnut/contract/identity'
 import type { EntityManager } from 'typeorm'
 import { WalnutAdminSocketEvents } from '@walnut/contract/socket'
@@ -24,11 +24,10 @@ export type { IOtpType } from '@walnut/contract/identity'
 
 export const WALNUT_ADMIN_IDENTITY_OTP_SERVICE = Symbol('WALNUT_ADMIN_IDENTITY_OTP_SERVICE')
 
-/** 身份自助发码的服务端上下文（限流 / 审计输入；realm 仅作元数据，不参与放行判定） */
+/** 身份自助发码的服务端上下文（限流 / 审计输入） */
 export interface IIdentityOtpSendContext {
   ip?: string
   deviceId?: string
-  realm?: IWalnutAdminRealm
 }
 
 export interface IIdentityOtpService {

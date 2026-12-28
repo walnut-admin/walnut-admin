@@ -24,7 +24,10 @@ interface FakeRole {
   roleName: string
   status: boolean
   dataScope: number
-  realm?: string
+  isSuper?: boolean
+  isReadOnly?: boolean
+  requireMfa?: boolean
+  isProtected?: boolean
 }
 
 interface FakeUser {
@@ -32,7 +35,6 @@ interface FakeUser {
   roleMode: string
   currentRole: string | null
   deptId: string | null
-  realm?: string
   status?: boolean
 }
 
@@ -111,6 +113,18 @@ class FakeRoleRepo {
     return ids
       .map((id) => this.roles.get(id))
       .filter((role): role is FakeRole => role !== undefined)
+      .map((role) => this.withRoleFlags(role))
+  }
+
+  /** 测试夹具：按内置角色名补齐显式属性（生产由 sys_role 列提供） */
+  private withRoleFlags(role: FakeRole): FakeRole {
+    return {
+      ...role,
+      isSuper: role.isSuper ?? role.roleName === 'root',
+      isReadOnly: role.isReadOnly ?? role.roleName === 'visitor',
+      isProtected: role.isProtected ?? role.roleName === 'developer',
+      requireMfa: role.requireMfa ?? true,
+    }
   }
 
   async findUserIdsByRoleId(roleId: string) {
@@ -838,9 +852,9 @@ describe('data-scope service：assertUserInScope（P2-4）', () => {
 })
 
 /**
- * R2 批次 B3：realm-aware 数据权限 + 设备反查用的非抛出判定 + SYS_USER 恢复的高角色门。
+ * R2 批次 B3：显式角色属性数据权限 + 设备反查用的非抛出判定 + SYS_USER 恢复的高权限门。
  */
-describe('data-scope service：realm 过滤 / isUserInScope / isRootOrDeveloperActor', () => {
+describe('data-scope service：数据范围判定 / isUserInScope / isProtectedActor', () => {
   it('isUserInScope：SELF 仅本人，ALL 任意目标', async () => {
     const ctx = createService()
     ctx.roleRepo.orderedRoleIds.set(USER, ['role-self'])
@@ -899,14 +913,13 @@ describe('data-scope service：realm 过滤 / isUserInScope / isRootOrDeveloperA
     await expect(ctx.service.isUserInScope(USER, 'missing-user')).resolves.toBe(false)
   })
 
-  it('isRootOrDeveloperActor：同 realm 启用的 developer 放行；跨 realm / 停用 / 普通角色拒绝', async () => {
+  it('isProtectedActor：启用的 protected 角色放行；停用 / 普通角色拒绝', async () => {
     const ctx = createService()
     ctx.userRepo.users.set(USER, {
       id: USER,
       roleMode: WalnutAdminConstRoleMode.COMBINE,
       currentRole: 'role-dev',
       deptId: DEPT_A,
-      realm: 'admin',
       status: true,
     })
     ctx.roleRepo.orderedRoleIds.set(USER, ['role-dev'])
@@ -915,10 +928,9 @@ describe('data-scope service：realm 过滤 / isUserInScope / isRootOrDeveloperA
       roleName: 'developer',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
 
-    await expect(ctx.service.isRootOrDeveloperActor(USER)).resolves.toBe(true)
+    await expect(ctx.service.isProtectedActor(USER)).resolves.toBe(true)
 
     // 停用 → 拒绝
     ctx.roleRepo.roles.set('role-dev', {
@@ -926,29 +938,25 @@ describe('data-scope service：realm 过滤 / isUserInScope / isRootOrDeveloperA
       roleName: 'developer',
       status: false,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
-    await expect(ctx.service.isRootOrDeveloperActor(USER)).resolves.toBe(false)
+    await expect(ctx.service.isProtectedActor(USER)).resolves.toBe(false)
 
-    // app realm 的 developer 不能给 admin 操作者提权
     ctx.roleRepo.roles.set('role-dev', {
       id: 'role-dev',
-      roleName: 'developer',
+      roleName: 'business',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'app',
     })
-    await expect(ctx.service.isRootOrDeveloperActor(USER)).resolves.toBe(false)
+    await expect(ctx.service.isProtectedActor(USER)).resolves.toBe(false)
   })
 
-  it('computeForUser：app realm 用户 + admin 角色 junction → 无有效角色 → CUSTOM 空集', async () => {
+  it('computeForUser：全局模型绑定 super 角色 → ALL（不按账号维度过滤角色）', async () => {
     const ctx = createService()
     ctx.userRepo.users.set(USER, {
       id: USER,
       roleMode: WalnutAdminConstRoleMode.COMBINE,
       currentRole: 'role-admin-root',
       deptId: DEPT_A,
-      realm: 'app',
     })
     ctx.roleRepo.orderedRoleIds.set(USER, ['role-admin-root'])
     ctx.roleRepo.roles.set('role-admin-root', {
@@ -956,23 +964,20 @@ describe('data-scope service：realm 过滤 / isUserInScope / isRootOrDeveloperA
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
 
     await expect(ctx.service.computeForUser(USER)).resolves.toEqual({
-      mode: WalnutAdminConstDataScopeMode.CUSTOM,
-      deptIds: [],
+      mode: WalnutAdminConstDataScopeMode.ALL,
     })
   })
 
-  it('computeForUser：admin 用户 + app 角色 junction → 只认 admin 角色（不获得 app 角色语义）', async () => {
+  it('computeForUser：COMBINE 绑定 super + 普通角色 → super 恒 ALL', async () => {
     const ctx = createService()
     ctx.userRepo.users.set(USER, {
       id: USER,
       roleMode: WalnutAdminConstRoleMode.COMBINE,
       currentRole: 'role-app-root',
       deptId: DEPT_A,
-      realm: 'admin',
     })
     ctx.roleRepo.orderedRoleIds.set(USER, ['role-app-root', 'role-admin-self'])
     ctx.roleRepo.roles.set('role-app-root', {
@@ -980,33 +985,31 @@ describe('data-scope service：realm 过滤 / isUserInScope / isRootOrDeveloperA
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'app',
     })
     ctx.roleRepo.roles.set('role-admin-self', {
       id: 'role-admin-self',
       roleName: 'admin',
       status: true,
       dataScope: WalnutAdminConstDataScope.SELF,
-      realm: 'admin',
     })
 
     await expect(ctx.service.computeForUser(USER)).resolves.toEqual({
-      mode: WalnutAdminConstDataScopeMode.SELF,
+      mode: WalnutAdminConstDataScopeMode.ALL,
     })
   })
 })
 
 /**
  * BE-04 / REV-ARCH-01：**actor** 高角色判定走有效角色（effectiveRoleMode + currentRole +
- * realm + status，与 AuthorizationProvider / RolesGuard 同口径）；**target** 保护走绑定
- * 角色（realm + status=true，忽略 effectiveRoleMode/currentRole）—— 绑定 root 的目标
- * 切到低权角色后仍受保护，低权 actor 仍不能凭绑定 root 提权。
+ * status，与 AuthorizationProvider / RolesGuard 同口径）；**target** 保护走绑定
+ * 角色（status=true，忽略 effectiveRoleMode/currentRole）—— 绑定 super 的目标
+ * 切到低权角色后仍受保护，低权 actor 仍不能凭绑定 super 提权。
  */
 describe('data-scope service：有效角色口径（BE-04）', () => {
   function seedActor(
     ctx: ReturnType<typeof createService>,
     userId: string,
-    roles: ReadonlyArray<[id: string, roleName: string, realm?: string]>,
+    roles: ReadonlyArray<[id: string, roleName: string]>,
     currentRole: string,
   ) {
     ctx.userRepo.users.set(userId, {
@@ -1014,25 +1017,23 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleMode: WalnutAdminConstRoleMode.SWITCH,
       currentRole,
       deptId: DEPT_A,
-      realm: 'admin',
       status: true,
     })
     ctx.roleRepo.orderedRoleIds.set(
       userId,
       roles.map(([id]) => id),
     )
-    for (const [id, roleName, realm] of roles) {
+    for (const [id, roleName] of roles) {
       ctx.roleRepo.roles.set(id, {
         id,
         roleName,
         status: true,
         dataScope: WalnutAdminConstDataScope.ALL,
-        realm: realm ?? 'admin',
       })
     }
   }
 
-  it('switch：绑定 root 但 currentRole 切到低权角色 → 不再满足 root/developer/admin', async () => {
+  it('switch：绑定 super 角色但 currentRole 切到低权角色 → 不再满足 super / protected', async () => {
     const ctx = createService()
     seedActor(
       ctx,
@@ -1048,19 +1049,17 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
     ctx.roleRepo.roles.set('role-low', {
       id: 'role-low',
       roleName: 'business',
       status: true,
       dataScope: WalnutAdminConstDataScope.SELF,
-      realm: 'admin',
     })
 
     await expect(ctx.service.isRootActor(USER)).resolves.toBe(false)
-    await expect(ctx.service.isRootOrDeveloperActor(USER)).resolves.toBe(false)
-    await expect(ctx.service.isRootOrDeveloperOrAdminActor(USER)).resolves.toBe(false)
+    await expect(ctx.service.isProtectedActor(USER)).resolves.toBe(false)
+    await expect(ctx.service.isManagerActor(USER)).resolves.toBe(true)
 
     // 受保护目标保护：低权 actor 操作 root 目标 → 40105（修复前会因 raw root 绑定放行）
     seedActor(ctx, USER_B, [['role-target-root', 'root']], 'role-target-root')
@@ -1069,7 +1068,6 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
 
     await expect(ctx.service.assertTargetUserProtected(USER, USER_B)).rejects.toBeInstanceOf(
@@ -1090,8 +1088,8 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
     )
 
     await expect(ctx.service.isRootActor(USER)).resolves.toBe(false)
-    await expect(ctx.service.isRootOrDeveloperActor(USER)).resolves.toBe(false)
-    await expect(ctx.service.isRootOrDeveloperOrAdminActor(USER)).resolves.toBe(true)
+    await expect(ctx.service.isProtectedActor(USER)).resolves.toBe(false)
+    await expect(ctx.service.isManagerActor(USER)).resolves.toBe(true)
 
     // 切回 root → root 成立，root 操作者可通过受保护目标保护
     ctx.userRepo.users.set(USER, {
@@ -1099,7 +1097,6 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleMode: WalnutAdminConstRoleMode.SWITCH,
       currentRole: 'role-root',
       deptId: DEPT_A,
-      realm: 'admin',
       status: true,
     })
     ctx.roleRepo.roles.set('role-root', {
@@ -1107,14 +1104,12 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
     ctx.roleRepo.roles.set('role-admin', {
       id: 'role-admin',
       roleName: 'admin',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
     seedActor(ctx, USER_B, [['role-target-dev', 'developer']], 'role-target-dev')
     ctx.roleRepo.roles.set('role-target-dev', {
@@ -1122,7 +1117,6 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'developer',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
 
     await expect(ctx.service.isRootActor(USER)).resolves.toBe(true)
@@ -1145,19 +1139,17 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
     ctx.roleRepo.roles.set('role-low', {
       id: 'role-low',
       roleName: 'business',
       status: true,
       dataScope: WalnutAdminConstDataScope.SELF,
-      realm: 'admin',
     })
 
     await expect(ctx.service.isRootActor(USER)).resolves.toBe(true)
-    await expect(ctx.service.isRootOrDeveloperActor(USER)).resolves.toBe(true)
-    await expect(ctx.service.isRootOrDeveloperOrAdminActor(USER)).resolves.toBe(true)
+    await expect(ctx.service.isProtectedActor(USER)).resolves.toBe(true)
+    await expect(ctx.service.isManagerActor(USER)).resolves.toBe(true)
 
     // 目标是 SWITCH 行值 COMBINE、currentRole=低权：GLOBAL=COMBINE 下仍受保护
     seedActor(
@@ -1174,14 +1166,12 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
     ctx.roleRepo.roles.set('role-low', {
       id: 'role-low',
       roleName: 'business',
       status: true,
       dataScope: WalnutAdminConstDataScope.SELF,
-      realm: 'admin',
     })
 
     await expect(ctx.service.isProtectedTargetUser(USER_B)).resolves.toBe(true)
@@ -1194,7 +1184,6 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleMode: WalnutAdminConstRoleMode.COMBINE,
       currentRole: 'role-low',
       deptId: DEPT_A,
-      realm: 'admin',
       status: true,
     })
     ctx.roleRepo.orderedRoleIds.set(USER, ['role-root', 'role-low'])
@@ -1203,27 +1192,24 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
     ctx.roleRepo.roles.set('role-low', {
       id: 'role-low',
       roleName: 'business',
       status: true,
       dataScope: WalnutAdminConstDataScope.SELF,
-      realm: 'admin',
     })
 
     await expect(ctx.service.isRootActor(USER)).resolves.toBe(false)
   })
 
-  it('realm 过滤：跨 realm 的 root/developer 绑定不生效；用户域内 root 仍生效', async () => {
+  it('全局模型：角色绑定不按账号维度过滤（super 角色绑定即生效，目标保护同样）', async () => {
     const ctx = createService()
     ctx.userRepo.users.set(USER, {
       id: USER,
       roleMode: WalnutAdminConstRoleMode.COMBINE,
       currentRole: 'role-app-root',
       deptId: DEPT_A,
-      realm: 'admin',
       status: true,
     })
     ctx.roleRepo.orderedRoleIds.set(USER, ['role-app-root', 'role-admin-low'])
@@ -1232,28 +1218,24 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'app',
     })
     ctx.roleRepo.roles.set('role-admin-low', {
       id: 'role-admin-low',
       roleName: 'business',
       status: true,
       dataScope: WalnutAdminConstDataScope.SELF,
-      realm: 'admin',
     })
 
-    await expect(ctx.service.isRootActor(USER)).resolves.toBe(false)
-    await expect(ctx.service.isRootOrDeveloperActor(USER)).resolves.toBe(false)
-    await expect(ctx.service.isRootOrDeveloperOrAdminActor(USER)).resolves.toBe(false)
+    await expect(ctx.service.isRootActor(USER)).resolves.toBe(true)
+    await expect(ctx.service.isProtectedActor(USER)).resolves.toBe(true)
+    await expect(ctx.service.isManagerActor(USER)).resolves.toBe(true)
 
-    // 目标绑定的是 app realm 的 root → admin 域不保护
-    seedActor(ctx, USER_B, [['role-app-root', 'root', 'app']], 'role-app-root')
+    seedActor(ctx, USER_B, [['role-app-root', 'root']], 'role-app-root')
     ctx.userRepo.users.set(USER_B, {
       id: USER_B,
       roleMode: WalnutAdminConstRoleMode.COMBINE,
       currentRole: 'role-app-root',
       deptId: DEPT_A,
-      realm: 'admin',
       status: true,
     })
     ctx.roleRepo.roles.set('role-app-root', {
@@ -1261,17 +1243,14 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'app',
     })
-    await expect(ctx.service.isProtectedTargetUser(USER_B)).resolves.toBe(false)
+    await expect(ctx.service.isProtectedTargetUser(USER_B)).resolves.toBe(true)
 
-    // app 域用户绑定 app root → 域内有效
     ctx.userRepo.users.set(USER_C, {
       id: USER_C,
       roleMode: WalnutAdminConstRoleMode.SWITCH,
       currentRole: 'role-app-root',
       deptId: null,
-      realm: 'app',
       status: true,
     })
     ctx.roleRepo.orderedRoleIds.set(USER_C, ['role-app-root'])
@@ -1286,7 +1265,6 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'business',
       status: true,
       dataScope: WalnutAdminConstDataScope.SELF,
-      realm: 'admin',
     })
     seedActor(
       ctx,
@@ -1302,14 +1280,12 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
     ctx.roleRepo.roles.set('role-low', {
       id: 'role-low',
       roleName: 'business',
       status: true,
       dataScope: WalnutAdminConstDataScope.SELF,
-      realm: 'admin',
     })
 
     // 目标侧：绑定 root 仍受保护（即使 effectiveRoleMode=SWITCH + currentRole 低权）
@@ -1327,7 +1303,7 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
     await expect(ctx.service.assertTargetUserProtected(USER_C, USER_B)).resolves.toBeUndefined()
   })
 
-  it('回归：目标绑定 root 但 root 角色停用 → 不再受保护（realm + status=true）', async () => {
+  it('回归：目标绑定 root 但 root 角色停用 → 不再受保护（status=true）', async () => {
     const ctx = createService()
     seedActor(ctx, USER_B, [['role-target-root', 'root']], 'role-target-root')
     ctx.roleRepo.roles.set('role-target-root', {
@@ -1335,7 +1311,6 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'root',
       status: false,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
 
     await expect(ctx.service.isProtectedTargetUser(USER_B)).resolves.toBe(false)
@@ -1357,14 +1332,12 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'root',
       status: true,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
     ctx.roleRepo.roles.set('role-low', {
       id: 'role-low',
       roleName: 'business',
       status: true,
       dataScope: WalnutAdminConstDataScope.SELF,
-      realm: 'admin',
     })
 
     // currentRole 失效 → 回退绑定首角色 root（与 RolesGuard/Provider 同口径）
@@ -1375,10 +1348,9 @@ describe('data-scope service：有效角色口径（BE-04）', () => {
       roleName: 'root',
       status: false,
       dataScope: WalnutAdminConstDataScope.ALL,
-      realm: 'admin',
     })
     // 停用角色不生效 → 回退到下一个有效角色 business，root 不成立
     await expect(ctx.service.isRootActor(USER)).resolves.toBe(false)
-    await expect(ctx.service.isRootOrDeveloperActor(USER)).resolves.toBe(false)
+    await expect(ctx.service.isProtectedActor(USER)).resolves.toBe(false)
   })
 })

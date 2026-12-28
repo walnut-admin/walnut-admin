@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import { Injectable, Logger } from '@nestjs/common'
 
 /**
@@ -41,7 +41,7 @@ export const WalnutAdminAuthAuditEvent = {
   /**
    * 一次性高风险 step-up ticket 生命周期（Round7）：challenge 签发 / 验证成功签发 ticket /
    * 目标请求原子消费成功 / 各类拒绝（缺失、过期、重放、绑定不符、challenge 失效）。
-   * 只记录 userId / deviceId / sessionId / realm / reason / action / hash 前缀，
+   * 只记录 userId / deviceId / sessionId / clientType / reason / action / hash 前缀，
    * **不记录 ticket 原文、验证码、口令、请求体或 PII**。
    */
   SENSITIVE_TICKET: 'sensitive_ticket',
@@ -49,7 +49,7 @@ export const WalnutAdminAuthAuditEvent = {
   MFA_BACKUP_CODES_REGENERATE: 'mfa_backup_codes_regenerate',
   /**
    * 登录身份（邮箱 / 手机号 / OAuth）自助绑定 / 解绑 / 改绑 / 启停。
-   * 只记录 userId / realm / clientType / deviceId / sessionId 与来源枚举，不记录
+   * 只记录 userId / clientType / deviceId / sessionId 与来源枚举，不记录
    * 邮箱、手机号、providerId 原文（PII 不入审计）。
    */
   IDENTITY_LINK: 'identity_link',
@@ -67,7 +67,7 @@ export const WalnutAdminAuthAuditEvent = {
   /** 端级策略变更（who / which clientType / why / before-after version） */
   POLICY_UPDATE: 'policy_update',
   /**
-   * AUTH-SEC-04：用户自助切换当前角色（SWITCH）。字段：userId / actorId / realm /
+   * AUTH-SEC-04：用户自助切换当前角色（SWITCH）。字段：userId / actorId /
    * clientType / sessionId；meta.fromRoleId / toRoleId / requestedRoleId（失败时只有
    * fromRoleId / requestedRoleId / errorName，不记录 token / PII）。
    */
@@ -84,20 +84,20 @@ export const WalnutAdminAuthAuditEvent = {
    */
   ADMIN_SENSITIVE: 'admin_sensitive',
   /**
-   * R2-B：设备签名密钥安全重置（旧私钥丢失 / 损坏）。字段：userId / actorId / realm /
+   * R2-B：设备签名密钥安全重置（旧私钥丢失 / 损坏）。字段：userId / actorId /
    * clientType / deviceId / sessionId / reason（step-up 来源或拒绝原因）/ meta（stepUp / hadRsaKey）。
    * 不记录 credential、nonce、公钥内容。
    */
   SIGN_KEY_RESET: 'sign_key_reset',
   /**
    * Sign v3 会话 P-256 公钥生命周期（Round12）：challenge / register / rotate / revoke。
-   * 字段：userId / actorId / realm / clientType / deviceId / sessionId / reason / meta
+   * 字段：userId / actorId / clientType / deviceId / sessionId / reason / meta
    * （stage、kid、previousKid、retiredAt）。**不记** SPKI 全文、challenge、签名、私钥。
    */
   SESSION_KEY: 'session_key',
   /**
    * 敏感操作前的再认证（旧口令 OPAQUE / 绑定 OTP）。成功与失败都记录：
-   * userId / realm / clientType / deviceId / sessionId / reason（`opaque-reauth` / `otp-reauth`）/ factor；
+   * userId / clientType / deviceId / sessionId / reason（`opaque-reauth` / `otp-reauth`）/ factor；
    * 不记录口令、OTP 验证码、再认证票据原文或错误详情。
    */
   REAUTH_VERIFY: 'reauth_verify',
@@ -141,8 +141,6 @@ export interface IWalnutAdminAuthAuditEvent {
   actorId?: string | null
   /** 目标用户（与 userId 不同语义时，例如管理员踢人） */
   targetUserId?: string | null
-  /** 账号域（来源：AT payload / RT 行；CHECK 封闭为 admin / app） */
-  realm?: IWalnutAdminRealm | null
   /**
    * 端类型（来源：AT payload / RT 行 / 端策略）。`'all'` 是**审计哨兵值**：
    * 全端登出（revoke-all）不是单一 clientType，需要区分「一个端」与「所有端」。

@@ -13,11 +13,11 @@ async function activeSessionValues(metrics: MetricsService) {
 }
 
 describe('collectAuthSessionMetrics：PG 现役会话 → Gauge（scrape-time 全局聚合）', () => {
-  it('查询 SQL 只统计现役 RT 行并按 (client_type, realm) 分组', () => {
+  it('查询 SQL 只统计现役 RT 行并按 client_type 分组', () => {
     expect(AUTH_ACTIVE_SESSIONS_SQL).toContain('FROM auth_refresh_token')
     expect(AUTH_ACTIVE_SESSIONS_SQL).toContain('revoked = false')
     expect(AUTH_ACTIVE_SESSIONS_SQL).toContain('expired_at > now()')
-    expect(AUTH_ACTIVE_SESSIONS_SQL).toContain('GROUP BY client_type, realm')
+    expect(AUTH_ACTIVE_SESSIONS_SQL).toContain('GROUP BY client_type')
   })
 
   it('写入各分组计数；再次抓取重置 Gauge（消失的分组不残留旧值）', async () => {
@@ -25,16 +25,16 @@ describe('collectAuthSessionMetrics：PG 现役会话 → Gauge（scrape-time �
     const auth = new AuthMetricsService(metrics)
     const source = {
       query: async () => [
-        { realm: 'admin', clientType: 'admin-web', count: 3 },
-        { realm: 'app', clientType: 'miniapp', count: '7' },
+        { clientType: 'admin-web', count: 3 },
+        { clientType: 'miniapp', count: '7' },
       ],
     }
 
     await expect(collectAuthSessionMetrics(source, auth)).resolves.toBe(2)
     expect(await activeSessionValues(metrics)).toEqual(
       expect.arrayContaining([
-        { labels: { realm: 'admin', client_type: 'admin-web' }, value: 3 },
-        { labels: { realm: 'app', client_type: 'miniapp' }, value: 7 },
+        { labels: { client_type: 'admin-web' }, value: 3 },
+        { labels: { client_type: 'miniapp' }, value: 7 },
       ]),
     )
 
@@ -43,20 +43,20 @@ describe('collectAuthSessionMetrics：PG 现役会话 → Gauge（scrape-time �
     expect(await activeSessionValues(metrics)).toEqual([])
   })
 
-  it('非法 realm / client_type 归一到 unknown 且同标签累加（不静默覆盖）', async () => {
+  it('非法 client_type 归一到 unknown 且同标签累加（不静默覆盖）', async () => {
     const metrics = new MetricsService()
     const auth = new AuthMetricsService(metrics)
     const source = {
       query: async () => [
-        { realm: 'future-realm', clientType: 'future-client', count: 2 },
-        { realm: 'another', clientType: 'other', count: 3 },
+        { clientType: 'future-client', count: 2 },
+        { clientType: 'other', count: 3 },
       ],
     }
 
     await collectAuthSessionMetrics(source, auth)
 
     expect(await activeSessionValues(metrics)).toEqual([
-      { labels: { realm: 'unknown', client_type: 'unknown' }, value: 5 },
+      { labels: { client_type: 'unknown' }, value: 5 },
     ])
   })
 
@@ -67,15 +67,15 @@ describe('collectAuthSessionMetrics：PG 现役会话 → Gauge（scrape-time �
       {
         query: async () => [
           null,
-          { realm: 123, clientType: 'admin-web', count: 1 },
-          { realm: 'admin', clientType: 'admin-web', count: 'NaN' },
-          { realm: 'admin', clientType: 'admin-web', count: 1 },
+          { clientType: 'admin-web', count: 1 },
+          { clientType: 'admin-web', count: 'NaN' },
+          { clientType: 'admin-web', count: 1 },
         ],
       },
       auth,
     )
     expect(await activeSessionValues(metrics)).toEqual([
-      { labels: { realm: 'admin', client_type: 'admin-web' }, value: 1 },
+      { labels: { client_type: 'admin-web' }, value: 2 },
     ])
 
     await expect(
@@ -90,7 +90,7 @@ describe('collectAuthSessionMetrics：PG 现役会话 → Gauge（scrape-time �
     ).rejects.toThrow('pg unavailable')
     // 失败保留上一次成功值
     expect(await activeSessionValues(metrics)).toEqual([
-      { labels: { realm: 'admin', client_type: 'admin-web' }, value: 1 },
+      { labels: { client_type: 'admin-web' }, value: 2 },
     ])
   })
 })

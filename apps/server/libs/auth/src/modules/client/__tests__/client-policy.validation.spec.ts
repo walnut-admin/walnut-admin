@@ -4,14 +4,13 @@ import {
   ClientTypeList,
   createDefaultClientPolicy,
   LoginChannel,
-  RealmList,
 } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { validateClientPolicyCandidate } from '../client-policy.validation'
 
 /** 跨字段校验：返回点名字段的 issue 列表（service 合成 40099） */
 function candidate(patch: Partial<IWalnutAdminClientPolicy> = {}): IWalnutAdminClientPolicy {
-  return { ...createDefaultClientPolicy('admin', ClientType.ADMIN_WEB), ...patch }
+  return { ...createDefaultClientPolicy(ClientType.ADMIN_WEB), ...patch }
 }
 
 describe('validateClientPolicyCandidate：单字段边界', () => {
@@ -68,39 +67,33 @@ describe('validateClientPolicyCandidate：单字段边界', () => {
     ).toEqual([])
   })
 
-  // F-05 安全下限：启用端不允许通过任何 realm × clientType 组合降级 device/sign。
-  it('所有 realm × clientType：status=true 均拒写 requireDevice=false / requireSign=false', () => {
-    for (const realm of RealmList) {
-      for (const clientType of ClientTypeList) {
-        const active = { ...createDefaultClientPolicy(realm, clientType), status: true }
+  // F-05 安全下限：启用端不允许通过任何 clientType 降级 device/sign。
+  it('所有 clientType：status=true 均拒写 requireDevice=false / requireSign=false', () => {
+    for (const clientType of ClientTypeList) {
+      const active = { ...createDefaultClientPolicy(clientType), status: true }
 
-        const deviceIssues = validateClientPolicyCandidate({ ...active, requireDevice: false })
-        expect(
-          deviceIssues.some((issue) => issue.field === 'requireDevice'),
-          `${realm}:${clientType} requireDevice`,
-        ).toBe(true)
+      const deviceIssues = validateClientPolicyCandidate({ ...active, requireDevice: false })
+      expect(
+        deviceIssues.some((issue) => issue.field === 'requireDevice'),
+        `${clientType} requireDevice`,
+      ).toBe(true)
 
-        const signIssues = validateClientPolicyCandidate({ ...active, requireSign: false })
-        expect(
-          signIssues.some((issue) => issue.field === 'requireSign'),
-          `${realm}:${clientType} requireSign`,
-        ).toBe(true)
-      }
+      const signIssues = validateClientPolicyCandidate({ ...active, requireSign: false })
+      expect(
+        signIssues.some((issue) => issue.field === 'requireSign'),
+        `${clientType} requireSign`,
+      ).toBe(true)
     }
   })
 
-  it('admin 原生载体 status=true 时 requireMfa=false → issue；admin-web / 停用端豁免', () => {
-    const adminNative = createDefaultClientPolicy('admin', ClientType.MINIAPP)
-    const issues = validateClientPolicyCandidate({ ...adminNative, requireMfa: false })
-    expect(issues.some((issue) => issue.field === 'requireMfa')).toBe(true)
-
-    // admin-web 保持既有档位（requireMfa 默认 false，不属于 floor 范围）
-    expect(validateClientPolicyCandidate(candidate({ requireMfa: false }))).toEqual([])
-
-    // 停用端允许降档
-    expect(
-      validateClientPolicyCandidate({ ...adminNative, status: false, requireMfa: false }),
-    ).toEqual([])
+  it('requireMfa / requireMfaSetup 由端策略与角色属性决定，校验不强制 false/true', () => {
+    for (const clientType of ClientTypeList) {
+      const base = createDefaultClientPolicy(clientType)
+      expect(validateClientPolicyCandidate({ ...base, requireMfa: false })).toEqual([])
+      expect(validateClientPolicyCandidate({ ...base, requireMfaSetup: false })).toEqual([])
+      expect(validateClientPolicyCandidate({ ...base, requireMfa: true })).toEqual([])
+      expect(validateClientPolicyCandidate({ ...base, requireMfaSetup: true })).toEqual([])
+    }
   })
 
   it('非法枚举 → issue（service 的第二道）', () => {
@@ -130,31 +123,17 @@ describe('validateClientPolicyCandidate：单字段边界', () => {
     )
     expect(bogus.some((issue) => issue.field === 'allowedLoginChannels')).toBe(true)
 
-    // WECHAT 只允许 app realm / miniapp；admin-web admin 上声明应被拒
+    // WECHAT 只允许 miniapp；admin-web 上声明应被拒
     const notStatic = validateClientPolicyCandidate(
       candidate({ allowedLoginChannels: [LoginChannel.WECHAT] }),
     )
     expect(notStatic.some((issue) => issue.field === 'allowedLoginChannels')).toBe(true)
   })
 
-  it('admin realm requireMfaSetup：status=true 不许 false；停用端可豁免', () => {
-    const active = validateClientPolicyCandidate(candidate({ requireMfaSetup: false }))
-    expect(active.some((issue) => issue.field === 'requireMfaSetup')).toBe(true)
-
-    expect(
-      validateClientPolicyCandidate(candidate({ status: false, requireMfaSetup: false })),
-    ).toEqual([])
-  })
-
   it('requireCap=false 允许（标准 CAP 灰度 / 回滚）：desktop / mobile-app 启用态也合法', () => {
-    for (const [realm, clientType] of [
-      ['admin', ClientType.ADMIN_DESKTOP],
-      ['app', ClientType.ADMIN_DESKTOP],
-      ['admin', ClientType.MOBILE_APP],
-      ['app', ClientType.MOBILE_APP],
-    ] as const) {
-      const base = createDefaultClientPolicy(realm, clientType)
-      expect(base.requireCap, `${realm}:${clientType}`).toBe(true)
+    for (const clientType of [ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP] as const) {
+      const base = createDefaultClientPolicy(clientType)
+      expect(base.requireCap, clientType).toBe(true)
       expect(validateClientPolicyCandidate({ ...base, requireCap: false })).toEqual([])
     }
   })

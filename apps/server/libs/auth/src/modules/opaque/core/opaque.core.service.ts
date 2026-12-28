@@ -1,5 +1,4 @@
 import type { SysUserEntity } from '@walnut-server/identity'
-import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IAuthLoginAttemptGuard } from '../../../auth.ports'
 import type { IWalnutAdminClientContext } from '../../client/client-context'
@@ -41,9 +40,8 @@ export const OPAQUE_PASSWORD_IDENTITY_METADATA = Object.freeze({
   version: 1,
 })
 
-/** `startLogin` 旧入口的可选限制（过渡别名只服务 admin realm；新统一入口不传） */
+/** `startLogin` 旧入口的可选开关 */
 export interface IAuthOpaqueStartLoginOptions {
-  allowedRealms?: readonly IWalnutAdminRealm[]
   /** 非生产 `meta.hint`（默认开启；统一新入口可关闭） */
   includeHint?: boolean
 }
@@ -180,7 +178,6 @@ export class AuthOpaqueCoreService implements OnModuleInit {
    * Start the OPAQUE login flow (Step 1 of 2) —— server 生成 loginResponse。
    * 读腿走 PG `em`（ctx.em）；用户不存在 / 无口令凭据时不提前返回（见方法内注释）。
    * `scope`：锁屏兜底复用本方法，`SERVER_STATE` 必须与登录流分命名空间。
-   * `options.allowedRealms`：过渡兼容别名只服务 admin realm；不匹配按不可用处理。
    */
   async startLogin(
     userName: string,
@@ -192,16 +189,7 @@ export class AuthOpaqueCoreService implements OnModuleInit {
   ) {
     // S3-3：identifier 锁定只在 finish 腿做硬拒绝；start 只做 handshake、不验凭据，
     // 仍靠专用 throttle（10/60s）压速率 —— 否则攻击者可用 start 把账号锁死。
-    let user = await this.userRepo.findUserByUserName(userName, em)
-
-    if (
-      user !== null &&
-      options.allowedRealms !== undefined &&
-      !options.allowedRealms.includes(user.realm)
-    ) {
-      // 兼容别名只允许 admin realm：跨域账号按不存在处理（等时假计算 + 40103）
-      user = null
-    }
+    const user = await this.userRepo.findUserByUserName(userName, em)
 
     return this.startLoginInternal({
       user,
@@ -267,10 +255,9 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     const encryptedPasswordIdentity = passwordIdentityRow?.value ?? null
 
     const auditBase = (countTowardsIdentifierLock = false) => ({
-      realm: user?.realm,
       userId: user?.id,
       userName: user?.userName ?? undefined,
-      identifier: opaqueAuditIdentifier(logIdentifier, user?.realm),
+      identifier: opaqueAuditIdentifier(logIdentifier),
       countTowardsIdentifierLock,
     })
     const hintPayload = (reason: OpaqueLoginFailureReason) =>

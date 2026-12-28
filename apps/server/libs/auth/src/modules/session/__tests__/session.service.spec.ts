@@ -157,7 +157,6 @@ describe('authSessionService：会话键 sid 归一', () => {
     const cache = {
       get: vi.fn(async () => ({
         authSessionKeyHash: Buffer.alloc(32, 1),
-        realm: 'admin',
         clientType: 'admin-web',
         absoluteExpiresAt: Date.now() - 1_000,
       })),

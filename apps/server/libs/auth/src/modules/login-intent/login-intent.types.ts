@@ -1,8 +1,4 @@
-import type {
-  IWalnutAdminClientType,
-  IWalnutAdminConstAppResponseCode,
-  IWalnutAdminRealm,
-} from '@walnut/contract'
+import type { IWalnutAdminClientType, IWalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { createHash } from 'node:crypto'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 
@@ -101,7 +97,6 @@ export interface ILoginIntentWebBinding {
 /** 确认端首次 scan / attach 时写入的绑定（confirm / approve 必须逐字段一致） */
 export interface ILoginIntentAttach {
   userId: string
-  realm: IWalnutAdminRealm
   deviceId: string
   clientType: IWalnutAdminClientType
   /** 会话 id；refresh 轮换后即不匹配（fail-closed，要求重新扫码） */
@@ -109,10 +104,9 @@ export interface ILoginIntentAttach {
   at: number
 }
 
-/** 批准时写入；`realm` 由服务端从 AT / 会话推导（消费前须与 attach / 票快照一致） */
+/** 批准时写入：确认者用户（消费前须与 attach 一致） */
 export interface ILoginIntentApprove {
   userId: string
-  realm: IWalnutAdminRealm
   /** 审计标签（confirm / gesture / totp / signature …），不是凭据 */
   method: string
   at: number
@@ -137,16 +131,6 @@ export interface ILoginIntentRecord {
   matchCode: string
   /** device 流：唤醒通道携带的公开随机值（参与签名）；qr 流为 null */
   challenge: string | null
-  /**
-   * 票目标账号域（QR 双域）：显式值须与确认端 realm 严格相等；`null` = 中立票
-   * （由 allowedRealms 限定可确认的域）。legacy v1 记录缺字段时按 `'admin'` 解释。
-   */
-  targetRealm: IWalnutAdminRealm | null
-  /**
-   * 创建时快照的可确认账号域集合（载体上限 ∩ QR 通道策略）；后续策略收窄只能更严，
-   * 不能扩大票的可确认域。legacy v1 记录缺字段时按 `['admin']` 解释。
-   */
-  allowedRealms: readonly IWalnutAdminRealm[]
   /** CONSUMING 时写入请求 owner（租约），成功后 / 回滚后清空 */
   consumingOwner: string | null
   /** CONSUMING 租约截止时间；与 consumingOwner 同生命周期 */
@@ -183,8 +167,6 @@ export type ILoginIntentHandle =
 export interface ILoginIntentCreateInput {
   kind: ILoginIntentKind
   web: ILoginIntentWebContext
-  /** QR 可选目标账号域（缺省 = 中立票）；device 流固定 admin */
-  targetRealm?: IWalnutAdminRealm | null
   /**
    * true：先取消同设备活跃旧票再建新票（用于页面刷新 / 换票）。
    * false（默认）：同设备窗口内已有**同 kind**活跃票时幂等返回现有票 —— 但服务端不保存原文，
@@ -207,7 +189,6 @@ export interface ILoginIntentConsumeInput extends ILoginIntentWebScopedInput {
 
 export interface ILoginIntentConfirmer {
   userId: string
-  realm: IWalnutAdminRealm
   deviceId: string
   clientType: IWalnutAdminClientType
   sid: string
@@ -250,8 +231,6 @@ export const LoginIntentFailureReason = {
   EXCHANGE_INVALID: 'EXCHANGE_INVALID',
   /** 活跃票或尝试次数超限（40057；device 流收敛为 40063） */
   LIMIT: 'LIMIT',
-  /** attach / approve 的 realm 不一致、不在票 allowedRealms 或不匹配 targetRealm */
-  REALM_MISMATCH: 'REALM_MISMATCH',
   /** CONSUMING 租约已丢（过期 / owner 不符）；票已按 CONSUMED 收敛 */
   LEASE_LOST: 'LEASE_LOST',
 } as const
@@ -312,9 +291,6 @@ const QR_FAILURE_RESPONSE_CODES: Record<
     WalnutAdminConstAppResponseCode.QR_EXCHANGE_DEVICE_MISMATCH,
   [LoginIntentFailureReason.EXCHANGE_INVALID]: WalnutAdminConstAppResponseCode.QR_EXCHANGE_INVALID,
   [LoginIntentFailureReason.LIMIT]: WalnutAdminConstAppResponseCode.QR_TICKET_LIMIT,
-  // 消费前发现 attach / approve.realm !== admin：按「确认端不匹配」处理（§8.2）
-  [LoginIntentFailureReason.REALM_MISMATCH]:
-    WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH,
   [LoginIntentFailureReason.LEASE_LOST]: WalnutAdminConstAppResponseCode.QR_TICKET_STATE_CONFLICT,
 }
 
@@ -335,9 +311,6 @@ const DEVICE_FAILURE_RESPONSE_CODES: Record<
   [LoginIntentFailureReason.EXCHANGE_INVALID]:
     WalnutAdminConstAppResponseCode.DEVICE_INTENT_INVALID,
   [LoginIntentFailureReason.LIMIT]: WalnutAdminConstAppResponseCode.DEVICE_INTENT_ALREADY_ATTACHED,
-  // 消费前发现 attach / approve.realm !== admin：按状态冲突处理（§8.2）
-  [LoginIntentFailureReason.REALM_MISMATCH]:
-    WalnutAdminConstAppResponseCode.DEVICE_INTENT_STATE_CONFLICT,
   [LoginIntentFailureReason.LEASE_LOST]:
     WalnutAdminConstAppResponseCode.DEVICE_INTENT_STATE_CONFLICT,
 }

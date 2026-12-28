@@ -11,7 +11,7 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 export const WalnutAdminAuthMetric = {
   /** 40120：AT 的 `av` 落后（授权版本失配） */
   AUTHZ_VERSION_STALE: 'authz_version_stale',
-  /** 40121：token 的 realm/clientType 与会话记录 / RT 行 / 入口声明不一致 */
+  /** 40121：token 的 clientType 与会话记录 / RT 行 / 入口声明不一致 */
   CLIENT_MISMATCH: 'client_mismatch',
   /** 40122：当前端被停用 / 端点不允许该端 */
   CLIENT_NOT_ALLOWED: 'client_not_allowed',

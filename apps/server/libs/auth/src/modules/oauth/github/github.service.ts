@@ -9,7 +9,7 @@ import type {
   IWalnutAdminOAuthLoginResult,
 } from '../shared/oauth-login.types'
 import { Injectable } from '@nestjs/common'
-import { DefaultClientType, Realm } from '@walnut/contract'
+import { DefaultClientType } from '@walnut/contract'
 import { createOAuthClientContext, OAuthLoginService } from '../shared/oauth-login.service'
 
 export type {
@@ -29,7 +29,6 @@ export const OAuthGitHubProvider: IWalnutOAuthProviderSpec = {
   verifyEmailIdentityOnLogin: true,
   presetVerifiedEmailIdentity: false,
   buildSignupProfile: (input: IWalnutOAuthIdentityInput) => ({
-    realm: Realm.ADMIN,
     userName: input.userName,
     avatar: input.avatar,
   }),

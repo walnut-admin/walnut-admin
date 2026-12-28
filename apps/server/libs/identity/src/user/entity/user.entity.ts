@@ -1,4 +1,4 @@
-import type { IWalnutAdminRealm, RoleModeType } from '@walnut/contract'
+import type { RoleModeType } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm'
 
 /**
@@ -62,17 +62,6 @@ export class SysUserEntity {
   deptId: string | null
 
   // 原 roles: ObjectId[] 拆为关联表 sys_user_role（见 user-role.entity.ts）
-
-  /**
-   * 账号域：`admin`（后台）/ `app`（C 端）。现有行由迁移回填 admin；
-   * 新用户按登录入口的 realm 写入。用户角色轴按 realm 过滤（app 用户不会进入
-   * admin 角色轴）。
-   * 无单列索引（179346 删除 `idx_sys_user_realm`）：用户查询按 id / user_name，
-   * 角色轴过滤走 `sys_user_role` join，不按 `sys_user.realm` 过滤。
-   * CHECK `ck_sys_user_realm` 在 migration。
-   */
-  @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
-  realm: IWalnutAdminRealm
 
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date

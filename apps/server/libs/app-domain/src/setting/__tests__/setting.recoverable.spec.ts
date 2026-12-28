@@ -8,7 +8,7 @@ import { registerAppSettingRecoverable } from '../setting.recoverable'
 
 /**
  * 设置回收站恢复的值域校验：恢复按快照直插、不走 Service 写通道；脏
- * `app.functional.role`（defaultRole=root/developer/停用/跨 realm）若原样插回，
+ * `app.functional.role`（defaultRole=super/protected/停用）若原样插回，
  * 等于把默认角色提权链重新装回。恢复器必须在 insert 前复用
  * `assertDefaultRoleAssignable`。
  */
@@ -36,7 +36,13 @@ function functionalRoleSnapshot(defaultRole: string) {
 
 function createRecovererHarness(
   options: {
-    role?: { id: string; roleName: string; status: boolean; realm: string } | null
+    role?: {
+      id: string
+      roleName: string
+      status: boolean
+      isSuper?: boolean
+      isProtected?: boolean
+    } | null
     withRoleRepo?: boolean
   } = {},
 ) {
@@ -48,7 +54,13 @@ function createRecovererHarness(
   const roleRepo = {
     findById: vi.fn(async () =>
       options.role === undefined
-        ? { id: VALID_ROLE_ID, roleName: 'visitor', status: true, realm: 'admin' }
+        ? {
+            id: VALID_ROLE_ID,
+            roleName: 'operator',
+            status: true,
+            isSuper: false,
+            isProtected: false,
+          }
         : options.role,
     ),
   }
@@ -80,10 +92,10 @@ describe('appSetting recoverer：恢复也必须过 defaultRole 值域校验', (
     expect(insert).not.toHaveBeenCalled()
   })
 
-  it('app.functional.role 的 defaultRole 指向 root/developer 角色名 → 40000', async () => {
-    for (const roleName of ['root', 'developer']) {
+  it('app.functional.role 的 defaultRole 指向 super / protected 角色 → 40000', async () => {
+    for (const flags of [{ isSuper: true }, { isProtected: true }]) {
       const { recoverer, insert, em } = createRecovererHarness({
-        role: { id: VALID_ROLE_ID, roleName, status: true, realm: 'admin' },
+        role: { id: VALID_ROLE_ID, roleName: 'operator', status: true, ...flags },
       })
 
       await expect(

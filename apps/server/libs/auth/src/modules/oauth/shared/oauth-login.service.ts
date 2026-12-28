@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm, LocaleType } from '@walnut/contract'
+import type { IWalnutAdminClientType, LocaleType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IWalnutAdminClientContext } from '../../client/client-context'
 import type { IWalnutAdminOAuthLoginInput, IWalnutAdminOAuthLoginResult } from './oauth-login.types'
@@ -24,7 +24,7 @@ import {
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
-import { DefaultClientType, DefaultRealm, LoginChannel } from '@walnut/contract'
+import { DefaultClientType, LoginChannel } from '@walnut/contract'
 import { DataSource } from 'typeorm'
 import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { digestLogIdentifier } from '../../shared/log-privacy'
@@ -62,9 +62,8 @@ export interface IWalnutOAuthProviderSpec {
   reuseExistingEmailIdentity: boolean
   /** 登录成功后是否将邮箱身份标记 verified（gitee/github = true；Google 已由 IdP 证明） */
   verifyEmailIdentityOnLogin: boolean
-  /** 新账号的 `createForAuthUser` profile（realm 恒 admin） */
+  /** 新账号的 `createForAuthUser` profile */
   buildSignupProfile: (input: IWalnutOAuthIdentityInput) => {
-    realm: IWalnutAdminRealm
     userName?: string
     avatar?: string | null
   }
@@ -185,7 +184,7 @@ export class OAuthLoginService {
     const { providerUserId, email, deviceId } = input
     const clientType = input.clientContext.clientType
 
-    // Step 1: 已绑定 provider 账号 → 复用关联用户（必须仍过入口 realm 策略）
+    // Step 1: 已绑定 provider 账号 → 复用关联用户（必须仍过入口策略）
     const existingBinding = await this.sysUserOAuthRepoService.findByProviderAndProviderId(
       spec.provider,
       providerUserId,
@@ -204,7 +203,6 @@ export class OAuthLoginService {
       }
 
       await this.authPolicyService.assertLoginEntryAllowed({
-        userRealm: user.realm ?? DefaultRealm,
         clientType,
         channel: LoginChannel.OAUTH,
         userId: user.id,
@@ -249,7 +247,7 @@ export class OAuthLoginService {
     return toSettingBoolean(newUserSignup)
   }
 
-  /** Google 特有：同邮箱身份复用并补 OAuth 绑定（必须 verified + status 且过 realm 判定） */
+  /** Google 特有：同邮箱身份复用并补 OAuth 绑定（必须 verified + status 且过入口策略） */
   private async reuseExistingEmailIdentity(
     spec: IWalnutOAuthProviderSpec,
     input: OAuthInput,
@@ -264,9 +262,8 @@ export class OAuthLoginService {
       throw new WalnutAdminExceptionSignupBanned()
     }
 
-    // realm 必须在补绑 / 邮箱复用之前判定：跨域账号的邮箱即使 verified 也不能借 OAuth 补绑
+    // 入口策略必须在补绑 / 邮箱复用之前判定
     await this.authPolicyService.assertLoginEntryAllowed({
-      userRealm: user.realm ?? DefaultRealm,
       clientType: input.clientContext.clientType,
       channel: LoginChannel.OAUTH,
       userId: user.id,
@@ -310,9 +307,8 @@ export class OAuthLoginService {
         em,
       )
 
-    // 新账号同样过入口 realm 判定（失败随事务回滚，不留下孤儿账号 / identity / 绑定）
+    // 新账号同样过入口策略判定（失败随事务回滚，不留下孤儿账号 / identity / 绑定）
     await this.authPolicyService.assertLoginEntryAllowed({
-      userRealm: result.realm ?? DefaultRealm,
       clientType: input.clientContext.clientType,
       channel: LoginChannel.OAUTH,
       userId: result.userId,

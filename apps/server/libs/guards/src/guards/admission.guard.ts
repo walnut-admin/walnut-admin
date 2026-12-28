@@ -2,7 +2,7 @@ import type {
   IWalnutAdminAuthAdmissionMetadata,
   IWalnutAdminAuthPolicyDecision,
 } from '@walnut-server/auth'
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import { CanActivate, ExecutionContext, Injectable, Logger, Optional } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
@@ -15,17 +15,18 @@ import {
 import { AuthMetricsService } from '@walnut-server/observability'
 
 /**
- * 准入守卫（JWT 之后 / post-auth Risk/CAP 之前），只做 realm / clientType 准入。
+ * 准入守卫（JWT 之后 / post-auth Risk/CAP 之前），只做 clientType / 声明 / 入口准入。
+ * 账号与授权是全局模型，不再有账号维度事实；已认证访问的资源判定由 Authorization 承担。
  * - 非法声明（`valid=false` 且有原始串）是 malformed request：无论 admission mode /
- *   是否已登录一律先 40099（K4 删除 controller 预解析后本 guard 是唯一 owner）。
- * - 匿名 `@AuthFlow('login')` 入口：K2 起由本 guard 执行 40122（observe 不回滚既有校验）。
- * - 已认证访问：`all`（及 K5 的 `default-deny`）执行 `evaluateAccess`；40121 身份一致性
- *   在 JWT 层始终 enforce（K6 删除旧 kill switch），40122 由端点 metadata 产生。只读 `req.auth`。
- * - `all` 缺元数据只记 `metadata_missing` 放行；`default-deny` 才 40122（K5）。
+ *   是否已登录一律先 40099（本 guard 是唯一 owner）。
+ * - 匿名 `@AuthFlow('login')` 入口：由本 guard 执行 40122（observe 不回滚既有校验）。
+ * - 已认证访问：`all`（及 `default-deny`）执行 `evaluateAccess`；40121 身份一致性
+ *   在 JWT 层始终 enforce（`evaluateAccess` 不产出 40121），40122 由端点 metadata 产生。只读 `req.auth`。
+ * - `all` 缺元数据只记 `metadata_missing` 放行；`default-deny` 才 40122。
  */
 @Injectable()
-export class WalnutAdminGuardRealm implements CanActivate {
-  private readonly logger = new Logger(WalnutAdminGuardRealm.name)
+export class WalnutAdminGuardAdmission implements CanActivate {
+  private readonly logger = new Logger(WalnutAdminGuardAdmission.name)
 
   constructor(
     private readonly reflector: Reflector,
@@ -55,7 +56,7 @@ export class WalnutAdminGuardRealm implements CanActivate {
     const stage = auth.subject === null ? 'entry' : 'access'
 
     // malformed request 先于任何准入判定：非法 `clientType` 不允许被静默回落成
-    // admin-web（K4 删除 controller 预解析后的唯一 owner）。这里不看 admission mode，
+    // admin-web（本 guard 是唯一 owner）。这里不看 admission mode，
     // 也不看是否已登录 —— 已认证请求同样在消费 RT/ticket 之前失败。
     if (auth.declaration.valid === false && auth.declaration.raw !== null) {
       const decision = { allow: false, code: 40099 as const }
@@ -65,7 +66,8 @@ export class WalnutAdminGuardRealm implements CanActivate {
 
     const metadata = this.readMetadata(context)
     const mode = this.authPolicyService.getAdmissionMode()
-    const isAnonymous = auth.subject === null
+    const subject = auth.subject
+    const isAnonymous = subject === null
 
     const decision = isAnonymous
       ? await this.authPolicyService.evaluateEntry({
@@ -73,18 +75,17 @@ export class WalnutAdminGuardRealm implements CanActivate {
           metadata,
         })
       : this.authPolicyService.evaluateAccess({
-          subject: auth.subject,
-          realmFacts: auth.realmFacts,
+          subject: { clientType: subject.clientType },
           metadata,
           failClosedOnMissingMetadata: mode === 'default-deny',
         })
 
-    // 入口白名单是 K2 前的既有行为，K4 删除 controller 断言后由本 guard 唯一执行
-    // （observe 不回滚 40099 / 40122）。refresh 的消费者是 AuthRefreshEntryGuard / policy。
+    // 入口白名单是既有行为，由本 guard 唯一执行（observe 不回滚 40099 / 40122）。
+    // refresh 的消费者是 AuthRefreshEntryGuard / policy。
     const enforceEntry = isAnonymous && metadata?.authFlow === 'login'
     const enforceAccess = !isAnonymous && (mode === 'all' || mode === 'default-deny')
     // R1：非 @AuthFlow 的匿名 Public 端点若声明了 @RequireClientType（如 RSA 握手 /
-    // 公钥端点限定 Web / Desktop），仍按合法声明端 enforce；不做 realm / 端策略判定。
+    // 公钥端点限定 Web / Desktop），仍按合法声明端 enforce；不做端策略判定。
     const enforceNonFlowClientType =
       isAnonymous &&
       metadata !== null &&
@@ -93,7 +94,7 @@ export class WalnutAdminGuardRealm implements CanActivate {
       metadata.clientTypes.length > 0
 
     if (!decision.allow && (enforceEntry || enforceAccess || enforceNonFlowClientType)) {
-      // 40101 仍归 JWT 内核（缺会话 / 缺 sid）；RealmGuard 不接管，只记录观察。
+      // 40101 仍归 JWT 内核（缺会话 / 缺 sid）；AdmissionGuard 不接管，只记录观察。
       if (enforceAccess && decision.code === 40101) {
         this.recordDecision(stage, decision.reason, decision, auth.requestId)
         return true
@@ -105,10 +106,6 @@ export class WalnutAdminGuardRealm implements CanActivate {
 
     this.recordDecision(stage, decision.reason, decision, auth.requestId)
 
-    if (!isAnonymous && auth.realmFacts === null) {
-      this.authMetrics?.recordContextMissing({ stage: 'access' })
-    }
-
     return true
   }
 
@@ -118,8 +115,8 @@ export class WalnutAdminGuardRealm implements CanActivate {
    */
   private readMetadata(context: ExecutionContext): IWalnutAdminAuthAdmissionMetadata | null {
     const targets = [context.getHandler(), context.getClass()]
-    const realms = this.reflector.getAllAndOverride<readonly IWalnutAdminRealm[]>(
-      WalnutAdminConstDecoratorAuthMetadataKey.REALM,
+    const access = this.reflector.getAllAndOverride<unknown>(
+      WalnutAdminConstDecoratorAuthMetadataKey.ACCESS,
       targets,
     )
     const clientTypes = this.reflector.getAllAndOverride<readonly IWalnutAdminClientType[]>(
@@ -134,16 +131,17 @@ export class WalnutAdminGuardRealm implements CanActivate {
       WalnutAdminConstDecoratorAuthMetadataKey.AUTH_FLOW,
       targets,
     )
-    // `@Public` 本身是一个准入类别（K3.5 覆盖门禁的判据）：有它就不算「缺元数据」，
+    // `@Public` 本身是一个准入类别（覆盖门禁的判据）：有它就不算「缺元数据」，
     // default-deny 也不该把公开端点按 fail-closed 拒绝。
     const publicMetadata = this.reflector.getAllAndOverride<unknown>(
       WalnutAdminConstDecoratorAuthMetadataKey.PUBLIC,
       targets,
     )
     const isPublic = publicMetadata !== undefined && publicMetadata !== null
+    const accessDeclared = access !== undefined && access !== null
 
     if (
-      realms === undefined &&
+      !accessDeclared &&
       clientTypes === undefined &&
       authenticatedOnly === undefined &&
       authFlow === undefined &&
@@ -153,11 +151,11 @@ export class WalnutAdminGuardRealm implements CanActivate {
     }
 
     return {
-      realms: realms ?? [],
       clientTypes: clientTypes ?? [],
       authenticatedOnly: authenticatedOnly === true,
       authFlow: authFlow === 'login' || authFlow === 'refresh' ? authFlow : null,
       isPublic,
+      access: accessDeclared,
     }
   }
 
@@ -171,7 +169,7 @@ export class WalnutAdminGuardRealm implements CanActivate {
     }
 
     if (code === 40121) {
-      // 40121 owner 是 admission policy / JWT 内核；RealmGuard 只在 all/default-deny
+      // 40121 owner 是 admission policy / JWT 内核；AdmissionGuard 只在 all/default-deny
       // 下把 evaluateAccess 的 40121 映射成受控异常（K6 后无条件 enforce）。
       return new WalnutAdminExceptionClientMismatch()
     }

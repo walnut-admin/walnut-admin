@@ -14,7 +14,7 @@ import { WALNUT_DATA_SCOPE_SYSTEM_CHANNEL_METADATA_KEY } from '../../decorators/
  * 请求级 ALS 上下文（数据权限一期扩展）。时序：全局 guard → 本拦截器 → handler；
  * JWT guard 已挂 request.user，这里解析描述符（Redis 缓存优先）连同 userId 种进 ALS，
  * 基类仓库从 ALS 读 scope 注入行级谓词；注册表只放业务表（登录链不能带 scope）。
- * R2-B5：描述符走 WALNUT_ADMIN_AUTHORIZATION_PROVIDER.getDataScope（AT 权威 realm/ct）；
+ * R2-B5：描述符走 WALNUT_ADMIN_AUTHORIZATION_PROVIDER.getDataScope（AT 权威 clientType）；
  * 端口抛错 → undefined → RLS anonymous（fail-closed），不静默 ALL。
  * resolveUserDeptId 仍走 DataScopeService（RLS 的账号部门输入，不是授权决策）。
  */
@@ -54,11 +54,7 @@ export class ALSRequestInterceptor implements NestInterceptor {
           // 端口失败 → anonymous（build 设置拿 undefined 时按 anonymous），不静默 ALL。
           // 与 guard 共用请求级 AuthContextMemo（同一请求内 getDataScope 单次计算）。
           (authMemo === null
-            ? this.authorizationProvider.getDataScope(
-                userId,
-                request?.user?.realm,
-                request?.user?.ct,
-              )
+            ? this.authorizationProvider.getDataScope(userId, request?.user?.ct)
             : authMemo.getDataScope()
           ).catch((error: unknown) => {
             this.logger.warn(

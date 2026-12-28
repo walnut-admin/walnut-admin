@@ -106,7 +106,7 @@ export class AuthGoogleStrategy extends PassportStrategy(
     credential: string,
     _password: string,
   ): Promise<IWalnutAdminGoogleProfileResolution> {
-    // 入口白名单（admin realm 浏览器/桌面壳）由 RealmGuard 在外部 id_token 校验之前
+    // 入口白名单（浏览器 / 桌面壳）由 AdmissionGuard 在外部 id_token 校验之前
     // 执行；这里不再解析端 / 手写 40122。
     const ticket = await this.verify(credential)
 

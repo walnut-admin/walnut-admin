@@ -29,7 +29,7 @@ export class JwtRefreshTokenStrategy extends PassportStrategy(
   async validate(
     payload: IWalnutAdminRefreshTokenPayload,
   ): Promise<IWalnutAdminRefreshTokenPayload> {
-    // 179346：RT JWT 只认行级标识。旧 RT 里可能还带 realm / ct（历史签发），
+    // 179346：RT JWT 只认行级标识。旧 RT 里可能还带 ct（历史签发），
     // 验签不受影响，这里显式丢弃 —— 端与域以 RT 行为权威，payload 不参与判定。
     return {
       sid: payload.sid,

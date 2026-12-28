@@ -7,9 +7,9 @@ import {
   WalnutAdminExceptionClientNotAllowed,
 } from '@walnut-server/exceptions/business/auth'
 import { SysUserDeviceSharedService, SysUserLockService } from '@walnut-server/identity'
-import { AppTokenService } from '@walnut-server/token'
+import { AppTokenService, readAccessTokenRoleFlags } from '@walnut-server/token'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import { DefaultClientType, DefaultRealm } from '@walnut/contract'
+import { DefaultClientType } from '@walnut/contract'
 import {
   resolveCapabilityObligation,
   resolveMfaSetupRequiredByPolicy,
@@ -36,19 +36,19 @@ export class AuthSharedService {
     private readonly authSessionService: AuthSessionService,
     private readonly userLockService: SysUserLockService,
     private readonly cacheAuthzService: AppTechCacheAuthzService,
-    // 端级策略 + 登录入口 realm 绑定
+    // 端级策略
     private readonly clientPolicyService: AuthClientPolicyService,
     // 认证领域事件（结构化日志 + 指标，不新增基础设施）
     private readonly authAuditService: AuthAuditService,
-    // 登录身份一致性（realm 比较统一在 admission policy；K6 起无条件 enforce）
+    // 登录身份一致性 / MFA 义务（比较统一在 admission policy；K6 起无条件 enforce）
     private readonly authPolicyService: AuthPolicyService,
   ) {}
 
   /**
    * @description generate auth tokens, return accessToken and refreshToken
-   * `clientContext` 由登录入口解析（header / body / 默认 admin-web）。本方法负责：
-   * 1. realm 绑定校验（K6 起无条件 enforce）；2. 读端级策略、应用「拒绝 / 替换 / 共享」与 max_sessions；
-   * 3. 会话记录写入 realm/clientType/绝对上限，AT/RT claims 同步；RT 行写 client_type。不传 `clientContext` 的旧调用方保持 admin / admin-web 行为（零回归）。
+   * `clientContext` 由登录入口解析。本方法：读端级策略并执行「拒绝 / 替换 / 共享」与
+   * max_sessions；会话记录写 clientType 与绝对上限、RT 行写 client_type；MFA 引导标记
+   * 与端策略 + 角色 require_mfa 一致。不传 `clientContext` 的旧调用方保持 admin-web 行为。
    */
   async generateAuthTokens(
     payload: IWalnutAdminAccessTokenPayload,
@@ -63,26 +63,15 @@ export class AuthSharedService {
       declared: false,
     }
 
-    // K7a：会话 realm 只取 payload（账号 `user.realm` 的签发快照），不再从
-    // clientType 推导，也没有 context.realm 默认值。载体是否允许该域仍是纵深断言
-    // （40121）：登录入口的主判定在 `assertLoginEntryRealm`（40137）。
-    const sessionRealm = payload.realm ?? DefaultRealm
-    this.authPolicyService.assertCarrierRealm({
-      userRealm: sessionRealm,
-      userId: payload.userId,
-      clientType: context.clientType,
-    })
-
-    // 按用户实际 realm × 入口 clientType 读策略（跨域已由载体断言拒绝）；
-    // F-04 残余：改用 resolveWithMeta —— readFailed ⇒ 40122，先于任何写腿（旧 resolve 回落默认放行）。
+    // 按入口 clientType 读策略；F-04 残余：改用 resolveWithMeta —— readFailed → 40122，
+    // 先于任何写腿（避免 resolve 回落默认放行）。
     const { policy, readFailed } = await this.clientPolicyService.resolveWithMeta(
-      sessionRealm,
       context.clientType,
     )
 
     if (readFailed) {
       this.logger.warn(
-        `[AuthShared] client policy read failed at token issuance for ${sessionRealm}:${context.clientType}; refusing (fail-closed)`,
+        `[AuthShared] client policy read failed at token issuance for ${context.clientType}; refusing (fail-closed)`,
       )
       throw new WalnutAdminExceptionClientNotAllowed()
     }
@@ -103,41 +92,53 @@ export class AuthSharedService {
     // 先按策略处理既有会话（拒绝由 generateRefreshToken 的现役行判定兜底）
     await this.authRefreshSharedService.applyNewLoginPolicy(payload.userId, deviceId, policy, em)
 
-    // 1. create auth session（realm / clientType / 绝对上限随会话写入）
+    // 1. create auth session（clientType / 绝对上限随会话写入）
     const { sessionId, authSessionKey } = await this.authSessionService.createAuthSession(
       payload.userId,
       deviceId,
       sessionKey,
       {
-        realm: sessionRealm,
         clientType: context.clientType,
         absoluteExpiresAt: absoluteExpiresAt.getTime(),
       },
     )
 
-    // sessionKey 是会话签名派生根密钥（Redis 只存哈希、原文只回传给客户端一次）；
-    // 打 sessionId 足以定位会话，打 key 等于把会话根密钥写进轮转日志。
+    // sessionKey 是会话签名派生根密钥（redis 只存哈希、原文只回传客户端一次）；
+    // 打 key 等于把会话根密钥写进轮转日志。
     this.logger.log(
       `Auth Session created, sessionId: ${sessionId}, clientType: ${context.clientType}`,
     )
 
     // Redis 会话不是 PG 事务的一部分：创建后任何一步失败都要补偿删除本次新建的会话，
-    // 否则留下 TTL 与 RT 同长的孤儿键；会话无法后移（RT session_id / AT sid 依赖它），
-    // 故统一收口：失败即补偿删除并原样抛出，补偿失败只记 warn（孤儿键由定时清扫兜底）。
+    // 否则留下 TTL 与 RT 同长的孤儿键；会话无法后补（RT session_id / AT sid 依赖它）。
+    // 故统一收口：失败即补偿删除并原样抛出，补偿失败只记 warn（孤儿键由定时清扫描兜底）。
     try {
-      // 2. generate access token with sid + av（授权版本号进 AT，JWT 层逐请求比对）
-      // payload 的 av 是**角色组装之前**读取的（identity 登录 payload 组装点负责）。签 AT 前复读版本：若组装期间发生角色变更 INCR，旧角色不能配新 av，直接 40120 并删除刚建会话，让客户端重登。签完再复读一次兜住封装/签名窗口。
+      // 2. generate access token with sid + av（授权版本号进 AT，JWT 层逐请求比对）。
+      // payload.av 是角色组装之前读取的；签 AT 前复读版本，组装期间若发生角色变更 INCR
+      // 则旧角色不能配新 av → 40120 并删除刚建会话；签完再复读一次兜住窄窗口。
       const av = await this.cacheAuthzService.getVersion(payload.userId)
       if (payload.av !== undefined && payload.av !== av) {
         throw new WalnutAdminExceptionAuthzVersionStale()
       }
+
+      // MFA UX 提示与实时 MFA 策略同口径：角色 require_mfa（全量启用绑定角色任一）
+      // 或端策略 requireMfa → mfaSetupRequired；角色 flags 缺失按 null fail-closed。
+      const roleFlags = readAccessTokenRoleFlags(payload)
+      const mfaDecision = await this.authPolicyService.evaluateMfa({
+        subject: { clientType: context.clientType },
+        roleRequiresMfa: roleFlags === null ? null : roleFlags.requiresMfa,
+        endpoint: { mfaFree: false },
+      })
+      const mfaSetupRequired =
+        mfaDecision.requireMfaSetup || resolveMfaSetupRequiredByPolicy(policy)
+
       const accessToken = await this.tokenService.generateJwtAccessToken({
         ...payload,
-        realm: sessionRealm,
         ct: context.clientType,
-        // UX hint only：策略要求 MFA 时客户端登录后直接进入验证 / 绑定引导；
+        isSuper: roleFlags?.hasSuper ?? payload.isSuper === true,
+        // UX hint only：策略或角色要求 MFA 时客户端登录后直接进入验证 / 绑定引导；
         // 实际拒绝仍由 MFA guard 按实时策略执行（见 resolver 注释）。
-        mfaSetupRequired: resolveMfaSetupRequiredByPolicy(policy),
+        mfaSetupRequired,
         sid: sessionId,
         av,
       })
@@ -155,12 +156,11 @@ export class AuthSharedService {
         em,
         {
           clientType: context.clientType,
-          realm: sessionRealm,
           absoluteExpiresAt,
         },
       )
-      // jti 就是刷新凭据、deviceId 是会话设备键：info 日志只留摘要（确定性可关联，
-      // 无法从日志还原原文）。日志留存 14 天，原文等于把会话交给任何能读日志的人。
+      // jti 就是刷新凭据、deviceId 是会话设备键；info 日志只留摘要（确定性可关联，
+      // 无法从日志还原原文）。日志留 14 天，原文等于把会话交给任何能读日志的人。
       this.logger.log(
         `Refresh Token JTI created, refreshTokenJti: ${digestLogIdentifier(refreshTokenJti)}`,
       )
@@ -175,12 +175,12 @@ export class AuthSharedService {
       )
       this.logger.log(`User Device bound, deviceId: ${digestLogIdentifier(bindedDevice.deviceId)}`)
 
-      // 5. I3 方案②（L1）：完整登录 = 身份重新证明 ⇒ 按 lockCrossDevice 自动解锁。放在设备绑定之后（单设备分支要更新本设备行）；所有登录通道（OPAQUE / OTP / Google / GitHub / Gitee）都经过本方法，语义同构。
-      // DuplicateSignIn 组合：同 (userId, deviceId) 有现役 RT 时步骤 3 已抛 40109，
+      // 5. I3 方案③（L1）：完整登录 = 身份重新证明 ⇒ 按 lockCrossDevice 自动解锁。放在设备绑定之后（单设备分支要更新本设备行）；所有登录通道（OPAQUE / OTP / Google / GitHub / Gitee）都经过本方法，语义同构。
+      // DuplicateSignIn 组合：同 (userId, deviceId) 有现役 RT 时步骤 3 已抛 40109；
       // 本步骤只在「换设备登录」或「先 signout 再登录」时可达 —— 都是真实的新凭据证明。登录链路全部挂请求事务或自有事务，输出腿的 after-commit 缓存写安全。
       await this.userLockService.unlockOnLoginSuccess(payload.userId, deviceId, em)
 
-      // 6. /：写实时授权快照（登录 payload 本就是从 DB 实时组装的 membership）。
+      // 6. /：写实时授权快照（登录 payload 本就是 DB 实时组装的 membership）。
       // best-effort：写失败只降级为「JWT 层回退 AT payload」，不该让一次成功登录失败。
       try {
         await this.cacheAuthzService.setLiveSnapshot(payload.userId, {
@@ -191,7 +191,6 @@ export class AuthSharedService {
           currentRole: payload.currentRole ?? null,
           currentRoleName: payload.currentRoleName,
           mfaSetup: payload.mfaSetup,
-          realm: sessionRealm,
         })
       } catch (error) {
         this.logger.warn(
@@ -201,12 +200,11 @@ export class AuthSharedService {
         )
       }
 
-      // 登录成功领域事件（会话/AT/RT/设备绑定全部完成之后）
+      // 登录成功领域事件（会话 AT/RT/设备绑定全部完成之后）
       this.authAuditService.emit({
         type: WalnutAdminAuthAuditEvent.LOGIN,
         outcome: 'success',
         userId: payload.userId,
-        realm: sessionRealm,
         clientType: context.clientType,
         deviceId,
         sessionId,

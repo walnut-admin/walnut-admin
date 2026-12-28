@@ -5,7 +5,6 @@ import { Reflector } from '@nestjs/core'
 
 import {
   createAuthContext,
-  setAuthContextRealmFacts,
   setAuthContextSubject,
 } from '@walnut-server/auth/modules/context/auth-context.writer'
 import {
@@ -33,7 +32,6 @@ const SUBJECT: IWalnutAdminAuthSubjectFacts = {
   userId: '11111111-1111-4111-8111-111111111111',
   sessionId: '22222222-2222-4222-8222-222222222222',
   deviceId: `d1_${'0123456789abcdef'.repeat(2)}`,
-  realm: 'admin',
   clientType: 'admin-web',
   authzVersion: 1,
   roleIds: ['role-1'],
@@ -174,28 +172,10 @@ describe('authContextFinalizeInterceptor：受保护 handler 缺 subject', () =>
   })
 })
 
-describe('authContextFinalizeInterceptor：subject 存在时 realmFacts 必须存在', () => {
-  it('subject 有、realmFacts 缺 → 40101', async () => {
+describe('authContextFinalizeInterceptor：subject 在 post-auth 下放行并冻结', () => {
+  it('subject 齐全 → 放行并冻结', async () => {
     const auth = newAuth('post-auth')
     setAuthContextSubject(auth, SUBJECT)
-    const interceptor = new AuthContextFinalizeInterceptor(new Reflector())
-
-    const error = await caught(run(interceptor, createContext(createRequest(auth))))
-
-    expect(error).toBeInstanceOf(WalnutAdminExceptionAccessTokenExpired)
-    expect(errCodeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED)
-  })
-
-  it('subject + realmFacts 齐全 → 放行并冻结', async () => {
-    const auth = newAuth('post-auth')
-    setAuthContextSubject(auth, SUBJECT)
-    setAuthContextRealmFacts(auth, {
-      tokenRealm: 'admin',
-      tokenClientType: 'admin-web',
-      sessionRealm: 'admin',
-      sessionClientType: 'admin-web',
-      consistent: true,
-    })
     const interceptor = new AuthContextFinalizeInterceptor(new Reflector())
 
     await expect(run(interceptor, createContext(createRequest(auth)))).resolves.toBe(
@@ -203,7 +183,6 @@ describe('authContextFinalizeInterceptor：subject 存在时 realmFacts 必须�
     )
     expect(Object.isFrozen(auth)).toBe(true)
     expect(Object.isFrozen(auth.subject)).toBe(true)
-    expect(Object.isFrozen(auth.realmFacts)).toBe(true)
   })
 })
 

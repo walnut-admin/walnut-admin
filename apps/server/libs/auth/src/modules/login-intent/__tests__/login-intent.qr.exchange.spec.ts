@@ -28,8 +28,6 @@ function makeView() {
     expiresAt: now + 60_000,
     matchCode: '123456',
     challenge: null,
-    targetRealm: null,
-    allowedRealms: ['admin'],
     web: {
       deviceId: WEB_DEVICE_ID,
       clientType: 'admin-web',
@@ -40,13 +38,12 @@ function makeView() {
     },
     attach: {
       userId: USER_ID,
-      realm: 'admin',
       deviceId: MINIAPP_DEVICE_ID,
       clientType: 'miniapp',
       sid: 'sid-miniapp',
       at: now - 500,
     },
-    approve: { userId: USER_ID, realm: 'admin', method: 'confirm', at: now - 100 },
+    approve: { userId: USER_ID, method: 'confirm', at: now - 100 },
     version: 2,
   }
 }
@@ -64,7 +61,7 @@ function createHarness() {
   const getAccessTokenPayloadWhenUserExisted = vi.fn(
     async (_user: unknown, _deviceId: string, _em?: EntityManager, _clientType?: string) => {
       order.push('build-payload')
-      return { userId: USER_ID, realm: 'admin', roleIds: [], roleNames: [] }
+      return { userId: USER_ID, roleIds: [], roleNames: [] }
     },
   )
   const generateAuthTokens = vi.fn(async () => ({
@@ -99,7 +96,6 @@ function createHarness() {
     {
       findUserByUserId: vi.fn(async () => ({
         id: USER_ID,
-        realm: 'admin',
         userName: 'admin',
       })),
     } as never,

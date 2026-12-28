@@ -4,7 +4,6 @@ import { PassportStrategy } from '@nestjs/passport'
 
 import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
-import { REGISTRATION_POLICY } from '@walnut/contract'
 import { Strategy } from 'passport-local'
 import { resolveClientTransportFacts } from '../client/client-context'
 import { digestLogIdentifier } from '../shared/log-privacy'
@@ -15,14 +14,14 @@ import { OtpAbuseService } from './shared/otp-abuse.service'
 import { OtpSharedService } from './shared/otp.shared.service'
 
 /**
- * 审计标识摘要：`app-otp:<channel>:<sha256 前 12 位>`。
- * 共享 OTP 入口在身份解析前无法得知账号 realm，审计标识统一写摘要；
+ * 审计标识摘要：`otp:<channel>:<sha256 前 12 位>`。
+ * 共享 OTP 入口统一写摘要；
  * 验证码 / 标识原文永不落 `sys_log_auth`。
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §3.8
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-app-otp-login-plan.md §3.8
  */
 function digestOtpAuditIdentifier(channel: 'sms' | 'email', canonicalIdentifier: string): string {
   const digest = createHash('sha256').update(canonicalIdentifier, 'utf8').digest('hex').slice(0, 12)
-  return `app-otp:${channel}:${digest}`
+  return `otp:${channel}:${digest}`
 }
 
 @Injectable()
@@ -44,11 +43,9 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
   async validate(request: IWalnutAdminExpressRequest, identifier: string, verifyCode: string) {
     const type = (request.body as OtpVerifyDTO).type
 
-    // 端只作为传输事实（realm / clientType 由身份与端点 metadata 决定）；
-    // 入口白名单由 RealmGuard 在验码/自动注册之前执行，这里不再手写准入。
+    // 端只作为传输事实（clientType 由身份与端点 metadata 决定）；
+    // 入口白名单由 AdmissionGuard 在验码/自动注册之前执行，这里不再手写准入。
     const clientContext = resolveClientTransportFacts(request)
-    // 限流元数据使用注册策略默认域；限流对全 realm 统一生效（不按载体跳过）。
-    const carrierRealm = REGISTRATION_POLICY.defaultRealm
 
     // 验证码永不进日志（只打通道 + 标识摘要 —— 邮箱/手机号原文不得落盘）
     this.logger.log(`validate: ${type} - ${digestLogIdentifier(identifier)}`)
@@ -61,11 +58,10 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
     // 非法标识 → 40099（不落缓存、不查库、不建号）。
     const normalized = this.otpService.normalizeIdentifier(type, identifier)
 
-    // 每标识小时级失败锁（全 realm 统一；重发 → 再猜也绕不过）
+    // 每标识小时级失败锁（统一生效；重发 → 再猜也绕不过）
     await this.otpAbuseService.assertVerifyAllowed({
       type,
       canonicalIdentifier: normalized,
-      realm: carrierRealm,
     })
 
     // Verify the OTP code
@@ -75,7 +71,6 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
       await this.otpAbuseService.recordVerifyFailure({
         type,
         canonicalIdentifier: normalized,
-        realm: carrierRealm,
       })
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.verifyCodeError' })
     }
@@ -83,10 +78,9 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
     await this.otpAbuseService.clearVerifyFailures({
       type,
       canonicalIdentifier: normalized,
-      realm: carrierRealm,
     })
 
-    // 审计标识统一写摘要（共享入口身份尚未解析，不按载体猜 realm）。
+    // 审计标识统一写摘要（共享入口身份尚未解析）。
     // 拦截器在 handler 之前读取 `request.identifier`，strategy（guard 阶段）写入可见。
     request.identifier = digestOtpAuditIdentifier(type, normalized)
 

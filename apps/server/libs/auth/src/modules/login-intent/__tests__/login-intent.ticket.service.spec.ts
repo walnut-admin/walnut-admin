@@ -1,5 +1,4 @@
 import { isWalnutAdminCacheKeyProtected, stripWalnutAdminCacheKey } from '@walnut-server/cache'
-import { Realm } from '@walnut/contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   hashLoginIntentHandle,
@@ -501,7 +500,6 @@ describe('loginIntentTicketService：approve / deny', () => {
     expect(view.expiresAt).toBeGreaterThan(T0 + LOGIN_INTENT_HARD_WINDOW_MS)
     expect(view.approve).toEqual({
       userId: CONFIRMER.userId,
-      realm: Realm.ADMIN,
       method: 'confirm',
       at: claimDeadline - LOGIN_INTENT_CLAIM_WINDOW_MS,
     })

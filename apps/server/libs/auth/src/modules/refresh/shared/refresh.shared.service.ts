@@ -1,9 +1,5 @@
 import type { IPolicyRuntimeResolver } from '@walnut-server/const/app/policy-runtime'
-import type {
-  IWalnutAdminClientPolicy,
-  IWalnutAdminClientType,
-  IWalnutAdminRealm,
-} from '@walnut/contract'
+import type { IWalnutAdminClientPolicy, IWalnutAdminClientType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { AppTechCacheAuthzService, AppTechCacheDeviceService } from '@walnut-server/cache'
@@ -40,7 +36,7 @@ import {
 } from '@walnut-server/identity'
 import { AuthMetricsService } from '@walnut-server/observability'
 import { SysDeviceRepositoryService } from '@walnut-server/system'
-import { AppTokenService } from '@walnut-server/token'
+import { AppTokenService, readAccessTokenRoleFlags } from '@walnut-server/token'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import {
   ClientPolicyOnNewLogin,
@@ -247,7 +243,7 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * BE-10：校验 Redis 会话记录存在且与 RT 行快照（realm / clientType）一致。
+   * BE-10：校验 Redis 会话记录存在且与 RT 行快照（clientType）一致。
    * sid / device 由缓存键（已归一）保证；三态：存在=`ok`、键缺失=`missing`、
    * Redis 读失败=`error`。`error` 不是 `missing` —— 读失败不能触发「撤销现役 RT」。
    */
@@ -255,7 +251,6 @@ export class AuthRefreshSharedService {
     userId: string,
     deviceId: string,
     sessionId: string,
-    expectedRealm: string,
     expectedClientType: string,
   ): Promise<'ok' | 'missing' | 'mismatch' | 'error'> {
     const session = await this.authSessionService.getAuthSessionRecordOrError(
@@ -272,10 +267,9 @@ export class AuthRefreshSharedService {
       return 'missing'
     }
 
-    const sessionRealm = session.realm ?? 'admin'
     const sessionClientType = session.clientType ?? 'admin-web'
 
-    if (sessionRealm !== expectedRealm || sessionClientType !== expectedClientType) {
+    if (sessionClientType !== expectedClientType) {
       return 'mismatch'
     }
 
@@ -671,7 +665,6 @@ export class AuthRefreshSharedService {
     sessionId: string,
     em?: EntityManager,
     claims?: {
-      realm?: IWalnutAdminRealm
       clientType?: IWalnutAdminClientType
       absoluteExpiresAt?: Date
     },
@@ -689,7 +682,7 @@ export class AuthRefreshSharedService {
     )
 
     const newJti = await this.tokenService.generateJTI()
-    // 179346：RT JWT 只签 jti/sid（realm/ct 以行上的 client_type / realm 为准）
+    // 179346：RT JWT 只签 jti/sid（ct 以行上的 client_type 为准）
     const refreshToken = await this.tokenService.generateJwtRefreshToken(newJti, sessionId)
     const encryptedToken = this.cryptoService.encrypt(refreshToken, this.RT_ENCRYPTION_KEY)
 
@@ -705,7 +698,6 @@ export class AuthRefreshSharedService {
         sessionId,
         // 轮换不改变端类型，也不重置绝对上限
         clientType: claims?.clientType ?? oldDocument.clientType,
-        realm: claims?.realm ?? oldDocument.realm,
         // 轮换不重置绝对上限；legacy 行（null）由调用方按 policy 回填后传入
         ...(claims?.absoluteExpiresAt !== undefined
           ? { absoluteExpiresAt: claims.absoluteExpiresAt }
@@ -731,12 +723,10 @@ export class AuthRefreshSharedService {
     em?: EntityManager,
     options?: {
       clientType?: IWalnutAdminClientType
-      realm?: IWalnutAdminRealm
       absoluteExpiresAt?: Date
     },
   ) {
     const clientType = options?.clientType ?? 'admin-web'
-    const realm = options?.realm ?? 'admin'
 
     // 登录签发与同一用户的会话撤销/轮换共享锁（登录事务内通常已由
     // applyNewLoginPolicy 持有，xact 级 advisory 锁可重入）
@@ -772,7 +762,6 @@ export class AuthRefreshSharedService {
           expiredAt,
           sessionId,
           clientType,
-          realm,
           ...(options?.absoluteExpiresAt !== undefined
             ? { absoluteExpiresAt: options.absoluteExpiresAt }
             : {}),
@@ -1041,13 +1030,12 @@ export class AuthRefreshSharedService {
 
     // BE-10：仅**确认键缺失**才撤销现役 RT（Redis 读失败 40101 但不撤销/不删会话）；
     // 事务外预检负责 missing 撤销、锁内复检关闭竞态，两侧读失败都 fail-closed 零副作用；
-    // realm/ct 不一致归 40121（不撤销）。
+    // ct 不一致归 40121（不撤销）。
     if (preCheck !== null && !preCheck.revoked) {
       const sessionCheck = await this.checkAuthSessionMatch(
         preCheck.userId,
         preCheck.deviceId,
         sessionId,
-        preCheck.realm ?? 'admin',
         preCheck.clientType ?? 'admin-web',
       )
 
@@ -1129,20 +1117,19 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionAccessTokenExpired()
     }
 
-    // 刷新一致性（RT 行权威）：请求声明只在显式传入时参与；realm 由行 client_type
-    // 推导。比较统一由 AuthPolicyService.evaluateRefresh 提供；K6 起不一致一律 40121。
+    // 刷新一致性（RT 行权威）：请求声明只在显式传入时参与。比较统一由
+    // AuthPolicyService.evaluateRefresh 提供；K6 起不一致一律 40121。
     const rowClientType = record.clientType ?? 'admin-web'
-    const rowRealm = record.realm ?? 'admin'
     const requestClientType = options?.clientType
 
     // F-04：端策略读失败必须受控 40122，不能回落内置默认（status=true）继续轮换。
     // 在读 shareToken / 一致性之前判断：共享读腿失败同样 40122，不把读失败误报成 40121。
     // 读失败结果不写 60s 缓存（BE-15），恢复后首个成功读取即恢复轮换。
-    const policyMeta = await this.clientPolicyService.resolveWithMeta(rowRealm, rowClientType)
+    const policyMeta = await this.clientPolicyService.resolveWithMeta(rowClientType)
     if (policyMeta.readFailed) {
       this.logger.warn(
         `Refresh denied: client policy read failed ` +
-          `(jti=${digestLogIdentifier(record.jti)}, realm=${rowRealm}, client=${rowClientType})`,
+          `(jti=${digestLogIdentifier(record.jti)}, client=${rowClientType})`,
       )
       throw new WalnutAdminExceptionClientNotAllowed()
     }
@@ -1150,11 +1137,10 @@ export class AuthRefreshSharedService {
 
     const shareAllowed =
       requestClientType !== undefined && requestClientType !== rowClientType
-        ? await this.clientPolicyService.isShareTokenAllowed(rowRealm, rowClientType)
+        ? await this.clientPolicyService.isShareTokenAllowed(rowClientType)
         : false
 
     const refreshDecision = this.authPolicyService.evaluateRefresh({
-      rowRealm,
       rowClientType,
       requestClientType,
       shareAllowed,
@@ -1164,7 +1150,7 @@ export class AuthRefreshSharedService {
       this.logger.warn(
         `Refresh denied: consistency mismatch ` +
           `(jti=${digestLogIdentifier(record.jti)}, rowClient=${rowClientType}, ` +
-          `requested=${requestClientType ?? 'undeclared'}, rowRealm=${rowRealm})`,
+          `requested=${requestClientType ?? 'undeclared'})`,
       )
       throw new WalnutAdminExceptionClientMismatch()
     }
@@ -1185,7 +1171,6 @@ export class AuthRefreshSharedService {
       record.userId,
       record.deviceId,
       sessionId,
-      rowRealm,
       rowClientType,
     )
     if (sessionMatch === 'error') {
@@ -1263,10 +1248,8 @@ export class AuthRefreshSharedService {
     })
 
     // Step 5 - rotate refresh token（旧行撤销 + 新行插入，同事务；拿新 jti 回种 cookie）
-    // realm / clientType 都取 RT 行（登录快照权威值）：轮换不改变端与域，
-    // 避免「行 realm 与 client_type 推导 realm 不一致」的旧行在轮换后被放大成新行。
+    // clientType 取 RT 行（登录快照权威值）：轮换不改变端。
     const newJti = await this.updateRefreshToken(record, sessionId, em, {
-      realm: rowRealm,
       clientType: rowClientType,
       absoluteExpiresAt: rotatedAbsoluteExpiresAt ?? undefined,
     })
@@ -1283,9 +1266,20 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionAuthzVersionStale()
     }
 
+    // MFA UX 提示与实时 MFA 策略同口径（与登录签发一致）：角色 require_mfa（全部启用绑定角色
+    // 任一）或端策略 requireMfa / requireMfaSetup → mfaSetupRequired；角色 flags 缺失按 null
+    // fail-closed。仅影响 AT 的提示位，实际拒绝仍由 MFA guard 按实时策略执行。
+    const roleFlags = readAccessTokenRoleFlags(tokenPayload)
+    const mfaDecision = await this.authPolicyService.evaluateMfa({
+      subject: { clientType: rowClientType },
+      roleRequiresMfa: roleFlags === null ? null : roleFlags.requiresMfa,
+      endpoint: { mfaFree: false },
+    })
+    const mfaSetupRequired = mfaDecision.requireMfaSetup || resolveMfaSetupRequiredByPolicy(policy)
+
     const accessToken = await this.tokenService.generateJwtAccessToken({
       ...tokenPayload,
-      mfaSetupRequired: resolveMfaSetupRequiredByPolicy(policy),
+      mfaSetupRequired,
       sid: sessionId,
       av,
     })
@@ -1300,7 +1294,6 @@ export class AuthRefreshSharedService {
         currentRole: tokenPayload.currentRole ?? null,
         currentRoleName: tokenPayload.currentRoleName,
         mfaSetup: tokenPayload.mfaSetup,
-        realm: tokenPayload.realm ?? record.realm ?? 'admin',
       })
     } catch (error) {
       this.logger.warn(

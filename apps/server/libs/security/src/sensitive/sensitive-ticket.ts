@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 
 /**
  * 一次性高风险 step-up ticket 的纯函数层（challenge 120s / ticket 45s / 绑定 / 原子消费）。
- * 绑定 user/device/sid/realm/action/resource/body + level/operationType；Redis 只存 sha256(ticket)。
+ * 绑定 user/device/sid/action/resource/body + level/operationType；Redis 只存 sha256(ticket)。
  * 消费即焚；旧 `sensitive_op:*` 设备级授权不再读写，遗留键不放行。
  * LINK: apps/docs/src/zh-CN/content/backend/permissions/request-security.md#sensitive
  */
@@ -45,7 +45,6 @@ export interface ISensitiveRequestBinding {
   userId: string
   deviceId: string
   sid: string
-  realm: string
   action: string
   resourceHash: string
   bodyHash: string

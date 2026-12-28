@@ -171,7 +171,6 @@ function makeChallenge(overrides: Record<string, unknown> = {}) {
     userId: USER_ID,
     deviceId: DEVICE_ID,
     sid: SID,
-    realm: 'admin',
     action: ACTION,
     resourceHash: RESOURCE_HASH,
     bodyHash: BODY_HASH,
@@ -189,7 +188,6 @@ function makeTicketRecord(overrides: Record<string, unknown> = {}) {
     userId: USER_ID,
     deviceId: DEVICE_ID,
     sid: SID,
-    realm: 'admin',
     action: ACTION,
     resourceHash: RESOURCE_HASH,
     bodyHash: BODY_HASH,
@@ -206,7 +204,6 @@ const BINDING = {
   userId: USER_ID,
   deviceId: DEVICE_ID,
   sid: SID,
-  realm: 'admin',
   action: ACTION,
   resourceHash: RESOURCE_HASH,
   bodyHash: BODY_HASH,
@@ -266,7 +263,6 @@ function verifyInput(overrides: Record<string, unknown> = {}) {
     userId: USER_ID,
     deviceId: DEVICE_ID,
     sid: SID,
-    realm: 'admin',
     level: 'account_critical' as const,
     operationType: 'identity_manage' as const,
     challengeId: 'sc_aaaaaaaaaaaaaaaaaaaaaa',
@@ -278,7 +274,7 @@ function verifyInput(overrides: Record<string, unknown> = {}) {
   }
 }
 
-describe('round7：challenge 签发（绑定 user/device/sid/realm/action/resource/body）', () => {
+describe('round7：challenge 签发（绑定 user/device/sid/action/resource/body）', () => {
   it('issueChallenge 写 SECURITY:SENSITIVE:CHALLENGE:<id>（TTL 120s），记录完整绑定，返回 sc_ 挑战', async () => {
     const { service, setEx, audit } = createTicketService()
     const issued = await service.issueChallenge({
@@ -308,7 +304,6 @@ describe('round7：challenge 签发（绑定 user/device/sid/realm/action/resour
       userId: USER_ID,
       deviceId: DEVICE_ID,
       sessionId: SID,
-      realm: 'admin',
       reason: 'challenge_issued',
     })
     expect(event.meta).toMatchObject({
@@ -396,7 +391,6 @@ describe('round7：verify → 一次性 ticket（不再写 sensitive_op 授权�
     ['userId', { userId: 'other-user' }],
     ['deviceId', { deviceId: 'd1_ffffffffffffffffffffffffffffffff' }],
     ['sid', { sid: 'other-sid' }],
-    ['realm', { realm: 'app' }],
     ['level', { level: 'admin_critical' }],
     ['operationType', { operationType: 'password_change' }],
   ])('challenge 绑定不符（%s）→ 40000，且不消费 challenge / 不发票', async (_field, patch) => {
@@ -470,7 +464,6 @@ describe('round7：consumeTicket 原子消费结果映射（Lua 由 API 并发�
     ['userId', { userId: 'other' }],
     ['deviceId', { deviceId: 'd1_ffffffffffffffffffffffffffffffff' }],
     ['sid', { sid: 'other-sid' }],
-    ['realm', { realm: 'app' }],
     ['action', { action: 'DELETE /api/v1/other' }],
     ['resourceHash', { resourceHash: 'c'.repeat(64) }],
     ['bodyHash', { bodyHash: 'd'.repeat(64) }],

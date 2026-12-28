@@ -68,14 +68,13 @@ describe('identity check：防枚举 + 抑制路径同形缓存工作', () => {
       'login',
       { identifier: `  ${EMAIL}` },
       'zh_CN',
-      { ip: '10.0.0.1', deviceId: 'device-1', realm: 'admin' },
+      { ip: '10.0.0.1', deviceId: 'device-1' },
     )
 
     expect(result).toEqual({ codeSent: true })
     expect(rig.assertIdentitySendAllowed).toHaveBeenCalledExactlyOnceWith('email', EMAIL, {
       ip: '10.0.0.1',
       deviceId: 'device-1',
-      realm: 'admin',
     })
     expect(rig.sendVerifyCode).toHaveBeenCalledExactlyOnceWith(
       'email',

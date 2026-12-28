@@ -277,7 +277,7 @@ export class SysDeviceService {
 
   /**
    * 设备 by-id 写的数据权限边界（D-9）：有在线用户时逐个判定、任一越界 → 40105；
-   * 空闲设备要求 root/developer/admin（controller 角色门之外的第二道保守判据）。
+   * 空闲设备要求管理型操作者（非只读角色；controller 角色门之外的第二道保守判据）。
    * 不用历史绑定用户判定（sys_user_device 无解绑、设备会复用）。
    */
   private async assertActiveUserInScope(
@@ -288,7 +288,7 @@ export class SysDeviceService {
     const activeUsers = await this.monitorActiveUserReader.findActiveUsersByDeviceId(deviceId)
 
     if (activeUsers.length === 0) {
-      const isManager = await this.dataScopeService.isRootOrDeveloperOrAdminActor(actorUserId, em)
+      const isManager = await this.dataScopeService.isManagerActor(actorUserId, em)
       if (!isManager) {
         throw new WalnutAdminExceptionNoAccessPermission()
       }

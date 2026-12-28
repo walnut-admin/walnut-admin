@@ -3,21 +3,21 @@ import {
   WalnutAdminConstDecoratorJwtOptionalKey,
 } from '@walnut-server/auth/modules/jwt/jwt-access.guard'
 import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
-import { ClientType, Realm } from '@walnut/contract'
+import { ClientType } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import {
   AuthenticatedOnly,
   AuthFlow,
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
 } from '../auth.decorator'
 
 /**
  * K2 准入元数据装饰器：只写 key，不挂 guard。
  *
  * 判据：`@Public` 组合 JwtFree/JwtOptional + reason；空数组 / 非法值在定义期 fail-closed；
- * `@AuthFlow` 只接受 login / refresh。这些元数据由 RealmGuard（entry）与 K3.5 覆盖门禁消费。
+ * `@AuthFlow` 只接受 login / refresh。这些元数据由 AdmissionGuard（entry）与覆盖门禁消费。
  */
 
 class ProbeController {
@@ -27,8 +27,8 @@ class ProbeController {
   @Public({ reason: 'probe optional', auth: 'optional' })
   optionalHandler() {}
 
-  @RequireRealm(Realm.ADMIN, Realm.APP)
-  realmHandler() {}
+  @RequireAccess()
+  accessHandler() {}
 
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   clientHandler() {}
@@ -77,25 +77,21 @@ describe('@Public：组合 JwtFree / JwtOptional + reason', () => {
   })
 })
 
-describe('@RequireRealm / @RequireClientType：空数组与非法值 fail-closed', () => {
-  it('写入数组元数据', () => {
-    expect(methodMetadata('realmHandler', WalnutAdminConstDecoratorAuthMetadataKey.REALM)).toEqual([
-      Realm.ADMIN,
-      Realm.APP,
-    ])
+describe('@RequireAccess / @RequireClientType：空数组与非法值 fail-closed', () => {
+  it('写入受控元数据', () => {
+    expect(methodMetadata('accessHandler', WalnutAdminConstDecoratorAuthMetadataKey.ACCESS)).toBe(
+      true,
+    )
     expect(
       methodMetadata('clientHandler', WalnutAdminConstDecoratorAuthMetadataKey.CLIENT_TYPE),
     ).toEqual([ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
   })
 
   it('空数组在定义期抛错', () => {
-    expect(() => RequireRealm()).toThrow(/至少需要一个取值/)
     expect(() => RequireClientType()).toThrow(/至少需要一个取值/)
   })
 
   it('非法值在定义期抛错', () => {
-    // @ts-expect-error 非法 realm
-    expect(() => RequireRealm('tenant')).toThrow(/非法 realm/)
     // @ts-expect-error 非法 clientType
     expect(() => RequireClientType('browser')).toThrow(/非法 clientType/)
   })

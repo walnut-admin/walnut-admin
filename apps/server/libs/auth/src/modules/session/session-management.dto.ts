@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import {
   WalnutAdminDecoratorFieldBoolean,
   WalnutAdminDecoratorFieldDate,
@@ -9,7 +9,7 @@ import {
 
 /**
  * 会话管理 wire DTO。
- * `sid` 是 RT JWT 的 32 位 hex（新会话）；`clientType` / `realm` 来自 RT 行。
+ * `sid` 是 RT JWT 的 32 位 hex（新会话）；`clientType` 来自 RT 行。
  * `current=true` 表示该会话就是本次请求所用 AT 的会话。
  */
 export class AuthSessionItemDTO {
@@ -32,9 +32,6 @@ export class AuthSessionItemDTO {
 
   @WalnutAdminDecoratorFieldString({})
   clientType: IWalnutAdminClientType
-
-  @WalnutAdminDecoratorFieldString({})
-  realm: IWalnutAdminRealm
 
   @WalnutAdminDecoratorFieldDate({})
   createdAt: Date

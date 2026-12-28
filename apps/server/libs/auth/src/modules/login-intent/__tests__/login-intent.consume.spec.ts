@@ -1,4 +1,4 @@
-import { ClientType, Realm } from '@walnut/contract'
+import { ClientType } from '@walnut/contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   LOGIN_INTENT_ATTACH_WINDOW_MS,
@@ -33,7 +33,7 @@ async function approvedQr(service: ReturnType<typeof makeService>['service']) {
 }
 
 /**
- * 兑换租约：consume / complete / abort、realm 显式校验、并发单赢家、
+ * 兑换租约：consume / complete / abort、绑定一致性校验、并发单赢家、
  * CONSUMING 租约过期 fail-closed（不得回到 APPROVED）。
  */
 describe('loginIntentTicketService：consume 抢占', () => {
@@ -152,113 +152,36 @@ describe('loginIntentTicketService：consume 抢占', () => {
     expect(raw.version).toBe(3)
   })
 
-  it('realm 显式校验：目标 admin 票拒绝 app 确认；attach / approve 跨域拒绝', async () => {
-    const { service } = makeService()
-    const appConfirmer = {
-      ...CONFIRMER,
-      realm: Realm.APP,
-      clientType: ClientType.MINIAPP,
-    }
-
-    // 显式 targetRealm=admin：app 确认端扫描/批准/消费全部 REALM_MISMATCH
-    const adminTarget = await createQr(service, { targetRealm: Realm.ADMIN })
-    const adminTargetHandle = qrHandle(adminTarget.ticket ?? '')
-    await service.attach({ handle: adminTargetHandle, confirmer: appConfirmer })
-    await service.approve({ handle: adminTargetHandle, confirmer: appConfirmer })
-    const attachRealm = await service.consume({
-      handle: adminTargetHandle,
-      webDeviceId: WEB_CONTEXT.deviceId,
-    })
-    expect(attachRealm.ok).toBe(false)
-    if (!attachRealm.ok) {
-      expect(attachRealm.error.reason).toBe(LoginIntentFailureReason.REALM_MISMATCH)
-      expect(attachRealm.error.state).toBe(LoginIntentState.APPROVED)
-    }
-
-    // attach=admin / approve=app：两 realm 不一致 → REALM_MISMATCH
-    const appApprove = await createQr(service, { replace: true, targetRealm: Realm.ADMIN })
-    const appApproveHandle = qrHandle(appApprove.ticket ?? '')
-    await service.attach({ handle: appApproveHandle, confirmer: CONFIRMER })
-    await service.approve({
-      handle: appApproveHandle,
-      confirmer: { ...CONFIRMER, realm: Realm.APP },
-    })
-    const approveRealm = await service.consume({
-      handle: appApproveHandle,
-      webDeviceId: WEB_CONTEXT.deviceId,
-    })
-    expect(approveRealm.ok).toBe(false)
-    if (!approveRealm.ok) {
-      expect(approveRealm.error.reason).toBe(LoginIntentFailureReason.REALM_MISMATCH)
-    }
-  })
-
-  it('中立票（targetRealm=null）允许 app 确认；显式 target=app 拒绝 admin 确认', async () => {
-    const { service } = makeService()
-    const appConfirmer = {
-      ...CONFIRMER,
-      realm: Realm.APP,
-      clientType: ClientType.MINIAPP,
-    }
-
-    const neutral = await createQr(service, { targetRealm: null })
-    expect(neutral.view).toMatchObject({
-      targetRealm: null,
-      allowedRealms: [Realm.ADMIN, Realm.APP],
-    })
-    const neutralHandle = qrHandle(neutral.ticket ?? '')
-    await service.attach({ handle: neutralHandle, confirmer: appConfirmer })
-    const approved = await service.approve({ handle: neutralHandle, confirmer: appConfirmer })
-    expect(approved.ok).toBe(true)
-    const consumed = await service.consume({
-      handle: neutralHandle,
-      webDeviceId: WEB_CONTEXT.deviceId,
-    })
-    expect(consumed.ok).toBe(true)
-    if (consumed.ok) {
-      expect(consumed.value.view.approve?.realm).toBe(Realm.APP)
-    }
-
-    const appTarget = await createQr(service, { replace: true, targetRealm: Realm.APP })
-    const appTargetHandle = qrHandle(appTarget.ticket ?? '')
-    await service.attach({ handle: appTargetHandle, confirmer: CONFIRMER })
-    await service.approve({ handle: appTargetHandle, confirmer: CONFIRMER })
-    const denied = await service.consume({
-      handle: appTargetHandle,
-      webDeviceId: WEB_CONTEXT.deviceId,
-    })
-    expect(denied.ok).toBe(false)
-    if (!denied.ok) {
-      expect(denied.error.reason).toBe(LoginIntentFailureReason.REALM_MISMATCH)
-    }
-  })
-
-  it('legacy v1 记录缺 targetRealm / allowedRealms：按 admin-only fail-safe（app 确认 → REALM_MISMATCH）', async () => {
+  it('attach / approve 必须同属一个账号：绑定不一致 → ATTACH_MISMATCH（40054）', async () => {
     const { service, redis } = makeService()
     const created = await createQr(service)
     const handle = qrHandle(created.ticket ?? '')
-    const appConfirmer = {
-      ...CONFIRMER,
-      realm: Realm.APP,
-      clientType: ClientType.MINIAPP,
-    }
-    await service.attach({ handle, confirmer: appConfirmer })
-    await service.approve({ handle, confirmer: appConfirmer })
+    await service.attach({ handle, confirmer: CONFIRMER })
+    await service.approve({ handle, confirmer: CONFIRMER })
 
-    // 模拟旧版 v1 票：从 Redis 记录删除两个新字段
     const key = stateKey(created.ticket ?? '')
     const raw = JSON.parse(redis.getRaw(key) ?? '{}') as Record<string, unknown>
-    delete raw.targetRealm
-    delete raw.allowedRealms
+    ;(raw.approve as Record<string, unknown>).userId = 'u_other'
     redis.setRaw(key, JSON.stringify(raw))
-
-    expect(readRecord(redis, key).targetRealm).toBeUndefined()
 
     const consumed = await service.consume({ handle, webDeviceId: WEB_CONTEXT.deviceId })
     expect(consumed.ok).toBe(false)
     if (!consumed.ok) {
-      expect(consumed.error.reason).toBe(LoginIntentFailureReason.REALM_MISMATCH)
+      expect(consumed.error.reason).toBe(LoginIntentFailureReason.ATTACH_MISMATCH)
+      expect(consumed.error.state).toBe(LoginIntentState.APPROVED)
     }
+  })
+
+  it('任一 clientType 均可作为确认端（miniapp 确认后由 Web 兑换）', async () => {
+    const { service } = makeService()
+    const created = await createQr(service)
+    const handle = qrHandle(created.ticket ?? '')
+    const miniappConfirmer = { ...CONFIRMER, clientType: ClientType.MINIAPP }
+    await service.attach({ handle, confirmer: miniappConfirmer })
+    const approved = await service.approve({ handle, confirmer: miniappConfirmer })
+    expect(approved.ok).toBe(true)
+    const consumed = await service.consume({ handle, webDeviceId: WEB_CONTEXT.deviceId })
+    expect(consumed.ok).toBe(true)
   })
 
   it('claimDeadline 到期后 consume → 40051（不回 APPROVED）', async () => {

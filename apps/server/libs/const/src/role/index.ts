@@ -23,12 +23,12 @@ export const WalnutAdminConstSafeUserId: string[] = [...WalnutAdminConstSafeUser
 export const WalnutAdminConstSafeRoleId: string[] = [...WalnutAdminConstSafeRoleUuidIds]
 
 /**
- * app realm 的默认角色（小程序新用户）。**不要**加进 contract 的 `Role`（那是 admin UI
- * 的内置角色集合）。UUID 由 uuid5 派生（namespace 见 `tooling/scripts/src/db/uuid5.ts`，
- * name = `role:app-user`），迁移与 seed 必须与本值逐字一致。`data_scope=5`（SELF）、
- * 零菜单：小程序导航由构建期 registry 决定，登录只要求角色存在且启用。
+ * 公共自助注册的默认角色（最低权限，`is_read_only=false` / 零菜单；`data_scope=5` SELF）。
+ * **不要**加进 contract 的 `Role`（那是 UI 的内置角色集合）。UUID 由 uuid5 派生
+ * （namespace 见 `tooling/scripts/src/db/uuid5.ts`，name = `role:app-user`），迁移与 seed
+ * 必须与本值逐字一致。管理端创建用户仍使用 `app.functional.role.defaultRole`。
  */
-export const WalnutAdminConstAppRealmDefaultRole = {
+export const WalnutAdminConstAppDefaultRole = {
   ID: '929c8e52-b0f6-5971-ad1b-39b3ff548d50',
   NAME: 'app-user',
 } as const

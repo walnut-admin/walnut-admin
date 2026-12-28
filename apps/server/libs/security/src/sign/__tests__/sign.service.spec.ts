@@ -804,7 +804,6 @@ function resetActor(overrides: Partial<Parameters<SecuritySignService['reset']>[
     userId: RESET_USER,
     sessionId: RESET_SESSION,
     deviceId: RESET_DEVICE,
-    realm: 'admin' as const,
     clientType: 'admin-web' as const,
     ...overrides,
   }

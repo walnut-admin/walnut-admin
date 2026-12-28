@@ -9,12 +9,12 @@ import {
 
 /**
  * 请求解析出的端传输事实。K4 起**只描述事实、不做准入判定**：
- * 端允许集 / realm 约束由端点 metadata + `RealmGuard`（及 `AuthPolicyService`）统一执行，
+ * 端允许集约束由端点 metadata + `AdmissionGuard`（及 `AuthPolicyService`）统一执行，
  * controller / strategy / service 不再各自维护白名单。
  *
  * 来源优先级：`req.auth.declaration`（AuthContextMiddleware 已解析）优先；没有 AuthContext
  * 的纯函数调用方再按 header `x-client-type` → body `clientType` → query `clientType` → 默认
- * `admin-web` 解析。非法声明不再在这里抛 40099 —— 40099 由 RealmGuard 对消费声明的入口抛出。
+ * `admin-web` 解析。非法声明不再在这里抛 40099 —— 40099 由 AdmissionGuard 对消费声明的入口抛出。
  */
 export interface IWalnutAdminClientContext {
   clientType: IWalnutAdminClientType
@@ -64,7 +64,7 @@ function factsOf(clientType: IWalnutAdminClientType, declared: boolean): IWalnut
 
 /**
  * 从请求解析端传输事实。优先读 `req.auth.declaration`（与准入层同一事实源）；
- * 非法显式声明回落默认端（40099 由 RealmGuard 负责），本函数永不抛错。
+ * 非法显式声明回落默认端（40099 由 AdmissionGuard 负责），本函数永不抛错。
  */
 export function resolveClientTransportFacts(req: IClientContextRequest): IWalnutAdminClientContext {
   const declaration = req.auth?.declaration

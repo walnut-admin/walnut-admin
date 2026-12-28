@@ -1,10 +1,10 @@
 /**
- * 服务端高价值响应签名（`X-Response-Sign`）v3-only 纯 helper：上下文读取 / kResp 派生 / 原文 / 发送点签名。
+ * 服务端响应签名（`X-Response-Sign`）v3-only 纯 helper：上下文读取 / kResp 派生 / 原文 / 发送点签名。
  *
  * 响应签**只有 v3**：`X-Response-Sign: v3.<e-kid>.<hmac>`；raw = `resp-v3` + METHOD + 归一化业务 path +
  * request nonce + status + bodySha256Hex。v2 信封 / raw / 校验路径已删除。
  * 上下文：已登录 v3 会话（`req.walnutSignV2`，factor=`session-key`）→ kResp；
- * v3-pre（`req.walnutSignV3Pre`，未登录 / MFA-pending）→ 仅匿名 / sign-free 白名单 + policy 开关 → kRespDevice。
+ * v3-pre（`req.walnutSignV3Pre`，未登录 / MFA-pending）→ 设备材料可定位时 → kRespDevice（无路径策略）。
  * body hash 取发送点最终写出的响应体文本（字段加密之后）。
  * LINK: apps/docs/src/zh-CN/content/shared/sign.md §1.3
  */

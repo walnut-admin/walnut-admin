@@ -3,7 +3,6 @@ import type {
   IWalnutAdminClientType,
   IWalnutAdminConstSessionKeyRecordState,
   IWalnutAdminConstSessionKeyState,
-  IWalnutAdminRealm,
 } from '@walnut/contract'
 import { Buffer } from 'node:buffer'
 import { createHash, randomBytes } from 'node:crypto'
@@ -35,10 +34,9 @@ export interface AuthSession {
   authSessionKeyHash: Buffer
 
   /**
-   * 会话归属的账号域 / 端类型（登录时写入；JWT strategy 与 AT claims 比对）。
-   * 旧会话没有这两个字段（滚动升级窗口），按 admin / admin-web 兼容。
+   * 会话归属的端类型（登录时写入；JWT strategy 与 AT claims 比对）。
+   * 旧会话没有该字段（滚动升级窗口），按 admin-web 兼容。
    */
-  realm?: IWalnutAdminRealm
   clientType?: IWalnutAdminClientType
 
   /**
@@ -165,7 +163,6 @@ export class AuthSessionService {
     deviceId: string,
     sessionKeyMaterial: Buffer | string = randomBytes(32).toString('base64'),
     meta?: {
-      realm?: IWalnutAdminRealm
       clientType?: IWalnutAdminClientType
       absoluteExpiresAt?: number
     },
@@ -182,10 +179,9 @@ export class AuthSessionService {
     // 3. 计算 Session Key 的哈希值（存储到 Redis）
     const authSessionKeyHash = hash(authSessionKey)
 
-    // 4. 构建会话数据（realm / clientType / 绝对上限随会话落库）
+    // 4. 构建会话数据（clientType / 绝对上限随会话落库）
     const session: AuthSession = {
       authSessionKeyHash,
-      ...(meta?.realm !== undefined ? { realm: meta.realm } : {}),
       ...(meta?.clientType !== undefined ? { clientType: meta.clientType } : {}),
       ...(meta?.absoluteExpiresAt !== undefined
         ? { absoluteExpiresAt: meta.absoluteExpiresAt }
@@ -300,7 +296,7 @@ export class AuthSessionService {
   }
 
   /**
-   * 读取完整会话记录（JWT strategy 一次读同时拿 hash / realm / clientType，
+   * 读取完整会话记录（JWT strategy 一次读同时拿 hash / clientType，
    * 避免为了比对整个会话再多做一次 Redis GET）。
    * 读失败返回 null（调用方按 fail-closed 40101 处理）；需要区分「键缺失」与「读失败」
    * 的调用方（刷新预检不得因 Redis 故障撤销 RT）用 `getAuthSessionRecordOrError`。

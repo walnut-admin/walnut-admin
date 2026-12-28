@@ -2,7 +2,6 @@ import type { IWalnutAdminDataScopeDescriptor } from '@walnut-server/db'
 import type { RoleModeType } from '@walnut/contract'
 import { WalnutAdminConstDataScopeMode } from '@walnut-server/const/app/dataScope'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
-import { Role } from '@walnut/contract'
 import { toWalnutDataScopeMode } from './data-scope.predicates'
 
 /**
@@ -12,7 +11,8 @@ import { toWalnutDataScopeMode } from './data-scope.predicates'
  * ALL：全量；CUSTOM：`sys_role_dept` 的部门清单（不递归子树；空清单默认拒绝）；DEPT：`[user.deptId]`（dept 为 NULL → 空集默认拒绝）；
  * DEPT_AND_CHILD：用户部门 subtree（含自身；由服务层递归 CTE 预解析后传入）；SELF：本人；
  * DEPT_OR_SELF：subtree ∪ 本人（描述符同时携带 deptIds 与 userIds）。
- * visitor 特例：permission.guard 对 visitor 放行所有 `:list` / `:read`，若按角色行里的 data_scope 走（默认 ALL）会让游客读全量业务表；游客账号本身没有业务行，这里固定按 SELF（等价「看不到任何他人数据」）。与 `SysMenuSharedService` 对 visitor 的特殊处理同一层语义。
+ * 只读角色特例：只读角色只派生只读权限，若按角色行里的 data_scope 走（默认 ALL）会读到全量业务表；这里固定按 SELF（等价「看不到任何他人数据」）。super 角色恒 ALL。
+ * 判定只看显式角色属性（`is_super` / `is_read_only`），不按角色名短路。
  */
 
 export interface IWalnutAdminDataScopeRoleSnapshot {
@@ -22,6 +22,10 @@ export interface IWalnutAdminDataScopeRoleSnapshot {
   status: boolean
   /** `sys_role.data_scope` 原始 smallint（1..6） */
   dataScope: number
+  /** `sys_role.is_super`：全量数据 */
+  isSuper?: boolean
+  /** `sys_role.is_read_only`：只读角色固定 SELF */
+  isReadOnly?: boolean
 }
 
 export interface IWalnutAdminDataScopeResolveInput {
@@ -68,17 +72,17 @@ export interface IWalnutAdminDataScopeSingleRoleContext {
 
 /**
  * 角色行 → 该角色单独给出的 scope 面（不含多角色合并）：
- * root/visitor 两个契约角色优先于 data_scope 列。
+ * super / 只读（read-only）两个显式属性优先于 data_scope 列。
  */
 export function resolveSingleRoleDataScope(
   role: IWalnutAdminDataScopeRoleSnapshot,
   context?: Partial<IWalnutAdminDataScopeSingleRoleContext>,
 ): IWalnutAdminDataScopeDescriptor {
-  if (role.roleName === Role.ROOT) {
+  if (role.isSuper === true) {
     return { mode: WalnutAdminConstDataScopeMode.ALL }
   }
 
-  if (role.roleName === Role.VISITOR) {
+  if (role.isReadOnly === true) {
     return { mode: WalnutAdminConstDataScopeMode.SELF }
   }
 
@@ -147,8 +151,8 @@ export function resolveWalnutDataScopeDescriptor(
     })
 
   if (input.roleMode === WalnutAdminConstRoleMode.COMBINE) {
-    // 任一 root → ALL（root 是超级角色，junction 里存在即全量）
-    if (orderedActiveRoles.some((role) => role.roleName === Role.ROOT)) {
+    // 任一 super → ALL（is_super 是超级属性，junction 里存在即全量）
+    if (orderedActiveRoles.some((role) => role.isSuper === true)) {
       return { mode: WalnutAdminConstDataScopeMode.ALL }
     }
 

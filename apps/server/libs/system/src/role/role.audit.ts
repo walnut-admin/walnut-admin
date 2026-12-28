@@ -9,6 +9,7 @@ import type { SysRoleEntity } from './entity/role.entity'
 export interface IRoleAuthorizationAuditSnapshot {
   dataScope: number
   status: boolean
+  requireMfa: boolean
   deptIds: string[]
   menus: string[]
 }
@@ -19,13 +20,14 @@ function normalizeUuidList(ids: readonly string[]): string[] {
 }
 
 export function buildRoleAuthorizationAuditSnapshot(
-  role: Pick<SysRoleEntity, 'dataScope' | 'status'>,
+  role: Pick<SysRoleEntity, 'dataScope' | 'status' | 'requireMfa'>,
   deptIds: readonly string[],
   menus: readonly string[],
 ): IRoleAuthorizationAuditSnapshot {
   return {
     dataScope: role.dataScope,
     status: role.status,
+    requireMfa: role.requireMfa,
     deptIds: normalizeUuidList(deptIds),
     menus: normalizeUuidList(menus),
   }
@@ -36,9 +38,9 @@ export function buildRoleAuthorizationAuditSnapshot(
  * 的「未给不动 / 给了整组替换」语义一致）；角色行两列取 update 后的新值。
  */
 export function buildRoleAuthorizationAuditAfter(
-  role: Pick<SysRoleEntity, 'dataScope' | 'status'>,
+  role: Pick<SysRoleEntity, 'dataScope' | 'status' | 'requireMfa'>,
   before: IRoleAuthorizationAuditSnapshot,
-  dto: { deptIds?: string[]; menus?: string[] },
+  dto: { deptIds?: string[]; menus?: string[]; requireMfa?: boolean },
 ): IRoleAuthorizationAuditSnapshot {
   return buildRoleAuthorizationAuditSnapshot(
     role,

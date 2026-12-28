@@ -303,7 +303,7 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
     method: 'GET',
     path: AuthRoutes.APP_CAPABILITIES,
     sensitivity: 'fail-open',
-    reason: 'app realm 登录页能力探测：只读开关 / 凭据存在性（布尔），不校验也不签发凭据',
+    reason: '原生端登录页能力探测：只读开关 / 凭据存在性（布尔），不校验也不签发凭据',
   },
   {
     method: 'GET',

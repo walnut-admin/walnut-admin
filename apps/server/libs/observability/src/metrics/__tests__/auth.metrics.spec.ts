@@ -37,14 +37,12 @@ describe('auth 指标标签白名单', () => {
 
     auth.recordLoginAttempt({
       method: 'opaque; DROP TABLE sys_user',
-      realm: 'evil-realm',
       clientType: 'evil-client',
       success: true,
     })
 
     const rendered = await metrics.render()
     expect(rendered).toContain('method="unknown"')
-    expect(rendered).toContain('realm="unknown"')
     expect(rendered).toContain('client_type="unknown"')
     expect(rendered).not.toContain('DROP TABLE')
     expect(rendered).not.toContain('evil-client')
@@ -52,25 +50,22 @@ describe('auth 指标标签白名单', () => {
 })
 
 describe('auth 指标计数', () => {
-  it('登录成功 / 失败按 method + realm + client_type + result 分开计数', async () => {
+  it('登录成功 / 失败按 method + client_type + result 分开计数', async () => {
     const metrics = new MetricsService()
     const auth = new AuthMetricsService(metrics)
 
     auth.recordLoginAttempt({
       method: 'opaque',
-      realm: 'admin',
       clientType: 'admin-web',
       success: true,
     })
     auth.recordLoginAttempt({
       method: 'opaque',
-      realm: 'admin',
       clientType: 'admin-web',
       success: true,
     })
     auth.recordLoginAttempt({
       method: 'opaque',
-      realm: 'admin',
       clientType: 'admin-web',
       success: false,
     })
@@ -83,7 +78,6 @@ describe('auth 指标计数', () => {
         expect.objectContaining({
           labels: {
             method: 'opaque',
-            realm: 'admin',
             client_type: 'admin-web',
             result: 'success',
           },
@@ -92,7 +86,6 @@ describe('auth 指标计数', () => {
         expect.objectContaining({
           labels: {
             method: 'opaque',
-            realm: 'admin',
             client_type: 'admin-web',
             result: 'failure',
           },
@@ -102,36 +95,31 @@ describe('auth 指标计数', () => {
     )
   })
 
-  it('按 realm + client_type + factor + result 分开计数 MFA verify 成功 / 失败；非法值归一 unknown', async () => {
+  it('按 client_type + factor + result 分开计数 MFA verify 成功 / 失败；非法值归一 unknown', async () => {
     const metrics = new MetricsService()
     const auth = new AuthMetricsService(metrics)
 
     auth.recordMfaVerify({
-      realm: 'admin',
       clientType: 'admin-web',
       factor: 'totp',
       success: true,
     })
     auth.recordMfaVerify({
-      realm: 'admin',
       clientType: 'admin-web',
       factor: 'totp',
       success: true,
     })
     auth.recordMfaVerify({
-      realm: 'admin',
       clientType: 'miniapp',
       factor: 'webauthn',
       success: false,
     })
     auth.recordMfaVerify({
-      realm: 'app',
       clientType: 'mobile-app',
       factor: 'backup_code',
       success: true,
     })
     auth.recordMfaVerify({
-      realm: 'alice@example.com',
       clientType: 'evil; DROP TABLE',
       factor: '123456',
       success: false,
@@ -144,7 +132,6 @@ describe('auth 指标计数', () => {
       expect.arrayContaining([
         expect.objectContaining({
           labels: {
-            realm: 'admin',
             client_type: 'admin-web',
             factor: 'totp',
             result: 'success',
@@ -153,7 +140,6 @@ describe('auth 指标计数', () => {
         }),
         expect.objectContaining({
           labels: {
-            realm: 'admin',
             client_type: 'miniapp',
             factor: 'webauthn',
             result: 'failure',
@@ -162,7 +148,6 @@ describe('auth 指标计数', () => {
         }),
         expect.objectContaining({
           labels: {
-            realm: 'app',
             client_type: 'mobile-app',
             factor: 'backup_code',
             result: 'success',
@@ -171,7 +156,6 @@ describe('auth 指标计数', () => {
         }),
         expect.objectContaining({
           labels: {
-            realm: 'unknown',
             client_type: 'unknown',
             factor: 'unknown',
             result: 'failure',
@@ -254,12 +238,12 @@ describe('auth 指标计数', () => {
     )
   })
 
-  it('活跃会话 Gauge 按 realm + client_type 设置', async () => {
+  it('活跃会话 Gauge 按 client_type 设置', async () => {
     const metrics = new MetricsService()
     const auth = new AuthMetricsService(metrics)
 
-    auth.setActiveSessions({ realm: 'admin', clientType: 'admin-web' }, 3)
-    auth.setActiveSessions({ realm: 'app', clientType: 'miniapp' }, 7)
+    auth.setActiveSessions({ clientType: 'admin-web' }, 3)
+    auth.setActiveSessions({ clientType: 'miniapp' }, 7)
 
     const values = (await metrics
       .getRegistry()
@@ -269,11 +253,11 @@ describe('auth 指标计数', () => {
     expect(values.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { realm: 'admin', client_type: 'admin-web' },
+          labels: { client_type: 'admin-web' },
           value: 3,
         }),
         expect.objectContaining({
-          labels: { realm: 'app', client_type: 'miniapp' },
+          labels: { client_type: 'miniapp' },
           value: 7,
         }),
       ]),
@@ -302,7 +286,7 @@ describe('准入 observe 指标（K1）：只允许枚举标签', () => {
 
     auth.recordAdmissionObserve({
       stage: 'access',
-      reason: 'realm_inconsistent',
+      reason: 'subject_missing',
       decision: 'would_deny',
     })
     auth.recordAdmissionObserve({ stage: 'entry', reason: 'metadata_missing', decision: 'allow' })
@@ -326,7 +310,7 @@ describe('准入 observe 指标（K1）：只允许枚举标签', () => {
     expect(observe.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { stage: 'access', reason: 'realm_inconsistent', decision: 'would_deny' },
+          labels: { stage: 'access', reason: 'subject_missing', decision: 'would_deny' },
           value: 1,
         }),
         expect.objectContaining({

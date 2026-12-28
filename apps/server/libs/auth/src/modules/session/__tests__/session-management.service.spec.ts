@@ -25,7 +25,6 @@ function row(patch: Partial<AuthRefreshTokenEntity> = {}): AuthRefreshTokenEntit
     revokeReason: null,
     sessionId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     clientType: 'admin-web',
-    realm: 'admin',
     absoluteExpiresAt: null,
     createdAt: new Date('2026-12-01T00:00:00Z'),
     ...patch,
@@ -89,18 +88,20 @@ function codeOf(error: unknown): number | undefined {
 }
 
 describe('authSessionManagementService.listSessions', () => {
-  it('按 realm / clientType / deviceId 过滤，并标记 current', async () => {
+  it('按 clientType / deviceId 过滤，并标记 current', async () => {
     const { service } = makeService([
-      row({ sessionId: 'aa', clientType: 'admin-web', realm: 'admin', deviceId: 'dev-1' }),
-      row({ id: 'rt-2', sessionId: 'bb', clientType: 'miniapp', realm: 'app', deviceId: 'dev-2' }),
+      row({ sessionId: 'aa', clientType: 'admin-web', deviceId: 'dev-1' }),
+      row({ id: 'rt-2', sessionId: 'bb', clientType: 'miniapp', deviceId: 'dev-2' }),
     ])
 
-    const appSessions = await service.listSessions(USER_ID, { realm: 'app', currentSid: 'bb' })
+    const appSessions = await service.listSessions(USER_ID, {
+      clientType: 'miniapp',
+      currentSid: 'bb',
+    })
     expect(appSessions).toHaveLength(1)
     expect(appSessions[0]).toMatchObject({
       sid: 'bb',
       clientType: 'miniapp',
-      realm: 'app',
       deviceId: 'dev-2',
       current: true,
     })
@@ -212,7 +213,7 @@ describe('authSessionManagementService.revokeAllSessions', () => {
     const em = { marker: 'em' } as never
     const { service, calls } = makeService([
       row({ sessionId: 'aa', deviceId: 'dev-1' }),
-      row({ sessionId: 'bb', deviceId: 'dev-2', clientType: 'miniapp', realm: 'app' }),
+      row({ sessionId: 'bb', deviceId: 'dev-2', clientType: 'miniapp' }),
     ])
 
     await service.revokeAllSessions(USER_ID, { keepCurrent: false }, em)
@@ -228,7 +229,7 @@ describe('authSessionManagementService.revokeAllSessions', () => {
   it('keepCurrent=true 保留当前会话，其余按设备撤销', async () => {
     const { service, calls, sessionRevs } = makeService([
       row({ sessionId: 'aa', deviceId: 'dev-1' }),
-      row({ sessionId: 'bb', deviceId: 'dev-2', clientType: 'miniapp', realm: 'app' }),
+      row({ sessionId: 'bb', deviceId: 'dev-2', clientType: 'miniapp' }),
     ])
 
     const result = await service.revokeAllSessions(USER_ID, {
@@ -287,7 +288,7 @@ describe('authSessionManagementService.revokeAllSessions', () => {
   it('legacy 行清理按 clientType 精确：不落回整设备 revokeSession（同设备另一端保留）', async () => {
     const { service, sessionRevs, sessionClientTypeRevs } = makeService([
       row({ sessionId: null, deviceId: 'dev-old', clientType: 'admin-web' }),
-      row({ sessionId: null, deviceId: 'dev-old', clientType: 'miniapp', realm: 'app' }),
+      row({ sessionId: null, deviceId: 'dev-old', clientType: 'miniapp' }),
     ])
 
     const result = await service.revokeAllSessions(USER_ID, { keepCurrent: false })
@@ -360,7 +361,7 @@ describe('authSessionManagementService：legacy 行列表与降级清理语义',
   it('revoke-all keepCurrent=false：legacy 行按 clientType 精确清，不整设备误伤同设备另一端', async () => {
     const { service, sessionRevs, sessionClientTypeRevs } = makeService([
       row({ sessionId: null, deviceId: 'dev-shared', clientType: 'admin-web' }),
-      row({ sessionId: 'bb', deviceId: 'dev-shared', clientType: 'miniapp', realm: 'app' }),
+      row({ sessionId: 'bb', deviceId: 'dev-shared', clientType: 'miniapp' }),
     ])
 
     const result = await service.revokeAllSessions(USER_ID, { keepCurrent: false })

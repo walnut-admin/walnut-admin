@@ -15,7 +15,6 @@ import {
   ClientTypeBodyField,
   ClientTypeHeader,
   DefaultClientType,
-  getRealmByClientType,
   isWalnutAdminClientType,
 } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
@@ -56,7 +55,7 @@ function readString(value: unknown): string | undefined {
 /**
  * 审计 clientType：成功登录优先取 AT payload 的 `ct`（服务端签发值）；匿名/失败
  * 才回落声明 header → body → 默认 admin-web（声明端与 RT 行/AT 可能不一致）。
- * 非法值不在这里抛错（审计是旁路写）：归一为默认端，登录入口的 40099 由 RealmGuard 执行。
+ * 非法值不在这里抛错（审计是旁路写）：归一为默认端，登录入口的 40099 由 AdmissionGuard 执行。
  */
 function resolveAuditClientType(request: IWalnutAdminExpressRequest): IWalnutAdminClientType {
   const user = request.user as { ct?: unknown } | false | undefined
@@ -196,14 +195,13 @@ export class SysLogAuthSharedService {
 
     const clientType = resolveAuditClientType(request)
 
-    // R3-B0：登录尝试指标 —— method / realm / client_type / result 四个受控标签。
+    // R3-B0：登录尝试指标 —— method / client_type / result 三个受控标签。
     // 放在地理查询与落库之前：geo 旁路（AK 缺失 / 上游 50302）或审计写失败都不应让
     // 指标丢样本；同一请求只计一次，先记录的失败会压住 interceptor 后到的 success。
     if (!loginMetricRequests.has(request)) {
       loginMetricRequests.add(request)
       this.authMetrics?.recordLoginAttempt({
         method: this.getPayloadAuthType(authType, request),
-        realm: request.user?.realm ?? getRealmByClientType(clientType),
         clientType,
         success: effectiveSuccess,
       })
@@ -238,11 +236,9 @@ export class SysLogAuthSharedService {
 
       deviceId,
 
-      // 端维度进审计（调用方未声明时按 admin-web）。（复审）：realm **不能**从声明的 clientType 推导 —— observe 模式下
-      // admin 用户从 miniapp 入口登录时，AT/会话仍是 admin realm，审计却会写成 app。
-      // 成功登录优先取已签出的 AT payload（服务端权威值），匿名/失败请求才按声明推导。
+      // 端维度进审计（调用方未声明时按 admin-web）：成功登录优先取已签出的 AT payload
+      // （服务端权威值），匿名/失败请求才按声明推导。
       clientType,
-      realm: request.user?.realm ?? getRealmByClientType(clientType),
 
       success: effectiveSuccess,
       msg,

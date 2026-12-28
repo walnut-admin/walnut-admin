@@ -1,23 +1,18 @@
 import type { IWalnutAdminClientContext } from '../../client/client-context'
 import { Buffer } from 'node:buffer'
-import {
-  WalnutAdminExceptionClientNotAllowed,
-  WalnutAdminExceptionUserBannedToSignin,
-  WalnutAdminExceptionWechatRealmConflict,
-} from '@walnut-server/exceptions/business/auth'
+import { WalnutAdminExceptionUserBannedToSignin } from '@walnut-server/exceptions/business/auth'
 import {
   WalnutAdminConstSysUserIdentityPurpose,
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
-import { ClientType, Realm } from '@walnut/contract'
+import { ClientType } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { WechatAuthService } from '../wechat-auth.service'
 
 /**
- * 账号域边界 + 换绑写腿的口径：
- * - `/bind`、`/unbind`、`/phone/change` 只服务 **app realm** 用户（admin AT 走到这里会
- *   把微信绑定挂到管理员账号上，并让该 openid 之后固定 40136/40133）；
+ * 绑定 / 换绑写腿的口径：
+ * - `/bind`、`/unbind`、`/phone/change` 对任意已认证账号开放（不再按账号维度拒绝）；
  * - `/phone/change` 对「新号尚未被任何人使用」的常见分支必须 **更新** 当前用户的唯一
  *   login 手机号行（`uq_identity (user_id, type, purpose)`），不能 `createIdentity` 撞唯一键。
  *
@@ -32,15 +27,16 @@ const MINIAPP_CONTEXT: IWalnutAdminClientContext = {
 
 const EM = { query: vi.fn(async () => []) } as never
 
-function makeService(options: {
-  realm: string
-  phones?: Record<string, string>
-  openid?: string
-  unionid?: string
-  bindingUserId?: string
-  unionUserIds?: string[]
-  phoneIdentity?: { status?: boolean; verified?: boolean }
-}) {
+function makeService(
+  options: {
+    phones?: Record<string, string>
+    openid?: string
+    unionid?: string
+    bindingUserId?: string
+    unionUserIds?: string[]
+    phoneIdentity?: { status?: boolean; verified?: boolean }
+  } = {},
+) {
   const wechatApi = {
     code2Session: vi.fn(async () => {
       if (options.openid !== undefined) {
@@ -59,7 +55,7 @@ function makeService(options: {
   }
   const setting = { isAuthEnabled: vi.fn(async () => true) }
   const userRepo = {
-    findUserByUserId: vi.fn(async () => ({ id: 'user-1', realm: options.realm })),
+    findUserByUserId: vi.fn(async () => ({ id: 'user-1' })),
   }
   const phoneIdentityRow = {
     userId: 'user-1',
@@ -98,7 +94,6 @@ function makeService(options: {
     getAccessTokenPayloadWhenUserExisted: vi.fn(async () => ({ userId: 'user-1' })),
     getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser: vi.fn(async () => ({
       userId: 'user-1',
-      realm: Realm.APP,
     })),
   }
   const authShared = {
@@ -151,125 +146,19 @@ function makeService(options: {
   }
 }
 
-describe('wechatAuthService：绑定类端点的账号域边界', () => {
-  it('bind：admin realm 用户 → 40122，且不调微信 / 不写绑定', async () => {
-    const { service, wechatApi } = makeService({ realm: Realm.ADMIN })
+describe('wechatAuthService：绑定类端点对任意已认证账号开放', () => {
+  it('bind：走到 code2Session（不按账号维度拒绝）', async () => {
+    const { service } = makeService()
 
     await expect(
-      service.bind('admin-user', { loginCode: 'code', phoneCode: 'phone-code' }, 'device-1', EM),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
-    expect(wechatApi.code2Session).not.toHaveBeenCalled()
-  })
-
-  it('unbind：admin realm 用户 → 40122，且不消费 step-up 手机号 code', async () => {
-    const { service, wechatApi } = makeService({ realm: Realm.ADMIN })
-
-    await expect(service.unbind('admin-user', 'phone-code', 'device-1', EM)).rejects.toBeInstanceOf(
-      WalnutAdminExceptionClientNotAllowed,
-    )
-    expect(wechatApi.getPhoneNumber).not.toHaveBeenCalled()
-  })
-
-  it('changePhone：admin realm 用户 → 40122，且不签发/不换绑', async () => {
-    const { service, wechatApi, authSignoutService } = makeService({ realm: Realm.ADMIN })
-
-    await expect(
-      service.changePhone(
-        'admin-user',
-        { newPhoneCode: 'new-code', oldPhoneCode: 'old-code' },
-        'device-1',
-        MINIAPP_CONTEXT,
-        EM,
-      ),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
-    expect(wechatApi.getPhoneNumber).not.toHaveBeenCalled()
-    expect(authSignoutService.doSignout).not.toHaveBeenCalled()
-  })
-
-  it('app realm 用户通过账号域检查（bind 继续走到 code2Session）', async () => {
-    const { service } = makeService({ realm: Realm.APP })
-
-    await expect(
-      service.bind('app-user', { loginCode: 'code', phoneCode: 'phone-code' }, 'device-1', EM),
+      service.bind('user-1', { loginCode: 'code', phoneCode: 'phone-code' }, 'device-1', EM),
     ).rejects.toThrow('sentinel: code2Session reached')
-  })
-})
-
-describe('wechatAuthService.login：已绑定微信指向非 app realm 用户', () => {
-  it('已有 binding 指向 admin 用户 → 40136（不建号、不绑定、不签发 token）', async () => {
-    const { service, identityRepo, wechatRepo, authShared } = makeService({
-      realm: Realm.ADMIN,
-      openid: 'openid-binding-unit',
-      bindingUserId: 'user-1',
-    })
-
-    await expect(service.login('login-code', 'device-1', MINIAPP_CONTEXT)).rejects.toBeInstanceOf(
-      WalnutAdminExceptionWechatRealmConflict,
-    )
-
-    // 40136 语义：入口直接拒绝，不建号、不绑定、不刷新绑定时间、不签发 token
-    expect(identityRepo.createIdentity).not.toHaveBeenCalled()
-    expect(identityRepo.upsertIdentity).not.toHaveBeenCalled()
-    expect(wechatRepo.bind).not.toHaveBeenCalled()
-    expect(wechatRepo.touchLastLogin).not.toHaveBeenCalled()
-    expect(authShared.generateAuthTokens).not.toHaveBeenCalled()
-  })
-})
-
-describe('wechatAuthService.phoneLogin：手机号归属非 app realm 用户', () => {
-  it('手机号属于 admin 用户 → 40136（不建号、不绑定、不签发 token）', async () => {
-    const { service, identityRepo, wechatRepo, authShared } = makeService({
-      realm: Realm.ADMIN,
-      phones: { 'phone-code': '13900139000' },
-      openid: 'openid-phone-login-unit',
-    })
-
-    await expect(
-      service.phoneLogin(
-        { phoneCode: 'phone-code', loginCode: 'login-code' },
-        'device-1',
-        MINIAPP_CONTEXT,
-        EM,
-      ),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionWechatRealmConflict)
-
-    // 40136 语义：入口直接拒绝，不建号、不绑定、不签发 token
-    expect(identityRepo.createIdentity).not.toHaveBeenCalled()
-    expect(identityRepo.upsertIdentity).not.toHaveBeenCalled()
-    expect(wechatRepo.bind).not.toHaveBeenCalled()
-    expect(authShared.generateAuthTokens).not.toHaveBeenCalled()
-  })
-
-  it('unionid 指向 admin 用户 → 40136（不建号、不绑定、不签发 token）', async () => {
-    const { service, identityRepo, wechatRepo, authShared } = makeService({
-      realm: Realm.ADMIN,
-      phones: { 'phone-code': '13700137000' },
-      openid: 'openid-unionid-unit',
-      unionid: 'unionid-admin-unit',
-      unionUserIds: ['user-1'],
-    })
-
-    await expect(
-      service.phoneLogin(
-        { phoneCode: 'phone-code', loginCode: 'login-code' },
-        'device-1',
-        MINIAPP_CONTEXT,
-        EM,
-      ),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionWechatRealmConflict)
-
-    // unionid 归并命中 admin 用户同样按 40136 拒绝：不建号、不绑定、不签发 token
-    expect(identityRepo.createIdentity).not.toHaveBeenCalled()
-    expect(identityRepo.upsertIdentity).not.toHaveBeenCalled()
-    expect(wechatRepo.bind).not.toHaveBeenCalled()
-    expect(authShared.generateAuthTokens).not.toHaveBeenCalled()
   })
 })
 
 describe('wechatAuthService.changePhone：换绑写腿必须是 upsert', () => {
   it('新号未被任何人使用 → upsertIdentity（更新当前用户唯一 login 手机号行），不 createIdentity', async () => {
     const { service, identityRepo, identityShared, authSignoutService } = makeService({
-      realm: Realm.APP,
       phones: { 'old-code': '13900139000', 'new-code': '13800138000' },
     })
     // 让流程在全端下线（doSignout）处停住：后面是 token 签发（本用例不关心），
@@ -304,7 +193,6 @@ describe('wechatAuthService.changePhone：换绑写腿必须是 upsert', () => {
 
   it('换绑走 security-policy 全端下线，并在签发后保留新会话 sid', async () => {
     const { service, authSignoutService, authShared } = makeService({
-      realm: Realm.APP,
       phones: { 'old-code': '13900139000', 'new-code': '13800138000' },
     })
 
@@ -333,7 +221,6 @@ describe('wechatAuthService.changePhone：换绑写腿必须是 upsert', () => {
 
   it('换绑签发失败（如 reject 策略 40122）：错误原样抛出，事务回滚由 after-commit 语义保证旧会话不被删', async () => {
     const { service, authSignoutService, authShared } = makeService({
-      realm: Realm.APP,
       phones: { 'old-code': '13900139000', 'new-code': '13800138000' },
     })
     authShared.generateAuthTokens.mockRejectedValueOnce(new Error('reject-policy-denied'))
@@ -361,7 +248,6 @@ describe('wechatAuthService.changePhone：换绑写腿必须是 upsert', () => {
 describe('wechatAuthService：unbind / phoneLogin 身份状态与撤销语义', () => {
   it('unbind：走 security-policy 全端下线（撤 RT + bump av + 提交后清缓存）', async () => {
     const { service, wechatRepo, authSignoutService } = makeService({
-      realm: Realm.APP,
       phones: { 'phone-code': '13900139000' },
     })
     wechatRepo.findByUserId = vi.fn(async () => [{ appId: 'wx-unit-appid', openid: 'openid-1' }])
@@ -377,7 +263,6 @@ describe('wechatAuthService：unbind / phoneLogin 身份状态与撤销语义', 
 
   it('phoneLogin：禁用 phone identity → 40104（统一身份状态判据）', async () => {
     const { service } = makeService({
-      realm: Realm.APP,
       phones: { 'phone-code': '13900139000' },
       openid: 'openid-phone-disabled',
       phoneIdentity: { status: false, verified: true },
@@ -395,7 +280,6 @@ describe('wechatAuthService：unbind / phoneLogin 身份状态与撤销语义', 
 
   it('phoneLogin：未验证 phone identity → 40104（统一身份状态判据）', async () => {
     const { service } = makeService({
-      realm: Realm.APP,
       phones: { 'phone-code': '13900139000' },
       openid: 'openid-phone-unverified',
       phoneIdentity: { status: true, verified: false },

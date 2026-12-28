@@ -38,7 +38,7 @@ function createFakeDataSource() {
 
 function createOAuthHarness(provider: 'github' | 'gitee') {
   const fake = createFakeDataSource()
-  const payload = { userId: 'user-1', realm: 'admin' }
+  const payload = { userId: 'user-1' }
   const userShared = {
     getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser: vi.fn(async () => payload),
     getAccessTokenPayloadWhenUserExisted: vi.fn(async () => payload),

@@ -7,8 +7,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardPermission } from '../permission.guard'
 
 /**
- * permission guard 的 root / visitor / 匹配行为。
- * root 短路从「roleNames[0] === root」改成「includes(root)」。
+ * permission guard 的 super / 只读 / 匹配行为。
+ * super 短路只认显式 `is_super`（provider 计算的 hasSuper），不再按角色名。
  * 守卫改为只依赖授权端口；角色快照与权限串都从 provider 取，不再读 AT payload
  * 或 `AUTH:PERMISSIONS` 设备缓存。
  * 数组未显式 mode 时 fail-closed（and）；授予侧通配符由 matcher 覆盖。
@@ -22,7 +22,10 @@ interface IGuardProviderMock {
     effectiveRoleMode: string
     currentRole: string | null
     currentRoleName: string
-    realm: string
+    hasSuper: boolean
+    readOnlyOnly: boolean
+    requiresMfa: boolean
+    readOnlyRoleIds: string[]
   }
   permissions: string[]
   getRoles: ReturnType<typeof vi.fn>
@@ -47,6 +50,8 @@ function createGuard(
     roleMode?: string
     currentRoleName?: string
     permissions?: string[]
+    hasSuper?: boolean
+    readOnlyOnly?: boolean
   } = {},
 ): { guard: WalnutAdminGuardPermission; provider: IGuardProviderMock } {
   const reflector = {
@@ -69,7 +74,10 @@ function createGuard(
       effectiveRoleMode: roleMode,
       currentRole: null,
       currentRoleName,
-      realm: 'admin',
+      hasSuper: providerOptions.hasSuper ?? false,
+      readOnlyOnly: providerOptions.readOnlyOnly ?? false,
+      requiresMfa: false,
+      readOnlyRoleIds: providerOptions.readOnlyOnly === true ? ['r1'] : [],
     },
     permissions: providerOptions.permissions ?? [],
     getRoles: vi.fn(async () => provider.roles),
@@ -94,12 +102,13 @@ describe('permission guard：无元数据 fail-closed（复审 2026-12-11）', (
   })
 })
 
-describe('permission guard：P0-5 root live 判定', () => {
-  it('cOMBINE + root 不在首位 → 仍短路放行（includes，而不是 roleNames[0]）', async () => {
+describe('permission guard：P0-5 super 显式属性短路', () => {
+  it('hasSuper=true → 短路放行（不依赖角色名）', async () => {
     const { guard } = createGuard('system:user:create', 'and', {
       roleMode: WalnutAdminConstRoleMode.COMBINE,
       roleNames: [Role.ADMIN, Role.ROOT],
       currentRoleName: Role.ADMIN,
+      hasSuper: true,
     })
 
     await expect(
@@ -114,7 +123,7 @@ describe('permission guard：P0-5 root live 判定', () => {
     ).resolves.toBe(true)
   })
 
-  it('cOMBINE 无 root 且无权限 → 40105（不放宽普通用户判据）', async () => {
+  it('hasSuper=false 且无权限 → 40105（不放宽普通用户判据）', async () => {
     const { guard } = createGuard('system:user:create', 'and', {
       roleMode: WalnutAdminConstRoleMode.COMBINE,
       roleNames: [Role.ADMIN],
@@ -133,7 +142,7 @@ describe('permission guard：P0-5 root live 判定', () => {
     ).rejects.toBeInstanceOf(WalnutAdminExceptionNoAccessPermission)
   })
 
-  it('sWITCH + 当前角色非 root、junction 有 root → 不短路，走权限判定', async () => {
+  it('sWITCH + 当前角色非 super（即使绑定角色名含 root）→ 不短路，走权限判定', async () => {
     const { guard } = createGuard('system:user:create', 'and', {
       roleMode: WalnutAdminConstRoleMode.SWITCH,
       roleNames: [Role.ADMIN],
@@ -170,7 +179,7 @@ describe('permission guard：P2-1 端口与 P2-2 匹配', () => {
       ),
     ).resolves.toBe(true)
 
-    expect(provider.getRoles).toHaveBeenCalledWith('u1', undefined, undefined)
+    expect(provider.getRoles).toHaveBeenCalledWith('u1', undefined)
     expect(provider.getPermissions).toHaveBeenCalledTimes(1)
   })
 
@@ -202,13 +211,14 @@ describe('permission guard：P2-1 端口与 P2-2 匹配', () => {
     await expect(guard.canActivate(createContext({ userId: 'u1' }))).resolves.toBe(true)
   })
 
-  it('sWITCH + visitor：后缀白名单是上限，必须同时由 effective 权限集实际授予', async () => {
+  it('只读角色（readOnlyOnly）：后缀白名单是上限，必须同时由 effective 权限集实际授予', async () => {
     // 白名单 + 已授予 → 放行
     const read = createGuard('system:user:list', 'and', {
       roleMode: WalnutAdminConstRoleMode.SWITCH,
       roleNames: [Role.VISITOR],
       currentRoleName: Role.VISITOR,
       permissions: ['system:user:list'],
+      readOnlyOnly: true,
     })
     await expect(read.guard.canActivate(createContext({ userId: 'u1' }))).resolves.toBe(true)
     expect(read.provider.getPermissions).toHaveBeenCalledTimes(1)
@@ -219,6 +229,7 @@ describe('permission guard：P2-1 端口与 P2-2 匹配', () => {
       roleNames: [Role.VISITOR],
       currentRoleName: Role.VISITOR,
       permissions: [],
+      readOnlyOnly: true,
     })
     await expect(
       notGranted.guard.canActivate(createContext({ userId: 'u1' })),
@@ -229,6 +240,7 @@ describe('permission guard：P2-1 端口与 P2-2 匹配', () => {
       roleMode: WalnutAdminConstRoleMode.SWITCH,
       roleNames: [Role.VISITOR],
       currentRoleName: Role.VISITOR,
+      readOnlyOnly: true,
     })
     await expect(write.guard.canActivate(createContext({ userId: 'u1' }))).rejects.toBeInstanceOf(
       WalnutAdminExceptionNoAccessPermission,

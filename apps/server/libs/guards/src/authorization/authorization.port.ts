@@ -1,5 +1,5 @@
 import type { IWalnutAdminDataScopeDescriptor } from '@walnut-server/db'
-import type { IWalnutAdminClientType, IWalnutAdminRealm, RoleModeType } from '@walnut/contract'
+import type { IWalnutAdminClientType, RoleModeType } from '@walnut/contract'
 
 /**
  * 授权决策端口。
@@ -9,7 +9,7 @@ import type { IWalnutAdminClientType, IWalnutAdminRealm, RoleModeType } from '@w
  * 默认实现 `RbacAuthorizationProvider`（libs/guards 装配层）：
  * - 读现有 `sys_user_role` / `sys_role` / `sys_role_menu` / `sys_menu` 的**实时 membership**；
  * - 不建 `sys_permission` 表（默认）；
- * - `realm` / `clientType` 参与过滤与未来扩展，客户端传服务端权威值（AT claims）。
+ * - `clientType` 是 AT claims 的服务端权威值；授权是全局模型，不再有账号维度过滤。
  */
 export const WALNUT_ADMIN_AUTHORIZATION_PROVIDER = Symbol('WALNUT_ADMIN_AUTHORIZATION_PROVIDER')
 
@@ -19,7 +19,7 @@ export interface IWalnutAdminAuthorizationRoleSnapshot {
   roleIds: string[]
   /**
    * 有效角色名（同上）。
-   * `sys_role.role_name` 没有值域 CHECK（只在 realm 内唯一）—— 允许自定义角色，
+   * `sys_role.role_name` 全局唯一但允许自定义角色，
    * 因此类型是 `string[]`：内置角色用 `Role` 常量比较，自定义角色是任意 string。
    */
   roleNames: string[]
@@ -36,36 +36,42 @@ export interface IWalnutAdminAuthorizationRoleSnapshot {
   currentRoleName: string
   /** 账号级 MFA 派生标志（与 AT payload 同源，供 JWT 快照覆盖时保持） */
   mfaSetup: boolean
-  /** 账号域（权限域隔离；CHECK `ck_sys_user_realm`：admin / app） */
-  realm: IWalnutAdminRealm
+  /** 有效选择中是否含 `is_super=true` 的角色（全量全局权限 + 越过显式角色名门） */
+  hasSuper: boolean
+  /** 有效选择非空且全部 `is_read_only=true`（只派生只读动作集） */
+  readOnlyOnly: boolean
+  /**
+   * **全部启用绑定角色**（不受 SWITCH 收窄）中是否任一 `require_mfa=true`。
+   * 防切换绕过：即使当前角色不要求 MFA，绑定集里任一启用角色要求即要求 MFA。
+   */
+  requiresMfa: boolean
+  /**
+   * 有效选择中的只读角色 id（`is_read_only=true`）。权限计算据此只给只读角色
+   * 全局可见菜单的只读后缀，不并入其显式写权限；`readOnlyOnly` 为 true 时与
+   * `roleIds` 等价。
+   */
+  readOnlyRoleIds: string[]
 }
 
 export interface IWalnutAdminAuthorizationProvider {
   /** 实时角色快照（roles 端口） */
   getRoles: (
     userId: string,
-    realm?: IWalnutAdminRealm,
     clientType?: IWalnutAdminClientType,
   ) => Promise<IWalnutAdminAuthorizationRoleSnapshot>
 
-  /** 有效权限串（角色 → 菜单 → `meta.permission`；root 返回本 realm 全量） */
-  getPermissions: (
-    userId: string,
-    realm?: IWalnutAdminRealm,
-    clientType?: IWalnutAdminClientType,
-  ) => Promise<string[]>
+  /** 有效权限串（角色 → 菜单 → `meta.permission`；super 返回全局全量，只读角色只派生只读后缀） */
+  getPermissions: (userId: string, clientType?: IWalnutAdminClientType) => Promise<string[]>
 
   /**
    * 数据权限描述符（数据权限面）。
-   * **入参口径**：`realm` / `clientType` 是 AT claims 的服务端权威值（不是客户端自报）；
-   * 实现必须做一致性校验 —— `realm` 与用户行不一致、或 `clientType` 推导的 realm 与用户
-   * 行不一致时返回 CUSTOM 空集（拒绝），不能把 admin 部门面泄露给 app 域调用。
+   * **入参口径**：`clientType` 是 AT claims 的服务端权威值（不是客户端自报），仅作观测；
+   * 数据范围由用户绑定角色的显式属性（`is_super` / `is_read_only` / `data_scope`）决定。
    * 当前唯一生产消费方是 `ALSRequestInterceptor`（R2 批次 B5）；未来接 ABAC / OpenFGA
    * 只替换本端口的绑定，guard / interceptor 零改动。
    */
   getDataScope: (
     userId: string,
-    realm?: IWalnutAdminRealm,
     clientType?: IWalnutAdminClientType,
   ) => Promise<IWalnutAdminDataScopeDescriptor>
 }

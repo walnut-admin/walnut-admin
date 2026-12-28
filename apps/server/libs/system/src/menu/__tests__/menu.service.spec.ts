@@ -1,6 +1,4 @@
 import type { ClassConstructor } from 'class-transformer'
-import type { WalnutRealmWriteActor } from '../../realm-write'
-import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { plainToInstance } from 'class-transformer'
 import { describe, expect, it } from 'vitest'
 
@@ -14,10 +12,9 @@ import { SysMenuService } from '../menu.service'
 /**
  * menu.service.update 真 PATCH 契约（F1）：未给顶层列不进 payload；显式 null 保留；
  * meta 给了即 19 列全量产出、不给则 meta 列不动。
- * REV-ARCH-20：仅权限相关列（permission/status/show/realm）变化触发权限缓存全量失效；
+ * REV-ARCH-20：仅权限相关列（permission/status/show）变化触发权限缓存全量失效；
  * title/icon/order/type 等只影响实时组装的菜单树、不缓存。
- * REV-SEC-04：create 也触发全量失效（visitor 只读权限来自全量可见菜单）。
- * realm-write：update/delete/create 按目标行 realm 判权。
+ * REV-SEC-04：create 也触发全量失效（只读角色权限来自全局可见菜单）。
  * 数据库级落库由 `menu.api-spec.ts` 覆盖。
  */
 
@@ -64,7 +61,6 @@ function createService(row: Record<string, unknown> = {}) {
     permission: null,
     show: true,
     status: true,
-    realm: 'admin',
     ...row,
   })
   const cleared: number[] = []
@@ -73,7 +69,7 @@ function createService(row: Record<string, unknown> = {}) {
       cleared.push(cleared.length + 1)
     },
   }
-  const service = new SysMenuService(repo as never, menuShared as never, {} as never, {} as never)
+  const service = new SysMenuService(repo as never, menuShared as never, {} as never)
   return { repo, cleared, service }
 }
 
@@ -166,7 +162,6 @@ describe('menu service update：只写调用方提供的列（真 PATCH）', () 
     ['permission', { meta: { permission: 'system:menu:probe' } }],
     ['status', { meta: { status: false } }],
     ['visibility(show)', { meta: { show: false } }],
-    ['realm', { realm: 'app' }],
   ])('rev-arch-20：权限相关列 %s 变化触发权限缓存全量失效', async (_label, body) => {
     const { cleared, service } = createService()
     const dto = parse(SysMenuDTOUpdateRequest, body)
@@ -196,7 +191,7 @@ describe('menu service update：只写调用方提供的列（真 PATCH）', () 
 })
 
 describe('menu service：create 失效权限派生缓存（REV-SEC-04）', () => {
-  it('create 可见只读菜单 → 触发全量失效（visitor 只读权限从全量可见菜单派生）', async () => {
+  it('create 可见只读菜单 → 触发全量失效（只读角色权限从全局可见菜单派生）', async () => {
     const { repo, cleared, service } = createService()
     const dto = parse(SysMenuDTOCreateRequest, {
       type: 'menu',
@@ -213,61 +208,17 @@ describe('menu service：create 失效权限派生缓存（REV-SEC-04）', () =>
       permission: 'app:setting:read',
       show: true,
       status: true,
-      realm: 'admin',
     })
     expect(cleared).toEqual([1])
   })
 })
 
-describe('menu service：update/delete realm-write 判据（BE-09）', () => {
-  const nonRootActor: WalnutRealmWriteActor = {
-    roleMode: 'switchable',
-    roleNames: ['admin'],
-    currentRoleName: 'admin',
-  }
-  const rootActor: WalnutRealmWriteActor = {
-    roleMode: 'switchable',
-    roleNames: ['root'],
-    currentRoleName: 'root',
-  }
+describe('menu service：delete 失效权限派生缓存', () => {
+  it('delete → 软删并触发全量失效', async () => {
+    const { repo, cleared, service } = createService()
 
-  it('非 root 更新 app realm 菜单 → 40000；root / 系统通道放行', async () => {
-    const appCtx = createService({ realm: 'app' })
-    const dto = parse(SysMenuDTOUpdateRequest, { title: 'app-title' })
-
-    await expect(appCtx.service.update('menu-1', dto, nonRootActor)).rejects.toBeInstanceOf(
-      WalnutAdminExceptionBadRequest,
-    )
-    expect(appCtx.repo.updateCalls).toHaveLength(0)
-
-    await expect(appCtx.service.update('menu-1', dto, rootActor)).resolves.toBeDefined()
-    // 系统通道（无 actor）保持内部调用能力
-    const systemCtx = createService({ realm: 'app' })
-    await expect(systemCtx.service.update('menu-1', dto)).resolves.toBeDefined()
-  })
-
-  it('非 root 把 admin 菜单改成 app realm → 40000；root 放行', async () => {
-    const ctx = createService({ realm: 'admin' })
-    const dto = parse(SysMenuDTOUpdateRequest, { realm: 'app' })
-
-    await expect(ctx.service.update('menu-1', dto, nonRootActor)).rejects.toBeInstanceOf(
-      WalnutAdminExceptionBadRequest,
-    )
-    expect(ctx.repo.updateCalls).toHaveLength(0)
-  })
-
-  it('非 root 删除 app realm 菜单 → 40000；root 放行', async () => {
-    const appCtx = createService({ realm: 'app' })
-
-    await expect(
-      appCtx.service.delete('menu-1', 'actor-1', 0, undefined, nonRootActor),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
-    expect(appCtx.repo.deletedIds).toHaveLength(0)
-
-    await expect(
-      appCtx.service.delete('menu-1', 'actor-1', 0, undefined, rootActor),
-    ).resolves.toBeDefined()
-    expect(appCtx.repo.deletedIds).toEqual(['menu-1'])
-    expect(appCtx.cleared).toEqual([1])
+    await expect(service.delete('menu-1', 'actor-1', 0)).resolves.toBeDefined()
+    expect(repo.deletedIds).toEqual(['menu-1'])
+    expect(cleared).toEqual([1])
   })
 })

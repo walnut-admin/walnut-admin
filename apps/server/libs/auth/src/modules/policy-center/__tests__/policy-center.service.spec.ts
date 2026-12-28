@@ -9,14 +9,11 @@ import {
 } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
-import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import {
   ClientType,
   ClientTypeList,
   LoginChannel,
   PolicyCenterBoundaryClass,
-  Realm,
-  RealmList,
   SystemPermissions,
 } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
@@ -165,53 +162,26 @@ function createHarness(options: IHarnessOptions = {}) {
 
   const clientRows: Record<string, Record<string, unknown>> = {
     ...Object.fromEntries(
-      RealmList.flatMap((realm) =>
-        ClientTypeList.map((clientType) => {
-          const key = `${realm}:${clientType}`
-          return [
-            key,
-            options.policyRows?.[key] ?? {
-              realm,
-              clientType,
-              version: 1,
-              status: true,
-              updatedAt: new Date('2026-12-16T00:00:00.000Z'),
-            },
-          ]
-        }),
-      ),
+      ClientTypeList.map((clientType) => [
+        clientType,
+        options.policyRows?.[clientType] ?? {
+          clientType,
+          version: 1,
+          status: true,
+          updatedAt: new Date('2026-12-16T00:00:00.000Z'),
+        },
+      ]),
     ),
   }
-  const makeRealmClientRow = (row: Record<string, unknown>) => ({
-    id: randomUUID(),
-    allowConcurrent: null,
-    shareToken: null,
-    maxSessions: null,
-    onNewLogin: null,
-    replaceScope: null,
-    absoluteTtlSeconds: null,
-    requireDevice: null,
-    requireSign: null,
-    requireCap: null,
-    requireMfa: null,
-    allowedLoginChannels: null,
-    requireMfaSetup: null,
-    status: true,
-    version: 1,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-    ...row,
-  })
   const clientRepo = {
-    findByRealmAndClientType: async (realm: string, clientType: string) => {
+    findByClientType: async (clientType: string) => {
       if (options.clientPolicyReadThrows === true) {
         throw new Error('relation "auth_client_policy" does not exist')
       }
-      const row = clientRows[`${realm}:${clientType}`] ?? null
+      const row = clientRows[clientType] ?? null
       if (row === null) return null
       return {
         id: randomUUID(),
-        realm,
         clientType,
         allowConcurrent: null,
         shareToken: null,
@@ -232,15 +202,7 @@ function createHarness(options: IHarnessOptions = {}) {
         ...row,
       }
     },
-    findByRealm: async (realm: string) => {
-      if (options.clientPolicyReadThrows === true) {
-        throw new Error('relation "auth_client_policy" does not exist')
-      }
-      return Object.entries(clientRows)
-        .filter(([key]) => key.startsWith(`${realm}:`))
-        .map(([, row]) => makeRealmClientRow(row))
-    },
-    findAllRows: async () => [],
+    findAllRows: async () => Object.values(clientRows),
   }
   const clientPolicyService = new AuthClientPolicyService(
     { get: () => undefined } as never,
@@ -323,7 +285,7 @@ function createHarness(options: IHarnessOptions = {}) {
   }
 }
 
-const actor = { userId: '00000000-0000-4000-8000-000000000001', userName: 'dev', realm: 'admin' }
+const actor = { userId: '00000000-0000-4000-8000-000000000001', userName: 'dev' }
 const reason = 'apply approved policy change'
 
 function effectiveItem(
@@ -350,7 +312,7 @@ describe('policy center service · catalog / effective / exceptions', () => {
   it('effective：客户端策略来自 auth_client_policy，静态矩阵只读，迁移键按 policy-center > default 解析（legacy 缓存不再回读）', async () => {
     const h = createHarness({
       policyRows: {
-        'admin:admin-web': { realm: 'admin', clientType: 'admin-web', maxSessions: 8, version: 3 },
+        'admin-web': { clientType: 'admin-web', maxSessions: 8, version: 3 },
       },
       legacySettings: {
         'app.auth.email': JSON.stringify({
@@ -387,16 +349,12 @@ describe('policy center service · catalog / effective / exceptions', () => {
     const adminWeb = effectiveItem(
       result,
       'auth.client-policy',
-      (scope) => scope.realm === 'admin' && scope.clientType === 'admin-web',
+      (scope) => scope.clientType === 'admin-web',
     )
     expect(adminWeb.source).toBe('client-policy')
     expect(adminWeb.version).toBe(3)
     expect((adminWeb.value as IWalnutAdminClientPolicy).maxSessions).toBe(8)
     expect(adminWeb.mode).toBe('enforce')
-
-    const realmPolicy = effectiveItem(result, 'auth.realm-policy')
-    expect(realmPolicy.source).toBe('contract')
-    expect((realmPolicy.value as Record<string, unknown>).admin).toBeDefined()
 
     // Policy Center 唯一权威：旧 APP:SETTING 缓存行不再回读；未写入策略行时回落 descriptor 默认
     const email = effectiveItem(result, 'app.auth.email')
@@ -470,7 +428,7 @@ describe('policy center service · catalog / effective / exceptions', () => {
 
     expect(result.readFailed).toBe(true)
     const clientItems = result.items.filter((item) => item.key === 'auth.client-policy')
-    expect(clientItems).toHaveLength(8)
+    expect(clientItems).toHaveLength(4)
     for (const item of clientItems) {
       expect(item).toMatchObject({
         source: 'read-failed',
@@ -489,7 +447,7 @@ describe('policy center service · catalog / effective / exceptions', () => {
     // 按 key 过滤时同样返回 read-failed（单项查询不会丢元数据）
     const scoped = await h.service.getEffective({ key: 'auth.client-policy' })
     expect(scoped.readFailed).toBe(true)
-    expect(scoped.items).toHaveLength(8)
+    expect(scoped.items).toHaveLength(4)
     expect(scoped.items.every((item) => item.source === 'read-failed' && item.readFailed)).toBe(
       true,
     )
@@ -832,15 +790,6 @@ describe('policy center service · update / revision / rollback', () => {
         key: 'app.auth.qrcode',
         value: 1,
         expectedVersion: 0,
-        reason,
-        actor: { ...actor, realm: 'app' },
-      }),
-    ).rejects.toMatchObject({ status: 401 })
-    await expect(
-      h.service.updateFamilyValue({
-        key: 'app.auth.qrcode',
-        value: 1,
-        expectedVersion: 0,
         reason: ' ',
         actor,
       }),
@@ -1006,12 +955,12 @@ describe('policy center service · update / revision / rollback', () => {
 describe('policy center service · modes (observe/enforce)', () => {
   it('安全族 / 不变量拒绝 observe；仅 preview 运行期调参族允许 observe 与过期回落', async () => {
     const h = createHarness()
-    for (const policyKey of ['auth.realm-policy', 'app.auth.qrcode', 'auth.client-policy']) {
+    for (const policyKey of ['app.auth.qrcode', 'auth.client-policy']) {
       await expect(
         h.service.updateMode({
           policyKey,
           ...(policyKey === 'auth.client-policy'
-            ? { scope: { realm: Realm.ADMIN, clientType: ClientType.ADMIN_WEB } }
+            ? { scope: { clientType: ClientType.ADMIN_WEB } }
             : {}),
           mode: 'observe',
           expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -1105,7 +1054,7 @@ describe('policy center service · modes (observe/enforce)', () => {
     })
   })
 
-  it('client-policy mode 需要合法 realm/clientType scope；安全族恒 enforce；版本冲突 40003', async () => {
+  it('client-policy mode 需要合法 clientType scope；安全族恒 enforce；版本冲突 40003', async () => {
     const h = createHarness()
     await expect(
       h.service.updateMode({
@@ -1118,18 +1067,18 @@ describe('policy center service · modes (observe/enforce)', () => {
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
     const result = await h.service.updateMode({
       policyKey: 'auth.client-policy',
-      scope: { realm: Realm.ADMIN, clientType: ClientType.ADMIN_WEB },
+      scope: { clientType: ClientType.ADMIN_WEB },
       mode: 'enforce',
       expectedVersion: 0,
       reason,
       actor,
     })
-    expect(result.mode?.scope).toEqual({ realm: 'admin', clientType: 'admin-web' })
+    expect(result.mode?.scope).toEqual({ clientType: 'admin-web' })
     expect(result.mode?.version).toBe(1)
     await expect(
       h.service.updateMode({
         policyKey: 'auth.client-policy',
-        scope: { realm: Realm.ADMIN, clientType: ClientType.ADMIN_WEB },
+        scope: { clientType: ClientType.ADMIN_WEB },
         mode: 'enforce',
         expectedVersion: 0,
         reason,
@@ -1143,8 +1092,7 @@ describe('policy center service · simulate / dry-run', () => {
   it('草稿覆盖驱动同一 resolver 输出前后差异；不写库/不改缓存/不改 revision', async () => {
     const h = createHarness({
       policyRows: {
-        'app:miniapp': {
-          realm: 'app',
+        miniapp: {
           clientType: 'miniapp',
           version: 1,
           allowedLoginChannels: ['otp'],
@@ -1155,12 +1103,11 @@ describe('policy center service · simulate / dry-run', () => {
       matrix: false,
       clientPolicies: [
         {
-          realm: 'app',
           clientType: 'miniapp',
           patch: { allowedLoginChannels: ['otp', 'qr'] },
         },
       ],
-      loginEntries: [{ realm: 'app', clientType: 'miniapp', channel: LoginChannel.QR }],
+      loginEntries: [{ clientType: 'miniapp', channel: LoginChannel.QR }],
       appSettings: [{ key: 'app.auth.qrcode', value: 1 }],
     })
     const loginSample = result.samples.find((sample) => sample.kind === 'login-entry')
@@ -1301,7 +1248,7 @@ describe('policy center service · simulate / dry-run', () => {
     const error = await h.service
       .simulate({
         matrix: false,
-        clientPolicies: [{ realm: 'admin', clientType: 'admin-web', patch: { maxSessions: 8 } }],
+        clientPolicies: [{ clientType: 'admin-web', patch: { maxSessions: 8 } }],
       })
       .catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(WalnutAdminExceptionServiceUnavailableDependencyDown)
@@ -1338,13 +1285,13 @@ describe('policy center service · simulate / dry-run', () => {
     await expect(
       h.service.simulate({
         matrix: false,
-        clientPolicies: [{ realm: 'admin', clientType: 'admin-web', patch: { maxSessions: 0 } }],
+        clientPolicies: [{ clientType: 'admin-web', patch: { maxSessions: 0 } }],
       }),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
     await expect(
       h.service.simulate({
         matrix: false,
-        appSettings: [{ key: 'auth.realm-policy', value: {} }],
+        appSettings: [{ key: 'auth.bootstrap.admission-mode', value: 'entry' }],
       }),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
     await expect(
@@ -1362,7 +1309,7 @@ describe('policy center service · simulate / dry-run', () => {
     const malformedInputs: unknown[] = [
       { matrix: false, clientPolicies: [null] },
       { matrix: false, clientPolicies: ['admin-web'] },
-      { matrix: false, clientPolicies: { realm: 'admin' } },
+      { matrix: false, clientPolicies: { clientType: 'admin-web' } },
       { matrix: false, appSettings: [null] },
       { matrix: false, appSettings: [42] },
       { matrix: false, appSettings: 'nope' },
@@ -1386,19 +1333,19 @@ describe('policy center service · simulate / dry-run', () => {
     const nestedMalformed: unknown[] = [
       {
         matrix: false,
-        mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: 'admin' }],
+        mfa: [{ clientType: 'admin-web', roleRequiresMfa: 'admin' }],
       },
       {
         matrix: false,
-        mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: { a: 1 } }],
+        mfa: [{ clientType: 'admin-web', roleRequiresMfa: { a: 1 } }],
       },
       {
         matrix: false,
-        mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: 7 }],
+        mfa: [{ clientType: 'admin-web', roleRequiresMfa: 7 }],
       },
       {
         matrix: false,
-        mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: [1] }],
+        mfa: [{ clientType: 'admin-web', roleRequiresMfa: [1] }],
       },
       {
         matrix: false,
@@ -1406,22 +1353,15 @@ describe('policy center service · simulate / dry-run', () => {
       },
       {
         matrix: false,
-        qrConfirmations: [
-          {
-            targetRealm: null,
-            allowedRealms: 'admin',
-            confirmerRealm: 'admin',
-            confirmerClientType: 'admin-web',
-          },
-        ],
+        qrConfirmations: [{ confirmerClientType: 42 }],
       },
       {
         matrix: false,
-        obligations: [{ realm: 'admin', clientType: 'admin-web', occurrence: 'bad' }],
+        obligations: [{ clientType: 'admin-web', occurrence: 'bad' }],
       },
       {
         matrix: false,
-        loginEntries: [{ realm: 42, clientType: 'admin-web', channel: 'opaque' }],
+        loginEntries: [{ clientType: 42, channel: 'opaque' }],
       },
     ]
     for (const input of nestedMalformed) {
@@ -1431,7 +1371,7 @@ describe('policy center service · simulate / dry-run', () => {
     // 合法相似输入正常返回
     const valid = await h.service.simulate({
       matrix: false,
-      mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: ['admin'] }],
+      mfa: [{ clientType: 'admin-web', roleRequiresMfa: true }],
     })
     expect(valid.samples).toHaveLength(1)
     expect(valid.samples[0]?.kind).toBe('mfa')
@@ -1463,50 +1403,6 @@ describe('policy center · contract/permission sanity', () => {
     })
     expect(computeRevisionDiff(1, 1).changedFields).toEqual([])
     expect(computeRevisionDiff(1, 2).changedFields).toEqual(['$'])
-  })
-})
-
-describe('policy center · 读端点 service 层 admin realm 纵深', () => {
-  it('app realm actor 调用读 / simulate 服务方法 → 40105（controller 已有 RequireRealm）', async () => {
-    const h = createHarness()
-    const appActor = { userId: 'app-user', userName: 'app-user', realm: 'app' }
-    const adminActor = { userId: 'admin-user', userName: 'admin-user', realm: 'admin' }
-
-    await expect(h.service.getEffective({}, undefined, appActor)).rejects.toBeInstanceOf(
-      WalnutAdminExceptionNoAccessPermission,
-    )
-    await expect(h.service.listRevisions({}, appActor)).rejects.toBeInstanceOf(
-      WalnutAdminExceptionNoAccessPermission,
-    )
-    await expect(h.service.getRevision(randomUUID(), appActor)).rejects.toBeInstanceOf(
-      WalnutAdminExceptionNoAccessPermission,
-    )
-    await expect(h.service.simulate({ matrix: false }, appActor)).rejects.toBeInstanceOf(
-      WalnutAdminExceptionNoAccessPermission,
-    )
-
-    await expect(h.service.getEffective({}, undefined, adminActor)).resolves.toBeDefined()
-    await expect(h.service.listRevisions({}, adminActor)).resolves.toBeDefined()
-    await expect(h.service.simulate({ matrix: false }, adminActor)).resolves.toBeDefined()
-  })
-
-  it('actor 缺 realm / realm=null → 40105（不再默认 admin）', async () => {
-    const h = createHarness()
-    const actors = [
-      { userId: 'admin-user', userName: 'admin-user' },
-      { userId: 'admin-user', userName: 'admin-user', realm: null },
-    ]
-    for (const actor of actors) {
-      await expect(h.service.getEffective({}, undefined, actor)).rejects.toBeInstanceOf(
-        WalnutAdminExceptionNoAccessPermission,
-      )
-      await expect(h.service.listRevisions({}, actor)).rejects.toBeInstanceOf(
-        WalnutAdminExceptionNoAccessPermission,
-      )
-      await expect(h.service.simulate({ matrix: false }, actor)).rejects.toBeInstanceOf(
-        WalnutAdminExceptionNoAccessPermission,
-      )
-    }
   })
 })
 

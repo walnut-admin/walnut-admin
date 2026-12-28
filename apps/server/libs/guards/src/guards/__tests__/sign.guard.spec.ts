@@ -774,9 +774,9 @@ describe('sign guard：MFA-pending 受限 v3-pre（认证态、服务端状态�
 
 /**
  * 回归：SignFree 端点（`/auth/mfa/*`、`/system/user/mfa/totp/*` 类级 SignFree）不强制签名；
- * 但 admin / desktop 的 v3 客户端仍会给已认证请求带 `sk1-` 签名。响应签共享白名单包含
- * `/system/user/mfa/*`，kResp 上下文（`walnutSignV2`）只在 v3 验签成功时挂 → 之前 SignFree
- * 直接跳过 → 响应不签 → 客户端 40099（J10 TOTP 绑定弹窗打不开 / J2 /mfa-verified 不跳转）。
+ * 但 admin / desktop 的 v3 客户端仍会给已认证请求带 `sk1-` 签名。响应签默认覆盖后，kResp 上下文
+ *（`walnutSignV2`）只在 v3 验签成功时挂 → 跳过会导致 SignFree 端点的已认证成功壳不签 → 客户端
+ * 40099（J10 TOTP 绑定弹窗打不开 / J2 /mfa-verified 不跳转）。
  * 修复：SignFree 上的已认证 sk1 请求 best-effort 验签并挂响应签上下文，失败**不拒绝**。
  */
 describe('sign guard：SignFree 端点的已签名请求（顺带挂响应签上下文）', () => {

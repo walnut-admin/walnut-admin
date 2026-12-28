@@ -9,15 +9,14 @@ import { AuthClientPolicyService } from '@walnut-server/auth/modules/client/clie
 import {
   createAuthContext,
   setAuthContextDeclaration,
-  setAuthContextRealmFacts,
   setAuthContextSession,
   setAuthContextSubject,
 } from '@walnut-server/auth/modules/context/auth-context.writer'
-import { ClientType, isWalnutAdminClientType, Realm } from '@walnut/contract'
+import { ClientType, isWalnutAdminClientType } from '@walnut/contract'
 import request from 'supertest'
 import { afterAll, beforeAll, describe, it } from 'vitest'
-import { AuthFlow, Public, RequireClientType, RequireRealm } from '../../decorators/auth.decorator'
-import { WalnutAdminGuardRealm } from '../realm.guard'
+import { AuthFlow, Public, RequireAccess, RequireClientType } from '../../decorators/auth.decorator'
+import { WalnutAdminGuardAdmission } from '../admission.guard'
 
 /**
  * K2 · entry enforce 的真实 HTTP（in-process）回归：最小 Nest 应用 + supertest。
@@ -34,7 +33,6 @@ class K2EntryController {
   @HttpCode(HttpStatus.OK)
   @Public({ reason: 'spec: admin login entry' })
   @AuthFlow('login')
-  @RequireRealm(Realm.ADMIN)
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   adminLogin() {
     return { ok: true }
@@ -42,9 +40,8 @@ class K2EntryController {
 
   @Post('app-login')
   @HttpCode(HttpStatus.OK)
-  @Public({ reason: 'spec: app login entry' })
+  @Public({ reason: 'spec: miniapp-only login entry' })
   @AuthFlow('login')
-  @RequireRealm(Realm.APP)
   @RequireClientType(ClientType.MINIAPP)
   appLogin() {
     return { ok: true }
@@ -54,7 +51,6 @@ class K2EntryController {
   @HttpCode(HttpStatus.OK)
   @Public({ reason: 'spec: refresh entry' })
   @AuthFlow('refresh')
-  @RequireRealm(Realm.ADMIN, Realm.APP)
   @RequireClientType(
     ClientType.ADMIN_WEB,
     ClientType.ADMIN_DESKTOP,
@@ -83,7 +79,7 @@ class K2EntryController {
   /** 模拟已认证请求（subject 由测试中间件写入）：all 模式下的 access enforce 观察点 */
   @Post('admin-probe')
   @HttpCode(HttpStatus.OK)
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   adminProbe() {
     return { ok: true }
@@ -120,7 +116,7 @@ async function createEntryApp(options: IEntryAppOptions): Promise<INestApplicati
       AuthPolicyService,
       {
         provide: APP_GUARD,
-        useClass: WalnutAdminGuardRealm,
+        useClass: WalnutAdminGuardAdmission,
       },
     ],
   })
@@ -154,7 +150,6 @@ async function createEntryApp(options: IEntryAppOptions): Promise<INestApplicati
         userId: 'http-spec-user',
         sessionId: 'http-spec-sid',
         deviceId: 'http-spec-device',
-        realm: Realm.ADMIN,
         clientType: ClientType.ADMIN_WEB,
         authzVersion: 1,
         roleIds: ['http-spec-role'],
@@ -164,17 +159,7 @@ async function createEntryApp(options: IEntryAppOptions): Promise<INestApplicati
         mfaSetup: false,
         mfaVerified: false,
       })
-      setAuthContextSession(context, {
-        realm: Realm.ADMIN,
-        clientType: ClientType.ADMIN_WEB,
-      })
-      setAuthContextRealmFacts(context, {
-        tokenRealm: Realm.ADMIN,
-        tokenClientType: ClientType.ADMIN_WEB,
-        sessionRealm: Realm.ADMIN,
-        sessionClientType: ClientType.ADMIN_WEB,
-        consistent: true,
-      })
+      setAuthContextSession(context, { clientType: ClientType.ADMIN_WEB })
     }
 
     req.auth = context
@@ -209,7 +194,7 @@ describe('k4 entry HTTP · observe 不回滚既有入口白名单', () => {
     await app.close()
   })
 
-  it('admin 登录：miniapp → 40122 / 非法声明 → 40099（K4 起 RealmGuard 唯一 owner）', async () => {
+  it('admin 登录：miniapp → 40122 / 非法声明 → 40099（K4 起 AdmissionGuard 唯一 owner）', async () => {
     await call(app, 'admin-login', ClientType.MINIAPP).expect(401)
     await call(app, 'admin-login', 'bogus-client').expect(400)
   })

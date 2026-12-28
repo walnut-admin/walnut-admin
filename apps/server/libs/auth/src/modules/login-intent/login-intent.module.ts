@@ -18,7 +18,7 @@ import { LoginIntentTicketService } from './login-intent.ticket.service'
 /**
  * Login intent：纯 Redis 状态机 + QR 端点编排 + 设备密钥数据面。
  * TicketService 无 HTTP；SettingService 管 `app.auth.qrcode`（未配置 / 0 → 50301）；
- * QrService 做 realm 显式校验 / 错误码映射 / exchange 签发；SummaryService 签桌面摘要；
+ * QrService 做确认绑定校验 / 错误码映射 / exchange 签发；SummaryService 签桌面摘要；
  * DeviceService 是本机桌面端一键登录的编排（device intent）；设备密钥仓库只做数据访问。
  * Q3 接线：Rate（Redis 维度限流）/ Audit（`login_intent_*` + exchange 的 sys_log_auth）/
  * Metrics（复用 R3 Registry）/ Preflight（40109 显式预检，exchange 与 claim 共用）。

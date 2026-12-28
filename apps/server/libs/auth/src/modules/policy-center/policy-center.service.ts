@@ -2,6 +2,7 @@ import type { OnModuleDestroy } from '@nestjs/common'
 import type { IWalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
 import type {
   IWalnutAdminAccessTokenPayload,
+  IWalnutAdminClientType,
   IWalnutAdminPolicyCenterCatalog,
   IWalnutAdminPolicyCenterDescriptor,
   IWalnutAdminPolicyCenterEffectiveItem,
@@ -42,7 +43,6 @@ import {
 } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
-import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { AuthEventBusService } from '@walnut-server/observability'
 import {
   assertDefaultRoleAssignable,
@@ -64,10 +64,7 @@ import {
   isValidAllowedLoginChannels,
   isWalnutAdminClientType,
   isWalnutAdminLoginChannel,
-  isWalnutAdminRealm,
   LoginChannel,
-  Realm,
-  RealmList,
 } from '@walnut/contract'
 import { OtpType } from '@walnut/contract/identity'
 import {
@@ -93,7 +90,6 @@ import {
 import {
   canonicalPolicyJson,
   canonicalScopeKey,
-  CLIENT_POLICY_REALM_CLIENT_PAIRS,
   isPreviewObservePolicyFamily,
   MIGRATED_APP_SETTING_POLICY_KEY_SET,
   normalizeFamilyValue,
@@ -131,12 +127,10 @@ const CLIENT_POLICY_DIFF_FIELDS = [...CLIENT_POLICY_CONFIG_FIELDS, 'status'] as 
 export interface IPolicyCenterActor {
   userId: string
   userName?: string | null
-  realm?: string | null
 }
 
 export interface IPolicyCenterEffectiveQuery {
   key?: string
-  realm?: string
   clientType?: string
   /** 是否投影 client-policy 矩阵（APP:SETTING 投影等只读策略键时跳过，避免无谓解析） */
   includeClientPolicy?: boolean
@@ -189,13 +183,11 @@ export interface IPolicyCenterRevisionViewResult {
 }
 
 interface ISimulateClientPolicyDraft {
-  realm: string
   clientType: string
   patch: Record<string, unknown>
 }
 
 interface ISimulateLoginSample {
-  realm: string
   clientType: string
   channel: string
 }
@@ -207,21 +199,16 @@ interface ISimulateRegistrationSample {
 }
 
 interface ISimulateObligationSample {
-  realm: string
   clientType: string
   occurrence: 'cap' | 'sign' | 'device'
 }
 
 interface ISimulateMfaSample {
-  realm: string
   clientType: string
-  effectiveRoleNames: string[] | null
+  roleRequiresMfa: boolean | null
 }
 
 interface ISimulateQrSample {
-  targetRealm: string | null
-  allowedRealms: string[]
-  confirmerRealm: string
   confirmerClientType: string
 }
 
@@ -367,7 +354,7 @@ export class PolicyCenterService implements OnModuleDestroy {
     @Optional() private readonly configService?: ConfigService,
     @Optional() private readonly cacheAuthzService?: AppTechCacheAuthzService,
     @Optional() private readonly dataScopeService?: DataScopeService,
-    // defaultRole 完整判据（存在 / 启用 / admin realm / 非 safe role）与 app_setting 写通道共用。
+    // defaultRole 完整判据（存在 / 启用 / 非 safe role）与 app_setting 写通道共用。
     // 必须用具体类类型 + 显式 token：`Pick<...>` 会退化成 Object 元数据，Nest 无法解析注入。
     // AuthPolicyCenterModule 显式 import SysRoleRepoModule；纯单测未注入时退化为 safe-role 检查。
     @Optional()
@@ -394,14 +381,11 @@ export class PolicyCenterService implements OnModuleDestroy {
   async getEffective(
     query: IPolicyCenterEffectiveQuery = {},
     em?: EntityManager,
-    actor?: IPolicyCenterActor,
+    _actor?: IPolicyCenterActor,
   ): Promise<IWalnutAdminPolicyCenterEffectiveResponse> {
-    if (actor !== undefined) this.assertAdminActor(actor)
     const now = new Date()
     const keyFilter =
       query.key !== undefined && query.key.trim() !== '' ? query.key.trim() : undefined
-    const realmFilter =
-      query.realm !== undefined && query.realm.trim() !== '' ? query.realm.trim() : undefined
     const clientTypeFilter =
       query.clientType !== undefined && query.clientType.trim() !== ''
         ? query.clientType.trim()
@@ -517,22 +501,20 @@ export class PolicyCenterService implements OnModuleDestroy {
       items.push(item)
     }
 
-    // client-policy 矩阵：每 (realm, clientType) 一项
+    // client-policy 矩阵：每 clientType 一项
     if (
       query.includeClientPolicy !== false &&
       (keyFilter === undefined || keyFilter === POLICY_CLIENT_KEY)
     ) {
       const clientDescriptor = POLICY_FAMILY_BY_KEY.get(POLICY_CLIENT_KEY)!
-      for (const pair of CLIENT_POLICY_REALM_CLIENT_PAIRS) {
-        if (realmFilter !== undefined && pair.realm !== realmFilter) continue
-        if (clientTypeFilter !== undefined && pair.clientType !== clientTypeFilter) continue
-        const scope = { realm: pair.realm, clientType: pair.clientType }
+      for (const clientType of ClientTypeList) {
+        if (clientTypeFilter !== undefined && clientType !== clientTypeFilter) continue
+        const scope = { clientType }
         const scopeKey = canonicalScopeKey(scope)
         const mode = this.resolveModeForItem(clientDescriptor.descriptor, scope, modeByScope, now)
         try {
           const { resolved, readFailed } = await this.clientPolicyService.resolveWithSourcesMeta(
-            pair.realm,
-            pair.clientType,
+            clientType,
             em,
           )
           if (readFailed) {
@@ -575,7 +557,7 @@ export class PolicyCenterService implements OnModuleDestroy {
           )
         } catch (error) {
           this.logger.error(
-            `[PolicyCenter] client policy read failed for ${pair.realm}:${pair.clientType}`,
+            `[PolicyCenter] client policy read failed for ${clientType}`,
             error instanceof Error ? error.message : String(error),
           )
           items.push(
@@ -765,9 +747,8 @@ export class PolicyCenterService implements OnModuleDestroy {
   // ── 历史 / diff / 回滚 ────────────────────────────────────────────────────
   async listRevisions(
     query: IPolicyCenterRevisionQuery,
-    actor?: IPolicyCenterActor,
+    _actor?: IPolicyCenterActor,
   ): Promise<IWalnutAdminPolicyRevisionListResponse> {
-    if (actor !== undefined) this.assertAdminActor(actor)
     const rawPage = query.page ?? 1
     const rawPageSize = query.pageSize ?? 50
     if (typeof rawPage !== 'number' || !Number.isInteger(rawPage)) {
@@ -803,9 +784,8 @@ export class PolicyCenterService implements OnModuleDestroy {
 
   async getRevision(
     id: string,
-    actor?: IPolicyCenterActor,
+    _actor?: IPolicyCenterActor,
   ): Promise<IWalnutAdminPolicyRevisionView> {
-    if (actor !== undefined) this.assertAdminActor(actor)
     // 非 uuid 直接按查无此条处理：避免把语法非法值送进 PG uuid 比较退化成 50000。
     if (!isUuid(id)) {
       throw new WalnutAdminExceptionDataNotFound()
@@ -841,7 +821,6 @@ export class PolicyCenterService implements OnModuleDestroy {
   async updateFamilyValue(
     input: IPolicyCenterFamilyUpdateInput,
   ): Promise<IPolicyCenterRevisionViewResult> {
-    this.assertAdminActor(input.actor)
     this.assertReason(input.reason)
     const family = POLICY_FAMILY_BY_KEY.get(input.key)
     if (family === undefined) {
@@ -960,7 +939,6 @@ export class PolicyCenterService implements OnModuleDestroy {
     const systemActor: IPolicyCenterActor = {
       userId: 'system',
       userName: 'system',
-      realm: 'admin',
     }
     const reason = input.reason.trim()
 
@@ -1227,7 +1205,6 @@ export class PolicyCenterService implements OnModuleDestroy {
 
   // ── 模式（observe / enforce）──────────────────────────────────────────────
   async updateMode(input: IPolicyCenterModeUpdateInput): Promise<IPolicyCenterRevisionViewResult> {
-    this.assertAdminActor(input.actor)
     this.assertReason(input.reason)
     this.assertExpectedVersion(input.expectedVersion)
     if (input.mode !== 'enforce' && input.mode !== 'observe') {
@@ -1320,16 +1297,12 @@ export class PolicyCenterService implements OnModuleDestroy {
     scopeInput: IWalnutAdminPolicyCenterScope | undefined,
   ): Record<string, unknown> {
     if (descriptor.key === POLICY_CLIENT_KEY) {
-      if (
-        scopeInput === undefined ||
-        !isWalnutAdminRealm(scopeInput.realm) ||
-        !isWalnutAdminClientType(scopeInput.clientType)
-      ) {
+      if (scopeInput === undefined || !isWalnutAdminClientType(scopeInput.clientType)) {
         throw new WalnutAdminExceptionRequestDataError(
-          'auth.client-policy 的 mode scope 必须包含合法 realm + clientType',
+          'auth.client-policy 的 mode scope 必须包含合法 clientType',
         )
       }
-      return { realm: scopeInput.realm, clientType: scopeInput.clientType }
+      return { clientType: scopeInput.clientType }
     }
     if (scopeInput !== undefined && Object.keys(scopeInput).length > 0) {
       throw new WalnutAdminExceptionRequestDataError(
@@ -1420,7 +1393,6 @@ export class PolicyCenterService implements OnModuleDestroy {
 
   // ── 回滚 ──────────────────────────────────────────────────────────────────
   async rollback(input: IPolicyCenterRollbackInput): Promise<IPolicyCenterRevisionViewResult> {
-    this.assertAdminActor(input.actor)
     this.assertReason(input.reason)
     this.assertExpectedVersion(input.expectedVersion)
     if (!isUuid(input.revisionId)) {
@@ -1456,12 +1428,11 @@ export class PolicyCenterService implements OnModuleDestroy {
     if (!isPlainObject(targetState)) {
       throw new WalnutAdminExceptionRequestDataError('client-policy revision 目标状态非法')
     }
-    const realm = revision.scope.realm
     const clientType = revision.scope.clientType
-    if (!isWalnutAdminRealm(realm) || !isWalnutAdminClientType(clientType)) {
+    if (!isWalnutAdminClientType(clientType)) {
       throw new WalnutAdminExceptionRequestDataError('client-policy revision scope 非法')
     }
-    const current = await this.clientPolicyAdminService.read(realm, clientType, input.actor)
+    const current = await this.clientPolicyAdminService.read(clientType)
     if (current.version !== input.expectedVersion) {
       throw new WalnutAdminExceptionDataStale(
         `expectedVersion=${input.expectedVersion}, current=${current.version}`,
@@ -1484,7 +1455,6 @@ export class PolicyCenterService implements OnModuleDestroy {
 
     if (targetStatus !== current.status) {
       const statusResult = await this.clientPolicyAdminService.updateStatus(
-        realm,
         clientType,
         targetStatus,
         expectedVersion,
@@ -1493,11 +1463,10 @@ export class PolicyCenterService implements OnModuleDestroy {
         input.em,
       )
       expectedVersion = statusResult.version
-      latestRevisionId = await this.findLatestClientRevisionId(realm, clientType, input.em)
+      latestRevisionId = await this.findLatestClientRevisionId(clientType, input.em)
     }
     if (Object.keys(configPayload).length > 0) {
       const updateResult = await this.clientPolicyAdminService.update(
-        realm,
         clientType,
         configPayload,
         expectedVersion,
@@ -1506,17 +1475,14 @@ export class PolicyCenterService implements OnModuleDestroy {
         input.em,
       )
       expectedVersion = updateResult.version
-      latestRevisionId = await this.findLatestClientRevisionId(realm, clientType, input.em)
+      latestRevisionId = await this.findLatestClientRevisionId(clientType, input.em)
     }
     if (latestRevisionId === null) {
       throw new WalnutAdminExceptionRequestDataError('回滚目标状态与当前状态一致，无需回滚')
     }
     const newRevision = await this.repo.findRevisionById(latestRevisionId, input.em)
     if (newRevision === null) throw new WalnutAdminExceptionDataNotFound()
-    const effective = await this.getEffective(
-      { key: POLICY_CLIENT_KEY, realm, clientType },
-      input.em,
-    )
+    const effective = await this.getEffective({ key: POLICY_CLIENT_KEY, clientType }, input.em)
     return {
       revision: this.toRevisionView(newRevision),
       effective: effective.items[0],
@@ -1524,14 +1490,13 @@ export class PolicyCenterService implements OnModuleDestroy {
   }
 
   private async findLatestClientRevisionId(
-    realm: string,
-    clientType: string,
+    clientType: IWalnutAdminClientType,
     em?: EntityManager,
   ): Promise<string | null> {
     const { rows } = await this.repo.listRevisions(
       {
         policyKey: POLICY_CLIENT_KEY,
-        scopeKey: canonicalScopeKey({ realm: realm as never, clientType: clientType as never }),
+        scopeKey: canonicalScopeKey({ clientType }),
         kind: 'client-policy',
         limit: 1,
         offset: 0,
@@ -1618,11 +1583,8 @@ export class PolicyCenterService implements OnModuleDestroy {
           method: entry.method,
           path: entry.path,
           clientTypes: [...entry.clientTypes],
-          realmAny: entry.realmAny,
           nativeCapExempt: entry.nativeCapExempt,
           allowWithoutVerifiedDevice: entry.allowWithoutVerifiedDevice,
-          adminNativeOnly: entry.adminNativeOnly ?? false,
-          requiresSignAndMfa: entry.requiresSignAndMfa ?? false,
           requiresPolicyRequireCapOff: entry.requiresPolicyRequireCapOff ?? true,
         },
       }
@@ -1637,9 +1599,8 @@ export class PolicyCenterService implements OnModuleDestroy {
   // ── simulate / dry-run ────────────────────────────────────────────────────
   async simulate(
     input: IPolicyCenterSimulateInput,
-    actor?: IPolicyCenterActor,
+    _actor?: IPolicyCenterActor,
   ): Promise<IWalnutAdminPolicySimulationResponse> {
-    if (actor !== undefined) this.assertAdminActor(actor)
     const basePolicies = new Map<string, IResolvedPolicySnapshot>()
     const draftPolicies = new Map<string, IResolvedPolicySnapshot>()
     const validationErrors: string[] = []
@@ -1701,11 +1662,9 @@ export class PolicyCenterService implements OnModuleDestroy {
     ] as const) {
       assertStringField(inputs, label, 'clientType')
     }
-    assertStringField(loginEntryInputs, 'loginEntries', 'realm')
     assertStringField(loginEntryInputs, 'loginEntries', 'channel')
     assertStringField(registrationInputs, 'registrations', 'channel')
     assertBooleanField(registrationInputs, 'registrations', 'newUserSignup')
-    assertStringField(obligationInputs, 'obligations', 'realm')
     assertStringField(obligationInputs, 'obligations', 'clientType')
     for (const item of obligationInputs) {
       if (!isPlainObject(item)) continue
@@ -1713,43 +1672,24 @@ export class PolicyCenterService implements OnModuleDestroy {
         validationErrors.push('obligations.occurrence 必须是 cap / sign / device 之一')
       }
     }
-    assertStringField(mfaInputs, 'mfa', 'realm')
     assertStringField(mfaInputs, 'mfa', 'clientType')
     for (const item of mfaInputs) {
       if (!isPlainObject(item)) continue
-      const roleNames = item.effectiveRoleNames
-      if (
-        roleNames !== null &&
-        (!Array.isArray(roleNames) || roleNames.some((name) => typeof name !== 'string'))
-      ) {
-        validationErrors.push('mfa.effectiveRoleNames 必须是字符串数组或 null')
+      const roleRequiresMfa = item.roleRequiresMfa
+      if (roleRequiresMfa !== null && typeof roleRequiresMfa !== 'boolean') {
+        validationErrors.push('mfa.roleRequiresMfa 必须是布尔值或 null')
       }
     }
-    for (const item of qrInputs) {
-      if (!isPlainObject(item)) continue
-      if (item.targetRealm !== null && typeof item.targetRealm !== 'string') {
-        validationErrors.push('qrConfirmations.targetRealm 必须是字符串或 null')
-      }
-      if (
-        !Array.isArray(item.allowedRealms) ||
-        item.allowedRealms.some((realm) => typeof realm !== 'string')
-      ) {
-        validationErrors.push('qrConfirmations.allowedRealms 必须是字符串数组')
-      }
-    }
-    assertStringField(qrInputs, 'qrConfirmations', 'confirmerRealm')
     assertStringField(qrInputs, 'qrConfirmations', 'confirmerClientType')
 
     // 1) 读取基线 client-policy：读失败时不能用默认策略冒充 baseline（fail-closed），
     //    收集不可信 scope 后统一受控 50301 拒绝 simulate。
     const unreadableBaseScopes: string[] = []
-    for (const pair of CLIENT_POLICY_REALM_CLIENT_PAIRS) {
-      const mapKey = `${pair.realm}:${pair.clientType}`
+    for (const clientType of ClientTypeList) {
+      const mapKey = clientType
       try {
-        const { resolved, readFailed } = await this.clientPolicyService.resolveWithSourcesMeta(
-          pair.realm,
-          pair.clientType,
-        )
+        const { resolved, readFailed } =
+          await this.clientPolicyService.resolveWithSourcesMeta(clientType)
         if (readFailed) {
           unreadableBaseScopes.push(mapKey)
           basePolicies.set(mapKey, {
@@ -1785,34 +1725,28 @@ export class PolicyCenterService implements OnModuleDestroy {
     // 2) 校验 + 应用 draft client policies
     for (const rawDraft of clientPolicyInputs) {
       if (!isPlainObject(rawDraft)) continue
-      const realm = rawDraft.realm
       const clientType = rawDraft.clientType
-      if (
-        typeof realm !== 'string' ||
-        typeof clientType !== 'string' ||
-        !isWalnutAdminRealm(realm) ||
-        !isWalnutAdminClientType(clientType)
-      ) {
-        validationErrors.push(`invalid client policy scope: ${String(realm)}/${String(clientType)}`)
+      if (typeof clientType !== 'string' || !isWalnutAdminClientType(clientType)) {
+        validationErrors.push(`invalid client policy scope: ${String(clientType)}`)
         continue
       }
       if (rawDraft.patch !== undefined && !isPlainObject(rawDraft.patch)) {
-        validationErrors.push(`${realm}:${clientType}.patch 必须是对象`)
+        validationErrors.push(`${clientType}.patch 必须是对象`)
         continue
       }
-      const mapKey = `${realm}:${clientType}`
+      const mapKey = clientType
       const base = basePolicies.get(mapKey)
       if (base === undefined || base.policy === null) continue
       // 基线读取成功后才走到这里；二次读取仍带 meta，避免瞬时读失败把默认策略当成 draft 基底。
       const { resolved: baseResolved, readFailed: baseReadFailed } =
-        await this.clientPolicyService.resolveWithSourcesMeta(realm, clientType)
+        await this.clientPolicyService.resolveWithSourcesMeta(clientType)
       if (baseReadFailed) {
         this.logger.error(
           `[PolicyCenter] simulate refused: client policy draft baseline read failed for ${mapKey} (fail-closed)`,
         )
         throw new WalnutAdminExceptionServiceUnavailableDependencyDown()
       }
-      const inherited = this.clientPolicyService.resolveInheritedPolicy(realm, clientType)
+      const inherited = this.clientPolicyService.resolveInheritedPolicy(clientType)
       const candidate: Record<string, unknown> = { ...baseResolved.policy }
       for (const [field, value] of Object.entries(rawDraft.patch ?? {})) {
         if (field === 'status') {
@@ -1899,23 +1833,15 @@ export class PolicyCenterService implements OnModuleDestroy {
 
     const samples: IWalnutAdminPolicySimulationSample[] = []
     const matrixEnabled = input.matrix !== false
-    const policyInputOf = (
-      map: Map<string, IResolvedPolicySnapshot>,
-      realm: string,
-      clientType: string,
-    ) => {
-      const entry = map.get(`${realm}:${clientType}`)
+    const policyInputOf = (map: Map<string, IResolvedPolicySnapshot>, clientType: string) => {
+      const entry = map.get(clientType)
       if (entry === undefined) return null
       return entry.policy === null
         ? { policy: null, readFailed: true }
         : { policy: entry.policy, readFailed: entry.readFailed }
     }
-    const versionOf = (
-      map: Map<string, IResolvedPolicySnapshot>,
-      realm: string,
-      clientType: string,
-    ) => {
-      const entry = map.get(`${realm}:${clientType}`)
+    const versionOf = (map: Map<string, IResolvedPolicySnapshot>, clientType: string) => {
+      const entry = map.get(clientType)
       return entry === undefined
         ? null
         : `${entry.policy === null ? 'read-failed' : 'client-policy'}:${entry.version}`
@@ -1927,22 +1853,20 @@ export class PolicyCenterService implements OnModuleDestroy {
         input.loginEntries !== undefined
           ? (loginEntryInputs as ISimulateLoginSample[])
           : matrixEnabled
-            ? CLIENT_POLICY_REALM_CLIENT_PAIRS.flatMap((pair) =>
+            ? ClientTypeList.flatMap((clientType) =>
                 Object.values(LoginChannel).map((channel) => ({
-                  realm: pair.realm,
-                  clientType: pair.clientType,
+                  clientType,
                   channel,
                 })),
               )
             : []
       for (const sample of loginSamples) {
         if (
-          !isWalnutAdminRealm(sample.realm) ||
           !isWalnutAdminClientType(sample.clientType) ||
           !isWalnutAdminLoginChannel(sample.channel)
         ) {
           samples.push({
-            id: `login:${sample.realm}:${sample.clientType}:${sample.channel}`,
+            id: `login:${sample.clientType}:${sample.channel}`,
             kind: 'login-entry',
             input: { ...sample },
             before: { allow: false, reason: 'invalid_input' },
@@ -1955,26 +1879,24 @@ export class PolicyCenterService implements OnModuleDestroy {
           continue
         }
         const before = resolveLoginEntry({
-          realm: sample.realm,
           clientType: sample.clientType,
           channel: sample.channel,
-          policy: policyInputOf(basePolicies, sample.realm, sample.clientType),
+          policy: policyInputOf(basePolicies, sample.clientType),
         })
         const after = resolveLoginEntry({
-          realm: sample.realm,
           clientType: sample.clientType,
           channel: sample.channel,
-          policy: policyInputOf(draftPolicies, sample.realm, sample.clientType),
+          policy: policyInputOf(draftPolicies, sample.clientType),
         })
         samples.push({
-          id: `login:${sample.realm}:${sample.clientType}:${sample.channel}`,
+          id: `login:${sample.clientType}:${sample.channel}`,
           kind: 'login-entry',
           input: { ...sample },
           before,
           after,
           changed: canonicalPolicyJson(before) !== canonicalPolicyJson(after),
           policyKey: POLICY_CLIENT_KEY,
-          policyVersion: versionOf(draftPolicies, sample.realm, sample.clientType),
+          policyVersion: versionOf(draftPolicies, sample.clientType),
           mode: null,
         })
       }
@@ -1999,8 +1921,8 @@ export class PolicyCenterService implements OnModuleDestroy {
           clientType: sample.clientType as never,
           newUserSignup: sample.newUserSignup,
           policy: {
-            policy: policyInputOf(basePolicies, 'app', sample.clientType)?.policy ?? null,
-            readFailed: policyInputOf(basePolicies, 'app', sample.clientType)?.readFailed ?? true,
+            policy: policyInputOf(basePolicies, sample.clientType)?.policy ?? null,
+            readFailed: policyInputOf(basePolicies, sample.clientType)?.readFailed ?? true,
           },
         })
         const after = resolveRegistration({
@@ -2008,8 +1930,8 @@ export class PolicyCenterService implements OnModuleDestroy {
           clientType: sample.clientType as never,
           newUserSignup: sample.newUserSignup,
           policy: {
-            policy: policyInputOf(draftPolicies, 'app', sample.clientType)?.policy ?? null,
-            readFailed: policyInputOf(draftPolicies, 'app', sample.clientType)?.readFailed ?? true,
+            policy: policyInputOf(draftPolicies, sample.clientType)?.policy ?? null,
+            readFailed: policyInputOf(draftPolicies, sample.clientType)?.readFailed ?? true,
           },
         })
         samples.push({
@@ -2020,7 +1942,7 @@ export class PolicyCenterService implements OnModuleDestroy {
           after,
           changed: canonicalPolicyJson(before) !== canonicalPolicyJson(after),
           policyKey: POLICY_CLIENT_KEY,
-          policyVersion: versionOf(draftPolicies, 'app', sample.clientType),
+          policyVersion: versionOf(draftPolicies, sample.clientType),
           mode: null,
         })
       }
@@ -2031,36 +1953,33 @@ export class PolicyCenterService implements OnModuleDestroy {
         input.obligations !== undefined
           ? (obligationInputs as ISimulateObligationSample[])
           : matrixEnabled
-            ? CLIENT_POLICY_REALM_CLIENT_PAIRS.flatMap((pair) =>
+            ? ClientTypeList.flatMap((clientType) =>
                 (['cap', 'sign', 'device'] as const).map((occurrence) => ({
-                  realm: pair.realm,
-                  clientType: pair.clientType,
+                  clientType,
                   occurrence,
                 })),
               )
             : []
       for (const sample of obSamples) {
         const before = resolveObligationDecision({
-          realm: sample.realm as never,
           clientType: sample.clientType as never,
           occurrence: sample.occurrence,
-          policy: policyInputOf(basePolicies, sample.realm, sample.clientType),
+          policy: policyInputOf(basePolicies, sample.clientType),
         })
         const after = resolveObligationDecision({
-          realm: sample.realm as never,
           clientType: sample.clientType as never,
           occurrence: sample.occurrence,
-          policy: policyInputOf(draftPolicies, sample.realm, sample.clientType),
+          policy: policyInputOf(draftPolicies, sample.clientType),
         })
         samples.push({
-          id: `obligation:${sample.occurrence}:${sample.realm}:${sample.clientType}`,
+          id: `obligation:${sample.occurrence}:${sample.clientType}`,
           kind: `obligation-${sample.occurrence}`,
           input: { ...sample },
           before,
           after,
           changed: canonicalPolicyJson(before) !== canonicalPolicyJson(after),
           policyKey: POLICY_CLIENT_KEY,
-          policyVersion: versionOf(draftPolicies, sample.realm, sample.clientType),
+          policyVersion: versionOf(draftPolicies, sample.clientType),
           mode: null,
         })
       }
@@ -2071,32 +1990,31 @@ export class PolicyCenterService implements OnModuleDestroy {
         input.mfa !== undefined
           ? (mfaInputs as ISimulateMfaSample[])
           : matrixEnabled
-            ? CLIENT_POLICY_REALM_CLIENT_PAIRS.flatMap((pair) => [
-                { realm: pair.realm, clientType: pair.clientType, effectiveRoleNames: ['visitor'] },
-              ])
+            ? ClientTypeList.map((clientType) => ({
+                clientType,
+                roleRequiresMfa: null,
+              }))
             : []
       for (const sample of mfaSamples) {
         const before = resolveMfaDecision({
-          realm: sample.realm as never,
           clientType: sample.clientType as never,
-          effectiveRoleNames: sample.effectiveRoleNames,
-          policy: policyInputOf(basePolicies, sample.realm, sample.clientType),
+          roleRequiresMfa: sample.roleRequiresMfa,
+          policy: policyInputOf(basePolicies, sample.clientType),
         })
         const after = resolveMfaDecision({
-          realm: sample.realm as never,
           clientType: sample.clientType as never,
-          effectiveRoleNames: sample.effectiveRoleNames,
-          policy: policyInputOf(draftPolicies, sample.realm, sample.clientType),
+          roleRequiresMfa: sample.roleRequiresMfa,
+          policy: policyInputOf(draftPolicies, sample.clientType),
         })
         samples.push({
-          id: `mfa:${sample.realm}:${sample.clientType}:${(sample.effectiveRoleNames ?? ['null']).join(',')}`,
+          id: `mfa:${sample.clientType}:${String(sample.roleRequiresMfa)}`,
           kind: 'mfa',
           input: { ...sample },
           before,
           after,
           changed: canonicalPolicyJson(before) !== canonicalPolicyJson(after),
           policyKey: POLICY_CLIENT_KEY,
-          policyVersion: versionOf(draftPolicies, sample.realm, sample.clientType),
+          policyVersion: versionOf(draftPolicies, sample.clientType),
           mode: null,
         })
       }
@@ -2107,32 +2025,20 @@ export class PolicyCenterService implements OnModuleDestroy {
         input.qrConfirmations !== undefined
           ? (qrInputs as ISimulateQrSample[])
           : matrixEnabled
-            ? [null, Realm.ADMIN, Realm.APP].flatMap((targetRealm) =>
-                RealmList.flatMap((confirmerRealm) =>
-                  ClientTypeList.map((confirmerClientType) => ({
-                    targetRealm,
-                    allowedRealms: [Realm.ADMIN, Realm.APP],
-                    confirmerRealm,
-                    confirmerClientType,
-                  })),
-                ),
-              )
+            ? ClientTypeList.map((confirmerClientType) => ({ confirmerClientType }))
             : []
       for (const sample of qrSamples) {
         const before = resolveQrConfirmationDecision({
-          targetRealm: sample.targetRealm as never,
-          allowedRealms: sample.allowedRealms as never,
-          confirmerRealm: sample.confirmerRealm as never,
           confirmerClientType: sample.confirmerClientType as never,
         })
         samples.push({
-          id: `qr:${String(sample.targetRealm)}:${sample.confirmerRealm}:${sample.confirmerClientType}`,
+          id: `qr:${sample.confirmerClientType}`,
           kind: 'qr-confirmation',
           input: { ...sample },
           before,
           after: before,
           changed: false,
-          policyKey: 'auth.qr-confirm-matrix',
+          policyKey: null,
           policyVersion: 'contract:1',
           mode: 'enforce',
         })
@@ -2268,14 +2174,6 @@ export class PolicyCenterService implements OnModuleDestroy {
   }
 
   // ── 校验 helpers ──────────────────────────────────────────────────────────
-  private assertAdminActor(actor: IPolicyCenterActor): void {
-    // F-08：缺 realm / null 不得默认成 admin（默认拒绝；正常 HTTP 调用由已签发 AT 的
-    // user.realm 传入，缺 realm 本身就是异常身份，应 40105 而不是放行成管理域）。
-    if (actor.realm !== 'admin') {
-      throw new WalnutAdminExceptionNoAccessPermission()
-    }
-  }
-
   private assertReason(reason: string): void {
     const trimmed = typeof reason === 'string' ? reason.trim() : ''
     if (trimmed.length < REASON_MIN || trimmed.length > REASON_MAX) {
@@ -2468,14 +2366,14 @@ function resolveCapabilitiesSafe(
   settings: IWalnutAdminAuthCapabilitiesSettings,
   policies: Map<string, IResolvedPolicySnapshot>,
 ) {
-  const policyInput = (realm: 'admin' | 'app') => {
-    const entry = policies.get(`${realm}:${clientType}`)
+  const policyInput = () => {
+    const entry = policies.get(clientType)
     if (entry === undefined || entry.policy === null) return { policy: null, readFailed: true }
     return { policy: entry.policy, readFailed: entry.readFailed }
   }
   return resolveAuthCapabilities({
     clientType: clientType as never,
     settings,
-    policies: { admin: policyInput('admin'), app: policyInput('app') },
+    policy: policyInput(),
   })
 }

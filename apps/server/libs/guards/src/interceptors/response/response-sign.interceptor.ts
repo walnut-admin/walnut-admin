@@ -1,23 +1,20 @@
 import type { CallHandler, ExecutionContext, NestInterceptor } from '@nestjs/common'
 import type { Observable } from 'rxjs'
 import type { ResponseSignSessionRequestContext } from './response-sign'
-import type { ResponseSignRuntimePolicy } from './response-sign.policy'
 import { Buffer } from 'node:buffer'
 import { Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { Reflector } from '@nestjs/core'
-import { PolicyCenterService } from '@walnut-server/auth'
 import { AppTechCacheSignService } from '@walnut-server/cache'
-import { WalnutAdminConstDecoratorFreeResponseMetadataKey } from '@walnut-server/const/decorator/response'
+import {
+  WalnutAdminConstDecoratorFreeResponseMetadataKey,
+  WalnutAdminConstDecoratorResponseSignBootstrapMetadataKey,
+} from '@walnut-server/const/decorator/response'
 import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { AuthMetricsService } from '@walnut-server/observability'
 import { digestLogIdentifier } from '@walnut-server/utils'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
-import {
-  isResponseSignAnonymousRequired,
-  isResponseSignSignFreeRequired,
-  ResponseHeaders,
-} from '@walnut/contract/response-sign'
+import { ResponseHeaders } from '@walnut/contract/response-sign'
 import { splitPathAndQuery, stripApiPrefix } from '@walnut/utils/sign-raw'
 import { resolveSignDeviceSource } from '../../guards/sign-device-source'
 import {
@@ -28,10 +25,6 @@ import {
   readResponseSignSessionContext,
   signResponseBodyV3,
 } from './response-sign'
-import { resolveResponseSignTarget } from './response-sign.policy'
-import { ResponseSignPolicyService } from './response-sign.policy.service'
-
-export { ResponseSignPolicyService } from './response-sign.policy.service'
 
 /** 挂在 express request 上的 sign 上下文（SignGuard v3 / v3-pre 写入，见 response-sign.ts 的类型注解）。 */
 interface RequestWithSign extends IWalnutAdminExpressRequest {
@@ -62,9 +55,9 @@ interface ResponseSignPlan {
   readonly requestNonce: string
   readonly method: string
   readonly path: string
-  /** R2：允许 4xxxx 安全错误壳被签（仅会话 v3 上下文 + policy.errorShell）。 */
+  /** 允许 4xxxx 安全错误壳被签：仅已验签 sk1 会话计划；设备计划只签成功壳。 */
   readonly allowErrorShell: boolean
-  readonly ruleId: string | undefined
+  readonly ruleId: 'session' | 'device'
 }
 
 type PlanResolution =
@@ -77,27 +70,23 @@ function isSuccessResponseEnvelope(body: unknown): boolean {
 }
 
 /**
- * 高价值响应签名拦截器（`X-Response-Sign`，**v3-only**）：发送点对最终 wire 文本签
+ * 响应签名拦截器（`X-Response-Sign`，**v3-only**）：发送点对最终 wire 文本签
  * `v3.<e-kid>.<hmac>`（raw 绑定 METHOD + 归一化业务 path + request nonce + status + bodyHash）。
- * 没有版本协商 / 模式开关：会话 v3（`sk1-`）成功响应按共享白名单恒签，`policy.extraPaths` 只追加；
- * 匿名 / sign-free / errorShell 是 Policy Center 的非模式扩展（显式白名单 + 安全闸），不能关闭 v3。
+ * 没有版本协商 / 模式 / 路径策略：已验签会话（`sk1-`）成功壳全路径恒签并默认签 4xxxx 安全错误壳；
+ * 无会话上下文但能定位设备 aesKey + nonce 时，成功壳全路径用 kRespDevice。`@FreeResponse` 最先短路。
  * 发送点 patch `res.json`（字段加密之后），不落 body / key / 签名；签不上永不阻断业务。
  * LINK: apps/docs/src/zh-CN/content/shared/sign.md §1.3 · ADR 0055
  */
 @Injectable()
 export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
   private readonly logger = new Logger(WalnutAdminInterceptorResponseSign.name)
-  private readonly policy: ResponseSignPolicyService
 
   constructor(
     private readonly reflector: Reflector,
     private readonly configService: ConfigService,
     @Optional() private readonly authMetrics?: AuthMetricsService,
-    @Optional() policyCenter?: PolicyCenterService,
     @Optional() private readonly cacheSignService?: AppTechCacheSignService,
-  ) {
-    this.policy = new ResponseSignPolicyService(policyCenter)
-  }
+  ) {}
 
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
     if (context.getType() !== 'http') return next.handle()
@@ -106,12 +95,24 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
     const request = http.getRequest<RequestWithSign>()
     const response = http.getResponse<JsonResponseLike>()
 
-    // @FreeResponse（CAP / OAuth 回调 / SSE 等）：显式不签，即使路径命中白名单 / extraPaths / sign-free 表。
+    // @FreeResponse（CAP / OAuth 回调 / SSE 等）：显式不签，优先于任何密钥计划。
     const freeResponse = this.reflector.getAllAndOverride<boolean>(
       WalnutAdminConstDecoratorFreeResponseMetadataKey.FREE_RESPONSE,
       [context.getHandler(), context.getClass()],
     )
     if (freeResponse === true) {
+      this.authMetrics?.recordSignResponse('skipped')
+      return next.handle()
+    }
+
+    // 签名材料引导族（设备注册 / RSA 公钥 / sign challenge·initial·aes-key·reset）：
+    // 客户端在解包该响应之前拿不到 aesKey（或正在重置/换钥），无法验签；这是协议客观例外，
+    // 不是按路径或端类型开小灶。端点自身仍走正常信封 / 加密 / 请求签 / 准入。
+    const signBootstrap = this.reflector.getAllAndOverride<boolean>(
+      WalnutAdminConstDecoratorResponseSignBootstrapMetadataKey.RESPONSE_SIGN_BOOTSTRAP,
+      [context.getHandler(), context.getClass()],
+    )
+    if (signBootstrap === true) {
       this.authMetrics?.recordSignResponse('skipped')
       return next.handle()
     }
@@ -123,7 +124,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
     try {
       resolution = await this.resolvePlan(request, method, businessPath)
     } catch (error) {
-      // 策略读 / 设备解析 / 派生异常绝不阻断业务响应；失败即不签（客户端白名单会 fail-closed）。
+      // 设备解析 / 派生异常绝不阻断业务响应；失败即不签（有签名计划的客户端会 fail-closed）。
       this.logger.error(
         `Response signing plan resolution failed (${method} ${digestLogIdentifier(businessPath)})`,
         error instanceof Error ? error.message : undefined,
@@ -143,95 +144,75 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
 
   /**
    * 解析本次请求的签名计划（v3 / 不签）：
-   * - 会话 v3 上下文（`sk1-`）→ 共享白名单或 policy.extraPaths 命中即签 kResp；
-   * - 无会话上下文 → 仅 policy.anonymous / policy.signFree + 显式设备白名单 → kRespDevice（v3-pre）。
+   * - 已验签会话 v3 上下文（`sk1-`）→ 全路径签 kResp；
+   * - 无会话上下文但设备 aesKey + nonce 可定位 → 全路径成功壳签 kRespDevice（v3-pre / sign-free）。
    */
   private async resolvePlan(
     request: RequestWithSign,
     method: string,
     businessPath: string,
   ): Promise<PlanResolution> {
-    const policy: ResponseSignRuntimePolicy = await this.policy.getSnapshot()
     const sessionContext = readResponseSignSessionContext(request)
 
     if (sessionContext !== null) {
-      const target = resolveResponseSignTarget(method, businessPath, policy.extraPaths)
-      if (target === undefined) return { plan: null }
       return this.buildSessionPlan({
         context: sessionContext,
         request,
         method,
         businessPath,
-        allowErrorShell: policy.errorShell,
-        ruleId: target.ruleId,
       })
     }
 
-    return this.resolveDevicePlan(request, method, businessPath, policy)
+    return this.resolveDevicePlan(request, method, businessPath)
   }
 
-  /** R4：v3-pre（匿名 / MFA-pending）与 sign-free 的设备绑定响应签（仅成功响应；不签错误壳）。 */
+  /**
+   * 无会话上下文：v3-pre 已验证设备上下文优先；否则沿用 sign-free 设备材料定位（只定位 aesKey，
+   * 不新增身份授权）。仅成功响应；无材料 → 不签。
+   */
   private async resolveDevicePlan(
     request: RequestWithSign,
     method: string,
     businessPath: string,
-    policy: ResponseSignRuntimePolicy,
   ): Promise<PlanResolution> {
-    if (policy.anonymous && isResponseSignAnonymousRequired(method, businessPath)) {
-      // v3-pre（`v3.pk1-…`，已验签 context 只带 deviceId + nonce）：aesKey 取设备缓存。
-      // 已登录会话（sk1）走 buildSessionPlan（kResp）；这里只处理无 sessionKey 的 v3-pre 上下文。
-      const preAuth = readResponseSignPreAuthDeviceContext(request)
-      if (preAuth !== null) {
-        try {
-          const aesKey = await this.cacheSignService?.getAesKeyCache(preAuth.deviceId)
-          if (typeof aesKey === 'string' && aesKey !== '') {
-            const epoch = currentResponseSignEpoch()
-            const key = deriveResponseSignDeviceKey({ aesKey, epoch })
-            return {
-              plan: {
-                key,
-                kid: `e${epoch}`,
-                requestNonce: preAuth.nonce,
-                method,
-                path: businessPath,
-                allowErrorShell: false,
-                ruleId: 'device:anonymous',
-              },
-            }
-          }
-        } catch {
-          // 缓存读失败 → 不签（客户端 fail-closed）；不抛。
-        }
-      }
-      return { plan: null }
+    const preAuth = readResponseSignPreAuthDeviceContext(request)
+    if (preAuth !== null) {
+      return this.buildDevicePlan(preAuth.deviceId, preAuth.nonce, method, businessPath)
     }
+    const material = await this.resolveSignFreeDeviceMaterial(request)
+    if (material === null) return { plan: null }
+    return this.buildDevicePlan(material.deviceId, material.nonce, method, businessPath)
+  }
 
-    if (policy.signFree && isResponseSignSignFreeRequired(method, businessPath)) {
-      const material = await this.resolveSignFreeDeviceMaterial(request)
-      if (material === null) return { plan: null }
-      try {
-        const epoch = currentResponseSignEpoch()
-        const key = deriveResponseSignDeviceKey({ aesKey: material.aesKey, epoch })
-        return {
-          plan: {
-            key,
-            kid: `e${epoch}`,
-            requestNonce: material.nonce,
-            method,
-            path: businessPath,
-            allowErrorShell: false,
-            ruleId: 'device:sign-free',
-          },
-        }
-      } catch {
-        this.logger.error(
-          `Response signing device key derivation failed (${method} ${digestLogIdentifier(businessPath)})`,
-        )
-        return { plan: null, error: true }
+  private async buildDevicePlan(
+    deviceId: string,
+    nonce: string,
+    method: string,
+    businessPath: string,
+  ): Promise<PlanResolution> {
+    if (nonce === '') return { plan: null }
+    try {
+      const aesKey = await this.cacheSignService?.getAesKeyCache(deviceId)
+      if (typeof aesKey !== 'string' || aesKey === '') return { plan: null }
+      const epoch = currentResponseSignEpoch()
+      const key = deriveResponseSignDeviceKey({ aesKey, epoch })
+      return {
+        plan: {
+          key,
+          kid: `e${epoch}`,
+          requestNonce: nonce,
+          method,
+          path: businessPath,
+          allowErrorShell: false,
+          ruleId: 'device',
+        },
       }
+    } catch {
+      this.logger.error(
+        `Response signing device key derivation failed (${method} ${digestLogIdentifier(businessPath)})`,
+      )
+      return { plan: null, error: true }
     }
-
-    return { plan: null }
   }
 
   /**
@@ -242,7 +223,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
    */
   private async resolveSignFreeDeviceMaterial(
     request: RequestWithSign,
-  ): Promise<{ aesKey: string; nonce: string } | null> {
+  ): Promise<{ deviceId: string; nonce: string } | null> {
     const nonce = this.readNonceHeader(request)
     if (nonce === undefined || nonce === '') return null
 
@@ -255,13 +236,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
     }
     if (deviceId === undefined || deviceId === '') return null
 
-    try {
-      const aesKey = await this.cacheSignService?.getAesKeyCache(deviceId)
-      if (typeof aesKey === 'string' && aesKey !== '') return { aesKey, nonce }
-    } catch {
-      // 缓存读失败 → 不签；不抛。
-    }
-    return null
+    return { deviceId, nonce }
   }
 
   private buildSessionPlan(input: {
@@ -269,8 +244,6 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
     request: RequestWithSign
     method: string
     businessPath: string
-    allowErrorShell: boolean
-    ruleId: string | undefined
   }): PlanResolution {
     const { context, request, method, businessPath } = input
     const requestNonce = context.nonce ?? this.readNonceHeader(request)
@@ -307,8 +280,8 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
         requestNonce,
         method,
         path: businessPath,
-        allowErrorShell: input.allowErrorShell,
-        ruleId: input.ruleId,
+        allowErrorShell: true,
+        ruleId: 'session',
       },
     }
   }
@@ -337,7 +310,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
 
   /**
    * 发送点签名：包一层 `res.json`（幂等），取发送瞬间的 status / 最终 body 文本算 hash / HMAC。
-   * 可签：2xx 成功信封；HTTP 200 + allowErrorShell + 4xxxx 安全壳。其余不签、不改 body/status。
+   * 可签：2xx 成功信封；已验签会话语义下额外可签 HTTP 200 + 4xxxx 安全壳。其余不签、不改 body/status。
    */
   private installSendHook(response: JsonResponseLike, plan: ResponseSignPlan): void {
     const res = response as JsonResponseLike & Record<symbol, unknown>

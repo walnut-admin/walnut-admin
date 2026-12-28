@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn } from 'typeorm'
 
 /**
@@ -49,14 +49,6 @@ export class AuthRefreshTokenEntity {
   clientType: IWalnutAdminClientType
 
   /**
-   * 会话所属账号域（会话列表按 realm 过滤 / 审计归因）。
-   * 旧行迁移回填 `admin`；新行按登录用户 realm 写入。
-   * 快照列，保留（RT 行必须在用户改域/删除后仍能解释归属）；CHECK `ck_rt_realm` 在 migration。
-   */
-  @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
-  realm: IWalnutAdminRealm
-
-  /**
    * 绝对会话上限。轮换不重置（滑动 `expiredAt` 可以续，绝对上限不能）。
    * 旧行迁移回填 `expired_at`；新行按 client policy / 默认写入。
    */
@@ -74,7 +66,7 @@ export class AuthRefreshTokenEntity {
   revoked: boolean
 
   /**
-   * 存量跨端/跨域会话维护的会话键清理待办标记。
+   * 存量异常会话维护的会话键清理待办标记。
    * 只由维护任务在撤销 legacy 行时置 true（历史行由迁移 1793620000000 按同一判据回填），
    * Redis 会话键删除成功后清回 false —— 正常管理员 forceQuitOnline 行保持 false，不被重放。
    */

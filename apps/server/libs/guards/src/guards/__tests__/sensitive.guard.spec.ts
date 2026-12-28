@@ -48,7 +48,7 @@ function baseRequest(overrides: Record<string, unknown> = {}): Record<string, un
     method: 'POST',
     path: '/w/v1/auth/opaque/user/change-password/finish',
     route: { path: '/w/v1/auth/opaque/user/change-password/finish' },
-    user: { userId: USER_ID, sid: SID, realm: 'app', ct: 'miniapp' },
+    user: { userId: USER_ID, sid: SID, ct: 'miniapp' },
     auth: { subject: { deviceId: DEVICE_ID, clientType: 'miniapp' } },
     params: {},
     query: {},

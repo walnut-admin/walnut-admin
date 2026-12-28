@@ -3,7 +3,6 @@ import type {
   IWalnutAdminDesktopApprovePayload,
   IWalnutAdminDesktopIntentDecision,
   IWalnutAdminDesktopSummary,
-  IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type {
@@ -31,10 +30,8 @@ import {
 import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
 import {
   DefaultClientType,
-  DefaultRealm,
   DESKTOP_APPROVE_SIGN_CONTEXT,
   isBrowserClientType,
-  Realm,
   WalnutAdminConstAppResponseCode,
 } from '@walnut/contract'
 import { AuthSharedService } from '../shared/shared.service'
@@ -94,7 +91,6 @@ export interface ILoginIntentDeviceWebFacts {
 /** 确认端（桌面壳）身份；`userName` 只用于 detail 的掩码账号，不是状态机绑定字段 */
 export interface ILoginIntentDeviceConfirmer {
   userId: string
-  realm: IWalnutAdminRealm
   deviceId: string
   clientType: IWalnutAdminClientType
   sid: string
@@ -292,7 +288,6 @@ export class LoginIntentDeviceService {
           intentRef,
           webDeviceId: input.web.deviceId,
           clientType: input.web.clientType,
-          realm: Realm.ADMIN,
           kind: LoginIntentKind.DEVICE,
         })
         this.throwFailure(result.error)
@@ -313,7 +308,6 @@ export class LoginIntentDeviceService {
         intentRef,
         webDeviceId: input.web.deviceId,
         clientType: input.web.clientType,
-        realm: Realm.ADMIN,
         kind: LoginIntentKind.DEVICE,
       })
 
@@ -335,7 +329,6 @@ export class LoginIntentDeviceService {
           intentRef,
           webDeviceId: input.web.deviceId,
           clientType: input.web.clientType,
-          realm: Realm.ADMIN,
           kind: LoginIntentKind.DEVICE,
         })
       }
@@ -359,7 +352,7 @@ export class LoginIntentDeviceService {
 
     if (!result.ok) {
       if (result.error.state === LoginIntentState.EXPIRED) {
-        this.auditExpireOnce(intentRef, result.error.state, input.webDeviceId, null, Realm.ADMIN)
+        this.auditExpireOnce(intentRef, result.error.state, input.webDeviceId, null)
       }
       this.throwFailure(result.error)
     }
@@ -367,13 +360,7 @@ export class LoginIntentDeviceService {
     const view = result.value.view
 
     if (view.state === LoginIntentState.EXPIRED) {
-      this.auditExpireOnce(
-        intentRef,
-        view.state,
-        input.webDeviceId,
-        view.web.clientType,
-        view.targetRealm ?? Realm.ADMIN,
-      )
+      this.auditExpireOnce(intentRef, view.state, input.webDeviceId, view.web.clientType)
     }
 
     return {
@@ -455,8 +442,6 @@ export class LoginIntentDeviceService {
     let recorded = false
 
     try {
-      this.assertConfirmerRealm(input.confirmer)
-
       const current = await this.requireRecord(input.intentId)
 
       if (!safeEqualStrings(current.challenge ?? '', input.challenge)) {
@@ -477,7 +462,6 @@ export class LoginIntentDeviceService {
           userId: input.confirmer.userId,
           deviceId: input.confirmer.deviceId,
           clientType: input.confirmer.clientType,
-          realm: input.confirmer.realm,
           kind: LoginIntentKind.DEVICE,
         })
         this.throwFailure(result.error)
@@ -492,7 +476,6 @@ export class LoginIntentDeviceService {
         userId: input.confirmer.userId,
         deviceId: input.confirmer.deviceId,
         clientType: input.confirmer.clientType,
-        realm: view.attach?.realm ?? input.confirmer.realm,
         kind: LoginIntentKind.DEVICE,
       })
 
@@ -510,7 +493,6 @@ export class LoginIntentDeviceService {
           userId: input.confirmer.userId,
           deviceId: input.confirmer.deviceId,
           clientType: input.confirmer.clientType,
-          realm: input.confirmer.realm,
           kind: LoginIntentKind.DEVICE,
         })
       }
@@ -637,8 +619,8 @@ export class LoginIntentDeviceService {
           throw new WalnutAdminExceptionClientMismatch()
         }
 
-        // 消费前显式校验 realm（I15）与 Web 设备绑定（Q0 的 Lua 已校验，这里给调用方明确失败点）。
-        this.assertAdminIntent(view)
+        // 消费前显式校验确认绑定与 Web 设备绑定（Q0 的 Lua 已校验，这里给调用方明确失败点）。
+        this.assertIntentBinding(view)
         this.assertWebDevice(view.web, input.webDeviceId)
 
         const approve = view.approve
@@ -693,7 +675,6 @@ export class LoginIntentDeviceService {
           webDeviceId: input.webDeviceId,
           clientType: view.web.clientType,
           userId: approve.userId,
-          realm: approve.realm,
           kind: LoginIntentKind.DEVICE,
         })
         await this.auditService.recordDeviceExchange({
@@ -702,7 +683,6 @@ export class LoginIntentDeviceService {
           clientType: view.web.clientType,
           webDeviceId: input.webDeviceId,
           userId: approve.userId,
-          realm: approve.realm,
           ip: input.audit?.ip ?? null,
           os: input.audit?.os ?? null,
           browser: input.audit?.browser ?? null,
@@ -734,7 +714,6 @@ export class LoginIntentDeviceService {
     } catch (error) {
       const clientType = auditView?.web.clientType ?? input.declaredClientType ?? DefaultClientType
       const userId = auditView?.approve?.userId ?? null
-      const auditRealm = this.auditRealmOf(auditView)
       const metric = this.metricResultOfClaim(error, auditView, terminalState)
 
       this.auditService.consume({
@@ -744,7 +723,6 @@ export class LoginIntentDeviceService {
         webDeviceId: input.webDeviceId,
         clientType,
         userId,
-        realm: auditRealm,
         kind: LoginIntentKind.DEVICE,
       })
 
@@ -754,7 +732,6 @@ export class LoginIntentDeviceService {
           webDeviceId: input.webDeviceId,
           clientType,
           reason: 'consumed',
-          realm: auditRealm,
           kind: LoginIntentKind.DEVICE,
         })
       }
@@ -765,7 +742,6 @@ export class LoginIntentDeviceService {
           terminalState ?? auditView?.state,
           input.webDeviceId,
           clientType,
-          auditRealm,
         )
       }
 
@@ -776,8 +752,6 @@ export class LoginIntentDeviceService {
         clientType,
         webDeviceId: input.webDeviceId,
         userId,
-        // 未知中立票失败无账号 / 目标可考时退回 DefaultRealm（schema NOT NULL 的最低要求）
-        realm: auditRealm ?? DefaultRealm,
         ip: input.audit?.ip ?? null,
         os: input.audit?.os ?? null,
         browser: input.audit?.browser ?? null,
@@ -790,7 +764,7 @@ export class LoginIntentDeviceService {
   // ── 内部 ─────────────────────────────────────────────────────────────────────
 
   /**
-   * claim 的 40109 预检（Q3）：只在票已 APPROVED、Web 设备匹配、realm 均为 admin 且
+   * claim 的 40109 预检（Q3）：只在票已 APPROVED、Web 设备匹配、确认绑定一致且
    * 未过 claim / 硬窗口时读端策略；先用 `getStatus` 校验 verifier（Q0 的等长 hex 比较），
    * 避免对持有公开 intentId 但没有 verifier 的请求返回 40109（统一留给 consume 的 40060）。
    */
@@ -815,7 +789,7 @@ export class LoginIntentDeviceService {
       return
     }
 
-    if (current.attach?.realm !== Realm.ADMIN || current.approve.realm !== Realm.ADMIN) {
+    if (current.attach === null || current.attach.userId !== current.approve.userId) {
       return
     }
 
@@ -837,7 +811,6 @@ export class LoginIntentDeviceService {
 
     await this.preflightService.assertExchangeAllowed({
       userId: current.approve.userId,
-      realm: current.approve.realm,
       deviceId: input.webDeviceId,
       clientType: current.web.clientType,
       em: input.em,
@@ -868,8 +841,6 @@ export class LoginIntentDeviceService {
     let recorded = false
 
     try {
-      this.assertConfirmerRealm(input.confirmer)
-
       if (
         typeof input.keyId !== 'string' ||
         input.keyId === '' ||
@@ -943,7 +914,6 @@ export class LoginIntentDeviceService {
           'failure',
           result.error.reason,
           result.error.intentRef ?? intentRef,
-          null,
         )
         this.throwFailure(result.error)
       }
@@ -959,7 +929,6 @@ export class LoginIntentDeviceService {
         'success',
         expected === 'approve' ? 'approved' : 'user_denied',
         result.value.intentRef,
-        view,
       )
 
       return {
@@ -974,7 +943,6 @@ export class LoginIntentDeviceService {
           'failure',
           this.auditReasonOf(error, null),
           intentRef,
-          null,
         )
       }
       throw error
@@ -1008,16 +976,13 @@ export class LoginIntentDeviceService {
     return view
   }
 
-  /** 确认端 realm 必须是 admin（metadata 之外再拦一次） */
-  private assertConfirmerRealm(confirmer: ILoginIntentDeviceConfirmer): void {
-    if (confirmer.realm !== Realm.ADMIN) {
-      throw new WalnutAdminExceptionDeviceIntentAlreadyAttached()
-    }
-  }
-
-  /** 消费前显式校验 attach / approve 两个 realm 都是 admin（I15） */
-  private assertAdminIntent(view: ILoginIntentView): void {
-    if (view.attach?.realm !== Realm.ADMIN || view.approve?.realm !== Realm.ADMIN) {
+  /** 消费前显式校验 attach / approve 同属一个确认者 */
+  private assertIntentBinding(view: ILoginIntentView): void {
+    if (
+      view.attach === null ||
+      view.approve === null ||
+      view.attach.userId !== view.approve.userId
+    ) {
       throw new WalnutAdminExceptionDeviceIntentStateConflict()
     }
   }
@@ -1036,7 +1001,6 @@ export class LoginIntentDeviceService {
     outcome: 'success' | 'failure',
     reason: string,
     intentRef: string,
-    view: ILoginIntentView | null,
   ): void {
     if (decision === 'approve') {
       this.auditService.approve({
@@ -1047,7 +1011,6 @@ export class LoginIntentDeviceService {
         deviceId: confirmer.deviceId,
         clientType: confirmer.clientType,
         method: 'signature',
-        realm: view?.approve?.realm ?? confirmer.realm,
         kind: LoginIntentKind.DEVICE,
       })
       return
@@ -1060,7 +1023,6 @@ export class LoginIntentDeviceService {
       userId: confirmer.userId,
       deviceId: confirmer.deviceId,
       clientType: confirmer.clientType,
-      realm: confirmer.realm,
       kind: LoginIntentKind.DEVICE,
     })
   }
@@ -1068,11 +1030,6 @@ export class LoginIntentDeviceService {
   /** intentId → `sha256(intentId)` 前 12 hex；审计 / 日志串联用，不是 intentId 本身（与 QR 同口径） */
   private intentRefOf(intentId: string): string {
     return getLoginIntentRef(hashLoginIntentHandle(intentId))
-  }
-
-  /** 审计 / 指标归属：优先实际确认端域，其次绑定域 / 票目标域；未知票返回 null */
-  private auditRealmOf(view: ILoginIntentView | null): IWalnutAdminRealm | null {
-    return view?.approve?.realm ?? view?.attach?.realm ?? view?.targetRealm ?? null
   }
 
   /** claim 失败细分：过期 / 已消费（重放）/ 其余失败（与 QR exchange 同口径） */
@@ -1135,7 +1092,6 @@ export class LoginIntentDeviceService {
     state: ILoginIntentState | undefined,
     deviceId: string | null,
     clientType: IWalnutAdminClientType | null,
-    realm: IWalnutAdminRealm | null,
   ): void {
     const now = Date.now()
     const last = this.expireAuditAt.get(intentRef)
@@ -1157,14 +1113,12 @@ export class LoginIntentDeviceService {
       state: state ?? LoginIntentState.EXPIRED,
       deviceId,
       clientType,
-      realm,
     })
   }
 
   private toStateMachineConfirmer(confirmer: ILoginIntentDeviceConfirmer) {
     return {
       userId: confirmer.userId,
-      realm: confirmer.realm,
       deviceId: confirmer.deviceId,
       clientType: confirmer.clientType,
       sid: confirmer.sid,

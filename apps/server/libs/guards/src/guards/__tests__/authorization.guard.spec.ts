@@ -16,7 +16,7 @@ import { WALNUT_ADMIN_CONST_DECORATOR_VISITOR_DENY_KEY } from '../visitor.guard'
 /**
  * K5 · 全局 Authorization 的组合判定：
  * - `@Public` 跳过资源授权；
- * - 无资源元数据 → 不进入判定（缺准入元数据由 RealmGuard 40122 负责）；
+ * - 无资源元数据 → 不进入判定（缺准入元数据由 AdmissionGuard 40122 负责）；
  * - 角色门先于权限门（旧方法级 UseGuards 的装配顺序）；
  * - `@DynamicAuthorization` 跳过静态 PERMISSION，但不豁免角色；
  * - 端口 / memo 缺失时 fail-closed（40105 / 40106）。
@@ -34,6 +34,8 @@ function createProvider(
     roleMode?: string
     currentRoleName?: string
     permissions?: string[]
+    hasSuper?: boolean
+    readOnlyOnly?: boolean
   } = {},
 ): IProviderMock {
   const roleMode = options.roleMode ?? WalnutAdminConstRoleMode.COMBINE
@@ -48,7 +50,11 @@ function createProvider(
       effectiveRoleMode: roleMode,
       currentRole: null,
       currentRoleName,
-      realm: 'admin',
+      hasSuper: options.hasSuper ?? false,
+      readOnlyOnly: options.readOnlyOnly ?? false,
+      requiresMfa: false,
+      readOnlyRoleIds:
+        options.readOnlyOnly === true ? roleNames.map((_, index) => `r-${index}`) : [],
     })),
     getPermissions: vi.fn(async () => options.permissions ?? []),
     getDataScope: vi.fn(async () => ({ mode: 'ALL', deptIds: [] })),
@@ -89,7 +95,7 @@ const DYNAMIC = WalnutAdminConstDecoratorAuthMetadataKey.DYNAMIC_AUTHORIZATION
 const VISITOR_DENY = WALNUT_ADMIN_CONST_DECORATOR_VISITOR_DENY_KEY
 
 describe('authorization guard：无资源元数据 / Public 不进入判定', () => {
-  it('没有任何权限/角色元数据 → 放行且不读 provider（default-deny 归 RealmGuard）', async () => {
+  it('没有任何权限/角色元数据 → 放行且不读 provider（default-deny 归 AdmissionGuard）', async () => {
     const { guard, provider } = createGuard({})
 
     await expect(guard.canActivate(createContext())).resolves.toBe(true)
@@ -157,7 +163,7 @@ describe('authorization guard：Permission / Role 组合', () => {
     )
   })
 
-  it('@VisitorDeny + visitor-only：资源门前返回 40105（不回退成 40106）', async () => {
+  it('@VisitorDeny + readOnlyOnly：资源门前返回 40105（不回退成 40106）', async () => {
     const { guard } = createGuard(
       {
         [VISITOR_DENY]: true,
@@ -169,6 +175,7 @@ describe('authorization guard：Permission / Role 组合', () => {
         roleNames: [Role.VISITOR],
         currentRoleName: Role.VISITOR,
         permissions: ['system:device:list'],
+        readOnlyOnly: true,
       }),
     )
 
@@ -177,7 +184,7 @@ describe('authorization guard：Permission / Role 组合', () => {
     )
   })
 
-  it('@VisitorDeny + 非 visitor：继续走角色 / 权限判定', async () => {
+  it('@VisitorDeny + 非只读角色：继续走角色 / 权限判定', async () => {
     const { guard } = createGuard(
       { [VISITOR_DENY]: true, [ROLE]: Role.ROOT },
       createProvider({ roleNames: [Role.ADMIN] }),

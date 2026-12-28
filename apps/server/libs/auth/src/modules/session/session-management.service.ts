@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import { Injectable, Logger } from '@nestjs/common'
 import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
@@ -34,11 +34,10 @@ export class AuthSessionManagementService {
     private readonly userDeviceRepo: SysUserDeviceRepositoryService,
   ) {}
 
-  /** 当前用户的现役会话（按创建时间升序）；realm 由调用方从 AT 取 */
+  /** 当前用户的现役会话（按创建时间升序） */
   async listSessions(
     userId: string,
     filter: {
-      realm?: IWalnutAdminRealm
       clientType?: IWalnutAdminClientType
       deviceId?: string
       currentSid?: string
@@ -47,7 +46,6 @@ export class AuthSessionManagementService {
     const rows = await this.authRefreshRepo.findActiveByUserId(userId)
 
     const filtered = rows
-      .filter((row) => (filter.realm !== undefined ? row.realm === filter.realm : true))
       .filter((row) =>
         filter.clientType !== undefined ? row.clientType === filter.clientType : true,
       )
@@ -273,7 +271,6 @@ export class AuthSessionManagementService {
       deviceId: row.deviceId,
       deviceName: deviceMeta?.deviceName ?? null,
       clientType: row.clientType,
-      realm: row.realm,
       createdAt: row.createdAt,
       lastActiveAt: deviceMeta?.lastActiveAt ?? null,
       expiresAt: row.expiredAt,

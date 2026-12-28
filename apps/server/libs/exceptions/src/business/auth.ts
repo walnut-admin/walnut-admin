@@ -184,9 +184,9 @@ export class WalnutAdminExceptionAuthzVersionStale extends WalnutAdminExceptionU
 }
 
 /**
- * token 的 realm/clientType 与会话记录 / RT 行 / 端点声明不一致。
+ * token 的 clientType 与会话记录 / RT 行 / 端点声明不一致。
  *
- * 触发点：JwtAccessStrategy（AT 的 `realm`/`ct` vs 会话记录）、refresh 链
+ * 触发点：JwtAccessStrategy（AT 的 `ct` vs 会话记录）、refresh 链
  * （RT 行 `client_type` vs RT JWT `ct` / 请求声明）。K6 起身份一致性始终
  * enforce（不再有观察模式开关）。
  */
@@ -282,7 +282,7 @@ export class WalnutAdminExceptionSignVersionUnsupported extends WalnutAdminExcep
   }
 }
 
-// ─── 微信小程序（app realm）─────────────────────────────────────────────────────
+// ─── 微信小程序 ────────────────────────────────────────────────────────────────
 
 /**
  * 微信 code / 手机号 quick-verify code 无效、过期或已使用（errcode 40029 / 40163）。
@@ -334,31 +334,6 @@ export class WalnutAdminExceptionWechatBindTicketInvalid extends WalnutAdminExce
   constructor() {
     super({
       errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID,
-    })
-  }
-}
-
-/** 手机号属于 admin realm 用户：不做跨 realm 自动桥接（提示使用管理端 / 联系管理员） */
-export class WalnutAdminExceptionWechatRealmConflict extends WalnutAdminExceptionUnauthorized {
-  constructor() {
-    super({
-      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_REALM_CONFLICT,
-    })
-  }
-}
-
-/**
- * 登录标识（手机号 / 邮箱）属于另一个账号域（realm）。
- *
- * 触发点：OTP / 账号密码登录在**身份解析点**（自动注册之前）比较「用户行 realm ×
- * 入口声明 realm」，不一致即拒绝；发送端不泄露（恒 200 true），只有持有验证码 /
- * 口令的人才会看到本码。`meta` 不携带标识原文（响应会进客户端日志与截图）。
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §3.2
- */
-export class WalnutAdminExceptionIdentityRealmConflict extends WalnutAdminExceptionUnauthorized {
-  constructor() {
-    super({
-      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
     })
   }
 }

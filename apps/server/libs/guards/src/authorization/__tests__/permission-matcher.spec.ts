@@ -1,13 +1,11 @@
 import { Role } from '@walnut/contract'
 import {
-  isWalnutAdminRootActor as contractIsWalnutAdminRootActor,
   matchesWalnutAdminPermission as contractMatchesWalnutAdminPermission,
   matchesWalnutAdminPermissionList as contractMatchesWalnutAdminPermissionList,
   matchesWalnutAdminPermissionRequirement as contractMatchesWalnutAdminPermissionRequirement,
 } from '@walnut/contract/permission-match'
 import { describe, expect, it } from 'vitest'
 import {
-  isWalnutAdminRootActor,
   matchesWalnutAdminPermission,
   matchesWalnutAdminPermissionList,
   matchesWalnutAdminPermissionRequirement,
@@ -28,7 +26,6 @@ describe('permissionMatcher：contract re-export', () => {
     expect(matchesWalnutAdminPermissionRequirement).toBe(
       contractMatchesWalnutAdminPermissionRequirement,
     )
-    expect(isWalnutAdminRootActor).toBe(contractIsWalnutAdminRootActor)
   })
 
   it('授予侧通配与 `*` 仅 root 经本地路径成立', () => {

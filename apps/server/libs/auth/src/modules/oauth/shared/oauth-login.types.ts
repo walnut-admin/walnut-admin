@@ -29,6 +29,6 @@ export interface IWalnutAdminOAuthLoginResult {
   clientType: IWalnutAdminClientType
   authSessionKey: string
   sessionId: string
-  /** 解析后的账号 payload：controller 回填 `req.user` 供 AuthLog 审计记录 userId / userName / realm */
+  /** 解析后的账号 payload：controller 回填 `req.user` 供 AuthLog 审计记录 userId / userName / clientType */
   accessPayload: IWalnutAdminAccessTokenPayload
 }

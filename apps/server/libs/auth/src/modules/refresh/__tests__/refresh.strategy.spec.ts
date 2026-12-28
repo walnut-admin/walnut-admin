@@ -5,9 +5,9 @@ import { JwtRefreshTokenStrategy } from '../refresh.strategy'
 
 /**
  * 179346（去重）：RT JWT 只认行级标识 `sid` / `jti`。
- * 历史 RT（签发，payload 里带 `realm` / `ct`）必须继续可验签 —— 升级窗口里
+ * 历史 RT（签发，payload 里带 `ct`）必须继续可验签 —— 升级窗口里
  * 存量会话不能因为删 claim 而集体 40101。strategy.validate 只取 sid/jti，多余
- * claim 忽略；端与域以 `auth_refresh_token` 行为权威。
+ * claim 忽略；端以 `auth_refresh_token` 行为权威。
  *
  * 2A：验签从单 secret 换成 key ring 的 `secretOrKeyProvider`，按 header `kid` 选 key。
  */
@@ -37,25 +37,21 @@ function createStrategy(previousKeys?: string) {
 }
 
 describe('jwtRefreshTokenStrategy：旧 RT 多 claim 兼容', () => {
-  it('旧 RT（带 realm / ct）仍可验签，validate 只返回 sid / jti', async () => {
+  it('旧 RT（带 ct）仍可验签，validate 只返回 sid / jti', async () => {
     const legacyToken = await new JwtService({}).signAsync(
-      { jti: 'legacy-jti', sid: 'legacy-sid', realm: 'admin', ct: 'admin-web' },
+      { jti: 'legacy-jti', sid: 'legacy-sid', ct: 'admin-web' },
       { secret: REFRESH_SECRET, expiresIn: '1h' },
     )
 
     const payload = await new JwtService({}).verifyAsync<{
       jti: string
       sid: string
-      realm?: string
       ct?: string
     }>(legacyToken, { secret: REFRESH_SECRET, ignoreExpiration: true })
-
-    expect(payload.realm).toBe('admin')
     expect(payload.ct).toBe('admin-web')
 
     const validated = await createStrategy().validate(payload)
     expect(validated).toEqual({ sid: 'legacy-sid', jti: 'legacy-jti' })
-    expect(validated).not.toHaveProperty('realm')
     expect(validated).not.toHaveProperty('ct')
   })
 

@@ -2,7 +2,7 @@ import type { AppTechCacheService } from '@walnut-server/cache'
 import type { ILoginIntentRecord } from '../../login-intent.types'
 import { getWalnutAdminCacheKey } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
-import { ClientType, Realm } from '@walnut/contract'
+import { ClientType } from '@walnut/contract'
 import { LoginIntentTicketService } from '../../login-intent.ticket.service'
 import { hashLoginIntentHandle, LoginIntentKind } from '../../login-intent.types'
 import { FakeLoginIntentRedis } from './login-intent.fake-redis'
@@ -25,7 +25,6 @@ export const WEB_CONTEXT = {
 
 export const CONFIRMER = {
   userId: 'u_1',
-  realm: Realm.ADMIN,
   deviceId: 'd1_fedcba9876543210fedcba9876543210',
   clientType: ClientType.MOBILE_APP,
   sid: 'sid_1',
@@ -81,7 +80,6 @@ export async function createQr(
   options: {
     replace?: boolean
     webDeviceId?: string
-    targetRealm?: 'admin' | 'app' | null
   } = {},
 ) {
   const result = await service.create({
@@ -91,7 +89,6 @@ export async function createQr(
       deviceId: options.webDeviceId ?? WEB_CONTEXT.deviceId,
     },
     replace: options.replace,
-    targetRealm: options.targetRealm,
   })
   if (!result.ok) {
     throw new Error(`createQr failed: ${result.error.reason}`)
