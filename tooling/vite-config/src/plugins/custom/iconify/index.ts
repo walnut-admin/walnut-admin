@@ -16,6 +16,29 @@ import {
 } from './const.ts'
 import { handleDevelopmentMode, handleHotUpdate } from './dev.ts'
 
+/** 用 handler 认的同一组 ID 生成精确匹配的 filter，避免 filter 与守卫两处漂移。 */
+function exactIdFilter(ids: readonly string[]) {
+  const escaped = ids.map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  return new RegExp(`^(?:${escaped.join('|')})$`)
+}
+
+/**
+ * Rolldown/Vite hook filter：本插件只认三个 virtual:icon 模块
+ * （resolveId 收裸 ID，load 收带 `\0` 前缀的 resolved ID）。
+ * filter 在 Rust 侧先判，不匹配就不跨 FFI 进 JS；handler 内原有守卫保留，
+ * 让不支持 hook filter 的宿主仍走原逻辑。
+ */
+const VIRTUAL_MODULE_ID_FILTER = exactIdFilter([
+  VIRTUAL_MODULE_ICON_BUNDLE,
+  VIRTUAL_MODULE_ICON_LIST,
+  VIRTUAL_MODULE_ICON_SET,
+])
+const RESOLVED_VIRTUAL_MODULE_ID_FILTER = exactIdFilter([
+  RESOLVED_VIRTUAL_MODULE_ICON_BUNDLE,
+  RESOLVED_VIRTUAL_MODULE_ICON_LIST,
+  RESOLVED_VIRTUAL_MODULE_ICON_SET,
+])
+
 /**
  * Create icon processing plugin
  * @param {IconifyPluginOptions} [options] - Plugin configuration options
@@ -43,30 +66,36 @@ export function IconifyPlugin(options?: IconifyPluginOptions): Plugin {
       pluginConfig = resolvedConfig
     },
 
-    // Resolve virtual module ID
-    resolveId(id) {
-      if (id === VIRTUAL_MODULE_ICON_LIST) {
-        return RESOLVED_VIRTUAL_MODULE_ICON_LIST
-      }
-      if (id === VIRTUAL_MODULE_ICON_SET) {
-        return RESOLVED_VIRTUAL_MODULE_ICON_SET
-      }
-      if (id === VIRTUAL_MODULE_ICON_BUNDLE) {
-        return RESOLVED_VIRTUAL_MODULE_ICON_BUNDLE
-      }
+    // Resolve virtual module ID（filter 让非虚拟说明符不进入 JS；守卫保留）
+    resolveId: {
+      filter: { id: VIRTUAL_MODULE_ID_FILTER },
+      handler(id) {
+        if (id === VIRTUAL_MODULE_ICON_LIST) {
+          return RESOLVED_VIRTUAL_MODULE_ICON_LIST
+        }
+        if (id === VIRTUAL_MODULE_ICON_SET) {
+          return RESOLVED_VIRTUAL_MODULE_ICON_SET
+        }
+        if (id === VIRTUAL_MODULE_ICON_BUNDLE) {
+          return RESOLVED_VIRTUAL_MODULE_ICON_BUNDLE
+        }
+      },
     },
 
-    // Load virtual module content
-    async load(id) {
-      if (id === RESOLVED_VIRTUAL_MODULE_ICON_BUNDLE) {
-        return iconBundleCodeMap.get('default')
-      }
-      if (id === RESOLVED_VIRTUAL_MODULE_ICON_LIST) {
-        return iconListCodeMap.get('default')
-      }
-      if (id === RESOLVED_VIRTUAL_MODULE_ICON_SET) {
-        return `export default ${JSON.stringify(setsCopy)};`
-      }
+    // Load virtual module content（filter 只放行三个 resolved 虚拟 ID；守卫保留）
+    load: {
+      filter: { id: RESOLVED_VIRTUAL_MODULE_ID_FILTER },
+      async handler(id) {
+        if (id === RESOLVED_VIRTUAL_MODULE_ICON_BUNDLE) {
+          return iconBundleCodeMap.get('default')
+        }
+        if (id === RESOLVED_VIRTUAL_MODULE_ICON_LIST) {
+          return iconListCodeMap.get('default')
+        }
+        if (id === RESOLVED_VIRTUAL_MODULE_ICON_SET) {
+          return `export default ${JSON.stringify(setsCopy)};`
+        }
+      },
     },
 
     // Handle HMR
