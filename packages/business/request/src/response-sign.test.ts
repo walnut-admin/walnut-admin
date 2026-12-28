@@ -26,9 +26,10 @@ import {
 } from './response-sign'
 
 /**
- * 高价值响应签名客户端纯函数（**v3-only**）：
+ * 响应签名客户端纯函数（**v3-only**）：
  * resp-v3 canonical / kResp / kRespDevice 派生（与 server 独立 crypto 对拍）/ 验签成功 / 篡改 body、
- * method、path、nonce、status / 错 kid / epoch 窗 / 缺头 fail-closed / 普通端点不要求 / 原始文本捕获。
+ * method、path、nonce、status / 错 kid / epoch 窗 / 已签名会话全路径缺头 fail-closed / 设备层域隔离 /
+ * 原始文本捕获。
  * v2 信封、v2 raw、off|prefer|required 模式与版本协商全部删除：收到 v2 头是 `malformed` fail-closed。
  */
 
@@ -312,77 +313,78 @@ describe('verifyResponseSignature（v3-only）：成功与各类篡改均 fail-c
   })
 })
 
-describe('verifyResponseSignature：白名单 / 缺头语义（v3-only；不误伤普通端点）', () => {
-  it('白名单 + v3 会话请求缺头 → missing（fail-closed）', () => {
+describe('verifyResponseSignature：缺头语义按请求签名，不按路径', () => {
+  it.each([
+    '/auth/keys',
+    '/system/user/list',
+    '/system/user/me/profile',
+    '/auth/permissions',
+    '/app/monitor/server/cpu',
+  ])('已签名 v3 会话请求 %s 缺头 → missing（fail-closed）', (path) => {
     expect(
-      verifyResponseSignature({ ...BASE_INPUT, responseSignHeader: undefined }, CREDS, NOW_OPT),
+      verifyResponseSignature(
+        { ...BASE_INPUT, path, responseSignHeader: undefined },
+        CREDS,
+        NOW_OPT,
+      ),
     ).toMatchObject({ verified: false, failure: 'missing' })
     // 未带 requestSignV3 但 factor=session-key 同样 fail-closed
     expect(
       verifyResponseSignature(
-        { ...BASE_INPUT, requestSignV3: false, responseSignHeader: undefined },
+        {
+          ...BASE_INPUT,
+          path,
+          requestSignV3: false,
+          requestSignFactor: 'session-key',
+          responseSignHeader: undefined,
+        },
         CREDS,
         NOW_OPT,
       ),
     ).toMatchObject({ verified: false, failure: 'missing' })
   })
 
-  it('白名单但非 v3 会话请求（v3-pre / sign-free / 未签）缺头 → 放行（可选设备层由 policy 决定）', () => {
-    expect(
-      verifyResponseSignature(
-        {
-          ...BASE_INPUT,
-          requestSignV3: false,
-          requestSignFactor: 'single-factor',
-          responseSignHeader: undefined,
-        },
-        CREDS,
-        NOW_OPT,
-      ),
-    ).toEqual({ verified: false, failure: null })
-    expect(
-      verifyResponseSignature(
-        {
-          ...BASE_INPUT,
-          requestSignV3: false,
-          requestSignFactor: 'none',
-          responseSignHeader: undefined,
-        },
-        CREDS,
-        NOW_OPT,
-      ),
-    ).toEqual({ verified: false, failure: null })
-  })
+  it.each(['single-factor', 'none'] as const)(
+    '非 v3 会话请求（factor=%s）任意路径缺头 → 放行，不因路径强制',
+    (factor) => {
+      for (const path of ['/auth/keys', '/auth/refresh', '/system/user/list']) {
+        expect(
+          verifyResponseSignature(
+            {
+              ...BASE_INPUT,
+              path,
+              requestSignV3: false,
+              requestSignFactor: factor,
+              responseSignHeader: undefined,
+            },
+            CREDS,
+            { ...NOW_OPT, deviceKey: AES_KEY },
+          ),
+        ).toEqual({ verified: false, failure: null })
+      }
+    },
+  )
 
-  it('非白名单请求缺头 → 跳过；非白名单端点带头仍严格验签（防扩展白名单后被剥离）', () => {
-    const plain = { ...BASE_INPUT, path: '/system/user/list' }
-    expect(
-      verifyResponseSignature({ ...plain, responseSignHeader: undefined }, CREDS, NOW_OPT),
-    ).toEqual({
-      verified: false,
-      failure: null,
-    })
-    const header = serverSign({
-      bodyText: BODY_TEXT,
-      nonce: NONCE,
-      status: 200,
-      path: '/system/user/list',
-    })
-    expect(
-      verifyResponseSignature({ ...plain, responseSignHeader: header }, CREDS, NOW_OPT),
-    ).toEqual({
-      verified: true,
-      failure: null,
-    })
-    const bad = serverSign({
-      bodyText: `${BODY_TEXT} `,
-      nonce: NONCE,
-      status: 200,
-      path: '/system/user/list',
-    })
-    expect(
-      verifyResponseSignature({ ...plain, responseSignHeader: bad }, CREDS, NOW_OPT),
-    ).toMatchObject({ verified: false, failure: 'bad-signature' })
+  it('任意路径已签名会话响应带头仍严格验签；篡改 body 仍 bad-signature', () => {
+    for (const path of ['/system/user/list', '/auth/permissions']) {
+      const header = serverSign({ bodyText: BODY_TEXT, nonce: NONCE, status: 200, path })
+      expect(
+        verifyResponseSignature(
+          { ...BASE_INPUT, path, responseSignHeader: header },
+          CREDS,
+          NOW_OPT,
+        ),
+      ).toEqual({ verified: true, failure: null })
+      const bad = serverSign({
+        bodyText: `${BODY_TEXT} `,
+        nonce: NONCE,
+        status: 200,
+        path,
+      })
+      expect(
+        verifyResponseSignature({ ...BASE_INPUT, path, responseSignHeader: bad }, CREDS, NOW_OPT),
+      ).toMatchObject({ verified: false, failure: 'bad-signature' })
+    }
   })
 
   it('v3 请求响应 kid 由 X-Timestamp 推导（e<epoch>）：合法通过 / 错 kid fail-closed', () => {
@@ -404,7 +406,7 @@ describe('verifyResponseSignature：白名单 / 缺头语义（v3-only；不误�
   })
 })
 
-describe('r4 kRespDevice：匿名 / sign-free 设备绑定验签', () => {
+describe('kRespDevice：无会话/设备层验签与域隔离', () => {
   it('匿名 v3-pre（single-factor）v3 响应：只用 deviceKey 验签通过；缺 deviceKey → credentials-unavailable；kResp 验不过', () => {
     const header = serverSign({
       bodyText: BODY_TEXT,
@@ -439,7 +441,7 @@ describe('r4 kRespDevice：匿名 / sign-free 设备绑定验签', () => {
     })
   })
 
-  it('sign-free（设备白名单路径）v3 响应：始终 kRespDevice（即使请求带了 X-Sign / 有 sessionKey）', () => {
+  it('密钥域由本次实际签名决定，不因 refresh 等路径强制切换：会话请求只验 kResp，设备签名被拒', () => {
     const header = serverSign({
       bodyText: BODY_TEXT,
       nonce: NONCE,
@@ -458,15 +460,69 @@ describe('r4 kRespDevice：匿名 / sign-free 设备绑定验签', () => {
       requestSignFactor: 'session-key' as const,
       responseSignHeader: header,
     }
-    expect(verifyResponseSignature(input, CREDS, { ...NOW_OPT, deviceKey: AES_KEY })).toEqual({
-      verified: true,
-      failure: null,
-    })
-    // 无 deviceKey 时即使有 sessionKey 也不按 kResp 验（域分离 → fail-closed）
-    expect(verifyResponseSignature(input, CREDS, NOW_OPT)).toMatchObject({
+    expect(verifyResponseSignature(input, CREDS, { ...NOW_OPT, deviceKey: AES_KEY })).toMatchObject(
+      {
+        verified: false,
+        failure: 'bad-signature',
+      },
+    )
+    // 只有设备 key、没有会话材料时也不能把会话请求降级到设备域。
+    expect(verifyResponseSignature(input, null, { ...NOW_OPT, deviceKey: AES_KEY })).toMatchObject({
       verified: false,
       failure: 'credentials-unavailable',
     })
+  })
+
+  it('无会话签名（none）只验 kRespDevice，不因持 sessionKey 而接受 kResp 签名', () => {
+    const input = {
+      ...BASE_INPUT,
+      method: 'POST',
+      path: '/auth/refresh',
+      requestSignV3: false,
+      requestSignFactor: 'none' as const,
+    }
+    const sessionHeader = serverSign({
+      bodyText: BODY_TEXT,
+      nonce: NONCE,
+      status: 200,
+      method: 'POST',
+      path: '/auth/refresh',
+    })
+    expect(
+      verifyResponseSignature({ ...input, responseSignHeader: sessionHeader }, CREDS, {
+        ...NOW_OPT,
+        deviceKey: AES_KEY,
+      }),
+    ).toMatchObject({ verified: false, failure: 'bad-signature' })
+    // 仅持 session 凭据、无设备 key：不能回退到 kResp，直接报凭据不可用。
+    expect(
+      verifyResponseSignature({ ...input, responseSignHeader: sessionHeader }, CREDS, NOW_OPT),
+    ).toMatchObject({ verified: false, failure: 'credentials-unavailable' })
+  })
+
+  it('路径不参与密钥域选择：同一 none 请求可验设备签名，non-session 路径同样工作', () => {
+    for (const path of ['/system/user/list', '/auth/otp/verify']) {
+      const header = serverSign({
+        bodyText: BODY_TEXT,
+        nonce: NONCE,
+        status: 200,
+        path,
+        deviceAesKey: AES_KEY,
+      })
+      expect(
+        verifyResponseSignature(
+          {
+            ...BASE_INPUT,
+            path,
+            requestSignV3: false,
+            requestSignFactor: 'none',
+            responseSignHeader: header,
+          },
+          CREDS,
+          { ...NOW_OPT, deviceKey: AES_KEY },
+        ),
+      ).toEqual({ verified: true, failure: null })
+    }
   })
 
   it('createResponseSignVerifier：getDeviceKey 透传（匿名登录响应 v3 设备签）；缺凭据 fail-closed', async () => {

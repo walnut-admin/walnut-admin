@@ -34,7 +34,6 @@ function createFakeSession(init: { token?: string; version?: number } = {}) {
           : {
               userName: 'u',
               userId: '1',
-              realm: null,
               clientType: 'admin-web',
               sid: null,
               mfaVerified: true,

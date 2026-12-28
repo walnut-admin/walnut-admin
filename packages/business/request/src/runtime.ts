@@ -444,8 +444,9 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
       let rawEnvelopeMessage: string | undefined
 
       /**
-       * 响应签校验：`success` 在成功信封解包后、字段解密前；`error` 仅带头才验（缺头放行原错误流程）。
-       * 失败 → 40099 + kind `response-signature`：不 refresh / 不重签 / 不清态 / 不重试。
+       * 响应签校验：`success` 在成功信封解包后、字段解密前（已签名 v3 会话请求必验，不看路径）；
+       * `error` 仅带头才验（缺头放行原错误流程）。失败 → 40099 + kind `response-signature`：
+       * 不 refresh / 不重签 / 不清态 / 不重试。
        */
       const verifyResponseSign = async (
         scope: 'success' | 'error',
@@ -487,6 +488,31 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
                 : { type: 'response-sign', phase: 'verified', method, path },
             )
           }
+          return null
+        }
+
+        // 非已签名 v3 请求的响应签材料缺失（原生端登出后清掉内存 aesKey，登录页探测
+        // capabilities 时服务端仍以 kRespDevice 签响应）：按客观例外回退原流程
+        // （ADR 0061「材料缺失为客观例外」）；已签名 v3 会话请求缺材料仍严格 fail-closed。
+        if (outcome.failure === 'credentials-unavailable' && response.requestSignV3 !== true) {
+          telemetry(
+            scope === 'error'
+              ? {
+                  type: 'response-sign',
+                  phase: 'skipped',
+                  reason: outcome.failure,
+                  scope: 'error',
+                  method,
+                  path,
+                }
+              : {
+                  type: 'response-sign',
+                  phase: 'skipped',
+                  reason: outcome.failure,
+                  method,
+                  path,
+                },
+          )
           return null
         }
 

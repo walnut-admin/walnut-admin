@@ -223,7 +223,7 @@ describe('canonical code policy', () => {
 
   it('contract 的每个码都在 DEFAULT_CODE_POLICY 显式登记（exhaustive；禁止落到默认 business 无人管）', () => {
     const contractCodes: number[] = Object.values(Code)
-    expect(contractCodes.length).toBe(90)
+    expect(contractCodes.length).toBe(88)
     const missing = contractCodes.filter((code) => DEFAULT_CODE_POLICY[code] === undefined)
     expect(missing).toEqual([])
     const unknownKeys = Object.keys(DEFAULT_CODE_POLICY)

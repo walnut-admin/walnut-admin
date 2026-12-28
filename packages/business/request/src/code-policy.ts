@@ -181,9 +181,6 @@ export const DEFAULT_CODE_POLICY: Readonly<Record<number, PolicySeed>> = {
   [Code.UNAUTHORIZED_WECHAT_BINDING_CONFLICT]: business(),
   [Code.UNAUTHORIZED_WECHAT_PHONE_REQUIRED]: business(),
   [Code.UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID]: business(),
-  [Code.UNAUTHORIZED_WECHAT_REALM_CONFLICT]: business(),
-  [Code.UNAUTHORIZED_IDENTITY_REALM_CONFLICT]: business(),
-
   // ---- capability / captcha / step-up ----
   [Code.UNAUTHORIZED_BOT_VERIFY_FAILED]: {
     class: 'captcha',
