@@ -71,13 +71,13 @@ flowchart TB
 
 ## 门禁触发（速览）
 
-| 触发                       | 内容                                                                                                                                                                                                | 细节                                                                              |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| pre-commit                 | lint-staged：oxlint / eslint / oxfmt                                                                                                                                                                | [一推一测试](/content/testing/one-push-one-test)                                  |
-| pre-push（本地）           | `pnpm prepush`：boundaries / lint / types / turbo test / contract / docs / 安全门禁                                                                                                                 | 同上；不跑 E2E / DB 集成                                                          |
-| PR CI                      | `quality`（affected lint/types/test）、`openapi`、`miniapp-runtime`、`build`、`e2e-affected`（非阻塞计划摘要）；**不含** DB-backed 集成与全链路 E2E                                                 | 同上；fork PR 无 secret 时显式 notice 跳过需 secret 的段                          |
-| 本地按需（不进 GitHub CI） | `pnpm -C apps/server test:security` / `test:integration` / `test:server:e2e*`；`pnpm walnut e2e --project=<profile>`（Web E2E 矩阵：`smoke` / `risk` / `network` / `pages` / `journey` + `mobile`） | [E2E 与全量集成测试（本地运行）](/content/infrastructure/ci/e2e)                  |
-| release / 发版前           | 质量门禁 + 真机 checklist + 证据索引                                                                                                                                                                | [真机验证](/content/testing/real-device)、[证据与视频](/content/testing/evidence) |
+| 触发                       | 内容                                                                                                                                                                                                | 细节                                                                                                            |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| pre-commit                 | lint-staged：oxlint / eslint / oxfmt                                                                                                                                                                | [一推一测试](/content/testing/one-push-one-test)                                                                |
+| pre-push（本地）           | `pnpm prepush`：boundaries / lint / types / turbo test / contract / docs / 安全门禁                                                                                                                 | 同上；不跑 E2E / DB 集成                                                                                        |
+| PR CI                      | `quality`（affected lint/types/test）、`openapi`、`miniapp-runtime`、`build`、`e2e-affected`（非阻塞计划摘要）；**不含** DB-backed 集成与全链路 E2E                                                 | 同上；`openapi` / `quality` / `miniapp-runtime` 无 secret 依赖，`build` 的 admin 段无 secret 时显式 notice 跳过 |
+| 本地按需（不进 GitHub CI） | `pnpm -C apps/server test:security` / `test:integration` / `test:server:e2e*`；`pnpm walnut e2e --project=<profile>`（Web E2E 矩阵：`smoke` / `risk` / `network` / `pages` / `journey` + `mobile`） | [E2E 与全量集成测试（本地运行）](/content/infrastructure/ci/e2e)                                                |
+| release / 发版前           | 质量门禁 + 真机 checklist + 证据索引                                                                                                                                                                | [真机验证](/content/testing/real-device)、[证据与视频](/content/testing/evidence)                               |
 
 `ci.yml` 只在 `push main` 与 `pull_request` 触发：feature 分支裸 push 只跑本地 pre-push，不跑 CI。
 
@@ -102,7 +102,7 @@ flowchart TB
 
 - **已进 PR**：各端单测 / 组件（affected）、miniapp `test:runtime`、OpenAPI / 契约与构建（受 secret 保护的 admin 段除外）。
 - **只在本地按需 / 手工**：server `test:security`、`test:integration`、`test:server:e2e*`；Web E2E（含 `mobile` project）；miniapp `test:weapp`（需 DevTools）；mobile AVD tracked runner（`test:e2e:android:flow`）；Desktop Electron smoke。
-- **本地读数（证据在 gitignored `verification-artifacts/`，较早期快照）**：全量 `test:integration` 165/165 files、1445 passed / 1 skipped、约 18m21s；mobile AVD tracked runner 6/6（真 AVD + 3002 APK）。**当前提交上 DB-backed 全套尚未全绿**（统一模型改造后部分 spec 仍停留在早期语义，待本地修复）；不能把旧读数当作当前提交的通过证据。
+- **本地读数（证据在 gitignored `verification-artifacts/` 与 PR 说明）**：`test:security` 固定清单 132/132 files、1210 passed，约 14m52s；全量 `test:integration` 166/166 files、1420 passed / 1 skipped，约 19m31s；mobile AVD tracked runner 6/6（真 AVD + 3002 APK）。DB-backed 套件在本地完整跑通，合并前按改动面补跑并在 PR 说明附命令与结果。
 - **尚未纳入常规门禁**：`test:weapp` 全量成功路径在当前提交上仍未见新读数（当前只见 strict 负对照）；miniapp DevTools 自托管 job 未落地。
 - **未验**：真微信客户端、Android 真机、iOS、Windows 安装版的实际发版验证；低版本基础库。
 - **文档里的数字**：`--list` / 运行日志才是计数真源；本页不写易腐的用例数。

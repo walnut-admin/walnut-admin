@@ -10,7 +10,7 @@ owner: docs
 
 ## 一屏结论
 
-- **提交与 PR 做质量门、测试与产物校验，不构建也不推送容器镜像**：`push main` 与 `pull_request` 触发 `ci.yml` 等合并前检查。PR CI 只跑静态门禁、单测、构建与契约 / 生成物漂移；需要真实后端 / 测试数据库 / 子进程 / 浏览器的集成测试与全链路 E2E **不进 GitHub Actions**，在本地按需运行（见 [E2E 与全量集成测试（本地运行）](/content/infrastructure/ci/e2e)）。
+- **提交与 PR 做质量门、测试与产物校验，不构建也不推送容器镜像**：`push main` 与 `pull_request` 触发 `ci.yml` 等合并前检查。PR CI 只跑静态门禁、单测、构建与契约 / 生成物漂移，不声明 service、不连 PG / Redis、不跑迁移；需要真实后端 / 测试数据库 / 子进程 / 浏览器的集成测试与全链路 E2E **不进 GitHub Actions**，在本地按需运行（见 [E2E 与全量集成测试（本地运行）](/content/infrastructure/ci/e2e)）。
 - **tag 是构建与交付的锚点**：推送 `v*.*.*` tag（或手动 dispatch 到发布 tag）触发 `release.yml`：先由 `guard` 校验 ref 类型、`vX.Y.Z` 形态与 fixed 组版本，再让整仓 lint / types / test 等发版质量复核与镜像构建并行，随后创建 GitHub Release，再调用 `deploy.yml` 自动部署。
 - **部署只消费已发布产物**：`deploy.yml` 先校验镜像存在、下载发布记录里的 `digests.json` 与 seed 资产，并在改动生产前核对 registry digest；随后同步配置、迁移、注入参考数据、校验登录 readiness、执行 post-verify。`workflow_dispatch` 用于回滚或重发。
 - **周期与手动任务负责长尾**：weekly `osv-scanner.yml` 做跨源漏洞扫描；`warm-registry-base.yml`、`db-export.yml`、`diagnose-server.yml` 只在手动触发时运行。全链路 E2E 与全量集成测试只在本地跑，不再有 GitHub workflow。
@@ -18,18 +18,18 @@ owner: docs
 
 ## 分类地图
 
-| 类别       | Workflow                                                                | 负责什么                                                                                                                                              |
-| ---------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 合并前门禁 | [ci.yml](/content/infrastructure/ci/ci)                                 | 质量门、miniapp runtime、server 与共享包构建、admin 构建与产物校验、OpenAPI 契约与迁移 / worker 冒烟；PR 上附非阻塞 E2E affected 提示                 |
-| 合并前门禁 | [workflow-lint.yml](/content/infrastructure/ci/workflow-lint)           | actionlint（钉版 + checksum）校验 workflow 与本地 composite action；`lint:workflows-shell` 对 workflow 的 `run` / `script` 块逐块做 `bash -n`         |
-| 合并前门禁 | [dependency-review.yml](/content/infrastructure/ci/dependency-review)   | PR 依赖增量的 GitHub 原生审查信号，`fail-on-severity: high`                                                                                           |
-| 周期安全   | [osv-scanner.yml](/content/infrastructure/ci/osv-scanner)               | 每周用 OSV.dev 数据源扫描根锁，未忽略漏洞判红；不跑 PR                                                                                                |
-| 本地重链路 | [e2e.md](/content/infrastructure/ci/e2e)                                | 全链路 Web E2E（smoke / risk / network / pages / journey / mobile）与全量 API / 集成 spec：本地按需运行，不进 GitHub Actions                          |
-| 发布交付   | [release.yml](/content/infrastructure/ci/release)                       | tag 类型 / 版本校验（`guard`）、发版质量复核（`verify`）、镜像构建推送（`images`）、GitHub Release、桌面安装器与 Android debug APK 资产、自动部署调用 |
-| 发布交付   | [deploy.yml](/content/infrastructure/ci/deploy)                         | 被 release 复用或手动触发的纯部署：预检、同步配置、迁移、seed / demo-to-prod、readiness、post-verify                                                  |
-| 镜像运维   | [warm-registry-base.yml](/content/infrastructure/ci/warm-registry-base) | 换基础镜像时在生产服务器侧预拉并 retag / push 到 backend 仓库（仅 backend；`target_tag` 限 `base-` 命名空间），预置 base layer blob                   |
-| 运维数据   | [db-export.yml](/content/infrastructure/ci/db-export)                   | 从生产 backend 容器导出 PG 快照为短期 artifact，用于回灌仓库 seed 后提 PR                                                                             |
-| 线上诊断   | [diagnose-server.yml](/content/infrastructure/ci/diagnose-server)       | 只读 SSH 采集容器 / 镜像 / 日志 / PostgreSQL 表与角色 / 磁盘证据                                                                                      |
+| 类别       | Workflow                                                                | 负责什么                                                                                                                                               |
+| ---------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 合并前门禁 | [ci.yml](/content/infrastructure/ci/ci)                                 | 质量门、miniapp runtime、server 与共享包构建、admin 构建与产物校验、OpenAPI schema 漂移与契约工具链（无 DB / 无密钥）；PR 上附非阻塞 E2E affected 提示 |
+| 合并前门禁 | [workflow-lint.yml](/content/infrastructure/ci/workflow-lint)           | actionlint（钉版 + checksum）校验 workflow 与本地 composite action；`lint:workflows-shell` 对 workflow 的 `run` / `script` 块逐块做 `bash -n`          |
+| 合并前门禁 | [dependency-review.yml](/content/infrastructure/ci/dependency-review)   | PR 依赖增量的 GitHub 原生审查信号，`fail-on-severity: high`                                                                                            |
+| 周期安全   | [osv-scanner.yml](/content/infrastructure/ci/osv-scanner)               | 每周用 OSV.dev 数据源扫描根锁，未忽略漏洞判红；不跑 PR                                                                                                 |
+| 本地重链路 | [e2e.md](/content/infrastructure/ci/e2e)                                | 全链路 Web E2E（smoke / risk / network / pages / journey / mobile）与全量 API / 集成 spec：本地按需运行，不进 GitHub Actions                           |
+| 发布交付   | [release.yml](/content/infrastructure/ci/release)                       | tag 类型 / 版本校验（`guard`）、发版质量复核（`verify`）、镜像构建推送（`images`）、GitHub Release、桌面安装器与 Android debug APK 资产、自动部署调用  |
+| 发布交付   | [deploy.yml](/content/infrastructure/ci/deploy)                         | 被 release 复用或手动触发的纯部署：预检、同步配置、迁移、seed / demo-to-prod、readiness、post-verify                                                   |
+| 镜像运维   | [warm-registry-base.yml](/content/infrastructure/ci/warm-registry-base) | 换基础镜像时在生产服务器侧预拉并 retag / push 到 backend 仓库（仅 backend；`target_tag` 限 `base-` 命名空间），预置 base layer blob                    |
+| 运维数据   | [db-export.yml](/content/infrastructure/ci/db-export)                   | 从生产 backend 容器导出 PG 快照为短期 artifact，用于回灌仓库 seed 后提 PR                                                                              |
+| 线上诊断   | [diagnose-server.yml](/content/infrastructure/ci/diagnose-server)       | 只读 SSH 采集容器 / 镜像 / 日志 / PostgreSQL 表与角色 / 磁盘证据                                                                                       |
 
 ## 触发矩阵
 
@@ -58,7 +58,7 @@ owner: docs
 
 ```mermaid
 flowchart TB
-  PR["PR / push main"] --> CI["ci.yml：质量、构建、契约、worker 冒烟、miniapp runtime"]
+  PR["PR / push main"] --> CI["ci.yml：质量、构建、契约、miniapp runtime（不连 DB）"]
   PR --> WL["workflow-lint.yml：.github/** 或校验器 / 依赖清单变更时校验 workflow 与 shell 块"]
   PR --> DR["dependency-review.yml：PR 依赖增量"]
   TAG["push tag v*.*.* 或 dispatch 到发布 tag"] --> REL["release.yml：guard 校验 tag 与版本 → verify 与 images 并行 → GitHub Release → desktop / android"]
@@ -109,12 +109,12 @@ flowchart TB
 
 | Secret                                                               | 用途                                                       | 消费方                                                                         |
 | -------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `ENV_KEYS`                                                           | `.env.keys` 全文，换取解密后的 env-local                   | `ci.yml`（`build` / `openapi`）、`release.yml`、`deploy.yml`                   |
+| `ENV_KEYS`                                                           | `.env.keys` 全文，换取解密后的 env-local                   | `ci.yml`（`build`）、`release.yml`、`deploy.yml`                               |
 | `TCR_USERNAME` / `TCR_PASSWORD`                                      | 腾讯云 TCR 登录、镜像推送与存在性 / digest 校验            | `release.yml`、`deploy.yml`、`warm-registry-base.yml`                          |
 | `PROD_SERVER_HOST` / `PROD_SERVER_USERNAME` / `PROD_SERVER_PASSWORD` | 生产服务器 SSH / SCP                                       | `deploy.yml`、`warm-registry-base.yml`、`db-export.yml`、`diagnose-server.yml` |
 | `GITHUB_TOKEN`                                                       | 读写 GitHub Release 资产，权限受 job 的 `permissions` 约束 | `release.yml`、`deploy.yml`                                                    |
 
-- **Fork PR 没有 `ENV_KEYS`**：`ci.yml` 的 `build` 仍构建 server，但跳过 admin 构建 / 产物冒烟 / 产物去密并留 notice；`openapi` 仍跑不需要密钥的 schema 段与契约工具链。`release.yml`、`deploy.yml` 属于受信链路：需要密钥的 job 缺 `ENV_KEYS` 直接失败，不伪造绿灯。
+- **Fork PR 没有 `ENV_KEYS`**：`ci.yml` 的 `build` 仍构建 server，但跳过 admin 构建 / 产物冒烟 / 产物去密并留 notice；`openapi`、`quality`、`miniapp-runtime` 不依赖密钥或数据库，照常执行全部检查。`release.yml`、`deploy.yml` 属于受信链路：需要密钥的 job 缺 `ENV_KEYS` 直接失败，不伪造绿灯。
 
 ### 输入与豁免：手动输入视为不可信
 

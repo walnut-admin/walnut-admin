@@ -83,15 +83,15 @@ pnpm walnut encrypt-env   # 修改 env-local/ 后重新加密（每次全量重�
 CI（`.github/workflows/ci.yml`）复用同一套加解密流程：
 
 1. 仓库 Settings → Secrets and variables → Actions 新增 **`ENV_KEYS`**，内容即本地 `.env.keys` 文件**全文**（多行，含各环境密钥行）。旧文档里的 `DOTENVX_KEYS_FILE` 已废弃；
-2. 需要它的 job 先把 secret 绑到 **job 级 `env`**（变量名 `DOTENVX_KEYS`，值取 `secrets.ENV_KEYS`），再用 `env.DOTENVX_KEYS != ''` 判断是否执行 —— ⚠️ `secrets` 上下文不允许出现在 step/job 的 `if` 里，否则整个 workflow 被判 `Invalid workflow file`（启动即失败、0 个 job）。写法示例见 [CI/CD 与容器构建](./ci-cd.md) 的硬约束 §1；
+2. 使用它的 job（`ci.yml` 的 `build`、`release.yml` 的 `images` / `desktop`、`deploy.yml`）先把 secret 绑到 **job 级 `env`**（变量名 `DOTENVX_KEYS`，值取 `secrets.ENV_KEYS`），再用 `env.DOTENVX_KEYS != ''` 判断是否执行 —— ⚠️ `secrets` 上下文不允许出现在 step/job 的 `if` 里，否则整个 workflow 被判 `Invalid workflow file`（启动即失败、0 个 job）。写法示例见 [CI/CD 与容器构建](./ci-cd.md) 的硬约束 §1；`ci.yml` 的 `openapi` job 不绑定 secret，只跑不需要数据库 / env 的 schema 漂移与契约检查。
 3. 命中后走 composite action `.github/actions/decrypt-env`（ci / release / deploy 三处共用）：写入 `.env.keys` → `pnpm setup-env` 解密 → 立即 `rm .env.keys`；
 4. 未配置 secret 时 admin 构建步骤自动跳过（server 构建无需 env，编译期不加载）。
 
 `.env.keys` 本身仍 gitignore、经 1Password 团队共享——secret 与本地文件是同一份内容，轮换密钥后需同步更新。
 
-### 6. E2E 与全量集成的 env 绑定（本地运行，不进 GitHub Actions）
+### 6. 重链路的 env 绑定（本地运行，不进 GitHub Actions）
 
-GitHub Actions 不再运行全链路 E2E 与全量 `test:integration`（nightly workflow 与 `ci.yml` 的 DB-backed job 不在 CI 中），因此没有 workflow 侧的 env 绑定。本地按需跑 E2E 前先 `pnpm setup-env` 得到 `env-local`：admin 的 stage 构建要 `VITE_*`（zod fail-fast），后端 stage 要根密钥（OPAQUE / cookie / JWT）；硬约束与写法见上面 §5.2（`secrets` 不写进 `if`、解密后立即 `rm .env.keys`）。
+GitHub Actions 不运行全链路 E2E、全量 `test:integration`、迁移与 worker 冒烟（nightly workflow 与 `ci.yml` 的 DB-backed job 不在 CI 中；`openapi` job 只跑不需要数据库 / env 的 schema 漂移与契约检查），因此没有 workflow 侧的 env 绑定。本地按需跑 E2E、集成套件或 `pnpm walnut ci:local` 的 `migration-run` / `worker-smoke` 前先 `pnpm setup-env` 得到 `env-local`：admin 的 stage 构建要 `VITE_*`（zod fail-fast），后端 stage 要根密钥（OPAQUE / cookie / JWT）；硬约束与写法见上面 §5.2（`secrets` 不写进 `if`、解密后立即 `rm .env.keys`）。
 
 它另有一套**不是 secret** 的固定明文：独立数据栈的端口 / 库名 / 凭据（5433 / 6380；库名默认 `walnut_e2e`，`E2E_STACK_PROFILE=<profile>`（`smoke` / `risk` / `network` / `pages` / `journey`）时为 `walnut_e2e_<profile>`），真源是 `apps/e2e/scripts/stack-profiles.ts`（profile 表）与 `apps/e2e/scripts/env.ts`（派生常量），本地 compose 照它对齐。基线 sealed once / restore 口径与切回见 [E2E 优化计划](../plans/e2e-optimization-plan.md) 的 P1-1 / P1-6 与 [E2E 测试](/content/testing/e2e-testing)。
 

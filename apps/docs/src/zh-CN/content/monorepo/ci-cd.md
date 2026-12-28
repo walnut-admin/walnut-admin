@@ -206,16 +206,16 @@ pnpm walnut images:build      # 本地构建 backend + frontend（先按 deploy/
 
 `pnpm prepush` 与 `pnpm walnut ci:local` 是**两件事，谁也替代不了谁**：
 
-| 命令                   | 覆盖什么                                                                                                                                                                                                                  | 什么时候跑                                         |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `pnpm prepush`         | 本地静态门禁（boundaries / lint / 类型 / 测试 / 文档与密钥形态 / 依赖与契约等），并行、吃 turbo 缓存；它不等于 CI `quality` 的逐项镜像（如 `auth:manifest` 与文档站构建只在 CI 跑，差异以 `prepush.ts` 与 `ci.yml` 为准） | **每次 push 都跑**（pre-push 钩子已经这么做了）    |
-| `pnpm walnut ci:local` | CI 的**构建类**步骤：server 构建 → admin 构建（`--force`，不吃缓存）→ 产物冒烟 → 产物去密 → 文档构建（死链）→ 迁移 → worker 冒烟 → actionlint。**顺序执行**（后一步读前一步的产物）                                       | **推之前跑一次**（分钟级；改动波及构建时尤其要跑） |
+| 命令                   | 覆盖什么                                                                                                                                                                                                                        | 什么时候跑                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `pnpm prepush`         | 本地静态门禁（boundaries / lint / 类型 / 测试 / 文档与密钥形态 / 依赖与契约等），并行、吃 turbo 缓存；它不等于 CI `quality` 的逐项镜像（如 `auth:manifest` 与文档站构建只在 CI 跑，差异以 `prepush.ts` 与 `ci.yml` 为准）       | **每次 push 都跑**（pre-push 钩子已经这么做了）    |
+| `pnpm walnut ci:local` | CI 的**构建类**步骤 + 本地数据库步骤：server 构建 → admin 构建（`--force`，不吃缓存）→ 产物冒烟 → 产物去密 → 文档构建（死链）→ 迁移 → worker 冒烟 → actionlint。**顺序执行**；迁移 / worker 冒烟只在本地跑（GitHub CI 不碰 DB） | **推之前跑一次**（分钟级；改动波及构建时尤其要跑） |
 
 两者**没有重叠**：prepush 一条构建都不跑，ci:local 一条静态门禁都不跑。只跑前者的后果是实打实的 —— 见 `ci.yml` 里 `Build admin` 那段 `--force` 注释：v0.1.4 的发版死在 admin 构建上，而**同一个提交的 CI 是绿的**（CI 命中了 turbo 缓存、压根没真构建）。另外，`prepush`、`ci.yml` 的 `quality` 与 `release.yml` 的 `verify` 三张表覆盖面不同，不互为超集；各自以源文件为准。
 
 步骤表是**唯一真源**：`tooling/scripts/src/ci/local-ci.ts` 的 `LOCAL_CI_STEPS`（增删步骤改那一处，入口侧只有命令表的 `ci:local` 一项）。调试单步用 `--only=<id,...>` / `--skip=<id,...>`（如 `pnpm walnut ci:local --only=worker-smoke`）；**未知 id 直接报错**，不会静默忽略。
 
-构建类步骤的**逻辑也只在这一份里**（2026-11-24 起）：CI 的 `openapi` job 里 worker 冒烟那一步调用的就是它（`pnpm walnut ci:local --only=worker-smoke`，不再在 workflow 里内联 bash）；其余构建类步骤在 `ci.yml` 里是同一条命令的镜像，由 `ci-workflow.test.ts` 逐条核对，只改一边会红。
+构建类步骤的**逻辑也只在这一份里**：`ci.yml` 的 build job 里构建 / 冒烟 / 去密步骤与 `LOCAL_CI_STEPS` 是同一条命令的镜像，由 `ci-workflow.test.ts` 逐条核对，只改一边会红；`migration-run` 与 `worker-smoke` 是本地专属步骤，GitHub CI 不跑（不碰数据库）。
 
 ### 四态：跳过不等于通过
 
@@ -223,7 +223,7 @@ pnpm walnut images:build      # 本地构建 backend + frontend（先按 deploy/
 
 最常撞到的是 **3**：`actionlint` 没装时那一步**压根没跑**，脚本会打出「跳过（未验证）」并在汇总里单列步骤名，退出码是 3 而不是 0。**装了才是真验证** —— CI 的 `workflow-lint.yml` 会下载二进制强制执行，本地那一份只是提前量；把 actionlint 装上（<https://github.com/rhysd/actionlint#download>）再跑一次，这一步才算数。同理，`pnpm walnut smoke:dist` 在没有浏览器的机器上会自己 SKIP（`CHROME_PATH` 可指定浏览器）。
 
-两件环境前提：`migration:run` 与 worker 冒烟都要 **PG / Redis 在线**；worker 冒烟那一步还会临时接管 `apps/server/.data`（先整目录备份、种一份含过期项的 CAP token 表、跑完原样恢复），所以本地库里的真实 token 不会被弄丢。
+数据库前提：`migration:run` 与 worker 冒烟都要 **PG / Redis 在线**（这两步只在本地 `ci:local` 里跑，GitHub CI 不碰数据库）；worker 冒烟那一步还会临时接管 `apps/server/.data`（先整目录备份、种一份含过期项的 CAP token 表、跑完原样恢复），所以本地库里的真实 token 不会被弄丢。
 
 ### 装 actionlint（一条命令，按平台选）
 
