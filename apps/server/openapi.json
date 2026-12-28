@@ -34957,13 +34957,7 @@
         "x-walnut-permission": [
           "system:device:read",
           "system:device:getCurrentUser"
-        ],
-        "x-walnut-role": [
-          "root",
-          "developer",
-          "admin"
-        ],
-        "x-walnut-role-mode": "or"
+        ]
       }
     },
     "/system/device/{id}/history-users": {
@@ -35221,13 +35215,7 @@
         "x-walnut-permission": [
           "system:device:read",
           "system:device:getHistoryUsers"
-        ],
-        "x-walnut-role": [
-          "root",
-          "developer",
-          "admin"
-        ],
-        "x-walnut-role-mode": "or"
+        ]
       }
     },
     "/system/device/{id}/lock": {
@@ -35482,13 +35470,7 @@
         "x-walnut-permission": [
           "system:device:read",
           "system:device:lock"
-        ],
-        "x-walnut-role": [
-          "root",
-          "developer",
-          "admin"
-        ],
-        "x-walnut-role-mode": "or"
+        ]
       }
     },
     "/system/device/{id}/unlock": {
@@ -35743,13 +35725,7 @@
         "x-walnut-permission": [
           "system:device:read",
           "system:device:unlock"
-        ],
-        "x-walnut-role": [
-          "root",
-          "developer",
-          "admin"
-        ],
-        "x-walnut-role-mode": "or"
+        ]
       }
     },
     "/system/device/{id}/ban": {
@@ -36004,13 +35980,7 @@
         "x-walnut-permission": [
           "system:device:read",
           "system:device:ban"
-        ],
-        "x-walnut-role": [
-          "root",
-          "developer",
-          "admin"
-        ],
-        "x-walnut-role-mode": "or"
+        ]
       }
     },
     "/system/device/{id}/unban": {
@@ -36265,13 +36235,7 @@
         "x-walnut-permission": [
           "system:device:read",
           "system:device:unban"
-        ],
-        "x-walnut-role": [
-          "root",
-          "developer",
-          "admin"
-        ],
-        "x-walnut-role-mode": "or"
+        ]
       }
     },
     "/system/device/{id}": {
@@ -36523,13 +36487,7 @@
           "mfa": "required",
           "lock": "required"
         },
-        "x-walnut-permission": "system:device:read",
-        "x-walnut-role": [
-          "root",
-          "developer",
-          "admin"
-        ],
-        "x-walnut-role-mode": "or"
+        "x-walnut-permission": "system:device:read"
       }
     },
     "/system/device/list": {
@@ -36781,13 +36739,7 @@
           "mfa": "required",
           "lock": "required"
         },
-        "x-walnut-permission": "system:device:list",
-        "x-walnut-role": [
-          "root",
-          "developer",
-          "admin"
-        ],
-        "x-walnut-role-mode": "or"
+        "x-walnut-permission": "system:device:list"
       }
     },
     "/system/lang": {
