@@ -195,11 +195,11 @@ describe('log bypass (fire-and-forget) on real PG', () => {
 
   // 元数据载体是方法函数本身（decorator 落在 descriptor.value 上）—— 直取方法引用；
   // 不能 .bind()（会产生新函数、丢掉 reflect metadata），局部豁免 ts/unbound-method
-  // eslint-disable-next-line ts/unbound-method
+  // oxlint-disable-next-line typescript/unbound-method
   const specOperateHandler = SpecOperateTarget.prototype.handleSpecCreate
-  // eslint-disable-next-line ts/unbound-method
+  // oxlint-disable-next-line typescript/unbound-method
   const specOperateDeleteHandler = SpecOperateTarget.prototype.handleSpecDelete
-  // eslint-disable-next-line ts/unbound-method
+  // oxlint-disable-next-line typescript/unbound-method
   const specAuthHandler = SpecAuthTarget.prototype.handleSpecAuth
 
   it('operate log: tap next 异步写最终落库（jsonb 直写对象 / operation NULL 勘误 / userId uuid 直传）', async () => {

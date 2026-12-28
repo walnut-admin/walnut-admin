@@ -432,13 +432,15 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
       const err = await deletedService
         .recover({ id: ghost.id, deletedId: ghostId }, ghostOwner, pgDataSource.manager)
         .then(() => null)
-        .catch((e: WalnutAdminExceptionBadRequest) => e)
+        .catch((e: unknown) => e)
 
       expect(err).toBeInstanceOf(WalnutAdminExceptionBadRequest)
-      expect((err!.getResponse() as { errMsg: string }).errMsg).toBe(
-        'business.system.delete.recoverFail',
-      )
-      expect((err!.getResponse() as { _devMsg: string })._devMsg).toContain('GhostModel')
+      const response = (err as WalnutAdminExceptionBadRequest).getResponse() as {
+        errMsg: string
+        _devMsg: string
+      }
+      expect(response.errMsg).toBe('business.system.delete.recoverFail')
+      expect(response._devMsg).toContain('GhostModel')
 
       // 快照未被误删
       expect(await pgDataSource.manager.count(SysDeletedEntity, { where: { id: ghost.id } })).toBe(

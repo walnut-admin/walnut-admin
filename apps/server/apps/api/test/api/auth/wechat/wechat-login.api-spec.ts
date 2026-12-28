@@ -63,11 +63,14 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
       raw += String(chunk)
     })
     req.on('end', () => {
+      let payload: Record<string, unknown>
       try {
-        resolve(raw === '' ? {} : (JSON.parse(raw) as Record<string, unknown>))
+        payload = raw === '' ? {} : (JSON.parse(raw) as Record<string, unknown>)
       } catch (error) {
         reject(error)
+        return
       }
+      resolve(payload)
     })
     req.on('error', reject)
   })

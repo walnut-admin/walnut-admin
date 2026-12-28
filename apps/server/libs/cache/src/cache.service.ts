@@ -513,6 +513,9 @@ return value`,
     const cacheKey = getWalnutAdminCacheKey(key)
     const target = await this.get<T>(key)
 
+    // T 为泛型（默认 any）：`!target` 是既有的「falsy 即缺失」语义；typescript-eslint 不检查
+    // type parameter，Oxlint 的 strict-boolean-expressions 会报 union truthiness，故显式豁免。
+    // oxlint-disable-next-line typescript/strict-boolean-expressions
     if (!target) {
       this.logger.log(`[CacheDel] | Cache Delete Target Missing: ${cacheKey}`)
     }
