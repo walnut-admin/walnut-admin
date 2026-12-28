@@ -11,8 +11,8 @@ export const POLICY_TEXTS = {
   title: ['sys.authPolicy.title', '认证策略', 'Auth Policy'],
   description: [
     'sys.authPolicy.description',
-    '按账号域（realm）与客户端类型（clientType）管理端级认证策略。继承字段由环境变量或内置默认决定；修改需要填写原因并写入审计日志。',
-    'Manage client-level authentication policies by account realm and clientType. Inherited fields follow environment variables or built-in defaults; changes require a reason and are written to the audit log.',
+    '按客户端类型（clientType）管理端级认证策略。继承字段由环境变量或内置默认决定；修改需要填写原因并写入审计日志。',
+    'Manage client-level authentication policies by clientType. Inherited fields follow environment variables or built-in defaults; changes require a reason and are written to the audit log.',
   ],
   visitorReadonly: [
     'sys.authPolicy.visitorReadonly',
@@ -41,7 +41,6 @@ export const POLICY_TEXTS = {
   actionCancel: ['sys.authPolicy.action.cancel', '取消', 'Cancel'],
   actionSave: ['sys.authPolicy.action.save', '保存', 'Save'],
   actionClose: ['sys.authPolicy.action.close', '关闭', 'Close'],
-  colRealm: ['sys.authPolicy.col.realm', '账号域', 'Realm'],
   colClientType: ['sys.authPolicy.col.clientType', '客户端类型', 'Client Type'],
   colStatus: ['sys.authPolicy.col.status', '状态', 'Status'],
   colAllowConcurrent: ['sys.authPolicy.col.allowConcurrent', '允许并发', 'Allow concurrent'],
@@ -61,7 +60,6 @@ export const POLICY_TEXTS = {
   colUpdatedAt: ['sys.authPolicy.col.updatedAt', '更新时间', 'Updated at'],
   colActions: ['sys.authPolicy.col.actions', '操作', 'Actions'],
   sourceRow: ['sys.authPolicy.source.row', '显式', 'Explicit'],
-  sourceRealmFloor: ['sys.authPolicy.source.realmFloor', '域下限', 'Realm floor'],
   sourceEnv: ['sys.authPolicy.source.env', '环境变量', 'Environment'],
   sourceDefault: ['sys.authPolicy.source.default', '默认', 'Default'],
   sourceInvalid: ['sys.authPolicy.source.invalid', '非法值', 'Invalid'],
@@ -71,8 +69,6 @@ export const POLICY_TEXTS = {
   no: ['sys.authPolicy.no', '否', 'No'],
   inherited: ['sys.authPolicy.inherited', '继承', 'Inherited'],
   configured: ['sys.authPolicy.configured', '已配置', 'Configured'],
-  realmAdmin: ['sys.authPolicy.realm.admin', '管理域 admin', 'Admin realm'],
-  realmApp: ['sys.authPolicy.realm.app', '应用域 app', 'App realm'],
   clientTypeAdminWeb: ['sys.authPolicy.clientType.adminWeb', '管理后台 Web', 'Admin Web'],
   clientTypeAdminDesktop: [
     'sys.authPolicy.clientType.adminDesktop',
@@ -171,8 +167,8 @@ export const POLICY_TEXTS = {
   ],
   editorConstraintsHint: [
     'sys.authPolicy.editor.constraintsHint',
-    '注意：启用状态下必须要求设备证明与请求签名；admin 域原生端启用时还必须要求 MFA；onNewLogin=allow 时 maxSessions 必须大于 1。',
-    'Note: enabled clients must require device proof and request signature; enabled admin native clients must also require MFA; when onNewLogin=allow, maxSessions must be greater than 1.',
+    '注意：启用状态下必须要求设备证明与请求签名；onNewLogin=allow 时 maxSessions 必须大于 1。',
+    'Note: enabled clients must require device proof and request signature; when onNewLogin=allow, maxSessions must be greater than 1.',
   ],
   editorNoChanges: [
     'sys.authPolicy.editor.noChanges',
@@ -196,8 +192,8 @@ export const POLICY_TEXTS = {
   ],
   statusModalHintDisable: [
     'sys.authPolicy.statusModal.hintDisable',
-    '停用后该端将不再接受登录与会话；不能停用当前请求端，且 admin 域至少保留一个可用端。',
-    'Once disabled, this client will no longer accept logins or sessions. You cannot disable the current requesting client, and the admin realm must keep at least one enabled client.',
+    '停用后该端将不再接受登录与会话；不能停用当前请求端。',
+    'Once disabled, this client will no longer accept logins or sessions. You cannot disable the current requesting client.',
   ],
   statusModalReason: ['sys.authPolicy.statusModal.reason', '变更原因', 'Change reason'],
   saveSuccess: ['sys.authPolicy.message.saveSuccess', '认证策略已更新', 'Auth policy updated'],

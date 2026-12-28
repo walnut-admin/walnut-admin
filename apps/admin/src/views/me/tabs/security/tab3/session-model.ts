@@ -5,7 +5,6 @@ export interface ISessionRow {
   sid: string | null
   deviceId: string
   deviceName: string | null
-  realm: string
   clientType: string
   current: boolean
   createdAtText: string
@@ -44,11 +43,10 @@ export function formatSessionTime(value: string | null | undefined): string {
 
 export function toSessionRow(item: AuthSessionItem, options: ISessionRowOptions = {}): ISessionRow {
   return {
-    key: `${item.deviceId}:${item.clientType}:${item.realm}:${item.sid ?? 'legacy'}`,
+    key: `${item.deviceId}:${item.clientType}:${item.sid ?? 'legacy'}`,
     sid: item.sid ?? null,
     deviceId: item.deviceId,
     deviceName: item.deviceName ?? null,
-    realm: item.realm,
     clientType: item.clientType,
     current: item.current === true,
     createdAtText: formatSessionTime(item.createdAt),

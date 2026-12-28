@@ -249,8 +249,7 @@ defineExpose({
                 <span class="font-mono">{{ row.deviceId }}</span>
               </span>
               <span>
-                {{ tr('app.security.sessions.realmClient', '域 / 客户端', 'Realm / Client') }}:
-                {{ row.realm }} · {{ row.clientType }}
+                {{ row.clientType }}
               </span>
               <span>
                 {{ tr('app.security.sessions.lastActiveAt', '最后活跃', 'Last Active') }}:

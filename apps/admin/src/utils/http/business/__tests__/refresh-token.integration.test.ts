@@ -65,7 +65,6 @@ function makeToken(profile: Profile, n: number, sid = 'sid-shared'): string {
     ct: CLIENT_TYPES[profile],
     userName: 'tester',
     userId: 'u1',
-    realm: 'admin',
     sid,
     jti: `at-${n}`,
     exp,

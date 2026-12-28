@@ -59,7 +59,6 @@ const SEEDED_UI_KEYS = [
   'app.security.sessions.empty',
   'app.security.sessions.revoke',
   'app.security.sessions.current',
-  'app.security.sessions.realmClient',
   'app.security.sessions.expiresAt',
   'app.security.sessions.absoluteExpiresAt',
   'app.security.sessions.deviceId',
@@ -128,7 +127,7 @@ describe('新增 UI 文案 key × sys_locale seed（REV-CLIENT-06）', () => {
     }
   })
 
-  it('app 自助页 / 策略新字段 / QR 账号域文案 key 在 seed 中同时有 zh 与 en', () => {
+  it('app 自助页 / 策略新字段 / QR 跨端文案 key 在 seed 中同时有 zh 与 en', () => {
     const extraKeys = [
       ...Object.values(SELF_SERVICE_TEXTS).map(([i18nKey]) => i18nKey),
       'sys.authPolicy.col.allowedLoginChannels',
@@ -143,11 +142,6 @@ describe('新增 UI 文案 key × sys_locale seed（REV-CLIENT-06）', () => {
       'sys.authPolicy.channels.empty',
       'sys.authPolicy.channels.hint',
       'sys.authPolicy.validation.allowedLoginChannelsInvalid',
-      'qr.confirm.realm',
-      'qr.confirm.realm.admin',
-      'qr.confirm.realm.app',
-      'qr.confirm.realm.unknown',
-      'qr.confirm.realmHint',
     ]
 
     for (const key of new Set(extraKeys)) {

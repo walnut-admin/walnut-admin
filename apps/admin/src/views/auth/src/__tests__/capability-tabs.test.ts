@@ -47,8 +47,7 @@ function makeCapabilities(
     },
     registration: {
       allowed: false,
-      targetRealm: null,
-      allowedRealms: ['app'],
+      defaultRoleKey: null,
     },
   }
 }

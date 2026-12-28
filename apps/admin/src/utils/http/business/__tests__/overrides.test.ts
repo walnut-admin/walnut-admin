@@ -250,10 +250,11 @@ describe('admin 兼容覆盖（ADMIN_CODE_OVERRIDES）与旧行为 parity', () =
 describe('admin 端点覆盖（ADMIN_ENDPOINTS）', () => {
   const resolver = createEndpointResolver(ADMIN_ENDPOINTS)
 
-  it('refresh / signout：生命周期、静默、不自动 refresh/sign 重放/40109 自愈', () => {
+  it('refresh / signout：生命周期、静默、SignFree、不自动 refresh/sign 重放/40109 自愈', () => {
     for (const path of [AuthRoutes.REFRESH, AuthRoutes.SIGNOUT]) {
       expect(resolver('POST', path), path).toMatchObject({
         refresh: 'none',
+        sign: 'none',
         signRetry: 'none',
         duplicateAuthHeal: 'none',
         sessionLifecycle: true,
@@ -262,13 +263,13 @@ describe('admin 端点覆盖（ADMIN_ENDPOINTS）', () => {
     }
   })
 
-  it('signout：SignFree 端点上不签名（已先 revoke/清本地 sk1；否则 no-key → ensure → 40127 死锁）', () => {
+  it('refresh / signout：SignFree 端点上不签名', () => {
     // 服务端 `/auth/signout` 是 @WalnutAdminGuardSignFree（@Public + JwtRefreshGuard，身份来自 RT）；
     // `Signout()` 已先 revoke + 清本地 sk1：还 auto 签名 → no-key → ensure → 40127 → terminal →
     // `Signout(false)` 撞 Signout 单飞 → `/auth/signout` 永不发出（J6）。故 sign:none。
     expect(resolver('POST', AuthRoutes.SIGNOUT).sign).toBe('none')
-    // refresh 仍走 v3 签名（本次不改 refresh；只收窄 signout 这条 SignFree 端点）。
-    expect(resolver('POST', AuthRoutes.REFRESH).sign).toBe('auto')
+    // refresh 没有会话签名上下文，显式 sign:none，避免把成功信封当作 sk1 响应验签。
+    expect(resolver('POST', AuthRoutes.REFRESH).sign).toBe('none')
   })
 
   it('aes-key：SignFree 不签名（空 aesKey 冷启动不再 fail-closed）；保留可刷新、非静默、不自动 sign 重放', () => {
@@ -292,6 +293,7 @@ describe('admin 端点覆盖（ADMIN_ENDPOINTS）', () => {
       SecurityRoutes.RSA_PUBLIC_KEY,
       SecurityRoutes.CAP_CHALLENGE,
       SecurityRoutes.CAP_REDEEM,
+      AuthRoutes.PASSWORD_STRENGTH_CHECK,
     ]
     for (const path of signFreePaths) {
       expect(resolver('POST', path).sign, path).toBe('none')
@@ -417,7 +419,6 @@ describe('四端错误码矩阵：admin（Web；Desktop 同产物）的 canonica
       Code.UNAUTHORIZED_OAUTH_FAILED,
       Code.UNAUTHORIZED_SIGNUP_BANNED,
       Code.UNAUTHORIZED_SIGNOUT_FAILED,
-      Code.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
     ]) {
       expect(resolve(code), String(code)).toMatchObject({
         action: 'business',

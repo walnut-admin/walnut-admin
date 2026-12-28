@@ -22,7 +22,7 @@ const EPOCH = 20452
 const EPOCH_MS = 12 * 60 * 60 * 1000
 const NOW = EPOCH * EPOCH_MS + 60_000
 const NONCE = '0123456789abcdef0123456789abcdef'
-const WHITELIST_PATH = '/security/sensitive/check'
+const SIGNED_PATH = '/security/sensitive/check'
 const PLAIN_PATH = '/system/user/list'
 const OK_BODY = '{"code":20000,"data":{"ok":true},"msg":"response.20000","requestId":"r1"}'
 const CREDS = { sessionKey: SESSION_KEY, aesKey: AES_KEY }
@@ -63,7 +63,7 @@ function signResponse(
           ),
         )
   const method = (options.method ?? 'GET').toUpperCase()
-  const path = (options.path ?? WHITELIST_PATH).toLowerCase()
+  const path = (options.path ?? SIGNED_PATH).toLowerCase()
   const bodyHash = createHash('sha256').update(bodyText, 'utf8').digest('hex')
   const raw =
     `resp-v3\n${Buffer.byteLength(method)}:${method}\n${Buffer.byteLength(path)}:${path}\n` +
@@ -82,7 +82,7 @@ function sentV3Headers(timestamp = NOW): Record<string, string> {
   }
 }
 
-/** v3-pre 请求头（`pk1-`）：不算 v3 会话请求 → 共享白名单缺头不 fail-closed。 */
+/** v3-pre 请求头（`pk1-`）：不算 v3 会话请求 → 设备层缺头不 fail-closed。 */
 function sentV3PreHeaders(timestamp = NOW): Record<string, string> {
   return {
     'X-Sign-Version': '3',
@@ -151,7 +151,7 @@ describe('admin 响应签名 transport：v3 会话成功响应', () => {
       okResponse(signResponse(OK_BODY)),
     )
 
-    await expect(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() })).resolves.toEqual({
+    await expect(client.get({ url: SIGNED_PATH, headers: sentV3Headers() })).resolves.toEqual({
       ok: true,
     })
 
@@ -164,7 +164,7 @@ describe('admin 响应签名 transport：v3 会话成功响应', () => {
   it('缺头 → 40099 kind=response-signature；不调用 afterSuccess（不解密） / 不重放 / 不 refresh', async () => {
     const { client, calls, afterSuccess } = createAdminClient(() => okResponse())
 
-    const error = await rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() }))
+    const error = await rejection(client.get({ url: SIGNED_PATH, headers: sentV3Headers() }))
 
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
     expect(calls).toHaveLength(1) // 不自动重试 / 不重签
@@ -177,7 +177,7 @@ describe('admin 响应签名 transport：v3 会话成功响应', () => {
       okResponse(signResponse(OK_BODY), tampered),
     )
 
-    const error = await rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() }))
+    const error = await rejection(client.get({ url: SIGNED_PATH, headers: sentV3Headers() }))
 
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
     expect(calls).toHaveLength(1)
@@ -189,14 +189,14 @@ describe('admin 响应签名 transport：v3 会话成功响应', () => {
       okResponse(signResponse(OK_BODY, { nonce: 'f'.repeat(32) })),
     )
     await expect(
-      rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() })),
+      rejection(client.get({ url: SIGNED_PATH, headers: sentV3Headers() })),
     ).resolves.toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
   it('错 status（签名按 201 签、实际 200）→ 40099', async () => {
     const { client } = createAdminClient(() => okResponse(signResponse(OK_BODY, { status: 201 })))
     await expect(
-      rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() })),
+      rejection(client.get({ url: SIGNED_PATH, headers: sentV3Headers() })),
     ).resolves.toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
@@ -205,7 +205,7 @@ describe('admin 响应签名 transport：v3 会话成功响应', () => {
       okResponse(signResponse(OK_BODY, { epoch: EPOCH + 1 })),
     )
     await expect(
-      rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() })),
+      rejection(client.get({ url: SIGNED_PATH, headers: sentV3Headers() })),
     ).resolves.toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
@@ -216,7 +216,7 @@ describe('admin 响应签名 transport：v3 会话成功响应', () => {
       okResponse(signResponse(OK_BODY, { epoch: staleEpoch })),
     )
     const error = await rejection(
-      client.get({ url: WHITELIST_PATH, headers: sentV3Headers(staleTimestamp) }),
+      client.get({ url: SIGNED_PATH, headers: sentV3Headers(staleTimestamp) }),
     )
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
   })
@@ -225,7 +225,7 @@ describe('admin 响应签名 transport：v3 会话成功响应', () => {
     for (const header of [`v2.e${EPOCH}.${'a'.repeat(64)}`, 'v2.deadbeef', 'v3.e20452.dead']) {
       const { client } = createAdminClient(() => okResponse(header))
       await expect(
-        rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() })),
+        rejection(client.get({ url: SIGNED_PATH, headers: sentV3Headers() })),
       ).resolves.toMatchObject({ code: 40099, kind: 'response-signature' })
     }
   })
@@ -235,32 +235,32 @@ describe('admin 响应签名 transport：v3 会话成功响应', () => {
       data: JSON.parse(OK_BODY) as Record<string, unknown>,
       headers: { 'x-response-sign': signResponse(OK_BODY) },
     }))
-    const error = await rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() }))
+    const error = await rejection(client.get({ url: SIGNED_PATH, headers: sentV3Headers() }))
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 })
 
-describe('admin 响应签名 transport：错误壳 / 非白名单 / 带头即验 / 非会话请求', () => {
+describe('admin 响应签名 transport：错误壳 / 任意路径 / 带头即验 / 非会话请求', () => {
   it('错误壳（HTTP 200 + code != 20000、无签名头）→ 保留原业务码，不误报 response-signature', async () => {
     const errorBody = JSON.stringify({ code: 40105, msg: 'response.40105', data: null })
     const { client, afterSuccess } = createAdminClient(() => ({ data: errorBody }))
 
-    const error = await rejection(client.get({ url: WHITELIST_PATH, headers: sentV3Headers() }))
+    const error = await rejection(client.get({ url: SIGNED_PATH, headers: sentV3Headers() }))
 
     expect(error).toMatchObject({ code: 40105 })
     expect(error.kind).not.toBe('response-signature')
     expect(afterSuccess).not.toHaveBeenCalled()
   })
 
-  it('非白名单端点缺头 → 正常成功（不要求签）', async () => {
-    const { client, calls } = createAdminClient(() => ({ data: OK_BODY }))
-    await expect(client.get({ url: PLAIN_PATH, headers: sentV3Headers() })).resolves.toEqual({
-      ok: true,
-    })
+  it('任意业务路径的 v3 会话请求缺头 → fail-closed 40099', async () => {
+    const { client, calls, afterSuccess } = createAdminClient(() => ({ data: OK_BODY }))
+    const error = await rejection(client.get({ url: PLAIN_PATH, headers: sentV3Headers() }))
+    expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
+    expect(afterSuccess).not.toHaveBeenCalled()
     expect(calls).toHaveLength(1)
   })
 
-  it('非白名单端点带头但被篡改 → 仍 fail-closed 40099（防服务端扩展后被剥离）', async () => {
+  it('普通业务端点带头但被篡改 → 仍 fail-closed 40099', async () => {
     const tampered = OK_BODY.replace('"ok":true', '"ok":false')
     const { client } = createAdminClient(() => ({
       data: tampered,
@@ -270,12 +270,12 @@ describe('admin 响应签名 transport：错误壳 / 非白名单 / 带头即验
     expect(error).toMatchObject({ code: 40099, kind: 'response-signature' })
   })
 
-  it('未签名请求 / v3-pre 请求：白名单端点缺头不要求（响应签覆盖 v3 会话）', async () => {
+  it('未签名请求 / v3-pre 设备层请求：缺头不要求（成功响应签覆盖 v3 会话）', async () => {
     const unsigned = createAdminClient(() => ({ data: OK_BODY }))
-    await expect(unsigned.client.get({ url: WHITELIST_PATH })).resolves.toEqual({ ok: true })
+    await expect(unsigned.client.get({ url: SIGNED_PATH })).resolves.toEqual({ ok: true })
     const pre = createAdminClient(() => ({ data: OK_BODY }))
     await expect(
-      pre.client.get({ url: WHITELIST_PATH, headers: sentV3PreHeaders() }),
+      pre.client.get({ url: SIGNED_PATH, headers: sentV3PreHeaders() }),
     ).resolves.toEqual({ ok: true })
   })
 })

@@ -41,7 +41,6 @@ const {
   sourceLabel,
   yesNo,
   statusLabel,
-  realmLabel,
   clientTypeLabel,
   onNewLoginLabel,
   replaceScopeLabel,
@@ -118,7 +117,7 @@ async function openEditor(row: AuthClientPolicyView) {
   editorEditable.value = access.value.canUpdate
 
   try {
-    const view = access.value.canRead ? await getAuthPolicyAPI(row.realm, row.clientType) : row
+    const view = access.value.canRead ? await getAuthPolicyAPI(row.clientType) : row
 
     editorView.value = view
     editorOpen.value = true
@@ -128,7 +127,6 @@ async function openEditor(row: AuthClientPolicyView) {
 }
 
 async function refreshAfterConflict(
-  realm: AuthClientPolicyView['realm'],
   clientType: AuthClientPolicyView['clientType'],
   target: 'editor' | 'status',
 ) {
@@ -138,14 +136,14 @@ async function refreshAfterConflict(
 
   if (access.value.canRead) {
     try {
-      editorView.value = await getAuthPolicyAPI(realm, clientType)
+      editorView.value = await getAuthPolicyAPI(clientType)
       return
     } catch {
       // 单条读取失败时退回流刷新后的行，至少保证 version 尽量新
     }
   }
 
-  const refreshedRow = findPolicyInList(rows.value, realm, clientType)
+  const refreshedRow = findPolicyInList(rows.value, clientType)
   if (refreshedRow) editorView.value = refreshedRow
 }
 
@@ -158,7 +156,7 @@ async function onEditorSubmit(payload: AuthClientPolicyUpdateRequest) {
   editorError.value = ''
 
   try {
-    const updated = await updateAuthPolicyAPI(target.realm, target.clientType, payload)
+    const updated = await updateAuthPolicyAPI(target.clientType, payload)
     rows.value = upsertPolicyInList(rows.value, updated)
     editorView.value = updated
     editorOpen.value = false
@@ -167,7 +165,7 @@ async function onEditorSubmit(payload: AuthClientPolicyUpdateRequest) {
   } catch (error) {
     if (isPolicyConflictError(error)) {
       editorConflict.value = tr('conflictMessage')
-      await refreshAfterConflict(target.realm, target.clientType, 'editor')
+      await refreshAfterConflict(target.clientType, 'editor')
     } else {
       editorError.value = getPolicyErrorMessage(error, tr('requestError'))
     }
@@ -229,7 +227,7 @@ async function confirmStatus() {
   conflictNotice.value = ''
 
   try {
-    const updated = await updateAuthPolicyStatusAPI(target.realm, target.clientType, result.payload)
+    const updated = await updateAuthPolicyStatusAPI(target.clientType, result.payload)
     rows.value = upsertPolicyInList(rows.value, updated)
     statusModal.show = false
     useAppMsgSuccess(tr('statusSuccess'))
@@ -237,7 +235,7 @@ async function confirmStatus() {
     if (isPolicyConflictError(error)) {
       conflictNotice.value = tr('conflictMessage')
       statusModal.show = false
-      await refreshAfterConflict(target.realm, target.clientType, 'status')
+      await refreshAfterConflict(target.clientType, 'status')
     } else {
       statusModal.error = getPolicyErrorMessage(error, tr('requestError'))
     }
@@ -247,7 +245,7 @@ async function confirmStatus() {
 }
 
 function getRowKey(row: AuthClientPolicyView) {
-  return `${row.realm}:${row.clientType}`
+  return row.clientType
 }
 
 function renderSourceTag(source: IWalnutAdminClientPolicySource) {
@@ -345,14 +343,6 @@ function renderActionsCell(row: AuthClientPolicyView) {
 }
 
 const columns = computed<DataTableColumns<AuthClientPolicyView>>(() => [
-  {
-    title: tr('colRealm'),
-    key: 'realm',
-    width: 140,
-    fixed: 'left',
-    render: (row) =>
-      h(NTag, { size: 'small', bordered: false, type: 'info' }, () => realmLabel(row.realm)),
-  },
   {
     title: tr('colClientType'),
     key: 'clientType',
@@ -522,7 +512,7 @@ const columns = computed<DataTableColumns<AuthClientPolicyView>>(() => [
         :bordered="true"
         :striped="true"
         :single-line="false"
-        :scroll-x="2300"
+        :scroll-x="2160"
       />
     </template>
 
@@ -550,9 +540,6 @@ const columns = computed<DataTableColumns<AuthClientPolicyView>>(() => [
         </n-alert>
 
         <div class="flex flex-wrap items-center gap-2">
-          <NTag size="small" :bordered="false" type="info">
-            {{ realmLabel(statusModal.target.realm) }}
-          </NTag>
           <NTag size="small" :bordered="false" type="default">
             {{ clientTypeLabel(statusModal.target.clientType) }}（
             {{ statusModal.target.clientType }}）

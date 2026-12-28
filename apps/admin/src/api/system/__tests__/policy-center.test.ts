@@ -42,13 +42,13 @@ describe('策略中心 API 客户端：URL / method / params / body 映射', () 
   })
 
   it('effective 查询参数去掉空值，非空才附 params', async () => {
-    await getPolicyCenterEffectiveAPI({ key: 'app.auth.qr', realm: 'admin', clientType: undefined })
+    await getPolicyCenterEffectiveAPI({ key: 'app.auth.qr', clientType: undefined })
     expect(mocks.get).toHaveBeenLastCalledWith({
       url: '/system/policy-center/effective',
-      params: { key: 'app.auth.qr', realm: 'admin' },
+      params: { key: 'app.auth.qr' },
     })
 
-    await getPolicyCenterEffectiveAPI({ key: '', realm: '   ', clientType: undefined })
+    await getPolicyCenterEffectiveAPI({ key: '', clientType: undefined })
     expect(mocks.get).toHaveBeenLastCalledWith({ url: '/system/policy-center/effective' })
 
     await getPolicyCenterEffectiveAPI()

@@ -29,11 +29,9 @@ import {
   CLIENT_POLICY_REASON_MIN_LENGTH,
   ClientTypeList,
   isWalnutAdminClientType,
-  isWalnutAdminRealm,
   PolicyCenterBoundaryClass,
   PolicyCenterMode,
   PolicyCenterValueSource,
-  RealmList,
   WalnutAdminConstAppResponseCode,
 } from '@walnut/contract'
 import { defaultPolicyCenterTranslator } from './messages'
@@ -80,14 +78,13 @@ export const POLICY_SIMULATE_SECTIONS: readonly PolicyCenterSimulateSection[] = 
 ]
 
 export const POLICY_SIMULATE_PLACEHOLDERS: Record<PolicyCenterSimulateSection, string> = {
-  clientPolicies: '[{"realm":"admin","clientType":"admin-web","patch":{"requireMfa":false}}]',
+  clientPolicies: '[{"clientType":"admin-web","patch":{"requireMfa":false}}]',
   appSettings: '[{"key":"app.auth.qr","value":1}]',
-  loginEntries: '[{"realm":"admin","clientType":"admin-web","channel":"opaque"}]',
+  loginEntries: '[{"clientType":"admin-web","channel":"opaque"}]',
   registrations: '[{"channel":"opaque","clientType":"miniapp","newUserSignup":true}]',
-  obligations: '[{"realm":"admin","clientType":"admin-web","occurrence":"sign"}]',
-  mfa: '[{"realm":"admin","clientType":"admin-web","effectiveRoleNames":["admin"]}]',
-  qrConfirmations:
-    '[{"targetRealm":"admin","allowedRealms":["admin","app"],"confirmerRealm":"admin","confirmerClientType":"admin-web"}]',
+  obligations: '[{"clientType":"admin-web","occurrence":"sign"}]',
+  mfa: '[{"clientType":"admin-web","effectiveRoleNames":["admin"]}]',
+  qrConfirmations: '[{"confirmerClientType":"admin-web"}]',
 }
 
 export const POLICY_SIMULATE_SECTION_LABEL_KEYS: Record<
@@ -401,15 +398,12 @@ export function groupPolicyRows(
 
 export function buildEffectiveQuery(filters: {
   key?: string | null
-  realm?: string | null
   clientType?: string | null
 }): PolicyCenterEffectiveQuery {
   const query: PolicyCenterEffectiveQuery = {}
   const key = filters.key?.trim()
-  const realm = filters.realm?.trim()
   const clientType = filters.clientType?.trim()
   if (key) query.key = key
-  if (realm) query.realm = realm
   if (clientType) query.clientType = clientType
   return query
 }
@@ -424,7 +418,7 @@ export interface PolicyModeRow {
 
 /**
  * 可配置模式的策略族行（descriptor.observeAllowed=true）：
- * 按 effective 的 key+scope 展开（auth.client-policy 每 (realm, clientType) 一行）；
+ * 按 effective 的 key+scope 展开（auth.client-policy 每 clientType 一行）；
  * 若某个允许 observe 的族暂时没有 effective 项，也补一行默认 enforce 以便操作。
  */
 export function buildModeRows(
@@ -1114,7 +1108,7 @@ export interface ModeUpdateBuildResult {
 /**
  * 组装 `PATCH /system/policy-center/modes` 请求体。
  * observe 必须提供合法且晚于 `now` 的 expiresAt；enforce 强制清空 expiresAt；
- * auth.client-policy 的 scope 需合法 realm + clientType，其余族 scope 必须为空；
+ * auth.client-policy 的 scope 需合法 clientType，其余族 scope 必须为空；
  * expectedVersion 是 `sys_policy_mode` 行版本（0 = 尚无行）。
  */
 export function buildModeUpdateRequest(
@@ -1129,10 +1123,10 @@ export function buildModeUpdateRequest(
   let scope: PolicyCenterScope = {}
   if (policyKey === POLICY_CLIENT_KEY) {
     const candidate = input.scope ?? {}
-    if (!isWalnutAdminRealm(candidate.realm) || !isWalnutAdminClientType(candidate.clientType)) {
+    if (!isWalnutAdminClientType(candidate.clientType)) {
       errors.push(t('validationModeScopeRequired'))
     } else {
-      scope = { realm: candidate.realm, clientType: candidate.clientType }
+      scope = { clientType: candidate.clientType }
     }
   } else if (input.scope && Object.keys(input.scope).length > 0) {
     errors.push(t('validationModeScopeGlobal'))
@@ -1297,7 +1291,6 @@ export function buildSimulationSummaryCards(
 
 // ── 供 UI 复用的枚举选项列表 ──────────────────────────────────────────────────
 
-export const POLICY_REALM_OPTIONS = RealmList.map((value) => ({ value, label: value }))
 export const POLICY_CLIENT_TYPE_OPTIONS = ClientTypeList.map((value) => ({ value, label: value }))
 
 export function catalogKeyOptions(

@@ -95,7 +95,6 @@ function createHarness() {
       session: {
         userName: 'u',
         userId: 'u1',
-        realm: 'admin',
         clientType: 'admin-web',
         sid: SID,
         mfaVerified: true,

@@ -8,7 +8,6 @@ import {
   ClientPolicyReplaceScope,
   ClientPolicySource,
   ClientType,
-  Realm,
   WalnutAdminConstAppResponseCode,
 } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
@@ -55,7 +54,6 @@ function defaultSources(): AuthClientPolicySources {
 
 function makeView(overrides: Partial<AuthClientPolicyView> = {}): AuthClientPolicyView {
   return {
-    realm: Realm.ADMIN,
     clientType: ClientType.ADMIN_WEB,
     allowConcurrent: true,
     shareToken: false,
@@ -505,20 +503,18 @@ describe('认证策略：权限与 visitor 只读', () => {
 })
 
 describe('认证策略：列表排序 / 合并 / 展示格式化', () => {
-  it('按 realm 与 clientType 的 contract 顺序稳定排序', () => {
-    const appMini = makeView({ realm: Realm.APP, clientType: ClientType.MINIAPP })
-    const adminDesktop = makeView({ realm: Realm.ADMIN, clientType: ClientType.ADMIN_DESKTOP })
-    const adminWeb = makeView({ realm: Realm.ADMIN, clientType: ClientType.ADMIN_WEB })
-    const appMobile = makeView({ realm: Realm.APP, clientType: ClientType.MOBILE_APP })
+  it('按 clientType 的 contract 顺序稳定排序', () => {
+    const miniapp = makeView({ clientType: ClientType.MINIAPP })
+    const adminDesktop = makeView({ clientType: ClientType.ADMIN_DESKTOP })
+    const adminWeb = makeView({ clientType: ClientType.ADMIN_WEB })
+    const mobileApp = makeView({ clientType: ClientType.MOBILE_APP })
 
     expect(
-      sortPolicyRows([appMobile, adminDesktop, appMini, adminWeb]).map(
-        (row) => `${row.realm}:${row.clientType}`,
-      ),
-    ).toEqual(['admin:admin-web', 'admin:admin-desktop', 'app:miniapp', 'app:mobile-app'])
+      sortPolicyRows([mobileApp, adminDesktop, miniapp, adminWeb]).map((row) => row.clientType),
+    ).toEqual(['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'])
   })
 
-  it('upsert 替换同 (realm, clientType) 行并保持排序，find 按联合键定位', () => {
+  it('upsert 替换同 clientType 行并保持排序，find 按 clientType 定位', () => {
     const adminWeb = makeView({ version: 0 })
     const adminDesktop = makeView({ clientType: ClientType.ADMIN_DESKTOP })
     const updated = { ...adminWeb, version: 2, status: false }
@@ -526,15 +522,12 @@ describe('认证策略：列表排序 / 合并 / 展示格式化', () => {
     const next = upsertPolicyInList([adminDesktop, adminWeb], updated)
 
     expect(next).toHaveLength(2)
-    expect(findPolicyInList(next, Realm.ADMIN, ClientType.ADMIN_WEB)).toEqual(updated)
+    expect(findPolicyInList(next, ClientType.ADMIN_WEB)).toEqual(updated)
     expect(next[0]?.clientType).toBe(ClientType.ADMIN_WEB)
 
-    const appended = upsertPolicyInList(
-      [adminWeb],
-      makeView({ realm: Realm.APP, clientType: ClientType.MINIAPP }),
-    )
+    const appended = upsertPolicyInList([adminWeb], makeView({ clientType: ClientType.MINIAPP }))
     expect(appended).toHaveLength(2)
-    expect(appended[1]?.realm).toBe(Realm.APP)
+    expect(appended[1]?.clientType).toBe(ClientType.MINIAPP)
   })
 
   it('ttl 秒数格式化与更新时间兜底', () => {
@@ -557,7 +550,6 @@ describe('认证策略：列表排序 / 合并 / 展示格式化', () => {
 
   it('来源标签的 tag 类型映射', () => {
     expect(sourceTagType(ClientPolicySource.ROW)).toBe('info')
-    expect(sourceTagType(ClientPolicySource.REALM_FLOOR)).toBe('warning')
     expect(sourceTagType(ClientPolicySource.ENV)).toBe('warning')
     expect(sourceTagType(ClientPolicySource.DEFAULT)).toBe('default')
     expect(sourceTagType(ClientPolicySource.INVALID)).toBe('error')

@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { isUserCenterRouteName, resolveUserCenterRouteName } from '../user-center-route'
 
 describe('header user center route resolver', () => {
-  it('prefers Me when the current realm exposes it', () => {
+  it('prefers Me when the route is available', () => {
     expect(resolveUserCenterRouteName((name) => name === 'Me' || name === 'AppSelfService')).toBe(
       'Me',
     )
   })
 
-  it('falls back to AppSelfService when Me is absent (app realm)', () => {
+  it('falls back to AppSelfService when Me is absent', () => {
     expect(resolveUserCenterRouteName((name) => name === 'AppSelfService')).toBe('AppSelfService')
   })
 

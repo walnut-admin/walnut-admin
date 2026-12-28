@@ -146,19 +146,19 @@ describe('策略中心权限判定', () => {
 
 describe('目录合并 / 只读判定 / 分组', () => {
   const invariant = descriptor({
-    key: 'auth.realm-policy',
+    key: 'auth.execution-matrix',
     group: 'admission',
     boundaryClass: 'invariant',
     editable: false,
     observeAllowed: false,
-    schema: { kind: 'matrix', dimensions: ['realm'] },
+    schema: { kind: 'matrix', dimensions: ['wave'] },
     defaultValue: { admin: {} },
   })
   const qr = descriptor({ key: 'app.auth.qr' })
   const clientPolicy = descriptor({
     key: 'auth.client-policy',
     group: 'admission',
-    scopeDimensions: ['realm', 'clientType'],
+    scopeDimensions: ['clientType'],
     valueType: 'object',
     schema: { kind: 'client-policy', fields: ['status'] },
     observeAllowed: true,
@@ -190,21 +190,21 @@ describe('目录合并 / 只读判定 / 分组', () => {
       [invariant, qr, clientPolicy, exception],
       [
         effectiveItem({
-          key: 'auth.realm-policy',
+          key: 'auth.execution-matrix',
           source: 'contract',
           value: { admin: {} },
         }),
         effectiveItem({ key: 'app.auth.qr', source: 'default', version: 0, value: 0 }),
         effectiveItem({
           key: 'auth.client-policy',
-          scope: { realm: 'admin', clientType: 'admin-web' },
+          scope: { clientType: 'admin-web' },
           source: 'client-policy',
           version: 2,
           value: { status: true },
         }),
         effectiveItem({
           key: 'auth.client-policy',
-          scope: { realm: 'app', clientType: 'miniapp' },
+          scope: { clientType: 'miniapp' },
           source: 'client-policy',
           version: 1,
           value: { status: false },
@@ -218,10 +218,10 @@ describe('目录合并 / 只读判定 / 分组', () => {
     )
 
     expect(rows.map((row) => `${row.key}:${row.scopeKey}`)).toEqual([
-      'auth.realm-policy:{}',
+      'auth.execution-matrix:{}',
       'app.auth.qr:{}',
-      'auth.client-policy:{"clientType":"admin-web","realm":"admin"}',
-      'auth.client-policy:{"clientType":"miniapp","realm":"app"}',
+      'auth.client-policy:{"clientType":"admin-web"}',
+      'auth.client-policy:{"clientType":"miniapp"}',
       'auth.admission-overrides:{}',
       'unknown.family:{}',
     ])
@@ -237,11 +237,11 @@ describe('目录合并 / 只读判定 / 分组', () => {
     const rows = buildCatalogRows(
       [invariant, qr, clientPolicy, exception],
       [
-        effectiveItem({ key: 'auth.realm-policy', source: 'contract', value: { admin: {} } }),
+        effectiveItem({ key: 'auth.execution-matrix', source: 'contract', value: { admin: {} } }),
         effectiveItem({ key: 'app.auth.qr', source: 'default', value: 0 }),
         effectiveItem({
           key: 'auth.client-policy',
-          scope: { realm: 'admin', clientType: 'admin-web' },
+          scope: { clientType: 'admin-web' },
           source: 'client-policy',
           value: { status: true },
         }),
@@ -272,12 +272,12 @@ describe('目录合并 / 只读判定 / 分组', () => {
 
 describe('catalog 分组渲染 key', () => {
   const invariant = descriptor({
-    key: 'auth.realm-policy',
+    key: 'auth.execution-matrix',
     group: 'admission',
     boundaryClass: 'invariant',
     editable: false,
     observeAllowed: false,
-    schema: { kind: 'matrix', dimensions: ['realm'] },
+    schema: { kind: 'matrix', dimensions: ['wave'] },
     defaultValue: { admin: {} },
   })
   const qr = descriptor({ key: 'app.auth.qr' })
@@ -293,7 +293,7 @@ describe('catalog 分组渲染 key', () => {
       [invariant, qr],
       options.items ?? [
         effectiveItem({
-          key: 'auth.realm-policy',
+          key: 'auth.execution-matrix',
           source: 'contract',
           value: { admin: {} },
         }),
@@ -321,14 +321,14 @@ describe('catalog 分组渲染 key', () => {
       [invariant, qr],
       [
         effectiveItem({
-          key: 'auth.realm-policy',
-          scope: { realm: 'admin' },
+          key: 'auth.execution-matrix',
+          scope: { wave: 'primary' },
           source: 'contract',
           value: { admin: {} },
         }),
         effectiveItem({
-          key: 'auth.realm-policy',
-          scope: { realm: 'app' },
+          key: 'auth.execution-matrix',
+          scope: { wave: 'secondary' },
           source: 'contract',
           value: { app: {} },
         }),
@@ -348,7 +348,7 @@ describe('catalog 分组渲染 key', () => {
       buildGroup({
         items: [
           effectiveItem({
-            key: 'auth.realm-policy',
+            key: 'auth.execution-matrix',
             source: 'contract',
             value: { admin: {} },
             ...overrides,
@@ -359,7 +359,7 @@ describe('catalog 分组渲染 key', () => {
     const valueChanged = buildGroup({
       items: [
         effectiveItem({
-          key: 'auth.realm-policy',
+          key: 'auth.execution-matrix',
           source: 'contract',
           value: { admin: { login: false } },
         }),
@@ -580,13 +580,13 @@ describe('策略族值：原因 / 版本 / schema 校验 / 表单与载荷', () 
     expect(firstWrite.payload?.expectedVersion).toBe(0)
 
     const invariant = descriptor({
-      key: 'auth.realm-policy',
+      key: 'auth.execution-matrix',
       boundaryClass: 'invariant',
       editable: false,
     })
     const readOnly = buildFamilyUpdateRequest({
       descriptor: invariant,
-      effective: effectiveItem({ key: 'auth.realm-policy', value: { admin: {} } }),
+      effective: effectiveItem({ key: 'auth.execution-matrix', value: { admin: {} } }),
       value: { admin: {} },
       reason: 'try invariant edit',
     })
@@ -675,7 +675,7 @@ describe('历史 / diff / 回滚', () => {
       effectiveItem({ key: 'app.auth.qr', scope: {}, version: 4 }),
       effectiveItem({
         key: 'auth.client-policy',
-        scope: { realm: 'admin', clientType: 'admin-web' },
+        scope: { clientType: 'admin-web' },
         source: 'client-policy',
         version: 7,
       }),
@@ -687,14 +687,14 @@ describe('历史 / diff / 回滚', () => {
       resolveCurrentVersionForRevision(
         {
           policyKey: 'auth.client-policy',
-          scope: { clientType: 'admin-web', realm: 'admin' },
+          scope: { clientType: 'admin-web' },
         },
         items,
       ),
     ).toBe(7)
     expect(
       resolveCurrentVersionForRevision(
-        { policyKey: 'app.auth.qr', scope: { realm: 'app' } },
+        { policyKey: 'app.auth.qr', scope: { clientType: 'miniapp' } },
         items,
       ),
     ).toBeNull()
@@ -780,7 +780,7 @@ describe('模式（observe / enforce）', () => {
 
   it('buildModeRows 仅包含允许 observe 的策略族，client-policy 按作用域展开', () => {
     const invariant = descriptor({
-      key: 'auth.realm-policy',
+      key: 'auth.execution-matrix',
       boundaryClass: 'invariant',
       editable: false,
       observeAllowed: false,
@@ -797,24 +797,24 @@ describe('模式（observe / enforce）', () => {
     const rows = buildModeRows(
       [invariant, qr, clientPolicy, extra],
       [
-        effectiveItem({ key: 'auth.realm-policy', value: {} }),
+        effectiveItem({ key: 'auth.execution-matrix', value: {} }),
         effectiveItem({ key: 'app.auth.qr', value: 0 }),
         effectiveItem({
           key: 'auth.client-policy',
-          scope: { realm: 'admin', clientType: 'admin-web' },
+          scope: { clientType: 'admin-web' },
           source: 'client-policy',
           value: { status: true },
         }),
         effectiveItem({
           key: 'auth.client-policy',
-          scope: { realm: 'app', clientType: 'miniapp' },
+          scope: { clientType: 'miniapp' },
           source: 'client-policy',
           value: { status: false },
         }),
       ],
     )
 
-    expect(rows.map((row) => row.key)).not.toContain('auth.realm-policy')
+    expect(rows.map((row) => row.key)).not.toContain('auth.execution-matrix')
     expect(rows.filter((row) => row.key === 'auth.client-policy')).toHaveLength(2)
     expect(rows.find((row) => row.key === 'auth.observation.thresholds')?.effective).toBeNull()
   })
@@ -897,11 +897,11 @@ describe('模式（observe / enforce）', () => {
     expect(pastExpiry.payload).toBeNull()
   })
 
-  it('scope 校验：client-policy 需合法 realm+clientType；其余族必须为空', () => {
+  it('scope 校验：client-policy 需合法 clientType；其余族必须为空', () => {
     const clientPolicy = buildModeUpdateRequest(
       {
         policyKey: 'auth.client-policy',
-        scope: { realm: 'admin', clientType: 'admin-web', extra: true },
+        scope: { clientType: 'admin-web', extra: true },
         mode: 'observe',
         expiresAt: '2026-12-17T00:00:00.000Z',
         expectedVersion: 0,
@@ -912,7 +912,7 @@ describe('模式（observe / enforce）', () => {
     )
     expect(clientPolicy.payload).toMatchObject({
       policyKey: 'auth.client-policy',
-      scope: { realm: 'admin', clientType: 'admin-web' },
+      scope: { clientType: 'admin-web' },
     })
 
     expect(
@@ -933,7 +933,7 @@ describe('模式（observe / enforce）', () => {
       buildModeUpdateRequest(
         {
           policyKey: 'app.auth.qr',
-          scope: { realm: 'admin' },
+          scope: { clientType: 'admin-web' },
           mode: 'enforce',
           expectedVersion: 0,
           reason: 'enforce qr',
@@ -1012,14 +1012,14 @@ describe('仿真 / 干跑请求与结果过滤', () => {
     state.matrix = false
     state.capabilities = true
     state.sections.appSettings = '[{"key":"app.auth.qr","value":1}]'
-    state.sections.loginEntries = '[{"realm":"admin","clientType":"admin-web","channel":"opaque"}]'
+    state.sections.loginEntries = '[{"clientType":"admin-web","channel":"opaque"}]'
     const built = buildPolicyCenterSimulateRequest(state)
     expect(built.errors).toEqual([])
     expect(built.payload).toEqual({
       matrix: false,
       capabilities: true,
       appSettings: [{ key: 'app.auth.qr', value: 1 }],
-      loginEntries: [{ realm: 'admin', clientType: 'admin-web', channel: 'opaque' }],
+      loginEntries: [{ clientType: 'admin-web', channel: 'opaque' }],
     })
   })
 
@@ -1031,7 +1031,7 @@ describe('仿真 / 干跑请求与结果过滤', () => {
     expect(invalid.errors[0]).toBeTruthy()
 
     const nonArray = createEmptyPolicySimulateFormState()
-    nonArray.sections.clientPolicies = '{"realm":"admin"}'
+    nonArray.sections.clientPolicies = '{"clientType":"admin-web"}'
     const shaped = buildPolicyCenterSimulateRequest(nonArray)
     expect(shaped.payload).toBeNull()
     expect(shaped.errors[0]).toBeTruthy()
@@ -1072,16 +1072,16 @@ describe('规范化 / 格式化工具', () => {
     expect(stableStringify({ b: 1, a: [2, { d: 1, c: 2 }] })).toBe(
       stableStringify({ a: [2, { c: 2, d: 1 }], b: 1 }),
     )
-    expect(canonicalScopeKey({ realm: 'admin', clientType: 'admin-web' })).toBe(
-      canonicalScopeKey({ clientType: 'admin-web', realm: 'admin' }),
+    expect(canonicalScopeKey({ wave: 'primary', clientType: 'admin-web' })).toBe(
+      canonicalScopeKey({ clientType: 'admin-web', wave: 'primary' }),
     )
     expect(canonicalScopeKey(undefined)).toBe('{}')
   })
 
   it('scope / 时间戳 / ISO 转换', () => {
     expect(formatScope({}, (key) => key)).toBe('scopeGlobal')
-    expect(formatScope({ realm: 'admin', clientType: 'admin-web' }, (key) => key)).toBe(
-      'clientType=admin-web, realm=admin',
+    expect(formatScope({ clientType: 'admin-web', wave: 'primary' }, (key) => key)).toBe(
+      'clientType=admin-web, wave=primary',
     )
 
     const ts = Date.UTC(2026, 11, 16, 8, 30, 0)

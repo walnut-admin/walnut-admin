@@ -4,7 +4,6 @@ import type {
   IWalnutAdminClientPolicySource,
   IWalnutAdminClientType,
   IWalnutAdminLoginChannel,
-  IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { PolicyTextKey } from './messages'
 import {
@@ -12,7 +11,6 @@ import {
   ClientPolicyReplaceScope,
   ClientType,
   LoginChannel,
-  Realm,
 } from '@walnut/contract'
 import { useAppFallbackI18n } from '@/locales/fallback'
 import { POLICY_TEXTS } from './messages'
@@ -35,8 +33,6 @@ export function usePolicyText() {
     switch (source) {
       case 'row':
         return tr('sourceRow')
-      case 'realm-floor':
-        return tr('sourceRealmFloor')
       case 'env':
         return tr('sourceEnv')
       case 'invalid':
@@ -52,10 +48,6 @@ export function usePolicyText() {
 
   function statusLabel(value: boolean): string {
     return value ? tr('enabled') : tr('disabled')
-  }
-
-  function realmLabel(realm: IWalnutAdminRealm): string {
-    return realm === Realm.APP ? tr('realmApp') : tr('realmAdmin')
   }
 
   function clientTypeLabel(clientType: IWalnutAdminClientType): string {
@@ -118,7 +110,6 @@ export function usePolicyText() {
     sourceLabel,
     yesNo,
     statusLabel,
-    realmLabel,
     clientTypeLabel,
     onNewLoginLabel,
     replaceScopeLabel,
