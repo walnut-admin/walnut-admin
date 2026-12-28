@@ -6,7 +6,7 @@
  * - `sms`：去掉空格 / `-` / `(` / `)`；`+86` / `86` + 11 位 → 11 位本地号（同历史微信 loginValue）；
  *   其他带 `+` 的国际号保留 `+{digits}`；纯 11 位数字按本地号，其余 6–20 位数字 → `+{digits}`，越界非法。
  * 非法输入**不返回空串 / 原串 / undefined**：返回 `{ ok: false, code: 'INVALID_IDENTIFIER' }`，server 唯一 adapter 转 40099。
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §3.9
+ * LINK: apps/docs/src/zh-CN/content/backend/permissions/login-account.md
  */
 
 export type IWalnutLoginIdentifierChannel = 'sms' | 'email'
