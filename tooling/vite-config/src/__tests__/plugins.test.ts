@@ -2,7 +2,7 @@ import type { ViteConfigPluginsOptions } from '../types.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { useBuildEnv } from '../env/use-build-env.ts'
 import { createVitePlugins } from '../plugins/index.ts'
-import { createLegacyPlugin } from '../plugins/legacy.ts'
+import { createLegacyPlugin, resolveChunkImportMap } from '../plugins/legacy.ts'
 
 /**
  * vite-plugin-csp-guard@4.0.1 的发布包损坏：dist 缺失其代码引用的
@@ -164,5 +164,15 @@ describe('legacy 的现代目标（顶层 await 的回归锚）', () => {
     expect(Array.isArray(config.build.target)).toBe(true)
     expect(config.build.target).toContain('chrome105')
     expect(config.build.target).not.toContain('es2020')
+  })
+})
+
+describe('chunkImportMap 与 legacy 模式的互斥', () => {
+  it('普通构建保留 chunkImportMap', () => {
+    expect(resolveChunkImportMap(false)).toBe(true)
+  })
+
+  it('legacy 构建关闭 chunkImportMap：Firefox 106/107 没有 import maps', () => {
+    expect(resolveChunkImportMap(true)).toBe(false)
   })
 })

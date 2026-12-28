@@ -3,7 +3,12 @@ import type { ComponentResolver } from 'unplugin-vue-components/types'
 import type { ConfigEnv, UserConfig } from 'vite'
 import { resolve } from 'node:path'
 import { cwd } from 'node:process'
-import { createVitePlugins, createViteProxy, useBuildEnv } from '@walnut/vite-config'
+import {
+  createVitePlugins,
+  createViteProxy,
+  resolveChunkImportMap,
+  useBuildEnv,
+} from '@walnut/vite-config'
 import { globSync } from 'tinyglobby'
 import { NaiveUiResolver } from 'unplugin-vue-components/resolvers'
 import { loadEnv } from 'vite'
@@ -373,6 +378,10 @@ export default ({ mode }: ConfigEnv): UserConfig => {
       // code split would caused build css not work
       cssCodeSplit: false,
       target: 'esnext',
+      // 实验特性：共享 chunk 改动不再级联重哈希（实测 JS 重哈希 88→1、回访传输 1.59MB→80KB）。
+      // 需原生 import map 与 import.meta.resolve（Chrome/Edge 105+、Firefox 108+、Safari 16.4+）。
+      // VITE_BUILD_CSP/VITE_BUILD_LEGACY 可选，legacy 下本项关闭、renderBuiltUrl 互斥（详见 tooling/vite-config/README.md「已知限制」）。LINK https://vite.dev/guide/features#chunk-import-map-optimization
+      chunkImportMap: resolveChunkImportMap(processedEnv.build.legacy),
       // 公开产物不生成 sourcemap：`.map` 会把源码随静态文件一起发布。错误监控如需
       // 还原堆栈，走单独的私有 sourcemap 产物（不进入公开 dist），由服务端 / 离线映射。
       sourcemap: false,
@@ -397,6 +406,12 @@ export default ({ mode }: ConfigEnv): UserConfig => {
           // Vite 8: Rolldown 默认使用 onlyExplicitManualChunks 行为
           // manualChunks 在 Rolldown 中通过 codeSplitting 配置
           codeSplitting: {
+            // 小公共 chunk 内联进入口/路由，减少首屏小请求；maxDuplicatedSize 默认 50KiB 限制复制。
+            // 实测 Infinity 请求最少、首屏 JS 字节基本不变且冷加载更快（1KiB~64KiB 均有字节回退）。
+            // LINK https://rolldown.rs/in-depth/inline-chunks
+            inlineChunks: {
+              maxSize: Number.POSITIVE_INFINITY,
+            },
             groups: [
               // 高优先级先匹配：这些组从 vendor 组手里接管自己的包与专属传递闭包
               ...LAZY_VENDOR_GROUPS.map((group) => ({ ...group, priority: 10 })),
