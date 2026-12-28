@@ -1,12 +1,12 @@
 /**
  * guard / decorator / interceptor 装配层 barrel。三个目录按「请求管线默认件」的同一内聚标准收在这里，不再拆小 lib：
- * - `guards/`：18 个 guard（env / functional / throttler / visitor / roles / permission /
- * authorization / auth / device / lock / mfa / capability / risk / admission / sensitive / security / ip / sign）；
+ * - `guards/`：请求管线 guard 与设备/风险辅助（cap.guard 类另走子路径，见下）；
  * - `decorators/`：cookie / user / crypto / response / cache / dataScope / functional /
  * hasPermission / hasRole / dynamicAuthorization / log.auth / auth（准入元数据）；
  * - `interceptors/`：ALS / success / loose / encrypt / decrypt。
- * passport mixin guard 与 14 个 APP_GUARD / 2 个 APP_INTERCEPTOR 的顺序留在 app 组合根
- * （顺序是安全语义）。依赖方向单向：本 lib → auth/security/identity/system/cache/ip。
+ * passport mixin guard 与全部 `APP_GUARD` / `APP_INTERCEPTOR` 的装配顺序（安全语义）留在 app 组合根
+ * （真源 `apps/api/src/app/app.module.ts`；阶段见 `auth-pipeline.registry.ts`）。
+ * 依赖方向单向：本 lib → auth/security/identity/system/cache/ip。
  */
 export * from './authorization/authorization.module'
 export * from './authorization/authorization.port'

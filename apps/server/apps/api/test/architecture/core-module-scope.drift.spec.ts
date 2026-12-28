@@ -30,7 +30,7 @@ const SOCKET_CORE_MODULE_FILE = 'apps/api/src/socket/socket-core.module.ts'
  * middleware.module.ts：Express 中间件，只在 NestApplication.init() 里生效
  * security.module.ts：CAP 宿主，4 个 controller，CAP 写路径只在这里；health.module.ts：一个 /health controller
  * throttler.module.ts：ThrottlerModule.forRootAsync + 共享 Redis 限流存储，tracker 是 req.realIp
- * tech.module.ts：本身只是聚合，但它是**第 12 条 APP_GUARD（Throttler）的注册处**（/C1）；socket.module.ts：SocketGateway + SocketAuthMiddleware，适配器只在 api 装配
+ * tech.module.ts：本身只是聚合（含 health + throttler 配置；Throttler 的 APP_GUARD 注册在 app 组合根 app.module.ts，不在本模块，/C1）；socket.module.ts：SocketGateway + SocketAuthMiddleware，适配器只在 api 装配
  * app.module.ts（modules/app）：AppAppModule 含 demo / deleted / error / monitor 的 controller
  * monitor.module.ts / user-http.module.ts：monitor 的 HTTP 组合；*-http.module.ts 三件：auth / system / identity 的 controller 宿主
  * app.module.ts（app/）：AppModule 自身 —— worker 换入口的意义就在于**不再 import 它**（拍板）
@@ -110,7 +110,7 @@ describe('g3 · AppCoreModule 作用域（route A：worker 换入口，api 不�
     }
   })
 
-  it('core 里没有任何 APP_GUARD 注册（12 条一条都不许进）', () => {
+  it('core 里没有任何 APP_GUARD 注册（组合根的 Guard 链一条都不许进）', () => {
     const guards = coreGraph.flatMap((node) =>
       node.guardClasses.map((className) => `${node.file}#${className}`),
     )
@@ -171,7 +171,7 @@ describe('g3 · AppCoreModule 作用域（route A：worker 换入口，api 不�
     expect(apiSocket).toContain('SocketGateway')
   })
 
-  it('api 侧的组合根一行没动（D1：12 条 guard 原地不动，AppModule.imports 不变）', () => {
+  it('api 侧的组合根一行没动（D1：全局 Guard 原地不动，AppModule.imports 不变）', () => {
     // 只做「还在原位」的存在性核对：AppModule 仍直接引这些都 HTTP 装配件
     const appModule = readFileSync(resolve(SERVER_ROOT, APP_MODULE_ENTRY), 'utf8')
     for (const keep of [
