@@ -201,11 +201,9 @@ export function buildAuthSessionView(
   expectedClientType: string,
 ): AuthSessionView {
   const decoded = decodeJwtPayload(record.accessToken)
-  const realm = decoded?.realm
   return {
     userName: record.userName,
     userId: typeof decoded?.userId === 'string' ? decoded.userId : null,
-    realm: realm === 'admin' || realm === 'app' ? realm : null,
     clientType: (decoded?.ct ?? expectedClientType) as AuthSessionView['clientType'],
     sid: typeof decoded?.sid === 'string' && decoded.sid !== '' ? decoded.sid : null,
     mfaVerified: decoded?.mfaVerified === true,

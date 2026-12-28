@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm, SessionEndReason } from '@walnut/contract'
+import type { IWalnutAdminClientType, SessionEndReason } from '@walnut/contract'
 
 export type { SessionEndReason } from '@walnut/contract'
 
@@ -52,7 +52,6 @@ export type AuthStatus = 'anonymous' | 'restoring' | 'authenticated'
 export interface AuthSessionView {
   userName: string
   userId: string | null
-  realm: IWalnutAdminRealm | null
   clientType: IWalnutAdminClientType
   sid: string | null
   mfaVerified: boolean

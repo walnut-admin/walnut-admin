@@ -20,7 +20,6 @@ function freshAt(overrides: Record<string, unknown> = {}): string {
   return makeJwt({
     ct: CLIENT,
     userName: 'tester',
-    realm: 'app',
     userId: 'u1',
     sid: 'sid-1',
     exp: Math.floor((NOW + 600_000) / 1000),
@@ -318,7 +317,6 @@ describe('a9 · clientType expected/allowed 不被 commit 调用方单次覆盖'
     const adminToken = makeJwt({
       ct: 'admin-web',
       userName: 'admin',
-      realm: 'admin',
       exp: Math.floor((NOW + 600_000) / 1000),
     })
 

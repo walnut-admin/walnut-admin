@@ -79,7 +79,7 @@ Node 内置 / `@walnut/crypto-sdk`（无密码学需求，不建可选依赖；�
 ## 3. 状态机与生命周期
 
 `AuthStatus = 'anonymous' | 'restoring' | 'authenticated'`；`version` 每次成功提交 / 清理 `+1`。
-快照（`getSnapshot()`）只含无密字段：`status / version / session{userName,userId,realm,clientType,sid,mfaVerified,accessTokenExpiresAt} / deviceId / signMaterialExpiresAt / storageDegraded`。
+快照（`getSnapshot()`）只含无密字段：`status / version / session{userName,userId,clientType,sid,mfaVerified,accessTokenExpiresAt} / deviceId / signMaterialExpiresAt / storageDegraded`。
 含密凭据只走 `getCredentials()`（`accessToken / refreshToken / sessionKey / deviceId / version`，禁止日志 / 上报）。
 事件（`AuthEvent`）不含任何凭据 / raw / 签名：`session:login|refreshed|cleared`、`sign-material:issued|invalidated`、
 `step-up:verified|cleared`。**`refresh:rotate-race` 已删**（`5d16f00f`；重试遥测改由 request `refreshWithPolicy.onRetry`，三端未接）。

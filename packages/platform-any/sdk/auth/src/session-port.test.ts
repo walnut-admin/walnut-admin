@@ -24,7 +24,6 @@ function freshAt(offsetMs = 600_000): string {
   return makeJwt({
     ct: ADMIN,
     userName: 'admin',
-    realm: 'admin',
     userId: 'u1',
     sid: 'sid-admin',
     exp: Math.floor((NOW + offsetMs) / 1000),
@@ -325,7 +324,6 @@ describe('allowedClientTypes（admin web / desktop 同一份产物）', () => {
     const desktopAt = makeJwt({
       ct: 'admin-desktop',
       userName: 'admin',
-      realm: 'admin',
       userId: 'u1',
       sid: 'sid-desktop',
       exp: Math.floor((NOW + 600_000) / 1000),

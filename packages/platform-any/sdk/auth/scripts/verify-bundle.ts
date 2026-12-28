@@ -35,7 +35,6 @@ interface SnapshotLike {
   version: number
   session: {
     userName?: string
-    realm?: string | null
     clientType?: string
     sid?: string | null
   } | null
@@ -130,7 +129,6 @@ function makeJwt(payload: Record<string, unknown>): string {
 const LOGIN_JWT = makeJwt({
   ct: CLIENT,
   userName: 'tester',
-  realm: 'admin',
   userId: 'u1',
   sid: 'sid-1',
   exp: Math.floor((NOW + 600_000) / 1000),
@@ -138,7 +136,6 @@ const LOGIN_JWT = makeJwt({
 const REFRESH_JWT = makeJwt({
   ct: CLIENT,
   userName: 'tester',
-  realm: 'admin',
   userId: 'u1',
   sid: 'sid-1',
   exp: Math.floor((NOW + 1_200_000) / 1000),
@@ -304,7 +301,6 @@ async function runScenario(api: AuthModule): Promise<Record<string, unknown>> {
       status: loginSnapshot.status,
       version: loginSnapshot.version,
       userName: loginSnapshot.session?.userName ?? null,
-      realm: loginSnapshot.session?.realm ?? null,
       clientType: loginSnapshot.session?.clientType ?? null,
       record: loginRecord,
       credentialVersion: loginCredentials.version,
@@ -503,8 +499,8 @@ async function main(): Promise<void> {
     login.status === 'authenticated' &&
       login.version === 1 &&
       login.userName === 'tester' &&
-      login.realm === 'admin',
-    'createAuthClient login：快照 status=authenticated/version=1/userName/realm 正确',
+      login.clientType === CLIENT,
+    'createAuthClient login：快照 status=authenticated/version=1/userName/clientType 正确',
   )
   v.check(
     loginRecord !== null &&

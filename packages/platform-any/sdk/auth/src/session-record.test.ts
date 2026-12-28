@@ -209,7 +209,6 @@ describe('buildAuthSessionView', () => {
   it('contains only non-secret display fields', () => {
     const token = makeJwt({
       ct: 'mobile-app',
-      realm: 'admin',
       userId: 'u1',
       sid: 'sid-1',
       mfaVerified: true,
@@ -222,7 +221,6 @@ describe('buildAuthSessionView', () => {
     expect(view).toEqual({
       userName: 'alice',
       userId: 'u1',
-      realm: 'admin',
       clientType: 'mobile-app',
       sid: 'sid-1',
       mfaVerified: true,
