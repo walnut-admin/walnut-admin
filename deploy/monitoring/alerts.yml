@@ -82,9 +82,9 @@ groups:
       - alert: WalnutAuthMfaVerifyFailureRateHigh
         expr: |
           (
-            sum by (realm, client_type, factor) (rate(walnut_auth_mfa_verify_total{result="failure"}[1h]))
+            sum by (client_type, factor) (rate(walnut_auth_mfa_verify_total{result="failure"}[1h]))
             /
-            clamp_min(sum by (realm, client_type, factor) (rate(walnut_auth_mfa_verify_total[1h])), 0.000001)
+            clamp_min(sum by (client_type, factor) (rate(walnut_auth_mfa_verify_total[1h])), 0.000001)
           ) > 0.05
         for: 30m
         labels:
@@ -92,14 +92,14 @@ groups:
           component: auth
         annotations:
           summary: 'MFA verify failure rate > 5%'
-          description: 'MFA factor {{ $labels.factor }} for {{ $labels.realm }}/{{ $labels.client_type }} failure rate exceeded 5% over the last hour (30-day native observation threshold).'
+          description: 'MFA factor {{ $labels.factor }} for {{ $labels.client_type }} failure rate exceeded 5% over the last hour (30-day native observation threshold).'
 
       - alert: WalnutAuthLoginFailureRateHigh
         expr: |
           (
-            sum by (realm, client_type) (rate(walnut_auth_login_attempts_total{result="failure"}[24h]))
+            sum by (client_type) (rate(walnut_auth_login_attempts_total{result="failure"}[24h]))
             /
-            clamp_min(sum by (realm, client_type) (rate(walnut_auth_login_attempts_total[24h])), 0.000001)
+            clamp_min(sum by (client_type) (rate(walnut_auth_login_attempts_total[24h])), 0.000001)
           ) > 0.05
         for: 30m
         labels:
@@ -107,7 +107,7 @@ groups:
           component: auth
         annotations:
           summary: 'Auth login failure rate > 5%'
-          description: 'Login failure rate for {{ $labels.realm }}/{{ $labels.client_type }} exceeded 5% over 24h.'
+          description: 'Login failure rate for {{ $labels.client_type }} exceeded 5% over 24h.'
 
       # cleanup 指标的业务标签是 cleanup_job（不是 job：job 是抓取侧保留标签）。
       - alert: WalnutAuthCleanupConsecutiveFailures

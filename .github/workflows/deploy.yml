@@ -1127,7 +1127,7 @@ jobs:
       # 登录失败计数），检查（详见 tooling/scripts/src/db/auth-readiness.ts 与 deploy/README.md）：
       #   · DB 可达、sys_user_identity 非空；
       #   · 所有 password 行复用 db:credential-check 判定（opaque-v1 + 当前 env 可解 + valueHash 自洽）；
-      #   · root / developer / admin 账号存在、启用、realm=admin，绑定且**实际生效**对应角色
+      #   · root / developer / admin 账号存在、启用，绑定且**实际生效**对应角色
       #     （root/developer 还必须是内置 safe user / safe role id）；
       #   · root 的 email/phone × login/security 四条身份齐全且 verified/status=true；
       #   · 打印 AUTH_OPAQUE_SECRET / USER_ID_* 的 sha256 前 10 位供比对（不输出原值 / 口令 / PII）。

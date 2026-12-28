@@ -665,7 +665,7 @@ jobs:
       # fork PR 拿不到 ENV_KEYS：没有 env-local 时集成 globalSetup 会明确报错。
       # 这里按 secret 存在与否显式跳过 + 留 notice，不伪造绿灯。
       # 固定清单住在 apps/server/package.json 的 test:security（3C）：授权矩阵 / visitor 语义 /
-      # 强制开关 / key ring / refresh-session 子集，以及 QR / device / OTP app realm /
+      # 强制开关 / key ring / refresh-session 子集，以及 QR / device / OTP 多端 /
       # mobile-app 签名 / 多实例 / 清理任务等真实 PG/Redis 用例。
       # 新增关键 spec 改那一个脚本，CI 不用跟改。
       - name: Auth security suite (DB-backed)
