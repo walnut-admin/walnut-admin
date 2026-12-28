@@ -659,8 +659,11 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
         'GET',
         api.apiPath('/system/policy-center/effective?key=auth.client-policy&clientType=nope'),
       )
-      expectOk(invalidClientType, 'effective invalid clientType filter')
-      expect(bodyOf<EffectiveResponse>(invalidClientType).data.items).toEqual([])
+      // clientType（header / body / query）统一作为端声明解析：非法值一律 40099（malformed
+      // request），不再静默回落成 admin-web 或按空过滤处理。
+      expect(bodyOf(invalidClientType).code).toBe(
+        WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+      )
 
       const noKeyFiltered = await dev.root(
         'GET',

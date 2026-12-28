@@ -54,7 +54,11 @@ export interface SeedPermissionChainFixture {
   mainRoleId: string
   /** 第二角色 id（未种第二角色时为 null） */
   secondRoleId: string | null
-  /** 本种子建的全部菜单行 id（element 子行在前、CATALOG 根在最后 —— pid FK RESTRICT 清理序） */
+  /**
+   * 与种子主/第二角色挂接的 element 行 id（前 `grantedPermissions.length` 个为主角色；
+   * 复用的既有 seed element 行也算在内）+ 本种子建的 CATALOG 根 id（**最后一项**，
+   * pid FK RESTRICT 清理序依赖它）。
+   */
   menuIds: string[]
   grantedPermissions: string[]
   deniedPermissions: string[]
@@ -145,20 +149,16 @@ export async function seedPermissionChainUser(
   }
 
   const grantedRoleMenuIds: string[] = []
-  const ownedMenuIds: string[] = []
   for (const [i, permission] of options.grantedPermissions.entries()) {
     const menu = await seedElementMenu(permission, i + 1)
     grantedRoleMenuIds.push(menu.id)
-    if (menu.owned) ownedMenuIds.push(menu.id)
   }
 
   const secondRoleMenuIds: string[] = []
-  const ownedSecondMenuIds: string[] = []
   const secondPermissions = options.secondRolePermissions ?? []
   for (const [i, permission] of secondPermissions.entries()) {
     const menu = await seedElementMenu(permission, options.grantedPermissions.length + i + 1)
     secondRoleMenuIds.push(menu.id)
-    if (menu.owned) ownedSecondMenuIds.push(menu.id)
   }
 
   // —— 种子角色 + junction（role_name 全库唯一；status 默认 true —— populate 过滤条件）——
@@ -224,7 +224,7 @@ export async function seedPermissionChainUser(
     password,
     mainRoleId,
     secondRoleId,
-    menuIds: [...ownedMenuIds, ...ownedSecondMenuIds, rootMenuId],
+    menuIds: [...grantedRoleMenuIds, ...secondRoleMenuIds, rootMenuId],
     grantedPermissions: [...options.grantedPermissions],
     deniedPermissions: [...(options.deniedPermissions ?? [])],
     secondRolePermissions: [...secondPermissions],

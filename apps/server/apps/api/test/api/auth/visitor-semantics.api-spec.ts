@@ -17,7 +17,7 @@ import { createApiApp } from '../helpers/create-api-app'
  * `/auth/permissions`：`permissionMenuTree` 全可见菜单（status/show 过滤），`permissionStrings` 只含只读后缀（list/read/... + ALI STS）+ 业务角色自己的写权限；
  * 权限守卫：visitor-only / SWITCH current visitor 的写端点 40105，读端点 20000；
  * COMBINE visitor+业务角色：业务角色写权限保留（并集），visitor 不额外给写；
- * MFA：effective 集合只有 visitor 时豁免；含业务角色时 MFA 必须执行（不跳过）。
+ * MFA：按绑定角色的 require_mfa 属性判定（visitor 与业务角色同样要求 MFA，不按角色名豁免）。
  * 不回归：visitor 全菜单 ≠ 全权限串。
  */
 
@@ -239,9 +239,11 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
     await setUserRoles(visitorOnly.fixture.userId, [visitorRoleId], {
       roleMode: 'switchable',
       currentRoleId: visitorRoleId,
-      mfaSetup: false,
+      mfaSetup: true,
     })
     visitorOnly.tokens = await loginOn(visitorOnly.client, visitorOnly.fixture)
+    // visitor 角色 seed 属性 require_mfa=true（角色属性决定 MFA，不按角色名豁免）
+    await visitorOnly.client.seedMfaVerifiedCache(visitorOnly.fixture.userId)
 
     // COMBINE visitor + developer：业务角色写权限保留；MFA 必须执行
     await setUserRoles(visitorPlusBusiness.fixture.userId, [visitorRoleId, developerRoleId], {
@@ -260,7 +262,7 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
     await setUserRoles(switchVisitor.fixture.userId, [visitorRoleId, developerRoleId], {
       roleMode: 'switchable',
       currentRoleId: visitorRoleId,
-      mfaSetup: false,
+      mfaSetup: true,
     })
 
     await setUserRoles(switchBusiness.fixture.userId, [visitorRoleId, developerRoleId], {
@@ -428,6 +430,7 @@ describe('visitor 产品语义：页面全可见 + 只读（真实 HTTP + PG/Red
   it('SWITCH current=visitor：只读 + 全页面；写 40105，读 20000', async () => {
     await withGlobalSwitch(async () => {
       switchVisitor.tokens = await loginOn(switchVisitor.client, switchVisitor.fixture)
+      await switchVisitor.client.seedMfaVerifiedCache(switchVisitor.fixture.userId)
 
       const payload = await permissionPayload(switchVisitor)
       expect(payload.permissionMenuTree.length).toBeGreaterThan(0)

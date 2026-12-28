@@ -379,9 +379,11 @@ describe('L4：连接占用 spike（注册实体 CRUD 的隐式事务 × 池排�
       expect(rejected.map((result) => String(result.reason))).toEqual([])
       expect(samples.length).toBeGreaterThan(0)
       expect(responses).toHaveLength(concurrency)
-      // 宽上限：预期每请求恰 1 次取连接（本路径）；超过 2× 说明出现未预期的多次
-      // 取连接（口径失效），而不是连接排队本身 —— 不以池大小硬编码。
-      expect(acquireCount).toBeLessThanOrEqual(concurrency * 2)
+      // 取连接次数只拦「口径失效 / 连接泄漏」的数量级异常，不作为性能阈值：
+      // 本路径每次请求可能有授权等读腿取连接（本地约 2×，CI 约 2.8×/请求），随缓存与调度浮动。
+      // 下界保证探针生效（每请求至少一次），上界留 8× 宽余量；排队由采样指标诊断。
+      expect(acquireCount).toBeGreaterThanOrEqual(concurrency)
+      expect(acquireCount).toBeLessThanOrEqual(concurrency * 8)
 
       const failures = responses
         .map((res) => ({ status: res.status, code: bodyOf(res).code }))

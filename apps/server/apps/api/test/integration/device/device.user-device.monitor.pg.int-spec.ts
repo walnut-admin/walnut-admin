@@ -804,7 +804,7 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
 
 /**
  * R2 批次 B3：设备反查 / history / by-id 写的数据权限边界（真实 PG + 真实 DataScopeService）。
- * 判据：当前在线用户越界 → 40105；history 只返回 scope 内用户；空闲设备的 by-id 写放行。
+ * 判据：当前在线用户越界 → 40105；history 只返回 scope 内用户；空闲设备的 by-id 写要求管理型（非只读）操作者。
  * 用独立 fixture（部门 + DEPT 角色）驱动，不依赖 HTTP 角色门（那是 device.api-spec 的面）。
  */
 describe('device 数据权限边界（isUserInScope）', () => {
@@ -823,6 +823,7 @@ describe('device 数据权限边界（isUserInScope）', () => {
   let deptA = ''
   let deptB = ''
   let actorRecordA = ''
+  let actorReadOnly = ''
   let actorRoot = ''
   let targetDeptA = ''
   let targetDeptB = ''
@@ -836,10 +837,16 @@ describe('device 数据权限边界（isUserInScope）', () => {
     return rows[0]!.id
   }
 
-  async function insertRole(roleName: string, dataScope: number, status = true): Promise<string> {
+  async function insertRole(
+    roleName: string,
+    dataScope: number,
+    status = true,
+    isReadOnly = false,
+  ): Promise<string> {
     const rows: Array<{ id: string }> = await pg2.query(
-      'INSERT INTO sys_role (role_name, description, data_scope, status) VALUES ($1, $2, $3, $4) RETURNING id',
-      [roleName, `it device scope ${roleName}`, dataScope, status],
+      `INSERT INTO sys_role (role_name, description, data_scope, status, is_read_only)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [roleName, `it device scope ${roleName}`, dataScope, status, isReadOnly],
     )
     return rows[0]!.id
   }
@@ -902,6 +909,11 @@ describe('device 数据权限边界（isUserInScope）', () => {
     const roleDept = await insertRole(`${prefix}-dept-role`, 3)
     await bindRole(actorRecordA, roleDept)
 
+    // 只读角色 actor：空闲设备 by-id 写的拒绝面（管理型操作者 = 有效角色非只读；按属性不按角色名）
+    actorReadOnly = await insertUser(`${prefix}-readonly`, deptA)
+    const roleReadOnly = await insertRole(`${prefix}-readonly-role`, 3, true, true)
+    await bindRole(actorReadOnly, roleReadOnly)
+
     // 空闲设备的高角色腿：复用 seed root 角色（不新建，避免唯一约束）
     actorRoot = await insertUser(`${prefix}-root`, null)
     const rootRoleRows: Array<{ id: string }> = await pg2.query(
@@ -915,7 +927,9 @@ describe('device 数据权限边界（isUserInScope）', () => {
 
   afterAll(async () => {
     if (pg2 !== undefined) {
-      const userIds = [actorRecordA, actorRoot, targetDeptA, targetDeptB].filter((id) => id !== '')
+      const userIds = [actorRecordA, actorReadOnly, actorRoot, targetDeptA, targetDeptB].filter(
+        (id) => id !== '',
+      )
       await pg2.query('DELETE FROM app_monitor_user WHERE visitor_id LIKE $1', [`${prefix}%`])
       await pg2.query('DELETE FROM sys_user_device WHERE user_id = ANY($1::uuid[])', [userIds])
       await pg2.query('DELETE FROM sys_user_role WHERE user_id = ANY($1::uuid[])', [userIds])
@@ -962,17 +976,18 @@ describe('device 数据权限边界（isUserInScope）', () => {
     expect(users.map((user) => user.id)).toEqual([targetDeptA])
   })
 
-  itSystem('by-id 写：在线用户越界 → 40105；空闲设备仅高角色可操作', async () => {
+  itSystem('by-id 写：在线用户越界 → 40105；空闲设备仅管理型（非只读）操作者可操作', async () => {
     const busy = await createDeviceWithActiveUser('busy', targetDeptB)
     await expect(deviceService2.lock(busy.id, actorRecordA, pg2.manager)).rejects.toThrow(
       WalnutAdminExceptionNoAccessPermission,
     )
 
-    // 空闲设备不再无条件放行 —— DEPT 角色 actor 40105，root 仍可操作
+    // 空闲设备不再无条件放行 —— 只读角色 actor 40105；管理型（非只读）角色与 root 可操作
     const idle = await createDeviceWithActiveUser('idle', null)
-    await expect(deviceService2.lock(idle.id, actorRecordA, pg2.manager)).rejects.toThrow(
+    await expect(deviceService2.lock(idle.id, actorReadOnly, pg2.manager)).rejects.toThrow(
       WalnutAdminExceptionNoAccessPermission,
     )
+    await expect(deviceService2.lock(idle.id, actorRecordA, pg2.manager)).resolves.toBe(true)
     await expect(deviceService2.lock(idle.id, actorRoot, pg2.manager)).resolves.toBe(true)
 
     const idleRow: Array<{ locked: boolean }> = await pg2.query(

@@ -316,9 +316,9 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
 
     // REV-SEC-04 / REV-ARCH-20：权限派生缓存只依赖 permission/status/show；
     // create 也失效（visitor 只读权限来自全量可见菜单，不依赖 role_menu）。用全局
-    // 派生缓存哨兵验证三态。
+    // 派生缓存哨兵（角色权限维度：不会影响 root 运行时权限计算）验证三态。
     const cacheService = app.get(AppTechCacheService)
-    const sentinelKey = `${WalnutAdminConstAppCacheKeys.AUTH_GLOBAL_PERMISSIONS}:sentinel-${seed8}`
+    const sentinelKey = `${WalnutAdminConstAppCacheKeys.AUTH_ROLE_PERMISSIONS}:sentinel-${seed8}`
     await cacheService.set(sentinelKey, ['system:menu:list'], {
       t: WalnutAdminConstAppCacheType.AUTH,
       ttl: 600,

@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { ALSRequestService } from '@walnut-server/als'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
+import { WalnutAdminConstAppDefaultRole } from '@walnut-server/const/role'
 import {
   SysUserBasicRepository,
   SysUserCrudService,
@@ -24,7 +25,7 @@ import { integrationDatabaseName } from '../helpers/integration.const'
 /**
  * B7a 账户团第一段用例（phase2 4.1/4.10/4.13 / phase3-plan §1 B7a，on real PG）：
  * sys_user：roles 数组 → sys_user_role junction（create 缺省 = defaultRole、update 整组替换、未给不动）、roles_list / roles_count junction 组装、uq_user_name partial unique、列表 { data, total } + 计数、软删快照 + junction CASCADE；
- * defaultRole 链路：role fixture 以 v5 uuid（ETL namespace 派生，独立参考实现与工具链 uuid5.ts 互为对拍）显式建行，`app.functional.role`（已迁 Policy Center，本 spec 按兼容读走缓存直设）——crud / shared 两条建用户路径都按 uuid 语义落到该角色；
+ * defaultRole 链路：role fixture 以 v5 uuid（ETL namespace 派生，独立参考实现与工具链 uuid5.ts 互为对拍）显式建行，`app.functional.role`（已迁 Policy Center，本 spec 按兼容读走缓存直设）——管理端 crud 建用户 roles 缺省落到该角色；shared 公共自助注册固定授最低权限 app-user，不消费 defaultRole；
  * sys_user_identity：(user_id, type, purpose) 复合唯一 23505、value 的 select:false（默认查询不出、专用通道取回）、update / delete 的「未命中返回 null」语义、随 user 删除 CASCADE；
  * sys_user_oauth：bindOAuthForUser upsert（同 (user, provider) 重绑更新 providerId）、uq_oauth (provider, provider_id) 唯一 23505（同一外部账号只能绑一个用户）、service.create 的存在即跳过语义。
  */
@@ -130,7 +131,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
     })
 
     itSystem(
-      'create：roles 缺省 → defaultRole（v5 uuid fixture + functional.role setting 直设）',
+      'create：roles 缺省 → admin defaultRole（v5 uuid fixture）；shared 自助注册固定 app-user',
       async () => {
         // ETL 语义造 role fixture：hex → v5 uuid 派生后以显式 id 建行
         const roleHex = randomUUID().replaceAll('-', '').slice(0, 24)
@@ -169,9 +170,10 @@ describe('B7a user / identity / oauth (on real PG)', () => {
             userName: uniqueName('b7a-auth-user'),
           })
           const populated = await userRepoService.attachPopulatedRoles(authCreated)
-          expect(populated.roles).toEqual([roleUuid])
-          expect(populated.currentRole).toBe(roleUuid)
-          expect(populated.roles_list.map((i) => i.id)).toEqual([roleUuid])
+          // 公共自助注册（OTP / OAuth / 微信 / shared）不消费 admin defaultRole
+          expect(populated.roles).toEqual([WalnutAdminConstAppDefaultRole.ID])
+          expect(populated.currentRole).toBe(WalnutAdminConstAppDefaultRole.ID)
+          expect(populated.roles_list.map((i) => i.id)).toEqual([WalnutAdminConstAppDefaultRole.ID])
         } finally {
           await cacheAppSettingsService.setAppSettings(settingSnapshot ?? {}, {
             t: WalnutAdminConstAppCacheType.BUILT_IN,

@@ -131,11 +131,11 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     // visitor 下面会在这台设备上再登一次（覆盖 RT_JTI cookie）——先把 root 那枚留档（见 rootRtCookie）
     rootRtCookie = admin.getCookie(WalnutAdminConstCookieKeys.RT_JTI) ?? ''
 
-    // 种子非 root 用户（授予 app:demo:list / app:demo:read，未授予 app:demo:delete）
+    // 种子非 root 用户（授予 app:demo:list / app:demo:read / system:menu:list，未授予 app:demo:delete）
     seedFixture = await seedPermissionChainUser(app, admin.pgDataSource, {
       userNamePrefix: `permchain-u1-${seed8}`,
       roleMode: WalnutAdminConstRoleMode.COMBINE,
-      grantedPermissions: ['app:demo:list', 'app:demo:read'],
+      grantedPermissions: ['app:demo:list', 'app:demo:read', 'system:menu:list'],
       deniedPermissions: ['app:demo:delete'],
     })
     user = await WalnutApiClient.create(app)
@@ -313,7 +313,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     expect(cacheTtl).toBeLessThanOrEqual(atTtl)
   })
 
-  it('P2-20：menu/tree visitor 显式 40105；非 root 用户放行；dict/type/s 登录即可读', async () => {
+  it('P2-20：menu/tree visitor 显式 40105；持有 system:menu:list 的非 root 用户放行；dict/type/s 登录即可读', async () => {
     // visitor 复用 admin 设备（设备实例限流，见 beforeAll）：用例期间临时切 auth，
     // 结束后必须恢复 root 令牌（后续用例仍以 admin 身份操作）。
     admin.setAuth(visitorTokens)
@@ -337,8 +337,8 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       admin.setAuth(rootTokens)
     }
 
-    // 普通非 root 用户：菜单管理/角色授权视图的数据源保持可用（选型：只拒绝 visitor，
-    // 不给 tree 挂 system:menu:* —— 那会挡住被授予菜单管理权的非 root 账号）
+    // 普通非 root 用户：tree 要求 system:menu:{list,update} 或 system:role:{list,update}
+    // 之一（OR）。该种子用户已授予 system:menu:list → 放行；缺权限的非 root 由守卫 40105。
     const userTree = await user.root('GET', user.apiPath('/system/menu/tree'))
     expectOk(userTree, 'menu tree (seeded non-root user)')
     expect(Array.isArray(bodyOf<{ fullTree: unknown[] }>(userTree).data.fullTree)).toBe(true)

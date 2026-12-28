@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import { randomUUID } from 'node:crypto'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, WalnutApiClient } from '../helpers/api-client'
@@ -32,13 +33,14 @@ describe('Round12.2 controller positive：OPAQUE client-error 上报（40103 契
   let app: NestExpressApplication
   let api: WalnutApiClient
 
-  async function auditRows(identifier: string): Promise<AuditRow[]> {
+  /** 审计 identifier 一律摘要（登录标识不落原文）；按输入 userName 查其摘要 */
+  async function auditRows(userName: string): Promise<AuditRow[]> {
     return api.pgDataSource.query(
       `SELECT type, success, identifier, device_id, msg, client_type, user_id, user_name
          FROM sys_log_auth
         WHERE device_id = $1 AND identifier = $2
         ORDER BY authenticated_at ASC, id ASC`,
-      [api.deviceId, identifier],
+      [api.deviceId, digestLogIdentifier(userName)],
     )
   }
 
@@ -71,7 +73,7 @@ describe('Round12.2 controller positive：OPAQUE client-error 上报（40103 契
     expect(rows[0]).toMatchObject({
       type: 'opaque',
       success: false,
-      identifier: UNIFIED_USER,
+      identifier: digestLogIdentifier(UNIFIED_USER),
       device_id: api.deviceId,
       client_type: 'admin-web',
       user_id: null,
@@ -115,7 +117,7 @@ describe('Round12.2 controller positive：OPAQUE client-error 上报（40103 契
     expect(rows[0]).toMatchObject({
       type: 'opaque',
       success: false,
-      identifier: LEGACY_USER,
+      identifier: digestLogIdentifier(LEGACY_USER),
       device_id: api.deviceId,
       client_type: 'admin-web',
       user_id: null,

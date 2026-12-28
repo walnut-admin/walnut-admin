@@ -11,7 +11,10 @@ import {
 } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
+import {
+  WalnutAdminConstAppDefaultRole,
+  WalnutAdminConstSafeRoleId,
+} from '@walnut-server/const/role'
 import {
   SysUserIdentitySharedService,
   SysUserRepositoryService,
@@ -45,7 +48,6 @@ import { createApiApp } from '../helpers/create-api-app'
  */
 
 const OTP_EMAIL_SETTING_KEY = 'app.auth.email'
-const DEFAULT_VISITOR_ROLE_UUID = 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6'
 
 function decodePayload(token: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as Record<
@@ -97,12 +99,6 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
     await api.pgDataSource.query(
       'INSERT INTO sys_user_mfa (user_id, type, device_id, name) VALUES ($1, $2, $3, $4)',
       [fixture.userId, 'totp', api.deviceId, 'p0-mfa-probe'],
-    )
-
-    // OTP 自动注册的 visitor 兜底角色（FK 必须存在；与 appSettings 默认值同源）
-    await api.pgDataSource.query(
-      'INSERT INTO sys_role (id, role_name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
-      [DEFAULT_VISITOR_ROLE_UUID, `visitor-${seed8}`],
     )
 
     api.setAuth(await performHttpOpaqueLogin(api, app, fixture))
@@ -686,7 +682,7 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
     expect(sessionRecord).toBeNull()
   })
 
-  it('otp-single-use-and-keys-permission：同一码第二次使用 → 40000；visitor /auth/keys → 40105', async () => {
+  it('otp-single-use-and-default-role：同一码第二次使用 → 40000；公共注册默认角色 app-user 可访问 /auth/keys', async () => {
     restoreSettings = await overrideAppSettings(app, {
       [OTP_EMAIL_SETTING_KEY]: JSON.stringify({
         authEnable: 1,
@@ -700,8 +696,8 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
       }),
     })
 
-    // 共享 OTP 入口不再按旧账号类别自动区分；这里预置一个普通 visitor 用户，
-    // 保留「同一码第二次使用 → 40000 / visitor 访问 /auth/keys → 40105」的回归断言。
+    // 共享 OTP 入口不再按旧账号类别自动区分；这里预置一个公共注册默认角色（app-user）用户，
+    // 保留「同一码第二次使用 → 40000 / 默认角色可访问 /auth/keys」的回归断言。
     const identityShared = app.get(SysUserIdentitySharedService)
     const userShared = app.get(SysUserSharedService)
     const otpUser = await userShared.createForAuthUser(
@@ -728,9 +724,8 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
       sessionKey: issued.sessionKey,
     }
     const payload = decodePayload(tokens.accessToken)
-    // 共享集成库可能已由其他 spec 用非 visitor 的名字占用了默认角色 uuid（ON CONFLICT
-    // DO NOTHING），所以按**角色 id**钉「自动注册落到默认 visitor 角色」，而不是按名字。
-    expect(payload.roleIds).toContain(DEFAULT_VISITOR_ROLE_UUID)
+    // 公共自助注册（共享 OTP 入口复用既有账号）默认落到最低权限 app-user 角色
+    expect(payload.roleIds).toContain(WalnutAdminConstAppDefaultRole.ID)
 
     // 同一码第二次 → 已消费（40000）。必须仍用匿名签名：登录后再 anon() 会因
     // 设备的双因子派生切换而被 sign guard 40112（既有 spec 同款注释）。
@@ -743,9 +738,8 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
 
     anonClient.setAuth(tokens)
 
-    // 共享库里的默认角色可能被别的 spec 用非 visitor 名字占用 ⇒ MFA guard 先于角色守卫
-    // 拦 40114。这里把该用户补成 mfa_setup=true 并 refresh（新 AT 带 mfaSetup=true），
-    // 再种 verified 缓存，让请求真正走到 /auth/keys 的权限守卫（断言 40105）。
+    // MFA guard 先于权限守卫：把该用户补成 mfa_setup=true 并 refresh（新 AT 带
+    // mfaSetup=true），再种 verified 缓存，让请求真正走到 /auth/keys 的权限守卫。
     const otpUserId = String(payload.userId)
     await api.pgDataSource.query('UPDATE sys_user SET mfa_setup = true WHERE id = $1', [otpUserId])
     const refreshed = await anonClient.root('POST', anonClient.apiPath('/auth/refresh'))
@@ -760,9 +754,9 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
       String(decodePayload(anonClient.getAuth()!.accessToken).sid),
     )
 
-    // 未被授予 app:shared:vendor:keys 的 visitor 访问 vendor key 端点 → 权限守卫 40105
+    // app-user 的默认授权包含 app:shared:vendor:keys → /auth/keys 放行
     const keys = await anonClient.root('GET', anonClient.apiPath('/auth/keys'))
-    expect(bodyOf(keys).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+    expectOk(keys, 'app-user auth keys')
   })
 
   it('B2 otp-app-entry-before-consume：miniapp OTP verify（无码）→ 40000，且不建 user/identity', async () => {

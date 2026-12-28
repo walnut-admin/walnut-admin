@@ -3,6 +3,7 @@ import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import * as opaque from '@serenity-kit/opaque'
 import { AppTechRedisService } from '@walnut-server/cache'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -17,6 +18,7 @@ import { createApiApp } from '../../helpers/create-api-app'
  * D 段：`system/log/auth`（真实 HTTP 全链）—— 日志行由真实登录链自然产生：
  * 成功行：beforeAll 的 opaque HTTP 登录（login/finish 挂 @WalnutAdminDecoratorAuthLog，identifier 由 opaque strategy 写 request）；
  * 失败行：login/start 用未知 userName（startLogin InvalidCredential → catch 落 success=false 的 OPAQUE 日志 → 40103）；
+ * 审计 identifier：登录标识（用户名 / 邮箱 / 手机号）一律摘要（`len=N,sha256:...`），不落原文；
  * 覆盖：list（deviceId 过滤轮询 + type 数组过滤 + 分页）/ 行字段面（成功行 userId 非空、失败行 userId 为 null）/ delete + deleteMany（软删 → sys_deleted 快照，清场一并收）/ 不存在 id → 40401。
  * 拦截器/异常路径落库均为 `void recordAuth(...)` fire-and-forget —— 断言带轮询。
  */
@@ -120,14 +122,18 @@ describe('D 段：system/log/auth list/delete/deleteMany（真实登录链自然
 
   /** fire-and-forget 落库 → 轮询直到成功行 + 失败行都出现 */
   async function waitForBothRows(): Promise<{ successRow: LogAuthRow; failRow: LogAuthRow }> {
+    // 审计 identifier 一律摘要：成功行 = 摘要(canonical userName)；失败行（未知账号 start）
+    // = 摘要(输入标识)。原文绝不落库。
+    const expectedSuccessIdentifier = digestLogIdentifier(fixture!.userName)
+    const expectedFailIdentifier = digestLogIdentifier(unknownUserName)
     const deadline = Date.now() + 8000
     while (Date.now() < deadline) {
       const list = await listByDevice()
       const successRow = list.data.find(
-        (row) => row.success === true && row.identifier === fixture!.userName,
+        (row) => row.success === true && row.identifier === expectedSuccessIdentifier,
       )
       const failRow = list.data.find(
-        (row) => row.success === false && row.identifier === unknownUserName,
+        (row) => row.success === false && row.identifier === expectedFailIdentifier,
       )
       if (successRow !== undefined && failRow !== undefined) {
         return { successRow, failRow }
@@ -144,6 +150,8 @@ describe('D 段：system/log/auth list/delete/deleteMany（真实登录链自然
     expect(successRow.userId).toBe(fixture!.userId)
     expect(successRow.userName).toBe(fixture!.userName)
     expect(successRow.type).toBe('opaque')
+    expect(successRow.identifier).toBe(digestLogIdentifier(fixture!.userName))
+    expect(successRow.identifier).not.toBe(fixture!.userName)
     expect(successRow.deviceId).toBe(api.deviceId)
     expect(successRow.ip).toBeTruthy()
     expect(successRow.os).toMatch(/^Windows/)
@@ -152,6 +160,8 @@ describe('D 段：system/log/auth list/delete/deleteMany（真实登录链自然
     expect(failRow.userId).toBeNull()
     expect(failRow.userName).toBeNull()
     expect(failRow.type).toBe('opaque')
+    expect(failRow.identifier).toBe(digestLogIdentifier(unknownUserName))
+    expect(failRow.identifier).not.toBe(unknownUserName)
     // msg 是 i18n 翻译后的受控文案（response.40103）
     expect(typeof failRow.msg).toBe('string')
     expect(failRow.msg!.length).toBeGreaterThan(0)
