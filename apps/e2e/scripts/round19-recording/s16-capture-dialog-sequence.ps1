@@ -1,4 +1,4 @@
-﻿param([string]$Pids = "", [string]$TitlePattern = "", [string]$OutDir = "", [int]$Fps = 12, [int]$MaxSeconds = 15)
+param([string]$Pids = "", [string]$TitlePattern = "", [string]$OutDir = "", [int]$Fps = 12, [int]$MaxSeconds = 15)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes

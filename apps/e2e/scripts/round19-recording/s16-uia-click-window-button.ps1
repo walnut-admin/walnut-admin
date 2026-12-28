@@ -1,4 +1,4 @@
-﻿param([string]$Pids = "", [string]$TitlePattern = "", [string]$ClickPattern = "")
+param([string]$Pids = "", [string]$TitlePattern = "", [string]$ClickPattern = "")
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
