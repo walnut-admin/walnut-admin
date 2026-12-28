@@ -165,7 +165,7 @@ export class WebStorageVault {
     return this.vaultValue
   }
 
-  /** Single-flight initialization + first migration attempt (never twice in a realm). */
+  /** Single-flight initialization + first migration attempt (never twice in a context). */
   init(): Promise<void> {
     if (this.closed)
       return Promise.reject(new StorageError('unavailable', { reason: 'vault-closed' }))
