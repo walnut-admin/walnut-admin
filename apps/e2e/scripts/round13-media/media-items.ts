@@ -113,8 +113,6 @@ const TOAST_COPY: Array<[number, string]> = [
   [40133, '微信或手机号绑定冲突，请按提示换绑或联系客服'],
   [40134, '需要先完成手机号验证'],
   [40135, '登录票据已失效，请重新发起微信登录'],
-  [40136, '该手机号已用于管理端账号，请使用管理端或联系管理员'],
-  [40137, '该手机号或邮箱属于另一账号域，请在对应客户端登录，或联系管理员。'],
   [40300, '禁止访问'],
   [40400, '资源未找到'],
   [40401, '数据未找到'],
@@ -2211,9 +2209,9 @@ export const NOT_CAPTURED: Array<{
   {
     id: 'nc-oauth-full-flow',
     surface: 'all',
-    area: 'OAuth（Google/GitHub/Gitee）成功回调、OTP 自动注册（app realm 新用户）、MFA 首次绑定（native）',
+    area: 'OAuth（Google/GitHub/Gitee）成功回调、OTP 自动注册（新用户）、MFA 首次绑定（native）',
     reason:
-      'OAuth 成功回调需真实外部 provider 账号 + 可达回调地址（本栈回调不属于 4173，且为外部真实账号，不伪造）；OTP 自动注册需 `app.auth.*.newUserSignup=1` 的 app realm（miniapp/mobile）入口，本轮已真采 admin 测试账号的邮箱 OTP 登录，未采 app realm 新用户自动注册；MFA 首次绑定由 journey E2E 覆盖。**忘记密码 → OPAQUE 重置** 已由后续⑦ `round13-media-auth2-web` 真实采齐（见 `wd-flow-forgot-password-*`），不在此列',
+      'OAuth 成功回调需真实外部 provider 账号 + 可达回调地址（本栈回调不属于 4173，且为外部真实账号，不伪造）；OTP 自动注册需 `app.auth.*.newUserSignup=1` 的 miniapp/mobile 入口，本轮已真采 admin 测试账号的邮箱 OTP 登录，未采新用户自动注册；MFA 首次绑定由 journey E2E 覆盖。**忘记密码 → OPAQUE 重置** 已由后续⑦ `round13-media-auth2-web` 真实采齐（见 `wd-flow-forgot-password-*`），不在此列',
     alternative:
       '后续⑤ `round13-media-auth-web`（WebAuthn / QR 成功 / 邮箱 OTP 登录）；后续⑦ `round13-media-auth2-web`（忘记密码完整重置 7 张）；journey/mfa-totp-bind；OAuth 仅入口 / 40107 错误码由 error-presentation 单测与 API spec 覆盖',
   },

@@ -130,7 +130,7 @@ export async function loginVerifiedDevice(
     client = await loginAs(user)
   } else {
     // admin-web 默认 onNewLogin=replace/same_client：同账号第二台 admin-web 设备会撤销旧会话。
-    // 需要「多台设备并存」的用例显式用 admin-desktop（同 realm / 同守卫，仅端类型不同）。
+    // 需要「多台设备并存」的用例显式用 admin-desktop（同守卫，仅端类型不同）。
     client = new WalnutProtocolClient({ realIp: uniqueLocalIp() })
     await client.bootstrap()
     trackDevice(client.deviceId)

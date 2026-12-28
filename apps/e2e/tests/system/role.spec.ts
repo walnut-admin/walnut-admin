@@ -41,7 +41,7 @@ import {
 } from '../../lib/redis.ts'
 import { expect, test } from '../fixtures.ts'
 
-/** seed 里带授权的非 root 角色（test-home 有 1 条 menu junction；visitor 的权限走角色名短路） */
+/** seed 里带授权的非 root 角色（test-home 有 1 条 menu junction；权限按全局 RBAC 授权生效） */
 const SEED_ROLE_WITH_MENUS = 'test-home'
 
 /**
@@ -64,12 +64,20 @@ async function permissionStrings(
   return permissions.permissionStrings
 }
 
+/** 角色显式安全属性（响应面字段；api-types 生成物重导前用可选字段兼容旧 schema） */
+type RoleWithFlags = SystemRole & {
+  isSuper?: boolean
+  isReadOnly?: boolean
+  requireMfa?: boolean
+  isProtected?: boolean
+}
+
 async function newRole(
   root: Awaited<ReturnType<typeof rootClient>>,
   name: string,
   menus: string[],
-): Promise<SystemRole> {
-  return root.root<SystemRole>('POST', SystemRoutes.ROLE, {
+): Promise<RoleWithFlags> {
+  return root.root<RoleWithFlags>('POST', SystemRoutes.ROLE, {
     roleName: name,
     description: `${name} description`,
     order: 100,
@@ -154,26 +162,40 @@ test(
       expect(created.id).toMatch(/^[0-9a-f-]{36}$/)
       expect(created.menus).toEqual([menuA])
       expect(created.dataScope, '未传 dataScope 时应回落到 DDL 默认 ALL').toBe(DataScope.ALL)
+      expect(created.isSuper, '新角色默认不是 super').toBe(false)
+      expect(created.isReadOnly, '新角色默认不是只读').toBe(false)
+      expect(created.isProtected, '新角色默认不是受保护角色').toBe(false)
+      expect(created.requireMfa, '新角色默认 require_mfa=true（DDL 默认）').toBe(true)
 
-      const detailAfterCreate = await root.root<SystemRole>('GET', `${SystemRoutes.ROLE}/${roleId}`)
+      const detailAfterCreate = await root.root<RoleWithFlags>(
+        'GET',
+        `${SystemRoutes.ROLE}/${roleId}`,
+      )
       expect(detailAfterCreate.menus).toEqual([menuA])
       expect(detailAfterCreate.deptIds).toEqual([])
       expect(detailAfterCreate.usersCount).toBe(0)
+      expect(detailAfterCreate.requireMfa, '详情没有回读 requireMfa 默认值').toBe(true)
 
       // 4. 授权整组替换（A → B）：旧授权被回收、新授权生效
-      const updated = await root.root<SystemRole>('PUT', `${SystemRoutes.ROLE}/${roleId}`, {
+      const updated = await root.root<RoleWithFlags>('PUT', `${SystemRoutes.ROLE}/${roleId}`, {
         roleName,
         description: `${roleName} updated`,
         order: 101,
         status: true,
         menus: [menuB],
+        requireMfa: false,
       })
       expect(updated.menus).toEqual([menuB])
+      expect(updated.requireMfa, 'requireMfa 应可经 PUT 编辑（false 未生效）').toBe(false)
 
-      const detailAfterUpdate = await root.root<SystemRole>('GET', `${SystemRoutes.ROLE}/${roleId}`)
+      const detailAfterUpdate = await root.root<RoleWithFlags>(
+        'GET',
+        `${SystemRoutes.ROLE}/${roleId}`,
+      )
       expect(detailAfterUpdate.menus, '角色授权没有整组替换为 B').toEqual([menuB])
       expect(detailAfterUpdate.description).toBe(`${roleName} updated`)
       expect(detailAfterUpdate.order).toBe(101)
+      expect(detailAfterUpdate.requireMfa, '详情没有回读可编辑后的 requireMfa=false').toBe(false)
 
       // 5. 与用户关联：建号挂角色 → 角色详情 usersCount 同步 + 用户详情 roles 直断言
       userName = uniqueUserName('e2e-role-user')
@@ -280,7 +302,7 @@ test(
         `未授予 ${PERM_B} 时应在权限守卫被拒（40105）`,
       )
 
-      // 角色授权整组替换 A → B：bump 成员授权版本 + 清成员快照 + 清角色 / realm 派生缓存
+      // 角色授权整组替换 A → B：bump 成员授权版本 + 清成员快照 + 清角色派生缓存
       const versionBeforeUpdate = await withRedis((redis) =>
         readUserAuthzVersion(redis, createdUser.userId),
       )

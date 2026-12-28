@@ -17,7 +17,7 @@ export type RootClientType = (typeof ClientType)[keyof typeof ClientType]
 /**
  * `clientType` 缺省 admin-web；U11/U18 需与 admin-web 浏览器设备并存时传 admin-desktop：
  * 1e093606 起默认 `onNewLogin=replace(same_client)` 会替换同端旧会话（旧 AT 40101）。
- * 走真实协议已支持的端声明（同 admin realm，同一套签名 / CAP / MFA 守卫），不改服务端策略。
+ * 走真实协议已支持的端声明（不同 clientType 共用同一套签名 / CAP / MFA 守卫），不改服务端策略。
  */
 export async function rootClient(
   options: { clientType?: RootClientType } = {},

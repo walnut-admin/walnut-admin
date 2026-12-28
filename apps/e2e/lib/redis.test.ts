@@ -16,11 +16,11 @@ import {
   authIntentRateDeviceKeys,
   deviceScopedKeyPatterns,
   digestLogIdentifier,
+  globalPermissionsKey,
   lockCacheKey,
   mfaVerifiedDevicePattern,
   mfaVerifiedKey,
   otpAbuseIdentifierKeys,
-  realmPermissionsKey,
   riskDeviceStatePatterns,
   riskFailedLoginKey,
   rolePermissionsKey,
@@ -49,7 +49,6 @@ const FAMILY_SAMPLES: Array<{ family: DeviceKeyFamily; key: string }> = [
     key: `WALNUT_CACHE_SYSTEM:DEVICE:COOKIE_RENEW:${DID}`,
   },
   { family: 'cache:auth:sessions', key: `WALNUT_CACHE_AUTH:SESSIONS:${USER}:${DID}:sid-1` },
-  { family: 'cache:auth:permissions', key: `WALNUT_CACHE_AUTH:PERMISSIONS:${USER}:${DID}` },
   { family: 'cache:auth:mfa:verified', key: `WALNUT_CACHE_AUTH:MFA:VERIFIED:${USER}:${DID}` },
   { family: 'cache:auth:mfa:totp', key: `WALNUT_CACHE_AUTH:MFA:TOTP:${USER}:${DID}` },
   {
@@ -212,11 +211,10 @@ describe('失败登录计数键（BE-17 摘要）与 OTP abuse 清理键', () =>
   })
 })
 
-describe('权限缓存分层键（AUTH:ROLE / REALM / USER:AUTHZ / 世代 / 版本）', () => {
+describe('权限缓存分层键（AUTH:ROLE / GLOBAL / USER:AUTHZ / 世代 / 版本）', () => {
   it('键形与 server 真源逐字对齐', () => {
     expect(rolePermissionsKey(ROLE)).toBe(`WALNUT_CACHE_AUTH:ROLE:PERMISSIONS:${ROLE}`)
-    expect(realmPermissionsKey()).toBe('WALNUT_CACHE_AUTH:REALM:PERMISSIONS:admin')
-    expect(realmPermissionsKey('app')).toBe('WALNUT_CACHE_AUTH:REALM:PERMISSIONS:app')
+    expect(globalPermissionsKey()).toBe('WALNUT_CACHE_AUTH:GLOBAL:PERMISSIONS')
     expect(userAuthzPattern(USER)).toBe(`WALNUT_CACHE_AUTH:USER:AUTHZ:${USER}:*`)
     expect(userAuthzAllPattern()).toBe('WALNUT_CACHE_AUTH:USER:AUTHZ:*')
     expect(userAuthzGenerationKey()).toBe('WALNUT_CACHE_AUTH:USER:AUTHZ_GEN')
@@ -238,14 +236,14 @@ describe('权限缓存分层键（AUTH:ROLE / REALM / USER:AUTHZ / 世代 / 版�
     expect(matchesPattern(userAuthzGenerationKey(), pattern)).toBe(false)
     expect(matchesPattern(userAuthzVersionKey(USER), pattern)).toBe(false)
     expect(matchesPattern(rolePermissionsKey(ROLE), pattern)).toBe(false)
-    expect(matchesPattern(realmPermissionsKey(), pattern)).toBe(false)
+    expect(matchesPattern(globalPermissionsKey(), pattern)).toBe(false)
   })
 
   it('新分层键不含 deviceId：不会进入按设备 id 的清理面（误删共享派生缓存）', () => {
     const patterns = allPatterns(DID)
     const layeredKeys = [
       rolePermissionsKey(ROLE),
-      realmPermissionsKey('admin'),
+      globalPermissionsKey(),
       `WALNUT_CACHE_AUTH:USER:AUTHZ:${USER}:0`,
       userAuthzGenerationKey(),
       userAuthzVersionKey(USER),

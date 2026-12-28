@@ -42,12 +42,12 @@ import {
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
 import {
+  globalPermissionsKey,
+  readGlobalPermissionsCache,
   readLatestUserAuthzSnapshot,
-  readRealmPermissionsCache,
   readRolePermissionsCache,
   readUserAuthzGeneration,
   readUserAuthzSnapshots,
-  realmPermissionsKey,
   withRedis,
 } from '../../lib/redis.ts'
 import { readCredentials } from '../../scripts/env.ts'
@@ -129,14 +129,14 @@ async function expectPermissionDenied(
   )
 }
 
-const REALM_SENTINEL = ['sentinel:realm-permissions']
+const GLOBAL_SENTINEL = ['sentinel:global-permissions']
 
-/** 塞一个 realm 维度权限缓存哨兵，验证 full-clear 覆盖第三层（AUTH:REALM:PERMISSIONS） */
-async function seedRealmSentinel(): Promise<void> {
+/** 塞一个全局权限缓存哨兵，验证 full-clear 覆盖第三层（AUTH:GLOBAL:PERMISSIONS） */
+async function seedGlobalSentinel(): Promise<void> {
   await withRedis(async (redis) => {
     await redis.set(
-      realmPermissionsKey('admin'),
-      JSON.stringify({ v: REALM_SENTINEL, ttl: 600, start: Date.now(), t: 'AUTH' }),
+      globalPermissionsKey(),
+      JSON.stringify({ v: GLOBAL_SENTINEL, ttl: 600, start: Date.now(), t: 'AUTH' }),
     )
   })
 }
@@ -314,12 +314,12 @@ test(
       ).toBe(true)
 
       // 5. 改 permission：新串出现、旧串消失，且权限缓存被全量清掉（F3：permission 变化才清）
-      //    全清 = delAllPermissions：bump 全局世代 + 清角色 / realm / 用户快照三层。
-      await seedRealmSentinel()
+      //    全清 = delAllPermissions：bump 全局世代 + 清角色 / 全局 / 用户快照三层。
+      await seedGlobalSentinel()
       expect(
-        await withRedis((redis) => readRealmPermissionsCache(redis, 'admin')),
-        'realm 哨兵未写入（断言前置失败）',
-      ).toEqual(REALM_SENTINEL)
+        await withRedis((redis) => readGlobalPermissionsCache(redis)),
+        '全局哨兵未写入（断言前置失败）',
+      ).toEqual(GLOBAL_SENTINEL)
       const generationBeforeUpdate = await withRedis((redis) => readUserAuthzGeneration(redis))
 
       const updatedPermission = `${prefix}:update`
@@ -340,8 +340,8 @@ test(
         'permission 变化后 AUTH:ROLE:PERMISSIONS 角色缓存没有被清掉',
       ).toBeNull()
       expect(
-        await withRedis((redis) => readRealmPermissionsCache(redis, 'admin')),
-        'permission 变化后 AUTH:REALM:PERMISSIONS realm 缓存没有被清掉',
+        await withRedis((redis) => readGlobalPermissionsCache(redis)),
+        'permission 变化后 AUTH:GLOBAL:PERMISSIONS 全局缓存没有被清掉',
       ).toBeNull()
       expect(
         await withRedis((redis) => readUserAuthzSnapshots(redis, createdProbe.userId)),
@@ -378,7 +378,7 @@ test(
       expect(snapshotAfterRecompute!.value.permissions).not.toContain(elementPermission)
 
       // 6. 负对照：只改 title 不清权限缓存（F3 收窄的直接判据）
-      await seedRealmSentinel()
+      await seedGlobalSentinel()
       const generationBeforeTitleUpdate = await withRedis((redis) => readUserAuthzGeneration(redis))
       const roleCacheBeforeTitleUpdate = await withRedis((redis) =>
         readRolePermissionsCache(redis, probeRoleId),
@@ -404,9 +404,9 @@ test(
         '只改 title 却清了角色权限缓存（F3 收窄失效）',
       ).toEqual(roleCacheBeforeTitleUpdate)
       expect(
-        await withRedis((redis) => readRealmPermissionsCache(redis, 'admin')),
-        '只改 title 却清了 realm 权限缓存（F3 收窄失效）',
-      ).toEqual(REALM_SENTINEL)
+        await withRedis((redis) => readGlobalPermissionsCache(redis)),
+        '只改 title 却清了全局权限缓存（F3 收窄失效）',
+      ).toEqual(GLOBAL_SENTINEL)
       expect(
         await withRedis((redis) => readUserAuthzSnapshots(redis, createdProbe.userId)),
         '只改 title 却清了用户授权快照（F3 收窄失效）',

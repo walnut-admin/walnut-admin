@@ -87,7 +87,7 @@ test('stack：后端就绪 + admin 真实绑定 TOTP + root 权限可用', async
   expect(typeof firstRoute.name).toBe('string')
   expect(typeof firstRoute.component).toBe('string')
 
-  // root 可用性：`${SystemRoutes.USER}/list` 是 permission.guard 的短路通路（roleNames[0]==='root'）
+  // root 可用性：`${SystemRoutes.USER}/list` 对 super 角色全量放行（root 角色显式 is_super）
   // `/list` 后缀不在 contract 的命名端点里（e2e 侧组合，别为它改契约）。
   // 修复后生成物的路径级响应就是真实 wire（data 是单个分页壳对象），SystemUserListPage
   const list = await client.root<SystemUserListPage>('POST', `${SystemRoutes.USER}/list`, {

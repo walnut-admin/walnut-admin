@@ -502,7 +502,7 @@ test.describe('Round13 media auth · 剩余认证流程（真实链路）', { ta
 
       // 确认端：第二设备上下文（已登录 root 的 Web 会话）打开 /qr/confirm#t=<真实票>
       await cp.goto(`/qr/confirm#t=${encodeURIComponent(ticket)}`)
-      await cp.getByTestId('qr-confirm-realm').waitFor({ state: 'visible', timeout: 30_000 })
+      await cp.locator('#qr-confirm-deny').waitFor({ state: 'visible', timeout: 30_000 })
       const approve = cp.getByRole('button', { name: '确认登录', exact: true })
       await approve.waitFor({ state: 'visible', timeout: 20_000 })
       await cp.waitForTimeout(600)

@@ -155,7 +155,7 @@ test.describe('角色切换 journey', { tag: '@journey' }, () => {
 
       // 2. 双角色账号：建号（A）→ 补 B → currentRole 钉到 A。协议设备用 admin-desktop：
       // UI 的 admin-web 登录按 replace/same_client 会撤销同账号旧 admin-web 会话，而 step 9
-      // 还要用这条协议会话 refresh 后核对权限串（同 realm / 同守卫，仅端类型不同）。
+      // 还要用这条协议会话 refresh 后核对权限串（同守卫，仅端类型不同）。
       const { user, totpSecret, client } = await createJourneyUser(root, 'e2e-switch', {
         roleId: roleAId,
         bindTotp: true,
@@ -252,21 +252,21 @@ test.describe('角色切换 journey', { tag: '@journey' }, () => {
           `切换后不应再有 ${ROLE_A_PERMISSION}`,
         ).not.toContain(ROLE_A_PERMISSION)
 
-        // 6. 本设备权限缓存被覆盖成新角色的串（permission.guard 只认这份缓存）
+        // 6. 用户授权快照的 permissions 面被覆盖成新角色的串（permission.guard 经 AuthorizationProvider 读它）
         await expect
           .poll(
             async () =>
               withRedis((redis) => readPermissionsCache(redis, user.userId, session.deviceId)),
             {
               timeout: 15_000,
-              message: '切换角色后本设备的 AUTH:PERMISSIONS 缓存没有覆盖成新角色',
+              message: '切换角色后用户授权快照的 permissions 面没有覆盖成新角色',
             },
           )
           .toEqual(expect.arrayContaining([ROLE_B_PERMISSION]))
         const cached = await withRedis((redis) =>
           readPermissionsCache(redis, user.userId, session.deviceId),
         )
-        expect(cached, '旧角色的权限串仍留在本设备缓存里').not.toContain(ROLE_A_PERMISSION)
+        expect(cached, '旧角色的权限串仍留在用户授权快照里').not.toContain(ROLE_A_PERMISSION)
 
         // 7. 界面：落在 Role 页（index menu = B 的菜单），create 按钮随权限隐藏，旧菜单消失
         await page.waitForURL((url) => url.pathname === '/system/role', { timeout: 30_000 })

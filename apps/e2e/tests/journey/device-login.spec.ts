@@ -714,7 +714,6 @@ test.describe('本机桌面端一键登录（D4a 真实 e2e）', { tag: '@journe
       }
       const webClaims = decodeJwtPayload(webAt)
       const desktopClaims = decodeJwtPayload(desktopTokens.accessToken)
-      expect(webClaims.realm).toBe('admin')
       expect(webClaims.ct).toBe(ClientType.ADMIN_WEB)
       expect(webClaims.userId).toBe(confirmer.user.userId)
       expect(desktopClaims.ct).toBe(ClientType.ADMIN_DESKTOP)

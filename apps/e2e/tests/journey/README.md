@@ -29,7 +29,7 @@
   原来的「40105 未接线 → 全屏致命遮罩」；用例断言不发注定被拒的 dept/tree 请求、点查询仍能
   出无权限提示）。
 - **`role-switch.spec.ts`（J8，E5'）**：双角色账号（A=User+user:list，B=Role+role:list）→ 页头下拉
-  切 currentRole（`/auth/permissions` 重算）→ 权限串翻转、本设备权限缓存被覆盖、侧边栏/表格/
+  切 currentRole（`/auth/permissions` 重算）→ 权限串翻转、用户授权快照权限面被覆盖、侧边栏/表格/
   按钮随角色变化、旧路由落 404。
 - **`deleted-recover.spec.ts`（J9，E5'）**：删用户进 `sys_deleted` → 回收站按快照内容搜到
   （jsonb `content` 的 ILIKE）→ 恢复回业务表 → 再删后真删（`deleteMany`）→ 40401 不可恢复。

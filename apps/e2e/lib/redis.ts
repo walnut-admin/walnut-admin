@@ -345,9 +345,9 @@ export function rolePermissionsKey(roleId: string): string {
   return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_ROLE_PERMISSIONS}:${roleId}`
 }
 
-/** realm 维度权限派生缓存键（`AUTH:REALM:PERMISSIONS:<realm>`；root 全量短路） */
-export function realmPermissionsKey(realm = 'admin'): string {
-  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_REALM_PERMISSIONS}:${realm}`
+/** 全局（super 角色）全量权限派生缓存键（`AUTH:GLOBAL:PERMISSIONS`） */
+export function globalPermissionsKey(): string {
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_GLOBAL_PERMISSIONS}`
 }
 
 /** 用户级授权快照 SCAN 模式（`AUTH:USER:AUTHZ:<userId>:<av>`） */
@@ -407,12 +407,9 @@ export async function readRolePermissionsCache(
   return parseCacheArray(await client.get(rolePermissionsKey(roleId)))
 }
 
-/** 读 realm 维度权限缓存（`AUTH:REALM:PERMISSIONS:<realm>`） */
-export async function readRealmPermissionsCache(
-  client: E2eRedisClient,
-  realm = 'admin',
-): Promise<string[] | null> {
-  return parseCacheArray(await client.get(realmPermissionsKey(realm)))
+/** 读全局（super 角色）全量权限缓存（`AUTH:GLOBAL:PERMISSIONS`） */
+export async function readGlobalPermissionsCache(client: E2eRedisClient): Promise<string[] | null> {
+  return parseCacheArray(await client.get(globalPermissionsKey()))
 }
 
 function isAuthzSnapshotValue(value: unknown): value is UserAuthzSnapshotValue {
@@ -480,8 +477,8 @@ export async function readUserAuthzVersion(
 /**
  * 兼容旧调用：读某用户最新授权快照的 `permissions` 面。
  *
- * 旧设备维度 `AUTH:PERMISSIONS:<userId>:<deviceId>` 已随 Guard 改读端口删除写路径，
- * deviceId 不再参与键形；保留形参只为既有调用点（role-switch 旅程）稳定。
+ * 旧设备维度权限缓存已随 Guard 改读端口删除写路径，deviceId 不再参与键形；
+ * 保留形参只为既有调用点（role-switch 旅程）稳定。
  */
 export async function readPermissionsCache(
   client: E2eRedisClient,
@@ -517,16 +514,14 @@ export function authIntentRateDeviceKeys(deviceId: string): string[] {
 }
 
 /**
- * 该设备的应用缓存键模式（对齐 redis-gc.ts 与 server 拼法）；新分层权限缓存键不含
- * deviceId 不属清理面，旧 AUTH:PERMISSIONS 仅清历史残留。LINK: apps/e2e/lib/server-consts.ts
+ * 该设备的应用缓存键模式（对齐 redis-gc.ts 与 server 拼法）；分层权限缓存键不含
+ * deviceId，不属清理面。LINK: apps/e2e/lib/server-consts.ts
  */
 export function deviceScopedKeyPatterns(deviceId: string): string[] {
   return [
     deviceCacheKey(deviceId),
     deviceCookieRenewKey(deviceId),
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_SESSIONS}:*:${deviceId}:*`,
-    // 遗留键：旧设备维度权限缓存已无写路径（服务端删除写腿），保留模式仅清升级前残留
-    `${CACHE_PREFIX}_${ServerCacheKey.AUTH_PERMISSIONS}:*:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_VERIFIED}:*:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_VERIFIED}:*:${deviceId}:*`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_TOTP}:*:${deviceId}`,
