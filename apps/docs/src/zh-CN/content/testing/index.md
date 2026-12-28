@@ -69,6 +69,14 @@ flowchart TB
 
 更多命令与参数以各包 `package.json`、`apps/e2e/README.md` 与 `pnpm walnut --list` 为准。
 
+> admin 的 `policy-catalog-groups.test.ts` 由独立的 Vitest Browser Mode project 在真实 Chromium 中运行（其余 admin 测试仍在 jsdom）；首次运行前执行 `pnpm --filter @walnut/admin exec playwright install chromium`。CI 的 `quality` job 自带 Chromium 安装与缓存步骤。
+
+## Agent 快反馈
+
+- **迭代跑相关测试**：按 `--filter` 选包或直接给测试文件；`--last-failed` 只用于重试已知失败，不能当作新一轮改动的选测依据，选不准或没有选中就退回全量。
+- **短输出是自动的**：Vitest 5 检测到 agent 环境时会自动改用 `minimal` 短 reporter，别显式设 `reporters` / `--reporter` 把它覆盖掉；Oxlint 需要短格式时用 `--format=agent`（`pnpm walnut lint:oxlint --format=agent`）。
+- **收尾与退出码**：完成前跑 `pnpm check`（本地完整检查），推送前跑 `pnpm prepush`。失败一律非零退出；仓库门禁退出码 3 = 未验证（本机环境缺失、该步没跑），不算通过。
+
 ## 门禁触发（速览）
 
 | 触发                       | 内容                                                                                                                                                                                                | 细节                                                                                                            |
