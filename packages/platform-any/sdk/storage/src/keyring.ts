@@ -374,7 +374,7 @@ export class Keyring<K extends StorageKey = CryptoKey> {
 
   /**
    * Reload the persisted ring so another tab's rotation / retire becomes
-   * visible in this realm. Adopts newer revisions; a missing persisted ring is
+   * visible in this context. Adopts newer revisions; a missing persisted ring is
    * a `missing-key` error (the persisted state is the source of truth).
    */
   async refresh(): Promise<KeyringState<K>> {
