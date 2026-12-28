@@ -43,7 +43,7 @@ export function createMiniAppEnvPort(): RequestEnvPort {
     requestHeaders: (draft: RequestDraft) => {
       const headers: Record<string, string> = {}
 
-      // 端声明是每笔请求的常量（服务端据此推导 realm / 端策略 / 审计）。
+      // 端声明是每笔请求的常量（服务端据此选择端策略与审计标签）。
       headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE] = ClientType.MINIAPP
 
       // 服务端 LanguageMiddleware 读 `accept-language` 决定欢迎消息 / OTP 邮件的语言。

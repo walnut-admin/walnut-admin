@@ -1,5 +1,10 @@
 import type { IWalnutAdminAuthCapabilities } from '@walnut/contract'
-import { AuthRoutes, ClientType, isWalnutAdminClientType } from '@walnut/contract'
+import {
+  AuthRoutes,
+  ClientType,
+  isWalnutAdminClientType,
+  PUBLIC_SIGNUP_DEFAULT_ROLE_KEY,
+} from '@walnut/contract'
 import { httpClient } from '@/http/axios-client'
 import { getRuntimeStateSlot } from '@/runtime-state'
 
@@ -24,10 +29,6 @@ function readChannel(value: unknown) {
   }
 }
 
-function readRealm(value: unknown): 'admin' | 'app' | null {
-  return value === 'admin' || value === 'app' ? value : null
-}
-
 /** 把 wire 不可信 JSON 收窄为统一能力形状；缺 channels 等核心形状返回 null。 */
 export function normalizeAuthCapabilities(value: unknown): AuthCapabilities | null {
   if (!isRecord(value) || !isRecord(value.channels)) return null
@@ -38,13 +39,10 @@ export function normalizeAuthCapabilities(value: unknown): AuthCapabilities | nu
   const providers = isRecord(oauth.providers) ? oauth.providers : {}
   const carrier = isRecord(value.carrier) ? value.carrier : {}
   const registration = isRecord(value.registration) ? value.registration : {}
-  const allowedRealms = Array.isArray(registration.allowedRealms)
-    ? registration.allowedRealms
-        .map(readRealm)
-        .filter((realm): realm is 'admin' | 'app' => realm !== null)
-    : []
-  const targetRealm = readRealm(registration.targetRealm)
-
+  const defaultRoleKey =
+    registration.defaultRoleKey === PUBLIC_SIGNUP_DEFAULT_ROLE_KEY
+      ? PUBLIC_SIGNUP_DEFAULT_ROLE_KEY
+      : null
   return {
     carrier: {
       clientType: isWalnutAdminClientType(carrier.clientType)
@@ -80,8 +78,7 @@ export function normalizeAuthCapabilities(value: unknown): AuthCapabilities | nu
     },
     registration: {
       allowed: registration.allowed === true,
-      targetRealm,
-      allowedRealms,
+      defaultRoleKey,
     },
   }
 }

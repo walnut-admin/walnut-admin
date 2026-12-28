@@ -9,8 +9,8 @@ import { AuthRoutes } from '@walnut/contract'
 import { httpClient } from '@/http/axios-client'
 
 /**
- * `GET /auth/permissions`（JWT + Device + 签名；B2 起 miniapp / mobile-app 跨 realm
- * 自助可读）→ 导航投影输入的安全转换。
+ * `GET /auth/permissions`（JWT + Device + 签名；所有已认证账号可读）
+ * → 导航投影输入的安全转换。
  *
  * wire 真源是 server `AuthCorePermissionsDTO`（19 字段菜单 meta + 权限串 / 路由树 /
  * keepAlive 等）；投影只消费其中 `permissionMenuTree / permissionStrings /

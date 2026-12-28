@@ -1,9 +1,8 @@
 import type { AuthCapabilities } from '@/api/auth-capabilities'
-import { Realm } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { MINIAPP_QR_CONFIRM_ENABLED, shouldShowQrEntry } from './entry'
 
-function capabilities(qrEnabled: boolean): AuthCapabilities {
+function capabilities(qrConfirmUi: boolean): AuthCapabilities {
   return {
     carrier: {
       clientType: 'miniapp',
@@ -11,7 +10,7 @@ function capabilities(qrEnabled: boolean): AuthCapabilities {
       capSolver: null,
       sign: 'session',
       mfaFactorUi: true,
-      qrConfirmUi: true,
+      qrConfirmUi,
       opaqueClient: false,
     },
     channels: {
@@ -20,7 +19,7 @@ function capabilities(qrEnabled: boolean): AuthCapabilities {
         email: { enabled: false, sendEnabled: false, configured: false },
       },
       opaque: { enabled: false },
-      qr: { enabled: qrEnabled },
+      qr: { enabled: true },
       oauth: {
         enabled: false,
         providers: { google: false, github: false, gitee: false },
@@ -29,8 +28,7 @@ function capabilities(qrEnabled: boolean): AuthCapabilities {
     },
     registration: {
       allowed: false,
-      targetRealm: null,
-      allowedRealms: ['app'],
+      defaultRoleKey: null,
     },
   }
 }
@@ -40,38 +38,38 @@ describe('扫码入口显隐', () => {
     expect(MINIAPP_QR_CONFIRM_ENABLED).toBe(false)
   })
 
-  it('能力探测开启 qr 通道时，admin 与 app 会话都显示入口', () => {
-    expect(shouldShowQrEntry({ realm: Realm.ADMIN, capabilities: capabilities(true) })).toBe(true)
-    expect(shouldShowQrEntry({ realm: Realm.APP, capabilities: capabilities(true) })).toBe(true)
+  it('已认证 + 服务端声明载体具备扫码确认 UI 能力时显示入口', () => {
+    expect(shouldShowQrEntry({ authenticated: true, capabilities: capabilities(true) })).toBe(true)
   })
 
-  it('能力探测关闭 qr 通道时，admin / app 都不显示', () => {
-    expect(shouldShowQrEntry({ realm: Realm.ADMIN, capabilities: capabilities(false) })).toBe(false)
-    expect(shouldShowQrEntry({ realm: Realm.APP, capabilities: capabilities(false) })).toBe(false)
-  })
-
-  it('capabilities 未提供 / 探测失败时：admin 保持旧可见性，app 默认隐藏（fail-closed）', () => {
-    expect(shouldShowQrEntry({ realm: Realm.ADMIN })).toBe(true)
-    expect(shouldShowQrEntry({ realm: Realm.ADMIN, capabilities: null })).toBe(true)
-    expect(shouldShowQrEntry({ realm: Realm.APP })).toBe(false)
-    expect(shouldShowQrEntry({ realm: Realm.APP, capabilities: null })).toBe(false)
-  })
-
-  it('app realm / 未知 realm 且无能力 / feature 允许时不显示', () => {
-    expect(shouldShowQrEntry({ realm: Realm.APP })).toBe(false)
-    expect(shouldShowQrEntry({ realm: undefined })).toBe(false)
-    expect(shouldShowQrEntry({})).toBe(false)
-  })
-
-  it('能力探测 / feature flag 任一允许时显示（联调口 / 兼容旧调用）', () => {
-    expect(shouldShowQrEntry({ realm: Realm.APP, featureEnabled: true })).toBe(true)
-    expect(shouldShowQrEntry({ realm: Realm.APP, capabilityAllowed: true })).toBe(true)
+  it('未认证时即使能力 / feature 允许也不显示', () => {
+    expect(shouldShowQrEntry({ authenticated: false, capabilities: capabilities(true) })).toBe(
+      false,
+    )
     expect(
       shouldShowQrEntry({
-        realm: Realm.APP,
-        capabilityAllowed: true,
-        capabilities: capabilities(false),
+        authenticated: false,
+        featureEnabled: true,
+        capabilities: capabilities(true),
       }),
     ).toBe(false)
+  })
+
+  it('服务端能力关闭或缺失时统一 fail-closed', () => {
+    expect(shouldShowQrEntry({ authenticated: true, capabilities: capabilities(false) })).toBe(
+      false,
+    )
+    expect(shouldShowQrEntry({ authenticated: true })).toBe(false)
+    expect(shouldShowQrEntry({ authenticated: true, capabilities: null })).toBe(false)
+  })
+
+  it('本地 feature flag 可在已认证时强制开启联调入口', () => {
+    expect(
+      shouldShowQrEntry({
+        authenticated: true,
+        featureEnabled: true,
+        capabilities: capabilities(false),
+      }),
+    ).toBe(true)
   })
 })

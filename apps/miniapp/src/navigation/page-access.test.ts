@@ -29,23 +29,48 @@ function defaultProjection() {
 }
 
 describe('evaluatePageAccess（W-01 页面级 allowlist / 权限守卫）', () => {
-  it('默认投影：三个 tab、二级页与未入菜单的内部页都放行', () => {
+  it('默认投影：三个 tab 与未入菜单的内部页放行；menuControlled 动态入口页未授予时拒绝', () => {
     const projection = defaultProjection()
     for (const route of [
       'pages/home/index',
       '/pages/components/index',
       'pages/profile/index',
-      'pages/about/index',
+      'pages/password/index',
       'pages/scan/index',
       'pages/mfa/index',
       'pages/login/index',
     ]) {
       expect(evaluatePageAccess({ route, projection }).allowed).toBe(true)
     }
+    expect(evaluatePageAccess({ route: 'pages/about/index', projection })).toEqual({
+      allowed: false,
+      reason: 'HIDDEN_PAGE',
+    })
     expect(evaluatePageAccess({ route: 'pages/unknown/index', projection })).toEqual({
       allowed: false,
       reason: 'UNKNOWN_PAGE',
     })
+  })
+
+  it('菜单授予被移除（菜单树无该行）：menuControlled 页面拒绝直达；重新授予后放行', () => {
+    const removed = projectMenu({
+      menuTree: [],
+      permissionStrings: [],
+      registry: APP_PAGE_REGISTRY,
+    })
+    expect(evaluatePageAccess({ route: 'pages/about/index', projection: removed })).toEqual({
+      allowed: false,
+      reason: 'HIDDEN_PAGE',
+    })
+
+    const regranted = projectMenu({
+      menuTree: [menuNode('miniapp/about', { order: 10 })],
+      permissionStrings: [],
+      registry: APP_PAGE_REGISTRY,
+    })
+    expect(evaluatePageAccess({ route: 'pages/about/index', projection: regranted }).allowed).toBe(
+      true,
+    )
   })
 
   it('隐藏 tab（show=false）被拒绝；可见 tab 仍放行', () => {

@@ -219,8 +219,8 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     stepUp: createMiniAppStepUpPort(),
     effects: createMiniAppEffectPorts(),
     revokeServerSession,
-    // 高价值响应签名校验（X-Response-Sign，v3-only）：v3 会话 + 共享白名单缺头 / 验签失败 → fail-closed。
-    // 没有 accept 模式 / 回滚开关：runtime 恒发 `X-Response-Sign-Version: 3`。
+    // 响应签名校验（X-Response-Sign，v3-only）：已签名 v3 会话请求的成功壳全路径缺头 / 验签失败 → fail-closed。
+    // 没有 accept 模式 / 回滚开关：runtime 恒发 `X-Response-Sign-Version: 3`（服务端默认覆盖、不再读取协商头）。
     responseSign: createMiniAppResponseSign(),
     codeOverrides: MINIAPP_CODE_OVERRIDES,
     endpoints: MINIAPP_ENDPOINTS,
@@ -305,7 +305,7 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
           ...(sent.requestKid === undefined ? {} : { requestKid: sent.requestKid }),
           // v3 请求（`v3.sk1-…`）的响应是 `v3.<e-epoch>.<hmac>`；共享 `readSentResponseSignContext`
           // 已识别 v3 并推导期望响应 kid（按 X-Timestamp 的 `e<epoch>`）；这里透传给 runtime →
-          // response-sign 的共享白名单缺头 fail-closed。
+          // 已签名 v3 会话的成功壳全路径缺头 fail-closed。
           ...(sent.requestSignV3 === true ? { requestSignV3: true } : {}),
           requestSignFactor: sent.requestSignFactor,
         },

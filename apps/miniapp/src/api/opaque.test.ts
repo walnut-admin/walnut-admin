@@ -167,7 +167,7 @@ describe('loginWithOpaque（统一 /auth/opaque/login/* + 设备登记）', () =
     const OPAQUE_EXPORT_KEY = Buffer.from(
       Uint8Array.from({ length: 64 }, (_, index) => (index * 13 + 1) & 0xff),
     ).toString('base64url')
-    const payload = { userName: 'alice', userId: 'u1', realm: 'app', sid: 'sid-opaque-1' }
+    const payload = { userName: 'alice', userId: 'u1', sid: 'sid-opaque-1' }
     const opaqueJwt = `header.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.signature`
 
     mockHttp({
@@ -464,7 +464,6 @@ describe('口令自助（status / reauth OTP / register / change-password）', (
       code: 'INVALID_CREDENTIALS',
       httpCode: 40103,
     })
-    expect(toMiniAppOpaqueError(new MiniAppHttpError(40137, 'x')).code).toBe('REALM_CONFLICT')
     expect(toMiniAppOpaqueError(new MiniAppHttpError(40000, 'x')).code).toBe('PASSWORD_POLICY')
     expect(toMiniAppOpaqueError(new MiniAppHttpError(40000, 'x'), 'INVALID_VERIFY_CODE').code).toBe(
       'INVALID_VERIFY_CODE',

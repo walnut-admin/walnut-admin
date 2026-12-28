@@ -56,7 +56,7 @@ const AUTH_CAPABILITIES_DATA = {
     oauth: { enabled: false, providers: {} },
     wechat: { enabled: false, legacy: true },
   },
-  registration: { allowed: false, targetRealm: null, allowedRealms: [] },
+  registration: { allowed: false, defaultRoleKey: null },
 }
 
 let project: MiniProgramTestProject | undefined
@@ -150,7 +150,7 @@ function profileHostMocks(profileGetDelay = 0) {
     // Round6 起登录后握手 = challenge → initial → aes-key（旧 signKey mock 已删）。
     ...createSignHandshakeHostMocks(),
     {
-      // 个人资料表单在 onShow 读取 GET /system/user/me/profile（app realm 自助）。
+      // 个人资料表单在 onShow 读取 GET /system/user/me/profile（账号自助）。
       url: /\/system\/user\/me\/profile$/,
       method: 'GET',
       statusCode: 200,

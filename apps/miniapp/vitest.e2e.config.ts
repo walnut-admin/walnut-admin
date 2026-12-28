@@ -8,7 +8,7 @@ export default defineWalnutVitestConfig({
     include: ['test/**/*.e2e.spec.ts'],
     fileParallelism: false,
     testTimeout: 120_000,
-    // automator 的 launch 本身允许 180s（DevTools 冷启动）；hook 必须不早于它超时。
-    hookTimeout: 180_000,
+    // automator 的 launch 本身允许 300s（DevTools 冷启动 + 重负载编译）；hook 必须不早于它超时。
+    hookTimeout: 300_000,
   },
 })

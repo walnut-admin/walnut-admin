@@ -15,8 +15,9 @@
    拉取（未登录 / 失败 / 畸形响应回落 registry 默认），只做顺序 / 文案 / 图标 / 徽标 /
    可见性与二级入口，并在登录 / 刷新 / 角色变化后自动重拉；
 6. 主包 ≤ 2MB（`scripts/check-main-package-size.ts` 在 `build` 后置跑）；
-7. 管理员 MFA（TOTP / 备用码）与扫码确认：客户端 UI 与服务端允许集都已落地（K7c）；
-   管理员账号 OTP 后走 MFA → admin realm，可确认 admin-web 二维码；真机 / DevTools 证据待补。
+7. MFA（TOTP / 备用码）与扫码确认：客户端 UI 与服务端能力已落地；登录后按角色
+   `require_mfa` 与端策略决定是否进入 MFA；已认证且具备端能力与相应权限的账号均可确认登录二维码，
+   不再按账号分类限制；真机 / DevTools 证据待补。
 
 技术栈：**weapp-vite 7.13.0 + wevu 7.13.0**（严格同版本）、Vue 3 SFC、Wot UI 2.5.1
 （官方 `WotUiResolver` 兼容层，版本由本仓自行验收）、Tailwind CSS 4（weapp-vite 内置，`rem2rpx`）。
@@ -34,20 +35,20 @@
   OTP reauth 设置口令 → OPAQUE 密码登录 → 会话持久化 → 40120 refresh 轮换 → 旧口令改密 →
   旧口令被拒 / 新口令登录通过，console 无 error。真机 iOS / Android 仍需发布前手工验收。
 
-## MFA / 扫码确认（已落地；K7c 服务端已放开）
+## MFA / 扫码确认（四端统一能力）
 
-- **MFA 页**（`src/pages/mfa/`）：OTP / 密码 / 微信登录成功后，按 AT payload 的
-  `mfaSetup && !mfaVerified` 跳转；支持 TOTP 6 位码与 12 位备用码；40114 / 40115 / 40122
-  有独立文案，成功后恢复原页面（默认首页）。app realm 账号不受影响。
-- **扫码入口**：登录后 `PageShell` 右上角扫码图标，只在当前会话 `realm=admin` 或本地
-  feature flag / 能力探测允许时显示（app realm 普通用户不可见）。取图走
+- **MFA 页**（`src/pages/mfa/`）：OTP / 密码 / 微信登录成功后，按服务端返回的 MFA 要求
+  （有效角色 `require_mfa` 与端策略）和 AT 提示跳转；支持 TOTP 6 位码与 12 位备用码；
+  40114 / 40115 / 40122 有独立文案，成功后恢复原页面（默认首页）。所有账号同一流程。
+- **扫码入口**：登录后 `PageShell` 右上角扫码图标，仅在已登录、当前端具备 `qrConfirmUi`
+  能力且服务端能力 / 权限允许时显示；探测失败 fail-closed 隐藏，不按账号分类展示。取图走
   `wx.scanCode({ onlyFromCamera: false })`，相机优先、相册由微信原生界面兜底。
 - **扫码确认页**（`src/pages/scan/`）：解析 `walnut-admin://auth/qr#t=<ticket>`，ticket
   只存内存（不进 storage / URL / 日志）；确认页只展示服务端白名单字段（站点 / UA / 地点 /
   短码 / 掩码账号 / 时间），显式 approve / deny，默认动作是拒绝；确认端不持有 Web AT / RT。
-- **当前边界**：服务端 QR scan / confirm 的 `RequireClientType` 已放开到四端，但要求
-  **admin realm 会话**（`@RequireRealm(admin)`）；app 账号扫码会收到 40122。页面明确提示
-  「当前账号 / 端暂不能确认」，**不会假成功**。
+- **当前边界**：服务端 QR scan / confirm 具备端能力的端都可用；要求已认证、端能力允许，
+  且具备确认所需权限 / 安全策略，不按账号分类限制。不满足时返回受控错误（如 40122）；
+  页面明确提示「当前账号 / 端暂不能确认」，**不会假成功**。
 - **真机 / DevTools 待验证**：`wx.scanCode` 的相机权限拒绝文案、相册入口、扫码确认页在
   真机上的布局与倒计时；MFA 页在 DevTools 的键盘 / 输入类型。当前只覆盖纯逻辑单测与
   `wv build`，未做真机验收。

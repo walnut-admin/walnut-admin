@@ -144,7 +144,7 @@ const AUTH_CAPABILITIES_RESPONSE = {
     oauth: { enabled: false, providers: {} },
     wechat: { enabled: false, legacy: true },
   },
-  registration: { allowed: false, targetRealm: null, allowedRealms: [] },
+  registration: { allowed: false, defaultRoleKey: null },
 }
 
 function capabilityFor() {
@@ -187,7 +187,6 @@ function requestMocks() {
           accessToken: makeAccessToken({
             userId: USER_ID,
             userName: 'v3tester',
-            realm: 'admin',
             ct: 'miniapp',
             sid: SID,
             mfaSetup: false,

@@ -20,7 +20,7 @@ const tokenA =
 const tokenB =
   'header.eyJ1c2VyTmFtZSI6InUiLCJ1c2VySWQiOiIxIiwicm9sZU5hbWVzIjpbImFkbWluIl0sImN1cnJlbnRSb2xlIjoicjIiLCJjdXJyZW50Um9sZU5hbWUiOiJhZG1pbiIsInJvbGVNb2RlIjoiY29tYmluZSIsImF2IjoyfQ.signature'
 const rootToken =
-  'header.eyJ1c2VyTmFtZSI6InJvb3QiLCJ1c2VySWQiOiJyMSIsInJvbGVJZHMiOlsiMSJdLCJyb2xlTmFtZXMiOlsicm9vdCJdLCJjdXJyZW50Um9sZSI6IjEiLCJjdXJyZW50Um9sZU5hbWUiOiJyb290Iiwicm9sZU1vZGUiOiJjb21iaW5hYmxlIiwicmVhbG0iOiJhZG1pbiIsImF2IjoxfQ.signature'
+  'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJ1c2VyTmFtZSI6InJvb3QiLCJ1c2VySWQiOiJyMSIsInJvbGVJZHMiOlsiMSJdLCJyb2xlTmFtZXMiOlsicm9vdCJdLCJjdXJyZW50Um9sZSI6IjEiLCJjdXJyZW50Um9sZU5hbWUiOiJyb290Iiwicm9sZU1vZGUiOiJjb21iaW5hYmxlIiwiYXYiOjEsImlzU3VwZXIiOnRydWV9.signature'
 
 function permissionsPayload(
   options: {
@@ -237,7 +237,7 @@ describe('navigation 运行期（真实 /auth/permissions 加载 + 会话刷新�
     expect(getNavigationLastError()).toBeUndefined()
   })
 
-  it('root 用户按 AT payload 推导 isRoot：* 需求入口可见；非 root 被隐藏并写入 blockedPageKeys', async () => {
+  it('超级角色按 AT payload.isSuper 推导 isRoot：* 需求入口可见；非 super 被隐藏并写入 blockedPageKeys', async () => {
     const rootOnlyPayload = permissionsPayload({ aboutPermission: '*', permissionStrings: [] })
     const requestSpy = vi.spyOn(axiosInstance, 'request').mockResolvedValue(rootOnlyPayload)
 

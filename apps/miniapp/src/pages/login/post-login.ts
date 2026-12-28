@@ -7,8 +7,8 @@ export { HOME_ROUTE }
 /**
  * 登录成功后的去向（OTP / 密码 / 微信登录共用）。
  * `AuthSuccessDTO` 无独立 MFA 字段，按 AT payload 的 `mfaSetup` / `mfaVerified` /
- * `mfaSetupRequired` 分流，**不按 realm 硬编码**：
- * - 已绑定但本次未验证 → MFA 页（无论 admin / app 会话）；
+ * `mfaSetupRequired` 分流：
+ * - 已绑定但本次未验证 → MFA 页；
  * - 未绑定且当前端策略要求 MFA（服务端写入 `mfaSetupRequired=true`）→ 引导先去
  *   可用的 Web / App 账号中心完成 MFA 绑定，否则回首页后业务端点持续 40114；
  * - 其他 → 首页。
@@ -23,7 +23,7 @@ export const MFA_SETUP_REQUIRED_NOTICE =
 /**
  * 是否需要「先去其他端完成 MFA 首绑」的提示。
  *
- * 只按登录时服务端解析策略写入 AT 的 `mfaSetupRequired` 判断（不再按 realm 特判）；
+ * 只按登录时服务端解析策略写入 AT 的 `mfaSetupRequired` 判断；
  * 已绑定 / 已验证的账号、旧 token（无 payload / 无 claim）都不走该分支。
  */
 export function needsMfaSetupNotice(payload: IWalnutAdminAccessTokenPayload | null): boolean {

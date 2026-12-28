@@ -2,7 +2,7 @@ import { SystemEndpointRoutes, USER_AGE_MAX, USER_AGE_MIN } from '@walnut/contra
 import { httpClient } from '@/http/axios-client'
 
 /**
- * 小程序个人资料（app realm 自助）：`GET/PUT /system/user/me/profile`。
+ * 小程序个人资料（账号自助）：`GET/PUT /system/user/me/profile`。
  *
  * 只读写展示字段（nickName / description / age）；`userName` 是登录标识，服务端
  * DTO 白名单会拒绝任何自助改名（40099）。响应/载荷用本文件窄类型，避免依赖

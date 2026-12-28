@@ -344,7 +344,7 @@ function stopCountdown() {
 }
 
 /**
- * 登录成功后的统一出口：按 AT payload 的 MFA 字段分流（不按 realm 硬编码）——
+ * 登录成功后的统一出口：按 AT payload 的 MFA 字段分流——
  * 已绑定未验证 → MFA 页；策略要求但尚未绑定 → 撤销会话并留在登录页提示首绑；
  * 否则回首页。
  */

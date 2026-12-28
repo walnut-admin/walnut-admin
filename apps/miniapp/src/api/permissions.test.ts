@@ -25,7 +25,6 @@ const REAL_PERMISSIONS_RESPONSE = {
       component: null,
       title: 'miniapp.menu.root',
       icon: 'ant-design:mobile-outlined',
-      realm: 'admin',
       meta: {
         order: 1000,
         ternal: 'none',
@@ -56,7 +55,6 @@ const REAL_PERMISSIONS_RESPONSE = {
           component: 'miniapp/home',
           title: 'miniapp.tab.home',
           icon: 'home',
-          realm: 'admin',
           meta: {
             order: 1,
             show: true,
@@ -75,7 +73,6 @@ const REAL_PERMISSIONS_RESPONSE = {
           component: 'miniapp/components',
           title: 'miniapp.tab.components',
           icon: 'components',
-          realm: 'admin',
           meta: { order: 2, show: true, permission: 'system:components:read' },
           children: [],
         },
@@ -87,7 +84,6 @@ const REAL_PERMISSIONS_RESPONSE = {
           component: 'miniapp/profile',
           title: 'miniapp.tab.profile',
           icon: 'profile',
-          realm: 'admin',
           meta: { order: 3, show: true },
           children: [],
         },
@@ -99,7 +95,6 @@ const REAL_PERMISSIONS_RESPONSE = {
           component: 'miniapp/about',
           title: 'sys.menu.about',
           icon: 'info',
-          realm: 'admin',
           meta: {
             order: 10,
             show: true,

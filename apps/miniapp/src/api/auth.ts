@@ -3,7 +3,7 @@ import { httpClient } from '@/http/axios-client'
 import { clearAuthSession, getAccessToken, getRefreshToken } from './auth-token'
 
 /**
- * 登出（app realm）。
+ * 登出。
  *
  * 服务端 `POST /auth/signout` 标了 `@CapFree('native')`：只有携带仍现役的 RT + 匹配的
  * deviceId 才能被 `isVerifiedNativeSessionRequest` 核实为原生会话、免 CAP 撤 RT。因此凭据

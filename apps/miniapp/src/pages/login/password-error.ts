@@ -42,13 +42,6 @@ export function describePasswordError(
           '账号、手机号、邮箱或密码错误，请重新输入。',
         ),
       }
-    case 'REALM_CONFLICT':
-      return {
-        message: t(
-          'miniapp.auth.password.realmConflict',
-          '该账号属于另一账号域，请在对应客户端登录，或联系管理员。',
-        ),
-      }
     case 'RATE_LIMITED':
       return {
         message: t('miniapp.auth.password.rateLimited', '操作过于频繁，请稍后再试。'),

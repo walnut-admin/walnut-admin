@@ -1,7 +1,11 @@
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios'
 import { Buffer } from 'node:buffer'
-import { randomBytes } from 'node:crypto'
-import { AuthRoutes, WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
+import { createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto'
+import {
+  AuthRoutes,
+  WalnutAdminConstAppResponseCode as Code,
+  SecurityRoutes,
+} from '@walnut/contract'
 import {
   buildSignV3Raw,
   MINIAPP_SIGN_UA,
@@ -26,6 +30,11 @@ import {
 } from '@/api/session-key/__tests__/test-session-key-harness'
 import { createMiniAppSessionKeyStore } from '@/api/session-key/session-key-store'
 import { createMiniAppSessionKeyTransport } from '@/api/session-key/session-key-transport'
+import {
+  configureMiniAppSignHandshake,
+  ensureSigningCredentials,
+  resetMiniAppSignHandshakeForTests,
+} from '@/api/sign-handshake'
 import { axiosInstance } from '@/http/axios-client'
 
 /**
@@ -36,6 +45,7 @@ import { axiosInstance } from '@/http/axios-client'
  */
 
 const SESSION_KEY = Buffer.alloc(32, 21).toString('base64')
+const AES_KEY = 'aes-key-for-response-sign-test'
 
 function accessTokenFor(sid: string): string {
   const payload = Buffer.from(
@@ -70,20 +80,6 @@ function installFakeBackend(clock: { now: number }): FakeBackend {
   >()
   const GRACE_MS = 120_000
 
-  const ok = (config: InternalAxiosRequestConfig, data: unknown) => ({
-    data: { code: Code.SUCCESS, msg: 'ok', data },
-    status: 200,
-    statusText: 'OK',
-    headers: {},
-    config,
-  })
-  const fail = (config: InternalAxiosRequestConfig, code: number, reason: string) => ({
-    data: { code, msg: `code ${code}`, data: null, meta: { reason } },
-    status: 200,
-    statusText: 'OK',
-    headers: {},
-    config,
-  })
   const readHeader = (config: InternalAxiosRequestConfig, name: string): string => {
     const headers = config.headers as unknown as { get?: (key: string) => unknown }
     const value = headers?.get?.(name)
@@ -101,6 +97,61 @@ function installFakeBackend(clock: { now: number }): FakeBackend {
     const index = url.indexOf('/w/v1')
     return index >= 0 ? url.slice(index + 5) : url
   }
+  const signResponseHeader = (
+    config: InternalAxiosRequestConfig,
+    bodyText: string,
+  ): string | null => {
+    const sign = readHeader(config, 'x-sign')
+    const nonce = readHeader(config, 'x-nonce')
+    const timestamp = Number(readHeader(config, 'x-timestamp'))
+    if (
+      !/^v3\.(?:sk1|pk1)-[\w-]{16}\.[\w-]{86}$/.test(sign) ||
+      nonce === '' ||
+      !Number.isFinite(timestamp)
+    ) {
+      return null
+    }
+    const epoch = Math.floor(timestamp / (12 * 60 * 60 * 1000))
+    const ikm = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
+    const key = Buffer.from(
+      hkdfSync(
+        'sha256',
+        ikm,
+        Buffer.from(AES_KEY, 'utf8'),
+        Buffer.from(`walnut-reqsign-v2:resp:${epoch}`, 'utf8'),
+        32,
+      ),
+    )
+    const method = String(config.method ?? 'get').toUpperCase()
+    const path = pathOf(config).split('?')[0]!.toLowerCase() || '/'
+    const bodyHash = createHash('sha256').update(bodyText, 'utf8').digest('hex')
+    const raw =
+      `resp-v3\n${Buffer.byteLength(method)}:${method}\n` +
+      `${Buffer.byteLength(path)}:${path}\n` +
+      `${Buffer.byteLength(nonce)}:${nonce}\n3:200\n64:${bodyHash}\n`
+    const header = `v3.e${epoch}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
+    return header
+  }
+  const ok = (config: InternalAxiosRequestConfig, data: unknown) => {
+    const body = { code: Code.SUCCESS, msg: 'ok', data }
+    const bodyText = JSON.stringify(body)
+    const signature = signResponseHeader(config, bodyText)
+    return {
+      // 已签名 v3 会话（含预签 rotate/revoke）成功响应必须带 X-Response-Sign；未签请求保持对象。
+      data: signature === null ? body : bodyText,
+      status: 200,
+      statusText: 'OK',
+      headers: signature === null ? {} : { 'x-response-sign': signature },
+      config,
+    }
+  }
+  const fail = (config: InternalAxiosRequestConfig, code: number, reason: string) => ({
+    data: { code, msg: `code ${code}`, data: null, meta: { reason } },
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config,
+  })
   const challengeFor = (purpose: 'register' | 'rotate') => {
     const now = clock.now
     const id = `sc_${randomBytes(16).toString('hex')}`
@@ -294,13 +345,42 @@ const originalAdapter = (
   axiosInstance as unknown as { instance: { defaults: { adapter?: AxiosAdapter } } }
 ).instance.defaults.adapter
 
-beforeEach(() => {
+async function seedHandshake(): Promise<void> {
+  configureMiniAppSignHandshake({
+    post: async (config) => {
+      if (config.url === SecurityRoutes.SIGN_CHALLENGE) {
+        return {
+          challengeId: 'challenge-1',
+          challenge: 'Y2hhbGxlbmdl',
+          expiresAt: Date.now() + 60_000,
+        }
+      }
+      if (config.url === SecurityRoutes.SIGN_INITIAL) return true
+      if (config.url === SecurityRoutes.SIGN_AES_KEY) {
+        return { aesKey: 'ZW5jcnlwdGVkLWFlcw==', hkdfInfo: 'walnut-reqsign-v2' }
+      }
+      throw new Error(`unexpected handshake url: ${config.url}`)
+    },
+    devicePort: {
+      ensure: async () => ({
+        publicKeyPem: '-----BEGIN PUBLIC KEY-----\nFAKE\n-----END PUBLIC KEY-----',
+        decryptChallenge: async () => 'nonce-from-challenge',
+        decryptResponseField: async () => AES_KEY,
+      }),
+    },
+  })
+  await ensureSigningCredentials()
+}
+
+beforeEach(async () => {
+  resetMiniAppSignHandshakeForTests()
   clearAuthSession()
   setAuthSession({
     accessToken: accessTokenFor(TEST_SID),
     sessionKey: SESSION_KEY,
     userName: 'admin',
   })
+  await seedHandshake()
 })
 
 afterEach(() => {
@@ -310,12 +390,14 @@ afterEach(() => {
   vi.restoreAllMocks()
   setMiniAppSessionKeyControllerForTests(null)
   resetMiniAppSessionKeyForTests()
+  resetMiniAppSignHandshakeForTests()
   clearAuthSession()
 })
 
 describe('miniapp V3R-02 跨层：真实 manager.rotate + 生命周期预签（不重入 signer 死锁）', () => {
   it('ensure → rotate（预签基准 active）→ 宽限内 40127 rotation_in_progress 不清会话/旧 key 可签 → 宽限后 rotate 成功', async () => {
-    const clock = { now: 1_800_000_000_000 }
+    // 响应签验签按真实时钟校验响应 epoch 窗口，测试时钟需与真实时间同窗（仅需秒级一致）。
+    const clock = { now: Date.now() }
     const backend = installFakeBackend(clock)
     const { controller, store, relogin } = installController(clock)
 
@@ -368,7 +450,7 @@ describe('miniapp V3R-02 跨层：真实 manager.rotate + 生命周期预签（�
   })
 
   it('rotate 成功（无 rotation 候选时）不会经由 manager signer 重入：请求日志里只有预签 v3 头', async () => {
-    const clock = { now: 1_800_000_000_000 }
+    const clock = { now: Date.now() }
     const backend = installFakeBackend(clock)
     const { controller } = installController(clock)
     await controller.ensureAfterLogin()

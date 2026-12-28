@@ -3,8 +3,8 @@ import type { MiniAppWechatError } from '@/api/wechat'
 /**
  * 微信登录错误的页面文案与动作（纯逻辑，单测可覆盖）。
  *
- * 40131-40136 是计划 §3.7 的权威映射：40131 / 40135 要重新取码（清 bindTicket），
- * 40134 要拉起手机号按钮；40133 / 40136 是绑定冲突，不自动重试。
+ * 计划 §3.7 的权威映射：40131 / 40135 要重新取码（清 bindTicket），
+ * 40134 要拉起手机号按钮；40133 是绑定冲突，不自动重试。
  */
 export interface WechatErrorCopy {
   message: string
@@ -64,15 +64,6 @@ export function describeWechatError(
           '手机号验证已过期，请重新点击「微信一键登录」。',
         ),
         clearBindTicket: true,
-        suggestPhoneStep: false,
-      }
-    case 'WECHAT_REALM_CONFLICT':
-      return {
-        message: t(
-          'miniapp.auth.wechatRealmConflict',
-          '该手机号已用于管理端账号，请使用管理端登录或联系管理员。',
-        ),
-        clearBindTicket: false,
         suggestPhoneStep: false,
       }
     case 'WECHAT_SIGNUP_BANNED':

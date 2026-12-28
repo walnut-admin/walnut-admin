@@ -3,7 +3,7 @@ import type { MiniAppOtpError } from '@/api/otp'
 /**
  * OTP 错误的页面文案（纯逻辑，单测可覆盖）。
  *
- * 覆盖 40137 / 42901 / 50301 / 40099 / 40000 / 40108 / 40104 / 40109；
+ * 覆盖 42901 / 50301 / 40099 / 40000 / 40108 / 40104 / 40109；
  * 未知错误透出传输层 message（不伪造文案）。语言包真源在后端 `sys_locale`，
  * 这里的 fallback 保证语言包缺 key 时仍可读。
  */
@@ -15,13 +15,6 @@ export type OtpTranslate = (key: string, fallback: string) => string
 
 export function describeOtpError(error: MiniAppOtpError, t: OtpTranslate): OtpErrorCopy {
   switch (error.code) {
-    case 'REALM_CONFLICT':
-      return {
-        message: t(
-          'miniapp.auth.otp.realmConflict',
-          '该手机号或邮箱属于另一账号域，请在对应客户端登录，或联系管理员。',
-        ),
-      }
     case 'RATE_LIMITED':
       return {
         message: t('miniapp.auth.otp.rateLimited', '操作过于频繁，请稍后再试。'),

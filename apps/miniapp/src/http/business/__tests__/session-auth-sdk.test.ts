@@ -39,7 +39,6 @@ function makeToken(overrides: Record<string, unknown> = {}): string {
   return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({
     userName: 'alice',
     userId: 'u1',
-    realm: 'app',
     ct: ClientType.MINIAPP,
     sid: 'sid-1',
     mfaVerified: false,
@@ -115,7 +114,6 @@ describe('miniapp auth-sdk 会话接入', () => {
       session: {
         userName: 'alice',
         userId: 'u1',
-        realm: 'app',
         clientType: 'miniapp',
         sid: 'sid-1',
         mfaVerified: false,

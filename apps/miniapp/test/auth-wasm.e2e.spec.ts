@@ -141,7 +141,7 @@ const pg = new Client({
 });
 await pg.connect();
 const found = await pg.query(
-  "SELECT id FROM sys_user WHERE realm = 'app' AND created_at >= $1 ORDER BY created_at DESC LIMIT 1",
+  "SELECT id FROM sys_user WHERE created_at >= $1 ORDER BY created_at DESC LIMIT 1",
   [process.env.E2E_SINCE],
 );
 await pg.end();

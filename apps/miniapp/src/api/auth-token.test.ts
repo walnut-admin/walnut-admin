@@ -1,4 +1,5 @@
 import type { AuthStorage } from './auth-token'
+import { Buffer } from 'node:buffer'
 import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
 import { isEncodedRecord } from '@walnut/storage-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -477,21 +478,34 @@ describe('decodeAccessTokenPayload（只解码不验签）', () => {
 })
 
 describe('isRootAccessToken / isCurrentSessionRoot（AT payload 角色快照）', () => {
-  const rootCombineToken =
-    'header.eyJ1c2VyTmFtZSI6InJvb3QiLCJ1c2VySWQiOiJyMSIsInJvbGVJZHMiOlsiMSJdLCJyb2xlTmFtZXMiOlsicm9vdCJdLCJjdXJyZW50Um9sZSI6IjEiLCJjdXJyZW50Um9sZU5hbWUiOiJyb290Iiwicm9sZU1vZGUiOiJjb21iaW5hYmxlIiwicmVhbG0iOiJhZG1pbiIsImF2IjoxfQ.signature'
-  const adminCombineToken =
-    'header.eyJ1c2VyTmFtZSI6InUiLCJ1c2VySWQiOiJ1MSIsInJvbGVJZHMiOlsiMiJdLCJyb2xlTmFtZXMiOlsiYWRtaW4iXSwiY3VycmVudFJvbGUiOiIyIiwiY3VycmVudFJvbGVOYW1lIjoiYWRtaW4iLCJyb2xlTW9kZSI6ImNvbWJpbmFibGUiLCJyZWFsbSI6ImFkbWluIiwiYXYiOjF9.signature'
-  const rootSwitchToken =
-    'header.eyJ1c2VyTmFtZSI6InUiLCJ1c2VySWQiOiJ1MSIsInJvbGVJZHMiOlsiMSIsIjIiXSwicm9sZU5hbWVzIjpbInJvb3QiLCJhZG1pbiJdLCJjdXJyZW50Um9sZSI6IjEiLCJjdXJyZW50Um9sZU5hbWUiOiJyb290Iiwicm9sZU1vZGUiOiJzd2l0Y2hhYmxlIiwicmVhbG0iOiJhZG1pbiIsImF2IjoxfQ.signature'
-  const adminSwitchWithRootBoundToken =
-    'header.eyJ1c2VyTmFtZSI6InUiLCJ1c2VySWQiOiJ1MSIsInJvbGVJZHMiOlsiMSIsIjIiXSwicm9sZU5hbWVzIjpbInJvb3QiLCJhZG1pbiJdLCJjdXJyZW50Um9sZSI6IjIiLCJjdXJyZW50Um9sZU5hbWUiOiJhZG1pbiIsInJvbGVNb2RlIjoic3dpdGNoYWJsZSIsInJlYWxtIjoiYWRtaW4iLCJhdiI6MX0.signature'
+  function tokenWith(payload: Record<string, unknown>): string {
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+    return `${encode({ alg: 'none', typ: 'JWT' })}.${encode(payload)}.signature`
+  }
 
-  it('组合模式 COMBINE 看 roleNames 是否含 root；SWITCH 只看 currentRoleName（与共享 helper 同口径）', () => {
-    expect(isRootAccessToken(rootCombineToken)).toBe(true)
-    expect(isRootAccessToken(adminCombineToken)).toBe(false)
-    expect(isRootAccessToken(rootSwitchToken)).toBe(true)
-    // SWITCH 下即使绑定了 root，只要当前角色不是 root 就不算 root。
-    expect(isRootAccessToken(adminSwitchWithRootBoundToken)).toBe(false)
+  const superToken = tokenWith({
+    userName: 'root',
+    userId: 'r1',
+    isSuper: true,
+    roleNames: ['admin'],
+    currentRoleName: 'admin',
+    av: 1,
+  })
+  const ordinaryToken = tokenWith({
+    userName: 'u',
+    userId: 'u1',
+    isSuper: false,
+    roleNames: ['root'],
+    currentRoleName: 'root',
+    av: 1,
+  })
+
+  it('只读服务端签发的 isSuper 属性，不按角色名兜底', () => {
+    expect(isRootAccessToken(superToken)).toBe(true)
+    expect(isRootAccessToken(ordinaryToken)).toBe(false)
+    expect(isRootAccessToken(tokenWith({ roleNames: ['root'], currentRoleName: 'root' }))).toBe(
+      false,
+    )
     expect(isRootAccessToken('not-a-jwt')).toBe(false)
     expect(isRootAccessToken('')).toBe(false)
   })
@@ -499,13 +513,13 @@ describe('isRootAccessToken / isCurrentSessionRoot（AT payload 角色快照）'
   it('当前会话刷新 / 登出后 isRoot 同步变化（storage 唯一真源）', () => {
     expect(isCurrentSessionRoot()).toBe(false)
 
-    setAuthSession({ accessToken: rootCombineToken, sessionKey: '', userName: 'root' })
+    setAuthSession({ accessToken: superToken, sessionKey: '', userName: 'root' })
     expect(isCurrentSessionRoot()).toBe(true)
 
-    updateAccessToken(adminCombineToken)
+    updateAccessToken(ordinaryToken)
     expect(isCurrentSessionRoot()).toBe(false)
 
-    updateAccessToken(rootSwitchToken)
+    updateAccessToken(superToken)
     expect(isCurrentSessionRoot()).toBe(true)
 
     clearAuthSession()
