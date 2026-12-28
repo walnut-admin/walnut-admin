@@ -18,11 +18,11 @@ owner: frontend
 | [html-to-image](./html-to-image) | 🚧 待写 | DOM 截图（见 [`base/vendor.md`](../base/vendor)）          |
 | [driver](./driver)               | 🚧 待写 | 新手引导（见 [`base/vendor.md`](../base/vendor)）          |
 | [ali-oss](./ali-oss)             | 🚧 待写 | 对象存储直传                                               |
-| [untyper](./untyper)             | 🚧 待写 | 打字机效果                                                 |
+| [title-typing](./title-typing)   | ✅ 已写 | 登录页标题打字动画（自研，无外部依赖）                     |
 | [21st](./21st)                   | 🚧 待写 | —                                                          |
 
 > ⚠️ **「🚧 待写」的页面目前只有标题**。它们都由本索引表指向，其中 `driver` / `html-to-image` /
-> `untyper` / `21st` 另由 [`frontend/introduction.md`](../introduction) 链入；
+> `21st` 另由 [`frontend/introduction.md`](../introduction) 链入；
 > `ali-oss` / `fingerprint` 目前仅由本页可达，所以**保留**（删掉会让这些链接变成死链）——
 > 但请**不要**把它们逐个登记进侧边栏：侧边栏里摆一排空页面比不登记更难用。写完一篇就把上表的状态改成 ✅。
 >

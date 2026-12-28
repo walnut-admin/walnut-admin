@@ -166,6 +166,7 @@ const nav: DefaultTheme.NavItem[] = [
       { text: '一推一测试（推送 / PR 门禁）', link: '/content/testing/one-push-one-test' },
       { text: '证据与视频归档', link: '/content/testing/evidence' },
       { text: '验证证据地图与复现手册', link: '/content/testing/verification-evidence' },
+      { text: '性能测试（Lighthouse / Perf Kit）', link: '/content/testing/performance-testing' },
     ],
   },
   {
@@ -363,6 +364,7 @@ const backendSidebar: SidebarItem[] = [
       },
       { text: 'MFA', link: '/content/backend/permissions/mfa' },
       { text: '设备与请求安全', link: '/content/backend/permissions/request-security' },
+      { text: '公共接口与 Guard 边界', link: '/content/backend/permissions/public-endpoints' },
       { text: '授权', link: '/content/backend/permissions/authorization' },
       { text: '数据权限', link: '/content/backend/permissions/data-scope' },
       { text: '审计与指标', link: '/content/backend/permissions/audit-metrics' },
@@ -466,6 +468,7 @@ const testingSidebar: SidebarItem[] = [
       { text: '真机与真实运行时验证', link: '/content/testing/real-device' },
       { text: '证据与视频归档', link: '/content/testing/evidence' },
       { text: '验证证据地图与复现手册', link: '/content/testing/verification-evidence' },
+      { text: '性能测试（Lighthouse / Perf Kit）', link: '/content/testing/performance-testing' },
       { text: '如何新增 / 维护测试', link: '/content/testing/how-to-add' },
     ],
   },
