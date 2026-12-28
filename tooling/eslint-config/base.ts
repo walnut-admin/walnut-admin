@@ -6,6 +6,7 @@ import process from 'node:process'
 import antfu from '@antfu/eslint-config'
 import eslintConfigPrettier from 'eslint-config-prettier/flat'
 import oxlintPlugin from 'eslint-plugin-oxlint'
+import { createJiti } from 'jiti'
 import { commentPolicyConfig } from './comment-rules'
 // 相对导入刻意不写 `.ts`：本文件会进 apps/server 的自包含类型程序（ADR 0012），
 // 带扩展名报 TS5097；ESLint 经 jiti 加载，扩展名推断由它负责。
@@ -32,13 +33,15 @@ import { workspaceSpecifiersConfig } from './workspace-specifiers'
 export type WalnutEslintConfig = ReturnType<typeof antfu>
 
 /**
- * oxlint 双轨接入：真源只有根 `.oxlintrc.json`（oxlint 与 ESLint 共享 ignore 面）。
+ * oxlint 双轨接入：真源只有根 `oxlint.config.ts`（oxlint 与 ESLint 共享 ignore 面）。
  * 两段式：`oxlintIgnores` 并进 antfu 的 `ignores`（全局 ignore 段）；`oxlintRules` 放在
  * prettier 兜底之前。只关规则、不摘插件注册 —— 历史 disable 指令找不到规则会报 unknown rule。
- * 插件按 cwd 向上找配置；本文件也会进 apps/server 的 commonjs 类型程序，故不能用
- * `import.meta`（TS1343）。
+ * 配置按 cwd 向上找；本文件也会进 apps/server 的 commonjs 类型程序，故不能用
+ * `import.meta`（TS1343）。TS 配置经 jiti 同步加载（`eslint-plugin-oxlint`
+ * 的 `buildFromOxlintConfigFile` 只读 JSONC，读不了 `extends: [cloudflare]` 的 TS 配置；
+ * `buildFromConfigFile` 是异步的，而各包 eslint.config.ts 是同步调用预设工厂）。
  */
-const OXLINT_CONFIG_FILENAME = '.oxlintrc.json'
+const OXLINT_CONFIG_FILENAME = 'oxlint.config.ts'
 const OXLINT_IGNORE_CONFIG_NAME = 'oxlint/oxlint-config-ignore-patterns'
 
 function findOxlintConfig(startDir: string): string {
@@ -56,7 +59,62 @@ function findOxlintConfig(startDir: string): string {
   }
 }
 
-const oxlintConfigs = oxlintPlugin.buildFromOxlintConfigFile(findOxlintConfig(process.cwd()))
+const oxlintConfigPath = findOxlintConfig(process.cwd())
+/** 经 jiti 同步加载 TS 配置并取 default 导出（与 Oxlint 自己加载的是同一份文件）。 */
+function loadOxlintConfig(): Parameters<typeof oxlintPlugin.buildFromOxlintConfig>[0] {
+  const jiti = createJiti(path.join(path.dirname(oxlintConfigPath), 'eslint-oxlint-loader.js'))
+  const loaded: unknown = jiti(oxlintConfigPath)
+  const config =
+    typeof loaded === 'object' && loaded !== null && 'default' in loaded
+      ? (loaded as { default: unknown }).default
+      : loaded
+  return config as Parameters<typeof oxlintPlugin.buildFromOxlintConfig>[0]
+}
+
+type OxlintPluginConfig = Parameters<typeof oxlintPlugin.buildFromOxlintConfig>[0]
+
+/**
+ * 交给 eslint-plugin-oxlint 的必须是「最终生效」的规则形态：插件对每条 override 各自从空表
+ * 翻译，后置 override 的 off 删不掉前置 override 已生成的 off 配置。因此去掉 extends 预设的
+ * overrides（其文件面会被项目 catch-all override 用根 rules 整体重置），以及与根 rules
+ * 同对象的 no-op catch-all override；根 rules 与项目自有 override（apps/server/**）原样保留。
+ */
+function toFinalOwnershipConfig(config: OxlintPluginConfig): OxlintPluginConfig {
+  const overrides = config.overrides ?? []
+  // 只有存在「整表重置」的 catch-all override 时，预设 overrides 才确定被中和；否则保持原样。
+  if (config.rules === undefined || !overrides.some((override) => override.rules === config.rules))
+    return config
+
+  const stripPresetOverrides = (preset: OxlintPluginConfig): OxlintPluginConfig => {
+    const { extends: presetExtends, ...rest } = preset
+    return {
+      ...rest,
+      overrides: [],
+      ...(presetExtends
+        ? {
+            extends: presetExtends.map((extend) =>
+              typeof extend === 'string' ? extend : stripPresetOverrides(extend),
+            ) as NonNullable<OxlintPluginConfig['extends']>,
+          }
+        : {}),
+    } as OxlintPluginConfig
+  }
+
+  const { extends: extendsConfigs, ...rest } = config
+  return {
+    ...rest,
+    ...(extendsConfigs
+      ? {
+          extends: extendsConfigs.map((extend) =>
+            typeof extend === 'string' ? extend : stripPresetOverrides(extend),
+          ) as NonNullable<OxlintPluginConfig['extends']>,
+        }
+      : {}),
+    overrides: overrides.filter((override) => override.rules !== config.rules),
+  } as OxlintPluginConfig
+}
+
+const oxlintConfigs = oxlintPlugin.buildFromOxlintConfig(toFinalOwnershipConfig(loadOxlintConfig()))
 const oxlintIgnoreConfig = oxlintConfigs.find((config) => config.name === OXLINT_IGNORE_CONFIG_NAME)
 
 /** 并进 antfu 的 `ignores`（全局 ignore 段，必须最前）。 */

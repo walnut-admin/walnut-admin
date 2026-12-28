@@ -4,8 +4,9 @@ import { dirname, relative, resolve } from 'node:path'
 /**
  * 本地 ESLint 规则集（nest 预设专用）：
  * - `sort-nestjs-decorators`：强制 NestJS 装饰器与参数的书写顺序；
- * - `no-cross-lib-relative-import`：禁止 libs 内相对路径跨 lib 逃逸（分层
- *   no-restricted-imports 只认 `@walnut-server/*`，相对路径是盲区）。
+ * - `no-cross-lib-relative-import`：禁止 libs 内相对路径跨 lib 逃逸（分层 no-restricted-imports 只认 `@walnut-server/*`，相对路径是盲区）；
+ * - `no-native-swagger-dto-types`：DTO 文件禁用 `@nestjs/swagger` 原生 `PickType` / `PartialType`，
+ *   改用 `@walnut-server/utils/dto` 的 `RealPickType` / `RealPartialType`。
  *
  * 装饰器是 @typescript-eslint 的 AST 扩展，为一条规则引入其 utils 不值；边界处用窄接口 +
  * `as` 收口，形状不对时运行期读不到属性，而不是静默误判。
@@ -55,6 +56,15 @@ interface SourceLike {
 /** 路径统一成 posix 形态（Windows 反斜杠与 POSIX 斜杠在规则里只在比较时才一致） */
 function toPosixPath(value: string): string {
   return value.replace(/\\/g, '/')
+}
+
+/**
+ * `no-native-swagger-dto-types` 的文件范围：DTO 文件统一以 `.dto.ts` 结尾。
+ * wrapper 自身 `libs/utils/src/dto.ts`（原生 PickType / PartialType 的唯一合法封装处）
+ * 不以 `.dto.ts` 结尾，天然落在范围外；nest 预设的规则段也只对 `*.dto.ts` 启用。
+ */
+export function isDtoSourceFile(filename: string): boolean {
+  return toPosixPath(filename).endsWith('.dto.ts')
 }
 
 /**
@@ -145,6 +155,9 @@ const DEFAULT_PARAM_ORDER = [
 
 /** 类装饰器顺序 */
 const DEFAULT_CLASS_ORDER = ['Controller', 'ApiTags', 'UseGuards']
+
+/** `@nestjs/swagger` 的原生 DTO 派生 mixin（项目包装在 `@walnut-server/utils/dto`） */
+const NATIVE_SWAGGER_DTO_TYPES = new Set(['PickType', 'PartialType'])
 
 const plugin: { rules: Record<string, Rule.RuleModule> } = {
   rules: {
@@ -379,6 +392,55 @@ const plugin: { rules: Record<string, Rule.RuleModule> } = {
           ImportDeclaration: checkSource,
           ExportNamedDeclaration: checkSource,
           ExportAllDeclaration: checkSource,
+        }
+      },
+    },
+
+    /**
+     * DTO 文件禁止从 `@nestjs/swagger` 导入原生 `PickType` / `PartialType`。
+     * 原生版本不补 `@Expose()`，全局 ClassSerializerInterceptor 开了
+     * `excludeExtraneousValues: true` 会把字段静默过滤掉（200 但字段消失）；
+     * 请改用 `@walnut-server/utils/dto` 的 `RealPickType` / `RealPartialType`。
+     * 只在 `*.dto.ts` 生效（wrapper 自身 `libs/utils/src/dto.ts` 不在范围内）；
+     * `ApiProperty` / `OmitType` / `IntersectionType` 等其它 swagger 导入照常允许。
+     */
+    'no-native-swagger-dto-types': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Disallow native PickType / PartialType from @nestjs/swagger in DTO files; use @walnut-server/utils/dto RealPickType / RealPartialType',
+        },
+        messages: {
+          nativeDtoType:
+            'DTO 禁止从 @nestjs/swagger 导入原生 {{name}}：请改用 @walnut-server/utils/dto 的 RealPickType / RealPartialType（原生版本不补 @Expose()，全局 ClassSerializerInterceptor 会静默过滤字段）。',
+        },
+        schema: [],
+      },
+
+      create(context) {
+        if (!isDtoSourceFile(context.filename)) return {}
+
+        return {
+          ImportDeclaration(node) {
+            if (node.source.value !== '@nestjs/swagger') return
+
+            for (const specifier of node.specifiers) {
+              if (specifier.type !== 'ImportSpecifier') continue
+
+              const imported = specifier.imported
+              const name = imported.type === 'Identifier' ? imported.name : imported.value
+              if (typeof name !== 'string' || !NATIVE_SWAGGER_DTO_TYPES.has(name)) continue
+
+              context.report({
+                // ESTree 的 ImportSpecifier 由 TS-ESLint 解析器产出，节点类型与 eslint 的
+                // 内置 ESTree 类型存在细微差异；这里只用于定位，收口成 never。
+                node: specifier as never,
+                messageId: 'nativeDtoType',
+                data: { name },
+              })
+            }
+          },
         }
       },
     },
