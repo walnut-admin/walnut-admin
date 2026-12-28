@@ -445,7 +445,7 @@ describe('locked —— 语义锁定（override 只能改 copy / severity / 呈�
   })
 })
 
-describe('解析矩阵（90 码 × 3 端）一致性', () => {
+describe('解析矩阵（88 码 × 3 端）一致性', () => {
   it('每格：ui 由 actions 推导 / page 与 route 一致 / copy 完整 / evidence·group 合法', () => {
     for (const surface of ALL_ERROR_SURFACES) {
       for (const code of ALL_ERROR_CODES) {

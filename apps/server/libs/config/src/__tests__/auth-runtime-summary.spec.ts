@@ -35,12 +35,11 @@ describe('auth-runtime-summary：启动摘要纯函数', () => {
     expect(line).toContain('nodeEnv=development')
     expect(line).toContain('admissionMode=observe(source=default)')
     expect(line).not.toContain('obligations')
-    expect(line).not.toContain('realmEnforce')
     expect(line).not.toContain('clientEnforce')
     expect(line).toContain('reuseGraceSeconds=10')
     expect(line).toContain('maxSessions=5')
-    expect(line).toContain('absoluteTtlAdmin=604800s')
-    expect(line).toContain('absoluteTtlApp=2592000s')
+    expect(line).toContain('absoluteTtlWeb=604800s')
+    expect(line).toContain('absoluteTtlNative=2592000s')
   })
 
   it('传入计算后的实例标识 → 摘要打印实例身份（无 secret）', () => {
@@ -94,7 +93,7 @@ describe('auth-runtime-summary：启动摘要纯函数', () => {
       nodeEnv: 'production',
     }).join('\n')
     expect(entryWarn).toContain('AUTH_ADMISSION_MODE=entry')
-    expect(entryWarn).toContain('@RequireRealm / @RequireClientType')
+    expect(entryWarn).toContain('@RequireAccess / @RequireClientType')
 
     for (const mode of ['all', 'default-deny'] as const) {
       expect(

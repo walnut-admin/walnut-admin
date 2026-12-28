@@ -3,11 +3,11 @@ import { ApiTags } from '@nestjs/swagger'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminGuardDeviceFree,
 } from '@walnut-server/guards'
-import { AppRoutes, AuthRoutes, ClientType, Realm } from '@walnut/contract'
+import { AppRoutes, AuthRoutes, ClientType } from '@walnut/contract'
 import { AppBackendDepsResponseDTO } from './app.dto'
 import { AppService } from './app.service'
 
@@ -41,7 +41,7 @@ export class AppController {
     description: 'hello message for authenticated users (i18n translated plain string)',
     primitive: 'string',
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async getHelloWithAuth() {
     return this.appService.getHelloAuth()
   }
@@ -51,7 +51,7 @@ export class AppController {
     description: 'get backend package.json dependencies',
     DTO: AppBackendDepsResponseDTO,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async getPkgDeps() {
     return this.appService.getPkgDeps()
   }

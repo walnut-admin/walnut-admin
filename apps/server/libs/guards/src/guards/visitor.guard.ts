@@ -9,14 +9,12 @@ import {
   SetMetadata,
   UseGuards,
 } from '@nestjs/common'
-import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
-import { Role } from '@walnut/contract'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
 import { getWalnutAdminAuthContextMemo } from '../context/auth-context.memo'
 
 /**
- * visitor 显式拒绝守卫。背景：`GET /system/menu/tree` 返回全量菜单行（含隐藏/停用行与 `permission` 权限串），
+ * 只读角色显式拒绝守卫（`@VisitorDeny`）。背景：`GET /system/menu/tree` 返回全量菜单行（含隐藏/停用行与 `permission` 权限串），
  * 此前任何登录用户（含 switchable 的 visitor）都能读。visitor 没有任何管理/导航需求
  * （导航数据来自 `/auth/permissions`，按角色下发），因此对该端点显式拒绝，而不是给菜单树挂 `system:menu:*` —— 后者会破坏普通用户的菜单管理/角色授权视图
  * （permission guard 的 visitor 白名单又恰好放行 `:list`/`:read`，挡不住 visitor）。visitor 判定与 permission/role guard 同口径 —— 用
@@ -52,18 +50,15 @@ export class WalnutAdminGuardVisitorDeny implements CanActivate {
           throw new WalnutAdminExceptionNoAccessPermission()
         }
         const snapshot = await memo.getRoles()
-        // effective 集合恰好只有 visitor（SWITCH 当前 visitor / COMBINE 仅绑定 visitor）
-        visitorOnly =
-          snapshot.roleNames.length > 0 &&
-          snapshot.roleNames.every((roleName) => roleName === Role.VISITOR)
+        // effective 选择非空且全为只读角色（is_read_only 显式属性，不按角色名）
+        visitorOnly = snapshot.readOnlyOnly
       } catch {
         // fail-closed：无法判定时按 visitor 处理，不把菜单树开给未知状态
         throw new WalnutAdminExceptionNoAccessPermission()
       }
     } else {
-      // 最小上下文（单测/无端口）：保持旧口径
-      visitorOnly =
-        user.roleMode === WalnutAdminConstRoleMode.SWITCH && user.currentRoleName === Role.VISITOR
+      // 最小上下文（单测/无端口）：无法读取显式角色属性 → 按只读处理（fail-closed）
+      visitorOnly = true
     }
 
     if (visitorOnly) {

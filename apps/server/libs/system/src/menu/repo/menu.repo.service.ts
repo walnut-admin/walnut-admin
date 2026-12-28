@@ -1,4 +1,3 @@
-import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { DataSource, EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
@@ -28,19 +27,12 @@ export class SysMenuRepositoryService {
   }
 
   /**
-   * @description 按 realm 取全量菜单（root 的全量短路不能跨账号域）
-   */
-  async findAllMenusByRealm(realm: IWalnutAdminRealm, em?: EntityManager) {
-    return this.getRepository(em).find({ where: { realm } })
-  }
-
-  /**
-   * @description 按 realm 取**可见**菜单（visitor 页面可见性）
+   * @description 取**可见**菜单（只读角色页面可见性，全局模型）
    * 过滤 `status=true`（停用菜单不下发）与 `show=true`（`is_show` 控制导航可见性）。
-   * 只用于 visitor 的「所有页面可见 + 只读」派生；root 的全量短路仍用 `findAllMenusByRealm`（root 语义不变）。
+   * 只用于只读角色的「所有页面可见 + 只读」派生；super 的全量短路用 `findAllMenus`。
    */
-  async findVisibleMenusByRealm(realm: IWalnutAdminRealm, em?: EntityManager) {
-    return this.getRepository(em).find({ where: { realm, status: true, show: true } })
+  async findVisibleMenus(em?: EntityManager) {
+    return this.getRepository(em).find({ where: { status: true, show: true } })
   }
 
   /**
@@ -59,16 +51,6 @@ export class SysMenuRepositoryService {
   async findAllRootMenus(em?: EntityManager) {
     return this.getRepository(em).find({
       where: { pid: IsNull() },
-      order: { order: 'ASC', createdAt: 'ASC' },
-    })
-  }
-
-  /**
-   * @description 按 realm 取全部根菜单（非 root 权限树的根节点也不能跨域）
-   */
-  async findAllRootMenusByRealm(realm: IWalnutAdminRealm, em?: EntityManager) {
-    return this.getRepository(em).find({
-      where: { pid: IsNull(), realm },
       order: { order: 'ASC', createdAt: 'ASC' },
     })
   }

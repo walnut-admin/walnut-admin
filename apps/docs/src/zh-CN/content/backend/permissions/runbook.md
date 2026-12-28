@@ -13,7 +13,7 @@ stabilityReason: 认证运维 Runbook 随改造演进，页内含轮次与日期
 > **权威边界**：开关契约与实现细节见 [Auth R1 生产化收口计划](../../plans/auth-r1-production-hardening-plan.md) 与
 > [Auth 内核重构计划](../../plans/auth-kernel-refactor-plan.md)；2026-12-16 决策见
 > [决策记录](../../plans/auth-module-audit-2026-12-15-decisions.md)、
-> [ADR 0043](../../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、
+> [ADR 0043](../../adr/0043-auth-capability-matrix-and-unified-opaque.md)、
 > [ADR 0044](../../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)；本页只写**怎么做**与**怎么判断做成了**。
 > **红线**：任何一步都不要打印 / 复制 `JWT_*_SECRET`、`RT_ENCRYPTION_KEY`、`AUTH_OPAQUE_SECRET` 或 token 原文；目标库断言不通过就停手。
 
@@ -31,8 +31,8 @@ docker compose exec backend node dist/apps/cli/src/auth-session-maintenance.js -
 
 判据：
 
-- `[AuthConfig]` 必须出现，且 `admissionMode=` 的 `source=` 能区分「显式 env」与「默认 observe」；生产只接受 `all` / `default-deny`，未设置 / 显式 `observe` / `entry` 都会在启动阶段失败 —— 只有 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 是限时临时豁免（dev / test / stage 不受此闸影响；`entry` 只收紧登录/刷新入口，access 级 realm/clientType 仍不 enforce，生产只能作为带豁免的过渡态）。启动摘要还打印计算后的 `instanceId` / `instanceRole` / `eventBusChannel`（由 `HOSTNAME` / 进程入口 / `APP_CACHE_PREFIX` 派生，不含密钥；`INSTANCE_ID` / `APP_INSTANCE_ROLE` / `AUTH_EVENT_BUS_CHANNEL` 已退役）。
-- K6 后启动日志不再有 `realmEnforce` / `clientEnforce` / `obligations`；`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 已从代码 / schema / 模板移除，`main.ts` 不再输出遗留 warn，部署残留值按未知 env 忽略（见 [ADR 0046](../../adr/0046-backend-env-config-governance.md)）。
+- `[AuthConfig]` 必须出现，且 `admissionMode=` 的 `source=` 能区分「显式 env」与「默认 observe」；生产只接受 `all` / `default-deny`，未设置 / 显式 `observe` / `entry` 都会在启动阶段失败 —— 只有 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 是限时临时豁免（dev / test / stage 不受此闸影响；`entry` 只收紧登录/刷新入口，access 级 clientType 仍不 enforce，生产只能作为带豁免的过渡态）。启动摘要还打印计算后的 `instanceId` / `instanceRole` / `eventBusChannel`（由 `HOSTNAME` / 进程入口 / `APP_CACHE_PREFIX` 派生，不含密钥；`INSTANCE_ID` / `APP_INSTANCE_ROLE` / `AUTH_EVENT_BUS_CHANNEL` 已退役）。
+- K6 后启动日志不再有旧准入强制 / 客户端强制 / 义务开关；`AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 已从代码 / schema / 模板移除，`main.ts` 不再输出遗留 warn，部署残留值按未知 env 忽略（见 [ADR 0046](../../adr/0046-backend-env-config-governance.md)）。
 - `[AuthKeys]` 的 `access.currentKid` / `refresh.currentKid` 与变更单一致；`previousKids=-` 表示没有旧 key。
 - 清理 CLI 的 `target` 行与预期库一致；`--stats` 只读。
 
@@ -49,7 +49,7 @@ docker compose exec backend node dist/apps/cli/src/auth-session-maintenance.js -
 
 生产值由仓库 `apps/server/env-encrypted/.env.production` 解密后随发版同步到服务器 `env/.env.production`（`deploy.yml` 每次部署**覆盖**该文件）。因此**不要只改服务器**：要改长期值就由密钥所有者用 dotenvx **单值**更新密文并提交（保留现有 `.env.keys`，不要跑 `encrypt-env` 全量轮换），再走正常发版 / Deploy workflow；`deploy.yml` 在解密后、上传前有生产 env preflight（见 §1.4 末尾）。
 
-生产启动闸只接受 `all` / `default-deny`（或带显式限时豁免的 `observe` / `entry`）。生产模板当前为 `all` + 覆盖清单；`entry` 只收紧登录/刷新入口，access 级 realm/clientType 仍不 enforce，**不得作为生产长期模式**。
+生产启动闸只接受 `all` / `default-deny`（或带显式限时豁免的 `observe` / `entry`）。生产模板当前为 `all` + 覆盖清单；`entry` 只收紧登录/刷新入口，access 级 clientType 仍不 enforce，**不得作为生产长期模式**。
 
 ```bash
 # 第一步：全量准入（所有已声明 access 元数据 enforce；缺元数据只记录）—— all 也必须带覆盖清单
@@ -68,12 +68,11 @@ AUTH_ADMISSION_COVERAGE_MANIFEST=/app/auth-admission-coverage.json
 覆盖清单由 `pnpm walnut auth:manifest` 生成（源码扫描 + `sourceDigest`），提交在
 `apps/server/auth-admission-coverage.json`；**任何 `apps/api/src` / `libs` /
 `packages/platform-any/contract/src` 下的 `.ts` 源码改动都会改变 `sourceDigest`，必须重新生成**。
-`@walnut/contract` 的 `ClientType` / `Realm` / `getRealmByClientType` /
+`@walnut/contract` 的 `ClientType` / `LoginChannel` / `LOGIN_CHANNEL_POLICY` /
 `createDefaultClientPolicy` 直接决定准入语义，已与 server 源码同属扫描面 —— 只改 contract
 也必须重生成清单（找不到 repo root 的 dist-only 镜像仍只靠构建 artifact）。
-启动闸要求 `handlers` / `controllers` > 0、`totals` 的
-`missingRealm + missingCategory + missingPublicReason + classPublicUnscoped + socketUncovered`
-全为 0、`allZero` 与实算一致、`sourceDigest` 等于当前代码。源码树存在时以源码现算为准；
+启动闸要求 `handlers` / `controllers` > 0、`totals` 中各类覆盖缺口计数全为 0、
+`allZero` 与实算一致、`sourceDigest` 等于当前代码。源码树存在时以源码现算为准；
 只有镜像里没有源码树时才读 `pnpm build` 写出的 `dist/auth-admission-source-digest.json`。
 两者同时存在且不一致时按「digest 不可用」拒绝启动（不信任陈旧 / 伪造 artifact）。
 只临时比对不上时才用 `AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1`，**并且必须同时设置**
@@ -120,7 +119,7 @@ docker compose logs backend --since 10m | grep -E '\[AuthConfig\]|\[AuthAdmissio
 ### 1.5 不可逆面
 
 - mode 本身可逆；**已被 40121 拒绝的旧 AT / RT 不会被恢复**，受影响用户需要按提示换正确端重新登录或重登。**40122 是能力拒绝（capability-denied）**：只拒本次请求、保留会话，不撤销 RT；端策略恢复后同一 AT / RT 可继续使用（端停用期间新登录 / 旧 RT 刷新才会 40122）。
-- 旧 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 不再生效；回滚它们不会改变行为，必须从部署 env 删除。
+- 旧 `旧准入强制开关` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 不再生效；回滚它们不会改变行为，必须从部署 env 删除。
 - 不要把 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 当长期方案；它只用于限时观察 / 回滚 / entry 过渡窗口（以及窗口内的清理 CLI 临时豁免），到期必须移除。
 
 ## 2. Runbook B：存量会话清理 {#cleanup}
@@ -128,7 +127,7 @@ docker compose logs backend --since 10m | grep -E '\[AuthConfig\]|\[AuthAdmissio
 ### 2.1 前置检查
 
 - 已部署包含维护 CLI 的版本（批次 1）。
-- 明确清理范围：`--user <uuid>` / `--device d1_...` 定向优先；全量清理只用于跨域 / 脏 `client_type` 收敛。
+- 明确清理范围：`--user <uuid>` / `--device d1_...` 定向优先；全量清理只用于跨端 / 脏 `client_type` 收敛。
 - 记录目标库 `host` / `port` / `database` / `role`；准备 `--expect-db` / `--expect-host`。
 - **保留期默认值（2026-12-16 所有者接受；运行期波次已接 Policy Center）**：过期 RT 保留 **7 天**、`sys_log_auth`
   保留 **180 天**、孤儿会话最小年龄 **1 小时**；上线**首周 dry-run**。默认 / 下限真源是
@@ -156,7 +155,7 @@ docker compose exec backend \
 
 ### 2.3 判据
 
-- dry-run 的 `total` / `byClientType` / `byRealm` / `byReason` 与人工核对一致；逐行摘要只含 id / user / device / clientType / realm / sessionId。
+- dry-run 的 `total` / `byClientType` / `byReason` 与人工核对一致；逐行摘要只含 id / user / device / clientType / sessionId。
 - `--apply --yes` 输出 `revoked` 数；重复执行读到空候选集（`revoked=0`）即幂等。
 - `[AuthAudit] security_policy` 每受影响用户一条；Redis 删除失败只 warn，不回滚 PG。
 - `--stats` 的活跃会话数下降，且没有现役合法会话被误删。
@@ -244,25 +243,25 @@ docker compose up -d backend
 
 ### 5.1 范围与角色
 
-- **对象**：管理员账号在 `miniapp` / `mobile-app` 的 native 登录链路（OTP → MFA → admin realm 会话、
+- **对象**：任意账号在 `miniapp` / `mobile-app` 的 native 登录链路（OTP → 按角色 / 端策略的 MFA → 会话、
   刷新、扫码确认）。`miniapp` 与 `mobile-app` **分别监控、分别回滚**，不把两个载体合并成一个开关。
 - **观察期**：**30 天**（自上线 / 放量起算，变更单记录起止日期）。
 - **owner**：**auth 后端 owner** 负责观察、周报与到期评审；值班 on-call 在阈值触发或确认事件时可执行
-  对应 `(realm, clientType)` 策略停用回滚。**周报**每周输出读数、异常与处置记录。
+  对应 `(clientType)` 策略停用回滚。**周报**每周输出读数、异常与处置记录。
 - 关联：`mobile-app` / `admin-desktop` 标准 cap.js 与 `X-Cap-Token` 回落已实现（`c6dc774f` / 179359，
   未 push），`mobile-app` 真实设备 CAP / OPAQUE 验收仍待补；**miniapp 已随 WXWebAssembly 全量上线接入
   标准 CAP（`cap-wx`）与统一 OPAQUE**（迁移 179360；CAP 等价例外与 2027-12-31 硬门禁已移除，例外
   登记表为空），DevTools 闭环已通过，iOS / Android 真机兼容性清单仍待人工。策略停用只影响对应端，
-  不把整个 realm 的 web / desktop 一起关掉（除非确认是全局安全事件）。
+  不把其他端的 web / desktop 一起关掉（除非确认是全局安全事件）。
 
 ### 5.2 指标与默认阈值
 
-| 指标                      | 默认阈值 / 触发条件                                           | 数据来源 / 备注                                                                                                                                                                                                                                              |
-| ------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 登录失败率                | 24h > **5%** 或高于 7 日基线 **2 倍**                         | `walnut_auth_login_attempts_total{method,realm,client_type,result}` / 登录审计；按 `(realm, clientType)` 分子分母分列                                                                                                                                        |
-| 4012x 安全错误 / RT reuse | 15min > **1%** 或高于基线 **2 倍**                            | `walnut_auth_security_errors_total{code,scope}` / `walnut_auth_rt_reuse_total{client_type}` / `[AuthMetrics]` 40121–40124 / rt_reuse_detected                                                                                                                |
-| MFA verify 失败率         | > **5%** 或高于基线 **2 倍**                                  | `walnut_auth_mfa_verify_total{realm,client_type,factor,result}`（factor：totp / webauthn / backup_code / unknown；失败率 = `failure / (success + failure)`）；已接线 `/auth/mfa/verify`、TOTP / WebAuthn verify 与 `/security/sensitive/verify`；无 PII 标签 |
-| 人工 incident / 活跃会话  | 出现任何确认的安全事件，或人工复核发现异常活跃会话 / 设备行为 | 值班 / owner 人工记录；活跃会话按端抽样核对                                                                                                                                                                                                                  |
+| 指标                      | 默认阈值 / 触发条件                                           | 数据来源 / 备注                                                                                                                                                                                                                                        |
+| ------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 登录失败率                | 24h > **5%** 或高于 7 日基线 **2 倍**                         | `walnut_auth_login_attempts_total{method,client_type,result}` / 登录审计；按 `(clientType)` 分子分母分列                                                                                                                                               |
+| 4012x 安全错误 / RT reuse | 15min > **1%** 或高于基线 **2 倍**                            | `walnut_auth_security_errors_total{code,scope}` / `walnut_auth_rt_reuse_total{client_type}` / `[AuthMetrics]` 40121–40124 / rt_reuse_detected                                                                                                          |
+| MFA verify 失败率         | > **5%** 或高于基线 **2 倍**                                  | `walnut_auth_mfa_verify_total{client_type,factor,result}`（factor：totp / webauthn / backup_code / unknown；失败率 = `failure / (success + failure)`）；已接线 `/auth/mfa/verify`、TOTP / WebAuthn verify 与 `/security/sensitive/verify`；无 PII 标签 |
+| 人工 incident / 活跃会话  | 出现任何确认的安全事件，或人工复核发现异常活跃会话 / 设备行为 | 值班 / owner 人工记录；活跃会话按端抽样核对                                                                                                                                                                                                            |
 
 > 生产 Grafana / Prometheus 看板与告警规则实际接线是部署侧外部待办（指标已由 `/internal/metrics` 暴露；仓库内已提供 `deploy/monitoring/` 的 Prometheus 抓取 / 告警规则与 Grafana 看板 JSON 基线，生产实际接线仍属外部运维门禁）；30 天观察尚未上线执行。
 
@@ -277,8 +276,8 @@ docker compose up -d backend
 
 ### 5.3 处置与回滚
 
-1. **确认与止损**：值班先确认影响端 / realm、错误码与是否安全事件；必要时立即停用对应
-   `(realm, clientType)` 策略行——在 admin 策略页或 `PATCH /system/auth/policy/:realm/:clientType/status`
+1. **确认与止损**：值班先确认影响端 / 账号、错误码与是否安全事件；必要时立即停用对应
+   `(clientType)` 策略行——在 admin 策略页或 `PATCH /system/auth/policy/:clientType/status`
    将 `status` 置为 `false`（带 `reason` 与 `expectedVersion`；写审计），拒绝该端新登录与旧 RT 刷新
    （40122）。停用后不要同时停用另一正常端；分别验证。
 2. **验证回滚**：对应端登录 / 刷新被拒且其他端（admin-web / 另一 native 端）不受影响；`/auth/sessions`
@@ -303,7 +302,7 @@ docker compose up -d backend
 - **仅 `opaque-v1` 可按 OPAQUE 读取**；缺失 metadata / 旧 `app-password-v1` / 未知格式行一律返回
   `resetRequired`（旧格式识别分支已删除，历史迁移 / 审计保留）；宽限期后的清理是运营动作（尚未执行），
   清理前用户仍可 OTP 登录并重置；回滚到旧代码不承诺恢复旧密码登录。
-- 观察阈值 / 周报不替代真实安全事件响应；确认越权 / 跨 realm 泄漏按 P0/P1 立即升级并阻断。
+- 观察阈值 / 周报不替代真实安全事件响应；确认越权 / 跨账号泄漏按 P0/P1 立即升级并阻断。
 
 ### 5.5 Policy Center 运行期调参与观察（只读评估 / 显式晋升） {#policy-runtime-observation}
 
@@ -342,17 +341,17 @@ docker compose up -d backend
 
 ## 6. 统一回滚矩阵 {#rollback-matrix}
 
-| 变更                                          | 回滚动作                                                                                                                                                                                                                                                                         | 不可逆面                                                                                                                                                        |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 准入开关（`AUTH_ADMISSION_MODE`）             | 改回 `observe` / `entry` + 限时 `AUTH_ALLOW_OBSERVE_IN_PROD=1`（env 单值加密提交）；**仅直接手动触发 Deploy（`workflow_dispatch`）并勾选 `allow_auth_observe_exemption=true`** 才放行（dev / test / stage 不需要）；仅回滚旧镜像 tag 且 env 仍 `all` / `default-deny` 不需要豁免 | 已被 40121 / 40122 拒绝的旧会话不恢复；用户换端重登或重登；观察 / entry 豁免到期必须移除，未撤回会被正常发版 preflight 拦截                                     |
-| 存量会话清理 `--apply`                        | 无运行时回滚；恢复只能靠数据库备份                                                                                                                                                                                                                                               | RT 行撤销 + Redis 会话键删除，用户需重登                                                                                                                        |
-| AT key ring 切 current                        | 指回旧 key，新 key 放 `PREVIOUS_KEYS`，全量滚动重启                                                                                                                                                                                                                              | 删除 previous 后旧 AT 40101                                                                                                                                     |
-| RT key ring 切 current                        | 同上（RT 独立 ring）                                                                                                                                                                                                                                                             | 删除 previous 后旧 RT 40102，用户需重登                                                                                                                         |
-| admin AT 内存化（3A）                         | 回退 admin 构建产物；`HAS_SESSION` 多写一个布尔无害                                                                                                                                                                                                                              | 无服务端依赖；回退后旧版会重新从 localStorage 读遗留 AT                                                                                                         |
-| admin native 登录（`miniapp` / `mobile-app`） | 通过 admin 策略页 / `PATCH /system/auth/policy/:realm/:clientType/status` 停用对应 `(realm, clientType)` 策略（带 reason / expectedVersion），两端分别操作；也可用 `allowed_login_channels` 收窄登录方式；阈值 / owner / 周报见 Runbook E                                        | 停用后该端新登录 / 刷新 40122；已签发历史审计保留；不影响其他端；可重新启用恢复                                                                                 |
-| 统一 OPAQUE / 旧 app 口令硬切（2026-12-16）   | 旧 `/auth/app/password/*`、旧模块 / 配置 / `@node-rs/argon2` 已删除，无运行时回滚到旧口令校验；需要回退时只能通过可用 OTP 登录 / 重置为兜底（不承诺恢复旧 Argon2 口令）；策略行 `allowed_login_channels` 可临时移除 `opaque` 通道                                                | 仅 `opaque-v1` 可读；旧 / 缺失 / 未知格式行保留为惰性残留（`resetRequired`）；旧格式识别分支删除、历史迁移 / 审计保留；宽限期后清理为运营动作；回滚不恢复旧口令 |
-| 双域 / 中立 QR / 自助页                       | 策略页 / API 停用 `(app, admin-web)` 或 `(app, admin-desktop)` 策略行；或 `allowed_login_channels` 移除 `qr` / `otp` / `opaque` 收窄；角色 / 菜单与自助页可回退前端构建                                                                                                          | 旧 v1 票保持 admin-only fail-safe；停用行阻止新登录 / 刷新 40122；已签发历史审计保留                                                                            |
-| 标准 CAP（desktop / mobile-app / miniapp）    | 停用对应策略行，或将 `allowed_login_channels` 移除需 CAP 的通道；策略行 `require_cap` 可显式改回 false 仅作限时灰度（需 reason / version / 审计）；miniapp 真机问题按策略行停用 / 通道收窄处置                                                                                   | 不把无 CAP 能力载体降为无门禁；miniapp CAP 等价例外与 2027 门禁已移除（例外登记表为空）；iOS / Android 真机兼容性待人工验收                                     |
+| 变更                                        | 回滚动作                                                                                                                                                                                                                                                                         | 不可逆面                                                                                                                                                        |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 准入开关（`AUTH_ADMISSION_MODE`）           | 改回 `observe` / `entry` + 限时 `AUTH_ALLOW_OBSERVE_IN_PROD=1`（env 单值加密提交）；**仅直接手动触发 Deploy（`workflow_dispatch`）并勾选 `allow_auth_observe_exemption=true`** 才放行（dev / test / stage 不需要）；仅回滚旧镜像 tag 且 env 仍 `all` / `default-deny` 不需要豁免 | 已被 40121 / 40122 拒绝的旧会话不恢复；用户换端重登或重登；观察 / entry 豁免到期必须移除，未撤回会被正常发版 preflight 拦截                                     |
+| 存量会话清理 `--apply`                      | 无运行时回滚；恢复只能靠数据库备份                                                                                                                                                                                                                                               | RT 行撤销 + Redis 会话键删除，用户需重登                                                                                                                        |
+| AT key ring 切 current                      | 指回旧 key，新 key 放 `PREVIOUS_KEYS`，全量滚动重启                                                                                                                                                                                                                              | 删除 previous 后旧 AT 40101                                                                                                                                     |
+| RT key ring 切 current                      | 同上（RT 独立 ring）                                                                                                                                                                                                                                                             | 删除 previous 后旧 RT 40102，用户需重登                                                                                                                         |
+| admin AT 内存化（3A）                       | 回退 admin 构建产物；`HAS_SESSION` 多写一个布尔无害                                                                                                                                                                                                                              | 无服务端依赖；回退后旧版会重新从 localStorage 读遗留 AT                                                                                                         |
+| native 登录（`miniapp` / `mobile-app`）     | 通过 admin 策略页 / `PATCH /system/auth/policy/:clientType/status` 停用对应 `(clientType)` 策略（带 reason / expectedVersion），两端分别操作；也可用 `allowedLoginChannels` 收窄登录方式；阈值 / owner / 周报见 Runbook E                                                        | 停用后该端新登录 / 刷新 40122；已签发历史审计保留；不影响其他端；可重新启用恢复                                                                                 |
+| 统一 OPAQUE / 旧 app 口令硬切（2026-12-16） | 旧 `/auth/app/password/*`、旧模块 / 配置 / `@node-rs/argon2` 已删除，无运行时回滚到旧口令校验；需要回退时只能通过可用 OTP 登录 / 重置为兜底（不承诺恢复旧 Argon2 口令）；策略行 `allowed_login_channels` 可临时移除 `opaque` 通道                                                | 仅 `opaque-v1` 可读；旧 / 缺失 / 未知格式行保留为惰性残留（`resetRequired`）；旧格式识别分支删除、历史迁移 / 审计保留；宽限期后清理为运营动作；回滚不恢复旧口令 |
+| 多端 / 中立 QR / 自助页                     | 策略页 / API 停用 `(app, admin-web)` 或 `(app, admin-desktop)` 策略行；或 `allowed_login_channels` 移除 `qr` / `otp` / `opaque` 收窄；角色 / 菜单与自助页可回退前端构建                                                                                                          | 旧 v1 票保持 admin-only fail-safe；停用行阻止新登录 / 刷新 40122；已签发历史审计保留                                                                            |
+| 标准 CAP（desktop / mobile-app / miniapp）  | 停用对应策略行，或将 `allowed_login_channels` 移除需 CAP 的通道；策略行 `require_cap` 可显式改回 false 仅作限时灰度（需 reason / version / 审计）；miniapp 真机问题按策略行停用 / 通道收窄处置                                                                                   | 不把无 CAP 能力载体降为无门禁；miniapp CAP 等价例外与 2027 门禁已移除（例外登记表为空）；iOS / Android 真机兼容性待人工验收                                     |
 
 ## 7. 演练与留痕 {#drill}
 

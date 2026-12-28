@@ -2,7 +2,7 @@
 
 > **2026-12-12 方向变更（优先于全文）**：所有者已拍板**不再依赖微信外部登录**。本文推荐的
 > 「原生微信一键登录 + 手机号快速验证」已取消；小程序登录改为**账号密码 + 手机/邮箱 OTP**
-> （B2–B4 已落地，见 [App realm 登录计划](../plans/auth-app-realm-otp-plan.md) 与
+> （B2–B4 已落地，见 [App 登录计划](../plans/auth-app-otp-login-plan.md) 与
 > [无 WASM 密码登录调研](./miniapp-password-login-without-wasm-research.md)）。
 > 文内关于 OPAQUE / WXWebAssembly / 微信手机号组件的比较保留为历史技术证据，不再是当前路线。
 >

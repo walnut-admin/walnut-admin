@@ -78,7 +78,7 @@ function responseWith(bodyText: string, signHeader?: string): Response {
 }
 
 function setup(handler: (index: number) => Response) {
-  const { store } = createTestStore({ realm: 'app', withSession: true, sessionKey: SESSION_KEY })
+  const { store } = createTestStore({ withSession: true, sessionKey: SESSION_KEY })
   const base = createTestSigningPort({
     store,
     now: () => NOW,
@@ -125,7 +125,7 @@ describe('mobile-app 响应签名（X-Response-Sign）', () => {
     expect(store.getSession()).not.toBeNull()
   })
 
-  it('白名单 v3 会话请求缺 X-Response-Sign → fail-closed（missing）', async () => {
+  it('v3 会话请求缺 X-Response-Sign → fail-closed（missing）', async () => {
     const { client } = setup(() => responseWith(OK_BODY))
     const error = (await client.get({ url: PATH }).catch((e: unknown) => e)) as {
       code?: number
@@ -147,9 +147,14 @@ describe('mobile-app 响应签名（X-Response-Sign）', () => {
     expect(error.kind).toBe('response-signature')
   })
 
-  it('非白名单端点缺头 → 正常成功（普通 JSON 不签）', async () => {
+  it('任意业务路径的 v3 会话请求缺头都 fail-closed，不再有路径白名单', async () => {
     const { client } = setup(() => responseWith(OK_BODY))
-    await expect(client.get({ url: '/system/user/list' })).resolves.toEqual({ ok: true })
+    const error = (await client.get({ url: '/system/user/list' }).catch((e: unknown) => e)) as {
+      code?: number
+      kind?: string
+    }
+    expect(error.code).toBe(40099)
+    expect(error.kind).toBe('response-signature')
   })
 
   it('错误壳（HTTP 200 + code != 20000，无签名头）→ 保留原业务码', async () => {
@@ -168,8 +173,34 @@ describe('mobile-app 响应签名（X-Response-Sign）', () => {
     expect(error.kind).not.toBe('response-signature')
   })
 
+  it('错误壳带头且验签通过 → 保留原业务码；带头被篡改 → 40099', async () => {
+    const errorBody = JSON.stringify({
+      code: 40105,
+      msg: 'response.40105',
+      data: null,
+      requestId: 'r1',
+    })
+    const valid = setup(() => responseWith(errorBody, signResponseV3(errorBody)))
+    const original = (await valid.client.get({ url: PATH }).catch((e: unknown) => e)) as {
+      code?: number
+      kind?: string
+    }
+    expect(original.code).toBe(40105)
+    expect(original.kind).not.toBe('response-signature')
+
+    const tampered = setup(() =>
+      responseWith(errorBody.replace('40105', '40106'), signResponseV3(errorBody)),
+    )
+    const rejected = (await tampered.client.get({ url: PATH }).catch((e: unknown) => e)) as {
+      code?: number
+      kind?: string
+    }
+    expect(rejected.code).toBe(40099)
+    expect(rejected.kind).toBe('response-signature')
+  })
+
   it('响应签名验签使用 peekSignMaterial 的 aesKey + session.sessionKey（缺一 → credentials-unavailable）', async () => {
-    const { store } = createTestStore({ realm: 'app', withSession: true, sessionKey: SESSION_KEY })
+    const { store } = createTestStore({ withSession: true, sessionKey: SESSION_KEY })
     const base = createTestSigningPort({ store, now: () => NOW, material: { aesKey: AES_KEY } })
     const signing: MobileSigningPort = {
       ...base,
@@ -190,7 +221,7 @@ describe('mobile-app 响应签名（X-Response-Sign）', () => {
   })
 
   it('响应签 v3-only：v3 会话信封 + resp-v3 响应 → 验签通过；请求恒带 accept 头', async () => {
-    const { store } = createTestStore({ realm: 'app', withSession: true, sessionKey: SESSION_KEY })
+    const { store } = createTestStore({ withSession: true, sessionKey: SESSION_KEY })
     const base = createTestSigningPort({
       store,
       now: () => NOW,
@@ -223,7 +254,7 @@ describe('mobile-app 响应签名（X-Response-Sign）', () => {
       data: { accessToken: 'at-new', refreshToken: 'rt-new' },
       msg: 'response.20000',
     })
-    const { store } = createTestStore({ realm: 'app', withSession: true, sessionKey: SESSION_KEY })
+    const { store } = createTestStore({ withSession: true, sessionKey: SESSION_KEY })
     const base = createTestSigningPort({
       store,
       now: () => NOW,

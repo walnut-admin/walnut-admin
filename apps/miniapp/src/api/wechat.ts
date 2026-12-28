@@ -10,7 +10,7 @@ import { clearAuthSession, clearPersistedAuthCredentials } from './auth-token'
 import { ensureDeviceRegistered } from './device'
 
 /**
- * 小程序微信登录 / 绑定（app realm）。协议真源：服务端 `WechatController` 与
+ * 小程序微信登录 / 绑定。协议真源：服务端 `WechatController` 与
  * `@walnut/api-types`。**基础 openid 登录保留**（默认由服务端开关关闭；登录页仅在
  * capabilities `wechat.enabled=true` + 本端开关允许时渲染）。手机号快速验证 / bind /
  * unbind / phone 换绑属高级生态，legacy、不在 UI 暴露。登录链 SignFree；绑定类走
@@ -35,7 +35,6 @@ export type WechatAuthErrorCode =
   | 'WECHAT_BINDING_CONFLICT'
   | 'WECHAT_PHONE_REQUIRED'
   | 'WECHAT_BIND_TICKET_INVALID'
-  | 'WECHAT_REALM_CONFLICT'
   | 'WECHAT_SIGNUP_BANNED'
   | 'WECHAT_ACCOUNT_BANNED'
   | 'WECHAT_RATE_LIMITED'
@@ -60,7 +59,7 @@ export class MiniAppWechatError extends Error {
   }
 }
 
-/** 业务码 → 本端错误码（40131-40136 是计划 §3.7 的权威映射）。 */
+/** 业务码 → 本端错误码（计划 §3.7 的权威映射；身份全局唯一后不再有域冲突码）。 */
 const WECHAT_HTTP_ERROR_MAP: Readonly<Record<number, WechatAuthErrorCode>> = {
   [WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_CODE_INVALID]: 'WECHAT_CODE_INVALID',
   [WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_UPSTREAM_REJECTED]:
@@ -69,7 +68,6 @@ const WECHAT_HTTP_ERROR_MAP: Readonly<Record<number, WechatAuthErrorCode>> = {
   [WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_PHONE_REQUIRED]: 'WECHAT_PHONE_REQUIRED',
   [WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID]:
     'WECHAT_BIND_TICKET_INVALID',
-  [WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_REALM_CONFLICT]: 'WECHAT_REALM_CONFLICT',
   [WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGNUP_BANNED]: 'WECHAT_SIGNUP_BANNED',
   [WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCOUNT_BANNED]: 'WECHAT_ACCOUNT_BANNED',
   [WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS_RATE_LIMITED]: 'WECHAT_RATE_LIMITED',
@@ -77,7 +75,7 @@ const WECHAT_HTTP_ERROR_MAP: Readonly<Record<number, WechatAuthErrorCode>> = {
   [WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH]: 'DUPLICATE_SIGN_IN',
 }
 
-/** 业务码 → 本端错误码（40131-40136 是计划 §3.7 的权威映射）。 */
+/** 业务码 → 本端错误码（计划 §3.7 的权威映射）。 */
 export function toMiniAppWechatError(error: unknown): MiniAppWechatError {
   if (error instanceof MiniAppWechatError) return error
 

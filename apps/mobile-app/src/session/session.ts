@@ -1,7 +1,6 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { KeyValueStorage } from './storage'
 import { AuthSessionError } from '@walnut/auth-sdk'
-import { Realm } from '@walnut/contract'
 import { generateExportKey } from '@walnut/crypto-sdk'
 import { getMobileAuthClientForStore } from './auth-client'
 import { MobileSessionError } from './errors'
@@ -29,7 +28,7 @@ export interface AuthTokenResponseLike {
 
 /**
  * 登录 / 刷新响应的载体一致性：只校验 clientType=mobile-app。
- * realm 由服务端按账号签发，客户端不写死（同一安装包可承载 admin / app）。
+ * 功能权限由服务端按角色/权限与策略判定。
  */
 export interface ExpectedSessionIdentity {
   clientType: IWalnutAdminClientType
@@ -355,39 +354,4 @@ export function isStoredSessionForIdentity(
   }
 
   return decoded.ct === undefined || decoded.ct === expected.clientType
-}
-
-/**
- * 从 AT 解出会话 realm（账号域）。缺 realm / 解析失败返回 null —— 调用方按
- * 「没有管理员能力」处理，不根据 clientType 或构建形态猜 realm。
- */
-export function getSessionRealm(session: StoredAuthSession | null): IWalnutAdminRealm | null {
-  if (session === null) {
-    return null
-  }
-
-  const decoded = decodeAccessTokenPayload(session.accessToken)
-  if (decoded?.realm === Realm.ADMIN || decoded?.realm === Realm.APP) {
-    return decoded.realm
-  }
-
-  return null
-}
-
-export function getCurrentSessionRealm(store: SessionStore): IWalnutAdminRealm | null {
-  return getSessionRealm(store.getSession())
-}
-
-/** MFA / 管理员口令等管理员能力只对 admin realm 会话开放。 */
-export function canUseAdminCapabilities(realm: IWalnutAdminRealm | null): boolean {
-  return realm === Realm.ADMIN
-}
-
-/** 扫码确认是登录后双域能力（admin / app 会话均可；服务端按票目标域校验同域）。 */
-export function canUseQrConfirm(realm: IWalnutAdminRealm | null): boolean {
-  return realm === Realm.ADMIN || realm === Realm.APP
-}
-
-export function isAdminRealmSession(store: SessionStore): boolean {
-  return canUseAdminCapabilities(getCurrentSessionRealm(store))
 }

@@ -15,16 +15,16 @@ const DRILL_ONLY_CODES = [40100, 40110, 40402, 40600, 40666, 40800, 50003, 50303
 const LOCKED_CODES = [40100, 40109, 40121, 40122, 40123, 40124, 40127, 40606, 40607, 40666]
 const ONCE_CODES = [40102, 40109, 40121, 40123, 40124, 40127]
 
-describe('覆盖率 —— contract 90 码逐一登记（BASE）', () => {
-  it('contract 枚举恰好 90 个码（20000 SUCCESS + 89 个错误）', () => {
+describe('覆盖率 —— contract 88 码逐一登记（BASE）', () => {
+  it('contract 枚举恰好 88 个码（20000 SUCCESS + 87 个错误）', () => {
     const contractCodes = Object.values(Code)
-    expect(contractCodes).toHaveLength(90)
-    expect(contractCodes.filter((code) => code !== Code.SUCCESS)).toHaveLength(89)
-    expect(ALL_ERROR_CODES).toHaveLength(90)
+    expect(contractCodes).toHaveLength(88)
+    expect(contractCodes.filter((code) => code !== Code.SUCCESS)).toHaveLength(87)
+    expect(ALL_ERROR_CODES).toHaveLength(88)
     expect(ALL_ERROR_CODES).toEqual([...contractCodes].sort((a, b) => a - b))
   })
 
-  it('contract 90 码与 BASE 键集逐名相等（无遗漏、无表外键）', () => {
+  it('contract 88 码与 BASE 键集逐名相等（无遗漏、无表外键）', () => {
     expect(
       Object.keys(ERROR_PRESENTATION_BASE)
         .map(Number)
@@ -40,10 +40,10 @@ describe('覆盖率 —— contract 90 码逐一登记（BASE）', () => {
 })
 
 describe('统计读数（BASE，供 B3 manifest / 报告引用）', () => {
-  it('证据级别：79 production + 10 drill-only + 1 reserved；10 个无生产 throw 的码精确匹配', () => {
+  it('证据级别：77 production + 10 drill-only + 1 reserved；10 个无生产 throw 的码精确匹配', () => {
     const { stats } = validateErrorPresentation()
     expect(stats.evidence).toEqual({
-      production: 79,
+      production: 77,
       'drill-only': 10,
       reserved: 1,
       deprecated: 0,
@@ -54,7 +54,7 @@ describe('统计读数（BASE，供 B3 manifest / 报告引用）', () => {
     expect(drillOnly).toEqual(DRILL_ONLY_CODES)
   })
 
-  it('分组计数：22 个语义组，逐组数量与 B1 报告一致（合计 90）', () => {
+  it('分组计数：22 个语义组，逐组数量与 B1 报告一致（合计 88）', () => {
     const { stats } = validateErrorPresentation()
     expect(stats.groups).toEqual({
       success: 1,
@@ -65,8 +65,8 @@ describe('统计读数（BASE，供 B3 manifest / 报告引用）', () => {
       'auth-refresh': 2,
       'auth-signature': 6,
       'auth-session': 7,
-      'auth-credential': 6,
-      'auth-wechat': 6,
+      'auth-credential': 5,
+      'auth-wechat': 5,
       captcha: 3,
       'step-up': 1,
       mfa: 2,
@@ -83,15 +83,15 @@ describe('统计读数（BASE，供 B3 manifest / 报告引用）', () => {
     expect(
       Object.keys(stats.groups).every((group) => ALL_ERROR_GROUPS.includes(group as never)),
     ).toBe(true)
-    expect(Object.values(stats.groups).reduce((sum, count) => sum + count, 0)).toBe(90)
+    expect(Object.values(stats.groups).reduce((sum, count) => sum + count, 0)).toBe(88)
   })
 
-  it('locked 10 个 / once 6 个；override 计数 web 8 + miniapp 51 + mobile 50 = 109', () => {
+  it('locked 10 个 / once 6 个；override 计数 web 7 + miniapp 50 + mobile 49 = 106', () => {
     const { stats } = validateErrorPresentation()
     expect(stats.locked).toBe(10)
     expect(stats.once).toBe(6)
-    expect(stats.overrides).toBe(109)
-    expect(stats.overridesBySurface).toEqual({ web: 8, miniapp: 51, mobile: 50, all: 0 })
+    expect(stats.overrides).toBe(106)
+    expect(stats.overridesBySurface).toEqual({ web: 7, miniapp: 50, mobile: 49, all: 0 })
 
     const locked = ALL_ERROR_CODES.filter((code) => ERROR_PRESENTATION_BASE[code]?.locked === true)
     expect(locked).toEqual(LOCKED_CODES)

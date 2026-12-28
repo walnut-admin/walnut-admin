@@ -10,7 +10,7 @@ import { AUTH_BUS_EVENT_TYPES } from '../event-bus/event-bus.types'
 /**
  * Auth 指标名与标签白名单 —— R3-B0 的基数约束真源。
  *
- * 只有枚举 / 受控值可以进标签：realm、client_type、method、result、code、scope、source、
+ * 只有枚举 / 受控值可以进标签：client_type、method、result、code、scope、source、
  * stage、decision、reason、cleanup_job、worker_instance、role、factor；`job` / `instance` 是
  * Prometheus 抓取侧保留标签，业务指标绝不能用 `job`（否则被抓取侧改写为 `exported_job`，
  * 告警与仪表盘选择器变成死查询）；禁止 userId / jti / sessionId / deviceId / IP / 邮箱 /
@@ -26,7 +26,7 @@ export const AUTH_METRIC_NAMES = {
    * 版本与成功/失败分布用于灰度和 v1 sunset 观察；原因不记 raw / path / 签名 / 密钥。
    */
   signRequests: 'walnut_auth_sign_requests_total',
-  /** 高价值响应签名结果（signed / skipped / error），用于确认白名单响应确实被签 */
+  /** 响应签名结果（signed / skipped / error），用于确认默认覆盖下实际签发与例外跳过情况 */
   signResponses: 'walnut_auth_sign_responses_total',
   /**
    * Sign v3 会话 P-256 公钥生命周期事件（challenge / register / rotate / revoke）。
@@ -36,7 +36,7 @@ export const AUTH_METRIC_NAMES = {
   /** 登录尝试（成功 / 失败统一入口：SysLogAuthSharedService.recordAuth） */
   loginAttempts: 'walnut_auth_login_attempts_total',
   /**
-   * MFA 第二因子校验结果（成功 / 失败）：按 realm、client_type、factor 分桶。
+   * MFA 第二因子校验结果（成功 / 失败）：按 client_type、factor 分桶。
    * 失败率 = failure / (success + failure)，供 30 天观察 runbook 使用。
    */
   mfaVerify: 'walnut_auth_mfa_verify_total',
@@ -54,13 +54,13 @@ export const AUTH_METRIC_NAMES = {
    */
   policyRuntimeDecisions: 'walnut_auth_policy_runtime_decisions_total',
   /**
-   * K1 准入 observe：每次 RealmGuard 观察都记一条（allow / would_deny），
+   * K1 准入 observe：每次 AdmissionGuard 观察都记一条（allow / would_deny），
    * `reason` 是受控原因枚举；observe 期**不改变请求结果**。
    */
   admissionObserve: 'walnut_auth_admission_observe_total',
   /** K1 准入 would_deny：observe 模式下「如果 enforce 会拒绝」的码计数 */
   admissionWouldDeny: 'walnut_auth_admission_would_deny_total',
-  /** K1 上下文缺失（middleware 未注册 / realmFacts 未写入） */
+  /** K1 上下文缺失（middleware 未注册 / subject 未写入） */
   contextMissing: 'walnut_auth_context_missing_total',
   /** 清理任务最近成功时刻（秒；Redis 记录，api scrape 时读回） */
   cleanupLastSuccessTimestamp: 'walnut_auth_cleanup_last_success_timestamp_seconds',
@@ -96,12 +96,12 @@ export type IAuthMetricName = (typeof AUTH_METRIC_NAMES)[keyof typeof AUTH_METRI
 export const AUTH_METRIC_LABELS: Readonly<
   Record<keyof typeof AUTH_METRIC_NAMES, readonly string[]>
 > = {
-  sessionsActive: ['realm', 'client_type'],
+  sessionsActive: ['client_type'],
   signRequests: ['version', 'client_type', 'result', 'reason'],
   signResponses: ['result'],
   sessionKeyEvents: ['action', 'result', 'reason'],
-  loginAttempts: ['method', 'realm', 'client_type', 'result'],
-  mfaVerify: ['realm', 'client_type', 'factor', 'result'],
+  loginAttempts: ['method', 'client_type', 'result'],
+  mfaVerify: ['client_type', 'factor', 'result'],
   securityErrors: ['code', 'scope'],
   rtReuse: ['client_type'],
   authzVersionMismatch: ['source'],
@@ -127,7 +127,6 @@ export const AUTH_METRIC_LABELS: Readonly<
 
 /** 允许出现在 Auth 指标里的标签名（新增必须先扩这里 + 评审） */
 export const ALLOWED_AUTH_LABEL_NAMES = [
-  'realm',
   'client_type',
   'method',
   'factor',
@@ -284,12 +283,9 @@ export const AUTH_ADMISSION_REASONS = [
   'not_auth_flow',
   'declaration_invalid',
   'client_not_allowed',
-  'realm_not_allowed',
   'policy_disabled',
   'policy_read_failed',
   'subject_missing',
-  'realm_facts_missing',
-  'realm_inconsistent',
   'allowed',
 ] as const
 export type IAuthAdmissionReason = (typeof AUTH_ADMISSION_REASONS)[number] | 'unknown'

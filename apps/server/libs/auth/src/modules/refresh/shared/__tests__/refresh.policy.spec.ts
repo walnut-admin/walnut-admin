@@ -10,7 +10,7 @@ import { AuthRefreshSharedService } from '../refresh.shared.service'
  * `applyNewLoginPolicy` 的行为矩阵。
  * 四类策略必须真实落到 RT 行与 session 清理上：
  * - reject：同设备 / 并发关闭的异设备 → 不撤销，交由 generateRefreshToken 抛 40109；
- * - replace(same_client)：只撤同 realm 同端；
+ * - replace(same_client)：只撤同端；
  * - replace(all_clients)：撤该用户全部端；
  * - allow：同设备旧会话让位（仍只允许一条现役行），maxSessions 溢出撤最老设备。
  */
@@ -31,7 +31,6 @@ function row(patch: Partial<AuthRefreshTokenEntity>): AuthRefreshTokenEntity {
     revokeReason: null,
     sessionId: '11111111111111111111111111111111',
     clientType: 'admin-web',
-    realm: 'admin',
     absoluteExpiresAt: null,
     createdAt: new Date(),
     ...patch,
@@ -40,7 +39,6 @@ function row(patch: Partial<AuthRefreshTokenEntity>): AuthRefreshTokenEntity {
 
 function policy(patch: Partial<IWalnutAdminClientPolicy> = {}): IWalnutAdminClientPolicy {
   return {
-    realm: 'admin',
     clientType: 'admin-web',
     allowConcurrent: true,
     shareToken: false,
@@ -195,7 +193,7 @@ describe('applyNewLoginPolicy：reject', () => {
 })
 
 describe('applyNewLoginPolicy：replace', () => {
-  it('same_client 只撤同 realm 同端（含当前设备），不碰另一端', async () => {
+  it('same_client 只撤同端（含当前设备），不碰另一端', async () => {
     const web1 = row({ deviceId: 'dev-1', sessionId: 'aa', clientType: 'admin-web' })
     const web2 = row({ deviceId: 'dev-2', sessionId: 'bb', clientType: 'admin-web' })
     const mini = row({ deviceId: 'dev-1', sessionId: 'cc', clientType: 'miniapp' })

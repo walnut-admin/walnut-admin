@@ -11,7 +11,7 @@ import {
   WalnutAdminExceptionCapInteractionRequired,
   WalnutAdminExceptionCapRefreshRequired,
 } from '@walnut-server/exceptions/business/auth'
-import { ClientType, getRealmByClientType } from '@walnut/contract'
+import { ClientType } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardCap } from '../cap.guard'
 
@@ -27,7 +27,6 @@ const DEVICE_ID = `d1_${'0123456789abcdef'.repeat(2)}`
 
 function clientPolicy(clientType: string): IWalnutAdminClientPolicy {
   return {
-    realm: getRealmByClientType(clientType as never),
     clientType: clientType as IWalnutAdminClientPolicy['clientType'],
     allowConcurrent: true,
     shareToken: false,
@@ -54,7 +53,7 @@ function createGuard(options: {
     clientType: IWalnutAdminClientType
   } | null
 }): WalnutAdminGuardCap {
-  const resolveWithMeta = vi.fn(async (_realm: string, clientType: string) => ({
+  const resolveWithMeta = vi.fn(async (clientType: string) => ({
     policy: clientPolicy(clientType),
     readFailed: options.readFailed ?? false,
     source: 'default' as const,

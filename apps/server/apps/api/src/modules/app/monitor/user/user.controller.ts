@@ -35,8 +35,8 @@ import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorHasPermission,
@@ -53,7 +53,7 @@ import {
   WalnutAdminConstSecuritySensitiveType,
 } from '@walnut-server/security'
 import { AppTokenService } from '@walnut-server/token'
-import { AppPermissions, AppRoutes, ClientType, Realm } from '@walnut/contract'
+import { AppPermissions, AppRoutes, ClientType } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
 import { plainToInstance } from 'class-transformer'
 import {
@@ -142,7 +142,7 @@ export class AppMonitorUserController {
   @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.USER.LIST)
   @WalnutAdminDecoratorList()
   @WalnutAdminDecoratorVisitorDeny()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async list(@Body() payload: AppMonitorUserDTOListRequest) {
     return plainToInstance(
       AppMonitorUserDTOListResponse,
@@ -154,7 +154,7 @@ export class AppMonitorUserController {
   @WalnutAdminDecoratorHasPermission(AppPermissions.MONITOR.USER.READ)
   @WalnutAdminDecoratorRead()
   @WalnutAdminDecoratorVisitorDeny()
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(AppMonitorUserDTOReadResponse, await this.monitorUserService.read(id))
   }
@@ -173,7 +173,7 @@ export class AppMonitorUserController {
     action: WalnutAdminConstDecoratorLogOperateAction.DELETE,
     operateType: WalnutAdminConstDecoratorLogOperateType.APP_MONITOR_USER_FORCE_QUIT,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireAccess()
   @WalnutAdminGuardRequireSensitive({
     level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
     type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,

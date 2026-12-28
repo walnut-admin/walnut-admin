@@ -10,13 +10,13 @@ import { WalnutAdminConstDecoratorRoleMode } from '@walnut-server/const/decorato
 import { WalnutAdminDecoratorOperateLog, WalnutCrudDecorators } from '@walnut-server/crud'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorHasRole,
 } from '@walnut-server/guards'
 import { WalnutAdminPipeCacheKey } from '@walnut-server/pipes'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
-import { AppPermissions, AppRoutes, Realm, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
 import {
   AppMonitorCacheDTO,
   AppMonitorCacheDTOListRequest,
@@ -33,7 +33,7 @@ const { WalnutAdminDecoratorList, WalnutAdminDecoratorDelete } = WalnutCrudDecor
 
 @Controller(AppRoutes.MONITOR_CACHE)
 @ApiTags('app/monitor/cache')
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 @WalnutAdminDecoratorHasRole([Role.ROOT, Role.DEVELOPER], WalnutAdminConstDecoratorRoleMode.OR)
 export class AppMonitorCacheController {
   private readonly logger = new Logger(AppMonitorCacheController.name)

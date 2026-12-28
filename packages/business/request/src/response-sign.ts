@@ -1,11 +1,10 @@
 /**
- * 高价值响应签名（`X-Response-Sign`）客户端校验（**v3-only**）：协议原文、kResp 派生、验签与端适配 helper。
+ * 响应签名（`X-Response-Sign`）客户端校验（**v3-only**）：协议原文、kResp 派生、验签与端适配 helper。
  * 头 `v3.<e-kid>.<hmac>`；raw = `resp-v3` + METHOD + 归一化业务 path + request nonce + status + body hash；
  * kResp = HKDF-SHA256(SHA256(base64decode(sessionKey)), UTF8(aesKey), "walnut-reqsign-v2:resp:"+epoch)。
- * 客户端**始终**以 v3 校验（runtime 恒发 `X-Response-Sign-Version: 3` + nonce）；v2 信封 / v2 raw /
- * 版本协商 / off|prefer|required 模式全部删除（v2 头 → `malformed` fail-closed）。
- * 共享白名单 + v3 会话缺头 / 验签失败 → fail-closed；错误壳与设备层带头必验、缺头走原流程。
- * body hash 只用 transport 交出的**原始文本**；不重试 / 不 refresh / 不清态；失败 = 40099 `response-signature`。
+ * 始终 v3（runtime 恒发版本头 + nonce）：v2 头 → `malformed`。已签名 v3 会话成功壳缺头 → fail-closed
+ *（不看 path）；密钥域按实际请求选择（会话 kResp / 设备层 kRespDevice），不做跨域 fallback。
+ * 错误壳与设备层带头必验、缺头走原流程；body hash 只用原始文本；失败 = 40099，不重试 / 不 refresh / 不清态。
  * LINK: apps/docs/src/zh-CN/content/shared/sign.md §1.3
  */
 import type {
@@ -15,12 +14,7 @@ import type {
   ResponseSignPort,
 } from './types'
 import { SIGN_V3_ENVELOPE_PATTERN, SIGN_V3_PREAUTH_ENVELOPE_PATTERN } from '@walnut/contract'
-import {
-  isResponseSignAnonymousRequired,
-  isResponseSignRequired,
-  isResponseSignSignFreeRequired,
-  ResponseHeaders,
-} from '@walnut/contract/response-sign'
+import { ResponseHeaders } from '@walnut/contract/response-sign'
 import {
   buildResponseSignRawV3,
   deriveResponseSignDeviceKey,
@@ -36,7 +30,7 @@ import {
 
 /**
  * 响应签纯协议已收敛到 `@walnut/sign-sdk/response`（v3-only：kResp / kRespDevice 派生、resp-v3 raw、
- * envelope、epoch、nonce、HMAC 比对）；本文件保留 request 侧编排（白名单 / 失败原因 / 验签端口）并
+ * envelope、epoch、nonce、HMAC 比对）；本文件保留 request 侧编排（失败原因 / 验签端口）并
  * 重导出这些纯函数给 runtime / 测试。**本文件是 request 内唯一允许 import `@walnut/sign-sdk` 的地方**
  * （仅 `/response` 子路径；不 import 根 / `/protocol`，也不直接 import `@walnut/crypto-sdk`）。
  */
@@ -106,70 +100,30 @@ export interface ResponseSignVerifyOptions {
 }
 
 /**
- * v3 响应验签候选密钥（kResp 与 kRespDevice 域分离）：session-key → kResp；single-factor → kRespDevice；
- * none（sign-free / 未签）→ 设备白名单优先 kRespDevice，否则 kResp。
+ * 按本次实际请求选择唯一响应验签密钥（kResp 与 kRespDevice 域分离，不做跨域 fallback）：
+ * session-key / requestSignV3 → kResp；single-factor 或无会话签名（设备层 / sign-free）→ kRespDevice。
  */
-function resolveResponseSignV3Candidates(
+function resolveResponseSignV3Key(
   input: ResponseSignVerifyInput,
   credentials: ResponseSignCredentials | null,
   deviceKey: string | null | undefined,
   epoch: number,
-): Uint8Array[] {
-  const factor: ResponseSignFactor =
-    input.requestSignFactor ?? (input.requestSignV3 === true ? 'session-key' : 'none')
-  const anonymousPath = isResponseSignAnonymousRequired(input.method, input.path)
-  const signFreePath = isResponseSignSignFreeRequired(input.method, input.path)
-  const sessionKey =
-    credentials !== null && typeof credentials.sessionKey === 'string' ? credentials.sessionKey : ''
-  const aesKey =
-    credentials !== null && typeof credentials.aesKey === 'string' ? credentials.aesKey : ''
-  const hasSession = sessionKey !== '' && aesKey !== ''
-  const hasDevice = typeof deviceKey === 'string' && deviceKey !== ''
-
-  const sessionCandidate = (): Uint8Array | null =>
-    hasSession ? deriveResponseSignKey(sessionKey, aesKey, epoch) : null
-  const deviceCandidate = (): Uint8Array | null =>
-    hasDevice ? deriveResponseSignDeviceKey(deviceKey, epoch) : null
-
-  const keys: Uint8Array[] = []
-  // sign-free（refresh / signout）：SignGuard 未运行、服务端无 kResp 上下文 → 总是 kRespDevice；
-  // 客户端若带 X-Sign 照验（admin 的 refresh 仍会签；signout 端点策略 sign:'none'，不带签名）。
-  if (signFreePath) {
-    const device = deviceCandidate()
-    if (device !== null) keys.push(device)
-    return keys
+): Uint8Array | null {
+  const sessionSigned = input.requestSignV3 === true || input.requestSignFactor === 'session-key'
+  if (sessionSigned) {
+    const sessionKey = credentials?.sessionKey ?? ''
+    const aesKey = credentials?.aesKey ?? ''
+    if (sessionKey === '' || aesKey === '') return null
+    return deriveResponseSignKey(sessionKey, aesKey, epoch)
   }
-  // 匿名白名单：single-factor / none → kRespDevice；已登录会话（sk1）若带签则服务端用 kResp。
-  if (anonymousPath) {
-    if (factor === 'session-key') {
-      const session = sessionCandidate()
-      if (session !== null) keys.push(session)
-      return keys
-    }
-    const device = deviceCandidate()
-    if (device !== null) keys.push(device)
-    return keys
-  }
-  if (factor === 'single-factor') {
-    const device = deviceCandidate()
-    if (device !== null) keys.push(device)
-    return keys
-  }
-  if (factor === 'session-key') {
-    const session = sessionCandidate()
-    if (session !== null) keys.push(session)
-    return keys
-  }
-  const session = sessionCandidate()
-  if (session !== null) keys.push(session)
-  const device = deviceCandidate()
-  if (device !== null) keys.push(device)
-  return keys
+  return typeof deviceKey === 'string' && deviceKey !== ''
+    ? deriveResponseSignDeviceKey(deviceKey, epoch)
+    : null
 }
 
 /**
- * 纯函数验签（v3-only）：仅「v3 会话签名请求 + 共享白名单」缺头 fail-closed（`missing`），
- * 其余缺头返回 `failure:null`（可选设备层 / 错误壳走原流程）。header 存在则始终严格验 v3；
+ * 纯函数验签（v3-only）：已签名 v3 会话请求成功壳缺头 fail-closed（`missing`），不看业务 path；
+ * 无会话上下文的设备层 / 错误壳缺头返回 `failure:null`（走原流程）。header 存在则始终严格验 v3；
  * v2 头 / 非法信封 → `malformed`；`failure !== null` 必须 fail-closed。
  */
 export function verifyResponseSignature(
@@ -180,7 +134,7 @@ export function verifyResponseSignature(
   const header = input.responseSignHeader
   if (header === undefined || header === null || header.trim() === '') {
     const sessionSigned = input.requestSignV3 === true || input.requestSignFactor === 'session-key'
-    if (sessionSigned && isResponseSignRequired(input.method, input.path)) {
+    if (sessionSigned) {
       return { verified: false, failure: 'missing', reason: 'missing' }
     }
     return { verified: false, failure: null }
@@ -221,18 +175,13 @@ export function verifyResponseSignature(
 
   const bodySha256Hex = sha256HexOfText(input.rawBody)
 
-  let candidates: Uint8Array[]
+  let key: Uint8Array | null
   try {
-    candidates = resolveResponseSignV3Candidates(
-      input,
-      credentials,
-      options.deviceKey,
-      envelope.epoch,
-    )
+    key = resolveResponseSignV3Key(input, credentials, options.deviceKey, envelope.epoch)
   } catch {
     return { verified: false, failure: 'verifier-error', reason: 'verifier-error' }
   }
-  if (candidates.length === 0) {
+  if (key === null) {
     return {
       verified: false,
       failure: 'credentials-unavailable',
@@ -248,10 +197,8 @@ export function verifyResponseSignature(
       status: input.status,
       bodySha256Hex,
     })
-    for (const key of candidates) {
-      if (responseSignHmacMatches(raw, key, envelope.hmac)) {
-        return { verified: true, failure: null }
-      }
+    if (responseSignHmacMatches(raw, key, envelope.hmac)) {
+      return { verified: true, failure: null }
     }
   } catch {
     return { verified: false, failure: 'verifier-error', reason: 'verifier-error' }
@@ -262,7 +209,7 @@ export function verifyResponseSignature(
 
 /**
  * 创建 runtime 的 `responseSign` 端口：从宿主取当前会话材料 + 时钟。
- * 宿主（admin / miniapp / mobile）只在组合根提供 `getCredentials`；白名单 / 协议在共享层。
+ * 宿主（admin / miniapp / mobile）只在组合根提供 `getCredentials`；协议与密钥域选择在共享层。
  * 没有模式参数：永远按 v3 校验；`failure !== null` 一律 fail-closed 40099。
  */
 export function createResponseSignVerifier(options: ResponseSignVerifierOptions): ResponseSignPort {
@@ -360,7 +307,7 @@ export interface SentResponseSignContext {
    * （`sign-v3.verifier.ts` 的 `signV2EpochForTimestamp`）。**不是** sk1 / pk1 kid。
    */
   readonly requestKid?: string
-  /** 已发请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；共享白名单缺头 fail-closed。 */
+  /** 已发请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；成功壳缺头 fail-closed（不看路径）。 */
   readonly requestSignV3: boolean
   /** 本次已发请求的签名因子（决定响应验签密钥域：kResp / kRespDevice / 无）。 */
   readonly requestSignFactor: ResponseSignFactor

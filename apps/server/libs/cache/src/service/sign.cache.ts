@@ -31,21 +31,31 @@ export class AppTechCacheSignService {
   async setAesKeyCache(deviceId: string, payload: string) {
     // payload 是浏览器签名用的会话密钥（HMAC key / HKDF salt）：不进日志，只记长度。
     this.logger.debug(`set aes key cache, deviceId: ${deviceId}, payload length: ${payload.length}`)
+    // TTL 对齐 refresh token（而不是 AT）：客户端在整个会话期间缓存同一 aesKey，AT 过期 / 刷新
+    // 不会重新握手；若缓存随 AT 一起过期，带 sk1- 的请求验签虽通过，却无法派生 kResp 签响应，
+    // 客户端会对成功壳 fail-closed（40099）。活跃会话由 getAesKeyCache 读续期，可覆盖滑动 RT。
     await this.cacheService.set(
       `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_AES_KEY}:${deviceId}`,
       payload,
       {
         t: WalnutAdminConstAppCacheType.AUTH,
-        ttl: this.tokenService.getAccessTokenExpireSeconds(),
+        ttl: this.tokenService.getRefreshTokenExpireSeconds(),
       },
     )
   }
 
   async getAesKeyCache(deviceId: string) {
     this.logger.debug(`get aes key cache, deviceId: ${deviceId}`)
-    return this.cacheService.get<string>(
-      `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_AES_KEY}:${deviceId}`,
-    )
+    const key = `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_AES_KEY}:${deviceId}`
+    const cached = await this.cacheService.get<string>(key)
+    if (cached !== null && cached !== undefined) {
+      try {
+        await this.cacheService.expire(key, this.tokenService.getRefreshTokenExpireSeconds())
+      } catch {
+        // 续期失败不阻断读取：本次仍需返回缓存值；TTL 到期后由重新握手恢复。
+      }
+    }
+    return cached
   }
 
   /**

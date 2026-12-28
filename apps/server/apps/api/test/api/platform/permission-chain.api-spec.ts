@@ -174,13 +174,13 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       grantedPermissions: [],
     })
     const existingVisitorRows: Array<{ id: string }> = await admin.pgDataSource.query(
-      'SELECT id FROM sys_role WHERE role_name = $1 AND realm = $2',
-      [Role.VISITOR, 'admin'],
+      'SELECT id FROM sys_role WHERE role_name = $1',
+      [Role.VISITOR],
     )
     let visitorRoleId: string | null = existingVisitorRows[0]?.id ?? null
     if (visitorRoleId === null) {
       const insertedVisitorRows: Array<{ id: string }> = await admin.pgDataSource.query(
-        "INSERT INTO sys_role (role_name, realm) VALUES ($1, 'admin') ON CONFLICT (realm, role_name) DO NOTHING RETURNING id",
+        'INSERT INTO sys_role (role_name) VALUES ($1) ON CONFLICT (role_name) DO NOTHING RETURNING id',
         [Role.VISITOR],
       )
       if (insertedVisitorRows.length > 0) {
@@ -382,14 +382,14 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     expectOk(readRes, 'demo read (admin, row survives)')
   })
 
-  it('P2-3 缓存只是派生：删用户快照 / 角色 / realm 维度后，Provider 回源 DB 重建并放行', async () => {
+  it('P2-3 缓存只是派生：删用户快照 / 角色 / 全局维度后，Provider 回源 DB 重建并放行', async () => {
     const fixture = seedFixture!
     const cacheService = app.get(AppTechCacheService)
     const cacheKey = permissionCacheKey(fixture, user)
 
     await user.cleanupFixedCacheKeys(cacheKey)
     await cacheService.delByPattern(`${WalnutAdminConstAppCacheKeys.AUTH_ROLE_PERMISSIONS}:*`)
-    await cacheService.delByPattern(`${WalnutAdminConstAppCacheKeys.AUTH_REALM_PERMISSIONS}:*`)
+    await cacheService.delByPattern(`${WalnutAdminConstAppCacheKeys.AUTH_GLOBAL_PERMISSIONS}:*`)
     expect(await user.hasWalnutCacheKey(cacheKey)).toBe(false)
 
     // Provider 读实时 membership + 角色菜单重建；缓存缺失不再是 40105（旧实现只读缓存）
@@ -688,7 +688,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     expect(bodyOf<DemoListData>(listRes).data.total).toBe(1)
 
     // root 全程未拉过 /auth/permissions —— 权限缓存键不存在仍放行，短路判据实钉
-    const rootCacheKey = `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${rootFixture!.userId}:${admin.deviceId}`
+    const rootCacheKey = `${WalnutAdminConstAppCacheKeys.AUTH_GLOBAL_PERMISSIONS}:${rootFixture!.userId}:${admin.deviceId}`
     expect(await admin.hasWalnutCacheKey(rootCacheKey)).toBe(false)
   })
 
@@ -736,7 +736,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     expectOk(listRes, 'demo list (root switch short-circuit)')
     expect(bodyOf<DemoListData>(listRes).data.total).toBe(1)
 
-    const rootCacheKey = `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${rootFixture!.userId}:${admin.deviceId}`
+    const rootCacheKey = `${WalnutAdminConstAppCacheKeys.AUTH_GLOBAL_PERMISSIONS}:${rootFixture!.userId}:${admin.deviceId}`
     expect(await admin.hasWalnutCacheKey(rootCacheKey)).toBe(false)
   })
 })

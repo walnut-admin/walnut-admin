@@ -62,7 +62,7 @@ const AUTH_CAPABILITIES_RESPONSE = {
     oauth: { enabled: false, providers: {} },
     wechat: { enabled: false, legacy: true },
   },
-  registration: { allowed: false, targetRealm: null, allowedRealms: [] },
+  registration: { allowed: false, defaultRoleKey: null },
 }
 
 const APP_CAPABILITIES_RESPONSE = {

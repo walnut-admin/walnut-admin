@@ -15,7 +15,7 @@ import { createApiApp } from '../../../helpers/create-api-app'
  * Round12 / task-97：`GET /app/monitor/ops/overview` 真实 HTTP 全链（隔离 PG + Redis）。
  * - root / developer 20000；admin 40106（角色门先于权限门）；visitor 40105；匿名 40101。
  * - 固定 key 快照 + 字段白名单：无 hostname / worker_instance / IP / PII / 异常 message。
- * - Cache-Control: no-store；连续请求 generatedAt 相同、cached false → true；无 X-Response-Sign。
+ * - Cache-Control: no-store；连续请求 generatedAt 相同、cached false → true；已验签会话响应带 v3 X-Response-Sign。
  * - 无写路由：POST / PUT / PATCH / DELETE → 40400（Nest 未命中路由的既有口径）。
  */
 
@@ -127,7 +127,7 @@ describe('Round12 运维总览：GET /app/monitor/ops/overview（真实 HTTP 全
     await app?.close()
   })
 
-  it('root / developer → 20000：固定 key 快照、no-store、无 X-Response-Sign、10s 缓存复用', async () => {
+  it('root / developer → 20000：固定 key 快照、no-store、v3 X-Response-Sign、10s 缓存复用', async () => {
     const rootRes = await rootClient.root('GET', rootClient.apiPath(OVERVIEW_PATH))
     expectOk(rootRes, 'root ops overview')
     const rootData = bodyOf<OpsOverviewData>(rootRes).data
@@ -210,9 +210,9 @@ describe('Round12 运维总览：GET /app/monitor/ops/overview（真实 HTTP 全
     expect(json).not.toContain('localhost')
     expect(json).not.toMatch(/password\s*=/i)
 
-    // ── 响应头：no-store；不在响应签白名单 → 双因子签名的 root 请求也不带 X-Response-Sign ─
+    // ── 响应头：no-store；已验签会话任意成功路径都带 v3 X-Response-Sign ─────────────
     expect(rootRes.headers['cache-control']).toBe('no-store')
-    expect(rootRes.headers['x-response-sign']).toBeUndefined()
+    expect(rootRes.headers['x-response-sign']).toMatch(/^v3\.e\d+\.[0-9a-f]{64}$/)
 
     // ── developer → 20000；紧接着的请求命中同一 10s 快照（generatedAt 相同、cached=true） ─
     const developerRes = await developerClient.root('GET', developerClient.apiPath(OVERVIEW_PATH))
@@ -225,7 +225,7 @@ describe('Round12 运维总览：GET /app/monitor/ops/overview（真实 HTTP 全
     expect(developerData.health).toEqual(rootData.health)
     expect(sortedKeys(developerData.signals)).toEqual(sortedKeys(rootData.signals))
     expect(developerRes.headers['cache-control']).toBe('no-store')
-    expect(developerRes.headers['x-response-sign']).toBeUndefined()
+    expect(developerRes.headers['x-response-sign']).toMatch(/^v3\.e\d+\.[0-9a-f]{64}$/)
 
     // 第三次请求仍是同一快照
     const againRes = await rootClient.root('GET', rootClient.apiPath(OVERVIEW_PATH))

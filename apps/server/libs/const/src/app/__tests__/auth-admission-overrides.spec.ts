@@ -1,5 +1,5 @@
 import type { IWalnutAdminAuthAdmissionOverride } from '../auth-admission-overrides'
-import { ClientType, Realm } from '@walnut/contract'
+import { ClientType } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import {
   isWalnutAdminAuthAdmissionOverrideActive,
@@ -20,7 +20,6 @@ const SYNTHETIC_ENTRY: IWalnutAdminAuthAdmissionOverride = {
   method: 'POST',
   path: '/auth/synthetic',
   clientTypes: [ClientType.MINIAPP],
-  realmAny: true,
   nativeCapExempt: true,
   allowWithoutVerifiedDevice: false,
   owner: 'auth-kernel/test',
@@ -35,7 +34,6 @@ function skipInput(
     entry: SYNTHETIC_ENTRY,
     declaredClientType: ClientType.MINIAPP,
     declarationValid: true,
-    declaredRealm: Realm.APP,
     deviceVerified: true,
     policyStatus: true,
     policyRequiresCap: false,
@@ -94,7 +92,7 @@ describe('auth admission overrides：CAP 跳过判定（合成条目）', () => 
     ).toBe(false)
     expect(
       shouldSkipWalnutAdminAuthCapForOverride(
-        skipInput({ declaredClientType: ClientType.ADMIN_WEB, declaredRealm: Realm.ADMIN }),
+        skipInput({ declaredClientType: ClientType.ADMIN_WEB }),
       ),
     ).toBe(false)
   })

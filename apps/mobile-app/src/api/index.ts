@@ -9,11 +9,11 @@ import { createOtpApi } from './otp'
 import { createProfileApi } from './profile'
 import { createQrApi } from './qr'
 import { createSessionApi } from './session'
+import { createSharedApi } from './shared'
 
 /**
- * app 单例装配：单载体 clientType=mobile-app；登录 / 刷新 / 恢复只校验载体，
- * realm 由服务端按账号签发。扫码 / MFA 等管理员 API 不再按构建目标置空，
- * 统一由会话 realm（`getSessionRealm` / fetch-client 的端点约束）决定可用性。
+ * app 单例装配：单载体 clientType=mobile-app；登录 / 刷新 / 恢复只校验载体。
+ * 扫码 / MFA 等能力由登录态 + 服务端能力/策略决定，不按构建目标或账号类别置空。
  * 页面只消费这里导出的实例，不自己 new 客户端。
  */
 export { http, sessionStore }
@@ -58,8 +58,11 @@ export const sessionApi = createSessionApi({
   identity: mobileAppIdentity,
 })
 
-/** 自助资料（app / admin 双域）：个人资料页读取与更新。 */
+/** 自助资料：个人资料页读取与更新。 */
 export const profileApi = createProfileApi({ client: http })
 
-/** 扫码确认 API：入口按会话 realm 显示，调用本身仍受 fetch-client 的 realm 约束。 */
+/** 共享能力（区划 / vendor keys / Ali STS）：移动端真实消费 + 响应字段解密。 */
+export const sharedApi = createSharedApi({ client: http })
+
+/** 扫码确认 API：入口按已认证与统一服务端能力显示，调用受服务端策略校验。 */
 export const qrApi = createQrApi({ client: http })

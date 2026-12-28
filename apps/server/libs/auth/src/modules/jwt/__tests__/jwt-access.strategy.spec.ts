@@ -60,7 +60,7 @@ function createKeyRing(): JwtKeyRingService {
 function createStrategy(
   options: {
     sessionHash?: boolean
-    session?: { realm?: string; clientType?: string }
+    session?: { clientType?: string }
     policyStatus?: boolean
     policyReadFailed?: boolean
     authz?: Partial<IAuthzStub>
@@ -73,7 +73,6 @@ function createStrategy(
       options.sessionHash === true
         ? {
             authSessionKeyHash: Buffer.from('hash'),
-            realm: options.session?.realm ?? 'admin',
             clientType: options.session?.clientType ?? 'admin-web',
           }
         : null,
@@ -94,8 +93,8 @@ function createStrategy(
       authzService as never,
       {
         isShareTokenAllowed: async () => false,
-        resolveWithMeta: async (realm: string, clientType: string) => {
-          policyChecks.push(`${realm}:${clientType}`)
+        resolveWithMeta: async (clientType: string) => {
+          policyChecks.push(clientType)
           return {
             policy: { status: options.policyStatus ?? true },
             readFailed: options.policyReadFailed ?? false,
@@ -246,17 +245,16 @@ describe('jwt-access.strategy：授权版本（撤销窗口）', () => {
   })
 })
 
-describe('jwt-access.strategy：身份一致性（realm / ct 相等 + 载体矩阵）', () => {
-  it('k7c：admin realm × miniapp / mobile-app 会话 → 放行（载体双域）', async () => {
-    for (const clientType of ['miniapp', 'mobile-app'] as const) {
+describe('jwt-access.strategy：身份一致性（ct 相等）', () => {
+  it('四端任一 clientType 与会话一致 → 放行', async () => {
+    for (const clientType of ['miniapp', 'mobile-app', 'admin-web', 'admin-desktop'] as const) {
       const { strategy } = createStrategy({
         sessionHash: true,
-        session: { realm: 'admin', clientType },
+        session: { clientType },
       })
 
       const outcome = await authenticate(strategy, {
         ...BASE_PAYLOAD,
-        realm: 'admin',
         ct: clientType,
       })
 
@@ -264,60 +262,33 @@ describe('jwt-access.strategy：身份一致性（realm / ct 相等 + 载体矩�
     }
   })
 
-  it('载体上限放开后：app realm × admin-web 会话静态放行；未知载体仍 40121', async () => {
-    const allowed = createStrategy({
+  it('未知载体（token 与会话同为 bogus）→ 40121', async () => {
+    const { strategy } = createStrategy({
       sessionHash: true,
-      session: { realm: 'app', clientType: 'admin-web' },
+      session: { clientType: 'bogus' },
     })
-    const allowedOutcome = await authenticate(allowed.strategy, {
-      ...BASE_PAYLOAD,
-      realm: 'app',
-      ct: 'admin-web',
-    })
-    expect(allowedOutcome.kind).toBe('success')
 
-    const invalid = createStrategy({
-      sessionHash: true,
-      session: { realm: 'app', clientType: 'bogus' },
-    })
-    const outcome = await authenticate(invalid.strategy, {
+    const outcome = await authenticate(strategy, {
       ...BASE_PAYLOAD,
-      realm: 'app',
       ct: 'bogus' as never,
     })
     expect(outcome.kind).toBe('error')
     expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
   })
 
-  it('token realm × 会话 realm 不一致 → 40121 CLIENT_MISMATCH', async () => {
+  it('token ct × 会话 ct 不一致 → 40121 CLIENT_MISMATCH', async () => {
     const { strategy } = createStrategy({
       sessionHash: true,
-      session: { realm: 'admin', clientType: 'miniapp' },
+      session: { clientType: 'miniapp' },
     })
 
     const outcome = await authenticate(strategy, {
       ...BASE_PAYLOAD,
-      realm: 'app',
-      ct: 'miniapp',
+      ct: 'mobile-app',
     })
 
     expect(outcome.kind).toBe('error')
     expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
-  })
-
-  it('realm 与 client_type 一致 → 放行', async () => {
-    const { strategy } = createStrategy({
-      sessionHash: true,
-      session: { realm: 'app', clientType: 'miniapp' },
-    })
-
-    const outcome = await authenticate(strategy, {
-      ...BASE_PAYLOAD,
-      realm: 'app',
-      ct: 'miniapp',
-    })
-
-    expect(outcome.kind).toBe('success')
   })
 })
 
@@ -325,32 +296,30 @@ describe('jwt-access.strategy：端策略停用作用于已签发 AT', () => {
   it('policy.status=false → 旧 AT 下一次请求即 40122 CLIENT_NOT_ALLOWED（不等待 AT 过期）', async () => {
     const { strategy, policyChecks } = createStrategy({
       sessionHash: true,
-      session: { realm: 'admin', clientType: 'admin-desktop' },
+      session: { clientType: 'admin-desktop' },
       policyStatus: false,
     })
 
     const outcome = await authenticate(strategy, {
       ...BASE_PAYLOAD,
-      realm: 'admin',
       ct: 'admin-desktop',
     })
 
     expect(outcome.kind).toBe('error')
     expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
     // 判据按会话记录（服务端权威值）读策略，不按 AT 自报端
-    expect(policyChecks).toEqual(['admin:admin-desktop'])
+    expect(policyChecks).toEqual(['admin-desktop'])
   })
 
   it('policy.status=true → 放行（回归：正常端不被误拦）', async () => {
     const { strategy } = createStrategy({
       sessionHash: true,
-      session: { realm: 'admin', clientType: 'admin-web' },
+      session: { clientType: 'admin-web' },
       policyStatus: true,
     })
 
     const outcome = await authenticate(strategy, {
       ...BASE_PAYLOAD,
-      realm: 'admin',
       ct: 'admin-web',
     })
 
@@ -360,14 +329,13 @@ describe('jwt-access.strategy：端策略停用作用于已签发 AT', () => {
   it('端策略读失败（readFailed=true）→ 40122，不回落默认策略放行', async () => {
     const { strategy, policyChecks } = createStrategy({
       sessionHash: true,
-      session: { realm: 'admin', clientType: 'admin-desktop' },
+      session: { clientType: 'admin-desktop' },
       policyStatus: true,
       policyReadFailed: true,
     })
 
     const outcome = await authenticate(strategy, {
       ...BASE_PAYLOAD,
-      realm: 'admin',
       ct: 'admin-desktop',
     })
 
@@ -378,7 +346,7 @@ describe('jwt-access.strategy：端策略停用作用于已签发 AT', () => {
     )?.getResponse?.().errCode
     expect(errCode).toBe(40122)
     // 仍按会话记录（服务端权威值）读策略
-    expect(policyChecks).toEqual(['admin:admin-desktop'])
+    expect(policyChecks).toEqual(['admin-desktop'])
   })
 })
 
@@ -391,12 +359,12 @@ describe('jwt-access.strategy：浏览器端只认签名 DEVICE_ID cookie', () =
     try {
       const { strategy } = createStrategy({
         sessionHash: true,
-        session: { realm: 'admin', clientType: 'admin-web' },
+        session: { clientType: 'admin-web' },
       })
 
       const outcome = await authenticate(
         strategy,
-        { ...BASE_PAYLOAD, realm: 'admin', ct: 'admin-web' },
+        { ...BASE_PAYLOAD, ct: 'admin-web' },
         undefined,
         { signedCookies: {}, headers: { 'x-device-id': HEADER_DEVICE } },
       )
@@ -414,12 +382,12 @@ describe('jwt-access.strategy：浏览器端只认签名 DEVICE_ID cookie', () =
   it('admin-desktop AT + 仅 header（无 cookie）→ 40101（桌面壳同样必须带签名 cookie）', async () => {
     const { strategy } = createStrategy({
       sessionHash: true,
-      session: { realm: 'admin', clientType: 'admin-desktop' },
+      session: { clientType: 'admin-desktop' },
     })
 
     const outcome = await authenticate(
       strategy,
-      { ...BASE_PAYLOAD, realm: 'admin', ct: 'admin-desktop' },
+      { ...BASE_PAYLOAD, ct: 'admin-desktop' },
       undefined,
       { signedCookies: {}, headers: { 'x-device-id': HEADER_DEVICE } },
     )
@@ -431,15 +399,13 @@ describe('jwt-access.strategy：浏览器端只认签名 DEVICE_ID cookie', () =
   it('miniapp AT + x-device-id header → 通过（非浏览器端没有 cookie jar）', async () => {
     const { strategy } = createStrategy({
       sessionHash: true,
-      session: { realm: 'app', clientType: 'miniapp' },
+      session: { clientType: 'miniapp' },
     })
 
-    const outcome = await authenticate(
-      strategy,
-      { ...BASE_PAYLOAD, realm: 'app', ct: 'miniapp' },
-      undefined,
-      { signedCookies: {}, headers: { 'x-device-id': HEADER_DEVICE } },
-    )
+    const outcome = await authenticate(strategy, { ...BASE_PAYLOAD, ct: 'miniapp' }, undefined, {
+      signedCookies: {},
+      headers: { 'x-device-id': HEADER_DEVICE },
+    })
 
     expect(outcome.kind).toBe('success')
   })
@@ -447,12 +413,11 @@ describe('jwt-access.strategy：浏览器端只认签名 DEVICE_ID cookie', () =
   it('admin-web AT + 签名 DEVICE_ID cookie → 通过（默认浏览器通道）', async () => {
     const { strategy } = createStrategy({
       sessionHash: true,
-      session: { realm: 'admin', clientType: 'admin-web' },
+      session: { clientType: 'admin-web' },
     })
 
     const outcome = await authenticate(strategy, {
       ...BASE_PAYLOAD,
-      realm: 'admin',
       ct: 'admin-web',
     })
 
@@ -656,7 +621,7 @@ describe('r3-b0：HTTP 侧 4012x 指标（scope=http）', () => {
 })
 
 describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
-  it('成功 → subject / session / realmFacts 写入，stage=post-auth', async () => {
+  it('成功 → subject / session 写入，stage=post-auth', async () => {
     const auth = createAuthContext({ requestId: 'req-1', method: 'GET', path: '/spec' })
     const { strategy } = createStrategy({
       sessionHash: true,
@@ -676,7 +641,7 @@ describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
 
     const outcome = await authenticate(
       strategy,
-      { ...BASE_PAYLOAD, av: 2, realm: 'admin', ct: 'admin-web' },
+      { ...BASE_PAYLOAD, av: 2, ct: 'admin-web' },
       undefined,
       { auth },
     )
@@ -687,7 +652,6 @@ describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
       userId: USER_ID,
       sessionId: 'sid-1',
       deviceId: 'device-1',
-      realm: 'admin',
       clientType: 'admin-web',
       authzVersion: 2,
       roleIds: ['role-root'],
@@ -697,26 +661,16 @@ describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
       mfaSetup: true,
       mfaVerified: false,
     })
-    expect(auth.session).toEqual({ realm: 'admin', clientType: 'admin-web' })
-    expect(auth.realmFacts).toEqual({
-      tokenRealm: 'admin',
-      tokenClientType: 'admin-web',
-      sessionRealm: 'admin',
-      sessionClientType: 'admin-web',
-      consistent: true,
-    })
+    expect(auth.session).toEqual({ clientType: 'admin-web' })
   })
 
   it('subject 只含原始事实：不含 isRoot / isVisitorOnly / effective 角色集', async () => {
     const auth = createAuthContext({ requestId: 'req-2', method: 'GET', path: '/spec' })
     const { strategy } = createStrategy({ sessionHash: true })
 
-    const outcome = await authenticate(
-      strategy,
-      { ...BASE_PAYLOAD, realm: 'admin', ct: 'admin-web' },
-      undefined,
-      { auth },
-    )
+    const outcome = await authenticate(strategy, { ...BASE_PAYLOAD, ct: 'admin-web' }, undefined, {
+      auth,
+    })
 
     expect(outcome.kind).toBe('success')
     expect(Object.keys(auth.subject ?? {}).sort()).toEqual(
@@ -727,7 +681,6 @@ describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
         'deviceId',
         'mfaSetup',
         'mfaVerified',
-        'realm',
         'roleIds',
         'roleMode',
         'roleNames',
@@ -745,12 +698,12 @@ describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
     const auth = createAuthContext({ requestId: 'req-3', method: 'GET', path: '/spec' })
     const { strategy } = createStrategy({
       sessionHash: true,
-      session: { realm: 'admin', clientType: 'admin-web' },
+      session: { clientType: 'admin-web' },
     })
 
     const outcome = await authenticate(
       strategy,
-      { ...BASE_PAYLOAD, realm: 'admin', ct: 'admin-desktop' },
+      { ...BASE_PAYLOAD, ct: 'admin-desktop' },
       undefined,
       { auth },
     )
@@ -758,7 +711,6 @@ describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
     expect(outcome.kind).toBe('error')
     expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
     expect(auth.subject).toBeNull()
-    expect(auth.realmFacts).toBeNull()
   })
 
   it('没有 req.auth（WS / 纯单测）→ 认证结果不变', async () => {
@@ -766,7 +718,6 @@ describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
 
     const outcome = await authenticate(strategy, {
       ...BASE_PAYLOAD,
-      realm: 'admin',
       ct: 'admin-web',
     })
 

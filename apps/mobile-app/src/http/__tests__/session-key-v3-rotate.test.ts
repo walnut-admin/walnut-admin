@@ -1,7 +1,7 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { MobileSigningPort } from '@/crypto/mobile-crypto-session'
 import { Buffer } from 'node:buffer'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { AuthRoutes } from '@walnut/contract'
 import { verifyP256Sha256 } from '@walnut/crypto-sdk/p256'
@@ -29,6 +29,7 @@ import { createFetchHttpClient } from '../fetch-client'
 const SID = 'f'.repeat(32)
 const DEVICE_ID = `d1_${'f'.repeat(32)}`
 const SESSION_KEY = Buffer.from('fedcba9876543210fedcba9876543210').toString('base64')
+const AES_KEY = 'rotate-test-aes-key-0123456789'
 const UA = 'walnut-miniapp'
 const GRACE_MS = 120_000
 
@@ -37,6 +38,40 @@ type HeaderBag = IncomingMessage['headers']
 function header(headers: HeaderBag, name: string): string {
   const value = headers[name]
   return typeof value === 'string' ? value : Array.isArray(value) ? (value[0] ?? '') : ''
+}
+
+/** 已签名 v3 会话请求的成功响应签（kResp；与 `@walnut/request/response-sign` 同公式）。 */
+function signResponse(record: RecordedRequest, bodyText: string, status = 200): string | null {
+  const sign = header(record.headers, 'x-sign')
+  if (!/^v3\.sk1-/.test(sign)) return null
+  const nonce = header(record.headers, 'x-nonce')
+  const timestamp = Number(header(record.headers, 'x-timestamp'))
+  if (nonce === '' || !Number.isFinite(timestamp)) return null
+  const epoch = Math.floor(timestamp / (12 * 60 * 60 * 1000))
+  const ikm = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
+  const key = Buffer.from(
+    hkdfSync(
+      'sha256',
+      ikm,
+      Buffer.from(AES_KEY, 'utf8'),
+      Buffer.from(`walnut-reqsign-v2:resp:${epoch}`, 'utf8'),
+      32,
+    ),
+  )
+  const method = record.method.toUpperCase()
+  const path =
+    record.url
+      .split('?')[0]!
+      .replace(/^\/w\/v1/, '')
+      .toLowerCase() || '/'
+  const bodyHash = createHash('sha256').update(bodyText, 'utf8').digest('hex')
+  const raw =
+    `resp-v3\n${Buffer.byteLength(method)}:${method}\n` +
+    `${Buffer.byteLength(path)}:${path}\n` +
+    `${Buffer.byteLength(nonce)}:${nonce}\n` +
+    `${Buffer.byteLength(String(status))}:${status}\n` +
+    `${Buffer.byteLength(bodyHash)}:${bodyHash}\n`
+  return `v3.e${epoch}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -118,6 +153,20 @@ describe('mobile V3R-02 · rotate 跨层（真实 runtime + SDK manager + 真实
 
   function sendSuccess(res: ServerResponse, data: unknown): void {
     sendJson(res, { code: 20000, msg: 'ok', data })
+  }
+
+  /** 已签名 v3 会话请求的成功壳需带响应签；未签名请求保持普通 JSON。 */
+  function sendSignedSuccess(record: RecordedRequest, res: ServerResponse, data: unknown): void {
+    const body = { code: 20000, msg: 'ok', data }
+    const text = JSON.stringify(body)
+    const signature = signResponse(record, text)
+    if (signature === null) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(text)
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'X-Response-Sign': signature })
+    res.end(text)
   }
 
   function sendError(res: ServerResponse, code: number, reason?: string): void {
@@ -468,7 +517,7 @@ describe('mobile V3R-02 · rotate 跨层（真实 runtime + SDK manager + 真实
           fp: sessionKeyFingerprint(payload.publicKey),
         }
         state.rotateOk += 1
-        sendSuccess(res, {
+        sendSignedSuccess(record, res, {
           activeKid: payload.kid,
           previousKid: oldActive.kid,
           previousRetireAt: retireAt,
@@ -476,14 +525,14 @@ describe('mobile V3R-02 · rotate 跨层（真实 runtime + SDK manager + 真实
         return
       }
 
-      // ---- 已登录业务（v3 验签；非白名单不签响应）----
+      // ---- 已登录业务（v3 验签成功壳带响应签）----
       if (record.method === 'GET' && path === '/w/v1/system/user/me') {
         const signed = await verifyV3(record)
         if (!signed.ok) {
           sendError(res, signed.code, signed.reason)
           return
         }
-        sendSuccess(res, { id: 'u1', userName: 'tester' })
+        sendSignedSuccess(record, res, { id: 'u1', userName: 'tester' })
         return
       }
 
@@ -524,7 +573,7 @@ describe('mobile V3R-02 · rotate 跨层（真实 runtime + SDK manager + 真实
       userName: 'tester',
     })
     const material = {
-      aesKey: 'rotate-test-aes-key-0123456789',
+      aesKey: AES_KEY,
       hkdfInfo: 'walnut-admin-api-sign-v1',
     }
     let signMaterialCalls = 0

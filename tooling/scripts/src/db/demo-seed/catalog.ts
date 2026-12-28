@@ -9,8 +9,6 @@
  * LINK: apps/docs/src/zh-CN/content/adr/0050-database-data-planes-demo-prod-sync.md
  */
 
-export type Realm = 'admin' | 'app'
-
 export const DEMO_EMAIL_DOMAIN = 'demo.example.com'
 /** 占位手机号：1380000xxxx（21 个演示用户 × 10 位序号） */
 export function demoPhone(index: number): string {
@@ -421,6 +419,10 @@ export interface RoleSeed {
   description: string
   sortOrder: number
   dataScope: 1 | 2 | 3 | 4 | 5 | 6
+  isSuper: boolean
+  isReadOnly: boolean
+  requireMfa: boolean
+  isProtected: boolean
 }
 
 export const ROLE_SEEDS: readonly RoleSeed[] = [
@@ -430,6 +432,10 @@ export const ROLE_SEEDS: readonly RoleSeed[] = [
     description: '运营值守：查看登录/操作日志与在线会话，可强制下线（演示角色）',
     sortOrder: 21,
     dataScope: 1,
+    isSuper: false,
+    isReadOnly: false,
+    requireMfa: true,
+    isProtected: false,
   },
   {
     key: 'auditor',
@@ -437,6 +443,10 @@ export const ROLE_SEEDS: readonly RoleSeed[] = [
     description: '合规审计：只读查看日志、在线会话与用户目录，数据范围=指定部门（演示角色）',
     sortOrder: 22,
     dataScope: 2,
+    isSuper: false,
+    isReadOnly: false,
+    requireMfa: true,
+    isProtected: false,
   },
   {
     key: 'hr-specialist',
@@ -444,6 +454,10 @@ export const ROLE_SEEDS: readonly RoleSeed[] = [
     description: '人事专员：维护部门/岗位/职工档案与用户目录（演示角色，数据范围=本部门及下级）',
     sortOrder: 23,
     dataScope: 4,
+    isSuper: false,
+    isReadOnly: false,
+    requireMfa: true,
+    isProtected: false,
   },
 ]
 
@@ -578,27 +592,26 @@ export function resolveSeedMenuId(grant: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// 人员：19 admin + 2 app（共 21 个 user；19 个 employee）
+// 人员：19 个组织成员 + 2 个无部门演示账号（共 21 个 user；19 个 employee）
 // ---------------------------------------------------------------------------
 
 export interface PersonSeed {
   key: string
   name: string
   userName: string
-  realm: Realm
   gender: 1 | 2
   age: number
   dept: string | null
   post: string | null
-  /** 入职日（固定历史日期；app 用户为空） */
+  /** 入职日（固定历史日期；无部门演示账号为空） */
   entryDate: string | null
-  /** 职工状态（admin 用户才有；app 用户为空） */
+  /** 职工状态（组织成员才有；无部门演示账号为空） */
   employeeStatus: 'active' | 'probation' | 'resigned' | null
   status: boolean
   roleMode: 'switchable' | 'combinable'
   roles: readonly string[]
   currentRole: string
-  /** app 用户创建日（固定历史日期） */
+  /** 无部门演示账号创建日（固定历史日期） */
   createdDate?: string
   /** 最近一次 row 更新时间（锚点相对）；默认按序号分散在近 14 天 */
   updatedDaysAgo?: number
@@ -610,7 +623,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'gu.chengan',
     name: '顾承安',
     userName: 'demo.gu.chengan',
-    realm: 'admin',
     gender: 1,
     age: 44,
     dept: 'HQ',
@@ -626,7 +638,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'lin.yue',
     name: '林悦',
     userName: 'demo.lin.yue',
-    realm: 'admin',
     gender: 2,
     age: 36,
     dept: 'TECH',
@@ -642,7 +653,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'shen.zhiyuan',
     name: '沈知远',
     userName: 'demo.shen.zhiyuan',
-    realm: 'admin',
     gender: 1,
     age: 38,
     dept: 'TECH-APP',
@@ -658,7 +668,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'chen.hao',
     name: '陈昊',
     userName: 'demo.chen.hao',
-    realm: 'admin',
     gender: 1,
     age: 33,
     dept: 'TECH-PLATFORM',
@@ -674,7 +683,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'su.wanqing',
     name: '苏婉清',
     userName: 'demo.su.wanqing',
-    realm: 'admin',
     gender: 2,
     age: 31,
     dept: 'TECH-PLATFORM',
@@ -690,7 +698,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'zhou.zimo',
     name: '周子墨',
     userName: 'demo.zhou.zimo',
-    realm: 'admin',
     gender: 1,
     age: 28,
     dept: 'TECH-APP',
@@ -706,7 +713,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'gu.nian',
     name: '顾念',
     userName: 'demo.gu.nian',
-    realm: 'admin',
     gender: 2,
     age: 26,
     dept: 'TECH-APP',
@@ -722,7 +728,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'xu.jianing',
     name: '许嘉宁',
     userName: 'demo.xu.jianing',
-    realm: 'admin',
     gender: 2,
     age: 35,
     dept: 'TECH-QA',
@@ -738,7 +743,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'tang.kexin',
     name: '唐可欣',
     userName: 'demo.tang.kexin',
-    realm: 'admin',
     gender: 2,
     age: 30,
     dept: 'TECH-QA',
@@ -754,7 +758,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'he.siyuan',
     name: '何思远',
     userName: 'demo.he.siyuan',
-    realm: 'admin',
     gender: 1,
     age: 34,
     dept: 'TECH-SRE',
@@ -770,7 +773,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'lu.mingxuan',
     name: '陆明轩',
     userName: 'demo.lu.mingxuan',
-    realm: 'admin',
     gender: 1,
     age: 29,
     dept: 'TECH-SRE',
@@ -786,7 +788,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'song.qinghe',
     name: '宋清和',
     userName: 'demo.song.qinghe',
-    realm: 'admin',
     gender: 1,
     age: 37,
     dept: 'FUNC-AUDIT',
@@ -802,7 +803,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'jiang.ruoxi',
     name: '姜若曦',
     userName: 'demo.jiang.ruoxi',
-    realm: 'admin',
     gender: 2,
     age: 33,
     dept: 'FUNC-HR',
@@ -818,7 +818,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'duan.chengze',
     name: '段承泽',
     userName: 'demo.duan.chengze',
-    realm: 'admin',
     gender: 1,
     age: 27,
     dept: 'FUNC-HR',
@@ -834,7 +833,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'bai.lu',
     name: '白露',
     userName: 'demo.bai.lu',
-    realm: 'admin',
     gender: 2,
     age: 31,
     dept: 'PRODUCT-PM',
@@ -850,7 +848,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'jiang.wanqing',
     name: '江晚晴',
     userName: 'demo.jiang.wanqing',
-    realm: 'admin',
     gender: 2,
     age: 28,
     dept: 'PRODUCT-UX',
@@ -866,7 +863,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'xie.yunzhou',
     name: '谢云舟',
     userName: 'demo.xie.yunzhou',
-    realm: 'admin',
     gender: 1,
     age: 36,
     dept: 'OPS-CS',
@@ -882,7 +878,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'wen.shuyan',
     name: '温书言',
     userName: 'demo.wen.shuyan',
-    realm: 'admin',
     gender: 2,
     age: 32,
     dept: 'FUNC-FIN',
@@ -900,7 +895,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'fang.yian',
     name: '方以安',
     userName: 'demo.fang.yian',
-    realm: 'admin',
     gender: 1,
     age: 24,
     dept: 'OPS-CONTENT',
@@ -918,7 +912,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'zhou.xin',
     name: '周欣',
     userName: 'demo.app.zhou.xin',
-    realm: 'app',
     gender: 2,
     age: 26,
     dept: null,
@@ -935,7 +928,6 @@ export const PEOPLE: readonly PersonSeed[] = [
     key: 'he.yi',
     name: '何毅',
     userName: 'demo.app.he.yi',
-    realm: 'app',
     gender: 1,
     age: 30,
     dept: null,
@@ -2097,7 +2089,7 @@ export const ERROR_SEEDS: readonly ErrorSeed[] = [
     env: 'production',
     userKey: 'gu.chengan',
     deviceKey: 'gu-macbook',
-    body: { userName: 'demo.bai.lu', nickName: '白露', gender: 2, roles: [] },
+    body: { userName: '[MASKED]', nickName: '白露', gender: 2, roles: [] },
     stack: STACK_UNIQUE,
   },
   {
@@ -2135,7 +2127,7 @@ export const ERROR_SEEDS: readonly ErrorSeed[] = [
     deviceKey: null,
     ip: '198.51.100.77',
     city: 'singapore',
-    body: { identifier: 'demo.lu.mingxuan', finish: '[MASKED]' },
+    body: { identifier: '[MASKED]', finish: '[MASKED]' },
     stack: [
       'Error: 登录请求过于频繁或尝试次数过多，请稍后重试',
       '    at ThrottleGuard.canActivate (apps/server/libs/guards/src/throttle.guard.ts:64:11)',
@@ -2280,7 +2272,7 @@ export const ERROR_SEEDS: readonly ErrorSeed[] = [
     env: 'production',
     userKey: 'song.qinghe',
     deviceKey: 'song-mac',
-    body: { page: 1, pageSize: 20, query: { userName: 'demo.', success: false } },
+    body: { page: 1, pageSize: 20, query: { userName: '[MASKED]', success: false } },
     stack: [
       'QueryFailedError: canceling statement due to statement timeout',
       '    at PostgresQueryRunner.query (node_modules/typeorm/driver/postgres/PostgresQueryRunner.js:214:19)',

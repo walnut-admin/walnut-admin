@@ -26,7 +26,7 @@
 - [`f6216e7`](https://github.com/walnut-admin/walnut-admin/commit/f6216e72bea4d57b0765e20a972601f4f033bdc0) **api-types** regenerate schema after profile DTO narrowing
 - [`3a3af38`](https://github.com/walnut-admin/walnut-admin/commit/3a3af38e3103584b3d490f7425c36e2cdf3b85ab) **server** manage WebAuthn credentials with session-scoped MFA proof
 - [`5f83ad9`](https://github.com/walnut-admin/walnut-admin/commit/5f83ad97ff4bdb997b2f89adc4d57310b99d6d5c) **server** add client policy channels and unified auth capabilities
-- [`70cebb8`](https://github.com/walnut-admin/walnut-admin/commit/70cebb816ef70afbcf0038def8fee896d4c288c1) **server** support neutral dual-realm QR tickets with same-realm confirmation
+- [`70cebb8`](https://github.com/walnut-admin/walnut-admin/commit/70cebb816ef70afbcf0038def8fee896d4c288c1) **server** support neutral QR tickets with same-account confirmation
 - [`fe9e4d6`](https://github.com/walnut-admin/walnut-admin/commit/fe9e4d6399df12c545a8e15cf7a788c64b950d6c) **server** unify OPAQUE login and hard cut legacy app passwords
 - [`356ed89`](https://github.com/walnut-admin/walnut-admin/commit/356ed89a6df5a55e6c5c820d823475a657e9da9f) **server** unify per-session sessionExportKey across login methods and clients
 - [`674037e`](https://github.com/walnut-admin/walnut-admin/commit/674037e53dd43f5ee579ad2a756333ba77d4fe26) **server** switch native signing to browser-only PoP channel
@@ -51,7 +51,7 @@
 ### 新功能
 
 - [`2c7c649`](https://github.com/walnut-admin/walnut-admin/commit/2c7c649c79cca470e3f2deaf9a8004d1f9f80447) by @Zhaocl1997 **contract** AT 增加 av，新增 40120 AUTHZ_VERSION_STALE
-- [`d38cb5e`](https://github.com/walnut-admin/walnut-admin/commit/d38cb5e49c05aa6f1149d75bdb809ef79f1fe226) by @Zhaocl1997 **server** P1 多端认证内核（realm/clientType/policy/RT 通道/会话管理）
+- [`d38cb5e`](https://github.com/walnut-admin/walnut-admin/commit/d38cb5e49c05aa6f1149d75bdb809ef79f1fe226) by @Zhaocl1997 **server** P1 多端认证内核（clientType/policy/RT 通道/会话管理）
 - [`69fc6c8`](https://github.com/walnut-admin/walnut-admin/commit/69fc6c8922a8bd2772b360699369ca636c045991) by @Zhaocl1997 **server** 认证内核收口（P1-9 再认证/P1-10 Google/MFA 入口/WS 撤销）
 - [`5672cfa`](https://github.com/walnut-admin/walnut-admin/commit/5672cfa84895e03dbb6bd13777d044d0455b094d) by @Zhaocl1997 **contract** 多端契约、错误码与缓存键收口
 - [`d18089b`](https://github.com/walnut-admin/walnut-admin/commit/d18089b13fb9758dd6d26f54b6c34cf520c928fd) by @Zhaocl1997 **contract** 40137 与 app capabilities

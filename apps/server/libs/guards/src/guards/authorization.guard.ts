@@ -20,7 +20,7 @@ import { WALNUT_ADMIN_CONST_DECORATOR_VISITOR_DENY_KEY } from './visitor.guard'
  * @Public 跳过；@AuthenticatedOnly 仍进入；@DynamicAuthorization 跳过静态 PERMISSION；
  * 同时挂权限+角色时先角色后权限（旧方法级 GUARDS_METADATA 顺序）；@VisitorDeny 的
  * visitor-only 40105 在资源门前复算（否则回退成 40106）。无资源元数据直接放行，缺准入
- * 元数据的 40122 归 RealmGuard。非 HTTP 上下文不读 HTTP request。
+ * 元数据的 40122 归 AdmissionGuard。非 HTTP 上下文不读 HTTP request。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md（K5）
  */
 @Injectable()
@@ -74,7 +74,7 @@ export class WalnutAdminGuardAuthorization implements CanActivate {
     const hasPermission = !isNil(permissionMetadata)
 
     if (!hasRole && !hasPermission) {
-      // 资源类由元数据声明；缺声明时 RealmGuard 的 default-deny（40122）才是 owner。
+      // 资源类由元数据声明；缺声明时 AdmissionGuard 的 default-deny（40122）才是 owner。
       return true
     }
 
@@ -108,11 +108,11 @@ export class WalnutAdminGuardAuthorization implements CanActivate {
     return true
   }
 
-  /** visitor-only（effective 集合恰好只有 visitor）；端口 / memo 失败返回 false，由子 guard fail-closed */
+  /** 只读角色（effective 选择非空且全为 is_read_only）；端口 / memo 失败返回 false，由子 guard fail-closed */
   private async isVisitorOnly(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
     const memo = getWalnutAdminAuthContextMemo(request, this.authorizationProvider)
 
-    return memo === null ? false : memo.isVisitorOnly()
+    return memo === null ? false : memo.isReadOnlyOnly()
   }
 }

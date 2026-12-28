@@ -80,7 +80,7 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
           victim.deviceId,
         ])
         await cacheService.del(
-          `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixture.userId}:${victim.deviceId}`,
+          `${WalnutAdminConstAppCacheKeys.AUTH_GLOBAL_PERMISSIONS}:${fixture.userId}:${victim.deviceId}`,
         )
         await cacheService.del(
           `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture.userId}:${victim.deviceId}`,

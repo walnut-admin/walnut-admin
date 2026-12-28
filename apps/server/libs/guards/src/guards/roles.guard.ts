@@ -8,7 +8,7 @@ import {
 } from '@walnut-server/const/decorator/role'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { WalnutAdminExceptionNoAccessRolePermission } from '@walnut-server/exceptions/business/auth'
-import { Role, RoleType } from '@walnut/contract'
+import { RoleType } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
 import { getWalnutAdminAuthContextMemo } from '../context/auth-context.memo'
@@ -100,24 +100,18 @@ export class WalnutAdminGuardRole implements CanActivate {
     // 比较时按 string 视图处理，不做类型断言。
     const payloadRoles: readonly string[] = Array.isArray(payloadRole) ? payloadRole : [payloadRole]
 
-    // if current effective role mode is combine
-    // and current user has root role, just return true
-    // `includes` 取代「首位角色」—— root 短路不应依赖展示顺序
-    if (roleMode === WalnutAdminConstRoleMode.COMBINE && roleNames.includes(Role.ROOT)) return true
+    // super（显式 `is_super` 属性）越过任何显式角色名门：判定用 effective 选择
+    // （COMBINE = 全部绑定角色，SWITCH = 当前角色），不再按角色名短路。
+    if (snapshot.hasSuper) return true
 
-    // if current effective role mode is switch
-    // and current role is root
-    if (roleMode === WalnutAdminConstRoleMode.SWITCH && currentRoleName === Role.ROOT) return true
+    // 只读角色（有效选择非空且全为 `is_read_only`）不可通过显式角色门（旧 visitor-only
+    // 恒拒绝语义改为显式属性，不依赖角色名）。
+    if (snapshot.readOnlyOnly) {
+      throw new WalnutAdminExceptionNoAccessRolePermission()
+    }
 
     // get role names（effective 集合：SWITCH 下只有当前角色）
     const allRoleNames = roleNames
-
-    // visitor specfic handle
-    if (roleMode === WalnutAdminConstRoleMode.SWITCH && currentRoleName === Role.VISITOR) {
-      // simply throw error
-      // controller with role guard visitor cannot access
-      throw new WalnutAdminExceptionNoAccessRolePermission()
-    }
 
     // define the flag, default true
     let canNext = true
@@ -155,8 +149,7 @@ export class WalnutAdminGuardRole implements CanActivate {
     }
 
     // only one string, use the same semantic as array + OR：
-    // SWITCH 只认当前角色（与「switch 只激活当前角色」的产品语义一致），COMBINE 才在 junction 集合里判。旧实现单角色分支恒用 allRoleNames，
-    // 一个 SWITCH + visitor 的用户只要 junction 里有 root 就能过 @HasRole(root)。
+    // SWITCH 只认当前角色（与「switch 只激活当前角色」的产品语义一致），COMBINE 才在 junction 集合里判。
     if (typeof payloadRole === 'string') {
       canNext =
         roleMode === WalnutAdminConstRoleMode.SWITCH

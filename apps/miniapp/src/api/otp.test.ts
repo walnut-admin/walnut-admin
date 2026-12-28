@@ -145,7 +145,6 @@ describe('loginWithOtp（/auth/otp/verify → AT/RT/sessionKey 落盘）', () =>
 
 describe('toMiniAppOtpError（错误码矩阵）', () => {
   const cases: Array<[number, MiniAppOtpErrorCode]> = [
-    [WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT, 'REALM_CONFLICT'],
     [WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS, 'RATE_LIMITED'],
     [WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS_RATE_LIMITED, 'RATE_LIMITED'],
     [WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN, 'CHANNEL_DISABLED'],

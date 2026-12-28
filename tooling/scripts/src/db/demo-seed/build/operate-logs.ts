@@ -251,11 +251,11 @@ export function buildOperateLogs(
       invokingMethod: 'SysRoleController.create',
       requestData: {
         roleName,
-        realm: 'admin',
         description: descriptions[roleKey],
         order,
         status: true,
         dataScope,
+        requireMfa: true,
         menus: (DEMO_ROLE_MENU_GRANTS[roleKey] ?? []).map((g) => resolveSeedMenuId(g)),
         deptIds: [],
       },
@@ -266,6 +266,7 @@ export function buildOperateLogs(
         description: descriptions[roleKey],
         dataScope,
         status: true,
+        requireMfa: true,
       },
       durationMs: 48 + index * 11,
     })
@@ -932,7 +933,7 @@ export function buildOperateLogs(
     'gu.nian',
   ] as const
   const activePeople = PEOPLE.filter((p) => p.status)
-  const resetTargets = activePeople.filter((p) => p.realm === 'admin' && p.key !== 'gu.chengan')
+  const resetTargets = activePeople.filter((p) => p.dept !== null && p.key !== 'gu.chengan')
   const selfActors = activePeople.filter((p) => p.key !== 'gu.chengan')
 
   function pickUnused(rng: Rng, pool: readonly string[], used: Set<string>, attempts = 6): string {

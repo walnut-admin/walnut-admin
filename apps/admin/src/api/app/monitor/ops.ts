@@ -31,7 +31,7 @@ export type MonitorOpsMetricRow = components['schemas']['AppMonitorOpsMetricRowD
 
 /**
  * 读取运维总览（只读 GET；无 query / body）。
- * 服务端已做 admin realm + root/developer + VisitorDeny + app:monitor:server:system 权限门，
+ * 服务端已做 super/protected + VisitorDeny + app:monitor:server:system 权限门，
  * 10s 内存缓存 + 单飞；响应带 `Cache-Control: no-store`。前端轮询间隔见
  * `views/app/monitor/server/src/OpsOverview/ops-overview.ts` 的 `MONITOR_OPS_POLL_INTERVAL_MS`。
  */

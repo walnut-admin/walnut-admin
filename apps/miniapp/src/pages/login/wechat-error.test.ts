@@ -12,7 +12,7 @@ function translateWithKeys(keys: string[]): (key: string, fallback: string) => s
   }
 }
 
-describe('describeWechatError（40131-40136 的文案与动作）', () => {
+describe('describeWechatError（微信登录错误码的文案与动作）', () => {
   const cases: Array<{
     httpCode: number
     code: WechatAuthErrorCode
@@ -56,13 +56,6 @@ describe('describeWechatError（40131-40136 的文案与动作）', () => {
       suggestPhoneStep: false,
     },
     {
-      httpCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_REALM_CONFLICT,
-      code: 'WECHAT_REALM_CONFLICT',
-      key: 'miniapp.auth.wechatRealmConflict',
-      clearBindTicket: false,
-      suggestPhoneStep: false,
-    },
-    {
       httpCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH,
       code: 'DUPLICATE_SIGN_IN',
       key: 'miniapp.auth.duplicateSignIn',
@@ -100,15 +93,12 @@ describe('describeWechatError（40131-40136 的文案与动作）', () => {
     ).toContain('重新点击')
   })
 
-  it('40133 / 40136 提示冲突与人工处理，不自动重试', () => {
+  it('40133 提示冲突与人工处理，不自动重试', () => {
     const t = translateWithKeys([])
 
     expect(
       describeWechatError(new MiniAppWechatError('WECHAT_BINDING_CONFLICT', ''), t).message,
     ).toContain('联系客服')
-    expect(
-      describeWechatError(new MiniAppWechatError('WECHAT_REALM_CONFLICT', ''), t).message,
-    ).toContain('管理端')
   })
 
   it('微信组件错误（拒绝 / 额度 / 失败）有独立文案', () => {

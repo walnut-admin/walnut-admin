@@ -17,7 +17,7 @@ import {
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { SysUserSharedService } from '@walnut-server/identity'
-import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
+import { AuthRoutes, ClientType } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -33,7 +33,7 @@ import { buildSignV3TestHeaders } from '../../helpers/sign-handshake'
  *
  * 真实 PG + 真实 Redis + 真实 Q0 状态机，不 mock：
  * create → scan（admin-desktop）→ confirm → status → exchange；重复兑换 / 过期 / 取消 /
- * Web device 不匹配 / 跨 realm / CAP 有和无 / 开关关闭。
+ * Web device 不匹配 / 任意账号确认 / CAP 有和无 / 开关关闭。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
  */
 
@@ -44,13 +44,11 @@ interface IQrTicketData {
   qrPayload: string | null
   reused: boolean
   version: number
-  targetRealm: string | null
 }
 
 interface IQrStatusData {
   state: string
   version: number
-  targetRealm: string | null
   approved?: { userNameMasked: string } | null
 }
 
@@ -63,7 +61,6 @@ interface IQrScanData {
   region: string | null
   createdAt: number
   expiresAt: number
-  targetRealm: string | null
   account: { userNameMasked: string }
 }
 
@@ -74,7 +71,7 @@ interface IQrExchangeData {
   refreshToken?: string
 }
 
-const APP_REALM_USER_PREFIX = 'qr-app'
+const QR_CONFIRMER_USER_PREFIX = 'qr-app'
 
 function stateKeyOf(ticket: string): string {
   return getWalnutAdminCacheKey(
@@ -141,7 +138,7 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
     }
 
     if (app !== undefined) {
-      await web.cleanupWalnutCacheKeys('AUTH:INTENT', seed8, APP_REALM_USER_PREFIX)
+      await web.cleanupWalnutCacheKeys('AUTH:INTENT', seed8, QR_CONFIRMER_USER_PREFIX)
 
       for (const userId of createdUserIds) {
         await web.pgDataSource.query('DELETE FROM auth_refresh_token WHERE user_id = $1', [userId])
@@ -178,18 +175,11 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
     }
   })
 
-  async function createTicket(
-    client: WalnutApiClient,
-    replace = true,
-    targetRealm?: 'admin' | 'app',
-  ): Promise<IQrTicketData> {
+  async function createTicket(client: WalnutApiClient, replace = true): Promise<IQrTicketData> {
     // Q3 起 create 有 5 次/分钟的设备维度限流；本套用例是功能回归，不重复测限流
     // （42901 / Retry-After 由 qr-q3.api-spec 覆盖），每次建票前清掉本设备的计数窗口。
     await client.cleanupWalnutCacheKeys('AUTH:INTENT:RATE')
-    const res = await client.anon('POST', client.apiPath(AuthRoutes.QR_TICKET), {
-      replace,
-      ...(targetRealm === undefined ? {} : { targetRealm }),
-    })
+    const res = await client.anon('POST', client.apiPath(AuthRoutes.QR_TICKET), { replace })
     expectOk(res, 'qr ticket')
     return bodyOf<IQrTicketData>(res).data
   }
@@ -292,7 +282,6 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
     expect(web.getCookie(WalnutAdminConstCookieKeys.RT_JTI)).toBeDefined()
 
     const claims = decodeJwtPayload(exchanged.accessToken)
-    expect(claims.realm).toBe(Realm.ADMIN)
     expect(claims.ct).toBe(ClientType.ADMIN_WEB)
     expect(typeof claims.sid).toBe('string')
 
@@ -378,7 +367,7 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
     expect(data.accessToken).toBeTruthy()
     expect(data.sessionKey).toBeTruthy()
 
-    // 后面的跨 realm 用例仍按默认 CAP 档位（legacy pre-auth 按 admin-web）走，
+    // 后面的确认者账号用例仍按默认 CAP 档位（legacy pre-auth 按 admin-web）走，
     // 把握手期的 CAP token 放回 cookie jar。
     if (capCookie !== undefined) {
       appClient.setCookie(WalnutAdminConstCookieKeys.CAPJS_TOKEN, capCookie)
@@ -452,15 +441,13 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
     )
   })
 
-  it('双域矩阵：中立票 app 确认 → exchange 签发 app 会话（审计 realm=app）；跨域 / legacy 票 40054', async () => {
+  it('确认者账号：miniapp 会话确认本票 → exchange 签发确认者账号的 admin-web 会话（审计只记摘要）', async () => {
     const userShared = app.get(SysUserSharedService)
     const authShared = app.get(AuthSharedService)
 
-    const appUser = await userShared.createForAuthUser(
-      { userName: `${APP_REALM_USER_PREFIX}-${seed8}` },
-      undefined,
-      Realm.APP,
-    )
+    const appUser = await userShared.createForAuthUser({
+      userName: `${QR_CONFIRMER_USER_PREFIX}-${seed8}`,
+    })
     createdUserIds.push(appUser.id)
 
     const payload = await userShared.getAccessTokenPayloadWhenUserExisted(
@@ -481,7 +468,7 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
       },
     )
 
-    // v3-only：先为真实 app 会话登记 sk1（challenge → PoP → register），再用 v3 签（canonical 含 sid）
+    // v3-only：先为真实 miniapp 会话登记 sk1（challenge → PoP → register），再用 v3 签（canonical 含 sid）
     const appRegistration = await appClient.ensureTestSessionKey(appTokens.accessToken)
     if (appRegistration === null) throw new Error('qr-login: app 会话 sk1 登记失败')
     const appKey = appRegistration.key
@@ -506,117 +493,67 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
       })
     }
 
-    // 1) 显式 target=admin：app 会话 scan → 40054，票仍 PENDING
-    const adminTarget = await createTicket(web, true, Realm.ADMIN)
-    expect(adminTarget.targetRealm).toBe(Realm.ADMIN)
-    await expectCode(
-      await miniappSignedPost(AuthRoutes.QR_SCAN, { ticket: adminTarget.ticket }),
-      WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH,
-      'app scan admin-target ticket',
-    )
-    expect(bodyOf<IQrStatusData>(await status(web, adminTarget.ticket!)).data.state).toBe('PENDING')
-    expectOk(
-      await web.anon('POST', web.apiPath(AuthRoutes.QR_CANCEL), { ticket: adminTarget.ticket }),
-      'cleanup admin-target cancel',
-    )
-
-    // 2) 显式 target=app：admin 会话 scan → 40054
-    const appTarget = await createTicket(web, true, Realm.APP)
-    expect(appTarget.targetRealm).toBe(Realm.APP)
-    await expectCode(
-      await scan(confirmer, appTarget.ticket!),
-      WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH,
-      'admin scan app-target ticket',
-    )
-    expect(bodyOf<IQrStatusData>(await status(web, appTarget.ticket!)).data.state).toBe('PENDING')
-    expectOk(
-      await web.anon('POST', web.apiPath(AuthRoutes.QR_CANCEL), { ticket: appTarget.ticket }),
-      'cleanup app-target cancel',
-    )
-
-    // 3) 中立票（缺省 targetRealm=null）：app 会话 scan + confirm + exchange → app 会话
+    // 任意已认证且具备 qrConfirmUi 的账号可 scan + confirm；不再有账号类别 / 目标域矩阵。
     const neutral = await createTicket(web)
-    expect(neutral.targetRealm).toBeNull()
 
     const scanRes = await miniappSignedPost(AuthRoutes.QR_SCAN, { ticket: neutral.ticket })
-    expectOk(scanRes, 'app scan neutral ticket')
+    expectOk(scanRes, 'miniapp scan ticket')
     const scanData = bodyOf<IQrScanData>(scanRes).data
-    expect(scanData.targetRealm).toBeNull()
     expect(scanData.state).toBe('ATTACHED')
-    expectNoSessionMaterial(scanData, 'app scan')
+    expect(scanData.matchCode).toBe(neutral.matchCode)
+    expect(scanData.account.userNameMasked).toContain('*')
+    expectNoSessionMaterial(scanData, 'miniapp scan')
 
     const confirmRes = await miniappSignedPost(AuthRoutes.QR_CONFIRM, {
       ticket: neutral.ticket,
       decision: 'approve',
     })
-    expectOk(confirmRes, 'app confirm neutral ticket')
-    expectNoSessionMaterial(bodyOf(confirmRes), 'app confirm')
+    expectOk(confirmRes, 'miniapp confirm ticket')
+    expectNoSessionMaterial(bodyOf(confirmRes), 'miniapp confirm')
 
     const approvedStatus = bodyOf<IQrStatusData>(await status(web, neutral.ticket!)).data
     expect(approvedStatus.state).toBe('APPROVED')
-    expect(approvedStatus.targetRealm).toBeNull()
 
+    // exchange 登录为确认者账号 appUser（admin-web 载体；任意账号可登录任意端）
     const exchangeRes = await exchange(web, neutral.ticket!)
-    expectOk(exchangeRes, 'app session exchange')
+    expectOk(exchangeRes, 'confirmer account exchange')
     const exchanged = bodyOf<IQrExchangeData>(exchangeRes).data
     expect(exchanged.clientType).toBe(ClientType.ADMIN_WEB)
     expect(exchanged.refreshToken).toBeUndefined()
     expect(web.getCookie(WalnutAdminConstCookieKeys.RT_JTI)).toBeDefined()
 
     const claims = decodeJwtPayload(exchanged.accessToken)
-    expect(claims.realm).toBe(Realm.APP)
+    expect(claims.userId).toBe(appUser.id)
     expect(claims.ct).toBe(ClientType.ADMIN_WEB)
 
-    const rtRows: Array<{ client_type: string; realm: string; revoked: boolean }> =
-      await web.pgDataSource.query(
-        `SELECT client_type, realm, revoked FROM auth_refresh_token
-          WHERE user_id = $1 AND device_id = $2 AND client_type = $3
-          ORDER BY created_at DESC LIMIT 1`,
-        [appUser.id, web.deviceId, ClientType.ADMIN_WEB],
-      )
-    expect(rtRows).toEqual([{ client_type: ClientType.ADMIN_WEB, realm: 'app', revoked: false }])
+    const rtRows: Array<{ client_type: string; revoked: boolean }> = await web.pgDataSource.query(
+      `SELECT client_type, revoked FROM auth_refresh_token
+        WHERE user_id = $1 AND device_id = $2 AND client_type = $3
+        ORDER BY created_at DESC LIMIT 1`,
+      [appUser.id, web.deviceId, ClientType.ADMIN_WEB],
+    )
+    expect(rtRows).toEqual([{ client_type: ClientType.ADMIN_WEB, revoked: false }])
 
     const intentRef = hashLoginIntentHandle(neutral.ticket!).slice(0, 12)
-    const logRows: Array<{ realm: string; user_id: string | null; success: boolean }> =
+    const logRows: Array<{ user_id: string | null; success: boolean }> =
       await web.pgDataSource.query(
-        `SELECT realm, user_id, success FROM sys_log_auth
+        `SELECT user_id, success FROM sys_log_auth
           WHERE type = 'qrcode' AND identifier = $1`,
         [`qr:${intentRef}`],
       )
-    expect(logRows).toEqual([{ realm: Realm.APP, user_id: appUser.id, success: true }])
+    expect(logRows).toEqual([{ user_id: appUser.id, success: true }])
 
-    // 清理此次 app 会话
+    // 清理此次确认者账号会话
     web.setAuth({
       userId: appUser.id,
       userName: appUser.userName ?? '',
       accessToken: exchanged.accessToken,
       sessionKey: exchanged.sessionKey,
     })
-    expectOk(await web.root('POST', web.apiPath(AuthRoutes.SIGNOUT)), 'app qr signout')
+    expectOk(await web.root('POST', web.apiPath(AuthRoutes.SIGNOUT)), 'confirmer qr signout')
     web.setAuth(null)
     web.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
-
-    // 4) legacy v1 票（缺 targetRealm / allowedRealms）：app 会话 scan → 40054（fail-safe admin-only）
-    const legacy = await createTicket(web)
-    const redis = app.get(AppTechCacheService).redis
-    const legacyKey = stateKeyOf(legacy.ticket!)
-    const legacyRaw = JSON.parse((await redis.get(legacyKey)) ?? '{}') as Record<string, unknown>
-    delete legacyRaw.targetRealm
-    delete legacyRaw.allowedRealms
-    await redis.set(legacyKey, JSON.stringify(legacyRaw))
-
-    await expectCode(
-      await miniappSignedPost(AuthRoutes.QR_SCAN, { ticket: legacy.ticket }),
-      WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH,
-      'app scan legacy ticket',
-    )
-    expect(bodyOf<IQrStatusData>(await status(web, legacy.ticket!)).data.state).toBe('PENDING')
-    expectOk(
-      await web.anon('POST', web.apiPath(AuthRoutes.QR_CANCEL), { ticket: legacy.ticket }),
-      'cleanup legacy cancel',
-    )
   })
-
   it('开关：显式 0 / 未配置都 fail-closed 50301', async () => {
     const offRestore = await overrideAppSettings(app, {
       [WalnutAdminConstAppSettingKeys.APP_AUTH_QR]: '0',

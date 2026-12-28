@@ -1,6 +1,6 @@
 import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
 import type { KeyValueStorage } from '@/utils/storage'
-import { isWalnutAdminRootActor, WalnutAdminConstAppTokenKey } from '@walnut/contract'
+import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
 import { SIGN_V3_SID_PATTERN } from '@walnut/sign-sdk/protocol'
 import { clearKeepAlive } from '@/composables/keep-alive'
 import { clearExportKey } from '@/utils/export-key'
@@ -321,7 +321,7 @@ export function roleSignatureFromToken(accessToken: string): string {
   const payload = decodeAccessTokenPayload(accessToken)
   if (!payload) return ''
   return [
-    payload.realm ?? '',
+    String(payload.isSuper === true),
     payload.roleMode ?? '',
     payload.currentRole ?? '',
     payload.currentRoleName ?? '',
@@ -331,20 +331,12 @@ export function roleSignatureFromToken(accessToken: string): string {
 }
 
 /**
- * 从服务端签发的 AT payload 推导 root 身份（不从 granted 权限串的 `*` 推断）。
- * 语义同 `@walnut/contract` 的 `isWalnutAdminRootActor`：COMBINE 看 `roleNames` 是否含
- * root，SWITCH 只看 `currentRoleName`；刷新 / 登出后重新读当前 AT 即最新身份。
+ * 从服务端签发的 AT payload 读取超级角色属性（不从角色名或 granted 权限串的 `*` 推断）。
+ * 刷新 / 切换角色 / 登出后重新读当前 AT 即最新身份。
  */
 export function isRootAccessToken(accessToken: string): boolean {
   const payload = decodeAccessTokenPayload(accessToken)
-  if (!payload) return false
-
-  const roleNames = Array.isArray(payload.roleNames)
-    ? payload.roleNames.filter((name): name is string => typeof name === 'string')
-    : []
-  const currentRoleName = typeof payload.currentRoleName === 'string' ? payload.currentRoleName : ''
-
-  return isWalnutAdminRootActor(payload.roleMode, roleNames, currentRoleName)
+  return payload?.isSuper === true
 }
 
 /** 当前会话是否为 root（storage 唯一真源，每次读当前 AT；登出 / 刷新后自动反映）。 */

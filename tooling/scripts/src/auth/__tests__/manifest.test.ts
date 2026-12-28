@@ -28,7 +28,6 @@ const VALID_MANIFEST = {
   totals: {
     handlers: 243,
     controllers: 55,
-    missingRealm: 0,
     missingCategory: 0,
     missingPublicReason: 0,
     classPublicUnscoped: 0,
@@ -188,7 +187,7 @@ describe('formatAuthManifestSummary', () => {
       join(repoRoot, AUTH_MANIFEST_DEFAULT_RELATIVE_PATH),
       {
         ...VALID_MANIFEST,
-        totals: { ...VALID_MANIFEST.totals, missingRealm: 1, socketUncovered: 2 },
+        totals: { ...VALID_MANIFEST.totals, missingCategory: 1, socketUncovered: 2 },
         allZero: false,
       },
       repoRoot,

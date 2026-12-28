@@ -49,7 +49,7 @@ export type JourneyClientType = (typeof ClientType)[keyof typeof ClientType]
  * 真实协议登录一台新设备；缺省沿用 `loginAs` 的 admin-web。
  * 需要与浏览器 admin-web 会话并存时传 admin-desktop：admin-web 缺省
  * `onNewLogin=replace/same_client` 会撤销同账号旧 admin-web 会话（旧 AT 40101）；
- * admin-desktop 同 realm / 同守卫，只是 client_type 不同（same_client 不互相替换）。
+ * admin-desktop 同守卫，只是 client_type 不同（same_client 不互相替换）。
  */
 async function loginJourneyDevice(
   user: Pick<LoginableUser, 'userName' | 'password'>,

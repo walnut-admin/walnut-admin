@@ -71,7 +71,7 @@ export interface VerifyAuthSensitiveChallenge {
   /** 敏感操作类型（identity_manage / email_status_toggle / …） */
   operationType: IWalnutAdminConstSecuritySensitiveType
   /**
-   * 40119 `meta.challengeId`：服务端把本次目标请求的 user/device/sid/realm/action/resource/
+   * 40119 `meta.challengeId`：服务端把本次目标请求的 user/device/sid/action/resource/
    * bodyHash 固化在短时 challenge 里；verify 必须回传，成功后签发的 ticket 只对这个请求有效。
    */
   challengeId: string

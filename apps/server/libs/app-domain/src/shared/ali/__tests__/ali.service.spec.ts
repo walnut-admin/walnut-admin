@@ -1,13 +1,14 @@
 import type { ConfigService } from '@nestjs/config'
 import Sts20150401Module from '@alicloud/sts20150401'
 import { cjsDefault } from '@walnut-server/utils/cjs-interop'
-import { Realm, Role } from '@walnut/contract'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SharedAliService } from '../ali.service'
 
 /**
- * STS 签发链路的对象键前缀接线（F-12）：app realm（含 visitor）仅 u/<userId>/* 与本人 ListObjects；
- * admin realm 维持 bucket 级 Action 白名单（OSSUpload 对象键无 userId，硬收窄会打坏上传）。
+ * STS 签发链路的对象键前缀与动作集接线（全局模型）：
+ * - 所有用户默认只用本人前缀 `u/<userId>/`（对象资源 + 本人 ListObjects），不再有 bucket 级自动权限；
+ * - 动作集由角色显式属性 `readOnlyOnly` 决定（只读角色只给只读动作）；
+ * - 角色属性读取失败 → 按只读 fail-closed。
  * 单测只在 assumeRole 方法边界 spy；用 `vi.spyOn(Client.prototype, 'assumeRole')` 而非 vi.mock：
  * Vitest `isolate:false` 下真实 SDK 已被其它单测求值，vi.mock 失效会真打阿里云。
  */
@@ -48,25 +49,55 @@ const OSS_CONFIG = {
   roleSessionName: 'walnut-sts',
 }
 
-function createService(): SharedAliService {
+function createService(
+  options: {
+    readOnlyOnly?: boolean
+    providerMissing?: boolean
+    providerThrows?: boolean
+  } = {},
+): { service: SharedAliService; getRoles: ReturnType<typeof vi.fn> } {
   const configService = {
     get: (key: string) => (key === 'vendor.ali.OSS' ? OSS_CONFIG : undefined),
   } as unknown as ConfigService
 
-  return new SharedAliService(configService)
+  const getRoles = vi.fn(async () => {
+    if (options.providerThrows === true) {
+      throw new Error('authz down')
+    }
+    return {
+      roleIds: ['role-1'],
+      roleNames: ['role'],
+      roleMode: 'combinable',
+      effectiveRoleMode: 'combinable',
+      currentRole: null,
+      currentRoleName: 'role',
+      mfaSetup: false,
+      hasSuper: false,
+      readOnlyOnly: options.readOnlyOnly ?? false,
+      requiresMfa: true,
+      readOnlyRoleIds: options.readOnlyOnly === true ? ['role-1'] : [],
+    }
+  })
+
+  const provider =
+    options.providerMissing === true
+      ? undefined
+      : ({ getRoles, getPermissions: vi.fn(), getDataScope: vi.fn() } as never)
+
+  return { service: new SharedAliService(configService, provider), getRoles }
 }
 
-function payload(realm: 'admin' | 'app', currentRoleName: string) {
+function payload() {
   return {
     userId: 'user-1',
     userName: 'tester',
     sid: 'sid-1',
     roleIds: ['role-1'],
-    roleNames: [currentRoleName],
+    roleNames: ['role'],
     currentRole: 'role-1',
-    currentRoleName,
+    currentRoleName: 'role',
     roleMode: 'combinable' as const,
-    realm,
+    ct: 'admin-web' as const,
     mfaSetup: false,
     mfaVerified: false,
   } satisfies IWalnutAdminAccessTokenPayload
@@ -98,7 +129,11 @@ function resourcesOf(policy: IPolicy): string[] {
   return policy.Statement.flatMap((statement) => statement.Resource)
 }
 
-describe('sharedAliService.getSTSToken：app realm 用户前缀收窄（Round17）', () => {
+function actionsOf(policy: IPolicy): string[] {
+  return policy.Statement.flatMap((statement) => statement.Action)
+}
+
+describe('sharedAliService.getSTSToken：本人前缀 + 角色属性动作集', () => {
   const bucket = OSS_CONFIG.bucket
 
   beforeEach(() => {
@@ -106,8 +141,9 @@ describe('sharedAliService.getSTSToken：app realm 用户前缀收窄（Round17�
     installAssumeRoleSpy()
   })
 
-  it('app-user → AssumeRole policy 只允许 u/<userId>/* 对象与本人前缀 ListObjects', async () => {
-    const result = await createService().getSTSToken(payload(Realm.APP, 'app-user'))
+  it('可写角色 → AssumeRole policy 只允许 u/<userId>/* 对象与本人前缀 ListObjects + 上传动作', async () => {
+    const { service, getRoles } = createService({ readOnlyOnly: false })
+    const result = await service.getSTSToken(payload())
     const policy = lastPolicy()
 
     expect(result).toEqual({
@@ -117,8 +153,9 @@ describe('sharedAliService.getSTSToken：app realm 用户前缀收窄（Round17�
       region: OSS_CONFIG.region,
       bucket: OSS_CONFIG.bucket,
     })
+    expect(getRoles).toHaveBeenCalledWith('user-1', 'admin-web')
 
-    expect(policy.Statement.flatMap((statement) => statement.Action)).toEqual([
+    expect(actionsOf(policy)).toEqual([
       'oss:GetObject',
       'oss:PutObject',
       'oss:AbortMultipartUpload',
@@ -139,14 +176,12 @@ describe('sharedAliService.getSTSToken：app realm 用户前缀收窄（Round17�
     })
   })
 
-  it.each([
-    ['app-user', 'app-user'],
-    ['visitor', Role.VISITOR],
-    ['自定义 app 角色', 'app-operator'],
-  ])('app realm %s → 都锁在 u/user-1/ 前缀（不因角色名放宽）', async (_label, currentRoleName) => {
-    await createService().getSTSToken(payload(Realm.APP, currentRoleName))
+  it('只读角色（readOnlyOnly=true）→ 只读动作 + 本人前缀', async () => {
+    const { service } = createService({ readOnlyOnly: true })
+    await service.getSTSToken(payload())
     const policy = lastPolicy()
 
+    expect(actionsOf(policy)).toEqual(['oss:GetObject', 'oss:ListObjects'])
     expect(resourcesOf(policy)).toEqual([
       `acs:oss:*:*:${bucket}/u/user-1/*`,
       `acs:oss:*:*:${bucket}`,
@@ -154,24 +189,23 @@ describe('sharedAliService.getSTSToken：app realm 用户前缀收窄（Round17�
     expect(resourcesOf(policy)).not.toContain(`acs:oss:*:*:${bucket}/*`)
   })
 
-  it('admin realm（admin / developer）→ 仍传 null，bucket 级 Action 白名单保持原语义', async () => {
-    for (const currentRoleName of [Role.ADMIN, Role.DEVELOPER]) {
-      await createService().getSTSToken(payload(Realm.ADMIN, currentRoleName))
-      const policy = lastPolicy()
-
-      expect(resourcesOf(policy)).toEqual([`acs:oss:*:*:${bucket}/*`, `acs:oss:*:*:${bucket}`])
-      expect(policy.Statement.every((statement) => statement.Condition === undefined)).toBe(true)
-    }
-  })
-
-  it('admin realm visitor → 仍只读 + bucket 级（现有语义，不因 Round17 改变）', async () => {
-    await createService().getSTSToken(payload(Realm.ADMIN, Role.VISITOR))
+  it('角色属性来源缺失 → 按只读 fail-closed（不给上传动作，仍锁本人前缀）', async () => {
+    const { service } = createService({ providerMissing: true })
+    await service.getSTSToken(payload())
     const policy = lastPolicy()
 
-    expect(policy.Statement.flatMap((statement) => statement.Action)).toEqual([
-      'oss:GetObject',
-      'oss:ListObjects',
+    expect(actionsOf(policy)).toEqual(['oss:GetObject', 'oss:ListObjects'])
+    expect(resourcesOf(policy)).toEqual([
+      `acs:oss:*:*:${bucket}/u/user-1/*`,
+      `acs:oss:*:*:${bucket}`,
     ])
-    expect(resourcesOf(policy)).toEqual([`acs:oss:*:*:${bucket}/*`, `acs:oss:*:*:${bucket}`])
+  })
+
+  it('角色属性读取失败 → 按只读 fail-closed', async () => {
+    const { service } = createService({ providerThrows: true })
+    await service.getSTSToken(payload())
+    const policy = lastPolicy()
+
+    expect(actionsOf(policy)).toEqual(['oss:GetObject', 'oss:ListObjects'])
   })
 })

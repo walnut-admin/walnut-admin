@@ -250,7 +250,6 @@ describe('oAuth gitee sse channel', () => {
       {
         labels: {
           method: 'gitee',
-          realm: 'admin',
           client_type: 'admin-web',
           result: 'failure',
         },

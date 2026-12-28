@@ -1,5 +1,5 @@
 /**
- * 由 `@walnut/error-presentation` resolver 现算「90 码 × 三套端」行为矩阵（不手抄表）。
+ * 由 `@walnut/error-presentation` resolver 现算「88 码 × 三套端」行为矩阵（不手抄表）。
  * 运行：`node_modules/.bin/jiti.cmd apps/e2e/scripts/round13-media/generate-error-matrix.ts`
  * 产物：`apps/docs/src/zh-CN/content/errors/matrix.md` + 本目录 artifacts 的 error-matrix.json。
  * LINK: apps/docs/src/zh-CN/content/errors/index.md
@@ -172,7 +172,7 @@ md.push('')
 md.push('# 错误码 × 三套端行为矩阵')
 md.push('')
 md.push(
-  '> **定位**：90 个 contract 码在 Web+Desktop / miniapp / mobile 上的**默认**用户侧表现（由 `@walnut/error-presentation` resolver 现算，不手抄）。',
+  '> **定位**：88 个 contract 码在 Web+Desktop / miniapp / mobile 上的**默认**用户侧表现（由 `@walnut/error-presentation` resolver 现算，不手抄）。',
 )
 md.push(
   '> **更新方式**：改表后重跑 `node_modules/.bin/jiti.cmd apps/e2e/scripts/round13-media/generate-error-matrix.ts` 重新生成本页。',
@@ -221,7 +221,7 @@ md.push(
   '> `40116`（CAP 弹窗）在 Web 是 modal、native 是 silent（自动求解）；`40119` 默认 silent，带 `challengeId` 时 Web=modal / native=page；`40117` 默认 silent，Web `cap-refresh-failed` 变体=modal。',
 )
 md.push('')
-md.push('## 全量矩阵（90 码）')
+md.push('## 全量矩阵（88 码）')
 md.push('')
 md.push('<!-- doc-norm: history-ok reason="resolver fallback 文案含「本次登录」，非历史叙述" -->')
 md.push('| 码 | 语义（resolver fallback） | 分组 | Web+Desktop | miniapp | mobile | 证据 | 锁定 |')

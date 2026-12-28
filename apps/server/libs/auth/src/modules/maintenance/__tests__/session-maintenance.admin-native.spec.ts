@@ -31,7 +31,7 @@ function createRepository(
       if (queryHandler !== undefined) {
         return queryHandler(sql, params)
       }
-      return sql.includes('GROUP BY client_type, realm') ? rows : []
+      return sql.includes('GROUP BY client_type') ? rows : []
     }),
   }
   const dataSource = {
@@ -71,16 +71,17 @@ describe('sessionMaintenanceBasicRepository：原生载体不是遗留端', () =
     expect(call?.params.slice(0, ClientTypeList.length)).toEqual([...ClientTypeList])
   })
 
-  it('listLegacy 不再从 client_type 推导 realm：只有 rt.realm <> u.realm', async () => {
+  it('listLegacy 只按 client_type 判异常：不读账号表、不做 CASE 推导', async () => {
     const { repository, calls } = createRepository()
 
     await repository.listLegacy({})
 
     const sql = calls[0]?.sql ?? ''
-    // K7a：realm 权威是账号；任何 CASE / 推导比较都意味着旧语义回来了
+    // 合法端集合已经由 NOT IN 表达；不 JOIN sys_user、不按账号维度二次过滤
     expect(sql).not.toContain('CASE rt.client_type')
     expect(sql).not.toContain("WHEN 'miniapp' THEN 'app'")
-    expect(sql).toContain('rt.realm <> u.realm')
+    expect(sql).not.toContain('sys_user')
+    expect(sql).toContain('rt.client_type NOT IN (')
   })
 
   it('user/device 过滤参数接在合法端占位符之后（索引不冲突）', async () => {
@@ -98,25 +99,24 @@ describe('sessionMaintenanceBasicRepository：原生载体不是遗留端', () =
     expect(call?.sql).toContain(`$${ClientTypeList.length + 2}`)
   })
 
-  it('admin 账号 × miniapp / mobile-app 行不会被 SQL 选中（realm 一致）', async () => {
+  it('合法端行不会被 SQL 选中：谓词只有 revoked / expired / client_type NOT IN', async () => {
     const { repository, calls } = createRepository()
 
     await repository.listLegacy({})
 
     const sql = calls[0]?.sql ?? ''
-    // 唯一 realm 条件是「行 realm ≠ 用户 realm」：admin×miniapp 两列都是 admin，
-    // 该条件为 false；ct 在合法四端内，NOT IN 也为 false → 不被清理。
-    expect(sql.match(/rt\.realm\s*<>\s*u\.realm/g)?.length).toBe(1)
-    expect(sql).not.toMatch(/rt\.realm\s*<>\s*\(/)
+    expect(sql.match(/rt\.client_type\s+NOT\s+IN/g)?.length).toBe(1)
     expect(sql).toContain('rt.client_type NOT IN (')
+    expect(sql).toContain('rt.revoked = false')
+    expect(sql).toContain('rt.expired_at > now()')
   })
 
-  it('getActiveStats 按行值分组：admin×miniapp / mobile-app 会话进入 byClientType / byRealm', async () => {
+  it('getActiveStats 按行值分组：四端会话进入 byClientType', async () => {
     const { repository } = createRepository([
-      { clientType: 'admin-web', realm: 'admin', count: 2 },
-      { clientType: 'miniapp', realm: 'admin', count: 3 },
-      { clientType: 'mobile-app', realm: 'admin', count: 1 },
-      { clientType: 'miniapp', realm: 'app', count: 1 },
+      { clientType: 'admin-web', count: 2 },
+      { clientType: 'miniapp', count: 3 },
+      { clientType: 'mobile-app', count: 1 },
+      { clientType: 'miniapp', count: 1 },
     ])
 
     const stats = await repository.getActiveStats()
@@ -124,7 +124,7 @@ describe('sessionMaintenanceBasicRepository：原生载体不是遗留端', () =
     expect(stats.total).toBe(7)
     expect(stats.byClientType.miniapp).toBe(4)
     expect(stats.byClientType['mobile-app']).toBe(1)
-    expect(stats.byRealm).toEqual({ admin: 6, app: 1 })
+    expect(Object.keys(stats).sort()).toEqual(['byClientType', 'total'])
   })
 
   it('listRevokedForSessionKeyRetry 只读 forceQuitOnline 且 session_id 非空、带待清理标记的历史撤销行', async () => {

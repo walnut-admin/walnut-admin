@@ -5,6 +5,7 @@ import type {
   AuthSignoutService,
 } from '@walnut-server/auth'
 import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
+import { digestLogIdentifier } from '@walnut-server/utils/mask'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthOpaqueUserController } from '../opaque.user.controller'
 
@@ -56,7 +57,7 @@ describe('opaque 登录失败路径：identifier 锁定标记 (S3-3)', () => {
     expect(recordAuth).toHaveBeenCalledOnce()
     expect(recordAuth.mock.calls[0]?.[0]).toMatchObject({
       authType: WalnutAdminConstDecoratorLogAuthType.OPAQUE,
-      identifier: USER_NAME,
+      identifier: digestLogIdentifier(USER_NAME),
       success: false,
       countTowardsIdentifierLock: false,
     })
@@ -75,7 +76,7 @@ describe('opaque 登录失败路径：identifier 锁定标记 (S3-3)', () => {
     expect(recordAuth).toHaveBeenCalledOnce()
     expect(recordAuth.mock.calls[0]?.[0]).toMatchObject({
       authType: WalnutAdminConstDecoratorLogAuthType.OPAQUE,
-      identifier: USER_NAME,
+      identifier: digestLogIdentifier(USER_NAME),
       success: false,
       countTowardsIdentifierLock: false,
     })

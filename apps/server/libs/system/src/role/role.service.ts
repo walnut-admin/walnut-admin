@@ -1,6 +1,4 @@
-import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
-import type { WalnutRealmWriteActor } from '../realm-write'
 import type { IRoleAuthorizationAuditSnapshot } from './role.audit'
 import { Injectable, Logger } from '@nestjs/common'
 import { ALSRequestService } from '@walnut-server/als'
@@ -11,9 +9,8 @@ import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 import { runAfterCommit } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { omitUndefined, retryAsync } from '@walnut-server/utils'
-import { Realm, Role } from '@walnut/contract'
+import { Role } from '@walnut/contract'
 import { DataScopeService } from '../data-scope/data-scope.service'
-import { assertRealmWriteAllowed } from '../realm-write'
 import {
   SysRoleDTOCreateRequest,
   SysRoleDTOListRequest,
@@ -29,6 +26,14 @@ function normalizeUuid(value: string): string {
 }
 
 const SAFE_ROLE_UUID_SET = new Set(WalnutAdminConstSafeRoleId.map(normalizeUuid))
+
+/**
+ * 内置角色名（`Role` 常量）是 `@HasRole(...)` 显式角色门的 wire 值，只能由 seed / 迁移
+ * 创建；角色 API 拒绝新建或改名为内置名，避免用普通角色冒充显式角色门满足者。
+ * 授权语义本身只看显式角色属性（is_super / is_read_only / require_mfa / is_protected），
+ * 不再按这些名字短路。
+ */
+const RESERVED_ROLE_NAMES: ReadonlySet<string> = new Set(Object.values(Role))
 
 @Injectable()
 export class SysRoleService {
@@ -46,37 +51,15 @@ export class SysRoleService {
   /**
    * @description create role (controller: create)
    *
-   * `realm` 缺省 admin；非 admin 域（当前只有 app）只允许 root / 系统通道
-   * （`actor === undefined`）写入。判据在 service 层，控制器之外的内部调用同样受约束。
+   * 新角色一律普通角色：is_super / is_read_only / is_protected 由 seed / 迁移控制（不在
+   * create 白名单内），require_mfa 可显式指定（缺省 true 由 DDL 默认值兜底）。
    */
-  async create(dto: SysRoleDTOCreateRequest, em?: EntityManager, actor?: WalnutRealmWriteActor) {
-    // cannot create root/developer role
-    if (dto.roleName === Role.ROOT || dto.roleName === Role.DEVELOPER) {
+  async create(dto: SysRoleDTOCreateRequest, em?: EntityManager) {
+    if (RESERVED_ROLE_NAMES.has(dto.roleName)) {
       throw new WalnutAdminExceptionBadRequest()
     }
 
-    const realm = dto.realm ?? Realm.ADMIN
-    await this.assertRealmWrite(actor, realm, em)
-
-    return this.roleBasicRepo.create({ ...dto, realm }, em)
-  }
-
-  /** realm-write 判据（BE-09）：有 userId 时用 effective 角色解析 root，缺省回退 AT 快照 */
-  private async assertRealmWrite(
-    actor: WalnutRealmWriteActor,
-    realm: IWalnutAdminRealm,
-    em?: EntityManager,
-  ): Promise<void> {
-    if (realm === Realm.ADMIN || actor === undefined) {
-      assertRealmWriteAllowed(actor, realm)
-      return
-    }
-
-    const effectiveIsRoot =
-      actor.userId !== undefined
-        ? await this.dataScopeService.isRootActor(actor.userId, em)
-        : undefined
-    assertRealmWriteAllowed(actor, realm, effectiveIsRoot)
+    return this.roleBasicRepo.create({ ...dto }, em)
   }
 
   /**
@@ -90,33 +73,25 @@ export class SysRoleService {
   }
 
   /**
-   * 角色授权/启停/改名会改变成员权限串；写腿成功后按 `sys_user_role` 反查受影响 userId，
-   * **事务提交后**依次：成员 bump 版本 + 清 `AUTH:USER:AUTHZ:<userId>:*`、清角色/realm
+   * 角色授权/启停/改名/requireMfa 会改变成员权限串或 MFA 义务；写腿成功后按 `sys_user_role` 反查受影响 userId，
+   * **事务提交后**依次：成员 bump 版本 + 清 `AUTH:USER:AUTHZ:<userId>:*`、清角色
    * 派生缓存、失效成员数据权限描述符。bump 不能在事务内做（并发请求会用未提交旧数据
    * 写新 av 快照）；失败重试并记录，不静默吞掉。
    */
-  async update(
-    id: string,
-    dto: SysRoleDTOUpdateRequest,
-    em?: EntityManager,
-    actor?: WalnutRealmWriteActor,
-  ) {
-    // cannot update safe role（root / developer）：改菜单/状态/名字都能让受保护端点失效，
-    // 或把 developer 名字释放后再自建同名角色（架构复审）。
-    if (dto.roleName === Role.ROOT || dto.roleName === Role.DEVELOPER) {
+  async update(id: string, dto: SysRoleDTOUpdateRequest, em?: EntityManager) {
+    // 内置角色名不可通过角色 API 新建/改名（显式 @HasRole 门只认内置名）。
+    if (dto.roleName !== undefined && RESERVED_ROLE_NAMES.has(dto.roleName)) {
       throw new WalnutAdminExceptionBadRequest()
     }
 
     const role = await this.roleRepoService.findById(id, em)
-    // BE-09：按目标行当前 realm 判写权限（非 root / 非系统通道不可改 app realm 行）。
-    if (role !== null) {
-      await this.assertRealmWrite(actor, role.realm ?? Realm.ADMIN, em)
-    }
+    // 受保护角色（is_protected / is_super / safe role UUID）不可经角色 API 修改：
+    // 改菜单/状态/名字/requireMfa 都能削弱受保护端点或 MFA 义务（架构复审）。
     if (
       role !== null &&
       (SAFE_ROLE_UUID_SET.has(normalizeUuid(role.id)) ||
-        role.roleName === Role.ROOT ||
-        role.roleName === Role.DEVELOPER)
+        role.isProtected === true ||
+        role.isSuper === true)
     ) {
       throw new WalnutAdminExceptionBadRequest()
     }
@@ -135,9 +110,10 @@ export class SysRoleService {
 
     const permissionsAffected =
       dto.menus !== undefined ||
-      (dto.status !== undefined && role !== null && dto.status !== role.status)
+      (dto.status !== undefined && role !== null && dto.status !== role.status) ||
+      (dto.requireMfa !== undefined && role !== null && dto.requireMfa !== role.requireMfa)
 
-    // 角色名变化同样是授权输入（root/visitor 判定、AT 的 roleNames 都按名字），
+    // 角色名变化同样是授权输入（AT 的 roleNames / @HasRole 显式门都按名字），
     // 角色名唯一约束保证不会撞名；改名后旧 AT 必须立即失效。
     const roleNameAffected =
       dto.roleName !== undefined && role !== null && dto.roleName !== role.roleName
@@ -188,7 +164,7 @@ export class SysRoleService {
         }
 
         if (permissionsAffected || roleNameAffected) {
-          await this.clearRoleCachesAfterCommit(id, role?.realm ?? 'admin')
+          await this.clearRoleCachesAfterCommit(id)
         }
 
         if (dataScopeAffected || deptScopeAffected) {
@@ -230,22 +206,16 @@ export class SysRoleService {
     }
   }
 
-  /** 角色/realm 维度派生缓存清理：重试并记录，失败不阻断后续 data-scope 失效 */
-  private async clearRoleCachesAfterCommit(
-    roleId: string,
-    realm: IWalnutAdminRealm,
-  ): Promise<void> {
+  /** 角色维度派生缓存清理：重试并记录，失败不阻断后续 data-scope 失效 */
+  private async clearRoleCachesAfterCommit(roleId: string): Promise<void> {
     try {
-      await retryAsync(
-        async () => {
-          await this.cachePermissionsService.delRolePermissions(roleId)
-          await this.cachePermissionsService.delRealmPermissions(realm)
-        },
-        { attempts: 3, delayMs: 25 },
-      )
+      await retryAsync(async () => this.cachePermissionsService.delRolePermissions(roleId), {
+        attempts: 3,
+        delayMs: 25,
+      })
     } catch (error) {
       this.logger.error(
-        `Failed to clear role permission caches after retries: roleId=${roleId}, realm=${realm}`,
+        `Failed to clear role permission caches after retries: roleId=${roleId}`,
         error instanceof Error ? error.message : error,
       )
     }

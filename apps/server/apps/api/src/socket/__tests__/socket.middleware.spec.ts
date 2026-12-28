@@ -115,7 +115,6 @@ function createMiddleware(
       ? null
       : {
           authSessionKeyHash: sessionKeyHash,
-          realm: 'admin',
           clientType: 'admin-web',
           ...sessionPatch,
         },
@@ -209,9 +208,8 @@ describe('socketAuthMiddleware：握手验签（伪造/过期/会话缺失一律
       fingerprint: 'spec-fingerprint',
       // 收口：sid 供「按会话撤销」精确断开；缺失时为空串（旧 AT）
       sid: 'spec-sid',
-      // R3-B1：reconcile 用的授权版本 / realm / clientType（旧 AT 缺省值在此落盘）
+      // R3-B1：reconcile 用的授权版本 / clientType（旧 AT 缺省值在此落盘）
       av: 0,
-      realm: 'admin',
       ct: 'admin-web',
     })
     expect(getSession).toHaveBeenCalledWith('spec-user', 'spec-device-id', 'spec-sid')
@@ -239,7 +237,6 @@ describe('socketAuthMiddleware：握手验签（伪造/过期/会话缺失一律
       fingerprint: 'auth-fingerprint',
       sid: 'spec-sid',
       av: 0,
-      realm: 'admin',
       ct: 'admin-web',
     })
     expect(getSession).toHaveBeenCalledWith('spec-user', 'spec-device-id', 'spec-sid')
@@ -420,14 +417,12 @@ describe('socketAuthMiddleware：握手验签（伪造/过期/会话缺失一律
     expect(socket.data).toBeUndefined()
   })
 
-  it('app realm（miniapp）→ next(Error)（实时通道只服务 admin realm）', async () => {
+  it('miniapp 载体 → next(Error)（实时通道只服务管理端 Web / Desktop）', async () => {
     const { middleware } = createMiddleware(undefined, undefined, true, {
-      realm: 'app',
       clientType: 'miniapp',
     })
     const token = await createTokenService().generateJwtAccessToken({
       ...makePayload(),
-      realm: 'app',
       ct: 'miniapp',
     })
     const socket = createSocket({ token, deviceCookie: false, deviceHeader: 'spec-device-id' })
@@ -437,7 +432,7 @@ describe('socketAuthMiddleware：握手验签（伪造/过期/会话缺失一律
 
     expect(next).toHaveBeenCalledTimes(1)
     expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
-    expect((next.mock.calls[0]?.[0] as Error).message).toBe('Realm not allowed')
+    expect((next.mock.calls[0]?.[0] as Error).message).toBe('Client not allowed')
     expect(socket.data).toBeUndefined()
   })
 
@@ -445,12 +440,10 @@ describe('socketAuthMiddleware：握手验签（伪造/过期/会话缺失一律
     // K7c 起 admin-mobile 已不是合法 clientType：WS 握手与 HTTP 共用 validateAccessPayload，
     // 显式未知 ct 在一致性比较前就 40121（不再回落 admin-web 画像判合法）。
     const { middleware } = createMiddleware(undefined, undefined, true, {
-      realm: 'admin',
       clientType: 'admin-mobile',
     })
     const token = await createTokenService().generateJwtAccessToken({
       ...makePayload(),
-      realm: 'admin',
       ct: 'admin-mobile' as never,
     })
     const socket = createSocket({ token })

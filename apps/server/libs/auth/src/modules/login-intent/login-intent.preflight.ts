@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { WalnutAdminExceptionDuplicateSignIn } from '@walnut-server/exceptions/business/auth'
@@ -28,12 +28,11 @@ export class LoginIntentPreflightService {
    */
   async assertExchangeAllowed(input: {
     userId: string
-    realm: IWalnutAdminRealm
     deviceId: string
     clientType: IWalnutAdminClientType
     em?: EntityManager
   }): Promise<void> {
-    const policy = await this.clientPolicyService.resolve(input.realm, input.clientType)
+    const policy = await this.clientPolicyService.resolve(input.clientType)
 
     if (policy.onNewLogin !== ClientPolicyOnNewLogin.REJECT) {
       return

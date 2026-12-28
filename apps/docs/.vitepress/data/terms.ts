@@ -4,7 +4,7 @@
  * 口径：从 shared/sign.md、shared/opaque.md、shared/capjs.md、shared/device.md、
  * backend/permissions/{mfa,token-session,data-scope}.md、flows/* 与 monorepo/glossary.md 提炼；
  * 只写现行事实，不外推。`auto: true` 的词参与 markdown 自动增强（长词优先），
- * `auto: false` 的高频泛词（realm / ticket / AT / RT）只支持手动 `<WTerm id="..." />`，避免通篇下划线。
+ * `auto: false` 的高频泛词（ticket / AT / RT）只支持手动 `<WTerm id="..." />`，避免通篇下划线。
  * 链接由 `plugins/__tests__/doc-interactions.test.ts` 逐条校验存在。
  */
 
@@ -179,7 +179,7 @@ export const TERMS: readonly TermEntry[] = [
     label: 'HKDF',
     aliases: ['HKDF'],
     summary:
-      'HKDF 密钥派生：`kResp` = HKDF(SHA256(sessionKey), aesKey, 域串)，`kRespDevice` 由 aesKey 派生；域字符串分域，不得混用。',
+      'HKDF 密钥派生：`kResp` = HKDF(SHA256(sessionKey), aesKey, 固定 info 串)，`kRespDevice` 由 aesKey 派生；不同用途的 info 串相互分离，不得混用。',
     links: [{ label: '签名与加密体系', href: '/content/shared/sign' }],
     auto: true,
   },
@@ -188,7 +188,7 @@ export const TERMS: readonly TermEntry[] = [
     label: 'kResp / kRespDevice',
     aliases: ['kRespDevice', 'kResp'],
     summary:
-      '响应签 HMAC 密钥：`kResp` 由 sessionKey + aesKey 经 HKDF 派生（v3 会话）；`kRespDevice` 由 aesKey 派生（v3-pre / sign-free 白名单）。',
+      '响应签 HMAC 密钥：`kResp` 由 sessionKey + aesKey 经 HKDF 派生（已验证 v3 会话）；`kRespDevice` 由设备 aesKey 派生（无会话上下文但有设备 `aesKey` + nonce 时）。',
     links: [{ label: '签名与加密体系', href: '/content/shared/sign' }],
     auto: true,
   },
@@ -242,7 +242,7 @@ export const TERMS: readonly TermEntry[] = [
     label: 'OTP',
     aliases: ['OTP'],
     summary:
-      '一次性验证码（邮箱 / 手机）：app realm 的主要登录通道之一；带冷却、标识 / IP / 设备维度限流与失败锁。',
+      '一次性验证码（邮箱 / 手机）：四端可用的主要登录通道之一；带冷却、标识 / IP / 设备维度限流与失败锁。',
     links: [{ label: '登录认证全流程', href: '/content/flows/auth-login' }],
     auto: true,
   },
@@ -251,7 +251,7 @@ export const TERMS: readonly TermEntry[] = [
     label: 'JWT',
     aliases: ['JWT'],
     summary:
-      'JSON Web Token：AT / RT 都是 JWT；AT 带 `sid` / `realm` / `ct` / `av` 且每请求查会话键，RT payload 只含 `jti` / `sid`。',
+      'JSON Web Token：AT / RT 都是 JWT；AT 带 `sid` / `ct` / `av` 且每请求查会话键，RT payload 只含 `jti` / `sid`。',
     links: [{ label: 'Token 与会话', href: '/content/backend/permissions/token-session' }],
     auto: true,
   },
@@ -295,20 +295,6 @@ export const TERMS: readonly TermEntry[] = [
     auto: true,
   },
   {
-    id: 'realm',
-    label: 'realm（账号域）',
-    aliases: ['realm'],
-    summary:
-      '账号域：`admin`（管理端）或 `app`（移动端 / 小程序）；由账号 `user.realm` 决定，登录不再带 realm；跨域冲突走 40137，策略收窄 / 端不允许走 40122。',
-    links: [
-      {
-        label: '40121 / 40122 易混辨析',
-        href: '/content/backend/permissions/error-codes#client-mismatch-vs-not-allowed',
-      },
-    ],
-    auto: false,
-  },
-  {
     id: 'ticket',
     label: 'ticket（一次性票据）',
     aliases: ['ticket'],
@@ -322,7 +308,7 @@ export const TERMS: readonly TermEntry[] = [
     label: 'AT（Access Token）',
     aliases: ['AT', 'Access Token', 'access token'],
     summary:
-      '短时 JWT，走 `Authorization: Bearer`；带 `sid` / `av` / `realm` / `ct`，每次请求查会话键，查无 → 40101。',
+      '短时 JWT，走 `Authorization: Bearer`；带 `sid` / `av` / `ct`，每次请求查会话键，查无 → 40101。',
     links: [{ label: 'Token 与会话', href: '/content/backend/permissions/token-session' }],
     auto: false,
   },

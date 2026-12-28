@@ -47,6 +47,12 @@ export interface MiniAppPageEntry {
     | { permissions?: string | readonly string[] | null; mode?: 'and' | 'or' }
   /** 页面级 keep-alive 提示；v1 只登记，不驱动（tab 页实例本来常驻）。 */
   keepAlive?: 'instance' | 'storage' | false
+  /**
+   * 仅 kind='page'：页面访问由菜单投影控制（如动态入口 miniapp/about）。
+   * 为 true 时，菜单未授予 / 被移除后即使没有 blockedPageKeys 记录也拒绝直接打开；
+   * 未声明的普通页（password / scan 等内部页）仍保持可达。
+   */
+  menuControlled?: boolean
   /** 预留：菜单 `meta.transition` 下发时的映射键；v1 直接取这里的值。 */
   transition?: string
 }
@@ -109,6 +115,7 @@ const REGISTRY: readonly MiniAppPageEntry[] = [
     fallbackTitle: '关于',
     requiresAuth: true,
     titleKey: 'sys.menu.about',
+    menuControlled: true,
     transition: 'slide-left',
   },
   {
@@ -133,7 +140,7 @@ const REGISTRY: readonly MiniAppPageEntry[] = [
   },
   {
     // 扫码确认（K7c 客户端 UI）：登录后 PageShell 右上角入口到达；非 tab 页。
-    // 入口显隐由会话 realm / feature flag / 能力探测决定（见 pages/scan/entry.ts）。
+    // 入口显隐由登录态 / feature flag / 服务端能力探测决定（见 pages/scan/entry.ts）。
     pageKey: 'miniapp/scan',
     route: 'pages/scan/index',
     kind: 'page',

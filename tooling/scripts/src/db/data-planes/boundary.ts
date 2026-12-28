@@ -138,7 +138,7 @@ export function checkMigrationBoundary(
       violations.push({
         rule: 'legacy-modified',
         file,
-        message: `${file} 是冻结的历史 migration，但内容 sha256 与 2026-12-18 账本不一致（期望 ${original.sha256.slice(0, 12)}…，实际 ${sha256.slice(0, 12)}…）。历史 migration 只读：不要修改，新增 migration 表达变更。`,
+        message: `${file} 是冻结的历史 migration，但内容 sha256 与冻结账本不一致（期望 ${original.sha256.slice(0, 12)}…，实际 ${sha256.slice(0, 12)}…）。历史 migration 只读（Round18 已一次性重基线）：不要修改，新增 migration 表达变更。`,
       })
       continue
     }

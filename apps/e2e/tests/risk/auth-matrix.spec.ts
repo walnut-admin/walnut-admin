@@ -8,11 +8,17 @@
  *   （恢复码）一次性、TOTP 解绑后重绑、多设备在线 + 踢下线、主动登出。
  *
  */
-import { createLoginableUser, deleteLoginableUser, loginAs } from '../../lib/account-fixtures.ts'
+import {
+  createLoginableUser,
+  deleteLoginableUser,
+  loginAs,
+  uniqueUserName,
+} from '../../lib/account-fixtures.ts'
 import { trackDevice, uniqueLocalIp } from '../../lib/device-fixtures.ts'
 import {
   countActiveRefreshTokensForDevice,
   deleteMonitorUserByDeviceId,
+  deleteRoleById,
   findRoleIdByName,
   findTotpMfaRow,
   findUserDeviceRow,
@@ -35,7 +41,7 @@ import { authSessionKeyPattern, scanKeys, withRedis } from '../../lib/redis.ts'
 import { readCredentials } from '../../scripts/env.ts'
 import { expect, test } from '../fixtures.ts'
 
-/** seed 里的非 root 角色：权限走角色名短路之外的正常路径，且 MFA guard 不会被 visitor 跳过 */
+/** seed 里要求 MFA 的非 root 角色：权限走正常 RBAC 路径，MFA 义务来自角色 require_mfa 属性 */
 const NON_MFA_FREE_ROLE = 'test-home'
 
 interface Envelope {
@@ -90,6 +96,39 @@ test.describe('auth 面矩阵（MFA / 会话 / 登出）', { tag: '@risk' }, () 
       })
     } finally {
       await deleteLoginableUser(user)
+    }
+  })
+
+  test('M1b 角色不要求 MFA（requireMfa=false）：未绑定 MFA 的用户访问受保护端点 20000', async () => {
+    const root = await rootClient()
+    const role = await root.root<{ id: string }>('POST', SystemRoutes.ROLE, {
+      roleName: uniqueUserName('e2e-auth-nomfa-role'),
+      description: 'role without MFA obligation',
+      order: 100,
+      status: true,
+      requireMfa: false,
+    })
+    const user = await createLoginableUser(root, {
+      userNamePrefix: 'e2e-auth-nomfa-role',
+      roleId: role.id,
+    })
+
+    try {
+      const client = await loginAs(user)
+      const envelope = await profileEnvelope(client)
+      expect(
+        envelope.code,
+        `requireMfa=false 的角色不应触发 MFA 拦截，实际 ${envelope.code} ${envelope.msg ?? ''}`,
+      ).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+      await withPg(async (pg) => {
+        expect(await readUserMfaSetup(pg, user.userId), '未绑定用户的 mfa_setup 应为 false').toBe(
+          false,
+        )
+        expect(await findTotpMfaRow(pg, user.userId), '未绑定用户不应有 totp 行').toBeNull()
+      })
+    } finally {
+      await deleteLoginableUser(user)
+      await withPg((pg) => deleteRoleById(pg, role.id)).catch(() => {})
     }
   })
 

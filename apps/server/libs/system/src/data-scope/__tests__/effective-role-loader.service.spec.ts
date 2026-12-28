@@ -12,7 +12,7 @@ import { EffectiveRoleLoaderService } from '../effective-role-loader.service'
 
 /**
  * 统一有效角色 loader 的判据（AU-03 / REV-ARCH-07）：
- * - 一次加载统一给出 user / junction 绑定顺序 / realm 过滤 / 启用角色；
+ * - 一次加载统一给出 user / junction 绑定顺序 / 启用角色（全局角色模型，无账号维度过滤）；
  * - 有效角色（SWITCH/COMBINE）与目标绑定角色（COMBINE override）同源；
  * - 请求级 memo：同一 ALS 请求内重复解析只打库一次、结果共享；请求结束即失效；
  * - 失败不写入 memo；`em` 不同不共享结果；无 ALS 上下文时退化为直读。
@@ -24,7 +24,6 @@ interface IFakeUser {
   id: string
   roleMode: string
   currentRole: string | null
-  realm?: string
   status?: boolean
   mfaSetup?: boolean
 }
@@ -33,7 +32,6 @@ interface IFakeRole {
   id: string
   roleName: string
   status: boolean
-  realm?: string
 }
 
 function createFixture(roleMode: IWalnutAdminConstRoleMode = WalnutAdminConstRoleMode.SWITCH) {
@@ -42,25 +40,20 @@ function createFixture(roleMode: IWalnutAdminConstRoleMode = WalnutAdminConstRol
       id: USER,
       roleMode: WalnutAdminConstRoleMode.SWITCH,
       currentRole: 'role-low',
-      realm: 'admin',
       status: true,
     })),
   }
   const roleRepo = {
-    findRoleIdsByUserId: vi.fn(async () => ['role-root', 'role-low', 'role-disabled', 'role-app']),
+    findRoleIdsByUserId: vi.fn(async () => ['role-root', 'role-low', 'role-disabled']),
     findByIds: vi.fn(async (ids: string[]) =>
       ids
         .map((id) => roleRepo.roles.get(id))
         .filter((role): role is IFakeRole => role !== undefined),
     ),
     roles: new Map<string, IFakeRole>([
-      ['role-root', { id: 'role-root', roleName: 'root', status: true, realm: 'admin' }],
-      ['role-low', { id: 'role-low', roleName: 'business', status: true, realm: 'admin' }],
-      [
-        'role-disabled',
-        { id: 'role-disabled', roleName: 'disabled', status: false, realm: 'admin' },
-      ],
-      ['role-app', { id: 'role-app', roleName: 'app-root', status: true, realm: 'app' }],
+      ['role-root', { id: 'role-root', roleName: 'root', status: true }],
+      ['role-low', { id: 'role-low', roleName: 'business', status: true }],
+      ['role-disabled', { id: 'role-disabled', roleName: 'disabled', status: false }],
     ]),
   }
   const functionalRole: IWalnutAdminConstAppSettingFunctionalRoleKeys<IWalnutAdminConstRoleMode> = {
@@ -86,15 +79,13 @@ function createFixture(roleMode: IWalnutAdminConstRoleMode = WalnutAdminConstRol
 }
 
 describe('effectiveRoleLoaderService：统一加载与选择', () => {
-  it('loadUserRoleContext：按 junction 顺序过滤 realm/status，统一给出三类角色集合', async () => {
+  it('loadUserRoleContext：按 junction 顺序过滤 status，统一给出绑定/启用角色集合', async () => {
     const { loader } = createFixture()
 
-    const context = await loader.loadUserRoleContext(USER, { requestedRealm: 'admin' })
+    const context = await loader.loadUserRoleContext(USER)
 
-    expect(context.realm).toBe('admin')
-    expect(context.realmMismatch).toBe(false)
-    expect(context.boundRoleIds).toEqual(['role-root', 'role-low', 'role-disabled', 'role-app'])
-    expect(context.realmRoles.map((role) => role.id)).toEqual([
+    expect(context.boundRoleIds).toEqual(['role-root', 'role-low', 'role-disabled'])
+    expect(context.boundRoles.map((role) => role.id)).toEqual([
       'role-root',
       'role-low',
       'role-disabled',
@@ -121,7 +112,7 @@ describe('effectiveRoleLoaderService：统一加载与选择', () => {
     expect(targetResolution?.selection.roleNames).toEqual(['root', 'business'])
   })
 
-  it('requireEnabledUser=true：用户缺失/停用返回 null；错误 realm 标记 mismatch', async () => {
+  it('requireEnabledUser=true：用户缺失/停用返回 null', async () => {
     const fixture = createFixture()
     fixture.userRepo.findUserByUserId.mockResolvedValueOnce(null)
     await expect(
@@ -132,18 +123,14 @@ describe('effectiveRoleLoaderService：统一加载与选择', () => {
       id: USER,
       roleMode: WalnutAdminConstRoleMode.SWITCH,
       currentRole: 'role-low',
-      realm: 'admin',
       status: false,
     })
     await expect(
       fixture.loader.resolveEffectiveRoles(USER, { requireEnabledUser: true }),
     ).resolves.toBeNull()
-
-    const context = await fixture.loader.loadUserRoleContext(USER, { requestedRealm: 'app' })
-    expect(context.realmMismatch).toBe(true)
   })
 
-  it('用户缺失的容错路径：effectiveRoleMode 回落 COMBINE，绑定角色按 admin 域保守判定', async () => {
+  it('用户缺失的容错路径：effectiveRoleMode 回落 COMBINE，绑定角色按启用行保守判定', async () => {
     const fixture = createFixture()
     fixture.userRepo.findUserByUserId.mockResolvedValue(null)
 
@@ -246,7 +233,7 @@ describe('effectiveRoleLoaderService：请求级 memo 与失效边界', () => {
       ])
       expect(a).not.toBeNull()
       expect(b).not.toBeNull()
-      expect(c.realm).toBe('admin')
+      expect(c.boundRoleIds).toContain('role-root')
     })
     expect(fixture.userRepo.findUserByUserId).toHaveBeenCalledTimes(1)
     expect(fixture.roleRepo.findRoleIdsByUserId).toHaveBeenCalledTimes(1)
@@ -256,7 +243,7 @@ describe('effectiveRoleLoaderService：请求级 memo 与失效边界', () => {
   it('bypassRequestCache 重算后更新 memo：后续默认调用看到新值，不再回旧缓存', async () => {
     await fixture.als.run(async () => {
       const first = await fixture.loader.loadUserRoleContext(USER)
-      expect(first.boundRoleIds).toEqual(['role-root', 'role-low', 'role-disabled', 'role-app'])
+      expect(first.boundRoleIds).toEqual(['role-root', 'role-low', 'role-disabled'])
 
       fixture.roleRepo.findRoleIdsByUserId.mockResolvedValue(['role-root'])
       const bypassed = await fixture.loader.loadUserRoleContext(USER, {
@@ -324,20 +311,13 @@ describe('effectiveRoleLoaderService：请求级 memo 与失效边界', () => {
     loaderWithEmitter.onModuleDestroy()
   })
 
-  it('realm 维度隔离：同一用户不同 requestedRealm 的 memo 互不覆盖', async () => {
+  it('请求级 memo 无账号维度分桶：同一用户重复加载共享同一次读取', async () => {
     await fixture.als.run(async () => {
-      const admin = await fixture.loader.loadUserRoleContext(USER, { requestedRealm: 'admin' })
-      const app = await fixture.loader.loadUserRoleContext(USER, { requestedRealm: 'app' })
-      const againAdmin = await fixture.loader.loadUserRoleContext(USER, {
-        requestedRealm: 'admin',
-      })
+      const first = await fixture.loader.loadUserRoleContext(USER)
+      const again = await fixture.loader.loadUserRoleContext(USER)
 
-      expect(admin.realm).toBe('admin')
-      expect(admin.realmMismatch).toBe(false)
-      expect(app.realm).toBe('admin')
-      expect(app.realmMismatch).toBe(true)
-      expect(againAdmin.realmMismatch).toBe(false)
-      // 不同 realm 的 context 分开缓存，但底层 user/junction 仍共享同一条请求级 memo
+      expect(first.boundRoleIds).toEqual(again.boundRoleIds)
+      expect(again.enabledRoles.map((role) => role.id)).toEqual(['role-root', 'role-low'])
       expect(fixture.roleRepo.findRoleIdsByUserId).toHaveBeenCalledTimes(1)
     })
   })

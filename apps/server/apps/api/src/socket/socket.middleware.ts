@@ -12,18 +12,18 @@ import { getWalnutAdminDeviceIdWithSource } from '@walnut-server/cookie'
 import { AuthMetricsService } from '@walnut-server/observability'
 import { SysDeviceRepositoryService } from '@walnut-server/system'
 import { AppTokenService } from '@walnut-server/token'
-import { DefaultClientType, DefaultRealm, Realm } from '@walnut/contract'
+import { ClientType, DefaultClientType } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
 import cookieParser from 'cookie-parser'
 import { ISocket } from './socket'
 
-/** 实时通道只服务 admin realm（与 SocketGateway 类级 @RequireRealm(ADMIN) 同口径） */
+/** 实时通道只服务管理端 Web / Desktop 载体（与 SocketGateway 类级 @RequireClientType 同口径） */
 const SOCKET_ALLOWED_METADATA = {
-  realms: [Realm.ADMIN],
-  clientTypes: [],
+  clientTypes: [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP],
   authenticatedOnly: false,
   authFlow: null,
   isPublic: false,
+  access: true,
 } as const
 
 /** 只接受非空字符串（去掉首尾空白）；其余一律视为未提供 */
@@ -64,10 +64,10 @@ export class SocketAuthMiddleware {
     private readonly deviceRepo: SysDeviceRepositoryService,
     // 撤销版本在 WS 握手侧同样生效（否则角色变更/禁用后旧 AT 仍能收实时事件）
     private readonly cacheAuthzService: AppTechCacheAuthzService,
-    // realm/ct/share_token 校验与 HTTP 同源
+    // ct/share_token 校验与 HTTP 同源
     private readonly clientPolicyService: AuthClientPolicyService,
-    // K4：socket 不经过 HTTP middleware / RealmGuard，握手用同一个 admission policy
-    // 判 admin realm（40121/40122 与 HTTP 同源）
+    // K4：socket 不经过 HTTP middleware / AdmissionGuard，握手用同一个 admission policy
+    // 判端点 clientType 约束（40121/40122 与 HTTP 同源）
     private readonly authPolicyService: AuthPolicyService,
     // R3-B0：WS 侧的 40120-40123 计数（scope='ws'）
     @Optional() private readonly authMetrics?: AuthMetricsService,
@@ -138,10 +138,9 @@ export class SocketAuthMiddleware {
 
       if (!payload) return next(new Error('Invalid access token'))
 
-      // 5. 与 HTTP 侧共用的 AT 校验内核：会话存在 / 绝对上限 / realm·ct / av / 实时快照
+      // 5. 与 HTTP 侧共用的 AT 校验内核：会话存在 / 绝对上限 / ct / av / 实时快照
       // （不再只查会话键 + 版本，WS 与 HTTP 的判据保持同源）
       let user: IWalnutAdminAccessTokenPayload
-      let realmFacts: IWalnutAdminAuthRealmFacts | null = null
       try {
         user = await validateAccessPayload(payload, device, {
           authSessionService: this.authSessionService,
@@ -151,30 +150,25 @@ export class SocketAuthMiddleware {
           logger: this.logger,
           metrics: this.authMetrics,
           scope: 'ws',
-          onFacts: (facts) => {
-            realmFacts = facts.realmFacts
-          },
         })
       } catch {
         return next(new Error('Invalid access token'))
       }
 
-      // 5.1 实时通道只服务 admin realm：类级 `@RequireRealm(ADMIN)` 只对 HTTP 生效，
-      // socket 握手不经过 HTTP middleware / RealmGuard，必须在这里用同一个 admission
-      // policy 判 40122（app realm token 直接断开）。
+      // 5.1 实时通道只服务管理端 Web / Desktop 载体：类级 `@RequireClientType` 只对 HTTP 生效，
+      // socket 握手不经过 HTTP middleware / AdmissionGuard，必须在这里用同一个 admission
+      // policy 判 40122（其它载体 token 直接断开）。
       const accessDecision = this.authPolicyService.evaluateAccess({
         subject: {
-          realm: user.realm ?? DefaultRealm,
           clientType: user.ct ?? DefaultClientType,
         },
-        realmFacts,
         metadata: SOCKET_ALLOWED_METADATA,
       })
 
       if (!accessDecision.allow) {
-        // 40121（身份不一致）在 JWT 层始终 enforce；40122 是 admin realm 端点约束。
+        // 40121（身份不一致）在 JWT 层始终 enforce；40122 是端点 clientType 约束。
         return next(
-          new Error(accessDecision.code === 40121 ? 'Client mismatch' : 'Realm not allowed'),
+          new Error(accessDecision.code === 40121 ? 'Client mismatch' : 'Client not allowed'),
         )
       }
 
@@ -199,7 +193,7 @@ export class SocketAuthMiddleware {
       }
 
       // 6. hang to socket.data（sid 供「按会话撤销」精确断开用；旧 AT 可缺省）
-      // R3-B1：av / realm / ct 一并落盘 —— socket reconcile 直接与 Redis 权威状态比较，
+      // R3-B1：av / ct 一并落盘 —— socket reconcile 直接与 Redis 权威状态比较，
       // 不需要为每个连接重新解析 AT。
       socket.data = {
         userId: user.userId,
@@ -207,7 +201,6 @@ export class SocketAuthMiddleware {
         fingerprint,
         sid: user.sid ?? '',
         av: user.av ?? 0,
-        realm: user.realm ?? DefaultRealm,
         ct: user.ct ?? DefaultClientType,
       }
 

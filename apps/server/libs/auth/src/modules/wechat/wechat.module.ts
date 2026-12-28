@@ -15,7 +15,7 @@ import { WechatTicketService } from './wechat-ticket.service'
 import { WechatSettingService } from './wechat.setting.service'
 
 /**
- * 小程序微信登录 / 绑定模块（app realm）。
+ * 小程序微信登录 / 绑定模块。
  * 依赖：identity 的 `SysUserWechatModule` / `SysUserSharedModule` / `SysUserIdentitySharedModule`；
  * auth 的 `AuthSharedModule`（签发）/ `AuthClientModule`（端策略）/ `AuthAuditModule` /
  * `AuthSignoutModule`（security-policy 全端下线）；

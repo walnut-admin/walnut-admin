@@ -5,7 +5,7 @@ import { resolveClientTransportFacts, shouldExposeRefreshTokenInBody } from '../
  * 端传输事实解析（K4）。
  * 来源优先级：`req.auth.declaration`（AuthContextMiddleware 已解析）→ header
  * `x-client-type` → body.clientType → query.clientType → 默认 admin-web。
- * 本函数只描述事实：非法声明回落默认端、不抛 40099（40099 由 RealmGuard 对
+ * 本函数只描述事实：非法声明回落默认端、不抛 40099（40099 由 AdmissionGuard 对
  * 消费声明的入口抛出）。
  */
 
@@ -24,7 +24,7 @@ function declarationOf(
 }
 
 describe('resolveClientTransportFacts', () => {
-  it('未声明 → admin-web / browser（既有客户端零回归； 不再携带 realm）', () => {
+  it('未声明 → admin-web / browser（既有客户端零回归）', () => {
     const context = resolveClientTransportFacts({})
 
     expect(context).toEqual({
@@ -44,8 +44,6 @@ describe('resolveClientTransportFacts', () => {
     expect(context.clientType).toBe('miniapp')
     expect(context.isBrowser).toBe(false)
     expect(context.declared).toBe(true)
-    // K7a：载体不再自报/推导 realm —— realm 只来自账号
-    expect(context).not.toHaveProperty('realm')
   })
 
   it('body 优先于 query', () => {
@@ -56,7 +54,7 @@ describe('resolveClientTransportFacts', () => {
     expect(context.clientType).toBe('mobile-app')
   })
 
-  it('四端到传输通道的映射（realm 由账号决定，不在此处）', () => {
+  it('四端到传输通道的映射', () => {
     expect(
       resolveClientTransportFacts({ headers: { 'x-client-type': 'admin-web' } }).isBrowser,
     ).toBe(true)

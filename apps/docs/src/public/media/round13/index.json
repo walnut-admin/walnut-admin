@@ -1,7 +1,7 @@
 {
   "schema": "round13-evidence-v1",
-  "generatedAt": "2026-12-21T03:25:01.565Z",
-  "commit": "ee441cac1",
+  "generatedAt": "2026-12-27T03:30:39.004Z",
+  "commit": "843de7613",
   "branch": "feat/round12-v3-full-flow",
   "environment": "e2e/default stage stack (3001/4173) · WeChat DevTools · Android AVD",
   "policy": {
@@ -1903,62 +1903,6 @@
       "type": "image",
       "sha256": ["aacd913aae828976cec4fdc9eb0cc598020fd90f1347254cad5d4ba258446145"],
       "bytes": [60209]
-    },
-    {
-      "id": "wd-toast-40136",
-      "surface": "web-desktop",
-      "coversSurfaces": ["admin", "desktop"],
-      "kind": "error",
-      "code": 40136,
-      "flow": "toast-injected",
-      "step": "toast-40136",
-      "evidenceType": "screenshot",
-      "files": ["web-desktop/errors/toast-40136.png"],
-      "video": null,
-      "caption": "Web：40136 该手机号已用于管理端账号，请使用管理端或联系管理员（真实请求注入 canonical 错误壳 → 全局 toast）",
-      "behavior": "injected-response：真实 POST /system/user/list → error-presentation → 全局 toast（该手机号已用于管理端账号，请使用管理端或联系管理员）",
-      "redaction": [
-        "无 token/密码/验证码",
-        "测试账号（root/admin）",
-        "无完整 deviceId",
-        "无真实邮箱手机"
-      ],
-      "requiresUI": true,
-      "status": "captured",
-      "source": "injected-response",
-      "capturedAt": "2026-12-21T04:28:00+08:00",
-      "sourceRun": "round13-media-recapture-web",
-      "type": "image",
-      "sha256": ["f0de047e23415ab54fc0dbfd61416adf25fd0733baa0e24589a559c8904f32e6"],
-      "bytes": [60389]
-    },
-    {
-      "id": "wd-toast-40137",
-      "surface": "web-desktop",
-      "coversSurfaces": ["admin", "desktop"],
-      "kind": "error",
-      "code": 40137,
-      "flow": "toast-injected",
-      "step": "toast-40137",
-      "evidenceType": "screenshot",
-      "files": ["web-desktop/errors/toast-40137.png"],
-      "video": null,
-      "caption": "Web：40137 该手机号或邮箱属于另一账号域，请在对应客户端登录，或联系管理员。（真实请求注入 canonical 错误壳 → 全局 toast）",
-      "behavior": "injected-response：真实 POST /system/user/list → error-presentation → 全局 toast（该手机号或邮箱属于另一账号域，请在对应客户端登录，或联系管理员。）",
-      "redaction": [
-        "无 token/密码/验证码",
-        "测试账号（root/admin）",
-        "无完整 deviceId",
-        "无真实邮箱手机"
-      ],
-      "requiresUI": true,
-      "status": "captured",
-      "source": "injected-response",
-      "capturedAt": "2026-12-21T04:28:00+08:00",
-      "sourceRun": "round13-media-recapture-web",
-      "type": "image",
-      "sha256": ["0b791ce44726cc504c417ab5f35f7928542178751aff9a5e51c678b66855ec38"],
-      "bytes": [56539]
     },
     {
       "id": "wd-toast-40300",
@@ -4776,35 +4720,35 @@
     }
   ],
   "coverage": {
-    "codesTotal": 90,
-    "errorCodes": 89,
+    "codesTotal": 88,
+    "errorCodes": 87,
     "uiRequiredCodes": [
       40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
       40061, 40062, 40063, 40064, 40065, 40066, 40099, 40102, 40103, 40104, 40105, 40106, 40107,
       40108, 40109, 40111, 40114, 40115, 40116, 40118, 40121, 40122, 40123, 40124, 40127, 40128,
-      40131, 40132, 40133, 40134, 40135, 40136, 40137, 40300, 40400, 40401, 40601, 40602, 40603,
-      40604, 40605, 40606, 40607, 40608, 40609, 40610, 40667, 42900, 42901, 50000, 50001, 50002,
-      50300, 50301, 50302
+      40131, 40132, 40133, 40134, 40135, 40300, 40400, 40401, 40601, 40602, 40603, 40604, 40605,
+      40606, 40607, 40608, 40609, 40610, 40667, 42900, 42901, 50000, 50001, 50002, 50300, 50301,
+      50302
     ],
     "capturedCodes": [
       40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
       40061, 40062, 40063, 40064, 40065, 40066, 40099, 40101, 40102, 40103, 40104, 40105, 40106,
       40107, 40108, 40109, 40111, 40112, 40113, 40114, 40115, 40116, 40117, 40118, 40119, 40120,
       40121, 40122, 40123, 40124, 40125, 40126, 40127, 40128, 40131, 40132, 40133, 40134, 40135,
-      40136, 40137, 40300, 40400, 40401, 40601, 40602, 40603, 40604, 40605, 40606, 40607, 40608,
-      40609, 40610, 40667, 42900, 42901, 50000, 50001, 50002, 50300, 50301, 50302
+      40300, 40400, 40401, 40601, 40602, 40603, 40604, 40605, 40606, 40607, 40608, 40609, 40610,
+      40667, 42900, 42901, 50000, 50001, 50002, 50300, 50301, 50302
     ],
     "uiRequiredNotCaptured": [],
     "bySurface": {
       "web-desktop": {
-        "items": 137,
+        "items": 135,
         "codes": [
           40000, 40001, 40002, 40003, 40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060,
           40061, 40062, 40063, 40064, 40065, 40066, 40099, 40101, 40102, 40103, 40104, 40105, 40106,
           40107, 40108, 40109, 40111, 40112, 40113, 40114, 40115, 40116, 40117, 40118, 40119, 40120,
           40121, 40122, 40123, 40124, 40125, 40126, 40127, 40128, 40131, 40132, 40133, 40134, 40135,
-          40136, 40137, 40300, 40400, 40401, 40601, 40602, 40603, 40604, 40605, 40606, 40607, 40608,
-          40609, 40610, 40667, 42900, 42901, 50000, 50001, 50002, 50300, 50301, 50302
+          40300, 40400, 40401, 40601, 40602, 40603, 40604, 40605, 40606, 40607, 40608, 40609, 40610,
+          40667, 42900, 42901, 50000, 50001, 50002, 50300, 50301, 50302
         ]
       },
       "miniapp": {
@@ -4850,8 +4794,8 @@
       {
         "id": "nc-oauth-full-flow",
         "surface": "all",
-        "area": "OAuth（Google/GitHub/Gitee）成功回调、OTP 自动注册（app realm 新用户）、MFA 首次绑定（native）",
-        "reason": "OAuth 成功回调需真实外部 provider 账号 + 可达回调地址（本栈回调不属于 4173，且为外部真实账号，不伪造）；OTP 自动注册需 `app.auth.*.newUserSignup=1` 的 app realm（miniapp/mobile）入口，本轮已真采 admin 测试账号的邮箱 OTP 登录，未采 app realm 新用户自动注册；MFA 首次绑定由 journey E2E 覆盖。**忘记密码 → OPAQUE 重置** 已由后续⑦ `round13-media-auth2-web` 真实采齐（见 `wd-flow-forgot-password-*`），不在此列",
+        "area": "OAuth（Google/GitHub/Gitee）成功回调、OTP 自动注册（新用户）、MFA 首次绑定（native）",
+        "reason": "OAuth 成功回调需真实外部 provider 账号 + 可达回调地址（本栈回调不属于 4173，且为外部真实账号，不伪造）；OTP 自动注册需 `app.auth.*.newUserSignup=1` 的 miniapp/mobile 入口，本轮已真采 admin 测试账号的邮箱 OTP 登录，未采新用户自动注册；MFA 首次绑定由 journey E2E 覆盖。**忘记密码 → OPAQUE 重置** 已由后续⑦ `round13-media-auth2-web` 真实采齐（见 `wd-flow-forgot-password-*`），不在此列",
         "alternative": "后续⑤ `round13-media-auth-web`（WebAuthn / QR 成功 / 邮箱 OTP 登录）；后续⑦ `round13-media-auth2-web`（忘记密码完整重置 7 张）；journey/mfa-totp-bind；OAuth 仅入口 / 40107 错误码由 error-presentation 单测与 API spec 覆盖"
       },
       {
@@ -4885,7 +4829,7 @@
     ],
     "sources": {
       "real": 100,
-      "injected-response": 62,
+      "injected-response": 60,
       "page-render": 4,
       "real-tampered": 3
     },

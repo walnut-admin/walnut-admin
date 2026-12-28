@@ -6,7 +6,7 @@ import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-serv
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import {
-  WalnutAdminConstAppRealmDefaultRole,
+  WalnutAdminConstAppDefaultRole,
   WalnutAdminConstSafeRoleId,
 } from '@walnut-server/const/role'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
@@ -169,7 +169,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     })
 
     const limitedIdentifier = `otp-limit-${seed8}@example.com`
-    // BE-02 后 admin realm 同样受统一 OTP 滥用冷却（60s）约束；本用例只测动态限流
+    // BE-02 后 OTP 滥用冷却（60s）统一约束所有声明；本用例只测动态限流
     // （sendLimit=2 / sendTtl=600），每次发送前清掉冷却键以隔离两套限流。
     const cooldownDigest = createHash('sha256').update(limitedIdentifier).digest('hex').slice(0, 16)
     const cooldownKey = walnutCacheKey(`AUTH:OTP:COOLDOWN:email:${cooldownDigest}`)
@@ -283,8 +283,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     const data = bodyOf<{ accessToken: string }>(res).data
     const claims = JSON.parse(
       Buffer.from(data.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
-    ) as { userId?: string; realm?: string }
-    expect(claims.realm).toBe('app')
+    ) as { userId?: string; ct?: string }
     const dirtyUserId = claims.userId ?? ''
     expect(dirtyUserId).not.toBe('')
 
@@ -296,19 +295,13 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
       )
       expect(identities[0]?.c).toBe(1)
 
-      const users: Array<{ realm: string }> = await api.pgDataSource.query(
-        'SELECT realm FROM sys_user WHERE id = $1',
-        [dirtyUserId],
-      )
-      expect(users[0]?.realm).toBe('app')
-
-      // 共享入口不消费 admin defaultRole：只授 app realm 默认角色，不产生脏角色 junction
+      // 共享入口不消费 admin defaultRole：只授公共注册默认角色 app-user，不产生脏角色 junction
       const roles: Array<{ role_name: string }> = await api.pgDataSource.query(
         `SELECT r.role_name FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
           WHERE ur.user_id = $1`,
         [dirtyUserId],
       )
-      expect(roles.map((row) => row.role_name)).toEqual([WalnutAdminConstAppRealmDefaultRole.NAME])
+      expect(roles.map((row) => row.role_name)).toEqual([WalnutAdminConstAppDefaultRole.NAME])
     } finally {
       expectOk(await anonClient.anon('POST', anonClient.apiPath('/auth/signout')), 'signout')
       anonClient.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)

@@ -126,7 +126,7 @@ export class SecuritySensitiveVerifyRequestDTO {
 
   /**
    * 40119 `meta.challengeId`：服务端在拒绝目标请求时签发的短时挑战（绑定本次 action / resource /
-   * body / user / device / sid / realm）。verify 必须回传同一 challenge，凭据验证通过后才为
+   * body / user / device / sid）。verify 必须回传同一 challenge，凭据验证通过后才为
    * **这个目标请求**签发一次性 ticket（不再写设备级 15 分钟授权）。
    */
   @WalnutAdminDecoratorFieldString({

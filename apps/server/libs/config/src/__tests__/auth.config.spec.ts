@@ -3,7 +3,7 @@ import { buildAuthConfig } from '../modules/auth.config'
 
 /**
  * auth.config 的运行时默认值：reuse 宽限 / device 信任期 / 绝对会话上限不再由 env 覆盖；
- * 默认值来自代码常量与 `@walnut/contract` 的 `REALM_POLICY`。
+ * 默认值来自代码常量与 `@walnut/contract` 的 契约默认 TTL。
  * 运行时调整留待 Policy Center 有界策略（见 plans/backend-env-config-governance-plan.md）。
  */
 describe('auth.config 运行时默认值（已移除 env 覆盖）', () => {
@@ -16,13 +16,13 @@ describe('auth.config 运行时默认值（已移除 env 覆盖）', () => {
     )
   })
 
-  it('绝对上限来自契约 REALM_POLICY（admin 7 天 / app 30 天；忽略遗留 env）', () => {
+  it('绝对上限来自契约默认（web / desktop 7 天，miniapp / mobile-app 30 天；忽略遗留 env）', () => {
     const config = buildAuthConfig({
       AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN: '123',
       AUTH_DEFAULT_ABSOLUTE_TTL_APP: '456',
     })
-    expect(config.client.absoluteTtlAdmin).toBe(7 * 24 * 60 * 60)
-    expect(config.client.absoluteTtlApp).toBe(30 * 24 * 60 * 60)
+    expect(config.client.absoluteTtlWeb).toBe(7 * 24 * 60 * 60)
+    expect(config.client.absoluteTtlNative).toBe(30 * 24 * 60 * 60)
   })
 
   it('device.trustDays 固定为代码默认 30 天（忽略遗留 env / 脏值）', () => {

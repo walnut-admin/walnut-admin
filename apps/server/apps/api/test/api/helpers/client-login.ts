@@ -9,8 +9,8 @@ import { performHttpOpaqueLogin } from './auth-login'
 
 /**
  * 多端登录链的测试夹具（F 段补齐）：
- * `performHttpOpaqueLoginWithClient`：与 `auth-login.performHttpOpaqueLogin` 同一条真实 HTTP 链路，但允许给 login/start + login/finish 带声明头（`x-client-type`）——用于 admin-desktop 登录、入口白名单 40122、realm/clientType 强制 40121 等用例。`anon()` 不接受额外头，故走 `api-client` 新增的 `anonWithHeaders()`。
- * `decodeJwtPayload`：只读 AT/RT 的 payload（测试侧不验签，仅取 sid/jti/ct/realm）。
+ * `performHttpOpaqueLoginWithClient`：与 `auth-login.performHttpOpaqueLogin` 同一条真实 HTTP 链路，但允许给 login/start + login/finish 带声明头（`x-client-type`）——用于 admin-desktop 登录、入口白名单 40122、clientType 强制 40121 等用例。`anon()` 不接受额外头，故走 `api-client` 新增的 `anonWithHeaders()`。
+ * `decodeJwtPayload`：只读 AT/RT 的 payload（测试侧不验签，仅取 sid/jti/ct）。
  * `resignAccessToken`：用服务端同一把 AT secret 重签「claims 被篡改但签名合法」的 AT（40121 的 AT claims × 会话记录不一致用例），不伪造签名。
  */
 

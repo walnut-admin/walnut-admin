@@ -15,7 +15,7 @@ import type { ValueOf } from 'easy-fns-ts'
  * 登录 / 注册日志的认证类型（`@WalnutAdminDecoratorLogAuth(...)` 的实参）。
  *
  * 值 = OPAQUE / 扫码 / 本机桌面端一键登录 / OTP（含 email·phone 两个身份子类型）/
- * 三种 OAuth / 微信小程序（app realm）。落库前必须与 `sys_auth_type` 字典同步。
+ * 三种 OAuth / 微信小程序。落库前必须与 `sys_auth_type` 字典同步。
  */
 export const WalnutAdminConstDecoratorLogAuthType = {
   OPAQUE: 'opaque',
@@ -30,7 +30,7 @@ export const WalnutAdminConstDecoratorLogAuthType = {
   OTP_PHONE: 'phoneNumber',
 
   /**
-   * 历史 app realm 账号密码登录（B4）的落库值；旧登录通道已硬切移除，
+   * 历史账号密码登录的落库值；旧登录通道已硬切移除，
    * 仅保留用于读取 / 展示历史 `sys_log_auth.type='password'` 数据（同步 CHECK）。
    */
   APP_PASSWORD: 'password',
@@ -39,7 +39,7 @@ export const WalnutAdminConstDecoratorLogAuthType = {
   OAUTH_GITEE: 'gitee',
   OAUTH_GOOGLE_FED_CM: 'googleFedCM',
 
-  /** 微信小程序（app realm）登录 / 绑定 */
+  /** 微信小程序登录 / 绑定 */
   WECHAT: 'wechat',
 } as const
 

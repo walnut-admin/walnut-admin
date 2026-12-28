@@ -56,7 +56,6 @@ import {
   isPolicyCenterConflictError,
   normalizeRevisionDiff,
   POLICY_CLIENT_TYPE_OPTIONS,
-  POLICY_REALM_OPTIONS,
   POLICY_REVISION_KIND_ORDER,
   resolveCurrentVersionForRevision,
   resolveLatestModeRevisionVersion,
@@ -107,7 +106,6 @@ const conflictNotice = ref('')
 
 interface EffectiveFilterState {
   key: string | null
-  realm: string | null
   clientType: string | null
 }
 
@@ -118,8 +116,8 @@ const effective = ref<PolicyCenterEffectiveResponse | null>(null)
 const effectiveLoading = ref(false)
 const effectiveError = ref('')
 
-const filterDraft = reactive<EffectiveFilterState>({ key: null, realm: null, clientType: null })
-const appliedFilters = ref<EffectiveFilterState>({ key: null, realm: null, clientType: null })
+const filterDraft = reactive<EffectiveFilterState>({ key: null, clientType: null })
+const appliedFilters = ref<EffectiveFilterState>({ key: null, clientType: null })
 const groupBy = ref<PolicyCatalogGroupBy>('boundary')
 const expandedGroups = ref<string[]>([])
 
@@ -169,7 +167,6 @@ async function refreshCatalogTab() {
 function applyCatalogFilters() {
   appliedFilters.value = {
     key: filterDraft.key,
-    realm: filterDraft.realm,
     clientType: filterDraft.clientType,
   }
   void loadEffective(appliedFilters.value)
@@ -177,9 +174,8 @@ function applyCatalogFilters() {
 
 function resetCatalogFilters() {
   filterDraft.key = null
-  filterDraft.realm = null
   filterDraft.clientType = null
-  appliedFilters.value = { key: null, realm: null, clientType: null }
+  appliedFilters.value = { key: null, clientType: null }
   void loadEffective(appliedFilters.value)
 }
 
@@ -783,7 +779,6 @@ async function resolveRollbackExpectedVersion(revision: PolicyCenterRevision): P
 
   const scope = (revision.scope ?? {}) as Record<string, unknown>
   const query: PolicyCenterEffectiveQuery = { key: revision.policyKey }
-  if (typeof scope.realm === 'string') query.realm = scope.realm
   if (typeof scope.clientType === 'string') query.clientType = scope.clientType
   const response = await getPolicyCenterEffectiveAPI(query)
   return resolveCurrentVersionForRevision(revision, response.items) ?? revision.version
@@ -1360,16 +1355,6 @@ watch(activeTab, (tab) => {
                   :options="catalogKeyOptions"
                   clearable
                   filterable
-                  :placeholder="tr('filterAll')"
-                />
-              </div>
-              <div class="flex flex-col gap-1">
-                <n-text depth="3" class="text-xs">{{ tr('filterRealm') }}</n-text>
-                <n-select
-                  v-model:value="filterDraft.realm"
-                  class="w-36"
-                  :options="POLICY_REALM_OPTIONS"
-                  clearable
                   :placeholder="tr('filterAll')"
                 />
               </div>

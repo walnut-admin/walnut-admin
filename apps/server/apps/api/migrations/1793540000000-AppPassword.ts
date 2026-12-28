@@ -3,13 +3,12 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * app realm 账号密码（B4，无 WASM）。
+ * 小程序 / App 账号密码（B4，无 WASM）。
  *
- * 1. `sys_log_auth.type` 的 CHECK 增加 `'password'`（app 密码登录审计落库值；
+ * 1. `sys_log_auth.type` 的 CHECK 增加 `'password'`（miniapp / mobile-app 密码登录审计落库值；
  *    DOWN 恢复不含 password 的值集 —— 存在该类审计行时失败，不静默丢审计）。
  * 2. `app_setting` 插入 `app.auth.password`（`authEnable=0`，与 cache 默认 / seed 同源）。
  * UP 幂等；不迁移 / 不回填任何 OPAQUE 口令行。
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §12.4
  */
 const APP_PASSWORD_SETTING_ID = '0a7f3d21-5c64-5e8b-9d24-7b1f6a0c3e58'
 
@@ -28,7 +27,7 @@ const UP_SQL = [
      'app.auth.password',
      '{"authEnable":0}',
      'auth',
-     'authEnable: 1/0  app realm（miniapp/mobile-app）账号密码登录 / 设置 / 修改 / reauth 总开关（默认关闭）'
+     'authEnable: 1/0  小程序 / App（miniapp/mobile-app）账号密码登录 / 设置 / 修改 / reauth 总开关（默认关闭）'
    )
    ON CONFLICT (setting_key) DO NOTHING`,
 ]

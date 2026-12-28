@@ -171,7 +171,7 @@ describe('corsMiddleware：签名协议头预检', () => {
 })
 
 /**
- * Round7 task-54：高价值响应签名 `X-Response-Sign` 不是 CORS safelisted 响应头。
+ * 响应签名 `X-Response-Sign` 不是 CORS safelisted 响应头。
  * 只把它加进 allowHeader（请求侧）不够 —— 浏览器跨源默认读不到它，必须配 exposedHeaders
  * （Access-Control-Expose-Headers），否则 dev（https://127.0.0.1:3100 → http://localhost:3000）
  * 客户端永远拿到 null → 白名单响应全量 fail-closed。

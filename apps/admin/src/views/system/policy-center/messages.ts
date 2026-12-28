@@ -97,7 +97,6 @@ export const POLICY_CENTER_TEXTS = {
   scopeGlobal: ['sys.policyCenter.scopeGlobal', '全局', 'Global'],
   unknown: ['sys.policyCenter.unknown', '未知', 'Unknown'],
   filterKey: ['sys.policyCenter.filter.key', '策略族', 'Policy family'],
-  filterRealm: ['sys.policyCenter.filter.realm', '账号域', 'Realm'],
   filterClientType: ['sys.policyCenter.filter.clientType', '客户端类型', 'Client type'],
   filterGroupBy: ['sys.policyCenter.filter.groupBy', '分组方式', 'Group by'],
   filterGroupByBoundary: ['sys.policyCenter.filter.groupByBoundary', '边界类别', 'Boundary class'],
@@ -389,8 +388,8 @@ export const POLICY_CENTER_TEXTS = {
   ],
   validationModeScopeRequired: [
     'sys.policyCenter.validation.modeScopeRequired',
-    'auth.client-policy 的 scope 必须包含合法 realm + clientType',
-    'auth.client-policy scope requires a valid realm + clientType',
+    'auth.client-policy 的 scope 必须包含合法 clientType',
+    'auth.client-policy scope requires a valid clientType',
   ],
   validationModeScopeGlobal: [
     'sys.policyCenter.validation.modeScopeGlobal',

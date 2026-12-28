@@ -56,7 +56,7 @@ export interface SelfServiceTotpStatusControl {
 
 /**
  * TOTP 启停控件的纯决策：只绑定成功（verified）的本人因子可切换；只读访客不可切换。
- * 后端对 app realm 走本人自助（服务层仍要求既有因子证明），admin realm 走管理面权限点。
+ * 本人自助与安全管理均按服务端权限点、角色属性与既有因子证明判定。
  */
 export function resolveSelfServiceTotpStatusControl(
   status: SelfServiceTotpStatusLike | null | undefined,

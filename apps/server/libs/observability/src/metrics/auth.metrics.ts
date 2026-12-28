@@ -22,11 +22,7 @@ import {
   AUTH_CLEANUP_JOB_LIST,
   createEmptyAuthCleanupMetricRecord,
 } from '@walnut-server/const/app/cleanup'
-import {
-  isWalnutAdminClientType,
-  isWalnutAdminRealm,
-  WalnutAdminConstDecoratorLogAuthType,
-} from '@walnut/contract'
+import { isWalnutAdminClientType, WalnutAdminConstDecoratorLogAuthType } from '@walnut/contract'
 import {
   AUTH_ADMISSION_CODES,
   AUTH_ADMISSION_DECISIONS,
@@ -73,11 +69,6 @@ const ADMISSION_CODES = new Set<string>(AUTH_ADMISSION_CODES)
 const POLICY_RUNTIME_KEYS = new Set<string>(AUTH_POLICY_RUNTIME_KEY_LABELS)
 const POLICY_RUNTIME_DECISIONS = new Set<string>(AUTH_POLICY_RUNTIME_DECISION_LABELS)
 const POLICY_RUNTIME_REASONS = new Set<string>(AUTH_POLICY_RUNTIME_REASON_LABELS)
-
-/** realm：只接受 contract 的两个账号域 */
-export function normalizeRealm(value: string): string {
-  return isWalnutAdminRealm(value) ? value : UNKNOWN
-}
 
 /** client_type：只接受 contract 的四个端（外加 unknown 兜底） */
 export function normalizeClientType(value: string): string {
@@ -148,7 +139,7 @@ export function normalizeAdmissionDecision(value: string): IAuthAdmissionDecisio
   return ADMISSION_DECISIONS.has(value) ? (value as IAuthAdmissionDecision) : UNKNOWN
 }
 
-/** 准入原因：固定枚举（AuthPolicyService 与 RealmGuard 共用同一份词表） */
+/** 准入原因：固定枚举（AuthPolicyService 与 AdmissionGuard 共用同一份词表） */
 export function normalizeAdmissionReason(value: string): IAuthAdmissionReason {
   return ADMISSION_REASONS.has(value) ? (value as IAuthAdmissionReason) : UNKNOWN
 }
@@ -250,14 +241,14 @@ export function normalizeSocketReconcileReason(
   return SOCKET_RECONCILE_REASONS.has(value) ? (value as IAuthSocketReconcileReason) : UNKNOWN
 }
 
-type LoginLabel = 'method' | 'realm' | 'client_type' | 'result'
-type MfaVerifyLabel = 'realm' | 'client_type' | 'factor' | 'result'
+type LoginLabel = 'method' | 'client_type' | 'result'
+type MfaVerifyLabel = 'client_type' | 'factor' | 'result'
 type SecurityErrorLabel = 'code' | 'scope'
 type RtReuseLabel = 'client_type'
 type MismatchLabel = 'source'
 type PolicyCacheLabel = 'result'
 type PolicyRuntimeLabel = 'policy_key' | 'version' | 'mode' | 'decision' | 'reason'
-type ActiveSessionsLabel = 'realm' | 'client_type'
+type ActiveSessionsLabel = 'client_type'
 type AdmissionObserveLabel = 'stage' | 'reason' | 'decision'
 type AdmissionWouldDenyLabel = 'code'
 type ContextMissingLabel = 'stage'
@@ -332,14 +323,14 @@ export class AuthMetricsService {
 
     this.loginAttempts = new Counter({
       name: AUTH_METRIC_NAMES.loginAttempts,
-      help: 'Authentication attempts (success / failure) by login method, realm and client type',
+      help: 'Authentication attempts (success / failure) by login method and client type',
       labelNames: [...AUTH_METRIC_LABELS.loginAttempts] as LoginLabel[],
       registers: [this.metrics.getRegistry()],
     })
 
     this.mfaVerify = new Counter({
       name: AUTH_METRIC_NAMES.mfaVerify,
-      help: 'MFA second-factor verifications (success / failure) by realm, client type and factor',
+      help: 'MFA second-factor verifications (success / failure) by client type and factor',
       labelNames: [...AUTH_METRIC_LABELS.mfaVerify] as MfaVerifyLabel[],
       registers: [this.metrics.getRegistry()],
     })
@@ -395,7 +386,7 @@ export class AuthMetricsService {
 
     this.contextMissing = new Counter({
       name: AUTH_METRIC_NAMES.contextMissing,
-      help: 'Requests observed without an AuthContext or required realm facts',
+      help: 'Requests observed without an AuthContext',
       labelNames: [...AUTH_METRIC_LABELS.contextMissing] as ContextMissingLabel[],
       registers: [this.metrics.getRegistry()],
     })
@@ -526,7 +517,7 @@ export class AuthMetricsService {
     })
   }
 
-  /** 高价值响应签名结果（signed / skipped / error）；不记 path / body / 签名 */
+  /** 响应签名结果（signed / skipped / error）；不记 path / body / 签名 */
   recordSignResponse(result: string): void {
     this.signResponses.inc({ result: normalizeSignResponseResult(result) })
   }
@@ -541,15 +532,9 @@ export class AuthMetricsService {
   }
 
   /** 登录尝试：成功 / 失败都必计（`recordAuth` 是统一入口） */
-  recordLoginAttempt(input: {
-    method: string
-    realm: string
-    clientType: string
-    success: boolean
-  }): void {
+  recordLoginAttempt(input: { method: string; clientType: string; success: boolean }): void {
     this.loginAttempts.inc({
       method: normalizeLoginMethod(input.method),
-      realm: normalizeRealm(input.realm),
       client_type: normalizeClientType(input.clientType),
       result: input.success ? 'success' : 'failure',
     })
@@ -557,16 +542,10 @@ export class AuthMetricsService {
 
   /**
    * MFA 第二因子校验：成功 / 失败都必计。
-   * realm / client_type / factor 都走受控枚举；非法值归一 unknown。
+   * client_type / factor 都走受控枚举；非法值归一 unknown。
    */
-  recordMfaVerify(input: {
-    realm: string
-    clientType: string
-    factor: string
-    success: boolean
-  }): void {
+  recordMfaVerify(input: { clientType: string; factor: string; success: boolean }): void {
     this.mfaVerify.inc({
-      realm: normalizeRealm(input.realm),
       client_type: normalizeClientType(input.clientType),
       factor: normalizeMfaVerifyFactor(input.factor),
       result: input.success ? 'success' : 'failure',
@@ -613,7 +592,7 @@ export class AuthMetricsService {
     })
   }
 
-  /** K1 准入 observe：每次 RealmGuard 观察一条（allow / would_deny） */
+  /** K1 准入 observe：每次 AdmissionGuard 观察一条（allow / would_deny） */
   recordAdmissionObserve(input: { stage: string; reason: string; decision: string }): void {
     this.admissionObserve.inc({
       stage: normalizeAdmissionStage(input.stage),
@@ -627,7 +606,7 @@ export class AuthMetricsService {
     this.admissionWouldDeny.inc({ code: normalizeAdmissionCode(input.code) })
   }
 
-  /** 上下文缺失（middleware 未注册 / subject 无 realmFacts）；stage 为 entry / access */
+  /** 上下文缺失（middleware 未注册 / subject 缺失）；stage 为 entry / access */
   recordContextMissing(input: { stage: string }): void {
     this.contextMissing.inc({ stage: normalizeAdmissionStage(input.stage) })
   }
@@ -636,10 +615,9 @@ export class AuthMetricsService {
    * 活跃会话（scrape-time 从 PG 现役 RT 行全局聚合；所有实例读到同一份全局值，
    * 多副本聚合时取 `max by (job)` 而不是 sum，避免按副本数翻倍）。
    */
-  setActiveSessions(input: { realm: string; clientType: string }, value: number): void {
+  setActiveSessions(input: { clientType: string }, value: number): void {
     this.sessionsActive.set(
       {
-        realm: normalizeRealm(input.realm),
         client_type: normalizeClientType(input.clientType),
       },
       value,

@@ -38,7 +38,7 @@ paths:
 - [ ] Update DTO 用 `RealPartialType(..., { preserveAbsent: true })`
 - [ ] 字段装饰器来自 `@walnut-server/decorators/field`，**未**用原生 class-validator；uuid 字段用 `WalnutAdminDecoratorValidatorUuid`（**没有** `MongoId`）
 - [ ] 字段**没有** `?` 或 `!`；可选性写 `validateOptions.optional`；`default` 只表达缺省变换值
-- [ ] DTO 有构造函数 `constructor(partial) { super(); Object.assign(this, partial) }`（按同域现有模块）
+- [ ] DTO 有构造函数 `constructor(partial) { super(); Object.assign(this, partial) }`（按同模块现有实现）
 - [ ] List Request / Response 用 `CreateWalnutAdminRequestListDTO()` / `CreateWalnutAdminResponseListDTO()`
 - [ ] DTO 基座 `XxxDTOBase extends WalnutAdminCommonBasicModel`；新 `*DTOBase` 已登记 `dto-entity.drift.spec.ts` 的 `DTO_ENTITY_CASES`；`@Expose` 字段 ⊆ Entity 属性
 - [ ] 敏感字段不在 `@Expose` / Response / Safe DTO 白名单里

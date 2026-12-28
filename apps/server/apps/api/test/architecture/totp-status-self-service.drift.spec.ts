@@ -1,19 +1,18 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
-import { ClientType, Realm, SystemPermissions } from '@walnut/contract'
+import { ClientType, SystemPermissions } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { scanAuthMetadataHandlers } from './auth-metadata.scan'
 import { AUTH_COVERAGE_REGISTRY, ROUTE_COVERAGE_EXEMPTIONS } from './permission-coverage.registry'
 
 /**
- * Round17 · `PUT /system/user/mfa/totp/status` 统一为双域本人自助的防回归门禁。
+ * Round17 · `PUT /system/user/mfa/totp/status` 统一为本人自助的防回归门禁。
  *
- * 旧实现：admin realm 走 `system:user:mfa:totp:updateStatus` 权限点、app realm 走
- * `SysUserMfaTotpStatusGuard` 直接放行（两套授权模型 + `@DynamicAuthorization` 例外）。
- * 现在：两个 realm 同一套本人自助授权 —— 仍要求已登录（`@RequireRealm(admin, app)` 只
- * 表达两域可登，未知 realm 仍被 RealmGuard / admission 拒）、`VisitorDeny`、account_critical
- * 敏感二次验证与服务层因子变更策略；不再挂管理权限点、不再有 realm 分支 guard。
+ * 旧实现：按账号类别走两套授权模型（一套静态权限点 + 一套 `@DynamicAuthorization` 例外）。
+ * 现在：所有账号同一套本人自助授权 —— 仍要求已登录（`@AuthenticatedOnly()` 表达本人自助
+ * 准入，声明端由 admission 收窄）、`VisitorDeny`、account_critical 敏感二次验证与服务层因子变更策略；
+ * 不再挂管理权限点、不再有账号类别分支 guard。
  * 本 spec 钉住：准入元数据、账本归属、guard / 装饰器 / 权限点的移除，防止回退。
  */
 
@@ -41,26 +40,23 @@ const controllerSource = readFileSync(CONTROLLER_FILE, 'utf8')
 const controllerCode = controllerSource.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
 const identityModuleSource = readFileSync(IDENTITY_HTTP_MODULE, 'utf8')
 
-describe('round17 · TOTP status 统一为本人自助（无 realm 分叉 / 无管理权限点）', () => {
-  it('准入元数据：两域可登（admin + app）且四端可用，非 Public、非 AuthenticatedOnly', () => {
+describe('round17 · TOTP status 统一为本人自助（无账号类别分叉 / 无管理权限点）', () => {
+  it('准入元数据：AuthenticatedOnly 且四端可用，非 Public、非 RequireAccess', () => {
     expect(updateStatus, `${HANDLER} 未进入准入元数据扫描`).toBeDefined()
     expect(updateStatus).toMatchObject({
       isPublic: false,
-      authenticatedOnly: false,
+      authenticatedOnly: true,
+      access: false,
     })
-    expect(updateStatus?.realms).toEqual([Realm.ADMIN, Realm.APP])
     expect(updateStatus?.clientTypes).toEqual([
       ClientType.ADMIN_WEB,
       ClientType.ADMIN_DESKTOP,
       ClientType.MINIAPP,
       ClientType.MOBILE_APP,
     ])
-    // 未知 realm 不在白名单内：`evaluateAccess` 对 realms=[admin,app] 的未知 realm 返回
-    // 40122(realm_not_allowed)；此处固定白名单面，防止被改成空数组（空数组 = 任意 realm）。
-    expect(updateStatus?.realms).not.toContain('unknown')
   })
 
-  it('源码不再挂权限点 / @DynamicAuthorization / 自定义 realm 分支 guard', () => {
+  it('源码不再挂权限点 / @DynamicAuthorization / 自定义账号分支 guard', () => {
     expect(controllerCode).not.toContain('WalnutAdminDecoratorHasPermission')
     expect(controllerCode).not.toContain('DynamicAuthorization')
     expect(controllerCode).not.toContain('SysUserMfaTotpStatusGuard')

@@ -17,7 +17,6 @@ function freshAt(offsetMs = 600_000): string {
   return makeJwt({
     ct: CLIENT,
     userName: 'tester',
-    realm: 'admin',
     userId: 'u1',
     sid: 'sid-1',
     exp: Math.floor((NOW + offsetMs) / 1000),
@@ -127,7 +126,7 @@ describe('authClient commitAuthResponse', () => {
     expect(snapshot.version).toBe(1)
     expect(snapshot.status).toBe('authenticated')
     expect(snapshot.session?.userName).toBe('tester')
-    expect(snapshot.session?.realm).toBe('admin')
+    expect(snapshot.session?.clientType).toBe(CLIENT)
     expect(events.map((event) => event.type)).toContain('session:login')
 
     const observable = JSON.stringify({ snapshot, events })

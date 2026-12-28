@@ -88,7 +88,7 @@ jobs:
           keys: ${{ env.DOTENVX_KEYS }}
 ```
 
-解密逻辑集中在 `.github/actions/decrypt-env`（`ci.yml`、`release.yml`、`deploy.yml` 与 `e2e.yml` 的 integration job 共用）；`e2e.yml` 的 prepare 与 matrix 仍在 job 内用同一 `pnpm setup-env` 流程解密。密钥用完立即 `rm .env.keys`。
+解密逻辑集中在 `.github/actions/decrypt-env`（`ci.yml`、`release.yml`、`deploy.yml` 共用）；本地重链路（E2E / 全量集成）不在 GitHub Actions 运行，需要本机 `env-local`（`pnpm setup-env`）。密钥用完立即 `rm .env.keys`。
 
 ### 2. `pnpm deploy --prod` 必须是 job 里最后一个 pnpm 命令
 

@@ -20,60 +20,60 @@
 | 审计流                 | 主要发现                                                                                                                                                                                                                                                                                 | 处置结果                                                                                                                                     |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | A · 服务端认证内核     | `BE-02`（OTP 自报域注册）、`BE-05`（WeChat 撤销不全）、`BE-06`（身份状态/验证不一致）、`BE-07`（自助改 userName）、`BE-10`（refresh 未核会话）、`BE-11`（登录策略顺序/驱逐）、`BE-12`（重置规范化）、`BE-13`（死方法）、`BE-16`（风险标识）、`BE-17`（Redis 键 PII）+ duplicate provider | 全部修复；`BE-14`（共享 Redis 限流）登记 AU-06                                                                                               |
-| B · 服务端授权与系统域 | `BE-01`（生产 observe）、`BE-04`（有效角色判定）、`BE-09`（realm 写入/缓存失效）、`BE-15`（策略停用/读失败缓存）、`BE-03`（seed 权限漂移）                                                                                                                                               | `BE-01/04/09/15` Round 1 修复；`BE-03` Round 2 seed 对账与 parity drift spec 修复                                                            |
-| C · OAuth/Google 事务  | `BE-08`（事务边界/跨域合并顺序）、`BE-18`（签发后失败补偿）                                                                                                                                                                                                                              | 纯策略 + service 事务 + 入口 realm 断言 + Redis 会话补偿，全部修复                                                                           |
+| B · 服务端授权与系统域 | `BE-01`（生产 observe）、`BE-04`（有效角色判定）、`BE-09`（旧账号隔离维度 写入/缓存失效）、`BE-15`（策略停用/读失败缓存）、`BE-03`（seed 权限漂移）                                                                                                                                      | `BE-01/04/09/15` Round 1 修复；`BE-03` Round 2 seed 对账与 parity drift spec 修复                                                            |
+| C · OAuth/Google 事务  | `BE-08`（事务边界/跨端合并顺序）、`BE-18`（签发后失败补偿）                                                                                                                                                                                                                              | 纯策略 + service 事务 + 入口 旧账号隔离维度 断言 + Redis 会话补偿，全部修复                                                                  |
 | D · 客户端/测试/文档   | `CL-01`–`CL-14`、`TS-01`–`TS-07`、`MfaVerified` 遗留、docs debt                                                                                                                                                                                                                          | `CL-01`–`CL-08`、`CL-11`、`CL-14`、`TS-01/03/04` 修复；`CL-09/10/12/13`、`TS-02/05/06/07` 登记；docs debt 当前批由并行 D2 处理，观察项 AU-24 |
 
 ## 2. 独立复审发现与处置（`REV-*`）
 
-| ID            | 级别 | 发现摘要                                                            | 处置   | 证据 / 后续                                                                                                     |
-| ------------- | ---- | ------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------- |
-| REV-SEC-01    | P1   | 入口端策略读取失败被当作默认启用，存在 fail-open                    | 已修复 | `AuthPolicyService` fail-closed `policy_read_failed`；`evaluateRealmEntry` 复用判定；对应单测                   |
-| REV-SEC-02    | P1   | Redis 读取失败与键缺失混淆，可能错误撤销现役 RT                     | 已修复 | Refresh 三态/四态（ok/missing/mismatch/error）；error 返回 40101 且零副作用；预检与锁内一致                     |
-| REV-SEC-03    | P2   | 匿名动态路由名称不确定、teardown 后旧路径行为不稳定                 | 已修复 | 确定性无名路由名 + teardown 后旧路径 404；`dynamic-routes.test.ts` / `before-each.test.ts`                      |
-| REV-SEC-04    | P1   | 菜单创建不失效权限缓存，更新失效范围过宽                            | 已修复 | create 全量失效；update 仅 `permission/status/show/realm` 变化失效；`menu.service.spec.ts` / `menu.api-spec.ts` |
-| REV-ARCH-01   | P1   | 目标保护按有效角色判定，绑定 root/developer 目标切低权后受保护失效  | 已修复 | 目标保护按绑定角色（realm + status）；操作者按有效角色；`data-scope.service.spec.ts` / `role-mode-matrix`       |
-| REV-ARCH-02   | P2   | Redis 读失败未与缺失区分（与 REV-SEC-02 同源）                      | 已修复 | 同 REV-SEC-02；`refresh.reuse.spec.ts` 回归                                                                     |
-| REV-ARCH-03   | P2   | DB 事务 + `runAfterCommit` 辅助逻辑多处手写，边界不统一             | 延后   | AU-01                                                                                                           |
-| REV-ARCH-04   | P2   | OAuth 编排与 legacy 方法仍有重复实现                                | 延后   | AU-02                                                                                                           |
-| REV-ARCH-05   | P2   | security-policy 与 `revokeRTForUser` 重复注册 after-commit 会话清理 | 已修复 | 单一清理 owner（`skipSessionCleanup` + `preserveSessionIds`）；`refresh.policy.spec.ts`                         |
-| REV-ARCH-06   | P2   | OTP 注册谓词在 send/verify/入口策略重复                             | 已修复 | 谓词集中并与 `evaluateRealmEntry` 共用；`otp.service.send.spec.ts`                                              |
-| REV-ARCH-07   | P2   | 有效角色解析多处重复、缺统一 loader/记忆化                          | 延后   | AU-03                                                                                                           |
-| REV-ARCH-08   | P2   | 客户端策略停用候选端未按 realm 允许集过滤                           | 已修复 | `client-policy-admin.service.ts` 按 `allowedRealms` 过滤                                                        |
-| REV-ARCH-10   | P2   | visitor 只读后缀/路由常量散落，跨端不同源                           | 已修复 | 常量/判定/路由迁入 `@walnut/contract` + 快照更新                                                                |
-| REV-ARCH-11   | P2   | 策略/设置测试夹具重复且状态恢复不一致                               | 已修复 | `apps/server/apps/api/test/api/helpers/auth-policy-fixtures.ts`                                                 |
-| REV-ARCH-13   | P2   | 小程序权限投影 / 会话刷新链路架构收敛                               | 已修复 | `permissions.ts` / `session-events.ts` / `projection-store.ts`                                                  |
-| REV-ARCH-14   | P2   | 小程序运行态与页面访问守卫状态归属                                  | 已修复 | `runtime-state.ts` / `page-access.ts` / `navigation.ts`                                                         |
-| REV-ARCH-15   | P2   | 真实场景 seed 夹具约 1900 行、职责过集中                            | 延后   | AU-04                                                                                                           |
-| REV-ARCH-16   | P2   | Google 失败风控标识与 RiskGuard 不一致                              | 已修复 | 共用 `extractWalnutAdminRiskIdentifier` / `google:<sub>`                                                        |
-| REV-ARCH-19   | P2   | 小程序原生 tabbar / 运行态同步                                      | 已修复 | `custom-tab-bar/index.vue` / `runtime-state.ts` / runtime 测试                                                  |
-| REV-ARCH-20   | P2   | 菜单更新列过宽 / 缓存失效与权限列耦合（与 REV-SEC-04 同批）         | 已修复 | 真 PATCH 更新、仅权限相关列失效；`menu.api-spec.ts`                                                             |
-| REV-CLIENT-01 | P1   | 小程序 40113 未重新签发 signKey，后续请求持续失败                   | 已修复 | `wechat-sign.ts` / `auth-token.ts` 40113 重签；单测                                                             |
-| REV-CLIENT-02 | P2   | admin i18n 缺参数替换/兜底                                          | 已修复 | `apps/admin/src/locales/fallback.ts` / `fallback.test.ts`                                                       |
-| REV-CLIENT-03 | P2   | 隐私/安全页缺 visitor 门控                                          | 已修复 | `useVisitorReadonly.ts` / `VisitorReadonlyNotice` / 页面接线                                                    |
-| REV-CLIENT-04 | P2   | 策略编辑器重开沿用旧未保存状态                                      | 已修复 | `syncPolicyEditorState` / `policy.test.ts`                                                                      |
-| REV-CLIENT-05 | P2   | roleMode 切换后 socket/状态未重连                                   | 已修复 | `role-switch.ts` / `role-switch.test.ts`                                                                        |
-| REV-CLIENT-06 | P2   | 新增 UI 文案/测试缺口                                               | 已修复 | `locale-keys.test.ts` / `mfa-actions` / `session-model` 单测                                                    |
-| REV-CLIENT-07 | P2   | 客户端测试缺口（重试/路由/访客）                                    | 已修复 | `authRetry.test.ts` / `before-each.test.ts` / `dynamic-routes.test.ts` / `useVisitorReadonly.test.ts`           |
-| REV-CLIENT-08 | P2   | 小程序刷新节流与刷新失败保留会话                                    | 已修复 | `session-events.ts` / `auth-token.ts` / `runtime-state.ts` / 单测                                               |
-| REV-CLIENT-09 | P2   | 小程序 `isRoot` 判定与页面访问二次复核                              | 已修复 | `permission-match.ts` / `page-access.ts` / 单测                                                                 |
-| REV-CLIENT-10 | P2   | 小程序原生 tabbar 与运行态一致性                                    | 已修复 | `custom-tab-bar/index.vue` / `runtime-state.ts` / runtime 测试                                                  |
-| REV-TEST-01   | P2   | 新边界 spec 未接入 `test:security` 门禁                             | 已修复 | `apps/server/package.json` 清单；`test:security` 24/198 通过                                                    |
-| REV-TEST-02   | P2   | 策略/设置测试夹具重复、helper 缺失                                  | 已修复 | `auth-policy-fixtures.ts`（与 REV-ARCH-11 同批）                                                                |
-| REV-TEST-03   | P2   | `app_setting` 缺失基线夹具生命周期问题                              | 已修复 | 夹具按真实基线快照恢复/补行；真实场景与 API spec 连续通过                                                       |
-| REV-TEST-04   | P2   | 断言不够精确（错误码/无副作用/并发结果）                            | 已修复 | 精确错误码、无 RT 轮换、无残留行断言；真实场景/竞态 spec                                                        |
-| REV-TEST-05   | P2   | 真实场景与安全门禁接线/断言覆盖                                     | 已修复 | `test:security` 清单 + 真实场景 server-e2e + `auth:manifest` 读数                                               |
+| ID            | 级别 | 发现摘要                                                            | 处置   | 证据 / 后续                                                                                                        |
+| ------------- | ---- | ------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| REV-SEC-01    | P1   | 入口端策略读取失败被当作默认启用，存在 fail-open                    | 已修复 | `AuthPolicyService` fail-closed `policy_read_failed`；`旧入口策略判定` 复用判定；对应单测                          |
+| REV-SEC-02    | P1   | Redis 读取失败与键缺失混淆，可能错误撤销现役 RT                     | 已修复 | Refresh 三态/四态（ok/missing/mismatch/error）；error 返回 40101 且零副作用；预检与锁内一致                        |
+| REV-SEC-03    | P2   | 匿名动态路由名称不确定、teardown 后旧路径行为不稳定                 | 已修复 | 确定性无名路由名 + teardown 后旧路径 404；`dynamic-routes.test.ts` / `before-each.test.ts`                         |
+| REV-SEC-04    | P1   | 菜单创建不失效权限缓存，更新失效范围过宽                            | 已修复 | create 全量失效；update 仅 `permission/status/show` 变化失效；`menu.service.spec.ts` / `menu.api-spec.ts`          |
+| REV-ARCH-01   | P1   | 目标保护按有效角色判定，绑定 root/developer 目标切低权后受保护失效  | 已修复 | 目标保护按绑定角色（旧账号隔离维度 + status）；操作者按有效角色；`data-scope.service.spec.ts` / `role-mode-matrix` |
+| REV-ARCH-02   | P2   | Redis 读失败未与缺失区分（与 REV-SEC-02 同源）                      | 已修复 | 同 REV-SEC-02；`refresh.reuse.spec.ts` 回归                                                                        |
+| REV-ARCH-03   | P2   | DB 事务 + `runAfterCommit` 辅助逻辑多处手写，边界不统一             | 延后   | AU-01                                                                                                              |
+| REV-ARCH-04   | P2   | OAuth 编排与 legacy 方法仍有重复实现                                | 延后   | AU-02                                                                                                              |
+| REV-ARCH-05   | P2   | security-policy 与 `revokeRTForUser` 重复注册 after-commit 会话清理 | 已修复 | 单一清理 owner（`skipSessionCleanup` + `preserveSessionIds`）；`refresh.policy.spec.ts`                            |
+| REV-ARCH-06   | P2   | OTP 注册谓词在 send/verify/入口策略重复                             | 已修复 | 谓词集中并与 `旧入口策略判定` 共用；`otp.service.send.spec.ts`                                                     |
+| REV-ARCH-07   | P2   | 有效角色解析多处重复、缺统一 loader/记忆化                          | 延后   | AU-03                                                                                                              |
+| REV-ARCH-08   | P2   | 客户端策略停用候选端未按 旧账号隔离维度 允许集过滤                  | 已修复 | `client-policy-admin.service.ts` 按 `旧允许账号范围` 过滤                                                          |
+| REV-ARCH-10   | P2   | visitor 只读后缀/路由常量散落，跨端不同源                           | 已修复 | 常量/判定/路由迁入 `@walnut/contract` + 快照更新                                                                   |
+| REV-ARCH-11   | P2   | 策略/设置测试夹具重复且状态恢复不一致                               | 已修复 | `apps/server/apps/api/test/api/helpers/auth-policy-fixtures.ts`                                                    |
+| REV-ARCH-13   | P2   | 小程序权限投影 / 会话刷新链路架构收敛                               | 已修复 | `permissions.ts` / `session-events.ts` / `projection-store.ts`                                                     |
+| REV-ARCH-14   | P2   | 小程序运行态与页面访问守卫状态归属                                  | 已修复 | `runtime-state.ts` / `page-access.ts` / `navigation.ts`                                                            |
+| REV-ARCH-15   | P2   | 真实场景 seed 夹具约 1900 行、职责过集中                            | 延后   | AU-04                                                                                                              |
+| REV-ARCH-16   | P2   | Google 失败风控标识与 RiskGuard 不一致                              | 已修复 | 共用 `extractWalnutAdminRiskIdentifier` / `google:<sub>`                                                           |
+| REV-ARCH-19   | P2   | 小程序原生 tabbar / 运行态同步                                      | 已修复 | `custom-tab-bar/index.vue` / `runtime-state.ts` / runtime 测试                                                     |
+| REV-ARCH-20   | P2   | 菜单更新列过宽 / 缓存失效与权限列耦合（与 REV-SEC-04 同批）         | 已修复 | 真 PATCH 更新、仅权限相关列失效；`menu.api-spec.ts`                                                                |
+| REV-CLIENT-01 | P1   | 小程序 40113 未重新签发 signKey，后续请求持续失败                   | 已修复 | `wechat-sign.ts` / `auth-token.ts` 40113 重签；单测                                                                |
+| REV-CLIENT-02 | P2   | admin i18n 缺参数替换/兜底                                          | 已修复 | `apps/admin/src/locales/fallback.ts` / `fallback.test.ts`                                                          |
+| REV-CLIENT-03 | P2   | 隐私/安全页缺 visitor 门控                                          | 已修复 | `useVisitorReadonly.ts` / `VisitorReadonlyNotice` / 页面接线                                                       |
+| REV-CLIENT-04 | P2   | 策略编辑器重开沿用旧未保存状态                                      | 已修复 | `syncPolicyEditorState` / `policy.test.ts`                                                                         |
+| REV-CLIENT-05 | P2   | roleMode 切换后 socket/状态未重连                                   | 已修复 | `role-switch.ts` / `role-switch.test.ts`                                                                           |
+| REV-CLIENT-06 | P2   | 新增 UI 文案/测试缺口                                               | 已修复 | `locale-keys.test.ts` / `mfa-actions` / `session-model` 单测                                                       |
+| REV-CLIENT-07 | P2   | 客户端测试缺口（重试/路由/访客）                                    | 已修复 | `authRetry.test.ts` / `before-each.test.ts` / `dynamic-routes.test.ts` / `useVisitorReadonly.test.ts`              |
+| REV-CLIENT-08 | P2   | 小程序刷新节流与刷新失败保留会话                                    | 已修复 | `session-events.ts` / `auth-token.ts` / `runtime-state.ts` / 单测                                                  |
+| REV-CLIENT-09 | P2   | 小程序 `isRoot` 判定与页面访问二次复核                              | 已修复 | `permission-match.ts` / `page-access.ts` / 单测                                                                    |
+| REV-CLIENT-10 | P2   | 小程序原生 tabbar 与运行态一致性                                    | 已修复 | `custom-tab-bar/index.vue` / `runtime-state.ts` / runtime 测试                                                     |
+| REV-TEST-01   | P2   | 新边界 spec 未接入 `test:security` 门禁                             | 已修复 | `apps/server/package.json` 清单；`test:security` 24/198 通过                                                       |
+| REV-TEST-02   | P2   | 策略/设置测试夹具重复、helper 缺失                                  | 已修复 | `auth-policy-fixtures.ts`（与 REV-ARCH-11 同批）                                                                   |
+| REV-TEST-03   | P2   | `app_setting` 缺失基线夹具生命周期问题                              | 已修复 | 夹具按真实基线快照恢复/补行；真实场景与 API spec 连续通过                                                          |
+| REV-TEST-04   | P2   | 断言不够精确（错误码/无副作用/并发结果）                            | 已修复 | 精确错误码、无 RT 轮换、无残留行断言；真实场景/竞态 spec                                                           |
+| REV-TEST-05   | P2   | 真实场景与安全门禁接线/断言覆盖                                     | 已修复 | `test:security` 清单 + 真实场景 server-e2e + `auth:manifest` 读数                                                  |
 
 ## 3. 已验证安全项与边界
 
-- **默认拒绝与 realm/entry 语义未回退**：`default-deny`（63 通过 / 41 跳过）、`entry`（68 通过 / 36 跳过）、`all`（65 通过 / 39 跳过）、`admin-native`（13/13）、`app-password`（9/9）均通过；入口策略读取失败走 `policy_read_failed` fail-closed。
+- **默认拒绝与 入口 语义未回退**：`default-deny`（63 通过 / 41 跳过）、`entry`（68 通过 / 36 跳过）、`all`（65 通过 / 39 跳过）、`admin-native`（13/13）、`app-password`（9/9）均通过；入口策略读取失败走 `policy_read_failed` fail-closed。
 - **会话/刷新**：RT 轮换与 reuse detection 回归通过；refresh 预检/锁内均校验 Redis 会话与 RT 快照一致；Redis 读失败无副作用；登录策略校验先于副作用；revoke-all / 按 sid 踢与并发 refresh 在用户级 advisory 锁下 3 轮通过。
 - **身份与 OTP/MFA**：服务端四处登录路径统一 `status/verified` 判定；OTP 注册域由可信载体决定且 seed 默认关闭 admin 自助注册；发送/验证共用滥用冷却/日预算；日志与失败登录键不含标识原文（digest/path 口径）。
-- **授权与数据权限**：操作者有效角色与目标绑定角色语义分离；realm 写入门禁阻止低角色跨 realm 修改菜单/角色；菜单创建/权限列变更正确失效派生缓存；visitor 语义与只读后缀在 contract 单源。
-- **OAuth/Google 事务**：失败注入覆盖外部调用失败、PG 回滚、副作用失败与重复回调；入口 realm 断言先于邮箱复用/补绑；签发后失败有 Redis 会话补偿；未见孤儿数据/错误放行/重复签发证据。
+- **授权与数据权限**：操作者有效角色与目标绑定角色语义分离；旧账号隔离维度 写入门禁阻止低角色跨 旧账号隔离维度 修改菜单/角色；菜单创建/权限列变更正确失效派生缓存；visitor 语义与只读后缀在 contract 单源。
+- **OAuth/Google 事务**：失败注入覆盖外部调用失败、PG 回滚、副作用失败与重复回调；入口 旧账号隔离维度 断言先于邮箱复用/补绑；签发后失败有 Redis 会话补偿；未见孤儿数据/错误放行/重复签发证据。
 - **seed 与契约**：seed 重放 `sys_menu=187`、`sys_role_menu=230`、`sys_locale=2280`（快照后补录 6 行，现 2286，见 §5），`app_setting` 显式 `adminSignup:0`；`lint:seed` 与 `contract:permissions`（119 权限点）通过；OpenAPI/api-types 仅同步已声明的 `userName` 移除，contract 快照已更新。
 - **客户端**：admin 24 文件 / 198 用例、types/build 通过；miniapp 37 文件 / 403 用例、runtime 5/10、types/lint/build 通过（主包 1260.3 KB / 2048 KB）；真实权限投影、隐藏页守卫、40122 保留会话、40113 重签与刷新事件均有测试。
-- **真实场景**：真实子进程 + 真实 HTTP + 隔离 PG/Redis 的 23 项矩阵覆盖多角色/realm/client/policy/数据范围/会话，连续两次 23/23 通过；证据不留 secret/token/cookie 原文。
+- **真实场景**：真实子进程 + 真实 HTTP + 隔离 PG/Redis 的 23 项矩阵覆盖多角色/clientType/policy/数据范围/会话，连续两次 23/23 通过；证据不留 secret/token/cookie 原文。
 
 ## 4. 未核实 / 不声称
 
@@ -115,7 +115,7 @@
 
 > 以下为快照后的实施进展摘要，不追改 §0–§6 的历史评审结论；新波次已随 2026-12-17 收口 26 个本地提交提交（`eb8ee611..b34d55f5`，未 push；复审修复波次已在本地工作区完成，见 §10），详见
 > [决策 O-12](../../../plans/auth-module-audit-2026-12-15-decisions.md#o-12)、
-> [realm 计划 §12.4](../../../plans/auth-realm-capability-unification-plan.md#implementation-status)、
+> [旧账号隔离维度 计划 §12.4](../../../plans/auth-capability-unification-plan.md#implementation-status)、
 > [app_setting 迁移计划](../../../plans/auth-config-policy-center-migration-plan.md)、
 > [env 治理计划](../../../plans/backend-env-config-governance-plan.md) 与
 > [夜间任务留痕](../../../plans/overnight-worklog.md)。
@@ -181,7 +181,7 @@
 - **工程台账全部关闭**：`AU-01..AU-33` 均无开放工程行；AU-11 全量处置表覆盖 `W` / `R1` / `N12` / `R2` / `TS`
   （含已实现 / 已关闭 / 已取代 / 正式 won't-do 与依据），不再是「本轮未声称关闭」的悬挂状态。
 - **收口实现**：AU-01..04 架构收敛（事务 after-commit helper / 统一 OAuth / EffectiveRoleLoader+memo /
-  场景夹具拆分）；AU-09 TOTP 永不重显 + 备用码再生成 + 时间步防重放；AU-19 app realm 账号互联 / app MFA /
+  场景夹具拆分）；AU-09 TOTP 永不重显 + 备用码再生成 + 时间步防重放；AU-19 app 旧账号隔离维度 账号互联 / app MFA /
   资料扩展（不自动合并、keep-one 含 OAuth、策略驱动 MFA）；AU-18 多实例工程前置（CAP Redis / 跨实例失效 /
   GETDEL / 实例身份 / 心跳 / nginx / 监控）；AU-17 桌面 D4b loopback 渐进增强 / 诊断 / 兜底页修复；
   AU-23 测试命名与 `test:security` 收口时 39 specs / 321 tests（复审修复后 92 specs / 805 tests，见 §10）；
@@ -208,7 +208,7 @@
   Chromium LNA 权限弹窗 / SmartScreen / 微信真机、多副本部署拓扑与 staging 演练、30 天生产观察、旧身份行 /
   旧配置清理、`prepush` / push（本地 commit 已完成 26 个，未 push）。这些属外部发布运维 / 人工门禁，不以自动化结果冒充。
   三端手工证据为修复波次前基线；修复后由完整自动化 + desktop loopback Playwright 复核（见 §10），未重拍手工三端。
-- **文档 / ADR / 调研**：新增 ADR 0047（多实例工程边界）、0048（TOTP 与 app realm）、0049（桌面 loopback）；
+- **文档 / ADR / 调研**：新增 ADR 0047（多实例工程边界）、0048（TOTP 与 app 旧账号隔离维度）、0049（桌面 loopback）；
   ADR 0040/0042/0043–0046 追记；新增收口决策调研、最终收口计划并登记 sidebar / index；文档门禁结果见
   [夜间任务留痕](../../../plans/overnight-worklog.md) 2026-12-17 节。
 

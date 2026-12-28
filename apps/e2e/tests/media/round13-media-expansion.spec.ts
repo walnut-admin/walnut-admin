@@ -164,8 +164,8 @@ const RESPONSE_MSG = JSON.parse(
  */
 const TOAST_CODES = [
   40000, 40001, 40002, 40003, 40099, 40104, 40105, 40106, 40107, 40108, 40122, 40128, 40131, 40132,
-  40133, 40134, 40135, 40136, 40137, 40300, 40400, 40401, 40609, 40610, 40667, 42901, 50000, 50001,
-  50002, 50300, 50301, 50302,
+  40133, 40134, 40135, 40300, 40400, 40401, 40609, 40610, 40667, 42901, 50000, 50001, 50002, 50300,
+  50301, 50302,
 ] as const
 
 /** `not-allowed` 受控 type 的码：注入后由应用自己的 onForbidden → 路由页。 */
@@ -178,7 +178,7 @@ const NOT_ALLOWED_CODES = [
 ] as const
 
 test.describe('Round13 media expansion · Web+Desktop', { tag: '@media' }, () => {
-  test('toast 批量注入：32 个 Web toast 类码走真实请求 → error-presentation → 全局 toast', async ({
+  test('toast 批量注入：30 个 Web toast 类码走真实请求 → error-presentation → 全局 toast', async ({
     browser,
   }) => {
     test.setTimeout(420_000)

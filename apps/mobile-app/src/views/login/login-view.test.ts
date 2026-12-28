@@ -43,7 +43,6 @@ function createMfaPendingSession(sid = 'sid-login-test'): StoredAuthSession {
   return {
     accessToken: makeAccessToken({
       sid,
-      realm: 'admin',
       userName: 'admin',
       userId: 'u1',
       mfaSetup: true,
@@ -61,7 +60,6 @@ function createRotatedSession(sid = 'sid-login-test'): StoredAuthSession {
     ...createMfaPendingSession(sid),
     accessToken: makeAccessToken({
       sid,
-      realm: 'admin',
       userName: 'admin',
       userId: 'u1',
       mfaSetup: true,
@@ -313,7 +311,6 @@ describe('登录页 completeLogin · F3：mfa/status 失败不得伪装已登录
     const session: StoredAuthSession = {
       accessToken: makeAccessToken({
         sid: 'sid-v3-login',
-        realm: 'admin',
         userName: 'admin',
         userId: 'u1',
         mfaSetup: false,

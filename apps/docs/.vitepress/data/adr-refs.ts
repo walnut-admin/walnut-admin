@@ -49,12 +49,12 @@ export const ADR_SLUGS: Readonly<Record<string, string>> = {
   '0040': '0040-desktop-shell-loopback-integration',
   '0041': '0041-http-uplift-to-platform-any',
   '0042': '0042-desktop-quick-login-fixed-port-device-key',
-  '0043': '0043-auth-realm-capability-unification-and-unified-opaque',
+  '0043': '0043-auth-capability-matrix-and-unified-opaque',
   '0044': '0044-native-cap-strategy-and-miniapp-wxwebassembly-gate',
   '0045': '0045-internal-typed-policy-center-evolution',
   '0046': '0046-backend-env-config-governance',
   '0047': '0047-auth-multi-instance-readiness-shared-state',
-  '0048': '0048-totp-recovery-replay-and-app-realm-linking-mfa',
+  '0048': '0048-totp-recovery-replay-and-account-linking-mfa',
   '0049': '0049-desktop-loopback-progressive-enhancement-diagnostics',
   '0050': '0050-database-data-planes-demo-prod-sync',
   '0051': '0051-client-sdk-auth-and-logging-boundaries',
@@ -63,7 +63,11 @@ export const ADR_SLUGS: Readonly<Record<string, string>> = {
   '0054': '0054-request-signing-hardening-v2-and-device-proof',
   '0055': '0055-session-p256-v3-request-signing',
   '0056': '0056-device-identity-sdk',
-  '0057': '0057-realm-permission-convergence',
+  '0057': '0057-permission-convergence',
+  '0058': '0058-package-entrypoints-and-barrel-boundaries',
+  '0059': '0059-unified-account-role-permission-and-multiclient-access',
+  '0060': '0060-unified-permission-model-migration-boundaries',
+  '0061': '0061-response-signing-default-coverage',
 }
 
 /** 规范化 1–4 位编号为四位字符串；非编号返回 undefined。 */

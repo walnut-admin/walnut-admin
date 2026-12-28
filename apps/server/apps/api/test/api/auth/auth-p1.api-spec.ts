@@ -21,7 +21,7 @@ import { createApiApp } from '../helpers/create-api-app'
 /**
  * 会话管理 API（真实 HTTP 全链）。
  * 覆盖：
- * `GET /auth/sessions`：当前用户现役会话可见、`current=true`、realm/clientType 落地、clientType 过滤；
+ * `GET /auth/sessions`：当前用户现役会话可见、`current=true`、clientType 落地、clientType 过滤；
  * `POST /auth/sessions/revoke-all`：`keepCurrent=true` 保留当前会话（旧 AT 仍可用），`keepCurrent=false` 全端登出后旧 AT 下一次请求即 40101（不等 AT 过期）。
  * 策略 / 绝对上限 / reuse detection 的分支在 `refresh.reuse.spec.ts` 与 `client-policy.service.spec.ts` 用本地 fixture 覆盖（需要精确构造 RT 行时间戳，放在 HTTP 层反而会引入对时序的赌注）。
  */
@@ -30,7 +30,6 @@ interface SessionItem {
   sid: string | null
   deviceId: string
   clientType: string
-  realm: string
   current: boolean
   absoluteExpiresAt: string | null
 }
@@ -72,7 +71,7 @@ describe('会话管理：list / revoke-all（真实 HTTP 全链）', () => {
     await app?.close()
   })
 
-  it('GET /auth/sessions 返回当前会话（current=true，clientType=admin-web，realm=admin）', async () => {
+  it('GET /auth/sessions 返回当前会话（current=true，clientType=admin-web）', async () => {
     const res = await api.root('GET', api.apiPath('/auth/sessions'))
     expectOk(res, 'list own sessions')
 
@@ -84,7 +83,6 @@ describe('会话管理：list / revoke-all（真实 HTTP 全链）', () => {
     expect(current[0]).toMatchObject({
       deviceId: api.deviceId,
       clientType: 'admin-web',
-      realm: 'admin',
     })
     // 列表返回 PG uuid 形态（带连字符）；会话键/JWT sid 是无连字符的 32 hex，
     // 两者在 AuthSessionService.getCacheKey 内归一。
@@ -102,13 +100,13 @@ describe('会话管理：list / revoke-all（真实 HTTP 全链）', () => {
 
   it('同设备跨端：miniapp + admin-web 并存；按 sid 踢 miniapp 不影响 admin-web', async () => {
     // 端侧登录尚未提供第二个 HTTP 登录入口 —— 这里直接落一条同设备 miniapp
-    // RT 行（admin realm 合法原生端，等价于 miniapp 登录的存储形态），验证
+    // RT 行（合法原生端，等价于 miniapp 登录的存储形态），验证
     // 唯一索引 / 会话列表 / 按 sid 精确踢。
     const nativeSid = randomUUID()
     await api.pgDataSource.query(
       `INSERT INTO auth_refresh_token
-         (jti, user_id, device_id, encrypted_token, expired_at, session_id, client_type, realm, absolute_expires_at)
-       VALUES ($1, $2, $3, 'enc-simulated', now() + interval '1 hour', $4, 'miniapp', 'admin', now() + interval '7 days')`,
+         (jti, user_id, device_id, encrypted_token, expired_at, session_id, client_type, absolute_expires_at)
+       VALUES ($1, $2, $3, 'enc-simulated', now() + interval '1 hour', $4, 'miniapp', now() + interval '7 days')`,
       [`p1-native-${randomUUID()}`, fixture!.userId, api.deviceId, nativeSid],
     )
 
@@ -140,18 +138,17 @@ describe('会话管理：list / revoke-all（真实 HTTP 全链）', () => {
     const { sessionId: nativeSid } = await app
       .get(AuthSessionService)
       .createAuthSession(fixture!.userId, api.deviceId, undefined, {
-        realm: 'admin',
         clientType: 'miniapp',
       })
 
     try {
-      // 在同设备造一条 miniapp RT 行（admin realm 合法原生端；比 web 行更新）
+      // 在同设备造一条 miniapp RT 行（合法原生端；比 web 行更新）
       const nativeJti = await refreshShared.generateRefreshToken(
         fixture!.userId,
         api.deviceId,
         nativeSid,
         undefined,
-        { clientType: 'miniapp', realm: 'admin' },
+        { clientType: 'miniapp' },
       )
 
       // B 先刷新一次，确保它就是「同设备最新行」；header 通道要求临时移走 web RT cookie
@@ -232,7 +229,6 @@ describe('会话管理：list / revoke-all（真实 HTTP 全链）', () => {
     const { sessionId: nativeSid } = await app
       .get(AuthSessionService)
       .createAuthSession(fixture!.userId, api.deviceId, undefined, {
-        realm: 'admin',
         clientType: 'miniapp',
       })
 
@@ -244,7 +240,6 @@ describe('会话管理：list / revoke-all（真实 HTTP 全链）', () => {
         undefined,
         {
           clientType: 'miniapp',
-          realm: 'admin',
           absoluteExpiresAt: new Date(Date.now() - 1_000),
         },
       )

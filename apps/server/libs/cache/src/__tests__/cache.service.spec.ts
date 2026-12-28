@@ -181,6 +181,23 @@ describe('cache 受保护键前缀：monitor clear / 单条删除跳过 AUTH:INT
     expect(unlink).toHaveBeenCalledTimes(1)
     expect(unlink).toHaveBeenCalledWith([normalFullKey])
   })
+
+  it('clear() 保护 raw 整数 AUTH:USER:VERSION（无 t 信封也不能删，否则现有会话全部 40120）', async () => {
+    const versionFullKey = 'WALNUT_CACHE_AUTH:USER:VERSION:user-1'
+    const normalFullKey = 'WALNUT_CACHE_SYS:LANG:LIST:PUBLIC'
+
+    const { service, unlink } = createRedisStub(
+      [[versionFullKey, normalFullKey]],
+      [
+        { key: versionFullKey, payload: '3' },
+        { key: normalFullKey, payload: cacheValue({ id: 1 }) },
+      ],
+    )
+
+    await expect(service.clear()).resolves.toBe(true)
+    expect(unlink).toHaveBeenCalledTimes(1)
+    expect(unlink).toHaveBeenCalledWith([normalFullKey])
+  })
 })
 
 describe('cache claimIncreasingCounter：TOTP 时间步原子 CAS', () => {

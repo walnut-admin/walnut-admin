@@ -3,55 +3,28 @@ import type {
   IWalnutAdminCarrierCapabilities,
   IWalnutAdminClientType,
   IWalnutAdminLoginChannel,
-  IWalnutAdminRealm,
-  IWalnutAdminRealmSecurityFloor,
   IWalnutAdminRefreshTokenTransport,
 } from './auth-policy'
 import {
-  CARRIER_REALM_CEILING,
   CLIENT_CAPABILITIES,
   ClientType,
   DefaultClientType,
-  DefaultRealm,
   getCarrierCapabilities,
   getDefaultAllowedLoginChannels,
   isBrowserCapability,
-  Realm,
-  REALM_POLICY,
-  REGISTRATION_POLICY,
 } from './auth-policy'
 
 /**
- * 兼容层：三维身份 / 能力 / 策略声明已统一迁到 `auth-policy.ts`（单真源）。
- * 本模块保留旧 `CLIENT_PROFILES` / `LOGIN_CHANNEL_ALLOWED_REALMS` / `createDefaultClientPolicy`
- * 等既有导出面（由新声明派生），避免消费者破坏；新代码优先直接消费 `auth-policy.ts`。
+ * 兼容层：载体能力 / 通道 / 策略声明已统一迁到 `auth-policy.ts`（单真源）。
+ * 本模块保留 `CLIENT_PROFILES` / `createDefaultClientPolicy` 等既有导出面（由新声明派生），
+ * 避免消费者破坏；新代码优先直接消费 `auth-policy.ts`。
  */
 export * from './auth-policy'
 
 /**
- * legacy 映射：**只用于注册默认 / 历史解释 / 匿名入口**，不是任何会话或权限决策的权威。
- * 已登录账号的 realm 只读 `user.realm` / AT `realm`。
- */
-const CLIENT_TYPE_REALM_MAP: Record<IWalnutAdminClientType, IWalnutAdminRealm> = {
-  [ClientType.ADMIN_WEB]: Realm.ADMIN,
-  [ClientType.ADMIN_DESKTOP]: Realm.ADMIN,
-  [ClientType.MINIAPP]: Realm.APP,
-  [ClientType.MOBILE_APP]: Realm.APP,
-}
-
-/**
- * @deprecated realm 权威是账号 `user.realm`：只允许注册默认 / 历史解释 / 测试，
- * 不得进入新的登录、会话、刷新、数据权限决策链。允许使用点由
- * `realm-authority.drift.spec.ts` 登记。
- */
-export function getRealmByClientType(clientType: IWalnutAdminClientType): IWalnutAdminRealm {
-  return CLIENT_TYPE_REALM_MAP[clientType] ?? DefaultRealm
-}
-
-/**
- * 载体画像（兼容视图，由 CLIENT_CAPABILITIES + CARRIER_REALM_CEILING 派生）。
- * `allowedRealms` 是载体静态允许域上限；`cap` / `mfaVerify` / `qrConfirm` 是旧字段名，
- * 新代码请直接读 `CLIENT_CAPABILITIES`（capSolver / mfaFactorUi / qrConfirmUi）。
+ * 载体画像（兼容视图，由 CLIENT_CAPABILITIES 派生）。
+ * `cap` / `mfaVerify` / `qrConfirm` 是旧字段名，新代码请直接读 `CLIENT_CAPABILITIES`
+ *（capSolver / mfaFactorUi / qrConfirmUi）。
  */
 export interface IWalnutAdminClientProfile {
   clientType: IWalnutAdminClientType
@@ -64,15 +37,10 @@ export interface IWalnutAdminClientProfile {
   mfaVerify: boolean
   /** @deprecated 使用 CLIENT_CAPABILITIES[clientType].qrConfirmUi */
   qrConfirm: boolean
-  /** 该载体允许承载的账号域上限（静态天花板） */
-  allowedRealms: readonly IWalnutAdminRealm[]
 }
 
 function freezeProfile(profile: IWalnutAdminClientProfile): IWalnutAdminClientProfile {
-  return Object.freeze({
-    ...profile,
-    allowedRealms: Object.freeze([...profile.allowedRealms]),
-  })
+  return Object.freeze({ ...profile })
 }
 
 function profileOf(clientType: IWalnutAdminClientType): IWalnutAdminClientProfile {
@@ -85,11 +53,10 @@ function profileOf(clientType: IWalnutAdminClientType): IWalnutAdminClientProfil
     sign: capabilities.sign,
     mfaVerify: capabilities.mfaFactorUi,
     qrConfirm: capabilities.qrConfirmUi,
-    allowedRealms: CARRIER_REALM_CEILING[clientType],
   })
 }
 
-/** 四端载体画像（兼容视图；唯一真源见 CLIENT_CAPABILITIES / CARRIER_REALM_CEILING） */
+/** 四端载体画像（兼容视图；唯一真源见 CLIENT_CAPABILITIES） */
 export const CLIENT_PROFILES: Readonly<Record<IWalnutAdminClientType, IWalnutAdminClientProfile>> =
   Object.freeze({
     [ClientType.ADMIN_WEB]: profileOf(ClientType.ADMIN_WEB),
@@ -101,14 +68,6 @@ export const CLIENT_PROFILES: Readonly<Record<IWalnutAdminClientType, IWalnutAdm
 /** 取载体画像；非法端按默认端（admin-web）处理 */
 export function getClientProfile(clientType: IWalnutAdminClientType): IWalnutAdminClientProfile {
   return CLIENT_PROFILES[clientType] ?? CLIENT_PROFILES[DefaultClientType]
-}
-
-/**
- * 新账号的默认账号域：由 REGISTRATION_POLICY 决定（默认 / 仅 app），不再从载体画像推导。
- * 保留 `clientType` 形参只为兼容既有调用面；其值不影响结果。
- */
-export function getRegistrationRealm(_clientType?: IWalnutAdminClientType): IWalnutAdminRealm {
-  return REGISTRATION_POLICY.defaultRealm
 }
 
 /** 是否使用 HttpOnly cookie 交付 RT（浏览器 / 桌面壳；与能力声明 refreshToken 同源） */
@@ -139,12 +98,11 @@ export type IWalnutAdminClientPolicyReplaceScope = ValueOf<typeof ClientPolicyRe
 /**
  * 端级策略（`auth_client_policy` 行的跨端形状）。
  *
- * `absoluteTtlSeconds` 为空表示按 realm 默认；`allowedLoginChannels` 是**生效值**
+ * `absoluteTtlSeconds` 为空表示按 clientType 默认；`allowedLoginChannels` 是**生效值**
  * （行 NULL 已按静态 LOGIN_CHANNEL_POLICY 解析为默认允许通道；显式 [] = 禁用全部通道）；
- * `requireMfaSetup` 同样是生效值（行 NULL 按 REALM_POLICY 默认）。
+ * MFA 义务由角色属性与本行策略共同决定，合同默认不额外要求 MFA。
  */
 export interface IWalnutAdminClientPolicy {
-  realm: IWalnutAdminRealm
   clientType: IWalnutAdminClientType
   /** 是否允许同端多设备并发会话 */
   allowConcurrent: boolean
@@ -154,7 +112,7 @@ export interface IWalnutAdminClientPolicy {
   maxSessions: number
   onNewLogin: IWalnutAdminClientPolicyOnNewLogin
   replaceScope: IWalnutAdminClientPolicyReplaceScope
-  /** 绝对会话上限（秒）；null = 按 realm 默认 */
+  /** 绝对会话上限（秒）；null = 按 clientType 默认 */
   absoluteTtlSeconds: number | null
   /** 该端允许的登录通道（生效白名单；空数组 = 全部禁用） */
   allowedLoginChannels: readonly IWalnutAdminLoginChannel[]
@@ -162,7 +120,7 @@ export interface IWalnutAdminClientPolicy {
   requireSign: boolean
   requireCap: boolean
   requireMfa: boolean
-  /** 未绑定 MFA 的用户是否被拦（realm 默认 + 端级覆盖） */
+  /** 未绑定 MFA 的用户是否被拦（端策略；角色 require_mfa 另行合流） */
   requireMfaSetup: boolean
   status: boolean
 }
@@ -170,14 +128,12 @@ export interface IWalnutAdminClientPolicy {
 /**
  * 策略字段的生效来源（管理面观测维度）。
  * - `row`：`auth_client_policy` 行内显式值；
- * - `realm-floor`：未配置端被同 realm 已有行的最严档位收紧（不是本端行值）；
  * - `env`：历史 `AUTH_CLIENT_*` 兜底来源（env 治理起已不再产出，保留枚举值兼容旧诊断数据）；
  * - `default`：使用 `createDefaultClientPolicy` / 静态策略 / Policy Center 默认；
  * - `invalid`：行值非法，已回落到默认值（运维需要看日志修数据）。
  */
 export const ClientPolicySource = {
   ROW: 'row',
-  REALM_FLOOR: 'realm-floor',
   ENV: 'env',
   DEFAULT: 'default',
   INVALID: 'invalid',
@@ -220,41 +176,30 @@ export interface IWalnutAdminClientPolicyAdminView extends Omit<
   sources: IWalnutAdminClientPolicyFieldSources
 }
 
-/** 默认绝对会话上限（秒）：由 REALM_POLICY 派生（admin 7 天、app 30 天） */
-export const DefaultAbsoluteTtlSeconds: Record<IWalnutAdminRealm, number> = {
-  [Realm.ADMIN]: REALM_POLICY[Realm.ADMIN].defaultSessionTtlSeconds,
-  [Realm.APP]: REALM_POLICY[Realm.APP].defaultSessionTtlSeconds,
-}
-
-/** realm 安全下限（兼容视图；唯一真源见 REALM_POLICY[realm].securityFloor） */
-export const REALM_SECURITY_FLOOR: Readonly<
-  Record<IWalnutAdminRealm, IWalnutAdminRealmSecurityFloor>
-> = Object.freeze({
-  [Realm.ADMIN]: REALM_POLICY[Realm.ADMIN].securityFloor,
-  [Realm.APP]: REALM_POLICY[Realm.APP].securityFloor,
-})
+/** 默认绝对会话上限（秒）：admin 端 7 天，miniapp / mobile-app 30 天 */
+export const DefaultAbsoluteTtlSeconds: Readonly<Record<IWalnutAdminClientType, number>> =
+  Object.freeze({
+    [ClientType.ADMIN_WEB]: 7 * 24 * 60 * 60,
+    [ClientType.ADMIN_DESKTOP]: 7 * 24 * 60 * 60,
+    [ClientType.MINIAPP]: 30 * 24 * 60 * 60,
+    [ClientType.MOBILE_APP]: 30 * 24 * 60 * 60,
+  })
 
 /**
  * 内置默认策略（DB / env 都未配置时使用；与 migration 初始行同源）。
- * 显式接收账号 realm：同一 clientType 在 admin / app 域下默认档位不同。
+ * 默认安全义务为 device + sign；CAP 随载体能力；MFA 只由角色属性与端策略开启。
  */
 export function createDefaultClientPolicy(
-  realm: IWalnutAdminRealm,
   clientType: IWalnutAdminClientType,
 ): IWalnutAdminClientPolicy {
-  const realmPolicy = REALM_POLICY[realm] ?? REALM_POLICY[DefaultRealm]
-  const floor = realmPolicy.securityFloor
   const capabilities = getCarrierCapabilities(clientType)
-  const native = !isBrowserClientType(clientType)
   /**
    * CAP 由载体能力决定：四端都具备 CAP 求解能力（admin-web / admin-desktop / mobile-app
    * 为 `cap-js`；miniapp 为 `cap-wx` 的 WXWebAssembly 适配求解器），默认要求标准 CAP。
    */
   const requireCap = capabilities.capSolver !== null
-  const requireMfa = native ? floor.requireMfa : false
 
   return {
-    realm,
     clientType,
     // 默认同端新设备登录替换旧设备（replace / same_client；不同 clientType 不受影响）。
     // replace 不读 allowConcurrent / maxSessions；两者保持旧默认，供显式 reject / allow 沿用原语义。
@@ -264,17 +209,17 @@ export function createDefaultClientPolicy(
     onNewLogin: ClientPolicyOnNewLogin.REPLACE,
     replaceScope: ClientPolicyReplaceScope.SAME_CLIENT,
     /**
-     * null = 按 realm 内置默认（admin 7 天 / app 30 天）。行内显式值或
+     * null = 按 clientType 内置默认（admin 端 7 天 / 原生端 30 天）。行内显式值或
      * Policy Center 有界策略才会覆盖（`AUTH_DEFAULT_ABSOLUTE_TTL_*` env 已移除）。
      */
     absoluteTtlSeconds: null,
-    allowedLoginChannels: getDefaultAllowedLoginChannels(realm, clientType),
-    requireDevice: floor.requireDevice,
-    //首方原生端用设备证明 + 简化签名，不降级为无签名
-    requireSign: floor.requireSign,
+    allowedLoginChannels: getDefaultAllowedLoginChannels(clientType),
+    requireDevice: true,
+    // 首方原生端用设备证明 + 简化签名，不降级为无签名
+    requireSign: true,
     requireCap,
-    requireMfa,
-    requireMfaSetup: realmPolicy.mfaSetupRequired,
+    requireMfa: false,
+    requireMfaSetup: false,
     status: true,
   }
 }

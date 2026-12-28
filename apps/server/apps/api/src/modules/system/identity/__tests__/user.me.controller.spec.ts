@@ -19,7 +19,6 @@ function actor(
     currentRole: 'role-a',
     roleMode: 'switchable',
     currentRoleName: 'developer',
-    realm: 'admin',
     ct: 'admin-web',
     mfaSetup: true,
     mfaVerified: true,
@@ -37,7 +36,7 @@ function createHarness() {
 }
 
 describe('user.me 角色 / roleMode 切换审计：成功与失败均留痕', () => {
-  it('switchRole 成功：事件带 actor/session/realm/ct 与 from→to roleId', async () => {
+  it('switchRole 成功：事件带 actor/session/ct 与 from→to roleId', async () => {
     const h = createHarness()
     h.switchRole.mockResolvedValueOnce({ currentRole: 'role-b' })
 
@@ -51,7 +50,6 @@ describe('user.me 角色 / roleMode 切换审计：成功与失败均留痕', ()
         outcome: 'success',
         userId: '00000000-0000-4000-8000-000000000001',
         actorId: '00000000-0000-4000-8000-000000000001',
-        realm: 'admin',
         clientType: 'admin-web',
         sessionId: 'sid-1',
         reason: 'role_switch',

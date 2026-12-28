@@ -10,11 +10,10 @@ import {
 import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 import { WalnutAdminConstAppCronTaskNames } from '@walnut-server/const/app/task'
 import { WalnutPGConnectionName } from '@walnut-server/db'
-import { ClientTypeList, RealmList } from '@walnut/contract'
+import { ClientTypeList } from '@walnut/contract'
 import { DataSource } from 'typeorm'
 
 interface IClientPolicyRow {
-  realm: string
   client_type: string
   max_sessions: number | null
   absolute_ttl_seconds: number | null
@@ -22,7 +21,6 @@ interface IClientPolicyRow {
 
 interface IClientPolicyAuditSummary {
   total: number
-  invalidRealm: number
   invalidClientType: number
   invalidMaxSessions: number
   invalidAbsoluteTtl: number
@@ -70,28 +68,21 @@ export class AuthClientPolicyAuditService {
 
   private async doAuditClientPolicyRows(): Promise<number> {
     const rows: IClientPolicyRow[] = await this.dataSource.query(
-      `SELECT realm, client_type, max_sessions, absolute_ttl_seconds
+      `SELECT client_type, max_sessions, absolute_ttl_seconds
          FROM auth_client_policy`,
     )
 
     const summary: IClientPolicyAuditSummary = {
       total: 0,
-      invalidRealm: 0,
       invalidClientType: 0,
       invalidMaxSessions: 0,
       invalidAbsoluteTtl: 0,
     }
 
-    const allowedRealms = new Set<string>(RealmList)
     const allowedClientTypes = new Set<string>(ClientTypeList)
 
     for (const row of rows) {
       const reasons: string[] = []
-
-      if (!allowedRealms.has(row.realm)) {
-        summary.invalidRealm += 1
-        reasons.push('invalid_realm')
-      }
 
       if (!allowedClientTypes.has(row.client_type)) {
         summary.invalidClientType += 1
@@ -116,7 +107,7 @@ export class AuthClientPolicyAuditService {
       // 只记录受控列（策略表无用户数据）；不做 UPDATE / DELETE
       this.logger.warn(
         `[CleanupTaskLog] dirty auth_client_policy row: ` +
-          `realm=${row.realm} clientType=${row.client_type} ` +
+          `clientType=${row.client_type} ` +
           `maxSessions=${String(row.max_sessions)} ` +
           `absoluteTtlSeconds=${String(row.absolute_ttl_seconds)} reasons=${reasons.join(',')}`,
       )
@@ -124,7 +115,6 @@ export class AuthClientPolicyAuditService {
 
     this.logger.log(
       `[CleanupTaskLog] auth_client_policy audit: total=${summary.total} ` +
-        `invalidRealm=${summary.invalidRealm} ` +
         `invalidClientType=${summary.invalidClientType} ` +
         `invalidMaxSessions=${summary.invalidMaxSessions} ` +
         `invalidAbsoluteTtl=${summary.invalidAbsoluteTtl}`,

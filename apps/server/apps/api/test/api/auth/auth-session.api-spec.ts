@@ -182,7 +182,7 @@ describe('D 段：auth 会话链 permissions/refresh/signout/keys（真实 HTTP 
     // 收口：Guard 改读 AuthorizationProvider（用户级快照
     // `AUTH:USER:AUTHZ:<userId>:<av>`），/auth/permissions **不再写**设备维度权限缓存。
     // 这里是「写路径已删除」的反向断言：重复查询也不会出现旧键。
-    const deprecatedPermissionKey = `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixture!.userId}:${api.deviceId}`
+    const deprecatedPermissionKey = `${WalnutAdminConstAppCacheKeys.AUTH_GLOBAL_PERMISSIONS}:${fixture!.userId}:${api.deviceId}`
     expect(await api.hasWalnutCacheKey(deprecatedPermissionKey)).toBe(false)
 
     const reRes = await api.root('GET', api.apiPath('/auth/permissions'))

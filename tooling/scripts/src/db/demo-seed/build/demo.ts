@@ -57,8 +57,8 @@ export function buildDemoBusiness(anchor: Date): DemoBuildResult {
       throw new Error(`app_demo ${project.key}: 协作人不能等于负责人`)
     }
     const collaborator = personByKey(project.collaborator)
-    if (owner.realm !== 'admin' || collaborator.realm !== 'admin') {
-      throw new Error(`app_demo ${project.key}: 负责人/协作人必须是 admin 域演示人员`)
+    if (owner.dept === null || collaborator.dept === null) {
+      throw new Error(`app_demo ${project.key}: 负责人/协作人必须是具备部门归属的演示人员`)
     }
     const maxContact = Math.max(...project.contactDaysAgo)
     const created = atLocal(anchor, maxContact + 12, '10:30')

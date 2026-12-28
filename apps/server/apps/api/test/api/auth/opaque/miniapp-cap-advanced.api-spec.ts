@@ -200,7 +200,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
     createdUserNames.push(userName)
     createdEmails.push(email, phone)
 
-    const user = await userShared.createForAuthUser({ userName }, pg().manager, 'app')
+    const user = await userShared.createForAuthUser({ userName }, pg().manager)
     createdUserIds.push(user.id)
     createdFixtures.push({ userId: user.id, email })
     await identityShared.createIdentity(user.id, 'emailAddress', 'login', email)
@@ -591,8 +591,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         }
         registration: {
           allowed: boolean
-          targetRealm: string | null
-          allowedRealms: string[]
+          defaultRoleKey: string | null
         }
       }>(res).data
       expect(data.carrier).toEqual({
@@ -610,8 +609,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       expect(data.channels.otp.email.sendEnabled).toBe(true)
       expect(data.registration).toMatchObject({
         allowed: true,
-        targetRealm: 'app',
-        allowedRealms: ['app'],
+        defaultRoleKey: 'app-user',
       })
 
       // 其它载体：mobile-app cap-js / opaqueClient true；未知声明按默认 admin-web
@@ -1025,7 +1023,6 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       expect(finalLogin.data?.clientType).toBe(ClientType.MINIAPP)
       expect(typeof finalLogin.data?.refreshToken).toBe('string')
       const finalClaims = decodeJwt(finalLogin.data!.accessToken)
-      expect(finalClaims.realm).toBe('app')
       expect(finalClaims.ct).toBe(ClientType.MINIAPP)
 
       const cap6 = await mintRawCapToken()
@@ -1321,13 +1318,13 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         Array<{ on_new_login: string | null; max_sessions: number | null }>
       >(
         `SELECT on_new_login, max_sessions FROM auth_client_policy
-          WHERE realm = 'app' AND client_type = 'miniapp'`,
+          WHERE client_type = 'miniapp'`,
       )
       await pg().query(
         `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
-          WHERE realm = 'app' AND client_type = 'miniapp'`,
+          WHERE client_type = 'miniapp'`,
       )
-      app.get(AuthClientPolicyService).invalidate('app', 'miniapp')
+      app.get(AuthClientPolicyService).invalidate('miniapp')
 
       const secondClient = await WalnutApiClient.create(app)
       trackDevice(secondClient)
@@ -1395,10 +1392,10 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       } finally {
         await pg().query(
           `UPDATE auth_client_policy SET on_new_login = $1, max_sessions = $2, updated_at = now()
-            WHERE realm = 'app' AND client_type = 'miniapp'`,
+            WHERE client_type = 'miniapp'`,
           [policyBefore?.on_new_login ?? null, policyBefore?.max_sessions ?? null],
         )
-        app.get(AuthClientPolicyService).invalidate('app', 'miniapp')
+        app.get(AuthClientPolicyService).invalidate('miniapp')
       }
     })
 
@@ -1472,7 +1469,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
       expect(bodyOf(extraField).code).toBe(CODE.BAD_REQUEST_DATA_ERROR)
 
       // 非法声明端：CAP 守卫按声明/凭据顺序先判；用已持有有效 CAP cookie 的浏览器客户端
-      // 走到 RealmGuard 的 40099（与 server-e2e smoke 同口径），不伪造 header 绕过。
+      // 走到 AdmissionGuard 的 40099（与 server-e2e smoke 同口径），不伪造 header 绕过。
       await clearThrottlerState(app)
       const invalidClientType = await api.anonWithHeaders(
         'POST',

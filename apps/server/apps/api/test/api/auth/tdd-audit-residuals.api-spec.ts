@@ -48,7 +48,7 @@ describe('TDD 红斑：授权/多端残留（正确模式）', () => {
 
   async function setVisitorOnly(userId: string): Promise<void> {
     const rows: Array<{ id: string }> = await pg().query(
-      "SELECT id FROM sys_role WHERE role_name = 'visitor' AND realm = 'admin' LIMIT 1",
+      "SELECT id FROM sys_role WHERE role_name = 'visitor' LIMIT 1",
     )
     const visitorRoleId = rows[0]?.id
     if (visitorRoleId === undefined) throw new Error('seed visitor role missing')
@@ -181,11 +181,11 @@ describe('TDD 红斑：授权/多端残留（正确模式）', () => {
     const expiredJti = `expired-${randomUUID()}`
 
     // 复用已登记的 device（满足 fk_rt_device），用未被该用户占用的 miniapp 端
-    // （admin realm 合法原生端）插入过期行。
+    // （合法原生端）插入过期行。
     await pg().query(
       `INSERT INTO auth_refresh_token
-         (jti, user_id, device_id, encrypted_token, expired_at, session_id, client_type, realm, absolute_expires_at)
-       VALUES ($1, $2, $3, 'expired-encrypted', now() - interval '1 hour', $4, 'miniapp', 'admin', now() + interval '1 day')`,
+         (jti, user_id, device_id, encrypted_token, expired_at, session_id, client_type, absolute_expires_at)
+       VALUES ($1, $2, $3, 'expired-encrypted', now() - interval '1 hour', $4, 'miniapp', now() + interval '1 day')`,
       [expiredJti, desktopFixture.userId, desktop.deviceId, expiredSid],
     )
 

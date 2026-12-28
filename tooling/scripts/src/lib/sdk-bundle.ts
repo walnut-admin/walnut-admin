@@ -471,12 +471,12 @@ export function loadIifeInVm(
   return { sandbox, context }
 }
 
-/** 在 VM realm 内重建普通对象（跨 realm 的 prototype 不等于 `Object.prototype`）。 */
-export function vmToRealm(context: vm.Context, value: unknown): unknown {
+/** 在 VM 上下文内重建普通对象（不同上下文的 prototype 不等于宿主的 `Object.prototype`）。 */
+export function vmToContext(context: vm.Context, value: unknown): unknown {
   return vm.runInContext(`(${JSON.stringify(value)})`, context)
 }
 
-/** 在 VM realm 内重建 Uint8Array（`instanceof Uint8Array` 在 SDK 内是 realm 本地的）。 */
+/** 在 VM 上下文内重建 Uint8Array（`instanceof Uint8Array` 在 SDK 内是上下文本地的）。 */
 export function vmBytes(context: vm.Context, bytes: Uint8Array): Uint8Array {
   return vm.runInContext(
     `new Uint8Array(${JSON.stringify(Array.from(bytes))})`,

@@ -1,4 +1,4 @@
-import { Realm, RoleMode } from '@walnut/contract'
+import { RoleMode } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import {
   handleMfaSetupRequired,
@@ -18,20 +18,17 @@ const BASE_PAYLOAD = {
   currentRole: 'r1',
   roleMode: RoleMode.COMBINE,
   currentRoleName: 'admin',
-  realm: Realm.ADMIN,
   mfaSetup: false,
   mfaVerified: false,
   mfaSetupRequired: false,
 }
 
 describe('resolvePostLoginRoute（OTP / 密码 / 微信登录共用）', () => {
-  it('已绑定但本次未验证 → 进入 MFA 页，并带上回跳地址（admin / app 同规则）', () => {
-    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
-      const route = resolvePostLoginRoute({ ...BASE_PAYLOAD, realm, mfaSetup: true })
+  it('已绑定但本次未验证 → 进入 MFA 页，并带上回跳地址', () => {
+    const route = resolvePostLoginRoute({ ...BASE_PAYLOAD, mfaSetup: true })
 
-      expect(route.startsWith(`${MFA_ROUTE}?`)).toBe(true)
-      expect(route).toContain(`redirect=${encodeURIComponent(HOME_ROUTE)}`)
-    }
+    expect(route.startsWith(`${MFA_ROUTE}?`)).toBe(true)
+    expect(route).toContain(`redirect=${encodeURIComponent(HOME_ROUTE)}`)
   })
 
   it('已验证 / 未绑定 / 旧 token 无字段 → 直接回首页', () => {
@@ -49,13 +46,11 @@ describe('resolvePostLoginRoute（OTP / 密码 / 微信登录共用）', () => {
   })
 })
 
-describe('needsMfaSetupNotice（策略驱动的 MFA 首绑引导，不按 realm 特判）', () => {
+describe('needsMfaSetupNotice（策略驱动的 MFA 首绑引导）', () => {
   it('mfaSetup=false + mfaSetupRequired=true → 触发账号中心首绑引导', () => {
-    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
-      expect(
-        needsMfaSetupNotice({ ...BASE_PAYLOAD, realm, mfaSetup: false, mfaSetupRequired: true }),
-      ).toBe(true)
-    }
+    expect(needsMfaSetupNotice({ ...BASE_PAYLOAD, mfaSetup: false, mfaSetupRequired: true })).toBe(
+      true,
+    )
     expect(MFA_SETUP_REQUIRED_NOTICE).toContain('账号中心')
     expect(MFA_SETUP_REQUIRED_NOTICE).toContain('MFA 绑定')
     expect(MFA_SETUP_REQUIRED_NOTICE).toContain('再回到小程序登录')

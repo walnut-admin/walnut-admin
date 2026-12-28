@@ -64,6 +64,8 @@ const SIGN_FREE_PATHS = [
   SecurityRoutes.SIGN_AES_KEY,
   SecurityRoutes.SIGN_RESET,
   SecurityRoutes.RSA_PUBLIC_KEY,
+  // 口令强度 k-anonymity：登录后的改密表单也会调用；必须同样按 SignFree 不签名。
+  AuthRoutes.PASSWORD_STRENGTH_CHECK,
 ] as const
 
 describe('冷启动 SignFree 端点不签名（空 aesKey 下仍可发请求）', () => {

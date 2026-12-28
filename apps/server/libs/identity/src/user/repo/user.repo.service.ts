@@ -1,5 +1,4 @@
 /* eslint-disable no-restricted-syntax -- 登录/鉴权系统通道：本服务是 user 的「系统读腿」（AT payload 组装、junction 实时 membership、角色切换校验、恢复），必须在无 ALS 上下文的 guard 链里直连库；行级数据权限只覆盖 HTTP 处理器内的基类仓库，见 common/repository/data-scope.ts 豁免清单。*/
-import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
@@ -203,30 +202,19 @@ export class SysUserRepositoryService {
   }
 
   /**
-   * @description 某 user 的角色行（Mongo 版 populate virtual 的 junction 读腿）。
-   * 对照 Mongo 版 populate 无 match —— 不筛 role.status，状态判定在业务层
-   * （user.shared.checkUserAndRoleStatus）。传入 `realm` 时只返回该账号域的角色 —— app 用户不会进入 admin 角色轴
-   * （junction 里若残留跨域绑定，也不参与 AT 快照 / root 短路 / 权限计算）。
+   * @description 某 user 的角色行（junction 读腿）。全局一套角色模型：不按账号维度
+   * 过滤，也不筛 role.status —— 状态判定在业务层（user.shared.checkUserAndRoleStatus）。
    */
-  async populatedRolesList(
-    userId: string,
-    em?: EntityManager,
-    realm?: IWalnutAdminRealm | null,
-  ): Promise<SysRoleEntity[]> {
+  async populatedRolesList(userId: string, em?: EntityManager): Promise<SysRoleEntity[]> {
     // sys_role / sys_user_role 都是 RLS 豁免表（junction 与全局配置），池级 manager 安全
     // 显式按 junction 的 role_id 排序 —— 旧实现没有 ORDER BY，`roleNames[0]` 由数据库返回顺序决定（不同查询计划/不同库可能不同）。`role_id ASC`
     // 是 junction 复合主键的第二列，等价于「junction 内的稳定顺序」；root 短路已改成 `roleNames.includes(root)`（不再依赖首位），这里的顺序只影响展示与回退取首角色。
-    const query = (em ?? this.dataSource.manager)
+    return (em ?? this.dataSource.manager)
       .createQueryBuilder(SysRoleEntity, 'role')
       .innerJoin(SysUserRoleEntity, 'user_role', 'user_role.roleId = role.id')
       .where('user_role.userId = :userId', { userId })
       .orderBy('user_role.roleId', 'ASC')
-
-    if (realm !== undefined && realm !== null) {
-      query.andWhere('role.realm = :realm', { realm })
-    }
-
-    return query.getMany()
+      .getMany()
   }
 
   /**
@@ -237,7 +225,7 @@ export class SysUserRepositoryService {
     user: T,
     em?: EntityManager,
   ): Promise<T & ISysUserPopulated> {
-    const roles = await this.populatedRolesList(user.id, em, user.realm)
+    const roles = await this.populatedRolesList(user.id, em)
 
     return Object.assign(user, {
       roles_list: roles,

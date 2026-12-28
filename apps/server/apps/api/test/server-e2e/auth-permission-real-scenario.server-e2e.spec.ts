@@ -3,13 +3,7 @@ import type { RedisClientType } from 'redis'
 import type { ScenarioAccount, ScenarioPolicyView } from './helpers/auth-scenario-seed'
 import type { ServerE2eAuthTokens, ServerE2eHttpResponse } from './helpers/client'
 import type { ServerE2eNativeSession } from './helpers/native-client'
-import {
-  ClientType,
-  Realm,
-  Role,
-  RoleMode,
-  WalnutAdminConstAppResponseCode,
-} from '@walnut/contract'
+import { ClientType, Role, RoleMode, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { generate } from 'otplib'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { clearOtpAbuseKeys, readVerifyCode } from './helpers/app-users'
@@ -70,7 +64,6 @@ interface SessionItem {
   sid: string | null
   deviceId: string
   clientType: string
-  realm: string
   revokeReason: string | null
   current: boolean
 }
@@ -456,41 +449,25 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
   // ═════════════════════════════════════════════════════════════════════════
   // 1. 策略基线矩阵 + 策略管理面权限边界
   // ═════════════════════════════════════════════════════════════════════════
-  describe('客户端策略矩阵（realm × clientType）', () => {
-    it('root 读取策略列表：8 个 (realm, clientType) 组合、默认值 / 生效来源 / 版本齐全', async () => {
+  describe('客户端策略矩阵（clientType 单维）', () => {
+    it('root 读取策略列表：4 个 clientType、默认值 / 生效来源 / 版本齐全', async () => {
       const response = await matrix.rootClient.root('GET', '/system/auth/policy')
       const list = expectOk<{ data: ScenarioPolicyView[]; total: number }>(
         response,
         'GET /system/auth/policy',
       )
 
-      const expectedKeys = [Realm.ADMIN, Realm.APP].flatMap((realm) =>
-        [
-          ClientType.ADMIN_WEB,
-          ClientType.ADMIN_DESKTOP,
-          ClientType.MINIAPP,
-          ClientType.MOBILE_APP,
-        ].map((clientType) => `${realm}:${clientType}`),
-      )
+      const expectedKeys = [
+        ClientType.ADMIN_WEB,
+        ClientType.ADMIN_DESKTOP,
+        ClientType.MINIAPP,
+        ClientType.MOBILE_APP,
+      ]
       expect(list.total).toBe(expectedKeys.length)
-      expect(list.data.map((item) => `${item.realm}:${item.clientType}`)).toEqual(expectedKeys)
-
-      const seededRows = new Set([
-        'admin:admin-web',
-        'admin:admin-desktop',
-        'admin:miniapp',
-        'admin:mobile-app',
-        'app:admin-web',
-        'app:admin-desktop',
-        'app:miniapp',
-        'app:mobile-app',
-      ])
+      expect(list.data.map((item) => item.clientType)).toEqual(expectedKeys)
 
       for (const item of list.data) {
-        const key = `${item.realm}:${item.clientType}`
-        const isAdminNative =
-          item.realm === Realm.ADMIN &&
-          (item.clientType === ClientType.MINIAPP || item.clientType === ClientType.MOBILE_APP)
+        const key = item.clientType
 
         expect(item.maxSessions, key).toBe(5)
         expect(item.allowConcurrent, key).toBe(true)
@@ -500,45 +477,39 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         expect(item.requireSign, key).toBe(true)
         // miniapp 经 WXWebAssembly（cap-wx）走标准 CAP；四端默认均 requireCap=true
         expect(item.requireCap, key).toBe(true)
-        // admin 原生载体受 realm floor 约束必须要求 MFA；其余默认不要求
-        expect(item.requireMfa, key).toBe(isAdminNative)
-        expect(item.absoluteTtlSeconds, key).toBe(item.realm === Realm.ADMIN ? 604800 : 2592000)
+        // MFA 只由角色属性 / 端策略开启；契约默认不强制
+        expect(item.requireMfa, key).toBe(false)
+        expect(item.absoluteTtlSeconds, key).toBe(
+          item.clientType === ClientType.ADMIN_WEB || item.clientType === ClientType.ADMIN_DESKTOP
+            ? 604800
+            : 2592000,
+        )
 
         // 默认同端新设备登录替换旧会话（replace / same_client）。
-        // app×miniapp 行显式 replace（179349）；其余行 on_new_login=NULL 继承该默认。
+        // miniapp 行显式 replace；其余行 on_new_login=NULL 继承该默认。
         expect(item.onNewLogin, key).toBe('replace')
-
-        if (seededRows.has(key)) {
-          expect(item.sources.status, key).toBe('row')
-          expect(item.version, key).toBeGreaterThanOrEqual(1)
-          expect(item.updatedAt, key).not.toBeNull()
-        } else {
-          expect(item.sources.status, key).toBe('default')
-          expect(item.version, key).toBe(0)
-          expect(item.updatedAt, key).toBeNull()
-          expect(item.sources.maxSessions, key).toBe('default')
-        }
+        expect(item.sources.status, key).toBe('row')
+        expect(item.version, key).toBeGreaterThanOrEqual(1)
+        expect(item.updatedAt, key).not.toBeNull()
+        expect(item.sources.maxSessions, key).toBe('default')
       }
 
-      const detail = await matrix.readPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)
+      const detail = await matrix.readPolicy(ClientType.ADMIN_WEB)
       expect(detail).toMatchObject({
-        realm: 'admin',
         clientType: 'admin-web',
         maxSessions: 5,
         status: true,
+        requireMfa: false,
         sources: { maxSessions: 'default', shareToken: 'default' },
       })
     })
 
     it('策略管理面权限边界：受限委派可读不可写、visitor/零权限 40105', async () => {
       const delegated = await loginWeb(matrix.accounts.delegated, { slot: 10, cache: true })
-      const current = await matrix.readPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)
+      const current = await matrix.readPolicy(ClientType.ADMIN_WEB)
 
       expectOk(
-        await delegated.client.root(
-          'GET',
-          `/system/auth/policy/${Realm.ADMIN}/${ClientType.ADMIN_WEB}`,
-        ),
+        await delegated.client.root('GET', `/system/auth/policy/${ClientType.ADMIN_WEB}`),
         'delegated GET policy detail',
       )
       expectCode(
@@ -547,19 +518,15 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         'delegated GET policy list（缺 policy:list）',
       )
       expectCode(
-        await delegated.client.root(
-          'PATCH',
-          `/system/auth/policy/${Realm.ADMIN}/${ClientType.ADMIN_WEB}`,
-          {
-            maxSessions: 5,
-            expectedVersion: current.version,
-            reason: 'delegated should not patch policy',
-          },
-        ),
+        await delegated.client.root('PATCH', `/system/auth/policy/${ClientType.ADMIN_WEB}`, {
+          maxSessions: 5,
+          expectedVersion: current.version,
+          reason: 'delegated should not patch policy',
+        }),
         CODE.UNAUTHORIZED_NO_PERMISSION,
         'delegated PATCH policy（缺 policy:update）',
       )
-      const after = await matrix.readPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)
+      const after = await matrix.readPolicy(ClientType.ADMIN_WEB)
       expect(after.version, '被拒的 PATCH 不得推进版本').toBe(current.version)
 
       const visitor = await loginWeb(matrix.accounts.visitorOnly, { slot: 0 })
@@ -569,10 +536,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         'visitor GET policy list',
       )
       expectCode(
-        await visitor.client.root(
-          'GET',
-          `/system/auth/policy/${Realm.ADMIN}/${ClientType.ADMIN_WEB}`,
-        ),
+        await visitor.client.root('GET', `/system/auth/policy/${ClientType.ADMIN_WEB}`),
         CODE.UNAUTHORIZED_NO_PERMISSION,
         'visitor GET policy detail',
       )
@@ -587,14 +551,13 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
   })
 
   // ═════════════════════════════════════════════════════════════════════════
-  // 2. admin realm 密码登录 / MFA 挑战
+  // 2. 账号密码登录 / MFA 挑战
   // ═════════════════════════════════════════════════════════════════════════
-  describe('admin realm：OPAQUE 登录 / 刷新 / MFA 挑战', () => {
+  describe('账号 OPAQUE 登录 / 刷新 / MFA 挑战', () => {
     it('root 已登录并具备 admin-web AT；developer / admin 可登录并访问 /auth/permissions', async () => {
       const rootTokens = matrix.rootClient.authTokens
       expect(rootTokens).not.toBeNull()
       const rootPayload = decodeAt(rootTokens!.accessToken)
-      expect(rootPayload.realm).toBe(Realm.ADMIN)
       expect(rootPayload.ct).toBe(ClientType.ADMIN_WEB)
       expect(rootPayload.roleNames).toContain(Role.ROOT)
       expect(rootPayload.mfaSetup).toBe(true)
@@ -602,7 +565,6 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
 
       const developer = await loginWeb(matrix.accounts.developer, { slot: 0 })
       const devPayload = decodeAt(developer.tokens.accessToken)
-      expect(devPayload.realm).toBe(Realm.ADMIN)
       expect(devPayload.ct).toBe(ClientType.ADMIN_WEB)
       expect(devPayload.roleNames).toContain(Role.DEVELOPER)
       expect(devPayload.mfaVerified).toBe(true)
@@ -614,7 +576,6 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         slot: 0,
       })
       const adminPayload = decodeAt(admin.tokens.accessToken)
-      expect(adminPayload.realm).toBe(Realm.ADMIN)
       expect(adminPayload.roleNames).toContain(Role.ADMIN)
       expect(adminPayload.mfaSetup).toBe(true)
       expect(adminPayload.mfaVerified).toBe(false)
@@ -655,21 +616,18 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         slot: 0,
       })
       const payload = decodeAt(desktop.tokens.accessToken)
-      expect(payload.realm).toBe(Realm.ADMIN)
       expect(payload.ct).toBe(ClientType.ADMIN_DESKTOP)
       expect(payload.mfaVerified).toBe(true)
       expect((await webPermissions(desktop.client)).permissionStrings.length).toBeGreaterThan(0)
 
-      const rows = await pg.query<{ client_type: string; realm: string; revoked: boolean }>(
-        `SELECT client_type, realm, revoked
+      const rows = await pg.query<{ client_type: string; revoked: boolean }>(
+        `SELECT client_type, revoked
            FROM auth_refresh_token
           WHERE user_id = $1 AND device_id = $2 AND revoked = false
           ORDER BY id`,
         [matrix.accounts.admin.userId, desktop.client.serverDeviceId],
       )
-      expect(rows.rows).toEqual([
-        { client_type: ClientType.ADMIN_DESKTOP, realm: Realm.ADMIN, revoked: false },
-      ])
+      expect(rows.rows).toEqual([{ client_type: ClientType.ADMIN_DESKTOP, revoked: false }])
 
       const cookieBefore = desktop.client.cookieValue('RT_JTI')
       const refreshed = await desktop.client.root('POST', '/auth/refresh', undefined, {
@@ -692,7 +650,6 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
     it('admin 账号 miniapp OTP → 40115 → 真实 TOTP verify → 业务端点 20000', async () => {
       const login = await loginNative(matrix.adminNative.email, 'miniapp')
       expect(login.payload.userId).toBe(matrix.adminNative.userId)
-      expect(login.payload.realm).toBe(Realm.ADMIN)
       expect(login.payload.ct).toBe(ClientType.MINIAPP)
       expect(login.payload.mfaSetup).toBe(true)
       expect(login.payload.mfaVerified).toBe(false)
@@ -722,7 +679,6 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       expect(verifiedData.refreshToken).not.toBe(login.session.refreshToken)
 
       const nextPayload = decodeAt(verifiedData.accessToken ?? '')
-      expect(nextPayload.realm).toBe(Realm.ADMIN)
       expect(nextPayload.ct).toBe(ClientType.MINIAPP)
       login.client.setSession({
         accessToken: verifiedData.accessToken ?? '',
@@ -743,7 +699,6 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
 
     it('admin 账号 mobile-app OTP → 40115 → 可信设备 body RT refresh → 20000', async () => {
       const login = await loginNative(matrix.adminNative.email, 'mobile-app')
-      expect(login.payload.realm).toBe(Realm.ADMIN)
       expect(login.payload.ct).toBe(ClientType.MOBILE_APP)
       expect(login.payload.mfaSetup).toBe(true)
       expect(login.payload.mfaVerified).toBe(false)
@@ -760,7 +715,6 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       expect(rotated.accessToken).not.toBe(login.session.accessToken)
       expect(rotated.refreshToken).not.toBe(login.session.refreshToken)
       const nextPayload = decodeAt(rotated.accessToken)
-      expect(nextPayload.realm).toBe(Realm.ADMIN)
       expect(nextPayload.ct).toBe(ClientType.MOBILE_APP)
       expect(nextPayload.mfaVerified).toBe(true)
       expectNativeCode(
@@ -773,7 +727,6 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
     it('app 账号 OTP 登录：miniapp / mobile-app 各自 AT / 签名握手 / body RT 刷新', async () => {
       const mini = await loginNative(matrix.appUser.email, 'miniapp')
       expect(mini.payload.userId).toBe(matrix.appUser.userId)
-      expect(mini.payload.realm).toBe(Realm.APP)
       expect(mini.payload.ct).toBe(ClientType.MINIAPP)
       expect(mini.payload.mfaSetup).toBe(false)
       await mini.client.ensureSignHandshake()
@@ -788,7 +741,6 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
 
       const mobile = await loginNative(matrix.appUser.email, 'mobile-app')
       expect(mobile.payload.userId).toBe(matrix.appUser.userId)
-      expect(mobile.payload.realm).toBe(Realm.APP)
       expect(mobile.payload.ct).toBe(ClientType.MOBILE_APP)
       await mobile.client.ensureSignHandshake()
       expectNativeCode(
@@ -799,7 +751,6 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       const rotated = await mobile.client.refresh()
       expect(rotated.refreshToken).not.toBe(mobile.session.refreshToken)
       expect(mobile.client.currentSession?.refreshToken).toBe(rotated.refreshToken)
-      expect(decodeAt(rotated.accessToken).realm).toBe(Realm.APP)
       expect(decodeAt(rotated.accessToken).ct).toBe(ClientType.MOBILE_APP)
       expectNativeCode(
         await mobile.client.signed('GET', '/auth/permissions'),
@@ -813,9 +764,9 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
   })
 
   // ═════════════════════════════════════════════════════════════════════════
-  // 4. 跨 realm / 跨端误用拒绝码
+  // 4. 跨端 / 参数误用拒绝码
   // ═════════════════════════════════════════════════════════════════════════
-  describe('跨 realm / 跨端误用拒绝', () => {
+  describe('跨端 / 参数误用拒绝', () => {
     it('app 用户标识走 admin-web OTP → 20000（app 会话），且不新建用户', async () => {
       const before = await pg.query<{ count: number }>(
         'SELECT count(*)::int AS count FROM sys_user',
@@ -884,7 +835,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       )
 
       try {
-        const patched = await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_WEB, {
+        const patched = await matrix.patchPolicy(ClientType.ADMIN_WEB, {
           shareToken: true,
         })
         const view = expectOk<ScenarioPolicyView>(patched, 'PATCH shareToken=true')
@@ -903,9 +854,9 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         expect(client.cookieValue('RT_JTI')).not.toBe(cookieBeforeValue)
         expect(await activeRtCount(matrix.accounts.policyUser.userId)).toBe(1)
       } finally {
-        await matrix.resetPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)
+        await matrix.resetPolicy(ClientType.ADMIN_WEB)
       }
-      const reset = await matrix.readPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)
+      const reset = await matrix.readPolicy(ClientType.ADMIN_WEB)
       expect(reset.shareToken).toBe(false)
       expect(reset.sources.shareToken).toBe('default')
       await revokeAllSessions(client)
@@ -945,7 +896,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       expectOk(await client.root('GET', '/auth/permissions'), 'desktop baseline permission')
 
       try {
-        const disabled = await matrix.setPolicyStatus(Realm.ADMIN, ClientType.ADMIN_DESKTOP, false)
+        const disabled = await matrix.setPolicyStatus(ClientType.ADMIN_DESKTOP, false)
         expect(expectOk<ScenarioPolicyView>(disabled, 'disable admin-desktop').status).toBe(false)
 
         expectCode(
@@ -963,14 +914,14 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         expect(attempt.code).toBe(CODE.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
         expect(attempt.tokens).toBeNull()
 
-        const enabled = await matrix.setPolicyStatus(Realm.ADMIN, ClientType.ADMIN_DESKTOP, true)
+        const enabled = await matrix.setPolicyStatus(ClientType.ADMIN_DESKTOP, true)
         expect(expectOk<ScenarioPolicyView>(enabled, 'enable admin-desktop').status).toBe(true)
         expectOk(await client.root('GET', '/auth/permissions'), 'same AT recovers after re-enable')
 
-        const current = await matrix.readPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)
+        const current = await matrix.readPolicy(ClientType.ADMIN_WEB)
         const selfLock = await matrix.rootClient.root(
           'PATCH',
-          `/system/auth/policy/${Realm.ADMIN}/${ClientType.ADMIN_WEB}/status`,
+          `/system/auth/policy/${ClientType.ADMIN_WEB}/status`,
           {
             status: false,
             expectedVersion: current.version,
@@ -978,9 +929,9 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
           },
         )
         expectCode(selfLock, CODE.BAD_REQUEST_DATA_ERROR, 'disable current endpoint self-lock')
-        expect((await matrix.readPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)).status).toBe(true)
+        expect((await matrix.readPolicy(ClientType.ADMIN_WEB)).status).toBe(true)
       } finally {
-        await matrix.resetPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)
+        await matrix.resetPolicy(ClientType.ADMIN_DESKTOP)
         await revokeAllSessions(client)
       }
     })
@@ -1018,7 +969,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
 
         // ── 显式 reject：同设备重登 40109，旧会话仍可用（40109 旧流程保留为策略选项）──
         expectOk(
-          await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+          await matrix.patchPolicy(ClientType.ADMIN_DESKTOP, {
             onNewLogin: 'reject',
           }),
           'patch explicit reject',
@@ -1048,7 +999,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         await revokeAllSessions(rejectFirst.client)
 
         // ── allowConcurrent=false（显式 reject 下）：第二台设备登录 40109 ──
-        const noConcurrent = await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+        const noConcurrent = await matrix.patchPolicy(ClientType.ADMIN_DESKTOP, {
           allowConcurrent: false,
         })
         expect(
@@ -1067,12 +1018,12 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
             clientType: ClientType.ADMIN_DESKTOP,
           }),
         ).toBe(1)
-        await matrix.resetPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)
+        await matrix.resetPolicy(ClientType.ADMIN_DESKTOP)
         await revokeAllSessions(c1.client)
 
         // ── replace same_client：同设备重登成功、旧 AT 40101 ──
         expectOk(
-          await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+          await matrix.patchPolicy(ClientType.ADMIN_DESKTOP, {
             onNewLogin: 'replace',
             replaceScope: 'same_client',
           }),
@@ -1106,12 +1057,12 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
           await replaceLogin.client.root('GET', '/auth/permissions'),
           'replacement session alive',
         )
-        await matrix.resetPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)
+        await matrix.resetPolicy(ClientType.ADMIN_DESKTOP)
         await revokeAllSessions(replaceLogin.client)
 
         // ── replace all_clients：登录 admin-desktop 连带踢掉 admin-web 会话 ──
         expectOk(
-          await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+          await matrix.patchPolicy(ClientType.ADMIN_DESKTOP, {
             onNewLogin: 'replace',
             replaceScope: 'all_clients',
           }),
@@ -1131,12 +1082,12 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
           CODE.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
           'admin-web session revoked by all_clients replace',
         )
-        await matrix.resetPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)
+        await matrix.resetPolicy(ClientType.ADMIN_DESKTOP)
         await revokeAllSessions(deskSession.client)
 
         // ── allow + maxSessions=2：第 3 台设备登录驱逐最旧会话 ──
         expectOk(
-          await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+          await matrix.patchPolicy(ClientType.ADMIN_DESKTOP, {
             onNewLogin: 'allow',
             maxSessions: 2,
           }),
@@ -1171,12 +1122,12 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
           'sessions list after maxSessions',
         )
         expect(sessions.items).toHaveLength(2)
-        await matrix.resetPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)
+        await matrix.resetPolicy(ClientType.ADMIN_DESKTOP)
         await revokeAllSessions(d3.client)
 
         // ── 交叉字段校验：allow + maxSessions=1 拒绝 ──
         expectCode(
-          await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+          await matrix.patchPolicy(ClientType.ADMIN_DESKTOP, {
             onNewLogin: 'allow',
             maxSessions: 1,
           }),
@@ -1184,36 +1135,38 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
           'allow with maxSessions=1 rejected',
         )
       } finally {
-        await matrix.resetPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)
+        await matrix.resetPolicy(ClientType.ADMIN_DESKTOP)
       }
     })
 
     it('requireMfa / requireCap / 校验边界 / absoluteTtlSeconds 到期', async () => {
       try {
-        // 校验边界：在线端不允许降级 device/sign；admin 原生 floor 不允许关 MFA；TTL 下限 60
+        // 校验边界：在线端不允许降级 device/sign；TTL 下限 60。
+        // MFA 义务在统一模型下是「角色 require_mfa 或 端策略 requireMfa」的 OR：端策略
+        // requireMfa=false 合法（角色 require_mfa=true 仍会兜底要求 MFA），不再有端维度硬 floor。
         expectCode(
-          await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+          await matrix.patchPolicy(ClientType.ADMIN_DESKTOP, {
             requireDevice: false,
           }),
           CODE.BAD_REQUEST_DATA_ERROR,
           'requireDevice=false on active endpoint',
         )
         expectCode(
-          await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+          await matrix.patchPolicy(ClientType.ADMIN_DESKTOP, {
             requireSign: false,
           }),
           CODE.BAD_REQUEST_DATA_ERROR,
           'requireSign=false on active endpoint',
         )
+        const nativeMfaOff = await matrix.patchPolicy(ClientType.MINIAPP, {
+          requireMfa: false,
+        })
+        expect(
+          expectOk<ScenarioPolicyView>(nativeMfaOff, 'admin native requireMfa=false').requireMfa,
+        ).toBe(false)
+        await matrix.resetPolicy(ClientType.MINIAPP)
         expectCode(
-          await matrix.patchPolicy(Realm.ADMIN, ClientType.MINIAPP, {
-            requireMfa: false,
-          }),
-          CODE.BAD_REQUEST_DATA_ERROR,
-          'admin native requireMfa=false',
-        )
-        expectCode(
-          await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+          await matrix.patchPolicy(ClientType.ADMIN_DESKTOP, {
             absoluteTtlSeconds: 59,
           }),
           CODE.BAD_REQUEST_DATA_ERROR,
@@ -1222,10 +1175,10 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
 
         // 停用端允许降档；重新启用前必须先恢复 device/sign
         expectOk(
-          await matrix.setPolicyStatus(Realm.ADMIN, ClientType.ADMIN_DESKTOP, false),
+          await matrix.setPolicyStatus(ClientType.ADMIN_DESKTOP, false),
           'disable admin-desktop for downgrade',
         )
-        const downgraded = await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+        const downgraded = await matrix.patchPolicy(ClientType.ADMIN_DESKTOP, {
           requireDevice: false,
           requireSign: false,
         })
@@ -1236,22 +1189,22 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         expect(downgradedView.requireDevice).toBe(false)
         expect(downgradedView.requireSign).toBe(false)
         expectCode(
-          await matrix.setPolicyStatus(Realm.ADMIN, ClientType.ADMIN_DESKTOP, true),
+          await matrix.setPolicyStatus(ClientType.ADMIN_DESKTOP, true),
           CODE.BAD_REQUEST_DATA_ERROR,
           're-enable before restoring device/sign',
         )
         expectOk(
-          await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+          await matrix.patchPolicy(ClientType.ADMIN_DESKTOP, {
             requireDevice: true,
             requireSign: true,
           }),
           'restore device/sign on disabled endpoint',
         )
         expectOk(
-          await matrix.setPolicyStatus(Realm.ADMIN, ClientType.ADMIN_DESKTOP, true),
+          await matrix.setPolicyStatus(ClientType.ADMIN_DESKTOP, true),
           're-enable admin-desktop',
         )
-        await matrix.resetPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)
+        await matrix.resetPolicy(ClientType.ADMIN_DESKTOP)
 
         // requireMfa on app:miniapp：已有会话被 40114 拦住；恢复后 20000
         const mini = await loginNative(matrix.appUser.email, 'miniapp')
@@ -1261,7 +1214,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
           CODE.SUCCESS,
           'app miniapp baseline permissions',
         )
-        const mfaOn = await matrix.patchPolicy(Realm.APP, ClientType.MINIAPP, { requireMfa: true })
+        const mfaOn = await matrix.patchPolicy(ClientType.MINIAPP, { requireMfa: true })
         expect(expectOk<ScenarioPolicyView>(mfaOn, 'app miniapp requireMfa=true').requireMfa).toBe(
           true,
         )
@@ -1270,7 +1223,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
           CODE.UNAUTHORIZED_MFA_REQUIRED,
           'app miniapp requireMfa=true existing session',
         )
-        await matrix.resetPolicy(Realm.APP, ClientType.MINIAPP)
+        await matrix.resetPolicy(ClientType.MINIAPP)
         expectNativeCode(
           await mini.client.signed('GET', '/auth/permissions'),
           CODE.SUCCESS,
@@ -1279,7 +1232,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
 
         // requireCap on app:miniapp：miniapp 具备 cap-wx 标准 CAP，refresh 可现场求解满足
         const capMini = await loginNative(matrix.appUser.email, 'miniapp')
-        const capOn = await matrix.patchPolicy(Realm.APP, ClientType.MINIAPP, {
+        const capOn = await matrix.patchPolicy(ClientType.MINIAPP, {
           requireCap: true,
         })
         expect(expectOk<ScenarioPolicyView>(capOn, 'app miniapp requireCap=true').requireCap).toBe(
@@ -1287,10 +1240,10 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         )
         const rotated = await capMini.client.refresh()
         expect(decodeAt(rotated.accessToken).ct).toBe(ClientType.MINIAPP)
-        await matrix.resetPolicy(Realm.APP, ClientType.MINIAPP)
+        await matrix.resetPolicy(ClientType.MINIAPP)
 
         // absoluteTtlSeconds=60：会话 absolute_expires_at 按策略落库；模拟到点后 refresh 40123
-        const ttlOn = await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+        const ttlOn = await matrix.patchPolicy(ClientType.ADMIN_DESKTOP, {
           absoluteTtlSeconds: 60,
         })
         const ttlView = expectOk<ScenarioPolicyView>(ttlOn, 'absoluteTtlSeconds=60')
@@ -1354,11 +1307,11 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
           ],
         )
         expect(revoked.rows[0]?.revoked).toBe(true)
-        await matrix.resetPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)
+        await matrix.resetPolicy(ClientType.ADMIN_DESKTOP)
       } finally {
-        await matrix.resetPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)
-        await matrix.resetPolicy(Realm.APP, ClientType.MINIAPP)
-        await matrix.resetPolicy(Realm.APP, ClientType.MOBILE_APP)
+        await matrix.resetPolicy(ClientType.ADMIN_DESKTOP)
+        await matrix.resetPolicy(ClientType.MINIAPP)
+        await matrix.resetPolicy(ClientType.MOBILE_APP)
       }
     })
   })
@@ -1480,10 +1433,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       expect(strings).not.toContain(SCENARIO_PERMISSIONS.roleCreate)
 
       expectOk(
-        await login.client.root(
-          'GET',
-          `/system/auth/policy/${Realm.ADMIN}/${ClientType.ADMIN_WEB}`,
-        ),
+        await login.client.root('GET', `/system/auth/policy/${ClientType.ADMIN_WEB}`),
         'delegated policy read',
       )
       expectCode(
@@ -1515,23 +1465,17 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         CODE.UNAUTHORIZED_NO_PERMISSION,
         'delegated role list',
       )
-      const current = await matrix.readPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)
+      const current = await matrix.readPolicy(ClientType.ADMIN_WEB)
       expectCode(
-        await login.client.root(
-          'PATCH',
-          `/system/auth/policy/${Realm.ADMIN}/${ClientType.ADMIN_WEB}`,
-          {
-            maxSessions: 5,
-            expectedVersion: current.version,
-            reason: 'delegated cannot patch policy',
-          },
-        ),
+        await login.client.root('PATCH', `/system/auth/policy/${ClientType.ADMIN_WEB}`, {
+          maxSessions: 5,
+          expectedVersion: current.version,
+          reason: 'delegated cannot patch policy',
+        }),
         CODE.UNAUTHORIZED_NO_PERMISSION,
         'delegated patch policy',
       )
-      expect((await matrix.readPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)).version).toBe(
-        current.version,
-      )
+      expect((await matrix.readPolicy(ClientType.ADMIN_WEB)).version).toBe(current.version)
 
       // 菜单可见性：角色挂了 visible/hidden/disabled 三个菜单，停用菜单被 role populate 过滤
       const names = collectMenuNames(permissions.permissionMenuTree)
@@ -1554,10 +1498,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       expect(strings).not.toContain(SCENARIO_PERMISSIONS.userCreate)
 
       expectOk(
-        await login.client.root(
-          'GET',
-          `/system/auth/policy/${Realm.ADMIN}/${ClientType.ADMIN_WEB}`,
-        ),
+        await login.client.root('GET', `/system/auth/policy/${ClientType.ADMIN_WEB}`),
         'multiCombine policy read',
       )
       expectOk(
@@ -1577,7 +1518,6 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       try {
         const login = await loginWeb(matrix.accounts.multiSwitch, { slot: 0 })
         const payload = decodeAt(login.tokens.accessToken)
-        expect(payload.realm).toBe(Realm.ADMIN)
         expect(new Set(payload.roleNames as string[])).toEqual(new Set([Role.ROOT, Role.VISITOR]))
         const defaultPerms = await webPermissions(login.client)
         expect(permissionStringsOf(defaultPerms)).toEqual(
@@ -1796,7 +1736,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       // 1e093606 起 admin-web 默认 onNewLogin=replace(same_client)：本用例需要同端两台设备并存，
       // 显式切到 allow（afterEach 的 restorePolicies 会还原）。
       expectOk(
-        await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_WEB, { onNewLogin: 'allow' }),
+        await matrix.patchPolicy(ClientType.ADMIN_WEB, { onNewLogin: 'allow' }),
         'patch admin-web onNewLogin=allow for concurrent sessions case',
       )
 
@@ -1815,7 +1755,6 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       expect(currentItems[0]).toMatchObject({
         deviceId: clientA.client.serverDeviceId,
         clientType: ClientType.ADMIN_WEB,
-        realm: Realm.ADMIN,
         revokeReason: null,
       })
       const itemB = sessionsA.items.find((item) => item.deviceId === clientB.client.serverDeviceId)

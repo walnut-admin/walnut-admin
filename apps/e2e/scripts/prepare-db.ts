@@ -143,8 +143,8 @@ function writeSeedEnv(): void {
 /**
  * 提升 admin 为 root（与 apps/server/apps/api/test/api/helpers/auth-login.ts 的
  * registerRootUserFixture 同一套判据，只是对象换成 seed 出来的 admin）：
- * - `role_mode='combinable'` + `current_role_id=<root>` ⇒ AT payload 的 roleNames[0]='root'，
- *   permission guard 短路（不需要逐条权限）；
+ * - `role_mode='combinable'` + `current_role_id=<root>` ⇒ 有效角色是显式 `is_super` 的 super
+ *   角色，permission / role guard 按 super 属性放行（不再依赖角色名短路）；
  */
 async function promoteAdminToRoot(
   client: Client,

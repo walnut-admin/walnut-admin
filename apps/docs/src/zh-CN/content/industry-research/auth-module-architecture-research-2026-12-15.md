@@ -37,16 +37,16 @@ Walnut 的 Auth 权限底座已经具备与业界主流方向一致的核心结�
 - **默认拒绝（default deny）与集中判定**：安全基准（OWASP ASVS 5.0 的 Authorization 章节、NIST/Zero Trust 实践）要求功能级与对象级授权均在可信服务端执行、默认拒绝、显式声明权限，避免仅靠前端隐藏或零散 `if` 判定。
 - **PostgreSQL RLS**：官方文档明确 `ENABLE ROW LEVEL SECURITY` 后在无策略时采用 default-deny；表 owner 默认不受策略约束，需要 `FORCE ROW LEVEL SECURITY`；`USING` 控制可见/可改行，`WITH CHECK` 控制新行；superuser 与 `BYPASSRLS` 角色始终绕过。工程实践上应配合**运行角色非 owner、NOBYPASSRLS**、事务级 `SET LOCAL` 上下文、fail-closed 的 `current_setting(..., true)` 使用、以及对唯一约束/跨租户碰撞的专门处理。RLS 是第二层保险，不应替代应用层显式 scope 过滤。
 - **角色/会话快照 vs 实时成员关系**：纯 JWT 内嵌角色快照会在角色停用、降权、用户禁用后存在 TTL 窗口；主流做法要么短 AT TTL + 实时版本号/会话检查，要么在关键决策前回源/使用授权缓存版本化；授权缓存必须可解释、可失效，并避免把“缓存命中”当作“授权真源”。
-- **多域/多租户**：`realm`（权限域）与 tenant（数据隔离边界）是不同维度；多租户通常需要显式租户上下文传播、RLS 策略、跨租户唯一约束/枚举面控制，以及与授权模型分离的租户生命周期管理。本仓当前 `admin`/`app` 是账号权限域，不是多租户租户模型，不应混淆。
+- **多域/多租户**：`旧账号隔离维度`（权限域）与 tenant（数据隔离边界）是不同维度；多租户通常需要显式租户上下文传播、RLS 策略、跨租户唯一约束/枚举面控制，以及与授权模型分离的租户生命周期管理。本仓当前 `admin`/`app` 是账号权限域，不是多租户租户模型，不应混淆。
 
 ### 2.2 Walnut 已做对的部分
 
-- **请求级上下文 + 多 Guard + 声明式元数据 + 默认拒绝**：`AuthContext`、`RealmGuard`、`AuthPolicyService`、`@RequireRealm` / `@RequireClientType`、`EnforceAll` 与 default-deny 已在 K0–K6 落地；设计记录见 [Auth 内核重构计划](../plans/auth-kernel-refactor-plan.md)、[Auth 全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md) 与调研 [多账号域/端类型/会话/授权收口](../industry-research/auth-enforcement-architecture-research.md)。
+- **请求级上下文 + 多 Guard + 声明式元数据 + 默认拒绝**：`AuthContext`、`AdmissionGuard`、`AuthPolicyService`、`旧准入声明` / `@RequireClientType`、`EnforceAll` 与 default-deny 已在 K0–K6 落地；设计记录见 [Auth 内核重构计划](../plans/auth-kernel-refactor-plan.md)、[Auth 全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md) 与调研 [多账号/端类型/会话/授权收口](../industry-research/auth-enforcement-architecture-research.md)。
 - **单一授权真源与实时成员**：DB 四表（用户/角色/用户角色/角色菜单等）是权限真源，`AuthorizationProvider` + `PermissionMatcher` 做精确/通配/AND-OR 匹配；Redis 用户级快照带 `av` 版本与世代失效，避免把登录快照当永久真源；相关现状见 [授权](../backend/permissions/authorization.md) 与 `apps/server/libs/guards/src/authorization/**`。
 - **数据权限 + RLS 双层**：六档数据权限解析、`assertUserInScope`、PG RLS 运行时与系统通道例外登记已落地（ADR 0027、[数据权限](../backend/permissions/data-scope.md) 与 `apps/server/libs/system/src/data-scope/**`）；RLS 思路与行业“应用过滤 + 数据库兜底”一致。
 - **visitor/只读语义**：visitor 的“页面可见 + 只读后缀白名单 + effective 权限集实际授予 + 非 visitor-only 不走豁免”已有明确语义和矩阵测试（见 [权限与安全](../backend/permissions/index.md) §3–§4、`visitor-semantics.api-spec.ts`）；这比简单“有一个只读角色”更接近最小权限。
-- **realm × clientType 策略**：K7 后 realm 由账号决定，clientType 只描述载体；`auth_client_policy` 唯一键为 `(realm, client_type)`，策略 floor 只收紧不放宽；见 [账号定 realm（K7）](../plans/auth-realm-from-account-plan.md) 与 `packages/platform-any/contract/src/client.ts`。
-- **多域而非多租户**：本仓明确 `realm` 不是 tenant、不参与 RLS（[权限与安全](../backend/permissions/index.md) §3），避免了把账号域与数据隔离混成一个枚举的常见误区。
+- **旧账号隔离维度 × clientType 策略**：K7 后 旧账号隔离维度 由账号决定，clientType 只描述载体；`auth_client_policy` 唯一键为 `(client_type)`，策略 floor 只收紧不放宽；见 [账号定权限模型（K7）](../plans/auth-account-authority-plan.md) 与 `packages/platform-any/contract/src/client.ts`。
+- **多域而非多租户**：本仓明确 `旧账号隔离维度` 不是 tenant、不参与 RLS（[权限与安全](../backend/permissions/index.md) §3），避免了把账号与数据隔离混成一个枚举的常见误区。
 
 ### 2.3 本轮审计暴露的差距
 
@@ -80,14 +80,14 @@ Walnut 的 Auth 权限底座已经具备与业界主流方向一致的核心结�
 - **端侧凭据边界**：admin AT 内存化 + `sessionStorage` 恢复 + BroadcastChannel 登出同步（[Auth R1 批次 3](../plans/auth-r1-production-hardening-plan.md)）；mobile-app 使用 Android Keystore 安全存储（自动化；真机证据待补）；小程序当前仍是本地 storage 明文（[Auth 路线图](../roadmap/auth.md) 已登记为后续评估），本轮 `CL-07/08` 需收口其登录/MFA/签名/存储一致性。
 - **CSRF/Cookie 边界**：浏览器刷新 cookie 使用 HttpOnly + `SameSite=Lax` + Origin/Referer 校验；R1 已给出“不引入 double-submit”的结论并保留迁移条件（[Auth R1 批次 3](../plans/auth-r1-production-hardening-plan.md)）；设备 cookie 与签名链独立于 AT。
 - **多实例失效**：R3 已实现跨实例事件总线（会话撤销、authzVersion、policy 失效、OAuth SSE 结果）与 reconcile 兜底、清理任务与 `/internal/metrics`；见 [Auth R3](../plans/auth-r3-multi-instance-observability-plan.md)。
-- **多端传输策略**：`CLIENT_PROFILES` / `LOGIN_CHANNEL_ALLOWED_REALMS` 在 `packages/platform-any/contract/src/client.ts` 显式描述 RT 通道（cookie/body）、CAP/Sign/MFA 能力与允许域。
+- **多端传输策略**：`CLIENT_PROFILES` / `旧通道允许集合` 在 `packages/platform-any/contract/src/client.ts` 显式描述 RT 通道（cookie/body）、CAP/Sign/MFA 能力与允许域。
 
 ### 3.3 本轮审计暴露的差距
 
 - 服务端认证内核对令牌/会话/刷新/认证链的一致性与失败关闭仍有 P0/P1 项：`BE-02` / `BE-05` / `BE-06` / `BE-07` / `BE-10` / `BE-11` / `BE-12` / `BE-13` / `BE-16` / `BE-17`（Round 1-A，附 duplicate provider），具体到 token/jwt/session/refresh/mfa/otp/sign 哪个点以 implementation/ledger 逐条为准。
 - admin 端 `CL-04/05/06/14` + `MfaVerified` cleanup 与小程序 `CL-07/08` 覆盖客户端刷新/恢复/错误分流/MFA 验证路径的收敛；这与服务端语义必须成对验证，不能只改一端。
-- `TS-01/03/04` + 真实 HTTP 矩阵要覆盖刷新轮换、reuse、撤销、过期、跨端/跨 realm、cookie/body 通道等真实边界；仅单测无法证明会话语义。
-- 已知设计偏差（[账号定 realm（K7）](../plans/auth-realm-from-account-plan.md) §7.5.1）：MFA 第一因子目前仍先签发 AT/RT（`mfaVerified=false`），业务端点由 MFA guard 拦截，未做到“未完成 MFA 前不建立任何会话”。这不是越权，但在行业视角下属于目标形态未闭合，后续若提高 assurance 要求应纳入加固批次。
+- `TS-01/03/04` + 真实 HTTP 矩阵要覆盖刷新轮换、reuse、撤销、过期、跨端/跨 旧账号隔离维度、cookie/body 通道等真实边界；仅单测无法证明会话语义。
+- 已知设计偏差（[账号定权限模型（K7）](../plans/auth-account-authority-plan.md) §7.5.1）：MFA 第一因子目前仍先签发 AT/RT（`mfaVerified=false`），业务端点由 MFA guard 拦截，未做到“未完成 MFA 前不建立任何会话”。这不是越权，但在行业视角下属于目标形态未闭合，后续若提高 assurance 要求应纳入加固批次。
 
 ### 3.4 推荐轨迹与风险
 
@@ -110,7 +110,7 @@ Walnut 的 Auth 权限底座已经具备与业界主流方向一致的核心结�
 
 ### 4.2 Walnut 已做对的部分
 
-- **多种认证方式并存且分域**：admin realm 支持 OPAQUE、OTP（短信/邮箱）、Google/GitHub/Gitee OAuth；app realm 支持手机/邮箱 OTP 与统一 OPAQUE（2026-12-16 硬切后旧 app 账号密码已移除）；登录通道 × realm 允许集在 contract 与 metadata 显式表达；见 [登录与账号域](../backend/permissions/login-account.md)、[realm 能力矩阵统一计划](../plans/auth-realm-capability-unification-plan.md)、`apps/server/libs/auth/src/modules/opaque/**`、`otp/**`。
+- **多种认证方式并存且按端**：admin 旧账号隔离维度 支持 OPAQUE、OTP（短信/邮箱）、Google/GitHub/Gitee OAuth；app 旧账号隔离维度 支持手机/邮箱 OTP 与统一 OPAQUE（2026-12-16 硬切后旧 app 账号密码已移除）；登录通道 × 旧账号隔离维度 允许集在 contract 与 metadata 显式表达；见 [登录与账号](../backend/permissions/login-account.md)、[旧账号隔离维度 能力矩阵统一计划](../plans/auth-capability-unification-plan.md)、`apps/server/libs/auth/src/modules/opaque/**`、`otp/**`。
 - **MFA 完整度较高**：TOTP + 备用码 + WebAuthn、一次性 ticket、首次绑定 reauth、MFA verified 缓存绑 AT、停用最后因子回落、step-up 高角色保护；见 [MFA](../backend/permissions/mfa.md)、`apps/server/libs/auth/src/modules/mfa/**` 与 `apps/server/apps/api/src/modules/auth/modules/mfa/mfa.controller.ts`。
 - **OTP 滥用与限流基础**：OTP 发送/校验有冷却、失败计数、按标识/IP/设备/通道日预算、`otp-abuse.service.ts`、CAP/risk guard，且历史批次修过 OTP 锁定/SMS `bizId`/OPAQUE 账号级限流（见 [夜间任务留痕](../plans/overnight-worklog.md) 与 [设备与请求安全](../backend/permissions/request-security.md)）。
 - **身份与绑定已有域模型**：`identity/user_identity`、`user_oauth` 等表与绑定/解绑/冲突错误码（部分能力有既定口径）；登录失败与审计有摘要脱敏（见 [错误码目录](../backend/permissions/error-codes.md)）。
@@ -121,8 +121,8 @@ Walnut 的 Auth 权限底座已经具备与业界主流方向一致的核心结�
 - 服务端认证内核（`BE-02` / `BE-05` / `BE-06` / `BE-07` / `BE-10` / `BE-11` / `BE-12` / `BE-13` / `BE-16` / `BE-17`）覆盖 MFA/OTP/OPAQUE/签名/登录入口等路径的修复；具体缺陷条目以 implementation/ledger 为准。
 - OAuth/Google 身份绑定与事务（`BE-08` / `BE-18`）涉及第三方登录回调/身份链接的失败一致性与重放/补偿，是账号接管与孤儿数据的高风险面。
 - admin 端 `CL-04/05/06/14` + `MfaVerified` cleanup 与 `CL-01/02/03`（MFA 管理 UI）影响第二因子在客户端的不可绕过性与运营能力；`CL-07/08` 覆盖小程序 MFA/登录链路。
-- 测试侧 `TS-01/03/04` 与真实 HTTP 矩阵需要覆盖 OTP 重放/限流、MFA 首绑/换绑/停用、恢复路径、跨 realm 等边界。
-- 设计偏差：K7 的“MFA 第一因子仍先签发 AT/RT（`mfaVerified=false`）”与 NIST/目标设计的“未完成 MFA 前不建立可刷新完整会话”存在差距，见 [账号定 realm（K7）](../plans/auth-realm-from-account-plan.md) §7.5.1；本轮应先修审计 P0/P1，不要在无决策记录的情况下顺手改协议。
+- 测试侧 `TS-01/03/04` 与真实 HTTP 矩阵需要覆盖 OTP 重放/限流、MFA 首绑/换绑/停用、恢复路径、跨 旧账号隔离维度 等边界。
+- 设计偏差：K7 的“MFA 第一因子仍先签发 AT/RT（`mfaVerified=false`）”与 NIST/目标设计的“未完成 MFA 前不建立可刷新完整会话”存在差距，见 [账号定权限模型（K7）](../plans/auth-account-authority-plan.md) §7.5.1；本轮应先修审计 P0/P1，不要在无决策记录的情况下顺手改协议。
 - 文档面：MFA/登录说明与实现之间可能存在过期表述（如历史载体、错误路径），纳入 Round 2 docs cleanup。
 
 ### 4.4 推荐轨迹与风险
@@ -169,13 +169,13 @@ Walnut 的 Auth 权限底座已经具备与业界主流方向一致的核心结�
 - **NestJS 生命周期与职责**：中间件 → Guard → 拦截器（前）→ Pipe → handler → 拦截器（后）→ 异常过滤器；Guard 只做认证/授权，不应依赖尚未校验的 DTO（Guard 早于 Pipe）；依赖 body 字段的授权应下移到 service/领域层；中间件早于 Guard，不能假设 `request.user` 已存在。全局增强器应通过 `APP_GUARD`/`APP_INTERCEPTOR` 等 provider 注册以获得 DI 与测试模块一致性；`@Global()` 只应用于真正的基础设施/端口绑定，业务模块显式 import，避免隐式全局耦合。
 - **请求上下文**：用 `AsyncLocalStorage` 做请求级关联/身份/租户上下文优于 `Scope.REQUEST` 的注入链冒泡；但要注意从中间件进入上下文、Guard 写入主体、单例不可保存可变请求字段、拦截器需包裹订阅而非只包裹 `next.handle()` 构造、Passport strategy 的 `validate` 可能拿不到 ALS 等限制。
 - **事务边界与跨存储副作用**：数据库事务无法覆盖 Redis/HTTP/队列；双写存在“DB 提交而 Redis 失败/Redis 成功而 DB 回滚”的经典不一致。常见做法是**把业务变更与 outbox 事件写在同一本地事务**，再异步投递（至少一次、消费端幂等）；缓存失效放在 after-commit，并以版本/世代 + TTL 兜底；认证关键路径不应把授权判断建立在可能过期的缓存上，不能在持有数据库连接时执行 KDF/外部 HTTP。
-- **测试策略**：认证/授权/会话类必须真实 NestJS 进程 + 真实 HTTP + 真实 PostgreSQL/Redis（Testcontainers 或本仓隔离机制），外部短信/邮件仅在 provider 边界替换；测试数据用场景 seed/账号矩阵并每轮隔离清理；契约测试用 OpenAPI 校验 + 需要时 Pact 等消费者驱动契约；架构 fitness/drift 测试固化 Guard 顺序、权限元数据覆盖、realm 权威来源、日志脱敏等不变量；失败路径/并发/故障注入与正常路径同等重要。
+- **测试策略**：认证/授权/会话类必须真实 NestJS 进程 + 真实 HTTP + 真实 PostgreSQL/Redis（Testcontainers 或本仓隔离机制），外部短信/邮件仅在 provider 边界替换；测试数据用场景 seed/账号矩阵并每轮隔离清理；契约测试用 OpenAPI 校验 + 需要时 Pact 等消费者驱动契约；架构 fitness/drift 测试固化 Guard 顺序、权限元数据覆盖、旧账号隔离维度 权威来源、日志脱敏等不变量；失败路径/并发/故障注入与正常路径同等重要。
 
 ### 6.2 Walnut 已做对的部分
 
 - **分层与组合根**：NestJS 内部 monorepo 六层 libs + `apps/server/apps/{api,worker,cli}` 组合根（ADR 0022）；`@Global()` 主要限定在端口绑定/基础设施（如 `apps/server/apps/api/src/app/core.module.ts` 的授权/数据权限/踢下线/风险评估端口绑定），业务模块显式 import，并有 `core-module-scope.drift.spec.ts` 等守卫。
-- **Guard 链与架构 drift spec**：`apps/server/apps/api/test/architecture/` 下有 `guard-order.drift.spec.ts`、`auth-metadata-coverage.drift.spec.ts`、`realm-authority.drift.spec.ts`、`authorization-port.drift.spec.ts`、`permission-coverage` 相关 spec、`auth-entry.drift.spec.ts`、`core-module-scope.drift.spec.ts`、`log-redaction.drift.spec.ts` 等，把“顺序/覆盖/权威/边界/脱敏”变成机械门禁；这是本仓相较一般 Nest 项目的重要优势。
-- **认证上下文与策略**：`AuthContext` 中间件 + `AuthContextFinalize`、`RealmGuard`、`AuthPolicyService`、全局 Enforce/默认拒绝、元数据清单与覆盖报告已落地（见 [Auth 内核重构计划](../plans/auth-kernel-refactor-plan.md) 与 [后端架构与模块结构](../backend/architecture.md)）。
+- **Guard 链与架构 drift spec**：`apps/server/apps/api/test/architecture/` 下有 `guard-order.drift.spec.ts`、`auth-metadata-coverage.drift.spec.ts`、`旧账号权威专项规格（已移除）`、`authorization-port.drift.spec.ts`、`permission-coverage` 相关 spec、`auth-entry.drift.spec.ts`、`core-module-scope.drift.spec.ts`、`log-redaction.drift.spec.ts` 等，把“顺序/覆盖/权威/边界/脱敏”变成机械门禁；这是本仓相较一般 Nest 项目的重要优势。
+- **认证上下文与策略**：`AuthContext` 中间件 + `AuthContextFinalize`、`AdmissionGuard`、`AuthPolicyService`、全局 Enforce/默认拒绝、元数据清单与覆盖报告已落地（见 [Auth 内核重构计划](../plans/auth-kernel-refactor-plan.md) 与 [后端架构与模块结构](../backend/architecture.md)）。
 - **真实测试基建**：集成测试按轮隔离 PG 库与 Redis 逻辑库/键前缀，`apps/server/apps/api/test/server-e2e/` 提供真实子进程 + 真实 HTTP + 隔离 PG/Redis；`apps/server/AGENTS.md` 与 [集成测试与夹具](../testing/integration-testing.md) 明确“不用 mock 代替认证链”；e2e 在 `apps/e2e/`。
 - **契约与生成物**：OpenAPI → `packages/generated/api-types` 生成链、contract 快照/权限/路由门禁、`openapi:check` 与 `contract:diff` 已接入门禁；见 [前后端契约收口计划](../plans/contract-completion-plan.md) 与 [前后端契约方案评估](../industry-research/frontend-backend-contract-assessment.md)。
 - **多实例与事务基础设施**：R3 事件总线/reconcile；`@WalnutTx`/`em` 与 after-commit 缓存失效已有约定（[PostgreSQL 事务](../backend/transactions.md)）。
@@ -278,8 +278,8 @@ Walnut 的 Auth 权限底座已经具备与业界主流方向一致的核心结�
 - [Auth R1 生产化收口](../plans/auth-r1-production-hardening-plan.md)
 - [Auth R2 授权与策略管理](../plans/auth-r2-policy-management-plan.md)
 - [Auth R3 运维观测与多实例](../plans/auth-r3-multi-instance-observability-plan.md)
-- [账号定 realm（K7）](../plans/auth-realm-from-account-plan.md)
+- [账号定权限模型（K7）](../plans/auth-account-authority-plan.md)
 - [权限与安全手册](../backend/permissions/index.md)
-- [登录与账号域](../backend/permissions/login-account.md) · [Token 与会话](../backend/permissions/token-session.md) · [MFA](../backend/permissions/mfa.md) · [授权](../backend/permissions/authorization.md) · [数据权限](../backend/permissions/data-scope.md) · [审计与指标](../backend/permissions/audit-metrics.md)
+- [登录与账号](../backend/permissions/login-account.md) · [Token 与会话](../backend/permissions/token-session.md) · [MFA](../backend/permissions/mfa.md) · [授权](../backend/permissions/authorization.md) · [数据权限](../backend/permissions/data-scope.md) · [审计与指标](../backend/permissions/audit-metrics.md)
 - [认证权限反复 review 的根因](../reports/review/backend/auth-repeated-findings-root-cause.md)
-- [多账号域/端类型/会话/授权收口调研](../industry-research/auth-enforcement-architecture-research.md)
+- [多账号/端类型/会话/授权收口调研](../industry-research/auth-enforcement-architecture-research.md)

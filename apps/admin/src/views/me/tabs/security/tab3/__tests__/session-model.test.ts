@@ -16,7 +16,6 @@ function session(overrides: Partial<AuthSessionItem> = {}): AuthSessionItem {
     deviceId: 'd1_device',
     deviceName: 'My Laptop',
     clientType: 'admin-web',
-    realm: 'admin',
     createdAt: '2026-12-16T00:00:00.000Z',
     lastActiveAt: '2026-12-16T00:05:00.000Z',
     expiresAt: '2026-12-17T00:00:00.000Z',
@@ -49,7 +48,7 @@ describe('会话视图模型', () => {
     expect(formatSessionTime('2026-12-16T00:00:00.000Z')).not.toBe('-')
   })
 
-  it('列表映射保留 realm / clientType / 设备 / 当前 / 时间信息与可撤销态', () => {
+  it('列表映射保留 clientType / 设备 / 当前 / 时间信息与可撤销态', () => {
     const rows = listSessionRows([
       session({ current: true }),
       session({ sid: null, deviceId: 'legacy-device', clientType: 'miniapp' }),
@@ -59,7 +58,6 @@ describe('会话视图模型', () => {
     expect(rows[0]).toMatchObject({
       deviceId: 'd1_device',
       deviceName: 'My Laptop',
-      realm: 'admin',
       clientType: 'admin-web',
       current: true,
       canRevoke: true,

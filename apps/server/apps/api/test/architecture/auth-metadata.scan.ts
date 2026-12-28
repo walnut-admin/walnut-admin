@@ -8,14 +8,7 @@ import {
   isAuthAdmissionContractPath,
   listAuthAdmissionSourceFiles,
 } from '@walnut-server/config/utils/auth-admission-source-digest'
-import {
-  AppRoutes,
-  AuthRoutes,
-  ClientType,
-  Realm,
-  SecurityRoutes,
-  SystemRoutes,
-} from '@walnut/contract'
+import { AppRoutes, AuthRoutes, ClientType, SecurityRoutes, SystemRoutes } from '@walnut/contract'
 
 /**
  * K2 · 准入元数据的源码扫描器（纯源码 + TypeScript 解析，不 import 应用代码）。
@@ -46,7 +39,8 @@ export interface IAuthMetadataHandler {
   publicReason: string | null
   /** `@Public` 的来源：none / 类级 / 方法级（类级 Public 必须逐 handler 收窄 clientType） */
   publicSource: 'none' | 'class' | 'method'
-  realms: readonly string[]
+  /** 是否声明 `@RequireAccess()`（已认证访问准入类别） */
+  access: boolean
   clientTypes: readonly string[]
   authenticatedOnly: boolean
   authFlow: IAuthMetadataFlow | null
@@ -56,7 +50,7 @@ export interface IAuthMetadataHandler {
 export interface IAuthMetadataGateway {
   file: string
   gateway: string
-  realms: readonly string[]
+  access: boolean
   clientTypes: readonly string[]
   authenticatedOnly: boolean
   messageHandlers: readonly IAuthMetadataHandler[]
@@ -136,7 +130,7 @@ function decoratorArgs(decorator: ts.Decorator): readonly ts.Expression[] {
   return ts.isCallExpression(expr) ? expr.arguments : []
 }
 
-/** 常量 / 字符串字面量 → 值；识别 AuthRoutes.* / SecurityRoutes.* / SystemRoutes.* / ClientType.* / Realm.*/
+/** 常量 / 字符串字面量 → 值；识别 AuthRoutes.* / SecurityRoutes.* / SystemRoutes.* / ClientType.*/
 export function resolveConstantText(text: string): string | undefined {
   const trimmed = text.trim()
 
@@ -155,10 +149,6 @@ export function resolveConstantText(text: string): string | undefined {
 
   if (namespace === 'ClientType') {
     return key in ClientType ? (ClientType as Record<string, string>)[key] : undefined
-  }
-
-  if (namespace === 'Realm') {
-    return key in Realm ? (Realm as Record<string, string>)[key] : undefined
   }
 
   const routes = ROUTE_NAMESPACES[namespace]
@@ -294,7 +284,9 @@ function collectFromSource(
         .filter((decorator) => decoratorName(decorator) === 'Public')
         .map((decorator) => readPublicReason(decorator))
         .find((reason): reason is string => reason !== null) ?? null
-    const classRealms = pickMethodValue([], classDecorators, 'RequireRealm', decoratorStringArgs)
+    const classAccess = classDecorators.some(
+      (decorator) => decoratorName(decorator) === 'RequireAccess',
+    )
     const classClientTypes = pickMethodValue(
       [],
       classDecorators,
@@ -344,10 +336,8 @@ function collectFromSource(
           .map((decorator) => readPublicReason(decorator))
           .find((reason): reason is string => reason !== null) ?? null
 
-      const realms =
-        pickMethodValue(decorators, classDecorators, 'RequireRealm', decoratorStringArgs) ??
-        classRealms ??
-        []
+      const access =
+        classAccess || decorators.some((decorator) => decoratorName(decorator) === 'RequireAccess')
       const clientTypes =
         pickMethodValue(decorators, classDecorators, 'RequireClientType', decoratorStringArgs) ??
         classClientTypes ??
@@ -384,7 +374,7 @@ function collectFromSource(
           : classHasPublicDecorator
             ? 'class'
             : 'none',
-        realms,
+        access,
         clientTypes,
         authenticatedOnly,
         authFlow,
@@ -395,7 +385,7 @@ function collectFromSource(
       gateways.push({
         file,
         gateway: node.name.text,
-        realms: classRealms ?? [],
+        access: classAccess,
         clientTypes: classClientTypes ?? [],
         authenticatedOnly: classAuthenticatedOnly,
         messageHandlers: classHandlers,

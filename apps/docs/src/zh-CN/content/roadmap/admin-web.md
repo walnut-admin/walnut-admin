@@ -5,19 +5,19 @@ owner: lead
 
 # 浏览器端（admin-web）路线图
 
-> **当前事实**：请求签 v3-only（已认证 `sk1-` / 未登录与 MFA-pending `pk1-` 的 v3-pre；无版本模式、无 v2 回退，40129 reserved）；响应签 v3-only（`resp-v3`、恒发 `X-Response-Sign-Version: 3` + `X-Nonce`；`auth.response-sign.runtime` 1.5.0 只有 `errorShell` / `anonymous` / `signFree` / `extraPaths`）；设备身份 SDK 三端收编；错误码表现层 `@walnut/error-presentation` 已接三端（40117 CAP 回退、40118 锁屏、40102 原因、40606/40607 设备页、40114/15 落点）。详见 [签名与加密体系](/content/shared/sign)、[SDK 消费矩阵](/content/shared/sdk-consumption) 与 [路线图总览](./index)。
+> **当前事实**：请求签 v3-only（已认证 `sk1-` / 未登录与 MFA-pending `pk1-` 的 v3-pre；无版本模式、无 v2 回退，40129 reserved）；响应签 v3-only、默认全覆盖（`resp-v3`、恒发 `X-Response-Sign-Version: 3` + `X-Nonce`；无路径白名单 / 策略族，ADR 0061）；设备身份 SDK 三端收编；错误码表现层 `@walnut/error-presentation` 已接三端（40117 CAP 回退、40118 锁屏、40102 原因、40606/40607 设备页、40114/15 落点）。详见 [签名与加密体系](/content/shared/sign)、[SDK 消费矩阵](/content/shared/sdk-consumption) 与 [路线图总览](./index)。
 
-> **定位**：`apps/admin` 浏览器 SPA 的载体路线图。它是管理员与普通用户共用的 Web 入口（2026-12-16
-> 起承载 `admin + app` 双 realm），不是 C 端独立站点。共享前置、realm 与 clientType 的口径见
+> **定位**：`apps/admin` 浏览器 SPA 的载体路线图。它是所有账号共用的 Web 入口（全局账号—角色—权限模型），
+> 不是 C 端独立站点。共享前置与 clientType 的口径见
 > [路线图总览](./index.md)；Auth 内核与批次见 [Auth 路线图](./auth.md)。
 >
 > **状态**：进行中（2026-12-16 最终同步）。登录面（账号密码 / 短信 / 邮箱 / 扫码 / OAuth / 桌面一键登录）与 R1 生产化
 > 已在本地分支落地（未 push）；策略 / 会话 / MFA 管理 UI 也已由 2026-12-15 夜间审计补齐（`/system/auth-policy`、`/me/tabs/security/tab3`、`tab2`）；
-> **双 realm、能力驱动登录、app 自助页、统一 OPAQUE 与策略页新字段已实现**（本地分支已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log）；
-> C 端独立 Web 站点明确暂不做（app 用户复用 admin-web）。K7a / K7b / K7c 已完成（K7c 自动化）；miniapp / mobile-app
-> 作为 admin / app 会话确认端。
+> **四端统一账号模型、能力驱动登录、应用自助页、统一 OPAQUE 与策略页新字段已实现**（本地分支已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log）；
+> C 端独立 Web 站点明确暂不做（所有账号复用 admin-web）。统一账号—角色—权限模型已落地；miniapp / mobile-app
+> 作为二维码确认端。
 >
-> **一句话判断**：admin-web 的「双域登录 + 会话 + 扫码登录 + app 自助（含身份 / MFA / 资料）+ Policy Center + 桌面诊断」
+> **一句话判断**：admin-web 的「多端登录 + 会话 + 扫码登录 + app 自助（含身份 / MFA / 资料）+ Policy Center + 桌面诊断」
 > 工程已闭环（三端手工闭环已有 Web 实际证据）；接下来以真机 / 人工证据、运营观察（30 天观察 / 告警接线）与
 > 最终验证为主，并守住「一个载体一份客户端」。
 
@@ -25,28 +25,29 @@ owner: lead
 
 - **一个载体一份客户端**：`@walnut/admin` 是 admin-web 的唯一客户端；桌面壳加载同一份构建产物，
   不为桌面复制业务面。
-- **账号域双域（2026-12-16 实现）**：admin-web 同时承载 `admin` 与 `app` 账号；realm 由账号决定，
-  登录页不选 realm；管理面 API 仍保持 admin-only，app 用户进入 `AppSelfService` 自助页与 realm 隔离菜单。
-- **不建独立 app Web 站点**：app 用户复用 admin-web 同一构建与安全机制（ADR 0043）；C 端独立
+- **账号多端（最终模型）**：admin-web 承载任意账号；功能由角色与权限决定，登录页不选择账号分类；
+  管理面接口按显式权限点 / 角色门保护，持有相应权限的账号均可访问；普通账号可进入 `AppSelfService`
+  自助页，菜单 / 权限按全局唯一角色模型下发，不再按账号分类隔离。
+- **不建独立 app Web 站点**：所有账号复用 admin-web 同一构建与安全机制（ADR 0059）；C 端独立
   Web 产品入口如立项另评，不改造为第二套客户端。
-- **扫码登录是 admin-web 的登录面**：二维码由 admin-web 创建、轮询、兑换；确认动作由已登录的
-  确认端按中立票 + 严格同域矩阵完成（admin 会话确认 admin 票 / app 会话确认 app 票；桌面壳 /
-  mobile-app / miniapp）。admin 产物内的确认页在桌面壳加载时复用，并按票的 realm 展示；移动端另有原生确认页。
+- **扫码登录是 admin-web 的登录面**：二维码由 admin-web 创建、轮询、兑换；确认动作由已登录且具备
+  `qrConfirmUi` 与相应权限的确认端完成，确认后以确认者账号签发会话（桌面壳 / mobile-app / miniapp）。
+  admin 产物内的确认页在桌面壳加载时复用，并按票面白名单字段展示；移动端另有原生确认页。
 
 ## 1. 现状基线（代码证据）
 
-| 能力         | 现状                                                                                                                                                                                                                                                                                                                                                                                              | 主要证据                                                                                                                                                                                                                |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 框架与形态   | Vue 3 + Vite 8 + Naive UI，浏览器 SPA，默认端口 3100                                                                                                                                                                                                                                                                                                                                              | `apps/admin`                                                                                                                                                                                                            |
-| 登录 tab     | 账号密码（统一 OPAQUE：userName / 已验证邮箱 / 手机号）、短信 OTP、邮箱 OTP、扫码等 tab；按统一 `GET /auth/capabilities` 挑选可用 tab（失败回落公开设置），保留独立表单；忘记口令 / OAuth / 密码强度检查随能力与策略显隐                                                                                                                                                                          | `apps/admin/src/views/auth/src/index.vue`、`apps/admin/src/api/auth/opaque.ts`、`apps/admin/src/utils/auth/password.ts`                                                                                                 |
-| 自助 / 双域  | app 用户登录进入 `AppSelfService`（账号资料含 age / 身份绑定 / OAuth 列表解绑 / MFA 卡片 / 会话撤销 / 偏好 / 退出 / OPAQUE 口令卡）；header 用户中心 `Me → AppSelfService → hidden`；`PATCH /system/user/preference` 双域；管理面 API 仍 admin-only；`/system/auth-policy` 可编辑 `allowed_login_channels` / `require_mfa_setup`；`/desktop/diagnostics` 只读诊断页（loopback 状态 / LNA / 探测） | `apps/admin/src/views/app/self-service/index.vue`、`apps/admin/src/layout/default/TheHeader/src/user-center-route.ts`、`apps/admin/src/views/system/auth-policy/`、`apps/admin/src/views/desktop/diagnostics/index.vue` |
-| OAuth / 三方 | GitHub / Gitee OAuth（SSE 通道）、Google One Tap                                                                                                                                                                                                                                                                                                                                                  | `apps/admin/src/views/auth/src/shared/other.vue`、`apps/admin/src/views/auth/src/hooks/useGoogleOneTap.ts`                                                                                                              |
-| 桌面一键登录 | 登录 tabs 之外的独立入口；失败 / 放弃后回落密码 / 验证码，不二次弹扫码                                                                                                                                                                                                                                                                                                                            | `apps/admin/src/views/auth/src/common/DesktopLoginButton.vue`                                                                                                                                                           |
-| 扫码登录     | 创建 ticket → 轮询状态 → 显式 exchange；ticket 只在控制器内存，不写 storage / URL；40109 只撤当前设备 RT 后重建票；只认更大 version                                                                                                                                                                                                                                                               | `apps/admin/src/views/auth/src/common/QR.vue`、`apps/admin/src/views/auth/src/common/qr-login.ts`                                                                                                                       |
-| 扫码确认页   | `/qr/confirm` 路由与确认控制器；realm 感知（按票的 target / allowedRealms 展示），只消费 `QrScanResponse` 白名单字段，不持有 Web AT / RT，默认焦点在「拒绝」                                                                                                                                                                                                                                      | `apps/admin/src/router/routes/mainout.ts`、`apps/admin/src/views/qr/qr-confirm.ts`                                                                                                                                      |
-| 会话         | AT 内存化 + 刷新恢复；RT 走 HttpOnly cookie；CSRF / Origin / Referer 校验；跨端 token 混用拒绝                                                                                                                                                                                                                                                                                                    | Auth R1 记录与 `apps/server/libs/auth/src/modules/**`                                                                                                                                                                   |
-| 策略管理 UI  | **已落地（2026-12-16，CL-01）**：`/system/auth-policy`（System 菜单下可见 `AuthPolicy`），列表 / 详情 / 编辑 / 启停、`reason`、`expectedVersion`（冲突 40003）、显式 / 继承切换、visitor 只读；会话管理 / MFA 管理 UI 亦已补齐                                                                                                                                                                    | `apps/admin/src/views/system/auth-policy/`、`apps/admin/src/views/me/tabs/security/{tab2,tab3}/`；[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)                                                 |
-| 生产化       | 强制开关、key ring / kid、高角色 step-up、日志脱敏、`test:security`、runbook                                                                                                                                                                                                                                                                                                                      | [R1 计划](../plans/auth-r1-production-hardening-plan.md)                                                                                                                                                                |
+| 能力         | 现状                                                                                                                                                                                                                                                                                                                                                                                                            | 主要证据                                                                                                                                                                                                                |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 框架与形态   | Vue 3 + Vite 8 + Naive UI，浏览器 SPA，默认端口 3100                                                                                                                                                                                                                                                                                                                                                            | `apps/admin`                                                                                                                                                                                                            |
+| 登录 tab     | 账号密码（统一 OPAQUE：userName / 已验证邮箱 / 手机号）、短信 OTP、邮箱 OTP、扫码等 tab；按统一 `GET /auth/capabilities` 挑选可用 tab（失败回落公开设置），保留独立表单；忘记口令 / OAuth / 密码强度检查随能力与策略显隐                                                                                                                                                                                        | `apps/admin/src/views/auth/src/index.vue`、`apps/admin/src/api/auth/opaque.ts`、`apps/admin/src/utils/auth/password.ts`                                                                                                 |
+| 自助 / 多端  | 普通账号登录可进入 `AppSelfService`（账号资料含 age / 身份绑定 / OAuth 列表解绑 / MFA 卡片 / 会话撤销 / 偏好 / 退出 / OPAQUE 口令卡）；header 用户中心 `Me → AppSelfService → hidden`；`PATCH /system/user/preference` 多端；管理面 API 按显式权限点 / 角色门保护；`/system/auth-policy` 可编辑 `allowed_login_channels` / `require_mfa_setup`；`/desktop/diagnostics` 只读诊断页（loopback 状态 / LNA / 探测） | `apps/admin/src/views/app/self-service/index.vue`、`apps/admin/src/layout/default/TheHeader/src/user-center-route.ts`、`apps/admin/src/views/system/auth-policy/`、`apps/admin/src/views/desktop/diagnostics/index.vue` |
+| OAuth / 三方 | GitHub / Gitee OAuth（SSE 通道）、Google One Tap                                                                                                                                                                                                                                                                                                                                                                | `apps/admin/src/views/auth/src/shared/other.vue`、`apps/admin/src/views/auth/src/hooks/useGoogleOneTap.ts`                                                                                                              |
+| 桌面一键登录 | 登录 tabs 之外的独立入口；失败 / 放弃后回落密码 / 验证码，不二次弹扫码                                                                                                                                                                                                                                                                                                                                          | `apps/admin/src/views/auth/src/common/DesktopLoginButton.vue`                                                                                                                                                           |
+| 扫码登录     | 创建 ticket → 轮询状态 → 显式 exchange；ticket 只在控制器内存，不写 storage / URL；40109 只撤当前设备 RT 后重建票；只认更大 version                                                                                                                                                                                                                                                                             | `apps/admin/src/views/auth/src/common/QR.vue`、`apps/admin/src/views/auth/src/common/qr-login.ts`                                                                                                                       |
+| 扫码确认页   | `/qr/confirm` 路由与确认控制器；不携带或校验账号分类，只消费 `QrScanResponse` 白名单字段，不持有 Web AT / RT，默认焦点在「拒绝」                                                                                                                                                                                                                                                                                | `apps/admin/src/router/routes/mainout.ts`、`apps/admin/src/views/qr/qr-confirm.ts`                                                                                                                                      |
+| 会话         | AT 内存化 + 刷新恢复；RT 走 HttpOnly cookie；CSRF / Origin / Referer 校验；跨端 token 混用拒绝                                                                                                                                                                                                                                                                                                                  | Auth R1 记录与 `apps/server/libs/auth/src/modules/**`                                                                                                                                                                   |
+| 策略管理 UI  | **已落地（2026-12-16，CL-01）**：`/system/auth-policy`（System 菜单下可见 `AuthPolicy`），列表 / 详情 / 编辑 / 启停、`reason`、`expectedVersion`（冲突 40003）、显式 / 继承切换、visitor 只读；会话管理 / MFA 管理 UI 亦已补齐                                                                                                                                                                                  | `apps/admin/src/views/system/auth-policy/`、`apps/admin/src/views/me/tabs/security/{tab2,tab3}/`；[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)                                                 |
+| 生产化       | 强制开关、key ring / kid、高角色 step-up、日志脱敏、`test:security`、runbook                                                                                                                                                                                                                                                                                                                                    | [R1 计划](../plans/auth-r1-production-hardening-plan.md)                                                                                                                                                                |
 
 ## 2. 阶段
 
@@ -87,21 +88,21 @@ owner: lead
 
 ## 3. 暂缓与触发条件
 
-| 项                             | 处置                  | 触发条件 / 说明                                                                                                           |
-| ------------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| C 端 Web（app realm 独立站点） | 暂缓                  | 不建独立站点；app 用户由 admin-web 双 realm + `AppSelfService` 承载（ADR 0043，已实现）                                   |
-| 策略管理 UI                    | 已落地（2026-12-16）  | 原「计划（时点未定）」条目已关闭：`/system/auth-policy` 与策略 / 会话 / MFA UI 随 2026-12-15 审计交付（待所有者复核）     |
-| Q4 SSE 扫码状态推送            | 正式 won't-do（O-19） | 轮询 P0 足够；事件总线已就绪但无强体验需求，未来另立项                                                                    |
-| D4b loopback 探测 UI           | 已实现（2026-12-17）  | 见 [桌面端路线图](./desktop.md) 与 ADR 0049；admin 提供入口、`/desktop/diagnostics` 与显式点击探测；真实 LNA 弹窗人工门禁 |
-| 扫码抗截图 / 抗翻拍（Q5）      | 正式 won't-do（O-19） | 只提高攻击成本而非安全边界，且损失可访问性 / 兼容性；无真实劫持证据；残余风险如实文档化                                   |
-| 跨 realm 权限 / 自动桥接       | 不做                  | 双域入口按账号 realm 隔离菜单 / 权限，管理面 API 恒 admin-only；跨 realm 确认 / 越权不打开                                |
+| 项                        | 处置                  | 触发条件 / 说明                                                                                                           |
+| ------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| C 端 Web（独立站点）      | 暂缓                  | 不建独立站点；所有账号由 admin-web + `AppSelfService` 承载（ADR 0059，已实现）                                            |
+| 策略管理 UI               | 已落地（2026-12-16）  | 原「计划（时点未定）」条目已关闭：`/system/auth-policy` 与策略 / 会话 / MFA UI 随 2026-12-15 审计交付（待所有者复核）     |
+| Q4 SSE 扫码状态推送       | 正式 won't-do（O-19） | 轮询 P0 足够；事件总线已就绪但无强体验需求，未来另立项                                                                    |
+| D4b loopback 探测 UI      | 已实现（2026-12-17）  | 见 [桌面端路线图](./desktop.md) 与 ADR 0049；admin 提供入口、`/desktop/diagnostics` 与显式点击探测；真实 LNA 弹窗人工门禁 |
+| 扫码抗截图 / 抗翻拍（Q5） | 正式 won't-do（O-19） | 只提高攻击成本而非安全边界，且损失可访问性 / 兼容性；无真实劫持证据；残余风险如实文档化                                   |
+| 跨账号自动桥接 / 越权     | 不做                  | 账号全局唯一、按角色权限授权；任何账号在任何端都按权限访问，跨账号确认被拒绝，越权不打开                                  |
 
 ## 4. 未决决策
 
 1. **策略管理 UI 的时点与范围（已落地第一版，2026-12-16）**：策略 CRUD、会话管理（列表 / 按 sid 撤销 / revoke-all）与 MFA 管理入口均已放入 admin-web；设备密钥管理入口仍待拍板。
 2. **设备密钥管理入口**：D1 的设备密钥端点只允许 admin-desktop；admin-web 是否展示只读列表，
    需要所有者与安全评审拍板。
-3. **C 端 Web 是否立项**：当前不立项；app 用户复用 admin-web 双 realm 能力（已实现）；若未来立项另建独立客户端。
+3. **C 端 Web 是否立项**：当前不立项；所有账号复用 admin-web 的全局账号与权限能力（已实现）；若未来立项另建独立客户端。
 4. **扫码安全增强**：Q5 的触发条件与验收口径。
 
 ## 5. 与其他文档的关系

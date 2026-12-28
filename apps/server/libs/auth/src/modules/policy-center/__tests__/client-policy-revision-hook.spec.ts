@@ -1,5 +1,5 @@
 import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
-import { ClientType, Realm } from '@walnut/contract'
+import { ClientType } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthClientPolicyAdminService } from '../../client/client-policy-admin.service'
 import { AuthClientPolicyService } from '../../client/client-policy.service'
@@ -14,7 +14,6 @@ function adminActor(): IWalnutAdminAccessTokenPayload {
     currentRole: null,
     roleMode: 'combinable',
     currentRoleName: 'developer',
-    realm: 'admin',
     ct: 'admin-web',
     mfaSetup: true,
     mfaVerified: true,
@@ -25,7 +24,6 @@ function createHarness() {
   const state = {
     row: {
       id: '10000000-0000-4000-8000-000000000001',
-      realm: 'admin',
       clientType: 'admin-web',
       allowConcurrent: null,
       shareToken: null,
@@ -46,21 +44,15 @@ function createHarness() {
     } as Record<string, unknown>,
   }
   const repo = {
-    findByRealmAndClientType: async (realm: string, clientType: string) =>
-      state.row.realm === realm && state.row.clientType === clientType ? state.row : null,
-    findByRealm: async (realm: string) => (state.row.realm === realm ? [state.row] : []),
+    findByClientType: async (clientType: string) =>
+      state.row.clientType === clientType ? state.row : null,
     findAllRows: async () => [state.row],
-    updateByRealmAndClientTypeWithVersion: async (
-      realm: string,
+    updateByClientTypeWithVersion: async (
       clientType: string,
       patch: Record<string, unknown>,
       expectedVersion: number,
     ) => {
-      if (
-        state.row.realm !== realm ||
-        state.row.clientType !== clientType ||
-        state.row.version !== expectedVersion
-      ) {
+      if (state.row.clientType !== clientType || state.row.version !== expectedVersion) {
         return null
       }
       Object.assign(state.row, patch, {
@@ -102,7 +94,7 @@ function createHarness() {
   const policyCenterRepo = {
     findPolicyMode: vi.fn(async () => ({
       policyKey: 'auth.client-policy',
-      scopeKey: canonicalScopeKey({ realm: 'admin', clientType: 'admin-web' }),
+      scopeKey: canonicalScopeKey({ clientType: 'admin-web' }),
       scope: {},
       mode: 'observe',
       reason: 'observe window',
@@ -131,7 +123,6 @@ describe('client policy admin → policy center revision hook', () => {
     const h = createHarness()
     const actor = adminActor()
     const view = await h.service.update(
-      Realm.ADMIN,
       ClientType.ADMIN_WEB,
       { maxSessions: 8 },
       1,
@@ -145,8 +136,8 @@ describe('client policy admin → policy center revision hook', () => {
     expect(h.appended[0]).toMatchObject({
       kind: 'client-policy',
       policyKey: 'auth.client-policy',
-      scope: { realm: 'admin', clientType: 'admin-web' },
-      scopeKey: canonicalScopeKey({ realm: 'admin', clientType: 'admin-web' }),
+      scope: { clientType: 'admin-web' },
+      scopeKey: canonicalScopeKey({ clientType: 'admin-web' }),
       actorId: actor.userId,
       actorName: actor.userName,
       reason: 'raise session cap',
@@ -168,7 +159,6 @@ describe('client policy admin → policy center revision hook', () => {
     const h = createHarness()
     await h.service
       .updateStatus(
-        Realm.ADMIN,
         ClientType.ADMIN_WEB,
         false,
         1,
@@ -184,7 +174,6 @@ describe('client policy admin → policy center revision hook', () => {
     const h2 = createHarness()
     h2.state.row.clientType = ClientType.ADMIN_DESKTOP
     await h2.service.updateStatus(
-      Realm.ADMIN,
       ClientType.ADMIN_DESKTOP,
       false,
       1,
@@ -193,7 +182,7 @@ describe('client policy admin → policy center revision hook', () => {
     )
     expect(h2.appended).toHaveLength(1)
     expect(h2.appended[0]).toMatchObject({
-      scope: { realm: 'admin', clientType: 'admin-desktop' },
+      scope: { clientType: 'admin-desktop' },
       reason: 'disable desktop endpoint',
       version: 2,
     })

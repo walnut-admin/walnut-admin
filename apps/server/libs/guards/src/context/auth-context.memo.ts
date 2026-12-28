@@ -1,23 +1,21 @@
 import type { IWalnutAdminDataScopeDescriptor } from '@walnut-server/db'
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type {
   IWalnutAdminAuthorizationProvider,
   IWalnutAdminAuthorizationRoleSnapshot,
 } from '../authorization/authorization.port'
-import { Role } from '@walnut/contract'
-import { isWalnutAdminRootActor } from '../authorization/permission-matcher'
 
 /**
- * 请求级授权事实 memo（K3）：effective 角色 / isRoot / isVisitorOnly / 权限 /
- * dataScope 的单次计算容器（WeakMap 挂请求，不回写 `req.auth`）。
+ * 请求级授权事实 memo（K3）：effective 角色 / 显式角色属性（hasSuper / readOnlyOnly /
+ * requiresMfa）/ 权限 / dataScope 的单次计算容器（WeakMap 挂请求，不回写 `req.auth`）。
  * 只读 AuthorizationProvider；**失败按 fail-closed**（Promise 缓存 reject，
  * Permission 40105 / Role 40106 / MFA 不豁免），绝不回退 `request.user` 的 AT 快照。
+ * 全局角色模型：subject 只有 userId + clientType，不再携带账号维度。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md（K3 / §6）
  */
 
 export interface IWalnutAdminAuthContextMemoSubject {
   userId: string
-  realm?: IWalnutAdminRealm
   clientType?: IWalnutAdminClientType
 }
 
@@ -28,10 +26,12 @@ export interface IWalnutAdminAuthContextMemoSnapshot {
   roleNames: readonly string[]
   /** effective 角色模式（`app.functional.role` 解析结果） */
   roleMode: string
-  /** 是否 root（COMBINE = 集合含 root；SWITCH = 当前角色是 root） */
-  isRoot: boolean
-  /** effective 集合是否**恰好** visitor（空集合不算；失败不豁免） */
-  isVisitorOnly: boolean
+  /** 有效选择中是否含 super 角色（is_super） */
+  hasSuper: boolean
+  /** 有效选择非空且全为只读角色（is_read_only） */
+  readOnlyOnly: boolean
+  /** 全部启用绑定角色任一 require_mfa（不看 SWITCH 收窄） */
+  requiresMfa: boolean
   permissions: readonly string[]
   dataScope: IWalnutAdminDataScopeDescriptor
 }
@@ -69,7 +69,7 @@ export class WalnutAdminAuthContextMemo {
   async getRoles(): Promise<IWalnutAdminAuthorizationRoleSnapshot> {
     if (this.rolesPromise === undefined) {
       this.rolesPromise = this.provider
-        .getRoles(this.subject.userId, this.subject.realm, this.subject.clientType)
+        .getRoles(this.subject.userId, this.subject.clientType)
         .catch((error: unknown) => {
           throw memoFailure('getRoles', error)
         })
@@ -84,29 +84,32 @@ export class WalnutAdminAuthContextMemo {
   }
 
   /**
-   * visitor 豁免的唯一判据：effective 集合**非空且恰好只有 visitor**。
+   * 只读豁免的唯一判据：effective 选择非空且全部 `is_read_only=true`。
    * 失败 / 空集合 → false（不豁免 = fail-closed）。
    */
-  async isVisitorOnly(): Promise<boolean> {
+  async isReadOnlyOnly(): Promise<boolean> {
     try {
-      const roleNames = await this.getEffectiveRoleNames()
-      return roleNames.length > 0 && roleNames.every((roleName) => roleName === Role.VISITOR)
+      return (await this.getRoles()).readOnlyOnly
     } catch {
       return false
     }
   }
 
-  /** root 短路（effective 视角，与 permission / role guard 同口径） */
+  /** super 短路（effective 视角，与 permission / role guard 同口径） */
+  async hasSuper(): Promise<boolean> {
+    return (await this.getRoles()).hasSuper
+  }
+
+  /** super 短路（兼容旧调用名；语义只认 `is_super`，不再看角色名） */
   async isRoot(): Promise<boolean> {
-    const roles = await this.getRoles()
-    return isWalnutAdminRootActor(roles.effectiveRoleMode, roles.roleNames, roles.currentRoleName)
+    return this.hasSuper()
   }
 
   /** 权限串（单次计算；失败缓存为 reject） */
   async getPermissions(): Promise<readonly string[]> {
     if (this.permissionsPromise === undefined) {
       this.permissionsPromise = this.provider
-        .getPermissions(this.subject.userId, this.subject.realm, this.subject.clientType)
+        .getPermissions(this.subject.userId, this.subject.clientType)
         .then((permissions) => permissions as readonly string[])
         .catch((error: unknown) => {
           throw memoFailure('getPermissions', error)
@@ -120,7 +123,7 @@ export class WalnutAdminAuthContextMemo {
   async getDataScope(): Promise<IWalnutAdminDataScopeDescriptor> {
     if (this.dataScopePromise === undefined) {
       this.dataScopePromise = this.provider
-        .getDataScope(this.subject.userId, this.subject.realm, this.subject.clientType)
+        .getDataScope(this.subject.userId, this.subject.clientType)
         .catch((error: unknown) => {
           throw memoFailure('getDataScope', error)
         })
@@ -141,14 +144,9 @@ export class WalnutAdminAuthContextMemo {
       roles,
       roleNames: roles.roleNames,
       roleMode: roles.effectiveRoleMode,
-      isRoot: isWalnutAdminRootActor(
-        roles.effectiveRoleMode,
-        roles.roleNames,
-        roles.currentRoleName,
-      ),
-      isVisitorOnly:
-        roles.roleNames.length > 0 &&
-        roles.roleNames.every((roleName) => roleName === Role.VISITOR),
+      hasSuper: roles.hasSuper,
+      readOnlyOnly: roles.readOnlyOnly,
+      requiresMfa: roles.requiresMfa,
       permissions,
       dataScope,
     }
@@ -162,7 +160,6 @@ interface IWalnutAdminAuthContextMemoRequest {
   auth?: IWalnutAdminAuthContext | null
   user?: {
     userId?: unknown
-    realm?: unknown
     ct?: unknown
   } | null
 }
@@ -173,7 +170,7 @@ function resolveMemoSubject(
   const subject = request.auth?.subject ?? null
 
   if (subject !== null) {
-    return { userId: subject.userId, realm: subject.realm, clientType: subject.clientType }
+    return { userId: subject.userId, clientType: subject.clientType }
   }
 
   // AuthContext 缺失（回滚 / 中间件未注册）时才用 AT payload 的**身份字段**；
@@ -186,7 +183,6 @@ function resolveMemoSubject(
 
   return {
     userId: user.userId,
-    realm: typeof user.realm === 'string' ? (user.realm as IWalnutAdminRealm) : undefined,
     clientType: typeof user.ct === 'string' ? (user.ct as IWalnutAdminClientType) : undefined,
   }
 }

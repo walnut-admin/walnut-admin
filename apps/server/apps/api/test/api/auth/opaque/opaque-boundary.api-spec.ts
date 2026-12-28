@@ -172,7 +172,7 @@ describe('OPAQUE v1 边界 / metadata 形态 / 并发幂等（真实 HTTP 全链
     createdUserNames.push(userName)
     createdEmails.push(email, phone)
 
-    const user = await userShared.createForAuthUser({ userName }, pg().manager, 'app')
+    const user = await userShared.createForAuthUser({ userName }, pg().manager)
     createdUserIds.push(user.id)
 
     if (options.withEmail !== false) {
@@ -600,7 +600,7 @@ describe('OPAQUE v1 边界 / metadata 形态 / 并发幂等（真实 HTTP 全链
           identifierType: 'email',
         })
         expect(newLogin.code, `${item.label} new password`).toBe(20000)
-        expect(decodeJwt(String(newLogin.data?.accessToken)).realm).toBe('app')
+        expect(decodeJwt(String(newLogin.data?.accessToken)).ct).toBe('admin-web')
       }
     })
   })
@@ -712,9 +712,9 @@ describe('OPAQUE v1 边界 / metadata 形态 / 并发幂等（真实 HTTP 全链
     })
 
     it('identifierType / 未验证邮箱 / 停用账号 / legacy 别名跨域均受控拒绝', async () => {
-      const user = await createUser('realm-gate', { variant: 'opaque-v1' })
+      const user = await createUser('opaque-gate', { variant: 'opaque-v1' })
       // 未验证邮箱：独立账号（identity 处于 verified=false），不与其他 identity 冲突
-      const unverifiedUser = await createUser('realm-unverified', {
+      const unverifiedUser = await createUser('opaque-unverified', {
         variant: 'opaque-v1',
         withEmail: false,
       })
@@ -758,7 +758,8 @@ describe('OPAQUE v1 边界 / metadata 形态 / 并发幂等（真实 HTTP 全链
         await pg().query('UPDATE sys_user SET status = true WHERE id = $1', [user.userId])
       }
 
-      // 旧 /auth/opaque/user/login/start 兼容别名拒绝 app realm 账号（等时 40103）
+      // 旧 /auth/opaque/user/login/start 兼容别名只服务 admin-web / admin-desktop；
+      // 其它载体（如 miniapp）在入口声明处受控拒绝（不泄露账号存在性）
       await clearThrottlerState(app)
       const { startLoginRequest } = opaque.client.startLogin({ password: INITIAL_PASSWORD })
       const legacy = await api.anonWithHeaders(

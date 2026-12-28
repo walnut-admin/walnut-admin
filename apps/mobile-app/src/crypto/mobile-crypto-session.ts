@@ -42,7 +42,7 @@ export interface MobileSigningMaterial {
 export interface MobileSigningPort {
   ensureSignMaterial: (force?: boolean) => Promise<MobileSigningMaterial | null>
   /**
-   * 只读取**当前已缓存**的签名材料（不触发握手）供高价值响应签名验签（X-Response-Sign）使用；
+   * 只读取**当前已缓存**的签名材料（不触发握手）供响应签名验签（X-Response-Sign）使用；
    * 未握手 / 已失效返回 null → 验签端口 fail-closed。实现可不提供（单测 fake）。
    */
   peekSignMaterial?: () => MobileSigningMaterial | null
@@ -52,6 +52,11 @@ export interface MobileSigningPort {
   resetDeviceIdentity?: () => Promise<void>
   /** R2-B：显式安全重置（供恢复页带内联凭据重试 / 设置入口）；缺省实现不支持。 */
   resetSigningKey?: (input?: MobileSignResetInput) => Promise<MobileSigningMaterial | null>
+  /**
+   * 用设备 RSA 私钥解响应字段信封（共享能力 / vendor keys 的 `@EncryptResponse` 字段）。
+   * 缺省实现不支持 → 调用方 fail-closed。明文只在调用栈内使用，不缓存、不落盘。
+   */
+  decryptResponseField?: (encoded: string) => Promise<string>
 }
 
 export interface MobileCryptoSession extends MobileSigningPort {
@@ -62,6 +67,7 @@ export interface MobileCryptoSession extends MobileSigningPort {
    * SDK `resetKey`：`POST /security/sign/reset` → 清本地签名材料 → 首次登记 → 重取 aesKey。
    */
   resetSigningKey: (input?: MobileSignResetInput) => Promise<MobileSigningMaterial | null>
+  decryptResponseField: (encoded: string) => Promise<string>
   /** 无秘密诊断：当前模式 / 是否有缓存材料 / 设备身份是否就绪。 */
   diagnose: () => {
     mode: MobileCryptoMode | null
@@ -426,6 +432,21 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
     return run
   }
 
+  /**
+   * 响应字段解密（v1 RSA 信封 → 明文）。设备密钥懒加载；未配对 / 无可用私钥直接抛错，
+   * 不退回明文、不吞错。仅共享能力响应消费使用。
+   */
+  async function decryptResponseField(encoded: string): Promise<string> {
+    const runtime = await getRuntime()
+    const currentIdentity = await getIdentity()
+    await currentIdentity.ensureKeyPair()
+    const privateKey = currentIdentity.getActivePrivateKey()
+    if (privateKey === null) {
+      throw new Error('[mobile-app] device RSA key is unavailable for response field decryption')
+    }
+    return await runtime.openV1ResponseField(encoded, privateKey)
+  }
+
   async function invalidateSignMaterial(): Promise<void> {
     clearSigningState()
   }
@@ -477,6 +498,7 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
     reset,
     resetDeviceIdentity,
     resetSigningKey,
+    decryptResponseField,
     diagnose: () => ({
       mode: runtimeMode,
       hasMaterial:

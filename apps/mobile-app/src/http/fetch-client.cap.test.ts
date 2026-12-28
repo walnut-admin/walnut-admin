@@ -61,7 +61,7 @@ afterEach(() => {
 
 describe('fetch-client CAP：X-Cap-Token header / 401 重试 / 单飞', () => {
   it('有 token 时每笔请求带 X-Cap-Token；无 token 不带；credentials 仍 omit', async () => {
-    const { store } = createTestStore({ realm: 'app' })
+    const { store } = createTestStore({})
     const { solver, setToken } = solverStub({ token: 'cap:one' })
     const recording = createRecordingFetch(() => jsonResponse(success(true)))
     const client = createFetchHttpClient({
@@ -84,7 +84,7 @@ describe('fetch-client CAP：X-Cap-Token header / 401 重试 / 单飞', () => {
   it.each([40111, 40116, 40117])(
     '%s：求解一次 CAP 并带新 token 重试成功（每请求最多一次）',
     async (code) => {
-      const { store } = createTestStore({ realm: 'app' })
+      const { store } = createTestStore({})
       const { solver, solve } = solverStub()
       let calls = 0
       const recording = createRecordingFetch(() => {
@@ -113,7 +113,7 @@ describe('fetch-client CAP：X-Cap-Token header / 401 重试 / 单飞', () => {
   )
 
   it('重试后仍返回 CAP 错误 → 停止（不无限循环）且保留会话', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const { solver, solve } = solverStub({ token: 'old:token' })
     const recording = createRecordingFetch(() => jsonResponse(failure(40117, 'cap stale'), 401))
     const client = createFetchHttpClient({
@@ -131,7 +131,7 @@ describe('fetch-client CAP：X-Cap-Token header / 401 重试 / 单飞', () => {
   })
 
   it('求解失败：抛出原始 CAP 错误码，不清会话', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const solver: CapTokenSolver = {
       getToken: () => 'old:token',
       solve: vi.fn(async () => {
@@ -154,7 +154,7 @@ describe('fetch-client CAP：X-Cap-Token header / 401 重试 / 单飞', () => {
   })
 
   it('刷新人机失败（40117）不清会话（CAP 不是会话终态）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const cleared = vi.fn()
     const recording = createRecordingFetch(({ url }) =>
       url.endsWith('/auth/refresh')
@@ -175,7 +175,7 @@ describe('fetch-client CAP：X-Cap-Token header / 401 重试 / 单飞', () => {
   })
 
   it('cAP challenge / redeem 自身跳过 header 与 CAP 重试（避免递归）', async () => {
-    const { store } = createTestStore({ realm: 'app' })
+    const { store } = createTestStore({})
     const { solver, solve } = solverStub({ token: 'cap:one' })
     const recording = createRecordingFetch(() => jsonResponse(failure(40117, 'nope'), 401))
     const client = createFetchHttpClient({
@@ -196,7 +196,7 @@ describe('fetch-client CAP：X-Cap-Token header / 401 重试 / 单飞', () => {
   })
 
   it('并发请求同时 40117：solver 单飞只求解一次，全部用新 token 重试成功', async () => {
-    const { store } = createTestStore({ realm: 'app' })
+    const { store } = createTestStore({})
     let solveCount = 0
     let release!: (token: string) => void
     const solveGate = new Promise<string>((resolve) => {

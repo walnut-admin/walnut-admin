@@ -7,7 +7,7 @@ import PolicyCatalogGroups from '../PolicyCatalogGroups/index.vue'
 
 function descriptor(overrides: Partial<PolicyCenterDescriptor> = {}): PolicyCenterDescriptor {
   return {
-    key: 'auth.realm-policy',
+    key: 'auth.execution-matrix',
     group: 'admission',
     boundaryClass: 'invariant',
     scopeDimensions: ['global'],
@@ -31,7 +31,7 @@ function effectiveItem(
   overrides: Partial<PolicyCenterEffectiveItem> = {},
 ): PolicyCenterEffectiveItem {
   return {
-    key: 'auth.realm-policy',
+    key: 'auth.execution-matrix',
     scope: {},
     value: { admin: {} },
     source: 'contract',
@@ -70,7 +70,10 @@ const kernelOwnership = descriptor({
   key: 'auth.kernel-error-ownership',
   description: 'kernel error ownership',
 })
-const realmPolicy = descriptor({ key: 'auth.realm-policy', description: 'realm policy' })
+const matrixPolicy = descriptor({
+  key: 'auth.execution-matrix',
+  description: 'execution matrix policy',
+})
 const qrDescriptor = descriptor({
   key: 'app.auth.qr',
   group: 'auth-channel',
@@ -99,8 +102,8 @@ function fullGroups(groupBy: PolicyCatalogGroupBy = 'boundary') {
       }),
     ),
     catalogRow(
-      realmPolicy,
-      effectiveItem({ key: 'auth.realm-policy', value: { admin: {} }, source: 'contract' }),
+      matrixPolicy,
+      effectiveItem({ key: 'auth.execution-matrix', value: { admin: {} }, source: 'contract' }),
     ),
     catalogRow(
       qrDescriptor,
@@ -240,20 +243,20 @@ describe('policyCatalogGroups（Naive UI 折叠分组表格）', () => {
     expect(groupRowsText(container, 'invariant (3)')[0]).toContain('auth.guard-order')
 
     const scopedRow = catalogRow(
-      realmPolicy,
+      matrixPolicy,
       effectiveItem({
-        key: 'auth.realm-policy',
-        scope: { realm: 'admin', clientType: 'admin-web' },
+        key: 'auth.execution-matrix',
+        scope: { clientType: 'admin-web' },
         value: { admin: { bounded: true } },
       }),
-      '{"clientType":"admin-web","realm":"admin"}',
+      '{"clientType":"admin-web"}',
     )
     state.groups = [{ key: 'invariant', rows: [scopedRow] }]
     await flushUi()
 
     const rows = groupRowsText(container, 'invariant (1)')
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toContain('auth.realm-policy')
+    expect(rows[0]).toContain('auth.execution-matrix')
     expect(rows[0]).toContain('bounded')
     expect(rows[0]).not.toContain('auth.guard-order')
     expect(groupElement(container, 'bounded-tunable')).toBeUndefined()
@@ -264,12 +267,12 @@ describe('policyCatalogGroups（Naive UI 折叠分组表格）', () => {
     await flushUi()
 
     const scopedRow = catalogRow(
-      realmPolicy,
+      matrixPolicy,
       effectiveItem({
-        key: 'auth.realm-policy',
-        scope: { realm: 'admin', clientType: 'admin-web' },
+        key: 'auth.execution-matrix',
+        scope: { clientType: 'admin-web' },
       }),
-      '{"clientType":"admin-web","realm":"admin"}',
+      '{"clientType":"admin-web"}',
     )
     state.groups = [{ key: 'invariant', rows: [scopedRow] }]
     await flushUi()
@@ -306,10 +309,10 @@ describe('policyCatalogGroups（Naive UI 折叠分组表格）', () => {
 
     expect(groupRowsText(container, 'invariant (3)').join(' ')).toContain('{"admin":{}} v1 enforce')
 
-    const updatedRealmRow = catalogRow(
-      realmPolicy,
+    const updatedMatrixRow = catalogRow(
+      matrixPolicy,
       effectiveItem({
-        key: 'auth.realm-policy',
+        key: 'auth.execution-matrix',
         value: { admin: { requireMfa: true } },
         version: 2,
         mode: 'observe',
@@ -339,7 +342,7 @@ describe('policyCatalogGroups（Naive UI 折叠分组表格）', () => {
               source: 'contract',
             }),
           ),
-          updatedRealmRow,
+          updatedMatrixRow,
         ],
       },
       fullGroups()[1]!,
@@ -373,17 +376,17 @@ describe('policyCatalogGroups（Naive UI 折叠分组表格）', () => {
   it('同一行数据改变 scope 时 key 稳定签名失效并刷新作用域文本', async () => {
     const state = mountGroups()
     await flushUi()
-    const scopeKey = '{"clientType":"admin-web","realm":"admin"}'
+    const scopeKey = '{"clientType":"admin-web"}'
 
     state.groups = [
       {
         key: 'invariant',
         rows: [
           catalogRow(
-            realmPolicy,
+            matrixPolicy,
             effectiveItem({
-              key: 'auth.realm-policy',
-              scope: { realm: 'admin', clientType: 'admin-web' },
+              key: 'auth.execution-matrix',
+              scope: { clientType: 'admin-web' },
               value: { admin: { scoped: true } },
             }),
             scopeKey,
@@ -395,7 +398,7 @@ describe('policyCatalogGroups（Naive UI 折叠分组表格）', () => {
 
     const rows = groupRowsText(container, 'invariant (1)')
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toContain(`auth.realm-policy:${scopeKey}`)
+    expect(rows[0]).toContain(`auth.execution-matrix:${scopeKey}`)
     expect(rows[0]).toContain('scoped')
   })
 })

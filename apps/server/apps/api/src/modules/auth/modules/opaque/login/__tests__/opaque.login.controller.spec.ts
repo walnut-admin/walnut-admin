@@ -8,7 +8,7 @@ import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
 import { WalnutAdminConstDecoratorFunctionalMetadataKey } from '@walnut-server/const/decorator/functional'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
-import { ClientType, Realm } from '@walnut/contract'
+import { ClientType } from '@walnut/contract'
 import { OpaqueClientError } from '@walnut/contract/identity'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthOpaqueLoginThrottleGuard } from '../../user/opaque.user.login-throttle.guard'
@@ -34,7 +34,7 @@ function request(): IWalnutAdminExpressRequest {
 
 describe('unified opaque login controller：metadata 契约', () => {
   it.each(['startLogin', 'finishLogin', 'reportClientError'] as const)(
-    '%s：Public + AuthFlow(login) + dual realm + admin-web/admin-desktop/miniapp/mobile-app + NativePreAuth',
+    '%s：Public + AuthFlow(login) + RequireAccess + admin-web/admin-desktop/miniapp/mobile-app + NativePreAuth',
     (name) => {
       const handler = handlerOf(name)
       expect(
@@ -43,10 +43,9 @@ describe('unified opaque login controller：metadata 契约', () => {
       expect(Reflect.getMetadata(WalnutAdminConstDecoratorAuthMetadataKey.AUTH_FLOW, handler)).toBe(
         'login',
       )
-      expect(Reflect.getMetadata(WalnutAdminConstDecoratorAuthMetadataKey.REALM, handler)).toEqual([
-        Realm.ADMIN,
-        Realm.APP,
-      ])
+      expect(Reflect.getMetadata(WalnutAdminConstDecoratorAuthMetadataKey.ACCESS, handler)).toBe(
+        true,
+      )
       expect(
         Reflect.getMetadata(WalnutAdminConstDecoratorAuthMetadataKey.CLIENT_TYPE, handler),
       ).toEqual([
@@ -115,7 +114,7 @@ describe('unified opaque login controller：行为', () => {
     })
   })
 
-  it('finish 成功：种 RT cookie + 记录成功 auth log（实际 realm / 凭证分发）', async () => {
+  it('finish 成功：种 RT cookie + 记录成功 auth log（凭证分发）', async () => {
     const cookie = { setRTJtiCookie: vi.fn() }
     const recordAuth = vi.fn(async (_payload: unknown) => undefined)
     const finishLogin = vi.fn(async () => ({
@@ -128,7 +127,6 @@ describe('unified opaque login controller：行为', () => {
       payload: {
         userId: 'user-1',
         userName: 'canonical-user',
-        realm: Realm.APP,
       },
     }))
     const controller = new AuthOpaqueLoginController(
@@ -148,8 +146,7 @@ describe('unified opaque login controller：行为', () => {
     expect(recordAuth.mock.calls[0]?.[0]).toMatchObject({ success: true })
     expect(result.accessToken).toBe('at')
     expect(result.refreshToken).toBeUndefined()
-    // 审计使用实际 payload realm
-    expect(req.user).toMatchObject({ realm: Realm.APP, userName: 'canonical-user' })
+    expect(req.user).toMatchObject({ userName: 'canonical-user' })
   })
 
   it('finish 失败（40103）：记录失败 auth log 且保留 identifier 锁定标记', async () => {

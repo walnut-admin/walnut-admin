@@ -236,9 +236,9 @@ describe('页面级访问守卫（隐藏 tab / 菜单隐藏页，W-01）', () =>
     expect(reLaunch).toHaveBeenCalledTimes(2)
   })
 
-  it('root 用户从 AT payload 推导 isRoot：* 需求页面放行；刷新为非 root 后被拒并回落', () => {
+  it('超级角色按 AT payload.isSuper 推导 isRoot：* 需求页面放行；刷新为非 super 后被拒并回落', () => {
     const rootToken =
-      'header.eyJ1c2VyTmFtZSI6InJvb3QiLCJ1c2VySWQiOiJyMSIsInJvbGVJZHMiOlsiMSJdLCJyb2xlTmFtZXMiOlsicm9vdCJdLCJjdXJyZW50Um9sZSI6IjEiLCJjdXJyZW50Um9sZU5hbWUiOiJyb290Iiwicm9sZU1vZGUiOiJjb21iaW5hYmxlIiwicmVhbG0iOiJhZG1pbiIsImF2IjoxfQ.signature'
+      'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJ1c2VyTmFtZSI6InJvb3QiLCJ1c2VySWQiOiJyMSIsInJvbGVJZHMiOlsiMSJdLCJyb2xlTmFtZXMiOlsicm9vdCJdLCJjdXJyZW50Um9sZSI6IjEiLCJjdXJyZW50Um9sZU5hbWUiOiJyb290Iiwicm9sZU1vZGUiOiJjb21iaW5hYmxlIiwiYXYiOjEsImlzU3VwZXIiOnRydWV9.signature'
     const adminToken =
       'header.eyJ1c2VyTmFtZSI6InUiLCJ1c2VySWQiOiJ1MSIsInJvbGVJZHMiOlsiMiJdLCJyb2xlTmFtZXMiOlsiYWRtaW4iXSwiY3VycmVudFJvbGUiOiIyIiwiY3VycmVudFJvbGVOYW1lIjoiYWRtaW4iLCJyb2xlTW9kZSI6ImNvbWJpbmFibGUiLCJyZWFsbSI6ImFkbWluIiwiYXYiOjF9.signature'
     const registry: MiniAppPageEntry[] = [

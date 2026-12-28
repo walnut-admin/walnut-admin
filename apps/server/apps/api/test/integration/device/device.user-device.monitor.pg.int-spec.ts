@@ -905,7 +905,7 @@ describe('device 数据权限边界（isUserInScope）', () => {
     // 空闲设备的高角色腿：复用 seed root 角色（不新建，避免唯一约束）
     actorRoot = await insertUser(`${prefix}-root`, null)
     const rootRoleRows: Array<{ id: string }> = await pg2.query(
-      "SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin' LIMIT 1",
+      'SELECT id FROM sys_role WHERE role_name = $1 LIMIT 1',
       [Role.ROOT],
     )
     const rootRoleId = rootRoleRows[0]?.id

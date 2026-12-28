@@ -16547,17 +16547,17 @@
     "id": "eb9ae317-fc76-57e7-aa6f-da5b8523d6e5",
     "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
     "key": "sys.authPolicy.description",
-    "value": "按账号域（realm）与客户端类型（clientType）管理端级认证策略。继承字段由环境变量或内置默认决定；修改需要填写原因并写入审计日志。",
+    "value": "按客户端类型（clientType）管理端级认证策略。继承字段由环境变量或内置默认决定；修改需要填写原因并写入审计日志。",
     "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
+    "updated_at": "2026-12-27T00:00:00.000Z"
   },
   {
     "id": "4a65857c-1fc0-509f-9714-c7208ffca34c",
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "sys.authPolicy.description",
-    "value": "Manage client-level authentication policies by account realm and clientType. Inherited fields follow environment variables or built-in defaults; changes require a reason and are written to the audit log.",
+    "value": "Manage client-level authentication policies by clientType. Inherited fields follow environment variables or built-in defaults; changes require a reason and are written to the audit log.",
     "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
+    "updated_at": "2026-12-27T00:00:00.000Z"
   },
   {
     "id": "9f85c164-4b64-5010-b516-a9cb13c3eec1",
@@ -16796,22 +16796,6 @@
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "sys.authPolicy.action.close",
     "value": "Close",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "eb5bb458-5246-5845-80ef-da901cf608c2",
-    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
-    "key": "sys.authPolicy.col.realm",
-    "value": "账号域",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "e1fc97a6-d284-5b70-814d-6adeaedf1362",
-    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
-    "key": "sys.authPolicy.col.realm",
-    "value": "Realm",
     "created_at": "2026-12-16T00:00:00.000Z",
     "updated_at": "2026-12-16T00:00:00.000Z"
   },
@@ -17072,22 +17056,6 @@
     "updated_at": "2026-12-16T00:00:00.000Z"
   },
   {
-    "id": "002056eb-40cb-4611-b7c1-3fe7234bbbf9",
-    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
-    "key": "sys.authPolicy.source.realmFloor",
-    "value": "域下限",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "8902d338-a6c7-4fee-8546-a1f47dbf7cc8",
-    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
-    "key": "sys.authPolicy.source.realmFloor",
-    "value": "Realm floor",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
     "id": "3f48a57c-3350-5294-ac3e-3c4591bbaa52",
     "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
     "key": "sys.authPolicy.enabled",
@@ -17180,38 +17148,6 @@
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "sys.authPolicy.configured",
     "value": "Configured",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "cda9f1f9-5c49-5002-bc04-433248b979a3",
-    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
-    "key": "sys.authPolicy.realm.admin",
-    "value": "管理域 admin",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "6d94c655-4829-5e46-85cd-a29f33018b63",
-    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
-    "key": "sys.authPolicy.realm.admin",
-    "value": "Admin realm",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "d2839b2f-8fba-5c6c-988c-fc8641f51c5e",
-    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
-    "key": "sys.authPolicy.realm.app",
-    "value": "应用域 app",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "14378ee3-7b8a-54d0-82b3-caecb97e43c3",
-    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
-    "key": "sys.authPolicy.realm.app",
-    "value": "App realm",
     "created_at": "2026-12-16T00:00:00.000Z",
     "updated_at": "2026-12-16T00:00:00.000Z"
   },
@@ -17779,17 +17715,17 @@
     "id": "3ccbba90-5f22-5045-975b-11af0d4fb421",
     "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
     "key": "sys.authPolicy.editor.constraintsHint",
-    "value": "注意：启用状态下必须要求设备证明与请求签名；admin 域原生端启用时还必须要求 MFA；onNewLogin=allow 时 maxSessions 必须大于 1。",
+    "value": "注意：启用状态下必须要求设备证明与请求签名；onNewLogin=allow 时 maxSessions 必须大于 1。",
     "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
+    "updated_at": "2026-12-27T00:00:00.000Z"
   },
   {
     "id": "7ab088b3-ca02-5d16-9a09-9f14e1ccbf63",
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "sys.authPolicy.editor.constraintsHint",
-    "value": "Note: enabled clients must require device proof and request signature; enabled admin native clients must also require MFA; when onNewLogin=allow, maxSessions must be greater than 1.",
+    "value": "Note: enabled clients must require device proof and request signature; when onNewLogin=allow, maxSessions must be greater than 1.",
     "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
+    "updated_at": "2026-12-27T00:00:00.000Z"
   },
   {
     "id": "692003e2-b524-581c-8ee3-bb55aae0b9b6",
@@ -17859,17 +17795,17 @@
     "id": "8170c1d2-6bed-5e4b-919b-0948680a7ac0",
     "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
     "key": "sys.authPolicy.statusModal.hintDisable",
-    "value": "停用后该端将不再接受登录与会话；不能停用当前请求端，且 admin 域至少保留一个可用端。",
+    "value": "停用后该端将不再接受登录与会话；不能停用当前请求端。",
     "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
+    "updated_at": "2026-12-27T00:00:00.000Z"
   },
   {
     "id": "9075f87a-0ad9-5f52-a76b-41dd100bf5be",
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "sys.authPolicy.statusModal.hintDisable",
-    "value": "Once disabled, this client will no longer accept logins or sessions. You cannot disable the current requesting client, and the admin realm must keep at least one enabled client.",
+    "value": "Once disabled, this client will no longer accept logins or sessions. You cannot disable the current requesting client.",
     "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
+    "updated_at": "2026-12-27T00:00:00.000Z"
   },
   {
     "id": "3697280b-7843-53b1-a6f2-bdd52cb70dee",
@@ -18188,22 +18124,6 @@
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "app.security.sessions.current",
     "value": "Current",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "2b62d465-7b6b-5139-94cc-c88f922d6039",
-    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
-    "key": "app.security.sessions.realmClient",
-    "value": "域 / 客户端",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "4d40fa3c-c8ed-5038-8590-425c331a8c7d",
-    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
-    "key": "app.security.sessions.realmClient",
-    "value": "Realm / Client",
     "created_at": "2026-12-16T00:00:00.000Z",
     "updated_at": "2026-12-16T00:00:00.000Z"
   },
@@ -18940,86 +18860,6 @@
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "sys.authPolicy.validation.allowedLoginChannelsInvalid",
     "value": "Login channels must be valid and unique",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "a871e6b1-9ed8-4754-8d52-149a4cc609ad",
-    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
-    "key": "qr.confirm.realm",
-    "value": "当前账号域",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "09e9296f-38ba-4843-bf05-c988ff2802ac",
-    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
-    "key": "qr.confirm.realm",
-    "value": "Current account realm",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "95df91e0-f88a-4e75-ad2a-837555a7d2c3",
-    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
-    "key": "qr.confirm.realm.admin",
-    "value": "管理域 admin",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "53670f22-af46-4bf9-bb72-3cf839b1a0c0",
-    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
-    "key": "qr.confirm.realm.admin",
-    "value": "Admin realm",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "1176b4b0-9f15-4267-b0ea-7c4a04a65669",
-    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
-    "key": "qr.confirm.realm.app",
-    "value": "应用域 app",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "2dd1de09-8420-4b7f-a1e2-f5bdc5a00b24",
-    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
-    "key": "qr.confirm.realm.app",
-    "value": "App realm",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "20e67556-d50b-4a9d-9891-cf7fa2174033",
-    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
-    "key": "qr.confirm.realm.unknown",
-    "value": "未知",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "925613e7-870e-4c8a-bbfe-480a6be3d374",
-    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
-    "key": "qr.confirm.realm.unknown",
-    "value": "Unknown",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "c97fb7f1-9460-4c06-af93-4e02e453a2fc",
-    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
-    "key": "qr.confirm.realmHint",
-    "value": "本次确认将使用当前账号所属的账号域；请确认与发起端期望一致。",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "ed5c59fb-0dec-4037-9779-839024f8cc6a",
-    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
-    "key": "qr.confirm.realmHint",
-    "value": "This confirmation will sign in using the realm of the current account; make sure it matches the requesting side.",
     "created_at": "2026-12-16T00:00:00.000Z",
     "updated_at": "2026-12-16T00:00:00.000Z"
   },
@@ -20188,22 +20028,6 @@
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "sys.policyCenter.filter.key",
     "value": "Policy family",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "2883fb54-b0eb-4e8c-a7c2-5e3bdcd69cd9",
-    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
-    "key": "sys.policyCenter.filter.realm",
-    "value": "账号域",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "2e0720a1-c6b3-42a9-befe-4a7865e6f3d8",
-    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
-    "key": "sys.policyCenter.filter.realm",
-    "value": "Realm",
     "created_at": "2026-12-16T00:00:00.000Z",
     "updated_at": "2026-12-16T00:00:00.000Z"
   },
@@ -21827,17 +21651,17 @@
     "id": "f7709be3-00af-4e67-bd9f-ace175e81e20",
     "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
     "key": "sys.policyCenter.validation.modeScopeRequired",
-    "value": "auth.client-policy 的 scope 必须包含合法 realm + clientType",
+    "value": "auth.client-policy 的 scope 必须包含合法 clientType",
     "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
+    "updated_at": "2026-12-27T00:00:00.000Z"
   },
   {
     "id": "cf7242b2-e6fd-4bc6-ab7f-b51a0b37e86d",
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "sys.policyCenter.validation.modeScopeRequired",
-    "value": "auth.client-policy scope requires a valid realm + clientType",
+    "value": "auth.client-policy scope requires a valid clientType",
     "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
+    "updated_at": "2026-12-27T00:00:00.000Z"
   },
   {
     "id": "a3897df3-75e5-4d8e-bdc8-573458d28d4a",
@@ -25694,5 +25518,101 @@
     "value": "Role's Count",
     "created_at": "2026-12-21T00:00:00.000Z",
     "updated_at": "2026-12-21T00:00:00.000Z"
+  },
+  {
+    "id": "c1d45562-28c8-5560-9090-feaf295bd3bd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "table.role.requireMfa",
+    "value": "需要 MFA",
+    "created_at": "2026-12-27T00:00:00.000Z",
+    "updated_at": "2026-12-27T00:00:00.000Z"
+  },
+  {
+    "id": "fad4e6ec-5f72-5901-9d6f-6ce544d502e9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "table.role.requireMfa",
+    "value": "Require MFA",
+    "created_at": "2026-12-27T00:00:00.000Z",
+    "updated_at": "2026-12-27T00:00:00.000Z"
+  },
+  {
+    "id": "8fbb9742-433b-5f93-ac06-a2712cc7b3d6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "table.role.requireMfa.helpMsg",
+    "value": "启用后，绑定该角色的账号登录时需完成 MFA 验证",
+    "created_at": "2026-12-27T00:00:00.000Z",
+    "updated_at": "2026-12-27T00:00:00.000Z"
+  },
+  {
+    "id": "f6e0688f-8dc5-5c24-ab37-62fda28d71cc",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "table.role.requireMfa.helpMsg",
+    "value": "When enabled, accounts bound to this role must complete MFA when signing in",
+    "created_at": "2026-12-27T00:00:00.000Z",
+    "updated_at": "2026-12-27T00:00:00.000Z"
+  },
+  {
+    "id": "08ee288e-9bf4-59ea-88cf-f035b8331402",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "form.role.requireMfa",
+    "value": "需要 MFA",
+    "created_at": "2026-12-27T00:00:00.000Z",
+    "updated_at": "2026-12-27T00:00:00.000Z"
+  },
+  {
+    "id": "434158e3-04a3-50c1-b1c5-92e503c59fdd",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "form.role.requireMfa",
+    "value": "Require MFA",
+    "created_at": "2026-12-27T00:00:00.000Z",
+    "updated_at": "2026-12-27T00:00:00.000Z"
+  },
+  {
+    "id": "1d93a48c-91ce-5ce8-814e-327ceda1bcf5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "table.role.isSuper",
+    "value": "超级角色",
+    "created_at": "2026-12-27T00:00:00.000Z",
+    "updated_at": "2026-12-27T00:00:00.000Z"
+  },
+  {
+    "id": "0876358d-99f3-5dd0-90c7-48efc7424407",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "table.role.isSuper",
+    "value": "Super role",
+    "created_at": "2026-12-27T00:00:00.000Z",
+    "updated_at": "2026-12-27T00:00:00.000Z"
+  },
+  {
+    "id": "e3e9d272-f658-53df-bb4c-142489057a1d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "table.role.isReadOnly",
+    "value": "只读角色",
+    "created_at": "2026-12-27T00:00:00.000Z",
+    "updated_at": "2026-12-27T00:00:00.000Z"
+  },
+  {
+    "id": "51830d86-3b66-519d-a0a0-91777dc056e2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "table.role.isReadOnly",
+    "value": "Read-only role",
+    "created_at": "2026-12-27T00:00:00.000Z",
+    "updated_at": "2026-12-27T00:00:00.000Z"
+  },
+  {
+    "id": "7c2b1037-b235-530e-a0e3-23e1452b06e7",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "table.role.isProtected",
+    "value": "受保护角色",
+    "created_at": "2026-12-27T00:00:00.000Z",
+    "updated_at": "2026-12-27T00:00:00.000Z"
+  },
+  {
+    "id": "4620b338-a549-5263-9649-b1c913ee20a9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "table.role.isProtected",
+    "value": "Protected role",
+    "created_at": "2026-12-27T00:00:00.000Z",
+    "updated_at": "2026-12-27T00:00:00.000Z"
   }
 ]

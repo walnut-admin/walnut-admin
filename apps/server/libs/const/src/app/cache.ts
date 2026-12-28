@@ -11,14 +11,10 @@ export const WalnutAdminConstAppCacheKeys = {
   APP_SETTING: 'APP:SETTING',
   APP_MURLOCK: 'APP:MURLOCK',
 
-  /**
-   * @deprecated 收口：设备维度权限缓存已无读写方（Guard 改读
-   * `AuthorizationProvider`）。保留常量只为历史 API 用例的迁移期引用，生产代码不得再写入。
-   */
-  AUTH_PERMISSIONS: 'AUTH:PERMISSIONS',
   // 权限缓存分层 —— 角色维度（跨用户共享，派生）+ 用户授权快照（按 av）
   AUTH_ROLE_PERMISSIONS: 'AUTH:ROLE:PERMISSIONS',
-  AUTH_REALM_PERMISSIONS: 'AUTH:REALM:PERMISSIONS',
+  // 全局（super 角色）全量菜单权限串：全局模型，不再按旧的账号维度分桶
+  AUTH_GLOBAL_PERMISSIONS: 'AUTH:GLOBAL:PERMISSIONS',
   AUTH_DATA_SCOPE: 'AUTH:DATA_SCOPE',
   AUTH_SESSIONS: 'AUTH:SESSIONS',
   AUTH_OPAQUE_STATE: 'AUTH:OPAQUE_STATE',

@@ -103,10 +103,7 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
     const conditions = [
       'rt.revoked = false',
       'rt.expired_at > now()',
-      `(
-         rt.realm <> u.realm
-         OR rt.client_type NOT IN (${clientTypePlaceholders})
-       )`,
+      `rt.client_type NOT IN (${clientTypePlaceholders})`,
     ]
 
     if (filter.userId !== undefined && filter.userId !== '') {
@@ -127,13 +124,10 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
               rt.user_id AS "userId",
               rt.device_id AS "deviceId",
               rt.client_type AS "clientType",
-              rt.realm,
-              u.realm AS "userRealm",
               rt.session_id AS "sessionId",
               rt.expired_at AS "expiredAt",
               rt.created_at AS "createdAt"
          FROM auth_refresh_token rt
-         JOIN sys_user u ON u.id = rt.user_id
         WHERE ${conditions.join(' AND ')}
         ORDER BY rt.created_at ASC${lockClause}`,
       params,
@@ -219,13 +213,10 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
               rt.user_id AS "userId",
               rt.device_id AS "deviceId",
               rt.client_type AS "clientType",
-              rt.realm,
-              u.realm AS "userRealm",
               rt.session_id AS "sessionId",
               rt.expired_at AS "expiredAt",
               rt.created_at AS "createdAt"
          FROM auth_refresh_token rt
-         JOIN sys_user u ON u.id = rt.user_id
         WHERE ${conditions.join(' AND ')}
         ORDER BY rt.created_at ASC, rt.id ASC
         LIMIT $${params.length}`,
@@ -271,29 +262,26 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
     }
   }
 
-  /** 活跃会话基线：现役行总数 + 按端 / 域分组（不含任何行级凭据） */
+  /** 活跃会话基线：现役行总数 + 按端分组（不含任何行级凭据） */
   async getActiveStats(): Promise<ISessionMaintenanceStats> {
     const manager = await this.getManager()
     // GROUP BY 直接按行值分组、不硬编码端集：新增端自动进入 byClientType，
     // 不会像 listLegacy 的 NOT IN / CASE 那样漏改后把新端当 legacy。
-    const rows: Array<{ clientType: string; realm: string; count: number | string }> =
-      await manager.query(
-        `SELECT client_type AS "clientType",
-                realm,
+    const rows: Array<{ clientType: string; count: number | string }> = await manager.query(
+      `SELECT client_type AS "clientType",
                 count(*)::int AS count
            FROM auth_refresh_token
           WHERE revoked = false
             AND expired_at > now()
-          GROUP BY client_type, realm`,
-      )
+          GROUP BY client_type`,
+    )
 
-    const stats: ISessionMaintenanceStats = { total: 0, byClientType: {}, byRealm: {} }
+    const stats: ISessionMaintenanceStats = { total: 0, byClientType: {} }
 
     for (const row of rows) {
       const count = Number(row.count)
       stats.total += count
       stats.byClientType[row.clientType] = (stats.byClientType[row.clientType] ?? 0) + count
-      stats.byRealm[row.realm] = (stats.byRealm[row.realm] ?? 0) + count
     }
 
     return stats

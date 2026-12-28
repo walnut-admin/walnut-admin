@@ -62,7 +62,7 @@ describe.skipIf(!IS_ENTRY)('server-e2e entry（AUTH_ADMISSION_MODE=entry）', ()
     console.log(`[server-e2e][entry] observed codes: ${JSON.stringify(observed)}`)
   })
 
-  it('device initial 是非 entry Public：非法 x-client-type 统一 40099（RealmGuard）', async () => {
+  it('device initial 是非 entry Public：非法 x-client-type 统一 40099（AdmissionGuard）', async () => {
     const response = await api.request({
       method: 'POST',
       path: '/system/device/initial',
@@ -85,7 +85,7 @@ describe.skipIf(!IS_ENTRY)('server-e2e entry（AUTH_ADMISSION_MODE=entry）', ()
     expect(code).toBe(40099)
   })
 
-  it('opaque login/start + miniapp → 40122（entry 跨 realm 拒绝）', async () => {
+  it('opaque login/start + miniapp → 40122（兼容别名只服务 Web / Desktop 载体）', async () => {
     const response = await api.anon(
       'POST',
       '/auth/opaque/user/login/start',
@@ -139,7 +139,7 @@ describe.skipIf(!IS_ENTRY)('server-e2e entry（AUTH_ADMISSION_MODE=entry）', ()
     const code = codeOf(response)
     observed['otp.send.miniapp'] = code
 
-    // K2 entry 白名单不再拒绝 miniapp（B2 起 app realm 走同一端点）。迁移后 Policy Center
+    // K2 entry 白名单不再拒绝 miniapp（四端走同一端点）。迁移后 Policy Center
     // `app.auth.email` 的 descriptor 默认 sendEnable=1（与旧 seed 对齐），故入口放行后成功；
     // 关闭通道时的 50301 由 functional guard 单测覆盖，不再由本套空 seed 的旧假设推断。
     expect(code).toBe(20000)
@@ -198,6 +198,5 @@ describe.skipIf(!IS_ENTRY)('server-e2e entry（AUTH_ADMISSION_MODE=entry）', ()
 
     expect(tokens.accessToken.length).toBeGreaterThan(0)
     expect(payload.ct).toBe('admin-web')
-    expect(payload.realm).toBe('admin')
   })
 })

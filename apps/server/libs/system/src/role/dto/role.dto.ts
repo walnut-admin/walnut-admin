@@ -1,4 +1,3 @@
-import type { IWalnutAdminRealm } from '@walnut/contract'
 import { ApiProperty, IntersectionType } from '@nestjs/swagger'
 import { WalnutAdminConstDataScope } from '@walnut-server/const/app/dataScope'
 import {
@@ -20,7 +19,7 @@ import {
   RealPickType,
   ResponseRowPartialType,
 } from '@walnut-server/utils/dto'
-import { Realm, ROLE_DEPT_IDS_MAX_SIZE } from '@walnut/contract'
+import { ROLE_DEPT_IDS_MAX_SIZE } from '@walnut/contract'
 import { Expose } from 'class-transformer'
 import { SysMenuDTOSafe } from '../../menu/dto/menu.dto'
 
@@ -36,18 +35,6 @@ export class SysRoleDTOBase extends WalnutAdminCommonBasicModel {
     },
   })
   roleName: string
-
-  // 账号域：默认 admin；创建 app realm 角色只允许 root / 系统通道（service 层判据）。
-  // update 不接受 realm（角色跨域迁移会让既有 user_role junction 失配），后续需要时单开迁移端点。
-  @WalnutAdminDecoratorFieldEnum(() => Realm, {
-    default: Realm.ADMIN,
-    swaggerOptions: {
-      title: 'account realm',
-      description: 'admin (back office) / app (client); non-admin writes require root',
-      example: Realm.ADMIN,
-    },
-  })
-  realm: IWalnutAdminRealm
 
   @WalnutAdminDecoratorFieldString({
     default: null,
@@ -100,6 +87,47 @@ export class SysRoleDTOBase extends WalnutAdminCommonBasicModel {
     },
   })
   dataScope: number
+
+  // 角色显式安全属性（DB snake_case：is_super / is_read_only / require_mfa / is_protected）。
+  // 响应面全部暴露；写面只放开 requireMfa（create / update 白名单），其余由 seed / 迁移控制。
+  @WalnutAdminDecoratorFieldBoolean({
+    default: false,
+    swaggerOptions: {
+      title: 'role is super',
+      description:
+        'super role: full global menu permissions and super data scope (seed controlled)',
+    },
+  })
+  isSuper: boolean
+
+  @WalnutAdminDecoratorFieldBoolean({
+    default: false,
+    swaggerOptions: {
+      title: 'role is read only',
+      description:
+        'read-only role: only read-only permissions derived from globally visible menus (seed controlled)',
+    },
+  })
+  isReadOnly: boolean
+
+  @WalnutAdminDecoratorFieldBoolean({
+    default: true,
+    swaggerOptions: {
+      title: 'role requires mfa',
+      description: 'any enabled bound role with requireMfa=true obliges MFA for the user',
+    },
+  })
+  requireMfa: boolean
+
+  @WalnutAdminDecoratorFieldBoolean({
+    default: false,
+    swaggerOptions: {
+      title: 'role is protected',
+      description:
+        'protected role cannot be modified or deleted through role APIs (seed controlled)',
+    },
+  })
+  isProtected: boolean
 
   // virtual
   @WalnutAdminDecoratorFieldNumber({
@@ -220,8 +248,9 @@ export class SysRoleDTOListResponse extends CreateWalnutAdminResponseListDTO(
 export class SysRoleDTOCreateRequest extends IntersectionType(
   RealPickType(SysRoleDTOSafe, ['roleName', 'description', 'order', 'status'] as const),
   RealPartialType(RealPickType(SysRoleDTOSafe, ['menus'] as const)),
-  // realm 可省略（默认 admin）；显式 app 只允许 root / 系统通道
-  RealPartialType(RealPickType(SysRoleDTOSafe, ['realm'] as const)),
+  // requireMfa 可省略（DDL DEFAULT true = 新角色默认要求 MFA）；is_super/is_read_only/is_protected
+  // 不进 create 白名单（seed / 迁移控制）
+  RealPartialType(RealPickType(SysRoleDTOSafe, ['requireMfa'] as const)),
   // dataScope 可省略（DDL DEFAULT 1 = ALL）：老客户端/脚本不传时保持既有可见面
   RealPartialType(RealPickType(SysRoleDTOSafe, ['dataScope'] as const)),
   // CUSTOM 部门清单可省略（缺省 = 空清单 → 默认拒绝）；在 create 时直接落 junction
@@ -244,6 +273,7 @@ export class SysRoleDTOUpdateRequest extends RealPartialType(
     'menus',
     'dataScope',
     'deptIds',
+    'requireMfa',
   ] as const),
   { preserveAbsent: true },
 ) {}

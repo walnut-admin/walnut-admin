@@ -18,6 +18,8 @@
   `db:seed:pg` 负责，demo bundle 不重复。
 - 演示数据是**合成数据**：邮箱只用 `@demo.example.com`、手机只用 `1380000xxxx` 占位、IP 只用 RFC 5737 文档地址段；
   用户无登录凭证（无 `sys_user_identity`、`mfa_setup=false`、`avatar=null`），日志 raw 字段/凭据均为 null 或 `[MASKED]`/`[FILTERED]`。
+  登录日志的 `identifier` 一律脱敏，不因账号分类回退明文：OPAQUE/密码/OAuth 为 `len=N,sha256:…`、OTP 为
+  `otp:<email|sms>:<12hex>`、微信为 `wechat-miniapp`、扫码/设备登录为 `qr:`/`device:` 不透明引用。
 
 ## 常用命令
 

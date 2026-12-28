@@ -2,7 +2,7 @@ import type {
   IWalnutAdminConstDecoratorAuthFlow,
   IWalnutAdminConstDecoratorPublicOptions,
 } from '@walnut-server/const/decorator/auth'
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 
 import { applyDecorators, SetMetadata } from '@nestjs/common'
 import {
@@ -10,13 +10,13 @@ import {
   WalnutAdminGuardJwtOptional,
 } from '@walnut-server/auth/modules/jwt/jwt-access.guard'
 import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
-import { isWalnutAdminClientType, isWalnutAdminRealm } from '@walnut/contract'
+import { isWalnutAdminClientType } from '@walnut/contract'
 
 /**
- * 准入元数据装饰器（K2）：只写 metadata，不挂 guard（RealmGuard 读 key 判定）。
+ * 准入元数据装饰器（K2）：只写 metadata，不挂 guard（AdmissionGuard 读 key 判定）。
  *
  * key 住在 `const/decorator/auth`（auth ↔ guards 无环）；`AuthPolicyService` 只 import key。
- * 约束：RequireRealm/RequireClientType 数组非空（定义期抛错）；AuthFlow 是 entry 唯一判据，
+ * 约束：RequireClientType 数组非空（定义期抛错）；AuthFlow 是 entry 唯一判据，
  * 登录/OAuth/微信/OTP 标 login，刷新标 refresh（消费者是 RefreshEntryGuard/policy）。
  */
 
@@ -51,22 +51,17 @@ export function Public(options: IWalnutAdminConstDecoratorPublicOptions) {
   )
 }
 
-/** 端点只允许已认证主体（任意 realm；逐个登记 owner/reason，不是批量默认） */
+/** 端点只允许已认证主体（逐个登记 owner/reason，不是批量默认；用于本人自助/低敏信息） */
 export function AuthenticatedOnly() {
   return SetMetadata(WalnutAdminConstDecoratorAuthMetadataKey.AUTHENTICATED_ONLY, true)
 }
 
-/** 端点允许的账号域（隐含「已认证」；数组不得为空） */
-export function RequireRealm(...realms: IWalnutAdminRealm[]) {
-  assertNonEmpty(realms, 'RequireRealm')
-
-  for (const realm of realms) {
-    if (!isWalnutAdminRealm(realm)) {
-      throw new Error(`[auth-metadata] @RequireRealm 收到非法 realm: ${String(realm)}`)
-    }
-  }
-
-  return SetMetadata(WalnutAdminConstDecoratorAuthMetadataKey.REALM, realms)
+/**
+ * 端点声明「需要已认证访问准入」（无取值）。取代旧的账号维度声明：认证主体一律可进入
+ * admission 的 access 阶段，具体权限 / 角色 / 数据范围由资源门与 guard 按显式角色属性判定。
+ */
+export function RequireAccess() {
+  return SetMetadata(WalnutAdminConstDecoratorAuthMetadataKey.ACCESS, true)
 }
 
 /** 端点允许的客户端形态（收窄条件，不是准入类别；数组不得为空） */

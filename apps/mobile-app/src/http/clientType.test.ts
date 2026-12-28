@@ -1,10 +1,10 @@
 import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { describe, expect, it } from 'vitest'
 import {
-  assertRealmAllowsRequest,
+  assertMobileEndpointAllowed,
   MOBILE_APP_CLIENT_TYPE,
   MOBILE_APP_SIGN_UA,
-  MobileRealmEndpointError,
+  MobileEndpointAccessError,
 } from './clientType'
 
 describe('单载体常量', () => {
@@ -14,105 +14,109 @@ describe('单载体常量', () => {
   })
 })
 
-describe('assertRealmAllowsRequest（按会话 realm 的端点约束）', () => {
-  it('admin realm 放行扫码 / MFA / 管理员口令 / 统一 OPAQUE 自助端点，拒绝 app 专属端点', () => {
-    expect(() => assertRealmAllowsRequest('admin', '/auth/otp/send')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('admin', '/auth/mfa/status')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('admin', '/auth/qr/scan')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('admin', '/auth/opaque/login/start')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('admin', '/auth/opaque/user/status')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('admin', '/system/user/mfa/totp/verify')).not.toThrow()
-
-    expect(() => assertRealmAllowsRequest('admin', '/auth/app/capabilities')).toThrow(
-      MobileRealmEndpointError,
-    )
-    expect(() => assertRealmAllowsRequest('admin', '/auth/app/password/login')).toThrow(
-      MobileRealmEndpointError,
-    )
+describe('assertMobileEndpointAllowed（载体 + 登录态准入）', () => {
+  it('已认证会话不因账号类别拦截管理 / 自助 / 扫码 / MFA 端点', () => {
+    for (const path of [
+      '/auth/otp/send',
+      '/auth/mfa/status',
+      '/auth/qr/scan',
+      '/auth/qr/confirm',
+      '/auth/opaque/login/start',
+      '/auth/opaque/user/status',
+      '/auth/opaque/admin/password/update/start',
+      '/auth/app/capabilities',
+      '/auth/app/password/login',
+      '/system/user/mfa/totp/verify',
+      '/system/user/me/mfa-status',
+      '/system/user/identity/status/login',
+      '/security/sensitive/verify',
+      '/system/user/list',
+    ]) {
+      expect(() => assertMobileEndpointAllowed(path, true), path).not.toThrow()
+    }
   })
 
-  it('app realm 放行 app 兼容端点 / 统一 OPAQUE 自助 / 扫码确认 / MFA 与身份自助，拒绝管理员口令', () => {
-    expect(() => assertRealmAllowsRequest('app', '/auth/otp/send')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/auth/app/capabilities')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/auth/app/password/login')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/auth/opaque/login/start')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/auth/opaque/user/status')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/auth/opaque/user/register/start')).not.toThrow()
+  it('匿名只放公共登录 / 引导端点，拒绝登录后端点', () => {
+    for (const path of [
+      '/auth/otp/send',
+      '/auth/otp/verify',
+      '/auth/opaque/login/start',
+      '/auth/opaque/login/finish',
+      '/auth/opaque/user/password/forget/send',
+      '/auth/capabilities',
+      '/auth/app/capabilities',
+      '/auth/password/strength/check',
+      '/auth/refresh',
+      '/auth/signout',
+      '/auth/opaque/user/password/forget/start',
+      '/system/device/initial',
+      '/security/sign/challenge',
+      '/security/sign/initial',
+      '/security/sign/aes-key',
+      '/security/cap/challenge',
+      '/security/cap/redeem',
+    ]) {
+      expect(() => assertMobileEndpointAllowed(path, false), path).not.toThrow()
+    }
 
-    // 扫码确认是双域能力（app 会话扫 app 票；跨域由服务端按票拒绝）
-    expect(() => assertRealmAllowsRequest('app', '/auth/qr/scan')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/auth/qr/confirm')).not.toThrow()
-    // AU-19：MFA / 身份自助是双域端点；是否要求 MFA 由服务端 (realm, clientType) 策略驱动
-    expect(() => assertRealmAllowsRequest('app', '/auth/mfa/status')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/system/user/mfa/totp/verify')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/system/user/me/mfa-status')).not.toThrow()
-    expect(() =>
-      assertRealmAllowsRequest('app', '/system/user/identity/status/login'),
-    ).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/security/sensitive/verify')).not.toThrow()
-    expect(() =>
-      assertRealmAllowsRequest('app', '/auth/opaque/admin/password/update/start'),
-    ).toThrow(MobileRealmEndpointError)
+    for (const path of [
+      '/auth/qr/scan',
+      '/auth/opaque/user/status',
+      '/auth/opaque/admin/password/update/start',
+      '/auth/mfa/status',
+      '/system/user/mfa/totp/verify',
+      '/system/user/me',
+      '/security/sensitive/verify',
+      '/auth/keys',
+      '/auth/session-key/challenge',
+    ]) {
+      expect(() => assertMobileEndpointAllowed(path, false), path).toThrow(
+        MobileEndpointAccessError,
+      )
+    }
   })
 
-  it('登录前（realm=null）不猜 realm：拒绝 admin 能力与已认证双域端点，放行统一登录 / 能力探测 / 刷新', () => {
-    expect(() => assertRealmAllowsRequest(null, '/auth/otp/send')).not.toThrow()
-    expect(() => assertRealmAllowsRequest(null, '/auth/otp/verify')).not.toThrow()
-    expect(() => assertRealmAllowsRequest(null, '/auth/opaque/login/start')).not.toThrow()
-    expect(() => assertRealmAllowsRequest(null, '/auth/opaque/login/finish')).not.toThrow()
-    expect(() => assertRealmAllowsRequest(null, '/auth/capabilities')).not.toThrow()
-    expect(() => assertRealmAllowsRequest(null, '/auth/password/strength/check')).not.toThrow()
-    expect(() => assertRealmAllowsRequest(null, '/auth/refresh')).not.toThrow()
-    expect(() => assertRealmAllowsRequest(null, '/auth/signout')).not.toThrow()
-    expect(() => assertRealmAllowsRequest(null, '/system/device/initial')).not.toThrow()
-    expect(() => assertRealmAllowsRequest(null, '/security/sign/challenge')).not.toThrow()
-
-    expect(() => assertRealmAllowsRequest(null, '/auth/qr/scan')).toThrow(MobileRealmEndpointError)
-    expect(() => assertRealmAllowsRequest(null, '/auth/opaque/user/status')).toThrow(
-      MobileRealmEndpointError,
-    )
-    expect(() => assertRealmAllowsRequest(null, '/auth/mfa/status')).toThrow(
-      MobileRealmEndpointError,
-    )
-    expect(() => assertRealmAllowsRequest(null, '/system/user/mfa/totp/verify')).toThrow(
-      MobileRealmEndpointError,
-    )
-    expect(() =>
-      assertRealmAllowsRequest(null, '/auth/opaque/admin/password/update/start'),
-    ).toThrow(MobileRealmEndpointError)
-  })
-
-  it('小程序专属入口任何会话 realm 都拒绝', () => {
-    for (const realm of ['admin', 'app', null] as const) {
-      expect(() => assertRealmAllowsRequest(realm, '/auth/wechat/login')).toThrow(
-        MobileRealmEndpointError,
+  it('小程序专属入口与浏览器 OAuth 对 mobile 载体恒拒绝', () => {
+    for (const path of [
+      '/auth/wechat/login',
+      '/auth/wechat/status',
+      '/auth/google',
+      '/auth/oauth/github/url',
+    ]) {
+      expect(() => assertMobileEndpointAllowed(path, true), path).toThrow(MobileEndpointAccessError)
+      expect(() => assertMobileEndpointAllowed(path, false), path).toThrow(
+        MobileEndpointAccessError,
       )
     }
   })
 
   it('绝对 URL / 非路径直接拒绝（不能把固定端带出去）', () => {
-    expect(() => assertRealmAllowsRequest('admin', 'https://evil.example/x')).toThrow(
-      MobileRealmEndpointError,
-    )
-    expect(() => assertRealmAllowsRequest('app', 'system/user/me')).toThrow(
-      MobileRealmEndpointError,
-    )
-    expect(() => assertRealmAllowsRequest(null, 'auth/otp/send')).toThrow(MobileRealmEndpointError)
+    for (const path of ['https://evil.example/x', 'system/user/me', 'auth/otp/send']) {
+      expect(() => assertMobileEndpointAllowed(path, false), path).toThrow(
+        MobileEndpointAccessError,
+      )
+      expect(() => assertMobileEndpointAllowed(path, true), path).toThrow(MobileEndpointAccessError)
+    }
   })
 
   it('前缀按路径段匹配，不误伤相似前缀', () => {
-    expect(() => assertRealmAllowsRequest('admin', '/auth/apple')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/auth/qrcode')).not.toThrow()
+    expect(() => assertMobileEndpointAllowed('/auth/apple', true)).not.toThrow()
+    expect(() => assertMobileEndpointAllowed('/auth/qrcode', true)).not.toThrow()
+    expect(() => assertMobileEndpointAllowed('/auth/qrcode', false)).toThrow(
+      MobileEndpointAccessError,
+    )
   })
 
-  it('同一路径只随会话 realm 变化，没有 header / target 逃生口', () => {
-    expect(() => assertRealmAllowsRequest('admin', '/auth/qr/scan')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/auth/qr/scan')).not.toThrow()
-    // 登录前（null）仍拒绝双域扫码 / MFA 端点；没有 header / target 逃生口
-    expect(() => assertRealmAllowsRequest(null, '/auth/qr/scan')).toThrow(MobileRealmEndpointError)
-    expect(() => assertRealmAllowsRequest(null, '/auth/mfa/status')).toThrow(
-      MobileRealmEndpointError,
-    )
-    expect(() => assertRealmAllowsRequest('app', '/auth/mfa/status')).not.toThrow()
+  it('拒绝结果携带载体与登录态事实，不依赖账号属性', () => {
+    try {
+      assertMobileEndpointAllowed('/auth/qr/scan', false)
+      throw new Error('expected rejection')
+    } catch (error) {
+      expect(error).toBeInstanceOf(MobileEndpointAccessError)
+      expect(error).toMatchObject({
+        path: '/auth/qr/scan',
+        authenticated: false,
+      })
+    }
   })
 })

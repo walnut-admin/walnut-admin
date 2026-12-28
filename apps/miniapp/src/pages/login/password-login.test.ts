@@ -26,7 +26,7 @@ const CAPS: AuthCapabilities = {
     oauth: { enabled: false, providers: { google: false, github: false, gitee: false } },
     wechat: { enabled: false, legacy: true },
   },
-  registration: { allowed: true, targetRealm: 'app', allowedRealms: ['app'] },
+  registration: { allowed: true, defaultRoleKey: 'app-user' },
 }
 
 describe('登录页密码模式纯逻辑', () => {

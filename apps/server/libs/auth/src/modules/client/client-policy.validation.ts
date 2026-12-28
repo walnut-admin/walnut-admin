@@ -6,12 +6,8 @@ import {
   CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS,
   ClientPolicyOnNewLogin,
   ClientPolicyReplaceScope,
-  isBrowserClientType,
-  isChannelAllowedForRealm,
   isChannelAllowedOnCarrier,
   isValidAllowedLoginChannels,
-  Realm,
-  REALM_POLICY,
 } from '@walnut/contract'
 
 /**
@@ -98,22 +94,8 @@ export function validateClientPolicyCandidate(
     })
   }
 
-  // admin realm 的**原生载体**在启用状态下不允许关闭 MFA（K7b realm floor；
-  // 停用端可豁免）。浏览器端保留既有档位，不受此条影响。
-  if (
-    candidate.status &&
-    candidate.realm === Realm.ADMIN &&
-    !isBrowserClientType(candidate.clientType) &&
-    !candidate.requireMfa
-  ) {
-    issues.push({
-      field: 'requireMfa',
-      message: 'admin realm 的原生载体在 status=true 时必须 requireMfa=true（停用端可豁免）',
-    })
-  }
-
   // allowed_login_channels：合法通道枚举数组且无重复；白名单元素必须是该
-  // (realm, clientType) 静态允许的通道（策略行只能收窄，不能声明不存在的组合）
+  // clientType 静态允许的通道（策略行只能收窄，不能声明不存在的组合）
   if (!isValidAllowedLoginChannels(candidate.allowedLoginChannels)) {
     issues.push({
       field: 'allowedLoginChannels',
@@ -121,26 +103,12 @@ export function validateClientPolicyCandidate(
     })
   } else if (
     candidate.allowedLoginChannels.some(
-      (channel) =>
-        !isChannelAllowedForRealm(candidate.realm, channel) ||
-        !isChannelAllowedOnCarrier(candidate.clientType, channel),
+      (channel) => !isChannelAllowedOnCarrier(candidate.clientType, channel),
     )
   ) {
     issues.push({
       field: 'allowedLoginChannels',
-      message: 'allowedLoginChannels 只能包含该 realm / clientType 静态允许的登录通道',
-    })
-  }
-
-  // admin 域默认要求 MFA setup（REALM_POLICY 下限）；启用端不允许降为 false
-  if (
-    candidate.status &&
-    REALM_POLICY[candidate.realm]?.mfaSetupRequired === true &&
-    !candidate.requireMfaSetup
-  ) {
-    issues.push({
-      field: 'requireMfaSetup',
-      message: 'admin realm 在 status=true 时必须 requireMfaSetup=true（停用端可豁免）',
+      message: 'allowedLoginChannels 只能包含该 clientType 静态允许的登录通道',
     })
   }
 

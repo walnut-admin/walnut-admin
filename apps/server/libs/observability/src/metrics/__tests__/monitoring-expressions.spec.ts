@@ -215,10 +215,10 @@ describe('deploy/monitoring：指标选择器与标签合法性', () => {
     expect(ALERTS_TEXT).not.toMatch(/(?:^|\W)job="purgeExpiredRefreshTokens"/)
   })
 
-  it('dashboard 活跃会话总数按 realm/client_type 聚合后求和（不丢桶）', () => {
+  it('dashboard 活跃会话总数按 client_type 聚合后求和（不丢桶）', () => {
     const exprs = extractDashboardExprs()
     expect(exprs).toContain(
-      'sum by (job) (max by (job, realm, client_type) (walnut_auth_sessions_active))',
+      'sum by (job) (max by (job, client_type) (walnut_auth_sessions_active))',
     )
     for (const expr of exprs) {
       expect(expr).not.toBe('sum(max by (job) (walnut_auth_sessions_active))')

@@ -9,7 +9,7 @@ import { DefaultClientType, isWalnutAdminClientType } from '@walnut/contract'
  * 策略行（F-05；缺失/非法声明回落 `(admin, admin-web)` 最严兜底），本 helper 只决定 guard 自身
  * 的通道/兜底端，不参与策略行选择；声明不能降低安全下限（启用端 validation 强制 device+sign）。
  * 非法声明**不抛错**（Guard 层不负责登录入参校验）：回落默认端 = 按最严档位处理。
- * 登录入口的非法声明 40099 由 `RealmGuard` 对消费声明的入口执行。
+ * 登录入口的非法声明 40099 由 `AdmissionGuard` 对消费声明的入口执行。
  */
 export interface IGuardClientTypeRequest {
   headers?: Record<string, unknown>

@@ -17,13 +17,13 @@ import {
   WalnutAdminGuardVisitorDeny,
   WalnutAdminInterceptorResponseLooseSerializer,
 } from '@walnut-server/guards'
-import { AppPermissions, AppRoutes, Realm, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { AppMonitorOpsController } from '../ops.controller'
 
 /**
  * 运维总览 controller 的静态元数据门禁（不起 HTTP / 不连 DB）：
- * admin realm + root/developer OR + VisitorDeny + 复用 app:monitor:server:system；
+ * RequireAccess + root/developer OR + VisitorDeny + 复用 app:monitor:server:system；
  * 唯一路由 GET overview（无写方法）、no-store、loose serializer、不新增 guard / 不 Public。
  */
 
@@ -32,9 +32,9 @@ const handler = Object.getOwnPropertyDescriptor(AppMonitorOpsController.prototyp
   ?.value as (this: AppMonitorOpsController) => Promise<unknown>
 
 describe('appMonitorOpsController：只读路由与权限元数据', () => {
-  it('类级：admin realm + root/developer OR + VisitorDeny + loose serializer', () => {
-    expect(Reflect.getMetadata(WalnutAdminConstDecoratorAuthMetadataKey.REALM, controller)).toEqual(
-      [Realm.ADMIN],
+  it('类级：RequireAccess + root/developer OR + VisitorDeny + loose serializer', () => {
+    expect(Reflect.getMetadata(WalnutAdminConstDecoratorAuthMetadataKey.ACCESS, controller)).toBe(
+      true,
     )
     expect(Reflect.getMetadata(WalnutAdminConstDecoratorRoleMetadataKey.ROLE, controller)).toEqual([
       Role.ROOT,

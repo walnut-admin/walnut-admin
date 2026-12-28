@@ -11,7 +11,6 @@ import {
   WalnutAdminConstMigratedAppSettingKeys,
   WalnutAdminConstRetiredAppSettingKeys,
 } from '@walnut-server/const/app/policy-setting'
-import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -412,12 +411,12 @@ describe('app_setting ↔ Policy Center 迁移边界（真实 HTTP 全链）', (
       globalValue: 'combinable',
       localKey: 'roleMode',
     }
-    const roleId = async (name: string, realm = 'admin'): Promise<string> => {
+    const roleId = async (name: string): Promise<string> => {
       const rows = await pg().query<Array<{ id: string }>>(
-        'SELECT id FROM sys_role WHERE role_name = $1 AND realm = $2 LIMIT 1',
-        [name, realm],
+        'SELECT id FROM sys_role WHERE role_name = $1 LIMIT 1',
+        [name],
       )
-      expect(rows[0]?.id, `seed role ${realm}:${name}`).toBeDefined()
+      expect(rows[0]?.id, `seed role ${name}`).toBeDefined()
       return rows[0]!.id
     }
     const rootRoleId = await roleId('root')
@@ -511,17 +510,17 @@ describe('app_setting ↔ Policy Center 迁移边界（真实 HTTP 全链）', (
     expect(delegated).toEqual(validValue)
   })
 
-  it('非 safe defaultRole 的角色存在性 / 停用 / 跨 realm 校验应拒绝（40000）', async () => {
+  it('非 safe defaultRole 的角色存在性 / 停用校验应拒绝（40000）', async () => {
     const validBase = { scope: 'global', globalValue: 'combinable', localKey: 'roleMode' }
     const disabledInserted = await pg().query<Array<{ id: string }>>(
-      `INSERT INTO sys_role (role_name, realm, status, description)
-       VALUES ($1, 'admin', false, 'disabled default role test') RETURNING id`,
+      `INSERT INTO sys_role (role_name, status, description)
+       VALUES ($1, false, 'disabled default role test') RETURNING id`,
       [`pc-disabled-${seed8}`],
     )
     disabledRoleId = disabledInserted[0]!.id
     const roleId = async (name: string): Promise<string> => {
       const rows = await pg().query<Array<{ id: string }>>(
-        `SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin' LIMIT 1`,
+        `SELECT id FROM sys_role WHERE role_name = $1 LIMIT 1`,
         [name],
       )
       return rows[0]!.id
@@ -530,7 +529,6 @@ describe('app_setting ↔ Policy Center 迁移边界（真实 HTTP 全链）', (
       { label: 'safe root role', defaultRole: await roleId('root') },
       { label: 'safe developer role', defaultRole: await roleId('developer') },
       { label: 'unknown role uuid', defaultRole: randomUUID() },
-      { label: 'app realm role', defaultRole: WalnutAdminConstAppRealmDefaultRole.ID },
       { label: 'disabled role', defaultRole: disabledRoleId },
     ]
     for (const item of cases) {
@@ -555,7 +553,7 @@ describe('app_setting ↔ Policy Center 迁移边界（真实 HTTP 全链）', (
     const repo = app.get(AppSettingRepositoryService)
     const validBase = { scope: 'global', globalValue: 'combinable', localKey: 'roleMode' }
     const roleRows = await pg().query<Array<{ id: string }>>(
-      `SELECT id FROM sys_role WHERE role_name = 'root' AND realm = 'admin' LIMIT 1`,
+      `SELECT id FROM sys_role WHERE role_name = 'root' LIMIT 1`,
     )
     const rootRoleId = roleRows[0]!.id
     const calls: Array<{ label: string; run: () => Promise<unknown> }> = [

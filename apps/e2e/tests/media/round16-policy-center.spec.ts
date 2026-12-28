@@ -250,7 +250,7 @@ test('round16 V-01 · Policy Center 五页签：截图 + 真实流程录屏（�
     await drawer.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {})
     await page.waitForTimeout(800)
 
-    // ── 3. 重置筛选 → 筛选 auth.client-policy（8 个端策略行）────────────────────────────
+    // ── 3. 重置筛选 → 筛选 auth.client-policy（4 个端策略行）────────────────────────────
     await resetFamilyFilter(page)
     await filterByFamily(page, 'auth.client-policy')
     facts.clientPolicyRows = await page
@@ -261,7 +261,7 @@ test('round16 V-01 · Policy Center 五页签：截图 + 真实流程录屏（�
     await capture(
       page,
       '04-catalog-client-policy',
-      '策略目录：按策略族 auth.client-policy 筛选后展示 8 个端策略行（只读，由认证策略页专用端点维护）',
+      '策略目录：按策略族 auth.client-policy 筛选后展示 4 个端策略行（只读，由认证策略页专用端点维护）',
     )
     await resetFamilyFilter(page)
 
@@ -371,7 +371,7 @@ test('round16 V-01 · Policy Center 五页签：截图 + 真实流程录屏（�
       .first()
     await loginEntriesItem
       .locator('textarea')
-      .fill('[{"realm":"admin","clientType":"admin-web","channel":"opaque"}]')
+      .fill('[{"clientType":"admin-web","channel":"opaque"}]')
     // 打开「输出能力视图对比（capabilities）」（第 2 个 switch；第 1 个是默认开启的 matrix）
     await simulatePane.locator('.w-switch').nth(1).click()
     await page.waitForTimeout(800)

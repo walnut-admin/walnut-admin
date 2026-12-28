@@ -19,7 +19,7 @@ import { isBrowserClientType, isWalnutAdminClientType } from '@walnut/contract'
  *    `x-device-id` header 仅对 miniapp/mobile-app 生效；
  * 1. 会话记录存在（sid 归一）；
  * 2. 绝对上限；
- * 3. AT claims（realm/ct）× 会话记录（含 share_token 放宽）；
+ * 3. AT claims（ct）× 会话记录（含 share_token 放宽）；
  * 4. authzVersion（`av`）；
  * 5. 实时授权快照覆盖；依赖以结构类型传入。
  */
@@ -39,7 +39,7 @@ export interface IAccessPayloadValidatorDeps {
   scope?: IAuthMetricSource
   /**
    * K1：成功校验后的**事实回调**（可选）。只在 validate 即将成功返回时调用一次，
-   * 入参是已应用实时授权快照覆盖的 payload + 会话 / realmFacts 原始事实。
+   * 入参是已应用实时授权快照覆盖的 payload + 会话原始事实。
    *
    * 契约：**不改变返回值与任何 401xx 语义**；不传即完全等价于旧行为（WS 握手、
    * 心跳等非 HTTP 调用方无需感知）。回调抛错由调用方处理（strategy 侧吞掉并告警，
@@ -48,14 +48,13 @@ export interface IAccessPayloadValidatorDeps {
   onFacts?: (facts: IAccessPayloadFacts) => void
 }
 
-/** 校验成功产出的一次性事实（HTTP strategy 用它组装 `req.auth.subject/session/realmFacts`） */
+/** 校验成功产出的一次性事实（HTTP strategy 用它组装 `req.auth.subject/session`） */
 export interface IAccessPayloadFacts {
   /** 已通过全部校验（如需，已应用实时授权快照覆盖）的 payload */
   payload: IWalnutAdminAccessTokenPayload
   deviceId: string
   sessionId: string
   session: IWalnutAdminAuthSessionFacts
-  realmFacts: IWalnutAdminAuthRealmFacts
 }
 
 /**
@@ -111,10 +110,8 @@ export async function validateAccessPayload(
     throw new WalnutAdminExceptionSessionAbsoluteExpired()
   }
 
-  // AT claims（realm/ct）必须与会话记录一致（旧会话无字段按 admin/admin-web 兼容）
-  const sessionRealm = session.realm ?? 'admin'
+  // AT claims（ct）必须与会话记录一致（旧会话无字段按 admin-web 兼容）
   const sessionClientType = session.clientType ?? 'admin-web'
-  const tokenRealm = payload.realm ?? 'admin'
   const tokenClientType = payload.ct ?? 'admin-web'
 
   // 显式未知 ct（旧 admin-mobile 等）一律 40121，不做画像回落：`getClientProfile` /
@@ -132,11 +129,11 @@ export async function validateAccessPayload(
   // F-04：端策略读失败（readFailed）必须受控 40122，不能回落内置默认继续放行已签发 AT。
   // 放在 shareToken / 身份一致性分支之前：保证共享读腿失败也返回 40122（不是 40121 /
   // 默认允许），与 refresh 的读失败语义一致。读失败结果不入 60s 缓存（BE-15）。
-  const policyMeta = await deps.clientPolicyService.resolveWithMeta(sessionRealm, sessionClientType)
+  const policyMeta = await deps.clientPolicyService.resolveWithMeta(sessionClientType)
 
   if (policyMeta.readFailed) {
     deps.logger?.warn(
-      `Access denied: client policy read failed for realm=${sessionRealm}, clientType=${sessionClientType} (userId=${payload.userId})`,
+      `Access denied: client policy read failed for clientType=${sessionClientType} (userId=${payload.userId})`,
     )
     recordSecurityError(40122)
     throw new WalnutAdminExceptionClientNotAllowed()
@@ -147,28 +144,23 @@ export async function validateAccessPayload(
   // 的 clientType（服务端签发时的权威值），不是 AT 自报。
   if (!policyMeta.policy.status) {
     deps.logger?.warn(
-      `Access denied: client policy disabled for realm=${sessionRealm}, clientType=${sessionClientType} (userId=${payload.userId})`,
+      `Access denied: client policy disabled for clientType=${sessionClientType} (userId=${payload.userId})`,
     )
     recordSecurityError(40122)
     throw new WalnutAdminExceptionClientNotAllowed()
   }
 
-  // shareToken 只放宽「同 realm 的 ct 不一致」，跨 realm 永远不算一致（K1 I6）。
-  // 只在既有不一致分支里读取策略，保持旧实现的选择性策略读（不放宽时不多一次查询）。
+  // shareToken 只放宽 ct 不一致；只在既有不一致分支里读取策略，保持选择性策略读。
   let shareAllowed = false
 
-  if (tokenRealm !== sessionRealm || tokenClientType !== sessionClientType) {
-    shareAllowed =
-      tokenRealm === sessionRealm &&
-      (await deps.clientPolicyService.isShareTokenAllowed(sessionRealm, sessionClientType))
+  if (tokenClientType !== sessionClientType) {
+    shareAllowed = await deps.clientPolicyService.isShareTokenAllowed(sessionClientType)
   }
 
   // 身份一致性比较统一收在 AuthPolicyService（JWT / WS / 刷新同源）：
-  // K7a = realm / ct 相等 + `(realm, ct)` 命中载体矩阵；不一致一律 40121。
+  // K7a = ct 相等（shareToken 可放宽）；不一致一律 40121。
   const identity = deps.authPolicyService.evaluateIdentityConsistency({
-    tokenRealm,
     tokenClientType,
-    sessionRealm,
     sessionClientType,
     shareAllowed,
   })
@@ -176,28 +168,13 @@ export async function validateAccessPayload(
   if (identity.clientMismatch) {
     deps.logger?.warn(
       `Access denied by identity consistency: userId=${payload.userId}, ` +
-        `tokenRealm=${tokenRealm}, sessionRealm=${sessionRealm}, ` +
         `tokenClient=${tokenClientType}, sessionClient=${sessionClientType}`,
     )
     recordSecurityError(40121)
     throw new WalnutAdminExceptionClientMismatch()
   }
 
-  /**
-   * K1 realmFacts：AT × 会话的一致性唯一缓存（下游 RealmGuard 只读，不重查）。
-   * K7a：`consistent = realm 相等 && (ct 相等 || shareToken 同 realm 放宽)`，
-   * 且两侧 `(realm, ct)` 都被载体矩阵允许；不再有 ct 推导 realm。
-   */
-  const realmFacts: IWalnutAdminAuthRealmFacts = {
-    tokenRealm,
-    tokenClientType,
-    sessionRealm,
-    sessionClientType,
-    consistent: identity.consistent,
-  }
-
   const sessionFacts: IWalnutAdminAuthSessionFacts = {
-    realm: sessionRealm,
     clientType: sessionClientType,
   }
 
@@ -234,6 +211,8 @@ export async function validateAccessPayload(
       currentRole: live.currentRole,
       currentRoleName: live.currentRoleName,
       mfaSetup: live.mfaSetup,
+      // 仅客户端导航提示：快照已派生 hasSuper 时同步覆盖；授权仍按实时 flags 判定
+      ...(typeof live.hasSuper === 'boolean' ? { isSuper: live.hasSuper } : {}),
     }
   }
 
@@ -243,7 +222,6 @@ export async function validateAccessPayload(
     deviceId,
     sessionId,
     session: sessionFacts,
-    realmFacts,
   })
 
   return validated

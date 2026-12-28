@@ -152,7 +152,7 @@ interface RequestEntry {
   status: number | null
   envelopeCode?: number
   envelopeMsg?: string
-  /** 响应签（`X-Response-Sign`）观测：默认策略下 native 主链命中 0 次；策略 extraPaths 加 profile 后为 v3。 */
+  /** 响应签（`X-Response-Sign`）观测：v3 会话成功壳按端无关默认覆盖签发，记录实际 shape / version。 */
   responseSign?: { shape: string; version: string | null }
 }
 
@@ -875,6 +875,11 @@ async function main(): Promise<void> {
       }
       if (lastProfile.envelopeCode !== 20000) {
         throw new Error(`v3: profile GET not 20000: ${JSON.stringify(summary.v3AfterProfile)}`)
+      }
+      if (lastProfile.responseSign?.shape !== 'v3') {
+        throw new Error(
+          `response-sign: profile GET not signed with v3: ${JSON.stringify(summary.v3AfterProfile)}`,
+        )
       }
       await sleep(800)
       await screen('04-profile-loaded')

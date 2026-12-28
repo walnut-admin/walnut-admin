@@ -179,10 +179,10 @@ Sa-Token 没有内置「Web / App / 小程序 / 桌面」枚举。它给的是�
 
 **对本仓的映射建议**：
 
-- `loginType` 对应「账号域 / 权限域」（admin / app），不是客户端类型。
+- `loginType` 对应「账号 / 权限域」（admin / app），不是客户端类型。
 - `deviceType` 对应「客户端类型」（admin-web / admin-desktop / miniapp / mobile-app）。
 - `deviceId` 对应现有服务端签发的设备 id。
-- 同一张用户表、同一套角色权限 → 共用一个 realm；不同账号表/权限域才拆 realm。
+- 同一张用户表、同一套角色权限 → 共用一个 旧账号隔离维度；不同账号表/权限域才拆 旧账号隔离维度。
 - 不要把「客户端类型」当 `loginType`，否则同一账号跨端无法共享会话与权限缓存。
 
 **已知坑**（不要照抄）：`JUST_CREATED` 是全局 Storage key，不带 `loginType`，同一请求内先登录
@@ -229,7 +229,7 @@ admin 再登录 user 会互相覆盖；同一浏览器域下不同端默认共�
 | `@SaCheckSafe`                             | `value="important"`、`type`              | 二级认证                   |
 | `@SaCheckDisable`                          | `value={"login"}`、`level=1`、`type`     | 服务级封禁                 |
 | `@SaIgnore`                                | 无                                       | 跳过注解 + 路由鉴权        |
-| `@SaCheckHttpBasic` / `@SaCheckHttpDigest` | realm/account                            | HTTP Basic/Digest          |
+| `@SaCheckHttpBasic` / `@SaCheckHttpDigest` | 账号                                     | HTTP Basic/Digest          |
 
 插件注解：`@SaCheckSign`（API 签名）、`@SaCheckApiKey`（API Key + scope）、`@SaCheckEL`
 （SpEL）、`@SaCheckAccessToken` / `@SaCheckClientToken` / `@SaCheckClientIdSecret`（OAuth2）。
@@ -354,7 +354,7 @@ OAuth2 唯一在文档里出现的「表」是 openid 映射表，但只是字�
 | P0-1 | **MFA 第二因子可被「声明」绕过** | 只拿第一因子的攻击者可直接调用 `/auth/mfa/verify`，写 verified 缓存并换新 RT，跳过 TOTP/WebAuthn          | `apps/server/apps/api/src/modules/auth/modules/mfa/mfa.controller.ts`、`apps/server/libs/auth/src/modules/mfa/mfa.service.ts`、`apps/server/libs/identity/src/user_mfa/shared/user_mfa.shared.service.ts`；`backend/modules/auth.md` 也把它描述为「设备可信声明」 |
 | P0-2 | 无 `clientType` / `aud` 维度     | 无法表达 admin-web / desktop / miniapp / app 的 token 策略、权限集、会话策略与端级审计                    | `apps/server/libs/token/src/token.service.ts`、`apps/server/libs/auth/src/modules/refresh/entity/refresh-token.entity.ts`                                                                                                                                         |
 | P0-3 | 非浏览器端没有 RT 交付/刷新通道  | RT 只以 HttpOnly cookie 下发；小程序/原生 App 无 cookie jar，无法刷新                                     | `apps/server/libs/auth/src/modules/cookie/cookie.service.ts`、`apps/miniapp/AGENTS.md`（D23 阻断说明）                                                                                                                                                            |
-| P0-4 | 账号域混用                       | 后台管理员与 OTP 自动注册的 C 端用户共用 `sys_user` 与同一套角色轴；数据权限按员工部门语义，对 C 端无意义 | `apps/server/libs/identity/src/user/entity/user.entity.ts`、`apps/server/db/seed/sys_role.json`、`apps/server/libs/identity/src/user/shared/user.shared.service.ts`（`createForAuthUser` 用 `functionalRole.defaultRole`）                                        |
+| P0-4 | 账号混用                         | 后台管理员与 OTP 自动注册的 C 端用户共用 `sys_user` 与同一套角色轴；数据权限按员工部门语义，对 C 端无意义 | `apps/server/libs/identity/src/user/entity/user.entity.ts`、`apps/server/db/seed/sys_role.json`、`apps/server/libs/identity/src/user/shared/user.shared.service.ts`（`createForAuthUser` 用 `functionalRole.defaultRole`）                                        |
 | P0-5 | 权限/角色/封禁撤销依赖 AT 快照   | 角色移除、用户禁用后旧 AT 最长 15 分钟仍可用；root 短路读 AT 快照且 `roleNames[0]` 顺序不确定             | `apps/server/libs/auth/src/modules/jwt/jwt-access.strategy.ts`、`apps/server/libs/guards/src/guards/permission.guard.ts`、`apps/server/libs/guards/src/guards/roles.guard.ts`                                                                                     |
 
 > P0-1 的复核结论：`verifyMfaStatus` 只调用 `getIsCurrentUserMfaVerified`（判断用户已启用的 MFA
@@ -395,7 +395,7 @@ Free 元数据；小程序错误码本地枚举；OTP 自动注册默认角色�
 | 会话/令牌生命周期    | A-     | AT 15min / RT 24h 滑动 / 会话键校验；缺绝对上限与 reuse detection |
 | RBAC 完整性          | B+     | 菜单权限串完整；无独立 permission/resource，无通配符              |
 | 数据权限             | A-     | 六档 + 谓词 + RLS；服务层直取存在绕过面                           |
-| 多端扩展性           | D      | 无 client 维度；非浏览器 RT 通道缺失；账号域混用                  |
+| 多端扩展性           | D      | 无 client 维度；非浏览器 RT 通道缺失；账号混用                    |
 | 可维护性/DX          | B      | 守卫链强但难推理；Free 标记多；缺授权覆盖门禁                     |
 | 与 Sa-Token 概念契合 | 约 60% | 注解/会话/踢人有对应；多账号、DAO/StpInterface 抽象、策略配置缺失 |
 
@@ -438,7 +438,7 @@ Free 元数据；小程序错误码本地枚举；OTP 自动注册默认角色�
 | 客户端    | 桌面复用 Web                       | loopback 反代 + 浏览器语义                                                                                 | 服务端无法识别 desktop                 | P1-2 / P3-2 |
 
 **收口原则**：P0-7 与 P0-1 同批做（都是登录链安全）；OPAQUE/Google 在 D1/D2 拍板后做，
-避免账号域模型未定时返工；其余在对应批次顺手清理，不单独开「重构批」。
+避免账号模型未定时返工；其余在对应批次顺手清理，不单独开「重构批」。
 
 ## 4. 横向对比
 
@@ -506,7 +506,7 @@ Sa-Token 3（功能蓝本）、Better Auth 2、Logto 2、Keycloak 2、SuperToken
 
 **路线 A 的具体形态**：保留 OPAQUE、设备、签名、CAP/风控、RT 轮换、六档数据权限 + RLS；
 把权限判定收口到 `AuthorizationService`（PDP 接口），当前 RBAC 作为默认 Provider；补齐
-`realm/clientType`、`authzVersion`、per-client policy、绝对会话上限与 reuse detection。
+`clientType`、`authzVersion`、per-client policy、绝对会话上限与 reuse detection。
 
 **路线 B 的触发条件**：出现「资源分享/组织层级/多产品统一授权」且 `ListObjects` 能显著简化
 查询 → OpenFGA；权限规则每月频繁变更、业务方要求自助配置、或合规要求「策略即代码 + 审计」
@@ -531,12 +531,12 @@ Sa-Token 3（功能蓝本）、Better Auth 2、Logto 2、Keycloak 2、SuperToken
 
 ### 5.2 借鉴清单
 
-1. **三维身份模型**：`realm`（≈ `loginType`，账号/权限域）× `clientType`（≈ `deviceType`，端）×
+1. **三维身份模型**：`旧账号隔离维度`（≈ `loginType`，账号/权限域）× `clientType`（≈ `deviceType`，端）×
    `deviceId`（设备）。三者正交，进入登录入参、AT/RT claims、会话 key、权限解析、审计。
 2. **`StpInterface` 式权限端口**：把 `SysMenuSharedService` / `SysRoleSharedService` 收敛为
    `AuthorizationProvider`（`getRoles` / `getPermissions` / `getDataScope`），Guard 只依赖接口。
 3. **显式登录策略**：`allowConcurrent` / `shareToken` / `maxSessions` / `onNewLogin`
-   （replace/reject/allow）/ `replaceScope` / `absoluteTtl`，按 realm × clientType 配置。
+   （replace/reject/allow）/ `replaceScope` / `absoluteTtl`，按 旧账号隔离维度 × clientType 配置。
 4. **kick / replaced / disable 词汇**：把「拒绝重复登录」「新登录替换旧会话」「管理员踢人」
    「账号封禁」拆成明确语义；本仓现在只有 reject + kick，没有 replace。
 5. **墓碑值语义**：撤销后保留短期状态（`-4/-5` 的等价物），让客户端能区分「过期 / 被顶 / 被踢」。
@@ -567,8 +567,8 @@ Sa-Token 3（功能蓝本）、Better Auth 2、Logto 2、Keycloak 2、SuperToken
 Client (admin-web / admin-desktop / miniapp / mobile-app)
   → Guard Chain（IP → Security → Device → Risk → CAP → JWT → Risk → CAP → MFA → Sign → Lock → Throttle）
   → AuthKernel
-      ├─ RealmRegistry            // admin / app（未来 tenant）
-      ├─ ClientPolicy             // 每 realm × clientType 的登录/会话/安全档位
+      ├─ 旧账号隔离注册表            // admin / app（未来 tenant）
+      ├─ ClientPolicy             // 每 旧账号隔离维度 × clientType 的登录/会话/安全档位
       ├─ TokenService             // AT/RT 签发、claims 最小化、kid 轮换
       ├─ SessionStore (port)      // Redis；会话元数据/终端索引
       ├─ RefreshTokenStore (port) // PG；session_id 绑定、轮换、reuse detection
@@ -578,7 +578,7 @@ Client (admin-web / admin-desktop / miniapp / mobile-app)
       ├─ AuthorizationProvider    // roles / permissions / dataScope（默认 RBAC）
       ├─ PermissionMatcher        // 通配符 + AND/OR + orRole
       └─ RouteCoverage            // 默认拒绝 + 覆盖门禁
-  → DataScope（仅 admin realm）→ PG RLS
+  → DataScope（仅 admin 旧账号隔离维度）→ PG RLS
   → Handler
 ```
 

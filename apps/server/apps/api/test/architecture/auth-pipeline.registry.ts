@@ -1,6 +1,6 @@
 /**
  * K1 · 认证管线阶段登记表（guard-order.drift.spec 的唯一账本）。
- * 黄金序列只说明先后，不说明阶段与可读字段；RealmGuard 是第一个按阶段读
+ * 黄金序列只说明先后，不说明阶段与可读字段；Admission 是第一个按阶段读
  * AuthContext 的 guard，drift spec 用它拦住「admission 挪进 pre-auth」。
  * 顺序真源仍是模块扫描序 × providers 数组序（见 guard-order.drift.spec 头注释）。
  */
@@ -44,9 +44,9 @@ export const AUTH_PIPELINE_GUARD_SEQUENCE: readonly IWalnutAdminAuthPipelineGuar
   { className: 'JwtAccessGuard', phase: 'authentication', allowedAuthContextReads: [] },
   // K1：唯一声明 admission 阶段的 guard
   {
-    className: 'WalnutAdminGuardRealm',
+    className: 'WalnutAdminGuardAdmission',
     phase: 'admission',
-    allowedAuthContextReads: ['subject', 'session', 'realmFacts', 'declaration'],
+    allowedAuthContextReads: ['subject', 'declaration'],
   },
   // risk (post-auth)
   { className: 'WalnutAdminGuardRisk', phase: 'post-auth', allowedAuthContextReads: ['device'] },

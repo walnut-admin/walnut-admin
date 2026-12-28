@@ -6,7 +6,6 @@ import {
   setAuthContextDeclaration,
   setAuthContextDevice,
   setAuthContextPolicy,
-  setAuthContextRealmFacts,
   setAuthContextSession,
   setAuthContextStage,
   setAuthContextSubject,
@@ -28,7 +27,6 @@ const SUBJECT: IWalnutAdminAuthSubjectFacts = {
   userId: '11111111-1111-4111-8111-111111111111',
   sessionId: '22222222-2222-4222-8222-222222222222',
   deviceId: `d1_${'0123456789abcdef'.repeat(2)}`,
-  realm: 'admin',
   clientType: 'admin-web',
   authzVersion: 3,
   roleIds: ['role-1'],
@@ -75,7 +73,6 @@ describe('authContextWriter：创建空壳', () => {
     expect(context.device).toBeNull()
     expect(context.subject).toBeNull()
     expect(context.session).toBeNull()
-    expect(context.realmFacts).toBeNull()
     expect(context.policy).toBeNull()
     expect(context.obligations).toEqual([])
     expect(context.decisions).toEqual([])
@@ -124,7 +121,7 @@ describe('authContextWriter：字段写入', () => {
     expect(context.declaration.raw).toBe('not-a-client')
   })
 
-  it('device / subject / session / realmFacts / policy 写入后为拷贝（改入参不回写上下文）', () => {
+  it('device / subject / session / policy 写入后为拷贝（改入参不回写上下文）', () => {
     const context = createAuthContext({ requestId: 'r', method: 'POST', path: '/x' })
 
     const roleIds = ['role-1']
@@ -137,16 +134,8 @@ describe('authContextWriter：字段写入', () => {
     })
     setAuthContextSubject(context, subject)
     setAuthContextSession(context, {
-      realm: 'admin',
       clientType: 'admin-web',
       absoluteExpiresAt: 1_760_000_000_000,
-    })
-    setAuthContextRealmFacts(context, {
-      tokenRealm: 'admin',
-      tokenClientType: 'admin-web',
-      sessionRealm: 'admin',
-      sessionClientType: 'admin-web',
-      consistent: true,
     })
     setAuthContextPolicy(context, {
       entry: null,
@@ -165,7 +154,6 @@ describe('authContextWriter：字段写入', () => {
     })
     expect(context.subject?.roleIds).toEqual(['role-1'])
     expect(context.session?.absoluteExpiresAt).toBe(1_760_000_000_000)
-    expect(context.realmFacts?.consistent).toBe(true)
     expect(context.policy?.source).toBe('default')
   })
 
@@ -195,7 +183,6 @@ describe('authContextWriter：字段写入', () => {
         'deviceId',
         'mfaSetup',
         'mfaVerified',
-        'realm',
         'roleIds',
         'roleMode',
         'roleNames',
@@ -210,7 +197,6 @@ describe('authContextWriter：字段写入', () => {
       | 'userId'
       | 'sessionId'
       | 'deviceId'
-      | 'realm'
       | 'clientType'
       | 'authzVersion'
       | 'roleIds'
@@ -251,14 +237,7 @@ describe('authContextWriter：freeze', () => {
       state: 'active',
     })
     setAuthContextSubject(context, SUBJECT)
-    setAuthContextSession(context, { realm: 'admin', clientType: 'admin-web' })
-    setAuthContextRealmFacts(context, {
-      tokenRealm: 'admin',
-      tokenClientType: 'admin-web',
-      sessionRealm: 'admin',
-      sessionClientType: 'admin-web',
-      consistent: true,
-    })
+    setAuthContextSession(context, { clientType: 'admin-web' })
     setAuthContextPolicy(context, {
       entry: null,
       subject: null,
@@ -278,7 +257,6 @@ describe('authContextWriter：freeze', () => {
     expect(Object.isFrozen(context.subject?.roleIds)).toBe(true)
     expect(Object.isFrozen(context.subject?.roleNames)).toBe(true)
     expect(Object.isFrozen(context.session)).toBe(true)
-    expect(Object.isFrozen(context.realmFacts)).toBe(true)
     expect(Object.isFrozen(context.policy)).toBe(true)
     expect(Object.isFrozen(context.obligations)).toBe(true)
     expect(Object.isFrozen(context.decisions)).toBe(true)
@@ -314,18 +292,7 @@ describe('authContextWriter：freeze', () => {
       }),
     ).toThrow(TypeError)
     expect(() => setAuthContextSubject(context, SUBJECT)).toThrow(TypeError)
-    expect(() =>
-      setAuthContextSession(context, { realm: 'admin', clientType: 'admin-web' }),
-    ).toThrow(TypeError)
-    expect(() =>
-      setAuthContextRealmFacts(context, {
-        tokenRealm: 'admin',
-        tokenClientType: 'admin-web',
-        sessionRealm: 'admin',
-        sessionClientType: 'admin-web',
-        consistent: true,
-      }),
-    ).toThrow(TypeError)
+    expect(() => setAuthContextSession(context, { clientType: 'admin-web' })).toThrow(TypeError)
     expect(() =>
       setAuthContextPolicy(context, {
         entry: null,

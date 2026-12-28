@@ -27,11 +27,11 @@ function createPolicyService(options: {
   requireSign?: boolean
   requireCap?: boolean
   requireMfa?: boolean
+  requireMfaSetup?: boolean
   clientType?: string
 }) {
   const clientType = options.clientType ?? ClientType.ADMIN_WEB
   const policy = {
-    realm: 'admin',
     clientType,
     allowConcurrent: true,
     shareToken: false,
@@ -43,6 +43,7 @@ function createPolicyService(options: {
     requireSign: options.requireSign ?? true,
     requireCap: options.requireCap ?? true,
     requireMfa: options.requireMfa ?? false,
+    requireMfaSetup: options.requireMfaSetup ?? false,
     status: true,
   }
 
@@ -196,7 +197,6 @@ describe('p1-7：MFA 档位', () => {
         currentRole: 'r-visitor',
         currentRoleName: Role.VISITOR,
         mfaSetup: false,
-        realm: 'admin',
       }),
       getPermissions: async () => [],
       getDataScope: async () => ({ mode: 'ALL', deptIds: [] }),
@@ -226,7 +226,7 @@ describe('p1-7：MFA 档位', () => {
     ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
   })
 
-  it('require_mfa=false（默认）时 visitor 仍豁免', async () => {
+  it('require_mfa=false 且 require_mfa_setup=false 时放行（不再按 visitor 名字豁免）', async () => {
     const guard = new WalnutAdminGuardMFA(
       { getAllAndOverride: () => false } as never,
       { getVerifiedCache: async () => null } as never,

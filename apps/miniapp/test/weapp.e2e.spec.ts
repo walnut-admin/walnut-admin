@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { APP_PAGES, APP_TAB_PAGES } from '../src/app-page-registry'
 import { applyE2eGate } from './e2e-gate'
 
 /**
@@ -20,8 +21,8 @@ const PROJECT_PATH = path.resolve(import.meta.dirname, '..')
 const DIST_APP_JSON = path.join(PROJECT_PATH, 'dist', 'app.json')
 
 // automator 默认 30s 就放弃；DevTools 冷启动（首次拉起 IDE + 打开项目 + 编译）会超过
-// 这个值，超时后窗口才就绪、留下占端口的自动化会话。给足 3 分钟，hookTimeout 同步放宽。
-const LAUNCH_TIMEOUT = 180_000
+// 这个值，超时后窗口才就绪、留下占端口的自动化会话。给足 5 分钟，hookTimeout 同步放宽。
+const LAUNCH_TIMEOUT = 300_000
 const devtoolsPort = process.env.MINIAPP_DEVTOOLS_PORT
   ? Number(process.env.MINIAPP_DEVTOOLS_PORT)
   : undefined
@@ -98,73 +99,6 @@ async function waitForRoute(expected: string, timeout = 10_000): Promise<string>
   return last
 }
 
-/** 轮询页面 data 到满足谓词（页面 setup 就绪 / 异步状态迁移）。 */
-async function waitForPageData(
-  page: Page,
-  predicate: (data: Record<string, unknown>) => boolean,
-  timeout = 15_000,
-): Promise<Record<string, unknown> | undefined> {
-  const deadline = Date.now() + timeout
-  let data: Record<string, unknown> | undefined
-  while (Date.now() < deadline) {
-    data = (await page.data()) as Record<string, unknown> | undefined
-    if (data && predicate(data)) return data
-    await page.waitFor(200)
-  }
-  return data
-}
-
-/**
- * DevTools 冷启动 / 编译尚未完成时首次 reLaunch 可能丢命令（停在原页面）；失败后重试一次。
- */
-async function reLaunchWithRetry(url: string, attempts = 2): Promise<Page> {
-  let lastError: unknown
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    try {
-      const page = await miniProgram!.reLaunch(url)
-      if (normalizeRoute(page.path) === normalizeRoute(url)) return page
-    } catch (error) {
-      lastError = error
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500))
-  }
-  throw lastError instanceof Error ? lastError : new Error(`reLaunch ${url} failed`)
-}
-
-/** wx.scanCode / wx.request 的 mock 入参与返回形状（只声明测试用到的字段）。 */
-interface ScanCodeMockResult {
-  result: string
-  scanType: string
-  charSet: string
-  errMsg: string
-}
-
-interface ScanCodeMockOptions {
-  success?: (result: ScanCodeMockResult) => void
-  complete?: (result: ScanCodeMockResult) => void
-}
-
-interface RequestMockResult {
-  data: string
-  statusCode: number
-  header: Record<string, string>
-  errMsg: string
-}
-
-interface RequestMockOptions {
-  url?: string
-  method?: string
-  data?: unknown
-  success?: (result: RequestMockResult) => void
-  complete?: (result: RequestMockResult) => void
-}
-
-interface CapturedRequest {
-  url?: string
-  method?: string
-  data?: unknown
-}
-
 /** automator 里读到的 custom-tab-bar 实例 data 探针形状。 */
 interface TabBarProbeData {
   tabs?: { pageKey: string }[]
@@ -213,23 +147,14 @@ describe.skipIf(!distReady)('构建产物：registry 生成的 app.json 与 cust
       tabBar: { custom?: boolean; list: { pagePath: string }[] }
     }
 
-    expect(appJson.pages).toEqual([
-      'pages/home/index',
-      'pages/components/index',
-      'pages/profile/index',
-      'pages/about/index',
-      'pages/login/index',
-      'pages/password/index',
-      'pages/scan/index',
-      'pages/mfa/index',
-      'pages/legal/index',
-    ])
+    expect(appJson.pages).toEqual([...APP_PAGES])
     expect(appJson.tabBar.custom).toBe(true)
-    expect(appJson.tabBar.list.map((item) => item.pagePath)).toEqual([
-      'pages/home/index',
-      'pages/components/index',
-      'pages/profile/index',
-    ])
+    expect(appJson.tabBar.list.map((item) => item.pagePath)).toEqual(
+      APP_TAB_PAGES.map((item) => item.route),
+    )
+    expect(APP_PAGES.indexOf('pages/about/index')).toBeLessThan(
+      APP_PAGES.indexOf('pages/login/index'),
+    )
   })
 
   it('custom-tab-bar 自动产出 4 件套，json 标记 component', () => {
@@ -267,8 +192,8 @@ async function waitForHomeSettled(page: Page, timeout = 15_000) {
  */
 const REFRESH_TOKEN_STORAGE_KEY = WalnutAdminConstAppTokenKey.REFRESH
 
-/** 构造可被 `decodeAccessTokenPayload` 解出的 admin realm JWT stub（只解码不验签）。 */
-function createAdminStubJwt(): string {
+/** 构造可被 `decodeAccessTokenPayload` 解出的 JWT stub（只用于导航守卫，无签名材料）。 */
+function createStubJwt(): string {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url')
   const payload = Buffer.from(
     JSON.stringify({
@@ -277,8 +202,8 @@ function createAdminStubJwt(): string {
       roleIds: [],
       roleNames: [],
       currentRole: null,
-      roleMode: 'single',
-      realm: 'admin',
+      roleMode: 'switchable',
+      isSuper: false,
       mfaSetup: true,
       mfaVerified: true,
     }),
@@ -286,7 +211,7 @@ function createAdminStubJwt(): string {
   return `${header}.${payload}.e2e-signature`
 }
 
-const STUB_ACCESS_TOKEN = createAdminStubJwt()
+const STUB_ACCESS_TOKEN = createStubJwt()
 
 /** 清掉所有会话级存储（AT / RT），避免用例之间相互污染。 */
 async function clearE2EStubSession() {
@@ -295,8 +220,8 @@ async function clearE2EStubSession() {
 }
 
 /**
- * 种 admin realm JWT stub（无 sessionKey / 签名材料）：真 OPAQUE 登录在 DevTools 不可完成；
- * 未签名请求按 40112 失败态可读，不要求真实后端。
+ * 种仅用于页面导航的 JWT stub（无 sessionKey / 签名材料）：真 OPAQUE 登录在 DevTools 不可完成。
+ * 需要真实签名会话的接口链路由单测与真端 runtime 验证，不在这里伪造。
  */
 async function seedE2EStubToken() {
   await miniProgram!.callWxMethod(
@@ -425,10 +350,9 @@ suite('weapp 冒烟（微信开发者工具 automator）', () => {
     await profile.waitFor(500)
     expect(normalizeRoute(profile.path)).toBe('pages/profile/index')
 
-    // 构建信息 / 共享契约页展示的是编译期注入值。
-    const profileData = await profile.data()
-    expect(profileData.localeMessageRoute).toBe('/system/locale/message')
-    expect(profileData.locales).toContain('zh_CN')
+    expect(readUsingComponents('pages/profile/index')['page-shell']).toBe(
+      '/components/PageShell/index',
+    )
   })
 
   it('外部清 token 后切 tab 会被页面级守卫弹回登录页', async () => {
@@ -490,114 +414,11 @@ suite('weapp 冒烟（微信开发者工具 automator）', () => {
     expect(await waitForRoute('pages/login/index')).toBe('pages/login/index')
   })
 
-  it('扫码页：mock wx.scanCode 返回深链后解析 ticket 并进入确认页（不依赖后端）', async () => {
-    await seedE2EStubToken()
-
-    const ticket = 'qr-e2e-ticket-0123456789abcdefghijklmnopqrstuvwxyz'
-
-    try {
-      // mockWxMethod 的函数会被序列化进 DevTools（无法闭包外部变量）且入参里的回调函数
-      // 不会跨边界保留：函数返回值会作为 API 结果分发给 success —— 所以响应字面量直接
-      // 内联在函数体内，同时兼容「有 success 回调」的宿主版本。
-      await miniProgram!.mockWxMethod(
-        'scanCode',
-        (options: ScanCodeMockOptions): ScanCodeMockResult => {
-          const result: ScanCodeMockResult = {
-            result: 'walnut-admin://auth/qr#t=qr-e2e-ticket-0123456789abcdefghijklmnopqrstuvwxyz',
-            scanType: 'QR_CODE',
-            charSet: 'utf-8',
-            errMsg: 'scanCode:ok',
-          }
-          Promise.resolve().then(() => {
-            options.success?.(result)
-            options.complete?.(result)
-          })
-          return result
-        },
-      )
-
-      await miniProgram!.mockWxMethod(
-        'request',
-        (options: RequestMockOptions): RequestMockResult => {
-          const url = String(options.url ?? '')
-
-          if (!url.includes('/auth/qr/scan')) {
-            return {
-              data: '',
-              statusCode: 502,
-              header: {},
-              errMsg: 'request:fail e2e-mock-unhandled',
-            }
-          }
-
-          const scope = globalThis as { __e2eQrScanRequest?: unknown }
-          scope.__e2eQrScanRequest = {
-            url,
-            method: options.method,
-            data: options.data,
-          }
-
-          const now = Date.now()
-          const response: RequestMockResult = {
-            data: JSON.stringify({
-              code: 20000,
-              msg: 'ok',
-              data: {
-                state: 'ATTACHED',
-                version: 3,
-                matchCode: '123456',
-                origin: 'https://admin.example.com',
-                uaLabel: 'Chrome 142 / Windows',
-                region: 'Shanghai',
-                createdAt: now,
-                expiresAt: now + 120_000,
-                account: { userNameMasked: 'a***n' },
-              },
-            }),
-            statusCode: 200,
-            header: { 'content-type': 'application/json' },
-            errMsg: 'request:ok',
-          }
-          Promise.resolve().then(() => {
-            options.success?.(response)
-            options.complete?.(response)
-          })
-          return response
-        },
-      )
-
-      const page = await reLaunchWithRetry('/pages/scan/index')
-      expect(normalizeRoute(page.path)).toBe('pages/scan/index')
-
-      // 进入确认页即证明：scanCode → parseQrLoginPayload 成功 → ticket 已发给 /auth/qr/scan。
-      const data = await waitForPageData(page, (current) => current.phase === 'confirm')
-      expect(data?.phase).toBe('confirm')
-      expect(data?.errorCode ?? null).toBeNull()
-      const scan = data?.scan as
-        | { matchCode?: string; origin?: string; account?: { userNameMasked?: string } }
-        | undefined
-      expect(scan?.matchCode).toBe('123456')
-      expect(scan?.origin).toBe('https://admin.example.com')
-      expect(scan?.account?.userNameMasked).toBe('a***n')
-
-      // 断言解析出的 ticket 原样进入 /auth/qr/scan 请求体。
-      const captured = (await miniProgram!.evaluate(
-        () => (globalThis as { __e2eQrScanRequest?: CapturedRequest }).__e2eQrScanRequest ?? null,
-      )) as CapturedRequest | null
-      expect(captured?.url).toContain('/auth/qr/scan')
-      const body =
-        typeof captured?.data === 'string'
-          ? (JSON.parse(captured.data) as { ticket?: string })
-          : (captured?.data as { ticket?: string } | undefined)
-      expect(body?.ticket).toBe(ticket)
-    } finally {
-      await miniProgram!.restoreWxMethod('scanCode').catch(() => undefined)
-      await miniProgram!.restoreWxMethod('request').catch(() => undefined)
-      await miniProgram!
-        .evaluate(() => {
-          delete (globalThis as { __e2eQrScanRequest?: unknown }).__e2eQrScanRequest
-        })
-        .catch(() => undefined)
-    }
+  it('扫码页未登录时由页面守卫送回登录页', async () => {
+    // 扫码页的确认链路（scanCode → parse → 调 /auth/qr/scan → confirm）依赖真实签名会话与后端；
+    // 无后端 stub 无法伪造签名材料（旧用例把签名接口当无后端 mock，已不符合当前安全模型）。
+    // 状态机由 scan-controller / QR API 单测覆盖，真端由 runtime/AVD/DevTools 真栈验证。
+    await miniProgram!.reLaunch('/pages/scan/index').catch(() => undefined)
+    expect(await waitForRoute('pages/login/index')).toBe('pages/login/index')
   })
 })

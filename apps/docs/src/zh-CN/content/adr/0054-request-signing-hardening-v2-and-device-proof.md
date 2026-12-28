@@ -4,7 +4,7 @@
 > **完全取代（2026-12-22 审计复核；v3-only 已随 v0.4.0 发布）**：本 ADR 的 `Status` 为 `Superseded by ADR-0055` —— **v2 请求签协议、v2 / v1 双读与 `SIGN_V2_MODE` 回滚档位、响应签模式开关与 `resp-v2` 信封**均已由 [ADR 0055](./0055-session-p256-v3-request-signing.md) 的 v3-only 取代（请求签只认 `X-Sign-Version: 3` + `sk1-` / `pk1-`；响应签唯一 `resp-v3`；无版本模式 / 回退；40129 reserved、不 emit）。下文 Decision 1 / 4 / 7 的 v2 协议与开关、Implementation Progress 的 Round7/8 读数均为**当时决策 / 时点记录**，不再代表现行。
 > **不因 Superseded 失效的边界**：Decision 2「不做白盒 / 不夸大防逆向」、Decision 3 的 PoP / R2-B 设备证明分层（设备身份 SDK 见 [ADR 0056](./0056-device-identity-sdk.md)；`aesKey` 现只服务响应签 `kResp` / `kRespDevice`）、Decision 5 的安全边界与不承诺、Decision 8 的开源自托管 / R1b 边界继续有效；响应签现为 `resp-v3` 但仍 HMAC（`kResp`）。
 > **现行事实入口**：实现进度与验证边界以 [签名与加密体系](../shared/sign.md) 为准；[V3 / pre-auth 验证快照](../reports/round12-v3-validation.md) 是已被 v3-only 取代的时点读数。
-> **后续取代（2026-12-21，Round14 收口）**：本 ADR 的 **v2 请求签、v2 / v1 双读与回滚档位、响应签模式开关与 `resp-v2` 信封均已删除**。现行：请求签 v3-only（`X-Sign-Version` 只接受 `3`；已认证 `sk1-` / 未登录与 MFA-pending 的 admin·desktop `pk1-`；无 `SIGN_V3_MODE` 等模式 / 回退；40129 reserved、不 emit）；响应签 v3-only（`resp-v3`；无 `RESPONSE_SIGN_ENABLED` / 模式开关；`auth.response-sign.runtime` 1.5.0 只剩 `errorShell` / `anonymous` / `signFree` / `extraPaths`）。当前以 [签名与加密体系](../shared/sign.md) 与 [ADR 0055](./0055-session-p256-v3-request-signing.md) 顶部注记为准；下文 `SIGN_V2_MODE` / `SIGN_V3_MODE` / `resp-v2` / 开关默认值均为当时决策。
+> **后续取代（2026-12-21，Round14 收口）**：本 ADR 的 **v2 请求签、v2 / v1 双读与回滚档位、响应签模式开关与 `resp-v2` 信封均已删除**。现行：请求签 v3-only（`X-Sign-Version` 只接受 `3`；已认证 `sk1-` / 未登录与 MFA-pending 的 admin·desktop `pk1-`；无 `SIGN_V3_MODE` 等模式 / 回退；40129 reserved、不 emit）；响应签 v3-only（`resp-v3`；无 `RESPONSE_SIGN_ENABLED` / 模式开关）；响应签的路径白名单与 `auth.response-sign.runtime` 策略族已由 [ADR 0061](./0061-response-signing-default-coverage.md) 取代（默认全覆盖，SignFree 请求不再发 `sk1`）。当前以 [签名与加密体系](../shared/sign.md) 与 [ADR 0055](./0055-session-p256-v3-request-signing.md) 顶部注记为准；下文 `SIGN_V2_MODE` / `SIGN_V3_MODE` / `resp-v2` / 开关默认值均为当时决策。
 
 **Date:** 2026-12-19
 **Status:** Superseded by ADR-0055
@@ -33,7 +33,7 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 还能优化什么、做复杂版什么路线、80% 简化版就 OK」：
 
 - **`P2-5` body 扁平碰撞**仍只记录不改 wire（`a.b` vs 嵌套、`a[0]` vs 数组、`__proto__` 等）；这是 canonical 歧义，不是「加个 HMAC 算法」能解决的。
-- **无版本协商 / 无 epoch 分域 / 无响应签名**：浏览器协议没有版本头；请求与响应不共享密钥分域；响应完整性完全依赖 TLS。
+- **无版本协商 / 无 epoch 按端 / 无响应签名**：浏览器协议没有版本头；请求与响应不共享密钥按端；响应完整性完全依赖 TLS。
 - **`SIGN_TICKET` 是长期设备 cookie**：不是一次性 challenge；高风险操作缺少「服务端发起、内容绑定、一次消费」的凭证。
 - **敏感操作是 15 分钟设备级授权、可重放**：`sensitive_op:<userId>:<deviceId>:<level>` 验证后重放原请求，无 action / resource / bodyHash 绑定；
   Risk 分只驱动 CAP，未按路由 / 动作形成挑战阶梯（大厂调研 G5 / G6）。
@@ -61,12 +61,12 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
    并新增 `ticketId`（`X-Sign-Ticket` 原值）。canonical 字段顺序：METHOD,path,query,content-type,bodySha256Hex,timestamp,nonce,kid,ticketId,ua。
 2. **显式版本 + 信封**：`X-Sign-Version: 2`，缺省 = v1；`X-Sign: v2.<kid>.<hmac>`（kid = epoch；沿用 v1 信封思路）；服务端按版本显式分派、
    校验版本头与信封前缀一致、未知版本 fail-closed、**不静默降级**；双读观察窗口 + 指标 + 回滚开关。
-3. **per-session / per-epoch / per-purpose HKDF 分域**：`kReq` / `kResp` 由 `sessionKey` hash + `aesKey` + epoch 派生；
+3. **per-session / per-epoch / per-purpose HKDF 按端**：`kReq` / `kResp` 由 `sessionKey` hash + `aesKey` + epoch 派生；
    `kid = e<epoch>`；不新增持久密钥、不新增 DB 状态；`exportKey`（客户端加密根，非签名根）不参与签名派生。
 4. **高风险操作一次性 ticket（替代敏感操作 15 分钟重放）**：**最终实现没有**通用 `POST /security/sign/ticket` ——
    由 40119 下发的 `challengeId`（120s）→ `POST /security/sensitive/verify { level, operationType, method, credential, challengeId }` 签发
    `st_<exp>_<43 base64url>`（**45s**，`{ ticket, expiresAt }`）；Redis 只存 `sha256(ticket)` + 300s `USED` 墓碑；Lua 原子 `GET→DEL→SET USED` 消费；
-   绑定 `userId / deviceId / sid / realm / action(METHOD+route) / resourceHash(params+query) / bodyHash(稳定 JSON) / level / operationType`；
+   绑定 `userId / deviceId / sid / action(METHOD+route) / resourceHash(params+query) / bodyHash(稳定 JSON) / level / operationType`；
    目标请求带 `X-Sign-Ticket` 重放一次（`ticketId` 进 v2 canonical）、**消费即焚**。旧 `sensitive_op:<userId>:<deviceId>:<level>` **直接下线**
    （不读写、遗留键不放行，无回滚开关）；不做每请求全量 ticket；不复用通用 `POST /security/sign/ticket`。CAP / Risk 判定摘要**未**写入 ticket（P1 候选）。
 5. **成功 JSON 响应签名**：`X-Response-Sign: v2.<kid>.<hmac>`，签名输入绑定本次 `requestNonce`、HTTP status 与响应体 hash；
@@ -180,7 +180,7 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
   「开源自托管优先」：先用足现有自托管 Cap + Risk + 限流；有真实滥用再做、按层选一个、只 observe → 小流量 enforce、保留回滚与数据主权
   （关闭 CrowdSec 社区 / Central 上报）；自托管≠零成本，仍需运维 / 误杀 / 合规评估。详见长期路线计划 §4 与
   [开源自托管反滥用调研](/content/shared/sign)。
-- **R1b 权限**：Round6 已落地「同一 controller 跨 realm、app realm 默认拒绝、可显式授予」；app realm 是否授予 `app:shared:ali:sts` / `app:shared:vendor:keys`、
+- **R1b 权限**：Round6 已落地「同一 controller 跨 旧账号隔离维度、app 旧账号隔离维度 默认拒绝、可显式授予」；app 旧账号隔离维度 是否授予 `app:shared:ali:sts` / `app:shared:vendor:keys`、
   Ali STS app 权限范围（F-12）、旧库 `db:seed:pg` 重播、native 加密响应消费**留待用户拍板**，本轮不改权限 / seed / DB；
   建议维持默认拒绝（明确用例再最小化开放）。详见长期路线计划 §5 与 [授权文档](../backend/permissions/authorization.md)。
 
@@ -212,7 +212,7 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 
 **正面**
 
-- 给出可执行的 80% 路线：小投入先解决 canonical 歧义、版本治理、密钥分域、高风险 challenge + CAP/Risk 绑定、响应完整性与端点保护清单，再按拍板扩展。
+- 给出可执行的 80% 路线：小投入先解决 canonical 歧义、版本治理、密钥按端、高风险 challenge + CAP/Risk 绑定、响应完整性与端点保护清单，再按拍板扩展。
 - 明确不做白盒 / 指纹身份 / 全量加密，避免把预算投向低 ROI 的逆向对抗；安全边界与用户预期一致。
 - 与现有 v1 / 四 SDK / request 层 / 现有 guard 链兼容：v2 主要新增 canonical、verifier、派生与可选 header；
   无 DB 迁移、无 SDK 包拆分、不破坏 0026 / 0053 已落地结论。
@@ -228,7 +228,7 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 **中性 / 进行中**
 
 - **Round7 已落地（2026-12-20，ADR → `Accepted`）**：用户拍板 P0 全量 + R2-B；Sign v2、一次性 step-up ticket、响应签名、R2-B、旧签名退役已合入。
-  - **正面的实际兑现**：canonical v2 + wire body SHA-256 修掉 `P2-5`；默认 `dual` + 高敏 required 清单 + `off/observe/required` 提供双读与回滚；`kReq` / `kResp` / `ticket` 分域；一次性 ticket 替代 15 分钟设备级授权并可原子消费；白名单响应签名 + 客户端 fail-closed；R2-B 关闭「持签名 cookie 即可 force 换钥」缺口并给丢钥出口。
+  - **正面的实际兑现**：canonical v2 + wire body SHA-256 修掉 `P2-5`；默认 `dual` + 高敏 required 清单 + `off/observe/required` 提供双读与回滚；`kReq` / `kResp` / `ticket` 按端；一次性 ticket 替代 15 分钟设备级授权并可原子消费；白名单响应签名 + 客户端 fail-closed；R2-B 关闭「持签名 cookie 即可 force 换钥」缺口并给丢钥出口。
   - **新增的代价 / 未做**：v1 仍双读（sunset 未做）；签名请求只支持 JSON（multipart / 二进制明确拒绝）；响应签名不含 method/path、不签 sign-free / 错误壳；ticket 不绑定 CAP / Risk 判定摘要；无 metrics / Policy Center 配置面；`auth-admin-native` 3 条 base 语义漂移未清。
 - **P1 / P2 仍未实施**：per-session 非对称、DPoP（Round8 决策：A 暂不立项；B′ 条件触发）、RFC 9421 / RFC 9530（Round8 决策：A 暂不立项；Profile 18–37 人日、条件触发）、mTLS、开源自托管反滥用、R1b 权限（默认拒绝 / 待拍板）。
 - **Round8 收尾（2026-12-20）**：`SIGN_V2_MODE` 默认改 **`required`**（v1 sunset；`dual` / `observe` / `off` 仅显式回滚 / 兼容测试），v1 解析保留用于回滚；**SEC-5**：nonce 改为验签通过后才 `SET NX EX` 记录（无效签名不写 nonce；并发同 nonce 仍一过）、`POST /security/sign/challenge` 20 次 / 60s / IP 限流（42900）；**OTP-only 改密**：仅 `change-password/finish` 声明 `reauthOperation`，且**仅当账号无任何可用 step-up 方式（`getUserAvailableMethods(...).length === 0`）时**有效一次性 reauth ticket 才等价 `X-Sign-Ticket`（有 email / phone / TOTP 仍 40119）；**sign / 响应签名指标**。仍余：设备 key 绑定、`riskRef`、错误壳响应签、批量 ticket、WebAuthn step-up、请求幂等、完整风险阶梯、SignGuard 拆分、R2-B reset UI、旧 APK 最终 HEAD、miniapp 自动 reset E2E、响应签名 Policy Center 配置面。DPoP / RFC 9421 **A 暂不立项、条件触发**。
@@ -249,7 +249,7 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
   - 门禁与报告：见 gitignored `verification-artifacts/2026-12-19-round6/reports/signing-plan.md`。
 - **2026-12-19 · Round6 文档收口追记（HEAD `fa6d86a3`；仅文档，不改业务代码）**：
   - `pnpm prepush` **40/40（202.9s）**；`pnpm test` **40/40**；`openapi:check` / `auth:manifest` / `format:check` / `lint` / `types:check` / `build` 通过（详见 prepush log 与 [Round6 实现摘要](/content/shared/sign)）。
-  - 最终文档对齐：`exportKey` 客户端口径（`sessionDataKey` / `sessionExportKey` 移除、`sessionKey` 签名根不变）已同步到本 ADR 与计划；`R1b`（`/auth/keys` 权限门 `app:shared:vendor:keys`、shared `RequireRealm(admin, app)`）、`R4`（锁屏 strict 信封）、`error P2`、native RSA / storage / auth P2 摘要见 [Round6 实现摘要](/content/shared/sign)。该时点「仍为 Proposed」的表述已由头部 `Status: Accepted` 与下方 Round7 / Round12 追记取代。
+  - 最终文档对齐：`exportKey` 客户端口径（`sessionDataKey` / `sessionExportKey` 移除、`sessionKey` 签名根不变）已同步到本 ADR 与计划；`R1b`（`/auth/keys` 权限门 `app:shared:vendor:keys`、shared `RequireAccess()`）、`R4`（锁屏 strict 信封）、`error P2`、native RSA / storage / auth P2 摘要见 [Round6 实现摘要](/content/shared/sign)。该时点「仍为 Proposed」的表述已由头部 `Status: Accepted` 与下方 Round7 / Round12 追记取代。
 - **2026-12-20 · Round7 P1/P2 与标准路线文档（仅文档，不改业务代码）**：
   - 新增 [四端 SDK 架构与 Sign v2 数据流](/content/shared/sign)（Mermaid 架构 + 签名材料 + Sign v2 / ticket / 响应签时序）、
     [P1/P2 与长期路线](/content/shared/sign)、[DPoP 调研](/content/shared/sign) · [DPoP 计划](/content/shared/sign)（Round8 决策：A 暂不立项；B′ 条件触发）、
@@ -266,7 +266,7 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
     双因子 + 匿名单因子；`kid=e<epoch>` 12h；past 120s / future 60s（越窗 40113）；nonce `SECURITY:SIGN:NONCE:V2:<kid>:<nonce>` TTL 240s；
     Round7 时点 `SIGN_V2_MODE` 默认 `dual` + 高敏清单（Round8 起默认 `required`，见下）；四端全部签名请求发 v2；`req.walnutSignV2`。
   - **一次性 step-up ticket**：40119（`challengeId` 120s / `reason`）→ `POST /security/sensitive/verify` → 45s `st_…` → `X-Sign-Ticket` 重放一次 →
-    Lua 原子消费 + 300s USED 墓碑；绑定 user/device/sid/realm/action/resourceHash/bodyHash/level/operationType；覆盖敏感 / 身份 / MFA 变更 / 改密 finish / auth-policy / policy-center 写 / 系统设备 / monitor 等；
+    Lua 原子消费 + 300s USED 墓碑；绑定 user/device/sid/action/resourceHash/bodyHash/level/operationType；覆盖敏感 / 身份 / MFA 变更 / 改密 finish / auth-policy / policy-center 写 / 系统设备 / monitor 等；
     **旧 15 分钟 `sensitive_op:*` 下线**（不读不写、遗留键不放行）。无通用 `/security/sign/ticket`。
   - **响应签名**：`X-Response-Sign: v2.<kid>.<hmac>`，`resp-v2` + nonce + status + bodyHash；共享 `RESPONSE_SIGN_WHITELIST`；只签 v2 dual-factor 成功 JSON；
     `Cache-Control: no-store` + CORS expose；客户端 fail-closed `40099 / response-signature`（不 refresh / 不清态 / 不重试）；真实 API 5/5。

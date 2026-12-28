@@ -57,7 +57,6 @@ export interface JunctionAuditRow {
   userId: string
   userName: string | null
   userStatus: boolean | null
-  userRealm: string | null
   roleId: string
   roleName: string | null
   roleStatus: boolean | null
@@ -125,12 +124,11 @@ export async function main(): Promise<void> {
       user_id: string
       user_name: string | null
       user_status: boolean | null
-      user_realm: string | null
       role_id: string
       role_name: string | null
       role_status: boolean | null
     }>(
-      `SELECT u.id AS user_id, u.user_name, u.status AS user_status, u.realm AS user_realm,
+      `SELECT u.id AS user_id, u.user_name, u.status AS user_status,
               r.id AS role_id, r.role_name, r.status AS role_status
        FROM sys_user_role ur
        JOIN sys_user u ON u.id = ur.user_id
@@ -142,7 +140,6 @@ export async function main(): Promise<void> {
       userId: row.user_id,
       userName: row.user_name,
       userStatus: row.user_status,
-      userRealm: row.user_realm,
       roleId: row.role_id,
       roleName: row.role_name,
       roleStatus: row.role_status,

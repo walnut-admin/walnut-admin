@@ -130,7 +130,7 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
     const userName = `mini-opaque-${SEED}-${suffix}`
     const email = `mini-opaque-${SEED}-${suffix}@example.com`
     const phone = `139${String(Math.floor(Math.random() * 1_000_000_00)).padStart(8, '0')}`
-    const user = await userShared.createForAuthUser({ userName }, api.pgDataSource.manager, 'app')
+    const user = await userShared.createForAuthUser({ userName }, api.pgDataSource.manager)
     createdUserIds.push(user.id)
 
     await identityShared.createIdentity(user.id, 'emailAddress', 'login', email)
@@ -380,7 +380,6 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
       expect(data.clientType).toBe(ClientType.MINIAPP)
       expect(typeof data.refreshToken).toBe('string')
       const claims = decodeJwt(data.accessToken)
-      expect(claims.realm).toBe('app')
       expect(claims.ct).toBe(ClientType.MINIAPP)
     }
 
@@ -391,7 +390,7 @@ describe('小程序 WXWebAssembly 认证闭环（cap-wx CAP + OPAQUE）', () => 
       capToken,
     )
     expect(adminData.clientType).toBe(ClientType.MINIAPP)
-    expect(decodeJwt(adminData.accessToken).realm).toBe('admin')
+    expect(decodeJwt(adminData.accessToken).ct).toBe(ClientType.MINIAPP)
   })
 
   it('post-auth CAP header fallback + OPAQUE 自服务状态对 miniapp 开放（签名请求）', async () => {

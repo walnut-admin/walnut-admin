@@ -986,7 +986,7 @@ describe('B7c auth login chain (on real PG)', () => {
 
       const { sessionId } = await app
         .get(AuthSessionService)
-        .createAuthSession(userId, deviceId, undefined, { realm: 'admin', clientType: 'admin-web' })
+        .createAuthSession(userId, deviceId, undefined, { clientType: 'admin-web' })
       const jti = await refreshShared.generateRefreshToken(
         userId,
         deviceId,
@@ -1066,7 +1066,7 @@ describe('B7c auth login chain (on real PG)', () => {
       await seedDevice(deviceId)
       const { sessionId } = await app
         .get(AuthSessionService)
-        .createAuthSession(userId, deviceId, undefined, { realm: 'admin', clientType: 'admin-web' })
+        .createAuthSession(userId, deviceId, undefined, { clientType: 'admin-web' })
       const jti = await refreshShared.generateRefreshToken(
         userId,
         deviceId,
@@ -1167,7 +1167,6 @@ describe('B7c auth login chain (on real PG)', () => {
         userId,
         deviceId,
         sid: 'sid-sens-1',
-        realm: 'admin',
         action: 'POST /api/v1/test/sensitive-ticket',
         resourceHash: 'a'.repeat(64),
         bodyHash: 'b'.repeat(64),

@@ -1,7 +1,7 @@
 /**
  * guard / decorator / interceptor 装配层 barrel。三个目录按「请求管线默认件」的同一内聚标准收在这里，不再拆小 lib：
  * - `guards/`：18 个 guard（env / functional / throttler / visitor / roles / permission /
- * authorization / auth / device / lock / mfa / capability / risk / realm / sensitive / security / ip / sign）；
+ * authorization / auth / device / lock / mfa / capability / risk / admission / sensitive / security / ip / sign）；
  * - `decorators/`：cookie / user / crypto / response / cache / dataScope / functional /
  * hasPermission / hasRole / dynamicAuthorization / log.auth / auth（准入元数据）；
  * - `interceptors/`：ALS / success / loose / encrypt / decrypt。
@@ -29,6 +29,7 @@ export * from './decorators/response.decorator'
 
 export * from './decorators/user.decorator'
 
+export * from './guards/admission.guard'
 export * from './guards/auth.guard'
 export * from './guards/authorization.guard'
 // cap.guard.ts 的**类**走子路径 '@walnut-server/guards/guards/cap.guard'（只有组合根引它），
@@ -43,7 +44,6 @@ export * from './guards/lock.guard'
 export * from './guards/mfa-pending'
 export * from './guards/mfa.guard'
 export * from './guards/permission.guard'
-export * from './guards/realm.guard'
 export * from './guards/risk.guard'
 export * from './guards/risk.sensitivity'
 export * from './guards/roles.guard'

@@ -57,8 +57,18 @@ export class SysRoleSharedService {
     const uniMenus = uniqBy(allMenus, 'id')
 
     return {
-      // `sys_role.role_name` 允许自定义角色：内置角色用 `Role` 常量比较，其余是任意 string
+      // `sys_role.role_name` 全局唯一但允许自定义角色：内置角色用 `Role` 常量比较，其余是任意 string
       roleNames: roles.map((i) => i.roleName),
+      // 授权语义只看显式角色属性，不按角色名短路（super / 只读 / MFA 义务）
+      roles: roles.map((i) => ({
+        roleId: i.id,
+        roleName: i.roleName,
+        isSuper: i.isSuper === true,
+        isReadOnly: i.isReadOnly === true,
+        requireMfa: i.requireMfa === true,
+        isProtected: i.isProtected === true,
+        menus: i.menusList,
+      })),
       menus: uniMenus,
     }
   }

@@ -118,8 +118,10 @@ export const ADMIN_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
 /**
  * admin 端点策略覆盖（合并默认表）：
  * - refresh / signout：会话生命周期；不自动 refresh/sign 重放/heal、静默（外层 catch 收口；revoke 传输带 endSession:'none'）。
- *   signout 另加 `sign:'none'`（服务端 SignFree + 登出前已 revoke/清 sk1；原因见 SIGNOUT 规则 / J6）。
- * - SignFree 握手/引导族（device/initial、sign challenge/initial/aes-key/reset、rsa public-key）：`sign:'none'`。
+ *   两者均显式 `sign:'none'`：refresh 无会话签名上下文（避免按 sk1 对成功信封验签）；signout
+ *   在登出前已 revoke/清 sk1（原因见 SIGNOUT 规则 / J6）。
+ * - SignFree 握手/引导族（device/initial、sign challenge/initial/aes-key/reset、rsa public-key、
+ *   口令强度检查）：`sign:'none'`。
  * - aes-key：可刷新（40101）、不自动 sign 重放；端点非静默，但 `signAesKeyAPI` 请求级 `heal.crypto:false + notify:'none'`
  *   （F6：40012 归 `getSignAesKey` 重登记后重取，自愈成功不残留 toast）；签名由 SignFree 规则给定 none。
  */
@@ -139,6 +141,10 @@ export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
     SecurityRoutes.SIGN_AES_KEY,
     SecurityRoutes.SIGN_RESET,
     SecurityRoutes.RSA_PUBLIC_KEY,
+    // 口令强度 k-anonymity：服务端 SignFree，但已登录改密时仍会被调用。若按会话 sk1 签名，
+    // 服务端 SignFree 不验会话签、回落设备层 kRespDevice，客户端却按 sk1 验签 → 40099；
+    // 弱口令检查 caller fail-open，仍会误弹「响应完整性校验失败」。显式不签让响应走设备层。
+    AuthRoutes.PASSWORD_STRENGTH_CHECK,
   ].map((path): EndpointRule => ({
     path,
     policy: { sign: 'none' },
@@ -146,6 +152,8 @@ export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
   {
     path: AuthRoutes.REFRESH,
     policy: {
+      // 刷新请求没有可用的会话签名上下文（SignFree）；响应由 shared response-sign 按无 sk 规则校验。
+      sign: 'none',
       refresh: 'none',
       signRetry: 'none',
       duplicateAuthHeal: 'none',

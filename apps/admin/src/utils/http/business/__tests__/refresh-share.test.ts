@@ -26,7 +26,6 @@ function at(sid: string, jti: string): string {
   return makeJwt({
     ct: CLIENT,
     userName: 'admin',
-    realm: 'admin',
     userId: 'u1',
     sid,
     jti,

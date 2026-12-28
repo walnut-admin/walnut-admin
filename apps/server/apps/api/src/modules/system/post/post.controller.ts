@@ -8,7 +8,7 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 
 import {
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
@@ -24,7 +24,7 @@ import {
   SysPostDTOUpdateResponse,
   SysPostService,
 } from '@walnut-server/system'
-import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const {
@@ -43,7 +43,7 @@ const {
 /** 岗位 controller —— 平表标准 CRUD（无树端点） */
 @Controller(SystemRoutes.POST)
 @ApiTags('system/post')
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 export class SysPostController {
   constructor(private readonly postService: SysPostService) {}
 

@@ -3,7 +3,7 @@
 > **2026-12-12 方向变更（优先于全文）**：所有者已拍板**不再依赖微信外部登录**。本文的
 > 「微信快捷登录 / 手机号快速验证」链路**已取消**，不再作为登录方案；小程序改为
 > 账号密码 + 手机/邮箱 OTP（B2–B4 已落地，见
-> [App realm 登录计划](../plans/auth-app-realm-otp-plan.md)）。基础 openid 能力保留，默认关闭。
+> [App 登录计划](../plans/auth-app-otp-login-plan.md)）。基础 openid 能力保留，默认关闭。
 > 本文仅保留为历史调研与微信后台配置记录。
 
 > **状态：调研 · 2026-12-11 检索（as-of 快照，不随代码维护）**
@@ -13,7 +13,7 @@
 > 本篇在参考来源里逐条记录；微信文档更新频繁，落地前请按链接重核。
 >
 > **范围**：小程序侧「快捷登录」的当前推荐链路、手机号/OpenID/UnionID 的凭证边界、后台配置、
-> 安全合规、与本仓 `clientType/realm/RT/40121-40124` 的映射建议。OPAQUE 在微信运行时的可行性、
+> 安全合规、与本仓 `clientType/RT/40121-40124` 的映射建议。OPAQUE 在微信运行时的可行性、
 > WXWebAssembly、签名链移植等问题已在同目录
 > [miniapp-login-research.md](./miniapp-login-research.md) 讨论，本篇不重复；只在该文结论影响
 > 登录链路时引用一句。
@@ -65,7 +65,7 @@
 ### 1.1 推荐链路（一句话）
 
 **启动时 `wx.login` 静默换 OpenID 做绑定识别；首次或绑定失效时，用
-`<button open-type="getPhoneNumber">` 的 `code` 在服务端换手机号，手机号作为 app realm 账号主凭证
+`<button open-type="getPhoneNumber">` 的 `code` 在服务端换手机号，手机号作为 app 旧账号隔离维度 账号主凭证
 完成建号/登录；服务端用 `clientType=miniapp` 签发 AT+RT（RT 走 body/header）；头像昵称只在资料页用
 `chooseAvatar` + `input type="nickname"` 补充，`wx.getUserProfile` 不再使用。**
 
@@ -116,7 +116,7 @@
                                      { code: phoneCode, openid? }
                                                                       ────────►
                                   6. ◄──── phone_info
-                                  7. 按手机号找/建 app realm 用户
+                                  7. 按手机号找/建 app 旧账号隔离维度 用户
                                      绑定 openid（冲突则拒绝）
                                      签发 AT + RT(jti) + clientType
    ◄──── AuthSuccessDTO
@@ -318,15 +318,15 @@ POST https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=ACCE
 
 ### 3.1 各凭证能做什么
 
-| 凭证            | 来源                                                     | 能证明                                             | 在本仓的角色                                                   | 不能做什么                                                  |
-| --------------- | -------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------- |
-| 手机号          | `getPhoneNumber` / `getRealtimePhoneNumber` 的 code 换取 | 用户当前控制该微信绑定手机号（快速验证不保证实时） | **app realm 账号主凭证**；`sys_user_identity` 的 `phoneNumber` | 不能证明是本人（手机号可能被回收/转手）；不能单独当实时验证 |
-| OpenID          | `wx.login` → `code2Session`                              | 这个微信在这个 AppID 下的稳定标识                  | **绑定键**：把微信账号绑到手机号用户                           | 不能跨小程序；不能当密码；不能单独建号                      |
-| UnionID         | `code2Session`（小程序已绑定开放平台时）                 | 同一个微信开放平台账号下跨应用的稳定标识           | **跨应用绑定键**（多小程序/公众号打通时）                      | 不是全局唯一；未绑定开放平台时没有；不能单独当凭证          |
-| `session_key`   | `code2Session`                                           | 微信数据解密/签名密钥                              | 仅服务端使用；新手机号 code 流程**不需要**                     | 不能下发客户端；不能落库明文；不能长期保存                  |
-| `wx.login` code | `wx.login`                                               | 一次登录凭证                                       | 换 OpenID/UnionID                                              | 5 分钟、一次性；不能当登录态                                |
-| 手机号 code     | 手机号组件                                               | 一次手机号获取凭证                                 | 换手机号                                                       | 5 分钟、一次性；不能和 `wx.login` code 混用                 |
-| 昵称/头像       | `chooseAvatar` / `input type="nickname"`                 | 用户自述资料                                       | 展示                                                           | 不是身份，不参与登录/合并/找回                              |
+| 凭证            | 来源                                                     | 能证明                                             | 在本仓的角色                                                            | 不能做什么                                                  |
+| --------------- | -------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
+| 手机号          | `getPhoneNumber` / `getRealtimePhoneNumber` 的 code 换取 | 用户当前控制该微信绑定手机号（快速验证不保证实时） | **app 旧账号隔离维度 账号主凭证**；`sys_user_identity` 的 `phoneNumber` | 不能证明是本人（手机号可能被回收/转手）；不能单独当实时验证 |
+| OpenID          | `wx.login` → `code2Session`                              | 这个微信在这个 AppID 下的稳定标识                  | **绑定键**：把微信账号绑到手机号用户                                    | 不能跨小程序；不能当密码；不能单独建号                      |
+| UnionID         | `code2Session`（小程序已绑定开放平台时）                 | 同一个微信开放平台账号下跨应用的稳定标识           | **跨应用绑定键**（多小程序/公众号打通时）                               | 不是全局唯一；未绑定开放平台时没有；不能单独当凭证          |
+| `session_key`   | `code2Session`                                           | 微信数据解密/签名密钥                              | 仅服务端使用；新手机号 code 流程**不需要**                              | 不能下发客户端；不能落库明文；不能长期保存                  |
+| `wx.login` code | `wx.login`                                               | 一次登录凭证                                       | 换 OpenID/UnionID                                                       | 5 分钟、一次性；不能当登录态                                |
+| 手机号 code     | 手机号组件                                               | 一次手机号获取凭证                                 | 换手机号                                                                | 5 分钟、一次性；不能和 `wx.login` code 混用                 |
+| 昵称/头像       | `chooseAvatar` / `input type="nickname"`                 | 用户自述资料                                       | 展示                                                                    | 不是身份，不参与登录/合并/找回                              |
 
 ### 3.2 一个手机号多微信 / 一个微信多手机号
 
@@ -334,7 +334,7 @@ POST https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=ACCE
 `assertValueNotExists` 做「同一个 `(type, purpose, value_hash)` 不能被第二个用户占用」的检查
 （`apps/server/libs/identity/src/user_identity/shared/user_identity.shared.service.ts`）。也就是说：
 
-- **一个手机号只能对应一个 app realm 用户**（登录身份全局唯一）；
+- **一个手机号只能对应一个 app 旧账号隔离维度 用户**（登录身份全局唯一）；
 - **一个用户可以绑定多个微信 OpenID**（多对一：多个微信账号都指向同一个手机号用户）；
 - **一个微信账号可以换绑手机号**，但同一时刻微信只返回当前绑定号码；号码变了就是一次新的手机号
   验证，不能自动把旧账号「搬」过去。
@@ -349,7 +349,7 @@ POST https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=ACCE
 | 手机号不存在，OpenID 已绑定某用户         | 说明微信换了手机号，或用户在用另一个手机号登录；不要用 OpenID 直接放行，要求手机号验证后再决定「更新手机号」还是「登录旧账号」 |
 | 同一 UnionID 跨多个小程序                 | 可以识别为同一个微信主体；但仍以手机号用户为准，UnionID 只做绑定/提示                                                          |
 | 手机号被运营商回收                        | 新持有人可以通过微信手机号验证；这是主凭证模型的固有风险，靠风控/设备/敏感操作再验证降低，不能靠 OpenID 兜底                   |
-| admin 与 app 同手机号                     | **不自动合并**。`sys_user.realm` 把两个账号域分开；跨域登录会被 40121 拦截                                                     |
+| admin 与 app 同手机号                     | **不自动合并**。`旧账号隔离列` 把两个账号分开；跨端登录会被 40121 拦截                                                         |
 
 ### 3.3 `session_key` 与 code 生命周期
 
@@ -401,29 +401,29 @@ POST https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=ACCE
 
 先分清两个轴：
 
-1. **realm（账号域）**：`admin` 与 `app` 是两个账号域。小程序 `clientType=miniapp` 映射到
-   `realm=app`（`packages/platform-any/contract/src/client.ts`）。**不要用小程序登录 admin 用户**，
-   也不要把同手机号的 admin 用户自动复制成 app 用户；跨域登录在 `AUTH_REALM_ENFORCE` 开启时会
+1. **旧账号隔离维度（账号）**：`admin` 与 `app` 是两个账号。小程序 `clientType=miniapp` 映射到
+   `旧账号隔离维度=app`（`packages/platform-any/contract/src/client.ts`）。**不要用小程序登录 admin 用户**，
+   也不要把同手机号的 admin 用户自动复制成 app 用户；跨端登录在 `旧准入强制开关` 开启时会
    直接 40121。
 2. **provider（凭据）**：同一个 app 用户可以有多个登录方式，但账号合并只认「已验证的手机号完全匹配」。
 
 推荐优先级：
 
-| 优先级 | 凭据                      | 作用                                   | 说明                                                            |
-| ------ | ------------------------- | -------------------------------------- | --------------------------------------------------------------- |
-| 1      | 微信手机号（快速/实时）   | 账号主凭证                             | 平台验证过的当前绑定号码；快速不保证实时                        |
-| 1      | 短信 OTP 手机号           | 同一手机号身份的另一种证明             | 与微信手机号写入同一个 `phoneNumber` 身份；已存在则登录同一用户 |
-| 2      | OPAQUE 口令               | app realm 的辅助登录方式（若未来开放） | 不能用来「合并」手机号账号；只在已确定的用户上追加/校验         |
-| 3      | Google/GitHub/Gitee OAuth | 第三方身份                             | 不自动合并；必须再用已验证手机号确认                            |
-| 4      | OpenID / UnionID          | 绑定键                                 | 只用于找到/绑定用户，不单独签发                                 |
-| 5      | 昵称/头像                 | 资料                                   | 不参与任何账号决策                                              |
+| 优先级 | 凭据                      | 作用                                            | 说明                                                            |
+| ------ | ------------------------- | ----------------------------------------------- | --------------------------------------------------------------- |
+| 1      | 微信手机号（快速/实时）   | 账号主凭证                                      | 平台验证过的当前绑定号码；快速不保证实时                        |
+| 1      | 短信 OTP 手机号           | 同一手机号身份的另一种证明                      | 与微信手机号写入同一个 `phoneNumber` 身份；已存在则登录同一用户 |
+| 2      | OPAQUE 口令               | app 旧账号隔离维度 的辅助登录方式（若未来开放） | 不能用来「合并」手机号账号；只在已确定的用户上追加/校验         |
+| 3      | Google/GitHub/Gitee OAuth | 第三方身份                                      | 不自动合并；必须再用已验证手机号确认                            |
+| 4      | OpenID / UnionID          | 绑定键                                          | 只用于找到/绑定用户，不单独签发                                 |
+| 5      | 昵称/头像                 | 资料                                            | 不参与任何账号决策                                              |
 
 合并规则：
 
 - **只按「已验证手机号完全匹配」自动合并**；匹配不到就建新 app 用户（受注册开关/角色闸限制）。
 - **不按 OpenID/UnionID 自动合并**：OpenID 只能证明「同一个微信」，不能证明「同一个人」；
   UnionID 同理，且可能缺失。
-- **不跨 realm 合并**：admin 与 app 各自独立；如产品确需打通，另做显式的「账号关联」流程，
+- **不跨 旧账号隔离维度 合并**：admin 与 app 各自独立；如产品确需打通，另做显式的「账号关联」流程，
   不要藏在登录链路里。
 - **冲突不自动解决**：手机号与 OpenID 各自指向不同用户时，返回可识别的冲突错误，要求用户
   重新验证/人工处理；绝不静默改绑。
@@ -447,7 +447,7 @@ POST https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=ACCE
 
 | 关注点               | 现状（真实路径）                                                                                                                                                                                           | 对小程序的含义                                     |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `clientType=miniapp` | `packages/platform-any/contract/src/client.ts` 已定义 `ClientType.MINIAPP`，映射 `realm=app`，`isBrowserClientType=false`                                                                                  | 登录/刷新/登出都声明 `x-client-type: miniapp` 即可 |
+| `clientType=miniapp` | `packages/platform-any/contract/src/client.ts` 已定义 `ClientType.MINIAPP`，映射 `旧账号隔离维度=app`，`isBrowserClientType=false`                                                                         | 登录/刷新/登出都声明 `x-client-type: miniapp` 即可 |
 | RT 非 cookie 通道    | `packages/platform-any/contract/src/cookie.ts` 定义 `x-device-id`、`x-refresh-token`、`x-client-type` 和 body `refreshToken`                                                                               | 小程序没有 cookie jar，用 header/body              |
 | RT 是否回 body       | `apps/server/libs/auth/src/modules/client/client-context.ts` 的 `shouldExposeRefreshTokenInBody` 只看 **RT 行的 `client_type`**                                                                            | 声明 `miniapp` 不会让浏览器行回 body；服务端权威   |
 | 刷新                 | `apps/server/apps/api/src/modules/auth/modules/refresh/refresh.controller.ts` 支持 `X-Refresh-Token` / body，响应回新 jti + `clientType`                                                                   | 小程序直接用                                       |
@@ -572,41 +572,41 @@ POST /auth/refresh
 
 `packages/platform-any/contract/src/response-code.ts` 已定义：
 
-| 错误码 | 名称                                    | 含义                                                      | 小程序客户端动作                                          |
-| ------ | --------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------- |
-| 40121  | `UNAUTHORIZED_CLIENT_MISMATCH`          | token 的 realm/clientType 与会话记录/RT 行/端点声明不一致 | 清本地 AT/RT，按 `miniapp` 重新登录；不要重试原请求       |
-| 40122  | `UNAUTHORIZED_CLIENT_NOT_ALLOWED`       | 当前入口/端点不允许该 clientType                          | 说明调了 admin-only 端点；阻断并上报，不要重试            |
-| 40123  | `UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED` | 会话超过绝对期限（app realm 默认 30 天）                  | 清本地会话，完整重新登录                                  |
-| 40124  | `UNAUTHORIZED_RT_REUSE_DETECTED`        | 旧 RT jti 在轮换后被重放                                  | 清本地 RT，强制重新登录；服务端会撤销该设备全部会话并告警 |
+| 错误码 | 名称                                    | 含义                                                | 小程序客户端动作                                          |
+| ------ | --------------------------------------- | --------------------------------------------------- | --------------------------------------------------------- |
+| 40121  | `UNAUTHORIZED_CLIENT_MISMATCH`          | token 的 clientType 与会话记录/RT 行/端点声明不一致 | 清本地 AT/RT，按 `miniapp` 重新登录；不要重试原请求       |
+| 40122  | `UNAUTHORIZED_CLIENT_NOT_ALLOWED`       | 当前入口/端点不允许该 clientType                    | 说明调了 admin-only 端点；阻断并上报，不要重试            |
+| 40123  | `UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED` | 会话超过绝对期限（app 旧账号隔离维度 默认 30 天）   | 清本地会话，完整重新登录                                  |
+| 40124  | `UNAUTHORIZED_RT_REUSE_DETECTED`        | 旧 RT jti 在轮换后被重放                            | 清本地 RT，强制重新登录；服务端会撤销该设备全部会话并告警 |
 
 另外两个相关错误：
 
 - `40109` `UNAUTHORIZED_DUPLICATE_AUTH`：同设备已有现役会话，当前策略 `on_new_login='reject'`
   会拒绝。小程序要决定是「复用现有会话」还是把策略改成 `replace`/`allow`；不要把它当网络错误重试。
-- `40108` `UNAUTHORIZED_SIGNUP_BANNED`：新用户注册被禁；小程序首登很可能撞到本仓的 app realm
+- `40108` `UNAUTHORIZED_SIGNUP_BANNED`：新用户注册被禁；小程序首登很可能撞到本仓的 app 旧账号隔离维度
   闸（见 §5.5）。
 
-### 5.5 需要补的 P0：app realm 注册闸与角色
+### 5.5 需要补的 P0：app 旧账号隔离维度 注册闸与角色
 
 这是本篇最重要的仓库发现：
 
 `apps/server/libs/identity/src/user/shared/user.shared.service.ts` 的
-`getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser` 在建用户之前有一道 realm 闸：
+`getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser` 在建用户之前有一道 旧账号隔离维度 闸：
 
 ```text
-realm = clientType ? getRealmByClientType(clientType) : ...
-if (realm !== 'admin') throw new WalnutAdminExceptionSignupBanned()
+旧账号隔离维度 = clientType ? 按端反推旧隔离维度的函数(clientType) : ...
+if (旧账号隔离维度 !== 'admin') throw new WalnutAdminExceptionSignupBanned()
 ```
 
-注释写得很直白：app realm 当前没有可授予的 app 角色（seed 只有 admin realm 的 visitor），
+注释写得很直白：app 旧账号隔离维度 当前没有可授予的 app 角色（seed 只有 admin 旧账号隔离维度 的 visitor），
 所以匿名注册被受控拒绝，避免「有会话、零角色」的半可用状态。
 
-后果：**小程序首次手机号登录（新用户）会直接 40108，除非先把 app realm 的角色/权限轴补上，
+后果：**小程序首次手机号登录（新用户）会直接 40108，除非先把 app 旧账号隔离维度 的角色/权限轴补上，
 并把这道闸替换成「授予 app 默认角色」。** 这不是登录模块自己能绕过的；需要产品/权限模型先拍板：
 
-1. 定义 app realm 的默认角色（例如 `app-user`）和最小权限集；
-2. seed 到 `sys_role`/`sys_role_permission`（realm='app'）；
-3. 把 realm 闸改成「app realm 授予默认角色」；
+1. 定义 app 旧账号隔离维度 的默认角色（例如 `app-user`）和最小权限集；
+2. seed 到 `sys_role`/`sys_role_permission`（旧账号隔离维度='app'）；
+3. 把 旧账号隔离维度 闸改成「app 旧账号隔离维度 授予默认角色」；
 4. 再打开小程序注册。
 
 在这之前，小程序只能登录「已存在的 app 用户」（且该用户必须有角色），无法自助注册新用户。
@@ -645,8 +645,8 @@ if (realm !== 'admin') throw new WalnutAdminExceptionSignupBanned()
   登录之后仍有签名链，登录方案要连同签名方案一起排期（见 `miniapp-login-research.md`）；
 - `on_new_login='reject'` + `max_sessions=5`：如果小程序允许同账号多设备，评估是否改成
   `allow` 或 `replace`；这是产品策略，不是登录实现细节；
-- `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 建议在生产开启，确保 40121 真正生效；关闭时只是
-  观察日志，跨域 token 可能被放行。
+- `旧准入强制开关` / `AUTH_CLIENT_ENFORCE` 建议在生产开启，确保 40121 真正生效；关闭时只是
+  观察日志，跨端 token 可能被放行。
 
 ### 5.8 不建议做的事
 
@@ -685,7 +685,7 @@ if (realm !== 'admin') throw new WalnutAdminExceptionSignupBanned()
    以小程序后台的实际资格为准。
 10. **计费/额度**：体验额度、资源包、扣费节点以「微信公众平台-付费管理」为准；文档给的是
     标准单价，实际账单可能因活动/集采变化。
-11. **本仓的 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE`**：默认值取决于 env；测试环境可能
+11. **本仓的 `旧准入强制开关` / `AUTH_CLIENT_ENFORCE`**：默认值取决于 env；测试环境可能
     只观察不拒绝。不要用测试环境的「能登录」推断生产行为。
 12. **签名链**：`app/miniapp` 策略 `require_sign=true`；登录成功不等于业务 API 可用。签名方案
     仍是独立阻塞项，详见 `miniapp-login-research.md`。
@@ -746,13 +746,13 @@ if (realm !== 'admin') throw new WalnutAdminExceptionSignupBanned()
 
 ### 7.5 仓库侧验证
 
-- [ ] app realm 默认角色/权限已 seed；`getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser`
-      的 realm 闸已按「授予 app 默认角色」改造；否则首登 40108。
+- [ ] app 旧账号隔离维度 默认角色/权限已 seed；`getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser`
+      的 旧账号隔离维度 闸已按「授予 app 默认角色」改造；否则首登 40108。
 - [ ] `sys_user_identity` 增加 `(type, purpose, value_hash)` 的部分唯一索引或等效并发保护。
 - [ ] 新微信端点白名单只放 `miniapp`；OTP/OPAQUE 仍保持 admin-only。
 - [ ] `WalnutAdminConstDecoratorLogAuthType` 增加 `WECHAT`，DB CHECK/快照同步。
 - [ ] `AuthRoutes.WECHAT_*`、DTO、`packages/generated/api-types` 重新生成。
-- [ ] `AUTH_REALM_ENFORCE`/`AUTH_CLIENT_ENFORCE` 在生产开启；40121 路径有集成测试。
+- [ ] `旧准入强制开关`/`AUTH_CLIENT_ENFORCE` 在生产开启；40121 路径有集成测试。
 - [ ] `app/miniapp` 策略的 `on_new_login`/`max_sessions` 已按产品拍板。
 - [ ] 签名链方案已排期（`require_sign=true`）；不要把登录当成全部。
 
@@ -808,19 +808,19 @@ if (realm !== 'admin') throw new WalnutAdminExceptionSignupBanned()
 
 ### 8.5 仓库内证据文件
 
-- `packages/platform-any/contract/src/client.ts`（`ClientType.MINIAPP`、realm 映射、RT 通道判据）
+- `packages/platform-any/contract/src/client.ts`（`ClientType.MINIAPP`、旧账号隔离维度 映射、RT 通道判据）
 - `packages/platform-any/contract/src/cookie.ts`（`x-device-id`、`x-refresh-token`、`x-client-type`）
 - `packages/platform-any/contract/src/response-code.ts`（40121-40124）
 - `packages/platform-any/contract/src/audit.ts`（登录日志类型枚举）
 - `apps/server/libs/auth/src/modules/client/client-context.ts`（端上下文、白名单、RT body 判据）
-- `apps/server/libs/auth/src/modules/shared/shared.service.ts`（`generateAuthTokens` 的 realm/策略）
+- `apps/server/libs/auth/src/modules/shared/shared.service.ts`（`generateAuthTokens` 的 策略）
 - `apps/server/libs/auth/src/modules/jwt/access-payload.validator.ts`（AT 三方一致性、40121/40123）
 - `apps/server/apps/api/src/modules/auth/modules/refresh/refresh.controller.ts`（RT header/body 轮换）
 - `apps/server/apps/api/src/modules/auth/auth.controller.ts`（RT 登出）
 - `apps/server/libs/identity/src/user_identity/entity/user-identity.entity.ts`（手机号身份加密/哈希/掩码）
 - `apps/server/libs/identity/src/user_identity/shared/user_identity.shared.service.ts`（全局唯一检查）
 - `apps/server/libs/identity/src/user_oauth/entity/user-oauth.entity.ts`（provider/唯一约束现状）
-- `apps/server/libs/identity/src/user/shared/user.shared.service.ts`（app realm 注册闸 40108）
+- `apps/server/libs/identity/src/user/shared/user.shared.service.ts`（app 旧账号隔离维度 注册闸 40108）
 - `apps/server/libs/auth/src/modules/otp/otp.controller.ts`（OTP 端点 admin-only 白名单）
 - `apps/server/apps/api/migrations/1793440000000-MultiClientKernel.ts`（`app/miniapp` 策略种子）
 - `apps/server/apps/api/migrations/1792922206018-InitSchema.ts`（`sys_user_identity` 索引现状）

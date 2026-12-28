@@ -51,7 +51,6 @@ function userDoc(extra: Record<string, unknown> = {}): Record<string, unknown> {
     roleMode: 'switchable',
     currentRole: ROLE_ID,
     mfaSetup: false,
-    realm: 'admin',
     deptId: null,
     createdAt: new Date(TS),
     updatedAt: new Date(TS),
@@ -95,7 +94,6 @@ describe('reshapeCollection —— sys_user', () => {
       'role_mode',
       'current_role_id',
       'mfa_setup',
-      'realm',
       'dept_id',
       'created_at',
       'updated_at',
@@ -151,7 +149,6 @@ describe('reshapeCollection —— sys_menu（meta 拍平）', () => {
     component: null,
     icon: null,
     title: 'app.base.root',
-    realm: 'admin',
     meta: {
       order: 1,
       ternal: 'none',
@@ -182,8 +179,8 @@ describe('reshapeCollection —— sys_menu（meta 拍平）', () => {
     const { rows } = reshapeCollection('sys_menu', [menuDoc({})])
     const row = first(rows)
     expect(row).not.toHaveProperty('meta')
-    // 30 列 = 菜单自身 8 + realm + meta 拍平 17 + id/created_at/updated_at
-    expect(Object.keys(row)).toHaveLength(30)
+    // 29 列 = 菜单自身 8 + meta 拍平 19 + created_at/updated_at
+    expect(Object.keys(row)).toHaveLength(29)
     expect(row.sort_order).toBe(1)
     expect(row.is_show).toBe(true)
     expect(row.cache).toBe(false)
@@ -210,12 +207,15 @@ describe('reshapeCollection —— sys_role', () => {
       {
         _id: ROLE_ID,
         roleName: 'visitor',
-        realm: 'admin',
         description: null,
         order: 2,
         menus: [MENU_ID],
         status: true,
         dataScope: 5,
+        isSuper: false,
+        isReadOnly: true,
+        requireMfa: true,
+        isProtected: false,
         createdAt: new Date(TS),
         updatedAt: new Date(TS),
       },
@@ -223,6 +223,12 @@ describe('reshapeCollection —— sys_role', () => {
     expect(first(rows).role_name).toBe('visitor')
     expect(first(rows).sort_order).toBe(2)
     expect(first(rows).data_scope).toBe(5)
+    expect(first(rows)).toMatchObject({
+      is_super: false,
+      is_read_only: true,
+      require_mfa: true,
+      is_protected: false,
+    })
     expect(first(junctions).table).toBe('sys_role_menu')
     expect(first(junctions).rows).toEqual([{ role_id: ROLE_ID, menu_id: MENU_ID }])
   })

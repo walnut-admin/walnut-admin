@@ -10,7 +10,6 @@ import { ExtractJwt, Strategy } from 'passport-jwt'
 import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthClientPolicyService } from '../client/client-policy.service'
 import {
-  setAuthContextRealmFacts,
   setAuthContextSession,
   setAuthContextStage,
   setAuthContextSubject,
@@ -63,7 +62,7 @@ export class JwtAccessTokenStrategy extends PassportStrategy(
     req: IWalnutAdminExpressRequest,
     payload: IWalnutAdminAccessTokenPayload,
   ): Promise<IWalnutAdminAccessTokenPayload> {
-    // 与 WS 握手共用同一份校验内核（设备来源/会话/绝对上限/realm·ct/av/实时快照）。
+    // 与 WS 握手共用同一份校验内核（设备来源/会话/绝对上限/ct/av/实时快照）。
     // 设备来源必须保留：浏览器端只认签名 cookie，header 仅对非浏览器端生效。
     return validateAccessPayload(payload, getWalnutAdminDeviceIdWithSource(req), {
       authSessionService: this.authSessionService,
@@ -73,7 +72,7 @@ export class JwtAccessTokenStrategy extends PassportStrategy(
       logger: this.logger,
       metrics: this.authMetrics,
       scope: 'http',
-      // K1：校验成功后写请求级 AuthContext（subject/session/realmFacts），再把 stage
+      // K1：校验成功后写请求级 AuthContext（subject/session），再把 stage
       // 推进到 post-auth。写失败只告警，不改变认证结果（零行为）。
       onFacts: (facts) => this.writeAuthContextFacts(req, facts),
     })
@@ -99,13 +98,11 @@ export class JwtAccessTokenStrategy extends PassportStrategy(
       // 都留下「stage=pre-auth / subject=null」的旧形态，finalize 断言不会因半写入
       // 把原本成功的请求变成 40101（零行为）。
       setAuthContextSession(context, facts.session)
-      setAuthContextRealmFacts(context, facts.realmFacts)
       setAuthContextSubject(context, {
         userId: facts.payload.userId,
         sessionId: facts.sessionId,
         deviceId: facts.deviceId,
-        realm: facts.realmFacts.tokenRealm,
-        clientType: facts.realmFacts.tokenClientType,
+        clientType: facts.session.clientType,
         authzVersion: facts.payload.av ?? 0,
         roleIds: facts.payload.roleIds,
         roleNames: facts.payload.roleNames,

@@ -314,11 +314,11 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
   it('update 真 PATCH（未给顶层列不写 NULL）；meta 给了整体替换、不给原样不动；REV-ARCH-20：仅权限相关列变化清派生权限缓存', async () => {
     const created = await createMenu('U1', { meta: { order: 5, show: false, cache: true } })
 
-    // REV-SEC-04 / REV-ARCH-20：权限派生缓存只依赖 permission/status/show/realm；
-    // create 也失效（visitor 只读权限来自全量可见菜单，不依赖 role_menu）。用 realm
-    // 维度哨兵验证三态。
+    // REV-SEC-04 / REV-ARCH-20：权限派生缓存只依赖 permission/status/show；
+    // create 也失效（visitor 只读权限来自全量可见菜单，不依赖 role_menu）。用全局
+    // 派生缓存哨兵验证三态。
     const cacheService = app.get(AppTechCacheService)
-    const sentinelKey = `${WalnutAdminConstAppCacheKeys.AUTH_REALM_PERMISSIONS}:sentinel-${seed8}`
+    const sentinelKey = `${WalnutAdminConstAppCacheKeys.AUTH_GLOBAL_PERMISSIONS}:sentinel-${seed8}`
     await cacheService.set(sentinelKey, ['system:menu:list'], {
       t: WalnutAdminConstAppCacheType.AUTH,
       ttl: 600,

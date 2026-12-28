@@ -56,12 +56,9 @@ describe('四端错误码矩阵：mobile-app 的 canonical / override 决策', (
       Code.UNAUTHORIZED_INVALID_CREDENTIALS,
       Code.UNAUTHORIZED_ACCOUNT_BANNED,
       Code.UNAUTHORIZED_SIGNUP_BANNED,
-      Code.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
     ]) {
       expect(resolve(code), String(code)).toMatchObject({ action: 'business', notify: 'auto' })
     }
-    // 40137 / 42901 / 50301 / 40099 在 mobile OTP/OPAQUE 映射里都有页面级分类。
-    expect(resolve(Code.UNAUTHORIZED_IDENTITY_REALM_CONFLICT).action).toBe('business')
     expect(resolve(Code.TOO_MANY_REQUESTS_RATE_LIMITED)).toMatchObject({
       action: 'rateLimited',
       notify: 'auto',

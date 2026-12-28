@@ -1,36 +1,29 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IIdentityDataScopeInvalidator } from '../../identity.ports'
 import { randomBytes } from 'node:crypto'
 import { Inject, Injectable, Logger } from '@nestjs/common'
-import {
-  AppTechCacheAppSettingsService,
-  AppTechCacheAuthzService,
-  AppTechCachePermissionsService,
-} from '@walnut-server/cache'
+import { AppTechCacheAuthzService, AppTechCachePermissionsService } from '@walnut-server/cache'
 import {
   IWalnutAdminConstRoleMode,
-  WalnutAdminConstAppRealmDefaultRole,
+  WalnutAdminConstAppDefaultRole,
   WalnutAdminConstRoleMode,
 } from '@walnut-server/const/role'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { WalnutAdminExceptionUserBannedToSignin } from '@walnut-server/exceptions/business/auth'
 import { AppTokenService } from '@walnut-server/token'
-import { DefaultClientType, getRegistrationRealm } from '@walnut/contract'
 import omit from 'lodash/omit.js'
 import { WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR } from '../../identity.ports'
 import { SysUserDeviceSharedService } from '../../user_device/shared/user_device.shared.service'
 import { SysUserEntity } from '../entity/user.entity'
 import { ISysUserPopulated, SysUserRepositoryService } from '../repo/user.repo.service'
-import { assertNoSafeRoleAssignment } from '../role-assignment'
 
 @Injectable()
 export class SysUserSharedService {
   private readonly logger = new Logger(SysUserSharedService.name)
 
   constructor(
-    private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
     private readonly tokenService: AppTokenService,
     private readonly sysUserDeviceSharedService: SysUserDeviceSharedService,
     private readonly sysUserRepoService: SysUserRepositoryService,
@@ -49,30 +42,15 @@ export class SysUserSharedService {
   }
 
   // sign up for non exist user
-  async createForAuthUser(
-    payload: Partial<SysUserEntity>,
-    em?: EntityManager,
-    realm?: IWalnutAdminRealm,
-  ) {
-    const functionalRole = await this.cacheAppSettingsService.getFunctionalRole()
-    const effectiveRealm = realm ?? payload.realm ?? 'admin'
-
-    // admin realm 沿用 `app.functional.role` 的 defaultRole；app realm 授予 server-only 的
-    // `app-user`（SELF、零菜单）—— 两套账号域的默认角色不能互相串。脏 defaultRole
-    // （safe role）在赋值点与 repo.createUser 各拦一次。
-    if (effectiveRealm === 'admin') {
-      assertNoSafeRoleAssignment([functionalRole.defaultRole])
-    }
-
-    const defaultRole =
-      effectiveRealm === 'admin'
-        ? functionalRole.defaultRole
-        : WalnutAdminConstAppRealmDefaultRole.ID
+  async createForAuthUser(payload: Partial<SysUserEntity>, em?: EntityManager) {
+    // 公共自助注册（OTP / OAuth / 微信自动建号）一律授予最低权限的 server-only `app-user`
+    // （SELF、零菜单）；管理端创建用户走 `user.crud` 的 `app.functional.role.defaultRole`；
+    // 脏 defaultRole（safe role）在管理端赋值点与 repo.createUser 各拦一次。
+    const defaultRole = WalnutAdminConstAppDefaultRole.ID
 
     return this.sysUserRepoService.createUser(
       {
         ...omit(payload, ['roles_list']),
-        realm: effectiveRealm,
         userName: payload.userName ?? `user_${randomBytes(4).toString('hex').slice(2, 8)}`,
         roles: [defaultRole],
         currentRole: defaultRole,
@@ -227,9 +205,7 @@ export class SysUserSharedService {
 
   /**
    * @description get access token payload after automatic sign up for non exist user
-   * realm 跟随登录入口：admin 授予 `app.functional.role` 的 defaultRole；app（小程序）
-   * 授予 `app-user`（手机号必须由微信验证后才建号）。旧的非 admin 40108 临时闸由
-   * 「授予默认角色」取代。
+   * 公共自助注册一律授予最低权限的 `app-user`（`createForAuthUser`）。
    */
   async getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
     payload: Partial<SysUserEntity>,
@@ -237,12 +213,8 @@ export class SysUserSharedService {
     em?: EntityManager,
     clientType?: IWalnutAdminClientType,
   ) {
-    // Step 0 - K7a：新账号默认域只由载体注册域决定（注册默认值，不参与已有账号决策）
-    const realm: IWalnutAdminRealm =
-      payload.realm ?? getRegistrationRealm(clientType ?? DefaultClientType)
-
-    // Step 1 - sign up for the non exist user（默认角色在 createForAuthUser 内按 realm 授予）
-    const user = await this.createForAuthUser(payload, em, realm)
+    // Step 1 - sign up for the non exist user（默认角色在 createForAuthUser 内授予）
+    const user = await this.createForAuthUser(payload, em)
 
     // 同 getAccessTokenPayloadWhenUserExisted —— av 先于角色组装读取
     const av = await this.cacheAuthzService.getVersion(user.id)

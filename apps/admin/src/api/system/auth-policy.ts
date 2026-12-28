@@ -1,5 +1,5 @@
 import type { ApiPath, components } from '@walnut/api-types'
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import { SystemEndpointRoutes, SystemRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
 import { fillRoute } from '../path'
@@ -20,7 +20,7 @@ export type AuthClientPolicyStatusRequest =
 export type AuthClientPolicySources = components['schemas']['AuthClientPolicySourcesDTO']
 
 /**
- * @description list all realm × clientType policies (effective values + sources + version)
+ * @description list all clientType policies (effective values + sources + version)
  */
 export function listAuthPoliciesAPI() {
   return getAppAxios().get<AuthClientPolicyListResponse>({
@@ -29,41 +29,39 @@ export function listAuthPoliciesAPI() {
 }
 
 /**
- * @description read one (realm, clientType) policy
+ * @description read one clientType policy
  */
-export function getAuthPolicyAPI(realm: IWalnutAdminRealm, clientType: IWalnutAdminClientType) {
+export function getAuthPolicyAPI(clientType: IWalnutAdminClientType) {
   return getAppAxios().get<AuthClientPolicyView>({
-    url: fillRoute(SystemEndpointRoutes.AUTH_POLICY_ITEM, { realm, clientType }),
+    url: fillRoute(SystemEndpointRoutes.AUTH_POLICY_ITEM, { clientType }),
   })
 }
 
 /**
- * @description partially update one (realm, clientType) policy
+ * @description partially update one clientType policy
  *
  * body 必须只含变更字段 + `expectedVersion` + `reason`（server 全局 whitelist 开启，
  * 多余字段会 40099）；`null` 表示恢复继承，缺行时 `expectedVersion = 0` 触发 upsert。
  */
 export function updateAuthPolicyAPI(
-  realm: IWalnutAdminRealm,
   clientType: IWalnutAdminClientType,
   data: AuthClientPolicyUpdateRequest,
 ) {
   return getAppAxios().patch<AuthClientPolicyView>({
-    url: fillRoute(SystemEndpointRoutes.AUTH_POLICY_ITEM, { realm, clientType }),
+    url: fillRoute(SystemEndpointRoutes.AUTH_POLICY_ITEM, { clientType }),
     data,
   })
 }
 
 /**
- * @description enable / disable one (realm, clientType) policy
+ * @description enable / disable one clientType policy
  */
 export function updateAuthPolicyStatusAPI(
-  realm: IWalnutAdminRealm,
   clientType: IWalnutAdminClientType,
   data: AuthClientPolicyStatusRequest,
 ) {
   return getAppAxios().patch<AuthClientPolicyView>({
-    url: fillRoute(SystemEndpointRoutes.AUTH_POLICY_STATUS, { realm, clientType }),
+    url: fillRoute(SystemEndpointRoutes.AUTH_POLICY_STATUS, { clientType }),
     data,
   })
 }

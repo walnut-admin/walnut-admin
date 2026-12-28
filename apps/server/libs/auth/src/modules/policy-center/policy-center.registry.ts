@@ -15,7 +15,6 @@ import {
 import { WalnutAdminConstCryptoHKDFInfo } from '@walnut-server/const/app/setting'
 import { WalnutAdminConstRoleMode, WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 import {
-  CARRIER_REALM_CEILING,
   CLIENT_CAPABILITIES,
   CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS,
   CLIENT_POLICY_MAX_SESSIONS_MAX,
@@ -29,10 +28,6 @@ import {
   LoginChannel,
   PolicyCenterBoundaryClass,
   PolicyCenterObserveStrategy,
-  QR_CONFIRM_MATRIX,
-  REALM_POLICY,
-  REALM_SECURITY_FLOOR,
-  RealmList,
   REGISTRATION_POLICY,
   WalnutAdminConstAppSettingForceQuitStrategy,
   WalnutAdminConstAppSettingScopeType,
@@ -40,13 +35,15 @@ import {
 
 /**
  * 目录版本（描述符结构与元数据的版本；变更描述符必须 bump）。
- * 1.3.0：F-06 whitelist `minItems` 1 → 0（空数组 = 全部拒绝，与 failClosedValue 自洽）。
- * 1.4.0：新增 `auth.response-sign.runtime`（响应签 v3 协商 / 错误壳 / 匿名 / sign-free / extraPaths）
- * 1.5.0：响应签 v3-only —— `auth.response-sign.runtime` 去 `v3` 模式字段（无版本 / 关闭开关），
- *        只保留非模式扩展：errorShell / anonymous / signFree / extraPaths
- *        与数组字段 `itemPattern`（extraPaths 受控路径校验）。
+ * 1.3.0：F-06 whitelist `minItems` 1 → 0；1.4.0：新增 `auth.response-sign.runtime`
+ * （响应签 v3 协商 / 错误壳 / 匿名 / sign-free / extraPaths）。
+ * 1.5.0：响应签 v3-only —— 去 `v3` 模式字段，只保留非模式扩展（errorShell / anonymous /
+ * signFree / extraPaths）与数组字段 `itemPattern`（extraPaths 受控路径校验）。
+ * 1.6.0：账号维度合并 —— 删除旧的分区策略族（policy / floor / carrier ceiling / QR 矩阵），
+ * `auth.client-policy` scope 只保留 clientType；响签改端无关默认覆盖，
+ * 删除 `auth.response-sign.runtime` 族。
  */
-export const POLICY_CENTER_CATALOG_VERSION = '1.5.0'
+export const POLICY_CENTER_CATALOG_VERSION = '1.6.0'
 
 export interface IPolicyFieldSpec {
   type: 'boolean' | 'number' | 'string' | 'enum' | 'array'
@@ -57,7 +54,7 @@ export interface IPolicyFieldSpec {
   items?: 'string'
   minItems?: number
   maxItems?: number
-  /** array 字段每个元素的额外正则（如 extraPaths 受控路径）；元素须为 string。 */
+  /** array 字段每个元素的额外正则（如受控路径模式）；元素须为 string。 */
   itemPattern?: RegExp
   pattern?: RegExp
   nullable?: boolean
@@ -193,16 +190,11 @@ function defineFamily(input: {
 
 /** 静态不变量/下限投影（只读，来源 contract；DB/env 不得放宽） */
 export const STATIC_INVARIANT_VALUES: Readonly<Record<string, unknown>> = Object.freeze({
-  'auth.realm-policy': REALM_POLICY,
-  'auth.realm-security-floor': REALM_SECURITY_FLOOR,
   'auth.client-capabilities': CLIENT_CAPABILITIES,
-  'auth.carrier-realm-ceiling': CARRIER_REALM_CEILING,
   'auth.login-channel-policy': LOGIN_CHANNEL_POLICY,
   'auth.registration-policy': REGISTRATION_POLICY,
-  'auth.qr-confirm-matrix': QR_CONFIRM_MATRIX,
   'auth.kernel-error-ownership': {
-    '40122': 'RealmGuard / AuthPolicyService (policy / realm entry)',
-    '40137': 'AuthPolicyService / login entry static matrix (channel / carrier)',
+    '40122': 'AdmissionGuard / AuthPolicyService (policy / clientType entry)',
     '40105': 'AuthorizationGuard (permission / visitor-deny)',
     '40106': 'AuthorizationGuard (role)',
     '40121': 'JwtAccessGuard / AuthPolicyService (identity consistency)',
@@ -216,7 +208,7 @@ export const STATIC_INVARIANT_VALUES: Readonly<Record<string, unknown>> = Object
     'Risk(pre-auth)',
     'CAP(pre-auth)',
     'JWT',
-    'Realm',
+    'Admission',
     'Risk(post-auth)',
     'CAP(post-auth)',
     'MFA',
@@ -254,38 +246,6 @@ const CLIENT_POLICY_FIELDS = [
 export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze([
   // ── 安全不变量 / 下限（只读）───────────────────────────────────────────────
   defineFamily({
-    key: 'auth.realm-policy',
-    group: 'admission',
-    boundaryClass: PolicyCenterBoundaryClass.INVARIANT,
-    scopeDimensions: ['realm'],
-    valueType: 'matrix',
-    schema: { kind: 'matrix', dimensions: ['realm'] },
-    defaultValue: REALM_POLICY,
-    priority: ['contract'],
-    owner: 'auth-backend-owner',
-    consumers: ['AuthPolicyService', 'RealmGuard', 'AuthClientPolicyService'],
-    editable: false,
-    source: 'contract:auth-policy.REALM_POLICY',
-    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
-    description: '账号域静态下限 / 默认（安全 floor、失败语义、默认 TTL）；DB / env 不可放宽',
-  }),
-  defineFamily({
-    key: 'auth.realm-security-floor',
-    group: 'admission',
-    boundaryClass: PolicyCenterBoundaryClass.INVARIANT,
-    scopeDimensions: ['realm'],
-    valueType: 'matrix',
-    schema: { kind: 'matrix', dimensions: ['realm'] },
-    defaultValue: REALM_SECURITY_FLOOR,
-    priority: ['contract'],
-    owner: 'auth-backend-owner',
-    consumers: ['AuthClientPolicyService', 'AuthPolicyService'],
-    editable: false,
-    source: 'contract:client.REALM_SECURITY_FLOOR',
-    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
-    description: '各 realm 的 requireDevice/requireSign/requireMfa 安全下限（只读投影）',
-  }),
-  defineFamily({
     key: 'auth.client-capabilities',
     group: 'carrier',
     boundaryClass: PolicyCenterBoundaryClass.INVARIANT,
@@ -302,22 +262,6 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     description: '四端载体能力声明（RT 通道 / CAP / sign / MFA UI / QR UI / OPAQUE 客户端）',
   }),
   defineFamily({
-    key: 'auth.carrier-realm-ceiling',
-    group: 'carrier',
-    boundaryClass: PolicyCenterBoundaryClass.INVARIANT,
-    scopeDimensions: ['clientType'],
-    valueType: 'matrix',
-    schema: { kind: 'matrix', dimensions: ['clientType', 'realm'] },
-    defaultValue: CARRIER_REALM_CEILING,
-    priority: ['contract'],
-    owner: 'auth-backend-owner',
-    consumers: ['AuthPolicyService', 'RealmGuard', 'resolveLoginEntry'],
-    editable: false,
-    source: 'contract:auth-policy.CARRIER_REALM_CEILING',
-    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
-    description: '载体允许承载的账号域静态上限（策略行只能收窄）',
-  }),
-  defineFamily({
     key: 'auth.login-channel-policy',
     group: 'channel',
     boundaryClass: PolicyCenterBoundaryClass.INVARIANT,
@@ -331,7 +275,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     editable: false,
     source: 'contract:auth-policy.LOGIN_CHANNEL_POLICY',
     observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
-    description: '登录通道静态矩阵（允许域 / 载体 / 能力 / 注册目标）',
+    description: '登录通道静态矩阵（允许载体 / 能力 / 注册）',
   }),
   defineFamily({
     key: 'auth.registration-policy',
@@ -347,23 +291,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     editable: false,
     source: 'contract:auth-policy.REGISTRATION_POLICY',
     observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
-    description: '公共自助注册只落 app 域；admin 不因共享登录自动建号',
-  }),
-  defineFamily({
-    key: 'auth.qr-confirm-matrix',
-    group: 'channel',
-    boundaryClass: PolicyCenterBoundaryClass.INVARIANT,
-    scopeDimensions: ['targetRealm', 'confirmerRealm'],
-    valueType: 'matrix',
-    schema: { kind: 'matrix', dimensions: ['targetRealm', 'confirmerRealm'] },
-    defaultValue: QR_CONFIRM_MATRIX,
-    priority: ['contract'],
-    owner: 'auth-backend-owner',
-    consumers: ['resolveQrConfirmationDecision', 'QrService'],
-    editable: false,
-    source: 'contract:auth-policy.QR_CONFIRM_MATRIX',
-    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
-    description: 'QR 确认矩阵（目标域 × 确认端账号域严格同域 / neutral 票）',
+    description: '公共自助注册统一授予最低权限角色 app-user；管理端建号不经自助注册',
   }),
   defineFamily({
     key: 'auth.kernel-error-ownership',
@@ -375,7 +303,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     defaultValue: STATIC_INVARIANT_VALUES['auth.kernel-error-ownership'],
     priority: ['contract'],
     owner: 'auth-backend-owner',
-    consumers: ['RealmGuard', 'AuthorizationGuard', 'JwtAccessGuard'],
+    consumers: ['AdmissionGuard', 'AuthorizationGuard', 'JwtAccessGuard'],
     editable: false,
     source: 'server:auth-policy-invariants',
     observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
@@ -423,7 +351,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     key: 'auth.client-policy',
     group: 'admission',
     boundaryClass: PolicyCenterBoundaryClass.BOUNDED_TUNABLE,
-    scopeDimensions: ['realm', 'clientType'],
+    scopeDimensions: ['clientType'],
     valueType: 'object',
     schema: {
       kind: 'client-policy',
@@ -443,19 +371,17 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       },
     },
     constraints: {
-      realms: RealmList,
       clientTypes: ClientTypeList,
-      floor: 'REALM_SECURITY_FLOOR > client-policy row > env > default',
-      selfLock: 'cannot disable current request endpoint / last admin-realm endpoint',
+      selfLock: 'cannot disable current request endpoint / last enabled endpoint',
     },
     defaultValue: null,
     failClosedValue: { status: false },
-    priority: ['realm-floor', 'row', 'env', 'default', 'contract-capability'],
+    priority: ['row', 'default', 'contract-capability'],
     owner: 'auth-backend-owner',
     consumers: [
       'AuthClientPolicyService',
       'AuthPolicyService',
-      'RealmGuard',
+      'AdmissionGuard',
       'SignGuard',
       'CapGuard',
       'MfaGuard',
@@ -466,7 +392,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     source: 'auth_client_policy',
     observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description:
-      '按 (realm, clientType) 的登录 / 会话 / 义务策略行；写路径走既有管理面并经策略中心记录 revision',
+      '按 clientType 的登录 / 会话 / 义务策略行；写路径走既有管理面并经策略中心记录 revision',
   }),
 
   // ── 有界可调：从 app_setting 迁出的安全 / 通道 / 角色策略族 ───────────────────
@@ -1076,63 +1002,6 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       '事件总线运行期调参：publish 超时（1..60000ms，默认 500）与 socket reconcile 周期（5000..3600000ms，默认 60000）',
   }),
 
-  // ── 响应签运行期策略（v3-only；安全族，恒 enforce，仅追加非模式扩展）──
-  defineFamily({
-    key: 'auth.response-sign.runtime',
-    group: 'security',
-    boundaryClass: PolicyCenterBoundaryClass.BOUNDED_TUNABLE,
-    scopeDimensions: ['global'],
-    valueType: 'object',
-    schema: {
-      kind: 'object',
-      fields: {
-        errorShell: { type: 'boolean' },
-        anonymous: { type: 'boolean' },
-        signFree: { type: 'boolean' },
-        extraPaths: {
-          type: 'array',
-          items: 'string',
-          minItems: 0,
-          maxItems: 20,
-          // 受控绝对路径：小写 / 无 .. / 无 // / 无 query / 无尾斜杠 / 无通配；≤100 字符。
-          itemPattern: /^(?!.*(?:\.\.|\/\/))\/[a-z0-9][a-z0-9._/-]{0,98}[a-z0-9_-]$|^\/[a-z0-9]$/,
-        },
-      },
-      required: ['errorShell', 'anonymous', 'signFree', 'extraPaths'],
-    },
-    // baseline = 可选扩展全关（会话 v3 共享白名单仍恒签；没有能关闭 / 降级 v3 的字段）。
-    // 读失败 / 非法值 → failClosedValue = baseline。
-    defaultValue: {
-      errorShell: false,
-      anonymous: false,
-      signFree: false,
-      extraPaths: [],
-    },
-    failClosedValue: {
-      errorShell: false,
-      anonymous: false,
-      signFree: false,
-      extraPaths: [],
-    },
-    constraints: {
-      floor:
-        '共享 RESPONSE_SIGN_WHITELIST 是编译期下界；策略只可追加 extraPaths，不可删除共享白名单',
-      killSwitch: '无：响应签始终 v3（会话共享白名单恒签）；不存在 env / 策略关闭或降级开关',
-      paths: 'extraPaths 仅匹配 /a 或 /a/... 前缀；只对 v3 会话（sk1-）成功响应生效',
-      scope:
-        'errorShell 仅签 4xxxx 安全壳（data===null、无 _devMsg/stack/trace）；anonymous / signFree 仅成功响应',
-      env: 'RESPONSE_SIGN_ENABLED / RESPONSE_SIGN_EXTRA_PATHS 已删除；匿名 / sign-free / 错误壳 / 追加路径只由本策略控制',
-    },
-    priority: ['policy-center', 'default'],
-    owner: 'security-owner',
-    consumers: ['ResponseSignPolicyService', 'WalnutAdminInterceptorResponseSign'],
-    editable: true,
-    source: 'sys_policy_value (Policy Center sole authority)',
-    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
-    description:
-      '响应签 v3（唯一）的非模式扩展：错误壳 / 匿名与 sign-free 设备绑定 / 追加路径；不含版本 / 关闭开关，恒 enforce',
-  }),
-
   // ── 限时例外（只读登记）────────────────────────────────────────────────────
   defineFamily({
     key: 'auth.admission-overrides',
@@ -1162,7 +1031,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     defaultValue: 'observe',
     priority: ['env:AUTH_ADMISSION_MODE', 'default'],
     owner: 'auth-backend-owner',
-    consumers: ['RealmGuard', 'AuthPolicyService.getAdmissionMode', 'startup gate'],
+    consumers: ['AdmissionGuard', 'AuthPolicyService.getAdmissionMode', 'startup gate'],
     editable: false,
     source: 'env AUTH_ADMISSION_MODE',
     observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
@@ -1545,8 +1414,6 @@ export function familyScopeMatches(
 ): boolean {
   if (descriptor.key === 'auth.client-policy') {
     return (
-      typeof scope.realm === 'string' &&
-      (RealmList as readonly string[]).includes(scope.realm) &&
       typeof scope.clientType === 'string' &&
       (ClientTypeList as readonly string[]).includes(scope.clientType)
     )
@@ -1554,22 +1421,13 @@ export function familyScopeMatches(
   return Object.keys(scope).length === 0 || descriptor.scopeDimensions.includes('global')
 }
 
-export const CLIENT_POLICY_REALM_CLIENT_PAIRS: ReadonlyArray<{
-  realm: (typeof RealmList)[number]
-  clientType: (typeof ClientTypeList)[number]
-}> = RealmList.flatMap((realm) => ClientTypeList.map((clientType) => ({ realm, clientType })))
-
-/** 供测试 / 目录断言：确保所有 clientType / realm 枚举值都有策略覆盖 */
+/** 供测试 / 目录断言：确保所有 clientType / channel 枚举值都有策略覆盖 */
 export function assertCatalogCompleteness(): string[] {
   const missing: string[] = []
   for (const key of [
-    'auth.realm-policy',
-    'auth.realm-security-floor',
     'auth.client-capabilities',
-    'auth.carrier-realm-ceiling',
     'auth.login-channel-policy',
     'auth.registration-policy',
-    'auth.qr-confirm-matrix',
   ]) {
     if (!POLICY_FAMILY_BY_KEY.has(key)) missing.push(key)
   }

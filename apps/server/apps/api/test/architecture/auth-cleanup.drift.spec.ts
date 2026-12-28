@@ -153,7 +153,7 @@ describe('auth 半成品清理门禁', () => {
 const K6_SOURCE_ROOTS = ['apps/api/src', 'libs'] as const
 
 /** 历史开关已彻底移除：生产源码零命中（仅 retired 账本保留名字） */
-const LEGACY_AUTH_ENV_PATTERN = /AUTH_REALM_ENFORCE|AUTH_CLIENT_ENFORCE|AUTH_ADMISSION_OBLIGATIONS/
+const LEGACY_AUTH_ENV_PATTERN = /AUTH_CLIENT_ENFORCE|AUTH_ADMISSION_OBLIGATIONS/
 const RETIRED_ENV_LEDGER = 'libs/config/src/env-registry.ts'
 const TRANSITION_DECORATOR_PATTERN = /SignFreeNative|CapFreeNative/
 const HANDWRITTEN_ADMISSION_PATTERN = /resolveClientContext|assertEndpointClientAllowed/
@@ -167,7 +167,7 @@ const GUARD_SOURCE_FILES: Record<string, string> = {
   WalnutAdminGuardRisk: 'libs/guards/src/guards/risk.guard.ts',
   WalnutAdminGuardCap: 'libs/guards/src/guards/cap.guard.ts',
   JwtAccessGuard: 'libs/auth/src/modules/jwt/jwt-access.guard.ts',
-  WalnutAdminGuardRealm: 'libs/guards/src/guards/realm.guard.ts',
+  WalnutAdminGuardAdmission: 'libs/guards/src/guards/admission.guard.ts',
   WalnutAdminGuardMFA: 'libs/guards/src/guards/mfa.guard.ts',
   WalnutAdminGuardSign: 'libs/guards/src/guards/sign.guard.ts',
   WalnutAdminGuardLock: 'libs/guards/src/guards/lock.guard.ts',

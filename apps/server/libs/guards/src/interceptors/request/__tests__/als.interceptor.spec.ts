@@ -15,7 +15,7 @@ import 'reflect-metadata'
 /**
  * R2 批次 B5：ALS 拦截器改走 `WALNUT_ADMIN_AUTHORIZATION_PROVIDER.getDataScope` 端口。
  * 判据：
- * - 端口收到的 realm / clientType 是 AT 权威值；
+ * - 端口收到的 clientType 是 AT 权威值；
  * - 描述符与 RLS 设置使用端口返回值（不再直接调 DataScopeService.resolveForUser）；
  * - 端口抛错 → anonymous fail-closed（不静默 ALL、不阻断请求）；
  * - `resolveUserDeptId` 仍走 DataScopeService（RLS 的账号部门输入）。
@@ -57,12 +57,12 @@ function createHarness(provider: { getDataScope: ReturnType<typeof vi.fn> }) {
 }
 
 describe('alsRequestInterceptor：getDataScope 端口消费', () => {
-  it('使用端口返回的描述符（realm/clientType 来自 AT），不直接调 DataScopeService', async () => {
+  it('使用端口返回的描述符（clientType 来自 AT），不直接调 DataScopeService', async () => {
     const descriptor: IWalnutAdminDataScopeDescriptor = { mode: 'DEPT', deptIds: [DEPT_ID] }
     const provider = { getDataScope: vi.fn(async () => descriptor) }
     const { interceptor, als, dataScopeService } = createHarness(provider)
     const request: Record<string, unknown> = {
-      user: { userId: USER_ID, realm: 'admin', ct: 'admin-web' },
+      user: { userId: USER_ID, ct: 'admin-web' },
     }
 
     const result = await firstValueFrom(
@@ -73,7 +73,7 @@ describe('alsRequestInterceptor：getDataScope 端口消费', () => {
     )
 
     expect(result).toEqual(descriptor)
-    expect(provider.getDataScope).toHaveBeenCalledWith(USER_ID, 'admin', 'admin-web')
+    expect(provider.getDataScope).toHaveBeenCalledWith(USER_ID, 'admin-web')
     expect(dataScopeService.resolveUserDeptId).toHaveBeenCalledWith(USER_ID)
     expect(request.dataScopeRls).toEqual({
       mode: WALNUT_DATA_SCOPE_RLS_MODE.SCOPED,
@@ -90,7 +90,7 @@ describe('alsRequestInterceptor：getDataScope 端口消费', () => {
       }),
     }
     const request: Record<string, unknown> = {
-      user: { userId: USER_ID, realm: 'admin', ct: 'admin-web' },
+      user: { userId: USER_ID, ct: 'admin-web' },
     }
     const providerWithCatch = {
       getDataScope: provider.getDataScope,
@@ -120,7 +120,7 @@ describe('alsRequestInterceptor：getDataScope 端口消费', () => {
     const handler = () => undefined
     Reflect.defineMetadata(WALNUT_DATA_SCOPE_SYSTEM_CHANNEL_METADATA_KEY, true, handler)
     const request: Record<string, unknown> = {
-      user: { userId: USER_ID, realm: 'admin', ct: 'admin-web' },
+      user: { userId: USER_ID, ct: 'admin-web' },
     }
 
     await firstValueFrom(
@@ -138,7 +138,7 @@ describe('alsRequestInterceptor：getDataScope 端口消费', () => {
     const handler = () => undefined
     Reflect.defineMetadata(WALNUT_DATA_SCOPE_SYSTEM_CHANNEL_METADATA_KEY, true, handler)
     const request: Record<string, unknown> = {
-      user: { userId: USER_ID, realm: 'admin', ct: 'admin-web' },
+      user: { userId: USER_ID, ct: 'admin-web' },
     }
 
     await firstValueFrom(
@@ -157,7 +157,7 @@ describe('alsRequestInterceptor：getDataScope 端口消费', () => {
     const handler = () => undefined
     Reflect.defineMetadata(WALNUT_DATA_SCOPE_SYSTEM_CHANNEL_METADATA_KEY, true, handler)
     const request: Record<string, unknown> = {
-      user: { userId: USER_ID, realm: 'admin', ct: 'admin-web' },
+      user: { userId: USER_ID, ct: 'admin-web' },
     }
 
     await firstValueFrom(
@@ -210,7 +210,7 @@ describe('alsRequestInterceptor：getDataScope 端口消费', () => {
     }
     const { interceptor } = createHarness(provider)
     const request: Record<string, unknown> = {
-      user: { userId: USER_ID, realm: 'admin', ct: 'admin-web' },
+      user: { userId: USER_ID, ct: 'admin-web' },
     }
 
     const guard = new WalnutAdminGuardVisitorDeny(provider as never)

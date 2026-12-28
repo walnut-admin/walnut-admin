@@ -3,18 +3,18 @@ import { ApiQuery, ApiTags } from '@nestjs/swagger'
 
 import { WalnutAdminDecoratorQueryArray } from '@walnut-server/decorators/query'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
-import { RequireRealm, WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
+import { RequireAccess, WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
 import { WalnutAdminPipeAreaPcode } from '@walnut-server/pipes'
-import { AppPermissions, Realm, SharedRoutes } from '@walnut/contract'
+import { AppPermissions, SharedRoutes } from '@walnut/contract'
 import { SharedAreaService } from './area.service'
 import { SharedAreaDTO } from './dto/area.dto'
 
 @Controller(SharedRoutes.AREA)
 @ApiTags('shared/area')
-// 行政区划是纯只读 shared 数据能力：admin / app 两个账号域共用同一 controller（不按端复制）。
-// 访问仍受 @HasPermission 约束；Round17 起 app realm 内置 app-user 默认持有两权限，
-// 其他 app 角色（无授权）仍 → 40105，需显式授予才可用。
-@RequireRealm(Realm.ADMIN, Realm.APP)
+// 行政区划是纯只读 shared 数据能力：全局一套权限模型（不按端复制）。
+// 访问仍受 @HasPermission 约束；内置 app-user 默认持有两权限，
+// 其他角色（无授权）仍 → 40105，需显式授予才可用。
+@RequireAccess()
 export class SharedAreaController {
   constructor(private readonly areaService: SharedAreaService) {}
 

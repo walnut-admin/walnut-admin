@@ -16,7 +16,7 @@ owner: lead
 | 面         | 当前状态                                                                                                                                                                                         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 框架       | weapp-vite 7 + wevu + Vue 3 SFC + Wot UI 2.3.2；主包体积受 2 MB 门禁约束                                                                                                                         |
-| 登录       | 统一 OPAQUE / OTP / 扫码确认（中立票 + 同域矩阵）；CAP 走 `cap-wx`（WXWebAssembly）；微信外部登录已取消，只保留基础 openid 能力                                                                  |
+| 登录       | 统一 OPAQUE / OTP / 扫码确认（中立票 + 任意已认证账号确认）；CAP 走 `cap-wx`（WXWebAssembly）；微信外部登录已取消，只保留基础 openid 能力                                                        |
 | 设备与签名 | 设备 RSA（pure JS + storage-sdk 加密封存）+ PoP + R2-B reset / rotate + `/aes-key`；请求签名 v3-only（已登录 `sk1-`；未登录 / 无 key 时 SignFree，无 v2 回退）                                   |
 | 会话       | `@walnut/auth-sdk` + `@walnut/session-key-sdk`；refresh 单飞、step-up、会话终态                                                                                                                  |
 | 请求层     | `@walnut/request`（`createBusinessRuntime` + axios 胶水）；响应码策略与重放预算统一                                                                                                              |

@@ -7,7 +7,6 @@ import type {
   IWalnutAdminClientPolicySource,
   IWalnutAdminClientType,
   IWalnutAdminLoginChannel,
-  IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import {
@@ -34,13 +33,8 @@ import {
   ClientTypeList,
   createDefaultClientPolicy,
   DefaultAbsoluteTtlSeconds,
-  getRealmByClientType,
-  isBrowserClientType,
   isValidAllowedLoginChannels,
   isWalnutAdminClientType,
-  isWalnutAdminRealm,
-  REALM_POLICY,
-  RealmList,
   resolveAllowedLoginChannelsForClient,
 } from '@walnut/contract'
 import { formatClientPolicyDiagnostics } from './client-policy.diagnostics'
@@ -73,27 +67,11 @@ interface IClientPolicyCacheEntry {
   expiresAt: number
 }
 
-/** 同 realm 地板的累加器（显式类型避免 reduce 把 onNewLogin 窄成 'allow'） */
-interface IClientPolicyRealmFloor {
-  allowConcurrent: boolean
-  maxSessions: number
-  onNewLogin: IWalnutAdminClientPolicyOnNewLogin
-  absoluteTtlSeconds: number
-  allowedLoginChannels: readonly IWalnutAdminLoginChannel[] | null
-  requireDevice: boolean
-  requireSign: boolean
-  requireCap: boolean
-  requireMfa: boolean
-  requireMfaSetup: boolean
-}
-
 /**
  * 端级策略读取：逐字段优先级 行值 > 内置默认（NULL = 继承），来源记入 sources。
- * `AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` 的 env 兜底层已移除；
- * 默认值由 `@walnut/contract` 的静态策略声明 / Policy Center 提供。
- * 进程内缓存 60s → 行 → 内置默认；表/查询失败回落默认并记 error，不阻断登录。
- * K7b 起策略键是 `(realm, clientType)`：realm 是账号域，由调用方显式传入；
- * `resolveByClientType` 只保留给诊断 / 管理兼容。
+ * 策略键只有 clientType 一维；默认值由 `@walnut/contract` 的静态策略声明 /
+ * Policy Center 提供。进程内缓存 60s → 行 → 内置默认；表/查询失败回落默认并记
+ * error，不阻断登录。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-r2-policy-management-plan.md
  */
 @Injectable()
@@ -102,7 +80,7 @@ export class AuthClientPolicyService
 {
   private readonly logger = new Logger(AuthClientPolicyService.name)
   private readonly cache = new Map<string, IClientPolicyCacheEntry>()
-  /** 同一 (clientType, 字段, 来源) 的非法值只记一次，避免每请求刷日志 */
+  /** 同一 (clientType, 字段) 的非法值只记一次，避免每请求刷日志 */
   private readonly loggedInvalid = new Set<string>()
   private unregisterReconnect: (() => void) | null = null
 
@@ -161,20 +139,9 @@ export class AuthClientPolicyService
     return typeof value === 'number' && value >= 0 ? value : AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT
   }
 
-  /** 按 `(realm, clientType)` 读策略（K7b；缓存命中不查库，key 含 realm） */
-  async resolve(
-    realm: IWalnutAdminRealm,
-    clientType: IWalnutAdminClientType,
-  ): Promise<IWalnutAdminClientPolicy> {
-    return (await this.resolveWithMetaInternal(realm, clientType)).policy
-  }
-
-  /**
-   * 仅诊断 / 管理面使用的历史兼容读腿：realm 由 clientType 的 legacy 映射给出。
-   * **决策链不得调用**（登录 / 守卫 / 义务必须显式传账号 realm）。
-   */
-  async resolveByClientType(clientType: IWalnutAdminClientType) {
-    return this.resolve(getRealmByClientType(clientType), clientType)
+  /** 按 clientType 读策略（缓存命中不查库） */
+  async resolve(clientType: IWalnutAdminClientType): Promise<IWalnutAdminClientPolicy> {
+    return (await this.resolveWithMeta(clientType)).policy
   }
 
   /**
@@ -183,18 +150,14 @@ export class AuthClientPolicyService
    * 缓存命中同样返回元数据（不额外查库）；读表失败与 `resolve` 共用同一套兜底
    * （回落内置默认），但调用方必须看 `readFailed` 决定是否信任策略开关。
    */
-  async resolveWithMeta(
-    realm: IWalnutAdminRealm,
-    clientType: IWalnutAdminClientType,
-  ): Promise<IWalnutAdminClientPolicyMeta> {
-    return this.resolveWithMetaInternal(realm, clientType)
+  async resolveWithMeta(clientType: IWalnutAdminClientType): Promise<IWalnutAdminClientPolicyMeta> {
+    return this.resolveWithMetaInternal(clientType)
   }
 
   private async resolveWithMetaInternal(
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
   ): Promise<IWalnutAdminClientPolicyMeta> {
-    const key = `${realm}:${clientType}`
+    const key = clientType
     const now = Date.now()
     const cached = this.cache.get(key)
 
@@ -203,8 +166,8 @@ export class AuthClientPolicyService
       return cached.meta
     }
 
-    const { resolved, readFailed } = await this.resolveWithSourcesInternal(realm, clientType)
-    // 一次 lookup 只产生一条样本：读表异常已在 loadRows 记过 error，不能再叠一个 miss。
+    const { resolved, readFailed } = await this.resolveWithSourcesInternal(clientType)
+    // 一次 lookup 只产生一条样本：读表异常已在 loadRow 记过 error，不能再叠一个 miss。
     if (!readFailed) {
       this.authMetrics?.recordPolicyCache('miss')
     }
@@ -236,11 +199,10 @@ export class AuthClientPolicyService
    * 但返回的 policy 与 `resolve` 同一套解析逻辑。
    */
   async resolveWithSources(
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     em?: EntityManager,
   ): Promise<IWalnutAdminClientPolicyResolved> {
-    return (await this.resolveWithSourcesInternal(realm, clientType, em)).resolved
+    return (await this.resolveWithSourcesInternal(clientType, em)).resolved
   }
 
   /**
@@ -249,11 +211,10 @@ export class AuthClientPolicyService
    * 被 Policy Center 当成 `readFailed:false` 的真实配置展示 / 模拟。
    */
   async resolveWithSourcesMeta(
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     em?: EntityManager,
   ): Promise<{ resolved: IWalnutAdminClientPolicyResolved; readFailed: boolean }> {
-    return this.resolveWithSourcesInternal(realm, clientType, em)
+    return this.resolveWithSourcesInternal(clientType, em)
   }
 
   /**
@@ -261,34 +222,16 @@ export class AuthClientPolicyService
    * `policy_cache{result="miss"}`（一次 lookup 恰好一条样本）；公开读腿不外露该信号。
    */
   private async resolveWithSourcesInternal(
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
     em?: EntityManager,
   ): Promise<{ resolved: IWalnutAdminClientPolicyResolved; readFailed: boolean }> {
-    const { row, realmRows, readFailed } = await this.loadRows(realm, clientType, em)
-    const base = this.resolveFromRow(row, realm, clientType)
-
-    let policy = base.policy
-    let sources = base.sources
-
-    // clientType 是客户端自报的 —— 声明一个**没有配置行**的端会落到内置默认（可能更宽松）。
-    // 地板只作用于这种未配置端：已配置端必须保留自己的档位（含 NULL → 默认继承）。
-    if (row === null) {
-      const floored = this.applyRealmFloor(base.policy, base.sources, realmRows)
-      policy = floored.policy
-      sources = floored.sources
-    }
-
-    // realm 安全下限是最后一道：admin 原生端的 MFA / device / sign 不允许被
-    // 行值降档（floor 只能收紧，不能放宽）。
-    const secured = this.applySecurityFloor(policy, sources)
-    policy = secured.policy
-    sources = secured.sources
+    const { row, readFailed } = await this.loadRow(clientType, em)
+    const base = this.resolveFromRow(row, clientType)
 
     return {
       resolved: {
-        policy,
-        sources,
+        policy: base.policy,
+        sources: base.sources,
         raw: row,
         version: row?.version ?? 0,
         updatedAt: row?.updatedAt ?? null,
@@ -301,27 +244,19 @@ export class AuthClientPolicyService
    * 不带 DB 行的「继承视图」：用于 PATCH `null` 时把字段解析成默认的生效值
    * （跨字段校验必须看到真实值，而不是把 NULL 当 false / 0）。
    */
-  resolveInheritedPolicy(
-    realm: IWalnutAdminRealm,
-    clientType: IWalnutAdminClientType,
-  ): IWalnutAdminClientPolicy {
-    const inherited = this.resolveFromRow(null, realm, clientType)
-    return this.applySecurityFloor(inherited.policy, inherited.sources).policy
+  resolveInheritedPolicy(clientType: IWalnutAdminClientType): IWalnutAdminClientPolicy {
+    return this.resolveFromRow(null, clientType).policy
   }
 
   /**
-   * 按 `(realm, clientType)` 矩阵返回全部生效视图（管理列表 / 启动诊断）：
-   * 同一 clientType 在 admin / app 两个域下分别可见（K7b 的 realm 维度）。
+   * 返回全部生效视图（管理列表 / 启动诊断）；顺序真源是 contract 的 ClientTypeList
+   * （与矩阵 / seed / DTO 同序），不用 Object.values(ClientType) 以免常量定义形态变化时漂移。
    */
   async listEffectivePolicies(): Promise<IWalnutAdminClientPolicyResolved[]> {
     const result: IWalnutAdminClientPolicyResolved[] = []
 
-    for (const realm of RealmList) {
-      // 顺序真源是 contract 的 ClientTypeList（与矩阵 / seed / DTO 同序），
-      // 不用 Object.values(ClientType) 以免常量定义形态变化时漂移。
-      for (const clientType of ClientTypeList) {
-        result.push(await this.resolveWithSources(realm, clientType))
-      }
+    for (const clientType of ClientTypeList) {
+      result.push(await this.resolveWithSources(clientType))
     }
 
     return result
@@ -333,10 +268,8 @@ export class AuthClientPolicyService
   > {
     const result: Array<{ resolved: IWalnutAdminClientPolicyResolved; readFailed: boolean }> = []
 
-    for (const realm of RealmList) {
-      for (const clientType of ClientTypeList) {
-        result.push(await this.resolveWithSourcesMeta(realm, clientType))
-      }
+    for (const clientType of ClientTypeList) {
+      result.push(await this.resolveWithSourcesMeta(clientType))
     }
 
     return result
@@ -344,11 +277,11 @@ export class AuthClientPolicyService
 
   /**
    * 该端策略是否允许 token 跨端共享（`share_token=true` 且策略启用；默认 false，
-   * 只放宽同 realm 的 ct 不一致）。F-04：读失败（`readFailed=true`）不能当允许共享
-   * —— fail-closed 返回 false；调用方已更早用 `resolveWithMeta` 把读失败收敛为 40122。
+   * 只放宽 ct 不一致）。F-04：读失败（`readFailed=true`）不能当允许共享 ——
+   * fail-closed 返回 false；调用方已更早用 `resolveWithMeta` 把读失败收敛为 40122。
    */
-  async isShareTokenAllowed(realm: IWalnutAdminRealm, clientType: IWalnutAdminClientType) {
-    const meta = await this.resolveWithMeta(realm, clientType)
+  async isShareTokenAllowed(clientType: IWalnutAdminClientType) {
+    const meta = await this.resolveWithMeta(clientType)
     if (meta.readFailed) {
       return false
     }
@@ -356,8 +289,8 @@ export class AuthClientPolicyService
   }
 
   /**
-   * 绝对上限（秒）：行内显式值优先，否则按 realm 契约默认（`REALM_POLICY`）。
-   * 同步版本供管理视图 / 地板计算复用；异步版本保留既有调用面。
+   * 绝对上限（秒）：行内显式值优先，否则按 clientType 契约默认
+   * （web / desktop 7d，miniapp / mobile-app 30d）。
    */
   resolveEffectiveAbsoluteTtl(policy: IWalnutAdminClientPolicy): number {
     if (
@@ -368,37 +301,17 @@ export class AuthClientPolicyService
       return policy.absoluteTtlSeconds
     }
 
-    return DefaultAbsoluteTtlSeconds[policy.realm]
+    return DefaultAbsoluteTtlSeconds[policy.clientType]
   }
 
   async resolveAbsoluteTtlSeconds(policy: IWalnutAdminClientPolicy): Promise<number> {
     return this.resolveEffectiveAbsoluteTtl(policy)
   }
 
-  /**
-   * 登录入口的 clientType 允许集由端点 metadata + `RealmGuard` 判定；本服务只负责
-   * DB 策略解析。
-   */
-
-  /** 清缓存（配置写入 after-commit / 测试；key = `realm:clientType`，与 resolve 同源） */
-  invalidate(realm?: IWalnutAdminRealm, clientType?: IWalnutAdminClientType) {
-    if (
-      realm !== undefined &&
-      isWalnutAdminRealm(realm) &&
-      clientType !== undefined &&
-      isWalnutAdminClientType(clientType)
-    ) {
-      this.cache.delete(`${realm}:${clientType}`)
-      return
-    }
-
-    if (realm !== undefined && isWalnutAdminRealm(realm)) {
-      const prefix = `${realm}:`
-      for (const key of this.cache.keys()) {
-        if (key.startsWith(prefix)) {
-          this.cache.delete(key)
-        }
-      }
+  /** 清缓存（配置写入 after-commit / 测试；key = clientType，与 resolve 同源） */
+  invalidate(clientType?: IWalnutAdminClientType) {
+    if (clientType !== undefined && isWalnutAdminClientType(clientType)) {
+      this.cache.delete(clientType)
       return
     }
 
@@ -410,23 +323,15 @@ export class AuthClientPolicyService
    * 本进程立即生效；远端订阅 `event.auth.client_policy.changed` 后同样清 Map，
    * 下一次 resolve 回源 DB —— 没有总线时远端最多等 60s TTL。
    */
-  invalidateAndPublish(realm?: IWalnutAdminRealm, clientType?: IWalnutAdminClientType): void {
-    this.invalidate(realm, clientType)
+  invalidateAndPublish(clientType?: IWalnutAdminClientType): void {
+    this.invalidate(clientType)
 
-    // 载荷与本地失效粒度一致：只传 realm 时远端也只清该域全部端（不再退化成整表）。
+    // 载荷与本地失效粒度一致：非法 / 缺省 clientType 按整表失效。
     const payload =
-      clientType !== undefined && realm !== undefined
-        ? { realm, clientType }
-        : realm !== undefined
-          ? { realm }
-          : {}
+      clientType !== undefined && isWalnutAdminClientType(clientType) ? { clientType } : {}
     this.eventBus?.emit('auth.client_policy.changed', payload)
   }
 
-  /**
-   * 跨实例策略失效：缺省 / 非法 clientType 都按「整表失效」保守处理（宁可多清一次，
-   * 不可漏清导致远端继续用旧策略 60s）。
-   */
   /**
    * Policy Center 策略变更事件：client-policy 的 mode / 管理面经策略中心写入时清缓存；
    * 其他策略族不影响端级策略行。缺省 key 保守按整表失效处理。
@@ -441,21 +346,10 @@ export class AuthClientPolicyService
 
   @OnEvent(WalnutAdminConstAppEvent.AUTH_CLIENT_POLICY_CHANGED)
   handleClientPolicyChanged(payload: IWalnutAdminAuthClientPolicyChangedEvent): void {
-    const { realm, clientType } = payload
+    const { clientType } = payload
 
-    if (clientType !== undefined && isWalnutAdminClientType(clientType)) {
-      if (realm !== undefined && isWalnutAdminRealm(realm)) {
-        this.invalidate(realm, clientType)
-        return
-      }
-
-      // 旧版事件只有 clientType：保守地按整表失效（宁可多清一次）。
-      this.invalidate()
-      return
-    }
-
-    if (realm !== undefined && isWalnutAdminRealm(realm)) {
-      this.invalidate(realm)
+    if (typeof clientType === 'string' && isWalnutAdminClientType(clientType)) {
+      this.invalidate(clientType)
       return
     }
 
@@ -463,58 +357,36 @@ export class AuthClientPolicyService
   }
 
   /**
-   * 读库：`(realm, clientType)` 行 + 同 realm 行（后者只给缺失端的 realm floor 用）。
-   * 两次读分离开口：realm 行读取失败不得丢掉已读到的 policy 行（否则会回落默认，
-   * 可能比该端显式配置更宽松）；只有「本端行读取失败」或「无行且 floor 读失败」才标记
-   * readFailed 走 fail-closed。失败均按受控兜底处理，不阻断登录。
+   * 读库：读取 clientType 对应的策略行。只有「本端行读取失败」才标记 readFailed
+   * 走 fail-closed。失败均按受控兜底处理，不阻断登录。
    */
-  private async loadRows(
-    realm: IWalnutAdminRealm,
+  private async loadRow(
     clientType: IWalnutAdminClientType,
     em?: EntityManager,
   ): Promise<{
     row: AuthClientPolicyEntity | null
-    realmRows: AuthClientPolicyEntity[]
     readFailed: boolean
   }> {
-    let row: AuthClientPolicyEntity | null = null
     try {
-      row = await this.repo.findByRealmAndClientType(realm, clientType, em)
+      const row = await this.repo.findByClientType(clientType, em)
+      return { row, readFailed: false }
     } catch (error) {
       this.authMetrics?.recordPolicyCache('error')
       this.logger.error(
-        `Failed to read auth_client_policy (${realm}:${clientType}), falling back to built-in defaults: ${
+        `Failed to read auth_client_policy (${clientType}), falling back to built-in defaults: ${
           error instanceof Error ? error.message : String(error)
         }`,
       )
-      return { row: null, realmRows: [] as AuthClientPolicyEntity[], readFailed: true }
-    }
-
-    try {
-      const realmRows = await this.repo.findByRealm(realm, em)
-      return { row, realmRows, readFailed: false }
-    } catch (error) {
-      const readFailed = row === null
-      if (readFailed) {
-        this.authMetrics?.recordPolicyCache('error')
-      }
-      this.logger.error(
-        `Failed to read realm-floor rows for auth_client_policy (${realm}); ` +
-          `${row === null ? 'falling back to built-in defaults' : 'keeping policy row'}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-      )
-      return { row, realmRows: [], readFailed }
+      return { row: null, readFailed: true }
     }
   }
 
-  /** 行（或缺失）→ 逐字段生效值 + sources（realm 是显式维度，不再由 ct 推导） */
+  /** 行（或缺失）→ 逐字段生效值 + sources（策略键只有 clientType 一维） */
   private resolveFromRow(
     row: AuthClientPolicyEntity | null,
-    realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
   ): { policy: IWalnutAdminClientPolicy; sources: IWalnutAdminClientPolicyFieldSources } {
-    const defaults = createDefaultClientPolicy(realm, clientType)
+    const defaults = createDefaultClientPolicy(clientType)
     const rowPresent = row !== null
     const bool = (value: boolean) => typeof value === 'boolean'
 
@@ -593,7 +465,7 @@ export class AuthClientPolicyService
       rowValue: row?.requireMfa ?? null,
       isValid: bool,
       fallback: defaults.requireMfa,
-      // F-03：非法值不得回落宽松默认（admin-web 默认 false）；按 fail-closed 要求 MFA。
+      // F-03：非法值不得回落宽松默认；按 fail-closed 要求 MFA。
       invalidValue: true,
     })
     const absoluteTtl = this.resolveField<number>({
@@ -606,10 +478,9 @@ export class AuthClientPolicyService
         Number.isInteger(value) &&
         value >= CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS &&
         value <= CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS,
-      fallback: DefaultAbsoluteTtlSeconds[realm],
+      fallback: DefaultAbsoluteTtlSeconds[clientType],
     })
     const allowedLoginChannels = this.resolveAllowedLoginChannelsField({
-      realm,
       clientType,
       rowPresent,
       rowValue: row?.allowedLoginChannels ?? null,
@@ -645,7 +516,6 @@ export class AuthClientPolicyService
 
     return {
       policy: {
-        realm,
         clientType,
         allowConcurrent: allowConcurrent.value,
         shareToken: shareToken.value,
@@ -673,18 +543,17 @@ export class AuthClientPolicyService
    * 空数组 = 全部通道关闭（fail-closed），source 仍标 `invalid` 便于诊断。
    */
   private resolveAllowedLoginChannelsField(params: {
-    realm: IWalnutAdminRealm
     clientType: IWalnutAdminClientType
     rowPresent: boolean
     rowValue: unknown
     fallback: readonly IWalnutAdminLoginChannel[]
   }): IClientPolicyFieldResolution<readonly IWalnutAdminLoginChannel[]> {
-    const { realm, clientType, rowPresent, rowValue, fallback } = params
+    const { clientType, rowPresent, rowValue, fallback } = params
 
     if (rowPresent && rowValue !== null && rowValue !== undefined) {
       if (isValidAllowedLoginChannels(rowValue)) {
         return {
-          value: resolveAllowedLoginChannelsForClient(realm, clientType, rowValue),
+          value: resolveAllowedLoginChannelsForClient(clientType, rowValue),
           source: ClientPolicySource.ROW,
         }
       }
@@ -733,176 +602,6 @@ export class AuthClientPolicyService
     this.logger.error(
       `[AuthClientPolicy] invalid row value for ${clientType}.${field}; falling back`,
     )
-  }
-
-  /**
-   * realm 安全下限（K7b）的最后一道：admin 原生载体的 MFA / device / sign 一旦被
-   * 行值置 false，这里强制拉回 true（floor 只能收紧，不能放宽）。
-   * 浏览器 admin-web / admin-desktop 保持既有档位（对二者零变化）。
-   */
-  private applySecurityFloor(
-    policy: IWalnutAdminClientPolicy,
-    sources: IWalnutAdminClientPolicyFieldSources,
-  ): {
-    policy: IWalnutAdminClientPolicy
-    sources: IWalnutAdminClientPolicyFieldSources
-  } {
-    const realmPolicy = REALM_POLICY[policy.realm]
-
-    if (realmPolicy === undefined) {
-      return { policy, sources }
-    }
-
-    const secured = { ...policy }
-    const nextSources = { ...sources }
-    let changed = false
-
-    // admin 原生载体：MFA / device / sign 不允许被行值或 env 降档（浏览器保持既有档位）
-    if (!isBrowserClientType(policy.clientType)) {
-      const floor = realmPolicy.securityFloor
-
-      for (const field of ['requireDevice', 'requireSign', 'requireMfa'] as const) {
-        if (floor[field] && !secured[field]) {
-          secured[field] = true
-          // 生效值来自 contract floor，不是行值：source 记 default 提醒运维「行里的 false 没生效」
-          nextSources[field] = ClientPolicySource.DEFAULT
-          changed = true
-        }
-      }
-    }
-
-    // admin 域默认要求绑定 MFA（mfaSetupRequired=true 是域下限，行值不能降）
-    if (realmPolicy.mfaSetupRequired && !secured.requireMfaSetup) {
-      secured.requireMfaSetup = true
-      nextSources.requireMfaSetup = ClientPolicySource.DEFAULT
-      changed = true
-    }
-
-    if (!changed) {
-      return { policy, sources }
-    }
-
-    this.logger.warn(
-      `[AuthClientPolicy] realm=${policy.realm} ${policy.clientType} below security floor; ` +
-        `floor fields forced tighter`,
-    )
-
-    return { policy: secured, sources: nextSources }
-  }
-
-  /**
-   * 「不弱于同 realm 最严配置」地板。
-   * 只作用于**没有该端行**的端；已配置端必须保留自身档位（含 NULL → 默认继承）。
-   * floor 计算前先把 NULL 字段解析成非空值（NULL 不能当 false / 0），
-   * 再做 min / max / OR 合并。
-   */
-  private applyRealmFloor(
-    base: IWalnutAdminClientPolicy,
-    baseSources: IWalnutAdminClientPolicyFieldSources,
-    realmRows: AuthClientPolicyEntity[],
-  ): {
-    policy: IWalnutAdminClientPolicy
-    sources: IWalnutAdminClientPolicyFieldSources
-  } {
-    const rows = realmRows.filter(
-      (row) => row.status && row.realm === base.realm && isWalnutAdminClientType(row.clientType),
-    )
-
-    if (rows.length === 0) {
-      return { policy: base, sources: baseSources }
-    }
-
-    const strictestLogin = (
-      left: IWalnutAdminClientPolicyOnNewLogin,
-      right: IWalnutAdminClientPolicyOnNewLogin,
-    ) => {
-      const rank = { allow: 0, replace: 1, reject: 2 } as const
-      return rank[right] > rank[left] ? right : left
-    }
-
-    const floor = rows
-      .map((row) => this.resolveFromRow(row, row.realm, row.clientType).policy)
-      .reduce<IClientPolicyRealmFloor>(
-        (acc, policy) => ({
-          allowConcurrent: acc.allowConcurrent && policy.allowConcurrent,
-          maxSessions: Math.min(acc.maxSessions, policy.maxSessions),
-          onNewLogin: strictestLogin(acc.onNewLogin, policy.onNewLogin),
-          absoluteTtlSeconds: Math.min(
-            acc.absoluteTtlSeconds,
-            this.resolveEffectiveAbsoluteTtl(policy),
-          ),
-          allowedLoginChannels:
-            acc.allowedLoginChannels === null
-              ? policy.allowedLoginChannels
-              : acc.allowedLoginChannels.filter((channel) =>
-                  policy.allowedLoginChannels.includes(channel),
-                ),
-          requireDevice: acc.requireDevice || policy.requireDevice,
-          requireSign: acc.requireSign || policy.requireSign,
-          requireCap: acc.requireCap || policy.requireCap,
-          requireMfa: acc.requireMfa || policy.requireMfa,
-          requireMfaSetup: acc.requireMfaSetup || policy.requireMfaSetup,
-        }),
-        {
-          allowConcurrent: true,
-          maxSessions: Number.POSITIVE_INFINITY,
-          onNewLogin: ClientPolicyOnNewLogin.ALLOW,
-          absoluteTtlSeconds: Number.POSITIVE_INFINITY,
-          allowedLoginChannels: null,
-          requireDevice: false,
-          requireSign: false,
-          requireCap: false,
-          requireMfa: false,
-          requireMfaSetup: false,
-        },
-      )
-
-    const baseTtl = this.resolveEffectiveAbsoluteTtl(base)
-
-    const policy: IWalnutAdminClientPolicy = {
-      ...base,
-      allowConcurrent: base.allowConcurrent && floor.allowConcurrent,
-      maxSessions: Math.min(base.maxSessions, floor.maxSessions),
-      onNewLogin: strictestLogin(base.onNewLogin, floor.onNewLogin),
-      // replace_scope 不作为地板维度（scope 是操作范围，不是强弱档位）
-      replaceScope: base.replaceScope,
-      absoluteTtlSeconds:
-        floor.absoluteTtlSeconds < baseTtl ? floor.absoluteTtlSeconds : base.absoluteTtlSeconds,
-      allowedLoginChannels:
-        floor.allowedLoginChannels === null
-          ? base.allowedLoginChannels
-          : base.allowedLoginChannels.filter((channel) =>
-              floor.allowedLoginChannels!.includes(channel),
-            ),
-      requireDevice: base.requireDevice || floor.requireDevice,
-      requireSign: base.requireSign || floor.requireSign,
-      requireCap: base.requireCap || floor.requireCap,
-      requireMfa: base.requireMfa || floor.requireMfa,
-      requireMfaSetup: base.requireMfaSetup || floor.requireMfaSetup,
-    }
-
-    // 地板把哪个字段收紧了，就把它的 source 标成 realm-floor（值来自同 realm 另一行，
-    // 不是本端显式配置；UI 据此区分「显式 / 域下限 / 默认」）。
-    const sources: IWalnutAdminClientPolicyFieldSources = { ...baseSources }
-    if (policy.allowConcurrent !== base.allowConcurrent)
-      sources.allowConcurrent = ClientPolicySource.REALM_FLOOR
-    if (policy.maxSessions !== base.maxSessions)
-      sources.maxSessions = ClientPolicySource.REALM_FLOOR
-    if (policy.onNewLogin !== base.onNewLogin) sources.onNewLogin = ClientPolicySource.REALM_FLOOR
-    if (policy.absoluteTtlSeconds !== base.absoluteTtlSeconds)
-      sources.absoluteTtlSeconds = ClientPolicySource.REALM_FLOOR
-    if (policy.allowedLoginChannels.length !== base.allowedLoginChannels.length)
-      sources.allowedLoginChannels = ClientPolicySource.REALM_FLOOR
-    if (policy.requireDevice !== base.requireDevice)
-      sources.requireDevice = ClientPolicySource.REALM_FLOOR
-    if (policy.requireSign !== base.requireSign)
-      sources.requireSign = ClientPolicySource.REALM_FLOOR
-    if (policy.requireCap !== base.requireCap) sources.requireCap = ClientPolicySource.REALM_FLOOR
-    if (policy.requireMfa !== base.requireMfa) sources.requireMfa = ClientPolicySource.REALM_FLOOR
-    if (policy.requireMfaSetup !== base.requireMfaSetup)
-      sources.requireMfaSetup = ClientPolicySource.REALM_FLOOR
-
-    return { policy, sources }
   }
 }
 

@@ -9,8 +9,8 @@ import { SessionMaintenanceRetry1793620000000 } from '../../../migrations/179362
 
 /**
  * 179362 会话维护待清理标记迁移（真实集成库，事务内执行并回滚）：
- * UP 加列/回填/部分索引幂等；只有历史 legacy 异常且 session_id 非空的
- * forceQuitOnline 行被标记；普通管理员 forceQuitOnline 行保持 false；DOWN 可逆；
+ * UP 加列/回填/部分索引幂等；只有历史 legacy 异常（未识别的端类型）且 session_id 非空的
+ * forceQuitOnline 行被标记；普通 forceQuitOnline 行保持 false；DOWN 可逆；
  * 重新 UP 重新回填。不触碰 dev 库。
  */
 
@@ -79,10 +79,23 @@ async function indexDef(name: string): Promise<string> {
   return String(rows[0]?.indexdef ?? '')
 }
 
+/**
+ * 构造「历史未识别端类型」RT 行：最终 CHECK 只接受四端，先临时放宽到五端
+ * （含已被 179356 移除的 admin-mobile），事务回滚会恢复四端约束。
+ */
+async function widenRtClientTypeCheck(): Promise<void> {
+  await runner.query('ALTER TABLE auth_refresh_token DROP CONSTRAINT IF EXISTS ck_rt_client_type')
+  await runner.query(
+    `ALTER TABLE auth_refresh_token
+       ADD CONSTRAINT ck_rt_client_type
+       CHECK (client_type IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app'))`,
+  )
+}
+
 async function seedFixtures() {
   const userId = randomUUID()
   const deviceId = `d1_${randomUUID().replaceAll('-', '')}`
-  await runner.query(`INSERT INTO sys_user (id, user_name, realm) VALUES ($1, $2, 'admin')`, [
+  await runner.query(`INSERT INTO sys_user (id, user_name) VALUES ($1, $2)`, [
     userId,
     `sm-migration-${userId.slice(0, 8)}`,
   ])
@@ -101,15 +114,14 @@ async function insertRt(input: {
   revoked: boolean
   revokeReason: string | null
   sessionId: string | null
-  realm: string
   clientType?: string
 }) {
   const id = randomUUID()
   await runner.query(
     `INSERT INTO auth_refresh_token
        (id, jti, user_id, device_id, encrypted_token, expired_at, revoked, revoke_reason,
-        session_id, realm, client_type)
-     VALUES ($1, $2, $3, $4, $5, now() + interval '1 hour', $6, $7, $8, $9, $10)`,
+        session_id, client_type)
+     VALUES ($1, $2, $3, $4, $5, now() + interval '1 hour', $6, $7, $8, $9)`,
     [
       id,
       input.jti,
@@ -119,7 +131,6 @@ async function insertRt(input: {
       input.revoked,
       input.revokeReason,
       input.sessionId,
-      input.realm,
       input.clientType ?? 'admin-web',
     ],
   )
@@ -158,6 +169,8 @@ describe('179362 会话维护待清理标记迁移（真实 PG，事务回滚）
       expect(await indexExists('idx_rt_legacy_cleanup_pending')).toBe(false)
 
       const { userId, deviceId } = await seedFixtures()
+      await widenRtClientTypeCheck()
+
       const legacyId = await insertRt({
         userId,
         deviceId,
@@ -165,7 +178,7 @@ describe('179362 会话维护待清理标记迁移（真实 PG，事务回滚）
         revoked: true,
         revokeReason: 'forceQuitOnline',
         sessionId: randomUUID(),
-        realm: 'app',
+        clientType: 'admin-mobile',
       })
       const normalForceQuitId = await insertRt({
         userId,
@@ -174,7 +187,7 @@ describe('179362 会话维护待清理标记迁移（真实 PG，事务回滚）
         revoked: true,
         revokeReason: 'forceQuitOnline',
         sessionId: randomUUID(),
-        realm: 'admin',
+        clientType: 'admin-web',
       })
       const legacyNoSessionId = await insertRt({
         userId,
@@ -183,7 +196,7 @@ describe('179362 会话维护待清理标记迁移（真实 PG，事务回滚）
         revoked: true,
         revokeReason: 'forceQuitOnline',
         sessionId: null,
-        realm: 'app',
+        clientType: 'admin-mobile',
       })
       const legacyRotateId = await insertRt({
         userId,
@@ -192,7 +205,7 @@ describe('179362 会话维护待清理标记迁移（真实 PG，事务回滚）
         revoked: true,
         revokeReason: 'rotate',
         sessionId: randomUUID(),
-        realm: 'app',
+        clientType: 'admin-mobile',
       })
       const activeLegacyId = await insertRt({
         userId,
@@ -201,8 +214,7 @@ describe('179362 会话维护待清理标记迁移（真实 PG，事务回滚）
         revoked: false,
         revokeReason: null,
         sessionId: randomUUID(),
-        realm: 'app',
-        clientType: 'admin-desktop',
+        clientType: 'admin-mobile',
       })
 
       await migration.up(runner)
@@ -212,6 +224,7 @@ describe('179362 会话维护待清理标记迁移（真实 PG，事务回滚）
         /WHERE \(?legacy_session_cleanup_pending = true\)?/,
       )
 
+      // 只有「未识别端类型 + 已撤销 forceQuitOnline + session_id 非空」的 legacy 行被标记
       expect(await pendingOf(legacyId)).toBe(true)
       expect(await pendingOf(normalForceQuitId)).toBe(false)
       expect(await pendingOf(legacyNoSessionId)).toBe(false)
@@ -238,7 +251,7 @@ describe('179362 会话维护待清理标记迁移（真实 PG，事务回滚）
       expect(await pendingOf(legacyId)).toBe(true)
       expect(await pendingOf(normalForceQuitId)).toBe(false)
 
-      // 迁移后新插入的行默认未标记（无残余默认 true）
+      // 迁移后新插入的合法端类型行默认未标记（无残余默认 true）
       const newRowId = await insertRt({
         userId,
         deviceId,
@@ -246,7 +259,7 @@ describe('179362 会话维护待清理标记迁移（真实 PG，事务回滚）
         revoked: true,
         revokeReason: 'forceQuitOnline',
         sessionId: randomUUID(),
-        realm: 'app',
+        clientType: 'admin-web',
       })
       expect(await pendingOf(newRowId)).toBe(false)
     })

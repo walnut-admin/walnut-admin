@@ -1,11 +1,11 @@
 /**
- * 历史 migration 冻结账本（**内容 hash + 旧路径**）。
- *
- * 背景：migration 只做结构、不新增数据回填 migration；历史已执行 migration 不篡改、暂不改名。
- * 因此本账本按**文件内容 sha256** 认 legacy：即使后续只改文件名（内容不变）也仍然放行；
- * 内容一旦变化就会命中 `legacy-modified` 违规。
- *
- * 新增 migration 不要往这里加！例外必须经评审后在 PR 中显式登记（path + hash + 理由），
+ * 历史 migration 冻结账本（内容 hash + 旧路径；legacy 按文件内容 sha256 认）。
+ * 背景：migration 只做结构；历史已执行 migration 默认只读、不改名，内容变化即 `legacy-modified`。
+ * Round18 一次性重基线：统一账号—角色—权限模型收口，历史链按最终全局结构整体重写
+ * （去掉旧账号维度列 / CHECK / 索引 / 策略行，移除只做该维度的 1 条历史迁移）并重算下列
+ * sha256；后续历史 migration 仍只读，结构变更走新增 migration。
+ * 旧库**不提供原地升级**：需备份后按新迁移链重建 + seed，再按字段映射导入业务数据。
+ * 新增 migration 不要往这里加！例外须经评审在 PR 中显式登记（path + hash + 理由），
  * 且不能是新的数据回填 migration（`lint:db-migrations` 对非 legacy 文件一律拒绝 DML）。
  */
 export interface LegacyMigration {
@@ -99,27 +99,27 @@ export const LEGACY_MIGRATIONS: readonly LegacyMigration[] = [
   },
   {
     originalPath: '1793440000000-MultiClientKernel.ts',
-    sha256: '61b610a2f1f319feccc3b87c7492c242526d10dada40c5517ffe2f6f21c2e688',
+    sha256: '8fe1a50f997d87c6db8496da0c00c8a13d71c075f87bc1646a8d0071af046066',
     dml: true,
-    note: 'legacy: multi-client kernel DDL + policy seed rows',
+    note: 'legacy: rewritten R18 to final global model (client kernel DDL + policy seed rows)',
   },
   {
     originalPath: '1793450000000-MultiClientRtUnique.ts',
-    sha256: '7fff70f1141126a6084265a347434c3c2d2c26b6fe0c65f14959b567c65a498b',
+    sha256: '514055f3d66c9da34f89e478ed6842abeecd559d199d2b9185d829d49f498ea2',
     dml: false,
-    note: 'multi-client unique DDL',
+    note: 'legacy: rewritten R18 to final global model (multi-client unique DDL)',
   },
   {
     originalPath: '1793460000000-AuthSchemaDedup.ts',
-    sha256: 'e2b1b0459f1c09925e271156b0b6dac269950f868826275efb8ee30c92ddb1e9',
+    sha256: '9298de8779d3b5a6796dafdf46961438ab1bc290f1fa9ff94b159db327a53e3c',
     dml: true,
-    note: 'legacy: auth schema dedup before constraints',
+    note: 'legacy: rewritten R18 to final global model (auth schema checks + index cleanup)',
   },
   {
     originalPath: '1793470000000-AuthDataCanon.ts',
-    sha256: 'a21b00872f86e4b037d48930aa79b1d0b900054d5ffbad31b7ba461ec892db17',
+    sha256: 'f71294fe16aa217ae757d8066b3cd7ca654f38875e9bd2ddcc210cfc5d1d8e3a',
     dml: true,
-    note: 'legacy: auth data canonicalization',
+    note: 'legacy: rewritten R18 to final global model (policy + setting normalization)',
   },
   {
     originalPath: '1793480000000-UserDeviceDropLinkType.ts',
@@ -129,15 +129,15 @@ export const LEGACY_MIGRATIONS: readonly LegacyMigration[] = [
   },
   {
     originalPath: '1793490000000-AuthWechatMiniapp.ts',
-    sha256: '67a3ae893766ec98c39d5a21eb2b2355163f825f7fe407301c89632c206d1f4d',
+    sha256: 'dda70d751a7acababa71f9129e260b1708ce3a7c6e50f2e389f1aa90f39560f5',
     dml: true,
-    note: 'legacy: wechat miniapp DDL + policy rows',
+    note: 'legacy: rewritten R18 to final global model (wechat DDL + role/policy rows)',
   },
   {
     originalPath: '1793500000000-AuthClientPolicyManagement.ts',
-    sha256: 'ba7748bb98030a69b3a19e93f6a8ae62dfa293d3712ad00bb8cc4564fcfa7e78',
+    sha256: 'faf76b26eff3559abb6fc3834e0247d41594ba551dee9853efa566238c7e6859',
     dml: true,
-    note: 'legacy: client policy schema + data rewrite',
+    note: 'legacy: rewritten R18 to final global model (policy defaults normalization)',
   },
   {
     originalPath: '1793510000000-AuthDeviceLogin.ts',
@@ -147,9 +147,9 @@ export const LEGACY_MIGRATIONS: readonly LegacyMigration[] = [
   },
   {
     originalPath: '1793520000000-AdminMobileClientType.ts',
-    sha256: 'b311965df2b4d8c6231d7f483359b00232ae166d18592257a87825bd1dc92c8b',
+    sha256: 'ba79967bfc9fd0876484fb9f8e8d27b3aaded4ada31c674184f34db7e271740d',
     dml: true,
-    note: 'legacy: client-type rows DDL-coupled rewrite',
+    note: 'legacy: rewritten R18 to final global model (client-type rows DDL-coupled rewrite)',
   },
   {
     originalPath: '1793530000000-AuthDeviceKey.ts',
@@ -159,45 +159,39 @@ export const LEGACY_MIGRATIONS: readonly LegacyMigration[] = [
   },
   {
     originalPath: '1793540000000-AppPassword.ts',
-    sha256: '255a33c773b092b42c6f18e2debb9b87b23ae46496f8e5ae08c737fba5d1ad59',
+    sha256: 'dece2d4f8cba9e154bba9723a1b865c7f8c25117f68421e283067399cece3257',
     dml: true,
-    note: 'legacy: app password DDL + policy rows',
-  },
-  {
-    originalPath: '1793550000000-AuthClientPolicyRealm.ts',
-    sha256: '18ebd5ac9fe25bc40d6a998b80e393d1ad4544dc7aafbe72df82cb87cf7830a9',
-    dml: true,
-    note: 'legacy: client policy realm DDL + rewrite',
+    note: 'legacy: rewritten R18 to final global model (app password DDL + policy rows)',
   },
   {
     originalPath: '1793560000000-DropAdminMobileClient.ts',
-    sha256: '5be5ccdf342fc642c93cc4e459f4bd4631fa2b953c71f34c8b7d967ab379f489',
+    sha256: '1a0192a0703095d35dc01452548e1e1d90086c184a91aa7d83fd421d9ed8836e',
     dml: true,
-    note: 'legacy: drop admin-mobile client + row rewrite',
+    note: 'legacy: rewritten R18 to final global model (drop transient client + row cleanup)',
   },
   {
     originalPath: '1793570000000-AuthClientPolicyChannels.ts',
-    sha256: 'a997a454a3fd2f516141ef4cc2e945efdc757098f8f12a804634c1414fd1a02d',
-    dml: true,
-    note: 'legacy: client policy channels DDL + rewrite',
+    sha256: 'd7398424c23c8167143e5eeb8e2fe704e1e398130550fee8e446e5db58f1c016',
+    dml: false,
+    note: 'legacy: rewritten R18 to final global model (policy channel columns DDL)',
   },
   {
     originalPath: '1793580000000-EnableAppWebDesktopClients.ts',
-    sha256: '531974c44f6e874357b802cb5ff84ced84a32a45f6453f861814e52be7cb713f',
+    sha256: '242e9f6670c241156ae913b946948b93de20fb9cee046760e3df70e7878c85c4',
     dml: true,
-    note: 'legacy: feature gate client rows',
+    note: 'legacy: rewritten R18 to final global model (enable four-end policy matrix)',
   },
   {
     originalPath: '1793590000000-EnableStandardCapForDesktopMobile.ts',
-    sha256: 'a88a32419272dbb96e4cdef5f21334012da410411c17ff75c840d9b0501db17f',
+    sha256: '2460883ed6f8670e2c2455eee39bf9259c56bc70524e6d0c9bf3e99c3b2e32b4',
     dml: true,
-    note: 'legacy: feature gate client rows',
+    note: 'legacy: rewritten R18 to final global model (desktop/mobile require_cap normalization)',
   },
   {
     originalPath: '1793600000000-EnableMiniappWasmCapOpaque.ts',
-    sha256: '7ae5b61a41170dcce33cb0b051258f0ef6aed5c9525e66200554811a13c0a064',
+    sha256: 'fff96e87b48c749ee396fb4dc5e5826223f8aab1ea48a34f17d6dda810a129e6',
     dml: true,
-    note: 'legacy: feature gate client rows',
+    note: 'legacy: rewritten R18 to final global model (miniapp require_cap normalization)',
   },
   {
     originalPath: '1793610000000-PolicyCenter.ts',
@@ -207,9 +201,9 @@ export const LEGACY_MIGRATIONS: readonly LegacyMigration[] = [
   },
   {
     originalPath: '1793620000000-SessionMaintenanceRetry.ts',
-    sha256: '9c9cefb27180bedae82e5f5831ab5425fd0d3715681cef10137e6284b4fa4bec',
+    sha256: '8ebd0b06cb2a58bc32ed8fecddcbf0f65ba12aeac21e36e19e8dad2c94f5cc34',
     dml: false,
-    note: 'session maintenance DDL',
+    note: 'legacy: rewritten R18 to final global model (session maintenance backfill)',
   },
   {
     originalPath: '1793630000000-PolicyCenterBackfill.ts',

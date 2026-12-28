@@ -13,7 +13,7 @@ import {
  * - `observe` / `entry` / `all` / `default-deny` → 原值，`explicit=true`；
  * - 其它值抛受控错误（脏值不静默回落）。
  *
- * 历史开关（`AUTH_REALM_ENFORCE` 等）已从 schema / 模板 / 代码彻底移除；
+ * 历史准入开关已从 schema / 模板 / 代码彻底移除；
  * 出现时按普通未知 env 忽略，不再有专门的遗留告警面。
  */
 export interface IWalnutAuthAdmissionModeResolution {
@@ -88,7 +88,7 @@ export function readAuthBooleanFlag(value: unknown, envName: string): IWalnutAut
 
 /**
  * 生产 fail-closed 闸（BE-01）：production 不允许 observe 或 entry——两者下已认证请求的
- * `@RequireRealm` / `@RequireClientType` 都不会被 access 级 enforce（observe 只记录；
+ * `@RequireAccess` / `@RequireClientType` 都不会被 access 级 enforce（observe 只记录；
  * entry 只收紧登录/刷新入口）。生产从 `all` 或 `default-deny` 起步。
  * `AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一显式豁免（临时观察 / 回滚 / 过渡窗口）；dev / test / stage 不受影响。
  */
@@ -108,7 +108,7 @@ export function assertAuthObserveAllowedInProd(env: Record<string, unknown>): vo
   throw new Error(
     '[config] NODE_ENV=production 但 AUTH_ADMISSION_MODE=' +
       `${admission.mode}：生产只接受 all / default-deny（未设置按 observe 处理）。` +
-      'observe 与 entry 下 @RequireRealm / @RequireClientType 对已认证请求不 enforce' +
+      'observe 与 entry 下 @RequireAccess / @RequireClientType 对已认证请求不 enforce' +
       '（entry 只收紧登录/刷新入口）。请显式设置 AUTH_ADMISSION_MODE=all / default-deny，' +
       '或仅在限时临时观察 / 回滚窗口设置 AUTH_ALLOW_OBSERVE_IN_PROD=1 显式豁免' +
       '（不得长期使用）。',
@@ -127,7 +127,6 @@ export function assertAuthObserveAllowedInProd(env: Record<string, unknown>): vo
 export interface IAuthAdmissionCoverageManifestTotals {
   handlers: number
   controllers: number
-  missingRealm: number
   missingCategory: number
   missingPublicReason: number
   classPublicUnscoped: number
@@ -137,7 +136,6 @@ export interface IAuthAdmissionCoverageManifestTotals {
 export const AUTH_ADMISSION_MANIFEST_REQUIRED_TOTALS = [
   'handlers',
   'controllers',
-  'missingRealm',
   'missingCategory',
   'missingPublicReason',
   'classPublicUnscoped',
@@ -146,7 +144,6 @@ export const AUTH_ADMISSION_MANIFEST_REQUIRED_TOTALS = [
 
 /** 缺失计数（不含 handlers / controllers —— 那两个是「扫描面有牙」的计数） */
 export const AUTH_ADMISSION_MANIFEST_MISSING_TOTALS = [
-  'missingRealm',
   'missingCategory',
   'missingPublicReason',
   'classPublicUnscoped',

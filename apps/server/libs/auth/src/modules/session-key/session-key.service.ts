@@ -1,5 +1,5 @@
 import type { WalnutLockService } from '@walnut-server/lock'
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { AuthSession, IWalnutAuthSessionKeyRecord } from '../session/session.service'
 import { randomBytes } from 'node:crypto'
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
@@ -55,7 +55,6 @@ export interface ISessionKeyActor {
   userId: string
   sid: string
   deviceId: string
-  realm?: IWalnutAdminRealm | null
   clientType?: IWalnutAdminClientType | null
   mfaVerified?: boolean
   mfaSetup?: boolean
@@ -67,7 +66,6 @@ interface ISessionKeyChallengeRecord {
   userId: string
   deviceId: string
   sid: string
-  realm?: IWalnutAdminRealm
   clientType?: IWalnutAdminClientType
   challenge: string
   issuedAt: number
@@ -150,7 +148,6 @@ export class AuthSessionKeyService {
       outcome: result === 'success' ? 'success' : 'failure',
       userId: actor?.userId ?? null,
       actorId: actor?.userId ?? null,
-      realm: actor?.realm ?? null,
       clientType: actor?.clientType ?? null,
       deviceId: actor?.deviceId ?? null,
       sessionId: actor?.sid ?? null,
@@ -331,7 +328,6 @@ export class AuthSessionKeyService {
       userId: actor.userId,
       deviceId: actor.deviceId,
       sid: actor.sid,
-      ...(actor.realm === null || actor.realm === undefined ? {} : { realm: actor.realm }),
       ...(actor.clientType === null || actor.clientType === undefined
         ? {}
         : { clientType: actor.clientType }),

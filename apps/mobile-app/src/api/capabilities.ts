@@ -1,6 +1,11 @@
 import type { IWalnutAdminAuthCapabilities } from '@walnut/contract'
 import type { MobileHttpClient } from '@/http/fetch-client'
-import { AuthRoutes, ClientType, isWalnutAdminClientType } from '@walnut/contract'
+import {
+  AuthRoutes,
+  ClientType,
+  isWalnutAdminClientType,
+  PUBLIC_SIGNUP_DEFAULT_ROLE_KEY,
+} from '@walnut/contract'
 
 /**
  * 统一认证能力探测（`GET /auth/capabilities`，公开只读 / SignFree / CapFree / DeviceFree）。
@@ -23,10 +28,6 @@ function readChannel(value: unknown) {
   }
 }
 
-function readRealm(value: unknown): 'admin' | 'app' | null {
-  return value === 'admin' || value === 'app' ? value : null
-}
-
 /** 把不可信 JSON 收窄为统一能力形状；缺 channels 等核心形状返回 null。 */
 export function normalizeMobileAuthCapabilities(value: unknown): MobileAuthCapabilities | null {
   if (!isRecord(value) || !isRecord(value.channels)) return null
@@ -37,13 +38,10 @@ export function normalizeMobileAuthCapabilities(value: unknown): MobileAuthCapab
   const providers = isRecord(oauth.providers) ? oauth.providers : {}
   const carrier = isRecord(value.carrier) ? value.carrier : {}
   const registration = isRecord(value.registration) ? value.registration : {}
-  const allowedRealms = Array.isArray(registration.allowedRealms)
-    ? registration.allowedRealms
-        .map(readRealm)
-        .filter((realm): realm is 'admin' | 'app' => realm !== null)
-    : []
-  const targetRealm = readRealm(registration.targetRealm)
-
+  const defaultRoleKey =
+    registration.defaultRoleKey === PUBLIC_SIGNUP_DEFAULT_ROLE_KEY
+      ? PUBLIC_SIGNUP_DEFAULT_ROLE_KEY
+      : null
   return {
     carrier: {
       clientType: isWalnutAdminClientType(carrier.clientType)
@@ -79,8 +77,7 @@ export function normalizeMobileAuthCapabilities(value: unknown): MobileAuthCapab
     },
     registration: {
       allowed: registration.allowed === true,
-      targetRealm,
-      allowedRealms,
+      defaultRoleKey,
     },
   }
 }
@@ -102,4 +99,11 @@ export function isOpaqueLoginEnabled(
   capabilities: MobileAuthCapabilities | null | undefined,
 ): boolean {
   return capabilities?.channels.opaque.enabled === true
+}
+
+/** 服务端声明该载体具备扫码确认 UI/流程能力；能力缺失或失败一律按不可用处理。 */
+export function isMobileQrConfirmEnabled(
+  capabilities: MobileAuthCapabilities | null | undefined,
+): boolean {
+  return capabilities?.carrier.qrConfirmUi === true
 }

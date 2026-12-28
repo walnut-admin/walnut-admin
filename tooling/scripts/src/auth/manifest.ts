@@ -92,7 +92,6 @@ export function parseAuthManifestArgs(
 const REQUIRED_TOTALS = [
   'handlers',
   'controllers',
-  'missingRealm',
   'missingCategory',
   'missingPublicReason',
   'classPublicUnscoped',
@@ -100,7 +99,6 @@ const REQUIRED_TOTALS = [
 ] as const
 
 const MISSING_TOTALS = [
-  'missingRealm',
   'missingCategory',
   'missingPublicReason',
   'classPublicUnscoped',
@@ -195,7 +193,6 @@ export function formatAuthManifestSummary(
   const rel = relative(resolve(repoRoot), resolve(outPath))
   const displayPath = rel.startsWith('..') || isAbsolute(rel) ? outPath : rel.replaceAll('\\', '/')
   const missingKeys = [
-    'missingRealm',
     'missingCategory',
     'missingPublicReason',
     'classPublicUnscoped',

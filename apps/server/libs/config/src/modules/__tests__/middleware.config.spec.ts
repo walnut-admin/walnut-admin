@@ -161,9 +161,9 @@ describe('middleware.cors.allowHeader：签名头 / 凭据头', () => {
 })
 
 /**
- * Round7 task-54：高价值响应签名头 `X-Response-Sign` 是**非 safelisted 响应头**，浏览器跨源
+ * Round7 task-54：响应签名头 `X-Response-Sign` 是**非 safelisted 响应头**，浏览器跨源
  * （admin dev 3100 → server 3000）默认对它 `getResponseHeader` 返回 null；必须由
- * `Access-Control-Expose-Headers` 显式暴露，否则客户端永远拿不到响应签名 → 白名单请求全量 fail-closed。
+ * `Access-Control-Expose-Headers` 显式暴露，否则客户端永远拿不到响应签名 → 已签名会话请求全量 fail-closed。
  */
 describe('middleware.cors.exposedHeaders：响应签名头（Round7）', () => {
   it('dev / stage / prod 都 expose X-Response-Sign', () => {

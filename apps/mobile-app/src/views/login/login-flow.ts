@@ -51,7 +51,6 @@ const OPAQUE_ERROR_MESSAGES: Readonly<Record<MobileOpaqueError['code'], string>>
   INVALID_IDENTIFIER: '请输入用户名、邮箱或手机号',
   PASSWORD_REQUIRED: '请输入密码',
   INVALID_CREDENTIALS: '账号或密码错误',
-  REALM_CONFLICT: '该账号无法通过当前方式登录，请联系管理员或稍后再试',
   RATE_LIMITED: '请求过于频繁，请稍后再试',
   CHANNEL_DISABLED: '密码登录已关闭',
   CHANNEL_UNAVAILABLE: '登录服务暂不可用，请稍后再试',
@@ -74,7 +73,7 @@ export function describeOpaqueLoginError(error: unknown): string {
   return describeMobileOpaqueError(toMobileOpaqueError(error))
 }
 
-/** 登录成功后的 MFA 分流：不再按 realm 硬编码，按 AT payload + 策略提示判断。 */
+/** 登录成功后的 MFA 分流：按 AT payload + 策略提示判断。 */
 export type PostLoginMfaDecision = 'home' | 'verify' | 'setup-required'
 
 export const MFA_SETUP_REQUIRED_MESSAGE =

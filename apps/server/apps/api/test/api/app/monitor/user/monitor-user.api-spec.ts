@@ -96,7 +96,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
           victim.deviceId,
         ])
         await cacheService.del(
-          `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixture.userId}:${victim.deviceId}`,
+          `${WalnutAdminConstAppCacheKeys.AUTH_GLOBAL_PERMISSIONS}:${fixture.userId}:${victim.deviceId}`,
         )
         await cacheService.del(
           `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture.userId}:${victim.deviceId}`,

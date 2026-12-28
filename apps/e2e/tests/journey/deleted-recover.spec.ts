@@ -192,8 +192,8 @@ test.describe('回收站闭环 journey', { tag: '@journey' }, () => {
     test.setTimeout(TEST_BUDGET_MS)
 
     // admin-web 缺省 onNewLogin=replace/same_client：root 的 admin-web 协议会话会被本轮
-    // 浏览器 UI 登录撤销（后面 GET / DELETE 40101）。协议腿改用 admin-desktop（同 realm /
-    // 同守卫），与浏览器 admin-web 会话并存；不改服务端策略、不伪造会话。
+    // 浏览器 UI 登录撤销（后面 GET / DELETE 40101）。协议腿改用 admin-desktop（同守卫），
+    // 与浏览器 admin-web 会话并存；不改服务端策略、不伪造会话。
     const root = await rootClient({ clientType: ClientType.ADMIN_DESKTOP })
     const user = await createDeletableUser(root)
     let session: Awaited<ReturnType<typeof openDevice>> | null = null

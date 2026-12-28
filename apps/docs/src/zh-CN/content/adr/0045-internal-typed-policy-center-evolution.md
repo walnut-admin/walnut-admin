@@ -7,12 +7,12 @@
 
 Auth 与安全策略目前分布在多层，彼此有重复但缺乏统一生命周期：
 
-- `@walnut/contract` 的静态矩阵（载体画像、通道 / realm 允许域、安全下限、默认端策略）；
-- `auth_client_policy` 表 + `AuthClientPolicyService` / admin 配置页（按 `(realm, clientType)`
+- `@walnut/contract` 的静态矩阵（载体画像、通道 / 旧账号隔离维度 允许域、安全下限、默认端策略）；
+- `auth_client_policy` 表 + `AuthClientPolicyService` / admin 配置页（按 `(clientType)`
   的行级策略，已有乐观锁 / reason / 审计 / 写后失效 / seed parity 门禁）；
 - `app_setting` 通用键值配置（通道开关、注册开关、OTP、MFA、CAP、功能开关等，Redis + 进程
   memo）；
-- `AuthPolicyService` 准入决策门面（entry / access / obligations），内部仍有 realm 分支与
+- `AuthPolicyService` 准入决策门面（entry / access / obligations），内部仍有 旧账号隔离维度 分支与
   静态 override 表；
 - `AuthorizationProvider` / `DataScopeService` / PG RLS 资源授权与数据权限；
 - `auth-admission-overrides.ts`、`risk.sensitivity.ts`、清理保留期、限流 / 退避常量等静态
@@ -20,12 +20,12 @@ Auth 与安全策略目前分布在多层，彼此有重复但缺乏统一生命
 
 2026-12-16 的调研评估了 OPA、Cedar、Cerbos、Casbin、OpenFGA、SpiceDB、Oso 与 OpenID
 AuthZEN，结论是：本仓当前更缺的是**策略中心**（定义 / 优先级 / 版本 / 审计 / 验证 / 观测 /
-回滚），而非通用策略引擎（一次请求怎么求值）；近期一批决策（realm 能力矩阵、统一 OPAQUE、
-admin-web 双域、CAP 原生等价门禁、观察阈值、保留期）天然是跨载体、跨层、需可解释与可回退的
+回滚），而非通用策略引擎（一次请求怎么求值）；近期一批决策（旧账号隔离维度 能力矩阵、统一 OPAQUE、
+admin-web 多端、CAP 原生等价门禁、观察阈值、保留期）天然是跨载体、跨层、需可解释与可回退的
 策略 / 配置型决策。调研与现状盘点见
 [Auth 策略引擎与策略中心调研评估（2026-12-16）](../industry-research/auth-policy-engine-research-2026-12-16.md)。
 
-本仓是单后端、强类型 NestJS、当前默认单实例部署（多实例工程前置已随 ADR 0047 补齐，实际多副本部署仍属外部发布门禁），安全下限与 realm /
+本仓是单后端、强类型 NestJS、当前默认单实例部署（多实例工程前置已随 ADR 0047 补齐，实际多副本部署仍属外部发布门禁），安全下限与 旧账号隔离维度 /
 RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、策略分发链路、技能与审计成本，且
 无法替代配置中心需求。
 
@@ -36,7 +36,7 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
   类型 + 运行时校验描述，**不做通用 DSL / 表达式引擎 / 动态代码执行**。
 - 明确四类边界并逐项登记 owner / 类型 / 约束：
   1. **安全不变量 / 下限（invariant / floor）**：默认拒绝、错误码 owner、guard 顺序、服务端
-     权威 realm / clientType、`REALM_SECURITY_FLOOR`、加密 / KDF 参数、safe / root / developer
+     权威 旧账号隔离维度 / clientType、`旧安全下限声明`、加密 / KDF 参数、safe / root / developer
      语义、RLS 系统通道 fail-closed——留在代码 / 契约，策略中心只读展示，**不能被 DB / env
      放宽**；
   2. **有界可调策略（bounded tunable）**：会话并发 / TTL / 顶号策略、floor 范围内的
@@ -74,7 +74,7 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
   observe 的 fail-closed 规则继续有效；保留全局 `AUTH_ADMISSION_MODE` 作为紧急兜底。
 - **高风险配置与能力矩阵收口**：给 `app.auth.*` 等安全相关键补逐 key schema / 值域 / 默认
   值单源 / 版本 / reason；修复或明确 `APP_SETTING_CHANGED` 跨实例失效（多实例前置）；
-  realm / 载体 / 通道 / floor / 安全档位矩阵收为类型化描述符（先只读 / 编译自 contract，
+  旧账号隔离维度 / 载体 / 通道 / floor / 安全档位矩阵收为类型化描述符（先只读 / 编译自 contract，
   再评估哪些允许 DB 调整）；override 登记表提供只读视图与到期检查。
 - **缓存失效与一致性**：统一 revision / generation 语义与失效事件；单实例下即可工作，多实例
   前按 [Auth 多实例就绪评估清单](../plans/auth-multi-instance-readiness.md) 补齐；读失败不
@@ -96,9 +96,9 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
 3. 非开发人员需要持续自助编辑、预览、测试、发布策略（需要完整 PAP）；
 4. 策略复杂度 / 规模超过有类型服务可维护范围，策略发布频率与代码发布解耦成为刚需；
 5. 跨服务统一控制面与合规要求（标准决策日志、独立审计 / 保留、形式化分析或独立团队运营）；
-6. 多租户 / 多产品统一授权，不能共用单一 realm 枚举。
+6. 多租户 / 多产品统一授权，不能共用单一 旧账号隔离维度 枚举。
 
-- 上述之外（新增 / 调整 realm、clientType、登录通道、能力矩阵、默认 TTL / 并发 / `require_*`、
+- 上述之外（新增 / 调整 旧账号隔离维度、clientType、登录通道、能力矩阵、默认 TTL / 并发 / `require_*`、
   功能开关、观察阈值、保留期、限流 / 风控阈值、单个义务或端点）均走内部策略中心，不触发
   外部 PDP。
 - 若触发：内部策略中心继续作为 PAP（目录 / 版本 / 审计 / 配置面），外部引擎只接资源授权 /
@@ -117,7 +117,7 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
   同步，漂移、重复默认值与评审负担持续累积，且没有影响评估与回滚能力。
 - **现在引入外部 PDP / 策略引擎（OPA / Cedar / Cerbos / OpenFGA / SpiceDB / Casbin / Oso）**。
   授权表达力强，但需要新增进程 / 服务、策略语言、bundle / 分发、可观测与值班，还要与现有
-  realm / floor / RLS / 会话语义做双份映射；单后端、单实例现状下 ROI 低，且不能替代策略
+  旧账号隔离维度 / floor / RLS / 会话语义做双份映射；单后端、单实例现状下 ROI 低，且不能替代策略
   目录 / 配置中心需求。按触发条件后置。
 - **自建通用 DSL / 规则引擎 / 插件系统**。表达力看似更高，但会引入第二套动态求值语义、
   类型安全下降、测试与安全审计复杂度上升；策略族用 TS 类型 + 运行时校验 + 领域纯函数更
@@ -155,7 +155,7 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
   `feat/auth-module-audit` 已本地提交（2026-12-17 收口共 26 个 commit `eb8ee611..b34d55f5`，未 push）；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，
   详见 git log）：
   - 强类型策略声明集中到 `packages/platform-any/contract/src/auth-policy.ts`（载体能力、静态允许域
-    上限、realm 安全下限 / 默认、登录通道策略、注册策略、QR 确认矩阵）；
+    上限、旧账号隔离维度 安全下限 / 默认、登录通道策略、注册策略、QR 确认矩阵）；
   - 服务端纯函数 resolver `apps/server/libs/auth/src/modules/admission/auth-policy.resolver.ts`
     统一产出登录入口 / 注册 / QR 确认 / 访问与义务决策，`AuthPolicyService` 委托它；策略读取失败
     仍 fail-closed，策略行只能收窄静态声明上限；
@@ -247,8 +247,8 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
 
 - [Auth 策略引擎与策略中心调研评估（2026-12-16）](../industry-research/auth-policy-engine-research-2026-12-16.md)
   — 现状盘点、行业对照、Phase 0 建议与外部 PDP 触发条件
-- [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md)
-- [ADR 0043 Auth realm 隔离与能力矩阵统一](./0043-auth-realm-capability-unification-and-unified-opaque.md)
+- [Auth 能力矩阵统一设计](../plans/auth-capability-unification-plan.md)
+- [ADR 0043 Auth 能力矩阵与统一 OPAQUE](./0043-auth-capability-matrix-and-unified-opaque.md)
 - [ADR 0044 原生 / 桌面端 CAP 策略与小程序 WXWebAssembly 过渡门禁](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)
 - [Auth R2 授权与策略管理计划](../plans/auth-r2-policy-management-plan.md)
 - [Auth 多实例就绪评估清单](../plans/auth-multi-instance-readiness.md)

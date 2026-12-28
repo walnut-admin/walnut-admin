@@ -34,7 +34,7 @@ import { integrationDatabaseName } from '../helpers/integration.const'
  * recover / recoverMine（恢复注册表按 modelName 路由 —— 跨 3 个集合证明路由正确；原行回来且 uuid / created_at / updated_at 形态正确；sys_deleted 行同事务删除）；
  * 事务语义（恢复过程抛错 → 全量回滚无残留 —— 第一步恢复成功、第二步唯一约束冲突，force-rollback 后两边都必须回到原状）；
  * 权限语义（recoverMine 属主校验、id+deletedId 双键定位、未注册 modelName 受控错误）；
- * 彻底删除（deleteRealMany 只清回收站，原表不回来）。
+ * 彻底删除（deletePermanentlyMany 只清回收站，原表不回来）。
  * 载体选 app_demo / app_error / app_key 三张叶子表（无 FK 牵连、唯一约束可控），服务级驱动（拦截器事务形态由 pg.transaction.int-spec 覆盖）。
  */
 describe('sys_deleted recycle full chain (on real PG)', () => {
@@ -288,7 +288,7 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
       expect(await demoRepo.readById(collision.id)).not.toBeNull()
 
       // 清理：回收站两份快照 + 冲突行 + fixture 用户
-      await deletedService.deleteRealMany([firstSnapshot.id, secondSnapshot.id])
+      await deletedService.deletePermanentlyMany([firstSnapshot.id, secondSnapshot.id])
       await pgDataSource.manager.delete(AppDemoEntity, { id: collision.id })
       await pgDataSource.manager.delete(SysUserEntity, { id: actor.id })
     },
@@ -362,7 +362,7 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
 
       // 清理：恢复出来的行 + 脏快照 + 用户
       await settingRepo.deleteRealById(valid.id)
-      await deletedService.deleteRealMany([dirtySnapshot.id])
+      await deletedService.deletePermanentlyMany([dirtySnapshot.id])
       await pgDataSource.manager.delete(SysUserEntity, { id: user.id })
     },
   )
@@ -445,11 +445,11 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
         1,
       )
 
-      await deletedService.deleteRealMany([ghost.id])
+      await deletedService.deletePermanentlyMany([ghost.id])
     },
   )
 
-  itSystem('彻底删除 deleteRealMany：回收站行消失，原表不回来', async () => {
+  itSystem('彻底删除 deletePermanentlyMany：回收站行消失，原表不回来', async () => {
     const row = await errorRepo.create(uniqueErrorPayload())
     await errorRepo.deleteSoftById(row.id, randomUUID())
     const snapshot = await pgDataSource.manager.findOneByOrFail(SysDeletedEntity, {
@@ -460,7 +460,7 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
       1,
     )
 
-    const removed = await deletedService.deleteRealMany([snapshot.id])
+    const removed = await deletedService.deletePermanentlyMany([snapshot.id])
     expect(removed.map((i) => i.id)).toEqual([snapshot.id])
 
     expect(await pgDataSource.manager.count(SysDeletedEntity, { where: { id: snapshot.id } })).toBe(
@@ -472,7 +472,7 @@ describe('sys_deleted recycle full chain (on real PG)', () => {
 
 /**
  * R2 批次 B3：管理端 recover / deleteMany 的数据权限门（真实 PG + 真实 DataScopeService）。
- * 规则：自己删的行放行；否则必须 ALL；SysUser 快照另限当前 realm 启用的 root/developer。
+ * 规则：自己删的行放行；否则必须 ALL；SysUser 快照另限启用的 root/developer。
  */
 describe('sys_deleted 管理端数据权限边界', () => {
   let app2: INestApplication

@@ -400,7 +400,7 @@ export const ENV_REGISTRY: readonly IEnvRegistryEntry[] = Object.freeze([
     'auth-admission',
     'enum',
     '唯一路由准入开关：observe（默认）/ entry / all / default-deny',
-    { template: 'production', consumers: ['auth-enforce', 'realm.guard', 'auth-policy'] },
+    { template: 'production', consumers: ['auth-enforce', 'admission.guard', 'auth-policy'] },
   ),
   optionalEnv(
     'AUTH_ALLOW_OBSERVE_IN_PROD',
@@ -711,13 +711,6 @@ export const TEMPLATE_PRODUCTION_ENV_NAMES: readonly string[] = Object.freeze(
 /** 已移除的废弃 / 重复 env：只作历史账本与漂移门禁，不再被读取 */
 export const RETIRED_ENV_REGISTRY: readonly IRetiredEnvEntry[] = Object.freeze([
   {
-    name: 'AUTH_REALM_ENFORCE',
-    classification: 'remove',
-    replacement: 'AUTH_ADMISSION_MODE',
-    removedAt: '2026-12-16',
-    reason: 'K6 已删除的 R1 旧开关；所有判定只看 AUTH_ADMISSION_MODE。',
-  },
-  {
     name: 'AUTH_CLIENT_ENFORCE',
     classification: 'remove',
     replacement: 'AUTH_ADMISSION_MODE',
@@ -769,16 +762,16 @@ export const RETIRED_ENV_REGISTRY: readonly IRetiredEnvEntry[] = Object.freeze([
   {
     name: 'AUTH_CLIENT_REQUIRE_DEVICE',
     classification: 'policy-center',
-    replacement: 'auth_client_policy.require_device / REALM_POLICY',
+    replacement: 'auth_client_policy.require_device / contract default',
     removedAt: '2026-12-16',
-    reason: '端级策略 env 兜底与 DB 行 / realm 安全下限重复。',
+    reason: '端级策略 env 兜底与 DB 行 / 契约默认重复。',
   },
   {
     name: 'AUTH_CLIENT_REQUIRE_SIGN',
     classification: 'policy-center',
-    replacement: 'auth_client_policy.require_sign / REALM_POLICY',
+    replacement: 'auth_client_policy.require_sign / contract default',
     removedAt: '2026-12-16',
-    reason: '端级策略 env 兜底与 DB 行 / realm 安全下限重复。',
+    reason: '端级策略 env 兜底与 DB 行 / 契约默认重复。',
   },
   {
     name: 'AUTH_CLIENT_REQUIRE_CAP',
@@ -790,23 +783,23 @@ export const RETIRED_ENV_REGISTRY: readonly IRetiredEnvEntry[] = Object.freeze([
   {
     name: 'AUTH_CLIENT_REQUIRE_MFA',
     classification: 'policy-center',
-    replacement: 'auth_client_policy.require_mfa / REALM_POLICY',
+    replacement: 'auth_client_policy.require_mfa / contract default',
     removedAt: '2026-12-16',
-    reason: '端级策略 env 兜底与 DB 行 / realm 安全下限重复。',
+    reason: '端级策略 env 兜底与 DB 行 / 契约默认重复。',
   },
   {
     name: 'AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN',
     classification: 'policy-center',
-    replacement: 'REALM_POLICY.admin.defaultSessionTtlSeconds / auth_client_policy',
+    replacement: 'DefaultAbsoluteTtlSeconds[admin-web] / auth_client_policy',
     removedAt: '2026-12-16',
-    reason: '契约 REALM_POLICY 已有 7 天默认；行值可覆盖。',
+    reason: '契约 DefaultAbsoluteTtlSeconds 已有 7 天默认；行值可覆盖。',
   },
   {
     name: 'AUTH_DEFAULT_ABSOLUTE_TTL_APP',
     classification: 'policy-center',
-    replacement: 'REALM_POLICY.app.defaultSessionTtlSeconds / auth_client_policy',
+    replacement: 'DefaultAbsoluteTtlSeconds[miniapp] / auth_client_policy',
     removedAt: '2026-12-16',
-    reason: '契约 REALM_POLICY 已有 30 天默认；行值可覆盖。',
+    reason: '契约 DefaultAbsoluteTtlSeconds 已有 30 天默认；行值可覆盖。',
   },
   {
     name: 'AUTH_RT_REUSE_GRACE_SECONDS',

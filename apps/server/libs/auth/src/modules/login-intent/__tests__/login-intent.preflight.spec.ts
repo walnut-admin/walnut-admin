@@ -28,7 +28,6 @@ function makeService(onNewLogin: string) {
 
 const INPUT = {
   userId: 'user-1',
-  realm: 'admin' as const,
   deviceId: 'device-1',
   clientType: 'admin-web' as const,
 }

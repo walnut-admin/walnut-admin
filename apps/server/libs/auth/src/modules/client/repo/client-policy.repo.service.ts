@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { EntityManager, QueryDeepPartialEntity } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
@@ -7,10 +7,10 @@ import { DataSource } from 'typeorm'
 import { AuthClientPolicyEntity } from '../entity/client-policy.entity'
 
 /**
- * auth_client_policy 读写腿（K7b：键是 `(realm, client_type)`）。
+ * auth_client_policy 读写腿（键是 `client_type` 唯一）：
  * - 读腿对登录链保持「失败不阻断」语义：调用方（AuthClientPolicyService）捕获异常后
- *   回落内置默认 + env。
- * - 写腿带乐观锁：`UPDATE ... WHERE realm = $1 AND client_type = $2 AND version = $3`，
+ *   回落内置默认。
+ * - 写腿带乐观锁：`UPDATE ... WHERE client_type = $1 AND version = $2`，
  *   affected=0 由 service 转 40003；插入撞唯一键（并发 upsert）同理由 service 转 40003。
  */
 @Injectable()
@@ -28,21 +28,10 @@ export class AuthClientPolicyRepositoryService {
     return this.getManager(em).getRepository(AuthClientPolicyEntity)
   }
 
-  /** 唯一键是 `(realm, client_type)` */
-  async findByRealmAndClientType(
-    realm: IWalnutAdminRealm,
-    clientType: IWalnutAdminClientType,
-    em?: EntityManager,
-  ) {
+  /** 唯一键是 `client_type` */
+  async findByClientType(clientType: IWalnutAdminClientType, em?: EntityManager) {
     return this.getRepository(em).findOne({
-      where: { realm, clientType },
-    })
-  }
-
-  /** 某 realm 下的全部策略行（「不弱于同 realm 最严配置」地板计算 / 自锁保护） */
-  async findByRealm(realm: IWalnutAdminRealm, em?: EntityManager) {
-    return this.getRepository(em).find({
-      where: { realm },
+      where: { clientType },
     })
   }
 
@@ -53,8 +42,8 @@ export class AuthClientPolicyRepositoryService {
   /**
    * 本表全部行（自锁保护 / 诊断；显式支持事务 em）。
    * `options.lock` 只在**活跃事务**里下悲观写锁：停用端的自锁保护是跨行不变量
-   * （admin realm 至少保留一个启用端），两个并发请求各改一行时行级 version 乐观锁
-   * 护不住 —— 必须先锁住 realm 行再判定。非事务上下文退化为普通读（与 refresh repo 同口径）。
+   * （全局至少保留一个启用端），两个并发请求各改一行时行级 version 乐观锁
+   * 护不住 —— 必须先锁全部行再判定。非事务上下文退化为普通读。
    */
   async findAllRows(em?: EntityManager, options?: { lock?: boolean }) {
     const lock =
@@ -63,7 +52,7 @@ export class AuthClientPolicyRepositoryService {
         : undefined
 
     return this.getRepository(em).find(
-      lock === undefined ? {} : { lock, order: { realm: 'ASC', clientType: 'ASC' } },
+      lock === undefined ? {} : { lock, order: { clientType: 'ASC' } },
     )
   }
 
@@ -71,8 +60,7 @@ export class AuthClientPolicyRepositoryService {
    * 乐观锁更新：`version = version + 1`、`updated_at = now()`。
    * @returns 更新后的行；`affected === 0`（版本不一致 / 行不存在）返回 null
    */
-  async updateByRealmAndClientTypeWithVersion(
-    realm: IWalnutAdminRealm,
+  async updateByClientTypeWithVersion(
     clientType: IWalnutAdminClientType,
     patch: QueryDeepPartialEntity<AuthClientPolicyEntity>,
     expectedVersion: number,
@@ -86,8 +74,7 @@ export class AuthClientPolicyRepositoryService {
         version: () => 'version + 1',
         updatedAt: () => 'now()',
       })
-      .where('realm = :realm AND client_type = :clientType AND version = :expectedVersion', {
-        realm,
+      .where('client_type = :clientType AND version = :expectedVersion', {
         clientType,
         expectedVersion,
       })
@@ -97,18 +84,17 @@ export class AuthClientPolicyRepositoryService {
       return null
     }
 
-    return this.findByRealmAndClientType(realm, clientType, em)
+    return this.findByClientType(clientType, em)
   }
 
   /** 缺行 upsert 的插入腿；唯一键冲突由 service 识别 23505 后转 40003 */
   async insertPolicy(
     row: Partial<AuthClientPolicyEntity> & {
-      realm: IWalnutAdminRealm
       clientType: IWalnutAdminClientType
     },
     em?: EntityManager,
   ) {
     await this.getRepository(em).insert(row)
-    return this.findByRealmAndClientType(row.realm, row.clientType, em)
+    return this.findByClientType(row.clientType, em)
   }
 }

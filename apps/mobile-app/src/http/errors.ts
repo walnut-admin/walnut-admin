@@ -44,7 +44,7 @@ export class FetchHttpError extends BusinessRequestError {
 
 /**
  * 适配器出口归一：业务层错误 → `FetchHttpError`；prepare 阶段包装的端侧原始错误
- * （realm 拒绝 / 端口自定义错误）还原为原错误类型。
+ * （载体/登录态准入拒绝 / 端口自定义错误）还原为原错误类型。
  */
 export function toMobileRequestError(error: unknown): unknown {
   if (error instanceof FetchHttpError) return error

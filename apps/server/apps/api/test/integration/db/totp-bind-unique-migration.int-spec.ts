@@ -132,15 +132,12 @@ describe('179364 TOTP 绑定唯一索引迁移（真实 PG，事务回滚）', (
 
       const userId = randomUUID()
       const otherUserId = randomUUID()
-      await runner.query(
-        `INSERT INTO sys_user (id, user_name, realm) VALUES ($1, $2, 'admin'), ($3, $4, 'admin')`,
-        [
-          userId,
-          `totp-uniq-${userId.slice(0, 8)}`,
-          otherUserId,
-          `totp-uniq-${otherUserId.slice(0, 8)}`,
-        ],
-      )
+      await runner.query(`INSERT INTO sys_user (id, user_name) VALUES ($1, $2), ($3, $4)`, [
+        userId,
+        `totp-uniq-${userId.slice(0, 8)}`,
+        otherUserId,
+        `totp-uniq-${otherUserId.slice(0, 8)}`,
+      ])
 
       const deviceId = `d1_${randomUUID().replaceAll('-', '')}`
       const otherDeviceId = `d1_${randomUUID().replaceAll('-', '')}`

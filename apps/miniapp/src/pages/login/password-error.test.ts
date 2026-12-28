@@ -12,7 +12,6 @@ describe('describePasswordError（错误文案矩阵）', () => {
     ['PASSWORD_LEAKED', 'miniapp.auth.password.leaked'],
     ['INVALID_VERIFY_CODE', 'miniapp.auth.password.invalidVerifyCode'],
     ['INVALID_CREDENTIALS', 'miniapp.auth.password.invalidCredentials'],
-    ['REALM_CONFLICT', 'miniapp.auth.password.realmConflict'],
     ['RATE_LIMITED', 'miniapp.auth.password.rateLimited'],
     ['CHANNEL_DISABLED', 'miniapp.auth.password.channelDisabled'],
     ['SERVER_KEY_MISMATCH', 'miniapp.auth.password.serverKeyMismatch'],

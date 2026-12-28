@@ -4,7 +4,6 @@ import type { MobileHttpClient } from '@/http/fetch-client'
 import { Buffer } from 'node:buffer'
 import { describe, expect, it, vi } from 'vitest'
 import { FetchHttpError } from '@/http/fetch-client'
-import { getSessionRealm } from '@/session/session'
 import { accessTokenFor, createFlushStore } from '@/test-support'
 import { createOpaqueApi, MobileOpaqueError, toMobileOpaqueError } from './opaque'
 
@@ -49,12 +48,11 @@ function createPrimitives(
   }
 }
 
-function authSuccessResponse(realm: 'admin' | 'app' = 'app') {
+function authSuccessResponse() {
   return {
     accessToken: accessTokenFor({
       clientType: 'mobile-app',
-      realm,
-      userName: realm === 'admin' ? '管理员' : '普通用户',
+      userName: '普通用户',
     }),
     refreshToken: 'rt-opaque',
     sessionKey: 'session-key-opaque',
@@ -63,76 +61,72 @@ function authSuccessResponse(realm: 'admin' | 'app' = 'app') {
 }
 
 describe('opaque login（统一 /auth/opaque/login/*）', () => {
-  it.each(['admin', 'app'] as const)(
-    'identifier 自动识别为 email，start 返回 canonical userName，%s realm 登录成功并落盘',
-    async (realm) => {
-      const { store, flush } = createFlushStore()
-      const device = createDevice()
-      const primitives = createPrimitives()
-      const { client, post } = createPostMock((url) => {
-        if (url === '/auth/opaque/login/start') {
-          return { start: 'server-start', identifier: 'canonical-user' }
-        }
-        if (url === '/auth/opaque/login/finish') {
-          return authSuccessResponse(realm)
-        }
-        throw new Error(`unexpected ${url}`)
-      })
+  it('identifier 自动识别为 email，start 返回 canonical userName，登录成功并落盘', async () => {
+    const { store, flush } = createFlushStore()
+    const device = createDevice()
+    const primitives = createPrimitives()
+    const { client, post } = createPostMock((url) => {
+      if (url === '/auth/opaque/login/start') {
+        return { start: 'server-start', identifier: 'canonical-user' }
+      }
+      if (url === '/auth/opaque/login/finish') {
+        return authSuccessResponse()
+      }
+      throw new Error(`unexpected ${url}`)
+    })
 
-      const api = createOpaqueApi({
-        client,
-        store,
-        identity: IDENTITY,
-        device,
-        serverIdentifier: SERVER_IDENTIFIER,
-        expectedServerStaticPublicKey: PUBLIC_KEY,
-        primitives,
-      })
+    const api = createOpaqueApi({
+      client,
+      store,
+      identity: IDENTITY,
+      device,
+      serverIdentifier: SERVER_IDENTIFIER,
+      expectedServerStaticPublicKey: PUBLIC_KEY,
+      primitives,
+    })
 
-      const session = await api.login({
-        identifier: '  User@Example.com ',
-        password: 'correct-password',
-      })
+    const session = await api.login({
+      identifier: '  User@Example.com ',
+      password: 'correct-password',
+    })
 
-      expect(device.ensureRegistered).toHaveBeenCalledTimes(1)
-      expect(primitives.startLogin).toHaveBeenCalledWith('correct-password')
-      expect(post).toHaveBeenNthCalledWith(1, {
-        url: '/auth/opaque/login/start',
-        data: {
-          identifier: 'User@Example.com',
-          identifierType: 'email',
-          start: 'start-request',
-        },
-      })
-      expect(primitives.finishLogin).toHaveBeenCalledWith({
-        state: 'client-state',
-        response: 'server-start',
-        password: 'correct-password',
-        identifier: 'canonical-user',
-        serverIdentifier: SERVER_IDENTIFIER,
-        expectedServerStaticPublicKey: PUBLIC_KEY,
-      })
-      expect(post).toHaveBeenNthCalledWith(2, {
-        url: '/auth/opaque/login/finish',
-        data: { userName: 'canonical-user', finish: 'finish-request' },
-      })
-      expect(flush).toHaveBeenCalled()
-      expect(session).toMatchObject({
-        refreshToken: 'rt-opaque',
-        sessionKey: 'session-key-opaque',
-        userName: realm === 'admin' ? '管理员' : '普通用户',
-      })
-      expect(getSessionRealm(session)).toBe(realm)
-      expect(store.getSession()).toEqual(session)
-    },
-  )
+    expect(device.ensureRegistered).toHaveBeenCalledTimes(1)
+    expect(primitives.startLogin).toHaveBeenCalledWith('correct-password')
+    expect(post).toHaveBeenNthCalledWith(1, {
+      url: '/auth/opaque/login/start',
+      data: {
+        identifier: 'User@Example.com',
+        identifierType: 'email',
+        start: 'start-request',
+      },
+    })
+    expect(primitives.finishLogin).toHaveBeenCalledWith({
+      state: 'client-state',
+      response: 'server-start',
+      password: 'correct-password',
+      identifier: 'canonical-user',
+      serverIdentifier: SERVER_IDENTIFIER,
+      expectedServerStaticPublicKey: PUBLIC_KEY,
+    })
+    expect(post).toHaveBeenNthCalledWith(2, {
+      url: '/auth/opaque/login/finish',
+      data: { userName: 'canonical-user', finish: 'finish-request' },
+    })
+    expect(flush).toHaveBeenCalled()
+    expect(session).toMatchObject({
+      refreshToken: 'rt-opaque',
+      sessionKey: 'session-key-opaque',
+      userName: '普通用户',
+    })
+    expect(store.getSession()).toEqual(session)
+  })
 
   it('手机号标识发送 identifierType=sms', async () => {
     const primitives = createPrimitives()
     const { client, post } = createPostMock((url) =>
       url.endsWith('/start')
         ? { start: 'server-start', identifier: 'app-user' }
-        : authSuccessResponse('app'),
+        : authSuccessResponse(),
     )
     const api = createOpaqueApi({
       client,
@@ -249,7 +243,7 @@ describe('opaque login（统一 /auth/opaque/login/*）', () => {
     const primitives = createPrimitives()
     const { client } = createPostMock((url) => {
       if (url.endsWith('/start')) return { start: 'server-start', identifier: 'canonical-user' }
-      return { accessToken: authSuccessResponse('admin').accessToken, sessionKey: 'sk' }
+      return { accessToken: authSuccessResponse().accessToken, sessionKey: 'sk' }
     })
     const api = createOpaqueApi({
       client,
@@ -283,7 +277,7 @@ describe('opaque login（统一 /auth/opaque/login/*）', () => {
     })
     const { client } = createPostMock((url) => {
       if (url.endsWith('/start')) return { start: 'server-start', identifier: 'canonical-user' }
-      return authSuccessResponse('app')
+      return authSuccessResponse()
     })
     const api = createOpaqueApi({
       client,
@@ -309,9 +303,8 @@ describe('opaque login（统一 /auth/opaque/login/*）', () => {
     expect(store.getSession()).toBeNull()
   })
 
-  it('服务端错误码映射：40137→REALM_CONFLICT，50301→CHANNEL_DISABLED，42901→RATE_LIMITED', () => {
+  it('服务端错误码映射：50301→CHANNEL_DISABLED，42901→RATE_LIMITED', () => {
     for (const [httpCode, code] of [
-      [40137, 'REALM_CONFLICT'],
       [50301, 'CHANNEL_DISABLED'],
       [42901, 'RATE_LIMITED'],
       [40103, 'INVALID_CREDENTIALS'],

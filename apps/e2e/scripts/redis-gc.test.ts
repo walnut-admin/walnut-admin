@@ -43,7 +43,6 @@ describe('parseDeviceKey', () => {
       'cache:system:device-cookie-renew',
     ],
     ['登录会话', `WALNUT_CACHE_AUTH:SESSIONS:${USER}:${did(1)}:sid-1`, 'cache:auth:sessions'],
-    ['权限', `WALNUT_CACHE_AUTH:PERMISSIONS:${USER}:${did(1)}`, 'cache:auth:permissions'],
     ['MFA verified', `WALNUT_CACHE_AUTH:MFA:VERIFIED:${USER}:${did(1)}`, 'cache:auth:mfa:verified'],
     ['MFA totp', `WALNUT_CACHE_AUTH:MFA:TOTP:${USER}:${did(1)}`, 'cache:auth:mfa:totp'],
     [
@@ -108,6 +107,9 @@ describe('parseDeviceKey', () => {
       'WALNUT_CACHE_APP:SETTING',
       'WALNUT_CACHE_SYSTEM:LOCALE:ZH_CN',
       'WALNUT_CACHE_SECURITY:SIGN:NONCE:abc123',
+      'WALNUT_CACHE_AUTH:ROLE:PERMISSIONS:33333333-3333-4333-8333-333333333333',
+      'WALNUT_CACHE_AUTH:GLOBAL:PERMISSIONS',
+      `WALNUT_CACHE_AUTH:USER:AUTHZ:${USER}:0`,
       'risk:location:127.0.0.1',
       'risk:rate:ip:127.0.0.1:12345',
       `risk:user:${USER}`,

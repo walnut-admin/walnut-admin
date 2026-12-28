@@ -28,7 +28,7 @@ import { createJourneyUser } from './journey-support.ts'
 /**
  * J7 权限可见性：**菜单给、element 不给**的非 root 角色。
  *
- * 这是调研报告 §2.5 的「权限边界」缺口：此前所有 UI 用例都是 root（permission.guard 短路），
+ * 这是调研报告 §2.5 的「权限边界」缺口：此前所有 UI 用例都是 root（super 角色全量放行），
  * 非 root 只在 role.spec 里验过「权限串集合」，没人验过**界面是否真的按权限串裁剪**。
  *
  * 形态（E1 已给 user / role 表与按钮加 testid）：
@@ -116,7 +116,7 @@ test.describe('权限可见性 journey', { tag: '@journey' }, () => {
           '菜单已授权，路由树里应有 User',
         ).toContain('User')
 
-        // root 对照：权限串全量（root 短路取全部菜单）
+        // root 对照：权限串全量（super 角色全量权限）
         const rootPermissions = await root.root<PermissionsPayload>('GET', AuthRoutes.PERMISSIONS)
         for (const permission of [
           SystemPermissions.USER.LIST,

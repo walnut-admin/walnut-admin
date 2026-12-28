@@ -55,7 +55,7 @@ owner: lead
 
 ## 4. 采集面与端差异
 
-所有端共用一条「最小事件」契约（候选字段）：`schemaVersion`、`eventId`、`occurredAt`、`level`、`source`、`errorName`、`message`、`stack`、`release`、`environment`、`clientType`、`realm?`、`route`、`requestId?`、`attrs`（白名单扁平字段）。具体 schema、长度上限与 DTO 在 E0 冻结。
+所有端共用一条「最小事件」契约（候选字段）：`schemaVersion`、`eventId`、`occurredAt`、`level`、`source`、`errorName`、`message`、`stack`、`release`、`environment`、`clientType`、`route`、`requestId?`、`attrs`（白名单扁平字段）。具体 schema、长度上限与 DTO 在 E0 冻结。
 
 | 端               | 捕获点                                                                                                                   | 传输 / 队列                                                                       | 说明 / 差异                                                                                                                             |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |

@@ -41,6 +41,8 @@ function providerFromFixture(user: Record<string, unknown> | null) {
   const roleMode = (user?.roleMode as string | undefined) ?? WalnutAdminConstRoleMode.COMBINE
   const roleNames = (user?.roleNames as string[] | undefined) ?? []
   const currentRoleName = (user?.currentRoleName as string | undefined) ?? ''
+  const hasSuper = user?.hasSuper === true
+  const readOnlyOnly = user?.readOnlyOnly === true
 
   return {
     getRoles: async () => ({
@@ -51,7 +53,10 @@ function providerFromFixture(user: Record<string, unknown> | null) {
       currentRole: null,
       currentRoleName,
       mfaSetup: false,
-      realm: 'admin',
+      hasSuper,
+      readOnlyOnly,
+      requiresMfa: user?.requiresMfa === true,
+      readOnlyRoleIds: readOnlyOnly ? roleNames.map((_, index) => `role-${index}`) : [],
     }),
     getPermissions: async () => [],
     getDataScope: async () => ({ mode: 'ALL', deptIds: [] }),
@@ -162,7 +167,7 @@ describe('role guard：AND + SWITCH 不再静默放行（P3-32）', () => {
     )
   })
 
-  it('switchable + visitor → 40106（visitor 拒绝分支不变）', async () => {
+  it('switchable + 只读角色（readOnlyOnly）→ 40106（显式属性拒绝显式角色门）', async () => {
     const guard = createGuard(Role.ADMIN, WalnutAdminConstDecoratorRoleMode.OR)
 
     await expect(
@@ -171,6 +176,7 @@ describe('role guard：AND + SWITCH 不再静默放行（P3-32）', () => {
           roleMode: WalnutAdminConstRoleMode.SWITCH,
           currentRoleName: Role.VISITOR,
           roleNames: [Role.VISITOR],
+          readOnlyOnly: true,
         }),
       ),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionNoAccessRolePermission)
@@ -237,7 +243,10 @@ describe('role guard：AUTHZ-01 effectiveRoleMode（SWITCH 击穿）', () => {
         currentRole: 'effective-role',
         currentRoleName: snapshot.currentRoleName,
         mfaSetup: false,
-        realm: 'admin',
+        hasSuper: snapshot.roleNames.includes(Role.ROOT),
+        readOnlyOnly: false,
+        requiresMfa: false,
+        readOnlyRoleIds: [],
       }),
       getPermissions: async () => [],
       getDataScope: async () => ({ mode: 'ALL', deptIds: [] }),

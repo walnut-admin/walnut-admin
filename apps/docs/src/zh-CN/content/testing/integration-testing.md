@@ -33,9 +33,9 @@ owner: testing
 
 ## `test:security`、`test:integration` 与真实进程 e2e
 
-- `test:security` 是 `apps/server/package.json` 里声明的 **DB-backed 子集**，PR 的 `auth-api` job 在 `ENV_KEYS` 存在时执行；覆盖授权矩阵、visitor 语义、强制开关、key ring、refresh-session、QR / device / OTP app realm / mobile-app 签名 / 多实例 / 清理任务等。
-- `test:integration` 是**全量** API + 集成 spec（`vitest.config.integration.ts`），范围比 `test:security` 大；两者之间仍有未纳入 PR 的模块（如部分 system / app / shared 模块与若干 integration 文件）。差额与清单以 `apps/server/package.json` 及盘点脚本对账为准，不在文档里写易腐计数。
-- `test:server:e2e` 是真实子进程 e2e，五种脚本：`test:server:e2e`（observe，通用 spec）、`:entry`、`:all`、`:default-deny`（三个准入模式）与 `:admin-native`（`all` 模式下的专用 suite）。PR 的 `server-e2e` job 在 `ENV_KEYS` 存在时逐模式执行；fork PR 无 secret 会打印显式 notice 跳过，不伪造绿灯。
+- `test:security` 是 `apps/server/package.json` 里声明的 **DB-backed 子集**，本地运行（GitHub Actions 的 PR CI 不跑 DB-backed 测试）；覆盖授权矩阵、visitor 语义、强制开关、key ring、refresh-session、QR / device / OTP / mobile-app 签名 / 多实例 / 清理任务等。
+- `test:integration` 是**全量** API + 集成 spec（`vitest.config.integration.ts`），范围比 `test:security` 大；两者之间仍有未纳入该子集的模块（如部分 system / app / shared 模块与若干 integration 文件）。差额与清单以 `apps/server/package.json` 及盘点脚本对账为准，不在文档里写易腐计数。
+- `test:server:e2e` 是真实子进程 e2e，五种脚本：`test:server:e2e`（observe，通用 spec）、`:entry`、`:all`、`:default-deny`（三个准入模式）与 `:admin-native`（`all` 模式下的专用 suite）。全部在本地按需运行（GitHub Actions 不跑）；缺 env 时脚本会按前置条件失败，不伪造绿灯。
 - 新增 / 修改端点时：先补真实 HTTP `*.api-spec.ts`（含越权与参数校验），再按需补 `*.int-spec.ts` 与 controller coverage；`sign*` 端点还要与 SignGuard / 准入模式测试对齐。
 
 ## 前置：PG 与 Redis
@@ -238,21 +238,21 @@ teardown 停子进程后按 `*<runId>*` **SCAN + UNLINK** 清理本 run 键、dr
 
 ## 如何跑
 
-| 目的                   | 命令                                                                                           |
-| ---------------------- | ---------------------------------------------------------------------------------------------- |
-| 单测                   | `pnpm --filter @walnut/server test`                                                            |
-| PR 同款 DB-backed 子集 | `pnpm -C apps/server test:security`                                                            |
-| 全量 API / 集成        | `pnpm -C apps/server test:integration`                                                         |
-| 真实进程 e2e（全模式） | `pnpm -C apps/server test:server:e2e`                                                          |
-| 真实进程 e2e（单模式） | `pnpm -C apps/server test:server:e2e:entry`（另有 `:all` / `:default-deny` / `:admin-native`） |
-| 定向单文件             | `pnpm --filter @walnut/server exec vitest run --config apps/api/vitest.config.ts <spec>`       |
+| 目的                                       | 命令                                                                                           |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| 单测                                       | `pnpm --filter @walnut/server test`                                                            |
+| DB-backed 授权安全子集（原 PR `auth-api`） | `pnpm -C apps/server test:security`                                                            |
+| 全量 API / 集成                            | `pnpm -C apps/server test:integration`                                                         |
+| 真实进程 e2e（全模式）                     | `pnpm -C apps/server test:server:e2e`                                                          |
+| 真实进程 e2e（单模式）                     | `pnpm -C apps/server test:server:e2e:entry`（另有 `:all` / `:default-deny` / `:admin-native`） |
+| 定向单文件                                 | `pnpm --filter @walnut/server exec vitest run --config apps/api/vitest.config.ts <spec>`       |
 
-集成测试需要本机 PG / Redis 与解密后的 env；CI 的 `auth-api` / `server-e2e` job 自带 PG / Redis service 并解密 env。具体端口、库名与 env 边界以 `apps/server/package.json`、`apps/server/apps/api/test/**/globalSetup*` 为准。
+集成测试需要本机 PG / Redis 与解密后的 env；GitHub Actions 的 PR CI 不再运行这些 DB-backed 套件（原 `auth-api` / `server-e2e` job 不在 CI 中），全部在本地按需运行。具体端口、库名与 env 边界以 `apps/server/package.json`、`apps/server/apps/api/test/**/globalSetup*` 为准。
 
 ## 限制与未纳入
 
 - 不测外部 provider 的真实网络行为；OAuth SSE / 短信等以本地桩或人工验证为准。
-- `test:integration` 全量不在 PR 门禁；**nightly 的 `integration` job 跑全量**（DB-backed）。该 job 已在本地首跑全绿：**165/165 files、1445 passed / 1 skipped**（`TEST_DATA=real` 的 1 条按设计 skip），vitest 约 **18m21s**，相对 `timeout-minutes: 60` 余量约 3.2×；隔离库 / Redis 前缀与 teardown 均正常收口。**GitHub-hosted nightly 尚未真实触发**，首次夜间时长 / artifact 待观测。PR 仍只跑 `test:security` 子集（见 [一推一测试](/content/testing/one-push-one-test)）。
+- `test:integration` 全量不在 GitHub CI（PR 与 nightly 都不跑，原 nightly `integration` job 不在 CI 中）；在本地按需运行。本地读数（早期快照，非当前提交）：**165/165 files、1445 passed / 1 skipped**（`TEST_DATA=real` 的 1 条按设计 skip），vitest 约 **18m21s**；隔离库 / Redis 前缀与 teardown 均正常收口。合并前按改动面在本地补跑 `test:security` / `test:integration` / `test:server:e2e*` 并在 PR 说明里附命令与结果（见 [一推一测试](/content/testing/one-push-one-test)）。
 - `test:security` 的固定清单仍在 `apps/server/package.json`；清单外置与机械对账是后续工作，新增关键 spec 时必须同步该脚本或在 PR 说明缺口。
 - 覆盖率目标仅作方向性信号，不作为阻塞阈值；测试的价值在断言是否真的能拦住回归。
 

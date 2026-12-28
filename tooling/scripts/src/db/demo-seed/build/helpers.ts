@@ -14,15 +14,15 @@ import {
 import { BUILTIN_ROLE_IDS, tableSpec } from '../constants.ts'
 import { demoDeviceId, demoId } from '../prng.ts'
 
-export function activeAdminPeople(): readonly (typeof PEOPLE)[number][] {
-  return PEOPLE.filter((p) => p.realm === 'admin')
+export function orgPeople(): readonly (typeof PEOPLE)[number][] {
+  return PEOPLE.filter((p) => p.dept !== null)
 }
 
-/** 职工序号：按 PEOPLE 中 admin 域出现顺序，EMP-0001…（方以安 = 0019） */
+/** 职工序号：按 PEOPLE 中组织成员出现顺序，EMP-0001…（方以安 = 0019） */
 export function employeeNoFor(personKey: string): string {
-  const admin = PEOPLE.filter((p) => p.realm === 'admin')
-  const index = admin.findIndex((p) => p.key === personKey)
-  if (index < 0) throw new Error(`非 admin 用户没有职工号：${personKey}`)
+  const members = orgPeople()
+  const index = members.findIndex((p) => p.key === personKey)
+  if (index < 0) throw new Error(`无部门演示账号没有职工号：${personKey}`)
   return `DEMO-EMP-${String(index + 1).padStart(4, '0')}`
 }
 

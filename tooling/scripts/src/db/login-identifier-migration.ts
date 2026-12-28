@@ -3,8 +3,8 @@
  * audit 按 type + canonicalHash 分组找重复组；migrate 默认 dry-run、`--apply --yes` 才重写
  * value / valueHash / maskedValue，password 行不动。重复组 / 脏行 / 写失败一律 abort。
  * tooling 不能依赖 `@walnut/utils`（kind-tooling 边界），规范化的镜像实现由 parity 测试对拍。
- * 输出只含 user id / realm / hash 前 12 位，不打印明文。
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §3.9 / §8.1
+ * 输出只含 user id / hash 前 12 位，不打印明文。
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-app-otp-login-plan.md §3.9 / §8.1
  */
 import type { IdentityCryptoKeys } from './credential-check.ts'
 import { PreconditionError, ViolationError } from '../lib/errors.ts'
@@ -126,7 +126,6 @@ export interface Queryable {
 export interface LoginIdentityRawRow {
   id: string
   userId: string
-  realm: string | null
   type: LoginIdentityType
   value: string
   valueHash: string
@@ -136,7 +135,6 @@ export interface LoginIdentityRawRow {
 export interface LoginIdentityChange {
   id: string
   userId: string
-  realm: string | null
   type: LoginIdentityType
   currentHash: string
   canonicalHash: string
@@ -149,7 +147,6 @@ export type LoginIdentityInvalidReason = 'decrypt-failed' | 'normalize-rejected'
 export interface LoginIdentityInvalidEntry {
   id: string
   userId: string
-  realm: string | null
   type: LoginIdentityType
   reason: LoginIdentityInvalidReason
 }
@@ -157,7 +154,6 @@ export interface LoginIdentityInvalidEntry {
 export interface LoginIdentityDuplicateEntry {
   id: string
   userId: string
-  realm: string | null
   currentHash: string
   needsChange: boolean
 }
@@ -166,7 +162,6 @@ export interface LoginIdentityDuplicateGroup {
   type: LoginIdentityType
   canonicalHash: string
   entries: LoginIdentityDuplicateEntry[]
-  crossRealm: boolean
 }
 
 export interface LoginIdentityTypeCounts {
@@ -188,9 +183,8 @@ export interface LoginIdentityAuditReport {
 }
 
 const SELECT_LOGIN_IDENTITIES_SQL = `
-SELECT i.id, i.user_id, i.type, i.value, i.value_hash, i.masked_value, u.realm
+SELECT i.id, i.user_id, i.type, i.value, i.value_hash, i.masked_value
 FROM sys_user_identity i
-LEFT JOIN sys_user u ON u.id = i.user_id
 WHERE i.type IN ('phoneNumber', 'emailAddress') AND i.purpose = 'login'
 ORDER BY i.type, i.user_id, i.id`
 
@@ -207,10 +201,6 @@ function shortHash(value: string): string {
   return value.slice(0, 12)
 }
 
-function realmLabel(realm: string | null): string {
-  return realm ?? '(未知)'
-}
-
 /** 读 login 身份行（调用方负责连接 / 关闭；本函数只查询，不写库） */
 export async function readLoginIdentityRows(client: Queryable): Promise<LoginIdentityRawRow[]> {
   const result = await client.query(SELECT_LOGIN_IDENTITIES_SQL)
@@ -218,7 +208,6 @@ export async function readLoginIdentityRows(client: Queryable): Promise<LoginIde
   return result.rows.map((row) => ({
     id: String(row.id),
     userId: String(row.user_id),
-    realm: row.realm === null || row.realm === undefined ? null : String(row.realm),
     type: String(row.type) as LoginIdentityType,
     value: String(row.value),
     valueHash: String(row.value_hash),
@@ -264,7 +253,6 @@ export function analyzeLoginIdentities(
       report.invalidEntries.push({
         id: row.id,
         userId: row.userId,
-        realm: row.realm,
         type: row.type,
         reason: 'decrypt-failed',
       })
@@ -279,7 +267,6 @@ export function analyzeLoginIdentities(
       report.invalidEntries.push({
         id: row.id,
         userId: row.userId,
-        realm: row.realm,
         type: row.type,
         reason: 'normalize-rejected',
       })
@@ -299,7 +286,6 @@ export function analyzeLoginIdentities(
       report.changes.push({
         id: row.id,
         userId: row.userId,
-        realm: row.realm,
         type: row.type,
         currentHash: row.valueHash,
         canonicalHash,
@@ -316,7 +302,6 @@ export function analyzeLoginIdentities(
     group.push({
       id: row.id,
       userId: row.userId,
-      realm: row.realm,
       currentHash: row.valueHash,
       needsChange,
     })
@@ -329,13 +314,11 @@ export function analyzeLoginIdentities(
     }
 
     const [type, canonicalHash] = groupKey.split('\u0000') as [LoginIdentityType, string]
-    const realms = new Set(entries.map((entry) => realmLabel(entry.realm)))
 
     report.duplicates.push({
       type,
       canonicalHash,
       entries,
-      crossRealm: realms.size > 1,
     })
   }
 
@@ -379,7 +362,7 @@ export function formatLoginIdentityAuditReport(report: LoginIdentityAuditReport)
 
     for (const change of report.changes) {
       lines.push(
-        `  userId=${change.userId} realm=${realmLabel(change.realm)} type=${change.type} ` +
+        `  userId=${change.userId} type=${change.type} ` +
           `${shortHash(change.currentHash)} → ${shortHash(change.canonicalHash)}`,
       )
     }
@@ -390,13 +373,13 @@ export function formatLoginIdentityAuditReport(report: LoginIdentityAuditReport)
   for (const group of report.duplicates) {
     lines.push(
       `  type=${group.type} canonicalHash=${shortHash(group.canonicalHash)} ` +
-        `行数=${group.entries.length} 跨 realm=${group.crossRealm ? '是' : '否'}`,
+        `行数=${group.entries.length}`,
     )
 
     for (const entry of group.entries) {
       lines.push(
-        `    userId=${entry.userId} realm=${realmLabel(entry.realm)} ` +
-          `currentHash=${shortHash(entry.currentHash)} 待改=${entry.needsChange ? '是' : '否'}`,
+        `    userId=${entry.userId} currentHash=${shortHash(entry.currentHash)} ` +
+          `待改=${entry.needsChange ? '是' : '否'}`,
       )
     }
   }
@@ -404,10 +387,7 @@ export function formatLoginIdentityAuditReport(report: LoginIdentityAuditReport)
   lines.push(`无法处理行：${report.invalid}`)
 
   for (const entry of report.invalidEntries) {
-    lines.push(
-      `  id=${entry.id} userId=${entry.userId} realm=${realmLabel(entry.realm)} ` +
-        `type=${entry.type} reason=${entry.reason}`,
-    )
+    lines.push(`  id=${entry.id} userId=${entry.userId} type=${entry.type} reason=${entry.reason}`)
   }
 
   if (report.changed > 0) {

@@ -93,7 +93,7 @@ function baseRequest(overrides: Record<string, unknown> = {}): Record<string, un
     method: 'PUT',
     path: `/api/v1/system/user/${TARGET}`,
     route: { path: '/api/v1/system/user/:id' },
-    user: { userId: ACTOR, sid: SID, realm: 'admin', ct: 'admin-web' },
+    user: { userId: ACTOR, sid: SID, ct: 'admin-web' },
     params: { id: TARGET },
     query: {},
     body: { status: false },
@@ -195,7 +195,6 @@ describe('sensitiveTargetGuard：root + 受保护目标 → 一次性 ticket', (
         userId: ACTOR,
         deviceId: DEVICE,
         sid: SID,
-        realm: 'admin',
         level: OPTIONS.level,
         operationType: OPTIONS.type,
         action: 'PUT /api/v1/system/user/:id',
@@ -203,7 +202,7 @@ describe('sensitiveTargetGuard：root + 受保护目标 → 一次性 ticket', (
     )
   })
 
-  it('ticket 绑定本次请求：consumeTicket 收到 user/device/sid/realm/action/resourceHash/bodyHash', async () => {
+  it('ticket 绑定本次请求：consumeTicket 收到 user/device/sid/action/resourceHash/bodyHash', async () => {
     const { guard, mocks } = createGuard({ ticketAllowed: false })
 
     await expect(guard.canActivate(contextOf(baseRequest()))).rejects.toBeInstanceOf(
@@ -223,7 +222,6 @@ describe('sensitiveTargetGuard：root + 受保护目标 → 一次性 ticket', (
       userId: ACTOR,
       deviceId: DEVICE,
       sid: SID,
-      realm: 'admin',
       action: 'PUT /api/v1/system/user/:id',
     })
     expect(binding?.bodyHash).toBe(hashSensitiveRequestBody({ status: false }))

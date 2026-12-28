@@ -5,15 +5,10 @@ import {
   AUTH_DEVICE_TRUST_DAYS_DEFAULT,
   AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT,
 } from '@walnut-server/const/app/auth'
-import {
-  ClientType,
-  createDefaultClientPolicy,
-  DefaultAbsoluteTtlSeconds,
-  Realm,
-} from '@walnut/contract'
+import { ClientType, createDefaultClientPolicy, DefaultAbsoluteTtlSeconds } from '@walnut/contract'
 import { readAuthAdmissionMode } from '../utils/auth-enforce'
 
-const DEFAULT_ADMIN_CLIENT_POLICY = createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)
+const DEFAULT_ADMIN_CLIENT_POLICY = createDefaultClientPolicy(ClientType.ADMIN_WEB)
 
 /** 必须为正数的配置（0 / 负数 / 非数字都是脏配置，回落默认值） */
 function readPositiveNumber(value: string | undefined, fallback: number): number {
@@ -57,7 +52,7 @@ export interface IWalnutAuthConfig {
    * `default-deny` 在显式设置时生效。生产（`NODE_ENV=production`）只接受 `all` /
    * `default-deny`，`observe` / 未设置 / `entry` 均启动失败，除非显式设置
    * `AUTH_ALLOW_OBSERVE_IN_PROD=1`（限时观察 / 回滚 / 过渡窗口）。`entry` 只收紧
-   * 登录/刷新入口，access 级 realm/clientType 仍不 enforce。
+   * 登录/刷新入口，access 级 clientType 仍不 enforce。
    * CAP / Sign / MFA / Device / Risk 义务始终由 `AuthPolicyService` 裁决，不再有第二套模式开关。
    */
   admission: {
@@ -70,9 +65,9 @@ export interface IWalnutAuthConfig {
     reuseGraceSeconds: number
     /** 启动摘要展示用的契约默认值（行策略缺失时由 AuthClientPolicyService 兜底） */
     fallbackMaxSessions: number
-    /** 契约 REALM_POLICY 默认绝对会话上限（秒） */
-    absoluteTtlAdmin: number
-    absoluteTtlApp: number
+    /** 契约默认绝对会话上限（秒）：web/desktop 7d，miniapp/mobile-app 30d */
+    absoluteTtlWeb: number
+    absoluteTtlNative: number
   }
   /**
    * 小程序微信通道（全部可选）。`appId` / `secret` 缺失时通道不可用（受控 50301）；
@@ -133,7 +128,7 @@ export function buildAuthConfig(
       summaryPrivateKey: readOptionalString(env.DESKTOP_SUMMARY_PRIVATE_KEY),
     },
     /**
-     * 多端内核。身份一致性（realm / clientType）始终 enforce，不再有 kill switch。
+     * 多端内核。身份一致性（clientType）始终 enforce，不再有 kill switch。
      * `AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` / `AUTH_RT_REUSE_GRACE_SECONDS` 的
      * env 兜底层已移除：策略行 > 契约 / Policy Center 默认。
      */
@@ -141,8 +136,8 @@ export function buildAuthConfig(
       /** 旧 jti 重放的判定宽限期（秒）：并发刷新 / 多标签竞争在窗口内仍按 40102 */
       reuseGraceSeconds: AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT,
       fallbackMaxSessions: DEFAULT_ADMIN_CLIENT_POLICY.maxSessions,
-      absoluteTtlAdmin: DefaultAbsoluteTtlSeconds[Realm.ADMIN],
-      absoluteTtlApp: DefaultAbsoluteTtlSeconds[Realm.APP],
+      absoluteTtlWeb: DefaultAbsoluteTtlSeconds[ClientType.ADMIN_WEB],
+      absoluteTtlNative: DefaultAbsoluteTtlSeconds[ClientType.MINIAPP],
     },
     wechat: {
       // 空串视同未配置（dotenv 的空键形态）

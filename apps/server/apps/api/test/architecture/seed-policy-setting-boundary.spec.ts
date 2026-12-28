@@ -7,7 +7,7 @@ import {
   WalnutAdminConstPolicyManagedSettingKeySet,
   WalnutAdminConstRetiredAppSettingKeys,
 } from '@walnut-server/const/app/policy-setting'
-import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
+import { WalnutAdminConstAppDefaultRole } from '@walnut-server/const/role'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest'
  * - `db/seed/app_setting.json` 只保留 5 个前端配置键，不得回灌 auth / security / crypto /
  *   role-default 等已迁移或退役键；键名不在 Policy Center 管理集合内；
  * - 迁移 / 退役键清单不重叠（互斥语义：权威值 vs 代码不变量）；
- * - seed 的 `app-user` 默认角色与迁移 179349 / 常量逐字一致（realm app / SELF 档位）。
+ * - seed 的 `app-user` 默认角色与常量逐字一致（SELF 档位 / 不要求 MFA / 非只读）。
  */
 
 interface ISeedSettingRow {
@@ -30,11 +30,14 @@ interface ISeedSettingRow {
 interface ISeedRoleRow {
   id: string
   role_name: string
-  realm: string
   description: string | null
   sort_order: number | null
   status: boolean
   data_scope: number
+  is_super: boolean
+  is_read_only: boolean
+  require_mfa: boolean
+  is_protected: boolean
 }
 
 const SEED_DIR = join(process.cwd(), 'db/seed')
@@ -82,15 +85,18 @@ describe('seed app_setting ↔ Policy Center 边界', () => {
     expect(retired.has('app.default.role')).toBe(true)
   })
 
-  it('seed app-user 角色与迁移 179349 / const 逐字一致（app realm / SELF / 启用）', () => {
+  it('seed app-user 角色与 const 逐字一致（SELF / 启用 / 不要求 MFA / 非只读）', () => {
     const appUserRoles = roleRows.filter((row) => row.role_name === 'app-user')
     expect(appUserRoles).toHaveLength(1)
     expect(appUserRoles[0]).toMatchObject({
-      id: WalnutAdminConstAppRealmDefaultRole.ID,
-      role_name: WalnutAdminConstAppRealmDefaultRole.NAME,
-      realm: 'app',
+      id: WalnutAdminConstAppDefaultRole.ID,
+      role_name: WalnutAdminConstAppDefaultRole.NAME,
       data_scope: 5,
       status: true,
+      is_super: false,
+      is_read_only: false,
+      require_mfa: false,
+      is_protected: false,
     })
   })
 })

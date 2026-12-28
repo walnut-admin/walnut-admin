@@ -102,14 +102,11 @@ function sampleOverview(overrides: Partial<MonitorOpsOverview> = {}): MonitorOps
       signResponses: [metricRow({ result: 'signed' }, 10), metricRow({ result: 'error' }, 1)],
       sessionKeyEvents: [metricRow({ action: 'register', result: 'success', reason: 'ok' }, 2)],
       loginAttempts: [
-        metricRow(
-          { method: 'password', realm: 'admin', client_type: 'admin-web', result: 'success' },
-          5,
-        ),
+        metricRow({ method: 'password', client_type: 'admin-web', result: 'success' }, 5),
       ],
       mfaVerify: [],
       securityErrors: [metricRow({ code: '40120', scope: 'http' }, 1)],
-      sessionsActive: [metricRow({ realm: 'admin', client_type: 'admin-web' }, 3)],
+      sessionsActive: [metricRow({ client_type: 'admin-web' }, 3)],
       eventBusUp: [metricRow({}, 1)],
       cleanupConsecutiveFailures: [metricRow({ cleanup_job: 'purgeAuthLogs' }, 0)],
       workerHeartbeat: [metricRow({ role: 'worker' }, 1_766_000_000)],

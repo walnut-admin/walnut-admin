@@ -131,18 +131,16 @@ describe('appMonitorOpsService：真实 registry 聚合与白名单投影', () =
     authMetrics.recordSessionKeyEvent({ action: 'register', result: 'success', reason: 'ok' })
     authMetrics.recordLoginAttempt({
       method: 'password',
-      realm: 'admin',
       clientType: 'admin-web',
       success: true,
     })
     authMetrics.recordMfaVerify({
-      realm: 'admin',
       clientType: 'admin-web',
       factor: 'totp',
       success: false,
     })
     authMetrics.recordSecurityError({ code: 40120, scope: 'http' })
-    authMetrics.setActiveSessions({ realm: 'admin', clientType: 'admin-web' }, 3)
+    authMetrics.setActiveSessions({ clientType: 'admin-web' }, 3)
     authMetrics.setEventBusUp(true)
     // 真实实现里 worker_instance = HOSTNAME / os.hostname()；此处刻意用一个可识别的“主机名”
     authMetrics.setWorkerHeartbeat({
@@ -221,13 +219,13 @@ describe('appMonitorOpsService：真实 registry 聚合与白名单投影', () =
     ])
     expect(overview.signals.loginAttempts).toEqual([
       {
-        labels: { method: 'password', realm: 'admin', client_type: 'admin-web', result: 'success' },
+        labels: { method: 'password', client_type: 'admin-web', result: 'success' },
         value: 1,
       },
     ])
     expect(overview.signals.mfaVerify).toEqual([
       {
-        labels: { realm: 'admin', client_type: 'admin-web', factor: 'totp', result: 'failure' },
+        labels: { client_type: 'admin-web', factor: 'totp', result: 'failure' },
         value: 1,
       },
     ])
@@ -235,7 +233,7 @@ describe('appMonitorOpsService：真实 registry 聚合与白名单投影', () =
       { labels: { code: '40120', scope: 'http' }, value: 1 },
     ])
     expect(overview.signals.sessionsActive).toEqual([
-      { labels: { realm: 'admin', client_type: 'admin-web' }, value: 3 },
+      { labels: { client_type: 'admin-web' }, value: 3 },
     ])
     expect(overview.signals.eventBusUp).toEqual([{ labels: {}, value: 1 }])
 
@@ -528,7 +526,6 @@ describe('appMonitorOpsService：metrics registry 防御（缺项 / 未知标签
             {
               labels: {
                 method: 'password',
-                realm: 'admin',
                 client_type: 'admin-web',
                 result: 'failure',
               },
@@ -537,7 +534,6 @@ describe('appMonitorOpsService：metrics registry 防御（缺项 / 未知标签
             {
               labels: {
                 method: 'password',
-                realm: 'admin',
                 client_type: 'admin-web',
                 result: 'success',
               },

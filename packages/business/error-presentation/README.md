@@ -1,10 +1,10 @@
 # `@walnut/error-presentation` —— 错误码 → 用户侧表现的唯一真源
 
-> **纯数据 + 纯函数**的跨端错误表现策略包：**90 个 contract 码的 BASE 表 + 三套端（web / miniapp / mobile）
+> **纯数据 + 纯函数**的跨端错误表现策略包：**contract 全部错误码的 BASE 表 + 三套端（web / miniapp / mobile）
 > surface override + `describeSessionEndNotice` + 确定性 resolver + 校验辅助**。
 >
 > 它只回答「**最终失败时用户看到什么 / 去哪 / 什么语气**」；**不执行**任何 UI、路由、toast、i18n、store、网络、
-> 重试、清态或会话动作。**只依赖 `@walnut/contract`**（90 码常量与类型），不 import `@walnut/request` / 任一 SDK /
+> 重试、清态或会话动作。**只依赖 `@walnut/contract`**（错误码常量与类型），不 import `@walnut/request` / 任一 SDK /
 > `@walnut/client` / Vue / 路由 / store / i18n / 平台 API / `apps/*`。
 >
 > **状态（Round13 B2-0，2026-12-20）**：包与表已落地、测试全绿；**三端尚未接线**（B2-1 request 透传 meta、
@@ -13,7 +13,7 @@
 ## 1. 定位与边界
 
 ```
-L0 @walnut/contract              90 个码值 + 类型（唯一真源；只读消费）
+L0 @walnut/contract              全部错误码值 + 类型（唯一真源；只读消费）
         ▲
 L1 @walnut/request               「码 → 动作 / notify / 重试预算 / 终态判定」
         │                         （refresh / sign / cap / stepUp / deviceReset / terminal / duplicateAuth …）
@@ -48,7 +48,7 @@ L3 apps/{admin,miniapp,mobile-app}  端 adapter：把 { ui, page, notAllowedType
 | 入口                  | 内容                                                                                                                                                       |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.`（`src/index.ts`） | 全部公共类型 / 常量 / 函数（见下）                                                                                                                         |
-| `/base`               | `ERROR_PRESENTATION_BASE`（90 条 BASE，深冻结）                                                                                                            |
+| `/base`               | `ERROR_PRESENTATION_BASE`（全部 BASE，深冻结）                                                                                                             |
 | `/overrides`          | `WEB_PRESENTATION_OVERRIDES` / `MINIAPP_PRESENTATION_OVERRIDES` / `MOBILE_PRESENTATION_OVERRIDES` / `ERROR_PRESENTATION_OVERRIDES` / `NATIVE_INLINE_CODES` |
 | `/resolve`            | `resolveErrorPresentation(input, tables?)`、`DEFAULT_ERROR_PRESENTATION_TABLES`                                                                            |
 | `/session-end`        | `describeSessionEndNotice(meta?, code?)`、`SESSION_END_NOTICES`、`SESSION_END_CODES`、`ALL_SESSION_END_KINDS`、`ALL_SESSION_END_REASON_IDS`                |
@@ -61,7 +61,7 @@ L3 apps/{admin,miniapp,mobile-app}  端 adapter：把 { ui, page, notAllowedType
 
 ```ts
 import {
-  ALL_ERROR_CODES, // 从 contract 枚举现算的 90 个码（升序）
+  ALL_ERROR_CODES, // 从 contract 枚举现算的全部错误码（升序）
   resolveErrorPresentation,
   describeSessionEndNotice,
   validateErrorPresentation,
@@ -150,7 +150,7 @@ override 的 `priority`（无则 0）。`variantIndex` 即使随后被 override 
 
 `session-ended` · `force-quit` · `duplicate-auth` · `device-banned` · `device-locked` · `device-reset` ·
 `cap-interaction` · `cap-refresh` · `risk-challenge`（CAP 是风控升级路径；**不是** 40666）· `step-up` ·
-`mfa-required` · `mfa-verify-failed` · `sign-recovery` · `rate-limited` · `retry-after` · `realm-conflict` ·
+`mfa-required` · `mfa-verify-failed` · `sign-recovery` · `rate-limited` · `retry-after` ·
 `account-locked` · `login-intent` · `wechat-legacy` · `reserved` · `unknown-code` · `response-signature`。
 
 ### 3.4 `locked` —— 语义锁定
@@ -195,16 +195,16 @@ BASE 默认 = **Web + Desktop 现状**；原生独有码（登录意图 / 微信
 | 40114 / 40115        | Web 路由页 `mfa-required` / `mfa-verified`                                                                          | native → `inline`（不跳 Web 路由）                                                                     |
 | 40118                | Web：`route + retry + logout` + 解锁面板专属文案                                                                    | native：`route + logout`（仅返回登录）                                                                 |
 | 40119                | 带 `challengeId`：Web `dialog + step-up`；无 `challengeId`：三端 `silent` + tag `sign-recovery`（不进通用 step-up） | native（带 `challengeId`）→ `page: step-up` + `route + step-up`                                        |
-| 40131–40136          | 微信 legacy：BASE = `inline`（miniapp 现状），tag `wechat-legacy`                                                   | Web → `toast`（无微信入口，若出现按业务错误提示）；mobile 保持 inline                                  |
+| 40131–40135          | 微信 legacy：BASE = `inline`（miniapp 现状），tag `wechat-legacy`                                                   | Web → `toast`（无微信入口，若出现按业务错误提示）；mobile 保持 inline                                  |
 | 40600–40604 / 40608  | Web → `not-allowed` + 受控 `notAllowedType`                                                                         | native → `inline`                                                                                      |
 | 40605                | BASE `silent`（deviceReset 自愈）                                                                                   | Web（自愈失败）→ `not-allowed` + `type=device`；native → `inline`（tag `device-reset`）                |
 | 42900                | Web → `not-allowed` + `type=tooManyRequests`；带 `meta.retryAfterSec` → tag `retry-after`                           | native → `inline`（仍带 `retry-after`）                                                                |
 | 40102 + rotate       | BASE variant → `silent`（并发宽限；Web / mobile 保持）                                                              | **miniapp → `page: login` + `route + terminal` + `once`**（已知端差异：request 已判 terminal；不统一） |
 | 40102 + deviceBanned | BASE variant → `page: device-blocked`（`logout + clear-session`；三端同）                                           | —                                                                                                      |
-| 40131–40136          | 见上                                                                                                                | 无其它                                                                                                 |
+| 40131–40135          | 见上                                                                                                                | 无其它                                                                                                 |
 | 40606 / 40607        | 三端同页（locked；无 override）                                                                                     | —                                                                                                      |
 
-**未在表中列出的码**：三端解析相同（BASE）。完整 90 码 × 3 端矩阵见 §9 附录。
+**未在表中列出的码**：三端解析相同（BASE）。完整矩阵见 §9 附录。
 
 ## 5. 会话终态 `describeSessionEndNotice(meta?, code?)`
 
@@ -262,8 +262,8 @@ admin 只在 `ADMIN_CODE_OVERRIDES.message` 里消费它，保持 `error.message
 | `auth-refresh`（40101、40120）                                                     | 2    | silent / silent                                                                                          | request 自愈 refresh                                                                              |
 | `auth-signature`（40112、40113、40125、40126、40128、40129）                       | 6    | silent / silent（40128 toast / inline）                                                                  | 自愈 / 重签 / 换 challenge；40128 是 business；40129 保留枚举不产生                               |
 | `auth-session`（40100、40102、40109、40121、40123、40124、40127）                  | 7    | toast/inline；终态 → login                                                                               | 40100 drill-only（不登出）；其余 `once` + `session-ended`（见 §4 / §5）                           |
-| `auth-credential`（40103、40104、40107、40108、40110、40137）                      | 6    | toast / inline                                                                                           | 40110 drill-only；40137 tag `realm-conflict`                                                      |
-| `auth-wechat`（40131–40136）                                                       | 6    | inline / inline（Web → toast）                                                                           | tag `wechat-legacy`；40136 另 tag `realm-conflict`                                                |
+| `auth-credential`（40103、40104、40107、40108、40110）                             | 5    | toast / inline                                                                                           | 40110 drill-only                                                                                  |
+| `auth-wechat`（40131–40135）                                                       | 5    | inline / inline（Web → toast）                                                                           | tag `wechat-legacy`                                                                               |
 | `captcha`（40111、40116、40117）                                                   | 3    | 40111 not-allowed；40116 modal；40117 silent（失败回退见 §4）                                            | tag `cap-interaction` / `cap-refresh` / `risk-challenge`                                          |
 | `step-up`（40119）                                                                 | 1    | modal / page（带 challengeId）；无 → silent + sign-recovery                                              | 不与 40115 MFA 共用页面                                                                           |
 | `mfa`（40114、40115）                                                              | 2    | page / inline                                                                                            | Web `/mfa-required` `/mfa-verified`                                                               |
@@ -291,7 +291,7 @@ B3 用 `GET /app/error/:code` 演练 + 标注演练」。`40666` 额外 `tags: [
    `variants`）。漏加 → `validateErrorPresentation()` / `base.test.ts` 红（`contract 码 X 缺少 BASE 规则`）。
 4. **端差异**：只有与 BASE 不同才写进对应 `*_PRESENTATION_OVERRIDES`（`reason` 必填；同码多条时给 `priority`）。
 5. **端 adapter**：只有新增 `page` 才需要新路由 / 页面（`ErrorPageId` → 本端路由）；新增 copyKey 在三端各补词条或先用 fallback。
-6. **测试**：`pnpm --filter @walnut/error-presentation test`（90 码覆盖 / 三端 override / locked / session notice / 校验器）；
+6. **测试**：`pnpm --filter @walnut/error-presentation test`（全码覆盖 / 三端 override / locked / session notice / 校验器）；
    `validateErrorPresentation()` 必须 `ok`。
 7. **B3**：新码按 `evidence` 补真实流程或 ErrorMap 演练证据（`production` 必须有真实证据）。
 
@@ -309,15 +309,14 @@ pnpm exec oxfmt --check packages/business/error-presentation
 ```
 
 - **`validateErrorPresentation(tables?)`** → `{ ok, issues, stats }`（不抛错）；`assertValidErrorPresentation` 失败抛错；
-  覆盖 A 覆盖率 / B BASE 静态约束 / C override 约束 / D 90×3 解析矩阵不变量（详见 `src/validate.ts` 头注释）。
+  覆盖 A 覆盖率 / B BASE 静态约束 / C override 约束 / D 全码×3 端解析矩阵不变量（详见 `src/validate.ts` 头注释）。
 - `containsSensitiveCopyLeak(text)`：扫描 `_devMsg` / challengeId / availableMethods / ticketId / X-Sign-Ticket /
   X-Cap-Token / Bearer / JWT / deviceId / stack / SQL / 连接错误 / IP / 邮箱·URL / 手机号。所有 copy key 与 fallback 必须为 false。
 - 测试文件：`src/base.test.ts`（覆盖 / 统计 / 关键行为）、`src/overrides.test.ts`（三端差异 / 不变量）、
   `src/resolve.test.ts`（fallback / 优先级 / locked / 冻结 / variant）、`src/session-end.test.ts`（13 reason + 6 code + 恶意 meta）、
   `src/validate.test.ts`（校验器正反例 + 敏感扫描）、`__tests__/boundary.drift.test.ts`（纯数据边界扫描）、
   `__tests__/registration.drift.test.ts`（登记面）。
-- 真实表读数：**90 码**（79 production + 10 drill-only + 1 reserved）、**109 override**（web 8 / miniapp 51 / mobile 50 / all 0）、
-  **locked 10**、**once 6**、**16 个 session-end reason**。
+- 真实表读数以测试与生成物为准；本页不写会腐烂的码数 / override 计数。
 
 ## 9. 登记面（照 `packages/business/README.md §5`）
 
@@ -358,7 +357,7 @@ pnpm exec oxfmt --check packages/business/error-presentation
 - **不放进本包**：文案 i18n 词条、路由表、toast/modal 组件、`onForbidden` 的 `removeCurrentPageRequests`、单飞去抖、
   自动 retry / refresh 预算、终态清态顺序。
 
-## 11. 附录：90 码 × 三端解析矩阵（默认 context；变体见 §4/§5）
+## 11. 附录：全码 × 三端解析矩阵（默认 context；变体见 §4/§5）
 
 > 由 `resolveErrorPresentation({ code, surface })` 现算生成（默认 `stage: 'response'`、无 meta）。
 > 40102 列的是「无 revokeReason」默认；40117/40119 列的是默认（`silent`）——变体见 §4。
@@ -423,8 +422,6 @@ pnpm exec oxfmt --check packages/business/error-presentation
 | 40133 | UNAUTHORIZED_WECHAT_BINDING_CONFLICT         | auth-wechat         | production | toast                                          | inline                                         | inline                                         |
 | 40134 | UNAUTHORIZED_WECHAT_PHONE_REQUIRED           | auth-wechat         | production | toast                                          | inline                                         | inline                                         |
 | 40135 | UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID      | auth-wechat         | production | toast                                          | inline                                         | inline                                         |
-| 40136 | UNAUTHORIZED_WECHAT_REALM_CONFLICT           | auth-wechat         | production | toast                                          | inline                                         | inline                                         |
-| 40137 | UNAUTHORIZED_IDENTITY_REALM_CONFLICT         | auth-credential     | production | toast                                          | inline                                         | inline                                         |
 | 40300 | FORBIDDEN                                    | forbidden           | production | toast                                          | inline                                         | inline                                         |
 | 40400 | NOT_FOUND                                    | not-found           | production | toast                                          | inline                                         | inline                                         |
 | 40401 | NOT_FOUND_DATA_NOT_FOUND                     | not-found           | production | toast                                          | inline                                         | inline                                         |

@@ -112,7 +112,6 @@ describe('security/sensitive verify：MFA verify 指标（仅 method=mfa）', ()
   const USER = {
     userId: 'user-1',
     userName: 'spec-user',
-    realm: 'admin',
     ct: 'admin-web',
   } as IWalnutAdminAccessTokenPayload
 
@@ -151,7 +150,6 @@ describe('security/sensitive verify：MFA verify 指标（仅 method=mfa）', ()
 
     expect(verifyAndIssueTicket).toHaveBeenCalledOnce()
     expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
-      realm: 'admin',
       clientType: 'admin-web',
       factor: 'totp',
       success: true,
@@ -168,21 +166,20 @@ describe('security/sensitive verify：MFA verify 指标（仅 method=mfa）', ()
     } as never)
 
     expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
-      realm: 'admin',
       clientType: 'admin-web',
       factor: 'backup_code',
       success: true,
     })
   })
 
-  it('mfa 失败 → 记 failure 并原样抛回异常；缺 realm/ct 时回落请求 AuthContext', async () => {
+  it('mfa 失败 → 记 failure 并原样抛回异常；缺 ct 时回落请求 AuthContext', async () => {
     const metrics = { recordMfaVerify: vi.fn() }
     const { controller, verifyAndIssueTicket } = makeController(metrics)
     const boom = new Error('sensitive mfa rejected')
     verifyAndIssueTicket.mockRejectedValueOnce(boom)
     const req = {
       ...request(),
-      auth: { subject: { realm: 'admin', clientType: 'miniapp' } },
+      auth: { subject: { clientType: 'miniapp' } },
     } as unknown as IWalnutAdminExpressRequest
 
     await expect(
@@ -195,7 +192,6 @@ describe('security/sensitive verify：MFA verify 指标（仅 method=mfa）', ()
     ).rejects.toBe(boom)
 
     expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
-      realm: 'admin',
       clientType: 'miniapp',
       factor: 'totp',
       success: false,

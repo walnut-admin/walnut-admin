@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from './client'
+import type { IWalnutAdminClientType } from './client'
 import type { RoleModeType } from './role'
 
 /**
@@ -17,8 +17,8 @@ export interface IWalnutAdminAccessTokenPayload {
   userId: string
   roleIds: string[]
   /**
-   * 角色名：`sys_role.role_name` 是 `text NOT NULL`（只有 realm 内唯一约束，没有值域
-   * CHECK），因此**允许自定义角色** —— 内置角色（root/developer/admin/visitor）用
+   * 角色名：`sys_role.role_name` 是全局唯一的 `text NOT NULL`（没有值域 CHECK），
+   * 因此**允许自定义角色** —— 内置角色（root/developer/admin/visitor）用
    * `Role` 常量比较，其余角色是任意 string。不要收窄成 `RoleType[]`。
    */
   roleNames: string[]
@@ -33,11 +33,11 @@ export interface IWalnutAdminAccessTokenPayload {
   /** 当前角色名（同 `roleNames`：内置角色用 `Role` 常量比较，自定义角色是 string） */
   currentRoleName: string
   /**
-   * 账号域：admin / app。可选是为了滚动发布窗口里的旧 AT（按 admin 处理）。
-   * JWT strategy 会把 AT 的 realm claim 与服务端会话记录（登录时写入）比对，
-   * 不一致无条件直接 40121 —— K6 已删除 `AUTH_CLIENT_ENFORCE` 开关，不再有观察模式。
+   * 仅用于客户端 root 导航 / 展示（例如是否显示超级管理入口）。
+   * 不得作为授权依据：服务端授权仍按实时角色 flags（`is_super` 等）与权限实时判定，
+   * 不信任客户端提交或缓存的该字段。
    */
-  realm?: IWalnutAdminRealm
+  isSuper?: boolean
   /**
    * 客户端形态：admin-web / admin-desktop / miniapp / mobile-app。
    * 与会话记录 / RT 行 / 客户端声明三方一致；跨端混用拒绝。
@@ -53,7 +53,7 @@ export interface IWalnutAdminAccessTokenPayload {
   mfaSetup: boolean
   mfaVerified: boolean
   /**
-   * 当前 `(realm, clientType)` 策略是否要求账号完成 MFA（含「要求绑定」与「要求验证」）。
+   * 当前 clientType 策略或角色 `require_mfa` 是否要求账号完成 MFA（含「要求绑定」与「要求验证」）。
    * 这是**登录时解析策略得到的 UX 提示**，供客户端在登录成功后决定是否先进入 MFA
    * 验证 / 绑定引导；真正的拒绝仍由 `WalnutAdminGuardMFA` 按实时策略执行，不能只依赖
    * 这个 claim（策略可在会话期间变化）。缺失按 false 兼容旧 token。
@@ -81,8 +81,8 @@ export type IWalnutAdminIssuedAccessTokenPayload = IWalnutAdminAccessTokenPayloa
 /**
  * JWT refresh token payload —— 只放行级标识。
  *
- * （179346 去重）：RT JWT **不再携带** `realm` / `ct` —— 服务端没有任何
- * 消费点（刷新/登出只读 `sid` / `jti`，端与域以 RT 行 `client_type` / `realm` 为准）。
+ * RT JWT 只携带 `sid` / `jti` —— 服务端没有任何其他消费点（刷新/登出只读二者，
+ * 端以 RT 行 `client_type` 为准）。
  * 旧 RT 里的多 claim 仍可验签：strategy 只取 `sid` / `jti`，多余字段忽略。
  */
 export interface IWalnutAdminRefreshTokenPayload {

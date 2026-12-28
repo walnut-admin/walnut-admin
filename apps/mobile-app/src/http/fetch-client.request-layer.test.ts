@@ -19,10 +19,9 @@ import { createFetchHttpClient } from './fetch-client'
 const BASE_URL = 'https://api.example/w/v1'
 const FIXED_NONCE = 'f'.repeat(32)
 
-function nextAccessToken(realm: 'admin' | 'app' = 'admin', expSeconds = 7_200): string {
+function nextAccessToken(expSeconds = 7_200): string {
   return accessTokenFor({
     clientType: 'mobile-app',
-    realm,
     userName: 'tester',
     expSeconds: Math.floor(TEST_NOW / 1000) + expSeconds,
   })
@@ -64,7 +63,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 
 describe('fetch-client × @walnut/request：响应码策略对齐', () => {
   it('40102 + meta.revokeReason=rotate → 保留会话、不回调、不 notify（共享层收紧，多端宽限语义）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const cleared = vi.fn()
     const { client, calls } = createClient(
       store,
@@ -87,7 +86,7 @@ describe('fetch-client × @walnut/request：响应码策略对齐', () => {
   })
 
   it('40100 保留 mobile legacy：只抛错、不清态（canonical terminal 被 override 为 business）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const cleared = vi.fn()
     const notify = vi.fn()
     const { client } = createClient(
@@ -108,7 +107,7 @@ describe('fetch-client × @walnut/request：响应码策略对齐', () => {
   it.each([40114, 40115, 40118])(
     '%s 生命周期信号：不清态、不自动 notify、保留原码',
     async (code) => {
-      const { store } = createTestStore({ realm: 'admin', withSession: true })
+      const { store } = createTestStore({ withSession: true })
       const cleared = vi.fn()
       const notify = vi.fn()
       const { client } = createClient(
@@ -147,7 +146,7 @@ describe('fetch-client × @walnut/request：响应码策略对齐', () => {
   )
 
   it('40112 耗尽：mobile legacy signRetryExhausted=business → 保留会话、notify 一次、只重签重放一次', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const cleared = vi.fn()
     const notify = vi.fn()
     let businessCalls = 0
@@ -175,9 +174,8 @@ describe('fetch-client × @walnut/request：响应码策略对齐', () => {
 
 describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预热点', () => {
   it('并发 40101（40120 同类）只 refresh 一次，全部用新 AT 重放成功', async () => {
-    const realm = 'admin'
-    const { store } = createTestStore({ realm, withSession: true, refreshToken: 'rt-1' })
-    const nextAt = nextAccessToken(realm)
+    const { store } = createTestStore({ withSession: true, refreshToken: 'rt-1' })
+    const nextAt = nextAccessToken()
     const cleared = vi.fn()
     let refreshCalls = 0
     let initialFailures = 0
@@ -231,7 +229,7 @@ describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预�
   })
 
   it('40101 后 refresh 5xx：保留会话（canonical 收紧；旧实现会清态）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const cleared = vi.fn()
     let refreshCalls = 0
     const { client } = createClient(
@@ -254,8 +252,8 @@ describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预�
   })
 
   it('陈旧守卫：刷新换 AT 后，旧会话的迟到 401 标记 stale-session，不清新会话、不回调', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true, refreshToken: 'rt-1' })
-    const nextAt = nextAccessToken('admin')
+    const { store } = createTestStore({ withSession: true, refreshToken: 'rt-1' })
+    const nextAt = nextAccessToken()
     const cleared = vi.fn()
     const slowStarted = deferred()
     const releaseSlow = deferred()
@@ -321,7 +319,7 @@ describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预�
 
 describe('fetch-client × @walnut/request：端点策略 / wire 保真', () => {
   it('已有会话时 unsigned 端点（OTP send）仍带 Authorization，但不签 X-Sign、不发 RSA 握手', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const { client, calls, signing } = createClient(store, () => jsonResponse(success(true)))
 
     await expect(
@@ -342,7 +340,7 @@ describe('fetch-client × @walnut/request：端点策略 / wire 保真', () => {
   })
 
   it('40113（缺 aesKey）→ 失效本地材料 + 重新握手后重放一次（v3-only：不再发 v2 头）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     let businessCalls = 0
     let nonceCounter = 0
     const { client, calls, signing } = createClient(
@@ -371,7 +369,7 @@ describe('fetch-client × @walnut/request：端点策略 / wire 保真', () => {
   })
 
   it('cAP challenge 自身不签 X-Sign、不自动求解；有会话时仍带 Authorization（旧 wire 行为）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const { store } = createTestStore({ withSession: true })
     const cleared = vi.fn()
     const { client, calls } = createClient(
       store,

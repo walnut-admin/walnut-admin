@@ -17,8 +17,8 @@ import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.
 import {
   AuthFlow,
   Public,
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorAuthLog,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
@@ -58,9 +58,9 @@ export class AuthGoogleController {
   @WalnutAdminDecoratorAuthLog(WalnutAdminConstDecoratorLogAuthType.OAUTH_GOOGLE_FED_CM)
   @UseGuards(AuthGoogleGuard)
   // K2 登录入口元数据：Google FedCM 与 OPAQUE/OTP 同一份 admin 白名单。
-  @Public({ reason: 'Google FedCM login: anonymous admin-realm entry' })
+  @Public({ reason: 'Google FedCM login: anonymous browser/desktop entry' })
   @AuthFlow('login')
-  @RequireRealm('admin')
+  @RequireAccess()
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async login(
     @WalnutAdminDecoratorUser() resolution: IWalnutAdminGoogleProfileResolution,
@@ -68,7 +68,7 @@ export class AuthGoogleController {
     @Request() req: IWalnutAdminExpressRequest,
   ) {
     // 账号解析/建号/绑定 + 令牌签发在 service 自有事务里原子完成（失败整体回滚）；
-    // 入口白名单已由 RealmGuard 执行，这里只提供传输事实。
+    // 入口白名单已由 AdmissionGuard 执行，这里只提供传输事实。
     const clientContext = resolveClientTransportFacts(req)
 
     const { accessToken, refreshTokenJti, authSessionKey, accessPayload } =
@@ -79,7 +79,7 @@ export class AuthGoogleController {
         clientContext,
       })
 
-    // AuthLog 审计从 req.user 读 userId / userName / realm：回填解析后的账号 payload
+    // AuthLog 审计从 req.user 读 userId / userName / clientType：回填解析后的账号 payload
     // （旧策略在 guard 阶段返回 payload 的等价物，不改变审计口径）
     if (accessPayload !== undefined) {
       req.user = accessPayload

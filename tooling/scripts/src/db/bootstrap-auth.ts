@@ -47,10 +47,41 @@ export const SEED_ADMIN_USER_ID = 'aefa0706-4102-5438-99f3-85e0683335b8'
 /** 与 `apps/server/db/seed/sys_role.json` 的 admin 角色一致（seed 未跑 / 缺 admin 角色时用来创建） */
 export const SEED_ADMIN_ROLE_ID = '09240451-323b-5349-9d58-7635f638a24d'
 
-const ROLE_DEFAULTS: Record<string, { description: string; sortOrder: number }> = {
-  root: { description: '根用户', sortOrder: -999 },
-  developer: { description: '开发者', sortOrder: -888 },
-  admin: { description: '管理员', sortOrder: -1 },
+const ROLE_DEFAULTS: Record<
+  string,
+  {
+    description: string
+    sortOrder: number
+    isSuper: boolean
+    isReadOnly: boolean
+    requireMfa: boolean
+    isProtected: boolean
+  }
+> = {
+  root: {
+    description: '根用户',
+    sortOrder: -999,
+    isSuper: true,
+    isReadOnly: false,
+    requireMfa: true,
+    isProtected: true,
+  },
+  developer: {
+    description: '开发者',
+    sortOrder: -888,
+    isSuper: false,
+    isReadOnly: false,
+    requireMfa: true,
+    isProtected: true,
+  },
+  admin: {
+    description: '管理员',
+    sortOrder: -1,
+    isSuper: false,
+    isReadOnly: false,
+    requireMfa: true,
+    isProtected: false,
+  },
 }
 
 // ---------------------------------------------------------------------------
@@ -253,15 +284,21 @@ function normalizeUuid(value: string): string {
 
 function planRoles(snapshot: AuthReadinessSnapshot): PlannedRole[] {
   return REQUIRED_ACCOUNTS.map((spec) => {
-    const matches = snapshot.roles.filter(
-      (role) => role.roleName === spec.roleName && (role.realm ?? 'admin') === 'admin',
-    )
+    const matches = snapshot.roles.filter((role) => role.roleName === spec.roleName)
     if (matches.length > 1) {
       throw new ViolationError(
-        `sys_role 有 ${matches.length} 行 ${spec.roleName}（realm=admin），应唯一 —— 需人工处理`,
+        `sys_role 有 ${matches.length} 行 ${spec.roleName}，应全局唯一 —— 需人工处理`,
       )
     }
     const existing = matches[0]
+    const defaults = ROLE_DEFAULTS[spec.roleName] ?? {
+      description: '',
+      sortOrder: 0,
+      isSuper: false,
+      isReadOnly: false,
+      requireMfa: true,
+      isProtected: false,
+    }
     if (existing !== undefined) {
       if (
         spec.safeRoleId !== undefined &&
@@ -271,10 +308,16 @@ function planRoles(snapshot: AuthReadinessSnapshot): PlannedRole[] {
           `角色 ${spec.roleName} 已存在但 id=${existing.id} 不是内置 safe role id（应为 ${spec.safeRoleId}）—— 需人工处理，bootstrap 不改内置 id`,
         )
       }
+      const baseline =
+        existing.status === true &&
+        existing.isSuper === defaults.isSuper &&
+        existing.isReadOnly === defaults.isReadOnly &&
+        existing.requireMfa === defaults.requireMfa &&
+        existing.isProtected === defaults.isProtected
       return {
         roleName: spec.roleName,
         roleId: existing.id,
-        action: existing.status === true ? 'noop' : 'update',
+        action: baseline ? 'noop' : 'update',
       }
     }
     const roleId = spec.safeRoleId ?? SEED_ADMIN_ROLE_ID
@@ -367,7 +410,6 @@ function planBootstrapAuth(
       userId = existingUser.id
       const baseline =
         existingUser.status === true &&
-        existingUser.realm === 'admin' &&
         existingUser.roleMode === 'switchable' &&
         existingUser.currentRoleId !== null &&
         normalizeUuid(existingUser.currentRoleId) === normalizeUuid(role.roleId)
@@ -504,29 +546,66 @@ const UPSERT_CONTACT_SQL = `INSERT INTO sys_user_identity
 async function applyBootstrapPlan(pg: Client, plan: BootstrapPlan): Promise<void> {
   for (const role of plan.roles) {
     if (role.action === 'insert') {
-      const defaults = ROLE_DEFAULTS[role.roleName] ?? { description: '', sortOrder: 0 }
+      const defaults = ROLE_DEFAULTS[role.roleName] ?? {
+        description: '',
+        sortOrder: 0,
+        isSuper: false,
+        isReadOnly: false,
+        requireMfa: true,
+        isProtected: false,
+      }
       await pg.query(
-        `INSERT INTO sys_role (id, role_name, description, sort_order, status, realm)
-         VALUES ($1, $2, $3, $4, true, 'admin')`,
-        [role.roleId, role.roleName, defaults.description, defaults.sortOrder],
+        `INSERT INTO sys_role
+           (id, role_name, description, sort_order, status, is_super, is_read_only, require_mfa, is_protected)
+         VALUES ($1, $2, $3, $4, true, $5, $6, $7, $8)`,
+        [
+          role.roleId,
+          role.roleName,
+          defaults.description,
+          defaults.sortOrder,
+          defaults.isSuper,
+          defaults.isReadOnly,
+          defaults.requireMfa,
+          defaults.isProtected,
+        ],
       )
     } else if (role.action === 'update') {
-      await pg.query(`UPDATE sys_role SET status = true, updated_at = now() WHERE id = $1`, [
-        role.roleId,
-      ])
+      const defaults = ROLE_DEFAULTS[role.roleName] ?? {
+        isSuper: false,
+        isReadOnly: false,
+        requireMfa: true,
+        isProtected: false,
+      }
+      await pg.query(
+        `UPDATE sys_role
+            SET status = true,
+                is_super = $2,
+                is_read_only = $3,
+                require_mfa = $4,
+                is_protected = $5,
+                updated_at = now()
+          WHERE id = $1`,
+        [
+          role.roleId,
+          defaults.isSuper,
+          defaults.isReadOnly,
+          defaults.requireMfa,
+          defaults.isProtected,
+        ],
+      )
     }
   }
 
   for (const account of plan.accounts) {
     if (account.userAction === 'insert') {
       await pg.query(
-        `INSERT INTO sys_user (id, user_name, nick_name, status, role_mode, current_role_id, realm)
-         VALUES ($1, $2, $3, true, 'switchable', $4, 'admin')`,
+        `INSERT INTO sys_user (id, user_name, nick_name, status, role_mode, current_role_id)
+         VALUES ($1, $2, $3, true, 'switchable', $4)`,
         [account.userId, account.spec.userName, account.spec.userName, account.roleId],
       )
     } else if (account.userAction === 'update') {
       await pg.query(
-        `UPDATE sys_user SET status = true, realm = 'admin', role_mode = 'switchable',
+        `UPDATE sys_user SET status = true, role_mode = 'switchable',
            current_role_id = $2, updated_at = now() WHERE id = $1`,
         [account.userId, account.roleId],
       )

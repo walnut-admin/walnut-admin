@@ -2,11 +2,10 @@ import type { SysRoleRepoService } from '../repo/role.repo.service'
 import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
-import { Role } from '@walnut/contract'
 
 /**
  * `app.functional.role.defaultRole` 写入判据（setting 写通道 / 回收站恢复 / Policy Center
- * 共用）：拒绝 safe role（UUID 归一）、root/developer、停用 / 跨 realm 角色。
+ * 共用）：拒绝 safe role（UUID 归一）、受保护 / super 角色（`is_protected` / `is_super`）、停用角色。
  * 下沉 libs/system 避免 app-domain 与 auth 两份校验漂移。
  * LINK: apps/docs/src/zh-CN/content/backend/permissions/authorization.md
  */
@@ -55,8 +54,8 @@ export function parseDefaultRoleFromSettingValue(settingValue: unknown): string 
 
 /**
  * 校验「可被写成默认角色的值」。调用方必须在写库**之前** await 本方法。
- * 判据（全部满足才放行）：非 safe role id、角色行存在、角色名不是 root/developer、
- * `status === true`、`realm === 'admin'`（空值按缺省 admin）。
+ * 判据（全部满足才放行）：非 safe role id、角色行存在、非 super / 非 protected、
+ * `status === true`。
  */
 export async function assertDefaultRoleAssignable(
   settingValue: unknown,
@@ -67,7 +66,7 @@ export async function assertDefaultRoleAssignable(
 
   if (isSafeDefaultRoleId(defaultRole)) {
     throw new WalnutAdminExceptionBadRequest({
-      _devMsg: 'app.functional.role.defaultRole cannot be a safe role (root/developer)',
+      _devMsg: 'app.functional.role.defaultRole cannot be a safe role',
     })
   }
 
@@ -79,21 +78,15 @@ export async function assertDefaultRoleAssignable(
     })
   }
 
-  if (role.roleName === Role.ROOT || role.roleName === Role.DEVELOPER) {
+  if (role.isSuper === true || role.isProtected === true) {
     throw new WalnutAdminExceptionBadRequest({
-      _devMsg: 'app.functional.role.defaultRole cannot be root/developer',
+      _devMsg: 'app.functional.role.defaultRole cannot be a super or protected role',
     })
   }
 
   if (role.status !== true) {
     throw new WalnutAdminExceptionBadRequest({
       _devMsg: 'app.functional.role.defaultRole must be an active role',
-    })
-  }
-
-  if ((role.realm ?? 'admin') !== 'admin') {
-    throw new WalnutAdminExceptionBadRequest({
-      _devMsg: 'app.functional.role.defaultRole must belong to the admin realm',
     })
   }
 }

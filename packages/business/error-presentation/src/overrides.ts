@@ -34,7 +34,6 @@ export const NATIVE_INLINE_CODES = [
   Code.UNAUTHORIZED_SIGNOUT_FAILED,
   Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
   Code.UNAUTHORIZED_SESSION_KEY_CHALLENGE_INVALID,
-  Code.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
   Code.FORBIDDEN,
   Code.NOT_FOUND,
   Code.NOT_FOUND_DATA_NOT_FOUND,
@@ -66,7 +65,6 @@ const WECHAT_LEGACY_CODES = [
   Code.UNAUTHORIZED_WECHAT_BINDING_CONFLICT,
   Code.UNAUTHORIZED_WECHAT_PHONE_REQUIRED,
   Code.UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID,
-  Code.UNAUTHORIZED_WECHAT_REALM_CONFLICT,
 ] as const
 
 /** Web 无 not-allowed 路由页的 406xx 拒绝码（40600–40604 / 40608）；原生 override 统一改 inline。 */
@@ -112,7 +110,7 @@ export const WEB_PRESENTATION_OVERRIDES: readonly ErrorSurfaceOverride[] = deepF
     tags: ['device-reset'],
     reason: 'Web deviceReset 自愈失败回落 /not-allowed?type=device（保留 admin 既有路由）',
   },
-  // 40131–40136：微信 legacy 仅 miniapp 产生；Web 无微信入口，如出现按普通业务错误 toast。
+  // 40131–40135：微信 legacy 仅 miniapp 产生；Web 无微信入口，如出现按普通业务错误 toast。
   ...WECHAT_LEGACY_CODES.map((code) => ({
     code,
     surface: 'web' as const,

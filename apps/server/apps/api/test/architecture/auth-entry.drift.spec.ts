@@ -12,7 +12,7 @@ import { scanAuthFlowHandlers, scanAuthMetadataHandlers } from './auth-metadata.
  * 判据（auth-kernel-refactor-plan K2 / §5「entry 集合」）：
  * - 源码里每个 `@AuthFlow` handler 必须出现在 `auth-entry.registry.ts`，反之亦然（diff=0）；
  * - entry 模式只 enforce `@AuthFlow('login')` 的 Public 端点；
- * - `@AuthFlow('refresh')` 不走 RealmGuard entry；
+ * - `@AuthFlow('refresh')` 不走 AdmissionGuard entry；
  * - OAuth callback / device-initial / cap / sign / lang 等 Public 不进入 entry 集合；
  * - `@AuthFlow` 只能出现在 Public（JwtFree / JwtOptional / @Public）handler 上。
  */
@@ -28,7 +28,6 @@ function toComparable(entry: (typeof AUTH_ENTRY_REGISTRY)[number]) {
     method: entry.method,
     route: entry.route,
     flow: entry.flow,
-    realms: [...entry.realms],
     clientTypes: [...entry.clientTypes],
   }
 }
@@ -48,7 +47,6 @@ describe('k2 · entry 集合：源码 @AuthFlow 与账本 diff=0', () => {
         method: handler.method,
         route: handler.route,
         flow: handler.authFlow,
-        realms: [...handler.realms],
         clientTypes: [...handler.clientTypes],
       }))
       .sort((a, b) => a.handler.localeCompare(b.handler))
@@ -60,7 +58,7 @@ describe('k2 · entry 集合：源码 @AuthFlow 与账本 diff=0', () => {
     expect(scanned).toEqual(registered)
   })
 
-  it('账本 handler 不重复，且每条都声明了 owner / realm / clientType', () => {
+  it('账本 handler 不重复，且每条都声明了 owner / clientType', () => {
     const duplicates = AUTH_ENTRY_REGISTRY.map((entry) => entry.handler).filter(
       (handler, index, handlers) => handlers.indexOf(handler) !== index,
     )
@@ -68,7 +66,6 @@ describe('k2 · entry 集合：源码 @AuthFlow 与账本 diff=0', () => {
 
     for (const entry of AUTH_ENTRY_REGISTRY) {
       expect(entry.owner.trim(), `${entry.handler} 缺 owner`).not.toBe('')
-      expect(entry.realms.length, `${entry.handler} 缺 @RequireRealm`).toBeGreaterThan(0)
       expect(entry.clientTypes.length, `${entry.handler} 缺 @RequireClientType`).toBeGreaterThan(0)
     }
   })
@@ -91,7 +88,7 @@ describe('k2 · entry 集合：源码 @AuthFlow 与账本 diff=0', () => {
 })
 
 describe('k2 · entry 集合：refresh / OAuth callback / 非 entry Public', () => {
-  it('refresh 只作为 refresh flow 存在，不会被 RealmGuard entry 当 login enforce', () => {
+  it('refresh 只作为 refresh flow 存在，不会被 AdmissionGuard entry 当 login enforce', () => {
     const refresh = AUTH_ENTRY_REGISTRY.filter((entry) => entry.flow === 'refresh')
 
     expect(refresh).toHaveLength(1)
@@ -99,7 +96,7 @@ describe('k2 · entry 集合：refresh / OAuth callback / 非 entry Public', () 
     expect(refresh[0]?.route).toBe('/auth/refresh')
   })
 
-  it('oAuth callback 不标 @AuthFlow、不标 @RequireClientType/@RequireRealm（state 绑定端）', () => {
+  it('oAuth callback 不标 @AuthFlow、不标 @RequireClientType/@RequireAccess（state 绑定端）', () => {
     const byHandler = new Map(allHandlers.map((handler) => [handler.handler, handler]))
 
     for (const callback of AUTH_ENTRY_OAUTH_CALLBACKS) {
@@ -108,7 +105,7 @@ describe('k2 · entry 集合：refresh / OAuth callback / 非 entry Public', () 
       expect(handler, `${callback} 不存在（扫描器漏了？）`).toBeDefined()
       expect(handler?.authFlow, `${callback} 不得进入 @AuthFlow entry 集合`).toBeNull()
       expect(handler?.clientTypes, `${callback} 不得声明 @RequireClientType`).toEqual([])
-      expect(handler?.realms, `${callback} 不得声明 @RequireRealm`).toEqual([])
+      expect(handler?.access, `${callback} 不得声明 @RequireAccess`).toBe(false)
       expect(registryByHandler.has(callback), `${callback} 不得出现在 entry 账本`).toBe(false)
     }
   })
@@ -126,7 +123,7 @@ describe('k2 · entry 集合：refresh / OAuth callback / 非 entry Public', () 
 })
 
 describe('k2 · entry 集合：@AuthFlow 只出现在 Public handler 上', () => {
-  it('所有 @AuthFlow handler 都是 Public（否则 RealmGuard 的匿名分支永远看不到它）', () => {
+  it('所有 @AuthFlow handler 都是 Public（否则 AdmissionGuard 的匿名分支永远看不到它）', () => {
     const violations = entryHandlers
       .filter((handler) => !handler.isPublic)
       .map((handler) => handler.handler)

@@ -1,7 +1,7 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm'
 
 /**
- * sys_user_wechat —— 小程序微信绑定（app realm）。
+ * sys_user_wechat —— 小程序微信绑定。
  *
  * `(app_id, openid)` 唯一（同一手机号可绑多个微信，但每个 openid 只能绑一个 app 用户）；
  * `unionid` 可选，只做无歧义二次归并提示，不单独建号/登录。

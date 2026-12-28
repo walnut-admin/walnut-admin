@@ -17,7 +17,7 @@ import { isSignKeyRecoveryRequired } from '@/crypto/sign-recovery'
 /**
  * 个人资料（app / admin 双域自助）：读取 / 更新 `nickName / description / age / avatar`。
  *
- * 与登录页 / 首页同口径：不按 realm 隐藏入口（服务端按当前 userId 自助）；保存前按
+ * 与登录页 / 首页同口径：不按账号类别隐藏入口（服务端按当前 userId 自助）；保存前按
  * contract 常量做本地校验，服务端 40099 仍作为最后兜底。会话被清（40102/40121/…）
  * 时回登录页。
  */

@@ -29,9 +29,9 @@ owner: testing
 
 | 面             | 实测读数                                                                                                                                                                                                                        | 证据 / 缺口入口                                                                                                                                                                                                                        |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 错误码账本     | 90 码 = 1 success + 78 production + 10 drill-only + 1 reserved（`40129`）；109 overrides（web 8 / miniapp 51 / mobile 50）；locked 10                                                                                           | [错误码总览](/content/errors/)、`/media/round16/evidence/error-code-matrix.tsv`                                                                                                                                                        |
-| Web 错误码     | UI 可见生产码 68：docs 内嵌 68/68；内嵌证据码 72（65 docs-screenshot + 6 screenshot+network + 1 legacy 40011，含 40117 / 40119 / 40125 的非默认 UI 图）；仅索引 0；另有 5 个仅网络证据（40101 / 40112 / 40113 / 40120 / 40126） | [Web toast 全量](/content/errors/evidence-web-toasts)、[v3 证据](/content/errors/evidence-v3)、[影像归档](/content/errors/evidence)                                                                                                    |
-| Desktop 错误码 | 逐码直采 **0**；共享构建 docs 72（含 Web 的 68 个 UI 生产码，shared-build 推断）+ 仅网络 5；仅索引 0；直采仅有桌面流程/安装版基线                                                                                               | [四端缺口](/content/errors/evidence-native)、[截图图库](/content/monorepo/four-end-screenshot-gallery)                                                                                                                                 |
+| 错误码账本     | 88 码 = 1 success + 76 production + 10 drill-only + 1 reserved（`40129`）；`production` 77 含 `20000` 成功；106 overrides；locked 10                                                                                            | [错误码总览](/content/errors/)、`/media/round16/evidence/error-code-matrix.tsv`                                                                                                                                                        |
+| Web 错误码     | UI 可见生产码 66：docs 内嵌 66/66；内嵌证据码 70（63 docs-screenshot + 6 screenshot+network + 1 legacy 40011，含 40117 / 40119 / 40125 的非默认 UI 图）；仅索引 0；另有 5 个仅网络证据（40101 / 40112 / 40113 / 40120 / 40126） | [Web toast 全量](/content/errors/evidence-web-toasts)、[v3 证据](/content/errors/evidence-v3)、[影像归档](/content/errors/evidence)                                                                                                    |
+| Desktop 错误码 | 逐码直采 **0**；共享构建 docs 70（含 Web 的 66 个 UI 生产码，shared-build 推断）+ 仅网络 5；仅索引 0；直采仅有桌面流程/安装版基线                                                                                               | [四端缺口](/content/errors/evidence-native)、[截图图库](/content/monorepo/four-end-screenshot-gallery)                                                                                                                                 |
 | 小程序错误码   | 真采 6 码（5 个 UI 码 + `40119` 变体）；UI 可见码缺 **61**                                                                                                                                                                      | [四端缺口](/content/errors/evidence-native)、`/media/round16/evidence/error-code-matrix.tsv`                                                                                                                                           |
 | Mobile 错误码  | 真采 5 码；UI 可见码缺 **61**；`40119` step-up 无真实入口                                                                                                                                                                       | [四端缺口](/content/errors/evidence-native)、`/media/round16/evidence/error-code-matrix.tsv`                                                                                                                                           |
 | 策略目录       | catalog `1.5.0` / 37 descriptors / 预期 44 行（36 + 8 个 `auth.client-policy` 对）；5 个页签                                                                                                                                    | `/media/round16/evidence/policy-matrix.json`、[五页签录屏](/media/round16/policy-center/policy-center-walkthrough.mp4)、[截图](/media/round16/policy-center/01-catalog-overview.png) 与 `apps/docs/src/public/media/round16/README.md` |
@@ -41,7 +41,7 @@ owner: testing
 口径细节：
 
 - 媒体索引 `/media/round13/index.json` 是采集时点（commit `ee441cac1`）的快照；不要把它当当前 HEAD 的复测。`40129` 在索引里记为 production，以 contract / `error-presentation` 的 reserved 为准。
-- 审计时点（`eaf043240`）有 38 个媒体文件未被 docs 引用（Web 仅 41 个 UI 码内嵌）；补链后为 72 个文件 / 68 个 UI 码内嵌，仅索引清零，见 [Web toast 全量](/content/errors/evidence-web-toasts) 与 [v3 证据](/content/errors/evidence-v3)。
+- 审计时点（`eaf043240`）有 38 个媒体文件未被 docs 引用（Web 仅 41 个 UI 码内嵌）；补链后为 70 个文件 / 66 个 UI 码内嵌，仅索引清零，见 [Web toast 全量](/content/errors/evidence-web-toasts) 与 [v3 证据](/content/errors/evidence-v3)。
 - 策略目录的 37 descriptors / 44 行是运行时 registry 的实测；W4/W5/D4/D5 截图是 1.3.0 时点的 43 行/36 descriptors，只作为交互参考。
 - Guard 的「有 docs 视觉」不等于每个分支都有直采：判断以 `guard-matrix.json` 的 `branches[].docs / gap / evidence` 为准。
 
@@ -57,7 +57,7 @@ owner: testing
 
 ```bash
 pnpm setup-env                                  # 解密 env-local（需要 .env.keys）
-pnpm build                                      # workspace 包 dist（nightly 已含 sign/crypto SDK）
+pnpm build                                      # workspace 包 dist（含 sign/crypto SDK）
 pnpm walnut build:stage                         # admin → dist-staging
 pnpm --filter @walnut/server build:stage        # server → dist-stage
 pnpm walnut e2e:stack:status                    # PG 5433 / Redis 6380 / 基线 / 端口
@@ -79,7 +79,7 @@ pnpm walnut lint:encoding                       # 文本编码完整性（tracke
 - 基准：`pnpm walnut e2e:smoke` / `e2e:default`；全量 `pnpm walnut e2e`（约 20 分钟，默认栈）。
 - 策略中心：`apps/e2e/tests/media/round16-policy-center.spec.ts`；运行方式与逐文件说明见 `apps/docs/src/public/media/round16/README.md`；录屏 [policy-center-walkthrough.mp4](/media/round16/policy-center/policy-center-walkthrough.mp4)、[poster](/media/round16/policy-center/policy-center-walkthrough-poster.png)、[01 目录总览](/media/round16/policy-center/01-catalog-overview.png)。
 - 错误码截图/网络：`apps/e2e/tests/media/round13-media*.spec.ts`、`round14-media-v3.spec.ts`；探针 `apps/e2e/scripts/round14-v3/probe-v3-errors.ts`；v3 失败/自愈网络证据在 `/media/round13/web-desktop/captures/v3-*.json`。
-- 已有证据：Web 68 个 UI 生产码全部有索引证据并已嵌入 docs；`injected-response` 场景在原表逐项标注。
+- 已有证据：Web 66 个 UI 生产码全部有索引证据并已嵌入 docs；`injected-response` 场景在原表逐项标注。
 - 边界：浏览器只实测 Chromium；Firefox / WebKit / axe / 4K 缩放未验。
 
 ### Desktop（Electron 安装版）
@@ -103,9 +103,9 @@ pnpm walnut lint:encoding                       # 文本编码完整性（tracke
 
 ## 六、策略与 Guard 证据怎么读
 
-- **策略**：`policy-matrix.json` 每行有 `key / group / boundaryClass / editable / mappedGuards / mappedErrors / evidence / gap`。`evidence.docsScreenshotCatalog` / `docsScreenshotModes` / `docsVideo` / `docsDedicatedPage` 为 `null` 即缺 docs 证据；`auth.response-sign.runtime` 等新族先按缺口处理。
+- **策略**：`policy-matrix.json` 每行有 `key / group / boundaryClass / editable / mappedGuards / mappedErrors / evidence / gap`。`evidence.docsScreenshotCatalog` / `docsScreenshotModes` / `docsVideo` / `docsDedicatedPage` 为 `null` 即缺 docs 证据；新增策略族先按缺口处理（已删除的旧策略族不再登记）。
 - **Guard**：`guard-matrix.json` 的 `rows` 覆盖 `libs/guards` 的 19 个 guard；`extraGuards` 覆盖其余 15 个。每个 `branches[]` 有 `cond / result / code / evidence / docs / gap`；`gap=true` 表示只有单测/API 或完全无 docs 视觉。
-- **策略中心证据**：[Policy Center 五页签录屏](/media/round16/policy-center/policy-center-walkthrough.mp4) + [10 张截图](/media/round16/policy-center/01-catalog-overview.png)（真实 admin UI；只读/取消/无副作用；脱敏；逐文件说明在 `apps/docs/src/public/media/round16/README.md`）。`revisions / rollback / simulate / editor / client-policy` 的逐页证据与 `auth.response-sign.runtime` 的视觉留作下一批 V-01 扩展/V-02 等。
+- **策略中心证据**：[Policy Center 五页签录屏](/media/round16/policy-center/policy-center-walkthrough.mp4) + [10 张截图](/media/round16/policy-center/01-catalog-overview.png)（真实 admin UI；只读/取消/无副作用；脱敏；逐文件说明在 `apps/docs/src/public/media/round16/README.md`）。`revisions / rollback / simulate / editor / client-policy` 的逐页证据留作下一批 V-01 扩展/V-02 等。
 - **优先缺口**（按 `video-plan.json` 的 P0/P1，不再重复抄全表）：V-02 v3 自愈与失败面、V-03 Desktop 当前构建、V-04 CAP 真交互、V-06 `sensitive-target`、V-07 多标签终态、V-08 MFA 首绑、V-09 登录入口能力开关、V-13 小程序 v3 真端、V-14 Mobile v3 真端。
 
 ## 七、新增一条证据（后续迭代照此办理）

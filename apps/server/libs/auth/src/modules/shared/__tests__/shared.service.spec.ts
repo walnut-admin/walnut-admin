@@ -3,7 +3,6 @@ import { Buffer } from 'node:buffer'
 import { Logger } from '@nestjs/common'
 import {
   WalnutAdminExceptionAuthzVersionStale,
-  WalnutAdminExceptionClientMismatch,
   WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionDuplicateSignIn,
 } from '@walnut-server/exceptions/business/auth'
@@ -103,7 +102,6 @@ function makeService(
   const policyClientType =
     options.policyClientType ?? (options.absoluteTtlSeconds === undefined ? 'admin-web' : 'miniapp')
   const policy = {
-    realm: 'admin',
     clientType: policyClientType,
     allowConcurrent: true,
     shareToken: false,
@@ -226,9 +224,9 @@ describe('authSharedService.generateAuthTokens：40109 补偿', () => {
     expect(result.refreshTokenJti).toBe('jti-1')
     expect(mocks.generateJwtAccessToken).toHaveBeenCalledWith({
       ...PAYLOAD,
-      realm: 'admin',
       ct: 'admin-web',
-      mfaSetupRequired: false,
+      isSuper: false,
+      mfaSetupRequired: true,
       sid: SESSION_ID,
       av: 7,
     })
@@ -278,41 +276,22 @@ describe('authSharedService.generateAuthTokens：40109 补偿', () => {
 })
 
 /**
- * 登录入口的 realm 绑定与端级策略。
- * - 入口 realm 与用户实体 realm 不一致 → 40121（K6 起无条件），且不得创建会话；
- * - 一致时 AT/RT/会话按用户实体 realm 与入口 clientType 落库；
+ * 登录入口的端级策略。
+ * - AT/RT/会话按入口 clientType 落库；
  * - 策略读取与绝对上限进入会话记录 / RT 行。
  */
 describe('authSharedService.generateAuthTokens：多端内核', () => {
   const nativeContext = {
     clientType: 'miniapp',
-    realm: 'app',
     isBrowser: false,
     declared: true,
   } as const
 
-  it('载体不能承载用户 realm → 40121 且不建会话', async () => {
-    const mocks = makeService()
-
-    await expect(
-      mocks.service.generateAuthTokens(
-        { ...PAYLOAD, realm: 'app' } as never,
-        DEVICE_ID,
-        EM,
-        undefined,
-        { ...nativeContext, clientType: 'bogus' as never, isBrowser: true },
-      ),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientMismatch)
-
-    expect(mocks.createAuthSession).not.toHaveBeenCalled()
-    expect(mocks.applyNewLoginPolicy).not.toHaveBeenCalled()
-  })
-
-  it('k7c：miniapp 承载 admin 账号 → 放行并按 admin realm 落会话', async () => {
+  it('miniapp 入口 → 放行并按 miniapp 落会话 / AT / RT', async () => {
     const mocks = makeService()
 
     const result = await mocks.service.generateAuthTokens(
-      { ...PAYLOAD, realm: 'admin' } as never,
+      PAYLOAD as never,
       DEVICE_ID,
       EM,
       undefined,
@@ -320,40 +299,20 @@ describe('authSharedService.generateAuthTokens：多端内核', () => {
     )
 
     expect(result.clientType).toBe('miniapp')
-    expect(mocks.createAuthSession).toHaveBeenCalled()
-  })
-
-  it('同 realm 登录：AT/RT/会话按用户实体 realm 与入口 clientType 落库', async () => {
-    const mocks = makeService()
-
-    const result = await mocks.service.generateAuthTokens(
-      { ...PAYLOAD, realm: 'app' } as never,
-      DEVICE_ID,
-      EM,
-      undefined,
-      nativeContext,
-    )
-
     expect(result.refreshTokenJti).toBe('jti-1')
-
-    // 会话记录带 realm/clientType/绝对上限
+    expect(mocks.createAuthSession).toHaveBeenCalled()
     expect(mocks.createAuthSession).toHaveBeenCalledWith(
       USER_ID,
       DEVICE_ID,
       undefined,
       expect.objectContaining({
-        realm: 'app',
         clientType: 'miniapp',
         absoluteExpiresAt: expect.any(Number),
       }),
     )
-
-    // AT claims：realm 取用户实体，ct 取入口
     expect(mocks.generateJwtAccessToken).toHaveBeenCalledWith(
-      expect.objectContaining({ realm: 'app', ct: 'miniapp' }),
+      expect.objectContaining({ ct: 'miniapp' }),
     )
-
-    // RT 行：clientType + realm（绝对上限由策略解析，秒级）
     expect(mocks.generateRefreshToken).toHaveBeenCalledWith(
       USER_ID,
       DEVICE_ID,
@@ -361,7 +320,6 @@ describe('authSharedService.generateAuthTokens：多端内核', () => {
       EM,
       expect.objectContaining({
         clientType: 'miniapp',
-        realm: 'app',
         absoluteExpiresAt: expect.any(Date),
       }),
     )
@@ -420,18 +378,11 @@ describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122�
     })
 
     await expect(
-      mocks.service.generateAuthTokens(
-        { ...PAYLOAD, realm: 'app' } as never,
-        DEVICE_ID,
-        EM,
-        undefined,
-        {
-          clientType: 'miniapp',
-          realm: 'app',
-          isBrowser: false,
-          declared: true,
-        } as never,
-      ),
+      mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM, undefined, {
+        clientType: 'miniapp',
+        isBrowser: false,
+        declared: true,
+      } as never),
     ).resolves.toMatchObject({ clientType: 'miniapp' })
 
     expect(mocks.applyNewLoginPolicy).toHaveBeenCalledOnce()
@@ -463,18 +414,11 @@ describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122�
       })
 
       await expect(
-        mocks.service.generateAuthTokens(
-          { ...PAYLOAD, realm: 'admin' } as never,
-          DEVICE_ID,
-          EM,
-          undefined,
-          {
-            clientType,
-            realm: 'admin',
-            isBrowser: clientType === 'admin-desktop',
-            declared: true,
-          } as never,
-        ),
+        mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM, undefined, {
+          clientType,
+          isBrowser: clientType === 'admin-desktop',
+          declared: true,
+        }),
       ).resolves.toMatchObject({ clientType })
 
       expect(mocks.applyNewLoginPolicy).toHaveBeenCalledOnce()
@@ -490,18 +434,11 @@ describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122�
     })
 
     await expect(
-      mocks.service.generateAuthTokens(
-        { ...PAYLOAD, realm: 'admin' } as never,
-        DEVICE_ID,
-        EM,
-        undefined,
-        {
-          clientType: 'miniapp',
-          realm: 'admin',
-          isBrowser: false,
-          declared: true,
-        } as never,
-      ),
+      mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM, undefined, {
+        clientType: 'miniapp',
+        isBrowser: false,
+        declared: true,
+      } as never),
     ).resolves.toMatchObject({ clientType: 'miniapp' })
 
     expect(mocks.applyNewLoginPolicy).toHaveBeenCalledOnce()
@@ -520,11 +457,7 @@ describe('authSharedService.generateAuthTokens：并发 av 竞态', () => {
     const mocks = makeService({ version: 2 })
 
     await expect(
-      mocks.service.generateAuthTokens(
-        { ...PAYLOAD, realm: 'admin', av: 1 } as never,
-        DEVICE_ID,
-        EM,
-      ),
+      mocks.service.generateAuthTokens({ ...PAYLOAD, av: 1 } as never, DEVICE_ID, EM),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionAuthzVersionStale)
 
     expect(mocks.createAuthSession).toHaveBeenCalledOnce()
@@ -536,11 +469,7 @@ describe('authSharedService.generateAuthTokens：并发 av 竞态', () => {
     const mocks = makeService({ version: 7 })
 
     await expect(
-      mocks.service.generateAuthTokens(
-        { ...PAYLOAD, realm: 'admin', av: 7 } as never,
-        DEVICE_ID,
-        EM,
-      ),
+      mocks.service.generateAuthTokens({ ...PAYLOAD, av: 7 } as never, DEVICE_ID, EM),
     ).resolves.toMatchObject({ refreshTokenJti: 'jti-1' })
 
     expect(mocks.generateJwtAccessToken).toHaveBeenCalledWith(expect.objectContaining({ av: 7 }))

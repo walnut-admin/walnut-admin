@@ -32,7 +32,6 @@ export interface SessionSnapshot {
   readonly session: {
     readonly userName: string
     readonly userId: string | null
-    readonly realm: string | null
     readonly clientType: string
     readonly sid: string | null
     readonly mfaVerified: boolean
@@ -269,7 +268,7 @@ export type ErrorKind =
   | 'signature'
   /** Sign v3 40125：会话 P-256 key 升级 / 登记后重签。 */
   | 'session-key'
-  /** 高价值响应签名缺失 / 畸形 / 验签失败（fail-closed；不是请求签名，也不触发重签 / 清态）。 */
+  /** 响应签名缺失 / 畸形 / 验签失败（fail-closed；不是请求签名，也不触发重签 / 清态）。 */
   | 'response-signature'
   | 'refresh-race'
   | 'session-terminal'
@@ -368,7 +367,7 @@ export type BusinessEvent =
   | { type: 'crypto'; phase: 'recovered' | 'failed'; code?: number }
   | {
       type: 'response-sign'
-      phase: 'verified' | 'failed'
+      phase: 'verified' | 'failed' | 'skipped'
       /** 失败原因（不含 body / 密钥 / 签名）；verified 时缺省。 */
       reason?: string
       /** R2：错误壳验签（verify-if-present）带 `error`；成功响应不带该字段（保持旧事件形状）。 */
@@ -557,7 +556,7 @@ export interface BusinessRuntimeOptions {
   /** 覆盖不参与去重的码集合（默认 `NOTIFY_DEDUPE_EXEMPT_CODES`）；`[]` = 没有例外。 */
   notifyDedupeExemptCodes?: readonly number[]
   /**
-   * 高价值响应签名校验端口（`@walnut/request/response-sign`）：成功信封解包后、`afterSuccess`
+   * 响应签名校验端口（`@walnut/request/response-sign`）：成功信封解包后、`afterSuccess`
    * 字段解密前调用；缺失 / 验签失败 → 40099 + kind `response-signature`（fail-closed，不重试 /
    * 不 refresh / 不清态）。缺省 = 不校验（旧测试 / 回滚端）；生产三端组合根默认接 `enforce`。
    * 响应签只有 v3（runtime 恒发 `X-Response-Sign-Version: 3`）；没有模式 / 回滚开关。
@@ -569,7 +568,7 @@ export interface BusinessRuntimeOptions {
  * 本次已发请求的响应签「签名因子」：
  * - `session-key`（v3 `sk1-`）→ 响应密钥域 kResp（sessionKey+aesKey）；
  * - `single-factor`（v3-pre `pk1-`）→ 响应密钥域 kRespDevice（aesKey 域）；
- * - `none`（sign-free / 未签）→ 若命中设备白名单用 kRespDevice，否则不要求。
+ * - `none`（sign-free / 未签）→ 响应密钥域 kRespDevice。
  */
 export type ResponseSignFactor = 'single-factor' | 'session-key' | 'none'
 
@@ -579,7 +578,7 @@ export interface TransportResponse {
   /**
    * 实际收到、**未经重序列化**的响应文本（响应签名 body hash 的唯一输入）。
    * axios：由 `installAxiosRawBodyCapture` 在 transformResponse 捕获；fetch：`response.text()`。
-   * 缺失时若白名单 v2 请求需要验签 → fail-closed（`raw-body-missing`）。
+   * 缺失时若本次响应需要验签 → fail-closed（`raw-body-missing`）。
    */
   rawBody?: string
   /** `X-Response-Sign` 响应头原值。 */
@@ -604,7 +603,7 @@ export interface ResponseSignCheck {
   requestNonce?: string
   requestKid?: string
   /**
-   * 本次请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；共享白名单成功响应缺头 / kid 不匹配
+   * 本次请求是 v3 会话 key 签名（`X-Sign: v3.sk1-…`）；成功响应缺头 / kid 不匹配
    * fail-closed（服务端按请求 `X-Timestamp` 推导响应 kid `e<epoch>`）。
    */
   requestSignV3?: boolean

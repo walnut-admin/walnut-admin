@@ -1,7 +1,7 @@
 import { useAppFallbackI18n } from '@/locales/fallback'
 
 /**
- * app realm 最小自助页文案：key 与中英文兜底集中在此；seed `sys_locale` 补齐同名 key
+ * 通用自助页文案：key 与中英文兜底集中在此；seed `sys_locale` 补齐同名 key
  * 后自动走服务端语言包（缺 key 时按当前语言显示本地兜底，不露裸 key）。
  */
 export const SELF_SERVICE_TEXTS = {
@@ -336,7 +336,6 @@ export const SELF_SERVICE_TEXTS = {
   empty: ['app.security.sessions.empty', '暂无活跃会话', 'No active sessions'],
   revoke: ['app.security.sessions.revoke', '撤销会话', 'Revoke'],
   current: ['app.security.sessions.current', '当前', 'Current'],
-  realmClient: ['app.security.sessions.realmClient', '域 / 客户端', 'Realm / Client'],
   expiresAt: ['app.security.sessions.expiresAt', '过期时间', 'Expires At'],
   absoluteExpiresAt: ['app.security.sessions.absoluteExpiresAt', '绝对过期时间', 'Absolute Expiry'],
   lastActiveAt: ['app.security.sessions.lastActiveAt', '最后活跃', 'Last Active'],

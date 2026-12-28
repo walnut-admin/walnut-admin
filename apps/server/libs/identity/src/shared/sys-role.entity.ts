@@ -1,4 +1,3 @@
-import type { IWalnutAdminRealm } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm'
 
 /**
@@ -13,18 +12,10 @@ export class SysRoleEntity {
   @PrimaryColumn({ type: 'uuid', name: 'id', default: () => 'gen_random_uuid()' })
   id: string
 
-  // 角色名在 realm 内唯一（uq_sys_role_realm_name），不再是全局唯一
-  @Index('uq_sys_role_realm_name', ['realm', 'roleName'], { unique: true })
+  // 全局唯一角色名（uq_role_name）
+  @Index('uq_role_name', ['roleName'], { unique: true })
   @Column({ type: 'text', name: 'role_name' })
   roleName: string
-
-  /**
-   * 账号域：admin / app；现有行迁移回填 admin。
-   * 无单列索引（179346 删除 `idx_sys_role_realm`）：`uq_sys_role_realm_name`
-   * 的 realm 前缀已覆盖按 realm 的过滤。CHECK `ck_sys_role_realm` 在 migration。
-   */
-  @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
-  realm: IWalnutAdminRealm
 
   @Column({ type: 'text', name: 'description', nullable: true })
   description: string | null
@@ -40,6 +31,21 @@ export class SysRoleEntity {
   // DEFAULT 1 保证上线不缩小既有角色的可见面（CHECK 在 migration）。
   @Column({ type: 'smallint', name: 'data_scope', default: 1 })
   dataScope: number
+
+  // 角色显式安全属性（seed 控制；后台 API 只放开 requireMfa 编辑）：
+  // is_super = 全量全局权限 + 越过显式角色名门；is_read_only = 只派生只读动作集；
+  // require_mfa = 绑定该角色即要求 MFA；is_protected = 不可经角色 API 改/删。
+  @Column({ type: 'boolean', name: 'is_super', default: false })
+  isSuper: boolean
+
+  @Column({ type: 'boolean', name: 'is_read_only', default: false })
+  isReadOnly: boolean
+
+  @Column({ type: 'boolean', name: 'require_mfa', default: true })
+  requireMfa: boolean
+
+  @Column({ type: 'boolean', name: 'is_protected', default: false })
+  isProtected: boolean
 
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date

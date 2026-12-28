@@ -79,10 +79,10 @@ import {
 } from './self-service-password'
 
 /**
- * app realm 自助页（计划 §5.4 + AU-19）：账号信息（含 age）+
+ * 通用自助页（计划 §5.4 + AU-19）：账号信息（含 age）+
  * 账号绑定（邮箱 / 手机号 OTP 绑定、第三方 OAuth 列表 / 解绑）+ MFA（TOTP / WebAuthn）+
  * 口令（统一 OPAQUE）+ 会话管理 + 偏好 + 退出；
- * 只调用双域自助端点（身份 / MFA / 敏感校验均已对 app realm 开放，由策略决定义务）。
+ * 只调用账号自助端点（身份 / MFA / 敏感校验均按权限与策略决定义务）。
  */
 defineOptions({
   name: 'AppSelfService',
@@ -102,7 +102,7 @@ const canUpdateProfile = computed(() =>
   userStorePermission.hasPermission(SystemPermissions.USER.UPDATE_PROFILE),
 )
 
-/** 只读访客（admin realm visitor-only）：资料 / 身份 / 第三方绑定 / MFA 均只读展示 */
+/** 只读访客：资料 / 身份 / 第三方绑定 / MFA 均只读展示 */
 const readOnly = computed(() =>
   isVisitorOnlyUser(userStoreProfile.profile, userStorePermission.permissions),
 )
@@ -1175,7 +1175,7 @@ onBeforeUnmount(stopReauthCountdown)
                   <span v-if="row.deviceName">
                     {{ t('deviceId') }}: <span class="font-mono">{{ row.deviceId }}</span>
                   </span>
-                  <span> {{ t('realmClient') }}: {{ row.realm }} · {{ row.clientType }} </span>
+                  <span>{{ row.clientType }}</span>
                   <span>{{ t('lastActiveAt') }}: {{ row.lastActiveAtText }}</span>
                   <span>{{ t('createdAt') }}: {{ row.createdAtText }}</span>
                   <span>{{ t('expiresAt') }}: {{ row.expiresAtText }}</span>

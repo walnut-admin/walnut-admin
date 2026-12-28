@@ -184,6 +184,54 @@ const [register, { onOpenCreateForm, onReadAndOpenUpdateForm, onGetActionType, o
         },
 
         {
+          key: 'requireMfa',
+          width: 120,
+          extendType: 'tag',
+          tagProps: (row) => ({
+            type: row.requireMfa === true ? 'warning' : 'default',
+            size: 'small',
+            bordered: false,
+          }),
+          formatter: (row) => (row.requireMfa === true ? t('table.role.requireMfa') : '-'),
+        },
+
+        {
+          key: 'isSuper',
+          width: 120,
+          extendType: 'tag',
+          tagProps: (row) => ({
+            type: row.isSuper === true ? 'error' : 'default',
+            size: 'small',
+            bordered: false,
+          }),
+          formatter: (row) => (row.isSuper === true ? t('table.role.isSuper') : '-'),
+        },
+
+        {
+          key: 'isReadOnly',
+          width: 120,
+          extendType: 'tag',
+          tagProps: (row) => ({
+            type: row.isReadOnly === true ? 'info' : 'default',
+            size: 'small',
+            bordered: false,
+          }),
+          formatter: (row) => (row.isReadOnly === true ? t('table.role.isReadOnly') : '-'),
+        },
+
+        {
+          key: 'isProtected',
+          width: 130,
+          extendType: 'tag',
+          tagProps: (row) => ({
+            type: row.isProtected === true ? 'warning' : 'default',
+            size: 'small',
+            bordered: false,
+          }),
+          formatter: (row) => (row.isProtected === true ? t('table.role.isProtected') : '-'),
+        },
+
+        {
           key: 'usersCount',
           width: 120,
         },
@@ -337,6 +385,15 @@ const [register, { onOpenCreateForm, onReadAndOpenUpdateForm, onGetActionType, o
               button: true,
               valueType: 'boolean',
             },
+          },
+        },
+        {
+          type: 'Base:Switch',
+          formProp: {
+            path: 'requireMfa',
+          },
+          componentProp: {
+            defaultValue: true,
           },
         },
         {

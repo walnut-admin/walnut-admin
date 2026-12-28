@@ -69,7 +69,7 @@ function stateOrThrow(): string {
 }
 
 interface IHarnessOptions {
-  user?: { id: string; userName: string | null; status: boolean; realm: 'admin' | 'app' } | null
+  user?: { id: string; userName: string | null; status: boolean } | null
   foundIdentity?: {
     identity: { userId: string; verified: boolean; status: boolean }
   } | null
@@ -87,7 +87,6 @@ function createHarness(options: IHarnessOptions = {}) {
     id: USER_ID,
     userName: USER_NAME,
     status: true,
-    realm: 'app' as const,
   }
   const user = options.user === undefined ? defaultUser : options.user
 
@@ -140,7 +139,6 @@ function createHarness(options: IHarnessOptions = {}) {
     getAccessTokenPayloadWhenUserExisted: vi.fn(async () => ({
       userId: USER_ID,
       userName: USER_NAME,
-      realm: user?.realm ?? 'app',
     })),
   }
   const authPolicyService = {
@@ -188,7 +186,7 @@ describe('detectOpaqueIdentifierType', () => {
 describe('authOpaqueLoginService.startLogin：canonical 解析与等时假路径', () => {
   it('userName 输入：canonical userName 作为缓存键 / OPAQUE identifier，返回 identifier', async () => {
     const ctx = createHarness({
-      user: { id: USER_ID, userName: USER_NAME, status: true, realm: 'app' },
+      user: { id: USER_ID, userName: USER_NAME, status: true },
     })
 
     const result = await ctx.service.startLogin(
@@ -209,7 +207,7 @@ describe('authOpaqueLoginService.startLogin：canonical 解析与等时假路径
 
   it('已验证邮箱输入：解析账号后返回 canonical userName（不是邮箱）', async () => {
     const ctx = createHarness({
-      user: { id: USER_ID, userName: USER_NAME, status: true, realm: 'app' },
+      user: { id: USER_ID, userName: USER_NAME, status: true },
       foundIdentity: { identity: { userId: USER_ID, verified: true, status: true } },
     })
 
@@ -252,7 +250,7 @@ describe('authOpaqueLoginService.startLogin：canonical 解析与等时假路径
 
     // 身份不可用（verified=false）同样走 fake 路径
     const unverified = createHarness({
-      user: { id: USER_ID, userName: USER_NAME, status: true, realm: 'app' },
+      user: { id: USER_ID, userName: USER_NAME, status: true },
       foundIdentity: { identity: { userId: USER_ID, verified: false, status: true } },
     })
     await expect(
@@ -276,7 +274,7 @@ describe('authOpaqueLoginService.startLogin：canonical 解析与等时假路径
 
   it('停用账号（status=false）：按不可用处理（等时假路径）', async () => {
     const ctx = createHarness({
-      user: { id: USER_ID, userName: USER_NAME, status: false, realm: 'admin' },
+      user: { id: USER_ID, userName: USER_NAME, status: false },
     })
     await expect(
       ctx.service.startLogin({ identifier: USER_NAME, start: 'start-req' }, DEVICE_ID, EM),
@@ -292,9 +290,9 @@ describe('authOpaqueLoginService.finishLogin：口令证明 → 入口策略 →
     vi.clearAllMocks()
   })
 
-  it('策略通过：验口令 → assertLoginEntryAllowed（实际 realm / mobile-app / opaque）→ core.finishLogin 签发', async () => {
+  it('策略通过：验口令 → assertLoginEntryAllowed（mobile-app / opaque）→ core.finishLogin 签发', async () => {
     const ctx = createHarness({
-      user: { id: USER_ID, userName: USER_NAME, status: true, realm: 'app' },
+      user: { id: USER_ID, userName: USER_NAME, status: true },
     })
     ctx.cache.getOpaqueServerStateCache.mockResolvedValue(stateOrThrow())
     ctx.opaqueCoreService.finishLogin.mockResolvedValue({
@@ -312,10 +310,9 @@ describe('authOpaqueLoginService.finishLogin：口令证明 → 入口策略 →
       EM,
     )
 
-    expect(result.payload).toMatchObject({ userId: USER_ID, userName: USER_NAME, realm: 'app' })
+    expect(result.payload).toMatchObject({ userId: USER_ID, userName: USER_NAME })
     expect(result.tokens.accessToken).toBe('at')
     expect(ctx.authPolicyService.assertLoginEntryAllowed).toHaveBeenCalledWith({
-      userRealm: 'app',
       clientType: 'mobile-app',
       channel: 'opaque',
       userId: USER_ID,
@@ -340,7 +337,7 @@ describe('authOpaqueLoginService.finishLogin：口令证明 → 入口策略 →
 
   it('缺失 server state：40103，不进入协议核，不签发', async () => {
     const ctx = createHarness({
-      user: { id: USER_ID, userName: USER_NAME, status: true, realm: 'app' },
+      user: { id: USER_ID, userName: USER_NAME, status: true },
     })
     ctx.cache.getOpaqueServerStateCache.mockResolvedValueOnce(null)
     await expect(
@@ -358,7 +355,7 @@ describe('authOpaqueLoginService.finishLogin：口令证明 → 入口策略 →
 
   it('redis 读 state 故障：受控 50002（CacheError），不伪装成 40103 凭据失败', async () => {
     const ctx = createHarness({
-      user: { id: USER_ID, userName: USER_NAME, status: true, realm: 'app' },
+      user: { id: USER_ID, userName: USER_NAME, status: true },
     })
     ctx.cache.takeOpaqueServerStateCache.mockRejectedValueOnce(new WalnutAdminExceptionCacheError())
     const caught = await ctx.service
@@ -380,10 +377,10 @@ describe('authOpaqueLoginService.finishLogin：口令证明 → 入口策略 →
     expect(ctx.userRepo.findUserByUserName).not.toHaveBeenCalled()
   })
 
-  it('入口策略拒绝（40122）：原样抛出且携带 app realm 审计元信息（标识摘要）', async () => {
+  it('入口策略拒绝（40122）：原样抛出且携带审计元信息（标识摘要）', async () => {
     const policyError = new WalnutAdminExceptionClientNotAllowed()
     const ctx = createHarness({
-      user: { id: USER_ID, userName: USER_NAME, status: true, realm: 'app' },
+      user: { id: USER_ID, userName: USER_NAME, status: true },
       policyError,
     })
     ctx.cache.getOpaqueServerStateCache.mockResolvedValue(stateOrThrow())
@@ -400,7 +397,6 @@ describe('authOpaqueLoginService.finishLogin：口令证明 → 入口策略 →
 
     expect(caught).toBe(policyError)
     expect(readOpaqueAuditMeta(caught)).toMatchObject({
-      realm: 'app',
       userId: USER_ID,
       identifier: expect.not.stringContaining(USER_NAME),
     })
@@ -427,7 +423,7 @@ describe('authOpaqueLoginService.finishLogin：口令证明 → 入口策略 →
 
   it('finish 纵深格式门禁：password 行是未知格式（非 opaque-v1）→ 40103，不进入协议核', async () => {
     const ctx = createHarness({
-      user: { id: USER_ID, userName: USER_NAME, status: true, realm: 'app' },
+      user: { id: USER_ID, userName: USER_NAME, status: true },
       passwordStatusRow: {
         metadata: { format: 'future-format-v9' },
         status: true,

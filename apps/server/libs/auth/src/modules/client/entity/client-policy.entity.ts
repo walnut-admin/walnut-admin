@@ -3,39 +3,30 @@ import type {
   IWalnutAdminClientPolicyReplaceScope,
   IWalnutAdminClientType,
   IWalnutAdminLoginChannel,
-  IWalnutAdminRealm,
 } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm'
 
 /**
- * auth_client_policy —— 每 `(realm, clientType)` 的登录/会话/安全档位（K7b）。
- * 配置字段可空：NULL = 未显式配置 → env → contract 默认；status 不参与继承（无行=启用）。
+ * auth_client_policy —— 按 `client_type` 的登录 / 会话 / 安全档位。
+ * 配置字段可空：NULL = 未显式配置 → contract 默认；status 不参与继承（无行=启用）。
  * @Column default 只是 DDL 默认，不是运行时缺省值；version 是乐观锁（每次写 +1）。
- * 无行/读取失败按内置默认 + env 兜底，本表不是登录硬依赖。
+ * 无行/读取失败按内置默认，本表不是登录硬依赖。
  */
-@Index('uq_client_policy_realm_client_type', ['realm', 'clientType'], { unique: true })
+@Index('uq_client_policy_client_type', ['clientType'], { unique: true })
 @Entity({ name: 'auth_client_policy' })
 export class AuthClientPolicyEntity {
   @PrimaryColumn({ type: 'uuid', name: 'id', default: () => 'gen_random_uuid()' })
   id: string
 
   /**
-   * 账号域（`admin` / `app`）。DB 侧有 `CHECK ck_client_policy_realm`；同一 clientType
-   * 可以在两个域下分别配置（K7b 的关键维度），因此唯一键必须是 `(realm, client_type)`。
-   */
-  @Column({ type: 'varchar', length: 16, name: 'realm' })
-  realm: IWalnutAdminRealm
-
-  /**
-   * 端类型。DB 侧有值域 `CHECK ck_client_policy_client_type`
-   *（179344 建表时创建，179346 只补 RT/审计两表的 CHECK、**没有删这条**），
-   * 因此列类型收窄为 contract 的联合类型；读侧仍保留 `isWalnutAdminClientType`
+   * 端类型。DB 侧有取值范围 `CHECK ck_client_policy_client_type`，唯一键为 `client_type`。
+   * 列类型收窄为 contract 的联合类型；读取侧仍保留 `isWalnutAdminClientType`
    * 运行时校验作为纵深（约束被运维临时摘掉时不至于把任意字符串当策略）。
    */
   @Column({ type: 'varchar', length: 24, name: 'client_type' })
   clientType: IWalnutAdminClientType
 
-  // NULL = 未显式配置（继承 env / 默认）
+  // NULL = 未显式配置（继承默认）
   @Column({ type: 'boolean', name: 'allow_concurrent', nullable: true, default: true })
   allowConcurrent: boolean | null
 
@@ -79,7 +70,7 @@ export class AuthClientPolicyEntity {
   @Column({ type: 'jsonb', name: 'allowed_login_channels', nullable: true })
   allowedLoginChannels: IWalnutAdminLoginChannel[] | null
 
-  // NULL = 按 REALM_POLICY 默认（admin true / app false）；端级覆盖
+  // NULL = 按端策略默认；端级覆盖
   @Column({ type: 'boolean', name: 'require_mfa_setup', nullable: true })
   requireMfaSetup: boolean | null
 

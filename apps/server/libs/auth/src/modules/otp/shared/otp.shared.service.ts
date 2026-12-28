@@ -41,7 +41,7 @@ export class OtpSharedService implements IIdentityOtpService {
   /**
    * 身份自助发码闸门（check / send-code 共同入口）：
    * - 通道 sendEnable=0 一律 50301（受控关闭，不真正发码）；
-   * - 冷却 / 标识小时天 / IP / 设备配额 + 通道日预算（全 realm 统一，不按载荷跳过）；
+   * - 冷却 / 标识小时天 / IP / 设备配额 + 通道日预算（统一生效，不按载荷跳过）；
    * - 调用方必须在判断「目标是否已存在」之前执行，保证已存在 / 新值响应与限流同形。
    */
   async assertIdentitySendAllowed(
@@ -62,7 +62,6 @@ export class OtpSharedService implements IIdentityOtpService {
     await this.otpAbuseService.assertSendAllowed({
       type,
       canonicalIdentifier,
-      realm: context.realm ?? 'admin',
       ip: context.ip,
       deviceId: context.deviceId,
     })

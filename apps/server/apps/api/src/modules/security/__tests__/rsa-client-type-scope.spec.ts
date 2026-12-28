@@ -34,7 +34,7 @@ function handlerOf(prototype: object, name: string): object {
 describe('rsa 端点 clientType 范围：四端统一开放', () => {
   it('security/sign 控制器（challenge / initial / aes-key）允许四端', () => {
     expect(clientTypesOf(SecuritySignController)).toEqual([...ALL_FOUR])
-    // 类级 metadata 同时覆盖三个 handler（RealmGuard 的 getAllAndOverride 语义）。
+    // 类级 metadata 同时覆盖三个 handler（AdmissionGuard 的 getAllAndOverride 语义）。
     expect(clientTypesOf(handlerOf(SecuritySignController.prototype, 'initial'))).toBeUndefined()
     expect(clientTypesOf(handlerOf(SecuritySignController.prototype, 'getAesKey'))).toBeUndefined()
     expect(

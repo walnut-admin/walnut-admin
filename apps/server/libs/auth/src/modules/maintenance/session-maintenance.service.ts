@@ -11,7 +11,7 @@ import type {
   SessionMaintenanceAnomalyReason,
 } from './session-maintenance.dto'
 import { Inject, Injectable, Logger } from '@nestjs/common'
-import { isWalnutAdminClientType, isWalnutAdminRealm } from '@walnut/contract'
+import { isWalnutAdminClientType } from '@walnut/contract'
 import {
   WalnutAdminAuthAuditEvent as AuthAuditEvent,
   AuthAuditService,
@@ -23,14 +23,14 @@ import {
 } from './session-maintenance.basic.repository'
 
 /** 审计事件里的机器原因（与 `sys_log_operate` 的 operation 不同层，只进 [AuthAudit]） */
-const CLEANUP_REASON = 'legacy-cross-realm-cleanup'
+const CLEANUP_REASON = 'legacy-session-cleanup'
 
 /** 单条会话键删除的有限重试预算（Redis 抖动不应立即放弃；重试仍失败后交给下次幂等重跑） */
 export const SESSION_KEY_DELETE_MAX_ATTEMPTS = 3
 export const SESSION_KEY_DELETE_RETRY_DELAY_MS = 10
 
 /**
- * 存量跨端 / 跨域会话维护：
+ * 存量异常会话维护：
  * - preview：只读预览（CLI 默认 dry-run），不写；
  * - apply：单事务撤销 RT 行，随后删 Redis 会话键（失败只 warn），撤销不可逆；
  * - getStats：活跃会话基线（现役行总数 + 按端 / 域分组）。
@@ -209,7 +209,6 @@ export class SessionMaintenanceService {
       `[AuthMetrics] active_sessions ${JSON.stringify({
         total: stats.total,
         byClientType: stats.byClientType,
-        byRealm: stats.byRealm,
       })}`,
     )
 
@@ -238,7 +237,6 @@ export class SessionMaintenanceService {
         type: AuthAuditEvent.SECURITY_POLICY,
         outcome: 'success',
         userId,
-        realm: isWalnutAdminRealm(first.realm) ? first.realm : null,
         clientType:
           clientType !== undefined && isWalnutAdminClientType(clientType) ? clientType : null,
         deviceId: first.deviceId,
@@ -275,18 +273,13 @@ async function sleep(ms: number): Promise<void> {
 }
 
 /**
- * 行级分类（K7a）：realm 权威是账号 `user.realm`，不再从 client_type 推导。
- * 只保留两个判据：未知端类型、行 realm 与用户 realm 不一致。
+ * 行级分类：现役行只要客户端类型不在 contract 枚举内就判为存量异常。
  */
 function classifyRow(row: ISessionMaintenanceRawRow): SessionMaintenanceAnomalyReason[] {
   const reasons: SessionMaintenanceAnomalyReason[] = []
 
   if (!isWalnutAdminClientType(row.clientType)) {
     reasons.push('unknown_client_type')
-  }
-
-  if (row.realm !== row.userRealm) {
-    reasons.push('user_realm_mismatch')
   }
 
   return reasons
@@ -296,7 +289,6 @@ function buildReport(rows: ISessionMaintenanceRawRow[]): ISessionMaintenanceRepo
   const report: ISessionMaintenanceReport = {
     total: 0,
     byClientType: {},
-    byRealm: {},
     byReason: {},
     userIds: [],
     deviceIds: [],
@@ -310,7 +302,6 @@ function buildReport(rows: ISessionMaintenanceRawRow[]): ISessionMaintenanceRepo
 
     report.total += 1
     report.byClientType[row.clientType] = (report.byClientType[row.clientType] ?? 0) + 1
-    report.byRealm[row.realm] = (report.byRealm[row.realm] ?? 0) + 1
     for (const reason of reasons) {
       report.byReason[reason] = (report.byReason[reason] ?? 0) + 1
     }
@@ -323,8 +314,6 @@ function buildReport(rows: ISessionMaintenanceRawRow[]): ISessionMaintenanceRepo
       userId: row.userId,
       deviceId: row.deviceId,
       clientType: row.clientType,
-      realm: row.realm,
-      userRealm: row.userRealm,
       sessionId: row.sessionId,
       expiredAt: row.expiredAt,
       createdAt: row.createdAt,

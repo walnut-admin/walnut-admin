@@ -372,7 +372,7 @@ async function main(): Promise<void> {
     })
   }
 
-  // 2a. 响应签：/system/user/lock/read 在 v3 会话白名单内 → 真实响应带 `X-Response-Sign: v3.<e-kid>.<hmac>`。
+  // 2a. 响应签：/system/user/lock/read 的已签名 v3 会话成功壳按默认覆盖签发 → 真实响应带 `X-Response-Sign: v3.<e-kid>.<hmac>`。
   {
     const method: Method = 'GET'
     const lockReadPath = '/system/user/lock/read'

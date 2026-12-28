@@ -36,7 +36,7 @@ const AUTH_CAPABILITIES_DATA = {
     oauth: { enabled: false, providers: {} },
     wechat: { enabled: false, legacy: true },
   },
-  registration: { allowed: false, targetRealm: null, allowedRealms: [] },
+  registration: { allowed: false, defaultRoleKey: null },
 }
 
 let project: MiniProgramTestProject | undefined
@@ -47,7 +47,6 @@ const setupRequiredAccessToken = (): string =>
   makeAccessToken({
     userName: 'admin',
     userId: 'u1',
-    realm: 'admin',
     mfaSetup: false,
     mfaSetupRequired: true,
   })

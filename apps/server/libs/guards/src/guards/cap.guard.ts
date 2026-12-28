@@ -20,7 +20,6 @@ import { SecurityRiskChallengeStateService } from '@walnut-server/security/risk/
 import {
   carrierSupportsCap,
   isWalnutAdminClientType,
-  Realm,
   WalnutAdminConstAuthHeaderKeys,
 } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
@@ -177,7 +176,6 @@ export class WalnutAdminGuardCap implements CanActivate {
               request.user === undefined || request.user === null
                 ? null
                 : {
-                    realm: request.user.realm === Realm.APP ? Realm.APP : Realm.ADMIN,
                     clientType: resolveGuardRequestClientType(request),
                   },
             declaration: request.auth?.declaration ?? null,

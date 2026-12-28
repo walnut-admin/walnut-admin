@@ -22,7 +22,6 @@ import {
 /** 场景 seed 的数据库基线与清理（AU-04 拆分）：基线快照 / 授权矩阵播种 / 幂等清理 / 回滚恢复。 */
 export async function captureScenarioBaseline(pg: Client): Promise<ScenarioBaseline> {
   const policyBaselineRows = await pg.query<{
-    realm: string
     clientType: string
     allowConcurrent: boolean | null
     shareToken: boolean | null
@@ -36,8 +35,7 @@ export async function captureScenarioBaseline(pg: Client): Promise<ScenarioBasel
     requireMfa: boolean | null
     status: boolean
   }>(
-    `SELECT realm,
-            client_type AS "clientType",
+    `SELECT client_type AS "clientType",
             allow_concurrent AS "allowConcurrent",
             share_token AS "shareToken",
             max_sessions AS "maxSessions",
@@ -177,10 +175,41 @@ export async function seedScenarioAuthorizationMatrix(pg: Client): Promise<void>
   ]
   for (const role of customRoles) {
     await pg.query(
-      `INSERT INTO sys_role (id, role_name, realm, description, sort_order, status, data_scope)
-       VALUES ($1, $2, 'admin', $3, 0, $4, $5)`,
+      `INSERT INTO sys_role (id, role_name, description, sort_order, status, data_scope)
+       VALUES ($1, $2, $3, 0, $4, $5)`,
       [role.id, role.roleName, role.description, role.status ?? true, role.dataScope],
     )
+  }
+
+  const elementMenuDefs = [
+    ['elementPolicyRead', SCENARIO_PERMISSIONS.policyRead],
+    ['elementUserList', SCENARIO_PERMISSIONS.userList],
+    ['elementUserRead', SCENARIO_PERMISSIONS.userRead],
+    ['elementUserUpdateProfile', SCENARIO_PERMISSIONS.userUpdateProfile],
+    ['elementAppSettingList', SCENARIO_PERMISSIONS.appSettingList],
+    ['elementAppSettingRead', SCENARIO_PERMISSIONS.appSettingRead],
+    ['elementRoleCreate', SCENARIO_PERMISSIONS.roleCreate],
+  ] as const
+  // Round18 起 sys_menu.permission 全局唯一：server-e2e 库带完整 seed，场景权限点多数已在
+  // seed 中。已存在的权限串复用 seed 行（不重复建 element，清理只按固定 SCENARIO_IDS 删自建
+  // 行，绝不误删 seed）；只有新权限串才以固定 ID 自建。
+  const existingElementMenus = await pg.query<{ id: string; permission: string }>(
+    'SELECT id, permission FROM sys_menu WHERE permission = ANY($1::text[])',
+    [elementMenuDefs.map(([, permission]) => permission)],
+  )
+  const existingElementMenuIdByPermission = new Map(
+    existingElementMenus.rows.map((row) => [row.permission, row.id]),
+  )
+  const elementMenuIdByKey = new Map<string, string>(
+    elementMenuDefs.map(([key, permission]) => [
+      key,
+      existingElementMenuIdByPermission.get(permission) ?? SCENARIO_IDS.menus[key],
+    ]),
+  )
+  const elementMenuOf = (key: (typeof elementMenuDefs)[number][0]): string => {
+    const id = elementMenuIdByKey.get(key)
+    if (id === undefined) throw new Error(`[auth-scenario] 未登记的场景菜单键：${key}`)
+    return id
   }
 
   const menuRows: Array<{
@@ -248,35 +277,27 @@ export async function seedScenarioAuthorizationMatrix(pg: Client): Promise<void>
       status: false,
       cache: false,
     },
-    ...(
-      [
-        ['elementPolicyRead', SCENARIO_PERMISSIONS.policyRead],
-        ['elementUserList', SCENARIO_PERMISSIONS.userList],
-        ['elementUserRead', SCENARIO_PERMISSIONS.userRead],
-        ['elementUserUpdateProfile', SCENARIO_PERMISSIONS.userUpdateProfile],
-        ['elementAppSettingList', SCENARIO_PERMISSIONS.appSettingList],
-        ['elementAppSettingRead', SCENARIO_PERMISSIONS.appSettingRead],
-        ['elementRoleCreate', SCENARIO_PERMISSIONS.roleCreate],
-      ] as const
-    ).map(([key, permission]) => ({
-      id: SCENARIO_IDS.menus[key],
-      pid: SCENARIO_IDS.menus.catalog,
-      type: 'element' as const,
-      name: null,
-      path: null,
-      component: null,
-      title: null,
-      permission,
-      isShow: true,
-      status: true,
-      cache: false,
-    })),
+    ...elementMenuDefs
+      .filter(([, permission]) => !existingElementMenuIdByPermission.has(permission))
+      .map(([key, permission]) => ({
+        id: SCENARIO_IDS.menus[key],
+        pid: SCENARIO_IDS.menus.catalog,
+        type: 'element' as const,
+        name: null,
+        path: null,
+        component: null,
+        title: null,
+        permission,
+        isShow: true,
+        status: true,
+        cache: false,
+      })),
   ]
   for (const menu of menuRows) {
     await pg.query(
       `INSERT INTO sys_menu
-       (id, pid, type, path, name, component, title, realm, sort_order, is_show, status, cache, permission)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'admin', 0, $8, $9, $10, $11)`,
+       (id, pid, type, path, name, component, title, sort_order, is_show, status, cache, permission)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11)`,
       [
         menu.id,
         menu.pid,
@@ -306,26 +327,23 @@ export async function seedScenarioAuthorizationMatrix(pg: Client): Promise<void>
     SCENARIO_IDS.menus.visible,
     SCENARIO_IDS.menus.hidden,
     SCENARIO_IDS.menus.disabled,
-    SCENARIO_IDS.menus.elementPolicyRead,
-    SCENARIO_IDS.menus.elementUserList,
-    SCENARIO_IDS.menus.elementUserRead,
-    SCENARIO_IDS.menus.elementAppSettingList,
+    elementMenuOf('elementPolicyRead'),
+    elementMenuOf('elementUserList'),
+    elementMenuOf('elementUserRead'),
+    elementMenuOf('elementAppSettingList'),
   ])
   await assignMenus(SCENARIO_IDS.roles.business, [
-    SCENARIO_IDS.menus.elementUserUpdateProfile,
-    SCENARIO_IDS.menus.elementAppSettingList,
-    SCENARIO_IDS.menus.elementAppSettingRead,
+    elementMenuOf('elementUserUpdateProfile'),
+    elementMenuOf('elementAppSettingList'),
+    elementMenuOf('elementAppSettingRead'),
   ])
-  await assignMenus(SCENARIO_IDS.roles.disabled, [SCENARIO_IDS.menus.elementRoleCreate])
+  await assignMenus(SCENARIO_IDS.roles.disabled, [elementMenuOf('elementRoleCreate')])
   for (const roleId of [
     SCENARIO_IDS.roles.scopeDept,
     SCENARIO_IDS.roles.scopeSelf,
     SCENARIO_IDS.roles.scopeCustom,
   ]) {
-    await assignMenus(roleId, [
-      SCENARIO_IDS.menus.elementUserList,
-      SCENARIO_IDS.menus.elementUserRead,
-    ])
+    await assignMenus(roleId, [elementMenuOf('elementUserList'), elementMenuOf('elementUserRead')])
   }
   await pg.query(
     'INSERT INTO sys_role_dept (role_id, dept_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',

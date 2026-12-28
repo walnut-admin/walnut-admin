@@ -7,7 +7,7 @@ import type {
   IWalnutOAuthProviderSpec,
 } from '../oauth/shared/oauth-login.service'
 import { Injectable } from '@nestjs/common'
-import { DefaultClientType, LocaleType, Realm } from '@walnut/contract'
+import { DefaultClientType, LocaleType } from '@walnut/contract'
 import { createOAuthClientContext, OAuthLoginService } from '../oauth/shared/oauth-login.service'
 
 /** `sys_user_oauth.provider` 的 Google 取值（DB CHECK 的静态值集，契约侧同名常量） */
@@ -36,7 +36,7 @@ export interface IWalnutAdminGoogleLoginResult {
   clientType: IWalnutAdminClientType
   authSessionKey: string
   sessionId: string
-  /** 解析后的账号 payload：controller 回填 `req.user` 供 AuthLog 审计记录 userId / userName / realm */
+  /** 解析后的账号 payload：controller 回填 `req.user` 供 AuthLog 审计记录 userId / userName / clientType */
   accessPayload: IWalnutAdminAccessTokenPayload
 }
 
@@ -55,7 +55,6 @@ export const AuthGoogleProvider: IWalnutOAuthProviderSpec = {
   verifyEmailIdentityOnLogin: false,
   presetVerifiedEmailIdentity: true,
   buildSignupProfile: (input: IWalnutOAuthIdentityInput) => ({
-    realm: Realm.ADMIN,
     avatar: input.avatar === '' ? null : input.avatar,
   }),
 }

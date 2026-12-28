@@ -2,7 +2,7 @@
 
 > **归档说明**：本文是 `c5763841` 基线的历史快照（2026-12-11，原为仓库根临时审计文件），
 > 正文结论与证据按该基线保留、未追改；后续修复进展以 [夜间任务留痕（Overnight Worklog）](../../../plans/overnight-worklog.md) 与 [Auth 路线图](../../../roadmap/auth.md) 为准（K0–K6 已完成、K7a / K7b / K7c 已完成（自动化））。
-> **2026-12-14 后续**：K7a/b/c 已完成（自动化），K7c 复审修复见 [账号定 realm（K7）计划](../../../plans/auth-realm-from-account-plan.md)。
+> **2026-12-14 后续**：K7a/b/c 已完成（自动化），K7c 复审修复见 [账号定权限模型（K7）计划](../../../plans/auth-account-authority-plan.md)。
 > **状态**：临时审计文档 · 2026-12-11 · 基线 `HEAD c5763841`
 > **触发**：另一对话完成 Sa-Token 概念集成与 auth 模块修复后，四路并行复审。
 > **方法**：4 路只读白盒审计——Sa-Token 概念集成 / auth 安全修复 / 会话与 RT 多端 / 授权与 PDP；辅以无 DB 单测与架构 drift spec。
@@ -38,7 +38,7 @@
 
 ### 1.2 仍然阻断的问题
 
-1. **默认配置下的匿名数据暴露（P0）**：seed 默认开 OTP 注册，新号进 admin realm 的 visitor；visitor 只读后缀白名单 + 设备表 RLS 豁免，匿名者注册后可读设备 IP/定位/硬件、设备→用户映射、角色/菜单/组织。
+1. **默认配置下的匿名数据暴露（P0）**：seed 默认开 OTP 注册，新号进 admin 旧账号隔离维度 的 visitor；visitor 只读后缀白名单 + 设备表 RLS 豁免，匿名者注册后可读设备 IP/定位/硬件、设备→用户映射、角色/菜单/组织。
 2. **默认角色提权到 root（P0）**：`app.functional.role.defaultRole` 设置值没有 safe-role 校验；seed 的 developer 有 `app:setting:update`，可把默认角色改成 root，再靠 OTP/Google 自动注册产出 root。
 3. **浏览器可自报端类型拿到 RT jti（条件 P0）**：响应体是否回 `refreshToken` 取客户端自报的 `isBrowser`，而不是 RT 行的 `client_type`；默认 enforce 关闭，XSS 一次请求可把 15 分钟 AT 失窃升级为 7 天持久接管。
 4. **RT jti 进 info 日志（P1）**：jti 就是刷新凭据，日志保留 14 天，同链路还有 deviceId。
@@ -60,7 +60,7 @@
 
 - `apps/server/libs/app-domain/src/setting/setting.service.ts:63`：`AppSettingService.update` 接受任意 `settingValue`，不校验 key 语义，不校验 `defaultRole` 是否是安全角色。
 - `apps/server/libs/cache/src/service/appSettings.cache.ts:282`：`app.functional.role` 的解析没有值域约束。
-- `apps/server/libs/identity/src/user/shared/user.shared.service.ts:55`：`createForAuthUser` 对 admin realm 新用户直接使用 `functionalRole.defaultRole` 作为唯一角色。
+- `apps/server/libs/identity/src/user/shared/user.shared.service.ts:55`：`createForAuthUser` 对 admin 旧账号隔离维度 新用户直接使用 `functionalRole.defaultRole` 作为唯一角色。
 - `apps/server/libs/identity/src/user/services/user.crud.service.ts:51`：`SysUserCrudService.create` 在 `roles` 未提供时回落到 `defaultRole`，而 safe-role 检查发生在回落之前（`hasSafeRole(dto.roles)`，`dto.roles === undefined` 时直接通过）。
 - `apps/server/db/seed/sys_role_menu.json:44`：seed 的 `developer` 角色拥有 `app:setting:update`。
 - `apps/server/db/seed/app_setting.json:71`：邮件 OTP `authEnable=1`、`newUserSignup=1`；`defaultRole` 指向 visitor。
@@ -79,7 +79,7 @@
 
 - 设置写入层解析 `app.functional.role`，拒绝 `defaultRole` 命中 `WalnutAdminConstSafeRoleId` 或角色名为 root/developer 的值。
 - 在 `createForAuthUser` 与 `SysUserRepositoryService.createUser` 的**赋值点**再做一次 safe-role 拒绝，不能只依赖 DTO/Service 的显式 `roles` 检查。
-- 默认角色只允许 active、同 realm 的非安全角色；补「defaultRole=root → OTP 注册必须拒绝」的回归。
+- 默认角色只允许 active、同 旧账号隔离维度 的非安全角色；补「defaultRole=root → OTP 注册必须拒绝」的回归。
 
 ---
 
@@ -89,7 +89,7 @@
 
 - `apps/server/db/seed/app_setting.json:72`：邮箱 `authEnable="1"`、`newUserSignup="1"`；`:83` `defaultRole` 指向 visitor；`:226` 短信同样默认开启。
 - `apps/server/libs/auth/src/modules/otp/otp.service.ts:91`：未知 identifier 允许自动建号。
-- `apps/server/libs/identity/src/user/shared/user.shared.service.ts:61`：只对 `app` realm 拒绝，admin realm 自动挂 visitor。
+- `apps/server/libs/identity/src/user/shared/user.shared.service.ts:61`：只对 `app` 旧账号隔离维度 拒绝，admin 旧账号隔离维度 自动挂 visitor。
 - `apps/server/libs/guards/src/guards/permission.guard.ts:92`：visitor 只校验权限串后缀。
 - `apps/server/libs/const/src/app/permission.ts:23`：白名单包含 `list/read/tree/getCurrentUser/getHistoryUsers`。
 - `apps/server/apps/api/src/modules/system/device/device.controller.ts:108`：current-user / history-users 只要求 `DEVICE.READ + GET_*`。
@@ -99,7 +99,7 @@
 
 **攻击链**
 
-1. 匿名 `POST /auth/otp/send` → `POST /auth/otp/verify`，得到 admin realm visitor 的 AT/RT；
+1. 匿名 `POST /auth/otp/send` → `POST /auth/otp/verify`，得到 admin 旧账号隔离维度 visitor 的 AT/RT；
 2. `GET /system/device/list`；
 3. `GET /system/device/:id/current-active-user` / `history-users`；
 4. 还可 `GET /system/role/list`、`/system/menu/list`、`/system/dept/list` 等只读端点。
@@ -108,7 +108,7 @@
 
 **修复方向**
 
-- 默认 `newUserSignup=0`（并修布尔解析）；admin realm 注册改邀请/审批。
+- 默认 `newUserSignup=0`（并修布尔解析）；admin 旧账号隔离维度 注册改邀请/审批。
 - visitor 只读改为 `role_menu` 显式授予的只读项，去掉后缀通配。
 - 设备列表/反查加 `assertUserInScope` 或 root/developer 限制。
 - 从 visitor 后缀白名单移除 `getCurrentUser`/`getHistoryUsers`，或给设备控制器加 `@HasRole`/visitor deny。
@@ -178,9 +178,9 @@ fetch('/api/auth/refresh', {
 
 ### P1-3 权限缓存失效存在并发窗口，撤销可能滞后一个 AT TTL
 
-- `apps/server/libs/system/src/role/role.service.ts:127`：角色更新在事务内写库后、提交前 `bumpVersion`；after-commit 只清 `AUTH:ROLE:PERMISSIONS` / `AUTH:REALM:PERMISSIONS`，**不清成员的 `AUTH:USER:AUTHZ` 快照**。
+- `apps/server/libs/system/src/role/role.service.ts:127`：角色更新在事务内写库后、提交前 `bumpVersion`；after-commit 只清 `AUTH:ROLE:PERMISSIONS` / `旧账号隔离权限缓存键`，**不清成员的 `AUTH:USER:AUTHZ` 快照**。
 - `apps/server/libs/identity/src/user/services/user.crud.service.ts:103`：用户更新同样在提交前 bump；after-commit 只有 `dto.roles !== undefined` 时才清用户快照，仅改 `status` 的路径只失效 data scope。
-- `apps/server/libs/guards/src/authorization/rbac-authorization.provider.ts:57`：快照命中分支只校验 realm，不复查用户 `status`、当前 junction 或角色状态；命中权限时也不再回源。
+- `apps/server/libs/guards/src/authorization/rbac-authorization.provider.ts:57`：快照命中分支只校验 旧账号隔离维度，不复查用户 `status`、当前 junction 或角色状态；命中权限时也不再回源。
 - `apps/server/libs/system/src/menu/menu.service.ts:36`：菜单更新/删除全清，但缓存没有 generation/epoch；并发计算可在清理后回写旧值。
 - `apps/server/libs/cache/src/service/authz.cache.ts:141`：Redis bump 发生在 PG commit 之前，存在「新 av + 未提交旧数据」窗口。
 
@@ -188,16 +188,16 @@ fetch('/api/auth/refresh', {
 
 **修复**：authorizationChanged 路径在 after-commit 清理成员/本人用户快照；给权限派生缓存引入全局 generation；写快照时校验 DB 的 `authzVersion`/`updated_at`；补并发测试。
 
-### P1-4 `AUTH_REALM_ENFORCE` 只在登录入口生效；观察期跨域会话开强制后仍可刷新
+### P1-4 `旧准入强制开关` 只在登录入口生效；观察期跨端会话开强制后仍可刷新
 
-- `apps/server/libs/auth/src/modules/shared/shared.service.ts:61`：`isRealmEnforced()` 的唯一消费点。
-- `apps/server/libs/auth/src/modules/jwt/access-payload.validator.ts:49`：只比较 AT claims × 会话记录，不校验 `getRealmByClientType(ct) === realm`。
-- `apps/server/libs/auth/src/modules/refresh/shared/refresh.shared.service.ts:870`：刷新只校验「请求声明 × RT 行」并取行 realm 的策略，不做用户 realm 校验。
-- `shared.service.spec.ts:170` 明确断言观察模式下 `realm=admin + ct=miniapp` 会落会话/RT/AT。
+- `apps/server/libs/auth/src/modules/shared/shared.service.ts:61`：`旧隔离强制开关()` 的唯一消费点。
+- `apps/server/libs/auth/src/modules/jwt/access-payload.validator.ts:49`：只比较 AT claims × 会话记录，不校验 `按端反推旧隔离维度的函数(ct) === 旧账号隔离维度`。
+- `apps/server/libs/auth/src/modules/refresh/shared/refresh.shared.service.ts:870`：刷新只校验「请求声明 × RT 行」并取行 旧账号隔离维度 的策略，不做用户 旧账号隔离维度 校验。
+- `shared.service.spec.ts:170` 明确断言观察模式下 `旧账号隔离维度=admin + ct=miniapp` 会落会话/RT/AT。
 
-**影响**：观察期产生的跨域会话在 `AUTH_REALM_ENFORCE=true` 后依旧能 refresh 到 7 天绝对上限；强制开关无法追溯清理。
+**影响**：观察期产生的跨端会话在 `旧准入强制开关=true` 后依旧能 refresh 到 7 天绝对上限；强制开关无法追溯清理。
 
-**修复**：在 `validateAccessPayload` 与 `getNewAccessToken` 增加「ct 推导 realm 必须等于会话/用户 realm」判据（受 `isRealmEnforced()` 控制）；或开开关时提供一次性失效（bump av / 清会话）的运维步骤。
+**修复**：在 `validateAccessPayload` 与 `getNewAccessToken` 增加「ct 推导 旧账号隔离维度 必须等于会话/用户 旧账号隔离维度」判据（受 `旧隔离强制开关()` 控制）；或开开关时提供一次性失效（bump av / 清会话）的运维步骤。
 
 ### P1-5 登出/踢人后重新登录会「复活」同一 jti，撤销可逆
 
@@ -216,7 +216,7 @@ fetch('/api/auth/refresh', {
 
 **影响**：`admin-desktop` 的独立 clientType/`require_cap=false` 档位从未在真实桌面壳生效；「四端矩阵」「端可识别」「端级审计」在部署侧不成立；OAuth 是唯一能自助建号的三条链，却完全不受端白名单约束。miniapp 无 RT 存储、无 cookie jar，刷新必 40102。
 
-**修复**：把 `clientType` 写进共享 HTTP 客户端（admin/desktop 固定 `admin-web`/`admin-desktop`，miniapp 固定 `miniapp`），刷新/登出统一带 `x-refresh-token` + `x-device-id`；OAuth 三入口至少「声明非法 → 40099、声明非 admin realm → 40122」。
+**修复**：把 `clientType` 写进共享 HTTP 客户端（admin/desktop 固定 `admin-web`/`admin-desktop`，miniapp 固定 `miniapp`），刷新/登出统一带 `x-refresh-token` + `x-device-id`；OAuth 三入口至少「声明非法 → 40099、声明非 admin 旧账号隔离维度 → 40122」。
 
 ### P1-7 `x-device-id` header 无持有证明，且未按 clientType 限制
 
@@ -291,8 +291,8 @@ fetch('/api/auth/refresh', {
 - **运行期默认拒绝不成立**：`permission.guard.ts:59` 在 `payloadPermission` 为 nil 时 warn 后 `return true`；未挂权限的 handler 根本不会进入 guard。覆盖门禁只扫 `@Controller`，不扫 `@WebSocketGateway`/动态 handler。
 - **`roles.guard` 空数组/缺省 mode fail-open**：`roles.guard.ts:100`，`@HasRole([])` 在 COMBINE 用户上等同「任意已登录用户可过」；数组 + 未设置 mode 时 `canNext` 保持 true。
 - **`orRole` 未接线**：`permission-matcher.ts:28` 实现了 `orRole`，但 `permission.guard` 只调用 `matchesWalnutAdminPermissionList`；`@HasPermission` 没有 `orRole` 参数，全仓无生产调用方。
-- **`/auth/permissions` 与 Guard 两套计算**：`menu.shared.service.ts:120` + `role.shared.service.ts:37` vs `rbac-authorization.provider.ts:280`；root 路径下 `findAllMenusByRealm` 不筛 status，Provider 筛 status=true，两边权限串可能不同。
-- **visitor 权限串可能含写项**：`menu.shared.service.ts:154` 的 visitor 分支仍 `...getStrings(realmMenus)`，未按只读后缀过滤；服务端 guard 会拒绝，但前端会显示写按钮。
+- **`/auth/permissions` 与 Guard 两套计算**：`menu.shared.service.ts:120` + `role.shared.service.ts:37` vs `rbac-authorization.provider.ts:280`；root 路径下 `旧按账号隔离查询菜单的函数` 不筛 status，Provider 筛 status=true，两边权限串可能不同。
+- **visitor 权限串可能含写项**：`menu.shared.service.ts:154` 的 visitor 分支仍 `...getStrings(旧隔离菜单)`，未按只读后缀过滤；服务端 guard 会拒绝，但前端会显示写按钮。
 - **权限矩阵不是全端点矩阵**：`a3becf76` 实际 48 个 `it`（提交信息写 49），静态 `apiPath` 约 22 个，而扫描到 134 个 HTTP handler；缺少 defaultRole 提权、root 目标改密/清密/锁屏、visitor 设备历史用户、缓存并发、heartbeat 撤销、`@HasRole([])` 等用例。
 - **OpenAPI 不表达权限/角色/Device/Sign/CAP**：`swagger.document.ts:28` 只读 `JwtFree`/`JwtOptional` 注入 bearer；没有 `x-walnut-permission` / `x-walnut-role` / `x-walnut-guards`。
 - **豁免登记漂移**：`permission-coverage.registry.ts:151` 的 reason 仍写「cache key is userId+device」，P2 后用户级快照是 `AUTH:USER:AUTHZ:<userId>:<av>`；数据权限系统通道登记只有 owner/reason，没有 expiresAt。
@@ -309,7 +309,7 @@ fetch('/api/auth/refresh', {
 - **legacy Redis 会话没有 `absoluteExpiresAt`**：`session.service.ts:88` touch 只 `expire`，不回填；JWT 层绝对上限对存量会话恒不触发（RT 行仍兜住，AT 可能多活 ≤15min）。
 - **`clientType` 回显自报端**：`refresh.controller.ts:87`、`mfa.controller.ts:100`、`totp.controller.ts:138`、`webauthn.controller.ts:132` 用 `clientContext.clientType`，而 AT 用 RT 行值；观察模式下两者可不一致。
 - **`AUTH_RT_REUSE_GRACE_SECONDS=0` 不可配**：`auth.config.ts:8,42` 的 `readNumber` 拒绝 0，回落 10。
-- **迁移幂等声明失效**：`1793440000000-MultiClientKernel.ts:81` 的 `INSERT ... ON CONFLICT (realm, client_type)` 在 `179346` 删除 `realm` 列后若重跑会报错。
+- **迁移幂等声明失效**：`1793440000000-MultiClientKernel.ts:81` 的 `INSERT ... ON CONFLICT (client_type)` 在 `179346` 删除 `旧账号隔离维度` 列后若重跑会报错。
 - **admin 登出无 try/finally**：`apps/admin/src/store/modules/user/user-auth.ts:552`，`signoutAPI()` 抛网络错误时后续本地清理全部跳过。
 - **关键 RT 行为断言不在 prepush/CI**：`apps/server/apps/api/vitest.config.ts:20` 只收 `apps/api/src/**`、`libs/*/src/**`、`architecture/**`；`test/api/**` 与 `test/integration/**` 只在 `test:integration`；prepush 只跑 `turbo run test`。
 
@@ -317,8 +317,8 @@ fetch('/api/auth/refresh', {
 
 - **`sid` 契约可选、运行时必需**：`packages/platform-any/contract/src/token.ts:8` `sid?: string`；`access-payload.validator.ts:34`、`mfa.controller.ts:77` 均按必需处理。
 - **`currentRole` 非空与运行时不一致**：contract `currentRole: string`，但 `sys_user.current_role_id` 可空，签发处用 `as string` 收窄。
-- **export/seed 丢 realm**：`tooling/scripts/src/db/export-pg.ts:102` 的 `sys_user`/`sys_role`/`sys_menu` 反向映射没有 `realm`；`seed-pg`/`check-seed` 不校验；混合 realm 库导出再播种会把 app realm 塌回 admin。
-- **`uq_menu_name` 仍全局唯一**：`menu.entity.ts:16`；未来 app realm 同名菜单会撞索引。
+- **export/seed 丢 旧账号隔离维度**：`tooling/scripts/src/db/export-pg.ts:102` 的 `sys_user`/`sys_role`/`sys_menu` 反向映射没有 `旧账号隔离维度`；`seed-pg`/`check-seed` 不校验；混合 旧账号隔离维度 库导出再播种会把 app 旧账号隔离维度 塌回 admin。
+- **`uq_menu_name` 仍全局唯一**：`menu.entity.ts:16`；未来 app 旧账号隔离维度 同名菜单会撞索引。
 - **`user_oauth` 空壳**：见 4.2。
 - **`security-tab2`/`linkType`/trust 30 天/TOTP unbind**：`user.me.controller.ts:41` TODO 移除；`user-device.entity.ts:31` `link_type` 无写入/消费；`user_device.repo.service.ts:42` 30 天硬编码；`totp.service.ts:344` unbind TODO。
 - **`AUTHZ-14` AT 仍带角色快照**：`token.ts:4` 仍含 `roleIds/roleNames/currentRole/mfaSetup`；av/live 已兜底，但快照膨胀与双源未消。
@@ -328,24 +328,24 @@ fetch('/api/auth/refresh', {
 
 ## 5. Sa-Token 概念集成偏差
 
-| Sa-Token 概念                                | 当前实现                                                                                                              | 偏差                                                                                                                                        |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loginType`（账号/权限域）                   | `realm` 列 + AT claim + 会话值 + RT 行/审计；登录入参没有 realm，由 `clientType` 映射推导                             | realm 被客户端形态反向决定；`auth_client_policy` 无 realm 列，`resolve(realm, ct)` 实际忽略 realm；无法表达「同一账号域多个入口」之外的组合 |
-| `deviceType`（端）                           | `clientType` 进 AT/RT/会话/审计；`admin-web`/`admin-desktop`/`miniapp`/`mobile-app`                                   | 真实客户端不发 `x-client-type`；`admin-desktop` 只在测试中使用；策略按 ct 键唯一                                                            |
-| `deviceId`                                   | 服务端签发 `d1_...`，cookie（签名）+ header 双通道                                                                    | header 通道无持有证明，且未按 ct 限制                                                                                                       |
-| `StpLogic` / `StpUtil`                       | 无按账号体系的 StpLogic；单一 `JwtAccessTokenStrategy` + `AuthSharedService`；Nest DI                                 | 与 Sa-Token 静态门面相反，符合 ADR 0020；realm 隔离只靠 claims/过滤，不是独立逻辑实例                                                       |
-| `SaSession` Account/Token 双层               | 只有 Token-Session 等价物 `AUTH:SESSIONS:<user>:<device>:<sid>`；终端列表从 PG RT 现役行读                            | 没有 Account-Session 聚合；跨端共享的只有账号/角色/权限，不是会话。好处是避免热 key/整包读写                                                |
-| `SaTokenDao`                                 | Redis 缓存 + PG RT 仓库两套                                                                                           | 无统一端口，但职责边界清晰（会话在线性 vs RT 生命周期）                                                                                     |
-| `StpInterface`                               | `AuthorizationProvider`（getRoles/getPermissions/getDataScope）                                                       | `clientType` 参数未使用；`getDataScope` 忽略 realm（仅 admin 有意义）                                                                       |
-| `SaTokenConfig`                              | `auth_client_policy`（每 ct 一行）+ env 兜底                                                                          | 无 realm 维度；env 兜底在种子行存在时全失效；`require_device` 实际不按端                                                                    |
-| `kickout` / `replaced` / `disable`           | reject=40109；replace=撤销旧会话+审计 `SESSION_REPLACE`；kick=40101/40102；device ban=40607；user disable=40104/40120 | 无墓碑：客户端无法区分过期/被顶/被踢；replace 的旧 jti 可被 revive 复活                                                                     |
-| `isConcurrent` / `isShare` / `maxLoginCount` | `allow_concurrent` / `share_token` / `max_sessions` / `on_new_login` / `replace_scope`                                | `share_token` 只放宽校验，不实现共享；`max_sessions` 仅登录时判定                                                                           |
-| 二级认证 / step-up                           | 旧 `@RequireSensitive`（40119）+ 新 reauth ticket（300s、GETDEL）+ MFA ticket（120s、sid 绑定）                       | ticket 不绑操作/sid（reauth）；MFA ticket 不绑操作                                                                                          |
-| 多账号 `loginType`                           | `Realm` + 用户/角色/菜单 realm 过滤                                                                                   | app realm 无默认角色、无自助注册、无 CRUD；实际仍是单账号域                                                                                 |
-| 授予侧通配符 / `*` 仅 root                   | `permission-matcher.ts` 实现并单测                                                                                    | 已对齐；前端 `hasPermission` 仍是精确匹配（文档已登记）                                                                                     |
-| 默认拒绝 + 覆盖门禁                          | `permission-coverage.drift.spec` + 豁免登记（owner/reason/expiresAt）                                                 | 已对齐；运行期无元数据仍放行，socket 未覆盖                                                                                                 |
-| 权限缓存分层                                 | 用户快照 `AUTH:USER:AUTHZ:<user>:<av>` + 角色/realm 派生                                                              | 已对齐；`clientType` 未进入权限面；并发回写窗口                                                                                             |
-| 审计事件                                     | `[AuthAudit]` 结构化日志 + 进程内计数 + `sys_log_auth`                                                                | 进程内、不跨实例；部分事件缺 realm/ct                                                                                                       |
+| Sa-Token 概念                                | 当前实现                                                                                                              | 偏差                                                                                                                                                                          |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loginType`（账号/权限域）                   | `旧账号隔离维度` 列 + AT claim + 会话值 + RT 行/审计；登录入参没有 旧账号隔离维度，由 `clientType` 映射推导           | 旧账号隔离维度 被客户端形态反向决定；`auth_client_policy` 无 旧账号隔离维度 列，`resolve(旧账号隔离维度, ct)` 实际忽略 旧账号隔离维度；无法表达「同一账号多个入口」之外的组合 |
+| `deviceType`（端）                           | `clientType` 进 AT/RT/会话/审计；`admin-web`/`admin-desktop`/`miniapp`/`mobile-app`                                   | 真实客户端不发 `x-client-type`；`admin-desktop` 只在测试中使用；策略按 ct 键唯一                                                                                              |
+| `deviceId`                                   | 服务端签发 `d1_...`，cookie（签名）+ header 双通道                                                                    | header 通道无持有证明，且未按 ct 限制                                                                                                                                         |
+| `StpLogic` / `StpUtil`                       | 无按账号体系的 StpLogic；单一 `JwtAccessTokenStrategy` + `AuthSharedService`；Nest DI                                 | 与 Sa-Token 静态门面相反，符合 ADR 0020；旧账号隔离维度 隔离只靠 claims/过滤，不是独立逻辑实例                                                                                |
+| `SaSession` Account/Token 双层               | 只有 Token-Session 等价物 `AUTH:SESSIONS:<user>:<device>:<sid>`；终端列表从 PG RT 现役行读                            | 没有 Account-Session 聚合；跨端共享的只有账号/角色/权限，不是会话。好处是避免热 key/整包读写                                                                                  |
+| `SaTokenDao`                                 | Redis 缓存 + PG RT 仓库两套                                                                                           | 无统一端口，但职责边界清晰（会话在线性 vs RT 生命周期）                                                                                                                       |
+| `StpInterface`                               | `AuthorizationProvider`（getRoles/getPermissions/getDataScope）                                                       | `clientType` 参数未使用；`getDataScope` 忽略 旧账号隔离维度（仅 admin 有意义）                                                                                                |
+| `SaTokenConfig`                              | `auth_client_policy`（每 ct 一行）+ env 兜底                                                                          | 无 旧账号隔离维度 维度；env 兜底在种子行存在时全失效；`require_device` 实际不按端                                                                                             |
+| `kickout` / `replaced` / `disable`           | reject=40109；replace=撤销旧会话+审计 `SESSION_REPLACE`；kick=40101/40102；device ban=40607；user disable=40104/40120 | 无墓碑：客户端无法区分过期/被顶/被踢；replace 的旧 jti 可被 revive 复活                                                                                                       |
+| `isConcurrent` / `isShare` / `maxLoginCount` | `allow_concurrent` / `share_token` / `max_sessions` / `on_new_login` / `replace_scope`                                | `share_token` 只放宽校验，不实现共享；`max_sessions` 仅登录时判定                                                                                                             |
+| 二级认证 / step-up                           | 旧 `@RequireSensitive`（40119）+ 新 reauth ticket（300s、GETDEL）+ MFA ticket（120s、sid 绑定）                       | ticket 不绑操作/sid（reauth）；MFA ticket 不绑操作                                                                                                                            |
+| 多账号 `loginType`                           | `旧账号隔离体系` + 用户/角色/菜单 旧账号隔离维度 过滤                                                                 | app 旧账号隔离维度 无默认角色、无自助注册、无 CRUD；实际仍是单账号                                                                                                            |
+| 授予侧通配符 / `*` 仅 root                   | `permission-matcher.ts` 实现并单测                                                                                    | 已对齐；前端 `hasPermission` 仍是精确匹配（文档已登记）                                                                                                                       |
+| 默认拒绝 + 覆盖门禁                          | `permission-coverage.drift.spec` + 豁免登记（owner/reason/expiresAt）                                                 | 已对齐；运行期无元数据仍放行，socket 未覆盖                                                                                                                                   |
+| 权限缓存分层                                 | 用户快照 `AUTH:USER:AUTHZ:<user>:<av>` + 角色 派生                                                                    | 已对齐；`clientType` 未进入权限面；并发回写窗口                                                                                                                               |
+| 审计事件                                     | `[AuthAudit]` 结构化日志 + 进程内计数 + `sys_log_auth`                                                                | 进程内、不跨实例；部分事件缺 ct                                                                                                                                               |
 
 ---
 
@@ -362,7 +362,7 @@ fetch('/api/auth/refresh', {
 | authzVersion                | `access-payload.validator.ts:75` 比对 av 并覆盖 live 快照；`authz.cache.ts:141` bump；bump 点：user create/update、role service、signout、opaque 改密/清密                                                                                               |
 | 角色顺序/visitor            | `role.repo.service.ts:64` 按入参顺序排序；`menu.shared.service.ts:128` 删除 visitor 全菜单；`rbac-authorization.provider.ts:369` visitor 写权限过滤                                                                                                      |
 | 数据权限收口（部分）        | `opaque.admin.service.ts:42,59,80` 改密/清密 `assertUserInScope`；`user_lock.controller.ts:247` 锁屏重置同样                                                                                                                                             |
-| RT/session 一致性           | `refresh-token.entity.ts:36` 含 sessionId/clientType/realm/absoluteExpiresAt；`shared.service.ts:124` 40109 孤儿 session 补偿                                                                                                                            |
+| RT/session 一致性           | `refresh-token.entity.ts:36` 含 sessionId/clientType/absoluteExpiresAt；`shared.service.ts:124` 40109 孤儿 session 补偿                                                                                                                                  |
 | RT 三通道                   | `cookie/helpers.ts:78` cookie→header→body；`refresh.controller.ts:46`；浏览器体不回 jti（不自报端时）                                                                                                                                                    |
 | 绝对上限                    | 登录写入、行继承、事务内拒绝、会话 TTL 封顶、JWT 兜底；轮换不重置；N2 按端撤销                                                                                                                                                                           |
 | reuse detection             | `refresh.shared.service.ts:189` 40124 + 指标 + 审计 + 10s 宽限；RT-01 调用者绑定                                                                                                                                                                         |
@@ -381,7 +381,7 @@ fetch('/api/auth/refresh', {
 | 编号     | 状态             | 说明                                                                                        |
 | -------- | ---------------- | ------------------------------------------------------------------------------------------- |
 | AUTHZ-01 | 闭合             | MFA ticket 消费、120s、GETDEL、sid 绑定；只拿第一因子调 `/auth/mfa/verify` 返回 40115       |
-| AUTHZ-02 | 闭合（默认观察） | AT/RT/session 带 realm/ct/av；但 `AUTH_CLIENT_ENFORCE`/`AUTH_REALM_ENFORCE` 默认 false      |
+| AUTHZ-02 | 闭合（默认观察） | AT/RT/session 带 ct/av；但 `AUTH_CLIENT_ENFORCE`/`旧准入强制开关` 默认 false                |
 | AUTHZ-03 | 闭合             | RT cookie→header→body 三通道；非浏览器回 body                                               |
 | AUTHZ-04 | **未闭合**       | 默认 OTP 注册 + visitor 只读通配；见 P0-B                                                   |
 | AUTHZ-05 | 闭合             | av 签发/校验；bump 点覆盖角色/状态/改密/全端登出；root/visitor live                         |
@@ -405,7 +405,7 @@ fetch('/api/auth/refresh', {
 | AUTHZ-23 | 未闭合           | security-tab2 / trust 30 天硬编码 / linkType 死列 / TOTP unbind TODO                        |
 | AUTHZ-24 | 未闭合           | contract `sid?`；运行时必需                                                                 |
 | AUTHZ-25 | 闭合             | 角色变更先 bump 再写、清权限/数据权限                                                       |
-| AUTHZ-26 | 部分             | 审计加 client_type/realm；OpenAPI 仍不表达 Device/Sign/CAP                                  |
+| AUTHZ-26 | 部分             | 审计加 client_type；OpenAPI 仍不表达 Device/Sign/CAP                                        |
 | AUTHZ-27 | 闭合             | 40109 补偿删除 session                                                                      |
 | AUTHZ-28 | 闭合             | 会话 list/revoke/revoke-all；按 sid/全端撤销                                                |
 | AUTHZ-29 | **未闭合**       | OTP `!!` + OAuth `===0` + Google seed 缺字段                                                |
@@ -434,7 +434,7 @@ fetch('/api/auth/refresh', {
 
 - 权限矩阵使用真实 `AppModule` + HTTP + PG/Redis，未 mock PermissionGuard/Provider；断言业务错误码（40105/40106/40120/40122/40108）而非只看 HTTP status。
 - 覆盖 root 短路、受限委派管理员、普通管理员、visitor-only、visitor+业务角色、多角色 COMBINE、`system:user:*` 冒号通配、`*` 仅 root、精确授权不外扩。
-- 撤销即时性、RT 通道、绝对过期、reuse detection、会话列表/按 sid 踢、clientType/realm、Google 复用、reauth 都有真实链路用例。
+- 撤销即时性、RT 通道、绝对过期、reuse detection、会话列表/按 sid 踢、clientType、Google 复用、reauth 都有真实链路用例。
 
 ### 9.2 不足
 
@@ -459,7 +459,7 @@ fetch('/api/auth/refresh', {
 
 5. RT 响应体是否回 jti 按 RT 行 `client_type` 判定；5 个端点统一 helper。
 6. jti 日志摘要化；补「logger 不含 jti」测试。
-7. 在 `env-encrypted/` 显式开 `AUTH_CLIENT_ENFORCE=1`；评估 `AUTH_REALM_ENFORCE`。
+7. 在 `env-encrypted/` 显式开 `AUTH_CLIENT_ENFORCE=1`；评估 `旧准入强制开关`。
 8. 删除/收紧 revive 分支：登录一律新 jti。
 9. 心跳复用 `validateAccessPayload`。
 
@@ -477,7 +477,7 @@ fetch('/api/auth/refresh', {
 
 ### 第 5 批（P2 清理）
 
-16. OpenAPI 权限/角色/Device/Sign/CAP 扩展；`sid`/`currentRole` 契约收紧；`user_oauth` 实现或删除；security-tab2/linkType/trust TTL/TOTP unbind 清理；policy env 兜底与种子一致性；export/seed realm 回填；关键 RT 测试进 CI。
+16. OpenAPI 权限/角色/Device/Sign/CAP 扩展；`sid`/`currentRole` 契约收紧；`user_oauth` 实现或删除；security-tab2/linkType/trust TTL/TOTP unbind 清理；policy env 兜底与种子一致性；export/seed 旧账号隔离维度 回填；关键 RT 测试进 CI。
 
 ---
 

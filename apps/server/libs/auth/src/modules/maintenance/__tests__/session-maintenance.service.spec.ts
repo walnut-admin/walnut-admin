@@ -9,9 +9,8 @@ import { WalnutAdminAuthAuditEvent } from '../../audit/auth-audit.service'
 import { SessionMaintenanceService } from '../session-maintenance.service'
 
 /**
- * 存量跨端/跨域会话维护服务：dry-run 不写、apply 只撤目标、幂等、Redis 失败只 warn。
- * K7a 分类判据：行 realm ≠ 用户 realm，或 client_type 不在五端合法值内。
- * 不再由 client_type 推导 realm（`client_realm_mismatch` 已删除）。
+ * 存量异常会话维护服务：dry-run 不写、apply 只撤目标、幂等、Redis 失败只 warn。
+ * 分类判据：client_type 不在四端合法值内。
  * fake repository 只回放 SQL 已筛出的异常行，分类与输出由服务负责。
  */
 
@@ -23,8 +22,6 @@ function rawRow(patch: Partial<ISessionMaintenanceRawRow>): ISessionMaintenanceR
     userId: '22222222-2222-4222-8222-222222222222',
     deviceId: 'd1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     clientType: 'admin-web',
-    realm: 'admin',
-    userRealm: 'admin',
     sessionId: '33333333-3333-4333-8333-333333333333',
     expiredAt: now,
     createdAt: now,
@@ -39,7 +36,7 @@ class FakeRepository {
   revokeCalls = 0
   clearedBatches: string[][] = []
   retryCalls = 0
-  stats: ISessionMaintenanceStats = { total: 0, byClientType: {}, byRealm: {} }
+  stats: ISessionMaintenanceStats = { total: 0, byClientType: {} }
 
   async listLegacy(_filter: ISessionMaintenanceFilter): Promise<ISessionMaintenanceRawRow[]> {
     return this.rows
@@ -112,21 +109,13 @@ function createService(repo: FakeRepository, session = new FakeSessionService())
 }
 
 describe('service preview（dry-run 不写）', () => {
-  it('按两类判据分类，并给出 total / byClientType / byRealm / byReason / userIds', async () => {
+  it('按判据分类，并给出 total / byClientType / byReason / userIds', async () => {
     const repo = new FakeRepository()
     repo.rows = [
-      // 行 realm（app）≠ 用户 realm（admin）；不再因 clientType 推导再判一次
-      rawRow({
-        id: 'r1',
-        userId: 'u1',
-        clientType: 'admin-desktop',
-        realm: 'app',
-        userRealm: 'admin',
-      }),
-      // 旧端类型（不在五个合法值内）
+      rawRow({ id: 'r1', userId: 'u1', clientType: 'admin-desktop' }),
+      // 旧端类型（不在四个合法值内）
       rawRow({ id: 'r2', userId: 'u1', deviceId: 'd2', clientType: 'legacy-x', sessionId: null }),
-      // 行 realm 与用户 realm 不一致（端合法）
-      rawRow({ id: 'r3', userId: 'u2', deviceId: 'd3', clientType: 'admin-web', userRealm: 'app' }),
+      rawRow({ id: 'r3', userId: 'u2', deviceId: 'd3', clientType: 'admin-web' }),
     ]
     const { service, audit } = createService(repo)
 
@@ -136,21 +125,14 @@ describe('service preview（dry-run 不写）', () => {
     expect(audit.events).toEqual([])
     expect(report.total).toBe(3)
     expect(report.byClientType).toEqual({ 'admin-desktop': 1, 'legacy-x': 1, 'admin-web': 1 })
-    expect(report.byRealm).toEqual({ app: 1, admin: 2 })
-    expect(report.byReason).toEqual({
-      unknown_client_type: 1,
-      user_realm_mismatch: 2,
-    })
-    expect(report.byReason).not.toHaveProperty('client_realm_mismatch')
+    expect(report.byReason).toEqual({ unknown_client_type: 1 })
     expect(report.userIds.sort()).toEqual(['u1', 'u2'])
     expect(report.rows.find((row) => row.id === 'r2')?.reasons).toEqual(['unknown_client_type'])
   })
 
-  it('k7a：即使上游送来 admin × miniapp 行，也不因 clientType 被判异常（只按 user.realm）', async () => {
+  it('合法 clientType（miniapp）不因端类型被判异常', async () => {
     const repo = new FakeRepository()
-    repo.rows = [
-      rawRow({ id: 'r-admin-mini', userId: 'u1', clientType: 'miniapp', realm: 'admin' }),
-    ]
+    repo.rows = [rawRow({ id: 'r-admin-mini', userId: 'u1', clientType: 'miniapp' })]
     const { service } = createService(repo)
 
     const report = await service.preview({})
@@ -161,7 +143,7 @@ describe('service preview（dry-run 不写）', () => {
 
   it('输出不含 jti / encrypted_token 原文（行类型不承载凭据字段）', async () => {
     const repo = new FakeRepository()
-    repo.rows = [rawRow({ id: 'r1', clientType: 'miniapp', realm: 'app' })]
+    repo.rows = [rawRow({ id: 'r1', clientType: 'miniapp' })]
     // 模拟「上游误把 jti 塞进行对象」：序列化只白名单字段，不允许透传
     ;(repo.rows[0] as unknown as Record<string, unknown>).jti = 'raw-jti-value'
     ;(repo.rows[0] as unknown as Record<string, unknown>).encryptedToken = 'raw-token-value'
@@ -180,9 +162,9 @@ describe('service apply（只撤目标 + 幂等 + Redis 失败不阻断）', () 
   it('撤销目标行、删对应会话键、按用户发审计事件', async () => {
     const repo = new FakeRepository()
     repo.rows = [
-      rawRow({ id: 'r1', userId: 'u1', deviceId: 'd1', sessionId: 's1', realm: 'app' }),
+      rawRow({ id: 'r1', userId: 'u1', deviceId: 'd1', sessionId: 's1' }),
       rawRow({ id: 'r2', userId: 'u1', deviceId: 'd2', sessionId: null, clientType: 'legacy-x' }),
-      rawRow({ id: 'r3', userId: 'u2', deviceId: 'd3', sessionId: 's3', userRealm: 'app' }),
+      rawRow({ id: 'r3', userId: 'u2', deviceId: 'd3', sessionId: 's3' }),
     ]
     const { service, audit, session } = createService(repo)
 
@@ -206,7 +188,7 @@ describe('service apply（只撤目标 + 幂等 + Redis 失败不阻断）', () 
     expect(
       audit.events.every((event) => event.type === WalnutAdminAuthAuditEvent.SECURITY_POLICY),
     ).toBe(true)
-    expect(audit.events.every((event) => event.reason === 'legacy-cross-realm-cleanup')).toBe(true)
+    expect(audit.events.every((event) => event.reason === 'legacy-session-cleanup')).toBe(true)
 
     // 输出同样不含 jti
     expect(JSON.stringify(result)).not.toContain('jti')
@@ -214,7 +196,7 @@ describe('service apply（只撤目标 + 幂等 + Redis 失败不阻断）', () 
 
   it('重复 apply 幂等：第二次没有目标行 → revoked=0 且不再发审计', async () => {
     const repo = new FakeRepository()
-    repo.rows = [rawRow({ id: 'r1', userId: 'u1', realm: 'app' })]
+    repo.rows = [rawRow({ id: 'r1', userId: 'u1' })]
     const { service, audit } = createService(repo)
 
     const first = await service.apply({})
@@ -228,7 +210,7 @@ describe('service apply（只撤目标 + 幂等 + Redis 失败不阻断）', () 
 
   it('redis 删除失败：有限重试后仍失败只 warn，apply 正常返回、审计照发并报告失败行', async () => {
     const repo = new FakeRepository()
-    repo.rows = [rawRow({ id: 'r1', userId: 'u1', deviceId: 'd1', sessionId: 's1', realm: 'app' })]
+    repo.rows = [rawRow({ id: 'r1', userId: 'u1', deviceId: 'd1', sessionId: 's1' })]
     const session = new FakeSessionService()
     session.fail = true
     const { service, audit } = createService(repo, session)
@@ -261,7 +243,7 @@ describe('service apply（只撤目标 + 幂等 + Redis 失败不阻断）', () 
 
   it('redis 瞬时失败：有限重试内成功，不记失败行', async () => {
     const repo = new FakeRepository()
-    repo.rows = [rawRow({ id: 'r1', userId: 'u1', deviceId: 'd1', sessionId: 's1', realm: 'app' })]
+    repo.rows = [rawRow({ id: 'r1', userId: 'u1', deviceId: 'd1', sessionId: 's1' })]
     const session = new FakeSessionService()
     session.failuresRemaining = 2
     const { service, audit } = createService(repo, session)
@@ -364,12 +346,11 @@ describe('service getStats（活跃会话计数基线）', () => {
     vi.restoreAllMocks()
   })
 
-  it('返回现役行总数与按端/域分组，并打 [AuthMetrics] active_sessions 行', async () => {
+  it('返回现役行总数与按端分组，并打 [AuthMetrics] active_sessions 行', async () => {
     const repo = new FakeRepository()
     repo.stats = {
       total: 3,
       byClientType: { 'admin-web': 2, miniapp: 1 },
-      byRealm: { admin: 2, app: 1 },
     }
     const { service } = createService(repo)
 
@@ -378,7 +359,6 @@ describe('service getStats（活跃会话计数基线）', () => {
     expect(stats).toEqual({
       total: 3,
       byClientType: { 'admin-web': 2, miniapp: 1 },
-      byRealm: { admin: 2, app: 1 },
     })
     expect(logLines.join('\n')).toContain('[AuthMetrics] active_sessions')
   })

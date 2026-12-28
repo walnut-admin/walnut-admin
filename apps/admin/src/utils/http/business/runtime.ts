@@ -22,8 +22,8 @@ export function createAdminBusinessOptions(): BusinessRuntimeOptions {
     session: createAdminSessionPort(),
     env: createAdminEnvPort(),
     signer: createAdminSigner(),
-    // 高价值响应签名校验（X-Response-Sign，v3-only）：v3 会话 + 共享白名单缺头 / 验签失败 → fail-closed。
-    // 没有 accept 模式 / 回滚开关：runtime 恒发 `X-Response-Sign-Version: 3`。
+    // 响应签名校验（X-Response-Sign，v3-only）：已签名 v3 会话请求的成功壳全路径缺头 / 验签失败 → fail-closed。
+    // 没有 accept 模式 / 回滚开关：runtime 恒发 `X-Response-Sign-Version: 3`（服务端默认覆盖、不再读取协商头）。
     responseSign: createAdminResponseSign(),
     transforms: createAdminTransforms(),
     cap: createAdminCapPort(),

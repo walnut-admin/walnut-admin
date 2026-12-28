@@ -31,11 +31,10 @@ const SERVER_EXPORT_KEY = Buffer.from(SERVER_EXPORT_KEY_BYTES).toString('base64u
 const CONTEXT = {
   purpose: 'session-payload',
   sessionId: 'sid-9f2c1a7e-4b3d-4c8e-9a10-2f6d8b1c5e77',
-  realm: 'app',
   userId: 'user-1',
   deviceId: 'd1_device',
 }
-const EXPECTED_SALT = 'walnut:export-key:app:user-1:d1_device'
+const EXPECTED_SALT = 'walnut:export-key:user-1:d1_device'
 const EXPECTED_INFO = `walnut:export-key-subkey:v1:${CONTEXT.purpose}:${CONTEXT.sessionId}`
 
 function nodeSubkey(ikm: Uint8Array, salt = EXPECTED_SALT, info = EXPECTED_INFO): string {
@@ -113,7 +112,7 @@ describe('deriveExportKeySubkey（通用 HKDF-SHA256；OPAQUE 与服务器随机
     expect(opaqueDerived).not.toBe(serverDerived)
   })
 
-  it('同输入稳定；purpose / sessionId / realm / userId / deviceId 变化 → 结果变化（域分离）', () => {
+  it('同输入稳定；purpose / sessionId / userId / deviceId 变化 → 结果变化（域分离）', () => {
     const base = deriveExportKeySubkey(OPAQUE_EXPORT_KEY, CONTEXT)
     expect(deriveExportKeySubkey(OPAQUE_EXPORT_KEY, CONTEXT)).toBe(base)
 
@@ -123,7 +122,6 @@ describe('deriveExportKeySubkey（通用 HKDF-SHA256；OPAQUE 与服务器随机
     expect(
       deriveExportKeySubkey(OPAQUE_EXPORT_KEY, { ...CONTEXT, sessionId: 'sid-next-login' }),
     ).not.toBe(base)
-    expect(deriveExportKeySubkey(OPAQUE_EXPORT_KEY, { ...CONTEXT, realm: 'admin' })).not.toBe(base)
     expect(deriveExportKeySubkey(OPAQUE_EXPORT_KEY, { ...CONTEXT, userId: 'user-2' })).not.toBe(
       base,
     )
@@ -135,16 +133,15 @@ describe('deriveExportKeySubkey（通用 HKDF-SHA256；OPAQUE 与服务器随机
     expect(deriveExportKeySubkey(OPAQUE_EXPORT_KEY, { purpose: 'only-purpose' })).toBe(
       nodeSubkey(
         OPAQUE_EXPORT_KEY_BYTES,
-        'walnut:export-key:::',
+        'walnut:export-key::',
         'walnut:export-key-subkey:v1:only-purpose:',
       ),
     )
   })
 
-  it('未来本地 KEK 用法：purpose + realm/userId/deviceId 绑定；换绑定不能解旧 KEK', () => {
+  it('未来本地 KEK 用法：purpose + userId/deviceId 绑定；换绑定不能解旧 KEK', () => {
     const kekContext = {
       purpose: 'local-vault',
-      realm: 'app',
       userId: 'user-1',
       deviceId: 'd1_device',
     }
@@ -152,7 +149,7 @@ describe('deriveExportKeySubkey（通用 HKDF-SHA256；OPAQUE 与服务器随机
     expect(kek).toBe(
       nodeSubkey(
         OPAQUE_EXPORT_KEY_BYTES,
-        'walnut:export-key:app:user-1:d1_device',
+        'walnut:export-key:user-1:d1_device',
         'walnut:export-key-subkey:v1:local-vault:',
       ),
     )

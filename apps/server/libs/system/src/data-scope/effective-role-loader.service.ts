@@ -1,5 +1,5 @@
 import type { SysUserEntity } from '@walnut-server/identity'
-import type { IWalnutAdminRealm, RoleModeType } from '@walnut/contract'
+import type { RoleModeType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { SysRoleEntity } from '../role/entity/role.entity'
 import type {
@@ -21,28 +21,20 @@ import { resolveWalnutEffectiveRoles } from './effective-roles'
 /**
  * 有效角色解析的唯一 loader（AU-03）：统一加载用户 + junction 绑定 + 角色行 +
  * effectiveRoleMode，供 RbacAuthorizationProvider / DataScopeService / SysRoleSharedService
- * 复用。请求 ALS 上下文内按 `(userId, realm, em)` Promise 单飞（跨请求不缓存，持久化
+ * 复用。请求 ALS 上下文内按 `(userId, em)` Promise 单飞（跨请求不缓存，持久化
  * 缓存仍由 AUTHZ 版本键 / 数据权限 epoch 失效链负责）；无 ALS 时直读。
  */
 export interface IWalnutAdminUserRoleContext {
   user: SysUserEntity | null
   boundRoleIds: string[]
-  /** 全部绑定角色行（按 boundRoleIds 顺序；可能含跨 realm / 停用角色） */
+  /** 全部绑定角色行（按 boundRoleIds 顺序；可能含停用角色） */
   boundRoles: SysRoleEntity[]
-  /** 账号域（user.realm ?? requestedRealm ?? admin） */
-  realm: IWalnutAdminRealm
-  /** 调用方显式 requestedRealm 且与用户行不一致（provider fail-closed 用） */
-  realmMismatch: boolean
-  /** 绑定角色中属于账号域的角色（保留停用行，顺序同 junction） */
-  realmRoles: SysRoleEntity[]
-  /** 绑定角色中属于账号域且 status=true（有效候选） */
+  /** 绑定角色中 status=true（有效候选，顺序同 junction） */
   enabledRoles: SysRoleEntity[]
 }
 
 export interface IWalnutAdminUserRoleLoadOptions {
   em?: EntityManager
-  /** 授权 provider 的请求 realm（用于 realmMismatch / 无用户时的兜底域） */
-  requestedRealm?: IWalnutAdminRealm
   /** 跳过请求级 memo（写路径后强制重算 / 测试） */
   bypassRequestCache?: boolean
 }
@@ -253,14 +245,14 @@ export class EffectiveRoleLoaderService implements OnModuleInit, OnModuleDestroy
   }
 
   /**
-   * 读取用户 + 绑定角色上下文（按 junction 顺序规范化 + realm 过滤）。
+   * 读取用户 + 绑定角色上下文（按 junction 顺序规范化）。
    * 这是「有效角色 / 绑定角色」两套判定的统一取数面。
    */
   async loadUserRoleContext(
     userId: string,
     options: IWalnutAdminUserRoleLoadOptions = {},
   ): Promise<IWalnutAdminUserRoleContext> {
-    const key = `effective-role:${userId}:context:${emCacheSegment(options.em)}:${options.requestedRealm ?? ''}`
+    const key = `effective-role:${userId}:context:${emCacheSegment(options.em)}`
     return this.withRequestMemo(key, options.bypassRequestCache, async () => {
       const user = await this.loadUser(userId, options)
       const boundRoleIds = await this.loadBoundRoleIds(userId, options)
@@ -269,26 +261,16 @@ export class EffectiveRoleLoaderService implements OnModuleInit, OnModuleDestroy
           ? await this.roleRepoService.findByIds(boundRoleIds, options.em)
           : []
 
-      const realm: IWalnutAdminRealm = user?.realm ?? options.requestedRealm ?? 'admin'
-      const realmMismatch =
-        options.requestedRealm !== undefined &&
-        user !== null &&
-        (user.realm ?? 'admin') !== options.requestedRealm
-
       const roleById = new Map(boundRoles.map((role) => [role.id, role]))
       const orderedBoundRoles = boundRoleIds
         .map((roleId) => roleById.get(roleId))
         .filter((role): role is SysRoleEntity => role !== undefined)
-      const realmRoles = orderedBoundRoles.filter((role) => (role.realm ?? 'admin') === realm)
-      const enabledRoles = realmRoles.filter((role) => role.status === true)
+      const enabledRoles = orderedBoundRoles.filter((role) => role.status === true)
 
       return {
         user,
         boundRoleIds,
         boundRoles,
-        realm,
-        realmMismatch,
-        realmRoles,
         enabledRoles,
       }
     })
@@ -342,7 +324,7 @@ export class EffectiveRoleLoaderService implements OnModuleInit, OnModuleDestroy
 
   /**
    * 对已加载上下文应用 effectiveRoleMode 收窄（纯选择，不查库）。
-   * 调用方（authorization provider）已处理 realm mismatch / 空角色快照语义时使用。
+   * 调用方（authorization provider）已处理空角色快照语义时使用。
    */
   resolveSelectionFromContext(
     context: IWalnutAdminUserRoleContext,
@@ -354,7 +336,6 @@ export class EffectiveRoleLoaderService implements OnModuleInit, OnModuleDestroy
         : {
             roleMode: context.user.roleMode,
             currentRole: context.user.currentRole ?? null,
-            realm: context.user.realm ?? 'admin',
           }
 
     return resolveWalnutEffectiveRoles({
@@ -374,7 +355,7 @@ export class EffectiveRoleLoaderService implements OnModuleInit, OnModuleDestroy
     userId: string,
     options: IWalnutAdminEffectiveRoleResolveOptions = {},
   ): Promise<IWalnutAdminEffectiveRoleResolution | null> {
-    const key = `effective-role:${userId}:resolve:${emCacheSegment(options.em)}:${options.requestedRealm ?? ''}:${options.effectiveRoleModeOverride ?? ''}:${options.requireEnabledUser === true ? 'strict' : 'lenient'}:${options.roleModeFallback ?? ''}`
+    const key = `effective-role:${userId}:resolve:${emCacheSegment(options.em)}:${options.effectiveRoleModeOverride ?? ''}:${options.requireEnabledUser === true ? 'strict' : 'lenient'}:${options.roleModeFallback ?? ''}`
     return this.withRequestMemo(key, options.bypassRequestCache, async () => {
       const context = await this.loadUserRoleContext(userId, options)
 

@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
 import { WalnutAdminConstAppTokenKey } from '@walnut-server/const/app/token'
 import { nanoid } from 'nanoid'
+import { WALNUT_ADMIN_AT_ROLE_FLAGS } from './access-token-payload.types'
 import { JwtKeyRingService } from './key-ring.service'
 
 // implements 是端口绑定的编译期守护（对齐 AppErrorService 的先例）：两个 TTL getter
@@ -43,8 +44,8 @@ export class AppTokenService implements IWalnutAdminTokenTtl {
 
   /**
    * @description generate simple jwt refresh token with jti sign
-   * 179346（去重）：RT JWT 只签 `{ jti, sid }`。端类型 / 账号域以 RT 行的 `client_type` / `realm` 为权威，payload 里再写一份没有消费点、还会与行漂移。
-   * 旧 RT（带 realm/ct 的多 claim）仍可验签 —— 校验方只取 sid/jti。
+   * 179346（去重）：RT JWT 只签 `{ jti, sid }`。端类型以 RT 行的 `client_type` 为权威，payload 里再写一份没有消费点、还会与行漂移。
+   * 旧 RT（带 ct 的多 claim）仍可验签 —— 校验方只取 sid/jti。
    * 2A：header 带当前 RT ring 的 `kid`；previous key 保留期内旧 RT 仍可按 kid 验签。
    */
   async generateJwtRefreshToken(jti: string, sid: string) {
@@ -92,7 +93,7 @@ export class AppTokenService implements IWalnutAdminTokenTtl {
     user: IWalnutAdminAccessTokenPayloadInput,
     { isTrusted, clientType }: { isTrusted: boolean; clientType?: IWalnutAdminClientType },
   ): Promise<IWalnutAdminAccessTokenPayload> {
-    const { id, roles_list, userName, currentRole, roleMode, mfaSetup, realm } = user
+    const { id, roles_list, userName, currentRole, roleMode, mfaSetup } = user
 
     const userId = id
 
@@ -101,7 +102,10 @@ export class AppTokenService implements IWalnutAdminTokenTtl {
     // `@HasRole(DEVELOPER)` 命中一个已停用的 developer 成员。
     const activeRoles = roles_list?.filter((i) => i.status !== false)
 
-    return {
+    const requiresMfa = activeRoles?.some((role) => role.requireMfa === true) === true
+    const hasSuper = activeRoles?.some((role) => role.isSuper === true) === true
+
+    const payload: IWalnutAdminAccessTokenPayload = {
       userId,
       // 实体列可空（user_name nullable），token 契约要 string —— Mongo 版运行时同样可能
       // 带 null，这里只做类型收窄不改行为
@@ -112,12 +116,20 @@ export class AppTokenService implements IWalnutAdminTokenTtl {
       roleMode,
       // 无当前角色 / junction 里查不到时按空串（AT 契约是 string；语义同「无当前角色」）
       currentRoleName: activeRoles?.find((i) => i.id === currentRole)?.roleName ?? '',
-      // /：账号域始终取用户实体（权威），端类型由签发点传入
-      realm: realm ?? 'admin',
+      // 端类型由签发点传入；isSuper 只是客户端导航提示（服务端授权仍按实时 flags）
       ...(clientType !== undefined ? { ct: clientType } : {}),
+      isSuper: hasSuper,
       mfaSetup,
       mfaVerified: isTrusted,
     }
+
+    Object.defineProperty(payload, WALNUT_ADMIN_AT_ROLE_FLAGS, {
+      value: { requiresMfa, hasSuper },
+      enumerable: true,
+      configurable: true,
+    })
+
+    return payload
   }
 
   /**

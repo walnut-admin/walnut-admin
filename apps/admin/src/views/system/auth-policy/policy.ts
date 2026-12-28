@@ -4,7 +4,6 @@ import type {
   IWalnutAdminClientPolicySource,
   IWalnutAdminClientType,
   IWalnutAdminLoginChannel,
-  IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { PolicyTranslator } from './messages'
 import type {
@@ -24,7 +23,6 @@ import {
   ClientTypeList,
   isValidAllowedLoginChannels,
   LoginChannel,
-  RealmList,
   WalnutAdminConstAppResponseCode,
 } from '@walnut/contract'
 import { defaultPolicyTranslator } from './messages'
@@ -459,37 +457,29 @@ export function resolvePolicyAccess(input: PolicyAccessInput): PolicyAccessState
   }
 }
 
-/** 列表稳定排序：先 realm（RealmList 顺序），再 clientType（ClientTypeList 顺序） */
+/** 列表稳定排序：按 clientType（ClientTypeList 顺序） */
 export function sortPolicyRows(rows: readonly AuthClientPolicyView[]): AuthClientPolicyView[] {
-  return [...rows].sort((a, b) => {
-    const realmDiff = RealmList.indexOf(a.realm) - RealmList.indexOf(b.realm)
-    if (realmDiff !== 0) return realmDiff
-
-    return ClientTypeList.indexOf(a.clientType) - ClientTypeList.indexOf(b.clientType)
-  })
+  return [...rows].sort(
+    (a, b) => ClientTypeList.indexOf(a.clientType) - ClientTypeList.indexOf(b.clientType),
+  )
 }
 
 export function findPolicyInList(
   rows: readonly AuthClientPolicyView[],
-  realm: IWalnutAdminRealm,
   clientType: IWalnutAdminClientType,
 ): AuthClientPolicyView | undefined {
-  return rows.find((row) => row.realm === realm && row.clientType === clientType)
+  return rows.find((row) => row.clientType === clientType)
 }
 
-/** 本地合并 mutation 响应：同 (realm, clientType) 替换，否则追加，并保持稳定排序 */
+/** 本地合并 mutation 响应：同 clientType 替换，否则追加，并保持稳定排序 */
 export function upsertPolicyInList(
   rows: readonly AuthClientPolicyView[],
   updated: AuthClientPolicyView,
 ): AuthClientPolicyView[] {
-  const exists = rows.some(
-    (row) => row.realm === updated.realm && row.clientType === updated.clientType,
-  )
+  const exists = rows.some((row) => row.clientType === updated.clientType)
 
   const next = exists
-    ? rows.map((row) =>
-        row.realm === updated.realm && row.clientType === updated.clientType ? updated : row,
-      )
+    ? rows.map((row) => (row.clientType === updated.clientType ? updated : row))
     : [...rows, updated]
 
   return sortPolicyRows(next)
@@ -547,8 +537,6 @@ export function sourceTagType(source: IWalnutAdminClientPolicySource): PolicyTag
   switch (source) {
     case ClientPolicySource.ROW:
       return 'info'
-    case ClientPolicySource.REALM_FLOOR:
-      return 'warning'
     case ClientPolicySource.ENV:
       return 'warning'
     case ClientPolicySource.INVALID:

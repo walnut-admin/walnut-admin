@@ -29,7 +29,8 @@ import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 
 import {
-  RequireRealm,
+  AuthenticatedOnly,
+  RequireAccess,
   WalnutAdminDecoratorDecryptRequest,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorHasPermission,
@@ -50,7 +51,6 @@ import {
 import { WalnutAdminPipeUuid } from '@walnut-server/pipes'
 import { DataScopeService } from '@walnut-server/system'
 import {
-  Realm,
   SystemEndpointRoutes,
   SystemPermissions,
   WalnutAdminConstSecurityLevel,
@@ -66,7 +66,6 @@ const ADMIN_SENSITIVE_TARGET_OPTIONS = {
 
 @Controller(SystemEndpointRoutes.USER_LOCK)
 @ApiTags('system/user/lock')
-@RequireRealm(Realm.ADMIN)
 export class SysUserLockController {
   constructor(
     private readonly lockService: SysUserLockService,
@@ -78,12 +77,11 @@ export class SysUserLockController {
   @Get('read')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardLockFree()
-  // OpenAPI codegen 二期：原 `primitive: 'boolean'` 与真实返回（对象）
-  // 不符，admin 的锁屏状态类型无法从生成类型推导 —— 装饰器改为真实 DTO（wire 零变化）
   @ApiWalnutOkResponse({
     description: 'Get current user lock status',
     DTO: SysUserLockPreferenceDTO,
   })
+  @AuthenticatedOnly()
   async get(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -105,6 +103,7 @@ export class SysUserLockController {
     description: 'Update current user lock preference',
     primitive: 'boolean',
   })
+  @AuthenticatedOnly()
   @WalnutAdminDecoratorDecryptRequest(['lockPwdHash'] as const, { strict: true })
   @WalnutAdminGuardRequireSensitive({
     level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
@@ -132,6 +131,7 @@ export class SysUserLockController {
     description: 'Lock current user account',
     primitive: 'boolean',
   })
+  @AuthenticatedOnly()
   async lock(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -150,6 +150,7 @@ export class SysUserLockController {
     description: 'Unlock current user account',
     primitive: 'boolean',
   })
+  @AuthenticatedOnly()
   @WalnutAdminDecoratorDecryptRequest(['lockPwdHash'] as const, { strict: true })
   async unlock(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -176,6 +177,7 @@ export class SysUserLockController {
       'Start login-password verification for unlocking (OPAQUE step 1/2, no token issued)',
     primitive: 'string',
   })
+  @AuthenticatedOnly()
   async verifyStart(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -208,6 +210,7 @@ export class SysUserLockController {
     description: 'Finish login-password verification and unlock in place (no token issued)',
     primitive: 'boolean',
   })
+  @AuthenticatedOnly()
   async verifyFinish(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -278,6 +281,7 @@ export class SysUserLockController {
     action: WalnutAdminConstDecoratorLogOperateAction.UPDATE,
     operateType: WalnutAdminConstDecoratorLogOperateType.USER_LOCK_RESET,
   })
+  @RequireAccess()
   @WalnutAdminGuardRequireSensitiveForTarget(ADMIN_SENSITIVE_TARGET_OPTIONS)
   async resetUserLock(
     @WalnutAdminDecoratorUser() actor: IWalnutAdminAccessTokenPayload,

@@ -43,7 +43,7 @@ owner: testing
 
 ## mobile：统一从 `src/test-support.ts` 取 helper
 
-- 现有 helper：`makeJwt` / `accessTokenFor` / `makeAccessToken`（会话 AT；缺省 app realm + 1h）、`createFakeClient`（全量方法 `vi.fn`）、`createFlushStore`（`withSession` / `withDevice` 开关）、`flushPromises`、`waitFor`、`createRecordingFetch` / `headerOf` / `bodyOf` / `jsonResponse` / `createTestStore` / `authSuccess`。
+- 现有 helper：`makeJwt` / `accessTokenFor` / `makeAccessToken`（会话 AT，缺省 1h）、`createFakeClient`（全量方法 `vi.fn`）、`createFlushStore`（`withSession` / `withDevice` 开关）、`flushPromises`、`waitFor`、`createRecordingFetch` / `headerOf` / `bodyOf` / `jsonResponse` / `createTestStore` / `authSuccess`。
 - 新测试**不要**再在 spec 里定义同名的 `makeAccessToken` / `fakeClient` / `createFlushStore` / `flushPromises` / `waitFor`；需要新能力先扩展 `src/test-support.ts` 并补自身测试。
 - `test-support.ts` 只给测试 import；生产 `src/**` 不得依赖它。涉及 `vi.mock` / import 顺序时，记住 vitest 会把 `vi.mock` 提升到 import 之上，不要在 helper 里做模块级副作用。
 - 跑 `pnpm --filter @walnut/mobile-app test`、`types:check`、`lint`。组件用例放 jsdom，逻辑用例保持 node 环境。

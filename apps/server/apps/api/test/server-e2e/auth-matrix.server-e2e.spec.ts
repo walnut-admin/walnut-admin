@@ -127,7 +127,7 @@ describe('auth 授权矩阵（真实子进程 + 真实 HTTP）', () => {
     }
   })
 
-  it('真实登录后 AT claims 与 fixture 预期一致（userId / realm / ct / roleNames / mfa）', () => {
+  it('真实登录后 AT claims 与 fixture 预期一致（userId / ct / roleNames / mfa）', () => {
     const rows: Array<[string, MatrixUser]> = [
       ['root', users.root],
       ['admin', users.admin],
@@ -142,7 +142,6 @@ describe('auth 授权矩阵（真实子进程 + 真实 HTTP）', () => {
       // JWT 没有 `sub` claim：主体（subject）在 `userId`，与契约逐字一致
       expect(payload.userId, `${label} AT userId`).toBe(user.userId)
       expect(payload.userName, `${label} AT userName`).toBe(user.userName)
-      expect(payload.realm, `${label} AT realm`).toBe('admin')
       expect(payload.ct, `${label} AT ct`).toBe('admin-web')
       // COMBINE + 单 junction：AT 快照角色恰为该 fixture 的角色
       expect(payload.roleNames, `${label} AT roleNames`).toEqual([user.roleName])
@@ -249,7 +248,7 @@ describe('auth 授权矩阵（真实子进程 + 真实 HTTP）', () => {
     // 无写入策略权限仍必须被拒（admin 对策略面只读）
     expectCode(
       'admin PATCH /system/auth/policy',
-      await probe('admin', users.admin.client, 'PATCH', '/system/auth/policy/admin/admin-web', {
+      await probe('admin', users.admin.client, 'PATCH', '/system/auth/policy/admin-web', {
         maxSessions: 5,
         reason: 'matrix admin must not update policy',
       }),

@@ -7,7 +7,7 @@
 > **2026-12-19 Round4 状态**：**admin（`./axios`）、mobile-app（`./fetch`）、miniapp（`createBusinessRuntime` + axios 胶水）三端已默认接入**；
 > **Round7**：admin / miniapp 旧拦截器与 `USE_LEGACY_INTERCEPTORS` 回滚窗口已**删除**，本包是唯一管线。`@walnut/auth-sdk` 已落地并实现 `SessionPort`
 > （admin / miniapp / mobile adapter 注入），本包**不 import `@walnut/auth-sdk`**；**C2 收敛（2026-12-20）**：响应签纯协议（kResp / kRespDevice / resp-v3 raw / envelope / HMAC 比对）收归 `@walnut/sign-sdk/response`；`src/response-sign.ts` 是 request 内**唯一**可 import `@walnut/sign-sdk` 的文件，且只允许 `/response` 子路径（旧的「仅 response-sign 可 import 5 个 crypto 原语」例外已删除；本包不直接依赖 `@walnut/crypto-sdk`）；不 import 签名编排 / session / transport / 状态（边界测试守护）。`40122` 已裁决为 capability 保留会话，同端新设备默认 `replace`。
-> **响应签 v3-only**：runtime 恒发 `X-Response-Sign-Version: 3` 与 `X-Nonce`；验签只接受 `v3.<e-kid>.<64hex>`（`resp-v3` + METHOD + 归一化 path + nonce + status + body hash），v2 信封 / v2 raw 已删除；**没有**客户端响应签模式 / accept / `mode` 参数。共享白名单 + v3 会话请求缺头 / 验签失败 → 40099 `response-signature`（不 refresh / 不重签 / 不清态 / 不重试）；匿名 / sign-free 设备层与错误壳是可选层（带头必验、验不过 fail-closed；缺头走原流程）。
+> **响应签 v3-only**：runtime 恒发 `X-Response-Sign-Version: 3` 与 `X-Nonce`；验签只接受 `v3.<e-kid>.<64hex>`（`resp-v3` + METHOD + 归一化 path + nonce + status + body hash），v2 信封 / v2 raw 已删除；**没有**客户端响应签模式 / accept / `mode` 参数、也没有路径白名单。已签名 v3 会话请求的成功壳全路径缺头 / 验签失败 → 40099 `response-signature`（不 refresh / 不重签 / 不清态 / 不重试）；设备层 `kRespDevice` 与错误壳是带签必验层（缺头走原流程；无签名材料是协议客观例外）。配置响应验签的请求同时禁用 `_cache` 与 `_throttle` 复用，避免缓存响应绕过本次验签。
 > **Round7 功能**：`responseSign` 端口（响应验签 fail-closed `40099 / response-signature`）、`wireBody` 归一、`X-Sign-Ticket` 重放编排；miniapp / mobile 的 `POST /security/sign/reset` 端点策略 `{sign:'none', signRetry:'none', stepUpRetry:'none'}`（mobile 另 `notify:'none'`；reset 40119 无 `challengeId`，不进通用 step-up）。
 > 决策见 [ADR 0052](../../../apps/docs/src/zh-CN/content/adr/0052-client-business-request-layer-and-business-group.md) / [ADR 0053](../../../apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
 >
@@ -235,7 +235,7 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
   `src/http/errors.ts` 把 `BusinessRequestError` 出口归一为既有 `FetchHttpError`（仍是子类，保留 `kind/meta/...`）。
 - 保留：fetch 传输（无 cookie jar、JSON、`credentials: 'omit'`）、CAP token / 求解单飞、native signKey / 三头
   `X-Sign v1` + `X-Nonce` + `X-Timestamp`、RT 只走 body（仅 MFA verify 三端点 `x-refresh-token`）、secure storage
-  flush、MFA step-up 标记、session restore、realm 端点准入；wire 不变（unsigned 端点仍不带 `X-Sign`，
+  flush、MFA step-up 标记、session restore、端点准入；wire 不变（unsigned 端点仍不带 `X-Sign`，
   `Authorization` 规则沿用旧行为）。
 - **默认启用，无 legacy 开关**：回滚 = `git revert` 本次移动端接入提交（新增 `./fetch` 为 additive；无 DB / 契约 /
   服务端 / wire 变更）。接入深度 / 行为对照 / 未接点见报告

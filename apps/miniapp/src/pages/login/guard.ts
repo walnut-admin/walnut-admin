@@ -99,7 +99,7 @@ function shouldSkipAccessRedirect(fromRoute: string, toRoute: string, now: numbe
  * 页面级访问守卫（W-01）：隐藏 tab 仍可被 `switchTab` / 深链打开，菜单隐藏页也可被
  * `navigateTo` 直达；这里按当前导航投影复核路由并回落默认首页。投影尚未加载时不拦截，
  * 避免启动竞态误跳转；安全仍由服务端鉴权保证。root 身份取自当前 AT payload
- * （`isCurrentSessionRoot`，与 `projectMenu` 同一套 `isWalnutAdminRootActor` 语义）。
+ * （`isCurrentSessionRoot`，取自服务端签发的 `isSuper` 角色属性）。
  */
 function guardNavigationAccess(route: string, options: GuardNavigationAccessOptions = {}): boolean {
   if (!route || isLoginRoute(route)) return true

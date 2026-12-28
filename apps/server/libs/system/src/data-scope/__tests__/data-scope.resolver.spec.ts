@@ -19,7 +19,7 @@ import {
  *
  * 覆盖 apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md §1.1 的六档语义与
  * apps/docs/src/zh-CN/content/plans/data-scope-design.md §4 设计要点 7 的 multi-role 语义：
- * COMBINE 部门并集 / SWITCH 仅 currentRole / root 恒 ALL / 无角色默认拒绝 /
+ * COMBINE 部门并集 / SWITCH 仅 currentRole / isSuper 恒 ALL / 只读角色 SELF / 无角色默认拒绝 /
  * 非法档位默认拒绝 / 停用角色不参与 / dept NULL 默认拒绝 / CUSTOM 部门清单。
  */
 
@@ -36,8 +36,9 @@ function role(
   roleName: string,
   dataScope: number,
   status = true,
+  flags: { isSuper?: boolean; isReadOnly?: boolean } = {},
 ): IWalnutAdminDataScopeRoleSnapshot {
-  return { id, roleName, dataScope, status }
+  return { id, roleName, dataScope, status, ...flags }
 }
 
 function input(
@@ -58,16 +59,22 @@ function input(
   }
 }
 
-describe('resolveSingleRoleDataScope（单角色：契约角色优先于 data_scope 列）', () => {
-  it('root → ALL（无论列值）', () => {
-    expect(resolveSingleRoleDataScope(role('r1', 'root', WalnutAdminConstDataScope.SELF))).toEqual({
+describe('resolveSingleRoleDataScope（单角色：显式角色属性优先于 data_scope 列）', () => {
+  it('isSuper → ALL（无论列值）', () => {
+    expect(
+      resolveSingleRoleDataScope(
+        role('r1', 'root', WalnutAdminConstDataScope.SELF, true, { isSuper: true }),
+      ),
+    ).toEqual({
       mode: WalnutAdminConstDataScopeMode.ALL,
     })
   })
 
-  it('visitor → SELF（guard 对 visitor 放行所有 list/read，必须防止默认 ALL 变成全量读）', () => {
+  it('isReadOnly → SELF（只读角色固定按 SELF，防止 data_scope 默认 ALL 变成全量读）', () => {
     expect(
-      resolveSingleRoleDataScope(role('r2', 'visitor', WalnutAdminConstDataScope.ALL)),
+      resolveSingleRoleDataScope(
+        role('r2', 'visitor', WalnutAdminConstDataScope.ALL, true, { isReadOnly: true }),
+      ),
     ).toEqual({ mode: WalnutAdminConstDataScopeMode.SELF })
   })
 
@@ -185,7 +192,7 @@ describe('resolveWalnutDataScopeDescriptor（多角色语义）', () => {
         roleMode: WalnutAdminConstRoleMode.COMBINE,
         roles: [
           role('r1', 'admin', WalnutAdminConstDataScope.SELF),
-          role('r2', 'root', WalnutAdminConstDataScope.SELF),
+          role('r2', 'root', WalnutAdminConstDataScope.SELF, true, { isSuper: true }),
         ],
         currentRoleId: 'r1',
       }),
@@ -373,7 +380,7 @@ describe('resolveWalnutDataScopeDescriptor（多角色语义）', () => {
         roleMode: WalnutAdminConstRoleMode.SWITCH,
         roles: [
           role('r1', 'a', WalnutAdminConstDataScope.SELF),
-          role('r2', 'root', WalnutAdminConstDataScope.SELF),
+          role('r2', 'root', WalnutAdminConstDataScope.SELF, true, { isSuper: true }),
         ],
         currentRoleId: 'r2',
       }),

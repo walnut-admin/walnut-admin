@@ -146,11 +146,10 @@ describe('Round7：一次性 step-up ticket 绑定 / 原子消费 / 重放 / 过
     // 本 spec 临时改为 allow，afterAll reset 回基线；不影响其它 spec（fileParallelism=false）。
     policyFixture = await createAuthPolicyFixture({
       pg: api.pgDataSource,
-      invalidate: (realm, clientType) =>
-        app.get(AuthClientPolicyService).invalidate(realm, clientType),
+      invalidate: (clientType) => app.get(AuthClientPolicyService).invalidate(clientType),
     })
 
-    await policyFixture.setColumns('admin', 'admin-web', { on_new_login: 'allow' })
+    await policyFixture.setColumns('admin-web', { on_new_login: 'allow' })
     fixtureA = await registerRootUserFixture(app, api.pgDataSource, `ticket-a-${seed8}`, {
       seedSecurityEmail: false,
     })

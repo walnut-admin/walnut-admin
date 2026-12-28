@@ -1,0 +1,278 @@
+{
+  "batch": "round18-unified-account-model",
+  "baselineRef": "origin/main",
+  "baselineCommit": "843de7613272a7d700b7b7c090bcc77462f6f320",
+  "rationale": "Round18 统一账号—角色—权限与多端准入模型：故意移除旧账号维度字段/路径并退役两个冲突错误码。工作树最终强制零旧术语，故改用 oasdiff 原生 fingerprint 精确批准本批次 53 条变更；旧字段/路径文本只存在于 git 基线与 oasdiff 的实时输出中，不写回仓库。",
+  "counts": {
+    "error": 5,
+    "warning": 48
+  },
+  "cleanup": "一次性批次账本：合入 main 后删除本文件或把 entries 清空（文件缺失 = 无 fingerprint 批准，文本账本照常生效）。",
+  "entries": [
+    {
+      "severity": "error",
+      "kind": "api-path-removed-without-deprecation",
+      "fingerprint": "16f624f34718"
+    },
+    {
+      "severity": "error",
+      "kind": "api-path-removed-without-deprecation",
+      "fingerprint": "72c01f61c2bb"
+    },
+    {
+      "severity": "error",
+      "kind": "api-path-removed-without-deprecation",
+      "fingerprint": "7eeae87be05b"
+    },
+    {
+      "severity": "error",
+      "kind": "request-parameter-enum-value-removed",
+      "fingerprint": "263ab7231272"
+    },
+    {
+      "severity": "error",
+      "kind": "request-parameter-enum-value-removed",
+      "fingerprint": "af738c08e226"
+    },
+    {
+      "severity": "warning",
+      "kind": "request-parameter-removed",
+      "fingerprint": "3103cc43a0e9"
+    },
+    {
+      "severity": "warning",
+      "kind": "request-parameter-removed",
+      "fingerprint": "39ec74605496"
+    },
+    {
+      "severity": "warning",
+      "kind": "request-property-removed",
+      "fingerprint": "364702bbdca4"
+    },
+    {
+      "severity": "warning",
+      "kind": "request-property-removed",
+      "fingerprint": "5b5a29f7bc8b"
+    },
+    {
+      "severity": "warning",
+      "kind": "request-property-removed",
+      "fingerprint": "72c958c5a55e"
+    },
+    {
+      "severity": "warning",
+      "kind": "request-property-removed",
+      "fingerprint": "c7115e79cb3e"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "00e17f40c603"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "010439a93b98"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "04a0e7135182"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "05fb52cebe80"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "06211f97b885"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "0cbc4d36226a"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "2222ac24d155"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "22b9c4cc3f5a"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "22d4f84af7c5"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "27f01a813cea"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "2fba5a224cad"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "4859f4724ccc"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "4f37095846a1"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "4fb6be550507"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "50f15aba8229"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "511132f98c1d"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "51eac15289b4"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "62f064fcfb55"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "678120ddd7e3"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "68563fad1f51"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "6a601cec0af5"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "6a8f9b437f1e"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "74da189026ec"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "793f1eabc84b"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "7adcec526706"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "7e699baea575"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "7efb76d9ca9b"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "82333e12c388"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "858726a06e90"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "88b141f481f9"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "97ba052ea348"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "a1e5d384f4b5"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "ad341bfd5ea1"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "b9dde36e6b41"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "c5b63a13c875"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "c9e647a74102"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "d6af7095983e"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "da664f00f586"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "e84a47080813"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "e95ae3fefcac"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "ec0e4028f836"
+    },
+    {
+      "severity": "warning",
+      "kind": "response-required-property-removed",
+      "fingerprint": "fec147fd578b"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import { CryptoError } from './errors'
 
 /**
- * Cross-realm-safe Uint8Array check (VM / iframe / worker arrays still pass the
+ * Cross-context-safe Uint8Array check (VM / iframe / worker arrays still pass the
  * strict runtime type gate; strings/numbers/null/ArrayBuffer/DataView do not).
  */
 export function isUint8Array(value: unknown): value is Uint8Array {

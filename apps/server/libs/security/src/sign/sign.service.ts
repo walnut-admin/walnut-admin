@@ -1,5 +1,5 @@
 import type { WalnutLockService } from '@walnut-server/lock'
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { IWalnutAdminConstVerifyMethod } from '../sensitive/sensitive.const'
 import type { IParsedPreAuthKeyMaterial, ISignPreAuthKeyRecord } from './preauth-key'
 import type { ISignInitialChallengeRecord } from './sign-pop'
@@ -76,7 +76,6 @@ export interface ISignResetActor {
   userId: string
   sessionId: string
   deviceId: string
-  realm?: IWalnutAdminRealm
   clientType?: IWalnutAdminClientType
   /** JWT payload 的 MFA 状态；MFA-pending（第一因子后）的新登录会话不能当作 fresh-login 证明。 */
   mfaVerified?: boolean
@@ -600,7 +599,6 @@ export class SecuritySignService {
       outcome,
       userId: actor.userId,
       actorId: actor.userId,
-      realm: actor.realm ?? null,
       clientType: actor.clientType ?? null,
       deviceId: actor.deviceId,
       sessionId: actor.sessionId,

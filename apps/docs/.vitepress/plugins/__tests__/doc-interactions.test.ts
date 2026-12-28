@@ -2,7 +2,7 @@ import type { DocInteractionsOptions } from '../doc-interactions.ts'
 /**
  * doc-interactions 纯函数 / 插件 / 数据一致性测试（零测试框架依赖，Node 24 原生运行）：
  *   node --test apps/docs/.vitepress/plugins/__tests__/doc-interactions.test.ts
- * 覆盖：90 码 catalog & 流程映射、headers/terms 查询、ADR 实时映射与静态兜底、
+ * 覆盖：全量错误码 catalog & 流程映射、headers/terms 查询、ADR 实时映射与静态兜底、
  * 稳定内容范围、markdown-it 规则（错误码 / 头 / 术语 / ADR / 跳过规则）、所有数据链接存在性。
  */
 /* eslint-disable test/no-import-node-test -- docs 包不装 vitest；纯函数测试用 Node 24 原生 `node --test` 运行 */
@@ -53,13 +53,13 @@ function assertDocLink(href: string, context: string): void {
   }
 }
 
-test('error catalog: 90 codes, unique, complete metadata', () => {
-  assert.equal(ERROR_CODES.length, 90)
+test('error catalog: 88 codes, unique, complete metadata', () => {
+  assert.equal(ERROR_CODES.length, 88)
   const codes = ERROR_CODES.map((entry) => entry.code)
-  assert.equal(new Set(codes).size, 90)
+  assert.equal(new Set(codes).size, 88)
   assert.ok(codes.includes('20000'))
   assert.ok(codes.includes('40102'))
-  assert.equal(codes.filter((code) => code !== '20000').length, 89)
+  assert.equal(codes.filter((code) => code !== '20000').length, 87)
   const evidence = new Set(['production', 'drill-only', 'reserved', 'deprecated'])
   for (const entry of ERROR_CODES) {
     assert.match(entry.code, /^\d{5}$/)
@@ -83,6 +83,8 @@ test('error catalog: 90 codes, unique, complete metadata', () => {
   assert.equal(getErrorCode('40129')?.evidence, 'reserved')
   assert.equal(getErrorCode('40666')?.locked, true)
   assert.equal(isKnownErrorCode('40102'), true)
+  assert.equal(isKnownErrorCode('40136'), false)
+  assert.equal(isKnownErrorCode('40137'), false)
 })
 
 test('error catalog: unknown / non-error five-digit tokens degrade', () => {
@@ -208,7 +210,6 @@ test('terms: required vocabulary, auto list, unique aliases, links exist', () =>
   assert.ok(
     auto.some((entry) => entry.id === 'device-identity' && entry.aliases.includes('设备身份')),
   )
-  assert.equal(getTerm('realm')?.auto, false)
   assert.equal(getTerm('ticket')?.auto, false)
   assert.equal(getTerm('nope'), undefined)
   const aliases = getAutoTermAliases().map((row) => row.alias)
@@ -265,10 +266,20 @@ test('static ADR fallback matches disk map (href uses same slugs)', () => {
   assert.equal(getAdrHref('9999'), undefined)
 })
 
-test('stable content scope: 8 stable dirs auto-wrapped, 6 frozen/process dirs excluded', () => {
+test('stable content scope: 9 stable dirs auto-wrapped, 6 frozen/process dirs excluded', () => {
   assert.deepEqual(
     [...STABLE_CONTENT_DIRS],
-    ['backend', 'frontend', 'shared', 'flows', 'errors', 'testing', 'monorepo', 'start'],
+    [
+      'backend',
+      'frontend',
+      'shared',
+      'flows',
+      'errors',
+      'testing',
+      'monorepo',
+      'dependencies',
+      'start',
+    ],
   )
   assert.deepEqual(
     [...EXCLUDED_CONTENT_DIRS],

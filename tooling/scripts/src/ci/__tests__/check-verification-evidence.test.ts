@@ -126,7 +126,7 @@ function baseSidebar(): string {
 }
 
 function baseRegistry(extraKeys: string[] = []): string {
-  const keys = ['auth.realm-policy', 'app.auth.mfa', ...extraKeys]
+  const keys = ['auth.login-channel-policy', 'app.auth.mfa', ...extraKeys]
   return [
     "export const POLICY_CENTER_CATALOG_VERSION = '1.5.0'",
     '',
@@ -146,7 +146,7 @@ function basePolicyMatrix(overrides: Record<string, unknown> = {}): string {
     {
       catalogVersion: '1.5.0',
       descriptors: 2,
-      rows: [{ key: 'auth.realm-policy' }, { key: 'app.auth.mfa' }],
+      rows: [{ key: 'auth.login-channel-policy' }, { key: 'app.auth.mfa' }],
       ...overrides,
     },
     null,
@@ -342,7 +342,7 @@ describe('纯函数：错误码矩阵 / registry / 元数据 allowlist', () => {
       "export const POLICY_CENTER_CATALOG_VERSION = '1.5.0'",
       'export const POLICY_FAMILIES = Object.freeze([',
       '  {',
-      "    key: 'auth.realm-policy',",
+      "    key: 'auth.login-channel-policy',",
       '  },',
       '  {',
       "    key: 'app.auth.mfa',",
@@ -352,7 +352,7 @@ describe('纯函数：错误码矩阵 / registry / 元数据 allowlist', () => {
       "const unrelatedAfter = { key: 'not.a.family.either' }",
     ].join('\n')
     expect(parsePolicyRegistry(text)).toEqual({
-      keys: ['auth.realm-policy', 'app.auth.mfa'],
+      keys: ['auth.login-channel-policy', 'app.auth.mfa'],
       version: '1.5.0',
     })
   })

@@ -121,7 +121,7 @@ owner: monorepo
 
 - **给 `@walnut/ui` 补一个 root barrel**：Vue / CSS 副作用不可摇，还会让任意页面在 dev 下沿 barrel 请求全部组件；应继续 `@walnut/ui/components/...`。
 - **给 `@walnut/request` 加 root barrel**：它的语义就是按层拆开的子路径（`./axios`、`./refresh-policy` 等），没有聚合 API；root 只会把分层藏起来。
-- **把 `@walnut/api-types` 拆成按域子路径**：没有运行时收益，所有别名仍依赖同一份 `components` schema，只会增加生成物入口。
+- **把 `@walnut/api-types` 拆成按领域子路径**：没有运行时收益，所有别名仍依赖同一份 `components` schema，只会增加生成物入口。
 - **把 subpath-only 当安全措施**：`exports` 的 `./*` 仍可导入任意模块，且代码与调用方同处一个可信边界；安全靠鉴权 / 授权 / 校验 / 签名。
 - **入口写 `export *`**：隐藏公开面、与 knip 的「谁在用」分析打架、重名时静默丢导出；包入口一律具名 re-export。
 

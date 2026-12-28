@@ -80,13 +80,6 @@ describe('miniapp 业务层策略（@walnut/request core + 端覆盖）', () => 
         MINIAPP_CODE_OVERRIDES,
       ),
     ).toMatchObject({ class: 'service-unavailable', notify: 'auto' })
-    expect(
-      resolveCodePolicy(
-        Code.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
-        'miniapp',
-        MINIAPP_CODE_OVERRIDES,
-      ),
-    ).toMatchObject({ action: 'business', notify: 'auto' })
     // 40100 三端对齐：miniapp 也 override 成 business（canonical 仍是 terminal）。
     expect(resolveCodePolicy(Code.UNAUTHORIZED, 'miniapp', MINIAPP_CODE_OVERRIDES)).toMatchObject({
       class: 'business',

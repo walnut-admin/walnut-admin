@@ -1,7 +1,4 @@
-import {
-  WalnutAdminExceptionIdentityRealmConflict,
-  WalnutAdminExceptionSignupBanned,
-} from '@walnut-server/exceptions/business/auth'
+import { WalnutAdminExceptionSignupBanned } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AuthPolicyService } from '../../admission/auth-policy.service'
@@ -13,8 +10,7 @@ import { AuthGoogleService } from '../google.service'
  * 判定口径（与 google.service Step 2 一一对应）：
  * - 已验证 + 启用 → 复用该用户并补 OAuth 绑定；
  * - 未验证 / 停用 → 拒绝（同邮箱不能建第二行 identity，也不允许 OAuth 复活停用行）；
- * - 只有「无同邮箱 identity」才进入注册开关 / 建号分支；
- * - realm 主判定（OAuth 通道只服务 admin）先于邮箱复用 / 补绑，拒绝时不产生绑定副作用。
+ * - 只有「无同邮箱 identity」才进入注册开关 / 建号分支。
  */
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
@@ -61,7 +57,6 @@ function createService(
   options: {
     identity?: IIdentityRow | null
     newUserSignup?: number
-    userRealm?: string
     commitError?: Error
   } = {},
 ) {
@@ -73,7 +68,6 @@ function createService(
       id: USER_ID,
       userName: 'spec-user',
       status: true,
-      realm: options.userRealm ?? 'admin',
     })),
   }
   const identityRepo = {
@@ -214,50 +208,6 @@ describe('google service：同邮箱复用必须 verified + status', () => {
     expect(
       mocks.userShared.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser,
     ).not.toHaveBeenCalled()
-  })
-})
-
-describe('google service：realm 判定先于邮箱复用 / 补绑', () => {
-  it('app 账号的同邮箱 identity → 40137，且不补写 OAuth 绑定', async () => {
-    const mocks = createService({
-      identity: { userId: USER_ID, verified: true, status: true },
-      userRealm: 'app',
-    })
-    const assertSpy = vi.spyOn(mocks.authPolicyService, 'assertLoginEntryAllowed')
-
-    await expect(
-      mocks.service.validateGoogle(GOOGLE_SUB, EMAIL, 'zh_CN', DEVICE_ID),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionIdentityRealmConflict)
-
-    expect(assertSpy).toHaveBeenCalledWith({
-      userRealm: 'app',
-      clientType: 'admin-web',
-      channel: 'oauth',
-      userId: USER_ID,
-    })
-    expect(mocks.oauthRepo.bindOAuthForUser).not.toHaveBeenCalled()
-    expect(mocks.userShared.getAccessTokenPayloadWhenUserExisted).not.toHaveBeenCalled()
-  })
-
-  it('app 账号已绑定 Google → 40137（不进入 payload 组装 / 会话签发）', async () => {
-    const mocks = createService({ userRealm: 'admin' })
-    mocks.oauthRepo.findByProviderAndProviderId.mockResolvedValueOnce({
-      userId: USER_ID,
-      provider: 'google-one-tap',
-      providerId: GOOGLE_SUB,
-    } as never)
-    mocks.userRepo.findUserByUserId.mockResolvedValueOnce({
-      id: USER_ID,
-      userName: 'spec-user',
-      status: true,
-      realm: 'app',
-    })
-
-    await expect(
-      mocks.service.validateGoogle(GOOGLE_SUB, EMAIL, 'zh_CN', DEVICE_ID),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionIdentityRealmConflict)
-
-    expect(mocks.userShared.getAccessTokenPayloadWhenUserExisted).not.toHaveBeenCalled()
   })
 })
 

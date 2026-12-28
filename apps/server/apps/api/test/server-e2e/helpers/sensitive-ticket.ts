@@ -31,7 +31,6 @@ export async function issueSensitiveTicketFromChallengeForServerE2E(
       userId: challenge.userId,
       deviceId: challenge.deviceId,
       sid: challenge.sid,
-      realm: challenge.realm,
       action: challenge.action,
       resourceHash: challenge.resourceHash,
       bodyHash: challenge.bodyHash,

@@ -65,7 +65,6 @@ CREATE TABLE sys_user (
   user_name text,
   nick_name text,
   status boolean NOT NULL DEFAULT true,
-  realm varchar(16) NOT NULL DEFAULT 'admin',
   role_mode varchar(16) NOT NULL DEFAULT 'switchable',
   current_role_id uuid,
   mfa_setup boolean NOT NULL DEFAULT false,
@@ -79,7 +78,10 @@ CREATE TABLE sys_role (
   description text,
   sort_order integer,
   status boolean NOT NULL DEFAULT true,
-  realm varchar(16) NOT NULL DEFAULT 'admin',
+  is_super boolean NOT NULL DEFAULT false,
+  is_read_only boolean NOT NULL DEFAULT false,
+  require_mfa boolean NOT NULL DEFAULT true,
+  is_protected boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -153,11 +155,30 @@ describe.skipIf(!ENABLED)('bootstrap auth (isolated PG)', () => {
     await admin?.end()
   })
 
-  async function insertRole(id: string, roleName: string, sortOrder: number): Promise<void> {
+  async function insertRole(
+    id: string,
+    roleName: string,
+    sortOrder: number,
+    flags: {
+      isSuper?: boolean
+      isReadOnly?: boolean
+      requireMfa?: boolean
+      isProtected?: boolean
+    } = {},
+  ): Promise<void> {
     await db.query(
-      `INSERT INTO sys_role (id, role_name, description, sort_order, status, realm)
-       VALUES ($1, $2, $3, $4, true, 'admin')`,
-      [id, roleName, roleName, sortOrder],
+      `INSERT INTO sys_role (id, role_name, description, sort_order, status, is_super, is_read_only, require_mfa, is_protected)
+       VALUES ($1, $2, $3, $4, true, $5, $6, $7, $8)`,
+      [
+        id,
+        roleName,
+        roleName,
+        sortOrder,
+        flags.isSuper ?? false,
+        flags.isReadOnly ?? false,
+        flags.requireMfa ?? true,
+        flags.isProtected ?? false,
+      ],
     )
   }
 
@@ -168,8 +189,8 @@ describe.skipIf(!ENABLED)('bootstrap auth (isolated PG)', () => {
     mfaSetup = false,
   ): Promise<void> {
     await db.query(
-      `INSERT INTO sys_user (id, user_name, nick_name, status, role_mode, current_role_id, mfa_setup, realm)
-       VALUES ($1, $2, $2, true, 'switchable', $3, $4, 'admin')`,
+      `INSERT INTO sys_user (id, user_name, nick_name, status, role_mode, current_role_id, mfa_setup)
+       VALUES ($1, $2, $2, true, 'switchable', $3, $4)`,
       [id, userName, currentRoleId, mfaSetup],
     )
   }
@@ -180,8 +201,8 @@ describe.skipIf(!ENABLED)('bootstrap auth (isolated PG)', () => {
 
   /** seed + demo 之后、尚未 bootstrap 的干净空库：内置角色齐、admin（mfa 已绑）与 visitor 在、无任何 identity */
   async function seedBaseline(options: { withAdmin?: boolean; withAdminRole?: boolean } = {}) {
-    await insertRole(SAFE_ROOT_ROLE_ID, 'root', -999)
-    await insertRole(SAFE_DEVELOPER_ROLE_ID, 'developer', -888)
+    await insertRole(SAFE_ROOT_ROLE_ID, 'root', -999, { isSuper: true, isProtected: true })
+    await insertRole(SAFE_DEVELOPER_ROLE_ID, 'developer', -888, { isProtected: true })
     if (options.withAdminRole !== false) await insertRole(SEED_ADMIN_ROLE_ID, 'admin', -1)
     await insertRole(VISITOR_ROLE_ID, 'visitor', 0)
     if (options.withAdmin !== false) {
@@ -258,7 +279,6 @@ describe.skipIf(!ENABLED)('bootstrap auth (isolated PG)', () => {
     expect(rootUser).toMatchObject({
       id: SAFE_ROOT_USER_ID,
       status: true,
-      realm: 'admin',
       roleMode: 'switchable',
       currentRoleId: SAFE_ROOT_ROLE_ID,
     })

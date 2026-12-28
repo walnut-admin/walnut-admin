@@ -10,7 +10,7 @@ import { SysDeletedService } from '../deleted.service'
  * R2 批次 B3：回收站管理端操作的 service 层数据权限门。
  * 规则（与计划 §5.3 一致）：
  * - `deletedBy === actor` 放行；否则 actor 必须是 ALL；
- * - `SysUser` 快照恢复/物理删除只允许当前 realm 启用的 root/developer
+ * - `SysUser` 快照恢复/物理删除只允许有效的高权限受保护角色（super / protected）
  *   （快照没有 role junction，无法做目标角色判定）；
  * - `deleteMany` 逐行判定，任一不允许整批拒绝（不部分删除）。
  */
@@ -34,7 +34,7 @@ function snapshot(overrides: Record<string, unknown> = {}) {
 function createHarness(
   options: {
     descriptorMode?: string
-    rootOrDeveloper?: boolean
+    protectedActor?: boolean
     rows?: Record<string, ReturnType<typeof snapshot> | null>
   } = {},
 ) {
@@ -60,7 +60,7 @@ function createHarness(
     resolveForUser: vi.fn(async () => ({
       mode: options.descriptorMode ?? WalnutAdminConstDataScopeMode.ALL,
     })),
-    isRootOrDeveloperActor: vi.fn(async () => options.rootOrDeveloper ?? false),
+    isProtectedActor: vi.fn(async () => options.protectedActor ?? false),
     invalidateForUser: vi.fn(async () => undefined),
   }
 
@@ -121,7 +121,7 @@ describe('sysDeletedService：recover / deleteMany 数据权限门', () => {
     })
     const h = createHarness({
       descriptorMode: WalnutAdminConstDataScopeMode.ALL,
-      rootOrDeveloper: false,
+      protectedActor: false,
       rows: { [row.id]: row },
     })
 
@@ -139,14 +139,14 @@ describe('sysDeletedService：recover / deleteMany 数据权限门', () => {
     })
     const h = createHarness({
       descriptorMode: WalnutAdminConstDataScopeMode.ALL,
-      rootOrDeveloper: false,
+      protectedActor: false,
     })
     h.basicRepo.findByIdAndDeletedId.mockResolvedValue(row)
 
     await expect(
       h.service.recoverMine({ id: row.id, deletedId: row.deletedId }, ACTOR, EM),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionNoAccessPermission)
-    expect(h.dataScope.isRootOrDeveloperActor).toHaveBeenCalledWith(ACTOR, EM)
+    expect(h.dataScope.isProtectedActor).toHaveBeenCalledWith(ACTOR, EM)
     expect(h.recover).not.toHaveBeenCalled()
     expect(h.basicRepo.deleteRealById).not.toHaveBeenCalled()
   })
@@ -159,7 +159,7 @@ describe('sysDeletedService：recover / deleteMany 数据权限门', () => {
     })
     const h = createHarness({
       descriptorMode: WalnutAdminConstDataScopeMode.ALL,
-      rootOrDeveloper: true,
+      protectedActor: true,
     })
     h.basicRepo.findByIdAndDeletedId.mockResolvedValue(row)
 
@@ -174,7 +174,7 @@ describe('sysDeletedService：recover / deleteMany 数据权限门', () => {
     const row = snapshot({ deletedBy: ACTOR })
     const h = createHarness({
       descriptorMode: WalnutAdminConstDataScopeMode.SELF,
-      rootOrDeveloper: false,
+      protectedActor: false,
     })
     h.basicRepo.findByIdAndDeletedId.mockResolvedValue(row)
 
@@ -182,7 +182,7 @@ describe('sysDeletedService：recover / deleteMany 数据权限门', () => {
       h.service.recoverMine({ id: row.id, deletedId: row.deletedId }, ACTOR, EM),
     ).resolves.toBe(true)
     expect(h.dataScope.resolveForUser).not.toHaveBeenCalled()
-    expect(h.dataScope.isRootOrDeveloperActor).not.toHaveBeenCalled()
+    expect(h.dataScope.isProtectedActor).not.toHaveBeenCalled()
     expect(h.recover).toHaveBeenCalledTimes(1)
   })
 

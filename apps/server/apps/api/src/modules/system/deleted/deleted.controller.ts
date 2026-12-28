@@ -15,14 +15,14 @@ import {
 } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorHasRole,
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
 
 import { SysDeletedService } from '@walnut-server/system'
-import { Realm, Role, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Role, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { WalnutAdminDecoratorOperateLog } from '@/decorators/walnut/log.operate.decorator'
 import {
@@ -49,7 +49,7 @@ const { WalnutAdminDecoratorRead, WalnutAdminDecoratorDeleteMany, WalnutAdminDec
 
 @Controller(SystemRoutes.DELETED)
 @ApiTags('system/deleted')
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 export class SysDeletedController {
   constructor(private readonly deletedService: SysDeletedService) {}
 

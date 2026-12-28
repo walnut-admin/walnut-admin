@@ -93,10 +93,13 @@
         "description",
         "sort_order",
         "status",
-        "created_at",
-        "updated_at",
         "data_scope",
-        "realm"
+        "is_super",
+        "is_read_only",
+        "require_mfa",
+        "is_protected",
+        "created_at",
+        "updated_at"
       ],
       "primaryKey": [
         "id"
@@ -106,7 +109,7 @@
         "id"
       ],
       "dependsOn": [],
-      "sha256": "9524a8061dccb758abb53f4b08c0e194dec53de004aaf86aa6633e961e81863d"
+      "sha256": "2fe7812d4157a7c14e50dffa1702ff1c0e3abfe40c27c3a2541bb665ce9c872b"
     },
     {
       "name": "sys_user",
@@ -124,10 +127,9 @@
         "role_mode",
         "current_role_id",
         "mfa_setup",
-        "created_at",
-        "updated_at",
         "dept_id",
-        "realm"
+        "created_at",
+        "updated_at"
       ],
       "primaryKey": [
         "id"
@@ -141,7 +143,7 @@
         "sys_role",
         "seed:sys_role"
       ],
-      "sha256": "8f9ec08fb6ffe21ef48fc486f9552ce56c545a8df488cf905d2d8b94b3de02fc"
+      "sha256": "622711e9b7baf22a1ca6afae0c81e428b7450ed773877c6c502af34b14e23cfb"
     },
     {
       "name": "sys_employee",
@@ -398,8 +400,7 @@
         "type",
         "device_id",
         "authenticated_at",
-        "client_type",
-        "realm"
+        "client_type"
       ],
       "primaryKey": [
         "id"
@@ -409,7 +410,7 @@
         "id"
       ],
       "dependsOn": [],
-      "sha256": "db40b4303040cb2e422e3ac1f89b7184b69e9307566fe58fa794cdd3e1971634"
+      "sha256": "61c791f3807e6379ef2f259049b70f92166bad165447ba5858d740c7ec7ce701"
     },
     {
       "name": "sys_log_operate",
@@ -450,7 +451,7 @@
         "id"
       ],
       "dependsOn": [],
-      "sha256": "11d98b86abe6e7db2bacc15d3e22a509500d1a23778fc0a21674bcbc248edb72"
+      "sha256": "d03806b92e0531622bf8d2fe39fa04c79f98f510d3df8c7dc9c6d223b17d5821"
     },
     {
       "name": "app_monitor_user",
@@ -513,7 +514,7 @@
       "dependsOn": [
         "sys_user"
       ],
-      "sha256": "fccbda214ad6409aa83023fa2c085e60379d9f111bae0c61518deef0fd9e8a9f"
+      "sha256": "d84821dc03403c2fab5eac0e0b7893cfe6cd9c2dbf932de22551e10b2ba85cb5"
     }
   ]
 }

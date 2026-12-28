@@ -14,11 +14,6 @@ function translateWithKeys(keys: string[]): (key: string, fallback: string) => s
 describe('describeOtpError（错误码 → 页面文案）', () => {
   it.each([
     {
-      httpCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
-      key: 'miniapp.auth.otp.realmConflict',
-      contains: '另一账号域',
-    },
-    {
       httpCode: WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS_RATE_LIMITED,
       key: 'miniapp.auth.otp.rateLimited',
       contains: '频繁',
@@ -57,22 +52,6 @@ describe('describeOtpError（错误码 → 页面文案）', () => {
     expect(keys).toEqual([item.key])
     expect(copy.message).toContain(item.contains)
     expect(copy.message).not.toBe('server message')
-  })
-
-  it('40137 文案明确提示换对应端 / 联系管理员', () => {
-    const t = translateWithKeys([])
-    const copy = describeOtpError(
-      toMiniAppOtpError(
-        new MiniAppHttpError(
-          WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
-          'conflict',
-        ),
-      ),
-      t,
-    )
-
-    expect(copy.message).toContain('对应客户端')
-    expect(copy.message).toContain('管理员')
   })
 
   it('50301 与 50302 的文案可区分（通道关闭 vs 暂不可用）', () => {

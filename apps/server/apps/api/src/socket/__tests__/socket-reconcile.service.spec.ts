@@ -13,7 +13,6 @@ interface FakeSocket {
     fingerprint: string
     sid: string
     av: number
-    realm: string
     ct: string
   }
   emit: ReturnType<typeof vi.fn>
@@ -29,7 +28,6 @@ function fakeSocket(overrides: Partial<FakeSocket['data']> = {}): FakeSocket {
       fingerprint: 'fp-1',
       sid: 'a'.repeat(32),
       av: 0,
-      realm: 'admin',
       ct: 'admin-web',
       ...overrides,
     },

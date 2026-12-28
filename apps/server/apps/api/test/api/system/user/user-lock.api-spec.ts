@@ -78,9 +78,9 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
     // 与 user-lock-password.api-spec 同款（否则 B 登录会把 A 的会话撤掉，后续 `api.root` 全 40101）。
     await api.pgDataSource.query(
       `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
-        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+        WHERE client_type = 'admin-web'`,
     )
-    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+    app.get(AuthClientPolicyService).invalidate('admin-web')
 
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
@@ -114,9 +114,9 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
       // 恢复策略基线（NULL 继承默认 replace）
       await api.pgDataSource.query(
         `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
-          WHERE realm = 'admin' AND client_type = 'admin-web'`,
+          WHERE client_type = 'admin-web'`,
       )
-      app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+      app.get(AuthClientPolicyService).invalidate('admin-web')
       if (createdRsaKeyId !== null) {
         await api.pgDataSource.query('DELETE FROM app_key WHERE id = $1', [createdRsaKeyId])
       }

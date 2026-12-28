@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  isWalnutAdminRootActor,
   isWalnutAdminVisitorReadOnlyPermission,
   matchesWalnutAdminPermission,
   matchesWalnutAdminPermissionList,
@@ -158,18 +157,6 @@ describe('permissionMatcher：完整需求（orRole）', () => {
         { permissions: 'anything:at:all' },
       ),
     ).toBe(true)
-  })
-})
-
-describe('isWalnutAdminRootActor：与 permission.guard 的 root 短路同口径', () => {
-  it('cOMBINE 看 roleNames 是否包含 root（不依赖首位）', () => {
-    expect(isWalnutAdminRootActor('combinable', [Role.ADMIN, Role.ROOT], Role.ADMIN)).toBe(true)
-    expect(isWalnutAdminRootActor('combinable', [Role.ADMIN], Role.ADMIN)).toBe(false)
-  })
-
-  it('sWITCH 只看 currentRoleName', () => {
-    expect(isWalnutAdminRootActor('switchable', [Role.ROOT], Role.ADMIN)).toBe(false)
-    expect(isWalnutAdminRootActor('switchable', [Role.ADMIN], Role.ROOT)).toBe(true)
   })
 })
 

@@ -1,8 +1,9 @@
 /**
  * 登录 / 注册日志 `sys_log_auth`：近 30 个自然日基线登录 + 90 天内历史回填 + 剧本事件（撞库、不可能旅行、
  * 停用账号、OTP/二维码过期、第三方登录失败等）。
- * 隐私口径：app 域 identifier 一律摘要（`len=N,sha256:…` / `app-otp:email|phone:…`）；admin 域用占位
- * `demo.*` / `@demo.example.com` / `1380000xxxx`；失败且未解析账号时 `user_id=null`。
+ * 隐私口径：所有登录标识一律脱敏、不落原文 —— OPAQUE/密码/OAuth 用 `len=N,sha256:…`；
+ * OTP 用 `otp:<email|sms>:<12hex>`；WeChat 用非 PII 常量 `wechat-miniapp`；QR 用不透明
+ * `qr:<intentRef>`；失败且未解析账号时 `user_id=null`。
  * 口径：`msg='成功'` 表示成功；失败 msg 取自 `apps/server/apps/api/src/i18n/zh_CN/response.json` 的响应文案。
  * 这些是活动快照，不保证「每次登录都有一条」（真实审计亦可能旁路失败）。
  */
@@ -72,15 +73,7 @@ const COLUMNS = [
   'device_id',
   'authenticated_at',
   'client_type',
-  'realm',
 ] as const
-
-const CLIENT_REALM: Record<AuthClientType, 'admin' | 'app'> = {
-  'admin-web': 'admin',
-  'admin-desktop': 'admin',
-  miniapp: 'app',
-  'mobile-app': 'app',
-}
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0')
@@ -92,47 +85,49 @@ export function authAtClock(anchor: Date, daysAgo: number, minuteOfDay: number, 
   return atLocal(anchor, daysAgo, `${pad2(h)}:${pad2(m)}`, seconds)
 }
 
-/** 根据 person + type 派生匿名/占位 identifier（调用方显式给 identifier 时优先用显式值） */
+const DIGEST_IDENTIFIER_RE = /^len=\d+,sha256:[0-9a-f]{12}$/
+const OTP_IDENTIFIER_RE = /^otp:(email|sms):[0-9a-f]{12}$/
+const OPAQUE_IDENTIFIER_RE = /^(qr|device):[a-z0-9_:-]+$/
+
+/** 统一脱敏：显式传入的原文（用户名 / 邮箱 / 手机号 / 第三方标识）也一律摘要 */
+function maskIdentifier(value: string): string {
+  if (
+    DIGEST_IDENTIFIER_RE.test(value) ||
+    OTP_IDENTIFIER_RE.test(value) ||
+    OPAQUE_IDENTIFIER_RE.test(value) ||
+    value === 'wechat-miniapp'
+  ) {
+    return value
+  }
+  return digestLogIdentifier(value)
+}
+
+/** 根据 person + type 派生脱敏 identifier（调用方显式给 identifier 时按同一规则归一） */
 function deriveIdentifier(spec: AuthSpec, person: PersonSeed | null): string {
-  if (spec.identifier !== undefined) return spec.identifier
+  if (spec.identifier !== undefined) return maskIdentifier(spec.identifier)
   if (person === null) {
     throw new Error(`auth ${iso(spec.at)} ${spec.type}: 无 person 且未给 identifier`)
   }
-  const realm = CLIENT_REALM[spec.clientType]
-  if (realm === 'app') {
-    switch (spec.type) {
-      case 'emailAddress':
-        return `app-otp:email:${sha256Hex(personEmail(person.key)).slice(0, 12)}`
-      case 'phoneNumber':
-        return `app-otp:phone:${sha256Hex(personPhone(person.key)).slice(0, 12)}`
-      case 'opaque':
-        return digestLogIdentifier(personPhone(person.key))
-      case 'password':
-        return digestLogIdentifier(`password:${person.userName}`)
-      case 'wechat':
-        return digestLogIdentifier(`wechat:${person.userName}`)
-      default:
-        return digestLogIdentifier(`${person.userName}:${spec.type}`)
-    }
-  }
   switch (spec.type) {
+    case 'emailAddress':
+    case 'otp':
+      return `otp:email:${sha256Hex(personEmail(person.key)).slice(0, 12)}`
+    case 'phoneNumber':
+      return `otp:sms:${sha256Hex(personPhone(person.key)).slice(0, 12)}`
     case 'opaque':
     case 'password':
     case 'device':
-      return person.userName
-    case 'emailAddress':
-    case 'otp':
-      return personEmail(person.key)
-    case 'phoneNumber':
-      return personPhone(person.key)
+      return digestLogIdentifier(person.userName)
     case 'qrcode':
       return `qr:${hex32(`qr:${person.key}:${spec.at.toISOString()}`).slice(0, 16)}`
     case 'github':
     case 'gitee':
     case 'googleFedCM':
-      return `${person.key}-demo`
+      return digestLogIdentifier(personEmail(person.key))
+    case 'wechat':
+      return 'wechat-miniapp'
     default:
-      return person.userName
+      return digestLogIdentifier(person.userName)
   }
 }
 
@@ -151,18 +146,12 @@ export function buildAuthLogs(
   const add = (spec: AuthSpec): void => {
     const person =
       spec.userKey === undefined || spec.userKey === null ? null : personByKey(spec.userKey)
-    const realm = CLIENT_REALM[spec.clientType]
     const resolved = spec.success ? true : (spec.resolved ?? false)
     if (spec.success && person === null) {
       throw new Error(`auth ${iso(spec.at)}: 成功日志必须有 userKey`)
     }
     if (resolved && person === null) {
       throw new Error(`auth ${iso(spec.at)}: resolved=true 必须有 userKey`)
-    }
-    if (resolved && person !== null && person.realm !== realm) {
-      throw new Error(
-        `auth ${iso(spec.at)}: 用户 ${person.key} realm=${person.realm} 与 client=${spec.clientType}(${realm}) 不匹配`,
-      )
     }
     if (spec.success && spec.msg !== undefined && spec.msg !== '成功') {
       throw new Error(`auth ${iso(spec.at)}: 成功日志的 msg 固定为「成功」`)
@@ -187,6 +176,14 @@ export function buildAuthLogs(
     const browser = spec.browser ?? device?.browser ?? null
 
     const identifier = deriveIdentifier(spec, person)
+    if (
+      !DIGEST_IDENTIFIER_RE.test(identifier) &&
+      !OTP_IDENTIFIER_RE.test(identifier) &&
+      !OPAQUE_IDENTIFIER_RE.test(identifier) &&
+      identifier !== 'wechat-miniapp'
+    ) {
+      throw new Error(`auth ${iso(spec.at)}: identifier 必须已脱敏，收到 ${identifier}`)
+    }
     const msg = spec.success ? '成功' : (spec.msg as string)
     const row: Omit<Row, 'id'> = {
       ip,
@@ -202,7 +199,6 @@ export function buildAuthLogs(
       device_id: device?.deviceId ?? null,
       authenticated_at: iso(spec.at),
       client_type: spec.clientType,
-      realm,
     }
     drafts.push({ at: spec.at, row, userKey: person?.key ?? null, resolved })
   }
@@ -242,7 +238,7 @@ export function buildAuthLogs(
       type = rng.chance(0.8) ? 'wechat' : 'phoneNumber'
     } else {
       const roll = rng.next()
-      type = roll < 0.5 ? 'phoneNumber' : roll < 0.8 ? 'otp' : 'opaque'
+      type = roll < 0.5 ? 'phoneNumber' : roll < 0.8 ? 'emailAddress' : 'opaque'
     }
     add({
       at: authAtClock(anchor, daysAgo, mins, rng.int(0, 55)),
@@ -541,7 +537,6 @@ export function buildAuthLogs(
     success: false,
     msg: '第三方认证失败',
     userKey: 'bai.lu',
-    identifier: 'bailu-demo',
     deviceKey: 'bai-ipad',
   })
   add({
@@ -551,7 +546,6 @@ export function buildAuthLogs(
     success: false,
     msg: '第三方认证失败',
     userKey: 'gu.nian',
-    identifier: 'gunian-demo',
     deviceKey: 'gu-yoga',
   })
 
@@ -703,7 +697,6 @@ export function buildAuthLogs(
     success: false,
     msg: '微信登录凭证无效或已过期，请重新登录',
     userKey: 'zhou.xin',
-    identifier: digestLogIdentifier('wechat:demo.app.zhou.xin'),
     deviceKey: 'zhou-xin-iphone',
   })
   add({
@@ -713,7 +706,6 @@ export function buildAuthLogs(
     success: false,
     msg: '验证码已过期，需刷新',
     userKey: 'zhou.xin',
-    identifier: `app-otp:phone:${sha256Hex(personPhone('zhou.xin')).slice(0, 12)}`,
     deviceKey: 'zhou-xin-iphone',
   })
   add({
@@ -723,7 +715,6 @@ export function buildAuthLogs(
     success: false,
     msg: '用户名或密码错误',
     userKey: 'he.yi',
-    identifier: digestLogIdentifier(personPhone('he.yi')),
     deviceKey: 'he-yi-xiaomi',
   })
   add({
@@ -733,7 +724,6 @@ export function buildAuthLogs(
     success: false,
     msg: '用户名或密码错误',
     userKey: 'he.yi',
-    identifier: digestLogIdentifier(`password:demo.app.he.yi`),
     deviceKey: 'he-yi-xiaomi',
   })
 
@@ -825,17 +815,17 @@ export function buildAuthLogs(
   for (const [index, person] of PEOPLE.entries()) {
     if (covered.has(person.key)) continue
     let daysAgo = 32 + index
-    if (person.realm === 'admin' && person.entryDate !== null) {
+    if (person.entryDate !== null) {
       const entryDaysAgo = Math.floor(
         (anchor.getTime() - parseIso(`${person.entryDate}T00:00:00+08:00`).getTime()) / 86_400_000,
       )
       daysAgo = Math.min(daysAgo, Math.max(1, entryDaysAgo - 2))
     }
-    const clientType: AuthClientType = person.realm === 'app' ? 'miniapp' : 'admin-web'
+    const clientType: AuthClientType = person.dept === null ? 'miniapp' : 'admin-web'
     add({
       at: authAtClock(anchor, daysAgo, 9 * 60 + 30 + (index % 7) * 6, 10 + (index % 40)),
       clientType,
-      type: person.realm === 'app' ? 'wechat' : 'opaque',
+      type: person.dept === null ? 'wechat' : 'opaque',
       success: true,
       userKey: person.key,
       deviceKey: PRIMARY_DEVICE[person.key] as string,

@@ -18,7 +18,7 @@ import {
 } from '@walnut-server/auth'
 
 import type { WalnutTxContext } from '@walnut-server/db'
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger'
 import {
@@ -27,7 +27,7 @@ import {
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
-import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
+import { AuthRoutes, ClientType } from '@walnut/contract'
 
 /**
  * 会话管理：当前用户自己的在线会话（list / revoke / revoke-all，按 RT 行自助操作）。
@@ -42,7 +42,6 @@ export class AuthSessionController {
 
   @Get()
   @HttpCode(HttpStatus.OK)
-  @ApiQuery({ name: 'realm', required: false, enum: Realm })
   @ApiQuery({ name: 'clientType', required: false, enum: ClientType })
   @ApiQuery({
     name: 'deviceId',
@@ -55,14 +54,11 @@ export class AuthSessionController {
   })
   async list(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
-    @Query('realm', new WalnutAdminPipeParamEnum(Realm, { required: false }))
-    realm?: IWalnutAdminRealm,
     @Query('clientType', new WalnutAdminPipeParamEnum(ClientType, { required: false }))
     clientType?: IWalnutAdminClientType,
     @Query('deviceId') deviceId?: string,
   ) {
     const items = await this.sessionManagementService.listSessions(user.userId, {
-      realm,
       clientType,
       deviceId,
       currentSid: user.sid,

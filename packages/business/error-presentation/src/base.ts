@@ -1,5 +1,5 @@
 /**
- * `ERROR_PRESENTATION_BASE` —— contract 90 个码的默认用户侧表现（唯一真源）。
+ * `ERROR_PRESENTATION_BASE` —— contract 88 个码的默认用户侧表现（唯一真源）。
  *
  * BASE 默认 = Web + Desktop 现状；原生差异写 `overrides.ts`（原生独有码以原生现状为 BASE）。
  * 自愈类码 BASE 一律 `silent`（自愈过程不弹 UI）；只描述最终失败的表现，不写 refresh / retry 预算
@@ -37,7 +37,7 @@ function hasRetryAfter(meta: Readonly<Record<string, unknown>> | undefined): boo
 }
 
 /**
- * 90 条 BASE。键必须与 contract 90 个码逐名相等（`validateErrorPresentation` + 测试守护）。
+ * 88 条 BASE。键必须与 contract 88 个码逐名相等（`validateErrorPresentation` + 测试守护）。
  * 每条都显式给出 `actions` / `severity` / `evidence` / `group` / `copy`。
  */
 export const ERROR_PRESENTATION_BASE: Readonly<Record<number, ErrorPresentationRule>> = deepFreeze({
@@ -442,19 +442,7 @@ export const ERROR_PRESENTATION_BASE: Readonly<Record<number, ErrorPresentationR
     group: 'auth-credential',
     copy: messageCopy('errors.auth.signoutFailed', '登出失败，请稍后重试'),
   },
-  [Code.UNAUTHORIZED_IDENTITY_REALM_CONFLICT]: {
-    actions: ['toast'],
-    severity: 'warning',
-    evidence: 'production',
-    group: 'auth-credential',
-    tags: ['realm-conflict'],
-    copy: messageCopy(
-      'errors.auth.realmConflict',
-      '该手机号或邮箱属于另一账号域，请在对应客户端登录，或联系管理员。',
-    ),
-  },
-
-  // ── 认证：微信 legacy（40131–40136；仅 miniapp 产生；Web 无入口）─────────────────────
+  // ── 认证：微信 legacy（40131–40135；仅 miniapp 产生；Web 无入口）─────────────────────
   [Code.UNAUTHORIZED_WECHAT_CODE_INVALID]: {
     actions: ['inline'],
     severity: 'warning',
@@ -498,18 +486,6 @@ export const ERROR_PRESENTATION_BASE: Readonly<Record<number, ErrorPresentationR
     tags: ['wechat-legacy'],
     copy: messageCopy('errors.wechat.bindTicketInvalid', '登录票据已失效，请重新发起微信登录'),
   },
-  [Code.UNAUTHORIZED_WECHAT_REALM_CONFLICT]: {
-    actions: ['inline'],
-    severity: 'warning',
-    evidence: 'production',
-    group: 'auth-wechat',
-    tags: ['wechat-legacy', 'realm-conflict'],
-    copy: messageCopy(
-      'errors.wechat.realmConflict',
-      '该手机号已用于管理端账号，请使用管理端或联系管理员',
-    ),
-  },
-
   // ── 认证：CAP / step-up / MFA / 账号锁定 ────────────────────────────────────────────
   // 40111：Web legacy → /not-allowed?type=capjsTokenInvalid；native 自动 CAP 求解（override → silent）。
   [Code.UNAUTHORIZED_BOT_VERIFY_FAILED]: {

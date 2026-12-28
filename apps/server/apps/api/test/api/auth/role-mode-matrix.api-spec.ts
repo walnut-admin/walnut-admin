@@ -112,6 +112,14 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
   }
 
   async function createElementMenu(permission: string, suffix: string): Promise<string> {
+    // Round18 起 sys_menu.permission 全局唯一：seed 已带该权限串时复用既有行（不进入
+    // customMenuIds，清理不触碰 seed）；只有新权限（如变更用例自用的通配串）才自建。
+    const existing: Array<{ id: string }> = await pg().query(
+      'SELECT id FROM sys_menu WHERE permission = $1 LIMIT 1',
+      [permission],
+    )
+    if (existing[0]?.id !== undefined) return existing[0].id
+
     const id = randomUUID()
     await pg().query(
       `INSERT INTO sys_menu (id, pid, type, name, title, sort_order, permission, status)
@@ -277,9 +285,9 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
     // root 账号登录（同时保留 rootClient 的 root 会话）→ 显式 allow 让同端多设备并存。
     await pg().query(
       `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
-        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+        WHERE client_type = 'admin-web'`,
     )
-    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+    app.get(AuthClientPolicyService).invalidate('admin-web')
 
     await loginMatrix(rootClient, matrix.accounts.root)
 
@@ -363,7 +371,7 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
       // 恢复策略基线（NULL 继承 contract 默认 replace）
       await pg().query(
         `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
-          WHERE realm = 'admin' AND client_type = 'admin-web'`,
+          WHERE client_type = 'admin-web'`,
       )
     }
     await app?.close()
@@ -548,13 +556,12 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
       )
       expect(bodyOf(clear).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
 
-      // realm-write root 判据（BE-09）：低角色有效 → 写 app realm 角色 40000
+      // 内置角色名是保留名：低角色有效也可提交，但保留名不可经角色 API 新建（40000）
       const appRoleCreate = await actorClient.root('POST', actorClient.apiPath('/system/role'), {
-        roleName: `it-rolemode-app-denied-${seed8}-${randomUUID().slice(0, 6)}`,
-        description: 'should be denied for switch-low actor',
+        roleName: 'root',
+        description: 'reserved role name must be rejected',
         order: 1,
         status: true,
-        realm: 'app',
       })
       expect(bodyOf(appRoleCreate).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
@@ -854,7 +861,11 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
   })
 
   it('停用菜单 mid-session：旧 AT 保持有效（无 40120），/auth/permissions 与 guard 实时按新菜单', async () => {
-    const menuId = await createElementMenu(AppPermissions.SETTING.READ, 'disable-menu')
+    // 菜单写用例必须真实停用/删除菜单行，不能拿 seed 行做实验（全局唯一后同权限无法再建
+    // 第二行）。用测试专用授予侧通配 `app:setting:*` 命中 SETTING.READ：既保留 guard 语义
+    // （放行 → 40401；撤销 → 40105），又能安全清理自建行。
+    const settingWildcard = 'app:setting:*'
+    const menuId = await createElementMenu(settingWildcard, 'disable-menu')
     const roleId = await createRole({
       name: `it-rolemode-menu-role-${seed8}`,
       menuIds: [menuId],
@@ -871,12 +882,12 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
     expect(typeof av).toBe('number')
     const snapshotKey = `AUTH:USER:AUTHZ:${user.userId}:${av}`
     expect(await actorClient.hasWalnutCacheKey(snapshotKey)).toBe(true)
-    expect(await permissionStrings(actorClient)).toContain(AppPermissions.SETTING.READ)
+    expect(await permissionStrings(actorClient)).toContain(settingWildcard)
 
     // root 通过 API 把 meta.status 置 false（菜单失效）
     expectOk(
       await rootClient.root('PUT', rootClient.apiPath(`/system/menu/${menuId}`), {
-        meta: { permission: AppPermissions.SETTING.READ, status: false },
+        meta: { permission: settingWildcard, status: false },
       }),
       'disable menu meta.status',
     )
@@ -884,11 +895,11 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
     // 菜单写路径全清权限派生缓存 + bump 世代：用户快照/角色维度键立即失效
     expect(await actorClient.hasWalnutCacheKey(snapshotKey)).toBe(false)
     expect(await actorClient.hasWalnutCacheKey(`AUTH:ROLE:PERMISSIONS:${roleId}`)).toBe(false)
-    expect(await actorClient.hasWalnutCacheKey('AUTH:REALM:PERMISSIONS:admin')).toBe(false)
+    expect(await actorClient.hasWalnutCacheKey('AUTH:GLOBAL:PERMISSIONS')).toBe(false)
 
     // 旧 AT 不因菜单变更失效（version 未 bump），但权限串实时去掉
     const afterDisablePerms = await permissionStrings(actorClient)
-    expect(afterDisablePerms).not.toContain(AppPermissions.SETTING.READ)
+    expect(afterDisablePerms).not.toContain(settingWildcard)
     const guarded = await actorClient.root(
       'GET',
       actorClient.apiPath(`/app/setting/${randomUUID()}`),
@@ -898,11 +909,11 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
     // 恢复菜单状态 → 权限串与 guard 放行恢复
     expectOk(
       await rootClient.root('PUT', rootClient.apiPath(`/system/menu/${menuId}`), {
-        meta: { permission: AppPermissions.SETTING.READ, status: true },
+        meta: { permission: settingWildcard, status: true },
       }),
       're-enable menu meta.status',
     )
-    expect(await permissionStrings(actorClient)).toContain(AppPermissions.SETTING.READ)
+    expect(await permissionStrings(actorClient)).toContain(settingWildcard)
     const readRestored = await actorClient.root(
       'GET',
       actorClient.apiPath(`/app/setting/${randomUUID()}`),
@@ -911,7 +922,10 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
   })
 
   it('删除菜单 mid-session：权限即时撤销、软删快照落库，guard 40105', async () => {
-    const menuId = await createElementMenu(AppPermissions.LOGGER.LIST, 'delete-menu')
+    // 同停用菜单：自建测试专用通配权限行（`app:*` 命中所选 `app:setting:read`），
+    // 删除真实发生但只删自建行，不破坏 seed 菜单。
+    const appWildcard = 'app:*'
+    const menuId = await createElementMenu(appWildcard, 'delete-menu')
     const roleId = await createRole({
       name: `it-rolemode-delete-menu-role-${seed8}`,
       menuIds: [menuId],
@@ -923,7 +937,12 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
       currentRoleId: roleId,
     })
     await login(actorClient, user.fixture)
-    expect(await permissionStrings(actorClient)).toContain(AppPermissions.LOGGER.LIST)
+    expect(await permissionStrings(actorClient)).toContain(appWildcard)
+    const readBefore = await actorClient.root(
+      'GET',
+      actorClient.apiPath(`/app/setting/${randomUUID()}`),
+    )
+    expect(bodyOf(readBefore).code).toBe(WalnutAdminConstAppResponseCode.NOT_FOUND_DATA_NOT_FOUND)
 
     expectOk(
       await rootClient.root('DELETE', rootClient.apiPath(`/system/menu/${menuId}`)),
@@ -940,7 +959,7 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
     const permsRes = await actorClient.root('GET', actorClient.apiPath('/auth/permissions'))
     expectOk(permsRes, 'permissions after menu delete')
     expect(bodyOf<{ permissionStrings: string[] }>(permsRes).data.permissionStrings).not.toContain(
-      AppPermissions.LOGGER.LIST,
+      appWildcard,
     )
     const guarded = await actorClient.root(
       'GET',

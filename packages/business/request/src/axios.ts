@@ -15,7 +15,6 @@ import type {
   TransportResponse,
   WalnutRequestOptions,
 } from './types'
-import { isResponseSignRequired } from '@walnut/contract/response-sign'
 import { Axios as WalnutAxios } from '@walnut/http/instance'
 import { replayWithoutDedup } from '@walnut/http/replay'
 import { BusinessRequestError, isBusinessRequestError, isCanceledError } from './errors'
@@ -208,10 +207,11 @@ export function createBusinessAxiosClient(options: BusinessAxiosOptions): Axios 
       const draft = createDraft(config, policy)
       const prepared = await runtime.prepare(draft, state)
       applyDraft(config, prepared.draft)
-      // 带响应签名的敏感响应不进客户端内存缓存：缓存命中会重放旧响应对象（旧 config / 旧 nonce /
-      // 旧签名），破坏「响应只配这次请求」的绑定；也符合「不缓存带签敏感响应」。仅白名单路径生效。
-      if (isResponseSignRequired(prepared.draft.method, prepared.draft.path)) {
-        ;(config as unknown as { _cache?: boolean })._cache = false
+      // 配置了响应验签就不再复用客户端缓存：服务端按请求材料给任意成功响应签发，缓存命中会绕过
+      // 本次响应验签（旧 config / 旧 nonce / 旧响应对象）。不能再用业务路径判断哪些响应可能带签。
+      if (runtimeOptions.responseSign !== undefined) {
+        ;(config as unknown as { _cache?: boolean; _throttle?: number })._cache = false
+        ;(config as unknown as { _cache?: boolean; _throttle?: number })._throttle = 0
       }
       // 响应签名需要「实际收到的未重序列化文本」：在 transformResponse 最前面捕获原始 JSON 字符串，
       // 后续仍沿用 axios 默认 JSON.parse（不改 res.data 形态）。

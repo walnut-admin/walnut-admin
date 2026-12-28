@@ -11,14 +11,13 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardRequireSensitiveForTarget,
 } from '@walnut-server/guards'
 import {
   AuthRoutes,
-  Realm,
   SystemPermissions,
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
@@ -44,7 +43,7 @@ const ADMIN_SENSITIVE_TARGET_OPTIONS = {
 @Controller(AuthRoutes.OPAQUE_ADMIN)
 @ApiTags('auth/opaque/admin')
 @UseGuards(AuthOpaqueClientTypeGuard)
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 export class AuthOpaqueAdminController {
   constructor(private readonly authOpaqueAdminService: AuthOpaqueAdminService) {}
 

@@ -37,8 +37,7 @@ const VALID: AuthCapabilities = {
   },
   registration: {
     allowed: false,
-    targetRealm: null,
-    allowedRealms: ['app'],
+    defaultRoleKey: null,
   },
 }
 
@@ -96,6 +95,7 @@ describe('normalizeAuthCapabilities', () => {
       sendEnabled: false,
       configured: false,
     })
+    expect(normalized?.registration).toEqual({ allowed: false, defaultRoleKey: null })
     expect(normalized?.channels.oauth.providers).toEqual({
       google: false,
       github: false,

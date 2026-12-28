@@ -178,7 +178,6 @@ function healthySnapshot(): AuthReadinessSnapshot {
         id: SAFE_ROOT_USER_ID,
         userName: 'root',
         status: true,
-        realm: 'admin',
         roleMode: 'switchable',
         currentRoleId: SAFE_ROOT_ROLE_ID,
       },
@@ -186,7 +185,6 @@ function healthySnapshot(): AuthReadinessSnapshot {
         id: SAFE_DEVELOPER_USER_ID,
         userName: 'developer',
         status: true,
-        realm: 'admin',
         roleMode: 'switchable',
         currentRoleId: SAFE_DEVELOPER_ROLE_ID,
       },
@@ -194,15 +192,38 @@ function healthySnapshot(): AuthReadinessSnapshot {
         id: ADMIN_USER_ID,
         userName: 'admin',
         status: true,
-        realm: 'admin',
         roleMode: 'switchable',
         currentRoleId: ADMIN_ROLE_ID,
       },
     ],
     roles: [
-      { id: SAFE_ROOT_ROLE_ID, roleName: 'root', status: true, realm: 'admin' },
-      { id: SAFE_DEVELOPER_ROLE_ID, roleName: 'developer', status: true, realm: 'admin' },
-      { id: ADMIN_ROLE_ID, roleName: 'admin', status: true, realm: 'admin' },
+      {
+        id: SAFE_ROOT_ROLE_ID,
+        roleName: 'root',
+        status: true,
+        isSuper: true,
+        isReadOnly: false,
+        requireMfa: true,
+        isProtected: true,
+      },
+      {
+        id: SAFE_DEVELOPER_ROLE_ID,
+        roleName: 'developer',
+        status: true,
+        isSuper: false,
+        isReadOnly: false,
+        requireMfa: true,
+        isProtected: true,
+      },
+      {
+        id: ADMIN_ROLE_ID,
+        roleName: 'admin',
+        status: true,
+        isSuper: false,
+        isReadOnly: false,
+        requireMfa: true,
+        isProtected: false,
+      },
     ],
     userRoles: [
       { userId: SAFE_ROOT_USER_ID, roleId: SAFE_ROOT_ROLE_ID },
@@ -231,15 +252,38 @@ function cleanBootstrapSnapshot(): AuthReadinessSnapshot {
         id: ADMIN_USER_ID,
         userName: 'admin',
         status: true,
-        realm: 'admin',
         roleMode: 'switchable',
         currentRoleId: ADMIN_ROLE_ID,
       },
     ],
     roles: [
-      { id: SAFE_ROOT_ROLE_ID, roleName: 'root', status: true, realm: 'admin' },
-      { id: SAFE_DEVELOPER_ROLE_ID, roleName: 'developer', status: true, realm: 'admin' },
-      { id: ADMIN_ROLE_ID, roleName: 'admin', status: true, realm: 'admin' },
+      {
+        id: SAFE_ROOT_ROLE_ID,
+        roleName: 'root',
+        status: true,
+        isSuper: true,
+        isReadOnly: false,
+        requireMfa: true,
+        isProtected: true,
+      },
+      {
+        id: SAFE_DEVELOPER_ROLE_ID,
+        roleName: 'developer',
+        status: true,
+        isSuper: false,
+        isReadOnly: false,
+        requireMfa: true,
+        isProtected: true,
+      },
+      {
+        id: ADMIN_ROLE_ID,
+        roleName: 'admin',
+        status: true,
+        isSuper: false,
+        isReadOnly: false,
+        requireMfa: true,
+        isProtected: false,
+      },
     ],
     userRoles: [{ userId: ADMIN_USER_ID, roleId: ADMIN_ROLE_ID }],
     identities: [],
@@ -373,7 +417,6 @@ describe('新库首装 bootstrap：默认严格，显式放行只认干净空库
       id: SAFE_ROOT_USER_ID,
       userName: 'root',
       status: true,
-      realm: 'admin',
       roleMode: 'switchable',
       currentRoleId: SAFE_ROOT_ROLE_ID,
     })
@@ -445,7 +488,6 @@ describe('password 身份：复用 db:credential-check 的判定，永不因 boo
       id: OPS_USER_ID,
       userName: 'ops',
       status: true,
-      realm: 'admin',
       roleMode: 'switchable',
       currentRoleId: null,
     })
@@ -534,6 +576,20 @@ describe('root / developer / admin 账号与角色', () => {
     const detail = finding(evaluation, 'account:root').detail
     expect(detail).toContain('角色 root status=false')
     expect(detail).toContain('未绑定启用中的 root 角色')
+  })
+
+  it('root 角色缺少 is_super / is_protected → fail（管理员语义读显式属性）', () => {
+    const snapshot = healthySnapshot()
+    const rootRole = snapshot.roles.find((role) => role.id === SAFE_ROOT_ROLE_ID)!
+    rootRole.isSuper = false
+    rootRole.isProtected = false
+    const evaluation = evaluateAuthReadiness(snapshot, KEYS, { allowBootstrap: true })
+
+    expect(evaluation.verdict).toBe('failed')
+    const detail = finding(evaluation, 'account:root').detail
+    expect(detail).toContain('is_super=false')
+    expect(detail).toContain('is_protected=false')
+    expect(finding(evaluation, 'roles:required').detail).toContain('is_super=false')
   })
 
   it('root 不是内置 safe user id → fail（保护层认不出它）', () => {
@@ -734,13 +790,13 @@ describe('effectiveRoleMode 复现服务端 app.functional.role 解析链', () =
       functionalRoleValue: {
         scope: 'scope',
         globalValue: 'combinable',
-        localKey: 'realm',
+        localKey: 'tenant',
         defaultRole: ADMIN_ROLE_ID,
       },
     }
     const evaluation = evaluateAuthReadiness(snapshot, KEYS)
     expect(evaluation.verdict).toBe('failed')
-    expect(finding(evaluation, 'account:root').detail).toContain('localKey=realm')
+    expect(finding(evaluation, 'account:root').detail).toContain('localKey=tenant')
   })
 
   it('策略解析纯函数：默认 / 合法行 / 读失败 / LOCAL 用户行', () => {
@@ -902,7 +958,6 @@ describe('安全观察：非内置账号绑定 root/developer 只 warn，不阻�
       id: OPS_USER_ID,
       userName: 'ops',
       status: true,
-      realm: 'admin',
       roleMode: 'switchable',
       currentRoleId: SAFE_ROOT_ROLE_ID,
     })
@@ -923,7 +978,6 @@ describe('安全观察：非内置账号绑定 root/developer 只 warn，不阻�
       id: OPS_USER_ID,
       userName: 'demo.gu.chengan',
       status: true,
-      realm: 'admin',
       roleMode: 'switchable',
       currentRoleId: SAFE_DEVELOPER_ROLE_ID,
     })
@@ -1011,12 +1065,14 @@ describe('safe id / 必需账号与 server 真源对拍', () => {
       roleName: 'root',
       safeUserId: SAFE_ROOT_USER_ID,
       safeRoleId: SAFE_ROOT_ROLE_ID,
+      expectedRoleFlags: { isSuper: true, isReadOnly: false, isProtected: true },
       requiresContactIdentities: true,
     })
     expect(REQUIRED_ACCOUNTS.find((spec) => spec.userName === 'developer')).toMatchObject({
       roleName: 'developer',
       safeUserId: SAFE_DEVELOPER_USER_ID,
       safeRoleId: SAFE_DEVELOPER_ROLE_ID,
+      expectedRoleFlags: { isSuper: false, isReadOnly: false, isProtected: true },
       requiresContactIdentities: false,
     })
     expect(REQUIRED_ACCOUNTS.find((spec) => spec.userName === 'admin')).toMatchObject({

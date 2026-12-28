@@ -7,7 +7,7 @@ import { createAdminResponseSign } from '../response-sign'
 /**
  * admin / desktop 响应签名凭据接线（**v3-only**）：
  * `createAdminResponseSign` 用 store 的 aesKey + sessionKey 走共享 verifier；这里注入凭据做纯单测，
- * 覆盖白名单缺头 / 篡改 / 合法通过（store 自身读写由别的用例 / 真实 E2E 覆盖）。
+ * 覆盖任意路径缺头 / 篡改 / 合法通过（store 自身读写由别的用例 / 真实 E2E 覆盖）。
  * 没有 `ADMIN_RESPONSE_SIGN_MODE` / `ADMIN_RESPONSE_SIGN_V3_MODE` / `accept` 参数（模式 flag 已删除）。
  */
 
@@ -100,7 +100,7 @@ describe('admin 响应签名端口（createAdminResponseSign，v3-only）', () =
     ).resolves.toMatchObject({ verified: false, failure: 'malformed' })
   })
 
-  it('白名单 v3 会话缺头 → missing（fail-closed，无模式开关）', async () => {
+  it('v3 会话端点的成功信封缺头 → missing（fail-closed，无模式开关）', async () => {
     const verifier = createAdminResponseSign({ getCredentials: () => CREDS, now: () => NOW })
     await expect(
       verifier.check(checkInput({ responseSignHeader: undefined })),
@@ -115,11 +115,11 @@ describe('admin 响应签名端口（createAdminResponseSign，v3-only）', () =
     })
   })
 
-  it('非白名单端点缺头 → 不要求；带头仍验签', async () => {
+  it('普通业务端点缺头同样 fail-closed；带头仍严格验签', async () => {
     const verifier = createAdminResponseSign({ getCredentials: () => CREDS, now: () => NOW })
     await expect(
       verifier.check(checkInput({ path: '/system/user/list', responseSignHeader: undefined })),
-    ).resolves.toEqual({ verified: false, failure: null })
+    ).resolves.toMatchObject({ verified: false, failure: 'missing' })
     await expect(
       verifier.check(
         checkInput({
@@ -144,7 +144,7 @@ describe('admin 响应签名端口（createAdminResponseSign，v3-only）', () =
     })
   })
 
-  it('v3-pre 命中共享白名单缺头 → 放行（可选设备层；不误伤 MFA-pending 流程）', async () => {
+  it('v3-pre 设备层请求缺头 → 放行（不误伤 MFA-pending 流程）', async () => {
     const verifier = createAdminResponseSign({ getCredentials: () => CREDS, now: () => NOW })
     await expect(
       verifier.check(

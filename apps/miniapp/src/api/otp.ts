@@ -15,11 +15,11 @@ import { clearPersistedAuthCredentials } from './auth-token'
 import { ensureDeviceRegistered } from './device'
 
 /**
- * 小程序手机 / 邮箱 OTP 登录（app realm）。
+ * 小程序手机 / 邮箱 OTP 登录。
  *
  * 协议真源：`/auth/otp/send|verify` + `@walnut/api-types` 的 OTP DTO，不发明第二套类型。
  * 发送前登记设备（DeviceGuard 要求 `d1_`）；端声明由 axios 逐笔写 header，verify 另带
- * body `clientType` 兼容剥离 header 的网关。LINK: plans/auth-app-realm-otp-plan.md §4.2
+ * body `clientType` 兼容剥离 header 的网关。LINK: plans/auth-app-otp-login-plan.md §4.2
  */
 
 export type OtpSendRequest = components['schemas']['OtpSendDTO']
@@ -30,7 +30,6 @@ export type AuthSuccessResponse = components['schemas']['AuthSuccessDTO']
 export const OTP_RESEND_SECONDS = 60
 
 export type MiniAppOtpErrorCode =
-  | 'REALM_CONFLICT'
   | 'RATE_LIMITED'
   | 'CHANNEL_DISABLED'
   | 'CHANNEL_UNAVAILABLE'
@@ -59,7 +58,6 @@ export class MiniAppOtpError extends Error {
 
 /** 业务码 → 页面错误码（计划 §6.1 的客户端消费口径）。 */
 const OTP_HTTP_ERROR_MAP: Readonly<Record<number, MiniAppOtpErrorCode>> = {
-  [ResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT]: 'REALM_CONFLICT',
   [ResponseCode.TOO_MANY_REQUESTS]: 'RATE_LIMITED',
   [ResponseCode.TOO_MANY_REQUESTS_RATE_LIMITED]: 'RATE_LIMITED',
   [ResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN]: 'CHANNEL_DISABLED',
@@ -122,7 +120,7 @@ export interface OtpLoginInput extends SendOtpInput {
 }
 
 /**
- * 验证码登录：服务端签发 app realm AT / RT / sessionKey，成功后落本地存储。
+ * 验证码登录：服务端签发 AT / RT / sessionKey，成功后落本地存储。
  * 用户名从 AT payload 解出（OTP 登录不要求手填昵称 / 用户名）。
  */
 export async function loginWithOtp(input: OtpLoginInput): Promise<AppLoginResult> {

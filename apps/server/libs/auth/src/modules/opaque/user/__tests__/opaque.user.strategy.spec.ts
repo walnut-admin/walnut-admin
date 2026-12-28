@@ -39,7 +39,6 @@ describe('authOpaqueUserStrategy：日志脱敏', () => {
       '',
       'admin-web',
       '203.0.113.7',
-      ['admin'],
     )
 
     const logs = logSpy.mock.calls

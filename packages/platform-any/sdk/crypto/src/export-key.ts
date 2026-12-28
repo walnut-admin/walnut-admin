@@ -5,7 +5,7 @@
  *   其他登录 = 登录成功后客户端本地 `generateExportKey()` 生成（不发送服务端）。
  *   两种来源同字段 / 同语义 / 同 `deriveExportKeySubkey`，不做 OPAQUE 专用分支。
  * - `sessionKey` 是签名根（服务端已知）；与本文件无关，勿混用。
- * - `deriveExportKeySubkey` 通用 HKDF-SHA256（无来源特判）：`purpose` + sessionId/realm/userId/deviceId。
+ * - `deriveExportKeySubkey` 通用 HKDF-SHA256（无来源特判）：`purpose` + sessionId/userId/deviceId。
  * LINK: docs roadmap/auth（exportKey 通用 helper）
  */
 
@@ -68,8 +68,7 @@ export interface ExportKeySubkeyContext {
   purpose: string
   /** 会话上下文（如 AT `sid`）；提供时参与 info → per-session 子密钥。 */
   sessionId?: string
-  /** 账号域 / 账号 / 设备绑定因子（未来本地 KEK 等）；参与 salt。 */
-  realm?: string
+  /** 账号 / 设备绑定因子（未来本地 KEK 等）；参与 salt。 */
   userId?: string
   deviceId?: string
 }
@@ -84,9 +83,9 @@ function assertNoColon(label: string, value: string | undefined): string {
 
 /**
  * 通用子密钥派生（HKDF-SHA256；两种 exportKey 来源共用，无来源特判）：
- * ikm=decode(exportKey)；salt="walnut:export-key:"+realm+":"+userId+":"+deviceId；
+ * ikm=decode(exportKey)；salt="walnut:export-key:"+userId+":"+deviceId；
  * info="walnut:export-key-subkey:v1:"+purpose+":"+sessionId；输出 32B base64url。
- * 会话内用 `{ purpose, sessionId }`；未来本地 KEK 用 `{ purpose, realm, userId, deviceId }`。
+ * 会话内用 `{ purpose, sessionId }`；未来本地 KEK 用 `{ purpose, userId, deviceId }`。
  */
 export function deriveExportKeySubkey(exportKey: string, context: ExportKeySubkeyContext): string {
   if (!isExportKey(exportKey)) {
@@ -101,12 +100,11 @@ export function deriveExportKeySubkey(exportKey: string, context: ExportKeySubke
   ) {
     throw new RangeError('[crypto-sdk] deriveExportKeySubkey requires a valid purpose (no ":")')
   }
-  const realm = assertNoColon('realm', context.realm)
   const userId = assertNoColon('userId', context.userId)
   const deviceId = assertNoColon('deviceId', context.deviceId)
   const sessionId = assertNoColon('sessionId', context.sessionId)
 
-  const salt = utf8Bytes(`walnut:export-key:${realm}:${userId}:${deviceId}`)
+  const salt = utf8Bytes(`walnut:export-key:${userId}:${deviceId}`)
   const info = utf8Bytes(`walnut:export-key-subkey:v1:${purpose}:${sessionId}`)
   const derived = hkdfSha256(base64ToBytesFlexible(exportKey), salt, info, EXPORT_KEY_SUBKEY_BYTES)
   return bytesToBase64Url(derived)

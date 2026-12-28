@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from './auth-policy'
+import type { IWalnutAdminClientType } from './auth-policy'
 
 /**
  * 内部有类型策略中心（ADR 0045 Phase 0）的跨端 wire 词汇与只读目录类型。
@@ -65,7 +65,6 @@ export type IWalnutAdminPolicyCenterRevisionKind =
 
 /** 策略族作用域维度 */
 export interface IWalnutAdminPolicyCenterScope {
-  realm?: IWalnutAdminRealm
   clientType?: IWalnutAdminClientType
   [key: string]: unknown
 }

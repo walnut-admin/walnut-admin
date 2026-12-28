@@ -100,5 +100,5 @@
 - [真机与真实运行时验证](../testing/real-device.md)
 - [ADR 0040 桌面壳 loopback 集成](./0040-desktop-shell-loopback-integration.md)
 - [ADR 0042 桌面快捷登录——固定端口与设备密钥](./0042-desktop-quick-login-fixed-port-device-key.md)
-- [ADR 0043 Auth realm 隔离与能力矩阵统一](./0043-auth-realm-capability-unification-and-unified-opaque.md)
+- [ADR 0043 Auth 能力矩阵与统一 OPAQUE](./0043-auth-capability-matrix-and-unified-opaque.md)
 - [ADR 0044 原生 CAP 策略与小程序 WXWebAssembly](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)

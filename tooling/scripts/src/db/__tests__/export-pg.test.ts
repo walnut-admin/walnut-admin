@@ -5,10 +5,10 @@ import { exportPgCollection } from '../export-pg.ts'
 import { reshapeCollection } from '../seed-reshape.ts'
 
 /**
- * `db:export:pg` ↔ `db:seed:reshape` 的往返：**realm / dept_id 不能静默丢**。
+ * `db:export:pg` ↔ `db:seed:reshape` 的往返：**dept_id / 角色 flags 不能静默丢**。
  *
- * 这条映射的失效方式是静默的：导出器不写 `realm`，reshape 的 ROW_SPECS 也不会察觉，
- * 灌回空库后 app realm 的行塌回 admin（或 dept 归属变 NULL），没有任何报错。
+ * 这条映射的失效方式是静默的：导出器不写 `deptId` 或角色属性，reshape 的 ROW_SPECS 也不会察觉，
+ * 灌回空库后部门归属变 NULL / 角色失去 MFA 与保护属性，没有任何报错。
  * 用例用假 pg 客户端（只回一次 query）跑真实 `exportPgCollection`，再走真实
  * `reshapeCollection`，覆盖两端映射。
  */
@@ -51,7 +51,6 @@ function userRow(extra: Record<string, unknown> = {}): Record<string, unknown> {
     role_mode: 'switchable',
     current_role_id: ROLE_ID,
     mfa_setup: false,
-    realm: 'app',
     dept_id: DEPT_ID,
     created_at: new Date(TS),
     updated_at: new Date(TS),
@@ -67,7 +66,10 @@ function roleRow(extra: Record<string, unknown> = {}): Record<string, unknown> {
     sort_order: 1,
     status: true,
     data_scope: 1,
-    realm: 'app',
+    is_super: false,
+    is_read_only: false,
+    require_mfa: true,
+    is_protected: true,
     created_at: new Date(TS),
     updated_at: new Date(TS),
     ...extra,
@@ -90,7 +92,6 @@ function menuRow(extra: Record<string, unknown> = {}): Record<string, unknown> {
     is_show: true,
     cache: true,
     status: true,
-    realm: 'app',
     affix: false,
     permission: null,
     menu_active_name: null,
@@ -110,25 +111,29 @@ function menuRow(extra: Record<string, unknown> = {}): Record<string, unknown> {
   }
 }
 
-describe('export → reshape 保留 realm / dept_id', () => {
-  it('sys_user：realm=app 与 dept_id 原样往返', async () => {
+describe('export → reshape 保留 dept_id 与角色属性', () => {
+  it('sys_user：dept_id 原样往返', async () => {
     const row = await roundTrip('sys_user', [userRow()], [{ user_id: USER_ID, role_id: ROLE_ID }])
 
-    expect(row.realm).toBe('app')
     expect(row.dept_id).toBe(DEPT_ID)
   })
 
-  it('sys_role：realm=app 原样往返', async () => {
+  it('sys_role：is_super / is_read_only / require_mfa / is_protected 原样往返', async () => {
     const row = await roundTrip('sys_role', [roleRow()])
-    expect(row.realm).toBe('app')
+    expect(row).toMatchObject({
+      is_super: false,
+      is_read_only: false,
+      require_mfa: true,
+      is_protected: true,
+    })
   })
 
-  it('sys_menu：realm=app 原样往返（admin 同名行的区分靠它）', async () => {
+  it('sys_menu：name / title / permission 原样往返', async () => {
     const row = await roundTrip('sys_menu', [menuRow()])
-    expect(row.realm).toBe('app')
+    expect(row).toMatchObject({ name: 'AppHome', title: 'app.home', permission: null })
   })
 
-  it('reshape 直接吃带 realm/deptId 的导出文档也消费得掉（未消费键会抛）', () => {
+  it('reshape 直接吃带 deptId 的导出文档也消费得掉（未消费键会抛）', () => {
     const { rows } = reshapeCollection('sys_user', [
       {
         _id: USER_ID,
@@ -144,13 +149,36 @@ describe('export → reshape 保留 realm / dept_id', () => {
         currentRole: null,
         mfaSetup: false,
         deptId: DEPT_ID,
-        realm: 'app',
         createdAt: new Date(TS),
         updatedAt: new Date(TS),
       },
     ])
 
-    expect(rows[0]?.realm).toBe('app')
     expect(rows[0]?.dept_id).toBe(DEPT_ID)
+  })
+
+  it('未消费的旧字段键会抛（导出器与 ROW_SPECS 必须同步）', () => {
+    expect(() =>
+      reshapeCollection('sys_user', [
+        {
+          _id: USER_ID,
+          userName: 'visitor',
+          nickName: null,
+          age: null,
+          gender: 9,
+          avatar: null,
+          description: null,
+          status: true,
+          roles: [],
+          roleMode: 'switchable',
+          currentRole: null,
+          mfaSetup: false,
+          deptId: DEPT_ID,
+          unknownField: 'x',
+          createdAt: new Date(TS),
+          updatedAt: new Date(TS),
+        },
+      ]),
+    ).toThrowError(/未消费的键：unknownField/)
   })
 })

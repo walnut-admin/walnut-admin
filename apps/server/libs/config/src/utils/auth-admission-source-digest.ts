@@ -8,7 +8,7 @@ import process from 'node:process'
  *
  * 扫描面与 `auth-metadata.scan.ts` 同一文件清单，否则 digest 匹配也证明不了清单对应源码。
  * 除了 server 源码（`apps/api/src` + `libs`），还覆盖 `@walnut/contract` 源码 ——
- * `ClientType` / `Realm` / `getRealmByClientType` / `createDefaultClientPolicy` 直接决定准入语义。
+ * `ClientType` / `createDefaultClientPolicy` 直接决定准入语义。
  * 镜像里没有 `.git`，所以哈希源码字节而不是 commit；输入按相对路径排序 + 算法版本前缀。
  * LINK: apps/docs/src/zh-CN/content/backend/permissions/runbook.md
  */

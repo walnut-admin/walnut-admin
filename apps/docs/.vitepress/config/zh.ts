@@ -65,12 +65,12 @@ const ADR_ENTRIES: ReadonlyArray<readonly [string, string]> = [
   ['0040-desktop-shell-loopback-integration', '0040 桌面壳 loopback 集成'],
   ['0041-http-uplift-to-platform-any', '0041 @walnut/http 上收'],
   ['0042-desktop-quick-login-fixed-port-device-key', '0042 桌面固定端口与设备密钥'],
-  ['0043-auth-realm-capability-unification-and-unified-opaque', '0043 realm 能力矩阵与统一 OPAQUE'],
+  ['0043-auth-capability-matrix-and-unified-opaque', '0043 Auth 能力矩阵与统一 OPAQUE'],
   ['0044-native-cap-strategy-and-miniapp-wxwebassembly-gate', '0044 原生 CAP 与小程序 WX 门禁'],
   ['0045-internal-typed-policy-center-evolution', '0045 内部策略中心演进'],
   ['0046-backend-env-config-governance', '0046 后端 env 治理'],
   ['0047-auth-multi-instance-readiness-shared-state', '0047 多实例就绪与共享状态'],
-  ['0048-totp-recovery-replay-and-app-realm-linking-mfa', '0048 TOTP 恢复与 app 互联 / MFA'],
+  ['0048-totp-recovery-replay-and-account-linking-mfa', '0048 TOTP 恢复与账号互联 / MFA'],
   [
     '0049-desktop-loopback-progressive-enhancement-diagnostics',
     '0049 桌面 loopback 渐进增强与诊断',
@@ -85,7 +85,14 @@ const ADR_ENTRIES: ReadonlyArray<readonly [string, string]> = [
   ['0054-request-signing-hardening-v2-and-device-proof', '0054 请求签名 v2 与设备证明方向'],
   ['0055-session-p256-v3-request-signing', '0055 每会话 P-256 请求签名与 v3'],
   ['0056-device-identity-sdk', '0056 设备身份 SDK'],
-  ['0057-realm-permission-convergence', '0057 Realm × 权限体系收敛'],
+  ['0057-permission-convergence', '0057 权限体系收敛（已取代）'],
+  ['0058-package-entrypoints-and-barrel-boundaries', '0058 包入口与子路径边界'],
+  [
+    '0059-unified-account-role-permission-and-multiclient-access',
+    '0059 统一账号—角色—权限与多端准入',
+  ],
+  ['0060-unified-permission-model-migration-boundaries', '0060 统一权限模型的迁移边界'],
+  ['0061-response-signing-default-coverage', '0061 响应签默认覆盖与端无关策略'],
 ]
 
 const adrNo = (text: string): number => {
@@ -346,7 +353,7 @@ const backendSidebar: SidebarItem[] = [
     collapsed: true,
     items: [
       { text: '权限与安全', link: '/content/backend/permissions/' },
-      { text: '登录与账号域', link: '/content/backend/permissions/login-account' },
+      { text: '登录与账号', link: '/content/backend/permissions/login-account' },
       { text: 'Token 与会话', link: '/content/backend/permissions/token-session' },
       { text: '认证与权限错误码目录', link: '/content/backend/permissions/error-codes' },
       { text: '四端错误码决策矩阵', link: '/content/backend/permissions/error-code-matrix' },
@@ -639,7 +646,7 @@ const industryResearchSidebar: SidebarItem[] = [
             link: '/content/industry-research/sa-token-auth-system-research',
           },
           {
-            text: '多账号域/端类型/会话/授权收口调研（2026-12）',
+            text: '多端类型 / 会话 / 授权收口调研（2026-12）',
             link: '/content/industry-research/auth-enforcement-architecture-research',
           },
           {
@@ -827,7 +834,7 @@ const infrastructureSidebar: SidebarItem[] = [
         link: '/content/infrastructure/ci/dependency-review',
       },
       { text: 'osv-scanner.yml：每周跨源扫描', link: '/content/infrastructure/ci/osv-scanner' },
-      { text: 'e2e.yml：nightly 全链路与 integration', link: '/content/infrastructure/ci/e2e' },
+      { text: 'E2E 与全量集成测试（本地运行）', link: '/content/infrastructure/ci/e2e' },
     ],
   },
   {

@@ -5,7 +5,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
 /**
  * 存量会话维护的会话键清理收敛标记（`auth_refresh_token.legacy_session_cleanup_pending`）。
  * 旧实现按 forceQuitOnline 倒序取最近 1000 行无限重试：成功行不清、>1000 漏、普通管理员行被卷入。
- * UP：加列（默认 false）+ 按 legacy 异常判据回填历史已撤销且 session_id 非空行 + `(created_at, id)` 部分索引。
+ * UP：加列（默认 false）+ 按 legacy 异常判据（未识别的端类型）回填历史已撤销且 session_id 非空行
+ * + `(created_at, id)` 部分索引。
  * 普通 forceQuitOnline 行保持 false，不再被重放；DOWN 只删本迁移新增对象；UP 幂等。
  */
 
@@ -17,16 +18,11 @@ const UP_SQL = [
      ADD COLUMN IF NOT EXISTS legacy_session_cleanup_pending boolean NOT NULL DEFAULT false`,
   `UPDATE auth_refresh_token rt
       SET legacy_session_cleanup_pending = true
-     FROM sys_user u
-    WHERE u.id = rt.user_id
-      AND rt.revoked = true
+    WHERE rt.revoked = true
       AND rt.revoke_reason = 'forceQuitOnline'
       AND rt.session_id IS NOT NULL
       AND rt.legacy_session_cleanup_pending = false
-      AND (
-        rt.realm <> u.realm
-        OR rt.client_type NOT IN ${CLIENT_TYPE_IN}
-      )`,
+      AND rt.client_type NOT IN ${CLIENT_TYPE_IN}`,
   `CREATE INDEX IF NOT EXISTS idx_rt_legacy_cleanup_pending
      ON auth_refresh_token (created_at, id)
      WHERE legacy_session_cleanup_pending = true`,

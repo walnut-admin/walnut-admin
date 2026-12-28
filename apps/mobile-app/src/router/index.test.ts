@@ -35,7 +35,6 @@ function seedMfaPendingSession(options: { sid?: string; exp?: number } = {}): St
   const session = {
     accessToken: makeAccessToken({
       sid: options.sid ?? 'sid-mfa-1',
-      realm: 'admin',
       userName: 'admin',
       userId: 'u1',
       mfaSetup: true,
@@ -98,6 +97,15 @@ describe('移动端路由守卫（/profile）', () => {
     await router.isReady()
 
     expect(router.currentRoute.value.name).toBe('home')
+  })
+
+  it('任意已登录会话可进入 /scan（载体确认能力由页面与服务端判定，不按账号类别重定向）', async () => {
+    seedSession()
+    const router = createMobileRouter(createMemoryHistory())
+    await router.push('/scan')
+    await router.isReady()
+
+    expect(router.currentRoute.value.name).toBe('scan')
   })
 
   it('设备页（device-blocked / device-locked）无会话也可到达，不被守卫送回登录页（防循环）', async () => {
@@ -183,7 +191,6 @@ describe('移动端路由守卫（/profile）', () => {
       ...session,
       accessToken: makeAccessToken({
         sid: 'sid-stepup',
-        realm: 'admin',
         userName: 'admin',
         userId: 'u1',
         mfaSetup: true,

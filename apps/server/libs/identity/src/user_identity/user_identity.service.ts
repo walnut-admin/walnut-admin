@@ -270,7 +270,7 @@ export class SysUserIdentityService {
     await this.identitySharedService.assertIdentityNotExists(userId, type, purpose, em)
 
     // Step 3: Check if value is already used by another user（canonical + alias + legacy 全局查重；
-    // 同一手机号/邮箱不能跨 realm 或跨用户重复绑定）
+    // 同一手机号/邮箱全局唯一，不能跨用户重复绑定）
     await this.identitySharedService.assertValueNotExists(type, purpose, normalizedIdentifier, em)
 
     // Step 4: Prepare identity value

@@ -25,8 +25,8 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
 import {
+  RequireAccess,
   RequireClientType,
-  RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorUser,
@@ -35,13 +35,13 @@ import {
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { AuthMetricsService } from '@walnut-server/observability'
-import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
+import { AuthRoutes, ClientType } from '@walnut/contract'
 
 @Controller(AuthRoutes.MFA)
 @ApiTags('auth/mfa')
-// 双域自助：admin / app 账号都可用同一条 MFA 通道（app MFA 由 (realm, clientType)
-// 策略行的 require_mfa / require_mfa_setup 驱动；本端点只承载状态与首次绑定收尾）。
-@RequireRealm(Realm.ADMIN, Realm.APP)
+// 全端自助：任意账号都可用同一条 MFA 通道（MFA 由 clientType 策略行与角色 require_mfa
+// 共同驱动；本端点只承载状态与首次绑定收尾）。
+@RequireAccess()
 @RequireClientType(
   ClientType.ADMIN_WEB,
   ClientType.ADMIN_DESKTOP,
@@ -94,7 +94,7 @@ export class AuthMfaController {
     @Req() req: IWalnutAdminExpressRequest,
     @Body() dto: AuthMfaVerifyDTO,
   ) {
-    // 端上下文由 RealmGuard 判定；是否回 jti 只看 RT 行 client_type。
+    // 端上下文由 AdmissionGuard 判定；是否回 jti 只看 RT 行 client_type。
     // 新签发 AT 必带 sid；缺失 → 40101 让客户端走 refresh，不能传 undefined。
     const sessionId = user.sid
 
@@ -105,7 +105,6 @@ export class AuthMfaController {
     // mfa 状态读腿 / user.mfaSetup 写腿 / post verification 全为 PG —— 单 em
     // revoke-and-insert：verify 链轮换 RT —— 新 jti 必须回种 cookie
     // （原地换锁时代旧 jti 恒有效所以本端点从不需要设 cookie，该侥幸随行级撤销终止）
-    const metricRealm = req.auth?.subject?.realm ?? user.realm ?? 'unknown'
     const metricClientType = req.auth?.subject?.clientType ?? user.ct ?? 'unknown'
 
     let verification: Awaited<ReturnType<AuthMfaService['verifyMfaStatus']>>
@@ -120,7 +119,6 @@ export class AuthMfaController {
       )
     } catch (error) {
       this.authMetrics?.recordMfaVerify({
-        realm: metricRealm,
         clientType: metricClientType,
         factor: 'unknown',
         success: false,
@@ -129,7 +127,6 @@ export class AuthMfaController {
     }
 
     this.authMetrics?.recordMfaVerify({
-      realm: metricRealm,
       clientType: metricClientType,
       factor: 'unknown',
       success: true,

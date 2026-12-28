@@ -108,11 +108,11 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     return tokens
   }
 
-  /** role_name 在 realm 内唯一；admin realm 已有 visitor 行就复用，没有才现建 */
+  /** role_name 全局唯一；已有 visitor 行就复用，没有才现建 */
   async function ensureVisitorRoleId(): Promise<string> {
     const existing: Array<{ id: string }> = await apiA.pgDataSource.query(
-      'SELECT id FROM sys_role WHERE role_name = $1 AND realm = $2',
-      [Role.VISITOR, 'admin'],
+      'SELECT id FROM sys_role WHERE role_name = $1',
+      [Role.VISITOR],
     )
     const [existingRow] = existing
     if (existingRow) {
@@ -120,7 +120,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     }
 
     const inserted: Array<{ id: string }> = await apiA.pgDataSource.query(
-      "INSERT INTO sys_role (role_name, realm) VALUES ($1, 'admin') ON CONFLICT (realm, role_name) DO NOTHING RETURNING id",
+      'INSERT INTO sys_role (role_name) VALUES ($1) ON CONFLICT (role_name) DO NOTHING RETURNING id',
       [Role.VISITOR],
     )
     const [insertedRow] = inserted
@@ -174,9 +174,9 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     // 需要同端多设备并存 → 显式 allow；afterAll 恢复基线。
     await apiA.pgDataSource.query(
       `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
-        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+        WHERE client_type = 'admin-web'`,
     )
-    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+    app.get(AuthClientPolicyService).invalidate('admin-web')
 
     tokensA = await loginOn(apiA, rootFixture)
     await apiA.seedMfaVerifiedCache(rootFixture.userId)
@@ -213,7 +213,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
       )
       await pg.query(
         `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
-          WHERE realm = 'admin' AND client_type = 'admin-web'`,
+          WHERE client_type = 'admin-web'`,
       )
     }
     await app.close()

@@ -14,7 +14,6 @@ function at(sid = 'sid-1', jti = 'a', overrides: Record<string, unknown> = {}): 
   return makeJwt({
     ct: CLIENT,
     userName: 'admin',
-    realm: 'admin',
     userId: 'u1',
     sid,
     jti,

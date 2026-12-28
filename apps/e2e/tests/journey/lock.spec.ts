@@ -277,7 +277,7 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
 
     // 退避期的「另一台设备」须在 UI 登录前登录并存活：UI 登录按 replace/same_client 撤销
     // 同账号 admin-web 协议会话；退避期内再登录又会 clearUnlockFailure 清退避。故用
-    // admin-desktop（同 realm / 同守卫，仅端类型不同）预先登录。
+    // admin-desktop（同守卫，仅端类型不同）预先登录。
     const otherDevice = await loginVerifiedDevice(user, totpSecret, {
       clientType: ClientType.ADMIN_DESKTOP,
     })
@@ -656,7 +656,7 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
         .toBe(true)
 
       // admin-web 的缺省 onNewLogin=replace/same_client 会撤销同账号旧 admin-web 会话：
-      // 第二/第三台设备用 admin-desktop（同 realm、同守卫）登录，deviceA 的 admin-web
+      // 第二/第三台设备用 admin-desktop（同守卫）登录，deviceA 的 admin-web
       // 会话保持有效，后面才能继续写偏好 / 解锁；登录即解锁的用户级语义不受端类型影响。
       const deviceB = await loginVerifiedDevice(user, totpSecret, {
         clientType: ClientType.ADMIN_DESKTOP,

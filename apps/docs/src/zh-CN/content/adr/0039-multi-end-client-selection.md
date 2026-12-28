@@ -11,7 +11,7 @@
 > **迁移前的历史决策记录**；现行实现以本追记与 `mobile-miniapp-plan` 的现状口径为准。
 > 决策方向本身（小程序作为独立端、共享层纯 TS 且不绑 axios、`platform-mini` 轴）不变。
 >
-> **2026-12-16 追记**：所有者批准 [ADR 0043](./0043-auth-realm-capability-unification-and-unified-opaque.md)
+> **2026-12-16 追记**：所有者批准 [ADR 0043](./0043-auth-capability-matrix-and-unified-opaque.md)
 > 与 [ADR 0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)：`admin-web` /
 > `admin-desktop` 允许域扩为 `admin + app`；`mobile-app` / `admin-desktop` 接入标准 cap.js，
 > 小程序在 WXWebAssembly 真机验证前维持 OTP-only 与 CAP 等价门禁（owner / expiry

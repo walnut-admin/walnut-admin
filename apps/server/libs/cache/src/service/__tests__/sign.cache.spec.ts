@@ -19,6 +19,7 @@ import { AppTechCacheSignService, SIGN_V2_NONCE_TTL_SECONDS } from '../sign.cach
  */
 
 const TOKEN_TTL_SECONDS = 1800
+const REFRESH_TOKEN_TTL_SECONDS = 86_400
 const DEVICE_ID = 'd1_0123456789abcdef0123456789abcdef'
 // 仅用于断言「日志里不出现」的假值，不是任何真实密钥 / 票据。
 const AES_KEY_VALUE = 'unit-test-aes-key-secret-value'
@@ -46,8 +47,21 @@ function createService() {
   const delSpy = vi.fn(async (key: string) => {
     store.delete(key)
   })
+  const expireSpy = vi.fn(async (key: string, ttl: number) => {
+    const current = store.get(key)
+    if (current === undefined) return false
+    setCalls.push({
+      key,
+      value: current,
+      options: { t: WalnutAdminConstAppCacheType.AUTH, ttl },
+    })
+    return true
+  })
 
-  const tokenTtl = { getAccessTokenExpireSeconds: vi.fn(() => TOKEN_TTL_SECONDS) }
+  const tokenTtl = {
+    getAccessTokenExpireSeconds: vi.fn(() => TOKEN_TTL_SECONDS),
+    getRefreshTokenExpireSeconds: vi.fn(() => REFRESH_TOKEN_TTL_SECONDS),
+  }
 
   const service = new AppTechCacheSignService(
     {
@@ -55,11 +69,12 @@ function createService() {
       get: getSpy,
       setIfAbsent: setIfAbsentSpy,
       del: delSpy,
+      expire: expireSpy,
     } as unknown as ConstructorParameters<typeof AppTechCacheSignService>[0],
-    tokenTtl as unknown as ConstructorParameters<typeof AppTechCacheSignService>[1],
+    tokenTtl,
   )
 
-  return { service, store, setCalls, setSpy, getSpy, setIfAbsentSpy, tokenTtl }
+  return { service, store, setCalls, setSpy, getSpy, setIfAbsentSpy, expireSpy, tokenTtl }
 }
 
 function joined(calls: unknown[][]): string {
@@ -105,8 +120,10 @@ describe('sign.cache：凭据 / 密钥不进日志', () => {
     expect(setCalls[0]?.value).toBe(AES_KEY_VALUE)
     expect(setCalls[0]?.options).toEqual({
       t: WalnutAdminConstAppCacheType.AUTH,
-      ttl: TOKEN_TTL_SECONDS,
+      ttl: REFRESH_TOKEN_TTL_SECONDS,
     })
+    // aesKey 必须活过 AT 过期 / 刷新（客户端不会重新握手）；不再是 AT 有效期。
+    expect(setCalls[0]?.options.ttl).toBeGreaterThan(TOKEN_TTL_SECONDS)
 
     const logs = readLogs()
     expect(logs).toContain('set aes key cache')
@@ -119,14 +136,26 @@ describe('sign.cache：凭据 / 密钥不进日志', () => {
 
   it('读缓存：返回原值，日志不含取到的 aesKey', async () => {
     const readLogs = spyAllLoggerLevels()
-    const { service, store } = createService()
+    const { service, store, expireSpy } = createService()
     store.set(`${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_AES_KEY}:${DEVICE_ID}`, AES_KEY_VALUE)
 
     await expect(service.getAesKeyCache(DEVICE_ID)).resolves.toBe(AES_KEY_VALUE)
+    // 命中读取续期到 RT 有效期：活跃会话的 aesKey 不随 AT 过期消失。
+    expect(expireSpy).toHaveBeenCalledWith(
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_AES_KEY}:${DEVICE_ID}`,
+      REFRESH_TOKEN_TTL_SECONDS,
+    )
 
     const logs = readLogs()
     expect(logs).toContain('get aes key cache')
     expect(logs).not.toContain(AES_KEY_VALUE)
+  })
+
+  it('读缓存未命中：不续期', async () => {
+    const { service, expireSpy } = createService()
+
+    await expect(service.getAesKeyCache(DEVICE_ID)).resolves.toBeNull()
+    expect(expireSpy).not.toHaveBeenCalled()
   })
 
   it('resetSignHandshakeState：只清 aesKey（旧 SIGN_TICKET cookie 缓存已删除）', async () => {

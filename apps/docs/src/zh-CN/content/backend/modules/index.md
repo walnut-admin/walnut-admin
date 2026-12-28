@@ -13,7 +13,7 @@ owner: backend
 
 | 模块                                                    | 覆盖范围                                                     |
 | ------------------------------------------------------- | ------------------------------------------------------------ |
-| [认证全链（auth）](./auth.md)                           | 登录、令牌、会话、realm / clientType 与认证判定点            |
+| [认证全链（auth）](./auth.md)                           | 登录、令牌、会话、clientType 与认证判定点                    |
 | [安全与 guard 链](./security.md)                        | Guard 顺序、请求安全、数据权限与安全约束                     |
 | [系统核心域（system-core）](./system-core.md)           | user / role / menu / dict / lang / locale                    |
 | [系统账户外围域（system-account）](./system-account.md) | device / user_device / identity / lock / mfa / preference    |
@@ -23,7 +23,7 @@ owner: backend
 ## 读法
 
 - **接口细节**：先读模块页，再按页内链接跳到契约或 OpenAPI 生成物。
-- **安全语义**：模块页只写该域的 Guard / 权限注记；跨域口径以
+- **安全语义**：模块页只写该域的 Guard / 权限注记；跨端口径以
   [Guard 链与安全](./security.md) 与 [权限与安全](/content/backend/permissions/) 为准。
 - **现状优先**：模块页是设计说明，和代码冲突时以代码为准，并回改页面。
 

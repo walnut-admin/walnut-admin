@@ -1,4 +1,3 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type {
   ILoginIntentApproveInput,
   ILoginIntentAttachInput,
@@ -23,16 +22,7 @@ import { randomBytes, randomInt } from 'node:crypto'
 import { Injectable } from '@nestjs/common'
 import { AppTechCacheService, getWalnutAdminCacheKey } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
-import {
-  CARRIER_REALM_CEILING,
-  isChannelAllowedForRealm,
-  isChannelAllowedOnCarrier,
-  isWalnutAdminClientType,
-  isWalnutAdminRealm,
-  LOGIN_CHANNEL_POLICY,
-  LoginChannel,
-  Realm,
-} from '@walnut/contract'
+import { isWalnutAdminClientType } from '@walnut/contract'
 import {
   getLoginIntentRef,
   hashLoginIntentHandle,
@@ -253,7 +243,6 @@ if attachDeadline ~= nil and now >= attachDeadline then
 end
 rec.attach = {
   userId = confirmer.userId,
-  realm = confirmer.realm,
   deviceId = confirmer.deviceId,
   clientType = confirmer.clientType,
   sid = confirmer.sid,
@@ -322,7 +311,6 @@ if rec.state == 'ATTACHED' then
   rec.state = 'APPROVED'
   rec.approve = {
     userId = confirmer.userId,
-    realm = confirmer.realm,
     method = ARGV[2],
     at = now,
   }
@@ -453,8 +441,8 @@ return 'OK:' .. encoded
 
 /**
  * 兑换抢占（exchange / claim）：APPROVED → CONSUMING（owner + 租约），同一脚本内完成
- * Web device / verifier / realm（I15）校验。返回 `OK:<json>` | `EXPIRED` |
- * `EXPIRED:<json>` | `CONFLICT:<state>` | `REALM_MISMATCH` | `MISMATCH` |
+ * Web device / verifier 与绑定完整性校验。返回 `OK:<json>` | `EXPIRED` |
+ * `EXPIRED:<json>` | `CONFLICT:<state>` | `ATTACH_MISMATCH` | `MISMATCH` |
  * `VERIFIER_MISMATCH` | `MISSING` | `INVALID`
  */
 const LUA_CONSUME = `${SCRIPT_CONSUME}
@@ -528,32 +516,10 @@ end
 local attach = rec.attach
 local approve = rec.approve
 if type(attach) ~= 'table' or type(approve) ~= 'table' then
-  return 'REALM_MISMATCH:' .. rec.state
+  return 'ATTACH_MISMATCH:' .. rec.state
 end
-local targetRealm = rec.targetRealm
-local allowedRealms = rec.allowedRealms
-if targetRealm == nil and allowedRealms == nil then
-  -- legacy v1：缺字段按 admin-only 解释（不把旧 admin 票放宽给 app 会话）
-  targetRealm = 'admin'
-  allowedRealms = {'admin'}
-end
-if type(allowedRealms) ~= 'table' or #allowedRealms == 0 then
-  return 'REALM_MISMATCH:' .. rec.state
-end
-if type(attach.realm) ~= 'string' or attach.realm ~= approve.realm then
-  return 'REALM_MISMATCH:' .. rec.state
-end
-if targetRealm ~= nil and targetRealm ~= cjson.null and attach.realm ~= targetRealm then
-  return 'REALM_MISMATCH:' .. rec.state
-end
-local realmAllowed = false
-for _, allowedRealm in ipairs(allowedRealms) do
-  if allowedRealm == attach.realm then
-    realmAllowed = true
-  end
-end
-if not realmAllowed then
-  return 'REALM_MISMATCH:' .. rec.state
+if attach.userId ~= approve.userId then
+  return 'ATTACH_MISMATCH:' .. rec.state
 end
 rec.state = 'CONSUMING'
 rec.consumingOwner = ARGV[6]
@@ -688,70 +654,8 @@ function parseRecord(payload: string | null): ILoginIntentRecord | null {
   }
 }
 
-/**
- * 票目标域 / 允许域归一：legacy v1 记录缺字段按 admin-only 解释（fail-safe：
- * 绝不让旧 admin 票被 app 会话确认）。字段存在但非法同样收紧为 admin-only。
- */
-export function normalizeLoginIntentRealms(record: {
-  targetRealm?: IWalnutAdminRealm | null
-  allowedRealms?: readonly IWalnutAdminRealm[]
-}): { targetRealm: IWalnutAdminRealm | null; allowedRealms: readonly IWalnutAdminRealm[] } {
-  const hasTarget = Object.hasOwn(record, 'targetRealm') && record.targetRealm !== undefined
-  const hasAllowed = Object.hasOwn(record, 'allowedRealms') && record.allowedRealms !== undefined
-
-  if (!hasTarget && !hasAllowed) {
-    return {
-      targetRealm: Realm.ADMIN,
-      allowedRealms: Object.freeze([Realm.ADMIN]),
-    }
-  }
-
-  const rawTarget = record.targetRealm
-  const targetRealm =
-    rawTarget === null ? null : isWalnutAdminRealm(rawTarget) ? rawTarget : Realm.ADMIN
-
-  const rawAllowed = record.allowedRealms
-  const allowedRealms =
-    Array.isArray(rawAllowed) &&
-    rawAllowed.length > 0 &&
-    rawAllowed.every((realm) => isWalnutAdminRealm(realm))
-      ? Object.freeze([...new Set(rawAllowed)])
-      : Object.freeze([Realm.ADMIN])
-
-  return { targetRealm, allowedRealms }
-}
-
-/**
- * 创建时的可确认域快照：载体静态上限 ∩ QR 通道策略矩阵（device 流固定 admin）。
- */
-export function resolveCreateAllowedRealms(
-  kind: ILoginIntentKind,
-  clientType: IWalnutAdminClientType,
-): readonly IWalnutAdminRealm[] {
-  if (kind === LoginIntentKind.DEVICE) {
-    return Object.freeze([Realm.ADMIN])
-  }
-
-  if (!isWalnutAdminClientType(clientType)) {
-    return Object.freeze([])
-  }
-
-  const ceiling = CARRIER_REALM_CEILING[clientType] ?? []
-  const qrAllowed = LOGIN_CHANNEL_POLICY[LoginChannel.QR].allowedRealms
-
-  return Object.freeze(
-    ceiling.filter(
-      (realm) =>
-        qrAllowed.includes(realm) &&
-        isChannelAllowedForRealm(realm, LoginChannel.QR) &&
-        isChannelAllowedOnCarrier(clientType, LoginChannel.QR),
-    ),
-  )
-}
-
 /** 对外投影：租约内部字段不出服务边界 */
 function toLoginIntentView(record: ILoginIntentRecord): ILoginIntentView {
-  const { targetRealm, allowedRealms } = normalizeLoginIntentRealms(record)
   return {
     v: record.v,
     kind: record.kind,
@@ -762,8 +666,6 @@ function toLoginIntentView(record: ILoginIntentRecord): ILoginIntentView {
     expiresAt: record.expiresAt,
     matchCode: record.matchCode,
     challenge: record.challenge,
-    targetRealm,
-    allowedRealms,
     web: record.web,
     attach: record.attach,
     approve: record.approve,
@@ -866,23 +768,6 @@ export class LoginIntentTicketService {
       return this.failure(LoginIntentFailureReason.INVALID)
     }
 
-    const allowedRealms = resolveCreateAllowedRealms(input.kind, web.clientType)
-    if (allowedRealms.length === 0) {
-      return this.failure(LoginIntentFailureReason.INVALID)
-    }
-
-    let targetRealm: IWalnutAdminRealm | null
-    if (input.kind === LoginIntentKind.DEVICE) {
-      // 本机桌面端一键登录沿用 admin 目标语义（只有 modify QR 路径）。
-      targetRealm = Realm.ADMIN
-    } else if (input.targetRealm === undefined || input.targetRealm === null) {
-      targetRealm = null
-    } else if (isWalnutAdminRealm(input.targetRealm) && allowedRealms.includes(input.targetRealm)) {
-      targetRealm = input.targetRealm
-    } else {
-      return this.failure(LoginIntentFailureReason.INVALID)
-    }
-
     const now = Date.now()
     const secret = createRandomSecret()
     const idHash = hashLoginIntentHandle(secret)
@@ -897,8 +782,6 @@ export class LoginIntentTicketService {
       expiresAt: now + LOGIN_INTENT_HARD_WINDOW_MS,
       matchCode: createMatchCode(),
       challenge: input.kind === LoginIntentKind.DEVICE ? createRandomSecret() : null,
-      targetRealm,
-      allowedRealms,
       consumingOwner: null,
       consumingUntil: null,
       web,
@@ -1348,8 +1231,6 @@ export class LoginIntentTicketService {
         return LoginIntentFailureReason.ATTACH_MISMATCH
       case 'LIMIT':
         return LoginIntentFailureReason.LIMIT
-      case 'REALM_MISMATCH':
-        return LoginIntentFailureReason.REALM_MISMATCH
       case 'LEASE_LOST':
         return LoginIntentFailureReason.LEASE_LOST
       case 'EXPIRED':
@@ -1371,7 +1252,10 @@ export class LoginIntentTicketService {
     }
     if (result.tag === 'EXPIRED') return LoginIntentState.EXPIRED
     if (result.tag === 'LEASE_LOST') return LoginIntentState.CONSUMED
-    if (result.tag === 'REALM_MISMATCH' && isLoginIntentState(result.payload)) {
+    if (
+      (result.tag === 'ATTACH_MISMATCH' || result.tag === 'MISMATCH') &&
+      isLoginIntentState(result.payload)
+    ) {
       return result.payload
     }
     return undefined
@@ -1416,15 +1300,13 @@ export class LoginIntentTicketService {
   }
   private normalizeConfirmer(input: ILoginIntentAttachInput['confirmer']): string | null {
     if (input === null || typeof input !== 'object') return null
-    const fields = ['userId', 'realm', 'deviceId', 'clientType', 'sid'] as const
+    const fields = ['userId', 'deviceId', 'clientType', 'sid'] as const
     for (const field of fields) {
       const value = input[field]
       if (typeof value !== 'string' || value === '' || value.length > 255) return null
     }
-    if (!isWalnutAdminRealm(input.realm)) return null
     return JSON.stringify({
       userId: input.userId,
-      realm: input.realm,
       deviceId: input.deviceId,
       clientType: input.clientType,
       sid: input.sid,

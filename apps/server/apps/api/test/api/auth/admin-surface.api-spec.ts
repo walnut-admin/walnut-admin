@@ -17,7 +17,7 @@ import { seedSensitiveEmailAnchor } from '../helpers/sensitive-availability'
  * `/auth/keys`（`app:shared:vendor:keys`）与 `/app/key/current/RSA_PAIR`（`app:key:read`）未授予 → 40105；
  * 锁屏重置的身份类管理权限点（`system:user:lock:reset`）未授予 → 40105；
  * Round17：`PUT /system/user/mfa/totp/status` 已统一为双域本人自助、不再要求管理权限点；
- * 无该权限点的 admin 仍可自助启停，敏感二次验证 / 既有因子证明 / 未知 realm 拒绝保留；
+ * 无该权限点的 admin 仍可自助启停，敏感二次验证 / 既有因子证明 / 非法 clientType 拒绝保留；
  * 角色整组替换后旧 AT 下一次请求 40120；role/menu/user/device 权限点矩阵见 authorization-matrix.api-spec。
  */
 
@@ -72,7 +72,7 @@ describe('F 段：管理面 40106 / 40105 / 撤销即时性（account-matrix）'
     expectOk(await rootClient.root('GET', rootClient.apiPath('/auth/keys')), 'root keys allowed')
   })
 
-  it('app:key:read / 锁屏重置权限点 admin 40105；TOTP status 已统一本人自助（保留敏感验证与 realm 闸）', async () => {
+  it('app:key:read / 锁屏重置权限点 admin 40105；TOTP status 已统一本人自助（保留敏感验证与准入闸）', async () => {
     const tokens = await loginFixtureOnClient(app, adminClient, matrix.accounts.admin)
     const adminUserId = matrix.accounts.admin.userId
     const permissionsRes = await adminClient.root('GET', adminClient.apiPath('/auth/permissions'))
@@ -145,8 +145,8 @@ describe('F 段：管理面 40106 / 40105 / 撤销即时性（account-matrix）'
       ])
     }
 
-    // 未知 realm 的 AT 不能借「统一本人自助」放行：claims × 会话不一致 → 40121。
-    const forged = await resignAccessToken(app, tokens.accessToken, { realm: 'unknown' })
+    // 非法 clientType 的 AT 不能借「统一本人自助」放行：claims × 会话不一致 → 40121。
+    const forged = await resignAccessToken(app, tokens.accessToken, { ct: 'unknown' })
     adminClient.setAuth({ ...tokens, accessToken: forged })
     const forgedRes = await adminClient.root('PUT', statusPath, { status: false })
     expect(bodyOf(forgedRes).code).toBe(

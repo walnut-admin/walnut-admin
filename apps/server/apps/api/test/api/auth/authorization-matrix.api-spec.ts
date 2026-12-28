@@ -27,7 +27,7 @@ import { concreteAuthorizationPath, scanAuthorizationMatrix } from './authorizat
  * F 段：授权矩阵（account-matrix 固定账号 + 真实 HTTP）。
  * 覆盖 `authorization.md` / `permission-matcher.ts` 的执行面：
  * root 短路（COMBINE 的 roleNames 集合）；受限委派管理员 / 普通管理员的权限点边界；
- * visitor 产品语义（全页面可见 + 只读：`/auth/permissions` 的权限串 = 本 realm 可见菜单里
+ * visitor 产品语义（全页面可见 + 只读：`/auth/permissions` 的权限串 = 全局可见菜单里
  * 只读后缀的集合，guard 白名单外写端点 40105）；
  * SWITCH × COMBINE 对照（`app.functional.role=LOCAL` 才按用户行值判 effective）；
  * 授予侧通配符 `ns:*` / `ns.*` 命中需求串（正向）与「精确授权不外扩」（反向），`*` 只有 root 生效（非 root 授予 `*` 不产生任何匹配）。
@@ -65,6 +65,15 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
   let bareUser: WalnutRootUserFixture
 
   async function insertMenu(permission: string | null, type: 'catalog' | 'element', name: string) {
+    // Round18 起 sys_menu.permission 全局唯一：权限串已在 seed 中时复用该行，
+    // 只有自建行才记入 createdMenuIds 供 afterAll 清理（复用行绝不误删）。
+    if (permission !== null) {
+      const existing: Array<{ id: string }> = await clientA.pgDataSource.query(
+        'SELECT id FROM sys_menu WHERE permission = $1 LIMIT 1',
+        [permission],
+      )
+      if (existing[0]?.id !== undefined) return existing[0].id
+    }
     const id = randomUUID()
     await clientA.pgDataSource.query(
       `INSERT INTO sys_menu (id, pid, type, name, title, sort_order, permission, status)
@@ -257,7 +266,7 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
     expect(bodyOf(denied).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
   })
 
-  it('普通管理员：menu:update → 40105；device:list 另限 root/developer/admin → 40106；user:list 放行', async () => {
+  it('普通管理员：menu:update → 40105；device:list 无权限 → 40105（角色门已移除）；user:list 放行', async () => {
     await loginAs(clientA, matrix.accounts.admin)
 
     const menuDenied = await clientA.root(
@@ -267,11 +276,11 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
     )
     expect(bodyOf(menuDenied).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
 
-    // /system/device/list 除权限点外还要求 root/developer/admin 角色（设备隐私面）。
-    // 自定义「管理员」角色即使拿到 system:device:list 也会被角色守卫拒绝。
+    // 设备管理不再设 root/developer/admin 角色名门（S18）：角色门移除后，这里先命中的是
+    // 权限门 —— matrix 的「普通管理员」角色未授予 system:device:list，故为 40105（不再是 40106）。
     const deviceDenied = await clientA.root('POST', clientA.apiPath('/system/device/list'), {})
     expect(bodyOf(deviceDenied).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
     )
 
     expectOk(
@@ -335,12 +344,12 @@ describe('F 段：授权矩阵（root / visitor / SWITCH·COMBINE / 通配符）
     const data = await permissionData(clientB)
     const strings = data.permissionStrings
 
-    // 新 visitor 语义：权限串 = 本 realm **全部可见菜单**里只读后缀的集合 + ALI STS。
+    // 新 visitor 语义：权限串 = 全局 **全部可见菜单**里只读后缀的集合 + ALI STS。
     // 跨菜单的 read/list 都必须出现（不再"只含当前角色"）—— 这里直接拿 DB 的可见菜单
     // 复算期望集合，页面（可见性）与权限串口径不一致会立刻红。
     const visibleMenus: Array<{ permission: string | null }> = await clientB.pgDataSource.query(
       `SELECT permission FROM sys_menu
-        WHERE realm = 'admin' AND status = true AND is_show = true
+        WHERE status = true AND is_show = true
           AND permission IS NOT NULL AND permission <> ''`,
     )
     const expectedReadOnly = new Set(

@@ -105,13 +105,13 @@ export class AppMonitorOpsSignalsDTO implements IMonitorOpsSignals {
 
   @ApiProperty({
     type: [AppMonitorOpsMetricRowDTO],
-    description: 'Login attempts (method / realm / client_type / result)',
+    description: 'Login attempts (method / client_type / result)',
   })
   loginAttempts: AppMonitorOpsMetricRowDTO[]
 
   @ApiProperty({
     type: [AppMonitorOpsMetricRowDTO],
-    description: 'MFA verifications (realm / client_type / factor / result)',
+    description: 'MFA verifications (client_type / factor / result)',
   })
   mfaVerify: AppMonitorOpsMetricRowDTO[]
 
@@ -123,7 +123,7 @@ export class AppMonitorOpsSignalsDTO implements IMonitorOpsSignals {
 
   @ApiProperty({
     type: [AppMonitorOpsMetricRowDTO],
-    description: 'Active sessions gauge (realm / client_type)',
+    description: 'Active sessions gauge (client_type)',
   })
   sessionsActive: AppMonitorOpsMetricRowDTO[]
 

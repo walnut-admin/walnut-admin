@@ -32,6 +32,14 @@ describe('F 段：数据权限天花板 —— 受限管理员按 id 操作用�
   const menuIds: string[] = []
 
   async function insertPermissionMenu(permission: string) {
+    // Round18 起 sys_menu.permission 全局唯一：seed 已带该权限时复用该行，不复用
+    // 行不进入 menuIds（afterAll 只清理自建行，绝不误删 seed 菜单）。
+    const existing: Array<{ id: string }> = await actor.pgDataSource.query(
+      'SELECT id FROM sys_menu WHERE permission = $1 LIMIT 1',
+      [permission],
+    )
+    if (existing[0]?.id !== undefined) return existing[0].id
+
     const id = randomUUID()
     await actor.pgDataSource.query(
       `INSERT INTO sys_menu (id, pid, type, name, title, sort_order, permission, status)

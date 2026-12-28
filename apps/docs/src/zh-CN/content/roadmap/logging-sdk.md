@@ -137,7 +137,6 @@ export interface LogEvent {
     build?: string
     environment: string
     clientType: string
-    realm?: string
   }
   route?: { path: string; name?: string }
   requestId?: string
@@ -155,7 +154,7 @@ export interface LogEvent {
 - `attrs` 只收扁平原语 + 长度 / 键数 / 总大小上限；**对象默认丢弃**，避免意外带出 token。
 - `error.stack` 也走脱敏；`route` 只存 path，剥 query / hash；任何 URL / 文本都要过 redactor（宁可多杀不可漏）。
 - 事件字段的语义：`scope`（模块 / 页面）、`kind`（log / error / network / auth / performance / lifecycle）、
-  `release` / `environment` / `clientType` / `realm` 是过滤与对比的一等公民；用户 / 设备 / 会话只放**假名 hash**。
+  `release` / `environment` / `clientType` 是过滤与对比的一等公民；用户 / 设备 / 会话只放**假名 hash**。
 
 ```ts
 export interface CreateLoggerOptions {

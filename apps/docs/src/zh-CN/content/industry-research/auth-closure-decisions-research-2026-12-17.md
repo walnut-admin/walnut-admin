@@ -5,8 +5,8 @@
 >
 > **定位**：为 2026-12-17 收口波次的四组决策提供行业对照与本仓取舍依据：
 >
-> 1. TOTP secret / 恢复码 / 防重放（[ADR 0048](../adr/0048-totp-recovery-replay-and-app-realm-linking-mfa.md)）；
-> 2. 同标识账号互联与「不自动合并」（[ADR 0048](../adr/0048-totp-recovery-replay-and-app-realm-linking-mfa.md)）；
+> 1. TOTP secret / 恢复码 / 防重放（[ADR 0048](../adr/0048-totp-recovery-replay-and-account-linking-mfa.md)）；
+> 2. 同标识账号互联与「不自动合并」（[ADR 0048](../adr/0048-totp-recovery-replay-and-account-linking-mfa.md)）；
 > 3. 多实例下 CAP / 配置缓存 / 会话 / socket 的共享或提示策略（[ADR 0047](../adr/0047-auth-multi-instance-readiness-shared-state.md)）；
 > 4. 桌面 loopback 发现、浏览器 LNA 权限与渐进增强（[ADR 0049](../adr/0049-desktop-loopback-progressive-enhancement-diagnostics.md)）。
 >
@@ -38,7 +38,7 @@
 - **故障语义**：重放保护依赖共享存储时，存储故障要么 fail-closed 拒绝（安全优先），要么降级为接受并
   显式告警；本仓选择前者（50302），避免在基础设施故障时静默放宽安全。
 
-### 1.2 本仓对照（[ADR 0048](../adr/0048-totp-recovery-replay-and-app-realm-linking-mfa.md)）
+### 1.2 本仓对照（[ADR 0048](../adr/0048-totp-recovery-replay-and-account-linking-mfa.md)）
 
 - 旧 secret / 二维码永不重显；备用码重生成要求 `MFA_ENROLL` 再认证 ticket + 当前 TOTP / 未用备用码
   证明，事务整组替换旧码、`no-store`、一次性展示、动态限流 4/60s、审计脱敏。
@@ -57,8 +57,8 @@
   口令（本仓为 OPAQUE）、以及启用的第三方 OAuth 绑定；第三方列表只回脱敏标识，解绑需敏感操作再证明。
 - 绑定 / 解绑属于凭据面变更：主流实现会撤销或刷新相关会话 / 授权版本，避免旧会话继续携带过期身份状态；
   写路径用唯一约束 / 事务锁防止并发双绑。
-- 跨域（realm）通常不共享账号主体；同一邮箱可在不同租户 / 域存在，但本仓只有单个 `sys_user` 与
-  `realm` 列，因此把跨 realm 同标识视为冲突而非自动桥接，保持隔离边界。
+- 跨端（旧账号隔离维度）通常不共享账号主体；同一邮箱可在不同租户 / 域存在，但本仓只有单个 `sys_user` 与
+  `旧账号隔离维度` 列，因此把跨 旧账号隔离维度 同标识视为冲突而非自动桥接，保持隔离边界。
 
 ### 2.2 本仓对照
 

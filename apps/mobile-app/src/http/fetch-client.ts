@@ -24,7 +24,7 @@ import { createResponseSignVerifier } from '@walnut/request/response-sign'
 import { createMobileCryptoSession } from '@/crypto/mobile-crypto-session'
 import { createMobileSessionKeySession } from '@/crypto/session-key/session'
 import { readSignRecoveryRequirement } from '@/crypto/sign-recovery'
-import { createSessionStore, getSessionRealm } from '@/session/session'
+import { createSessionStore } from '@/session/session'
 import { createBrowserStorage } from '@/session/storage'
 import { applyMobilePresentation } from './business/error-presentation-handler'
 import { handleMobileForbidden, showMobileMfaRequired } from './business/flows'
@@ -36,7 +36,7 @@ import {
 } from './business/policy'
 import { createMobileSessionBridge } from './business/session'
 import { rememberMobileSessionEndNoticeFromError } from './business/session-end-notice'
-import { assertRealmAllowsRequest, MOBILE_APP_CLIENT_TYPE } from './clientType'
+import { assertMobileEndpointAllowed, MOBILE_APP_CLIENT_TYPE } from './clientType'
 import { toMobileRequestError } from './errors'
 
 /**
@@ -47,7 +47,7 @@ import { toMobileRequestError } from './errors'
  * 三端点走 x-refresh-token）；登录后 RSA 握手 + 浏览器式签名（裸 hex X-Sign、双因子 HKDF、
  * raw UA 固定 MINIAPP_SIGN_UA）；旧 native signKey 通道不再调用。
  * 40112/40113 重签与 40109/40121/40102/40123/40124 清态由 core 判定。
- * LINK: self-built-qr-device-login-plan.md §5.2/§5.3 ｜ auth-realm-from-account-plan.md §2
+ * LINK: self-built-qr-device-login-plan.md §5.2/§5.3 ｜ auth-account-authority-plan.md §2
  */
 
 export { FetchHttpError } from './errors'
@@ -95,7 +95,7 @@ export interface FetchHttpClientOptions {
   /** 单测强制 crypto 模式（缺省探测）；仅在使用默认 signing 时生效。 */
   cryptoMode?: 'webcrypto' | 'pure-js'
   /**
-   * 高价值响应签名校验端口（v3-only，始终 enforce）；缺省按凭据（signing 缓存 + sessionStore.sessionKey）
+   * 响应签名校验端口（v3-only，始终 enforce）；缺省按凭据（signing 缓存 + sessionStore.sessionKey）
    * 创建。没有 off / 回滚开关：传 `null` 只用于单测隔离。
    */
   responseSign?: ResponseSignPort | null
@@ -130,6 +130,8 @@ export interface MobileHttpClient extends BaseAPIHttpClient {
    * MFA 凭据）→ 首次登记 → 重取 aesKey。服务端仍强制 AT + 设备绑定 + 高敏验证，失败原样抛出。
    */
   resetSignKey: (input?: MobileSignResetInput) => Promise<unknown>
+  /** 用设备 RSA 私钥解响应字段（`@EncryptResponse` 的 RSA 信封字段；共享能力消费）。 */
+  decryptResponseField: (encoded: string) => Promise<string>
   /**
    * Sign v3：登录 / MFA 完成后登记当前会话的 P-256 key（fresh-login，幂等 / 单飞）。
    * fresh 登记失败会清会话并抛出 → 登录页展示错误、要求重新登录（请求签 v3-only，无 v2 回退）。
@@ -172,14 +174,14 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
   let bridge: ReturnType<typeof createMobileSessionBridge> | undefined
 
   /**
-   * 端侧唯一请求入口：先做 realm 准入，再交给业务层 fetch 适配器。
+   * 端侧唯一请求入口：先做载体/登录态准入，再交给业务层 fetch 适配器。
    * 登录后 RSA 握手 / 签名材料预热在业务层 `prepare` 的 `session.ensureSignMaterial` 内完成
    * （先于读取 sent 凭据 / 写 Authorization，refresh 后的新 AT 会被统一复核）。
    */
   async function call<T = unknown>(config: BusinessFetchRequestConfig): Promise<T> {
     try {
-      // 单载体 + 会话 realm：绝对 URL / 跨 realm 端点直接拒绝，绝不带出去。
-      assertRealmAllowsRequest(getSessionRealm(store.getSession()), config.url)
+      // 单载体：绝对 URL / 匿名调用登录后端点 / 载体专属入口直接拒绝，绝不带出去。
+      assertMobileEndpointAllowed(config.url, store.getSession() !== null)
       if (client === undefined) throw new Error('[mobile-app] http client is not ready')
       return await client.request<T>(config)
     } catch (error) {
@@ -241,7 +243,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
       return headers
     },
     assertRequestAllowed: ({ path }) => {
-      assertRealmAllowsRequest(getSessionRealm(store.getSession()), path)
+      assertMobileEndpointAllowed(path, store.getSession() !== null)
     },
   }
 
@@ -292,8 +294,8 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     },
   }
 
-  // 高价值响应签名校验（X-Response-Sign，v3-only）：v3 会话 + 共享白名单缺头 / 验签失败 → fail-closed。
-  // 没有 accept 模式 / 回滚开关：runtime 恒发 `X-Response-Sign-Version: 3`。
+  // 响应签名校验（X-Response-Sign，v3-only）：已签名 v3 会话请求的成功壳全路径缺头 / 验签失败 → fail-closed。
+  // 没有 accept 模式 / 回滚开关：runtime 恒发 `X-Response-Sign-Version: 3`（服务端默认覆盖、不再读取协商头）。
   const responseSign: ResponseSignPort | null =
     options.responseSign === undefined
       ? createResponseSignVerifier({
@@ -413,6 +415,12 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
         throw new TypeError('[mobile-app] signing port does not support sign key reset')
       }
       return await signing.resetSigningKey(input)
+    },
+    decryptResponseField: async (encoded: string) => {
+      if (typeof signing.decryptResponseField !== 'function') {
+        throw new TypeError('[mobile-app] signing port does not support response field decryption')
+      }
+      return await signing.decryptResponseField(encoded)
     },
     ensureSessionKeyAfterLogin: () => sessionKey.ensureAfterLogin(),
     rotateSessionKey: () => sessionKey.rotate(),

@@ -1,5 +1,5 @@
 import type { IWalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import { ApiProperty } from '@nestjs/swagger'
 import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
 import {
@@ -107,18 +107,12 @@ export class SysLogAuthDTOBase extends WalnutAdminCommonBasicModel {
   })
   deviceId: string
 
-  /** 登录尝试的客户端形态 / 账号域（审计按端筛选；DB CHECK 封闭值域） */
+  /** 登录尝试的客户端形态（审计按端筛选；DB CHECK 封闭值域） */
   @WalnutAdminDecoratorFieldString({
     default: 'admin-web',
     swaggerOptions: { title: 'client type when auth' },
   })
   clientType: IWalnutAdminClientType
-
-  @WalnutAdminDecoratorFieldString({
-    default: 'admin',
-    swaggerOptions: { title: 'realm when auth' },
-  })
-  realm: IWalnutAdminRealm
 
   @WalnutAdminDecoratorFieldDate({
     swaggerOptions: {

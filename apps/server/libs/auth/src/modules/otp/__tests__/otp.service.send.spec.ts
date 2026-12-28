@@ -8,9 +8,9 @@ import { OtpService } from '../otp.service'
 
 /**
  * OTP 注册决策：
- * - 共享登录入口只注册 app 账号（REGISTRATION_POLICY）；adminSignup 不再创建 admin；
- * - 未知标识受 newUserSignup + (app, clientType) 端策略门控；
- * - 策略读取失败 fail-closed 40122；全 realm 统一限流（realm 仅审计元数据 = app）。
+ * - 公共自助注册统一授予最低权限角色（app-user）；adminSignup 不再创建 admin；
+ * - 未知标识受 newUserSignup + clientType 端策略门控；
+ * - 策略读取失败 fail-closed 40122；统一限流（不按端跳过）。
  */
 
 function createFakeDataSource() {
@@ -57,13 +57,10 @@ function makeService(options: {
     createLoginIdentityIfAbsent: vi.fn(async () => true),
   }
   const userShared = {
-    getAccessTokenPayloadWhenUserExisted: vi.fn(async () => ({ userId: 'user-1', realm: 'admin' })),
-    getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser: vi.fn(
-      async (payload: { realm?: string }) => ({
-        userId: 'user-new',
-        realm: payload?.realm ?? 'app',
-      }),
-    ),
+    getAccessTokenPayloadWhenUserExisted: vi.fn(async () => ({ userId: 'user-1' })),
+    getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser: vi.fn(async () => ({
+      userId: 'user-new',
+    })),
   }
   const userRepo = { findUserByUserId: vi.fn(async () => null) }
   const welcomeService = { sendWelcomeByType: vi.fn(async () => undefined) }
@@ -165,7 +162,7 @@ describe('otpService.sendVerifyCode：发送前注册校验', () => {
 
     expect(mocks.otpShared.sendVerifyCode).toHaveBeenCalledWith('email', 'a@b.c', 'zh_CN')
     expect(mocks.otpAbuse.assertSendAllowed).toHaveBeenCalledWith(
-      expect.objectContaining({ realm: 'app' }),
+      expect.objectContaining({ type: 'email', canonicalIdentifier: 'a@b.c' }),
     )
   })
 
@@ -182,7 +179,7 @@ describe('otpService.sendVerifyCode：发送前注册校验', () => {
     expect(mocks.otpAbuse.consumeDailyBudget).toHaveBeenCalledWith('email')
   })
 
-  it('app / admin 上下文都会调用多维限流（不能靠声明 admin-web 跳过），realm 元数据恒 app', async () => {
+  it('不同端上下文都会调用多维限流（不能靠声明 admin-web 跳过）', async () => {
     const mocks = makeService({ identity: usableIdentity, signup: true })
 
     await mocks.service.sendVerifyCode('email', 'a@b.c', 'zh_CN', {
@@ -195,7 +192,6 @@ describe('otpService.sendVerifyCode：发送前注册校验', () => {
       expect.objectContaining({
         type: 'email',
         canonicalIdentifier: 'a@b.c',
-        realm: 'app',
         ip: '203.0.113.9',
       }),
     )
@@ -205,7 +201,7 @@ describe('otpService.sendVerifyCode：发送前注册校验', () => {
     })
 
     expect(mocks.otpAbuse.assertSendAllowed).toHaveBeenLastCalledWith(
-      expect.objectContaining({ realm: 'app' }),
+      expect.objectContaining({ type: 'email', canonicalIdentifier: 'a@b.c' }),
     )
     expect(mocks.otpAbuse.assertSendAllowed).toHaveBeenCalledTimes(2)
   })
@@ -235,7 +231,7 @@ describe('otpService 注册判据：send / verify 共用同一 resolver 决策',
     expect(
       mocks.userShared.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser,
     ).not.toHaveBeenCalled()
-    expect(mocks.resolveWithMeta).toHaveBeenCalledWith('app', 'admin-web')
+    expect(mocks.resolveWithMeta).toHaveBeenCalledWith('admin-web')
   })
 
   it('策略启用：即使 adminSignup=1，verify 也只建 app 域账号（不自动建 admin）', async () => {
@@ -254,10 +250,10 @@ describe('otpService 注册判据：send / verify 共用同一 resolver 决策',
 
     await expect(
       mocks.service.validateIdentity('email', 'a@b.c', 'zh_CN', DEVICE_ID, 'admin-web'),
-    ).resolves.toMatchObject({ userId: 'user-new', realm: 'app' })
+    ).resolves.toMatchObject({ userId: 'user-new' })
     expect(
       mocks.userShared.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser,
-    ).toHaveBeenCalledWith({ realm: 'app' }, DEVICE_ID, expect.anything(), 'admin-web')
+    ).toHaveBeenCalledWith({}, DEVICE_ID, expect.anything(), 'admin-web')
   })
 
   it('(app, admin-web) 策略停用：verify 40122（端策略关闭），即使 adminSignup=1', async () => {

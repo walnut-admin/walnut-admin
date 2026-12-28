@@ -136,7 +136,6 @@ function makeAccessToken(overrides: Record<string, unknown> = {}): string {
   return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({
     ct: 'admin-web',
     userName: 'admin',
-    realm: 'admin',
     userId: 'u1',
     sid: 'sid-1',
     exp: Math.floor(Date.now() / 1000) + 3600,

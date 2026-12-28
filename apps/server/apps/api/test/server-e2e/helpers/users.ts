@@ -114,25 +114,25 @@ async function findSeedUser(pg: Client, userName: string): Promise<SeedUserRow> 
   const result = await pg.query<SeedUserRow>(
     `SELECT id, role_mode, current_role_id, mfa_setup
        FROM sys_user
-      WHERE user_name = $1 AND realm = 'admin'
+      WHERE user_name = $1
       LIMIT 1`,
     [userName],
   )
   const row = result.rows[0]
   if (row === undefined) {
-    throw new Error(`[server-e2e][users] seed 里找不到 admin realm 用户 "${userName}"`)
+    throw new Error(`[server-e2e][users] seed 里找不到用户 "${userName}"`)
   }
   return row
 }
 
 async function findSeedRoleId(pg: Client, roleName: string): Promise<string> {
   const result = await pg.query<{ id: string }>(
-    `SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin' LIMIT 1`,
+    `SELECT id FROM sys_role WHERE role_name = $1 LIMIT 1`,
     [roleName],
   )
   const id = result.rows[0]?.id
   if (id === undefined) {
-    throw new Error(`[server-e2e][users] seed 里找不到 admin realm 角色 "${roleName}"`)
+    throw new Error(`[server-e2e][users] seed 里找不到角色 "${roleName}"`)
   }
   return id
 }
@@ -259,8 +259,8 @@ async function insertFixtureUser(
   input: { userName: string; roleMode: string },
 ): Promise<string> {
   const result = await pg.query<{ id: string }>(
-    `INSERT INTO sys_user (user_name, nick_name, status, role_mode, current_role_id, mfa_setup, realm)
-     VALUES ($1, $2, true, $3, NULL, true, 'admin')
+    `INSERT INTO sys_user (user_name, nick_name, status, role_mode, current_role_id, mfa_setup)
+     VALUES ($1, $2, true, $3, NULL, true)
      RETURNING id`,
     [input.userName, input.userName, input.roleMode],
   )
@@ -327,8 +327,8 @@ export async function createMatrixUsers(options: CreateMatrixUsersOptions): Prom
   // ── 2. 零权限角色（有角色、无任何菜单 → permissionStrings = []） ──
   const zeroRoleName = `se2e-zero-role-${suffix}`
   const zeroRole = await pg.query<{ id: string }>(
-    `INSERT INTO sys_role (role_name, realm, description, sort_order, status, data_scope)
-     VALUES ($1, 'admin', $2, 0, true, 1)
+    `INSERT INTO sys_role (role_name, description, sort_order, status, data_scope)
+     VALUES ($1, $2, 0, true, 1)
      RETURNING id`,
     [zeroRoleName, `server-e2e 零权限角色（run ${suffix}）`],
   )

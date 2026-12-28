@@ -17,7 +17,7 @@
       "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
       "targets": [
         {
-          "expr": "sum by (job) (max by (job, realm, client_type) (walnut_auth_sessions_active))",
+          "expr": "sum by (job) (max by (job, client_type) (walnut_auth_sessions_active))",
           "legendFormat": "active sessions",
           "refId": "A"
         }
@@ -105,12 +105,12 @@
     },
     {
       "type": "timeseries",
-      "title": "Active sessions by realm / client type",
+      "title": "Active sessions by client type",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
       "targets": [
         {
-          "expr": "max by (job, realm, client_type) (walnut_auth_sessions_active)",
-          "legendFormat": "{{realm}}/{{client_type}}",
+          "expr": "max by (job, client_type) (walnut_auth_sessions_active)",
+          "legendFormat": "{{client_type}}",
           "refId": "A"
         }
       ]

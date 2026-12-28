@@ -2,7 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { AuthClientPolicyService } from '@walnut-server/auth'
-import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
+import { WalnutAdminConstAppDefaultRole } from '@walnut-server/const/role'
 import { SysUserIdentitySharedService, SysUserSharedService } from '@walnut-server/identity'
 import { ClientType } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
@@ -18,13 +18,15 @@ import {
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * F 段：登录/账号域的多端矩阵（真实 HTTP + PG/Redis），钉 §5.4 列出的缺口。
+ * F 段：登录多端矩阵（真实 HTTP + PG/Redis）。
  * - admin-desktop 入口：AT `ct` / RT 行 / 会话 / 刷新响应四方一致；入口白名单（miniapp / mobile-app → 40122）与非法 clientType（40099）。
- * - 身份一致性（K6 起无条件 enforce）：admin 入口登录 app realm 用户 → 40121；claims / 刷新声明与会话、RT 行不一致 → 40121，`share_token=true` 是唯一放行腿；`status=false` → 40122；app realm 自助注册建号并授 app-user；admin realm 注册开关 40108 由入口 `newUserSignup` 判定。
+ * - 任意账号都可在 admin-web / admin-desktop 登录（不再有账号类别闸）；
+ * - 身份一致性（无条件 enforce）：claims / 刷新声明与会话、RT 行不一致 → 40121，`share_token=true` 是唯一放行腿；`status=false` → 40122；
+ * - 公共自助注册建号并授最低权限默认角色 app-user；注册开关 40108 由入口 `newUserSignup` 判定。
  * LINK: apps/docs/src/zh-CN/content/backend/permissions/database-and-api-changes.md
  */
 
-describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 / app realm 注册）', () => {
+describe('F 段：登录多端矩阵（admin-desktop / 40121 / 40122 / 公共注册默认角色）', () => {
   let app: NestExpressApplication
   /** 主线客户端（admin-web 登录 / 刷新 / 40121 claims 用例） */
   let api: WalnutApiClient
@@ -35,8 +37,8 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
 
   const seed8 = randomUUID().slice(0, 8)
   let fixture: WalnutRootUserFixture
-  let appRealmFixture: WalnutRootUserFixture
-  let appRealmRoleId = ''
+  let plainUserFixture: WalnutRootUserFixture
+  let plainUserRoleId = ''
 
   const deviceIds: string[] = []
   const createdUserIds: string[] = []
@@ -54,7 +56,7 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
       `UPDATE auth_client_policy
           SET share_token = COALESCE($2, share_token),
               status = COALESCE($3, status)
-        WHERE realm = 'admin' AND client_type = $1`,
+        WHERE client_type = $1`,
       [clientType, patch.shareToken ?? null, patch.status ?? null],
     )
     clientPolicy().invalidate()
@@ -88,34 +90,33 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
     deviceIds.push(api.deviceId, desktop.deviceId, probe.deviceId)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `client-${seed8}`)
-    appRealmFixture = await registerRootUserFixture(app, api.pgDataSource, `client-app-${seed8}`)
-    createdUserIds.push(fixture.userId, appRealmFixture.userId)
+    plainUserFixture = await registerRootUserFixture(app, api.pgDataSource, `client-plain-${seed8}`)
+    createdUserIds.push(fixture.userId, plainUserFixture.userId)
 
-    // app realm 用户：角色轴必须也落在 app realm（读路径按 user.realm 过滤），否则登录
-    // 会先被 checkUserAndRoleStatus 以 40104 拒绝，走不到 generateAuthTokens 的 realm 闸。
-    appRealmRoleId = randomUUID()
-    createdRoleIds.push(appRealmRoleId)
+    // 普通（非 root）账号：只挂一个最小普通角色，证明登录不再看账号类别
+    plainUserRoleId = randomUUID()
+    createdRoleIds.push(plainUserRoleId)
     await api.pgDataSource.query(
-      `INSERT INTO sys_role (id, role_name, realm, status, data_scope)
-       VALUES ($1, $2, 'app', true, 1)`,
-      [appRealmRoleId, `client-acct-app-${seed8}`],
+      `INSERT INTO sys_role (id, role_name, status, data_scope)
+       VALUES ($1, $2, true, 1)`,
+      [plainUserRoleId, `client-acct-plain-${seed8}`],
     )
     await api.pgDataSource.query('DELETE FROM sys_user_role WHERE user_id = $1', [
-      appRealmFixture.userId,
+      plainUserFixture.userId,
     ])
     await api.pgDataSource.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
-      appRealmFixture.userId,
-      appRealmRoleId,
+      plainUserFixture.userId,
+      plainUserRoleId,
     ])
     await api.pgDataSource.query(
       `UPDATE sys_user
-          SET realm = 'app', role_mode = 'combinable', current_role_id = $2, mfa_setup = true
+          SET role_mode = 'combinable', current_role_id = $2, mfa_setup = true
         WHERE id = $1`,
-      [appRealmFixture.userId, appRealmRoleId],
+      [plainUserFixture.userId, plainUserRoleId],
     )
   })
 
-  it('admin-desktop 登录：AT ct/realm、RT 行、会话列表、刷新响应四方一致', async () => {
+  it('admin-desktop 登录：AT ct、RT 行、会话列表、刷新响应四方一致', async () => {
     const tokens = await performHttpOpaqueLoginWithClient(desktop, app, fixture, {
       'x-client-type': ClientType.ADMIN_DESKTOP,
     })
@@ -124,16 +125,14 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
 
     const payload = decodeJwtPayload(tokens.accessToken)
     expect(payload.ct).toBe(ClientType.ADMIN_DESKTOP)
-    expect(payload.realm).toBe('admin')
 
-    const rows: Array<{ client_type: string; realm: string; revoked: boolean }> =
-      await desktop.pgDataSource.query(
-        `SELECT client_type, realm, revoked
+    const rows: Array<{ client_type: string; revoked: boolean }> = await desktop.pgDataSource.query(
+      `SELECT client_type, revoked
            FROM auth_refresh_token
           WHERE user_id = $1 AND device_id = $2`,
-        [fixture.userId, desktop.deviceId],
-      )
-    expect(rows).toEqual([{ client_type: 'admin-desktop', realm: 'admin', revoked: false }])
+      [fixture.userId, desktop.deviceId],
+    )
+    expect(rows).toEqual([{ client_type: 'admin-desktop', revoked: false }])
 
     const sessions = await desktop.root('GET', desktop.apiPath('/auth/sessions'))
     expectOk(sessions, 'desktop session list')
@@ -178,13 +177,13 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
     expect(rows[0]?.c).toBe(0)
   })
 
-  it('admin-web 登录 app realm 用户 → 20000，AT/RT/session realm=app（不再被占位行拦）', async () => {
-    // 旧 `/auth/opaque/user/login/*` 别名只保留给 admin realm 兼容；app realm 的
-    // admin-web 登录走统一 OPAQUE `/auth/opaque/login/*`（双域 + userName 解析）。
+  it('admin-web 登录普通账号 → 20000，AT ct=admin-web、RT 行与声明端一致（任意账号可登录四端）', async () => {
+    // 旧 `/auth/opaque/user/login/*` 别名只保留给 admin-web / admin-desktop 载体；
+    // 统一 OPAQUE `/auth/opaque/login/*` 支持四端 + userName 解析。
     const attempt = await attemptHttpOpaqueLoginWithClient(
       probe,
       app,
-      appRealmFixture,
+      plainUserFixture,
       {},
       {
         endpoint: 'unified',
@@ -194,26 +193,25 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
     expect(attempt.data).not.toBeNull()
 
     const tokens = {
-      userId: appRealmFixture.userId,
-      userName: appRealmFixture.userName,
+      userId: plainUserFixture.userId,
+      userName: plainUserFixture.userName,
       accessToken: attempt.data!.accessToken,
       sessionKey: attempt.data!.sessionKey,
     }
     const payload = decodeJwtPayload(tokens.accessToken)
-    expect(payload.realm).toBe('app')
     expect(payload.ct).toBe(ClientType.ADMIN_WEB)
+    expect(payload.roleNames).toContain(`client-acct-plain-${seed8}`)
 
-    const rows: Array<{ client_type: string; realm: string; revoked: boolean }> =
-      await probe.pgDataSource.query(
-        `SELECT client_type, realm, revoked FROM auth_refresh_token
+    const rows: Array<{ client_type: string; revoked: boolean }> = await probe.pgDataSource.query(
+      `SELECT client_type, revoked FROM auth_refresh_token
           WHERE user_id = $1 AND device_id = $2 AND client_type = $3
           ORDER BY created_at DESC LIMIT 1`,
-        [appRealmFixture.userId, probe.deviceId, ClientType.ADMIN_WEB],
-      )
-    expect(rows).toEqual([{ client_type: ClientType.ADMIN_WEB, realm: 'app', revoked: false }])
+      [plainUserFixture.userId, probe.deviceId, ClientType.ADMIN_WEB],
+    )
+    expect(rows).toEqual([{ client_type: ClientType.ADMIN_WEB, revoked: false }])
 
     probe.setAuth(tokens)
-    expectOk(await probe.root('POST', probe.apiPath('/auth/signout')), 'app admin-web signout')
+    expectOk(await probe.root('POST', probe.apiPath('/auth/signout')), 'plain admin-web signout')
     probe.setAuth(null)
   })
 
@@ -312,7 +310,7 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
     desktop.setAuth(null)
   })
 
-  it('app realm 自助注册：允许建号并授予 app-user（不再 40108）；不写 identity 行', async () => {
+  it('公共自助注册：建号并授予最低权限 app-user；不写 identity 行', async () => {
     const userShared = app.get(SysUserSharedService)
     const identityShared = app.get(SysUserIdentitySharedService)
     const probeIdentifier = `client-signup-${seed8}@example.com`
@@ -326,9 +324,8 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
       [identityHash],
     )
 
-    // Batch A：app realm 的 40108 临时闸由「授予 app-user 默认角色」取代。
-    // admin realm 的注册开关 40108 在登录入口（newUserSignup）判定，不在本服务方法内；
-    // 因此这里只钉 app realm 的服务层语义。
+    // 公共注册默认角色由 contract 固定为最低权限 app-user；
+    // 注册开关 40108 在登录入口（newUserSignup）判定，不在本服务方法内。
     const payload = await userShared.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
       {},
       probe.deviceId,
@@ -337,20 +334,13 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
     )
 
     try {
-      expect(payload.realm).toBe('app')
       expect(payload.ct).toBe(ClientType.MINIAPP)
-      expect(payload.roleNames).toContain(WalnutAdminConstAppRealmDefaultRole.NAME)
+      expect(payload.roleNames).toContain(WalnutAdminConstAppDefaultRole.NAME)
 
       const afterUsers: Array<{ c: number }> = await api.pgDataSource.query(
         'SELECT count(*)::int AS c FROM sys_user',
       )
       expect(afterUsers[0]?.c).toBe((beforeUsers[0]?.c ?? 0) + 1)
-
-      const userRows: Array<{ realm: string }> = await api.pgDataSource.query(
-        'SELECT realm FROM sys_user WHERE id = $1',
-        [payload.userId],
-      )
-      expect(userRows[0]?.realm).toBe('app')
 
       const roleRows: Array<{ role_name: string }> = await api.pgDataSource.query(
         `SELECT r.role_name
@@ -359,9 +349,7 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
           WHERE ur.user_id = $1`,
         [payload.userId],
       )
-      expect(roleRows.map((row) => row.role_name)).toEqual([
-        WalnutAdminConstAppRealmDefaultRole.NAME,
-      ])
+      expect(roleRows.map((row) => row.role_name)).toEqual([WalnutAdminConstAppDefaultRole.NAME])
 
       // 本方法只建 user（手机号 identity 由微信手机号验证链在建号前写入）；这里传空 payload，
       // identity 行必须仍是 0 —— 不能靠「先建号再补身份」留下半可用账号。

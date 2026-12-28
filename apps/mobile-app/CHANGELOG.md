@@ -32,10 +32,10 @@
 
 ### 新功能
 
-- [`d3f1b81`](https://github.com/walnut-admin/walnut-admin/commit/d3f1b81e4d9e643e4e246948387f9ea93cf5f709) **mobile-app** allow app-realm QR ticket confirmation
+- [`d3f1b81`](https://github.com/walnut-admin/walnut-admin/commit/d3f1b81e4d9e643e4e246948387f9ea93cf5f709) **mobile-app** allow account QR ticket confirmation
 - [`c6dc774`](https://github.com/walnut-admin/walnut-admin/commit/c6dc774fe65e8f764f5b1bdf07b157eee562a185) **server** require standard CAP for desktop and mobile app
 - [`0509ebb`](https://github.com/walnut-admin/walnut-admin/commit/0509ebb9c43ffd2f4a1695e3755c1360535df4c6) **mobile-app** add unified OPAQUE password login
-- [`9ec2d40`](https://github.com/walnut-admin/walnut-admin/commit/9ec2d40512aa9e8d1beeef72158554c47db64089) **mobile-app** support app realm MFA and profile age
+- [`9ec2d40`](https://github.com/walnut-admin/walnut-admin/commit/9ec2d40512aa9e8d1beeef72158554c47db64089) **mobile-app** support account MFA and profile age
 - [`5638868`](https://github.com/walnut-admin/walnut-admin/commit/56388689b49daea3618608042685af755c91b3d1) **mobile-app** add profile UI and harden MFA transport and storage
 - [`69f497f`](https://github.com/walnut-admin/walnut-admin/commit/69f497fe292d439a0893168b036a69e2ce8765f0) **sign-sdk** add multi-end request signing SDK and pilot integrations
 - [`4dda3c3`](https://github.com/walnut-admin/walnut-admin/commit/4dda3c3135ccac8ef98077940a9e02776dd1cfb7) **sign-sdk** merge multi-end request signing SDK pilot

@@ -1,7 +1,7 @@
 /**
- * 存量跨端 / 跨域会话维护的过滤条件与结果类型。
+ * 存量异常会话维护的过滤条件与结果类型。
  *
- * 判据只读 `auth_refresh_token` 的现役行 + `sys_user.realm`，写操作只有「撤销 RT 行」
+ * 判据只读 `auth_refresh_token` 的现役行，写操作只有「撤销 RT 行」
  * 与「删 Redis 会话键」。为了收敛历史重试并区分普通管理员 forceQuitOnline 行，
  * `auth_refresh_token.legacy_session_cleanup_pending` 记录待清理会话键（迁移
  * 1793620000000 新增；成功删除后清回 false）。输出**不承载任何凭据字段**
@@ -29,8 +29,8 @@ export interface ISessionMaintenanceRetryCursor {
   id: string
 }
 
-/** 一行现役 RT 行被判为存量的原因（可多选；K7a 删除 client_realm_mismatch） */
-export type SessionMaintenanceAnomalyReason = 'user_realm_mismatch' | 'unknown_client_type'
+/** 一行现役 RT 行被判为存量的原因 */
+export type SessionMaintenanceAnomalyReason = 'unknown_client_type'
 
 /** 仓储层原始行（只含判据需要的列；不含 jti / encrypted_token） */
 export interface ISessionMaintenanceRawRow {
@@ -38,8 +38,6 @@ export interface ISessionMaintenanceRawRow {
   userId: string
   deviceId: string
   clientType: string
-  realm: string
-  userRealm: string
   sessionId: string | null
   expiredAt: Date
   createdAt: Date
@@ -51,8 +49,6 @@ export interface ISessionMaintenanceRow {
   userId: string
   deviceId: string
   clientType: string
-  realm: string
-  userRealm: string
   sessionId: string | null
   expiredAt: Date
   createdAt: Date
@@ -62,7 +58,6 @@ export interface ISessionMaintenanceRow {
 export interface ISessionMaintenanceReport {
   total: number
   byClientType: Record<string, number>
-  byRealm: Record<string, number>
   byReason: Record<string, number>
   userIds: string[]
   deviceIds: string[]
@@ -93,5 +88,4 @@ export interface ISessionMaintenanceStats {
   /** 现役行总数（`revoked=false AND expired_at > now()`） */
   total: number
   byClientType: Record<string, number>
-  byRealm: Record<string, number>
 }

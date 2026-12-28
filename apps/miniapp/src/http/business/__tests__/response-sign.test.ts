@@ -7,7 +7,7 @@ import { createMiniAppResponseSign } from '../response-sign'
 /**
  * 小程序响应签名凭据接线（**v3-only**）：`createMiniAppResponseSign` 默认读
  * `getCachedSigningCredentials().aesKey` + `getAuthSession().sessionKey`；这里注入凭据做纯单测
- * （白名单缺头 / 篡改 / 合法通过 / 非白名单 / 设备签）。没有 `MINIAPP_RESPONSE_SIGN_MODE` /
+ * （任意路径缺头 / 篡改 / 合法通过 / 设备签）。没有 `MINIAPP_RESPONSE_SIGN_MODE` /
  * `MINIAPP_RESPONSE_SIGN_V3_MODE` / `accept` 参数（模式 flag 已删除）。
  */
 
@@ -101,7 +101,7 @@ describe('miniapp 响应签名端口（createMiniAppResponseSign，v3-only）', 
     ).resolves.toMatchObject({ verified: false, failure: 'malformed' })
   })
 
-  it('白名单 v3 会话缺头 → missing（fail-closed，无模式开关）', async () => {
+  it('v3 会话请求缺头 → missing（fail-closed，无模式开关）', async () => {
     const verifier = createMiniAppResponseSign({ getCredentials: () => CREDS, now: () => NOW })
     await expect(
       verifier.check(checkInput({ responseSignHeader: undefined })),
@@ -116,11 +116,11 @@ describe('miniapp 响应签名端口（createMiniAppResponseSign，v3-only）', 
     })
   })
 
-  it('非白名单端点缺头 → 不要求', async () => {
+  it('普通业务端点缺头同样 fail-closed（不再按路径白名单）', async () => {
     const verifier = createMiniAppResponseSign({ getCredentials: () => CREDS, now: () => NOW })
     await expect(
       verifier.check(checkInput({ path: '/system/user/list', responseSignHeader: undefined })),
-    ).resolves.toEqual({ verified: false, failure: null })
+    ).resolves.toMatchObject({ verified: false, failure: 'missing' })
   })
 
   it('v3 绑定 method + path：换路径 / 改 method → bad-signature', async () => {

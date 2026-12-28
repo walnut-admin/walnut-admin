@@ -41,7 +41,6 @@ interface MenuRow {
   component: string | null
   title: string | null
   permission: string | null
-  realm: string
   status: boolean
   is_show: boolean
 }
@@ -121,12 +120,11 @@ describe('策略中心菜单 / 角色授权 seed 对账', () => {
       component: 'system/policy-center/index',
       title: 'sys.menu.system.policyCenter',
       permission: null,
-      realm: 'admin',
       status: true,
       is_show: true,
     })
     const parent = menus.find((row) => row.id === menu?.pid)
-    expect(parent).toMatchObject({ type: 'catalog', name: 'System', realm: 'admin' })
+    expect(parent).toMatchObject({ type: 'catalog', name: 'System' })
   })
 
   it('developer 与 admin 可见菜单；visitor 不授', () => {

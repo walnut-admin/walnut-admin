@@ -1,5 +1,5 @@
 import type { IWalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { ILoginIntentKind, ILoginIntentState } from './login-intent.types'
 import { Injectable, Logger } from '@nestjs/common'
 import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
@@ -11,9 +11,8 @@ import { LoginIntentKind } from './login-intent.types'
 
 /**
  * Login intent 审计出口（计划 §2.11 / §3.7 / Q3）。
- * 两条腿：`AuthAuditService` 事件 `login_intent_*`（kind / intentRef / 端 / realm / outcome）；
+ * 两条腿：`AuthAuditService` 事件 `login_intent_*`（kind / intentRef / 端 / outcome）；
  * `sys_log_auth` 只在 exchange 写（QR: `qrcode` + `qr:<ref>`；device: `device` + `device:<ref>`）。
- * realm 来自审计调用方看到的实际账号域（确认端 / 票目标），不硬编码 admin。
  * 不写 ticket / verifier / token / 账号 / 手机号 / 邮箱；中间态不落库；写失败吞掉 warn。
  */
 @Injectable()
@@ -32,7 +31,6 @@ export class LoginIntentAuditService {
     intentRef?: string | null
     webDeviceId: string
     clientType: IWalnutAdminClientType
-    realm?: IWalnutAdminRealm | null
     kind?: ILoginIntentKind
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_CREATE, {
@@ -41,7 +39,6 @@ export class LoginIntentAuditService {
       intentRef: input.intentRef ?? null,
       deviceId: input.webDeviceId,
       clientType: input.clientType,
-      realm: input.realm ?? null,
       kind: input.kind ?? LoginIntentKind.QR,
     })
   }
@@ -54,7 +51,6 @@ export class LoginIntentAuditService {
     userId: string
     deviceId: string
     clientType: IWalnutAdminClientType
-    realm?: IWalnutAdminRealm | null
     kind?: ILoginIntentKind
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_ATTACH, {
@@ -64,7 +60,6 @@ export class LoginIntentAuditService {
       userId: input.userId,
       deviceId: input.deviceId,
       clientType: input.clientType,
-      realm: input.realm ?? null,
       kind: input.kind ?? LoginIntentKind.QR,
     })
   }
@@ -78,7 +73,6 @@ export class LoginIntentAuditService {
     deviceId: string
     clientType: IWalnutAdminClientType
     method?: string | null
-    realm?: IWalnutAdminRealm | null
     kind?: ILoginIntentKind
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_APPROVE, {
@@ -88,7 +82,6 @@ export class LoginIntentAuditService {
       userId: input.userId,
       deviceId: input.deviceId,
       clientType: input.clientType,
-      realm: input.realm ?? null,
       kind: input.kind ?? LoginIntentKind.QR,
       meta: { method: input.method ?? 'confirm' },
     })
@@ -102,7 +95,6 @@ export class LoginIntentAuditService {
     userId: string
     deviceId: string
     clientType: IWalnutAdminClientType
-    realm?: IWalnutAdminRealm | null
     kind?: ILoginIntentKind
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_DENY, {
@@ -112,7 +104,6 @@ export class LoginIntentAuditService {
       userId: input.userId,
       deviceId: input.deviceId,
       clientType: input.clientType,
-      realm: input.realm ?? null,
       kind: input.kind ?? LoginIntentKind.QR,
     })
   }
@@ -125,7 +116,6 @@ export class LoginIntentAuditService {
     webDeviceId: string
     clientType: IWalnutAdminClientType
     userId?: string | null
-    realm?: IWalnutAdminRealm | null
     kind?: ILoginIntentKind
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_CONSUME, {
@@ -135,7 +125,6 @@ export class LoginIntentAuditService {
       userId: input.userId ?? null,
       deviceId: input.webDeviceId,
       clientType: input.clientType,
-      realm: input.realm ?? null,
       kind: input.kind ?? LoginIntentKind.QR,
     })
   }
@@ -147,7 +136,6 @@ export class LoginIntentAuditService {
     intentRef: string
     webDeviceId: string
     clientType: IWalnutAdminClientType
-    realm?: IWalnutAdminRealm | null
     kind?: ILoginIntentKind
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_CANCEL, {
@@ -156,7 +144,6 @@ export class LoginIntentAuditService {
       intentRef: input.intentRef,
       deviceId: input.webDeviceId,
       clientType: input.clientType,
-      realm: input.realm ?? null,
       kind: input.kind ?? LoginIntentKind.QR,
     })
   }
@@ -168,7 +155,6 @@ export class LoginIntentAuditService {
     state?: ILoginIntentState | null
     deviceId?: string | null
     clientType?: IWalnutAdminClientType | null
-    realm?: IWalnutAdminRealm | null
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_EXPIRE, {
       outcome: 'failure',
@@ -177,7 +163,6 @@ export class LoginIntentAuditService {
       kind: input.kind,
       deviceId: input.deviceId ?? null,
       clientType: input.clientType ?? null,
-      realm: input.realm ?? null,
       meta: { state: input.state ?? 'EXPIRED' },
     })
   }
@@ -188,7 +173,6 @@ export class LoginIntentAuditService {
     webDeviceId: string
     clientType: IWalnutAdminClientType
     reason?: string | null
-    realm?: IWalnutAdminRealm | null
     kind?: ILoginIntentKind
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_REUSE, {
@@ -197,7 +181,6 @@ export class LoginIntentAuditService {
       intentRef: input.intentRef,
       deviceId: input.webDeviceId,
       clientType: input.clientType,
-      realm: input.realm ?? null,
       kind: input.kind ?? LoginIntentKind.QR,
     })
   }
@@ -205,7 +188,6 @@ export class LoginIntentAuditService {
   /**
    * exchange 的 `sys_log_auth` 落点（计划 §3.7）：成功 / 失败各一条。
    * `msg` 只放 i18n 文案；`user_name` / `location` 留空（不写账号 / 地点原文）。
-   * `realm` 是本次兑换实际账号域（成功取确认端；失败按票据 / 声明兜底）。
    */
   async recordQrExchange(input: ILoginIntentExchangeAuditInput): Promise<void> {
     await this.recordExchange({
@@ -252,7 +234,6 @@ export class LoginIntentAuditService {
         type: args.type,
         deviceId: input.webDeviceId,
         clientType: input.clientType,
-        realm: input.realm,
       })
     } catch {
       // 旁路写：错误信息里也不带 SQL / 参数 / ticket；只记一条通用 warn。
@@ -269,7 +250,6 @@ export class LoginIntentAuditService {
       userId?: string | null
       deviceId: string | null
       clientType: IWalnutAdminClientType | null
-      realm: IWalnutAdminRealm | null
       kind?: ILoginIntentKind
       meta?: Record<string, unknown>
     },
@@ -282,7 +262,6 @@ export class LoginIntentAuditService {
       userId: fields.userId ?? null,
       deviceId: fields.deviceId,
       clientType: fields.clientType,
-      realm: fields.realm,
       reason: fields.reason,
       ...(fields.meta === undefined ? {} : { meta: fields.meta }),
     })
@@ -311,7 +290,6 @@ export interface ILoginIntentExchangeAuditInput {
   clientType: IWalnutAdminClientType
   webDeviceId: string
   userId?: string | null
-  realm: IWalnutAdminRealm
   ip?: string | null
   os?: string | null
   browser?: string | null

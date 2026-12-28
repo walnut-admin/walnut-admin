@@ -1,7 +1,7 @@
 /**
  * `@walnut/error-presentation` 公共入口（也支持子路径：`@walnut/error-presentation/base` 等）。
  *
- * 纯数据 + 纯函数：90 码表现表 / 三端 override / session-end notice / resolver / 校验辅助。
+ * 纯数据 + 纯函数：88 码表现表 / 三端 override / session-end notice / resolver / 校验辅助。
  * 只依赖 `@walnut/contract`；不 import UI / 路由 / store / SDK / request / 网络。
  */
 
@@ -56,4 +56,47 @@ export {
   COPY_KEY_PATTERN,
   validateErrorPresentation,
 } from './validate'
-export * from './vocabulary'
+export {
+  ALL_ERROR_ACTIONS,
+  ALL_ERROR_CODES,
+  ALL_ERROR_GROUPS,
+  ALL_ERROR_NOT_ALLOWED_REASONS,
+  ALL_ERROR_PAGES,
+  ALL_ERROR_SEVERITIES,
+  ALL_ERROR_STAGES,
+  ALL_ERROR_SURFACES,
+  ALL_ERROR_TAGS,
+  ALL_ERROR_UI_KINDS,
+  ALL_EVIDENCE_CLASSES,
+  deriveErrorUiKind,
+  ERROR_PRIMARY_ACTIONS,
+  ERROR_SEMANTIC_ACTIONS,
+  isErrorAction,
+  isErrorGroup,
+  isErrorNotAllowedReason,
+  isErrorPageId,
+  isErrorPrimaryAction,
+  isErrorSeverity,
+  isErrorStage,
+  isErrorSurface,
+  isErrorTag,
+  isErrorUiKind,
+  isEvidenceClass,
+  isKnownErrorCode,
+  isSemanticErrorAction,
+  isSessionEndRevokeReason,
+  SESSION_END_REVOKE_REASONS,
+} from './vocabulary'
+export type {
+  ErrorAction,
+  ErrorGroup,
+  ErrorNotAllowedReason,
+  ErrorPageId,
+  ErrorSeverity,
+  ErrorStage,
+  ErrorSurface,
+  ErrorTag,
+  ErrorUiKind,
+  EvidenceClass,
+  SessionEndRevokeReason,
+} from './vocabulary'

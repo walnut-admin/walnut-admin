@@ -3,7 +3,7 @@
 Vue 3 + Vite 的 web 内核 + Capacitor Android 壳。客户端只有一个载体：
 `x-client-type=mobile-app`，不再按构建期 target 产出 admin-mobile / app 两个包。
 完成设备登记、OTP 登录、统一 OPAQUE 口令登录、**设备 RSA + PoP + 浏览器式签名**（Round6；旧 native per-session `signKey` 已退役）、body RT 与会话持久化；
-登录成功后由 AT 的 realm 决定能力：admin realm 可走 MFA / 扫码确认，app realm 只有普通自助能力。
+登录后能力由角色权限、端能力（clientType）与安全策略决定：任何账号满足条件都可走 MFA / 扫码确认。
 密码 tab 由 `GET /auth/capabilities` 的 `channels.opaque.enabled` 控制显隐（探测失败 fail-closed 隐藏）。
 AT/RT/sessionKey 与设备 RSA 私钥（Round6；Keystore AES 包裹）、`exportKey`（Round6，独立槽）在 Android Keystore 安全存储（AES-256-GCM，见「安全存储与备份」）；旧 `signKey` 槽保留但不再读写。
 
@@ -19,12 +19,12 @@ AT/RT/sessionKey 与设备 RSA 私钥（Round6；Keystore AES 包裹）、`expor
 > **2026-12-20 Round7 状态**：**Sign v2 / 一次性 ticket / 响应签名 / R2-B 已接** —— 所有签名请求发 `X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>`（canonical 10 字段含 UA / `ticketId`；wire body SHA-256；登录前 `anon:req` 匿名单因子）；高敏操作 40119 → step-up 页采集验证码 → `POST /security/sensitive/verify` → `X-Sign-Ticket` 重放一次；响应验签（`responseSign` 注入，失败 `BusinessRequestError(code=40099, kind='response-signature')`，不清态 / 不重试；`responseSign: null` 可回滚）；R2-B 握手识别 `previousChallenge`，旧钥丢失尝试自动 reset **最多一次**（仅 fresh-login 生效；`resetSigningKey` 无 UI 入口；reset 端点免签 / 不进通用 step-up（F2））；旧 `Sensitive` 授权不读。**真实 AVD**：最终 `b6c56772` **run-7 PASS**（v2 13/13、`X-Response-Sign` mfa verify 1、自愈 / 冷启 / signout；ticket 合并后无回归）；`8e887ca5` 全链 PASS、`4d2eee99` run-6 v2 13/13 + 响应签；R2-B reset 真实端 E2E 未跑（单测 + API 覆盖）。
 > 旧 signKey 通道**彻底删除** —— 服务端 `MiniAppSignService` / `/security/sign/miniapp/key` 路由 / 契约常量已删（**40400 NOT_FOUND**）；mobile 的 `SIGN_CREDENTIALS` 旧安全槽、`SignChannelUnavailableError` 与旧槽升级清理、`http/sign.ts` 已删除；旧拦截器回滚开关不适用于 mobile（一直无开关）。详见 [Round7 实现摘要](../docs/src/zh-CN/content/shared/sign.md) 与 `e2e-mobile-miniapp.md`。
 
-**服务端现状（K7c 已完成）**：服务端 `admin-mobile` 载体、策略行、签名通道与 e2e suite 已全部删除
-（无兼容层）；`miniapp` / `mobile-app` 的 `allowedRealms` 同时包含 `app` / `admin`，管理员账号
-OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫码确认允许集也已放开。真实设备 /
+**服务端现状**：`admin-mobile` 载体、旧账号策略维度、签名通道与 e2e suite 已全部删除
+（无兼容层）；所有账号均可在四端登录，`miniapp` / `mobile-app` 的扫码确认不再按账号分类限制，
+按端能力、已认证与服务端策略放行；需要 MFA 的账号完成 MFA 后才能进入业务端点。真实设备 /
 模拟器的人工证据（登录、MFA、扫码、Keystore）仍待补，本文不把自动化通过写成真机已验收。
 批次计划见
-[`auth-realm-from-account-plan.md`](../../apps/docs/src/zh-CN/content/plans/auth-realm-from-account-plan.md)
+[`auth-account-authority-plan.md`](../../apps/docs/src/zh-CN/content/plans/auth-account-authority-plan.md)
 与 [`self-built-qr-device-login-plan.md`](../../apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md)。
 
 ## 目录与 D6
@@ -42,19 +42,17 @@ OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫�
   `mobile-app`；没有 `VITE_MOBILE_APP_TARGET`、`dev:admin-mobile`、`build:app`。
 - `src/http/clientType.ts` 固定 `MOBILE_APP_CLIENT_TYPE = mobile-app`，签名通道固定
   `MINIAPP_SIGN_UA`（服务端 SignGuard 把 mobile-app 与 miniapp 并入同一 native 通道）。
-- realm 不是构建期常量：登录 / 刷新响应只校验 clientType；realm 从 AT 解出
-  （`getSessionRealm`），同一安装包可承载 admin / app 账号。
-- HTTP 客户端不接受逐请求的 clientType 覆盖；端点准入只按当前会话 realm：
-  admin realm 才能调 `/auth/qr/**`、`/auth/mfa/**`、`/system/user/mfa/**`、
-  `/auth/opaque/admin/**`；app realm / 登录前拒绝这些管理员能力端点；admin realm
-  反过来拒绝 `/auth/app/**`、`/auth/opaque/user/**` 等 app 自助端点；小程序入口恒拒绝。
-  绝对 URL 与非 `/` 路径同样直接拒绝。
-- 登录页不区分「管理员 App / 用户 App」：OTP 成功后若 AT realm 是 admin，读取 MFA
-  状态并在需要时进入 TOTP / 备用码；app realm 直接进首页。扫码入口与 `/scan` 路由只对 admin
-  realm 会话显示 / 放行。服务端 K7c 已放开 admin realm 与 QR 允许集；真机证据待补。
+- 账号能力不是构建期常量：登录 / 刷新响应只校验 clientType；会话能力由服务端下发的角色权限、
+  端能力与 MFA 状态决定，同一安装包可承载任意账号。
+- HTTP 客户端不接受逐请求的 clientType 覆盖；端点准入只按 `clientType`、登录态、角色权限与服务端
+  策略：任何账号登录后均可调用其权限允许的端点，管理类能力需要相应权限点 / 角色门，不再由
+  服务端或客户端按账号分类统一拦截。绝对 URL 与非 `/` 路径同样直接拒绝。
+- 登录页不区分「管理员 App / 用户 App」：登录成功后按服务端返回的 MFA 要求与角色安全属性进入
+  TOTP / 备用码或直接进首页。扫码入口与 `/scan` 路由按已认证 + `qrConfirmUi` 能力 + 服务端允许
+  显示 / 放行，不按账号分类限制；真机证据待补。
 - 密码 tab 已从 app-password 切到统一 OPAQUE（`/auth/opaque/login/*`）：按
   `GET /auth/capabilities` 的 `channels.opaque.enabled` 控制显隐，探测失败 fail-closed 隐藏；
-  管理员与 app 账号同一入口，登录后按 realm 分流 MFA / 普通会话。
+  所有账号同一入口，登录后按角色 / 端策略的 MFA 要求分流。
 
 ### 请求 / 签名 / 会话
 
@@ -89,7 +87,7 @@ OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫�
   （昵称 / 简介 / 年龄 1-150 / 头像地址，按 contract 常量本地校验）；MFA 验证轮换出的
   RT 先 `await store.flush()` 落盘再返回。
 - 启动恢复 / 刷新 / 握手 / 401 分流都不依赖构建 target：只校验 AT 的 clientType
-  与过期状态，realm 从 AT 读。
+  与过期状态。
 - 会话持久化：AT/RT/sessionKey/userName 一个 JSON 包（`WALNUT_MOBILE_APP_SESSION`），
   加 Round6 独立安全槽：设备 RSA 私钥（`WALNUT_MOBILE_APP_DEVICE_RSA_KEY`，Keystore AES 包裹）与 `exportKey`（`EXPORT_KEY`）；
   它们在原生端进入 Android Keystore 安全存储；旧 `WALNUT_MOBILE_APP_SIGN_KEY` 槽保留但不再读写。
@@ -121,7 +119,7 @@ OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫�
 
 ### 已知边界
 
-- **服务端 K7c 已完成（工作区；主会话验证中）**：`mobile-app` 同时承载 admin / app 账号域，
+- **服务端 K7c 已完成（工作区；主会话验证中）**：`mobile-app` 同时承载 admin / app 账号，
   管理员 OTP 后必须完成 MFA（否则业务端点 40115），扫码确认已放开。真实设备 /
   模拟器证据仍待补，不宣称真机全链已验收。
 - 管理员 OPAQUE 已接统一 `/auth/opaque/login/*`；原生 WebView 的 WASM / WebCrypto 真机可用性仍待验收。
@@ -201,8 +199,8 @@ pnpm --filter @walnut/mobile-app dev      # http://127.0.0.1:5173
 
 `/api/*` 由 Vite dev server 按 `.env` 的 `VITE_PROXY` 代理到 `http://127.0.0.1:3000/w/v1`，
 与 `apps/admin` 的 `useAppEnvProxy` 同语义（前缀去掉、尾部保留）。dev / build 都只有
-`mobile-app` 一个客户端；首屏会自动登记设备，随后可发 OTP / 登录。管理员账号 OTP 后按
-账号 realm 进入 MFA（K7c 已放开 admin realm）；app 账号直接进首页。
+`mobile-app` 一个客户端；首屏会自动登记设备，随后可发 OTP / 登录。任意账号 OTP 后按
+有效角色 `require_mfa` 与端策略进入 MFA；不要求 MFA 的账号直接进首页。
 
 ### Bootstrap 冒烟（`dev:smoke`）
 
@@ -263,7 +261,7 @@ pnpm --filter @walnut/mobile-app dev:smoke       # 开发态启动冒烟
 pnpm --filter @walnut/mobile-app test:e2e:android # Maestro（需模拟器 + 已安装 APK）
 ```
 
-`test` 覆盖单载体常量与会话 realm 端点约束（`src/http/clientType.ts` / `build/single-target.test.ts`）、**Round6 设备 RSA / PoP / 浏览器式签名 / v1 响应信封 / `exportKey` 槽**与旧 native 签名原文 / HMAC（`src/http/sign.ts`，Node `createHmac` 交叉验证）、fetch 客户端（固定头 / 签名 / body RT /
+`test` 覆盖单载体常量与会话端点准入约束（按 clientType / 角色权限；`src/http/clientType.ts` / `build/single-target.test.ts`）、**Round6 设备 RSA / PoP / 浏览器式签名 / v1 响应信封 / `exportKey` 槽**与旧 native 签名原文 / HMAC（`src/http/sign.ts`，Node `createHmac` 交叉验证）、fetch 客户端（固定头 / 签名 / body RT /
 401 分流 / flush）、设备登记、OTP / MFA API、会话存储与启动恢复、安全存储
 （`src/session/secure-storage.test.ts`：迁移、协议 / 可用性、解密 / 写失败、迟到写、
 坏 JSON、登录 / 刷新 mode）；`src/http/runtime.test.ts` 起一个本地 `node:http` 服务走真实

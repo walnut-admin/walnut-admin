@@ -29,7 +29,7 @@ const vite = spawn(
   {
     cwd: appRoot,
     stdio: 'inherit',
-    // 单载体：live reload 与 APK 都固定 clientType=mobile-app；realm 由登录账号决定。
+    // 单载体：live reload 与 APK 都固定 clientType=mobile-app；功能由角色权限与策略决定。
     env: process.env,
   },
 )

@@ -47,7 +47,7 @@ export class SysDeletedService {
     })
   }
 
-  async deleteRealMany(ids: string[]) {
+  async deletePermanentlyMany(ids: string[]) {
     return this.deletedBasicRepo.deleteRealByIdMany(ids)
   }
 
@@ -127,7 +127,7 @@ export class SysDeletedService {
 
   /**
    * 恢复/物理删除的统一数据权限门（R2-B3 / D-10）：自己删的放行，否则必须 ALL；
-   * SysUser 快照另限当前 realm 启用的 root/developer（快照无 junction，无法判目标角色）。
+   * SysUser 快照另限有效的高权限受保护角色（super / protected；快照无 junction，无法判目标角色）。
    */
   private async assertCanManageSnapshot(
     deleted: SysDeletedEntity,
@@ -142,7 +142,7 @@ export class SysDeletedService {
     }
 
     if (deleted.modelName === WalnutModelName.SYS_USER) {
-      const allowed = await this.dataScopeService.isRootOrDeveloperActor(actorUserId, em)
+      const allowed = await this.dataScopeService.isProtectedActor(actorUserId, em)
       if (!allowed) {
         throw new WalnutAdminExceptionNoAccessPermission()
       }

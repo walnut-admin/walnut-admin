@@ -451,8 +451,9 @@ export const COMMANDS: readonly Command[] = [
     why:
       '破坏性契约变更只有在合并进 main 之前拦得住：合并之后 main 与自己的基线不再有 diff。' +
       '本地按 oasdiff 可用性降级（本机二进制 → docker → 跳过），CI 的 openapi job 是权威闸门；' +
-      '已批准的 ERR / WARN 分别记在 tooling/scripts/contract/oasdiff-approved-breakings.txt 与 ' +
-      'oasdiff-warn-ignore.txt（均是一次性账本，合并后清空）。',
+      '已批准的 ERR / WARN 记在 tooling/scripts/contract/ 的文本账本（oasdiff-approved-breakings.txt / ' +
+      'oasdiff-warn-ignore.txt）或本轮 fingerprint 账本（oasdiff-approved-fingerprints.json，' +
+      '零旧术语、按 oasdiff 原生 fingerprint 精确批准）；均是一次性账本，合并后清空。',
     argv: ['exec', 'walnut-contract-diff'],
   },
   {
@@ -956,7 +957,7 @@ export const COMMANDS: readonly Command[] = [
     id: 'db:audit:login-identifiers',
     group: '数据库',
     label: '只读审计：登录手机号/邮箱 canonical 化（重复组 / 待改行）',
-    why: 'admin 存量 value/valueHash 是原文（大小写 / +86 / 分隔符），app 规范化后会各建一个账号并绕过 40137。先 audit 看重复组，owner 人工处理后再 migrate；本命令只读、只打印 user id / hash 前 12 位，不打印明文。计划 auth-app-realm-otp-plan §3.9 / §8.1 step 0。',
+    why: '存量登录标识 value/valueHash 是原文（大小写 / +86 / 分隔符），规范化后会各建一个账号。先 audit 看重复组，owner 人工处理后再 migrate；本命令只读、只打印 user id / hash 前 12 位，不打印明文。计划 auth-app-otp-login-plan §3.9 / §8.1 step 0。',
     argv: ['exec', 'walnut-db-audit-login-identifiers'],
   },
   {
@@ -969,8 +970,8 @@ export const COMMANDS: readonly Command[] = [
   {
     id: 'auth:cleanup:legacy',
     group: '数据库',
-    label: '存量跨端/跨域会话清理（本地先构建；默认 dry-run，--apply --yes 才撤销）',
-    why: '强制开关打开后，存量 RT 行不会自己消失：dry-run 先分类（行 realm × 用户 realm / 端映射），核对后再 --apply --yes 撤销 RT 行 + 删 Redis 会话键；撤销不可逆，所以默认只读且 apply 必须显式确认。生产镜像用 docker compose exec backend node dist/apps/cli/src/auth-session-maintenance.js（不跑 pnpm/nest）。账本见 plans/auth-r1-production-hardening-plan.md 的上线 / 回滚 runbook。',
+    label: '存量旧会话清理（本地先构建；默认 dry-run，--apply --yes 才撤销）',
+    why: '存量旧会话不会自己消失：dry-run 先按全局会话 / 角色 / 状态分类，核对后再 --apply --yes 撤销 RT 行 + 删 Redis 会话键；撤销不可逆，所以默认只读且 apply 必须显式确认。生产镜像用 docker compose exec backend node dist/apps/cli/src/auth-session-maintenance.js（不跑 pnpm/nest）。账本见 plans/auth-r1-production-hardening-plan.md 的上线 / 回滚 runbook。',
     argv: ['-C', 'apps/server', 'auth:sessions:maintenance:dev'],
   },
   {

@@ -1,10 +1,9 @@
 /**
- * 准入元数据的 metadata key（K1 先落 key，装饰器在 K2 落）。
+ * 准入元数据的 metadata key。
  *
  * 放在中立的 `@walnut-server/const`：`libs/auth` 的 AuthPolicyService 与
- * `libs/guards` 的 RealmGuard 都能 import，同时避免 auth → guards 反向依赖
- * （auth-kernel-refactor-plan §1.1）。K1 没有任何 handler 声明这些 key，因此
- * RealmGuard 对所有请求只记 `metadata_missing`，零行为变化。
+ * `libs/guards` 的 AdmissionGuard 都能 import，同时避免 auth → guards 反向依赖
+ * （auth-kernel-refactor-plan §1.1）。
  */
 export const WalnutAdminConstDecoratorAuthMetadataKey = {
   /**
@@ -15,8 +14,12 @@ export const WalnutAdminConstDecoratorAuthMetadataKey = {
    * 的 reason。重复声明无害（同一 handler 既有类级 JwtFree 又有方法级 @Public）。
    */
   PUBLIC: Symbol('WALNUT_ADMIN_CONST_DECORATOR_METADATAKEY_PUBLIC'),
-  /** 端点允许的账号域列表（`@RequireRealm`） */
-  REALM: Symbol('WALNUT_ADMIN_CONST_DECORATOR_METADATAKEY_REALM'),
+  /**
+   * 端点声明「需要已认证访问准入」（`@RequireAccess()`，无取值）。
+   * 与 `@Public` / `@AuthenticatedOnly` 一起构成非公开端点的准入类别；准入守卫据此
+   * 读取 metadata 并进入 `evaluateAccess`（clientType 声明 / 账号状态由策略判定）。
+   */
+  ACCESS: Symbol('WALNUT_ADMIN_CONST_DECORATOR_METADATAKEY_ACCESS'),
   /** 端点允许的客户端形态列表（`@RequireClientType`） */
   CLIENT_TYPE: Symbol('WALNUT_ADMIN_CONST_DECORATOR_METADATAKEY_CLIENT_TYPE'),
   /** 端点只允许已认证主体（`@AuthenticatedOnly`） */

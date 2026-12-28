@@ -584,7 +584,7 @@ export class WalnutProtocolClient {
   /**
    * 已登录 + 真实 sensitive step-up 的 root 请求（一次性 X-Sign-Ticket）：
    * 40119 → `POST /security/sensitive/verify`（TOTP 新时间步码换票）→ 同一请求带票重放一次。
-   * 首次无票被拒的 challenge 绑定 user/device/sid/realm/action/resourceHash/bodyHash；
+   * 首次无票被拒的 challenge 绑定 user/device/sid/action/resourceHash/bodyHash；
    * 本方法不写 Redis、不绕过校验，重放失败按真实业务错误抛出；首次即成功则直接返回。
    */
   async rootWithStepUp<T = Record<string, unknown>>(

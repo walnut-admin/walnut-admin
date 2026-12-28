@@ -10,7 +10,7 @@ import type { ScenarioSettingsManager } from './auth-scenario-settings'
 import type { ServerE2eApiClient } from './client'
 import type { ServerE2EIdentity } from './const'
 import { randomBytes } from 'node:crypto'
-import { Realm, Role, RoleMode } from '@walnut/contract'
+import { Role, RoleMode } from '@walnut/contract'
 import { generateSecret } from 'otplib'
 import { loginAppUserWithOtp } from './app-users'
 import {
@@ -198,8 +198,8 @@ export async function seedScenarioAccounts(
   for (const spec of accountSpecs) {
     await pg.query(
       `INSERT INTO sys_user
-       (id, user_name, nick_name, status, role_mode, current_role_id, mfa_setup, realm, dept_id)
-     VALUES ($1, $2, $3, true, 'switchable', NULL, $4, 'admin', $5)`,
+       (id, user_name, nick_name, status, role_mode, current_role_id, mfa_setup, dept_id)
+     VALUES ($1, $2, $3, true, 'switchable', NULL, $4, $5)`,
       [spec.userId, userNameOfKey(spec.key), userNameOfKey(spec.key), spec.mfaSetup, spec.deptId],
     )
   }
@@ -231,8 +231,8 @@ export async function seedScenarioAccounts(
     const name = userNameOf(target.key)
     await pg.query(
       `INSERT INTO sys_user
-       (id, user_name, nick_name, status, role_mode, current_role_id, mfa_setup, realm, dept_id)
-     VALUES ($1, $2, $3, true, 'switchable', NULL, false, 'admin', $4)`,
+       (id, user_name, nick_name, status, role_mode, current_role_id, mfa_setup, dept_id)
+     VALUES ($1, $2, $3, true, 'switchable', NULL, false, $4)`,
       [target.id, name, name, target.deptId],
     )
   }
@@ -284,7 +284,7 @@ export async function seedScenarioAccounts(
 
   const otpEmails: string[] = []
 
-  /** 用真实 OTP 自动注册建 app 账号 → 提升到 admin realm + 指定角色（OTP-only 账号） */
+  /** 用真实 OTP 自动注册建账号 → 改挂指定角色（OTP-only 账号；全局账号不再有类别字段） */
   async function createOtpAdminAccount(input: {
     key: ScenarioAccountKey
     emailTag: string
@@ -314,7 +314,7 @@ export async function seedScenarioAccounts(
     }
     await pg.query(
       `UPDATE sys_user
-        SET user_name = $2, nick_name = $2, realm = 'admin', role_mode = $3,
+        SET user_name = $2, nick_name = $2, role_mode = $3,
             current_role_id = $4, mfa_setup = $5, status = true, dept_id = $6,
             updated_at = now()
       WHERE id = $1`,
@@ -328,7 +328,6 @@ export async function seedScenarioAccounts(
       userName,
       password: '',
       email,
-      realm: Realm.ADMIN,
       roleIds: input.roleIds,
       roleNames: input.roleNames,
       roleMode: input.roleMode,
@@ -350,7 +349,7 @@ export async function seedScenarioAccounts(
   const appUserName = `${SCENARIO_PREFIX}-appuser-${suffix}`
   await pg.query(
     `UPDATE sys_user
-      SET user_name = $2, nick_name = $2, realm = 'app', role_mode = $3,
+      SET user_name = $2, nick_name = $2, role_mode = $3,
           current_role_id = $4, mfa_setup = false, status = true, updated_at = now()
     WHERE id = $1`,
     [appUserId, appUserName, RoleMode.SWITCH, appUserRoleId],
@@ -379,7 +378,7 @@ export async function seedScenarioAccounts(
   ])
   await pg.query(
     `UPDATE sys_user
-      SET user_name = $2, nick_name = $2, realm = 'admin', role_mode = $3,
+      SET user_name = $2, nick_name = $2, role_mode = $3,
           current_role_id = $4, mfa_setup = true, status = true, updated_at = now()
     WHERE id = $1`,
     [adminNativeUserId, adminNativeUserName, RoleMode.COMBINE, adminRoleId],
@@ -405,7 +404,9 @@ export async function seedScenarioAccounts(
       roleNames: [Role.VISITOR],
       roleMode: RoleMode.SWITCH,
       currentRoleId: visitorRoleId,
-      mfaSetup: false,
+      // Round18：visitor 角色 require_mfa=true（统一模型下角色自带 MFA 底线），场景账号
+      // 必须具备已绑定 MFA 的安全前提；否则所有已登录请求都会被 MFA guard 40114 拦住。
+      mfaSetup: true,
       deptId: null,
     }),
     visitorBusiness: await createOtpAdminAccount({
@@ -483,7 +484,8 @@ export async function seedScenarioAccounts(
       roleNames: [Role.VISITOR],
       roleMode: RoleMode.SWITCH,
       currentRoleId: visitorRoleId,
-      mfaSetup: false,
+      // 同 visitorOnly：visitor 角色 require_mfa=true，策略/会话场景需先具备 MFA 绑定。
+      mfaSetup: true,
       deptId: null,
     }),
   }

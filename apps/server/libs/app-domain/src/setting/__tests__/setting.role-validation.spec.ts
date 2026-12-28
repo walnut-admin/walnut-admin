@@ -23,7 +23,8 @@ function roleRepoOf(
     id: string
     roleName: string
     status: boolean
-    realm: string
+    isSuper?: boolean
+    isProtected?: boolean
   } | null,
 ) {
   return { findById: vi.fn(async () => role) }
@@ -57,28 +58,30 @@ describe('isSafeDefaultRoleId', () => {
 })
 
 describe('assertDefaultRoleAssignable', () => {
-  it('active / admin realm / 非 safe 角色 → 放行', async () => {
+  it('active / 非 super / 非 protected / 非 safe 角色 → 放行', async () => {
     await expect(
       assertDefaultRoleAssignable(
         valueOf(VALID_ROLE_ID),
         roleRepoOf({
           id: VALID_ROLE_ID,
-          roleName: 'visitor',
+          roleName: 'operator',
           status: true,
-          realm: 'admin',
+          isSuper: false,
+          isProtected: false,
         }) as never,
       ),
     ).resolves.toBeUndefined()
   })
 
-  it('defaultRole 命中 safe role id → 40000（即使角色行看起来是 visitor）', async () => {
+  it('defaultRole 命中 safe role id → 40000（即使角色行是普通角色）', async () => {
     const safeRoleId = WalnutAdminConstSafeRoleId[0]
     if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
     const repo = roleRepoOf({
       id: safeRoleId,
-      roleName: 'visitor',
+      roleName: 'operator',
       status: true,
-      realm: 'admin',
+      isSuper: false,
+      isProtected: false,
     })
 
     await expect(
@@ -87,18 +90,33 @@ describe('assertDefaultRoleAssignable', () => {
     expect(repo.findById).not.toHaveBeenCalled()
   })
 
-  it('角色名 root/developer → 40000（不依赖 id 是否是 safe 常量）', async () => {
-    for (const roleName of ['root', 'developer']) {
-      await expect(
-        assertDefaultRoleAssignable(
-          valueOf('11111111-1111-4111-8111-111111111111'),
-          roleRepoOf({ id: VALID_ROLE_ID, roleName, status: true, realm: 'admin' }) as never,
-        ),
-      ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
-    }
+  it('super / protected 角色 → 40000（按显式属性，不按角色名）', async () => {
+    await expect(
+      assertDefaultRoleAssignable(
+        valueOf('11111111-1111-4111-8111-111111111111'),
+        roleRepoOf({
+          id: VALID_ROLE_ID,
+          roleName: 'operator',
+          status: true,
+          isSuper: true,
+        }) as never,
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
+
+    await expect(
+      assertDefaultRoleAssignable(
+        valueOf('11111111-1111-4111-8111-111111111111'),
+        roleRepoOf({
+          id: VALID_ROLE_ID,
+          roleName: 'operator',
+          status: true,
+          isProtected: true,
+        }) as never,
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
   })
 
-  it('角色不存在 / 停用 / 跨 realm → 40000', async () => {
+  it('角色不存在 / 停用 → 40000', async () => {
     await expect(
       assertDefaultRoleAssignable(valueOf(VALID_ROLE_ID), roleRepoOf(null) as never),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
@@ -108,17 +126,9 @@ describe('assertDefaultRoleAssignable', () => {
         valueOf(VALID_ROLE_ID),
         roleRepoOf({
           id: VALID_ROLE_ID,
-          roleName: 'visitor',
+          roleName: 'operator',
           status: false,
-          realm: 'admin',
         }) as never,
-      ),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
-
-    await expect(
-      assertDefaultRoleAssignable(
-        valueOf(VALID_ROLE_ID),
-        roleRepoOf({ id: VALID_ROLE_ID, roleName: 'visitor', status: true, realm: 'app' }) as never,
       ),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
   })

@@ -1,14 +1,14 @@
 import type { INestApplication } from '@nestjs/common'
 import type { DataSource } from 'typeorm'
 import { AuthClientPolicyService, PolicyCenterService } from '@walnut-server/auth'
-import { ClientType, Realm } from '@walnut/contract'
+import { ClientType } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
 
 /**
- * 迁移 179349 / 179360 + seed 合并后的真实 PG 准入终态：
- * 8 行矩阵完整、miniapp require_cap=NULL/status=true、app×miniapp replace；
- * AuthClientPolicyService 与 Policy Center effective 投影一致（不依赖会被历史重放改写的 admin onNewLogin）。
+ * 迁移 179349 / 179360 + seed 合并后的真实 PG 准入终态（按 clientType 单维）：
+ * 4 行矩阵完整、miniapp require_cap=NULL/status=true/on_new_login=replace；
+ * AuthClientPolicyService 与 Policy Center effective 投影一致。
  */
 
 describe('miniapp 准入策略终态（迁移 + seed 的真实 PG 状态）', () => {
@@ -28,10 +28,9 @@ describe('miniapp 准入策略终态（迁移 + seed 的真实 PG 状态）', ()
     await app.close()
   })
 
-  it('auth_client_policy：8 行矩阵、miniapp 两行 require_cap=NULL + status=true + 其它配置 NULL', async () => {
+  it('auth_client_policy：四端单维矩阵、配置列全 NULL + status=true、miniapp on_new_login=replace', async () => {
     const rows = await adminPg.query<
       Array<{
-        realm: string
         client_type: string
         require_cap: boolean | null
         require_device: boolean | null
@@ -42,87 +41,87 @@ describe('miniapp 准入策略终态（迁移 + seed 的真实 PG 状态）', ()
         status: boolean
       }>
     >(
-      `SELECT realm, client_type, require_cap, require_device, require_sign,
+      `SELECT client_type, require_cap, require_device, require_sign,
               require_mfa, on_new_login, replace_scope, status
          FROM auth_client_policy
-        ORDER BY realm, client_type`,
+        ORDER BY client_type`,
     )
-    expect(rows.map((row) => `${row.realm}:${row.client_type}`)).toEqual([
-      'admin:admin-desktop',
-      'admin:admin-web',
-      'admin:miniapp',
-      'admin:mobile-app',
-      'app:admin-desktop',
-      'app:admin-web',
-      'app:miniapp',
-      'app:mobile-app',
+    expect(rows.map((row) => row.client_type)).toEqual([
+      'admin-desktop',
+      'admin-web',
+      'miniapp',
+      'mobile-app',
     ])
 
     for (const row of rows) {
-      expect(row.status, `${row.realm}:${row.client_type}`).toBe(true)
-      // 179359/179360 归一：所有内置行配置列 NULL（继承 contract / env 默认）
-      expect(row.require_cap, `${row.realm}:${row.client_type}.require_cap`).toBeNull()
-      expect(row.require_device, `${row.realm}:${row.client_type}.require_device`).toBeNull()
-      expect(row.require_sign, `${row.realm}:${row.client_type}.require_sign`).toBeNull()
-      expect(row.require_mfa, `${row.realm}:${row.client_type}.require_mfa`).toBeNull()
-      expect(row.replace_scope, `${row.realm}:${row.client_type}.replace_scope`).toBeNull()
+      expect(row.status, row.client_type).toBe(true)
+      expect(row.require_cap, `${row.client_type}.require_cap`).toBeNull()
+      expect(row.require_device, `${row.client_type}.require_device`).toBeNull()
+      expect(row.require_sign, `${row.client_type}.require_sign`).toBeNull()
+      expect(row.require_mfa, `${row.client_type}.require_mfa`).toBeNull()
+      expect(row.replace_scope, `${row.client_type}.replace_scope`).toBeNull()
+      expect(row.on_new_login, `${row.client_type}.on_new_login`).toBe(
+        row.client_type === ClientType.MINIAPP ? 'replace' : null,
+      )
     }
-
-    const appMini = rows.find(
-      (row) => row.realm === Realm.APP && row.client_type === ClientType.MINIAPP,
-    )
-    expect(appMini?.on_new_login).toBe('replace')
   })
 
-  it('AuthClientPolicyService：miniapp 有效档位 requireCap/Device/Sign=true；admin miniapp 受 MFA floor', async () => {
-    const appMini = await policyService.resolve(Realm.APP, ClientType.MINIAPP)
-    expect(appMini).toMatchObject({
-      realm: Realm.APP,
+  it('AuthClientPolicyService：四端默认 device/sign/cap=true、MFA 不强制；miniapp onNewLogin=replace', async () => {
+    const miniapp = await policyService.resolve(ClientType.MINIAPP)
+    expect(miniapp).toMatchObject({
       clientType: ClientType.MINIAPP,
       requireDevice: true,
       requireSign: true,
       requireCap: true,
       requireMfa: false,
+      requireMfaSetup: false,
       onNewLogin: 'replace',
       status: true,
     })
 
-    const adminMini = await policyService.resolve(Realm.ADMIN, ClientType.MINIAPP)
-    expect(adminMini).toMatchObject({
-      realm: Realm.ADMIN,
-      clientType: ClientType.MINIAPP,
+    const mobileApp = await policyService.resolve(ClientType.MOBILE_APP)
+    expect(mobileApp).toMatchObject({
+      clientType: ClientType.MOBILE_APP,
       requireDevice: true,
       requireSign: true,
       requireCap: true,
-      requireMfa: true,
+      requireMfa: false,
       status: true,
     })
 
-    const mobileApp = await policyService.resolve(Realm.APP, ClientType.MOBILE_APP)
-    expect(mobileApp).toMatchObject({
+    const web = await policyService.resolve(ClientType.ADMIN_WEB)
+    expect(web).toMatchObject({
+      clientType: ClientType.ADMIN_WEB,
       requireDevice: true,
       requireSign: true,
       requireCap: true,
+      requireMfa: false,
+      allowedLoginChannels: ['otp', 'opaque', 'oauth', 'qr'],
       status: true,
     })
   })
 
-  it('Policy Center effective（auth.client-policy）投影与真实服务解析一致', async () => {
+  it('Policy Center effective（auth.client-policy）投影与真实服务解析一致（四条单维 scope）', async () => {
     const effective = await policyCenterService.getEffective({ key: 'auth.client-policy' })
     expect(effective.readFailed).toBe(false)
-    expect(effective.items).toHaveLength(8)
-
-    const appMini = effective.items.find(
-      (item) => item.scope.realm === Realm.APP && item.scope.clientType === ClientType.MINIAPP,
+    expect(effective.items).toHaveLength(4)
+    expect(new Set(effective.items.map((item) => String(item.scope.clientType)))).toEqual(
+      new Set([
+        ClientType.ADMIN_WEB,
+        ClientType.ADMIN_DESKTOP,
+        ClientType.MINIAPP,
+        ClientType.MOBILE_APP,
+      ]),
     )
-    expect(appMini).toMatchObject({
+
+    const miniapp = effective.items.find((item) => item.scope.clientType === ClientType.MINIAPP)
+    expect(miniapp).toMatchObject({
       key: 'auth.client-policy',
-      scope: { realm: Realm.APP, clientType: ClientType.MINIAPP },
+      scope: { clientType: ClientType.MINIAPP },
       source: 'client-policy',
       readFailed: false,
     })
-    expect(appMini?.value).toMatchObject({
-      realm: Realm.APP,
+    expect(miniapp?.value).toMatchObject({
       clientType: ClientType.MINIAPP,
       requireDevice: true,
       requireSign: true,
@@ -132,16 +131,14 @@ describe('miniapp 准入策略终态（迁移 + seed 的真实 PG 状态）', ()
       status: true,
     })
 
-    const adminMini = effective.items.find(
-      (item) => item.scope.realm === Realm.ADMIN && item.scope.clientType === ClientType.MINIAPP,
-    )
-    expect(adminMini?.value).toMatchObject({
-      realm: Realm.ADMIN,
-      clientType: ClientType.MINIAPP,
+    const web = effective.items.find((item) => item.scope.clientType === ClientType.ADMIN_WEB)
+    expect(web?.value).toMatchObject({
+      clientType: ClientType.ADMIN_WEB,
       requireDevice: true,
       requireSign: true,
       requireCap: true,
-      requireMfa: true,
+      requireMfa: false,
+      allowedLoginChannels: ['otp', 'opaque', 'oauth', 'qr'],
       status: true,
     })
   })

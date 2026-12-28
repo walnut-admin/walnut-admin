@@ -10,11 +10,11 @@ Auth 从「内核能力已具备」推进到「所有端、所有登录方式、
 ## 关键决策（压缩版）
 
 - **D-01..D-13**：OTP 注册域由可信载体决定；身份 `status` / `verified` 统一不变量；目标保护按绑定角色；生产禁 observe；入口策略读失败 fail-closed；Refresh Redis 错误三态；seed 最小权限；事务 advisory 锁串行化；架构类延后项必须带触发条件。
-- **O-01..O-10**：Realm 隔离保留 + 能力矩阵统一（双域 / 中立 QR / 注册域）；统一 OPAQUE 与旧 app-password 硬切；原生 / 桌面 CAP 策略；设备 `active=false` 语义修正；多实例与 libs 边界；移动端验收；「记住我」保留加密保存口令（残余风险接受）。
+- **O-01..O-10**：旧账号隔离体系 隔离保留 + 能力矩阵统一（多端 / 中立 QR / 注册域）；统一 OPAQUE 与旧 app-password 硬切；原生 / 桌面 CAP 策略；设备 `active=false` 语义修正；多实例与 libs 边界；移动端验收；「记住我」保留加密保存口令（残余风险接受）。
 - **O-11..O-13**：miniapp 全量上线 CAP / OPAQUE；严格 `opaque-v1`；Policy Center v1（observe / enforce 五族）；env 单一注册表与旧开关退役。
-- **O-14..O-26**：架构收敛；TOTP secret 永不重显 / 备用码再生成 / 时间步重放保护；app realm 账号互联与 MFA；多实例工程收口（CAP 共享存储、跨实例失效、实例身份、socket、观测）；桌面 loopback 渐进增强与只读诊断；Q4 SSE / Q5 抗截图正式 won't-do；人工门禁与 30 天观察外部化；fresh-seed 默认值与 failClosed 断言。
+- **O-14..O-26**：架构收敛；TOTP secret 永不重显 / 备用码再生成 / 时间步重放保护；app 旧账号隔离维度 账号互联与 MFA；多实例工程收口（CAP 共享存储、跨实例失效、实例身份、socket、观测）；桌面 loopback 渐进增强与只读诊断；Q4 SSE / Q5 抗截图正式 won't-do；人工门禁与 30 天观察外部化；fresh-seed 默认值与 failClosed 断言。
 
-决策原文的完整展开已随台账退役；决策结论落到 [ADR 0043](/content/adr/0043-auth-realm-capability-unification-and-unified-opaque) – [0049](/content/adr/0049-desktop-loopback-progressive-enhancement-diagnostics)、[0052](/content/adr/0052-client-business-request-layer-and-business-group) – [0057](/content/adr/0057-realm-permission-convergence)。
+决策原文的完整展开已随台账退役；决策结论落到 [ADR 0043](/content/adr/0043-auth-capability-matrix-and-unified-opaque) – [0049](/content/adr/0049-desktop-loopback-progressive-enhancement-diagnostics)、[0052](/content/adr/0052-client-business-request-layer-and-business-group) – [0057](/content/adr/0057-permission-convergence)。
 
 ## 失败教训（写文档的人看这里）
 

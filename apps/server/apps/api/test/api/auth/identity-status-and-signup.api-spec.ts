@@ -34,7 +34,7 @@ import { clearOtpSendQuota } from '../helpers/otp-abuse'
 /**
  * R2-C · 身份状态/verified 强制与 OTP 注册域/滥用（BE-02 / BE-06 / TS-04）。
  * OTP：adminSignup 默认关闭、header 优先 body/query、native 注册域恒 app、显式开启；
- * 滥用冷却跨 realm/声明统一（miniapp 发码后 admin-web 自报仍 42901）；
+ * 滥用冷却跨声明统一（miniapp 发码后 admin-web 自报仍 42901）；
  * identity 状态：OTP / OPAQUE / 非 opaque 格式门禁 / password-reset 的判据。
  */
 
@@ -133,7 +133,6 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
     const user = await userShared.createForAuthUser(
       { userName: `${prefix}-${seed8}-${randomUUID().slice(0, 4)}` },
       pg().manager,
-      'app',
     )
     createdUserIds.push(user.id)
     if (email !== undefined) {
@@ -263,7 +262,7 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
     await identityShared().createIdentity(resetFixture.userId, 'emailAddress', 'login', resetEmail)
     await setIdentityFlags(resetEmail, { verified: true })
 
-    // OTP 身份状态测试用户（app realm，已验证邮箱）：归入长期夹具，afterEach 不删它
+    // OTP 身份状态测试用户（已验证邮箱）：归入长期夹具，afterEach 不删它
     emails.add(otpFixtureEmail)
     const otpUser = await createAppUser('id-otp-user', otpFixtureEmail)
     otpFixtureUserId = otpUser.id
@@ -312,8 +311,20 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
     await app?.close()
   })
 
-  it('OTP 注册域与 spoof：共享入口恒建 app 域（Web 载体双域），header 优先于 body/query', async () => {
-    // body 声明 admin-web 的 app 新账号 → 允许注册，仍落 app 域（不建 admin）
+  it('OTP 公共注册：任意载体都建全局账号并授最低权限 app-user；header 优先于 body/query', async () => {
+    const defaultRoleNamesOf = async (userId: string): Promise<string[]> => {
+      const rows: Array<{ role_name: string }> = await pg().query(
+        `SELECT c.role_name
+           FROM sys_user_role uc
+           JOIN sys_role c ON c.id = uc.role_id
+          WHERE uc.user_id = $1
+          ORDER BY c.role_name`,
+        [userId],
+      )
+      return rows.map((row) => row.role_name)
+    }
+
+    // body 声明 admin-web 的新账号 → 允许注册，授公共注册默认最低权限角色 app-user
     const bodySpoofEmail = `id-body-spoof-${seed8}@example.com`
     emails.add(bodySpoofEmail)
     await setOtpCode(bodySpoofEmail, '246810')
@@ -327,16 +338,12 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
     const bodySpoofUserId = await findUserIdByIdentity(bodySpoofEmail)
     expect(bodySpoofUserId).toBeTruthy()
     createdUserIds.push(bodySpoofUserId!)
-    const bodySpoofRealm: Array<{ realm: string }> = await pg().query(
-      'SELECT realm FROM sys_user WHERE id = $1',
-      [bodySpoofUserId],
-    )
-    expect(bodySpoofRealm[0]?.realm).toBe('app')
+    expect(await defaultRoleNamesOf(bodySpoofUserId!)).toEqual(['app-user'])
     // 清理该登录产生的 admin-web RT cookie，避免同设备后续登录 40109
     expectOk(await api.anon('POST', api.apiPath('/auth/signout')), 'body signout')
     api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
 
-    // query 声明 admin-web → 同样建 app 域账号
+    // query 声明 admin-web → 同样授默认最低权限角色
     const querySpoofEmail = `id-query-spoof-${seed8}@example.com`
     emails.add(querySpoofEmail)
     await setOtpCode(querySpoofEmail, '246811')
@@ -349,15 +356,11 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
     const querySpoofUserId = await findUserIdByIdentity(querySpoofEmail)
     expect(querySpoofUserId).toBeTruthy()
     createdUserIds.push(querySpoofUserId!)
-    const querySpoofRealm: Array<{ realm: string }> = await pg().query(
-      'SELECT realm FROM sys_user WHERE id = $1',
-      [querySpoofUserId],
-    )
-    expect(querySpoofRealm[0]?.realm).toBe('app')
+    expect(await defaultRoleNamesOf(querySpoofUserId!)).toEqual(['app-user'])
     expectOk(await api.anon('POST', api.apiPath('/auth/signout')), 'query signout')
     api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
 
-    // 原生请求自报 header admin-web → 拒（无 CAP 通道，不能靠自报切 admin 域）
+    // 原生传输自报 header admin-web → 拒（不能靠自报把自己当成浏览器端）
     const headerSpoofEmail = `id-header-spoof-${seed8}@example.com`
     emails.add(headerSpoofEmail)
     await setOtpCode(headerSpoofEmail, '246812')
@@ -376,7 +379,7 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
     ]).toContain(bodyOf(headerSpoof).code)
     expect(await findUserIdByIdentity(headerSpoofEmail)).toBeUndefined()
 
-    // header miniapp + body clientType admin-web：header 胜出，建 app 域账号
+    // header miniapp + body clientType admin-web：header 胜出，授默认最低权限角色
     const miniappMixedEmail = `id-miniapp-mixed-${seed8}@example.com`
     emails.add(miniappMixedEmail)
     await setOtpCode(miniappMixedEmail, '246813')
@@ -390,11 +393,7 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
     const miniappUserId = await findUserIdByIdentity(miniappMixedEmail)
     expect(miniappUserId).toBeTruthy()
     createdUserIds.push(miniappUserId!)
-    const miniappRealm: Array<{ realm: string }> = await pg().query(
-      'SELECT realm FROM sys_user WHERE id = $1',
-      [miniappUserId],
-    )
-    expect(miniappRealm[0]?.realm).toBe('app')
+    expect(await defaultRoleNamesOf(miniappUserId!)).toEqual(['app-user'])
     const miniappIdentity: Array<{ verified: boolean }> = await pg().query(
       `SELECT verified FROM sys_user_identity
         WHERE user_id = $1 AND type = 'emailAddress' AND purpose = 'login'`,
@@ -402,7 +401,7 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
     )
     expect(miniappIdentity[0]?.verified).toBe(true)
 
-    // header mobile-app + body clientType admin-web → 同样建 app 域账号
+    // header mobile-app + body clientType admin-web → 同样授默认最低权限角色
     const mobileMixedEmail = `id-mobile-mixed-${seed8}@example.com`
     emails.add(mobileMixedEmail)
     await setOtpCode(mobileMixedEmail, '246814')
@@ -416,13 +415,9 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
     const mobileUserId = await findUserIdByIdentity(mobileMixedEmail)
     expect(mobileUserId).toBeTruthy()
     createdUserIds.push(mobileUserId!)
-    const mobileRealm: Array<{ realm: string }> = await pg().query(
-      'SELECT realm FROM sys_user WHERE id = $1',
-      [mobileUserId],
-    )
-    expect(mobileRealm[0]?.realm).toBe('app')
+    expect(await defaultRoleNamesOf(mobileUserId!)).toEqual(['app-user'])
 
-    // 共享登录入口不再因 adminSignup=1 自动创建 admin；admin-web 允许建 app 域账号。
+    // 共享登录入口不因 adminSignup=1 自动创建管理角色；公共注册一律授 app-user。
     await withEmailSettings({ adminSignup: 1 }, async () => {
       const adminSignupEmail = `id-admin-signup-${seed8}@example.com`
       emails.add(adminSignupEmail)
@@ -441,16 +436,12 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
       const signupUserId = await findUserIdByIdentity(adminSignupEmail)
       expect(signupUserId).toBeTruthy()
       createdUserIds.push(signupUserId!)
-      const signupRealm: Array<{ realm: string }> = await pg().query(
-        'SELECT realm FROM sys_user WHERE id = $1',
-        [signupUserId],
-      )
-      expect(signupRealm[0]?.realm).toBe('app')
+      expect(await defaultRoleNamesOf(signupUserId!)).toEqual(['app-user'])
       expectOk(await api.anon('POST', api.apiPath('/auth/signout')), 'adminSignup signout')
       api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
     })
 
-    // newUserSignup=0：app 域新账号也被拒 40108
+    // newUserSignup=0：公共注册新账号被拒 40108
     await withEmailSettings({ newUserSignup: 0, adminSignup: 1 }, async () => {
       const signupOffEmail = `id-signup-off-${seed8}@example.com`
       emails.add(signupOffEmail)
@@ -465,7 +456,7 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
     })
   })
 
-  it('OTP 滥用冷却跨 realm 统一：miniapp 发码后自报 admin-web 仍 42901 cooldown', async () => {
+  it('OTP 滥用冷却跨声明统一：miniapp 发码后自报 admin-web 仍 42901 cooldown', async () => {
     const email = `id-abuse-${seed8}@example.com`
     emails.add(email)
     await clearOtpAbuseKeys(email)
@@ -476,7 +467,7 @@ describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链�
     })
     expectOk(first, 'miniapp otp send #1')
 
-    // 自报 admin-web（浏览器声明，跨 realm 入口）仍命中同一 cooldown 键
+    // 自报 admin-web（浏览器声明）仍命中同一 cooldown 键
     const second = await api.anon('POST', api.apiPath('/auth/otp/send'), {
       type: 'email',
       identifier: email,

@@ -13,7 +13,7 @@ import {
  * 登录标识规范化的 **server 唯一 adapter**（计划 §3.9）：纯函数在 `@walnut/utils`，
  * 本文件只做 type → 通道映射，并把 `{ ok: false }` 转 40099（不返回空串 / 原串）。
  * 所有登录身份的写 / 查都必须经过这里，只改 app 侧会让同一 admin 身份被判成新用户。
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-app-otp-login-plan.md
  */
 
 /** 身份 type → 登录标识通道；只有手机号 / 邮箱参与规范化 */

@@ -30,7 +30,6 @@ const SERVER_ROOT_MARKERS = ['apps/api/src/main.ts', 'libs/config/src/index.ts']
 const MANIFEST_TOTALS_KEYS = [
   'handlers',
   'controllers',
-  'missingRealm',
   'missingCategory',
   'missingPublicReason',
   'classPublicUnscoped',
@@ -75,7 +74,7 @@ describe('已提交清单：形状', () => {
     )
   })
 
-  it('totals 恰有七个非负整数键，扫描面非空', () => {
+  it('totals 恰有清单契约的全部非负整数键，扫描面非空', () => {
     const manifest = readCommittedManifest()
     expect(
       manifest.totals !== null && typeof manifest.totals === 'object',
@@ -93,7 +92,7 @@ describe('已提交清单：形状', () => {
     expect(manifest.totals.controllers, JSON.stringify(manifest.totals)).toBeGreaterThan(0)
   })
 
-  it('五个缺失计数全为 0，allZero=true', () => {
+  it('缺失计数全为 0，allZero=true', () => {
     const manifest = readCommittedManifest()
 
     for (const key of AUTH_METADATA_MANIFEST_MISSING_KEYS) {

@@ -122,8 +122,7 @@ function report(): ISessionMaintenanceReport {
   return {
     total: 1,
     byClientType: { miniapp: 1 },
-    byRealm: { app: 1 },
-    byReason: { user_realm_mismatch: 1 },
+    byReason: { unknown_client_type: 1 },
     userIds: ['u1'],
     deviceIds: ['d1'],
     rows: [
@@ -132,12 +131,10 @@ function report(): ISessionMaintenanceReport {
         userId: 'u1',
         deviceId: 'd1',
         clientType: 'miniapp',
-        realm: 'app',
-        userRealm: 'admin',
         sessionId: 's1',
         expiredAt: new Date('2026-12-18T00:00:00.000Z'),
         createdAt: new Date('2026-12-11T00:00:00.000Z'),
-        reasons: ['user_realm_mismatch'],
+        reasons: ['unknown_client_type'],
       },
     ],
   }
@@ -240,7 +237,6 @@ describe('输出格式：人读摘要 / JSON 白名单', () => {
     const text = formatSessionMaintenanceStats({
       total: 2,
       byClientType: { 'admin-web': 1, miniapp: 1 },
-      byRealm: { admin: 1, app: 1 },
     })
 
     expect(text).toContain('[AuthMetrics] active_sessions total=2')

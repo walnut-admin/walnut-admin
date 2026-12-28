@@ -133,7 +133,7 @@ export interface IWalnutAdminConstAppSettingAuthOpaqueKeys {
  * 小程序微信通道设置（`app.auth.wechat`）。
  *
  * `authEnable` 默认 0：代码与迁移就绪但通道保持关闭，上线时由运营显式打开。
- * `newUserSignup` 默认 1 只对 app realm 生效 —— 新账号仍必须由微信验证过的手机号创建。
+ * `newUserSignup` 默认 1 控制公共自助注册 —— 新账号仍必须由微信验证过的手机号创建。
  * `loginLimit` / `loginTtl` 是动态限流（每 IP 每 `loginTtl` 秒），与 OTP 的 sendLimit/sendTtl 同款口径。
  */
 export interface IWalnutAdminConstAppSettingAuthWechatKeys {

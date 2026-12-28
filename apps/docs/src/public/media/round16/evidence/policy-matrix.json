@@ -1,116 +1,24 @@
 {
-  "generatedAt": "2026-12-22T08:56:54.512Z",
-  "catalogVersion": "1.5.0",
-  "catalogHash": "0d46e7e2c5ab9dc549838425ef44380aec97bf6e37fe142e04c66df978430d93",
-  "descriptors": 37,
-  "expectedRows": 44,
+  "generatedAt": "2026-12-27T03:24:12.062Z",
+  "catalogVersion": "1.6.0",
+  "catalogHash": "06e328dc0c7bf3a6865d066c12e24ea7574e21b63458bb805302524b3565f68d",
+  "descriptors": 32,
+  "expectedRows": 35,
   "clientPolicyPairs": [
     {
-      "realm": "admin",
       "clientType": "admin-web"
     },
     {
-      "realm": "admin",
       "clientType": "admin-desktop"
     },
     {
-      "realm": "admin",
       "clientType": "miniapp"
     },
     {
-      "realm": "admin",
-      "clientType": "mobile-app"
-    },
-    {
-      "realm": "app",
-      "clientType": "admin-web"
-    },
-    {
-      "realm": "app",
-      "clientType": "admin-desktop"
-    },
-    {
-      "realm": "app",
-      "clientType": "miniapp"
-    },
-    {
-      "realm": "app",
       "clientType": "mobile-app"
     }
   ],
   "rows": [
-    {
-      "key": "auth.realm-policy",
-      "group": "admission",
-      "boundaryClass": "invariant",
-      "observeStrategy": "enforce-only",
-      "editable": false,
-      "valueEditable": false,
-      "scopeFacts": "realm",
-      "valueType": "matrix",
-      "source": "contract:auth-policy.REALM_POLICY",
-      "owner": "auth-backend-owner",
-      "consumers": ["AuthPolicyService", "RealmGuard", "AuthClientPolicyService"],
-      "description": "账号域静态下限 / 默认（安全 floor、失败语义、默认 TTL）；DB / env 不可放宽",
-      "mappedGuards": ["RealmGuard", "AuthPolicyService"],
-      "mappedErrors": ["40122", "40121", "40137"],
-      "evidence": {
-        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
-        "docsScreenshotModes": null,
-        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
-        "docsDedicatedPage": null,
-        "archive": [
-          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
-          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
-          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
-        ],
-        "tests": {
-          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
-          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
-          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
-          "e2e": null
-        },
-        "status": "legacy-catalog-only"
-      },
-      "videoNeeded": false,
-      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
-    },
-    {
-      "key": "auth.realm-security-floor",
-      "group": "admission",
-      "boundaryClass": "invariant",
-      "observeStrategy": "enforce-only",
-      "editable": false,
-      "valueEditable": false,
-      "scopeFacts": "realm",
-      "valueType": "matrix",
-      "source": "contract:client.REALM_SECURITY_FLOOR",
-      "owner": "auth-backend-owner",
-      "consumers": ["AuthClientPolicyService", "AuthPolicyService"],
-      "description": "各 realm 的 requireDevice/requireSign/requireMfa 安全下限（只读投影）",
-      "mappedGuards": ["AuthPolicyService", "RealmGuard"],
-      "mappedErrors": ["40122", "40105", "40106"],
-      "evidence": {
-        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
-        "docsScreenshotModes": null,
-        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
-        "docsDedicatedPage": null,
-        "archive": [
-          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
-          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
-          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
-        ],
-        "tests": {
-          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
-          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
-          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
-          "e2e": null
-        },
-        "status": "legacy-catalog-only"
-      },
-      "videoNeeded": false,
-      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
-    },
     {
       "key": "auth.client-capabilities",
       "group": "carrier",
@@ -148,42 +56,6 @@
       "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
     },
     {
-      "key": "auth.carrier-realm-ceiling",
-      "group": "carrier",
-      "boundaryClass": "invariant",
-      "observeStrategy": "enforce-only",
-      "editable": false,
-      "valueEditable": false,
-      "scopeFacts": "clientType",
-      "valueType": "matrix",
-      "source": "contract:auth-policy.CARRIER_REALM_CEILING",
-      "owner": "auth-backend-owner",
-      "consumers": ["AuthPolicyService", "RealmGuard", "resolveLoginEntry"],
-      "description": "载体允许承载的账号域静态上限（策略行只能收窄）",
-      "mappedGuards": ["RealmGuard", "AuthPolicyService"],
-      "mappedErrors": ["40122", "40137"],
-      "evidence": {
-        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
-        "docsScreenshotModes": null,
-        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
-        "docsDedicatedPage": null,
-        "archive": [
-          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
-          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
-          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
-        ],
-        "tests": {
-          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
-          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
-          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
-          "e2e": null
-        },
-        "status": "legacy-catalog-only"
-      },
-      "videoNeeded": false,
-      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
-    },
-    {
       "key": "auth.login-channel-policy",
       "group": "channel",
       "boundaryClass": "invariant",
@@ -195,8 +67,8 @@
       "source": "contract:auth-policy.LOGIN_CHANNEL_POLICY",
       "owner": "auth-backend-owner",
       "consumers": ["resolveLoginEntry", "resolveChannelRegistration", "resolveAuthCapabilities"],
-      "description": "登录通道静态矩阵（允许域 / 载体 / 能力 / 注册目标）",
-      "mappedGuards": ["RealmGuard", "AuthPolicyService"],
+      "description": "登录通道静态矩阵（允许载体 / 能力 / 注册）",
+      "mappedGuards": ["AdmissionGuard", "AuthPolicyService"],
       "mappedErrors": ["40122", "40108"],
       "evidence": {
         "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
@@ -231,8 +103,8 @@
       "source": "contract:auth-policy.REGISTRATION_POLICY",
       "owner": "auth-backend-owner",
       "consumers": ["resolveRegistration", "resolveAuthCapabilities", "AuthPolicyService"],
-      "description": "公共自助注册只落 app 域；admin 不因共享登录自动建号",
-      "mappedGuards": ["RealmGuard", "AuthPolicyService"],
+      "description": "公共自助注册统一授予最低权限角色 app-user；管理端建号不经自助注册",
+      "mappedGuards": ["AdmissionGuard", "AuthPolicyService"],
       "mappedErrors": ["40108", "40122"],
       "evidence": {
         "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
@@ -253,43 +125,7 @@
         "status": "legacy-catalog-only"
       },
       "videoNeeded": false,
-      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
-    },
-    {
-      "key": "auth.qr-confirm-matrix",
-      "group": "channel",
-      "boundaryClass": "invariant",
-      "observeStrategy": "enforce-only",
-      "editable": false,
-      "valueEditable": false,
-      "scopeFacts": "targetRealm+confirmerRealm",
-      "valueType": "matrix",
-      "source": "contract:auth-policy.QR_CONFIRM_MATRIX",
-      "owner": "auth-backend-owner",
-      "consumers": ["resolveQrConfirmationDecision", "QrService"],
-      "description": "QR 确认矩阵（目标域 × 确认端账号域严格同域 / neutral 票）",
-      "mappedGuards": ["AuthPolicyService"],
-      "mappedErrors": ["40050", "40054", "40122"],
-      "evidence": {
-        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
-        "docsScreenshotModes": null,
-        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
-        "docsDedicatedPage": null,
-        "archive": [
-          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
-          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
-          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
-        ],
-        "tests": {
-          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
-          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
-          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
-          "e2e": null
-        },
-        "status": "legacy-catalog-only"
-      },
-      "videoNeeded": false,
-      "notes": "catalog 列表行可见为旧图；无该策略的有效值/编辑/例外/回滚画面。"
+      "notes": "公共自助注册统一授予最低权限角色 app-user；管理端建号不经自助注册。"
     },
     {
       "key": "auth.kernel-error-ownership",
@@ -302,10 +138,10 @@
       "valueType": "object",
       "source": "server:auth-policy-invariants",
       "owner": "auth-backend-owner",
-      "consumers": ["RealmGuard", "AuthorizationGuard", "JwtAccessGuard"],
+      "consumers": ["AdmissionGuard", "AuthorizationGuard", "JwtAccessGuard"],
       "description": "错误码 owner 汇总（只读，不随策略配置变化）",
       "mappedGuards": ["—(元数据)"],
-      "mappedErrors": ["40122", "40137", "40105", "40106", "40121", "40099", "40003"],
+      "mappedErrors": ["40122", "40105", "40106", "40121", "40099", "40003"],
       "evidence": {
         "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
         "docsScreenshotModes": null,
@@ -406,24 +242,24 @@
       "observeStrategy": "enforce-only",
       "editable": true,
       "valueEditable": false,
-      "scopeFacts": "realm+clientType",
+      "scopeFacts": "clientType",
       "valueType": "object",
       "source": "auth_client_policy",
       "owner": "auth-backend-owner",
       "consumers": [
         "AuthClientPolicyService",
         "AuthPolicyService",
-        "RealmGuard",
+        "AdmissionGuard",
         "SignGuard",
         "CapGuard",
         "MfaGuard",
         "DeviceGuard"
       ],
-      "description": "按 (realm, clientType) 的登录 / 会话 / 义务策略行；写路径走既有管理面并经策略中心记录 revision",
-      "mappedGuards": ["RealmGuard", "SignGuard", "CapGuard", "MfaGuard", "DeviceGuard"],
+      "description": "按 clientType 的登录 / 会话 / 义务策略行；写路径走既有管理面并经策略中心记录 revision",
+      "mappedGuards": ["AdmissionGuard", "SignGuard", "CapGuard", "MfaGuard", "DeviceGuard"],
       "mappedErrors": ["40122", "40112", "40116", "40117", "40114", "40115", "40605"],
       "evidence": {
-        "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
+        "docsScreenshotCatalog": "listed (stale v1.3.0 catalog；当前 auth.client-policy 按 clientType 一行，旧截图口径已过期)",
         "docsScreenshotModes": null,
         "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
         "docsDedicatedPage": null,
@@ -441,7 +277,7 @@
         "status": "legacy-catalog-only"
       },
       "videoNeeded": true,
-      "notes": "写路径走 /system/auth/policy（AuthClientPolicyAdminService），本轮未发现该页截图；policy-center 中只读。"
+      "notes": "按 clientType 一行（4 行）；写路径走 /system/auth/policy（AuthClientPolicyAdminService）；无该页当前截图，policy-center 中只读。"
     },
     {
       "key": "app.auth.opaque",
@@ -576,7 +412,7 @@
       "consumers": ["WechatSettingService", "AppAuthCapabilitiesService"],
       "description": "小程序微信登录开关 / 建号开关 / 登录限流",
       "mappedGuards": ["FunctionalGuard"],
-      "mappedErrors": ["50301", "40131", "40132", "40133", "40134", "40135", "40136"],
+      "mappedErrors": ["50301", "40131", "40132", "40133", "40134", "40135"],
       "evidence": {
         "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
         "docsScreenshotModes": null,
@@ -1249,42 +1085,6 @@
       "notes": "5 个可 observe 策略之一；模式页截图为 v1.3.0 旧值，当前 5 模式仍成立但需重采。"
     },
     {
-      "key": "auth.response-sign.runtime",
-      "group": "security",
-      "boundaryClass": "bounded-tunable",
-      "observeStrategy": "enforce-only",
-      "editable": true,
-      "valueEditable": true,
-      "scopeFacts": "global",
-      "valueType": "object",
-      "source": "sys_policy_value (Policy Center sole authority)",
-      "owner": "security-owner",
-      "consumers": ["ResponseSignPolicyService", "WalnutAdminInterceptorResponseSign"],
-      "description": "响应签 v3（唯一）的非模式扩展：错误壳 / 匿名与 sign-free 设备绑定 / 追加路径；不含版本 / 关闭开关，恒 enforce",
-      "mappedGuards": ["ResponseSignInterceptor"],
-      "mappedErrors": ["40099"],
-      "evidence": {
-        "docsScreenshotCatalog": "absent (1.4.0 新增)",
-        "docsScreenshotModes": null,
-        "docsVideo": "monorepo/four-end-video-demos.md: web-login-demo（目录→模式→例外→仿真干跑）、desktop-login-demo（目录→模式）；flow-level 非逐策略",
-        "docsDedicatedPage": null,
-        "archive": [
-          "verification-artifacts/2026-12-19-round3/e2e/final-web/screenshots/reg-{admin,developer,root}-05..09-policy-*.png",
-          "verification-artifacts/2026-12-19-round3/e2e/final-desktop/screenshots/05..09-policy-*.png",
-          "verification-artifacts/2026-12-20-round7/e2e/web-desktop/screenshots/r7-03-policy-center-normal.png / desktop-04-policy-center.png / r7-05-restored-policy-center.png"
-        ],
-        "tests": {
-          "api": "apps/server/apps/api/test/api/system/policy-center/*.api-spec.ts（4 文件）+ api/system/policy-runtime-api.api-spec.ts",
-          "serverUnit": "apps/server/libs/auth/src/modules/policy-center/__tests__/*.spec.ts（8 文件）",
-          "adminUnit": "apps/admin/src/views/system/policy-center/__tests__/*.test.ts（3 文件，33KB）",
-          "e2e": null
-        },
-        "status": "no-docs-visual"
-      },
-      "videoNeeded": true,
-      "notes": "1.4.0 新增；1.5.0 去 v3 模式字段；无任何 docs 截图/录屏，仅 API/单测。"
-    },
-    {
       "key": "auth.admission-overrides",
       "group": "exceptions",
       "boundaryClass": "time-bound-exception",
@@ -1297,7 +1097,7 @@
       "owner": "auth-backend-owner",
       "consumers": ["AuthPolicyService.evaluateCap", "auth-admission-overrides.spec"],
       "description": "静态准入 override 登记（owner/reason/expiresAt；到期即失败，不得静默续期）",
-      "mappedGuards": ["AuthPolicyService.evaluateCap", "RealmGuard"],
+      "mappedGuards": ["AuthPolicyService.evaluateCap", "AdmissionGuard"],
       "mappedErrors": ["40122", "40116"],
       "evidence": {
         "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",
@@ -1331,9 +1131,9 @@
       "valueType": "enum",
       "source": "env AUTH_ADMISSION_MODE",
       "owner": "auth-backend-owner",
-      "consumers": ["RealmGuard", "AuthPolicyService.getAdmissionMode", "startup gate"],
+      "consumers": ["AdmissionGuard", "AuthPolicyService.getAdmissionMode", "startup gate"],
       "description": "全局路由准入 kill switch / 应急兜底（env 唯一真源；生产禁止默认 observe）",
-      "mappedGuards": ["RealmGuard", "AuthPolicyService"],
+      "mappedGuards": ["AdmissionGuard", "AuthPolicyService"],
       "mappedErrors": ["40122", "40099"],
       "evidence": {
         "docsScreenshotCatalog": "listed (stale v1.3.0, 43 行/36 descriptors)",

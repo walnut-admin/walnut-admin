@@ -42,7 +42,7 @@ const SECURITY_KEYS = [
   'app.auth.mfa',
   'app.auth.email',
   'auth.client-policy',
-  'auth.realm-policy',
+  'auth.registration-policy',
   'auth.admission-overrides',
 ] as const
 const ALL_KEYS = [...PREVIEW_KEYS, ...SECURITY_KEYS]
@@ -140,12 +140,12 @@ describe('Policy Center runtime preview API（真实 HTTP）', () => {
       identifiers: { client: userName, server: appName },
     })
 
-    const user = await userShared.createForAuthUser({ userName }, pg().manager, 'admin')
+    const user = await userShared.createForAuthUser({ userName }, pg().manager)
     createdUserIds.push(user.id)
     await opaqueCore.finishRegister(user.id, registrationRecord, pg().manager)
 
     const roleRows = await pg().query<Array<{ id: string }>>(
-      `SELECT id FROM sys_role WHERE realm = 'admin' AND role_name = $1 LIMIT 1`,
+      `SELECT id FROM sys_role WHERE role_name = $1 LIMIT 1`,
       [roleName],
     )
     const roleId = roleRows[0]?.id

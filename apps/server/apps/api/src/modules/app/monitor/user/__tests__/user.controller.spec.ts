@@ -126,7 +126,6 @@ describe('appMonitorUserController.monitor：userId 只认验签通过的 AT', (
     const { controller, updateState, verifyAccessToken, getAuthSessionRecord } = createController({
       session: {
         authSessionKeyHash: Buffer.from('hash'),
-        realm: 'admin',
         clientType: 'admin-web',
       },
     })

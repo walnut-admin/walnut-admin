@@ -34,8 +34,7 @@
         "auth.session.runtime",
         "auth.event-bus.tunables",
         "auth.admission-overrides",
-        "auth.client-policy",
-        "auth.response-sign.runtime（catalog 行）"
+        "auth.client-policy"
       ],
       "guards": [
         "WalnutAdminGuardAuthorization (permission/role)",
@@ -48,10 +47,10 @@
         "root 账号 + TOTP（策略写/回滚需权限）",
         "隔离栈 + 记录 5 个 preview family 原值/hash，finally 回滚",
         "可写测试值：如 auth.risk.thresholds.failedLoginThreshold 调 1 档",
-        "前置：当前 catalog 1.5.0 / 37 descriptors / 44 rows（用 API 校验）"
+        "前置：当前 catalog 1.6.0 / 32 descriptors / 35 rows（用 API 校验；clientType 策略 4 行）"
       ],
       "steps": [
-        "进入 /system/policy-center → 策略目录：展示 37 descriptors / 44 rows（含 8 个 auth.client-policy 行）→ 按 boundary/source 分组",
+        "进入 /system/policy-center → 策略目录：展示 32 descriptors / 35 rows（含 4 个 auth.client-policy 行，按 clientType）→ 按 boundary/source 分组",
         "打开可写 preview family 的编辑器 → 保存 → toast 成功 → 目录/有效值变化",
         "切到「历史」看 revision diff（before/after/changedFields）",
         "切到「模式」：把该 family 设 observe + 到期时间 → 观察 observe 不生效（would_apply）→ 再改回 enforce",
@@ -72,9 +71,8 @@
       ],
       "evidenceBefore": "round5 W4/W5/D4/D5（v1.3.0、43 行/36 descriptors，stale）+ round5 3 视频片段 + round3/round7 archive；v3-only 后无画面",
       "fills": [
-        "37 个策略族的当前有效值/编辑/模式/例外/回滚/仿真画面",
+        "32 个策略族的当前有效值/编辑/模式/例外/回滚/仿真画面",
         "5 个 preview 模式行 + revisions/rollback 首次 docs 证据",
-        "response-sign.runtime 首个视觉证据",
         "40003 双标签冲突真实路径"
       ],
       "feasibility": "高（UI/API 均就绪；只差隔离栈与 root）",
@@ -88,11 +86,7 @@
       "recorder": "Playwright recordVideo（沿用 round14-media-v3.spec.ts 断言点）",
       "durationSec": "60–90",
       "whyVideo": "自愈链是「失败 → 客户端重签/重登记 → 重放 20000」的时序；单张终态截图不能证明中间没有 toast/登出；40099 是传输中被篡改的真实验签失败。",
-      "policies": [
-        "auth.response-sign.runtime",
-        "auth.session.runtime",
-        "auth.client-policy（admin-web v3 会话）"
-      ],
+      "policies": ["auth.session.runtime", "auth.client-policy（admin-web v3 会话）"],
       "guards": [
         "WalnutAdminGuardSign（版本门 + v3/v3-pre 分派）",
         "sign-v3.verifier / sign-v3-preauth.verifier",
@@ -144,13 +138,12 @@
       "policies": [
         "app.auth.deviceLogin",
         "auth.client-policy（admin-desktop 行）",
-        "auth.login-channel-policy",
-        "auth.response-sign.runtime"
+        "auth.login-channel-policy"
       ],
       "guards": [
         "WalnutAdminGuardSecurity（@walnut/desktop UA 分支）",
         "WalnutAdminGuardDevice",
-        "WalnutAdminGuardRealm（admin-desktop ct）",
+        "WalnutAdminGuardAdmission（admin-desktop ct）",
         "WalnutAdminGuardSign（sk1）",
         "WalnutAdminGuardMfa",
         "WalnutAdminGuardLock"
@@ -363,18 +356,14 @@
       "recorder": "Playwright recordVideo",
       "durationSec": "45–70",
       "whyVideo": "首次绑定含二维码/TOTP/10 个备用码展示；40114 的落点与 40115 的再验证是两阶段；静态图无法证明「绑定后已验证缓存写入」。",
-      "policies": [
-        "app.auth.mfa",
-        "auth.client-policy（requireMfa / requireMfaSetup）",
-        "auth.realm-policy"
-      ],
+      "policies": ["app.auth.mfa", "auth.client-policy（requireMfa / requireMfaSetup）"],
       "guards": [
         "WalnutAdminGuardMFA（setup 闸门 P5 先于 payload P6；设备+sid 缓存）",
         "AuthPolicyService.evaluateMfa"
       ],
       "codes": [40114, 40115],
       "preconditions": [
-        "新建无 MFA 账号（admin 或 app realm）",
+        "新建带 `require_mfa` 角色且未绑定 MFA 的账号（管理员或普通账号）",
         "隔离 DB；finally 删除该用户/TOTP 行",
         "测试 TOTP secret 仅内存"
       ],
@@ -410,15 +399,14 @@
         "app.auth.deviceLogin",
         "auth.login-channel-policy",
         "auth.registration-policy",
-        "auth.carrier-realm-ceiling",
         "auth.client-policy"
       ],
       "guards": [
-        "WalnutAdminGuardRealm（entry/access 40122、40099 malformed）",
+        "WalnutAdminGuardAdmission（entry/access 40122、40099 malformed）",
         "AuthOpaqueClientTypeGuard（40122）",
         "WalnutAdminGuardFunctional（50301）"
       ],
-      "codes": [40122, 40099, 40137, 50301, 40108],
+      "codes": [40122, 40099, 50301, 40108],
       "preconditions": [
         "root + TOTP（PATCH app-settings / modes 需权限）",
         "记录并恢复 app.auth.* 原值；隔离栈",
@@ -428,7 +416,7 @@
         "基线：/auth/capabilities 与登录页 tab（opaque/email/phone；qrcode/deviceLogin 关闭）",
         "Policy Center PATCH app.auth.qrcode=1 → 刷新 → 出现扫码 tab；再关闭 → 消失；deviceLogin 同法",
         "PATCH app.auth.opaque 或 email 关闭 → 登录页能力消失 / 对应入口 50301",
-        "真实 40122：用 miniapp 声明打 admin-only 登录入口（或 admin-web 打 app-only）→ 40122 受控响应；再用非法 x-client-type → 40099",
+        "真实 40122：用 miniapp / mobile 声明打 OAuth（仅 Web / Desktop）入口 → 40122 受控响应；临时停用某端 `auth.client-policy` status → 40122；再用非法 x-client-type → 40099",
         "finally 恢复全部开关；记录恢复后的 capabilities hash"
       ],
       "redaction": ["不展示完整响应头/签名；token 不入帧", "TOTP/口令掩码；策略值可展示（非密）"],
@@ -451,15 +439,9 @@
       "recorder": "Playwright recordVideo（Web 发起端 + 确认端两 context）；mobile/miniapp 可选实拍扫码",
       "durationSec": "60–90",
       "whyVideo": "QR 票据状态机（create→scan→confirm→exchange）与跨设备匹配码是典型的时序交互；静态图无法证明真票流转与「发起端不拿确认端 token」。",
-      "policies": [
-        "app.auth.qrcode",
-        "app.auth.deviceLogin",
-        "auth.qr-confirm-matrix",
-        "auth.carrier-realm-ceiling",
-        "auth.client-policy"
-      ],
+      "policies": ["app.auth.qrcode", "app.auth.deviceLogin", "auth.client-policy"],
       "guards": [
-        "WalnutAdminGuardRealm（clientType 绑定）",
+        "WalnutAdminGuardAdmission（clientType 绑定）",
         "DeviceGuard",
         "AuthRequestOriginGuard（exchange/refresh origin）",
         "QR controller 状态机"
@@ -497,12 +479,12 @@
     {
       "id": "V-11",
       "priority": "P2",
-      "title": "40105 / 40106 真实拒绝 + visitor 菜单树 40105 + 角色切换（permission/roles/visitor 守卫）",
+      "title": "40105 / 40106 真实拒绝 + 只读角色菜单树 40105 + 角色切换（permission / 角色 / VisitorDeny 守卫）",
       "end": "web",
       "recorder": "Playwright recordVideo",
       "durationSec": "45–70",
-      "whyVideo": "「按钮隐藏 ≠ 接口拒绝」：需要真实越权请求验证后端 40105/40106；visitor 的 effectiveRoleMode 语义（SWITCH/COMBINE）只靠静态图看不出。",
-      "policies": ["app.functional.role", "auth.client-policy", "auth.realm-policy"],
+      "whyVideo": "「按钮隐藏 ≠ 接口拒绝」：需要真实越权请求验证后端 40105/40106；只读角色的 effectiveRoleMode 语义（SWITCH/COMBINE）只靠静态图看不出。",
+      "policies": ["app.functional.role", "auth.client-policy"],
       "guards": [
         "WalnutAdminGuardAuthorization",
         "WalnutAdminGuardPermission",
@@ -511,13 +493,13 @@
       ],
       "codes": [40105, 40106, 40122],
       "preconditions": [
-        "admin 受限角色（无某权限）+ root；visitor 角色用户；隔离库",
+        "admin 受限角色（无某权限）+ root；只读角色（`is_read_only`）用户；隔离库",
         "可切换角色（switchable）或 COMBINE 用户"
       ],
       "steps": [
         "admin 受限角色：菜单隐藏/按钮不可见 → 直接 URL/接口请求 → 40105 toast（真实）",
         "对 @HasRole(root) 端点用 admin 角色请求 → 40106",
-        "visitor：菜单树接口 GET /system/menu/tree → 40105（visitor-only）",
+        "只读角色（`is_read_only`）：菜单树接口 GET /system/menu/tree → 40105（VisitorDeny）",
         "root 切换角色 → 权限串翻转 → 菜单/按钮变化 → 接口仍按 effective 判定（J8）"
       ],
       "redaction": ["账号名/邮箱打码；不展示权限串中的内部路径（可打码）", "token 不入帧"],
@@ -584,11 +566,10 @@
       "durationSec": "60–90",
       "whyVideo": "native v3-only 尚未真端验证；round12 native 是 v3-prefer（miniapp 还失败在 auto reset）；devtools 无录屏 API，需窗口录制；CAP 静默求解无弹层，需要网络序列视频。",
       "policies": [
-        "auth.response-sign.runtime",
         "auth.client-policy（miniapp 行）",
         "app.global.capjs.config",
         "app.auth.mfa",
-        "app.auth.wechat（app realm）"
+        "app.auth.wechat（legacy，默认关闭）"
       ],
       "guards": [
         "WalnutAdminGuardSign（v3 native）",
@@ -636,7 +617,6 @@
       "durationSec": "60–90（可拆 2 段）",
       "whyVideo": "同 miniapp：native v3-only 未验（round12 prefer，mobile v3SignedRequests=0）；40103 错口令 inline、40116/40117 静默、40118/40102 流程无视频；AVD 可 screenrecord 是最成熟 native 录屏路径。",
       "policies": [
-        "auth.response-sign.runtime",
         "auth.client-policy（mobile-app 行）",
         "app.global.capjs.config",
         "app.auth.mfa",
@@ -692,7 +672,7 @@
       "recorder": "Playwright recordVideo（复用现有 v3 harness 改造）",
       "durationSec": "45–70",
       "whyVideo": "docs 自述「40011/40012 需构造 RSA 信封；40101/40120 只 probe 无浏览器 UI 路径」；这正是 v3 残余的最大空白。",
-      "policies": ["auth.response-sign.runtime", "auth.session.runtime", "app.crypto.hkdfInfo"],
+      "policies": ["auth.session.runtime", "app.crypto.hkdfInfo"],
       "guards": [
         "WalnutAdminGuardSign",
         "JwtAccessGuard（40101/40120）",

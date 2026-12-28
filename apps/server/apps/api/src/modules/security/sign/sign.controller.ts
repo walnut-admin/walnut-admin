@@ -13,6 +13,7 @@ import {
   RequireClientType,
   resolveSignDeviceSource,
   WalnutAdminDecoratorEncryptResponse,
+  WalnutAdminDecoratorResponseSignBootstrap,
   WalnutAdminDecoratorThrottle,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
@@ -62,6 +63,7 @@ const SIGN_INITIAL_DATA_SCHEMA: SchemaObject = {
  */
 @Controller(SecurityRoutes.SIGN)
 @ApiTags('security/sign')
+@WalnutAdminDecoratorResponseSignBootstrap()
 @WalnutAdminGuardSignFree()
 @WalnutAdminGuardCapFree()
 // MFA-pending 会话（AT 已签发、mfaVerified=false）在验 MFA 前仍需通过本身为
@@ -198,7 +200,6 @@ export class SecuritySignController {
         userId: subject?.userId ?? user.userId,
         sessionId: subject?.sessionId ?? user.sid ?? '',
         deviceId,
-        realm: subject?.realm ?? user.realm,
         clientType: subject?.clientType ?? user.ct,
         mfaVerified: user.mfaVerified,
         mfaSetup: user.mfaSetup,

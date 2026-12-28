@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
   "kind": "schema-snapshot",
-  "database": "walnut_admin_it_monitor4_20261219",
-  "capturedAt": "2026-12-19T06:21:43.305Z",
+  "database": "walnut_admin_schema_20261227",
+  "capturedAt": "2026-12-27T00:00:00.000Z",
   "tables": {
     "app_demo": {
       "name": "app_demo",
@@ -999,15 +999,6 @@
           "generated": ""
         },
         {
-          "name": "realm",
-          "sqlType": "character varying(16)",
-          "udtName": "varchar",
-          "nullable": false,
-          "default": null,
-          "identity": "",
-          "generated": ""
-        },
-        {
           "name": "allowed_login_channels",
           "sqlType": "jsonb",
           "udtName": "jsonb",
@@ -1087,14 +1078,6 @@
           ]
         },
         {
-          "name": "ck_client_policy_realm",
-          "type": "c",
-          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
-          "columns": [
-            "realm"
-          ]
-        },
-        {
           "name": "ck_client_policy_replace_scope",
           "type": "c",
           "definition": "CHECK (replace_scope::text = ANY (ARRAY['same_client'::character varying, 'all_clients'::character varying]::text[]))",
@@ -1119,8 +1102,8 @@
           "backedByConstraint": true
         },
         {
-          "name": "uq_client_policy_realm_client_type",
-          "definition": "CREATE UNIQUE INDEX uq_client_policy_realm_client_type ON public.auth_client_policy USING btree (realm, client_type)",
+          "name": "uq_client_policy_client_type",
+          "definition": "CREATE UNIQUE INDEX uq_client_policy_client_type ON public.auth_client_policy USING btree (\"client_type\")",
           "unique": true,
           "backedByConstraint": false
         }
@@ -1420,15 +1403,6 @@
           "generated": ""
         },
         {
-          "name": "realm",
-          "sqlType": "character varying(16)",
-          "udtName": "varchar",
-          "nullable": false,
-          "default": "'admin'::character varying",
-          "identity": "",
-          "generated": ""
-        },
-        {
           "name": "absolute_expires_at",
           "sqlType": "timestamp with time zone",
           "udtName": "timestamptz",
@@ -1465,14 +1439,6 @@
           "definition": "CHECK (client_type::text = ANY (ARRAY['admin-web'::character varying, 'admin-desktop'::character varying, 'miniapp'::character varying, 'mobile-app'::character varying]::text[]))",
           "columns": [
             "client_type"
-          ]
-        },
-        {
-          "name": "ck_rt_realm",
-          "type": "c",
-          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
-          "columns": [
-            "realm"
           ]
         },
         {
@@ -2988,15 +2954,6 @@
           "default": "'admin-web'::character varying",
           "identity": "",
           "generated": ""
-        },
-        {
-          "name": "realm",
-          "sqlType": "character varying(16)",
-          "udtName": "varchar",
-          "nullable": false,
-          "default": "'admin'::character varying",
-          "identity": "",
-          "generated": ""
         }
       ],
       "primaryKey": [
@@ -3009,14 +2966,6 @@
           "definition": "CHECK (client_type::text = ANY (ARRAY['admin-web'::character varying, 'admin-desktop'::character varying, 'admin-mobile'::character varying, 'miniapp'::character varying, 'mobile-app'::character varying]::text[]))",
           "columns": [
             "client_type"
-          ]
-        },
-        {
-          "name": "ck_log_auth_realm",
-          "type": "c",
-          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
-          "columns": [
-            "realm"
           ]
         },
         {
@@ -3619,15 +3568,6 @@
           "default": "now()",
           "identity": "",
           "generated": ""
-        },
-        {
-          "name": "realm",
-          "sqlType": "character varying(16)",
-          "udtName": "varchar",
-          "nullable": false,
-          "default": "'admin'::character varying",
-          "identity": "",
-          "generated": ""
         }
       ],
       "primaryKey": [
@@ -3656,14 +3596,6 @@
           "definition": "CHECK (type::text = ANY (ARRAY['catalog'::character varying, 'menu'::character varying, 'element'::character varying]::text[]))",
           "columns": [
             "type"
-          ]
-        },
-        {
-          "name": "ck_sys_menu_realm",
-          "type": "c",
-          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
-          "columns": [
-            "realm"
           ]
         },
         {
@@ -3701,20 +3633,20 @@
           "backedByConstraint": false
         },
         {
-          "name": "idx_sys_menu_realm",
-          "definition": "CREATE INDEX idx_sys_menu_realm ON public.sys_menu USING btree (realm)",
-          "unique": false,
-          "backedByConstraint": false
-        },
-        {
           "name": "pk_sys_menu",
           "definition": "CREATE UNIQUE INDEX pk_sys_menu ON public.sys_menu USING btree (id)",
           "unique": true,
           "backedByConstraint": true
         },
         {
-          "name": "uq_menu_realm_name",
-          "definition": "CREATE UNIQUE INDEX uq_menu_realm_name ON public.sys_menu USING btree (realm, name) WHERE (name IS NOT NULL)",
+          "name": "uq_menu_name",
+          "definition": "CREATE UNIQUE INDEX uq_menu_name ON public.sys_menu USING btree (\"name\") WHERE (name IS NOT NULL)",
+          "unique": true,
+          "backedByConstraint": false
+        },
+        {
+          "name": "uq_menu_permission",
+          "definition": "CREATE UNIQUE INDEX uq_menu_permission ON public.sys_menu USING btree (\"permission\") WHERE (permission IS NOT NULL)",
           "unique": true,
           "backedByConstraint": false
         }
@@ -4372,11 +4304,38 @@
           "generated": ""
         },
         {
-          "name": "realm",
-          "sqlType": "character varying(16)",
-          "udtName": "varchar",
+          "name": "is_super",
+          "sqlType": "boolean",
+          "udtName": "bool",
           "nullable": false,
-          "default": "'admin'::character varying",
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "is_read_only",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "require_mfa",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "true",
+          "identity": "",
+          "generated": ""
+        },
+        {
+          "name": "is_protected",
+          "sqlType": "boolean",
+          "udtName": "bool",
+          "nullable": false,
+          "default": "false",
           "identity": "",
           "generated": ""
         }
@@ -4391,14 +4350,6 @@
           "definition": "CHECK (data_scope = ANY (ARRAY[1, 2, 3, 4, 5, 6]))",
           "columns": [
             "data_scope"
-          ]
-        },
-        {
-          "name": "ck_sys_role_realm",
-          "type": "c",
-          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
-          "columns": [
-            "realm"
           ]
         },
         {
@@ -4424,8 +4375,8 @@
           "backedByConstraint": true
         },
         {
-          "name": "uq_sys_role_realm_name",
-          "definition": "CREATE UNIQUE INDEX uq_sys_role_realm_name ON public.sys_role USING btree (realm, role_name)",
+          "name": "uq_role_name",
+          "definition": "CREATE UNIQUE INDEX uq_role_name ON public.sys_role USING btree (\"role_name\")",
           "unique": true,
           "backedByConstraint": false
         }
@@ -4711,29 +4662,12 @@
           "default": null,
           "identity": "",
           "generated": ""
-        },
-        {
-          "name": "realm",
-          "sqlType": "character varying(16)",
-          "udtName": "varchar",
-          "nullable": false,
-          "default": "'admin'::character varying",
-          "identity": "",
-          "generated": ""
         }
       ],
       "primaryKey": [
         "id"
       ],
       "constraints": [
-        {
-          "name": "ck_sys_user_realm",
-          "type": "c",
-          "definition": "CHECK (realm::text = ANY (ARRAY['admin'::character varying, 'app'::character varying]::text[]))",
-          "columns": [
-            "realm"
-          ]
-        },
         {
           "name": "ck_user_age",
           "type": "c",
@@ -6118,7 +6052,6 @@
     "AdminMobileClientType1793520000000",
     "AuthDeviceKey1793530000000",
     "AppPassword1793540000000",
-    "AuthClientPolicyRealm1793550000000",
     "DropAdminMobileClient1793560000000",
     "AuthClientPolicyChannels1793570000000",
     "EnableAppWebDesktopClients1793580000000",
@@ -6129,7 +6062,8 @@
     "PolicyCenterBackfill1793630000000",
     "TotpBindUnique1793640000000",
     "RefreshTokenActiveExpiredIndex2026121900000",
-    "MonitorVisitorIndex2026121914200"
+    "MonitorVisitorIndex2026121914200",
+    "UnifyAccountAuthorization2026122700000"
   ],
-  "fingerprint": "7405e4d0d9054a362b371e8c2bc2a52c7221dc87599783dc893b9dd9e3fc96ac"
+  "fingerprint": "274d8f2d4fdfbebaae22a4d884dd9690f7eb0bece4f8ddc57e135599ae8e425f"
 }

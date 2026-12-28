@@ -116,7 +116,7 @@ describe('server-e2e smoke（真实子进程 + 真实 HTTP）', () => {
     expect(runKeys).toBeGreaterThan(0)
   })
 
-  it('非法 x-client-type 在非登录端点同样由 RealmGuard 统一 40099（不静默降级）', async () => {
+  it('非法 x-client-type 在非登录端点同样由 AdmissionGuard 统一 40099（不静默降级）', async () => {
     const response = await api.request({
       method: 'POST',
       path: '/system/device/initial',
@@ -128,7 +128,7 @@ describe('server-e2e smoke（真实子进程 + 真实 HTTP）', () => {
     })
     const body = response.body as { code: number; msg?: string }
 
-    // 非法声明是 malformed request：无论 admission mode / 是否已登录，RealmGuard
+    // 非法声明是 malformed request：无论 admission mode / 是否已登录，AdmissionGuard
     // 都在准入前拒绝，不再按 admin-web 回落。统一异常壳仍是 HTTP 200 + body.code。
     expect(response.status).toBe(200)
     expect(body.code).toBe(40099)
@@ -144,7 +144,7 @@ describe('server-e2e smoke（真实子进程 + 真实 HTTP）', () => {
     expect(attempt.tokens).toBeNull()
   })
 
-  it('跨 realm 声明（miniapp）在 admin 口令登录入口被 40122 拒绝', async () => {
+  it('miniapp 声明在旧 admin 口令兼容入口被 40122 拒绝（仅 Web / Desktop 载体）', async () => {
     const attempt = await api.attemptOpaqueLogin({
       userName: identity.adminUserName,
       password: identity.adminPassword,
@@ -166,7 +166,6 @@ describe('server-e2e smoke（真实子进程 + 真实 HTTP）', () => {
 
     const payload = ServerE2eApiClient.decodeAccessToken(tokens.accessToken)
     expect(payload.ct).toBe('admin-web')
-    expect(payload.realm).toBe('admin')
     expect(typeof payload.sid).toBe('string')
 
     const refreshed = await api.refresh()
@@ -176,11 +175,11 @@ describe('server-e2e smoke（真实子进程 + 真实 HTTP）', () => {
   })
 
   it.skipIf(['all', 'default-deny'].includes(serverE2eIdentity().authAdmissionMode))(
-    'k3.5 抽样 observe：新声明的 app realm 端点对 admin AT would_deny 40122，响应不被准入层改写',
+    'k3.5 抽样 observe：仅小程序载体端点对 admin-web AT would_deny 40122，响应不被准入层改写',
     async () => {
-      // 抽样端点（K3.5 新声明，无 realm 手写比较）：
-      // - GET /auth/wechat/status：类级 @RequireRealm('app')，admin AT 应只记录 would_deny；
-      // - GET /auth/mfa/status：类级 admin realm + MFAFree，admin AT 应放行且不产生 would_deny。
+      // 抽样端点（准入由 metadata 声明，无手写比较）：
+      // - GET /auth/wechat/status：类级 @RequireClientType(miniapp)，admin-web AT 应只记录 would_deny；
+      // - GET /auth/mfa/status：四端可用 + MFAFree，admin-web AT 应放行且不产生 would_deny。
       if (api.authTokens === null) {
         await api.loginWithOpaque({
           userName: identity.adminUserName,
@@ -192,11 +191,12 @@ describe('server-e2e smoke（真实子进程 + 真实 HTTP）', () => {
       const wechatStatus = await api.root('GET', '/auth/wechat/status')
       const afterDeny = await wouldDenyCount(identity.baseUrl, '40122')
 
-      expect(afterDeny, 'admin AT 访问 app realm 端点必须记录 40122 would_deny').toBeGreaterThan(
-        beforeDeny,
-      )
+      expect(
+        afterDeny,
+        'admin-web AT 访问仅小程序载体端点必须记录 40122 would_deny',
+      ).toBeGreaterThan(beforeDeny)
       expect(wechatStatus.status).toBe(200)
-      // observe 不改变请求结果：RealmGuard 只记录，真正的业务结果仍由 handler 决定
+      // observe 不改变请求结果：AdmissionGuard 只记录，真正的业务结果仍由 handler 决定
       expect((wechatStatus.body as { code?: number }).code).not.toBe(40122)
 
       const beforeAllowedDeny = await wouldDenyCount(identity.baseUrl, '40122')
@@ -205,7 +205,7 @@ describe('server-e2e smoke（真实子进程 + 真实 HTTP）', () => {
 
       expect(mfaStatus.status).toBe(200)
       expect((mfaStatus.body as { code?: number }).code).toBe(20000)
-      expect(afterAllowedDeny, 'admin AT 访问 admin realm 端点不得产生 would_deny').toBe(
+      expect(afterAllowedDeny, 'admin-web AT 访问 Web 可用端点不得产生 would_deny').toBe(
         beforeAllowedDeny,
       )
     },

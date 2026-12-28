@@ -5,7 +5,7 @@ owner: auth
 
 # 错误码 × 三套端行为矩阵
 
-> **定位**：90 个 contract 码在 Web+Desktop / miniapp / mobile 上的**默认**用户侧表现（由 `@walnut/error-presentation` resolver 现算，不手抄）。
+> **定位**：88 个 contract 码在 Web+Desktop / miniapp / mobile 上的**默认**用户侧表现（由 `@walnut/error-presentation` resolver 现算，不手抄）。
 > **更新方式**：改表后重跑 `node_modules/.bin/jiti.cmd apps/e2e/scripts/round13-media/generate-error-matrix.ts` 重新生成本页。
 > **变体**（`meta` / `stage`）见本页末尾；证据影像见 [错误码影像归档](/content/errors/evidence)；策略分层见 [错误码总览](/content/errors/)。
 
@@ -19,18 +19,16 @@ owner: auth
 
 | 维度                            | 读数                                                                                     |
 | ------------------------------- | ---------------------------------------------------------------------------------------- |
-| 总码 / BASE                     | 90 / 90（含 20000 SUCCESS）                                                              |
-| evidence                        | production 79（含 `20000` 成功）· drill-only 10 · reserved 1（`40129`）                  |
+| 总码 / BASE                     | 88 / 88（含 20000 SUCCESS）                                                              |
+| evidence                        | production 77 · drill-only 10                                                            |
 | 语义锁定（10）                  | `40100`、`40109`、`40121`、`40122`、`40123`、`40124`、`40127`、`40606`、`40607`、`40666` |
-| 三端 override                   | 109 条                                                                                   |
-| Web ui 分布                     | none 12 · toast 41 · inline 15 · page 20 · modal 1 · console 1                           |
-| native（miniapp=mobile）ui 分布 | none 14 · inline 66 · page 9 · console 1                                                 |
+| 三端 override                   | 106 条                                                                                   |
+| Web ui 分布                     | none 12 · toast 39 · inline 15 · page 20 · modal 1 · console 1                           |
+| native（miniapp=mobile）ui 分布 | none 14 · inline 64 · page 9 · console 1                                                 |
 
 > `40116`（CAP 弹窗）在 Web 是 modal、native 是 silent（自动求解）；`40119` 默认 silent，带 `challengeId` 时 Web=modal / native=page；`40117` 默认 silent，Web `cap-refresh-failed` 变体=modal。
->
-> **口径**：`90 = 1 success + 78 production + 10 drill-only + 1 reserved`。`40129` 行内为 `reserved`，不计入 `production`；`error-matrix.json` artifact 若仍把 `40129` 记作 `production`（合计 80），以 resolver `stats.evidence` 与本表行内为准。
 
-## 全量矩阵（90 码）
+## 全量矩阵（88 码）
 
 <!-- doc-norm: history-ok reason="resolver fallback 文案含「本次登录」，非历史叙述" -->
 
@@ -94,8 +92,6 @@ owner: auth
 | `40133` | 微信或手机号绑定冲突，请按提示换绑或联系客服                           | auth-wechat         | toast                                      | 页内 inline                       | 页内 inline                       | production              |      |
 | `40134` | 需要先完成手机号验证                                                   | auth-wechat         | toast                                      | 页内 inline                       | 页内 inline                       | production              |      |
 | `40135` | 登录票据已失效，请重新发起微信登录                                     | auth-wechat         | toast                                      | 页内 inline                       | 页内 inline                       | production              |      |
-| `40136` | 该手机号已用于管理端账号，请使用管理端或联系管理员                     | auth-wechat         | toast                                      | 页内 inline                       | 页内 inline                       | production              |      |
-| `40137` | 该手机号或邮箱属于另一账号域，请在对应客户端登录，或联系管理员。       | auth-credential     | toast                                      | 页内 inline                       | 页内 inline                       | production              |      |
 | `40300` | 禁止访问                                                               | forbidden           | toast                                      | 页内 inline                       | 页内 inline                       | production              |      |
 | `40400` | 资源未找到                                                             | not-found           | toast                                      | 页内 inline                       | 页内 inline                       | production              |      |
 | `40401` | 数据未找到                                                             | not-found           | toast                                      | 页内 inline                       | 页内 inline                       | production              |      |

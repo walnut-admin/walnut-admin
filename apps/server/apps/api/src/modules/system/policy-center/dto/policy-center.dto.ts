@@ -227,7 +227,7 @@ export class PolicyCenterDTOModeUpdateRequest {
 
   @WalnutAdminDecoratorFieldAny({
     swaggerOptions: {
-      title: 'scope (auth.client-policy requires realm + clientType)',
+      title: 'scope (auth.client-policy requires clientType)',
       additionalProperties: true,
     },
   })
@@ -302,7 +302,7 @@ export class PolicyCenterDTOSimulateRequest {
 
   @WalnutAdminDecoratorFieldAny({
     swaggerOptions: {
-      title: 'draft client policy patches: { realm, clientType, patch }[]',
+      title: 'draft client policy patches: { clientType, patch }[]',
       type: 'array',
       items: {},
       required: false,

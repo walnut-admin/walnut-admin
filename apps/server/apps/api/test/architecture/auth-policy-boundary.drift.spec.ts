@@ -8,14 +8,14 @@ import { SERVER_ROOT } from './module-graph'
  * K1 · 准入边界（drift）：
  * 1. 整个 `libs/auth/src` 不得 import `@walnut-server/guards`（依赖只能 guards → auth）。
  * 2. admission 不读旧开关（K0–K1 硬 observe，不推导 admission mode）。
- * 3. RealmGuard 只依赖 AuthContext / AuthPolicyService，不读 request.user。
+ * 3. AdmissionGuard 只依赖 AuthContext / AuthPolicyService，不读 request.user。
  *
  * 循环依赖由 `pnpm --filter @walnut/server madge` 覆盖；本 spec 只做文本级边界。
  */
 
 const AUTH_SOURCE_ROOT = 'libs/auth/src'
 const ADMISSION_ROOT = 'libs/auth/src/modules/admission'
-const REALM_GUARD_FILE = 'libs/guards/src/guards/realm.guard.ts'
+const ADMISSION_GUARD_FILE = 'libs/guards/src/guards/admission.guard.ts'
 
 function walk(dir: string): string[] {
   const entries: Dirent[] = readdirSync(dir, { withFileTypes: true })
@@ -75,7 +75,7 @@ describe('auth-policy-boundary drift：libs/auth 不得反向依赖 guards', () 
   })
 
   it('admission 不读旧开关（K0–K1 硬 observe，不从旧开关推导 mode）', () => {
-    const oldSwitches = [/AUTH_REALM_ENFORCE/, /AUTH_CLIENT_ENFORCE/]
+    const oldSwitches = [/AUTH_CLIENT_ENFORCE/, /AUTH_ADMISSION_OBLIGATIONS/]
 
     for (const abs of admissionFiles) {
       const code = stripComments(readFileSync(abs, 'utf8'))
@@ -86,15 +86,15 @@ describe('auth-policy-boundary drift：libs/auth 不得反向依赖 guards', () 
   })
 })
 
-describe('auth-policy-boundary drift：RealmGuard 的输入面', () => {
+describe('auth-policy-boundary drift：AdmissionGuard 的输入面', () => {
   it('准入守卫不读 request.user（唯一事实源是 AuthContext）', () => {
-    const code = stripComments(readFileSync(resolve(SERVER_ROOT, REALM_GUARD_FILE), 'utf8'))
+    const code = stripComments(readFileSync(resolve(SERVER_ROOT, ADMISSION_GUARD_FILE), 'utf8'))
 
     expect(code).not.toMatch(/\b(?:request|req)\s*\.\s*user\b/)
   })
 
   it('准入守卫通过 AuthPolicyService 决策，不在 guard 内复制 401xx 判定链', () => {
-    const code = stripComments(readFileSync(resolve(SERVER_ROOT, REALM_GUARD_FILE), 'utf8'))
+    const code = stripComments(readFileSync(resolve(SERVER_ROOT, ADMISSION_GUARD_FILE), 'utf8'))
 
     expect(code).toContain('AuthPolicyService')
     expect(code).toContain('evaluateEntry')

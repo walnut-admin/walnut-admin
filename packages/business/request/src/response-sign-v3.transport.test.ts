@@ -1,3 +1,4 @@
+import type { AxiosAdapter } from 'axios'
 import type { BusinessRequestError } from './errors'
 import type { EffectPorts, ResponseSignPort, SessionPort, SignerPort } from './types'
 import {
@@ -8,6 +9,7 @@ import {
   utf8Bytes,
 } from '@walnut/crypto-sdk'
 import { describe, expect, it, vi } from 'vitest'
+import { createBusinessAxiosClient } from './axios'
 import { isBusinessRequestError } from './errors'
 import { createBusinessFetchClient } from './fetch'
 import { createResponseSignVerifier } from './response-sign'
@@ -17,7 +19,7 @@ import { createResponseSignVerifier } from './response-sign'
  * - runtime 恒发 `X-Response-Sign-Version: 3`（无 accept 模式 / 无 off）；
  * - v3 会话成功响应验 resp-v3；v2 头 / 改 method·path → 40099，不重试 / 不 refresh / 不清态；
  * - 错误壳 verify-if-present；设备绑定（v3-pre 匿名 / sign-free）用 kRespDevice；
- * - 共享白名单 v3 会话缺头 → missing fail-closed；可选设备层缺头按原流程放行。
+ * - 已签名 v3 会话成功响应缺头 → missing fail-closed（不看业务路径）；设备层缺头按原流程放行。
  */
 
 const SESSION_KEY = 'cmVzcG9uc2Utc2lnbi1zZXNzaW9uLXJvb3QtMzJieXRlcyEh'
@@ -27,7 +29,7 @@ const KID = `e${EPOCH}`
 const NOW = EPOCH * 12 * 60 * 60 * 1000 + 60_000
 const NONCE = '0123456789abcdef0123456789abcdef'
 const OK_BODY = '{"code":20000,"data":{"ok":true},"msg":"response.20000","requestId":"r1"}'
-const WHITELISTED_PATH = '/auth/keys'
+const SESSION_PATH = '/auth/keys'
 const CREDS = { sessionKey: SESSION_KEY, aesKey: AES_KEY }
 const V3_SIGN_PREFIX = `v3.sk1-${'A'.repeat(16)}.${'a'.repeat(86)}`
 const V3_PRE_SIGN_PREFIX = `v3.pk1-${'B'.repeat(16)}.${'b'.repeat(86)}`
@@ -67,7 +69,7 @@ function signResponseV3(input: {
         )
   const bodyHash = hexOf(sha256Bytes(utf8Bytes(input.bodyText)))
   const method = (input.method ?? 'GET').toUpperCase()
-  const path = (input.path ?? WHITELISTED_PATH).toLowerCase()
+  const path = (input.path ?? SESSION_PATH).toLowerCase()
   const nonce = input.nonce ?? NONCE
   const status = String(input.status ?? 200)
   const raw =
@@ -106,7 +108,6 @@ function createFakeSession(
           : {
               userName: 'u',
               userId: '1',
-              realm: 'admin',
               clientType: 'admin-web',
               sid: 'sid-1',
               mfaVerified: true,
@@ -216,7 +217,7 @@ describe('v3-only prepare：恒发 accept 头 / sign-free 自动补 X-Nonce', ()
       fetch,
       effects: createEffects(),
     })
-    await expect(client.get({ url: WHITELISTED_PATH })).resolves.toEqual({ ok: true })
+    await expect(client.get({ url: SESSION_PATH })).resolves.toEqual({ ok: true })
     expect(calls[0]?.headers['X-Response-Sign-Version']).toBe('3')
     expect(calls[0]?.headers['X-Nonce']).toBe(NONCE)
   })
@@ -266,13 +267,13 @@ describe('成功响应 v3：v3 会话验签 / v2 头被拒 / 缺头 fail-closed'
       fetch,
       effects,
     })
-    await expect(client.get({ url: WHITELISTED_PATH })).resolves.toEqual({ ok: true })
+    await expect(client.get({ url: SESSION_PATH })).resolves.toEqual({ ok: true })
     expect(calls).toHaveLength(1)
     expect(effects.telemetry).toHaveBeenCalledWith({
       type: 'response-sign',
       phase: 'verified',
       method: 'GET',
-      path: WHITELISTED_PATH,
+      path: SESSION_PATH,
     })
   })
 
@@ -300,7 +301,7 @@ describe('成功响应 v3：v3 会话验签 / v2 头被拒 / 缺头 fail-closed'
       fetch,
       effects,
     })
-    const error = await client.get({ url: WHITELISTED_PATH }).catch((e: unknown) => e)
+    const error = await client.get({ url: SESSION_PATH }).catch((e: unknown) => e)
     expectSignFailure(error)
     expect(calls).toHaveLength(1)
     expect(session.refresh).not.toHaveBeenCalled()
@@ -323,11 +324,11 @@ describe('成功响应 v3：v3 会话验签 / v2 头被拒 / 缺头 fail-closed'
       fetch,
       effects: createEffects(),
     })
-    const error = await client.get({ url: WHITELISTED_PATH }).catch((e: unknown) => e)
+    const error = await client.get({ url: SESSION_PATH }).catch((e: unknown) => e)
     expectSignFailure(error)
   })
 
-  it('共享白名单 + v3 会话请求缺响应签头 → 40099 missing（无模式开关，恒 fail-closed）', async () => {
+  it('已签名 v3 会话请求缺响应签头 → 40099 missing（任意路径，无模式开关）', async () => {
     const { fetch, calls } = createFetchMock(() => ({ status: 200, text: OK_BODY, headers: {} }))
     const session = createFakeSession()
     const effects = createEffects()
@@ -340,7 +341,7 @@ describe('成功响应 v3：v3 会话验签 / v2 头被拒 / 缺头 fail-closed'
       fetch,
       effects,
     })
-    const error = await client.get({ url: WHITELISTED_PATH }).catch((e: unknown) => e)
+    const error = await client.get({ url: SESSION_PATH }).catch((e: unknown) => e)
     expectSignFailure(error)
     expect(calls).toHaveLength(1)
     expect(session.refresh).not.toHaveBeenCalled()
@@ -349,18 +350,23 @@ describe('成功响应 v3：v3 会话验签 / v2 头被拒 / 缺头 fail-closed'
     )
   })
 
-  it('非白名单端点缺头 → 放行（普通 JSON 不要求响应签）', async () => {
-    const { fetch } = createFetchMock(() => ({ status: 200, text: OK_BODY, headers: {} }))
+  it('普通业务读同样缺头 fail-closed（不再按路径挑端点）', async () => {
+    const { fetch, calls } = createFetchMock(() => ({ status: 200, text: OK_BODY, headers: {} }))
+    const session = createFakeSession()
     const client = createBusinessFetchClient({
       profile: 'test',
       baseURL: 'http://api.test',
-      session: createFakeSession(),
+      session,
       signer: createV3Signer(),
       responseSign: verifier(),
       fetch,
       effects: createEffects(),
     })
-    await expect(client.get({ url: '/system/user/list' })).resolves.toEqual({ ok: true })
+    const error = await client.get({ url: '/system/user/list' }).catch((e: unknown) => e)
+    expectSignFailure(error)
+    expect(calls).toHaveLength(1)
+    expect(session.refresh).not.toHaveBeenCalled()
+    expect(session.clearSession).not.toHaveBeenCalled()
   })
 })
 
@@ -396,7 +402,7 @@ describe('r2 错误壳响应签：verify-if-present，验不过 40099 且不触�
       effects,
     })
     const error = (await client
-      .get({ url: WHITELISTED_PATH })
+      .get({ url: SESSION_PATH })
       .catch((e: unknown) => e)) as BusinessRequestError
     expect(isBusinessRequestError(error)).toBe(true)
     expect(error.code).toBe(40112)
@@ -431,7 +437,7 @@ describe('r2 错误壳响应签：verify-if-present，验不过 40099 且不触�
       fetch,
       effects,
     })
-    const error = await client.get({ url: WHITELISTED_PATH }).catch((e: unknown) => e)
+    const error = await client.get({ url: SESSION_PATH }).catch((e: unknown) => e)
     expectSignFailure(error)
     expect(calls).toHaveLength(1) // 没有 40112 重签重放
     expect(signer.sign).toHaveBeenCalledTimes(1)
@@ -463,7 +469,7 @@ describe('r2 错误壳响应签：verify-if-present，验不过 40099 且不触�
       effects,
     })
     const error = (await client
-      .get({ url: WHITELISTED_PATH })
+      .get({ url: SESSION_PATH })
       .catch((e: unknown) => e)) as BusinessRequestError
     expect(error.code).toBe(40105)
     expect(error.kind).not.toBe('response-signature')
@@ -472,7 +478,7 @@ describe('r2 错误壳响应签：verify-if-present，验不过 40099 且不触�
   })
 })
 
-describe('r4 设备绑定响应签：v3-pre 匿名 / sign-free（refresh）', () => {
+describe('设备绑定响应签：v3-pre / sign-free（refresh）', () => {
   it('匿名 v3-pre 请求（无 Authorization）+ v3 设备签 → getDeviceKey 验签通过', async () => {
     const body = JSON.stringify({ data: { userId: 'u1' }, code: 20000, msg: 'response.20000' })
     const { fetch, calls } = createFetchMock(() => ({
@@ -531,7 +537,7 @@ describe('r4 设备绑定响应签：v3-pre 匿名 / sign-free（refresh）', ()
     expect(calls[0]?.headers['X-Response-Sign-Version']).toBe('3')
   })
 
-  it('sign-free 白名单缺头 → 放行（匿名 / sign-free 是 policy 可选设备层，缺头走原流程）', async () => {
+  it('sign-free 设备层缺头 → 放行（不强制设备响应签，走原流程）', async () => {
     const body = JSON.stringify({ data: true, code: 20000, msg: 'response.20000' })
     const { fetch } = createFetchMock(() => ({ status: 200, text: body, headers: {} }))
     const client = createBusinessFetchClient({
@@ -545,7 +551,7 @@ describe('r4 设备绑定响应签：v3-pre 匿名 / sign-free（refresh）', ()
     await expect(client.post({ url: '/auth/signout' })).resolves.toEqual(true)
   })
 
-  it('匿名 v3-pre 请求命中共享白名单且缺头（MFA-pending）→ 放行，不误伤原流程', async () => {
+  it('v3-pre 请求任意路径缺头（MFA-pending）→ 放行，不误伤原流程', async () => {
     const { fetch } = createFetchMock(() => ({ status: 200, text: OK_BODY, headers: {} }))
     const client = createBusinessFetchClient({
       profile: 'test',
@@ -557,5 +563,91 @@ describe('r4 设备绑定响应签：v3-pre 匿名 / sign-free（refresh）', ()
       effects: createEffects(),
     })
     await expect(client.get({ url: '/system/user/mfa/status' })).resolves.toEqual({ ok: true })
+  })
+
+  it('非已签名请求响应带头但客户端无验签材料（登出后 capabilities）→ 材料缺失客观例外放行', async () => {
+    const body = OK_BODY
+    const { fetch, calls } = createFetchMock(() => ({
+      status: 200,
+      text: body,
+      headers: {
+        'x-response-sign': signResponseV3({
+          bodyText: body,
+          method: 'GET',
+          path: '/auth/capabilities',
+          keyKind: 'device',
+        }),
+      },
+    }))
+    const effects = createEffects()
+    const client = createBusinessFetchClient({
+      profile: 'test',
+      baseURL: 'http://api.test',
+      session: createFakeSession(''),
+      // 匿名 sign-free 请求：无 signer → 无 X-Sign；自动补 X-Nonce。
+      responseSign: verifier({ getCredentials: () => null, getDeviceKey: () => null }),
+      fetch,
+      effects,
+    })
+    await expect(client.get({ url: '/auth/capabilities' })).resolves.toEqual({ ok: true })
+    expect(calls[0]?.headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
+    expect(effects.telemetry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'response-sign',
+        phase: 'skipped',
+        reason: 'credentials-unavailable',
+      }),
+    )
+  })
+
+  it('已签名 v3 会话请求响应带头但客户端无验签材料 → 仍 fail-closed 40099', async () => {
+    const body = OK_BODY
+    const { fetch } = createFetchMock(() => ({
+      status: 200,
+      text: body,
+      headers: { 'x-response-sign': signResponseV3({ bodyText: body }) },
+    }))
+    const client = createBusinessFetchClient({
+      profile: 'test',
+      baseURL: 'http://api.test',
+      session: createFakeSession(),
+      signer: createV3Signer(),
+      responseSign: verifier({ getCredentials: () => null, getDeviceKey: () => null }),
+      fetch,
+      effects: createEffects(),
+    })
+    await expect(client.get({ url: SESSION_PATH })).rejects.toMatchObject({
+      code: 40099,
+      kind: 'response-signature',
+    })
+  })
+})
+
+describe('axios 客户端缓存：配置响应验签即禁缓存，不按路径判断', () => {
+  it('普通 GET（未带请求签）在配置 responseSign 时也传 _cache=false 且禁用 _throttle 复用', async () => {
+    const seen: Array<boolean | undefined> = []
+    const throttleSeen: Array<number | undefined> = []
+    const adapter: AxiosAdapter = async (config) => {
+      seen.push((config as unknown as { _cache?: boolean })._cache)
+      throttleSeen.push((config as unknown as { _throttle?: number })._throttle)
+      return {
+        data: { code: 20000, data: { ok: true }, msg: 'response.20000' },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      }
+    }
+    const client = createBusinessAxiosClient({
+      profile: 'test',
+      originalConfig: { adapter },
+      session: createFakeSession(),
+      responseSign: { check: () => ({ verified: true, failure: null }) },
+    })
+    await expect(
+      client.get({ url: '/system/user/list', _cache: true, _throttle: 500 } as never),
+    ).resolves.toEqual({ ok: true })
+    expect(seen[0]).toBe(false)
+    expect(throttleSeen[0]).toBe(0)
   })
 })

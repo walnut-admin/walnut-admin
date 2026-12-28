@@ -19,7 +19,7 @@ export interface FullChainActor {
   /** seed admin 的 root 会话（admin-web；用于 setting/cache/refresh 与 admin-web 负路径） */
   rootClient: ServerE2eApiClient
   rootUserId: string
-  /** 本轮专属确认端（admin realm；QR 确认 / device key / device intent 共用） */
+  /** 本轮专属确认端（具备 QR 确认能力；QR 确认 / device key / device intent 共用） */
   confirmerUserId: string
   confirmerUserName: string
   confirmerPassword: string
@@ -99,7 +99,7 @@ export async function createFullChainActor(
   }>(
     `SELECT id, role_mode, current_role_id, mfa_setup
        FROM sys_user
-      WHERE user_name = $1 AND realm = 'admin'
+      WHERE user_name = $1
       LIMIT 1`,
     [identity.adminUserName],
   )
@@ -120,7 +120,7 @@ export async function createFullChainActor(
   }
 
   const rootRole = await pg.query<{ id: string }>(
-    `SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin' LIMIT 1`,
+    `SELECT id FROM sys_role WHERE role_name = $1 LIMIT 1`,
     [Role.ROOT],
   )
   const rootRoleId = rootRole.rows[0]?.id
@@ -129,7 +129,7 @@ export async function createFullChainActor(
   }
 
   const adminRole = await pg.query<{ id: string }>(
-    `SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin' LIMIT 1`,
+    `SELECT id FROM sys_role WHERE role_name = $1 LIMIT 1`,
     [Role.ADMIN],
   )
   const adminRoleId = adminRole.rows[0]?.id
@@ -176,8 +176,8 @@ export async function createFullChainActor(
   const confirmerUserName = `se2e-confirmer-${suffix}`
   const confirmerPassword = `Se2e-${randomBytes(9).toString('hex')}`
   const confirmer = await pg.query<{ id: string }>(
-    `INSERT INTO sys_user (user_name, nick_name, status, role_mode, current_role_id, mfa_setup, realm)
-     VALUES ($1, $2, true, $3, NULL, true, 'admin')
+    `INSERT INTO sys_user (user_name, nick_name, status, role_mode, current_role_id, mfa_setup)
+     VALUES ($1, $2, true, $3, NULL, true)
      RETURNING id`,
     [confirmerUserName, confirmerUserName, RoleMode.COMBINE],
   )

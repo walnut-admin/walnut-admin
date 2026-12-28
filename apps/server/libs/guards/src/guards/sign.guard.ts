@@ -19,7 +19,7 @@ import {
 } from '@walnut-server/exceptions/business/auth'
 import { AuthMetricsService } from '@walnut-server/observability'
 import { digestLogIdentifier } from '@walnut-server/utils'
-import { Realm, WalnutAdminConstSignV3Reason } from '@walnut/contract'
+import { WalnutAdminConstSignV3Reason } from '@walnut/contract'
 import { parseSignV3Envelope, parseSignV3PreEnvelope } from '@walnut/sign-sdk/protocol'
 import { resolveGuardRequestClientType } from './client-profile'
 import { resolvePendingV3PreAllowance } from './mfa-pending'
@@ -109,12 +109,7 @@ export class WalnutAdminGuardSign implements CanActivate {
           }
         : await this.authPolicyService.evaluateSign({
             stage: hasUser ? 'post-auth' : 'pre-auth',
-            subject: hasUser
-              ? {
-                  realm: req.user?.realm === Realm.APP ? Realm.APP : Realm.ADMIN,
-                  clientType,
-                }
-              : null,
+            subject: hasUser ? { clientType } : null,
             declaration: req.auth?.declaration ?? null,
             endpoint: { signFree: signFree === true, nativePreAuth: nativePreAuth === true },
             isPostman: req.isPostman === true,
@@ -122,9 +117,9 @@ export class WalnutAdminGuardSign implements CanActivate {
 
     if (!decision.requireSign) {
       this.logger.debug(`Sign guard: skipped (${decision.source}: ${decision.reason})`)
-      // SignFree 端点不强制签名，但 admin 仍会给已认证请求带 sk1 签名；共享响应签白名单
-      // （/system/user/mfa/*）的 kResp 上下文只在 v3 验签成功时挂 → 这里对带 sk1 信封的请求
-      // best-effort 验签挂上下文（失败不拒绝，不改变 SignFree 语义；见 attachResponseSignContext…）。
+      // SignFree 端点不强制请求签名，但 admin 仍会给已认证请求带 sk1 签名；响应签已端无关默认覆盖，
+      // kResp 上下文只在 v3 验签成功时挂 → 这里对带 sk1 信封的请求 best-effort 验签挂上下文
+      //（失败不拒绝，不改变 SignFree 请求签名语义；见 attachResponseSignContext…）。
       await this.attachResponseSignContextForSignedFreeEndpoint(req, clientType)
       return true
     }
@@ -217,7 +212,7 @@ export class WalnutAdminGuardSign implements CanActivate {
   /**
    * SignFree 端点上的已签名请求 best-effort 验签：只为挂响应签上下文（`walnutSignV2`），不产生拒绝；
    * 仅「已认证 + X-Sign-Version:3 + sk1 信封」尝试，其余 / 失败静默（原 SignFree 行为不变）。
-   * 共享响应签白名单含 `/system/user/mfa/*`，kResp 材料来自 v3 验签上下文 → 不验就签不出响应（40099）。
+   * 响应签默认覆盖全路径，kResp 材料来自 v3 验签上下文 → 不验就签不出响应（客户端按失败闭锁处理）。
    */
   private async attachResponseSignContextForSignedFreeEndpoint(
     req: IWalnutAdminExpressRequest,

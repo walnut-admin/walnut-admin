@@ -167,7 +167,7 @@ describe('fresh seed：迁移键 Policy Center 默认值 → APP:SETTING / capab
         oauth: { enabled: boolean; providers: Record<string, boolean> }
         wechat: { enabled: boolean; legacy: boolean }
       }
-      registration: { allowed: boolean; targetRealm: string | null; allowedRealms: string[] }
+      registration: { allowed: boolean; defaultRoleKey: string | null }
     }>(capsRes).data
     expect(caps.channels.opaque.enabled).toBe(true)
     expect(caps.channels.qr.enabled).toBe(false)

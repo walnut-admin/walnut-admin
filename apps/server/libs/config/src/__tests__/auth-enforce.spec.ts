@@ -113,7 +113,7 @@ describe('prod 准入启动闸：observe / entry 未豁免拒绝，all / default
         assertAuthObserveAllowedInProd({ NODE_ENV: 'production', AUTH_ADMISSION_MODE: mode }),
       ).not.toThrow()
     }
-    // AUTH-SEC-02：entry 只收紧登录/刷新入口，access 级 realm/clientType 仍不 enforce → 生产同样拒绝。
+    // AUTH-SEC-02：entry 只收紧登录/刷新入口，access 级 clientType 仍不 enforce → 生产同样拒绝。
     expect(() =>
       assertAuthObserveAllowedInProd({ NODE_ENV: 'production', AUTH_ADMISSION_MODE: 'entry' }),
     ).toThrow(/entry/)
@@ -219,7 +219,6 @@ describe('k6 · 覆盖清单启动闸（production all / default-deny）', () =>
     const totals: Record<string, unknown> = {
       handlers: 243,
       controllers: 55,
-      missingRealm: 0,
       missingCategory: 0,
       missingPublicReason: 0,
       classPublicUnscoped: 0,
@@ -332,7 +331,6 @@ describe('k6 · 覆盖清单启动闸（production all / default-deny）', () =>
       totals: {
         handlers: 243,
         controllers: 55,
-        missingRealm: 0,
         missingCategory: 0,
         publicMissingReason: 0,
         classLevelPublicNotNarrowed: 0,
@@ -352,7 +350,6 @@ describe('k6 · 覆盖清单启动闸（production all / default-deny）', () =>
 
   it('缺失计数 > 0（任一）→ 启动失败，并点名计数', () => {
     for (const key of [
-      'missingRealm',
       'missingCategory',
       'missingPublicReason',
       'classPublicUnscoped',

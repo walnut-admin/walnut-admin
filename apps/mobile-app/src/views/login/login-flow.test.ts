@@ -45,7 +45,7 @@ function capabilitiesWithOpaque(enabled: boolean): MobileAuthCapabilities {
       },
       wechat: { enabled: false, legacy: true },
     },
-    registration: { allowed: false, targetRealm: null, allowedRealms: ['app'] },
+    registration: { allowed: false, defaultRoleKey: null },
   }
 }
 
@@ -98,7 +98,7 @@ describe('login-flow：错误文案', () => {
   })
 })
 
-describe('login-flow：MFA 登录后分流（按 AT payload，不按 realm 硬编码）', () => {
+describe('login-flow：MFA 登录后分流（按 AT payload 的策略提示）', () => {
   const basePayload: IWalnutAdminAccessTokenPayload = {
     userName: 'alice',
     userId: 'u1',
@@ -107,22 +107,18 @@ describe('login-flow：MFA 登录后分流（按 AT payload，不按 realm 硬�
     currentRole: 'r1',
     roleMode: RoleMode.SWITCH,
     currentRoleName: 'app-user',
-    realm: 'app',
     mfaSetup: false,
     mfaVerified: false,
   }
 
-  it('已绑定未验证 → verify（admin / app 同规则）', () => {
-    for (const realm of ['admin', 'app'] as const) {
-      expect(
-        resolvePostLoginMfaDecision({
-          ...basePayload,
-          realm,
-          mfaSetup: true,
-          mfaVerified: false,
-        }),
-      ).toBe('verify')
-    }
+  it('已绑定未验证 → verify', () => {
+    expect(
+      resolvePostLoginMfaDecision({
+        ...basePayload,
+        mfaSetup: true,
+        mfaVerified: false,
+      }),
+    ).toBe('verify')
   })
 
   it('策略要求但未绑定 → setup-required；未要求 / 已验证 / 无 payload → home', () => {

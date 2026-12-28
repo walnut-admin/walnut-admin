@@ -73,7 +73,7 @@ function createHarness(
       const index = activeUserIds.indexOf(targetId)
       return scopeResults[index] ?? options.inScope ?? true
     }),
-    isRootOrDeveloperOrAdminActor: vi.fn(async () => options.manager ?? true),
+    isManagerActor: vi.fn(async () => options.manager ?? true),
   }
 
   const service = new SysDeviceService(
@@ -175,7 +175,7 @@ describe('sysDeviceService：封禁 = 踢下线（拍板-4）', () => {
     const h = createHarness({ activeUserId: null, manager: true })
 
     await expect(h.service.lock('device-row-id', ACTOR_ID, EM)).resolves.toBe(true)
-    expect(h.dataScopeService.isRootOrDeveloperOrAdminActor).toHaveBeenCalledWith(ACTOR_ID, EM)
+    expect(h.dataScopeService.isManagerActor).toHaveBeenCalledWith(ACTOR_ID, EM)
     expect(h.dataScopeService.isUserInScope).not.toHaveBeenCalled()
   })
 

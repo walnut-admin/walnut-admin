@@ -12,7 +12,6 @@ function makeToken(payload: Record<string, unknown> = {}): string {
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     userName: 'admin',
     userId: 'u1',
-    realm: 'admin',
     sid: 'sid-1',
     mfaSetup: true,
     mfaVerified: false,

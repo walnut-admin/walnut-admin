@@ -20,7 +20,7 @@ owner / dept。解析与执行分离，决策层可单测，未来接策略引�
 
 ## Decision 2: 注册即强制，未注册即豁免
 
-注册表 `apps/server/apps/api/src/common/repository/data-scope.ts` 是跨域实体清单的唯一真源：
+注册表 `apps/server/apps/api/src/common/repository/data-scope.ts` 是跨模块实体清单的唯一真源：
 注册的实体全部走基类谓词，未注册的实体逐条登记豁免理由。ESLint
 `walnut/data-scope/direct-repository` 拦「绕过基类直连已注册实体」，实体名清单由
 `eslint-data-scope-entities.drift.spec.ts` 与注册表文本对账 —— 加实体漏同步会红。

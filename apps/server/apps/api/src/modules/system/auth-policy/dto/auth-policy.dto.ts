@@ -4,7 +4,6 @@ import type {
   IWalnutAdminClientPolicySource,
   IWalnutAdminClientType,
   IWalnutAdminLoginChannel,
-  IWalnutAdminRealm,
 } from '@walnut/contract'
 import {
   WalnutAdminDecoratorFieldBoolean,
@@ -26,7 +25,6 @@ import {
   ClientPolicySource,
   ClientType,
   LoginChannel,
-  Realm,
 } from '@walnut/contract'
 
 /** 每个字段的生效来源（响应内嵌对象） */
@@ -106,11 +104,6 @@ export class AuthClientPolicyDTOView {
     swaggerOptions: { title: 'client type' },
   })
   clientType: IWalnutAdminClientType
-
-  @WalnutAdminDecoratorFieldEnum(() => Realm, {
-    swaggerOptions: { title: 'account realm (policy dimension, not derived from clientType)' },
-  })
-  realm: IWalnutAdminRealm
 
   @WalnutAdminDecoratorFieldBoolean({
     swaggerOptions: { title: 'allow concurrent sessions on this client' },
@@ -205,7 +198,7 @@ export class AuthClientPolicyDTOListResponse extends CreateWalnutAdminResponseLi
 
 /**
  * 部分更新：每个配置字段都可选、可空（`null` = 恢复继承）。
- * 不出现 `clientType` / `realm` / `status` —— 全局 whitelist 会把多余字段判 40099；
+ * 不出现 `clientType` / `status` —— 全局 whitelist 会把多余字段判 40099；
  * `status` 走独立启停端点。
  */
 export class AuthClientPolicyDTOUpdateRequest {

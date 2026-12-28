@@ -3,14 +3,14 @@ import { ApiTags } from '@nestjs/swagger'
 import { WalnutAdminConstDecoratorRoleMode } from '@walnut-server/const/decorator/role'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
-  RequireRealm,
+  RequireAccess,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorHasRole,
   WalnutAdminDecoratorVisitorDeny,
   WalnutAdminInterceptorResponseLooseSerializer,
 } from '@walnut-server/guards'
 
-import { AppPermissions, AppRoutes, Realm, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
 
 import {
   AppMonitorServerDTOBattery,
@@ -28,7 +28,7 @@ import { AppMonitorServerService } from './server.service'
 // F-48（DOC-12）：本 controller 此前**没有** @ApiTags，Scalar / openapi.json 里它的操作
 // 落在无标签组 —— 按「标签 = 路由前缀」的全站口径补上（与 app/monitor/cache 等一致）。
 @ApiTags('app/monitor/server')
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 @WalnutAdminDecoratorHasRole([Role.ROOT, Role.DEVELOPER], WalnutAdminConstDecoratorRoleMode.OR)
 // visitor 语义闸：宿主机 CPU / 内存 / OS / 磁盘 / 网卡属于运维隐私面，visitor 一律 40105。
 // 装饰器按**自下而上**应用于类元数据，因此本行写在 @HasRole 之后（下方）才是「visitor

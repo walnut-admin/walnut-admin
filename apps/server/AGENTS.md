@@ -97,7 +97,7 @@ CRUD 装饰器由 `WalnutCrudDecorators({ title, DTO })` 工厂生成（`@walnut
 在 `app.module.ts` 的 `APP_GUARD` 数组里**从上到下**装配，即执行顺序（动 controller 前必读）：
 
 **IP**（IP 黑名单）→ **Security**（UserAgent、黑名单路径、bot）→ **Device**（Cookie 取设备）→
-**Risk 认证前** → **CAP 认证前** → **JWT**（认证）→ **Realm**（准入；`AUTH_ADMISSION_MODE`
+**Risk 认证前** → **CAP 认证前** → **JWT**（认证）→ **Admission**（准入；`AUTH_ADMISSION_MODE`
 决定 observe / entry / all / default-deny）→ **Risk 认证后** → **CAP 认证后** → **MFA** →
 **Sign**（请求签名，必须在 JWT 之后：登录前后规则不同）→ **Lock**（用户锁定，必须在 JWT 之后）→
 **Throttler**（限流）→ **Authorization**（Permission / Role / 动态豁免，严格在 Throttler 之后）。

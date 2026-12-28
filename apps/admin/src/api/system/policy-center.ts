@@ -65,7 +65,6 @@ export type PolicyCenterModeUpdateRequest =
 
 /** simulate 草稿端策略补丁（server `ISimulateClientPolicyDraft`） */
 export interface PolicyCenterSimulateClientPolicyDraft {
-  realm: string
   clientType: string
   patch: Record<string, unknown>
 }
@@ -77,7 +76,6 @@ export interface PolicyCenterSimulateAppSettingDraft {
 }
 
 export interface PolicyCenterSimulateLoginEntry {
-  realm: string
   clientType: string
   channel: string
 }
@@ -89,21 +87,16 @@ export interface PolicyCenterSimulateRegistrationSample {
 }
 
 export interface PolicyCenterSimulateObligationSample {
-  realm: string
   clientType: string
   occurrence: 'cap' | 'sign' | 'device'
 }
 
 export interface PolicyCenterSimulateMfaSample {
-  realm: string
   clientType: string
   effectiveRoleNames: string[] | null
 }
 
 export interface PolicyCenterSimulateQrSample {
-  targetRealm: string | null
-  allowedRealms: string[]
-  confirmerRealm: string
   confirmerClientType: string
 }
 

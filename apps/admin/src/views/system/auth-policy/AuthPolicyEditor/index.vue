@@ -56,7 +56,6 @@ const {
   sourceLabel,
   yesNo,
   statusLabel,
-  realmLabel,
   clientTypeLabel,
   onNewLoginLabel,
   replaceScopeLabel,
@@ -199,9 +198,6 @@ function onSave() {
       </n-alert>
 
       <div class="flex flex-wrap items-center gap-2">
-        <n-tag size="small" :bordered="false" type="info">
-          {{ realmLabel(policy.realm) }}
-        </n-tag>
         <n-tag size="small" :bordered="false" type="default">
           {{ clientTypeLabel(policy.clientType) }}（{{ policy.clientType }}）
         </n-tag>

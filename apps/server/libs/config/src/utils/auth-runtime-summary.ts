@@ -64,8 +64,8 @@ export function formatAuthRuntimeSummary(
     `admissionMode=${admission.mode}(source=${sourceLabel(admission.explicit)}) ` +
     `reuseGraceSeconds=${client.reuseGraceSeconds} ` +
     `maxSessions=${client.fallbackMaxSessions} ` +
-    `absoluteTtlAdmin=${client.absoluteTtlAdmin}s ` +
-    `absoluteTtlApp=${client.absoluteTtlApp}s${
+    `absoluteTtlWeb=${client.absoluteTtlWeb}s ` +
+    `absoluteTtlNative=${client.absoluteTtlNative}s${
       identity === undefined
         ? ''
         : ` instanceId=${identity.instanceId} instanceRole=${identity.role} eventBusChannel=${identity.eventBusChannel}`
@@ -97,7 +97,7 @@ export function authRuntimeWarnings(
   if (config.admission.mode === 'entry') {
     return [
       '[AuthConfig] AUTH_ADMISSION_MODE=entry：生产当前处于 entry 过渡模式（临时豁免窗口）。' +
-        'entry 只收紧匿名登录/刷新入口，已认证请求的 @RequireRealm / @RequireClientType 仍不 enforce；' +
+        'entry 只收紧匿名登录/刷新入口，已认证请求的 @RequireAccess / @RequireClientType 仍不 enforce；' +
         '过渡结束后必须切到 all / default-deny。',
     ]
   }

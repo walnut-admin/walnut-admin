@@ -404,7 +404,9 @@ test.describe('Round14 media v3 · 真实 v3 登录 / 自愈 / 失败', { tag: '
       ).toBe(0)
       expect(summary.nonV3SignVersions, '不应有非 3 的 X-Sign-Version').toBe(0)
       expect(summary.v2Envelopes, '不应有 v2 信封').toBe(0)
-      expect(summary.responseSignedV3, '应有真实 v3 响应签（lock/read 白名单）').toBeGreaterThan(0)
+      expect(summary.responseSignedV3, '应有真实 v3 响应签（lock/read 默认覆盖）').toBeGreaterThan(
+        0,
+      )
       expect(
         summary.unexpectedNon20000,
         '登录/MFA 全链除 40115/40116 外不应有非 20000 业务码',

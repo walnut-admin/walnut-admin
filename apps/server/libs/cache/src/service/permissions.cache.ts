@@ -1,4 +1,3 @@
-import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { IWalnutAdminTokenTtl } from '../token-ttl.port'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import {
@@ -12,12 +11,12 @@ import { AppTechCacheAuthzService } from './authz.cache'
 /**
  * 权限派生缓存。
  * **最终只有一份用户级快照**：`AUTH:USER:AUTHZ:<userId>:<av>`（见 `authz.cache.ts`），由 JWT strategy 与 `AuthorizationProvider` 共读。本服务只负责两份**派生**缓存：
- * `AUTH:ROLE:PERMISSIONS:<roleId>`：角色 → 菜单权限串，跨用户共享；`AUTH:REALM:PERMISSIONS:<realm>`：realm 全量菜单权限串（root 短路）。
+ * `AUTH:ROLE:PERMISSIONS:<roleId>`：角色 → 菜单权限串，跨用户共享；`AUTH:GLOBAL:PERMISSIONS`：全局全量菜单权限串（super 角色短路）。
  * 失效：
- * 角色授权/停用/改名 → 删角色维度（+ 该 realm 全量维度）+ 成员 `bumpVersion`（用户快照键带 av，旧键不可达）；
- * 菜单内容变更 → 全清（角色 / realm / 用户快照），因为所有派生都从菜单内容出发；
+ * 角色授权/停用/改名 → 删角色维度 + 成员 `bumpVersion`（用户快照键带 av，旧键不可达）；
+ * 菜单内容变更 → 全清（角色 / 全局 / 用户快照）+ bump 全局世代，因为所有派生都从菜单内容出发；
  * 用户角色整组替换 / 切角色 → `bumpVersion` 让旧快照不可达，本服务的 `delPermissionsForUser` 只做 pattern 卫生清理。
- * 旧的 `AUTH:PERMISSIONS:<userId>:<deviceId>` 设备维度权限缓存已随 Guard 改读端口**删除写路径**（HEAD 时它是 PermissionGuard 的读缓存；此后无读方，不再保留第四份拷贝）。
+ * 设备维度权限缓存已随 Guard 改读端口删除（不再有写路径 / 读方 / 缓存键常量）。
  */
 @Injectable()
 export class AppTechCachePermissionsService {
@@ -34,8 +33,8 @@ export class AppTechCachePermissionsService {
     return `${WalnutAdminConstAppCacheKeys.AUTH_ROLE_PERMISSIONS}:${roleId}`
   }
 
-  private getRealmPermissionsKey(realm: IWalnutAdminRealm) {
-    return `${WalnutAdminConstAppCacheKeys.AUTH_REALM_PERMISSIONS}:${realm}`
+  private getGlobalPermissionsKey() {
+    return WalnutAdminConstAppCacheKeys.AUTH_GLOBAL_PERMISSIONS
   }
 
   /**
@@ -69,14 +68,12 @@ export class AppTechCachePermissionsService {
     const roleDeleted = await this.cacheService.delByPattern(
       `${WalnutAdminConstAppCacheKeys.AUTH_ROLE_PERMISSIONS}:*`,
     )
-    const realmDeleted = await this.cacheService.delByPattern(
-      `${WalnutAdminConstAppCacheKeys.AUTH_REALM_PERMISSIONS}:*`,
-    )
+    const globalDeleted = await this.cacheService.del(this.getGlobalPermissionsKey())
     const userDeleted = await this.cacheService.delByPattern(
       `${WalnutAdminConstAppCacheKeys.AUTH_USER_AUTHZ}:*`,
     )
     this.logger.debug(
-      `del all permission caches, roleKeys=${roleDeleted.length}, realmKeys=${realmDeleted.length}, userSnapshotKeys=${userDeleted.length}`,
+      `del all permission caches, roleKeys=${roleDeleted.length}, globalKey=${Number(globalDeleted ?? 0)}, userSnapshotKeys=${userDeleted.length}`,
     )
   }
 
@@ -99,20 +96,20 @@ export class AppTechCachePermissionsService {
     await this.cacheService.del(this.getRolePermissionsKey(roleId))
   }
 
-  // ── realm 全量维度（root 的全菜单权限串）────────────────────────────────
+  // ── 全局全量维度（super 的全菜单权限串）────────────────────────────────
 
-  async getRealmPermissions(realm: IWalnutAdminRealm) {
-    return this.cacheService.get<string[]>(this.getRealmPermissionsKey(realm))
+  async getGlobalPermissions() {
+    return this.cacheService.get<string[]>(this.getGlobalPermissionsKey())
   }
 
-  async setRealmPermissions(realm: IWalnutAdminRealm, permissions: string[]) {
-    await this.cacheService.set(this.getRealmPermissionsKey(realm), permissions, {
+  async setGlobalPermissions(permissions: string[]) {
+    await this.cacheService.set(this.getGlobalPermissionsKey(), permissions, {
       ttl: this.tokenService.getAccessTokenExpireSeconds(),
       t: WalnutAdminConstAppCacheType.AUTH,
     })
   }
 
-  async delRealmPermissions(realm: IWalnutAdminRealm) {
-    await this.cacheService.del(this.getRealmPermissionsKey(realm))
+  async delGlobalPermissions() {
+    await this.cacheService.del(this.getGlobalPermissionsKey())
   }
 }

@@ -4,9 +4,9 @@ import { Buffer } from 'node:buffer'
 import { miniAppCodeOf, ServerE2eMiniAppClient } from './miniapp-client'
 
 /**
- * app realm（miniapp）真实 OTP 夹具：真实 HTTP + 真实 Redis 验证码，不手搓 JWT。
+ * miniapp 载体真实 OTP 夹具：真实 HTTP + 真实 Redis 验证码，不手搓 JWT。
  *
- * 与全链路 e2e 的 app realm 登录同一条链：
+ * 与全链路 e2e 的 OTP 登录同一条链：
  * `/auth/otp/send` → 从本轮 Redis 前缀读 6 位码 → `/auth/otp/verify`（x-client-type=miniapp）
  * → 换 app AT/RT/sessionKey → 设备 RSA/browser-style 签名握手（后续 signed 请求用）。
  * 只在 app 用户 fixture 里复用；不 mock 服务端任何一步。
@@ -70,7 +70,7 @@ export async function clearOtpAbuseKeys(
   }
 }
 
-/** 发码并读出验证码（登录 / 跨 realm 负路径共用） */
+/** 发码并读出验证码（登录 / 负路径共用） */
 export async function sendOtpCode(input: {
   client: ServerE2eMiniAppClient
   redis: RedisClientType

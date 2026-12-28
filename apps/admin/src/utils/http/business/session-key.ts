@@ -32,7 +32,7 @@ import {
   sessionKeyStatusAPI,
 } from '@/api/auth/session-key'
 import { getAccessTokenValue } from '@/store/modules/user/access-token'
-import { decodeAccessTokenPayload } from '@/utils/auth/session-realm'
+import { decodeAccessTokenPayload } from '@/utils/auth/access-token-payload'
 
 /**
  * admin / desktop Sign v3（每会话 P-256 / ES256）组合根（ADR 0055 / Round12）：

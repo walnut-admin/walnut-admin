@@ -10,7 +10,6 @@ import {
   WalnutAdminConstDataScope,
   WalnutAdminConstDataScopeMode,
 } from '@walnut-server/const/app/dataScope'
-import { Role } from '@walnut/contract'
 import { And, Equal, FindOperator, In, IsNull } from 'typeorm'
 
 /**
@@ -275,12 +274,4 @@ export function applyWalnutDataScopePredicate<T extends ObjectLiteral>(
   if (predicate !== null) {
     qb.andWhere(predicate.clause, predicate.params)
   }
-}
-
-/**
- * 角色名 → 是否 root（root 恒 ALL；大小写不敏感由契约常量保证小写）。
- * 单独导出便于解析器单测与 resolver 复用。
- */
-export function isWalnutDataScopeRootRole(roleName: string): boolean {
-  return roleName === Role.ROOT
 }

@@ -33,8 +33,8 @@ SRP 的核心思想是：密码始终只保存在客户端，登录过程中不�
 >   miniapp**：miniapp 经 WXWebAssembly 适配具备 `opaqueClient:true` 与 `capSolver:'cap-wx'`，
 >   密码登录 / 设置 / 修改 UI 已落地，不再 OTP-only。
 > - start 接受 `identifier`（userName / 已验证邮箱 / 已验证手机号，`identifierType` 可省略自动识别），
->   服务端解析到账号后返回 canonical `userName`，finish 用 canonical `userName` 完成握手；realm 由账号
->   `user.realm` 决定，登录不带 realm。
+>   服务端解析到账号后返回 canonical `userName`，finish 用 canonical `userName` 完成握手；登录标识全局唯一，
+>   登录请求不携带账号分类。
 > - 新写入 / 注册 / 改密 / 重置的口令身份 metadata 为
 >   `{ format: 'opaque-v1', algo: 'opaque', version: 1 }`；**只有 `metadata.format === 'opaque-v1'`
 >   可按 OPAQUE 读取**（`apps/server/libs/identity/src/user_identity/opaque-format.ts`）——缺失
@@ -167,7 +167,7 @@ sequenceDiagram
     Client->>Server: POST /auth/opaque/login/finish<br/>{ userName, finish }
     activate Server
 
-    Note over Server: Guard: AuthOpaqueUserGuard<br/>入口策略 assertLoginEntryAllowed（40137 / 40122）
+    Note over Server: Guard: AuthOpaqueUserGuard<br/>入口策略 assertLoginEntryAllowed（40122）
     Server->>Cache: 获取 serverLoginState
     Cache-->>Server: 返回 serverLoginState
 
@@ -210,7 +210,7 @@ sequenceDiagram
     participant Server as 服务器<br/>(Backend)
     participant DB as 数据库
 
-    Note over Client,DB: 新账号由共享 OTP 入口自动建号（仅 app realm，newUserSignup=1）
+    Note over Client,DB: 新账号由共享 OTP 入口自动建号（newUserSignup=1，最低权限角色 app-user）
     Note over Client,DB: OPAQUE register 语义 = 已登录用户补挂 / 重设口令（含 legacy 行 OTP 重置）
 
     Note over Client,DB: 步骤 1: 再认证 + 开始注册
@@ -250,7 +250,7 @@ sequenceDiagram
 
 - **来源**：OPAQUE 用 `finishOpaqueLogin().exportKey`（客户端本地导出，账号 + 口令稳定）；其他认证方式（OTP / OAuth / 微信 / QR / device claim）成功后由客户端本地 CSPRNG 生成。
 - **服务端不参与**：登录响应 / SSE / OpenAPI 不含该字段；服务端不签发、不知道它。
-- **当前用途**：客户端内存态保留（refresh / rotate 保留、登出清除）。本地持久 vault 暂未按登录方式分叉、把 exportKey 接成 KEK 根（高价值 vault 走统一 app 级解锁或设备根），KEK 方案待后续拍板；`@walnut/crypto-sdk` 提供通用 `deriveExportKeySubkey`（HKDF，分域）供后续消费。
+- **当前用途**：客户端内存态保留（refresh / rotate 保留、登出清除）。本地持久 vault 暂未按登录方式分叉、把 exportKey 接成 KEK 根（高价值 vault 走统一 app 级解锁或设备根），KEK 方案待后续拍板；`@walnut/crypto-sdk` 提供通用 `deriveExportKeySubkey`（HKDF，按端）供后续消费。
 - **不参与签名**：不得把它当签名 key，也不得派生 `sk1-` / `pk1-` 私钥；它也不是 E2E 密钥。
 
 > 依据：[签名与加密体系](/content/shared/sign) 的材料表与 [ADR 0053](/content/adr/0053-client-sdk-four-packages-and-session-key-policies) §6；客户端状态见 `apps/admin/src/store/modules/user/login-export-key.ts`、`apps/miniapp/src/utils/export-key.ts`、`apps/mobile-app/src/session/session.ts`。

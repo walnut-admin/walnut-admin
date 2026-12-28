@@ -5,7 +5,7 @@ import { SysUserMfaTotpController } from '../totp.controller'
 import { SysUserMfaWebauthnController } from '../webauthn.controller'
 
 /**
- * totp / webauthn verify 的端声明合法性由 RealmGuard 统一判定（K4 删除 controller
+ * totp / webauthn verify 的端声明合法性由 AdmissionGuard 统一判定（K4 删除 controller
  * 手写 40099）；两个 controller 只负责轮换 + cookie 回种。
  */
 
@@ -17,7 +17,6 @@ const USER = {
 
 const USER_WITH_CONTEXT = {
   ...USER,
-  realm: 'admin',
   ct: 'miniapp',
 } as IWalnutAdminAccessTokenPayload
 
@@ -159,7 +158,6 @@ describe('totp / webauthn verify：MFA verify 指标', () => {
     )
 
     expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
-      realm: 'admin',
       clientType: 'miniapp',
       factor: 'totp',
       success: true,
@@ -180,7 +178,6 @@ describe('totp / webauthn verify：MFA verify 指标', () => {
     )
 
     expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
-      realm: 'admin',
       clientType: 'miniapp',
       factor: 'backup_code',
       success: true,
@@ -208,7 +205,6 @@ describe('totp / webauthn verify：MFA verify 指标', () => {
     ).rejects.toBe(boom)
 
     expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
-      realm: 'admin',
       clientType: 'miniapp',
       factor: 'totp',
       success: false,
@@ -254,12 +250,12 @@ describe('totp / webauthn verify：MFA verify 指标', () => {
     expect(JSON.stringify(authAuditService.emit.mock.calls)).not.toContain('BADC')
   })
 
-  it('webauthn 成功 → factor=webauthn / success（realm/clientType 可回落请求 AuthContext）', async () => {
+  it('webauthn 成功 → factor=webauthn / success（clientType 可回落请求 AuthContext）', async () => {
     const metrics: IMetricsStub = { recordMfaVerify: vi.fn() }
     const { controller } = makeWebauthn('miniapp', metrics)
     const req = {
       ...requestWith('miniapp'),
-      auth: { subject: { realm: 'admin', clientType: 'miniapp' } },
+      auth: { subject: { clientType: 'miniapp' } },
     } as unknown as IWalnutAdminExpressRequest
 
     await controller.verifyAuthentication(
@@ -272,7 +268,6 @@ describe('totp / webauthn verify：MFA verify 指标', () => {
     )
 
     expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
-      realm: 'admin',
       clientType: 'miniapp',
       factor: 'webauthn',
       success: true,
@@ -298,7 +293,6 @@ describe('totp / webauthn verify：MFA verify 指标', () => {
     ).rejects.toBe(boom)
 
     expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
-      realm: 'unknown',
       clientType: 'unknown',
       factor: 'webauthn',
       success: false,
@@ -332,7 +326,6 @@ describe('mfa 凭证绑定：新增专用审计事件', () => {
       type: 'mfa_credential_bind',
       outcome: 'success',
       userId: USER_WITH_CONTEXT.userId,
-      realm: 'admin',
       clientType: 'miniapp',
       deviceId: 'dev-1',
       sessionId: 'sid-1',
@@ -362,7 +355,6 @@ describe('mfa 凭证绑定：新增专用审计事件', () => {
       type: 'mfa_credential_bind',
       outcome: 'success',
       userId: USER_WITH_CONTEXT.userId,
-      realm: 'admin',
       clientType: 'miniapp',
       deviceId: 'dev-1',
       sessionId: 'sid-1',
@@ -401,7 +393,6 @@ describe('totp 备份码重新生成：controller 委托 / 审计无敏感值', 
       type: WalnutAdminAuthAuditEvent.MFA_BACKUP_CODES_REGENERATE,
       outcome: 'success',
       userId: USER_WITH_CONTEXT.userId,
-      realm: 'admin',
       clientType: 'miniapp',
       deviceId: 'dev-1',
       sessionId: 'sid-1',

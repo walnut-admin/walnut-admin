@@ -40,14 +40,13 @@ const REQUIRED_SPEC_DIRS = [
 /** 根级 / 跨模块安全 spec（按文件名直点） */
 const REQUIRED_FILES = [
   'apps/api/test/api/system/auth-client-policy.api-spec.ts',
-  'apps/api/test/api/system/auth-client-policy-realm-gate.api-spec.ts',
-  'apps/api/test/api/system/realm-write.api-spec.ts',
+  'apps/api/test/api/system/global-authz-write.api-spec.ts',
   'apps/api/test/integration/system/auth-miniapp-policy-state.int-spec.ts',
   'apps/api/test/integration/system/policy-runtime-consumers.int-spec.ts',
   'apps/api/test/integration/system/policy-runtime-wiring.int-spec.ts',
   'apps/api/test/api/system/role/role.api-spec.ts',
   'apps/api/test/api/system/menu/menu.api-spec.ts',
-  'apps/api/test/api/shared/realm-shared.api-spec.ts',
+  'apps/api/test/api/shared/shared-capability-default-deny.api-spec.ts',
   'apps/api/test/api/app/monitor/user/monitor-user.api-spec.ts',
 ] as const
 

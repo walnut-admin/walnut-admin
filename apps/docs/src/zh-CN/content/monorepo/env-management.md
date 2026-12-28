@@ -89,19 +89,11 @@ CI（`.github/workflows/ci.yml`）复用同一套加解密流程：
 
 `.env.keys` 本身仍 gitignore、经 1Password 团队共享——secret 与本地文件是同一份内容，轮换密钥后需同步更新。
 
-### 6. E2E（nightly）的 env 绑定
+### 6. E2E 与全量集成的 env 绑定（本地运行，不进 GitHub Actions）
 
-`.github/workflows/e2e.yml` 不进 PR，但同样要 `ENV_KEYS`：admin 的 stage 构建要 `VITE_*`（zod
-fail-fast），后端 stage 要根密钥（OPAQUE / cookie / JWT）。写法与 ci.yml 同源 —— secret 绑到
-**job 级 `env`**，step 里 `printf` 写 `.env.keys` → `pnpm setup-env` → 立即 `rm`（见工作流的
-`Decrypt environment files` 一步，理由与硬约束见上面 §5.2）。
+GitHub Actions 不再运行全链路 E2E 与全量 `test:integration`（nightly workflow 与 `ci.yml` 的 DB-backed job 不在 CI 中），因此没有 workflow 侧的 env 绑定。本地按需跑 E2E 前先 `pnpm setup-env` 得到 `env-local`：admin 的 stage 构建要 `VITE_*`（zod fail-fast），后端 stage 要根密钥（OPAQUE / cookie / JWT）；硬约束与写法见上面 §5.2（`secrets` 不写进 `if`、解密后立即 `rm .env.keys`）。
 
-它另有一套**不是 secret** 的固定明文：独立数据栈的端口 / 库名 / 凭据（5433 / 6380；库名默认
-`walnut_e2e`，`E2E_STACK_PROFILE=<profile>`（`smoke` / `risk` / `network` / `pages` / `journey`）
-时为 `walnut_e2e_<profile>`），真源是
-`apps/e2e/scripts/stack-profiles.ts`（profile 表）与 `apps/e2e/scripts/env.ts`（派生常量），
-workflow 的 `services` 与两份 compose 都照它对齐。基线缓存（key 带 profile）/ 切回口径见
-[E2E 优化计划](../plans/e2e-optimization-plan.md) 的 P1-1 / P1-6。
+它另有一套**不是 secret** 的固定明文：独立数据栈的端口 / 库名 / 凭据（5433 / 6380；库名默认 `walnut_e2e`，`E2E_STACK_PROFILE=<profile>`（`smoke` / `risk` / `network` / `pages` / `journey`）时为 `walnut_e2e_<profile>`），真源是 `apps/e2e/scripts/stack-profiles.ts`（profile 表）与 `apps/e2e/scripts/env.ts`（派生常量），本地 compose 照它对齐。基线 sealed once / restore 口径与切回见 [E2E 优化计划](../plans/e2e-optimization-plan.md) 的 P1-1 / P1-6 与 [E2E 测试](/content/testing/e2e-testing)。
 
 ## 没做什么 / 为什么
 
@@ -164,7 +156,7 @@ production / stage 此前缺失 `USER_ID_ENCRYPTION_KEY` 与 `USER_ID_HASH_SALT`
 :::
 
 ::: info Auth R1 的开关与 key ring 键
-`AUTH_ADMISSION_MODE` / `AUTH_ADMISSION_COVERAGE_MANIFEST`、`JWT_*_KID` / `JWT_*_PREVIOUS_KEYS` 等键的默认值、生产口径与回滚方式见 [认证与会话](../backend/configuration.md) 与 [认证运维 Runbook](../backend/permissions/runbook.md)。生产长期值由仓库 `apps/server/env-encrypted/.env.production` 解密并随 `deploy.yml` 同步（每次部署覆盖服务器上的 `env/.env.production`）；改长期值用 dotenvx 单值加密并保留现有 `.env.keys`，不要用 `encrypt-env` 轮换全部密钥；临时观察 / 回滚走 Runbook 的限时豁免。`deploy.yml` 在解密后、上传前做生产 env preflight：正常发版只允许 `all` / `default-deny` + 非空 `AUTH_ADMISSION_COVERAGE_MANIFEST` + 未启用 `AUTH_ALLOW_OBSERVE_IN_PROD`；`observe` / `entry` 回滚须直接手动触发 `workflow_dispatch` 并勾选 `allow_auth_observe_exemption=true`（同时 env 满足 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 且 mode 匹配）。后端 env 的单一注册表（分类 / 模板期望 / retired 账本）是 `apps/server/libs/config/src/env-registry.ts`，见 [ADR 0046](../adr/0046-backend-env-config-governance.md)。`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS`、`AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*`、`AUTH_RT_REUSE_GRACE_SECONDS` / `AUTH_DEVICE_TRUST_DAYS`、cleanup 三个内部过渡 env（`AUTH_RT_RETENTION_DAYS` / `AUTH_LOG_RETENTION_DAYS` / `AUTH_CLEANUP_DRY_RUN`）、event-bus 两个调参 env（`AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MS` / `AUTH_SOCKET_RECONCILE_INTERVAL_MS`）以及 `AUTH_EVENT_BUS_CHANNEL` / `INSTANCE_ID` / `APP_INSTANCE_ROLE` 已从代码、schema 与模板移除（2026-12-16 快照：91 条活跃 + 24 条 retired；运行期调参改由 Policy Center preview 族 / 代码默认提供，通道与实例身份改为派生 / 自动生成并在启动摘要打印，`AUTH_EVENT_BUS_ENABLED` 保留为应急 env；旧 env 按未知 env 忽略且不再打 warn）。
+`AUTH_ADMISSION_MODE` / `AUTH_ADMISSION_COVERAGE_MANIFEST`、`JWT_*_KID` / `JWT_*_PREVIOUS_KEYS` 等键的默认值、生产口径与回滚方式见 [认证与会话](../backend/configuration.md) 与 [认证运维 Runbook](../backend/permissions/runbook.md)。生产长期值由仓库 `apps/server/env-encrypted/.env.production` 解密并随 `deploy.yml` 同步（每次部署覆盖服务器上的 `env/.env.production`）；改长期值用 dotenvx 单值加密并保留现有 `.env.keys`，不要用 `encrypt-env` 轮换全部密钥；临时观察 / 回滚走 Runbook 的限时豁免。`deploy.yml` 在解密后、上传前做生产 env preflight：正常发版只允许 `all` / `default-deny` + 非空 `AUTH_ADMISSION_COVERAGE_MANIFEST` + 未启用 `AUTH_ALLOW_OBSERVE_IN_PROD`；`observe` / `entry` 回滚须直接手动触发 `workflow_dispatch` 并勾选 `allow_auth_observe_exemption=true`（同时 env 满足 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 且 mode 匹配）。后端 env 的单一注册表（分类 / 模板期望 / retired 账本）是 `apps/server/libs/config/src/env-registry.ts`，见 [ADR 0046](../adr/0046-backend-env-config-governance.md)。`旧准入强制开关` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS`、`AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*`、`AUTH_RT_REUSE_GRACE_SECONDS` / `AUTH_DEVICE_TRUST_DAYS`、cleanup 三个内部过渡 env（`AUTH_RT_RETENTION_DAYS` / `AUTH_LOG_RETENTION_DAYS` / `AUTH_CLEANUP_DRY_RUN`）、event-bus 两个调参 env（`AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MS` / `AUTH_SOCKET_RECONCILE_INTERVAL_MS`）以及 `AUTH_EVENT_BUS_CHANNEL` / `INSTANCE_ID` / `APP_INSTANCE_ROLE` 已从代码、schema 与模板移除（2026-12-16 快照：91 条活跃 + 24 条 retired；运行期调参改由 Policy Center preview 族 / 代码默认提供，通道与实例身份改为派生 / 自动生成并在启动摘要打印，`AUTH_EVENT_BUS_ENABLED` 保留为应急 env；旧 env 按未知 env 忽略且不再打 warn）。
 :::
 
 ---

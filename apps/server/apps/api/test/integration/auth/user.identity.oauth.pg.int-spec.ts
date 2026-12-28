@@ -351,7 +351,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
         })
 
         // Batch A uq_identity_login_hash：同 (type='phoneNumber', purpose='login')
-        // 的相同 value_hash 挂到第二个用户 → 23505（跨 realm 复用由上层 40136 先拦）
+        // 的相同 value_hash 挂到第二个用户 → 23505（登录标识全局唯一）
         const thirdUserId = await insertPgUser(uniqueName('b7a-id-user-3'))
         await expect(
           identityRepoService.createIdentity({ ...payload, userId: thirdUserId }),

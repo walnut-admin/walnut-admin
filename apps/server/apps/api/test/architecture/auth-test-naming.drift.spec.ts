@@ -19,7 +19,7 @@ const SCAN_ROOTS = [
   'apps/api/test/api/system/policy-center',
   'apps/api/test/api/system/user',
   'apps/api/test/api/system/auth-client-policy.api-spec.ts',
-  'apps/api/test/api/system/auth-client-policy-realm-gate.api-spec.ts',
+  'apps/api/test/api/system/global-authz-write.api-spec.ts',
   'apps/api/test/integration',
   'apps/api/test/server-e2e',
 ] as const
@@ -119,9 +119,7 @@ describe('认证测试命名 drift：标题不含批次编号', () => {
     }
     // 文件根必须被 walker 识别（旧实现 readdirSync(file) 的 ENOTDIR 被 catch 吞掉 → 静默跳过）
     expect(walkTestFiles('apps/api/test/api/system/auth-client-policy.api-spec.ts')).toHaveLength(1)
-    expect(
-      walkTestFiles('apps/api/test/api/system/auth-client-policy-realm-gate.api-spec.ts'),
-    ).toHaveLength(1)
+    expect(walkTestFiles('apps/api/test/api/system/global-authz-write.api-spec.ts')).toHaveLength(1)
     // .int-spec.ts 必须纳入扫描面
     expect(
       walkTestFiles('apps/api/test/integration').some((file) => file.endsWith('.int-spec.ts')),

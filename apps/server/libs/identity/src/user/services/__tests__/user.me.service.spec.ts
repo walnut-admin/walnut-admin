@@ -128,7 +128,6 @@ describe('sysUserMeService.updateProfile：字段白名单', () => {
     ['roleMode', { roleMode: 'combinable' }],
     ['roles', { roles: [] }],
     ['deptId', { deptId: null }],
-    ['realm', { realm: 'admin' }],
   ] as const)('授权/内部字段 %s → 40000 且不落库', async (_field, patch) => {
     const { service, findUserByIdAndUpdate } = makeService()
 

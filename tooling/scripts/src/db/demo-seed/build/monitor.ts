@@ -1,5 +1,5 @@
 /**
- * 在线用户 `app_monitor_user`（25 行）：19 个 admin 用户 + 2 个 app 用户 + 4 个匿名访客。
+ * 在线用户 `app_monitor_user`（25 行）：19 个组织成员 + 2 个无部门演示账号 + 4 个匿名访客。
  * 与 `sys_device(device_id)` / `sys_user(id)` 的 join 是监控页 list 的真实取数口径：
  * deviceName / ip / browser / os / country / userName 都从这里可还原。
  */
@@ -68,8 +68,8 @@ export function buildMonitorUsers(
 ): MonitorBuildResult {
   const rows: Row[] = []
 
-  // 19 个 admin 用户（温书言为离线历史会话）
-  for (const [index, person] of PEOPLE.filter((p) => p.realm === 'admin').entries()) {
+  // 19 个组织成员（温书言为离线历史会话）
+  for (const [index, person] of PEOPLE.filter((p) => p.dept !== null).entries()) {
     const device = runtimeFor(runtime, PRIMARY_DEVICE[person.key] as string)
     const offline = person.key === 'wen.shuyan'
     const first = offline
@@ -92,7 +92,7 @@ export function buildMonitorUsers(
     })
   }
 
-  // 2 个 app 用户（小程序 / 移动端页面）
+  // 2 个无部门演示账号（小程序 / 移动端页面）
   const appRows: Array<{
     key: string
     router: string

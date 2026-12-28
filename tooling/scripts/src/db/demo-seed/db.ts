@@ -8,6 +8,7 @@
  */
 import type { Client } from 'pg'
 import type { DemoManifest } from './manifest.ts'
+import { naturalKeysOf } from '../data-planes/catalog.ts'
 import { BUILTIN_ROLE_IDS, DEMO_DB_NAME_RE, DEMO_TABLES } from './constants.ts'
 import { sha256Hex } from './prng.ts'
 
@@ -84,6 +85,70 @@ async function precheckBaseSeed(client: Client, tables: Record<string, Row[]>): 
   for (const [name, id] of Object.entries(BUILTIN_ROLE_IDS)) {
     if (builtinNames.has(name) && !existingRoles.has(id)) {
       throw new Error(`目标库缺少内置角色 ${name}（id=${id}）—— 先播 base seed`)
+    }
+  }
+}
+
+/** 自然键：列值任一为 null/undefined 时不参与比较（与 PG 唯一索引口径一致） */
+function naturalKeyOf(row: Row, columns: readonly string[]): string | null {
+  const values: string[] = []
+  for (const column of columns) {
+    const value = row[column]
+    if (value === null || value === undefined) return null
+    values.push(String(value))
+  }
+  return values.join('\u001F')
+}
+
+function pkKeyOf(row: Row, columns: readonly string[]): string {
+  return columns.map((column) => String(row[column])).join('\u001F')
+}
+
+/**
+ * 目标库自然键冲突保护：bundle 行与目标库**另一主键**的行命中同一自然键时直接失败，
+ * 绝不静默覆盖（即使写入模式是 upsert / insert-only）。
+ */
+export async function assertNoNaturalKeyConflicts(
+  client: Client,
+  manifest: DemoManifest,
+  tables: Record<string, Row[]>,
+): Promise<void> {
+  for (const spec of manifest.tables) {
+    const rows = tables[spec.name] ?? []
+    const naturalKeys = naturalKeysOf(spec.name).filter((key) =>
+      key.columns.every((column) => spec.columns.includes(column)),
+    )
+    if (rows.length === 0 || naturalKeys.length === 0) continue
+
+    const sourceOwner = new Map<string, string>()
+    for (const row of rows) {
+      const pk = pkKeyOf(row, spec.primaryKey)
+      for (const key of naturalKeys) {
+        const value = naturalKeyOf(row, key.columns)
+        if (value !== null) sourceOwner.set(`${key.columns.join(',')}\u0000${value}`, pk)
+      }
+    }
+    if (sourceOwner.size === 0) continue
+
+    const targetColumns = [
+      ...new Set([...spec.primaryKey, ...naturalKeys.flatMap((key) => [...key.columns])]),
+    ]
+    const result = await client.query(
+      `SELECT ${targetColumns.map((column) => `"${column}"`).join(', ')} FROM "${spec.name}"`,
+    )
+    for (const targetRow of result.rows as Row[]) {
+      const targetPk = pkKeyOf(targetRow, spec.primaryKey)
+      for (const key of naturalKeys) {
+        const value = naturalKeyOf(targetRow, key.columns)
+        if (value === null) continue
+        const sourcePk = sourceOwner.get(`${key.columns.join(',')}\u0000${value}`)
+        if (sourcePk !== undefined && sourcePk !== targetPk) {
+          throw new Error(
+            `${spec.name}: 自然键 (${key.columns.join(', ')}) 冲突 —— 目标库已存在另一行` +
+              `（PK=${targetPk}，来源行 PK=${sourcePk}）；bundle 宁可失败也不静默覆盖`,
+          )
+        }
+      }
     }
   }
 }
@@ -165,6 +230,7 @@ export async function applyDemoBundle(
   const stats: ApplyTableStats[] = []
   await client.query('BEGIN')
   try {
+    await assertNoNaturalKeyConflicts(client, manifest, tables)
     for (const spec of manifest.tables) {
       const rows = tables[spec.name] ?? []
       if (rows.length === 0) {
@@ -398,8 +464,8 @@ export async function verifyDemoDb(
       0,
     ],
     [
-      'semantic:auth_client_realm',
-      `SELECT count(*) AS n FROM sys_log_auth WHERE (client_type IN ('admin-web','admin-desktop','admin-mobile') AND realm <> 'admin') OR (client_type IN ('miniapp','mobile-app') AND realm <> 'app')`,
+      'semantic:auth_identifier_masked',
+      `SELECT count(*) AS n FROM sys_log_auth WHERE identifier !~ '^(len=[0-9]+,sha256:[0-9a-f]{12}|otp:(email|sms):[0-9a-f]{12}|(qr|device):[a-z0-9_:-]+|wechat-miniapp)$'`,
       0,
     ],
     [
@@ -483,8 +549,8 @@ export async function verifyDemoDb(
   // 4) 真实查询（演示页/数据权限取数口径）
   const authByClient = (
     await client.query(
-      `SELECT client_type, realm, success, count(*)::int AS n
-         FROM sys_log_auth GROUP BY client_type, realm, success ORDER BY client_type, success DESC`,
+      `SELECT client_type, success, count(*)::int AS n
+         FROM sys_log_auth GROUP BY client_type, success ORDER BY client_type, success DESC`,
     )
   ).rows as Row[]
 
@@ -499,7 +565,7 @@ export async function verifyDemoDb(
   const authRecent = (
     await client.query(
       `SELECT to_char(authenticated_at AT TIME ZONE 'Asia/Shanghai', 'MM-DD HH24:MI') AS t,
-              client_type, realm, type, success, user_name, identifier, location, msg
+              client_type, type, success, user_name, identifier, location, msg
          FROM sys_log_auth ORDER BY authenticated_at DESC LIMIT 10`,
     )
   ).rows as Row[]

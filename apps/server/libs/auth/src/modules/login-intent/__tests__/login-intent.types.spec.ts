@@ -37,7 +37,7 @@ describe('loginIntent 类型契约', () => {
     }
   })
 
-  it('qr 失败码：40050–40057 / 40055 预留；realm 不匹配归 40054', () => {
+  it('qr 失败码：40050–40057 / 40055 预留；绑定不匹配归 40054', () => {
     expect(
       resolveLoginIntentFailureCode(LoginIntentKind.QR, LoginIntentFailureReason.INVALID),
     ).toBe(40050)
@@ -62,9 +62,6 @@ describe('loginIntent 类型契约', () => {
     expect(resolveLoginIntentFailureCode(LoginIntentKind.QR, LoginIntentFailureReason.LIMIT)).toBe(
       40057,
     )
-    expect(
-      resolveLoginIntentFailureCode(LoginIntentKind.QR, LoginIntentFailureReason.REALM_MISMATCH),
-    ).toBe(40054)
     expect(
       resolveLoginIntentFailureCode(LoginIntentKind.QR, LoginIntentFailureReason.LEASE_LOST),
     ).toBe(40052)
@@ -110,12 +107,6 @@ describe('loginIntent 类型契约', () => {
     expect(
       resolveLoginIntentFailureCode(LoginIntentKind.DEVICE, LoginIntentFailureReason.LIMIT),
     ).toBe(40063)
-    expect(
-      resolveLoginIntentFailureCode(
-        LoginIntentKind.DEVICE,
-        LoginIntentFailureReason.REALM_MISMATCH,
-      ),
-    ).toBe(40062)
     expect(
       resolveLoginIntentFailureCode(LoginIntentKind.DEVICE, LoginIntentFailureReason.LEASE_LOST),
     ).toBe(40062)

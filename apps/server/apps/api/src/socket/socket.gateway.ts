@@ -13,8 +13,8 @@ import { instrument } from '@socket.io/admin-ui'
 import { AppMonitorUserService } from '@walnut-server/app-domain'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { WalnutAdminConstAppEnv } from '@walnut-server/const/app/env'
-import { RequireRealm } from '@walnut-server/guards'
-import { Realm } from '@walnut/contract'
+import { RequireClientType } from '@walnut-server/guards'
+import { ClientType } from '@walnut/contract'
 import { Namespace } from 'socket.io'
 import {
   ISocket,
@@ -34,9 +34,9 @@ import { SocketService } from './socket.service'
 @WebSocketGateway({
   namespace: WalnutAdminSocketNamespace,
 })
-// K3.5：实时通道只服务 admin realm（握手由 SocketAuthMiddleware 复用 HTTP AT 校验内核）；
+// 实时通道只服务管理端 Web / Desktop 载体（握手由 SocketAuthMiddleware 复用 HTTP AT 校验内核）；
 // 当前没有 @SubscribeMessage 消息 handler，生命周期钩子不进入 HTTP/WS 入口覆盖清单。
-@RequireRealm(Realm.ADMIN)
+@RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
 export class SocketGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(SocketGateway.name)
 

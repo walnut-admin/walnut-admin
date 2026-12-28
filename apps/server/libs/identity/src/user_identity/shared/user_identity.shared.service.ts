@@ -198,7 +198,7 @@ export class SysUserIdentitySharedService {
 
     this.logger.warn(
       `[IdentityCanonical] legacy raw hash hit (type=${type}); run the canonical migration ` +
-        `(plan auth-app-realm-otp-plan §3.9) to drop the decrypt-and-normalize fallback`,
+        `(plan auth-app-otp-login-plan §3.9) to drop the decrypt-and-normalize fallback`,
     )
 
     return { identity: legacy, normalized, canonicalHash, matched: 'legacy' }
@@ -386,7 +386,7 @@ export class SysUserIdentitySharedService {
   }
 
   /**
-   * 登录身份「不存在才插入」（app realm 自动注册；计划 §3.3）。
+   * 登录身份「不存在才插入」（公共自助注册自动建号；计划 §3.3）。
    * 规范化 + 加密 / 掩码 / hash 的唯一实现仍在本 service；repo 只负责
    * `ON CONFLICT DO NOTHING` 的原子插入。返回 false = 并发/外部写入抢先。
    */

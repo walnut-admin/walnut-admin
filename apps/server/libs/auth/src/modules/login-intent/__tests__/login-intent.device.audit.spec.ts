@@ -4,7 +4,7 @@ import type { ILoginIntentView } from '../login-intent.types'
 import { Buffer } from 'node:buffer'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { Logger } from '@nestjs/common'
-import { ClientType, Realm } from '@walnut/contract'
+import { ClientType } from '@walnut/contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LoginIntentAuditService } from '../login-intent.audit'
 import { buildDeviceApproveText, LoginIntentDeviceService } from '../login-intent.device.service'
@@ -36,7 +36,7 @@ const KEY_ID = 'key-device-audit-unit'
 
 const CONFIRMER: ILoginIntentDeviceConfirmer = {
   userId: USER_ID,
-  realm: Realm.ADMIN,
+
   deviceId: CONF_DEVICE_ID,
   clientType: ClientType.ADMIN_DESKTOP,
   sid: 'sid-device-audit-unit',
@@ -69,8 +69,6 @@ function makeView(state: ILoginIntentView['state'] = LoginIntentState.PENDING): 
     expiresAt: NOW + 180_000,
     matchCode: '123456',
     challenge: CHALLENGE,
-    targetRealm: Realm.ADMIN,
-    allowedRealms: [Realm.ADMIN],
     web: {
       deviceId: WEB_DEVICE_ID,
       clientType: ClientType.ADMIN_WEB,
@@ -82,7 +80,7 @@ function makeView(state: ILoginIntentView['state'] = LoginIntentState.PENDING): 
     attach: hasAttach
       ? {
           userId: USER_ID,
-          realm: Realm.ADMIN,
+
           deviceId: CONF_DEVICE_ID,
           clientType: ClientType.ADMIN_DESKTOP,
           sid: CONFIRMER.sid,
@@ -92,7 +90,7 @@ function makeView(state: ILoginIntentView['state'] = LoginIntentState.PENDING): 
     approve: hasApprove
       ? {
           userId: USER_ID,
-          realm: Realm.ADMIN,
+
           method: 'signature',
           at: NOW - 100,
         }
@@ -307,28 +305,28 @@ describe('device intent audit：create → attach → approve → claim', () => 
     expect(h.events[0]).toMatchObject({
       clientType: ClientType.ADMIN_WEB,
       deviceId: WEB_DEVICE_ID,
-      realm: Realm.ADMIN,
+
       reason: 'created',
     })
     expect(h.events[1]).toMatchObject({
       userId: USER_ID,
       deviceId: CONF_DEVICE_ID,
       clientType: ClientType.ADMIN_DESKTOP,
-      realm: Realm.ADMIN,
+
       reason: 'attach',
     })
     expect(h.events[2]).toMatchObject({
       userId: USER_ID,
       deviceId: CONF_DEVICE_ID,
       clientType: ClientType.ADMIN_DESKTOP,
-      realm: Realm.ADMIN,
+
       meta: { method: 'signature' },
     })
     expect(h.events[3]).toMatchObject({
       userId: USER_ID,
       deviceId: WEB_DEVICE_ID,
       clientType: ClientType.ADMIN_WEB,
-      realm: Realm.ADMIN,
+
       reason: 'issued',
     })
 
@@ -338,7 +336,7 @@ describe('device intent audit：create → attach → approve → claim', () => 
       identifier: `device:${INTENT_REF}`,
       success: true,
       clientType: ClientType.ADMIN_WEB,
-      realm: Realm.ADMIN,
+
       deviceId: WEB_DEVICE_ID,
       userId: USER_ID,
       userName: null,
@@ -423,7 +421,7 @@ describe('device intent audit：失败 / 中间态 / 旁路', () => {
       identifier: `device:${INTENT_REF}`,
       success: false,
       clientType: ClientType.ADMIN_WEB,
-      realm: Realm.ADMIN,
+
       deviceId: WEB_DEVICE_ID,
       userName: null,
     })
@@ -494,7 +492,6 @@ describe('device intent audit：失败 / 中间态 / 旁路', () => {
       userId: USER_ID,
       deviceId: CONF_DEVICE_ID,
       clientType: ClientType.ADMIN_DESKTOP,
-      realm: Realm.ADMIN,
     })
 
     h.ticket.deny.mockResolvedValue({
@@ -519,7 +516,6 @@ describe('device intent audit：失败 / 中间态 / 旁路', () => {
       userId: USER_ID,
       deviceId: CONF_DEVICE_ID,
       clientType: ClientType.ADMIN_DESKTOP,
-      realm: Realm.ADMIN,
     })
 
     expect(h.rows).toHaveLength(0)

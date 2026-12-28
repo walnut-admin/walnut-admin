@@ -6,7 +6,7 @@ import { WalnutAdminConstDecoratorLogOperateTitle } from '@walnut-server/const/d
 import { WalnutCrudDecorators } from '@walnut-server/crud'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
-import { RequireRealm, WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
+import { RequireAccess, WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
 import {
   assembleSysDevice,
   SysDeviceDTOReadResponse,
@@ -17,7 +17,7 @@ import {
   SysLogOperateDTOSnapshotResponse,
   SysLogOperateService,
 } from '@walnut-server/system'
-import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const { WalnutAdminDecoratorRead, WalnutAdminDecoratorList } = WalnutCrudDecorators({
@@ -40,7 +40,7 @@ const { WalnutAdminDecoratorRead, WalnutAdminDecoratorList } = WalnutCrudDecorat
 @Controller(SystemRoutes.LOG_OPERATE)
 @ApiTags('system/log/operate')
 @UseGuards(JwtAccessGuard)
-@RequireRealm(Realm.ADMIN)
+@RequireAccess()
 export class SysLogOperateController {
   constructor(private readonly logOperateService: SysLogOperateService) {}
 
