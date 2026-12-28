@@ -13,11 +13,11 @@
     "status_code": 200,
     "request_data": {
       "roleName": "ops-engineer",
-      "realm": "admin",
       "description": "运营值守：查看登录/操作日志与在线会话，可强制下线（演示角色）",
       "order": 21,
       "status": true,
       "dataScope": 1,
+      "requireMfa": true,
       "menus": [
         "4da44e44-580c-5e3e-90a4-5be29f70dac5",
         "f97ba5d2-f04d-5eed-a65c-77b35db38f6c",
@@ -64,7 +64,8 @@
       "roleName": "ops-engineer",
       "description": "运营值守：查看登录/操作日志与在线会话，可强制下线（演示角色）",
       "dataScope": 1,
-      "status": true
+      "status": true,
+      "requireMfa": true
     },
     "operated_at": "2026-11-17T02:05:02.000Z"
   },
@@ -82,11 +83,11 @@
     "status_code": 200,
     "request_data": {
       "roleName": "auditor",
-      "realm": "admin",
       "description": "合规审计：只读查看日志、在线会话与用户目录，数据范围=指定部门（演示角色）",
       "order": 22,
       "status": true,
       "dataScope": 5,
+      "requireMfa": true,
       "menus": [
         "4da44e44-580c-5e3e-90a4-5be29f70dac5",
         "f97ba5d2-f04d-5eed-a65c-77b35db38f6c",
@@ -135,7 +136,8 @@
       "roleName": "auditor",
       "description": "合规审计：只读查看日志、在线会话与用户目录，数据范围=指定部门（演示角色）",
       "dataScope": 5,
-      "status": true
+      "status": true,
+      "requireMfa": true
     },
     "operated_at": "2026-11-17T02:12:03.000Z"
   },
@@ -153,11 +155,11 @@
     "status_code": 200,
     "request_data": {
       "roleName": "hr-specialist",
-      "realm": "admin",
       "description": "人事专员：维护部门/岗位/职工档案与用户目录（演示角色，数据范围=本部门及下级）",
       "order": 23,
       "status": true,
       "dataScope": 4,
+      "requireMfa": true,
       "menus": [
         "4da44e44-580c-5e3e-90a4-5be29f70dac5",
         "40596d80-a530-5d3a-8ff5-197539011a1d",
@@ -205,7 +207,8 @@
       "roleName": "hr-specialist",
       "description": "人事专员：维护部门/岗位/职工档案与用户目录（演示角色，数据范围=本部门及下级）",
       "dataScope": 4,
-      "status": true
+      "status": true,
+      "requireMfa": true
     },
     "operated_at": "2026-11-17T02:19:04.000Z"
   },

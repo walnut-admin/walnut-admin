@@ -58,7 +58,7 @@
         "page": 1,
         "pageSize": 20,
         "query": {
-          "userName": "demo.",
+          "userName": "[MASKED]",
           "success": false
         }
       },
@@ -314,7 +314,7 @@
     },
     "payload": {
       "body": {
-        "identifier": "demo.lu.mingxuan",
+        "identifier": "[MASKED]",
         "finish": "[MASKED]"
       },
       "query": {},
@@ -389,7 +389,7 @@
     },
     "payload": {
       "body": {
-        "userName": "demo.bai.lu",
+        "userName": "[MASKED]",
         "nickName": "白露",
         "gender": 2,
         "roles": []

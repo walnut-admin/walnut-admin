@@ -6,7 +6,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  * 小程序微信 Auth 基座（Batch A）。
  * 1. `sys_user_wechat`（`(app_id, openid)` 唯一、optional unionid、status、last_login_at；**不建 session_key 列**）。
  * 2. `sys_log_auth` 的 type CHECK 增加 `'wechat'`（DOWN 恢复原值集）。
- * 3. app 默认角色 `app-user`（固定 uuid，与常量 / seed 逐字一致；SELF / 零菜单）；
+ * 3. 内置默认角色 `app-user`（固定 uuid，与常量 / seed 逐字一致；SELF / 零菜单）；
  *    `app.auth.wechat` 已迁 Policy Center 族，本迁移不再写 app_setting 迁移键。
  * 4. miniapp 端策略 `on_new_login=replace`（D-MP-6，避免同设备重登 40109）。
  * 5. 登录手机号/邮箱身份 `(type, purpose, value_hash)` 部分唯一兜底（有重复先审计失败）。
@@ -18,30 +18,17 @@ const LOG_AUTH_TYPES_WITH_WECHAT = `type IN ('opaque', 'qrcode', 'otp', 'emailAd
 const LOG_AUTH_TYPES_ORIGINAL = `type IN ('opaque', 'qrcode', 'otp', 'emailAddress', 'phoneNumber', 'github', 'gitee', 'googleFedCM')`
 
 /**
- * miniapp 策略行更新（D-MP-6）：历史执行点没有 realm 列（只有一条 miniapp 行），
- * 最终 schema 是 `(realm, client_type)` 两行 —— 按列存在性只更新 app:miniapp，
- * 并跳过已处于目标值的行（重放不覆盖 179350 的 replace_scope=NULL 归一）。
+ * miniapp 策略行更新（D-MP-6）：全局模型下 miniapp 只有一条策略行，
+ * 直接按 `client_type = 'miniapp'` 定位；已处于目标值时跳过（重放不覆盖 179350 的
+ * replace_scope=NULL 归一）。
  */
 function miniappPolicyUpdateSql(onNewLogin: 'replace' | 'reject'): string {
-  const update = (where: string) => `EXECUTE $policy_sql$UPDATE auth_client_policy
+  return `UPDATE auth_client_policy
     SET on_new_login = '${onNewLogin}',
         replace_scope = 'same_client',
         updated_at = now()
-  WHERE ${where}
-    AND on_new_login IS DISTINCT FROM '${onNewLogin}'$policy_sql$;`
-  return `DO $migration$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.columns
-     WHERE table_schema = current_schema()
-       AND table_name = 'auth_client_policy'
-       AND column_name = 'realm'
-  ) THEN
-    ${update("realm = 'app' AND client_type = 'miniapp'")}
-  ELSE
-    ${update("client_type = 'miniapp'")}
-  END IF;
-END $migration$`
+  WHERE client_type = 'miniapp'
+    AND on_new_login IS DISTINCT FROM '${onNewLogin}'`
 }
 
 const UP_SQL = [
@@ -67,12 +54,12 @@ const UP_SQL = [
   `ALTER TABLE sys_log_auth DROP CONSTRAINT IF EXISTS ck_log_auth_type`,
   `ALTER TABLE sys_log_auth ADD CONSTRAINT ck_log_auth_type CHECK (${LOG_AUTH_TYPES_WITH_WECHAT})`,
 
-  // ── 3. app realm 默认角色 ──────────────────────────────────────────────────
-  // 与 WalnutAdminConstAppRealmDefaultRole / db/seed/sys_role.json 同源。
-  // data_scope=5（SELF）、零菜单：登录只要求角色存在且启用。
-  `INSERT INTO sys_role (id, role_name, realm, description, sort_order, status, data_scope)
-   VALUES ('${APP_USER_ROLE_ID}', 'app-user', 'app', '小程序默认用户', 0, true, 5)
-   ON CONFLICT (realm, role_name) DO NOTHING`,
+  // ── 3. 内置默认角色 app-user ──────────────────────────────────────────────
+  // 与内置默认角色常量 / db/seed/sys_role.json 同源。
+  // data_scope=5（SELF）、零菜单：登录只要求角色存在且启用；全局唯一键是 uq_role_name。
+  `INSERT INTO sys_role (id, role_name, description, sort_order, status, data_scope)
+   VALUES ('${APP_USER_ROLE_ID}', 'app-user', '小程序默认用户', 0, true, 5)
+   ON CONFLICT (id) DO NOTHING`,
 
   // ── 4. miniapp 端策略（D-MP-6）────────────────────────────────────────────
   miniappPolicyUpdateSql('replace'),
@@ -109,7 +96,7 @@ const DOWN_SQL = [
   // 删除登录身份唯一性兜底（先删索引再动其他数据）
   `DROP INDEX IF EXISTS uq_identity_login_hash`,
 
-  // 恢复 miniapp 端策略（回到 179347 的 reject / same_client；仅 app:miniapp）
+  // 恢复 miniapp 端策略（回到 179347 的 reject / same_client）
   miniappPolicyUpdateSql('reject'),
 
   // 角色：仅在无用户绑定时删除（有绑定则保留，避免静默清空 sys_user_role）

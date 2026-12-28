@@ -7,7 +7,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  *
  * 1. 现役行唯一索引 `(user_id, device_id)` → `(user_id, device_id, client_type)`：
  *    同设备可并存 web / 桌面壳 / 小程序 / App 多端会话，不再互相 40109。
- * 2. 补 `sys_role.realm` 索引；删除无使用点的 `idx_rt_client_session`。
+ * 2. 删除无使用点的 `idx_rt_client_session`。
  * 部分唯一索引仍只收 `revoked = false`；索引名保持 `uq_rt_active_device_user`，
  * 应用层 23505 → 40109 翻译只认这个约束名。
  */
@@ -16,7 +16,6 @@ const UP_SQL = [
   `CREATE UNIQUE INDEX IF NOT EXISTS uq_rt_active_device_user
      ON auth_refresh_token (user_id, device_id, client_type)
      WHERE revoked = false`,
-  `CREATE INDEX IF NOT EXISTS idx_sys_role_realm ON sys_role (realm)`,
   `DROP INDEX IF EXISTS idx_rt_client_session`,
 ]
 
@@ -40,7 +39,6 @@ const DOWN_SQL = [
   `CREATE UNIQUE INDEX IF NOT EXISTS uq_rt_active_device_user
      ON auth_refresh_token (user_id, device_id)
      WHERE revoked = false`,
-  `DROP INDEX IF EXISTS idx_sys_role_realm`,
   `CREATE INDEX IF NOT EXISTS idx_rt_client_session
      ON auth_refresh_token (client_type, session_id)`,
 ]

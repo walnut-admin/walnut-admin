@@ -3,19 +3,20 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * `admin-mobile` 端（M0a 数据面）：三处 `client_type` CHECK 放宽值集 + 策略种子行。
+ * `admin-mobile` 端（M0a 数据面）：三处 `client_type` CHECK 放宽值集 + 过渡策略种子行。
  *
- * contract 已新增 `ClientType.ADMIN_MOBILE`（admin realm），但既有库 CHECK 仍是四端值集，
+ * contract 新增 `ClientType.ADMIN_MOBILE` 时，既有库 CHECK 仍是四端值集，
  * 写入 RT / 审计 / 策略行会 23514。基线（179344 建表 / 179346 的 CLIENT_TYPE_CHECK）已同步；
  * 本迁移只服务既有库。种子只落全 NULL + status=true，默认值由 createDefaultClientPolicy
- * 决定（`// -- row:` 是 parity 真源）。UP 幂等；DOWN 先删本迁移拥有的种子行再恢复四端 CHECK，
- * RT / 审计仍有 admin-mobile 行、或种子行被改成显式配置时响亮失败（不静默丢数据）。
+ * 决定；该载体随后由 179356 移除，**不属于最终四端策略矩阵**，因此不作 `-- row:` parity 真源。
+ * UP 幂等；DOWN 先删本迁移拥有的过渡行再恢复四端 CHECK，RT / 审计仍有 admin-mobile 行、
+ * 或种子行被改成显式配置时响亮失败（不静默丢数据）。
  */
 const CLIENT_TYPE_CHECK_WITH_ADMIN_MOBILE = `client_type IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app')`
 const CLIENT_TYPE_CHECK_ORIGINAL = `client_type IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app')`
 
 const UP_SQL = [
-  // ── 1. 放宽三处 CHECK（先放宽，种子行才能插进去）──────────────────────────
+  // ── 1. 放宽三处 CHECK（先放宽，行才能插进去）────────────────────────────
   `ALTER TABLE auth_refresh_token DROP CONSTRAINT IF EXISTS ck_rt_client_type`,
   `ALTER TABLE auth_refresh_token ADD CONSTRAINT ck_rt_client_type CHECK (${CLIENT_TYPE_CHECK_WITH_ADMIN_MOBILE})`,
   `ALTER TABLE sys_log_auth DROP CONSTRAINT IF EXISTS ck_log_auth_client_type`,
@@ -23,9 +24,8 @@ const UP_SQL = [
   `ALTER TABLE auth_client_policy DROP CONSTRAINT IF EXISTS ck_client_policy_client_type`,
   `ALTER TABLE auth_client_policy ADD CONSTRAINT ck_client_policy_client_type CHECK (${CLIENT_TYPE_CHECK_WITH_ADMIN_MOBILE})`,
 
-  // ── 2. 策略种子：全配置列 NULL + status=true（默认值由 contract 决定）──────
-  // -- row:{"clientType":"admin-mobile","allowConcurrent":null,"shareToken":null,"maxSessions":null,"onNewLogin":null,"replaceScope":null,"absoluteTtlSeconds":null,"requireDevice":null,"requireSign":null,"requireCap":null,"requireMfa":null,"status":true}
-
+  // ── 2. 过渡策略行：全配置列 NULL + status=true（默认值由 contract 决定）──
+  // admin-mobile 只存在于 179352–179356 之间；179356 删除该行并收窄 CHECK。
   `INSERT INTO auth_client_policy
      (client_type, allow_concurrent, share_token, max_sessions,
       on_new_login, replace_scope, absolute_ttl_seconds,
@@ -47,7 +47,7 @@ BEGIN
   END IF;
 END $$`,
 
-  // ── 2. 策略行：本迁移的种子行可以删；被改成显式配置则失败，不静默丢配置───
+  // ── 2. 策略行：本迁移的过渡行可以删；被改成显式配置则失败，不静默丢配置───
   `DO $$
 BEGIN
   IF EXISTS (

@@ -11,10 +11,9 @@
     "role_mode": "combinable",
     "current_role_id": "09240451-323b-5349-9d58-7635f638a24d",
     "mfa_setup": false,
-    "created_at": "2019-03-04T01:30:00.000Z",
-    "updated_at": "2026-12-18T13:45:00.000Z",
     "dept_id": "9e599c47-951a-5a5a-accc-bc732c172a8c",
-    "realm": "admin"
+    "created_at": "2019-03-04T01:30:00.000Z",
+    "updated_at": "2026-12-18T13:45:00.000Z"
   },
   {
     "id": "fc4f3810-4ca4-5b7d-a908-d2114351998e",
@@ -28,10 +27,9 @@
     "role_mode": "combinable",
     "current_role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
     "mfa_setup": false,
-    "created_at": "2019-06-17T01:30:00.000Z",
-    "updated_at": "2026-12-16T03:07:00.000Z",
     "dept_id": "0b328d84-529a-54ad-b08b-c9c2aef8b2aa",
-    "realm": "admin"
+    "created_at": "2019-06-17T01:30:00.000Z",
+    "updated_at": "2026-12-16T03:07:00.000Z"
   },
   {
     "id": "b0955684-6f69-573e-9faf-2e5796d210b7",
@@ -45,10 +43,9 @@
     "role_mode": "combinable",
     "current_role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
     "mfa_setup": false,
-    "created_at": "2020-04-06T01:30:00.000Z",
-    "updated_at": "2026-12-15T04:14:00.000Z",
     "dept_id": "cd9dd549-77fa-59ab-889e-35d533aefd05",
-    "realm": "admin"
+    "created_at": "2020-04-06T01:30:00.000Z",
+    "updated_at": "2026-12-15T04:14:00.000Z"
   },
   {
     "id": "8afb643e-a1ab-5967-af39-f9aec3453485",
@@ -62,10 +59,9 @@
     "role_mode": "switchable",
     "current_role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
     "mfa_setup": false,
-    "created_at": "2021-03-15T01:30:00.000Z",
-    "updated_at": "2026-12-14T05:21:00.000Z",
     "dept_id": "87c2003d-a6c6-5f24-95dc-17c4de7cbd9d",
-    "realm": "admin"
+    "created_at": "2021-03-15T01:30:00.000Z",
+    "updated_at": "2026-12-14T05:21:00.000Z"
   },
   {
     "id": "38309cd9-b18b-58c2-85dc-d66ddbaf82f6",
@@ -79,10 +75,9 @@
     "role_mode": "switchable",
     "current_role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
     "mfa_setup": false,
-    "created_at": "2022-07-04T01:30:00.000Z",
-    "updated_at": "2026-12-13T06:28:00.000Z",
     "dept_id": "87c2003d-a6c6-5f24-95dc-17c4de7cbd9d",
-    "realm": "admin"
+    "created_at": "2022-07-04T01:30:00.000Z",
+    "updated_at": "2026-12-13T06:28:00.000Z"
   },
   {
     "id": "7c01a877-f90a-5bd7-bacd-520fdfb3c079",
@@ -96,10 +91,9 @@
     "role_mode": "switchable",
     "current_role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
     "mfa_setup": false,
-    "created_at": "2023-09-11T01:30:00.000Z",
-    "updated_at": "2026-12-12T07:35:00.000Z",
     "dept_id": "cd9dd549-77fa-59ab-889e-35d533aefd05",
-    "realm": "admin"
+    "created_at": "2023-09-11T01:30:00.000Z",
+    "updated_at": "2026-12-12T07:35:00.000Z"
   },
   {
     "id": "688c36e9-12a1-51be-8699-5b8d677141ea",
@@ -113,10 +107,9 @@
     "role_mode": "switchable",
     "current_role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
     "mfa_setup": false,
-    "created_at": "2024-02-26T01:30:00.000Z",
-    "updated_at": "2026-12-11T08:42:00.000Z",
     "dept_id": "cd9dd549-77fa-59ab-889e-35d533aefd05",
-    "realm": "admin"
+    "created_at": "2024-02-26T01:30:00.000Z",
+    "updated_at": "2026-12-11T08:42:00.000Z"
   },
   {
     "id": "6903b4d7-0a93-58dc-a2d3-04862e14b757",
@@ -130,10 +123,9 @@
     "role_mode": "switchable",
     "current_role_id": "92fc924a-a5ea-58c4-bd56-8535449da7da",
     "mfa_setup": false,
-    "created_at": "2020-08-24T01:30:00.000Z",
-    "updated_at": "2026-12-10T09:49:00.000Z",
     "dept_id": "2b6f1aae-722f-5262-b754-6ec5fead18db",
-    "realm": "admin"
+    "created_at": "2020-08-24T01:30:00.000Z",
+    "updated_at": "2026-12-10T09:49:00.000Z"
   },
   {
     "id": "7e51d047-4e58-54cf-bbc4-9baabf4153ff",
@@ -147,10 +139,9 @@
     "role_mode": "switchable",
     "current_role_id": "92fc924a-a5ea-58c4-bd56-8535449da7da",
     "mfa_setup": false,
-    "created_at": "2023-04-10T01:30:00.000Z",
-    "updated_at": "2026-12-09T02:56:00.000Z",
     "dept_id": "2b6f1aae-722f-5262-b754-6ec5fead18db",
-    "realm": "admin"
+    "created_at": "2023-04-10T01:30:00.000Z",
+    "updated_at": "2026-12-09T02:56:00.000Z"
   },
   {
     "id": "167e1fec-b524-58f6-b1ac-3a06dfba2a36",
@@ -164,10 +155,9 @@
     "role_mode": "switchable",
     "current_role_id": "92fc924a-a5ea-58c4-bd56-8535449da7da",
     "mfa_setup": false,
-    "created_at": "2021-01-18T01:30:00.000Z",
-    "updated_at": "2026-12-08T03:03:00.000Z",
     "dept_id": "091557cf-a5a4-5cfb-a3fe-c4a0034681d5",
-    "realm": "admin"
+    "created_at": "2021-01-18T01:30:00.000Z",
+    "updated_at": "2026-12-08T03:03:00.000Z"
   },
   {
     "id": "79cf8ca2-fc9b-5ef0-a20d-2ecf181ce71f",
@@ -181,10 +171,9 @@
     "role_mode": "switchable",
     "current_role_id": "1495be4b-1b80-5161-9f0f-015ac5ca47d0",
     "mfa_setup": false,
-    "created_at": "2022-11-07T01:30:00.000Z",
-    "updated_at": "2026-12-17T04:10:00.000Z",
     "dept_id": "091557cf-a5a4-5cfb-a3fe-c4a0034681d5",
-    "realm": "admin"
+    "created_at": "2022-11-07T01:30:00.000Z",
+    "updated_at": "2026-12-17T04:10:00.000Z"
   },
   {
     "id": "e917d33f-8f92-515f-8932-d12df597ad5e",
@@ -198,10 +187,9 @@
     "role_mode": "switchable",
     "current_role_id": "1495be4b-1b80-5161-9f0f-015ac5ca47d0",
     "mfa_setup": false,
-    "created_at": "2021-09-06T01:30:00.000Z",
-    "updated_at": "2026-12-16T05:17:00.000Z",
     "dept_id": "51ae6ad5-7533-5278-815f-e5f997be3400",
-    "realm": "admin"
+    "created_at": "2021-09-06T01:30:00.000Z",
+    "updated_at": "2026-12-16T05:17:00.000Z"
   },
   {
     "id": "ff6972a7-9bf4-5747-8c91-b61110628b0e",
@@ -215,10 +203,9 @@
     "role_mode": "switchable",
     "current_role_id": "a2d5691f-c426-5851-8984-f4f766321a98",
     "mfa_setup": false,
-    "created_at": "2020-05-11T01:30:00.000Z",
-    "updated_at": "2026-12-15T06:24:00.000Z",
     "dept_id": "115cbe14-6b4b-567a-8bb0-7d5aec4e2d00",
-    "realm": "admin"
+    "created_at": "2020-05-11T01:30:00.000Z",
+    "updated_at": "2026-12-15T06:24:00.000Z"
   },
   {
     "id": "70c604fd-beb4-5657-82ca-367f936814da",
@@ -232,10 +219,9 @@
     "role_mode": "switchable",
     "current_role_id": "a2d5691f-c426-5851-8984-f4f766321a98",
     "mfa_setup": false,
-    "created_at": "2023-03-20T01:30:00.000Z",
-    "updated_at": "2026-12-14T07:31:00.000Z",
     "dept_id": "115cbe14-6b4b-567a-8bb0-7d5aec4e2d00",
-    "realm": "admin"
+    "created_at": "2023-03-20T01:30:00.000Z",
+    "updated_at": "2026-12-14T07:31:00.000Z"
   },
   {
     "id": "23f8e9f1-da1a-573f-80d6-823a468e1d4e",
@@ -249,10 +235,9 @@
     "role_mode": "switchable",
     "current_role_id": "d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6",
     "mfa_setup": false,
-    "created_at": "2022-03-21T01:30:00.000Z",
-    "updated_at": "2026-12-13T08:38:00.000Z",
     "dept_id": "03c09f25-c0f5-5dee-9b27-0f256e7be9bc",
-    "realm": "admin"
+    "created_at": "2022-03-21T01:30:00.000Z",
+    "updated_at": "2026-12-13T08:38:00.000Z"
   },
   {
     "id": "18838b3b-76a3-5ca8-8848-d5b15e9d75a5",
@@ -266,10 +251,9 @@
     "role_mode": "switchable",
     "current_role_id": "d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6",
     "mfa_setup": false,
-    "created_at": "2023-06-19T01:30:00.000Z",
-    "updated_at": "2026-12-12T09:45:00.000Z",
     "dept_id": "a82ce136-8c64-50fb-bf13-fd1e4dd795f3",
-    "realm": "admin"
+    "created_at": "2023-06-19T01:30:00.000Z",
+    "updated_at": "2026-12-12T09:45:00.000Z"
   },
   {
     "id": "6c1704de-2d84-56e1-85dc-d30edbb27fad",
@@ -283,10 +267,9 @@
     "role_mode": "switchable",
     "current_role_id": "d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6",
     "mfa_setup": false,
-    "created_at": "2020-10-12T01:30:00.000Z",
-    "updated_at": "2026-12-11T02:52:00.000Z",
     "dept_id": "fbc8df39-4e91-5a52-9193-537614512164",
-    "realm": "admin"
+    "created_at": "2020-10-12T01:30:00.000Z",
+    "updated_at": "2026-12-11T02:52:00.000Z"
   },
   {
     "id": "3155f8c7-617a-501d-9cb6-229257e5858c",
@@ -300,10 +283,9 @@
     "role_mode": "switchable",
     "current_role_id": "d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6",
     "mfa_setup": false,
-    "created_at": "2021-06-01T01:30:00.000Z",
-    "updated_at": "2026-12-16T01:32:00.000Z",
     "dept_id": "ff70881b-176b-5b00-8130-274843b78741",
-    "realm": "admin"
+    "created_at": "2021-06-01T01:30:00.000Z",
+    "updated_at": "2026-12-16T01:32:00.000Z"
   },
   {
     "id": "508c7831-a35b-5381-8200-b6f6203085c9",
@@ -317,10 +299,9 @@
     "role_mode": "switchable",
     "current_role_id": "d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6",
     "mfa_setup": false,
-    "created_at": "2026-11-24T01:30:00.000Z",
-    "updated_at": "2026-12-17T10:00:00.000Z",
     "dept_id": "f16e7102-46ce-5719-b9bb-85c558d9147c",
-    "realm": "admin"
+    "created_at": "2026-11-24T01:30:00.000Z",
+    "updated_at": "2026-12-17T10:00:00.000Z"
   },
   {
     "id": "2ca0cabf-6576-59dd-b3b1-f7556058b4c4",
@@ -334,10 +315,9 @@
     "role_mode": "switchable",
     "current_role_id": "929c8e52-b0f6-5971-ad1b-39b3ff548d50",
     "mfa_setup": false,
-    "created_at": "2025-08-12T02:00:00.000Z",
-    "updated_at": "2026-12-14T03:07:00.000Z",
     "dept_id": null,
-    "realm": "app"
+    "created_at": "2025-08-12T02:00:00.000Z",
+    "updated_at": "2026-12-14T03:07:00.000Z"
   },
   {
     "id": "dbcad611-2058-5fdf-83de-e6497c3a181d",
@@ -351,9 +331,8 @@
     "role_mode": "switchable",
     "current_role_id": "929c8e52-b0f6-5971-ad1b-39b3ff548d50",
     "mfa_setup": false,
-    "created_at": "2025-10-03T02:00:00.000Z",
-    "updated_at": "2026-12-13T04:20:00.000Z",
     "dept_id": null,
-    "realm": "app"
+    "created_at": "2025-10-03T02:00:00.000Z",
+    "updated_at": "2026-12-13T04:20:00.000Z"
   }
 ]

@@ -4,15 +4,15 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
  * 多端内核数据归一（179344 / 179346 的收尾）。
- * 1. 内置策略按 client_type 播种（不依赖已删的 realm 列），`-- row:` 注释是 parity 真源。
+ * 1. 内置策略按 client_type 播种，`-- row:` 注释是 parity 真源。
  * 2. 旧种子的常量 TTL（604800 / 2592000）只对「创建后未编辑」的行归一为 NULL，让 env 兜底生效。
  * 3. app_setting 的 auth 数值字段 string → number；newUserSignup 强制 0（安全默认）。
- * 4. sys_menu 唯一键 (name) → (realm, name)。
- * DOWN 只恢复菜单索引（跨 realm 同名存在时响亮失败）；数据归一不回滚。
+ * 4. 角色 / 菜单唯一键保持全局口径（`uq_role_name` / `uq_menu_name`，见 InitSchema），不再拆分。
+ * DOWN 不回滚数据归一；唯一键未变，无需恢复。
  */
 
 const UP_SQL = [
-  // ── 1. 内置策略行（179346 之后唯一键是 client_type）──────────────────────
+  // ── 1. 内置策略行（唯一键是 client_type）─────────────────────────────────
   // 与 contract createDefaultClientPolicy 逐字段一致；下面四行是 parity 可机读真源。
 
   // -- row:{"clientType":"admin-web","allowConcurrent":true,"shareToken":false,"maxSessions":5,"onNewLogin":"reject","replaceScope":"same_client","absoluteTtlSeconds":null,"requireDevice":true,"requireSign":true,"requireCap":true,"requireMfa":false,"status":true}
@@ -73,20 +73,9 @@ const UP_SQL = [
      ) AS normalized
     WHERE setting.id = normalized.id
       AND setting.setting_value IS DISTINCT FROM normalized.value::text`,
-
-  // ── 4. sys_menu 唯一键：(name) → (realm, name) ────────────────────────────
-  `DROP INDEX IF EXISTS uq_menu_name`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS uq_menu_realm_name
-     ON sys_menu (realm, name) WHERE "name" IS NOT NULL`,
 ]
 
-const DOWN_SQL = [
-  // 回滚菜单唯一键：若库里已有跨 realm 同名菜单，重建全局唯一会失败 —— 这是有意的，
-  // 先由运维清理跨域同名行，不静默丢数据（与 179344 回滚 role 唯一键同口径）。
-  `DROP INDEX IF EXISTS uq_menu_realm_name`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS uq_menu_name
-     ON sys_menu (name) WHERE "name" IS NOT NULL`,
-]
+const DOWN_SQL: string[] = []
 
 export class AuthDataCanon1793470000000 implements MigrationInterface {
   public async up(queryRunner: QueryRunner): Promise<void> {
