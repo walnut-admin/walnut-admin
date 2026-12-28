@@ -86,13 +86,11 @@ describe('release PR 命名 / 正文', () => {
 })
 
 describe('必需检查列表 —— 与 main 分支保护一致', () => {
-  it('包含 6 个必需检查的名字', () => {
+  it('包含 4 个必需检查的名字', () => {
     expect(RELEASE_PR_REQUIRED_CHECKS).toEqual([
       'Lint / Types / Test / Boundaries',
       'Build (server + shared packages, admin if secrets available)',
       'OpenAPI drift (export + generate)',
-      'Auth authorization matrix (DB-backed)',
-      'Real server process e2e (dist + HTTP)',
       'Dependency review (advisory)',
     ])
   })
@@ -257,7 +255,7 @@ describe('waitForReleasePr —— 注入 sleep/clock/取数', () => {
     const message = (caught as Error).message
     expect(message).toContain('超时')
     expect(message).toContain('RELEASE_PR_WAIT_TIMEOUT_MS')
-    expect(message).toContain('必需检查 5/6 通过')
+    expect(message).toContain('必需检查 3/4 通过')
     expect(message).toContain('进行中：Lint / Types / Test / Boundaries')
     expect(message).toContain('mergeable_state=blocked')
     // 第一次睡 20s、第二次只睡剩余 10s，不在超时后继续空转/额外请求

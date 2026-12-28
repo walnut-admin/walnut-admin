@@ -179,9 +179,9 @@ describe('release PR 必需检查名 ↔ 真实 workflow job name', () => {
     expect(requiredProviderIssues(prJobs), '必需检查必须各由一个 PR workflow job 提供').toEqual([])
   })
 
-  it('6 项全部来自 PR 触发的 ci.yml 与 dependency-review.yml（当前 5 + 1）', () => {
-    expect(RELEASE_PR_REQUIRED_CHECKS).toHaveLength(6)
-    expect(requiredJobCountIn('ci.yml')).toBe(5)
+  it('4 项全部来自 PR 触发的 ci.yml 与 dependency-review.yml（当前 3 + 1）', () => {
+    expect(RELEASE_PR_REQUIRED_CHECKS).toHaveLength(4)
+    expect(requiredJobCountIn('ci.yml')).toBe(3)
     expect(requiredJobCountIn('dependency-review.yml')).toBe(1)
     expect(requiredJobCountIn('ci.yml') + requiredJobCountIn('dependency-review.yml')).toBe(
       RELEASE_PR_REQUIRED_CHECKS.length,

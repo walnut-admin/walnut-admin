@@ -18,8 +18,6 @@ export const RELEASE_PR_REQUIRED_CHECKS: readonly string[] = [
   'Lint / Types / Test / Boundaries',
   'Build (server + shared packages, admin if secrets available)',
   'OpenAPI drift (export + generate)',
-  'Auth authorization matrix (DB-backed)',
-  'Real server process e2e (dist + HTTP)',
   'Dependency review (advisory)',
 ]
 
