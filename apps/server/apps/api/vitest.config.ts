@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os'
 import { defineWalnutVitestConfig } from '@walnut/vitest-config'
 import swc from 'unplugin-swc'
 import tsconfigPaths from 'vite-tsconfig-paths'
@@ -38,6 +39,17 @@ const walnutConfig = defineWalnutVitestConfig({
      */
     testTimeout: 60_000,
     hookTimeout: 60_000,
+    /**
+     * worker 越多不是越快：本机 12 逻辑核 `vitest doctor` 实测 baseline 30.38s、`maxWorkers: 5`
+     * 22.66s（`pool: threads` 33.38s 更慢，仍是观测项）；关 profiling 交替 4 轮墙钟中位
+     * 28.42s → 22.90s（约 −19%），文件 383 / 用例 3794 与通过/跳过一致。所有 worker 的
+     * transform 都汇到主线程 Vite server，降并发同时降低内存压力。
+     * 不写死 5：Vitest 默认并发就是 `availableParallelism() - 1`，低核 CI（4 vCPU 默认 3）
+     * 写死 5 会过订阅。取 `Math.min(5, Math.max(1, availableParallelism() - 1))`：12 核 → 5、
+     * 4 核 → 3、2 核 → 1，保住本机 5 workers 收益且不高于默认；机器规格变化时重跑
+     * `vitest doctor` 再定上限。
+     */
+    maxWorkers: Math.min(5, Math.max(1, availableParallelism() - 1)),
   },
 })
 
