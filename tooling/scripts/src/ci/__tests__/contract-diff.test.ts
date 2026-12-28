@@ -11,12 +11,23 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import {
   APPROVED_BREAKINGS_FILE,
+  APPROVED_FINGERPRINTS_FILE,
+  changeIgnoreLine,
   DEFAULT_OASDIFF_DOCKER_IMAGE,
   FAIL_ON,
+  findUnapprovedChanges,
+  hasOasdiffBinary,
   isCi,
+  loadFingerprintApprovals,
+  main,
+  mergeIgnoreLedger,
   oasdiffArgs,
+  oasdiffJsonArgs,
+  parseBreakingChangesJson,
   parseTally,
+  pickBaselineRef,
   resolveDockerImage,
+  resolveFingerprintApprovals,
   WARN_IGNORE_FILE,
 } from '../contract-diff.ts'
 
@@ -69,6 +80,27 @@ describe('oasdiffArgs —— 两条获取通道', () => {
       expect(argv[argv.indexOf('--fail-on') + 1]).toBe(FAIL_ON)
       expect(argv).toContain('--warn-ignore')
     }
+  })
+})
+
+describe('oasdiffJsonArgs —— fingerprint 账本取全量 changelist', () => {
+  it('本机二进制：breaking + --format json，不带 ignore / fail-on（未批准变更留给最终判红）', () => {
+    const argv = oasdiffJsonArgs('binary', { base: files.base, revision: files.revision })
+    expect(argv).toEqual(['breaking', files.base, files.revision, '--format', 'json'])
+    expect(argv).not.toContain('--err-ignore')
+    expect(argv).not.toContain('--warn-ignore')
+    expect(argv).not.toContain('--fail-on')
+  })
+
+  it('docker：挂载临时目录、容器内绝对路径、输出 json', () => {
+    const argv = oasdiffJsonArgs('docker', { base: files.base, revision: files.revision })
+    expect(argv.slice(0, 2)).toEqual(['run', '--rm'])
+    expect(argv).toContain(`${path.dirname(files.base)}:/specs`)
+    expect(argv).toContain(DEFAULT_OASDIFF_DOCKER_IMAGE)
+    expect(argv).toContain('/specs/base.json')
+    expect(argv).toContain('/specs/current.json')
+    expect(argv).toContain('--format')
+    expect(argv[argv.length - 1]).toBe('json')
   })
 })
 
@@ -153,7 +185,260 @@ function ledgerLines(rel: string): string[] {
     .filter((line) => line.trim() !== '' && !line.trimStart().startsWith('#'))
 }
 
-describe('已批准的 breaking 账本（ERR + WARN 两份）', () => {
+interface RawChange {
+  id: string
+  text: string
+  level: number
+  operation: string
+  path: string
+  fingerprint: string
+}
+
+const CHANGE_ERROR: RawChange = {
+  id: 'api-path-removed-without-deprecation',
+  text: 'API path removed without deprecation',
+  level: 3,
+  operation: 'GET',
+  path: '/system/auth/policy/{clientType}',
+  fingerprint: 'aaaaaaaaaaaa',
+}
+
+const CHANGE_WARN: RawChange = {
+  id: 'response-required-property-removed',
+  text: 'removed the required property `allOf[subschema #1]/data/items` from the response with the `200` status',
+  level: 2,
+  operation: 'GET',
+  path: '/auth/sessions',
+  fingerprint: 'bbbbbbbbbbbb',
+}
+
+const APPROVAL_ERROR = {
+  severity: 'error',
+  kind: CHANGE_ERROR.id,
+  fingerprint: CHANGE_ERROR.fingerprint,
+} as const
+
+const APPROVAL_WARN = {
+  severity: 'warning',
+  kind: CHANGE_WARN.id,
+  fingerprint: CHANGE_WARN.fingerprint,
+} as const
+
+function approvalLedger(
+  entries: ReadonlyArray<{ severity: string; kind: string; fingerprint: string }> = [
+    APPROVAL_ERROR,
+    APPROVAL_WARN,
+  ],
+): Record<string, unknown> {
+  return {
+    batch: 'test-batch',
+    baselineRef: 'origin/main',
+    baselineCommit: '0'.repeat(40),
+    rationale: 'test rationale',
+    counts: {
+      error: entries.filter((entry) => entry.severity === 'error').length,
+      warning: entries.filter((entry) => entry.severity === 'warning').length,
+    },
+    entries,
+  }
+}
+
+function parsedChanges(...changes: RawChange[]) {
+  return parseBreakingChangesJson(JSON.stringify(changes))
+}
+
+describe('oasdiff JSON changelist 解析', () => {
+  it('level 3 → error / level 2 → warning；保留 kind（id）/ fingerprint / operation / path / text', () => {
+    expect(parsedChanges(CHANGE_ERROR, CHANGE_WARN)).toEqual([
+      {
+        severity: 'error',
+        kind: CHANGE_ERROR.id,
+        fingerprint: CHANGE_ERROR.fingerprint,
+        method: 'GET',
+        path: CHANGE_ERROR.path,
+        text: CHANGE_ERROR.text,
+      },
+      {
+        severity: 'warning',
+        kind: CHANGE_WARN.id,
+        fingerprint: CHANGE_WARN.fingerprint,
+        method: 'GET',
+        path: CHANGE_WARN.path,
+        text: CHANGE_WARN.text,
+      },
+    ])
+  })
+
+  it('非法 JSON / 非数组 / 未知 level / 缺字段 / 重复 fingerprint 都 fail loudly', () => {
+    expect(() => parseBreakingChangesJson('not json')).toThrow()
+    expect(() => parseBreakingChangesJson('{}')).toThrow()
+    expect(() =>
+      parseBreakingChangesJson(JSON.stringify([{ ...CHANGE_ERROR, level: 1 }])),
+    ).toThrow()
+    const { fingerprint: _drop, ...withoutFingerprint } = CHANGE_ERROR
+    expect(() => parseBreakingChangesJson(JSON.stringify([withoutFingerprint]))).toThrow()
+    expect(() => parseBreakingChangesJson(JSON.stringify([CHANGE_ERROR, CHANGE_ERROR]))).toThrow(
+      /重复 fingerprint/,
+    )
+  })
+})
+
+describe('fingerprint 审批账本校验', () => {
+  it('合法账本：读出 metadata / counts / entries', () => {
+    const ledger = loadFingerprintApprovals(JSON.stringify(approvalLedger()))
+    expect(ledger.entries).toEqual([APPROVAL_ERROR, APPROVAL_WARN])
+    expect(ledger.counts).toEqual({ error: 1, warning: 1 })
+    expect(ledger.batch).toBe('test-batch')
+  })
+
+  it('格式错 / 缺字段 / 非法 severity / 重复 fingerprint / counts 不一致（批准条目缺失）都抛错', () => {
+    expect(() => loadFingerprintApprovals('{oops')).toThrow()
+    expect(() => loadFingerprintApprovals('[]')).toThrow()
+    for (const key of ['batch', 'baselineRef', 'baselineCommit', 'rationale']) {
+      const broken = approvalLedger()
+      delete broken[key]
+      expect(() => loadFingerprintApprovals(JSON.stringify(broken)), key).toThrow()
+    }
+    expect(() =>
+      loadFingerprintApprovals(
+        JSON.stringify(approvalLedger([{ ...APPROVAL_ERROR, severity: 'info' }])),
+      ),
+    ).toThrow()
+    expect(() =>
+      loadFingerprintApprovals(JSON.stringify(approvalLedger([{ ...APPROVAL_ERROR, kind: '' }]))),
+    ).toThrow()
+    expect(() =>
+      loadFingerprintApprovals(JSON.stringify(approvalLedger([APPROVAL_ERROR, APPROVAL_ERROR]))),
+    ).toThrow(/重复/)
+    const missingOne = approvalLedger([APPROVAL_ERROR]) as {
+      counts: { error: number; warning: number }
+    }
+    missingOne.counts = { error: 1, warning: 1 }
+    expect(() => loadFingerprintApprovals(JSON.stringify(missingOne))).toThrow(
+      /counts 与 entries 不一致/,
+    )
+  })
+})
+
+describe('fingerprint 审批 ↔ changelist 对账', () => {
+  it('已批准变更还原成 `METHOD /path text` 行（ERR / WARN 分流）；多一条未批准变更不产生 ignore 行', () => {
+    const ledger = loadFingerprintApprovals(JSON.stringify(approvalLedger()))
+    const unapproved: RawChange = {
+      ...CHANGE_WARN,
+      fingerprint: 'cccccccccccc',
+      path: '/auth/extra',
+    }
+    const resolved = resolveFingerprintApprovals(
+      parsedChanges(CHANGE_ERROR, CHANGE_WARN, unapproved),
+      ledger,
+    )
+    expect(resolved.errorLines).toEqual([`GET ${CHANGE_ERROR.path} ${CHANGE_ERROR.text}`])
+    expect(resolved.warningLines).toEqual([`GET ${CHANGE_WARN.path} ${CHANGE_WARN.text}`])
+    expect(resolved.approved).toEqual({ error: 1, warning: 1 })
+    expect(resolved.unused).toEqual([])
+    // 未批准的那条（/auth/extra）不在 ignore 行里 —— 最终 --fail-on WARN 会照常判红
+    expect([...resolved.errorLines, ...resolved.warningLines].join('\n')).not.toContain(
+      '/auth/extra',
+    )
+  })
+
+  it('账本 severity / kind 与 oasdiff 实际输出不一致 → 抛错（批准的不是这条变更）', () => {
+    const wrongSeverity = loadFingerprintApprovals(
+      JSON.stringify(approvalLedger([{ ...APPROVAL_ERROR, severity: 'warning' }])),
+    )
+    expect(() => resolveFingerprintApprovals(parsedChanges(CHANGE_ERROR), wrongSeverity)).toThrow(
+      /severity 与本次 oasdiff 输出不一致/,
+    )
+
+    const wrongKind = loadFingerprintApprovals(
+      JSON.stringify(approvalLedger([{ ...APPROVAL_ERROR, kind: 'some-other-check' }])),
+    )
+    expect(() => resolveFingerprintApprovals(parsedChanges(CHANGE_ERROR), wrongKind)).toThrow(
+      /kind 与本次 oasdiff 输出不一致/,
+    )
+  })
+
+  it('账本里已不在本次 diff 的 fingerprint 只进 unused（不阻断），不伪造 ignore 行', () => {
+    const ledger = loadFingerprintApprovals(
+      JSON.stringify(
+        approvalLedger([
+          APPROVAL_ERROR,
+          APPROVAL_WARN,
+          { severity: 'warning', kind: 'stale-check', fingerprint: 'dddddddddddd' },
+        ]),
+      ),
+    )
+    const resolved = resolveFingerprintApprovals(parsedChanges(CHANGE_ERROR, CHANGE_WARN), ledger)
+    expect(resolved.approved).toEqual({ error: 1, warning: 1 })
+    expect(resolved.unused).toEqual(['dddddddddddd'])
+  })
+
+  it('同文本不同 fingerprint 的未批准变更必须进 unapproved（文本 ignore 不能当审批）', () => {
+    const ledger = loadFingerprintApprovals(JSON.stringify(approvalLedger()))
+    // 与已批准变更 method / path / text 逐字相同，但 fingerprint 不同 —— oasdiff 文本 ignore 会误放行
+    const lookalike: RawChange = { ...CHANGE_ERROR, fingerprint: 'eeeeeeeeeeee' }
+    const changes = parsedChanges(CHANGE_ERROR, lookalike)
+    const resolved = resolveFingerprintApprovals(changes, ledger)
+    expect(resolved.errorLines).toEqual([`GET ${CHANGE_ERROR.path} ${CHANGE_ERROR.text}`])
+
+    const { unapproved, approvedByTextLedger } = findUnapprovedChanges(changes, ledger, {
+      approvedText: '',
+      warnText: '',
+    })
+    expect(approvedByTextLedger).toBe(0)
+    expect(unapproved).toHaveLength(1)
+    expect(unapproved[0]!.fingerprint).toBe('eeeeeeeeeeee')
+    // 关键：两条变更还原出的 ignore 行逐字相同；只看二次 oasdiff 的文本 ignore 会把它一并放行
+    expect(unapproved[0]!.line).toBe(resolved.errorLines[0])
+    expect(changeIgnoreLine(changes[0]!)).toBe(unapproved[0]!.line)
+  })
+
+  it('审批只认原始文本账本：同文本在原始文本账本里才算已批准，不在则未批准', () => {
+    const ledger = loadFingerprintApprovals(JSON.stringify(approvalLedger([APPROVAL_ERROR])))
+    const lookalike: RawChange = { ...CHANGE_ERROR, fingerprint: 'eeeeeeeeeeee' }
+    const changes = parsedChanges(lookalike)
+    expect(
+      findUnapprovedChanges(changes, ledger, { approvedText: '', warnText: '' }).unapproved,
+    ).toHaveLength(1)
+
+    const line = `GET ${CHANGE_ERROR.path} ${CHANGE_ERROR.text}`
+    const matched = findUnapprovedChanges(changes, ledger, {
+      approvedText: `${line}\n`,
+      warnText: '',
+    })
+    expect(matched.unapproved).toEqual([])
+    expect(matched.approvedByTextLedger).toBe(1)
+  })
+
+  it('文本账本注释 / 空行不参与审批，且按严重级各认各的账本（ERR 行不能放行 WARN）', () => {
+    const parsed = parsedChanges(CHANGE_WARN)
+    const line = changeIgnoreLine(parsed[0]!)
+    expect(
+      findUnapprovedChanges(parsed, null, { approvedText: `${line}\n`, warnText: '' }).unapproved,
+    ).toHaveLength(1)
+    const matched = findUnapprovedChanges(parsed, null, {
+      approvedText: '',
+      warnText: `# comment\n\n${line}\n`,
+    })
+    expect(matched.unapproved).toEqual([])
+    expect(matched.approvedByTextLedger).toBe(1)
+  })
+
+  it('mergeIgnoreLedger：旧文本账本内容仍生效（注释 / 既有多行保留、与 fingerprint 行合并、去重）', () => {
+    const merged = mergeIgnoreLedger(
+      '# header\nGET /legacy/app err text\nGET /legacy/app err text\n\n',
+      ['GET /new/app warn text', 'GET /legacy/app err text'],
+    )
+    expect(merged).toContain('# header')
+    expect(merged.match(/^GET \/legacy\/app err text$/gm)).toHaveLength(1)
+    expect(merged).toContain('GET /new/app warn text')
+    expect(merged.endsWith('\n')).toBe(true)
+    expect(mergeIgnoreLedger('', [])).toBe('')
+    expect(mergeIgnoreLedger('', ['GET /only line'])).toBe('GET /only line\n')
+  })
+})
+
+describe('已批准的 breaking 账本（文本 + fingerprint）', () => {
   it('每行都是 `METHOD /path <说明>` 形态（ignore 的匹配靠这三段；空表合法）', () => {
     // 合并进 main 后整表清空（甚至删文件）是文档承诺的路径：空表 = 无已批准项，
     // contract:diff 照常按 --fail-on WARN 出结果。所以这里只钉行形态，**不**要求非空。
@@ -166,49 +451,42 @@ describe('已批准的 breaking 账本（ERR + WARN 两份）', () => {
     }
   })
 
-  it('warn 账本当前入账 1410 条（C0 3 / C2 20 / C6 57 / R1-K7 13 / realm-floor 44 / BE-07 1 / Round7 1 / Round12 v3 error-code enum 1265 / G1 6）—— 删行即红，证明档位确实在判 WARN', () => {
-    // 这是一次性账本（合并后清空），数量在这里只是「C12 收敛 + round2 收口时的快照」；清空后本用例
-    // 会随账本一起删（见文件头生命周期）。分组数比总数更重要：漏一组说明来源没对齐。
-    const lines = ledgerLines(WARN_IGNORE_FILE)
-    expect(lines).toHaveLength(1410)
-    const addedEnumValues = lines.filter((line) => line.includes('added the new'))
-    expect(addedEnumValues).toHaveLength(1321) // 原 56 + Round12 v3 error-code enum 1265（G1 是 became optional，不计入）
-    // Round12：全局响应壳 code 枚举新增 40125–40129；每个端点 5 行（含 GET /），共 253 × 5。
-    expect(addedEnumValues.filter((line) => /`4012[5-9]\.00`/.test(line))).toHaveLength(1265)
-    // 原有 auth-log 枚举 9 条；Round12 的 5 个全局错误码另计（见上），不混入本组。
-    expect(
-      addedEnumValues.filter(
-        (line) => line.includes('/system/log/auth') && !/`4012[5-9]\.00`/.test(line),
-      ),
-    ).toHaveLength(9)
-    // realm-floor：4 个 auth-policy 端点 × 11 个既有来源字段（新增来源字段不构成枚举 breaking）
-    const realmFloor = addedEnumValues.filter((line) => line.includes('realm-floor'))
-    expect(realmFloor).toHaveLength(44)
-    expect(new Set(realmFloor.map((line) => line.split(' ').slice(0, 2).join(' ')))).toEqual(
-      new Set([
-        'GET /system/auth/policy',
-        'GET /system/auth/policy/{realm}/{clientType}',
-        'PATCH /system/auth/policy/{realm}/{clientType}',
-        'PATCH /system/auth/policy/{realm}/{clientType}/status',
-      ]),
-    )
-    // C2 组：4 type-changed + 16 required-removed（locale 18 + log/operate 2）；Round7 另加 1 type-changed
-    expect(lines.filter((line) => line.includes('`type` changed'))).toHaveLength(5)
-    expect(lines.filter((line) => line.includes('removed the required property'))).toHaveLength(20)
-    expect(lines.filter((line) => line.includes('/data/sessionKey'))).toHaveLength(4)
-    // C6 57 条 + BE-07 userName request-property-removed 1 条
-    expect(lines.filter((line) => line.includes('request property'))).toHaveLength(58)
-    // G1：3 个 policy-center mutation 端点 × effective / mode 两个响应字段 became optional
-    const becameOptional = lines.filter((line) => line.includes('became optional'))
-    expect(becameOptional).toHaveLength(6)
-    expect(becameOptional.filter((line) => line.includes('/data/effective'))).toHaveLength(3)
-    expect(becameOptional.filter((line) => line.includes('/data/mode'))).toHaveLength(3)
-    expect(new Set(becameOptional.map((line) => line.split(' ').slice(0, 2).join(' ')))).toEqual(
-      new Set([
-        'PATCH /system/policy-center/app-settings',
-        'PATCH /system/policy-center/modes',
-        'POST /system/policy-center/rollback',
-      ]),
-    )
+  it('round18 批次：文本账本已清空，批准改由 fingerprint 账本承载（53 条 = 5 ERR / 48 WARN）', () => {
+    // 本轮一次性快照（旧 1410 行都是已进 main 的死行，按生命周期清空）；合并入 main 后
+    // fingerprint 账本也可删除，届时本用例随账本一起删。
+    expect(ledgerLines(APPROVED_BREAKINGS_FILE)).toEqual([])
+    expect(ledgerLines(WARN_IGNORE_FILE)).toEqual([])
+
+    const ledgerPath = path.join(REPO_ROOT, APPROVED_FINGERPRINTS_FILE)
+    const ledgerText = readFileSync(ledgerPath, 'utf8')
+    const raw = JSON.parse(ledgerText) as { entries: Array<Record<string, unknown>> }
+    const ledger = loadFingerprintApprovals(ledgerText)
+    expect(ledger.entries).toHaveLength(53)
+    expect(ledger.counts).toEqual({ error: 5, warning: 48 })
+    expect(new Set(ledger.entries.map((entry) => entry.fingerprint)).size).toBe(53)
+
+    // 条目只允许 { severity, kind, fingerprint }：不把变更的 path / text（会含旧术语）写回仓库
+    for (const entry of raw.entries) {
+      expect(Object.keys(entry).sort()).toEqual(['fingerprint', 'kind', 'severity'])
+    }
+
+    const byKind = ledger.entries.reduce<Record<string, number>>((acc, entry) => {
+      const key = `${entry.severity}:${entry.kind}`
+      acc[key] = (acc[key] ?? 0) + 1
+      return acc
+    }, {})
+    expect(byKind).toEqual({
+      'error:api-path-removed-without-deprecation': 3,
+      'error:request-parameter-enum-value-removed': 2,
+      'warning:request-property-removed': 4,
+      'warning:request-parameter-removed': 2,
+      'warning:response-required-property-removed': 42,
+    })
   })
+
+  it('真实仓库（有 oasdiff 且有 main 基线时）：整轮 contract:diff 全批准 → exit 0', async () => {
+    // 单元测试环境通常不装 oasdiff，CI 的 openapi job 才是权威闸门；两样都具备才跑真实命令。
+    if (!hasOasdiffBinary() || pickBaselineRef() === null) return
+    await expect(main()).resolves.toBeUndefined()
+  }, 180_000)
 })

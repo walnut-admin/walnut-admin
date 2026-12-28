@@ -386,11 +386,10 @@ describe('migration 边界门禁', () => {
   it('当前仓库 migration：历史未改动、无新增数据 migration、命名合规', () => {
     const report = checkMigrationBoundary(MIGRATIONS_DIR)
     expect(report.violations).toEqual([])
-    expect(report.legacyCount).toBe(34)
-    // 新增 2 个结构 migration（20261219-RefreshTokenActiveExpiredIndex：部分索引；
-    // 20261219-MonitorVisitorIndex：monitor visitor 去唯一 / 可空 / 普通索引），
-    // legacy 34 个仍冻结未改；新文件必须是日期命名、无 DML —— violations 为空即守住这些判据。
-    expect(report.newCount).toBe(2)
+    expect(report.legacyCount).toBe(33)
+    // Round18 重基线：历史链按最终全局模型重写并重新冻结（移除只做旧账号维度的 1 个迁移）；
+    // 新增 3 个结构 migration（两个索引/约束收口 + 角色安全属性与全局唯一），日期命名且无 DML 由断言守住。
+    expect(report.newCount).toBe(3)
   })
 
   it('日期命名 → TypeORM 13 位类名后缀规则；epoch / 非法日期拒绝', () => {

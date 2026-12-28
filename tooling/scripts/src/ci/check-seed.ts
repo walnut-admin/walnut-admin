@@ -1017,51 +1017,54 @@ function referentialFindings(
   const langIds = ids('sys_lang')
   const dictTypeIds = ids('sys_dict_type')
 
-  // ── realm 值域与跨域授权（账号域隔离的 seed 侧判据） ───────────────────────
-  // 缺省按 admin 处理（与 PG 列 DEFAULT / 实体默认一致）；显式值只允许 admin / app。
-  const SEED_REALMS = new Set(['admin', 'app'])
-  const realmOf = (row: Row): string =>
-    row.realm === undefined || row.realm === null ? 'admin' : String(row.realm)
-  const realmById = (name: string): Map<string, string> =>
-    new Map((loaded.get(name) ?? []).map((row) => [String(row.id), realmOf(row)]))
-
-  for (const collection of ['sys_user', 'sys_role', 'sys_menu'] as const) {
-    for (const row of loaded.get(collection) ?? []) {
-      if (row.realm !== undefined && !SEED_REALMS.has(String(row.realm)))
+  // ── 全局唯一（账号 / 角色 / 菜单 / 权限码不再按旧的账号维度分组） ───────────────
+  // 角色名、菜单名、权限码与客户端策略都是全局命名空间：重复行会让 RBAC 解析
+  // 与权限匹配出现不确定的「先命中哪一行」。
+  const uniquenessChecks: Array<{
+    collection: string
+    column: string
+    label: string
+    file: string
+  }> = [
+    { collection: 'sys_role', column: 'role_name', label: '角色名', file: 'sys_role.json' },
+    { collection: 'sys_menu', column: 'name', label: '菜单名', file: 'sys_menu.json' },
+    { collection: 'sys_menu', column: 'permission', label: '权限码', file: 'sys_menu.json' },
+  ]
+  for (const check of uniquenessChecks) {
+    const seen = new Map<string, string>()
+    for (const row of loaded.get(check.collection) ?? []) {
+      const raw = row[check.column]
+      if (raw === null || raw === undefined || raw === '') continue
+      const value = String(raw)
+      const rowId = row.id === undefined ? '(无 id)' : String(row.id)
+      const previous = seen.get(value)
+      if (previous !== undefined) {
         findings.push({
-          file: `${seedDir}/${collection}.json`,
-          detail: `realm 只能是 admin / app（${String(row.id)} 收到 ${String(row.realm)}）`,
+          file: `${seedDir}/${check.file}`,
+          detail: `${check.label}必须全局唯一：\`${value}\` 同时出现在 ${previous} 与 ${rowId}`,
         })
+      } else {
+        seen.set(value, rowId)
+      }
+    }
+  }
+  const policyRows = loaded.get('auth_client_policy')
+  if (policyRows !== undefined) {
+    const seenClientTypes = new Set<string>()
+    for (const row of policyRows) {
+      const clientType = String(row.client_type ?? '')
+      if (clientType === '') continue
+      if (seenClientTypes.has(clientType)) {
+        findings.push({
+          file: `${seedDir}/auth_client_policy.json`,
+          detail: `客户端策略必须全局唯一：client_type \`${clientType}\` 重复`,
+        })
+      }
+      seenClientTypes.add(clientType)
     }
   }
 
-  const userRealmById = realmById('sys_user')
-  const roleRealmById = realmById('sys_role')
-  const menuRealmById = realmById('sys_menu')
-
-  for (const row of loaded.get('sys_user_role') ?? []) {
-    const userRealm = userRealmById.get(String(row.user_id))
-    const roleRealm = roleRealmById.get(String(row.role_id))
-    if (userRealm !== undefined && roleRealm !== undefined && userRealm !== roleRealm)
-      findings.push({
-        file: `${seedDir}/sys_user_role.json`,
-        detail: `跨 realm 授权：用户 ${String(row.user_id)}（${userRealm}）挂角色 ${String(
-          row.role_id,
-        )}（${roleRealm}）`,
-      })
-  }
-
-  for (const row of loaded.get('sys_role_menu') ?? []) {
-    const roleRealm = roleRealmById.get(String(row.role_id))
-    const menuRealm = menuRealmById.get(String(row.menu_id))
-    if (roleRealm !== undefined && menuRealm !== undefined && roleRealm !== menuRealm)
-      findings.push({
-        file: `${seedDir}/sys_role_menu.json`,
-        detail: `跨 realm 授权：角色 ${String(row.role_id)}（${roleRealm}）挂菜单 ${String(
-          row.menu_id,
-        )}（${menuRealm}）`,
-      })
-  }
+  // 任意账号可获任意启用角色 / 菜单：只保留悬空引用检查（下方），不再校验跨分区授权。
 
   for (const row of loaded.get('sys_user_role') ?? []) {
     if (!userIds.has(String(row.user_id)))
@@ -1149,7 +1152,7 @@ export function main(): void {
   if (findings.length === 0) {
     line(
       'ok',
-      '数据集形态正确：必需表齐全、无凭据形状、无 Extended JSON 残留、体积在预算内、引用完整、裁剪已生效、菜单 type/ternal ∈ contract 枚举、菜单权限 ⊆ contract 全集、受管字典值集 ⇔ contract 全等（label 双语齐全、无重复值）、菜单 component ∈ admin 视图集合且 name 与 defineOptions 一致',
+      '数据集形态正确：必需表齐全、无凭据形状、无 Extended JSON 残留、体积在预算内、引用完整、全局角色名 / 菜单名 / 权限码 / 客户端策略唯一、裁剪已生效、菜单 type/ternal ∈ contract 枚举、菜单权限 ⊆ contract 全集、受管字典值集 ⇔ contract 全等（label 双语齐全、无重复值）、菜单 component ∈ admin 视图集合且 name 与 defineOptions 一致',
     )
     // best effort：只在「seed 输入面真的变了」时提醒一句（口径见文件头）。
     // 拿不到 diff、git 不在、路径形态变了 —— 一律安静跳过，**绝不判红**。

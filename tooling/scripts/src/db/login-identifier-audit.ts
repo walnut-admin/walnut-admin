@@ -2,7 +2,7 @@
  * `db:audit:login-identifiers` —— 只读审计 admin 存量登录身份是否需要 canonical 迁移。
  *
  * 退出码由 `runCli` 统一（0 可迁移 / 1 有重复组或脏行 / 2 参数或环境没准备好）。
- * 本命令只查询，不写库；输出只有 user id / realm / hash 前 12 位 / 计数。
+ * 本命令只查询，不写库；输出只有 user id / hash 前 12 位 / 计数。
  */
 import process from 'node:process'
 import { Client } from 'pg'

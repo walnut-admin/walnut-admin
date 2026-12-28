@@ -141,7 +141,6 @@ export interface AuthReadinessUserRow {
   id: string
   userName: string | null
   status: boolean
-  realm: string | null
   roleMode: string
   currentRoleId: string | null
 }
@@ -150,7 +149,10 @@ export interface AuthReadinessRoleRow {
   id: string
   roleName: string | null
   status: boolean
-  realm: string | null
+  isSuper: boolean
+  isReadOnly: boolean
+  requireMfa: boolean
+  isProtected: boolean
 }
 
 export interface AuthReadinessUserRoleRow {
@@ -202,12 +204,12 @@ function objectOrNull(value: unknown): Record<string, unknown> | null {
 /** 读全量登录相关表（行数都是「系统账号」量级；只读，不写库） */
 export async function readAuthReadinessSnapshot(client: Queryable): Promise<AuthReadinessSnapshot> {
   const userResult = await client.query(
-    `SELECT id::text AS id, user_name, status, realm, role_mode, current_role_id::text AS current_role_id
+    `SELECT id::text AS id, user_name, status, role_mode, current_role_id::text AS current_role_id
      FROM sys_user
      ORDER BY user_name NULLS LAST, id`,
   )
   const roleResult = await client.query(
-    `SELECT id::text AS id, role_name, status, realm
+    `SELECT id::text AS id, role_name, status, is_super, is_read_only, require_mfa, is_protected
      FROM sys_role
      ORDER BY role_name NULLS LAST, id`,
   )
@@ -241,7 +243,6 @@ export async function readAuthReadinessSnapshot(client: Queryable): Promise<Auth
       id: String(row.id),
       userName: textOrNull(row.user_name),
       status: row.status === true,
-      realm: textOrNull(row.realm),
       roleMode: String(row.role_mode ?? ''),
       currentRoleId: textOrNull(row.current_role_id),
     })),
@@ -249,7 +250,10 @@ export async function readAuthReadinessSnapshot(client: Queryable): Promise<Auth
       id: String(row.id),
       roleName: textOrNull(row.role_name),
       status: row.status === true,
-      realm: textOrNull(row.realm),
+      isSuper: row.is_super === true,
+      isReadOnly: row.is_read_only === true,
+      requireMfa: row.require_mfa === true,
+      isProtected: row.is_protected === true,
     })),
     userRoles: userRoleResult.rows.map((row) => ({
       userId: String(row.user_id),
@@ -280,8 +284,10 @@ export interface RequiredAccountSpec {
   roleName: string
   /** root / developer 的内置 safe user id；admin 是 seed 账号，无 safe id 约束 */
   safeUserId?: string
-  /** root / developer 的内置 safe role id；admin 按 role_name + realm 定位 */
+  /** root / developer 的内置 safe role id；admin 按全局 role_name 定位 */
   safeRoleId?: string
+  /** 种子控制的不可编辑角色属性（可编辑的 requireMfa 不在此校验） */
+  expectedRoleFlags?: Partial<Pick<AuthReadinessRoleRow, 'isSuper' | 'isReadOnly' | 'isProtected'>>
   /** root 额外要求 email/phone 的 login + security 四条联系身份 */
   requiresContactIdentities: boolean
 }
@@ -297,6 +303,7 @@ export const REQUIRED_ACCOUNTS: readonly RequiredAccountSpec[] = [
     roleName: 'root',
     safeUserId: SAFE_ROOT_USER_ID,
     safeRoleId: SAFE_ROOT_ROLE_ID,
+    expectedRoleFlags: { isSuper: true, isReadOnly: false, isProtected: true },
     requiresContactIdentities: true,
   },
   {
@@ -304,6 +311,7 @@ export const REQUIRED_ACCOUNTS: readonly RequiredAccountSpec[] = [
     roleName: 'developer',
     safeUserId: SAFE_DEVELOPER_USER_ID,
     safeRoleId: SAFE_DEVELOPER_ROLE_ID,
+    expectedRoleFlags: { isSuper: false, isReadOnly: false, isProtected: true },
     requiresContactIdentities: false,
   },
   { userName: 'admin', roleName: 'admin', requiresContactIdentities: false },
@@ -532,14 +540,11 @@ function ownedBindings(
     .filter((binding) => binding.userId === userId)
     .map((binding) => binding.roleId)
     .sort()
-  const user = snapshot.users.find((candidate) => candidate.id === userId)
-  const userRealm = user?.realm ?? 'admin'
   const enabledRoles: AuthReadinessRoleRow[] = []
   for (const roleId of boundRoleIds) {
     const role = rolesById.get(roleId)
     if (role === undefined) continue
     if (role.status !== true) continue
-    if ((role.realm ?? 'admin') !== userRealm) continue
     enabledRoles.push(role)
   }
   return { boundRoleIds, enabledRoles }
@@ -589,12 +594,6 @@ function evaluateAccount(
       `把 sys_user.status 置 true（user_name='${spec.userName}'）后重跑 readiness`,
     )
   }
-  if (user.realm !== 'admin') {
-    add(
-      `realm=${user.realm ?? '未设置'}（应为 admin）`,
-      `把 sys_user.realm 改为 admin（user_name='${spec.userName}'）`,
-    )
-  }
   if (user.roleMode !== 'switchable' && user.roleMode !== 'combinable') {
     add(
       `sys_user.role_mode=${user.roleMode === '' ? '未设置' : user.roleMode}（应为 switchable / combinable）`,
@@ -602,16 +601,20 @@ function evaluateAccount(
     )
   }
 
-  const matchingRoles = snapshot.roles.filter(
-    (role) => role.roleName === spec.roleName && (role.realm ?? 'admin') === 'admin',
-  )
+  const matchingRoles = snapshot.roles.filter((role) => role.roleName === spec.roleName)
   const expectedRole = matchingRoles[0]
   if (expectedRole === undefined) {
     add(
-      `内置角色 ${spec.roleName}（realm=admin）不存在于 sys_role`,
+      `内置角色 ${spec.roleName} 不存在于 sys_role`,
       '内置角色由 seed 负责：确认 db:seed:pg 成功；或运行 db:bootstrap-auth 补齐 root/developer/admin 角色',
     )
   } else {
+    if (matchingRoles.length > 1) {
+      add(
+        `sys_role 有 ${matchingRoles.length} 行 ${spec.roleName}（应全局唯一）`,
+        '人工清理重复角色后重跑 readiness',
+      )
+    }
     if (
       spec.safeRoleId !== undefined &&
       normalizeUuid(expectedRole.id) !== normalizeUuid(spec.safeRoleId)
@@ -626,6 +629,36 @@ function evaluateAccount(
         `角色 ${spec.roleName} status=false（已停用）`,
         '启用 sys_role.status=true（db:bootstrap-auth 会把三个内置角色恢复启用）',
       )
+    }
+    if (spec.expectedRoleFlags !== undefined) {
+      const flagProblems: string[] = []
+      if (
+        spec.expectedRoleFlags.isSuper !== undefined &&
+        expectedRole.isSuper !== spec.expectedRoleFlags.isSuper
+      )
+        flagProblems.push(
+          `is_super=${String(expectedRole.isSuper)}（应为 ${String(spec.expectedRoleFlags.isSuper)}）`,
+        )
+      if (
+        spec.expectedRoleFlags.isReadOnly !== undefined &&
+        expectedRole.isReadOnly !== spec.expectedRoleFlags.isReadOnly
+      )
+        flagProblems.push(
+          `is_read_only=${String(expectedRole.isReadOnly)}（应为 ${String(spec.expectedRoleFlags.isReadOnly)}）`,
+        )
+      if (
+        spec.expectedRoleFlags.isProtected !== undefined &&
+        expectedRole.isProtected !== spec.expectedRoleFlags.isProtected
+      )
+        flagProblems.push(
+          `is_protected=${String(expectedRole.isProtected)}（应为 ${String(spec.expectedRoleFlags.isProtected)}）`,
+        )
+      if (flagProblems.length > 0) {
+        add(
+          `内置角色 ${spec.roleName} 的属性不符合种子口径：${flagProblems.join('、')}`,
+          `重播 db:seed:pg 或运行 db:bootstrap-auth 恢复内置角色属性（${spec.roleName}）`,
+        )
+      }
     }
   }
 
@@ -683,7 +716,7 @@ function evaluateAccount(
     id,
     title,
     'ok',
-    `${spec.safeUserId === undefined ? 'seed 管理员账号' : '内置 safe user id'}，启用，realm=admin；` +
+    `${spec.safeUserId === undefined ? 'seed 管理员账号' : '内置 safe user id'}，启用；` +
       `effectiveRoleMode=${modeResolution.mode}（${modeResolution.note}）→ ${spec.roleName} 生效；password login 行 verified/status=true`,
   )
 }
@@ -918,9 +951,7 @@ export function evaluateAuthReadiness(
   //    数据平面没跑成，不属于「缺凭证」可放行类；root/developer 角色还必须是内置 safe role id。
   const roleProblems: string[] = []
   for (const spec of REQUIRED_ACCOUNTS) {
-    const matches = snapshot.roles.filter(
-      (role) => role.roleName === spec.roleName && (role.realm ?? 'admin') === 'admin',
-    )
+    const matches = snapshot.roles.filter((role) => role.roleName === spec.roleName)
     if (matches.length === 0) {
       roleProblems.push(`${spec.roleName} 不存在`)
       continue
@@ -939,6 +970,29 @@ export function evaluateAuthReadiness(
       )
     }
     if (role.status !== true) roleProblems.push(`${spec.roleName} status=false（已停用）`)
+    if (spec.expectedRoleFlags !== undefined) {
+      if (
+        spec.expectedRoleFlags.isSuper !== undefined &&
+        role.isSuper !== spec.expectedRoleFlags.isSuper
+      )
+        roleProblems.push(
+          `${spec.roleName} is_super=${String(role.isSuper)}（应为 ${String(spec.expectedRoleFlags.isSuper)}）`,
+        )
+      if (
+        spec.expectedRoleFlags.isReadOnly !== undefined &&
+        role.isReadOnly !== spec.expectedRoleFlags.isReadOnly
+      )
+        roleProblems.push(
+          `${spec.roleName} is_read_only=${String(role.isReadOnly)}（应为 ${String(spec.expectedRoleFlags.isReadOnly)}）`,
+        )
+      if (
+        spec.expectedRoleFlags.isProtected !== undefined &&
+        role.isProtected !== spec.expectedRoleFlags.isProtected
+      )
+        roleProblems.push(
+          `${spec.roleName} is_protected=${String(role.isProtected)}（应为 ${String(spec.expectedRoleFlags.isProtected)}）`,
+        )
+    }
   }
   findings.push(
     roleProblems.length === 0
@@ -946,7 +1000,7 @@ export function evaluateAuthReadiness(
           'roles:required',
           '内置角色',
           'ok',
-          'root / developer / admin（realm=admin）存在且启用；root/developer 为内置 safe role id',
+          'root / developer / admin 全局唯一且启用；root/developer 为内置 safe role id 且保护属性正确',
         )
       : finding('roles:required', '内置角色', 'fail', roleProblems.join('；'), {
           suggestion:

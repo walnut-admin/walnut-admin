@@ -385,50 +385,94 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     expect(details(makeRepo(collections))).toContain('pid 指向不存在的菜单')
   })
 
-  it('realm：sys_user / sys_role / sys_menu 的值只能是 admin / app', () => {
+  it('全局唯一：sys_role 的 role_name 重复 → 报红', () => {
     const collections = validCollections()
     collections.sys_role = [
-      row(ROLE_ID, {
+      row(ROLE_ID, { role_name: 'visitor', sort_order: 2, status: true, data_scope: 1 }),
+      row('44444444-4444-5444-8444-444444444444', {
         role_name: 'visitor',
-        sort_order: 2,
+        sort_order: 3,
         status: true,
         data_scope: 1,
-        realm: 'evil',
       }),
     ]
-    expect(details(makeRepo(collections))).toContain('realm 只能是 admin / app')
+    expect(details(makeRepo(collections))).toContain('角色名必须全局唯一')
   })
 
-  it('realm：sys_user_role 跨 realm 授权 → 报红（app 用户挂 admin 角色）', () => {
+  it('全局唯一：sys_menu 的 name / permission 重复 → 报红', () => {
+    const duplicateName = validCollections()
+    duplicateName.sys_menu = [
+      row(MENU_ID, { pid: null, type: 'catalog', name: 'Homepage', title: '首页' }),
+      row('44444444-4444-5444-8444-444444444444', {
+        pid: null,
+        type: 'catalog',
+        name: 'Homepage',
+        title: '首页副本',
+      }),
+    ]
+    expect(details(makeRepo(duplicateName))).toContain('菜单名必须全局唯一')
+
+    const duplicatePermission = validCollections()
+    duplicatePermission.sys_menu = [
+      row(MENU_ID, {
+        pid: null,
+        type: 'element',
+        permission: 'system:user:list',
+        title: '用户查询',
+      }),
+      row('44444444-4444-5444-8444-444444444444', {
+        pid: null,
+        type: 'element',
+        permission: 'system:user:list',
+        title: '用户查询副本',
+      }),
+    ]
+    expect(details(makeRepo(duplicatePermission))).toContain('权限码必须全局唯一')
+  })
+
+  it('任意账号可获任意启用角色 / 菜单：不再有按旧账号维度限制授权的判据（正对照）', () => {
     const collections = validCollections()
-    collections.sys_user = [
-      row(USER_ID, {
-        user_name: 'visitor',
-        avatar: null,
+    collections.sys_role = [
+      row(ROLE_ID, { role_name: 'visitor', sort_order: 2, status: true, data_scope: 1 }),
+      row('44444444-4444-5444-8444-444444444444', {
+        role_name: 'admin',
+        sort_order: 1,
         status: true,
-        role_mode: 'switchable',
-        current_role_id: ROLE_ID,
-        realm: 'app',
+        data_scope: 1,
       }),
     ]
-    expect(details(makeRepo(collections))).toContain('跨 realm 授权')
-  })
-
-  it('realm：sys_role_menu 跨 realm 授权 → 报红（app 角色挂 admin 菜单）', () => {
-    const collections = validCollections()
     collections.sys_menu = [
-      row(MENU_ID, { pid: null, type: 'catalog', title: '首页', realm: 'admin' }),
-    ]
-    collections.sys_role = [
-      row(ROLE_ID, {
-        role_name: 'visitor',
-        sort_order: 2,
-        status: true,
-        data_scope: 1,
-        realm: 'app',
+      row(MENU_ID, { pid: null, type: 'catalog', title: '首页' }),
+      row('44444444-4444-5444-8444-444444444445', {
+        pid: null,
+        type: 'catalog',
+        title: '系统管理',
       }),
     ]
-    expect(details(makeRepo(collections))).toContain('跨 realm 授权')
+    collections.sys_role_menu = [
+      { role_id: ROLE_ID, menu_id: MENU_ID },
+      { role_id: ROLE_ID, menu_id: '44444444-4444-5444-8444-444444444445' },
+    ]
+    collections.sys_user_role = [
+      { user_id: USER_ID, role_id: ROLE_ID },
+      { user_id: USER_ID, role_id: '44444444-4444-5444-8444-444444444444' },
+    ]
+    expect(collectFindings(makeRepo(collections))).toEqual([])
+  })
+
+  it('全局唯一：客户端策略的 client_type 重复 → 报红', () => {
+    const collections = validCollections()
+    collections.auth_client_policy = [
+      row('44444444-4444-5444-8444-444444444444', {
+        client_type: 'admin-web',
+        status: true,
+      }),
+      row('44444444-4444-5444-8444-444444444445', {
+        client_type: 'admin-web',
+        status: true,
+      }),
+    ]
+    expect(details(makeRepo(collections))).toContain('客户端策略必须全局唯一')
   })
 
   it('菜单权限 parity：seed 里出现没有 controller 执行点的死权限 → 报红', () => {
@@ -652,7 +696,7 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     expect(values.get('sys_auth_type')?.has('googleFedCM')).toBe(true)
     expect(values.get('sys_auth_type')?.has('wechat')).toBe(true)
     expect(values.get('sys_auth_type')?.has('device')).toBe(true)
-    // B4：app realm 账号密码登录（WalnutAdminConstDecoratorLogAuthType.APP_PASSWORD）
+    // 历史密码登录落库值仍保留用于读取旧日志（WalnutAdminConstDecoratorLogAuthType.APP_PASSWORD）
     expect(values.get('sys_auth_type')?.has('password')).toBe(true)
     expect(values.get('sys_auth_type')?.has('qq')).toBe(false)
     expect(values.get('sys_action_type')?.has('AUTH')).toBe(true)

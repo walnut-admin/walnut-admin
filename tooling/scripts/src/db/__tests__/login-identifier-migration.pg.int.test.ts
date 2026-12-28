@@ -3,7 +3,7 @@
  * 启用：WALNUT_LOGIN_IDENTIFIERS_IT=1 + 可用的后端 env（WALNUT_LOGIN_IDENTIFIERS_IT_ENV_FILE
  * 可覆盖，默认 apps/server/env-local/.env.development），且该 env 的 PG 账号能 CREATE DATABASE。
  * 每次 run 建 walnut_login_id_it_<timestamp>_<pid>_<rand>，teardown 只 drop 这个名字。
- * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §3.9
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-app-otp-login-plan.md §3.9
  */
 import type { Client as PgClient } from 'pg'
 import { existsSync, readFileSync } from 'node:fs'
@@ -37,8 +37,7 @@ const USER_APP = '22222222-2222-4222-8222-222222222222'
 
 const SCHEMA_SQL = `
 CREATE TABLE sys_user (
-  id uuid PRIMARY KEY,
-  realm varchar(16) NOT NULL DEFAULT 'admin'
+  id uuid PRIMARY KEY
 );
 
 CREATE TABLE sys_user_identity (
@@ -94,10 +93,7 @@ describe.skipIf(!ENABLED)('login identifier migration (isolated PG)', () => {
 
   beforeEach(async () => {
     await db.query('TRUNCATE sys_user_identity, sys_user CASCADE')
-    await db.query(`INSERT INTO sys_user (id, realm) VALUES ($1, 'admin'), ($2, 'app')`, [
-      USER_ADMIN,
-      USER_APP,
-    ])
+    await db.query(`INSERT INTO sys_user (id) VALUES ($1), ($2)`, [USER_ADMIN, USER_APP])
   })
 
   afterAll(async () => {
@@ -242,7 +238,6 @@ describe.skipIf(!ENABLED)('login identifier migration (isolated PG)', () => {
     const preview = analyzeLoginIdentities(await readLoginIdentityRows(db), keys)
 
     expect(preview.duplicates).toHaveLength(1)
-    expect(preview.duplicates[0]?.crossRealm).toBe(true)
 
     await expect(applyLoginIdentityMigration(db, keys, preview)).rejects.toThrowError(
       /重复登录身份/,

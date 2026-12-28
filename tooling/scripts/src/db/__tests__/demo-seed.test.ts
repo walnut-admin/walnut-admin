@@ -1,3 +1,5 @@
+import type { Client } from 'pg'
+import type { DemoManifest } from '../demo-seed/manifest.ts'
 /**
  * Demo 模板 bundle 的纯逻辑回归（不连 PG）：
  * 确定性/字节级可复现、manifest 自洽、与 base seed 的引用一致性、无真实 PII/凭据、隔离库名闸。
@@ -9,6 +11,7 @@ import { REPO_ROOT } from '../../lib/repo-root.ts'
 import { buildDemoDataset } from '../demo-seed/build/dataset.ts'
 import { diffAgainstFresh, readBundle } from '../demo-seed/bundle.ts'
 import { BASE_SEED_DIR, DEMO_TABLES, FORBIDDEN_TABLES, tableSpec } from '../demo-seed/constants.ts'
+import { assertNoNaturalKeyConflicts } from '../demo-seed/db.ts'
 import { composeBundle } from '../demo-seed/manifest.ts'
 import {
   assertIsolatedDemoDbName,
@@ -127,6 +130,23 @@ describe('demo bundle 与生成器', () => {
     const users = bundle.tables.sys_user!
     expect(users.every((row) => row.avatar === null && row.mfa_setup === false)).toBe(true)
     expect(users.every((row) => String(row.description).includes('无登录凭证'))).toBe(true)
+    const roles = bundle.tables.sys_role!
+    expect(
+      roles.every(
+        (row) =>
+          row.require_mfa === true &&
+          row.is_super === false &&
+          row.is_read_only === false &&
+          row.is_protected === false,
+      ),
+    ).toBe(true)
+    const authLogs = bundle.tables.sys_log_auth!
+    const maskedIdentifier =
+      /^(?:len=\d+,sha256:[0-9a-f]{12}|otp:(?:email|sms):[0-9a-f]{12}|(?:qr|device):[a-z0-9_:-]+|wechat-miniapp)$/
+    expect(authLogs.every((row) => maskedIdentifier.test(String(row.identifier)))).toBe(true)
+    expect(
+      authLogs.some((row) => /@|demo\.|1380000|^1[3-9]\d{9}$/.test(String(row.identifier))),
+    ).toBe(false)
     const ops = bundle.tables.sys_log_operate!
     expect(
       ops.every((row) => row.raw_request_data === null && row.raw_response_data === null),
@@ -141,6 +161,9 @@ describe('demo bundle 与生成器', () => {
       }
       expect(JSON.stringify(headers)).not.toMatch(/(cookie|x-sign)":"(?!\[FILTERED\])/i)
       expect(String(row.stack)).not.toMatch(/[A-Za-z]:\\|\/Users\/|\/home\/|\/root\//)
+      const payloadText = JSON.stringify(row.payload)
+      expect(payloadText).not.toMatch(/"(identifier|userName)":"demo\./)
+      expect(payloadText).not.toMatch(/"(identifier|finish)":"(?!\[MASKED\])/)
     }
     const devices = bundle.tables.sys_device!
     const docIp = /^(203\.0\.113|198\.51\.100|192\.0\.2)\./
@@ -177,8 +200,65 @@ describe('demo bundle 与生成器', () => {
       expect.arrayContaining([
         'RefreshTokenActiveExpiredIndex2026121900000',
         'MonitorVisitorIndex2026121914200',
+        'UnifyAccountAuthorization2026122700000',
       ]),
     )
     expect(diffAgainstFresh(DEMO_DIR).diffs).toEqual([])
+  })
+})
+
+describe('demo apply 的自然键冲突保护', () => {
+  const manifest = {
+    tables: [
+      {
+        name: 'sys_role',
+        columns: [
+          'id',
+          'role_name',
+          'description',
+          'sort_order',
+          'status',
+          'data_scope',
+          'is_super',
+          'is_read_only',
+          'require_mfa',
+          'is_protected',
+          'created_at',
+          'updated_at',
+        ],
+        primaryKey: ['id'],
+      },
+    ],
+  } as unknown as DemoManifest
+
+  it('目标库同自然键不同主键 → 失败（不静默覆盖）', async () => {
+    const client = {
+      query: async () => ({ rows: [{ id: 'target-row', role_name: 'auditor' }] }),
+    } as unknown as Client
+    await expect(
+      assertNoNaturalKeyConflicts(client, manifest, {
+        sys_role: [{ id: 'source-row', role_name: 'auditor' }],
+      }),
+    ).rejects.toThrow(/自然键 \(role_name\) 冲突/)
+  })
+
+  it('同一主键 upsert / 目标库无该自然键 → 允许', async () => {
+    const samePk = {
+      query: async () => ({ rows: [{ id: 'source-row', role_name: 'auditor' }] }),
+    } as unknown as Client
+    await expect(
+      assertNoNaturalKeyConflicts(samePk, manifest, {
+        sys_role: [{ id: 'source-row', role_name: 'auditor' }],
+      }),
+    ).resolves.toBeUndefined()
+
+    const emptyTarget = {
+      query: async () => ({ rows: [] }),
+    } as unknown as Client
+    await expect(
+      assertNoNaturalKeyConflicts(emptyTarget, manifest, {
+        sys_role: [{ id: 'source-row', role_name: 'auditor' }],
+      }),
+    ).resolves.toBeUndefined()
   })
 })

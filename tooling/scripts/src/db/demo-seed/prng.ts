@@ -4,7 +4,7 @@
  * 这里**不用** `Math.random` / `Date.now` / `crypto.randomUUID`：整份 bundle 必须同输入逐字节可复现。
  * - 业务主键：`uuidV5('<table>:<natural-key>', DEMO_NAMESPACE)`（namespace 独立于既有 seed/ETL）；
  * - 日志主键：确定性 UUIDv7（时间有序），按事件时间排序后派生；
- * - 日志标识摘要：与 `apps/server/libs/utils/src/mask.ts#digestLogIdentifier` 同格式（app realm 匿名口径）。
+ * - 日志标识摘要：与 `apps/server/libs/utils/src/mask.ts#digestLogIdentifier` 同格式（全站统一脱敏口径）。
  */
 import type { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'

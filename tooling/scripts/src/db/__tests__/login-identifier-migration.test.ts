@@ -34,7 +34,6 @@ interface RawDbRow {
   value: string
   value_hash: string
   masked_value: string
-  realm: string | null
 }
 
 function legacyRow(overrides: Partial<RawDbRow> & { raw: string }): RawDbRow {
@@ -46,7 +45,6 @@ function legacyRow(overrides: Partial<RawDbRow> & { raw: string }): RawDbRow {
     value: encryptIdentityValue(overrides.raw, ENCRYPTION_KEY),
     value_hash: hashIdentityValue(overrides.raw, KEYS.hashSalt),
     masked_value: 'legacy-mask',
-    realm: 'admin',
     ...overrides,
   }
 }
@@ -63,7 +61,6 @@ function canonicalRow(overrides: Partial<RawDbRow> & { raw: string }): RawDbRow 
     value: encryptIdentityValue(normalized.value, ENCRYPTION_KEY),
     value_hash: hashIdentityValue(normalized.value, KEYS.hashSalt),
     masked_value: maskLoginIdentifier(type as 'phoneNumber' | 'emailAddress', normalized.value),
-    realm: 'admin',
     ...overrides,
   }
 }
@@ -76,7 +73,6 @@ function passwordRow(): RawDbRow {
     value: encryptIdentityValue('opaque-registration-record', ENCRYPTION_KEY),
     value_hash: hashIdentityValue('opaque-registration-record', KEYS.hashSalt),
     masked_value: '********',
-    realm: 'admin',
   }
 }
 
@@ -84,7 +80,6 @@ function toRawRows(rows: readonly RawDbRow[]) {
   return rows.map((row) => ({
     id: row.id,
     userId: row.user_id,
-    realm: row.realm,
     type: row.type as 'phoneNumber' | 'emailAddress',
     value: row.value,
     valueHash: row.value_hash,
@@ -247,13 +242,12 @@ describe('analyzeLoginIdentities：legacy 原文 / 已 canonical / password 行'
     ])
   })
 
-  it('同一 canonical hash 挂多个 user / 跨 realm → 重复组', () => {
+  it('同一 canonical hash 挂多个 user → 重复组', () => {
     const rows = [
       legacyRow({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', raw: 'A@X.com' }),
       legacyRow({
         id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         user_id: USER_APP,
-        realm: 'app',
         raw: 'a@x.com',
       }),
       legacyRow({
@@ -266,7 +260,7 @@ describe('analyzeLoginIdentities：legacy 原文 / 已 canonical / password 行'
     const report = analyzeLoginIdentities(toRawRows(rows), KEYS)
 
     expect(report.duplicates).toHaveLength(1)
-    expect(report.duplicates[0]).toMatchObject({ type: 'emailAddress', crossRealm: true })
+    expect(report.duplicates[0]).toMatchObject({ type: 'emailAddress' })
     expect(report.duplicates[0]?.entries.map((entry) => entry.userId)).toEqual([
       USER_ADMIN,
       USER_APP,
@@ -280,7 +274,7 @@ describe('analyzeLoginIdentities：legacy 原文 / 已 canonical / password 行'
     expect(reportText).not.toContain('a@x.com')
   })
 
-  it('报告只含 userId / realm / hash 摘要，不含明文或 maskedValue', () => {
+  it('报告只含 userId / hash 摘要，不含明文或 maskedValue', () => {
     const rows = [
       legacyRow({ raw: 'A@X.com' }),
       legacyRow({
@@ -346,7 +340,6 @@ describe('applyLoginIdentityMigration：canonical 落库与 abort 语义', () =>
       legacyRow({
         id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         user_id: USER_APP,
-        realm: 'app',
         raw: 'a@x.com',
       }),
     ])
@@ -480,7 +473,6 @@ describe('readLoginIdentityRows', () => {
     expect(rows[0]).toMatchObject({
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       userId: USER_ADMIN,
-      realm: 'admin',
       type: 'emailAddress',
     })
     expect(client.calls[0]).toContain("purpose = 'login'")

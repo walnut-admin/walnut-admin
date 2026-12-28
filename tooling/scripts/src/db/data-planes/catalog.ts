@@ -51,7 +51,8 @@ export const TABLE_CATALOG: Readonly<Record<string, TableSpec>> = {
     classification: 'reference',
     note: '菜单 / 权限点（自引用 pid）',
     demoToProd: 'upsert',
-    naturalKeys: [nk('realm', 'name')],
+    // 与最终唯一索引对齐：name / permission 各自全局唯一（null 值不参与比较）
+    naturalKeys: [nk('name'), nk('permission')],
   },
 
   // ── 共享：参考/演示 + 运行态扩展 ──
@@ -60,7 +61,7 @@ export const TABLE_CATALOG: Readonly<Record<string, TableSpec>> = {
     note: 'Demo 角色 upsert；Prod 自定义角色只 insert 到 Demo（不覆盖模板）',
     demoToProd: 'upsert',
     prodToDemo: 'insert',
-    naturalKeys: [nk('realm', 'role_name')],
+    naturalKeys: [nk('role_name')],
   },
   sys_role_menu: {
     classification: 'shared',

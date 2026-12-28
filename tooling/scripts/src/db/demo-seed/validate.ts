@@ -87,8 +87,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 const DEVICE_ID_RE = /^d1_[0-9a-f]{32}$/
 const VISITOR_ID_RE = /^[0-9a-f]{32}$/
-const APP_DIGEST_RE = /^len=\d+,sha256:[0-9a-f]{12}$/
-const APP_OTP_RE = /^app-otp:(email|phone):[0-9a-f]{12}$/
+const AUTH_DIGEST_RE = /^len=\d+,sha256:[0-9a-f]{12}$/
+const AUTH_OTP_RE = /^otp:(email|sms):[0-9a-f]{12}$/
+const AUTH_OPAQUE_REF_RE = /^(qr|device):[a-z0-9_:-]+$/
+const WECHAT_IDENTIFIER = 'wechat-miniapp'
 const DOC_IP_RE = /^(203\.0\.113|198\.51\.100|192\.0\.2)\.(?:[1-9]\d?|1\d\d|2[0-4]\d|25[0-5])$/
 
 const AUTH_TYPES = new Set([
@@ -150,6 +152,26 @@ const COLOR_MODES = new Set([
 const CVD_MODES = new Set(['default', 'protanopia', 'deuteranopia', 'tritanopia', 'achromatopsia'])
 const FONT_SIZES = new Set([10, 12, 14, 16, 20])
 const LAYOUT_MODES = new Set(['left-menu', 'top-menu'])
+
+/** 登录日志 identifier 的统一脱敏口径（不因账号类别回退明文） */
+function maskedIdentifierShapeOk(type: string, identifier: string): boolean {
+  switch (type) {
+    case 'wechat':
+      return identifier === WECHAT_IDENTIFIER
+    case 'emailAddress':
+      return /^otp:email:[0-9a-f]{12}$/.test(identifier)
+    case 'phoneNumber':
+      return /^otp:sms:[0-9a-f]{12}$/.test(identifier)
+    case 'otp':
+      return AUTH_OTP_RE.test(identifier)
+    case 'qrcode':
+      return identifier.startsWith('qr:') && AUTH_OPAQUE_REF_RE.test(identifier)
+    case 'device':
+      return identifier.startsWith('device:') && AUTH_OPAQUE_REF_RE.test(identifier)
+    default:
+      return AUTH_DIGEST_RE.test(identifier)
+  }
+}
 
 function isObj(value: unknown): value is Row {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -384,7 +406,7 @@ export function validateDataset(
   uniqueNatural('sys_device', ['device_id'])
   uniqueNatural('sys_user_device', ['user_id', 'device_id'])
   uniqueNatural('sys_user_preference', ['user_id'])
-  uniqueNatural('sys_role', ['realm', 'role_name'])
+  uniqueNatural('sys_role', ['role_name'])
   uniqueNatural('app_demo', ['demo_string'])
   uniqueNatural('app_demo', ['demo_phone_number'])
   uniqueNatural('app_monitor_user', ['visitor_id'])
@@ -490,11 +512,20 @@ export function validateDataset(
   for (const role of tables.sys_role ?? []) {
     const id = String(role.id)
     demoRoleIds.add(id)
-    if (role.realm !== 'admin') fail(`demo 角色 ${String(role.role_name)} 必须 realm=admin`)
-    if (!demoRoleKeys.includes(String(role.role_name)))
+    const roleSeed = ROLE_SEEDS.find((item) => item.roleName === String(role.role_name))
+    if (!demoRoleKeys.includes(String(role.role_name)) || roleSeed === undefined)
       fail(`sys_role 出现未登记的 demo 角色 ${String(role.role_name)}`)
     if (![1, 2, 3, 4, 5, 6].includes(Number(role.data_scope)))
       fail(`sys_role ${String(role.role_name)}: data_scope 越界`)
+    if (
+      roleSeed !== undefined &&
+      (role.is_super !== roleSeed.isSuper ||
+        role.is_read_only !== roleSeed.isReadOnly ||
+        role.require_mfa !== roleSeed.requireMfa ||
+        role.is_protected !== roleSeed.isProtected)
+    ) {
+      fail(`sys_role ${String(role.role_name)}: 角色属性与 ROLE_SEEDS 不一致`)
+    }
     if (isoMs(role.created_at) === null || isoMs(role.updated_at) === null)
       fail(`sys_role ${String(role.role_name)}: 时间非法`)
   }
@@ -588,8 +619,8 @@ export function validateDataset(
   if ((tables.sys_user ?? []).length !== PEOPLE.length)
     fail(`sys_user 期望 ${PEOPLE.length} 行，实际 ${(tables.sys_user ?? []).length}`)
 
-  let adminUsers = 0
-  let appUsers = 0
+  let orgUsers = 0
+  let otherUsers = 0
   for (const person of PEOPLE) {
     const row = [...users.values()].find((u) => u.user_name === person.userName)
     if (row === undefined) {
@@ -597,14 +628,13 @@ export function validateDataset(
       continue
     }
     const id = String(row.id)
-    if (row.realm !== person.realm) fail(`sys_user ${person.userName}: realm 不一致`)
-    if (person.realm === 'admin') {
-      adminUsers += 1
+    if (person.dept !== null) {
+      orgUsers += 1
       if (row.dept_id === null || !depts.has(String(row.dept_id)))
         fail(`sys_user ${person.userName}: 缺少合法 dept_id`)
       if (row.status !== person.status) fail(`sys_user ${person.userName}: status 与目录定义不一致`)
       const emp = [...employees.values()].find((e) => e.user_id === id)
-      if (emp === undefined) fail(`admin 用户 ${person.userName} 缺 sys_employee 行`)
+      if (emp === undefined) fail(`组织成员 ${person.userName} 缺 sys_employee 行`)
       else if (emp.dept_id !== row.dept_id)
         fail(`sys_employee ${String(emp.employee_no)}: dept_id 与用户部门不一致`)
       if (!postCodes.has(String((emp ?? {}).post_id ?? '')) && Object.keys(posts).length > 0) {
@@ -613,12 +643,12 @@ export function validateDataset(
         if (empPost === undefined) fail(`sys_employee ${String(emp?.employee_no)}: post_id 悬空`)
       }
     } else {
-      appUsers += 1
-      if (row.dept_id !== null) fail(`app 用户 ${person.userName}: dept_id 应为 null`)
+      otherUsers += 1
+      if (row.dept_id !== null) fail(`无部门演示账号 ${person.userName}: dept_id 应为 null`)
       if ([...employees.values()].some((e) => e.user_id === id))
-        fail(`app 用户 ${person.userName}: 不应有职工行`)
+        fail(`无部门演示账号 ${person.userName}: 不应有职工行`)
       if (!/^demo\.app\./.test(String(row.user_name)))
-        fail(`app 用户 ${person.userName}: user_name 应以 demo.app. 开头`)
+        fail(`无部门演示账号 ${person.userName}: user_name 应以 demo.app. 开头`)
     }
     if (!/^demo\./.test(String(row.user_name)))
       fail(`sys_user ${String(row.user_name)}: user_name 应以 demo. 开头`)
@@ -642,7 +672,7 @@ export function validateDataset(
       fail(`sys_user ${person.userName}: current_role_id 不在其角色集合内`)
     }
     if (
-      person.realm === 'admin' &&
+      person.dept !== null &&
       ![...assigned].some(
         (rid) =>
           demoRoleIds.has(rid) ||
@@ -651,10 +681,10 @@ export function validateDataset(
           rid === BUILTIN_ROLE_IDS.visitor,
       )
     ) {
-      fail(`sys_user ${person.userName}: admin 用户的角色不在允许集合`)
+      fail(`sys_user ${person.userName}: 组织成员的角色不在允许集合`)
     }
-    if (person.realm === 'app' && !assigned.has(BUILTIN_ROLE_IDS['app-user'])) {
-      fail(`app 用户 ${person.userName}: 必须绑定 app-user 内置角色`)
+    if (person.dept === null && !assigned.has(BUILTIN_ROLE_IDS['app-user'])) {
+      fail(`无部门演示账号 ${person.userName}: 必须绑定 app-user 内置角色`)
     }
     if (person.roleMode === 'combinable' && assigned.size < 2) {
       fail(`combinable 用户 ${person.userName}: 角色数应 ≥ 2`)
@@ -663,8 +693,8 @@ export function validateDataset(
     if (person.key === 'fang.yian' && row.status !== true)
       fail('方以安应为 active 状态（仅试用期）')
   }
-  if (adminUsers !== 19 || appUsers !== 2)
-    fail(`人员分布期望 19 admin + 2 app，实际 ${adminUsers} + ${appUsers}`)
+  if (orgUsers !== 19 || otherUsers !== 2)
+    fail(`人员分布期望 19 组织成员 + 2 无部门演示账号，实际 ${orgUsers} + ${otherUsers}`)
   const employeeRows = tables.sys_employee ?? []
   if (employeeRows.length !== 19) fail(`sys_employee 期望 19 行，实际 ${employeeRows.length}`)
   const employeeStatuses = new Set(employeeRows.map((e) => String(e.status)))
@@ -901,7 +931,6 @@ export function validateDataset(
   const authDays = new Set<string>()
   const authTypes = new Set<string>()
   const authClients = new Set<string>()
-  const authRealms = new Set<string>()
   const authMsgs = new Set<string>()
   let authSuccess = 0
   let authFailure = 0
@@ -909,13 +938,6 @@ export function validateDataset(
   let authNight = 0
   let authBusiness = 0
   let authOld = 0
-  const authClientRealm: Record<string, string> = {
-    'admin-web': 'admin',
-    'admin-desktop': 'admin',
-    'admin-mobile': 'admin',
-    miniapp: 'app',
-    'mobile-app': 'app',
-  }
   for (const [index, row] of authRows.entries()) {
     const at = isoMs(row.authenticated_at)
     if (at === null) {
@@ -935,15 +957,10 @@ export function validateDataset(
     if (at < anchorMs! - 30 * 86_400_000) authOld += 1
     const type = String(row.type)
     const clientType = String(row.client_type)
-    const realm = String(row.realm)
     if (!AUTH_TYPES.has(type)) fail(`sys_log_auth: type 非法 ${type}`)
     if (!AUTH_CLIENT_TYPES.has(clientType)) fail(`sys_log_auth: client_type 非法 ${clientType}`)
-    if (!['admin', 'app'].includes(realm)) fail(`sys_log_auth: realm 非法 ${realm}`)
-    if (authClientRealm[clientType] !== realm)
-      fail(`sys_log_auth: client_type=${clientType} 与 realm=${realm} 不匹配`)
     authTypes.add(type)
     authClients.add(clientType)
-    authRealms.add(realm)
     authMsgs.add(String(row.msg))
     const success = row.success === true
     if (typeof row.success !== 'boolean') fail('sys_log_auth: success 必须布尔')
@@ -963,8 +980,6 @@ export function validateDataset(
       if (user === undefined) fail(`sys_log_auth 第 ${index} 行: user_id 悬空 ${userId}`)
       else {
         if (user.user_name !== userName) fail(`sys_log_auth 第 ${index} 行: user_name 与用户不一致`)
-        if (user.realm !== realm)
-          fail(`sys_log_auth 第 ${index} 行: 用户 realm 与日志 realm 不一致`)
         authUserIds.add(userId)
       }
     }
@@ -988,27 +1003,10 @@ export function validateDataset(
     if (ip === null || !DOC_IP_RE.test(ip))
       fail(`sys_log_auth 第 ${index} 行: ip 不在文档地址段 ${String(row.ip)}`)
     const identifier = String(row.identifier)
-    if (realm === 'app') {
-      if (
-        !APP_DIGEST_RE.test(identifier) &&
-        !APP_OTP_RE.test(identifier) &&
-        !/^app-otp:[0-9a-f]+$/.test(identifier)
-      ) {
-        fail(
-          `sys_log_auth 第 ${index} 行: app realm identifier 必须是摘要/OTP 摘要形态：${identifier}`,
-        )
-      }
-    } else {
-      const allowed =
-        /^demo\.[a-z.]+$/.test(identifier) ||
-        /^[a-z0-9.]+@demo\.example\.com$/.test(identifier) ||
-        /^1380000\d{4}$/.test(identifier) ||
-        /^qr:[a-z0-9_:-]+$/.test(identifier) ||
-        /^(bailu|gunian)-demo$/.test(identifier) ||
-        identifier.startsWith('otp:')
-      if (!allowed)
-        fail(`sys_log_auth 第 ${index} 行: admin realm identifier 形态异常 ${identifier}`)
-    }
+    if (!maskedIdentifierShapeOk(type, identifier))
+      fail(
+        `sys_log_auth 第 ${index} 行: identifier 未按统一口径脱敏（type=${type}）：${identifier}`,
+      )
     if (row.location === null || row.os === null || row.browser === null)
       fail(`sys_log_auth 第 ${index} 行: location/os/browser 不应为 null`)
   }
@@ -1021,8 +1019,6 @@ export function validateDataset(
   for (const client of ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app']) {
     if (!authClients.has(client)) fail(`sys_log_auth 缺客户端类型 ${client}`)
   }
-  if (!authRealms.has('admin') || !authRealms.has('app'))
-    fail('sys_log_auth 应覆盖 admin/app 两个 realm')
   if (authTypes.size < 8) fail(`sys_log_auth type 覆盖不足：${authTypes.size}`)
   for (const required of [
     'opaque',
@@ -1302,17 +1298,28 @@ export function validateDataset(
       fail(`app_error 第 ${index} 行: headers.cookie 应为 [FILTERED]`)
     if (String(headers['x-sign']) !== '[FILTERED]')
       fail(`app_error 第 ${index} 行: headers.x-sign 应为 [FILTERED]`)
-    const body = (row.payload as Row).body as Row | undefined
-    if (body !== undefined && typeof body === 'object' && body !== null) {
-      for (const [key, value] of Object.entries(body)) {
+    const payload = row.payload as Row
+    const visitPayload = (value: unknown, section: string): void => {
+      if (value === null || typeof value !== 'object') return
+      if (Array.isArray(value)) {
+        value.forEach((item) => visitPayload(item, section))
+        return
+      }
+      for (const [key, item] of Object.entries(value as Row)) {
         if (
-          /pass(word)?|secret|token|code|finish/i.test(key) &&
-          value !== '[MASKED]' &&
+          /pass(word)?|secret|token|code|finish|identifier|userName/i.test(key) &&
+          item !== '[MASKED]' &&
           key !== 'verifyCode'
         ) {
-          fail(`app_error 第 ${index} 行: payload.body.${key} 未脱敏（${String(value)}）`)
+          fail(`app_error 第 ${index} 行: payload.${section}.${key} 未脱敏（${String(item)}）`)
+          continue
         }
+        visitPayload(item, section)
       }
+    }
+    for (const section of ['body', 'query', 'params']) {
+      const value = payload[section]
+      if (value !== null && typeof value === 'object') visitPayload(value, section)
     }
   }
   if (errorCodes.size < 6) fail(`app_error 响应码覆盖不足：${errorCodes.size}`)
@@ -1407,8 +1414,8 @@ export function validateDataset(
     }
     if (row.demo_uuid !== null) {
       if (!users.has(String(row.demo_uuid))) fail(`app_demo 第 ${index} 行: demo_uuid 悬空`)
-      if (users.get(String(row.demo_uuid))?.realm !== 'admin')
-        fail(`app_demo 第 ${index} 行: demo_uuid 应引用 admin 域演示用户`)
+      if (users.get(String(row.demo_uuid))?.dept_id === null)
+        fail(`app_demo 第 ${index} 行: demo_uuid 应引用具备部门归属的演示用户`)
     }
     if (
       !isStringArray(row.demo_uuid_array) ||

@@ -73,10 +73,13 @@ const COLUMNS = {
     'description',
     'sort_order',
     'status',
+    'data_scope',
+    'is_super',
+    'is_read_only',
+    'require_mfa',
+    'is_protected',
     'created_at',
     'updated_at',
-    'data_scope',
-    'realm',
   ],
   sys_user: [
     'id',
@@ -90,10 +93,9 @@ const COLUMNS = {
     'role_mode',
     'current_role_id',
     'mfa_setup',
+    'dept_id',
     'created_at',
     'updated_at',
-    'dept_id',
-    'realm',
   ],
   sys_employee: [
     'id',
@@ -183,10 +185,13 @@ export function buildOrg(anchor: Date): OrgBuildResult {
       description: role.description,
       sort_order: role.sortOrder,
       status: true,
+      data_scope: role.dataScope,
+      is_super: role.isSuper,
+      is_read_only: role.isReadOnly,
+      require_mfa: role.requireMfa,
+      is_protected: role.isProtected,
       created_at: iso(created),
       updated_at: iso(updated),
-      data_scope: role.dataScope,
-      realm: 'admin',
     }
   })
 
@@ -195,14 +200,14 @@ export function buildOrg(anchor: Date): OrgBuildResult {
     const created =
       person.key === 'fang.yian'
         ? atLocal(anchor, 24, '09:30')
-        : person.realm === 'app'
+        : person.dept === null
           ? cnDateTime(`${person.createdDate ?? '2025-01-01'} 10:00`)
           : cnDateTime(`${person.entryDate ?? '2020-01-01'} 09:30`)
     let updated: Date
     if (person.key === 'wen.shuyan') updated = atLocal(anchor, 2, '09:32')
     else if (person.key === 'fang.yian') updated = atLocal(anchor, 1, '18:00')
     else if (person.key === 'gu.chengan') updated = atLocal(anchor, 0, '21:45')
-    else if (person.realm === 'app') {
+    else if (person.dept === null) {
       const idx = PEOPLE.indexOf(person)
       updated = atLocal(anchor, 1 + (idx % 8), `${10 + (idx % 9)}:${pad2((idx * 13) % 60)}`)
     } else {
@@ -211,7 +216,7 @@ export function buildOrg(anchor: Date): OrgBuildResult {
     }
     if (updated.getTime() < created.getTime()) updated = created
     const description =
-      person.realm === 'app'
+      person.dept === null
         ? '演示用户｜小程序 / 移动端｜无登录凭证'
         : `演示人员｜${deptName(person.dept as string)} · ${postName(person.post as string)}｜无登录凭证`
     return {
@@ -226,15 +231,14 @@ export function buildOrg(anchor: Date): OrgBuildResult {
       role_mode: person.roleMode,
       current_role_id: roleIdFor(person.currentRole),
       mfa_setup: false,
+      dept_id: person.dept === null ? null : deptIdFor(person.dept),
       created_at: iso(created),
       updated_at: iso(updated),
-      dept_id: person.dept === null ? null : deptIdFor(person.dept),
-      realm: person.realm,
     }
   })
 
-  // ---- sys_employee（19 个 admin 用户，一一对应；app 用户无职工行）----
-  const sys_employee: Row[] = PEOPLE.filter((person) => person.realm === 'admin').map((person) => {
+  // ---- sys_employee（19 个组织成员，一一对应；无部门演示账号无职工行）----
+  const sys_employee: Row[] = PEOPLE.filter((person) => person.dept !== null).map((person) => {
     const idx = PEOPLE.indexOf(person)
     const isNewHire = person.key === 'fang.yian'
     const entry =

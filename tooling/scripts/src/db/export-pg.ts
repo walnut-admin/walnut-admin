@@ -112,8 +112,7 @@ const REVERSE_MAPPERS: Record<string, ReverseMapper> = {
     roleMode: row.role_mode,
     currentRole: row.current_role_id,
     mfaSetup: row.mfa_setup,
-    // 账号域与部门：混合 realm 库导出再播种时不能塌回 admin / 丢部门归属
-    realm: row.realm,
+    // 部门归属：导出再播种时不能丢
     deptId: row.dept_id,
     ...timestampsOf(row),
   }),
@@ -125,7 +124,10 @@ const REVERSE_MAPPERS: Record<string, ReverseMapper> = {
     menus: junctionRows.filter((j) => j.role_id === row.id).map((j) => j.menu_id),
     status: row.status,
     dataScope: row.data_scope,
-    realm: row.realm,
+    isSuper: row.is_super,
+    isReadOnly: row.is_read_only,
+    requireMfa: row.require_mfa,
+    isProtected: row.is_protected,
     ...timestampsOf(row),
   }),
   sys_menu: (row) => {
@@ -159,7 +161,6 @@ const REVERSE_MAPPERS: Record<string, ReverseMapper> = {
       component: row.component,
       icon: row.icon,
       title: row.title,
-      realm: row.realm,
       meta,
       ...timestampsOf(row),
     }

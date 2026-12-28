@@ -66,7 +66,7 @@ const PATH_EXT = /\.(?:ts|tsx|vue|js|mjs|cjs|json|jsonc|yaml|yml|toml|sh|hcl|css
  * 所以这份清单的**长度本身就是「扫描面有没有失控」的体温计** —— 不写条数，看清单。
  */
 export const ALLOWED_MISSING_PATHS: Record<string, string> = {
-  // 已从本清单删除（落地/到期）：data-scope 批 5、App realm 登录 B2/B3/B4、@walnut/http（ADR 0041）；
+  // 已从本清单删除（落地/到期）：data-scope 批 5、App 登录 B2/B3/B4、@walnut/http（ADR 0041）；
   // 小程序迁移的 Taro 壳见 MIGRATION-DECISIONS / dependency-security 计划
   'apps/miniapp/config/': '已删除（Batch 1：配置迁到 weapp-vite.config.ts）',
   'apps/miniapp/config/index.ts': '已删除（Batch 1：配置迁到 weapp-vite.config.ts）',

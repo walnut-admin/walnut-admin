@@ -51,7 +51,6 @@ CREATE TABLE sys_user (
   id uuid PRIMARY KEY,
   user_name text,
   status boolean NOT NULL DEFAULT true,
-  realm varchar(16) NOT NULL DEFAULT 'admin',
   role_mode varchar(16) NOT NULL DEFAULT 'switchable',
   current_role_id uuid
 );
@@ -60,7 +59,10 @@ CREATE TABLE sys_role (
   id uuid PRIMARY KEY,
   role_name text,
   status boolean NOT NULL DEFAULT true,
-  realm varchar(16) NOT NULL DEFAULT 'admin'
+  is_super boolean NOT NULL DEFAULT false,
+  is_read_only boolean NOT NULL DEFAULT false,
+  require_mfa boolean NOT NULL DEFAULT true,
+  is_protected boolean NOT NULL DEFAULT false
 );
 
 CREATE TABLE sys_user_role (
@@ -144,16 +146,33 @@ describe.skipIf(!ENABLED)('auth readiness (isolated PG)', () => {
     roleMode = 'switchable',
   ): Promise<void> {
     await db.query(
-      `INSERT INTO sys_user (id, user_name, status, realm, role_mode, current_role_id)
-       VALUES ($1, $2, true, 'admin', $3, $4)`,
+      `INSERT INTO sys_user (id, user_name, status, role_mode, current_role_id)
+       VALUES ($1, $2, true, $3, $4)`,
       [id, userName, roleMode, currentRoleId],
     )
   }
 
-  async function insertRole(id: string, roleName: string): Promise<void> {
+  async function insertRole(
+    id: string,
+    roleName: string,
+    flags: {
+      isSuper?: boolean
+      isReadOnly?: boolean
+      requireMfa?: boolean
+      isProtected?: boolean
+    } = {},
+  ): Promise<void> {
     await db.query(
-      `INSERT INTO sys_role (id, role_name, status, realm) VALUES ($1, $2, true, 'admin')`,
-      [id, roleName],
+      `INSERT INTO sys_role (id, role_name, status, is_super, is_read_only, require_mfa, is_protected)
+       VALUES ($1, $2, true, $3, $4, $5, $6)`,
+      [
+        id,
+        roleName,
+        flags.isSuper ?? false,
+        flags.isReadOnly ?? false,
+        flags.requireMfa ?? true,
+        flags.isProtected ?? false,
+      ],
     )
   }
 
@@ -217,8 +236,8 @@ describe.skipIf(!ENABLED)('auth readiness (isolated PG)', () => {
   }
 
   async function seedBaseRoles(): Promise<void> {
-    await insertRole(SAFE_ROOT_ROLE_ID, 'root')
-    await insertRole(SAFE_DEVELOPER_ROLE_ID, 'developer')
+    await insertRole(SAFE_ROOT_ROLE_ID, 'root', { isSuper: true, isProtected: true })
+    await insertRole(SAFE_DEVELOPER_ROLE_ID, 'developer', { isProtected: true })
     await insertRole(ADMIN_ROLE_ID, 'admin')
   }
 

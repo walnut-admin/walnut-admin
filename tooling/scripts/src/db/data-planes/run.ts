@@ -443,7 +443,7 @@ async function runCheckMigrations(
   out(`  legacy（冻结账本，按内容 hash 认）：${report.legacyCount} 个；新增：${report.newCount} 个`)
   for (const warning of report.warnings) err(`  ⚠ ${warning}`)
   out(
-    '  规则：历史 34 个 migration 冻结只读（不改内容；改名需保持内容 hash）；新增 migration 只做结构、禁止 DML；文件名必须 YYYYMMDD-Name.ts 或 YYYYMMDDHHmmss-Name.ts，类名最后 13 位 = 文件名前缀按 TypeORM 13 位 timestamp 归一。',
+    `  规则：历史 ${report.legacyCount} 个 migration 按冻结账本只读（不改内容；改名需保持内容 hash；Round18 已按最终全局模型一次性重基线）；新增 migration 只做结构、禁止 DML；文件名必须 YYYYMMDD-Name.ts 或 YYYYMMDDHHmmss-Name.ts，类名最后 13 位 = 文件名前缀按 TypeORM 13 位 timestamp 归一。`,
   )
   if (report.violations.length > 0) {
     for (const violation of report.violations)
