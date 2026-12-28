@@ -1,6 +1,5 @@
-import type { RoleModeType, RoleType } from './role'
+import type { RoleType } from './role'
 import { AppPermissions } from './permissions'
-import { Role, RoleMode } from './role'
 
 /**
  * 权限匹配纯函数（跨端唯一实现：server permission.guard 与 admin user-permission 共用）。
@@ -155,27 +154,14 @@ export function matchesWalnutAdminPermissionRequirement(
   )
 }
 
-/** 由角色快照推导 isRoot（与 permission.guard 的 root 短路同口径） */
-export function isWalnutAdminRootActor(
-  roleMode: RoleModeType,
-  roleNames: readonly string[],
-  currentRoleName: string,
-): boolean {
-  if (roleMode === RoleMode.COMBINE) {
-    return roleNames.includes(Role.ROOT)
-  }
-
-  return currentRoleName === Role.ROOT
-}
-
 /**
  * visitor（访客角色）只读权限后缀白名单（产品语义，跨端唯一真源）。
  * visitor = 所有页面可见 + 只读，不能改数据库；菜单行可能同时挂写权限，
  * 因此只能从后缀派生非写动作，不能把整行 permission 原样并入。
  * 口径：`list/read/tree/detail/export/download`、读取类 `getDevice/getSnapshot`、
  * 监控只读指标、ALI STS；不含 `mine/refresh/reset/lock/ban/recover`。
- * 设备隐私反查（`getCurrentUser/getHistoryUsers`）不在白名单；设备敏感只读端点
- * 另由 root/developer/admin 角色策略收口。
+ * 设备隐私反查（`getCurrentUser/getHistoryUsers`）不在白名单；设备管理端点
+ * 由显式权限点 + 数据范围收口（S18 起不再设角色名门）。
  * LINK: apps/docs/src/zh-CN/content/backend/permissions/authorization.md
  */
 export const WalnutAdminConstVisitorReadOnlyPermissionSuffixes: ReadonlySet<string> = new Set([

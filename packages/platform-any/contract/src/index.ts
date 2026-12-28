@@ -22,9 +22,6 @@ export {
 } from './audit'
 
 export {
-  assertCarrierAllowsRealm,
-  assertChannelAllowsRealm,
-  CARRIER_REALM_CEILING,
   carrierSupportsCap,
   carrierSupportsCapability,
   CLIENT_CAPABILITIES,
@@ -33,17 +30,14 @@ export {
   ClientTypeHeader,
   ClientTypeList,
   DefaultClientType,
-  DefaultRealm,
   getCarrierCapabilities,
   getDefaultAllowedLoginChannels,
   isBrowserCapability,
-  isChannelAllowedForRealm,
   isChannelAllowedOnCarrier,
   isNativeCapability,
   isValidAllowedLoginChannels,
   isWalnutAdminClientType,
   isWalnutAdminLoginChannel,
-  isWalnutAdminRealm,
   type IWalnutAdminCarrierCapabilities,
   type IWalnutAdminCarrierCapabilityKey,
   type IWalnutAdminChannelRegistrationPolicy,
@@ -52,28 +46,17 @@ export {
   type IWalnutAdminLoginChannelPolicy,
   type IWalnutAdminQrConfirmDecision,
   type IWalnutAdminQrConfirmReason,
-  type IWalnutAdminQrTargetRealm,
-  type IWalnutAdminRealm,
-  type IWalnutAdminRealmGate,
-  type IWalnutAdminRealmPolicy,
-  type IWalnutAdminRealmPolicyFailureMode,
-  type IWalnutAdminRealmSecurityFloor,
   type IWalnutAdminRefreshTokenTransport,
   type IWalnutAdminRegistrationPolicy,
   type IWalnutAdminRegistrationPolicyDecision,
-  LOGIN_CHANNEL_ALLOWED_REALMS,
+  type IWalnutAdminSignupDefaultRoleKey,
   LOGIN_CHANNEL_POLICY,
   LoginChannel,
-  QR_CONFIRM_MATRIX,
-  Realm,
-  REALM_POLICY,
-  RealmList,
-  RealmPolicyFailureMode,
+  PUBLIC_SIGNUP_DEFAULT_ROLE_KEY,
   REGISTRATION_POLICY,
   resolveAllowedLoginChannelsForClient,
   resolveChannelRegistration,
   resolveQrConfirmation,
-  WalnutAdminRealmNotAllowedError,
 } from './auth-policy'
 
 export { type IWalnutAdminConstAppCacheType, WalnutAdminConstAppCacheType } from './cache'
@@ -86,8 +69,6 @@ export {
   createDefaultClientPolicy,
   DefaultAbsoluteTtlSeconds,
   getClientProfile,
-  getRealmByClientType,
-  getRegistrationRealm,
   isBrowserClientType,
   type IWalnutAdminClientPolicy,
   type IWalnutAdminClientPolicyAdminView,
@@ -96,7 +77,6 @@ export {
   type IWalnutAdminClientPolicyReplaceScope,
   type IWalnutAdminClientPolicySource,
   type IWalnutAdminClientProfile,
-  REALM_SECURITY_FLOOR,
 } from './client'
 
 export {
@@ -230,7 +210,6 @@ export {
 } from './pagination'
 
 export {
-  isWalnutAdminRootActor,
   isWalnutAdminVisitorReadOnlyPermission,
   type IWalnutAdminPermissionGrant,
   type IWalnutAdminPermissionMatchMode,
@@ -298,24 +277,15 @@ export {
 
 export {
   buildResponseSignRawV3,
-  findResponseSignDeviceRule,
-  findResponseSignRule,
-  isResponseSignAnonymousRequired,
-  isResponseSignRequired,
-  isResponseSignSignFreeRequired,
   normalizeResponseSignMethod,
   normalizeResponseSignPath,
   RESPONSE_SIGN_ACCEPT_HEADER_VERSION,
-  RESPONSE_SIGN_ANONYMOUS_WHITELIST,
   RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX,
   RESPONSE_SIGN_HKDF_INFO_PREFIX,
-  RESPONSE_SIGN_SIGN_FREE_WHITELIST,
   RESPONSE_SIGN_V3_RAW_PREFIX,
   RESPONSE_SIGN_V3_VERSION,
-  RESPONSE_SIGN_WHITELIST,
   ResponseHeaders,
   type ResponseSignRawV3Input,
-  type ResponseSignWhitelistRule,
 } from './response-sign'
 
 export { Role, RoleMode, type RoleModeType, type RoleType } from './role'

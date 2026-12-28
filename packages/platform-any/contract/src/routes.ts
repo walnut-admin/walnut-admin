@@ -41,21 +41,20 @@ export const AuthRoutes = {
   OAUTH_GITEE: '/auth/oauth/gitee',
   OPAQUE_ADMIN: '/auth/opaque/admin',
   OPAQUE_USER: '/auth/opaque/user',
-  // 统一 OPAQUE 登录（双 realm / 多载体）：identifier 支持 userName / 已验证邮箱 / 手机号，
+  // 统一 OPAQUE 登录（多载体）：identifier 支持 userName / 已验证邮箱 / 手机号，
   // start 返回 canonical userName；旧 `/auth/opaque/user/login/*` 是 admin-web / desktop 兼容别名。
-  // LINK: apps/docs/src/zh-CN/content/plans/auth-realm-capability-unification-plan.md §4.3
   OPAQUE_LOGIN: '/auth/opaque/login',
   OPAQUE_LOGIN_START: '/auth/opaque/login/start',
   OPAQUE_LOGIN_FINISH: '/auth/opaque/login/finish',
   OPAQUE_LOGIN_CLIENT_ERROR: '/auth/opaque/login/client-error',
-  // 当前登录用户的口令状态（set / usable / resetRequired）；双域自助只读。
+  // 当前登录用户的口令状态（set / usable / resetRequired）；本人自助只读。
   OPAQUE_USER_STATUS: '/auth/opaque/user/status',
   // 方法级命名端点（admin 实际调用点；server 侧方法级保留相对字面量——Nest 方法路径
   // 相对 controller 前缀，绝对常量会改变路由，由 openapi 零 diff 兜底）
   OPAQUE_ADMIN_PASSWORD_UPDATE_START: '/auth/opaque/admin/password/update/start',
   OPAQUE_ADMIN_PASSWORD_UPDATE_FINISH: '/auth/opaque/admin/password/update/finish',
   OPAQUE_ADMIN_PASSWORD_CLEAR: '/auth/opaque/admin/password/clear',
-  // 旧版 admin OPAQUE 登录兼容别名（只服务 admin realm / admin-web / admin-desktop）
+  // 旧版 admin OPAQUE 登录兼容别名（仅 admin-web / admin-desktop）
   OPAQUE_USER_LOGIN_START: '/auth/opaque/user/login/start',
   OPAQUE_USER_LOGIN_FINISH: '/auth/opaque/user/login/finish',
   OPAQUE_USER_LOGIN_CLIENT_ERROR: '/auth/opaque/user/login/client-error',
@@ -74,7 +73,7 @@ export const AuthRoutes = {
   OPAQUE_USER_PASSWORD_FORGET_SEND: '/auth/opaque/user/password/forget/send',
   OPAQUE_USER_PASSWORD_FORGET_START: '/auth/opaque/user/password/forget/start',
   OPAQUE_USER_PASSWORD_FORGET_FINISH: '/auth/opaque/user/password/forget/finish',
-  // 小程序微信登录 / 绑定（app realm）。`/login` 未绑定 openid 时只回 phone_required
+  // 小程序微信登录 / 绑定。`/login` 未绑定 openid 时只回 phone_required
   // + bindTicket；`/phone` 用手机号 quick-verify code 完成查/绑/建。其余端点需 AT。
   WECHAT: '/auth/wechat',
   WECHAT_LOGIN: '/auth/wechat/login',
@@ -106,7 +105,7 @@ export const AuthRoutes = {
   DEVICE_KEY_ROTATE: '/auth/device/key/rotate',
   DEVICE_KEY_REVOKE: '/auth/device/key/revoke',
   DEVICE_KEY_LIST: '/auth/device/key/list',
-  // app realm（miniapp / mobile-app）自助入口（旧能力探测兼容端点；统一能力探测见 CAPABILITIES）。
+  // 原生端（miniapp / mobile-app）自助入口（旧能力探测兼容端点；统一能力探测见 CAPABILITIES）。
   APP: '/auth/app',
   APP_CAPABILITIES: '/auth/app/capabilities',
   // 统一能力探测：载体能力 + 各通道公开可用性 + 注册策略摘要
@@ -150,9 +149,9 @@ export const SystemEndpointRoutes = {
   USER_ME_PROFILE: '/system/user/me/profile',
   USER_ME_SWITCH_ROLE: '/system/user/me/role/switch',
   USER_ME_SWITCH_ROLE_MODE: '/system/user/me/roleMode/switch/{roleMode}',
-  // 端级认证策略单条 / 启停（`{realm}` `{clientType}` 中间参数模板，与 OpenAPI paths 同源）
-  AUTH_POLICY_ITEM: '/system/auth/policy/{realm}/{clientType}',
-  AUTH_POLICY_STATUS: '/system/auth/policy/{realm}/{clientType}/status',
+  // 端级认证策略单条 / 启停（`{clientType}` 参数模板，与 OpenAPI paths 同源）
+  AUTH_POLICY_ITEM: '/system/auth/policy/{clientType}',
+  AUTH_POLICY_STATUS: '/system/auth/policy/{clientType}/status',
   // 当前用户的 MFA 因子总状态（totp / webauthn 两种因子的启用与绑定状态）
   USER_ME_MFA_STATUS: '/system/user/me/mfa-status',
   USER_LOCK: '/system/user/lock',

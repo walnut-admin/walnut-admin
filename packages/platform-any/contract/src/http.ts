@@ -20,16 +20,15 @@ export const RequestHeaders = {
   FINGERPRINT: 'X-Fingerprint',
   SIGN: 'X-Sign',
   /**
-   * 请求签名协议版本头：显式 `2`（v2 回退版）或 `3`（v3 / v3-pre）。
-   * 缺失 / 未知版本、与 `X-Sign` 信封形态不一致（如 `2` + 裸 hex / `v2.` 信封）一律 40112；
-   * v1 已删除，不存在缺省回退。必须进 CORS allowHeader（由 `Object.values(RequestHeaders)` 自动派生）。
+   * 请求签名协议版本头：只接受 `3`（v3 / v3-pre）。缺失 / `2` / 未知版本、与 `X-Sign` 信封形态
+   * 不一致一律 40112；v1 / v2 已删除，不存在回退。必须进 CORS allowHeader（由
+   * `Object.values(RequestHeaders)` 自动派生）。
    */
   SIGN_VERSION: 'X-Sign-Version',
   /**
-   * 响应签 v3 协商头（accept）：`3` = 客户端接受 `X-Response-Sign: v3.<e-epoch>.<hmac>`
-   * （`resp-v3`，raw 额外绑定 method + 归一化业务路径）。缺省 = 旧端，服务端保持 v2 行为；
-   * 只有 accept-v3 且服务端 Policy Center `auth.response-sign.runtime` 允许时才发 v3。
-   * CORS allowHeader 自动派生。
+   * 响应签 v3 accept 头：客户端可信请求恒发 `3`，表示接受 `X-Response-Sign: v3.<e-epoch>.<hmac>`
+   *（`resp-v3`，raw 额外绑定 method + 归一化业务路径）。Round18 起服务端端无关默认覆盖，
+   * 不再读取该头做开关或策略选择（保留客户端恒发以便兼容与诊断）。CORS allowHeader 自动派生。
    */
   RESPONSE_SIGN_VERSION: 'X-Response-Sign-Version',
   /**
