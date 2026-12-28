@@ -95,8 +95,8 @@ apps/server/apps/api/migrations/YYYYMMDD-<Name>.ts
 - **Service**：与 controller 1:1；不写显式返回类型；不写无意义的 try-catch（除翻译外部错误）；不直接
   触达数据层；错误用 i18n key；事务把 `em?: EntityManager` 透传下去，提交后副作用走
   `runAfterCommit`（见 `backend/transactions.md`）。
-- **Controller**：`@Controller(SystemRoutes.XXX)` / `@ApiTags('system/xxx')` / `@RequireRealm(Realm.ADMIN)`
-  等按同域现有 controller 照抄；CRUD 用 `WalnutCrudDecorators({ title, DTO, listResponseDTO })`；
+- **Controller**：`@Controller(SystemRoutes.XXX)` / `@ApiTags('system/xxx')` / `@RequireAccess()`
+  等按同模块现有 controller 照抄；CRUD 用 `WalnutCrudDecorators({ title, DTO, listResponseDTO })`；
   响应 `plainToInstance(XxxResponseDTO, result)`；装饰器顺序见 `backend/dto.md`。
 - **DTO**：`XxxDTOBase` + `Safe` / Response / Create / Update / List；`@Expose` 字段 ⊆ Entity 属性；
   新 `*DTOBase` 必须登记进

@@ -103,7 +103,7 @@ code: string
 - 主键：`@PrimaryColumn({ type: 'uuid', name: 'id', default: () => 'gen_random_uuid()' })`。
   追加型大表（日志 / 审计 / refresh token 等）按该模块既有口径用 `uuidv7()`；不要批量改别的表主键。
 - `WalnutAdminCommonBasicModel` 是 **DTO 基座**（`XxxDTOBase extends ...`），不是 Entity 基类。
-- 新模型：在 `apps/server/libs/db/src/db.const.ts` 的 `WalnutModelName` 按域加 `SYS_` / `APP_` /
+- 新模型：在 `apps/server/libs/db/src/db.const.ts` 的 `WalnutModelName` 按命名空间加 `SYS_` / `APP_` /
   `SHARED_` 前缀键（`basic.repository` 构造函数的 `modelName` 参数消费）；已有模型加字段不动它。
 - 新模型还要按 `be-gen-module` 登记 recoverable（`createWalnutAdminRecoverableRegistrar` provider +
   域 `recoverable.ts` 聚合）；`DTO_ENTITY_CASES` 会断言注册表与实体匹配（`SYS_DELETED` 除外）。
