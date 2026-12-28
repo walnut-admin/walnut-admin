@@ -427,7 +427,7 @@ export const COMMANDS: readonly Command[] = [
     group: '门禁',
     label: '只从 openapi.json 重生成 schema.d.ts',
     why:
-      '不需要引导 AppModule，所以没有数据库也能跑；CI 的无 secret 分支跑的就是它。' +
+      '不需要引导 AppModule，所以没有数据库也能跑；GitHub CI 的 openapi job 无条件跑的就是它。' +
       'diff 用 `git -C ../..` 先导航到仓库根、pathspec 写成根相对：' +
       '原来从 apps/server 直接写 `../../packages/...`，git 一旦把工作区根判成 apps/server' +
       '（worktree 里继承 GIT_DIR 等场景）就会报 pathspec outside repository；' +

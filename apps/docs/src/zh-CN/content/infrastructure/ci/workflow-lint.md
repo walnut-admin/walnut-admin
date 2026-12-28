@@ -16,7 +16,7 @@ owner: monorepo
 
 边界如下：
 
-- **actionlint** 负责 workflow 的 YAML 结构、表达式与上下文可用性、runner / services 等 schema 检查；本仓的 `.github/actionlint.yaml` 只对 `ci.yml` 的 services `command` 键做一条窄豁免。
+- **actionlint** 负责 workflow 的 YAML 结构、表达式与上下文可用性、runner / services 等 schema 检查；本仓不设 actionlint 配置豁免，workflow 按内置 schema 直接校验通过。
 - **`lint:workflows-shell`** 负责把 `.github/workflows` 下每个 `run:` 与 `script:` 字符串抽出来，逐块交给 `bash -n` 只做语法解析，不执行脚本。
 - `lint:workflows-shell` **不**扫 `.github/actions/**` 的 `run`（文件清单只列 `.github/workflows`）；它也不负责测试 workflow 的运行结果。本地其它门禁见 [ci.yml](/content/infrastructure/ci/ci) 与 `ci:local`。
 
@@ -67,7 +67,7 @@ job id 与显示名都是 `actionlint`，`runs-on: ubuntu-latest`，`timeout-min
 
 1. **checkout**：`actions/checkout@v7`，默认浅克隆，足以读取当前被校验的 workflow 与本地 action。
 2. **下载固定版本并校验**：step 名 `Download actionlint (pinned + checksum)`，用 bash 下载官方 release 资产 `actionlint_1.7.12_linux_amd64.tar.gz`（版本写为 `version=1.7.12`，URL 指向 `v1.7.12` tag，curl 带重试）；随后用 `sha256sum -c -` 核对仓内固定的 SHA-256 `8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8`，通过后 `tar -xzf` 解出 `./actionlint` 并跑 `./actionlint --version` 自检。升级时同时改 `version` 与官方 checksums 文件里的摘要。
-3. **运行 actionlint**：`./actionlint -color`。它读取 `.github/workflows/*.yml` 与本地 composite action（workflow 注释口径）。`.github/actionlint.yaml` 只为 `ci.yml` 忽略 `unexpected key "command" for "services" section`：GitHub 已支持 service 的 `command`，而该版本 actionlint 的 schema 还没跟上。该豁免是窄的，不要扩大成全局放宽；actionlint 原生支持该键后可删掉这段。
+3. **运行 actionlint**：`./actionlint -color`。它读取 `.github/workflows/*.yml` 与本地 composite action（workflow 注释口径），按内置 schema 直接校验；仓内没有 actionlint 配置豁免。
 4. **启用 corepack（必须先于 setup-node）**：`corepack enable`。`actions/setup-node@v7` 的 `cache: pnpm` 会在 setup-node 自己的步骤里解析 pnpm，而 setup-node 不安装包管理器；这里先用 runner 预装、自带 corepack 的 Node 执行 `corepack enable`，按根 `package.json` 的 `packageManager` 生成 pnpm shim，下一步 setup-node 才能启用 pnpm store 缓存。其它需要 pnpm 的 workflow 用 `pnpm/action-setup@v6` 做同一件事，也先于 setup-node；不要调换顺序。
 5. **安装 Node**：`actions/setup-node@v7`，固定 Node 24.24.0，`cache: pnpm`。Node 24.24.0 与 `.nvmrc`、`apps/server/Dockerfile` 及所有 workflow 的 setup-node 一致，由 `@walnut/scripts` 的 `node-version-policy.test.ts` 机械锁步。
 6. **shell 块语法**：先 `pnpm install --frozen-lockfile`，再 `pnpm walnut lint:workflows-shell`。安装与检查合在同一个 step：没装依赖时 `yaml` 解析器与命令入口不可用。
@@ -101,30 +101,29 @@ job id 与显示名都是 `actionlint`，`runs-on: ubuntu-latest`，`timeout-min
 - **固定版本与校验和**：actionlint 从固定 release tag `v1.7.12` 下载 linux-amd64 资产，并用仓内固定 SHA-256 通过 `sha256sum -c` 后才解压执行；不下载 `main` 分支安装脚本。升级需同时更新版本、资产 URL 与官方 checksums 摘要；本地包装版本不同以 CI 固定版本为准。
 - **Node 版本锁步**：Node 24.24.0 是 `.nvmrc`、`apps/server/Dockerfile` 与所有 workflow 的唯一版本，由 `node-version-policy.test.ts` 检查；不要只改某一条 workflow。
 - **权限最小化**：只有 `contents: read`，不消费 secrets、不上传产物、不写 PR、不推镜像；即使校验脚本读到 PR 里的 YAML，也没有写权限。
-- **窄豁免**：`.github/actionlint.yaml` 的 ignore 只针对 `ci.yml` 的 service `command` 误报；新增豁免要写清理由与范围，不能用配置关闭整类检查。
+- **不设配置豁免**：`.github/` 下没有 actionlint 配置；workflow 的 schema 问题靠修正 YAML 解决，不能用配置关闭整类检查。确需新增窄豁免时必须写清理由与范围，且不得关闭整类检查。
 - **表达式不是 shell 语法**：`lint:workflows-shell` 的替换只影响 `bash -n` 的语法判断，不放行脚本执行；错误定位仍回到源文件的 step。
 - **两边互补而非重复**：actionlint 查 workflow 表达式 / 上下文 / schema；`bash -n` 查字符串里的 shell 语法。任一缺失都会留下盲区。
 
 ## 失败排查与重跑
 
-| 现象                                                   | 优先排查                                                                                                                                                                                                                                                                                           |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| workflow 不出现 / 列表显示 `Invalid workflow file`     | 若 `workflow-lint.yml` 自身非法就无法运行；看 GitHub 给出的文件与行号。本地装 actionlint 后跑 `./actionlint -color` 或 `pnpm walnut lint:workflows` 复现。                                                                                                                                         |
-| `actionlint` 诊断表达式或上下文错误                    | 按 `file:line:column` 定位；重点看 `if` 里用了不允许的上下文、表达式拼写、runner / services schema。修 workflow，不要靠放宽配置绕过。                                                                                                                                                              |
-| 只剩 `unexpected key "command" for "services" section` | 确认 `.github/actionlint.yaml` 仍存在且路径匹配 `ci.yml`；该条是已知 schema 误报的窄豁免，不要删成全局忽略。                                                                                                                                                                                       |
-| 本地 actionlint 通过、CI 失败                          | CI 固定使用 actionlint 1.7.12；本地版本可能不同，且本地没装 shellcheck 时可能少掉 SC* 检查。装 shellcheck 并尽量用同版 actionlint 复现，以 CI 日志为准。                                                                                                                                           |
-| `Download actionlint (pinned + checksum)` 失败         | 到 `github.com` release 资产的网络问题，或下载资产的摘要与仓内固定 SHA-256 不一致（升级时只改了部分版本 / URL / 摘要）。核对 `version`、资产 URL、官方 checksums 与仓内摘要后重跑。                                                                                                                |
-| `lint:workflows-shell` 失败                            | 错误会给出文件、步骤名与 `run` / `script` 出处及 bash stderr；检查引号嵌套、heredoc 缩进、未闭合的 `if` / `fi`。表达式已被占位符替换，不要把它当作表达式错误。                                                                                                                                     |
-| 本地 `lint:workflows-shell` 退出码 3                   | 本机没找到 bash；安装 Git Bash 或设 `BASH_PATH` 后重跑。退出码 3 是「未验证」，不是通过。                                                                                                                                                                                                          |
-| 本地 `lint:workflows` 退出码 3                         | 本机没装 actionlint；按 `https://github.com/rhysd/actionlint#download` 安装（Windows 可用 scoop，macOS 可用 brew，Linux 用官方 release 资产）后重跑；CI 固定 1.7.12。                                                                                                                              |
-| 改了业务代码 / 纯文档但 workflow-lint 没跑             | 预期行为：`paths` 只覆盖 workflow、校验器调用链与依赖清单；需要按需复验时用 `workflow_dispatch`。                                                                                                                                                                                                  |
-| 改了校验器脚本 / 测试却不触发                          | 先确认改动路径在触发面内（`tooling/scripts/src/ci/lint-workflows.ts`、`check-workflow-shell.ts` 及其测试、`tooling/scripts/src/lib/**`、`src/run/**`、`bin/**`、`tooling/scripts/package.json`）；这些路径都已是 `paths` 的一部分，若仍未触发，用 `workflow_dispatch` 核对分支上的 workflow 版本。 |
-| 需要重跑                                               | Actions 里对失败 job 点 Re-run，或在分支 ref 上使用 `workflow_dispatch`。workflow 内容修改后推新提交会触发新 run；以最新 run 的日志为准。                                                                                                                                                          |
+| 现象                                                  | 优先排查                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| workflow 不出现 / 列表显示 `Invalid workflow file`    | 若 `workflow-lint.yml` 自身非法就无法运行；看 GitHub 给出的文件与行号。本地装 actionlint 后跑 `./actionlint -color` 或 `pnpm walnut lint:workflows` 复现。                                                                                                                                         |
+| `actionlint` 诊断表达式或上下文错误                   | 按 `file:line:column` 定位；重点看 `if` 里用了不允许的上下文、表达式拼写、runner / services schema。修 workflow，不要靠放宽配置绕过。                                                                                                                                                              |
+| workflow 新增 services 键后 actionlint 报 schema 错误 | 本仓 workflow 不声明 services；确认固定版本 actionlint 的内置 schema 是否支持该键，必要时升级 actionlint 版本，不要用配置关闭整类检查。                                                                                                                                                            |
+| 本地 actionlint 通过、CI 失败                         | CI 固定使用 actionlint 1.7.12；本地版本可能不同，且本地没装 shellcheck 时可能少掉 SC* 检查。装 shellcheck 并尽量用同版 actionlint 复现，以 CI 日志为准。                                                                                                                                           |
+| `Download actionlint (pinned + checksum)` 失败        | 到 `github.com` release 资产的网络问题，或下载资产的摘要与仓内固定 SHA-256 不一致（升级时只改了部分版本 / URL / 摘要）。核对 `version`、资产 URL、官方 checksums 与仓内摘要后重跑。                                                                                                                |
+| `lint:workflows-shell` 失败                           | 错误会给出文件、步骤名与 `run` / `script` 出处及 bash stderr；检查引号嵌套、heredoc 缩进、未闭合的 `if` / `fi`。表达式已被占位符替换，不要把它当作表达式错误。                                                                                                                                     |
+| 本地 `lint:workflows-shell` 退出码 3                  | 本机没找到 bash；安装 Git Bash 或设 `BASH_PATH` 后重跑。退出码 3 是「未验证」，不是通过。                                                                                                                                                                                                          |
+| 本地 `lint:workflows` 退出码 3                        | 本机没装 actionlint；按 `https://github.com/rhysd/actionlint#download` 安装（Windows 可用 scoop，macOS 可用 brew，Linux 用官方 release 资产）后重跑；CI 固定 1.7.12。                                                                                                                              |
+| 改了业务代码 / 纯文档但 workflow-lint 没跑            | 预期行为：`paths` 只覆盖 workflow、校验器调用链与依赖清单；需要按需复验时用 `workflow_dispatch`。                                                                                                                                                                                                  |
+| 改了校验器脚本 / 测试却不触发                         | 先确认改动路径在触发面内（`tooling/scripts/src/ci/lint-workflows.ts`、`check-workflow-shell.ts` 及其测试、`tooling/scripts/src/lib/**`、`src/run/**`、`bin/**`、`tooling/scripts/package.json`）；这些路径都已是 `paths` 的一部分，若仍未触发，用 `workflow_dispatch` 核对分支上的 workflow 版本。 |
+| 需要重跑                                              | Actions 里对失败 job 点 Re-run，或在分支 ref 上使用 `workflow_dispatch`。workflow 内容修改后推新提交会触发新 run；以最新 run 的日志为准。                                                                                                                                                          |
 
 ## 证据与源码
 
 - [`.github/workflows/workflow-lint.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/.github/workflows/workflow-lint.yml) — 触发路径、权限、job 步骤、固定 actionlint 版本与 SHA-256。
-- [`.github/actionlint.yaml`](https://github.com/walnut-admin/walnut-admin/blob/main/.github/actionlint.yaml) — 窄豁免配置。
 - [`tooling/scripts/src/ci/lint-workflows.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/lint-workflows.ts) — `lint:workflows` 的探测、透传与四态。
 - [`tooling/scripts/src/ci/check-workflow-shell.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/check-workflow-shell.ts) — shell 块抽取、表达式占位、`bash -n` 与失败定位。
 - [`tooling/scripts/src/ci/__tests__/check-workflow-shell.test.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/__tests__/check-workflow-shell.test.ts) — shell 块抽取与判据用例。

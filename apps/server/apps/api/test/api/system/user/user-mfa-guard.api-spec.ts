@@ -25,12 +25,12 @@ import { createApiApp } from '../../helpers/create-api-app'
  * 本设备 verified 缓存命中：20000：`AUTH:MFA:VERIFIED:<user>:<device>` 键存在
  * 本设备 verified 缓存被删：**40115**：键消失 + body.code
  * **A 设备的 verified 不覆盖 B 设备**：B=**40115** 且 A 同时 20000：两个 deviceId 的键各自独立
- * **visitor 角色跳过**：20000：缓存键**始终不存在**（不是缓存命中的侥幸）
+ * **visitor 角色同样要求 MFA**：角色 require_mfa=true（不再按角色名跳过）→ 未绑定 40114、已绑定无 verified 40115
  * 对照：同用户 switchable+root、mfa_setup=false：**40114**：同一设备、同一端点，只换当前角色
- * 用例顺序有依赖（vitest 按声明序执行）：1–3 在设备 A 上跑 root 用户；4–5 在设备 B 上依次登录 visitor / 切回 root 的同一用户 —— 后者只改 `current_role_id`，把「visitor 是一个角色特例，不是用户/设备特例」钉住。
+ * 用例顺序有依赖（vitest 按声明序执行）：1–3 在设备 A 上跑 root 用户；4–5 在设备 B 上依次登录 visitor / 切回 root 的同一用户 —— 后者只改 `current_role_id`，把「MFA 义务按角色属性判定，不按当前角色名豁免」钉住。
  */
 
-describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP 全链）', () => {
+describe('MFA guard：设备级 verified 缓存 + 角色 require_mfa 属性（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   /** 设备 A（root 用户主设备） */
   let apiA: WalnutApiClient
@@ -275,10 +275,9 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     expect(await probe(apiA)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
   })
 
-  it('visitor 角色跳过 MFA：effective SWITCH + current=visitor，无 verified 缓存（且 mfa_setup=false）仍 20000', async () => {
-    // visitor 豁免只在 **effective SWITCH + current=visitor** 成立（口径）。
-    // 零配置默认是 GLOBAL COMBINE，必须显式把 app.functional.role 配成 SWITCH 才是
-    // 「合法 visitor」；否则会被当作全角色生效（MFA 不得跳过）。
+  it('visitor 角色不跳过 MFA：SWITCH + current=visitor，mfa_setup=false ⇒ 40114；绑定后无 verified ⇒ 40115；种缓存 ⇒ 20000', async () => {
+    // 零配置默认是 GLOBAL COMBINE，显式把 app.functional.role 配成 SWITCH 以钉住
+    // 「按角色属性而非按角色名/当前角色跳过」的口径。
     const restore = await overrideAppSettings(app, {
       'app.functional.role': functionalRoleSetting(
         WalnutAdminConstRoleMode.SWITCH,
@@ -305,15 +304,22 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
         ),
       ).toBe(false)
 
-      expect(await probe(apiB)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
-
-      // 跳过是短路 —— 请求过程不会顺手写 verified 缓存
+      // visitor 的 require_mfa=true 来自角色属性（seed 角色或新建角色的默认值），
+      // 不是角色名特例：未绑定 MFA 一律 40114，且请求过程不会顺手写 verified 缓存。
+      expect(await probe(apiB)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_REQUIRED)
       expect(await cacheMfa().getVerifiedCache(switchFixture!.userId, apiB.deviceId)).toBeNull()
       expect(
         await apiB.hasWalnutCacheKey(
           mfaCacheKey(switchFixture!.userId, apiB.deviceId, tokensB.accessToken),
         ),
       ).toBe(false)
+
+      // 绑定 MFA 后仍需完成本会话验证：无 verified 缓存 ⇒ 40115；种缓存 ⇒ 20000。
+      await switchUserRole(switchFixture!, visitorRoleId, true)
+      tokensB = await loginOn(apiB, switchFixture!)
+      expect(await probe(apiB)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED)
+      await apiB.seedMfaVerifiedCache(switchFixture!.userId)
+      expect(await probe(apiB)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
     } finally {
       // 还原设置并用**同一入口**清用户快照（overrideAppSettings 只改缓存，不触发
       // setting 写路径的 snapshot invalidation）；否则下一条对照用例会读到 SWITCH 快照。
@@ -378,7 +384,7 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     expect(await cacheMfa().getVerifiedCache(switchFixture!.userId, apiB.deviceId)).toBeNull()
   })
 
-  it('边界：设备 A 的 visitor 跳过不影响 A 上 root 用户的 40115 判定（按用户+设备分键）', async () => {
+  it('边界：verified 缓存按用户+设备分键（A 上 root 用户缓存被删 ⇒ 40115，种回 ⇒ 20000）', async () => {
     // 造一个「A 设备上没有 verified 缓存的 root 用户」的最快方式是删掉 A 的键
     await cacheMfa().delVerifiedCache(rootFixture!.userId, apiA.deviceId)
     expect(await probe(apiA)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED)

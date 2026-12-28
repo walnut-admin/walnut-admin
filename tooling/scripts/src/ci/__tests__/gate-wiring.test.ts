@@ -360,10 +360,10 @@ const CI_EXEMPT: Record<string, string> = {
   // 不经过 `pnpm walnut lint:workflows` 这个包装 —— 覆盖是有的，只是入口形态不同。
   workflows: 'CI 侧由 workflow-lint.yml 直接跑 actionlint 二进制，不经过 pnpm 包装脚本',
   // OpenAPI 的**段①（导出 openapi.json）**要引导 AppModule 反射装饰器元数据并连 PG/Redis，
-  // 而这里判的是「CI 有没有引用 `openapi:check`」—— CI 的 openapi job 只在有 `ENV_KEYS`
-  // 时跑全量；无 secret 的分支跑的是**段②**（`openapi:check:schema`，只读 openapi.json、
+  // 而这里判的是「CI 有没有引用 `openapi:check`」—— GitHub CI 的 openapi job 只跑不需要
+  // 数据库 / secret 的**段②**（`openapi:check:schema`，只读 openapi.json、
   openapi:
-    '全量段要 PG/Redis（CI 只在有 ENV_KEYS 时跑）；无 secret 分支跑段② openapi:check:schema，不引用 openapi:check',
+    '全量段要引导 AppModule 并连 PG/Redis，只在本地 prepush 跑；GitHub CI 的 openapi job 只跑段② openapi:check:schema，不引用 openapi:check',
 }
 
 const BATTERY_EXEMPT: Record<string, string> = {

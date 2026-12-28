@@ -759,16 +759,17 @@ describe('OPAQUE v1 边界 / metadata 形态 / 并发幂等（真实 HTTP 全链
       }
 
       // 旧 /auth/opaque/user/login/start 兼容别名只服务 admin-web / admin-desktop；
-      // 其它载体（如 miniapp）在入口声明处受控拒绝（不泄露账号存在性）
+      // 其它载体（如 miniapp）在入口声明处受控拒绝（40122 client_not_allowed，不泄露账号存在性）
       await clearThrottlerState(app)
       const { startLoginRequest } = opaque.client.startLogin({ password: INITIAL_PASSWORD })
       const legacy = await api.anonWithHeaders(
         'POST',
         api.apiPath('/auth/opaque/user/login/start'),
         { userName: user.userName, start: startLoginRequest },
+        { 'x-client-type': 'miniapp' },
       )
       expect(bodyOf(legacy).code).toBe(
-        WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS,
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
       )
     })
 

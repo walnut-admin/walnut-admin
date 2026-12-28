@@ -10,9 +10,9 @@ owner: monorepo
 
 ## 定位与边界
 
-`ci.yml` 是合并前门禁：`push` 到 `main` 与所有 `pull_request` 都触发。它承担静态质量门、受影响包的 lint / 类型 / 测试、文档站死链与文档门禁、miniapp 真实编译 headless runtime、server 与共享包构建、有密钥时的 admin 构建 / 冒烟 / 产物去密、OpenAPI 漂移与契约工具链，以及只在 PR 上出现的非阻塞 E2E affected 提示。
+`ci.yml` 是合并前门禁：`push` 到 `main` 与所有 `pull_request` 都触发。它承担静态质量门、受影响包的 lint / 类型 / 测试、文档站死链与文档门禁、miniapp 真实编译 headless runtime、server 与共享包构建、有密钥时的 admin 构建 / 冒烟 / 产物去密、OpenAPI schema 漂移与契约工具链，以及只在 PR 上出现的非阻塞 E2E affected 提示。所有 job 都不声明 services、不连接 PG / Redis、不跑迁移。
 
-**测试边界**：`ci.yml` 只跑「静态 + 单测 + 构建 + 契约 / 生成物漂移」。需要真实后端、PG / Redis 测试库、独立子进程或真浏览器的集成测试与全链路 E2E **不进 GitHub Actions**，由本地按需运行（见下一节）。`ci.yml` 不包含 DB-backed 的 `auth-api` / `server-e2e` job，仓库中也没有 nightly E2E 工作流。
+**测试边界**：`ci.yml` 只跑「静态 + 单测 + 构建 + 契约 / 生成物漂移」，不触碰数据库。需要真实后端、PG / Redis 测试库、独立子进程或真浏览器的集成测试与全链路 E2E **不进 GitHub Actions**，由本地按需运行（见下一节）。`ci.yml` 不包含 DB-backed 的 `auth-api` / `server-e2e` job，仓库中也没有 nightly E2E 工作流。
 
 它**不负责**容器镜像构建与推送、GitHub Release、部署；这些分别归 [release.yml](/content/infrastructure/ci/release) 与 [deploy.yml](/content/infrastructure/ci/deploy)。镜像分层、staging 与 post-verify 的设计深潜见 [CI/CD 与容器构建](/content/monorepo/ci-cd)。
 
@@ -33,13 +33,13 @@ owner: monorepo
 
 ## 触发、权限与并发
 
-| 项   | 行为                                                                                                                                  |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| 触发 | `push` 到 `main`；任意 `pull_request`。没有 `schedule`、`workflow_dispatch` 或 tag 触发。                                             |
-| 权限 | workflow 顶层 `contents: read`，没有 job 级覆盖；不申请写权限。                                                                       |
-| 并发 | 并发组由 workflow 名与 `github.ref` 拼成，`cancel-in-progress: true`：同一 PR / 分支的新提交会取消在途 run，`main` 的 push 同样如此。 |
-| 超时 | 每个 job 各自声明 `timeout-minutes`（见下表）；没有 workflow 级超时。                                                                 |
-| 密钥 | 唯一显式消费的仓库 Secret 是 `ENV_KEYS`，只在 `build`、`openapi` 中绑定到 job 级 env `DOTENVX_KEYS`。                                 |
+| 项   | 行为                                                                                                                                                                |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 触发 | `push` 到 `main`；任意 `pull_request`。没有 `schedule`、`workflow_dispatch` 或 tag 触发。                                                                           |
+| 权限 | workflow 顶层 `contents: read`，没有 job 级覆盖；不申请写权限。                                                                                                     |
+| 并发 | 并发组由 workflow 名与 `github.ref` 拼成，`cancel-in-progress: true`：同一 PR / 分支的新提交会取消在途 run，`main` 的 push 同样如此。                               |
+| 超时 | 每个 job 各自声明 `timeout-minutes`（见下表）；没有 workflow 级超时。                                                                                               |
+| 密钥 | 唯一显式消费的仓库 Secret 是 `ENV_KEYS`，只在 `build` 中绑定到 job 级 env `DOTENVX_KEYS`；`openapi`、`quality`、`miniapp-runtime` 与 `e2e-affected` 都不读 secret。 |
 
 ## 流程图
 
@@ -48,7 +48,7 @@ flowchart TB
   T["push main 或 pull_request"] --> Q["quality：静态门禁、循环依赖与 affected 检查"]
   T --> M["miniapp-runtime：真实编译与 headless runtime"]
   T --> B["build：server 与共享包构建"]
-  T --> O["openapi：漂移、契约与 worker 冒烟"]
+  T --> O["openapi：schema 漂移、契约与静态 parity（无 DB / 无 secret）"]
   T --> E["e2e-affected：仅 PR、非阻塞提示"]
 
   Q -->|needs 成功| B
@@ -57,9 +57,7 @@ flowchart TB
   B --> B2["有 ENV_KEYS：解密后忽略 admin 构建缓存并冒烟、去密"]
   B --> B3["无 ENV_KEYS：跳过 admin 相关步骤并留 notice"]
 
-  O --> O1["始终：契约 lint、源码 parity、oasdiff 校验、contract:diff"]
-  O --> O2["有 ENV_KEYS：迁移、openapi:check、worker 冒烟"]
-  O --> O3["无 ENV_KEYS：只跑 openapi:check:schema"]
+  O --> O1["始终：openapi:check:schema、契约 lint、源码 parity、oasdiff 校验、contract:diff"]
 ```
 
 ## 全部 job：needs 与条件
@@ -69,7 +67,7 @@ flowchart TB
 | `quality`         | 无        | 总是运行                                              | 静态质量门：安装、affected lint / 类型 / 测试、边界、文档、供应链与仓库卫生 |
 | `miniapp-runtime` | 无        | 总是运行                                              | 构建 miniapp 上游依赖，跑真实 weapp-vite 编译与 headless runtime            |
 | `build`           | `quality` | `quality` 成功；admin 相关步骤另看 `env.DOTENVX_KEYS` | 始终构建 server 与共享包；有密钥时构建 admin 并做冒烟与产物去密             |
-| `openapi`         | 无        | 总是运行；两段校验按 `env.DOTENVX_KEYS` 分支          | OpenAPI 漂移检查、契约工具链、worker 生产构建冒烟                           |
+| `openapi`         | 无        | 总是运行（无 DB / 无 secret / 无 step 条件）          | OpenAPI schema 漂移检查、契约工具链与静态 parity                            |
 | `e2e-affected`    | 无        | 仅 `pull_request`；`continue-on-error: true`          | 把该 PR 的 E2E 受影响计划贴到 job summary，仅作提示                         |
 
 ### quality：静态门禁
@@ -98,15 +96,17 @@ flowchart TB
 
 `--force` 是刻意的：admin 构建不吃 turbo 缓存，避免缓存命中掩盖真实构建才暴露的问题。`smoke:dist` 用真实浏览器打开构建产物，确认 `#app` 的 splash 消失；runner 没有浏览器时脚本明确 SKIP，CI 的 `ubuntu-latest` 自带 Chrome。`lint:dist` 紧跟构建，扫描公开前端产物中的密钥形状与后端 env 机密值，finding 只报键名与文件；缺产物时会显式提示未验证或按前置条件退出 2，不算通过。
 
-### openapi：漂移检查、契约工具链与 worker 冒烟
+### openapi：schema 漂移检查与契约工具链（无数据库 / 无密钥）
 
-不 `needs` 其他 job，自带一次性 PG / Redis service（映射 5432 / 6379，固定测试口令，不是生产凭据）；健康检查通过后才跑步骤。它把「需要完整 AppModule 的导出」与「纯文件变换的 schema 生成」拆成两段，让没有 secret 的 fork PR 仍能跑不需要数据库的那一半。这是 PR CI 里唯一保留 PG / Redis service 的 job：它承载的是生成物漂移与 worker 启动冒烟（不是集成测试套件），实测分钟级且稳定。
+不 `needs` 其他 job，不声明 services，不绑定 `ENV_KEYS`，也没有 step 级 `if` 分支：fork PR 与受信 PR 跑同一套静态检查，全程不连 PG / Redis、不读环境文件、不引导 AppModule。
 
-- **始终执行**：checkout / setup / `pnpm install --frozen-lockfile`；`pnpm exec turbo run build --filter=@walnut/contract --filter=@walnut/utils --filter=@walnut/sign-sdk --filter=@walnut/crypto-sdk`；`contract:lint`（Spectral）、`contract:routes`、`contract:coverage`、`contract:permissions`、`contract:i18n`；`pnpm --filter @walnut/e2e exec vitest run lib/server-consts.test.ts`；抓取 `origin/main` 基线；安装并校验钉版 `oasdiff`（版本、资产名与 sha256 校验和同源）；最后跑 `contract:diff`。
-- **有 `ENV_KEYS` 时**：解密 env；在 `apps/server` 下 `pnpm migration:run`；`pnpm openapi:check`（段①重导出 `openapi.json` + 段②生成 `schema.d.ts`）；`pnpm build` 产出与镜像同源的 server dist；`pnpm walnut ci:local --only=worker-smoke` 验证 worker 真的挂上 cron，且启停前后 `.data/tokensList.json` 逐字节不变。
-- **无 `ENV_KEYS` 时**：只跑 `pnpm openapi:check:schema`（段②，`openapi.json` → `schema.d.ts`）并留 notice；段①、迁移与 worker 冒烟跳过。契约 lint / parity / `contract:diff` 仍照常执行。
+- **准备**：checkout（浅克隆即可，基线由后面的 fetch 步骤单独拉）、pnpm / Node setup、`pnpm install --frozen-lockfile`。
+- **生成物漂移**：在 `apps/server` 下执行 `pnpm openapi:check:schema`（段②，`openapi.json` → `schema.d.ts`）。这是纯文件变换，读仓库里已提交的 `apps/server/openapi.json`，不需要数据库、env 或 secret，也不引导 AppModule。
+- **契约工具链**：`contract:lint`（Spectral）、`contract:routes`、`contract:coverage`、`contract:permissions`、`contract:i18n`；只读源码 / 生成物，不 import server 运行时。
+- **e2e 常量 parity**：`pnpm --filter @walnut/e2e exec vitest run lib/server-consts.test.ts`，源码解析 server-only 常量真源，不需要数据库。
+- **基线对比**：先 `git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main` 拉 main 基线，再安装并校验钉版 `oasdiff`（版本、资产名与 sha256 校验和同源），最后跑 `contract:diff`。
 
-worker 冒烟只经 `tooling/scripts/src/ci/local-ci.ts` 的 `worker-smoke` 步骤，不在 workflow 里内联 bash；`ci-workflow.test.ts` 钉住「先构建 dist、再冒烟」以及构建与冒烟步骤的条件一致。`contract:diff` 的基线优先 `origin/main`，checkout 默认浅克隆取不到，所以先 fetch 一次 main 基线；oasdiff 在 CI（`GITHUB_ACTIONS=true`）缺失或失败按前置条件不满足处理，不跳过。
+OpenAPI 一致性分两段：段②（`openapi:check:schema`，`openapi.json` → `schema.d.ts`）在 CI 无条件运行；段①（重导出 `openapi.json`）必须引导 AppModule，需要本地解密后的 env 与 PG / Redis 在线，只在本地 `pnpm prepush` 的 openapi 段与 `pnpm walnut openapi:check` 里跑。CI 不跑段①、迁移与 worker 冒烟；本地要一并验证时用 `pnpm walnut ci:local`（其中 `migration-run` 与 `worker-smoke` 需要本地 PG / Redis 与解密后的 env）。`contract:diff` 的基线优先 `origin/main`，checkout 默认浅克隆取不到，所以先 fetch 一次 main 基线；oasdiff 在 CI（`GITHUB_ACTIONS=true`）缺失或失败按前置条件不满足处理，不跳过。
 
 ### e2e-affected：仅提示
 
@@ -116,46 +116,46 @@ job 级 `if: github.event_name == 'pull_request'` 且 `continue-on-error: true`�
 
 ## 密钥、fork PR 与不变量
 
-- **secret 先绑 env 再判断**：`build`、`openapi` 都先声明 job 级 `DOTENVX_KEYS`（值来自 `secrets.ENV_KEYS`），step 的 `if` 只读 `env.DOTENVX_KEYS`。workflow 的 job / step `if` 里出现 secrets 上下文会让整个文件被判非法、启动即 0 个 job；具体写法与教训见 [环境管理](/content/monorepo/env-management)。
+- **secret 先绑 env 再判断**：`build` 先声明 job 级 `DOTENVX_KEYS`（值来自 `secrets.ENV_KEYS`），step 的 `if` 只读 `env.DOTENVX_KEYS`。workflow 的 job / step `if` 里出现 secrets 上下文会让整个文件被判非法、启动即 0 个 job；具体写法与教训见 [环境管理](/content/monorepo/env-management)。
 - **env 的作用域**：`DOTENVX_KEYS` 是 job 级 env，对该 job 内的所有步骤可见（含 `pnpm install` 等）；只有解密步骤真正需要它。评审时应把 job 级 env 视为该 job 全步可见的边界，不在此类 job 内运行不可信脚本。
 - **解密即用即删**：composite action 在 shell 内判空、写 `.env.keys`、跑 `pnpm setup-env`、成功后立即 `rm -f .env.keys`；解密失败则该步骤红、后续步骤按默认条件不再执行。
-- **fork PR 的降级是显式 notice，不是假绿灯**：无 `ENV_KEYS` 时，`build` 仍构建 server，但 admin 构建 / 冒烟 / 去密跳过；`openapi` 只跑不需要密钥的 schema 段与契约工具链。受保护 job 的绿色不等于这些检查真的跑过。
+- **fork PR 的降级是显式 notice，不是假绿灯**：无 `ENV_KEYS` 时，`build` 仍构建 server，但 admin 构建 / 冒烟 / 去密跳过并留 notice；`openapi`、`quality`、`miniapp-runtime` 不依赖 secret，照常执行全部检查。受保护 job 的绿色不等于被跳过的 admin 检查真的跑过。
 - **重链路本地跑，CI 不伪造覆盖**：`test:security`、`test:integration`、`test:server:e2e*` 与全链路 E2E 不在 GitHub CI 出现；PR 绿灯只代表静态门禁、单测、构建与契约检查通过，合并前需按改动面在本地补跑对应重链路并留证据（见 [一推一测试](/content/testing/one-push-one-test)）。
 - **只读权限、无产物发布**：workflow 只有 `contents: read`，不推镜像、不建 Release、不上传 artifact；构建产物只在 runner 本地，由后续步骤消费。
 - **缓存的信任边界**：turbo 缓存按 task hash 校验，只存「这条 job 里 turbo 跑过的任务」；docs 构建被 `--cache-dir` 挡在持久化缓存外，`lint:turbo-cache` 守产物 outputs 与哈希覆盖；admin 构建强制忽略缓存。setup-node 的 pnpm cache 只是包存储加速，不是构建产物来源。
-- **测试凭据不是 secret**：`openapi` job 的 PG / Redis 端口、用户、库名与固定口令只服务 runner 内一次性 service container，不能复用于生产或共享环境。
+- **不连数据库**：`ci.yml` 没有 service container、没有迁移、没有 worker 冒烟；需要 PG / Redis 的验证在本地按需运行（见「本地运行的重链路」）。镜像构建与部署链路的数据库连接只发生在受信的 release / deploy 流程里。
 - **供应链边界**：`actions/checkout`、`pnpm/action-setup`、`actions/setup-node`、`actions/cache` 按主版本 tag 引用而非 commit SHA；oasdiff 二进制按固定版本 + SHA256 校验。升级 action 主版本、Node 版本或 oasdiff 版本都属于供应链变更，需要同步文档与测试。
-- **机械守卫**：`ci-workflow.test.ts` 钉住 admin 构建 `--force`、smoke 在 build 之后、构建类步骤与 `LOCAL_CI_STEPS` 同 argv、docs 独立 cache 目录、worker 冒烟先构建且条件一致；`gate-wiring.test.ts` 要求每段 prepush 门禁在 CI 有触发面（显式豁免表除外）。
+- **机械守卫**：`ci-workflow.test.ts` 钉住 admin 构建 `--force`、smoke 在 build 之后、构建类步骤与 `LOCAL_CI_STEPS` 同 argv、docs 独立 cache 目录，以及 `openapi` job 的检查名、无 services、无 secret 分支、无条件跑 schema 段；`gate-wiring.test.ts` 要求每段 prepush 门禁在 CI 有触发面（显式豁免表除外）。
 
 ## 失败排查与重跑
 
-| 现象                                         | 优先排查                                                                                                                                                                                       |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `quality` 失败                               | 看具体失败 step；涉及 affected 时先看 `Resolve affected base` 的输出与 `Affected set sanity check` 的 job summary。                                                                            |
-| 循环依赖失败                                 | 后端看 `madge:check`，前端看 `Circular dependency check (frontend, check-cycles)`（`pnpm walnut lint:cycles`）输出的 SCC；两种检查针对不同图，不能互相替代。                                   |
-| affected 全为空或报基准失效                  | 确认 PR base sha / push `before` 是否可用；空或全零会回退 `HEAD^`，仍为空会告警并按全量执行。                                                                                                  |
-| 本地通过、CI 失败                            | 是否依赖缓存或环境差异；按日志里的同一命令本地复现，必要时跑 `pnpm prepush` 与 `pnpm walnut ci:local` 做全量对齐。                                                                             |
-| `build` 整体 skipped                         | `quality` 未成功或 run 被取消；修好后重新推提交或重跑完整 run。                                                                                                                                |
-| admin 构建 / `smoke:dist` / `lint:dist` 没跑 | 看是否有 `Note skipped admin build`；fork PR 或 `ENV_KEYS` 未配置时这是预期降级，需要在受信环境补验。                                                                                          |
-| `Decrypt environment files` 失败             | Secret 内容、`env-encrypted/` 或 `pnpm setup-env` 解密失败；该 step 红会阻断其后的受保护步骤。                                                                                                 |
-| `openapi` 只跑了 schema 段                   | 看 `Note skipped OpenAPI segment ①`；无密钥时属预期，段①、迁移与 worker 冒烟在受信环境补跑。                                                                                                   |
-| `contract:diff` 失败                         | 读 oasdiff 的 ERR / WARN 明细与相关账本；确认 `origin/main` 基线已 fetch；确认下载的 oasdiff 版本与 sha256 校验通过。                                                                          |
-| worker 冒烟失败                              | 先确认迁移与 `pnpm build` 成功；再看日志里 `cron jobs` 是否至少为 1、`.data/tokensList.json` 是否被改动；本地可跑 `pnpm walnut ci:local --only=worker-smoke`（需 PG / Redis 与解密后的 env）。 |
-| 想跑集成 / 全量 E2E 却发现 CI 里没有该 job   | 预期行为（重链路不在 GitHub Actions 运行）；按上方「本地运行的重链路」在本机跑 `test:security` / `test:integration` / `test:server:e2e*` / `pnpm walnut e2e` 并留证据。                        |
-| `e2e-affected` 红                            | 非阻塞提示；看 job summary 与 `apps/e2e/scripts/affected.ts` 输出，它不代表 E2E 用例结果。                                                                                                     |
-| run 被取消                                   | 同一并发组的更新提交取消了旧 run；改看最新一次 run。                                                                                                                                           |
-| 网络或 runner 瞬时故障                       | 同 SHA 重跑失败 job；有 `needs` 关系时用 Re-run all jobs 更稳妥，避免漏掉被跳过的下游。                                                                                                        |
+| 现象                                         | 优先排查                                                                                                                                                                                                                                        |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `quality` 失败                               | 看具体失败 step；涉及 affected 时先看 `Resolve affected base` 的输出与 `Affected set sanity check` 的 job summary。                                                                                                                             |
+| 循环依赖失败                                 | 后端看 `madge:check`，前端看 `Circular dependency check (frontend, check-cycles)`（`pnpm walnut lint:cycles`）输出的 SCC；两种检查针对不同图，不能互相替代。                                                                                    |
+| affected 全为空或报基准失效                  | 确认 PR base sha / push `before` 是否可用；空或全零会回退 `HEAD^`，仍为空会告警并按全量执行。                                                                                                                                                   |
+| 本地通过、CI 失败                            | 是否依赖缓存或环境差异；按日志里的同一命令本地复现，必要时跑 `pnpm prepush` 与 `pnpm walnut ci:local` 做全量对齐。                                                                                                                              |
+| `build` 整体 skipped                         | `quality` 未成功或 run 被取消；修好后重新推提交或重跑完整 run。                                                                                                                                                                                 |
+| admin 构建 / `smoke:dist` / `lint:dist` 没跑 | 看是否有 `Note skipped admin build`；fork PR 或 `ENV_KEYS` 未配置时这是预期降级，需要在受信环境补验。                                                                                                                                           |
+| `Decrypt environment files` 失败             | Secret 内容、`env-encrypted/` 或 `pnpm setup-env` 解密失败；该 step 红会阻断其后的受保护步骤。                                                                                                                                                  |
+| `OpenAPI schema drift check` 失败            | `apps/server/openapi.json` 与 `packages/generated/api-types/src/schema.d.ts` 漂移；本地跑 `pnpm walnut openapi:check:schema` 重新生成并提交；要重导 `openapi.json`（段①）再跑 `pnpm walnut openapi:check`（需本地 PG / Redis 与解密后的 env）。 |
+| `contract:diff` 失败                         | 读 oasdiff 的 ERR / WARN 明细与相关账本；确认 `origin/main` 基线已 fetch；确认下载的 oasdiff 版本与 sha256 校验通过。                                                                                                                           |
+| 想跑迁移或 worker 冒烟                       | 二者不在 GitHub CI；本地跑 `pnpm walnut ci:local --only=migration-run,worker-smoke`（需本地 PG / Redis 与解密后的 env）；失败时看日志里 `cron jobs` 是否至少为 1、`.data/tokensList.json` 是否被改动。                                          |
+| 想跑集成 / 全量 E2E 却发现 CI 里没有该 job   | 预期行为（重链路不在 GitHub Actions 运行）；按上方「本地运行的重链路」在本机跑 `test:security` / `test:integration` / `test:server:e2e*` / `pnpm walnut e2e` 并留证据。                                                                         |
+| `e2e-affected` 红                            | 非阻塞提示；看 job summary 与 `apps/e2e/scripts/affected.ts` 输出，它不代表 E2E 用例结果。                                                                                                                                                      |
+| run 被取消                                   | 同一并发组的更新提交取消了旧 run；改看最新一次 run。                                                                                                                                                                                            |
+| 网络或 runner 瞬时故障                       | 同 SHA 重跑失败 job；有 `needs` 关系时用 Re-run all jobs 更稳妥，避免漏掉被跳过的下游。                                                                                                                                                         |
 
 ## 证据与源码
 
 - [`.github/workflows/ci.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/.github/workflows/ci.yml) — 触发、权限、并发、job 依赖、步骤与缓存 / 密钥条件。
 - [`.github/actions/decrypt-env/action.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/.github/actions/decrypt-env/action.yml) — 解密 composite action 与 `.env.keys` 清理。
-- [`tooling/scripts/src/ci/local-ci.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/local-ci.ts) — 构建类步骤与 `worker-smoke` 的唯一实现。
+- [`tooling/scripts/src/ci/local-ci.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/local-ci.ts) — 构建类步骤与本地专属 `migration-run` / `worker-smoke` 的唯一实现。
 - [`tooling/scripts/src/ci/check-cycles.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/check-cycles.ts) — 前端运行时循环依赖检查（`lint:cycles`）的实现。
 - [`tooling/scripts/src/ci/__tests__/node-version-policy.test.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/__tests__/node-version-policy.test.ts) — `.nvmrc` / Dockerfile / 所有 workflow setup-node 的 Node 版本锁步断言。
 - [`tooling/scripts/src/lib/commands.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/lib/commands.ts) — `pnpm walnut` 命令表；`gate-wiring.test.ts` 用它对账 workflow 里的入口名。
 - [`tooling/scripts/src/ci/prepush.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/prepush.ts) — 本地 pre-push 门禁表及与 CI 的对应关系。
-- [`tooling/scripts/src/ci/__tests__/ci-workflow.test.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/__tests__/ci-workflow.test.ts) — 钉住构建 `--force`、冒烟顺序、步骤镜像与 docs cache 目录。
+- [`tooling/scripts/src/ci/__tests__/ci-workflow.test.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/__tests__/ci-workflow.test.ts) — 钉住构建 `--force`、冒烟顺序、步骤镜像、docs cache 目录与 CI 无数据库 / 无 secret 的约束。
 - [`tooling/scripts/src/ci/__tests__/gate-wiring.test.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/__tests__/gate-wiring.test.ts) — 检查每段 prepush 门禁在 PR 触发的 workflow 里的触发面、cycles 的 quality 覆盖与豁免理由。
 - [`tooling/scripts/src/ci/audit-gate.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/audit-gate.ts) — `audit:check` 快照闸的集合比较实现。
 - [`tooling/scripts/src/ci/check-dist-secrets.ts`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/scripts/src/ci/check-dist-secrets.ts) — 产物去密规则与不回显值的约束。

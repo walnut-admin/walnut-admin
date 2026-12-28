@@ -3,8 +3,15 @@ import type { WalnutApiClient } from '../helpers/api-client'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { AuthGoogleStrategy, AuthSessionService, AuthSharedService } from '@walnut-server/auth'
-import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
-import { SysUserDeviceSharedService, SysUserIdentitySharedService } from '@walnut-server/identity'
+import {
+  WalnutAdminConstAppDefaultRole,
+  WalnutAdminConstSafeRoleId,
+} from '@walnut-server/const/role'
+import {
+  SysUserDeviceSharedService,
+  SysUserIdentitySharedService,
+  SysUserSharedService,
+} from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient as WalnutApiClientClass } from '../helpers/api-client'
@@ -84,13 +91,13 @@ describe('F 段：Google 同邮箱复用与注册门槛（真实 HTTP + PG）', 
 
   /** 直接种一个普通账号（不含 oauth 绑定） */
   async function createPlainUser(label: string): Promise<string> {
-    const rows: Array<{ id: string }> = await client.pgDataSource.query(
-      `INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id`,
-      [`google-plain-${label}-${seed8}`],
+    const userShared = app.get(SysUserSharedService)
+    const created = await userShared.createForAuthUser(
+      { userName: `google-plain-${label}-${seed8}` },
+      client.pgDataSource.manager,
     )
-    const userId = rows[0]!.id
-    createdUserIds.push(userId)
-    return userId
+    createdUserIds.push(created.id)
+    return created.id
   }
 
   async function countRows(table: string, where: string, params: unknown[]): Promise<number> {
@@ -460,7 +467,7 @@ describe('F 段：Google 同邮箱复用与注册门槛（真实 HTTP + PG）', 
     expect(await countRows('auth_refresh_token', 'user_id = $1', [issued.userId])).toBe(0)
   })
 
-  it('脏 defaultRole=root：全新 Google 账号 40000，建号前拒绝（不产出 root junction）', async () => {
+  it('脏 defaultRole=root：公共 Google 注册不消费 admin defaultRole（建号授 app-user，不产出 root junction）', async () => {
     const safeRoleId = WalnutAdminConstSafeRoleId[0]
     if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
     const email = `google-dirty-role-${seed8}@example.com`
@@ -475,31 +482,28 @@ describe('F 段：Google 同邮箱复用与注册门槛（真实 HTTP + PG）', 
         defaultRole: safeRoleId,
       }),
     })
-    const usersBefore: Array<{ c: number }> = await client.pgDataSource.query(
-      'SELECT count(*)::int AS c FROM sys_user',
-    )
-
     try {
       const res = await googleLogin(email, sub)
-      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+      expectOk(res, 'dirty defaultRole google signup')
+      const data = bodyOf<{ accessToken: string; sessionKey: string }>(res).data
+      const userId = String(decodeJwtPayload(data.accessToken).userId)
+      createdUserIds.push(userId)
 
-      const usersAfter: Array<{ c: number }> = await client.pgDataSource.query(
-        'SELECT count(*)::int AS c FROM sys_user',
+      // 共享入口不消费 admin defaultRole：只授公共注册默认角色 app-user，不产生脏角色 junction
+      const roles: Array<{ role_name: string }> = await client.pgDataSource.query(
+        `SELECT r.role_name FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
+          WHERE ur.user_id = $1`,
+        [userId],
       )
-      expect(usersAfter).toEqual(usersBefore)
+      expect(roles.map((row) => row.role_name)).toEqual([WalnutAdminConstAppDefaultRole.NAME])
 
-      const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(email)
-      const identities: Array<{ c: number }> = await client.pgDataSource.query(
-        'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
-        [identityHash],
-      )
-      expect(identities[0]?.c).toBe(0)
-
-      const bindings: Array<{ c: number }> = await client.pgDataSource.query(
-        'SELECT count(*)::int AS c FROM sys_user_oauth WHERE provider_id = $1',
-        [sub],
-      )
-      expect(bindings[0]?.c).toBe(0)
+      client.setAuth({
+        userId,
+        userName: email,
+        accessToken: data.accessToken,
+        sessionKey: data.sessionKey,
+      })
+      await signOutLoggedIn()
     } finally {
       await restore()
     }

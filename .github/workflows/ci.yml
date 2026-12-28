@@ -20,13 +20,16 @@ permissions:
   contents: read
 
 # ── 测试边界：GitHub PR CI 只跑「静态 + 单测 + 构建 + 契约/生成物漂移」────────────────
-# 需要真实后端 / PG·Redis 测试库 / 子进程 / 真浏览器的集成与 E2E 套件不在 GitHub Actions 跑，
-# 由本地按需执行（这些套件分钟级、依赖一次性 PG/Redis service 与解密 env，且易受数据/环境漂移影响）：
+# 所有 job 都不声明 services、不连接 PG / Redis、不跑迁移；需要真实后端 / PG·Redis 测试库 /
+# 子进程 / 真浏览器的集成与 E2E 套件不在 GitHub Actions 跑，由本地按需执行
+# （这些套件分钟级、依赖一次性 PG/Redis service 与解密 env，且易受数据/环境漂移影响）：
 #   pnpm -C apps/server test:security       # DB-backed 授权矩阵子集
 #   pnpm -C apps/server test:integration    # 全量 API + 集成 spec
 #   pnpm -C apps/server test:server:e2e     # dist 真实进程 e2e（含 :entry / :all / :default-deny / :admin-native）
 #   pnpm walnut e2e                         # 全链路 Playwright E2E（各 profile）
-# 这些命令与专属脚本仍保留在 apps/server/package.json、apps/e2e 与文档站的本地运行手册里。
+#   pnpm walnut ci:local --only=migration-run,worker-smoke  # 迁移 + worker 冒烟（需本地 PG/Redis 与解密 env）
+# 这些命令与专属脚本仍保留在 apps/server/package.json、apps/e2e、tooling/scripts/src/ci/local-ci.ts
+# 与文档站的本地运行手册里。
 
 jobs:
   quality:
@@ -428,59 +431,25 @@ jobs:
         if: env.DOTENVX_KEYS == ''
         run: echo "::notice::未配置 ENV_KEYS secret，跳过 admin 构建（镜像构建由 tag 发布流程负责）"
 
-  # ---------- OpenAPI 一致性（export → generate → git diff，**两段**）----------
-  # 之前只有 pre-push 的 openapi 段守着「路由/装饰器改动没重新 export」；CI 里没有，
-  # 绕过钩子直接推就会把漂移带进 main。这里把它变成独立 job，与 quality / build 并列。
+  # ---------- OpenAPI schema 漂移与契约工具链（纯静态：不连数据库、不读 secret）----------
+  # 这个 job 只做纯静态 / 纯文件变换的检查：不声明 services，不绑定 ENV_KEYS，不解密 env，
+  # 不跑迁移，也不引导 AppModule —— fork PR 与受信 PR 跑的是同一套命令。
   #
-  # 这里跑两段，而不是一整条：
-  #   段①  导出 openapi.json —— 必须引导 AppModule（PG/Redis 在线 + env 解密）
+  # OpenAPI 一致性分两段，这里只跑得动段②：
+  #   段①  导出 openapi.json —— 必须引导 AppModule（PG/Redis 在线 + 解密 env），只在本地
+  #        `pnpm prepush` 的 openapi 段与 `pnpm walnut openapi:check` 里跑
   #   段②  openapi.json → schema.d.ts —— 不引导 AppModule、不碰数据库，pure 文件变换
-  # 拆段的唯一理由是触发面：fork PR 拿不到 secret ENV_KEYS ⇒ 段① 跑不了，
-  # 但段② 没有这个前提，于是「没有 key」的分支改为硬跑段②（下面两步的 if 分别覆盖两侧）。
-  # 别把两步合并回一条 `pnpm openapi:check`：那等于把贡献者路径上的那道闸重新拆掉。
+  # 所以 schema 漂移检查**无条件运行**：不要加 if，也不要合并回 `pnpm openapi:check`
+  # （那会把整条闸变成需要数据库 / secret，贡献者路径上重新缺位）。
   #
-  # openapi:export 会以**完整 AppModule** 引导（连 PG / Redis），但 schema 来自路由与装饰器
-  # 元数据 —— 本地用「空库 + 只建运行时角色」实测可正常写出 212 个 schema，不需要 seed、也不需要
-  # 表数据。唯一的前提是运行时角色 `walnut_app`（DATABASE_PG_APP_USER，NOSUPERUSER NOBYPASSRLS）
-  # 必须存在：它由迁移 `1793360000000-DataScopePhase3Rls` 创建，而 service 容器是全新 cluster。
-  # 因此这里先跑一次迁移（顺带建表，future-proof），不跑 seed。
+  # 注意：job 名 `OpenAPI drift (export + generate)` 是 main 分支保护的必需检查名，也在
+  # tooling/release 的 RELEASE_PR_REQUIRED_CHECKS 里钉着；改名要同步分支保护与发版脚本 / 测试。
+  # 名称里的 export 是历史沿用：导出那一段不在 GitHub CI 跑，只在本地跑；job 本身检查的仍是
+  # openapi.json / schema.d.ts / 契约工具链这些生成物与静态约束。
   openapi:
     name: OpenAPI drift (export + generate)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      # secrets 上下文不能出现在 if 里 → 先绑到 env，再用 env 判断（见文件顶部注释）
-      DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
-    services:
-      # 连接参数对齐 apps/server/env-encrypted/.env.development 解密后的值（127.0.0.1:5432 /
-      # 127.0.0.1:6379、用户名/库名），这里只是 CI 一次性实例，不承载任何真实数据。
-      postgres:
-        image: postgres:19-alpine
-        env:
-          POSTGRES_USER: walnut
-          POSTGRES_PASSWORD: '123456'
-          POSTGRES_DB: walnut_pg
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U walnut -d walnut_pg"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      redis:
-        image: redis:8-alpine
-        # 官方 redis 镜像没有密码 env：用 service container 的 `command`（覆盖镜像 CMD）
-        # 传 --requirepass；密码对齐解密后的 APP_REDIS_PASS（CI 一次性实例，不是生产凭据）。
-        # GitHub 已支持 service 的 `command` / `entrypoint`；若本地或 CI 的
-        # actionlint 版本滞后、报 `unexpected key "command"`，升级 actionlint，别改回无密码。
-        command: redis-server --requirepass 123456
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli -a 123456 ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     steps:
       - uses: actions/checkout@v7
 
@@ -494,70 +463,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # openapi:export 运行时 require("@walnut/contract") 与（U3 起）"@walnut/utils/object-paths"
-      # —— 两个 workspace 包的 dist 不进 git、install 也不生成，必须显式构建
-      # （build job 由 turbo 的 dependsOn ^build 顺带做了，这里单独点名这两个）。
-      - name: Build workspace runtime deps (contract / utils / sign-sdk / crypto-sdk)
-        run: pnpm exec turbo run build --filter=@walnut/contract --filter=@walnut/utils --filter=@walnut/sign-sdk --filter=@walnut/crypto-sdk
-
-      # openapi:export 读 apps/server/env-local/.env.development（ConfigModule 定位），
-      # 与 ci.yml 的 build job 同一条解密通道；fork PR 没有 secrets → 跳过整段。
-      - name: Decrypt environment files
-        if: env.DOTENVX_KEYS != ''
-        uses: ./.github/actions/decrypt-env
-        with:
-          keys: ${{ env.DOTENVX_KEYS }}
-
-      - name: Apply migrations (fresh PG service)
-        if: env.DOTENVX_KEYS != ''
-        working-directory: apps/server
-        run: pnpm migration:run
-
-      # 段②（openapi.json → schema.d.ts）**不需要引导 AppModule、不需要数据库**，
-      # 所以它必须在**没有** ENV_KEYS 的分支里也硬跑：fork PR 拿不到仓库 secret，
-      # 而贡献者恰恰是最容易改到 server DTO（进而需要重生成 schema）的那批人。
-      # 之前这里是「没有 key 就整段跳过」⇒ 那道闸在贡献者路径上缺位。
-      - name: OpenAPI schema drift check (segment ② — no secrets needed)
-        if: env.DOTENVX_KEYS == ''
+      # 段②（openapi.json → schema.d.ts）是纯文件变换：不需要引导 AppModule、不需要数据库、
+      # 不需要任何 env / secret。读的是仓库里已提交的 apps/server/openapi.json。
+      # 下一步的契约工具链与它同源（同一份 openapi.json），都不需要数据库。
+      - name: OpenAPI schema drift check (openapi.json → schema.d.ts)
         working-directory: apps/server
         run: pnpm openapi:check:schema
 
-      # 段① + 段② 全量：段① 要引导完整 AppModule（PG / Redis service 已在本 job 起好）。
-      - name: OpenAPI drift check (segment ① + ②)
-        if: env.DOTENVX_KEYS != ''
-        working-directory: apps/server
-        run: pnpm openapi:check
-
-      # worker 生产面冒烟（batch-3 r2）。为什么必须在这里：worker 的失败是**静默的** ——
-      # cron 没挂上时 api 照常 200、/health/ready 照过，部署脚本与 post-verify 都看不见。
-      #
-      # 这里不再内联 bash。冒烟的**唯一实现**在 tooling/scripts/src/ci/local-ci.ts 的
-      # worker-smoke 步骤里，经入口调用；此前 workflow 里是一段几十行的内联脚本，与那份 TS 实现
-      # 是两套逻辑（轮询上限一处 40s、一处 180s，只有 TS 版带本机 .data 的备份恢复）。
-      # 两条判据都在 TS 版里：日志里出现 `cron jobs: N` 且 N >= 1（`cron jobs: 0` 也判红 ——
-      # 进程起来了但一个 cron 都没挂上，正是要抓的缺陷形态）；worker 启停前后
-      # .data/tokensList.json 逐字节不变（CAP 求值链不在 worker 闭包里）。
-      # ci-workflow.test.ts 把下面两步的命令与步骤表钉在一起。
-      #
-      # 前置只有本 job 满足：PG / Redis service + 已迁移的库（quality / build 都没有 services）。
-      - name: Build server for worker smoke
-        if: env.DOTENVX_KEYS != ''
-        working-directory: apps/server
-        # 用**产出镜像 dist 的同一条命令**（nest build api + verify-build-assets）：断言的是
-        # 「生产构建出的 dist 里 worker 能跑」，而不只是「某次构建曾留下过入口文件」。
-        run: pnpm build
-      - name: Worker smoke (cron registered)
-        if: env.DOTENVX_KEYS != ''
-        run: pnpm walnut ci:local --only=worker-smoke
-
-      # 这条 note 现在只说「哪一半没跑」：段② 已在上面的 `DOTENVX_KEYS == ''` 分支里真跑过，
-      # 别再写成「跳过 OpenAPI 一致性校验」—— 那会让 fork PR 的日志读起来像整段都没守。
-      - name: Note skipped OpenAPI segment ①
-        if: env.DOTENVX_KEYS == ''
-        run: echo "::notice::未配置 ENV_KEYS secret，只跑了 OpenAPI 段②（openapi.json → schema.d.ts）；段①（重导出 openapi.json）需要有 PG/Redis 与解密后的 env，fork PR 上跳过"
-
       # ── C11 契约工具链 ──────────────────────────────────────────────────────
-      # 两条都只读 apps/server/openapi.json，不需要 secret ⇒ 不设 if：fork PR 上也真跑。
+      # 两条都只读 apps/server/openapi.json，不需要 secret / 数据库 ⇒ 不设 if：fork PR 上也真跑。
       # 契约 lint 的判据在 tooling/scripts/contract/（规则集 + allowlist）；
       # 命令入口是 `pnpm walnut contract:lint`，与 prepush 段同一条（三表同源）。
       - name: Contract lint (Spectral)
@@ -565,7 +479,7 @@ jobs:
 
       # ── C12 parity 迁移 ─────────────────────────────────────────────────────
       # 四条都只读源码 / 生成物（不 import server 运行时、不需要 secret / 数据库），
-      # fork PR 上也真跑。C12 起它们从 server 的 architecture drift spec 迁到这里，
+      # fork PR 上也真跑。它们从 server 的 architecture drift spec 迁到这里，
       # server vitest 不再跑同一份检查（去重）；prepush 段与命令表同源。
       - name: Contract routes parity
         run: pnpm walnut contract:routes

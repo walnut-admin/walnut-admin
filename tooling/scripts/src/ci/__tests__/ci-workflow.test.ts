@@ -1,16 +1,17 @@
 /**
- * 把 CI workflow 里**必须成立的约束**钉住（它们都来自实测事故，而且都属于「改回去也不报错」的那种）。
+ * 把 CI workflow 里**必须成立的约束**钉住（都来自实测事故，改回去也不报错的那种）。
  *
  * 用测试而不是新门禁：测试本来就跑在 `pnpm test`（prepush 与 CI 都跑）里 ⇒ 零额外接线，
  * 而这里守的都是「某个 workflow 文件里的一行字」⇒ 测试是最省的正确工具。
  *
  * ## 构建类步骤只有一份逻辑
- *
- * 构建类步骤的逻辑住在 `ci/local-ci.ts` 的 `LOCAL_CI_STEPS` 里。`ci.yml` 的 build / openapi job
+ * `ci/local-ci.ts` 的 `LOCAL_CI_STEPS` 是构建类步骤的唯一逻辑源：`ci.yml` 的 build job
+ * 镜像同一条命令；本地专属的迁移 / worker 冒烟只住在步骤表里，GitHub CI 不碰数据库。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { parse as parseYaml } from 'yaml'
 import { resolveCommandArgv } from '../../lib/commands.ts'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import { LOCAL_CI_STEPS } from '../local-ci.ts'
@@ -71,9 +72,26 @@ function argvOf(step: Step): readonly string[] {
   return resolveCommandArgv(step.argv)
 }
 
-function runsInServerDir(step: WorkflowStep): boolean {
-  return step.lines.some((line) => /^\s+working-directory: apps\/server\s*$/.test(line))
+interface ParsedWorkflowStep {
+  name?: string
+  run?: string
+  uses?: string
+  if?: string
+  'working-directory'?: string
 }
+
+interface ParsedWorkflowJob {
+  name?: string
+  services?: Record<string, unknown>
+  env?: Record<string, unknown>
+  steps?: ParsedWorkflowStep[]
+}
+
+interface ParsedWorkflow {
+  jobs?: Record<string, ParsedWorkflowJob>
+}
+
+const ciDoc = parseYaml(ci) as ParsedWorkflow
 
 describe('ci.yml —— 构建产物必须由**无缓存**的那次来担保', () => {
   it('build admin 带 `--force`（忽略 turbo 缓存）', () => {
@@ -119,46 +137,71 @@ describe('ci.yml × LOCAL_CI_STEPS —— 构建类步骤只有一份逻辑', ()
     expect(executed.at(-1)).toMatch(/^--cache-dir=/)
   })
 
-  it('有意差异②：迁移在 apps/server 目录下直接跑包脚本（与步骤表的 -C apps/server 等价）', () => {
-    const step = stepNamed('Apply migrations (fresh PG service)')
-    expect(runTokens(step)).toEqual(['migration:run'])
-    expect(runsInServerDir(step)).toBe(true)
-    expect(argvOf(stepInTable('migration-run'))).toEqual(['-C', 'apps/server', 'migration:run'])
-  })
-
-  it('worker 冒烟经入口调步骤表的实现，--only 点名的那一步自带 run（逻辑在 TS 里）', () => {
-    const executed = executedArgv(stepNamed('Worker smoke (cron registered)'))
-    expect(executed).toEqual(['exec', 'walnut-ci-local', '--only=worker-smoke'])
-    const smoke = stepInTable('worker-smoke')
-    expect('run' in smoke, 'worker-smoke 应当是自带 run 的步骤').toBe(true)
-  })
-
-  it('冒烟之前先产出 dist：同条件下在 apps/server 下跑 pnpm build，且排在冒烟之前', () => {
-    const build = stepNamed('Build server for worker smoke')
-    const smoke = stepNamed('Worker smoke (cron registered)')
-    expect(runTokens(build)).toEqual(['build'])
-    expect(runsInServerDir(build)).toBe(true)
-    const condition = (step: WorkflowStep): string | undefined =>
-      step.lines.find((line) => /^\s+if: /.test(line))
-    expect(condition(smoke), '冒烟那一步应当有条件（没有解密的 env 就不该跑）').toBeTruthy()
-    expect(
-      condition(build),
-      '构建与冒烟的条件必须一致，否则会出现「构建没跑、冒烟去读旧产物」',
-    ).toBe(condition(smoke))
-    expect(ci.indexOf('- name: Build server for worker smoke')).toBeLessThan(
-      ci.indexOf('- name: Worker smoke (cron registered)'),
-    )
-  })
-
   it('内联 bash 版不许回潮（它和 TS 实现是两套逻辑）', () => {
-    // 盯的是**实际起 worker、断言日志**的命令，不是文件里出现某个文件名 —— 注释里提到
-    // `.data/tokensList.json` 是在说明判据，不是在实现它。worker 只能经入口那一步起，
-    // 也不许有哪一步自己 grep 日志里的 cron 计数。
+    // worker 冒烟只在本地 `LOCAL_CI_STEPS`（`pnpm walnut ci:local --only=worker-smoke`）里跑，
+    // GitHub CI 不碰数据库、不启动 worker。盯的是**实际起 worker、断言日志**的命令，不是文件里
+    // 出现某个文件名 —— 注释里提到 `.data/tokensList.json` 是在说明判据，不是在实现它。
     expect(ci).not.toContain('node dist/apps/worker/src/main.js')
     expect(ci).not.toMatch(/grep -\S+ .*cron jobs:/)
     // 原来的判据是「全文件不许出现 sha256sum」，它针对的是旧内联实现里
-    // `sha256sum .data/tokensList.json` 的起止校验。（C11）起 openapi job 用
+    // `sha256sum .data/tokensList.json` 的起止校验。openapi job 用
     // `sha256sum --check` 校验下载的 oasdiff 资产 —— 与 worker 冒烟无关，所以把断言收窄到
     expect(ci).not.toMatch(/sha256sum[^\n]*tokensList/)
+  })
+})
+
+describe('ci.yml —— GitHub CI 不触碰数据库（openapi job 是纯静态 / 纯文件变换）', () => {
+  const openapiJob = ciDoc.jobs?.openapi
+  const openapiSteps = openapiJob?.steps ?? []
+  const openapiRuns = openapiSteps.map((step) => step.run ?? '').join('\n')
+
+  it('全 workflow 没有任何 job 声明 services（不启动 PG / Redis）', () => {
+    // 反空转：解析失败时 jobs 为空会让下面的断言假绿
+    expect(Object.keys(ciDoc.jobs ?? {})).toContain('openapi')
+    const jobsWithServices = Object.entries(ciDoc.jobs ?? {})
+      .filter(([, job]) => job.services !== undefined)
+      .map(([id]) => id)
+    expect(jobsWithServices).toEqual([])
+  })
+
+  it('openapi job 保持分支保护必需检查名（改名要同步分支保护与发版脚本）', () => {
+    expect(openapiJob?.name).toBe('OpenAPI drift (export + generate)')
+  })
+
+  it('openapi job 不绑定 ENV_KEYS、不解密 env、不跑迁移 / 导出 / worker 冒烟', () => {
+    expect(openapiJob).toBeDefined()
+    expect(openapiSteps.length).toBeGreaterThan(5)
+    expect(openapiJob?.env).toBeUndefined()
+    expect(openapiRuns).not.toMatch(/\bmigration:run\b/)
+    // 只认完整的 `pnpm openapi:check`（段①），不误伤 `pnpm openapi:check:schema`（段②）
+    expect(openapiRuns).not.toMatch(/\bpnpm openapi:check(?:\s|$)/)
+    expect(openapiRuns).not.toMatch(/ci:local/)
+    expect(openapiRuns).not.toMatch(/worker-smoke|worker smoke/i)
+    expect(openapiRuns).not.toMatch(/turbo run build/)
+    expect(openapiRuns).not.toMatch(/\bpnpm build\b/)
+    for (const step of openapiSteps) {
+      expect(step.uses ?? '').not.toContain('decrypt-env')
+      expect(
+        step.if,
+        `openapi job 的「${step.name}」不应带条件（整条 job 无 secret 分支）`,
+      ).toBeUndefined()
+    }
+  })
+
+  it('schema 漂移检查无条件运行，且保留的静态 / 契约步骤齐全', () => {
+    const schemaStep = openapiSteps.find((step) => step.run?.trim() === 'pnpm openapi:check:schema')
+    expect(schemaStep, 'openapi job 里应当无条件跑 openapi:check:schema').toBeDefined()
+    expect(schemaStep?.['working-directory']).toBe('apps/server')
+    const runs = openapiSteps.map((step) => step.run?.trim() ?? '')
+    for (const command of [
+      'pnpm walnut contract:lint',
+      'pnpm walnut contract:routes',
+      'pnpm walnut contract:coverage',
+      'pnpm walnut contract:permissions',
+      'pnpm walnut contract:i18n',
+      'pnpm --filter @walnut/e2e exec vitest run lib/server-consts.test.ts',
+      'pnpm walnut contract:diff',
+    ])
+      expect(runs, `openapi job 里应当有 ${command}`).toContain(command)
   })
 })

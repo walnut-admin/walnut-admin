@@ -13,6 +13,7 @@ import {
   SysUserIdentitySharedService,
   SysUserSharedService,
 } from '@walnut-server/identity'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import { WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -445,7 +446,8 @@ describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（�
       )
     expect(rows[0]).toMatchObject({
       client_type: 'admin-web',
-      identifier: adminFixture!.userName,
+      // 登录标识（PII）一律摘要后落审计，不落原文
+      identifier: digestLogIdentifier(adminFixture!.userName),
       success: true,
     })
   })

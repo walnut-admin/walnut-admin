@@ -10,13 +10,13 @@ owner: testing
 
 ## 四层，别混在一起
 
-| 层                       | 位置 / 命令                                                     | 测什么                                                                | 依赖              | 频率                         |
-| ------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------- | ---------------------------- |
-| server unit              | `apps/server/**/*.spec.ts`；`pnpm --filter @walnut/server test` | 纯逻辑、service / guard / policy 单测、架构约束                       | 无 DB / Redis     | 每次 push（turbo test）      |
-| 真实 HTTP api-spec       | `apps/server/apps/api/test/api/**/*.api-spec.ts`                | 真实 Nest HTTP 链路：权限、拒绝、校验、成功                           | 隔离 PG + Redis   | 子集进 PR（`test:security`） |
-| DB / Redis 集成 int-spec | `apps/server/apps/api/test/integration/**/*.int-spec.ts`        | 事务、缓存、种子、租户 / 数据权限、策略读取等                         | 隔离 PG + Redis   | 本地全量；缺口见下           |
-| 真实进程 e2e             | `apps/server/apps/api/test/server-e2e/**`；`test:server:e2e*`   | dist 产物起独立 Node 子进程 + 真实 HTTP：启动配置、准入模式、完整链路 | dist + PG + Redis | PR（需 `ENV_KEYS`）          |
-| miniapp 运行时           | `apps/miniapp/test/runtime/*.spec.ts`；`test:runtime`           | 真实 weapp-vite 编译产物 + 真实页面 / 协议 / 握手                     | 仅 Node（无 DB）  | PR（`miniapp-runtime` job）  |
+| 层                       | 位置 / 命令                                                     | 测什么                                                                | 依赖              | 频率                        |
+| ------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------- | --------------------------- |
+| server unit              | `apps/server/**/*.spec.ts`；`pnpm --filter @walnut/server test` | 纯逻辑、service / guard / policy 单测、架构约束                       | 无 DB / Redis     | 每次 push（turbo test）     |
+| 真实 HTTP api-spec       | `apps/server/apps/api/test/api/**/*.api-spec.ts`                | 真实 Nest HTTP 链路：权限、拒绝、校验、成功                           | 隔离 PG + Redis   | 本地按需（不进 GitHub CI）  |
+| DB / Redis 集成 int-spec | `apps/server/apps/api/test/integration/**/*.int-spec.ts`        | 事务、缓存、种子、租户 / 数据权限、策略读取等                         | 隔离 PG + Redis   | 本地全量；缺口见下          |
+| 真实进程 e2e             | `apps/server/apps/api/test/server-e2e/**`；`test:server:e2e*`   | dist 产物起独立 Node 子进程 + 真实 HTTP：启动配置、准入模式、完整链路 | dist + PG + Redis | 本地按需（不进 GitHub CI）  |
+| miniapp 运行时           | `apps/miniapp/test/runtime/*.spec.ts`；`test:runtime`           | 真实 weapp-vite 编译产物 + 真实页面 / 协议 / 握手                     | 仅 Node（无 DB）  | PR（`miniapp-runtime` job） |
 
 ## 测试目录约定（判据 = 被测对象）
 
@@ -252,7 +252,7 @@ teardown 停子进程后按 `*<runId>*` **SCAN + UNLINK** 清理本 run 键、dr
 ## 限制与未纳入
 
 - 不测外部 provider 的真实网络行为；OAuth SSE / 短信等以本地桩或人工验证为准。
-- `test:integration` 全量不在 GitHub CI（PR 与 nightly 都不跑，原 nightly `integration` job 不在 CI 中）；在本地按需运行。本地读数（早期快照，非当前提交）：**165/165 files、1445 passed / 1 skipped**（`TEST_DATA=real` 的 1 条按设计 skip），vitest 约 **18m21s**；隔离库 / Redis 前缀与 teardown 均正常收口。合并前按改动面在本地补跑 `test:security` / `test:integration` / `test:server:e2e*` 并在 PR 说明里附命令与结果（见 [一推一测试](/content/testing/one-push-one-test)）。
+- `test:integration` 全量不在 GitHub CI（PR 与 nightly 都不跑，原 nightly `integration` job 不在 CI 中）；在本地按需运行。本地完整运行：**166/166 files、1420 passed / 1 skipped**（`TEST_DATA=real` 的 1 条按设计 skip），vitest 约 **19m31s**；隔离库 / Redis 前缀与 teardown 均正常收口。合并前按改动面在本地补跑 `test:security` / `test:integration` / `test:server:e2e*` 并在 PR 说明里附命令与结果（见 [一推一测试](/content/testing/one-push-one-test)）。
 - `test:security` 的固定清单仍在 `apps/server/package.json`；清单外置与机械对账是后续工作，新增关键 spec 时必须同步该脚本或在 PR 说明缺口。
 - 覆盖率目标仅作方向性信号，不作为阻塞阈值；测试的价值在断言是否真的能拦住回归。
 
