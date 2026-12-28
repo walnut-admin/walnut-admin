@@ -178,6 +178,7 @@ export class SysLogAuthSharedService {
   }) {
     const { request, authType, identifier, deviceId, success, errI18nMsg } = payload
     const { countTowardsIdentifierLock } = payload
+    const rawUserId = request.user?.userId
 
     // handler 已判定失败（OAuth callback 在 catch 里打标记）：即使 interceptor 按
     // 「handler 正常返回」传 success=true，本条也必须记成 failure。
@@ -227,10 +228,10 @@ export class SysLogAuthSharedService {
       os: request.os,
       browser: request.browser,
 
-      // B8（phase3-plan §4）：user_id 松引用列是 uuid，B7a 起 token 里的 userId 即
-      // PG uuid —— 直传；匿名/登录失败请求为 null（Mongo 时代经
-      // `new Types.ObjectId` 包装，phase2 4.15 定案松引用不再包装）
-      userId: request.user?.userId ?? null,
+      // B8：user_id 松引用列是 uuid；匿名/登录失败为 null。失败占位 payload 可能给空串
+      // （未知账号）——空串不是合法 uuid，直传会让审计写抛错并盖掉原始业务错误
+      // （40103/42901 变 50000），这里统一归一为 null。
+      userId: isNil(rawUserId) || rawUserId === '' ? null : rawUserId,
       userName: !isNil(request.user?.userName) ? request.user.userName : null,
       identifier,
 
