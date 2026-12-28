@@ -277,8 +277,8 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
       ],
     ],
     // 剩下的边界面（F-53）：
-    // 边界② **已修**：原来 fork PR 拿不到 secret `ENV_KEYS` ⇒ CI 的
-    //   openapi job 整段跳过，最需要它的贡献者路径上恰好缺位。现在 check 拆成两段，
+    // 边界②：GitHub CI 的 openapi job 只跑不需要数据库 / secret 的段②（openapi:check:schema）；
+    //   段①（重导出，要引导 AppModule 连 PG/Redis + 解密 env）不在 GitHub CI 跑，触发面就是这里的 pre-push。
     why: '前端类型真源是 server 装饰器反射出的 openapi.json（`@walnut/api-types` 的 schema.d.ts 从它生成）。server DTO 改了而生成物没跟着重导出时，前端类型就在静默说谎，且没有任何编译错误——只有这里重跑「导出+生成+diff」能看见。注意：导出要引导 AppModule，本地需要 `pnpm setup-env` 解密出的 env-local 与 WSL 容器（PG 5432 / Redis 6379）在线，环境不在时这一段必然失败——修好环境再推，不许为此摘闸。',
   },
   {

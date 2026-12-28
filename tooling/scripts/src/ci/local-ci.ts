@@ -1,12 +1,12 @@
 /**
- * `pnpm walnut ci:local` —— 把 CI 的**构建类**步骤复刻成一条能在本机跑的命令。
+ * `pnpm walnut ci:local` —— 把 CI 的**构建类**步骤与本地专属的数据库步骤收成一条能在本机跑的命令。
  *
  * ## 它补的是哪条缝
  *
- * `pnpm prepush`（表在 `ci/prepush.ts`）覆盖 CI `quality` job 的**全部静态门禁**，
- * 但它**一条构建都不跑**：server / admin 的产物、产物冒烟、产物去密、文档死链、迁移、worker 冒烟、
- * actionlint —— 这些散在 `ci.yml` 的 build job 与 openapi job 里，本地**没有任何入口**。
- * 于是「构建类的错」只有推上去才发现。真实的代价记在 `.github/workflows/ci.yml` 的
+ * `pnpm prepush`（表在 `ci/prepush.ts`）覆盖 CI `quality` job 的**静态门禁**，但它**一条构建都不跑**：
+ * server / admin 的产物、产物冒烟、产物去密、文档死链、actionlint —— 这些散在 `ci.yml` 的
+ * quality / build job 里，本地没有统一入口；另两条数据库相关步骤（迁移、worker 冒烟）只在本地表里。
+ * 于是「构建类的错」只有推上去才发现。真实的代价记在 `.github/workflows/ci.yml` 的注释里。
  */
 
 import type { Buffer } from 'node:buffer'
@@ -147,9 +147,8 @@ export const LOCAL_CI_STEPS: readonly LocalCiStep[] = [
     argv: ['migration:run'],
     budgetMs: 10 * MINUTE,
     why:
-      'worker 冒烟要连一个**已迁移**的库（CI 那边是 openapi job 的 service 容器 + 同名命令）。' +
-      '迁移是幂等的，重复跑只会报「No migrations are pending」，所以每次推之前跑一遍是安全的。' +
-      ' // LINK .github/workflows/ci.yml 的「Apply migrations (fresh PG service)」一步',
+      'worker 冒烟要连一个**已迁移**的库。GitHub CI 不跑迁移（不碰数据库），这一步只属于本地 ci:local。' +
+      '迁移是幂等的，重复跑只会报「No migrations are pending」，所以每次推之前跑一遍是安全的。',
   },
   {
     id: 'worker-smoke',
@@ -160,7 +159,8 @@ export const LOCAL_CI_STEPS: readonly LocalCiStep[] = [
       '部署脚本与 post-verify 都看不见。唯一现成的探针是 apps/server/apps/worker/src/main.ts 里那行 ' +
       'cron jobs: N，不用改代码。它同时守住第二条不变量：.data/tokensList.json（CAP token 存储）' +
       '在 worker 启停前后必须**逐字节不变** —— 变了就说明 CAP 求值链回到了 worker 闭包里。' +
-      'CI 的 openapi job 经 `pnpm walnut ci:local --only=worker-smoke` 调的就是这一份（前面还有一步「Build server for worker smoke」先产出 dist）',
+      'GitHub CI 不跑 worker 冒烟（不连数据库 / 不解密 env）；它是本地 ci:local 的步骤，' +
+      '前置的 dist 由上面的 build-server 一步产出。',
   },
   {
     id: 'actionlint',
@@ -222,7 +222,7 @@ export function workerPollTimeoutMs(env: NodeJS.ProcessEnv = process.env): numbe
   return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : WORKER_POLL_TIMEOUT_MS
 }
 
-/** 轮询间隔（毫秒）。固定 sleep 3 是 ci.yml 注释里明令禁止的写法（慢机器上会随机红） */
+/** 轮询间隔（毫秒）。固定 sleep 3 是明令禁止的写法（慢机器上会随机红） */
 export const WORKER_POLL_INTERVAL_MS = 1_000
 
 /** 发 SIGTERM 之后等它自己收尾的上限（Nest 的 enableShutdownHooks 要关 PG / Redis / Bull） */
@@ -412,10 +412,8 @@ function moveDir(from: string, to: string): void {
 }
 
 /**
- * worker 冒烟（**唯一实现**：CI 的 openapi job 经入口调的就是这一份，见 worker-smoke 那一项的 why；跨平台）。
- *
- * 三条判据（顺序就是 CI 里的顺序）：
- * 1. 日志里出现 cron jobs: N 且 **N >= 1** —— cron jobs: 0 必须判红：
+ * worker 冒烟（**唯一实现**：本地 `ci:local` 的 worker-smoke 步骤经入口调的就是这一份，
+ * 见 worker-smoke 那一项的 why；GitHub CI 不跑它；跨平台）。判据见下方内联注释。
  */
 async function workerSmoke(): Promise<void> {
   const serverDir = join(REPO_ROOT, 'apps/server')
