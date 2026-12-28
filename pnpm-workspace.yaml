@@ -611,6 +611,10 @@ catalog:
   # 终端多选界面（`pnpm walnut` 不带参数时的分组勾选）。1.9.0 发布于，
   # 满足 minimumReleaseAge；只用 groupMultiselect / isCancel，取消的文案与退出码由入口自己给。
   '@clack/prompts': 1.9.0
+  # Cloudflare 的 Oxlint 预设（用户批准试用）。0.4.0 的 peer 是 oxlint ^1.94（实装 1.99.0）
+  # 与 tsrs ^7.1.0（实装 7.1.0），均在范围内；不引入 Vite+（peer 可选）。0.4.0 的发布
+  # 已满足 minimumReleaseAge 冷却期。预设依赖 @nkzw/oxlint-config 4.2.1。
+  '@cloudflare/oxlint-config': 0.4.0
   '@codemirror/autocomplete': 6.20.4
   '@codemirror/commands': 6.11.2
   '@codemirror/lang-javascript': 6.2.5
@@ -671,9 +675,9 @@ catalog:
   # （本仓 Node 24.24 / TNB 6.0.3 满足）。只从子路径 import，不进主入口 / 主 IIFE。
   '@noble/curves': 2.5.1
   '@noble/hashes': 2.5.1
-  # 全链路 E2E（apps/e2e）。CLI 与浏览器修订号由这一个版本决定；`playwright` 由它**传递依赖**，
-  # 不单列 catalog —— 单列只会多一个要跟着升的版本号，而它本来就与 @playwright/test 同版。
-  # 1.65.1 发布于 （满足 minimumReleaseAge 24h）。跨 1.60–1.65 的 breaking 面已在
+  # 全链路 E2E（apps/e2e）。CLI 与浏览器修订号由这一个版本决定；`playwright` 原先走传递依赖，
+  # 现因 `@vitest/browser-playwright` 把它作为 peer 直接依赖而单列 catalog（admin 的 Browser Mode），
+  # 两者必须保持同版。1.65.1 发布于 （满足 minimumReleaseAge 24h）。跨 1.60–1.65 的 breaking 面已在
   # 本仓逐条核对：inert 等待 / RFC 6265 cookie / useDefineForClassFields / 空 shard /
   # params 追加 / test.fixme 描述 —— 本仓无 shard、无 page object 继承、cookie 调用不带 URL 匹配。
   '@playwright/test': 1.66.1
@@ -729,6 +733,8 @@ catalog:
   '@vitejs/plugin-legacy': 8.2.5
   '@vitejs/plugin-vue': 6.1.2
   '@vitejs/plugin-vue-jsx': 5.1.8
+  # Vitest Browser Mode 的 Playwright provider（admin 的单组件 browser project）；版本与 vitest 锁步。
+  '@vitest/browser-playwright': 5.1.2
   '@vitest/coverage-v8': 5.1.2
   '@vue/test-utils': 2.6.0
   '@vueuse/core': 15.1.0
@@ -790,7 +796,7 @@ catalog:
   # ESLint 退出格式职责后的兜底（关掉与 oxfmt 冲突的格式化规则），见 tooling/eslint-config 三个预设。
   # 锁 10.1.8：10.1.9 发布于、未过 minimumReleaseAge；两个版本都带 `/flat` 子路径。
   eslint-config-prettier: 10.2.0
-  # 把 .oxlintrc.json 翻译成「关掉 oxlint 已覆盖规则」的 ESLint flat config 段（双轨去重）。
+  # 把根 oxlint.config.ts 翻译成「关掉 oxlint 已覆盖规则」的 ESLint flat config 段（双轨去重）。
   # **必须与 oxlint 同版**（插件按 oxlint 的规则表生成 key）；升级两者要一起动。
   eslint-plugin-oxlint: 1.99.0
   eslint-plugin-turbo: 2.11.17
@@ -872,10 +878,10 @@ catalog:
   otplib: 13.6.0
   # 格式化器（Rust / Oxc）—— 格式的唯一真源；ESLint 已退出格式职责（stylistic: false）。
   # 精确锁：0.x 的配置 key 会跨版本改名，抄旧配置会静默失效；升级单独成批、逐 key
-  # 对照当版文档（口径见 plans/rust-toolchain-migration-execution.md §6.1）。
+  # 对照当版文档（口径见 ADR 0031 Decision 1；版本联动见文档站「Oxc 与 Rolldown 工具链」）。
   oxfmt: 0.84.0
   # 快速检查器（Rust / Oxc）—— 双轨期与 ESLint 并行：correctness 兜底在这里跑，
-  # Vue 模板 / 本地规则 / 类型感知分层仍归 ESLint（口径见 plans/rust-toolchain-migration-execution.md §7）。
+  # Vue 模板 / 本地规则 / nest 的分层禁令仍归 ESLint；server 的类型感知规则已移交 Oxlint + tsrs（见 ADR 0031 Decision 2）。
   # 精确锁：与 eslint-plugin-oxlint **锁步**，两者版本必须一致。
   oxlint: 1.99.0
   pagefind: 1.6.0
@@ -886,6 +892,9 @@ catalog:
   # 8.23.1 = registry latest，Mend 未列 pg 更新；`@types/pg` 同为 8.23.1。无需变更。
   pg: 8.23.1
   pinia: 4.1.1
+  # 与 `@playwright/test` 同版；供 admin 的 Browser Mode provider 作为 peer 解析（与 E2E 共用同一份
+  # 浏览器修订号，不重复下载）。
+  playwright: 1.66.1
   qrcode: 1.5.4
   qs: 6.17.2
   # 6.4.0：v6 默认 RESP3、command timeout 默认 5s、对象回复改普通对象；本仓调用面是基础 KV/Lua/
@@ -928,7 +937,8 @@ catalog:
   # registry 也没有 `next` tag（只有 `latest`），写范围会在跨 N 时排序错乱。
   # 已转正：`types:check` 主脚本就是 tsrs，不再有 report-only 影子脚本。
   # 例外：admin 与 docs 走 vue-tsc（docs 只因 vue-tsc 认 `.vue` 导入，见 typescript.md），
-  # `@walnut/commitlint-config` 与 `@walnut/types` 仍用 tsc，纯 JSON 预设包是 echo 跳过。
+  # 其余 TS 包（含 @walnut/types、@walnut/commitlint-config）与根 types:check:root 都用 tsrs，
+  # 纯 JSON 预设包是 echo 跳过。
   tsrs: 7.1.0
   turbo: 2.11.17
   typeorm: 1.1.4
@@ -972,6 +982,8 @@ catalog:
   # 5.x 与 Vite 8 同一条线（vite 是它的 peer）；4.1.2 → 5.1.2 的 breaking 逐条核对与验收判据见
   # docs 的 `plans/testing-infrastructure-rust-plan.md`。`clearMocks` 默认变 true 是里面有影响的一条。
   vitest: 5.1.2
+  # Browser Mode 的官方 Vue 渲染器（render + locators）；peer vitest ^4 || ^5，兼容 5.1.2。
+  vitest-browser-vue: 3.1.0
   vue: 3.5.48
   vue-codemirror: 6.1.1
   vue-i18n: 11.5.2

@@ -118,6 +118,7 @@
     "@types/qs": "catalog:",
     "@types/sortablejs": "catalog:",
     "@unocss/reset": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
     "@walnut/eslint-config": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "@walnut/vite-config": "workspace:*",
@@ -125,6 +126,7 @@
     "cross-env": "catalog:",
     "eslint": "catalog:",
     "jsdom": "catalog:",
+    "playwright": "catalog:",
     "rimraf": "catalog:",
     "tinyglobby": "catalog:",
     "tinymce": "catalog:",
@@ -136,6 +138,7 @@
     "unplugin-vue-components": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
+    "vitest-browser-vue": "catalog:",
     "vue-tsc": "catalog:",
     "web-vitals": "catalog:"
   },

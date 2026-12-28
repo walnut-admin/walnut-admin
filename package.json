@@ -30,6 +30,7 @@
     "release": "walnut-release"
   },
   "devDependencies": {
+    "@cloudflare/oxlint-config": "catalog:",
     "@commitlint/cli": "catalog:",
     "@types/node": "catalog:",
     "@walnut/commitlint-config": "workspace:*",
@@ -48,6 +49,7 @@
     "oxlint": "catalog:",
     "syncpack": "catalog:",
     "taze": "catalog:",
+    "tsrs": "catalog:",
     "turbo": "catalog:",
     "typescript": "catalog:"
   },
