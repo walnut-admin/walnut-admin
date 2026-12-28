@@ -73,7 +73,7 @@ describe('native 通用不变量：无全局 toast、无 Web not-allowed 路由�
     expect([...NATIVE_INLINE_CODES].sort((a, b) => a - b)).toEqual(toastCodes)
   })
 
-  it('90 码 × miniapp/mobile：解析结果绝不出现 toast / not-allowed 页', () => {
+  it('88 码 × miniapp/mobile：解析结果绝不出现 toast / not-allowed 页', () => {
     for (const surface of ['miniapp', 'mobile'] as const) {
       for (const code of ALL_ERROR_CODES) {
         const resolution = resolveErrorPresentation({ code, surface })
@@ -289,8 +289,8 @@ describe('端差异：限流 / 设备 / 微信 / 40102 rotate', () => {
     }
   })
 
-  it('40131–40136 微信 legacy：BASE/miniapp inline；Web 无入口若出现按 toast', () => {
-    for (const code of [40131, 40132, 40133, 40134, 40135, 40136]) {
+  it('40131–40135 微信 legacy：BASE/miniapp inline；Web 无入口若出现按 toast', () => {
+    for (const code of [40131, 40132, 40133, 40134, 40135]) {
       expect(
         resolveErrorPresentation({ code, surface: 'miniapp' }),
         `miniapp:${code}`,
@@ -304,10 +304,6 @@ describe('端差异：限流 / 设备 / 微信 / 40102 rotate', () => {
       })
       expect(resolveErrorPresentation({ code, surface: 'mobile' }).ui).toBe('inline')
     }
-    expect(resolveErrorPresentation({ code: 40136, surface: 'miniapp' }).tags).toEqual([
-      'wechat-legacy',
-      'realm-conflict',
-    ])
   })
 
   it('40102 + rotate：miniapp 终态回登录页（已知端差异）；Web / mobile 保持 silent 宽限', () => {

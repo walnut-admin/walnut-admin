@@ -32,7 +32,7 @@ export type {
   EvidenceClass,
 }
 
-/** contract 的 90 个码（`20000 SUCCESS` + 89 个错误）。 */
+/** contract 的 88 个码（`20000 SUCCESS` + 87 个错误）。 */
 export type ErrorCode = IWalnutAdminConstAppResponseCode
 
 /** 调用方补充的上下文：wire `meta`（未信任、只读）与触发阶段。 */
@@ -90,7 +90,7 @@ export interface ErrorPresentationVariant extends ErrorPresentationPatch {
 }
 
 /**
- * 每个 contract 码的一条 BASE 规则（exhaustive 测试守护：90 个码逐码必填）。
+ * 每个 contract 码的一条 BASE 规则（exhaustive 测试守护：88 个码逐码必填）。
  * 与 patch 的差别：BASE 不允许「清除」语义（`page` / `notAllowedType` 只能是值或缺省），
  * 也没有 `when`；`actions` / `severity` / `evidence` / `group` / `copy` 必填。
  */

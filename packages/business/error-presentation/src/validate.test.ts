@@ -25,13 +25,13 @@ function messages(tables: ErrorPresentationTables): string[] {
 }
 
 describe('真实表：校验全绿 + 统计', () => {
-  it('validateErrorPresentation() → ok, issues=[], 90 码 / 109 override', () => {
+  it('validateErrorPresentation() → ok, issues=[], 88 码 / 106 override', () => {
     const result = validateErrorPresentation()
     expect(result.issues).toEqual([])
     expect(result.ok).toBe(true)
-    expect(result.stats.totalCodes).toBe(90)
-    expect(result.stats.baseRules).toBe(90)
-    expect(result.stats.overrides).toBe(109)
+    expect(result.stats.totalCodes).toBe(88)
+    expect(result.stats.baseRules).toBe(88)
+    expect(result.stats.overrides).toBe(106)
   })
 
   it('assertValidErrorPresentation() 对真实表不抛', () => {
@@ -259,7 +259,7 @@ describe('containsSensitiveCopyLeak —— 文案红线', () => {
     const allowed = [
       '请求参数错误',
       '账号已被锁定，请先解锁账号后再继续操作。',
-      '该手机号或邮箱属于另一账号域，请在对应客户端登录，或联系管理员。',
+      '该手机号或邮箱已被其他账号使用，请更换后重试。',
       '响应完整性校验失败，请重试。',
       'errors.sessionEnd.forceQuitOnline.message',
       'errors.sessionKey.challengeInvalid',

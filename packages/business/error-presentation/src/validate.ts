@@ -1,9 +1,9 @@
 /**
  * 表校验辅助（纯函数）——把「表写错」变成可读 issue 列表，而不是运行时静默错表现。
- * `validateErrorPresentation()` 检查：A 覆盖率（contract 90 码 ⇔ BASE 逐名相等、无表外键）；
+ * `validateErrorPresentation()` 检查：A 覆盖率（contract 88 码 ⇔ BASE 逐名相等、无表外键）；
  * B BASE 静态约束（动作 / 主呈现 / route⇔page / notAllowedType / 动作配套 / once / copy 形态与
  * 敏感词 / evidence·group·severity / variant 合并结果）；C override 静态约束（码 / surface / reason /
- * priority / 非空 patch / 合并结果；locked 语义改写不参与）；D 90×3 解析矩阵不变量
+ * priority / 非空 patch / 合并结果；locked 语义改写不参与）；D 88×3 解析矩阵不变量
  * （ui 派生一致、native 无 toast / not-allowed、页面 / 文案 / 证据 / 来源一致）。
  * `containsSensitiveCopyLeak()` 扫描 _devMsg / challengeId / ticket / deviceId / stack / SQL /
  * IP / 邮箱·URL / 手机号 / JWT。返回 `{ ok, issues, stats }`，不抛错。
@@ -411,7 +411,7 @@ export function validateErrorPresentation(
   validateBase(tables.base, issues)
   validateOverrides(tables.base, tables.overrides, issues)
 
-  // D. 解析矩阵：90 码 × 3 端（默认 context）。
+  // D. 解析矩阵：88 码 × 3 端（默认 context）。
   for (const code of ALL_ERROR_CODES) {
     for (const surface of ALL_ERROR_SURFACES) {
       const resolution = resolveErrorPresentation({ code, surface }, tables)

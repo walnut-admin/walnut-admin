@@ -29,7 +29,7 @@ import {
 } from './patch'
 import { deriveErrorUiKind } from './vocabulary'
 
-/** 默认表：BASE(90) + 三端 override 的扁平表。只读（深冻结）。 */
+/** 默认表：BASE(88) + 三端 override 的扁平表。只读（深冻结）。 */
 export const DEFAULT_ERROR_PRESENTATION_TABLES: ErrorPresentationTables = deepFreeze({
   base: ERROR_PRESENTATION_BASE,
   overrides: ERROR_PRESENTATION_OVERRIDES,

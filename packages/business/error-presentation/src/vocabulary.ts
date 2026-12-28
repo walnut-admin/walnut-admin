@@ -84,7 +84,6 @@ export const ALL_ERROR_TAGS = [
   'sign-recovery',
   'rate-limited',
   'retry-after',
-  'realm-conflict',
   'account-locked',
   'login-intent',
   'wechat-legacy',
@@ -229,7 +228,7 @@ export function isSessionEndRevokeReason(value: unknown): value is SessionEndRev
   return isOneOf(SESSION_END_REVOKE_REASONS, value)
 }
 
-/** 从 contract 枚举现算的 90 个码（升序；含 `20000 SUCCESS`）。校验表覆盖率的唯一真源。 */
+/** 从 contract 枚举现算的 88 个码（升序；含 `20000 SUCCESS`）。校验表覆盖率的唯一真源。 */
 export const ALL_ERROR_CODES: readonly number[] = Object.freeze(
   [...new Set<number>(Object.values(WalnutAdminConstAppResponseCode))].sort((a, b) => a - b),
 )
