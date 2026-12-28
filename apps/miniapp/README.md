@@ -291,7 +291,7 @@ pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 aut
 | ---- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | 格式 | `pnpm walnut format:check`（oxfmt，唯一真源）                                         | `src/**`、`scripts/**`、`test/**`、`*.config.ts`、README、MIGRATION 文档                                                |
 | Lint | `pnpm --filter @walnut/miniapp lint`（ESLint；`@weapp-vite/eslint` 两段预设）         | `src/**`（含 `.vue` 模板）、`scripts/**`、`test/**`、`*.config.ts`                                                      |
-| Lint | `pnpm walnut lint:oxlint`（根 `.oxlintrc.json`）                                      | 与 ESLint 同一 ignore 面；`.vue` 只跑 script 块，模板归 ESLint                                                          |
+| Lint | `pnpm walnut lint:oxlint`（根 `oxlint.config.ts`）                                    | 与 ESLint 同一 ignore 面；`.vue` 只跑 script 块，模板归 ESLint                                                          |
 | 类型 | `pnpm --filter @walnut/miniapp types:check`（`wv prepare` + 两段 `vue-tsc --noEmit`） | 应用侧：`src/**/*.ts`、`src/**/*.vue`、`types/**/*.d.ts`、`.weapp-vite/**/*.d.ts`；Node 侧：配置 / 脚本 / 测试 / eslint |
 | 构建 | `pnpm --filter @walnut/miniapp build`（`wv build` + 主包体积核对）                    | `dist/**`；体积门禁读 `dist/app.json`                                                                                   |
 | 分析 | `pnpm --filter @walnut/miniapp check:analyze`（`wv analyze --budget-check`）          | 信息性判据；不进 CI                                                                                                     |

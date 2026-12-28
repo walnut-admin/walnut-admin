@@ -18,7 +18,7 @@
    排序共同承担「格式」职责，仓库里没有 Prettier，`lint-staged` 只跑 ESLint（ADR 0014 的原口径）。
    于是「格式对不对」与「规则过不过」共用一条退出码，也共用一份缓存。
 2. **lint 只有 ESLint 一条轨**。ESLint 10 flat config + `@antfu/eslint-config` 8，三个预设
-   （`base` / `vue` / `nest`），另有五条手写本地规则；`nest` 预设开类型感知 lint 与分层
+   （`base` / `vue` / `nest`），另有手写本地规则；`nest` 预设开类型感知 lint 与分层
    `no-restricted-imports`。Vue 模板、UnoCSS 与 `.yml` / `.toml` / `.json` 的覆盖面都在这条轨上。
 3. **类型检查是三条 JS 路径**。admin 走 `vue-tsc --noEmit`，server 走独立 tsconfig 的
    `tsc --noEmit`（ADR 0012），其余包走共享预设的 `tsc --noEmit`；catalog 锁 `typescript` 6.0.3。
@@ -77,17 +77,24 @@ tsdown；类型检查一侧用 tsrs 做诊断快查、另一侧用 TNB（classic
   `.oxlintrc.json` 的 `categories: { correctness: 'error' }` 兜底，只加少量显式增量规则；
   不手抄几百条规则。每条被关掉的规则都在文件里写明理由（ESLint 侧未启用、选项口径不一致，
   或该规则已有 `eslint-disable` 豁免）。
-- **留在 ESLint 的三类面**：Vue 模板（oxlint 官方兼容矩阵明示只 lint `.vue` 的 script 块）、
-  五条本地规则（`walnut-comment/no-emoji`、`walnut-script/script-header`、
+- **留在 ESLint 的面**：Vue 模板（oxlint 官方兼容矩阵明示只 lint `.vue` 的 script 块）、
+  本地规则（`tooling/eslint-config/` 的 `comment-rules.ts` / `script-rules.ts` /
+  `nest-local-rules.ts`，含 `walnut-comment/no-emoji`、`walnut-comment/no-temporary-comment`、
+  `walnut-comment/comment-max-lines`、`walnut-script/script-header`、
   `walnut-script/script-exit-code`、`local/sort-nestjs-decorators`、
-  `local/no-cross-lib-relative-import`），以及 nest 的类型感知与分层禁令
+  `local/no-cross-lib-relative-import`、`local/no-native-swagger-dto-types`），以及 nest 的分层禁令
   （`FlatConfigComposer.append()` 叠加的 fail-closed `no-restricted-imports` 没有对应物）。
+  `local/no-native-swagger-dto-types` 只查 `*.dto.ts` 中对 `@nestjs/swagger` 原生 `PickType` /
+  `PartialType` 的导入，要求改用 `@walnut-server/utils/dto` 的 `RealPickType` / `RealPartialType`；
+  wrapper 自身（`apps/server/libs/utils/src/dto.ts`）不在范围内。
+  **2026-12-28 更新**：nest 的**类型感知**部分已从「留在 ESLint」改为迁入 Oxlint + tsrs，见
+  Decision 2.1；分层禁令仍留在 ESLint。
 - **去重是两段式**：三个预设经 `eslint-plugin-oxlint` 的 `buildFromOxlintConfigFile('.oxlintrc.json')`
   取同一份配置 —— ignores 段并进 flat config 最前的 `ignores`，rules 段放在各包配置之后、
   prettier 兜底**之前**的最后一层。**只关规则、不摘插件注册**（否则历史指令会报 unknown rule）。
 - **`eslint-disable` 归属约定**：一条规则只有一个 owner，豁免注释必须写给 owner。
-  oxlint 拥有的规则写 `oxlint-disable-next-line`；ESLint 拥有的规则（Vue 模板、本地规则、
-  类型感知分层、`ts/*` 变体、`unused-imports/*`）仍写 `eslint-disable*`。反向写法会让
+  oxlint 拥有的规则（含 2026-12-28 起 server 的类型感知规则）写 `oxlint-disable-next-line`；
+  ESLint 拥有的规则（Vue 模板、本地规则、分层禁令、语法级 `ts/*` 变体、`unused-imports/*`）仍写 `eslint-disable*`。反向写法会让
   owner 那侧看不到豁免、而非 owner 侧把指令判成 unused 并被 `--fix` 删掉。当前有三条规则
   （`no-control-regex` / `no-empty-pattern` / `no-misleading-character-class`）因此**刻意留在
   ESLint**：ESLint 侧已有带理由的 `eslint-disable-next-line`，把 owner 换到 oxlint 会让 ESLint
@@ -106,6 +113,152 @@ tsdown；类型检查一侧用 tsrs 做诊断快查、另一侧用 TNB（classic
   （`--print-config` 实测），oxlint 侧同样 `off` ⇒ **server 上这条规则无 owner**。这是迁移前的
   既有状态，不是本批制造的空档；要启用就同时改 `.oxlintrc.json` 的 `apps/server/**` override 与
   nest 预设，并给现有豁免注释换 owner。
+
+### 2.1 2026-12-28 更新：server 的类型感知 lint 与 typeCheck 迁入 Oxlint（tsrs 后端）
+
+用户批准在**不引入 Vite+**、**不升级 TypeScript**、**不删除 ESLint** 的前提下启用 Oxlint 的类型感知。
+实际安装的 Oxlint 1.99.0 原生支持 `--type-aware` / `--type-check` 与配置
+`options.typeAware` / `options.typeCheck`；根 `devDependencies` 的 `tsrs`（本批新增，catalog 精确锁
+`7.1.0`）提供 `tsrs-lint` 后端（Oxlint 1.92+ 自动探测；实测 `oxlint --type-aware` 在 server 上可用）。
+**无需安装 `oxlint-tsgolint`，也无需升级 Oxlint / TypeScript；但本批并非零依赖变更**：根新增
+`tsrs`，`catalog` / lockfile 还随 `@cloudflare/oxlint-config` 与 Browser Mode 依赖
+（`playwright` / `@vitest/browser-playwright` / `vitest-browser-vue`）更新，`@walnut/eslint-config`
+新增 `jiti` 依赖（catalog 已有）。
+
+- **配置**：`.oxlintrc.json` 打开 `options.typeAware: true`，在 `apps/server/**` override 里显式启用
+  原 antfu `tsconfigPath` 段的 19 条规则（14 条 error + 5 条 `no-unsafe-*` warn，选项与 severity
+  逐条对齐：含 `dot-notation` 的五个开关、`return-await: in-try-catch`、
+  `strict-boolean-expressions: { allowNullableBoolean: true, allowNullableObject: true }`）。
+  打开 `typeAware` 后 `correctness` 类别会**自动**再多开 15 条类型感知规则；其中 9 条本仓 ESLint
+  从未启用（全仓实测多 351 条 finding、server 37 条），因此在该子批次的根规则段显式 `off`，只让
+  server override 接管原有集合 —— 该子批次是**换引擎与所有权，不换规则集合**（2.2 的预设白名单
+  后来启用了这 9 条中的部分规则，最终以 `oxlint.config.ts` 为准）。
+- **ESLint 侧**：`eslint-plugin-oxlint` 读取同一份 `.oxlintrc.json`（`options.typeAware: true` 时也会
+  翻译类型感知规则），把 server 的 `ts/*` 类型感知规则关掉；`nest.ts` 同时移除
+  `typescript.tsconfigPath`、`ts/no-unsafe-*` 的 warn 声明，并显式关掉回落的 core `dot-notation` /
+  `no-implied-eval`。ESLint 不再启动 TypeScript project service；仍保有语法规则、Vue 模板、本地
+  规则、`no-restricted-imports` / `no-restricted-syntax` 分层禁令。`no-unsafe-*` 的 121 条 warning
+  由 Oxlint 复现（逐条文件 / 行 / 规则一致）；`lint:oxlint` 去掉 `--quiet` 以保留 warning 可见性且不判红。
+- **typeCheck**：只有 `apps/server` 的 `types:check` 改为 `oxlint --type-check --quiet`（同一次 tsrs
+  分析同时给出类型诊断与类型感知 lint）；Vue 包仍 `vue-tsc`、其余 TS 包仍 `tsrs`。**没有**在根
+  `.oxlintrc.json` 设 `options.typeCheck: true`：实测全仓 `--type-check` 多出 150 条编译诊断，全部来自
+  tsrs 不认 `.vue` 的项目（TS2307/TS2591 等）与 SDK 的 `tsdown.config.ts` / `vitest.config.ts`
+  （不在 tsconfig `include` 内导致 TS2769/TS2353）；`OxlintOverride` schema 没有 `options`，无法按目录
+  关 typeCheck。**因此在 parity 之前不能用它替换 `vue-tsc` / 其余 `types:check`。**
+- **替代前的 coverage / 诊断 parity**：server 的 `tsrs --listFilesOnly` 1743 个文件 vs Oxlint
+  `--debug=files` 1708 个；差的 35 个是 25 个手写 `.d.ts`（共享 ignore；server `skipLibCheck: true`
+  无诊断损失，另有 `lint:dts` 门禁）与 10 个 `dist-stage` 构建产物（共享 ignore，不是源码）。一次性
+  探针：TS2322 新旧同位置（tsrs exit 2 / Oxlint exit 1）；floating promise、async callback where
+  void expected 旧 ESLint 与新 Oxlint 同规则命中、exit 1；两个探针文件已删除。
+- **实测（本机 Windows，2026-12-28）**：无缓存全量 `turbo run lint` 9m55s / 峰值约 11.9GB（33 包，
+  0 errors / 121 warnings）→ 迁移后 server 单包 ESLint 58.4s（无类型感知）、根 `oxlint` 3.4s
+  （4002 文件；`typeAware` 是根级全局选项，admin 等 `.ts` 也参与根规则里启用的类型感知规则，
+  `.vue` script 块因 tsrs 不解析 `.vue` 是盲区；迁入的 19 条类型感知规则与 `typeCheck` 只在
+  server 打开）；server `types:check` 2.8s（旧 `tsrs --noEmit` 2.7s）。
+  净收益来自 ESLint 类型感知阶段的移除；代价是 `types:check` 与 `lint:oxlint` 各跑一次 server 的
+  类型感知分析（合计仍远低于原 ESLint 单段）。
+
+### 2.2 2026-12-28 更新：试用 @cloudflare/oxlint-config@0.4.0（AI 代码护栏）
+
+用户批准 Ask first「Put guardrails on AI-written code」。本节起 Oxlint 配置迁到根
+`oxlint.config.ts`；上文提到的 `.oxlintrc.json` 均指迁移前形态。试用的预设是
+`@cloudflare/oxlint-config@0.4.0`（依赖 `@nkzw/oxlint-config@4.2.1`）。
+
+**兼容性与安装**：预设 peer 为 `oxlint ^1.94.0`（可选）、`tsrs ^7.1.0`（可选）、`vite-plus >=1.7.0`
+（可选）；本仓实装 Oxlint `1.99.0`、tsrs `7.1.0`，**不安装 Vite+、不升级 TypeScript / Oxlint**。
+预设 0.4.0 发布于 2026-12-23，满足 `minimumReleaseAge: 1440`；按仓库依赖纪律写入
+`pnpm-workspace.yaml` catalog 精确版与根 `devDependencies`（`@cloudflare/oxlint-config: 0.4.0`），
+`pnpm install` 通过 `blockExoticSubdeps` / `minimumReleaseAge` / `trustPolicy: no-downgrade`，
+未新增例外或 override。`pnpm walnut audit:check` 通过（无新增漏洞条目）。
+
+**接入形态**：
+
+- 根 `.oxlintrc.json` 删除，改为官方 standalone 的 `oxlint.config.ts`：
+  `extends: [cloudflare]`，并按 README 把预设 `env`（browser / builtin / es2024 / node）与
+  `ignorePatterns`（`**/node_modules/**`）合并进根配置；项目原有 17 条 ignore、globals 语义与
+  override 保留。`turbo.json` 的 `globalDependencies` 由 `.oxlintrc.json` 改为 `oxlint.config.ts`。
+- ESLint 侧去重（`tooling/eslint-config/base.ts`）原先用 `buildFromOxlintConfigFile` 读 JSONC；
+  `eslint-plugin-oxlint@1.99.0` 的 JSONC `extends` 不支持 JS/TS 配置、`buildFromConfigFile` 是异步的，
+  而各包 `eslint.config.ts` 是同步调用预设工厂。因此改用 `buildFromOxlintConfig` + `jiti` 同步加载
+  同一份 `oxlint.config.ts`（`jiti` 加进 `@walnut/eslint-config` 的 dependencies，catalog 已有）。
+  插件对每条 override 各自从空表翻译，预设 TS override 生成的 `prefer-rest-params` /
+  `prefer-spread` `off` 不会被后置的项目 catch-all override 撤回；`toFinalOwnershipConfig` 因此
+  不再把会被 catch-all 整表重置的预设 overrides 交给插件，只保留最终根规则表与项目自有 override。
+  `--print-config` 实测：新采纳的 `ts/await-thenable`、`ts/no-misused-spread`、
+  `ts/use-unknown-in-catch-callback-variable`、`promise/no-multiple-resolved` 在 ESLint 侧为 `0`，
+  原本归 ESLint 的 `no-control-regex` 仍为 `2`，`prefer-rest-params` / `prefer-spread` 恢复为 `2`，
+  既有 `no-console` 仍为 `0`（回归测试 `tooling/eslint-config/oxlint-dedupe.test.ts`）。
+- **预设默认值的项目覆写**：预设把 `categories.correctness` 关掉（`off`）、`options.typeCheck`
+  打开（`true`）、`reportUnusedDisableDirectives` 设为 `error`；项目侧恢复 `correctness: error`、
+  `typeCheck: false`（全仓 typeCheck 会多 150 条 tsrs 对 `.vue` / SDK 配置的误报，见 2.1）、
+  `reportUnusedDisableDirectives: 'allow'`（迁移前未开启，既有 `eslint-disable*` 归 ESLint 持有）。
+- **预设的插件扩张**：`plugins` 从基线 3 个（unicorn / typescript / oxc）扩到 8 个
+  （+ import / vitest / jsx-a11y / react / promise），且 Oxlint 的插件是并集、项目侧 `plugins`
+  收不回去。`correctness: error` 会顺带启用新插件的 correctness 规则（`--print-config` 实测
+  多 60+ 条；其中 vitest 规则全仓一次报 3700+ 条，主要是 `require-mock-type-parameters` 等与
+  本仓测试写法不符）。本项目把这些规则逐条显式 `off`，只保留白名单里的 `promise` 三条；
+  `jsPlugins`（预设的 @nkzw / quality / no-only-tests）因未采纳任何规则仍会加载（`jsPlugins: []`
+  被 extends 并集忽略）；整次 `oxlint` 实测开销 +0.7–1.0s（3.2s vs 2.2s），未对单个因素做归因。
+- **预设 override 与既有规则的冲突**：预设的 TS override 把一批 core / TypeScript 规则（`constructor-super` /
+  `getter-return` / `no-undef` / `no-unreachable` 等）关掉、test override 又把 `no-explicit-any`
+  等按测试放宽。项目侧在根规则与 catch-all override 末尾各写一遍 `finalOverrideRules`：
+  迁移前的显式规则与选项（`baselineRules`）＋旧 `correctness` 展开出的 core / oxc / typescript /
+  unicorn 规则（`baselineCorrectnessRules`）＋白名单 `ADOPTED_PRESET_RULES`；其余预设规则
+  （含预设 override 里的别名）一律显式 `off`，server 另有 `serverRules` override。**对账判据是
+  `oxlint --print-config <file>` 的根规则表按文件合并各 override 后的有效规则表**，不看旧配置的
+  手写条数：
+  - 根级非类型感知基线全部保留（级别与选项不变）；
+  - `typeAware` 是根级全局选项，旧 `correctness` 自动给出的类型感知集合不再全量继承：根级最终
+    显式 `off` 的是 `no-base-to-string` / `no-floating-promises` / `no-implied-eval` /
+    `no-meaningless-void-operator` / `no-redundant-type-constituents` /
+    `no-useless-default-assignment` / `require-array-sort-compare` /
+    `restrict-template-expressions` / `unbound-method`；server override 按旧 antfu 集合启用
+    19 条类型感知规则，其中 `no-floating-promises` / `no-implied-eval` /
+    `restrict-template-expressions` / `unbound-method` 在根级是 `off`，只在 server 打开；
+  - 相对迁移前，根级新增启用的规则只有：`typescript/use-unknown-in-catch-callback-variable`、
+    `promise/no-multiple-resolved`、`promise/no-return-in-finally`、`promise/no-new-statics`、
+    `no-warning-comments`（白名单里其余采纳项原本已在旧 `correctness` 的类型感知集合内）。
+
+**本批启用 / 关闭与实测 findings**（rules 逐条以 `oxlint -D <rule>` 或临时配置试跑后决定）：
+
+| 规则                                                                                                          | 处理                                             | 新增 findings      | 说明                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `typescript/await-thenable`                                                                                   | 启用（预设选项 `allowMixedPromiseArrays: true`） | 2                  | admin 两个测试 helper 的 `handler` 声明为同步返回却被 `await`；把返回类型改为同步/ Promise 联合后修复                                                                                                                            |
+| `typescript/no-misused-spread`                                                                                | 启用                                             | 5                  | `role.service.ts` 的 `{ ...dto }` 改为显式 8 字段；admin 测试的 Storage 展开改用 `Object.entries`；storage 测试的 Error 展开改用 `Object.assign`；`tooling/scripts/src/lib/prompt.ts` 的字符串展开改 `Array.from`                |
+| `typescript/use-unknown-in-catch-callback-variable`                                                           | 启用                                             | 7                  | e2e 5 个脚本、server 集成测试 1 处、`packages/platform-web/client/src/queue.ts`；`.catch((e: unknown) => …)`，测试里的断言类型收窄同步调整                                                                                       |
+| `promise/no-multiple-resolved`                                                                                | 启用                                             | 2                  | `download.ts` 的 iOS 分支 reject 后补 `return`（原先会继续执行下载并 resolve）；wechat stub 的 `readJsonBody` 解析移出 try，catch 里 reject + return                                                                             |
+| `typescript/no-for-in-array` / `no-array-delete` / `no-duplicate-type-constituents` / `no-unsafe-unary-minus` | 启用                                             | 0                  | 高价值正确性护栏，作常驻防回归                                                                                                                                                                                                   |
+| `promise/no-new-statics` / `promise/no-return-in-finally`                                                     | 启用                                             | 0                  | 同上                                                                                                                                                                                                                             |
+| `no-warning-comments`（`@nocommit`）                                                                          | 启用                                             | 0                  | 与 ESLint 的 TODO 注释规则互补，专查 AI 遗留的 `@nocommit`                                                                                                                                                                       |
+| `typescript/require-array-sort-compare`                                                                       | **关闭**                                         | 14（全在测试）     | 生产源码 0 命中；14 条是测试断言里对 `string[]` / `(string \| undefined)[]` / tuple 数组排序做集合比较。显式 `ignoreStringArrays: true` 仍不能消除（nullable/tuple）；改 comparator 会触碰 10 个测试文件的断言语义，收益不匹配。 |
+| `typescript/no-floating-promises`                                                                             | 关闭（server 仍开）                              | 71（server 外）    | server override 继续启用（既有）；全局打开会多 71 条（admin 25、docs 18、miniapp 15、platform-web 8、e2e 5），本批无力逐条确认后修                                                                                               |
+| `typescript/no-misused-promises`                                                                              | 关闭（server 仍开）                              | 29                 | admin 19 等；预设还把它从 `checksVoidReturn: true` 放宽为 `false`，与既有选项也不一致                                                                                                                                            |
+| `typescript/no-unsafe-type-assertion`                                                                         | 关闭                                             | 4781               | server 2881、e2e 368、admin 276、tooling/scripts 270 等；量级不适合本批                                                                                                                                                          |
+| `typescript/no-unsafe-*`（全局）                                                                              | 关闭（server 仍 warn）                           | 约 1020 新增       | assignment 303、member-access 350、call 233、return 68、argument 66；server 的 121 条 warning 原样保留                                                                                                                           |
+| `typescript/no-unnecessary-type-assertion`                                                                    | 关闭（server 仍开）                              | 272（server 外）   | 多为可安全移除的断言，但改动面超出本批                                                                                                                                                                                           |
+| `typescript/return-await` / `no-base-to-string` / `no-meaningless-void-operator` / `unbound-method`           | 关闭                                             | 99 / 173 / 26 / 21 | 大部分是既有写法的风格化收紧，不是可立即确认的缺陷                                                                                                                                                                               |
+| `no-promise-executor-return`                                                                                  | 关闭                                             | 161                | 广泛但多为 `setTimeout` 式 executor 返回值的无害写法                                                                                                                                                                             |
+| `unicorn/prefer-set-has`（全局）等规则                                                                        | 关闭                                             | 13 等              | 性能风格类；server 的该规则仍开                                                                                                                                                                                                  |
+
+**实测读数（本机 Windows，2026-12-28，无缓存）**：
+
+- 基线：`oxlint` exit 0，`Found 121 warnings and 0 errors`，`Finished in 2.2s on 4003 files with
+  111 rules using 12 threads`（整命令 wall 2.52s；`--debug=files` 4002 个源文件：.ts 3612 /
+  .vue 386 / .tsx 4，另 1 行为汇总）。
+- 迁移 + 修复后：exit 0，121 warnings / 0 errors，`3.2s on 4005 files with 124 rules`
+  （3 次 3.13–3.26s；较基线多出的是 `oxlint.config.ts` 与新增的回归测试等文件）；`--print-config`
+  输出根规则表与各 override（含显式 off 的预设规则），**按文件合并后的有效规则表**才是对账口径；
+  `lint:oxlint` 与 prepush/CI 命令同为该配置。
+- 一次性探针（临时文件，已删除）：`for (const key in values)`（数组）与未标注 `: unknown` 的
+  `.catch((error) => …)` 在旧 `.oxlintrc.json` 下 `Found 0 warnings and 0 errors`（exit 0），
+  在新 `pnpm walnut lint:oxlint` 下 exit 1，`typescript(no-for-in-array)` 于
+  `packages/platform-any/utils-core/src/__oxlint_guard_probe__.ts:3:28`、
+  `typescript(use-unknown-in-catch-callback-variable)` 于同文件 9:19，各 1 条；
+  `oxlint.probe-old.json` 与探针文件均已删除，清理后 `pnpm walnut lint:oxlint` exit 0。
+- 结论：**以前没发现的问题确实存在**——已修 16 条真实 findings（含 iOS 下载的重复 settle、
+  DTO 展开丢原型、e2e/server 未标注 unknown 的 catch 回调），另有 71 floating promise 等
+  高量规则留作下一批；预设最危险的部分（关掉 `correctness`、打开全仓 `typeCheck`、扩插件）
+  都被项目侧显式覆写并逐条对账，没有伪绿。
 
 ## Decision 3: 共享包 CJS 构建交给 tsdown，对外契约手写不动
 
@@ -129,22 +282,25 @@ tsdown；类型检查一侧用 tsrs 做诊断快查、另一侧用 TNB（classic
 
 ## Decision 4: 类型检查拆成「诊断快查」与「引擎升级」两条，互不替代
 
-### 4.1 诊断侧：tsrs 已整批转正（`7.1.0-beta.tsrs5`，精确锁）
+### 4.1 诊断侧：tsrs 已整批转正（`7.1.0`，精确锁）
 
 tsrs 是 tsc 的 Rust 移植、也是独立的检查 CLI；它自带编译器，不读 `typescript` 包。
 
 - **锁精确版本、禁用范围**：`tsrsN` 的版本文本排序最多到 tsrs9，registry 也没有 `next` tag，
-  写范围会在跨 N 时排序错乱。`pnpm-workspace.yaml` 的 `trustPolicyExclude` 只豁免
-  **要装的那一个精确版本**（`tsrs@7.1.0-beta.tsrs5`）：2026-10 起该包改用 GitHub Actions OIDC
-  发布，pnpm 的 `no-downgrade` 把「发布者从个人账号换成 OIDC」判成 possible package takeover；
-  策略本身不关，逐版本豁免都要写一行理由。同一张表里其余条目是 2019-2024 年发布、provenance
-  机制尚未普及的历史版本，同样**逐条豁免而非整体关闭策略**。
-- **已整批转正（2026-11-28，`6e0e68db`）**：12 个包的 `types:check` 主脚本就是
+  写范围会在跨 N 时排序错乱。catalog 现锁 `tsrs: 7.1.0`（2026-12-21 由 `7.1.0-beta.tsrs5`
+  升级）；beta 期该包改用 GitHub Actions OIDC 发布，pnpm 的 `no-downgrade` 把「发布者从个人
+  账号换成 OIDC」判成 possible package takeover，曾逐版本登记 `trustPolicyExclude`；7.1.0 起
+  该豁免已移除，策略本身不关。同一张表里其余条目是 2019-2024 年发布、provenance 机制尚未普及
+  的历史版本，同样**逐条豁免而非整体关闭策略**。
+- **已整批转正（2026-11-28，`6e0e68db`）**：所有非 Vue 的 TS 包 `types:check` 主脚本就是
   `tsrs --noEmit --pretty` —— server、e2e、api-types、contract、utils-core、client、http、
-  scripts、release、vite-config、vitest-config、eslint-config；`packages/platform-any/types` 与
-  `@walnut/commitlint-config` 仍用 `tsc --noEmit`。影子期的 `types:check:tsrs` 脚本、turbo
-  影子任务、CI 的 `continue-on-error` 步骤与命令表条目全部退役；**转正只换检查命令**，
-  回滚是一行：把命令指回 tsc。
+  scripts、release、vite-config、vitest-config、eslint-config，以及后补的
+  `packages/platform-any/types`、`@walnut/commitlint-config`；根 `types:check:root` 同为
+  `tsrs -p tsconfig.json`。影子期的 `types:check:tsrs` 脚本、turbo 影子任务、CI 的
+  `continue-on-error` 步骤与命令表条目全部退役；**转正只换检查命令**，回滚是一行：把命令指回 tsc。
+  **2026-12-28 更新**：server 的 `types:check` 已换成 `oxlint --type-check --quiet`（与类型感知
+  lint 合跑在同一次 tsrs 分析里，见 Decision 2.1）；其余非 Vue TS 包仍为 `tsrs --noEmit --pretty`，
+  根 `types:check:root` 仍为 `tsrs -p tsconfig.json`。
 - **缓存分离**：server 的 `tsBuildInfoFile` 指向 `node_modules/.cache/tsrs/` —— tsrs 写 Go 格式
   的 buildinfo，不能与 TS6 的 buildinfo 共用路径；本地 `typecheck:watch` 仍由 tsc 承担。
 - **随机失败按「记录、不加门禁」处理**：issue #1114 记录约 1% 的随机失败，影子期只跟踪、
@@ -212,7 +368,16 @@ tsrs 与 TNB 都只替换检查引擎，不改变「哪些代码能直接被 Nod
 - **继续纯 ESLint、不引入 oxlint（ADR 0014 Decision 2 的原口径）** —— 否决：oxlint 可以做
   correctness 的**前置快速通道**，而 Vue 模板 / 本地规则 / 类型感知分层留在 ESLint 意味着双轨是
   终点而不是过渡态；不引入等于放弃这一层。
-- **用 oxlint / biome 全量替换 ESLint** —— 否决：Vue 模板、五条本地规则、nest 的类型感知分层
+- **全仓打开 `options.typeCheck` 并用它替换 `types:check`（2026-12-28 评估）** —— 否决：实测全仓
+  `oxlint --type-check` 产生 150 条 tsrs 对 `.vue` / miniapp / SDK 配置文件的编译诊断（TS2307 /
+  TS2591 / TS2769 等），`OxlintOverride` 不能按目录关闭 typeCheck；Vue 包仍必须由 `vue-tsc` 承担。
+  只在 server 的 `types:check` 打开，经 coverage / 诊断 parity 后才替换。
+- **打开 typeAware 后接受 `correctness` 自动附带的 9 条新类型感知规则（2026-12-28 评估）** ——
+  否决：全仓多 351 条 finding（server 37 条，集中在 `no-base-to-string` /
+  `no-meaningless-void-operator` 等原本未启用的规则），属于「换规则」而非本批的「换引擎」；
+  另开一轮逐条确认收益后再启用（2.2 试用预设时逐条复评，最终根级只启用了其中 `no-array-delete` /
+  `no-duplicate-type-constituents` / `no-misused-spread` / `no-unsafe-unary-minus` 这 4 条）。
+- **用 oxlint / biome 全量替换 ESLint** —— 否决：Vue 模板、本地规则、nest 的类型感知分层
   三项里至少有一项接不住；biome 同样没有 Vue SFC 与自定义规则支持。
 - **catalog 双别名方案（TS6 与 TS7 并存两套包名）** —— 作废：TNB 把 `typescript` 包面整体换成
   classic 外壳 + tsgo 引擎后，双别名失去意义，只剩「裸装 `typescript@7`」一条等上游。
@@ -233,14 +398,14 @@ tsrs 与 TNB 都只替换检查引擎，不改变「哪些代码能直接被 Nod
 - **server `tsc --noEmit` 4.3–4.8x**（冷 23.6s → 5.5s、暖 14.1s → 2.9s，TNB 引擎）。
 - **admin `vue-tsc --noEmit` 1.7x**（暖跑 9.9s → 5.8s；冷跑 2.2x），诊断数不变（0）。
 - **tsrs 包级 2.3–5.7x**（批次 7 影子期读数；全仓冷跑 60.3s → 3.2s 不可直接对比 —— 影子只跑
-  声明了 `types:check:tsrs` 的包，admin / docs 不在其中；2026-11-28 已整批转正为 12 包的
-  `types:check` 主脚本）。
+  声明了 `types:check:tsrs` 的包，admin / docs 不在其中；2026-11-28 已整批转正为非 Vue TS 包的
+  `types:check` 主脚本，根 `types:check:root` 同为 tsrs）。
 - **产物不变**：nest 构建产物与 `verify-build-assets` 通过，`openapi.json` 导出零 diff，
   admin 的 schema 生成物与 HEAD 基线逐字节一致（hash 同值）；批次 8 回归时全仓测试绿，
   syncpack / lockfile / `install --frozen-lockfile` 等门禁绿。收尾提交把生成链换成 tsrs checker 后，
   admin 的 `predev` / `prebuild` / `pretypes:check` 不再被 project mode 的薄 AST 形态挡住。
 - **格式与 lint 各有一个可机械核对的真源**：`oxfmt --check` 判格式，oxlint 的 correctness 兜底
-  在 CI 与 pre-commit 先跑；两份配置（`.oxfmtrc.json` / `.oxlintrc.json`）与各自的 ignore 面
+  在 CI 与 pre-commit 先跑；两份配置（`.oxfmtrc.json` / `oxlint.config.ts`）与各自的 ignore 面
   是唯一需要维护的清单。
 
 **已知代价**：
@@ -256,10 +421,18 @@ tsrs 与 TNB 都只替换检查引擎，不改变「哪些代码能直接被 Nod
 - **不提上游 issue（2026-11-28 用户决策）**：本地解法空间已挖透，project mode 的两条绕法都过了
   复现矩阵与同一字节基线；后续不主动追上游，等其自行修复再复评。
 - **oxlint 已进 prepush（2026-11-28 批次 9B）**：双轨期仍要观察误报；`--fix` 的退出码不能当判据；
-  规则所有权表（`.oxlintrc.json` 的逐条关闭理由 + ESLint 侧的 `oxlintRules` 段）需要人维护。
-- **tsrs 是 prerelease**：锁精确版本；已整批转正为 12 包的 `types:check` 主脚本；Windows 无 watch，
-  本地 `typecheck:watch` 永久留 tsc；`--pretty` 的输出字节与 tsc 不同（CRLF / 末尾空行），
-  脚本解析要注意。
+  规则所有权表（`oxlint.config.ts` 的逐条关闭理由 + ESLint 侧的 `oxlintRules` 段）需要人维护。
+- **类型感知的边界（2026-12-28）**：`options.typeAware` 是根级全局选项，admin 等包的 `.ts` 也参与
+  根规则里启用的类型感知规则；tsrs 不解析 `.vue`，`.vue` script 块是盲区，SFC 类型面仍由 `vue-tsc`
+  守。迁入的 19 条类型感知规则只在 server override 启用，`typeCheck` 也只有 server 的 `types:check`
+  打开；`options.typeCheck` 不放进根配置（全仓会多 150 条 Vue/SDK 误报），`oxlint-tsgolint` 不安装。
+  server 的 `no-unsafe-*` 仍以 121 条 warn 形式输出（不判红），`lint:oxlint` 因此不带 `--quiet`；
+  `types:check` 与 `lint:oxlint` 都会做一次 server 的类型感知分析（重复一次但远低于原 ESLint 耗时）；
+  根与 server 的 `package.json` 都声明 `tsrs` devDependency：根供 Oxlint 自动探测 `tsrs-lint`，
+  server 当前脚本不再直接调用它，保留作工具链解析与回滚用。
+- **tsrs 锁精确版本（catalog `7.1.0`）**：已整批转正为非 Vue TS 包的 `types:check` 主脚本与根
+  `types:check:root`；Windows 无 watch，本地 `typecheck:watch` 永久留 tsc；`--pretty` 的输出字节
+  与 tsc 不同（CRLF / 末尾空行），脚本解析要注意。
 - **vue-tsc 已到 3.3.14**：3.3.14 多出的 1 条诊断是真问题，已先修源码（`JSONEditor` 的 TS2322）
   再升级。
 - **oxfmt / tsdown 都是 0.x**：精确锁版本、升级单独成批；CJS 在 tsdown 里是维护模式；
