@@ -252,7 +252,7 @@ export interface IAuthPublicClientTypeExemption {
 export const AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS: readonly IAuthPublicClientTypeExemption[] = [
   {
     handler: 'AppController.getHello',
-    reason: '匿名探活 `/`，设备引导之前必须可用',
+    reason: '匿名探活 `/`；Sign 仍生效（匿名需请求签），CAP 未豁免，不是 guard-free',
     owner: 'auth-kernel/app-health',
     expiresAt: '2027-12-31',
   },
