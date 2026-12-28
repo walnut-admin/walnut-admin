@@ -377,7 +377,7 @@ const invokedDirectly =
   process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 
 if (invokedDirectly) {
-  runPreflight({ doctor: process.argv.includes('--doctor') }).catch((error) => {
+  runPreflight({ doctor: process.argv.includes('--doctor') }).catch((error: unknown) => {
     console.error(`[e2e/preflight] 失败：${error instanceof Error ? error.message : String(error)}`)
     process.exitCode = 2
   })

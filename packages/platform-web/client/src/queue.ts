@@ -11,7 +11,7 @@ export class SingletonPromise<T> {
   run(task: AsyncTask<T>): Promise<T> {
     if (!this.promise) {
       this.promise = task()
-        .catch((e) => {
+        .catch((e: unknown) => {
           this.promise = null
           throw e
         })

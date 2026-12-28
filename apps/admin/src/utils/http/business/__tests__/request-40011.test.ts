@@ -78,7 +78,10 @@ vi.mock('@/utils/http/interceptors/response/crypto', () => ({
 }))
 
 function createAdminClient(
-  handler: (config: InternalAxiosRequestConfig, call: number) => { status: number; data: unknown },
+  handler: (
+    config: InternalAxiosRequestConfig,
+    call: number,
+  ) => { status: number; data: unknown } | Promise<{ status: number; data: unknown }>,
 ) {
   const calls: InternalAxiosRequestConfig[] = []
   const notify = vi.fn()

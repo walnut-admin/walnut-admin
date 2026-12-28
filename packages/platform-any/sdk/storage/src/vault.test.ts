@@ -344,10 +344,9 @@ describe('storage error secret hygiene', () => {
       throw new Error('expected reject')
     } catch (error) {
       expect(error).toBeInstanceOf(StorageError)
-      const serialized = JSON.stringify({
-        ...(error as StorageError),
-        message: (error as Error).message,
-      })
+      const serialized = JSON.stringify(
+        Object.assign({}, error as StorageError, { message: (error as Error).message }),
+      )
       expect(serialized).not.toContain('super-secret-plaintext')
       expect(serialized).not.toContain(raw)
     }

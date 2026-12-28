@@ -331,7 +331,7 @@ const invokedDirectly =
   process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 
 if (invokedDirectly) {
-  main().catch((error) => {
+  main().catch((error: unknown) => {
     console.error(`[e2e/stack] 失败：${error instanceof Error ? error.message : String(error)}`)
     process.exitCode = error instanceof E2ePreconditionError ? 2 : 1
   })
