@@ -231,7 +231,7 @@
     // test:weapp strict 开关：缺 DevTools / dist 或任一 skip 时直接失败（证据 / 发版 run 用）。
     "MINIAPP_E2E_REQUIRE",
     // K4/K6：路由准入模式（observe / entry / all / default-deny）。Q1 QR api-spec 按 spec
-    // 注入 all 验证 @RequireRealm / @RequireClientType 的真实执行；测试结束恢复。
+    // 注入 all 验证 @RequireAccess / @RequireClientType 的真实执行；测试结束恢复。
     "AUTH_ADMISSION_MODE",
     // K6：清单生成器（`pnpm walnut auth:manifest`）把落点经该 env 传给 server 侧 spec；
     // 只决定这次写到哪，不改变任何 task 产物 → 只需可见、不进哈希。
