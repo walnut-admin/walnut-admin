@@ -33,7 +33,7 @@ import {
   verifyRuntimeApis,
   verifyVmGlobalKeys,
   vmBytes,
-  vmToRealm,
+  vmToContext,
 } from '@walnut/scripts/lib/sdk-bundle'
 
 const root = path.resolve(import.meta.dirname, '..')
@@ -452,7 +452,7 @@ async function main(): Promise<void> {
     hkdfSync(
       'sha256',
       Buffer.from(exportKeySeed, 'base64url'),
-      Buffer.from('walnut:export-key:::'),
+      Buffer.from('walnut:export-key::'),
       Buffer.from('walnut:export-key-subkey:v1:only-purpose:'),
       32,
     ),
@@ -521,7 +521,7 @@ async function main(): Promise<void> {
     'ESM 与 IIFE 解出的明文字节一致',
   )
 
-  // 跨实现：ESM 加密 → VM 解密；VM 加密 → ESM 解密（验证 realm 边界不影响字节口径）
+  // 跨实现：ESM 加密 → VM 解密；VM 加密 → ESM 解密（验证不同 VM 上下文不影响字节口径）
   const crossVm = await iife.aesGcmDecrypt({
     key: vmKey,
     iv: vmBytes(context, esmParts.iv),
@@ -624,7 +624,7 @@ async function main(): Promise<void> {
     'ESM sealV1Envelope 产出 {enc,key,iv,ct,tag}',
   )
   const openedVm = await iife.openV1Envelope(
-    vmToRealm(context, envelope) as Record<string, unknown>,
+    vmToContext(context, envelope) as Record<string, unknown>,
     pem.privateKey,
   )
   v.check(openedVm === v1Plain, 'ESM v1 seal → IIFE/VM open 往返一致')
@@ -651,7 +651,7 @@ async function main(): Promise<void> {
     'ESM encodeV1RequestEnvelope → IIFE decodeV1RequestEnvelope 字段一致',
   )
   const encodedVm = iife.encodeV1RequestEnvelope(
-    vmToRealm(context, envelope) as Record<string, unknown>,
+    vmToContext(context, envelope) as Record<string, unknown>,
   )
   const decodedEsm = esm.decodeV1RequestEnvelope(encodedVm)
   v.check(
@@ -1414,7 +1414,7 @@ async function main(): Promise<void> {
     )
 
     const goldenHandle = await provider.importPrivateKeyJwk(
-      vmToRealm(pureRandomContext, goldenP256Jwk()),
+      vmToContext(pureRandomContext, goldenP256Jwk()),
     )
     v.check(
       (await provider.exportPublicKey(goldenHandle.publicKey)) === P256_GOLDEN.spki,
@@ -1445,7 +1445,7 @@ async function main(): Promise<void> {
       random: pureRandomSandbox.p256Pool,
     })
     const restored = await restoredProvider.importPrivateKeyJwk(
-      vmToRealm(pureRandomContext, exportedJwk),
+      vmToContext(pureRandomContext, exportedJwk),
     )
     const restoredSig = await restoredProvider.sign({
       privateKey: restored,
