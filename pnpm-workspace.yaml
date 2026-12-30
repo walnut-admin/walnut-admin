@@ -449,7 +449,7 @@ overrides:
   # 风险集中在 7→8 API 面，由「electron-vite build + 完整 NSIS 打包」真实链路把关。
   # 回退：NSIS 的 tar 步骤报错则删本条 override 重装（环境性失败不回退）。
   # 验收：desktop build / dist:pack / mobile-app build:android 后锁内 tar 仅 8.0.2。
-  tar: 8.0.2
+  tar: 8.1.9
   # terser：广布单副本（vite@8 optional dep → admin/desktop/mobile-app/client/vite-config；
   # vite@5 → docs；terser-webpack-plugin + htmlnano → miniapp/mjml）。锁内 5.49.0 命中
   # GHSA-6jpm-p5cq-9q44（moderate，输入 sourcemap 的 sourcesContent 泄漏源码，patched
