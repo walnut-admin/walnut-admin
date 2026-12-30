@@ -1,5 +1,11 @@
 # @walnut/api-types
 
+## 0.4.3
+
+### 新功能
+
+- [`1510e2c`](https://github.com/walnut-admin/walnut-admin/commit/1510e2c3e7fb7a9b391515633e98a9f25568672d) by @Zhaocl1997 **api-types** OpenAPI 生成物按统一模型重导
+
 ## 0.4.2
 
 ## 0.4.1

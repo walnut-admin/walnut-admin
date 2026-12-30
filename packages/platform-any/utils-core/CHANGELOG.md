@@ -1,5 +1,11 @@
 # @walnut/utils
 
+## 0.4.3
+
+### 新功能
+
+- [`cd472db`](https://github.com/walnut-admin/walnut-admin/commit/cd472db06508e2cdca90f0c83e70ea87d56d08a4) by @Zhaocl1997 **utils** 登录标识工具同步全局账号模型
+
 ## 0.4.0
 
 ### 新功能

@@ -1,5 +1,11 @@
 # @walnut/docs
 
+## 0.4.3
+
+### 性能
+
+- [`7d2dac8`](https://github.com/walnut-admin/walnut-admin/commit/7d2dac8b5abcc3dae612cb153a8ce652f461289c) by @Zhaocl1997 **admin** 启用路由级 CSS 拆分并移除 untyper 依赖
+
 ## 0.4.2
 
 ### 新功能

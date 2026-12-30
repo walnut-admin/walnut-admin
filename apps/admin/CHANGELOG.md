@@ -1,5 +1,29 @@
 # @walnut/admin
 
+## 0.4.3
+
+### 新功能
+
+- [`760ceb6`](https://github.com/walnut-admin/walnut-admin/commit/760ceb652639c8b53acf0bd390a6de1c232c7148) by @Zhaocl1997 **admin** 管理端会话、角色与策略页面对齐全局模型
+- [`3bea372`](https://github.com/walnut-admin/walnut-admin/commit/3bea37242479ef0493a1a821deeeefe6ec5418df) by @Zhaocl1997 **mobile-app** 请求准入统一并新增共享能力消费
+- [`26185c7`](https://github.com/walnut-admin/walnut-admin/commit/26185c777893716e018dc1c06bc43bfb388edcb4) by @Zhaocl1997 **eslint-config** 接入 Cloudflare Oxlint 预设并迁移类型感知规则
+
+### 修复
+
+- [`fc88b5f`](https://github.com/walnut-admin/walnut-admin/commit/fc88b5fb2a5ca3c6c02fcee1fecc1ff964d5c20e) by @Zhaocl1997 **tooling** 修复 Cloudflare Oxlint 采纳规则命中的跨包源码
+
+### 性能
+
+- [`0aaa87e`](https://github.com/walnut-admin/walnut-admin/commit/0aaa87e03cb0a693d5664cb46635e11ef1b8a8f9) by @Zhaocl1997 **admin** 启用 chunkImportMap 与 inlineChunks 优化首屏与回访加载
+- [`7d2dac8`](https://github.com/walnut-admin/walnut-admin/commit/7d2dac8b5abcc3dae612cb153a8ce652f461289c) by @Zhaocl1997 **admin** 启用路由级 CSS 拆分并移除 untyper 依赖
+
+### 基建（CI / 构建 / 部署）
+
+- [`aaa4e5c`](https://github.com/walnut-admin/walnut-admin/commit/aaa4e5c2587cc0ee88e93f8126f4f430968df453) by @Zhaocl1997 **deploy** CI/CD 工作流与监控告警同步统一模型
+- [`8c9a6ba`](https://github.com/walnut-admin/walnut-admin/commit/8c9a6baed6df31ff05c41d08632a5d9b8d790112) by @Zhaocl1997 **deploy** PR CI 移除 DB-backed 集成与真实进程 e2e job
+- [`13baa9c`](https://github.com/walnut-admin/walnut-admin/commit/13baa9cd9fde3d4843daa204edf6ecf8eb19bffd) by @Zhaocl1997 **deploy** OpenAPI job 改为无数据库、无密钥的纯静态检查
+- [`dffa017`](https://github.com/walnut-admin/walnut-admin/commit/dffa01754b9321c2c105227ee515864c93e56b1d) by @Zhaocl1997 **tooling** 按需安装浏览器并补跑根文件扫描测试
+
 ## 0.4.2
 
 ### 新功能

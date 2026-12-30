@@ -1,5 +1,21 @@
 # @walnut/scripts
 
+## 0.4.3
+
+### 修复
+
+- [`fc88b5f`](https://github.com/walnut-admin/walnut-admin/commit/fc88b5fb2a5ca3c6c02fcee1fecc1ff964d5c20e) by @Zhaocl1997 **tooling** 修复 Cloudflare Oxlint 采纳规则命中的跨包源码
+- [`ec6a4fd`](https://github.com/walnut-admin/walnut-admin/commit/ec6a4fd41f70cf5b8645e73b43d8ea1f12413432) by @Zhaocl1997 **tooling** 等待 OPAQUE ready 后再创建 seed serverSetup
+
+### 性能
+
+- [`7d2dac8`](https://github.com/walnut-admin/walnut-admin/commit/7d2dac8b5abcc3dae612cb153a8ce652f461289c) by @Zhaocl1997 **admin** 启用路由级 CSS 拆分并移除 untyper 依赖
+
+### 基建（CI / 构建 / 部署）
+
+- [`13baa9c`](https://github.com/walnut-admin/walnut-admin/commit/13baa9cd9fde3d4843daa204edf6ecf8eb19bffd) by @Zhaocl1997 **deploy** OpenAPI job 改为无数据库、无密钥的纯静态检查
+- [`dffa017`](https://github.com/walnut-admin/walnut-admin/commit/dffa01754b9321c2c105227ee515864c93e56b1d) by @Zhaocl1997 **tooling** 按需安装浏览器并补跑根文件扫描测试
+
 ## 0.4.2
 
 ### 新功能

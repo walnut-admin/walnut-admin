@@ -318,6 +318,13 @@
   intents:
     - ancient-deers-swim
     - weak-bees-invent
+"@walnut/admin@0.4.3":
+  dir: apps/admin
+  intents:
+    - khaki-rings-serve
+    - orange-snails-juggle
+    - quiet-clouds-listen
+    - warm-eels-attack
 "@walnut/api-types@0.2.0":
   dir: packages/generated/api-types
   intents:
@@ -391,6 +398,10 @@
   dir: packages/generated/api-types
   intents:
     - ancient-deers-swim
+"@walnut/api-types@0.4.3":
+  dir: packages/generated/api-types
+  intents:
+    - wild-buses-buy
 "@walnut/auth-sdk@0.3.0":
   dir: packages/platform-any/sdk/auth
   intents:
@@ -405,6 +416,10 @@
   dir: packages/platform-any/sdk/auth
   intents:
     - thin-owls-shout
+"@walnut/auth-sdk@0.4.3":
+  dir: packages/platform-any/sdk/auth
+  intents:
+    - wide-rocks-sneeze
 "@walnut/client@0.1.0":
   dir: packages/platform-web/client
   intents:
@@ -469,6 +484,10 @@
     - heavy-mangos-raise
     - silly-geckos-reflect
     - wicked-spiders-fix
+"@walnut/client@0.4.3":
+  dir: packages/platform-web/client
+  intents:
+    - quiet-clouds-listen
 "@walnut/commitlint-config@0.1.0":
   dir: packages/tooling/commitlint-config
   intents:
@@ -625,6 +644,10 @@
   intents:
     - ancient-deers-swim
     - sweet-poets-raise
+"@walnut/contract@0.4.3":
+  dir: packages/platform-any/contract
+  intents:
+    - sweet-pens-cover
 "@walnut/crypto-sdk@0.3.0":
   dir: packages/platform-any/sdk/crypto
   intents:
@@ -929,6 +952,10 @@
   dir: apps/docs
   intents:
     - smart-cups-rush
+"@walnut/docs@0.4.3":
+  dir: apps/docs
+  intents:
+    - warm-eels-attack
 "@walnut/e2e@0.2.0":
   dir: apps/e2e
   intents:
@@ -1009,12 +1036,21 @@
     - big-flowers-bet
     - sweet-pandas-tell
     - sweet-poets-raise
+"@walnut/e2e@0.4.3":
+  dir: apps/e2e
+  intents:
+    - old-snails-draw
+    - quiet-clouds-listen
 "@walnut/error-presentation@0.4.0":
   dir: packages/business/error-presentation
   intents:
     - ancient-eels-marry
     - friendly-ants-beam
     - purple-icons-perform
+"@walnut/error-presentation@0.4.3":
+  dir: packages/business/error-presentation
+  intents:
+    - neat-snakes-scream
 "@walnut/eslint-config@0.1.0":
   dir: packages/tooling/eslint-config
   intents:
@@ -1055,6 +1091,10 @@
   dir: tooling/eslint-config
   intents:
     - tough-foxes-sin
+"@walnut/eslint-config@0.4.3":
+  dir: tooling/eslint-config
+  intents:
+    - tame-squids-clap
 "@walnut/hoc@0.2.0":
   dir: packages/platform-web/hoc
   intents:
@@ -1193,6 +1233,10 @@
   dir: apps/miniapp
   intents:
     - sweet-poets-raise
+"@walnut/miniapp@0.4.3":
+  dir: apps/miniapp
+  intents:
+    - thin-insects-obey
 "@walnut/mobile-app@0.2.0":
   dir: apps/mobile-app
   intents:
@@ -1266,6 +1310,10 @@
   dir: apps/mobile-app
   intents:
     - sweet-poets-raise
+"@walnut/mobile-app@0.4.3":
+  dir: apps/mobile-app
+  intents:
+    - itchy-snails-flash
 "@walnut/release@0.1.0":
   dir: packages/tooling/release
   intents:
@@ -1392,6 +1440,10 @@
   dir: packages/business/request
   intents:
     - sweet-poets-raise
+"@walnut/request@0.4.3":
+  dir: packages/business/request
+  intents:
+    - sharp-taxis-fly
 "@walnut/scripts@0.1.0":
   dir: packages/tooling/scripts
   intents:
@@ -1747,6 +1799,16 @@
     - funny-rocks-pump
     - light-insects-beg
     - smart-cups-rush
+"@walnut/scripts@0.4.3":
+  dir: tooling/scripts
+  intents:
+    - bright-stars-sell
+    - curly-houses-guess
+    - dry-books-tickle
+    - quiet-clouds-listen
+    - soft-eggs-kneel
+    - warm-eels-attack
+    - wicked-snails-cheat
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
@@ -2185,6 +2247,18 @@
   dir: apps/server
   intents:
     - tough-foxes-sin
+"@walnut/server@0.4.3":
+  dir: apps/server
+  intents:
+    - big-turkeys-draw
+    - cool-turtles-watch
+    - empty-toys-run
+    - happy-carrots-train
+    - lazy-seals-remain
+    - light-hats-cough
+    - olive-fishes-learn
+    - sweet-plums-beam
+    - thick-dolphins-dress
 "@walnut/session-key-sdk@0.4.0":
   dir: packages/platform-any/sdk/session-key
   intents:
@@ -2225,6 +2299,10 @@
     - weak-dogs-sneeze
     - wild-trains-beam
     - young-pumas-happen
+"@walnut/storage-sdk@0.4.3":
+  dir: packages/platform-any/sdk/storage
+  intents:
+    - quiet-clouds-listen
 "@walnut/tsconfig@0.1.0":
   dir: packages/tooling/tsconfig
   intents:
@@ -2358,6 +2436,10 @@
   dir: packages/platform-web/ui/plugin
   intents:
     - wicked-rocks-wink
+"@walnut/ui-plugin@0.4.3":
+  dir: packages/platform-web/ui/plugin
+  intents:
+    - curly-rice-kiss
 "@walnut/ui@0.1.0":
   dir: packages/platform-web/ui
   intents:
@@ -2439,6 +2521,10 @@
   intents:
     - dry-geese-fly
     - friendly-ants-beam
+"@walnut/utils@0.4.3":
+  dir: packages/platform-any/utils-core
+  intents:
+    - lazy-cooks-remember
 "@walnut/vite-config@0.2.0":
   dir: tooling/vite-config
   intents:
@@ -2468,6 +2554,11 @@
   dir: tooling/vite-config
   intents:
     - short-pears-clap
+"@walnut/vite-config@0.4.3":
+  dir: tooling/vite-config
+  intents:
+    - orange-snails-juggle
+    - sweet-ravens-think
 "@walnut/vitest-config@0.1.0":
   dir: packages/tooling/vitest-config
   intents:

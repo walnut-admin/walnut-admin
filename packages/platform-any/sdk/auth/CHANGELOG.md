@@ -1,5 +1,11 @@
 # @walnut/auth-sdk
 
+## 0.4.3
+
+### 新功能
+
+- [`7f4a631`](https://github.com/walnut-admin/walnut-admin/commit/7f4a6315910c88388a8ba8fe252b77b66a2a9031) by @Zhaocl1997 **auth-sdk** 会话编排 SDK 的会话记录与类型对齐全局模型
+
 ## 0.4.1
 
 ### 新功能

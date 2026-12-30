@@ -1,5 +1,11 @@
 # @walnut/ui-plugin
 
+## 0.4.3
+
+### 性能
+
+- [`c740bf8`](https://github.com/walnut-admin/walnut-admin/commit/c740bf81a5083698b537572d69cd51fb49ad4d82) by @Zhaocl1997 **ui-plugin** zxcvbn 仅在需要密码强度时动态加载
+
 ## 0.2.5
 
 ### 修复

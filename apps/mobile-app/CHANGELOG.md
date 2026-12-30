@@ -1,5 +1,11 @@
 # @walnut/mobile-app
 
+## 0.4.3
+
+### 新功能
+
+- [`3bea372`](https://github.com/walnut-admin/walnut-admin/commit/3bea37242479ef0493a1a821deeeefe6ec5418df) by @Zhaocl1997 **mobile-app** 请求准入统一并新增共享能力消费
+
 ## 0.4.1
 
 ### 新功能
