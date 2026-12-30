@@ -2,8 +2,8 @@ import type { TransformOptions } from 'class-transformer'
 import { applyDecorators } from '@nestjs/common'
 import { Transform } from 'class-transformer'
 import isNil from 'lodash/isNil.js'
-import { round } from 'mathjs'
 import { WalnutAdminDecoratorTransformDefault } from '../common/default'
+import { roundNumber } from './number-round'
 
 const defaultReqOpt = (): IWADTNumReqOpt => ({})
 
@@ -80,9 +80,9 @@ export function WalnutAdminDecoratorTransformNumberRound(
     if (value === 0) return 0
 
     if (isArray && Array.isArray(value)) {
-      return value.map((v: number) => round(v, precision))
+      return value.map((v: number) => roundNumber(v, precision))
     }
 
-    return round(value, precision)
+    return roundNumber(value, precision)
   }, options)
 }
