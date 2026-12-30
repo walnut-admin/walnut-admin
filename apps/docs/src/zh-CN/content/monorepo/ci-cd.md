@@ -202,6 +202,25 @@ pnpm walnut images:build      # 本地构建 backend + frontend（先按 deploy/
 
 > ⚠️ **本地跑 actionlint 时务必装 shellcheck**。actionlint 只有在 PATH 上存在 `shellcheck` 时才做 SC* 检查：本机没装 → 本地 exit 0，而 ubuntu-latest runner 预装 → 同一个文件在 CI 上退出码 1（本仓首跑就是这么红了一次：`docker login $REGISTRY` 少引号，SC2086）。
 
+## 按需测试步骤：浏览器与根文件扫描
+
+`ci.yml` 的 `quality` job 在 `Tests (affected)` 前运行 `tooling/scripts/src/ci/ci-test-plan.ts`。它执行 `turbo run test --affected --dry=json`，把两个开关写进 `GITHUB_OUTPUT` 与 `GITHUB_STEP_SUMMARY`（含 base/head、受影响任务数、命中原因）：
+
+- **浏览器（`browser_install`）**：仅当计划包含 `tooling/scripts/src/ci/browser-test-projects.ts` 的 `BROWSER_TEST_TASK_IDS`（当前为 `@walnut/admin#test`）时为 true；否则跳过版本解析、缓存与安装。**不按 `apps/admin/**` 路径过滤**，共享包与配置变化由 Turbo 图决定。安装命令是 `playwright install --with-deps --only-shell chromium`：browser project 为 `headless: true` 且未指定 channel，Playwright 的 headless 路径使用 `chromium_headless_shell`，不需要完整 Chromium；`--with-deps` 仍装系统库。缓存 key 与 restore-keys 带 `headless-shell`，旧的完整 Chromium 缓存（`...-chromium-v1` / `...-chromium-`）不会命中。需要 headed 调试时本地仍执行 `pnpm --filter @walnut/admin exec playwright install chromium`。
+- **根文件扫描补测（`scripts_supplement`）**：计划未选中 `@walnut/scripts#test`，且 `git diff` 命中 `.github/**`、`deploy/**` 或根级非 Markdown 文件时为 true，随后补跑 `pnpm --filter @walnut/scripts test`（不经 turbo 缓存）。这些测试运行期直接读 workflow / deploy / 根配置，`--affected` 只选根 `//` 时会漏跑（如 `ci-workflow.test.ts`、`check-turbo-cache.test.ts`、`check-workflow-shell.test.ts`）；计划已含 scripts#test 时不重复跑。
+- **保守（fail-open）**：base/head 缺失或全零、turbo 计划不可解析、diff 拿不到时脚本输出 true；workflow 条件写 `!= 'false'`，计划步骤失败（输出缺失）仍安装 / 补跑。脚本不读取 secret。
+- **本地缓存失效**：`tooling/scripts/turbo.json` 给 `test.inputs` 增加同口径根文件（`.github/**`、`deploy/**`、根级文件并排除根级 Markdown），本地 `turbo run test` 不会回放陈旧结果。
+
+本地验证：
+
+```bash
+pnpm --filter @walnut/scripts exec vitest run src/ci/__tests__/ci-test-plan.test.ts src/ci/__tests__/browser-test-projects.test.ts src/ci/__tests__/ci-workflow.test.ts
+pnpm --filter @walnut/admin exec vitest run --project browser   # browser project（headless shell / 完整 Chromium 均可）
+TURBO_SCM_BASE=<base-sha> TURBO_SCM_HEAD=<head-sha> pnpm exec node tooling/scripts/src/ci/ci-test-plan.ts
+pnpm walnut lint:workflows
+pnpm walnut lint:workflows-shell
+```
+
 ## 本地复刻 CI（`pnpm walnut ci:local`）
 
 `pnpm prepush` 与 `pnpm walnut ci:local` 是**两件事，谁也替代不了谁**：
