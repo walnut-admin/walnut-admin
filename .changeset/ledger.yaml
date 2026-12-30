@@ -1809,6 +1809,10 @@
     - soft-eggs-kneel
     - warm-eels-attack
     - wicked-snails-cheat
+"@walnut/scripts@0.4.4":
+  dir: tooling/scripts
+  intents:
+    - happy-doors-sell
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
