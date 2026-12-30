@@ -73,17 +73,21 @@ function argvOf(step: Step): readonly string[] {
 }
 
 interface ParsedWorkflowStep {
+  id?: string
   name?: string
   run?: string
   uses?: string
   if?: string
   'working-directory'?: string
+  'continue-on-error'?: boolean | string
+  with?: Record<string, unknown>
 }
 
 interface ParsedWorkflowJob {
   name?: string
   services?: Record<string, unknown>
   env?: Record<string, unknown>
+  if?: string
   steps?: ParsedWorkflowStep[]
 }
 
@@ -203,5 +207,88 @@ describe('ci.yml —— GitHub CI 不触碰数据库（openapi job 是纯静态 
       'pnpm walnut contract:diff',
     ])
       expect(runs, `openapi job 里应当有 ${command}`).toContain(command)
+  })
+})
+
+describe('ci.yml —— Browser Mode 按需安装 / 根文件扫描测试补跑', () => {
+  const qualitySteps = ciDoc.jobs?.quality?.steps ?? []
+  const stepById = (id: string): ParsedWorkflowStep | undefined =>
+    qualitySteps.find((step) => step.id === id)
+  const stepNamed = (name: string): ParsedWorkflowStep | undefined =>
+    qualitySteps.find((step) => step.name === name)
+
+  it('计划步骤先跑、失败不拦 job（输出缺失时由 fail-open 条件兜底）', () => {
+    const plan = stepById('test_plan')
+    expect(plan, 'quality 里应当有 id=test_plan 的计划步骤').toBeDefined()
+    expect(plan?.run?.trim()).toBe('pnpm exec node tooling/scripts/src/ci/ci-test-plan.ts')
+    expect(plan?.['continue-on-error'], '计划步骤失败不应让 job 直接红，后面按保守分支继续').toBe(
+      true,
+    )
+    const planIndex = qualitySteps.indexOf(plan!)
+    const versionIndex = qualitySteps.indexOf(stepById('playwright_version')!)
+    const installIndex = qualitySteps.indexOf(
+      stepNamed('Install Chromium headless shell (Vitest Browser Mode)')!,
+    )
+    expect(planIndex).toBeGreaterThanOrEqual(0)
+    expect(versionIndex, '计划必须在解析 Playwright 版本之前').toBeGreaterThan(planIndex)
+    expect(installIndex, '安装步骤必须在安装前用同一份计划').toBeGreaterThan(planIndex)
+  })
+
+  it('解析版本 / 恢复缓存 / 安装三步共用同一个条件，且缺输出时仍执行（!= false）', () => {
+    const condition = "steps.test_plan.outputs.browser_install != 'false'"
+    for (const name of [
+      'Resolve Playwright version',
+      'Restore Playwright headless-shell cache',
+      'Install Chromium headless shell (Vitest Browser Mode)',
+    ]) {
+      const step = stepNamed(name)
+      expect(step, `应当有「${name}」这一步`).toBeDefined()
+      expect(step?.if, `「${name}」必须受 browser_install 控制`).toBe(condition)
+    }
+  })
+
+  it('只安装 Chromium headless shell（--only-shell），仍带 --with-deps 装系统依赖', () => {
+    const install = stepNamed('Install Chromium headless shell (Vitest Browser Mode)')
+    const run = install?.run?.trim() ?? ''
+    expect(run).toBe(
+      'pnpm --filter @walnut/admin exec playwright install --with-deps --only-shell chromium',
+    )
+  })
+
+  it('缓存 key / restore-keys 使用 headless-shell 段，不会命中旧的完整 Chromium 缓存', () => {
+    const restore = stepNamed('Restore Playwright headless-shell cache')
+    const key = String(restore?.with?.key ?? '')
+    const restoreKeys = String(restore?.with?.['restore-keys'] ?? '')
+    expect(key).toMatch(/-playwright-.*-headless-shell-v\d+$/)
+    expect(key).not.toMatch(/-playwright-.*-chromium-v\d+$/)
+    for (const line of restoreKeys
+      .split('\n')
+      .map((item) => item.trim())
+      .filter(Boolean)) {
+      expect(line).toMatch(/-playwright-.*-headless-shell-$/)
+      expect(line).not.toMatch(/-playwright-.*-chromium-$/)
+    }
+  })
+
+  it('scripts 补跑只在 scripts_supplement != false 时执行，跑真正的包测试且排在 Tests 之后', () => {
+    const supplement = stepNamed('Root-scanned tests (workflow / deploy / root config)')
+    expect(supplement, '应当有根级扫描测试补跑步骤').toBeDefined()
+    expect(supplement?.if).toBe("steps.test_plan.outputs.scripts_supplement != 'false'")
+    expect(supplement?.run?.trim()).toBe('pnpm --filter @walnut/scripts test')
+    const tests = stepNamed('Tests (affected)')
+    expect(qualitySteps.indexOf(supplement!)).toBeGreaterThan(qualitySteps.indexOf(tests!))
+  })
+
+  it('没有任何 job / step 的 if 引用 secrets（会让整个 workflow 启动即失败）', () => {
+    const offenders: string[] = []
+    for (const [jobId, job] of Object.entries(ciDoc.jobs ?? {})) {
+      if (typeof job.if === 'string' && job.if.includes('secrets'))
+        offenders.push(`jobs.${jobId}.if`)
+      for (const [index, step] of (job.steps ?? []).entries()) {
+        if (typeof step.if === 'string' && step.if.includes('secrets'))
+          offenders.push(`jobs.${jobId}.steps[${index}]${step.name ? `（${step.name}）` : ''}.if`)
+      }
+    }
+    expect(offenders).toEqual([])
   })
 })
