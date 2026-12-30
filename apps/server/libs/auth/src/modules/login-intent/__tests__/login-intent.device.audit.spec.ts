@@ -1,8 +1,9 @@
+import type { KeyObject } from 'node:crypto'
 import type { IWalnutAdminAuthAuditEvent } from '../../audit/auth-audit.service'
 import type { ILoginIntentDeviceConfirmer } from '../login-intent.device.service'
 import type { ILoginIntentView } from '../login-intent.types'
 import { Buffer } from 'node:buffer'
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { generateKeyPair, sign } from 'node:crypto'
 import { Logger } from '@nestjs/common'
 import { ClientType } from '@walnut/contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -99,15 +100,23 @@ function makeView(state: ILoginIntentView['state'] = LoginIntentState.PENDING): 
   }
 }
 
-function newSigningMaterial() {
-  const pair = generateKeyPairSync('ed25519')
-  const jwk = pair.publicKey.export({ format: 'jwk' }) as { x?: string }
-
-  return { privateKey: pair.privateKey, publicKey: jwk.x ?? '' }
+async function newSigningMaterial() {
+  // 异步生成：同步 generateKeyPairSync 的 KEYPAIRGENREQUEST 资源永不 destroy，会被
+  // --detectAsyncLeaks 误记为泄漏；异步版完成时正常收尾（见 session-key.crypto.spec 同注）。
+  return new Promise<{ privateKey: KeyObject; publicKey: string }>((resolve, reject) => {
+    generateKeyPair('ed25519', (error, publicKey, privateKey) => {
+      if (error) {
+        reject(error)
+        return
+      }
+      const jwk = publicKey.export({ format: 'jwk' }) as { x?: string }
+      resolve({ privateKey, publicKey: jwk.x ?? '' })
+    })
+  })
 }
 
 function signDecision(
-  privateKey: ReturnType<typeof newSigningMaterial>['privateKey'],
+  privateKey: Awaited<ReturnType<typeof newSigningMaterial>>['privateKey'],
   decision: 'approve' | 'deny',
 ): string {
   const text = buildDeviceApproveText({
@@ -231,7 +240,7 @@ afterEach(() => {
 describe('device intent audit：create → attach → approve → claim', () => {
   it('全链写 login_intent_*（kind=device）与 sys_log_auth(type=device、identifier=device:<ref>)', async () => {
     const h = makeHarness()
-    const key = newSigningMaterial()
+    const key = await newSigningMaterial()
 
     h.ticket.create.mockResolvedValue({
       ok: true,
@@ -464,7 +473,7 @@ describe('device intent audit：失败 / 中间态 / 旁路', () => {
 
   it('deny 成功记 login_intent_deny；approve 验签失败记 failure（kind=device，不写 sys_log_auth）', async () => {
     const h = makeHarness()
-    const key = newSigningMaterial()
+    const key = await newSigningMaterial()
 
     h.deviceKeyRepo.findActiveByKeyIdAndDeviceId.mockResolvedValue({
       keyId: KEY_ID,

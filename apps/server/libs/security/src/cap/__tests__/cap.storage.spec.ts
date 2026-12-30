@@ -52,6 +52,15 @@ function createStorage(
   return new CapRedisStorage(() => client, options)
 }
 
+/** 可手动 resolve 的 Promise：用于「命令挂起」用例，断言后把它 settle 掉。 */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+
 describe('cap.storage：AUTH_CAP_TOKEN_STORE 模式解析', () => {
   it('默认 file；显式 redis 才启用共享存储；脏值保守回落 file（启动校验另拦）', () => {
     expect(resolveCapTokenStoreMode({})).toBe('file')
@@ -264,17 +273,22 @@ describe('cap.storage：fail-closed（不静默回退本地/文件）', () => {
   })
 
   it('操作超时 → 拒绝（不无限等待重连中的连接）', async () => {
+    const pendingGetDel = deferred<string | null>()
     const pending = {
       isOpen: true,
       isReady: true,
       set: vi.fn(async () => new Promise<never>(() => undefined)),
-      getDel: vi.fn(async (): Promise<string | null> => new Promise(() => undefined)),
+      getDel: vi.fn(async () => pendingGetDel.promise),
       del: vi.fn(async (): Promise<number> => new Promise(() => undefined)),
     }
     const storage = new CapRedisStorage(() => pending, { timeoutMs: 15 })
 
     await expect(storage.tokens.get('k')).rejects.toThrow('timeout')
     await sleep(25)
+
+    // 超时后迟到的 GETDEL 结果被丢弃；settle 掉假 Promise 以释放泄漏检测里的 pending 资源。
+    pendingGetDel.resolve(null)
+    await pendingGetDel.promise
   })
 
   it('超时后迟到完成的 GETDEL 仍可能消费 state（withTimeout 不取消命令，重试看到缺失）', async () => {

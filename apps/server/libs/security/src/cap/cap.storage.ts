@@ -79,10 +79,14 @@ function boundedTtlMs(expires: number, now: number): number {
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined
+  let releaseTimeout: (() => void) | undefined
   try {
     return await Promise.race([
       promise,
-      new Promise<T>((_resolve, reject) => {
+      new Promise<T>((resolve, reject) => {
+        // 输掉 race 的超时 Promise 必须显式 settle：否则它（及 race 挂在它上面的 reaction）
+        // 会作为 pending Promise 挂到 GC，泄漏检测会把它记成 PROMISE 泄漏。
+        releaseTimeout = () => resolve(undefined as T)
         timer = setTimeout(
           () => reject(new Error('CAP Redis storage operation timeout')),
           timeoutMs,
@@ -91,6 +95,7 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
     ])
   } finally {
     if (timer !== undefined) clearTimeout(timer)
+    releaseTimeout?.()
   }
   // 注意：Promise.race 只丢弃落败 Promise 的调用方等待，底层 Redis 命令仍可能完成
   // （GETDEL 尤其非幂等）。不可以在超时后假设 state 未被消费而自动重放校验。

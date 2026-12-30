@@ -1,10 +1,11 @@
 import type { OnApplicationShutdown, OnModuleDestroy } from '@nestjs/common'
 import process from 'node:process'
+import Cap from '@cap.js/server'
 import { Injectable } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { AppTechCookieService } from '@walnut-server/cookie'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SecurityCapService } from '../cap.service'
 
@@ -18,6 +19,29 @@ import { SecurityCapService } from '../cap.service'
  */
 
 const events: string[] = []
+
+/**
+ * cap.js 构造期 fire-and-forget 的 `_loadTokens()`（file 模式读/建 tokens 文件）：
+ * 在原型上记录并被用例收尾 await，避免文件结束时 fs 加载链仍在途（泄漏检测会记账）。
+ */
+const pendingCapTokenLoads: Promise<void>[] = []
+const originalLoadTokens = (Cap.prototype as unknown as { _loadTokens: () => Promise<void> })
+  ._loadTokens
+
+beforeEach(() => {
+  vi.spyOn(
+    Cap.prototype as unknown as { _loadTokens: () => Promise<void> },
+    '_loadTokens',
+  ).mockImplementation(async function (this: Cap) {
+    const loading = originalLoadTokens.call(this)
+    pendingCapTokenLoads.push(loading)
+    return loading
+  })
+})
+
+afterEach(async () => {
+  await Promise.all(pendingCapTokenLoads.splice(0))
+})
 
 @Injectable()
 class SpecFakeRedis implements OnModuleDestroy {

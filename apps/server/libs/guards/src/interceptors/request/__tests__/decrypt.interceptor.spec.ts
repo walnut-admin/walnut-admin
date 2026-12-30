@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer'
 import {
   constants,
   createCipheriv,
-  generateKeyPairSync,
+  generateKeyPair,
   privateDecrypt,
   publicEncrypt,
   randomBytes,
@@ -296,11 +296,24 @@ describe('拦截器 WalnutAdminInterceptorRequestDecrypt（strict 严格信封�
  */
 describe('securityRsaService.decryptRequestValueWIthServerRsaPrivKey（wire 互逆）', () => {
   it('rsa-oaep-sha256 + aes-256-gcm 信封可还原；任何坏输入都是 40011', async () => {
-    const { publicKey, privateKey } = generateKeyPairSync('rsa', {
-      modulusLength: 2048,
-      publicKeyEncoding: { type: 'spki', format: 'pem' },
-      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-    })
+    // 异步生成（await）：同步 generateKeyPairSync 的 KEYPAIRGENREQUEST async 资源永不 destroy，
+    // 会被 --detectAsyncLeaks 误记为泄漏；异步版本完成时会正常收尾（见 session-key.crypto.spec 同注）。
+    const { publicKey, privateKey } = await new Promise<{ publicKey: string; privateKey: string }>(
+      (resolve, reject) => {
+        generateKeyPair(
+          'rsa',
+          {
+            modulusLength: 2048,
+            publicKeyEncoding: { type: 'spki', format: 'pem' },
+            privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+          },
+          (error, generatedPublicKey, generatedPrivateKey) => {
+            if (error) reject(error)
+            else resolve({ publicKey: generatedPublicKey, privateKey: generatedPrivateKey })
+          },
+        )
+      },
+    )
 
     const cacheRsaService = { getRsaPubKeyCache: vi.fn(async () => publicKey) }
     const keyStore: IWalnutAdminKeyStore = {

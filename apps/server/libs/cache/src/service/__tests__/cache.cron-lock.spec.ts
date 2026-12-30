@@ -82,6 +82,15 @@ function heldToken(setIfAbsent: ReturnType<typeof vi.fn>, call = 0): string {
   return args[1] as string
 }
 
+/** 可手动 resolve 的 Promise：用于「Redis 命令挂起」用例，断言后把它 settle 掉。 */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+
 describe('appTechCacheCronLockService', () => {
   afterEach(() => {
     // 超时用例用假时钟推进 1s：恢复真实时钟，避免影响同文件后续用例
@@ -149,7 +158,8 @@ describe('appTechCacheCronLockService', () => {
     vi.useFakeTimers()
     const { cache, deleteIfValue } = createFakeCache()
     // 模拟断连重连：命令进入 offline queue，既不 resolve 也不 reject
-    cache.setIfAbsent = vi.fn(async () => new Promise<boolean>(() => {}))
+    const pendingAcquire = deferred<boolean>()
+    cache.setIfAbsent = vi.fn(async () => pendingAcquire.promise)
     const service = new AppTechCacheCronLockService(cache)
     const fn = vi.fn(async () => 42)
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
@@ -168,6 +178,10 @@ describe('appTechCacheCronLockService', () => {
     expect(deleteIfValue).not.toHaveBeenCalled()
     expect(warn).toHaveBeenCalled()
     warn.mockRestore()
+
+    // 迟到的 SET NX 结果不会改变本次 fail-open 决定；settle 掉假 Promise 以释放泄漏检测资源。
+    pendingAcquire.resolve(false)
+    await pendingAcquire.promise
   })
 
   it('任务体抛错：异常上抛，finally 仍释放锁', async () => {

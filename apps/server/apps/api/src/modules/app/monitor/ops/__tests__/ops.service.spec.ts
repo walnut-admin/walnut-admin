@@ -418,11 +418,9 @@ describe('appMonitorOpsService：PG / Redis 降级（不泄 message）', () => {
   })
 
   it('pg 探活挂起 → 超时后只置 pg down（不无限等待；Redis 结果照常）', async () => {
-    const neverSettles = new Promise<never>(() => {})
+    const pendingPg = deferred<void>()
     const harness = createHarness({
-      pgQuery: async () => {
-        await neverSettles
-      },
+      pgQuery: async () => pendingPg.promise,
       probeTimeoutMs: 25,
     })
 
@@ -436,14 +434,16 @@ describe('appMonitorOpsService：PG / Redis 降级（不泄 message）', () => {
     expect(overview.health.latencyMs.pg).toBeNull()
     expect(overview.health.latencyMs.redis).toBeTypeOf('number')
     expect(elapsedMs).toBeLessThan(5_000)
+
+    // 超时后迟到的查询结果被丢弃；settle 掉假 Promise 以释放泄漏检测里的 pending 资源。
+    pendingPg.resolve(undefined)
+    await pendingPg.promise
   })
 
   it('redis 探活挂起 → 超时后只置 redis down', async () => {
-    const neverSettles = new Promise<never>(() => {})
+    const pendingRedis = deferred<void>()
     const harness = createHarness({
-      redisPing: async () => {
-        await neverSettles
-      },
+      redisPing: async () => pendingRedis.promise,
       probeTimeoutMs: 25,
     })
 
@@ -453,6 +453,9 @@ describe('appMonitorOpsService：PG / Redis 降级（不泄 message）', () => {
     expect(overview.health.pg).toBe('up')
     expect(overview.health.redis).toBe('down')
     expect(overview.health.latencyMs.redis).toBeNull()
+
+    pendingRedis.resolve(undefined)
+    await pendingRedis.promise
   })
 })
 

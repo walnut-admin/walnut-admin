@@ -94,6 +94,15 @@ function deps(overrides: Partial<Parameters<typeof mountProbeRoutes>[1]> = {}) {
   }
 }
 
+/** 可手动 resolve 的 Promise：用于「探活挂起」用例，断言后把它 settle 掉。 */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+
 afterEach(() => {
   setDraining(false)
   vi.useRealTimers()
@@ -171,9 +180,10 @@ describe('mountProbeRoutes', () => {
 
   it('ready：PG 1.5s 内不返回 → 超时按 down 计（不无限挂住）', async () => {
     vi.useFakeTimers()
+    const pendingQuery = deferred<unknown>()
     const { invoke } = createHarness(
       deps({
-        pg: () => ({ query: async () => new Promise(() => {}) }) as unknown as DataSource,
+        pg: () => ({ query: vi.fn(async () => pendingQuery.promise) }) as unknown as DataSource,
       }),
     )
 
@@ -186,6 +196,10 @@ describe('mountProbeRoutes', () => {
       status: 'error',
       checks: { pg: 'down', redis: 'up' },
     })
+
+    // 超时后迟到的查询结果被丢弃；settle 掉假 Promise 以释放泄漏检测里的 pending 资源。
+    pendingQuery.resolve({ rows: [] })
+    await pendingQuery.promise
   })
 
   it('draining：SIGTERM 置位后 ready 直接 503 { status: draining }，不触碰依赖', async () => {
