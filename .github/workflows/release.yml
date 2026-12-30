@@ -137,6 +137,15 @@ jobs:
       - name: Type check
         run: pnpm types:check
 
+      # `pnpm test` 是全量测试（不是 affected），每次发布都会跑 admin 的 Browser Mode
+      # （真实 Chromium 里的 Browser Mode 组件用例），因此这里必须无条件安装 Playwright 的
+      # Chromium headless shell，不能像 ci.yml 那样按受影响计划跳过。版本解析、headless-shell
+      # 缓存与 `--with-deps --only-shell chromium` 安装统一走共享 composite action，与 ci.yml
+      # 同源；workflow 守卫测试会检查所有运行 admin / Browser Mode 测试的 job 都在测试前调用。
+      # 这里不引用任何 secret（secrets 不能写进 if）。
+      - name: Install Playwright headless shell (Vitest Browser Mode)
+        uses: ./.github/actions/install-playwright-headless-shell
+
       - name: Tests
         run: pnpm test
 

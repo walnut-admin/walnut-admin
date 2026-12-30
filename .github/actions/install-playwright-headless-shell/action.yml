@@ -1,0 +1,38 @@
+name: Install Playwright headless-shell
+description: 解析 Playwright 版本、恢复缓存并安装 Vitest Browser Mode 所需的 Chromium headless shell
+
+# 为什么抽成 composite action：
+# - ci.yml 的 quality job 与 release.yml 的 verify job 都会跑 admin 的 Browser Mode；
+#   版本解析 / 缓存 key / --only-shell 安装必须是同一份逻辑，否则一处新增浏览器依赖就会漂移
+#   （v0.4.3 release 的 Quality gates 曾因 release.yml 缺安装步骤而找不到 headless shell）。
+# - browser project 固定 headless: true 且未指定 channel，Playwright 的 headless 路径使用
+#   chromium_headless_shell；--only-shell 不下载完整 Chromium，--with-deps 补齐系统库。
+# - 缓存 key / restore-keys 必须保留 `-headless-shell-` 段：旧的 `...-chromium-v1` /
+#   `...-chromium-` 缓存里是完整 Chromium，改回会把旧缓存重新拉回来。
+# - 调用方必须在测试步骤之前调用本 action；workflow 守卫测试会扫所有会运行 admin / Browser Mode
+#   测试的 workflow。不要把 secrets 写进任何 if（本 action 不接收也不判断 secret）。
+#
+# 调用前需已 checkout 并 pnpm install（Playwright 版本从 apps/admin/node_modules 读取）。
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve Playwright version
+      id: playwright_version
+      shell: bash
+      run: |
+        set -euo pipefail
+        version="$(node -p "require('./apps/admin/node_modules/playwright/package.json').version")"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - name: Restore Playwright headless-shell cache
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}-headless-shell-v1
+        restore-keys: |
+          ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}-headless-shell-
+
+    - name: Install Chromium headless shell (Vitest Browser Mode)
+      shell: bash
+      run: pnpm --filter @walnut/admin exec playwright install --with-deps --only-shell chromium

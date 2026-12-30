@@ -1,5 +1,5 @@
 /**
- * Browser Mode 的 CI 门禁清单与静态发现（`ci.yml` 用它决定是否安装 Chromium）。
+ * Browser Mode 的安装门禁清单、静态发现与 workflow 守卫（`ci.yml` / `release.yml`）。
  *
  * 清单真源是 `BROWSER_TEST_TASK_IDS`：新增 / 删除启用 browser project 的包必须同步。
  * 守卫测试扫 `pnpm-workspace.yaml` 包内的 `vitest*.config.*` / `vite*.config.*`，用 TS 解析器
@@ -32,6 +32,124 @@ import { parse as parseYaml } from 'yaml'
  * 新增 / 删除启用 browser project 的包时改这里，守卫测试会强制同步。
  */
 export const BROWSER_TEST_TASK_IDS = ['@walnut/admin#test'] as const
+
+/** 共享 composite action：解析 Playwright 版本 → 恢复 headless-shell 缓存 → 安装 headless shell */
+export const PLAYWRIGHT_HEADLESS_ACTION = './.github/actions/install-playwright-headless-shell'
+
+/** 安装命令（action.yml 与守卫测试同一口径） */
+export const PLAYWRIGHT_INSTALL_COMMAND =
+  'pnpm --filter @walnut/admin exec playwright install --with-deps --only-shell chromium'
+
+export interface WorkflowStepLike {
+  name?: string
+  uses?: string
+  run?: string
+  if?: string
+  with?: Record<string, unknown>
+}
+
+export interface WorkflowJobLike {
+  name?: string
+  steps?: WorkflowStepLike[]
+}
+
+export interface WorkflowDocLike {
+  jobs?: Record<string, WorkflowJobLike>
+}
+
+export interface BrowserTestRun {
+  jobId: string
+  jobName: string
+  stepIndex: number
+  stepName: string
+  /** 命中的第一行命令，便于报错定位 */
+  command: string
+}
+
+const ROOT_TEST_COMMAND = /\bpnpm(?:\s+run)?\s+(?:test|check|prepush)(?=\s|$|[;&|)])/
+const WALNUT_TEST_COMMAND = /\bpnpm\s+walnut\s+(?:test|check|prepush)(?=\s|$|[;&|)])/
+const ADMIN_TEST_COMMAND =
+  /\bpnpm\b[^\n]*?(?:(?:--filter(?:=|\s+)|-F\s+)["']?@walnut\/admin\b|(?:-C|--dir|--prefix)(?:=|\s+)["']?apps\/admin\b)[^\n]+?\b(?:test(?::[\w-]+)?|vitest)\b/
+const DRY_RUN_FLAG = /\s--dry(?:=json|-run)?\b/
+
+function segmentRunsBrowserTests(segment: string): boolean {
+  // `--dry=json` / `--dry-run` 只打印计划，不执行测试，不需要浏览器
+  if (DRY_RUN_FLAG.test(` ${segment}`)) return false
+  if (ROOT_TEST_COMMAND.test(segment) || WALNUT_TEST_COMMAND.test(segment)) return true
+  if (ADMIN_TEST_COMMAND.test(segment)) return true
+  const tokens = segment.split(/\s+/).map((token) => token.replace(/^[()]+|[()]+$/g, ''))
+  return tokens.includes('turbo') && tokens.includes('test')
+}
+
+/**
+ * 一段 workflow `run:` 脚本是否会运行 admin / Browser Mode 测试（或会带上测试的整仓检查）。
+ * 只跳过注释与 `--dry=*` 计划步骤；`pnpm --filter @walnut/scripts test`、miniapp `test:runtime`
+ * 与 e2e harness 单测不触发——它们不需要 Playwright 的 headless shell。
+ */
+export function commandRunsBrowserTests(script: string): boolean {
+  for (const rawLine of script.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (line === '' || line.startsWith('#')) continue
+    if (
+      line
+        .split(/\s*(?:&&|\|\||;|\|)\s*/)
+        .some((segment) => segment !== '' && segmentRunsBrowserTests(segment))
+    )
+      return true
+  }
+  return false
+}
+
+/** 列出一个 workflow 里会运行浏览器相关测试的步骤 */
+export function findBrowserTestRuns(doc: WorkflowDocLike): BrowserTestRun[] {
+  const runs: BrowserTestRun[] = []
+  for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+    for (const [stepIndex, step] of (job.steps ?? []).entries()) {
+      if (typeof step.run !== 'string' || !commandRunsBrowserTests(step.run)) continue
+      const command =
+        step.run
+          .split(/\r?\n/)
+          .find((line) => {
+            const trimmed = line.trim()
+            return trimmed !== '' && !trimmed.startsWith('#') && commandRunsBrowserTests(trimmed)
+          })
+          ?.trim() ?? ''
+      runs.push({
+        jobId,
+        jobName: job.name ?? jobId,
+        stepIndex,
+        stepName: step.name ?? `#${stepIndex + 1}`,
+        command,
+      })
+    }
+  }
+  return runs
+}
+
+/**
+ * 防漏守卫：任何运行浏览器相关测试的 job，必须在**第一个**测试步骤之前调用共享安装 action。
+ * 返回空数组 = 通过；否则每条是可直接定位到 job / 步骤的说明。
+ */
+export function missingPlaywrightInstallViolations(doc: WorkflowDocLike): string[] {
+  const violations: string[] = []
+  for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+    const steps = job.steps ?? []
+    const firstTest = steps.findIndex(
+      (step) => typeof step.run === 'string' && commandRunsBrowserTests(step.run),
+    )
+    if (firstTest < 0) continue
+    const covered = steps
+      .slice(0, firstTest)
+      .some((step) => step.uses === PLAYWRIGHT_HEADLESS_ACTION)
+    if (!covered) {
+      const step = steps[firstTest]
+      violations.push(
+        `jobs.${jobId}（${job.name ?? jobId}）的「${step?.name ?? `#${firstTest + 1}`}」运行了浏览器相关测试，但之前没有调用 ${PLAYWRIGHT_HEADLESS_ACTION}`,
+      )
+    }
+  }
+  return violations
+}
 
 /** 扫包内配置时跳过的目录（构建产物 / 缓存 / 安装物，永远不含源码配置）。 */
 const SKIP_DIRS = new Set([

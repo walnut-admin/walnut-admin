@@ -113,6 +113,23 @@ export function listWorkflows(root: string = REPO_ROOT): string[] {
     .map((name) => `${WORKFLOW_DIR}/${name}`)
 }
 
+/** 列本地 composite action（`action.yml` / `action.yaml`）——它们的 `run:` 同样是字符串里的 shell */
+export function listActionFiles(root: string = REPO_ROOT): string[] {
+  const base = join(root, '.github/actions')
+  if (!existsSync(base)) return []
+  const files: string[] = []
+  for (const name of readdirSync(base).sort()) {
+    for (const file of ['action.yml', 'action.yaml']) {
+      const rel = `.github/actions/${name}/${file}`
+      if (existsSync(join(root, rel))) {
+        files.push(rel)
+        break
+      }
+    }
+  }
+  return files
+}
+
 /** 门禁主体 */
 export async function main(): Promise<void> {
   const bash = findBash()
@@ -123,7 +140,9 @@ export async function main(): Promise<void> {
     )
   }
 
-  const files = listWorkflows()
+  const workflowFiles = listWorkflows()
+  const actionFiles = listActionFiles()
+  const files = [...workflowFiles, ...actionFiles]
   if (files.length === 0) throw new PreconditionError(`没有找到工作流文件（${WORKFLOW_DIR}/*.yml）`)
 
   const failures: string[] = []
@@ -148,5 +167,7 @@ export async function main(): Promise<void> {
       `workflow 里有 ${failures.length} 段 shell 语法错（bash -n 判定）：\n\n${failures.join('\n\n')}`,
     )
 
-  out(`workflow shell 语法：${files.length} 个文件、${checked} 段 shell 块，bash -n 全部通过`)
+  out(
+    `workflow / 本地 action shell 语法：${workflowFiles.length} 个 workflow、${actionFiles.length} 个本地 action、${checked} 段 shell 块，bash -n 全部通过`,
+  )
 }

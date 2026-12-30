@@ -75,6 +75,8 @@ flowchart TB
 > admin 的 vitest 分三个 project：`node`（`environment: 'node'`，只收显式清单里的无 DOM 用例）、`unit`（jsdom，收集 `src/**/*.test.ts` / `*.spec.ts` 并排除 `NODE_TEST_FILES` 与 `BROWSER_TEST_FILES`，是新增测试的默认落点）、`browser`（独立 Vitest Browser Mode project，Playwright + headless Chromium，只收显式清单）。browser 清单当前覆盖 `PolicyCatalogGroups` 的真实布局 / 横向滚动 / 折叠交互、`CodeBlock` 的 UnoCSS 粘性表头、`StatusDot` 的 scoped 动画与 UnoCSS 样式；三个 project 的清单与排除规则以 `apps/admin/vitest.config.ts` 为准，准入判据与扩展步骤见 [如何新增 / 维护测试](/content/testing/how-to-add)。本地首次运行前执行 `pnpm --filter @walnut/admin exec playwright install chromium`（只需 headless 时可加 `--only-shell`，headed 调试仍需完整 Chromium）。
 >
 > CI 的 `quality` job 先由 `tooling/scripts/src/ci/ci-test-plan.ts` 读取 Turbo 当次 test 受影响计划，**仅当计划包含 `@walnut/admin#test` 时**才恢复/安装浏览器：`playwright install --with-deps --only-shell chromium`。browser project 是 `headless: true` 且未指定 channel，Playwright 使用 `chromium_headless_shell`；缓存 key 带 `headless-shell`，不复用旧的完整 Chromium 缓存。新增启用 browser project 的包必须登记到 `BROWSER_TEST_TASK_IDS`（守卫测试会拦）。
+>
+> `release.yml` 的 `verify`（Quality gates）跑全量 `pnpm test`，因此**无条件**在测试前调用共享 composite action `.github/actions/install-playwright-headless-shell`（与 `ci.yml` 同源：版本解析 + headless-shell 缓存 + `--only-shell` 安装）。守卫测试会扫描所有运行 admin / Browser Mode 测试的 workflow，缺安装即红；改缓存 key 或安装命令时只需改 action 并同步测试。
 
 ## 异步泄漏体检（可选，仅 server）
 

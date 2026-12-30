@@ -85,8 +85,9 @@ flowchart TD
 ## verify：质量门禁
 
 1. 检出完整历史（`fetch-depth: 0`），用 `pnpm/action-setup` 与 `actions/setup-node`（Node `24.24.0`，pnpm 缓存）安装依赖：`pnpm install --frozen-lockfile`。
-2. 依次运行：`pnpm walnut boundaries`、`pnpm walnut lint:cycles`、`pnpm lint`、`pnpm walnut lint:oxlint`、`pnpm walnut format:check`、`pnpm types:check`、`pnpm test`、`pnpm walnut syncpack:lint`。
-3. 它不构建镜像，也不解密 env；与 `images` 并行，因此 `images` 可能在它结束前就把镜像推上 TCR。Release 与 deploy 仍必须等两者都成功。
+2. 在 `pnpm test` 前调用共享 composite action `./.github/actions/install-playwright-headless-shell`：从 `apps/admin/node_modules/playwright/package.json` 解析 Playwright 版本，按版本恢复 / 保存 `~/.cache/ms-playwright`（key 带 `headless-shell`），并执行 `pnpm --filter @walnut/admin exec playwright install --with-deps --only-shell chromium`。`pnpm test` 是全量测试，包含 admin 的 Browser Mode 用例，所以 `verify` **无条件**安装，不能按 affected 跳过；`ci.yml` 的 `quality` 按需调用同一个 action。
+3. 依次运行：`pnpm walnut boundaries`、`pnpm walnut lint:cycles`、`pnpm lint`、`pnpm walnut lint:oxlint`、`pnpm walnut format:check`、`pnpm types:check`、`pnpm test`、`pnpm walnut syncpack:lint`。
+4. 它不构建镜像，也不解密 env；与 `images` 并行，因此 `images` 可能在它结束前就把镜像推上 TCR。Release 与 deploy 仍必须等两者都成功。
 
 ## images：构建并推送镜像
 
@@ -170,6 +171,7 @@ flowchart TD
 
 - **tag 是唯一锚点**：镜像 tag、GitHub Release 的 `tag_name`、部署 `image_tag` 都取 `github.ref_name`；`guard` 要求 ref 是 tag、形如 `vX.Y.Z` 且等于 `v<apps/admin version>`；`desktop` 与 `android` 额外断言各自包版本与 tag 一致。手动触发必须选 tag。
 - **门禁与发布次序**：Release 要等 `verify` 与 `images`；`deploy` 要等 `verify`、`images`、`release`。`images` 与 `verify` 并行，镜像可能在门禁结束前已推送到 registry。
+- **浏览器安装与 `ci.yml` 同源**：`verify` 在 `pnpm test` 前无条件调用 `.github/actions/install-playwright-headless-shell`，与 `ci.yml` 共用 Playwright 版本解析、`headless-shell` 缓存 key 与 `--only-shell` 安装；全量测试必含 admin Browser Mode，漏装会让发版质量门禁失败。
 - **pnpm deploy 次序**：`images` 里 `pnpm deploy --prod` 之后不再执行任何 pnpm 命令；staging 在 `build/image` 工作区内；`docker/bake-action` 必须显式 `source: .` 才能看到 staging；Dockerfile 落在 context 根。
 - **镜像最小面**：staging 白名单剔除 `env-local`、`env-encrypted` 与源码树；后端镜像只 COPY `deps/` 与 `app-overlay/`，migrations 必须随 app-overlay 进入且非空；明文 env 只由 compose bind mount 注入。
 - **凭据暴露面**：`ENV_KEYS` 由 `images`、`desktop` 的 job 级 env 绑定、由解密 action 消费；job 级 env 对该 job 内所有 step 与第三方 action 可见，属于已知的供应链暴露面，后续加固方向是收敛作用域并钉住 action 版本。`TCR_PASSWORD` 只经 stdin 给 `docker login`；写 Release 的 `GH_TOKEN` 只在上传步骤以 step env 出现，但 `release`、`desktop`、`android` 的 job 级 `contents: write` 权限作用于该 job 内所有 step；不把 secret 写进 `if`。
@@ -189,7 +191,7 @@ flowchart TD
 | 失败位置                           | 典型症状                                                                            | 处置                                                                                                                                            |
 | ---------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `guard`                            | ref 不是 tag、tag 不是严格 `vX.Y.Z`、或 tag 与 `apps/admin/package.json` 版本不一致 | 在正确的发布 tag 上重新运行；prerelease / build 后缀与分支名都不被接受                                                                          |
-| `verify`                           | 任一质量命令非零退出                                                                | 修代码后重新发版（新 commit 与新 tag）；仅因 runner 偶发失败可在该 run 重跑                                                                     |
+| `verify`                           | 任一质量命令非零退出（含 Browser Mode 缺少 Chromium headless shell）                | 修代码后重新发版（新 commit 与新 tag）；仅因 runner 偶发失败可在该 run 重跑                                                                     |
 | `images` 构建或 stage              | install、build、产物闸、`verify-deploy-stage`、bake 失败                            | 查看对应步骤日志；修复后在该 run 选择 Re-run all jobs（同 tag 与 SHA），分层缓存与前次已推 blob 可复用                                          |
 | `images` 推送                      | `docker push` 超时或重试耗尽                                                        | 日志带镜像名、attempt、timeout；先用 run summary 区分 build 与 push 慢；基础层大 blob 先跑 [warm-registry-base](./warm-registry-base.md) 再重跑 |
 | `images` 的 `Verify image digests` | `imagetools inspect` 重试后仍拿不到合法 `sha256` digest，或 `digests.json` 损坏     | 看 `Image digests` 步骤 warning 中的 attempt / got 值与 registry 状态；修复后重跑 images，成功路径必须三个镜像 digest 齐全                      |
