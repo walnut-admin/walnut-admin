@@ -1,5 +1,6 @@
+import type { KeyObject } from 'node:crypto'
 import { Buffer } from 'node:buffer'
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { generateKeyPair, sign } from 'node:crypto'
 import { p256Fingerprint, verifyP256Sha256 } from '@walnut/crypto-sdk/p256'
 import { sessionKeyFingerprint, sessionKeyKidForSpki } from '@walnut/sign-sdk/protocol'
 import { describe, expect, it } from 'vitest'
@@ -18,6 +19,19 @@ const GOLDEN_SIGNATURE_HEX =
   'ef3b4d38fb2b32394525de9f808d752f676e33bd9a2a57d2f0f36b3d1fdb9e3e29f826c7ee7f1db5a27419c15fac9180a1e4bbbeed68d7d75adedf868aaf66ea'
 
 const goldenSignature = Buffer.from(GOLDEN_SIGNATURE_HEX, 'hex').toString('base64url')
+
+/**
+ * 异步生成 EC 密钥对：同步 `generateKeyPairSync` 的 KEYPAIRGENREQUEST async 资源永不 destroy，
+ * 会被 `--detectAsyncLeaks` 误记为泄漏（Node async_hooks 盲区）；异步版完成时正常收尾。
+ */
+async function generateEcKeyPair(namedCurve: 'prime256v1' | 'secp384r1') {
+  return new Promise<{ publicKey: KeyObject; privateKey: KeyObject }>((resolve, reject) => {
+    generateKeyPair('ec', { namedCurve }, (error, publicKey, privateKey) => {
+      if (error) reject(error)
+      else resolve({ publicKey, privateKey })
+    })
+  })
+}
 
 describe('session-key crypto：SPKI 解析 / 指纹 / ES256 验签（crypto-sdk p256）', () => {
   it('golden 向量：server 解析 / crypto-sdk / protocol 的 fp 与 kid 同值', () => {
@@ -45,7 +59,7 @@ describe('session-key crypto：SPKI 解析 / 指纹 / ES256 验签（crypto-sdk 
   })
 
   it('新生成 P-256 密钥：Node 签名 ↔ 服务端验签互通；错误公钥 / 错误签名编码拒绝', async () => {
-    const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+    const { publicKey, privateKey } = await generateEcKeyPair('prime256v1')
     const spki = publicKey.export({ format: 'der', type: 'spki' }).toString('base64url')
 
     const message = 'v3\n12:GET\n...'
@@ -66,8 +80,8 @@ describe('session-key crypto：SPKI 解析 / 指纹 / ES256 验签（crypto-sdk 
     expect(await verifySessionKeyEs256('AAAA', message, signature)).toBe(false)
   })
 
-  it('只接受 canonical P-256 SPKI（91B DER）：P-384 / 带 padding / 非 canonical 拒绝', () => {
-    const p384 = generateKeyPairSync('ec', { namedCurve: 'secp384r1' })
+  it('只接受 canonical P-256 SPKI（91B DER）：P-384 / 带 padding / 非 canonical 拒绝', async () => {
+    const p384 = await generateEcKeyPair('secp384r1')
     const p384Spki = p384.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url')
     expect(parseSessionKeyPublicKey(p384Spki)).toBeNull()
 

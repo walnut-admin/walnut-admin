@@ -1,6 +1,6 @@
 import type { CallHandler, ExecutionContext } from '@nestjs/common'
 import { Buffer } from 'node:buffer'
-import { createHash, createHmac, hkdfSync } from 'node:crypto'
+import { createHash, createHmac, hkdf } from 'node:crypto'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import {
   WalnutAdminConstDecoratorFreeResponseMetadataKey,
@@ -191,7 +191,20 @@ function preAuthHarness(options: HarnessOptions = {}) {
 }
 
 /** 测试侧独立 v3 验签（Node crypto；不复用被测 buildResponseSignRawV3 内部逻辑）。 */
-function verifyHeaderV3(input: {
+/**
+ * 异步 HKDF：同步 `hkdfSync` 的 DERIVEBITSREQUEST async 资源永不 destroy，会被泄漏检测误记为泄漏；
+ * 仅替代测试自身的公式验算，生产侧同步 HKDF（response-sign.ts）仍会作为已知 Node 假阳性出现。
+ */
+async function hkdfAsync(ikm: Buffer, salt: Buffer, info: Buffer, length: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    hkdf('sha256', ikm, salt, info, length, (error, derivedKey) => {
+      if (error) reject(error)
+      else resolve(Buffer.from(derivedKey))
+    })
+  })
+}
+
+async function verifyHeaderV3(input: {
   header: string | undefined
   bodyText: string
   nonce: string
@@ -200,30 +213,24 @@ function verifyHeaderV3(input: {
   path: string
   keyKind?: 'session' | 'device'
   aesKey?: string
-}): boolean {
+}): Promise<boolean> {
   const matched = /^v3\.(e\d+)\.([0-9a-f]{64})$/.exec(input.header ?? '')
   if (matched === null) return false
   const epoch = Number(matched[1]!.slice(1))
   const aesKey = input.aesKey ?? AES_KEY
   const key =
     input.keyKind === 'device'
-      ? Buffer.from(
-          hkdfSync(
-            'sha256',
-            createHash('sha256').update(Buffer.from(aesKey, 'utf8')).digest(),
-            Buffer.from(aesKey, 'utf8'),
-            Buffer.from(`walnut-reqsign-v2:anon:resp:${epoch}`, 'utf8'),
-            32,
-          ),
+      ? await hkdfAsync(
+          createHash('sha256').update(Buffer.from(aesKey, 'utf8')).digest(),
+          Buffer.from(aesKey, 'utf8'),
+          Buffer.from(`walnut-reqsign-v2:anon:resp:${epoch}`, 'utf8'),
+          32,
         )
-      : Buffer.from(
-          hkdfSync(
-            'sha256',
-            SESSION_KEY_HASH,
-            Buffer.from(aesKey, 'utf8'),
-            Buffer.from(`walnut-reqsign-v2:resp:${epoch}`, 'utf8'),
-            32,
-          ),
+      : await hkdfAsync(
+          SESSION_KEY_HASH,
+          Buffer.from(aesKey, 'utf8'),
+          Buffer.from(`walnut-reqsign-v2:resp:${epoch}`, 'utf8'),
+          32,
         )
   const bodyHash = createHash('sha256').update(input.bodyText, 'utf8').digest('hex')
   const method = input.method.toUpperCase()
@@ -238,7 +245,7 @@ function verifyHeaderV3(input: {
 }
 
 describe('response-sign 服务端 helper（v3-only canonical / 密钥派生）', () => {
-  it('kResp 固定向量与 kRespDevice 域分离', () => {
+  it('kResp 固定向量与 kRespDevice 域分离', async () => {
     const sessionKey = deriveResponseSignKey({
       authSessionKeyHash: SESSION_KEY_HASH,
       aesKey: AES_KEY,
@@ -257,7 +264,7 @@ describe('response-sign 服务端 helper（v3-only canonical / 密钥派生）',
     ).toThrow()
   })
 
-  it('共享 raw 与常数单一真源；独立向量逐字节一致', () => {
+  it('共享 raw 与常数单一真源；独立向量逐字节一致', async () => {
     expect(RESPONSE_SIGN_HKDF_INFO_PREFIX).toBe(CONTRACT_RESPONSE_SIGN_HKDF_INFO_PREFIX)
     expect(RESPONSE_SIGN_DEVICE_HKDF_INFO_PREFIX).toBe('walnut-reqsign-v2:anon:resp:')
     expect(CONTRACT_RESPONSE_SIGN_V3_RAW_PREFIX).toBe('resp-v3')
@@ -287,7 +294,7 @@ describe('response-sign 服务端 helper（v3-only canonical / 密钥派生）',
       bodyText: VECTOR_BODY,
     })
     expect(
-      verifyHeaderV3({
+      await verifyHeaderV3({
         header,
         bodyText: VECTOR_BODY,
         nonce: NONCE,
@@ -297,7 +304,7 @@ describe('response-sign 服务端 helper（v3-only canonical / 密钥派生）',
       }),
     ).toBe(true)
     expect(
-      verifyHeaderV3({
+      await verifyHeaderV3({
         header,
         bodyText: `${VECTOR_BODY} `,
         nonce: NONCE,
@@ -384,7 +391,7 @@ describe('已验签 v3 会话：成功壳全路径签 kResp，安全错误壳默
     expect(header).toMatch(/^v3\.e20452\.[0-9a-f]{64}$/)
     expect(res.headers['cache-control']).toBe('no-store')
     expect(
-      verifyHeaderV3({
+      await verifyHeaderV3({
         header,
         bodyText: OK_BODY_TEXT,
         nonce: NONCE,
@@ -400,7 +407,7 @@ describe('已验签 v3 会话：成功壳全路径签 kResp，安全错误壳默
     const res = await createHarness({ path: '/w/v1/auth/keys', finalBody: encrypted }).run()
     expect(res.headers['x-response-sign']).toBeDefined()
     expect(
-      verifyHeaderV3({
+      await verifyHeaderV3({
         header: res.headers['x-response-sign'],
         bodyText: JSON.stringify(encrypted),
         nonce: NONCE,
@@ -410,7 +417,7 @@ describe('已验签 v3 会话：成功壳全路径签 kResp，安全错误壳默
       }),
     ).toBe(true)
     expect(
-      verifyHeaderV3({
+      await verifyHeaderV3({
         header: res.headers['x-response-sign'],
         bodyText: OK_BODY_TEXT,
         nonce: NONCE,
@@ -428,7 +435,7 @@ describe('已验签 v3 会话：成功壳全路径签 kResp，安全错误壳默
     expect(res.headers['cache-control']).toBe('no-store')
     expect(res.body).toEqual(safeBody)
     expect(
-      verifyHeaderV3({
+      await verifyHeaderV3({
         header: res.headers['x-response-sign'],
         bodyText: JSON.stringify(safeBody),
         nonce: NONCE,
@@ -511,7 +518,7 @@ describe('无会话上下文：可定位设备 aesKey + nonce 时成功壳全路
     const header = res.headers['x-response-sign']
     expect(header).toMatch(/^v3\.e\d+\.[0-9a-f]{64}$/)
     expect(
-      verifyHeaderV3({
+      await verifyHeaderV3({
         header,
         bodyText: JSON.stringify({ data: { ok: true }, code: 20000, msg: 'response.20000' }),
         nonce: NONCE,
@@ -522,7 +529,7 @@ describe('无会话上下文：可定位设备 aesKey + nonce 时成功壳全路
       }),
     ).toBe(true)
     expect(
-      verifyHeaderV3({
+      await verifyHeaderV3({
         header,
         bodyText: JSON.stringify({ data: { ok: true }, code: 20000, msg: 'response.20000' }),
         nonce: NONCE,
@@ -546,7 +553,7 @@ describe('无会话上下文：可定位设备 aesKey + nonce 时成功壳全路
     expect(res.headers['x-response-sign']).toMatch(/^v3\.e\d+\.[0-9a-f]{64}$/)
     expect(res.headers['cache-control']).toBe('no-store')
     expect(
-      verifyHeaderV3({
+      await verifyHeaderV3({
         header: res.headers['x-response-sign'],
         bodyText: JSON.stringify({
           data: { accessToken: 'at' },

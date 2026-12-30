@@ -59,16 +59,30 @@ class TestableRedisService extends AppTechRedisService {
 
 async function withDeadline<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
+  let settleTimeout: (() => void) | undefined
   try {
     return await Promise.race([
       promise,
-      new Promise<never>((_resolve, reject) => {
+      new Promise<never>((resolve, reject) => {
+        settleTimeout = () => resolve(undefined as never)
         timer = setTimeout(() => reject(new Error(`${label} did not settle within ${ms}ms`)), ms)
       }),
     ])
   } finally {
     if (timer !== undefined) clearTimeout(timer)
+    // 被 clearTimeout 的「落败」超时 Promise 永远不会自己 settle：显式收掉它，否则它和
+    // Promise.race 挂在它上面的 reaction 会以 pending Promise 留到文件结束（泄漏检测会记账）。
+    settleTimeout?.()
   }
+}
+
+/** 可手动 resolve 的 Promise：用于「挂起的假客户端」用例，断言后把它 settle 掉。 */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
 }
 
 async function closedPort(): Promise<number> {
@@ -106,7 +120,9 @@ describe('appTechRedisService 有界启动', () => {
   it('初始 connect 永不 resolve：整体超时后 destroy 并抛出明确错误', async () => {
     vi.useFakeTimers()
     const client = new FakeRedisClient()
-    client.connect.mockImplementation(async () => new Promise<undefined>(() => undefined))
+    // 不用 `async () => new Promise(...)`：那会多包一层永不 settle 的 async 包装 Promise。
+    const connect = deferred<void>()
+    client.connect.mockImplementation(async () => connect.promise)
     const service = new TestableRedisService(client)
 
     const init = service.onModuleInit()
@@ -117,6 +133,10 @@ describe('appTechRedisService 有界启动', () => {
     expect(client.connect).toHaveBeenCalledOnce()
     expect(client.destroy).toHaveBeenCalled()
     expect(client.quit).not.toHaveBeenCalled()
+
+    // 迟到的 connect 结果：超时已判失败，settle 掉假 Promise 以释放泄漏检测里的 pending 资源。
+    connect.resolve(undefined)
+    await connect.promise
   })
 
   it('connect 抛错：清理客户端并包装为明确启动错误', async () => {
@@ -161,7 +181,8 @@ describe('appTechRedisService 有界停机', () => {
   it('ready 但 quit 挂起：超时后 destroy，停机有界返回', async () => {
     vi.useFakeTimers()
     const client = new FakeRedisClient()
-    client.quit.mockImplementation(async () => new Promise<string>(() => undefined))
+    const quit = deferred<string>()
+    client.quit.mockImplementation(async () => quit.promise)
     const service = new TestableRedisService(client)
     await service.onModuleInit()
 
@@ -172,5 +193,9 @@ describe('appTechRedisService 有界停机', () => {
 
     expect(client.quit).toHaveBeenCalledOnce()
     expect(client.destroy).toHaveBeenCalledOnce()
+
+    // 被超时放弃的 QUIT 即使迟到返回也不影响已 destroy 的事实；settle 掉假 Promise 收尾。
+    quit.resolve('OK')
+    await quit.promise
   })
 })

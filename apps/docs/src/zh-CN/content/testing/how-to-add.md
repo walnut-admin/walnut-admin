@@ -12,31 +12,35 @@ owner: testing
 
 1. **bug 复现** → 最低能稳定复现的层：纯函数 / 组件单测 → 真实 HTTP api-spec → miniapp runtime → E2E / 真端。不要在 E2E 里重复单测。
 2. **新端点** → `apps/server/apps/api/test/api/<模块>/*.api-spec.ts` 正向 + 拒绝 + 校验；持久化 / 缓存 / 策略再加 `*.int-spec.ts`；涉及准入 / 签名 / 高敏再补 `server-e2e` / E2E。
-3. **新 UI 组件 / 页面** → admin / mobile 默认用 jsdom + vue 测试；只有真实布局 / 横向滚动 / `ResizeObserver` / 折叠交互等 jsdom 证明不了的 admin 用例才走独立 Chromium Browser Mode project（见下节）；miniapp 纯逻辑用 vitest，真实页面 / 握手 / 路由用 `test/runtime/*.spec.ts`。
+3. **新 UI 组件 / 页面** → admin / mobile 默认用 jsdom + vue 测试；admin 新测试默认进 `unit`，纯逻辑要迁 `node` 须先证明不依赖 DOM / Web Storage / IndexedDB / WebCrypto 并加入显式清单；只有真实布局 / 横向滚动 / `ResizeObserver` / 折叠交互 / `getComputedStyle`（UnoCSS、scoped 动画）等 jsdom 证明不了的内容才走 Chromium `browser` project（见下节）；miniapp 纯逻辑用 vitest，真实页面 / 握手 / 路由用 `test/runtime/*.spec.ts`。
 4. **跨端 / 真实协议流程** → Web 用 `apps/e2e/tests/<project>/`；miniapp 用 DevTools `*.e2e.spec.ts` 或 runtime spec；mobile 用 Maestro 首屏 / AVD runner（`apps/mobile-app/test/e2e/mobile-v3-flow.ts`）；Desktop 只补壳层接线 smoke。
 5. **新认证 / 签名 / 设备流程** → 三套端各自单测 + 至少一套真实协议层（miniapp runtime / server api-spec / E2E）；真机证据按 [真机与真实运行时验证](/content/testing/real-device) 补。
 6. **错误码 / UI 行为** → `@walnut/error-presentation` 单测登记策略；三套端分别断言 UI / 路由 / 文案落点；真实触发优先。
 
 ## 目录与命名
 
-| 层                           | 路径与后缀                                                                     |
-| ---------------------------- | ------------------------------------------------------------------------------ |
-| admin 单测 / 组件            | 同目录 `*.test.ts`；默认由 `unit` project 以 jsdom 运行（唯一例外见下节）      |
-| mobile 单测 / 组件           | `src/**/*.test.ts`；组件用例文件头 `// @vitest-environment jsdom`              |
-| miniapp 纯逻辑               | `src/**/*.test.ts` 或 `test/node/**/*.test.ts`（不引 jsdom / 不碰 wx 全局）    |
-| miniapp runtime              | `apps/miniapp/test/runtime/*.spec.ts`（只收 `test/runtime/**/*.spec.ts`）      |
-| miniapp DevTools             | `apps/miniapp/test/*.e2e.spec.ts`                                              |
-| server api / 集成 / 真实进程 | `*.api-spec.ts` / `*.int-spec.ts` / `*.server-e2e.spec.ts`（各自 vitest 配置） |
-| Web E2E                      | `apps/e2e/tests/<project>/*.spec.ts`；helper 在 `apps/e2e/lib/`                |
-| harness 单测                 | 与实现同目录 `*.test.ts`                                                       |
+| 层                           | 路径与后缀                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------ |
+| admin 单测 / 组件            | 同目录 `*.test.ts`；默认由 `unit` project 以 jsdom 运行；`node` / `browser` 为显式清单（见下节） |
+| mobile 单测 / 组件           | `src/**/*.test.ts`；组件用例文件头 `// @vitest-environment jsdom`                                |
+| miniapp 纯逻辑               | `src/**/*.test.ts` 或 `test/node/**/*.test.ts`（不引 jsdom / 不碰 wx 全局）                      |
+| miniapp runtime              | `apps/miniapp/test/runtime/*.spec.ts`（只收 `test/runtime/**/*.spec.ts`）                        |
+| miniapp DevTools             | `apps/miniapp/test/*.e2e.spec.ts`                                                                |
+| server api / 集成 / 真实进程 | `*.api-spec.ts` / `*.int-spec.ts` / `*.server-e2e.spec.ts`（各自 vitest 配置）                   |
+| Web E2E                      | `apps/e2e/tests/<project>/*.spec.ts`；helper 在 `apps/e2e/lib/`                                  |
+| harness 单测                 | 与实现同目录 `*.test.ts`                                                                         |
 
-## admin：默认 jsdom，Browser Mode 例外
+## admin：三个 project（`unit` 默认，`node` / `browser` 显式清单）
 
-- **默认 `unit` project**（jsdom）：收集 `apps/admin/src/**/*.test.ts` 与 `*.spec.ts`，排除 `BROWSER_TEST_FILE`；`isolate: true` 按文件隔离，最小 SFC 插件只负责测试所需的展示组件转换，不引入完整应用启动链。
-- **唯一 `browser` project**（Playwright + headless Chromium）：当前只收集 `BROWSER_TEST_FILE`，即 `src/views/system/policy-center/__tests__/policy-catalog-groups.test.ts`（`PolicyCatalogGroups` 的可视布局、横向滚动、折叠交互与真实 `ResizeObserver`）。它使用 `environment: 'node'` 与 `extends: false`，在真实浏览器中渲染组件，不加载 jsdom。
-- **新增 browser 用例时**：把文件同步进 `apps/admin/vitest.config.ts` 的 `BROWSER_TEST_FILE`，并保持 `unit` 的 `exclude` 排除它、`browser` 的 `include` 收集它，不能只改一处，否则同一文件会被两个 project 重复收集或漏收。`BROWSER_TEST_FILE` 当前是单文件路径常量；增加第二个 browser 文件时要把它扩展为列表（或改为多个显式 project）。
-- **首次安装浏览器**：本地执行 `pnpm --filter @walnut/admin exec playwright install chromium`。CI 的 `quality` job 按 Playwright 版本缓存 `~/.cache/ms-playwright`，在 `Tests (affected)` 前执行 `pnpm --filter @walnut/admin exec playwright install --with-deps chromium`（见 `.github/workflows/ci.yml`）。
-- **运行**：常规入口 `pnpm --filter @walnut/admin test` 会跑 `unit` 与 `browser` 两个 project；不要把 browser 用例放回 `unit` 再靠跳过或分支绕行，也不要把全部 admin 单测拖进 browser project。
+- **默认 `unit` project**（jsdom）：收集 `apps/admin/src/**/*.test.ts` 与 `*.spec.ts`，排除 `NODE_TEST_FILES` 与 `BROWSER_TEST_FILES`。新增测试默认落在这里，不需要改动清单；`isolate: true` 按文件隔离，最小 SFC 转换只编译测试所需组件，不引入完整应用启动链，也不注入 UnoCSS / 全局样式。
+- **`node` project**（`environment: 'node'`，`extends: false`）：只收显式 `NODE_TEST_FILES`。准入判据：用例不引用 `window` / `document` / Web Storage / IndexedDB / WebCrypto，不做 DOM 挂载，并先逐个在 node environment 实测通过；只调用 WebCrypto 的测试也留在 `unit`。把文件加入 `NODE_TEST_FILES` 后，`unit` 的 `exclude` 会自动排除它。
+- **`browser` project**（Playwright + headless Chromium，`environment: 'node'`，`extends: false`）：只收显式 `BROWSER_TEST_FILES`，在真实浏览器中渲染组件，不加载 jsdom。当前清单覆盖：`PolicyCatalogGroups`（真实布局、横向滚动、折叠交互与 `ResizeObserver`）、`CodeBlock`（UnoCSS 生成的 sticky 表头与真实滚动容器）、`StatusDot`（`<style scoped>` 作用域 / keyframes 与 UnoCSS 样式切换）。
+- **Browser Mode 样式能力**：最小 SFC 转换会编译普通 / scoped `<style>` 与 `:deep()`；browser project 额外启用 UnoCSS（与生产同一份 `apps/admin/uno.config.ts`），并由 `apps/admin/test/browser-setup.ts` 以与生产构建后的有效样式顺序一致的方式加载 Tailwind reset → `virtual:uno.css` → 全局 `apps/admin/src/assets/styles/main.css`。**边界**：自动组件注册不启用（`<WIcon>` 等自动注册组件要像 `CodeBlock` 用例那样显式注册或 stub），CSS Modules（`<style module>`）与 less 等预处理器样式块未接入，不要依赖。
+- **新增 browser 用例时**：把文件路径加入 `apps/admin/vitest.config.ts` 的 `BROWSER_TEST_FILES` 数组（当前是多文件数组，不是单文件常量）。`browser` 的 `include` 与 `unit` 的 `exclude` 都引用同一数组，只改这一处即可避免重复收集 / 漏收；不要再另列一份清单。不要只为样式断言把普通用例拖进 browser，jsdom 能稳定断言的仍留 `unit`。
+- **新增 / 迁移 node 用例时**：只有满足上面的无 DOM 准入判据才把文件加入 `NODE_TEST_FILES`；它同样由 `unit.exclude` 引用。默认路径仍是 `unit`，不要为了少一个 jsdom 环境把未验证用例塞进 `node`。
+- **首次安装浏览器**：本地执行 `pnpm --filter @walnut/admin exec playwright install chromium`（只跑 headless 可加 `--only-shell`；headed 调试仍需完整 Chromium）。CI 的 `quality` job 先由 `tooling/scripts/src/ci/ci-test-plan.ts` 读取当次 Turbo test 受影响计划，只有包含 `@walnut/admin#test` 才执行 `pnpm --filter @walnut/admin exec playwright install --with-deps --only-shell chromium`；browser project 为 `headless: true` 且未指定 channel，Playwright 使用 `chromium_headless_shell`，缓存 key 带 `headless-shell`。
+- **新增启用 browser project 的包**：把 `<包名>#test` 登记进 `tooling/scripts/src/ci/browser-test-projects.ts` 的 `BROWSER_TEST_TASK_IDS`，否则 `browser-test-projects.test.ts` 会红、CI 也不会为它安装浏览器。检测是静态的：`test.browser.enabled`（含 projects 数组里的 project）；`enabled` 不是字面量 `false` 一律按启用保守处理。
+- **运行**：常规入口 `pnpm --filter @walnut/admin test` 会跑全部 project（含 `node`、`unit` 与 `browser`）；定向调试可用 `pnpm --filter @walnut/admin exec vitest run --project browser`。不要把 browser 用例放回 `unit` 再靠跳过或分支绕行，也不要把全部 admin 单测拖进 browser project。
 
 ## miniapp runtime：用 harness，不重复造轮子
 
@@ -75,6 +79,7 @@ owner: testing
 - 数据自建自清：E2E 设备走 fixture `trackDevice`；server 集成用隔离库 / Redis 逻辑库；不 `FLUSHDB` / `FLUSHALL`，不写 dev 库。
 - 锁：本地 E2E 全局单 run（`run.ts` 的 PG advisory lock）；测试中断后检查残留端口 / 浏览器 / Redis 键。
 - 不用固定 sleep 等异步；用事件 / 轮询 `waitFor*`；等待要有明确超时与失败信息。
+- 异步资源收尾：用例自己创建的定时器 / 流 / 监听器 / 未完成 Promise 在用例内收尾；改动异步路径后可用 `pnpm --filter @walnut/server test:leaks`（仅 server、可选、明显更慢）排查，已知假阳性与门禁取舍见 [测试总览](/content/testing/)「异步泄漏体检（可选，仅 server）」。
 - 选择器稳定（`data-testid` / role / 文案语义），不依赖随机 class 或位置顺序；对时间敏感（TOTP 30s 时间步）用共享 helper 等新窗口。
 - 不吞异常、不做空断言；每个断言要能在实现回退时真的红；不为了变绿削弱安全断言（CAP / MFA / step-up / 设备校验）。
 - 不新增 retry 洗绿；flake 先进 `quarantine.json`（owner + reviewAt + issue）再查根因。

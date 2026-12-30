@@ -89,7 +89,11 @@ async function probeWithinTimeout(
   timeoutMs = PROBE_TIMEOUT_MS,
 ): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined
-  const timeout = new Promise<never>((_resolve, reject) => {
+  let releaseTimeout: (() => void) | undefined
+  const timeout = new Promise<never>((resolve, reject) => {
+    // 探活先返回时，输掉 race 的超时 Promise 必须显式 settle（它已被 clearTimeout，
+    // 否则会作为 pending Promise 挂到 GC；泄漏检测会记账）。对已输掉的 race resolve 是 no-op。
+    releaseTimeout = () => resolve(undefined as never)
     timer = setTimeout(() => reject(new Error(`probe timeout after ${timeoutMs}ms`)), timeoutMs)
   })
 
@@ -102,5 +106,6 @@ async function probeWithinTimeout(
     if (timer) {
       clearTimeout(timer)
     }
+    releaseTimeout?.()
   }
 }

@@ -85,12 +85,16 @@ export class AppTechCacheCronLockService {
     taskName: string,
   ): Promise<'acquired' | 'occupied' | 'unknown'> {
     let timer: NodeJS.Timeout | undefined
+    let releaseTimeout: (() => void) | undefined
 
     try {
       // 超时不是取消 setIfAbsent：命令可能稍后仍在 offline queue 里落地（拿到锁），
       // 所以超时结果只能当「状态未知」，不能当「没拿到」。race 已挂接它的 settle，
       // 晚到的结果/异常不会变成 unhandled rejection。
-      const timeout = new Promise<never>((_resolve, reject) => {
+      const timeout = new Promise<never>((resolve, reject) => {
+        // 抢锁先返回时，输掉 race 的超时 Promise 要显式 settle（被 clearTimeout 后它
+        // 永远不会自己 resolve；泄漏检测会把它算成 pending Promise）。
+        releaseTimeout = () => resolve(undefined as never)
         timer = setTimeout(
           () => reject(new CronLockAcquireTimeoutError(taskName, CRON_LOCK_ACQUIRE_TIMEOUT_MS)),
           CRON_LOCK_ACQUIRE_TIMEOUT_MS,
@@ -122,6 +126,7 @@ export class AppTechCacheCronLockService {
       if (timer) {
         clearTimeout(timer)
       }
+      releaseTimeout?.()
     }
   }
 
@@ -131,13 +136,23 @@ export class AppTechCacheCronLockService {
    * 超时后放弃等待（不抛错），锁随 TTL 自然过期。
    */
   private async releaseWithTimeout(key: string, token: string, taskName: string): Promise<void> {
-    await Promise.race([
-      this.release(key, token, taskName),
-      new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, 1000)
-        timer.unref?.()
-      }),
-    ])
+    let timer: NodeJS.Timeout | undefined
+    let releaseTimeout: (() => void) | undefined
+    const timeout = new Promise<void>((resolve) => {
+      // 释放先完成时，这个 1s 兜底 Promise 会被 clearTimeout 却永不 settle —— 显式收掉它，
+      // 避免它和 race 的 reaction 以 pending Promise 留到 GC（泄漏检测会记账）。
+      releaseTimeout = () => resolve()
+      timer = setTimeout(resolve, 1000)
+      timer.unref?.()
+    })
+    try {
+      await Promise.race([this.release(key, token, taskName), timeout])
+    } finally {
+      if (timer) {
+        clearTimeout(timer)
+      }
+      releaseTimeout?.()
+    }
   }
 
   private async release(key: string, token: string, taskName: string): Promise<void> {

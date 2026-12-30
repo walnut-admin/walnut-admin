@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { createHash, generateKeyPairSync } from 'node:crypto'
+import { createHash, generateKeyPair } from 'node:crypto'
 import { WalnutAdminExceptionDeviceKeyInvalid } from '@walnut-server/exceptions/business/login-intent'
 import { describe, expect, it } from 'vitest'
 import {
@@ -16,15 +16,28 @@ import {
  * 这里只钉住不依赖 DB / Nest 的判定细节，便于快速定位校验回归。
  */
 
-function newMaterial() {
-  const pair = generateKeyPairSync('ed25519')
-  const jwk = pair.publicKey.export({ format: 'jwk' }) as { x: string }
-  const publicKey = jwk.x
-  const digest = createHash('sha256')
-    .update(Buffer.from(publicKey, 'base64url'))
-    .digest('base64url')
+async function newMaterial() {
+  // 异步生成：同步 generateKeyPairSync 的 KEYPAIRGENREQUEST 资源永不 destroy，会被
+  // --detectAsyncLeaks 误记为泄漏；异步版完成时正常收尾（见 session-key.crypto.spec 同注）。
+  return new Promise<{ publicKey: string; digest: string; keyId: string }>((resolve, reject) => {
+    generateKeyPair('ed25519', (error, publicKey) => {
+      if (error) {
+        reject(error)
+        return
+      }
+      const jwk = publicKey.export({ format: 'jwk' }) as { x?: string }
+      const publicKeyValue = jwk.x ?? ''
+      const digest = createHash('sha256')
+        .update(Buffer.from(publicKeyValue, 'base64url'))
+        .digest('base64url')
 
-  return { publicKey, digest, keyId: digest.slice(0, DEVICE_KEY_ID_MIN_LENGTH) }
+      resolve({
+        publicKey: publicKeyValue,
+        digest,
+        keyId: digest.slice(0, DEVICE_KEY_ID_MIN_LENGTH),
+      })
+    })
+  })
 }
 
 describe('normalizeDeviceKeyLabel', () => {
@@ -45,8 +58,8 @@ describe('normalizeDeviceKeyLabel', () => {
 })
 
 describe('assertDeviceKeyMaterial', () => {
-  it('合法 ed25519 材料原样返回（16 字符摘要前缀）', () => {
-    const material = newMaterial()
+  it('合法 ed25519 材料原样返回（16 字符摘要前缀）', async () => {
+    const material = await newMaterial()
 
     expect(
       assertDeviceKeyMaterial({
@@ -57,8 +70,8 @@ describe('assertDeviceKeyMaterial', () => {
     ).toEqual({ keyId: material.keyId, publicKey: material.publicKey })
   })
 
-  it('接受完整 sha256 base64url（43 字符）作为 keyId', () => {
-    const material = newMaterial()
+  it('接受完整 sha256 base64url（43 字符）作为 keyId', async () => {
+    const material = await newMaterial()
 
     expect(
       assertDeviceKeyMaterial({
@@ -71,23 +84,29 @@ describe('assertDeviceKeyMaterial', () => {
   })
 
   it.each([
-    ['非 ed25519 算法', () => ({ ...newMaterial(), alg: 'rsa' })],
-    ['公钥非 base64url', () => ({ ...newMaterial(), publicKey: 'not base64!' })],
+    ['非 ed25519 算法', async () => ({ ...(await newMaterial()), alg: 'rsa' })],
+    ['公钥非 base64url', async () => ({ ...(await newMaterial()), publicKey: 'not base64!' })],
     [
       '公钥不是 32 字节',
-      () => ({ ...newMaterial(), publicKey: Buffer.alloc(31, 1).toString('base64url') }),
+      async () => ({
+        ...(await newMaterial()),
+        publicKey: Buffer.alloc(31, 1).toString('base64url'),
+      }),
     ],
     [
       'keyId 与公钥摘要不一致',
-      () => {
-        const material = newMaterial()
-        return { keyId: newMaterial().keyId, publicKey: material.publicKey }
+      async () => {
+        const material = await newMaterial()
+        return { keyId: (await newMaterial()).keyId, publicKey: material.publicKey }
       },
     ],
-    ['keyId 过短', () => ({ ...newMaterial(), keyId: 'abc' })],
-    ['keyId 含非 base64url 字符', () => ({ ...newMaterial(), keyId: '+'.repeat(16) })],
-  ])('%s → 40065', (_label, build) => {
-    const input = build()
+    ['keyId 过短', async () => ({ ...(await newMaterial()), keyId: 'abc' })],
+    [
+      'keyId 含非 base64url 字符',
+      async () => ({ ...(await newMaterial()), keyId: '+'.repeat(16) }),
+    ],
+  ])('%s → 40065', async (_label, build) => {
+    const input = await build()
 
     expect(() =>
       assertDeviceKeyMaterial({

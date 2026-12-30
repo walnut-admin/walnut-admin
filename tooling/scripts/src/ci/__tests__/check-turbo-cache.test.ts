@@ -601,3 +601,44 @@ ${steps}
     ).toEqual([])
   })
 })
+
+describe('@walnut/scripts#test 的根文件 inputs —— workflow / 根配置变更的本地缓存盲区', () => {
+  const task = dry.tasks.find((item) => item.taskId === '@walnut/scripts#test')
+  const inputKeys = Object.keys(task?.inputs ?? {})
+
+  it('tooling/scripts/turbo.json 显式声明根文件 inputs（排除根 Markdown 与本地 .env.keys）', () => {
+    const cfg = read('tooling/scripts/turbo.json') as {
+      tasks?: { test?: { inputs?: string[] } }
+    }
+    expect(cfg.tasks?.test?.inputs).toEqual(
+      expect.arrayContaining([
+        '$TURBO_DEFAULT$',
+        '!**/*.md',
+        '$TURBO_ROOT$/.github/**',
+        '$TURBO_ROOT$/deploy/**',
+        '$TURBO_ROOT$/*',
+        '!$TURBO_ROOT$/*.md',
+        '!$TURBO_ROOT$/.env.keys',
+      ]),
+    )
+  })
+
+  it('turbo 解析出的 inputs 真实覆盖 workflow / deploy / 根配置（不是写错前缀的空 glob）', () => {
+    for (const file of [
+      '../../.github/workflows/ci.yml',
+      '../../.github/actions/decrypt-env/action.yml',
+      '../../deploy/post-verify.sh',
+      '../../lefthook.yml',
+      '../../turbo.json',
+      '../../package.json',
+      '../../pnpm-workspace.yaml',
+    ])
+      expect(inputKeys, `${file} 应在 @walnut/scripts#test 的 inputs 里`).toContain(file)
+  })
+
+  it('不把根级 Markdown 与本地密钥文件纳入（避免无关失效 / 哈希本地 secret）', () => {
+    expect(inputKeys).not.toContain('../../README.md')
+    expect(inputKeys).not.toContain('../../AGENTS.md')
+    expect(inputKeys).not.toContain('../../.env.keys')
+  })
+})

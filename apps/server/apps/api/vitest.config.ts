@@ -1,7 +1,14 @@
 import { availableParallelism } from 'node:os'
+import process from 'node:process'
 import { defineWalnutVitestConfig } from '@walnut/vitest-config'
 import swc from 'unplugin-swc'
 import tsconfigPaths from 'vite-tsconfig-paths'
+
+/**
+ * `--detectAsyncLeaks` 只在显式 opt-in 时生效；共享 setup 里的第三方预加载也只在此时打开，
+ * 普通 `test` 运行不为泄漏检测付加载成本（详见 setup 文件头注释）。
+ */
+const detectAsyncLeaks = process.argv.includes('--detectAsyncLeaks')
 
 const walnutConfig = defineWalnutVitestConfig({
   // 用例在 apps/api/src 而不是 src —— 覆盖范围要跟着根目录口径走
@@ -39,6 +46,11 @@ const walnutConfig = defineWalnutVitestConfig({
      */
     testTimeout: 60_000,
     hookTimeout: 60_000,
+    /**
+     * 预加载模块加载期就有常驻异步资源的第三方入口（详见 setup 文件头注释）。只为
+     * `--detectAsyncLeaks` 的归因稳定性服务：不检测时不挂 setup，普通运行零额外加载成本。
+     */
+    setupFiles: detectAsyncLeaks ? ['./apps/api/test/setup/async-leaks.preload.ts'] : [],
     /**
      * worker 越多不是越快：本机 12 逻辑核 `vitest doctor` 实测 baseline 30.38s、`maxWorkers: 5`
      * 22.66s（`pool: threads` 33.38s 更慢，仍是观测项）；关 profiling 交替 4 轮墙钟中位

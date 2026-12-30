@@ -150,28 +150,63 @@ jobs:
       - name: Type check (affected)
         run: pnpm exec turbo run types:check --affected
 
-      # Vitest Browser Mode（仅 @walnut/admin 的一个组件测试使用）需要真实 Chromium。
-      # 缓存按已安装的 Playwright 版本键控（浏览器修订号由它决定）；`--with-deps` 补齐
-      # ubuntu-latest 可能缺的系统库。本地已有缓存时 `playwright install` 约 1s。
+      # ── 测试计划：Browser Mode 按需安装 + 根文件扫描测试补跑 ────────────────────
+      # `ci-test-plan.ts` 跑 `turbo run test --affected --dry=json`（与下面 Tests 同一条命令、
+      # 同一组 TURBO_SCM_BASE / HEAD），拿仓库真实的受影响图：
+      #   · 只有计划里真的包含启用 Browser Mode 的 task（门禁清单在
+      #     tooling/scripts/src/ci/browser-test-projects.ts）时才安装 Chromium。不手写
+      #     `apps/admin/**` 路径过滤：共享包 / 配置 / 依赖图变化也会经 Turbo 选中
+      #     @walnut/admin#test。
+      #   · 计划不含 @walnut/scripts#test、但 diff 命中根级扫描文件（.github/**、deploy/**、
+      #     根级非 Markdown 文件）时补跑 scripts 测试 —— 这些测试运行期直接读根文件，
+      #     turbo affected 只选根 `//` 时选不中它们；计划已含 scripts#test 就不重复跑。
+      #   · base / head 无法确定、turbo 计划解析失败、diff 拿不到 ⇒ 脚本保守输出 true；
+      #     workflow 条件写成 `!= 'false'`（fail-open）：本步骤失败导致输出缺失时同样会执行。
+      #   · 计划把 base/head、命中原因写进 GITHUB_OUTPUT 与 GITHUB_STEP_SUMMARY，便于追查。
+      # 这里不引用任何 secret（secrets 不能出现在 if 里，见文件顶部）。
+      - name: Plan affected test needs (browser / root-scan)
+        id: test_plan
+        continue-on-error: true
+        run: pnpm exec node tooling/scripts/src/ci/ci-test-plan.ts
+
+      # Vitest Browser Mode（当前仅 @walnut/admin 的一个组件测试使用）只需要 Chromium 的
+      # headless shell：browser project 配的是 headless: true，Playwright 在默认（不指定
+      # channel）的 headless 启动下用 chromium_headless_shell，不下载完整 Chromium
+      # （`--only-shell`）。`--with-deps` 仍补齐 ubuntu-latest 可能缺的系统库。
+      # 缓存按已安装的 Playwright 版本键控（浏览器修订号由它决定）；本地已有缓存时
+      # `playwright install` 约 1s。key / restore-keys 必须保持 `-headless-shell-` 段：
+      # 旧 key `...-chromium-v1` / 前缀 `...-chromium-` 里是完整 Chromium（约 1GB）的缓存，
+      # 改回任一个都会把旧缓存重新拉回来。
       - name: Resolve Playwright version
         id: playwright_version
+        if: steps.test_plan.outputs.browser_install != 'false'
         run: |
           version="$(node -p "require('./apps/admin/node_modules/playwright/package.json').version")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Restore Playwright Chromium cache
+      - name: Restore Playwright headless-shell cache
+        if: steps.test_plan.outputs.browser_install != 'false'
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}-chromium-v1
+          key: ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}-headless-shell-v1
           restore-keys: |
-            ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}-chromium-
+            ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}-headless-shell-
 
-      - name: Install Chromium (Vitest Browser Mode)
-        run: pnpm --filter @walnut/admin exec playwright install --with-deps chromium
+      - name: Install Chromium headless shell (Vitest Browser Mode)
+        if: steps.test_plan.outputs.browser_install != 'false'
+        run: pnpm --filter @walnut/admin exec playwright install --with-deps --only-shell chromium
 
       - name: Tests (affected)
         run: pnpm exec turbo run test --affected
+
+      # 根文件（workflow / deploy / 根配置）变更的补盲测试：scripts 包里的 workflow / turbo
+      # 缓存 / shell / lefthook / deploy / release 等测试运行期直接读这些文件，turbo affected
+      # 只选根 `//` 时不会选中 @walnut/scripts，会漏跑。这里直接跑包测试（不经 turbo 缓存，
+      # 确保真跑）；仅当计划不含 scripts#test 且命中根级扫描文件时由上面的计划步骤放行。
+      - name: Root-scanned tests (workflow / deploy / root config)
+        if: steps.test_plan.outputs.scripts_supplement != 'false'
+        run: pnpm --filter @walnut/scripts test
 
       # 清单必须与源码同提交：auth:manifest 幂等（同 digest 沿用 generatedAt），
       # 生成后 git diff 非空即说明源码改了但清单没重新生成。turbo 缓存不能替代这条。

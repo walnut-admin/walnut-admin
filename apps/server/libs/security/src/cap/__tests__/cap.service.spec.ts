@@ -1,6 +1,7 @@
 import process from 'node:process'
+import Cap from '@cap.js/server'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SecurityCapService, WALNUT_ADMIN_CAP_TOKEN_STORE_PATH } from '../cap.service'
 
@@ -47,9 +48,34 @@ function capOf(service: SecurityCapService): CapLike {
 
 let savedStoreMode: string | undefined
 
+/**
+ * cap.js 构造器在 file 模式下 `void this._loadTokens().catch(() => {})`（index.js ~202）：
+ * 读/建 `.data/tokensList.json` 的 fs Promise 是 fire-and-forget，测试无法从 service 上 await。
+ * 这里在原型上记录每次构造触发的加载 Promise，用例结束后统一 await —— 否则文件结束时
+ * 加载链还在途，会被 `--detectAsyncLeaks` 记成 PROMISE / FSREQPROMISE 泄漏。
+ */
+const pendingCapTokenLoads: Promise<void>[] = []
+const originalLoadTokens = (Cap.prototype as unknown as { _loadTokens: () => Promise<void> })
+  ._loadTokens
+
 beforeAll(() => {
   savedStoreMode = process.env.AUTH_CAP_TOKEN_STORE
   process.env.AUTH_CAP_TOKEN_STORE = 'file'
+})
+
+beforeEach(() => {
+  vi.spyOn(
+    Cap.prototype as unknown as { _loadTokens: () => Promise<void> },
+    '_loadTokens',
+  ).mockImplementation(async function (this: Cap) {
+    const loading = originalLoadTokens.call(this)
+    pendingCapTokenLoads.push(loading)
+    return loading
+  })
+})
+
+afterEach(async () => {
+  await Promise.all(pendingCapTokenLoads.splice(0))
 })
 
 afterAll(() => {

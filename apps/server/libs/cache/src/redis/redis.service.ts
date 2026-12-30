@@ -168,16 +168,21 @@ async function closeRedisClient(client: RedisClientType | null | undefined): Pro
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
+  let releaseTimeout: (() => void) | undefined
 
   try {
     return await Promise.race([
       promise,
-      new Promise<never>((_resolve, reject) => {
+      new Promise<never>((resolve, reject) => {
+        // 超时 Promise 输掉 race 时必须显式 settle：被 clearTimeout 的 pending Promise
+        // 会一直挂到 GC（async_hooks 里永不 promiseResolve），既无意义又会被泄漏检测记账。
+        releaseTimeout = () => resolve(undefined as never)
         timer = setTimeout(() => reject(new Error(message)), timeoutMs)
         timer.unref?.()
       }),
     ])
   } finally {
     if (timer !== undefined) clearTimeout(timer)
+    releaseTimeout?.()
   }
 }

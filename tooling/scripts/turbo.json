@@ -1,4 +1,17 @@
 {
   "extends": ["//"],
-  "tags": ["kind-tooling", "platform-any"]
+  "tags": ["kind-tooling", "platform-any"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/.github/**",
+        "$TURBO_ROOT$/deploy/**",
+        "$TURBO_ROOT$/*",
+        "!$TURBO_ROOT$/*.md",
+        "!$TURBO_ROOT$/.env.keys"
+      ]
+    }
+  }
 }

@@ -397,7 +397,8 @@ describe('事件总线：自身跳过 / 去重 / 未知消息 / 发布降级', (
   it('publish 超时 → result="timeout"，不阻塞调用方', async () => {
     const { metricsService, authMetrics } = createMetrics()
     const publisher = new FakeRedisClient()
-    publisher.publish.mockImplementation(async () => new Promise<number>(() => undefined))
+    const publish = deferred<number>()
+    publisher.publish.mockImplementation(async () => publish.promise)
     const bus = new TestableBus(publisher, new FakeRedisClient(), authMetrics, { emit: vi.fn() })
 
     await bus.start()
@@ -411,6 +412,10 @@ describe('事件总线：自身跳过 / 去重 / 未知消息 / 发布降级', (
         }),
       ]),
     )
+
+    // 超时后迟到的 publish 结果被丢弃；settle 掉假 Promise，避免 pending 资源留到文件结束。
+    publish.resolve(1)
+    await publish.promise
   })
 
   it('publishToPeers 只发远端、不本地 emit（OAuth SSE 本地已投递）', async () => {
@@ -526,7 +531,8 @@ describe('事件总线：启动失败清理 / 有界重试 / stop-start 生命�
       const { authMetrics } = createMetrics()
       const publisher = new FakeRedisClient()
       publisher.isOpen = false
-      publisher.connect.mockImplementation(async () => new Promise<undefined>(() => undefined))
+      const connect = deferred<void>()
+      publisher.connect.mockImplementation(async () => connect.promise)
       const bus = new TestableBus(publisher, new FakeRedisClient(), authMetrics, {
         emit: vi.fn(),
       })
@@ -537,6 +543,9 @@ describe('事件总线：启动失败清理 / 有界重试 / stop-start 生命�
 
       expect(publisher.connect).toHaveBeenCalled()
       expect(bus.isUp()).toBe(false)
+
+      connect.resolve(undefined)
+      await connect.promise
     } finally {
       vi.useRealTimers()
     }
@@ -602,17 +611,30 @@ function deferredSignal(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve }
 }
 
+/** 可手动 settle 的 Promise（带值）：用于「挂起的假客户端」用例，断言后把它收尾。 */
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+
 async function deadline<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
+  let settleTimeout: (() => void) | undefined
   try {
     return await Promise.race([
       promise,
-      new Promise<never>((_resolve, reject) => {
+      new Promise<never>((resolve, reject) => {
+        settleTimeout = () => resolve(undefined as never)
         timer = setTimeout(() => reject(new Error(`${label} did not settle within ${ms}ms`)), ms)
       }),
     ])
   } finally {
     if (timer !== undefined) clearTimeout(timer)
+    // 胜出方先 settle 时，被 clearTimeout 的超时 Promise 也必须显式收掉（连同 race 的 reaction）。
+    settleTimeout?.()
   }
 }
 
@@ -792,7 +814,8 @@ describe('事件总线：stop 竞争 / 有界关闭', () => {
       const { authMetrics } = createMetrics()
       const publisher = new FakeRedisClient()
       const subscriber = new FakeRedisClient()
-      subscriber.quit.mockImplementation(async () => new Promise<void>(() => undefined))
+      const quit = deferred<void>()
+      subscriber.quit.mockImplementation(async () => quit.promise)
       const bus = new TestableBus(publisher, subscriber, authMetrics, { emit: vi.fn() })
       await bus.start()
 
@@ -803,6 +826,10 @@ describe('事件总线：stop 竞争 / 有界关闭', () => {
 
       expect(subscriber.quit).toHaveBeenCalledOnce()
       expect(subscriber.destroy).toHaveBeenCalled()
+
+      // 被超时放弃的 QUIT 迟到返回也不改变已 destroy 的事实；settle 掉假 Promise 收尾。
+      quit.resolve()
+      await quit.promise
     } finally {
       vi.useRealTimers()
     }

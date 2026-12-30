@@ -7,7 +7,7 @@ import { defineComponent, h, reactive } from 'vue'
 import PolicyCatalogGroups from '../PolicyCatalogGroups/index.vue'
 
 /**
- * 该文件只由 browser project 收集（`vitest.config.ts` 的 `BROWSER_TEST_FILE`）：
+ * 该文件只由 browser project 收集（`vitest.config.ts` 的 `BROWSER_TEST_FILES`）：
  * 真实 Chromium + 真实 ResizeObserver / CSS 布局，不再 stub ResizeObserver。
  */
 

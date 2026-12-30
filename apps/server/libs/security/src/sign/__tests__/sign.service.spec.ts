@@ -1,6 +1,6 @@
 import type { ISignInitialChallengeRecord } from '../sign-pop'
 import { Buffer } from 'node:buffer'
-import { constants, generateKeyPairSync, privateDecrypt, publicEncrypt } from 'node:crypto'
+import { constants, generateKeyPair, privateDecrypt, publicEncrypt } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { SIGN_INITIAL_CHALLENGE_TTL_SECONDS, signInitialKeyFingerprint } from '../sign-pop'
 import { SecuritySignService, SIGN_RESET_FRESH_LOGIN_WINDOW_MS } from '../sign.service'
@@ -24,14 +24,36 @@ interface ClientKey {
   privateKeyPem: string
 }
 
-function makeKey(): ClientKey {
-  const { publicKey, privateKey } = generateKeyPairSync('rsa', {
-    modulusLength: 2048,
-    publicKeyEncoding: { type: 'spki', format: 'pem' },
-    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+/**
+ * 异步生成 RSA-2048 PEM 密钥对。
+ *
+ * 不用 `generateKeyPairSync`：Node 的同步 keygen 会 emit `KEYPAIRGENREQUEST` async hook 资源
+ * 却永不 emit destroy，`--detectAsyncLeaks` 会把它误记成测试泄漏（见 session-key.crypto.spec 同注）。
+ */
+async function generateRsaPemKeyPair(publicExponent = 65_537): Promise<ClientKey> {
+  return new Promise((resolve, reject) => {
+    generateKeyPair(
+      'rsa',
+      {
+        modulusLength: 2048,
+        publicExponent,
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      },
+      (error, publicKey, privateKey) => {
+        if (error) {
+          reject(error)
+          return
+        }
+        resolve({ publicKeyPem: publicKey.trim(), privateKeyPem: privateKey.trim() })
+      },
+    )
   })
+}
+
+async function makeKey(): Promise<ClientKey> {
   // 服务端 `parseSignInitialRsaPubKey` 会 trim 掉 PEM 尾换行后落缓存；测试 key 同口径。
-  return { publicKeyPem: publicKey.trim(), privateKeyPem: privateKey.trim() }
+  return generateRsaPemKeyPair()
 }
 
 function decryptChallenge(privateKeyPem: string, challengeBase64: string): string {
@@ -256,7 +278,7 @@ async function proveAndInitial(
 describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证明）', () => {
   it('首次登记缺 challenge → 40099，缓存不写入', async () => {
     const { rsa, service } = createHarness()
-    const key = makeKey()
+    const key = await makeKey()
 
     await expectCode(service.initial(DEVICE, { rsaPubKey: key.publicKeyPem, force: false }), 40099)
     expect(rsa.keys.has(DEVICE)).toBe(false)
@@ -264,7 +286,7 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('首次登记 PoP 通过 → 写入公钥；challenge 一次性（清缓存后重放 → 40099），TTL 生效', async () => {
     const { rsa, sign, service } = createHarness()
-    const key = makeKey()
+    const key = await makeKey()
 
     const challenge = await service.challenge(DEVICE, { rsaPubKey: key.publicKeyPem, force: false })
     expect(sign.issuedTtls).toEqual([SIGN_INITIAL_CHALLENGE_TTL_SECONDS])
@@ -312,8 +334,8 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('challenge 绑定 deviceId / 新公钥指纹 / force', async () => {
     const { rsa, service } = createHarness()
-    const keyA = makeKey()
-    const keyB = makeKey()
+    const keyA = await makeKey()
+    const keyB = await makeKey()
     const challenge = await service.challenge(DEVICE, {
       rsaPubKey: keyA.publicKeyPem,
       force: false,
@@ -364,7 +386,7 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('nonce 错 / 缺失 → 40099，且该 challenge 已被消费（不可再试）', async () => {
     const { rsa, sign, service } = createHarness()
-    const key = makeKey()
+    const key = await makeKey()
     const challenge = await service.challenge(DEVICE, { rsaPubKey: key.publicKeyPem, force: false })
 
     await expectCode(
@@ -397,9 +419,9 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('r2-B：force 覆盖（已登记公钥不同）必须新+旧双 proof；只证明新钥的调用方覆盖不了；合法双 proof 覆盖后旧握手态清空', async () => {
     const { rsa, sign, service } = createHarness()
-    const oldKey = makeKey()
-    const newKey = makeKey()
-    const attackerKey = makeKey()
+    const oldKey = await makeKey()
+    const newKey = await makeKey()
+    const attackerKey = await makeKey()
 
     await proveAndInitial(service, DEVICE, oldKey)
     sign.aesKeys.set(DEVICE, 'old-aes-key')
@@ -489,8 +511,8 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('force 用别人的 challenge（公钥/指纹不匹配）→ 40099；旧公钥保持', async () => {
     const { rsa, service } = createHarness()
-    const oldKey = makeKey()
-    const newKey = makeKey()
+    const oldKey = await makeKey()
+    const newKey = await makeKey()
     await proveAndInitial(service, DEVICE, oldKey)
 
     // 用旧公钥申请的挑战 + 旧私钥解出的 nonce，提交新公钥 → 挑战指纹不匹配
@@ -528,7 +550,7 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('force + 同一把公钥：幂等 no-op（旧调用不带挑战也返回 true）；带挑战时仍验 PoP', async () => {
     const { rsa, service } = createHarness()
-    const key = makeKey()
+    const key = await makeKey()
     await proveAndInitial(service, DEVICE, key)
 
     await expect(
@@ -558,8 +580,8 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('!force 且已登记：原样回吐缓存公钥（即使提交了不同公钥），不写缓存', async () => {
     const { rsa, service } = createHarness()
-    const key = makeKey()
-    const other = makeKey()
+    const key = await makeKey()
+    const other = await makeKey()
     await proveAndInitial(service, DEVICE, key)
 
     await expect(
@@ -570,7 +592,7 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('force=true 首次登记（无缓存）：只需新公钥 PoP；写入成功', async () => {
     const { rsa, service } = createHarness()
-    const key = makeKey()
+    const key = await makeKey()
     const result = await proveAndInitial(service, DEVICE, key, { force: true })
     expect(result.initial).toBe(true)
     expect(rsa.keys.get(DEVICE)).toBe(key.publicKeyPem)
@@ -578,15 +600,10 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('非法公钥 / 私钥 PEM / 非 RSA → 40099；非法 deviceId → 40605', async () => {
     const { service } = createHarness()
-    const key = makeKey()
+    const key = await makeKey()
 
     // e=3 的 2048 位 RSA 公钥：模数合规但公钥指数不是 65537 → 拒绝
-    const weakExponent = generateKeyPairSync('rsa', {
-      modulusLength: 2048,
-      publicExponent: 3,
-      publicKeyEncoding: { type: 'spki', format: 'pem' },
-      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-    }).publicKey.trim()
+    const weakExponent = (await generateRsaPemKeyPair(3)).publicKeyPem
 
     for (const bad of [
       'not-a-key',
@@ -606,17 +623,18 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
   })
 
   it('公钥指纹按 SPKI DER 归一：PEM 文本差异（尾换行）不算换钥', async () => {
-    const key = makeKey()
+    const key = await makeKey()
     expect(signInitialKeyFingerprint(key.publicKeyPem)).toBe(
       signInitialKeyFingerprint(`${key.publicKeyPem}\n`),
     )
+    const otherKey = await makeKey()
     expect(signInitialKeyFingerprint(key.publicKeyPem)).not.toBe(
-      signInitialKeyFingerprint(makeKey().publicKeyPem),
+      signInitialKeyFingerprint(otherKey.publicKeyPem),
     )
   })
 
-  it('publicEncrypt 自检：服务端 challenge 口径 = RSA-OAEP-SHA256（Node privateDecrypt 可解）', () => {
-    const key = makeKey()
+  it('publicEncrypt 自检：服务端 challenge 口径 = RSA-OAEP-SHA256（Node privateDecrypt 可解）', async () => {
+    const key = await makeKey()
     const cipher = publicEncrypt(
       { key: key.publicKeyPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' },
       Buffer.from('probe', 'utf8'),
@@ -626,7 +644,7 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('r2-B：首次登记 / 同钥 force 的 challenge 不含 previousChallenge，也不要求 previousNonce', async () => {
     const { service } = createHarness()
-    const key = makeKey()
+    const key = await makeKey()
 
     const first = await service.challenge(DEVICE, { rsaPubKey: key.publicKeyPem, force: true })
     expect(first.previousChallenge).toBeUndefined()
@@ -648,8 +666,8 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('r2-B：旧公钥损坏（无法解析）→ 只能用新公钥 PoP 覆盖（不要求旧 proof）；覆盖后旧握手态清空', async () => {
     const { rsa, sign, service } = createHarness()
-    const oldKey = makeKey()
-    const newKey = makeKey()
+    const oldKey = await makeKey()
+    const newKey = await makeKey()
     await proveAndInitial(service, DEVICE, oldKey)
     sign.aesKeys.set(DEVICE, 'old-aes-key')
 
@@ -670,9 +688,9 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('r2-B 并发：两份 force challenge 先后提交，第二份看到旧公钥已被换掉 → 40099，缓存保持第一个新钥', async () => {
     const { rsa, service } = createHarness()
-    const oldKey = makeKey()
-    const keyA = makeKey()
-    const keyB = makeKey()
+    const oldKey = await makeKey()
+    const keyA = await makeKey()
+    const keyB = await makeKey()
     await proveAndInitial(service, DEVICE, oldKey)
 
     // 两个调用方都从「旧公钥 = oldKey」拿到挑战（同一时刻各自合法）
@@ -715,8 +733,8 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('r2-B 并发：无旧钥时拿的 challenge，在别人先登记后被提交 → 40099（不得无旧 proof 覆盖）', async () => {
     const { rsa, service } = createHarness()
-    const firstKey = makeKey()
-    const lateKey = makeKey()
+    const firstKey = await makeKey()
+    const lateKey = await makeKey()
 
     // 缓存为空时拿到 force 挑战（没有 previousChallenge）
     const lateChallenge = await service.challenge(DEVICE, {
@@ -743,8 +761,8 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('r2-B：force 换钥带 previousNonce 但缺新 nonce / 只带 previousNonce 无 challenge → 40099', async () => {
     const { rsa, service } = createHarness()
-    const oldKey = makeKey()
-    const newKey = makeKey()
+    const oldKey = await makeKey()
+    const newKey = await makeKey()
     await proveAndInitial(service, DEVICE, oldKey)
 
     const challenge = await service.challenge(DEVICE, {
@@ -772,8 +790,8 @@ describe('r2 sign/initial PoP（OAEP challenge，方案 A：新公钥持有证�
 
   it('r2-B：换钥成功前旧 proof 失败不消费「不知道的旧公钥」；消费后重放同一 challenge → 40099', async () => {
     const { rsa, service } = createHarness()
-    const oldKey = makeKey()
-    const newKey = makeKey()
+    const oldKey = await makeKey()
+    const newKey = await makeKey()
     await proveAndInitial(service, DEVICE, oldKey)
 
     const challenge = await service.challenge(DEVICE, {
@@ -811,7 +829,7 @@ function resetActor(overrides: Partial<Parameters<SecuritySignService['reset']>[
 
 async function seedRegisteredDevice() {
   const harness = createHarness()
-  const key = makeKey()
+  const key = await makeKey()
   await proveAndInitial(harness.service, RESET_DEVICE, key)
   harness.sign.aesKeys.set(RESET_DEVICE, 'reset-old-aes-key')
   return { ...harness, key }
@@ -858,7 +876,7 @@ describe('r2-b sign/reset（已认证 + 高敏验证 / 重新登录证明）', (
     })
 
     // 重置后：旧 RSA 公钥没了 → 首次登记（只需新钥 PoP），不再要求旧 proof
-    const newKey = makeKey()
+    const newKey = await makeKey()
     await expect(
       proveAndInitial(service, RESET_DEVICE, newKey, { force: true }),
     ).resolves.toMatchObject({ initial: true })

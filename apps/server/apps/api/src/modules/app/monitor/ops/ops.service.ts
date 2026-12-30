@@ -332,11 +332,15 @@ export class AppMonitorOpsService {
   private async probeWithTimeout(run: () => Promise<unknown>): Promise<IMonitorOpsProbeResult> {
     const startedAt = this.now()
     let timer: ReturnType<typeof setTimeout> | undefined
+    let releaseTimeout: (() => void) | undefined
 
     try {
       await Promise.race([
         run(),
-        new Promise<never>((_resolve, reject) => {
+        new Promise<never>((resolve, reject) => {
+          // 探活先返回时，输掉 race 的超时 Promise 要显式 settle（被 clearTimeout 后它
+          // 永远不会自己 resolve，泄漏检测会记账）。resolve 一个已输掉的 race 是 no-op。
+          releaseTimeout = () => resolve(undefined as never)
           timer = setTimeout(() => {
             reject(new Error('ops probe timeout'))
           }, this.probeTimeoutMs)
@@ -352,6 +356,7 @@ export class AppMonitorOpsService {
       if (timer !== undefined) {
         clearTimeout(timer)
       }
+      releaseTimeout?.()
     }
   }
 
