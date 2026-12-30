@@ -1,5 +1,12 @@
 # @walnut/vite-config
 
+## 0.4.3
+
+### 性能
+
+- [`0aaa87e`](https://github.com/walnut-admin/walnut-admin/commit/0aaa87e03cb0a693d5664cb46635e11ef1b8a8f9) by @Zhaocl1997 **admin** 启用 chunkImportMap 与 inlineChunks 优化首屏与回访加载
+- [`e1f2807`](https://github.com/walnut-admin/walnut-admin/commit/e1f28070e6fd89beef1eb89119f14ede398d9fcc) by @Zhaocl1997 **tooling** 为 Iconify 虚拟模块插件增加 hook filter
+
 ## 0.4.2
 
 ## 0.4.1

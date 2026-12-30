@@ -1,5 +1,11 @@
 # @walnut/client
 
+## 0.4.3
+
+### 修复
+
+- [`fc88b5f`](https://github.com/walnut-admin/walnut-admin/commit/fc88b5fb2a5ca3c6c02fcee1fecc1ff964d5c20e) by @Zhaocl1997 **tooling** 修复 Cloudflare Oxlint 采纳规则命中的跨包源码
+
 ## 0.4.0
 
 ### 新功能

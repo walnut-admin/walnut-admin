@@ -1,5 +1,11 @@
 # @walnut/request
 
+## 0.4.3
+
+### 新功能
+
+- [`a1de212`](https://github.com/walnut-admin/walnut-admin/commit/a1de212604e4b7c1d2c1c4ee7639db991e104f33) by @Zhaocl1997 **request** 请求层准入与响应签验签改为端无关统一规则
+
 ## 0.4.1
 
 ### 新功能

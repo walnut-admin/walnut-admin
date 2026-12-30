@@ -1,5 +1,11 @@
 # @walnut/eslint-config
 
+## 0.4.3
+
+### 新功能
+
+- [`26185c7`](https://github.com/walnut-admin/walnut-admin/commit/26185c777893716e018dc1c06bc43bfb388edcb4) by @Zhaocl1997 **eslint-config** 接入 Cloudflare Oxlint 预设并迁移类型感知规则
+
 ## 0.4.2
 
 ### 修复

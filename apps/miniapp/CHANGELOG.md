@@ -1,5 +1,11 @@
 # @walnut/miniapp
 
+## 0.4.3
+
+### 新功能
+
+- [`dfa7bc8`](https://github.com/walnut-admin/walnut-admin/commit/dfa7bc8c11d7c7223c974e309fa2b2c1ecd4d692) by @Zhaocl1997 **miniapp** 登录通道与扫码确认对齐服务端能力口径
+
 ## 0.4.1
 
 ### 新功能

@@ -1,5 +1,25 @@
 # @walnut/server
 
+## 0.4.3
+
+### 新功能
+
+- [`e86a506`](https://github.com/walnut-admin/walnut-admin/commit/e86a506cea2a9d76e8756551ca1b4178273adc0b) by @Zhaocl1997 **server** 迁移链重写为最终结构并归一种子数据
+- [`0d6a5d0`](https://github.com/walnut-admin/walnut-admin/commit/0d6a5d00f07432f2994de1d06bb868fc65cf9fed) by @Zhaocl1997 **server** 准入、授权与会话内核统一
+- [`cda5e9e`](https://github.com/walnut-admin/walnut-admin/commit/cda5e9ecb40948a7430baf245d417d9814b04129) by @Zhaocl1997 **server** API 模块、准入清单与 openapi 产物同步统一模型
+
+### 修复
+
+- [`258342d`](https://github.com/walnut-admin/walnut-admin/commit/258342dc1d3dbd0315ff15698f947553f5e26d3c) by @Zhaocl1997 **server** 设备接口移除角色门后重导 openapi.json
+- [`455973d`](https://github.com/walnut-admin/walnut-admin/commit/455973dc2da2530db2229c7bb0bc51d16eaf7d6c) by @Zhaocl1997 **server** 设备接口移除角色门后重导准入清单
+- [`9a88a97`](https://github.com/walnut-admin/walnut-admin/commit/9a88a979f06839132ff6c2b17761d3cf3ad2d56f) by @Zhaocl1997 **server** 认证审计空 userId 归一为 null，修复 OPAQUE 失败路径 50000
+- [`96a48df`](https://github.com/walnut-admin/walnut-admin/commit/96a48dfc474410be68aaf465b896f3aa1ca7c741) by @Zhaocl1997 **server** 适配 Oxlint 类型感知与采纳规则并同步准入清单
+
+### 性能
+
+- [`81d32a2`](https://github.com/walnut-admin/walnut-admin/commit/81d32a273d07e4f13ecc92e8e684968553136a55) by @Zhaocl1997 **server** 按可用并行度自适应限制 Vitest worker 上限
+- [`bbeab45`](https://github.com/walnut-admin/walnut-admin/commit/bbeab45917be465086cc3c03ca4f3be7229eb304) by @Zhaocl1997 **server** 新增本地 roundNumber 替代 mathjs round
+
 ## 0.4.2
 
 ### 修复

@@ -1,5 +1,12 @@
 # @walnut/e2e
 
+## 0.4.3
+
+### 修复
+
+- [`876194e`](https://github.com/walnut-admin/walnut-admin/commit/876194e7fe8768dc88710f9457a4a3009cb0af16) by @Zhaocl1997 **e2e** 录制脚本 ps1 去除 UTF-8 BOM 并移除误提交的 python 缓存
+- [`fc88b5f`](https://github.com/walnut-admin/walnut-admin/commit/fc88b5fb2a5ca3c6c02fcee1fecc1ff964d5c20e) by @Zhaocl1997 **tooling** 修复 Cloudflare Oxlint 采纳规则命中的跨包源码
+
 ## 0.4.2
 
 ## 0.4.1

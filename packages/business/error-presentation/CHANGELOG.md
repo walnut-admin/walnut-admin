@@ -1,5 +1,11 @@
 # @walnut/error-presentation
 
+## 0.4.3
+
+### 新功能
+
+- [`88b85dd`](https://github.com/walnut-admin/walnut-admin/commit/88b85dd0f7c25f5bda537358e60a535c4e9cddd9) by @Zhaocl1997 **error-presentation** 错误码表现策略表移除按端拆分的旧维度文案
+
 ## 0.4.0
 
 ### 新功能

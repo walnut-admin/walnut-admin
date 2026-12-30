@@ -1,5 +1,11 @@
 # @walnut/contract
 
+## 0.4.3
+
+### 新功能
+
+- [`b2eede7`](https://github.com/walnut-admin/walnut-admin/commit/b2eede75a9772c7942cf8b95b1c235801631665a) by @Zhaocl1997 **contract** 账号-角色-权限与多端会话契约统一为全局单一模型
+
 ## 0.4.2
 
 ## 0.4.1
