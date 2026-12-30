@@ -169,33 +169,16 @@ jobs:
         continue-on-error: true
         run: pnpm exec node tooling/scripts/src/ci/ci-test-plan.ts
 
-      # Vitest Browser Mode（当前仅 @walnut/admin 的一个组件测试使用）只需要 Chromium 的
-      # headless shell：browser project 配的是 headless: true，Playwright 在默认（不指定
-      # channel）的 headless 启动下用 chromium_headless_shell，不下载完整 Chromium
-      # （`--only-shell`）。`--with-deps` 仍补齐 ubuntu-latest 可能缺的系统库。
-      # 缓存按已安装的 Playwright 版本键控（浏览器修订号由它决定）；本地已有缓存时
-      # `playwright install` 约 1s。key / restore-keys 必须保持 `-headless-shell-` 段：
-      # 旧 key `...-chromium-v1` / 前缀 `...-chromium-` 里是完整 Chromium（约 1GB）的缓存，
-      # 改回任一个都会把旧缓存重新拉回来。
-      - name: Resolve Playwright version
-        id: playwright_version
+      # Vitest Browser Mode（@walnut/admin 的 browser project，含多个真实布局 / 样式用例）只需要 Chromium 的
+      # headless shell。版本解析 → headless-shell 缓存 → `--with-deps --only-shell chromium`
+      # 安装统一收在共享 composite action `.github/actions/install-playwright-headless-shell`：
+      # release.yml 的 verify（全量 `pnpm test`，浏览器测试必跑）也调用同一个 action，避免两处
+      # 漂移——v0.4.3 的 release Quality gates 就因只改了 ci.yml 而找不到 headless shell。
+      # ci.yml 这里只在计划确认 Browser Mode 任务受影响时调用；`!= 'false'` 是 fail-open：
+      # 计划步骤失败或输出缺失时仍会安装，不能漏装。
+      - name: Install Playwright headless shell (Vitest Browser Mode)
         if: steps.test_plan.outputs.browser_install != 'false'
-        run: |
-          version="$(node -p "require('./apps/admin/node_modules/playwright/package.json').version")"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Playwright headless-shell cache
-        if: steps.test_plan.outputs.browser_install != 'false'
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}-headless-shell-v1
-          restore-keys: |
-            ${{ runner.os }}-playwright-${{ steps.playwright_version.outputs.version }}-headless-shell-
-
-      - name: Install Chromium headless shell (Vitest Browser Mode)
-        if: steps.test_plan.outputs.browser_install != 'false'
-        run: pnpm --filter @walnut/admin exec playwright install --with-deps --only-shell chromium
+        uses: ./.github/actions/install-playwright-headless-shell
 
       - name: Tests (affected)
         run: pnpm exec turbo run test --affected

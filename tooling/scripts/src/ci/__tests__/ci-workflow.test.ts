@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import { resolveCommandArgv } from '../../lib/commands.ts'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
+import { PLAYWRIGHT_HEADLESS_ACTION } from '../browser-test-projects.ts'
 import { LOCAL_CI_STEPS } from '../local-ci.ts'
 
 const ci = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8')
@@ -216,8 +217,9 @@ describe('ci.yml —— Browser Mode 按需安装 / 根文件扫描测试补跑'
     qualitySteps.find((step) => step.id === id)
   const stepNamed = (name: string): ParsedWorkflowStep | undefined =>
     qualitySteps.find((step) => step.name === name)
+  const installAction = qualitySteps.find((step) => step.uses === PLAYWRIGHT_HEADLESS_ACTION)
 
-  it('计划步骤先跑、失败不拦 job（输出缺失时由 fail-open 条件兜底）', () => {
+  it('计划步骤先跑、失败不拦 job（输出缺失时由 fail-open 条件兜底）；安装调用在计划之后、Tests 之前', () => {
     const plan = stepById('test_plan')
     expect(plan, 'quality 里应当有 id=test_plan 的计划步骤').toBeDefined()
     expect(plan?.run?.trim()).toBe('pnpm exec node tooling/scripts/src/ci/ci-test-plan.ts')
@@ -225,49 +227,29 @@ describe('ci.yml —— Browser Mode 按需安装 / 根文件扫描测试补跑'
       true,
     )
     const planIndex = qualitySteps.indexOf(plan!)
-    const versionIndex = qualitySteps.indexOf(stepById('playwright_version')!)
-    const installIndex = qualitySteps.indexOf(
-      stepNamed('Install Chromium headless shell (Vitest Browser Mode)')!,
-    )
+    const installIndex = qualitySteps.indexOf(installAction!)
+    const testsIndex = qualitySteps.indexOf(stepNamed('Tests (affected)')!)
     expect(planIndex).toBeGreaterThanOrEqual(0)
-    expect(versionIndex, '计划必须在解析 Playwright 版本之前').toBeGreaterThan(planIndex)
-    expect(installIndex, '安装步骤必须在安装前用同一份计划').toBeGreaterThan(planIndex)
+    expect(installIndex, '安装必须经共享 composite action，且在计划之后').toBeGreaterThan(planIndex)
+    expect(installIndex, '安装必须在 Tests (affected) 之前').toBeLessThan(testsIndex)
   })
 
-  it('解析版本 / 恢复缓存 / 安装三步共用同一个条件，且缺输出时仍执行（!= false）', () => {
-    const condition = "steps.test_plan.outputs.browser_install != 'false'"
-    for (const name of [
-      'Resolve Playwright version',
-      'Restore Playwright headless-shell cache',
-      'Install Chromium headless shell (Vitest Browser Mode)',
-    ]) {
-      const step = stepNamed(name)
-      expect(step, `应当有「${name}」这一步`).toBeDefined()
-      expect(step?.if, `「${name}」必须受 browser_install 控制`).toBe(condition)
-    }
-  })
-
-  it('只安装 Chromium headless shell（--only-shell），仍带 --with-deps 装系统依赖', () => {
-    const install = stepNamed('Install Chromium headless shell (Vitest Browser Mode)')
-    const run = install?.run?.trim() ?? ''
-    expect(run).toBe(
-      'pnpm --filter @walnut/admin exec playwright install --with-deps --only-shell chromium',
+  it('安装走共享 composite action，并保持 fail-open 条件（缺输出时仍执行）', () => {
+    expect(
+      installAction,
+      'quality 里应当调用共享的 Playwright headless-shell 安装 action',
+    ).toBeDefined()
+    expect(installAction?.if, '缺输出时仍要安装').toBe(
+      "steps.test_plan.outputs.browser_install != 'false'",
     )
   })
 
-  it('缓存 key / restore-keys 使用 headless-shell 段，不会命中旧的完整 Chromium 缓存', () => {
-    const restore = stepNamed('Restore Playwright headless-shell cache')
-    const key = String(restore?.with?.key ?? '')
-    const restoreKeys = String(restore?.with?.['restore-keys'] ?? '')
-    expect(key).toMatch(/-playwright-.*-headless-shell-v\d+$/)
-    expect(key).not.toMatch(/-playwright-.*-chromium-v\d+$/)
-    for (const line of restoreKeys
-      .split('\n')
-      .map((item) => item.trim())
-      .filter(Boolean)) {
-      expect(line).toMatch(/-playwright-.*-headless-shell-$/)
-      expect(line).not.toMatch(/-playwright-.*-chromium-$/)
-    }
+  it('版本解析 / 缓存 / 安装不再内联在 ci.yml，统一由共享 action 提供（避免与 release.yml 漂移）', () => {
+    expect(stepById('playwright_version')).toBeUndefined()
+    expect(
+      qualitySteps.some((step) => (step.run ?? '').includes('playwright install')),
+      'ci.yml 不应再内联 playwright install，否则会与 release.yml 各执一份',
+    ).toBe(false)
   })
 
   it('scripts 补跑只在 scripts_supplement != false 时执行，跑真正的包测试且排在 Tests 之后', () => {

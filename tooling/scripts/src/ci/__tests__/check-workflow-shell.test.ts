@@ -15,6 +15,7 @@ import {
   checkWithBash,
   collectShellBlocks,
   findBash,
+  listActionFiles,
   listWorkflows,
   neutralizeExpressions,
 } from '../check-workflow-shell.ts'
@@ -105,12 +106,19 @@ describe('checkWithBash —— 真跑 bash -n', () => {
 
 describe('真实仓库上跑一遍（防这道闸变成假绿）', () => {
   const bash = findBash()
+  const shellSources = () => [...listWorkflows(REPO_ROOT), ...listActionFiles(REPO_ROOT)]
 
   // 这两条扫**真实仓库**、且每段 shell 都要 spawn 一次 bash：本机（Windows）实测 5~8 秒，
   // 但发版时同一台机器上还在并行跑门禁表与 turbo test，会被拖慢 —— 实测它两次在
   // 30 秒上限上**偶发**变红，把 `pnpm release` 的 test 段整段拦下（判据没坏，是超时抖动）。
+  it('本地 composite action 也在扫描面（含共享 Playwright 安装 action）', () => {
+    const actions = listActionFiles(REPO_ROOT)
+    expect(actions).toContain('.github/actions/decrypt-env/action.yml')
+    expect(actions).toContain('.github/actions/install-playwright-headless-shell/action.yml')
+  })
+
   it('至少抽到 20 段 shell 块（抽不到就说明抽取器坏了）', () => {
-    const files = listWorkflows(REPO_ROOT)
+    const files = shellSources()
     expect(files.length).toBeGreaterThanOrEqual(3)
     const total = files.reduce(
       (sum, file) =>
@@ -123,7 +131,7 @@ describe('真实仓库上跑一遍（防这道闸变成假绿）', () => {
   it.runIf(bash !== null)(
     '当前仓库所有 shell 块语法通过',
     () => {
-      const files = listWorkflows(REPO_ROOT)
+      const files = shellSources()
       const failures = files.flatMap((file) =>
         collectShellBlocks(readFileSync(join(REPO_ROOT, file), 'utf8'), file)
           .map((block) => ({ block, error: checkWithBash(bash!, block.script) }))
