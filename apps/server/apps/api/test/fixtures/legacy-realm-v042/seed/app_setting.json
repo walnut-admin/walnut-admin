@@ -1,0 +1,57 @@
+[
+  {
+    "id": "1b245107-1c2e-5f76-8c63-0082943c64e5",
+    "setting_name": "前端F5刷新拦截",
+    "setting_key": "app.functional.front.hijackRefresh",
+    "setting_value": "{\"status\":true,\"scope\":\"scope\",\"globalValue\":true,\"localKey\":\"hijackRefresh\"}",
+    "setting_type": "functional",
+    "remark": "前端F5事件拦截做局部刷新",
+    "created_by": null,
+    "created_at": "2025-09-29T05:01:01.556Z",
+    "updated_at": "2025-10-10T08:35:03.586Z"
+  },
+  {
+    "id": "3b1b368e-7544-58b2-b68e-7efd91ef5b13",
+    "setting_name": "前端transition动画",
+    "setting_key": "app.functional.front.transition",
+    "setting_value": "{\"status\":true,\"scope\":\"scope\",\"globalValue\":\"fade\",\"localKey\":\"transition\"}",
+    "setting_type": "functional",
+    "remark": "前端transitionName",
+    "created_by": null,
+    "created_at": "2025-09-29T05:05:34.082Z",
+    "updated_at": "2025-10-10T08:35:21.250Z"
+  },
+  {
+    "id": "40487d81-e5ef-51bf-9f54-c3c15df6cd38",
+    "setting_name": "前端url掩码",
+    "setting_key": "app.functional.front.maskUrl",
+    "setting_value": "{\"status\":true,\"scope\":\"scope\",\"globalValue\":true,\"localKey\":\"maskUrl\"}",
+    "setting_type": "functional",
+    "remark": "对浏览器url的path/params/query进行加密处理",
+    "created_by": null,
+    "created_at": "2025-09-29T04:59:42.368Z",
+    "updated_at": "2025-10-10T08:20:47.983Z"
+  },
+  {
+    "id": "8cc86657-5596-53b4-8170-37663e0f0774",
+    "setting_name": "前端水印",
+    "setting_key": "app.functional.front.watermark",
+    "setting_value": "{\"status\":true,\"scope\":\"scope\",\"globalValue\":{\"content\":\"Walnut Admin\",\"cross\":true,\"fullscreen\":true,\"fontSize\":16,\"lineHeight\":16,\"width\":196,\"height\":196,\"rotate\":-15,\"xOffset\":12,\"yOffset\":60,\"zIndex\":99999},\"localKey\":\"watermark\"}",
+    "setting_type": "functional",
+    "remark": null,
+    "created_by": null,
+    "created_at": "2025-09-29T05:04:29.105Z",
+    "updated_at": "2025-10-10T08:35:12.756Z"
+  },
+  {
+    "id": "ad169056-e620-56e3-b7a4-eebb26d814ae",
+    "setting_name": "纯前端功能",
+    "setting_key": "app.functional.front",
+    "setting_value": "{\"fullScreen\":\"1\",\"search\":\"1\",\"dark\":\"1\",\"locale\":\"1\"}",
+    "setting_type": "functional",
+    "remark": "1 启用 0 关闭",
+    "created_by": null,
+    "created_at": "2025-07-31T06:53:40.724Z",
+    "updated_at": "2025-07-31T06:53:40.724Z"
+  }
+]
