@@ -316,14 +316,18 @@ overrides:
   fast-uri: 3.1.9
   # glob@13.0.6：@nestjs-modules/mailer@4.0.0 对 glob 的**精确声明**（"13.0.6"），运行期
   # HandlebarsAdapter require('glob')（partials 发现，glob.sync）；js-beautify@2.0.3 声明
-  # ^13.0.6（@vue/test-utils 的 dev 链）。旧 override 钉 14.0.7 清 GHSA-3g3m / GHSA-qxr8；
-  # 新公告 GHSA-c2rc-mfgr-7g6v（>=14.0.0 <14.0.9）、GHSA-hp5p-9wvv-f553（>=14.0.6 <14.0.8）、
-  # GHSA-ph72-6qx5-m2gq（>=10.4.0 <=15.0.4，patched >=15.0.5）三条均命中 14.0.7。
-  # 14.x 最高只到 14.0.9，不满足 GHSA-ph72 的 >=15.0.5，因此同升至 glob 15.0.8（锁内 rimraf
-  # 已在用的安全副本，engines node 20 || >=22，仓内 Node 24.24.0 满足）。mailer 精确钉由本
-  # override 强抬；glob.sync 调用面与 partials 渲染由 server 测试/冒烟验证。
-  # 验收：pnpm why glob 无 14.0.7 + server build/单测 + 邮件模板 partials 冒烟 + audit:check 绿。
-  glob@13.0.6: 15.0.8
+  # ^13.0.6（@vue/test-utils 的 dev 链）。历史 override 依次清 GHSA-3g3m / GHSA-qxr8、
+  # GHSA-c2rc-mfgr-7g6v、GHSA-hp5p-9wvv-f553、GHSA-ph72-6qx5-m2gq；本轮 GHSA-w4g8-mp59-hhc3
+  # （low，GlobWalker / Processor 对 literal path prefix 绕过 childrenIgnored，>=9.2.0 <15.0.14，
+  # patched >=15.0.14）命中 glob 15.0.8。同线取最新补丁 15.0.20（engines node 20 || >=22，
+  # 仓内 Node 24.24.0 满足）；glob.sync 调用面与 partials 渲染由 server 测试/冒烟验证。
+  # 验收：pnpm why glob 无 15.0.13 及更早的受影响版本 + server build/单测 + partials 冒烟 + audit:check 绿。
+  glob@13.0.6: 15.0.20
+  # glob@^15：rimraf@6.1.5 声明 glob ^15.0.3，锁内副本停在 15.0.8，无法由只匹配 13.x
+  # 声明面的 glob@13.0.6 覆盖；同受 GHSA-w4g8-mp59-hhc3（>=9.2.0 <15.0.14）影响，钉 15.0.20。
+  # 7.2.3（electron-builder / @electron/asar / spectral）低于影响下界 9.2.0，保持原样。
+  # 验收：pnpm why glob 仅 15.0.20（15.x 线）与 7.2.3 + audit:check 绿。
+  glob@^15: 15.0.20
   # hono@4.13.24：miniapp devDependencies → weapp-vite@7.14.0 → @weapp-vite/mcp@2.2.10 →
   # @modelcontextprotocol/node@2.1.2 → hono（^4.11.4，仅 MCP 开发工具，不进产物）。
   # 命中 GHSA-fchq-xxfc-3c5m（low，AWS Lambda ALB Host 混淆，patched >=4.13.26）；
@@ -364,19 +368,20 @@ overrides:
   # 验收：pnpm why js-yaml（4.x 仅 4.3.3）+ desktop/server build + mailer/docs 冒烟。
   js-yaml@^4: 4.3.3
   # minimatch 11.x 线：只对命中 11.x 的链生效（@eslint/config-array、eslint 直连、
-  # glob@14/15、javascript-obfuscator 等），3/5/9/10 的老链原样不动。
+  # glob@15、javascript-obfuscator 等），3/5/9/10 的老链原样不动。
   # 本 override 覆盖 11.x 线的公告（修复门槛逐步抬高）：
   #   · GHSA-3924-r96c-gp9w（low，共享缓存 key 权重绕过，>=11.0.6 <=11.0.9，补丁 11.0.10）
   #   · GHSA-p9q2-3w37-w9wr（moderate，mergeRows 二次复杂度 CPU DoS，>=11.0.0 <11.0.25，
-  #     补丁 11.0.25）。取最低修复版 11.0.25 而非最新 11.0.31：后者发布未满
-  #     minimumReleaseAge 1440 分钟（24h 冷却期）。
-  # 11.0.25 同时高于 GHSA-g3hv（>=11.0.1）与 GHSA-c859（>=11.0.8）的 11.x 修复门槛。
-  # 消费方声明范围均容纳 11.0.25：eslint@10.17.0 / @eslint/config-array@0.23.7 /
-  # glob@14.0.7 ^11.0.5、glob@15.0.8 ^11.0.16、javascript-obfuscator@5.12.1 11.0.4。
+  #     补丁 11.0.25）。现钉 11.0.31（11.x 最新补丁，已满 minimumReleaseAge）：glob@15.0.20
+  #     声明 minimatch ^11.0.31，低于它会被 override 强制降级、越出父包声明范围。
+  # 11.0.31 同时高于 GHSA-g3hv（>=11.0.1）与 GHSA-c859（>=11.0.8）的 11.x 修复门槛。
+  # 消费方：eslint@10.17.0 / @eslint/config-array@0.23.7 / glob@15.0.20 均为 ^11（容纳
+  # 11.0.31）；javascript-obfuscator@5.12.1 精确声明 11.0.4，仍由本 override 统一到 11.x
+  # 安全补丁（与之前 11.0.25 相同做法）。
   # 9.0.9 / 10.2.6 残余副本仍走 dependency-exceptions.yaml 的 build-minimatch 登记
   # （GHSA-g3hv / GHSA-c859，判据②③）；glob 的 GHSA-c6wh 同属该登记，不走 override。
   # 验收：pnpm audit 仅剩已登记例外命中（待处理 0）+ audit:check 快照闸全绿。
-  minimatch@>=11.0.0 <12: 11.0.25
+  minimatch@>=11.0.0 <12: 11.0.31
   # moment：阿里云 SDK（@darabonba/typescript → moment / moment-timezone）与
   # winston-daily-rotate-file → file-stream-rotator 两条运行期链。锁文件 2.30.1，带 1 moderate
   # （crafted 非字符串 locale 名导致路径穿越，patched >=2.31.0）。这是 A 清单之外在残余重评估里
