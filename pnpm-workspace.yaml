@@ -323,7 +323,7 @@ overrides:
   # 已在用的安全副本，engines node 20 || >=22，仓内 Node 24.24.0 满足）。mailer 精确钉由本
   # override 强抬；glob.sync 调用面与 partials 渲染由 server 测试/冒烟验证。
   # 验收：pnpm why glob 无 14.0.7 + server build/单测 + 邮件模板 partials 冒烟 + audit:check 绿。
-  glob@13.0.6: 15.0.8
+  glob@13.0.6: 15.0.14
   # hono@4.13.24：miniapp devDependencies → weapp-vite@7.14.0 → @weapp-vite/mcp@2.2.10 →
   # @modelcontextprotocol/node@2.1.2 → hono（^4.11.4，仅 MCP 开发工具，不进产物）。
   # 命中 GHSA-fchq-xxfc-3c5m（low，AWS Lambda ALB Host 混淆，patched >=4.13.26）；
