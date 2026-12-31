@@ -83,7 +83,7 @@ export interface DeviceV1AesGcmPort {
  * CSPRNG 端口。SDK 只用它生成本地 `kid`（诊断 / CAS 用，不进 wire）；RSA 密钥随机性由
  * `keyCrypto`（provider）负责。不可用 / 返回非法字节 → `random-unavailable`（绝不回退 Math.random）。
  * 缺省用 `globalThis.crypto.getRandomValues`（Web / Node 24）；miniapp / mobile 应注入自己的
- * CSPRNG 池（例如 miniapp 的 256 KiB wx 随机池）。
+ * CSPRNG 池（例如 miniapp 的 512 KiB wx 随机池）。
  */
 export interface DeviceRandomPort {
   randomBytes: (length: number) => Uint8Array | Promise<Uint8Array>

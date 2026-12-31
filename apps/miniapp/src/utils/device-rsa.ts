@@ -36,17 +36,17 @@ export { DEVICE_RSA_STORAGE_KEY } from './storage-crypto'
  * （`getMiniAppDeviceIdentity`）。本文件只提供 wx 端口：
  * - 存储：`wxEncryptedStorage` v2 密文槽（含 PKCS#8 PEM；best-effort）↔ SDK `DeviceKeyStorePort`；
  * - 密码学：纯 JS `RsaProvider`（node-rsa）+ 纯 JS AES 端口 → `DeviceKeyCryptoPort`；
- * - RNG：256 KiB 专用 wx 随机池（keygen 前 `ensureCapacity(262144)`，耗尽 fail-closed）；测试
+ * - RNG：512 KiB 专用 wx 随机池（keygen 前 `ensureCapacity(524288)`，耗尽 fail-closed）；测试
  *   替身 `configureMiniAppSignDevice`；onHide `closeDeviceRsaMemory()` 只丢内存（SDK `forgetCachedKey`）。
  */
 export const DEVICE_RSA_KEY_BITS = 2048
 export const DEVICE_RSA_SHARED_EXPONENT = 65537
 /** 与 server 客户端公钥 cache TTL（30 天）对齐。 */
 export const DEVICE_RSA_TTL_MS = 30 * 24 * 60 * 60 * 1000
-/** keygen 前预取 / 保留的随机字节（design：256 KiB 专用池）。 */
+/** 与 SDK 推荐值对齐的 512 KiB 专用池；256 KiB 会被纯 JS keygen 的长尾消耗超越。 */
 export const DEVICE_RSA_RANDOM_POOL_BYTES = PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES
-/** keygen 前显式 ensureCapacity 的值（每 keygen 实测 20–65 KiB，留足余量）。 */
-export const DEVICE_RSA_KEYGEN_RANDOM_BYTES = 262144
+/** keygen 前显式 ensureCapacity 的值：要求整个推荐池到位，避免同步 keygen 中途耗尽。 */
+export const DEVICE_RSA_KEYGEN_RANDOM_BYTES = DEVICE_RSA_RANDOM_POOL_BYTES
 const RSA_RANDOM_LOW_WATER_BYTES = 32 * 1024
 
 export type DeviceRsaErrorCode =
@@ -116,7 +116,8 @@ function setStatus(_next: DeviceRsaStatus): void {
 }
 
 /**
- * 专用 256 KiB 随机池（与 OPAQUE 8 KiB 池分开；一次 `wx.getRandomValues` 可取满，低水位补池）。
+ * 专用 512 KiB 随机池（与 OPAQUE 8 KiB 池分开；一次 `wx.getRandomValues` 可取满——微信单次
+ * 上限 1 MiB——低水位补池）。
  * 有 `wx` 时只走 `wx.getRandomValues`（**不用** wevu webRuntime 可能是 `Math.random` 的 crypto shim）。
  * 完全没有 `wx` 的宿主（Node 单测）才用 `globalThis.crypto.getRandomValues`（CSPRNG）。
  */
@@ -306,7 +307,7 @@ function getBaseKeyCrypto(): DeviceKeyCryptoPort<RsaPrivateKeyHandle> {
   return baseKeyCrypto
 }
 
-/** 真实设备 RSA 密码学端口：纯 JS provider + 纯 JS AES；keygen 前预热 256 KiB 随机池。 */
+/** 真实设备 RSA 密码学端口：纯 JS provider + 纯 JS AES；keygen 前预热 512 KiB 随机池。 */
 function createRealKeyCrypto(): DeviceKeyCryptoPort<RsaPrivateKeyHandle> {
   return {
     async generateKeyPair() {
