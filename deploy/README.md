@@ -24,8 +24,10 @@ mkdir -p /home/ubuntu/walnut-admin/deploy
 #   ├── nginx/
 #   │   ├── conf.d/*.conf     ← 域名/证书路径已按现网填写
 #   │   └── certs/            ← SSL 证书 4 个文件（命名见第 4 步）
-#   └── logs/
-#   db-data-plane-runs/       ← 发版数据平面 run 证据（report/plan/audit + 含敏感行的 backup；
+#   ├── logs/
+#   ├── backups/              ← 迁移前 PG 备份（pre-migration-<UTC>.dump + .sha256；目录 700、文件 600；
+#   │                           只保留最近 5 份，仅服务器本地，不传 artifact / GitHub / git）
+#   └── db-data-plane-runs/   ← 发版数据平面 run 证据（report/plan/audit + 含敏感行的 backup；
 #                               仅服务器本地、保留最近 5 份，不传 artifact / GitHub / git）
 ```
 
@@ -94,7 +96,7 @@ cd /home/ubuntu/walnut-admin/deploy && docker compose pull && docker compose up 
 ```
 
 真实自动部署还包含：动服务器前校验目标 tag 的 Release 资产（`digests.json`、seed 资产）与镜像
-digest；同步 `docker-compose.yml` 与 nginx 配置（带校验 / 回滚）、`--remove-orphans` 清理孤儿
+digest；在配置覆盖 / 容器重建 / 迁移前执行迁移前 `pg_dump -Fc` 备份；同步 `docker-compose.yml` 与 nginx 配置（带校验 / 回滚）、`--remove-orphans` 清理孤儿
 容器；分批强制重建 backend/worker 与 frontend/nginx；跑 migration；上传并注入 seed 资产
 （含 Demo 数据平面）；等待健康（`Wait for health after seeding`）、登录 readiness 与 post-verify；
 部署后按发布记录核对线上镜像 digest。
@@ -105,6 +107,29 @@ digest；同步 `docker-compose.yml` 与 nginx 配置（带校验 / 回滚）、
 - commit / PR 只跑质量门禁（`ci.yml`，不含 Docker）；只有 tag 才构建镜像
 - 构建失败的补救：在该 run 上点 **Re-run all jobs**（同一个 tag，缓存命中后会快很多）
 - 镜像 tag = 发布 tag（如 `v1.2.3`）；TCR 上同时保留 `nginx:brotli` 稳定别名
+
+### 迁移前数据库备份（自动）
+
+每次部署进入 `Deploy on server` 后，在覆盖配置、重建容器、执行迁移或 seed **之前**，会自动对现有生产库做一次 `pg_dump -Fc`（`release.yml` 的自动发布与手动 `Deploy` 共用同一份 `deploy.yml`，均适用）：
+
+- **位置与命名**：`/home/ubuntu/walnut-admin/deploy/backups/pre-migration-<UTC>.dump`（UTC 形如 `20261231T003000Z`），同目录生成 `.sha256` 校验文件；目录权限 `700`，备份与校验文件权限 `600`。路径与 sha256 会打印在部署日志中。
+- **连接与隐私**：通过 `prod-postgres` 容器本地连接执行 `pg_dump`，只使用容器内已有的 `POSTGRES_USER` / `POSTGRES_DB`，不读取、不打印密码；备份只落在服务器本地，不进入 artifact / GitHub / git。
+- **校验与失败**：检查 `pg_dump` 退出码、文件非空 / 可读、`pg_restore --list` 可读和 `sha256sum` 自检；任一失败都会**中止部署**（发生在任何迁移 / 容器重建 / 配置覆盖前，此时生产未改动）。`prod-postgres` 未运行时先启动并等待 `pg_isready`（最多 60 秒）；容器不存在但 `postgres_data` 数据卷仍在时也会中止，避免跳过备份。
+- **留存策略**：只保留最近 5 份自动备份（含本次）及其 `.sha256`；清理只匹配 `pre-migration-<UTC>.dump` 严格命名且存在对应 `.sha256` 的文件，不删除目录中的其他文件。清理结果逐条打印；清理失败不会影响本次备份，但会输出 WARN。
+- **空库首部署**：确认既无 `prod-postgres` 容器也无 `postgres_data` 数据卷时，跳过备份并打印 INFO（尚无现有数据库可备份）。
+- **恢复提示（人工，破坏性）**：自动备份不会自动回滚；需要恢复时先核对校验和、停止写入，再人工执行 `pg_restore`：
+
+  ```bash
+  cd /home/ubuntu/walnut-admin/deploy
+  sha256sum -c backups/pre-migration-<UTC>.dump.sha256
+  docker compose stop backend worker
+  docker cp backups/pre-migration-<UTC>.dump prod-postgres:/tmp/restore.dump
+  docker exec -i prod-postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --exit-on-error /tmp/restore.dump'
+  docker exec prod-postgres rm -f /tmp/restore.dump
+  docker compose up -d backend worker
+  ```
+
+  `--clean --if-exists` 会删除并重建目标对象；生产恢复前先评估数据差异，必要时在隔离库演练。恢复不会回滚应用镜像、compose / nginx 配置或 Redis；完成恢复后仍需按正常门禁验证健康、readiness 与 post-verify。
 
 ### 基础镜像层预暖（仅升级 `FROM` 时需要）
 
@@ -366,8 +391,8 @@ Deploy on server:
   # 计划确认后加 --apply；必要时才用 --force / --allow-different-target（慎用）
   ```
 
-  备份只在 `db-data-plane-runs/` 的保留份数内可用；保留期内需恢复请尽快执行。做大版本变更前仍建议
-  先做 PG 级备份（见文末「数据层说明」）。
+  备份只在 `db-data-plane-runs/` 的保留份数内可用；保留期内需恢复请尽快执行。每次部署的迁移前整库备份见
+  「迁移前数据库备份（自动）」，但自动备份同样只留最近 5 份，不能替代云备份。
 
 - 2026-12-18：本轮只接入 workflow / 文档并做静态验证，**未实际写线上**；首次真实发版前建议在隔离库
   或预发走一遍同一 CLI 流程。
@@ -784,5 +809,6 @@ docker exec walnut-nginx nginx -s reload
   即到达上限，处置是清理无用键或扩容，不是换淘汰策略** —— 实例里有锁与会话键，P6 实证是常驻键，
   换成 `allkeys-lru` 会把它们淘汰掉，表现为进行中的请求/登录莫名失效
 - PostgreSQL 与 Redis 不暴露公网端口（compose 内部网络互访；backend 经服务名 `postgres` 连接）
-- 备份：`docker exec prod-postgres pg_dump -U walnut -d walnut_pg ...`（按需；账号与库名对齐 `.env` 的
-  `POSTGRES_USER` / `POSTGRES_DB`）
+- 备份：每次部署自动生成迁移前备份（见「迁移前数据库备份（自动）」）；手工额外备份可用
+  `docker exec prod-postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > backups/manual-<UTC>.dump`
+  （账号与库名取容器内环境，避免口令进入命令行）

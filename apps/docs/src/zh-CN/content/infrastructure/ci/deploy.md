@@ -14,7 +14,7 @@ lastVerified: 2026-12-26
 - **纯部署**：只拉取 TCR 上已有的镜像并重启服务器容器，不构建任何镜像，不创建 tag 或 GitHub Release。
 - **单一 job**：job 名 `deploy`，`ubuntu-latest`，`timeout-minutes: 25`。通过 `workflow_call` 被 `release.yml` 复用，或通过 `workflow_dispatch` 手动回滚 / 重发。
 - **只面向生产**：服务器目录固定为 `/home/ubuntu/walnut-admin/deploy`，使用仓库的 `PROD_SERVER_*` 与 `TCR_*` secrets；`environment` 输入只是并发组、job 名与 summary 的标签，不会切换目标主机。
-- **不负责**：镜像构建与 digest 生成（见 [release](./release.md)）、数据库备份或任意时点恢复、回滚数据库结构、修改 GitHub Release。回滚是“用较早的发布 tag 重新走一遍部署”，迁移只向前执行。
+- **不负责**：镜像构建与 digest 生成（见 [release](./release.md)）、数据库任意时点恢复 / 自动回滚结构（只做迁移前备份）、修改 GitHub Release。回滚是“用较早的发布 tag 重新走一遍部署”，迁移只向前执行。
 
 ## 触发与输入
 
@@ -110,7 +110,7 @@ preflight 通过后继续：
 
 ### Deploy on server
 
-1. 清理 `/tmp/post-verify.log` 与 `/tmp/auth-readiness.log`，防止该流程早失败时取到前一轮判定。
+1. 清理 `/tmp/post-verify.log` 与 `/tmp/auth-readiness.log`，防止该流程早失败时取到前一轮判定；随后在配置覆盖 / 容器重建 / 迁移前执行迁移前 `pg_dump -Fc` 备份（失败即中止；位置 / 留存 / 恢复见 [服务器部署手册] 的「迁移前数据库备份（自动）」）。
 2. 把 `deploy-files/.env`、`.env.production`、`post-verify.sh`、`seed-tooling.tar.gz` 移到部署目录，保留 `deploy-files/nginx` 与 `docker-compose.yml` 供同步。
 3. **同步入口 nginx 配置**：按来源分层备份到 `nginx-backup/<时间戳>/`（`conf.d/`、`frontend-server.conf`，`.snapshot` 记录同步前是否存在）。覆盖后先 `nginx -t`，通过才 reload，再以 `curl --resolve www.walnut-admin.com:443:127.0.0.1` 探测 `/`（200/301/302）。失败且 `.snapshot` 存在时按快照精确恢复：从 `backup/conf.d/` 原地清空并拷回 `conf.d`（不重建挂载目录），`frontend-server.conf` 按存在性恢复或删除；不会混入入口 `conf.d`。`.snapshot` 缺失时保留当前配置并 WARN。回滚后 reload 并重探，打印探测值；该步骤**不因此失败**，继续部署。
 4. **同步 `docker-compose.yml`**：备份到 `compose-backup/<时间戳>/`，覆盖后 `docker compose config -q`；失败则恢复备份并 `exit 1`。成功时打印服务集合与将随 `--remove-orphans` 移除的 orphan 容器（只删容器，不删数据卷）；独立 compose 项目的 mongo 只提示，不处置。
@@ -167,7 +167,7 @@ preflight 通过后继续：
 **回滚边界**：
 
 - 迁移和数据库结构**不会回退**：新版本已执行的迁移保留，旧镜像必须兼容当前库结构；seed 会把参考数据收敛到旧 tag 仓库形态，demo 数据平面会把其覆盖的表按旧 bundle 处理，失败时单事务回滚仅限该次 run。
-- 不恢复备份：`db-data-plane` 的 `backup.json` 是 CLI 级行级逆操作物，保留份数有限，不替代 `pg_dump` 或云备份；需要恢复数据时按 [服务器部署手册] 的 `--direction restore` 或 PG 备份流程处理。
+- 不自动恢复备份：`db-data-plane` 的 `backup.json` 是 CLI 级行级逆操作物，保留份数有限，不替代 `pg_dump` 或云备份；需要恢复数据时按 [服务器部署手册] 的 `--direction restore` 或 PG 备份流程处理。
 - 不删除或回滚数据卷、不重置 postgres / redis、不修改 GitHub Release 与 tag。手动在服务器上 `sed` 改 `IMG_TAG` 后 `docker compose pull && up -d --wait` 是应急兜底，会绕过 preflight、迁移 / seed / 数据平面、readiness 与 post-verify；应急后应尽快用 Actions 的 Deploy 重走正常路径。
 - 手动 dispatch 的 workflow 定义与 env 来自所选 ref（通常默认分支），不是 `image_tag` 对应的旧 tag；只有复用的自动发布才从 tag 自身取 workflow 与 env。
 
@@ -176,7 +176,7 @@ preflight 通过后继续：
 - 只拉取 `backend`、`frontend`、`nginx`、`worker` 四个应用镜像；postgres 与 redis 基础镜像不重拉，避免 Docker Hub 镜像源故障阻塞发布。`worker` 与 backend 共用同一镜像、只换 `command`。
 - 每次部署都把仓库解密出的 `.env.production` 与 `.env` 整体覆盖到服务器；要改生产 env 必须改 `apps/server/env-encrypted/.env.production` 并用 dotenvx 单值加密提交，只改服务器文件会在下次部署被覆盖且绕过 preflight。
 - 发布资产与 digest 预检（镜像存在、`digests.json` 完整且每个 digest 为 `sha256:` 前缀、与 registry 一致、seed 资产恰好一个）全部在 `Generate / Upload / Deploy on server` 前完成，任一失败停机且生产未改动；上线后再用容器 `RepoDigests` 复核一次。
-- 数据顺序固定：`compose up` 与强制重建 → 迁移 → seed dry-run / apply → demo-to-prod dry-run / apply → 等待健康 → 登录 readiness → post-verify。任一硬步骤非零退出即阻断后续步骤。
+- 数据顺序固定：迁移前备份 → `compose up` 与强制重建 → 迁移 → seed dry-run / apply → demo-to-prod dry-run / apply → 等待健康 → 登录 readiness → post-verify。任一硬步骤非零退出即阻断后续步骤。
 - 配置同步有备份与校验：nginx 失败按 `.snapshot` 精确回滚并记录 WARN（不使 job 失败；备份缺失时保留当前配置）；compose 校验失败则恢复并让 job 失败。`--remove-orphans` 只移除本项目服务集合里不存在的容器，不删数据卷；独立 mongo compose 项目不在本流程处置。
 - 数据平面先只读 dry-run，失败不执行 `--apply`；apply 为单事务，失败整笔回滚（schema 与数据）；证据回拷失败也判失败。`backup.json` 仅服务器本地，严禁出网或进入 git / artifact / Release。
 - 登录 readiness 默认严格；两个豁免开关只能由手动 dispatch 显式输入，且 `allow_auth_bootstrap` 只放行干净空库；自动 release 从不传它们。
