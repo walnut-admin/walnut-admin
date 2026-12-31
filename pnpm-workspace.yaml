@@ -303,10 +303,11 @@ overrides:
   # engine.io-client>ws：admin PROD socket.io-client → engine.io-client 的 ws 副本（浏览器 bundle
   # 走全局 WebSocket，ws 只在 Node/SSR 路径加载）。父包声明 ~8.21.0，范围不含修复版，
   # **必须父包路径 scoped**（不能靠版本范围 selector）。
-  # 新公告 GHSA-rx28-c24h-x234 / GHSA-w7p6-25gg-jppr（均 high，>=8.0.0 <8.23.2，
-  # patched >=8.23.2；旧 GHSA-37g9-w4hg-h9qr 要求 >=8.23.0）。钉最低修复版 8.23.2。
+  # 公告门槛：旧 GHSA-37g9-w4hg-h9qr 要求 >=8.23.0；GHSA-rx28-c24h-x234 /
+  # GHSA-w7p6-25gg-jppr 要求 >=8.23.2；GHSA-25qv-j4h4-x525 / GHSA-8862-65x6-997w
+  # （high，8.x 修复 >=8.23.4）要求 >=8.23.4。钉 8.23.4。
   # 验收：admin build + server socket.io 网关连接冒烟。
-  engine.io-client>ws: 8.23.2
+  engine.io-client>ws: 8.23.4
   # fast-uri：tooling/vite-config → unplugin-{vue-components,turbo-console,info} → webpack →
   # schema-utils → ajv → fast-uri，纯构建期链。锁文件 3.1.4，带 6 high + 3 moderate + 2 low
   # （host confusion / SSRF / authority injection 一族，全部 patched >=3.1.9）。
@@ -448,10 +449,11 @@ overrides:
   smol-toml: 1.9.1
   # socket.io-adapter>ws：server **PROD** socket.io → socket.io-adapter（真实运行时面）。
   # 父包声明 ~8.21.0，范围不含修复版，**必须父包路径 scoped**。
-  # 新公告 GHSA-rx28-c24h-x234 / GHSA-w7p6-25gg-jppr（high，>=8.0.0 <8.23.2，
-  # patched >=8.23.2）；旧 GHSA-37g9-w4hg-h9qr 要求 >=8.23.0。钉最低修复版 8.23.2。
+  # 公告门槛：旧 GHSA-37g9-w4hg-h9qr 要求 >=8.23.0；GHSA-rx28-c24h-x234 /
+  # GHSA-w7p6-25gg-jppr 要求 >=8.23.2；GHSA-25qv-j4h4-x525 / GHSA-8862-65x6-997w
+  # （high，8.x 修复 >=8.23.4）要求 >=8.23.4。钉 8.23.4。
   # 验收：server socket.io 网关连接冒烟（e2e 登录/推送路径）+ server build/单测。
-  socket.io-adapter>ws: 8.23.2
+  socket.io-adapter>ws: 8.23.4
   # svgo@^4：server(prod optional peer) → @nestjs-modules/mailer → mjml → mjml-core → htmlnano
   # 与 tooling/vite-config → vite-plugin-image-optimizer（构建/不加载链）。锁内 4.0.2 命中
   # GHSA-4vpr-x523-8j87（moderate）与 GHSA-w27v-7q3p-w38r（high），range >=4.0.0 <4.1.0。
@@ -536,11 +538,12 @@ overrides:
   webpack: 5.105.4
   # ws@^8：统一收口其它 ws 8.x 父包（engine.io ^8.23.0 / @vitest/browser ^8.23.0 /
   # @weapp-vite/miniprogram-automator ^8.23.1 / @darabonba/typescript ^8.18.0），
-  # 全部命中 GHSA-rx28-c24h-x234 与 GHSA-w7p6-25gg-jppr（high，>=8.0.0 <8.23.2，
-  # patched >=8.23.2），钉最低修复版 8.23.2。范围限定在 ^8，不碰旧 major。
+  # 命中 GHSA-rx28-c24h-x234 / GHSA-w7p6-25gg-jppr（>=8.23.2）及本轮
+  # GHSA-25qv-j4h4-x525 / GHSA-8862-65x6-997w（both high，8.x 修复 >=8.23.4）。
+  # 钉 8.23.4（8.x 线当前最低修复版）。范围限定在 ^8，不碰旧 major。
   # 两条 ~8.21.0 链（engine.io-client / socket.io-adapter）由上方父包路径 override 覆盖。
-  # 验收：pnpm why ws 仅剩 8.23.2 + admin/server build/单测 + audit:check 绿。
-  ws@^8: 8.23.2
+  # 验收：pnpm why ws 仅剩 8.23.4 + admin/server build/单测 + audit:check 绿。
+  ws@^8: 8.23.4
   # zod：只在 tooling/vite-config → vite-plugin-bundle-obfuscator → javascript-obfuscator →
   # @vercel/* 链的嵌套副本（4.1.11）上带 1 high（oversized constrained collections 内存耗尽，
   # patched >=4.6.6）。本仓自己的 zod 已是 catalog 的 4.6.7；override 让嵌套副本同版，
