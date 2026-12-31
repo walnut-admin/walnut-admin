@@ -1,12 +1,10 @@
 /**
  * 历史 migration 冻结账本（内容 hash + 旧路径；legacy 按文件内容 sha256 认）。
- * 背景：migration 只做结构；历史已执行 migration 默认只读、不改名，内容变化即 `legacy-modified`。
- * Round18 一次性重基线：统一账号—角色—权限模型收口，历史链按最终全局结构整体重写
- * （去掉旧账号维度列 / CHECK / 索引 / 策略行，移除只做该维度的 1 条历史迁移）并重算下列
- * sha256；后续历史 migration 仍只读，结构变更走新增 migration。
- * 旧库**不提供原地升级**：需备份后按新迁移链重建 + seed，再按字段映射导入业务数据。
- * 新增 migration 不要往这里加！例外须经评审在 PR 中显式登记（path + hash + 理由），
- * 且不能是新的数据回填 migration（`lint:db-migrations` 对非 legacy 文件一律拒绝 DML）。
+ * 历史已执行 migration 只读、不改名，内容变化即 `legacy-modified`；Round18 已一次性按最终
+ * 全局结构重基线并重算 sha256，后续结构变更走新增 migration。
+ * 旧库默认不提供原地升级（备份后重建导入）；v0.4.2 realm 的 v0.4.5 受控例外见 ADR 0060。
+ * 新 migration 不要加到这里！DML 例外另经评审登记在 `reviewed-migration-exceptions.ts`
+ * （path + sha256 + 理由，非普通数据回填）；`lint:db-migrations` 默认拒绝非 legacy DML。
  */
 export interface LegacyMigration {
   /** 冻结时的仓库路径（相对 migrations 目录） */
