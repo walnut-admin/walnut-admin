@@ -762,9 +762,9 @@ async function main(): Promise<void> {
   if (fallbackApi !== undefined) {
     v.check(
       fallbackApi.PURE_JS_RSA_PSS_SALT_LENGTH === 32 &&
-        fallbackApi.PURE_JS_RSA_KEYGEN_RANDOM_BYTES === 128 * 1024 &&
-        fallbackApi.PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES === 256 * 1024,
-      'fallback 常量：PSS salt32 / keygen 预留 128KiB / 建议池 256KiB',
+        fallbackApi.PURE_JS_RSA_KEYGEN_RANDOM_BYTES === 512 * 1024 &&
+        fallbackApi.PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES === 512 * 1024,
+      'fallback 常量：PSS salt32 / keygen 预留 512KiB / 建议池 512KiB',
     )
     const vmProvider = fallbackApi.createPureJsRsaProvider()
     v.check(
@@ -929,7 +929,23 @@ async function main(): Promise<void> {
   }
 
   // 无全局 crypto、只注入 random source 的 VM（miniapp wx 池形态）：RNG 注入 +
-  // 耗尽 fail-closed + keygen 随机消耗。
+  // 耗尽 fail-closed + keygen 随机消耗。固定种子流让消耗可重复；真实素数搜索是
+  // 长尾（v0.4.5 发版电池 339,633 B），不能把某次样本当作稳定上界。
+  let deterministicCounter = 0
+  const nextInjectedBytes = (length: number): Uint8Array => {
+    const bytes = new Uint8Array(length)
+    let offset = 0
+    while (offset < length) {
+      const block = createHash('sha256')
+        .update(`walnut-crypto-sdk:rsa-purejs-test:${deterministicCounter}`)
+        .digest()
+      deterministicCounter += 1
+      const take = Math.min(block.length, length - offset)
+      bytes.set(block.subarray(0, take), offset)
+      offset += take
+    }
+    return bytes
+  }
   const rngState = {
     used: 0,
     failAfter: Number.POSITIVE_INFINITY,
@@ -942,7 +958,7 @@ async function main(): Promise<void> {
     },
     fillRandom: (target: Uint8Array) => {
       if (rngState.used + target.length > rngState.failAfter) throw new Error('random exhausted')
-      const bytes = randomBytes(target.length)
+      const bytes = nextInjectedBytes(target.length)
       for (let index = 0; index < target.length; index += 1) target[index] = bytes[index] ?? 0
       rngState.used += target.length
     },
@@ -967,7 +983,7 @@ async function main(): Promise<void> {
     v.check(
       fallbackRandomBytesUsed > 8_000 &&
         fallbackRandomBytesUsed < randomApi.PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES,
-      `VM 无全局 crypto + 注入 RNG keygen 成功（消耗 ${fallbackRandomBytesUsed}B；建议池 ${randomApi.PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES}B）`,
+      `VM 无全局 crypto + 固定种子注入 RNG keygen 成功（固定样本消耗 ${fallbackRandomBytesUsed}B；推荐池 ${randomApi.PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES}B 是长尾余量，非上界保证）`,
     )
     v.check(
       randomPair.publicKey.startsWith('-----BEGIN PUBLIC KEY-----'),

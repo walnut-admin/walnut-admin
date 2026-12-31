@@ -8,10 +8,10 @@ import type { PureJsRsaRandomSource } from './rsa-purejs'
 import { Buffer } from 'node:buffer'
 import {
   constants,
+  createHash,
   generateKeyPairSync,
   privateDecrypt,
   publicEncrypt,
-  randomBytes,
   webcrypto,
 } from 'node:crypto'
 import NodeRSA from 'node-rsa'
@@ -101,11 +101,32 @@ function bytesFrom(length: number, seed = 1): Uint8Array<ArrayBuffer> {
   return Uint8Array.from({ length }, (_, index) => (index * 31 + seed) % 256)
 }
 
+const DETERMINISTIC_RANDOM_SEED = 'walnut-crypto-sdk:rsa-purejs-test'
+
+// 仅测试用：固定种子的 SHA-256 计数器字节流（非 CSPRNG，绝不生成真实密钥）。
+// 真实 keygen 消耗是长尾（v0.4.5 发版电池 339,633 B），固定流让注入测试可重复。
+function createDeterministicBytes(seed: string): (length: number) => Uint8Array {
+  let counter = 0
+  return (length) => {
+    const bytes = new Uint8Array(length)
+    let offset = 0
+    while (offset < length) {
+      const block = createHash('sha256').update(`${seed}:${counter}`).digest()
+      counter += 1
+      const take = Math.min(block.length, length - offset)
+      bytes.set(block.subarray(0, take), offset)
+      offset += take
+    }
+    return bytes
+  }
+}
+
 function createCountingRandom(): {
   source: PureJsRsaRandomSource
   state: { used: number; failAfter: number; ensureCalls: number[] }
 } {
   const state = { used: 0, failAfter: Number.POSITIVE_INFINITY, ensureCalls: [] as number[] }
+  const nextBytes = createDeterministicBytes(DETERMINISTIC_RANDOM_SEED)
   const source: PureJsRsaRandomSource = {
     ensureCapacity: async (neededBytes) => {
       state.ensureCalls.push(neededBytes)
@@ -113,7 +134,7 @@ function createCountingRandom(): {
     },
     fillRandom: (target) => {
       if (state.used + target.length > state.failAfter) throw new Error('random exhausted')
-      target.set(randomBytes(target.length))
+      target.set(nextBytes(target.length))
       state.used += target.length
     },
   }
@@ -532,9 +553,10 @@ describe('pure-js RsaProvider: injected random source (fail-closed)', () => {
     const withRandom = createPureJsRsaProvider({ random: source })
     const generated = await withRandom.generateKeyPairPem()
     expect(state.ensureCalls).toContain(PURE_JS_RSA_KEYGEN_RANDOM_BYTES)
-    // Research measured 20–30 KiB for browser BigInt keygen; our samples are
-    // 16–65 KiB (prime search is variable), so assert a conservative lower
-    // bound and verify the prefetch target is the documented 128 KiB.
+    // 固定种子消耗可重复：39,730 B = 2×128B（素数生成）+ 306×129B（Miller-Rabin）。
+    // 真实 keygen 消耗是长尾（v0.4.5 发版电池 339,633 B）；此处上界只描述固定样本，
+    // 512 KiB 推荐池按长尾余量另行论证；精确字节数可发现随机模式/注入路由变化。
+    expect(state.used).toBe(39_730)
     expect(state.used).toBeGreaterThan(8_000)
     expect(state.used).toBeLessThan(PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES)
     expect(generated.publicKey).toMatch(/^-----BEGIN PUBLIC KEY-----\n/)
