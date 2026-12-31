@@ -1,5 +1,11 @@
 # @walnut/crypto-sdk
 
+## 0.4.5
+
+### 修复
+
+- [`08f7550`](https://github.com/walnut-admin/walnut-admin/commit/08f755034fc8c2e488ef7c6563593c3cb7e9f2ed) by @Zhaocl1997 **crypto-sdk** 确定性化 RSA 随机测试并将推荐池抬升至 512 KiB
+
 ## 0.4.0
 
 ### 新功能

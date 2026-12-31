@@ -1,5 +1,12 @@
 # @walnut/server
 
+## 0.4.5
+
+### 修复
+
+- [`900ba28`](https://github.com/walnut-admin/walnut-admin/commit/900ba28d28dedf3c77b76ce506a07e27d197d7e8) by @Zhaocl1997 **server** 新增 #38 legacy realm 前向收敛迁移并登记已评审 DML 例外
+- [`e9a4e6f`](https://github.com/walnut-admin/walnut-admin/commit/e9a4e6f34c535af1ea399adef20f2c1ed930df3f) by @Zhaocl1997 **server** 将 legacy realm 迁移集成测试接入 test:security 清单
+
 ## 0.4.3
 
 ### 新功能

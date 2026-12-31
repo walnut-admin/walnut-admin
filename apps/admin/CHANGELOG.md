@@ -1,5 +1,14 @@
 # @walnut/admin
 
+## 0.4.5
+
+### 修复
+
+- [`24f7ebc`](https://github.com/walnut-admin/walnut-admin/commit/24f7ebc9bb6bbdf73ba4087563029b43cf0647aa) by @Zhaocl1997 **deploy** 部署迁移前强制 pg_dump 备份、校验与保留最近 5 份
+- [`d799f06`](https://github.com/walnut-admin/walnut-admin/commit/d799f06ef2e56ff86b5e9cd11bddf5a6f34ee790) by @Zhaocl1997 **pnpm** 升级传递依赖 override 修复新公告
+- [`6f07b1e`](https://github.com/walnut-admin/walnut-admin/commit/6f07b1e704ac9f360e73028519f718479fa29309) by @Zhaocl1997 **pnpm** 将 ws override 升至 8.23.4 修复新公告
+- [`735e52d`](https://github.com/walnut-admin/walnut-admin/commit/735e52dda8b6c1fc35061874cb4de94a1611f2dd) by @Zhaocl1997 **pnpm** 升级 glob 至 15.0.20 修复新公告并联动依赖
+
 ## 0.4.4
 
 ### 基建（CI / 构建 / 部署）
