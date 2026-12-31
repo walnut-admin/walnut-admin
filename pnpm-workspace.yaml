@@ -672,7 +672,7 @@ catalog:
   '@fingerprintjs/fingerprintjs': 5.3.0
   # admin 唯一使用到的等宽字体（font-mono）。自托管进包，取代 UnoCSS presetWebFonts
   # 构建期访问 fonts.googleapis.com（CI 网络超时会让构建非确定性失败）。
-  '@fontsource/dm-mono': 5.3.1
+  '@fontsource/dm-mono': 6.0.1
   '@iconify/json': 2.2.572
   '@iconify/tools': 5.0.14
   '@iconify/types': 2.0.0
