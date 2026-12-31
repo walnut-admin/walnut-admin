@@ -579,6 +579,102 @@ jobs:
             # 清掉上一轮残留判定日志，避免旧 deploy/readiness 结论被当成本次结果（详情见步骤上方说明）。
             rm -f /tmp/post-verify.log
             rm -f /tmp/auth-readiness.log
+            # >>> pre-migration-backup:begin >>>
+            # 迁移前强制数据库备份：排在一切配置覆盖 / 容器重建 / 迁移 / seed 之前。
+            # 通过 prod-postgres 容器本地连接（容器内已有 POSTGRES_USER / POSTGRES_DB，不读取或打印密码），
+            # pg_dump -Fc 输出到宿主持久目录 deploy/backups/pre-migration-<UTC>.dump；文件 600、目录 700。
+            # 退出码 / 非空 / 可读 / pg_restore --list / sha256 任一失败，或容器缺失但数据卷仍在，都 fail-closed。
+            # 仅在确认为空库首部署（无 prod-postgres 容器且无 postgres_data 数据卷）时跳过（无库可备份）。
+            echo "--- phase: 迁移前数据库备份"
+            backups_dir="backups"
+            if ! mkdir -p "$backups_dir" || ! chmod 700 "$backups_dir"; then
+              echo "ERROR: 无法创建/收紧备份目录 $backups_dir；已中止部署（未运行迁移 / 未改容器）"
+              exit 1
+            fi
+            if docker inspect prod-postgres >/dev/null 2>&1; then
+              if [ "$(docker inspect -f '{{.State.Running}}' prod-postgres)" != "true" ]; then
+                echo "  prod-postgres 未运行，先启动以执行迁移前备份"
+                docker start prod-postgres >/dev/null
+              fi
+              i=0
+              until docker exec prod-postgres sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1; do
+                i=$((i + 1))
+                if [ "$i" -ge 60 ]; then
+                  echo "ERROR: prod-postgres 60s 内未就绪，无法执行迁移前备份；已中止部署（未运行迁移 / 未改容器）"
+                  exit 1
+                fi
+                sleep 1
+              done
+              backup_ts="$(date -u +%Y%m%dT%H%M%SZ)"
+              backup_file="$backups_dir/pre-migration-$backup_ts.dump"
+              backup_tmp="$backup_file.partial"
+              if [ -e "$backup_file" ] || [ -e "$backup_file.sha256" ]; then
+                echo "ERROR: 已存在同名备份 $backup_file（UTC 时间戳冲突）；已中止部署（未运行迁移 / 未改容器）"
+                exit 1
+              fi
+              rm -f -- "$backup_tmp"
+              if ! ( umask 077; docker exec prod-postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$backup_tmp" ); then
+                rm -f -- "$backup_tmp"
+                echo "ERROR: pg_dump 失败，未生成迁移前备份；已中止部署（未运行迁移 / 未改容器）"
+                exit 1
+              fi
+              if [ ! -s "$backup_tmp" ] || [ ! -r "$backup_tmp" ]; then
+                rm -f -- "$backup_tmp"
+                echo "ERROR: 迁移前备份为空或不可读；已中止部署（未运行迁移 / 未改容器）"
+                exit 1
+              fi
+              if ! docker exec -i prod-postgres pg_restore --list < "$backup_tmp" >/dev/null 2>&1; then
+                rm -f -- "$backup_tmp"
+                echo "ERROR: 迁移前备份无法被 pg_restore 读取（dump 损坏或不完整）；已中止部署（未运行迁移 / 未改容器）"
+                exit 1
+              fi
+              mv -- "$backup_tmp" "$backup_file"
+              if ! ( umask 077; sha256sum "$backup_file" > "$backup_file.sha256" ); then
+                rm -f -- "$backup_file" "$backup_file.sha256"
+                echo "ERROR: 生成迁移前备份 sha256 失败；已中止部署（未运行迁移 / 未改容器）"
+                exit 1
+              fi
+              if ! sha256sum -c "$backup_file.sha256" >/dev/null 2>&1; then
+                rm -f -- "$backup_file" "$backup_file.sha256"
+                echo "ERROR: 迁移前备份 sha256 自检失败；已中止部署（未运行迁移 / 未改容器）"
+                exit 1
+              fi
+              chmod 600 "$backup_file" "$backup_file.sha256"
+              backup_sha="$(cut -d' ' -f1 "$backup_file.sha256")"
+              echo "  ok 迁移前备份：$PWD/$backup_file（sha256: $backup_sha，校验文件：$PWD/$backup_file.sha256）"
+              keep=5
+              find "$backups_dir" -maxdepth 1 -type f -name 'pre-migration-*.dump' -printf '%T@ %f\n' 2>/dev/null | sort -k1,1nr -k2,2r | {
+                seen=0
+                while IFS=' ' read -r _mtime old; do
+                  [ -n "$old" ] || continue
+                  case "$old" in
+                    pre-migration-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.dump) ;;
+                    *) continue ;;
+                  esac
+                  seen=$((seen + 1))
+                  if [ "$seen" -le "$keep" ]; then
+                    continue
+                  fi
+                  if [ ! -f "$backups_dir/$old.sha256" ]; then
+                    echo "  WARN 旧备份缺少 .sha256，保留不删：$backups_dir/$old"
+                    continue
+                  fi
+                  if rm -f -- "$backups_dir/$old" "$backups_dir/$old.sha256"; then
+                    echo "  清理旧备份（仅保留最近 $keep 份）：$backups_dir/$old"
+                  else
+                    echo "  WARN 清理旧备份失败（不影响本次备份）：$backups_dir/$old"
+                  fi
+                done
+              }
+            else
+              pg_volumes="$(docker volume ls --format '{{.Name}}' | grep -E '(^|_)postgres_data$' || true)"
+              if [ -n "$pg_volumes" ]; then
+                echo "ERROR: 未找到 prod-postgres 容器，但存在 PostgreSQL 数据卷（$pg_volumes）：无法执行迁移前备份；已中止部署。请恢复 prod-postgres 容器（保留原数据卷）后重试"
+                exit 1
+              fi
+              echo "  INFO 未找到 prod-postgres 容器且无 postgres_data 数据卷：空库首部署，跳过迁移前备份（尚无现有数据库）"
+            fi
+            # <<< pre-migration-backup:end <<<
             # ---- 写入 CI 生成的环境文件 ----
             mv -f deploy-files/.env .env
             mv -f deploy-files/.env.production env/.env.production

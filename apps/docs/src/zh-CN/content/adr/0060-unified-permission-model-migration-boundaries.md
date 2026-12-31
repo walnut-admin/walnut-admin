@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-27
 **Status:** Accepted
+**Last revised:** 2026-12-31 — v0.4.5 对 v0.4.2 realm 旧库的前向收敛受控例外（原文保留）
 
 ## Context
 
@@ -54,6 +55,18 @@
 ### Contract 破坏性变更的临时审批形态
 
 本轮 `contract:diff` 共 53 条 breaking：5 条 ERR（`40136` / `40137` 枚举退役 + 3 条旧策略路径移除）与 48 条 WARN（账号维度字段 / 参数移除）。审批不使用会写入旧字段 / 旧路径字面的文本账本，而由 `tooling/scripts/contract/oasdiff-approved-fingerprints.json` 记录 oasdiff 原生 fingerprint 做精确批准；旧文本账本清空。原因是最终树要求零旧术语，不能把旧字段 / 路径字面写回账本。该文件与指纹条目是**合并前的临时过渡形态**，合并后清空；由 tooling owner 的实现与 contract 测试守护，新的基线以重导的 `openapi.json` / `api-types` 为准。
+
+## 2026-12-31 受控例外：v0.4.5 对 v0.4.2 realm 旧库的前向收敛
+
+> 按 ADR 不回溯惯例，正文 Decision 不改写；本追记只声明受控例外与后续事实。
+
+- **背景与授权**：v0.4.4 上线时发现生产仍停留在 v0.4.2 的 realm 旧链（TypeORM 已记账旧的迁移、只会执行后续迁移），v0.4.4 的 `20261227` 直接建全局唯一索引时会撞旧 seed 允许的跨 realm 重名并整体回滚。用户明确选择**不回滚生产镜像，发布 v0.4.5 原地升级迁移后重新部署**；v0.4.4 tag 不移动、不重打，修复随新版本发布。因此 Decision 2 的「不提供原地无损升级」与 Decision 3 的「迁移中不出现旧列字面量」在本节限定范围内开受控例外。
+- **适用范围**：仅限迁移账本已执行 v0.4.2 旧链（含最终链已删除的 `AuthClientPolicyRealm`）且六张核心表同时仍有 `realm` 列 / realm 唯一索引 / 旧 seed 数据的生产库。只发现部分表带 realm 列时两个迁移都明确报错（列出已有 / 缺失表），不得静默走最终链或迁移到一半。已经处于最终 schema 的库、全新安装、以及其它版本或形态的旧库都不适用，仍走 Decision 2 的备份后重建导入；本例外不是通用升级器，也不恢复运行时旧列兼容层。
+- **迁移机制**：`20261227-UnifyAccountAuthorization` 检测到六张表全部有 legacy `realm` 列时整体 no-op，避免在旧 seed 的重复菜单 / 权限码上建全局唯一索引失败（仍按 TypeORM 记账，由紧随其后的迁移完整接管）。新增 `20261228-ConvergeLegacyRealm` 只在完整 legacy 列存在时执行，在单事务内先归并数据、再删除 realm 列 / 旧 CHECK / 旧索引并建最终四个全局唯一索引；最终 schema / 新链上为 no-op，可重复执行。旧标识只允许出现在这条受控迁移与只读旧库 fixture / 测试中，不得回到常规最终迁移链、seed 或生成物。
+- **数据映射原则**：v0.4.2 seed 已淘汰的六条 app realm 菜单按稳定 ID 映射到 admin 标准行并合并 `sys_role_menu` 引用，旧 Shared 根下仍保留的自定义子节点先改挂标准根；其他重名菜单 / 角色 / 权限码冲突以当前 seed 拥有的内置 ID（菜单全集与角色全集，测试与 seed 对账）最高优先，其次才按启用 / admin / 时间排序，落败的自定义行改名、清权限或停用并保留原行；重复权限的 loser 有子节点且胜者非 element 时，子节点改挂胜者但自身 `sys_role_menu` 不复制（不新增授权），胜者为 element 时不改挂并保留人工复核边界；`auth_client_policy` 按 `client_type` 保留一行，同组至少一行启用时逐列只从启用行取最近非 NULL 配置、全组停用时才回退停用行配置（`status` 取 `bool_or`、`version` 取 max）；仅在 legacy 路径回填内置角色的 `is_super` / `is_read_only` / `require_mfa` / `is_protected`。迁移成功后仍按部署流程播放当前 seed。
+- **不可逆与运维边界**：该迁移在 legacy 收敛库上的 DOWN 显式抛错（账本中仍有被删除的旧 `179355` 标记），不会静默删除 #38 账本，从而阻止继续 revert 执行 `#37` down 破坏最终结构；最终 schema 上 #38 为 no-op，其账本可正常回退。realm 列、被淘汰的重复行与合并前的策略多行无法从最终数据可靠还原，失败或回退只能恢复部署前备份。生产执行前必须完整备份并在隔离恢复副本演练；本例外仅针对上述 v0.4.2 realm 旧库，不得扩张为对其他旧库的原地升级承诺，后续如需扩大范围须另立 ADR 与明确授权。
+- **验证证据**：`apps/server/apps/api/test/fixtures/legacy-realm-v042/` 固化真实 v0.4.2 迁移链快照、旧 36 条迁移账本、旧策略数据与原始 seed；`apps/server/apps/api/test/integration/db/legacy-realm-migration.int-spec.ts` 在真实 PostgreSQL 上覆盖 `#37` legacy no-op、`#37+#38` 收敛、最终 schema 与全新最终链逐项对比、角色 / 菜单 / junction / 策略映射、seed 权威 ID 全集与内置行抢占后当前 seed 重放、停用策略配置不渗入启用策略、全停用策略保留、loser 子树改挂不扩大授权、不完整 realm schema 显式拒绝、legacy 库 DOWN 抛错保留账本以及重复执行幂等。该真实 PG 集成测试不在 CI 默认门禁内，发布前须在隔离 PostgreSQL 手动执行；运行与映射说明见 [数据库与初始化数据 · v0.4.2 realm 旧库的前向收敛](/content/backend/postgresql.md#v042-realm-旧库的前向收敛v045)。
+- **边界不变**：Decision 2 的默认路径（新库从零建库、其它旧库备份重建导入）与 Decision 6 的验收口径继续有效；本例外仅将上述 v0.4.2 realm 旧库的 v0.4.5 前向路径纳入受控验收，不改变最终树的零旧术语要求，也不修改本 ADR 的其余回滚边界。
 
 ## Alternatives considered
 

@@ -38,7 +38,8 @@ pnpm migration:run     # 结构演进只经显式命令；回滚对应 migration
 
 最终迁移链只描述最终结构，不再包含恢复旧账号隔离结构或旧策略列的 DOWN 路径。已部署旧库不能通过
 `migration:revert` 回到旧结构，必须按 [ADR 0060](../adr/0060-unified-permission-model-migration-boundaries.md)
-备份后重建导入；`migration:revert` 只用于最终链内已声明可逆的结构变更。
+备份后重建导入；唯一例外是下面 v0.4.5 的 v0.4.2 realm 旧库前向收敛（ADR 0060 的受控例外记录）。
+`migration:revert` 只用于最终链内已声明可逆的结构变更。
 
 迁移 **DOWN 只动 PG、不会清 Redis 会话键**：PG 与 Redis 没有跨存储事务。若回退了影响会话行的结构变更，
 旧会话键 `AUTH:SESSIONS:<userId>:<deviceId>:<sid>` 仍可能在 Redis 中，直到 RT TTL 到期；同一批用户的
@@ -46,6 +47,44 @@ pnpm migration:run     # 结构演进只经显式命令；回滚对应 migration
 受影响用户执行「全端登出」/ 按会话踢下线（`revokeSession`，同时删键并 `AUTH_SESSION_REVOKED` 断开
 socket），或按 `AUTH:SESSIONS:<userId>:*` 前缀 `SCAN` + `UNLINK`。回滚前先备份；回滚不恢复已删除的
 旧结构、迁移历史或业务数据，也不承诺恢复旧口令格式。
+
+### v0.4.2 realm 旧库的前向收敛（v0.4.5）
+
+v0.4.2 的生产库仍是 realm 隔离模型：旧迁移保留 `sys_user` / `sys_role` / `sys_menu` /
+`sys_log_auth` / `auth_refresh_token` / `auth_client_policy` 的 `realm` 列与 realm 唯一索引；
+旧 seed 在 app realm 另有 Shared 子树，并允许跨 realm 重名/重复权限码。v0.4.3 已重写历史迁移体
+和 seed 但复用迁移 ID/类名，已记旧账的库不会重放这些改写，只会执行后续迁移。v0.4.5 为这类库
+提供受控前向收敛（不改变通用回滚边界）：
+
+- `20261227-UnifyAccountAuthorization` 检测到六张表的 legacy realm 列全部存在时整体 no-op，避免在
+  旧 seed 的重复菜单/权限码上建全局唯一索引失败；只发现部分表带 realm 列时直接报出已有/缺失表并
+  拒绝继续。由紧随其后的 `20261228-ConvergeLegacyRealm` 在单迁移事务内完成全部收敛。
+- 该迁移的 DML 例外按 path + sha256 + 理由登记在
+  `tooling/scripts/src/db/data-planes/reviewed-migration-exceptions.ts`；`lint:db-migrations` 只精确
+  放行该条目，哈希变化即需重新评审，过期条目会失败，不进入 `LEGACY_MIGRATIONS` 历史冻结账本。
+- v0.4.2 seed 已淘汰的 6 条 app realm 重复菜单先按其稳定 ID 映射到 admin 标准行，角色引用
+  （`sys_role_menu`）并入标准行；仍挂在旧 Shared 根下的自定义子节点先改挂标准根，再删除这 6 条
+  重复行。其他重名菜单 / 角色 / 权限码冲突以当前 seed 拥有的内置 ID（菜单全集与角色全集）最高优先，
+  自定义行落败后改名、清权限或停用但保留原行。
+- 其他重复权限码按 seed 内置 > 启用 > admin > 最早创建保留一行；重复行的 `sys_role_menu` 引用
+  并入保留行（`ON CONFLICT DO NOTHING`），重复行清空 `permission` 并停用/隐藏，但行本身保留。
+  重名角色同理只给落败行追加 `[legacy <uuid>]`，角色 ID 与授权不变。
+- 重复权限 loser 若有子节点且胜者非 element：子节点改挂胜者，loser 的授权引用迁到同权限胜者，
+  子节点自身 `sys_role_menu` 不复制（不扩大授权）；胜者为 element 时不改挂，按异常形态人工复核。
+- `auth_client_policy` 每个 `client_type` 保留一行：候选按“启用 → 显式配置最多 → 最近更新”
+  选择；同组至少一行启用时，每个可空配置列只从启用行取最近非 NULL 值，只有全组停用时才允许
+  保留停用行配置；`status` 取 `bool_or`、`version` 取最大值，逐字段合并后再移除同端重复行。
+- 仅在 legacy 路径为内置角色回填 `is_super` / `is_read_only` / `require_mfa` / `is_protected`
+  （不覆盖最终库运维已保存的 `require_mfa`）；随后删除 realm 列、旧 CHECK/索引，建四个全局唯一
+  索引。最终 schema 与全新安装路径上本迁移为 no-op，可重复执行。
+
+该迁移在 legacy 收敛库上的 DOWN 抛明确错误并保留账本，阻止再次 revert 继续执行 #37 down；
+realm 列、已淘汰的重复行与合并前的策略多行无法从最终数据可靠还原，只能恢复部署前备份。迁移前
+必须完整备份并在隔离恢复副本演练，迁移成功后由部署流程执行当前 seed。真实 v0.4.2 schema/seed
+回归在 `apps/server/apps/api/test/integration/db/legacy-realm-migration.int-spec.ts`（含 seed 重放、
+策略/子树边界、不完整 schema 与 DOWN 行为），fixture 与运行说明见同目录的
+`legacy-realm-fixture.ts`。该真实 PG 集成测试不在 CI 默认门禁内，发布前须在隔离 PostgreSQL
+手动执行。
 
 ## 初始化数据（seed）
 

@@ -153,6 +153,8 @@ flowchart TD
 ## deploy：自动部署
 
 - `needs: [verify, images, release]`，条件为 `skip_deploy` 不为真；以 `uses: ./.github/workflows/deploy.yml` 调用可复用工作流，传入 `image_tag = github.ref_name`、`secrets: inherit`。
+- 自动部署与手动 `Deploy` 共用同一份 `deploy.yml`：在配置覆盖 / 容器重建 / 迁移 / seed 前，通过 `prod-postgres` 容器本地连接执行 `pg_dump -Fc`，备份到服务器 `deploy/backups/pre-migration-<UTC>.dump`（目录 700、文件 600、附 `.sha256`，只保留最近 5 份）；任一校验失败都会中止部署，生产未改动。
+- 备份恢复是人工步骤（先停写、核对 sha256，再 `pg_restore`；不自动回滚）；位置、校验命令与恢复提示见 [Deploy 部署流水线](./deploy.md) 与 [服务器部署手册]。
 - 触发、部署步骤、密钥与回滚边界详见 [Deploy 部署流水线](./deploy.md)。
 - 自动部署的跳过条件：`guard` 失败（下游全部跳过），或 `verify`、`images`、`release` 任一失败或跳过；或手动触发时 `skip_deploy=true`。`desktop` 与 `android` 的状态**不在** `deploy.needs` 中。
 

@@ -1,4 +1,5 @@
 import type { LegacyMigration } from '../data-planes/legacy-migrations.ts'
+import type { ReviewedDmlMigrationException } from '../data-planes/reviewed-migration-exceptions.ts'
 import type { SchemaSnapshot } from '../data-planes/types.ts'
 /**
  * 数据平面纯逻辑回归（不连 PG）：参数、表级策略、manifest 校验、可加性 schema 规划、迁移边界、隐私模式。
@@ -388,8 +389,10 @@ describe('migration 边界门禁', () => {
     expect(report.violations).toEqual([])
     expect(report.legacyCount).toBe(33)
     // Round18 重基线：历史链按最终全局模型重写并重新冻结（移除只做旧账号维度的 1 个迁移）；
-    // 新增 3 个结构 migration（两个索引/约束收口 + 角色安全属性与全局唯一），日期命名且无 DML 由断言守住。
-    expect(report.newCount).toBe(3)
+    // 新增 4 个日期型 migration：3 个纯结构 + v0.4.5 的 #38 受控前向迁移（DML 仅在 reviewed 账本放行）。
+    expect(report.newCount).toBe(4)
+    const reviewed = report.files.find((file) => file.file === '20261228-ConvergeLegacyRealm.ts')
+    expect(reviewed?.reviewedException).toContain('用户批准的 v0.4.5 受控前向迁移')
   })
 
   it('日期命名 → TypeORM 13 位类名后缀规则；epoch / 非法日期拒绝', () => {
@@ -421,7 +424,7 @@ describe('migration 边界门禁', () => {
     writeFileSync(join(dir, '1793999999000-Legacy.ts'), legacyText)
     const dated = 'export class AddNote2026121800000 implements MigrationInterface {}\n'
     writeFileSync(join(dir, '20261218-AddNote.ts'), dated)
-    expect(checkMigrationBoundary(dir, [legacy]).violations).toEqual([])
+    expect(checkMigrationBoundary(dir, [legacy], []).violations).toEqual([])
 
     writeFileSync(
       join(dir, '20261219-Bad.ts'),
@@ -435,20 +438,64 @@ describe('migration 边界门禁', () => {
       join(dir, '1793999999998-Epoch.ts'),
       'export class Epoch1793999999998 implements MigrationInterface {}\n',
     )
-    const report = checkMigrationBoundary(dir, [legacy])
+    const report = checkMigrationBoundary(dir, [legacy], [])
     const rules = report.violations.map((item) => `${item.file}:${item.rule}`)
     expect(rules).toContain('20261219-Bad.ts:class-suffix')
     expect(rules).toContain('20261220-Data.ts:data-migration')
     expect(rules).toContain('1793999999998-Epoch.ts:filename-date')
 
     writeFileSync(join(dir, '1793999999000-Legacy.ts'), `${legacyText}// edited\n`)
-    expect(checkMigrationBoundary(dir, [legacy]).violations.map((item) => item.rule)).toContain(
+    expect(checkMigrationBoundary(dir, [legacy], []).violations.map((item) => item.rule)).toContain(
       'legacy-modified',
     )
     rmSync(join(dir, '1793999999000-Legacy.ts'))
-    expect(checkMigrationBoundary(dir, [legacy]).violations.map((item) => item.rule)).toContain(
+    expect(checkMigrationBoundary(dir, [legacy], []).violations.map((item) => item.rule)).toContain(
       'legacy-missing',
     )
+  })
+
+  it('已评审 DML 例外必须 path + sha256 + reason 精确匹配，失配/过期不能放行', () => {
+    const dir = tempDir('walnut-migrations-reviewed-')
+    const file = '20261221-ReviewedData.ts'
+    const source =
+      'export class ReviewedData2026122100000 implements MigrationInterface { async up(q){ await q.query(`INSERT INTO sys_post(id) VALUES (1)`) } }\n'
+    writeFileSync(join(dir, file), source)
+    const exception: ReviewedDmlMigrationException = {
+      path: file,
+      sha256: sha256(source),
+      reason: 'test-only: reviewed DML exception',
+    }
+
+    const allowed = checkMigrationBoundary(dir, [], [exception])
+    expect(allowed.violations).toEqual([])
+    expect(allowed.files[0]?.reviewedException).toBe(exception.reason)
+
+    // 内容变化但账本仍保留旧 hash：拒绝（不能复用旧批准），且不重复报普通 data-migration。
+    const changed = `${source}// changed after review\n`
+    writeFileSync(join(dir, file), changed)
+    const changedReport = checkMigrationBoundary(dir, [], [exception])
+    expect(changedReport.violations.map((item) => item.rule)).toEqual([
+      'reviewed-exception-invalid',
+    ])
+    expect(changedReport.files[0]?.reviewedException).toBeUndefined()
+
+    // 更新 hash 但理由为空：拒绝。
+    const emptyReason = checkMigrationBoundary(
+      dir,
+      [],
+      [{ ...exception, sha256: sha256(changed), reason: '   ' }],
+    )
+    expect(emptyReason.violations.map((item) => item.rule)).toEqual(['reviewed-exception-invalid'])
+
+    // 文件中已无 DML：账本条目必须移除。
+    const noDml = 'export class ReviewedData2026122100000 implements MigrationInterface {}\n'
+    writeFileSync(join(dir, file), noDml)
+    const staleNoDml = checkMigrationBoundary(dir, [], [{ ...exception, sha256: sha256(noDml) }])
+    expect(staleNoDml.violations.map((item) => item.rule)).toEqual(['reviewed-exception-invalid'])
+
+    // 账本登记了不存在的文件：拒绝。
+    const missing = checkMigrationBoundary(dir, [], [{ ...exception, path: '20261222-Missing.ts' }])
+    expect(missing.violations.map((item) => item.rule)).toEqual(['reviewed-exception-invalid'])
   })
 })
 
