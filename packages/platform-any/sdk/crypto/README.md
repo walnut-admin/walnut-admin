@@ -248,8 +248,8 @@ const sig = await rsa.signPss?.({ privateKey: pair.privateKey, message }) // 仅
   `generateKeyPair({ extractablePrivate: true })` 或 `generateKeyPairPem()`。`importPublicKey(pem)` 以 extractable
   导入公开材料；`importPrivateKey(pem)` 默认 non-extractable，显式 `{ extractable: true }` 才可导出。
 - **纯 JS 实现**：`@walnut/crypto-sdk/rsa-purejs`（`src/rsa-purejs.ts`，唯一 import `node-rsa` 的源文件）导出
-  `createPureJsRsaProvider(options?: { random?: PureJsRsaRandomSource })`、`PURE_JS_RSA_KEYGEN_RANDOM_BYTES = 128 KiB`、
-  `PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES = 256 KiB`、`PURE_JS_RSA_PSS_SALT_LENGTH = 32`。
+  `createPureJsRsaProvider(options?: { random?: PureJsRsaRandomSource })`、`PURE_JS_RSA_KEYGEN_RANDOM_BYTES = 512 KiB`、
+  `PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES = 512 KiB`、`PURE_JS_RSA_PSS_SALT_LENGTH = 32`。
   `node-rsa@2.1.0` 由 `pnpm-workspace.yaml` catalog 精确钉版、仅本包 `dependencies` 引用；ESM/CJS 把它保持为外部依赖，
   浏览器 IIFE 内联其 browser（纯 BigInt，无 Node 内置）入口。
 
@@ -269,9 +269,11 @@ const sig = await rsa.signPss?.({ privateKey: pair.privateKey, message }) // 仅
   不包含明文 / 密文 / PEM。
 - **随机源（必须注入或提前安装）**：纯 JS 的 keygen/OAEP encrypt/decrypt（blinding）/ PSS sign 需要 CSPRNG。
   推荐端侧注入 `random: { ensureCapacity?, fillRandom(target) }`（可直接适配 miniapp `createSyncRandomSource` 的
-  `{ ensureCapacity, fillRandom }`）：keygen 前 `ensureCapacity(128 KiB)`，池建议 **256 KiB**
-  （`createSyncRandomSource(host, { poolSize: 262144, lowWater: 32768 })`）；实测 2048 keygen 消耗约 16–65 KiB
-  （随机搜索有方差，research 的 20–30 KiB 是另一组样本）。**池不足 / `fillRandom` 抛错 → `CryptoError('unsupported')`，
+  `{ ensureCapacity, fillRandom }`）：keygen 前 `ensureCapacity(512 KiB)`（预留整个推荐池），池建议 **512 KiB**
+  （`createSyncRandomSource(host, { poolSize: 524288, lowWater: 32768 })`）。2048 keygen 的消耗**不是固定区间**：
+  node-rsa 的素数搜索按候选消耗随机字节，且模长不足 2048 位时会重试整对 p/q，形成无界长尾——200 次 Node 采样
+  p50 ≈ 35 KiB、p99 ≈ 194 KiB，v0.4.5 发版电池实测单次 339,633 B，超过当时的 256 KiB 建议池。512 KiB 是降低长尾
+  耗尽概率的工程余量，**不是硬上界**。**池不足 / `fillRandom` 抛错 → `CryptoError('unsupported')`，
   不回退 `Math.random`**。注入源会临时替换 node-rsa 后端的 `randomBytes`（同步操作结束 `finally` 还原）。
   不传 `random` 时：browser 入口用 `globalThis.crypto.getRandomValues`（miniapp 的 wevu shim 可能是 `Math.random`，
   端侧必须自行用 wx 池覆盖；**不要**把 wevu crypto 当 RSA RNG）；Node 入口用 Node 随机源。

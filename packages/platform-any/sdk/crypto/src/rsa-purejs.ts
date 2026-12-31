@@ -36,13 +36,21 @@ import {
  */
 
 /**
- * Random bytes to reserve before a 2048-bit pure-JS keygen. Measured usage
- * varies (Node ~16 KiB; VM samples 50–65 KiB; earlier research 20–30 KiB), so
- * reserve 128 KiB and pair it with the 256 KiB pool below.
+ * Suggested RSA-dedicated random pool size. node-rsa's prime search consumes
+ * RNG per candidate and retries the whole p/q pair when the modulus is one
+ * bit short (`n.bitLength() < 2048`), so keygen usage has an unbounded
+ * geometric tail: 200 Node samples had p50 ~35 KiB / p99 ~194 KiB, and the
+ * v0.4.5 release CI hit 339,633 B (> the former 256 KiB pool). 512 KiB is a
+ * much safer engineering margin, NOT a hard upper bound — a pool that still
+ * runs dry must keep failing closed.
  */
-export const PURE_JS_RSA_KEYGEN_RANDOM_BYTES = 128 * 1024
-/** Suggested RSA-dedicated random pool size (256 KiB covers keygen + ops with headroom). */
-export const PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES = 256 * 1024
+export const PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES = 512 * 1024
+/**
+ * Random bytes to reserve before a 2048-bit pure-JS keygen: the full
+ * recommended pool, so callers with a smaller dedicated pool fail closed
+ * before keygen rather than mid-way through a heavy-tail search.
+ */
+export const PURE_JS_RSA_KEYGEN_RANDOM_BYTES = PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES
 /** PSS salt length used on sign/verify (WebCrypto/Node default-compatible v1 profile). */
 export const PURE_JS_RSA_PSS_SALT_LENGTH = 32
 
@@ -63,7 +71,8 @@ const SCHEME_OPTIONS: NodeRSAOptions = {
  * Endpoint-injected CSPRNG (e.g. the miniapp wx pool's `createSyncRandomSource`).
  * `fillRandom` MUST be synchronous and MUST throw when unavailable/exhausted;
  * never fall back to math randomness. `ensureCapacity` is awaited before keygen
- * (node-rsa consumes ~16–65 KiB for a 2048-bit key in our measurements).
+ * (2048-bit keygen usage is heavy-tailed: ~35 KiB median, 339,633 B observed;
+ * see `PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES`).
  */
 export interface PureJsRsaRandomSource {
   ensureCapacity?: (neededBytes: number) => Promise<void>

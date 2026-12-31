@@ -1,9 +1,12 @@
 import { randomBytes } from 'node:crypto'
+import { PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES } from '@walnut/crypto-sdk/rsa-purejs'
 import { isEncodedRecord } from '@walnut/storage-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearAuthSession } from '@/api/auth-token'
 import {
   closeDeviceRsaMemory,
+  DEVICE_RSA_KEYGEN_RANDOM_BYTES,
+  DEVICE_RSA_RANDOM_POOL_BYTES,
   DEVICE_RSA_STORAGE_KEY,
   DeviceRsaError,
   ensureDeviceRsa,
@@ -312,6 +315,13 @@ describe('device-rsa adapter（wx 加密槽 + 纯 JS provider + SDK 设备身份
     expect(bytes).toHaveLength(16)
     expect(bytes.some((byte) => byte !== 0)).toBe(true)
     expect(env.randomLengths.length).toBeGreaterThan(0)
+    expect(env.randomLengths[0]).toBe(DEVICE_RSA_RANDOM_POOL_BYTES)
     expect(STORAGE_KEY_EXPORT).toBe(DEVICE_RSA_STORAGE_KEY)
+  })
+
+  it('rsa 随机池常量：512 KiB、keygen 预取整池，并与 SDK 推荐值同步', () => {
+    expect(DEVICE_RSA_RANDOM_POOL_BYTES).toBe(512 * 1024)
+    expect(DEVICE_RSA_RANDOM_POOL_BYTES).toBe(PURE_JS_RSA_RECOMMENDED_RANDOM_POOL_BYTES)
+    expect(DEVICE_RSA_KEYGEN_RANDOM_BYTES).toBe(DEVICE_RSA_RANDOM_POOL_BYTES)
   })
 })
