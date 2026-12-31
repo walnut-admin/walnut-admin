@@ -549,16 +549,28 @@ export function normalizeConstraintForCompare(definition: string): string {
 const normConstraintDefinition = normalizeConstraintForCompare
 
 /**
+ * 只消除 PostgreSQL 语义等价的小写简单标识符双引号；单引号字面量整体跳过，
+ * 大写/特殊字符/转义引号标识符保持原样。
+ */
+function stripEquivalentIndexIdentifierQuotes(text: string): string {
+  return text.replace(
+    /'(?:[^']|'')*'|"([a-z_][a-z0-9_$]*)"/g,
+    (match, simpleIdentifier: string | undefined) => simpleIdentifier ?? match,
+  )
+}
+
+/**
  * 索引比较用归一：与 CHECK 同理，`pg_indexes.indexdef` 的 WHERE 表达式也会出现等价 cast deparse
  * （如 `uq_identity_login_hash`）；只用于比较，建索引仍用原始 `indexdef`。
  */
 export function normalizeIndexDefinitionForCompare(definition: string): string {
-  return canonicalizeAnyArrayExpressions(normWhitespace(definition))
-    .replace(/\s+ON\s+public\./gi, ' ON ')
-    .replace(/INDEX\s+"?([A-Z_][\w$]*)"?\s+ON/i, 'INDEX ON')
-    .replace(/('(?:[^']|'')*')::(?:character varying|text)(?:\(\d+\))?/gi, '$1')
-    .replace(/\]::text\[\]/gi, ']')
-    .trim()
+  return stripEquivalentIndexIdentifierQuotes(
+    canonicalizeAnyArrayExpressions(normWhitespace(definition))
+      .replace(/\s+ON\s+public\./gi, ' ON ')
+      .replace(/INDEX\s+"?([A-Z_][\w$]*)"?\s+ON/i, 'INDEX ON')
+      .replace(/('(?:[^']|'')*')::(?:character varying|text)(?:\(\d+\))?/gi, '$1')
+      .replace(/\]::text\[\]/gi, ']'),
+  ).trim()
 }
 
 const normIndexDefinition = normalizeIndexDefinitionForCompare

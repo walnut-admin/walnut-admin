@@ -531,6 +531,99 @@ describe('pG deparse 等价归一（CHECK / 部分索引 WHERE）', () => {
     )
   })
 
+  it('索引标识符引号：仅去等价小写简单标识符引号，大小写/特殊字符与单引号字面量不动', () => {
+    const quoted = 'CREATE UNIQUE INDEX uq_role_name ON public.sys_role USING btree ("role_name")'
+    const unquoted = 'CREATE UNIQUE INDEX uq_role_name ON public.sys_role USING btree (role_name)'
+    expect(normalizeIndexDefinitionForCompare(quoted)).toBe(
+      normalizeIndexDefinitionForCompare(unquoted),
+    )
+
+    const mixedCase =
+      'CREATE UNIQUE INDEX uq_role_name ON public.sys_role USING btree ("Role_Name")'
+    expect(normalizeIndexDefinitionForCompare(mixedCase)).not.toBe(
+      normalizeIndexDefinitionForCompare(unquoted),
+    )
+    const specialChars =
+      'CREATE UNIQUE INDEX uq_role_name ON public.sys_role USING btree ("role name")'
+    expect(normalizeIndexDefinitionForCompare(specialChars)).not.toBe(
+      normalizeIndexDefinitionForCompare(unquoted),
+    )
+
+    const literal = `CREATE INDEX idx_literal ON public.sys_menu USING btree (name) WHERE (name = '"abc"')`
+    expect(normalizeIndexDefinitionForCompare(literal)).toContain(`'"abc"'`)
+    const escapedLiteral = `CREATE INDEX idx_literal ON public.sys_menu USING btree (name) WHERE (name = '"a''b"')`
+    expect(normalizeIndexDefinitionForCompare(escapedLiteral)).toContain(`'"a''b"'`)
+  })
+
+  it('planAdditiveSchema：quoted/unquoted 小写标识符不报 index-mismatch；列/WHERE/唯一性真不同仍冲突', () => {
+    const makeSnapshot = (indexDef: string): SchemaSnapshot => {
+      const column = (name: string, sqlType: string, nullable: boolean) => ({
+        name,
+        sqlType,
+        udtName: sqlType,
+        nullable,
+        default: null,
+        identity: '',
+        generated: '',
+      })
+      return {
+        formatVersion: 1,
+        kind: 'schema-snapshot',
+        database: 'synthetic',
+        capturedAt: '2026-12-18T00:00:00.000Z',
+        migrations: [],
+        fingerprint: 'synthetic',
+        tables: {
+          sys_role: {
+            name: 'sys_role',
+            columns: [
+              column('id', 'uuid', false),
+              column('role_name', 'text', false),
+              column('tenant_id', 'uuid', true),
+            ],
+            primaryKey: ['id'],
+            constraints: [
+              { name: 'pk_sys_role', type: 'p', definition: 'PRIMARY KEY (id)', columns: ['id'] },
+            ],
+            indexes: [
+              {
+                name: 'uq_role_name',
+                definition: indexDef,
+                unique: /^CREATE UNIQUE INDEX /i.test(indexDef),
+                backedByConstraint: false,
+              },
+            ],
+          },
+        },
+      }
+    }
+
+    const quoted = 'CREATE UNIQUE INDEX uq_role_name ON public.sys_role USING btree ("role_name")'
+    const unquoted = 'CREATE UNIQUE INDEX uq_role_name ON public.sys_role USING btree (role_name)'
+    const equivalent = planAdditiveSchema(makeSnapshot(quoted), makeSnapshot(unquoted), {
+      scope: ['sys_role'],
+      includeTargetExtras: false,
+    })
+    expect(equivalent.conflicts).toEqual([])
+    expect(equivalent.hasAdditive).toBe(false)
+
+    const variants = [
+      'CREATE UNIQUE INDEX uq_role_name ON public.sys_role USING btree (role_name, tenant_id)',
+      'CREATE UNIQUE INDEX uq_role_name ON public.sys_role USING btree (role_name) WHERE (role_name IS NOT NULL)',
+      'CREATE INDEX uq_role_name ON public.sys_role USING btree (role_name)',
+    ]
+    for (const targetDef of variants) {
+      const report = planAdditiveSchema(makeSnapshot(quoted), makeSnapshot(targetDef), {
+        scope: ['sys_role'],
+        includeTargetExtras: false,
+      })
+      expect(
+        report.conflicts.map((item) => item.kind),
+        targetDef,
+      ).toContain('index-mismatch')
+    }
+  })
+
   it('planAdditiveSchema：既有表 CHECK/索引只是 deparse 形态不同 → 不报冲突；真不同 → 报冲突', () => {
     const makeSnapshot = (check: string, indexDef: string): SchemaSnapshot => {
       const column = (name: string, sqlType: string, nullable: boolean) => ({
