@@ -805,7 +805,7 @@ catalog:
   class-transformer: 0.5.1
   class-validator: 0.15.1
   codemirror: 6.0.2
-  colorizr: 5.1.1
+  colorizr: 6.0.0
   compression: 1.8.2
   cookie-parser: 1.4.7
   cookie-session: 2.1.1

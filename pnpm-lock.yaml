@@ -547,8 +547,8 @@ catalogs:
       specifier: 6.0.2
       version: 6.0.2
     colorizr:
-      specifier: 5.1.1
-      version: 5.1.1
+      specifier: 6.0.0
+      version: 6.0.0
     compression:
       specifier: 1.8.2
       version: 1.8.2
@@ -1205,7 +1205,7 @@ importers:
         version: 6.0.2
       colorizr:
         specifier: 'catalog:'
-        version: 5.1.1
+        version: 6.0.0
       cropperjs:
         specifier: 'catalog:'
         version: 2.3.1
@@ -11468,8 +11468,8 @@ packages:
   colorette@2.0.20:
     resolution: {integrity: sha512-IfEDxwoWIjkeXL1eXcDiow4UbKjhLdq6/EuSVR9GMN7KVH3r9gQ83e73hsz1Nd1T3ijd5xv1wcWRYO+D6kCI2w==}
 
-  colorizr@5.1.1:
-    resolution: {integrity: sha512-NK+aBGNcsFOfPMFzhbqYg07Cm/qNSUi90Wrddq6JyuTI88xSOt7aP5BTkPTrZPE4asXmxnTqo+lTGywtZ5ucvQ==}
+  colorizr@6.0.0:
+    resolution: {integrity: sha512-LSsC3vB/sR18SzkB9ywHvi2Pb+VHLlue6toMDdLI5OMaI7v0riseR1w7PkBqeu2UK0UlUeBRXb21qVT/NOVSVg==}
 
   combined-stream@1.0.8:
     resolution: {integrity: sha512-FQN4MRfuJeHf7cBbBMJFXhKSDq+2kAArBlmRBvcvFE5BB1HZKXtSFASDhdlz9zOYwxh8lDdnvmMOe/+5cdoEdg==}
@@ -14954,6 +14954,7 @@ packages:
 
   openapi-typescript@7.13.0:
     resolution: {integrity: sha512-EFP392gcqXS7ntPvbhBzbF8TyBA+baIYEm791Hy5YkjDYKTnk/Tn5OQeKm5BIZvJihpp8Zzr4hzx0Irde1LNGQ==}
+    deprecated: openapi-typescript is in maintenance mode, and will not be getting any new updates or security fixes. please move to an alternative package.
     hasBin: true
     peerDependencies:
       typescript: ^5.x
@@ -26709,7 +26710,7 @@ snapshots:
 
   colorette@2.0.20: {}
 
-  colorizr@5.1.1: {}
+  colorizr@6.0.0: {}
 
   combined-stream@1.0.8:
     dependencies:
