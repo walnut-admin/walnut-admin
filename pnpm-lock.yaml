@@ -268,8 +268,8 @@ catalogs:
       specifier: 5.3.0
       version: 5.3.0
     '@fontsource/dm-mono':
-      specifier: 5.3.1
-      version: 5.3.1
+      specifier: 6.0.1
+      version: 6.0.1
     '@iconify/json':
       specifier: 2.2.572
       version: 2.2.572
@@ -1118,7 +1118,7 @@ importers:
         version: 5.3.0
       '@fontsource/dm-mono':
         specifier: 'catalog:'
-        version: 5.3.1
+        version: 6.0.1
       '@simplewebauthn/browser':
         specifier: 'catalog:'
         version: 14.2.0
@@ -5829,8 +5829,8 @@ packages:
   '@fingerprintjs/fingerprintjs@5.3.0':
     resolution: {integrity: sha512-goxeuSCF/LR8E/lcsCh/YTjhlFW7AOhj4A9RQ5GHpBOKwkX/OG3z8mY5ADR1xGVRB5bSEJB66WNh5eBwehx2nQ==}
 
-  '@fontsource/dm-mono@5.3.1':
-    resolution: {integrity: sha512-yoXra+9ITIeHYnFfAxL99LyS3kbDsELwTDeO4V4S9NejRdZotGggEz40tr/a6zg0CO/pvLqw1FoySRgicng6Wg==}
+  '@fontsource/dm-mono@6.0.1':
+    resolution: {integrity: sha512-/SwJg0LIV6BjGQEPbS5H3VZy7VLaPrJvr3JoKurLGuiWYP++oSvyAIX2/eJ9Luv19ymgrAygi5X2PFY1Xlq1Pw==}
 
   '@fortawesome/fontawesome-common-types@7.3.1':
     resolution: {integrity: sha512-k0C0sdHmZtAo6dRDtd1Z/qcpyHbL0CKsjV8seMY/21xGhY5Wsv0XRmiI/xEEH4y2c9b1+jvgNs/3EqhV27yUEA==}
@@ -14954,6 +14954,7 @@ packages:
 
   openapi-typescript@7.13.0:
     resolution: {integrity: sha512-EFP392gcqXS7ntPvbhBzbF8TyBA+baIYEm791Hy5YkjDYKTnk/Tn5OQeKm5BIZvJihpp8Zzr4hzx0Irde1LNGQ==}
+    deprecated: openapi-typescript is in maintenance mode, and will not be getting any new updates or security fixes. please move to an alternative package.
     hasBin: true
     peerDependencies:
       typescript: ^5.x
@@ -21329,7 +21330,7 @@ snapshots:
 
   '@fingerprintjs/fingerprintjs@5.3.0': {}
 
-  '@fontsource/dm-mono@5.3.1': {}
+  '@fontsource/dm-mono@6.0.1': {}
 
   '@fortawesome/fontawesome-common-types@7.3.1': {}
 
