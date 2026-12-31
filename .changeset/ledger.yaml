@@ -1836,6 +1836,10 @@
     - angry-tips-visit
     - fair-knives-begin
     - sharp-buses-doubt
+"@walnut/scripts@0.4.6":
+  dir: tooling/scripts
+  intents:
+    - itchy-taxis-jog
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
