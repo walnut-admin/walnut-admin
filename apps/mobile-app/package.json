@@ -1,6 +1,6 @@
 {
   "name": "@walnut/mobile-app",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "private": true,
   "description": "移动端 App（Vue 3 + Vite + Capacitor）：单 APK / 单 clientType=mobile-app；登录后按角色权限、安全策略与 MFA 状态决定可用功能",
   "license": "LicenseRef-MITNC-1.0",

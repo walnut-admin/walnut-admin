@@ -1,5 +1,11 @@
 # @walnut/docs
 
+## 0.4.5
+
+### 修复
+
+- [`24f7ebc`](https://github.com/walnut-admin/walnut-admin/commit/24f7ebc9bb6bbdf73ba4087563029b43cf0647aa) by @Zhaocl1997 **deploy** 部署迁移前强制 pg_dump 备份、校验与保留最近 5 份
+
 ## 0.4.4
 
 ## 0.4.3

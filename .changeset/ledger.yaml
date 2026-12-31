@@ -667,6 +667,10 @@
     - dry-geese-fly
     - heavy-mangos-raise
     - silly-geckos-reflect
+"@walnut/crypto-sdk@0.4.5":
+  dir: packages/platform-any/sdk/crypto
+  intents:
+    - silly-donkeys-switch
 "@walnut/desktop@0.2.0":
   dir: apps/desktop
   intents:
@@ -704,6 +708,10 @@
   intents:
     - dry-geese-fly
     - silly-geckos-reflect
+"@walnut/device-identity-sdk@0.4.5":
+  dir: packages/platform-any/sdk/device
+  intents:
+    - tall-kids-watch
 "@walnut/docs@0.1.0":
   dir: apps/docs
   intents:
@@ -956,6 +964,10 @@
   dir: apps/docs
   intents:
     - warm-eels-attack
+"@walnut/docs@0.4.5":
+  dir: apps/docs
+  intents:
+    - chilly-flies-grow
 "@walnut/e2e@0.2.0":
   dir: apps/e2e
   intents:
@@ -1237,6 +1249,10 @@
   dir: apps/miniapp
   intents:
     - thin-insects-obey
+"@walnut/miniapp@0.4.5":
+  dir: apps/miniapp
+  intents:
+    - tall-kids-watch
 "@walnut/mobile-app@0.2.0":
   dir: apps/mobile-app
   intents:
@@ -1813,6 +1829,13 @@
   dir: tooling/scripts
   intents:
     - happy-doors-sell
+"@walnut/scripts@0.4.5":
+  dir: tooling/scripts
+  intents:
+    - ancient-camels-enjoy
+    - angry-tips-visit
+    - fair-knives-begin
+    - sharp-buses-doubt
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
@@ -2263,6 +2286,11 @@
     - olive-fishes-learn
     - sweet-plums-beam
     - thick-dolphins-dress
+"@walnut/server@0.4.5":
+  dir: apps/server
+  intents:
+    - bright-peaches-switch
+    - fair-knives-begin
 "@walnut/session-key-sdk@0.4.0":
   dir: packages/platform-any/sdk/session-key
   intents:

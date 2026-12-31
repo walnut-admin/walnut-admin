@@ -1,5 +1,11 @@
 # @walnut/miniapp
 
+## 0.4.5
+
+### 修复
+
+- [`2083e75`](https://github.com/walnut-admin/walnut-admin/commit/2083e7576d21e917707e985d89a1e12535d25215) by @Zhaocl1997 **miniapp** 同步设备 RSA 随机池与 keygen 预留至 512 KiB
+
 ## 0.4.3
 
 ### 新功能
