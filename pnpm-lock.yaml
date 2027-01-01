@@ -628,8 +628,8 @@ catalogs:
       specifier: 11.13.0
       version: 11.13.0
     html-to-image:
-      specifier: 1.11.13
-      version: 1.11.13
+      specifier: 2.3.105
+      version: 2.3.105
     http-proxy:
       specifier: 1.18.1
       version: 1.18.1
@@ -1229,7 +1229,7 @@ importers:
         version: 11.13.0
       html-to-image:
         specifier: 'catalog:'
-        version: 1.11.13
+        version: 2.3.105
       js-base64:
         specifier: 'catalog:'
         version: 3.9.11
@@ -2947,7 +2947,7 @@ importers:
         version: 6.1.0
       html-to-image:
         specifier: 'catalog:'
-        version: 1.11.13
+        version: 2.3.105
       json-editor-vue:
         specifier: 'catalog:'
         version: 0.19.2(@typescript-eslint/types@8.76.0)(vue@3.5.48(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2))
@@ -13249,8 +13249,8 @@ packages:
   html-entities@2.6.0:
     resolution: {integrity: sha512-kig+rMn/QOVRvr7c86gQ8lWXq+Hkv6CbAH1hLu+RG338StTpE8Z0b44SDVaqVu7HGKf27frdmUYEs9hTUX/cLQ==}
 
-  html-to-image@1.11.13:
-    resolution: {integrity: sha512-cuOPoI7WApyhBElTTb9oqsawRvZ0rHhaHwghRLlTuffoD1B2aDemlCruLeZrUIIdvG7gs9xeELEPm6PhuASqrg==}
+  html-to-image@2.3.105:
+    resolution: {integrity: sha512-GJMbqP0O5gOXaKuEWbcPZgKycn3ePbehv3lbsgAmMTPBI6IWifNf+Xk0EzKFMzDobgsOcOh0NjFk+1VAlhCq0Q==}
 
   html-void-elements@3.0.0:
     resolution: {integrity: sha512-bEqo66MRXsUGxWHV5IP0PUiAWwoEjba4VCzg0LjFJBpchPaTfyfCKTG6bc5F8ucKec3q5y6qOdGyYTSBEvhCrg==}
@@ -14954,6 +14954,7 @@ packages:
 
   openapi-typescript@7.13.0:
     resolution: {integrity: sha512-EFP392gcqXS7ntPvbhBzbF8TyBA+baIYEm791Hy5YkjDYKTnk/Tn5OQeKm5BIZvJihpp8Zzr4hzx0Irde1LNGQ==}
+    deprecated: openapi-typescript is in maintenance mode, and will not be getting any new updates or security fixes. please move to an alternative package.
     hasBin: true
     peerDependencies:
       typescript: ^5.x
@@ -28791,7 +28792,7 @@ snapshots:
 
   html-entities@2.6.0: {}
 
-  html-to-image@1.11.13: {}
+  html-to-image@2.3.105: {}
 
   html-void-elements@3.0.0: {}
 

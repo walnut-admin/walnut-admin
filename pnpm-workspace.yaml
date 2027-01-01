@@ -849,7 +849,7 @@ catalog:
   # 警告变错误。本仓 `helmet({})` 无自定义指令，Node 24 满足 >=22。
   helmet: 9.0.0
   highlight.js: 11.13.0
-  html-to-image: 1.11.13
+  html-to-image: 2.3.105
   # 桌面壳 （dist 接入方案 A）：主进程的 loopback 服务用它把 /api 与 /socket
   # （含 WebSocket upgrade）反代到后端。选它而不是手写代理：ws upgrade 的裸 TCP
   # 管道与错误收尾都在包内，1.18.1 是长期稳定的 1.x 线。
